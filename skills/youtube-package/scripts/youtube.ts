@@ -38,7 +38,7 @@
 //            outran their channel. It never scrapes youtube.com: YouTube's terms forbid automated access
 //            outside its APIs. Needs the network.
 //   check:   bun <skill>/scripts/youtube.ts check [<dir>] [--video <video>] [--duration <s | m:ss>] [--full [--size 1280x720] [--jpg]]
-//            The package against YouTube's limits: each thumbnail (it decodes; 16:9; at least 640 wide; its
+//            The package against YouTube's limits: each thumbnail (it decodes; 16:9, or --size's shape; 640 wide; its
 //            bytes), title.txt, description.txt (length; characters YouTube refuses; chapters: 0:00 first, three
 //            or more, ascending, each at least 10 s, the last too, against the video's length), tags.txt (the
 //            500-character count YouTube applies) and the hashtags. Exit 1 when YouTube would refuse or ignore
@@ -1516,7 +1516,8 @@ async function checkFolder(dir: string, video?: string, proj?: string): Promise<
   const judge = (name: string, kind: string, w: number, h: number, bytes: number) => {
     sizes.set(name, [w, h, kind]);
     const desc = `${w}x${h} ${kind}, ${kb(bytes)}`;
-    if (Math.abs(w / h - 16 / 9) > 0.01) add('FAIL', name, `${desc}: not 16:9, so YouTube letterboxes or crops it`);
+    // (the shape asked for: 16:9 by default, 9:16 for a Short's --size 1080x1920)
+    if (Math.abs(w / h - wantW / wantH) > 0.01) add('FAIL', name, `${desc}: not ${shapeOf(wantW, wantH)}, so YouTube letterboxes or crops it`);
     else if (w < MIN_WIDTH) add('FAIL', name, `${desc}: under YouTube's minimum width of ${MIN_WIDTH}`);
     else if (bytes > DESKTOP_UPLOAD_BYTES) add('FAIL', name, `${desc}: over 50 MB, YouTube's limit`);
     else if (bytes > MOBILE_UPLOAD_BYTES) add('warn', name, `${desc}: over 2 MB, so the YouTube app can't upload it (Studio on a computer can); shoot --jpg 90 makes it smaller`);
@@ -1653,19 +1654,22 @@ async function checkFolder(dir: string, video?: string, proj?: string): Promise<
   const wantKind = opts.has('jpg') ? 'JPEG' : 'PNG';
   const allRight = [...sizes.values()].every(([w, h, kind]) => w === wantW && h === wantH && kind === wantKind);
   if (full) {
-    if (thumbs.length !== 3) add('FAIL', 'package', `${thumbs.length} thumbnails: the full package has three options`);
+    if (thumbs.length < 3) add('FAIL', 'package', `${thumbs.length} thumbnails: the full package has three options`);
+    else if (thumbs.length > 3) add('note', 'package', `${thumbs.length} thumbnails: Test & Compare takes three of them`);
     for (const [name, [w, h, kind]] of sizes) {
       if (w !== wantW || h !== wantH) add('FAIL', 'package', `${name} is ${w}x${h}, not the ${wantW}x${wantH} asked for`);
       if (kind !== wantKind) add('FAIL', 'package', `${name} is ${kind}, not ${wantKind}${wantKind === 'PNG' ? ' (--jpg if JPEG was asked for)' : ''}`);
     }
     for (const f of missing) add('FAIL', 'package', `${f} is missing`);
-    if (thumbs.length === 3 && !missing.length && allRight && sizes.size === 3) add('ok', 'package', `complete: three ${wantW}x${wantH} ${wantKind} thumbnails, the title, the description and the tags`);
-  } else if (missing.length || thumbs.length !== 3) {
+    if (thumbs.length >= 3 && !missing.length && allRight && sizes.size === thumbs.length) add('ok', 'package', `complete: ${thumbs.length === 3 ? 'three' : thumbs.length} ${wantW}x${wantH} ${wantKind} thumbnails, the title, the description and the tags`);
+  } else if (missing.length || thumbs.length < 3) {
     add('note', 'package', `${thumbs.length} thumbnail(s)${missing.length ? `; no ${missing.join(', ')}` : ''} (fine for a narrower request; --full holds it to the whole package)`);
   }
 
   return report(out, full, thumbs.length > 0 && !decoded);
 }
+
+const shapeOf = (w: number, h: number) => { const g = (a: number, b: number): number => (b ? g(b, a % b) : a); const d = g(w, h); return `${w / d}:${h / d}`; };
 
 function report(out: Finding[], full: boolean, undecoded = false): number {
   const pad = Math.max(...out.map((f) => f.what.length));

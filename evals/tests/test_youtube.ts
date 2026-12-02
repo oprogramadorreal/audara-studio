@@ -132,6 +132,19 @@ try {
   for (const i of [2, 3]) copyFileSync(path.join(good, 'thumbnail-1.png'), path.join(good, `thumbnail-${i}.png`));
   r = run(['check', 'good', '--duration', '4:26', '--full']);
   expect('check --full: three 1280x720 thumbnails and the three text files pass', r.code === 0 && /complete: three 1280x720 PNG thumbnails/.test(r.out), r.out);
+  // a fourth option the director asked for is no failure (2026-12-02: "fix every FAIL" made a session explain it twice)
+  copyFileSync(path.join(good, 'thumbnail-1.png'), path.join(good, 'thumbnail-4.png'));
+  r = run(['check', 'good', '--duration', '4:26', '--full']);
+  expect('check --full: a fourth thumbnail passes, with a note', r.code === 0 && /complete: 4 1280x720 PNG thumbnails/.test(r.out) && /4 thumbnails: Test & Compare takes three/.test(r.out), r.out);
+  rmSync(path.join(good, 'thumbnail-4.png'));
+  // a Short's thumbnail: 9:16 at the size asked for passes, and fails the default 16:9
+  const short = pkg('short', { 'title.txt': 'Tchau, mundo!\n', 'description.txt': 'Um curta.\n', 'tags.txt': 'curta\n' });
+  run(['shoot', 'pages/wide.html', '--size', '1080x1920', '--out', 'short/thumbnail-1.png']);
+  for (const i of [2, 3]) copyFileSync(path.join(short, 'thumbnail-1.png'), path.join(short, `thumbnail-${i}.png`));
+  r = run(['check', 'short', '--full', '--size', '1080x1920']);
+  expect('check --full --size 1080x1920: a Short\'s 9:16 thumbnails pass', r.code === 0 && !/not 9:16|not 16:9/.test(r.out), r.out);
+  r = run(['check', 'short']);
+  expect('check: a 9:16 image fails without --size (not 16:9)', r.code === 1 && /1080x1920 PNG.*not 16:9/.test(r.out), r.out);
   r = run(['check', 'odd', '--full']);
   expect('check --full: missing thumbnails and files fail', r.code === 1 && /0 thumbnails: the full package has three/.test(r.out) && /title\.txt is missing/.test(r.out), r.out);
 
