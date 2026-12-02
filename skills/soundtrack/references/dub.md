@@ -118,8 +118,8 @@ for something else (art, music), anything in YouTube Studio.
    phrase, a word, a stutter), which keep the track from ready: three words twice in six minutes is still
    99%. A short line read with a tag from `say.tsv` is the usual one: make its block again without the tag.
    A clipped word reads as whole in a transcript; the cut check in step 4 is what finds it. Read the
-   differences for names too: a character's name heard otherwise (its last vowel gone) is the voice's, not the
-   transcriber's spelling.
+   differences for names too, and listen where a character's name was heard otherwise: it may be the voice's
+   slip, not the transcriber's spelling.
 7. youtube-package's `srt --lang <code>` again, now timed on the dubbed voice.
 8. After the last language: `dub.py verify --video <video>` (all of them together).
 
@@ -183,5 +183,5 @@ From two dialogues, two voices each, dubbed into 15 languages by project tools (
   lines around it where the original was close to them; and a sigh with [quietly] before a name swallowed its
   last vowel (in English, and all three times in Bengali). Each was made again with another direction
   or none, chosen per language (one that fixed a language could turn the line into a question in another), and
-  the take kept was the one closest to the speaker's own lines around it, by its pitch (eleven.py's takes report)
-  and by ear.
+  each take compared by how voiced it was and its pitch against the speaker's lines around it, which eleven.py's
+  takes report measures. Listen to a short tagged line beside those lines, and to a name after a sigh.

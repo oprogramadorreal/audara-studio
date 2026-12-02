@@ -1514,9 +1514,12 @@ def cmd_hear(a) -> dict:
             "new seed (speak --block N --takes 2) or shorten it, place, and hear again.")
     say_repeats(reps)
     if reps and not (read_json(lang.take_words) or {}).get("spokenPerWord"):
+        rc, plan = eleven(tts_args(lang, load_job(v), []), v)
+        todo = len(plan.get("jobs") or []) if rc == CONFIRM else 0
         say("  This take's words were written by an older eleven.py, which can read a respelling as said twice: run "
-            f"speak --video {v.name} --lang {lang.code} first (free: it rebuilds them from the blocks already made), "
-            "place, and hear again before making any block again.")
+            f"speak --video {v.name} --lang {lang.code} first, then place and hear again, before making any block "
+            "again. " + ("It only rebuilds the words from the blocks already made (free)." if not todo else
+                         f"It would also make {todo} block(s) missing now (paid, inside the job)."))
     return res
 
 
@@ -1666,13 +1669,17 @@ def cmd_place(a) -> dict:
         raise usage(f"the {lang_name(lang.code)} narration has {len(D)} paragraphs and the original {len(o.lines)} "
                     "lines: one paragraph per line, in order")
     # a word time outside its own line's recording (eleven.py's edge snapping can pull a line's first word back into the
-    # recording before it) is moved inside it, so no piece takes another line's sound (codex: a chuckle played twice)
-    for dl in D:
-        sp = dl.get("span")
-        if sp:
-            for w in dl["words"]:
-                w["start"] = min(max(w["start"], sp[0]), sp[1])
-                w["end"] = min(max(w["end"], w["start"]), sp[1])
+    # recording before it, and a sentence's correction below can push one past it) is moved inside it, so no piece
+    # takes another line's sound (codex: a chuckle played twice)
+    def keep_in_spans() -> None:
+        for dl in D:
+            sp = dl.get("span")
+            if sp:
+                for w in dl["words"]:
+                    w["start"] = min(max(w["start"], sp[0]), sp[1])
+                    w["end"] = min(max(w["end"], w["start"]), sp[1])
+
+    keep_in_spans()
     inputs = placement_inputs(o, lang)
     stale = take_stale(lang)
     if stale:
@@ -1777,7 +1784,7 @@ def cmd_place(a) -> dict:
             # sits), else in the first pause after the earlier line's words; never halfway between their word times,
             # which can fall inside a scoff that opens the next line
             sa, sb = D[A["line"]].get("span"), D[B["line"]].get("span")
-            if sa and sb and sa[1] <= sb[0]:
+            if sa and sb:  # (with a short gap their silent padding overlaps: halfway is still in it)
                 A["hi"] = B["lo"] = (sa[1] + sb[0]) / 2
             elif got is not None:
                 A["hi"] = B["lo"] = (got[0] + got[1]) / 2
@@ -1810,6 +1817,12 @@ def cmd_place(a) -> dict:
             for w in B["words"]:
                 w["start"], w["end"] = w["start"] + d, w["end"] + d
         j += 1
+
+    keep_in_spans()
+    if not all(dl.get("span") for dl in D):
+        notes.append("this take's words predate the recordings' spans (an older eleven.py), so a line's first word time "
+                     "pulled back into the recording before it can take that line's end with it: speak again (free with "
+                     "every block made) rebuilds them, and each line then keeps to its own recording")
 
     # place, in order
     cursor = 0.0

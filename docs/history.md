@@ -6703,6 +6703,20 @@ take without spans and a gap under 0.25 s can give a sigh opening a line to the 
 the sound pass without a warning that they disagree. Each makes a sentence a little late, keeps two together or
 adds a line to a check; main drops speech silently in the same runs.
 
+**The sixth look.** Codex's two span cases passed; it held for three more and Fable for two sentences of text. A
+sentence moved onto its pause could run past its own recording, so the word times are kept inside it again after the
+sentences' corrections; with a gap of 0.12 or 0.07 s the recordings' silent padding overlaps, and the spans were
+then ignored and a chuckle dropped, so two recordings meet halfway between their spans whether or not they overlap;
+hear's "free" rebuild could make a block that was missing, so it now says whether it would. Step 6 said a name
+heard otherwise "is the voice's", which the transcriber's own misspellings contradict (eleven.py itself says names
+can differ in writing and sound right), so it says to listen there; the lesson said takes were kept "by ear", which
+nobody did, so it says how they were measured; design.md still said digits count as heard. On takes made before the
+spans (every take on disk), Fable found 243 of 245 real lines where a first word time pulled back into the recording
+before plays that line's ending twice, as main does without a word; place now notes it, and that speak rebuilds the
+words for free.
+
+More follow-ups: `speak --takes` in dub.py doesn't print eleven.py's takes report, which the lesson points to.
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the

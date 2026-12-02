@@ -674,7 +674,8 @@ How a track is made, and why:
   voice (paid, inside the job: the words that reached the track,
   cuts included), compared line by line for words heard twice as well as overall: a short tagged line said
   twice in most of a dialogue's 15 dubs passed a 97 to 100% similarity. Loanwords the transcriber writes in
-  Latin letters and numbers in digits count as heard (Hindi and Bengali voice tests failed on them); loudness against the original mix and across languages is listed to listen to, not failed.
+  Latin letters count as heard (Hindi and Bengali voice tests failed on them); a number in digits doesn't, since
+  nothing here reads number words, and words the transcript adds count against it; loudness against the original mix and across languages is listed to listen to, not failed.
   What nothing checks (an accent, a delivery, the translation's meaning) is said before the yes and in every
   hand-off.
 - **One voice, for now.** A dialogue (a voice per character, `who` on each line) is refused by `plan` rather

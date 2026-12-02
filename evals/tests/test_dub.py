@@ -930,6 +930,37 @@ class DubTest(unittest.TestCase):
         self.assertGreaterEqual(rec["pieces"][0]["src"][3], 1.44, rec)  # the chuckle with its own line
         self.assertGreaterEqual(rec["pieces"][1]["src"][0], 2.5, rec)  # and not again with the next
         self.assertEqual(rec["issues"], [], rec)
+        # two recordings 0.05 s apart, their silent padding overlapping: they still meet between their spans, and the
+        # chuckle ending the first stays with it (codex's sixth look: it was dropped)
+        sf.write(str(d / "audio" / "narration.wav"), sound([(0.5, 1.0), (1.2, 1.43), (1.52, 2.5)], 4.5), sr)
+        put(d / "data" / "words.json", {"spokenPerWord": True, "lines": [
+            {"text": "Software engineering.", "span": [0.45, 1.5], "words": [{"w": "Software", "start": 0.5, "end": 0.7},
+                                                                           {"w": "engineering.", "start": 0.75, "end": 1.0}]},
+            {"text": "What a joke.", "span": [1.45, 2.6], "words": [{"w": "What", "start": 1.52, "end": 1.9},
+                                                                  {"w": "a", "start": 1.95, "end": 2.0},
+                                                                  {"w": "joke.", "start": 2.05, "end": 2.5}]}]})
+        rec = dub.cmd_place(argparse.Namespace(video="v", lang="en", force=False))
+        self.assertGreaterEqual(rec["pieces"][0]["src"][3], 1.43, rec)
+        self.assertLessEqual(rec["pieces"][0]["src"][3], 1.48, rec)
+        self.assertGreaterEqual(rec["pieces"][1]["src"][0], 1.47, rec)
+        # a sentence whose start was timed inside the one before: moved onto its pause, it may not run past its own
+        # recording into the next line's (codex's sixth look: 128 ms of the next line played twice)
+        put(v / "data" / "words.json", {"lines": [
+            {"text": "Engenharia. Software.", "words": [{"w": "Engenharia.", "start": 1.0, "end": 1.3},
+                                                        {"w": "Software.", "start": 1.5, "end": 1.9}]},
+            {"text": "Que piada.", "words": [{"w": "Que", "start": 3.0, "end": 3.2}, {"w": "piada.", "start": 3.25, "end": 3.5}]}]})
+        (v / "youtube" / "en" / "narration.txt").write_text("Software. Engineering.\n\nWhat a joke.\n", encoding="utf-8")
+        sf.write(str(d / "audio" / "narration.wav"), sound([(0.5, 1.0), (1.4, 2.0), (2.45, 3.3)], 4.5), sr)
+        put(d / "data" / "words.json", {"spokenPerWord": True, "lines": [
+            {"text": "Software. Engineering.", "span": [0.45, 2.05], "words": [{"w": "Software.", "start": 0.5, "end": 0.8},
+                                                                            {"w": "Engineering.", "start": 0.82, "end": 1.9}]},
+            {"text": "What a joke.", "span": [2.4, 3.4], "words": [{"w": "What", "start": 2.45, "end": 2.7},
+                                                                 {"w": "a", "start": 2.75, "end": 2.8},
+                                                                 {"w": "joke.", "start": 2.85, "end": 3.3}]}]})
+        rec = dub.cmd_place(argparse.Namespace(video="v", lang="en", force=False))
+        self.assertEqual([p["text"] for p in rec["pieces"]], ["Software.", "Engineering.", "What a joke."], rec)
+        self.assertLessEqual(rec["pieces"][1]["src"][3], 2.05, rec)
+        self.assertGreaterEqual(rec["pieces"][2]["src"][0], 2.4, rec)
         # words said twice, line by line: a phrase, one word, a stutter, Chinese; the line they were heard in; not a
         # number or a name heard another way, nor a word the text says twice
         lines = [(0, "Agora eu consigo fazer tudo."), (1, "Hmm, hold on."), (2, "Ok.")]
