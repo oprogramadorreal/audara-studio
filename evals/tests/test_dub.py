@@ -1033,6 +1033,16 @@ class DubTest(unittest.TestCase):
             self.assertEqual(dub.similarity("यह ए आई है", f"यह {ai} है"), 1.0, ai)
         self.assertLess(dub.similarity("दो सिम", "SIM"), 0.85)
         self.assertEqual(dub.similarity("गेम प्ले, लेवल डिज़ाइन, गेमप्ले लूप", "gameplay, level design, gameplay loop"), 1.0)
+        # no smaller run would do, on either side: "two" isn't credited, or added unseen (codex)
+        self.assertLess(dub.similarity("वे दो चैट बॉट हैं", "वे chatbot हैं"), 0.85)
+        self.assertLess(dub.similarity("यह वेबपेज है", "यह web page two है"), 0.85)
+        self.assertEqual(dub.similarity("यह वेब पेज है", "यह webpage है"), 1.0)  # (two written as one heard: fable)
+        # a whole passage of loanwords heard in Latin letters: no stack to run out of (codex: 550 words raised)
+        self.assertEqual(dub.similarity(" ".join(["कंप्यूटर", "सॉफ्टवेयर", "गेम", "लेवल", "वीडियो"] * 110),
+                                        " ".join(["computer", "software", "game", "level", "video"] * 110)), 1.0)
+        # a side with a few sounding frames in silence: its level from those frames, so the pause is still found
+        x = sound([(0.4, 1.0), (1.96, 2.0)], 3.0)
+        self.assertEqual(dub.pause_between(x, 0.4, 2.6, (1.0, 1.96)), (1.0, 1.96))
         # a nasal mark written "m", a soft c (fable: the real "software engineering... computer science..." paragraph
         # scored 0.71 in Hindi without them)
         self.assertEqual(dub.similarity("सॉफ्टवेयर इंजीनियरिंग कंप्यूटर साइंस", "software engineering computer science"), 1.0)

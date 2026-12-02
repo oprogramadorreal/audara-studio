@@ -372,7 +372,9 @@ def pause_between(x: np.ndarray, lo: float, hi: float, gap: tuple[float, float],
     sides = [s_ for s_ in (db_at(x, lo, min(g0, hi)) if g0 > lo else np.array([]),
                            db_at(x, max(g1, lo), hi) if hi > g1 else np.array([]))
              if len(s_) and float(np.max(s_)) > -90]
-    thr = min(float(np.percentile(s_, 90)) for s_ in sides) - SPEAKS_DB if sides else float(np.percentile(db, 90)) - SPEAKS_DB
+    # (a side with a few sounding frames in silence: its level from those frames, not from the silence around them)
+    level = lambda s_: float(np.percentile(s_, 90)) if np.percentile(s_, 90) > -90 else float(np.percentile(s_[s_ > -90], 90))
+    thr = min(level(s_) for s_ in sides) - SPEAKS_DB if sides else float(np.percentile(db, 90)) - SPEAKS_DB
     runs, k = [], 0
     while k < n:
         if db[k] > thr:
@@ -470,6 +472,7 @@ def latin(w: str) -> bool:
     return all(c.isdigit() or "LATIN" in unicodedata.name(c, "") for c in w)
 
 
+@functools.lru_cache(maxsize=65536)
 def alike(written: str, heard: str) -> float:
     """How alike a word in another script and one in Latin letters sound: their consonants, once the first is put in
     Latin letters (anyascii); the same word at 0.75 or more ("कंप्यूटर" and "computer" 1.0, "كمبيوتر" 1.0, "컴퓨터"
@@ -515,32 +518,37 @@ def loanwords(written: list[str], heard: list[str]) -> tuple[int, int]:
         h = heard[j]
         if norm(h).isdigit():
             return
-        for k in (1, 2, 3):
-            if i + k <= W and sounds_alike(" ".join(written[i:i + k]), h) and (
-                    k == 1 or not any(sounds_alike(w, h) for w in written[i:i + k])):
+        for k in (1, 2, 3):  # (written words for one heard word: together better than any smaller run of them)
+            if i + k > W:
+                break
+            r = alike(" ".join(written[i:i + k]), h)
+            if r >= 0.75 and (k == 1 or r > max(alike(" ".join(written[a_:b_]), h) for a_ in range(i, i + k)
+                                                 for b_ in range(a_ + 1, i + k + 1) if b_ - a_ < k)):
                 yield k, 1
         name = norm(h).lower()
         if name.isascii() and name.isalpha() and 2 <= len(name) <= 5 and i + len(name) <= W and all(
                 alike(written[i + t], LETTERS[c]) >= 0.75 for t, c in enumerate(name)):
             yield len(name), 1
-        for m in (2, 3):
+        for m in (2, 3):  # (heard words for one written word: together better than any smaller run of them)
             if j + m > H or any(norm(x).isdigit() for x in heard[j:j + m]):
                 break
             r = alike(written[i], "".join(heard[j:j + m]))
-            if r >= 0.75 and r > max(alike(written[i], x) for x in heard[j:j + m]):
+            if r >= 0.75 and r > max(alike(written[i], "".join(heard[a_:b_]))
+                                     for a_ in range(j, j + m) for b_ in range(a_ + 1, j + m + 1) if b_ - a_ < m):
                 yield 1, m
 
-    @functools.lru_cache(maxsize=None)
-    def best(i: int, j: int) -> tuple[int, int]:
-        if i >= W or j >= H:
-            return 0, 0
-        out = max(best(i + 1, j), best(i, j + 1))
-        for k, m in units(i, j):
-            c, u = best(i + k, j + m)
-            out = max(out, (c + k, u + m))
-        return out
-
-    return best(0, 0)
+    # (from the end, a table: a long run can't run out of stack; units only near the diagonal, where an in-order
+    # alignment of two runs of these lengths can be)
+    best = [[(0, 0)] * (H + 1) for _ in range(W + 1)]
+    for i in range(W - 1, -1, -1):
+        for j in range(H - 1, -1, -1):
+            out = max(best[i + 1][j], best[i][j + 1])
+            if abs(j - i * H / max(W, 1)) <= 12:
+                for k, m in units(i, j):
+                    c, u = best[i + k][j + m]
+                    out = max(out, (c + k, u + m))
+            best[i][j] = out
+    return best[0][0]
 
 
 def similarity(expected: str, heard: str, unspaced: bool = False) -> float:

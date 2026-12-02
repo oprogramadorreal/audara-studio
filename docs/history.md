@@ -6801,6 +6801,15 @@ written word when together they sound more like it than any one alone ("web page
 for nothing. And the side of the search left out as silent was one whose 90th percentile was under -90 dBFS, which threw
 away a side with five audible frames and replayed 0.2 s of a real take: a side is kept when anything in it sounds.
 
+Both found the alignment's first form recursed: a 520-word run heard in Latin letters (a track in the wrong language, or
+a language whose transcript comes back in Latin letters) raised RecursionError after the transcription was paid, and
+again on every run. It is now a table filled from the end, units only near the diagonal, with the sound comparisons
+cached: 550 words take 0.2 s. Codex also found that "chatbot" credited "दो चैट बॉट" (two chatbots) and "web page two"
+credited "वेबपेज" with "two" in it, and a side with four sounding frames in silence still hid a 0.96 s pause; Fable,
+that "वेब पेज" heard as "webpage" got half. A run of words now stands for one word on the other side only when together
+they sound more like it than any smaller run of them does, on both sides alike, and a side whose 90th percentile sits
+at silence is measured by its sounding frames.
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the
