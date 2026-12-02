@@ -6819,6 +6819,19 @@ follow-ups from Fable: a loanword of one consonant ("न्यू" for "New", "�
 cost; and in a run longer than 200 words, 40 words added or left out in the middle score lower than an in-order match
 would, which errs toward flagging a take that bad.
 
+Fable would merge that too, with one more follow-up of the same weight ("यू ट्यूब" written as two words and heard as
+"YouTube" gets half; "यूट्यूब" as one is credited). Codex held it on four: past the 40,000 cells a clean passage of
+25 acronyms, 25 compounds and 110 words dropped from 100% to 81% for one word more, since any band leaves a cliff
+somewhere; "compiler" took "सी कंपाइलर" (C compiler) whole, the "c" of it read as the letter's name; "email" took "ई
+और मेल" (E and mail), the first suffix that passed kept without asking whether each word helped, while "iPadAir" got
+only "आई पैड" of "आई पैड एयर"; and a quote before "code" left the whole word to match again after its first letter was
+taken. The alignment is now exact at any length: a bound on how alike two runs can sound (their letters in common, the
+most SequenceMatcher could match) is found for every pair at once with numpy, only the pairs it allows are compared,
+and the table is filled a row at a time, so 2,000 words take 1.4 s and 4,000 take 7 s, where the band took 7 and 17. A
+first letter counts as said by its name only with a consonant after it in the word, punctuation aside ("iPhone",
+"email", not "compiler" or "code"), and its rest takes two written words only when better than either alone. All 695
+transcripts of the video score as they did.
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the

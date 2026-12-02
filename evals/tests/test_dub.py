@@ -1045,6 +1045,19 @@ class DubTest(unittest.TestCase):
         self.assertLess(dub.similarity("यह आई फोन 15 है", "यह iPhone16 है"), 0.85)
         self.assertEqual(dub.similarity(" ".join(["ए आई"] * 12 + ["वेबपेज"] * 12),
                                         " ".join(["AI"] * 12 + ["web page"] * 12)), 1.0)
+        # every pairing at any length: acronyms and compounds that move the alignment far from even, in a run of 300
+        # written words, the size where a band around it once cut it off (codex)
+        plain = ["कंप्यूटर", "सॉफ्टवेयर", "गेम", "लेवल", "वीडियो"] * 40
+        self.assertEqual(dub.similarity(" ".join(["एच टी एम एल"] * 25 + ["वेबपेज"] * 25 + plain),
+                                        " ".join(["HTML"] * 25 + ["web page"] * 25
+                                                 + ["computer", "software", "game", "level", "video"] * 40)), 1.0)
+        # a first letter by its name only with a consonant after it, punctuation aside, and its rest no longer than
+        # needed (codex)
+        self.assertLess(dub.similarity("यह सी कंपाइलर है", "यह compiler है"), 0.85)
+        self.assertLess(dub.similarity("यह सी कोड है", 'यह "code" है'), 0.85)
+        self.assertLess(dub.similarity("ई और मेल", "email"), 0.85)
+        self.assertEqual(dub.similarity("यह ई मेल है", "यह email है"), 1.0)
+        self.assertEqual(dub.similarity("यह आई पैड एयर है", "यह iPadAir है"), 1.0)
         # a whole passage of loanwords heard in Latin letters: no stack to run out of (codex: 550 words raised)
         self.assertEqual(dub.similarity(" ".join(["कंप्यूटर", "सॉफ्टवेयर", "गेम", "लेवल", "वीडियो"] * 110),
                                         " ".join(["computer", "software", "game", "level", "video"] * 110)), 1.0)

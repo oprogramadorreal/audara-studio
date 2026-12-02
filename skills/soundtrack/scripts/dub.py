@@ -473,32 +473,63 @@ def latin(w: str) -> bool:
     return all(c.isdigit() or "LATIN" in unicodedata.name(c, "") for c in w)
 
 
+def letters(x: str) -> str:
+    x = x.lower().replace("gh", "")
+    # (aspirates as Indic scripts write English sounds: "লেভেল" is "lebhel" for "level"; b, v and p together, as
+    # Arabic writes p with its b; a soft c is s; m and n together, since a nasal mark comes out "m": "साइंस" is
+    # "saaims" for "science". Near-homophones pass too ("sense" for it); unrelated words don't)
+    for a, b in (("ph", "f"), ("bh", "v"), ("kh", "k"), ("th", "t"), ("dh", "d"), ("ce", "se"), ("ci", "si"),
+                 ("cy", "si"), ("c", "k"), ("q", "k"), ("x", "ks"), ("z", "s"), ("j", "g"), ("v", "b"), ("b", "p"),
+                 ("w", "u"), ("y", "i"), ("m", "n")):
+        x = x.replace(a, b)
+    return re.sub(r"[^a-z]", "", x)
+
+
+@functools.lru_cache(maxsize=65536)
+def sound(x: str) -> tuple[str, str, tuple[str, ...]]:
+    """A word as alike() hears it: its letters once in Latin letters (anyascii), their consonants, its numbers."""
+    y = anyascii(x)
+    a = letters(y)
+    return a, re.sub(r"[aeiou]", "", a), tuple(re.findall(r"\d+", y))
+
+
 @functools.lru_cache(maxsize=65536)
 def alike(written: str, heard: str) -> float:
     """How alike a word in another script and one in Latin letters sound: their consonants, once the first is put in
     Latin letters (anyascii); the same word at 0.75 or more ("कंप्यूटर" and "computer" 1.0, "كمبيوتر" 1.0, "컴퓨터"
     0.89; "cat" 0.57, "carpet" 0.67); their letters where either has one consonant or none ("एआई" and "AI" 0.8)."""
-    def letters(x: str) -> str:
-        x = x.lower().replace("gh", "")
-        # (aspirates as Indic scripts write English sounds: "লেভেল" is "lebhel" for "level"; b, v and p together, as
-        # Arabic writes p with its b; a soft c is s; m and n together, since a nasal mark comes out "m": "साइंस" is
-        # "saaims" for "science". Near-homophones pass too ("sense" for it); unrelated words don't)
-        for a, b in (("ph", "f"), ("bh", "v"), ("kh", "k"), ("th", "t"), ("dh", "d"), ("ce", "se"), ("ci", "si"),
-                     ("cy", "si"), ("c", "k"), ("q", "k"), ("x", "ks"), ("z", "s"), ("j", "g"), ("v", "b"), ("b", "p"),
-                     ("w", "u"), ("y", "i"), ("m", "n")):
-            x = x.replace(a, b)
-        return re.sub(r"[^a-z]", "", x)
-    if re.findall(r"\d+", anyascii(written)) != re.findall(r"\d+", anyascii(heard)):  # ("आईफोन15" isn't "iPhone16")
+    (a, ka, da), (b, kb, db) = sound(written), sound(heard)
+    if da != db:  # ("आईफोन15" isn't "iPhone16")
         return 0.0
-    a, b = letters(anyascii(written)), letters(heard)
-    ka, kb = re.sub(r"[aeiou]", "", a), re.sub(r"[aeiou]", "", b)
     if len(ka) < 2 or len(kb) < 2:  # (too few consonants to tell words apart: "hai" and "hi" yes, "hey" no)
         ka, kb = a, b
     return difflib.SequenceMatcher(None, ka, kb, autojunk=False).ratio() if ka and kb else 0.0
 
 
-def sounds_alike(written: str, heard: str) -> bool:
-    return alike(written, heard) >= 0.75
+def shared(p: list[str], q: list[str]) -> np.ndarray:
+    """For each of p and each of q, how many letters they have in common, repeats counted: the most SequenceMatcher
+    could match between them."""
+    out = np.zeros((len(p), len(q)), np.int16)
+    for c in set("".join(p)) & set("".join(q)):
+        out += np.minimum(np.array([x.count(c) for x in p], np.int16)[:, None],
+                          np.array([x.count(c) for x in q], np.int16)[None, :])
+    return out
+
+
+def maybe_alike(p: list[str], q: list[str]):
+    """The pairs (index in p, index in q) that may sound alike, alike() 0.75 or more: a bound on it found for all of them
+    at once (its letters in common), so a long run isn't compared pair by pair."""
+    sp, sq = [sound(x) for x in p], [sound(x) for x in q]
+    la, ka = (np.array([len(x[n]) for x in sp], np.int32).reshape(-1, 1) for n in (0, 1))
+    lb, kb = (np.array([len(x[n]) for x in sq], np.int32).reshape(1, -1) for n in (0, 1))
+    step = max(1, 500_000 // max(len(q), 1))
+    for r in range(0, len(p), step):
+        cons = (ka[r:r + step] >= 2) & (kb >= 2)
+        same = np.where(cons, shared([x[1] for x in sp[r:r + step]], [x[1] for x in sq]),
+                        shared([x[0] for x in sp[r:r + step]], [x[0] for x in sq]))
+        size = np.where(cons, ka[r:r + step] + kb, la[r:r + step] + lb)
+        for a, b in zip(*np.nonzero((size > 0) & (8 * same >= 3 * size))):  # (2 * same / size >= 0.75)
+            yield r + int(a), int(b)
 
 
 LETTERS = {"a": "e", "b": "bi", "c": "si", "d": "di", "e": "i", "f": "ef", "g": "ji", "h": "ech", "i": "ai", "j": "je",
@@ -506,59 +537,66 @@ LETTERS = {"a": "e", "b": "bi", "c": "si", "d": "di", "e": "i", "f": "ef", "g": 
            "u": "iu", "v": "vi", "w": "dabliu", "x": "eks", "y": "uai", "z": "zed"}  # (English letters' names)
 
 
+def fewer(ws: list[str]):
+    """Each smaller choice of these words, in order: "वेब पेज" out of "वेब या पेज"."""
+    return (list(c) for n in range(1, len(ws)) for c in itertools.combinations(ws, n))
+
+
 def loanwords(written: list[str], heard: list[str]) -> tuple[int, int]:
-    """How many written words (in another script) heard Latin words stand for, in order and each once, the alignment that
-    credits the most: one heard word for one written word; for two or three only when each is needed ("गेम प्ले" for
-    "gameplay", not "दो कंप्यूटर" for "computer", where "कंप्यूटर" alone is it and the number goes uncredited); an acronym
-    for its letters' names, whatever its case ("ए आई" for "AI" or "ai"); two or three heard words for one written word
-    when together they sound more like it than any alone ("web page" for "वेबपेज", not "no computer" for "कंप्यूटर").
-    A number stands for nothing. (written words credited, heard words they took)"""
+    """How many written words (in another script) heard Latin words stand for, in order and each once, by the alignment
+    that credits the most, every pairing tried: one heard word for one written word; one for two or three written words,
+    or two or three heard words for one written word, only when together they sound more like it than any fewer of them
+    ("webpage" for "वेब पेज" and "web page" for "वेबपेज", not "chatbot" for "दो चैट बॉट" or "no computer" for "कंप्यूटर");
+    an acronym for its letters' names, whatever its case ("AI" or "ai" for "ए आई"); a name whose first letter is said by
+    its name, a consonant after it ("iPhone15" for "आई फोन 15", not "compiler" for "सी कंपाइलर"). A number stands for
+    nothing. (written words credited, heard words they took)"""
     W, H = len(written), len(heard)
-
-    def fewer(ws: list[str]):  # (each smaller choice of these words, in order: "वेब पेज" out of "वेब या पेज")
-        return (list(c) for n in range(1, len(ws)) for c in itertools.combinations(ws, n))
-
-    def units(i: int, j: int):
-        h = heard[j]
-        if norm(h).isdigit():
-            return
-        for k in (1, 2, 3):  # (written words for one heard word: together better than any fewer of them)
-            if i + k > W:
-                break
-            r = alike(" ".join(written[i:i + k]), h)
-            if r >= 0.75 and (k == 1 or r > max(alike(" ".join(c), h) for c in fewer(written[i:i + k]))):
-                yield k, 1
-        name = norm(h).lower()
-        if name.isascii() and name.isalpha() and 2 <= len(name) <= 5 and i + len(name) <= W and all(
-                alike(written[i + t], LETTERS[c]) >= 0.75 for t, c in enumerate(name)):
-            yield len(name), 1
-        # (a name whose first letter is said by its name: "आई फोन 15" for "iPhone15", "आई पैड" for "iPad")
-        first = norm(h)[:1].lower()
-        if first.isascii() and first.isalpha() and len(norm(h)) > 2 and alike(written[i], LETTERS[first]) >= 0.75:
-            for k in (1, 2):
-                if i + 1 + k <= W and sounds_alike(" ".join(written[i + 1:i + 1 + k]), h[1:]):
-                    yield 1 + k, 1
-                    break
-        for m in (2, 3):  # (heard words for one written word: together better than any fewer of them)
-            if j + m > H or any(norm(x).isdigit() for x in heard[j:j + m]):
-                break
-            r = alike(written[i], "".join(heard[j:j + m]))
-            if r >= 0.75 and r > max(alike(written[i], "".join(c)) for c in fewer(heard[j:j + m])):
-                yield 1, m
-
-    # (from the end, a table: a long run can't run out of stack; every pairing for runs of a sensible size, and for a
-    # long one, a whole track in the wrong language, only those within 24 words of the diagonal)
-    best = [[(0, 0)] * (H + 1) for _ in range(W + 1)]
-    whole = W * H <= 40000
+    if not W or not H:
+        return 0, 0
+    num = [norm(x).isdigit() for x in heard]
+    ws = [(i, k, " ".join(written[i:i + k])) for k in (1, 2, 3) for i in range(W - k + 1)]
+    hs = [(j, m, "".join(heard[j:j + m])) for m in (1, 2, 3) for j in range(H - m + 1) if not any(num[j:j + m])]
+    units = []
+    for side_w, side_h in ((ws, [x for x in hs if x[1] == 1]), ([x for x in ws if x[1] == 1], [x for x in hs if x[1] > 1])):
+        for a, b in maybe_alike([x[2] for x in side_w], [x[2] for x in side_h]):
+            (i, k, w), (j, m, h) = side_w[a], side_h[b]
+            r = alike(w, h)
+            if r >= 0.75 and r > max([alike(" ".join(c), h) for c in fewer(written[i:i + k])]
+                                     + [alike(w, "".join(c)) for c in fewer(heard[j:j + m])], default=0.0):
+                units.append((i, j, k, m))
+    named: dict[str, set[int]] = {}  # (the written words that sound like a letter's name, by letter)
+    for a, b in maybe_alike(written, list(LETTERS.values())):
+        c = list(LETTERS)[b]
+        if alike(written[a], LETTERS[c]) >= 0.75:
+            named.setdefault(c, set()).add(a)
+    for j, h in enumerate(heard):
+        x = norm(h)
+        if not (x[:1].isascii() and x[:1].isalpha()):
+            continue
+        if x.isascii() and x.isalpha() and 2 <= len(x) <= 5:  # (an acronym: each letter by its name)
+            units += [(i, j, len(x), 1) for i in named.get(x[0], ()) if all(i + t in named.get(c, ()) for t, c in enumerate(x))]
+        if len(x) > 2 and x[1] not in "aeiou":  # (a first letter said by its name: a consonant after it, not "co" of "code")
+            for i in named.get(x[0], ()):
+                for k in (1, 2):
+                    rest = written[i + 1:i + 1 + k]
+                    if len(rest) == k and (r := alike(" ".join(rest), x[1:])) >= 0.75 and (
+                            k == 1 or r > max(alike(w, x[1:]) for w in rest)):
+                        units.append((i, j, 1 + k, 1))
+    # (the table from the end, a row at a time: from (i, j) on, the most credited, then the most heard words taken, as
+    # credited << 20 | taken; a skipped heard word is the best further along the row, a skipped written word the row
+    # below)
+    by_row: dict[int, list] = {}
+    for i, j, k, m in units:
+        by_row.setdefault(i, []).append((j, k, m))
+    rows = {W: np.zeros(H + 1, np.int64)}
     for i in range(W - 1, -1, -1):
-        for j in range(H - 1, -1, -1):
-            out = max(best[i + 1][j], best[i][j + 1])
-            if whole or abs(j - i * H / max(W, 1)) <= 24:
-                for k, m in units(i, j):
-                    c, u = best[i + k][j + m]
-                    out = max(out, (c + k, u + m))
-            best[i][j] = out
-    return best[0][0]
+        row = rows[i + 1].copy()
+        for j, k, m in by_row.get(i, ()):
+            row[j] = max(row[j], rows[i + k][j + m] + (k << 20) + m)
+        rows[i] = np.maximum.accumulate(row[::-1])[::-1]
+        rows.pop(i + 6, None)  # (a unit takes five written words at most)
+    v = int(rows[0][0])
+    return v >> 20, v & 0xFFFFF
 
 
 def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
