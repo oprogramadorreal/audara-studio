@@ -6851,6 +6851,17 @@ scripts write them, compared plainly ("bi", "vai", "ec" for "एच"). A single 
 "㎏" entirely: only marks nobody says (™, ®, ©, ℠) are dropped, before the letters are read too ("eInk™"). And the
 vowel tie-break is cached: 700 of "ई मेल" heard as "email" take 3.7 s, not 10.6.
 
+Fable would merge that, with one follow-up; Codex held it on five, all taken. The plain names missed how other scripts
+spell them (Arabic "sy" for C, Hindi "eph" for F, Bengali "bhi" for V, which came out B): a sound written with two
+letters is read as one, y as i and w as v, on both sides. A written name with a number ("एम2", M2) was M, so "M" passed
+for it: a word with a number is no letter's name. "सी।" and "Ｃ" weren't a letter alone: the punctuation around a heard
+word is any Unicode punctuation but "#" and its kind, its width made usual. "I" passed for "ई" (E) by sound though "ई"
+is E's name: a letter's name heard as a lone letter is credited by its name only. And a name led by a spoken letter took
+"HDR+" and "iOS1.2" once norm() had dropped the "+" and the point: it applies only to a heard word of letters and
+digits. Fable's follow-up: at 0.75, common words were letters' names ("दिल" D, "एक" X, "गेम" M), so "उसके D में"
+passed for "उसके दिल में"; the bar is 0.85, with the few spellings between added (Hindi W, Bengali Y, Korean C). What
+stays: "के" is K exactly as Hindi writes it, and "भी" (also) is V as Bengali writes it.
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the

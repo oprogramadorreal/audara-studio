@@ -550,31 +550,57 @@ def near(q: list[str]):
     return pairs
 
 
-NAMES = {"a": ("e", "ei", "ey"), "b": ("bi",), "c": ("si",), "d": ("di",), "e": ("i",), "f": ("ef",), "g": ("ji", "dzhi"),
+def plainly(x: str) -> str:
+    """Letters a to z as said, for telling letters' names apart: a sound two letters write as one (ph, bh, kh, gh, dh,
+    th), y as i and w as v, as scripts without them write them (Bengali "bhi" for V, Arabic "sy" for C)."""
+    x = re.sub(r"[^a-z]", "", x.lower())
+    for a, b in (("ph", "f"), ("bh", "v"), ("kh", "k"), ("gh", "g"), ("dh", "d"), ("th", "t"), ("y", "i"), ("w", "v")):
+        x = x.replace(a, b)
+    return x
+
+
+NAMES = {"a": ("e", "ei"), "b": ("bi",), "c": ("si", "ssi"), "d": ("di",), "e": ("i",), "f": ("ef",), "g": ("ji", "dzhi"),
          "h": ("ech", "eich", "ec", "eic"), "i": ("ai",), "j": ("je", "jei", "dzhei"), "k": ("ke", "kei"), "l": ("el",),
-         "m": ("em",), "n": ("en",), "o": ("o", "ou"), "p": ("pi",), "q": ("kyu", "kiu"), "r": ("ar",), "s": ("es",),
-         "t": ("ti",), "u": ("yu", "iu"), "v": ("vi",), "w": ("dablyu", "dabalyu", "dabliu"), "x": ("eks", "ex"),
-         "y": ("vai", "wai", "uai"), "z": ("zed", "jed", "zi", "zet")}  # (English letters' names as other scripts write them)
+         "m": ("em",), "n": ("en",), "o": ("o", "ou"), "p": ("pi",), "q": ("kiu",), "r": ("ar",), "s": ("es",),
+         "t": ("ti",), "u": ("iu",), "v": ("vi",), "w": ("dabliu", "dbliu", "dabaliu", "dablu"), "x": ("eks", "ex"),
+         "y": ("vai", "uai", "oiai"), "z": ("zed", "jed", "zi", "zet")}  # (English letters' names as other scripts write them, plainly())
 
 
 @functools.lru_cache(maxsize=65536)
 def letter_named(w: str) -> frozenset[str]:
     """The letter whose English name a written word is, put plainly in Latin letters, without alike()'s blurring of b, v
-    and p or of m and n ("बी" is B, not P or V; "एम" M, not N; "वाई" Y): the closest name, 0.75 or more."""
-    x = re.sub(r"[^a-z]", "", anyascii(w.translate(SILENT)).lower())
+    and p or of m and n ("बी" is B, not P or V; "एम" M, not N; "वाई" Y): the closest name, 0.85 or more ("दिल" isn't D,
+    nor "एक" X; "के" is K, as Hindi writes it). A word with a
+    number is no letter's name ("एम2" is M2)."""
+    y = anyascii(w.translate(SILENT))
+    if re.search(r"\d", y):
+        return frozenset()
+    x = plainly(y)
     best: dict[str, float] = {}
     for c, ns in NAMES.items():
         for n in ns:
-            if 8 * min(len(x), len(n)) >= 3 * (len(x) + len(n)):  # (else under 0.75 whatever they share)
+            if 2 * min(len(x), len(n)) >= 0.85 * (len(x) + len(n)):  # (else under 0.85 whatever they share)
                 best[c] = max(best.get(c, 0.0), difflib.SequenceMatcher(None, x, n, autojunk=False).ratio())
     top = max(best.values(), default=0.0)
-    return frozenset(c for c, r in best.items() if r == top >= 0.75)
+    return frozenset(c for c, r in best.items() if r == top >= 0.85)
 
 
 @functools.lru_cache(maxsize=65536)
 def heard_as(written: str, heard: str) -> tuple[float, float]:
     """alike(), then the letters with their vowels, to break a tie."""
     return alike(written, heard), difflib.SequenceMatcher(None, sound(written)[0], sound(heard)[0], autojunk=False).ratio()
+
+
+def bare(h: str) -> str:
+    """A heard word without the punctuation around it, in its usual width: "C.", "C।" and "Ｃ" are "C"; "C#" stays."""
+    h = unicodedata.normalize("NFKC", h.translate(SILENT))
+    edge = lambda c: unicodedata.category(c)[0] == "P" and c not in "#%&@*/\\"
+    i, j = 0, len(h)
+    while i < j and edge(h[i]):
+        i += 1
+    while j > i and edge(h[j - 1]):
+        j -= 1
+    return h[i:j]
 
 
 def fewer(ws: list[str]):
@@ -598,13 +624,17 @@ def loanwords(written: list[str], heard: list[str]) -> tuple[int, int]:
     h1, hm = [x for x in hs if x[1] == 1], [x for x in hs if x[1] > 1]
     to_one, to_many = near([x[2] for x in h1]), near([x[2] for x in hm])
     named = {i: c for i, w in enumerate(written) if (c := letter_named(w))}  # (written words that are a letter's name)
-    # (heard words by their first letter, and whether they are only letters: "AI", "A.I." or "C.", not "C++" or "C#")
-    initial: dict[str, list[tuple[int, str, bool]]] = {}
+    # (heard words by their first letter, whether they are only letters, an acronym or a letter alone ("AI", "A.I.", "C."
+    # but not "C++" or "C#"), and whether only letters and digits, a name ("iPhone15", not "HDR+" or "iOS1.2"))
+    initial: dict[str, list[tuple[int, str, bool, bool]]] = {}
+    letter = [False] * H  # (a letter alone: a letter's name heard as it only by name, never by sound, "I" for "ई" (E))
     for j, h in enumerate(heard):
-        h = h.translate(SILENT)
-        x, core = norm(h), h.strip(".,;:!?\"'“”‘’«»()[]¿¡…").replace(".", "")
+        core = bare(h)
+        x, dots = norm(core), core.replace(".", "")
         if x[:1].isascii() and x[:1].isalpha():
-            initial.setdefault(x[0], []).append((j, x, core.isascii() and core.isalpha()))
+            alone = dots.isascii() and dots.isalpha()
+            initial.setdefault(x[0], []).append((j, x, alone, core.isascii() and core.isalnum()))
+            letter[j] = alone and len(x) == 1
 
     def units(lo: int, hi: int):
         """The units that start at written words lo to hi: (written word, heard word, written words, heard words)."""
@@ -612,13 +642,15 @@ def loanwords(written: list[str], heard: list[str]) -> tuple[int, int]:
         for side_w, side_h, pairs in ((ws, h1, to_one), ([x for x in ws if x[1] == 1], hm, to_many)):
             for a, b in pairs([x[2] for x in side_w]):
                 (i, k, w), (j, m, h) = side_w[a], side_h[b]
+                if any(letter[j:j + m]) and any(t in named for t in range(i, i + k)):
+                    continue
                 r = alike(w, h)
                 if r >= 0.75 and r > max([alike(" ".join(c), h) for c in fewer(written[i:i + k])]
                                          + [alike(w, "".join(c)) for c in fewer(heard[j:j + m])], default=0.0):
                     yield i, j, k, m
         for i in range(lo, hi):
             for c in named.get(i, ()):
-                for j, x, alone in initial.get(c, ()):
+                for j, x, alone, name in initial.get(c, ()):
                     if alone and len(x) <= 5 and i + len(x) <= W and all(
                             t in named.get(i + n, ()) for n, t in enumerate(x)):  # (an acronym, or a letter, by name)
                         yield i, j, len(x), 1
@@ -627,7 +659,7 @@ def loanwords(written: list[str], heard: list[str]) -> tuple[int, int]:
                     for k in (1, 2):
                         rest = written[i + 1:i + 1 + k]
                         w = " ".join(rest)
-                        if len(x) > 2 and len(rest) == k and (r := alike(w, x[1:])) >= 0.75 and (
+                        if name and len(x) > 2 and len(rest) == k and (r := alike(w, x[1:])) >= 0.75 and (
                                 k == 1 or r > max(alike(v, x[1:]) for v in rest)) and heard_as(w, x[1:]) > heard_as(w, x):
                             yield i, j, 1 + k, 1
 
