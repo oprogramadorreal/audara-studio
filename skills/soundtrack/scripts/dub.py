@@ -347,7 +347,7 @@ def sounds_db(x: np.ndarray, t0: float, t1: float) -> float:
 
 
 def pause_between(x: np.ndarray, lo: float, hi: float, gap: tuple[float, float], first: bool = False,
-                  inner: list[tuple[float, float]] = ()) -> tuple[float, float] | None:
+                  inner: list[tuple[float, float]] = (), ends: tuple[float, float] | None = None) -> tuple[float, float] | None:
     """The pause two sentences of a line are cut apart in, measured on the sound between lo and hi (seconds): of the
     quiet stretches there (every 10 ms frame SPEAKS_DB or more under the stretch's loud ones, MIN_PAUSE or longer,
     speech on both sides), the one that overlaps the word times' own gap the most, else the nearest to it: the word
@@ -355,7 +355,8 @@ def pause_between(x: np.ndarray, lo: float, hi: float, gap: tuple[float, float],
     lines (two recordings), the first one that reaches past the earlier line's last word time: a line can open on a
     sound with a longer quiet after it (a scoff, a sigh); 0.25 s or longer, as the silence between two recordings is
     and a stop consonant isn't. A stretch on a pause between two words of one sentence (`inner`, their word times'
-    gaps) that misses the sentences' own gap is that sentence's pause, not theirs. (end, start), or None when there is
+    gaps) that misses the sentences' own gap is that sentence's pause, not theirs, and one that would leave either
+    sentence no speech of its own between it and the sentences' outer word times (`ends`) is neither's. (end, start), or None when there is
     no such stretch: the voice ran the sentences together."""
     # (frames a little past lo..hi either side, so a stretch that starts at its edge shows where it starts)
     a = max(0, int(round((lo - 0.25) * SR)))
@@ -365,8 +366,10 @@ def pause_between(x: np.ndarray, lo: float, hi: float, gap: tuple[float, float],
         return None
     # (quiet against the quieter side: a quiet sentence beside a loud one isn't a pause)
     g0, g1 = gap
-    sides = [s_ for s_ in (db_at(x, lo, min(g0, hi)) if g0 > lo else np.array([]),
-                           db_at(x, max(g1, lo), hi) if hi > g1 else np.array([])) if len(s_)]
+    # (each side by its audible frames: a side that is all silence would put the bar under everything)
+    sides = [s_[s_ > -90] for s_ in (db_at(x, lo, min(g0, hi)) if g0 > lo else np.array([]),
+                                    db_at(x, max(g1, lo), hi) if hi > g1 else np.array([]))]
+    sides = [s_ for s_ in sides if len(s_)]
     thr = min(float(np.percentile(s_, 90)) for s_ in sides) - SPEAKS_DB if sides else float(np.percentile(db, 90)) - SPEAKS_DB
     runs, k = [], 0
     while k < n:
@@ -381,7 +384,11 @@ def pause_between(x: np.ndarray, lo: float, hi: float, gap: tuple[float, float],
             if r_[1] > lo and r_[0] < hi:  # (one that reaches into lo..hi)
                 runs.append(r_)
         k = e + 1
-    ov = lambda r, g: min(r[1], g[1]) - max(r[0], g[0])
+    if ends is not None:  # (30 ms of speech, at least, on each side of it within the two sentences)
+        speaks = lambda t0, t1: t1 > t0 and int(np.sum(db_at(x, t0, t1) > thr)) >= 3
+        runs = [r for r in runs if speaks(ends[0], r[0]) and speaks(r[1], ends[1])]
+    # (overlap with a gap; a gap of no width, two word times that meet, is on a pause it falls in)
+    ov = lambda r, g: (min(r[1], g[1]) - max(r[0], g[0])) if g[1] > g[0] else (0.001 if r[0] <= g[0] <= r[1] else -1.0)
     kept = [r for r in runs if ov(r, gap) > 0 or not any(ov(r, g) > 0 for g in inner)]
     if len(kept) < len(runs) and not any(ov(r, gap) > 0 for r in kept):
         return None  # (a pause on a word's gap, none on the sentences': which is theirs is unsure, so no cut)
@@ -391,7 +398,8 @@ def pause_between(x: np.ndarray, lo: float, hi: float, gap: tuple[float, float],
     after = [r for r in runs if r[1] > g0 and r[1] - r[0] >= 0.25] if first else []  # (not a stop consonant)
     if after:
         return after[0]
-    return max(runs, key=lambda r: min(r[1], g1) - max(r[0], g0))  # (overlap; apart, minus the distance)
+    return max(runs, key=lambda r: ov(r, gap) if g1 <= g0 and ov(r, gap) > 0 else
+               min(r[1], g1) - max(r[0], g0))  # (overlap; apart, minus the distance)
 
 
 def sound_edges(x: np.ndarray, lo: float, s0: float, s1: float, hi: float, floor: float) -> tuple[float, float]:
@@ -467,11 +475,15 @@ def sounds_alike(written: str, heard: str) -> bool:
     def letters(x: str) -> str:
         x = x.lower().replace("gh", "")
         # (aspirates as Indic scripts write English sounds: "লেভেল" is "lebhel" for "level"; b, v and p together, as
-        # Arabic writes p with its b)
-        for a, b in (("ph", "f"), ("bh", "v"), ("kh", "k"), ("th", "t"), ("dh", "d"), ("c", "k"), ("q", "k"),
-                     ("x", "ks"), ("z", "s"), ("j", "g"), ("v", "b"), ("b", "p"), ("w", "u"), ("y", "i")):
+        # Arabic writes p with its b; a soft c is s; m and n together, since a nasal mark comes out "m": "साइंस" is
+        # "saaims" for "science". Near-homophones pass too ("sense" for it); unrelated words don't)
+        for a, b in (("ph", "f"), ("bh", "v"), ("kh", "k"), ("th", "t"), ("dh", "d"), ("ce", "se"), ("ci", "si"),
+                     ("cy", "si"), ("c", "k"), ("q", "k"), ("x", "ks"), ("z", "s"), ("j", "g"), ("v", "b"), ("b", "p"),
+                     ("w", "u"), ("y", "i"), ("m", "n")):
             x = x.replace(a, b)
         return re.sub(r"[^a-z]", "", x)
+    if re.findall(r"\d+", anyascii(written)) != re.findall(r"\d+", heard):  # ("आईफोन15" isn't "iPhone16")
+        return False
     a, b = letters(anyascii(written)), letters(heard)
     ka, kb = re.sub(r"[aeiou]", "", a), re.sub(r"[aeiou]", "", b)
     if len(ka) < 2 or len(kb) < 2:  # (too few consonants to tell words apart: "hai" and "hi" yes, "hey" no)
@@ -497,10 +509,17 @@ def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
         if op == "equal":
             got += i2 - i1
         elif op == "replace" and all(latin(w) for w in hw[j1:j2]) and not all(latin(w) for w in ew[i1:i2]):
-            # (word by word where the counts agree, so a right word can't carry a wrong one; else the run whole)
-            pairs = (list(zip(er[i1:i2], hr[j1:j2])) if i2 - i1 == j2 - j1 else
-                     [(" ".join(er[i1:i2]), " ".join(hr[j1:j2]))] * min(i2 - i1, j2 - j1))
-            got += sum(1 for a_, b_ in pairs if not norm(b_).isdigit() and sounds_alike(a_, b_))
+            # (word by word: each heard word credits the one to three written words it stands for, in order and once,
+            # "ए आई" for "AI"; so a right word can't carry a wrong one, nor a number credit anything)
+            i = i1
+            for h in hr[j1:j2]:
+                if norm(h).isdigit():
+                    continue
+                hit = next(((i_, k) for i_ in range(i, i2) for k in (1, 2, 3)
+                            if i_ + k <= i2 and sounds_alike(" ".join(er[i_:i_ + k]), h)), None)
+                if hit:
+                    got += hit[1]
+                    i = hit[0] + hit[1]
         extra += max(0, (j2 - j1) - (i2 - i1))
     return max(chars, got / (len(ew) + extra))
 
@@ -1826,6 +1845,7 @@ def cmd_place(a) -> dict:
         a0, a1, b0, b1 = A["words"][0]["start"], A["words"][-1]["end"], B["words"][0]["start"], B["words"][-1]["end"]
         inner = [(u["end"], w["start"]) for P in (A, B) for u, w in zip(P["words"], P["words"][1:])]
         got = pause_between(y, max(a0, a1 - SNAP), min(b1, b0 + SNAP), (a1, b0), first=A["line"] != B["line"],
+                            ends=(a0, b1),
                             inner=inner)
         if A["line"] != B["line"]:
             # two lines, two recordings: they meet in the silence between the recordings (eleven.py says where each

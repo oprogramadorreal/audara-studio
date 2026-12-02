@@ -6762,6 +6762,23 @@ rebuild hints say it is free only while every block's audio and timing file are 
 with every word 0.4 s late, the filter keeps 24 of 106 real lines' sentences together where the commit before kept 20
 (no more speech lost).
 
+Fable would merge that; Codex found four more, all taken. The wider frames let a pause after the second sentence (on a
+real Arabic take with word times 0.4 s late) take the whole second sentence into the first piece: a pause must now leave
+each sentence 30 ms of its own speech between it and their outer word times. Runs of different lengths credited one
+match twice ("computer 90" scored 87.5% for "कंप्यूटर ए आई"): each heard word now credits the one to three written words
+it stands for, in order and once, and a number nothing. Two word times that meet inside a measured pause were taken for
+no gap at all, and beside a word's own pause the line was kept whole with its second sentence 0.65 s from its picture:
+a gap of no width counts as on the pause it falls in. And "आईफोन15" passed as "iPhone16": numbers in a name must agree.
+Testing those turned up one more: a side of the search with no sound at all put the quiet bar under everything, so no
+pause could be found; each side is now judged by its audible frames. Fable's follow-up was not left for later: the
+0.75 bar refused "साइंस" for "Science", "इंजीनियरिंग" for "Engineering" and "पेंटिंग" for "painting" (the nasal mark
+comes out "m", a soft c was read as k), so the real "software engineering... computer science..." paragraph would fail
+a voice test (0.71 in Hindi, 0.67 in Bengali); with m and n together and a soft c read as s it scores 1.0. The price is
+that a near-homophone passes ("sense" for "साइंस", "pointing" for "पेंटिंग") where unrelated words still don't
+("banana", "cat", "carpet", "hamster", "table"): the voice test is there for a take in the wrong language or garbled, a
+voice reading its text doesn't say "pointing" for "पेंटिंग", and two failed tests stop a language, as a real Hindi one
+nearly did. Every real Hindi and Bengali voice test of both videos passes (0.89 to 1.0).
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the

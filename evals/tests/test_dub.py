@@ -1016,6 +1016,22 @@ class DubTest(unittest.TestCase):
         self.assertEqual(dub.similarity("यह एआई है", "यह AI है"), 1.0)
         self.assertEqual(dub.similarity("হাই লেভেল", "high level"), 1.0)  # (ভ for v, as Bengali writes it: fable)
         self.assertLess(dub.similarity("यह किताब है", "यह table है"), 0.85)
+        # runs of different lengths aligned word by word; numbers in names agree (codex)
+        self.assertEqual(dub.similarity("मेरे पास कंप्यूटर ए आई है", "मेरे पास computer AI है"), 1.0)
+        self.assertLess(dub.similarity("मेरे पास कंप्यूटर ए आई है", "मेरे पास computer 90 है"), 0.85)
+        self.assertLess(dub.similarity("यह आईफोन15 है", "यह iPhone16 है"), 0.85)
+        self.assertEqual(dub.similarity("यह आईफोन15 है", "यह iPhone15 है"), 1.0)
+        # a nasal mark written "m", a soft c (fable: the real "software engineering... computer science..." paragraph
+        # scored 0.71 in Hindi without them)
+        self.assertEqual(dub.similarity("सॉफ्टवेयर इंजीनियरिंग कंप्यूटर साइंस", "software engineering computer science"), 1.0)
+        # a pause after the second sentence leaves it no speech of its own: not theirs; two word times that meet inside
+        # a pause are on it, even beside a word's own pause (codex)
+        x = sound([(0.8, 2.0), (2.4, 3.0), (3.55, 3.8)], 4.0)
+        self.assertEqual(dub.pause_between(x, 2.5, 3.4, (3.1, 3.3)), (3.0, 3.55))
+        self.assertIsNone(dub.pause_between(x, 2.5, 3.4, (3.1, 3.3), ends=(0.8, 3.4)))
+        self.assertEqual(dub.pause_between(x, 1.8, 3.4, (2.0, 2.4), ends=(0.8, 3.4)), (2.0, 2.4))
+        x = sound([(0.8, 1.3), (1.45, 1.85), (2.15, 3.0)], 3.5)
+        self.assertEqual(dub.pause_between(x, 1.0, 2.6, (2.0, 2.0), inner=[(1.3, 1.45)]), (1.85, 2.15))
         # a line said twice and the next line silent: each line against what was heard in its own time (codex)
         self.assertEqual([r["line"] for r in dub.repeats([(0, "Go."), (1, "Go.")], [("Go.", 0.2), ("Go.", 0.6)], False,
                                                           {0: (0.0, 1.0), 1: (5.0, 6.0)})], [1])
