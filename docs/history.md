@@ -6726,6 +6726,13 @@ which rewrote the take's words as a side effect, and called it free after a fail
 anything and says what speak does: rebuild the words for free with every block made, and make a missing block,
 paid inside the job.
 
+**The eighth look.** Both would merge it at this point. Fable's reruns: with the new sound edges, two recordings 0.6,
+0.2, 0.12, 0.07 and 0.03 s apart meet cleanly, and its 33 real takes (1,554 lines) placed onto themselves raise no
+issue, with no piece holding another line's sound and no ending left out. Codex's last two follow-ups: speak rebuilds
+for free only while every block's audio and its timing file are there (with one alignment file missing it bought
+that block again); and at a custom gap of 30 ms or less a snapped word can still replay 20 to 50 ms of a trailing
+chuckle (flagged, the chuckle kept on its own line, where main misplaced all 230 ms of it without a word).
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the
