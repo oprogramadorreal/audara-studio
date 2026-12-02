@@ -6,8 +6,8 @@ page is the method and the job's rules. The youtube-package skill offers dubs wi
 languages (its references/languages.md: the offer, the translations, the subtitles, where files go); a dub
 asked here directly follows the same job.
 
-Contents: What a track is · What it needs · The yes · The job · A language, step by step · Fixes inside the
-yes · Stops · Checks · Lessons
+Contents: What a track is · What it needs · Several voices · The yes · The job · A language, step by step ·
+Fixes inside the yes · Stops · Checks · Lessons
 
 ## What a track is
 
@@ -28,6 +28,19 @@ picture isn't changed: words it shows stay in the original language (the subtitl
 - A translation per language, `youtube/<code>/narration.txt` (`dub.py source` writes the original's lines as
   paragraphs to translate): one paragraph per line, sentence for sentence where the language allows. The
   director's script is locked; its translation is the agent's work, faithful to it.
+
+## Several voices
+
+A dialogue (two characters, each in an ElevenLabs voice of its own, `who` on each line of `data/words.json`)
+isn't `dub.py`'s yet: it dubs one voice, so `plan` refuses a narration whose lines name more than one speaker
+rather than give every line the same voice. A project's own tool that dubs one keeps what this page keeps: the
+director's yes and a cap that every paid request is reserved against before it is sent (never `eleven.py
+--yes` outside such a ledger); a voice test per voice; each voice's lines cut only in a pause measured on the
+sound (`dub.py`'s `pause_between`), never at the voice service's word times; the placed dialogue transcribed
+and checked line by line for words said twice (`repeats`); `mix.py` with the video's own music and effects; and
+`dub.py`'s files (`dub/<code>/audio/voice.wav`, `data/words-placed.json`, `youtube/<code>/mix.wav`), so
+`youtube.ts srt` and `check` work on it unchanged. Two such tools dropped the ledger and cut at word times; the
+second's dubs had a clipped word and lines said twice in most languages (docs/history.md, 2026-12-02).
 
 ## The yes
 
@@ -83,18 +96,24 @@ for something else (art, music), anything in YouTube Studio.
    failure stops the language. Read what eleven.py measures on it too (pace against the original's,
    loudness).
 3. `dub.py speak --video <video> --lang <code>`: the other paragraphs, then the narration assembled.
-4. `dub.py place --video <video> --lang <code>`: each sentence where its original sentence starts, cut only
-   in measured pauses; a sentence that runs long may start up to 0.25 s early, be sped up to 8% (pitch
-   kept), or push the next one up to 0.4 s late; past that it is an open issue saying how much shorter it
-   must be, and nothing may run past the video's end. A line whose sentences don't match the original's one
-   for one goes as one piece from the line's start. Each line is matched to the original line's level. Words the picture follows go in
+4. `dub.py place --video <video> --lang <code>`: each sentence where its original sentence starts, cut out in
+   the pause measured on the sound, not at the word times (they drift where a sound has no letters: a scoff
+   moved them 0.4 s and a cut there clipped a word); a line whose voice doesn't pause between two sentences
+   stays whole, and a cut where the voice still speaks is an open issue. A sentence that runs long may start
+   up to 0.25 s early, be sped up to 8% (pitch kept), or push the next one up to 0.4 s late; past that it is
+   an open issue saying how much shorter it must be, and nothing may run past the video's end. A line whose
+   sentences don't match the original's one for one goes as one piece from the line's start. Each line is
+   matched to the original line's level. Words the picture follows go in
    `dub/<code>/anchors.tsv` (`line<TAB>original words<TAB>translated words`, `#2` for a later occurrence):
    the translated word lands within 0.3 s of the original's, the sentence cut in the pause before it.
 5. `dub.py mix --video <video> --lang <code>`: `youtube/<code>/mix.wav`. It lists the lines where the voice
    sits closer to the music or effects than the same line in the video's mix, with the lift that restores
    the original's margin.
 6. `dub.py hear --video <video> --lang <code>`: the placed voice transcribed and compared with its text;
-   under 85% means missing, repeated or cut words to find.
+   under 85% means missing, repeated or cut words to find. Line by line it also finds words heard twice (a
+   phrase, a word, a stutter), which keep the track from ready: three words twice in six minutes is still
+   99%. A short line read with a tag from `say.tsv` is the usual one: make its block again without the tag.
+   A clipped word reads as whole in a transcript; the cut check in step 4 is what finds it.
 7. youtube-package's `srt --lang <code>` again, now timed on the dubbed voice.
 8. After the last language: `dub.py verify --video <video>` (all of them together).
 
@@ -125,7 +144,7 @@ frame), 48 kHz stereo, no clipped sample, the true peak under the ceiling, the m
 video's mix (files, times, gains), the original voice absent, every placed word inside the track, that it is
 made from what is there now (the translation, the respellings, the voice and its settings, the narration, the
 anchors and levels, the placement, the video's words and mix: a track made before any of them changed fails),
-the placement's open issues, the transcription; and, as things to listen to rather than failures, the loudness against the original
+the placement's open issues, the transcription and its words said twice; and, as things to listen to rather than failures, the loudness against the original
 (integrated, and 3-second stretches more than 3 LU apart) and the spread across languages. `--mp4` muxes each
 track on the final render in `out/<video>/dub/` to watch. Not checked by anything: the accent, the delivery,
 the translation's meaning. Say so in every hand-off: nobody has listened unless the director has.
@@ -139,7 +158,17 @@ From an 8-minute narrated explainer dubbed by hand into eight languages (docs/hi
 - That voice read fast in English and Spanish (220 words a minute, some lines near 300): slower takes fitted
   better where the place allowed. The take report's pace is the check.
 - German ran about as long as the Portuguese; Japanese and Korean used about half its characters, Chinese
-  a third (what the estimate's ratios come from).
+  a third (what the estimate's ratios come from). Characters are what is billed, not time.
 - Numbers and names need a say map in every language (dates, a mission's number, an abbreviation), as the original did.
 - The account was billed about half the list rate per character for its narration: the estimate stays at the
   list rate, and the ledger keeps what was billed.
+
+From two dialogues, two voices each, dubbed into 15 languages by project tools (docs/history.md, 2026-12-02):
+
+- Spoken, Hindi, Arabic, Japanese and Bengali ran 14 to 21% longer than the Portuguese (Japanese with fewer
+  characters): placement left up to 57 lines open in one language, and about 180 were shortened and made
+  again. A translation for a dub is written to the original's speaking time, line by line, from the start.
+- A delivery tag carried to a translated line of a word or two ("Hum, pera aí..." read [realizing something,
+  slowly]) was said twice in most languages, and a one-word line ("Tá bom.") in one; without the tag, once.
+- A tag that makes a sound (a scoff) has no letters for the word times, so they drift after it: cut in the
+  pause measured on the sound.

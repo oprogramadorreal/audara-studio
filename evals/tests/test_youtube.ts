@@ -282,6 +282,7 @@ try {
     ar: 'تبدأ رحلتنا من هنا، على ارتفاع مئة كيلومتر فوق سطح الأرض. هذه هي حافة الفضاء.\n\nالألوان مأخوذة من صور حقيقية التقطتها أقمار صناعية كثيرة على مدى سنوات طويلة. والغيوم حقيقية أيضًا.',
     hi: 'हमारी यात्रा यहीं से शुरू होती है, पृथ्वी की सतह से सौ किलोमीटर ऊपर। यह अंतरिक्ष का किनारा है।\n\nरंग कई सालों में कई उपग्रहों की ली गई असली सैटेलाइट तस्वीरों से आते हैं। बादल भी असली हैं।',
   };
+  tr['zh-Hans'] = '我们的旅程用 Claude Code 从这里开始，在地表上空一百公里。 这里是太空的边缘。\n\n颜色来自许多卫星多年拍摄的真实卫星照片。 云也是真的。';
   for (const [code, text] of Object.entries(tr)) {
     mkdirSync(path.join(sv, 'youtube', code), { recursive: true });
     writeFileSync(path.join(sv, 'youtube', code, 'narration.txt'), text + '\n');
@@ -300,6 +301,11 @@ try {
   expect('srt: Japanese in lines of 13, no spaces, no line opening on a particle', r.code === 0 && c.length >= 3
     && c.every((x) => x.lines.every((l) => g(l, 'ja') <= 13 && !/\s/.test(l) && !/^(は|が|を|に|で|と|も|へ|の|から)/.test(l))), r.out + JSON.stringify(c));
   expect('srt: reports a reading speed over the language\'s guide', /over 4 \(the ja guide's adult speed\)/.test(r.out), r.out);
+  r = inSub(['srt', '--video', 'v', '--lang', 'zh-Hans']);
+  c = r.code === 0 ? cues(path.join(sv, 'youtube', 'zh-Hans', 'subtitles.zh-Hans.srt')) : [];
+  expect('srt: Chinese in lines of 16, a space kept only between words in Latin letters ("Claude Code")', r.code === 0
+    && c.every((x) => x.lines.every((l) => g(l, 'zh') <= 16 && !/ClaudeCode/.test(l) && !/[^A-Za-z\d] | [^A-Za-z\d]/.test(l)))
+    && c.some((x) => /Claude\s+Code/.test(x.lines.join(' '))), r.out + JSON.stringify(c));
   r = inSub(['srt', '--video', 'v', '--lang', 'ko']);
   c = r.code === 0 ? cues(path.join(sv, 'youtube', 'ko', 'subtitles.ko.srt')) : [];
   expect('srt: Korean in lines of 16, its spaces kept', r.code === 0 && c.every((x) => x.lines.every((l) => g(l, 'ko') <= 16)) && c.some((x) => x.lines.some((l) => / /.test(l))), r.out + JSON.stringify(c));

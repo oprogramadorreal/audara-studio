@@ -86,10 +86,10 @@ this, with the real values (adapt the words; keep every part):
 >    that has words with them translated (those without words serve every language) and timed subtitles, in
 >    `youtube/<code>/`.
 > 2. **Packages and dubbed audio:** everything in 1, plus a full-length audio track per language in your
->    voice "<name>", over the video's own music and effects (`youtube/<code>/mix.wav`). About N ElevenLabs
->    credits (each language's voice test checked before the rest is made, a check of every track, retries);
->    I won't spend more than C (you
->    have M). It takes hours: one yes covers all 15, and I'll finish without asking again unless finishing
+>    voice "<name>", over the video's own music and effects (`youtube/<code>/mix.wav`). At most about N
+>    ElevenLabs credits at the list rate (each language's voice test checked before the rest is made, a
+>    check of every track, retries); likely about L, at the rate your account was billed for this
+>    narration. I won't spend more than C (you have M). It takes hours: one yes covers all 15, and I'll finish without asking again unless finishing
 >    would need more than C or something you'd decide. The checks are measurements: nobody will have
 >    listened to the accent or the delivery until you do. Uploading audio tracks needs Studio's advanced
 >    features; YouTube's own automatic dubbing is free, from Portuguese only into English and Spanish, in a
@@ -123,7 +123,9 @@ packages, then the dubs, language by language, the most viewers first. From the 
   the language allows. It is both the subtitles' text and the dub's script, so they say the same thing.
   Keep the meaning, the facts and the promises; make it sound spoken in that language (a narrator, not a
   document), numbers as that language writes them. The director's script is locked; its translation is
-  yours, faithful to it.
+  yours, faithful to it. With a dub, each line is also written to fit the time its original takes to say:
+  spoken, Hindi, Arabic, Japanese and Bengali ran 14 to 21% longer than Portuguese (Japanese with fewer
+  characters), and about 180 lines were shortened and made again after placement.
 - **The title:** a title they decided is translated faithfully (its meaning, its promise, its words where the
   language allows) and sounds natural there; a stronger or shorter version goes in `NOTES.md` beside it,
   not in its place (a German translation of 67 characters had a 59-character one that kept the promise). A
@@ -139,7 +141,7 @@ packages, then the dubs, language by language, the most viewers first. From the 
   size or fewer words, never a cut). Options without words aren't copied. Type in a face that has the script:
   the channel's typeface where it covers it (Archivo has no Cyrillic), else a Noto face of the same weight
   (Noto Sans JP, KR, SC, TC, Arabic, Devanagari, Bengali; OFL, its licence beside it, a line in `SOURCES.md`).
-  Arabic is `dir="rtl"`. `shoot` each (it names a face that didn't draw), and look at each at 168 px.
+  Arabic is `dir="rtl"` on the words' element (on `<html>` it made `shoot` capture a blank frame). `shoot` each (it names a face that didn't draw), and look at each at 168 px.
 - **Check:** `check --video <video>` checks the package and every language's folder.
 
 ## Subtitles
