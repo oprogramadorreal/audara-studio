@@ -145,6 +145,11 @@ try {
   expect('check --full --size 1080x1920: a Short\'s 9:16 thumbnails pass', r.code === 0 && !/not 9:16|not 16:9/.test(r.out), r.out);
   r = run(['check', 'short']);
   expect('check: a 9:16 image fails without --size (not 16:9)', r.code === 1 && /1080x1920 PNG.*not 16:9/.test(r.out), r.out);
+  // a Short's minimum is its height, 640 (YouTube Help, custom thumbnails, read 2026-12-02): 540x960 passes
+  pkg('short-small', { 'title.txt': 'Tchau, mundo!\n', 'description.txt': 'Um curta.\n', 'tags.txt': 'curta\n' });
+  run(['shoot', 'pages/wide.html', '--size', '540x960', '--out', 'short-small/thumbnail-1.png']);
+  r = run(['check', 'short-small', '--size', '540x960']);
+  expect('check --size 540x960: a Short\'s thumbnail 540 wide passes (its minimum is a height of 640)', r.code === 0 && !/minimum/.test(r.out), r.out);
   r = run(['check', 'odd', '--full']);
   expect('check --full: missing thumbnails and files fail', r.code === 1 && /0 thumbnails: the full package has three/.test(r.out) && /title\.txt is missing/.test(r.out), r.out);
 
@@ -295,7 +300,7 @@ try {
     ar: 'تبدأ رحلتنا من هنا، على ارتفاع مئة كيلومتر فوق سطح الأرض. هذه هي حافة الفضاء.\n\nالألوان مأخوذة من صور حقيقية التقطتها أقمار صناعية كثيرة على مدى سنوات طويلة. والغيوم حقيقية أيضًا.',
     hi: 'हमारी यात्रा यहीं से शुरू होती है, पृथ्वी की सतह से सौ किलोमीटर ऊपर। यह अंतरिक्ष का किनारा है।\n\nरंग कई सालों में कई उपग्रहों की ली गई असली सैटेलाइट तस्वीरों से आते हैं। बादल भी असली हैं।',
   };
-  tr['zh-Hans'] = '我们的旅程用 Claude Code 从这里开始，在地表上空一百公里。 这里是太空的边缘。\n\n颜色来自许多卫星多年拍摄的真实卫星照片。 云也是真的。';
+  tr['zh-Hans'] = '我们的旅程用 Claude Code 和 C++ Builder 从这里开始，在地表上空一百公里。 这里是太空的边缘。\n\n颜色来自许多卫星多年拍摄的真实卫星照片。 云也是真的。';
   for (const [code, text] of Object.entries(tr)) {
     mkdirSync(path.join(sv, 'youtube', code), { recursive: true });
     writeFileSync(path.join(sv, 'youtube', code, 'narration.txt'), text + '\n');
@@ -316,9 +321,9 @@ try {
   expect('srt: reports a reading speed over the language\'s guide', /over 4 \(the ja guide's adult speed\)/.test(r.out), r.out);
   r = inSub(['srt', '--video', 'v', '--lang', 'zh-Hans']);
   c = r.code === 0 ? cues(path.join(sv, 'youtube', 'zh-Hans', 'subtitles.zh-Hans.srt')) : [];
-  expect('srt: Chinese in lines of 16, a space kept only between words in Latin letters ("Claude Code")', r.code === 0
-    && c.every((x) => x.lines.every((l) => g(l, 'zh') <= 16 && !/ClaudeCode/.test(l) && !/[^A-Za-z\d] | [^A-Za-z\d]/.test(l)))
-    && c.some((x) => /Claude\s+Code/.test(x.lines.join(' '))), r.out + JSON.stringify(c));
+  expect('srt: Chinese in lines of 16, a space the text has kept only between words in another script ("Claude Code", "C++ Builder")', r.code === 0
+    && c.every((x) => x.lines.every((l) => g(l, 'zh') <= 16 && !/ClaudeCode|C\+\+Builder/.test(l) && !/[\u3000-\u303f\uff00-\uffef\p{Script=Han}] | [\u3000-\u303f\uff00-\uffef\p{Script=Han}]/u.test(l)))
+    && c.some((x) => /Claude\s+Code/.test(x.lines.join(' '))) && c.some((x) => /C\+\+\s+Builder/.test(x.lines.join(' '))), r.out + JSON.stringify(c));
   r = inSub(['srt', '--video', 'v', '--lang', 'ko']);
   c = r.code === 0 ? cues(path.join(sv, 'youtube', 'ko', 'subtitles.ko.srt')) : [];
   expect('srt: Korean in lines of 16, its spaces kept', r.code === 0 && c.every((x) => x.lines.every((l) => g(l, 'ko') <= 16)) && c.some((x) => x.lines.some((l) => / /.test(l))), r.out + JSON.stringify(c));

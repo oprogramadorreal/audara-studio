@@ -2159,8 +2159,8 @@ def report_wrote(out: Out, before: dict[Path, int], now: dict[Path, int]) -> Non
 def names_to_hear(b: Block) -> list[str]:
     """What the director should hear said before approving the voice on block b: its capitalised words that don't
     start a sentence (names, products, acronyms) and the say map's entries, as respelled."""
-    # (an entry that only adds a tag says the words as shown: not a respelling to listen for)
-    said = {i: g for g in b.groups if g.shown and say_key(untagged(g.say)) != say_key(g.shown) for i in g.idx}
+    # (an entry that only adds a tag says the words as shown: not a respelling to listen for; an accent is one)
+    said = {i: g for g in b.groups if g.shown and untagged(g.say or "") != " ".join(g.shown.split()) for i in g.idx}
     found: list[str] = []
     for i, tok in enumerate(b.tokens):
         g = said.get(i)
@@ -3408,16 +3408,20 @@ def expected_words(path: Path, w: Where) -> list[str]:
             k = 0
             while k < len(ws):
                 said = untagged(str(ws[k].get("spoken") or ws[k].get("w", ""))).split()
-                out += said
+                keys, own = [say_key(x) for x in said], say_key(str(ws[k].get("w", "")))
                 k += 1
-                # a say entry over several shown words is carried whole by one of them (a tag before them puts it on
-                # the first): the shown words after it that it already says aren't expected twice
-                keys = [say_key(x) for x in said]
-                own = say_key(str(ws[k - 1].get("w", "")))
-                rest = keys[keys.index(own) + 1:] if ws[k - 1].get("spoken") and own in keys else []
-                while rest and k < len(ws) and say_key(str(ws[k].get("w", ""))) == rest[0]:
-                    rest.pop(0)
-                    k += 1
+                # a say entry over several shown words is carried whole by one of them (block_words puts it on the
+                # first, or on the one before a tag inside it): its words already said before that one, and the
+                # shown words after it, aren't expected twice
+                if ws[k - 1].get("spoken") and own in keys:
+                    i = keys.index(own)
+                    if i and [say_key(x) for x in out[-i:]] == keys[:i]:
+                        said, keys = said[i:], keys[i:]
+                    rest = keys[1:]
+                    while rest and k < len(ws) and say_key(str(ws[k].get("w", ""))) == rest[0]:
+                        rest.pop(0)
+                        k += 1
+                out += said
         return out
     return untagged(" ".join(p for p, _ in read_script(path))).split()
 

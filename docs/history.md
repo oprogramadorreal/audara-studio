@@ -6511,19 +6511,24 @@ sounded was a note. `hear` and `verify` passed 85% similarity and printed 12 dif
 
 **What changed.**
 
-- `dub.py place`: two sentences of a line are cut apart in the pause measured on the sound within 0.6 s of the
-  word times (`pause_between`: 10 ms frames smoothed over 80 ms; quiet is 24 dB under the stretch's loud
-  frames; at least 80 ms of it), the later sentence's words moving with its start; a line whose voice doesn't
-  pause there stays one piece (a note). Each edge moves out while the voice still sounds within 40 dB (a breath,
-  a scoff run into the words), never past halfway to the next word, and stays on its side of a short pause. A
-  cut with the voice speaking within 24 dB just outside it is an open issue (`edges_db` in the placement).
+- `dub.py place`: two sentences of a line are cut apart in a pause measured on the sound within 0.6 s of the
+  word times (`pause_between`: quiet is every 10 ms frame 24 dB under the stretch's loud ones, for 60 ms or more,
+  with speech on both sides), the one the word times' own gap overlaps most, else the nearest. Where the word
+  times sit outside that pause the sound decides: the earlier sentence ends where its speech does, and the later
+  one's words move with its start. A line whose voice doesn't pause there stays one piece (a note). Each piece
+  keeps what sounds within 40 dB around its words, up to halfway to the next word either side (a breath, a scoff
+  a tag asked for); speech within 24 dB of the piece's loud frames running across that halfway point is an open
+  issue (`edges_db` in the placement).
 - `dub.py hear` and the voice test: words heard twice where the text says them once (a run that repeats the
-  words around it, one word heard again beside itself, a stutter; letters for languages without spaces) are found
-  line by line, with their times; `verify` keeps the track from ready while any is left, and asks for a free
-  re-hearing when a transcript predates the check. The comparison counts a loanword the transcriber writes in
-  Latin letters, and a number in digits, as heard: the earlier package's Hindi voice test failed twice at 81% and
-  Bengali at 65% on transcripts a loanword-aware comparison scored 95% and 100%. The say map's tags aren't
-  expected words.
+  words around it, one word or one character heard again beside itself, a stutter; letters for languages without
+  spaces) are found line by line and put on the line they were heard in, by the placed line's times; `verify`
+  keeps the track from ready while any is left, and asks for a free re-hearing when a transcript predates the
+  check. The comparison counts as heard a run of the text in another script that came back in Latin letters or
+  digits (an English loanword or a number in Hindi or Bengali: the earlier package's Hindi voice test failed twice
+  at 81% and Bengali at 65% on transcripts a loanword-aware comparison scored 95% and 100%), and words the
+  transcript adds count against it. The say map's tags aren't expected words, nor a several-word entry's words
+  twice, whether the tag comes before the entry or inside it. Cantonese no longer passes for the Mandarin the
+  preset promises.
 - `dub.py plan` refuses a narration whose lines name more than one speaker, or whose records name several voices
   (`--voice` names the one when only one speaks), instead of pricing every line in one voice.
 - `eleven.py`'s own transcript check had expected each tag, and a several-word say entry's words twice: the
@@ -6543,8 +6548,9 @@ dubs kept from before their retakes, finds every repeat the session found by han
 heard as "momento mau" alone (a mishearing, not a repeat), flags an English line whose text was shortened after
 that transcript (`hear` ties its transcript to the placed voice, so that can't happen in dub.py), flags the
 drawn-out "Então tá!" in Japanese and Chinese, which the session had also made again, and finds one the session
-didn't: Korean "그게, 그게 널 바꿨어" at about 1:32. That line was later made again without its tag, so the
-delivered track may not have it; the director was told where to listen.
+didn't: Korean "그게, 그게 널 바꿨어", and Chinese stutters on three short lines ("没，没问题", "为，为什么",
+"我，我相信"), one character each, which the project's scan couldn't see. The Korean line was later made again
+without its tag; the others weren't, as far as the records show. The director was told where to listen.
 
 **Chinese by default.** The preset's ranking (native-speaking YouTube users) has no Chinese, since YouTube is
 blocked in mainland China; directors asked for it in both packages anyway. It joins as an unranked 16th: zh-Hans,
@@ -6593,12 +6599,36 @@ hanging silently when headless Chrome crashed, and a retried piece's message ("s
 an agent's wait took for a failure; additive light piling up alpha in the engine's float target; `names_to_hear`
 on every block of a full run. Each happened once or belongs to another skill's tool.
 
-**Checked.** `test_dub.py` 18 (test_18 new: the pause on a synthetic take with a 0.4 s drift and a scoff, a line
-with no pause kept whole, repeats in a phrase, a word, a stutter and Chinese, none for a number in digits or a
-word the text says twice, loanwords and digits heard, tags not expected, two speakers refused; tests 15 to 17 now
-give their takes pauses between words, since a tone with none is cut inside its words), `test_eleven_pitch.py` 15
-(tags in eleven.py's check), `test_youtube.ts` 85 (Chinese lines with "Claude Code", a fourth thumbnail, a Short's
-thumbnails; the Chinese test fails on 0.17.1's youtube.ts).
+**The pull request's reviews.** Codex and Fable reviewed it apart; both asked for changes. Fable placed real
+eleven.py narrations onto themselves through `place`, on 58 lines of two or more sentences from three
+narrations, this branch against main: the first version's finder took the quietest stretch within 0.6 s, so a
+comma's pause, a stop consonant or an earlier pause won, and three real lines lost up to 0.47 s of a sentence
+with no issue raised (main's own cuts were right there; main left 0.07 and 0.12 s out of two other lines). Its
+edge walked out until one 10 ms frame was quiet and then read that frame as silence: with 1,262 real lines'
+word times moved 0.4 s late, 151 start edges stopped inside speech and none raised an issue. Codex reproduced
+the same wrong pause with an interword pause beside the sentences' one, a first sentence still clipped when its
+word times ended early (speech to 2.00 s, timed to 1.60), a 10 ms window rounded to 479 samples read as silence,
+"twelve" heard as "90" and an unrelated extra sentence both scoring 100%, a repeat put on the line before its
+own, a whole Chinese reply 好 said 好好 missed, a tag inside an entry ("do not [whispers] stop") read back as
+"do do not stop" by both checkers, Cantonese passing a Mandarin test, an accent-only respelling hidden from the
+names to hear, `--voice` taking another voice's settings and plan refusing the approved job's own voice, a 540x960
+Short thumbnail refused for its width (YouTube's Shorts minimum is a height of 640: its help page on custom
+thumbnails, read 2026-12-02), "C++ Builder" glued in Chinese, and the test using a project's own character names.
+Fable also caught Turkish "kısa yazı" heard as "uzun film" scoring 100% (ı isn't ASCII), the offer's "likely"
+figure that plan didn't print, and a wrong test count. All taken: the pause is the one the word times' gap
+overlaps, the sound corrects word times only where they sit outside it, a piece's edges come from what sounds in
+its half of each gap, and speech across the halfway point is the issue; Latin script is read by the letters'
+names; plan prints the likely total.
+
+**Checked.** `test_dub.py` 18 (test_18 new: the pause the word times' gap overlaps beside an interword or a
+comma's pause, word times 0.4 s late, word times ending early, a scoff apart from the words kept, a line with no
+pause kept whole, a rounded window, repeats in a phrase, a word, a stutter and Chinese, a repeat put on its own
+line with and without times, none for a number in digits or a word the text says twice, loanwords heard and wrong
+words, numbers, extra speech and Turkish letters not, tags before and inside an entry, two speakers refused, a
+named voice's own settings; tests 15 to 17 now give their takes pauses between words, since a tone with none
+crosses every halfway point), `test_eleven_pitch.py` 15 (tags through eleven.py's own writer and back, and the
+names to hear), `test_youtube.ts` 86 (Chinese lines with "Claude Code" and "C++ Builder", a fourth thumbnail, a
+Short's thumbnails at 1080x1920 and 540x960; the Chinese test fails on 0.17.1's youtube.ts).
 
 **Not run:** no ElevenLabs request; the placement on a real take (the new pause finder was run on the real English
 take's clipped boundary, not through `place`, whose layout a two-voice dub doesn't have); the task cases.

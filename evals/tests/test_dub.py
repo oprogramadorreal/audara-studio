@@ -736,18 +736,32 @@ class DubTest(unittest.TestCase):
     def test_18_cuts_in_the_sound_and_words_said_twice(self):
         """A dub of a dialogue (2026-12-02): a scoff moved the voice service's word times 0.4 s, and a cut at them
         clipped "Computer"; a short tagged line was said twice, which a 99% similarity passed. Cuts now go in the
-        pause measured on the sound, a line that doesn't pause stays whole, words heard twice are found line by line,
-        loanwords and digits the transcriber writes its own way count as heard, a say map's tags aren't expected, and
-        a narration with two speakers isn't dubbed in one voice. In-process, on a synthetic project."""
+        pause measured on the sound, the one the word times' own gap overlaps (not a comma's or a word's), a piece
+        keeps the sound around its words, words heard twice are found line by line and put on the line they were
+        heard in, loanwords the transcriber writes in Latin letters count as heard but wrong or extra words don't, a
+        say map's tags aren't expected, and a narration with two speakers isn't dubbed in one voice. In-process, on
+        synthetic projects (codex's and fable's reviews)."""
         import argparse
         sr = 48000
-        tone = lambda s: (0.1 * np.sin(2 * np.pi * 220 * np.arange(int(s * sr)) / sr)).astype(np.float32)
-        # the pause, measured: speech to 1.0 s, quiet to 1.4, speech again; none in a tone that runs on
-        x = np.concatenate([tone(1.0), np.zeros(int(0.4 * sr), np.float32), tone(1.0)])
-        end, start = dub.pause_between(x, 0.85, 2.05)
-        self.assertAlmostEqual(end, 1.0, delta=0.011)
-        self.assertAlmostEqual(start, 1.4, delta=0.011)
-        self.assertIsNone(dub.pause_between(tone(2.4), 0.85, 2.05))
+        tone = lambda s: (0.1 * np.sin(2 * np.pi * 220 * np.arange(int(round(s * sr))) / sr)).astype(np.float32)
+
+        def sound(spans, total):
+            x, full = np.zeros(int(total * sr), np.float32), tone(total)
+            for a, b in spans:
+                x[int(a * sr):int(b * sr)] = full[int(a * sr):int(b * sr)]
+            return x
+
+        # the pause the word times' gap overlaps, not the quieter or longer one beside it
+        x = sound([(0.0, 1.5), (1.65, 2.0), (2.4, 3.4)], 3.6)  # a word's pause at 1.50-1.65, the sentences' at 2.0-2.4
+        self.assertEqual(dub.pause_between(x, 1.4, 3.0, (2.0, 2.4)), (2.0, 2.4))
+        x = sound([(0.0, 1.0), (1.15, 1.6), (1.9, 2.6)], 2.8)  # "One two, three. Four five.": a comma's 0.15 s, a stop's 0.3
+        self.assertEqual(dub.pause_between(x, 1.0, 2.2, (1.6, 1.9)), (1.6, 1.9))
+        # word times 0.4 s late: no pause overlaps their gap, so the nearest
+        x = sound([(0.0, 2.0), (2.4, 3.6)], 4.0)
+        self.assertEqual(dub.pause_between(x, 1.8, 3.4, (2.4, 2.8)), (2.0, 2.4))
+        self.assertIsNone(dub.pause_between(tone(3.0), 1.8, 2.6, (2.0, 2.2)))
+        # a window cut by rounding still measures a frame
+        self.assertGreater(dub.sounds_db(tone(3.0), 2.02, 2.03), -40)
 
         root = self.tmp / "drift"
         v = root / "videos" / "v"
@@ -769,65 +783,102 @@ class DubTest(unittest.TestCase):
                          "timing_data": {"words.json": {"layer": "voice", "shift_s": 0}}}})
         en = "Software engineering. Computer science."
         (v / "youtube" / "en" / "narration.txt").write_text(en + "\n", encoding="utf-8")
-        # the take: a scoff from 0.4 s running into "Software engineering." (0.8-2.0), a pause, "Computer science."
-        # 2.4-3.6; the word times leave the scoff out, so they run 0.4 s late and put the cut inside "Computer"
-        take = np.zeros(int(4.5 * sr), np.float32)
-        for a, b in ((0.4, 2.0), (2.4, 3.6)):
-            take[int(a * sr):int(b * sr)] = tone(b - a)
-        sf.write(str(d / "audio" / "narration.wav"), take, sr)
-        put(d / "data" / "words.json", {"lines": [{"text": en, "words": [
-            {"w": "Software", "start": 1.2, "end": 1.7}, {"w": "engineering.", "start": 1.75, "end": 2.4},
-            {"w": "Computer", "start": 2.8, "end": 3.4}, {"w": "science.", "start": 3.5, "end": 4.0}]}]})
         cwd = os.getcwd()
         os.chdir(root)
         self.addCleanup(os.chdir, cwd)
-        rec = dub.cmd_place(argparse.Namespace(video="v", lang="en", force=False))
+
+        def place(spans, words):
+            sf.write(str(d / "audio" / "narration.wav"), sound(spans, 4.5), sr)
+            put(d / "data" / "words.json", {"lines": [{"text": en, "words": [
+                {"w": w, "start": a, "end": b} for w, (a, b) in zip(en.split(), words)]}]})
+            return dub.cmd_place(argparse.Namespace(video="v", lang="en", force=False))
+
+        # a scoff, apart from the words by a breath of silence; "Software engineering." 0.8-2.0, a pause, "Computer
+        # science." 2.4-3.6, a pause inside it ("Computer | science") at 2.9-3.05. The word times leave the scoff
+        # out and put the second sentence 0.4 s late, inside "Computer"
+        rec = place([(0.3, 0.6), (0.8, 2.0), (2.4, 2.9), (3.05, 3.6)],
+                    [(1.2, 1.7), (1.75, 2.0), (2.8, 3.3), (3.45, 4.0)])
         self.assertEqual([p["text"] for p in rec["pieces"]], ["Software engineering.", "Computer science."], rec)
         first, second = rec["pieces"]
         self.assertLessEqual(first["src"][3], 2.4)  # the first piece ends before "Computer" starts
         self.assertLessEqual(second["src"][0], 2.4)  # the second starts with all of it
         self.assertGreaterEqual(second["src"][0], 2.0)
-        self.assertLessEqual(first["src"][0], 0.41)  # the scoff before the words is kept with them
+        self.assertLessEqual(first["src"][0], 0.3)  # the scoff before the words is kept with them
         self.assertEqual(rec["issues"], [], rec)
         placed = json.loads((d / "data" / "words-placed.json").read_text(encoding="utf-8"))["lines"][0]["words"]
-        computer = next(w for w in placed if w["w"] == "Computer")
-        self.assertAlmostEqual(computer["start"], 3.0, delta=0.05)  # on its original sentence, as heard
-        # the same take with no pause between the sentences: placed whole, from the line's start, with a note
-        take[int(2.0 * sr):int(2.4 * sr)] = tone(0.4)
-        sf.write(str(d / "audio" / "narration.wav"), take, sr)
-        rec = dub.cmd_place(argparse.Namespace(video="v", lang="en", force=False))
+        self.assertAlmostEqual(next(w for w in placed if w["w"] == "Computer")["start"], 3.0, delta=0.05)
+        # word times that end early: "engineering." said to 2.0, timed to 1.6; the first piece keeps all of it
+        rec = place([(0.8, 2.0), (2.1, 3.3)], [(0.8, 1.3), (1.35, 1.6), (2.1, 2.7), (2.75, 3.3)])
+        self.assertGreaterEqual(rec["pieces"][0]["src"][3], 2.0, rec)
+        self.assertLessEqual(rec["pieces"][1]["src"][0], 2.1, rec)
+        self.assertEqual(rec["issues"], [], rec)
+        # word times right, a comma-like pause inside the first sentence: the cut stays in the sentences' pause
+        rec = place([(0.8, 1.55), (1.7, 2.0), (2.4, 3.6)], [(0.8, 1.55), (1.7, 2.0), (2.4, 3.0), (3.05, 3.6)])
+        self.assertEqual(rec["pieces"][0]["src"][2], 2.0, rec)
+        self.assertGreaterEqual(rec["pieces"][0]["src"][3], 2.0)
+        self.assertLessEqual(rec["pieces"][1]["src"][0], 2.4)
+        self.assertEqual(rec["issues"], [], rec)
+        # no pause between the sentences: placed whole, from the line's start, with a note
+        rec = place([(0.4, 3.6)], [(1.2, 1.7), (1.75, 2.4), (2.8, 3.3), (3.45, 4.0)])
         self.assertEqual([p["text"] for p in rec["pieces"]], [en], rec)
         self.assertTrue(any("doesn't pause" in n_ for n_ in rec["notes"]), rec["notes"])
         self.assertEqual(rec["issues"], [], rec)
 
-        # words said twice, line by line: a phrase, one word, a stutter, Chinese; not a number or a name heard
-        # another way, nor a word the text says twice
+        # words said twice, line by line: a phrase, one word, a stutter, Chinese; the line they were heard in; not a
+        # number or a name heard another way, nor a word the text says twice
         lines = [(0, "Agora eu consigo fazer tudo."), (1, "Hmm, hold on."), (2, "Ok.")]
         heard = lambda s: [(w, float(k)) for k, w in enumerate(s.split())]
         reps = dub.repeats(lines, heard("Agora eu consigo fazer tudo. Hmm, hold on. Hmm, hold on. Ok, ok."), False)
         self.assertEqual([(r["line"], r["heard"]) for r in reps], [(2, "hmm hold on"), (3, "ok")])
         self.assertEqual(dub.repeats(lines, heard("Agora eu con- consigo fazer tudo. Hmm, hold on. Ok."), False)[0]["line"], 1)
+        # the repeat said before its own words, and longer text after it than before: by its time, and without
+        lines = [(0, "Good evening."), (1, "Hold on, now, I think we should talk about it.")]
+        h = heard("Good evening. Hold Hold on, now, I think we should talk about it.")
+        self.assertEqual(dub.repeats(lines, h, False, {0: (0.0, 1.5), 1: (1.8, 12.0)})[0]["line"], 2)
+        self.assertEqual(dub.repeats(lines, h, False)[0]["line"], 2)
         self.assertEqual(dub.repeats([(0, "Eram noventa, não dez, não.")], heard("Eram 90, não dez, não."), False), [])
         self.assertEqual(dub.repeats([(0, "Não, não. Pera aí.")], heard("Não, não. Pera aí."), False), [])
         self.assertEqual(dub.repeats([(0, "嗯，等一下。")], [("嗯，等一下。嗯，等一下。", 1.0)], True)[0]["line"], 1)
+        self.assertEqual(dub.repeats([(0, "好。")], [("好好。", 1.0)], True)[0]["heard"], "好")
         self.assertEqual(dub.repeats([(0, "嗯，等一下。")], [("嗯，等一下。", 1.0)], True), [])
-        # loanwords in Latin letters and numbers in digits are heard; a wrong word isn't
+        # loanwords in Latin letters, and numbers in digits, heard in a text in another script; a wrong word, a wrong
+        # number, extra speech or Turkish letters are not
         self.assertEqual(dub.similarity("यह कंप्यूटर है", "यह computer है"), 1.0)
-        self.assertEqual(dub.similarity("আমার বয়স বারো", "আমার বয়স ১২"), 1.0)
+        self.assertEqual(dub.similarity("আমার বয়স বারো", "আমার বয়স 12"), 1.0)
         self.assertLess(dub.similarity("यह कंप्यूटर है", "यह किताब है"), 0.85)
-        # a say map's tag on a several-word entry: the words said once, the tag not expected
+        self.assertLess(dub.similarity("There are twelve apples", "There are 90 apples"), 0.85)
+        self.assertLess(dub.similarity("yes we can do it", "yes 1 2 3 4"), 0.85)
+        self.assertLess(dub.similarity("kısa yazı", "uzun film"), 0.85)
+        self.assertLess(dub.similarity("Hold on.", "Hold on. And then a whole other sentence nobody wrote."), 0.85)
+        # a say map's tag on a several-word entry, before it or inside it: the words said once, the tag not expected
         ws = [{"w": "Agora", "spoken": "[smug, boasting] Agora eu consigo"}, {"w": "eu"}, {"w": "consigo"},
               {"w": "tudo", "spoken": "túdo"}]
         self.assertEqual(dub.said(ws), "Agora eu consigo túdo")  # (eleven.py's own check: test_eleven_pitch.py)
+        ws = [{"w": "do"}, {"w": "not", "spoken": "do not [whispers] stop"}, {"w": "stop"}]
+        self.assertEqual(dub.said(ws), "do not stop")
 
         # two speakers: plan refuses before pricing every line in one voice
         doc = json.loads((v / "data" / "words.json").read_text(encoding="utf-8"))
-        doc["lines"] = [{**doc["lines"][0], "who": "andre"}, {**doc["lines"][0], "who": "marco"}]
+        doc["lines"] = [{**doc["lines"][0], "who": "host"}, {**doc["lines"][0], "who": "guest"}]
         put(v / "data" / "words.json", doc)
         with self.assertRaises(dub.Fail) as cm:
             dub.cmd_plan(argparse.Namespace(video="v", langs="en", voice=None, model=None, source_lang="pt",
                                             approve=None, cap=None))
-        self.assertIn("2 speakers (andre, marco)", str(cm.exception))
+        self.assertIn("2 speakers (guest, host)", str(cm.exception))
+        # two voices' records and one speaker: the voice named takes its own settings
+        doc["lines"] = doc["lines"][:1]
+        put(v / "data" / "words.json", doc)
+        for name, vid, stab in (("a", "voiceA", 0.3), ("b", "voiceB", 0.7)):
+            (v / "audio" / name / "narration").mkdir(parents=True, exist_ok=True)
+            put(v / "audio" / name / "narration" / "narration.json",
+                {"voice_id": vid, "model_id": "eleven_v3", "voice_settings": {"stability": stab}})
+        o = dub.Original(dub.Video("v"))
+        self.assertEqual(o.speakers()[1], ["voiceA", "voiceB"])
+        self.assertEqual(o.narration_cfg("voiceB")[0]["voice_settings"]["stability"], 0.7)
+        with self.assertRaises(dub.Fail) as cm:
+            dub.cmd_plan(argparse.Namespace(video="v", langs="en", voice=None, model=None, source_lang="pt",
+                                            approve=None, cap=None))
+        self.assertIn("records name 2 voices", str(cm.exception))
 
 
 if __name__ == "__main__":

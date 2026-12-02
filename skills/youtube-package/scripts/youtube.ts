@@ -1122,15 +1122,17 @@ const graphemes = (s: string, lang: string) => [...new Intl.Segmenter(lang, { gr
 const SENT_END = /[.!?…。！？؟।॥]+["'”’»」』)\]]*$/;
 const CLAUSE_END = /[,;:—–、，；：،]["'”’»)\]]*$/;
 const NOT_END = /^(\d{1,2}\.|mr\.|mrs\.|ms\.|dr\.|st\.|sr\.|sra\.|jr\.|vs\.|e\.g\.|i\.e\.|z\.b\.|bzw\.|ca\.|nr\.|prof\.)$/i;
-type Tok = { text: string; start: number; end: number; sent: boolean; clause: boolean };
+type Tok = { text: string; start: number; end: number; sent: boolean; clause: boolean; space?: boolean };
 // (a Japanese line or subtitle doesn't open on a particle or an ending: は, を, から, ます)
 const noStart = (t: Tok, lang: string) => lang === 'ja' && /^(は|が|を|に|で|と|も|へ|の|から|まで|より|って|ます|です|た|て)/.test(t.text);
 type Cue = { start: number; end: number; lines: string[]; toks: Tok[]; note?: boolean };
-// (a language written without spaces keeps one between two words in Latin letters or digits: "Claude Code", not
-// "ClaudeCode", which two Chinese and Japanese packages had to fix by hand)
-const LATIN_END = /[\p{Script=Latin}\d]$/u, LATIN_START = /^[\p{Script=Latin}\d]/u;
-const joinWords = (parts: string[], spaced: boolean) => spaced ? parts.join(' ')
-  : parts.reduce((s, p) => s + (LATIN_END.test(s) && LATIN_START.test(p) ? ' ' : '') + p, '');
+// (a language written without spaces keeps a space the text has between two words in another script: "Claude Code"
+// and "C++ Builder", not "ClaudeCode", which two Chinese and Japanese packages had to fix by hand; a space beside its
+// own characters or marks, as after a sentence's last mark for the dub's timing, is left out)
+const CJK = '\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}\\u3000-\\u303f\\uff00-\\uffef';
+const CJK_END = new RegExp(`[${CJK}]$`, 'u'), CJK_START = new RegExp(`^[${CJK}]`, 'u');
+const joinWords = (ts: Tok[], spaced: boolean) => spaced ? ts.map((t) => t.text).join(' ')
+  : ts.reduce((s, t) => s + (s && t.space && !CJK_END.test(s) && !CJK_START.test(t.text) ? ' ' : '') + t.text, '');
 
 function toks(words: { w: string; start: number; end: number }[], lang: string, spaced: boolean): Tok[] {
   const out: Tok[] = [];
@@ -1148,7 +1150,7 @@ function toks(words: { w: string; start: number; end: number }[], lang: string, 
       acc += graphemes(p, lang);
       const b = w.start + (w.end - w.start) * acc / total;
       const last = k === parts.length - 1;
-      out.push({ text: p, start: a, end: b, sent: last ? sent : SENT_END.test(p), clause: last ? clause : CLAUSE_END.test(p) });
+      out.push({ text: p, start: a, end: b, sent: last ? sent : SENT_END.test(p), clause: last ? clause : CLAUSE_END.test(p), space: k === 0 });
     });
   }
   return out;
@@ -1167,7 +1169,7 @@ function glue(parts: string[]): string[] {
 /** The best two lines for a cue (or one), within `line` graphemes each: a break after punctuation when there is one,
  *  the lines as even as can be, the bottom one the longer. null when the words don't fit in two. */
 function breakLines(ts: Tok[], lang: string, rule: SubRule): string[] | null {
-  const join = (a: Tok[]) => joinWords(a.map((t) => t.text), rule.spaced);
+  const join = (a: Tok[]) => joinWords(a, rule.spaced);
   const whole = join(ts);
   if (graphemes(whole, lang) <= rule.line) return [whole];
   let best: { cost: number; lines: string[] } | null = null;
@@ -1195,7 +1197,7 @@ function buildCues(all: Tok[], lang: string, rule: SubRule, gap: number): { cues
     if (!part.length) return;
     let lines = breakLines(part, lang, rule);
     if (!lines) { // one word longer than two lines: kept whole, reported
-      lines = [joinWords(part.map((t) => t.text), rule.spaced)];
+      lines = [joinWords(part, rule.spaced)];
       long.push(lines[0]);
     }
     cues.push({ start: part[0].start, end: part[part.length - 1].end, lines, toks: part });
@@ -1207,7 +1209,7 @@ function buildCues(all: Tok[], lang: string, rule: SubRule, gap: number): { cues
     while (cur.length && (!breakLines([...cur, t], lang, rule) || t.end - cur[0].start > SUB_MAX)) {
       let k = -1;
       for (let i = cur.length - 1; i >= 1; i--) if (cur[i - 1].clause) { k = i; break; }
-      const used = k > 0 ? graphemes(joinWords(cur.slice(0, k).map((x) => x.text), rule.spaced), lang) : 0;
+      const used = k > 0 ? graphemes(joinWords(cur.slice(0, k), rule.spaced), lang) : 0;
       let at = k > 0 && used >= rule.line * 2 / 3 ? k : cur.length;
       // the next subtitle would open on a particle: end this one a word earlier
       while (at > 1 && noStart(at < cur.length ? cur[at] : t, lang)) at--;
@@ -1518,7 +1520,8 @@ async function checkFolder(dir: string, video?: string, proj?: string): Promise<
     const desc = `${w}x${h} ${kind}, ${kb(bytes)}`;
     // (the shape asked for: 16:9 by default, 9:16 for a Short's --size 1080x1920)
     if (Math.abs(w / h - wantW / wantH) > 0.01) add('FAIL', name, `${desc}: not ${shapeOf(wantW, wantH)}, so YouTube letterboxes or crops it`);
-    else if (w < MIN_WIDTH) add('FAIL', name, `${desc}: under YouTube's minimum width of ${MIN_WIDTH}`);
+    // (YouTube's minimum: 640 wide for a video's, 640 high for a Short's)
+    else if ((wantH > wantW ? h : w) < MIN_WIDTH) add('FAIL', name, `${desc}: under YouTube's minimum ${wantH > wantW ? 'height' : 'width'} of ${MIN_WIDTH}`);
     else if (bytes > DESKTOP_UPLOAD_BYTES) add('FAIL', name, `${desc}: over 50 MB, YouTube's limit`);
     else if (bytes > MOBILE_UPLOAD_BYTES) add('warn', name, `${desc}: over 2 MB, so the YouTube app can't upload it (Studio on a computer can); shoot --jpg 90 makes it smaller`);
     else add('ok', name, desc);

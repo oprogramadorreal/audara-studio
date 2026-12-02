@@ -645,11 +645,13 @@ How a track is made, and why:
   `verify`'s numbers and the director's eye are. Each line is matched to the original line's level.
 - **Cuts where the sound is quiet, not where the word times say.** The voice service's word times drift where
   a sound has no letters: a scoff a tag asked for moved them 0.4 s in a dialogue's dub, and a cut there
-  clipped "Computer", which its transcript still heard whole. So two sentences of a line are cut apart in the
-  pause measured on the sound (within 0.6 s of the word times; the later sentence's words move with it), a
-  line whose voice doesn't pause there stays one piece, each edge moves out while the voice still sounds (a
-  breath, a scoff run into the words), never past halfway to the next word, and a cut where the voice still
-  speaks is an open issue.
+  clipped "Computer", which its transcript still heard whole. So two sentences of a line are cut apart in a
+  pause measured on the sound within 0.6 s of the word times: the one their own gap overlaps, else the nearest,
+  since the word times are right more often than not and a comma's pause or a stop consonant is quiet too (the
+  quietest one, tried first, cut real narrations worse than before). Where the word times sit outside that pause,
+  the sound decides and the later sentence's words move with it. A line whose voice doesn't pause there stays one
+  piece; each piece keeps what sounds around its words up to halfway to the next (a breath, a scoff), and speech
+  running across that halfway point is an open issue.
 - **The bed is the original's, exactly.** `dub.py mix` writes a plan from the video's own mix record: the
   music and every effect at the times and gains that mix resolved, the dub's voice in place of the narration,
   and its placed words for the voice checks. `mix.py build` takes such a plan (`voice_words`) only with

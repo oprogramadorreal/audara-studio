@@ -479,6 +479,32 @@ class TagsTest(unittest.TestCase):
             self.assertEqual(eleven.expected_words(script, None), ["Agora", "eu", "consigo."])
         self.assertEqual(eleven.untagged("[low, calm] Calma."), "Calma.")
 
+    def test_round_trip_through_the_writer(self):
+        """The say map's entries through eleven.py's own word writer (respell, block_words) and back through its check:
+        a tag before an entry, a tag inside one (codex's review: "do not [whispers] stop" read back as "do do not
+        stop"), an accent-only respelling, which is one to listen for, and a tag-only entry, which isn't."""
+        key = eleven.say_key
+        entry = lambda shown, spoken: eleven.SayEntry(shown.split(), [key(x) for x in shown.split()],
+                                                      [False] * len(shown.split()), spoken.split())
+        entries = [entry("do not stop", "do not [whispers] stop"), entry("Agora eu", "[calm] Agora eu"),
+                   entry("sabia", "sábia")]
+        display = "Agora eu sabia, do not stop."
+        toks, groups = eleven.respell(display, entries)
+        b = eleven.Block(1, 2, display, toks, groups, None)
+        text = b.spoken
+        n = len(text)
+        al = {"characters": list(text), "character_start_times_seconds": [i * 0.05 for i in range(n)],
+              "character_end_times_seconds": [(i + 1) * 0.05 for i in range(n)]}
+        words = eleven.block_words(b, al)
+        with tempfile.TemporaryDirectory() as td:
+            wj = Path(td) / "words.json"
+            wj.write_text(json.dumps({"lines": [{"words": words}]}), encoding="utf-8")
+            got = [key(x) for x in eleven.expected_words(wj, None)]
+        self.assertEqual(got, ["agora", "eu", "sabia", "do", "not", "stop"], words)
+        names = eleven.names_to_hear(b)
+        self.assertTrue(any(x.startswith("sabia") and "sábia" in x for x in names), names)
+        self.assertFalse(any("do not stop" in x or "[" in x for x in names), names)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
