@@ -1021,6 +1021,11 @@ class DubTest(unittest.TestCase):
         self.assertLess(dub.similarity("मेरे पास कंप्यूटर ए आई है", "मेरे पास computer 90 है"), 0.85)
         self.assertLess(dub.similarity("यह आईफोन15 है", "यह iPhone16 है"), 0.85)
         self.assertEqual(dub.similarity("यह आईफोन15 है", "यह iPhone15 है"), 1.0)
+        self.assertEqual(dub.similarity("هذا آيفون١٥", "هذا iPhone١٥"), 1.0)  # (digits of any script: codex)
+        # a number left out isn't credited to the word beside it; a written word heard as two is (codex)
+        self.assertLess(dub.similarity("हमने दो कंप्यूटर खरीदे हैं", "हमने computer खरीदे हैं"), 0.85)
+        self.assertEqual(dub.similarity("यह वेबपेज है", "यह web page है"), 1.0)
+        self.assertEqual(dub.similarity("यह चैटबॉट है", "यह chat bot है"), 1.0)
         # a nasal mark written "m", a soft c (fable: the real "software engineering... computer science..." paragraph
         # scored 0.71 in Hindi without them)
         self.assertEqual(dub.similarity("सॉफ्टवेयर इंजीनियरिंग कंप्यूटर साइंस", "software engineering computer science"), 1.0)

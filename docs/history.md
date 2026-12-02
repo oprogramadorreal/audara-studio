@@ -6773,11 +6773,22 @@ Testing those turned up one more: a side of the search with no sound at all put 
 pause could be found; each side is now judged by its audible frames. Fable's follow-up was not left for later: the
 0.75 bar refused "साइंस" for "Science", "इंजीनियरिंग" for "Engineering" and "पेंटिंग" for "painting" (the nasal mark
 comes out "m", a soft c was read as k), so the real "software engineering... computer science..." paragraph would fail
-a voice test (0.71 in Hindi, 0.67 in Bengali); with m and n together and a soft c read as s it scores 1.0. The price is
-that a near-homophone passes ("sense" for "साइंस", "pointing" for "पेंटिंग") where unrelated words still don't
+a voice test (0.71 in Hindi, 0.67 in Bengali); with m and n together and a soft c read as s it scores 1.0, and 210 of
+212 real loanword runs heard in Latin letters are credited (Fable). The price is that near-homophones pass: "sense" for
+"साइंस", "pointing" for "पेंटिंग", "counter", "commuter", "copter" and "camera" for "कंप्यूटर", "team" for "टाइम",
+"medal" for "मॉडल", "label" for "লেভেল", "collage" for "कॉलेज", "gym" and "gum" for "गेम"; unrelated words still don't
 ("banana", "cat", "carpet", "hamster", "table"): the voice test is there for a take in the wrong language or garbled, a
 voice reading its text doesn't say "pointing" for "पेंटिंग", and two failed tests stop a language, as a real Hindi one
-nearly did. Every real Hindi and Bengali voice test of both videos passes (0.89 to 1.0).
+nearly did. Every real Hindi and Bengali voice test of both videos passes (0.89 to 1.0). Both reviewers agreed.
+
+Fable would merge that. Codex found four more, all taken. Measuring each side of the search by its audible frames also
+raised the bar 3 dB where both sides had speech, which on a real Portuguese take let a 60 ms dip count as the pause and
+dropped 0.59 s of the next sentence: a side is now left out only when it is all silence. "Computer" for "दो
+कंप्यूटर" (two computers) scored 100%: a heard word now stands first for one written word, and for more only when
+none alone sounds like it, except an acronym, which stands first for its letter names ("ए आई" for "AI"), so a number
+left out isn't credited. A written compound heard as two words ("वेबपेज" as "web page", "चैटबॉट" as "chat bot") failed:
+two or three heard words can now stand for one written word, and don't count as words added. And digits were made
+plain on the written side only, so "آيفون١٥" failed against a transcript's "iPhone١٥": both sides now.
 
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word

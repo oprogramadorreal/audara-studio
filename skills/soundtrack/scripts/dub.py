@@ -366,10 +366,10 @@ def pause_between(x: np.ndarray, lo: float, hi: float, gap: tuple[float, float],
         return None
     # (quiet against the quieter side: a quiet sentence beside a loud one isn't a pause)
     g0, g1 = gap
-    # (each side by its audible frames: a side that is all silence would put the bar under everything)
-    sides = [s_[s_ > -90] for s_ in (db_at(x, lo, min(g0, hi)) if g0 > lo else np.array([]),
-                                    db_at(x, max(g1, lo), hi) if hi > g1 else np.array([]))]
-    sides = [s_ for s_ in sides if len(s_)]
+    # (a side that is all silence says nothing about speech: left out, or it would put the bar under everything)
+    sides = [s_ for s_ in (db_at(x, lo, min(g0, hi)) if g0 > lo else np.array([]),
+                           db_at(x, max(g1, lo), hi) if hi > g1 else np.array([]))
+             if len(s_) and float(np.percentile(s_, 90)) > -90]
     thr = min(float(np.percentile(s_, 90)) for s_ in sides) - SPEAKS_DB if sides else float(np.percentile(db, 90)) - SPEAKS_DB
     runs, k = [], 0
     while k < n:
@@ -482,13 +482,44 @@ def sounds_alike(written: str, heard: str) -> bool:
                      ("w", "u"), ("y", "i"), ("m", "n")):
             x = x.replace(a, b)
         return re.sub(r"[^a-z]", "", x)
-    if re.findall(r"\d+", anyascii(written)) != re.findall(r"\d+", heard):  # ("आईफोन15" isn't "iPhone16")
+    if re.findall(r"\d+", anyascii(written)) != re.findall(r"\d+", anyascii(heard)):  # ("आईफोन15" isn't "iPhone16")
         return False
     a, b = letters(anyascii(written)), letters(heard)
     ka, kb = re.sub(r"[aeiou]", "", a), re.sub(r"[aeiou]", "", b)
     if len(ka) < 2 or len(kb) < 2:  # (too few consonants to tell words apart: "hai" and "hi" yes, "hey" no)
         ka, kb = a, b
     return bool(ka and kb) and difflib.SequenceMatcher(None, ka, kb, autojunk=False).ratio() >= 0.75
+
+
+def loanwords(written: list[str], heard: list[str]) -> tuple[int, int]:
+    """How many written words (in another script) heard Latin words stand for, in order and each once: one heard word
+    for one written word, else for two or three (a heard acronym for its letter names first, "ए आई" for "AI"), else
+    two or three heard words for one written word ("वेबपेज" as "web page"); a number stands for nothing, so a right word
+    can't carry a wrong one or a number left out ("computer" for "दो कंप्यूटर" credits "कंप्यूटर" alone). (written words
+    credited, heard words they took)"""
+    got = used = i = j = 0
+    while j < len(heard):
+        h = heard[j]
+        if norm(h).isdigit():
+            j += 1
+            continue
+        hit = None
+        for k in ((3, 2, 1) if h.isupper() and len(norm(h)) <= 5 else (1, 2, 3)):
+            hit = next(((i_, k, 1) for i_ in range(i, len(written) - k + 1)
+                        if sounds_alike(" ".join(written[i_:i_ + k]), h)), None)
+            if hit:
+                break
+        for m in (2, 3):
+            if hit or j + m > len(heard) or any(norm(x).isdigit() for x in heard[j:j + m]):
+                break
+            hit = next(((i_, 1, m) for i_ in range(i, len(written))
+                        if sounds_alike(written[i_], "".join(heard[j:j + m]))), None)
+        if hit is None:
+            j += 1
+            continue
+        i_, k, m = hit
+        got, used, i, j = got + k, used + m, i_ + k, j + m
+    return got, used
 
 
 def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
@@ -509,17 +540,11 @@ def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
         if op == "equal":
             got += i2 - i1
         elif op == "replace" and all(latin(w) for w in hw[j1:j2]) and not all(latin(w) for w in ew[i1:i2]):
-            # (word by word: each heard word credits the one to three written words it stands for, in order and once,
-            # "ए आई" for "AI"; so a right word can't carry a wrong one, nor a number credit anything)
-            i = i1
-            for h in hr[j1:j2]:
-                if norm(h).isdigit():
-                    continue
-                hit = next(((i_, k) for i_ in range(i, i2) for k in (1, 2, 3)
-                            if i_ + k <= i2 and sounds_alike(" ".join(er[i_:i_ + k]), h)), None)
-                if hit:
-                    got += hit[1]
-                    i = hit[0] + hit[1]
+            k_, m_ = loanwords(er[i1:i2], hr[j1:j2])
+            got += k_
+            # (heard words a written word took, "web page" for "वेबपेज", aren't words added)
+            extra += max(0, ((j2 - j1) - m_) - ((i2 - i1) - k_))
+            continue
         extra += max(0, (j2 - j1) - (i2 - i1))
     return max(chars, got / (len(ew) + extra))
 
