@@ -1534,6 +1534,13 @@ def respell(display: str, entries: list[SayEntry]) -> tuple[list[str], list[Grou
     return toks, groups
 
 
+TAGS = re.compile(r"\[[^\]]*\]")  # audio tags on a say map's spoken side ([low, calm]): directions, not words
+
+
+def untagged(s: str) -> str:
+    return " ".join(TAGS.sub(" ", s).split())
+
+
 def bare(s: str) -> str:
     i, j = 0, len(s)
     while i < j and not s[i].isalnum():
@@ -2152,13 +2159,14 @@ def report_wrote(out: Out, before: dict[Path, int], now: dict[Path, int]) -> Non
 def names_to_hear(b: Block) -> list[str]:
     """What the director should hear said before approving the voice on block b: its capitalised words that don't
     start a sentence (names, products, acronyms) and the say map's entries, as respelled."""
-    said = {i: g for g in b.groups if g.shown for i in g.idx}
+    # (an entry that only adds a tag says the words as shown: not a respelling to listen for)
+    said = {i: g for g in b.groups if g.shown and say_key(untagged(g.say)) != say_key(g.shown) for i in g.idx}
     found: list[str] = []
     for i, tok in enumerate(b.tokens):
         g = said.get(i)
         if g is not None:
             if i == g.idx[0]:
-                found.append(f"{g.shown} (said \"{g.say}\")")
+                found.append(f"{g.shown} (said \"{untagged(g.say)}\")")
             continue
         word = bare(tok)
         if word.count("(") > word.count(")") and tok[tok.find(word) + len(word):].startswith(")"):
@@ -3396,10 +3404,22 @@ def expected_words(path: Path, w: Where) -> list[str]:
     if isinstance(doc, dict) and doc.get("lines"):
         out = []
         for l in doc["lines"]:
-            for x in l.get("words", []):
-                out += str(x.get("spoken") or x.get("w", "")).split()
+            ws = l.get("words", [])
+            k = 0
+            while k < len(ws):
+                said = untagged(str(ws[k].get("spoken") or ws[k].get("w", ""))).split()
+                out += said
+                k += 1
+                # a say entry over several shown words is carried whole by one of them (a tag before them puts it on
+                # the first): the shown words after it that it already says aren't expected twice
+                keys = [say_key(x) for x in said]
+                own = say_key(str(ws[k - 1].get("w", "")))
+                rest = keys[keys.index(own) + 1:] if ws[k - 1].get("spoken") and own in keys else []
+                while rest and k < len(ws) and say_key(str(ws[k].get("w", ""))) == rest[0]:
+                    rest.pop(0)
+                    k += 1
         return out
-    return " ".join(p for p, _ in read_script(path)).split()
+    return untagged(" ".join(p for p, _ in read_script(path))).split()
 
 
 def cmd_stt(a, out: Out) -> None:

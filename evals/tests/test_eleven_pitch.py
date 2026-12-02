@@ -462,5 +462,23 @@ class TakesEndToEndTest(unittest.TestCase):
         self.assertEqual(self.sha(self.ndir / f"03-{SLUG2}.mp3"), heard[1])
 
 
+class TagsTest(unittest.TestCase):
+    """A say map's audio tags are directions, not words (2026-12-02: a narration's check listed "[smug, boasting]" and
+    "eu consigo" as unheard, 87 such differences against 324 words, and the real slips were found only in the raw
+    transcript; the names to hear listed tags)."""
+
+    def test_expected_words_and_names(self):
+        with tempfile.TemporaryDirectory() as td:
+            wj = Path(td) / "words.json"
+            wj.write_text(json.dumps({"lines": [{"words": [
+                {"w": "Agora", "spoken": "[smug, boasting] Agora eu consigo"}, {"w": "eu"}, {"w": "consigo"},
+                {"w": "tudo", "spoken": "túdo"}, {"w": "IA", "spoken": "iá"}]}]}), encoding="utf-8")
+            self.assertEqual(eleven.expected_words(wj, None), ["Agora", "eu", "consigo", "túdo", "iá"])
+            script = Path(td) / "s.txt"
+            script.write_text("[calm] Agora eu consigo.\n", encoding="utf-8")
+            self.assertEqual(eleven.expected_words(script, None), ["Agora", "eu", "consigo."])
+        self.assertEqual(eleven.untagged("[low, calm] Calma."), "Calma.")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -50,6 +50,18 @@ def load(name: str, path: Path):
 
 dub = load("audara_dub", SK / "dub.py")
 
+
+def take_audio(d: Path, secs: float, sr: int = 48000) -> None:
+    """A dub's take that sounds only where its words.json puts its words: a voice pauses between them, and placement
+    cuts in those pauses (a tone without one would be cut inside its words)."""
+    x = np.zeros(int(secs * sr), np.float32)
+    tone = (0.1 * np.sin(2 * np.pi * 220 * np.arange(len(x)) / sr)).astype(np.float32)
+    for l in json.loads((d / "data" / "words.json").read_text(encoding="utf-8"))["lines"]:
+        for w in l["words"]:
+            a, b = int(w["start"] * sr), int(w["end"] * sr)
+            x[a:b] = tone[a:b]
+    sf.write(str(d / "audio" / "narration.wav"), x, sr)
+
 SCRIPT = ["Our journey begins here, a hundred kilometers above the surface. This is the edge of space.",
           "The colors come from real satellite photos. The clouds are real too.",
           "Put it all together, and this is our planet."]
@@ -555,7 +567,6 @@ class DubTest(unittest.TestCase):
         tone = lambda s: (0.1 * np.sin(2 * np.pi * 220 * np.arange(int(s * sr)) / sr)).astype(np.float32)
         sf.write(str(v / "audio" / "narration.wav"), tone(10), sr)
         sf.write(str(v / "audio" / "mix.wav"), np.column_stack([tone(10)] * 2), sr)
-        sf.write(str(d / "audio" / "narration.wav"), tone(5), sr)
         put = lambda p, x: p.write_text(json.dumps(x, ensure_ascii=False), encoding="utf-8")
         put(v / "video.json", {"fps": 30, "duration": 10, "audio": "audio/mix.wav"})
         put(v / "data" / "words.json", {"lines": [{"text": "Cut opening. Kept ending.", "words": [
@@ -564,6 +575,7 @@ class DubTest(unittest.TestCase):
         put(d / "data" / "words.json", {"lines": [{"text": "Inicio cortado. Final conservado.", "words": [
             {"w": "Inicio", "start": 0.5, "end": 0.7}, {"w": "cortado.", "start": 0.8, "end": 1.0},
             {"w": "Final", "start": 3, "end": 3.2}, {"w": "conservado.", "start": 3.3, "end": 3.5}]}]})
+        take_audio(d, 5)
         (v / "youtube" / "es" / "narration.txt").write_text("Inicio cortado. Final conservado.\n", encoding="utf-8")
         put(v / "audio" / "mix.wav.request.json", {
             "outputs": {"mix.wav": dub.sha256(v / "audio" / "mix.wav")}, "plan_file": "videos/v/mix.json",
@@ -619,7 +631,6 @@ class DubTest(unittest.TestCase):
         self.assertEqual((src["lines"], src["sentences"]), (1, [3]))
         sf.write(str(v / "audio" / "narration.wav"), tone(10), sr)
         sf.write(str(v / "audio" / "mix.wav"), np.column_stack([tone(10)] * 2), sr)
-        sf.write(str(d / "audio" / "narration.wav"), tone(6), sr)
         put(v / "audio" / "mix.wav.request.json", {
             "outputs": {"mix.wav": dub.sha256(v / "audio" / "mix.wav")}, "plan_file": "videos/v/mix.json",
             "plan": {"voice": {"file": "audio/narration.wav", "from": 5, "at": 2, "dur": 2}},
@@ -629,6 +640,7 @@ class DubTest(unittest.TestCase):
         (v / "youtube" / "es" / "narration.txt").write_text(es + "\n", encoding="utf-8")
         put(d / "data" / "words.json", {"lines": [{"text": es, "words": [
             {"w": w, "start": 0.5 + k * 0.5, "end": 0.9 + k * 0.5} for k, w in enumerate(es.split())]}]})
+        take_audio(d, 6)
         srt = lambda code, f: (subprocess.run(["bun", str(REPO / "skills/youtube-package/scripts/youtube.ts"), "srt",
                                                "--video", "v", "--lang", code], cwd=root, capture_output=True, text=True,
                                               encoding="utf-8"), f.read_text(encoding="utf-8") if f.is_file() else "")
@@ -666,7 +678,6 @@ class DubTest(unittest.TestCase):
         put = lambda p, x: p.write_text(json.dumps(x, ensure_ascii=False), encoding="utf-8")
         sf.write(str(v / "audio" / "narration.wav"), tone(10), sr)
         sf.write(str(v / "audio" / "mix.wav"), np.column_stack([tone(10)] * 2), sr)
-        sf.write(str(d / "audio" / "narration.wav"), tone(5), sr)
         subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-f", "lavfi", "-i", "color=s=16x16:r=30:d=5",
                         "-c:v", "libx264", "-pix_fmt", "yuv420p", str(root / "out" / "v" / "v.mp4")], check=True)
         put(v / "video.json", {"fps": 30, "duration": 10, "audio": "audio/mix.wav"})
@@ -677,6 +688,7 @@ class DubTest(unittest.TestCase):
         (v / "youtube" / "es" / "narration.txt").write_text(es + "\n", encoding="utf-8")
         put(d / "data" / "words.json", {"lines": [{"text": es, "words": [
             {"w": w, "start": 0.5 + k * 0.5, "end": 0.9 + k * 0.5} for k, w in enumerate(es.split())]}]})
+        take_audio(d, 5)
         put(v / "audio" / "mix.wav.request.json", {
             "outputs": {"mix.wav": dub.sha256(v / "audio" / "mix.wav")}, "plan_file": "videos/v/mix.json",
             "plan": {"voice": "audio/narration.wav"},
@@ -697,6 +709,7 @@ class DubTest(unittest.TestCase):
         put(v / "data" / "words.json", {"lines": [{"text": "Hello.", "words": [{"w": "Hello.", "start": 0, "end": 1}]}]})
         (v / "youtube" / "es" / "narration.txt").write_text("Hola.\n", encoding="utf-8")
         put(d / "data" / "words.json", {"lines": [{"text": "Hola.", "words": [{"w": "Hola.", "start": 0.5, "end": 0.9}]}]})
+        take_audio(d, 5)
         put(v / "audio" / "mix.wav.request.json", {
             "outputs": {"mix.wav": dub.sha256(v / "audio" / "mix.wav")}, "plan_file": "videos/v/mix.json",
             "plan": {"voice": {"file": "audio/narration.wav", "from": 0.5, "at": 5.1, "dur": 2}},
@@ -711,6 +724,7 @@ class DubTest(unittest.TestCase):
         (v / "youtube" / "es" / "narration.txt").write_text("Hola mundo.\n", encoding="utf-8")
         put(d / "data" / "words.json", {"lines": [{"text": "Hola mundo.", "words": [
             {"w": "Hola", "start": 0.5, "end": 0.8}, {"w": "mundo.", "start": 0.9, "end": 1.3}]}]})
+        take_audio(d, 5)
         put(v / "audio" / "mix.wav.request.json", {
             "outputs": {"mix.wav": dub.sha256(v / "audio" / "mix.wav")}, "plan_file": "videos/v/mix.json",
             "plan": {"voice": {"file": "audio/narration.wav", "from": 0.3, "at": 0, "dur": 0.2}},
@@ -718,6 +732,102 @@ class DubTest(unittest.TestCase):
                          "timing_data": {"words.json": {"layer": "voice", "shift_s": -0.3}}}})
         rec = dub.cmd_place(argparse.Namespace(video="v", lang="es", force=False))
         self.assertEqual((rec["pieces"], rec["issues"]), ([], []), rec)
+
+    def test_18_cuts_in_the_sound_and_words_said_twice(self):
+        """A dub of a dialogue (2026-12-02): a scoff moved the voice service's word times 0.4 s, and a cut at them
+        clipped "Computer"; a short tagged line was said twice, which a 99% similarity passed. Cuts now go in the
+        pause measured on the sound, a line that doesn't pause stays whole, words heard twice are found line by line,
+        loanwords and digits the transcriber writes its own way count as heard, a say map's tags aren't expected, and
+        a narration with two speakers isn't dubbed in one voice. In-process, on a synthetic project."""
+        import argparse
+        sr = 48000
+        tone = lambda s: (0.1 * np.sin(2 * np.pi * 220 * np.arange(int(s * sr)) / sr)).astype(np.float32)
+        # the pause, measured: speech to 1.0 s, quiet to 1.4, speech again; none in a tone that runs on
+        x = np.concatenate([tone(1.0), np.zeros(int(0.4 * sr), np.float32), tone(1.0)])
+        end, start = dub.pause_between(x, 0.85, 2.05)
+        self.assertAlmostEqual(end, 1.0, delta=0.011)
+        self.assertAlmostEqual(start, 1.4, delta=0.011)
+        self.assertIsNone(dub.pause_between(tone(2.4), 0.85, 2.05))
+
+        root = self.tmp / "drift"
+        v = root / "videos" / "v"
+        d = v / "dub" / "en"
+        for p in (v / "audio", v / "data", v / "youtube" / "en", d / "audio", d / "data"):
+            p.mkdir(parents=True, exist_ok=True)
+        put = lambda p, o: p.write_text(json.dumps(o, ensure_ascii=False), encoding="utf-8")
+        sf.write(str(v / "audio" / "narration.wav"), tone(10), sr)
+        sf.write(str(v / "audio" / "mix.wav"), np.column_stack([tone(10)] * 2), sr)
+        put(v / "video.json", {"fps": 30, "duration": 10, "audio": "audio/mix.wav"})
+        put(v / "data" / "words.json", {"lines": [{"text": "Engenharia de software. Ciência da computação.", "words": [
+            {"w": "Engenharia", "start": 1.0, "end": 1.5}, {"w": "de", "start": 1.55, "end": 1.65},
+            {"w": "software.", "start": 1.7, "end": 2.2}, {"w": "Ciência", "start": 3.0, "end": 3.4},
+            {"w": "da", "start": 3.45, "end": 3.55}, {"w": "computação.", "start": 3.6, "end": 4.2}]}]})
+        put(v / "audio" / "mix.wav.request.json", {
+            "outputs": {"mix.wav": dub.sha256(v / "audio" / "mix.wav")}, "plan_file": "videos/v/mix.json",
+            "plan": {"voice": "audio/narration.wav"},
+            "resolved": {"duration": 10, "voice": [{"file": "videos/v/audio/narration.wav", "at": 0, "end": 10}],
+                         "timing_data": {"words.json": {"layer": "voice", "shift_s": 0}}}})
+        en = "Software engineering. Computer science."
+        (v / "youtube" / "en" / "narration.txt").write_text(en + "\n", encoding="utf-8")
+        # the take: a scoff from 0.4 s running into "Software engineering." (0.8-2.0), a pause, "Computer science."
+        # 2.4-3.6; the word times leave the scoff out, so they run 0.4 s late and put the cut inside "Computer"
+        take = np.zeros(int(4.5 * sr), np.float32)
+        for a, b in ((0.4, 2.0), (2.4, 3.6)):
+            take[int(a * sr):int(b * sr)] = tone(b - a)
+        sf.write(str(d / "audio" / "narration.wav"), take, sr)
+        put(d / "data" / "words.json", {"lines": [{"text": en, "words": [
+            {"w": "Software", "start": 1.2, "end": 1.7}, {"w": "engineering.", "start": 1.75, "end": 2.4},
+            {"w": "Computer", "start": 2.8, "end": 3.4}, {"w": "science.", "start": 3.5, "end": 4.0}]}]})
+        cwd = os.getcwd()
+        os.chdir(root)
+        self.addCleanup(os.chdir, cwd)
+        rec = dub.cmd_place(argparse.Namespace(video="v", lang="en", force=False))
+        self.assertEqual([p["text"] for p in rec["pieces"]], ["Software engineering.", "Computer science."], rec)
+        first, second = rec["pieces"]
+        self.assertLessEqual(first["src"][3], 2.4)  # the first piece ends before "Computer" starts
+        self.assertLessEqual(second["src"][0], 2.4)  # the second starts with all of it
+        self.assertGreaterEqual(second["src"][0], 2.0)
+        self.assertLessEqual(first["src"][0], 0.41)  # the scoff before the words is kept with them
+        self.assertEqual(rec["issues"], [], rec)
+        placed = json.loads((d / "data" / "words-placed.json").read_text(encoding="utf-8"))["lines"][0]["words"]
+        computer = next(w for w in placed if w["w"] == "Computer")
+        self.assertAlmostEqual(computer["start"], 3.0, delta=0.05)  # on its original sentence, as heard
+        # the same take with no pause between the sentences: placed whole, from the line's start, with a note
+        take[int(2.0 * sr):int(2.4 * sr)] = tone(0.4)
+        sf.write(str(d / "audio" / "narration.wav"), take, sr)
+        rec = dub.cmd_place(argparse.Namespace(video="v", lang="en", force=False))
+        self.assertEqual([p["text"] for p in rec["pieces"]], [en], rec)
+        self.assertTrue(any("doesn't pause" in n_ for n_ in rec["notes"]), rec["notes"])
+        self.assertEqual(rec["issues"], [], rec)
+
+        # words said twice, line by line: a phrase, one word, a stutter, Chinese; not a number or a name heard
+        # another way, nor a word the text says twice
+        lines = [(0, "Agora eu consigo fazer tudo."), (1, "Hmm, hold on."), (2, "Ok.")]
+        heard = lambda s: [(w, float(k)) for k, w in enumerate(s.split())]
+        reps = dub.repeats(lines, heard("Agora eu consigo fazer tudo. Hmm, hold on. Hmm, hold on. Ok, ok."), False)
+        self.assertEqual([(r["line"], r["heard"]) for r in reps], [(2, "hmm hold on"), (3, "ok")])
+        self.assertEqual(dub.repeats(lines, heard("Agora eu con- consigo fazer tudo. Hmm, hold on. Ok."), False)[0]["line"], 1)
+        self.assertEqual(dub.repeats([(0, "Eram noventa, não dez, não.")], heard("Eram 90, não dez, não."), False), [])
+        self.assertEqual(dub.repeats([(0, "Não, não. Pera aí.")], heard("Não, não. Pera aí."), False), [])
+        self.assertEqual(dub.repeats([(0, "嗯，等一下。")], [("嗯，等一下。嗯，等一下。", 1.0)], True)[0]["line"], 1)
+        self.assertEqual(dub.repeats([(0, "嗯，等一下。")], [("嗯，等一下。", 1.0)], True), [])
+        # loanwords in Latin letters and numbers in digits are heard; a wrong word isn't
+        self.assertEqual(dub.similarity("यह कंप्यूटर है", "यह computer है"), 1.0)
+        self.assertEqual(dub.similarity("আমার বয়স বারো", "আমার বয়স ১২"), 1.0)
+        self.assertLess(dub.similarity("यह कंप्यूटर है", "यह किताब है"), 0.85)
+        # a say map's tag on a several-word entry: the words said once, the tag not expected
+        ws = [{"w": "Agora", "spoken": "[smug, boasting] Agora eu consigo"}, {"w": "eu"}, {"w": "consigo"},
+              {"w": "tudo", "spoken": "túdo"}]
+        self.assertEqual(dub.said(ws), "Agora eu consigo túdo")  # (eleven.py's own check: test_eleven_pitch.py)
+
+        # two speakers: plan refuses before pricing every line in one voice
+        doc = json.loads((v / "data" / "words.json").read_text(encoding="utf-8"))
+        doc["lines"] = [{**doc["lines"][0], "who": "andre"}, {**doc["lines"][0], "who": "marco"}]
+        put(v / "data" / "words.json", doc)
+        with self.assertRaises(dub.Fail) as cm:
+            dub.cmd_plan(argparse.Namespace(video="v", langs="en", voice=None, model=None, source_lang="pt",
+                                            approve=None, cap=None))
+        self.assertIn("2 speakers (andre, marco)", str(cm.exception))
 
 
 if __name__ == "__main__":
