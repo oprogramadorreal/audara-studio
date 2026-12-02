@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["numpy>=2.0,<3", "scipy>=1.13,<2", "soundfile>=0.12,<1"]
+# dependencies = ["anyascii>=0.3,<1", "numpy>=2.0,<3", "scipy>=1.13,<2", "soundfile>=0.12,<1"]
 # ///
 """dub.py, offline: uv run evals/tests/test_dub.py.
 
@@ -850,6 +850,11 @@ class DubTest(unittest.TestCase):
         self.assertEqual([p["text"] for p in rec["pieces"]], [en], rec)
         self.assertTrue(any("doesn't pause" in n_ for n_ in rec["notes"]), rec["notes"])
         self.assertEqual(rec["issues"], [], rec)
+        # the same, run together, with the only pause between two words of the first sentence (its own word times say
+        # so): kept together, not cut there with "engineering" moved to the second (codex's review of the PR)
+        rec = place([(0.8, 1.45), (1.6, 3.0)], [(0.8, 1.45), (1.6, 2.0), (2.0, 2.5), (2.55, 3.0)])
+        self.assertEqual([p["text"] for p in rec["pieces"]], [en], rec)
+        self.assertEqual(rec["issues"], [], rec)
 
         # two lines, the second opening on a scoff after 0.4 s of silence: halfway between their word times falls in
         # the scoff, but they meet in the pause, so the scoff opens the second piece whole (fable's second review)
@@ -997,6 +1002,15 @@ class DubTest(unittest.TestCase):
         self.assertEqual(dub.similarity("यह कंप्यूटर है", "यह computer है"), 1.0)
         self.assertEqual(dub.similarity("আমার কম্পিউটার নতুন", "আমার computer নতুন"), 1.0)
         self.assertLess(dub.similarity("यह कंप्यूटर है", "यह किताब है"), 0.85)
+        self.assertLess(dub.similarity("यह कंप्यूटर है", "यह banana है"), 0.85)  # (Latin, but not the word: codex)
+        self.assertEqual(dub.similarity("আমার গেম চলে", "আমার game চলে"), 1.0)
+        # a line said twice and the next line silent: each line against what was heard in its own time (codex)
+        self.assertEqual([r["line"] for r in dub.repeats([(0, "Go."), (1, "Go.")], [("Go.", 0.2), ("Go.", 0.6)], False,
+                                                          {0: (0.0, 1.0), 1: (5.0, 6.0)})], [1])
+        # a phrase of eight words said twice, and a word of one letter (codex)
+        long_ = "I came here to see the beautiful mountains."
+        self.assertEqual(len(dub.repeats([(0, long_)], heard(long_ + " " + long_), False)), 1)
+        self.assertEqual(dub.repeats([(0, "I can do this.")], heard("I I can do this."), False)[0]["heard"], "i")
         self.assertLess(dub.similarity("There are twelve apples", "There are 90 apples"), 0.85)
         self.assertLess(dub.similarity("yes we can do it", "yes 1 2 3 4"), 0.85)
         self.assertLess(dub.similarity("kısa yazı", "uzun film"), 0.85)

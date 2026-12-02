@@ -1,6 +1,7 @@
 # /// script
 # requires-python = ">=3.11"
 # dependencies = [
+#     "anyascii>=0.3,<1",
 #     "numpy>=2.0,<3",
 #     "scipy>=1.13,<2",
 #     "soundfile>=0.12,<1",
@@ -62,6 +63,7 @@ from pathlib import Path
 
 import numpy as np
 import soundfile as sf
+from anyascii import anyascii  # (ISC licence: any script in Latin letters, to tell a loanword from another word)
 from scipy.signal import lfilter
 
 HERE = Path(__file__).resolve().parent
@@ -344,16 +346,17 @@ def sounds_db(x: np.ndarray, t0: float, t1: float) -> float:
     return float(db.max()) if len(db) else -200.0
 
 
-def pause_between(x: np.ndarray, lo: float, hi: float, gap: tuple[float, float],
-                  first: bool = False) -> tuple[float, float] | None:
+def pause_between(x: np.ndarray, lo: float, hi: float, gap: tuple[float, float], first: bool = False,
+                  inner: list[tuple[float, float]] = ()) -> tuple[float, float] | None:
     """The pause two sentences of a line are cut apart in, measured on the sound between lo and hi (seconds): of the
     quiet stretches there (every 10 ms frame SPEAKS_DB or more under the stretch's loud ones, MIN_PAUSE or longer,
     speech on both sides), the one that overlaps the word times' own gap the most, else the nearest to it: the word
     times are right more often than not, and a comma's pause or a stop consonant is quiet too. With `first`, between two
     lines (two recordings), the first one that reaches past the earlier line's last word time: a line can open on a
     sound with a longer quiet after it (a scoff, a sigh); 0.25 s or longer, as the silence between two recordings is
-    and a stop consonant isn't. (end, start), or None when there is no such stretch: the voice ran the sentences
-    together."""
+    and a stop consonant isn't. A stretch on a pause between two words of one sentence (`inner`, their word times'
+    gaps) that misses the sentences' own gap is that sentence's pause, not theirs. (end, start), or None when there is
+    no such stretch: the voice ran the sentences together."""
     a = max(0, int(round(lo * SR)))
     db = frame_db(x, a, max(a, int(round(hi * SR))))
     n, f = len(db), SR // 100
@@ -375,6 +378,8 @@ def pause_between(x: np.ndarray, lo: float, hi: float, gap: tuple[float, float],
         if k > 0 and e + 1 < n and (e + 1 - k) * f / SR >= MIN_PAUSE - 1e-9:
             runs.append(((a + k * f) / SR, (a + (e + 1) * f) / SR))
         k = e + 1
+    ov = lambda r, g: min(r[1], g[1]) - max(r[0], g[0])
+    runs = [r for r in runs if ov(r, gap) > 0 or not any(ov(r, g) > 0 for g in inner)]
     if not runs:
         return None
     after = [r for r in runs if r[1] > g0 and r[1] - r[0] >= 0.25] if first else []  # (not a stop consonant)
@@ -449,59 +454,87 @@ def latin(w: str) -> bool:
     return all(c.isdigit() or "LATIN" in unicodedata.name(c, "") for c in w)
 
 
+def sounds_alike(written: str, heard: str) -> bool:
+    """Whether a run in another script and a run in Latin letters are the same words: their consonants, the first
+    put in Latin letters (anyascii), alike ("कंप्यूटर" and "computer", "গেম" and "game"; not "banana")."""
+    def skel(x: str) -> str:
+        x = x.lower()
+        for a, b in (("ph", "f"), ("c", "k"), ("q", "k"), ("w", "v"), ("x", "ks"), ("z", "s"), ("y", "i"), ("j", "g")):
+            x = x.replace(a, b)
+        return re.sub(r"[aeiou]", "", re.sub(r"[^a-z]", "", x))
+    a, b = skel(anyascii(written)), skel(heard)
+    return bool(a and b) and difflib.SequenceMatcher(None, a, b, autojunk=False).ratio() >= 0.5
+
+
 def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
     """How much of the text the transcript heard, words it added counting against it: by characters, or by words where
-    that is higher and a run of the text in another script came back in Latin letters, as transcribers write an
-    English loanword in Hindi or Bengali ("कंप्यूटर" heard as "computer"). A number in digits isn't credited: nothing
-    here reads "बारह" as 12, so "90" for it would pass."""
+    that is higher and a run of the text in another script came back in Latin letters that sound like it, as
+    transcribers write an English loanword in Hindi or Bengali ("कंप्यूटर" heard as "computer", not as "banana"). A
+    number in digits isn't credited: nothing here reads "बारह" as 12, so "90" for it would pass."""
     chars = difflib.SequenceMatcher(None, norm(expected), norm(heard), autojunk=False).ratio() if norm(expected) else 0.0
-    ew, hw = tokens(expected, unspaced), tokens(heard, unspaced)
-    if not ew or unspaced:
+    if unspaced:
+        return chars
+    raw = lambda x: [w for w in x.replace("-", " ").split() if norm(w)]  # (the words as written, beside their keys)
+    er, hr = raw(expected), raw(heard)
+    ew, hw = [norm(w) for w in er], [norm(w) for w in hr]
+    if not ew:
         return chars
     got = extra = 0
     for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, ew, hw, autojunk=False).get_opcodes():
         if op == "equal":
             got += i2 - i1
-        elif op == "replace" and all(latin(w) for w in hw[j1:j2]) and not all(latin(w) for w in ew[i1:i2]):
+        elif (op == "replace" and all(latin(w) for w in hw[j1:j2]) and not all(latin(w) for w in ew[i1:i2])
+              and sounds_alike(" ".join(er[i1:i2]), " ".join(w for w in hr[j1:j2] if not norm(w).isdigit()))):
             got += min(i2 - i1, sum(1 for w in hw[j1:j2] if not w.isdigit()))  # (its words, not its numbers)
         extra += max(0, (j2 - j1) - (i2 - i1))
     return max(chars, got / (len(ew) + extra))
 
 
+def repeated(extra: list[str], ek: list[str], i1: int, unspaced: bool) -> bool:
+    """Whether words a transcript has and the text doesn't, at ek's position i1, are words said twice: the same words
+    beside them, however many or short ("I I", a phrase of eight words, "好好"); or, for a fragment or a stutter, words
+    of the text around them ("con- consigo", "Hmm, hold on. Hmm, hold on." heard a little otherwise)."""
+    n = len(extra)
+    if ek[max(0, i1 - n):i1] == extra or ek[i1:i1 + n] == extra:
+        return True
+    if unspaced:
+        return n >= 2 and "".join(extra) in "".join(ek[max(0, i1 - 12):i1 + 12])
+    near = ek[max(0, i1 - 6):i1 + 6]
+    return (n >= 2 and all(t in near for t in extra)) or (
+        n == 1 and len(extra[0]) >= 2 and any(t.startswith(extra[0]) for t in ek[max(0, i1 - 2):i1 + 2]))
+
+
 def repeats(expected: list[tuple[int, str]], heard: list[tuple[str, float | None]], unspaced: bool,
             spans: dict[int, tuple[float, float]] | None = None) -> list[dict]:
-    """Words the transcript heard twice where the text says them once: a heard run the text doesn't have that repeats
-    the words around it ("Hmm, hold on. Hmm, hold on."), or one word (one character, without spaces) heard again
-    beside itself ("Ok, ok", "好好", a stutter). expected: (line, text) in order; heard: (word, its time); spans: each
-    line's (start, end) in the same time, which says whose line a repeat is in. Each found: its line (1 is the first),
-    time and words. A whole-text similarity can't see these: three words twice in six minutes is still 99%."""
-    E = [(li, t) for li, s in expected for t in tokens(s, unspaced)]
+    """Words the transcript heard twice where the text says them once (repeated()). expected: (line, text) in order;
+    heard: (word, its time); spans: each line's (start, end) in the same time. With times, each line is compared with
+    what was heard in its own time, so a line said twice can't borrow a later line's words to look whole; without
+    them, the whole text at once. Each found: its line (1 is the first), time and words. A whole-text similarity can't
+    see these: three words twice in six minutes is still 99%."""
     H = [(t, at) for s, at in heard for t in tokens(s, unspaced)]
-    ek, hk = [t for _, t in E], [t for t, _ in H]
     found = []
+    if spans and H and all(at is not None for _, at in H):
+        def owner(at: float) -> int:
+            return min(spans, key=lambda li: 0 if spans[li][0] <= at <= spans[li][1] else
+                       min(abs(at - spans[li][0]), abs(at - spans[li][1])))
+        mine = {}
+        for t, at in H:
+            mine.setdefault(owner(at), []).append((t, at))
+        for li, text in expected:
+            ek, hl = tokens(text, unspaced), mine.get(li, [])
+            hk = [t for t, _ in hl]
+            for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, ek, hk, autojunk=False).get_opcodes():
+                if op == "insert" and repeated(hk[j1:j2], ek, i1, unspaced):
+                    found.append({"line": li + 1, "at": hl[j1][1], "heard": ("" if unspaced else " ").join(hk[j1:j2])})
+        return found
+    E = [(li, t) for li, s in expected for t in tokens(s, unspaced)]
+    ek, hk = [t for _, t in E], [t for t, _ in H]
     for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, ek, hk, autojunk=False).get_opcodes():
-        if op != "insert" or not E:
+        if op != "insert" or not E or not repeated(hk[j1:j2], ek, i1, unspaced):
             continue
         extra = hk[j1:j2]
-        if unspaced:
-            rep = ("".join(extra) in "".join(ek[max(0, i1 - 12):i1 + 12]) if len(extra) >= 2 else
-                   extra[0] in ek[max(0, i1 - 1):i1 + 1])
-        else:
-            near = ek[max(0, i1 - 6):i1 + 6]
-            rep = (len(extra) >= 2 and all(t in near for t in extra)) or (
-                len(extra) == 1 and len(extra[0]) >= 2
-                and any(t.startswith(extra[0]) for t in ek[max(0, i1 - 2):i1 + 2]))
-        if not rep:
-            continue
-        at = H[j1][1]
-        if spans and at is not None:  # (the line it was heard in)
-            line = min(spans, key=lambda li: 0 if spans[li][0] <= at <= spans[li][1] else
-                       min(abs(at - spans[li][0]), abs(at - spans[li][1])))
-        elif i1 < len(E) and ek[i1:i1 + len(extra)] == extra:  # (said before its own words: their line)
-            line = E[i1][0]
-        else:
-            line = E[max(0, i1 - 1)][0]
-        found.append({"line": line + 1, "at": at, "heard": ("" if unspaced else " ").join(extra)})
+        line = E[i1][0] if i1 < len(E) and ek[i1:i1 + len(extra)] == extra else E[max(0, i1 - 1)][0]
+        found.append({"line": line + 1, "at": H[j1][1], "heard": ("" if unspaced else " ").join(extra)})
     return found
 
 
@@ -1776,7 +1809,9 @@ def cmd_place(a) -> dict:
             j += 1
             continue
         a0, a1, b0, b1 = A["words"][0]["start"], A["words"][-1]["end"], B["words"][0]["start"], B["words"][-1]["end"]
-        got = pause_between(y, max(a0, a1 - SNAP), min(b1, b0 + SNAP), (a1, b0), first=A["line"] != B["line"])
+        inner = [(u["end"], w["start"]) for P in (A, B) for u, w in zip(P["words"], P["words"][1:])]
+        got = pause_between(y, max(a0, a1 - SNAP), min(b1, b0 + SNAP), (a1, b0), first=A["line"] != B["line"],
+                            inner=inner)
         if A["line"] != B["line"]:
             # two lines, two recordings: they meet in the silence between the recordings (eleven.py says where each
             # sits), else in the first pause after the earlier line's words; never halfway between their word times,

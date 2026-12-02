@@ -6733,6 +6733,20 @@ for free only while every block's audio and its timing file are there (with one 
 that block again); and at a custom gap of 30 ms or less a snapped word can still replay 20 to 50 ms of a trailing
 chuckle (flagged, the chuckle kept on its own line, where main misplaced all 230 ms of it without a word).
 
+**A review of the pull request after that.** Codex reviewed it again as a whole and found five more, all reproduced
+and taken. Two sentences run together, with the only pause between two words of the first, were cut in that pause
+and the second took "engineering" with it: a quiet stretch on a gap the sentence's own word times have, missing the
+sentences' gap, is now the sentence's pause, and the line stays whole. Any word in Latin letters was credited for a
+word in another script, so "यह banana है" passed for "यह कंप्यूटर है" and could unlock the rest of a language: the
+credit now needs the two to sound alike, their consonants compared once the other script is put in Latin letters by
+anyascii (ISC licence, pure Python, a new dependency of dub.py), which scores the real loanwords of the Hindi and
+Bengali voice tests 0.5 to 1.0 and "banana" 0; those tests still pass. Repeats were found by aligning the whole
+script first, so a line said twice could borrow a later line's word and look whole while that line was silent: with
+the placed lines' times, each line is now compared with what was heard in its own time. A phrase of eight words said
+twice escaped the six-word window, and "I I" the two-letter minimum: the same words right beside a heard run, however
+many or short, are now a repeat. On the dubs' real transcripts the check finds the same repeats as before and no new
+ones.
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the
