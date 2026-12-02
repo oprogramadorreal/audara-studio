@@ -365,6 +365,8 @@ class TakesEndToEndTest(unittest.TestCase):
         self.assertTrue(doc.get("spokenPerWord"))
         self.assertTrue(all(a[1] <= b[0] for a, b in zip(spans, spans[1:])), spans)
         self.assertTrue(all(s[0] <= l["start"] and l["end"] <= s[1] for s, l in zip(spans, doc["lines"])), spans)
+        # and where its sound starts and ends, inside it (dub.py meets two lines halfway between their sounds)
+        self.assertTrue(all(s[0] <= l["sound"][0] < l["sound"][1] <= s[1] for s, l in zip(spans, doc["lines"])), doc["lines"])
         main2 = self.ndir / f"02-{SLUG2}.mp3"
         first = self.sha(main2)
 

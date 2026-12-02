@@ -6717,6 +6717,15 @@ words for free.
 
 More follow-ups: `speak --takes` in dub.py doesn't print eleven.py's takes report, which the lesson points to.
 
+**The seventh look.** Fable would merge it; Codex held for two things Fable had also found. Two recordings under
+0.10 s apart met halfway between their padded spans, and eleven.py pads 0.05 s before a recording's sound and 0.15 s
+after, so the meeting point fell inside the next line (13 ms of its first word played with the line before, both
+flagged); eleven.py now writes where each block's sound starts and ends (`sound` beside `span`), and two lines meet
+halfway between their sounds. And hear's hint ran eleven.py's tts to learn whether a rebuild would cost anything,
+which rewrote the take's words as a side effect, and called it free after a failed voice lookup; it no longer runs
+anything and says what speak does: rebuild the words for free with every block made, and make a missing block,
+paid inside the job.
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the

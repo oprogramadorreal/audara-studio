@@ -2399,8 +2399,10 @@ def assemble_narration(out: Out, w: Where, script: Path, blocks: list[Block], pa
             ws2.append(x)
         line = {"i": li, "text": " ".join(b.tokens), "start": 0.0, "end": 0.0, "words": ws2, "block": b.n,
                 "file": rel_to(paths[li], w.video_dir or w.base),
-                # (where the block's own recording sits in narration.wav: what is between two is silence)
-                "span": [r3(at / SR), r3((at + s1 - s0) / SR)]}
+                # (where the block's own recording sits in narration.wav, with its air; and where its sound starts
+                # and ends: what is between two blocks' sounds is the silence between them)
+                "span": [r3(at / SR), r3((at + s1 - s0) / SR)],
+                "sound": [r3((at + int(round(ons[li] * SR)) - s0) / SR), r3((at + int(round(offs[li] * SR)) - s0) / SR)]}
         if b.chapter:
             line["chapter"] = b.chapter
         lines.append(line)

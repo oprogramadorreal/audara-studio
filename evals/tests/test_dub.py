@@ -943,6 +943,20 @@ class DubTest(unittest.TestCase):
         self.assertGreaterEqual(rec["pieces"][0]["src"][3], 1.43, rec)
         self.assertLessEqual(rec["pieces"][0]["src"][3], 1.48, rec)
         self.assertGreaterEqual(rec["pieces"][1]["src"][0], 1.47, rec)
+        # 0.03 s apart, where the middle of their overlapping air falls inside the next line: with where each sound
+        # starts and ends (eleven.py writes it), they meet between the sounds (fable's and codex's seventh looks)
+        sf.write(str(d / "audio" / "narration.wav"), sound([(0.5, 1.0), (1.2, 1.43), (1.46, 2.5)], 4.5), sr)
+        put(d / "data" / "words.json", {"spokenPerWord": True, "lines": [
+            {"text": "Software engineering.", "span": [0.45, 1.58], "sound": [0.5, 1.43],
+             "words": [{"w": "Software", "start": 0.5, "end": 0.7}, {"w": "engineering.", "start": 0.75, "end": 1.0}]},
+            {"text": "What a joke.", "span": [1.41, 2.6], "sound": [1.46, 2.5],
+             "words": [{"w": "What", "start": 1.46, "end": 1.9}, {"w": "a", "start": 1.95, "end": 2.0},
+                       {"w": "joke.", "start": 2.05, "end": 2.5}]}]})
+        rec = dub.cmd_place(argparse.Namespace(video="v", lang="en", force=False))
+        self.assertGreaterEqual(rec["pieces"][0]["src"][3], 1.43, rec)
+        self.assertLessEqual(rec["pieces"][0]["src"][3], 1.46, rec)
+        self.assertGreaterEqual(rec["pieces"][1]["src"][0], 1.43, rec)
+        self.assertEqual(rec["issues"], [], rec)
         # a sentence whose start was timed inside the one before: moved onto its pause, it may not run past its own
         # recording into the next line's (codex's sixth look: 128 ms of the next line played twice)
         put(v / "data" / "words.json", {"lines": [

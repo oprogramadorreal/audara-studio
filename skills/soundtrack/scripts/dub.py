@@ -538,7 +538,7 @@ def word_lines(doc: dict, shift: float = 0.0, window: tuple[float, float] | None
               for w in l.get("words") or [] if isinstance(w.get("start"), (int, float))
               and heard(float(w["start"]) + shift, float(w["end"]) + shift, (lo, hi))]
         text = l.get("text") if isinstance(l.get("text"), str) else " ".join(str(w.get("w", "")) for w in ws)
-        lines.append({"i": i, "text": text, "words": ws, "span": l.get("span"),
+        lines.append({"i": i, "text": text, "words": ws, "span": l.get("span"), "sound": l.get("sound"),
                       "start": ws[0]["start"] if ws else None, "end": ws[-1]["end"] if ws else None})
     return lines
 
@@ -1514,12 +1514,10 @@ def cmd_hear(a) -> dict:
             "new seed (speak --block N --takes 2) or shorten it, place, and hear again.")
     say_repeats(reps)
     if reps and not (read_json(lang.take_words) or {}).get("spokenPerWord"):
-        rc, plan = eleven(tts_args(lang, load_job(v), []), v)
-        todo = len(plan.get("jobs") or []) if rc == CONFIRM else 0
         say("  This take's words were written by an older eleven.py, which can read a respelling as said twice: run "
             f"speak --video {v.name} --lang {lang.code} first, then place and hear again, before making any block "
-            "again. " + ("It only rebuilds the words from the blocks already made (free)." if not todo else
-                         f"It would also make {todo} block(s) missing now (paid, inside the job)."))
+            "again. With every block made it only rebuilds the words (free); a block missing would be made, paid "
+            "inside the job.")
     return res
 
 
@@ -1784,7 +1782,10 @@ def cmd_place(a) -> dict:
             # sits), else in the first pause after the earlier line's words; never halfway between their word times,
             # which can fall inside a scoff that opens the next line
             sa, sb = D[A["line"]].get("span"), D[B["line"]].get("span")
-            if sa and sb:  # (with a short gap their silent padding overlaps: halfway is still in it)
+            na, nb = D[A["line"]].get("sound"), D[B["line"]].get("sound")
+            if na and nb:  # (halfway between their sounds: the recordings' air overlaps when the gap is short)
+                A["hi"] = B["lo"] = (na[1] + nb[0]) / 2
+            elif sa and sb:
                 A["hi"] = B["lo"] = (sa[1] + sb[0]) / 2
             elif got is not None:
                 A["hi"] = B["lo"] = (got[0] + got[1]) / 2
