@@ -6747,6 +6747,21 @@ twice escaped the six-word window, and "I I" the two-letter minimum: the same wo
 many or short, are now a repeat. On the dubs' real transcripts the check finds the same repeats as before and no new
 ones.
 
+Its look at those fixes, and Fable's, found what they broke. The new filter dropped the real pause when word times 0.4 s
+late put a word gap of the first sentence on it, and the nearest pause left was inside the second sentence ("Computer"
+moved whole to the first piece; on a real recording a cut moved from its 48.0 to 48.4 s pause to 49.15 s): when a
+pause on a word's gap is dropped and none is left on the sentences' gap, the line now stays whole. A pause starting
+right at the search window's edge wasn't seen at all, so the frames now reach 0.25 s past it. The loanword bar of 0.5
+credited "cat", "carpet" and "hamster" for "कंप्यूटर" and a right word carried a wrong one ("computer banana" for
+"कंप्यूटर गेम"); it is now 0.75, word by word where the counts agree. And it failed the commonest loanword in these
+videos: "एआई" (AI) has no consonant, and a real Bengali voice test fell from 0.92 to 0.85 (Fable), so a word with one
+consonant or none is compared by all its letters; Bengali writes English v with ভ ("লেভেল" for "level"), so the
+aspirates map as Indic scripts write English sounds. Every real Hindi and Bengali voice test of both videos passes
+(0.89 to 1.0), the real loanwords seen all match, and none of the wrong words does except "gym" for "गेम". The
+rebuild hints say it is free only while every block's audio and timing file are there and current. Follow-up (Fable):
+with every word 0.4 s late, the filter keeps 24 of 106 real lines' sentences together where the commit before kept 20
+(no more speech lost).
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the

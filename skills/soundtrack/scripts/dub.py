@@ -357,8 +357,9 @@ def pause_between(x: np.ndarray, lo: float, hi: float, gap: tuple[float, float],
     and a stop consonant isn't. A stretch on a pause between two words of one sentence (`inner`, their word times'
     gaps) that misses the sentences' own gap is that sentence's pause, not theirs. (end, start), or None when there is
     no such stretch: the voice ran the sentences together."""
-    a = max(0, int(round(lo * SR)))
-    db = frame_db(x, a, max(a, int(round(hi * SR))))
+    # (frames a little past lo..hi either side, so a stretch that starts at its edge shows where it starts)
+    a = max(0, int(round((lo - 0.25) * SR)))
+    db = frame_db(x, a, max(a, int(round((hi + 0.25) * SR))))
     n, f = len(db), SR // 100
     if n < 3:
         return None
@@ -376,10 +377,15 @@ def pause_between(x: np.ndarray, lo: float, hi: float, gap: tuple[float, float],
         while e + 1 < n and db[e + 1] <= thr:
             e += 1
         if k > 0 and e + 1 < n and (e + 1 - k) * f / SR >= MIN_PAUSE - 1e-9:
-            runs.append(((a + k * f) / SR, (a + (e + 1) * f) / SR))
+            r_ = ((a + k * f) / SR, (a + (e + 1) * f) / SR)
+            if r_[1] > lo and r_[0] < hi:  # (one that reaches into lo..hi)
+                runs.append(r_)
         k = e + 1
     ov = lambda r, g: min(r[1], g[1]) - max(r[0], g[0])
-    runs = [r for r in runs if ov(r, gap) > 0 or not any(ov(r, g) > 0 for g in inner)]
+    kept = [r for r in runs if ov(r, gap) > 0 or not any(ov(r, g) > 0 for g in inner)]
+    if len(kept) < len(runs) and not any(ov(r, gap) > 0 for r in kept):
+        return None  # (a pause on a word's gap, none on the sentences': which is theirs is unsure, so no cut)
+    runs = kept
     if not runs:
         return None
     after = [r for r in runs if r[1] > g0 and r[1] - r[0] >= 0.25] if first else []  # (not a stop consonant)
@@ -455,15 +461,22 @@ def latin(w: str) -> bool:
 
 
 def sounds_alike(written: str, heard: str) -> bool:
-    """Whether a run in another script and a run in Latin letters are the same words: their consonants, the first
-    put in Latin letters (anyascii), alike ("कंप्यूटर" and "computer", "গেম" and "game"; not "banana")."""
-    def skel(x: str) -> str:
-        x = x.lower()
-        for a, b in (("ph", "f"), ("c", "k"), ("q", "k"), ("w", "v"), ("x", "ks"), ("z", "s"), ("y", "i"), ("j", "g")):
+    """Whether a word in another script and one in Latin letters are the same word: their consonants alike once the
+    first is put in Latin letters (anyascii), 0.75 or more ("कंप्यूटर" and "computer" 1.0, "كمبيوتر" 1.0, "컴퓨터"
+    0.89; "cat" 0.57, "carpet" 0.67); their letters where either has one consonant or none ("एआई" and "AI" 0.8)."""
+    def letters(x: str) -> str:
+        x = x.lower().replace("gh", "")
+        # (aspirates as Indic scripts write English sounds: "লেভেল" is "lebhel" for "level"; b, v and p together, as
+        # Arabic writes p with its b)
+        for a, b in (("ph", "f"), ("bh", "v"), ("kh", "k"), ("th", "t"), ("dh", "d"), ("c", "k"), ("q", "k"),
+                     ("x", "ks"), ("z", "s"), ("j", "g"), ("v", "b"), ("b", "p"), ("w", "u"), ("y", "i")):
             x = x.replace(a, b)
-        return re.sub(r"[aeiou]", "", re.sub(r"[^a-z]", "", x))
-    a, b = skel(anyascii(written)), skel(heard)
-    return bool(a and b) and difflib.SequenceMatcher(None, a, b, autojunk=False).ratio() >= 0.5
+        return re.sub(r"[^a-z]", "", x)
+    a, b = letters(anyascii(written)), letters(heard)
+    ka, kb = re.sub(r"[aeiou]", "", a), re.sub(r"[aeiou]", "", b)
+    if len(ka) < 2 or len(kb) < 2:  # (too few consonants to tell words apart: "hai" and "hi" yes, "hey" no)
+        ka, kb = a, b
+    return bool(ka and kb) and difflib.SequenceMatcher(None, ka, kb, autojunk=False).ratio() >= 0.75
 
 
 def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
@@ -483,9 +496,11 @@ def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
     for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, ew, hw, autojunk=False).get_opcodes():
         if op == "equal":
             got += i2 - i1
-        elif (op == "replace" and all(latin(w) for w in hw[j1:j2]) and not all(latin(w) for w in ew[i1:i2])
-              and sounds_alike(" ".join(er[i1:i2]), " ".join(w for w in hr[j1:j2] if not norm(w).isdigit()))):
-            got += min(i2 - i1, sum(1 for w in hw[j1:j2] if not w.isdigit()))  # (its words, not its numbers)
+        elif op == "replace" and all(latin(w) for w in hw[j1:j2]) and not all(latin(w) for w in ew[i1:i2]):
+            # (word by word where the counts agree, so a right word can't carry a wrong one; else the run whole)
+            pairs = (list(zip(er[i1:i2], hr[j1:j2])) if i2 - i1 == j2 - j1 else
+                     [(" ".join(er[i1:i2]), " ".join(hr[j1:j2]))] * min(i2 - i1, j2 - j1))
+            got += sum(1 for a_, b_ in pairs if not norm(b_).isdigit() and sounds_alike(a_, b_))
         extra += max(0, (j2 - j1) - (i2 - i1))
     return max(chars, got / (len(ew) + extra))
 
@@ -1549,8 +1564,8 @@ def cmd_hear(a) -> dict:
     if reps and not (read_json(lang.take_words) or {}).get("spokenPerWord"):
         say("  This take's words were written by an older eleven.py, which can read a respelling as said twice: run "
             f"speak --video {v.name} --lang {lang.code} first, then place and hear again, before making any block "
-            "again. With every block made it only rebuilds the words (free); a block missing would be made, paid "
-            "inside the job.")
+            "again. With every block's audio and timing file there and current it only rebuilds the words (free); "
+            "anything missing would be made, paid inside the job.")
     return res
 
 
@@ -1857,8 +1872,9 @@ def cmd_place(a) -> dict:
     keep_in_spans()
     if not all(dl.get("span") for dl in D):
         notes.append("this take's words predate the recordings' spans (an older eleven.py), so a line's first word time "
-                     "pulled back into the recording before it can take that line's end with it: speak again (free with "
-                     "every block made) rebuilds them, and each line then keeps to its own recording")
+                     "pulled back into the recording before it can take that line's end with it: speak again rebuilds "
+                     "them (free while every block's audio and timing file are there and current; paid inside the job "
+                     "for any missing), and each line then keeps to its own recording")
 
     # place, in order
     cursor = 0.0

@@ -855,6 +855,11 @@ class DubTest(unittest.TestCase):
         rec = place([(0.8, 1.45), (1.6, 3.0)], [(0.8, 1.45), (1.6, 2.0), (2.0, 2.5), (2.55, 3.0)])
         self.assertEqual([p["text"] for p in rec["pieces"]], [en], rec)
         self.assertEqual(rec["issues"], [], rec)
+        # word times late enough that the first sentence's own word gap sits on the real pause, with another pause
+        # inside the second sentence: unsure which is theirs, the line stays whole, not cut inside "Computer science"
+        rec = place([(0.8, 2.0), (2.4, 2.9), (3.05, 3.6)], [(1.2, 2.1), (2.3, 2.6), (2.8, 3.3), (3.45, 4.0)])
+        self.assertEqual([p["text"] for p in rec["pieces"]], [en], rec)
+        self.assertEqual(rec["issues"], [], rec)
 
         # two lines, the second opening on a scoff after 0.4 s of silence: halfway between their word times falls in
         # the scoff, but they meet in the pause, so the scoff opens the second piece whole (fable's second review)
@@ -1004,6 +1009,13 @@ class DubTest(unittest.TestCase):
         self.assertLess(dub.similarity("यह कंप्यूटर है", "यह किताब है"), 0.85)
         self.assertLess(dub.similarity("यह कंप्यूटर है", "यह banana है"), 0.85)  # (Latin, but not the word: codex)
         self.assertEqual(dub.similarity("আমার গেম চলে", "আমার game চলে"), 1.0)
+        for wrong in ("cat", "carpet", "hamster"):  # (Latin words near enough to fool a looser bar: codex)
+            self.assertLess(dub.similarity("यह कंप्यूटर है", f"यह {wrong} है"), 0.85, wrong)
+        self.assertLess(dub.similarity("कंप्यूटर गेम", "computer banana"), 0.85)  # (a right word can't carry a wrong one)
+        self.assertEqual(dub.similarity("আমি এআই চাই", "আমি AI চাই"), 1.0)  # (letters, where there's no consonant)
+        self.assertEqual(dub.similarity("यह एआई है", "यह AI है"), 1.0)
+        self.assertEqual(dub.similarity("হাই লেভেল", "high level"), 1.0)  # (ভ for v, as Bengali writes it: fable)
+        self.assertLess(dub.similarity("यह किताब है", "यह table है"), 0.85)
         # a line said twice and the next line silent: each line against what was heard in its own time (codex)
         self.assertEqual([r["line"] for r in dub.repeats([(0, "Go."), (1, "Go.")], [("Go.", 0.2), ("Go.", 0.6)], False,
                                                           {0: (0.0, 1.0), 1: (5.0, 6.0)})], [1])
