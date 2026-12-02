@@ -6862,6 +6862,18 @@ digits. Fable's follow-up: at 0.75, common words were letters' names ("दिल
 passed for "उसके दिल में"; the bar is 0.85, with the few spellings between added (Hindi W, Bengali Y, Korean C). What
 stays: "के" is K exactly as Hindi writes it, and "भी" (also) is V as Bengali writes it.
 
+Fable would merge that; Codex held it on six, all taken, and they showed the hand-made spellings were the weak part: the
+w-as-v fold made Arabic "واي" (Y) V, Arabic "زد" (Z) fell below 0.85. The names are now the 26 as the preset's scripts
+with spaces write them (Hindi, Bengali, Arabic, Russian, Korean), read through anyascii, and each of the 130 is its own
+letter and only it but Arabic "بي", which is B and P alike. A run of two or more letters' names ("वी पी एन") is credited
+only letter by letter, never by sound ("VPM" and "PDF/A" passed by sound), and is no rest for a spoken first letter;
+an acronym may be up to twelve letters ("LGBTQIA"). A written word with a symbol ("सी++", "सी#") or already in Latin
+letters ("AI", which was I) is no letter's name. Fable's follow-up, heavier than the earlier ones and recorded as the
+next step rather than taken here: common short loanwords aren't credited ("ऐप" for "app", "वेब" for "web", "न्यू" for
+"new", "ओके" for "okay", 14 of 28 tried), since a heard "w" is read as a vowel and a written "व" as a consonant, and a
+word of one consonant is compared letter by letter. A voice test with two of them in 13 words would fail, as every
+loanword does on main; loosening it reopens what a wrong word can pass for, so it wants its own change and review.
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the

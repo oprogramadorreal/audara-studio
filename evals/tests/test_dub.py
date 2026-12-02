@@ -1086,6 +1086,19 @@ class DubTest(unittest.TestCase):
         self.assertLess(dub.similarity("यह एच डी आर है", "यह HDR+ है"), 0.85)
         self.assertLess(dub.similarity("यह आई ओ एस 12 है", "यह iOS1.2 है"), 0.85)
         self.assertLess(dub.similarity("उसके दिल में", "उसके D में"), 0.85)  # ("दिल" is no letter's name: fable)
+        # letters' names as each script writes them; a run of them heard only letter by letter, any length; no name with
+        # a symbol or already in Latin letters (codex)
+        for c in dub.NATIVE:
+            for n in dub.NATIVE[c].split():
+                self.assertIn(c, dub.letter_named(n), n)
+        self.assertEqual(dub.similarity("اضغط واي", "اضغط Y"), 1.0)
+        self.assertLess(dub.similarity("اضغط واي", "اضغط V"), 0.85)
+        self.assertEqual(dub.similarity("اضغط زد", "اضغط Z"), 1.0)
+        self.assertLess(dub.similarity("यह वी पी एन है", "यह VPM है"), 0.85)
+        self.assertLess(dub.similarity("यह पी डी एफ है", "यह PDF/A है"), 0.85)
+        self.assertEqual(dub.similarity("एल जी बी टी क्यू आई ए", "LGBTQIA"), 1.0)
+        self.assertLess(dub.similarity("सी++ सीखें", "C सीखें"), 0.85)
+        self.assertLess(dub.similarity("ये AI मॉडल हैं", "ये I model हैं"), 0.85)
         # a run where every word sounds like every other: found a few rows at a time, not all held at once (codex)
         self.assertEqual(dub.loanwords(["кетаб"] * 400, ["ketab"] * 400), (400, 400))
         # a whole passage of loanwords heard in Latin letters: no stack to run out of (codex: 550 words raised)

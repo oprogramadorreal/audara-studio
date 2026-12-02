@@ -550,32 +550,29 @@ def near(q: list[str]):
     return pairs
 
 
-def plainly(x: str) -> str:
-    """Letters a to z as said, for telling letters' names apart: a sound two letters write as one (ph, bh, kh, gh, dh,
-    th), y as i and w as v, as scripts without them write them (Bengali "bhi" for V, Arabic "sy" for C)."""
-    x = re.sub(r"[^a-z]", "", x.lower())
-    for a, b in (("ph", "f"), ("bh", "v"), ("kh", "k"), ("gh", "g"), ("dh", "d"), ("th", "t"), ("y", "i"), ("w", "v")):
-        x = x.replace(a, b)
-    return x
-
-
-NAMES = {"a": ("e", "ei"), "b": ("bi",), "c": ("si", "ssi"), "d": ("di",), "e": ("i",), "f": ("ef",), "g": ("ji", "dzhi"),
-         "h": ("ech", "eich", "ec", "eic"), "i": ("ai",), "j": ("je", "jei", "dzhei"), "k": ("ke", "kei"), "l": ("el",),
-         "m": ("em",), "n": ("en",), "o": ("o", "ou"), "p": ("pi",), "q": ("kiu",), "r": ("ar",), "s": ("es",),
-         "t": ("ti",), "u": ("iu",), "v": ("vi",), "w": ("dabliu", "dbliu", "dabaliu", "dablu"), "x": ("eks", "ex"),
-         "y": ("vai", "uai", "oiai"), "z": ("zed", "jed", "zi", "zet")}  # (English letters' names as other scripts write them, plainly())
+# English letters' names as the preset's scripts with spaces between words write them: Hindi, Bengali, Arabic, Russian,
+# Korean (Japanese and Chinese are compared letter by letter, without loanwords)
+NATIVE = {
+    "a": "ए এ إيه эй 에이", "b": "बी বি بي би 비", "c": "सी সি سي си 씨", "d": "डी ডি دي ди 디", "e": "ई ই إي и 이",
+    "f": "एफ এফ إف эф 에프", "g": "जी জি جي джи 지", "h": "एच এইচ إتش эйч 에이치", "i": "आई আই آي ай 아이",
+    "j": "जे জে جيه джей 제이", "k": "के কে كيه кей 케이", "l": "एल এল إل эл 엘", "m": "एम এম إم эм 엠",
+    "n": "एन এন إن эн 엔", "o": "ओ ও أو оу 오", "p": "पी পি بي пи 피", "q": "क्यू কিউ كيو кью 큐", "r": "आर আর آر ар 알",
+    "s": "एस এস إس эс 에스", "t": "टी টি تي ти 티", "u": "यू ইউ يو ю 유", "v": "वी ভি في ви 브이",
+    "w": "डब्ल्यू ডাব্লিউ دبليو 더블유", "x": "एक्स এক্স إكس экс 엑스", "y": "वाई ওয়াই واي уай 와이",
+    "z": "ज़ेड জেড زد зед 제트"}
+NAMES = {c: {re.sub(r"[^a-z]", "", anyascii(n).lower()) for n in ns.split()} for c, ns in NATIVE.items()}
 
 
 @functools.lru_cache(maxsize=65536)
 def letter_named(w: str) -> frozenset[str]:
-    """The letter whose English name a written word is, put plainly in Latin letters, without alike()'s blurring of b, v
-    and p or of m and n ("बी" is B, not P or V; "एम" M, not N; "वाई" Y): the closest name, 0.85 or more ("दिल" isn't D,
-    nor "एक" X; "के" is K, as Hindi writes it). A word with a
-    number is no letter's name ("एम2" is M2)."""
-    y = anyascii(w.translate(SILENT))
-    if re.search(r"\d", y):
+    """The letter whose English name a written word is: the closest of the names as the preset's scripts write them, in
+    Latin letters (anyascii) without alike()'s blurring of b, v and p or of m and n ("बी" is B, not P or V; "एम" M, not
+    N), 0.85 or more ("दिल" isn't D, nor "एक" X; "के" is K, as Hindi writes it). Only a word of letters in another script:
+    "एम2" is M2, "सी++" C++, and "AI" in the text is already in Latin letters."""
+    w = bare(w)
+    if not w or latin(w) or any(unicodedata.category(c)[0] not in "LM" for c in w):
         return frozenset()
-    x = plainly(y)
+    x = re.sub(r"[^a-z]", "", anyascii(w).lower())
     best: dict[str, float] = {}
     for c, ns in NAMES.items():
         for n in ns:
@@ -642,8 +639,9 @@ def loanwords(written: list[str], heard: list[str]) -> tuple[int, int]:
         for side_w, side_h, pairs in ((ws, h1, to_one), ([x for x in ws if x[1] == 1], hm, to_many)):
             for a, b in pairs([x[2] for x in side_w]):
                 (i, k, w), (j, m, h) = side_w[a], side_h[b]
-                if any(letter[j:j + m]) and any(t in named for t in range(i, i + k)):
-                    continue
+                if (k > 1 and all(t in named for t in range(i, i + k))) or (
+                        any(letter[j:j + m]) and any(t in named for t in range(i, i + k))):
+                    continue  # (letters' names, "वी पी एन", heard only letter by letter: "VPN", not "VPM" or "PDF/A")
                 r = alike(w, h)
                 if r >= 0.75 and r > max([alike(" ".join(c), h) for c in fewer(written[i:i + k])]
                                          + [alike(w, "".join(c)) for c in fewer(heard[j:j + m])], default=0.0):
@@ -651,7 +649,7 @@ def loanwords(written: list[str], heard: list[str]) -> tuple[int, int]:
         for i in range(lo, hi):
             for c in named.get(i, ()):
                 for j, x, alone, name in initial.get(c, ()):
-                    if alone and len(x) <= 5 and i + len(x) <= W and all(
+                    if alone and len(x) <= 12 and i + len(x) <= W and all(
                             t in named.get(i + n, ()) for n, t in enumerate(x)):  # (an acronym, or a letter, by name)
                         yield i, j, len(x), 1
                     # (a first letter said by its name: the written words after it sound more like the rest of the word
@@ -659,7 +657,8 @@ def loanwords(written: list[str], heard: list[str]) -> tuple[int, int]:
                     for k in (1, 2):
                         rest = written[i + 1:i + 1 + k]
                         w = " ".join(rest)
-                        if name and len(x) > 2 and len(rest) == k and (r := alike(w, x[1:])) >= 0.75 and (
+                        if name and len(x) > 2 and len(rest) == k and not all(t in named for t in range(i + 1, i + 1 + k)) \
+                                and (r := alike(w, x[1:])) >= 0.75 and (
                                 k == 1 or r > max(alike(v, x[1:]) for v in rest)) and heard_as(w, x[1:]) > heard_as(w, x):
                             yield i, j, 1 + k, 1
 
@@ -678,7 +677,7 @@ def loanwords(written: list[str], heard: list[str]) -> tuple[int, int]:
             for j, k, m in by_row.get(i, ()):
                 row[j] = max(row[j], rows[i + k][j + m] + (k << 20) + m)
             rows[i] = np.maximum.accumulate(row[::-1])[::-1]
-            rows.pop(i + 6, None)  # (a unit takes five written words at most)
+            rows.pop(i + 13, None)  # (a unit takes twelve written words at most)
     v = int(rows[0][0])
     return v >> 20, v & 0xFFFFF
 
