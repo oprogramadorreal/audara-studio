@@ -643,6 +643,13 @@ How a track is made, and why:
   subtitles.
   These bounds are tested, not proof:
   `verify`'s numbers and the director's eye are. Each line is matched to the original line's level.
+- **Cuts where the sound is quiet, not where the word times say.** The voice service's word times drift where
+  a sound has no letters: a scoff a tag asked for moved them 0.4 s in a dialogue's dub, and a cut there
+  clipped "Computer", which its transcript still heard whole. So two sentences of a line are cut apart in the
+  pause measured on the sound (within 0.6 s of the word times; the later sentence's words move with it), a
+  line whose voice doesn't pause there stays one piece, each edge moves out while the voice still sounds (a
+  breath, a scoff run into the words), never past halfway to the next word, and a cut where the voice still
+  speaks is an open issue.
 - **The bed is the original's, exactly.** `dub.py mix` writes a plan from the video's own mix record: the
   music and every effect at the times and gains that mix resolved, the dub's voice in place of the narration,
   and its placed words for the voice checks. `mix.py build` takes such a plan (`voice_words`) only with
@@ -658,9 +665,16 @@ How a track is made, and why:
   (the translation, the narration, anchors, levels, the placement, the video's words and mix: one shared
   check for place, mix, verify and status), its placement's open issues, and a transcription of the placed
   voice (paid, inside the job: the words that reached the track,
-  cuts included); loudness against the original mix and across languages is listed to listen to, not failed.
+  cuts included), compared line by line for words heard twice as well as overall: a short tagged line said
+  twice in most of a dialogue's 15 dubs passed a 97 to 100% similarity. Loanwords the transcriber writes in
+  Latin letters and numbers in digits count as heard (Hindi and Bengali voice tests failed on them); loudness against the original mix and across languages is listed to listen to, not failed.
   What nothing checks (an accent, a delivery, the translation's meaning) is said before the yes and in every
   hand-off.
+- **One voice, for now.** A dialogue (a voice per character, `who` on each line) is refused by `plan` rather
+  than priced in one voice; references/dub.md says what a project's own tool for it keeps. Two such tools, the
+  second copied from the first, dropped the ledger and cut at word times: dialogue in `dub.py` (a voice per
+  `who`, each speaker's take assembled in line order) is the next step, with the question it reopens, whether a
+  Voice Library voice can take a cap on the rate the account was billed for it.
 - **Models by language.** Multilingual v2 doesn't speak Bengali or Vietnamese: those take `eleven_v4`, named
   in the estimate before the yes, its voice test the first paid request there. `eleven.py tts --language`
   holds v3, v4 and Flash to a language.

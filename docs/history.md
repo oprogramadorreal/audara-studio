@@ -6472,3 +6472,133 @@ That session made its loop without the template's help, as "engine changes inclu
 
 **Not run:** `cv-range-loop` and the other task cases (an hour or more each per tool); `qc.py --loop` on a
 `--jobs` final, whose pieces are joined (an odd gap at a join would read as unjudged).
+
+## Dubs that cut a word or said a line twice, and Chinese by default (0.18.0, 2026-12-02)
+
+The director published a dialogue explainer's package in 16 languages with dubbed tracks, then listened to the
+English one: "at around 13s there is a cut, a hiccup when you say "computer science". At around 5:41 you say
+"hum hold on" twice." They asked what the skills could change so it wouldn't happen again; for Chinese in the
+preset by default, having asked for it by hand twice ("for all 15 supported languages plus chinese", "for all
+supported languages, including chinese"); and for whatever else the recent sessions with the skills showed.
+Three readers went through four sessions of one channel's project (the 6:46 dialogue explainer and its package,
+the earlier dialogue video it followed and its package, a Shorts cut of that one with its package, two updates of
+the project's audara files); Codex (Herdr tab 2) and a Fable session (tab 3) were consulted over two rounds,
+the first without the readers' reports.
+
+**Why the skill's dub wasn't used.** Both videos are dialogues: two squirrels, a Voice Library voice each, a `who`
+on each line of `data/words.json`, made by the project's own dialogue tool (the skills have no word for a
+dialogue). On the first, `dub.py plan` priced all 83 lines in one speaker's voice, never named the second, and
+refused it: "No dub with this voice can be approved: a voice the account doesn't own". The session ("the two
+characters are the real blocker") wrote its own dub tool: a script per speaker per language, each Portuguese
+line's delivery tags carried to its translation, `eleven.py --yes` called directly (no ledger, no cap, no shares:
+references/dub.md forbids it), a voice test per voice, `hear` on each speaker's unplaced narration (so nothing the
+placement did could show), and sentences cut at ElevenLabs' word times. The second video copied it.
+
+**What went wrong there.** A scoff the tag asked for before "Software engineering..." has no letters, so the word
+times after it ran 0.4 s late; the cut between that sentence and "Computer science..." fell inside "Computer". On
+the real English take the word times put "Computer" at 16.06 s, and the pause measured on the sound ends at
+15.66 s, where it starts. A transcript hears a clipped word whole, so the checks passed it. And a short tagged line,
+"Hum, pera aí..." read [realizing something, slowly], was said twice: the whole phrase in English and Chinese,
+"hmm" twice in Hindi, Arabic, Russian, Japanese and Bengali, stuttered in Indonesian and Vietnamese, with a
+stutter on Japanese's first line and Vietnamese "Được, được" too. Each track's transcript matched its text at 97
+to 100%, and the pass mark was 85%. The session fixed the project's tool (cuts moved onto the measured pause,
+edges pushed out to silence, a scan of every transcript for inserted words, the lines made again without their
+tag) and rebuilt all 15 tracks.
+
+**dub.py had both weaknesses, milder.** It cut at `quietest()` within 0.13 s before the first word's time and
+0.25 s after the last's, so a 0.4 s drift put both windows inside the word, and a cut where the voice still
+sounded was a note. `hear` and `verify` passed 85% similarity and printed 12 differences, none classified.
+
+**What changed.**
+
+- `dub.py place`: two sentences of a line are cut apart in the pause measured on the sound within 0.6 s of the
+  word times (`pause_between`: 10 ms frames smoothed over 80 ms; quiet is 24 dB under the stretch's loud
+  frames; at least 80 ms of it), the later sentence's words moving with its start; a line whose voice doesn't
+  pause there stays one piece (a note). Each edge moves out while the voice still sounds within 40 dB (a breath,
+  a scoff run into the words), never past halfway to the next word, and stays on its side of a short pause. A
+  cut with the voice speaking within 24 dB just outside it is an open issue (`edges_db` in the placement).
+- `dub.py hear` and the voice test: words heard twice where the text says them once (a run that repeats the
+  words around it, one word heard again beside itself, a stutter; letters for languages without spaces) are found
+  line by line, with their times; `verify` keeps the track from ready while any is left, and asks for a free
+  re-hearing when a transcript predates the check. The comparison counts a loanword the transcriber writes in
+  Latin letters, and a number in digits, as heard: the earlier package's Hindi voice test failed twice at 81% and
+  Bengali at 65% on transcripts a loanword-aware comparison scored 95% and 100%. The say map's tags aren't
+  expected words.
+- `dub.py plan` refuses a narration whose lines name more than one speaker, or whose records name several voices
+  (`--voice` names the one when only one speaks), instead of pricing every line in one voice.
+- `eleven.py`'s own transcript check had expected each tag, and a several-word say entry's words twice: the
+  newest narration's check read "324 of 411 words match (78.8%)", its 20 listed differences all tags or doubled
+  words ("expected '[smug, boasting]', heard ''", "expected 'eu consigo', heard ''"), and its real slips were
+  found only in the raw transcript. Tags are left out, an entry's words counted once, and the names to listen
+  for leave out entries that only add a tag.
+- references/dub.md: steps 4 and 6 say the above; a "Several voices" section says what a project's own dialogue
+  dub keeps (the yes and a ledger, a voice test per voice, cuts in measured pauses, the placed dialogue heard line
+  by line, mix.py with the video's bed, dub.py's files); lessons: spoken, Hindi, Arabic, Japanese and Bengali ran
+  14 to 21% longer than the Portuguese (Japanese with fewer characters: "half its characters" is about the bill,
+  not time), which left up to 57 lines open in a language and about 180 reworded and made again; a tag on a short
+  line said twice.
+
+**Measured on the real transcripts.** The line-by-line check, run on the whole-take transcripts the second video's
+dubs kept from before their retakes, finds every repeat the session found by hand, leaves German's "Moment mal"
+heard as "momento mau" alone (a mishearing, not a repeat), flags an English line whose text was shortened after
+that transcript (`hear` ties its transcript to the placed voice, so that can't happen in dub.py), flags the
+drawn-out "Então tá!" in Japanese and Chinese, which the session had also made again, and finds one the session
+didn't: Korean "그게, 그게 널 바꿨어" at about 1:32. That line was later made again without its tag, so the
+delivered track may not have it; the director was told where to listen.
+
+**Chinese by default.** The preset's ranking (native-speaking YouTube users) has no Chinese, since YouTube is
+blocked in mainland China; directors asked for it in both packages anyway. It joins as an unranked 16th: zh-Hans,
+Simplified script and a Mandarin voice, as both packages made it; Traditional (zh-Hant, Noto Sans TC) for Taiwan
+and Hong Kong when asked. Nothing in `dub.py` or `youtube.ts` lists the preset, and both knew `zh` already. The
+offer and the hand-off name every language: a hand-off that listed codes drew "what language is bn?". `youtube.ts
+srt` joined the words of a language without spaces with nothing between them, so "Claude Code" became
+"ClaudeCode" in Chinese and Japanese (fixed by hand in both packages): two words in Latin letters or digits keep a
+space.
+
+**From the other sessions.**
+
+- `youtube.ts check` FAILed a Short's 1080x1920 thumbnails as "not 16:9" even with `--size 1080x1920`, and a fourth
+  thumbnail the director asked for as not three; with "fix every FAIL" in SKILL.md, each session explained them.
+  The shape is now the one asked for; fewer than three thumbnails fail, more get a note. youtube.md says a
+  Short's is 9:16 and that `preview` still crops it.
+- The respelling example `IA=I-Á` held a pause between the letters the director heard as too long; `iá` didn't.
+  An English term mid-sentence ("empresa AI-native") drew a 0.3 to 0.5 s pause before it on every take, quoted or
+  respelled, until the entry joined it to the word before (`empresa-ei-ai-native`, three takes of three).
+- The critic's first look on the newest video called its ending "stock footage any video about technology would
+  have"; the hand-off passed on "one more pass", the director then said the same in three notes, and five rounds
+  of footage followed (about 2.5 hours, 7.7 GB). The hand-off now quotes the stretch the first look called
+  weakest. That changes what the director is told, not the critic's bar, so the gate didn't apply.
+- A translation for a dub is written to the original's speaking time; the offer gives the likely bill at the
+  account's own rate beside the list-rate most (one offer quoted 96,460 credits; about 69,300 were spent, as the
+  printed 0.49 a character predicted); Arabic's `dir="rtl"` goes on the words, since on `<html>` a page shot
+  blank; another channel's @handle in a description notifies it (a director had it taken out).
+
+**Consulted.** In the first round both agreed on porting the measured pause and a line-by-line repeat check,
+zh-Hans, and a guard; they split on dialogue (Codex: keep it in the project's tool with the guard and a page of what
+it must keep; Fable: dub.py should learn several voices). With the readers' evidence, both now want dialogue in
+dub.py, Codex in this release and Fable in the next. Its shape, from a reader and both: `who` on each line, a
+voice per `who` named before the yes, `speak` once per voice, each speaker's blocks assembled in line order into
+the existing take so place, mix, hear and verify stay as they are, a voice test per voice. It is left for the next
+release because it reopens the 2026-11-17 decision that a cap holds only with a voice the account owns or a
+premade one, and these videos' voices are Library voices: Fable would accept one on the rate this account was
+billed for it (reserved at the list rate, the job stopped at the first block billed above it, the plan saying the
+cap rests on the account's bills); Codex would not without a maximum known before sending. That is the director's
+question, since it is what they pay.
+
+**Left out, and why.** `JobLock` holding through `speak`'s paid requests, so languages run one at a time (the
+lock is why the ledger can be trusted); Russian subtitle lines opening on a dash, `noStart` unanchored, hashtags cut
+at combining marks, a one-word cue after one ending on an article (a subtitles release, with tests); `preview` as
+Shorts cards; render.ts's verify without the browser's version (a Chrome update made 803 of 945 frames "changed"),
+hanging silently when headless Chrome crashed, and a retried piece's message ("so this render wrote nothing") that
+an agent's wait took for a failure; additive light piling up alpha in the engine's float target; `names_to_hear`
+on every block of a full run. Each happened once or belongs to another skill's tool.
+
+**Checked.** `test_dub.py` 18 (test_18 new: the pause on a synthetic take with a 0.4 s drift and a scoff, a line
+with no pause kept whole, repeats in a phrase, a word, a stutter and Chinese, none for a number in digits or a
+word the text says twice, loanwords and digits heard, tags not expected, two speakers refused; tests 15 to 17 now
+give their takes pauses between words, since a tone with none is cut inside its words), `test_eleven_pitch.py` 15
+(tags in eleven.py's check), `test_youtube.ts` 85 (Chinese lines with "Claude Code", a fourth thumbnail, a Short's
+thumbnails; the Chinese test fails on 0.17.1's youtube.ts).
+
+**Not run:** no ElevenLabs request; the placement on a real take (the new pause finder was run on the real English
+take's clipped boundary, not through `place`, whose layout a two-voice dub doesn't have); the task cases.
