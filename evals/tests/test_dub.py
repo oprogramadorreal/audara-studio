@@ -1026,6 +1026,13 @@ class DubTest(unittest.TestCase):
         self.assertLess(dub.similarity("हमने दो कंप्यूटर खरीदे हैं", "हमने computer खरीदे हैं"), 0.85)
         self.assertEqual(dub.similarity("यह वेबपेज है", "यह web page है"), 1.0)
         self.assertEqual(dub.similarity("यह चैटबॉट है", "यह chat bot है"), 1.0)
+        # the alignment that credits the most, in order: an added word isn't taken into a compound, letters' names are
+        # read whatever the case, a number before a word stays uncredited, an earlier compound isn't skipped (codex)
+        self.assertLess(dub.similarity("यह कंप्यूटर है", "यह no computer है"), 0.85)
+        for ai in ("AI", "Ai", "ai"):
+            self.assertEqual(dub.similarity("यह ए आई है", f"यह {ai} है"), 1.0, ai)
+        self.assertLess(dub.similarity("दो सिम", "SIM"), 0.85)
+        self.assertEqual(dub.similarity("गेम प्ले, लेवल डिज़ाइन, गेमप्ले लूप", "gameplay, level design, gameplay loop"), 1.0)
         # a nasal mark written "m", a soft c (fable: the real "software engineering... computer science..." paragraph
         # scored 0.71 in Hindi without them)
         self.assertEqual(dub.similarity("सॉफ्टवेयर इंजीनियरिंग कंप्यूटर साइंस", "software engineering computer science"), 1.0)

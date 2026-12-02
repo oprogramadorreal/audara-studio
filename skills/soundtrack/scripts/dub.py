@@ -50,6 +50,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import difflib
+import functools
 import hashlib
 import json
 import math
@@ -366,10 +367,11 @@ def pause_between(x: np.ndarray, lo: float, hi: float, gap: tuple[float, float],
         return None
     # (quiet against the quieter side: a quiet sentence beside a loud one isn't a pause)
     g0, g1 = gap
-    # (a side that is all silence says nothing about speech: left out, or it would put the bar under everything)
+    # (a side with no sound at all says nothing about speech: left out, or it would put the bar under everything;
+    # a side with a little, kept)
     sides = [s_ for s_ in (db_at(x, lo, min(g0, hi)) if g0 > lo else np.array([]),
                            db_at(x, max(g1, lo), hi) if hi > g1 else np.array([]))
-             if len(s_) and float(np.percentile(s_, 90)) > -90]
+             if len(s_) and float(np.max(s_)) > -90]
     thr = min(float(np.percentile(s_, 90)) for s_ in sides) - SPEAKS_DB if sides else float(np.percentile(db, 90)) - SPEAKS_DB
     runs, k = [], 0
     while k < n:
@@ -468,9 +470,9 @@ def latin(w: str) -> bool:
     return all(c.isdigit() or "LATIN" in unicodedata.name(c, "") for c in w)
 
 
-def sounds_alike(written: str, heard: str) -> bool:
-    """Whether a word in another script and one in Latin letters are the same word: their consonants alike once the
-    first is put in Latin letters (anyascii), 0.75 or more ("कंप्यूटर" and "computer" 1.0, "كمبيوتر" 1.0, "컴퓨터"
+def alike(written: str, heard: str) -> float:
+    """How alike a word in another script and one in Latin letters sound: their consonants, once the first is put in
+    Latin letters (anyascii); the same word at 0.75 or more ("कंप्यूटर" and "computer" 1.0, "كمبيوتر" 1.0, "컴퓨터"
     0.89; "cat" 0.57, "carpet" 0.67); their letters where either has one consonant or none ("एआई" and "AI" 0.8)."""
     def letters(x: str) -> str:
         x = x.lower().replace("gh", "")
@@ -483,43 +485,62 @@ def sounds_alike(written: str, heard: str) -> bool:
             x = x.replace(a, b)
         return re.sub(r"[^a-z]", "", x)
     if re.findall(r"\d+", anyascii(written)) != re.findall(r"\d+", anyascii(heard)):  # ("आईफोन15" isn't "iPhone16")
-        return False
+        return 0.0
     a, b = letters(anyascii(written)), letters(heard)
     ka, kb = re.sub(r"[aeiou]", "", a), re.sub(r"[aeiou]", "", b)
     if len(ka) < 2 or len(kb) < 2:  # (too few consonants to tell words apart: "hai" and "hi" yes, "hey" no)
         ka, kb = a, b
-    return bool(ka and kb) and difflib.SequenceMatcher(None, ka, kb, autojunk=False).ratio() >= 0.75
+    return difflib.SequenceMatcher(None, ka, kb, autojunk=False).ratio() if ka and kb else 0.0
+
+
+def sounds_alike(written: str, heard: str) -> bool:
+    return alike(written, heard) >= 0.75
+
+
+LETTERS = {"a": "e", "b": "bi", "c": "si", "d": "di", "e": "i", "f": "ef", "g": "ji", "h": "ech", "i": "ai", "j": "je",
+           "k": "ke", "l": "el", "m": "em", "n": "en", "o": "o", "p": "pi", "q": "kiu", "r": "ar", "s": "es", "t": "ti",
+           "u": "iu", "v": "vi", "w": "dabliu", "x": "eks", "y": "uai", "z": "zed"}  # (English letters' names)
 
 
 def loanwords(written: list[str], heard: list[str]) -> tuple[int, int]:
-    """How many written words (in another script) heard Latin words stand for, in order and each once: one heard word
-    for one written word, else for two or three (a heard acronym for its letter names first, "ए आई" for "AI"), else
-    two or three heard words for one written word ("वेबपेज" as "web page"); a number stands for nothing, so a right word
-    can't carry a wrong one or a number left out ("computer" for "दो कंप्यूटर" credits "कंप्यूटर" alone). (written words
-    credited, heard words they took)"""
-    got = used = i = j = 0
-    while j < len(heard):
+    """How many written words (in another script) heard Latin words stand for, in order and each once, the alignment that
+    credits the most: one heard word for one written word; for two or three only when each is needed ("गेम प्ले" for
+    "gameplay", not "दो कंप्यूटर" for "computer", where "कंप्यूटर" alone is it and the number goes uncredited); an acronym
+    for its letters' names, whatever its case ("ए आई" for "AI" or "ai"); two or three heard words for one written word
+    when together they sound more like it than any alone ("web page" for "वेबपेज", not "no computer" for "कंप्यूटर").
+    A number stands for nothing. (written words credited, heard words they took)"""
+    W, H = len(written), len(heard)
+
+    def units(i: int, j: int):
         h = heard[j]
         if norm(h).isdigit():
-            j += 1
-            continue
-        hit = None
-        for k in ((3, 2, 1) if h.isupper() and len(norm(h)) <= 5 else (1, 2, 3)):
-            hit = next(((i_, k, 1) for i_ in range(i, len(written) - k + 1)
-                        if sounds_alike(" ".join(written[i_:i_ + k]), h)), None)
-            if hit:
-                break
+            return
+        for k in (1, 2, 3):
+            if i + k <= W and sounds_alike(" ".join(written[i:i + k]), h) and (
+                    k == 1 or not any(sounds_alike(w, h) for w in written[i:i + k])):
+                yield k, 1
+        name = norm(h).lower()
+        if name.isascii() and name.isalpha() and 2 <= len(name) <= 5 and i + len(name) <= W and all(
+                alike(written[i + t], LETTERS[c]) >= 0.75 for t, c in enumerate(name)):
+            yield len(name), 1
         for m in (2, 3):
-            if hit or j + m > len(heard) or any(norm(x).isdigit() for x in heard[j:j + m]):
+            if j + m > H or any(norm(x).isdigit() for x in heard[j:j + m]):
                 break
-            hit = next(((i_, 1, m) for i_ in range(i, len(written))
-                        if sounds_alike(written[i_], "".join(heard[j:j + m]))), None)
-        if hit is None:
-            j += 1
-            continue
-        i_, k, m = hit
-        got, used, i, j = got + k, used + m, i_ + k, j + m
-    return got, used
+            r = alike(written[i], "".join(heard[j:j + m]))
+            if r >= 0.75 and r > max(alike(written[i], x) for x in heard[j:j + m]):
+                yield 1, m
+
+    @functools.lru_cache(maxsize=None)
+    def best(i: int, j: int) -> tuple[int, int]:
+        if i >= W or j >= H:
+            return 0, 0
+        out = max(best(i + 1, j), best(i, j + 1))
+        for k, m in units(i, j):
+            c, u = best(i + k, j + m)
+            out = max(out, (c + k, u + m))
+        return out
+
+    return best(0, 0)
 
 
 def similarity(expected: str, heard: str, unspaced: bool = False) -> float:

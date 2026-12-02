@@ -6790,6 +6790,17 @@ left out isn't credited. A written compound heard as two words ("वेबपे
 two or three heard words can now stand for one written word, and don't count as words added. And digits were made
 plain on the written side only, so "آيفون١٥" failed against a transcript's "iPhone١٥": both sides now.
 
+Fable found nothing in that; Codex found four more, and they showed the word-by-word matching was the weak part: each
+rule added for one case broke another. "no computer" was taken as a compound and scored 100% for "कंप्यूटर" with the
+negation in it; "AI" passed for "ए आई" and "ai" didn't, while "SIM" for "दो सिम" credited the number; and the first
+"gameplay" of "गेम प्ले, लेवल डिज़ाइन, गेमप्ले लूप" matched the later "गेमप्ले" and skipped "level design" (33%). The
+matching is now one alignment, in order, that credits the most: a heard word stands for one written word, for two or
+three only when each of them is needed, or for its letters' names when it is an acronym of any case (each letter's
+English name compared, so "ए आई" is "AI" or "ai" and "दो सिम" isn't "SIM"); two or three heard words stand for one
+written word when together they sound more like it than any one alone ("web page", not "no computer"); a number stands
+for nothing. And the side of the search left out as silent was one whose 90th percentile was under -90 dBFS, which threw
+away a side with five audible frames and replayed 0.2 s of a real take: a side is kept when anything in it sounds.
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the
