@@ -27,7 +27,8 @@ package · Subtitles · The dubbed tracks · Where each file goes · The hand-of
 The 15 languages with the most native-speaking YouTube users, by one estimate (BeMultilingual, "The Top 21
 Viewed Languages On YouTube", 2025 figures): YouTube users per country times the share of each country that
 speaks the language natively. It counts speakers, not views or watch time, and its Indonesian entry counts
-Javanese speakers. Call it "a 15-language preset", never "the most-watched languages".
+Javanese speakers. Then Chinese, which the ranking leaves out (YouTube is blocked in mainland China) and which
+directors asked for in every package anyway. Call it "a 16-language preset", never "the most-watched languages".
 
 | # | Language | Code | Default variant (say it; the user can change it) |
 |---|---|---|---|
@@ -46,10 +47,12 @@ Javanese speakers. Call it "a 15-language preset", never "the most-watched langu
 | 13 | Indonesian | id | |
 | 14 | Korean | ko | |
 | 15 | Italian | it | |
+| 16 | Chinese | zh-Hans | Simplified, Mandarin voice; Traditional (zh-Hant, Noto Sans TC) for Taiwan and Hong Kong if asked |
 
-The video's own language counts once: a Portuguese video is offered the other 14; a video in a language
-outside the preset (Dutch, Chinese) keeps its package and is offered all 15. Name every language that would
-be added, in the user's language. The user can name a subset, or another language: follow them.
+The video's own language counts once: a Portuguese video is offered the other 15; a video in a language
+outside the preset (Dutch, Polish) keeps its package and is offered all 16. Name every language that would
+be added, in the user's language, by its name: a code alone ("bn") left a director asking which language it
+was. The user can name a subset, or another language: follow them.
 
 ## Before offering
 
@@ -76,8 +79,9 @@ this, with the real values (adapt the words; keep every part):
 > Your package (in `videos/<video>/youtube/`) has the title, the description with chapters, the tags, three
 > thumbnails and timed Portuguese subtitles.
 >
-> **More languages.** A 15-language preset of YouTube's largest audiences adds 14: Spanish, English, Hindi,
-> Arabic, Russian, Japanese, German, Bengali, French, Vietnamese, Turkish, Indonesian, Korean, Italian.
+> **More languages.** A 16-language preset (YouTube's largest audiences, and Chinese) adds 15: Spanish,
+> English, Hindi, Arabic, Russian, Japanese, German, Bengali, French, Vietnamese, Turkish, Indonesian, Korean,
+> Italian, Chinese (Simplified).
 > 1. **Packages only, no generation credits:** each language gets its title, description, every thumbnail
 >    that has words with them translated (those without words serve every language) and timed subtitles, in
 >    `youtube/<code>/`.
@@ -85,7 +89,7 @@ this, with the real values (adapt the words; keep every part):
 >    voice "<name>", over the video's own music and effects (`youtube/<code>/mix.wav`). About N ElevenLabs
 >    credits (each language's voice test checked before the rest is made, a check of every track, retries);
 >    I won't spend more than C (you
->    have M). It takes hours: one yes covers all 14, and I'll finish without asking again unless finishing
+>    have M). It takes hours: one yes covers all 15, and I'll finish without asking again unless finishing
 >    would need more than C or something you'd decide. The checks are measurements: nobody will have
 >    listened to the accent or the delivery until you do. Uploading audio tracks needs Studio's advanced
 >    features; YouTube's own automatic dubbing is free, from Portuguese only into English and Spanish, in a
@@ -134,7 +138,7 @@ packages, then the dubs, language by language, the most viewers first. From the 
   picture with the words translated, as short and as large as the original's (a longer phrase gets a smaller
   size or fewer words, never a cut). Options without words aren't copied. Type in a face that has the script:
   the channel's typeface where it covers it (Archivo has no Cyrillic), else a Noto face of the same weight
-  (Noto Sans JP, KR, SC, Arabic, Devanagari, Bengali; OFL, its licence beside it, a line in `SOURCES.md`).
+  (Noto Sans JP, KR, SC, TC, Arabic, Devanagari, Bengali; OFL, its licence beside it, a line in `SOURCES.md`).
   Arabic is `dir="rtl"`. `shoot` each (it names a face that didn't draw), and look at each at 168 px.
 - **Check:** `check --video <video>` checks the package and every language's folder.
 
@@ -176,7 +180,7 @@ look rather than promise a button):
 
 ## The hand-off
 
-In the user's language, as SKILL.md's hand-off, plus: a line per language (its folder, the title, whether
+In the user's language, as SKILL.md's hand-off, plus: a line per language, by its name (its folder, the title, whether
 dubbed, anything left open or stopped); the credits spent against the estimate and the cap; what was checked
 by measurement and what nobody has listened to; the Studio steps above, once. `NOTES.md` gets a section per
 language: the files, the titles weighed, the variant, their decisions.

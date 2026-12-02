@@ -29,7 +29,7 @@ audara-studio is a plugin for Claude Code and Codex with seven skills:
   one title, then the description with chapters, the tags and timed subtitles, written into the project and
   checked against YouTube's limits. The art comes from the video itself, staged and finished for a thumbnail; one option
   borrows the layout of a video on the same subject that did unusually well. Each option is judged small, in a
-  mock of YouTube's feed, beside the title. Then it offers the package in 14 or 15 more languages (no credits),
+  mock of YouTube's feed, beside the title. Then it offers the package in 15 or 16 more languages (no credits),
   and, as a separate paid choice you approve once, dubbed audio tracks in the narration's own voice.
 - **nutlight-style**: a house style you can name, for explainers: squirrels acting out the ideas in luminous
   geometric worlds, scenes that flow into each other and music cut from your own library. Ask for a video

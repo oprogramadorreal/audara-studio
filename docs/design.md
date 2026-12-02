@@ -598,9 +598,10 @@ What came back from that is now three steps of the existing skills, not a new on
   (42 characters a line, Japanese 13, Korean and Chinese 16; 5/6 s to 7 s; graphemes counted, so Devanagari
   and Bengali are measured as they read; Japanese breaks after a particle, never before one). They carry the
   narration word for word, so their reading speed is reported against the language's guide, not enforced.
-- **One offer, two choices, after a whole package.** The package in a 15-language preset (the languages with
-  the most native-speaking YouTube users in one 2025 estimate; it counts speakers, not views, so it is never
-  called "the most-watched"), the video's own language counted once; and, apart, dubbed tracks in the
+- **One offer, two choices, after a whole package.** The package in a 16-language preset (the 15 languages with
+  the most native-speaking YouTube users in one 2025 estimate, which counts speakers, not views, so it is never
+  called "the most-watched"; and Chinese, which that ranking leaves out and directors asked for every time),
+  the video's own language counted once, each named in words, not codes; and, apart, dubbed tracks in the
   narration's own ElevenLabs voice. The offer says what the default already has, what each choice adds, which
   spends credits ("no generation credits" for the packages, not "free"), where the files go, the estimate, the
   cap and the balance, that it takes hours and one yes covers every language, that nobody will have listened
@@ -680,7 +681,7 @@ default subtitles); ElevenLabs' dubbing API (it separates speech from a finished
 own: here the stems exist, and the translation is read before anything is paid); YouTube's automatic dubbing
 as the only path (free, but from Portuguese only into English and Spanish, in a voice it picks: named in the
 offer instead); a local transcriber for the check (free, but heavy for a batch of long tracks on a CPU, and its quality
-in these 15 languages unmeasured here); lifting every line the mix flags; a general segment-plan format for placement (sentence and
+in these 16 languages unmeasured here); lifting every line the mix flags; a general segment-plan format for placement (sentence and
 word anchors covered the reference's hand plans); reconciling an unknown outcome through the account's
 history API (counted as spent and named instead); and tags per language.
 
