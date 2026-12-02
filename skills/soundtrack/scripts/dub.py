@@ -485,11 +485,14 @@ def letters(x: str) -> str:
     return re.sub(r"[^a-z]", "", x)
 
 
+SILENT = str.maketrans("", "", "™®©℠")  # (marks a transcript may write that nobody says: "Java™" is "Java", not "JavaTM")
+
+
 @functools.lru_cache(maxsize=65536)
 def sound(x: str) -> tuple[str, str, tuple[str, ...]]:
-    """A word as alike() hears it: its letters once in Latin letters (anyascii), their consonants, its numbers. A symbol
-    isn't said ("Java™" is "Java", not "JavaTM")."""
-    y = anyascii("".join(c for c in x if unicodedata.category(c)[0] != "S"))
+    """A word as alike() hears it: its letters once in Latin letters (anyascii), their consonants, its numbers. A mark
+    nobody says is left out; a symbol that is said stays ("2×2" is "2x2", "㎏" is "kg")."""
+    y = anyascii(x.translate(SILENT))
     a = letters(y)
     return a, re.sub(r"[aeiou]", "", a), tuple(re.findall(r"\d+", y))
 
@@ -547,9 +550,31 @@ def near(q: list[str]):
     return pairs
 
 
-LETTERS = {"a": "e", "b": "bi", "c": "si", "d": "di", "e": "i", "f": "ef", "g": "ji", "h": "ech", "i": "ai", "j": "je",
-           "k": "ke", "l": "el", "m": "em", "n": "en", "o": "o", "p": "pi", "q": "kiu", "r": "ar", "s": "es", "t": "ti",
-           "u": "iu", "v": "vi", "w": "dabliu", "x": "eks", "y": "uai", "z": "zed"}  # (English letters' names)
+NAMES = {"a": ("e", "ei", "ey"), "b": ("bi",), "c": ("si",), "d": ("di",), "e": ("i",), "f": ("ef",), "g": ("ji", "dzhi"),
+         "h": ("ech", "eich", "ec", "eic"), "i": ("ai",), "j": ("je", "jei", "dzhei"), "k": ("ke", "kei"), "l": ("el",),
+         "m": ("em",), "n": ("en",), "o": ("o", "ou"), "p": ("pi",), "q": ("kyu", "kiu"), "r": ("ar",), "s": ("es",),
+         "t": ("ti",), "u": ("yu", "iu"), "v": ("vi",), "w": ("dablyu", "dabalyu", "dabliu"), "x": ("eks", "ex"),
+         "y": ("vai", "wai", "uai"), "z": ("zed", "jed", "zi", "zet")}  # (English letters' names as other scripts write them)
+
+
+@functools.lru_cache(maxsize=65536)
+def letter_named(w: str) -> frozenset[str]:
+    """The letter whose English name a written word is, put plainly in Latin letters, without alike()'s blurring of b, v
+    and p or of m and n ("बी" is B, not P or V; "एम" M, not N; "वाई" Y): the closest name, 0.75 or more."""
+    x = re.sub(r"[^a-z]", "", anyascii(w.translate(SILENT)).lower())
+    best: dict[str, float] = {}
+    for c, ns in NAMES.items():
+        for n in ns:
+            if 8 * min(len(x), len(n)) >= 3 * (len(x) + len(n)):  # (else under 0.75 whatever they share)
+                best[c] = max(best.get(c, 0.0), difflib.SequenceMatcher(None, x, n, autojunk=False).ratio())
+    top = max(best.values(), default=0.0)
+    return frozenset(c for c, r in best.items() if r == top >= 0.75)
+
+
+@functools.lru_cache(maxsize=65536)
+def heard_as(written: str, heard: str) -> tuple[float, float]:
+    """alike(), then the letters with their vowels, to break a tie."""
+    return alike(written, heard), difflib.SequenceMatcher(None, sound(written)[0], sound(heard)[0], autojunk=False).ratio()
 
 
 def fewer(ws: list[str]):
@@ -562,9 +587,9 @@ def loanwords(written: list[str], heard: list[str]) -> tuple[int, int]:
     that credits the most, every pairing tried: one heard word for one written word; one for two or three written words,
     or two or three heard words for one written word, only when together they sound more like it than any fewer of them
     ("webpage" for "वेब पेज" and "web page" for "वेबपेज", not "chatbot" for "दो चैट बॉट" or "no computer" for "कंप्यूटर");
-    an acronym for its letters' names, whatever its case ("AI" or "ai" for "ए आई", "C" for "सी"); a name whose first letter is said by
-    its name ("iPhone15" for "आई फोन 15", not "compiler" for "सी कंपाइलर"). A number stands for nothing. (written words
-    credited, heard words they took)"""
+    an acronym for its letters' names, whatever its case ("AI" or "ai" for "ए आई", "C" for "सी", not "C++"); a name whose
+    first letter is said by its name ("iPhone15" for "आई फोन 15", not "compiler" for "सी कंपाइलर"). A number stands for
+    nothing. (written words credited, heard words they took)"""
     W, H = len(written), len(heard)
     if not W or not H:
         return 0, 0
@@ -572,17 +597,14 @@ def loanwords(written: list[str], heard: list[str]) -> tuple[int, int]:
     hs = [(j, m, "".join(heard[j:j + m])) for m in (1, 2, 3) for j in range(H - m + 1) if not any(num[j:j + m])]
     h1, hm = [x for x in hs if x[1] == 1], [x for x in hs if x[1] > 1]
     to_one, to_many = near([x[2] for x in h1]), near([x[2] for x in hm])
-    named: dict[int, set[str]] = {}  # (the letters whose names each written word sounds like)
-    for a, b in near(list(LETTERS.values()))(written):
-        c = list(LETTERS)[b]
-        if alike(written[a], LETTERS[c]) >= 0.75:
-            named.setdefault(a, set()).add(c)
-    initial: dict[str, list[tuple[int, str]]] = {}  # (heard words by their first letter)
+    named = {i: c for i, w in enumerate(written) if (c := letter_named(w))}  # (written words that are a letter's name)
+    # (heard words by their first letter, and whether they are only letters: "AI", "A.I." or "C.", not "C++" or "C#")
+    initial: dict[str, list[tuple[int, str, bool]]] = {}
     for j, h in enumerate(heard):
-        x = norm(h)
+        h = h.translate(SILENT)
+        x, core = norm(h), h.strip(".,;:!?\"'“”‘’«»()[]¿¡…").replace(".", "")
         if x[:1].isascii() and x[:1].isalpha():
-            initial.setdefault(x[0], []).append((j, x))
-    heard_as = lambda w, h: (alike(w, h), difflib.SequenceMatcher(None, sound(w)[0], sound(h)[0], autojunk=False).ratio())
+            initial.setdefault(x[0], []).append((j, x, core.isascii() and core.isalpha()))
 
     def units(lo: int, hi: int):
         """The units that start at written words lo to hi: (written word, heard word, written words, heard words)."""
@@ -596,8 +618,8 @@ def loanwords(written: list[str], heard: list[str]) -> tuple[int, int]:
                     yield i, j, k, m
         for i in range(lo, hi):
             for c in named.get(i, ()):
-                for j, x in initial.get(c, ()):
-                    if x.isascii() and x.isalpha() and len(x) <= 5 and i + len(x) <= W and all(
+                for j, x, alone in initial.get(c, ()):
+                    if alone and len(x) <= 5 and i + len(x) <= W and all(
                             t in named.get(i + n, ()) for n, t in enumerate(x)):  # (an acronym, or a letter, by name)
                         yield i, j, len(x), 1
                     # (a first letter said by its name: the written words after it sound more like the rest of the word

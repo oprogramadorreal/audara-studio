@@ -6842,6 +6842,15 @@ transcript comes near. "Java™" lost to its "TM" (a symbol isn't said now), and
 only for words under 4,096 consonants (int32). From Fable, taken too: a single letter heard as a letter ("C" for "सी")
 is credited like an acronym of one.
 
+Fable would merge that, with one follow-up; Codex held it on four, all taken. Letters' names were compared through
+alike()'s spelling, which blurs b, v and p and m and n on purpose: "बी" (B) was P and V too, so "P" passed for it, "वाई"
+(Y) didn't pass for "Y" at all, and, Fable found, "बोल", "पल" and "डबल" were W's name, so a word left out before
+"website" was hidden. A written word is now a letter's name only when it is the closest of the English names as other
+scripts write them, compared plainly ("bi", "vai", "ec" for "एच"). A single letter is credited only alone ("C." yes,
+"C++" and "C#" no). Dropping every symbol had taken "×" from "2×2" (so "matrix22" passed and "matrix2x2" didn't) and
+"㎏" entirely: only marks nobody says (™, ®, ©, ℠) are dropped, before the letters are read too ("eInk™"). And the
+vowel tie-break is cached: 700 of "ई मेल" heard as "email" take 3.7 s, not 10.6.
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the
