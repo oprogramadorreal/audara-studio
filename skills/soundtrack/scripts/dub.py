@@ -489,12 +489,13 @@ SILENT = str.maketrans("", "", "™®©℠")  # (marks a transcript may write th
 
 
 @functools.lru_cache(maxsize=65536)
-def sound(x: str) -> tuple[str, str, tuple[str, ...]]:
-    """A word as alike() hears it: its letters once in Latin letters (anyascii), their consonants, its numbers. A mark
-    nobody says is left out; a symbol that is said stays ("2×2" is "2x2", "㎏" is "kg")."""
+def sound(x: str) -> tuple[str, str, tuple[str, ...], tuple[str, ...]]:
+    """A word as alike() hears it: its letters once in Latin letters (anyascii), their consonants, its numbers, the
+    symbols said with it (#, +, /). A mark nobody says is left out; a symbol that is said stays ("2×2" is "2x2", "㎏" is
+    "kg")."""
     y = anyascii(x.translate(SILENT))
     a = letters(y)
-    return a, re.sub(r"[aeiou]", "", a), tuple(re.findall(r"\d+", y))
+    return a, re.sub(r"[aeiou]", "", a), tuple(re.findall(r"\d+", y)), tuple(re.findall(r"[#+/]", y))
 
 
 @functools.lru_cache(maxsize=65536)
@@ -502,8 +503,8 @@ def alike(written: str, heard: str) -> float:
     """How alike a word in another script and one in Latin letters sound: their consonants, once the first is put in
     Latin letters (anyascii); the same word at 0.75 or more ("कंप्यूटर" and "computer" 1.0, "كمبيوتر" 1.0, "컴퓨터"
     0.89; "cat" 0.57, "carpet" 0.67); their letters where either has one consonant or none ("एआई" and "AI" 0.8)."""
-    (a, ka, da), (b, kb, db) = sound(written), sound(heard)
-    if da != db:  # ("आईफोन15" isn't "iPhone16")
+    (a, ka, da, sa), (b, kb, db, sb) = sound(written), sound(heard)
+    if da != db or sa != sb:  # ("आईफोन15" isn't "iPhone16", "एफ" isn't "F#")
         return 0.0
     if len(ka) < 2 or len(kb) < 2:  # (too few consonants to tell words apart: "hai" and "hi" yes, "hey" no)
         ka, kb = a, b
@@ -550,46 +551,8 @@ def near(q: list[str]):
     return pairs
 
 
-# English letters' names as the preset's scripts with spaces between words write them: Hindi, Bengali, Arabic, Russian,
-# Korean (Japanese and Chinese are compared letter by letter, without loanwords)
-NATIVE = {
-    "a": "ए এ إيه эй 에이", "b": "बी বি بي би 비", "c": "सी সি سي си 씨", "d": "डी ডি دي ди 디", "e": "ई ই إي и 이",
-    "f": "एफ এফ إف эф 에프", "g": "जी জি جي джи 지", "h": "एच এইচ إتش эйч 에이치", "i": "आई আই آي ай 아이",
-    "j": "जे জে جيه джей 제이", "k": "के কে كيه кей 케이", "l": "एल এল إل эл 엘", "m": "एम এম إم эм 엠",
-    "n": "एन এন إن эн 엔", "o": "ओ ও أو оу 오", "p": "पी পি بي пи 피", "q": "क्यू কিউ كيو кью 큐", "r": "आर আর آر ар 알",
-    "s": "एस এস إس эс 에스", "t": "टी টি تي ти 티", "u": "यू ইউ يو ю 유", "v": "वी ভি في ви 브이",
-    "w": "डब्ल्यू ডাব্লিউ دبليو 더블유", "x": "एक्स এক্স إكس экс 엑스", "y": "वाई ওয়াই واي уай 와이",
-    "z": "ज़ेड জেড زد зед 제트"}
-NAMES = {c: {re.sub(r"[^a-z]", "", anyascii(n).lower()) for n in ns.split()} for c, ns in NATIVE.items()}
-
-
-@functools.lru_cache(maxsize=65536)
-def letter_named(w: str) -> frozenset[str]:
-    """The letter whose English name a written word is: the closest of the names as the preset's scripts write them, in
-    Latin letters (anyascii) without alike()'s blurring of b, v and p or of m and n ("बी" is B, not P or V; "एम" M, not
-    N), 0.85 or more ("दिल" isn't D, nor "एक" X; "के" is K, as Hindi writes it). Only a word of letters in another script:
-    "एम2" is M2, "सी++" C++, and "AI" in the text is already in Latin letters."""
-    w = bare(w)
-    if not w or latin(w) or any(unicodedata.category(c)[0] not in "LM" for c in w):
-        return frozenset()
-    x = re.sub(r"[^a-z]", "", anyascii(w).lower())
-    best: dict[str, float] = {}
-    for c, ns in NAMES.items():
-        for n in ns:
-            if 2 * min(len(x), len(n)) >= 0.85 * (len(x) + len(n)):  # (else under 0.85 whatever they share)
-                best[c] = max(best.get(c, 0.0), difflib.SequenceMatcher(None, x, n, autojunk=False).ratio())
-    top = max(best.values(), default=0.0)
-    return frozenset(c for c, r in best.items() if r == top >= 0.85)
-
-
-@functools.lru_cache(maxsize=65536)
-def heard_as(written: str, heard: str) -> tuple[float, float]:
-    """alike(), then the letters with their vowels, to break a tie."""
-    return alike(written, heard), difflib.SequenceMatcher(None, sound(written)[0], sound(heard)[0], autojunk=False).ratio()
-
-
 def bare(h: str) -> str:
-    """A heard word without the punctuation around it, in its usual width: "C.", "C।" and "Ｃ" are "C"; "C#" stays."""
+    """A word without the punctuation around it, in its usual width: "C.", "C।" and "Ｃ" are "C"; "C#" stays."""
     h = unicodedata.normalize("NFKC", h.translate(SILENT))
     edge = lambda c: unicodedata.category(c)[0] == "P" and c not in "#%&@*/\\"
     i, j = 0, len(h)
@@ -598,6 +561,57 @@ def bare(h: str) -> str:
     while j > i and edge(h[j - 1]):
         j -= 1
     return h[i:j]
+
+
+@functools.lru_cache(maxsize=65536)
+def plain(w: str) -> str:
+    """A written word as letters' names are compared: bare(), without an invisible joiner or direction mark, composed."""
+    return unicodedata.normalize("NFC", "".join(c for c in bare(w) if unicodedata.category(c) != "Cf"))
+
+
+def script(w: str) -> str:
+    """The script a word is written in, by its first letter ("DEVANAGARI")."""
+    return next((unicodedata.name(c, "").split(" ")[0] for c in w if c.isalpha()), "")
+
+
+# English letters' names as the preset's scripts with spaces between words write them: Hindi, Bengali, Arabic (with its
+# letters for v, p and z), Russian, Korean. A name of two words has a hyphen ("дабл-ю").
+NATIVE = {
+    "a": "ए এ إيه эй 에이", "b": "बी বি بي би 비", "c": "सी সি سي си 씨", "d": "डी ডি دي ди 디", "e": "ई ই إي и 이",
+    "f": "एफ এফ إف эф 에프", "g": "जी জি جي джи 지", "h": "एच এইচ إتش эйч 에이치", "i": "आई আই آي ай 아이",
+    "j": "जे জে جيه джей 제이", "k": "के কে كيه кей 케이", "l": "एल এল إل эл 엘", "m": "एम এম إم эм 엠",
+    "n": "एन এন إن эн 엔", "o": "ओ ও أو оу 오", "p": "पी পি بي پي пи 피", "q": "क्यू কিউ كيو кью 큐", "r": "आर আর آر ар 알",
+    "s": "एस এস إس эс 에스", "t": "टी টি تي ти 티", "u": "यू ইউ يو ю 유", "v": "वी ভি في ڤي ви 브이",
+    "w": "डब्ल्यू ডাব্লিউ دبليو дабл-ю 더블유", "x": "एक्स এক্স إكس экс 엑스", "y": "वाई ওয়াই واي уай 와이",
+    "z": "ज़ेड জেড زد زي зед 제트"}
+SPELLED: dict[str, list[tuple[str, tuple[str, ...]]]] = {}  # (by script: each letter's name, its words)
+for _c, _ns in NATIVE.items():
+    for _n in _ns.split():
+        SPELLED.setdefault(script(_n), []).append((_c, tuple(plain(x) for x in _n.split("-"))))
+
+
+@functools.lru_cache(maxsize=65536)
+def letter_named(w: str) -> frozenset[str]:
+    """The letter whose English name a written word is: the closest of the one-word names its own script writes, by their
+    letters as written, 0.85 or more ("बी" is B, not P; Arabic "فاي" isn't "في" (V); "दिल" isn't D, though "के" is K, as
+    Hindi writes it). Only a word of letters in another script: "एम2" is M2, "सी++" C++, and "AI" in the text is already
+    in Latin letters."""
+    x = plain(w)
+    if not x or latin(x) or any(unicodedata.category(c)[0] not in "LM" for c in x):
+        return frozenset()
+    best: dict[str, float] = {}
+    for c, parts in SPELLED.get(script(x), ()):
+        n = parts[0]
+        if len(parts) == 1 and 2 * min(len(x), len(n)) >= 0.85 * (len(x) + len(n)):  # (else under 0.85 anyway)
+            best[c] = max(best.get(c, 0.0), difflib.SequenceMatcher(None, x, n, autojunk=False).ratio())
+    top = max(best.values(), default=0.0)
+    return frozenset(c for c, r in best.items() if r == top >= 0.85)
+
+
+@functools.lru_cache(maxsize=65536)
+def heard_as(written: str, heard: str) -> tuple[float, float]:
+    """alike(), then the letters with their vowels, to break a tie."""
+    return alike(written, heard), difflib.SequenceMatcher(None, sound(written)[0], sound(heard)[0], autojunk=False).ratio()
 
 
 def fewer(ws: list[str]):
@@ -620,7 +634,22 @@ def loanwords(written: list[str], heard: list[str]) -> tuple[int, int]:
     hs = [(j, m, "".join(heard[j:j + m])) for m in (1, 2, 3) for j in range(H - m + 1) if not any(num[j:j + m])]
     h1, hm = [x for x in hs if x[1] == 1], [x for x in hs if x[1] > 1]
     to_one, to_many = near([x[2] for x in h1]), near([x[2] for x in hm])
-    named = {i: c for i, w in enumerate(written) if (c := letter_named(w))}  # (written words that are a letter's name)
+    # (where each written word starts a letter's name, and how many words the name takes; the words in one)
+    spelled: list[dict[str, int]] = [dict.fromkeys(letter_named(w), 1) for w in written]
+    for i, w in enumerate(written):
+        for c, parts in SPELLED.get(script(plain(w)), ()):
+            if len(parts) > 1 and tuple(plain(x) for x in written[i:i + len(parts)]) == parts:
+                spelled[i][c] = len(parts)
+    named = {t for i, d in enumerate(spelled) for n in d.values() for t in range(i, i + n)}
+    lat = [latin(norm(x)) and not norm(x).isdigit() for x in written]  # (written words already in Latin letters)
+
+    def spell(i: int, x: str) -> int:
+        """Where the written words from i that name the letters of x in turn end, or 0."""
+        for c in x:
+            if i >= W or c not in spelled[i]:
+                return 0
+            i += spelled[i][c]
+        return i
     # (heard words by their first letter, whether they are only letters, an acronym or a letter alone ("AI", "A.I.", "C."
     # but not "C++" or "C#"), and whether only letters and digits, a name ("iPhone15", not "HDR+" or "iOS1.2"))
     initial: dict[str, list[tuple[int, str, bool, bool]]] = {}
@@ -642,25 +671,26 @@ def loanwords(written: list[str], heard: list[str]) -> tuple[int, int]:
                 if (k > 1 and all(t in named for t in range(i, i + k))) or (
                         any(letter[j:j + m]) and any(t in named for t in range(i, i + k))):
                     continue  # (letters' names, "वी पी एन", heard only letter by letter: "VPN", not "VPM" or "PDF/A")
+                if any(lat[i:i + k]) and not (k == m == 1 and norm(w) == norm(h)):
+                    continue  # (a word the text already has in Latin letters is heard as itself: "VPN", not "VPM")
                 r = alike(w, h)
                 if r >= 0.75 and r > max([alike(" ".join(c), h) for c in fewer(written[i:i + k])]
                                          + [alike(w, "".join(c)) for c in fewer(heard[j:j + m])], default=0.0):
                     yield i, j, k, m
         for i in range(lo, hi):
-            for c in named.get(i, ()):
+            for c, n in spelled[i].items():
                 for j, x, alone, name in initial.get(c, ()):
-                    if alone and len(x) <= 12 and i + len(x) <= W and all(
-                            t in named.get(i + n, ()) for n, t in enumerate(x)):  # (an acronym, or a letter, by name)
-                        yield i, j, len(x), 1
+                    if alone and len(x) <= 12 and (e := spell(i, x)):  # (an acronym, or a letter, by name)
+                        yield i, j, e - i, 1
                     # (a first letter said by its name: the written words after it sound more like the rest of the word
                     # than like all of it, vowels breaking a tie; "iPhone" and "eInk", not "compiler" for "सी कंपाइलर")
                     for k in (1, 2):
-                        rest = written[i + 1:i + 1 + k]
+                        rest = written[i + n:i + n + k]
                         w = " ".join(rest)
-                        if name and len(x) > 2 and len(rest) == k and not all(t in named for t in range(i + 1, i + 1 + k)) \
+                        if name and len(x) > 2 and len(rest) == k and not all(t in named for t in range(i + n, i + n + k)) \
                                 and (r := alike(w, x[1:])) >= 0.75 and (
                                 k == 1 or r > max(alike(v, x[1:]) for v in rest)) and heard_as(w, x[1:]) > heard_as(w, x):
-                            yield i, j, 1 + k, 1
+                            yield i, j, n + k, 1
 
     # (the table from the end, a row at a time: from (i, j) on, the most credited, then the most heard words taken, as
     # credited << 20 | taken; a skipped heard word is the best further along the row, a skipped written word the row
@@ -677,7 +707,7 @@ def loanwords(written: list[str], heard: list[str]) -> tuple[int, int]:
             for j, k, m in by_row.get(i, ()):
                 row[j] = max(row[j], rows[i + k][j + m] + (k << 20) + m)
             rows[i] = np.maximum.accumulate(row[::-1])[::-1]
-            rows.pop(i + 13, None)  # (a unit takes twelve written words at most)
+            rows.pop(i + 25, None)  # (a unit takes 24 written words at most: twelve letters, a name of two words each)
     v = int(rows[0][0])
     return v >> 20, v & 0xFFFFF
 

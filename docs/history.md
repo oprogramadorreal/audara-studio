@@ -6870,9 +6870,18 @@ only letter by letter, never by sound ("VPM" and "PDF/A" passed by sound), and i
 an acronym may be up to twelve letters ("LGBTQIA"). A written word with a symbol ("सी++", "सी#") or already in Latin
 letters ("AI", which was I) is no letter's name. Fable's follow-up, heavier than the earlier ones and recorded as the
 next step rather than taken here: common short loanwords aren't credited ("ऐप" for "app", "वेब" for "web", "न्यू" for
-"new", "ओके" for "okay", 14 of 28 tried), since a heard "w" is read as a vowel and a written "व" as a consonant, and a
+"new", "ओके" for "okay", 15 of 28 tried), since a heard "w" is read as a vowel and a written "व" as a consonant, and a
 word of one consonant is compared letter by letter. A voice test with two of them in 13 words would fail, as every
 loanword does on main; loosening it reopens what a wrong word can pass for, so it wants its own change and review.
+
+Fable would merge that, with nothing to add; Codex held it on six. Pooling five scripts and comparing them in Latin
+letters let different words meet: Arabic "فاي" (the "fi" of WiFi) and "في" (V) are both "fy", so "واي فاي" failed as
+"WiFi" and passed as "YV", and Russian "бы" was Arabic "بي" (B or P). A written word is now compared only with the names
+its own script writes, by its letters as written (0.85: "فاي" and "في" are 0.8 apart; two spellings of Hindi W 0.92),
+an invisible joiner or direction mark aside (one in "डब्ल्यू" or before "سي" made a right W or C fail), with Arabic's
+own letters for v, p and z among them and a name of two words ("дабл-ю"). Symbols said with a word (#, +, /) must be
+heard with it, as numbers must ("F#" for "إف", "F" for "إف#"), and a word the text already has in Latin letters is
+heard only as itself ("VPN मॉडल" passed as "VPM model").
 
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word

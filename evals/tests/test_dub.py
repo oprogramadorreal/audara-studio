@@ -1090,7 +1090,8 @@ class DubTest(unittest.TestCase):
         # a symbol or already in Latin letters (codex)
         for c in dub.NATIVE:
             for n in dub.NATIVE[c].split():
-                self.assertIn(c, dub.letter_named(n), n)
+                if "-" not in n:  # (a name of two words is found as two: "нажми дабл-ю" below)
+                    self.assertIn(c, dub.letter_named(n), n)
         self.assertEqual(dub.similarity("اضغط واي", "اضغط Y"), 1.0)
         self.assertLess(dub.similarity("اضغط واي", "اضغط V"), 0.85)
         self.assertEqual(dub.similarity("اضغط زد", "اضغط Z"), 1.0)
@@ -1099,6 +1100,19 @@ class DubTest(unittest.TestCase):
         self.assertEqual(dub.similarity("एल जी बी टी क्यू आई ए", "LGBTQIA"), 1.0)
         self.assertLess(dub.similarity("सी++ सीखें", "C सीखें"), 0.85)
         self.assertLess(dub.similarity("ये AI मॉडल हैं", "ये I model हैं"), 0.85)
+        # a name compared within its own script as written ("فاي" isn't "في", V; Russian "бы" isn't Arabic "بي"), an
+        # invisible joiner or direction mark aside, a name of two words; symbols said heard too; a word already in Latin
+        # letters heard as itself (codex)
+        self.assertEqual(dub.similarity("واي فاي", "WiFi"), 1.0)
+        self.assertLess(dub.similarity("واي فاي", "YV"), 0.85)
+        self.assertLess(dub.similarity("если бы", "если P"), 0.85)
+        self.assertEqual(dub.similarity("اضغط ڤي", "اضغط V"), 1.0)
+        self.assertEqual(dub.similarity("दबाएँ डब्ल्" + chr(0x200D) + "यू", "दबाएँ W"), 1.0)
+        self.assertEqual(dub.similarity("اضغط " + chr(0x200F) + "سي", "اضغط C"), 1.0)
+        self.assertEqual(dub.similarity("нажми дабл-ю", "нажми W"), 1.0)
+        self.assertLess(dub.similarity("اضغط إف", "اضغط F#"), 0.85)
+        self.assertLess(dub.similarity("اضغط إف#", "اضغط F"), 0.85)
+        self.assertLess(dub.similarity("VPN मॉडल", "VPM model"), 0.85)
         # a run where every word sounds like every other: found a few rows at a time, not all held at once (codex)
         self.assertEqual(dub.loanwords(["кетаб"] * 400, ["ketab"] * 400), (400, 400))
         # a whole passage of loanwords heard in Latin letters: no stack to run out of (codex: 550 words raised)
