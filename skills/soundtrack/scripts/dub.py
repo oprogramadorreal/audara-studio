@@ -487,8 +487,9 @@ def letters(x: str) -> str:
 
 @functools.lru_cache(maxsize=65536)
 def sound(x: str) -> tuple[str, str, tuple[str, ...]]:
-    """A word as alike() hears it: its letters once in Latin letters (anyascii), their consonants, its numbers."""
-    y = anyascii(x)
+    """A word as alike() hears it: its letters once in Latin letters (anyascii), their consonants, its numbers. A symbol
+    isn't said ("Java™" is "Java", not "JavaTM")."""
+    y = anyascii("".join(c for c in x if unicodedata.category(c)[0] != "S"))
     a = letters(y)
     return a, re.sub(r"[aeiou]", "", a), tuple(re.findall(r"\d+", y))
 
@@ -506,30 +507,44 @@ def alike(written: str, heard: str) -> float:
     return difflib.SequenceMatcher(None, ka, kb, autojunk=False).ratio() if ka and kb else 0.0
 
 
-def shared(p: list[str], q: list[str]) -> np.ndarray:
-    """For each of p and each of q, how many letters they have in common, repeats counted: the most SequenceMatcher
-    could match between them."""
-    out = np.zeros((len(p), len(q)), np.int16)
-    for c in set("".join(p)) & set("".join(q)):
-        out += np.minimum(np.array([x.count(c) for x in p], np.int16)[:, None],
-                          np.array([x.count(c) for x in q], np.int16)[None, :])
+def counts(xs: list[str]) -> np.ndarray:
+    """Each string's count of each letter, a to z."""
+    out = np.zeros((len(xs), 26), np.int32)
+    for r, x in enumerate(xs):
+        for c in x:
+            out[r, ord(c) - 97] += 1
     return out
 
 
-def maybe_alike(p: list[str], q: list[str]):
-    """The pairs (index in p, index in q) that may sound alike, alike() 0.75 or more: a bound on it found for all of them
-    at once (its letters in common), so a long run isn't compared pair by pair."""
-    sp, sq = [sound(x) for x in p], [sound(x) for x in q]
-    la, ka = (np.array([len(x[n]) for x in sp], np.int32).reshape(-1, 1) for n in (0, 1))
-    lb, kb = (np.array([len(x[n]) for x in sq], np.int32).reshape(1, -1) for n in (0, 1))
-    step = max(1, 500_000 // max(len(q), 1))
-    for r in range(0, len(p), step):
-        cons = (ka[r:r + step] >= 2) & (kb >= 2)
-        same = np.where(cons, shared([x[1] for x in sp[r:r + step]], [x[1] for x in sq]),
-                        shared([x[0] for x in sp[r:r + step]], [x[0] for x in sq]))
-        size = np.where(cons, ka[r:r + step] + kb, la[r:r + step] + lb)
-        for a, b in zip(*np.nonzero((size > 0) & (8 * same >= 3 * size))):  # (2 * same / size >= 0.75)
-            yield r + int(a), int(b)
+def shared(P: np.ndarray, Q: np.ndarray) -> np.ndarray:
+    """For each row of P and of Q (counts()), the letters they have in common, repeats counted: the most SequenceMatcher
+    could match between them."""
+    out = np.zeros((len(P), len(Q)), np.int32)
+    for c in np.nonzero(P.any(0) & Q.any(0))[0]:
+        out += np.minimum(P[:, c, None], Q[None, :, c])
+    return out
+
+
+def near(q: list[str]):
+    """For runs q, what gives, for runs p, the pairs (index in p, index in q) that may sound alike, alike() 0.75 or more:
+    a bound on it found for all pairs at once, their letters in common, so a long run isn't compared pair by pair."""
+    sq = [sound(x) for x in q]
+    Ql, Qk = counts([x[0] for x in sq]), counts([x[1] for x in sq])
+    lb, kb = Ql.sum(1)[None, :], Qk.sum(1)[None, :]
+
+    def pairs(p: list[str]):
+        sp = [sound(x) for x in p]
+        Pl, Pk = counts([x[0] for x in sp]), counts([x[1] for x in sp])
+        la, ka = Pl.sum(1)[:, None], Pk.sum(1)[:, None]
+        step = max(1, 500_000 // max(len(q), 1))
+        for r in range(0, len(p), step):
+            t = slice(r, r + step)
+            cons = (ka[t] >= 2) & (kb >= 2)  # (the consonants where both have two, as alike() compares them)
+            same = np.where(cons, shared(Pk[t], Qk), shared(Pl[t], Ql))
+            size = np.where(cons, ka[t] + kb, la[t] + lb)
+            for a, b in zip(*np.nonzero((size > 0) & (8 * same >= 3 * size))):  # (2 * same / size >= 0.75)
+                yield r + int(a), int(b)
+    return pairs
 
 
 LETTERS = {"a": "e", "b": "bi", "c": "si", "d": "di", "e": "i", "f": "ef", "g": "ji", "h": "ech", "i": "ai", "j": "je",
@@ -547,54 +562,69 @@ def loanwords(written: list[str], heard: list[str]) -> tuple[int, int]:
     that credits the most, every pairing tried: one heard word for one written word; one for two or three written words,
     or two or three heard words for one written word, only when together they sound more like it than any fewer of them
     ("webpage" for "वेब पेज" and "web page" for "वेबपेज", not "chatbot" for "दो चैट बॉट" or "no computer" for "कंप्यूटर");
-    an acronym for its letters' names, whatever its case ("AI" or "ai" for "ए आई"); a name whose first letter is said by
-    its name, a consonant after it ("iPhone15" for "आई फोन 15", not "compiler" for "सी कंपाइलर"). A number stands for
-    nothing. (written words credited, heard words they took)"""
+    an acronym for its letters' names, whatever its case ("AI" or "ai" for "ए आई", "C" for "सी"); a name whose first letter is said by
+    its name ("iPhone15" for "आई फोन 15", not "compiler" for "सी कंपाइलर"). A number stands for nothing. (written words
+    credited, heard words they took)"""
     W, H = len(written), len(heard)
     if not W or not H:
         return 0, 0
     num = [norm(x).isdigit() for x in heard]
-    ws = [(i, k, " ".join(written[i:i + k])) for k in (1, 2, 3) for i in range(W - k + 1)]
     hs = [(j, m, "".join(heard[j:j + m])) for m in (1, 2, 3) for j in range(H - m + 1) if not any(num[j:j + m])]
-    units = []
-    for side_w, side_h in ((ws, [x for x in hs if x[1] == 1]), ([x for x in ws if x[1] == 1], [x for x in hs if x[1] > 1])):
-        for a, b in maybe_alike([x[2] for x in side_w], [x[2] for x in side_h]):
-            (i, k, w), (j, m, h) = side_w[a], side_h[b]
-            r = alike(w, h)
-            if r >= 0.75 and r > max([alike(" ".join(c), h) for c in fewer(written[i:i + k])]
-                                     + [alike(w, "".join(c)) for c in fewer(heard[j:j + m])], default=0.0):
-                units.append((i, j, k, m))
-    named: dict[str, set[int]] = {}  # (the written words that sound like a letter's name, by letter)
-    for a, b in maybe_alike(written, list(LETTERS.values())):
+    h1, hm = [x for x in hs if x[1] == 1], [x for x in hs if x[1] > 1]
+    to_one, to_many = near([x[2] for x in h1]), near([x[2] for x in hm])
+    named: dict[int, set[str]] = {}  # (the letters whose names each written word sounds like)
+    for a, b in near(list(LETTERS.values()))(written):
         c = list(LETTERS)[b]
         if alike(written[a], LETTERS[c]) >= 0.75:
-            named.setdefault(c, set()).add(a)
+            named.setdefault(a, set()).add(c)
+    initial: dict[str, list[tuple[int, str]]] = {}  # (heard words by their first letter)
     for j, h in enumerate(heard):
         x = norm(h)
-        if not (x[:1].isascii() and x[:1].isalpha()):
-            continue
-        if x.isascii() and x.isalpha() and 2 <= len(x) <= 5:  # (an acronym: each letter by its name)
-            units += [(i, j, len(x), 1) for i in named.get(x[0], ()) if all(i + t in named.get(c, ()) for t, c in enumerate(x))]
-        if len(x) > 2 and x[1] not in "aeiou":  # (a first letter said by its name: a consonant after it, not "co" of "code")
-            for i in named.get(x[0], ()):
-                for k in (1, 2):
-                    rest = written[i + 1:i + 1 + k]
-                    if len(rest) == k and (r := alike(" ".join(rest), x[1:])) >= 0.75 and (
-                            k == 1 or r > max(alike(w, x[1:]) for w in rest)):
-                        units.append((i, j, 1 + k, 1))
+        if x[:1].isascii() and x[:1].isalpha():
+            initial.setdefault(x[0], []).append((j, x))
+    heard_as = lambda w, h: (alike(w, h), difflib.SequenceMatcher(None, sound(w)[0], sound(h)[0], autojunk=False).ratio())
+
+    def units(lo: int, hi: int):
+        """The units that start at written words lo to hi: (written word, heard word, written words, heard words)."""
+        ws = [(i, k, " ".join(written[i:i + k])) for i in range(lo, hi) for k in (1, 2, 3) if i + k <= W]
+        for side_w, side_h, pairs in ((ws, h1, to_one), ([x for x in ws if x[1] == 1], hm, to_many)):
+            for a, b in pairs([x[2] for x in side_w]):
+                (i, k, w), (j, m, h) = side_w[a], side_h[b]
+                r = alike(w, h)
+                if r >= 0.75 and r > max([alike(" ".join(c), h) for c in fewer(written[i:i + k])]
+                                         + [alike(w, "".join(c)) for c in fewer(heard[j:j + m])], default=0.0):
+                    yield i, j, k, m
+        for i in range(lo, hi):
+            for c in named.get(i, ()):
+                for j, x in initial.get(c, ()):
+                    if x.isascii() and x.isalpha() and len(x) <= 5 and i + len(x) <= W and all(
+                            t in named.get(i + n, ()) for n, t in enumerate(x)):  # (an acronym, or a letter, by name)
+                        yield i, j, len(x), 1
+                    # (a first letter said by its name: the written words after it sound more like the rest of the word
+                    # than like all of it, vowels breaking a tie; "iPhone" and "eInk", not "compiler" for "सी कंपाइलर")
+                    for k in (1, 2):
+                        rest = written[i + 1:i + 1 + k]
+                        w = " ".join(rest)
+                        if len(x) > 2 and len(rest) == k and (r := alike(w, x[1:])) >= 0.75 and (
+                                k == 1 or r > max(alike(v, x[1:]) for v in rest)) and heard_as(w, x[1:]) > heard_as(w, x):
+                            yield i, j, 1 + k, 1
+
     # (the table from the end, a row at a time: from (i, j) on, the most credited, then the most heard words taken, as
     # credited << 20 | taken; a skipped heard word is the best further along the row, a skipped written word the row
-    # below)
-    by_row: dict[int, list] = {}
-    for i, j, k, m in units:
-        by_row.setdefault(i, []).append((j, k, m))
+    # below. The units a few rows at a time, so a run where everything sounds alike doesn't hold them all)
     rows = {W: np.zeros(H + 1, np.int64)}
-    for i in range(W - 1, -1, -1):
-        row = rows[i + 1].copy()
-        for j, k, m in by_row.get(i, ()):
-            row[j] = max(row[j], rows[i + k][j + m] + (k << 20) + m)
-        rows[i] = np.maximum.accumulate(row[::-1])[::-1]
-        rows.pop(i + 6, None)  # (a unit takes five written words at most)
+    step = max(1, 50_000 // H)
+    for hi in range(W, 0, -step):
+        lo = max(0, hi - step)
+        by_row: dict[int, list] = {}
+        for i, j, k, m in units(lo, hi):
+            by_row.setdefault(i, []).append((j, k, m))
+        for i in range(hi - 1, lo - 1, -1):
+            row = rows[i + 1].copy()
+            for j, k, m in by_row.get(i, ()):
+                row[j] = max(row[j], rows[i + k][j + m] + (k << 20) + m)
+            rows[i] = np.maximum.accumulate(row[::-1])[::-1]
+            rows.pop(i + 6, None)  # (a unit takes five written words at most)
     v = int(rows[0][0])
     return v >> 20, v & 0xFFFFF
 

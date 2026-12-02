@@ -1058,6 +1058,13 @@ class DubTest(unittest.TestCase):
         self.assertLess(dub.similarity("ई और मेल", "email"), 0.85)
         self.assertEqual(dub.similarity("यह ई मेल है", "यह email है"), 1.0)
         self.assertEqual(dub.similarity("यह आई पैड एयर है", "यह iPadAir है"), 1.0)
+        # the rest of the word heard, not all of it, vowels breaking a tie; a symbol isn't said; a letter by its name
+        self.assertLess(dub.similarity("यह सी क्ला इंट है", "यह client है"), 0.85)  # (codex)
+        self.assertEqual(dub.similarity("यह ई इंक है", "यह eInk है"), 1.0)  # (codex)
+        self.assertEqual(dub.similarity("यह जावा है", "यह Java™ है"), 1.0)  # (codex)
+        self.assertEqual(dub.similarity("यह सी कोड है", "यह C code है"), 1.0)  # (fable)
+        # a run where every word sounds like every other: found a few rows at a time, not all held at once (codex)
+        self.assertEqual(dub.loanwords(["кетаб"] * 400, ["ketab"] * 400), (400, 400))
         # a whole passage of loanwords heard in Latin letters: no stack to run out of (codex: 550 words raised)
         self.assertEqual(dub.similarity(" ".join(["कंप्यूटर", "सॉफ्टवेयर", "गेम", "लेवल", "वीडियो"] * 110),
                                         " ".join(["computer", "software", "game", "level", "video"] * 110)), 1.0)

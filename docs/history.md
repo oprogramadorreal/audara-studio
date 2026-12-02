@@ -6832,6 +6832,16 @@ first letter counts as said by its name only with a consonant after it in the wo
 "email", not "compiler" or "code"), and its rest takes two written words only when better than either alone. All 695
 transcripts of the video score as they did.
 
+Fable would merge that; Codex found four more, all taken. "client" still took "सी क्ला इंट" (C client) whole, the "l"
+after its "c" a consonant, while "eInk" lost its "ई": the rule asked the wrong thing. A first letter now counts as said
+by its name when the written words after it sound more like the rest of the heard word than like all of it, vowels
+breaking a tie ("फोन" is "Phone" more than "iPhone"; "कंपाइलर" is "compiler" more than "ompiler"). A run where every
+word sounds like every other (1,100 spellings of one consonant sequence) held every candidate pair at once, 193 MiB:
+they are found and used a few rows at a time now, 27 MiB, though such a run still takes a minute to compare, which no
+transcript comes near. "Java™" lost to its "TM" (a symbol isn't said now), and the letter counts were int16, wide enough
+only for words under 4,096 consonants (int32). From Fable, taken too: a single letter heard as a letter ("C" for "सी")
+is credited like an acronym of one.
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the
