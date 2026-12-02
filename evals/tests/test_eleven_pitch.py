@@ -504,6 +504,16 @@ class TagsTest(unittest.TestCase):
         names = eleven.names_to_hear(b)
         self.assertTrue(any(x.startswith("sabia") and "sábia" in x for x in names), names)
         self.assertFalse(any("do not stop" in x or "[" in x for x in names), names)
+        # an entry whose first word is also the word before it (codex's third look: "no no more no more")
+        toks, groups = eleven.respell("no no no more.", [entry("no no more", "[calm] no no more")])
+        b = eleven.Block(1, 2, "no no no more.", toks, groups, None)
+        n = len(b.spoken)
+        al = {"characters": list(b.spoken), "character_start_times_seconds": [i * 0.05 for i in range(n)],
+              "character_end_times_seconds": [(i + 1) * 0.05 for i in range(n)]}
+        with tempfile.TemporaryDirectory() as td:
+            wj = Path(td) / "words.json"
+            wj.write_text(json.dumps({"lines": [{"words": eleven.block_words(b, al)}]}), encoding="utf-8")
+            self.assertEqual([key(x) for x in eleven.expected_words(wj, None)], ["no", "no", "no", "more"])
 
 
 if __name__ == "__main__":

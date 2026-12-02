@@ -330,10 +330,12 @@ try {
   mkdirSync(path.join(jv, 'data'), { recursive: true });
   writeFileSync(path.join(jv, 'video.json'), JSON.stringify({ fps: 30, duration: 10, audio: null }));
   writeFileSync(path.join(jv, 'data', 'words.json'), JSON.stringify({ lines: [{ text: '私はAI Codeです。',
-    words: [{ w: '私はAI Codeです。', start: 1, end: 4 }] }] }));
+    words: [{ w: '私はAI Codeです。', start: 1, end: 4 }] }, { text: 'MIT (USA)。', words: [{ w: 'MIT (USA)。', start: 5, end: 6.5 }] },
+    { text: 'a / bです。', words: [{ w: 'a / bです。', start: 8, end: 9.5 }] }] }));
   r = inSub(['srt', '--video', 'jv', '--lang', 'ja']);
   c = r.code === 0 ? cues(path.join(jv, 'youtube', 'subtitles.ja.srt')) : [];
-  expect('srt: a space inside one timed Japanese entry is kept between words in Latin letters', c.some((x) => x.lines.some((l) => l.includes('AI Code'))), r.out + JSON.stringify(c));
+  expect('srt: a space inside one timed Japanese entry is kept between words in Latin letters', c.some((x) => x.lines.some((l) => l.includes('AI Code'))) && c.some((x) => x.lines.some((l) => l.includes('MIT (USA)')))
+    && c.some((x) => x.lines.some((l) => l.includes('a / b'))), r.out + JSON.stringify(c));
   r = inSub(['srt', '--video', 'v', '--lang', 'ko']);
   c = r.code === 0 ? cues(path.join(sv, 'youtube', 'ko', 'subtitles.ko.srt')) : [];
   expect('srt: Korean in lines of 16, its spaces kept', r.code === 0 && c.every((x) => x.lines.every((l) => g(l, 'ko') <= 16)) && c.some((x) => x.lines.some((l) => / /.test(l))), r.out + JSON.stringify(c));

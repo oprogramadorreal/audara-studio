@@ -6638,18 +6638,38 @@ words; the real Hindi and Bengali voice tests pass on loanwords alone, at 100% a
 timed Japanese entry and "ＮＨＫ ＢＳ" were glued (fullwidth letters aren't CJK punctuation); the likely total used the
 narration's model's rate for a language on another model. All taken, with tests.
 
-**Checked.** `test_dub.py` 18 (test_18 new: the pause the word times' gap overlaps beside an interword or a
-comma's pause, word times 0.4 s late, word times ending early, a scoff apart from the words kept, a breath before
-a word timed right, a sound before the first words longer than the video allows, a scoff opening the next line,
-two lines' kept sounds overlapping, a line with no pause kept whole, a rounded window, an empty word list,
-a number in Hindi, repeats in a phrase, a word, a stutter and Chinese, a repeat put on its own
-line with and without times, none for a number in digits or a word the text says twice, loanwords heard and wrong
-words, numbers, extra speech and Turkish letters not, tags before and inside an entry (one repeating a word), two
-speakers refused, a named voice's own settings; tests 15 to 17 now give their takes pauses between words, since a tone with none
-crosses every halfway point), `test_eleven_pitch.py` 15 (tags through eleven.py's own writer and back, and the
-names to hear), `test_youtube.ts` 88 (Chinese lines with "Claude Code", "C++ Builder" and "ＮＨＫ ＢＳ", a space inside
-one timed Japanese entry, a fourth thumbnail, a Short's thumbnails at 1080x1920 and 540x960; the Chinese test
-fails on 0.17.1's youtube.ts, and the last two space tests on the first review's).
+**The third look.** Fable would merge it: on its reruns the branch lost speech on none of 106 real lines (main on
+six), kept the start of 1,227 of 1,232 lines with word times 0.4 s late and raised an issue on the other five (main
+lost a median 0.31 s on 1,230, silently), and over nine whole takes (366 lines) raised one cut issue where main
+dropped 0.28 to 0.57 s of five lines opened by a tag. Codex asked for nine more, Fable noted three of them too: the
+new trimming cut 100 ms of a real English word where the two sounds overlapped by only 14 ms (trimming now stays
+inside the overlap and gives up silence first); a line opening on a short scoff with a longer quiet after it gave
+the scoff to the line before (lines now meet in the first pause after the earlier one's words); speech past a
+meeting point that fell inside an analysis frame was dropped with both edges unchecked (the last part of a frame
+is kept, and every meeting point is checked); a breath 20 ms before a word timed right still moved it, and a word
+timed 10 ms after its onset was moved onto the breath before it (a word time is kept when there is near-silence
+within 80 ms of it); a breath was judged against a quiet sentence's level (now against the louder side); "बारह
+कंप्यूटर" heard as "90 computers" scored 100% (a Latin word no longer credits the number beside it); an entry whose
+first word is also the word before it ("no no more" in "no no no more") was read back wrong (eleven.py now writes a
+tag on the word it goes with, not the whole entry); a voice test heard before the repeat check could unlock the
+rest (it is heard again, free); the likely total mixed receipts from two models (the rate is read per model); and
+"MIT (USA)" became "MIT( USA)" in a Japanese subtitle (an opening bracket goes with the word after it).
+
+**Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
+comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
+timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the
+first words longer than the video allows; a scoff opening the next line, and a short one with a longer quiet after
+it; two lines' kept sounds overlapping, and an overlap of quiet alone; a line with no pause kept whole; a rounded
+window; repeats in a phrase, a word, a stutter and Chinese, each on its own line with and without times, from an
+empty word list too, and none for a number in digits or a word the text says twice; loanwords heard, and wrong
+words, numbers (alone or beside a loanword), extra speech and Turkish letters not; tags before and inside an entry,
+one repeating a word; two speakers refused; a named voice's own settings and rate per model. Tests 15 to 17 now
+give their takes pauses between words, since a tone with none crosses every meeting point, and test_05 refuses a
+voice test heard before the repeat check. `test_eleven_pitch.py` 15: tags through eleven.py's own writer and back,
+an entry starting on the word before it, and the names to hear. `test_youtube.ts` 88: Chinese lines with "Claude
+Code", "C++ Builder" and "ＮＨＫ ＢＳ"; a space inside one timed Japanese entry, "MIT (USA)" and "a / b"; a fourth
+thumbnail; a Short's thumbnails at 1080x1920 and 540x960. The Chinese test fails on 0.17.1's youtube.ts, and the
+fullwidth and Japanese ones on the first review's.
 
 **Not run:** no ElevenLabs request; the placement on a real take (the new pause finder was run on the real English
 take's clipped boundary, not through `place`, whose layout a two-voice dub doesn't have); the task cases.

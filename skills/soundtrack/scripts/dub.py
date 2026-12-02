@@ -344,12 +344,15 @@ def sounds_db(x: np.ndarray, t0: float, t1: float) -> float:
     return float(db.max()) if len(db) else -200.0
 
 
-def pause_between(x: np.ndarray, lo: float, hi: float, gap: tuple[float, float]) -> tuple[float, float] | None:
+def pause_between(x: np.ndarray, lo: float, hi: float, gap: tuple[float, float],
+                  first: bool = False) -> tuple[float, float] | None:
     """The pause two sentences of a line are cut apart in, measured on the sound between lo and hi (seconds): of the
     quiet stretches there (every 10 ms frame SPEAKS_DB or more under the stretch's loud ones, MIN_PAUSE or longer,
     speech on both sides), the one that overlaps the word times' own gap the most, else the nearest to it: the word
-    times are right more often than not, and a comma's pause or a stop consonant is quiet too. (end, start), or None
-    when there is no such stretch: the voice ran the sentences together."""
+    times are right more often than not, and a comma's pause or a stop consonant is quiet too. With `first`, between two
+    lines (two recordings), the first one that reaches past the earlier line's last word time: a line can open on a
+    sound with a longer quiet after it (a scoff, a sigh). (end, start), or None when there is no such stretch: the
+    voice ran the sentences together."""
     a = max(0, int(round(lo * SR)))
     db = frame_db(x, a, max(a, int(round(hi * SR))))
     n, f = len(db), SR // 100
@@ -370,6 +373,9 @@ def pause_between(x: np.ndarray, lo: float, hi: float, gap: tuple[float, float])
     if not runs:
         return None
     g0, g1 = gap
+    after = [r for r in runs if r[1] > g0] if first else []
+    if after:
+        return after[0]
     return max(runs, key=lambda r: min(r[1], g1) - max(r[0], g0))  # (overlap; apart, minus the distance)
 
 
@@ -382,8 +388,9 @@ def sound_edges(x: np.ndarray, lo: float, s0: float, s1: float, hi: float, floor
     cin = lo + on[0] * 0.01 if len(on) else max(lo, s0 - 0.02)
     db = db_at(x, s1, hi) if hi > s1 else np.array([])
     on = np.nonzero(db > floor)[0]
-    cout = min(hi, s1 + (on[-1] + 1) * 0.01) if len(on) else min(hi, s1 + 0.02)
-    return min(cin, s0), max(cout, s1)
+    # (sound in the last whole frame runs on to hi: the part of a frame there is kept with it)
+    cout = (hi if on[-1] == len(db) - 1 else s1 + (on[-1] + 1) * 0.01) if len(on) else min(hi, s1 + 0.02)
+    return min(cin, s0), max(min(cout, hi), s1)
 
 
 # ------------------------------------------------------------------------------------------------ words
@@ -449,9 +456,8 @@ def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
     for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, ew, hw, autojunk=False).get_opcodes():
         if op == "equal":
             got += i2 - i1
-        elif (op == "replace" and all(latin(w) for w in hw[j1:j2]) and not all(w.isdigit() for w in hw[j1:j2])
-              and not all(latin(w) for w in ew[i1:i2])):
-            got += min(i2 - i1, j2 - j1)
+        elif op == "replace" and all(latin(w) for w in hw[j1:j2]) and not all(latin(w) for w in ew[i1:i2]):
+            got += min(i2 - i1, sum(1 for w in hw[j1:j2] if not w.isdigit()))  # (its words, not its numbers)
         extra += max(0, (j2 - j1) - (i2 - i1))
     return max(chars, got / (len(ew) + extra))
 
@@ -689,9 +695,10 @@ class Original:
                 ids.add(str(j["voice_id"]))
         return who, sorted(ids)
 
-    def billed_rate(self, cfg_path: Path | None, voice_id: str) -> tuple[float | None, float | None]:
-        """Credits billed per character for this voice on the original narration, from its request records (the
-        account's own): on average, and the most one request cost (what a reservation holds)."""
+    def billed_rate(self, cfg_path: Path | None, voice_id: str,
+                    model: str | None = None) -> tuple[float | None, float | None]:
+        """Credits billed per character for this voice (on this model, when one is named) on the original narration,
+        from its request records (the account's own): on average, and the most one request cost."""
         if cfg_path is None:
             return None, None
         billed = chars = 0
@@ -699,7 +706,8 @@ class Original:
         for r in list(cfg_path.parent.glob("*.request.json")) + list(cfg_path.parent.glob("takes/*.request.json")):
             j = read_json(r) or {}
             req = j.get("request") or {}
-            if f"/{voice_id}/" not in str(req.get("path", "")):
+            if f"/{voice_id}/" not in str(req.get("path", "")) or (
+                    model is not None and (req.get("body") or {}).get("model_id") != model):
                 continue
             cc = (j.get("response") or {}).get("character_cost")
             text = (req.get("body") or {}).get("text")
@@ -1075,7 +1083,7 @@ def cmd_plan(a) -> dict:
     if not src:
         raise usage("--from <code>: the video's language (its narration's), which the estimate scales from")
     vdur, vsrc = o.video_duration()
-    avg_rate, _ = o.billed_rate(cfg_path, voice_id)
+    avg_rate, _ = o.billed_rate(cfg_path, voice_id, orig_model)
     per_char = char_rate(job) if job and (job.get("voice") or {}).get("id") == voice_id else CREDITS_PER_CHAR_MAX
     orig_chars = o.chars()
     rows = []
@@ -1291,7 +1299,8 @@ def cmd_speak(a) -> dict:
             pilot = read_json(lang.pilot) or {}
             paras = paragraphs(lang.narration_txt)
             b = pilot.get("block")
-            if (not pilot.get("pass") or sha256(Path(v.root / pilot.get("file", "-"))) != pilot.get("file_sha256")
+            if (not pilot.get("pass") or "repeats" not in pilot  # (a test heard before it: hear it again, free)
+                    or sha256(Path(v.root / pilot.get("file", "-"))) != pilot.get("file_sha256")
                     or pilot.get("voice") != job["voice"]["id"] or pilot.get("model") != ls.get("model")
                     or any(block_of(x) == b for x in jobs)
                     or not isinstance(b, int) or not 1 <= b <= len(paras) or pilot.get("text") != paras[b - 1]):
@@ -1735,7 +1744,7 @@ def cmd_place(a) -> dict:
             j += 1
             continue
         a0, a1, b0, b1 = A["words"][0]["start"], A["words"][-1]["end"], B["words"][0]["start"], B["words"][-1]["end"]
-        got = pause_between(y, max(a0, a1 - SNAP), min(b1, b0 + SNAP), (a1, b0))
+        got = pause_between(y, max(a0, a1 - SNAP), min(b1, b0 + SNAP), (a1, b0), first=A["line"] != B["line"])
         if A["line"] != B["line"]:
             # two lines, two blocks of the take: they meet in the middle of the pause between them, not halfway
             # between their word times, which can fall inside a scoff that opens the next line
@@ -1751,18 +1760,19 @@ def cmd_place(a) -> dict:
             del pieces[j + 1]
             continue
         end, start = got
-        # word times are kept where the sound agrees with them: a timed end with quiet after it, a timed start with
-        # quiet before it (a breath before a word isn't its start). Where the voice speaks on past one, the measured
-        # pause says where the earlier sentence ends and the later starts, and the later one's words move with its
-        # start (the take's own word objects: its subtitles too)
-        thr = loud_db(y, max(a0, a1 - SNAP), min(b1, b0 + SNAP)) - SPEAKS_DB
+        # word times are kept where the sound agrees with them: near-silence within 80 ms after a timed end or before
+        # a timed start (so a breath before a word isn't its start, nor the word's own first sound). Where the voice
+        # speaks on past one, the measured pause says where the earlier sentence ends and the later starts, and the
+        # later one's words move with its start (the take's own word objects: its subtitles too)
+        hush = loud_db(y, max(a0, a1 - SNAP), min(b1, b0 + SNAP)) - SOUNDS_DB
+        near_silent = lambda t0, t1: float(db_at(y, t0, t1).min(initial=0.0)) <= hush
         A["hi"] = B["lo"] = (end + start) / 2  # (the two pieces meet in the middle of the pause, not of the word times)
-        if a1 > start or sounds_db(y, a1, a1 + 0.03) > thr:
+        if a1 > start or not near_silent(a1, a1 + 0.08):
             A["words"][-1]["end"] = end
             for w in A["words"]:
                 w["end"] = min(w["end"], end)
                 w["start"] = min(w["start"], w["end"])
-        if b0 < end or sounds_db(y, b0 - 0.03, b0) > thr:
+        if b0 < end or not near_silent(b0 - 0.08, b0):
             d = start - b0
             for w in B["words"]:
                 w["start"], w["end"] = w["start"] + d, w["end"] + d
@@ -1819,9 +1829,11 @@ def cmd_place(a) -> dict:
                           + f", even {int(round((tempo - 1) * 100))}% faster): about "
                           f"{max(1, int(round(need * cps * tempo)))} characters shorter, or anchors that give it room")
         # (speech where a piece meets the next words' half: no pause there, so a word is cut, which no transcript hears)
-        across = lambda t: min(sounds_db(y, t - 0.01, t), sounds_db(y, t, t + 0.01)) - ref
-        out_db = [round(across(lo_lim), 1) if k0 > 0 and cin <= lo_lim + 1e-6 else None,
-                  round(across(hi_lim), 1) if k1 + 1 < len(take_words) and cout >= hi_lim - 1e-6 else None]
+        # (against the louder side: a breath beside a quiet sentence is under the next one's speech)
+        across = lambda t: (min(sounds_db(y, t - 0.01, t), sounds_db(y, t, t + 0.01))
+                            - max(ref, loud_db(y, max(0.0, t - 0.5), t + 0.5)))
+        out_db = [round(across(lo_lim), 1) if k0 > 0 else None,
+                  round(across(hi_lim), 1) if k1 + 1 < len(take_words) else None]
         row["edges_db"] = out_db
         for edge, x_ in zip(("start", "end"), out_db):
             if x_ is not None and x_ > -SPEAKS_DB:
@@ -1852,10 +1864,18 @@ def cmd_place(a) -> dict:
             continue
         q = placed[k - 1]
         q_end = q["start"] + (q["src"][3] - q["src"][1]) / q["tempo"]  # (where the sound around its words ends, placed)
-        if q_end > r["start"] - (s0 - cin) / r["tempo"]:
-            meet = min(max((q["end"] + r["start"]) / 2, q["end"]), r["start"])
-            trim(q, q["src"][0], min(q["src"][3], q["src"][2] + (meet - q["end"]) * q["tempo"]))
-            trim(r, max(cin, s0 - (r["start"] - meet) * r["tempo"]), cout)
+        r_from = r["start"] - (s0 - cin) / r["tempo"]
+        if q_end > r_from:
+            in_q = lambda m: q["src"][2] + (m - q["end"]) * q["tempo"]  # (a time of the output in each piece's take)
+            in_r = lambda m: s0 - (r["start"] - m) * r["tempo"]
+            # the overlap goes to whichever side sounds in it: silence is given up first, and only sound both have
+            # there is split in the middle of the overlap (never into either's words)
+            q_sounds = sounds_db(y, in_q(r_from), q["src"][3]) > loud_db(y, q["src"][1], q["src"][2]) - SOUNDS_DB
+            r_sounds = sounds_db(y, cin, in_r(q_end)) > loud_db(y, s0, s1) - SOUNDS_DB
+            meet = r_from if not q_sounds else q_end if not r_sounds else (r_from + q_end) / 2
+            meet = min(max(meet, q["end"]), r["start"])
+            trim(q, q["src"][0], min(q["src"][3], in_q(meet)))
+            trim(r, max(cin, in_r(meet)), cout)
 
     # the anchors as placed
     for a_ in anchors:

@@ -1629,7 +1629,9 @@ def block_words(b: Block, al: dict) -> list[dict]:
             if midT:  # spoken words with no shown word of their own: the shown word before them carries them
                 host = words[D[p - 1]] if p else words[D[len(D) - q]]
                 host["start"], host["end"] = min(host["start"], midT[0][0]), max(host["end"], midT[-1][1])
-                host["spoken"] = g.say
+                # (it says them with its own word, not the whole entry: a check reading the words back says each once)
+                mid = list(g.spoken[p:len(g.spoken) - q])
+                host["spoken"] = " ".join([g.spoken[p - 1]] + mid if p else mid + [g.spoken[len(g.spoken) - q]])
             continue
         if len(midD) == len(midT):
             for d, tm, s in zip(midD, midT, midS):

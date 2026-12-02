@@ -1159,16 +1159,23 @@ function toks(words: { w: string; start: number; end: number }[], lang: string, 
   return out;
 }
 
-/** Word segments with their punctuation kept on the word before (a line never starts with 、 or 。), each saying
- *  whether the text had a space before it. */
+/** Word segments with their punctuation kept on the word before (a line never starts with 、 or 。) or, for an
+ *  opening bracket or quote, on the word after, each saying whether the text had a space before it: a space stays
+ *  on the side it was on ("MIT (USA)", "a / b"). */
 function glue(parts: string[]): { text: string; space: boolean }[] {
   const out: { text: string; space: boolean }[] = [];
-  let space = false;
+  let space = false, open = '', openSpace = false;
   for (const p of parts) {
-    if (out.length && /^[\p{P}\s]+$/u.test(p)) { out[out.length - 1].text += p.trim(); space ||= /\s/.test(p); }
-    else if (p.trim()) { out.push({ text: p.trim(), space }); space = false; }
-    else space = true;
+    const t = p.trim();
+    if (!t) { space = true; continue; }
+    const punct = /^[\p{P}\s]+$/u.test(p);
+    if (punct && /^[\p{Ps}\p{Pi}]/u.test(t)) { if (!open) openSpace = space; open += t; space = false; continue; }
+    if (punct && out.length && !space && !open) { out[out.length - 1].text += t; continue; }
+    out.push({ text: open + t, space: open ? openSpace : space });
+    open = '';
+    space = false;
   }
+  if (open) out.push({ text: open, space: openSpace });
   return out;
 }
 
