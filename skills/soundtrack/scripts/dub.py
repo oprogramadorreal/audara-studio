@@ -52,6 +52,7 @@ import datetime as dt
 import difflib
 import functools
 import hashlib
+import itertools
 import json
 import math
 import os
@@ -514,36 +515,45 @@ def loanwords(written: list[str], heard: list[str]) -> tuple[int, int]:
     A number stands for nothing. (written words credited, heard words they took)"""
     W, H = len(written), len(heard)
 
+    def fewer(ws: list[str]):  # (each smaller choice of these words, in order: "वेब पेज" out of "वेब या पेज")
+        return (list(c) for n in range(1, len(ws)) for c in itertools.combinations(ws, n))
+
     def units(i: int, j: int):
         h = heard[j]
         if norm(h).isdigit():
             return
-        for k in (1, 2, 3):  # (written words for one heard word: together better than any smaller run of them)
+        for k in (1, 2, 3):  # (written words for one heard word: together better than any fewer of them)
             if i + k > W:
                 break
             r = alike(" ".join(written[i:i + k]), h)
-            if r >= 0.75 and (k == 1 or r > max(alike(" ".join(written[a_:b_]), h) for a_ in range(i, i + k)
-                                                 for b_ in range(a_ + 1, i + k + 1) if b_ - a_ < k)):
+            if r >= 0.75 and (k == 1 or r > max(alike(" ".join(c), h) for c in fewer(written[i:i + k]))):
                 yield k, 1
         name = norm(h).lower()
         if name.isascii() and name.isalpha() and 2 <= len(name) <= 5 and i + len(name) <= W and all(
                 alike(written[i + t], LETTERS[c]) >= 0.75 for t, c in enumerate(name)):
             yield len(name), 1
-        for m in (2, 3):  # (heard words for one written word: together better than any smaller run of them)
+        # (a name whose first letter is said by its name: "आई फोन 15" for "iPhone15", "आई पैड" for "iPad")
+        first = norm(h)[:1].lower()
+        if first.isascii() and first.isalpha() and len(norm(h)) > 2 and alike(written[i], LETTERS[first]) >= 0.75:
+            for k in (1, 2):
+                if i + 1 + k <= W and sounds_alike(" ".join(written[i + 1:i + 1 + k]), h[1:]):
+                    yield 1 + k, 1
+                    break
+        for m in (2, 3):  # (heard words for one written word: together better than any fewer of them)
             if j + m > H or any(norm(x).isdigit() for x in heard[j:j + m]):
                 break
             r = alike(written[i], "".join(heard[j:j + m]))
-            if r >= 0.75 and r > max(alike(written[i], "".join(heard[a_:b_]))
-                                     for a_ in range(j, j + m) for b_ in range(a_ + 1, j + m + 1) if b_ - a_ < m):
+            if r >= 0.75 and r > max(alike(written[i], "".join(c)) for c in fewer(heard[j:j + m])):
                 yield 1, m
 
-    # (from the end, a table: a long run can't run out of stack; units only near the diagonal, where an in-order
-    # alignment of two runs of these lengths can be)
+    # (from the end, a table: a long run can't run out of stack; every pairing for runs of a sensible size, and for a
+    # long one, a whole track in the wrong language, only those within 24 words of the diagonal)
     best = [[(0, 0)] * (H + 1) for _ in range(W + 1)]
+    whole = W * H <= 40000
     for i in range(W - 1, -1, -1):
         for j in range(H - 1, -1, -1):
             out = max(best[i + 1][j], best[i][j + 1])
-            if abs(j - i * H / max(W, 1)) <= 12:
+            if whole or abs(j - i * H / max(W, 1)) <= 24:
                 for k, m in units(i, j):
                     c, u = best[i + k][j + m]
                     out = max(out, (c + k, u + m))

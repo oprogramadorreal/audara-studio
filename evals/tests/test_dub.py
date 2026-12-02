@@ -1037,6 +1037,14 @@ class DubTest(unittest.TestCase):
         self.assertLess(dub.similarity("वे दो चैट बॉट हैं", "वे chatbot हैं"), 0.85)
         self.assertLess(dub.similarity("यह वेबपेज है", "यह web page two है"), 0.85)
         self.assertEqual(dub.similarity("यह वेब पेज है", "यह webpage है"), 1.0)  # (two written as one heard: fable)
+        # a word between two isn't taken in ("web or page"); a name's first letter said by its name ("आई फोन 15" for
+        # "iPhone15"); acronyms then compounds kept in step however far apart their lengths take them (codex)
+        self.assertLess(dub.similarity("यह वेब या पेज है", "यह webpage है"), 0.85)
+        self.assertLess(dub.similarity("यह वेबपेज है", "यह web or page है"), 0.85)
+        self.assertEqual(dub.similarity("यह आई फोन 15 है", "यह iPhone15 है"), 1.0)
+        self.assertLess(dub.similarity("यह आई फोन 15 है", "यह iPhone16 है"), 0.85)
+        self.assertEqual(dub.similarity(" ".join(["ए आई"] * 12 + ["वेबपेज"] * 12),
+                                        " ".join(["AI"] * 12 + ["web page"] * 12)), 1.0)
         # a whole passage of loanwords heard in Latin letters: no stack to run out of (codex: 550 words raised)
         self.assertEqual(dub.similarity(" ".join(["कंप्यूटर", "सॉफ्टवेयर", "गेम", "लेवल", "वीडियो"] * 110),
                                         " ".join(["computer", "software", "game", "level", "video"] * 110)), 1.0)

@@ -6810,6 +6810,15 @@ that "वेब पेज" heard as "webpage" got half. A run of words now stand
 they sound more like it than any smaller run of them does, on both sides alike, and a side whose 90th percentile sits
 at silence is measured by its sounding frames.
 
+Fable would merge that. Codex found three more, of lower weight, all taken: twelve acronyms said letter by letter then
+twelve compounds heard as two words drifted past the 12-word band and scored 82% (every pairing is now tried for runs up
+to 40,000 cells, 200 words by 200, and a band of 24 beyond); "वेब या पेज" (web or page) passed as "webpage" because only
+neighbouring words were tried as fewer (every smaller choice of a three-word run is now, the middle one left out
+included); and "आई फोन 15" for "iPhone15" lost its "आई" (a name whose first letter is said by its name now matches). Two
+follow-ups from Fable: a loanword of one consonant ("न्यू" for "New", "ओके" for "Okay") still isn't credited, a small
+cost; and in a run longer than 200 words, 40 words added or left out in the middle score lower than an in-order match
+would, which errs toward flagging a take that bad.
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the
