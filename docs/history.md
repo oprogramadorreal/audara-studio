@@ -6673,6 +6673,36 @@ spoken is per word, `spokenPerWord`, and the checkers read such a file word by w
 and standin.py still write, keeps its reading); « Bonjour » and 오징어 게임 lost a space in subtitles (an opening
 mark with a space after it stays apart, and Korean keeps its spaces).
 
+**The fifth look.** Fable would merge it, with follow-ups. Codex would hold it for one thing, each recording's sound
+kept to its own line: eleven.py's edge snapping had pulled a line's first word time 0.8 s back into the recording
+before it, so a chuckle ending that recording played twice, once with each line, and a line the video cuts could
+leave its opening scoff on the line before. A word time outside its own line's recording is now moved inside it,
+and each piece's sound stays inside its own recording. A transcript of a take whose words an older eleven.py wrote
+can read a respelling as said twice: hear says to rebuild the words first (free) before buying a block.
+
+**The same video's next correction.** The director listened again: "at around 2:44, the audio is like a whisper
+when we say 'that changed you' ... It sounds like is another character speaking", and the character's name came
+out a shorter English name in places. The line had kept the Portuguese reading's [softly, with weight]: on three
+words it came out a whisper in most languages, the session measured about half as voiced as the speaker's lines
+around it (the original was close to its neighbours), and 1 to 6 semitones lower. The name lost its last vowel where
+a sigh and [quietly] led into it, in English and all three times in Bengali, and was said otherwise in Italian. The
+session probed a few directions per language, two seeds each, kept the take closest to the speaker's own lines
+around it (voicing and pitch, its own measuring script), rejected one direction that turned the line into a
+question in Spanish, and re-transcribed the names: 2,999 credits. Its measuring script is the project's; the skill
+gains two lines: references/dub.md says the original's delivery tags are a start, not a copy, that a quiet tag on a
+short line and a sigh before a name are where it went wrong, and to read the transcript's differences for names;
+elevenlabs.md says the same of a quiet tag on a short line in any narration. Mixing four languages at once ran out
+of memory on that machine; step 5 says one at a time.
+
+**Follow-ups, from the fifth look.** Measuring a pause against the quieter sentence keeps two more real sentence
+pairs together (the audio whole, the second sentence not placed at its own start) and lets a breath become a moved
+sentence's start (0.25 s late, inside the tool's own 0.4 s bound); a moved sentence's end moves with its start, so
+in a tight slot its last 0.11 s can be trimmed (an issue is raised); an entry whose spoken words share no shown
+word ("5.5 GB" said "cinco ponto cinco gigabytes") is still read with its last shown word too, as main read it; a
+take without spans and a gap under 0.25 s can give a sigh opening a line to the line before; word times far off
+the sound pass without a warning that they disagree. Each makes a sentence a little late, keeps two together or
+adds a line to a check; main drops speech silently in the same runs.
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the

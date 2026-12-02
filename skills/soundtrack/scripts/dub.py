@@ -1513,6 +1513,10 @@ def cmd_hear(a) -> dict:
         say("  Under 85%: words may be missing, repeated or cut. Find the block (its time above), make it again on a "
             "new seed (speak --block N --takes 2) or shorten it, place, and hear again.")
     say_repeats(reps)
+    if reps and not (read_json(lang.take_words) or {}).get("spokenPerWord"):
+        say("  This take's words were written by an older eleven.py, which can read a respelling as said twice: run "
+            f"speak --video {v.name} --lang {lang.code} first (free: it rebuilds them from the blocks already made), "
+            "place, and hear again before making any block again.")
     return res
 
 
@@ -1661,6 +1665,14 @@ def cmd_place(a) -> dict:
     if len(D) != len(o.lines):
         raise usage(f"the {lang_name(lang.code)} narration has {len(D)} paragraphs and the original {len(o.lines)} "
                     "lines: one paragraph per line, in order")
+    # a word time outside its own line's recording (eleven.py's edge snapping can pull a line's first word back into the
+    # recording before it) is moved inside it, so no piece takes another line's sound (codex: a chuckle played twice)
+    for dl in D:
+        sp = dl.get("span")
+        if sp:
+            for w in dl["words"]:
+                w["start"] = min(max(w["start"], sp[0]), sp[1])
+                w["end"] = min(max(w["end"], w["start"]), sp[1])
     inputs = placement_inputs(o, lang)
     stale = take_stale(lang)
     if stale:
@@ -1813,6 +1825,9 @@ def cmd_place(a) -> dict:
         ref = loud_db(y, s0, s1)
         lo_lim = min(s0, p.get("lo", (prev_end + s0) / 2)) if k0 > 0 else 0.0
         hi_lim = max(s1, p.get("hi", (s1 + next_start) / 2)) if k1 + 1 < len(take_words) else len(y) / SR
+        sp = D[p["line"]].get("span")
+        if sp:  # (its own recording: whatever lies outside it is another line's, kept or left out with it)
+            lo_lim, hi_lim = max(lo_lim, sp[0]), min(hi_lim, sp[1])
         cin, cout = sound_edges(y, lo_lim, s0, s1, hi_lim, ref - SOUNDS_DB)
         nxt = pieces[j + 1] if j + 1 < len(pieces) else None
         same_line = nxt is not None and nxt["line"] == p["line"]

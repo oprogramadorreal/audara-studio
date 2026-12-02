@@ -221,7 +221,9 @@ ElevenLabs"), and `tts` is built around them.
 - **Listen to the names before approving a file**: people, products, foreign words.
 - Keep stage directions out of the text: the voice reads them aloud. Audio tags such as
   `[whispers]` exist only on v3 and v4, and go on the say map's spoken side (`Calma.`, a tab,
-  `[low, calm] Calma.`), so the shown words stay as written. A tag sets the register of all it opens:
+  `[low, calm] Calma.`), so the shown words stay as written. A quiet tag ([softly], [quietly]) on a line of a
+  few words can come out a whisper, another voice to the listener, and swallow a name's last sound. A tag sets
+  the register of all it opens:
   to stress one word, tag the parts apart or keep the take that says it right. On v4 a request made
   again doesn't repeat a take: keep the one the director heard (`--takes`, then `--pick`).
 - Pace: pdoom-video's approved narration ran 159-181 words per minute, with the rhythm coming from

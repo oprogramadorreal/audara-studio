@@ -87,7 +87,8 @@ for something else (art, music), anything in YouTube Studio.
 ## A language, step by step
 
 1. `say.tsv` in `dub/<code>/` for the voice (numbers, names, acronyms as that language says them; the
-   original's map shows what needed it).
+   original's map shows what needed it). Its delivery tags are a start, not a copy: a tag that worked in the
+   original can change the voice in another language (Lessons).
 2. `dub.py speak --video <video> --lang <code> --test N`: the voice test on the hardest paragraph (most
    numbers and names, the tightest place), not the first; then `dub.py hear --video <video> --lang <code>
    --test N` transcribes the take of that paragraph as it reads now, letting the transcriber detect the
@@ -108,14 +109,17 @@ for something else (art, music), anything in YouTube Studio.
    matched to the original line's level. Words the picture follows go in
    `dub/<code>/anchors.tsv` (`line<TAB>original words<TAB>translated words`, `#2` for a later occurrence):
    the translated word lands within 0.3 s of the original's, the sentence cut in the pause before it.
-5. `dub.py mix --video <video> --lang <code>`: `youtube/<code>/mix.wav`. It lists the lines where the voice
+5. `dub.py mix --video <video> --lang <code>`, one language at a time (four mixes of a 6-minute video at once
+   ran out of memory): `youtube/<code>/mix.wav`. It lists the lines where the voice
    sits closer to the music or effects than the same line in the video's mix, with the lift that restores
    the original's margin.
 6. `dub.py hear --video <video> --lang <code>`: the placed voice transcribed and compared with its text;
    under 85% means missing, repeated or cut words to find. Line by line it also finds words heard twice (a
    phrase, a word, a stutter), which keep the track from ready: three words twice in six minutes is still
    99%. A short line read with a tag from `say.tsv` is the usual one: make its block again without the tag.
-   A clipped word reads as whole in a transcript; the cut check in step 4 is what finds it.
+   A clipped word reads as whole in a transcript; the cut check in step 4 is what finds it. Read the
+   differences for names too: a character's name heard otherwise (its last vowel gone) is the voice's, not the
+   transcriber's spelling.
 7. youtube-package's `srt --lang <code>` again, now timed on the dubbed voice.
 8. After the last language: `dub.py verify --video <video>` (all of them together).
 
@@ -174,3 +178,10 @@ From two dialogues, two voices each, dubbed into 15 languages by project tools (
   slowly]) was said twice in most languages, and a one-word line ("Tá bom.") in one; without the tag, once.
 - A tag that makes a sound (a scoff) has no letters for the word times, so they drift after it: cut in the
   pause measured on the sound.
+- A quiet tag carried to a short line changed the voice: "That changed you." read [softly, with weight] came out
+  a whisper in most languages, "like another character" to the director, about half as voiced as the speaker's
+  lines around it where the original was close to them; and a sigh with [quietly] before a name swallowed its
+  last vowel (in English, and all three times in Bengali). Each was made again with another direction
+  or none, chosen per language (one that fixed a language could turn the line into a question in another), and
+  the take kept was the one closest to the speaker's own lines around it, by its pitch (eleven.py's takes report)
+  and by ear.

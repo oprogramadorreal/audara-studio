@@ -917,6 +917,19 @@ class DubTest(unittest.TestCase):
         self.assertEqual(rec["issues"], [], rec)
         self.assertLessEqual(rec["pieces"][0]["src"][3], 1.2, rec)
         self.assertLessEqual(rec["pieces"][1]["src"][0], 1.2, rec)
+        # a chuckle ending the first recording, and the second line's first word time pulled back into it: each line
+        # keeps to its own recording, so the chuckle plays once, with its line (codex's fifth look: it played twice)
+        sf.write(str(d / "audio" / "narration.wav"), sound([(0.5, 1.0), (1.2, 1.45), (2.56, 3.3)], 4.5), sr)
+        put(d / "data" / "words.json", {"spokenPerWord": True, "lines": [
+            {"text": "Software engineering.", "span": [0.45, 1.6], "words": [{"w": "Software", "start": 0.5, "end": 0.7},
+                                                                           {"w": "engineering.", "start": 0.75, "end": 1.0}]},
+            {"text": "What a joke.", "span": [2.5, 3.4], "words": [{"w": "What", "start": 1.78, "end": 2.7},
+                                                                 {"w": "a", "start": 2.75, "end": 2.8},
+                                                                 {"w": "joke.", "start": 2.85, "end": 3.3}]}]})
+        rec = dub.cmd_place(argparse.Namespace(video="v", lang="en", force=False))
+        self.assertGreaterEqual(rec["pieces"][0]["src"][3], 1.44, rec)  # the chuckle with its own line
+        self.assertGreaterEqual(rec["pieces"][1]["src"][0], 2.5, rec)  # and not again with the next
+        self.assertEqual(rec["issues"], [], rec)
         # words said twice, line by line: a phrase, one word, a stutter, Chinese; the line they were heard in; not a
         # number or a name heard another way, nor a word the text says twice
         lines = [(0, "Agora eu consigo fazer tudo."), (1, "Hmm, hold on."), (2, "Ok.")]
