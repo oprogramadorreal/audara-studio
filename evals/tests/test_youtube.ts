@@ -300,7 +300,7 @@ try {
     ar: 'تبدأ رحلتنا من هنا، على ارتفاع مئة كيلومتر فوق سطح الأرض. هذه هي حافة الفضاء.\n\nالألوان مأخوذة من صور حقيقية التقطتها أقمار صناعية كثيرة على مدى سنوات طويلة. والغيوم حقيقية أيضًا.',
     hi: 'हमारी यात्रा यहीं से शुरू होती है, पृथ्वी की सतह से सौ किलोमीटर ऊपर। यह अंतरिक्ष का किनारा है।\n\nरंग कई सालों में कई उपग्रहों की ली गई असली सैटेलाइट तस्वीरों से आते हैं। बादल भी असली हैं।',
   };
-  tr['zh-Hans'] = '我们的旅程用 Claude Code 和 C++ Builder 从这里开始，在地表上空一百公里。 这里是太空的边缘。\n\n颜色来自许多卫星多年拍摄的真实卫星照片。 云也是真的。';
+  tr['zh-Hans'] = '我们的旅程用 Claude Code 和 C++ Builder 从这里开始，在 ＮＨＫ ＢＳ 上空一百公里。 这里是太空的边缘。\n\n颜色来自许多卫星多年拍摄的真实卫星照片。 云也是真的。';
   for (const [code, text] of Object.entries(tr)) {
     mkdirSync(path.join(sv, 'youtube', code), { recursive: true });
     writeFileSync(path.join(sv, 'youtube', code, 'narration.txt'), text + '\n');
@@ -322,8 +322,18 @@ try {
   r = inSub(['srt', '--video', 'v', '--lang', 'zh-Hans']);
   c = r.code === 0 ? cues(path.join(sv, 'youtube', 'zh-Hans', 'subtitles.zh-Hans.srt')) : [];
   expect('srt: Chinese in lines of 16, a space the text has kept only between words in another script ("Claude Code", "C++ Builder")', r.code === 0
-    && c.every((x) => x.lines.every((l) => g(l, 'zh') <= 16 && !/ClaudeCode|C\+\+Builder/.test(l) && !/[\u3000-\u303f\uff00-\uffef\p{Script=Han}] | [\u3000-\u303f\uff00-\uffef\p{Script=Han}]/u.test(l)))
+    && c.every((x) => x.lines.every((l) => g(l, 'zh') <= 16 && !/ClaudeCode|C\+\+Builder/.test(l) && !/[\u3000-\u303f\p{Script=Han}] | [\u3000-\u303f\p{Script=Han}]/u.test(l)))
     && c.some((x) => /Claude\s+Code/.test(x.lines.join(' '))) && c.some((x) => /C\+\+\s+Builder/.test(x.lines.join(' '))), r.out + JSON.stringify(c));
+  expect('srt: fullwidth Latin letters keep the space the text has between them ("ＮＨＫ ＢＳ")', c.some((x) => /ＮＨＫ ＢＳ/.test(x.lines.join(''))), JSON.stringify(c));
+  // a Japanese narration whose one timed entry holds a space between words in Latin letters (codex's review)
+  const jv = path.join(sub, 'videos', 'jv');
+  mkdirSync(path.join(jv, 'data'), { recursive: true });
+  writeFileSync(path.join(jv, 'video.json'), JSON.stringify({ fps: 30, duration: 10, audio: null }));
+  writeFileSync(path.join(jv, 'data', 'words.json'), JSON.stringify({ lines: [{ text: '私はAI Codeです。',
+    words: [{ w: '私はAI Codeです。', start: 1, end: 4 }] }] }));
+  r = inSub(['srt', '--video', 'jv', '--lang', 'ja']);
+  c = r.code === 0 ? cues(path.join(jv, 'youtube', 'subtitles.ja.srt')) : [];
+  expect('srt: a space inside one timed Japanese entry is kept between words in Latin letters', c.some((x) => x.lines.some((l) => l.includes('AI Code'))), r.out + JSON.stringify(c));
   r = inSub(['srt', '--video', 'v', '--lang', 'ko']);
   c = r.code === 0 ? cues(path.join(sv, 'youtube', 'ko', 'subtitles.ko.srt')) : [];
   expect('srt: Korean in lines of 16, its spaces kept', r.code === 0 && c.every((x) => x.lines.every((l) => g(l, 'ko') <= 16)) && c.some((x) => x.lines.some((l) => / /.test(l))), r.out + JSON.stringify(c));

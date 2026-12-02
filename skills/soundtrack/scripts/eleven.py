@@ -3414,8 +3414,9 @@ def expected_words(path: Path, w: Where) -> list[str]:
                 # first, or on the one before a tag inside it): its words already said before that one, and the
                 # shown words after it, aren't expected twice
                 if ws[k - 1].get("spoken") and own in keys:
-                    i = keys.index(own)
-                    if i and [say_key(x) for x in out[-i:]] == keys[:i]:
+                    i = next((i for i in range(len(keys) - 1, -1, -1) if keys[i] == own
+                              and (i == 0 or [say_key(x) for x in out[-i:]] == keys[:i])), 0)
+                    if i:
                         said, keys = said[i:], keys[i:]
                     rest = keys[1:]
                     while rest and k < len(ws) and say_key(str(ws[k].get("w", ""))) == rest[0]:

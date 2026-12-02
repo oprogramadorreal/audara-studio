@@ -818,12 +818,59 @@ class DubTest(unittest.TestCase):
         self.assertGreaterEqual(rec["pieces"][0]["src"][3], 2.0)
         self.assertLessEqual(rec["pieces"][1]["src"][0], 2.4)
         self.assertEqual(rec["issues"], [], rec)
+        # a breath before a word timed right: the word stays on its time and the breath isn't cut in two (codex)
+        rec = place([(0.8, 1.2), (1.3, 1.6), (1.73, 2.6)], [(0.8, 1.0), (1.05, 1.2), (1.73, 2.2), (2.25, 2.6)])
+        placed = json.loads((d / "data" / "words-placed.json").read_text(encoding="utf-8"))["lines"][0]["words"]
+        self.assertAlmostEqual(next(w for w in placed if w["w"] == "Computer")["start"], 3.0, delta=0.02)
+        self.assertEqual(rec["issues"], [], rec)
+        # a sound before the first words longer than the video leaves before them: trimmed, and an open issue
+        rec = place([(0.0, 2.0), (2.4, 3.6)], [(1.2, 1.7), (1.75, 2.0), (2.4, 3.0), (3.05, 3.6)])
+        self.assertGreaterEqual(rec["pieces"][0]["src"][0], 0.19, rec)
+        self.assertTrue(any("doesn't fit its place" in i for i in rec["issues"]), rec["issues"])
         # no pause between the sentences: placed whole, from the line's start, with a note
         rec = place([(0.4, 3.6)], [(1.2, 1.7), (1.75, 2.4), (2.8, 3.3), (3.45, 4.0)])
         self.assertEqual([p["text"] for p in rec["pieces"]], [en], rec)
         self.assertTrue(any("doesn't pause" in n_ for n_ in rec["notes"]), rec["notes"])
         self.assertEqual(rec["issues"], [], rec)
 
+        # two lines, the second opening on a scoff after 0.4 s of silence: halfway between their word times falls in
+        # the scoff, but they meet in the pause, so the scoff opens the second piece whole (fable's second review)
+        put(v / "data" / "words.json", {"lines": [
+            {"text": "Engenharia de software.", "words": [{"w": "Engenharia", "start": 1.0, "end": 1.5},
+                                                         {"w": "de", "start": 1.55, "end": 1.65},
+                                                         {"w": "software.", "start": 1.7, "end": 2.2}]},
+            {"text": "Que piada.", "words": [{"w": "Que", "start": 3.0, "end": 3.3}, {"w": "piada.", "start": 3.35, "end": 3.8}]}]})
+        (v / "youtube" / "en" / "narration.txt").write_text("Software engineering.\n\nWhat a joke.\n", encoding="utf-8")
+        sf.write(str(d / "audio" / "narration.wav"), sound([(0.8, 2.0), (2.4, 2.9), (2.9, 3.8)], 4.5), sr)
+        put(d / "data" / "words.json", {"lines": [
+            {"text": "Software engineering.", "words": [{"w": "Software", "start": 0.8, "end": 1.4},
+                                                       {"w": "engineering.", "start": 1.45, "end": 2.0}]},
+            {"text": "What a joke.", "words": [{"w": "What", "start": 3.0, "end": 3.2}, {"w": "a", "start": 3.25, "end": 3.3},
+                                               {"w": "joke.", "start": 3.35, "end": 3.8}]}]})
+        rec = dub.cmd_place(argparse.Namespace(video="v", lang="en", force=False))
+        self.assertEqual(rec["issues"], [], rec)
+        self.assertLessEqual(rec["pieces"][1]["src"][0], 2.4, rec)  # the scoff, all of it, before "What"
+        self.assertLessEqual(rec["pieces"][0]["src"][3], 2.4, rec)
+        # the same two lines 0.4 s apart in the original, the first's voice running 0.5 s past its timed words and the
+        # second's breath 0.3 s before its own: they would overlap, so they meet halfway between their words, and the
+        # speech that cuts off is an open issue (codex's second review: 400 ms overlapped, no issue)
+        put(v / "data" / "words.json", {"lines": [
+            {"text": "Engenharia de software.", "words": [{"w": "Engenharia", "start": 1.0, "end": 1.2},
+                                                         {"w": "de", "start": 1.25, "end": 1.3},
+                                                         {"w": "software.", "start": 1.35, "end": 1.5}]},
+            {"text": "Que piada.", "words": [{"w": "Que", "start": 1.9, "end": 2.1}, {"w": "piada.", "start": 2.15, "end": 2.4}]}]})
+        sf.write(str(d / "audio" / "narration.wav"), sound([(0.5, 1.5), (2.0, 2.8)], 4.5), sr)
+        put(d / "data" / "words.json", {"lines": [
+            {"text": "Software engineering.", "words": [{"w": "Software", "start": 0.5, "end": 0.7},
+                                                       {"w": "engineering.", "start": 0.75, "end": 1.0}]},
+            {"text": "What a joke.", "words": [{"w": "What", "start": 2.3, "end": 2.45}, {"w": "a", "start": 2.5, "end": 2.55},
+                                               {"w": "joke.", "start": 2.6, "end": 2.8}]}]})
+        rec = dub.cmd_place(argparse.Namespace(video="v", lang="en", force=False))
+        p0, p1 = rec["pieces"]
+        end0 = p0["start"] + (p0["src"][3] - p0["src"][1]) / p0["tempo"]
+        start1 = p1["start"] - (p1["src"][1] - p1["src"][0]) / p1["tempo"]
+        self.assertLessEqual(end0, start1 + 1e-3, rec)
+        self.assertTrue(any("doesn't fit its place" in i for i in rec["issues"]), rec["issues"])
         # words said twice, line by line: a phrase, one word, a stutter, Chinese; the line they were heard in; not a
         # number or a name heard another way, nor a word the text says twice
         lines = [(0, "Agora eu consigo fazer tudo."), (1, "Hmm, hold on."), (2, "Ok.")]
@@ -841,10 +888,10 @@ class DubTest(unittest.TestCase):
         self.assertEqual(dub.repeats([(0, "嗯，等一下。")], [("嗯，等一下。嗯，等一下。", 1.0)], True)[0]["line"], 1)
         self.assertEqual(dub.repeats([(0, "好。")], [("好好。", 1.0)], True)[0]["heard"], "好")
         self.assertEqual(dub.repeats([(0, "嗯，等一下。")], [("嗯，等一下。", 1.0)], True), [])
-        # loanwords in Latin letters, and numbers in digits, heard in a text in another script; a wrong word, a wrong
-        # number, extra speech or Turkish letters are not
+        # loanwords in Latin letters heard in a text in another script; a wrong word, a number in digits (nothing here
+        # reads it), extra speech or Turkish letters are not
         self.assertEqual(dub.similarity("यह कंप्यूटर है", "यह computer है"), 1.0)
-        self.assertEqual(dub.similarity("আমার বয়স বারো", "আমার বয়স 12"), 1.0)
+        self.assertEqual(dub.similarity("আমার কম্পিউটার নতুন", "আমার computer নতুন"), 1.0)
         self.assertLess(dub.similarity("यह कंप्यूटर है", "यह किताब है"), 0.85)
         self.assertLess(dub.similarity("There are twelve apples", "There are 90 apples"), 0.85)
         self.assertLess(dub.similarity("yes we can do it", "yes 1 2 3 4"), 0.85)
@@ -856,6 +903,15 @@ class DubTest(unittest.TestCase):
         self.assertEqual(dub.said(ws), "Agora eu consigo túdo")  # (eleven.py's own check: test_eleven_pitch.py)
         ws = [{"w": "do"}, {"w": "not", "spoken": "do not [whispers] stop"}, {"w": "stop"}]
         self.assertEqual(dub.said(ws), "do not stop")
+        ws = [{"w": "I"}, {"w": "know"}, {"w": "I", "spoken": "I know I [whispers] do"}, {"w": "do"}]
+        self.assertEqual(dub.said(ws), "I know I do")
+        # a number in digits for a word in another script isn't credited: nothing here reads it
+        self.assertLess(dub.similarity("मेरी उम्र बारह साल है", "मेरी उम्र 90 साल है"), 0.85)
+        # a transcript whose word list is empty is still checked, from its text
+        (root / "out").mkdir(exist_ok=True)
+        put(root / "out" / "empty.json", {"text": "go go", "words": []})
+        hw = dub.heard_words(dub.Video("v"), {"cache": "out/empty.json", "transcript": "go go"})
+        self.assertEqual(dub.repeats([(0, "go")], hw, False)[0]["heard"], "go")
 
         # two speakers: plan refuses before pricing every line in one voice
         doc = json.loads((v / "data" / "words.json").read_text(encoding="utf-8"))

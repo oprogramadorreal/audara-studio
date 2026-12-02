@@ -649,9 +649,11 @@ How a track is made, and why:
   pause measured on the sound within 0.6 s of the word times: the one their own gap overlaps, else the nearest,
   since the word times are right more often than not and a comma's pause or a stop consonant is quiet too (the
   quietest one, tried first, cut real narrations worse than before). Where the word times sit outside that pause,
-  the sound decides and the later sentence's words move with it. A line whose voice doesn't pause there stays one
-  piece; each piece keeps what sounds around its words up to halfway to the next (a breath, a scoff), and speech
-  running across that halfway point is an open issue.
+  the sound decides and the later sentence's words move with it; a word time with quiet beside it is kept, so a
+  breath before a word doesn't become its start. Two lines meet in the pause between them as well. A line whose
+  voice doesn't pause there stays one piece; each piece keeps what sounds around its words up to where it meets
+  the next (a breath, a scoff a tag asked for), trimmed only where it would overlap the next piece's or start
+  before the video, and speech running across a meeting point, or trimmed, is an open issue.
 - **The bed is the original's, exactly.** `dub.py mix` writes a plan from the video's own mix record: the
   music and every effect at the times and gains that mix resolved, the dub's voice in place of the narration,
   and its placed words for the voice checks. `mix.py build` takes such a plan (`voice_words`) only with

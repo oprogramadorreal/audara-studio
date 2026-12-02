@@ -1129,8 +1129,9 @@ type Cue = { start: number; end: number; lines: string[]; toks: Tok[]; note?: bo
 // (a language written without spaces keeps a space the text has between two words in another script: "Claude Code"
 // and "C++ Builder", not "ClaudeCode", which two Chinese and Japanese packages had to fix by hand; a space beside its
 // own characters or marks, as after a sentence's last mark for the dub's timing, is left out)
-const CJK = '\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}\\u3000-\\u303f\\uff00-\\uffef';
-const CJK_END = new RegExp(`[${CJK}]$`, 'u'), CJK_START = new RegExp(`^[${CJK}]`, 'u');
+// (fullwidth punctuation is theirs; fullwidth letters and digits, as in ＮＨＫ ＢＳ, are another script's)
+const CJK = '(?:[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}\\u3000-\\u303f]|(?![\\uff10-\\uff19\\uff21-\\uff3a\\uff41-\\uff5a])[\\uff00-\\uffef])';
+const CJK_END = new RegExp(`${CJK}$`, 'u'), CJK_START = new RegExp(`^${CJK}`, 'u');
 const joinWords = (ts: Tok[], spaced: boolean) => spaced ? ts.map((t) => t.text).join(' ')
   : ts.reduce((s, t) => s + (s && t.space && !CJK_END.test(s) && !CJK_START.test(t.text) ? ' ' : '') + t.text, '');
 
@@ -1142,26 +1143,31 @@ function toks(words: { w: string; start: number; end: number }[], lang: string, 
     if (!text) continue;
     const sent = SENT_END.test(text) && !NOT_END.test(text), clause = CLAUSE_END.test(text);
     // a word with no spaces in it for a whole phrase (Japanese, Chinese): cut at its words, the time shared by length
-    const parts = !spaced && graphemes(text, lang) > 4 ? glue([...seg.segment(text)].map((s) => s.segment)) : [text];
-    const total = parts.reduce((n, p) => n + graphemes(p, lang), 0) || 1;
+    const parts = !spaced && graphemes(text, lang) > 4 ? glue([...seg.segment(text)].map((s) => s.segment))
+      : [{ text, space: false }];
+    const total = parts.reduce((n, p) => n + graphemes(p.text, lang), 0) || 1;
     let acc = 0;
     parts.forEach((p, k) => {
       const a = w.start + (w.end - w.start) * acc / total;
-      acc += graphemes(p, lang);
+      acc += graphemes(p.text, lang);
       const b = w.start + (w.end - w.start) * acc / total;
       const last = k === parts.length - 1;
-      out.push({ text: p, start: a, end: b, sent: last ? sent : SENT_END.test(p), clause: last ? clause : CLAUSE_END.test(p), space: k === 0 });
+      out.push({ text: p.text, start: a, end: b, sent: last ? sent : SENT_END.test(p.text),
+        clause: last ? clause : CLAUSE_END.test(p.text), space: k === 0 || p.space });
     });
   }
   return out;
 }
 
-/** Word segments with their punctuation kept on the word before (a line never starts with 、 or 。). */
-function glue(parts: string[]): string[] {
-  const out: string[] = [];
+/** Word segments with their punctuation kept on the word before (a line never starts with 、 or 。), each saying
+ *  whether the text had a space before it. */
+function glue(parts: string[]): { text: string; space: boolean }[] {
+  const out: { text: string; space: boolean }[] = [];
+  let space = false;
   for (const p of parts) {
-    if (out.length && /^[\p{P}\s]+$/u.test(p)) out[out.length - 1] += p.trim();
-    else if (p.trim()) out.push(p.trim());
+    if (out.length && /^[\p{P}\s]+$/u.test(p)) { out[out.length - 1].text += p.trim(); space ||= /\s/.test(p); }
+    else if (p.trim()) { out.push({ text: p.trim(), space }); space = false; }
+    else space = true;
   }
   return out;
 }

@@ -6620,15 +6620,36 @@ overlaps, the sound corrects word times only where they sit outside it, a piece'
 its half of each gap, and speech across the halfway point is the issue; Latin script is read by the letters'
 names; plan prints the likely total.
 
+**The second look.** Fable would merge it then: on its real self-placements the branch left speech out of no line
+of 58 narration lines and 48 dialogue lines (main left 0.06 to 0.39 s out of six, the scoff line that started this
+among them), all 1,232 lines with word times moved 0.4 s late kept their real start (main kept 2), and the
+single-character rule flagged four real Chinese stutters. Codex confirmed the same on its runs and asked for eight
+more changes, Fable for two: a breath before a word timed right became that word's start (a sentence 0.43 s late
+with no issue; 0.29, 0.16 and 0.18 s on three real lines), so a word time with quiet beside it is now kept; the
+sound kept before the first words could start before the video and two pieces' kept sounds could overlap (550 ms
+dropped, 400 ms overlapped, no issue), so they now meet halfway between their words only where they would overlap,
+and speech that cuts off is an issue; two lines met halfway between their word times, which fell inside a scoff
+opening the next line ("[scoffs] What a joke!" in English and German, an issue advising a retake that would scoff
+again, and a breath 19 dB under a quiet sentence reported as a cut word), so lines meet in the pause between them as
+sentences do; a 20 ms pause at a meeting point was flagged, so only speech on both sides of it is; a tag inside an
+entry repeating a word ("I know I [whispers] do") still doubled it; an empty word list skipped the voice test's
+repeat check; "बारह" heard as "90" scored 100%, so a number in digits isn't credited (nothing here reads number
+words; the real Hindi and Bengali voice tests pass on loanwords alone, at 100% and 90 to 96%); a space inside one
+timed Japanese entry and "ＮＨＫ ＢＳ" were glued (fullwidth letters aren't CJK punctuation); the likely total used the
+narration's model's rate for a language on another model. All taken, with tests.
+
 **Checked.** `test_dub.py` 18 (test_18 new: the pause the word times' gap overlaps beside an interword or a
-comma's pause, word times 0.4 s late, word times ending early, a scoff apart from the words kept, a line with no
-pause kept whole, a rounded window, repeats in a phrase, a word, a stutter and Chinese, a repeat put on its own
+comma's pause, word times 0.4 s late, word times ending early, a scoff apart from the words kept, a breath before
+a word timed right, a sound before the first words longer than the video allows, a scoff opening the next line,
+two lines' kept sounds overlapping, a line with no pause kept whole, a rounded window, an empty word list,
+a number in Hindi, repeats in a phrase, a word, a stutter and Chinese, a repeat put on its own
 line with and without times, none for a number in digits or a word the text says twice, loanwords heard and wrong
-words, numbers, extra speech and Turkish letters not, tags before and inside an entry, two speakers refused, a
-named voice's own settings; tests 15 to 17 now give their takes pauses between words, since a tone with none
+words, numbers, extra speech and Turkish letters not, tags before and inside an entry (one repeating a word), two
+speakers refused, a named voice's own settings; tests 15 to 17 now give their takes pauses between words, since a tone with none
 crosses every halfway point), `test_eleven_pitch.py` 15 (tags through eleven.py's own writer and back, and the
-names to hear), `test_youtube.ts` 86 (Chinese lines with "Claude Code" and "C++ Builder", a fourth thumbnail, a
-Short's thumbnails at 1080x1920 and 540x960; the Chinese test fails on 0.17.1's youtube.ts).
+names to hear), `test_youtube.ts` 88 (Chinese lines with "Claude Code", "C++ Builder" and "ＮＨＫ ＢＳ", a space inside
+one timed Japanese entry, a fourth thumbnail, a Short's thumbnails at 1080x1920 and 540x960; the Chinese test
+fails on 0.17.1's youtube.ts, and the last two space tests on the first review's).
 
 **Not run:** no ElevenLabs request; the placement on a real take (the new pause finder was run on the real English
 take's clipped boundary, not through `place`, whose layout a two-voice dub doesn't have); the task cases.

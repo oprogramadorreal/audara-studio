@@ -98,9 +98,10 @@ for something else (art, music), anything in YouTube Studio.
 3. `dub.py speak --video <video> --lang <code>`: the other paragraphs, then the narration assembled.
 4. `dub.py place --video <video> --lang <code>`: each sentence where its original sentence starts, cut out in
    the pause measured on the sound that the word times' gap overlaps, or the nearest one (the word times drift
-   where a sound has no letters: a scoff moved them 0.4 s and a cut at them clipped a word). Each piece keeps
-   what sounds around its words, up to halfway to the next (a breath, a scoff); a line whose voice doesn't pause
-   between two sentences stays whole, and speech running across that halfway point is an open issue. A sentence that runs long may start
+   where a sound has no letters: a scoff moved them 0.4 s and a cut at them clipped a word); two lines meet in
+   the pause between them too. Each piece keeps what sounds around its words up to there (a breath, a scoff); a
+   line whose voice doesn't pause between two sentences stays whole, and speech running across that point, or
+   cut because it would overlap the next piece or start before the video, is an open issue. A sentence that runs long may start
    up to 0.25 s early, be sped up to 8% (pitch kept), or push the next one up to 0.4 s late; past that it is
    an open issue saying how much shorter it must be, and nothing may run past the video's end. A line whose
    sentences don't match the original's one for one goes as one piece from the line's start. Each line is

@@ -487,8 +487,8 @@ class TagsTest(unittest.TestCase):
         entry = lambda shown, spoken: eleven.SayEntry(shown.split(), [key(x) for x in shown.split()],
                                                       [False] * len(shown.split()), spoken.split())
         entries = [entry("do not stop", "do not [whispers] stop"), entry("Agora eu", "[calm] Agora eu"),
-                   entry("sabia", "sábia")]
-        display = "Agora eu sabia, do not stop."
+                   entry("sabia", "sábia"), entry("I know I do", "I know I [whispers] do")]
+        display = "Agora eu sabia, do not stop. I know I do."
         toks, groups = eleven.respell(display, entries)
         b = eleven.Block(1, 2, display, toks, groups, None)
         text = b.spoken
@@ -500,7 +500,7 @@ class TagsTest(unittest.TestCase):
             wj = Path(td) / "words.json"
             wj.write_text(json.dumps({"lines": [{"words": words}]}), encoding="utf-8")
             got = [key(x) for x in eleven.expected_words(wj, None)]
-        self.assertEqual(got, ["agora", "eu", "sabia", "do", "not", "stop"], words)
+        self.assertEqual(got, ["agora", "eu", "sabia", "do", "not", "stop", "i", "know", "i", "do"], words)
         names = eleven.names_to_hear(b)
         self.assertTrue(any(x.startswith("sabia") and "sábia" in x for x in names), names)
         self.assertFalse(any("do not stop" in x or "[" in x for x in names), names)
