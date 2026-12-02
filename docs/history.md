@@ -6655,6 +6655,24 @@ tag on the word it goes with, not the whole entry); a voice test heard before th
 rest (it is heard again, free); the likely total mixed receipts from two models (the rate is read per model); and
 "MIT (USA)" became "MIT( USA)" in a Japanese subtitle (an opening bracket goes with the word after it).
 
+**The fourth look.** Both measured the branch well ahead of main again (on 106 real lines it lost speech on none,
+main on six; 1,231 of 1,232 lines with word times 0.4 s late kept their start, main 2) and found the third round's
+rules wrong at their edges. The first pause after a line, between two lines, was the 60 ms stop before the "k" of
+"joke." on the real English take (once a sentence's move had pulled its end early), so its release fell between the
+pieces, and a chuckle ending one recording went with the next; both asked for the recordings' own boundaries, which
+eleven.py knows when it joins the blocks and now writes as each line's `span`, and a take without them takes the
+first pause of 0.25 s or more. The near-silence rule for word times was fooled one way by a quiet frame inside a
+word (a word 0.4 s early with its anchor reporting no error) and the other by room tone at -30 to -37 dB that
+never counts as near-silent; a word time is now corrected only when the voice speaks through 7 of the 8 frames
+beside it. Judging a cut against the louder neighbour hid a cut in a line 28 dB quieter, so a cut is judged against
+its own piece again, and the pause between two sentences is measured against the quieter one, so a breath beside
+a quiet sentence isn't taken for a pause. Also: a voice test that passed and failed when heard again didn't count
+the failure, and status called it passed; a picked take's copied receipt was counted twice in the likely rate;
+eleven.py's new `spoken` made a correct "New York City. City life" read as a stutter (words.json now says its
+spoken is per word, `spokenPerWord`, and the checkers read such a file word by word; the old shape, which align.py
+and standin.py still write, keeps its reading); « Bonjour » and 오징어 게임 lost a space in subtitles (an opening
+mark with a space after it stays apart, and Korean keeps its spaces).
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the
@@ -6663,11 +6681,14 @@ it; two lines' kept sounds overlapping, and an overlap of quiet alone; a line wi
 window; repeats in a phrase, a word, a stutter and Chinese, each on its own line with and without times, from an
 empty word list too, and none for a number in digits or a word the text says twice; loanwords heard, and wrong
 words, numbers (alone or beside a loanword), extra speech and Turkish letters not; tags before and inside an entry,
-one repeating a word; two speakers refused; a named voice's own settings and rate per model. Tests 15 to 17 now
+one repeating a word; a word's own spoken read as its own; the second line's sound sounding where it should, measured
+on the rendered voice; two speakers refused; a named voice's own settings, rate per model, and a copied receipt
+counted once. Tests 15 to 17 now
 give their takes pauses between words, since a tone with none crosses every meeting point, and test_05 refuses a
 voice test heard before the repeat check. `test_eleven_pitch.py` 15: tags through eleven.py's own writer and back,
-an entry starting on the word before it, and the names to hear. `test_youtube.ts` 88: Chinese lines with "Claude
-Code", "C++ Builder" and "ＮＨＫ ＢＳ"; a space inside one timed Japanese entry, "MIT (USA)" and "a / b"; a fourth
+an entry starting on the word before it, a file whose spoken is per word, the names to hear, and each line's
+recording span from a real run against the mock. `test_youtube.ts` 88: Chinese lines with "Claude
+Code", "C++ Builder" and "ＮＨＫ ＢＳ"; a space inside one timed Japanese entry, "MIT (USA)", "a / b" and "« Bonjour »"; Korean inside Chinese; a fourth
 thumbnail; a Short's thumbnails at 1080x1920 and 540x960. The Chinese test fails on 0.17.1's youtube.ts, and the
 fullwidth and Japanese ones on the first review's.
 

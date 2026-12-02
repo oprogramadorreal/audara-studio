@@ -649,9 +649,11 @@ How a track is made, and why:
   pause measured on the sound within 0.6 s of the word times: the one their own gap overlaps, else the nearest,
   since the word times are right more often than not and a comma's pause or a stop consonant is quiet too (the
   quietest one, tried first, cut real narrations worse than before). Where the word times sit outside that pause,
-  the sound decides and the later sentence's words move with it; a word time with near-silence beside it is kept,
-  so a breath before a word doesn't become its start. Two lines (two recordings) meet in the first pause after the
-  earlier one's words, so a scoff opening a line stays with it. A line whose voice doesn't pause there stays one
+  the sound decides and the later sentence's words move with it; a word time is corrected only when the voice
+  speaks through 7 of the 10 ms frames beside it, so a breath before a word doesn't become its start. Two lines
+  (two recordings) meet in the silence between their recordings, which eleven.py now writes into words.json
+  (`span` on each line), so a scoff opening a line stays with it; a take made before that falls back to the first
+  pause of 0.25 s or more after the earlier line's words. A line whose voice doesn't pause there stays one
   piece; each piece keeps what sounds around its words up to where it meets the next (a breath, a scoff a tag
   asked for), trimmed only inside a real overlap with the next piece's (silence given up first) or before the
   video starts, and speech running across a meeting point, or trimmed, is an open issue.

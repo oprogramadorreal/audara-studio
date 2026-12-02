@@ -815,6 +815,9 @@ class DubTest(unittest.TestCase):
         self.assertEqual(rec["issues"], [], rec)
         placed = json.loads((d / "data" / "words-placed.json").read_text(encoding="utf-8"))["lines"][0]["words"]
         self.assertAlmostEqual(next(w for w in placed if w["w"] == "Computer")["start"], 3.0, delta=0.05)
+        vo, _ = sf.read(str(d / "audio" / "voice.wav"), dtype="float32")  # (and it sounds there: codex)
+        onset = 2.6 + int(np.argmax(dub.frame_db(vo, int(2.6 * sr), int(3.6 * sr)) > -40)) * 0.01
+        self.assertAlmostEqual(onset, 3.0, delta=0.03)
         # word times that end early: "engineering." said to 2.0, timed to 1.6; the first piece keeps all of it
         rec = place([(0.8, 2.0), (2.1, 3.3)], [(0.8, 1.3), (1.35, 1.6), (2.1, 2.7), (2.75, 3.3)])
         self.assertGreaterEqual(rec["pieces"][0]["src"][3], 2.0, rec)
@@ -904,11 +907,12 @@ class DubTest(unittest.TestCase):
                                                          {"w": "software.", "start": 1.35, "end": 1.5}]},
             {"text": "Que piada.", "words": [{"w": "Que", "start": 3.0, "end": 3.2}, {"w": "piada.", "start": 3.25, "end": 3.5}]}]})
         sf.write(str(d / "audio" / "narration.wav"), sound([(0.5, 1.0), (1.2, 1.35), (1.9, 2.4)], 4.5), sr)
-        put(d / "data" / "words.json", {"lines": [
-            {"text": "Software engineering.", "words": [{"w": "Software", "start": 0.5, "end": 0.7},
-                                                       {"w": "engineering.", "start": 0.75, "end": 1.0}]},
-            {"text": "What a joke.", "words": [{"w": "What", "start": 1.9, "end": 2.05}, {"w": "a", "start": 2.1, "end": 2.15},
-                                               {"w": "joke.", "start": 2.2, "end": 2.4}]}]})
+        put(d / "data" / "words.json", {"spokenPerWord": True, "lines": [
+            {"text": "Software engineering.", "span": [0.45, 1.05], "words": [{"w": "Software", "start": 0.5, "end": 0.7},
+                                                                            {"w": "engineering.", "start": 0.75, "end": 1.0}]},
+            {"text": "What a joke.", "span": [1.15, 2.45], "words": [{"w": "What", "start": 1.9, "end": 2.05},
+                                                                   {"w": "a", "start": 2.1, "end": 2.15},
+                                                                   {"w": "joke.", "start": 2.2, "end": 2.4}]}]})
         rec = dub.cmd_place(argparse.Namespace(video="v", lang="en", force=False))
         self.assertEqual(rec["issues"], [], rec)
         self.assertLessEqual(rec["pieces"][0]["src"][3], 1.2, rec)
@@ -945,6 +949,8 @@ class DubTest(unittest.TestCase):
         self.assertEqual(dub.said(ws), "Agora eu consigo túdo")  # (eleven.py's own check: test_eleven_pitch.py)
         ws = [{"w": "do"}, {"w": "not", "spoken": "do not [whispers] stop"}, {"w": "stop"}]
         self.assertEqual(dub.said(ws), "do not stop")
+        self.assertEqual(dub.said([{"w": "York.", "spoken": "York City."}, {"w": "City"}, {"w": "life"}], True),
+                         "York City. City life")  # ("New York" said "New York City" before "City life": codex)
         ws = [{"w": "I"}, {"w": "know"}, {"w": "I", "spoken": "I know I [whispers] do"}, {"w": "do"}]
         self.assertEqual(dub.said(ws), "I know I do")
         # a number in digits for a word in another script isn't credited: nothing here reads it
@@ -982,6 +988,15 @@ class DubTest(unittest.TestCase):
         cfg_b = v / "audio" / "b" / "narration" / "narration.json"
         self.assertEqual(o.billed_rate(cfg_b, "voiceB", "eleven_v3")[0], 1.0)
         self.assertEqual(o.billed_rate(cfg_b, "voiceB")[0], 0.75)
+        for name, rid in (("01-a", "r1"), ("02-b", "r2")):
+            f_ = v / "audio" / "b" / "narration" / f"{name}.request.json"
+            rec_ = json.loads(f_.read_text(encoding="utf-8"))
+            rec_["response"]["request_id"] = rid
+            put(f_, rec_)
+            if rid == "r2":
+                (v / "audio" / "b" / "narration" / "takes").mkdir(exist_ok=True)
+                put(v / "audio" / "b" / "narration" / "takes" / "02-b-take1.request.json", rec_)
+        self.assertEqual(o.billed_rate(cfg_b, "voiceB")[0], 0.75)  # (a picked take's copy counted once: codex)
         with self.assertRaises(dub.Fail) as cm:
             dub.cmd_plan(argparse.Namespace(video="v", langs="en", voice=None, model=None, source_lang="pt",
                                             approve=None, cap=None))

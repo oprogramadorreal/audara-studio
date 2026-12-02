@@ -99,7 +99,7 @@ for something else (art, music), anything in YouTube Studio.
 4. `dub.py place --video <video> --lang <code>`: each sentence where its original sentence starts, cut out in
    the pause measured on the sound that the word times' gap overlaps, or the nearest one (the word times drift
    where a sound has no letters: a scoff moved them 0.4 s and a cut at them clipped a word); two lines meet in
-   the pause between them too. Each piece keeps what sounds around its words up to there (a breath, a scoff); a
+   the silence between their recordings. Each piece keeps what sounds around its words up to there (a breath, a scoff); a
    line whose voice doesn't pause between two sentences stays whole, and speech running across that point, or
    cut because it would overlap the next piece or start before the video, is an open issue. A sentence that runs long may start
    up to 0.25 s early, be sped up to 8% (pitch kept), or push the next one up to 0.4 s late; past that it is

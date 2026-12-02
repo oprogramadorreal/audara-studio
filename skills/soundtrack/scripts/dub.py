@@ -351,14 +351,19 @@ def pause_between(x: np.ndarray, lo: float, hi: float, gap: tuple[float, float],
     speech on both sides), the one that overlaps the word times' own gap the most, else the nearest to it: the word
     times are right more often than not, and a comma's pause or a stop consonant is quiet too. With `first`, between two
     lines (two recordings), the first one that reaches past the earlier line's last word time: a line can open on a
-    sound with a longer quiet after it (a scoff, a sigh). (end, start), or None when there is no such stretch: the
-    voice ran the sentences together."""
+    sound with a longer quiet after it (a scoff, a sigh); 0.25 s or longer, as the silence between two recordings is
+    and a stop consonant isn't. (end, start), or None when there is no such stretch: the voice ran the sentences
+    together."""
     a = max(0, int(round(lo * SR)))
     db = frame_db(x, a, max(a, int(round(hi * SR))))
     n, f = len(db), SR // 100
     if n < 3:
         return None
-    thr = float(np.percentile(db, 90)) - SPEAKS_DB
+    # (quiet against the quieter side: a quiet sentence beside a loud one isn't a pause)
+    g0, g1 = gap
+    sides = [s_ for s_ in (db_at(x, lo, min(g0, hi)) if g0 > lo else np.array([]),
+                           db_at(x, max(g1, lo), hi) if hi > g1 else np.array([])) if len(s_)]
+    thr = min(float(np.percentile(s_, 90)) for s_ in sides) - SPEAKS_DB if sides else float(np.percentile(db, 90)) - SPEAKS_DB
     runs, k = [], 0
     while k < n:
         if db[k] > thr:
@@ -372,8 +377,7 @@ def pause_between(x: np.ndarray, lo: float, hi: float, gap: tuple[float, float],
         k = e + 1
     if not runs:
         return None
-    g0, g1 = gap
-    after = [r for r in runs if r[1] > g0] if first else []
+    after = [r for r in runs if r[1] > g0 and r[1] - r[0] >= 0.25] if first else []  # (not a stop consonant)
     if after:
         return after[0]
     return max(runs, key=lambda r: min(r[1], g1) - max(r[0], g0))  # (overlap; apart, minus the distance)
@@ -405,10 +409,12 @@ UNSPACED = {"ja", "zh", "th", "lo", "km", "my"}  # written without spaces betwee
 TAGS = re.compile(r"\[[^\]]*\]")  # audio tags on a say map's spoken side ([low, calm]): directions, not words
 
 
-def said(words: list[dict]) -> str:
+def said(words: list[dict], per_word: bool = False) -> str:
     """What words say aloud, as eleven.py's own check reads them: each as spoken (a respelling), without the say map's
     tags, and a several-word entry's words once. eleven.py puts a whole entry on one of its words (the first, or the
     one before a tag inside it), so the words of it already said before that one, and those after it, aren't twice."""
+    if per_word:  # (eleven.py's words since it wrote each word's own: nothing to take apart)
+        return " ".join(" ".join(TAGS.sub(" ", str(x.get("spoken") or x.get("w", ""))).split()) for x in words)
     out, k = [], 0
     while k < len(words):
         x = words[k]
@@ -532,7 +538,7 @@ def word_lines(doc: dict, shift: float = 0.0, window: tuple[float, float] | None
               for w in l.get("words") or [] if isinstance(w.get("start"), (int, float))
               and heard(float(w["start"]) + shift, float(w["end"]) + shift, (lo, hi))]
         text = l.get("text") if isinstance(l.get("text"), str) else " ".join(str(w.get("w", "")) for w in ws)
-        lines.append({"i": i, "text": text, "words": ws,
+        lines.append({"i": i, "text": text, "words": ws, "span": l.get("span"),
                       "start": ws[0]["start"] if ws else None, "end": ws[-1]["end"] if ws else None})
     return lines
 
@@ -703,9 +709,15 @@ class Original:
             return None, None
         billed = chars = 0
         top = None
+        seen = set()
         for r in list(cfg_path.parent.glob("*.request.json")) + list(cfg_path.parent.glob("takes/*.request.json")):
             j = read_json(r) or {}
             req = j.get("request") or {}
+            rid = (j.get("response") or {}).get("request_id")
+            if rid:  # (a picked take's receipt is a copy of its take's: one request)
+                if rid in seen:
+                    continue
+                seen.add(rid)
             if f"/{voice_id}/" not in str(req.get("path", "")) or (
                     model is not None and (req.get("body") or {}).get("model_id") != model):
                 continue
@@ -1478,13 +1490,14 @@ def cmd_hear(a) -> dict:
     j = paid_stt(v, lang, args, f"{lang.code} transcription of the placed voice", float(sf.info(str(lang.voice)).duration))
     placed = read_json(lang.placed) or {}
     plines = placed.get("lines") or []
-    expected = " ".join(said(l.get("words") or []) for l in plines)
+    per = bool(placed.get("spokenPerWord"))
+    expected = " ".join(said(l.get("words") or [], per) for l in plines)
     heard_text = str(j.get("transcript") or "")
     unspaced = lang.base in UNSPACED
     ratio = similarity(expected, heard_text, unspaced)
     spans = {i: (float(l["start"]), float(l["end"])) for i, l in enumerate(plines)
              if isinstance(l.get("start"), (int, float)) and isinstance(l.get("end"), (int, float))}
-    reps = repeats([(i, said(l.get("words") or [])) for i, l in enumerate(plines)], heard_words(v, j), unspaced, spans)
+    reps = repeats([(i, said(l.get("words") or [], per)) for i, l in enumerate(plines)], heard_words(v, j), unspaced, spans)
     res = {"lang": lang.code, "similarity": round(ratio, 3), "language_heard": j.get("language"),
            "same_language": same_language(j.get("language"), lang.base),
            "matched_words": j.get("matched"), "expected_words": j.get("expected_words"), "repeats": reps,
@@ -1555,7 +1568,9 @@ def hear_pilot(v: Video, lang: Lang, n: int) -> dict:
     same = same_language(j.get("language"), lang.base)
     ok = ratio >= 0.85 and same is not False and not reps
     old = read_json(lang.pilot) or {}
-    fails = int(old.get("fails", 0)) + (0 if ok else 1) if old.get("file_sha256") != sha256(f) else int(old.get("fails", 0))
+    # (a failure counts once per take: a new take's, or a take that passed before and fails now)
+    counted = old.get("file_sha256") == sha256(f) and not old.get("pass")
+    fails = int(old.get("fails", 0)) + (0 if ok or counted else 1)
     body = (rec.get("request") or {}).get("body") or {}
     res = {"block": n, "file": v.rel(f), "file_sha256": sha256(f), "text": want, "similarity": round(ratio, 3),
            "voice": str((rec.get("request") or {}).get("path", "")).split("/")[3:4][0] if (rec.get("request") or {}).get("path") else None,
@@ -1746,9 +1761,13 @@ def cmd_place(a) -> dict:
         a0, a1, b0, b1 = A["words"][0]["start"], A["words"][-1]["end"], B["words"][0]["start"], B["words"][-1]["end"]
         got = pause_between(y, max(a0, a1 - SNAP), min(b1, b0 + SNAP), (a1, b0), first=A["line"] != B["line"])
         if A["line"] != B["line"]:
-            # two lines, two blocks of the take: they meet in the middle of the pause between them, not halfway
-            # between their word times, which can fall inside a scoff that opens the next line
-            if got is not None:
+            # two lines, two recordings: they meet in the silence between the recordings (eleven.py says where each
+            # sits), else in the first pause after the earlier line's words; never halfway between their word times,
+            # which can fall inside a scoff that opens the next line
+            sa, sb = D[A["line"]].get("span"), D[B["line"]].get("span")
+            if sa and sb and sa[1] <= sb[0]:
+                A["hi"] = B["lo"] = (sa[1] + sb[0]) / 2
+            elif got is not None:
                 A["hi"] = B["lo"] = (got[0] + got[1]) / 2
             j += 1
             continue
@@ -1760,19 +1779,21 @@ def cmd_place(a) -> dict:
             del pieces[j + 1]
             continue
         end, start = got
-        # word times are kept where the sound agrees with them: near-silence within 80 ms after a timed end or before
-        # a timed start (so a breath before a word isn't its start, nor the word's own first sound). Where the voice
-        # speaks on past one, the measured pause says where the earlier sentence ends and the later starts, and the
-        # later one's words move with its start (the take's own word objects: its subtitles too)
-        hush = loud_db(y, max(a0, a1 - SNAP), min(b1, b0 + SNAP)) - SOUNDS_DB
-        near_silent = lambda t0, t1: float(db_at(y, t0, t1).min(initial=0.0)) <= hush
+        # word times are kept unless the voice speaks on past them: through the 80 ms after a timed end, or the 80 ms
+        # before a timed start (a scoff a tag asked for put "Computer" 0.4 s before its time). There the measured
+        # pause says where the earlier sentence ends and the later starts, and the later one's words move with its
+        # start (the take's own word objects: its subtitles too)
+        # (speech: 7 of the 8 frames of those 80 ms within SPEAKS_DB of the sentence's own loud frames; a quiet frame
+        # inside a word doesn't make it a pause, nor a breath with a moment of quiet before the word a word)
+        speech = lambda t0, t1, ref_: int(np.sum(db_at(y, t0, t1) > ref_ - SPEAKS_DB)) >= 7
+        ref_a, ref_b = loud_db(y, a0, a1), loud_db(y, b0, b1)
         A["hi"] = B["lo"] = (end + start) / 2  # (the two pieces meet in the middle of the pause, not of the word times)
-        if a1 > start or not near_silent(a1, a1 + 0.08):
+        if a1 > start or speech(a1, a1 + 0.08, ref_a):
             A["words"][-1]["end"] = end
             for w in A["words"]:
                 w["end"] = min(w["end"], end)
                 w["start"] = min(w["start"], w["end"])
-        if b0 < end or not near_silent(b0 - 0.08, b0):
+        if b0 < end or speech(b0 - 0.08, b0, ref_b):
             d = start - b0
             for w in B["words"]:
                 w["start"], w["end"] = w["start"] + d, w["end"] + d
@@ -1829,9 +1850,7 @@ def cmd_place(a) -> dict:
                           + f", even {int(round((tempo - 1) * 100))}% faster): about "
                           f"{max(1, int(round(need * cps * tempo)))} characters shorter, or anchors that give it room")
         # (speech where a piece meets the next words' half: no pause there, so a word is cut, which no transcript hears)
-        # (against the louder side: a breath beside a quiet sentence is under the next one's speech)
-        across = lambda t: (min(sounds_db(y, t - 0.01, t), sounds_db(y, t, t + 0.01))
-                            - max(ref, loud_db(y, max(0.0, t - 0.5), t + 0.5)))
+        across = lambda t: min(sounds_db(y, t - 0.01, t), sounds_db(y, t, t + 0.01)) - ref
         out_db = [round(across(lo_lim), 1) if k0 > 0 else None,
                   round(across(hi_lim), 1) if k1 + 1 < len(take_words) else None]
         row["edges_db"] = out_db
@@ -1959,7 +1978,7 @@ def cmd_place(a) -> dict:
     lang.voice.parent.mkdir(parents=True, exist_ok=True)
     sf.write(str(lang.voice), out, SR, subtype="PCM_24")
     vsha = sha256(lang.voice)
-    doc = {"lines": words_out, "audioSha256": vsha,
+    doc = {"lines": words_out, "audioSha256": vsha, "spokenPerWord": bool(take.get("spokenPerWord")),
            "source": {"kind": "narration", "tool": TOOL, "dub": lang.code, "of": v.rel(o.words_path),
                       # (the text the take says, paragraph by paragraph: what subtitles check this placement
                       # against, since a sentence its mix trims is left out of the words on purpose)
@@ -2300,7 +2319,8 @@ def cmd_status(a) -> dict:
         n_par = len(paragraphs(lang.narration_txt)) if lang.narration_txt.is_file() else 0
         made = len(list(lang.blocks.glob("*.request.json"))) if lang.blocks.is_dir() else 0
         pilot = read_json(lang.pilot) or {}
-        pilot_ok = bool(pilot.get("pass")) and sha256(v.root / pilot.get("file", "-")) == pilot.get("file_sha256")
+        pilot_ok = (bool(pilot.get("pass")) and "repeats" in pilot
+                    and sha256(v.root / pilot.get("file", "-")) == pilot.get("file_sha256"))
         stale = freshness(o, lang) if o is not None else ["the reference can't be read"]
         heard = read_json(lang.heard) or {}
         h = lang.voice.is_file() and heard.get("voice_sha256") == sha256(lang.voice)

@@ -1129,8 +1129,9 @@ type Cue = { start: number; end: number; lines: string[]; toks: Tok[]; note?: bo
 // (a language written without spaces keeps a space the text has between two words in another script: "Claude Code"
 // and "C++ Builder", not "ClaudeCode", which two Chinese and Japanese packages had to fix by hand; a space beside its
 // own characters or marks, as after a sentence's last mark for the dub's timing, is left out)
-// (fullwidth punctuation is theirs; fullwidth letters and digits, as in ＮＨＫ ＢＳ, are another script's)
-const CJK = '(?:[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}\\u3000-\\u303f]|(?![\\uff10-\\uff19\\uff21-\\uff3a\\uff41-\\uff5a])[\\uff00-\\uffef])';
+// (fullwidth punctuation is theirs; fullwidth letters and digits, as in ＮＨＫ ＢＳ, are another script's, and Korean
+// keeps its spaces: 오징어 게임)
+const CJK = '(?:[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\u3000-\\u303f]|(?![\\uff10-\\uff19\\uff21-\\uff3a\\uff41-\\uff5a])[\\uff00-\\uffef])';
 const CJK_END = new RegExp(`${CJK}$`, 'u'), CJK_START = new RegExp(`^${CJK}`, 'u');
 const joinWords = (ts: Tok[], spaced: boolean) => spaced ? ts.map((t) => t.text).join(' ')
   : ts.reduce((s, t) => s + (s && t.space && !CJK_END.test(s) && !CJK_START.test(t.text) ? ' ' : '') + t.text, '');
@@ -1170,6 +1171,7 @@ function glue(parts: string[]): { text: string; space: boolean }[] {
     if (!t) { space = true; continue; }
     const punct = /^[\p{P}\s]+$/u.test(p);
     if (punct && /^[\p{Ps}\p{Pi}]/u.test(t)) { if (!open) openSpace = space; open += t; space = false; continue; }
+    if (open && space) { out.push({ text: open, space: openSpace }); open = ''; }  // (« Bonjour »: its space kept)
     if (punct && out.length && !space && !open) { out[out.length - 1].text += t; continue; }
     out.push({ text: open + t, space: open ? openSpace : space });
     open = '';

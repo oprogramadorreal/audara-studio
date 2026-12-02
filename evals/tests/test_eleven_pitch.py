@@ -358,6 +358,13 @@ class TakesEndToEndTest(unittest.TestCase):
         made = self.tts("--voice", VOICE, "--yes")
         self.assertTrue(made["ok"], made.get("error"))
         self.assertEqual(self.paid(), [1, 1, 1, 1])
+        # each line says where its own recording sits in narration.wav, in order and apart (dub.py meets two lines
+        # between them), and each word's spoken is its own
+        doc = json.loads((self.out / "data" / "words.json").read_text(encoding="utf-8"))
+        spans = [l["span"] for l in doc["lines"]]
+        self.assertTrue(doc.get("spokenPerWord"))
+        self.assertTrue(all(a[1] <= b[0] for a, b in zip(spans, spans[1:])), spans)
+        self.assertTrue(all(s[0] <= l["start"] and l["end"] <= s[1] for s, l in zip(spans, doc["lines"])), spans)
         main2 = self.ndir / f"02-{SLUG2}.mp3"
         first = self.sha(main2)
 
@@ -514,6 +521,11 @@ class TagsTest(unittest.TestCase):
             wj = Path(td) / "words.json"
             wj.write_text(json.dumps({"lines": [{"words": eleven.block_words(b, al)}]}), encoding="utf-8")
             self.assertEqual([key(x) for x in eleven.expected_words(wj, None)], ["no", "no", "no", "more"])
+            # what eleven.py writes now says so, and each word's spoken is read as its own ("New York" said "New York
+            # City" before "City life": codex's fourth look)
+            wj.write_text(json.dumps({"spokenPerWord": True, "lines": [{"words": [
+                {"w": "New"}, {"w": "York.", "spoken": "York City."}, {"w": "City"}, {"w": "life"}]}]}), encoding="utf-8")
+            self.assertEqual([key(x) for x in eleven.expected_words(wj, None)], ["new", "york", "city", "city", "life"])
 
 
 if __name__ == "__main__":

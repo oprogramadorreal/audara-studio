@@ -2398,7 +2398,9 @@ def assemble_narration(out: Out, w: Where, script: Path, blocks: list[Block], pa
                 x["syl"] = [[s + off, e + off] for s, e in x["syl"]]
             ws2.append(x)
         line = {"i": li, "text": " ".join(b.tokens), "start": 0.0, "end": 0.0, "words": ws2, "block": b.n,
-                "file": rel_to(paths[li], w.video_dir or w.base)}
+                "file": rel_to(paths[li], w.video_dir or w.base),
+                # (where the block's own recording sits in narration.wav: what is between two is silence)
+                "span": [r3(at / SR), r3((at + s1 - s0) / SR)]}
         if b.chapter:
             line["chapter"] = b.chapter
         lines.append(line)
@@ -2444,6 +2446,7 @@ def assemble_narration(out: Out, w: Where, script: Path, blocks: list[Block], pa
                   + ("; snapped: those edges now sit on the measured sound." if snap_on and rep.edges else
                      "; not snapped (--no-snap)." if rep.edges else ".")),
         "audioSha256": asha,
+        "spokenPerWord": True,  # (a word's spoken is what it says itself: a tag rides on its word, not the entry)
         "source": {"kind": "narration", "tool": TOOL, "audio": "audio/narration.wav", "duration": r3(total),
                    "voice_id": voice, "model_id": model, "voice_settings": vs, "gap": gap, "lead": lead, "tail": tail,
                    "snap": snap_on, "blocks": [rel_to(p, w.video_dir or w.base) for p in paths]},
@@ -3407,6 +3410,9 @@ def expected_words(path: Path, w: Where) -> list[str]:
         out = []
         for l in doc["lines"]:
             ws = l.get("words", [])
+            if doc.get("spokenPerWord"):  # (each word says its own: nothing to take apart)
+                out += [x for w_ in ws for x in untagged(str(w_.get("spoken") or w_.get("w", ""))).split()]
+                continue
             k = 0
             while k < len(ws):
                 said = untagged(str(ws[k].get("spoken") or ws[k].get("w", ""))).split()
