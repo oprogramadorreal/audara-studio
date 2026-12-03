@@ -1282,6 +1282,13 @@ class DubTest(unittest.TestCase):
         self.assertEqual(dub.similarity("السعر ١٫٢٥ دينار", "السعر 1.25 دينار"), 1.0)
         self.assertEqual(rep("यह Bel Air Airport Terminal 2 है", "यह Bel Air air air पोर्ट टर्मि नल टू है"), ["air"])
         self.assertEqual(rep("Huehue", "hue hue hue hue"), [])
+        # (codex) the numbers as the words read them: a range, a minus apart, a percent; the Arabic thousands mark aside;
+        # the best span with and without a copy each on its own
+        self.assertLess(dub.similarity("३-५ दिन", "35 दिन"), 0.85)
+        self.assertLess(dub.similarity("− ١٠", "10"), 0.85)
+        self.assertLess(dub.similarity("ছাড় ৫০%", "ছাড় 50"), 0.85)
+        self.assertEqual(dub.similarity("السعر ١٬٢٥٠ دينار", "السعر 1250 دينار"), 1.0)
+        self.assertEqual(rep("यह Open OpenAI window 2 है", "यह Open Open एआई विंडो टू है"), [])
         # (fable) words decide where a stretch credits more than its words in Latin letters alone would, so an
         # uncredited one beside a loanword doesn't turn the line back to characters
         tail = " और यह बहुत अच्छा है जो सब लोग पसंद करते हैं"

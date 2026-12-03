@@ -7063,6 +7063,13 @@ digits ("12 12 12 12" for "1212" is said twice), with Portuguese "huehue" among 
 its follow-up is the cost of keeping the laugh rule to a letter or two, recorded: "Hua hua hua hua" for "Huahua" and
 four "bye" for "Byebye" read as repeats, rare, where "BoraBora BoraBora" now isn't missed.
 
+Codex, at b2293a5, held two more wrong takes in the same check, which read the numbers word by word its own way: "३-५"
+was "35", "− ١٠" was "10" (the range and the sign apart lost) and "৫০%" was "50" (the percent dropped). The numbers
+are now read from the words as the comparison by words splits them, with sign, range and percent. Its follow-ups, taken:
+the Arabic thousands mark, never a point, is set aside ("1250" for "١٬٢٥٠"), and the best span beside a copy is chosen
+with the copy and without it each on its own ("Open Open एआई विंडो" for "Open OpenAI window" isn't a repeat). Fable
+would merge b2293a5 with nothing new.
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the

@@ -818,13 +818,6 @@ def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
     # (by characters as on main, so "1,5" for "1.5" or "10000" for "10,000" costs nothing; by words, what is said)
     # (and digits by their value where every number is the same on both sides: "123456" for "١٢٣٤٥٦" passes, "1234556"
     # doesn't, a code with a digit said twice; numbers that differ are compared as written, as on main)
-    by_value = lambda x: "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in norm(x))
-    numbers = lambda x: re.findall(r"-?\.?\d+(?:[.,/:–xX-]\d+)*", " ".join(spoken(w) for w in x.split()))
-    same = numbers(expected) == numbers(heard)  # (with their marks, word by word: "12.5" isn't "١٫٢٥", 1.25)
-    key = by_value if same else norm
-    chars = difflib.SequenceMatcher(None, key(expected), key(heard), autojunk=False).ratio() if norm(expected) else 0.0
-    if unspaced:
-        return chars
     def raw(x: str) -> list[str]:  # (the words as written, beside their keys; "C ++" is "C++", "− 12" "−12")
         out: list[str] = []
         sign = ""
@@ -838,6 +831,16 @@ def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
             elif out and spoken(w):
                 out[-1] += w
         return out
+
+    by_value = lambda x: "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in norm(x))
+    # (the numbers as the words read them, with sign, range, marks and percent: "12.5" isn't "١٫٢٥", "35" isn't "३-५",
+    # "10" isn't "− ١٠", "50" isn't "৫০%"; the Arabic thousands mark, never a point, aside: "1250" is "١٬٢٥٠")
+    numbers = lambda x: re.findall(r"-?\.?\d+(?:[.,/:–xX-]\d+)*%?", " ".join(spoken(w) for w in raw(x.replace("٬", ""))))
+    same = numbers(expected) == numbers(heard)
+    key = by_value if same else norm
+    chars = difflib.SequenceMatcher(None, key(expected), key(heard), autojunk=False).ratio() if norm(expected) else 0.0
+    if unspaced:
+        return chars
 
     er, hr = raw(expected), raw(heard)
     ew, hw = [spoken(w) for w in er], [spoken(w) for w in hr]
@@ -994,10 +997,10 @@ def repeats(expected: list[tuple[int, str]], heard: list[tuple[str, float | None
                         w0 = ew[i1] if a == j1 else ew[i2 - 1]
                         # (the heard words beside the copy that best make that word, up to three: "air पोर्ट" for
                         # "Airport", so a second "air" before it is too many)
-                        parts = [rest[:m] if a == j1 else rest[len(rest) - m:] for m in range(1, min(3, len(rest)) + 1)]
-                        near = "".join(max(parts, key=lambda ws: alike(w0, "".join(ws))))
-                        with_ = alike(w0, copy + near if a == j1 else near + copy)
-                        without = alike(w0, near)
+                        parts = ["".join(rest[:m] if a == j1 else rest[len(rest) - m:]) for m in range(1, min(3, len(rest)) + 1)]
+                        # (each with its own best span: "Open एआई" is "OpenAI" without "window")
+                        with_ = max(alike(w0, copy + x if a == j1 else x + copy) for x in [""] + parts)
+                        without = max(alike(w0, x) for x in parts)
                     if not rest or with_ <= without:
                         return max(a, b), n
                 elif loanwords(ew[i1:i2], rest) >= loanwords(ew[i1:i2], hw[j1:j2]):
