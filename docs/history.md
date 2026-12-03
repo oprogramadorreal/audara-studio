@@ -7237,10 +7237,21 @@ bye" for "बायबाय" is a repeat). Its two follow-ups taken: key() keep
 on a mark had dropped it, so Bengali "বলে" and "বলো", "কেন" and "কোন", "হতে" and "হতো" were one key, though no real
 verdict changed), and the "we’re" test uses the real English line, which the shortened one hadn't told apart from
 62239e7. Codex, on 0873337, found two copies that sound like a compound or a word beside them still excused
-("আবোল আবোল তা ল" for "আবোলতাবোল", "C C compiler" beside "अच्छा": 11 of its replays that c1b4658 refused): the word of
+("আবোল আবোল তাবোল" for "আবোলতাবোল", "C C compiler" beside "अच्छा": 11 of its replays that c1b4658 refused): the word of
 the text must itself be a sound said again ("हाहाहा", "बायबाय", "Huehue"). Fable would merge 0873337 (52 of its 55 doubling cases as meant, none
 different from c1b4658); two follow-ups to record, neither in a real take: an interjection respelt and doubled
-("Mm mm" for "Hmm") reads as a repeat, like the stretched "Huehue", and so do four "bye" for "बायबाय बायबाय". A laugh stretched past what the text writes ("hue hue hue hue" for
+("Mm mm" for "Hmm") reads as a repeat, like the stretched "Huehue", and so do four "bye" for "बायबाय बायबाय".
+Both would merge 502aa4b. Codex: all 3,026 of its single-word doubling replays refused (3,023 by the repeat check,
+three under 0.85), all 123 whole lines said twice in Japanese and Chinese found, all 757 cached scores and the 107
+archived warnings on 90 takes as at 0873337, the nine paired Hindi and Bengali voice tests passing (four on main),
+placement as at 9f121b2 on 35 recordings, 64,000 fuzzed cases without an error. Fable: every real score as at
+0873337 and none below main, the same 107 repeats on 89 takes, all 60 voice tests passing, 210 of 212 real loanword
+runs credited, placement unchanged, 18,000 fuzzed lines without an error; its last look's comparison with c1b4658
+had loaded 0873337 twice, and redone it differs only by the fixes and the follow-up below. Follow-ups, none in a real
+take: a phrase of four words or more said twice inside a stretch heard otherwise (doubled() looks at up to three:
+one of Codex's 4,730 phrase replays, "AI-native" split at its hyphen, passed at 0.855); and a word the transcript
+splits whose first half is the word before it reads as a repeat ("to to day's" for "to today's", "New New York" for
+"New NewYork"), which finding nothing in a stretch whose heard words joined are its text's words joined would clear. A laugh stretched past what the text writes ("hue hue hue hue" for
 "Huehue") is a repeat, as at c1b4658: the laugh rules went with the cut. The real results are unchanged.
 
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
