@@ -38,7 +38,7 @@
 //            outran their channel. It never scrapes youtube.com: YouTube's terms forbid automated access
 //            outside its APIs. Needs the network.
 //   check:   bun <skill>/scripts/youtube.ts check [<dir>] [--video <video>] [--duration <s | m:ss>] [--full [--size 1280x720] [--jpg]]
-//            The package against YouTube's limits: each thumbnail (it decodes; 16:9; at least 640 wide; its
+//            The package against YouTube's limits: each thumbnail (it decodes; 16:9, or --size's shape; 640 wide; its
 //            bytes), title.txt, description.txt (length; characters YouTube refuses; chapters: 0:00 first, three
 //            or more, ascending, each at least 10 s, the last too, against the video's length), tags.txt (the
 //            500-character count YouTube applies) and the hashtags. Exit 1 when YouTube would refuse or ignore
@@ -1122,10 +1122,19 @@ const graphemes = (s: string, lang: string) => [...new Intl.Segmenter(lang, { gr
 const SENT_END = /[.!?…。！？؟।॥]+["'”’»」』)\]]*$/;
 const CLAUSE_END = /[,;:—–、，；：،]["'”’»)\]]*$/;
 const NOT_END = /^(\d{1,2}\.|mr\.|mrs\.|ms\.|dr\.|st\.|sr\.|sra\.|jr\.|vs\.|e\.g\.|i\.e\.|z\.b\.|bzw\.|ca\.|nr\.|prof\.)$/i;
-type Tok = { text: string; start: number; end: number; sent: boolean; clause: boolean };
+type Tok = { text: string; start: number; end: number; sent: boolean; clause: boolean; space?: boolean };
 // (a Japanese line or subtitle doesn't open on a particle or an ending: は, を, から, ます)
 const noStart = (t: Tok, lang: string) => lang === 'ja' && /^(は|が|を|に|で|と|も|へ|の|から|まで|より|って|ます|です|た|て)/.test(t.text);
 type Cue = { start: number; end: number; lines: string[]; toks: Tok[]; note?: boolean };
+// (a language written without spaces keeps a space the text has between two words in another script: "Claude Code"
+// and "C++ Builder", not "ClaudeCode", which two Chinese and Japanese packages had to fix by hand; a space beside its
+// own characters or marks, as after a sentence's last mark for the dub's timing, is left out)
+// (fullwidth punctuation is theirs; fullwidth letters and digits, as in ＮＨＫ ＢＳ, are another script's, and Korean
+// keeps its spaces: 오징어 게임)
+const CJK = '(?:[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\u3000-\\u303f]|(?![\\uff10-\\uff19\\uff21-\\uff3a\\uff41-\\uff5a])[\\uff00-\\uffef])';
+const CJK_END = new RegExp(`${CJK}$`, 'u'), CJK_START = new RegExp(`^${CJK}`, 'u');
+const joinWords = (ts: Tok[], spaced: boolean) => spaced ? ts.map((t) => t.text).join(' ')
+  : ts.reduce((s, t) => s + (s && t.space && !CJK_END.test(s) && !CJK_START.test(t.text) ? ' ' : '') + t.text, '');
 
 function toks(words: { w: string; start: number; end: number }[], lang: string, spaced: boolean): Tok[] {
   const out: Tok[] = [];
@@ -1135,34 +1144,47 @@ function toks(words: { w: string; start: number; end: number }[], lang: string, 
     if (!text) continue;
     const sent = SENT_END.test(text) && !NOT_END.test(text), clause = CLAUSE_END.test(text);
     // a word with no spaces in it for a whole phrase (Japanese, Chinese): cut at its words, the time shared by length
-    const parts = !spaced && graphemes(text, lang) > 4 ? glue([...seg.segment(text)].map((s) => s.segment)) : [text];
-    const total = parts.reduce((n, p) => n + graphemes(p, lang), 0) || 1;
+    const parts = !spaced && graphemes(text, lang) > 4 ? glue([...seg.segment(text)].map((s) => s.segment))
+      : [{ text, space: false }];
+    const total = parts.reduce((n, p) => n + graphemes(p.text, lang), 0) || 1;
     let acc = 0;
     parts.forEach((p, k) => {
       const a = w.start + (w.end - w.start) * acc / total;
-      acc += graphemes(p, lang);
+      acc += graphemes(p.text, lang);
       const b = w.start + (w.end - w.start) * acc / total;
       const last = k === parts.length - 1;
-      out.push({ text: p, start: a, end: b, sent: last ? sent : SENT_END.test(p), clause: last ? clause : CLAUSE_END.test(p) });
+      out.push({ text: p.text, start: a, end: b, sent: last ? sent : SENT_END.test(p.text),
+        clause: last ? clause : CLAUSE_END.test(p.text), space: k === 0 || p.space });
     });
   }
   return out;
 }
 
-/** Word segments with their punctuation kept on the word before (a line never starts with 、 or 。). */
-function glue(parts: string[]): string[] {
-  const out: string[] = [];
+/** Word segments with their punctuation kept on the word before (a line never starts with 、 or 。) or, for an
+ *  opening bracket or quote, on the word after, each saying whether the text had a space before it: a space stays
+ *  on the side it was on ("MIT (USA)", "a / b"). */
+function glue(parts: string[]): { text: string; space: boolean }[] {
+  const out: { text: string; space: boolean }[] = [];
+  let space = false, open = '', openSpace = false;
   for (const p of parts) {
-    if (out.length && /^[\p{P}\s]+$/u.test(p)) out[out.length - 1] += p.trim();
-    else if (p.trim()) out.push(p.trim());
+    const t = p.trim();
+    if (!t) { space = true; continue; }
+    const punct = /^[\p{P}\s]+$/u.test(p);
+    if (punct && /^[\p{Ps}\p{Pi}]/u.test(t)) { if (!open) openSpace = space; open += t; space = false; continue; }
+    if (open && space) { out.push({ text: open, space: openSpace }); open = ''; }  // (« Bonjour »: its space kept)
+    if (punct && out.length && !space && !open) { out[out.length - 1].text += t; continue; }
+    out.push({ text: open + t, space: open ? openSpace : space });
+    open = '';
+    space = false;
   }
+  if (open) out.push({ text: open, space: openSpace });
   return out;
 }
 
 /** The best two lines for a cue (or one), within `line` graphemes each: a break after punctuation when there is one,
  *  the lines as even as can be, the bottom one the longer. null when the words don't fit in two. */
 function breakLines(ts: Tok[], lang: string, rule: SubRule): string[] | null {
-  const join = (a: Tok[]) => a.map((t) => t.text).join(rule.spaced ? ' ' : '');
+  const join = (a: Tok[]) => joinWords(a, rule.spaced);
   const whole = join(ts);
   if (graphemes(whole, lang) <= rule.line) return [whole];
   let best: { cost: number; lines: string[] } | null = null;
@@ -1190,7 +1212,7 @@ function buildCues(all: Tok[], lang: string, rule: SubRule, gap: number): { cues
     if (!part.length) return;
     let lines = breakLines(part, lang, rule);
     if (!lines) { // one word longer than two lines: kept whole, reported
-      lines = [part.map((t) => t.text).join(rule.spaced ? ' ' : '')];
+      lines = [joinWords(part, rule.spaced)];
       long.push(lines[0]);
     }
     cues.push({ start: part[0].start, end: part[part.length - 1].end, lines, toks: part });
@@ -1202,7 +1224,7 @@ function buildCues(all: Tok[], lang: string, rule: SubRule, gap: number): { cues
     while (cur.length && (!breakLines([...cur, t], lang, rule) || t.end - cur[0].start > SUB_MAX)) {
       let k = -1;
       for (let i = cur.length - 1; i >= 1; i--) if (cur[i - 1].clause) { k = i; break; }
-      const used = k > 0 ? graphemes(cur.slice(0, k).map((x) => x.text).join(' '), lang) : 0;
+      const used = k > 0 ? graphemes(joinWords(cur.slice(0, k), rule.spaced), lang) : 0;
       let at = k > 0 && used >= rule.line * 2 / 3 ? k : cur.length;
       // the next subtitle would open on a particle: end this one a word earlier
       while (at > 1 && noStart(at < cur.length ? cur[at] : t, lang)) at--;
@@ -1511,8 +1533,10 @@ async function checkFolder(dir: string, video?: string, proj?: string): Promise<
   const judge = (name: string, kind: string, w: number, h: number, bytes: number) => {
     sizes.set(name, [w, h, kind]);
     const desc = `${w}x${h} ${kind}, ${kb(bytes)}`;
-    if (Math.abs(w / h - 16 / 9) > 0.01) add('FAIL', name, `${desc}: not 16:9, so YouTube letterboxes or crops it`);
-    else if (w < MIN_WIDTH) add('FAIL', name, `${desc}: under YouTube's minimum width of ${MIN_WIDTH}`);
+    // (the shape asked for: 16:9 by default, 9:16 for a Short's --size 1080x1920)
+    if (Math.abs(w / h - wantW / wantH) > 0.01) add('FAIL', name, `${desc}: not ${shapeOf(wantW, wantH)}, so YouTube letterboxes or crops it`);
+    // (YouTube's minimum: 640 wide for a video's, 640 high for a Short's)
+    else if ((wantH > wantW ? h : w) < MIN_WIDTH) add('FAIL', name, `${desc}: under YouTube's minimum ${wantH > wantW ? 'height' : 'width'} of ${MIN_WIDTH}`);
     else if (bytes > DESKTOP_UPLOAD_BYTES) add('FAIL', name, `${desc}: over 50 MB, YouTube's limit`);
     else if (bytes > MOBILE_UPLOAD_BYTES) add('warn', name, `${desc}: over 2 MB, so the YouTube app can't upload it (Studio on a computer can); shoot --jpg 90 makes it smaller`);
     else add('ok', name, desc);
@@ -1648,19 +1672,22 @@ async function checkFolder(dir: string, video?: string, proj?: string): Promise<
   const wantKind = opts.has('jpg') ? 'JPEG' : 'PNG';
   const allRight = [...sizes.values()].every(([w, h, kind]) => w === wantW && h === wantH && kind === wantKind);
   if (full) {
-    if (thumbs.length !== 3) add('FAIL', 'package', `${thumbs.length} thumbnails: the full package has three options`);
+    if (thumbs.length < 3) add('FAIL', 'package', `${thumbs.length} thumbnails: the full package has three options`);
+    else if (thumbs.length > 3) add('note', 'package', `${thumbs.length} thumbnails: Test & Compare takes three of them`);
     for (const [name, [w, h, kind]] of sizes) {
       if (w !== wantW || h !== wantH) add('FAIL', 'package', `${name} is ${w}x${h}, not the ${wantW}x${wantH} asked for`);
       if (kind !== wantKind) add('FAIL', 'package', `${name} is ${kind}, not ${wantKind}${wantKind === 'PNG' ? ' (--jpg if JPEG was asked for)' : ''}`);
     }
     for (const f of missing) add('FAIL', 'package', `${f} is missing`);
-    if (thumbs.length === 3 && !missing.length && allRight && sizes.size === 3) add('ok', 'package', `complete: three ${wantW}x${wantH} ${wantKind} thumbnails, the title, the description and the tags`);
-  } else if (missing.length || thumbs.length !== 3) {
+    if (thumbs.length >= 3 && !missing.length && allRight && sizes.size === thumbs.length) add('ok', 'package', `complete: ${thumbs.length === 3 ? 'three' : thumbs.length} ${wantW}x${wantH} ${wantKind} thumbnails, the title, the description and the tags`);
+  } else if (missing.length || thumbs.length < 3) {
     add('note', 'package', `${thumbs.length} thumbnail(s)${missing.length ? `; no ${missing.join(', ')}` : ''} (fine for a narrower request; --full holds it to the whole package)`);
   }
 
   return report(out, full, thumbs.length > 0 && !decoded);
 }
+
+const shapeOf = (w: number, h: number) => { const g = (a: number, b: number): number => (b ? g(b, a % b) : a); const d = g(w, h); return `${w / d}:${h / d}`; };
 
 function report(out: Finding[], full: boolean, undecoded = false): number {
   const pad = Math.max(...out.map((f) => f.what.length));

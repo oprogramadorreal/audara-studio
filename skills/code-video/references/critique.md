@@ -409,7 +409,9 @@ reply gives the director, every time:
 
 - the preview link (a click or Space plays it), and a `?t=` link to the moment worth watching first;
 - the critic's verdict (the last round's, SHIP or ONE MORE PASS), the fixes made since it as not yet
-  reviewed, and the findings left open; qc.py's `motion`, `glance` and `blank` lines (and, for a loop, the
+  reviewed, and the findings left open, with the stretch its first look called weakest in its own words (one
+  first look called an ending "stock footage any video about technology would have"; only "one more pass"
+  reached the director, who said the same in three notes, and five rounds of footage followed); qc.py's `motion`, `glance` and `blank` lines (and, for a loop, the
   `seam` line `--loop` gives on the whole loop, not a clip) on the last full-cut draft (by default
   `out/<video>/<video>-draft.mp4`), and after a round of notes on the clips of what it changed, each saying
   what it covers, with a `?t=` link to each hold the treatment doesn't mark;

@@ -177,7 +177,7 @@ ElevenLabs"), and `tts` is built around them.
   Respell only what the voice gets wrong: symbols (`P(doom)`), numbers that read wrong (`1E30`),
   names in another language (`Claude` in a Portuguese narration). Respellings go in a say map, not
   in the script: `say.tsv` lines of `shown<TAB>spoken` (`P(doom)`, a tab, `pê dum`), a JSON
-  object, or `--say 'IA=I-Á'` (`align.py song` reads the same map, for the user's own recording).
+  object, or `--say 'IA=iá'` (`align.py song` reads the same map, for the user's own recording).
   `words.json` keeps `w` as shown and adds `spoken`, so scenes find `findWords('P(doom)')`. An
   all-capitals entry (`IA`) only matches all-capitals text, so the Portuguese verb "ia" stays as
   it is.
@@ -187,6 +187,10 @@ ElevenLabs"), and `tts` is built around them.
   the say map the director approved on an earlier project, respell what went wrong before, and test the rest
   rather than respelling on a guess: a respelling can turn into another word ("bâgui" was heard as "bag").
   After a respelling, transcribe the takes and check every occurrence of the word, not only the one flagged.
+  A hyphen inside a respelling is held as a pause: `I-Á` put a pause between the letters the director heard
+  as too long, where `iá` didn't. An English term mid-sentence ("empresa AI-native") drew a 0.3 to 0.5 s pause
+  before it on every take, quoted or respelled, until its entry joined it to the word before
+  (`empresa AI-native`, a tab, `empresa-ei-ai-native`): three takes of three without it.
 - **Generate the key lines several times and keep the most natural take**: the opening line, the
   reveal, a joke. `--takes 3 --block N --yes`, listen, then `--pick K --block N`. A line whose delivery
   carries the moment (scared, sad, comic) is decided by ear in place: keep two or three takes and give the
@@ -217,7 +221,9 @@ ElevenLabs"), and `tts` is built around them.
 - **Listen to the names before approving a file**: people, products, foreign words.
 - Keep stage directions out of the text: the voice reads them aloud. Audio tags such as
   `[whispers]` exist only on v3 and v4, and go on the say map's spoken side (`Calma.`, a tab,
-  `[low, calm] Calma.`), so the shown words stay as written. A tag sets the register of all it opens:
+  `[low, calm] Calma.`), so the shown words stay as written. A quiet tag ([softly], [quietly]) on a line of a
+  few words can come out a whisper, another voice to the listener, and swallow a name's last sound. A tag sets
+  the register of all it opens:
   to stress one word, tag the parts apart or keep the take that says it right. On v4 a request made
   again doesn't repeat a take: keep the one the director heard (`--takes`, then `--pick`).
 - Pace: pdoom-video's approved narration ran 159-181 words per minute, with the rhythm coming from

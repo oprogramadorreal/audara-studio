@@ -1534,6 +1534,13 @@ def respell(display: str, entries: list[SayEntry]) -> tuple[list[str], list[Grou
     return toks, groups
 
 
+TAGS = re.compile(r"\[[^\]]*\]")  # audio tags on a say map's spoken side ([low, calm]): directions, not words
+
+
+def untagged(s: str) -> str:
+    return " ".join(TAGS.sub(" ", s).split())
+
+
 def bare(s: str) -> str:
     i, j = 0, len(s)
     while i < j and not s[i].isalnum():
@@ -1622,7 +1629,9 @@ def block_words(b: Block, al: dict) -> list[dict]:
             if midT:  # spoken words with no shown word of their own: the shown word before them carries them
                 host = words[D[p - 1]] if p else words[D[len(D) - q]]
                 host["start"], host["end"] = min(host["start"], midT[0][0]), max(host["end"], midT[-1][1])
-                host["spoken"] = g.say
+                # (it says them with its own word, not the whole entry: a check reading the words back says each once)
+                mid = list(g.spoken[p:len(g.spoken) - q])
+                host["spoken"] = " ".join([g.spoken[p - 1]] + mid if p else mid + [g.spoken[len(g.spoken) - q]])
             continue
         if len(midD) == len(midT):
             for d, tm, s in zip(midD, midT, midS):
@@ -2152,13 +2161,14 @@ def report_wrote(out: Out, before: dict[Path, int], now: dict[Path, int]) -> Non
 def names_to_hear(b: Block) -> list[str]:
     """What the director should hear said before approving the voice on block b: its capitalised words that don't
     start a sentence (names, products, acronyms) and the say map's entries, as respelled."""
-    said = {i: g for g in b.groups if g.shown for i in g.idx}
+    # (an entry that only adds a tag says the words as shown: not a respelling to listen for; an accent is one)
+    said = {i: g for g in b.groups if g.shown and untagged(g.say or "") != " ".join(g.shown.split()) for i in g.idx}
     found: list[str] = []
     for i, tok in enumerate(b.tokens):
         g = said.get(i)
         if g is not None:
             if i == g.idx[0]:
-                found.append(f"{g.shown} (said \"{g.say}\")")
+                found.append(f"{g.shown} (said \"{untagged(g.say)}\")")
             continue
         word = bare(tok)
         if word.count("(") > word.count(")") and tok[tok.find(word) + len(word):].startswith(")"):
@@ -2388,7 +2398,11 @@ def assemble_narration(out: Out, w: Where, script: Path, blocks: list[Block], pa
                 x["syl"] = [[s + off, e + off] for s, e in x["syl"]]
             ws2.append(x)
         line = {"i": li, "text": " ".join(b.tokens), "start": 0.0, "end": 0.0, "words": ws2, "block": b.n,
-                "file": rel_to(paths[li], w.video_dir or w.base)}
+                "file": rel_to(paths[li], w.video_dir or w.base),
+                # (where the block's own recording sits in narration.wav, with its air; and where its sound starts
+                # and ends: what is between two blocks' sounds is the silence between them)
+                "span": [r3(at / SR), r3((at + s1 - s0) / SR)],
+                "sound": [r3((at + int(round(ons[li] * SR)) - s0) / SR), r3((at + int(round(offs[li] * SR)) - s0) / SR)]}
         if b.chapter:
             line["chapter"] = b.chapter
         lines.append(line)
@@ -2434,6 +2448,7 @@ def assemble_narration(out: Out, w: Where, script: Path, blocks: list[Block], pa
                   + ("; snapped: those edges now sit on the measured sound." if snap_on and rep.edges else
                      "; not snapped (--no-snap)." if rep.edges else ".")),
         "audioSha256": asha,
+        "spokenPerWord": True,  # (a word's spoken is what it says itself: a tag rides on its word, not the entry)
         "source": {"kind": "narration", "tool": TOOL, "audio": "audio/narration.wav", "duration": r3(total),
                    "voice_id": voice, "model_id": model, "voice_settings": vs, "gap": gap, "lead": lead, "tail": tail,
                    "snap": snap_on, "blocks": [rel_to(p, w.video_dir or w.base) for p in paths]},
@@ -3396,10 +3411,30 @@ def expected_words(path: Path, w: Where) -> list[str]:
     if isinstance(doc, dict) and doc.get("lines"):
         out = []
         for l in doc["lines"]:
-            for x in l.get("words", []):
-                out += str(x.get("spoken") or x.get("w", "")).split()
+            ws = l.get("words", [])
+            if doc.get("spokenPerWord"):  # (each word says its own: nothing to take apart)
+                out += [x for w_ in ws for x in untagged(str(w_.get("spoken") or w_.get("w", ""))).split()]
+                continue
+            k = 0
+            while k < len(ws):
+                said = untagged(str(ws[k].get("spoken") or ws[k].get("w", ""))).split()
+                keys, own = [say_key(x) for x in said], say_key(str(ws[k].get("w", "")))
+                k += 1
+                # a say entry over several shown words is carried whole by one of them (block_words puts it on the
+                # first, or on the one before a tag inside it): its words already said before that one, and the
+                # shown words after it, aren't expected twice
+                if ws[k - 1].get("spoken") and own in keys:
+                    i = next((i for i in range(len(keys) - 1, -1, -1) if keys[i] == own
+                              and (i == 0 or [say_key(x) for x in out[-i:]] == keys[:i])), 0)
+                    if i:
+                        said, keys = said[i:], keys[i:]
+                    rest = keys[1:]
+                    while rest and k < len(ws) and say_key(str(ws[k].get("w", ""))) == rest[0]:
+                        rest.pop(0)
+                        k += 1
+                out += said
         return out
-    return " ".join(p for p, _ in read_script(path)).split()
+    return untagged(" ".join(p for p, _ in read_script(path))).split()
 
 
 def cmd_stt(a, out: Out) -> None:

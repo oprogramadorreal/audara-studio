@@ -358,6 +358,15 @@ class TakesEndToEndTest(unittest.TestCase):
         made = self.tts("--voice", VOICE, "--yes")
         self.assertTrue(made["ok"], made.get("error"))
         self.assertEqual(self.paid(), [1, 1, 1, 1])
+        # each line says where its own recording sits in narration.wav, in order and apart (dub.py meets two lines
+        # between them), and each word's spoken is its own
+        doc = json.loads((self.out / "data" / "words.json").read_text(encoding="utf-8"))
+        spans = [l["span"] for l in doc["lines"]]
+        self.assertTrue(doc.get("spokenPerWord"))
+        self.assertTrue(all(a[1] <= b[0] for a, b in zip(spans, spans[1:])), spans)
+        self.assertTrue(all(s[0] <= l["start"] and l["end"] <= s[1] for s, l in zip(spans, doc["lines"])), spans)
+        # and where its sound starts and ends, inside it (dub.py meets two lines halfway between their sounds)
+        self.assertTrue(all(s[0] <= l["sound"][0] < l["sound"][1] <= s[1] for s, l in zip(spans, doc["lines"])), doc["lines"])
         main2 = self.ndir / f"02-{SLUG2}.mp3"
         first = self.sha(main2)
 
@@ -460,6 +469,65 @@ class TakesEndToEndTest(unittest.TestCase):
         pick = self.tts("--pick", "2", "--block", "3")
         self.assertTrue(pick["ok"], pick.get("error"))
         self.assertEqual(self.sha(self.ndir / f"03-{SLUG2}.mp3"), heard[1])
+
+
+class TagsTest(unittest.TestCase):
+    """A say map's audio tags are directions, not words (2026-12-02: a narration's check listed "[smug, boasting]" and
+    "eu consigo" as unheard, 87 such differences against 324 words, and the real slips were found only in the raw
+    transcript; the names to hear listed tags)."""
+
+    def test_expected_words_and_names(self):
+        with tempfile.TemporaryDirectory() as td:
+            wj = Path(td) / "words.json"
+            wj.write_text(json.dumps({"lines": [{"words": [
+                {"w": "Agora", "spoken": "[smug, boasting] Agora eu consigo"}, {"w": "eu"}, {"w": "consigo"},
+                {"w": "tudo", "spoken": "túdo"}, {"w": "IA", "spoken": "iá"}]}]}), encoding="utf-8")
+            self.assertEqual(eleven.expected_words(wj, None), ["Agora", "eu", "consigo", "túdo", "iá"])
+            script = Path(td) / "s.txt"
+            script.write_text("[calm] Agora eu consigo.\n", encoding="utf-8")
+            self.assertEqual(eleven.expected_words(script, None), ["Agora", "eu", "consigo."])
+        self.assertEqual(eleven.untagged("[low, calm] Calma."), "Calma.")
+
+    def test_round_trip_through_the_writer(self):
+        """The say map's entries through eleven.py's own word writer (respell, block_words) and back through its check:
+        a tag before an entry, a tag inside one (codex's review: "do not [whispers] stop" read back as "do do not
+        stop"), an accent-only respelling, which is one to listen for, and a tag-only entry, which isn't."""
+        key = eleven.say_key
+        entry = lambda shown, spoken: eleven.SayEntry(shown.split(), [key(x) for x in shown.split()],
+                                                      [False] * len(shown.split()), spoken.split())
+        entries = [entry("do not stop", "do not [whispers] stop"), entry("Agora eu", "[calm] Agora eu"),
+                   entry("sabia", "sábia"), entry("I know I do", "I know I [whispers] do")]
+        display = "Agora eu sabia, do not stop. I know I do."
+        toks, groups = eleven.respell(display, entries)
+        b = eleven.Block(1, 2, display, toks, groups, None)
+        text = b.spoken
+        n = len(text)
+        al = {"characters": list(text), "character_start_times_seconds": [i * 0.05 for i in range(n)],
+              "character_end_times_seconds": [(i + 1) * 0.05 for i in range(n)]}
+        words = eleven.block_words(b, al)
+        with tempfile.TemporaryDirectory() as td:
+            wj = Path(td) / "words.json"
+            wj.write_text(json.dumps({"lines": [{"words": words}]}), encoding="utf-8")
+            got = [key(x) for x in eleven.expected_words(wj, None)]
+        self.assertEqual(got, ["agora", "eu", "sabia", "do", "not", "stop", "i", "know", "i", "do"], words)
+        names = eleven.names_to_hear(b)
+        self.assertTrue(any(x.startswith("sabia") and "sábia" in x for x in names), names)
+        self.assertFalse(any("do not stop" in x or "[" in x for x in names), names)
+        # an entry whose first word is also the word before it (codex's third look: "no no more no more")
+        toks, groups = eleven.respell("no no no more.", [entry("no no more", "[calm] no no more")])
+        b = eleven.Block(1, 2, "no no no more.", toks, groups, None)
+        n = len(b.spoken)
+        al = {"characters": list(b.spoken), "character_start_times_seconds": [i * 0.05 for i in range(n)],
+              "character_end_times_seconds": [(i + 1) * 0.05 for i in range(n)]}
+        with tempfile.TemporaryDirectory() as td:
+            wj = Path(td) / "words.json"
+            wj.write_text(json.dumps({"lines": [{"words": eleven.block_words(b, al)}]}), encoding="utf-8")
+            self.assertEqual([key(x) for x in eleven.expected_words(wj, None)], ["no", "no", "no", "more"])
+            # what eleven.py writes now says so, and each word's spoken is read as its own ("New York" said "New York
+            # City" before "City life": codex's fourth look)
+            wj.write_text(json.dumps({"spokenPerWord": True, "lines": [{"words": [
+                {"w": "New"}, {"w": "York.", "spoken": "York City."}, {"w": "City"}, {"w": "life"}]}]}), encoding="utf-8")
+            self.assertEqual([key(x) for x in eleven.expected_words(wj, None)], ["new", "york", "city", "city", "life"])
 
 
 if __name__ == "__main__":

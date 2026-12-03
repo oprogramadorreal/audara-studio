@@ -598,9 +598,10 @@ What came back from that is now three steps of the existing skills, not a new on
   (42 characters a line, Japanese 13, Korean and Chinese 16; 5/6 s to 7 s; graphemes counted, so Devanagari
   and Bengali are measured as they read; Japanese breaks after a particle, never before one). They carry the
   narration word for word, so their reading speed is reported against the language's guide, not enforced.
-- **One offer, two choices, after a whole package.** The package in a 15-language preset (the languages with
-  the most native-speaking YouTube users in one 2025 estimate; it counts speakers, not views, so it is never
-  called "the most-watched"), the video's own language counted once; and, apart, dubbed tracks in the
+- **One offer, two choices, after a whole package.** The package in a 16-language preset (the 15 languages with
+  the most native-speaking YouTube users in one 2025 estimate, which counts speakers, not views, so it is never
+  called "the most-watched"; and Chinese, which that ranking leaves out and directors asked for every time),
+  the video's own language counted once, each named in words, not codes; and, apart, dubbed tracks in the
   narration's own ElevenLabs voice. The offer says what the default already has, what each choice adds, which
   spends credits ("no generation credits" for the packages, not "free"), where the files go, the estimate, the
   cap and the balance, that it takes hours and one yes covers every language, that nobody will have listened
@@ -642,6 +643,20 @@ How a track is made, and why:
   subtitles.
   These bounds are tested, not proof:
   `verify`'s numbers and the director's eye are. Each line is matched to the original line's level.
+- **Cuts where the sound is quiet, not where the word times say.** The voice service's word times drift where
+  a sound has no letters: a scoff a tag asked for moved them 0.4 s in a dialogue's dub, and a cut there
+  clipped "Computer", which its transcript still heard whole. So two sentences of a line are cut apart in a
+  pause measured on the sound within 0.6 s of the word times: the one their own gap overlaps, else the nearest,
+  since the word times are right more often than not and a comma's pause or a stop consonant is quiet too (the
+  quietest one, tried first, cut real narrations worse than before). Where the word times sit outside that pause,
+  the sound decides and the later sentence's words move with it; a word time is corrected only when the voice
+  speaks through 7 of the 10 ms frames beside it, so a breath before a word doesn't become its start. Two lines
+  (two recordings) meet in the silence between their recordings, which eleven.py now writes into words.json
+  (`span` on each line), so a scoff opening a line stays with it; a take made before that falls back to the first
+  pause of 0.25 s or more after the earlier line's words. A line whose voice doesn't pause there stays one
+  piece; each piece keeps what sounds around its words up to where it meets the next (a breath, a scoff a tag
+  asked for), trimmed only inside a real overlap with the next piece's (silence given up first) or before the
+  video starts, and speech running across a meeting point, or trimmed, is an open issue.
 - **The bed is the original's, exactly.** `dub.py mix` writes a plan from the video's own mix record: the
   music and every effect at the times and gains that mix resolved, the dub's voice in place of the narration,
   and its placed words for the voice checks. `mix.py build` takes such a plan (`voice_words`) only with
@@ -657,9 +672,21 @@ How a track is made, and why:
   (the translation, the narration, anchors, levels, the placement, the video's words and mix: one shared
   check for place, mix, verify and status), its placement's open issues, and a transcription of the placed
   voice (paid, inside the job: the words that reached the track,
-  cuts included); loudness against the original mix and across languages is listed to listen to, not failed.
+  cuts included), compared line by line for words heard twice as well as overall: a short tagged line said
+  twice in most of a dialogue's 15 dubs passed a 97 to 100% similarity. Loanwords the transcriber writes in
+  Latin letters count as heard when they sound like the word (Hindi and Bengali voice tests failed on them; a
+  wrong Latin word mustn't pass for it); a number in digits doesn't, since
+  nothing here reads number words, and words the transcript adds count against it. The matching stays small: a
+  change to it earns its code by a result on real transcripts, not a written form that might occur (it once grew
+  700 lines that changed nothing real: docs/history.md, 2026-12-03). Loudness against the original mix and across
+  languages is listed to listen to, not failed.
   What nothing checks (an accent, a delivery, the translation's meaning) is said before the yes and in every
   hand-off.
+- **One voice, for now.** A dialogue (a voice per character, `who` on each line) is refused by `plan` rather
+  than priced in one voice; references/dub.md says what a project's own tool for it keeps. Two such tools, the
+  second copied from the first, dropped the ledger and cut at word times: dialogue in `dub.py` (a voice per
+  `who`, each speaker's take assembled in line order) is the next step, with the question it reopens, whether a
+  Voice Library voice can take a cap on the rate the account was billed for it.
 - **Models by language.** Multilingual v2 doesn't speak Bengali or Vietnamese: those take `eleven_v4`, named
   in the estimate before the yes, its voice test the first paid request there. `eleven.py tts --language`
   holds v3, v4 and Flash to a language.
@@ -680,7 +707,7 @@ default subtitles); ElevenLabs' dubbing API (it separates speech from a finished
 own: here the stems exist, and the translation is read before anything is paid); YouTube's automatic dubbing
 as the only path (free, but from Portuguese only into English and Spanish, in a voice it picks: named in the
 offer instead); a local transcriber for the check (free, but heavy for a batch of long tracks on a CPU, and its quality
-in these 15 languages unmeasured here); lifting every line the mix flags; a general segment-plan format for placement (sentence and
+in these 16 languages unmeasured here); lifting every line the mix flags; a general segment-plan format for placement (sentence and
 word anchors covered the reference's hand plans); reconciling an unknown outcome through the account's
 history API (counted as spent and named instead); and tags per language.
 

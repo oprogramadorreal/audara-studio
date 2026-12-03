@@ -6472,3 +6472,806 @@ That session made its loop without the template's help, as "engine changes inclu
 
 **Not run:** `cv-range-loop` and the other task cases (an hour or more each per tool); `qc.py --loop` on a
 `--jobs` final, whose pieces are joined (an odd gap at a join would read as unjudged).
+
+## Dubs that cut a word or said a line twice, and Chinese by default (0.18.0, 2026-12-02)
+
+The director published a dialogue explainer's package in 16 languages with dubbed tracks, then listened to the
+English one: "at around 13s there is a cut, a hiccup when you say "computer science". At around 5:41 you say
+"hum hold on" twice." They asked what the skills could change so it wouldn't happen again; for Chinese in the
+preset by default, having asked for it by hand twice ("for all 15 supported languages plus chinese", "for all
+supported languages, including chinese"); and for whatever else the recent sessions with the skills showed.
+Three readers went through four sessions of one channel's project (the 6:46 dialogue explainer and its package,
+the earlier dialogue video it followed and its package, a Shorts cut of that one with its package, two updates of
+the project's audara files); Codex (Herdr tab 2) and a Fable session (tab 3) were consulted over two rounds,
+the first without the readers' reports.
+
+**Why the skill's dub wasn't used.** Both videos are dialogues: two squirrels, a Voice Library voice each, a `who`
+on each line of `data/words.json`, made by the project's own dialogue tool (the skills have no word for a
+dialogue). On the first, `dub.py plan` priced all 83 lines in one speaker's voice, never named the second, and
+refused it: "No dub with this voice can be approved: a voice the account doesn't own". The session ("the two
+characters are the real blocker") wrote its own dub tool: a script per speaker per language, each Portuguese
+line's delivery tags carried to its translation, `eleven.py --yes` called directly (no ledger, no cap, no shares:
+references/dub.md forbids it), a voice test per voice, `hear` on each speaker's unplaced narration (so nothing the
+placement did could show), and sentences cut at ElevenLabs' word times. The second video copied it.
+
+**What went wrong there.** A scoff the tag asked for before "Software engineering..." has no letters, so the word
+times after it ran 0.4 s late; the cut between that sentence and "Computer science..." fell inside "Computer". On
+the real English take the word times put "Computer" at 16.06 s, and the pause measured on the sound ends at
+15.66 s, where it starts. A transcript hears a clipped word whole, so the checks passed it. And a short tagged line,
+"Hum, pera aí..." read [realizing something, slowly], was said twice: the whole phrase in English and Chinese,
+"hmm" twice in Hindi, Arabic, Russian, Japanese and Bengali, stuttered in Indonesian and Vietnamese, with a
+stutter on Japanese's first line and Vietnamese "Được, được" too. Each track's transcript matched its text at 97
+to 100%, and the pass mark was 85%. The session fixed the project's tool (cuts moved onto the measured pause,
+edges pushed out to silence, a scan of every transcript for inserted words, the lines made again without their
+tag) and rebuilt all 15 tracks.
+
+**dub.py had both weaknesses, milder.** It cut at `quietest()` within 0.13 s before the first word's time and
+0.25 s after the last's, so a 0.4 s drift put both windows inside the word, and a cut where the voice still
+sounded was a note. `hear` and `verify` passed 85% similarity and printed 12 differences, none classified.
+
+**What changed.**
+
+- `dub.py place`: two sentences of a line are cut apart in a pause measured on the sound within 0.6 s of the
+  word times (`pause_between`: quiet is every 10 ms frame 24 dB under the stretch's loud ones, for 60 ms or more,
+  with speech on both sides), the one the word times' own gap overlaps most, else the nearest. Where the word
+  times sit outside that pause the sound decides: the earlier sentence ends where its speech does, and the later
+  one's words move with its start. A line whose voice doesn't pause there stays one piece (a note). Each piece
+  keeps what sounds within 40 dB around its words, up to halfway to the next word either side (a breath, a scoff
+  a tag asked for); speech within 24 dB of the piece's loud frames running across that halfway point is an open
+  issue (`edges_db` in the placement).
+- `dub.py hear` and the voice test: words heard twice where the text says them once (a run that repeats the
+  words around it, one word or one character heard again beside itself, a stutter; letters for languages without
+  spaces) are found line by line and put on the line they were heard in, by the placed line's times; `verify`
+  keeps the track from ready while any is left, and asks for a free re-hearing when a transcript predates the
+  check. The comparison counts as heard a run of the text in another script that came back in Latin letters or
+  digits (an English loanword or a number in Hindi or Bengali: the earlier package's Hindi voice test failed twice
+  at 81% and Bengali at 65% on transcripts a loanword-aware comparison scored 95% and 100%), and words the
+  transcript adds count against it. The say map's tags aren't expected words, nor a several-word entry's words
+  twice, whether the tag comes before the entry or inside it. Cantonese no longer passes for the Mandarin the
+  preset promises.
+- `dub.py plan` refuses a narration whose lines name more than one speaker, or whose records name several voices
+  (`--voice` names the one when only one speaks), instead of pricing every line in one voice.
+- `eleven.py`'s own transcript check had expected each tag, and a several-word say entry's words twice: the
+  newest narration's check read "324 of 411 words match (78.8%)", its 20 listed differences all tags or doubled
+  words ("expected '[smug, boasting]', heard ''", "expected 'eu consigo', heard ''"), and its real slips were
+  found only in the raw transcript. Tags are left out, an entry's words counted once, and the names to listen
+  for leave out entries that only add a tag.
+- references/dub.md: steps 4 and 6 say the above; a "Several voices" section says what a project's own dialogue
+  dub keeps (the yes and a ledger, a voice test per voice, cuts in measured pauses, the placed dialogue heard line
+  by line, mix.py with the video's bed, dub.py's files); lessons: spoken, Hindi, Arabic, Japanese and Bengali ran
+  14 to 21% longer than the Portuguese (Japanese with fewer characters: "half its characters" is about the bill,
+  not time), which left up to 57 lines open in a language and about 180 reworded and made again; a tag on a short
+  line said twice.
+
+**Measured on the real transcripts.** The line-by-line check, run on the whole-take transcripts the second video's
+dubs kept from before their retakes, finds every repeat the session found by hand, leaves German's "Moment mal"
+heard as "momento mau" alone (a mishearing, not a repeat), flags an English line whose text was shortened after
+that transcript (`hear` ties its transcript to the placed voice, so that can't happen in dub.py), flags the
+drawn-out "Então tá!" in Japanese and Chinese, which the session had also made again, and finds one the session
+didn't: Korean "그게, 그게 널 바꿨어", and Chinese stutters on three short lines ("没，没问题", "为，为什么",
+"我，我相信"), one character each, which the project's scan couldn't see. The Korean line was later made again
+without its tag; the others weren't, as far as the records show. The director was told where to listen.
+
+**Chinese by default.** The preset's ranking (native-speaking YouTube users) has no Chinese, since YouTube is
+blocked in mainland China; directors asked for it in both packages anyway. It joins as an unranked 16th: zh-Hans,
+Simplified script and a Mandarin voice, as both packages made it; Traditional (zh-Hant, Noto Sans TC) for Taiwan
+and Hong Kong when asked. Nothing in `dub.py` or `youtube.ts` lists the preset, and both knew `zh` already. The
+offer and the hand-off name every language: a hand-off that listed codes drew "what language is bn?". `youtube.ts
+srt` joined the words of a language without spaces with nothing between them, so "Claude Code" became
+"ClaudeCode" in Chinese and Japanese (fixed by hand in both packages): two words in Latin letters or digits keep a
+space.
+
+**From the other sessions.**
+
+- `youtube.ts check` FAILed a Short's 1080x1920 thumbnails as "not 16:9" even with `--size 1080x1920`, and a fourth
+  thumbnail the director asked for as not three; with "fix every FAIL" in SKILL.md, each session explained them.
+  The shape is now the one asked for; fewer than three thumbnails fail, more get a note. youtube.md says a
+  Short's is 9:16 and that `preview` still crops it.
+- The respelling example `IA=I-Á` held a pause between the letters the director heard as too long; `iá` didn't.
+  An English term mid-sentence ("empresa AI-native") drew a 0.3 to 0.5 s pause before it on every take, quoted or
+  respelled, until the entry joined it to the word before (`empresa-ei-ai-native`, three takes of three).
+- The critic's first look on the newest video called its ending "stock footage any video about technology would
+  have"; the hand-off passed on "one more pass", the director then said the same in three notes, and five rounds
+  of footage followed (about 2.5 hours, 7.7 GB). The hand-off now quotes the stretch the first look called
+  weakest. That changes what the director is told, not the critic's bar, so the gate didn't apply.
+- A translation for a dub is written to the original's speaking time; the offer gives the likely bill at the
+  account's own rate beside the list-rate most (one offer quoted 96,460 credits; about 69,300 were spent, as the
+  printed 0.49 a character predicted); Arabic's `dir="rtl"` goes on the words, since on `<html>` a page shot
+  blank; another channel's @handle in a description notifies it (a director had it taken out).
+
+**Consulted.** In the first round both agreed on porting the measured pause and a line-by-line repeat check,
+zh-Hans, and a guard; they split on dialogue (Codex: keep it in the project's tool with the guard and a page of what
+it must keep; Fable: dub.py should learn several voices). With the readers' evidence, both now want dialogue in
+dub.py, Codex in this release and Fable in the next. Its shape, from a reader and both: `who` on each line, a
+voice per `who` named before the yes, `speak` once per voice, each speaker's blocks assembled in line order into
+the existing take so place, mix, hear and verify stay as they are, a voice test per voice. It is left for the next
+release because it reopens the 2026-11-17 decision that a cap holds only with a voice the account owns or a
+premade one, and these videos' voices are Library voices: Fable would accept one on the rate this account was
+billed for it (reserved at the list rate, the job stopped at the first block billed above it, the plan saying the
+cap rests on the account's bills); Codex would not without a maximum known before sending. That is the director's
+question, since it is what they pay.
+
+**Left out, and why.** `JobLock` holding through `speak`'s paid requests, so languages run one at a time (the
+lock is why the ledger can be trusted); Russian subtitle lines opening on a dash, `noStart` unanchored, hashtags cut
+at combining marks, a one-word cue after one ending on an article (a subtitles release, with tests); `preview` as
+Shorts cards; render.ts's verify without the browser's version (a Chrome update made 803 of 945 frames "changed"),
+hanging silently when headless Chrome crashed, and a retried piece's message ("so this render wrote nothing") that
+an agent's wait took for a failure; additive light piling up alpha in the engine's float target; `names_to_hear`
+on every block of a full run. Each happened once or belongs to another skill's tool.
+
+**The pull request's reviews.** Codex and Fable reviewed it apart; both asked for changes. Fable placed real
+eleven.py narrations onto themselves through `place`, on 58 lines of two or more sentences from three
+narrations, this branch against main: the first version's finder took the quietest stretch within 0.6 s, so a
+comma's pause, a stop consonant or an earlier pause won, and three real lines lost up to 0.47 s of a sentence
+with no issue raised (main's own cuts were right there; main left 0.07 and 0.12 s out of two other lines). Its
+edge walked out until one 10 ms frame was quiet and then read that frame as silence: with 1,262 real lines'
+word times moved 0.4 s late, 151 start edges stopped inside speech and none raised an issue. Codex reproduced
+the same wrong pause with an interword pause beside the sentences' one, a first sentence still clipped when its
+word times ended early (speech to 2.00 s, timed to 1.60), a 10 ms window rounded to 479 samples read as silence,
+"twelve" heard as "90" and an unrelated extra sentence both scoring 100%, a repeat put on the line before its
+own, a whole Chinese reply 好 said 好好 missed, a tag inside an entry ("do not [whispers] stop") read back as
+"do do not stop" by both checkers, Cantonese passing a Mandarin test, an accent-only respelling hidden from the
+names to hear, `--voice` taking another voice's settings and plan refusing the approved job's own voice, a 540x960
+Short thumbnail refused for its width (YouTube's Shorts minimum is a height of 640: its help page on custom
+thumbnails, read 2026-12-02), "C++ Builder" glued in Chinese, and the test using a project's own character names.
+Fable also caught Turkish "kısa yazı" heard as "uzun film" scoring 100% (ı isn't ASCII), the offer's "likely"
+figure that plan didn't print, and a wrong test count. All taken: the pause is the one the word times' gap
+overlaps, the sound corrects word times only where they sit outside it, a piece's edges come from what sounds in
+its half of each gap, and speech across the halfway point is the issue; Latin script is read by the letters'
+names; plan prints the likely total.
+
+**The second look.** Fable would merge it then: on its real self-placements the branch left speech out of no line
+of 58 narration lines and 48 dialogue lines (main left 0.06 to 0.39 s out of six, the scoff line that started this
+among them), all 1,232 lines with word times moved 0.4 s late kept their real start (main kept 2), and the
+single-character rule flagged four real Chinese stutters. Codex confirmed the same on its runs and asked for eight
+more changes, Fable for two: a breath before a word timed right became that word's start (a sentence 0.43 s late
+with no issue; 0.29, 0.16 and 0.18 s on three real lines), so a word time with quiet beside it is now kept; the
+sound kept before the first words could start before the video and two pieces' kept sounds could overlap (550 ms
+dropped, 400 ms overlapped, no issue), so they now meet halfway between their words only where they would overlap,
+and speech that cuts off is an issue; two lines met halfway between their word times, which fell inside a scoff
+opening the next line ("[scoffs] What a joke!" in English and German, an issue advising a retake that would scoff
+again, and a breath 19 dB under a quiet sentence reported as a cut word), so lines meet in the pause between them as
+sentences do; a 20 ms pause at a meeting point was flagged, so only speech on both sides of it is; a tag inside an
+entry repeating a word ("I know I [whispers] do") still doubled it; an empty word list skipped the voice test's
+repeat check; "बारह" heard as "90" scored 100%, so a number in digits isn't credited (nothing here reads number
+words; the real Hindi and Bengali voice tests pass on loanwords alone, at 100% and 90 to 96%); a space inside one
+timed Japanese entry and "ＮＨＫ ＢＳ" were glued (fullwidth letters aren't CJK punctuation); the likely total used the
+narration's model's rate for a language on another model. All taken, with tests.
+
+**The third look.** Fable would merge it: on its reruns the branch lost speech on none of 106 real lines (main on
+six), kept the start of 1,227 of 1,232 lines with word times 0.4 s late and raised an issue on the other five (main
+lost a median 0.31 s on 1,230, silently), and over nine whole takes (366 lines) raised one cut issue where main
+dropped 0.28 to 0.57 s of five lines opened by a tag. Codex asked for nine more, Fable noted three of them too: the
+new trimming cut 100 ms of a real English word where the two sounds overlapped by only 14 ms (trimming now stays
+inside the overlap and gives up silence first); a line opening on a short scoff with a longer quiet after it gave
+the scoff to the line before (lines now meet in the first pause after the earlier one's words); speech past a
+meeting point that fell inside an analysis frame was dropped with both edges unchecked (the last part of a frame
+is kept, and every meeting point is checked); a breath 20 ms before a word timed right still moved it, and a word
+timed 10 ms after its onset was moved onto the breath before it (a word time is kept when there is near-silence
+within 80 ms of it); a breath was judged against a quiet sentence's level (now against the louder side); "बारह
+कंप्यूटर" heard as "90 computers" scored 100% (a Latin word no longer credits the number beside it); an entry whose
+first word is also the word before it ("no no more" in "no no no more") was read back wrong (eleven.py now writes a
+tag on the word it goes with, not the whole entry); a voice test heard before the repeat check could unlock the
+rest (it is heard again, free); the likely total mixed receipts from two models (the rate is read per model); and
+"MIT (USA)" became "MIT( USA)" in a Japanese subtitle (an opening bracket goes with the word after it).
+
+**The fourth look.** Both measured the branch well ahead of main again (on 106 real lines it lost speech on none,
+main on six; 1,231 of 1,232 lines with word times 0.4 s late kept their start, main 2) and found the third round's
+rules wrong at their edges. The first pause after a line, between two lines, was the 60 ms stop before the "k" of
+"joke." on the real English take (once a sentence's move had pulled its end early), so its release fell between the
+pieces, and a chuckle ending one recording went with the next; both asked for the recordings' own boundaries, which
+eleven.py knows when it joins the blocks and now writes as each line's `span`, and a take without them takes the
+first pause of 0.25 s or more. The near-silence rule for word times was fooled one way by a quiet frame inside a
+word (a word 0.4 s early with its anchor reporting no error) and the other by room tone at -30 to -37 dB that
+never counts as near-silent; a word time is now corrected only when the voice speaks through 7 of the 8 frames
+beside it. Judging a cut against the louder neighbour hid a cut in a line 28 dB quieter, so a cut is judged against
+its own piece again, and the pause between two sentences is measured against the quieter one, so a breath beside
+a quiet sentence isn't taken for a pause. Also: a voice test that passed and failed when heard again didn't count
+the failure, and status called it passed; a picked take's copied receipt was counted twice in the likely rate;
+eleven.py's new `spoken` made a correct "New York City. City life" read as a stutter (words.json now says its
+spoken is per word, `spokenPerWord`, and the checkers read such a file word by word; the old shape, which align.py
+and standin.py still write, keeps its reading); « Bonjour » and 오징어 게임 lost a space in subtitles (an opening
+mark with a space after it stays apart, and Korean keeps its spaces).
+
+**The fifth look.** Fable would merge it, with follow-ups. Codex would hold it for one thing, each recording's sound
+kept to its own line: eleven.py's edge snapping had pulled a line's first word time 0.8 s back into the recording
+before it, so a chuckle ending that recording played twice, once with each line, and a line the video cuts could
+leave its opening scoff on the line before. A word time outside its own line's recording is now moved inside it,
+and each piece's sound stays inside its own recording. A transcript of a take whose words an older eleven.py wrote
+can read a respelling as said twice: hear says to rebuild the words first (free) before buying a block.
+
+**The same video's next correction.** The director listened again: "at around 2:44, the audio is like a whisper
+when we say 'that changed you' ... It sounds like is another character speaking", and the character's name came
+out a shorter English name in places. The line had kept the Portuguese reading's [softly, with weight]: on three
+words it came out a whisper in most languages, the session measured about half as voiced as the speaker's lines
+around it (the original was close to its neighbours), and 1 to 6 semitones lower. The name lost its last vowel where
+a sigh and [quietly] led into it, in English and all three times in Bengali, and was said otherwise in Italian. The
+session probed a few directions per language, two seeds each, kept the take closest to the speaker's own lines
+around it (voicing and pitch, its own measuring script), rejected one direction that turned the line into a
+question in Spanish, and re-transcribed the names: 2,999 credits. Its measuring script is the project's; the skill
+gains two lines: references/dub.md says the original's delivery tags are a start, not a copy, that a quiet tag on a
+short line and a sigh before a name are where it went wrong, and to read the transcript's differences for names;
+elevenlabs.md says the same of a quiet tag on a short line in any narration. Mixing four languages at once ran out
+of memory on that machine; step 5 says one at a time.
+
+**Follow-ups, from the fifth look.** Measuring a pause against the quieter sentence keeps two more real sentence
+pairs together (the audio whole, the second sentence not placed at its own start) and lets a breath become a moved
+sentence's start (0.25 s late, inside the tool's own 0.4 s bound); a moved sentence's end moves with its start, so
+in a tight slot its last 0.11 s can be trimmed (an issue is raised); an entry whose spoken words share no shown
+word ("5.5 GB" said "cinco ponto cinco gigabytes") is still read with its last shown word too, as main read it; a
+take without spans and a gap under 0.25 s can give a sigh opening a line to the line before; word times far off
+the sound pass without a warning that they disagree. Each makes a sentence a little late, keeps two together or
+adds a line to a check; main drops speech silently in the same runs.
+
+**The sixth look.** Codex's two span cases passed; it held for three more and Fable for two sentences of text. A
+sentence moved onto its pause could run past its own recording, so the word times are kept inside it again after the
+sentences' corrections; with a gap of 0.12 or 0.07 s the recordings' silent padding overlaps, and the spans were
+then ignored and a chuckle dropped, so two recordings meet halfway between their spans whether or not they overlap;
+hear's "free" rebuild could make a block that was missing, so it now says whether it would. Step 6 said a name
+heard otherwise "is the voice's", which the transcriber's own misspellings contradict (eleven.py itself says names
+can differ in writing and sound right), so it says to listen there; the lesson said takes were kept "by ear", which
+nobody did, so it says how they were measured; design.md still said digits count as heard. On takes made before the
+spans (every take on disk), Fable found 243 of 245 real lines where a first word time pulled back into the recording
+before plays that line's ending twice, as main does without a word; place now notes it, and that speak rebuilds the
+words for free.
+
+More follow-ups: `speak --takes` in dub.py doesn't print eleven.py's takes report, which the lesson points to.
+
+**The seventh look.** Fable would merge it; Codex held for two things Fable had also found. Two recordings under
+0.10 s apart met halfway between their padded spans, and eleven.py pads 0.05 s before a recording's sound and 0.15 s
+after, so the meeting point fell inside the next line (13 ms of its first word played with the line before, both
+flagged); eleven.py now writes where each block's sound starts and ends (`sound` beside `span`), and two lines meet
+halfway between their sounds. And hear's hint ran eleven.py's tts to learn whether a rebuild would cost anything,
+which rewrote the take's words as a side effect, and called it free after a failed voice lookup; it no longer runs
+anything and says what speak does: rebuild the words for free with every block made, and make a missing block,
+paid inside the job.
+
+**The eighth look.** Both would merge it at this point. Fable's reruns: with the new sound edges, two recordings 0.6,
+0.2, 0.12, 0.07 and 0.03 s apart meet cleanly, and its 33 real takes (1,554 lines) placed onto themselves raise no
+issue, with no piece holding another line's sound and no ending left out. Codex's last two follow-ups: speak rebuilds
+for free only while every block's audio and its timing file are there (with one alignment file missing it bought
+that block again); and at a custom gap of 30 ms or less a snapped word can still replay 20 to 50 ms of a trailing
+chuckle (flagged, the chuckle kept on its own line, where main misplaced all 230 ms of it without a word).
+
+**A review of the pull request after that.** Codex reviewed it again as a whole and found five more, all reproduced
+and taken. Two sentences run together, with the only pause between two words of the first, were cut in that pause
+and the second took "engineering" with it: a quiet stretch on a gap the sentence's own word times have, missing the
+sentences' gap, is now the sentence's pause, and the line stays whole. Any word in Latin letters was credited for a
+word in another script, so "यह banana है" passed for "यह कंप्यूटर है" and could unlock the rest of a language: the
+credit now needs the two to sound alike, their consonants compared once the other script is put in Latin letters by
+anyascii (ISC licence, pure Python, a new dependency of dub.py), which scores the real loanwords of the Hindi and
+Bengali voice tests 0.5 to 1.0 and "banana" 0; those tests still pass. Repeats were found by aligning the whole
+script first, so a line said twice could borrow a later line's word and look whole while that line was silent: with
+the placed lines' times, each line is now compared with what was heard in its own time. A phrase of eight words said
+twice escaped the six-word window, and "I I" the two-letter minimum: the same words right beside a heard run, however
+many or short, are now a repeat. On the dubs' real transcripts the check finds the same repeats as before and no new
+ones.
+
+Its look at those fixes, and Fable's, found what they broke. The new filter dropped the real pause when word times 0.4 s
+late put a word gap of the first sentence on it, and the nearest pause left was inside the second sentence ("Computer"
+moved whole to the first piece; on a real recording a cut moved from its 48.0 to 48.4 s pause to 49.15 s): when a
+pause on a word's gap is dropped and none is left on the sentences' gap, the line now stays whole. A pause starting
+right at the search window's edge wasn't seen at all, so the frames now reach 0.25 s past it. The loanword bar of 0.5
+credited "cat", "carpet" and "hamster" for "कंप्यूटर" and a right word carried a wrong one ("computer banana" for
+"कंप्यूटर गेम"); it is now 0.75, word by word where the counts agree. And it failed the commonest loanword in these
+videos: "एआई" (AI) has no consonant, and a real Bengali voice test fell from 0.92 to 0.85 (Fable), so a word with one
+consonant or none is compared by all its letters; Bengali writes English v with ভ ("লেভেল" for "level"), so the
+aspirates map as Indic scripts write English sounds. Every real Hindi and Bengali voice test of both videos passes
+(0.89 to 1.0), the real loanwords seen all match, and none of the wrong words does except "gym" for "गेम". The
+rebuild hints say it is free only while every block's audio and timing file are there and current. Follow-up (Fable):
+with every word 0.4 s late, the filter keeps 24 of 106 real lines' sentences together where the commit before kept 20
+(no more speech lost).
+
+Fable would merge that; Codex found four more, all taken. The wider frames let a pause after the second sentence (on a
+real Arabic take with word times 0.4 s late) take the whole second sentence into the first piece: a pause must now leave
+each sentence 30 ms of its own speech between it and their outer word times. Runs of different lengths credited one
+match twice ("computer 90" scored 87.5% for "कंप्यूटर ए आई"): each heard word now credits the one to three written words
+it stands for, in order and once, and a number nothing. Two word times that meet inside a measured pause were taken for
+no gap at all, and beside a word's own pause the line was kept whole with its second sentence 0.65 s from its picture:
+a gap of no width counts as on the pause it falls in. And "आईफोन15" passed as "iPhone16": numbers in a name must agree.
+Testing those turned up one more: a side of the search with no sound at all put the quiet bar under everything, so no
+pause could be found; each side is now judged by its audible frames. Fable's follow-up was not left for later: the
+0.75 bar refused "साइंस" for "Science", "इंजीनियरिंग" for "Engineering" and "पेंटिंग" for "painting" (the nasal mark
+comes out "m", a soft c was read as k), so the real "software engineering... computer science..." paragraph would fail
+a voice test (0.71 in Hindi, 0.67 in Bengali); with m and n together and a soft c read as s it scores 1.0, and 210 of
+212 real loanword runs heard in Latin letters are credited (Fable). The price is that near-homophones pass: "sense" for
+"साइंस", "pointing" for "पेंटिंग", "counter", "commuter", "copter" and "camera" for "कंप्यूटर", "team" for "टाइम",
+"medal" for "मॉडल", "label" for "লেভেল", "collage" for "कॉलेज", "gym" and "gum" for "गेम"; unrelated words still don't
+("banana", "cat", "carpet", "hamster", "table"): the voice test is there for a take in the wrong language or garbled, a
+voice reading its text doesn't say "pointing" for "पेंटिंग", and two failed tests stop a language, as a real Hindi one
+nearly did. Every real Hindi and Bengali voice test of both videos passes (0.89 to 1.0). Both reviewers agreed.
+
+Fable would merge that. Codex found four more, all taken. Measuring each side of the search by its audible frames also
+raised the bar 3 dB where both sides had speech, which on a real Portuguese take let a 60 ms dip count as the pause and
+dropped 0.59 s of the next sentence: a side is now left out only when it is all silence. "Computer" for "दो
+कंप्यूटर" (two computers) scored 100%: a heard word now stands first for one written word, and for more only when
+none alone sounds like it, except an acronym, which stands first for its letter names ("ए आई" for "AI"), so a number
+left out isn't credited. A written compound heard as two words ("वेबपेज" as "web page", "चैटबॉट" as "chat bot") failed:
+two or three heard words can now stand for one written word, and don't count as words added. And digits were made
+plain on the written side only, so "آيفون١٥" failed against a transcript's "iPhone١٥": both sides now.
+
+Fable found nothing in that; Codex found four more, and they showed the word-by-word matching was the weak part: each
+rule added for one case broke another. "no computer" was taken as a compound and scored 100% for "कंप्यूटर" with the
+negation in it; "AI" passed for "ए आई" and "ai" didn't, while "SIM" for "दो सिम" credited the number; and the first
+"gameplay" of "गेम प्ले, लेवल डिज़ाइन, गेमप्ले लूप" matched the later "गेमप्ले" and skipped "level design" (33%). The
+matching is now one alignment, in order, that credits the most: a heard word stands for one written word, for two or
+three only when each of them is needed, or for its letters' names when it is an acronym of any case (each letter's
+English name compared, so "ए आई" is "AI" or "ai" and "दो सिम" isn't "SIM"); two or three heard words stand for one
+written word when together they sound more like it than any one alone ("web page", not "no computer"); a number stands
+for nothing. And the side of the search left out as silent was one whose 90th percentile was under -90 dBFS, which threw
+away a side with five audible frames and replayed 0.2 s of a real take: a side is kept when anything in it sounds.
+
+Both found the alignment's first form recursed: a 520-word run heard in Latin letters (a track in the wrong language, or
+a language whose transcript comes back in Latin letters) raised RecursionError after the transcription was paid, and
+again on every run. It is now a table filled from the end, units only near the diagonal, with the sound comparisons
+cached: 550 words take 0.2 s. Codex also found that "chatbot" credited "दो चैट बॉट" (two chatbots) and "web page two"
+credited "वेबपेज" with "two" in it, and a side with four sounding frames in silence still hid a 0.96 s pause; Fable,
+that "वेब पेज" heard as "webpage" got half. A run of words now stands for one word on the other side only when together
+they sound more like it than any smaller run of them does, on both sides alike, and a side whose 90th percentile sits
+at silence is measured by its sounding frames.
+
+Fable would merge that. Codex found three more, of lower weight, all taken: twelve acronyms said letter by letter then
+twelve compounds heard as two words drifted past the 12-word band and scored 82% (every pairing is now tried for runs up
+to 40,000 cells, 200 words by 200, and a band of 24 beyond); "वेब या पेज" (web or page) passed as "webpage" because only
+neighbouring words were tried as fewer (every smaller choice of a three-word run is now, the middle one left out
+included); and "आई फोन 15" for "iPhone15" lost its "आई" (a name whose first letter is said by its name now matches). Two
+follow-ups from Fable: a loanword of one consonant ("न्यू" for "New", "ओके" for "Okay") still isn't credited, a small
+cost; and in a run longer than 200 words, 40 words added or left out in the middle score lower than an in-order match
+would, which errs toward flagging a take that bad.
+
+Fable would merge that too, with one more follow-up of the same weight ("यू ट्यूब" written as two words and heard as
+"YouTube" gets half; "यूट्यूब" as one is credited). Codex held it on four: past the 40,000 cells a clean passage of
+25 acronyms, 25 compounds and 110 words dropped from 100% to 81% for one word more, since any band leaves a cliff
+somewhere; "compiler" took "सी कंपाइलर" (C compiler) whole, the "c" of it read as the letter's name; "email" took "ई
+और मेल" (E and mail), the first suffix that passed kept without asking whether each word helped, while "iPadAir" got
+only "आई पैड" of "आई पैड एयर"; and a quote before "code" left the whole word to match again after its first letter was
+taken. The alignment is now exact at any length: a bound on how alike two runs can sound (their letters in common, the
+most SequenceMatcher could match) is found for every pair at once with numpy, only the pairs it allows are compared,
+and the table is filled a row at a time, so 2,000 words take 1.4 s and 4,000 take 7 s, where the band took 7 and 17. A
+first letter counts as said by its name only with a consonant after it in the word, punctuation aside ("iPhone",
+"email", not "compiler" or "code"), and its rest takes two written words only when better than either alone. All 695
+transcripts of the video score as they did.
+
+Fable would merge that; Codex found four more, all taken. "client" still took "सी क्ला इंट" (C client) whole, the "l"
+after its "c" a consonant, while "eInk" lost its "ई": the rule asked the wrong thing. A first letter now counts as said
+by its name when the written words after it sound more like the rest of the heard word than like all of it, vowels
+breaking a tie ("फोन" is "Phone" more than "iPhone"; "कंपाइलर" is "compiler" more than "ompiler"). A run where every
+word sounds like every other (1,100 spellings of one consonant sequence) held every candidate pair at once, 193 MiB:
+they are found and used a few rows at a time now, 27 MiB, though such a run still takes a minute to compare, which no
+transcript comes near. "Java™" lost to its "TM" (a symbol isn't said now), and the letter counts were int16, wide enough
+only for words under 4,096 consonants (int32). From Fable, taken too: a single letter heard as a letter ("C" for "सी")
+is credited like an acronym of one.
+
+Fable would merge that, with one follow-up; Codex held it on four, all taken. Letters' names were compared through
+alike()'s spelling, which blurs b, v and p and m and n on purpose: "बी" (B) was P and V too, so "P" passed for it, "वाई"
+(Y) didn't pass for "Y" at all, and, Fable found, "बोल", "पल" and "डबल" were W's name, so a word left out before
+"website" was hidden. A written word is now a letter's name only when it is the closest of the English names as other
+scripts write them, compared plainly ("bi", "vai", "ec" for "एच"). A single letter is credited only alone ("C." yes,
+"C++" and "C#" no). Dropping every symbol had taken "×" from "2×2" (so "matrix22" passed and "matrix2x2" didn't) and
+"㎏" entirely: only marks nobody says (™, ®, ©, ℠) are dropped, before the letters are read too ("eInk™"). And the
+vowel tie-break is cached: 700 of "ई मेल" heard as "email" take 3.7 s, not 10.6.
+
+Fable would merge that, with one follow-up; Codex held it on five, all taken. The plain names missed how other scripts
+spell them (Arabic "sy" for C, Hindi "eph" for F, Bengali "bhi" for V, which came out B): a sound written with two
+letters is read as one, y as i and w as v, on both sides. A written name with a number ("एम2", M2) was M, so "M" passed
+for it: a word with a number is no letter's name. "सी।" and "Ｃ" weren't a letter alone: the punctuation around a heard
+word is any Unicode punctuation but "#" and its kind, its width made usual. "I" passed for "ई" (E) by sound though "ई"
+is E's name: a letter's name heard as a lone letter is credited by its name only. And a name led by a spoken letter took
+"HDR+" and "iOS1.2" once norm() had dropped the "+" and the point: it applies only to a heard word of letters and
+digits. Fable's follow-up: at 0.75, common words were letters' names ("दिल" D, "एक" X, "गेम" M), so "उसके D में"
+passed for "उसके दिल में"; the bar is 0.85, with the few spellings between added (Hindi W, Bengali Y, Korean C). What
+stays: "के" is K exactly as Hindi writes it, and "भी" (also) is V as Bengali writes it.
+
+Fable would merge that; Codex held it on six, all taken, and they showed the hand-made spellings were the weak part: the
+w-as-v fold made Arabic "واي" (Y) V, Arabic "زد" (Z) fell below 0.85. The names are now the 26 as the preset's scripts
+with spaces write them (Hindi, Bengali, Arabic, Russian, Korean), read through anyascii, and each of the 130 is its own
+letter and only it but Arabic "بي", which is B and P alike. A run of two or more letters' names ("वी पी एन") is credited
+only letter by letter, never by sound ("VPM" and "PDF/A" passed by sound), and is no rest for a spoken first letter;
+an acronym may be up to twelve letters ("LGBTQIA"). A written word with a symbol ("सी++", "सी#") or already in Latin
+letters ("AI", which was I) is no letter's name. Fable's follow-up, heavier than the earlier ones and recorded as the
+next step rather than taken here: common short loanwords aren't credited ("ऐप" for "app", "वेब" for "web", "न्यू" for
+"new", "ओके" for "okay", 15 of 28 tried), since a heard "w" is read as a vowel and a written "व" as a consonant, and a
+word of one consonant is compared letter by letter. A voice test with two of them in 13 words would fail, as every
+loanword does on main; loosening it reopens what a wrong word can pass for, so it wants its own change and review.
+
+Fable would merge that, with nothing to add; Codex held it on six. Pooling five scripts and comparing them in Latin
+letters let different words meet: Arabic "فاي" (the "fi" of WiFi) and "في" (V) are both "fy", so "واي فاي" failed as
+"WiFi" and passed as "YV", and Russian "бы" was Arabic "بي" (B or P). A written word is now compared only with the names
+its own script writes, by its letters as written (0.85: "فاي" and "في" are 0.8 apart; two spellings of Hindi W 0.92),
+an invisible joiner or direction mark aside (one in "डब्ल्यू" or before "سي" made a right W or C fail), with Arabic's
+own letters for v, p and z among them and a name of two words ("дабл-ю"). Symbols said with a word (#, +, /) must be
+heard with it, as numbers must ("F#" for "إف", "F" for "إف#"), and a word the text already has in Latin letters is
+heard only as itself ("VPN मॉडल" passed as "VPM model").
+
+Asked to tell what should hold the merge from what could follow, Codex named five regressions and one follow-up, all
+taken. Names were compared with their case ("Эй би си" failed as "ABC"): in small letters now. "एफ़", F with the nukta
+Hindi writes for English sounds, wasn't F, so "BDF" passed for "पी डी एफ़" by sound: the nukta is set aside, and the
+one-word Russian W ("даблъю") is among the names. "C++" was "C" in the comparison of words and of characters both, so
+"C++ कोड" passed as "C code": the symbols said (#, +) are kept there. The rule that heard a word the text has in Latin
+letters only as itself refused "GitHub" for "Git हब", and the spoken-first-letter rule took "iPod" for "आई Pad": the
+part in Latin letters is heard as it is, at the start or end of the word, the rest by sound. Scripts the table hasn't
+(Gujarati, Hebrew) lost the names they had: they are compared in Latin letters with all of them, as before. The
+follow-up, taken too: an invisible mark on the heard side is set aside like one on the written side.
+
+Fable, looking at the commit before, held it on two regressions from 592b74f. A word the text has in Latin letters,
+heard with other spacing ("Chat GPT" for "ChatGPT", "WiFi" for "Wi-Fi", "GPT4" for "GPT-4"), was refused: the part in
+Latin letters, heard as it is, now spans the heard words joined, and a number beside it is heard as it is too ("GPT5"
+isn't "GPT-4"). And a slash had to be on both sides, though nobody says it and a transcript adds or drops one freely
+("TCP/IP" for "टीसीपी आईपी"): only # and + must be. Its follow-up, recorded: a symbol written on one side and said as a
+word on the other ("सी शार्प" heard "C#", "सी प्लस प्लस" heard "C++", "गूगल प्लस" heard "Google+") is never credited,
+as before this change, and "C#" heard "C sharp" now loses the letter too, since "C#" is no longer "C" (0.6 where it
+was 0.8: both fail a short line, and "C" passing for "C++" was worse). Two more, recorded: a name in Latin letters
+heard in another spelling beside a loanword counts as a wrong word (the rule that stops "VPM" for "VPN"; better than
+main), and a number the transcript splits off a word in Latin letters ("GPT 4" for "GPT4") isn't credited, as on main.
+
+Codex, at dce65fe, named six more as blockers, counting any earlier commit of this branch as the baseline. That made
+every change blockable by the one before it, and it isn't what the check is for. Main credits no loanword at all, so a
+right take this refuses costs a listen, as on main; a wrong take it passes reaches viewers. A blocker is now a wrong take
+passing that a real dub could make, or a regression from main; a right take refused is a follow-up. Six wrong takes
+passed, all taken. "PowerPoint खोलें" passed for "Power पॉइंट मत खोलें" ("don't open PowerPoint"): the part in Latin
+letters was heard as it is but the words left took any rest, so they too must now beat any fewer of them, and a spoken
+first letter before a word in Latin letters must be heard better without it ("CompilerPro" isn't "सी कंपाइलर Pro").
+Setting the nukta aside made "ज़ी" (Z) "जी" (G): it is kept, and "एफ़" and "ज़ी" are named as written. The fallback
+for scripts outside the table read Hebrew "בי" (B, but "vy" in Latin letters) as V, so "VVC" passed for BBC: no
+fallback now; Gujarati and Hebrew are in the table, and a script outside it has no letters' names, as on main. "1/2" and
+"1.5" were "12", "C ++" was "C" (the "++" apart dropped) and "F♯" was "F": a number's point or slash is kept, an
+operator apart joins the word before it, ♯ is #, and ™ is set aside there too.
+
+Codex found six more wrong takes passing at 675a358, all taken. "computer computer" for "कंप्यूटर" passed with no
+repeat found, since the repeat check read only words inserted: inside a stretch heard otherwise, words said twice in a
+row that the text doesn't say twice are a repeat too. "½" and Arabic "١٫٥" lost their marks ("12", "15"): the fraction
+slash is a slash and the Arabic decimal sign a point. "−12" was "12" and "B♭" "B": a number's minus is kept (a hyphen
+before a digit, alone, is one) and ♭ like #. "Notifications" took "No नोटिफिकेशन्स", "No" from its first letters: the
+words left must be heard better without the word in Latin letters than with it. "install" passed for "अनइंस्टॉल" and
+"mute" for "अनम्यूट": a word and the same word with un-, in-, non-, dis-, de- or mis- before it no longer sound alike.
+"जी" (G) passed for "ज़ी" (Z) in the same script, the nukta dropped by the comparison of words: two words that name
+different letters aren't the same word. Comparing every letter's name as its letter had made Bengali "এল" (came, and L)
+differ from "এলো" (came) in a real voice test, so only two names of different letters differ. Fable, at a3dbda0, held
+one regression from main: the comparison by characters had kept a number's marks, so "1,5" for "1.5" or "10000" for
+"10,000" cost a little in every language; it is as on main again, the marks kept only between words. Its follow-ups,
+taken: a number with its point counts as Latin letters, so the loanwords beside "1.5" are credited; Hebrew "איי" is A
+as well as I; Gujarati "યુ" is U.
+
+Fable would merge 7c34ee3; Codex found six more wrong takes passing there, all taken. "1/5liter" passed for "1.5लीटर",
+".5" for "5" and "− 12", a minus apart, for "12": a number's marks are part of the sound of a word too, a leading
+point is kept, and a minus standing apart joins the number after it. "decrypt" passed for "एन्क्रिप्ट": a negating
+prefix swapped for another (en- for de-, in- for dis-) makes another word too, though one that only extends the other
+("d", "ds") is the noise of a transliteration, which "डिज़ाइन" (design) showed at once. "NotificationsDashboard" took
+"No नोटिफिकेशन्स Dashboard", the "No" credited because only both edges together were weighed: each edge in Latin
+letters, kept instead, must be heard worse, vowels breaking a tie (so "iPhone" is "i फोन"). A repeat with one copy in
+each script ("computer कंप्यूटर") was no repeat, and one the text says itself ("टिक टिक") hid any other in its
+stretch, and none over four words was looked for: an inserted word beside its text word in the other script is a
+repeat; each of the text's own is paired with one heard; up to twenty words. Its follow-ups, taken: "tom tom" for
+"tomtom" isn't one, and the comparison of consonants is cached. Fable's, taken: within one script a sound written
+apart ("Ha ha ha" for "Hahaha", "w w w" for "www") isn't said twice, so the doubled-word rule keeps to a stretch heard
+in Latin letters where the text isn't; without times, a repeat goes on the line where it falls in its stretch; and the
+note shows the words as heard ("कंप्यूटर", not the key "कपयटर"). Fable's other follow-up stays one: negating prefixes
+outside the list ("एसिंक" heard "sync") still pass, as the voice would have to drop a syllable and no list is
+complete.
+
+Fable would merge e51efcd; Codex held it on six. One isn't the loanwords': a word dropped from a line of seven ("No",
+or the minus of "−12 dB") leaves 0.857 or more and passes, as the same omission does on main in every language
+without loanwords, since the 0.85 bar is there for a transcriber's noise. Main refuses those lines only because it
+refuses every loanword line, right or wrong. A single word dropped from a long line is for the listen to hear, not the
+score, so it stays as it is. The five others, taken: two words in Latin letters on one edge ("Show No") were weighed
+together, so the "No" not said hid in them: each word at an edge, kept instead, is weighed alone. "−.5" was ".5": a
+minus before a point is one. "3–5" was "35" and "1½" "11/2": a range's dash between digits is kept, and a fraction
+after a whole number is apart from it. "VPN वी पी एन" was no repeat: an acronym beside its letters' names, in either
+order, is one. And a doubled word in Latin letters beside a word in Hindi in the same stretch was missed: the rule
+looks at the words in Latin letters in any stretch where the text isn't all in them. Codex's follow-ups, taken: "1,5"
+and "1.5" are one number, a thousands mark aside; a Japanese repeat is shown with its voicing marks ("ゲーム"). One
+stays: when the text says "वी पी एन वी पी एन", "VPN VPN" is flagged, its two acronyms not paired with the four words.
+Fable's follow-ups at e51efcd, taken: across scripts the text's words are compared as written, not by their keys
+without vowel signs ("so so" for "सो सो" isn't a repeat); a word joined in the text heard in two in Latin letters
+isn't one ("bye bye" for "बायबाय"), nor a number the text says twice heard in digits ("22 22"); and a hyphen standing
+apart is a dash ("कमरा - 12"): only "−" apart, or a hyphen on its digits, is a minus.
+
+Codex agreed the bar stays one for every line (dropping "No" from the same line in English passes on main at 0.975)
+and withdrew it, then found seven more, all taken; three were made the round before. Setting a thousands mark aside
+took the point from ".125" and made "23.976" "23976": a decimal comma is a point, and no mark is taken away. "बायबाय"
+took "bye bye bye", one joined word standing for both of two overlapping pairs; and "22 22" paired with the text's
+unrelated "टुक टुक": a run of copies heard is taken whole, a joined word of the text stands for as many of them as it
+sounds most like, vowels deciding ("ha ha ha" is "हाहाहा", "bye bye bye" one more than "बायबाय"), and a number heard
+twice in digits pairs only with the text's own where it falls. The others: "3×5" was "35" (× is x between digits); a
+repeat across a stretch's edge ("VPN VPN server" for "VPN सर्वर") was missed, so the words just beside a stretch heard
+again inside it are a repeat when its text doesn't need them ("VPN VPN" for "VPN वीपीएन" does); a copy in the text's
+other script beside a word in Latin letters ("computer कंप्यूटर" for "computer") is one too; and an acronym beside
+letters' names of two words ("WAV дабл-ю эй ви") uses the scorer's own spelling of them. Its follow-ups, taken: a
+Japanese repeat is shown composed ("ゲーム") and a squared sign once ("㌔"), and a joined word is worked out once per
+run, so 2,000 copies of a word take no time.
+
+Fable agreed the bar stays one, and found that half of why was wrong: on main a long word dropped or swapped doesn't
+pass, since main compares characters, and the branch took the higher of characters and words for every line, not
+only where a loanword was credited. So in any language a line of seven words with one long word wrong passed by words
+("programação" heard "culinária", 0.857; main 0.795): a regression from main since the comparison by words came in,
+held as a blocker and taken. Words decide only where a loanword was credited; elsewhere characters, as on main. Of the
+695 transcripts four score lower, none crosses the bar. Its follow-ups, taken: "web web" for "वेब" was no repeat, the
+joined-word rule taking "वेब" for "webweb", since "w" counts as no consonant and "व" as one: a joined word must be heard
+better joined than single by its letters, vowels and all. "okay okay" for "ओके ओके" was a repeat, too short for the
+sound to pair it with the text's own: a word of fewer than two consonants pairs by place, as a number does. A range is
+one whatever its dash ("3-5" for "3–5", "10 - 12" for "10-12"). And anyascii writes the nukta of ज़ as an apostrophe,
+"j'", which made it j: it is z, so "यूज़र" is "user" and "प्लीज़" "please".
+
+Codex, at b1d23c9, held it on six more, all in the repeat check and the marks of numbers. The rule wanted one more
+word, in the spirit of the bar: main has no repeat check at all, and compares a line without loanwords by characters
+with every mark set aside, so there it passes a repeat, "62" for "6÷2" and "3x5" for "3–5" alike. A fault of those
+kinds missed in a loanword line is a gap in what this branch adds, recorded, not a regression from main, unless a real
+dub is likely to make it. Taken anyway, being cheap: ÷ and % are kept, and a range's dash is a mark of its number and
+counts as Latin ("3–5millimeter" was refused, "3x5millimeter" passed); "22 22" after "टुक टुक" paired with the text's
+"टुक टुक" by place though "tuktuk" already was those words, so a repeat of the text a heard word is takes no pair by
+place. Codex's follow-ups, taken: "1.5, 15" isn't a repeat (the words beside a stretch compared by their marks), "Bel
+Air air port" for "Bel Air एयरपोर्ट" isn't one (a copy is needed when the stretch takes more heard words with it), and
+two "बायबाय" heard as four "bye" aren't one (a run of copies stands for joined words one after another, and a run
+accounted for isn't counted again as a longer phrase). Recorded as follow-ups, the same utterance heard in two scripts
+at once: "format WAV дабл-ю эй ви" for "формат дабл-ю эй ви" (one copy in Latin letters, the other in letters' names,
+across a stretch's edge), "AI ए आई" for "AI", and "bye bye byebye" for "बाय, बायबाय", where a joined word excuses copies
+the transcript also says joined.
+
+Fable would merge d9666a7; of its follow-ups, one taken: making a range one word refused "10 12" for "10 - 12" and read
+a year and a count ("2024 - 15") or a date as one number, so two numbers a dash joins are two numbers now, and "35"
+still isn't "3 5". Doing it showed "3x5" was read as 3 and 5 in the sound of a word, and that anyascii keeps "×" as
+it is: an x between digits is part of the number, × is x. Recorded: a year heard in two halves ("19 19" for "उन्नीस सौ
+उन्नीस") and an acronym with a doubled letter heard apart ("A A MD" for "एएमडी") read as repeats.
+
+Codex, at a226d88, kept the three permutations as follow-ups (none in 293 cached transcripts, 88 of them mixing
+scripts) and held one regression from main: a line turned to words when only a word in Latin letters was credited, heard
+as it is but spaced otherwise ("Power Point" for "PowerPoint"), so a Russian line with "автосохранение" dropped passed
+at 0.857 where main refuses it at 0.825. Words decide only where more were credited than the stretch has words in Latin
+letters, so at least one in another script. Its follow-ups, taken: Arabic ٪ is %, and a joined word is weighed against
+as many copies as the run has ("हाहाहाहा" is four "ha", though two are only 0.667 like it).
+
+Fable would merge 790276a. Two follow-ups it added are recorded: a percent sign heard as a word after its digits ("90
+percent" for "90%") now costs a word, of the kind of "C sharp" for "C#", and a line of twelve words or fewer with it
+would fail (the real transcripts wrote the sign or the whole number in words, never digits and a word; if it bites,
+leaving % out of the marks that must be heard fits the rule that a short word dropped is for the listen); and four
+short loanwords the text says twice ("app app", "watch watch", "wall wall", "match match") read as repeats, the
+short-loanword gap already recorded.
+
+Codex, at 408e36d, found the Russian line fixed and held one blocker on likelihood: a name repeated with the spacing or
+script this transcriber really used passed with no repeat found. "RPGMaker RPGMaker" for "RPG Maker" (the text in
+Latin letters, so not looked at), and "AI AI নেটিভ" for "AI-native" (the copy beside a stretch whose text is in Latin
+letters). Both taken: a stretch whose heard words, joined, are its text's words joined twice or more is a repeat, and
+the words beside any stretch are looked at, a copy needed only if it sounds like one of the stretch's words when its
+text is in Latin letters. Its follow-ups, taken: a digit of any script is compared by its value ("2" for "२"), and a
+capital X between digits is a product's x. Fable would merge 714d734 and found the rule for turning a line to words
+counted the words in Latin letters a stretch has rather than those credited, so an uncredited one ("Okay" for "OK")
+beside a credited loanword sent a right line back to characters: a stretch turns the line to words when it credits
+more than its words in Latin letters alone would.
+
+Codex, at 93dd74b, held one more on likelihood: Scribe wrote "RPGMaker দিয়ে" for "RPG Maker দিয়ে", and a stutter on
+"দিয়ে" beside that join went unflagged, as it did in 15 of 22 such cases built on real transcripts, since the copy at a
+stretch's edge was looked at only in Latin letters. A copy in either script is a repeat when without it the stretch is
+its text with other spacing. Its follow-ups, taken: "Bel Air air पोर्ट" for "Bel Air Airport" isn't a repeat (where the
+text is in Latin letters, a copy is needed when the compound sounds better with it), and the comparison by characters
+reads a digit by its value too, so "123456" for "١٢٣٤٥٦" passes on a line without loanwords. Fable would merge
+93dd74b; its follow-up, taken: a word that is one sound again and again ("Haha") heard with twice its syllables is a
+laugh stretched, not said twice.
+
+Codex, at 668250a, held one wrong take: reading digits by their value made "1234556" pass for "١٢٣٤٥٦" at 0.923, a code
+with a digit said twice, where main refuses it outright: digits are read by value only where every number on both
+sides is the same, and compared as written otherwise. Its follow-ups, taken: the laugh rule hid "BoraBora BoraBora"
+for "Bora Bora" (and, Fable found, "DuranDuran DuranDuran"), so it keeps to a sound of a letter or two again and
+again; and where the whole stretch can't tell whether a copy is needed ("टू" for "2" leaves both at nothing), the
+text word beside the copy does ("Bel Air air पोर्ट टर्मि नल टू" for "Bel Air Airport Terminal 2").
+
+Codex, at 711c327, held two wrong takes, both made the two rounds before. The check that every number is the same read
+them after norm() had dropped their points, so "12.5" was "١٫٢٥" (1.25), a price ten times over: the numbers are
+compared with their marks, word by word. And the word beside a copy was weighed against the next heard word alone, so a
+second "air" in "Bel Air air air पोर्ट" was excused: it is weighed against the heard words beside it that best make the
+text word, up to three ("air पोर्ट" is "Airport" already). Its follow-up, taken: the laugh rule is for letters, not
+digits ("12 12 12 12" for "1212" is said twice), with Portuguese "huehue" among the laughs. Fable would merge 711c327;
+its follow-up is the cost of keeping the laugh rule to a letter or two, recorded: "Hua hua hua hua" for "Huahua" and
+four "bye" for "Byebye" read as repeats, rare, where "BoraBora BoraBora" now isn't missed.
+
+Codex, at b2293a5, held two more wrong takes in the same check, which read the numbers word by word its own way: "३-५"
+was "35", "− ١٠" was "10" (the range and the sign apart lost) and "৫০%" was "50" (the percent dropped). The numbers
+are now read from the words as the comparison by words splits them, with sign, range and percent. Its follow-ups, taken:
+the Arabic thousands mark, never a point, is set aside ("1250" for "١٬٢٥٠"), and the best span beside a copy is chosen
+with the copy and without it each on its own ("Open Open एआई विंडो" for "Open OpenAI window" isn't a repeat). Fable
+would merge b2293a5 with nothing new.
+
+Codex, at 1f8b76f, held two more wrong takes, and the first showed where the churn came from: reading digits by value in
+the comparison by characters, added rounds ago for a right take refused ("123456" for "١٢٣٤٥٦" on a line without
+loanwords), needed a check that every number matched, and each round that check missed a mark (here a minus after a
+parenthesis, "1.5" for "(-١٫٥)"). Main refuses that right take too, so the feature is gone: the comparison by
+characters is main's again, and the right take is recorded as a follow-up; digits are still read by value among words,
+where loanword lines are scored ("2 minute" for "२ मिनट"). With it go Codex's follow-ups on that check (thousands
+groups, phone numbers, "7-3" for "٧+٣") and Fable's ("10,000" for "١٠٬٠٠٠"), all back to main's score. Among words,
+a hyphen now joins words only after a letter or digit, so "(-1.5)" and "x=-12" keep their minus. The second: "Park"
+said twice before "पार्कवे" was excused, the copy alone standing for "Parkway": with the copy, the span takes at least
+one heard word beside it.
+
+Codex, at 819ddab, held two more. "-₹500" lost its minus to the currency sign between it and the digits, so "₹500" passed:
+a hyphen is now decided by what is beside it (a minus before digits, a currency sign between or not, with no word just
+before it), and a currency sign is set aside among words as norm() sets it aside. And "back back बैक अप" for "backup"
+was excused, "back बैक" standing for "backup" with "अप" left over: the span beside a copy is the one that makes the
+word best by its letters, vowels and all, the same with the copy and without ("बैक अप"; for "OpenAI" it is "एआई", not
+"एआई विंडो"). Its follow-ups, taken: a vowel mark ends a word before a hyphen as a letter does ("यूएसबी-3"; Fable, at
+819ddab, would merge and found the same in "जी-20", "अपोलो-11" and "जीपीटी-4"), and the test of the digits refused on a
+line without loanwords pins the right take refused as on main.
+
+Fable would merge 14bef90 with nothing new; Codex held four more. "-₹ 500" (a space after the sign) and "US$-500" (the
+minus after a prefix) lost their minus: a minus apart carries its currency sign to the number after it, and a currency
+sign is set aside after the minus is read. "কোম্পানি কোম্পানি" beside "AI নেটিভ" for "AI-native" was missed, the doubled-word
+rule looking only at words in Latin letters: it looks at words in any script now, "Ha ha ha" being left to the
+joined-word and laugh rules, and a copy beside a stretch is weighed in any script. "add add addons" for "add add-ons"
+was missed, the extra "add" fused into the next word: a stretch heard as the words just before or after it joined to its
+own text says them twice. Doing that showed the keys drop Hindi vowel signs, so "ये है" joined matched the heard "यह":
+words joined are compared with their vowel signs. On the real transcripts the doubled-word rule in any script finds two
+repeats the old one missed, both in Korean whole takes ("아니, 아니." for "아니.", and "왜, 왜?" for "엥, 왜?", which may
+be the interjection misheard; either way a listen). Its follow-ups, taken: a spoken letter then digits by value ("B12" for
+"बी-12"), and a copy that starts the name beside it is part of it ("up वर्क" for "Upwork").
+
+Codex, at 2166f7b, held four more wrong takes, three made the round before, and Fable would merge it. "B12" passed for
+"बी-1, 2" (vitamins B1 and B2), the digits after a spoken letter taken from two written numbers: one only now, a single
+digit too ("B6"). Localised currency lost its minus ("-R$ 50,00", "− ₹500", a direction mark between the minus and an
+Arabic amount): before words are split, an amount's currency, either side of its sign, and any invisible mark are set
+aside on both sides, the sign kept. Comparing joined words with their marks made French "à" differ from "a", so a
+"boîte" said twice beside "à Inative" passed: a word's letters for the repeat check (marked()) keep the vowel signs of
+other scripts and set Latin accents aside, made once per transcript, which also undoes a slowdown Codex measured. And
+"back back back पैक" for "backpack" passed, the copy that starts the name excused though "back पैक" is the name already:
+it is excused only where no span beside it makes the word alone. Doubled words are told apart by marked() too, so "किट
+कैट" (Kit Kat) isn't one word twice, and a doubled word in another script beside text in Latin letters is looked at.
+Fable's follow-ups, two taken: a copy is the name's only where the word beside it is the rest of the name more than all
+of it, by its letters as they are ("Go Go गूगल" for "Go Google" is a repeat; "up वर्क" for "Upwork" isn't), and a laugh
+one syllable longer isn't said again ("Ha hahaha" for "Ha haha"). The third stays recorded: a reduplication heard as
+another word twice ("धीमे धीमे" for "धीरे धीरे") reads as a repeat; pairing a heard double with the text's by place for
+any word would let "computer computer" pair with an unrelated "टिक टिक", a wrong take passing.
+
+Codex, at ed315f2, found a crash (no word beside a copy, an IndexError before the repeat was reported) and four wrong
+takes, the currency rule the round before too broad or too narrow: it took the column from a spreadsheet cell
+("$B$12" was "12"), left a minus inside a list to the range rule ("+₹500 -₹50" heard "+₹500 ₹50"), knew no currency code
+("-CHF 50.00") and parted a plus from its amount. A currency is now a symbol, a short prefix before one, or a code of three
+capitals right after a sign, never after a letter (so "GPT-4" isn't a code), and a hyphen is a range only with no space
+or spaces both sides. And the laugh rule spared any word fused before a laugh-like word ("Ali Alibaba" for "Ali Baba",
+"Baba" being "ba" twice): it spares only the laugh's own syllable. Its follow-up, taken: a letter's name doubled where
+an acronym of the text doubles it ("बी सी सी" for "BCC") isn't a repeat. Fable would merge ed315f2; its follow-up, taken:
+a hyphen standing apart before a price is a dash, as before a number ("कमरा - ₹500"); "−" apart, or "-" on the currency,
+is a minus.
+
+Codex, at a36e927, held three more, and they showed taking the currency away was the weak part: it still took a column
+from a cell with one anchor ("$B12", "B$12"), and knew no code before a minus ("CHF-50.00") nor "Ksh" or "Rp". Nothing is
+taken away now: a sign beside a currency is moved onto its number and the currency left as written ("CHF -50.00"), a
+currency being a symbol, a known prefix before one ("R$", "US$") or a known code, so a cell or "GPT-4" is never one. The
+third was the round before's: a doubled letter's name was excused by any doubled letter in the text ("address" excused
+"D D N S" for "DNS"; the "SS" of "SSD" an extra S in "USB"): it is excused only where the heard letters' names around it
+spell an acronym of the text in order, each acronym once. Its follow-ups, taken: "B.C.C." is an acronym, and a plus
+after a prefix moves too ("US$+500"). Fable would merge a36e927 with nothing new, and added a fuzz run of 6,000 random
+lines for crashes.
+
+Fable would merge 0033b34 (its fuzz run, now with these forms, raising nothing). Its follow-ups: an acronym in small
+letters or with a number or a plural after it is one too ("www", "cc", "CSS3"), taken; a plural said as a letter's name
+("एस एस डीज़" for "SSDs") still reads as a repeat, and a currency prefix the transcript drops or writes apart ("$500" for
+"US$500") counts as a word wrong, as on main for the second, recorded: the cost of leaving the currency as written.
+
+Codex, at 0033b34, held two more. A minus on a currency the list didn't know ("-NZD 50.00", "-CA$50.00", "-SEK",
+"-SGD") was lost: a sign that comes first, on the currency, can't be a cell or a name, so any code of two or three
+capitals, or a prefix before a symbol, takes it; the list is only for a code before its sign ("CHF-50.00"), where
+"GPT-4" must stay a name. And a letter's name said twice passed as a joined word ("वी वी" sounding enough like "VPN",
+"एस एस" like "SMS"): a letter's name is excused only by an acronym's ordered spelling. Its follow-ups, taken: the whole
+spelling then counts (the second pair of "CCITT"), names of two words spell too ("дабл ю си си" for "WCC"), and an
+acronym in title case ("Bcc") or split by a hyphen ("USB-B") is one.
+
+Fable would merge 2364826, with a follow-up to take soon: Hindi and Bengali write an acronym joined in their own script,
+and heard apart ("आई आई टी" for "आईआईटी", "बी बी सी", "सी सी टी वी", "एम बी बी एस") it read as a repeat. Taken: letters'
+names are excused where the heard words around them, joined, are a word of the text. Codex held three more. "-R 50,00"
+and "NZD-50.00" lost their minus: a sign first takes one capital too, and a code of three capitals before its sign takes
+it where the amount has cents, so "GPT-4" and "COVID-19" stay names. "U S B S S D S S D" passed, a pair of acronyms
+spelled whole leaving its second word free: both are used. And "J P G P G" passed, letters' names in a run of two
+excused as a joined word: a run of letters' names of any length, a part of a name of two words among them ("дабл"), is
+excused only by a spelling, and only when each heard letter of it is in one, which may be two acronyms one after
+another ("SSD, DVD", sharing a "D") but not a spelling that begins inside the run ("D D N S" for "DNS"). Its follow-ups,
+taken with that: "SSD, DVD" and Russian "WWDC" ("дабл ю дабл ю ди си").
+
+Codex, at 7532495, held five, four of them made the two rounds before, and the way out was to narrow, not widen. A
+sign first on one capital took the dash of an option ("grep -A 3" heard "-A -3"): a code there is two or three capitals
+again, with the one-letter currencies "R" and "S/" named ("-S/ 50.00"). The two decimals that marked a code before its
+sign read a version as money ("MS-DOS-6.22") and missed "NZD-1'250.00" and "KWD-50.000": a list of known codes now.
+Acronyms of the text could be spelled out of order ("PCI, PC" spelled "P C, P C I, P C", the last "P C" hidden): in
+written order now. After a spelling, the scan went past a doubled pair inside it ("I P V P V 6" for "IPv6"): it goes one
+word on. And letters' names no spelling took were paired with the text's own doubled word ("U U S B" for "USB, USB-C"):
+they are too many, whatever the text says twice.
+Fable would merge 7532495; its notes on it ("GPT-4.50" read as an amount by the two decimals, "-A 5" keeping a minus)
+went with the two decimals and the one capital.
+
+Codex, at 73de7d4, held five more, the same two kinds, and the currency side of it has a settled shape now. A sign
+moves onto the number beside a currency symbol, with or without a short prefix ("-₹500", "-R$ 50,00", "-CA$50.00", "S/"),
+on any amount; beside a currency written in letters, only a known code ("-Q 50.00", "TWD-50.00" were missed off the
+list) and only where the amount has cents or thousands, as money written with a code has ("50.00", "1'250,00",
+"50.000"). So an option's dash stays an option ("grep -EA 3", "chmod -R 755": "R" is a code, "755" no amount) and a
+version a version ("PHP-8.3", "R-4.4.1"). A spreadsheet's minus after "=" or "(" on a cell ("=-B12") is kept, as a minus
+before digits is. On the acronyms: words of the text spelled were already in the order heard; one run of letters'
+names is now excused only by acronyms next to each other in the text, no capitalised word unused between them, so
+"USB, USB-C, USB" for "USB-C, USB" doesn't skip the "C"; across runs the order alone, so "IP, IPv6, SSL" (the "S S" run
+first, the "I P" pair by another path) is right again, as Codex asked.
+Fable would merge 73de7d4, recording one more right take refused: a name on the list of codes hyphened to a number
+("PHP-8", "R-4.3", "CAD-2024") read as a minus amount. The cents now asked of a code leave those names alone.
+
+**The word matching cut back (2026-12-03).** Since 9e8f925, when both reviewers had agreed to merge the placement,
+`dub.py` had grown from 2,458 lines to 3,158, nearly all of it the voice test's word matching and the repeat check:
+each round Codex found a rarer written form (a currency code before its minus, a spreadsheet's "=-B12", an acronym
+spelled with a letter too many), the fix for one round made the next round's findings, and none of the forms was in
+a real take. Asked how much dubs change, the comparison by language on the 695 real transcripts showed the scores
+moved only in Hindi (26 takes main failed now pass) and Bengali (6), and the repeat check flagged 89 takes, all real
+but one (a stretched "なあ" before "ああ" read as an extra "あ"). The director called most of the rest noise and asked
+for the file cleaned up in this pull request. Measured piece by piece, by Fable switching each off in a copy and here
+by rebuilding from 9e8f925's simple version: of everything added after it, only these changed a real result. The
+sound check on a loanword (it refuses "Wife" for "vibe" in one Hindi line; 9e8f925 credited any Latin word there), a
+word heard as two (three Hindi takes of one line), words deciding the score only where a loanword was credited (the
+fix for a regression from main), vowel signs kept when finding repeats and one word heard beside itself (Hindi "हां,
+हां", Bengali "না, না": 6 takes), the same word twice in a row inside a stretch heard otherwise (two Korean takes),
+and each line compared with what was heard in its own time. Letters' names and acronyms spelled out, currency signs
+and codes, number marks, ranges and fractions, negating prefixes, laughs, the alignment table and the rest changed
+none. The section is rebuilt from 9e8f925's with those alone: about 190 lines for 780, and `dub.py` at 2,581 (main
+2,094). On the 695 real transcripts it gives the same 107 repeats on the same 89 takes as 9f121b2, the same verdicts,
+and two more right ones: a Bengali line whose loanword was heard apart from its suffix ("abstraction এর" for
+"অ্যাবস্ট্রাকশনের"), which main and 9f121b2 refused. It reads 60 real whole takes (18,200 words) in 1.2 s (9f121b2:
+1.4 s). test_18's 400 lines of written forms became 40 of core cases, the real takes among them. What it gives up,
+none of it in a real take: a dropped minus beside a currency, "C" for "C++", "install" for "अनइंस्टॉल" and a spelled
+acronym with a wrong letter would pass; a Latin name respaced beside a loanword, "आई फोन" for "iPhone" and an
+acronym spelled apart lose credit. The rule from here: a change to the voice test or the repeat check is measured on
+the real transcripts first, and it earns its code by a result there or a failure a real dub is likely to make; a
+written form that might occur is a follow-up, not a blocker.
+Codex, on 62239e7, found the real results all kept (757 cached transcripts, the nine Hindi and Bengali voice tests,
+the 89 flagged takes against the scripts they were recorded from, placement identical on 35 recordings) and held for
+four ordinary mistakes the cut had let through, each found by doubling a word or a line in real transcripts. A word
+said twice where the stretch around it sounded right passed ("এদের এদের": 136 of 3,026 such variants in six
+languages): a doubled run is excused only where the copy is needed to sound like the text. A whole Japanese or
+Chinese line said twice passed (123 of 123 replays): the window around a run heard again grows with it. "we’re" heard
+"we are" with a word dropped passed, its apostrophe making it a loanword: a word's letters say its script. And a
+false start was credited as a word heard as two ("pro- programmer"): two heard words count only where joined they
+sound more like the text's word than either alone ("code base" for "कोडबेस" still does). The real results are
+unchanged.
+Fable would merge 62239e7: on its runs no real result lost against 9f121b2, none below main, 60 voice tests passing,
+210 of 212 real loanword runs credited, 12,000 fuzzed lines without an error. Its two one-line fixes (a long line
+said twice without spaces; a loanword said twice inside a run of loanwords, "computer science science") were among
+Codex's four. Of its notes, one taken: only a word in another script credited turns a line to words, so a Latin name
+of the text heard respaced ("Power Point" for "PowerPoint") can't hide a dropped word, as it did at a226d88. The
+550-word test that guarded the old recursion went with it.
+Fable would merge c1b4658 with nothing to hold or follow up (all 92 long lines said twice found with times, 527 of
+527 short ones). Codex, on c36c7fa, held for one: a word doubled beside a loanword still passed in six of its 3,026
+variants ("software पर पर" for "सॉफ़्टवेयर पर" sounds a little nearer the text with the copy than without). Judging a
+copy by how the whole stretch sounds kept meeting quirks like that, so the excuse is narrower: a run of copies is
+excused only where a word of the text is all of them joined, more than one fewer ("ha ha ha" for "हाहाहा"; "bye bye
+bye" for "बायबाय" is a repeat). Its two follow-ups taken: key() keeps a vowel sign after another one (the Latin test
+on a mark had dropped it, so Bengali "বলে" and "বলো", "কেন" and "কোন", "হতে" and "হতো" were one key, though no real
+verdict changed), and the "we’re" test uses the real English line, which the shortened one hadn't told apart from
+62239e7. Codex, on 0873337, found two copies that sound like a compound or a word beside them still excused
+("আবোল আবোল তাবোল" for "আবোলতাবোল", "C C compiler" beside "अच्छा": 11 of its replays that c1b4658 refused): the word of
+the text must itself be a sound said again ("हाहाहा", "बायबाय", "Huehue"). Fable would merge 0873337 (52 of its 55 doubling cases as meant, none
+different from c1b4658); two follow-ups to record, neither in a real take: an interjection respelt and doubled
+("Mm mm" for "Hmm") reads as a repeat, like the stretched "Huehue", and so do four "bye" for "बायबाय बायबाय".
+Both would merge 502aa4b. Codex: all 3,026 of its single-word doubling replays refused (3,023 by the repeat check,
+three under 0.85), all 123 whole lines said twice in Japanese and Chinese found, all 757 cached scores and the 107
+archived warnings on 90 takes as at 0873337, the nine paired Hindi and Bengali voice tests passing (four on main),
+placement as at 9f121b2 on 35 recordings, 64,000 fuzzed cases without an error. Fable: every real score as at
+0873337 and none below main, the same 107 repeats on 89 takes, all 60 voice tests passing, 210 of 212 real loanword
+runs credited, placement unchanged, 18,000 fuzzed lines without an error; its last look's comparison with c1b4658
+had loaded 0873337 twice, and redone it differs only by the fixes and the follow-up below. Follow-ups, none in a real
+take: a phrase of four words or more said twice inside a stretch heard otherwise (doubled() looks at up to three:
+one of Codex's 4,730 phrase replays, "AI-native" split at its hyphen, passed at 0.855); and a word the transcript
+splits whose first half is the word before it reads as a repeat ("to to day's" for "to today's", "New New York" for
+"New NewYork"), which finding nothing in a stretch whose heard words joined are its text's words joined would clear. A laugh stretched past what the text writes ("hue hue hue hue" for
+"Huehue") is a repeat, as at c1b4658: the laugh rules went with the cut. The real results are unchanged.
+
+**Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
+comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
+timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the
+first words longer than the video allows; a scoff opening the next line, and a short one with a longer quiet after
+it; two lines' kept sounds overlapping, and an overlap of quiet alone; a line with no pause kept whole; a rounded
+window; repeats in a phrase, a word, a stutter and Chinese, each on its own line with and without times, from an
+empty word list too, and none for a number in digits or a word the text says twice; loanwords heard, and wrong
+words, numbers (alone or beside a loanword), extra speech and Turkish letters not; tags before and inside an entry,
+one repeating a word; a word's own spoken read as its own; the second line's sound sounding where it should, measured
+on the rendered voice; two speakers refused; a named voice's own settings, rate per model, and a copied receipt
+counted once. Tests 15 to 17 now
+give their takes pauses between words, since a tone with none crosses every meeting point, and test_05 refuses a
+voice test heard before the repeat check. `test_eleven_pitch.py` 15: tags through eleven.py's own writer and back,
+an entry starting on the word before it, a file whose spoken is per word, the names to hear, and each line's
+recording span from a real run against the mock. `test_youtube.ts` 88: Chinese lines with "Claude
+Code", "C++ Builder" and "ＮＨＫ ＢＳ"; a space inside one timed Japanese entry, "MIT (USA)", "a / b" and "« Bonjour »"; Korean inside Chinese; a fourth
+thumbnail; a Short's thumbnails at 1080x1920 and 540x960. The Chinese test fails on 0.17.1's youtube.ts, and the
+fullwidth and Japanese ones on the first review's.
+
+**Not run:** no ElevenLabs request; the placement on a real take (the new pause finder was run on the real English
+take's clipped boundary, not through `place`, whose layout a two-voice dub doesn't have); the task cases.

@@ -73,6 +73,8 @@ where they show · Policy and disclosure · Sources
   records (music, voice, effects and their licences or plan), the treatment's Decisions and "Never claim" (an
   adapted work and its author, a dramatized script, a synthetic voice, a graph that only illustrates). Credits
   the user promised to give "in the description" go here. The person's name only as `docs/CHANNEL.md` says.
+  Another channel's @handle notifies that channel: credit by name or link unless the user asks for the handle
+  (a director credited an adapted video by its link alone, so its creator wasn't notified).
 - **Links** as the user gave them, without tracking parameters (`?si=`); none invented; say which weren't checked.
   A video's title as published comes from `niche <links> --video <video>` (oEmbed) or the Data API; yt-dlp or a
   page read in another language gets YouTube's automatic translation ("What Claude said is unsettling" for "O
@@ -129,7 +131,9 @@ where they show · Policy and disclosure · Sources
 
 - **Size:** 1280x720 by default (a common ask, and the floor for a full-quality test); YouTube now
   recommends 3840x2160 (`shoot --scale 3` renders it from the same page); 16:9; at least 640 wide; JPG or PNG.
-  Up to 2 MB uploads from the YouTube app; Studio on a computer takes up to 50 MB.
+  Up to 2 MB uploads from the YouTube app; Studio on a computer takes up to 50 MB. A Short's is 9:16 (one
+  package made them 1080x1920): `check --full --size 1080x1920` holds it to that shape, and `preview` still
+  crops it into 16:9 tiles, so look at it full size instead.
 - **Where** (measured on youtube.com on 2026-10-12, logged out): the home grid, three across (344 px wide at a
   1366 px window, up to 528 on a big screen); search (500); the up-next column (about 215 to 325, beside the
   title; 168 in the classic layout some still see); the playlist panel (100); a phone's feed (the screen's width,

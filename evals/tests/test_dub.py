@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["numpy>=2.0,<3", "scipy>=1.13,<2", "soundfile>=0.12,<1"]
+# dependencies = ["anyascii>=0.3,<1", "numpy>=2.0,<3", "scipy>=1.13,<2", "soundfile>=0.12,<1"]
 # ///
 """dub.py, offline: uv run evals/tests/test_dub.py.
 
@@ -49,6 +49,18 @@ def load(name: str, path: Path):
 
 
 dub = load("audara_dub", SK / "dub.py")
+
+
+def take_audio(d: Path, secs: float, sr: int = 48000) -> None:
+    """A dub's take that sounds only where its words.json puts its words: a voice pauses between them, and placement
+    cuts in those pauses (a tone without one would be cut inside its words)."""
+    x = np.zeros(int(secs * sr), np.float32)
+    tone = (0.1 * np.sin(2 * np.pi * 220 * np.arange(len(x)) / sr)).astype(np.float32)
+    for l in json.loads((d / "data" / "words.json").read_text(encoding="utf-8"))["lines"]:
+        for w in l["words"]:
+            a, b = int(w["start"] * sr), int(w["end"] * sr)
+            x[a:b] = tone[a:b]
+    sf.write(str(d / "audio" / "narration.wav"), x, sr)
 
 SCRIPT = ["Our journey begins here, a hundred kilometers above the surface. This is the edge of space.",
           "The colors come from real satellite photos. The clouds are real too.",
@@ -264,6 +276,14 @@ class DubTest(unittest.TestCase):
         self.mock.STATE["tts_texts"][:] = [ES[1]]
         code, pil, _ = self.dub("hear", "--video", "demo", "--lang", "es", "--test", "2")
         self.assertTrue(pil["pass"] and pil["same_language"], pil)
+        self.assertEqual(self.paid(), before + 2)
+        # a test heard before the repeat check existed doesn't unlock the rest: heard again (free), it does (codex)
+        pf = self.v / "dub" / "es" / "pilot.json"
+        old = json.loads(pf.read_text(encoding="utf-8"))
+        pf.write_text(json.dumps({k: x for k, x in old.items() if k != "repeats"}), encoding="utf-8")
+        code, j, _ = self.dub("speak", "--video", "demo", "--lang", "es", ok=(5,))
+        self.assertIn("voice test", j["message"])
+        self.dub("hear", "--video", "demo", "--lang", "es", "--test", "2")
         self.assertEqual(self.paid(), before + 2)
         self.dub("speak", "--video", "demo", "--lang", "es")
         self.assertEqual(self.paid(), before + 4)
@@ -555,7 +575,6 @@ class DubTest(unittest.TestCase):
         tone = lambda s: (0.1 * np.sin(2 * np.pi * 220 * np.arange(int(s * sr)) / sr)).astype(np.float32)
         sf.write(str(v / "audio" / "narration.wav"), tone(10), sr)
         sf.write(str(v / "audio" / "mix.wav"), np.column_stack([tone(10)] * 2), sr)
-        sf.write(str(d / "audio" / "narration.wav"), tone(5), sr)
         put = lambda p, x: p.write_text(json.dumps(x, ensure_ascii=False), encoding="utf-8")
         put(v / "video.json", {"fps": 30, "duration": 10, "audio": "audio/mix.wav"})
         put(v / "data" / "words.json", {"lines": [{"text": "Cut opening. Kept ending.", "words": [
@@ -564,6 +583,7 @@ class DubTest(unittest.TestCase):
         put(d / "data" / "words.json", {"lines": [{"text": "Inicio cortado. Final conservado.", "words": [
             {"w": "Inicio", "start": 0.5, "end": 0.7}, {"w": "cortado.", "start": 0.8, "end": 1.0},
             {"w": "Final", "start": 3, "end": 3.2}, {"w": "conservado.", "start": 3.3, "end": 3.5}]}]})
+        take_audio(d, 5)
         (v / "youtube" / "es" / "narration.txt").write_text("Inicio cortado. Final conservado.\n", encoding="utf-8")
         put(v / "audio" / "mix.wav.request.json", {
             "outputs": {"mix.wav": dub.sha256(v / "audio" / "mix.wav")}, "plan_file": "videos/v/mix.json",
@@ -619,7 +639,6 @@ class DubTest(unittest.TestCase):
         self.assertEqual((src["lines"], src["sentences"]), (1, [3]))
         sf.write(str(v / "audio" / "narration.wav"), tone(10), sr)
         sf.write(str(v / "audio" / "mix.wav"), np.column_stack([tone(10)] * 2), sr)
-        sf.write(str(d / "audio" / "narration.wav"), tone(6), sr)
         put(v / "audio" / "mix.wav.request.json", {
             "outputs": {"mix.wav": dub.sha256(v / "audio" / "mix.wav")}, "plan_file": "videos/v/mix.json",
             "plan": {"voice": {"file": "audio/narration.wav", "from": 5, "at": 2, "dur": 2}},
@@ -629,6 +648,7 @@ class DubTest(unittest.TestCase):
         (v / "youtube" / "es" / "narration.txt").write_text(es + "\n", encoding="utf-8")
         put(d / "data" / "words.json", {"lines": [{"text": es, "words": [
             {"w": w, "start": 0.5 + k * 0.5, "end": 0.9 + k * 0.5} for k, w in enumerate(es.split())]}]})
+        take_audio(d, 6)
         srt = lambda code, f: (subprocess.run(["bun", str(REPO / "skills/youtube-package/scripts/youtube.ts"), "srt",
                                                "--video", "v", "--lang", code], cwd=root, capture_output=True, text=True,
                                               encoding="utf-8"), f.read_text(encoding="utf-8") if f.is_file() else "")
@@ -666,7 +686,6 @@ class DubTest(unittest.TestCase):
         put = lambda p, x: p.write_text(json.dumps(x, ensure_ascii=False), encoding="utf-8")
         sf.write(str(v / "audio" / "narration.wav"), tone(10), sr)
         sf.write(str(v / "audio" / "mix.wav"), np.column_stack([tone(10)] * 2), sr)
-        sf.write(str(d / "audio" / "narration.wav"), tone(5), sr)
         subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-f", "lavfi", "-i", "color=s=16x16:r=30:d=5",
                         "-c:v", "libx264", "-pix_fmt", "yuv420p", str(root / "out" / "v" / "v.mp4")], check=True)
         put(v / "video.json", {"fps": 30, "duration": 10, "audio": "audio/mix.wav"})
@@ -677,6 +696,7 @@ class DubTest(unittest.TestCase):
         (v / "youtube" / "es" / "narration.txt").write_text(es + "\n", encoding="utf-8")
         put(d / "data" / "words.json", {"lines": [{"text": es, "words": [
             {"w": w, "start": 0.5 + k * 0.5, "end": 0.9 + k * 0.5} for k, w in enumerate(es.split())]}]})
+        take_audio(d, 5)
         put(v / "audio" / "mix.wav.request.json", {
             "outputs": {"mix.wav": dub.sha256(v / "audio" / "mix.wav")}, "plan_file": "videos/v/mix.json",
             "plan": {"voice": "audio/narration.wav"},
@@ -697,6 +717,7 @@ class DubTest(unittest.TestCase):
         put(v / "data" / "words.json", {"lines": [{"text": "Hello.", "words": [{"w": "Hello.", "start": 0, "end": 1}]}]})
         (v / "youtube" / "es" / "narration.txt").write_text("Hola.\n", encoding="utf-8")
         put(d / "data" / "words.json", {"lines": [{"text": "Hola.", "words": [{"w": "Hola.", "start": 0.5, "end": 0.9}]}]})
+        take_audio(d, 5)
         put(v / "audio" / "mix.wav.request.json", {
             "outputs": {"mix.wav": dub.sha256(v / "audio" / "mix.wav")}, "plan_file": "videos/v/mix.json",
             "plan": {"voice": {"file": "audio/narration.wav", "from": 0.5, "at": 5.1, "dur": 2}},
@@ -711,6 +732,7 @@ class DubTest(unittest.TestCase):
         (v / "youtube" / "es" / "narration.txt").write_text("Hola mundo.\n", encoding="utf-8")
         put(d / "data" / "words.json", {"lines": [{"text": "Hola mundo.", "words": [
             {"w": "Hola", "start": 0.5, "end": 0.8}, {"w": "mundo.", "start": 0.9, "end": 1.3}]}]})
+        take_audio(d, 5)
         put(v / "audio" / "mix.wav.request.json", {
             "outputs": {"mix.wav": dub.sha256(v / "audio" / "mix.wav")}, "plan_file": "videos/v/mix.json",
             "plan": {"voice": {"file": "audio/narration.wav", "from": 0.3, "at": 0, "dur": 0.2}},
@@ -718,6 +740,399 @@ class DubTest(unittest.TestCase):
                          "timing_data": {"words.json": {"layer": "voice", "shift_s": -0.3}}}})
         rec = dub.cmd_place(argparse.Namespace(video="v", lang="es", force=False))
         self.assertEqual((rec["pieces"], rec["issues"]), ([], []), rec)
+
+    def test_18_cuts_in_the_sound_and_words_said_twice(self):
+        """A dub of a dialogue (2026-12-02): a scoff moved the voice service's word times 0.4 s, and a cut at them
+        clipped "Computer"; a short tagged line was said twice, which a 99% similarity passed. Cuts now go in the
+        pause measured on the sound, the one the word times' own gap overlaps (not a comma's or a word's), a piece
+        keeps the sound around its words, words heard twice are found line by line and put on the line they were
+        heard in, loanwords the transcriber writes in Latin letters count as heard but wrong or extra words don't, a
+        say map's tags aren't expected, and a narration with two speakers isn't dubbed in one voice. In-process, on
+        synthetic projects (codex's and fable's reviews)."""
+        import argparse
+        sr = 48000
+        tone = lambda s: (0.1 * np.sin(2 * np.pi * 220 * np.arange(int(round(s * sr))) / sr)).astype(np.float32)
+
+        def sound(spans, total):
+            x, full = np.zeros(int(total * sr), np.float32), tone(total)
+            for a, b in spans:
+                x[int(a * sr):int(b * sr)] = full[int(a * sr):int(b * sr)]
+            return x
+
+        # the pause the word times' gap overlaps, not the quieter or longer one beside it
+        x = sound([(0.0, 1.5), (1.65, 2.0), (2.4, 3.4)], 3.6)  # a word's pause at 1.50-1.65, the sentences' at 2.0-2.4
+        self.assertEqual(dub.pause_between(x, 1.4, 3.0, (2.0, 2.4)), (2.0, 2.4))
+        x = sound([(0.0, 1.0), (1.15, 1.6), (1.9, 2.6)], 2.8)  # "One two, three. Four five.": a comma's 0.15 s, a stop's 0.3
+        self.assertEqual(dub.pause_between(x, 1.0, 2.2, (1.6, 1.9)), (1.6, 1.9))
+        # word times 0.4 s late: no pause overlaps their gap, so the nearest
+        x = sound([(0.0, 2.0), (2.4, 3.6)], 4.0)
+        self.assertEqual(dub.pause_between(x, 1.8, 3.4, (2.4, 2.8)), (2.0, 2.4))
+        self.assertIsNone(dub.pause_between(tone(3.0), 1.8, 2.6, (2.0, 2.2)))
+        # a window cut by rounding still measures a frame
+        self.assertGreater(dub.sounds_db(tone(3.0), 2.02, 2.03), -40)
+
+        root = self.tmp / "drift"
+        v = root / "videos" / "v"
+        d = v / "dub" / "en"
+        for p in (v / "audio", v / "data", v / "youtube" / "en", d / "audio", d / "data"):
+            p.mkdir(parents=True, exist_ok=True)
+        put = lambda p, o: p.write_text(json.dumps(o, ensure_ascii=False), encoding="utf-8")
+        sf.write(str(v / "audio" / "narration.wav"), tone(10), sr)
+        sf.write(str(v / "audio" / "mix.wav"), np.column_stack([tone(10)] * 2), sr)
+        put(v / "video.json", {"fps": 30, "duration": 10, "audio": "audio/mix.wav"})
+        put(v / "data" / "words.json", {"lines": [{"text": "Engenharia de software. Ciência da computação.", "words": [
+            {"w": "Engenharia", "start": 1.0, "end": 1.5}, {"w": "de", "start": 1.55, "end": 1.65},
+            {"w": "software.", "start": 1.7, "end": 2.2}, {"w": "Ciência", "start": 3.0, "end": 3.4},
+            {"w": "da", "start": 3.45, "end": 3.55}, {"w": "computação.", "start": 3.6, "end": 4.2}]}]})
+        put(v / "audio" / "mix.wav.request.json", {
+            "outputs": {"mix.wav": dub.sha256(v / "audio" / "mix.wav")}, "plan_file": "videos/v/mix.json",
+            "plan": {"voice": "audio/narration.wav"},
+            "resolved": {"duration": 10, "voice": [{"file": "videos/v/audio/narration.wav", "at": 0, "end": 10}],
+                         "timing_data": {"words.json": {"layer": "voice", "shift_s": 0}}}})
+        en = "Software engineering. Computer science."
+        (v / "youtube" / "en" / "narration.txt").write_text(en + "\n", encoding="utf-8")
+        cwd = os.getcwd()
+        os.chdir(root)
+        self.addCleanup(os.chdir, cwd)
+
+        def place(spans, words):
+            sf.write(str(d / "audio" / "narration.wav"), sound(spans, 4.5), sr)
+            put(d / "data" / "words.json", {"lines": [{"text": en, "words": [
+                {"w": w, "start": a, "end": b} for w, (a, b) in zip(en.split(), words)]}]})
+            return dub.cmd_place(argparse.Namespace(video="v", lang="en", force=False))
+
+        # a scoff, apart from the words by a breath of silence; "Software engineering." 0.8-2.0, a pause, "Computer
+        # science." 2.4-3.6, a pause inside it ("Computer | science") at 2.9-3.05. The word times leave the scoff
+        # out and put the second sentence 0.4 s late, inside "Computer"
+        rec = place([(0.3, 0.6), (0.8, 2.0), (2.4, 2.9), (3.05, 3.6)],
+                    [(1.2, 1.7), (1.75, 2.0), (2.8, 3.3), (3.45, 4.0)])
+        self.assertEqual([p["text"] for p in rec["pieces"]], ["Software engineering.", "Computer science."], rec)
+        first, second = rec["pieces"]
+        self.assertLessEqual(first["src"][3], 2.4)  # the first piece ends before "Computer" starts
+        self.assertLessEqual(second["src"][0], 2.4)  # the second starts with all of it
+        self.assertGreaterEqual(second["src"][0], 2.0)
+        self.assertLessEqual(first["src"][0], 0.3)  # the scoff before the words is kept with them
+        self.assertEqual(rec["issues"], [], rec)
+        placed = json.loads((d / "data" / "words-placed.json").read_text(encoding="utf-8"))["lines"][0]["words"]
+        self.assertAlmostEqual(next(w for w in placed if w["w"] == "Computer")["start"], 3.0, delta=0.05)
+        vo, _ = sf.read(str(d / "audio" / "voice.wav"), dtype="float32")  # (and it sounds there: codex)
+        onset = 2.6 + int(np.argmax(dub.frame_db(vo, int(2.6 * sr), int(3.6 * sr)) > -40)) * 0.01
+        self.assertAlmostEqual(onset, 3.0, delta=0.03)
+        # word times that end early: "engineering." said to 2.0, timed to 1.6; the first piece keeps all of it
+        rec = place([(0.8, 2.0), (2.1, 3.3)], [(0.8, 1.3), (1.35, 1.6), (2.1, 2.7), (2.75, 3.3)])
+        self.assertGreaterEqual(rec["pieces"][0]["src"][3], 2.0, rec)
+        self.assertLessEqual(rec["pieces"][1]["src"][0], 2.1, rec)
+        self.assertEqual(rec["issues"], [], rec)
+        # word times right, a comma-like pause inside the first sentence: the cut stays in the sentences' pause
+        rec = place([(0.8, 1.55), (1.7, 2.0), (2.4, 3.6)], [(0.8, 1.55), (1.7, 2.0), (2.4, 3.0), (3.05, 3.6)])
+        self.assertEqual(rec["pieces"][0]["src"][2], 2.0, rec)
+        self.assertGreaterEqual(rec["pieces"][0]["src"][3], 2.0)
+        self.assertLessEqual(rec["pieces"][1]["src"][0], 2.4)
+        self.assertEqual(rec["issues"], [], rec)
+        # a breath before a word timed right: the word stays on its time and the breath isn't cut in two (codex)
+        rec = place([(0.8, 1.2), (1.3, 1.6), (1.73, 2.6)], [(0.8, 1.0), (1.05, 1.2), (1.73, 2.2), (2.25, 2.6)])
+        placed = json.loads((d / "data" / "words-placed.json").read_text(encoding="utf-8"))["lines"][0]["words"]
+        self.assertAlmostEqual(next(w for w in placed if w["w"] == "Computer")["start"], 3.0, delta=0.02)
+        self.assertEqual(rec["issues"], [], rec)
+        # the same with 20 ms of quiet between the breath and the word: the word still stays on its time (codex)
+        place([(0.8, 1.2), (1.3, 1.71), (1.73, 2.6)], [(0.8, 1.0), (1.05, 1.2), (1.73, 2.2), (2.25, 2.6)])
+        placed = json.loads((d / "data" / "words-placed.json").read_text(encoding="utf-8"))["lines"][0]["words"]
+        self.assertAlmostEqual(next(w for w in placed if w["w"] == "Computer")["start"], 3.0, delta=0.02)
+        # speech running on past a meeting point that falls inside a frame: kept to there, the rest of the frame too
+        x = sound([(0.5, 1.2)], 2.0)
+        self.assertAlmostEqual(dub.sound_edges(x, 0.0, 0.5, 1.0, 1.125, -60.0)[1], 1.125, places=3)
+        # a sound before the first words longer than the video leaves before them: trimmed, and an open issue
+        rec = place([(0.0, 2.0), (2.4, 3.6)], [(1.2, 1.7), (1.75, 2.0), (2.4, 3.0), (3.05, 3.6)])
+        self.assertGreaterEqual(rec["pieces"][0]["src"][0], 0.19, rec)
+        self.assertTrue(any("doesn't fit its place" in i for i in rec["issues"]), rec["issues"])
+        # no pause between the sentences: placed whole, from the line's start, with a note
+        rec = place([(0.4, 3.6)], [(1.2, 1.7), (1.75, 2.4), (2.8, 3.3), (3.45, 4.0)])
+        self.assertEqual([p["text"] for p in rec["pieces"]], [en], rec)
+        self.assertTrue(any("doesn't pause" in n_ for n_ in rec["notes"]), rec["notes"])
+        self.assertEqual(rec["issues"], [], rec)
+        # the same, run together, with the only pause between two words of the first sentence (its own word times say
+        # so): kept together, not cut there with "engineering" moved to the second (codex's review of the PR)
+        rec = place([(0.8, 1.45), (1.6, 3.0)], [(0.8, 1.45), (1.6, 2.0), (2.0, 2.5), (2.55, 3.0)])
+        self.assertEqual([p["text"] for p in rec["pieces"]], [en], rec)
+        self.assertEqual(rec["issues"], [], rec)
+        # word times late enough that the first sentence's own word gap sits on the real pause, with another pause
+        # inside the second sentence: unsure which is theirs, the line stays whole, not cut inside "Computer science"
+        rec = place([(0.8, 2.0), (2.4, 2.9), (3.05, 3.6)], [(1.2, 2.1), (2.3, 2.6), (2.8, 3.3), (3.45, 4.0)])
+        self.assertEqual([p["text"] for p in rec["pieces"]], [en], rec)
+        self.assertEqual(rec["issues"], [], rec)
+
+        # two lines, the second opening on a scoff after 0.4 s of silence: halfway between their word times falls in
+        # the scoff, but they meet in the pause, so the scoff opens the second piece whole (fable's second review)
+        put(v / "data" / "words.json", {"lines": [
+            {"text": "Engenharia de software.", "words": [{"w": "Engenharia", "start": 1.0, "end": 1.5},
+                                                         {"w": "de", "start": 1.55, "end": 1.65},
+                                                         {"w": "software.", "start": 1.7, "end": 2.2}]},
+            {"text": "Que piada.", "words": [{"w": "Que", "start": 3.0, "end": 3.3}, {"w": "piada.", "start": 3.35, "end": 3.8}]}]})
+        (v / "youtube" / "en" / "narration.txt").write_text("Software engineering.\n\nWhat a joke.\n", encoding="utf-8")
+        sf.write(str(d / "audio" / "narration.wav"), sound([(0.8, 2.0), (2.4, 2.9), (2.9, 3.8)], 4.5), sr)
+        put(d / "data" / "words.json", {"lines": [
+            {"text": "Software engineering.", "words": [{"w": "Software", "start": 0.8, "end": 1.4},
+                                                       {"w": "engineering.", "start": 1.45, "end": 2.0}]},
+            {"text": "What a joke.", "words": [{"w": "What", "start": 3.0, "end": 3.2}, {"w": "a", "start": 3.25, "end": 3.3},
+                                               {"w": "joke.", "start": 3.35, "end": 3.8}]}]})
+        rec = dub.cmd_place(argparse.Namespace(video="v", lang="en", force=False))
+        self.assertEqual(rec["issues"], [], rec)
+        self.assertLessEqual(rec["pieces"][1]["src"][0], 2.4, rec)  # the scoff, all of it, before "What"
+        self.assertLessEqual(rec["pieces"][0]["src"][3], 2.4, rec)
+        # the same two lines 0.4 s apart in the original, the first's voice running 0.5 s past its timed words and the
+        # second's breath 0.3 s before its own: they would overlap, so they meet halfway between their words, and the
+        # speech that cuts off is an open issue (codex's second review: 400 ms overlapped, no issue)
+        put(v / "data" / "words.json", {"lines": [
+            {"text": "Engenharia de software.", "words": [{"w": "Engenharia", "start": 1.0, "end": 1.2},
+                                                         {"w": "de", "start": 1.25, "end": 1.3},
+                                                         {"w": "software.", "start": 1.35, "end": 1.5}]},
+            {"text": "Que piada.", "words": [{"w": "Que", "start": 1.9, "end": 2.1}, {"w": "piada.", "start": 2.15, "end": 2.4}]}]})
+        sf.write(str(d / "audio" / "narration.wav"), sound([(0.5, 1.5), (2.0, 2.8)], 4.5), sr)
+        put(d / "data" / "words.json", {"lines": [
+            {"text": "Software engineering.", "words": [{"w": "Software", "start": 0.5, "end": 0.7},
+                                                       {"w": "engineering.", "start": 0.75, "end": 1.0}]},
+            {"text": "What a joke.", "words": [{"w": "What", "start": 2.3, "end": 2.45}, {"w": "a", "start": 2.5, "end": 2.55},
+                                               {"w": "joke.", "start": 2.6, "end": 2.8}]}]})
+        rec = dub.cmd_place(argparse.Namespace(video="v", lang="en", force=False))
+        p0, p1 = rec["pieces"]
+        end0 = p0["start"] + (p0["src"][3] - p0["src"][1]) / p0["tempo"]
+        start1 = p1["start"] - (p1["src"][1] - p1["src"][0]) / p1["tempo"]
+        self.assertLessEqual(end0, start1 + 1e-3, rec)
+        self.assertTrue(any("doesn't fit its place" in i for i in rec["issues"]), rec["issues"])
+        # an overlap of only the quiet after the first line's words: the quiet is given up, not the second line's
+        # breath (codex's third look: 100 ms of a word cut where the sounds overlapped by 14 ms)
+        sf.write(str(d / "audio" / "narration.wav"), sound([(0.5, 1.0), (1.91, 2.8)], 4.5), sr)
+        put(d / "data" / "words.json", {"lines": [
+            {"text": "Software engineering.", "words": [{"w": "Software", "start": 0.5, "end": 0.7},
+                                                       {"w": "engineering.", "start": 0.75, "end": 1.0}]},
+            {"text": "What a joke.", "words": [{"w": "What", "start": 2.3, "end": 2.45}, {"w": "a", "start": 2.5, "end": 2.55},
+                                               {"w": "joke.", "start": 2.6, "end": 2.8}]}]})
+        rec = dub.cmd_place(argparse.Namespace(video="v", lang="en", force=False))
+        self.assertEqual(rec["issues"], [], rec)
+        self.assertAlmostEqual(rec["pieces"][1]["src"][0], 1.91, places=2)
+        # a line opening on a short scoff with a longer quiet after it: the scoff stays with its line (codex, fable)
+        put(v / "data" / "words.json", {"lines": [
+            {"text": "Engenharia de software.", "words": [{"w": "Engenharia", "start": 1.0, "end": 1.2},
+                                                         {"w": "de", "start": 1.25, "end": 1.3},
+                                                         {"w": "software.", "start": 1.35, "end": 1.5}]},
+            {"text": "Que piada.", "words": [{"w": "Que", "start": 3.0, "end": 3.2}, {"w": "piada.", "start": 3.25, "end": 3.5}]}]})
+        sf.write(str(d / "audio" / "narration.wav"), sound([(0.5, 1.0), (1.2, 1.35), (1.9, 2.4)], 4.5), sr)
+        put(d / "data" / "words.json", {"spokenPerWord": True, "lines": [
+            {"text": "Software engineering.", "span": [0.45, 1.05], "words": [{"w": "Software", "start": 0.5, "end": 0.7},
+                                                                            {"w": "engineering.", "start": 0.75, "end": 1.0}]},
+            {"text": "What a joke.", "span": [1.15, 2.45], "words": [{"w": "What", "start": 1.9, "end": 2.05},
+                                                                   {"w": "a", "start": 2.1, "end": 2.15},
+                                                                   {"w": "joke.", "start": 2.2, "end": 2.4}]}]})
+        rec = dub.cmd_place(argparse.Namespace(video="v", lang="en", force=False))
+        self.assertEqual(rec["issues"], [], rec)
+        self.assertLessEqual(rec["pieces"][0]["src"][3], 1.2, rec)
+        self.assertLessEqual(rec["pieces"][1]["src"][0], 1.2, rec)
+        # a chuckle ending the first recording, and the second line's first word time pulled back into it: each line
+        # keeps to its own recording, so the chuckle plays once, with its line (codex's fifth look: it played twice)
+        sf.write(str(d / "audio" / "narration.wav"), sound([(0.5, 1.0), (1.2, 1.45), (2.56, 3.3)], 4.5), sr)
+        put(d / "data" / "words.json", {"spokenPerWord": True, "lines": [
+            {"text": "Software engineering.", "span": [0.45, 1.6], "words": [{"w": "Software", "start": 0.5, "end": 0.7},
+                                                                           {"w": "engineering.", "start": 0.75, "end": 1.0}]},
+            {"text": "What a joke.", "span": [2.5, 3.4], "words": [{"w": "What", "start": 1.78, "end": 2.7},
+                                                                 {"w": "a", "start": 2.75, "end": 2.8},
+                                                                 {"w": "joke.", "start": 2.85, "end": 3.3}]}]})
+        rec = dub.cmd_place(argparse.Namespace(video="v", lang="en", force=False))
+        self.assertGreaterEqual(rec["pieces"][0]["src"][3], 1.44, rec)  # the chuckle with its own line
+        self.assertGreaterEqual(rec["pieces"][1]["src"][0], 2.5, rec)  # and not again with the next
+        self.assertEqual(rec["issues"], [], rec)
+        # two recordings 0.05 s apart, their silent padding overlapping: they still meet between their spans, and the
+        # chuckle ending the first stays with it (codex's sixth look: it was dropped)
+        sf.write(str(d / "audio" / "narration.wav"), sound([(0.5, 1.0), (1.2, 1.43), (1.52, 2.5)], 4.5), sr)
+        put(d / "data" / "words.json", {"spokenPerWord": True, "lines": [
+            {"text": "Software engineering.", "span": [0.45, 1.5], "words": [{"w": "Software", "start": 0.5, "end": 0.7},
+                                                                           {"w": "engineering.", "start": 0.75, "end": 1.0}]},
+            {"text": "What a joke.", "span": [1.45, 2.6], "words": [{"w": "What", "start": 1.52, "end": 1.9},
+                                                                  {"w": "a", "start": 1.95, "end": 2.0},
+                                                                  {"w": "joke.", "start": 2.05, "end": 2.5}]}]})
+        rec = dub.cmd_place(argparse.Namespace(video="v", lang="en", force=False))
+        self.assertGreaterEqual(rec["pieces"][0]["src"][3], 1.43, rec)
+        self.assertLessEqual(rec["pieces"][0]["src"][3], 1.48, rec)
+        self.assertGreaterEqual(rec["pieces"][1]["src"][0], 1.47, rec)
+        # 0.03 s apart, where the middle of their overlapping air falls inside the next line: with where each sound
+        # starts and ends (eleven.py writes it), they meet between the sounds (fable's and codex's seventh looks)
+        sf.write(str(d / "audio" / "narration.wav"), sound([(0.5, 1.0), (1.2, 1.43), (1.46, 2.5)], 4.5), sr)
+        put(d / "data" / "words.json", {"spokenPerWord": True, "lines": [
+            {"text": "Software engineering.", "span": [0.45, 1.58], "sound": [0.5, 1.43],
+             "words": [{"w": "Software", "start": 0.5, "end": 0.7}, {"w": "engineering.", "start": 0.75, "end": 1.0}]},
+            {"text": "What a joke.", "span": [1.41, 2.6], "sound": [1.46, 2.5],
+             "words": [{"w": "What", "start": 1.46, "end": 1.9}, {"w": "a", "start": 1.95, "end": 2.0},
+                       {"w": "joke.", "start": 2.05, "end": 2.5}]}]})
+        rec = dub.cmd_place(argparse.Namespace(video="v", lang="en", force=False))
+        self.assertGreaterEqual(rec["pieces"][0]["src"][3], 1.43, rec)
+        self.assertLessEqual(rec["pieces"][0]["src"][3], 1.46, rec)
+        self.assertGreaterEqual(rec["pieces"][1]["src"][0], 1.43, rec)
+        self.assertEqual(rec["issues"], [], rec)
+        # a sentence whose start was timed inside the one before: moved onto its pause, it may not run past its own
+        # recording into the next line's (codex's sixth look: 128 ms of the next line played twice)
+        put(v / "data" / "words.json", {"lines": [
+            {"text": "Engenharia. Software.", "words": [{"w": "Engenharia.", "start": 1.0, "end": 1.3},
+                                                        {"w": "Software.", "start": 1.5, "end": 1.9}]},
+            {"text": "Que piada.", "words": [{"w": "Que", "start": 3.0, "end": 3.2}, {"w": "piada.", "start": 3.25, "end": 3.5}]}]})
+        (v / "youtube" / "en" / "narration.txt").write_text("Software. Engineering.\n\nWhat a joke.\n", encoding="utf-8")
+        sf.write(str(d / "audio" / "narration.wav"), sound([(0.5, 1.0), (1.4, 2.0), (2.45, 3.3)], 4.5), sr)
+        put(d / "data" / "words.json", {"spokenPerWord": True, "lines": [
+            {"text": "Software. Engineering.", "span": [0.45, 2.05], "words": [{"w": "Software.", "start": 0.5, "end": 0.8},
+                                                                            {"w": "Engineering.", "start": 0.82, "end": 1.9}]},
+            {"text": "What a joke.", "span": [2.4, 3.4], "words": [{"w": "What", "start": 2.45, "end": 2.7},
+                                                                 {"w": "a", "start": 2.75, "end": 2.8},
+                                                                 {"w": "joke.", "start": 2.85, "end": 3.3}]}]})
+        rec = dub.cmd_place(argparse.Namespace(video="v", lang="en", force=False))
+        self.assertEqual([p["text"] for p in rec["pieces"]], ["Software.", "Engineering.", "What a joke."], rec)
+        self.assertLessEqual(rec["pieces"][1]["src"][3], 2.05, rec)
+        self.assertGreaterEqual(rec["pieces"][2]["src"][0], 2.4, rec)
+        # words said twice, line by line: a phrase, one word, a stutter, Chinese; the line they were heard in; not a
+        # number or a name heard another way, nor a word the text says twice
+        lines = [(0, "Agora eu consigo fazer tudo."), (1, "Hmm, hold on."), (2, "Ok.")]
+        heard = lambda s: [(w, float(k)) for k, w in enumerate(s.split())]
+        reps = dub.repeats(lines, heard("Agora eu consigo fazer tudo. Hmm, hold on. Hmm, hold on. Ok, ok."), False)
+        self.assertEqual([(r["line"], r["heard"]) for r in reps], [(2, "Hmm hold on"), (3, "ok")])  # (as heard)
+        self.assertEqual(dub.repeats(lines, heard("Agora eu con- consigo fazer tudo. Hmm, hold on. Ok."), False)[0]["line"], 1)
+        # the repeat said before its own words, and longer text after it than before: by its time, and without
+        lines = [(0, "Good evening."), (1, "Hold on, now, I think we should talk about it.")]
+        h = heard("Good evening. Hold Hold on, now, I think we should talk about it.")
+        self.assertEqual(dub.repeats(lines, h, False, {0: (0.0, 1.5), 1: (1.8, 12.0)})[0]["line"], 2)
+        self.assertEqual(dub.repeats(lines, h, False)[0]["line"], 2)
+        self.assertEqual(dub.repeats([(0, "Eram noventa, não dez, não.")], heard("Eram 90, não dez, não."), False), [])
+        self.assertEqual(dub.repeats([(0, "Não, não. Pera aí.")], heard("Não, não. Pera aí."), False), [])
+        self.assertEqual(dub.repeats([(0, "嗯，等一下。")], [("嗯，等一下。嗯，等一下。", 1.0)], True)[0]["line"], 1)
+        self.assertEqual(dub.repeats([(0, "好。")], [("好好。", 1.0)], True)[0]["heard"], "好")
+        self.assertEqual(dub.repeats([(0, "嗯，等一下。")], [("嗯，等一下。", 1.0)], True), [])
+        # loanwords in Latin letters heard in a text in another script, as transcribers write them in Hindi and
+        # Bengali: credited where they sound like the text's word, a word written joined heard as two, a word heard
+        # apart from its suffix (a real Bengali take); not a wrong word, even in Latin letters, a Latin word of the
+        # text heard as another (a real Hindi take: "vibe" as "Wife"), a number in digits, or a word said twice
+        self.assertEqual(dub.similarity("यह कंप्यूटर है", "यह computer है"), 1.0)
+        self.assertEqual(dub.similarity("আমার কম্পিউটার নতুন", "আমার computer নতুন"), 1.0)
+        self.assertEqual(dub.similarity("হাই লেভেল", "high level"), 1.0)  # (ভ for v, as Bengali writes it: fable)
+        self.assertEqual(dub.similarity("यह एआई है", "यह AI है"), 1.0)
+        self.assertEqual(dub.similarity("यह वेबपेज है", "यह web page है"), 1.0)
+        self.assertGreaterEqual(dub.similarity("আমি অ্যাবস্ট্রাকশনের স্তরে নেমে সব নিজেই ঠিক করতে পারি।",
+                                               "আমি abstraction এর স্তরে নেমে সব নিজেই ঠিক করতে পারি"), 0.85)
+        self.assertLess(dub.similarity("यह कंप्यूटर है", "यह किताब है"), 0.85)
+        for wrong in ("banana", "carpet"):  # (Latin, but not the word, or near it: codex)
+            self.assertLess(dub.similarity("यह कंप्यूटर है", f"यह {wrong} है"), 0.85, wrong)
+        self.assertLess(dub.similarity("कंप्यूटर गेम", "computer banana"), 0.85)  # (a right word can't carry a wrong one)
+        self.assertLess(dub.similarity("यह आईफोन15 है", "यह iPhone16 है"), 0.85)
+        self.assertLess(dub.similarity("vibe डॉक्टर पर भरोसा करोगे?", "Wife doctor पर भरोसा करोगे?"), 0.85)
+        self.assertLess(dub.similarity("हमने दो कंप्यूटर खरीदे हैं", "हमने computer खरीदे हैं"), 0.85)
+        self.assertLess(dub.similarity("यह कंप्यूटर है", "यह computer computer है"), 0.85)
+        # an English contraction is English, not a loanword; a false start isn't a word heard as two (codex)
+        self.assertLess(dub.similarity("Since we’re on math, can I take Pythagoras too?",  # (a real English line)
+                                       "Since we are on math, can I take too?"), 0.85)
+        self.assertLess(dub.similarity("मैं प्रोग्रामर हूं", "मैं pro programmer हूं"), 0.85)
+        self.assertEqual(dub.similarity("यह कोडबेस है", "यह code base है"), 1.0)  # (three real Hindi takes)
+        # a Latin name of the text heard respaced doesn't turn the line to words, where a dropped word shows (fable)
+        self.assertLess(dub.similarity("в PowerPoint презентацию", "в Power Point"), 0.85)
+        # words said twice where the text isn't in Latin letters, or told apart by a vowel sign: "computer computer"
+        # for "कंप्यूटर", "हां, हां" and "না, না" (real Hindi and Bengali takes), a stutter (a real Vietnamese take);
+        # not a word the text says twice, nor a laugh or a word the text writes joined and the transcript apart
+        rep = lambda e, h, un=False: [r["heard"] for r in dub.repeats([(0, e)], [(h, None)], un)]
+        self.assertEqual(rep("यह कंप्यूटर है", "यह computer computer है"), ["computer"])
+        self.assertEqual(rep("VPN सर्वर", "VPN VPN server"), ["VPN"])
+        self.assertEqual(rep("हाँ, बिल्कुल।", "हां, हां बिल्कुल।"), ["हां"])
+        self.assertEqual(rep("না।", "না, না।"), ["না"])
+        self.assertEqual(rep("Ừm, khoan đã.", "Ừm, kho-khoan đã."), ["kho"])
+        self.assertEqual(rep("今じゃ、全部一人でできる。", "今じゃ、今じゃ全部一人でできる。", True), ["今じゃ"])  # (as written)
+        # a whole line said twice without spaces; a word said twice where the rest sounds right (codex)
+        self.assertEqual(rep("俺はプロンプトの技を極めた！", "俺はプロンプトの技を極めた！俺はプロンプトの技を極めた！", True),
+                         ["俺はプロンプトの技を極めた"])
+        self.assertEqual(rep("আমি এদের কম্পিউটার দেখি", "আমি এদের এদের computer দেখি"), ["এদের"])
+        self.assertEqual(rep("सॉफ़्टवेयर पर चलता है", "software पर पर चलता है"), ["पर"])
+        self.assertEqual(rep("यह कंप्यूटर साइंस है", "यह computer science science है"), ["science"])
+        self.assertEqual(rep("बायबाय", "bye bye bye"), ["bye"])
+        self.assertEqual(rep("আবোলতাবোল কথা", "আবোল আবোল তাবোল কথা"), ["আবোল"])  # (only a word said again: codex)
+        self.assertEqual(rep("यह अच्छा C कंपाइलर है", "यह अच्छा C C compiler है"), ["C"])
+        for e, h in (("टिक टिक", "tick tick"), ("ओके ओके", "okay okay"), ("हाहाहा", "ha ha ha"), ("बायबाय", "bye bye"),
+                     ("यह कंप्यूटर साइंस है", "यह computer science है")):
+            self.assertEqual(rep(e, h), [], h)
+        # a side with a few sounding frames in silence: its level from those frames, so the pause is still found
+        x = sound([(0.4, 1.0), (1.96, 2.0)], 3.0)
+        self.assertEqual(dub.pause_between(x, 0.4, 2.6, (1.0, 1.96)), (1.0, 1.96))
+        # a nasal mark written "m", a soft c (fable: the real "software engineering... computer science..." paragraph
+        # scored 0.71 in Hindi without them)
+        self.assertEqual(dub.similarity("सॉफ्टवेयर इंजीनियरिंग कंप्यूटर साइंस", "software engineering computer science"), 1.0)
+        # a pause after the second sentence leaves it no speech of its own: not theirs; two word times that meet inside
+        # a pause are on it, even beside a word's own pause (codex)
+        x = sound([(0.8, 2.0), (2.4, 3.0), (3.55, 3.8)], 4.0)
+        self.assertEqual(dub.pause_between(x, 2.5, 3.4, (3.1, 3.3)), (3.0, 3.55))
+        self.assertIsNone(dub.pause_between(x, 2.5, 3.4, (3.1, 3.3), ends=(0.8, 3.4)))
+        self.assertEqual(dub.pause_between(x, 1.8, 3.4, (2.0, 2.4), ends=(0.8, 3.4)), (2.0, 2.4))
+        x = sound([(0.8, 1.3), (1.45, 1.85), (2.15, 3.0)], 3.5)
+        self.assertEqual(dub.pause_between(x, 1.0, 2.6, (2.0, 2.0), inner=[(1.3, 1.45)]), (1.85, 2.15))
+        # a line said twice and the next line silent: each line against what was heard in its own time (codex)
+        self.assertEqual([r["line"] for r in dub.repeats([(0, "Go."), (1, "Go.")], [("Go.", 0.2), ("Go.", 0.6)], False,
+                                                          {0: (0.0, 1.0), 1: (5.0, 6.0)})], [1])
+        # a phrase of eight words said twice, and a word of one letter (codex)
+        long_ = "I came here to see the beautiful mountains."
+        self.assertEqual(len(dub.repeats([(0, long_)], heard(long_ + " " + long_), False)), 1)
+        self.assertEqual(dub.repeats([(0, "I can do this.")], heard("I I can do this."), False)[0]["heard"], "I")
+        self.assertLess(dub.similarity("There are twelve apples", "There are 90 apples"), 0.85)
+        self.assertLess(dub.similarity("yes we can do it", "yes 1 2 3 4"), 0.85)
+        self.assertLess(dub.similarity("kısa yazı", "uzun film"), 0.85)
+        self.assertLess(dub.similarity("Hold on.", "Hold on. And then a whole other sentence nobody wrote."), 0.85)
+        # a say map's tag on a several-word entry, before it or inside it: the words said once, the tag not expected
+        ws = [{"w": "Agora", "spoken": "[smug, boasting] Agora eu consigo"}, {"w": "eu"}, {"w": "consigo"},
+              {"w": "tudo", "spoken": "túdo"}]
+        self.assertEqual(dub.said(ws), "Agora eu consigo túdo")  # (eleven.py's own check: test_eleven_pitch.py)
+        ws = [{"w": "do"}, {"w": "not", "spoken": "do not [whispers] stop"}, {"w": "stop"}]
+        self.assertEqual(dub.said(ws), "do not stop")
+        self.assertEqual(dub.said([{"w": "York.", "spoken": "York City."}, {"w": "City"}, {"w": "life"}], True),
+                         "York City. City life")  # ("New York" said "New York City" before "City life": codex)
+        ws = [{"w": "I"}, {"w": "know"}, {"w": "I", "spoken": "I know I [whispers] do"}, {"w": "do"}]
+        self.assertEqual(dub.said(ws), "I know I do")
+        # a number in digits for a word in another script isn't credited: nothing here reads it
+        self.assertLess(dub.similarity("मेरी उम्र बारह साल है", "मेरी उम्र 90 साल है"), 0.85)
+        self.assertLess(dub.similarity("मेरे पास बारह कंप्यूटर हैं", "मेरे पास 90 computers हैं"), 0.85)  # (beside a loanword)
+        # a transcript whose word list is empty is still checked, from its text
+        (root / "out").mkdir(exist_ok=True)
+        put(root / "out" / "empty.json", {"text": "go go", "words": []})
+        hw = dub.heard_words(dub.Video("v"), {"cache": "out/empty.json", "transcript": "go go"})
+        self.assertEqual(dub.repeats([(0, "go")], hw, False)[0]["heard"], "go")
+
+        # two speakers: plan refuses before pricing every line in one voice
+        doc = json.loads((v / "data" / "words.json").read_text(encoding="utf-8"))
+        doc["lines"] = [{**doc["lines"][0], "who": "host"}, {**doc["lines"][0], "who": "guest"}]
+        put(v / "data" / "words.json", doc)
+        with self.assertRaises(dub.Fail) as cm:
+            dub.cmd_plan(argparse.Namespace(video="v", langs="en", voice=None, model=None, source_lang="pt",
+                                            approve=None, cap=None))
+        self.assertIn("2 speakers (guest, host)", str(cm.exception))
+        # two voices' records and one speaker: the voice named takes its own settings
+        doc["lines"] = doc["lines"][:1]
+        put(v / "data" / "words.json", doc)
+        for name, vid, stab in (("a", "voiceA", 0.3), ("b", "voiceB", 0.7)):
+            (v / "audio" / name / "narration").mkdir(parents=True, exist_ok=True)
+            put(v / "audio" / name / "narration" / "narration.json",
+                {"voice_id": vid, "model_id": "eleven_v3", "voice_settings": {"stability": stab}})
+        o = dub.Original(dub.Video("v"))
+        self.assertEqual(o.speakers()[1], ["voiceA", "voiceB"])
+        self.assertEqual(o.narration_cfg("voiceB")[0]["voice_settings"]["stability"], 0.7)
+        # the account's rate on that voice and model, not another model's receipts (codex)
+        for name, model, cost in (("01-a", "eleven_v3", 100), ("02-b", "eleven_flash_v2_5", 50)):
+            put(v / "audio" / "b" / "narration" / f"{name}.request.json",
+                {"request": {"path": "/v1/text-to-speech/voiceB/with-timestamps",
+                             "body": {"text": "x" * 100, "model_id": model}}, "response": {"character_cost": cost}})
+        cfg_b = v / "audio" / "b" / "narration" / "narration.json"
+        self.assertEqual(o.billed_rate(cfg_b, "voiceB", "eleven_v3")[0], 1.0)
+        self.assertEqual(o.billed_rate(cfg_b, "voiceB")[0], 0.75)
+        for name, rid in (("01-a", "r1"), ("02-b", "r2")):
+            f_ = v / "audio" / "b" / "narration" / f"{name}.request.json"
+            rec_ = json.loads(f_.read_text(encoding="utf-8"))
+            rec_["response"]["request_id"] = rid
+            put(f_, rec_)
+            if rid == "r2":
+                (v / "audio" / "b" / "narration" / "takes").mkdir(exist_ok=True)
+                put(v / "audio" / "b" / "narration" / "takes" / "02-b-take1.request.json", rec_)
+        self.assertEqual(o.billed_rate(cfg_b, "voiceB")[0], 0.75)  # (a picked take's copy counted once: codex)
+        with self.assertRaises(dub.Fail) as cm:
+            dub.cmd_plan(argparse.Namespace(video="v", langs="en", voice=None, model=None, source_lang="pt",
+                                            approve=None, cap=None))
+        self.assertIn("records name 2 voices", str(cm.exception))
 
 
 if __name__ == "__main__":
