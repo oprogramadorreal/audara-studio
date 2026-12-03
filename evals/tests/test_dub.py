@@ -1266,6 +1266,12 @@ class DubTest(unittest.TestCase):
         self.assertEqual(rep("এটা AI-native টুল", "এটা AI নেটিভ টুল"), [])
         self.assertEqual(dub.similarity("२ मिनट रुकें", "2 minute रुकें"), 1.0)
         self.assertEqual(dub.similarity("3×5मिलीमीटर", "3X5millimeter"), 1.0)
+        # (codex) a stutter in either script beside a stretch heard with other spacing; a copy a compound needs isn't
+        # one; digits by their value in the comparison by characters too
+        self.assertEqual(rep("আমি RPG Maker দিয়ে গেম বানাই", "আমি RPGMaker দিয়ে দিয়ে গেম বানাই"), ["দিয়ে"])
+        self.assertEqual(rep("Bel Air Airport", "Bel Air air पोर्ट"), [])
+        self.assertEqual(rep("Haha that is funny", "Ha ha ha ha that is funny"), [])  # (a laugh stretched: fable)
+        self.assertEqual(dub.similarity("رمز التحقق ١٢٣٤٥٦", "رمز التحقق 123456"), 1.0)
         # (fable) words decide where a stretch credits more than its words in Latin letters alone would, so an
         # uncredited one beside a loanword doesn't turn the line back to characters
         tail = " और यह बहुत अच्छा है जो सब लोग पसंद करते हैं"

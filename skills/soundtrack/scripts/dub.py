@@ -816,7 +816,9 @@ def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
     transcribers write an English loanword in Hindi or Bengali ("कंप्यूटर" heard as "computer", not as "banana"). A
     number in digits isn't credited: nothing here reads "बारह" as 12, so "90" for it would pass."""
     # (by characters as on main, so "1,5" for "1.5" or "10000" for "10,000" costs nothing; by words, what is said)
-    chars = difflib.SequenceMatcher(None, norm(expected), norm(heard), autojunk=False).ratio() if norm(expected) else 0.0
+    # (and a digit by its value, "١٢٣" is "123", as the words compare them)
+    by_value = lambda x: "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in norm(x))
+    chars = difflib.SequenceMatcher(None, by_value(expected), by_value(heard), autojunk=False).ratio() if norm(expected) else 0.0
     if unspaced:
         return chars
     def raw(x: str) -> list[str]:  # (the words as written, beside their keys; "C ++" is "C++", "− 12" "−12")
@@ -959,26 +961,32 @@ def repeats(expected: list[tuple[int, str]], heard: list[tuple[str, float | None
         if unspaced:
             return None
         text, acc = "".join(ek[i1:i2]), ""
-        for j in range(j1, j2):  # (the heard words, joined, the text's joined twice or more)
+        # (not a word that is one sound again and again, a laugh a voice may stretch: "Ha ha ha ha" for "Haha")
+        again = any(text == text[:m] * (len(text) // m) for m in range(1, len(text) // 2 + 1) if len(text) % m == 0)
+        for j in range(j1, j2) if not again else ():  # (the heard words, joined, the text's joined twice or more)
             acc += hk[j]
             if len(text) >= 2 and acc == text and j + 1 < j2 and "".join(hk[j + 1:j2]) == text * (len("".join(hk[j1:j2])) // len(text) - 1):
                 return j + 1, j2 - j - 1
-        if all(map(latin, ek[i1:i2])) and all(map(latin, hk[j1:j2])):
-            return None
         for n in range(1, min(20, j2 - j1) + 1):
             for a, b in ((j1, j1 - n), (j2 - n, j2)):
-                if b >= 0 and [spoken(w) for w in hw[a:a + n]] == [spoken(w) for w in hw[b:b + n]] and all(
-                        map(latin, hk[a:a + n])):
-                    # (not needed: the stretch's text credited as well without it, and with as many heard words taken,
-                    # "air port" for "एयरपोर्ट" after "Bel Air" takes both; where the text is in Latin letters, the copy
-                    # sounds like none of its words)
-                    rest = hw[j1 + n:j2] if a == j1 else hw[j1:j2 - n]
-                    copy = "".join(hw[a:a + n])
-                    if all(map(latin, ek[i1:i2])):
-                        if not any(spoken(w) == spoken(copy) or alike(copy, w) >= 0.75 for w in ew[i1:i2]):
-                            return max(a, b), n
-                    elif loanwords(ew[i1:i2], rest) >= loanwords(ew[i1:i2], hw[j1:j2]):
+                if b < 0 or [spoken(w) for w in hw[a:a + n]] != [spoken(w) for w in hw[b:b + n]]:
+                    continue
+                rest = hw[j1 + n:j2] if a == j1 else hw[j1:j2 - n]
+                # (in either script: without the copy, the stretch is its text with other spacing, "RPGMaker দিয়ে দিয়ে"
+                # for "RPG Maker দিয়ে")
+                if "".join(hk[j1 + n:j2] if a == j1 else hk[j1:j2 - n]) == text:
+                    return max(a, b), n
+                if not all(map(latin, hk[a:a + n])) or all(map(latin, ek[i1:i2])) and all(map(latin, hk[j1:j2])):
+                    continue
+                # (a copy in Latin letters not needed: the stretch's text credited as well without it, and with as many
+                # heard words taken, "air port" for "एयरपोर्ट" after "Bel Air" takes both; where the text is in Latin
+                # letters, it heard no better with the copy than without, "air पोर्ट" for "Airport" is)
+                if all(map(latin, ek[i1:i2])):
+                    whole = " ".join(ew[i1:i2])
+                    if alike(whole, "".join(hw[j1:j2])) <= alike(whole, "".join(rest)) if rest else True:
                         return max(a, b), n
+                elif loanwords(ew[i1:i2], rest) >= loanwords(ew[i1:i2], hw[j1:j2]):
+                    return max(a, b), n
         return None
     found = []
     if spans and H and all(at is not None for _, at, _ in H):

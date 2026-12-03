@@ -7038,6 +7038,15 @@ counted the words in Latin letters a stretch has rather than those credited, so 
 beside a credited loanword sent a right line back to characters: a stretch turns the line to words when it credits
 more than its words in Latin letters alone would.
 
+Codex, at 93dd74b, held one more on likelihood: Scribe wrote "RPGMaker দিয়ে" for "RPG Maker দিয়ে", and a stutter on
+"দিয়ে" beside that join went unflagged, as it did in 15 of 22 such cases built on real transcripts, since the copy at a
+stretch's edge was looked at only in Latin letters. A copy in either script is a repeat when without it the stretch is
+its text with other spacing. Its follow-ups, taken: "Bel Air air पोर्ट" for "Bel Air Airport" isn't a repeat (where the
+text is in Latin letters, a copy is needed when the compound sounds better with it), and the comparison by characters
+reads a digit by its value too, so "123456" for "١٢٣٤٥٦" passes on a line without loanwords. Fable would merge
+93dd74b; its follow-up, taken: a word that is one sound again and again ("Haha") heard with twice its syllables is a
+laugh stretched, not said twice.
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the
