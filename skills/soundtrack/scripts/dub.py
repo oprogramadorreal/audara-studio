@@ -667,6 +667,12 @@ def letter_named(w: str) -> frozenset[str]:
     return frozenset(c for c, r in best.items() if r == top >= 0.85)
 
 
+def plain_ratio(a: str, b: str) -> float:
+    """How alike two words are by their letters in Latin letters as they are, nothing blurred ("work" and "vrk")."""
+    x, y = (re.sub(r"[^a-z]", "", anyascii(w).lower()) for w in (a, b))
+    return difflib.SequenceMatcher(None, x, y, autojunk=False).ratio() if x and y else 0.0
+
+
 @functools.lru_cache(maxsize=65536)
 def heard_as(written: str, heard: str) -> tuple[float, float]:
     """alike(), then the letters with their vowels, to break a tie."""
@@ -766,11 +772,13 @@ def loanwords(written: list[str], heard: list[str]) -> tuple[int, int]:
                     for k in (1, 2):
                         rest = written[i + n:i + n + k]
                         w = " ".join(rest)
-                        if not (name and len(x) > 2 and len(rest) == k) or all(t in named for t in range(i + n, i + n + k)):
+                        if not (name and len(rest) == k) or all(t in named for t in range(i + n, i + n + k)):
                             continue
-                        if all(spoken(v).isdigit() for v in rest):  # (digits after the letter, by value: "B12" for "बी-12")
-                            if "".join(spoken(v) for v in rest) == x[1:]:
+                        if all(spoken(v).isdigit() for v in rest):  # (one number after the letter, by value: "B12" for
+                            if k == 1 and spoken(rest[0]) == x[1:]:  # "बी-12", "B6" for "बी-6"; not "B12" for "बी-1, 2")
                                 yield i, j, n + k, 1
+                        elif len(x) <= 2:
+                            continue
                         elif any(lat[i + n:i + n + k]):  # (the rest heard better without the letter than with it)
                             if literal(rest, x[1:]) >= 0.75 and literal(rest, x[1:]) > literal(rest, x):
                                 yield i, j, n + k, 1
@@ -836,6 +844,10 @@ def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
     def raw(x: str) -> list[str]:  # (the words as written, beside their keys; "C ++" is "C++", "− 12" "−12")
         out: list[str] = []
         sign = ""
+        # (an invisible mark and an amount's currency, either side of its sign, set aside, the sign kept with the
+        # number: "-R$ 50,00", "− ₹500", "US$-500" and "‏-١٢٣" are minus amounts, "R$ 50,00" isn't)
+        x = "".join(c for c in x if unicodedata.category(c) != "Cf")
+        x = re.sub(r"([-−]?)\s*(?:[A-Z]{0,3}[$€£¥₹₽₩₺₫฿₱₦₴₪₸]|[$€£¥₹₽₩₺₫฿₱₦₴₪₸][A-Z]{0,3})\s*(?=[-−]?\.?\d)", r" \1", x)
         x = re.sub(r"(?<=\d)\s*[-‐‑–—]\s*(?=\d)", " ", x)  # (two numbers a dash joins, apart: "3–5" is "3 5", "35" isn't)
         for w in hyphens(x).split():
             if re.fullmatch(r"[−-][^\w\s]*", w) and w != "-":  # (a minus apart, its currency sign with it: "− 12", "-₹ 500")
@@ -900,6 +912,19 @@ def repeated(extra: list[str], ek: list[str], i1: int, unspaced: bool, ew: list[
     if not (ew and n == 1 and said.isascii() and said.isalpha() and 2 <= len(said) <= 12):
         return False
     return bool(spell(ew, i1, said)) or any(spell(ew, b, said) == i1 for b in range(max(0, i1 - 2 * len(said)), i1))
+
+
+def marked(w: str) -> str:
+    """A word as its letters, with the vowel signs of a script other than Latin, which norm() drops ("किट" isn't "कैट"),
+    and the accents of Latin set aside as norm() sets them ("à" is "a")."""
+    out, base = [], ""
+    for c in unicodedata.normalize("NFKD", w.lower()):
+        if unicodedata.category(c)[0] in "LN":
+            out.append(c)
+            base = c
+        elif unicodedata.category(c)[0] == "M" and base and "LATIN" not in unicodedata.name(base, ""):
+            out.append(c)
+    return unicodedata.normalize("NFC", "".join(out))
 
 
 def doubled(ek: list[str], hk: list[str], only=None, ew: list[str] | None = None) -> tuple[int, int] | None:
@@ -968,29 +993,30 @@ def repeats(expected: list[tuple[int, str]], heard: list[tuple[str, float | None
     shown = lambda ws: ("" if unspaced else " ").join(ws)
     # (words said twice inside a stretch where the text isn't all in Latin letters: "computer computer" for
     # "कंप्यूटर"; within one script, "Ha ha ha" for "Hahaha" is the same sound written apart)
-    twice = lambda ek, hk, ew: not unspaced and not all(map(latin, ek)) and doubled(ek, hk, None, ew)
+    # (compared by marked(), so vowel signs tell words apart: "किट कैट" isn't one word twice)
+    twice = lambda ek, ef, hf, ew: not unspaced and not (all(map(latin, ek)) and all(map(latin, hf))) and doubled(
+        ef, hf, None, ew)
 
-    def edge(ek: list[str], ew: list[str], hk: list[str], hw: list[str], i1: int, i2: int, j1: int, j2: int):
+    def edge(ek: list[str], ew: list[str], hk: list[str], hw: list[str], i1: int, i2: int, j1: int, j2: int,
+             ef: list[str], hf: list[str]):
         """In a stretch heard otherwise, its words said twice with other spacing ("RPGMaker RPGMaker" for "RPG Maker"),
         or its first or last words in Latin letters said again right beside it, which its text doesn't need ("VPN VPN
         server" for "VPN सर्वर", "AI AI নেটিভ" for "AI-native"; "VPN VPN" for "VPN वीपीएन" needs both): (where, how many)."""
         if unspaced:
             return None
-        # (words joined compared with their vowel signs, which the keys drop: "ये है" isn't "यह" joined to "है")
-        full = lambda w: "".join(c for c in unicodedata.normalize("NFC", w.lower()) if unicodedata.category(c)[0] in "LNM")
-        ef, hf = [full(w) for w in ew], [full(w) for w in hw]
+        # (words joined compared by marked(), with their vowel signs: "ये है" isn't "यह" joined to "है")
         text, acc = "".join(ef[i1:i2]), ""
         heardj = "".join(hf[j1:j2])
-        for n in range(1, min(4, i1, j1) + 1):  # (the words before it said again, fused: "add add addons" for "add add-ons")
+        again = text.isalpha() and any(text == text[:m] * (len(text) // m) for m in (1, 2, 3)
+                                       if len(text) % m == 0 and len(text) > m and (m < 3 or text[:3] == "hue"))
+        for n in range(1, min(4, i1, j1) + 1) if not again else ():  # (the words before it said again, fused: "add add addons" for "add add-ons")
             if ef[i1 - n:i1] == hf[j1 - n:j1] and heardj == "".join(ef[i1 - n:i1]) + text:
                 return j1 - n, n
-        for n in range(1, min(4, len(ek) - i2, len(hk) - j2) + 1):
+        for n in range(1, min(4, len(ek) - i2, len(hk) - j2) + 1) if not again else ():
             if ef[i2:i2 + n] == hf[j2:j2 + n] and heardj == text + "".join(ef[i2:i2 + n]):
                 return j2, n
         # (not a word that is a sound of a letter or two again and again, a laugh a voice may stretch: "Ha ha ha ha" for
         # "Haha", "hue hue hue hue" for "Huehue"; "BoraBora BoraBora" is a name said twice, "12 12 12 12" a number)
-        again = text.isalpha() and any(text == text[:m] * (len(text) // m) for m in (1, 2, 3)
-                                       if len(text) % m == 0 and len(text) > m and (m < 3 or text[:3] == "hue"))
         for j in range(j1, j2) if not again else ():  # (the heard words, joined, the text's joined twice or more)
             acc += hf[j]
             if len(text) >= 2 and acc == text and j + 1 < j2 and "".join(hf[j + 1:j2]) == text * (len(heardj) // len(text) - 1):
@@ -1016,9 +1042,17 @@ def repeats(expected: list[tuple[int, str]], heard: list[tuple[str, float | None
                     # (the text word beside it starts or ends with the copy, the rest heard beside it: "up वर्क" for
                     # "Upwork", the copy part of the name)
                     w0, c0 = spoken(ew[i1] if a == j1 else ew[i2 - 1]), spoken(copy)
-                    if rest and len(w0) > len(c0) and (w0.startswith(c0) and alike(w0[len(c0):], rest[0]) >= 0.75 if a == j1
-                                                        else w0.endswith(c0) and alike(w0[:-len(c0)], rest[-1]) >= 0.75):
-                        continue
+                    spans = ["".join(rest[:m] if a == j1 else rest[len(rest) - m:]) for m in range(1, min(3, len(rest)) + 1)]
+                    near = rest[0] if a == j1 else rest[-1] if rest else ""
+                    made = max((heard_as(w0, x)[1] for x in spans), default=0.0)  # (the word made without the copy)
+                    if rest and made < 0.75 and len(w0) > len(c0) and (
+                            w0.startswith(c0) and alike(w0[len(c0):], near) >= 0.75 if a == j1
+                            else w0.endswith(c0) and alike(w0[:-len(c0)], near) >= 0.75) and heard_as(
+                            w0, copy + near if a == j1 else near + copy)[1] > made and plain_ratio(
+                            w0[len(c0):] if a == j1 else w0[:-len(c0)], near) > plain_ratio(w0, near):
+                        # (the word beside it the rest of the name more than all of it, by its letters as they are:
+                        # "वर्क" is "work", so "up" is the name's; "गूगल" is "Google", so a second "Go" isn't)
+                        continue  # (only where the words beside it don't make the word alone: "back पैक" is "backpack")
                     whole = " ".join(ew[i1:i2])
                     with_ = heard_as(whole, "".join(hw[j1:j2]))
                     without = heard_as(whole, "".join(rest)) if rest else (0.0, 0.0)
@@ -1050,25 +1084,27 @@ def repeats(expected: list[tuple[int, str]], heard: list[tuple[str, float | None
         for li, text in expected:
             ep, hl = pieces(text, unspaced), mine.get(li, [])
             ek, ew, hk, hw = [k for k, _ in ep], [w for _, w in ep], [k for k, _, _ in hl], [w for _, _, w in hl]
+            ef, hf = [marked(w) for w in ew], [marked(w) for w in hw]
             for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, ek, hk, autojunk=False).get_opcodes():
                 if op == "insert" and repeated(hk[j1:j2], ek, i1, unspaced, ew, hw[j1:j2]):
                     found.append({"line": li + 1, "at": hl[j1][1], "heard": shown(hw[j1:j2])})
-                elif op == "replace" and (d := twice(ek[i1:i2], hk[j1:j2], ew[i1:i2])):
+                elif op == "replace" and (d := twice(ek[i1:i2], ef[i1:i2], hf[j1:j2], ew[i1:i2])):
                     a = j1 + d[0]
                     found.append({"line": li + 1, "at": hl[a][1], "heard": shown(hw[a:a + d[1]])})
-                elif op == "replace" and (d := edge(ek, ew, hk, hw, i1, i2, j1, j2)):
+                elif op == "replace" and (d := edge(ek, ew, hk, hw, i1, i2, j1, j2, ef, hf)):
                     found.append({"line": li + 1, "at": hl[d[0]][1], "heard": shown(hw[d[0]:d[0] + d[1]])})
         return found
     E = [(li, t, w) for li, s in expected for t, w in pieces(s, unspaced)]
     ek, ew, hk, hw = [t for _, t, _ in E], [w for _, _, w in E], [k for k, _, _ in H], [w for _, _, w in H]
+    ef, hf = [marked(w) for w in ew], [marked(w) for w in hw]
     for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, ek, hk, autojunk=False).get_opcodes():
-        if op == "replace" and E and (d := twice(ek[i1:i2], hk[j1:j2], ew[i1:i2])):
+        if op == "replace" and E and (d := twice(ek[i1:i2], ef[i1:i2], hf[j1:j2], ew[i1:i2])):
             a = j1 + d[0]
             # (its line where it falls in the stretch, in proportion: no times to tell)
             line = E[i1 + min(i2 - i1 - 1, d[0] * (i2 - i1) // max(1, j2 - j1))][0]
             found.append({"line": line + 1, "at": H[a][1], "heard": shown(hw[a:a + d[1]])})
             continue
-        if op == "replace" and E and (d := edge(ek, ew, hk, hw, i1, i2, j1, j2)):
+        if op == "replace" and E and (d := edge(ek, ew, hk, hw, i1, i2, j1, j2, ef, hf)):
             line = E[i1 if d[0] < j1 + (j2 - j1) / 2 else i2 - 1][0]
             found.append({"line": line + 1, "at": H[d[0]][1], "heard": shown(hw[d[0]:d[0] + d[1]])})
             continue

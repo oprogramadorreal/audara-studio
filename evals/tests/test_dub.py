@@ -1305,6 +1305,21 @@ class DubTest(unittest.TestCase):
         self.assertEqual(dub.similarity("बी-12 टैबलेट लें", "B12 tablet लें"), 1.0)
         self.assertEqual(rep("यह Look up Upwork है", "यह Look up up वर्क है"), [])
         self.assertEqual(rep("मुझे लगता है ये है सही", "मुझे लगता है यह है सही"), [])  # (joined with their vowel signs)
+        # (codex) one number after a spoken letter, a single digit too; an amount's currency and invisible marks aside,
+        # its sign kept; an accent of Latin set aside where vowel signs are kept; a copy excused only where the words
+        # beside it don't make the name alone; vowel signs tell doubled words apart
+        self.assertLess(dub.similarity("विटामिन बी-1, 2 और 6 लें", "vitamin B12 और 6 लें"), 0.85)
+        self.assertEqual(dub.similarity("बी-6 टैबलेट लें", "B6 tablet लें"), 1.0)
+        self.assertLess(dub.similarity("बैलेंस -R$ 50,00 है", "balance R$ 50,00 है"), 0.85)
+        self.assertLess(dub.similarity("बैलेंस − ₹500 है", "balance ₹500 है"), 0.85)
+        self.assertLess(dub.similarity("الرصيد " + chr(0x200F) + "-١٢٣ جنيه", "الرصيد 123 جنيه"), 0.85)
+        self.assertEqual(rep("Une boîte « AI-native » pour tous", "Une boîte boîte à Inative pour tous"), ["boîte"])
+        self.assertEqual(rep("यह Bring back backpack 2 है", "यह Bring back back back पैक टू है"), ["back"])
+        self.assertEqual(rep("ब्रांड Kit Kat है", "ब्रांड किट कैट है"), [])
+        # (fable) a copy is the name's only where the word beside it is the rest of the name more than all of it; a laugh
+        # one syllable longer isn't a word said again
+        self.assertEqual(rep("यह Go Google है", "यह Go Go गूगल है"), ["Go"])
+        self.assertEqual(rep("Ha haha", "Ha hahaha"), [])
         self.assertEqual(rep("यह Bel Air Airport Terminal 2 है", "यह Bel Air air air पोर्ट टर्मि नल टू है"), ["air"])
         self.assertEqual(rep("Huehue", "hue hue hue hue"), [])
         # (codex) the numbers as the words read them: a range, a minus apart, a percent; the Arabic thousands mark aside;

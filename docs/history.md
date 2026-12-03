@@ -7102,6 +7102,22 @@ repeats the old one missed, both in Korean whole takes ("아니, 아니." for "�
 be the interjection misheard; either way a listen). Its follow-ups, taken: a spoken letter then digits by value ("B12" for
 "बी-12"), and a copy that starts the name beside it is part of it ("up वर्क" for "Upwork").
 
+Codex, at 2166f7b, held four more wrong takes, three made the round before, and Fable would merge it. "B12" passed for
+"बी-1, 2" (vitamins B1 and B2), the digits after a spoken letter taken from two written numbers: one only now, a single
+digit too ("B6"). Localised currency lost its minus ("-R$ 50,00", "− ₹500", a direction mark between the minus and an
+Arabic amount): before words are split, an amount's currency, either side of its sign, and any invisible mark are set
+aside on both sides, the sign kept. Comparing joined words with their marks made French "à" differ from "a", so a
+"boîte" said twice beside "à Inative" passed: a word's letters for the repeat check (marked()) keep the vowel signs of
+other scripts and set Latin accents aside, made once per transcript, which also undoes a slowdown Codex measured. And
+"back back back पैक" for "backpack" passed, the copy that starts the name excused though "back पैक" is the name already:
+it is excused only where no span beside it makes the word alone. Doubled words are told apart by marked() too, so "किट
+कैट" (Kit Kat) isn't one word twice, and a doubled word in another script beside text in Latin letters is looked at.
+Fable's follow-ups, two taken: a copy is the name's only where the word beside it is the rest of the name more than all
+of it, by its letters as they are ("Go Go गूगल" for "Go Google" is a repeat; "up वर्क" for "Upwork" isn't), and a laugh
+one syllable longer isn't said again ("Ha hahaha" for "Ha haha"). The third stays recorded: a reduplication heard as
+another word twice ("धीमे धीमे" for "धीरे धीरे") reads as a repeat; pairing a heard double with the text's by place for
+any word would let "computer computer" pair with an unrelated "टिक टिक", a wrong take passing.
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the
