@@ -1252,6 +1252,12 @@ class DubTest(unittest.TestCase):
         # (fable) two numbers a dash joins are two numbers: a range heard apart, a year and a count, a date
         self.assertEqual(dub.similarity("यह 10 - 12 मॉडल हैं", "यह 10 12 model हैं"), 1.0)
         self.assertEqual(dub.similarity("साल 2024 - 15 सर्वर लगे", "साल 2024 15 server लगे"), 1.0)
+        # (codex, a regression from main) a word in Latin letters heard as it is doesn't turn a line to words: a word
+        # dropped there fails as on main; Arabic ٪ is %; four "ha" for "हाहाहाहा"
+        self.assertLess(dub.similarity("В PowerPoint автосохранение по умолчанию уже включено",
+                                       "В Power Point по умолчанию уже включено"), 0.85)
+        self.assertLess(dub.similarity("احصل على ٥٪ كاشباك", "احصل على ٥ cashback"), 0.85)
+        self.assertEqual(rep("हाहाहाहा", "ha ha ha ha"), [])
         self.assertLess(dub.similarity("3–5 मिनट रुकें", "35 minute रुकें"), 0.85)
         # a run where every word sounds like every other: found a few rows at a time, not all held at once (codex)
         self.assertEqual(dub.loanwords(["кетаб"] * 400, ["ketab"] * 400), (400, 400))

@@ -802,7 +802,7 @@ def spoken(s: str) -> str:
     minus or leading point ("−12" isn't "12", ".5" isn't "5", "−.5" isn't ".5"); a mark nobody says
     left out ("GitHub™")."""
     s = unicodedata.normalize("NFKD", FRACTION.sub(r"+\1", s.translate(SILENT)).replace("♯", "#").replace("−", "-").lower())
-    s = s.replace("⁄", "/").replace("٫", ".").replace("٬", ",").replace("×", "x")  # ("½" is "1⁄2", "1/2"; "3×5" "3x5")
+    s = s.replace("⁄", "/").replace("٫", ".").replace("٬", ",").replace("٪", "%").replace("×", "x")  # ("½", "1/2"; "3×5" "3x5")
     return "".join(c for i, c in enumerate(s) if unicodedata.category(c)[0] in "LN" or c in "#+♭%÷" or (
         c in ".,/:–" and s[i - 1:i].isdigit() and s[i + 1:i + 2].isdigit()) or (
         c in "-." and (s[i + 1:i + 2].isdigit() or c + s[i + 1:i + 2] == "-." and s[i + 2:i + 3].isdigit())
@@ -844,7 +844,9 @@ def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
         elif op == "replace" and all(latin(w) for w in hw[j1:j2]) and not all(latin(w) for w in ew[i1:i2]):
             k_, m_ = loanwords(er[i1:i2], hr[j1:j2])
             got += k_
-            loaned += k_
+            # (more credited than the stretch has words in Latin letters: one in another script at least; "Power
+            # Point" for "PowerPoint" alone isn't a loanword, and mustn't turn the line to words)
+            loaned += k_ > sum(latin(w) for w in ew[i1:i2])
             # (heard words a written word took, "web page" for "वेबपेज", aren't words added)
             extra += max(0, ((j2 - j1) - m_) - ((i2 - i1) - k_))
             continue
@@ -910,17 +912,17 @@ def doubled(ek: list[str], hk: list[str], only=None, ew: list[str] | None = None
             # for "ओके ओके" is the text's own by its place)
             vague = said.isdigit() or len(sound(said)[1]) < 2
             # (a word of the text that is these copies joined, heard better joined than single: how many of them)
-            k = next((k for k in range(len(tx)) if k not in used and (ek[k] == said * 2 or alike(
-                tx[k], said * 2) >= 0.75 and heard_as(tx[k], said * 2)[1] > heard_as(tx[k], said)[1])), None)
+            joins = lambda k, left: ek[k] == said * 2 or any(
+                alike(tx[k], said * m) >= 0.75 and heard_as(tx[k], said * m)[1] > heard_as(tx[k], said)[1]
+                for m in range(2, min(left, 12) + 1))
+            k = next((k for k in range(len(tx)) if k not in used and joins(k, r)), None)
             # (joined better than single by its letters, vowels and all: "वेब" is "web" once, though "w" counts as no
             # consonant and "व" as one)
             taken = 0  # (copies the joined words stand for)
             while k is not None:  # (as many joined words in a row as the run holds: "bye" four times for two "बायबाय")
                 used.add(k)
                 taken += max(range(2, min(r - taken, 12) + 1), key=lambda m: heard_as(tx[k], said * m))
-                k = next((k for k in range(len(tx)) if k not in used and r - taken >= 2 and (
-                    ek[k] == said * 2 or alike(tx[k], said * 2) >= 0.75 and heard_as(tx[k], said * 2)[1]
-                    > heard_as(tx[k], said)[1])), None)
+                k = next((k for k in range(len(tx)) if k not in used and r - taken >= 2 and joins(k, r - taken)), None)
             first = max(1, taken)
             for c in range(first, r):  # (each copy beyond those, paired with one of the text's own or too many)
                 at = (a + c * n) * len(ek) / max(1, len(hk))  # (where it falls in the text, in proportion)
