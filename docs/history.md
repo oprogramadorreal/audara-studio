@@ -7152,6 +7152,17 @@ capitals, or a prefix before a symbol, takes it; the list is only for a code bef
 spelling then counts (the second pair of "CCITT"), names of two words spell too ("дабл ю си си" for "WCC"), and an
 acronym in title case ("Bcc") or split by a hyphen ("USB-B") is one.
 
+Fable would merge 2364826, with a follow-up to take soon: Hindi and Bengali write an acronym joined in their own script,
+and heard apart ("आई आई टी" for "आईआईटी", "बी बी सी", "सी सी टी वी", "एम बी बी एस") it read as a repeat. Taken: letters'
+names are excused where the heard words around them, joined, are a word of the text. Codex held three more. "-R 50,00"
+and "NZD-50.00" lost their minus: a sign first takes one capital too, and a code of three capitals before its sign takes
+it where the amount has cents, so "GPT-4" and "COVID-19" stay names. "U S B S S D S S D" passed, a pair of acronyms
+spelled whole leaving its second word free: both are used. And "J P G P G" passed, letters' names in a run of two
+excused as a joined word: a run of letters' names of any length, a part of a name of two words among them ("дабл"), is
+excused only by a spelling, and only when each heard letter of it is in one, which may be two acronyms one after
+another ("SSD, DVD", sharing a "D") but not a spelling that begins inside the run ("D D N S" for "DNS"). Its follow-ups,
+taken with that: "SSD, DVD" and Russian "WWDC" ("дабл ю дабл ю ди си").
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the

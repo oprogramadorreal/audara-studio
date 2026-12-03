@@ -855,8 +855,9 @@ def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
         # "-R$ 50,00", "US$+500", "− ₹500" keep their signs; a currency is a symbol, a known prefix before one or a known
         # code, so "$B12" and "B$12" are cells and "GPT-4" a name; "-" apart from it is a dash, "कमरा - ₹500")
         cur = CURRENCY
-        x = re.sub(r"(?<!\w)(?:(−)\s*|([-+]))(" + cur + r"|[A-Z]{2,3}[$€£¥₹₽₩₺₫฿₱₦₴₪₸]?)\s*(?=\.?\d)", r"\3 \1\2", x)
+        x = re.sub(r"(?<!\w)(?:(−)\s*|([-+]))(" + cur + r"|[A-Z]{1,3}[$€£¥₹₽₩₺₫฿₱₦₴₪₸]?)\s*(?=\.?\d)", r"\3 \1\2", x)
         x = re.sub(r"(?<!\w)(" + cur + r")\s*([-−+])(?=\.?\d)", r"\1 \2", x)
+        x = re.sub(r"(?<!\w)([A-Z]{3})([-−+])(?=\d+[.,]\d\d(?!\d))", r"\1 \2", x)  # ("NZD-50.00": a code, the cents say)
         # (two numbers a dash joins, apart: "3–5" and "3 - 5" are "3 5", "35" isn't; "500 -50" is a minus)
         x = re.sub(r"(?<=\d)(?:\s*[‐‑–—]\s*|-|\s+-\s+)(?=\d)", " ", x)
         for w in hyphens(x).split():
@@ -937,21 +938,21 @@ def marked(w: str) -> str:
     return unicodedata.normalize("NFC", "".join(out))
 
 
-def spelled_by(hk: list[str], a: int, r: int, tx: list[str], used: set[int]) -> tuple[int, int, int] | None:
+def spelled_by(hk: list[str], a: int, r: int, tx: list[str], used: set[int]) -> tuple[tuple[int, ...], int, int] | None:
     """Which acronym of the text (in any case, dots aside, a number or a plural after it, or two parts a hyphen split:
     "BCC", "B.C.C.", "Bcc", "www", "CSS3", "SSDs", "USB-B"), not yet used, the heard letters' names around the copies at
-    a..a+r spell in order, covering them all, names of two words too ("дабл ю"): (which, where the spelling starts, where
-    it ends), or None ("D D N S" spells no "DNS")."""
+    a..a+r spell in order, covering them all, names of two words too ("дабл ю"): (which words, both of a pair; where the
+    spelling starts; where it ends), or None ("D D N S" spells no "DNS")."""
     def word(w: str) -> str:
         t = re.sub(r"\d+$", "", w.replace(".", ""))
         return t[:-1] if len(t) > 2 and t.endswith("s") and t[:-1].isupper() else t
     for b in range(len(tx)):
-        for t in (word(tx[b]), word(tx[b]) + word(tx[b + 1]) if b + 1 < len(tx) else ""):
-            if b in used or not (t.isascii() and t.isalpha() and 2 <= len(t) <= 12):
+        for t, ws in ((word(tx[b]) + word(tx[b + 1]) if b + 1 < len(tx) else "", (b, b + 1)), (word(tx[b]), (b,))):
+            if used.intersection(ws) or not (t.isascii() and t.isalpha() and 2 <= len(t) <= 12):
                 continue
             for s0 in range(max(0, a + r - 2 * len(t)), a + 1):
                 if (e := spell(hk, s0, t.lower())) and e >= a + r:
-                    return b, s0, e
+                    return ws, s0, e
     return None
 
 
@@ -987,13 +988,33 @@ def doubled(ek: list[str], hk: list[str], only=None, ew: list[str] | None = None
             joins = lambda k, left: ek[k] == said * 2 or any(
                 alike(tx[k], said * m) >= 0.75 and heard_as(tx[k], said * m)[1] > heard_as(tx[k], said)[1]
                 for m in range(2, min(left, 12) + 1))
-            spelt = n == 1 and bool(letter_named(unit[0]))  # (a letter's name: only an acronym's spelling excuses it)
+            # (letters' names, a part of a name of two words too ("дабл"): only an acronym's spelling excuses them)
+            spelt = all(letter_named(w) or any(len(parts) > 1 and plain(w) in parts
+                                               for c_, parts in SPELLED.get(script(plain(w)), ())) for w in unit)
             k = None if spelt else next((k for k in range(len(tx)) if k not in used and joins(k, r)), None)
-            if k is None and n == 1 and (got := spelled_by(hk, a, r, tx, used)) is not None:
-                used.add(got[0])  # (the text's acronym, in order, says that letter as many times: "बी सी सी" for "BCC")
-                covered.update(range(got[1], got[2]))  # (its whole spelling: the second pair of "CCITT" too)
-                a += r
-                continue
+            # (or a word of the text that the heard words around them are, joined: "आई आई टी" for "आईआईटी", as Hindi and
+            # Bengali write an acronym)
+            span = r * n
+            if k is None and spelt:
+                # (each heard letter of the run in some spelling: an acronym of the text, or a word of it the letters make
+                # joined ("आई आई टी" for "आईआईटी"), one after another ("SSD, DVD" share a "D"); not "D D N S" for "DNS")
+                took, spans, need = set(), [], [q for q in range(a, a + span) if q not in covered]
+                while need:
+                    q, seen = need[0], used | took
+                    got = next(((frozenset([k_]), s0, e) for e in range(q + 1, min(len(hk), q + 12) + 1)
+                                for s0 in range(max(0, e - 12), q + 1) for k_ in range(len(ek))
+                                if k_ not in seen and "".join(hk[s0:e]) == ek[k_]), None) or spelled_by(hk, q, 1, tx, seen)
+                    if got is None:
+                        break
+                    took.update(got[0])
+                    spans.append(range(got[1], got[2]))
+                    need = [x for x in need if not any(x in sp for sp in spans)]
+                if not need:
+                    used.update(took)
+                    for sp in spans:
+                        covered.update(sp)
+                    a += span
+                    continue
             # (joined better than single by its letters, vowels and all: "वेब" is "web" once, though "w" counts as no
             # consonant and "व" as one)
             taken = 0  # (copies the joined words stand for)

@@ -1352,6 +1352,18 @@ class DubTest(unittest.TestCase):
         self.assertEqual(rep("यह CCITT है", "यह सी सी आई टी टी है"), [])
         self.assertEqual(rep("ईमेल में Bcc डालें", "ईमेल में बी सी सी डालें"), [])
         self.assertEqual(rep("формат WCC", "формат дабл ю си си"), [])
+        # (fable) a word of the text that letters' names make, joined, as Hindi and Bengali write an acronym
+        self.assertEqual(rep("वह आईआईटी में पढ़ता है", "वह आई आई टी में पढ़ता है"), [])
+        self.assertEqual(rep("वह आईआईटी में पढ़ता है", "वह आई आई आई टी में पढ़ता है"), ["आई"])
+        # (codex) a sign on one capital or before cents after a code; each heard letter of a run in some spelling, a
+        # pair of words used whole, a run of any length ("J P G P G"), a name of two words among them (WWDC)
+        self.assertLess(dub.similarity("बैलेंस -R 50,00 है", "balance R 50,00 है"), 0.85)
+        self.assertLess(dub.similarity("बैलेंस NZD-50.00 है", "balance NZD 50.00 है"), 0.85)
+        self.assertEqual(rep("USB SSD लगाएं", "यू एस बी एस एस डी एस एस डी लगाएं"), ["एस"])
+        self.assertEqual(rep("फ़ाइल JPG है", "फ़ाइल जे पी जी पी जी है"), ["पी जी"])
+        self.assertEqual(rep("SSD, DVD दोनों", "एस एस डी डी वी डी दोनों"), [])
+        self.assertEqual(rep("событие WWDC", "событие дабл ю дабл ю ди си"), [])
+        self.assertEqual(rep("पोर्ट USB-B है", "पोर्ट यू एस बी बी है"), [])
         self.assertEqual(rep("यह Bel Air Airport Terminal 2 है", "यह Bel Air air air पोर्ट टर्मि नल टू है"), ["air"])
         self.assertEqual(rep("Huehue", "hue hue hue hue"), [])
         # (codex) the numbers as the words read them: a range, a minus apart, a percent; the Arabic thousands mark aside;
