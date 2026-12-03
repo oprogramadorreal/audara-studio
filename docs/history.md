@@ -6917,6 +6917,21 @@ fallback now; Gujarati and Hebrew are in the table, and a script outside it has 
 "1.5" were "12", "C ++" was "C" (the "++" apart dropped) and "F♯" was "F": a number's point or slash is kept, an
 operator apart joins the word before it, ♯ is #, and ™ is set aside there too.
 
+Codex found six more wrong takes passing at 675a358, all taken. "computer computer" for "कंप्यूटर" passed with no
+repeat found, since the repeat check read only words inserted: inside a stretch heard otherwise, words said twice in a
+row that the text doesn't say twice are a repeat too. "½" and Arabic "١٫٥" lost their marks ("12", "15"): the fraction
+slash is a slash and the Arabic decimal sign a point. "−12" was "12" and "B♭" "B": a number's minus is kept (a hyphen
+before a digit, alone, is one) and ♭ like #. "Notifications" took "No नोटिफिकेशन्स", "No" from its first letters: the
+words left must be heard better without the word in Latin letters than with it. "install" passed for "अनइंस्टॉल" and
+"mute" for "अनम्यूट": a word and the same word with un-, in-, non-, dis-, de- or mis- before it no longer sound alike.
+"जी" (G) passed for "ज़ी" (Z) in the same script, the nukta dropped by the comparison of words: two words that name
+different letters aren't the same word. Comparing every letter's name as its letter had made Bengali "এল" (came, and L)
+differ from "এলো" (came) in a real voice test, so only two names of different letters differ. Fable, at a3dbda0, held
+one regression from main: the comparison by characters had kept a number's marks, so "1,5" for "1.5" or "10000" for
+"10,000" cost a little in every language; it is as on main again, the marks kept only between words. Its follow-ups,
+taken: a number with its point counts as Latin letters, so the loanwords beside "1.5" are credited; Hebrew "איי" is A
+as well as I; Gujarati "યુ" is U.
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the

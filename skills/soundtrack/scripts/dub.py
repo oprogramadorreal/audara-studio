@@ -469,8 +469,9 @@ def tokens(s: str, unspaced: bool) -> list[str]:
 
 
 def latin(w: str) -> bool:
-    """Written in Latin letters (Turkish ı and Vietnamese đ included), digits, or the symbols said with them ("C++")."""
-    return all(c.isdigit() or c in "#+" or "LATIN" in unicodedata.name(c, "") for c in w)
+    """Written in Latin letters (Turkish ı and Vietnamese đ included), digits with their marks ("1.5", "-12"), or the
+    symbols said with them ("C++")."""
+    return all(c.isdigit() or c in "#+.,/:-♭" or "LATIN" in unicodedata.name(c, "") for c in w)
 
 
 def letters(x: str) -> str:
@@ -506,6 +507,12 @@ def alike(written: str, heard: str) -> float:
     (a, ka, da, sa), (b, kb, db, sb) = sound(written), sound(heard)
     if da != db or sa != sb:  # ("आईफोन15" isn't "iPhone16", "एफ" isn't "F#")
         return 0.0
+    # (the same word with un-, in-, non-, dis-, de- or mis- is its opposite: "अनइंस्टॉल" isn't "install"; a doubled
+    # consonant after the first is one, "ll")
+    once = lambda z: z[:1] + re.sub(r"(.)\1+", r"\1", z[1:])
+    for x, y in ((once(ka), once(kb)), (once(kb), once(ka))):
+        if len(y) >= 2 and any(x == pre + y for pre in ("n", "nn", "ds", "d", "ns")):
+            return 0.0
     if len(ka) < 2 or len(kb) < 2:  # (too few consonants to tell words apart: "hai" and "hi" yes, "hey" no)
         ka, kb = a, b
     return difflib.SequenceMatcher(None, ka, kb, autojunk=False).ratio() if ka and kb else 0.0
@@ -583,13 +590,13 @@ def script(w: str) -> str:
 # for f and z), Bengali, Arabic (with its letters for v, p and z), Russian, Korean, Gujarati, Hebrew. A name of two
 # words has a hyphen ("дабл-ю"). A script not here has no letters' names: an acronym in it is heard by sound, as on main.
 NATIVE = {
-    "a": "ए এ إيه эй 에이 એ אי", "b": "बी বি بي би 비 બી בי", "c": "सी সি سي си 씨 સી סי", "d": "डी ডি دي ди 디 ડી די",
+    "a": "ए এ إيه эй 에이 એ אי איי", "b": "बी বি بي би 비 બી בי", "c": "सी সি سي си 씨 સી סי", "d": "डी ডি دي ди 디 ડી די",
     "e": "ई ই إي и 이 ઈ אי", "f": "एफ एफ़ এফ إف эф 에프 એફ אף", "g": "जी জি جي джи 지 જી ג'י",
     "h": "एच এইচ إتش эйч 에이치 એચ אייץ'", "i": "आई আই آي ай 아이 આઈ איי", "j": "जे জে جيه джей 제이 જે ג'יי",
     "k": "के কে كيه кей 케이 કે קיי", "l": "एल এল إل эл 엘 એલ אל", "m": "एम এম إم эм 엠 એમ אם",
     "n": "एन এন إن эн 엔 એન אן", "o": "ओ ও أو оу 오 ઓ או", "p": "पी পি بي پي пи 피 પી פי",
     "q": "क्यू কিউ كيو кью 큐 ક્યૂ קיו", "r": "आर আর آر ар 알 આર אר", "s": "एस এস إس эс 에스 એસ אס",
-    "t": "टी টি تي ти 티 ટી טי", "u": "यू ইউ يو ю 유 યૂ יו", "v": "वी ভি في ڤي ви 브이 વી וי",
+    "t": "टी টি تي ти 티 ટી טי", "u": "यू ইউ يو ю 유 યૂ યુ יו", "v": "वी ভি في ڤي ви 브이 વી וי",
     "w": "डब्ल्यू ডাব্লিউ دبليو дабл-ю даблъю 더블유 ડબલ્યૂ דאבל-יו", "x": "एक्स এক্স إكس экс 엑스 એક્સ אקס",
     "y": "वाई ওয়াই واي уай 와이 વાય וואי", "z": "ज़ेड ज़ी জেড زد زي зед 제트 ઝેડ זי זד"}
 SPELLED: dict[str, list[tuple[str, tuple[str, ...]]]] = {}  # (by script: each letter's name, its words)
@@ -625,9 +632,11 @@ def heard_as(written: str, heard: str) -> tuple[float, float]:
 def literal(ws: list[str], h: str) -> float:
     """How much a heard word is these written words, where some are already in Latin letters: those as they are, at its
     start or end, and the rest sounding like what's left, better than any fewer of them would ("GitHub" for "Git हब",
-    "PowerPoint" for "Power पॉइंट", not for "Power पॉइंट मत", "don't open"; "iPod" isn't "आई Pad"): alike() for the rest,
+    "PowerPoint" for "Power पॉइंट", not for "Power पॉइंट मत", "don't open"; "iPod" isn't "आई Pad"; the rest heard better
+    without the word in Latin letters than with it, "Notifications" isn't "No नोटिफिकेशन्स"): alike() for the rest,
     1.0 when there is none, 0.0 when they aren't it."""
     x, ws = spoken(h), list(ws)  # (with the symbols said: "C++" isn't "C"; a number beside them as it is, "GPT4")
+    whole = x
     lat = lambda w: latin(norm(w))
     while ws and lat(ws[0]):
         if not x.startswith(spoken(ws[0])):
@@ -640,7 +649,10 @@ def literal(ws: list[str], h: str) -> float:
     if not ws or any(lat(w) for w in ws):
         return float(not ws and not x)
     r = alike(" ".join(ws), x) if x else 0.0
-    return r if r >= 0.75 and r > max((alike(" ".join(c), x) for c in fewer(ws)), default=0.0) else 0.0
+    # (and the rest heard better as what's left than as the whole word: "Notifications" isn't "No नोटिफिकेशन्स")
+    if r < 0.75 or r <= max((alike(" ".join(c), x) for c in fewer(ws)), default=0.0) or r <= alike(" ".join(ws), whole):
+        return 0.0
+    return r
 
 
 def fewer(ws: list[str]):
@@ -749,11 +761,14 @@ def loanwords(written: list[str], heard: list[str]) -> tuple[int, int]:
 
 @functools.lru_cache(maxsize=65536)
 def spoken(s: str) -> str:
-    """norm(), keeping the symbols said with a word ("C++" isn't "C", nor "C#", nor "F♯" "F") and a number's point or
-    slash ("1/2" and "1.5" aren't "12"); a mark nobody says left out ("GitHub™")."""
-    s = unicodedata.normalize("NFKD", s.translate(SILENT).replace("♯", "#").lower())
-    return "".join(c for i, c in enumerate(s) if unicodedata.category(c)[0] in "LN" or c in "#+" or (
-        c in ".,/:" and s[i - 1:i].isdigit() and s[i + 1:i + 2].isdigit()))
+    """norm(), keeping the symbols said with a word ("C++" isn't "C", nor "C#", nor "F♯" "F", nor "B♭" "B"), a number's
+    point, comma or slash ("1/2", "½", "1.5" and "١٫٥" aren't "12") and its minus ("−12" isn't "12"); a mark nobody says
+    left out ("GitHub™")."""
+    s = unicodedata.normalize("NFKD", s.translate(SILENT).replace("♯", "#").replace("−", "-").lower())
+    s = s.replace("⁄", "/").replace("٫", ".").replace("٬", ",")  # ("½" is "1⁄2": "1/2")
+    return "".join(c for i, c in enumerate(s) if unicodedata.category(c)[0] in "LN" or c in "#+♭" or (
+        c in ".,/:" and s[i - 1:i].isdigit() and s[i + 1:i + 2].isdigit()) or (
+        c == "-" and s[i + 1:i + 2].isdigit() and not (i and unicodedata.category(s[i - 1])[0] in "LN")))
 
 
 def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
@@ -761,12 +776,13 @@ def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
     that is higher and a run of the text in another script came back in Latin letters that sound like it, as
     transcribers write an English loanword in Hindi or Bengali ("कंप्यूटर" heard as "computer", not as "banana"). A
     number in digits isn't credited: nothing here reads "बारह" as 12, so "90" for it would pass."""
-    chars = difflib.SequenceMatcher(None, spoken(expected), spoken(heard), autojunk=False).ratio() if norm(expected) else 0.0
+    # (by characters as on main, so "1,5" for "1.5" or "10000" for "10,000" costs nothing; by words, what is said)
+    chars = difflib.SequenceMatcher(None, norm(expected), norm(heard), autojunk=False).ratio() if norm(expected) else 0.0
     if unspaced:
         return chars
     def raw(x: str) -> list[str]:  # (the words as written, beside their keys; "C ++" is "C++")
         out: list[str] = []
-        for w in x.replace("-", " ").split():
+        for w in re.sub(r"(?<=\S)-|-(?!\d)", " ", x).split():  # (a hyphen joins words; a minus starts a number)
             if norm(w):
                 out.append(w)
             elif out and spoken(w):
@@ -779,8 +795,9 @@ def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
         return chars
     got = extra = 0
     for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, ew, hw, autojunk=False).get_opcodes():
-        if op == "equal":
-            got += i2 - i1
+        if op == "equal":  # (but a letter's name heard as another letter's, their letters alike: "ज़ी" (Z) as "जी" (G))
+            got += sum(not ((x := letter_named(a)) and (y := letter_named(b)) and not x & y)
+                       for a, b in zip(er[i1:i2], hr[j1:j2]))
         elif op == "replace" and all(latin(w) for w in hw[j1:j2]) and not all(latin(w) for w in ew[i1:i2]):
             k_, m_ = loanwords(er[i1:i2], hr[j1:j2])
             got += k_
@@ -805,6 +822,18 @@ def repeated(extra: list[str], ek: list[str], i1: int, unspaced: bool) -> bool:
         n == 1 and len(extra[0]) >= 2 and any(t.startswith(extra[0]) for t in ek[max(0, i1 - 2):i1 + 2]))
 
 
+def doubled(ek: list[str], hk: list[str]) -> tuple[int, int] | None:
+    """In a stretch heard otherwise than the text says it, words said twice in a row that the text doesn't say twice
+    ("computer computer" for "कंप्यूटर", in another script, where nothing was inserted): where the second time starts
+    in hk and how many words it has, or None."""
+    for n in (1, 2, 3, 4):
+        if not any(ek[b:b + n] == ek[b + n:b + 2 * n] for b in range(len(ek) - 2 * n + 1)):
+            for a in range(len(hk) - 2 * n + 1):
+                if hk[a:a + n] == hk[a + n:a + 2 * n]:
+                    return a + n, n
+    return None
+
+
 def repeats(expected: list[tuple[int, str]], heard: list[tuple[str, float | None]], unspaced: bool,
             spans: dict[int, tuple[float, float]] | None = None) -> list[dict]:
     """Words the transcript heard twice where the text says them once (repeated()). expected: (line, text) in order;
@@ -827,10 +856,15 @@ def repeats(expected: list[tuple[int, str]], heard: list[tuple[str, float | None
             for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, ek, hk, autojunk=False).get_opcodes():
                 if op == "insert" and repeated(hk[j1:j2], ek, i1, unspaced):
                     found.append({"line": li + 1, "at": hl[j1][1], "heard": ("" if unspaced else " ").join(hk[j1:j2])})
+                elif op == "replace" and not unspaced and (d := doubled(ek[i1:i2], hk[j1:j2])):
+                    found.append({"line": li + 1, "at": hl[j1 + d[0]][1], "heard": " ".join(hk[j1 + d[0]:j1 + d[0] + d[1]])})
         return found
     E = [(li, t) for li, s in expected for t in tokens(s, unspaced)]
     ek, hk = [t for _, t in E], [t for t, _ in H]
     for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, ek, hk, autojunk=False).get_opcodes():
+        if op == "replace" and not unspaced and E and (d := doubled(ek[i1:i2], hk[j1:j2])):
+            found.append({"line": E[i1][0] + 1, "at": H[j1 + d[0]][1], "heard": " ".join(hk[j1 + d[0]:j1 + d[0] + d[1]])})
+            continue
         if op != "insert" or not E or not repeated(hk[j1:j2], ek, i1, unspaced):
             continue
         extra = hk[j1:j2]

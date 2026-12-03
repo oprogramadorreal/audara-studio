@@ -1147,6 +1147,28 @@ class DubTest(unittest.TestCase):
         self.assertLess(dub.similarity("F♯ मेजर", "F major"), 0.85)
         self.assertEqual(dub.similarity("F♯ मेजर", "F# major"), 1.0)
         self.assertEqual(dub.similarity("Git हब खोलें", "GitHub™ खोलें"), 1.0)
+        # (codex) more wrong takes that passed: a fraction, an Arabic decimal, a minus, a flat; a word in Latin letters
+        # taken from the start of a heard word; a negating prefix dropped; Z heard as G in the same script; and a
+        # loanword said twice inside a stretch heard in Latin letters
+        self.assertLess(dub.similarity("½ कप डालें", "12 cup डालें"), 0.85)
+        self.assertEqual(dub.similarity("½ कप डालें", "1/2 cup डालें"), 1.0)
+        self.assertLess(dub.similarity("١٫٥ لتر", "١٥ liter"), 0.85)
+        self.assertLess(dub.similarity("−12 डेसीबल", "12 decibel"), 0.85)
+        self.assertEqual(dub.similarity("-12 डेसीबल", "-12 decibel"), 1.0)
+        self.assertLess(dub.similarity("B♭ मेजर", "B major"), 0.85)
+        self.assertLess(dub.similarity("स्क्रीन पर No नोटिफिकेशन्स लिखा है", "स्क्रीन पर Notifications लिखा है"), 0.85)
+        self.assertLess(dub.similarity("ऐप अनइंस्टॉल करें", "ऐप install करें"), 0.85)
+        self.assertEqual(dub.similarity("ऐप अनइंस्टॉल करें", "ऐप uninstall करें"), 1.0)
+        self.assertLess(dub.similarity("आवाज़ अनम्यूट करें", "आवाज़ mute करें"), 0.85)
+        self.assertLess(dub.similarity("ए टू ज़ी गाइड", "ए टू जी guide"), 0.85)
+        self.assertEqual(dub.repeats([(0, "आज हम कंप्यूटर की गति मापते हैं")],
+                                     [("आज हम computer computer की गति मापते हैं", None)], False)[0]["heard"], "computer")
+        self.assertEqual(dub.repeats([(0, "आज हम कंप्यूटर की गति मापते हैं")], [("आज हम computer की गति मापते हैं", None)],
+                                     False), [])
+        # (fable) a number written another way costs nothing, as on main; one with a point is in Latin letters
+        self.assertEqual(dub.similarity("10,000", "10000"), 1.0)
+        self.assertEqual(dub.similarity("Em 1,5 s", "Em 1.5 s"), 1.0)
+        self.assertGreaterEqual(dub.similarity("यह डेढ़ जीबी रैम है", "यह 1.5 GB RAM है"), 0.8)
         # a run where every word sounds like every other: found a few rows at a time, not all held at once (codex)
         self.assertEqual(dub.loanwords(["кетаб"] * 400, ["ketab"] * 400), (400, 400))
         # a whole passage of loanwords heard in Latin letters: no stack to run out of (codex: 550 words raised)
