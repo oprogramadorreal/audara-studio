@@ -1372,6 +1372,17 @@ class DubTest(unittest.TestCase):
         self.assertEqual(rep("PCI, PC दोनों", "पी सी, पी सी आई, पी सी दोनों"), ["पी सी"])
         self.assertEqual(rep("IP, IPv6 दोनों", "आई पी, आई पी वी पी वी 6 दोनों"), ["पी वी"])
         self.assertEqual(rep("USB, USB-C दोनों", "यू यू एस बी, यू एस बी सी दोनों"), ["यू"])
+        # (codex) a symbol moves a sign on any amount, a known code only on one with cents, so options and versions keep
+        # theirs; a cell's minus after "="; acronyms of one run next to each other in the text, all of them in the order
+        # heard
+        self.assertLess(dub.similarity("बैलेंस -Q 50.00 है", "balance Q 50.00 है"), 0.85)
+        self.assertLess(dub.similarity("बैलेंस TWD-50.00 है", "balance TWD 50.00 है"), 0.85)
+        self.assertLess(dub.similarity("सेल में =-B12 डालें", "cell में =B12 डालें"), 0.85)
+        self.assertEqual(dub.similarity("यह PHP-8.3 है", "यह PHP 8.3 है"), 1.0)
+        self.assertLess(dub.similarity("कमांड grep -EA 3 चलाएं", "command grep -EA -3 चलाएं"), 0.85)
+        self.assertLess(dub.similarity("कमांड chmod -R 755 चलाएं", "command chmod -R -755 चलाएं"), 0.85)
+        self.assertEqual(rep("USB-C, USB दोनों", "यू एस बी, यू एस बी सी, यू एस बी दोनों"), ["यू एस बी"])
+        self.assertEqual(rep("IP, IPv6, SSL दोनों", "आई पी, आई पी वी 6, एस एस एल दोनों"), [])
         self.assertEqual(rep("यह Bel Air Airport Terminal 2 है", "यह Bel Air air air पोर्ट टर्मि नल टू है"), ["air"])
         self.assertEqual(rep("Huehue", "hue hue hue hue"), [])
         # (codex) the numbers as the words read them: a range, a minus apart, a percent; the Arabic thousands mark aside;

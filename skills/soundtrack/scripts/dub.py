@@ -821,21 +821,26 @@ def spoken(s: str) -> str:
     return "".join(c for i, c in enumerate(s) if unicodedata.category(c)[0] in "LN" or c in "#+♭%÷" or (
         c in ".,/:–" and s[i - 1:i].isdigit() and s[i + 1:i + 2].isdigit()) or (
         c in "-." and (s[i + 1:i + 2].isdigit() or c + s[i + 1:i + 2] == "-." and s[i + 2:i + 3].isdigit())
-        and not (i and unicodedata.category(s[i - 1])[0] in "LN")))
+        and not (i and unicodedata.category(s[i - 1])[0] in "LN")) or (
+        c == "-" and s[i - 1:i] in ("=", "(") and re.match(r"[a-z]{1,3}\d", s[i + 1:])))  # (a cell's minus: "=-b12")
 
 
-CURRENCY = (r"(?:(?:R|US|A|C|HK|NZ|S|NT|MX)?[$€£¥₹₽₩₺₫฿₱₦₴₪₸]|S/|USD|EUR|GBP|CHF|INR|JPY|CNY|BRL|RUB|KRW|KES|Ksh|IDR"
-            r"|Rp|Rs|PKR|BDT|Tk|AED|SAR|EGP|TRY|MXN|ZAR|NGN|CAD|AUD|NZD|SEK|NOK|DKK|PLN|CZK|HUF|SGD|HKD|THB|PHP|MYR|VND"
-            r"|ILS|KWD|QAR|OMR|BHD|JOD|MAD|ARS|CLP|COP|PEN|UAH|KZT|R)")  # (a symbol, a known prefix before one, a known code)
+SYMBOL = r"(?:[A-Z]{0,3}[$€£¥₹₽₩₺₫฿₱₦₴₪₸]|S/)"  # (a currency symbol, a short prefix before it: "₹", "R$", "CA$", "S/")
+CODE = (r"(?:USD|EUR|GBP|CHF|INR|JPY|CNY|BRL|RUB|KRW|KES|Ksh|IDR|Rp|Rs|PKR|BDT|Tk|AED|SAR|EGP|TRY|MXN|ZAR|NGN|CAD|AUD"
+        r"|NZD|SEK|NOK|DKK|PLN|CZK|HUF|SGD|HKD|TWD|THB|PHP|MYR|VND|ILS|KWD|QAR|OMR|BHD|JOD|MAD|ARS|CLP|COP|PEN|UAH|KZT"
+        r"|GTQ|Q|R)")  # (a currency written in letters, known)
+CENTS = r"(?=\d[\d'.,\s]*?[.,]\d{2,3}(?!\d))"  # (an amount with cents, as money is written with a code: "50.00", "1'250,00")
 
 
 def hyphens(x: str) -> str:
     """A hyphen that joins words as a space; one before digits, a currency sign between or not, with no word just
-    before it, a minus kept: "(-1.5)", "x=-12", "-₹500"; "GPT-4", "e-mail", "यूएसबी-3" are two words."""
+    before it, a minus kept: "(-1.5)", "x=-12", "-₹500"; after "=" or "(" a minus too, a cell's ("=-B12"); "GPT-4", "e-mail",
+    "यूएसबी-3" are two words."""
     out = []
     for i, c in enumerate(x):
         before = x[i - 1] if i else " "
-        minus = c == "-" and unicodedata.category(before)[0] not in "LNM" and re.match(r"\s*[^\w\s]?\s*\.?\d", x[i + 1:])
+        minus = c == "-" and unicodedata.category(before)[0] not in "LNM" and (
+            re.match(r"\s*[^\w\s]?\s*\.?\d", x[i + 1:]) or before in "=(" and re.match(r"\$?[A-Za-z]{1,3}\$?\d", x[i + 1:]))
         out.append(" " if c == "-" and not minus else c)
     return "".join(out)
 
@@ -855,9 +860,12 @@ def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
         # (a sign beside a currency moved onto its number, the currency left as written: "-CHF 50.00", "CHF-50.00",
         # "-R$ 50,00", "US$+500", "− ₹500" keep their signs; a currency is a symbol, a known prefix before one or a known
         # code, so "$B12" and "B$12" are cells and "GPT-4" a name; "-" apart from it is a dash, "कमरा - ₹500")
-        cur = CURRENCY
-        x = re.sub(r"(?<!\w)(?:(−)\s*|([-+]))(" + cur + r"|[A-Z]{2,3}[$€£¥₹₽₩₺₫฿₱₦₴₪₸]?)\s*(?=\.?\d)", r"\3 \1\2", x)
-        x = re.sub(r"(?<!\w)(" + cur + r")\s*([-−+])(?=\.?\d)", r"\1 \2", x)
+        # (by a symbol, any amount; by a code of letters, a known one before an amount with cents, so an option's dash
+        # ("grep -EA 3", "chmod -R 755") and a version ("PHP-8.3", "R-4.4.1", "MS-DOS-6.22") are left alone)
+        x = re.sub(r"(?<!\w)(?:(−)\s*|([-+]))(" + SYMBOL + r")\s*(?=\.?\d)", r"\3 \1\2", x)
+        x = re.sub(r"(?<!\w)(" + SYMBOL + r")\s*([-−+])(?=\.?\d)", r"\1 \2", x)
+        x = re.sub(r"(?<!\w)(?:(−)\s*|([-+]))(" + CODE + r")\s*" + CENTS, r"\3 \1\2", x)
+        x = re.sub(r"(?<!\w)(" + CODE + r")\s*([-−+])" + CENTS, r"\1 \2", x)
         # (two numbers a dash joins, apart: "3–5" and "3 - 5" are "3 5", "35" isn't; "500 -50" is a minus)
         x = re.sub(r"(?<=\d)(?:\s*[‐‑–—]\s*|-|\s+-\s+)(?=\d)", " ", x)
         for w in hyphens(x).split():
@@ -938,7 +946,8 @@ def marked(w: str) -> str:
     return unicodedata.normalize("NFC", "".join(out))
 
 
-def spelled_by(hk: list[str], a: int, r: int, tx: list[str], used: set[int], after: int = -1) -> tuple[tuple[int, ...], int, int] | None:
+def spelled_by(hk: list[str], a: int, r: int, tx: list[str], used: set[int], placed=(),
+               run=()) -> tuple[tuple[int, ...], int, int] | None:
     """Which acronym of the text (in any case, dots aside, a number or a plural after it, or two parts a hyphen split:
     "BCC", "B.C.C.", "Bcc", "www", "CSS3", "SSDs", "USB-B"), not yet used, the heard letters' names around the copies at
     a..a+r spell in order, covering them all, names of two words too ("дабл ю"): (which words, both of a pair; where the
@@ -946,12 +955,20 @@ def spelled_by(hk: list[str], a: int, r: int, tx: list[str], used: set[int], aft
     def word(w: str) -> str:
         t = re.sub(r"\d+$", "", w.replace(".", ""))
         return t[:-1] if len(t) > 2 and t.endswith("s") and t[:-1].isupper() else t
-    for b in range(after + 1, len(tx)):  # (in written order: after: the last one used)
+    # (placed: (word, where its spelling starts) of those spelled; run: of those spelled in this run of letters' names. A
+    # word is spelled in the order heard, before the later ones and after the earlier; and in one run, next to the one
+    # before it, no capitalised word unused between: "USB, USB-C, USB" for "USB-C, USB" doesn't skip the "C")
+    def fits(b: int, s0: int) -> bool:
+        if any((b < b_) != (s0 < s_) for b_, s_ in placed):
+            return False
+        near = max((b_ for b_, s_ in run if s_ < s0), default=None)
+        return near is None or not any(word(tx[q]).isupper() and q not in used for q in range(near + 1, b))
+    for b in range(len(tx)):
         for t, ws in ((word(tx[b]) + word(tx[b + 1]) if b + 1 < len(tx) else "", (b, b + 1)), (word(tx[b]), (b,))):
             if used.intersection(ws) or not (t.isascii() and t.isalpha() and 2 <= len(t) <= 12):
                 continue
             for s0 in range(max(0, a + r - 2 * len(t)), a + 1):
-                if (e := spell(hk, s0, t.lower())) and e >= a + r:
+                if (e := spell(hk, s0, t.lower())) and e >= a + r and fits(b, s0):
                     return ws, s0, e
     return None
 
@@ -968,6 +985,7 @@ def doubled(ek: list[str], hk: list[str], only=None, ew: list[str] | None = None
     tx = ew or ek
     runs = lambda ws, n: [a for a in range(len(ws) - 2 * n + 1) if ws[a:a + n] == ws[a + n:a + 2 * n]]
     used: set[int] = set()  # (text words a run heard apart has stood for)
+    placed: list[tuple[int, int]] = []  # (acronyms of the text spelled: which, where heard)
     covered: set[int] = set()  # (heard words a shorter run already accounted for: "bye" four times isn't "bye bye" twice)
     for n in range(1, min(20, len(hk) // 2) + 1):
         own = runs(ek, n)
@@ -998,18 +1016,22 @@ def doubled(ek: list[str], hk: list[str], only=None, ew: list[str] | None = None
             if k is None and spelt:
                 # (each heard letter of the run in some spelling: an acronym of the text, or a word of it the letters make
                 # joined ("आई आई टी" for "आईआईटी"), one after another ("SSD, DVD" share a "D"); not "D D N S" for "DNS")
-                took, spans, need = set(), [], [q for q in range(a, a + span) if q not in covered]
+                took, spans, need, run = set(), [], [q for q in range(a, a + span) if q not in covered], []
                 while need:
                     q, seen = need[0], used | took
-                    last = max(seen, default=-1)  # (the text's words used in written order: "PCI, PC" spelled in turn)
+                    # (the text's words spelled in the order heard: "PCI, PC" spelled in turn, "IP, IPv6, SSL" whichever
+                    # run comes first)
+                    order = lambda k_, s0: not any((k_ < b_) != (s0 < s_) for b_, s_ in placed)
                     got = next(((frozenset([k_]), s0, e) for e in range(q + 1, min(len(hk), q + 12) + 1)
-                                for s0 in range(max(0, e - 12), q + 1) for k_ in range(last + 1, len(ek))
-                                if k_ not in seen and "".join(hk[s0:e]) == ek[k_]), None) or spelled_by(
-                        hk, q, 1, tx, seen, last)
+                                for s0 in range(max(0, e - 12), q + 1) for k_ in range(len(ek))
+                                if k_ not in seen and "".join(hk[s0:e]) == ek[k_] and order(k_, s0)), None) or spelled_by(
+                        hk, q, 1, tx, seen, placed, run)
                     if got is None:
                         break
                     took.update(got[0])
                     spans.append(range(got[1], got[2]))
+                    placed.extend((b_, got[1]) for b_ in got[0])
+                    run.extend((b_, got[1]) for b_ in got[0])
                     need = [x for x in need if not any(x in sp for sp in spans)]
                 if not need:
                     used.update(took)
@@ -1017,7 +1039,7 @@ def doubled(ek: list[str], hk: list[str], only=None, ew: list[str] | None = None
                         covered.update(sp)
                     a += 1  # (one word on, not past the spelling: "I P V P V 6" for "IPv6" has a doubled "P V")
                     continue
-                # (5) letters' names no spelling takes are too many, whatever the text says twice ("U U S B" for "USB, USB-C")
+                # (letters' names no spelling takes are too many, whatever the text says twice: "U U S B" for "USB, USB-C")
                 return a + n, n
             # (joined better than single by its letters, vowels and all: "वेब" is "web" once, though "w" counts as no
             # consonant and "व" as one)

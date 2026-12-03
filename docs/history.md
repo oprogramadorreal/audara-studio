@@ -7174,6 +7174,19 @@ they are too many, whatever the text says twice.
 Fable would merge 7532495; its notes on it ("GPT-4.50" read as an amount by the two decimals, "-A 5" keeping a minus)
 went with the two decimals and the one capital.
 
+Codex, at 73de7d4, held five more, the same two kinds, and the currency side of it has a settled shape now. A sign
+moves onto the number beside a currency symbol, with or without a short prefix ("-₹500", "-R$ 50,00", "-CA$50.00", "S/"),
+on any amount; beside a currency written in letters, only a known code ("-Q 50.00", "TWD-50.00" were missed off the
+list) and only where the amount has cents or thousands, as money written with a code has ("50.00", "1'250,00",
+"50.000"). So an option's dash stays an option ("grep -EA 3", "chmod -R 755": "R" is a code, "755" no amount) and a
+version a version ("PHP-8.3", "R-4.4.1"). A spreadsheet's minus after "=" or "(" on a cell ("=-B12") is kept, as a minus
+before digits is. On the acronyms: words of the text spelled were already in the order heard; one run of letters'
+names is now excused only by acronyms next to each other in the text, no capitalised word unused between them, so
+"USB, USB-C, USB" for "USB-C, USB" doesn't skip the "C"; across runs the order alone, so "IP, IPv6, SSL" (the "S S" run
+first, the "I P" pair by another path) is right again, as Codex asked.
+Fable would merge 73de7d4, recording one more right take refused: a name on the list of codes hyphened to a number
+("PHP-8", "R-4.3", "CAD-2024") read as a minus amount. The cents now asked of a code leave those names alone.
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the
