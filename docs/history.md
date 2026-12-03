@@ -6901,6 +6901,19 @@ isn't "GPT-4"). And a slash had to be on both sides, though nobody says it and a
 word on the other ("सी शार्प" heard "C#", "सी प्लस प्लस" heard "C++", "गूगल प्लस" heard "Google+") is never credited,
 as before this change.
 
+Codex, at dce65fe, named six more as blockers, counting any earlier commit of this branch as the baseline. That made
+every change blockable by the one before it, and it isn't what the check is for. Main credits no loanword at all, so a
+right take this refuses costs a listen, as on main; a wrong take it passes reaches viewers. A blocker is now a wrong take
+passing that a real dub could make, or a regression from main; a right take refused is a follow-up. Six wrong takes
+passed, all taken. "PowerPoint खोलें" passed for "Power पॉइंट मत खोलें" ("don't open PowerPoint"): the part in Latin
+letters was heard as it is but the words left took any rest, so they too must now beat any fewer of them, and a spoken
+first letter before a word in Latin letters must be heard better without it ("CompilerPro" isn't "सी कंपाइलर Pro").
+Setting the nukta aside made "ज़ी" (Z) "जी" (G): it is kept, and "एफ़" and "ज़ी" are named as written. The fallback
+for scripts outside the table read Hebrew "בי" (B, but "vy" in Latin letters) as V, so "VVC" passed for BBC: no
+fallback now; Gujarati and Hebrew are in the table, and a script outside it has no letters' names, as on main. "1/2" and
+"1.5" were "12", "C ++" was "C" (the "++" apart dropped) and "F♯" was "F": a number's point or slash is kept, an
+operator apart joins the word before it, ♯ is #, and ™ is set aside there too.
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the
