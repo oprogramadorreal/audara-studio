@@ -460,8 +460,8 @@ def said(words: list[dict], per_word: bool = False) -> str:
 
 
 def latin(w: str) -> bool:
-    """Written in Latin letters (Turkish ı and Vietnamese đ included) or digits."""
-    return all(c.isdigit() or "LATIN" in unicodedata.name(c, "") for c in w)
+    """Written in Latin letters (Turkish ı and Vietnamese đ included) or digits, its punctuation aside ("we’re")."""
+    return all(c.isdigit() or "LATIN" in unicodedata.name(c, "") for c in w if c.isalnum())
 
 
 def key(w: str) -> str:
@@ -524,7 +524,8 @@ def alike(a: str, b: str) -> float:
 
 def credited(ew: list[str], hw: list[str]) -> tuple[int, int]:
     """Of a stretch's text words (as written), how many its heard words in Latin letters say, in order: a word in
-    another script by a word or two that sound like it ("कंप्यूटर" as "computer", "वेबपेज" as "web page"), a word in
+    another script by a word or two that sound like it ("कंप्यूटर" as "computer"; "वेबपेज" as "web page", joined more
+    like it than either, so "pro- programmer" isn't one), a word in
     Latin letters only as itself ("vibe" isn't "wife"), a number in digits never (nothing here reads "बारह" as 12).
     (how many, the heard words they take)"""
     got = took = j = 0
@@ -532,7 +533,8 @@ def credited(ew: list[str], hw: list[str]) -> tuple[int, int]:
         for at in range(j, min(j + 2, len(hw))):  # (a heard word the text doesn't have may come first)
             said_ = lambda m: "".join(hw[at:at + m])
             m = next((m for m in (1, 2) if at + m <= len(hw) and all(latin(h) and not h.isdigit() for h in hw[at:at + m])
-                      and (norm(w) == norm(said_(m)) if latin(w) else alike(w, said_(m)) >= 0.75)), 0)
+                      and (norm(w) == norm(said_(m)) if latin(w) else alike(w, said_(m)) >= 0.75 and (
+                          m == 1 or alike(w, said_(2)) > max(alike(w, hw[at]), alike(w, hw[at + 1]))))), 0)
             if m:
                 got, took, j = got + 1, took + m, at + m
                 break
@@ -565,7 +567,7 @@ def repeated(ek: list[str], i1: int, ins: list[str], unspaced: bool) -> bool:
     (a stutter, "con- consigo"); without spaces, letters the text has nearby ("嗯，等一下。嗯，等一下。", "好好")."""
     n = len(ins)
     if unspaced:
-        return "".join(ins) in "".join(ek[max(0, i1 - 12):i1 + 12]) if n >= 2 else ins[0] in ek[max(0, i1 - 1):i1 + 1]
+        return "".join(ins) in "".join(ek[max(0, i1 - n - 12):i1 + n + 12]) if n >= 2 else ins[0] in ek[max(0, i1 - 1):i1 + 1]
     if n >= 2:
         return all(t in ek[max(0, i1 - n - 4):i1 + n + 4] for t in ins)
     return any(t == ins[0] or len(ins[0]) >= 2 and t.startswith(ins[0]) for t in ek[max(0, i1 - 2):i1 + 2])
@@ -576,15 +578,17 @@ def doubled(ek: list[str], ew: list[str], i1: int, i2: int, hk: list[str], hw: l
     """In a stretch heard otherwise than the text says it, words said twice in a row, up to three (with the words just
     beside it): "computer computer" for "कंप्यूटर", "हां, हां" for "हाँ", "VPN VPN server" for "VPN सर्वर". Not where the
     text says something twice itself ("tick tick" for "टिक टिक"), nor a word the text writes joined and the transcript
-    apart ("ha ha ha" for "हाहाहा", "bye bye" for "बायबाय"): (where the copy starts in hk, its words)."""
-    if alike("".join(ew[i1:i2]), "".join(hw[j1:j2])) >= 0.75:
-        return None
+    apart, the copy needed to sound like it ("ha ha ha" for "हाहाहा", "bye bye" for "बायबाय"): (where the copy starts in
+    hk, its words)."""
     for n in (1, 2, 3):
         if any(ek[x:x + n] == ek[x + n:x + 2 * n] for x in range(max(0, i1 - n), i2)):
             continue
         for a in range(max(0, j1 - n), j2):
             if a + 2 * n <= len(hk) and a + 2 * n > j1 and hk[a:a + n] == hk[a + n:a + 2 * n]:
-                return a + n, n
+                lo, hi = min(a, j1), max(a + 2 * n, j2)  # (the stretch with the words beside it the pair takes in)
+                text = "".join(ew[max(0, i1 - (j1 - lo)):i2 + (hi - j2)])
+                if alike(text, "".join(hw[lo:hi])) <= alike(text, "".join(hw[lo:a + n] + hw[a + 2 * n:hi])):
+                    return a + n, n
     return None
 
 

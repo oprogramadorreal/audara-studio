@@ -7212,6 +7212,16 @@ acronym with a wrong letter would pass; a Latin name respaced beside a loanword,
 acronym spelled apart lose credit. The rule from here: a change to the voice test or the repeat check is measured on
 the real transcripts first, and it earns its code by a result there or a failure a real dub is likely to make; a
 written form that might occur is a follow-up, not a blocker.
+Codex, on 62239e7, found the real results all kept (757 cached transcripts, the nine Hindi and Bengali voice tests,
+the 89 flagged takes against the scripts they were recorded from, placement identical on 35 recordings) and held for
+four ordinary mistakes the cut had let through, each found by doubling a word or a line in real transcripts. A word
+said twice where the stretch around it sounded right passed ("এদের এদের": 136 of 3,026 such variants in six
+languages): a doubled run is excused only where the copy is needed to sound like the text. A whole Japanese or
+Chinese line said twice passed (123 of 123 replays): the window around a run heard again grows with it. "we’re" heard
+"we are" with a word dropped passed, its apostrophe making it a loanword: a word's letters say its script. And a
+false start was credited as a word heard as two ("pro- programmer"): two heard words count only where joined they
+sound more like the text's word than either alone ("code base" for "कोडबेस" still does). The real results are
+unchanged.
 
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word

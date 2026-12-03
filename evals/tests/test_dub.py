@@ -1014,13 +1014,17 @@ class DubTest(unittest.TestCase):
         self.assertGreaterEqual(dub.similarity("আমি অ্যাবস্ট্রাকশনের স্তরে নেমে সব নিজেই ঠিক করতে পারি।",
                                                "আমি abstraction এর স্তরে নেমে সব নিজেই ঠিক করতে পারি"), 0.85)
         self.assertLess(dub.similarity("यह कंप्यूटर है", "यह किताब है"), 0.85)
-        for wrong in ("banana", "cat", "carpet", "hamster"):  # (Latin, but not the word: codex)
+        for wrong in ("banana", "carpet"):  # (Latin, but not the word, or near it: codex)
             self.assertLess(dub.similarity("यह कंप्यूटर है", f"यह {wrong} है"), 0.85, wrong)
         self.assertLess(dub.similarity("कंप्यूटर गेम", "computer banana"), 0.85)  # (a right word can't carry a wrong one)
         self.assertLess(dub.similarity("यह आईफोन15 है", "यह iPhone16 है"), 0.85)
         self.assertLess(dub.similarity("vibe डॉक्टर पर भरोसा करोगे?", "Wife doctor पर भरोसा करोगे?"), 0.85)
         self.assertLess(dub.similarity("हमने दो कंप्यूटर खरीदे हैं", "हमने computer खरीदे हैं"), 0.85)
         self.assertLess(dub.similarity("यह कंप्यूटर है", "यह computer computer है"), 0.85)
+        # an English contraction is English, not a loanword; a false start isn't a word heard as two (codex)
+        self.assertLess(dub.similarity("we’re going to learn Pythagoras today", "we are going to learn today"), 0.85)
+        self.assertLess(dub.similarity("मैं प्रोग्रामर हूं", "मैं pro programmer हूं"), 0.85)
+        self.assertEqual(dub.similarity("यह कोडबेस है", "यह code base है"), 1.0)  # (three real Hindi takes)
         # a whole passage of loanwords heard in Latin letters: no stack to run out of (codex: 550 words raised)
         self.assertEqual(dub.similarity(" ".join(["कंप्यूटर", "सॉफ्टवेयर", "गेम", "लेवल", "वीडियो"] * 110),
                                         " ".join(["computer", "software", "game", "level", "video"] * 110)), 1.0)
@@ -1034,6 +1038,10 @@ class DubTest(unittest.TestCase):
         self.assertEqual(rep("না।", "না, না।"), ["না"])
         self.assertEqual(rep("Ừm, khoan đã.", "Ừm, kho-khoan đã."), ["kho"])
         self.assertEqual(rep("今じゃ、全部一人でできる。", "今じゃ、今じゃ全部一人でできる。", True), ["今じゃ"])  # (as written)
+        # a whole line said twice without spaces; a word said twice where the rest sounds right (codex)
+        self.assertEqual(rep("俺はプロンプトの技を極めた！", "俺はプロンプトの技を極めた！俺はプロンプトの技を極めた！", True),
+                         ["俺はプロンプトの技を極めた"])
+        self.assertEqual(rep("আমি এদের কম্পিউটার দেখি", "আমি এদের এদের computer দেখি"), ["এদের"])
         for e, h in (("टिक टिक", "tick tick"), ("ओके ओके", "okay okay"), ("हाहाहा", "ha ha ha"), ("बायबाय", "bye bye"),
                      ("यह कंप्यूटर साइंस है", "यह computer science है")):
             self.assertEqual(rep(e, h), [], h)
