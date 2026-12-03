@@ -1342,6 +1342,16 @@ class DubTest(unittest.TestCase):
         self.assertEqual(rep("DNS address सेट करें", "डी डी एन एस address सेट करें"), ["डी"])
         self.assertEqual(rep("USB SSD लगाएं", "यू एस एस बी एस एस डी लगाएं"), ["एस"])
         self.assertEqual(rep("ईमेल में B.C.C. डालें", "ईमेल में बी सी सी डालें"), [])
+        self.assertEqual(rep("साइट www पर है", "साइट डब्ल्यू डब्ल्यू डब्ल्यू पर है"), [])  # (any case, a number after: fable)
+        self.assertEqual(rep("यह CSS3 है", "यह सी एस एस 3 है"), [])
+        # (codex) a sign on any code or prefix first; a letter's name excused only by an acronym's ordered spelling, its
+        # whole spelling then accounted for, names of two words and title case too
+        self.assertLess(dub.similarity("बैलेंस -NZD 50.00 है", "balance NZD 50.00 है"), 0.85)
+        self.assertLess(dub.similarity("बैलेंस -CA$50.00 है", "balance CA$50.00 है"), 0.85)
+        self.assertEqual(rep("यह VPN सेट करें", "यह वी वी पी एन सेट करें"), ["वी"])
+        self.assertEqual(rep("यह CCITT है", "यह सी सी आई टी टी है"), [])
+        self.assertEqual(rep("ईमेल में Bcc डालें", "ईमेल में बी सी सी डालें"), [])
+        self.assertEqual(rep("формат WCC", "формат дабл ю си си"), [])
         self.assertEqual(rep("यह Bel Air Airport Terminal 2 है", "यह Bel Air air air पोर्ट टर्मि नल टू है"), ["air"])
         self.assertEqual(rep("Huehue", "hue hue hue hue"), [])
         # (codex) the numbers as the words read them: a range, a minus apart, a percent; the Arabic thousands mark aside;

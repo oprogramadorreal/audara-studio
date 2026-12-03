@@ -855,7 +855,7 @@ def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
         # "-R$ 50,00", "US$+500", "− ₹500" keep their signs; a currency is a symbol, a known prefix before one or a known
         # code, so "$B12" and "B$12" are cells and "GPT-4" a name; "-" apart from it is a dash, "कमरा - ₹500")
         cur = CURRENCY
-        x = re.sub(r"(?<!\w)(?:(−)\s*|([-+]))(" + cur + r")\s*(?=\.?\d)", r"\3 \1\2", x)
+        x = re.sub(r"(?<!\w)(?:(−)\s*|([-+]))(" + cur + r"|[A-Z]{2,3}[$€£¥₹₽₩₺₫฿₱₦₴₪₸]?)\s*(?=\.?\d)", r"\3 \1\2", x)
         x = re.sub(r"(?<!\w)(" + cur + r")\s*([-−+])(?=\.?\d)", r"\1 \2", x)
         # (two numbers a dash joins, apart: "3–5" and "3 - 5" are "3 5", "35" isn't; "500 -50" is a minus)
         x = re.sub(r"(?<=\d)(?:\s*[‐‑–—]\s*|-|\s+-\s+)(?=\d)", " ", x)
@@ -937,16 +937,21 @@ def marked(w: str) -> str:
     return unicodedata.normalize("NFC", "".join(out))
 
 
-def spelled_by(hk: list[str], a: int, r: int, tx: list[str], used: set[int]) -> int | None:
-    """Which acronym of the text (in capitals, dots aside: "BCC", "B.C.C."), not yet used, the heard letters' names around
-    the copies at a..a+r spell in order, covering them all; or None ("D D N S" spells no "DNS")."""
-    for b, w in enumerate(tx):
-        t = w.replace(".", "")
-        if b in used or not (t.isascii() and t.isalpha() and t.isupper() and 2 <= len(t) <= 12):
-            continue
-        for s0 in range(max(0, a + r - len(t)), a + 1):
-            if s0 + len(t) <= len(hk) and all(c.lower() in letter_named(hk[s0 + q]) for q, c in enumerate(t)):
-                return b
+def spelled_by(hk: list[str], a: int, r: int, tx: list[str], used: set[int]) -> tuple[int, int, int] | None:
+    """Which acronym of the text (in any case, dots aside, a number or a plural after it, or two parts a hyphen split:
+    "BCC", "B.C.C.", "Bcc", "www", "CSS3", "SSDs", "USB-B"), not yet used, the heard letters' names around the copies at
+    a..a+r spell in order, covering them all, names of two words too ("дабл ю"): (which, where the spelling starts, where
+    it ends), or None ("D D N S" spells no "DNS")."""
+    def word(w: str) -> str:
+        t = re.sub(r"\d+$", "", w.replace(".", ""))
+        return t[:-1] if len(t) > 2 and t.endswith("s") and t[:-1].isupper() else t
+    for b in range(len(tx)):
+        for t in (word(tx[b]), word(tx[b]) + word(tx[b + 1]) if b + 1 < len(tx) else ""):
+            if b in used or not (t.isascii() and t.isalpha() and 2 <= len(t) <= 12):
+                continue
+            for s0 in range(max(0, a + r - 2 * len(t)), a + 1):
+                if (e := spell(hk, s0, t.lower())) and e >= a + r:
+                    return b, s0, e
     return None
 
 
@@ -982,9 +987,11 @@ def doubled(ek: list[str], hk: list[str], only=None, ew: list[str] | None = None
             joins = lambda k, left: ek[k] == said * 2 or any(
                 alike(tx[k], said * m) >= 0.75 and heard_as(tx[k], said * m)[1] > heard_as(tx[k], said)[1]
                 for m in range(2, min(left, 12) + 1))
-            k = next((k for k in range(len(tx)) if k not in used and joins(k, r)), None)
-            if k is None and n == 1 and (b := spelled_by(hk, a, r, tx, used)) is not None:
-                used.add(b)  # (the text's acronym, in order, says that letter as many times: "बी सी सी" for "BCC")
+            spelt = n == 1 and bool(letter_named(unit[0]))  # (a letter's name: only an acronym's spelling excuses it)
+            k = None if spelt else next((k for k in range(len(tx)) if k not in used and joins(k, r)), None)
+            if k is None and n == 1 and (got := spelled_by(hk, a, r, tx, used)) is not None:
+                used.add(got[0])  # (the text's acronym, in order, says that letter as many times: "बी सी सी" for "BCC")
+                covered.update(range(got[1], got[2]))  # (its whole spelling: the second pair of "CCITT" too)
                 a += r
                 continue
             # (joined better than single by its letters, vowels and all: "वेब" is "web" once, though "w" counts as no

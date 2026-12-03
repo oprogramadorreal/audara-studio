@@ -7139,6 +7139,19 @@ spell an acronym of the text in order, each acronym once. Its follow-ups, taken:
 after a prefix moves too ("US$+500"). Fable would merge a36e927 with nothing new, and added a fuzz run of 6,000 random
 lines for crashes.
 
+Fable would merge 0033b34 (its fuzz run, now with these forms, raising nothing). Its follow-ups: an acronym in small
+letters or with a number or a plural after it is one too ("www", "cc", "CSS3"), taken; a plural said as a letter's name
+("एस एस डीज़" for "SSDs") still reads as a repeat, and a currency prefix the transcript drops or writes apart ("$500" for
+"US$500") counts as a word wrong, as on main for the second, recorded: the cost of leaving the currency as written.
+
+Codex, at 0033b34, held two more. A minus on a currency the list didn't know ("-NZD 50.00", "-CA$50.00", "-SEK",
+"-SGD") was lost: a sign that comes first, on the currency, can't be a cell or a name, so any code of two or three
+capitals, or a prefix before a symbol, takes it; the list is only for a code before its sign ("CHF-50.00"), where
+"GPT-4" must stay a name. And a letter's name said twice passed as a joined word ("वी वी" sounding enough like "VPN",
+"एस एस" like "SMS"): a letter's name is excused only by an acronym's ordered spelling. Its follow-ups, taken: the whole
+spelling then counts (the second pair of "CCITT"), names of two words spell too ("дабл ю си си" for "WCC"), and an
+acronym in title case ("Bcc") or split by a hyphen ("USB-B") is one.
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the
