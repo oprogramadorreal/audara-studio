@@ -6992,6 +6992,21 @@ sound to pair it with the text's own: a word of fewer than two consonants pairs 
 one whatever its dash ("3-5" for "3–5", "10 - 12" for "10-12"). And anyascii writes the nukta of ज़ as an apostrophe,
 "j'", which made it j: it is z, so "यूज़र" is "user" and "प्लीज़" "please".
 
+Codex, at b1d23c9, held it on six more, all in the repeat check and the marks of numbers. The rule wanted one more
+word, in the spirit of the bar: main has no repeat check at all, and compares a line without loanwords by characters
+with every mark set aside, so there it passes a repeat, "62" for "6÷2" and "3x5" for "3–5" alike. A fault of those
+kinds missed in a loanword line is a gap in what this branch adds, recorded, not a regression from main, unless a real
+dub is likely to make it. Taken anyway, being cheap: ÷ and % are kept, and a range's dash is a mark of its number and
+counts as Latin ("3–5millimeter" was refused, "3x5millimeter" passed); "22 22" after "टुक टुक" paired with the text's
+"टुक टुक" by place though "tuktuk" already was those words, so a repeat of the text a heard word is takes no pair by
+place. Codex's follow-ups, taken: "1.5, 15" isn't a repeat (the words beside a stretch compared by their marks), "Bel
+Air air port" for "Bel Air एयरपोर्ट" isn't one (a copy is needed when the stretch takes more heard words with it), and
+two "बायबाय" heard as four "bye" aren't one (a run of copies stands for joined words one after another, and a run
+accounted for isn't counted again as a longer phrase). Recorded as follow-ups, the same utterance heard in two scripts
+at once: "format WAV дабл-ю эй ви" for "формат дабл-ю эй ви" (one copy in Latin letters, the other in letters' names,
+across a stretch's edge), "AI ए आई" for "AI", and "bye bye byebye" for "बाय, बायबाय", where a joined word excuses copies
+the transcript also says joined.
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the

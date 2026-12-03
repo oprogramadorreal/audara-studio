@@ -479,7 +479,7 @@ def tokens(s: str, unspaced: bool) -> list[str]:
 def latin(w: str) -> bool:
     """Written in Latin letters (Turkish ı and Vietnamese đ included), digits with their marks ("1.5", "-12"), or the
     symbols said with them ("C++")."""
-    return all(c.isdigit() or c in "#+.,/:-♭" or "LATIN" in unicodedata.name(c, "") for c in w)
+    return all(c.isdigit() or c in "#+.,/:-–♭%÷" or "LATIN" in unicodedata.name(c, "") for c in w)
 
 
 def letters(x: str) -> str:
@@ -510,8 +510,8 @@ def sound(x: str) -> tuple[str, str, tuple[str, ...], tuple[str, ...]]:
     # (a number with its marks: "1.5" isn't "1/5", ".5" isn't "5", "-12" isn't "12", though "GPT-4" is "GPT4")
     # (a decimal comma a point, "1,5" is "1.5"; a comma before three digits may be thousands, so it stays)
     nums = tuple(re.sub(r",(?!\d{3}(?!\d))", ".", n)
-                 for n in re.findall(r"(?:(?<![0-9A-Za-z])-)?(?:(?<![0-9])\.)?\d+(?:[.,/:]\d+)*", y))
-    return a, re.sub(r"[aeiou]", "", a), nums, tuple(re.findall(r"[#+]", y))
+                 for n in re.findall(r"(?:(?<![0-9A-Za-z])-)?(?:(?<![0-9])\.)?\d+(?:[.,/:-]\d+)*", y))
+    return a, re.sub(r"[aeiou]", "", a), nums, tuple(re.findall(r"[#+%]", y))  # (a range's dash: "3–5" isn't "3x5")
 
 
 NEGATING = ("", "n", "nn", "d", "ds", "ns")  # (un-, in-, en-; non-; de-; dis-; mis-, as consonants)
@@ -803,7 +803,7 @@ def spoken(s: str) -> str:
     left out ("GitHub™")."""
     s = unicodedata.normalize("NFKD", FRACTION.sub(r"+\1", s.translate(SILENT)).replace("♯", "#").replace("−", "-").lower())
     s = s.replace("⁄", "/").replace("٫", ".").replace("٬", ",").replace("×", "x")  # ("½" is "1⁄2", "1/2"; "3×5" "3x5")
-    return "".join(c for i, c in enumerate(s) if unicodedata.category(c)[0] in "LN" or c in "#+♭" or (
+    return "".join(c for i, c in enumerate(s) if unicodedata.category(c)[0] in "LN" or c in "#+♭%÷" or (
         c in ".,/:–" and s[i - 1:i].isdigit() and s[i + 1:i + 2].isdigit()) or (
         c in "-." and (s[i + 1:i + 2].isdigit() or c + s[i + 1:i + 2] == "-." and s[i + 2:i + 3].isdigit())
         and not (i and unicodedata.category(s[i - 1])[0] in "LN")))
@@ -893,12 +893,13 @@ def doubled(ek: list[str], hk: list[str], only=None, ew: list[str] | None = None
     tx = ew or ek
     runs = lambda ws, n: [a for a in range(len(ws) - 2 * n + 1) if ws[a:a + n] == ws[a + n:a + 2 * n]]
     used: set[int] = set()  # (text words a run heard apart has stood for)
+    covered: set[int] = set()  # (heard words a shorter run already accounted for: "bye" four times isn't "bye bye" twice)
     for n in range(1, min(20, len(hk) // 2) + 1):
         own = runs(ek, n)
         a = 0
         while a <= len(hk) - 2 * n:
             unit = hk[a:a + n]
-            if unit != hk[a + n:a + 2 * n] or (only and not all(map(only, unit))):
+            if unit != hk[a + n:a + 2 * n] or (only and not all(map(only, unit))) or covered.issuperset(range(a, a + 2 * n)):
                 a += 1
                 continue
             r = 2  # (copies in a row)
@@ -913,17 +914,24 @@ def doubled(ek: list[str], hk: list[str], only=None, ew: list[str] | None = None
                 tx[k], said * 2) >= 0.75 and heard_as(tx[k], said * 2)[1] > heard_as(tx[k], said)[1])), None)
             # (joined better than single by its letters, vowels and all: "वेब" is "web" once, though "w" counts as no
             # consonant and "व" as one)
-            first = 1
-            if k is not None:
+            taken = 0  # (copies the joined words stand for)
+            while k is not None:  # (as many joined words in a row as the run holds: "bye" four times for two "बायबाय")
                 used.add(k)
-                first = max(range(2, min(r, 12) + 1), key=lambda m: heard_as(tx[k], said * m))  # (a dozen at most)
+                taken += max(range(2, min(r - taken, 12) + 1), key=lambda m: heard_as(tx[k], said * m))
+                k = next((k for k in range(len(tx)) if k not in used and r - taken >= 2 and (
+                    ek[k] == said * 2 or alike(tx[k], said * 2) >= 0.75 and heard_as(tx[k], said * 2)[1]
+                    > heard_as(tx[k], said)[1])), None)
+            first = max(1, taken)
             for c in range(first, r):  # (each copy beyond those, paired with one of the text's own or too many)
                 at = (a + c * n) * len(ek) / max(1, len(hk))  # (where it falls in the text, in proportion)
-                b = next((b for b in own if ek[b:b + n] == unit or alike(" ".join(tx[b:b + n]), said) >= 0.75
-                          or vague and abs(b - at) <= n + 1), None)
+                # (by place, only a repeat of the text no heard word already is: "टुक टुक" is "tuktuk", not "22 22")
+                b = next((b for b in own if not used.intersection(range(b, b + 2 * n)) and (
+                    ek[b:b + n] == unit or alike(" ".join(tx[b:b + n]), said) >= 0.75 or vague and abs(b - at) <= n + 1
+                    and not any(alike("".join(tx[b:b + 2 * n]), h) >= 0.75 for h in hk))), None)
                 if b is None:
                     return a + c * n, n
                 own.remove(b)
+            covered.update(range(a, a + r * n))
             a += r * n
     return None
 
@@ -948,9 +956,12 @@ def repeats(expected: list[tuple[int, str]], heard: list[tuple[str, float | None
             return None
         for n in range(1, min(20, j2 - j1) + 1):
             for a, b in ((j1, j1 - n), (j2 - n, j2)):
-                if b >= 0 and hk[a:a + n] == hk[b:b + n] and all(map(latin, hk[a:a + n])):
+                if b >= 0 and [spoken(w) for w in hw[a:a + n]] == [spoken(w) for w in hw[b:b + n]] and all(
+                        map(latin, hk[a:a + n])):
+                    # (not needed: the stretch's text credited as well without it, and with as many heard words taken,
+                    # "air port" for "एयरपोर्ट" after "Bel Air" takes both)
                     rest = hw[j1 + n:j2] if a == j1 else hw[j1:j2 - n]
-                    if loanwords(ew[i1:i2], rest)[0] >= loanwords(ew[i1:i2], hw[j1:j2])[0]:
+                    if loanwords(ew[i1:i2], rest) >= loanwords(ew[i1:i2], hw[j1:j2]):
                         return max(a, b), n
         return None
     found = []

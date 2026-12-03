@@ -1238,6 +1238,17 @@ class DubTest(unittest.TestCase):
         self.assertEqual(rep("ओके ओके", "okay okay"), [])
         self.assertEqual(dub.similarity("3–5 मिनट रुकें", "3-5 minute रुकें"), 1.0)
         self.assertEqual(dub.similarity("यह यूज़र है", "यह user है"), 1.0)
+        # (codex) division, percent and a range's dash kept; a number's place not a repeat its words already have; a
+        # repeat across an edge by its marks and by the heard words it takes; joined words one after another
+        self.assertLess(dub.similarity("6÷2 सेकंड रुकें", "62 second रुकें"), 0.85)
+        self.assertLess(dub.similarity("5% कैशबैक मिलेगा", "5 cashback मिलेगा"), 0.85)
+        self.assertLess(dub.similarity("3–5मिलीमीटर", "3x5millimeter"), 0.85)
+        self.assertEqual(dub.similarity("3–5मिलीमीटर", "3–5millimeter"), 1.0)
+        self.assertEqual(rep("टुक टुक बाईस", "tuktuk 22 22"), ["22"])
+        self.assertEqual(rep("Bel Air एयरपोर्ट", "Bel Air air port"), [])
+        self.assertEqual(rep("संख्या 1.5, 15 हैं", "numbers 1.5, 15 हैं"), [])
+        self.assertEqual(rep("बायबाय बायबाय", "bye bye bye bye"), [])
+        self.assertEqual(rep("बायबाय बायबाय", "bye bye bye bye bye"), ["bye"])
         # a run where every word sounds like every other: found a few rows at a time, not all held at once (codex)
         self.assertEqual(dub.loanwords(["кетаб"] * 400, ["ketab"] * 400), (400, 400))
         # a whole passage of loanwords heard in Latin letters: no stack to run out of (codex: 550 words raised)
