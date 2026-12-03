@@ -6899,7 +6899,10 @@ Latin letters, heard as it is, now spans the heard words joined, and a number be
 isn't "GPT-4"). And a slash had to be on both sides, though nobody says it and a transcript adds or drops one freely
 ("TCP/IP" for "टीसीपी आईपी"): only # and + must be. Its follow-up, recorded: a symbol written on one side and said as a
 word on the other ("सी शार्प" heard "C#", "सी प्लस प्लस" heard "C++", "गूगल प्लस" heard "Google+") is never credited,
-as before this change.
+as before this change, and "C#" heard "C sharp" now loses the letter too, since "C#" is no longer "C" (0.6 where it
+was 0.8: both fail a short line, and "C" passing for "C++" was worse). Two more, recorded: a name in Latin letters
+heard in another spelling beside a loanword counts as a wrong word (the rule that stops "VPM" for "VPN"; better than
+main), and a number the transcript splits off a word in Latin letters ("GPT 4" for "GPT4") isn't credited, as on main.
 
 Codex, at dce65fe, named six more as blockers, counting any earlier commit of this branch as the baseline. That made
 every change blockable by the one before it, and it isn't what the check is for. Main credits no loanword at all, so a
