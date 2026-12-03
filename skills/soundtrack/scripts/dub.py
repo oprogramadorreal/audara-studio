@@ -847,8 +847,15 @@ def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
         # (an invisible mark and an amount's currency, either side of its sign, set aside, the sign kept with the
         # number: "-R$ 50,00", "− ₹500", "US$-500" and "‏-١٢٣" are minus amounts, "R$ 50,00" isn't)
         x = "".join(c for c in x if unicodedata.category(c) != "Cf")
-        x = re.sub(r"([-−]?)\s*(?:[A-Z]{0,3}[$€£¥₹₽₩₺₫฿₱₦₴₪₸]|[$€£¥₹₽₩₺₫฿₱₦₴₪₸][A-Z]{0,3})\s*(?=[-−]?\.?\d)", r" \1", x)
-        x = re.sub(r"(?<=\d)\s*[-‐‑–—]\s*(?=\d)", " ", x)  # (two numbers a dash joins, apart: "3–5" is "3 5", "35" isn't)
+        # (a currency is a symbol, a short prefix before one, or a code of three capitals beside a sign; never after a
+        # letter, so "$B$12" is a cell, and a code only after a sign, so "GPT-4" is a name; "+₹500", "-CHF 50.00", "US$-500"
+        # keep their signs)
+        cur = r"(?:[A-Z]{0,3}[$€£¥₹₽₩₺₫฿₱₦₴₪₸]|[$€£¥₹₽₩₺₫฿₱₦₴₪₸][A-Z]{0,3})"
+        x = re.sub(r"(?<![\w$€£¥₹₽₩₺₫฿₱₦₴₪₸])" + cur + r"\s*([-−])(?=\.?\d)", r" \1", x)
+        x = re.sub(r"(?<![\w$€£¥₹₽₩₺₫฿₱₦₴₪₸])(?:(−)\s*|([-+]))(?:" + cur + r"|[A-Z]{3})\s*(?=\.?\d)", r" \1\2", x)  # ("-" on it; apart, a dash: "कमरा - ₹500")
+        x = re.sub(r"(?<![\w$€£¥₹₽₩₺₫฿₱₦₴₪₸])" + cur + r"\s*(?=\.?\d)", " ", x)
+        # (two numbers a dash joins, apart: "3–5" and "3 - 5" are "3 5", "35" isn't; "500 -50" is a minus)
+        x = re.sub(r"(?<=\d)(?:\s*[‐‑–—]\s*|-|\s+-\s+)(?=\d)", " ", x)
         for w in hyphens(x).split():
             if re.fullmatch(r"[−-][^\w\s]*", w) and w != "-":  # (a minus apart, its currency sign with it: "− 12", "-₹ 500")
                 sign = w
@@ -960,6 +967,10 @@ def doubled(ek: list[str], hk: list[str], only=None, ew: list[str] | None = None
                 alike(tx[k], said * m) >= 0.75 and heard_as(tx[k], said * m)[1] > heard_as(tx[k], said)[1]
                 for m in range(2, min(left, 12) + 1))
             k = next((k for k in range(len(tx)) if k not in used and joins(k, r)), None)
+            named = letter_named(unit[0]) if n == 1 else frozenset()
+            if k is None and named and any(latin(w) and any(c * r in w.lower() for c in named) for w in tx):
+                a += r * n  # (the text's acronym says that letter as many times: "BCC")
+                continue
             # (joined better than single by its letters, vowels and all: "वेब" is "web" once, though "w" counts as no
             # consonant and "व" as one)
             taken = 0  # (copies the joined words stand for)
@@ -1007,16 +1018,20 @@ def repeats(expected: list[tuple[int, str]], heard: list[tuple[str, float | None
         # (words joined compared by marked(), with their vowel signs: "ये है" isn't "यह" joined to "है")
         text, acc = "".join(ef[i1:i2]), ""
         heardj = "".join(hf[j1:j2])
-        again = text.isalpha() and any(text == text[:m] * (len(text) // m) for m in (1, 2, 3)
-                                       if len(text) % m == 0 and len(text) > m and (m < 3 or text[:3] == "hue"))
-        for n in range(1, min(4, i1, j1) + 1) if not again else ():  # (the words before it said again, fused: "add add addons" for "add add-ons")
-            if ef[i1 - n:i1] == hf[j1 - n:j1] and heardj == "".join(ef[i1 - n:i1]) + text:
-                return j1 - n, n
-        for n in range(1, min(4, len(ek) - i2, len(hk) - j2) + 1) if not again else ():
-            if ef[i2:i2 + n] == hf[j2:j2 + n] and heardj == text + "".join(ef[i2:i2 + n]):
-                return j2, n
         # (not a word that is a sound of a letter or two again and again, a laugh a voice may stretch: "Ha ha ha ha" for
         # "Haha", "hue hue hue hue" for "Huehue"; "BoraBora BoraBora" is a name said twice, "12 12 12 12" a number)
+        again = text.isalpha() and any(text == text[:m] * (len(text) // m) for m in (1, 2, 3)
+                                       if len(text) % m == 0 and len(text) > m and (m < 3 or text[:3] == "hue"))
+        # (a laugh's own syllable said again is the laugh stretched: "Ha hahaha" for "Ha haha"; another word isn't, "Ali
+        # Alibaba" for "Ali Baba")
+        sound_of = next((text[:m] for m in (1, 2, 3) if again and text == text[:m] * (len(text) // m)), "")
+        stretch = lambda ws: bool(sound_of) and re.fullmatch("(?:" + re.escape(sound_of) + ")+", "".join(ws)) is not None
+        for n in range(1, min(4, i1, j1) + 1):  # (the words before it said again, fused: "add add addons" for "add add-ons")
+            if ef[i1 - n:i1] == hf[j1 - n:j1] and heardj == "".join(ef[i1 - n:i1]) + text and not stretch(ef[i1 - n:i1]):
+                return j1 - n, n
+        for n in range(1, min(4, len(ek) - i2, len(hk) - j2) + 1):
+            if ef[i2:i2 + n] == hf[j2:j2 + n] and heardj == text + "".join(ef[i2:i2 + n]) and not stretch(ef[i2:i2 + n]):
+                return j2, n
         for j in range(j1, j2) if not again else ():  # (the heard words, joined, the text's joined twice or more)
             acc += hf[j]
             if len(text) >= 2 and acc == text and j + 1 < j2 and "".join(hf[j + 1:j2]) == text * (len(heardj) // len(text) - 1):
@@ -1043,7 +1058,7 @@ def repeats(expected: list[tuple[int, str]], heard: list[tuple[str, float | None
                     # "Upwork", the copy part of the name)
                     w0, c0 = spoken(ew[i1] if a == j1 else ew[i2 - 1]), spoken(copy)
                     spans = ["".join(rest[:m] if a == j1 else rest[len(rest) - m:]) for m in range(1, min(3, len(rest)) + 1)]
-                    near = rest[0] if a == j1 else rest[-1] if rest else ""
+                    near = (rest[0] if a == j1 else rest[-1]) if rest else ""
                     made = max((heard_as(w0, x)[1] for x in spans), default=0.0)  # (the word made without the copy)
                     if rest and made < 0.75 and len(w0) > len(c0) and (
                             w0.startswith(c0) and alike(w0[len(c0):], near) >= 0.75 if a == j1

@@ -1320,6 +1320,18 @@ class DubTest(unittest.TestCase):
         # one syllable longer isn't a word said again
         self.assertEqual(rep("यह Go Google है", "यह Go Go गूगल है"), ["Go"])
         self.assertEqual(rep("Ha haha", "Ha hahaha"), [])
+        # (codex) no crash with no word beside a copy; a cell isn't an amount; a minus in a list; a currency code; an
+        # explicit plus; a laugh rule only for its own syllable; an acronym's doubled letter heard by name
+        self.assertEqual(rep("आप Zoom खोलें", "आप आप खोलें"), ["आप"])
+        self.assertLess(dub.similarity("सेल $B$12 चुनें", "cell $D$12 चुनें"), 0.85)
+        self.assertEqual(dub.similarity("बैलेंस +₹500 -₹50 है", "balance +₹500 -₹50 है"), 1.0)
+        self.assertLess(dub.similarity("बैलेंस +₹500 -₹50 है", "balance +₹500 ₹50 है"), 0.85)
+        self.assertLess(dub.similarity("बैलेंस -CHF 50.00 है", "balance CHF 50.00 है"), 0.85)
+        self.assertEqual(dub.similarity("बैलेंस +₹500 है", "balance +500 है"), 1.0)
+        self.assertEqual(rep("You can find it on Ali Baba", "You can find it on Ali Alibaba"), ["Ali"])
+        self.assertEqual(rep("ईमेल में BCC डालें", "ईमेल में बी सी सी डालें"), [])
+        self.assertEqual(dub.similarity("यह कमरा - ₹500 सर्वर है", "यह कमरा ₹500 server है"), 1.0)  # (a dash apart: fable)
+        self.assertEqual(dub.similarity("GPT-4 मॉडल नया है", "GPT4 model नया है"), 1.0)  # (a name, not a currency code)
         self.assertEqual(rep("यह Bel Air Airport Terminal 2 है", "यह Bel Air air air पोर्ट टर्मि नल टू है"), ["air"])
         self.assertEqual(rep("Huehue", "hue hue hue hue"), [])
         # (codex) the numbers as the words read them: a range, a minus apart, a percent; the Arabic thousands mark aside;

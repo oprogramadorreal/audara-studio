@@ -7118,6 +7118,17 @@ one syllable longer isn't said again ("Ha hahaha" for "Ha haha"). The third stay
 another word twice ("धीमे धीमे" for "धीरे धीरे") reads as a repeat; pairing a heard double with the text's by place for
 any word would let "computer computer" pair with an unrelated "टिक टिक", a wrong take passing.
 
+Codex, at ed315f2, found a crash (no word beside a copy, an IndexError before the repeat was reported) and four wrong
+takes, the currency rule the round before too broad or too narrow: it took the column from a spreadsheet cell
+("$B$12" was "12"), left a minus inside a list to the range rule ("+₹500 -₹50" heard "+₹500 ₹50"), knew no currency code
+("-CHF 50.00") and parted a plus from its amount. A currency is now a symbol, a short prefix before one, or a code of three
+capitals right after a sign, never after a letter (so "GPT-4" isn't a code), and a hyphen is a range only with no space
+or spaces both sides. And the laugh rule spared any word fused before a laugh-like word ("Ali Alibaba" for "Ali Baba",
+"Baba" being "ba" twice): it spares only the laugh's own syllable. Its follow-up, taken: a letter's name doubled where
+an acronym of the text doubles it ("बी सी सी" for "BCC") isn't a repeat. Fable would merge ed315f2; its follow-up, taken:
+a hyphen standing apart before a price is a dash, as before a number ("कमरा - ₹500"); "−" apart, or "-" on the currency,
+is a minus.
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the
