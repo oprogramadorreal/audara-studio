@@ -802,12 +802,24 @@ def spoken(s: str) -> str:
     minus or leading point ("−12" isn't "12", ".5" isn't "5", "−.5" isn't ".5"); a mark nobody says
     left out ("GitHub™")."""
     s = unicodedata.normalize("NFKD", FRACTION.sub(r"+\1", s.translate(SILENT)).replace("♯", "#").replace("−", "-").lower())
+    s = "".join(c for c in s if unicodedata.category(c) != "Sc")  # (a currency sign set aside, as norm() does: "-₹500")
     s = "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in s)  # (a digit by its value: "२" is "2")
     s = s.replace("⁄", "/").replace("٫", ".").replace("٬", ",").replace("٪", "%").replace("×", "x")  # ("½", "1/2"; "3×5" "3x5")
     return "".join(c for i, c in enumerate(s) if unicodedata.category(c)[0] in "LN" or c in "#+♭%÷" or (
         c in ".,/:–" and s[i - 1:i].isdigit() and s[i + 1:i + 2].isdigit()) or (
         c in "-." and (s[i + 1:i + 2].isdigit() or c + s[i + 1:i + 2] == "-." and s[i + 2:i + 3].isdigit())
         and not (i and unicodedata.category(s[i - 1])[0] in "LN")))
+
+
+def hyphens(x: str) -> str:
+    """A hyphen that joins words as a space; one before digits, a currency sign between or not, with no word just
+    before it, a minus kept: "(-1.5)", "x=-12", "-₹500"; "GPT-4", "e-mail", "यूएसबी-3" are two words."""
+    out = []
+    for i, c in enumerate(x):
+        before = x[i - 1] if i else " "
+        minus = c == "-" and unicodedata.category(before)[0] not in "LNM" and re.match(r"\s*[^\w\s]?\.?\d", x[i + 1:])
+        out.append(" " if c == "-" and not minus else c)
+    return "".join(out)
 
 
 def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
@@ -820,7 +832,7 @@ def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
         out: list[str] = []
         sign = ""
         x = re.sub(r"(?<=\d)\s*[-‐‑–—]\s*(?=\d)", " ", x)  # (two numbers a dash joins, apart: "3–5" is "3 5", "35" isn't)
-        for w in re.sub(r"(?<=\w)-|-(?!\.?\d)", " ", x).split():  # (a hyphen joins words; before digits, a minus: "(-1.5)")
+        for w in hyphens(x).split():
             if w == "−":  # (a minus sign apart: "− 12"; a hyphen apart is a dash, "कमरा - 12")
                 sign = w
             elif norm(w):
@@ -990,9 +1002,10 @@ def repeats(expected: list[tuple[int, str]], heard: list[tuple[str, float | None
                         # (the heard words beside the copy that best make that word, up to three: "air पोर्ट" for
                         # "Airport", so a second "air" before it is too many)
                         parts = ["".join(rest[:m] if a == j1 else rest[len(rest) - m:]) for m in range(1, min(3, len(rest)) + 1)]
-                        # (each with its own best span: "Open एआई" is "OpenAI" without "window")
-                        with_ = max(alike(w0, copy + x if a == j1 else x + copy) for x in parts)  # (not the copy alone)
-                        without = max(alike(w0, x) for x in parts)
+                        # (the span that makes the word best by its letters, vowels and all, the same with the copy and
+                        # without: "एआई" for "OpenAI", not "एआई विंडो"; "बैक अप" for "backup", so a second "back" is too many)
+                        x = max(parts, key=lambda x: heard_as(w0, x)[1])
+                        with_, without = alike(w0, copy + x if a == j1 else x + copy), alike(w0, x)
                     if not rest or with_ <= without:
                         return max(a, b), n
                 elif loanwords(ew[i1:i2], rest) >= loanwords(ew[i1:i2], hw[j1:j2]):

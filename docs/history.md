@@ -7081,6 +7081,15 @@ a hyphen now joins words only after a letter or digit, so "(-1.5)" and "x=-12" k
 said twice before "पार्कवे" was excused, the copy alone standing for "Parkway": with the copy, the span takes at least
 one heard word beside it.
 
+Codex, at 819ddab, held two more. "-₹500" lost its minus to the currency sign between it and the digits, so "₹500" passed:
+a hyphen is now decided by what is beside it (a minus before digits, a currency sign between or not, with no word just
+before it), and a currency sign is set aside among words as norm() sets it aside. And "back back बैक अप" for "backup"
+was excused, "back बैक" standing for "backup" with "अप" left over: the span beside a copy is the one that makes the
+word best by its letters, vowels and all, the same with the copy and without ("बैक अप"; for "OpenAI" it is "एआई", not
+"एआई विंडो"). Its follow-ups, taken: a vowel mark ends a word before a hyphen as a letter does ("यूएसबी-3"; Fable, at
+819ddab, would merge and found the same in "जी-20", "अपोलो-11" and "जीपीटी-4"), and the test of the digits refused on a
+line without loanwords pins the right take refused as on main.
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the

@@ -1274,9 +1274,9 @@ class DubTest(unittest.TestCase):
         # (a line without loanwords is compared by characters as on main, digits as written: "123456" for "١٢٣٤٥٦" is
         # refused there, as on main, and recorded; a wrong number is refused too)
         self.assertLess(dub.similarity("١٢٣٤٥٦", "1234556"), 0.85)
-        # (codex) digits by value only where every number is the same: a code with a digit said twice fails; a name of a
+        # (codex) the right "123456" for "١٢٣٤٥٦" on a line without loanwords is refused as on main (recorded); a name of a
         # sound said twice isn't a laugh; the word beside a copy decides where the whole can't
-        self.assertLess(dub.similarity("١٢٣٤٥٦", "1234556"), 0.85)
+        self.assertLess(dub.similarity("١٢٣٤٥٦", "123456"), 0.85)
         self.assertEqual(rep("Choose Bora Bora for the next stop", "Choose BoraBora BoraBora for the next stop"), ["BoraBora"])
         self.assertEqual(rep("Bel Air Airport Terminal 2", "Bel Air air पोर्ट टर्मि नल टू"), [])
         # (codex) every number with its marks before digits are read by value; the compound beside a copy, not one word
@@ -1285,6 +1285,13 @@ class DubTest(unittest.TestCase):
         self.assertEqual(dub.similarity("तापमान (-१.५) डिग्री है", "तापमान (-1.5) degree है"), 1.0)
         self.assertLess(dub.similarity("तापमान (-१.५) डिग्री है", "तापमान 1.5 degree है"), 0.85)
         self.assertEqual(rep("यह Forest Park Parkway Exit 2 है", "यह Forest Park Park पार्कवे एग्ज़ि ट टू है"), ["Park"])
+        # (codex) a minus before a currency sign; a vowel mark ends a word before a hyphen; the span that makes a word
+        # best by its letters, the same with a copy and without ("back back बैक अप" for "backup")
+        self.assertLess(dub.similarity("बैलेंस -₹500 है", "balance ₹500 है"), 0.85)
+        self.assertEqual(dub.similarity("बैलेंस -₹500 है", "balance -₹500 है"), 1.0)
+        self.assertEqual(dub.similarity("यूएसबी-3 पोर्ट चुनें", "USB-3 port चुनें"), 1.0)
+        self.assertEqual(rep("यह Roll back backup 2 है", "यह Roll back back बैक अप टू है"), ["back"])
+        self.assertEqual(rep("यह Roll back backup 2 है", "यह Roll back बैक अप टू है"), [])
         self.assertEqual(rep("यह Bel Air Airport Terminal 2 है", "यह Bel Air air air पोर्ट टर्मि नल टू है"), ["air"])
         self.assertEqual(rep("Huehue", "hue hue hue hue"), [])
         # (codex) the numbers as the words read them: a range, a minus apart, a percent; the Arabic thousands mark aside;
