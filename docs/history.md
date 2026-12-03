@@ -6980,6 +6980,18 @@ letters' names of two words ("WAV дабл-ю эй ви") uses the scorer's own 
 Japanese repeat is shown composed ("ゲーム") and a squared sign once ("㌔"), and a joined word is worked out once per
 run, so 2,000 copies of a word take no time.
 
+Fable agreed the bar stays one, and found that half of why was wrong: on main a long word dropped or swapped doesn't
+pass, since main compares characters, and the branch took the higher of characters and words for every line, not
+only where a loanword was credited. So in any language a line of seven words with one long word wrong passed by words
+("programação" heard "culinária", 0.857; main 0.795): a regression from main since the comparison by words came in,
+held as a blocker and taken. Words decide only where a loanword was credited; elsewhere characters, as on main. Of the
+695 transcripts four score lower, none crosses the bar. Its follow-ups, taken: "web web" for "वेब" was no repeat, the
+joined-word rule taking "वेब" for "webweb", since "w" counts as no consonant and "व" as one: a joined word must be heard
+better joined than single by its letters, vowels and all. "okay okay" for "ओके ओके" was a repeat, too short for the
+sound to pair it with the text's own: a word of fewer than two consonants pairs by place, as a number does. A range is
+one whatever its dash ("3-5" for "3–5", "10 - 12" for "10-12"). And anyascii writes the nukta of ज़ as an apostrophe,
+"j'", which made it j: it is z, so "यूज़र" is "user" and "प्लीज़" "please".
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the

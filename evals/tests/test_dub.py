@@ -1228,6 +1228,16 @@ class DubTest(unittest.TestCase):
         self.assertEqual(rep("VPN वीपीएन", "VPN VPN"), [])
         self.assertEqual(rep("मेरा computer नया है", "मेरा computer कंप्यूटर नया है"), ["कंप्यूटर"])
         self.assertEqual(rep("формат дабл-ю эй ви", "формат WAV дабл-ю эй ви"), ["WAV"])
+        # (fable, a regression from main) without a loanword credited, characters decide, as on main: one long word
+        # wrong in seven fails
+        self.assertLess(dub.similarity("Eu quero muito aprender programação hoje mesmo",
+                                       "Eu quero muito aprender culinária hoje mesmo"), 0.85)
+        self.assertLess(dub.similarity("वह आज अपने विश्वविद्यालय में पढ़ने जा रहा है", "वह आज अपने घर में पढ़ने जा रहा है"), 0.85)
+        # (fable) "web web" is said twice, "okay okay" for "ओके ओके" isn't; ranges with any dash; ज़ is z
+        self.assertEqual(rep("यह वेब है", "यह web web है"), ["web"])
+        self.assertEqual(rep("ओके ओके", "okay okay"), [])
+        self.assertEqual(dub.similarity("3–5 मिनट रुकें", "3-5 minute रुकें"), 1.0)
+        self.assertEqual(dub.similarity("यह यूज़र है", "यह user है"), 1.0)
         # a run where every word sounds like every other: found a few rows at a time, not all held at once (codex)
         self.assertEqual(dub.loanwords(["кетаб"] * 400, ["ketab"] * 400), (400, 400))
         # a whole passage of loanwords heard in Latin letters: no stack to run out of (codex: 550 words raised)

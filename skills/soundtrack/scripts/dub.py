@@ -483,7 +483,7 @@ def latin(w: str) -> bool:
 
 
 def letters(x: str) -> str:
-    x = x.lower().replace("gh", "")
+    x = x.lower().replace("j'", "z").replace("gh", "")
     # (aspirates as Indic scripts write English sounds: "লেভেল" is "lebhel" for "level"; b, v and p together, as
     # Arabic writes p with its b; a soft c is s; m and n together, since a nasal mark comes out "m": "साइंस" is
     # "saaims" for "science". Near-homophones pass too ("sense" for it); unrelated words don't)
@@ -821,6 +821,7 @@ def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
     def raw(x: str) -> list[str]:  # (the words as written, beside their keys; "C ++" is "C++", "− 12" "−12")
         out: list[str] = []
         sign = ""
+        x = re.sub(r"(?<=\d)\s*[-‐‑–—]\s*(?=\d)", "–", x)  # (a range, whatever its dash: "3-5", "10 - 12" are "3–5")
         for w in re.sub(r"(?<=\S)-|-(?!\.?\d)", " ", x).split():  # (a hyphen joins words; on digits it's a minus)
             if w == "−":  # (a minus sign apart: "− 12"; a hyphen apart is a dash, "कमरा - 12")
                 sign = w
@@ -835,7 +836,7 @@ def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
     ew, hw = [spoken(w) for w in er], [spoken(w) for w in hr]
     if not ew:
         return chars
-    got = extra = 0
+    got = extra = loaned = 0
     for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, ew, hw, autojunk=False).get_opcodes():
         if op == "equal":  # (but a letter's name heard as another letter's, their letters alike: "ज़ी" (Z) as "जी" (G))
             got += sum(not ((x := letter_named(a)) and (y := letter_named(b)) and not x & y)
@@ -843,11 +844,14 @@ def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
         elif op == "replace" and all(latin(w) for w in hw[j1:j2]) and not all(latin(w) for w in ew[i1:i2]):
             k_, m_ = loanwords(er[i1:i2], hr[j1:j2])
             got += k_
+            loaned += k_
             # (heard words a written word took, "web page" for "वेबपेज", aren't words added)
             extra += max(0, ((j2 - j1) - m_) - ((i2 - i1) - k_))
             continue
         extra += max(0, (j2 - j1) - (i2 - i1))
-    return max(chars, got / (len(ew) + extra))
+    # (by words only where a loanword was credited: elsewhere one long word wrong in seven passes by words and fails by
+    # characters, as on main, "programação" heard "culinária")
+    return max(chars, got / (len(ew) + extra)) if loaned else chars
 
 
 def repeated(extra: list[str], ek: list[str], i1: int, unspaced: bool, ew: list[str] | None = None,
@@ -881,7 +885,8 @@ def doubled(ek: list[str], hk: list[str], only=None, ew: list[str] | None = None
     """In a stretch heard otherwise than the text says it, words said again right after themselves ("computer computer"
     for "कंप्यूटर", in another script, where nothing was inserted), up to twenty, beyond those the text says twice
     itself, each of its own paired with one heard ("tick tick" for "टिक टिक" doesn't hide "computer computer"; a number
-    heard twice in digits only with the text's own where it falls, "22 22" for "बाईस बाईस"), and beyond a word of the
+    heard twice in digits, or a word too short to tell by sound, only with the text's own where it falls, "22 22" for
+    "बाईस बाईस", "okay okay" for "ओके ओके"), and beyond a word of the
     text heard apart, in any script, as many times as it sounds most like, vowels deciding ("bye bye" for "बायबाय", but
     "bye bye bye" one too many; "ha ha ha" for "हाहाहा"); only, if given, what words they must be; ew, the text's words
     as written: where the first copy too many starts in hk and how many words it has, or None."""
@@ -900,9 +905,14 @@ def doubled(ek: list[str], hk: list[str], only=None, ew: list[str] | None = None
             while hk[a + r * n:a + (r + 1) * n] == unit:
                 r += 1
             said = "".join(unit)
-            # (a word of the text that is these copies joined: how many of them it is)
-            k = next((k for k in range(len(tx)) if k not in used and (
-                ek[k] == said * 2 or alike(tx[k], said * 2) >= 0.75)), None)
+            # (a number in digits, or a word with fewer than two consonants, its sound too short to tell: "okay okay"
+            # for "ओके ओके" is the text's own by its place)
+            vague = said.isdigit() or len(sound(said)[1]) < 2
+            # (a word of the text that is these copies joined, heard better joined than single: how many of them)
+            k = next((k for k in range(len(tx)) if k not in used and (ek[k] == said * 2 or alike(
+                tx[k], said * 2) >= 0.75 and heard_as(tx[k], said * 2)[1] > heard_as(tx[k], said)[1])), None)
+            # (joined better than single by its letters, vowels and all: "वेब" is "web" once, though "w" counts as no
+            # consonant and "व" as one)
             first = 1
             if k is not None:
                 used.add(k)
@@ -910,7 +920,7 @@ def doubled(ek: list[str], hk: list[str], only=None, ew: list[str] | None = None
             for c in range(first, r):  # (each copy beyond those, paired with one of the text's own or too many)
                 at = (a + c * n) * len(ek) / max(1, len(hk))  # (where it falls in the text, in proportion)
                 b = next((b for b in own if ek[b:b + n] == unit or alike(" ".join(tx[b:b + n]), said) >= 0.75
-                          or said.isdigit() and abs(b - at) <= n + 1), None)
+                          or vague and abs(b - at) <= n + 1), None)
                 if b is None:
                     return a + c * n, n
                 own.remove(b)
