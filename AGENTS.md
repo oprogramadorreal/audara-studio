@@ -10,8 +10,9 @@ puts a project in git for someone else to clone and render; `skills/youtube-pack
 same in more languages; `skills/nutlight-style/` (loaded only when the style is named: text, reference images and
 a code kit a project copies, the squirrels and the stage they live on) directs the Nutlight house style through
 the other skills' steps. `evals/` tests all seven. `docs/design.md` says how it works and why, `docs/history.md`
-how it got there, with the evidence: search them for the topic before changing a behavior, since most choices
-answer something that once went wrong. `docs/research/` holds dated research snapshots, not current behavior:
+how it got there, with the evidence: before changing a behavior, search them for the topic and read the
+section it lands in (a heading, or a bold label and its paragraphs), since most choices answer something that
+once went wrong. `docs/research/` holds dated research snapshots, not current behavior:
 they aren't updated as it changes. `docs/prompts.md` keeps tested example prompts for people, each entry a record
 of its run; no skill reads it.
 
@@ -38,12 +39,15 @@ of its run; no skill reads it.
   reader").
 - A behavior change updates every place that states it: SKILL.md and its references, the AGENTS.md section
   `skills/code-video/scripts/init.ts` writes into projects, the README, the eval cases, `docs/design.md`
-  (edited in place) and `docs/history.md` (a dated entry with the evidence).
+  (edited in place: what it does and why, and what was turned down; the mechanics stay in the skills and
+  code) and `docs/history.md` (a short dated entry at the end: what prompted it, what changed and where that
+  now lives, the evidence that decided it, and what was left out or not run, as each applies). Review rounds,
+  test tallies and session narration go in the pull request, not the docs.
 - A release bumps `version` in both `plugin.json` and `.claude-plugin/plugin.json`.
 - A task eval takes an hour or more per case and tool, and anything that spends (ElevenLabs, image generation) waits
   for the user's yes; the evals mock both (`evals/README.md`).
 - Eval runs work inside `evals/results/`, below this file. The harness keeps this file and CLAUDE.md out of
   Claude Code's runs (`claudeMdExcludes` in `evals/harness/`); keep it that way.
 - `.vscode/settings.json` keeps VS Code from watching `evals/results/`: a Codex run's uv cache there set off
-  1,559 searches at once and left the machine no memory (`docs/history.md`, 2026-11-10); keep it that way.
+  1,559 searches at once and left the machine no memory (`docs/history.md`, 0.13.1); keep it that way.
 - In Git Bash on Windows, don't hand `/dev/null` to a native tool: bun wrote a file named `nul`.
