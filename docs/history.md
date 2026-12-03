@@ -7228,6 +7228,15 @@ said twice without spaces; a loanword said twice inside a run of loanwords, "com
 Codex's four. Of its notes, one taken: only a word in another script credited turns a line to words, so a Latin name
 of the text heard respaced ("Power Point" for "PowerPoint") can't hide a dropped word, as it did at a226d88. The
 550-word test that guarded the old recursion went with it.
+Fable would merge c1b4658 with nothing to hold or follow up (all 92 long lines said twice found with times, 527 of
+527 short ones). Codex, on c36c7fa, held for one: a word doubled beside a loanword still passed in six of its 3,026
+variants ("software पर पर" for "सॉफ़्टवेयर पर" sounds a little nearer the text with the copy than without). Judging a
+copy by how the whole stretch sounds kept meeting quirks like that, so the excuse is narrower: a run of copies is
+excused only where a word of the text is all of them joined, more than one fewer ("ha ha ha" for "हाहाहा"; "bye bye
+bye" for "बायबाय" is a repeat). Its two follow-ups taken: key() keeps a vowel sign after another one (the Latin test
+on a mark had dropped it, so "পারে" and "পা" were one key), and the "we’re" test uses the real English line, which
+the shortened one hadn't told apart from 62239e7. A laugh stretched past what the text writes ("hue hue hue hue" for
+"Huehue") is a repeat, as at c1b4658: the laugh rules went with the cut. The real results are unchanged.
 
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word

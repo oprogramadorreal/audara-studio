@@ -1022,7 +1022,8 @@ class DubTest(unittest.TestCase):
         self.assertLess(dub.similarity("हमने दो कंप्यूटर खरीदे हैं", "हमने computer खरीदे हैं"), 0.85)
         self.assertLess(dub.similarity("यह कंप्यूटर है", "यह computer computer है"), 0.85)
         # an English contraction is English, not a loanword; a false start isn't a word heard as two (codex)
-        self.assertLess(dub.similarity("we’re going to learn Pythagoras today", "we are going to learn today"), 0.85)
+        self.assertLess(dub.similarity("Since we’re on math, can I take Pythagoras too?",  # (a real English line)
+                                       "Since we are on math, can I take too?"), 0.85)
         self.assertLess(dub.similarity("मैं प्रोग्रामर हूं", "मैं pro programmer हूं"), 0.85)
         self.assertEqual(dub.similarity("यह कोडबेस है", "यह code base है"), 1.0)  # (three real Hindi takes)
         # a Latin name of the text heard respaced doesn't turn the line to words, where a dropped word shows (fable)
@@ -1041,6 +1042,9 @@ class DubTest(unittest.TestCase):
         self.assertEqual(rep("俺はプロンプトの技を極めた！", "俺はプロンプトの技を極めた！俺はプロンプトの技を極めた！", True),
                          ["俺はプロンプトの技を極めた"])
         self.assertEqual(rep("আমি এদের কম্পিউটার দেখি", "আমি এদের এদের computer দেখি"), ["এদের"])
+        self.assertEqual(rep("सॉफ़्टवेयर पर चलता है", "software पर पर चलता है"), ["पर"])
+        self.assertEqual(rep("यह कंप्यूटर साइंस है", "यह computer science science है"), ["science"])
+        self.assertEqual(rep("बायबाय", "bye bye bye"), ["bye"])
         for e, h in (("टिक टिक", "tick tick"), ("ओके ओके", "okay okay"), ("हाहाहा", "ha ha ha"), ("बायबाय", "bye bye"),
                      ("यह कंप्यूटर साइंस है", "यह computer science है")):
             self.assertEqual(rep(e, h), [], h)

@@ -467,10 +467,12 @@ def latin(w: str) -> bool:
 def key(w: str) -> str:
     """A word as a repeat is found by: norm(), but another script's vowel signs kept, since they tell its short words
     apart ("না" from "ন", "हां" from "ह")."""
-    out = ""
+    out, base = "", True  # (base: the letter the marks are on is Latin, or there is none)
     for c in unicodedata.normalize("NFKD", w.lower()):
         k = unicodedata.category(c)[0]
-        if k in "LN" or k == "M" and out and not latin(out[-1]):
+        if k in "LN":
+            out, base = out + c, latin(c)
+        elif k == "M" and not base:
             out += c
     return unicodedata.normalize("NFC", out)
 
@@ -578,17 +580,24 @@ def doubled(ek: list[str], ew: list[str], i1: int, i2: int, hk: list[str], hw: l
     """In a stretch heard otherwise than the text says it, words said twice in a row, up to three (with the words just
     beside it): "computer computer" for "कंप्यूटर", "हां, हां" for "हाँ", "VPN VPN server" for "VPN सर्वर". Not where the
     text says something twice itself ("tick tick" for "टिक टिक"), nor a word the text writes joined and the transcript
-    apart, the copy needed to sound like it ("ha ha ha" for "हाहाहा", "bye bye" for "बायबाय"): (where the copy starts in
-    hk, its words)."""
+    apart, the copies joined more like it than one ("ha ha ha" for "हाहाहा", "bye bye" for "बायबाय"; "software पर पर"
+    for "सॉफ़्टवेयर पर" is a repeat): (where the copy starts in hk, its words)."""
     for n in (1, 2, 3):
         if any(ek[x:x + n] == ek[x + n:x + 2 * n] for x in range(max(0, i1 - n), i2)):
             continue
+        skip = 0
         for a in range(max(0, j1 - n), j2):
-            if a + 2 * n <= len(hk) and a + 2 * n > j1 and hk[a:a + n] == hk[a + n:a + 2 * n]:
-                lo, hi = min(a, j1), max(a + 2 * n, j2)  # (the stretch with the words beside it the pair takes in)
-                text = "".join(ew[max(0, i1 - (j1 - lo)):i2 + (hi - j2)])
-                if alike(text, "".join(hw[lo:hi])) <= alike(text, "".join(hw[lo:a + n] + hw[a + 2 * n:hi])):
+            if a >= skip and a + 2 * n <= len(hk) and a + 2 * n > j1 and hk[a:a + n] == hk[a + n:a + 2 * n]:
+                r = 2  # (copies in a row)
+                while hk[a + r * n:a + (r + 1) * n] == hk[a:a + n]:
+                    r += 1
+                # (excused where a word of the text is all the copies joined, more than one fewer: "ha ha ha" for
+                # "हाहाहा"; "bye bye bye" for "बायबाय" is one too many)
+                copy = "".join(hw[a:a + n])
+                if not any(alike(w, copy * r) >= 0.75 and alike(w, copy * r) > alike(w, copy * (r - 1))
+                           for w in ew[max(0, i1 - 1):i2 + 1]):
                     return a + n, n
+                skip = a + r * n
     return None
 
 
