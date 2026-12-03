@@ -7090,6 +7090,18 @@ word best by its letters, vowels and all, the same with the copy and without ("�
 819ddab, would merge and found the same in "जी-20", "अपोलो-11" and "जीपीटी-4"), and the test of the digits refused on a
 line without loanwords pins the right take refused as on main.
 
+Fable would merge 14bef90 with nothing new; Codex held four more. "-₹ 500" (a space after the sign) and "US$-500" (the
+minus after a prefix) lost their minus: a minus apart carries its currency sign to the number after it, and a currency
+sign is set aside after the minus is read. "কোম্পানি কোম্পানি" beside "AI নেটিভ" for "AI-native" was missed, the doubled-word
+rule looking only at words in Latin letters: it looks at words in any script now, "Ha ha ha" being left to the
+joined-word and laugh rules, and a copy beside a stretch is weighed in any script. "add add addons" for "add add-ons"
+was missed, the extra "add" fused into the next word: a stretch heard as the words just before or after it joined to its
+own text says them twice. Doing that showed the keys drop Hindi vowel signs, so "ये है" joined matched the heard "यह":
+words joined are compared with their vowel signs. On the real transcripts the doubled-word rule in any script finds two
+repeats the old one missed, both in Korean whole takes ("아니, 아니." for "아니.", and "왜, 왜?" for "엥, 왜?", which may
+be the interjection misheard; either way a listen). Its follow-ups, taken: a spoken letter then digits by value ("B12" for
+"बी-12"), and a copy that starts the name beside it is part of it ("up वर्क" for "Upwork").
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the

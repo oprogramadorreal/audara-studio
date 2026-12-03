@@ -1292,6 +1292,19 @@ class DubTest(unittest.TestCase):
         self.assertEqual(dub.similarity("यूएसबी-3 पोर्ट चुनें", "USB-3 port चुनें"), 1.0)
         self.assertEqual(rep("यह Roll back backup 2 है", "यह Roll back back बैक अप टू है"), ["back"])
         self.assertEqual(rep("यह Roll back backup 2 है", "यह Roll back बैक अप टू है"), [])
+        # (codex) a minus with a currency sign apart, or after a prefix; a doubled word in any script beside a stretch
+        # heard otherwise; the words before a stretch said again fused into it; a letter then digits by value; a copy
+        # that starts the name beside it
+        self.assertLess(dub.similarity("बैलेंस -₹" + chr(0xA0) + "500 है", "balance ₹" + chr(0xA0) + "500 है"), 0.85)
+        self.assertLess(dub.similarity("बैलेंस US$-500 है", "balance US$500 है"), 0.85)
+        self.assertEqual(dub.similarity("बैलेंस US$-500 है", "balance US$-500 है"), 1.0)
+        self.assertEqual(rep("এটা AI-native কোম্পানি তৈরি করে", "এটা AI নেটিভ কোম্পানি কোম্পানি তৈরি করে"), ["কোম্পানি"])
+        self.assertEqual(rep("You can add add-ons from the settings menu", "You can add add addons from the settings menu"),
+                         ["add"])
+        self.assertEqual(rep("You can add add-ons from the settings menu", "You can add addons from the settings menu"), [])
+        self.assertEqual(dub.similarity("बी-12 टैबलेट लें", "B12 tablet लें"), 1.0)
+        self.assertEqual(rep("यह Look up Upwork है", "यह Look up up वर्क है"), [])
+        self.assertEqual(rep("मुझे लगता है ये है सही", "मुझे लगता है यह है सही"), [])  # (joined with their vowel signs)
         self.assertEqual(rep("यह Bel Air Airport Terminal 2 है", "यह Bel Air air air पोर्ट टर्मि नल टू है"), ["air"])
         self.assertEqual(rep("Huehue", "hue hue hue hue"), [])
         # (codex) the numbers as the words read them: a range, a minus apart, a percent; the Arabic thousands mark aside;
