@@ -509,8 +509,8 @@ def sound(x: str) -> tuple[str, str, tuple[str, ...], tuple[str, ...]]:
     a = letters(y)
     # (a number with its marks: "1.5" isn't "1/5", ".5" isn't "5", "-12" isn't "12", though "GPT-4" is "GPT4")
     # (a decimal comma a point, "1,5" is "1.5"; a comma before three digits may be thousands, so it stays)
-    nums = tuple(re.sub(r",(?!\d{3}(?!\d))", ".", n)
-                 for n in re.findall(r"(?:(?<![0-9A-Za-z])-)?(?:(?<![0-9])\.)?\d+(?:[.,/:x-]\d+)*", y))
+    nums = tuple(re.sub(r",(?!\d{3}(?!\d))", ".", n.lower())
+                 for n in re.findall(r"(?:(?<![0-9A-Za-z])-)?(?:(?<![0-9])\.)?\d+(?:[.,/:xX-]\d+)*", y))
     return a, re.sub(r"[aeiou]", "", a), nums, tuple(re.findall(r"[#+%]", y))  # (a range's dash, a product's x: "3–5" isn't "3x5")
 
 
@@ -802,6 +802,7 @@ def spoken(s: str) -> str:
     minus or leading point ("−12" isn't "12", ".5" isn't "5", "−.5" isn't ".5"); a mark nobody says
     left out ("GitHub™")."""
     s = unicodedata.normalize("NFKD", FRACTION.sub(r"+\1", s.translate(SILENT)).replace("♯", "#").replace("−", "-").lower())
+    s = "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in s)  # (a digit by its value: "२" is "2")
     s = s.replace("⁄", "/").replace("٫", ".").replace("٬", ",").replace("٪", "%").replace("×", "x")  # ("½", "1/2"; "3×5" "3x5")
     return "".join(c for i, c in enumerate(s) if unicodedata.category(c)[0] in "LN" or c in "#+♭%÷" or (
         c in ".,/:–" and s[i - 1:i].isdigit() and s[i + 1:i + 2].isdigit()) or (
@@ -844,9 +845,9 @@ def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
         elif op == "replace" and all(latin(w) for w in hw[j1:j2]) and not all(latin(w) for w in ew[i1:i2]):
             k_, m_ = loanwords(er[i1:i2], hr[j1:j2])
             got += k_
-            # (more credited than the stretch has words in Latin letters: one in another script at least; "Power
+            # (more credited than its words in Latin letters alone would be: one in another script at least; "Power
             # Point" for "PowerPoint" alone isn't a loanword, and mustn't turn the line to words)
-            loaned += k_ > sum(latin(w) for w in ew[i1:i2])
+            loaned += k_ > loanwords([w for w in er[i1:i2] if latin(spoken(w))], hr[j1:j2])[0]
             # (heard words a written word took, "web page" for "वेबपेज", aren't words added)
             extra += max(0, ((j2 - j1) - m_) - ((i2 - i1) - k_))
             continue
@@ -952,18 +953,31 @@ def repeats(expected: list[tuple[int, str]], heard: list[tuple[str, float | None
     twice = lambda ek, hk, ew: not unspaced and not all(map(latin, ek)) and doubled(ek, hk, latin, ew)
 
     def edge(ek: list[str], ew: list[str], hk: list[str], hw: list[str], i1: int, i2: int, j1: int, j2: int):
-        """In a stretch heard otherwise, its first or last words in Latin letters said again right beside it, which its
-        text doesn't need ("VPN VPN server" for "VPN सर्वर"; "VPN VPN" for "VPN वीपीएन" needs both): (where, how many)."""
-        if unspaced or all(map(latin, ek[i1:i2])):
+        """In a stretch heard otherwise, its words said twice with other spacing ("RPGMaker RPGMaker" for "RPG Maker"),
+        or its first or last words in Latin letters said again right beside it, which its text doesn't need ("VPN VPN
+        server" for "VPN सर्वर", "AI AI নেটিভ" for "AI-native"; "VPN VPN" for "VPN वीपीएन" needs both): (where, how many)."""
+        if unspaced:
+            return None
+        text, acc = "".join(ek[i1:i2]), ""
+        for j in range(j1, j2):  # (the heard words, joined, the text's joined twice or more)
+            acc += hk[j]
+            if len(text) >= 2 and acc == text and j + 1 < j2 and "".join(hk[j + 1:j2]) == text * (len("".join(hk[j1:j2])) // len(text) - 1):
+                return j + 1, j2 - j - 1
+        if all(map(latin, ek[i1:i2])) and all(map(latin, hk[j1:j2])):
             return None
         for n in range(1, min(20, j2 - j1) + 1):
             for a, b in ((j1, j1 - n), (j2 - n, j2)):
                 if b >= 0 and [spoken(w) for w in hw[a:a + n]] == [spoken(w) for w in hw[b:b + n]] and all(
                         map(latin, hk[a:a + n])):
                     # (not needed: the stretch's text credited as well without it, and with as many heard words taken,
-                    # "air port" for "एयरपोर्ट" after "Bel Air" takes both)
+                    # "air port" for "एयरपोर्ट" after "Bel Air" takes both; where the text is in Latin letters, the copy
+                    # sounds like none of its words)
                     rest = hw[j1 + n:j2] if a == j1 else hw[j1:j2 - n]
-                    if loanwords(ew[i1:i2], rest) >= loanwords(ew[i1:i2], hw[j1:j2]):
+                    copy = "".join(hw[a:a + n])
+                    if all(map(latin, ek[i1:i2])):
+                        if not any(spoken(w) == spoken(copy) or alike(copy, w) >= 0.75 for w in ew[i1:i2]):
+                            return max(a, b), n
+                    elif loanwords(ew[i1:i2], rest) >= loanwords(ew[i1:i2], hw[j1:j2]):
                         return max(a, b), n
         return None
     found = []

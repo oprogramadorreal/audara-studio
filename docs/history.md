@@ -7027,6 +7027,17 @@ leaving % out of the marks that must be heard fits the rule that a short word dr
 short loanwords the text says twice ("app app", "watch watch", "wall wall", "match match") read as repeats, the
 short-loanword gap already recorded.
 
+Codex, at 408e36d, found the Russian line fixed and held one blocker on likelihood: a name repeated with the spacing or
+script this transcriber really used passed with no repeat found. "RPGMaker RPGMaker" for "RPG Maker" (the text in
+Latin letters, so not looked at), and "AI AI নেটিভ" for "AI-native" (the copy beside a stretch whose text is in Latin
+letters). Both taken: a stretch whose heard words, joined, are its text's words joined twice or more is a repeat, and
+the words beside any stretch are looked at, a copy needed only if it sounds like one of the stretch's words when its
+text is in Latin letters. Its follow-ups, taken: a digit of any script is compared by its value ("2" for "२"), and a
+capital X between digits is a product's x. Fable would merge 714d734 and found the rule for turning a line to words
+counted the words in Latin letters a stretch has rather than those credited, so an uncredited one ("Okay" for "OK")
+beside a credited loanword sent a right line back to characters: a stretch turns the line to words when it credits
+more than its words in Latin letters alone would.
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the

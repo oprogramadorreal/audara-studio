@@ -1258,6 +1258,18 @@ class DubTest(unittest.TestCase):
                                        "В Power Point по умолчанию уже включено"), 0.85)
         self.assertLess(dub.similarity("احصل على ٥٪ كاشباك", "احصل على ٥ cashback"), 0.85)
         self.assertEqual(rep("हाहाहाहा", "ha ha ha ha"), [])
+        # (codex) a name heard twice with other spacing; a copy beside a stretch whose text is in Latin letters; a digit
+        # of any script by its value; a capital X between digits
+        self.assertEqual(rep("আমি RPG Maker দিয়ে গেম বানাই", "আমি RPGMaker RPGMaker দিয়ে গেম বানাই"), ["RPGMaker"])
+        self.assertEqual(rep("আমি RPG Maker দিয়ে গেম বানাই", "আমি RPGMaker দিয়ে গেম বানাই"), [])
+        self.assertEqual(rep("এটা AI-native টুল", "এটা AI AI নেটিভ টুল"), ["AI"])
+        self.assertEqual(rep("এটা AI-native টুল", "এটা AI নেটিভ টুল"), [])
+        self.assertEqual(dub.similarity("२ मिनट रुकें", "2 minute रुकें"), 1.0)
+        self.assertEqual(dub.similarity("3×5मिलीमीटर", "3X5millimeter"), 1.0)
+        # (fable) words decide where a stretch credits more than its words in Latin letters alone would, so an
+        # uncredited one beside a loanword doesn't turn the line back to characters
+        tail = " और यह बहुत अच्छा है जो सब लोग पसंद करते हैं"
+        self.assertGreaterEqual(dub.similarity("यह OK मॉडल है" + tail, "यह Okay model है" + tail), 0.85)
         self.assertLess(dub.similarity("3–5 मिनट रुकें", "35 minute रुकें"), 0.85)
         # a run where every word sounds like every other: found a few rows at a time, not all held at once (codex)
         self.assertEqual(dub.loanwords(["кетаб"] * 400, ["ketab"] * 400), (400, 400))
