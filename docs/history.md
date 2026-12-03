@@ -6893,6 +6893,14 @@ part in Latin letters is heard as it is, at the start or end of the word, the re
 (Gujarati, Hebrew) lost the names they had: they are compared in Latin letters with all of them, as before. The
 follow-up, taken too: an invisible mark on the heard side is set aside like one on the written side.
 
+Fable, looking at the commit before, held it on two regressions from 592b74f. A word the text has in Latin letters,
+heard with other spacing ("Chat GPT" for "ChatGPT", "WiFi" for "Wi-Fi", "GPT4" for "GPT-4"), was refused: the part in
+Latin letters, heard as it is, now spans the heard words joined, and a number beside it is heard as it is too ("GPT5"
+isn't "GPT-4"). And a slash had to be on both sides, though nobody says it and a transcript adds or drops one freely
+("TCP/IP" for "टीसीपी आईपी"): only # and + must be. Its follow-up, recorded: a symbol written on one side and said as a
+word on the other ("सी शार्प" heard "C#", "सी प्लस प्लस" heard "C++", "गूगल प्लस" heard "Google+") is never credited,
+as before this change.
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the

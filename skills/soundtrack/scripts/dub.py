@@ -491,11 +491,11 @@ SILENT = str.maketrans("", "", "™®©℠")  # (marks a transcript may write th
 @functools.lru_cache(maxsize=65536)
 def sound(x: str) -> tuple[str, str, tuple[str, ...], tuple[str, ...]]:
     """A word as alike() hears it: its letters once in Latin letters (anyascii), their consonants, its numbers, the
-    symbols said with it (#, +, /). A mark nobody says is left out; a symbol that is said stays ("2×2" is "2x2", "㎏" is
-    "kg")."""
+    symbols said with it (#, +; a slash rarely is, and a transcript adds or drops one: "TCP/IP"). A mark nobody says is
+    left out; a symbol that is said stays ("2×2" is "2x2", "㎏" is "kg")."""
     y = anyascii(x.translate(SILENT))
     a = letters(y)
-    return a, re.sub(r"[aeiou]", "", a), tuple(re.findall(r"\d+", y)), tuple(re.findall(r"[#+/]", y))
+    return a, re.sub(r"[aeiou]", "", a), tuple(re.findall(r"\d+", y)), tuple(re.findall(r"[#+]", y))
 
 
 @functools.lru_cache(maxsize=65536)
@@ -627,8 +627,8 @@ def literal(ws: list[str], h: str) -> bool:
     """Whether a heard word is these written words, where some are already in Latin letters: those as they are, at its
     start or end, and the rest sounding like what's left ("GitHub" for "Git हब", "PowerPoint" for "Power पॉइंट"; "iPod"
     isn't "आई Pad")."""
-    x, ws = spoken(h), list(ws)  # (with the symbols said: "C++" isn't "C")
-    lat = lambda w: latin(norm(w)) and not norm(w).isdigit()
+    x, ws = spoken(h), list(ws)  # (with the symbols said: "C++" isn't "C"; a number beside them as it is, "GPT4")
+    lat = lambda w: latin(norm(w))
     while ws and lat(ws[0]):
         if not x.startswith(spoken(ws[0])):
             return False

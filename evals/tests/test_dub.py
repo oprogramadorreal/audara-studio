@@ -1125,6 +1125,13 @@ class DubTest(unittest.TestCase):
         self.assertEqual(dub.similarity("आई Pad खोलें", "iPad खोलें"), 1.0)
         self.assertLess(dub.similarity("आई Pad खोलें", "iPod खोलें"), 0.85)
         self.assertEqual(dub.similarity("اضغط سي", "اضغط " + chr(0x200E) + "C"), 1.0)
+        # (fable, as regressions) a word in Latin letters heard with other spacing, a number beside it as it is; a slash
+        # isn't said
+        self.assertEqual(dub.similarity("यह ChatGPT मॉडल है", "यह Chat GPT model है"), 1.0)
+        self.assertEqual(dub.similarity("Wi-Fi नेटवर्क धीमा है", "WiFi network धीमा है"), 1.0)
+        self.assertEqual(dub.similarity("GPT-4 मॉडल नया है", "GPT4 model नया है"), 1.0)
+        self.assertLess(dub.similarity("GPT-4 मॉडल नया है", "GPT5 model नया है"), 0.85)
+        self.assertEqual(dub.similarity("यह टीसीपी आईपी है", "यह TCP/IP है"), 1.0)
         # a run where every word sounds like every other: found a few rows at a time, not all held at once (codex)
         self.assertEqual(dub.loanwords(["кетаб"] * 400, ["ketab"] * 400), (400, 400))
         # a whole passage of loanwords heard in Latin letters: no stack to run out of (codex: 550 words raised)
