@@ -7222,6 +7222,12 @@ Chinese line said twice passed (123 of 123 replays): the window around a run hea
 false start was credited as a word heard as two ("pro- programmer"): two heard words count only where joined they
 sound more like the text's word than either alone ("code base" for "कोडबेस" still does). The real results are
 unchanged.
+Fable would merge 62239e7: on its runs no real result lost against 9f121b2, none below main, 60 voice tests passing,
+210 of 212 real loanword runs credited, 12,000 fuzzed lines without an error. Its two one-line fixes (a long line
+said twice without spaces; a loanword said twice inside a run of loanwords, "computer science science") were among
+Codex's four. Of its notes, one taken: only a word in another script credited turns a line to words, so a Latin name
+of the text heard respaced ("Power Point" for "PowerPoint") can't hide a dropped word, as it did at a226d88. The
+550-word test that guarded the old recursion went with it.
 
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word

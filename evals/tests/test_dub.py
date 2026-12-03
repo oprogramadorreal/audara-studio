@@ -1025,9 +1025,8 @@ class DubTest(unittest.TestCase):
         self.assertLess(dub.similarity("we’re going to learn Pythagoras today", "we are going to learn today"), 0.85)
         self.assertLess(dub.similarity("मैं प्रोग्रामर हूं", "मैं pro programmer हूं"), 0.85)
         self.assertEqual(dub.similarity("यह कोडबेस है", "यह code base है"), 1.0)  # (three real Hindi takes)
-        # a whole passage of loanwords heard in Latin letters: no stack to run out of (codex: 550 words raised)
-        self.assertEqual(dub.similarity(" ".join(["कंप्यूटर", "सॉफ्टवेयर", "गेम", "लेवल", "वीडियो"] * 110),
-                                        " ".join(["computer", "software", "game", "level", "video"] * 110)), 1.0)
+        # a Latin name of the text heard respaced doesn't turn the line to words, where a dropped word shows (fable)
+        self.assertLess(dub.similarity("в PowerPoint презентацию", "в Power Point"), 0.85)
         # words said twice where the text isn't in Latin letters, or told apart by a vowel sign: "computer computer"
         # for "कंप्यूटर", "हां, हां" and "না, না" (real Hindi and Bengali takes), a stutter (a real Vietnamese take);
         # not a word the text says twice, nor a laugh or a word the text writes joined and the transcript apart

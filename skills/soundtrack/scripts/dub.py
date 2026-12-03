@@ -527,8 +527,8 @@ def credited(ew: list[str], hw: list[str]) -> tuple[int, int]:
     another script by a word or two that sound like it ("कंप्यूटर" as "computer"; "वेबपेज" as "web page", joined more
     like it than either, so "pro- programmer" isn't one), a word in
     Latin letters only as itself ("vibe" isn't "wife"), a number in digits never (nothing here reads "बारह" as 12).
-    (how many, the heard words they take)"""
-    got = took = j = 0
+    (how many, those in another script, the heard words they take)"""
+    got = other = took = j = 0
     for w in ew:
         for at in range(j, min(j + 2, len(hw))):  # (a heard word the text doesn't have may come first)
             said_ = lambda m: "".join(hw[at:at + m])
@@ -536,9 +536,9 @@ def credited(ew: list[str], hw: list[str]) -> tuple[int, int]:
                       and (norm(w) == norm(said_(m)) if latin(w) else alike(w, said_(m)) >= 0.75 and (
                           m == 1 or alike(w, said_(2)) > max(alike(w, hw[at]), alike(w, hw[at + 1]))))), 0)
             if m:
-                got, took, j = got + 1, took + m, at + m
+                got, other, took, j = got + 1, other + (not latin(w)), took + m, at + m
                 break
-    return got, took
+    return got, other, took
 
 
 def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
@@ -551,12 +551,12 @@ def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
     (ek, ew), (hk, hw) = [list(zip(*pieces(s, False))) or ((), ()) for s in (expected, heard)]
     got = extra = credit = 0
     for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, ek, hk, autojunk=False).get_opcodes():
-        c, took = 0, 0
+        c = took = 0
         if op == "equal":
             got += i2 - i1
         elif op == "replace" and not all(map(latin, ew[i1:i2])):
-            c, took = credited(list(ew[i1:i2]), list(hw[j1:j2]))
-            got, credit = got + c, credit + c
+            c, o, took = credited(list(ew[i1:i2]), list(hw[j1:j2]))
+            got, credit = got + c, credit + o  # (only a word in another script turns the line to words: fable)
         extra += max(0, (j2 - j1) - (i2 - i1) - (took - c))  # (a word heard as two isn't one added)
     return max(chars, got / (len(ek) + extra)) if credit else chars
 
