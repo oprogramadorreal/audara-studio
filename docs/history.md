@@ -7070,6 +7070,17 @@ the Arabic thousands mark, never a point, is set aside ("1250" for "١٬٢٥٠")
 with the copy and without it each on its own ("Open Open एआई विंडो" for "Open OpenAI window" isn't a repeat). Fable
 would merge b2293a5 with nothing new.
 
+Codex, at 1f8b76f, held two more wrong takes, and the first showed where the churn came from: reading digits by value in
+the comparison by characters, added rounds ago for a right take refused ("123456" for "١٢٣٤٥٦" on a line without
+loanwords), needed a check that every number matched, and each round that check missed a mark (here a minus after a
+parenthesis, "1.5" for "(-١٫٥)"). Main refuses that right take too, so the feature is gone: the comparison by
+characters is main's again, and the right take is recorded as a follow-up; digits are still read by value among words,
+where loanword lines are scored ("2 minute" for "२ मिनट"). With it go Codex's follow-ups on that check (thousands
+groups, phone numbers, "7-3" for "٧+٣") and Fable's ("10,000" for "١٠٬٠٠٠"), all back to main's score. Among words,
+a hyphen now joins words only after a letter or digit, so "(-1.5)" and "x=-12" keep their minus. The second: "Park"
+said twice before "पार्कवे" was excused, the copy alone standing for "Parkway": with the copy, the span takes at least
+one heard word beside it.
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the

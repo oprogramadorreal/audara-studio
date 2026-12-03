@@ -816,13 +816,11 @@ def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
     transcribers write an English loanword in Hindi or Bengali ("कंप्यूटर" heard as "computer", not as "banana"). A
     number in digits isn't credited: nothing here reads "बारह" as 12, so "90" for it would pass."""
     # (by characters as on main, so "1,5" for "1.5" or "10000" for "10,000" costs nothing; by words, what is said)
-    # (and digits by their value where every number is the same on both sides: "123456" for "١٢٣٤٥٦" passes, "1234556"
-    # doesn't, a code with a digit said twice; numbers that differ are compared as written, as on main)
     def raw(x: str) -> list[str]:  # (the words as written, beside their keys; "C ++" is "C++", "− 12" "−12")
         out: list[str] = []
         sign = ""
         x = re.sub(r"(?<=\d)\s*[-‐‑–—]\s*(?=\d)", " ", x)  # (two numbers a dash joins, apart: "3–5" is "3 5", "35" isn't)
-        for w in re.sub(r"(?<=\S)-|-(?!\.?\d)", " ", x).split():  # (a hyphen joins words; on digits it's a minus)
+        for w in re.sub(r"(?<=\w)-|-(?!\.?\d)", " ", x).split():  # (a hyphen joins words; before digits, a minus: "(-1.5)")
             if w == "−":  # (a minus sign apart: "− 12"; a hyphen apart is a dash, "कमरा - 12")
                 sign = w
             elif norm(w):
@@ -832,13 +830,7 @@ def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
                 out[-1] += w
         return out
 
-    by_value = lambda x: "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in norm(x))
-    # (the numbers as the words read them, with sign, range, marks and percent: "12.5" isn't "١٫٢٥", "35" isn't "३-५",
-    # "10" isn't "− ١٠", "50" isn't "৫০%"; the Arabic thousands mark, never a point, aside: "1250" is "١٬٢٥٠")
-    numbers = lambda x: re.findall(r"-?\.?\d+(?:[.,/:–xX-]\d+)*%?", " ".join(spoken(w) for w in raw(x.replace("٬", ""))))
-    same = numbers(expected) == numbers(heard)
-    key = by_value if same else norm
-    chars = difflib.SequenceMatcher(None, key(expected), key(heard), autojunk=False).ratio() if norm(expected) else 0.0
+    chars = difflib.SequenceMatcher(None, norm(expected), norm(heard), autojunk=False).ratio() if norm(expected) else 0.0
     if unspaced:
         return chars
 
@@ -999,7 +991,7 @@ def repeats(expected: list[tuple[int, str]], heard: list[tuple[str, float | None
                         # "Airport", so a second "air" before it is too many)
                         parts = ["".join(rest[:m] if a == j1 else rest[len(rest) - m:]) for m in range(1, min(3, len(rest)) + 1)]
                         # (each with its own best span: "Open एआई" is "OpenAI" without "window")
-                        with_ = max(alike(w0, copy + x if a == j1 else x + copy) for x in [""] + parts)
+                        with_ = max(alike(w0, copy + x if a == j1 else x + copy) for x in parts)  # (not the copy alone)
                         without = max(alike(w0, x) for x in parts)
                     if not rest or with_ <= without:
                         return max(a, b), n

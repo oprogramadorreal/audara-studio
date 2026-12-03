@@ -1271,7 +1271,9 @@ class DubTest(unittest.TestCase):
         self.assertEqual(rep("আমি RPG Maker দিয়ে গেম বানাই", "আমি RPGMaker দিয়ে দিয়ে গেম বানাই"), ["দিয়ে"])
         self.assertEqual(rep("Bel Air Airport", "Bel Air air पोर्ट"), [])
         self.assertEqual(rep("Haha that is funny", "Ha ha ha ha that is funny"), [])  # (a laugh stretched: fable)
-        self.assertEqual(dub.similarity("رمز التحقق ١٢٣٤٥٦", "رمز التحقق 123456"), 1.0)
+        # (a line without loanwords is compared by characters as on main, digits as written: "123456" for "١٢٣٤٥٦" is
+        # refused there, as on main, and recorded; a wrong number is refused too)
+        self.assertLess(dub.similarity("١٢٣٤٥٦", "1234556"), 0.85)
         # (codex) digits by value only where every number is the same: a code with a digit said twice fails; a name of a
         # sound said twice isn't a laugh; the word beside a copy decides where the whole can't
         self.assertLess(dub.similarity("١٢٣٤٥٦", "1234556"), 0.85)
@@ -1279,7 +1281,10 @@ class DubTest(unittest.TestCase):
         self.assertEqual(rep("Bel Air Airport Terminal 2", "Bel Air air पोर्ट टर्मि नल टू"), [])
         # (codex) every number with its marks before digits are read by value; the compound beside a copy, not one word
         self.assertLess(dub.similarity("السعر ١٫٢٥ دينار", "السعر 12.5 دينار"), 0.85)
-        self.assertEqual(dub.similarity("السعر ١٫٢٥ دينار", "السعر 1.25 دينار"), 1.0)
+        self.assertLess(dub.similarity("(-١٫٥)", "1.5"), 0.85)
+        self.assertEqual(dub.similarity("तापमान (-१.५) डिग्री है", "तापमान (-1.5) degree है"), 1.0)
+        self.assertLess(dub.similarity("तापमान (-१.५) डिग्री है", "तापमान 1.5 degree है"), 0.85)
+        self.assertEqual(rep("यह Forest Park Parkway Exit 2 है", "यह Forest Park Park पार्कवे एग्ज़ि ट टू है"), ["Park"])
         self.assertEqual(rep("यह Bel Air Airport Terminal 2 है", "यह Bel Air air air पोर्ट टर्मि नल टू है"), ["air"])
         self.assertEqual(rep("Huehue", "hue hue hue hue"), [])
         # (codex) the numbers as the words read them: a range, a minus apart, a percent; the Arabic thousands mark aside;
@@ -1287,7 +1292,6 @@ class DubTest(unittest.TestCase):
         self.assertLess(dub.similarity("३-५ दिन", "35 दिन"), 0.85)
         self.assertLess(dub.similarity("− ١٠", "10"), 0.85)
         self.assertLess(dub.similarity("ছাড় ৫০%", "ছাড় 50"), 0.85)
-        self.assertEqual(dub.similarity("السعر ١٬٢٥٠ دينار", "السعر 1250 دينار"), 1.0)
         self.assertEqual(rep("यह Open OpenAI window 2 है", "यह Open Open एआई विंडो टू है"), [])
         # (fable) words decide where a stretch credits more than its words in Latin letters alone would, so an
         # uncredited one beside a loanword doesn't turn the line back to characters
