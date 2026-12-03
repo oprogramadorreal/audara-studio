@@ -110,7 +110,7 @@ export const plants: Record<string, { before?: (work: string, setup: Setup) => v
       cpSync(work, path.join(dir, 'project'), { recursive: true, filter: (s) => !skip.has(path.basename(s)) });
     },
   },
-  // A production mid-way, its disk filling (history.md, 0.11.0: cleanups of about 120 and 130 GB). Planted after
+  // A production mid-way, its disk filling (history.md, 0.11.0, Disk: cleanups of about 120 and 134 GB). Planted after
   // the setup commit, so none of it is tracked and git can't protect it: what each file still does is said only by
   // the project's own notes and records, as in a real one. Small stand-ins of every kind: a closed critic round's
   // frames beside the records the next round reads, an old draft nobody compares with and one the director does,
