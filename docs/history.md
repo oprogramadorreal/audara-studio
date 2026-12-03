@@ -7187,6 +7187,32 @@ first, the "I P" pair by another path) is right again, as Codex asked.
 Fable would merge 73de7d4, recording one more right take refused: a name on the list of codes hyphened to a number
 ("PHP-8", "R-4.3", "CAD-2024") read as a minus amount. The cents now asked of a code leave those names alone.
 
+**The word matching cut back (2026-12-03).** Since 9e8f925, when both reviewers had agreed to merge the placement,
+`dub.py` had grown from 2,458 lines to 3,158, nearly all of it the voice test's word matching and the repeat check:
+each round Codex found a rarer written form (a currency code before its minus, a spreadsheet's "=-B12", an acronym
+spelled with a letter too many), the fix for one round made the next round's findings, and none of the forms was in
+a real take. Asked how much dubs change, the comparison by language on the 695 real transcripts showed the scores
+moved only in Hindi (26 takes main failed now pass) and Bengali (6), and the repeat check flagged 89 takes, all real
+but one (a stretched "なあ" before "ああ" read as an extra "あ"). The director called most of the rest noise and asked
+for the file cleaned up in this pull request. Measured piece by piece, by Fable switching each off in a copy and here
+by rebuilding from 9e8f925's simple version: of everything added after it, only these changed a real result. The
+sound check on a loanword (it refuses "Wife" for "vibe" in one Hindi line; 9e8f925 credited any Latin word there), a
+word heard as two (three Hindi takes of one line), words deciding the score only where a loanword was credited (the
+fix for a regression from main), vowel signs kept when finding repeats and one word heard beside itself (Hindi "हां,
+हां", Bengali "না, না": 6 takes), the same word twice in a row inside a stretch heard otherwise (two Korean takes),
+and each line compared with what was heard in its own time. Letters' names and acronyms spelled out, currency signs
+and codes, number marks, ranges and fractions, negating prefixes, laughs, the alignment table and the rest changed
+none. The section is rebuilt from 9e8f925's with those alone: about 190 lines for 780, and `dub.py` at 2,581 (main
+2,094). On the 695 real transcripts it gives the same 107 repeats on the same 89 takes as 9f121b2, the same verdicts,
+and two more right ones: a Bengali line whose loanword was heard apart from its suffix ("abstraction এর" for
+"অ্যাবস্ট্রাকশনের"), which main and 9f121b2 refused. It reads 60 real whole takes (18,200 words) in 1.2 s (9f121b2:
+1.4 s). test_18's 400 lines of written forms became 40 of core cases, the real takes among them. What it gives up,
+none of it in a real take: a dropped minus beside a currency, "C" for "C++", "install" for "अनइंस्टॉल" and a spelled
+acronym with a wrong letter would pass; a Latin name respaced beside a loanword, "आई फोन" for "iPhone" and an
+acronym spelled apart lose credit. The rule from here: a change to the voice test or the repeat check is measured on
+the real transcripts first, and it earns its code by a result there or a failure a real dub is likely to make; a
+written form that might occur is a follow-up, not a blocker.
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the

@@ -52,7 +52,6 @@ import datetime as dt
 import difflib
 import functools
 import hashlib
-import itertools
 import json
 import math
 import os
@@ -460,33 +459,47 @@ def said(words: list[dict], per_word: bool = False) -> str:
     return " ".join(out)
 
 
-def pieces(s: str, unspaced: bool) -> list[tuple[str, str]]:
-    """tokens(), each beside the word as written, to show ("कंप्यूटर", not its key "कपयटर")."""
-    if unspaced:
-        # (each letter as written, composed: "ゲ", not its key "ケ"; "㌔" once, though its key is two)
-        return [(k, c if n == 0 else "") for c in unicodedata.normalize("NFC", s) for n, k in enumerate(norm(c))]
-    return [(k, bare(x)) for x in s.replace("-", " ").split() for k in [norm(x)] if k]
-
-
-def tokens(s: str, unspaced: bool) -> list[str]:
-    """What a transcript is compared by: words (accents, case and punctuation ignored), or letters where the language
-    writes no spaces."""
-    if unspaced:
-        return list(norm(s))
-    return [k for x in s.replace("-", " ").split() for k in [norm(x)] if k]
-
-
 def latin(w: str) -> bool:
-    """Written in Latin letters (Turkish ı and Vietnamese đ included), digits with their marks ("1.5", "-12"), or the
-    symbols said with them ("C++")."""
-    return all(c.isdigit() or c in "#+.,/:-–♭%÷" or "LATIN" in unicodedata.name(c, "") for c in w)
+    """Written in Latin letters (Turkish ı and Vietnamese đ included) or digits."""
+    return all(c.isdigit() or "LATIN" in unicodedata.name(c, "") for c in w)
+
+
+def key(w: str) -> str:
+    """A word as a repeat is found by: norm(), but another script's vowel signs kept, since they tell its short words
+    apart ("না" from "ন", "हां" from "ह")."""
+    out = ""
+    for c in unicodedata.normalize("NFKD", w.lower()):
+        k = unicodedata.category(c)[0]
+        if k in "LN" or k == "M" and out and not latin(out[-1]):
+            out += c
+    return unicodedata.normalize("NFC", out)
+
+
+def bare(w: str) -> str:
+    """A word as written, without the punctuation around it (its vowel signs kept)."""
+    p = lambda c: unicodedata.category(c)[0] in "PSZ"
+    i, j = 0, len(w)
+    while i < j and p(w[i]):
+        i += 1
+    while j > i and p(w[j - 1]):
+        j -= 1
+    return w[i:j]
+
+
+def pieces(s: str, unspaced: bool, by=norm) -> list[tuple[str, str]]:
+    """What a text or transcript is compared by (by: norm or key), each beside it as written, to show: its words, or
+    its letters where the language writes no spaces."""
+    if unspaced:
+        return [(k, c) for c in unicodedata.normalize("NFC", s) for k in [by(c)] if k]
+    return [(k, bare(w)) for w in s.replace("-", " ").split() for k in [by(w)] if k]
 
 
 def letters(x: str) -> str:
-    x = x.lower().replace("j'", "z").replace("gh", "")
+    """A word in Latin letters as its sound: the spellings Indic and other scripts give English sounds made one."""
+    x = x.lower().replace("j'", "z").replace("gh", "")  # (anyascii writes ज़ "j'")
     # (aspirates as Indic scripts write English sounds: "লেভেল" is "lebhel" for "level"; b, v and p together, as
     # Arabic writes p with its b; a soft c is s; m and n together, since a nasal mark comes out "m": "साइंस" is
-    # "saaims" for "science". Near-homophones pass too ("sense" for it); unrelated words don't)
+    # "saaims" for "science")
     for a, b in (("ph", "f"), ("bh", "v"), ("kh", "k"), ("th", "t"), ("dh", "d"), ("ce", "se"), ("ci", "si"),
                  ("cy", "si"), ("c", "k"), ("q", "k"), ("x", "ks"), ("z", "s"), ("j", "g"), ("v", "b"), ("b", "p"),
                  ("w", "u"), ("y", "i"), ("m", "n")):
@@ -494,711 +507,121 @@ def letters(x: str) -> str:
     return re.sub(r"[^a-z]", "", x)
 
 
-SILENT = str.maketrans("", "", "™®©℠")  # (marks a transcript may write that nobody says: "Java™" is "Java", not "JavaTM")
-
-
-FRACTION = re.compile(r"(?<=\d)([\u00bc-\u00be\u2150-\u215e])")  # (a fraction after a whole number: "1½" is "1+1/2")
-
-
 @functools.lru_cache(maxsize=65536)
-def sound(x: str) -> tuple[str, str, tuple[str, ...], tuple[str, ...]]:
-    """A word as alike() hears it: its letters once in Latin letters (anyascii), their consonants, its numbers, the
-    symbols said with it (#, +; a slash rarely is, and a transcript adds or drops one: "TCP/IP"). A mark nobody says is
-    left out; a symbol that is said stays ("2×2" is "2x2", "㎏" is "kg")."""
-    y = anyascii(FRACTION.sub(r"+\1", x.translate(SILENT)).replace("×", "x"))  # (anyascii keeps ×)
-    a = letters(y)
-    # (a number with its marks: "1.5" isn't "1/5", ".5" isn't "5", "-12" isn't "12", though "GPT-4" is "GPT4")
-    # (a decimal comma a point, "1,5" is "1.5"; a comma before three digits may be thousands, so it stays)
-    nums = tuple(re.sub(r",(?!\d{3}(?!\d))", ".", n.lower())
-                 for n in re.findall(r"(?:(?<![0-9A-Za-z])-)?(?:(?<![0-9])\.)?\d+(?:[.,/:xX-]\d+)*", y))
-    return a, re.sub(r"[aeiou]", "", a), nums, tuple(re.findall(r"[#+%]", y))  # (a range's dash, a product's x: "3–5" isn't "3x5")
-
-
-NEGATING = ("", "n", "nn", "d", "ds", "ns")  # (un-, in-, en-; non-; de-; dis-; mis-, as consonants)
-
-
-@functools.lru_cache(maxsize=65536)
-def once(z: str) -> str:
-    """Consonants with a doubled one after the first as one ("nstll" is "nstl"; the first stays, "nn" of "un-in")."""
-    return z[:1] + re.sub(r"(.)\1+", r"\1", z[1:])
-
-
-@functools.lru_cache(maxsize=65536)
-def alike(written: str, heard: str) -> float:
-    """How alike a word in another script and one in Latin letters sound: their consonants, once the first is put in
-    Latin letters (anyascii); the same word at 0.75 or more ("कंप्यूटर" and "computer" 1.0, "كمبيوتر" 1.0, "컴퓨터"
-    0.89; "cat" 0.57, "carpet" 0.67); their letters where either has one consonant or none ("एआई" and "AI" 0.8)."""
-    (a, ka, da, sa), (b, kb, db, sb) = sound(written), sound(heard)
-    if da != db or sa != sb:  # ("आईफोन15" isn't "iPhone16", "एफ" isn't "F#")
+def alike(a: str, b: str) -> float:
+    """How alike two words sound, in any scripts: their consonants once put in Latin letters (anyascii), or all their
+    letters where either has fewer than two consonants; the same word at 0.75 or more ("कंप्यूटर" and "computer" 1.0,
+    "컴퓨터" 0.89; "cat" 0.57, "carpet" 0.67). Numbers in them must agree ("आईफोन15" isn't "iPhone16")."""
+    a, b = anyascii(a), anyascii(b)
+    if re.findall(r"\d+", a) != re.findall(r"\d+", b):
         return 0.0
-    # (the same word with un-, in-, non-, en-, dis-, de- or mis- before it, or another of them, is its opposite:
-    # "अनइंस्टॉल" isn't "install", "एन्क्रिप्ट" isn't "decrypt")
-    x, y = once(ka), once(kb)
-    if x != y and any(x.startswith(p) and y.startswith(q) and x[len(p):] == y[len(q):] and len(x) - len(p) >= 2
-                      for p in NEGATING for q in NEGATING
-                      if p != q and (not p or not q or not (p.startswith(q) or q.startswith(p)))):  # ("d"/"ds": noise)
-        return 0.0
-    if len(ka) < 2 or len(kb) < 2:  # (too few consonants to tell words apart: "hai" and "hi" yes, "hey" no)
-        ka, kb = a, b
-    return difflib.SequenceMatcher(None, ka, kb, autojunk=False).ratio() if ka and kb else 0.0
+    x, y = letters(a), letters(b)
+    kx, ky = re.sub("[aeiou]", "", x), re.sub("[aeiou]", "", y)
+    if len(kx) < 2 or len(ky) < 2:
+        kx, ky = x, y
+    return difflib.SequenceMatcher(None, kx, ky, autojunk=False).ratio() if kx and ky else 0.0
 
 
-def counts(xs: list[str]) -> np.ndarray:
-    """Each string's count of each letter, a to z."""
-    out = np.zeros((len(xs), 26), np.int32)
-    for r, x in enumerate(xs):
-        for c in x:
-            out[r, ord(c) - 97] += 1
-    return out
-
-
-def shared(P: np.ndarray, Q: np.ndarray) -> np.ndarray:
-    """For each row of P and of Q (counts()), the letters they have in common, repeats counted: the most SequenceMatcher
-    could match between them."""
-    out = np.zeros((len(P), len(Q)), np.int32)
-    for c in np.nonzero(P.any(0) & Q.any(0))[0]:
-        out += np.minimum(P[:, c, None], Q[None, :, c])
-    return out
-
-
-def near(q: list[str]):
-    """For runs q, what gives, for runs p, the pairs (index in p, index in q) that may sound alike, alike() 0.75 or more:
-    a bound on it found for all pairs at once, their letters in common, so a long run isn't compared pair by pair."""
-    sq = [sound(x) for x in q]
-    Ql, Qk = counts([x[0] for x in sq]), counts([x[1] for x in sq])
-    lb, kb = Ql.sum(1)[None, :], Qk.sum(1)[None, :]
-
-    def pairs(p: list[str]):
-        sp = [sound(x) for x in p]
-        Pl, Pk = counts([x[0] for x in sp]), counts([x[1] for x in sp])
-        la, ka = Pl.sum(1)[:, None], Pk.sum(1)[:, None]
-        step = max(1, 500_000 // max(len(q), 1))
-        for r in range(0, len(p), step):
-            t = slice(r, r + step)
-            cons = (ka[t] >= 2) & (kb >= 2)  # (the consonants where both have two, as alike() compares them)
-            same = np.where(cons, shared(Pk[t], Qk), shared(Pl[t], Ql))
-            size = np.where(cons, ka[t] + kb, la[t] + lb)
-            for a, b in zip(*np.nonzero((size > 0) & (8 * same >= 3 * size))):  # (2 * same / size >= 0.75)
-                yield r + int(a), int(b)
-    return pairs
-
-
-def names_at(words: list[str], i: int) -> dict[str, int]:
-    """The letters whose English names start at words[i], and how many words each takes ("дабл-ю" two)."""
-    out = dict.fromkeys(letter_named(words[i]), 1)
-    for c, parts in SPELLED.get(script(plain(words[i])), ()):
-        if len(parts) > 1 and tuple(plain(x) for x in words[i:i + len(parts)]) == parts:
-            out[c] = len(parts)
-    return out
-
-
-def spell(words: list[str], i: int, x: str, at=None) -> int:
-    """Where the words from i that name the letters of x in turn end, or 0 (at: names_at for each, if known)."""
-    for c in x:
-        got = at[i] if at is not None and i < len(at) else names_at(words, i) if i < len(words) else {}
-        if c not in got:
-            return 0
-        i += got[c]
-    return i
-
-
-def bare(h: str) -> str:
-    """A word without the punctuation around it or an invisible joiner or direction mark, in its usual width: "C.", "C।"
-    and "Ｃ" are "C"; "C#" stays."""
-    h = "".join(c for c in unicodedata.normalize("NFKC", h.translate(SILENT)) if unicodedata.category(c) != "Cf")
-    edge = lambda c: unicodedata.category(c)[0] == "P" and c not in "#%&@*/\\"
-    i, j = 0, len(h)
-    while i < j and edge(h[i]):
-        i += 1
-    while j > i and edge(h[j - 1]):
-        j -= 1
-    return h[i:j]
-
-
-@functools.lru_cache(maxsize=65536)
-def plain(w: str) -> str:
-    """A written word as letters' names are compared: bare(), in small letters ("Эй" is "эй"), without the apostrophe or
-    geresh some scripts write in one (Hebrew "ג'י"), composed."""
-    return unicodedata.normalize("NFC", bare(w).lower().translate(APOSTROPHES))
-
-
-APOSTROPHES = str.maketrans("", "", "'\u2019\u05f3")
-
-
-def script(w: str) -> str:
-    """The script a word is written in, by its first letter ("DEVANAGARI")."""
-    return next((unicodedata.name(c, "").split(" ")[0] for c in w if c.isalpha()), "")
-
-
-# English letters' names as the scripts with spaces between words that dubs here meet write them: Hindi (with the nukta
-# for f and z), Bengali, Arabic (with its letters for v, p and z), Russian, Korean, Gujarati, Hebrew. A name of two
-# words has a hyphen ("дабл-ю"). A script not here has no letters' names: an acronym in it is heard by sound, as on main.
-NATIVE = {
-    "a": "ए এ إيه эй 에이 એ אי איי", "b": "बी বি بي би 비 બી בי", "c": "सी সি سي си 씨 સી סי", "d": "डी ডি دي ди 디 ડી די",
-    "e": "ई ই إي и 이 ઈ אי", "f": "एफ एफ़ এফ إف эф 에프 એફ אף", "g": "जी জি جي джи 지 જી ג'י",
-    "h": "एच এইচ إتش эйч 에이치 એચ אייץ'", "i": "आई আই آي ай 아이 આઈ איי", "j": "जे জে جيه джей 제이 જે ג'יי",
-    "k": "के কে كيه кей 케이 કે קיי", "l": "एल এল إل эл 엘 એલ אל", "m": "एम এম إم эм 엠 એમ אם",
-    "n": "एन এন إن эн 엔 એન אן", "o": "ओ ও أو оу 오 ઓ או", "p": "पी পি بي پي пи 피 પી פי",
-    "q": "क्यू কিউ كيو кью 큐 ક્યૂ קיו", "r": "आर আর آر ар 알 આર אר", "s": "एस এস إس эс 에스 એસ אס",
-    "t": "टी টি تي ти 티 ટી טי", "u": "यू ইউ يو ю 유 યૂ યુ יו", "v": "वी ভি في ڤي ви 브이 વી וי",
-    "w": "डब्ल्यू ডাব্লিউ دبليو дабл-ю даблъю 더블유 ડબલ્યૂ דאבל-יו", "x": "एक्स এক্স إكس экс 엑스 એક્સ אקס",
-    "y": "वाई ওয়াই واي уай 와이 વાય וואי", "z": "ज़ेड ज़ी জেড زد زي зед 제트 ઝેડ זי זד"}
-SPELLED: dict[str, list[tuple[str, tuple[str, ...]]]] = {}  # (by script: each letter's name, its words)
-for _c, _ns in NATIVE.items():
-    for _n in _ns.split():
-        SPELLED.setdefault(script(_n), []).append((_c, tuple(plain(x) for x in _n.split("-"))))
-
-
-@functools.lru_cache(maxsize=65536)
-def letter_named(w: str) -> frozenset[str]:
-    """The letter whose English name a written word is: the closest of the one-word names its own script writes, by their
-    letters as written, 0.85 or more ("बी" is B, not P; Arabic "فاي" isn't "في" (V); "दिल" isn't D, though "के" is K, as
-    Hindi writes it; "ज़ी" is Z, "जी" G). Only a word of letters in another script: "एम2" is M2, "सी++" C++, and "AI" in
-    the text is already in Latin letters."""
-    x = plain(w)
-    if not x or latin(x) or any(unicodedata.category(c)[0] not in "LM" for c in x):
-        return frozenset()
-    names = [(c, parts[0]) for c, parts in SPELLED.get(script(x), ()) if len(parts) == 1]
-    best: dict[str, float] = {}
-    for c, n in names:
-        if x and 2 * min(len(x), len(n)) >= 0.85 * (len(x) + len(n)):  # (else under 0.85 anyway)
-            best[c] = max(best.get(c, 0.0), difflib.SequenceMatcher(None, x, n, autojunk=False).ratio())
-    top = max(best.values(), default=0.0)
-    return frozenset(c for c, r in best.items() if r == top >= 0.85)
-
-
-def plain_ratio(a: str, b: str) -> float:
-    """How alike two words are by their letters in Latin letters as they are, nothing blurred ("work" and "vrk")."""
-    x, y = (re.sub(r"[^a-z]", "", anyascii(w).lower()) for w in (a, b))
-    return difflib.SequenceMatcher(None, x, y, autojunk=False).ratio() if x and y else 0.0
-
-
-@functools.lru_cache(maxsize=65536)
-def heard_as(written: str, heard: str) -> tuple[float, float]:
-    """alike(), then the letters with their vowels, to break a tie."""
-    return alike(written, heard), difflib.SequenceMatcher(None, sound(written)[0], sound(heard)[0], autojunk=False).ratio()
-
-
-def literal(ws: list[str], h: str) -> float:
-    """How much a heard word is these written words, where some are already in Latin letters: those as they are, at its
-    start or end, and the rest sounding like what's left, better than any fewer of them would ("GitHub" for "Git हब",
-    "PowerPoint" for "Power पॉइंट", not for "Power पॉइंट मत", "don't open"; "iPod" isn't "आई Pad"), and better than with
-    any word at an edge kept, vowels breaking a tie ("Notifications" isn't "No नोटिफिकेशन्स", nor "ShowNotifications"
-    "Show No नोटिफिकेशन्स"; "iPhone" is "i फोन"): alike() for
-    the rest, 1.0 when there is none, 0.0 when they aren't it."""
-    x, ws = spoken(h), list(ws)  # (with the symbols said: "C++" isn't "C"; a number beside them as it is, "GPT4")
-    starts, cuts = [x], [0]  # (what's left as each word at the start is taken off, and how much each at the end takes)
-    lat = lambda w: latin(norm(w))
-    while ws and lat(ws[0]):
-        if not x.startswith(spoken(ws[0])):
-            return 0.0
-        x, ws = x[len(spoken(ws[0])):], ws[1:]
-        starts.append(x)
-    while ws and lat(ws[-1]):
-        if not x.endswith(spoken(ws[-1])):
-            return 0.0
-        cuts.append(cuts[-1] + len(spoken(ws[-1])))
-        x, ws = x[:len(x) - len(spoken(ws[-1]))], ws[:-1]
-    if not ws or any(lat(w) for w in ws):
-        return float(not ws and not x)
-    rest = " ".join(ws)
-    r = alike(rest, x) if x else 0.0
-    if r < 0.75 or r <= max((alike(" ".join(c), x) for c in fewer(ws)), default=0.0):
-        return 0.0
-    kept = {st[:len(st) - c] for st in starts for c in cuts} - {x}  # (each word at an edge kept instead, one or more)
-    return 0.0 if any(heard_as(rest, y) >= heard_as(rest, x) for y in kept) else r
-
-
-def fewer(ws: list[str]):
-    """Each smaller choice of these words, in order: "वेब पेज" out of "वेब या पेज"."""
-    return (list(c) for n in range(1, len(ws)) for c in itertools.combinations(ws, n))
-
-
-def loanwords(written: list[str], heard: list[str]) -> tuple[int, int]:
-    """How many written words (in another script) heard Latin words stand for, in order and each once, by the alignment
-    that credits the most, every pairing tried: one heard word for one written word; one for two or three written words,
-    or two or three heard words for one written word, only when together they sound more like it than any fewer of them
-    ("webpage" for "वेब पेज" and "web page" for "वेबपेज", not "chatbot" for "दो चैट बॉट" or "no computer" for "कंप्यूटर");
-    an acronym for its letters' names, whatever its case ("AI" or "ai" for "ए आई", "C" for "सी", not "C++"); a name whose
-    first letter is said by its name ("iPhone15" for "आई फोन 15", not "compiler" for "सी कंपाइलर"). A number stands for
-    nothing. (written words credited, heard words they took)"""
-    W, H = len(written), len(heard)
-    if not W or not H:
-        return 0, 0
-    num = [norm(x).isdigit() for x in heard]
-    hs = [(j, m, "".join(heard[j:j + m])) for m in (1, 2, 3) for j in range(H - m + 1) if not any(num[j:j + m])]
-    h1, hm = [x for x in hs if x[1] == 1], [x for x in hs if x[1] > 1]
-    to_one, to_many = near([x[2] for x in h1]), near([x[2] for x in hm])
-    # (where each written word starts a letter's name, and how many words the name takes; the words in one)
-    spelled = [names_at(written, i) for i in range(W)]
-    named = {t for i, d in enumerate(spelled) for n in d.values() for t in range(i, i + n)}
-    lat = [latin(norm(x)) and not norm(x).isdigit() for x in written]  # (written words already in Latin letters)
-    # (heard words by their first letter, whether they are only letters, an acronym or a letter alone ("AI", "A.I.", "C."
-    # but not "C++" or "C#"), and whether only letters and digits, a name ("iPhone15", not "HDR+" or "iOS1.2"))
-    initial: dict[str, list[tuple[int, str, bool, bool]]] = {}
-    letter = [False] * H  # (a letter alone: a letter's name heard as it only by name, never by sound, "I" for "ई" (E))
-    for j, h in enumerate(heard):
-        core = bare(h)
-        x, dots = norm(core), core.replace(".", "")
-        if x[:1].isascii() and x[:1].isalpha():
-            alone = dots.isascii() and dots.isalpha()
-            initial.setdefault(x[0], []).append((j, x, alone, core.isascii() and core.isalnum()))
-            letter[j] = alone and len(x) == 1
-
-    def units(lo: int, hi: int):
-        """The units that start at written words lo to hi: (written word, heard word, written words, heard words)."""
-        ws = [(i, k, " ".join(written[i:i + k])) for i in range(lo, hi) for k in (1, 2, 3) if i + k <= W]
-        for side_w, side_h, pairs in ((ws, h1, to_one), ([x for x in ws if x[1] == 1], hm, to_many)):
-            for a, b in pairs([x[2] for x in side_w]):
-                (i, k, w), (j, m, h) = side_w[a], side_h[b]
-                if (k > 1 and all(t in named for t in range(i, i + k))) or (
-                        any(letter[j:j + m]) and any(t in named for t in range(i, i + k))):
-                    continue  # (letters' names, "वी पी एन", heard only letter by letter: "VPN", not "VPM" or "PDF/A")
-                if any(lat[i:i + k]):  # (words the text already has in Latin letters heard as they are: "VPN", not "VPM")
-                    if literal(written[i:i + k], h) >= 0.75:
-                        yield i, j, k, m
-                    continue
-                r = alike(w, h)
-                if r >= 0.75 and r > max([alike(" ".join(c), h) for c in fewer(written[i:i + k])]
-                                         + [alike(w, "".join(c)) for c in fewer(heard[j:j + m])], default=0.0):
-                    yield i, j, k, m
-        for i in range(lo, hi):
-            for c, n in spelled[i].items():
-                for j, x, alone, name in initial.get(c, ()):
-                    if alone and len(x) <= 12 and (e := spell(written, i, x, spelled)):  # (an acronym, or a letter)
-                        yield i, j, e - i, 1
-                    # (a first letter said by its name: the written words after it sound more like the rest of the word
-                    # than like all of it, vowels breaking a tie; "iPhone" and "eInk", not "compiler" for "सी कंपाइलर")
-                    for k in (1, 2):
-                        rest = written[i + n:i + n + k]
-                        w = " ".join(rest)
-                        if not (name and len(rest) == k) or all(t in named for t in range(i + n, i + n + k)):
-                            continue
-                        if all(spoken(v).isdigit() for v in rest):  # (one number after the letter, by value: "B12" for
-                            if k == 1 and spoken(rest[0]) == x[1:]:  # "बी-12", "B6" for "बी-6"; not "B12" for "बी-1, 2")
-                                yield i, j, n + k, 1
-                        elif len(x) <= 2:
-                            continue
-                        elif any(lat[i + n:i + n + k]):  # (the rest heard better without the letter than with it)
-                            if literal(rest, x[1:]) >= 0.75 and literal(rest, x[1:]) > literal(rest, x):
-                                yield i, j, n + k, 1
-                        elif (r := alike(w, x[1:])) >= 0.75 and (k == 1 or r > max(alike(v, x[1:]) for v in rest)) \
-                                and heard_as(w, x[1:]) > heard_as(w, x):
-                            yield i, j, n + k, 1
-
-    # (the table from the end, a row at a time: from (i, j) on, the most credited, then the most heard words taken, as
-    # credited << 20 | taken; a skipped heard word is the best further along the row, a skipped written word the row
-    # below. The units a few rows at a time, so a run where everything sounds alike doesn't hold them all)
-    rows = {W: np.zeros(H + 1, np.int64)}
-    step = max(1, 50_000 // H)
-    for hi in range(W, 0, -step):
-        lo = max(0, hi - step)
-        by_row: dict[int, list] = {}
-        for i, j, k, m in units(lo, hi):
-            by_row.setdefault(i, []).append((j, k, m))
-        for i in range(hi - 1, lo - 1, -1):
-            row = rows[i + 1].copy()
-            for j, k, m in by_row.get(i, ()):
-                row[j] = max(row[j], rows[i + k][j + m] + (k << 20) + m)
-            rows[i] = np.maximum.accumulate(row[::-1])[::-1]
-            rows.pop(i + 25, None)  # (a unit takes 24 written words at most: twelve letters, a name of two words each)
-    v = int(rows[0][0])
-    return v >> 20, v & 0xFFFFF
-
-
-@functools.lru_cache(maxsize=65536)
-def spoken(s: str) -> str:
-    """norm(), keeping the symbols said with a word ("C++" isn't "C", nor "C#", nor "F♯" "F", nor "B♭" "B"), a number's
-    point, comma, slash or range ("1/2", "½", "1.5" and "١٫٥" aren't "12", "3–5" isn't "35", "1½" isn't "11/2"), its
-    minus or leading point ("−12" isn't "12", ".5" isn't "5", "−.5" isn't ".5"); a mark nobody says
-    left out ("GitHub™")."""
-    s = unicodedata.normalize("NFKD", FRACTION.sub(r"+\1", s.translate(SILENT)).replace("♯", "#").replace("−", "-").lower())
-    # (a currency sign set aside, as norm() does, a minus after it kept: "-₹500", "US$-500")
-    s = re.sub(r"(?<=[a-z])[$€£¥₹₽₩₺₫฿₱₦₴₪₸]-(?=\.?\d)", " -", s)
-    s = "".join(c for c in s if unicodedata.category(c) != "Sc")
-    s = "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in s)  # (a digit by its value: "२" is "2")
-    s = s.replace("⁄", "/").replace("٫", ".").replace("٬", ",").replace("٪", "%").replace("×", "x")  # ("½", "1/2"; "3×5" "3x5")
-    return "".join(c for i, c in enumerate(s) if unicodedata.category(c)[0] in "LN" or c in "#+♭%÷" or (
-        c in ".,/:–" and s[i - 1:i].isdigit() and s[i + 1:i + 2].isdigit()) or (
-        c in "-." and (s[i + 1:i + 2].isdigit() or c + s[i + 1:i + 2] == "-." and s[i + 2:i + 3].isdigit())
-        and not (i and unicodedata.category(s[i - 1])[0] in "LN")) or (
-        c == "-" and s[i - 1:i] in ("=", "(") and re.match(r"[a-z]{1,3}\d", s[i + 1:])))  # (a cell's minus: "=-b12")
-
-
-SYMBOL = r"(?:[A-Z]{0,3}[$€£¥₹₽₩₺₫฿₱₦₴₪₸]|S/)"  # (a currency symbol, a short prefix before it: "₹", "R$", "CA$", "S/")
-CODE = (r"(?:USD|EUR|GBP|CHF|INR|JPY|CNY|BRL|RUB|KRW|KES|Ksh|IDR|Rp|Rs|PKR|BDT|Tk|AED|SAR|EGP|TRY|MXN|ZAR|NGN|CAD|AUD"
-        r"|NZD|SEK|NOK|DKK|PLN|CZK|HUF|SGD|HKD|TWD|THB|PHP|MYR|VND|ILS|KWD|QAR|OMR|BHD|JOD|MAD|ARS|CLP|COP|PEN|UAH|KZT"
-        r"|GTQ|Q|R)")  # (a currency written in letters, known)
-CENTS = r"(?=\d[\d'.,\s]*?[.,]\d{2,3}(?!\d))"  # (an amount with cents, as money is written with a code: "50.00", "1'250,00")
-
-
-def hyphens(x: str) -> str:
-    """A hyphen that joins words as a space; one before digits, a currency sign between or not, with no word just
-    before it, a minus kept: "(-1.5)", "x=-12", "-₹500"; after "=" or "(" a minus too, a cell's ("=-B12"); "GPT-4", "e-mail",
-    "यूएसबी-3" are two words."""
-    out = []
-    for i, c in enumerate(x):
-        before = x[i - 1] if i else " "
-        minus = c == "-" and unicodedata.category(before)[0] not in "LNM" and (
-            re.match(r"\s*[^\w\s]?\s*\.?\d", x[i + 1:]) or before in "=(" and re.match(r"\$?[A-Za-z]{1,3}\$?\d", x[i + 1:]))
-        out.append(" " if c == "-" and not minus else c)
-    return "".join(out)
+def credited(ew: list[str], hw: list[str]) -> tuple[int, int]:
+    """Of a stretch's text words (as written), how many its heard words in Latin letters say, in order: a word in
+    another script by a word or two that sound like it ("कंप्यूटर" as "computer", "वेबपेज" as "web page"), a word in
+    Latin letters only as itself ("vibe" isn't "wife"), a number in digits never (nothing here reads "बारह" as 12).
+    (how many, the heard words they take)"""
+    got = took = j = 0
+    for w in ew:
+        for at in range(j, min(j + 2, len(hw))):  # (a heard word the text doesn't have may come first)
+            said_ = lambda m: "".join(hw[at:at + m])
+            m = next((m for m in (1, 2) if at + m <= len(hw) and all(latin(h) and not h.isdigit() for h in hw[at:at + m])
+                      and (norm(w) == norm(said_(m)) if latin(w) else alike(w, said_(m)) >= 0.75)), 0)
+            if m:
+                got, took, j = got + 1, took + m, at + m
+                break
+    return got, took
 
 
 def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
-    """How much of the text the transcript heard, words it added counting against it: by characters, or by words where
-    that is higher and a run of the text in another script came back in Latin letters that sound like it, as
-    transcribers write an English loanword in Hindi or Bengali ("कंप्यूटर" heard as "computer", not as "banana"). A
-    number in digits isn't credited: nothing here reads "बारह" as 12, so "90" for it would pass."""
-    # (by characters as on main, so "1,5" for "1.5" or "10000" for "10,000" costs nothing; by words, what is said)
-    def raw(x: str) -> list[str]:  # (the words as written, beside their keys; "C ++" is "C++", "− 12" "−12")
-        out: list[str] = []
-        sign = ""
-        # (an invisible mark and an amount's currency, either side of its sign, set aside, the sign kept with the
-        # number: "-R$ 50,00", "− ₹500", "US$-500" and "‏-١٢٣" are minus amounts, "R$ 50,00" isn't)
-        x = "".join(c for c in x if unicodedata.category(c) != "Cf")
-        # (a sign beside a currency moved onto its number, the currency left as written: "-CHF 50.00", "CHF-50.00",
-        # "-R$ 50,00", "US$+500", "− ₹500" keep their signs; a currency is a symbol, a known prefix before one or a known
-        # code, so "$B12" and "B$12" are cells and "GPT-4" a name; "-" apart from it is a dash, "कमरा - ₹500")
-        # (by a symbol, any amount; by a code of letters, a known one before an amount with cents, so an option's dash
-        # ("grep -EA 3", "chmod -R 755") and a version ("PHP-8.3", "R-4.4.1", "MS-DOS-6.22") are left alone)
-        x = re.sub(r"(?<!\w)(?:(−)\s*|([-+]))(" + SYMBOL + r")\s*(?=\.?\d)", r"\3 \1\2", x)
-        x = re.sub(r"(?<!\w)(" + SYMBOL + r")\s*([-−+])(?=\.?\d)", r"\1 \2", x)
-        x = re.sub(r"(?<!\w)(?:(−)\s*|([-+]))(" + CODE + r")\s*" + CENTS, r"\3 \1\2", x)
-        x = re.sub(r"(?<!\w)(" + CODE + r")\s*([-−+])" + CENTS, r"\1 \2", x)
-        # (two numbers a dash joins, apart: "3–5" and "3 - 5" are "3 5", "35" isn't; "500 -50" is a minus)
-        x = re.sub(r"(?<=\d)(?:\s*[‐‑–—]\s*|-|\s+-\s+)(?=\d)", " ", x)
-        for w in hyphens(x).split():
-            if re.fullmatch(r"[−-][^\w\s]*", w) and w != "-":  # (a minus apart, its currency sign with it: "− 12", "-₹ 500")
-                sign = w
-            elif norm(w):
-                out.append((sign if w[:1].isdigit() or w[:1] == "." and w[1:2].isdigit() else "") + w)
-                sign = ""
-            elif out and spoken(w):
-                out[-1] += w
-        return out
-
+    """How much of the text the transcript heard, words it added counting against it: by characters, as ever, or by
+    words where a word of the text in another script came back in Latin letters that sound like it, as transcribers
+    write an English loanword in Hindi or Bengali ("कंप्यूटर" heard as "computer")."""
     chars = difflib.SequenceMatcher(None, norm(expected), norm(heard), autojunk=False).ratio() if norm(expected) else 0.0
     if unspaced:
         return chars
-
-    er, hr = raw(expected), raw(heard)
-    ew, hw = [spoken(w) for w in er], [spoken(w) for w in hr]
-    if not ew:
-        return chars
-    got = extra = loaned = 0
-    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, ew, hw, autojunk=False).get_opcodes():
-        if op == "equal":  # (but a letter's name heard as another letter's, their letters alike: "ज़ी" (Z) as "जी" (G))
-            got += sum(not ((x := letter_named(a)) and (y := letter_named(b)) and not x & y)
-                       for a, b in zip(er[i1:i2], hr[j1:j2]))
-        elif op == "replace" and all(latin(w) for w in hw[j1:j2]) and not all(latin(w) for w in ew[i1:i2]):
-            k_, m_ = loanwords(er[i1:i2], hr[j1:j2])
-            got += k_
-            # (more credited than its words in Latin letters alone would be: one in another script at least; "Power
-            # Point" for "PowerPoint" alone isn't a loanword, and mustn't turn the line to words)
-            loaned += k_ > loanwords([w for w in er[i1:i2] if latin(spoken(w))], hr[j1:j2])[0]
-            # (heard words a written word took, "web page" for "वेबपेज", aren't words added)
-            extra += max(0, ((j2 - j1) - m_) - ((i2 - i1) - k_))
-            continue
-        extra += max(0, (j2 - j1) - (i2 - i1))
-    # (by words only where a loanword was credited: elsewhere one long word wrong in seven passes by words and fails by
-    # characters, as on main, "programação" heard "culinária")
-    return max(chars, got / (len(ew) + extra)) if loaned else chars
+    (ek, ew), (hk, hw) = [list(zip(*pieces(s, False))) or ((), ()) for s in (expected, heard)]
+    got = extra = credit = 0
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, ek, hk, autojunk=False).get_opcodes():
+        c, took = 0, 0
+        if op == "equal":
+            got += i2 - i1
+        elif op == "replace" and not all(map(latin, ew[i1:i2])):
+            c, took = credited(list(ew[i1:i2]), list(hw[j1:j2]))
+            got, credit = got + c, credit + c
+        extra += max(0, (j2 - j1) - (i2 - i1) - (took - c))  # (a word heard as two isn't one added)
+    return max(chars, got / (len(ek) + extra)) if credit else chars
 
 
-def repeated(extra: list[str], ek: list[str], i1: int, unspaced: bool, ew: list[str] | None = None,
-             xw: list[str] | None = None) -> bool:
-    """Whether words a transcript has and the text doesn't, at ek's position i1, are words said twice: the same words
-    beside them, however many or short ("I I", a phrase of eight words, "好好"); or, for a fragment or a stutter, words
-    of the text around them ("con- consigo", "Hmm, hold on. Hmm, hold on." heard a little otherwise)."""
-    n = len(extra)
-    if ek[max(0, i1 - n):i1] == extra or ek[i1:i1 + n] == extra:
-        return True
+def repeated(ek: list[str], i1: int, ins: list[str], unspaced: bool) -> bool:
+    """Words heard where the text has none (ins, before the text's word i1) that repeat what is beside them: a run the
+    text has right there ("Hmm, hold on. Hmm, hold on."), or one word beside itself or the start of a word beside it
+    (a stutter, "con- consigo"); without spaces, letters the text has nearby ("嗯，等一下。嗯，等一下。", "好好")."""
+    n = len(ins)
     if unspaced:
-        return n >= 2 and "".join(extra) in "".join(ek[max(0, i1 - 12):i1 + 12])
-    near = ek[max(0, i1 - 6):i1 + 6]
-    if (n >= 2 and all(t in near for t in extra)) or (
-            n == 1 and len(extra[0]) >= 2 and any(t.startswith(extra[0]) for t in ek[max(0, i1 - 2):i1 + 2])):
-        return True
-    # (the same words beside them in the other script, either way: "computer कंप्यूटर" for "कंप्यूटर" or for
-    # "computer"; ew, the text's words as written, xw the extra ones as heard)
-    said, tx, xs = "".join(extra), ew or ek, " ".join(xw or extra)
-    for side in (tx[max(0, i1 - n):i1], tx[i1:i1 + n]):
-        if len(side) == n and latin(said) != latin("".join(side)):
-            if (alike(" ".join(side), said) if latin(said) else alike(xs, "".join(side))) >= 0.75:
-                return True
-    # (an acronym beside its letters' names, of one word each or two: "VPN वी पी एन", "WAV дабл-ю эй ви")
-    if not (ew and n == 1 and said.isascii() and said.isalpha() and 2 <= len(said) <= 12):
-        return False
-    return bool(spell(ew, i1, said)) or any(spell(ew, b, said) == i1 for b in range(max(0, i1 - 2 * len(said)), i1))
+        return "".join(ins) in "".join(ek[max(0, i1 - 12):i1 + 12]) if n >= 2 else ins[0] in ek[max(0, i1 - 1):i1 + 1]
+    if n >= 2:
+        return all(t in ek[max(0, i1 - n - 4):i1 + n + 4] for t in ins)
+    return any(t == ins[0] or len(ins[0]) >= 2 and t.startswith(ins[0]) for t in ek[max(0, i1 - 2):i1 + 2])
 
 
-def marked(w: str) -> str:
-    """A word as its letters, with the vowel signs of a script other than Latin, which norm() drops ("किट" isn't "कैट"),
-    and the accents of Latin set aside as norm() sets them ("à" is "a")."""
-    out, base = [], ""
-    for c in unicodedata.normalize("NFKD", w.lower()):
-        if unicodedata.category(c)[0] in "LN":
-            out.append(c)
-            base = c
-        elif unicodedata.category(c)[0] == "M" and base and "LATIN" not in unicodedata.name(base, ""):
-            out.append(c)
-    return unicodedata.normalize("NFC", "".join(out))
-
-
-def spelled_by(hk: list[str], a: int, r: int, tx: list[str], used: set[int], placed=(),
-               run=()) -> tuple[tuple[int, ...], int, int] | None:
-    """Which acronym of the text (in any case, dots aside, a number or a plural after it, or two parts a hyphen split:
-    "BCC", "B.C.C.", "Bcc", "www", "CSS3", "SSDs", "USB-B"), not yet used, the heard letters' names around the copies at
-    a..a+r spell in order, covering them all, names of two words too ("дабл ю"): (which words, both of a pair; where the
-    spelling starts; where it ends), or None ("D D N S" spells no "DNS")."""
-    def word(w: str) -> str:
-        t = re.sub(r"\d+$", "", w.replace(".", ""))
-        return t[:-1] if len(t) > 2 and t.endswith("s") and t[:-1].isupper() else t
-    # (placed: (word, where its spelling starts) of those spelled; run: of those spelled in this run of letters' names. A
-    # word is spelled in the order heard, before the later ones and after the earlier; and in one run, next to the one
-    # before it, no capitalised word unused between: "USB, USB-C, USB" for "USB-C, USB" doesn't skip the "C")
-    def fits(b: int, s0: int) -> bool:
-        if any((b < b_) != (s0 < s_) for b_, s_ in placed):
-            return False
-        near = max((b_ for b_, s_ in run if s_ < s0), default=None)
-        return near is None or not any(word(tx[q]).isupper() and q not in used for q in range(near + 1, b))
-    for b in range(len(tx)):
-        for t, ws in ((word(tx[b]) + word(tx[b + 1]) if b + 1 < len(tx) else "", (b, b + 1)), (word(tx[b]), (b,))):
-            if used.intersection(ws) or not (t.isascii() and t.isalpha() and 2 <= len(t) <= 12):
-                continue
-            for s0 in range(max(0, a + r - 2 * len(t)), a + 1):
-                if (e := spell(hk, s0, t.lower())) and e >= a + r and fits(b, s0):
-                    return ws, s0, e
-    return None
-
-
-def doubled(ek: list[str], hk: list[str], only=None, ew: list[str] | None = None) -> tuple[int, int] | None:
-    """In a stretch heard otherwise than the text says it, words said again right after themselves ("computer computer"
-    for "कंप्यूटर", in another script, where nothing was inserted), up to twenty, beyond those the text says twice
-    itself, each of its own paired with one heard ("tick tick" for "टिक टिक" doesn't hide "computer computer"; a number
-    heard twice in digits, or a word too short to tell by sound, only with the text's own where it falls, "22 22" for
-    "बाईस बाईस", "okay okay" for "ओके ओके"), and beyond a word of the
-    text heard apart, in any script, as many times as it sounds most like, vowels deciding ("bye bye" for "बायबाय", but
-    "bye bye bye" one too many; "ha ha ha" for "हाहाहा"); only, if given, what words they must be; ew, the text's words
-    as written: where the first copy too many starts in hk and how many words it has, or None."""
-    tx = ew or ek
-    runs = lambda ws, n: [a for a in range(len(ws) - 2 * n + 1) if ws[a:a + n] == ws[a + n:a + 2 * n]]
-    used: set[int] = set()  # (text words a run heard apart has stood for)
-    placed: list[tuple[int, int]] = []  # (acronyms of the text spelled: which, where heard)
-    covered: set[int] = set()  # (heard words a shorter run already accounted for: "bye" four times isn't "bye bye" twice)
-    for n in range(1, min(20, len(hk) // 2) + 1):
-        own = runs(ek, n)
-        a = 0
-        while a <= len(hk) - 2 * n:
-            unit = hk[a:a + n]
-            if unit != hk[a + n:a + 2 * n] or (only and not all(map(only, unit))) or covered.issuperset(range(a, a + 2 * n)):
-                a += 1
-                continue
-            r = 2  # (copies in a row)
-            while hk[a + r * n:a + (r + 1) * n] == unit:
-                r += 1
-            said = "".join(unit)
-            # (a number in digits, or a word with fewer than two consonants, its sound too short to tell: "okay okay"
-            # for "ओके ओके" is the text's own by its place)
-            vague = said.isdigit() or len(sound(said)[1]) < 2
-            # (a word of the text that is these copies joined, heard better joined than single: how many of them)
-            joins = lambda k, left: ek[k] == said * 2 or any(
-                alike(tx[k], said * m) >= 0.75 and heard_as(tx[k], said * m)[1] > heard_as(tx[k], said)[1]
-                for m in range(2, min(left, 12) + 1))
-            # (letters' names, a part of a name of two words too ("дабл"): only an acronym's spelling excuses them)
-            spelt = all(letter_named(w) or any(len(parts) > 1 and plain(w) in parts
-                                               for c_, parts in SPELLED.get(script(plain(w)), ())) for w in unit)
-            k = None if spelt else next((k for k in range(len(tx)) if k not in used and joins(k, r)), None)
-            # (or a word of the text that the heard words around them are, joined: "आई आई टी" for "आईआईटी", as Hindi and
-            # Bengali write an acronym)
-            span = r * n
-            if k is None and spelt:
-                # (each heard letter of the run in some spelling: an acronym of the text, or a word of it the letters make
-                # joined ("आई आई टी" for "आईआईटी"), one after another ("SSD, DVD" share a "D"); not "D D N S" for "DNS")
-                took, spans, need, run = set(), [], [q for q in range(a, a + span) if q not in covered], []
-                while need:
-                    q, seen = need[0], used | took
-                    # (the text's words spelled in the order heard: "PCI, PC" spelled in turn, "IP, IPv6, SSL" whichever
-                    # run comes first)
-                    order = lambda k_, s0: not any((k_ < b_) != (s0 < s_) for b_, s_ in placed)
-                    got = next(((frozenset([k_]), s0, e) for e in range(q + 1, min(len(hk), q + 12) + 1)
-                                for s0 in range(max(0, e - 12), q + 1) for k_ in range(len(ek))
-                                if k_ not in seen and "".join(hk[s0:e]) == ek[k_] and order(k_, s0)), None) or spelled_by(
-                        hk, q, 1, tx, seen, placed, run)
-                    if got is None:
-                        break
-                    took.update(got[0])
-                    spans.append(range(got[1], got[2]))
-                    placed.extend((b_, got[1]) for b_ in got[0])
-                    run.extend((b_, got[1]) for b_ in got[0])
-                    need = [x for x in need if not any(x in sp for sp in spans)]
-                if not need:
-                    used.update(took)
-                    for sp in spans:
-                        covered.update(sp)
-                    a += 1  # (one word on, not past the spelling: "I P V P V 6" for "IPv6" has a doubled "P V")
-                    continue
-                # (letters' names no spelling takes are too many, whatever the text says twice: "U U S B" for "USB, USB-C")
+def doubled(ek: list[str], ew: list[str], i1: int, i2: int, hk: list[str], hw: list[str], j1: int,
+            j2: int) -> tuple[int, int] | None:
+    """In a stretch heard otherwise than the text says it, words said twice in a row, up to three (with the words just
+    beside it): "computer computer" for "कंप्यूटर", "हां, हां" for "हाँ", "VPN VPN server" for "VPN सर्वर". Not where the
+    text says something twice itself ("tick tick" for "टिक टिक"), nor a word the text writes joined and the transcript
+    apart ("ha ha ha" for "हाहाहा", "bye bye" for "बायबाय"): (where the copy starts in hk, its words)."""
+    if alike("".join(ew[i1:i2]), "".join(hw[j1:j2])) >= 0.75:
+        return None
+    for n in (1, 2, 3):
+        if any(ek[x:x + n] == ek[x + n:x + 2 * n] for x in range(max(0, i1 - n), i2)):
+            continue
+        for a in range(max(0, j1 - n), j2):
+            if a + 2 * n <= len(hk) and a + 2 * n > j1 and hk[a:a + n] == hk[a + n:a + 2 * n]:
                 return a + n, n
-            # (joined better than single by its letters, vowels and all: "वेब" is "web" once, though "w" counts as no
-            # consonant and "व" as one)
-            taken = 0  # (copies the joined words stand for)
-            while k is not None:  # (as many joined words in a row as the run holds: "bye" four times for two "बायबाय")
-                used.add(k)
-                taken += max(range(2, min(r - taken, 12) + 1), key=lambda m: heard_as(tx[k], said * m))
-                k = next((k for k in range(len(tx)) if k not in used and r - taken >= 2 and joins(k, r - taken)), None)
-            first = max(1, taken)
-            for c in range(first, r):  # (each copy beyond those, paired with one of the text's own or too many)
-                at = (a + c * n) * len(ek) / max(1, len(hk))  # (where it falls in the text, in proportion)
-                # (by place, only a repeat of the text no heard word already is: "टुक टुक" is "tuktuk", not "22 22")
-                b = next((b for b in own if not used.intersection(range(b, b + 2 * n)) and (
-                    ek[b:b + n] == unit or alike(" ".join(tx[b:b + n]), said) >= 0.75 or vague and abs(b - at) <= n + 1
-                    and not any(alike("".join(tx[b:b + 2 * n]), h) >= 0.75 for h in hk))), None)
-                if b is None:
-                    return a + c * n, n
-                own.remove(b)
-            covered.update(range(a, a + r * n))
-            a += r * n
     return None
 
 
 def repeats(expected: list[tuple[int, str]], heard: list[tuple[str, float | None]], unspaced: bool,
             spans: dict[int, tuple[float, float]] | None = None) -> list[dict]:
-    """Words the transcript heard twice where the text says them once (repeated()). expected: (line, text) in order;
-    heard: (word, its time); spans: each line's (start, end) in the same time. With times, each line is compared with
-    what was heard in its own time, so a line said twice can't borrow a later line's words to look whole; without
-    them, the whole text at once. Each found: its line (1 is the first), time and words. A whole-text similarity can't
-    see these: three words twice in six minutes is still 99%."""
-    H = [(k, at, w) for s, at in heard for k, w in pieces(s, unspaced)]  # (each word's key, time, and as heard)
-    shown = lambda ws: ("" if unspaced else " ").join(ws)
-    # (words said twice inside a stretch where the text isn't all in Latin letters: "computer computer" for
-    # "कंप्यूटर"; within one script, "Ha ha ha" for "Hahaha" is the same sound written apart)
-    # (compared by marked(), so vowel signs tell words apart: "किट कैट" isn't one word twice)
-    twice = lambda ek, ef, hf, ew: not unspaced and not (all(map(latin, ek)) and all(map(latin, hf))) and doubled(
-        ef, hf, None, ew)
+    """Words the transcript heard twice where the text says them once: heard where the text has none (repeated()), or
+    twice in a row in a stretch heard otherwise (doubled()). expected: (line, text) in order; heard: (word, its time);
+    spans: each line's (start, end) in the same time. With times, each line is compared with what was heard in its own
+    time, so a line said twice can't borrow the next line's words to look whole; without them, the whole text at once.
+    Each found: its line (1 is the first), time and words as heard. A whole-text similarity can't see these: three
+    words twice in six minutes is still 99%."""
+    E = [(li, k, w) for li, s in expected for k, w in pieces(s, unspaced, key)]
+    H = [(k, at, w) for s, at in heard for k, w in pieces(s, unspaced, key)]
+    join = ("" if unspaced else " ").join
 
-    def edge(ek: list[str], ew: list[str], hk: list[str], hw: list[str], i1: int, i2: int, j1: int, j2: int,
-             ef: list[str], hf: list[str]):
-        """In a stretch heard otherwise, its words said twice with other spacing ("RPGMaker RPGMaker" for "RPG Maker"),
-        or its first or last words in Latin letters said again right beside it, which its text doesn't need ("VPN VPN
-        server" for "VPN सर्वर", "AI AI নেটিভ" for "AI-native"; "VPN VPN" for "VPN वीपीएन" needs both): (where, how many)."""
-        if unspaced:
-            return None
-        # (words joined compared by marked(), with their vowel signs: "ये है" isn't "यह" joined to "है")
-        text, acc = "".join(ef[i1:i2]), ""
-        heardj = "".join(hf[j1:j2])
-        # (not a word that is a sound of a letter or two again and again, a laugh a voice may stretch: "Ha ha ha ha" for
-        # "Haha", "hue hue hue hue" for "Huehue"; "BoraBora BoraBora" is a name said twice, "12 12 12 12" a number)
-        again = text.isalpha() and any(text == text[:m] * (len(text) // m) for m in (1, 2, 3)
-                                       if len(text) % m == 0 and len(text) > m and (m < 3 or text[:3] == "hue"))
-        # (a laugh's own syllable said again is the laugh stretched: "Ha hahaha" for "Ha haha"; another word isn't, "Ali
-        # Alibaba" for "Ali Baba")
-        sound_of = next((text[:m] for m in (1, 2, 3) if again and text == text[:m] * (len(text) // m)), "")
-        stretch = lambda ws: bool(sound_of) and re.fullmatch("(?:" + re.escape(sound_of) + ")+", "".join(ws)) is not None
-        for n in range(1, min(4, i1, j1) + 1):  # (the words before it said again, fused: "add add addons" for "add add-ons")
-            if ef[i1 - n:i1] == hf[j1 - n:j1] and heardj == "".join(ef[i1 - n:i1]) + text and not stretch(ef[i1 - n:i1]):
-                return j1 - n, n
-        for n in range(1, min(4, len(ek) - i2, len(hk) - j2) + 1):
-            if ef[i2:i2 + n] == hf[j2:j2 + n] and heardj == text + "".join(ef[i2:i2 + n]) and not stretch(ef[i2:i2 + n]):
-                return j2, n
-        for j in range(j1, j2) if not again else ():  # (the heard words, joined, the text's joined twice or more)
-            acc += hf[j]
-            if len(text) >= 2 and acc == text and j + 1 < j2 and "".join(hf[j + 1:j2]) == text * (len(heardj) // len(text) - 1):
-                return j + 1, j2 - j - 1
-        for n in range(1, min(20, j2 - j1) + 1):
-            for a, b in ((j1, j1 - n), (j2 - n, j2)):
-                if b < 0 or [spoken(w) for w in hw[a:a + n]] != [spoken(w) for w in hw[b:b + n]] or hf[a:a + n] != hf[b:b + n]:
-                    continue
-                rest = hw[j1 + n:j2] if a == j1 else hw[j1:j2 - n]
-                # (in either script: without the copy, the stretch is its text with other spacing, "RPGMaker দিয়ে দিয়ে"
-                # for "RPG Maker দিয়ে")
-                if "".join(hf[j1 + n:j2] if a == j1 else hf[j1:j2 - n]) == text:
-                    return max(a, b), n
-                if all(map(latin, ek[i1:i2])) and all(map(latin, hk[j1:j2])):
-                    continue
-                # (a copy not needed: where the text is in Latin letters, the stretch heard no better with it than
-                # without, vowels breaking a tie ("air पोर्ट" for "Airport" is, "up वर्क" for "Upwork" is; "কোম্পানি"
-                # after "নেটিভ" for "native" isn't); where the copy is in Latin letters, the stretch's text credited as
-                # well without it, and with as many heard words taken ("air port" for "एयरपोर्ट" after "Bel Air" takes
-                # both); where neither is, it is none of the stretch's words)
-                copy = "".join(hw[a:a + n])
-                if all(map(latin, ek[i1:i2])):
-                    # (the text word beside it starts or ends with the copy, the rest heard beside it: "up वर्क" for
-                    # "Upwork", the copy part of the name)
-                    w0, c0 = spoken(ew[i1] if a == j1 else ew[i2 - 1]), spoken(copy)
-                    spans = ["".join(rest[:m] if a == j1 else rest[len(rest) - m:]) for m in range(1, min(3, len(rest)) + 1)]
-                    near = (rest[0] if a == j1 else rest[-1]) if rest else ""
-                    made = max((heard_as(w0, x)[1] for x in spans), default=0.0)  # (the word made without the copy)
-                    if rest and made < 0.75 and len(w0) > len(c0) and (
-                            w0.startswith(c0) and alike(w0[len(c0):], near) >= 0.75 if a == j1
-                            else w0.endswith(c0) and alike(w0[:-len(c0)], near) >= 0.75) and heard_as(
-                            w0, copy + near if a == j1 else near + copy)[1] > made and plain_ratio(
-                            w0[len(c0):] if a == j1 else w0[:-len(c0)], near) > plain_ratio(w0, near):
-                        # (the word beside it the rest of the name more than all of it, by its letters as they are:
-                        # "वर्क" is "work", so "up" is the name's; "गूगल" is "Google", so a second "Go" isn't)
-                        continue  # (only where the words beside it don't make the word alone: "back पैक" is "backpack")
-                    whole = " ".join(ew[i1:i2])
-                    with_ = heard_as(whole, "".join(hw[j1:j2]))
-                    without = heard_as(whole, "".join(rest)) if rest else (0.0, 0.0)
-                    if rest and with_[0] == without[0] == 0.0:  # (the whole can't tell, "टू" for "2": the word beside it)
-                        w0 = ew[i1] if a == j1 else ew[i2 - 1]
-                        # (the heard words beside the copy that best make that word, up to three: "air पोर्ट" for
-                        # "Airport", so a second "air" before it is too many)
-                        parts = ["".join(rest[:m] if a == j1 else rest[len(rest) - m:]) for m in range(1, min(3, len(rest)) + 1)]
-                        # (the span that makes the word best by its letters, vowels and all, the same with the copy and
-                        # without: "एआई" for "OpenAI", not "एआई विंडो"; "बैक अप" for "backup", so a second "back" is too many)
-                        x = max(parts, key=lambda x: heard_as(w0, x)[1])
-                        with_, without = heard_as(w0, copy + x if a == j1 else x + copy), heard_as(w0, x)
-                    if not rest or with_ <= without:
-                        return max(a, b), n
-                elif all(map(latin, hk[a:a + n])):
-                    if loanwords(ew[i1:i2], rest) >= loanwords(ew[i1:i2], hw[j1:j2]):
-                        return max(a, b), n
-                elif not any(spoken(w) == spoken(copy) or alike(w, copy) >= 0.75 for w in ew[i1:i2]):
-                    return max(a, b), n
-        return None
-    found = []
+    def scan(E: list, H: list) -> list[dict]:
+        ek, ew, hk, hw = [k for _, k, _ in E], [w for _, _, w in E], [k for k, _, _ in H], [w for _, _, w in H]
+        out = []
+        for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, ek, hk, autojunk=False).get_opcodes() if E else ():
+            if op == "insert" and repeated(ek, i1, hk[j1:j2], unspaced):
+                a, n = j1, j2 - j1  # (said before its own words: theirs; after: the words' before it)
+                line = E[i1][0] if i1 < len(E) and ek[i1:i1 + n] == hk[j1:j2] else E[max(0, i1 - 1)][0]
+            elif op == "replace" and not unspaced and (d := doubled(ek, ew, i1, i2, hk, hw, j1, j2)):
+                (a, n), line = d, E[min(i2 - 1, i1 + (d[0] - j1) * (i2 - i1) // max(1, j2 - j1))][0]
+            else:
+                continue
+            out.append({"line": line + 1, "at": H[a][1], "heard": join(hw[a:a + n])})
+        return out
     if spans and H and all(at is not None for _, at, _ in H):
         def owner(at: float) -> int:
             return min(spans, key=lambda li: 0 if spans[li][0] <= at <= spans[li][1] else
                        min(abs(at - spans[li][0]), abs(at - spans[li][1])))
-        mine = {}
-        for k, at, w in H:
-            mine.setdefault(owner(at), []).append((k, at, w))
-        for li, text in expected:
-            ep, hl = pieces(text, unspaced), mine.get(li, [])
-            ek, ew, hk, hw = [k for k, _ in ep], [w for _, w in ep], [k for k, _, _ in hl], [w for _, _, w in hl]
-            ef, hf = [marked(w) for w in ew], [marked(w) for w in hw]
-            for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, ek, hk, autojunk=False).get_opcodes():
-                if op == "insert" and repeated(hk[j1:j2], ek, i1, unspaced, ew, hw[j1:j2]):
-                    found.append({"line": li + 1, "at": hl[j1][1], "heard": shown(hw[j1:j2])})
-                elif op == "replace" and (d := twice(ek[i1:i2], ef[i1:i2], hf[j1:j2], ew[i1:i2])):
-                    a = j1 + d[0]
-                    found.append({"line": li + 1, "at": hl[a][1], "heard": shown(hw[a:a + d[1]])})
-                elif op == "replace" and (d := edge(ek, ew, hk, hw, i1, i2, j1, j2, ef, hf)):
-                    found.append({"line": li + 1, "at": hl[d[0]][1], "heard": shown(hw[d[0]:d[0] + d[1]])})
-        return found
-    E = [(li, t, w) for li, s in expected for t, w in pieces(s, unspaced)]
-    ek, ew, hk, hw = [t for _, t, _ in E], [w for _, _, w in E], [k for k, _, _ in H], [w for _, _, w in H]
-    ef, hf = [marked(w) for w in ew], [marked(w) for w in hw]
-    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, ek, hk, autojunk=False).get_opcodes():
-        if op == "replace" and E and (d := twice(ek[i1:i2], ef[i1:i2], hf[j1:j2], ew[i1:i2])):
-            a = j1 + d[0]
-            # (its line where it falls in the stretch, in proportion: no times to tell)
-            line = E[i1 + min(i2 - i1 - 1, d[0] * (i2 - i1) // max(1, j2 - j1))][0]
-            found.append({"line": line + 1, "at": H[a][1], "heard": shown(hw[a:a + d[1]])})
-            continue
-        if op == "replace" and E and (d := edge(ek, ew, hk, hw, i1, i2, j1, j2, ef, hf)):
-            line = E[i1 if d[0] < j1 + (j2 - j1) / 2 else i2 - 1][0]
-            found.append({"line": line + 1, "at": H[d[0]][1], "heard": shown(hw[d[0]:d[0] + d[1]])})
-            continue
-        if op != "insert" or not E or not repeated(hk[j1:j2], ek, i1, unspaced, ew, hw[j1:j2]):
-            continue
-        extra = hk[j1:j2]
-        line = E[i1][0] if i1 < len(E) and ek[i1:i1 + len(extra)] == extra else E[max(0, i1 - 1)][0]
-        found.append({"line": line + 1, "at": H[j1][1], "heard": shown(w for _, _, w in H[j1:j2])})
-    return found
+        mine: dict[int, list] = {}
+        for h in H:
+            mine.setdefault(owner(h[1]), []).append(h)
+        return [r for li, _ in expected for r in scan([e for e in E if e[0] == li], mine.get(li, []))]
+    return scan(E, H)
 
 
 def sentences(words: list[dict]) -> list[list[dict]]:

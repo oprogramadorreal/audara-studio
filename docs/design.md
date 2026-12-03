@@ -676,7 +676,10 @@ How a track is made, and why:
   twice in most of a dialogue's 15 dubs passed a 97 to 100% similarity. Loanwords the transcriber writes in
   Latin letters count as heard when they sound like the word (Hindi and Bengali voice tests failed on them; a
   wrong Latin word mustn't pass for it); a number in digits doesn't, since
-  nothing here reads number words, and words the transcript adds count against it; loudness against the original mix and across languages is listed to listen to, not failed.
+  nothing here reads number words, and words the transcript adds count against it. The matching stays small: a
+  change to it earns its code by a result on real transcripts, not a written form that might occur (it once grew
+  700 lines that changed nothing real: docs/history.md, 2026-12-03). Loudness against the original mix and across
+  languages is listed to listen to, not failed.
   What nothing checks (an accent, a delivery, the translation's meaning) is said before the yes and in every
   hand-off.
 - **One voice, for now.** A dialogue (a voice per character, `who` on each line) is refused by `plan` rather
