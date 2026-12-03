@@ -824,6 +824,10 @@ def spoken(s: str) -> str:
         and not (i and unicodedata.category(s[i - 1])[0] in "LN")))
 
 
+CURRENCY = (r"(?:(?:R|US|A|C|HK|NZ|S|NT|MX)?[$€£¥₹₽₩₺₫฿₱₦₴₪₸]|USD|EUR|GBP|CHF|INR|JPY|CNY|BRL|RUB|KRW|KES|Ksh|IDR|Rp"
+            r"|Rs|PKR|BDT|Tk|AED|SAR|EGP|TRY|MXN|ZAR|NGN|CAD|AUD)")  # (a symbol, a known prefix before one, a known code)
+
+
 def hyphens(x: str) -> str:
     """A hyphen that joins words as a space; one before digits, a currency sign between or not, with no word just
     before it, a minus kept: "(-1.5)", "x=-12", "-₹500"; "GPT-4", "e-mail", "यूएसबी-3" are two words."""
@@ -847,13 +851,12 @@ def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
         # (an invisible mark and an amount's currency, either side of its sign, set aside, the sign kept with the
         # number: "-R$ 50,00", "− ₹500", "US$-500" and "‏-١٢٣" are minus amounts, "R$ 50,00" isn't)
         x = "".join(c for c in x if unicodedata.category(c) != "Cf")
-        # (a currency is a symbol, a short prefix before one, or a code of three capitals beside a sign; never after a
-        # letter, so "$B$12" is a cell, and a code only after a sign, so "GPT-4" is a name; "+₹500", "-CHF 50.00", "US$-500"
-        # keep their signs)
-        cur = r"(?:[A-Z]{0,3}[$€£¥₹₽₩₺₫฿₱₦₴₪₸]|[$€£¥₹₽₩₺₫฿₱₦₴₪₸][A-Z]{0,3})"
-        x = re.sub(r"(?<![\w$€£¥₹₽₩₺₫฿₱₦₴₪₸])" + cur + r"\s*([-−])(?=\.?\d)", r" \1", x)
-        x = re.sub(r"(?<![\w$€£¥₹₽₩₺₫฿₱₦₴₪₸])(?:(−)\s*|([-+]))(?:" + cur + r"|[A-Z]{3})\s*(?=\.?\d)", r" \1\2", x)  # ("-" on it; apart, a dash: "कमरा - ₹500")
-        x = re.sub(r"(?<![\w$€£¥₹₽₩₺₫฿₱₦₴₪₸])" + cur + r"\s*(?=\.?\d)", " ", x)
+        # (a sign beside a currency moved onto its number, the currency left as written: "-CHF 50.00", "CHF-50.00",
+        # "-R$ 50,00", "US$+500", "− ₹500" keep their signs; a currency is a symbol, a known prefix before one or a known
+        # code, so "$B12" and "B$12" are cells and "GPT-4" a name; "-" apart from it is a dash, "कमरा - ₹500")
+        cur = CURRENCY
+        x = re.sub(r"(?<!\w)(?:(−)\s*|([-+]))(" + cur + r")\s*(?=\.?\d)", r"\3 \1\2", x)
+        x = re.sub(r"(?<!\w)(" + cur + r")\s*([-−+])(?=\.?\d)", r"\1 \2", x)
         # (two numbers a dash joins, apart: "3–5" and "3 - 5" are "3 5", "35" isn't; "500 -50" is a minus)
         x = re.sub(r"(?<=\d)(?:\s*[‐‑–—]\s*|-|\s+-\s+)(?=\d)", " ", x)
         for w in hyphens(x).split():
@@ -934,6 +937,19 @@ def marked(w: str) -> str:
     return unicodedata.normalize("NFC", "".join(out))
 
 
+def spelled_by(hk: list[str], a: int, r: int, tx: list[str], used: set[int]) -> int | None:
+    """Which acronym of the text (in capitals, dots aside: "BCC", "B.C.C."), not yet used, the heard letters' names around
+    the copies at a..a+r spell in order, covering them all; or None ("D D N S" spells no "DNS")."""
+    for b, w in enumerate(tx):
+        t = w.replace(".", "")
+        if b in used or not (t.isascii() and t.isalpha() and t.isupper() and 2 <= len(t) <= 12):
+            continue
+        for s0 in range(max(0, a + r - len(t)), a + 1):
+            if s0 + len(t) <= len(hk) and all(c.lower() in letter_named(hk[s0 + q]) for q, c in enumerate(t)):
+                return b
+    return None
+
+
 def doubled(ek: list[str], hk: list[str], only=None, ew: list[str] | None = None) -> tuple[int, int] | None:
     """In a stretch heard otherwise than the text says it, words said again right after themselves ("computer computer"
     for "कंप्यूटर", in another script, where nothing was inserted), up to twenty, beyond those the text says twice
@@ -967,9 +983,9 @@ def doubled(ek: list[str], hk: list[str], only=None, ew: list[str] | None = None
                 alike(tx[k], said * m) >= 0.75 and heard_as(tx[k], said * m)[1] > heard_as(tx[k], said)[1]
                 for m in range(2, min(left, 12) + 1))
             k = next((k for k in range(len(tx)) if k not in used and joins(k, r)), None)
-            named = letter_named(unit[0]) if n == 1 else frozenset()
-            if k is None and named and any(latin(w) and any(c * r in w.lower() for c in named) for w in tx):
-                a += r * n  # (the text's acronym says that letter as many times: "BCC")
+            if k is None and n == 1 and (b := spelled_by(hk, a, r, tx, used)) is not None:
+                used.add(b)  # (the text's acronym, in order, says that letter as many times: "बी सी सी" for "BCC")
+                a += r
                 continue
             # (joined better than single by its letters, vowels and all: "वेब" is "web" once, though "w" counts as no
             # consonant and "व" as one)

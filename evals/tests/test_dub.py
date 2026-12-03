@@ -1332,6 +1332,16 @@ class DubTest(unittest.TestCase):
         self.assertEqual(rep("ईमेल में BCC डालें", "ईमेल में बी सी सी डालें"), [])
         self.assertEqual(dub.similarity("यह कमरा - ₹500 सर्वर है", "यह कमरा ₹500 server है"), 1.0)  # (a dash apart: fable)
         self.assertEqual(dub.similarity("GPT-4 मॉडल नया है", "GPT4 model नया है"), 1.0)  # (a name, not a currency code)
+        # (codex) a sign beside a currency moved onto its number, nothing taken away: cells keep their columns, a code
+        # before a minus keeps it; a doubled letter's name excused only where the letters around it spell the acronym
+        self.assertLess(dub.similarity("सेल $B12 चुनें", "cell $D12 चुनें"), 0.85)
+        self.assertLess(dub.similarity("सेल B$12 चुनें", "cell D$12 चुनें"), 0.85)
+        self.assertLess(dub.similarity("बैलेंस CHF-50.00 है", "balance CHF 50.00 है"), 0.85)
+        self.assertLess(dub.similarity("बैलेंस -Ksh 50.00 है", "balance Ksh 50.00 है"), 0.85)
+        self.assertEqual(dub.similarity("बैलेंस US$+500 है", "balance US$+500 है"), 1.0)
+        self.assertEqual(rep("DNS address सेट करें", "डी डी एन एस address सेट करें"), ["डी"])
+        self.assertEqual(rep("USB SSD लगाएं", "यू एस एस बी एस एस डी लगाएं"), ["एस"])
+        self.assertEqual(rep("ईमेल में B.C.C. डालें", "ईमेल में बी सी सी डालें"), [])
         self.assertEqual(rep("यह Bel Air Airport Terminal 2 है", "यह Bel Air air air पोर्ट टर्मि नल टू है"), ["air"])
         self.assertEqual(rep("Huehue", "hue hue hue hue"), [])
         # (codex) the numbers as the words read them: a range, a minus apart, a percent; the Arabic thousands mark aside;

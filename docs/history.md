@@ -7129,6 +7129,16 @@ an acronym of the text doubles it ("बी सी सी" for "BCC") isn't a rep
 a hyphen standing apart before a price is a dash, as before a number ("कमरा - ₹500"); "−" apart, or "-" on the currency,
 is a minus.
 
+Codex, at a36e927, held three more, and they showed taking the currency away was the weak part: it still took a column
+from a cell with one anchor ("$B12", "B$12"), and knew no code before a minus ("CHF-50.00") nor "Ksh" or "Rp". Nothing is
+taken away now: a sign beside a currency is moved onto its number and the currency left as written ("CHF -50.00"), a
+currency being a symbol, a known prefix before one ("R$", "US$") or a known code, so a cell or "GPT-4" is never one. The
+third was the round before's: a doubled letter's name was excused by any doubled letter in the text ("address" excused
+"D D N S" for "DNS"; the "SS" of "SSD" an extra S in "USB"): it is excused only where the heard letters' names around it
+spell an acronym of the text in order, each acronym once. Its follow-ups, taken: "B.C.C." is an acronym, and a plus
+after a prefix moves too ("US$+500"). Fable would merge a36e927 with nothing new, and added a fuzz run of 6,000 random
+lines for crashes.
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the
