@@ -93,17 +93,20 @@ The steps are SKILL.md's session checklist; here is what each is for and where i
    than about 30 s also gets a verification round. After the build, a critic round runs when the director
    asks and before the render; a round of notes goes through the agent's own checks instead.
 7. **Direct.** A build ends in the preview with the render offered, even when the request asked for the
-   MP4. The agent changes what a note names and what it forces, checks what `verify` says changed, and
-   answers with a `?t=` link and what moved.
+   MP4. The agent changes what a note names and what it forces, checks what `verify` says changed and each
+   note's moment as it renders (a still, a clip with its `qc.py` lines, the mix measured), and answers with a
+   `?t=` link and what moved.
 8. **Render.** The final render waits for the director's yes to a version they've previewed, or their word
-   not to wait. A picture changed since the last critic round is reviewed on a quick draft first and its
-   fixes go back to the preview, so the render runs once and shows what the director saw. Chrome is pointed
+   not to wait. A picture changed since the last critic round is reviewed on a quick draft first; its fixes
+   go back to the preview, and a new yes renders them without another round, so the render runs once and
+   shows what the director saw. A defect only the render shows is fixed, and another render waits for the
+   same yes. Chrome is pointed
    at a laptop's discrete GPU, since left alone it sometimes took the integrated one.
 
 Four of these reversed earlier rules, each for a reason in history.md: the brief no longer waits for
 approval (round 4); a build ends in the preview, not with the MP4 (0.2.0); a round of notes no longer gets a
 critic round by default (0.8.1); and a render the request asked for waits for the director's yes to what
-they've seen (0.11.0).
+they've seen (0.11.0, "The render waits for a yes").
 
 What the agent owes the director:
 
@@ -132,12 +135,12 @@ makes one clear promise before it is outlined (a working title and a thumbnail i
 any words it carries), which decides how it opens. The words are in
 `skills/code-video/references/treatment-template.md`.
 
-- **Teaching rides in the story.** Until 0.11.0 it ranked third of three duties, and the first film made
-  that way stopped for an exercise with invented numbers and felt like a class (history.md, 0.11.0). What a
-  viewer learns now comes from the story's own events, or an explanation the story made them want.
-  Explicit teaching stays open where the piece wants it or the director asks; a lesson that stops the
-  story, or repeats what it made clear, is cut, shortened or acted out, and a missing lesson is no critic's
-  finding unless the director asked for one.
+- **Teaching rides in the story.** Until 0.11.0 it ranked third of three duties, and the first film made that way
+  stopped for an exercise with invented numbers and felt like a class (history.md, 0.11.0, "Teaching rides in the
+  story"). What a viewer learns now comes from the story's own events, or an explanation the story made them want.
+  Explicit teaching stays open where the piece wants it or the director asks; a lesson that stops the story, or
+  repeats what it made clear, is cut, shortened or acted out, and a missing lesson is no critic's finding unless the
+  director asked for one.
 - **Show doesn't ban words that match the picture.** Words carry what the viewer still needs, which can
   repeat what's on screen. A finding is narration standing in for a demonstration the picture could carry.
 - **Two kinds of guidance.** The order and its limit are a judgment, wanted at every decision; the promise
@@ -155,16 +158,19 @@ any words it carries), which decides how it opens. The words are in
 - **Labels once.** About 25 honesty captions once piled up on one video until the user said "remove them
   all". What nobody would take as fact (the director's own lines, plainly invented characters, staged
   comedy, analogies the narration already frames) needs none; a made-up result still mustn't look real.
-- **Not every form.** A loop, a sting or a stream background needs no promise; no piece owes a lesson; a
-  song's opening is the song's; a twist the piece depends on is promised as a question. A script the
-  director gives stays locked: a problem in it is raised with a fix, not rewritten.
-- **The opening runs on.** The opening hands over like any other moment, in picture and sound, so nobody
-  notices where it ended: the user's rule, from channels built on retention. A pause, a fade to black, a
-  title card or a second introduction there stops the video to begin it again. It is said once, in the
-  Promise paragraph, and names no length and no form an opening could take (a draft's "(a trailer, a cold
-  open)" came back as cold opens and longer openings on all three models probed). The critics report a
-  stop; only the director's words clear one. It hasn't run the gate for a change of taste yet (history.md,
-  2026-11-22).
+- **Not every form.** A loop, a sting, a slot ad or a stream background needs no promise; no piece owes a
+  lesson; a song's opening is the song's; a feed that plays a video on its own has no click to answer, so
+  its first seconds make the promise themselves; a twist the piece depends on is promised as a question. A
+  script the director gives stays locked: an opening that doesn't pay, or an explanation that stops the
+  story, is raised with a fix, not rewritten.
+- **The opening runs on.** The opening hands over like any other moment, in picture and sound, so nobody notices
+  where it ended: the user's rule, from channels built on retention. A pause, a fade to black, a title card or a
+  second introduction there stops the video to begin it again. It is said once, in the Promise paragraph, so it
+  reaches only videos people choose to click, and names no length (where no opening stands apart, there is no seam
+  to hide) and no form an opening could take (a draft's "(a trailer, a cold open)" came back as cold opens and
+  longer openings on all three models probed). For a piece with a Promise, the storyboard critic and the full-cut
+  critic's report say whether it runs on or stops there (a song's opening stays the song's); only the director's
+  words clear a stop. It hasn't run the gate for a change of taste yet (history.md, 2026-11-22).
 - **"Before outlining" is the user's rule, not YouTube's.** YouTube asks that the intro deliver on the
   promise of the thumbnail and title; none of its pages checked (2026-11-02) says to write them first.
 - **The package still decides the title.** The Promise is a working one, where the title ideas start; the
@@ -190,7 +196,7 @@ prompt or a script. It never stands in front of a request just to make a video.
 - **A working title and thumbnail come here, before the video exists,** and become the treatment's Promise;
   youtube-package makes the final ones. Both descriptions say so, since a request for "brainstorm de título
   + thumbnail" before the script once loaded youtube-package, the only description that matched
-  (history.md, 0.11.0).
+  (history.md, 0.11.0, "The render waits for a yes").
 - **The prompt keeps three things apart:** what the user decided, exactly; the idea they chose; and what
   the assistant only suggested, marked as replaceable (the treatment's Assumed line). Without that split a
   helper writing in the user's voice turns its guesses into requirements.
@@ -226,9 +232,10 @@ installed for every session, and a log in every repository someone codes in woul
   entry earns its place when a video could use it; most work needs none. An AGENTS.md section carries the
   standing rules, so a later or compacted session keeps them.
 - **Moments that run again, at any size,** in place of footage taken as it goes. Foundations sized to the
-  thing come before the first feature (the output size from a parameter, what the drawing decides by the
-  pixel measured in the approved size's pixel, a fixed tick and seeded randomness where timing changes the
-  result), so a bigger frame is the approved picture, sharper. Each moment then gets the cheapest way back
+  thing come before the first feature (the output size from a parameter; apparent sizes, such as a point's
+  or a glare's, measured in the approved size's pixel while texture reads and edges follow the output's; a
+  fixed tick and seeded randomness where timing changes the result), so a bigger frame is the approved
+  picture, sharper. Each moment then gets the cheapest way back
   that survives the next change (a commit and its command, a preset, inputs as data), and a capture only
   where that's better (`devlog/references/rerun.md`). Commits stay local unless the director asks to push.
 - **Into the video:** code-video's `references/filming-a-build.md` reads the log as research, not the
@@ -241,7 +248,7 @@ used, footage taken at 1080p plays enlarged in a 4K master, and what made late n
 moments again. What carried those videos stays the director's: what to build, the looks, the escalation,
 the beats, the jokes. Considered and left out: loading on any build, no captures at all, one capture
 architecture for every kind of thing, a fixed number of stages or required struggles, and an automatic
-point to stop building (history.md, 0.12.0 and 0.15.0).
+point to stop building (history.md, 0.12.0 "Devlogs" and 0.15.0).
 
 ### Coming back later
 
@@ -310,15 +317,16 @@ SKILL.md and `references/repository-files.md` have the details.
   in `tools/audara-studio/`, since a clone may have another version of the plugin or none. Git LFS is
   offered, never set up by default: the user asked to leave such files out, and its free quota (10 GiB)
   counts every clone's download.
-- **Keys and personal details, checked before the first `git add`** by `scripts/audit.ts` (read-only), in
-  what's staged or the whole history, never printing a secret. A key already in the history is revoked
-  first; rewriting history waits for the user's yes.
+- **Keys and personal details, checked before the first `git add`** by `scripts/audit.ts` (read-only): the folder as
+  it is (tracked files and untracked ones git doesn't ignore), then what a commit will hold (`--staged`) and, when
+  there are commits, the whole history (`--history`), never printing a secret. A key already in the history is
+  revoked first; rewriting history waits for the user's yes. The commit identity is settled before the first commit.
 - **A fresh clone is the test,** outside the project (inside it, Node would resolve a missing package from
   the project's own `node_modules`): install, check, rebuilds when quick and free, `verify` for each video
   and a short draft with sound. It says what ran, without promising identical pixels on another machine.
 - **Defaults, then the hand-off.** Nothing is published until the user pushes, so it goes on rather than
-  waiting, except for the name and e-mail every commit carries. It creates a remote or pushes only when
-  asked, after asking private or public.
+  waiting, except for the name and e-mail every commit carries, asked before the first commit. It creates a
+  remote or pushes only when asked, after asking private or public.
 
 Considered and left out: a general "media project into git" skill (only audara-studio projects have been
 seen), a reference inside code-video (its SKILL.md is full, and a git request wouldn't find it),
@@ -373,7 +381,9 @@ Considered and left out: a mode inside code-video (no room, and its checklist pu
 compositor or layout template (one look for every channel); a scraper of YouTube search; three title
 packages (the user asked for one); a 3840x2160 deliverable by default (the user asks for 1280x720); salience
 or CLIP metrics as judges; a fixed outlier threshold (the user's preferred reference wasn't one); and a
-second image script for another model.
+second image script for Google's Nano Banana 2.1 (a little cheaper per image and better at keeping one face
+across three options, but a new script and key, while `imagegen.py`'s GPT Image 2.5 led Artificial Analysis's
+rankings for generating and editing in October 2026).
 
 ### More languages: packages, subtitles and dubbed tracks
 
@@ -384,17 +394,20 @@ details.
 
 - **By default, the package's subtitles,** from the narration's timed words, in lines of each language's
   length and timing (Netflix's timed-text guides); word for word, so reading speed is reported, not enforced.
+  A narrow request (a title) gets neither the subtitles nor the offer below.
 - **One offer, two choices, after a whole package:** the package in a 16-language preset (the 15 languages
   with the most native-speaking YouTube users in one estimate, which counts speakers, not views; and
   Chinese, which that ranking leaves out and directors asked for every time), and dubbed tracks in the
   narration's own voice. The offer names each language in words and says what it adds and spends, that
   nobody will have listened to the accents, and that YouTube's own automatic dubbing is free where it covers.
 - **One yes, then nothing to answer.** The user wanted to approve the batch once and walk away. The yes
-  becomes a job file, and every paid request goes through `dub.py`'s ledger, which reserves the most it can
-  cost before sending and holds a cap and each language's share of it. A job takes only a voice the account
+  becomes a job file (their words, the languages, the voice, the models, the cap), and every paid request
+  goes through `dub.py`'s ledger, which reserves the most it can cost before sending and holds the cap and
+  each language's share of it, so one language's retries can't starve the rest. A job takes only a voice the account
   owns or a premade one: a Voice Library voice can carry a credit multiplier no voice field states, so no
   cap could hold with one. A request that may have been billed without its audio arriving is counted as
-  spent and never sent again by itself. Progress is a line per language, never a question.
+  spent and never sent again by itself. Progress is a line per language, never a question; only finishing
+  past the cap, another voice or model, or a change of what the video says goes back to the director.
 
 How a track is made, and why:
 
@@ -460,16 +473,19 @@ the user's own library. They wanted it repeatable without a session reading the 
   channel needs the same characters in every video. So the kit (about 480 KB of TypeScript) is that film's
   squirrel rig and stage, which a video casts from and extends; the references keep the lessons that aren't
   code. A project's kit is its own copy, so a newer skill never changes how a finished video looks.
-- **The Stage paints in call order.** `depth` doesn't sort draws, since the kit can't know a scene's route
-  or which parts belong together, so Nutlight's critic checks every crossing on stills (history.md, 0.11.0).
+- **The Stage paints in call order.** `depth` doesn't sort draws, since the kit can't know a scene's route or which
+  parts belong together, so Nutlight's critic checks every crossing on stills (history.md, 0.11.0, "crossings and
+  the brows").
 - **A default, not a fence.** The kit keeps what defines the style the same across videos and limits nothing
   else: a shot it doesn't draw is made with code-video's full range, a video in another look doesn't use it,
   and a change for one video stays in its files. The user asked for exactly this once the kit existed.
 - **16-bit is a version you name, not another skill.** A 10-second test showed the kit drew every scene
   unchanged, and all that was 16-bit was one module that turns what the Stage draws into pixel art layer by
-  layer (`pixel.ts`), plus the craft of staging for it (`references/16-bit.md`) (history.md, 0.16.0). Not a
-  second skill (both would answer to "Nutlight", with a copied kit that drifts); not parameters (the grid
-  and palettes were picked by looking); not a whole-frame filter (muddy and crawling).
+  layer (`pixel.ts`), plus the craft of staging for it (`references/16-bit.md`) (history.md, 0.16.0). The
+  choice is a video's, in its treatment. Not a second skill (both would answer to "Nutlight", with a copied
+  kit that drifts); not parameters (the grid and palettes were picked by looking); not a whole-frame filter
+  (muddy and crawling). The converter knows nothing of squirrels: if another look is asked for in 16-bit, it
+  can move to code-video then.
 - **Music isn't bundled.** The tracks are licensed to the user, not for redistribution, and shipping them
   would make every video sound the same. The director's library comes first, then generated music after a
   yes; a score cut from several tracks lists its joins for the mix's checks ("What mix.py lists to listen
@@ -549,8 +565,9 @@ How the skills could still limit it, and what prevents that:
   persistent actor step aside for it, since they had taken a reel's labels and a psychedelic piece's colour
   splitting out, and built four showreels around one circle.
 - **A slow preview killing an idea.** A scene too heavy for real time gets a cheaper preview path (lower
-  resolution, fewer samples) rather than a simpler idea. The player compiles every scene's shaders while it
-  loads, so a heavy scene doesn't freeze the first play where it enters.
+  resolution, fewer samples) rather than a simpler idea. pdoom-video's shoggoth already renders its G-buffer
+  at half resolution. The player compiles every scene's shaders while it loads, so a heavy scene doesn't
+  freeze the first play where it enters.
 
 The evals check this directly (see "Writing the skills").
 
@@ -740,15 +757,15 @@ a program's frames come into the template as a streamed shot, and everything aro
 
 ### The preview's frames: one a refresh
 
-The render steps `t = n/fps` exactly, and the preview plays the same frames: at each display refresh the
-player reads the soundtrack's clock at requestAnimationFrame's timestamp and shows the video frame nearest
-it, so a 60 fps video on a 60 Hz display advances exactly one frame a refresh and a 30 fps video steps as in
-its MP4. The clock follows the audio element only when it drifts more than 20 ms, and then gently, so a
-drift costs one held or skipped frame. Before, on a live preview of 60 fps footage, 8 to 15% of refreshes
-showed a frame again or skipped ahead, some of them 56-82 ms long (history.md, 0.13.2). Between jumps the
-frame shown never goes back, and a loop wraps on the frame shown. Tools keep driving the player through
-`window.__audara`. An older engine keeps its old clock, and a project made earlier takes the fix by copying the template's `soundtrack.ts` and
-`footage.ts`. In the preview alone, a frame with bloom and halation both 0 skips the bloom pyramid.
+The render steps `t = n/fps` exactly, and the preview plays the same frames: at each display refresh the player
+reads the soundtrack's clock at requestAnimationFrame's timestamp and shows the video frame nearest it, so a 60 fps
+video on a 60 Hz display advances exactly one frame a refresh and a 30 fps video steps as in its MP4. The clock
+follows the audio element only when it drifts more than 20 ms, and then gently, so a drift costs one held or skipped
+frame. Before, on a live preview of 60 fps footage, 8 to 15% of refreshes showed a frame again or skipped ahead,
+some of them 56-82 ms long (history.md, 0.13.2). Between jumps the frame shown never goes back, and a loop wraps on
+the frame shown. Tools keep driving the player through `window.__audara`. An older engine keeps its old clock, and a
+project made earlier takes the fix by copying the template's `soundtrack.ts` and `footage.ts`. In the preview alone,
+a frame with bloom and halation both 0 skips the bloom pyramid.
 
 ### A loop: closed by its motion, measured at its seam
 
@@ -876,19 +893,21 @@ verdict and never a failure. `soundtrack/references/score.md` and `mix.py` have 
 - **Voice over the bed, per narration line:** a line is listed when the bed sits under 10 LU below the voice
   on median (Torcoli et al., AES 2019, recommend at least 10 LU between commentary and music; a plan's own
   `under_voice` moves the bar), when its worst 100 ms above 300 Hz comes within 3 LU (an effect over a
-  word), or when it sits 4 LU or more under the video's median line.
+  word), or when it sits 4 LU or more under the video's median line while under the plan's `under_voice`.
 - **Music joins:** the bed's energy around the music's start and end, each join the plan declares inside the
   music file (`music.joins`) and each stop under the voice. Only the arrangement knows where a spliced
   score's joins are, so the agent declares them; `"intended"` marks one as meant.
 
-Why: in two devlogs the director raised about a dozen music notes each (an abrupt cut, a hole or a surge at
-a join, music stopping under the narration, a buried line), while the agent judged mixes by whole-mix
-loudness and built such checks itself only after a note (history.md, 0.12.0). A rebuild of an approved
-14-minute explainer showed the limits: the voice check listed 14 of its 30 lines with nothing in its notes
-saying a word was lost, so a flag on audio the director approved by ear is listed for them, not fixed; with
-its joins declared, the join check found two of the four join notes its director gave next, and missed a
-late entrance and a harsh cut above 4 kHz: it hears energy, not timing or timbre. The checks carry a version
-of their own (`STEM_CHECKS`), so a change to them re-measures without rebuilding the audio.
+Why: in two devlogs the director raised about a dozen music notes each (an abrupt cut, a hole or a surge at a join,
+music stopping under the narration, a buried line), while the agent judged mixes by whole-mix loudness and built
+such checks itself only after a note (history.md, 0.12.0, "The mix's moments to listen to"). A rebuild of an
+approved 14-minute explainer showed the limits: the voice check listed 14 of its 30 lines with nothing in its notes
+saying a word was lost, so a flag on audio the director approved by ear is listed for them, not fixed; with its
+joins declared, the join check found two of the four join notes its director gave next, and missed a late entrance
+and a harsh cut above 4 kHz: it hears energy, not timing or timbre. The checks carry a version of their own
+(`STEM_CHECKS`), apart from the mix's: a change to them changes the report, not the audio, so an up-to-date mix
+isn't rebuilt for it; a build says when the record's lists are older, and `--force` measures them again to the same
+bytes.
 
 Left out: finding joins by analysis (the music's own section changes would read as joins), separating a
 finished file's voice from its music, any judgement of how it sounds, and re-tuning the window rule on one

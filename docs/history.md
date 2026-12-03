@@ -236,8 +236,9 @@ better is); removing the Avoid list (Codex's jazz loop converged without it); a 
   for an archetype. Claude's taste carried its runs while its process slipped.
 - **Direction held:** a locked script's 43 words came out exactly, and a timecode stayed off the beat grid "by
   their word". **Fixed in the text:** treatments and links shown only at the end of 55–88-minute silent builds;
-  critics started in the background and lost with a headless turn; contact sheets over 3.75 MiB re-encoded to 256
-  colours by Claude Code's image reader, painting grey haze into the critics' view.
+  critics started in the background and lost with a headless turn. **Fixed in the scripts:** `align.py` gave an
+  acronym's held vowel to the next word (RLHF 0.6 s early), and contact sheets over 3.75 MiB were re-encoded to
+  256 colours by Claude Code's image reader, painting grey haze into the critics' view.
 - **Not run:** a second wave on the final text, real image or ElevenLabs music generation, Blender or Manim outside
   Windows.
 
@@ -306,9 +307,10 @@ minutes long); checking sound against picture automatically (prevented upstream:
 and mix.py measures onsets); a taste memory across projects; and, cheap but with no failure recorded yet, a feed
 video's first two seconds, captions for sound-off viewers, a reference clip's pacing measured with qc.py.
 
-**Reviews.** Codex's reviews found real bugs, each fixed. The change report could miss a change (frames matched by
-rounded time, a moved word's samples dropped, a shorter video reported unchanged, a hash that let green and blue
-changes cancel out), so a clean report says "no sampled frame", never exact. `init` re-run on a 0.2.0 project
+**Reviews.** Codex's reviews found real bugs, each fixed. The change report could flag a frame that hadn't changed
+(frames matched by time rounded to 0.1 ms, so two identical runs reported one) and could hide real changes (a
+moved word's samples dropped, a shorter video reported unchanged, a hash that let green and blue changes cancel
+out), so a clean report says "no sampled frame", never exact. `init` re-run on a 0.2.0 project
 advertised `--size` to the old `render.ts` it kept, so it now advertises only what that `render.ts` documents.
 `shoulder: 0` undersampled bright motion: the adaptive sampler's error estimate ran every frame through the full
 tone shoulder (2.35 levels measured where 4.85 showed), and now applies as much as the frame's post does. One
@@ -503,7 +505,8 @@ render output.
 method, and nothing leaves the machine until the user asks. (Claude Code's `disable-model-invocation` takes the
 description out of context, so "put this in git" would get the model's own way; both tools' validators reject
 the key.) SKILL.md and `references/repository-files.md` hold the method (files by role, not type; Git LFS
-offered, never set up; keys and the commit identity checked before the first commit). `scripts/audit.ts` (Codex's)
+offered, never set up; keys and personal details checked before the first `git add`, the commit identity
+before the first commit). `scripts/audit.ts` (Codex's)
 finds key copies, key files, home paths, e-mails, oversized files and duplicates in the working set, the index
 and the history (on channel project 1 it flags `TREATMENT.md:151–152`); only secret-named `.env` values count,
 since as literals `NODE_ENV=production` would have blocked every file saying "production". init no longer counts
@@ -614,9 +617,9 @@ averaged scores (a salience score once pulled a design toward the cliché its br
 from sources (copies drift); three titles, 4K by default, an SRT, channel memory across projects (the user asked
 for one title at 1280x720; captions offered).
 
-**Measured and fixed.** YouTube's real tile sizes (youtube.md, measured 2026-10-12) replaced the preview's
-guessed 360, 246 and 168 px; rembg's default model needs a paid licence, and Pillow on Windows drops the font's
-kerning (art.md says what to use instead). A research agent's `.playwright-mcp/` logs (signed links carrying an
+**Measured and fixed.** YouTube's real tile sizes (youtube.md, measured 2026-10-12) replaced the preview's guessed
+360, 246 and 168 px; rembg's default model needs a paid licence for commercial use, and Pillow on Windows drops the
+font's kerning (art.md says what to use instead). A research agent's `.playwright-mcp/` logs (signed links carrying an
 IP) went into a commit; the branch was rewritten before any push.
 
 **What was checked.**
@@ -637,8 +640,8 @@ IP) went into a commit; the branch was rewritten before any push.
   the treatment's Decisions, so a package's go to `youtube/NOTES.md`; its replies stay a few lines, so open
   decisions live in the notes.
 - **Cost:** the runs inherited the user's effort (xhigh, ultra), and the panel took about 537,000 tokens. The
-  user can afford Codex runs, not Claude Code ones at that effort: since then only Codex runs tasks, grading is
-  in scripts, and `trigger.ts` takes `--effort` (a first check: `--effort low --runs 1`).
+  user can afford Codex runs, not Claude Code ones at that effort: the rest of that release's task runs were Codex's,
+  grading moved to scripts, and `trigger.ts` takes `--effort` (a first check: `--effort low --runs 1`).
 - Codex's reviews found `check` passing broken images and failing right ones: an image counts only where Chrome
   draws it (`evals/tests/test_youtube.ts`). **Not run:** `yp-nothing-given`, `yp-images-budget`, cv-24 and
   vi-23 on Codex, anything that spends.
@@ -840,8 +843,10 @@ file that passed for a render.
 frame's motion-blur shutter; a scan flagged 2,154 frames in 72 of 88 entries. Every check before the final
 renders one sub-frame, and verify guards only cuts between entries. Authors had written `t >= frameTime(moment)`,
 which puts the step on a frame's centre. The repair took 8.5 hours overnight without asking. Also: a scene's
-cached grid kept whichever moment first drew it and passed verify (0 of 117 renders), whose seeks come after the
-first fill; `mix.wav` couldn't be replaced while held, so the agent stopped the director's preview 8 times (what
+cached grid kept whichever moment first drew it, which verify's seeks, coming after the first fill, can't catch
+(reproduced on the example: a scene that remembers its first frame passed verify, 0 of 117 renders mismatched);
+the build held the preview link 34 hours though the rule was there; a stale mix voided a critic's sound review
+twice; `mix.wav` couldn't be replaced while held, so the agent stopped the director's preview 8 times (what
 held it is unverified); verify's changed stretches flag 98-100% after a re-timing.
 
 What changed:
@@ -1243,16 +1248,15 @@ thing, not one architecture; no stage count or required struggles in the readine
 work); gates as the director sets them. It also caught that the description's quoted "start by building the game"
 loaded on a bare request (1 of 1; reworded, 0 of 3).
 
-**What else changed.** What applies to any video went to code-video's `references/treatment-template.md`
-(staged-scene tags, setups that land, a Stage column) and `references/critique.md` (the full-cut critic restates
-each explanation; it no longer says `qc.py` shows one-frame pops, which it has no test for: eight reached the
-director), and to soundtrack's `references/elevenlabs.md` (foreign words) and `references/score.md`, moved out of
-nutlight-style so every video gets it. `eleven.py tts` marks a take "check by ear" past 2 semitones from its
-neighbours, never picking: on the block the director flagged, their rejected take read +6.1 and their pick -1.3, and on
-76 real blocks it agreed with librosa's pYIN to a median 0.25 semitones (moving new takes onto unused seeds was
-tried and dropped: a renumbered paragraph would pay for its takes again). Streamed footage and the mix's measures
-are the next two entries. Cases: devlog's trigger set, `dl-build-first`, `dl-explorer-video`. The capture reference
-was reworked in 0.15.0.
+**What else changed.** What applies to any video went to code-video's `references/treatment-template.md` (staged-scene
+tags, setups that land, a Stage column) and `references/critique.md` (the full-cut critic restates each explanation;
+it no longer says `qc.py` shows one-frame pops, which it has no test for: eight reached the director), and to
+soundtrack's `references/elevenlabs.md` (foreign words) and `references/score.md`, moved out of nutlight-style so
+every video gets it. `eleven.py tts` marks a take "check by ear" past 2 semitones from its neighbours, never picking:
+on the block the director flagged, their rejected take read +6.1 and their pick -1.3, and on 76 real blocks it agreed
+with librosa's pYIN to a median 0.25 semitones (moving new takes onto unused seeds was tried and dropped: a renumbered
+paragraph would pay for its takes again). Streamed footage and the mix's measures are the next two entries. Cases:
+devlog's trigger set, `dl-build-first`, `dl-explorer-video`. The capture reference was reworked in 0.15.0.
 
 **Evidence and limits.** Routing on Claude Code (Opus 5.5): devlog 22/22, the bare "start by building the game" 0
 of 3 and with a devlog in view 3 of 3; code-video 27/27, soundtrack 25/25 and video-ideas 25/26 beside it, none
@@ -1361,15 +1365,17 @@ tested on copies.
   own cloned narration, which YouTube's page lists as not needing it ("Cloning one's own voice to create voice
   overs or dubs").
 
-**What changed.** `mix.py`: the median bar is `min(10, under_voice - 2)`, every build says when no joins are
-declared, and the checks have their own version (`STEM_CHECKS`), so `--force` re-measures an older record to the
-same bytes. score.md: a stop the agent chose is a proposal until the director hears it; a plan a project's script
-writes gets its joins from the script; the join check hears energy, not timing or timbre; on audio approved by
-ear, a listening-list flag is listed, not fixed (never a verify failure or a wrong word). elevenlabs.md:
-`eleven.py` sends one paragraph and no context, so longer paragraphs are its lever. treatment-template.md: an
-analogy or example the narration frames as one needs no tag. devlog's SKILL.md: the log is research, not the
-outline. contract.md: an engine from before 0.12.0 takes streamed footage as one port. youtube-package's
-youtube.md: the "not realistic" reading of invented characters' voices, marked as a reading.
+**What changed.** `mix.py`: the median bar is `min(10, under_voice - 2)`, every build says when no joins are declared,
+and the checks have their own version (`STEM_CHECKS`), so `--force` re-measures an older record to the same bytes. The
+finished explainer's own build script, run on copies, made its published `mix.wav` byte for byte, and this release's
+`mix.py` made the same bytes at two revisions, before and after these changes. score.md: a stop the agent chose is a
+proposal until the director hears it; a plan a project's script writes gets its joins from the script; the join check
+hears energy, not timing or timbre; on audio approved by ear, a listening-list flag is listed, not fixed (never a
+verify failure or a wrong word). elevenlabs.md: `eleven.py` sends one paragraph and no context, so longer paragraphs
+are its lever. treatment-template.md: an analogy or example the narration frames as one needs no tag. devlog's
+SKILL.md: the log is research, not the outline. contract.md: an engine from before 0.12.0 takes streamed footage as
+one port. youtube-package's youtube.md: the "not realistic" reading of invented characters' voices, marked as a
+reading.
 
 **Left out.** Sending the neighbours' text from `eleven.py tts`: it changes the request a take is compared with,
 so a take picked with context would read as stale and be paid for again. Another voice rule or window: without
@@ -1466,8 +1472,9 @@ skills (a reader that isn't the one named would exempt itself). The rule kept, d
 reader": a steer leans a model before it has made anything, a check holds something rendered against a bar, and
 every over-correction recorded here was a steer.
 
-**Six changes, meant as checks, facts or ceilings removed, run as one text:** (1) a project's Avoid list takes
-bans only from a named form or style or from the director, none of the session's own; (2) the stills loop and the
+**Six changes, meant as checks, facts or ceilings removed, run as one text:** (1) a project's Avoid list crosses
+out only what a named form or style asks for and adds only what the director turns down, no bans of the
+session's own; (2) the stills loop and the
 full-cut critic name what is in the frame by habit; (3) style frames: "two or three is where to start, not a
 ceiling", and a frame better than the treatment rewrites it; (4) scene authors read the whole treatment; (5) the
 engine's post defaults described as a look; (6) small ones (the Assumed line, "where you can't listen",
@@ -1632,9 +1639,10 @@ wrote the video's own `audio/mix.wav`. Archivo has no Cyrillic, and `shoot` call
 it compared advance widths, and every CJK face is a square wide.
 
 **Measured on that project.** Characters against the Portuguese, the narration translated whole into 8 languages:
-English 1.02, Spanish 1.06, German 1.05, Italian 1.05, Russian 0.92, Japanese 0.50, Korean 0.49, Chinese 0.31 (as
-ratios to English, the estimate's table, `CHAR_RATIO` in `dub.py`). For the preset's other seven, ten of the
-English script's paragraphs (1,225 characters) were translated into 7 more languages the way a dub's are: French
+English 1.02, Spanish 1.06, German 1.05, Italian 1.05, Russian 0.92, Japanese 0.50, Korean 0.49, Chinese 0.31.
+The estimate's table (`CHAR_RATIO` in `dub.py`) holds them divided by English's, as ratios to English (Spanish
+1.04, Portuguese 0.98). For the preset's other seven, ten of the English script's paragraphs (1,225 characters)
+were translated into 7 more languages the way a dub's are, so these are against the English already: French
 1.11, Indonesian 1.04, Vietnamese 1.00, Turkish 0.95, Hindi 0.91 (code points, what ElevenLabs bills), Bengali
 0.88, Arabic 0.79; the eight measured whole came within 0.05 of their ratios on the same ten paragraphs. Billed:
 0.49 credits a character on that account (Multilingual v2), where the estimate keeps the list's 1.
@@ -1876,8 +1884,8 @@ one 455-line module beside the Nutlight code kit, a `PixelStage` turning each la
 the kit's own look. One critic round ("still Nutlight: yes"; 16-bit "at a glance yes, on inspection no") became the
 craft: light in flat steps, off a screen's face (73% of 2×2 cells there had held 3 or 4 colours); a three-drawing idle
 (resting characters had redrawn at every step, 21 in 20); an opening not held still; a hop in whole pixels. A dither
-fixed to the screen flipped 3,263 pixels on an odd scroll (12 once anchored to the layer). The director: "yes, the look
-is approved. no need to do a final render now. let's work on the skill change you recommended."
+fixed to the screen flipped 3,263 pixels on an odd scroll (12 once anchored to the layer). The director: "yes, the
+look is approved. no need to do a final render now. let's work on the skill change you recommended."
 
 **Why one skill, with a version you name.** A sibling would answer to the same word ("Nutlight"), so which loaded
 would be a toss-up; it would copy the 500 KB kit, which drifts, or reach into this skill's folder; and an eighth skill
@@ -1940,14 +1948,16 @@ moment with no shot, a render could mix two makes, and Vite revalidates a stable
 lets through only each shot's folder and manifest; render.ts's own server had been watching (Vite 8 ignores an inline
 `watch: null`).
 
-**The code reviews** (Codex, seven rounds) found real bugs, each fixed with a test in `evals/tests/test_shot.ts`,
-`test_footage.ts` or `test_render_inputs.ts`: a failed publish letting `clean` delete the version on screen (the
-manifest alone now says which is current), **a lock that didn't cover every decision** (every mode now takes it
-first), renders joining two versions, removals of folders the script never made, inputs missed (a `.env`) or chosen
-other than by Bun's scan (`!*.ts`: 7 files to 95), stale versions read as current, links published as links. In a
-project made by init, the preview reloaded by itself when `make` published, a `--jobs 2` draft refused its join when
-the shot was made again mid-render, and without shots the example's 48 frame hashes matched main's. Not checked: a
-publish across two real volumes, a link to a file.
+**The code reviews** (Codex, seven rounds) found real bugs, fixed with tests in `evals/tests/test_shot.ts`,
+`test_footage.ts` or `test_render_inputs.ts` (a listing that fails was checked by injecting the fault, not by a test):
+a failed publish letting `clean` delete the version on screen (the manifest alone now says which is current), **a lock
+that didn't cover every decision** (every mode now takes it first), renders joining two versions, removals of folders
+the script never made, inputs missed (a `.env`) or chosen other than by Bun's scan (`!*.ts`: 7 files to 95), stale
+versions read as current, links published as links, and **a version whose record was lost made again at 1×**,
+replacing a 2× master: the scale is now read from the manifest's size against the recipe's, and make stops for
+`--scale` when that isn't a whole multiple. In a project made by init, the preview reloaded by itself when `make`
+published, a `--jobs 2` draft refused its join when the shot was made again mid-render, and without shots the
+example's 48 frame hashes matched main's. Not checked: a publish across two real volumes, a link to a file.
 
 **Left out, for the gate** (each changes what sessions read or lean toward: one at a time, the old text beside the new
 on every supported model, judged blind; `evals/README.md`): backends.md's lean ("Leave it only for something it can't
@@ -2002,8 +2012,8 @@ Fable 5.2 (a 20-second video, with the skills and alone) and the run above on Op
 | Reading references | 0.3 min | none | 0.5 min |
 
 Reading takes under a minute, so an ablation of the craft references would move under 1% of the time and was not run
-(it may still save context: the median call carried 341K tokens against the alone run's 171K). The critic's rounds
-are the largest named cost, and the round after the director's yes went both ways: polish ending SHIP on Fable, glitter
+(it may still save context: the median call carried 341K tokens against the alone run's 171K). The critic's rounds are
+the largest named cost, and the round after the director's yes went both ways: polish ending SHIP on Fable, glitter
 found in the glass on Opus, so that turn ended without a render. The candidate for the gate: on a short piece, whether
 a yes to a previewed cut changed only by its round's fixes renders without another round, over more than one run a
 side. The vendors' guidance found nothing against this change and orders the candidates (not a result): the ablation
