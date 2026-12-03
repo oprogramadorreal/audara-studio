@@ -7163,6 +7163,17 @@ excused only by a spelling, and only when each heard letter of it is in one, whi
 another ("SSD, DVD", sharing a "D") but not a spelling that begins inside the run ("D D N S" for "DNS"). Its follow-ups,
 taken with that: "SSD, DVD" and Russian "WWDC" ("дабл ю дабл ю ди си").
 
+Codex, at 7532495, held five, four of them made the two rounds before, and the way out was to narrow, not widen. A
+sign first on one capital took the dash of an option ("grep -A 3" heard "-A -3"): a code there is two or three capitals
+again, with the one-letter currencies "R" and "S/" named ("-S/ 50.00"). The two decimals that marked a code before its
+sign read a version as money ("MS-DOS-6.22") and missed "NZD-1'250.00" and "KWD-50.000": a list of known codes now.
+Acronyms of the text could be spelled out of order ("PCI, PC" spelled "P C, P C I, P C", the last "P C" hidden): in
+written order now. After a spelling, the scan went past a doubled pair inside it ("I P V P V 6" for "IPv6"): it goes one
+word on. And letters' names no spelling took were paired with the text's own doubled word ("U U S B" for "USB, USB-C"):
+they are too many, whatever the text says twice.
+Fable would merge 7532495; its notes on it ("GPT-4.50" read as an amount by the two decimals, "-A 5" keeping a minus)
+went with the two decimals and the one capital.
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the

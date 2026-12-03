@@ -1364,6 +1364,14 @@ class DubTest(unittest.TestCase):
         self.assertEqual(rep("SSD, DVD दोनों", "एस एस डी डी वी डी दोनों"), [])
         self.assertEqual(rep("событие WWDC", "событие дабл ю дабл ю ди си"), [])
         self.assertEqual(rep("पोर्ट USB-B है", "पोर्ट यू एस बी बी है"), [])
+        # (codex) an option's dash isn't a sign; known codes only, before a sign; acronyms in written order; the scan one
+        # word on after a spelling; letters' names no spelling takes are a repeat whatever the text says twice
+        self.assertLess(dub.similarity("कमांड grep -A 3 चलाएं", "command grep -A -3 चलाएं"), 0.85)
+        self.assertLess(dub.similarity("बैलेंस -S/ 50.00 है", "balance S/ 50.00 है"), 0.85)
+        self.assertLess(dub.similarity("बैलेंस KWD-50.000 है", "balance KWD 50.000 है"), 0.85)
+        self.assertEqual(rep("PCI, PC दोनों", "पी सी, पी सी आई, पी सी दोनों"), ["पी सी"])
+        self.assertEqual(rep("IP, IPv6 दोनों", "आई पी, आई पी वी पी वी 6 दोनों"), ["पी वी"])
+        self.assertEqual(rep("USB, USB-C दोनों", "यू यू एस बी, यू एस बी सी दोनों"), ["यू"])
         self.assertEqual(rep("यह Bel Air Airport Terminal 2 है", "यह Bel Air air air पोर्ट टर्मि नल टू है"), ["air"])
         self.assertEqual(rep("Huehue", "hue hue hue hue"), [])
         # (codex) the numbers as the words read them: a range, a minus apart, a percent; the Arabic thousands mark aside;
