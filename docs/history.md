@@ -6966,6 +6966,20 @@ without vowel signs ("so so" for "सो सो" isn't a repeat); a word joined 
 isn't one ("bye bye" for "बायबाय"), nor a number the text says twice heard in digits ("22 22"); and a hyphen standing
 apart is a dash ("कमरा - 12"): only "−" apart, or a hyphen on its digits, is a minus.
 
+Codex agreed the bar stays one for every line (dropping "No" from the same line in English passes on main at 0.975)
+and withdrew it, then found seven more, all taken; three were made the round before. Setting a thousands mark aside
+took the point from ".125" and made "23.976" "23976": a decimal comma is a point, and no mark is taken away. "बायबाय"
+took "bye bye bye", one joined word standing for both of two overlapping pairs; and "22 22" paired with the text's
+unrelated "टुक टुक": a run of copies heard is taken whole, a joined word of the text stands for as many of them as it
+sounds most like, vowels deciding ("ha ha ha" is "हाहाहा", "bye bye bye" one more than "बायबाय"), and a number heard
+twice in digits pairs only with the text's own where it falls. The others: "3×5" was "35" (× is x between digits); a
+repeat across a stretch's edge ("VPN VPN server" for "VPN सर्वर") was missed, so the words just beside a stretch heard
+again inside it are a repeat when its text doesn't need them ("VPN VPN" for "VPN वीपीएन" does); a copy in the text's
+other script beside a word in Latin letters ("computer कंप्यूटर" for "computer") is one too; and an acronym beside
+letters' names of two words ("WAV дабл-ю эй ви") uses the scorer's own spelling of them. Its follow-ups, taken: a
+Japanese repeat is shown composed ("ゲーム") and a squared sign once ("㌔"), and a joined word is worked out once per
+run, so 2,000 copies of a word take no time.
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the

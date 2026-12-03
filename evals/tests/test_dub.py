@@ -1214,6 +1214,20 @@ class DubTest(unittest.TestCase):
         for e, h in (("यह सो सो है", "यह so so है"), ("बायबाय", "bye bye"), ("हाहाहा", "ha ha ha"), ("बाईस बाईस", "22 22")):
             self.assertEqual(rep(e, h), [], h)
         self.assertEqual(rep("यह साइंस है", "यह science साइंस है"), ["science"])
+        # (codex) a three-place decimal and a product kept; a joined word stands for the copies it sounds like, no
+        # more; a number pairs with the text's own where it falls; a repeat across a stretch's edge; one in the other
+        # script beside a word in Latin letters; an acronym beside letters' names of two words
+        self.assertLess(dub.similarity(".125किलो", "125kilo"), 0.85)
+        self.assertLess(dub.similarity("23.976फ्रेम", "23976frame"), 0.85)
+        self.assertLess(dub.similarity("3×5 मैट्रिक्स", "35 matrix"), 0.85)
+        self.assertEqual(dub.similarity("3×5 मैट्रिक्स", "3x5 matrix"), 1.0)
+        self.assertEqual(rep("बायबाय", "bye bye bye"), ["bye"])
+        self.assertEqual(rep("हाहाहा", "ha ha ha"), [])
+        self.assertEqual(rep("टुक टुक नंबर बाईस", "tuktuk number 22 22"), ["22"])
+        self.assertEqual(rep("VPN सर्वर", "VPN VPN server"), ["VPN"])
+        self.assertEqual(rep("VPN वीपीएन", "VPN VPN"), [])
+        self.assertEqual(rep("मेरा computer नया है", "मेरा computer कंप्यूटर नया है"), ["कंप्यूटर"])
+        self.assertEqual(rep("формат дабл-ю эй ви", "формат WAV дабл-ю эй ви"), ["WAV"])
         # a run where every word sounds like every other: found a few rows at a time, not all held at once (codex)
         self.assertEqual(dub.loanwords(["кетаб"] * 400, ["ketab"] * 400), (400, 400))
         # a whole passage of loanwords heard in Latin letters: no stack to run out of (codex: 550 words raised)
