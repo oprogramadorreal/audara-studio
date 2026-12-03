@@ -7054,6 +7054,15 @@ for "Bora Bora" (and, Fable found, "DuranDuran DuranDuran"), so it keeps to a so
 again; and where the whole stretch can't tell whether a copy is needed ("टू" for "2" leaves both at nothing), the
 text word beside the copy does ("Bel Air air पोर्ट टर्मि नल टू" for "Bel Air Airport Terminal 2").
 
+Codex, at 711c327, held two wrong takes, both made the two rounds before. The check that every number is the same read
+them after norm() had dropped their points, so "12.5" was "١٫٢٥" (1.25), a price ten times over: the numbers are
+compared with their marks, word by word. And the word beside a copy was weighed against the next heard word alone, so a
+second "air" in "Bel Air air air पोर्ट" was excused: it is weighed against the heard words beside it that best make the
+text word, up to three ("air पोर्ट" is "Airport" already). Its follow-up, taken: the laugh rule is for letters, not
+digits ("12 12 12 12" for "1212" is said twice), with Portuguese "huehue" among the laughs. Fable would merge 711c327;
+its follow-up is the cost of keeping the laugh rule to a letter or two, recorded: "Hua hua hua hua" for "Huahua" and
+four "bye" for "Byebye" read as repeats, rare, where "BoraBora BoraBora" now isn't missed.
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the

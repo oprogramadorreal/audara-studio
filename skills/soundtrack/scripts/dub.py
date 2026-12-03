@@ -819,7 +819,8 @@ def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
     # (and digits by their value where every number is the same on both sides: "123456" for "١٢٣٤٥٦" passes, "1234556"
     # doesn't, a code with a digit said twice; numbers that differ are compared as written, as on main)
     by_value = lambda x: "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in norm(x))
-    same = re.findall(r"\d+", by_value(expected)) == re.findall(r"\d+", by_value(heard))
+    numbers = lambda x: re.findall(r"-?\.?\d+(?:[.,/:–xX-]\d+)*", " ".join(spoken(w) for w in x.split()))
+    same = numbers(expected) == numbers(heard)  # (with their marks, word by word: "12.5" isn't "١٫٢٥", 1.25)
     key = by_value if same else norm
     chars = difflib.SequenceMatcher(None, key(expected), key(heard), autojunk=False).ratio() if norm(expected) else 0.0
     if unspaced:
@@ -965,8 +966,9 @@ def repeats(expected: list[tuple[int, str]], heard: list[tuple[str, float | None
             return None
         text, acc = "".join(ek[i1:i2]), ""
         # (not a word that is a sound of a letter or two again and again, a laugh a voice may stretch: "Ha ha ha ha" for
-        # "Haha"; "BoraBora BoraBora" is a name said twice)
-        again = any(text == text[:m] * (len(text) // m) for m in (1, 2) if len(text) % m == 0 and len(text) > m)
+        # "Haha", "hue hue hue hue" for "Huehue"; "BoraBora BoraBora" is a name said twice, "12 12 12 12" a number)
+        again = text.isalpha() and any(text == text[:m] * (len(text) // m) for m in (1, 2, 3)
+                                       if len(text) % m == 0 and len(text) > m and (m < 3 or text[:3] == "hue"))
         for j in range(j1, j2) if not again else ():  # (the heard words, joined, the text's joined twice or more)
             acc += hk[j]
             if len(text) >= 2 and acc == text and j + 1 < j2 and "".join(hk[j + 1:j2]) == text * (len("".join(hk[j1:j2])) // len(text) - 1):
@@ -989,7 +991,11 @@ def repeats(expected: list[tuple[int, str]], heard: list[tuple[str, float | None
                     whole, copy = " ".join(ew[i1:i2]), "".join(hw[a:a + n])
                     with_, without = alike(whole, "".join(hw[j1:j2])), alike(whole, "".join(rest)) if rest else 0.0
                     if rest and with_ == without == 0.0:  # (the whole can't tell, "टू" for "2": the word beside the copy)
-                        w0, near = (ew[i1], rest[0]) if a == j1 else (ew[i2 - 1], rest[-1])
+                        w0 = ew[i1] if a == j1 else ew[i2 - 1]
+                        # (the heard words beside the copy that best make that word, up to three: "air पोर्ट" for
+                        # "Airport", so a second "air" before it is too many)
+                        parts = [rest[:m] if a == j1 else rest[len(rest) - m:] for m in range(1, min(3, len(rest)) + 1)]
+                        near = "".join(max(parts, key=lambda ws: alike(w0, "".join(ws))))
                         with_ = alike(w0, copy + near if a == j1 else near + copy)
                         without = alike(w0, near)
                     if not rest or with_ <= without:

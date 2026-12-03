@@ -1277,6 +1277,11 @@ class DubTest(unittest.TestCase):
         self.assertLess(dub.similarity("١٢٣٤٥٦", "1234556"), 0.85)
         self.assertEqual(rep("Choose Bora Bora for the next stop", "Choose BoraBora BoraBora for the next stop"), ["BoraBora"])
         self.assertEqual(rep("Bel Air Airport Terminal 2", "Bel Air air पोर्ट टर्मि नल टू"), [])
+        # (codex) every number with its marks before digits are read by value; the compound beside a copy, not one word
+        self.assertLess(dub.similarity("السعر ١٫٢٥ دينار", "السعر 12.5 دينار"), 0.85)
+        self.assertEqual(dub.similarity("السعر ١٫٢٥ دينار", "السعر 1.25 دينار"), 1.0)
+        self.assertEqual(rep("यह Bel Air Airport Terminal 2 है", "यह Bel Air air air पोर्ट टर्मि नल टू है"), ["air"])
+        self.assertEqual(rep("Huehue", "hue hue hue hue"), [])
         # (fable) words decide where a stretch credits more than its words in Latin letters alone would, so an
         # uncredited one beside a loanword doesn't turn the line back to characters
         tail = " और यह बहुत अच्छा है जो सब लोग पसंद करते हैं"
