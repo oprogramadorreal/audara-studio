@@ -6932,6 +6932,23 @@ one regression from main: the comparison by characters had kept a number's marks
 taken: a number with its point counts as Latin letters, so the loanwords beside "1.5" are credited; Hebrew "איי" is A
 as well as I; Gujarati "યુ" is U.
 
+Fable would merge 7c34ee3; Codex found six more wrong takes passing there, all taken. "1/5liter" passed for "1.5लीटर",
+".5" for "5" and "− 12", a minus apart, for "12": a number's marks are part of the sound of a word too, a leading
+point is kept, and a minus standing apart joins the number after it. "decrypt" passed for "एन्क्रिप्ट": a negating
+prefix swapped for another (en- for de-, in- for dis-) makes another word too, though one that only extends the other
+("d", "ds") is the noise of a transliteration, which "डिज़ाइन" (design) showed at once. "NotificationsDashboard" took
+"No नोटिफिकेशन्स Dashboard", the "No" credited because only both edges together were weighed: each edge in Latin
+letters, kept instead, must be heard worse, vowels breaking a tie (so "iPhone" is "i फोन"). A repeat with one copy in
+each script ("computer कंप्यूटर") was no repeat, and one the text says itself ("टिक टिक") hid any other in its
+stretch, and none over four words was looked for: an inserted word beside its text word in the other script is a
+repeat; each of the text's own is paired with one heard; up to twenty words. Its follow-ups, taken: "tom tom" for
+"tomtom" isn't one, and the comparison of consonants is cached. Fable's, taken: within one script a sound written
+apart ("Ha ha ha" for "Hahaha", "w w w" for "www") isn't said twice, so the doubled-word rule keeps to a stretch heard
+in Latin letters where the text isn't; without times, a repeat goes on the line where it falls in its stretch; and the
+note shows the words as heard ("कंप्यूटर", not the key "कपयटर"). Fable's other follow-up stays one: negating prefixes
+outside the list ("एसिंक" heard "sync") still pass, as the voice would have to drop a syllable and no list is
+complete.
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the

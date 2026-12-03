@@ -990,7 +990,7 @@ class DubTest(unittest.TestCase):
         lines = [(0, "Agora eu consigo fazer tudo."), (1, "Hmm, hold on."), (2, "Ok.")]
         heard = lambda s: [(w, float(k)) for k, w in enumerate(s.split())]
         reps = dub.repeats(lines, heard("Agora eu consigo fazer tudo. Hmm, hold on. Hmm, hold on. Ok, ok."), False)
-        self.assertEqual([(r["line"], r["heard"]) for r in reps], [(2, "hmm hold on"), (3, "ok")])
+        self.assertEqual([(r["line"], r["heard"]) for r in reps], [(2, "Hmm hold on"), (3, "ok")])  # (as heard)
         self.assertEqual(dub.repeats(lines, heard("Agora eu con- consigo fazer tudo. Hmm, hold on. Ok."), False)[0]["line"], 1)
         # the repeat said before its own words, and longer text after it than before: by its time, and without
         lines = [(0, "Good evening."), (1, "Hold on, now, I think we should talk about it.")]
@@ -1169,6 +1169,32 @@ class DubTest(unittest.TestCase):
         self.assertEqual(dub.similarity("10,000", "10000"), 1.0)
         self.assertEqual(dub.similarity("Em 1,5 s", "Em 1.5 s"), 1.0)
         self.assertGreaterEqual(dub.similarity("यह डेढ़ जीबी रैम है", "यह 1.5 GB RAM है"), 0.8)
+        # (codex) more wrong takes: a number's marks inside a word, a leading point, a minus apart; a prefix swapped for
+        # its opposite (though "d"/"ds" is noise: "design"); a word in Latin letters at either edge; repeats across
+        # scripts, beside the text's own, and longer than four words; "tom tom" for "tomtom" isn't one
+        self.assertLess(dub.similarity("अब 1.5लीटर पानी लें", "अब 1/5liter पानी लें"), 0.85)
+        self.assertLess(dub.similarity(".5 लीटर लें", "5 liter लें"), 0.85)
+        self.assertLess(dub.similarity("− 12 डेसीबल", "12 decibel"), 0.85)
+        self.assertEqual(dub.similarity("− 12 डेसीबल", "-12 decibel"), 1.0)
+        self.assertLess(dub.similarity("अब फ़ाइल एन्क्रिप्ट करें", "अब फ़ाइल decrypt करें"), 0.85)
+        self.assertLess(dub.similarity("ऐप इनेबल करें", "ऐप disable करें"), 0.85)
+        self.assertLess(dub.similarity("स्क्रीन पर No नोटिफिकेशन्स Dashboard दिखता है",
+                                       "स्क्रीन पर NotificationsDashboard दिखता है"), 1.0)
+        self.assertEqual(dub.similarity("यह i फोन है", "यह iPhone है"), 1.0)
+        rep = lambda e, h: [x["heard"] for x in dub.repeats([(0, e)], [(h, None)], False)]
+        self.assertEqual(rep("आज हम कंप्यूटर की गति मापते हैं", "आज हम computer कंप्यूटर की गति मापते हैं"), ["computer"])
+        self.assertEqual(rep("कंप्यूटर टिक टिक", "computer computer tick tick"), ["computer"])
+        self.assertEqual(rep("कंप्यूटर टिक टिक", "computer tick tick"), [])
+        self.assertEqual(rep("ऑनलाइन कंप्यूटर साइंस डिग्री प्रोग्राम",
+                             "online computer science degree program online computer science degree program"),
+                         ["online computer science degree program"])
+        self.assertEqual(rep("Play the tomtom now", "Play the tom tom now"), [])
+        # (fable) within one script a sound written apart isn't said twice; the line it falls in; the word as heard
+        self.assertEqual(rep("Hahaha", "Ha ha ha"), [])
+        self.assertEqual([(x["line"], x["heard"]) for x in dub.repeats(
+            [(0, "आज हम कंप्यूटर"), (1, "सर्वर चलाते हैं")], [("आज हम computer server server चलाते हैं", None)], False)],
+            [(2, "server")])
+        self.assertEqual(rep("आज हम कंप्यूटर की गति", "आज हम कंप्यूटर कंप्यूटर की गति"), ["कंप्यूटर"])
         # a run where every word sounds like every other: found a few rows at a time, not all held at once (codex)
         self.assertEqual(dub.loanwords(["кетаб"] * 400, ["ketab"] * 400), (400, 400))
         # a whole passage of loanwords heard in Latin letters: no stack to run out of (codex: 550 words raised)
@@ -1194,7 +1220,7 @@ class DubTest(unittest.TestCase):
         # a phrase of eight words said twice, and a word of one letter (codex)
         long_ = "I came here to see the beautiful mountains."
         self.assertEqual(len(dub.repeats([(0, long_)], heard(long_ + " " + long_), False)), 1)
-        self.assertEqual(dub.repeats([(0, "I can do this.")], heard("I I can do this."), False)[0]["heard"], "i")
+        self.assertEqual(dub.repeats([(0, "I can do this.")], heard("I I can do this."), False)[0]["heard"], "I")
         self.assertLess(dub.similarity("There are twelve apples", "There are 90 apples"), 0.85)
         self.assertLess(dub.similarity("yes we can do it", "yes 1 2 3 4"), 0.85)
         self.assertLess(dub.similarity("kısa yazı", "uzun film"), 0.85)
