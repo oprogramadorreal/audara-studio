@@ -1045,6 +1045,8 @@ class DubTest(unittest.TestCase):
         self.assertEqual(rep("सॉफ़्टवेयर पर चलता है", "software पर पर चलता है"), ["पर"])
         self.assertEqual(rep("यह कंप्यूटर साइंस है", "यह computer science science है"), ["science"])
         self.assertEqual(rep("बायबाय", "bye bye bye"), ["bye"])
+        self.assertEqual(rep("আবোলতাবোল কথা", "আবোল আবোল তাবোল কথা"), ["আবোল"])  # (only a word said again: codex)
+        self.assertEqual(rep("यह अच्छा C कंपाइलर है", "यह अच्छा C C compiler है"), ["C"])
         for e, h in (("टिक टिक", "tick tick"), ("ओके ओके", "okay okay"), ("हाहाहा", "ha ha ha"), ("बायबाय", "bye bye"),
                      ("यह कंप्यूटर साइंस है", "यह computer science है")):
             self.assertEqual(rep(e, h), [], h)

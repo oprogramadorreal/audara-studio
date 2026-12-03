@@ -7234,8 +7234,13 @@ variants ("software पर पर" for "सॉफ़्टवेयर पर" s
 copy by how the whole stretch sounds kept meeting quirks like that, so the excuse is narrower: a run of copies is
 excused only where a word of the text is all of them joined, more than one fewer ("ha ha ha" for "हाहाहा"; "bye bye
 bye" for "बायबाय" is a repeat). Its two follow-ups taken: key() keeps a vowel sign after another one (the Latin test
-on a mark had dropped it, so "পারে" and "পা" were one key), and the "we’re" test uses the real English line, which
-the shortened one hadn't told apart from 62239e7. A laugh stretched past what the text writes ("hue hue hue hue" for
+on a mark had dropped it, so Bengali "বলে" and "বলো", "কেন" and "কোন", "হতে" and "হতো" were one key, though no real
+verdict changed), and the "we’re" test uses the real English line, which the shortened one hadn't told apart from
+62239e7. Codex, on 0873337, found two copies that sound like a compound or a word beside them still excused
+("আবোল আবোল তা ল" for "আবোলতাবোল", "C C compiler" beside "अच्छा": 11 of its replays that c1b4658 refused): the word of
+the text must itself be a sound said again ("हाहाहा", "बायबाय", "Huehue"). Fable would merge 0873337 (52 of its 55 doubling cases as meant, none
+different from c1b4658); two follow-ups to record, neither in a real take: an interjection respelt and doubled
+("Mm mm" for "Hmm") reads as a repeat, like the stretched "Huehue", and so do four "bye" for "बायबाय बायबाय". A laugh stretched past what the text writes ("hue hue hue hue" for
 "Huehue") is a repeat, as at c1b4658: the laugh rules went with the cut. The real results are unchanged.
 
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a

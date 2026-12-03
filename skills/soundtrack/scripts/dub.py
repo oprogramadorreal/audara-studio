@@ -591,10 +591,12 @@ def doubled(ek: list[str], ew: list[str], i1: int, i2: int, hk: list[str], hw: l
                 r = 2  # (copies in a row)
                 while hk[a + r * n:a + (r + 1) * n] == hk[a:a + n]:
                     r += 1
-                # (excused where a word of the text is all the copies joined, more than one fewer: "ha ha ha" for
-                # "हाहाहा"; "bye bye bye" for "बायबाय" is one too many)
+                # (excused where a word of the text is itself a sound said again and all the copies joined, more than
+                # one fewer: "ha ha ha" for "हाहाहा"; "bye bye bye" for "बायबाय" is one too many, "আবোল আবোল" for
+                # "আবোলতাবোল" a repeat)
                 copy = "".join(hw[a:a + n])
-                if not any(alike(w, copy * r) >= 0.75 and alike(w, copy * r) > alike(w, copy * (r - 1))
+                again = lambda w: any(w == w[:m] * (len(w) // m) for m in range(1, len(w) // 2 + 1) if len(w) % m == 0)
+                if not any(again(key(w)) and alike(w, copy * r) >= 0.75 and alike(w, copy * r) > alike(w, copy * (r - 1))
                            for w in ew[max(0, i1 - 1):i2 + 1]):
                     return a + n, n
                 skip = a + r * n
