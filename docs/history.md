@@ -6883,6 +6883,16 @@ own letters for v, p and z among them and a name of two words ("дабл-ю"). S
 heard with it, as numbers must ("F#" for "إف", "F" for "إف#"), and a word the text already has in Latin letters is
 heard only as itself ("VPN मॉडल" passed as "VPM model").
 
+Asked to tell what should hold the merge from what could follow, Codex named five regressions and one follow-up, all
+taken. Names were compared with their case ("Эй би си" failed as "ABC"): in small letters now. "एफ़", F with the nukta
+Hindi writes for English sounds, wasn't F, so "BDF" passed for "पी डी एफ़" by sound: the nukta is set aside, and the
+one-word Russian W ("даблъю") is among the names. "C++" was "C" in the comparison of words and of characters both, so
+"C++ कोड" passed as "C code": the symbols said (#, +) are kept there. The rule that heard a word the text has in Latin
+letters only as itself refused "GitHub" for "Git हब", and the spoken-first-letter rule took "iPod" for "आई Pad": the
+part in Latin letters is heard as it is, at the start or end of the word, the rest by sound. Scripts the table hasn't
+(Gujarati, Hebrew) lost the names they had: they are compared in Latin letters with all of them, as before. The
+follow-up, taken too: an invisible mark on the heard side is set aside like one on the written side.
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the

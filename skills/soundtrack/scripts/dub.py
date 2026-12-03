@@ -469,8 +469,8 @@ def tokens(s: str, unspaced: bool) -> list[str]:
 
 
 def latin(w: str) -> bool:
-    """Written in Latin letters (Turkish ı and Vietnamese đ included) or digits."""
-    return all(c.isdigit() or "LATIN" in unicodedata.name(c, "") for c in w)
+    """Written in Latin letters (Turkish ı and Vietnamese đ included), digits, or the symbols said with them ("C++")."""
+    return all(c.isdigit() or c in "#+" or "LATIN" in unicodedata.name(c, "") for c in w)
 
 
 def letters(x: str) -> str:
@@ -552,8 +552,9 @@ def near(q: list[str]):
 
 
 def bare(h: str) -> str:
-    """A word without the punctuation around it, in its usual width: "C.", "C।" and "Ｃ" are "C"; "C#" stays."""
-    h = unicodedata.normalize("NFKC", h.translate(SILENT))
+    """A word without the punctuation around it or an invisible joiner or direction mark, in its usual width: "C.", "C।"
+    and "Ｃ" are "C"; "C#" stays."""
+    h = "".join(c for c in unicodedata.normalize("NFKC", h.translate(SILENT)) if unicodedata.category(c) != "Cf")
     edge = lambda c: unicodedata.category(c)[0] == "P" and c not in "#%&@*/\\"
     i, j = 0, len(h)
     while i < j and edge(h[i]):
@@ -565,8 +566,12 @@ def bare(h: str) -> str:
 
 @functools.lru_cache(maxsize=65536)
 def plain(w: str) -> str:
-    """A written word as letters' names are compared: bare(), without an invisible joiner or direction mark, composed."""
-    return unicodedata.normalize("NFC", "".join(c for c in bare(w) if unicodedata.category(c) != "Cf"))
+    """A written word as letters' names are compared: bare(), in small letters ("Эй" is "эй"), without the nukta of
+    Indic scripts ("एफ़" is "एफ"), composed."""
+    return unicodedata.normalize("NFC", bare(w).lower().translate(NUKTA))
+
+
+NUKTA = str.maketrans("", "", "\u093c\u09bc\u0abc")  # (Devanagari, Bengali and Gujarati: a dot for a sound English has)
 
 
 def script(w: str) -> str:
@@ -582,27 +587,31 @@ NATIVE = {
     "j": "जे জে جيه джей 제이", "k": "के কে كيه кей 케이", "l": "एल এল إل эл 엘", "m": "एम এম إم эм 엠",
     "n": "एन এন إن эн 엔", "o": "ओ ও أو оу 오", "p": "पी পি بي پي пи 피", "q": "क्यू কিউ كيو кью 큐", "r": "आर আর آر ар 알",
     "s": "एस এস إس эс 에스", "t": "टी টি تي ти 티", "u": "यू ইউ يو ю 유", "v": "वी ভি في ڤي ви 브이",
-    "w": "डब्ल्यू ডাব্লিউ دبليو дабл-ю 더블유", "x": "एक्स এক্স إكس экс 엑스", "y": "वाई ওয়াই واي уай 와이",
+    "w": "डब्ल्यू ডাব্লিউ دبليو дабл-ю даблъю 더블유", "x": "एक्स এক্স إكس экс 엑스", "y": "वाई ওয়াই واي уай 와이",
     "z": "ज़ेड জেড زد زي зед 제트"}
 SPELLED: dict[str, list[tuple[str, tuple[str, ...]]]] = {}  # (by script: each letter's name, its words)
 for _c, _ns in NATIVE.items():
     for _n in _ns.split():
         SPELLED.setdefault(script(_n), []).append((_c, tuple(plain(x) for x in _n.split("-"))))
+IN_LATIN = {(_c, re.sub(r"[^a-z]", "", anyascii(_n).lower())) for _c, _ns in NATIVE.items() for _n in _ns.split()}
 
 
 @functools.lru_cache(maxsize=65536)
 def letter_named(w: str) -> frozenset[str]:
     """The letter whose English name a written word is: the closest of the one-word names its own script writes, by their
     letters as written, 0.85 or more ("बी" is B, not P; Arabic "فاي" isn't "في" (V); "दिल" isn't D, though "के" is K, as
-    Hindi writes it). Only a word of letters in another script: "एम2" is M2, "सी++" C++, and "AI" in the text is already
-    in Latin letters."""
+    Hindi writes it); in a script the table hasn't, in Latin letters. Only a word of letters in another script: "एम2" is
+    M2, "सी++" C++, and "AI" in the text is already in Latin letters."""
     x = plain(w)
     if not x or latin(x) or any(unicodedata.category(c)[0] not in "LM" for c in x):
         return frozenset()
+    # (a script the table hasn't, Gujarati or Hebrew: the names of all of them in Latin letters)
+    names = [(c, parts[0]) for c, parts in SPELLED[script(x)] if len(parts) == 1] if script(x) in SPELLED else IN_LATIN
+    if script(x) not in SPELLED:
+        x = re.sub(r"[^a-z]", "", anyascii(x).lower())
     best: dict[str, float] = {}
-    for c, parts in SPELLED.get(script(x), ()):
-        n = parts[0]
-        if len(parts) == 1 and 2 * min(len(x), len(n)) >= 0.85 * (len(x) + len(n)):  # (else under 0.85 anyway)
+    for c, n in names:
+        if x and 2 * min(len(x), len(n)) >= 0.85 * (len(x) + len(n)):  # (else under 0.85 anyway)
             best[c] = max(best.get(c, 0.0), difflib.SequenceMatcher(None, x, n, autojunk=False).ratio())
     top = max(best.values(), default=0.0)
     return frozenset(c for c, r in best.items() if r == top >= 0.85)
@@ -612,6 +621,25 @@ def letter_named(w: str) -> frozenset[str]:
 def heard_as(written: str, heard: str) -> tuple[float, float]:
     """alike(), then the letters with their vowels, to break a tie."""
     return alike(written, heard), difflib.SequenceMatcher(None, sound(written)[0], sound(heard)[0], autojunk=False).ratio()
+
+
+def literal(ws: list[str], h: str) -> bool:
+    """Whether a heard word is these written words, where some are already in Latin letters: those as they are, at its
+    start or end, and the rest sounding like what's left ("GitHub" for "Git हब", "PowerPoint" for "Power पॉइंट"; "iPod"
+    isn't "आई Pad")."""
+    x, ws = spoken(h), list(ws)  # (with the symbols said: "C++" isn't "C")
+    lat = lambda w: latin(norm(w)) and not norm(w).isdigit()
+    while ws and lat(ws[0]):
+        if not x.startswith(spoken(ws[0])):
+            return False
+        x, ws = x[len(spoken(ws[0])):], ws[1:]
+    while ws and lat(ws[-1]):
+        if not x.endswith(spoken(ws[-1])):
+            return False
+        x, ws = x[:len(x) - len(spoken(ws[-1]))], ws[:-1]
+    if not ws or any(lat(w) for w in ws):
+        return not ws and not x
+    return bool(x) and alike(" ".join(ws), x) >= 0.75
 
 
 def fewer(ws: list[str]):
@@ -671,8 +699,10 @@ def loanwords(written: list[str], heard: list[str]) -> tuple[int, int]:
                 if (k > 1 and all(t in named for t in range(i, i + k))) or (
                         any(letter[j:j + m]) and any(t in named for t in range(i, i + k))):
                     continue  # (letters' names, "वी पी एन", heard only letter by letter: "VPN", not "VPM" or "PDF/A")
-                if any(lat[i:i + k]) and not (k == m == 1 and norm(w) == norm(h)):
-                    continue  # (a word the text already has in Latin letters is heard as itself: "VPN", not "VPM")
+                if any(lat[i:i + k]):  # (words the text already has in Latin letters heard as they are: "VPN", not "VPM")
+                    if literal(written[i:i + k], h):
+                        yield i, j, k, m
+                    continue
                 r = alike(w, h)
                 if r >= 0.75 and r > max([alike(" ".join(c), h) for c in fewer(written[i:i + k])]
                                          + [alike(w, "".join(c)) for c in fewer(heard[j:j + m])], default=0.0):
@@ -687,9 +717,13 @@ def loanwords(written: list[str], heard: list[str]) -> tuple[int, int]:
                     for k in (1, 2):
                         rest = written[i + n:i + n + k]
                         w = " ".join(rest)
-                        if name and len(x) > 2 and len(rest) == k and not all(t in named for t in range(i + n, i + n + k)) \
-                                and (r := alike(w, x[1:])) >= 0.75 and (
-                                k == 1 or r > max(alike(v, x[1:]) for v in rest)) and heard_as(w, x[1:]) > heard_as(w, x):
+                        if not (name and len(x) > 2 and len(rest) == k) or all(t in named for t in range(i + n, i + n + k)):
+                            continue
+                        if any(lat[i + n:i + n + k]):
+                            if literal(rest, x[1:]):
+                                yield i, j, n + k, 1
+                        elif (r := alike(w, x[1:])) >= 0.75 and (k == 1 or r > max(alike(v, x[1:]) for v in rest)) \
+                                and heard_as(w, x[1:]) > heard_as(w, x):
                             yield i, j, n + k, 1
 
     # (the table from the end, a row at a time: from (i, j) on, the most credited, then the most heard words taken, as
@@ -712,17 +746,23 @@ def loanwords(written: list[str], heard: list[str]) -> tuple[int, int]:
     return v >> 20, v & 0xFFFFF
 
 
+def spoken(s: str) -> str:
+    """norm(), keeping the symbols said with a word: "C++" isn't "C", nor is "C#"."""
+    s = unicodedata.normalize("NFKD", s.lower())
+    return "".join(c for c in s if unicodedata.category(c)[0] in "LN" or c in "#+")
+
+
 def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
     """How much of the text the transcript heard, words it added counting against it: by characters, or by words where
     that is higher and a run of the text in another script came back in Latin letters that sound like it, as
     transcribers write an English loanword in Hindi or Bengali ("कंप्यूटर" heard as "computer", not as "banana"). A
     number in digits isn't credited: nothing here reads "बारह" as 12, so "90" for it would pass."""
-    chars = difflib.SequenceMatcher(None, norm(expected), norm(heard), autojunk=False).ratio() if norm(expected) else 0.0
+    chars = difflib.SequenceMatcher(None, spoken(expected), spoken(heard), autojunk=False).ratio() if norm(expected) else 0.0
     if unspaced:
         return chars
     raw = lambda x: [w for w in x.replace("-", " ").split() if norm(w)]  # (the words as written, beside their keys)
     er, hr = raw(expected), raw(heard)
-    ew, hw = [norm(w) for w in er], [norm(w) for w in hr]
+    ew, hw = [spoken(w) for w in er], [spoken(w) for w in hr]
     if not ew:
         return chars
     got = extra = 0

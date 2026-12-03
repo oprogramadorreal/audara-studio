@@ -1113,6 +1113,18 @@ class DubTest(unittest.TestCase):
         self.assertLess(dub.similarity("اضغط إف", "اضغط F#"), 0.85)
         self.assertLess(dub.similarity("اضغط إف#", "اضغط F"), 0.85)
         self.assertLess(dub.similarity("VPN मॉडल", "VPM model"), 0.85)
+        # (codex, as regressions) a capital letter; a nukta; a script the table hasn't; "C++" isn't "C"; the part in
+        # Latin letters of a word heard as it is; an invisible mark on the heard side
+        self.assertEqual(dub.similarity("Эй би си", "ABC"), 1.0)
+        self.assertLess(dub.similarity("यह पी डी एफ़ है", "यह BDF है"), 0.85)
+        self.assertEqual(dub.similarity("नज़र करें डी एफ़", "नज़र करें DF"), 1.0)
+        self.assertEqual(dub.similarity("બી બી સી", "BBC"), 1.0)
+        self.assertEqual(dub.similarity("לחץ סי", "לחץ C"), 1.0)
+        self.assertLess(dub.similarity("C++ कोड", "C code"), 0.85)
+        self.assertEqual(dub.similarity("Git हब खोलें", "GitHub खोलें"), 1.0)
+        self.assertEqual(dub.similarity("आई Pad खोलें", "iPad खोलें"), 1.0)
+        self.assertLess(dub.similarity("आई Pad खोलें", "iPod खोलें"), 0.85)
+        self.assertEqual(dub.similarity("اضغط سي", "اضغط " + chr(0x200E) + "C"), 1.0)
         # a run where every word sounds like every other: found a few rows at a time, not all held at once (codex)
         self.assertEqual(dub.loanwords(["кетаб"] * 400, ["ketab"] * 400), (400, 400))
         # a whole passage of loanwords heard in Latin letters: no stack to run out of (codex: 550 words raised)
