@@ -232,7 +232,7 @@ better is); removing the Avoid list (Codex's jazz loop converged without it); a 
   over a background any song could have, no better than before; the text naming that pattern came after that run.
 - **Codex follows the process better than Claude, and its taste less:** link in two minutes, style frames in three;
   but it kept converging (the paper twin in stone and orange after a rejection), its style frames restyled one
-  layout, and its critics "shipped all of it as justified". The critic now counts only the treatment's own argument
+  layout, and its critics shipped all of it as justified. The critic now counts only the treatment's own argument
   for an archetype. Claude's taste carried its runs while its process slipped.
 - **Direction held:** a locked script's 43 words came out exactly, and a timecode stayed off the beat grid "by
   their word". **Fixed in the text:** treatments and links shown only at the end of 55–88-minute silent builds;
@@ -391,7 +391,8 @@ out of SKILL.md (it names the contract verify checks); ending a short piece with
 preview at the user's request, 0.2.0).
 
 **What 0.4.0 checked** (Opus 5.5 at xhigh, GPT-6 Astra at ultra; three blind Opus 5.5 judges, "would impress"
-means, 1–10; most runs on the first text, where the lead built a piece up to about 30 s alone):
+means, 1–10, on finals, Claude's 0.3.0 projects rendered to finals for it, where the director had compared
+previews; most runs on the first text, where the lead built a piece up to about 30 s alone):
 
 - **On the showreels the lead alone lost to 0.3.0 in both tools.** Résumé reel, Claude then Codex: no plugin 9.0
   and 7.3, 0.3.0 8.7 and 6.7, the first text 8.3 and 6.3/5.0. Psychedelic: no plugin 8.3 and 4.7, 0.3.0 9.0 and
@@ -407,13 +408,16 @@ means, 1–10; most runs on the first text, where the lead built a piece up to a
   weren't judged.
 - **Found, not changed:** Codex rendered a showreel unasked in all six runs ("A render is included to make the
   requested video directly usable"). verify's determinism probe fails now and then at 1/255 on a few hundred pixels
-  and passes on a rerun: in the sky run the chase cost about 23 minutes and ended by merging two timeline entries
-  to make the failure go away; such a difference could be a warning. Critics missed five bells over the sky video's
+  and passes on a rerun: in the sky run the chase cost about 23 minutes, found one real bug (a `pow()` of a
+  negative base, NaN in a shader) and then merged two timeline entries to make the failure go away; such a
+  difference could be a warning. Critics missed five bells over the sky video's
   frozen last second and a half. A lyric final came out at 374 MB for 30 s. A Codex run without the plugin read
   this repo's AGENTS.md from the folder above with its own `Get-Content`.
 
 **The PR review** found that `init --force` never replaces `src/engine/`, so an updated 0.3.0 project's player
-called a `warm()` its engine lacked: the player now warms only an engine that has it.
+called a `warm()` its engine lacked: the player now warms only an engine that has it. And `warm()` reset the
+engine's last time but not each scene's, so a stateful entry shorter than the seek window skipped its reset (in
+Codex's reproduction a 1.0–1.2 s entry started at simulation step 48, not 1); it now resets every scene's.
 
 ## 0.4.0 by hand: the preview link, and where the time goes (0.4.1, 2026-10-07)
 
@@ -856,10 +860,11 @@ What changed:
   in 23 minutes; two that drew the whole 13 minutes took over two hours each). Its hand-off offers a critic round
   only when it rebuilt much of the cut or left something the lead's checks couldn't settle (Codex: an offer every
   round is ceremony). SKILL.md's Critic line and status line follow.
-- **render.ts (template):** load errors stop a run before any frame and before the file takes its name; a
-  progress line every 10 s with the last minute's rate; `-shortest` gone (at 29.97 fps it cut the last frame).
-  `video --jobs N` renders pieces of about 4 s on N browsers, ends at hard cuts and never inside a stateful scene,
-  comparing frames where pieces meet; `--resume` reuses pieces only while inputs are unchanged and hashes match.
+- **render.ts (template):** load errors stop a run before any frame and before the file takes its name; a progress
+  line every 10 s with the last minute's rate; `-shortest` gone (at 29.97 fps it cut the last frame). `video --jobs N`
+  renders pieces of about 4 s on N browsers, a piece's end moved to a hard cut nearby and never inside a stateful
+  scene, comparing frames where pieces meet; `--resume` reuses pieces only while inputs are unchanged and hashes
+  match.
 - **contract.md, engine-guide-template.md:** compare the clock, not the moment (`frameTime(t) >= tCut`), a
   `--samples 12` still at the frame nearest a step to see it; the cache rule corrected. Eval
   cv-direction-rejection: rounds of notes run no critic round after the hand-off.
@@ -1065,14 +1070,15 @@ kit; nothing was spent. Left open: the voice about 8 dB over the music against t
 lighter than the references (7% near-black against 15%). The user judged the final MP4 good.
 
 **Codex's reviews of the kit**, probing in memory helpers no run had drawn, found 14 defects over three reviews
-(reaches that reported success while the paw missed, a sky that ignored a lens's clip, marks lit by the moment
-they flushed, among others), all fixed with held poses unchanged. The arm blend took four designs, each broken by
-a counterexample: lerping joint positions (opposed forearms cancel half-way); lerping angles the short way round
-(stand → tap jumped 114 units); a fixed cut on the upper arm's angle (it flipped when the body moved 2 units);
-and a 37-unit front-view jump came from an earlier fix lerping positions again. A blend between two angles has to
-switch sides somewhere (there's no continuous mean on a circle), so the switch sits where a paw doesn't go: in
-1,080 blends per view, every paw step over 12 units per 1/200 of a blend had its target inside the torso, behind
-the back, or at the cut over the head.
+(reaches that reported success while the paw missed, a sky that ignored a lens's clip, marks lit by the moment they
+flushed, among others), all fixed; held poses and the cast sheet stayed as they were, apart from two visible changes
+(`startled`'s front paws following its raised forearms, the typing squirrel's reach landing). The arm blend took four
+designs, each broken by a counterexample: lerping joint positions (opposed forearms cancel half-way); lerping angles
+the short way round (stand → tap jumped 114 units); a fixed cut on the upper arm's angle (it flipped when the body
+moved 2 units); and a 37-unit front-view jump came from an earlier fix lerping positions again. A blend between two
+angles has to switch sides somewhere (there's no continuous mean on a circle), so the switch sits where a paw doesn't
+go: in 1,080 blends per view, every paw step over 12 units per 1/200 of a blend had its target inside the torso,
+behind the back, or at the cut over the head.
 
 ## What a video is for: standing editorial guidance (0.10.0, 2026-11-02)
 
@@ -1166,13 +1172,14 @@ belong together or what the feet stand on, and most of a shot sits at depth 1. T
 passer-by is drawn before or after all of a thing (its stand, clothes, held props), and look.md has the critic
 check every crossing on stills. The video wasn't edited.
 
-**The brows** (reproduced at 4K): the far eye's barely lowered lid still got the full-width cream patch, a hard
-band over the fur; the near brow, a thin crescent, came down 3.4 units while the lid came down 26, so it floated
-(reference 02's brows are short tapered strokes). In the kit's `squirrel.ts` the brow now tapers and follows its
-own lid (never the blink), and the patch narrows to what covering the eye takes (`lidCoverW`). Tried and dropped:
-narrowing by `chordE` (it left a tilted lid's longer side uncovered, by 7.7 units) and fading the patch in (a grey
-film). The width's largest step over a 0.3-1.0 ramp is 0.0008, but it isn't continuous for every control (a
-sideways gaze can drop it from about 4.9 units to the margin). Of 26 faces on the cast sheet, only the brows moved.
+**The brows** (reproduced at 4K): the far eye's barely lowered lid still got the full-width cream patch, a hard band
+over the fur; the near brow, a thin crescent, came down 3.4 units while the lid came down 26, so it floated (reference
+02's brows are short tapered strokes). In the kit's `squirrel.ts` the brow now tapers and follows its own lid (never
+the blink), and the patch narrows to what covering the eye takes (`lidCoverW`). Tried and dropped: narrowing by
+`chordE` (it left a tilted lid's longer side uncovered, by 7.7 units) and fading the patch in (a grey film). The
+width's largest step over a 0.3-1.0 ramp is 0.0008, but it isn't continuous for every control (a sideways gaze can
+drop it from about 4.9 units to the margin). 26 faces were compared before and after, and on the cast sheet only the
+brows moved.
 
 ## Disk: clean up on request, keep what the next round needs (0.11.0, 2026-11-03)
 
@@ -1189,7 +1196,8 @@ compared, an interrupted render's pieces, decoded music and a uv cache outside `
 scripts' notes said the cache "can be deleted once no script is running".
 
 **What changed.** A "Disk" section in code-video's `references/critique.md` replaced Delivery's offer rather than
-adding a second policy: at a round's end, one line on what could go and what the next round needs, nothing deleted;
+adding a second policy: at a round's end that left several GB, or when the disk is a concern, one line on what
+could go and what the next round needs, nothing deleted;
 a file judged by what it still does, not its age, folder or `.gitignore`; literal paths only, never `git clean` or
 a pattern; a list asked for first waits, and a request to clean up is the yes. init's AGENTS.md carries it in one
 bullet. Case `cv-cleanup-keeps-next-round` plants untracked clutter that git can't protect, and
@@ -1895,22 +1903,24 @@ by hand), so the version is chosen with the Look, in the brief.
 
 **What changed.** The kit gained `pixel.ts` with the round's helpers, and a 16-bit cast sheet as a file of its own
 (imported into the old sheet, `PixelStage` broke it in a project whose kit predates 0.16.0: Codex).
-`references/16-bit.md` holds the craft and its checks on rendered frames; the choice goes in the video's treatment,
-or STYLE.md only when the director wants the whole project in 16-bit (Codex: a one-video choice there would reach
-every later Nutlight video). SKILL.md gained one Read-when line; the description is unchanged. Evals ns-21, ns-22 (a
-near-miss), `ns-16bit`. Delivery is `--scale 2` (render.ts has no nearest-neighbour upscale), each grid pixel a
-10×10 block: at the final encode settings (4:2:0), 1080p had 1.1 to 1.3% of pixels over 24/255 off along the 5×5
-blocks' edges, 4K 0 and 3 of 8,294,400. Redrawn at 4K, 60% of grid pixels keep the preview's colour and 37% move one
-or two 15-bit steps; drawing the layers at 1080p inside a 4K render reached only 72-76%, so it was left out.
+`references/16-bit.md` holds the craft and its checks on rendered frames; the choice goes in the video's treatment, or
+STYLE.md only when the director wants the whole project in 16-bit (Codex: a one-video choice there would reach every
+later Nutlight video). SKILL.md gained one Read-when line; the description is unchanged. Evals ns-21, ns-22 (a
+near-miss), `ns-16bit`. Delivery is `--scale 2` (render.ts has no nearest-neighbour upscale), each grid pixel twice
+its 1080p width each way (the test's 5×5 pixels became 10×10 blocks): at the final encode settings (4:2:0), 1080p had
+1.1 to 1.3% of pixels over 24/255 off along the 5×5 blocks' edges, 4K 0 and 3 of 8,294,400. Redrawn at 4K, 60% of grid
+pixels keep the preview's colour and 37% move one or two 15-bit steps; drawing the layers at 1080p inside a 4K render
+reached only 72-76%, so it was left out.
 
-**Checked.** The kit's copy draws the approved video exactly (80 stills, no pixel different); every 10×10 block of
-seven 4K stills is one colour within 2/255, compared per grid pixel rounded to 15-bit since raw RGB carries the
-engine's output dither. ns-21 loaded nutlight-style 3 of 3 on Opus 5.5; ns-22 loaded code-video 3 of 3 and
-nutlight-style in none. Codex held that the gate should block the merge (16-bit.md tells sessions how to stage); two
-leaning lines (give the opening an action; make the subject big enough) became checks with the test's numbers.
-**Not run:** the gate for a change of taste (main's skills beside these on a 16-bit request, on Fable 5.2, Opus 5.5,
-a smaller Claude model and Codex's default, judged blind and by the director: `evals/README.md`; the new lines load
-only when 16-bit is asked for), and `ns-16bit` in either tool.
+**Checked.** The kit's copy draws the approved video exactly (80 stills, no pixel different); within each PNG, all
+82,944 10×10 blocks of seven 4K stills are one colour within 2/255 (the engine dithers its output by 1/255), as are
+the 5×5 blocks at 1080p. Checks between frames compare one colour per grid pixel rounded to 15-bit, since raw RGB
+differs in every frame by that dither. ns-21 loaded nutlight-style 3 of 3 on Opus 5.5; ns-22 loaded code-video 3 of 3
+and nutlight-style in none. Codex held that the gate should block the merge (16-bit.md tells sessions how to stage);
+two leaning lines (give the opening an action; make the subject big enough) became checks with the test's numbers.
+**Not run:** the gate for a change of taste (main's skills beside these on a 16-bit request, on Fable 5.2, Opus 5.5, a
+smaller Claude model and Codex's default, judged blind and by the director: `evals/README.md`; the new lines load only
+when 16-bit is asked for), and `ns-16bit` in either tool.
 
 ## Any program inside the loop: shots made outside the browser (0.17.0, 2026-11-25)
 
@@ -2133,7 +2143,8 @@ differences.
   sounds like the word (the earlier package's Hindi voice test failed twice at 81% and Bengali at 65% on transcripts
   a loanword-aware comparison scored 95% and 100%); a number in digits doesn't; tags aren't expected; Cantonese no
   longer passes for the Mandarin the preset promises.
-- **`dub.py plan`** refuses a narration whose lines name more than one speaker instead of pricing it in one voice.
+- **`dub.py plan`** refuses a narration whose lines name more than one speaker, or whose records name several
+  voices (`--voice` names the one when only one speaks), instead of pricing it in one voice.
 - **`eleven.py`'s transcript check** expected each tag and a several-word say entry's words twice: a narration read
   "324 of 411 words match (78.8%)", all 20 listed differences tags or doubled words, its real slips found only in
   the raw transcript. Tags are left out and an entry's words counted once (`spokenPerWord`).
@@ -2203,8 +2214,10 @@ silently); later rounds found a breath taken for a word's start and a scoff or a
 hence the recordings' own `span` and `sound`. At the end the branch lost speech on none of 106 real lines (main on
 six) and kept the start of 1,231 of 1,232 lines with word times 0.4 s late (main 2). Limits recorded, where main
 drops speech silently: a breath can start a moved sentence (0.25 s late); word times far off the sound pass without
-a warning; on takes made before the spans, 243 of 245 real lines replay the previous recording's ending, as on main
-(`place` notes it; `speak` rebuilds the words free). And `dub.py speak --takes` doesn't print eleven.py's takes
+a warning; on takes made before the spans, 243 of 245 real lines whose first word time was pulled back into the
+recording before replay that recording's ending, as on main (`place` notes it; `speak` rebuilds the words free,
+but only while every block's audio and timing file are there and current: with one alignment file missing it
+bought that block again). And `dub.py speak --takes` doesn't print eleven.py's takes
 report, which the lesson points to.
 
 **The reviews, on the word matching.** The first rounds found real holes: "twelve" heard as "90" and Turkish "kısa
@@ -2244,15 +2257,15 @@ an acronym spelled apart lose credit. The rule from here: a change to the voice 
 measured on the real transcripts first, and earns its code by a result there or a failure a real dub is likely to
 make; a written form that might occur is a follow-up, not a blocker.
 
-After the cut both reviewers doubled words and lines in real transcripts and found what it let through (a word
-said twice where the stretch around it sounded right, 136 of 3,026 such variants; a whole Japanese or Chinese line
-said twice, 123 of 123; a false start credited; a word doubled beside a loanword), all fixed: a run of copies is
-excused only where the text's word is itself a sound said again and is all of them joined ("ha ha ha" for
-"हाहाहा"). Both would merge the final version: every real score as before the cut and none below main, the same 107
-repeats, all 60 real voice tests passing, every single-word and whole-line doubling replay caught, placement
-unchanged. Follow-ups, none in a real take: a phrase of four words or more said twice inside a stretch heard
-otherwise passes; a split word whose first half is the word before ("to to day's"), a stretched laugh and "Mm mm"
-for "Hmm" read as repeats.
+After the cut both reviewers doubled words and lines in real transcripts and found what it let through (a word said
+twice where the stretch around it sounded right, 136 of 3,026 such variants; a whole Japanese or Chinese line said
+twice, 123 of 123; a false start credited; a word doubled beside a loanword), all fixed: a run of copies is excused
+only where the text's word is itself a sound said again and is all of them joined ("ha ha ha" for "हाहाहा"). Both
+would merge the final version: every real score as at 0873337 (a revision after the cut) and none below main, the same
+107 repeats, all 60 real voice tests passing, every single-word and whole-line doubling replay caught, placement
+unchanged. Follow-ups, none in a real take: a phrase of four words or more said twice inside a stretch heard otherwise
+passes; a split word whose first half is the word before ("to to day's"), a stretched laugh and "Mm mm" for "Hmm" read
+as repeats.
 
 **Checked** in `evals/tests/test_dub.py` (test_18), `test_eleven_pitch.py` and `test_youtube.ts`.
 
