@@ -7007,6 +7007,12 @@ at once: "format WAV дабл-ю эй ви" for "формат дабл-ю эй �
 across a stretch's edge), "AI ए आई" for "AI", and "bye bye byebye" for "बाय, बायबाय", where a joined word excuses copies
 the transcript also says joined.
 
+Fable would merge d9666a7; of its follow-ups, one taken: making a range one word refused "10 12" for "10 - 12" and read
+a year and a count ("2024 - 15") or a date as one number, so two numbers a dash joins are two numbers now, and "35"
+still isn't "3 5". Doing it showed "3x5" was read as 3 and 5 in the sound of a word, and that anyascii keeps "×" as
+it is: an x between digits is part of the number, × is x. Recorded: a year heard in two halves ("19 19" for "उन्नीस सौ
+उन्नीस") and an acronym with a doubled letter heard apart ("A A MD" for "एएमडी") read as repeats.
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the

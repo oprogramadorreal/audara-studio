@@ -505,13 +505,13 @@ def sound(x: str) -> tuple[str, str, tuple[str, ...], tuple[str, ...]]:
     """A word as alike() hears it: its letters once in Latin letters (anyascii), their consonants, its numbers, the
     symbols said with it (#, +; a slash rarely is, and a transcript adds or drops one: "TCP/IP"). A mark nobody says is
     left out; a symbol that is said stays ("2×2" is "2x2", "㎏" is "kg")."""
-    y = anyascii(FRACTION.sub(r"+\1", x.translate(SILENT)))
+    y = anyascii(FRACTION.sub(r"+\1", x.translate(SILENT)).replace("×", "x"))  # (anyascii keeps ×)
     a = letters(y)
     # (a number with its marks: "1.5" isn't "1/5", ".5" isn't "5", "-12" isn't "12", though "GPT-4" is "GPT4")
     # (a decimal comma a point, "1,5" is "1.5"; a comma before three digits may be thousands, so it stays)
     nums = tuple(re.sub(r",(?!\d{3}(?!\d))", ".", n)
-                 for n in re.findall(r"(?:(?<![0-9A-Za-z])-)?(?:(?<![0-9])\.)?\d+(?:[.,/:-]\d+)*", y))
-    return a, re.sub(r"[aeiou]", "", a), nums, tuple(re.findall(r"[#+%]", y))  # (a range's dash: "3–5" isn't "3x5")
+                 for n in re.findall(r"(?:(?<![0-9A-Za-z])-)?(?:(?<![0-9])\.)?\d+(?:[.,/:x-]\d+)*", y))
+    return a, re.sub(r"[aeiou]", "", a), nums, tuple(re.findall(r"[#+%]", y))  # (a range's dash, a product's x: "3–5" isn't "3x5")
 
 
 NEGATING = ("", "n", "nn", "d", "ds", "ns")  # (un-, in-, en-; non-; de-; dis-; mis-, as consonants)
@@ -821,7 +821,7 @@ def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
     def raw(x: str) -> list[str]:  # (the words as written, beside their keys; "C ++" is "C++", "− 12" "−12")
         out: list[str] = []
         sign = ""
-        x = re.sub(r"(?<=\d)\s*[-‐‑–—]\s*(?=\d)", "–", x)  # (a range, whatever its dash: "3-5", "10 - 12" are "3–5")
+        x = re.sub(r"(?<=\d)\s*[-‐‑–—]\s*(?=\d)", " ", x)  # (two numbers a dash joins, apart: "3–5" is "3 5", "35" isn't)
         for w in re.sub(r"(?<=\S)-|-(?!\.?\d)", " ", x).split():  # (a hyphen joins words; on digits it's a minus)
             if w == "−":  # (a minus sign apart: "− 12"; a hyphen apart is a dash, "कमरा - 12")
                 sign = w

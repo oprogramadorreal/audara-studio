@@ -1249,6 +1249,10 @@ class DubTest(unittest.TestCase):
         self.assertEqual(rep("संख्या 1.5, 15 हैं", "numbers 1.5, 15 हैं"), [])
         self.assertEqual(rep("बायबाय बायबाय", "bye bye bye bye"), [])
         self.assertEqual(rep("बायबाय बायबाय", "bye bye bye bye bye"), ["bye"])
+        # (fable) two numbers a dash joins are two numbers: a range heard apart, a year and a count, a date
+        self.assertEqual(dub.similarity("यह 10 - 12 मॉडल हैं", "यह 10 12 model हैं"), 1.0)
+        self.assertEqual(dub.similarity("साल 2024 - 15 सर्वर लगे", "साल 2024 15 server लगे"), 1.0)
+        self.assertLess(dub.similarity("3–5 मिनट रुकें", "35 minute रुकें"), 0.85)
         # a run where every word sounds like every other: found a few rows at a time, not all held at once (codex)
         self.assertEqual(dub.loanwords(["кетаб"] * 400, ["ketab"] * 400), (400, 400))
         # a whole passage of loanwords heard in Latin letters: no stack to run out of (codex: 550 words raised)
