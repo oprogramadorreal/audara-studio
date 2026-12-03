@@ -816,9 +816,12 @@ def similarity(expected: str, heard: str, unspaced: bool = False) -> float:
     transcribers write an English loanword in Hindi or Bengali ("कंप्यूटर" heard as "computer", not as "banana"). A
     number in digits isn't credited: nothing here reads "बारह" as 12, so "90" for it would pass."""
     # (by characters as on main, so "1,5" for "1.5" or "10000" for "10,000" costs nothing; by words, what is said)
-    # (and a digit by its value, "١٢٣" is "123", as the words compare them)
+    # (and digits by their value where every number is the same on both sides: "123456" for "١٢٣٤٥٦" passes, "1234556"
+    # doesn't, a code with a digit said twice; numbers that differ are compared as written, as on main)
     by_value = lambda x: "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in norm(x))
-    chars = difflib.SequenceMatcher(None, by_value(expected), by_value(heard), autojunk=False).ratio() if norm(expected) else 0.0
+    same = re.findall(r"\d+", by_value(expected)) == re.findall(r"\d+", by_value(heard))
+    key = by_value if same else norm
+    chars = difflib.SequenceMatcher(None, key(expected), key(heard), autojunk=False).ratio() if norm(expected) else 0.0
     if unspaced:
         return chars
     def raw(x: str) -> list[str]:  # (the words as written, beside their keys; "C ++" is "C++", "− 12" "−12")
@@ -961,8 +964,9 @@ def repeats(expected: list[tuple[int, str]], heard: list[tuple[str, float | None
         if unspaced:
             return None
         text, acc = "".join(ek[i1:i2]), ""
-        # (not a word that is one sound again and again, a laugh a voice may stretch: "Ha ha ha ha" for "Haha")
-        again = any(text == text[:m] * (len(text) // m) for m in range(1, len(text) // 2 + 1) if len(text) % m == 0)
+        # (not a word that is a sound of a letter or two again and again, a laugh a voice may stretch: "Ha ha ha ha" for
+        # "Haha"; "BoraBora BoraBora" is a name said twice)
+        again = any(text == text[:m] * (len(text) // m) for m in (1, 2) if len(text) % m == 0 and len(text) > m)
         for j in range(j1, j2) if not again else ():  # (the heard words, joined, the text's joined twice or more)
             acc += hk[j]
             if len(text) >= 2 and acc == text and j + 1 < j2 and "".join(hk[j + 1:j2]) == text * (len("".join(hk[j1:j2])) // len(text) - 1):
@@ -982,8 +986,13 @@ def repeats(expected: list[tuple[int, str]], heard: list[tuple[str, float | None
                 # heard words taken, "air port" for "एयरपोर्ट" after "Bel Air" takes both; where the text is in Latin
                 # letters, it heard no better with the copy than without, "air पोर्ट" for "Airport" is)
                 if all(map(latin, ek[i1:i2])):
-                    whole = " ".join(ew[i1:i2])
-                    if alike(whole, "".join(hw[j1:j2])) <= alike(whole, "".join(rest)) if rest else True:
+                    whole, copy = " ".join(ew[i1:i2]), "".join(hw[a:a + n])
+                    with_, without = alike(whole, "".join(hw[j1:j2])), alike(whole, "".join(rest)) if rest else 0.0
+                    if rest and with_ == without == 0.0:  # (the whole can't tell, "टू" for "2": the word beside the copy)
+                        w0, near = (ew[i1], rest[0]) if a == j1 else (ew[i2 - 1], rest[-1])
+                        with_ = alike(w0, copy + near if a == j1 else near + copy)
+                        without = alike(w0, near)
+                    if not rest or with_ <= without:
                         return max(a, b), n
                 elif loanwords(ew[i1:i2], rest) >= loanwords(ew[i1:i2], hw[j1:j2]):
                     return max(a, b), n

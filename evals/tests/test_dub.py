@@ -1272,6 +1272,11 @@ class DubTest(unittest.TestCase):
         self.assertEqual(rep("Bel Air Airport", "Bel Air air पोर्ट"), [])
         self.assertEqual(rep("Haha that is funny", "Ha ha ha ha that is funny"), [])  # (a laugh stretched: fable)
         self.assertEqual(dub.similarity("رمز التحقق ١٢٣٤٥٦", "رمز التحقق 123456"), 1.0)
+        # (codex) digits by value only where every number is the same: a code with a digit said twice fails; a name of a
+        # sound said twice isn't a laugh; the word beside a copy decides where the whole can't
+        self.assertLess(dub.similarity("١٢٣٤٥٦", "1234556"), 0.85)
+        self.assertEqual(rep("Choose Bora Bora for the next stop", "Choose BoraBora BoraBora for the next stop"), ["BoraBora"])
+        self.assertEqual(rep("Bel Air Airport Terminal 2", "Bel Air air पोर्ट टर्मि नल टू"), [])
         # (fable) words decide where a stretch credits more than its words in Latin letters alone would, so an
         # uncredited one beside a loanword doesn't turn the line back to characters
         tail = " और यह बहुत अच्छा है जो सब लोग पसंद करते हैं"

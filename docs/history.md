@@ -7047,6 +7047,13 @@ reads a digit by its value too, so "123456" for "١٢٣٤٥٦" passes on a line 
 93dd74b; its follow-up, taken: a word that is one sound again and again ("Haha") heard with twice its syllables is a
 laugh stretched, not said twice.
 
+Codex, at 668250a, held one wrong take: reading digits by their value made "1234556" pass for "١٢٣٤٥٦" at 0.923, a code
+with a digit said twice, where main refuses it outright: digits are read by value only where every number on both
+sides is the same, and compared as written otherwise. Its follow-ups, taken: the laugh rule hid "BoraBora BoraBora"
+for "Bora Bora" (and, Fable found, "DuranDuran DuranDuran"), so it keeps to a sound of a letter or two again and
+again; and where the whole stretch can't tell whether a copy is needed ("टू" for "2" leaves both at nothing), the
+text word beside the copy does ("Bel Air air पोर्ट टर्मि नल टू" for "Bel Air Airport Terminal 2").
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the
