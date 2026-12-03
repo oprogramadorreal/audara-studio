@@ -7020,6 +7020,13 @@ at 0.857 where main refuses it at 0.825. Words decide only where more were credi
 letters, so at least one in another script. Its follow-ups, taken: Arabic ٪ is %, and a joined word is weighed against
 as many copies as the run has ("हाहाहाहा" is four "ha", though two are only 0.667 like it).
 
+Fable would merge 790276a. Two follow-ups it added are recorded: a percent sign heard as a word after its digits ("90
+percent" for "90%") now costs a word, of the kind of "C sharp" for "C#", and a line of twelve words or fewer with it
+would fail (the real transcripts wrote the sign or the whole number in words, never digits and a word; if it bites,
+leaving % out of the marks that must be heard fits the rule that a short word dropped is for the listen); and four
+short loanwords the text says twice ("app app", "watch watch", "wall wall", "match match") read as repeats, the
+short-loanword gap already recorded.
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the
