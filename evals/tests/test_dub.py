@@ -1195,6 +1195,25 @@ class DubTest(unittest.TestCase):
             [(0, "आज हम कंप्यूटर"), (1, "सर्वर चलाते हैं")], [("आज हम computer server server चलाते हैं", None)], False)],
             [(2, "server")])
         self.assertEqual(rep("आज हम कंप्यूटर की गति", "आज हम कंप्यूटर कंप्यूटर की गति"), ["कंप्यूटर"])
+        # (codex) each word in Latin letters at an edge weighed alone; a minus before a point; a range; a whole number
+        # and its fraction; a decimal comma a point; an acronym said twice, once in each script; a doubled word in
+        # Latin letters beside one in Hindi; a Japanese repeat shown as written
+        self.assertLess(dub.similarity("अब Show No नोटिफिकेशन्स चुनें", "अब ShowNotifications चुनें"), 0.85)
+        self.assertLess(dub.similarity("−.5 डिग्री", ".5 degree"), 0.85)
+        self.assertEqual(dub.similarity("− .5 डेसीबल", "-.5 decibel"), 1.0)
+        self.assertLess(dub.similarity("3–5 मिनट रुकें", "35 minute रुकें"), 0.85)
+        self.assertLess(dub.similarity("1½ कप लें", "11/2 cup लें"), 0.85)
+        self.assertEqual(dub.similarity("1,5литра", "1.5liter"), 1.0)
+        self.assertEqual(rep("सर्वर से वी पी एन जोड़ें", "सर्वर से VPN वी पी एन जोड़ें"), ["VPN"])
+        self.assertEqual(rep("मेरी कंप्यूटर सेटिंग्स देखो", "मेरी computer computer सेटिंग देखो"), ["computer"])
+        self.assertEqual([x["heard"] for x in dub.repeats([(0, "ゲームです")], [("ゲームゲームです", None)], True)], ["ゲーム"])
+        # (fable) a hyphen apart is a dash, not a minus; across scripts the text's words as written, a word joined in the
+        # text heard in two, a number the text says twice
+        self.assertEqual(dub.similarity("यह कमरा - 12 सर्वर वाला है", "यह कमरा 12 server वाला है"), 1.0)
+        self.assertEqual(dub.similarity("1,5लीटर", "1.5liter"), 1.0)
+        for e, h in (("यह सो सो है", "यह so so है"), ("बायबाय", "bye bye"), ("हाहाहा", "ha ha ha"), ("बाईस बाईस", "22 22")):
+            self.assertEqual(rep(e, h), [], h)
+        self.assertEqual(rep("यह साइंस है", "यह science साइंस है"), ["science"])
         # a run where every word sounds like every other: found a few rows at a time, not all held at once (codex)
         self.assertEqual(dub.loanwords(["кетаб"] * 400, ["ketab"] * 400), (400, 400))
         # a whole passage of loanwords heard in Latin letters: no stack to run out of (codex: 550 words raised)

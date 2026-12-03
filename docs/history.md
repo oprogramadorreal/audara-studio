@@ -6949,6 +6949,23 @@ note shows the words as heard ("कंप्यूटर", not the key "कप�
 outside the list ("एसिंक" heard "sync") still pass, as the voice would have to drop a syllable and no list is
 complete.
 
+Fable would merge e51efcd; Codex held it on six. One isn't the loanwords': a word dropped from a line of seven ("No",
+or the minus of "−12 dB") leaves 0.857 or more and passes, as the same omission does on main in every language
+without loanwords, since the 0.85 bar is there for a transcriber's noise. Main refuses those lines only because it
+refuses every loanword line, right or wrong. A single word dropped from a long line is for the listen to hear, not the
+score, so it stays as it is. The five others, taken: two words in Latin letters on one edge ("Show No") were weighed
+together, so the "No" not said hid in them: each word at an edge, kept instead, is weighed alone. "−.5" was ".5": a
+minus before a point is one. "3–5" was "35" and "1½" "11/2": a range's dash between digits is kept, and a fraction
+after a whole number is apart from it. "VPN वी पी एन" was no repeat: an acronym beside its letters' names, in either
+order, is one. And a doubled word in Latin letters beside a word in Hindi in the same stretch was missed: the rule
+looks at the words in Latin letters in any stretch where the text isn't all in them. Codex's follow-ups, taken: "1,5"
+and "1.5" are one number, a thousands mark aside; a Japanese repeat is shown with its voicing marks ("ゲーム"). One
+stays: when the text says "वी पी एन वी पी एन", "VPN VPN" is flagged, its two acronyms not paired with the four words.
+Fable's follow-ups at e51efcd, taken: across scripts the text's words are compared as written, not by their keys
+without vowel signs ("so so" for "सो सो" isn't a repeat); a word joined in the text heard in two in Latin letters
+isn't one ("bye bye" for "बायबाय"), nor a number the text says twice heard in digits ("22 22"); and a hyphen standing
+apart is a dash ("कमरा - 12"): only "−" apart, or a hyphen on its digits, is a minus.
+
 **Checked.** `test_dub.py` 18. test_18 is new: the pause the word times' gap overlaps beside an interword or a
 comma's pause; word times 0.4 s late, and ending early; a scoff apart from the words kept; a breath before a word
 timed right, with 130 ms and with 20 ms of quiet; speech past a meeting point inside a frame; a sound before the
