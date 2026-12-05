@@ -47,7 +47,7 @@
 // them into world px. (x, y) is the ground point under the hip (standing) or the seat point (sitting).
 import { Atlas, smooth, type Art, type Pt } from './art';
 import { css, lin, mixs, type Col, type RGB } from './color';
-import type { Stage, DrawOpts, Clip, Source } from './stage';
+import { SOURCE, type Stage, type DrawOpts, type Clip, type Source } from './stage';
 import { charLight, CHAR_LIGHT } from './light';
 import { FUR, GEAR, type FurPalette } from './palette';
 import { clamp, hash, lerp, noise1, smootherstep, springStep, TAU } from '../engine/util';
@@ -375,16 +375,21 @@ export function poseKeys(t: number, ks: [number, SqPose][], blend = 0.45, o: { p
     return p;
   }
   let tail = 0, ears = 0;
+  /** smootherstep over [a, b], a step at b when the window has no width */
+  const ss = (a: number, b: number, x: number) => (b - a > 1e-6 ? smootherstep(a, b, x) : x >= b ? 1 : 0);
   for (let i = 1; i < ks.length; i++) {
-    const [ti, pi] = ks[i]!, tp = ks[i - 1]![0], b = Math.min(blend, Math.max(0.05, ti - tp)), lk = b / 0.45;
+    const [ti, pi] = ks[i]!, tp = ks[i - 1]![0], gap = ti - tp;
+    // coincident keys (or a zero blend): a step on the key's time
+    if (gap <= 1e-6 || blend <= 0) { if (t < ti) break; p = pi; continue; }
+    const b = Math.min(blend, gap), lk = b / 0.45;
     // each part's window ends `lead` before the key and never starts before the previous key's time, so a key's pose
     // holds on its own time and the next change can't reach back past it (a short gap shortens the leads, then the blends)
-    const win = (lead: number) => { const te = ti - Math.min(lead * lk, Math.max(0, ti - tp - 0.05)); return [te, Math.min(b, Math.max(0.05, te - tp))] as const; };
+    const win = (lead: number) => { const te = ti - Math.min(lead * lk, gap / 2); return [te, Math.min(b, te - tp)] as const; };
     const [tg, bg] = win(ACT.gaze), [th, bh] = win(ACT.head), [tb, bb] = win(ACT.body);
     if (t <= Math.min(tg - bg, th - bh, tb - bb, ti - b)) break;
     const a = p, dwell = clamp(0.32 / b, 0.2, 0.85);
-    const kA = smootherstep(ti - b, ti, t), kG = smootherstep(tg - bg, tg, t), kH = smootherstep(th - bh, th, t), kB = smootherstep(tb - bb, tb, t);
-    const wH = weighty((t - (th - bh)) / bh, 0), wB = weighty((t - (tb - bb)) / bb, ACT.dip);
+    const kA = ss(ti - b, ti, t), kG = ss(tg - bg, tg, t), kH = ss(th - bh, th, t), kB = ss(tb - bb, tb, t);
+    const wH = bh > 1e-6 ? weighty((t - (th - bh)) / bh, 0) : kH, wB = bb > 1e-6 ? weighty((t - (tb - bb)) / bb, ACT.dip) : kB;
     const m = { ...mixPose(a, pi, kA, dwell) };
     for (const f of BODY_F) m[f] = lerp(a[f], pi[f], kB);
     for (const f of HEAD_F) m[f] = lerp(a[f], pi[f], kH);
@@ -1650,10 +1655,10 @@ export interface SqDrawOpts extends DrawOpts {
    * contact 0 where the scene draws its own shadow or nothing is under the character (a jump off a ledge, a flight) */
   light?: false | { tint?: number; rim?: number; contact?: number };
   /** lights in the scene that reach the character (stage.ts's Source: a key it presses, the screen it faces, a lamp
-   * over it): the fur close round one turned to its colour, a rim on the head's, ears' and body's edges toward it (a
-   * lighter one on the paws; none on the arms, where the discs' joints would show, nor on the tail, which the body
-   * stands between), the eyes catching it, the counter rim giving way to it. None on a silhouette, with `light: false`
-   * or on a flat fill. */
+   * over it): the fur within about a paw's length of one turned to its colour, a rim on the head's and body's edges
+   * toward it (a lighter one on the ears and paws; none on the arms, where the discs' joints would show, nor on the
+   * tail, which the body stands between), the eyes catching it, the counter rim giving way to it. None on a silhouette
+   * or with `light: false`; a flat fill takes it in proportion. */
   sources?: readonly Source[] | null;
 }
 export interface Joints {
@@ -2004,23 +2009,27 @@ export class Squirrel {
     // the scene's sources (none on a silhouette): the rim about a thirtieth of the head's width on screen, so it tapers
     // where the edge turns away instead of tracing it at one width
     const d1 = o.depth ?? 1, P = (X: number, Y: number, dd: number) => (o.screen ? { x: X, y: Y, s: 1 } : st.project(X, Y, dd));
-    // the scene's sources, decided once: none on a silhouette, with light: false (the flat cel character alone) or on a
-    // flat fill; the rim about a thirtieth of the head's width on screen, so it tapers where the edge turns away
+    // the scene's sources, decided once: none on a silhouette or with light: false (the flat cel character alone); the
+    // rim about a thirtieth of the head's width on screen, so it tapers where the edge turns away
     const sp = P(x, y, d1).s;
-    const sources = !sil && lo && !(flat && flat > 0) && o.sources && o.sources.length ? o.sources.filter((S) => S.r > 0).map((S) => ({ ...S, width: S.width ?? clamp(7 * s * sp, 2, 14) })) : null;
-    /** the source that reaches a world point most, as the Stage finds it (both projected at their depths): its weight
-     * 0..1 (× its k) and its direction on screen */
+    // (the surface's turn to its colour within about a paw's length of it, whatever the reach: a small squirrel's paw
+    // turns, its body stays warm)
+    const sources = !sil && lo && o.sources && o.sources.length ? o.sources.filter((S) => S.r > 0).map((S) => ({ ...S, width: S.width ?? clamp(7 * s * sp, 2, 14), near: Math.min(S.near ?? SOURCE.near, (55 * s) / S.r) })) : null;
+    const unflat1 = 1 - clamp(flat ?? 0);
+    /** the source that reaches a world point most, as the Stage finds it (both projected at their depths, dimmed
+     * through a tie with the next, a flat fill taking it in proportion): its weight 0..1 (× its k) and its direction
+     * on screen */
     const srcNear = (X: number, Y: number) => {
-      let w = 0, ux = 0, uy = 0, S0: Source | null = null;
-      if (sources) {
+      let w = 0, w2 = 0, ux = 0, uy = 0, S0: Source | null = null;
+      if (sources && unflat1 > 0) {
         const q = P(X, Y, d1);
         for (const S of sources) {
           const l = P(S.x, S.y, S.depth ?? d1), dx = l.x - q.x, dy = l.y - q.y, dd = Math.hypot(dx, dy);
           const wi = Math.max(0, S.k ?? 1) * (1 - smootherstep(0, S.r * l.s, dd));
-          if (wi > w) { w = wi; S0 = S; ux = dd > 1e-6 ? dx / dd : 0; uy = dd > 1e-6 ? dy / dd : 1; }
+          if (wi > w) { w2 = w; w = wi; S0 = S; ux = dd > 1e-6 ? dx / dd : 0; uy = dd > 1e-6 ? dy / dd : 1; } else if (wi > w2) w2 = wi;
         }
       }
-      return { w: Math.min(1, w), ux, uy, S: S0 };
+      return { w: w > 0 ? Math.min(1, w * unflat1 * smootherstep(0, 0.25, (w - w2) / w)) : 0, ux, uy, S: S0 };
     };
     /** how strongly the sources reach a world point (0..1): the counter rim gives way to them there */
     const srcAt = (X: number, Y: number) => srcNear(X, Y).w;
@@ -2094,15 +2103,17 @@ export class Squirrel {
     const hk = this.headK, ex = exprOf(p);
     // an eye catching a source in the scene: a small round glint of its colour on the iris, on the side toward it,
     // under the lids (q: the iris on the head; vis: how much of the eye shows; sxk: its width in this view)
-    const catchlight = (q: Pt, vis: number, sxk: number) => {
-      if (!sources || !P2.glintT || vis <= 0.002) return;
+    const catchlight = (q: Pt, vis: number, sxk: number, open: number, rot: number) => {
+      if (!sources || !P2.glintT || vis <= 0.002 || open <= 0.02) return;
       const X = x + face * q[0] * s, Y = y + q[1] * s, n = srcNear(X, Y), k = n.w * vis;
       if (!n.S || k <= 0.01) return;
-      // (its own glint art, tinted: at most about half the eye's white glint, growing with the light, none while the
-      // source is off; toward it on screen, turned back into the world through the camera's roll)
-      const w = Math.max(0.6, Math.abs(sxk)), u = 9 * hk * s * w, cr = Math.cos(st.cam.rot), sr = Math.sin(st.cam.rot);
+      // (its own glint art, tinted and turned with the face: at most about half the eye's white glint, growing with the
+      // light, none while the source is off; toward it on screen, turned back into the world through the camera's
+      // roll, and drawn in toward the iris's centre as the lids close, so a blink never leaves it on the cheek)
+      const w = Math.max(0.6, Math.abs(sxk)), u = 9 * hk * s * w * open * open, cr = Math.cos(st.cam.rot), sr = Math.sin(st.cam.rot);
       const wx = o.screen ? n.ux : n.ux * cr + n.uy * sr, wy = o.screen ? n.uy : -n.ux * sr + n.uy * cr;
-      st.sprite(P2.glintT, X + wx * u, Y + wy * u, { ...base, sources: null, rimWidth: undefined, rim: 0, scale: 0.5 * hk * s * w * Math.sqrt(Math.min(1, k)), tint: n.S.color, gain: 1.05, alpha: (o.alpha ?? 1) * Math.min(1, 1.2 * k) });
+      const g = 0.5 * hk * s * w * Math.sqrt(Math.min(1, k));
+      st.sprite(P2.glintT, X + wx * u, Y + wy * u, { ...base, sources: null, rimWidth: undefined, rim: 0, rot: face * rot, sx: face * g, sy: g * open, tint: n.S.color, gain: 1.05, alpha: (o.alpha ?? 1) * Math.min(1, 1.2 * k) });
     };
     if (front) {
       // FROM THE FRONT (reference 01): the body, the haunches and feet over it, both arms in front, then the head
@@ -2125,7 +2136,7 @@ export class Squirrel {
     // 2 far ear, far arm, far leg (behind the body)
     const H = headsAt(p.turn, false);
     const kP = H.a === 0 ? 1 : H.b === 0 ? 1 - H.k : 0;
-    if (kP > 0) put(P2.earF, R.onHead(SK.earF), R.headA - 0.62 - 0.18 * (p.ears + ex.ears) + 0.7 * ex.droop, { sy: (1 + 0.08 * (p.ears + ex.ears)) * (g.hat || g.cap ? 0.8 : 1) * (1 - 0.2 * ex.droop), scale: hk, alpha: kP });
+    if (kP > 0) put(P2.earF, R.onHead(SK.earF), R.headA - 0.62 - 0.18 * (p.ears + ex.ears) + 0.7 * ex.droop, { sy: (1 + 0.08 * (p.ears + ex.ears)) * (g.hat || g.cap ? 0.8 : 1) * (1 - 0.2 * ex.droop), scale: hk, alpha: kP , srcRim: 0.25 });
     const farUp = !back && R.armF.wrist[1] < R.neck[1] - 10 && R.armF.wrist[0] < R.neck[0]; // a far paw raised behind the crown (cheer)
     const farArm = () => tube(R.armF, rkF, mul(FAR_TINT), P2.paw);
     if (!back) {
@@ -2281,7 +2292,7 @@ export class Squirrel {
       put(P2.head, R.neck, R.headA, { scale: hk, sx: sxP, alpha: al });
       const look: Pt = [5 * clamp(ex.lookX, -1, 1), 5 * clamp(ex.lookY, -1, 1)];
       put(P2.eye, R.onHead([(SK.eye[0] + look[0]) * sxP, SK.eye[1] + look[1]]), R.headA, { sy: eyeSy, sx: eyeSx * sxP, alpha: al });
-      catchlight(R.onHead([(SK.eye[0] + look[0] + 3) * sxP, SK.eye[1] + look[1]]), al * clamp(p.eye), sxP);
+      catchlight(R.onHead([(SK.eye[0] + look[0] + 3) * sxP, SK.eye[1] + look[1]]), al * clamp(p.eye), sxP, clamp(p.eye), R.headA);
       lids([SK.eye[0] * sxP, SK.eye[1]], EYE_P.rx * wideK * big, EYE_P.ry * wideK * big, sxP, 1, true, false, Math.min(1, Math.max(0.07, eyeOpen)), 1, [look[0] * sxP, look[1]]);
       brow([SK.eye[0] * sxP, SK.eye[1]], EYE_P.rx * wideK * big, EYE_P.ry * wideK * big, sxP, 1, true, 1);
       for (const [k, w] of mw) if (w > 0.01) put(P2.mouthP?.[k], R.onHead([SK.lip[0] * sxP + mx * 0.5, SK.lip[1]]), R.headA + mrot * 0.5, { scale: hk, sx: sxP, alpha: al * (w / mwSum) });
@@ -2293,7 +2304,7 @@ export class Squirrel {
       if (g.glasses) put(P2.glasses, R.onHead([SK.eye[0] * sxP, SK.eye[1]]), R.headA, { scale: hk, sx: sxP, alpha: al });
       for (const [q, a, o2] of overLens) put(P2.lidLine, q, a, o2);
       // the ear more upright (the references: tall, upright ears), its base where it was
-      put(P2.earN, R.onHead(SK.earN), R.headA - 0.36 - 0.2 * earUp + 0.25 * p.earTwitch + 0.75 * ex.droop, { sy: (1 + 0.1 * earUp) * hk * earK * (1 - 0.22 * ex.droop), sx: hk, alpha: al });
+      put(P2.earN, R.onHead(SK.earN), R.headA - 0.36 - 0.2 * earUp + 0.25 * p.earTwitch + 0.75 * ex.droop, { sy: (1 + 0.1 * earUp) * hk * earK * (1 - 0.22 * ex.droop), sx: hk, alpha: al , srcRim: 0.25 });
       if (P2.tuft) put(P2.tuft, R.onHead(SK.tuft), R.headA - 0.12, { scale: hk, alpha: al });
       if (g.hat) put(P2.hat, R.neck, R.headA, { scale: hk, sx: sxP, alpha: al });
       if (g.cap) put(P2.cap, R.neck, R.headA, { scale: hk, sx: sxP, alpha: al });
@@ -2304,7 +2315,7 @@ export class Squirrel {
     const G = GEO[i - 1]!;
     G.ears.forEach((e, j) => {
       const sd = j === 0 ? -1 : 1;
-      put(P2.earN, R.onHead([e.x, e.y]), R.headA + e.rot + sd * 0.16 * earUp * (1 - G.ps) - 0.18 * earUp * G.ps + (j === 0 ? 0.25 * p.earTwitch : 0) + ex.droop * (0.6 * G.ps - sd * 0.45 * (1 - G.ps)), { sy: (1 + 0.1 * earUp) * hk * earK * (1 - 0.22 * ex.droop), sx: -sd * hk * e.sx, alpha: al });
+      put(P2.earN, R.onHead([e.x, e.y]), R.headA + e.rot + sd * 0.16 * earUp * (1 - G.ps) - 0.18 * earUp * G.ps + (j === 0 ? 0.25 * p.earTwitch : 0) + ex.droop * (0.6 * G.ps - sd * 0.45 * (1 - G.ps)), { sy: (1 + 0.1 * earUp) * hk * earK * (1 - 0.22 * ex.droop), sx: -sd * hk * e.sx, alpha: al , srcRim: 0.25 });
     });
     put(P2.headT?.[i - 1], R.neck, R.headA, { scale: hk, alpha: al });
     const look: Pt = [7 * clamp(ex.lookX, -1, 1), 6 * clamp(ex.lookY, -1, 1)];
@@ -2318,7 +2329,7 @@ export class Squirrel {
       const ex0 = e.x + look[0] * e.sx, ey0 = e.y + look[1], sY = Math.max(eyeSy, hk * wideK);
       put(P2.eyeT, R.onHead([ex0, ey0]), R.headA, { sx: eyeSx * e.sx * e.inner, sy: sY, alpha: al * e.vis });
       put(P2.glintT, R.onHead([ex0 + e.inner * IRIS_T.dx * (eyeSx / hk) * e.sx, ey0 + IRIS_T.dy * (sY / hk)]), R.headA, { sx: eyeSx * Math.max(0.5, e.sx), sy: sY, alpha: al * e.vis });
-      catchlight(R.onHead([ex0, ey0]), al * e.vis * clamp(p.eye), e.sx);
+      catchlight(R.onHead([ex0, ey0]), al * e.vis * clamp(p.eye), e.sx, clamp(p.eye), R.headA);
       lids([e.x, e.y], FM.eye.rx * wideK * big, FM.eye.ry * wideK * big, e.sx, e.inner, j === 0, true, 1, browK, [look[0] * e.sx, look[1]]);
       brow([e.x, e.y], FM.eye.rx * wideK * big, FM.eye.ry * wideK * big, e.sx, e.inner, j === 0, browK * e.vis);
       if (ex.cheek > 0.02 && G.blush[j]!.vis > 0.02) put(P2.blush, R.onHead([G.blush[j]!.x, G.blush[j]!.y]), R.headA, { scale: hk, sx: G.blush[j]!.sx, alpha: al * 0.5 * clamp(ex.cheek) * G.blush[j]!.vis });
@@ -2349,8 +2360,9 @@ export class Squirrel {
   }
 }
 type PutFn = (a: Art | undefined, q: Pt, rot: number, o2?: { sx?: number; sy?: number; tint?: Col; scale?: number; alpha?: number; rimColor?: Col; anchor?: readonly [number, number]; counter?: boolean | 'outer'; srcRim?: number }) => void;
-/** an eye catching the scene's sources (Squirrel.draw): the iris on the head, how much of the eye shows, its width */
-type EyeLight = (q: Pt, vis: number, sxk: number) => void;
+/** an eye catching the scene's sources (Squirrel.draw): the iris on the head, how much of the eye shows, its width, how
+ * open it is, the head's angle */
+type EyeLight = (q: Pt, vis: number, sxk: number, open: number, rot: number) => void;
 const BLACK: RGB = [0, 0, 0];
 /** a colour (hex or linear) times a linear multiply */
 const mulCol = (c: Col, t: RGB): RGB => (Array.isArray(c) ? [c[0] * t[0], c[1] * t[1], c[2] * t[2]] : mulHex(c, t));

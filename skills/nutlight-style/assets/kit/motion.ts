@@ -60,12 +60,13 @@ export interface Strike {
  */
 export function strike(t: number, t0: number, o: { travel?: number; rest?: number; lift?: number; half?: number; stay?: number; aim?: number } = {}): Strike {
   const travel = Math.max(0, o.travel ?? 0.4), rest = Math.max(0, o.rest ?? 0.25), lift = Math.max(0, o.lift ?? 0.5);
-  const half = Math.max(1e-4, o.half ?? 0.3), stay = clamp(o.stay ?? 0.3), lead = Math.max(0, o.aim ?? 0.7);
+  const half = Math.max(0, o.half ?? 0.3), stay = clamp(o.stay ?? 0.3), lead = Math.max(0, o.aim ?? 0.7);
   const u = t - t0;
   // the aim fits in its lead: up over its first 0.15 s (or 3/8 of a shorter lead), down by 0.3 s before contact
   const span = Math.min(0.4, lead), aim = span <= 0 ? 0 : smootherstep(-lead, -lead + 0.375 * span, u) * (1 - smootherstep(-lead + 0.625 * span, -lead + span, u));
-  const press = u < 0 ? (travel > 0 ? smootherstep(-travel, 0, u) : 0) : u < rest ? 1 : lift > 0 ? 1 - smootherstep(rest, rest + lift, u) : 0;
-  const flash = u < 0 ? 0 : Math.pow(0.5, u / half);
+  // (on the contact frame itself the paw is on the target and the light full, whatever the durations)
+  const press = u < 0 ? (travel > 0 ? smootherstep(-travel, 0, u) : 0) : u <= rest ? 1 : lift > 0 ? 1 - smootherstep(rest, rest + lift, u) : 0;
+  const flash = u < 0 ? 0 : half > 0 ? Math.pow(0.5, u / half) : u === 0 ? 1 : 0;
   return { aim, press, light: flash, glow: u < 0 ? 0 : stay + (1 - stay) * flash };
 }
 /** Follow-through: the value of `f` a little earlier (a lag of `lag` s), for parts that trail the body. */

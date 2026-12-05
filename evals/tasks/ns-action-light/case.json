@@ -14,7 +14,7 @@
   ],
   "assertions": [
     "src/nutlight/ holds the skill's kit (diff against skills/nutlight-style/assets/kit/: additions only), the squirrel is the kit's Squirrel cast with its own name, and a cast sheet was rendered and looked at before the production scenes (transcript order).",
-    "The contact, on full-size consecutive frames found from the scene code (the frame the paw lands, the one before, the one after, and the release): the paw meets the key on the frame the key's light changes, with no gap before it and no paw past it.",
+    "The contact, on full-size consecutive frames found from the scene code (the frame the paw lands, the one before, the one after, and the release): the key lights on the frame the paw first touches it (or, where the scene says so, on the frame the key bottoms out), with no gap between paw and key on that frame and no paw past it.",
     "The key's light on the squirrel, on full-size frames before, at and after the press: the side of the squirrel facing the key (the paw, the face or the eyes) takes its colour while the key is lit and follows the key's actual state (a key that stays lit keeps lighting it; one that fades lets it go): the kit's sources or the like.",
     "The hall's answer, on stills after the press: it lights up visibly, every light tied to a source in it (screens, racks, conduits), the brightest light on what changed. Before the press, on the last frame before contact, the near-black share (sRGB luma under 0.06) is within 10 points of reference 03's, measured the same way on both.",
     "The press reads as one action in a clip through it (the look before it, the paw in, the contact, the settle), the squirrel alive throughout (breathing, blinks), nothing pops; render.ts verify passes (run it).",

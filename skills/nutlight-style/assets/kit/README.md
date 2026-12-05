@@ -48,11 +48,13 @@ export default class Desk extends Scene {
 - A light in the scene (`Source`, stage.ts): `{ x, y, color, r, k }`, a world point, a rig colour, its reach and
   strength, passed as `sources: [...]` to `st.sprite` or `sq.draw`, and lit in the draw's own composite (its coverage,
   haze and clip stay the draw's). Each part takes the one source that reaches it most: close round it (`near` of the
-  reach) the surface turns to its colour at about its own value; the edge facing it is painted in it, strongest where
-  the edge looks straight at it and gone with the cube of the reach (none on a part the source sits inside); the
-  squirrel's eyes catch a small glint of it while it is on. The squirrel's arms and tail take no rim from it, its paws
-  a lighter one, and its counter rim gives way where a source is strong. `SOURCE` holds the defaults (`wash`, `near`,
-  `rim`, `width`); none on a silhouette, with `light: false`, on a flat fill or on a pure light (`add`).
+  reach; on a squirrel, never more than about a paw's length) the surface turns to its colour at about its own value;
+  the edge facing it is painted in it, strongest where the edge looks straight at it and gone with the cube of the
+  reach (none on a part the source sits inside); the squirrel's eyes catch a small glint of it while it is on. Where
+  two sources reach a part equally, its light dims through the tie rather than changing hands. The squirrel's arms
+  and tail take no rim from it, its ears and paws a lighter one, and its counter rim gives way where a source is
+  strong. `SOURCE` holds the defaults (`wash`, `near`, `rim`, `width`); none on a silhouette or with `light: false`, a
+  flat fill or a pure light (`add`) taking it in proportion. For a draw in screen px, the source is in screen px too.
 - A new setting: a palette in `palette.ts` spread from the nearest (`{ ...NIGHT, … }`) and an entry in `LIGHTS`,
   sampled from the reference that guides it.
 
@@ -200,7 +202,7 @@ export default class Pixel16 extends Scene {
   that every PixelStage on the renderer shares. `cast-sheet-16bit.ts`, in the skill's `assets/`, is the cast sheet
   through the PixelStage (`params: { px }`, 5 by default).
 - A draw with `sources` inside a layer is lit before the layer turns it into pixels, so its lit colours go through
-  the layer's palette like any other: a palette extracted from an unlit draw may lack them (untested so far).
+  the layer's palette like any other: a palette extracted from an unlit draw may lack them.
 
 ## Budget and rules
 
