@@ -5,7 +5,7 @@ export * from './squirrel';
 export * from './props';
 export * from './structures';
 export * from './camera';
-export { Stage, planetFrame, surfacePoint, type P, type Clip, type DrawOpts, type SpriteOpts, type MarkOpts, type LineOpts } from './stage';
+export { Stage, SOURCE, planetFrame, surfacePoint, type P, type Clip, type DrawOpts, type SpriteOpts, type MarkOpts, type LineOpts, type Source } from './stage';
 export { bake, Atlas, label, layerArt, smooth, rr, polyPath, type Art, type Pt } from './art';
 export { lin, hex, css, mixc, mixh, mixs, gain, type Col, type RGB, type Look } from './color';
 export { Path, cam, camKeys, camLerp, frameRect, zoomThrough, glide, pop, spring, stagger, bob, sway, ballistic, shake, resample, morph, type Cam } from './motion';

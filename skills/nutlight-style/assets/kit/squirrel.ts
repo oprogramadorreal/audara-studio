@@ -47,7 +47,7 @@
 // them into world px. (x, y) is the ground point under the hip (standing) or the seat point (sitting).
 import { Atlas, smooth, type Art, type Pt } from './art';
 import { css, lin, mixs, type Col, type RGB } from './color';
-import type { Stage, DrawOpts, Clip } from './stage';
+import { SOURCE, type Stage, type DrawOpts, type Clip, type Source } from './stage';
 import { charLight, CHAR_LIGHT } from './light';
 import { FUR, GEAR, type FurPalette } from './palette';
 import { clamp, hash, lerp, noise1, smootherstep, TAU } from '../engine/util';
@@ -1638,6 +1638,10 @@ function headsAt(turn: number, front: boolean): { a: number; b: number; k: numbe
   const edges: [number, number, number, number][] = [[0.47, 0.005, 0, 1], [0.53, 0.005, 1, 2], [1.5, 0.04, 2, 3]];
   let a = 0;
   for (const [e, w, , to] of edges) if (t >= e + w) a = to;
+  /** lights in the scene that reach the character (stage.ts's Source: a key it presses, the screen it faces, a lamp
+   * over it): their colour on the fur facing them, a rim on the head's, ears', body's and tail's edges toward them
+   * (none on the limbs: an arm's joints never show), the eyes catching it. None on a silhouette or under a clip. */
+  sources?: readonly Source[] | null;
   for (const [e, w, from, to] of edges) if (t > e - w && t < e + w) return { a: from, b: to, k: smootherstep(e - w, e + w, t) };
   return { a, b: a, k: 0 };
 }
@@ -1933,7 +1937,9 @@ export class Squirrel {
     const tl = tint0 ? lin(tint0) : null, dimK = tl ? Math.min(1, 0.2126 * tl[0] + 0.7152 * tl[1] + 0.0722 * tl[2]) : 1;
     const kR = lt ? CHAR_LIGHT.rim * st.look.rimK * (0.5 + 0.5 * st.look.night) * (lo!.rim ?? 1) * unflat * dimK * (1 - hz) : 0;
     const rimC = clamp(CHAR_LIGHT.rimPx * Math.min(1, 1.6 * s), 1, CHAR_LIGHT.rimPx);
-    const base = { depth: o.depth, haze: o.haze, screen: o.screen, clip: o.clip, flat, rimWidth: rimW };
+    // the scene's sources: their rim a little thinner on a small character, none on a silhouette
+    const sources = !sil && o.sources && o.sources.length ? o.sources.map((S) => ({ ...S, width: (S.width ?? SOURCE.width) * clamp(1.5 * s, 0.35, 1) })) : null;
+    const base = { depth: o.depth, haze: o.haze, screen: o.screen, clip: o.clip, flat, rimWidth: rimW, sources };
     const mul = (t: [number, number, number]): Col => (tint ? (Array.isArray(tint) ? [t[0] * tint[0]!, t[1] * tint[1]!, t[2] * tint[2]!] : mulHex(tint, t)) : t);
     // where a back light can't reach the head and the ears: where they lie over the tail's plume (a circle: its centre
     // and radius under the tail's sway and curl, on screen), so their counter rim is kept outside it. A scene's own
@@ -1948,7 +1954,7 @@ export class Squirrel {
       plume = { x: q.x, y: q.y, r: PLUME_R[v] * 0.5 * (sxT + cu) * s * q.s, feather: 4, outside: true };
       return plume;
     };
-    const put = (a: Art | undefined, q: Pt, rot: number, o2: { sx?: number; sy?: number; tint?: Col; scale?: number; alpha?: number; rimColor?: Col; anchor?: readonly [number, number]; counter?: boolean | 'outer' } = {}) => {
+    const put = (a: Art | undefined, q: Pt, rot: number, o2: { sx?: number; sy?: number; tint?: Col; scale?: number; alpha?: number; rimColor?: Col; anchor?: readonly [number, number]; counter?: boolean | 'outer'; srcRim?: number } = {}) => {
       if (!a) return;
       const al = (o.alpha ?? 1) * (o2.alpha ?? 1);
       if (al <= 0.002) return;
@@ -1982,7 +1988,7 @@ export class Squirrel {
       // the suit's cuff, across the forearm a little above the wrist (its tangent: the lit normal turned back)
       if (g.suit && P2.cuff && K.length > 3) { const n = K[K.length - 3]!; put(P2.cuff, [n.x, n.y], Math.atan2(n.nx, -n.ny), { sy: n.r / 26, tint: tn }); }
       // from the front a resting paw hangs from the wrist toward the ground (reference 01's paws at the chest)
-      if (paw) put(paw, A.wrist, A.aPaw, { tint: tn });
+      if (paw) put(paw, A.wrist, A.aPaw, { tint: tn, srcRim: 0.45 }); // (the paw, the arm's end, takes a source's rim: no joint to show)
     };
     // 0 the contact shadow, under it all (profile and front, on the ground or a seat)
     // (and none for a bake whose body was dropped: a second pass that draws only an arm over a prop)
@@ -1998,7 +2004,7 @@ export class Squirrel {
     }
     // 1 the tail (behind everything): it sways about its root
     const curl = p.tailCurl;
-    put(back ? P2.tailBack : P2.tail, R.tailBase, this.tailRot(p, R.lean, back) + (front ? 0.1 : 0), { sx: (1 / Math.sqrt(curl)) * (front ? 1.08 : 1), sy: curl * (front ? 1.08 : 1), rimColor: sil?.tailRim, counter: 'outer' });
+    put(back ? P2.tailBack : P2.tail, R.tailBase, this.tailRot(p, R.lean, back) + (front ? 0.1 : 0), { sx: (1 / Math.sqrt(curl)) * (front ? 1.08 : 1), sy: curl * (front ? 1.08 : 1), rimColor: sil?.tailRim, counter: 'outer', srcRim: 0 }); // (no source rim: a light the character acts on is in front of it, the body between)
     const hk = this.headK, ex = exprOf(p);
     if (front) {
       // FROM THE FRONT (reference 01): the body, the haunches and feet over it, both arms in front, then the head
@@ -2008,6 +2014,7 @@ export class Squirrel {
       if (!o.noLegs) {
         for (const L of [R.legF, R.legN]) put(g.suit ? P2.suitThighFront ?? P2.thighFront : P2.thighFront, L.hip, 0);
         put(P2.footFront, R.legF.heel, 0.12); put(P2.footFront, R.legN.heel, -0.12);
+        sourceRim: o2.srcRim ?? a.rim ?? 0,
       }
       tube(R.armF, rkF, undefined, P2.paw);
       tube(R.armN, rk, undefined, p.pointN > 0.5 ? P2.pawPoint : P2.paw);
@@ -2015,7 +2022,7 @@ export class Squirrel {
         const d = [Math.cos(R.armN.a2), Math.sin(R.armN.a2)];
         put(o.hold, addP(R.armN.wrist, [d[0]! * SK.paw * 0.6, d[1]! * SK.paw * 0.6]), o.holdRot ?? 0, { scale: o.holdScale ?? 1, sx: face, anchor: o.holdAnchor, tint: undefined, rimColor: undefined, counter: false });
       }
-      this.drawHead(put, R, p, ex, true, hk);
+      this.drawHead(put, R, p, ex, true, hk, catchlight);
       return;
     }
     // 2 far ear, far arm, far leg (behind the body)
@@ -2043,7 +2050,7 @@ export class Squirrel {
       put(P2.foot, R.legN.heel, R.legN.footA);
     }
     // 5 the head: profile or turned, eyes, lids, mouth, ears, gear
-    this.drawHead(put, R, p, ex, false, hk);
+    this.drawHead(put, R, p, ex, false, hk, catchlight);
     // a far paw raised up behind the crown (cheer) shows over the back of the head
     if (farUp) farArm();
     // 6 the near arm (in front of the body) and what it holds
@@ -2051,6 +2058,18 @@ export class Squirrel {
     if (o.hold) {
       tube(R.armN, rk, undefined, null);
       const d = [Math.cos(R.armN.a2), Math.sin(R.armN.a2)];
+    // an eye catching a source in the scene: a small round glint of its colour on the iris, on the side toward it,
+    // under the lids (q: the iris on the head; vis: how much of the eye shows; sxk: its width in this view)
+    const catchlight = (q: Pt, vis: number, sxk: number) => {
+      if (!sources) return;
+      const X = x + face * q[0] * s, Y = y + q[1] * s, w = Math.max(0.6, Math.abs(sxk));
+      for (const S of sources) {
+        const dx = S.x - X, dy = S.y - Y, d = Math.max(1, Math.hypot(dx, dy)), k = (S.k ?? 1) * vis * (1 - smootherstep(0, S.r, d));
+        if (k <= 0.01) continue;
+        const u = 9 * hk * s * w, r = 4.6 * hk * s * w;
+        st.disc(X + (dx / d) * u, Y + (dy / d) * u, r, S.color, { depth: o.depth, screen: o.screen, alpha: Math.min(1, 1.3 * k), gain: 1.1, feather: r * 0.3 });
+      }
+    };
       // never mirrored (a held sheet's writing must read): sx = face undoes the facing's flip
       put(o.hold, addP(R.armN.wrist, [d[0]! * SK.paw * 0.6, d[1]! * SK.paw * 0.6]), o.holdRot ?? 0, { scale: o.holdScale ?? 1, sx: face, anchor: o.holdAnchor, tint: undefined, rimColor: undefined, counter: false });
       put(p.pointN > 0.5 ? P2.pawPoint : P2.paw, R.armN.wrist, R.armN.a2);
@@ -2058,15 +2077,15 @@ export class Squirrel {
   }
 
   /** The head showing at the pose's turn (a new one fading in over the old at a change) with its face. */
-  private drawHead(put: PutFn, R: ReturnType<Squirrel['solve']>, p: SqPose, ex: Expr, front: boolean, hk: number) {
+  private drawHead(put: PutFn, R: ReturnType<Squirrel['solve']>, p: SqPose, ex: Expr, front: boolean, hk: number, catchlight: EyeLight) {
     // (a bake whose head parts were dropped, a scene's arm-only second pass, draws no head)
     if (!this.parts.head && !this.parts.headT) return;
     const H = headsAt(p.turn, front);
-    this.drawHeadAt(put, R, p, ex, H.a, 1, hk);
-    if (H.k > 0 && H.b !== H.a) this.drawHeadAt(put, R, p, ex, H.b, H.k, hk);
+    this.drawHeadAt(put, R, p, ex, H.a, 1, hk, catchlight);
+    if (H.k > 0 && H.b !== H.a) this.drawHeadAt(put, R, p, ex, H.b, H.k, hk, catchlight);
   }
   /** One baked head (0 the profile, 1-3 the turned heads) and its face at alpha `al`. */
-  private drawHeadAt(put: PutFn, R: ReturnType<Squirrel['solve']>, p: SqPose, ex: Expr, i: number, al: number, hk: number) {
+  private drawHeadAt(put: PutFn, R: ReturnType<Squirrel['solve']>, p: SqPose, ex: Expr, i: number, al: number, hk: number, catchlight: EyeLight) {
     const P2 = this.parts, g = this.spec.gear ?? {};
     const earUp = p.ears + ex.ears;
     // the taller ears are a step shorter under a hard hat or a cap, so they still come out of it as ears
@@ -2228,6 +2247,7 @@ export class Squirrel {
       if (rd > 0.01) put(P2.ohT, R.onHead([M.x + mx, M.y + oy]), R.headA, { scale: hk, sx: M.sx * (0.7 + 0.3 * clamp(open)), sy: 0.55 + 0.45 * clamp(open), alpha: al * rd * smootherstep(0.02, 0.25, open) });
     }
     if (g.glasses && P2.lensT && P2.bar) {
+      catchlight(R.onHead([(SK.eye[0] + look[0] + 3) * sxP, SK.eye[1] + look[1]]), al, sxP);
       const [eN, eF] = G.eyes as [FeatT, FeatT], rL = LENS_T;
       for (const e of [eF, eN]) if (e.vis > 0.02) put(P2.lensT, R.onHead([e.x, e.y]), R.headA, { scale: hk, sx: e.sx, alpha: al * e.vis });
       for (const [q, a, o2] of overLens) put(P2.lidLine, q, a, o2);
@@ -2242,7 +2262,9 @@ export class Squirrel {
     if (g.cap && P2.capT) put(P2.capT[i - 1], R.neck, R.headA, { scale: hk, alpha: al });
   }
 }
-type PutFn = (a: Art | undefined, q: Pt, rot: number, o2?: { sx?: number; sy?: number; tint?: Col; scale?: number; alpha?: number; rimColor?: Col; anchor?: readonly [number, number]; counter?: boolean | 'outer' }) => void;
+type PutFn = (a: Art | undefined, q: Pt, rot: number, o2?: { sx?: number; sy?: number; tint?: Col; scale?: number; alpha?: number; rimColor?: Col; anchor?: readonly [number, number]; counter?: boolean | 'outer'; srcRim?: number }) => void;
+/** an eye catching the scene's sources (Squirrel.draw): the iris on the head, how much of the eye shows, its width */
+type EyeLight = (q: Pt, vis: number, sxk: number) => void;
 const BLACK: RGB = [0, 0, 0];
 /** a colour (hex or linear) times a linear multiply */
 const mulCol = (c: Col, t: RGB): RGB => (Array.isArray(c) ? [c[0] * t[0], c[1] * t[1], c[2] * t[2]] : mulHex(c, t));
@@ -2250,3 +2272,4 @@ function mulHex(h: string, t: [number, number, number]): [number, number, number
   const n = parseInt(h.replace('#', ''), 16), s2l = (v: number) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
   return [s2l(((n >> 16) & 255) / 255) * t[0], s2l(((n >> 8) & 255) / 255) * t[1], s2l((n & 255) / 255) * t[2]];
 }
+      catchlight(R.onHead([ex0, ey0]), al * e.vis, e.sx);

@@ -120,6 +120,17 @@ void main() {
   float a = s.a;
   if (a < 0.0015) discard;
   vec3 c = srcMode == 0 ? toLinear(s.rgb / a) : s.rgb;
+  if (vFx.w < 0.0) {
+    // a light in the scene on this art (Stage's sources, flat < 0): the edge facing it painted in its colour, its
+    // colour × the art's added on the rest (a lit surface keeps its values), both fading out over its reach (the clip)
+    float m = clipMask(vPx, vClip) * vCol.a;
+    float rimS = max(vRimC.r, max(vRimC.g, vRimC.b));
+    float Ar = sat(sat((a - a2) / max(a, 1e-3)) * rimS * a * m * m); // (the rim nearer the light than the wash)
+    vec3 rc = rimS > 0.0 ? vRimC / rimS : vec3(0.0);
+    vec3 wash = c * vCol.rgb * a * m;
+    fragColor = vec4(rc * Ar + wash * (1.0 - Ar), Ar);
+    return;
+  }
   c *= vCol.rgb;
   if (vRimC.r + vRimC.g + vRimC.b > 0.0) {
     float rim = sat((a - a2) / max(a, 1e-3));
