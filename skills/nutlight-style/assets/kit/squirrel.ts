@@ -1655,10 +1655,10 @@ export interface SqDrawOpts extends DrawOpts {
    * contact 0 where the scene draws its own shadow or nothing is under the character (a jump off a ledge, a flight) */
   light?: false | { tint?: number; rim?: number; contact?: number };
   /** lights in the scene that reach the character (stage.ts's Source: a key it presses, the screen it faces, a lamp
-   * over it): the fur within about a paw's length of one turned to its colour, a rim on the head's and body's edges
-   * toward it (a lighter one on the ears and paws; none on the arms, where the discs' joints would show, nor on the
-   * tail, which the body stands between), the eyes catching it, the counter rim giving way to it. None on a silhouette
-   * or with `light: false`; a flat fill takes it in proportion. */
+   * over it; up to two reach each part): the fur within about a paw's length of one turned to its colour, a rim on
+   * the head's and body's edges toward it (none on the limbs and ears, where inner edges and joints would show, nor
+   * on the tail, which the body stands between), the eyes catching each, the counter rim giving way to them. None on a
+   * silhouette or with `light: false`; a flat fill takes them in proportion. */
   sources?: readonly Source[] | null;
 }
 export interface Joints {
@@ -2012,27 +2012,30 @@ export class Squirrel {
     // the scene's sources, decided once: none on a silhouette or with light: false (the flat cel character alone); the
     // rim about a thirtieth of the head's width on screen, so it tapers where the edge turns away
     const sp = P(x, y, d1).s;
-    // (the surface's turn to its colour within about a paw's length of it, whatever the reach: a small squirrel's paw
-    // turns, its body stays warm)
-    const sources = !sil && lo && o.sources && o.sources.length ? o.sources.filter((S) => S.r > 0).map((S) => ({ ...S, width: S.width ?? clamp(7 * s * sp, 2, 14), near: Math.min(S.near ?? SOURCE.near, (55 * s) / S.r) })) : null;
+    // (the surface's turn to its colour within about a paw's length of it on screen, whatever the reach or the depths:
+    // a small squirrel's paw turns, its body stays warm; a source that draws nothing is no source)
+    const sources = !sil && lo && o.sources && o.sources.length ? o.sources.filter((S) => S.r > 0 && ((S.wash ?? SOURCE.wash) > 0 || (S.rim ?? SOURCE.rim) > 0)).map((S) => {
+      const ls = P(S.x, S.y, S.depth ?? d1).s;
+      return { ...S, width: S.width ?? clamp(7 * s * sp, 2, 14), near: Math.min(S.near ?? SOURCE.near, (55 * s * sp) / Math.max(1e-6, S.r * ls)) };
+    }) : null;
     const unflat1 = 1 - clamp(flat ?? 0);
-    /** the source that reaches a world point most, as the Stage finds it (both projected at their depths, dimmed
-     * through a tie with the next, a flat fill taking it in proportion): its weight 0..1 (× its k) and its direction
-     * on screen */
+    /** the two sources that reach a world point most, as the Stage finds them (both projected at their depths, a flat
+     * fill taking them in proportion): each one's weight 0..1 (× its k) and its direction on screen */
     const srcNear = (X: number, Y: number) => {
-      let w = 0, w2 = 0, ux = 0, uy = 0, S0: Source | null = null;
+      const out: { w: number; ux: number; uy: number; S: Source }[] = [];
       if (sources && unflat1 > 0) {
         const q = P(X, Y, d1);
         for (const S of sources) {
           const l = P(S.x, S.y, S.depth ?? d1), dx = l.x - q.x, dy = l.y - q.y, dd = Math.hypot(dx, dy);
-          const wi = Math.max(0, S.k ?? 1) * (1 - smootherstep(0, S.r * l.s, dd));
-          if (wi > w) { w2 = w; w = wi; S0 = S; ux = dd > 1e-6 ? dx / dd : 0; uy = dd > 1e-6 ? dy / dd : 1; } else if (wi > w2) w2 = wi;
+          const w = Math.min(1, Math.max(0, S.k ?? 1) * (1 - smootherstep(0, S.r * l.s, dd)) * unflat1);
+          if (w > 0.002) out.push({ w, ux: dd > 1e-6 ? dx / dd : 0, uy: dd > 1e-6 ? dy / dd : 1, S });
         }
+        out.sort((p, q) => q.w - p.w);
       }
-      return { w: w > 0 ? Math.min(1, w * unflat1 * smootherstep(0, 0.25, (w - w2) / w)) : 0, ux, uy, S: S0 };
+      return out.slice(0, 2);
     };
     /** how strongly the sources reach a world point (0..1): the counter rim gives way to them there */
-    const srcAt = (X: number, Y: number) => srcNear(X, Y).w;
+    const srcAt = (X: number, Y: number) => srcNear(X, Y)[0]?.w ?? 0;
     const base = { depth: o.depth, haze: o.haze, screen: o.screen, clip: o.clip, flat, rimWidth: rimW, sources };
     const mul = (t: [number, number, number]): Col => (tint ? (Array.isArray(tint) ? [t[0] * tint[0]!, t[1] * tint[1]!, t[2] * tint[2]!] : mulHex(tint, t)) : t);
     // where a back light can't reach the head and the ears: where they lie over the tail's plume (a circle: its centre
@@ -2083,7 +2086,7 @@ export class Squirrel {
       // the suit's cuff, across the forearm a little above the wrist (its tangent: the lit normal turned back)
       if (g.suit && P2.cuff && K.length > 3) { const n = K[K.length - 3]!; put(P2.cuff, [n.x, n.y], Math.atan2(n.nx, -n.ny), { sy: n.r / 26, tint: tn }); }
       // from the front a resting paw hangs from the wrist toward the ground (reference 01's paws at the chest)
-      if (paw) put(paw, A.wrist, A.aPaw, { tint: tn, srcRim: 0.25 }); // (the paw, the arm's end, takes a source's rim: no joint to show)
+      if (paw) put(paw, A.wrist, A.aPaw, { tint: tn });
     };
     // 0 the contact shadow, under it all (profile and front, on the ground or a seat)
     // (and none for a bake whose body was dropped: a second pass that draws only an arm over a prop)
@@ -2105,15 +2108,19 @@ export class Squirrel {
     // under the lids (q: the iris on the head; vis: how much of the eye shows; sxk: its width in this view)
     const catchlight = (q: Pt, vis: number, sxk: number, open: number, rot: number) => {
       if (!sources || !P2.glintT || vis <= 0.002 || open <= 0.02) return;
-      const X = x + face * q[0] * s, Y = y + q[1] * s, n = srcNear(X, Y), k = n.w * vis;
-      if (!n.S || k <= 0.01) return;
-      // (its own glint art, tinted and turned with the face: at most about half the eye's white glint, growing with the
-      // light, none while the source is off; toward it on screen, turned back into the world through the camera's
-      // roll, and drawn in toward the iris's centre as the lids close, so a blink never leaves it on the cheek)
+      const X = x + face * q[0] * s, Y = y + q[1] * s;
+      // (its own glint art, one for each of the two sources that reach it most, tinted and turned with the face: at most
+      // about half the eye's white glint, growing with its light, none while it is off; toward it on screen, turned back
+      // into the world through the camera's roll, and drawn in toward the iris's centre as the lids close, so a blink
+      // never leaves it on the cheek)
       const w = Math.max(0.6, Math.abs(sxk)), u = 9 * hk * s * w * open * open, cr = Math.cos(st.cam.rot), sr = Math.sin(st.cam.rot);
-      const wx = o.screen ? n.ux : n.ux * cr + n.uy * sr, wy = o.screen ? n.uy : -n.ux * sr + n.uy * cr;
-      const g = 0.5 * hk * s * w * Math.sqrt(Math.min(1, k));
-      st.sprite(P2.glintT, X + wx * u, Y + wy * u, { ...base, sources: null, rimWidth: undefined, rim: 0, rot: face * rot, sx: face * g, sy: g * open, tint: n.S.color, gain: 1.05, alpha: (o.alpha ?? 1) * Math.min(1, 1.2 * k) });
+      for (const n of srcNear(X, Y)) {
+        const k = n.w * vis;
+        if (k <= 0.01) continue;
+        const wx = o.screen ? n.ux : n.ux * cr + n.uy * sr, wy = o.screen ? n.uy : -n.ux * sr + n.uy * cr;
+        const g = 0.5 * hk * s * w * Math.sqrt(Math.min(1, k));
+        st.sprite(P2.glintT, X + wx * u, Y + wy * u, { ...base, sources: null, rimWidth: undefined, rim: 0, rot: face * rot, sx: face * g, sy: g * open, tint: n.S.color, gain: 1.05, alpha: (o.alpha ?? 1) * Math.min(1, 1.2 * k) });
+      }
     };
     if (front) {
       // FROM THE FRONT (reference 01): the body, the haunches and feet over it, both arms in front, then the head
@@ -2136,7 +2143,7 @@ export class Squirrel {
     // 2 far ear, far arm, far leg (behind the body)
     const H = headsAt(p.turn, false);
     const kP = H.a === 0 ? 1 : H.b === 0 ? 1 - H.k : 0;
-    if (kP > 0) put(P2.earF, R.onHead(SK.earF), R.headA - 0.62 - 0.18 * (p.ears + ex.ears) + 0.7 * ex.droop, { sy: (1 + 0.08 * (p.ears + ex.ears)) * (g.hat || g.cap ? 0.8 : 1) * (1 - 0.2 * ex.droop), scale: hk, alpha: kP , srcRim: 0.25 });
+    if (kP > 0) put(P2.earF, R.onHead(SK.earF), R.headA - 0.62 - 0.18 * (p.ears + ex.ears) + 0.7 * ex.droop, { sy: (1 + 0.08 * (p.ears + ex.ears)) * (g.hat || g.cap ? 0.8 : 1) * (1 - 0.2 * ex.droop), scale: hk, alpha: kP , srcRim: 0 });
     const farUp = !back && R.armF.wrist[1] < R.neck[1] - 10 && R.armF.wrist[0] < R.neck[0]; // a far paw raised behind the crown (cheer)
     const farArm = () => tube(R.armF, rkF, mul(FAR_TINT), P2.paw);
     if (!back) {
@@ -2304,7 +2311,7 @@ export class Squirrel {
       if (g.glasses) put(P2.glasses, R.onHead([SK.eye[0] * sxP, SK.eye[1]]), R.headA, { scale: hk, sx: sxP, alpha: al });
       for (const [q, a, o2] of overLens) put(P2.lidLine, q, a, o2);
       // the ear more upright (the references: tall, upright ears), its base where it was
-      put(P2.earN, R.onHead(SK.earN), R.headA - 0.36 - 0.2 * earUp + 0.25 * p.earTwitch + 0.75 * ex.droop, { sy: (1 + 0.1 * earUp) * hk * earK * (1 - 0.22 * ex.droop), sx: hk, alpha: al , srcRim: 0.25 });
+      put(P2.earN, R.onHead(SK.earN), R.headA - 0.36 - 0.2 * earUp + 0.25 * p.earTwitch + 0.75 * ex.droop, { sy: (1 + 0.1 * earUp) * hk * earK * (1 - 0.22 * ex.droop), sx: hk, alpha: al , srcRim: 0 });
       if (P2.tuft) put(P2.tuft, R.onHead(SK.tuft), R.headA - 0.12, { scale: hk, alpha: al });
       if (g.hat) put(P2.hat, R.neck, R.headA, { scale: hk, sx: sxP, alpha: al });
       if (g.cap) put(P2.cap, R.neck, R.headA, { scale: hk, sx: sxP, alpha: al });
@@ -2315,7 +2322,7 @@ export class Squirrel {
     const G = GEO[i - 1]!;
     G.ears.forEach((e, j) => {
       const sd = j === 0 ? -1 : 1;
-      put(P2.earN, R.onHead([e.x, e.y]), R.headA + e.rot + sd * 0.16 * earUp * (1 - G.ps) - 0.18 * earUp * G.ps + (j === 0 ? 0.25 * p.earTwitch : 0) + ex.droop * (0.6 * G.ps - sd * 0.45 * (1 - G.ps)), { sy: (1 + 0.1 * earUp) * hk * earK * (1 - 0.22 * ex.droop), sx: -sd * hk * e.sx, alpha: al , srcRim: 0.25 });
+      put(P2.earN, R.onHead([e.x, e.y]), R.headA + e.rot + sd * 0.16 * earUp * (1 - G.ps) - 0.18 * earUp * G.ps + (j === 0 ? 0.25 * p.earTwitch : 0) + ex.droop * (0.6 * G.ps - sd * 0.45 * (1 - G.ps)), { sy: (1 + 0.1 * earUp) * hk * earK * (1 - 0.22 * ex.droop), sx: -sd * hk * e.sx, alpha: al , srcRim: 0 });
     });
     put(P2.headT?.[i - 1], R.neck, R.headA, { scale: hk, alpha: al });
     const look: Pt = [7 * clamp(ex.lookX, -1, 1), 6 * clamp(ex.lookY, -1, 1)];

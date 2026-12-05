@@ -47,14 +47,14 @@ export default class Desk extends Scene {
   themselves); `tintK`, `lerp3`.
 - A light in the scene (`Source`, stage.ts): `{ x, y, color, r, k }`, a world point, a rig colour, its reach and
   strength, passed as `sources: [...]` to `st.sprite` or `sq.draw`, and lit in the draw's own composite (its coverage,
-  haze and clip stay the draw's). Each part takes the one source that reaches it most: close round it (`near` of the
-  reach; on a squirrel, never more than about a paw's length) the surface turns to its colour at about its own value;
-  the edge facing it is painted in it, strongest where the edge looks straight at it and gone with the cube of the
-  reach (none on a part the source sits inside); the squirrel's eyes catch a small glint of it while it is on. Where
-  two sources reach a part equally, its light dims through the tie rather than changing hands. The squirrel's arms
-  and tail take no rim from it, its ears and paws a lighter one, and its counter rim gives way where a source is
-  strong. `SOURCE` holds the defaults (`wash`, `near`, `rim`, `width`); none on a silhouette or with `light: false`, a
-  flat fill or a pure light (`add`) taking it in proportion. For a draw in screen px, the source is in screen px too.
+  haze and clip stay the draw's). The two that reach a part most both light it, pixel by pixel: close round each
+  (`near` of the reach; on a squirrel, never more than about a paw's length) the surface turns to its colour at about
+  its own value, the patch drawing in as the light weakens; the edge facing it is painted in it, strongest where the
+  edge looks straight at it and gone with the cube of the reach (none on a part the source sits inside); the
+  squirrel's eyes catch a small glint of each while it is on. The squirrel's limbs, ears and tail take no rim from it,
+  and its counter rim gives way where a source is strong. `SOURCE` holds the defaults (`wash`, `near`, `rim`,
+  `width`); none on a silhouette or with `light: false`, a flat fill or a pure light (`add`) taking them in proportion.
+  For a draw in screen px, the source is in screen px too.
 - A new setting: a palette in `palette.ts` spread from the nearest (`{ ...NIGHT, … }`) and an entry in `LIGHTS`,
   sampled from the reference that guides it.
 
@@ -124,7 +124,8 @@ Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live d
 - Motion helpers: `Path`, `glide`, `pop`, `spring`, `stagger`, `bob`, `sway`, `trail`, `ballistic`, `shake`,
   `resample`, `morph`; `strike(t, t0)`, one contact's clock: `aim` (taking aim before it: `aimed(pose, aim)` narrows
   the squirrel's eyes), `press` (the paw in, resting, lifting slowly), `light` (none before t0, full from t0, half gone
-  every 0.3 s: a Source's `k`) and `glow` (the afterglow of what was touched).
+  every 0.3 s: a Source's `k`) and `glow` (the afterglow of what was touched); its rest and half-life are never under
+  0.04 s, so the contact reaches a rendered frame however the frames fall.
 
 ## The Stage (`stage.ts`, `stage-gl.ts`, `art.ts`, `color.ts`)
 

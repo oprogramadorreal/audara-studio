@@ -56,17 +56,19 @@ export interface Strike {
 /**
  * One contact at t0, as one clock: the actor aims, the paw travels in and lands on t0, the light the touch makes is full
  * on that frame and fades, the paw rests and lifts slowly (a release, not a recoil), and what was touched keeps an
- * afterglow. Times are the craft's starting points, tuned on the clip; a duration of 0 is a step.
+ * afterglow. Times are the craft's starting points, tuned on the clip.
  */
 export function strike(t: number, t0: number, o: { travel?: number; rest?: number; lift?: number; half?: number; stay?: number; aim?: number } = {}): Strike {
-  const travel = Math.max(0, o.travel ?? 0.4), rest = Math.max(0, o.rest ?? 0.25), lift = Math.max(0, o.lift ?? 0.5);
-  const half = Math.max(0, o.half ?? 0.3), stay = clamp(o.stay ?? 0.3), lead = Math.max(0, o.aim ?? 0.7);
+  // (the rest and the half-life never under 0.04 s, so the contact pose and the flash reach a rendered frame however
+  // the frames fall round t0; travel and lift may be 0, a step)
+  const travel = Math.max(0, o.travel ?? 0.4), rest = Math.max(0.04, o.rest ?? 0.25), lift = Math.max(0, o.lift ?? 0.5);
+  const half = Math.max(0.04, o.half ?? 0.3), stay = clamp(o.stay ?? 0.3), lead = Math.max(0, o.aim ?? 0.7);
   const u = t - t0;
   // the aim fits in its lead: up over its first 0.15 s (or 3/8 of a shorter lead), down by 0.3 s before contact
   const span = Math.min(0.4, lead), aim = span <= 0 ? 0 : smootherstep(-lead, -lead + 0.375 * span, u) * (1 - smootherstep(-lead + 0.625 * span, -lead + span, u));
   // (on the contact frame itself the paw is on the target and the light full, whatever the durations)
   const press = u < 0 ? (travel > 0 ? smootherstep(-travel, 0, u) : 0) : u <= rest ? 1 : lift > 0 ? 1 - smootherstep(rest, rest + lift, u) : 0;
-  const flash = u < 0 ? 0 : half > 0 ? Math.pow(0.5, u / half) : u === 0 ? 1 : 0;
+  const flash = u < 0 ? 0 : Math.pow(0.5, u / half);
   return { aim, press, light: flash, glow: u < 0 ? 0 : stay + (1 - stay) * flash };
 }
 /** Follow-through: the value of `f` a little earlier (a lag of `lag` s), for parts that trail the body. */

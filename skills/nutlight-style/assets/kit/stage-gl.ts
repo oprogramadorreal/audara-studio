@@ -92,17 +92,18 @@ abstract class InstBatch {
 // ------------------------------------------------------------------------------------------------------------
 // iC centre (screen px) · iAx, iAy half-extent axes (screen px) · iUV crop (u0 v0 u1 v1) · iCol tint×gain, alpha ·
 // iFx haze, add, mip bias, flat · iRim rim tap offset (uv) · iRimC rim colour×strength · iClip circle clip ·
-// a light in the scene on this art (Stage's sources; none when iLitC.a is 0): iLit its centre (screen px), reach (screen
-// px), the share of the reach the surface turns to its colour in · iLitC its colour (brightest channel 1), strength ·
-// iLitR its rim's tap offset (uv), the rim's strength, how far the surface turns to its colour
-export const SPRITE_STRIDE = 2 + 2 + 2 + 4 + 4 + 4 + 2 + 3 + 4 + 4 + 4 + 4;
+// up to two lights in the scene on this art (Stage's sources; a light is off when its iLitC.a is 0): iLit its centre
+// (screen px), reach (screen px), the share of the reach the surface turns to its colour in · iLitC its colour
+// (brightest channel 1), strength · iLitR its rim's tap offset (uv), the rim's strength, how far the surface turns to
+// its colour; iMit, iMitC, iMitR the second light the same way
+export const SPRITE_STRIDE = 2 + 2 + 2 + 4 + 4 + 4 + 2 + 3 + 4 + 12 + 12;
 const SPRITE_VERT = /* glsl */ `
 in vec3 position;
 in vec2 iC; in vec2 iAx; in vec2 iAy; in vec4 iUV; in vec4 iCol; in vec4 iFx; in vec2 iRim; in vec3 iRimC; in vec4 iClip;
-in vec4 iLit; in vec4 iLitC; in vec4 iLitR;
+in vec4 iLit; in vec4 iLitC; in vec4 iLitR; in vec4 iMit; in vec4 iMitC; in vec4 iMitR;
 uniform vec2 invRes;
 out vec2 vUV; out vec2 vPx; out vec4 vCol; out vec4 vFx; out vec2 vRim; out vec3 vRimC; out vec4 vClip; out vec4 vBox;
-out vec4 vLit; out vec4 vLitC; out vec4 vLitR;
+out vec4 vLit; out vec4 vLitC; out vec4 vLitR; out vec4 vMit; out vec4 vMitC; out vec4 vMitR;
 void main() {
   vec2 q = position.xy;
   vec2 p = iC + iAx * q.x + iAy * q.y;
@@ -110,15 +111,44 @@ void main() {
   vUV = mix(iUV.xy, iUV.zw, q * 0.5 + 0.5);
   vBox = vec4(min(iUV.xy, iUV.zw), max(iUV.xy, iUV.zw));
   vCol = iCol; vFx = iFx; vRim = iRim; vRimC = iRimC; vClip = iClip;
-  vLit = iLit; vLitC = iLitC; vLitR = iLitR;
+  vLit = iLit; vLitC = iLitC; vLitR = iLitR; vMit = iMit; vMitC = iMitC; vMitR = iMitR;
   gl_Position = vec4(p.x * invRes.x * 2.0 - 1.0, 1.0 - p.y * invRes.y * 2.0, 0.0, 1.0);
 }`;
 const SPRITE_FRAG = /* glsl */ `
 in vec2 vUV; in vec2 vPx; in vec4 vCol; in vec4 vFx; in vec2 vRim; in vec3 vRimC; in vec4 vClip; in vec4 vBox;
-in vec4 vLit; in vec4 vLitC; in vec4 vLitR;
+in vec4 vLit; in vec4 vLitC; in vec4 vLitR; in vec4 vMit; in vec4 vMitC; in vec4 vMitR;
 uniform sampler2D tex; uniform int srcMode; uniform vec3 hazeTop; uniform vec3 hazeBot; uniform float invH;
 out vec4 fragColor;
 ${CLIP_GLSL}
+// A light in the scene on this art, in this one composite (its coverage stays the art's). Close round the light (L.w of
+// its reach, at full strength in the inner third: the paw on the key, not the arm) the surface turns to its colour at
+// about its own value, less on pale surfaces: warm fur goes clearly teal under a cyan key (a part-way mix of opposites
+// would pass through grey), a warm lamp makes warm fur richer; a weaker light draws that patch in toward its centre
+// instead of thinning the mix, so a fading key never greys the paw. The edge facing it is painted in its colour:
+// strongest where the edge looks straight at it (the soft alpha's change toward it, from two blurred taps), weaker as it
+// turns away, falling off with the cube of the reach, so it is gone about a head from a key.
+vec3 lit(vec3 c, float a, vec4 L, vec4 LC, vec4 LR, vec2 gx, vec2 gy, float bias) {
+  float k = LC.a, d = distance(vPx, L.xy), R = max(L.z, 1e-3), fall = 1.0 - smoothstep(0.0, R, d);
+  vec3 lc = LC.rgb;
+  const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+  float lum = dot(c, LUMA);
+  // (lit by it, c × its colour, or its colour near the surface's value (its spread halved, so the discs of an arm
+  // turn one teal), whichever is brighter per channel)
+  vec3 toward = min(max(c * lc * 1.6, lc * (0.25 + 0.6 * lum) * 1.6), vec3(1.15));
+  float wr = L.w * R * sqrt(sat(k)), mw = 1.0 - smoothstep(0.35 * wr, max(wr, 1e-3), d);
+  float Aw = sat(LR.w * mw * mix(1.0, 0.55, smoothstep(0.35, 0.8, lum)));
+  c = mix(c, toward, Aw);
+  if (LR.z > 0.0) {
+    float e1 = exp2(bias), e2 = exp2(bias + 2.5);
+    float a3 = textureGrad(tex, clamp(vUV + LR.xy, vBox.xy, vBox.zw), gx * e1, gy * e1).a;
+    float b1 = textureGrad(tex, clamp(vUV - LR.xy * 1.5, vBox.xy, vBox.zw), gx * e2, gy * e2).a;
+    float b2 = textureGrad(tex, clamp(vUV + LR.xy * 1.5, vBox.xy, vBox.zw), gx * e2, gy * e2).a;
+    float facing = sat((b1 - b2) * 2.5);
+    float Ar = sat(sat((a - a3) / max(a, 1e-3)) * LR.z * fall * fall * fall * k * facing);
+    c = mix(c, lc, Ar);
+  }
+  return c;
+}
 void main() {
   float bias = vFx.z;
   // both taps before any branch or discard: implicit derivatives need the whole 2x2 quad (the light's taps below take
@@ -135,33 +165,8 @@ void main() {
     c += vRimC * rim * (1.0 - min(c, vec3(1.0)) * 0.6);
   }
   c = mix(c, vCol.rgb, vFx.w);
-  if (vLitC.a > 0.0) {
-    // a light in the scene on this art, in this one composite (its coverage stays the art's). Close round the light
-    // (vLit.w of its reach, at full strength in the inner third: the paw on the key, not the arm) the surface turns to
-    // its colour at about its own value, less on pale surfaces: warm fur goes clearly teal under a cyan key (a part-way
-    // mix of opposites would pass through grey), a warm lamp makes warm fur richer. The edge facing it is painted in
-    // its colour: strongest where the edge looks straight at it (the soft alpha's change toward it, from two blurred
-    // taps), weaker as it turns away, falling off with the cube of the reach, so it is gone about a head from a key
-    float k = vLitC.a, d = distance(vPx, vLit.xy), R = max(vLit.z, 1e-3), fall = 1.0 - smoothstep(0.0, R, d);
-    vec3 lc = vLitC.rgb;
-    const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
-    float lum = dot(c, LUMA);
-    // (lit by it, c × its colour, or its colour near the surface's value (its spread halved, so the discs of an arm
-    // turn one teal), whichever is brighter per channel)
-    vec3 toward = min(max(c * lc * 1.6, lc * (0.25 + 0.6 * lum) * 1.6), vec3(1.15));
-    float wr = vLit.w * R, mw = 1.0 - smoothstep(0.35 * wr, wr, d);
-    float Aw = sat(vLitR.w * mw * k * mix(1.0, 0.55, smoothstep(0.35, 0.8, lum)));
-    c = mix(c, toward, Aw);
-    if (vLitR.z > 0.0) {
-      float e1 = exp2(bias), e2 = exp2(bias + 2.5);
-      float a3 = textureGrad(tex, clamp(vUV + vLitR.xy, vBox.xy, vBox.zw), gx * e1, gy * e1).a;
-      float b1 = textureGrad(tex, clamp(vUV - vLitR.xy * 1.5, vBox.xy, vBox.zw), gx * e2, gy * e2).a;
-      float b2 = textureGrad(tex, clamp(vUV + vLitR.xy * 1.5, vBox.xy, vBox.zw), gx * e2, gy * e2).a;
-      float facing = sat((b1 - b2) * 2.5);
-      float Ar = sat(sat((a - a3) / max(a, 1e-3)) * vLitR.z * fall * fall * fall * k * facing);
-      c = mix(c, lc, Ar);
-    }
-  }
+  if (vLitC.a > 0.0) c = lit(c, a, vLit, vLitC, vLitR, gx, gy, bias);
+  if (vMitC.a > 0.0) c = lit(c, a, vMit, vMitC, vMitR, gx, gy, bias);
   vec3 hz = mix(hazeTop, hazeBot, sat(vPx.y * invH));
   c = mix(c, hz, vFx.x);
   float A = a * vCol.a * clipMask(vPx, vClip);
@@ -171,7 +176,7 @@ void main() {
 export class SpriteBatch extends InstBatch {
   constructor(capacity = 2048) {
     super(SPRITE_STRIDE, capacity,
-      [['iC', 2], ['iAx', 2], ['iAy', 2], ['iUV', 4], ['iCol', 4], ['iFx', 4], ['iRim', 2], ['iRimC', 3], ['iClip', 4], ['iLit', 4], ['iLitC', 4], ['iLitR', 4]],
+      [['iC', 2], ['iAx', 2], ['iAy', 2], ['iUV', 4], ['iCol', 4], ['iFx', 4], ['iRim', 2], ['iRimC', 3], ['iClip', 4], ['iLit', 4], ['iLitC', 4], ['iLitR', 4], ['iMit', 4], ['iMitC', 4], ['iMitR', 4]],
       SPRITE_VERT, SPRITE_FRAG,
       { tex: { value: null }, srcMode: { value: 0 }, hazeTop: { value: new THREE.Vector3() }, hazeBot: { value: new THREE.Vector3() }, invH: { value: 1 / H }, invRes: { value: new THREE.Vector2(1 / W, 1 / H) } });
   }

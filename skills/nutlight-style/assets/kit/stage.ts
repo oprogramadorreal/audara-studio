@@ -46,10 +46,10 @@ export interface SpriteOpts extends DrawOpts {
   flat?: number;
   /** a part of the art, 0..1 of its padded region [u0, v0, u1, v1] */
   crop?: readonly [number, number, number, number];
-  /** lights in the scene that reach this draw (a lit key, a screen, a lamp; Source): the one that reaches it most
-   * turns the surface close round it to its colour and paints a rim on the edge facing it, fading out over its reach,
-   * in the draw's own composite (its coverage, haze and clip stay the draw's). A flat fill or a pure light (add)
-   * takes it in proportion. */
+  /** lights in the scene that reach this draw (a lit key, a screen, a lamp; Source): the two that reach it most each
+   * turn the surface close round them to their colour and paint a rim on the edge facing them, fading out over their
+   * reach, in the draw's own composite (its coverage, haze and clip stay the draw's). A flat fill or a pure light (add)
+   * takes them in proportion. */
   sources?: readonly Source[] | null;
   /** how much of each source's rim this art takes (default the art's own `rim`, or 1): the squirrels give their limbs
    * none, so the joints of an arm never show */
@@ -435,41 +435,47 @@ export class Stage implements ArtOwner {
     } else { D[i + 18] = 0; D[i + 19] = 0; D[i + 20] = 0; D[i + 21] = 0; D[i + 22] = 0; }
     const cl = this.clipOf(o);
     D[i + 23] = cl[0]; D[i + 24] = cl[1]; D[i + 25] = cl[2]; D[i + 26] = cl[3];
-    if (!(o.sources && o.sources.length && this.lightOf(D, i, a, o, cx, cy, qx, qy, c2, s2, sx, sy, u1 - u0, v1 - v0))) for (let j = 27; j < 39; j++) D[i + j] = 0;
+    for (let j = 27; j < 51; j++) D[i + j] = 0;
+    if (o.sources && o.sources.length) this.lightOf(D, i, a, o, cx, cy, qx, qy, c2, s2, sx, sy, u1 - u0, v1 - v0);
   }
-  /** A sprite's light from the scene's sources (D[i + 27..38]), lit in the sprite's own composite (stage-gl.ts): the one
-   * source that reaches this art most (its falloff at the art's box, in the box's own axes, × its k), dimmed through a
-   * tie with the next so a part's light never changes hands in a frame; its colour, its reach and how much of it the
+  /** A sprite's light from the scene's sources (D[i + 27..50]), lit in the sprite's own composite (stage-gl.ts): the two
+   * sources that reach this art most, each evaluated at every pixel (two lamps at either end of a panel light both
+   * ends; two that reach a part equally both show, so nothing changes hands in a frame). A source's weight is what it
+   * can show here: its falloff at the art's box (in the box's own axes, 0 inside it) over the reach of what it draws,
+   * its rim's or, with none, its surface patch's, × its k. Per light: its colour, its reach and how much of it the
    * surface turns in, and its rim's tap toward it (fading out as the source comes inside the box: the key under the
-   * paw that presses it). A flat fill takes it in proportion (none at flat 1), a pure light (add) likewise. */
-  private lightOf(D: Float32Array, i: number, a: Art, o: SpriteOpts, cx: number, cy: number, qx: number, qy: number, c2: number, s2: number, sx: number, sy: number, du: number, dv: number): boolean {
+   * paw that presses it). A flat fill or a pure light (add) takes the light in proportion. */
+  private lightOf(D: Float32Array, i: number, a: Art, o: SpriteOpts, cx: number, cy: number, qx: number, qy: number, c2: number, s2: number, sx: number, sy: number, du: number, dv: number) {
     const keep = (1 - clamp(o.add ?? 0)) * (1 - clamp(o.flat ?? 0));
-    if (!(keep > 0) || qx === 0 || qy === 0) return false;
-    const d = o.depth ?? 1, hw = Math.abs(qx), hh = Math.abs(qy);
-    let best: Source | null = null, bw = 0, w2 = 0, bx = 0, by = 0, br = 0, bux = 0, buy = 0;
+    if (!(keep > 0) || qx === 0 || qy === 0) return;
+    const d = o.depth ?? 1, hw = Math.abs(qx), hh = Math.abs(qy), partRim = o.sourceRim ?? a.rim ?? 1;
+    const top: { S: Source; w: number; x: number; y: number; r: number; ux: number; uy: number }[] = [];
     for (const S of o.sources!) {
-      const k = (S.k ?? 1) * keep;
-      if (!(k > 0) || !(S.r > 0) || ((S.wash ?? SOURCE.wash) <= 0 && (S.rim ?? SOURCE.rim) <= 0)) continue;
+      const k = (S.k ?? 1) * keep, wash = S.wash ?? SOURCE.wash, rim = (S.rim ?? SOURCE.rim) * partRim;
+      if (!(k > 0) || !(S.r > 0) || (wash <= 0 && rim <= 0)) continue;
       const [lx, ly, ls] = this.proj(S.x, S.y, S.depth ?? d, o.screen);
       // the source in the art's box axes (px): its distance to the box, 0 inside it
-      const dx = lx - cx, dy = ly - cy, ux = dx * c2 + dy * s2, uy = -dx * s2 + dy * c2;
-      const r = S.r * ls, w = k * (1 - smootherstep(0, r, Math.hypot(Math.max(Math.abs(ux) - hw, 0), Math.max(Math.abs(uy) - hh, 0))));
-      if (w > bw) { w2 = bw; bw = w; best = S; bx = lx; by = ly; br = r; bux = ux; buy = uy; } else if (w > w2) w2 = w;
+      const dx = lx - cx, dy = ly - cy, ux = dx * c2 + dy * s2, uy = -dx * s2 + dy * c2, r = S.r * ls;
+      const reach = rim > 0 ? r : clamp(S.near ?? SOURCE.near, 0.0005, 1) * r;
+      const w = k * (1 - smootherstep(0, reach, Math.hypot(Math.max(Math.abs(ux) - hw, 0), Math.max(Math.abs(uy) - hh, 0))));
+      if (w <= 0.002) continue;
+      top.push({ S, w, x: lx, y: ly, r, ux, uy });
     }
-    if (!best || bw <= 0.002) return false;
-    const S = best, k = (S.k ?? 1) * keep * smootherstep(0, 0.25, (bw - w2) / bw), L = lin(S.color), lm = Math.max(1e-3, L[0], L[1], L[2]);
-    if (k <= 0.002) return false;
-    // its rim fades out as it comes inside the box (crop and padding included)
-    const inside = smootherstep(0.7, 1.3, Math.max(Math.abs(bux) / hw, Math.abs(buy) / hh));
-    const rk = (S.rim ?? SOURCE.rim) * (o.sourceRim ?? a.rim ?? 1) * inside;
-    const dx = bx - cx, dy = by - cy, m = Math.hypot(dx, dy);
-    const nx = m > 1e-3 ? dx / m : 0, ny = m > 1e-3 ? dy / m : -1, rw = S.width ?? SOURCE.width;
-    const lx = (nx * c2 + ny * s2) * Math.sign(sx), ly = (-nx * s2 + ny * c2) * Math.sign(sy);
-    D[i + 27] = bx; D[i + 28] = by; D[i + 29] = br; D[i + 30] = clamp(S.near ?? SOURCE.near, 0.005, 1);
-    D[i + 31] = L[0] / lm; D[i + 32] = L[1] / lm; D[i + 33] = L[2] / lm; D[i + 34] = k;
-    D[i + 35] = rk > 0 ? (lx * rw) / (2 * hw) * du : 0; D[i + 36] = rk > 0 ? (ly * rw) / (2 * hh) * dv : 0;
-    D[i + 37] = rk; D[i + 38] = S.wash ?? SOURCE.wash;
-    return true;
+    top.sort((p, q) => q.w - p.w);
+    for (let n = 0; n < Math.min(2, top.length); n++) {
+      const { S, x: bx, y: by, r: br, ux: bux, uy: buy } = top[n]!, j = i + 27 + 12 * n;
+      const k = (S.k ?? 1) * keep, L = lin(S.color), lm = Math.max(1e-3, L[0], L[1], L[2]);
+      // its rim fades out as it comes inside the box (crop and padding included)
+      const inside = smootherstep(0.7, 1.3, Math.max(Math.abs(bux) / hw, Math.abs(buy) / hh));
+      const rk = (S.rim ?? SOURCE.rim) * partRim * inside;
+      const dx = bx - cx, dy = by - cy, m = Math.hypot(dx, dy);
+      const nx = m > 1e-3 ? dx / m : 0, ny = m > 1e-3 ? dy / m : -1, rw = S.width ?? SOURCE.width;
+      const lx = (nx * c2 + ny * s2) * Math.sign(sx), ly = (-nx * s2 + ny * c2) * Math.sign(sy);
+      D[j] = bx; D[j + 1] = by; D[j + 2] = br; D[j + 3] = clamp(S.near ?? SOURCE.near, 0.0005, 1);
+      D[j + 4] = L[0] / lm; D[j + 5] = L[1] / lm; D[j + 6] = L[2] / lm; D[j + 7] = k;
+      D[j + 8] = rk > 0 ? (lx * rw) / (2 * hw) * du : 0; D[j + 9] = rk > 0 ? (ly * rw) / (2 * hh) * dv : 0;
+      D[j + 10] = rk; D[j + 11] = S.wash ?? SOURCE.wash;
+    }
   }
 
   // ---- marks (procedural shapes) ----------------------------------------------------------------------------
