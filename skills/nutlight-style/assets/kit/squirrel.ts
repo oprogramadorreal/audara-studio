@@ -2032,10 +2032,12 @@ export class Squirrel {
         }
         out.sort((p, q) => q.w - p.w);
       }
-      return out.slice(0, 2);
+      // (the two strongest, each eased out as a third catches up, in the sources' own order so their glints never swap)
+      const w3 = out[2]?.w ?? 0;
+      return out.slice(0, 2).map((n) => ({ ...n, w: n.w * smootherstep(0, 0.25, (n.w - w3) / n.w) })).sort((p, q) => (sources as readonly Source[]).indexOf(p.S) - (sources as readonly Source[]).indexOf(q.S));
     };
     /** how strongly the sources reach a world point (0..1): the counter rim gives way to them there */
-    const srcAt = (X: number, Y: number) => srcNear(X, Y)[0]?.w ?? 0;
+    const srcAt = (X: number, Y: number) => Math.max(0, ...srcNear(X, Y).map((n) => n.w));
     const base = { depth: o.depth, haze: o.haze, screen: o.screen, clip: o.clip, flat, rimWidth: rimW, sources };
     const mul = (t: [number, number, number]): Col => (tint ? (Array.isArray(tint) ? [t[0] * tint[0]!, t[1] * tint[1]!, t[2] * tint[2]!] : mulHex(tint, t)) : t);
     // where a back light can't reach the head and the ears: where they lie over the tail's plume (a circle: its centre

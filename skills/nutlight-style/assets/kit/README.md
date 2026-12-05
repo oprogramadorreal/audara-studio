@@ -47,7 +47,8 @@ export default class Desk extends Scene {
   themselves); `tintK`, `lerp3`.
 - A light in the scene (`Source`, stage.ts): `{ x, y, color, r, k }`, a world point, a rig colour, its reach and
   strength, passed as `sources: [...]` to `st.sprite` or `sq.draw`, and lit in the draw's own composite (its coverage,
-  haze and clip stay the draw's). The two that reach a part most both light it, pixel by pixel: close round each
+  haze and clip stay the draw's). The two that show most on a part both light it, pixel by pixel, in the sources' own
+  order (a third within reach takes over by easing in as it catches up): close round each
   (`near` of the reach; on a squirrel, never more than about a paw's length) the surface turns to its colour at about
   its own value, the patch drawing in as the light weakens; the edge facing it is painted in it, strongest where the
   edge looks straight at it and gone with the cube of the reach (none on a part the source sits inside); the
@@ -124,8 +125,8 @@ Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live d
 - Motion helpers: `Path`, `glide`, `pop`, `spring`, `stagger`, `bob`, `sway`, `trail`, `ballistic`, `shake`,
   `resample`, `morph`; `strike(t, t0)`, one contact's clock: `aim` (taking aim before it: `aimed(pose, aim)` narrows
   the squirrel's eyes), `press` (the paw in, resting, lifting slowly), `light` (none before t0, full from t0, half gone
-  every 0.3 s: a Source's `k`) and `glow` (the afterglow of what was touched); its rest and half-life are never under
-  0.04 s, so the contact reaches a rendered frame however the frames fall.
+  every 0.3 s: a Source's `k`) and `glow` (the afterglow of what was touched); the contact lands on the first output
+  frame at or after t0, for every motion-blur sample of it, at any frame rate.
 
 ## The Stage (`stage.ts`, `stage-gl.ts`, `art.ts`, `color.ts`)
 

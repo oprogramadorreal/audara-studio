@@ -96,6 +96,8 @@ abstract class InstBatch {
 // (screen px), reach (screen px), the share of the reach the surface turns to its colour in · iLitC its colour
 // (brightest channel 1), strength · iLitR its rim's tap offset (uv), the rim's strength, how far the surface turns to
 // its colour; iMit, iMitC, iMitR the second light the same way
+// (16 vertex attributes, WebGL2's guaranteed minimum, and 14 of its 15 varying vectors: no room for another per-sprite
+// input without packing these)
 export const SPRITE_STRIDE = 2 + 2 + 2 + 4 + 4 + 4 + 2 + 3 + 4 + 12 + 12;
 const SPRITE_VERT = /* glsl */ `
 in vec3 position;

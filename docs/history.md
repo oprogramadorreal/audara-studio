@@ -2278,7 +2278,7 @@ The director asked to refine the style's art and motion across everything it dra
 squirrels their personality, with a Kurzgesagt video as inspiration and two of its frames as the bar: "the green
 light from the keyboard catches the fingertip and face, connecting the character to the action in a deep blue
 scene", and "the pool of teal light draws attention to the character and the paper, while the purple surroundings
-and blurred foreground shapes give the room depth". Codex and a Fable session were consulted before the build.
+and blurred foreground shapes give the room depth".
 
 **What the video showed** (contact sheets, one frame every 2 s and 15-30 fps through four moments): a key's light is
 full on the contact frame and gone in about 0.9 s, on what faces it only, the face's as a crisp crescent; a head

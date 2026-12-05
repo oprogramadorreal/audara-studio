@@ -439,43 +439,49 @@ export class Stage implements ArtOwner {
     if (o.sources && o.sources.length) this.lightOf(D, i, a, o, cx, cy, qx, qy, c2, s2, sx, sy, u1 - u0, v1 - v0);
   }
   /** A sprite's light from the scene's sources (D[i + 27..50]), lit in the sprite's own composite (stage-gl.ts): the two
-   * sources that reach this art most, each evaluated at every pixel (two lamps at either end of a panel light both
-   * ends; two that reach a part equally both show, so nothing changes hands in a frame). A source's weight is what it
-   * can show here: its falloff at the art's box (in the box's own axes, 0 inside it) over the reach of what it draws,
-   * its rim's or, with none, its surface patch's, × its k. Per light: its colour, its reach and how much of it the
-   * surface turns in, and its rim's tap toward it (fading out as the source comes inside the box: the key under the
-   * paw that presses it). A flat fill or a pure light (add) takes the light in proportion. */
+   * sources that show most on this art, each evaluated at every pixel (two lamps at either end of a panel light both
+   * ends; two that reach a part equally both show, so nothing changes hands in a frame). Per light: its colour, its
+   * reach and how much of it the surface turns in, and its rim's tap toward it (fading out as the source comes inside
+   * the box: the key under the paw that presses it). */
   private lightOf(D: Float32Array, i: number, a: Art, o: SpriteOpts, cx: number, cy: number, qx: number, qy: number, c2: number, s2: number, sx: number, sy: number, du: number, dv: number) {
+    // the receiver's share (a flat fill or a pure light takes the light in proportion): it scales the colour each light
+    // gives, not the size of its patch, which is the emitter's (its k)
     const keep = (1 - clamp(o.add ?? 0)) * (1 - clamp(o.flat ?? 0));
     if (!(keep > 0) || qx === 0 || qy === 0) return;
     const d = o.depth ?? 1, hw = Math.abs(qx), hh = Math.abs(qy), partRim = o.sourceRim ?? a.rim ?? 1;
-    const top: { S: Source; w: number; x: number; y: number; r: number; ux: number; uy: number }[] = [];
-    for (const S of o.sources!) {
-      const k = (S.k ?? 1) * keep, wash = S.wash ?? SOURCE.wash, rim = (S.rim ?? SOURCE.rim) * partRim;
-      if (!(k > 0) || !(S.r > 0) || (wash <= 0 && rim <= 0)) continue;
+    const all: { S: Source; n: number; w: number; x: number; y: number; r: number; rk: number }[] = [];
+    o.sources!.forEach((S, n) => {
+      const k = S.k ?? 1, wash = S.wash ?? SOURCE.wash;
+      if (!(k > 0) || !(S.r > 0)) return;
       const [lx, ly, ls] = this.proj(S.x, S.y, S.depth ?? d, o.screen);
-      // the source in the art's box axes (px): its distance to the box, 0 inside it
+      // the source in the art's box axes (px): its distance to the box (0 inside it), and whether it sits inside it
       const dx = lx - cx, dy = ly - cy, ux = dx * c2 + dy * s2, uy = -dx * s2 + dy * c2, r = S.r * ls;
-      const reach = rim > 0 ? r : clamp(S.near ?? SOURCE.near, 0.0005, 1) * r;
-      const w = k * (1 - smootherstep(0, reach, Math.hypot(Math.max(Math.abs(ux) - hw, 0), Math.max(Math.abs(uy) - hh, 0))));
-      if (w <= 0.002) continue;
-      top.push({ S, w, x: lx, y: ly, r, ux, uy });
-    }
-    top.sort((p, q) => q.w - p.w);
-    for (let n = 0; n < Math.min(2, top.length); n++) {
-      const { S, x: bx, y: by, r: br, ux: bux, uy: buy } = top[n]!, j = i + 27 + 12 * n;
-      const k = (S.k ?? 1) * keep, L = lin(S.color), lm = Math.max(1e-3, L[0], L[1], L[2]);
-      // its rim fades out as it comes inside the box (crop and padding included)
-      const inside = smootherstep(0.7, 1.3, Math.max(Math.abs(bux) / hw, Math.abs(buy) / hh));
-      const rk = (S.rim ?? SOURCE.rim) * partRim * inside;
+      const box = Math.hypot(Math.max(Math.abs(ux) - hw, 0), Math.max(Math.abs(uy) - hh, 0));
+      const rk = (S.rim ?? SOURCE.rim) * partRim * smootherstep(0.7, 1.3, Math.max(Math.abs(ux) / hw, Math.abs(uy) / hh));
+      // what it can show here: its rim (the reach, k) or its patch (near × the reach × √k, the patch drawing in with
+      // the light), whichever reaches further into the box
+      const wRim = rk > 0 ? k * (1 - smootherstep(0, r, box)) : 0;
+      const wWash = wash > 0 ? Math.min(1, k) * (1 - smootherstep(0, clamp(S.near ?? SOURCE.near, 0.0005, 1) * r * Math.sqrt(Math.min(1, k)), box)) : 0;
+      const w = Math.max(wRim, wWash);
+      if (w > 0.002) all.push({ S, n, w, x: lx, y: ly, r, rk });
+    });
+    if (!all.length) return;
+    all.sort((p, q) => q.w - p.w);
+    // the two that show most, each eased out as a third catches up with it (a third light takes over without a jump),
+    // written in the sources' own order so their overlap never changes as their weights cross
+    const w3 = all[2]?.w ?? 0, two = all.slice(0, 2).sort((p, q) => p.n - q.n);
+    two.forEach((t, slot) => {
+      const { S, x: bx, y: by, r: br, rk } = t, j = i + 27 + 12 * slot;
+      const k = (S.k ?? 1) * smootherstep(0, 0.25, (t.w - w3) / t.w), L = lin(S.color), lm = Math.max(1e-3, L[0], L[1], L[2]);
+      if (k <= 0.002) return;
       const dx = bx - cx, dy = by - cy, m = Math.hypot(dx, dy);
       const nx = m > 1e-3 ? dx / m : 0, ny = m > 1e-3 ? dy / m : -1, rw = S.width ?? SOURCE.width;
       const lx = (nx * c2 + ny * s2) * Math.sign(sx), ly = (-nx * s2 + ny * c2) * Math.sign(sy);
       D[j] = bx; D[j + 1] = by; D[j + 2] = br; D[j + 3] = clamp(S.near ?? SOURCE.near, 0.0005, 1);
       D[j + 4] = L[0] / lm; D[j + 5] = L[1] / lm; D[j + 6] = L[2] / lm; D[j + 7] = k;
       D[j + 8] = rk > 0 ? (lx * rw) / (2 * hw) * du : 0; D[j + 9] = rk > 0 ? (ly * rw) / (2 * hh) * dv : 0;
-      D[j + 10] = rk; D[j + 11] = S.wash ?? SOURCE.wash;
-    }
+      D[j + 10] = rk * keep; D[j + 11] = (S.wash ?? SOURCE.wash) * keep;
+    });
   }
 
   // ---- marks (procedural shapes) ----------------------------------------------------------------------------
