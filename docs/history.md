@@ -2272,3 +2272,42 @@ as repeats.
 **Not run:** no ElevenLabs request; the placement on a real dub's take (the new pause finder was run on the real
 English take's clipped boundary, not through `place`, whose layout a two-voice dub doesn't have); the task cases.
 
+## Light that reaches the actor, and motion that arrives: polishing Nutlight (0.19.0, 2026-12-05)
+
+The director asked to refine the style's art and motion across everything it draws, building on what gives the
+squirrels their personality, with a Kurzgesagt video as inspiration and two of its frames as the bar: "the green
+light from the keyboard catches the fingertip and face, connecting the character to the action in a deep blue
+scene", and "the pool of teal light draws attention to the character and the paper, while the purple surroundings
+and blurred foreground shapes give the room depth". Codex and a Fable session brainstormed before anything was
+built and reviewed the renders after.
+
+**What the video showed.** Studied as contact sheets (one frame every 2 s, and 15-30 fps through four moments):
+the key's light attacks on the contact frame and is gone in about 0.9 s, lighting only what faces it (the
+fingertip, the chin, the cheek's edge, the eyes); a head lift travels in one to five frames and settles over five
+or six, its soft parts trailing; a paper lifted overhead relights the room after it, over about 2 s. The reviews
+corrected the brief: the face's light is a crisp crescent, not a soft falloff; the squint before the press ends
+eight frames before the contact; that studio's figure is monochrome in the room's blue, which Nutlight must not
+take; and most of its scene changes are hard cuts, so Nutlight's transitions were left as they are.
+
+**What changed.** The kit: a `Source` (stage.ts, the sprite shader's one new branch, squirrel.ts), passed as
+`sources` to `st.sprite` or `sq.draw`; `poseKeys` staging a change part by part, with `{ plain: true }` for the
+old blend (`ACT` holds the timings); `strike()`, one contact's clock; `drawShaft`, a pool in a light's own hue
+with its shaft. The kit's README names them. look.md's checks gained one clause: a light reaches the character
+beside it on the side facing it. `ns-action-light`, one turn, is the gate's case for that clause.
+
+**What the renders decided.** Four shots, each one scene file drawn with main's kit and the branch's (a 5-second
+press of a key, its close view, a night study under a pendant lamp, a dusk hillside with a lantern). Without
+sources, main's cast sheet renders pixel-identical on the new kit. The first renders failed review by both
+consultants: the light read as a cyan outline with a ring round the pressing paw; cyan added on orange fur came out
+white, and mixed over the whole reach it greyed the arm; the eyes carried the light before the key was lit; the
+one-eyed aim read as sleepy; the tail's follow-through was under notice and the head's dip a hitch; both wide shots
+lit empty floor; the drifting foreground shapes read as pebbles. The fixes: the surface turns toward the light only
+close round it (`SOURCE.near`) and toward its colour at its own value, or lit by it where that is brighter (a warm
+lamp makes warm fur richer, a cyan key makes it teal); the rim is a thirtieth of the head wide and none on a part
+the source sits inside; the eye glint grows with the light; the aim narrows both eyes; the dip is on the lean only,
+eased over half the blend, and the tail's swing half again as large; the press restaged with the rounded paw from
+above, the key dipping 8 px from the contact frame. `drawDrift` was dropped.
+
+**Left out:** characters washed in the room's colour; purple-and-teal worlds; a wedge of light as a transition (it
+needs a blackout); a lit row on the cast sheet (Fable's proposal: a later change, with the gate if it carries text);
+a contact shadow under a resting paw on the belly (Codex's): the squirrel's drawing is the director's.
