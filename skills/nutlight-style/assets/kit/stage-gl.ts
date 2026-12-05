@@ -121,25 +121,33 @@ void main() {
   if (a < 0.0015) discard;
   vec3 c = srcMode == 0 ? toLinear(s.rgb / a) : s.rgb;
   if (vFx.w < 0.0) {
-    // a light in the scene on this art (Stage's sources, flat < 0; strength in alpha, reach in the clip): the edge
-    // facing it painted in its colour, falling off with the square of the reach; and, only close round the source (its
-    // own short reach, -flat - 1 of the whole: the paw on the key, not the arm), the surface turned toward the light's
-    // colour at about its own value, less on pale surfaces, so warm fur goes teal under a cyan key instead of adding up
-    // to white
+    // a light in the scene on this art (Stage's sources, flat < 0; strength in alpha, reach in the clip). The edge
+    // facing it is painted in its colour: strongest where the edge looks straight at it (the soft alpha's change toward
+    // the light, from two blurred taps), weaker as the edge turns away, falling off with the cube of the reach so it is
+    // gone about a head from a key. And close round the source (its own short reach, -flat - 1 of the whole, at full
+    // strength in its inner third: the paw on the key, not the arm), the surface turns to the light's colour at about
+    // its own value, less on pale surfaces: warm fur goes clearly teal under a cyan key (a part-way mix of opposites
+    // would pass through grey), a warm lamp makes warm fur richer
     float m = clipMask(vPx, vClip) * vCol.a;
     float rimS = max(vRimC.r, max(vRimC.g, vRimC.b));
-    float Ar = sat(sat((a - a2) / max(a, 1e-3)) * rimS * a * m * m);
+    float b1 = texture(tex, clamp(vUV - vRim * 1.5, vBox.xy, vBox.zw), bias + 2.5).a;
+    float b2 = texture(tex, clamp(vUV + vRim * 1.5, vBox.xy, vBox.zw), bias + 2.5).a;
+    float facing = sat((b1 - b2) * 2.5);
+    float Ar = sat(sat((a - a2) / max(a, 1e-3)) * rimS * a * m * m * m * facing);
     vec3 rc = rimS > 0.0 ? vRimC / rimS : vec3(0.0);
     float washS = max(vCol.r, max(vCol.g, vCol.b));
     vec3 lc = washS > 0.0 ? vCol.rgb / washS : vec3(0.0);
     const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
-    float lum = dot(c, LUMA), lumL = max(dot(lc, LUMA), 0.05);
-    // (lit by it, c × its colour, or its colour at the surface's value, whichever is brighter per channel: a warm lamp
+    float lum = dot(c, LUMA);
+    // (lit by it, c × its colour, or its colour near the surface's value (its spread halved, so the discs of an arm
+    // turn one teal), whichever is brighter per channel: a warm lamp
     // on warm fur makes it brighter and richer, a cyan key on it makes it teal, neither greys it)
-    vec3 toward = min(max(c * lc * 1.6, lc * lum * 1.6), vec3(1.15));
+    vec3 toward = min(max(c * lc * 1.6, lc * (0.25 + 0.6 * lum) * 1.6), vec3(1.15));
     float wr = max(-vFx.w - 1.0, 0.02) * 2.0 * abs(vClip.z);
-    float mw = (1.0 - smoothstep(0.0, wr, distance(vPx, vClip.xy))) * vCol.a;
-    float Aw = sat(washS * a * mw * mix(1.0, 0.55, smoothstep(0.35, 0.8, lum)));
+    float mw = (1.0 - smoothstep(0.35 * wr, wr, distance(vPx, vClip.xy))) * vCol.a;
+    // (over the art's soft edge at full strength from half its alpha: an arm is discs, and each disc's edge would
+    // otherwise leave a ring of its unlit colour over the lit disc under it)
+    float Aw = sat(washS * min(1.0, 2.0 * a) * mw * mix(1.0, 0.55, smoothstep(0.35, 0.8, lum)));
     fragColor = vec4(rc * Ar + toward * Aw * (1.0 - Ar), Ar + Aw * (1.0 - Ar));
     return;
   }

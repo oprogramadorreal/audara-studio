@@ -77,11 +77,11 @@ export interface Source {
    * px, default SOURCE.width) */
   wash?: number; near?: number; rim?: number; width?: number;
 }
-/** The defaults of a Source: how far the surfaces nearest it turn toward its colour and within what share of its reach
- * (close round it: the paw on a key, not the arm), its rim (falling off with the square of the reach) and the rim's
- * width in screen px. A source inside a part's own outline (the key under the paw that presses it) lights the part
+/** The defaults of a Source: how far the surfaces nearest it turn to its colour and within what share of its reach
+ * (close round it: the paw on a key, not the arm), its rim (strongest where an edge looks straight at it, falling off
+ * with the cube of the reach) and the rim's width in screen px. A source inside a part's own outline (the key under the paw that presses it) lights the part
  * without a rim, which there would trace the part's inner edge. */
-export const SOURCE = { wash: 0.85, near: 0.2, rim: 2.6, width: 4 } as const;
+export const SOURCE = { wash: 1, near: 0.2, rim: 2.6, width: 4 } as const;
 export interface MarkOpts extends DrawOpts {
   rot?: number;
   /** 0 flat … 1 lit: a terminator toward `shade` away from the key light and a rim on the lit edge */
