@@ -1,7 +1,8 @@
 // The illustration kit's motion (part of the Nutlight kit: scenes import from './index'). Every helper is a pure
 // function of time: no state, no dt. Times come from the words (ctx.words), durations are craft.
 import { W, H } from '../engine/gl';
-import { clamp, ease, lerp, noise1, polylineLengths, pointAtLength, smootherstep, smoothKeys, springStep, TAU, type V2 } from '../engine/util';
+import { VIDEO } from '../video';
+import { clamp, ease, frameTime, lerp, noise1, polylineLengths, pointAtLength, smootherstep, smoothKeys, springStep, TAU, type V2 } from '../engine/util';
 
 // ------------------------------------------------------------------------------------------------------------
 // Arrivals and secondary motion
@@ -39,6 +40,38 @@ export function bob(t: number, amp = 6, period = 3.2, seed = 0) {
 /** A slow sway (radians), out of phase with bob for the same seed. */
 export function sway(t: number, amp = 0.03, period = 4.1, seed = 0) {
   return amp * (0.8 * Math.sin((TAU * t) / period + seed * 1.71 + 1.3) + 0.2 * noise1(t / period * 1.3, seed + 23));
+}
+/** A touch's clock: the envelopes of one contact at t0 (a paw on a key, a tap on glass, a press of a button). */
+export interface Strike {
+  /** the look before it, 0..1: the actor taking aim, over the `aim` s before contact and gone before it (the squirrel's
+   * `aimed(pose, aim)` narrows its eyes by it) */
+  aim: number;
+  /** the paw's travel, 0 away … 1 on the target: in over `travel` s, resting `rest` s, then lifting slowly over `lift` s */
+  press: number;
+  /** the light the touch makes, 0..1: none before the contact, full on its frame (the first at or after t0), half gone
+   * every `half` s (a Source's k, a glow's gain) */
+  light: number;
+  /** the afterglow of what was touched, 0..1: full at t0 like the light, settling to `stay` and holding there */
+  glow: number;
+}
+/**
+ * One contact at t0, as one clock: the actor aims, the paw travels in and lands on t0, the light the touch makes is full
+ * on that frame and fades, the paw rests and lifts slowly (a release, not a recoil), and what was touched keeps an
+ * afterglow. Times are the craft's starting points, tuned on the clip.
+ */
+export function strike(t: number, t0: number, o: { travel?: number; rest?: number; lift?: number; half?: number; stay?: number; aim?: number } = {}): Strike {
+  const travel = Math.max(0, o.travel ?? 0.4), rest = Math.max(0, o.rest ?? 0.25), lift = Math.max(0, o.lift ?? 0.5);
+  const half = Math.max(0, o.half ?? 0.3), stay = clamp(o.stay ?? 0.3), lead = Math.max(0, o.aim ?? 0.7);
+  // the contact lands on one output frame, the first at or after t0, for every motion-blur sample of that frame
+  // (frameTime is a frame's own time): the approach ends on it, the paw rests from it, the light and the afterglow are
+  // full all through it and decay from there, so it shows at any frame rate however the frames fall
+  const fps = VIDEO.fps, f0 = Math.ceil(t0 * fps - 1e-6) / fps, uf = frameTime(t) - f0, ul = Math.max(0, t - f0);
+  const on = uf > -1e-9, first = on && uf < 1e-9;
+  // the aim fits in its lead: up over its first 0.15 s (or 3/8 of a shorter lead), down by 0.3 s before contact
+  const span = Math.min(0.4, lead), aim = span <= 0 ? 0 : smootherstep(-lead, -lead + 0.375 * span, t - f0) * (1 - smootherstep(-lead + 0.625 * span, -lead + span, t - f0));
+  const press = !on ? (travel > 0 ? smootherstep(f0 - travel, f0, t) : 0) : first || ul <= rest ? 1 : lift > 0 ? 1 - smootherstep(rest, rest + lift, ul) : 0;
+  const flash = !on ? 0 : first ? 1 : half > 0 ? Math.pow(0.5, ul / half) : 0;
+  return { aim, press, light: flash, glow: on ? stay + (1 - stay) * flash : 0 };
 }
 /** Follow-through: the value of `f` a little earlier (a lag of `lag` s), for parts that trail the body. */
 export const trail = (f: (t: number) => number, t: number, lag = 0.08) => f(t - lag);

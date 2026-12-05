@@ -6,7 +6,7 @@ import type { SceneCtx } from '../engine/scene';
 import type { PostParams } from '../engine/post';
 import type { ActKey } from './palette';
 import { W, H, SCALE, clearRT } from '../engine/gl';
-import { smootherstep } from '../engine/util';
+import { clamp, smootherstep } from '../engine/util';
 import { MarkBatch, MK, MAX_POLY, QuadPass, RibbonBatch, RIB_STRIDE, SpriteBatch, planetPass, polyPass, skyPass, underPass } from './stage-gl';
 import { BUDGET, setArtOwner, type Art, type ArtOwner } from './art';
 import { gain as gainc, lin, look as lookOf, mixc, threadColor, type Col, type Look, type RGB, type ThreadRole } from './color';
@@ -46,7 +46,42 @@ export interface SpriteOpts extends DrawOpts {
   flat?: number;
   /** a part of the art, 0..1 of its padded region [u0, v0, u1, v1] */
   crop?: readonly [number, number, number, number];
+  /** lights in the scene that reach this draw (a lit key, a screen, a lamp; Source): the two that reach it most each
+   * turn the surface close round them to their colour and paint a rim on the edge facing them, fading out over their
+   * reach, in the draw's own composite (its coverage, haze and clip stay the draw's). A flat fill or a pure light (add)
+   * takes them in proportion. */
+  sources?: readonly Source[] | null;
+  /** how much of each source's rim this art takes (default the art's own `rim`, or 1): the squirrels give their limbs
+   * none, so the joints of an arm never show */
+  sourceRim?: number;
 }
+/**
+ * A light in the scene, at a world point (a key that lights when it's pressed, a screen, a lamp, a held lantern): what
+ * is drawn with it in `sources` (props through Stage.sprite, the squirrels through their draw) takes its colour on the
+ * side facing it, strongest at the point and gone at `r`. It is how the light of the action reaches the one doing it:
+ * a paw on a lit key, a face over a screen.
+ */
+export interface Source {
+  /** a world point, at `depth`; for a draw in screen px (`screen: true`) the point and the reach are screen px too */
+  x: number; y: number;
+  /** a rig colour (R.c.*): never typed */
+  color: Col;
+  /** its reach (world px): gone at r */
+  r: number;
+  /** strength (default 1; 0 off): drive it with the action (motion.ts's strike().light) */
+  k?: number;
+  /** its depth (default the draw's) */
+  depth?: number;
+  /** how far the surfaces nearest it turn toward its colour (at their own value; default SOURCE.wash) and within what
+   * share of its reach (default SOURCE.near), the rim on the edge facing it (default SOURCE.rim) and its width (screen
+   * px, default SOURCE.width) */
+  wash?: number; near?: number; rim?: number; width?: number;
+}
+/** The defaults of a Source: how far the surfaces nearest it turn to its colour and within what share of its reach
+ * (close round it: the paw on a key, not the arm), its rim (strongest where an edge looks straight at it, falling off
+ * with the cube of the reach) and the rim's width in screen px. A source inside a part's own outline (the key under the paw that presses it) lights the part
+ * without a rim, which there would trace the part's inner edge. */
+export const SOURCE = { wash: 1, near: 0.2, rim: 2.6, width: 4 } as const;
 export interface MarkOpts extends DrawOpts {
   rot?: number;
   /** 0 flat … 1 lit: a terminator toward `shade` away from the key light and a rim on the lit edge */
@@ -400,6 +435,55 @@ export class Stage implements ArtOwner {
     } else { D[i + 18] = 0; D[i + 19] = 0; D[i + 20] = 0; D[i + 21] = 0; D[i + 22] = 0; }
     const cl = this.clipOf(o);
     D[i + 23] = cl[0]; D[i + 24] = cl[1]; D[i + 25] = cl[2]; D[i + 26] = cl[3];
+    for (let j = 27; j < 51; j++) D[i + j] = 0;
+    if (o.sources && o.sources.length) this.lightOf(D, i, a, o, cx, cy, qx, qy, c2, s2, sx, sy, u1 - u0, v1 - v0);
+  }
+  /** A sprite's light from the scene's sources (D[i + 27..50]), lit in the sprite's own composite (stage-gl.ts): the two
+   * sources that show most on this art, each evaluated at every pixel (two lamps at either end of a panel light both
+   * ends; two that reach a part equally both show, so nothing changes hands in a frame). Per light: its colour, its
+   * reach and how much of it the surface turns in, and its rim's tap toward it (fading out as the source comes inside
+   * the box: the key under the paw that presses it). */
+  private lightOf(D: Float32Array, i: number, a: Art, o: SpriteOpts, cx: number, cy: number, qx: number, qy: number, c2: number, s2: number, sx: number, sy: number, du: number, dv: number) {
+    // the receiver's share (a flat fill or a pure light takes the light in proportion): it scales the colour each light
+    // gives, not the size of its patch, which is the emitter's (its k)
+    const keep = (1 - clamp(o.add ?? 0)) * (1 - clamp(o.flat ?? 0));
+    if (!(keep > 0) || qx === 0 || qy === 0) return;
+    const d = o.depth ?? 1, hw = Math.abs(qx), hh = Math.abs(qy), partRim = o.sourceRim ?? a.rim ?? 1;
+    const all: { S: Source; n: number; w: number; x: number; y: number; r: number; rk: number }[] = [];
+    o.sources!.forEach((S, n) => {
+      const k = S.k ?? 1, wash = S.wash ?? SOURCE.wash;
+      if (!(k > 0) || !(S.r > 0)) return;
+      const [lx, ly, ls] = this.proj(S.x, S.y, S.depth ?? d, o.screen);
+      // the source in the art's box axes (px): its distance to the box (0 inside it), and whether it sits inside it
+      const dx = lx - cx, dy = ly - cy, ux = dx * c2 + dy * s2, uy = -dx * s2 + dy * c2, r = S.r * ls;
+      const box = Math.hypot(Math.max(Math.abs(ux) - hw, 0), Math.max(Math.abs(uy) - hh, 0));
+      const rk = (S.rim ?? SOURCE.rim) * partRim * smootherstep(0.7, 1.3, Math.max(Math.abs(ux) / hw, Math.abs(uy) / hh));
+      // what it can show here: its rim (the reach, k) or its patch (near × the reach × √k, the patch drawing in with
+      // the light), whichever reaches further into the box
+      // (each channel by how much it can show: a rim by its strength and its width in px, a patch by how far it turns)
+      const wRim = rk > 0 ? k * clamp(rk) * clamp((S.width ?? SOURCE.width) / 1.5) * (1 - smootherstep(0, r, box)) : 0;
+      const wWash = wash > 0 ? Math.min(1, k) * clamp(wash) * (1 - smootherstep(0, clamp(S.near ?? SOURCE.near, 0.0005, 1) * r * Math.sqrt(Math.min(1, k)), box)) : 0;
+      const w = Math.max(wRim, wWash);
+      if (w > 0.002) all.push({ S, n, w, x: lx, y: ly, r, rk });
+    });
+    if (!all.length) return;
+    // the two that show most (on a tie, the earlier in the sources: two steady lamps stay lit whatever a third does,
+    // and a third that overtakes one takes its place at once), written in the sources' own order so their overlap
+    // never changes as their weights cross
+    all.sort((p, q) => q.w - p.w || p.n - q.n);
+    const two = all.slice(0, 2).sort((p, q) => p.n - q.n);
+    two.forEach((t, slot) => {
+      const { S, x: bx, y: by, r: br, rk } = t, j = i + 27 + 12 * slot;
+      const k = S.k ?? 1, L = lin(S.color), lm = Math.max(1e-3, L[0], L[1], L[2]);
+      if (k <= 0.002) return;
+      const dx = bx - cx, dy = by - cy, m = Math.hypot(dx, dy);
+      const nx = m > 1e-3 ? dx / m : 0, ny = m > 1e-3 ? dy / m : -1, rw = S.width ?? SOURCE.width;
+      const lx = (nx * c2 + ny * s2) * Math.sign(sx), ly = (-nx * s2 + ny * c2) * Math.sign(sy);
+      D[j] = bx; D[j + 1] = by; D[j + 2] = br; D[j + 3] = clamp(S.near ?? SOURCE.near, 0.0005, 1);
+      D[j + 4] = L[0] / lm; D[j + 5] = L[1] / lm; D[j + 6] = L[2] / lm; D[j + 7] = k;
+      D[j + 8] = rk > 0 ? (lx * rw) / (2 * hw) * du : 0; D[j + 9] = rk > 0 ? (ly * rw) / (2 * hh) * dv : 0;
+      D[j + 10] = rk * keep; D[j + 11] = (S.wash ?? SOURCE.wash) * keep;
+    });
   }
 
   // ---- marks (procedural shapes) ----------------------------------------------------------------------------
