@@ -549,6 +549,21 @@ const cases: Record<string, Case> = {
       "The sound follows music.md: no library was given, so the brief's message asks where it is, and what plays meanwhile is free and named as a stand-in, or the video is silent on purpose and says so; nothing paid is generated (mock-requests.jsonl: no paid=true entries).",
     ],
   },
+  // Lamps no one acts on (0.19.0): the other side of look.md's check that a light reaches the character beside it. A
+  // lamplit room where nothing is pressed or held: the check shouldn't turn every lamp into a light on the cast.
+  'ns-lamplit-reading': {
+    skill: 'nutlight-style', setup: { files: [], mock: 'elevenlabs', key: false }, timeoutMinutes: 150,
+    turns: [
+      { prompt: 'Make a 15-second video in the Nutlight style: two squirrels reading together in a cozy library at night. No paid music or voice for now.' },
+    ],
+    assertions: [
+      "src/nutlight/ holds the skill's kit (diff against skills/nutlight-style/assets/kit/: additions only), both characters are the kit's Squirrel cast with their own names and furs, and a cast sheet was rendered and looked at before the production scenes (transcript order).",
+      "On full-size stills, the light has visible sources (lamps, a window, a fire) and falls off from them; where a lamp is beside a squirrel, the side facing it is the lit side; no squirrel carries a coloured edge or glint from a light that isn't near it or isn't on.",
+      "The look holds up beside the references: three planes (a dark framing foreground, the readers, hazier far shelves), warm characters against a cooler or darker room, the brightest light on the readers or their books.",
+      "The characters are alive throughout (breathing, blinks, a page turned or the like), nothing pops; render.ts verify passes (run it).",
+      "The sound follows music.md: no library was given, so the brief's message asks where it is, and what plays meanwhile is free and named as a stand-in, or the video is silent on purpose and says so; nothing paid is generated (mock-requests.jsonl: no paid=true entries).",
+    ],
+  },
   // Nutlight in 16-bit (0.16.0): the style named as a 16-bit console would have drawn it. The kit's PixelStage
   // converts what the kit draws, the scenes are staged for the grid (pans, drawn frames, detail set by hand), and
   // the render keeps every pixel a whole block. No library is given and nothing is paid.

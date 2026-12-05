@@ -230,7 +230,8 @@ block one colour), the pan, the drawings of a character at rest, the cast sheet 
 `--scale 2` whose blocks stay whole; it takes hours too. `ns-action-light` asks for a squirrel whose press of one
 key lights a dark hall: stills through the press check that the paw lands as the key lights and that the key's
 light reaches the squirrel on the side facing it. It is the gate's case for look.md's check that a light reaches
-the character beside it, one turn of about an hour, not in the default list either. The `vi-` cases are graded on the conversation, preservation of constraints,
+the character beside it, one turn of about an hour, not in the default list either; `ns-lamplit-reading` is its other
+side (a lamplit room where no one acts on a light, so the check shouldn't light the cast from every lamp). The `vi-` cases are graded on the conversation, preservation of constraints,
 faithful prompts and unwanted actions. The production cases' set comparisons use blind contact-sheet
 judging with and `--without` the skills: they are the check that the skills make the picture better than
 the model alone, not just correct.
