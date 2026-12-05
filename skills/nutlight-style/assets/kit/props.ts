@@ -580,23 +580,24 @@ export function drawLampLight(st: Stage, R: Rig, x: number, y: number, o: DrawOp
 /**
  * A light that falls in a visible shaft from (x, y) onto a pool in its own hue: the pool turns the surface toward the
  * light's colour (a hue of its own against the room, not only a brighter patch), with a soft edge and a brighter core,
- * and the shaft between them, wider at the pool, a pale sheet of air with brighter sides. The light of a lamp over a
- * desk, a skylight on a floor, a screen's glow on a console: `color` a rig colour (default the warm light). Draw it
- * over the surface and under what stands in the light; the pool belongs to the surface, so a camera move keeps it there.
+ * and the shaft between them, wider at the pool, a pale sheet of air fading toward its sides. The light of a lamp over a
+ * desk, a skylight on a floor, a screen's glow on a console: `color` a rig colour (default the warm light). Draw it over
+ * the surface and under what stands in the light; the pool belongs to the surface, so a camera move keeps it there.
  */
 export function drawShaft(st: Stage, R: Rig, x: number, y: number, pool: { x: number; y: number; rx: number; ry: number }, o: DrawOpts & { color?: Col; k?: number; shaft?: number; tint?: number } = {}) {
   const k = o.k ?? 1;
-  if (k <= 0) return;
+  if (!(k > 0)) return;
   const col = o.color ?? R.c.warmLight, { color: _c, k: _k, shaft: _s, tint: _t, ...d } = o;
   void _c; void _k; void _s; void _t;
-  // the pool: the surface mixed toward the light's colour (alpha-over), then a little light added in its core
-  st.glow(pool.x, pool.y, pool.rx * 1.12, col, { ...d, ry: pool.ry * 1.12, k: 1.5, add: 0, alpha: (o.tint ?? 0.5) * k * (d.alpha ?? 1) });
+  // the pool: the surface mixed toward the light's colour (alpha-over, never more than covering it), then a little light
+  // added in its core
+  st.glow(pool.x, pool.y, pool.rx * 1.12, col, { ...d, ry: pool.ry * 1.12, k: 1.5, add: 0, alpha: Math.min(1, (o.tint ?? 0.5) * k) * (d.alpha ?? 1) });
   st.glow(pool.x, pool.y, pool.rx * 0.8, col, { ...d, ry: pool.ry * 0.8, k: 2, gain: 0.32 * k });
   // the shaft: from the source to the pool's far edge, as wide as the pool there
   const dx = pool.x - x, dy = pool.y - y, len = Math.hypot(dx, dy), dir = Math.atan2(dy, dx), sk = (o.shaft ?? 1) * k;
   if (sk > 0 && len > 1) {
-    st.beam(x, y, dir, len + pool.ry * 0.4, pool.rx * 1.9, col, { ...d, gain: 0.11 * sk, apex: 0.12, feather: pool.rx * 0.18 });
-    st.beam(x, y, dir, len + pool.ry * 0.4, pool.rx * 1.25, col, { ...d, gain: 0.07 * sk, apex: 0.08, feather: pool.rx * 0.35 });
+    st.beam(x, y, dir, len + pool.ry * 0.4, pool.rx * 1.9, col, { ...d, gain: 0.11 * sk, apex: 0.12 });
+    st.beam(x, y, dir, len + pool.ry * 0.4, pool.rx * 1.25, col, { ...d, gain: 0.07 * sk, apex: 0.08 });
   }
 }
 /** Dust motes drifting in a cone of light (pure function of t; seeded). */

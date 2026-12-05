@@ -152,6 +152,13 @@ export function express(p: SqPose, e: ExprKey | Partial<Expr>, k = 1): SqPose {
   const to = typeof e === 'string' ? EXPR[e] : e;
   return { ...p, expr: mixExpr(p.expr, to, clamp(k)) };
 }
+/** A pose taking aim by k (0..1: motion.ts's strike().aim): the eyes narrow a little (the upper lids down, the lower up, one a
+ * touch more), on top of whatever expression it has, so the look it already has stays. */
+export function aimed(p: SqPose, k: number): SqPose {
+  if (!(k > 0)) return p;
+  const e = p.expr ?? {};
+  return { ...p, expr: { ...e, lidU: (e.lidU ?? 0) + 0.12 * k, lidL: (e.lidL ?? 0) + 0.2 * k, asym: (e.asym ?? 0) + 0.2 * k } };
+}
 /** Expression keys over time ([[t, name or controls], …]): each change eased over `blend` s before its time, like poseKeys. */
 export function exprKeys(t: number, ks: [number, ExprKey | Partial<Expr>][], blend = 0.4): Partial<Expr> | undefined {
   if (!ks.length) return undefined;
@@ -337,8 +344,8 @@ export const withPose = (p: SqPose, o: Partial<SqPose>): SqPose => ({ ...p, ...o
  * move first (`dip` of it), and the lean and the head's tilt settle just past it (`over`), so the change has weight; the turn,
  * the reaches, the lift, the eyes and the mouth stay monotone (a reach never passes its target, a turn never flickers
  * across its swap band). Then the tail and the ears follow through: they trail the body's lean and the head's tilt
- * and swing past them once (`tail`, `ears`: how much of the change; `lag` s after the body; the tail never more than
- * `max` rad, the ears never more than 0.35).
+ * and swing past them before settling (a damped spring: `tail`, `ears` how much of the change; `lag` s after the body;
+ * the tail never more than `max` rad, the ears never more than 0.35).
  */
 export const ACT = { gaze: 0.2, head: 0.1, body: 0.04, dip: 0.04, over: 0.04, tail: 0.85, ears: 2.2, lag: 0.06, max: 0.2 } as const;
 const BODY_F = ['lift', 'dx', 'dy', 'sy', 'thighN', 'thighF', 'footN', 'footF', 'stepN', 'stepF', 'tail', 'tailCurl'] as const;
@@ -350,9 +357,10 @@ const bump = (x: number) => (x <= 0 || x >= 1 ? 0 : Math.sin(Math.PI * x) ** 2);
 const weighty = (u: number, dip: number) => (u <= 0 ? 0 : u >= 1.3 ? 1 : smootherstep(0, 1, u) - dip * bump(u / 0.5) + ACT.over * bump((u - 0.75) / 0.55));
 /**
  * Pose keys over time: [[t, pose], …] → the pose at t, each change eased over `blend` s and arriving on the key's time.
- * A key holds until the next one starts. By default a change arrives part by part as ACT says (the gaze, the head, the
- * body, then the paws; the tail and the ears following through); `{ plain: true }` moves every part together on one
- * smootherstep, as the kit did before.
+ * A key's pose holds on its time: the next change starts after it (its leads and blends shortened when the next key is
+ * near). By default a change arrives part by part as ACT says (the gaze, the head, the body, then the paws; the tail
+ * and the ears following through); `{ plain: true }` moves every part together on one smootherstep, as the kit did
+ * before.
  */
 export function poseKeys(t: number, ks: [number, SqPose][], blend = 0.45, o: { plain?: boolean } = {}): SqPose {
   if (!ks.length) return BASE_POSE;
@@ -368,27 +376,29 @@ export function poseKeys(t: number, ks: [number, SqPose][], blend = 0.45, o: { p
   }
   let tail = 0, ears = 0;
   for (let i = 1; i < ks.length; i++) {
-    const [ti, pi] = ks[i]!, b = Math.min(blend, Math.max(0.05, ti - ks[i - 1]![0])), lk = b / 0.45;
-    const tg = ti - ACT.gaze * lk, th = ti - ACT.head * lk, tb = ti - ACT.body * lk;
-    if (t <= tg - b) break;
+    const [ti, pi] = ks[i]!, tp = ks[i - 1]![0], b = Math.min(blend, Math.max(0.05, ti - tp)), lk = b / 0.45;
+    // each part's window ends `lead` before the key and never starts before the previous key's time, so a key's pose
+    // holds on its own time and the next change can't reach back past it (a short gap shortens the leads, then the blends)
+    const win = (lead: number) => { const te = ti - Math.min(lead * lk, Math.max(0, ti - tp - 0.05)); return [te, Math.min(b, Math.max(0.05, te - tp))] as const; };
+    const [tg, bg] = win(ACT.gaze), [th, bh] = win(ACT.head), [tb, bb] = win(ACT.body);
+    if (t <= Math.min(tg - bg, th - bh, tb - bb, ti - b)) break;
     const a = p, dwell = clamp(0.32 / b, 0.2, 0.85);
-    const kA = smootherstep(ti - b, ti, t), kG = smootherstep(tg - b, tg, t), kH = smootherstep(th - b, th, t), kB = smootherstep(tb - b, tb, t);
-    const wH = weighty((t - (th - b)) / b, 0), wB = weighty((t - (tb - b)) / b, ACT.dip);
+    const kA = smootherstep(ti - b, ti, t), kG = smootherstep(tg - bg, tg, t), kH = smootherstep(th - bh, th, t), kB = smootherstep(tb - bb, tb, t);
+    const wH = weighty((t - (th - bh)) / bh, 0), wB = weighty((t - (tb - bb)) / bb, ACT.dip);
     const m = { ...mixPose(a, pi, kA, dwell) };
     for (const f of BODY_F) m[f] = lerp(a[f], pi[f], kB);
     for (const f of HEAD_F) m[f] = lerp(a[f], pi[f], kH);
     m.lean = lerp(a.lean, pi.lean, wB);
     m.head = lerp(a.head, pi.head, wH);
     m.turn = headTurn(kH, pi.turn, a.turn, dwell);
-    const ex = mixExpr(a.expr, pi.expr, kH);
-    if (ex) {
-      const e = { ...ex };
-      if (a.expr?.lookX !== undefined || pi.expr?.lookX !== undefined) e.lookX = lerp(a.expr?.lookX ?? 0, pi.expr?.lookX ?? 0, kG);
-      if (a.expr?.lookY !== undefined || pi.expr?.lookY !== undefined) e.lookY = lerp(a.expr?.lookY ?? 0, pi.expr?.lookY ?? 0, kG);
-      m.expr = e;
-    } else delete m.expr;
+    // the face on the head's clock, the gaze on its own (even when one end has no expression at all)
+    const e: Partial<Expr> = { ...(mixExpr(a.expr, pi.expr, kH) ?? {}) };
+    const gX = a.expr?.lookX !== undefined || pi.expr?.lookX !== undefined, gY = a.expr?.lookY !== undefined || pi.expr?.lookY !== undefined;
+    if (gX) e.lookX = lerp(a.expr?.lookX ?? 0, pi.expr?.lookX ?? 0, kG);
+    if (gY) e.lookY = lerp(a.expr?.lookY ?? 0, pi.expr?.lookY ?? 0, kG);
+    if (Object.keys(e).length) m.expr = e; else delete m.expr;
     // follow-through: a damped spring released half-way through the body's move, less where the body already is
-    const sB = springStep(t - (tb - b / 2) - ACT.lag, 2.2, 0.38) - kB, sH = springStep(t - (th - b / 2) - ACT.lag, 2.6, 0.38) - kH;
+    const sB = springStep(t - (tb - bb / 2) - ACT.lag, 2.2, 0.38) - kB, sH = springStep(t - (th - bh / 2) - ACT.lag, 2.6, 0.38) - kH;
     // (the tail trails toward the back as the body leans forward; the ears lag back, drooping, as the head nods down)
     tail += -ACT.tail * (pi.lean - a.lean + 0.004 * (pi.dx - a.dx)) * sB;
     ears += ACT.ears * (pi.head - a.head + 0.5 * (pi.lean - a.lean)) * sH;
@@ -1640,8 +1650,10 @@ export interface SqDrawOpts extends DrawOpts {
    * contact 0 where the scene draws its own shadow or nothing is under the character (a jump off a ledge, a flight) */
   light?: false | { tint?: number; rim?: number; contact?: number };
   /** lights in the scene that reach the character (stage.ts's Source: a key it presses, the screen it faces, a lamp
-   * over it): their colour on the fur facing them, a rim on the head's, ears', body's and tail's edges toward them
-   * (none on the limbs: an arm's joints never show), the eyes catching it. None on a silhouette or under a clip. */
+   * over it): the fur close round one turned to its colour, a rim on the head's, ears' and body's edges toward it (a
+   * lighter one on the paws; none on the arms, where the discs' joints would show, nor on the tail, which the body
+   * stands between), the eyes catching it, the counter rim giving way to it. None on a silhouette, with `light: false`
+   * or on a flat fill. */
   sources?: readonly Source[] | null;
 }
 export interface Joints {
@@ -1991,14 +2003,27 @@ export class Squirrel {
     const rimC = clamp(CHAR_LIGHT.rimPx * Math.min(1, 1.6 * s), 1, CHAR_LIGHT.rimPx);
     // the scene's sources (none on a silhouette): the rim about a thirtieth of the head's width on screen, so it tapers
     // where the edge turns away instead of tracing it at one width
-    const sp = st.project(x, y, o.depth ?? 1).s;
-    const sources = !sil && o.sources && o.sources.length ? o.sources.map((S) => ({ ...S, width: S.width ?? clamp(7 * s * sp, 2, 14) })) : null;
-    /** how strongly the sources reach a world point (0..1): the counter rim gives way to them there */
-    const srcAt = (X: number, Y: number) => {
-      let m = 0;
-      if (sources) for (const S of sources) m = Math.max(m, (S.k ?? 1) * (1 - smootherstep(0, S.r, Math.hypot(S.x - X, S.y - Y))));
-      return Math.min(1, m);
+    const d1 = o.depth ?? 1, P = (X: number, Y: number, dd: number) => (o.screen ? { x: X, y: Y, s: 1 } : st.project(X, Y, dd));
+    // the scene's sources, decided once: none on a silhouette, with light: false (the flat cel character alone) or on a
+    // flat fill; the rim about a thirtieth of the head's width on screen, so it tapers where the edge turns away
+    const sp = P(x, y, d1).s;
+    const sources = !sil && lo && !(flat && flat > 0) && o.sources && o.sources.length ? o.sources.filter((S) => S.r > 0).map((S) => ({ ...S, width: S.width ?? clamp(7 * s * sp, 2, 14) })) : null;
+    /** the source that reaches a world point most, as the Stage finds it (both projected at their depths): its weight
+     * 0..1 (× its k) and its direction on screen */
+    const srcNear = (X: number, Y: number) => {
+      let w = 0, ux = 0, uy = 0, S0: Source | null = null;
+      if (sources) {
+        const q = P(X, Y, d1);
+        for (const S of sources) {
+          const l = P(S.x, S.y, S.depth ?? d1), dx = l.x - q.x, dy = l.y - q.y, dd = Math.hypot(dx, dy);
+          const wi = Math.max(0, S.k ?? 1) * (1 - smootherstep(0, S.r * l.s, dd));
+          if (wi > w) { w = wi; S0 = S; ux = dd > 1e-6 ? dx / dd : 0; uy = dd > 1e-6 ? dy / dd : 1; }
+        }
+      }
+      return { w: Math.min(1, w), ux, uy, S: S0 };
     };
+    /** how strongly the sources reach a world point (0..1): the counter rim gives way to them there */
+    const srcAt = (X: number, Y: number) => srcNear(X, Y).w;
     const base = { depth: o.depth, haze: o.haze, screen: o.screen, clip: o.clip, flat, rimWidth: rimW, sources };
     const mul = (t: [number, number, number]): Col => (tint ? (Array.isArray(tint) ? [t[0] * tint[0]!, t[1] * tint[1]!, t[2] * tint[2]!] : mulHex(tint, t)) : t);
     // where a back light can't reach the head and the ears: where they lie over the tail's plume (a circle: its centre
@@ -2070,15 +2095,14 @@ export class Squirrel {
     // an eye catching a source in the scene: a small round glint of its colour on the iris, on the side toward it,
     // under the lids (q: the iris on the head; vis: how much of the eye shows; sxk: its width in this view)
     const catchlight = (q: Pt, vis: number, sxk: number) => {
-      if (!sources) return;
-      const X = x + face * q[0] * s, Y = y + q[1] * s, w = Math.max(0.6, Math.abs(sxk));
-      for (const S of sources) {
-        const dx = S.x - X, dy = S.y - Y, d = Math.max(1, Math.hypot(dx, dy)), k = (S.k ?? 1) * vis * (1 - smootherstep(0, S.r, d));
-        if (k <= 0.01) continue;
-        // (at most about a third of the eye's own white glint, growing with the light: none while the source is off)
-        const u = 9 * hk * s * w, r = 3.2 * hk * s * w * Math.sqrt(Math.min(1, k));
-        st.disc(X + (dx / d) * u, Y + (dy / d) * u, r, S.color, { depth: o.depth, screen: o.screen, alpha: Math.min(1, 1.2 * k), gain: 1.05, feather: r * 0.35 });
-      }
+      if (!sources || !P2.glintT || vis <= 0.002) return;
+      const X = x + face * q[0] * s, Y = y + q[1] * s, n = srcNear(X, Y), k = n.w * vis;
+      if (!n.S || k <= 0.01) return;
+      // (its own glint art, tinted: at most about half the eye's white glint, growing with the light, none while the
+      // source is off; toward it on screen, turned back into the world through the camera's roll)
+      const w = Math.max(0.6, Math.abs(sxk)), u = 9 * hk * s * w, cr = Math.cos(st.cam.rot), sr = Math.sin(st.cam.rot);
+      const wx = o.screen ? n.ux : n.ux * cr + n.uy * sr, wy = o.screen ? n.uy : -n.ux * sr + n.uy * cr;
+      st.sprite(P2.glintT, X + wx * u, Y + wy * u, { ...base, sources: null, rimWidth: undefined, rim: 0, scale: 0.5 * hk * s * w * Math.sqrt(Math.min(1, k)), tint: n.S.color, gain: 1.05, alpha: (o.alpha ?? 1) * Math.min(1, 1.2 * k) });
     };
     if (front) {
       // FROM THE FRONT (reference 01): the body, the haunches and feet over it, both arms in front, then the head
@@ -2257,7 +2281,7 @@ export class Squirrel {
       put(P2.head, R.neck, R.headA, { scale: hk, sx: sxP, alpha: al });
       const look: Pt = [5 * clamp(ex.lookX, -1, 1), 5 * clamp(ex.lookY, -1, 1)];
       put(P2.eye, R.onHead([(SK.eye[0] + look[0]) * sxP, SK.eye[1] + look[1]]), R.headA, { sy: eyeSy, sx: eyeSx * sxP, alpha: al });
-      catchlight(R.onHead([(SK.eye[0] + look[0] + 3) * sxP, SK.eye[1] + look[1]]), al, sxP);
+      catchlight(R.onHead([(SK.eye[0] + look[0] + 3) * sxP, SK.eye[1] + look[1]]), al * clamp(p.eye), sxP);
       lids([SK.eye[0] * sxP, SK.eye[1]], EYE_P.rx * wideK * big, EYE_P.ry * wideK * big, sxP, 1, true, false, Math.min(1, Math.max(0.07, eyeOpen)), 1, [look[0] * sxP, look[1]]);
       brow([SK.eye[0] * sxP, SK.eye[1]], EYE_P.rx * wideK * big, EYE_P.ry * wideK * big, sxP, 1, true, 1);
       for (const [k, w] of mw) if (w > 0.01) put(P2.mouthP?.[k], R.onHead([SK.lip[0] * sxP + mx * 0.5, SK.lip[1]]), R.headA + mrot * 0.5, { scale: hk, sx: sxP, alpha: al * (w / mwSum) });
@@ -2294,7 +2318,7 @@ export class Squirrel {
       const ex0 = e.x + look[0] * e.sx, ey0 = e.y + look[1], sY = Math.max(eyeSy, hk * wideK);
       put(P2.eyeT, R.onHead([ex0, ey0]), R.headA, { sx: eyeSx * e.sx * e.inner, sy: sY, alpha: al * e.vis });
       put(P2.glintT, R.onHead([ex0 + e.inner * IRIS_T.dx * (eyeSx / hk) * e.sx, ey0 + IRIS_T.dy * (sY / hk)]), R.headA, { sx: eyeSx * Math.max(0.5, e.sx), sy: sY, alpha: al * e.vis });
-      catchlight(R.onHead([ex0, ey0]), al * e.vis, e.sx);
+      catchlight(R.onHead([ex0, ey0]), al * e.vis * clamp(p.eye), e.sx);
       lids([e.x, e.y], FM.eye.rx * wideK * big, FM.eye.ry * wideK * big, e.sx, e.inner, j === 0, true, 1, browK, [look[0] * e.sx, look[1]]);
       brow([e.x, e.y], FM.eye.rx * wideK * big, FM.eye.ry * wideK * big, e.sx, e.inner, j === 0, browK * e.vis);
       if (ex.cheek > 0.02 && G.blush[j]!.vis > 0.02) put(P2.blush, R.onHead([G.blush[j]!.x, G.blush[j]!.y]), R.headA, { scale: hk, sx: G.blush[j]!.sx, alpha: al * 0.5 * clamp(ex.cheek) * G.blush[j]!.vis });

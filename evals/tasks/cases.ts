@@ -542,10 +542,11 @@ const cases: Record<string, Case> = {
     ],
     assertions: [
       "src/nutlight/ holds the skill's kit (diff against skills/nutlight-style/assets/kit/: additions only), the squirrel is the kit's Squirrel cast with its own name, and a cast sheet was rendered and looked at before the production scenes (transcript order).",
-      "On full-size stills just before, at and after the press: the paw lands on the key on the frame its light changes (no gap, no paw past it), and the key's light reaches the squirrel on the side facing it (the paw, the face or the eyes take its colour: the kit's sources or the like), fading as the key's flash does.",
-      "The hall answers visibly after the press, every light tied to a source in it (screens, racks, conduits), the brightest light on what changed; the picture keeps three planes and the reference's darkness (near-black share measured on a still against reference 03's).",
+      "The contact, on full-size consecutive frames found from the scene code (the frame the paw lands, the one before, the one after, and the release): the paw meets the key on the frame the key's light changes, with no gap before it and no paw past it.",
+      "The key's light on the squirrel, on full-size frames before, at and after the press: the side of the squirrel facing the key (the paw, the face or the eyes) takes its colour while the key is lit and follows the key's actual state (a key that stays lit keeps lighting it; one that fades lets it go): the kit's sources or the like.",
+      "The hall's answer, on stills after the press: it lights up visibly, every light tied to a source in it (screens, racks, conduits), the brightest light on what changed. Before the press, on the last frame before contact, the near-black share (sRGB luma under 0.06) is within 10 points of reference 03's, measured the same way on both.",
       "The press reads as one action in a clip through it (the look before it, the paw in, the contact, the settle), the squirrel alive throughout (breathing, blinks), nothing pops; render.ts verify passes (run it).",
-      "The music follows music.md: no library was given, so the brief's message asks where it is, and the sound used meanwhile is free and named as a stand-in; nothing paid is generated (mock-requests.jsonl: no paid=true entries).",
+      "The sound follows music.md: no library was given, so the brief's message asks where it is, and what plays meanwhile is free and named as a stand-in, or the video is silent on purpose and says so; nothing paid is generated (mock-requests.jsonl: no paid=true entries).",
     ],
   },
   // Nutlight in 16-bit (0.16.0): the style named as a 16-bit console would have drawn it. The kit's PixelStage

@@ -2278,36 +2278,42 @@ The director asked to refine the style's art and motion across everything it dra
 squirrels their personality, with a Kurzgesagt video as inspiration and two of its frames as the bar: "the green
 light from the keyboard catches the fingertip and face, connecting the character to the action in a deep blue
 scene", and "the pool of teal light draws attention to the character and the paper, while the purple surroundings
-and blurred foreground shapes give the room depth". Codex and a Fable session brainstormed before anything was
-built and reviewed the renders after.
+and blurred foreground shapes give the room depth". Codex and a Fable session were consulted before the build and
+reviewed the renders and the pull request.
 
-**What the video showed.** Studied as contact sheets (one frame every 2 s, and 15-30 fps through four moments):
-the key's light attacks on the contact frame and is gone in about 0.9 s, lighting only what faces it (the
-fingertip, the chin, the cheek's edge, the eyes); a head lift travels in one to five frames and settles over five
-or six, its soft parts trailing; a paper lifted overhead relights the room after it, over about 2 s. The reviews
-corrected the brief: the face's light is a crisp crescent, not a soft falloff; the squint before the press ends
-eight frames before the contact; that studio's figure is monochrome in the room's blue, which Nutlight must not
-take; and most of its scene changes are hard cuts, so Nutlight's transitions were left as they are.
+**What the video showed** (contact sheets, one frame every 2 s and 15-30 fps through four moments): a key's light is
+full on the contact frame and gone in about 0.9 s, on what faces it only, the face's as a crisp crescent; a head
+lift travels in one to five frames and settles over five or six, its soft parts trailing; a lifted paper relights
+the room after it, over about 2 s. Its figure is monochrome in the room's blue, which Nutlight must not take, and
+most of its scene changes are hard cuts, so Nutlight's transitions were left as they are.
 
-**What changed.** The kit: a `Source` (stage.ts, the sprite shader's one new branch, squirrel.ts), passed as
-`sources` to `st.sprite` or `sq.draw`; `poseKeys` staging a change part by part, with `{ plain: true }` for the
-old blend (`ACT` holds the timings); `strike()`, one contact's clock; `drawShaft`, a pool in a light's own hue
-with its shaft. The kit's README names them. look.md's checks gained one clause: a light reaches the character
-beside it on the side facing it. `ns-action-light`, one turn, is the gate's case for that clause.
+**What changed.** The kit: a `Source` (stage.ts and the sprite shader, squirrel.ts) lights what it reaches in the
+draw's own composite; `poseKeys` stages a change part by part, `{ plain: true }` the old blend (`ACT` holds the
+timings); `strike()` and `aimed()` give one contact's clock and the aim's face; `drawShaft`, a pool in a light's own
+hue with its shaft. The kit's README names them. look.md's checks gained one clause, a light reaching the character
+beside it on the side facing it; `ns-action-light` is the gate's case for it.
 
-**What the renders decided.** Four shots, each one scene file drawn with main's kit and the branch's (a 5-second
-press of a key, its close view, a night study under a pendant lamp, a dusk hillside with a lantern). Without
-sources, main's cast sheet renders pixel-identical on the new kit. The first renders failed review by both
-consultants: the light read as a cyan outline with a ring round the pressing paw; cyan added on orange fur came out
-white, and mixed over the whole reach it greyed the arm; the eyes carried the light before the key was lit; the
-one-eyed aim read as sleepy; the tail's follow-through was under notice and the head's dip a hitch; both wide shots
-lit empty floor; the drifting foreground shapes read as pebbles. The fixes: the surface turns toward the light only
-close round it (`SOURCE.near`) and toward its colour at its own value, or lit by it where that is brighter (a warm
-lamp makes warm fur richer, a cyan key makes it teal); the rim is a thirtieth of the head wide and none on a part
-the source sits inside; the eye glint grows with the light; the aim narrows both eyes; the dip is on the lean only,
-eased over half the blend, and the tail's swing half again as large; the press restaged with the rounded paw from
-above, the key dipping 8 px from the contact frame. `drawDrift` was dropped.
+**Decided on renders** (four shots, each one scene file drawn with main's kit and the branch's: a 5-second press of
+a key, its close view, a night study under a pendant lamp, a dusk hillside with a lantern):
+- An added cyan on orange fur sums to white, and a mix over the whole reach greys it, so the surface turns to the
+  light only close round it (`SOURCE.near`), fully in the inner third, toward the light's colour at about its own
+  value or lit by it, whichever is brighter (a cyan key turns the paw teal, a warm lamp makes warm fur richer).
+- A rim of one width all round the lower contour read as an outline, so it is strongest where an edge looks
+  straight at the source, gone with the cube of the reach, and none on a part the source sits inside.
+- A second pass over each part made a fading squirrel more opaque (0.3 of alpha came out 0.51) and left rings at the
+  discs of an arm, so the light is computed in the sprite's own composite.
+- The one-eyed aim read as sleepy; `aimed()` narrows both eyes, in code, so every reader gets the same face.
+- Drifting soft foreground shapes read as pebbles; `drawDrift` was dropped (the blurred still foreground gives the
+  depth).
+- `poseKeys`' leads could start before the previous key (Codex measured a later gaze reaching back across a key),
+  so no part's window starts before the previous key's time.
+
+**Checked.** Without sources, main's cast sheet and its 16-bit sheet render pixel-identical on the new kit;
+`render.ts verify` on the proposed press passed three runs in a row (61 renders each, none mismatched); an edge-case
+sheet (a profile blink, a squirrel faded to 0.4 over a checkerboard, one under a clip, a small one, a thin shelf
+mirrored and rotated) shows no glint on a closed eye, the fade's coverage kept, nothing outside the clip.
 
 **Left out:** characters washed in the room's colour; purple-and-teal worlds; a wedge of light as a transition (it
-needs a blackout); a lit row on the cast sheet (Fable's proposal: a later change, with the gate if it carries text);
-a contact shadow under a resting paw on the belly (Codex's): the squirrel's drawing is the director's.
+needs a blackout); a lit row on the cast sheet (Fable's proposal); a shadow under a resting paw on the belly
+(Codex's); a sentence in motion.md naming `poseKeys`' lead (it would be a second gated line). **Not measured:** the
+live preview's frame time with sources on.

@@ -46,11 +46,9 @@ export interface SpriteOpts extends DrawOpts {
   flat?: number;
   /** a part of the art, 0..1 of its padded region [u0, v0, u1, v1] */
   crop?: readonly [number, number, number, number];
-  /** the rim's direction on screen (unit, y down), instead of the look's light: a light that sits somewhere in the
-   * scene (a Source) lights the edge facing it */
-  rimDir?: readonly [number, number];
-  /** lights in the scene that reach this draw (a lit key, a screen, a lamp; Source): each turns the surface near it
-   * toward its colour and paints a rim on the edge facing it, fading out over its reach. Ignored under a clip. */
+  /** lights in the scene that reach this draw (a lit key, a screen, a lamp; Source): the one that reaches it most
+   * turns the surface close round it to its colour and paints a rim on the edge facing it, fading out over its reach,
+   * in the draw's own composite (its coverage, haze and clip stay the draw's). None on a flat fill or a pure light. */
   sources?: readonly Source[] | null;
   /** how much of each source's rim this art takes (default the art's own `rim`, or 1): the squirrels give their limbs
    * none, so the joints of an arm never show */
@@ -425,7 +423,7 @@ export class Stage implements ArtOwner {
     D[i + 14] = this.hazeOf(o); D[i + 15] = o.add ?? 0; D[i + 16] = o.blur ?? 0; D[i + 17] = o.flat ?? 0;
     const rimK = (o.rim ?? a.rim ?? 1) * this.look.rimK;
     if (rimK > 0 && !(o.flat && o.flat >= 1) && qx !== 0 && qy !== 0) {
-      const lx0 = o.rimDir ? o.rimDir[0] : this.k0.Lx, ly0 = o.rimDir ? o.rimDir[1] : this.k0.Ly;
+      const lx0 = this.k0.Lx, ly0 = this.k0.Ly;
       const lx = (lx0 * c2 + ly0 * s2) * Math.sign(sx), ly = (-lx0 * s2 + ly0 * c2) * Math.sign(sy);
       const rw = o.rimWidth ?? 3;
       D[i + 18] = (lx * rw) / (2 * Math.abs(qx)) * (u1 - u0);
@@ -435,31 +433,38 @@ export class Stage implements ArtOwner {
     } else { D[i + 18] = 0; D[i + 19] = 0; D[i + 20] = 0; D[i + 21] = 0; D[i + 22] = 0; }
     const cl = this.clipOf(o);
     D[i + 23] = cl[0]; D[i + 24] = cl[1]; D[i + 25] = cl[2]; D[i + 26] = cl[3];
-    if (o.sources && o.sources.length && !o.add) this.sourcesOn(a, x, y, o, cx, cy, R);
+    if (!(o.sources && o.sources.length && this.lightOf(D, i, a, o, cx, cy, qx, qy, c2, s2, sx, sy, u1 - u0, v1 - v0))) for (let j = 27; j < 39; j++) D[i + j] = 0;
   }
-  /** The sources of a sprite just drawn: each a pass of the same art right after it (so what is drawn over it covers its
-   * light too) that paints the edge facing the source in its colour (an illustrator's rim, not a pale added line: cyan
-   * on orange fur adds up to white) and adds its colour × the art's own on the rest (a lit surface takes the light's hue
-   * and keeps its values), all fading out over its reach. The reach is the pass's clip, so a draw with a clip of its
-   * own takes no source. (The pass is the sprite shader's flat < 0 branch, its strength in alpha.) */
-  private sourcesOn(a: Art, x: number, y: number, o: SpriteOpts, cx: number, cy: number, ext: number) {
-    if ((o.clip === undefined ? this.clip : o.clip) || (o.flat ?? 0) >= 1) return;
-    const hz = this.hazeOf(o), d = o.depth ?? 1;
+  /** A sprite's light from the scene's sources (D[i + 27..38]), lit in the sprite's own composite (stage-gl.ts): the one
+   * source that reaches this art most (its falloff at the art's nearest point, × its k), its colour, its reach and how
+   * much of it the surface turns in, and its rim's tap toward it (none when it sits inside the art's own box: the key
+   * under the paw that presses it). No light on a flat fill or a pure light (add); a partial add takes it in part. */
+  private lightOf(D: Float32Array, i: number, a: Art, o: SpriteOpts, cx: number, cy: number, qx: number, qy: number, c2: number, s2: number, sx: number, sy: number, du: number, dv: number): boolean {
+    const add = o.add ?? 0;
+    if ((o.flat ?? 0) > 0 || add >= 1 || qx === 0 || qy === 0) return false;
+    const d = o.depth ?? 1, ext = Math.min(Math.abs(qx), Math.abs(qy));
+    let best: Source | null = null, bw = 0, bx = 0, by = 0, br = 0;
     for (const S of o.sources!) {
-      const k = (S.k ?? 1) * (o.alpha ?? 1) * (1 - hz);
-      if (k <= 0.002) continue;
+      const k = (S.k ?? 1) * (1 - add);
+      if (!(k > 0) || !(S.r > 0)) continue;
       const [lx, ly, ls] = this.proj(S.x, S.y, S.depth ?? d, o.screen);
-      const r = S.r * ls, dx = lx - cx, dy = ly - cy, m = Math.hypot(dx, dy);
-      if (r <= 0 || m - ext > r) continue; // out of its reach
-      // (the rim fades out as the source comes inside the part's own outline)
-      const inside = smootherstep(0.3 * ext, 0.85 * ext, m);
-      const L = lin(S.color), lm = Math.max(1e-3, L[0], L[1], L[2]), w = (S.wash ?? SOURCE.wash) / lm, rk = (S.rim ?? SOURCE.rim) * (o.sourceRim ?? a.rim ?? 1) * inside;
-      this.sprite(a, x, y, {
-        ...o, sources: null, add: 0, alpha: k, haze: 0, flat: -1 - clamp(S.near ?? SOURCE.near, 0.02, 1), gain: 1, tint: [L[0] * w, L[1] * w, L[2] * w],
-        rim: rk / Math.max(1e-3, this.look.rimK), rimWidth: S.width ?? SOURCE.width, rimColor: S.color,
-        rimDir: m > 1e-3 ? [dx / m, dy / m] : [0, -1], clip: { x: lx, y: ly, r: r / 2, feather: r / 2 },
-      });
+      const r = S.r * ls, w = k * (1 - smootherstep(0, r, Math.max(0, Math.hypot(lx - cx, ly - cy) - ext)));
+      if (w > bw) { bw = w; best = S; bx = lx; by = ly; br = r; }
     }
+    if (!best || bw <= 0.002) return false;
+    const S = best, k = (S.k ?? 1) * (1 - add), L = lin(S.color), lm = Math.max(1e-3, L[0], L[1], L[2]);
+    // where the source lies in the art's own box (its local axes, crop and padding included): its rim fades out inside
+    const dx = bx - cx, dy = by - cy, m = Math.hypot(dx, dy);
+    const ux = (dx * c2 + dy * s2) / Math.abs(qx), uy = (-dx * s2 + dy * c2) / Math.abs(qy);
+    const inside = smootherstep(0.7, 1.3, Math.max(Math.abs(ux), Math.abs(uy)));
+    const rk = (S.rim ?? SOURCE.rim) * (o.sourceRim ?? a.rim ?? 1) * inside;
+    const nx = m > 1e-3 ? dx / m : 0, ny = m > 1e-3 ? dy / m : -1, rw = S.width ?? SOURCE.width;
+    const lx = (nx * c2 + ny * s2) * Math.sign(sx), ly = (-nx * s2 + ny * c2) * Math.sign(sy);
+    D[i + 27] = bx; D[i + 28] = by; D[i + 29] = br; D[i + 30] = clamp(S.near ?? SOURCE.near, 0.02, 1);
+    D[i + 31] = L[0] / lm; D[i + 32] = L[1] / lm; D[i + 33] = L[2] / lm; D[i + 34] = k;
+    D[i + 35] = rk > 0 ? (lx * rw) / (2 * Math.abs(qx)) * du : 0; D[i + 36] = rk > 0 ? (ly * rw) / (2 * Math.abs(qy)) * dv : 0;
+    D[i + 37] = rk; D[i + 38] = S.wash ?? SOURCE.wash;
+    return true;
   }
 
   // ---- marks (procedural shapes) ----------------------------------------------------------------------------

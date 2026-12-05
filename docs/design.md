@@ -483,9 +483,9 @@ the user's own library. They wanted it repeatable without a session reading the 
   explainer (a key's green light on the fingertip and the face; a teal pool round a character in a purple room)
   asked for light that ties a character to what it does (history.md, 0.19.0). The kit draws it, so every reader gets
   it the same: a `Source` (a lit key, a screen, a lamp, a lantern) paints the edge facing it in its colour, turns the
-  surface close round it toward that colour at its own value, and puts a glint of it in the eyes; `drawShaft` lays a
-  pool in the light's own hue with a shaft above it. The only text is a check at the end of look.md, which ran the
-  taste gate alone. `poseKeys` stages a change part by part by default (the gaze, the head, the body, then the paws;
+  surface close round it to that colour at about its own value, and puts a glint of it in the eyes, all inside the
+  draw's own composite; `drawShaft` lays a pool in the light's own hue with a shaft above it. The only text is a check
+  at the end of look.md, which goes through the taste gate alone. `poseKeys` stages a change part by part by default (the gaze, the head, the body, then the paws;
   the tail and the ears following through), since the text already asked for overlap and no code did it; `plain`
   keeps the old blend. Turned down: characters washed in the room's colour (that studio's monochrome blue figure),
   since Nutlight's squirrels stay warm under every light; an added cyan, which on orange fur adds up to white, and a

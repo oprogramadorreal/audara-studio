@@ -42,29 +42,31 @@ export function sway(t: number, amp = 0.03, period = 4.1, seed = 0) {
 }
 /** A touch's clock: the envelopes of one contact at t0 (a paw on a key, a tap on glass, a press of a button). */
 export interface Strike {
-  /** the look before it, 0..1: the eyes narrowing a little as the actor takes aim, gone before the contact (add it to
-   * the pose's expression: lidU about 0.15, lidL 0.25, a touch of asym, × aim) */
+  /** the look before it, 0..1: the actor taking aim, over the `aim` s before contact and gone before it (the squirrel's
+   * `aimed(pose, aim)` narrows its eyes by it) */
   aim: number;
   /** the paw's travel, 0 away … 1 on the target: in over `travel` s, resting `rest` s, then lifting slowly over `lift` s */
   press: number;
-  /** the light the touch makes, 0..1: none before t0, full one frame after, half gone every `half` s (a Source's k, a
-   * glow's gain) */
+  /** the light the touch makes, 0..1: none before t0, full from t0 (the frame the paw lands on), half gone every `half` s
+   * (a Source's k, a glow's gain) */
   light: number;
-  /** the afterglow of what was touched, 0..1: it stays lit at `stay` once the flash is gone */
+  /** the afterglow of what was touched, 0..1: full at t0 like the light, settling to `stay` and holding there */
   glow: number;
 }
 /**
- * One contact at t0, as one clock: the actor aims (the eyes narrow), the paw travels in and lands on t0, the light the
- * touch makes attacks on that frame and fades, the paw rests and lifts slowly (a release, not a recoil), and what was
- * touched keeps an afterglow. Times are the craft's starting points, tuned on the clip.
+ * One contact at t0, as one clock: the actor aims, the paw travels in and lands on t0, the light the touch makes is full
+ * on that frame and fades, the paw rests and lifts slowly (a release, not a recoil), and what was touched keeps an
+ * afterglow. Times are the craft's starting points, tuned on the clip; a duration of 0 is a step.
  */
 export function strike(t: number, t0: number, o: { travel?: number; rest?: number; lift?: number; half?: number; stay?: number; aim?: number } = {}): Strike {
-  const travel = o.travel ?? 0.4, rest = o.rest ?? 0.25, lift = o.lift ?? 0.5, half = o.half ?? 0.3, stay = o.stay ?? 0.3, aimAt = o.aim ?? 0.7;
+  const travel = Math.max(0, o.travel ?? 0.4), rest = Math.max(0, o.rest ?? 0.25), lift = Math.max(0, o.lift ?? 0.5);
+  const half = Math.max(1e-4, o.half ?? 0.3), stay = clamp(o.stay ?? 0.3), lead = Math.max(0, o.aim ?? 0.7);
   const u = t - t0;
-  const aim = smootherstep(-aimAt, -aimAt + 0.15, u) * (1 - smootherstep(-aimAt + 0.25, -aimAt + 0.4, u));
-  const press = u < 0 ? smootherstep(-travel, 0, u) : u < rest ? 1 : 1 - smootherstep(rest, rest + lift, u);
-  const flash = u < 0 ? 0 : Math.min(1, u * 60) * Math.pow(0.5, u / half);
-  return { aim, press, light: flash, glow: u < 0 ? 0 : Math.max(flash, stay * smootherstep(0, 0.05, u)) };
+  // the aim fits in its lead: up over its first 0.15 s (or 3/8 of a shorter lead), down by 0.3 s before contact
+  const span = Math.min(0.4, lead), aim = span <= 0 ? 0 : smootherstep(-lead, -lead + 0.375 * span, u) * (1 - smootherstep(-lead + 0.625 * span, -lead + span, u));
+  const press = u < 0 ? (travel > 0 ? smootherstep(-travel, 0, u) : 0) : u < rest ? 1 : lift > 0 ? 1 - smootherstep(rest, rest + lift, u) : 0;
+  const flash = u < 0 ? 0 : Math.pow(0.5, u / half);
+  return { aim, press, light: flash, glow: u < 0 ? 0 : stay + (1 - stay) * flash };
 }
 /** Follow-through: the value of `f` a little earlier (a lag of `lag` s), for parts that trail the body. */
 export const trail = (f: (t: number) => number, t: number, lag = 0.08) => f(t - lag);
