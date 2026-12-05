@@ -599,30 +599,6 @@ export function drawShaft(st: Stage, R: Rig, x: number, y: number, pool: { x: nu
     st.beam(x, y, dir, len + pool.ry * 0.4, pool.rx * 1.25, col, { ...d, gain: 0.07 * sk, apex: 0.08, feather: pool.rx * 0.35 });
   }
 }
-/**
- * A soft near foreground that drifts: a few dark shapes from the setting (leaves, sheets, petals, motes of ash) at a
- * near depth, out of focus, floating down across the frame's sides and never over the action (`keep`, a world rect
- * left clear at the drift's depth). Depth of field, and life at the frame's edge in a held shot. Bake the shapes
- * small (`res` 0.25-0.5: soft by construction and cheap) and tint them toward the setting's deepest colour.
- */
-export function drawDrift(st: Stage, arts: readonly Art[], t: number, o: DrawOpts & {
-  n?: number; seed?: number; area?: { x: number; y: number; w: number; h: number }; keep?: { x: number; y: number; w: number; h: number } | null;
-  tint?: Col; blur?: number; fall?: number; size?: readonly [number, number];
-} = {}) {
-  if (!arts.length) return;
-  const n = o.n ?? 5, seed = o.seed ?? 7, A = o.area ?? { x: -240, y: -200, w: 2400, h: 1480 }, K = o.keep ?? null;
-  const [s0, s1] = o.size ?? [0.8, 1.4], fall = o.fall ?? 36;
-  const d: DrawOpts = { depth: o.depth ?? 0.45, haze: o.haze, alpha: o.alpha, screen: o.screen, clip: o.clip };
-  for (let i = 0; i < n; i++) {
-    const h = (j: number) => hash(seed, i, j), u = h(1);
-    // left or right of what is kept clear (the whole width when nothing is)
-    const x0 = !K ? A.x + u * A.w : u < 0.5 ? lerp(A.x, K.x - 60, u * 2) : lerp(K.x + K.w + 60, A.x + A.w, (u - 0.5) * 2);
-    const x = x0 + 26 * Math.sin(TAU * (t * (0.07 + 0.05 * h(2)) + h(3)));
-    const y = A.y + mod(h(4) * A.h + fall * (0.6 + 0.8 * h(5)) * t, A.h);
-    const rot = h(6) * TAU + 0.4 * Math.sin(TAU * (t * (0.05 + 0.06 * h(7)) + h(8)));
-    st.sprite(arts[i % arts.length]!, x, y, { ...d, rot, scale: lerp(s0, s1, h(9)), tint: o.tint, blur: o.blur ?? 1.6 });
-  }
-}
 /** Dust motes drifting in a cone of light (pure function of t; seeded). */
 export function drawMotes(st: Stage, R: Rig, cx: number, cy: number, w: number, h: number, t: number, o: DrawOpts & { n?: number; seed?: number } = {}) {
   const n = o.n ?? 24, seed = o.seed ?? 3;

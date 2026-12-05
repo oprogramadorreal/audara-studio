@@ -46,10 +46,11 @@ export default class Desk extends Scene {
 - `furIn(R, fur)`: a fur under a rig's light; `charLight` is how a character takes it (the squirrels do it
   themselves); `tintK`, `lerp3`.
 - A light in the scene (`Source`, stage.ts): `{ x, y, color, r, k }`, a world point, a rig colour, its reach and
-  strength, passed as `sources: [...]` to `st.sprite` or `sq.draw`. What it reaches takes its colour: the edge
-  facing it painted in it, its colour × the surface's own on the rest, a small glint of it in the squirrel's eyes,
-  all gone at `r`; the squirrel's limbs and tail take no rim from it. `SOURCE` holds the defaults (`wash`, `rim`,
-  `width`); a draw with a clip of its own takes none.
+  strength, passed as `sources: [...]` to `st.sprite` or `sq.draw`. What it reaches takes its colour: the surface
+  nearest it turned toward that colour at its own value, the edge facing it painted in it (tapering where the edge
+  turns away; none on a part the source sits inside), a small glint of it in the squirrel's eyes, all gone at `r`;
+  the squirrel's limbs and tail take no rim from it, and its counter rim gives way where a source is strong. `SOURCE`
+  holds the defaults (`wash`, `rim`, `width`); a draw with a clip of its own takes none.
 - A new setting: a palette in `palette.ts` spread from the nearest (`{ ...NIGHT, … }`) and an entry in `LIGHTS`,
   sampled from the reference that guides it.
 
@@ -89,10 +90,8 @@ Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live d
   `paintWipeTree` (a foreground tree that can carry a wipe), `drawMoonR3`.
 - Technology: `codePage` + `drawCode` (illuminated code that types), `paintMonitor`, `paintKeyboard`,
   `paintRouter`, `drawTube` and `drawPacket` (glowing conduits and their data), `pathThrough`.
-- Light: `drawShaft(st, R, x, y, pool, { color, k, shaft, tint })` (a shaft from (x, y) onto a pool that turns the
-  surface toward the light's colour, its hue against the room; `shaft: 0` the pool alone), `drawDrift(st, arts, t,
-  { n, depth, keep, tint, fall, size, blur })` (a few soft near shapes floating down the frame's sides, never over
-  `keep`).
+- Light: `drawShaft(st, R, x, y, pool, { color, k, shaft, tint })`, a shaft from (x, y) onto a pool that turns the
+  surface toward the light's colour, its hue against the room (`shaft: 0`: the pool alone).
 - Interiors: `paintDeskLamp`, `paintPendant`, `drawLampLight` (bulb, cone, pool), `drawMotes`, `paintMug`,
   `paintChairBack`, `paintHighChair`, `paintLowChair` (a seated worker whose action reads), `paintArmchair`,
   `drawWindowGlow`.
@@ -117,9 +116,9 @@ Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live d
   comes from the thing it opens through, never typed pixels. `handoff(base, u, side, { dx })`: the same move in both
   scenes across a wipe; `wipeEdge(tin, angle)`, `openK(tin)`, `exitK(f)`.
 - Motion helpers: `Path`, `glide`, `pop`, `spring`, `stagger`, `bob`, `sway`, `trail`, `ballistic`, `shake`,
-  `resample`, `morph`; `strike(t, t0)`, one contact's clock: `aim` (one eye narrowing before it), `press` (the paw in,
-  resting, lifting slowly), `light` (full one frame after t0, half gone every 0.22 s: a Source's `k`) and `glow` (the
-  afterglow of what was touched).
+  `resample`, `morph`; `strike(t, t0)`, one contact's clock: `aim` (the eyes narrowing before it), `press` (the paw
+  in, resting, lifting slowly), `light` (none before t0, full one frame after, half gone every 0.3 s: a Source's `k`)
+  and `glow` (the afterglow of what was touched).
 
 ## The Stage (`stage.ts`, `stage-gl.ts`, `art.ts`, `color.ts`)
 

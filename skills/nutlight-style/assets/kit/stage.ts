@@ -6,7 +6,7 @@ import type { SceneCtx } from '../engine/scene';
 import type { PostParams } from '../engine/post';
 import type { ActKey } from './palette';
 import { W, H, SCALE, clearRT } from '../engine/gl';
-import { smootherstep } from '../engine/util';
+import { clamp, smootherstep } from '../engine/util';
 import { MarkBatch, MK, MAX_POLY, QuadPass, RibbonBatch, RIB_STRIDE, SpriteBatch, planetPass, polyPass, skyPass, underPass } from './stage-gl';
 import { BUDGET, setArtOwner, type Art, type ArtOwner } from './art';
 import { gain as gainc, lin, look as lookOf, mixc, threadColor, type Col, type Look, type RGB, type ThreadRole } from './color';
@@ -49,8 +49,8 @@ export interface SpriteOpts extends DrawOpts {
   /** the rim's direction on screen (unit, y down), instead of the look's light: a light that sits somewhere in the
    * scene (a Source) lights the edge facing it */
   rimDir?: readonly [number, number];
-  /** lights in the scene that reach this draw (a lit key, a screen, a lamp; Source): each adds its colour on the art's
-   * own colours and a rim on the edge facing it, fading out over its reach. Ignored under a clip. */
+  /** lights in the scene that reach this draw (a lit key, a screen, a lamp; Source): each turns the surface near it
+   * toward its colour and paints a rim on the edge facing it, fading out over its reach. Ignored under a clip. */
   sources?: readonly Source[] | null;
   /** how much of each source's rim this art takes (default the art's own `rim`, or 1): the squirrels give their limbs
    * none, so the joints of an arm never show */
@@ -72,13 +72,16 @@ export interface Source {
   k?: number;
   /** its depth (default the draw's) */
   depth?: number;
-  /** its colour on the lit surfaces (× their own colours; default SOURCE.wash) and the rim on the edge facing it
-   * (default SOURCE.rim), its width (screen px, default SOURCE.width) */
-  wash?: number; rim?: number; width?: number;
+  /** how far the surfaces nearest it turn toward its colour (at their own value; default SOURCE.wash) and within what
+   * share of its reach (default SOURCE.near), the rim on the edge facing it (default SOURCE.rim) and its width (screen
+   * px, default SOURCE.width) */
+  wash?: number; near?: number; rim?: number; width?: number;
 }
-/** The defaults of a Source: the colour it adds over the surfaces it reaches (× theirs, so the fur keeps its warmth),
- * its rim, the rim's width in screen px. */
-export const SOURCE = { wash: 0.4, rim: 2.6, width: 4 } as const;
+/** The defaults of a Source: how far the surfaces nearest it turn toward its colour and within what share of its reach
+ * (close round it: the paw on a key, not the arm), its rim (falling off with the square of the reach) and the rim's
+ * width in screen px. A source inside a part's own outline (the key under the paw that presses it) lights the part
+ * without a rim, which there would trace the part's inner edge. */
+export const SOURCE = { wash: 0.85, near: 0.2, rim: 2.6, width: 4 } as const;
 export interface MarkOpts extends DrawOpts {
   rot?: number;
   /** 0 flat … 1 lit: a terminator toward `shade` away from the key light and a rim on the lit edge */
@@ -448,9 +451,11 @@ export class Stage implements ArtOwner {
       const [lx, ly, ls] = this.proj(S.x, S.y, S.depth ?? d, o.screen);
       const r = S.r * ls, dx = lx - cx, dy = ly - cy, m = Math.hypot(dx, dy);
       if (r <= 0 || m - ext > r) continue; // out of its reach
-      const L = lin(S.color), w = S.wash ?? SOURCE.wash, rk = (S.rim ?? SOURCE.rim) * (o.sourceRim ?? a.rim ?? 1);
+      // (the rim fades out as the source comes inside the part's own outline)
+      const inside = smootherstep(0.3 * ext, 0.85 * ext, m);
+      const L = lin(S.color), lm = Math.max(1e-3, L[0], L[1], L[2]), w = (S.wash ?? SOURCE.wash) / lm, rk = (S.rim ?? SOURCE.rim) * (o.sourceRim ?? a.rim ?? 1) * inside;
       this.sprite(a, x, y, {
-        ...o, sources: null, add: 0, alpha: k, haze: 0, flat: -1, gain: 1, tint: [L[0] * w, L[1] * w, L[2] * w],
+        ...o, sources: null, add: 0, alpha: k, haze: 0, flat: -1 - clamp(S.near ?? SOURCE.near, 0.02, 1), gain: 1, tint: [L[0] * w, L[1] * w, L[2] * w],
         rim: rk / Math.max(1e-3, this.look.rimK), rimWidth: S.width ?? SOURCE.width, rimColor: S.color,
         rimDir: m > 1e-3 ? [dx / m, dy / m] : [0, -1], clip: { x: lx, y: ly, r: r / 2, feather: r / 2 },
       });

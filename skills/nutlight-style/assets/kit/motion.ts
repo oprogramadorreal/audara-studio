@@ -42,23 +42,24 @@ export function sway(t: number, amp = 0.03, period = 4.1, seed = 0) {
 }
 /** A touch's clock: the envelopes of one contact at t0 (a paw on a key, a tap on glass, a press of a button). */
 export interface Strike {
-  /** the look before it, 0..1: one eye narrowing as the actor takes aim, gone before the contact (feed an expression:
-   * express(p, { lidU: 0.3, asym: 0.6 }, s.aim)) */
+  /** the look before it, 0..1: the eyes narrowing a little as the actor takes aim, gone before the contact (add it to
+   * the pose's expression: lidU about 0.15, lidL 0.25, a touch of asym, × aim) */
   aim: number;
   /** the paw's travel, 0 away … 1 on the target: in over `travel` s, resting `rest` s, then lifting slowly over `lift` s */
   press: number;
-  /** the light the touch makes, 0..1: full one frame after t0, half gone every `half` s (a Source's k, a glow's gain) */
+  /** the light the touch makes, 0..1: none before t0, full one frame after, half gone every `half` s (a Source's k, a
+   * glow's gain) */
   light: number;
   /** the afterglow of what was touched, 0..1: it stays lit at `stay` once the flash is gone */
   glow: number;
 }
 /**
- * One contact at t0, as one clock: the actor aims (a narrowed eye), the paw travels in and lands on t0, the light the
+ * One contact at t0, as one clock: the actor aims (the eyes narrow), the paw travels in and lands on t0, the light the
  * touch makes attacks on that frame and fades, the paw rests and lifts slowly (a release, not a recoil), and what was
  * touched keeps an afterglow. Times are the craft's starting points, tuned on the clip.
  */
 export function strike(t: number, t0: number, o: { travel?: number; rest?: number; lift?: number; half?: number; stay?: number; aim?: number } = {}): Strike {
-  const travel = o.travel ?? 0.4, rest = o.rest ?? 0.25, lift = o.lift ?? 0.5, half = o.half ?? 0.22, stay = o.stay ?? 0.3, aimAt = o.aim ?? 0.7;
+  const travel = o.travel ?? 0.4, rest = o.rest ?? 0.25, lift = o.lift ?? 0.5, half = o.half ?? 0.3, stay = o.stay ?? 0.3, aimAt = o.aim ?? 0.7;
   const u = t - t0;
   const aim = smootherstep(-aimAt, -aimAt + 0.15, u) * (1 - smootherstep(-aimAt + 0.25, -aimAt + 0.4, u));
   const press = u < 0 ? smootherstep(-travel, 0, u) : u < rest ? 1 : 1 - smootherstep(rest, rest + lift, u);

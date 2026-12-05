@@ -121,14 +121,26 @@ void main() {
   if (a < 0.0015) discard;
   vec3 c = srcMode == 0 ? toLinear(s.rgb / a) : s.rgb;
   if (vFx.w < 0.0) {
-    // a light in the scene on this art (Stage's sources, flat < 0): the edge facing it painted in its colour, its
-    // colour × the art's added on the rest (a lit surface keeps its values), both fading out over its reach (the clip)
+    // a light in the scene on this art (Stage's sources, flat < 0; strength in alpha, reach in the clip): the edge
+    // facing it painted in its colour, falling off with the square of the reach; and, only close round the source (its
+    // own short reach, -flat - 1 of the whole: the paw on the key, not the arm), the surface turned toward the light's
+    // colour at about its own value, less on pale surfaces, so warm fur goes teal under a cyan key instead of adding up
+    // to white
     float m = clipMask(vPx, vClip) * vCol.a;
     float rimS = max(vRimC.r, max(vRimC.g, vRimC.b));
-    float Ar = sat(sat((a - a2) / max(a, 1e-3)) * rimS * a * m * m); // (the rim nearer the light than the wash)
+    float Ar = sat(sat((a - a2) / max(a, 1e-3)) * rimS * a * m * m);
     vec3 rc = rimS > 0.0 ? vRimC / rimS : vec3(0.0);
-    vec3 wash = c * vCol.rgb * a * m;
-    fragColor = vec4(rc * Ar + wash * (1.0 - Ar), Ar);
+    float washS = max(vCol.r, max(vCol.g, vCol.b));
+    vec3 lc = washS > 0.0 ? vCol.rgb / washS : vec3(0.0);
+    const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+    float lum = dot(c, LUMA), lumL = max(dot(lc, LUMA), 0.05);
+    // (lit by it, c × its colour, or its colour at the surface's value, whichever is brighter per channel: a warm lamp
+    // on warm fur makes it brighter and richer, a cyan key on it makes it teal, neither greys it)
+    vec3 toward = min(max(c * lc * 1.6, lc * lum * 1.6), vec3(1.15));
+    float wr = max(-vFx.w - 1.0, 0.02) * 2.0 * abs(vClip.z);
+    float mw = (1.0 - smoothstep(0.0, wr, distance(vPx, vClip.xy))) * vCol.a;
+    float Aw = sat(washS * a * mw * mix(1.0, 0.55, smoothstep(0.35, 0.8, lum)));
+    fragColor = vec4(rc * Ar + toward * Aw * (1.0 - Ar), Ar + Aw * (1.0 - Ar));
     return;
   }
   c *= vCol.rgb;

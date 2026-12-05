@@ -47,7 +47,7 @@
 // them into world px. (x, y) is the ground point under the hip (standing) or the seat point (sitting).
 import { Atlas, smooth, type Art, type Pt } from './art';
 import { css, lin, mixs, type Col, type RGB } from './color';
-import { SOURCE, type Stage, type DrawOpts, type Clip, type Source } from './stage';
+import type { Stage, DrawOpts, Clip, Source } from './stage';
 import { charLight, CHAR_LIGHT } from './light';
 import { FUR, GEAR, type FurPalette } from './palette';
 import { clamp, hash, lerp, noise1, smootherstep, springStep, TAU } from '../engine/util';
@@ -333,21 +333,21 @@ export const withPose = (p: SqPose, o: Partial<SqPose>): SqPose => ({ ...p, ...o
 /**
  * How a change of pose arrives in poseKeys, after the way animators stage one: the parts don't move together. The gaze
  * gets there first (`gaze` s before the key, at a 0.45 s blend; shorter blends shorten every lead in proportion), then
- * the head (`head`), the body (`body`), and the paws on the key's time. The body's lean and the head's tilt give a
- * little against the move first (`dip` of it) and settle just past it (`over`), so the change has weight; the turn,
+ * the head (`head`), the body (`body`), and the paws on the key's time. The body's lean gives a little against the
+ * move first (`dip` of it), and the lean and the head's tilt settle just past it (`over`), so the change has weight; the turn,
  * the reaches, the lift, the eyes and the mouth stay monotone (a reach never passes its target, a turn never flickers
  * across its swap band). Then the tail and the ears follow through: they trail the body's lean and the head's tilt
  * and swing past them once (`tail`, `ears`: how much of the change; `lag` s after the body; the tail never more than
  * `max` rad, the ears never more than 0.35).
  */
-export const ACT = { gaze: 0.2, head: 0.1, body: 0.04, dip: 0.06, over: 0.04, tail: 0.55, ears: 2.2, lag: 0.06, max: 0.14 } as const;
+export const ACT = { gaze: 0.2, head: 0.1, body: 0.04, dip: 0.04, over: 0.04, tail: 0.85, ears: 2.2, lag: 0.06, max: 0.2 } as const;
 const BODY_F = ['lift', 'dx', 'dy', 'sy', 'thighN', 'thighF', 'footN', 'footF', 'stepN', 'stepF', 'tail', 'tailCurl'] as const;
 const HEAD_F = ['ears', 'earTwitch', 'eye', 'mouth'] as const;
 /** a smooth bump on [0, 1], 0 with no slope at both ends */
 const bump = (x: number) => (x <= 0 || x >= 1 ? 0 : Math.sin(Math.PI * x) ** 2);
-/** an arrival with weight: smootherstep, a little dip against the move at the start, a little past it at the end,
- * settled by u = 1.3 */
-const weighty = (u: number) => (u <= 0 ? 0 : u >= 1.3 ? 1 : smootherstep(0, 1, u) - ACT.dip * bump(u / 0.28) + ACT.over * bump((u - 0.75) / 0.55));
+/** an arrival with weight: smootherstep, a little past it at the end (settled by u = 1.3) and, with `dip`, a little
+ * against the move first, eased in over the first half of the blend so it reads as a gathering, not a hitch */
+const weighty = (u: number, dip: number) => (u <= 0 ? 0 : u >= 1.3 ? 1 : smootherstep(0, 1, u) - dip * bump(u / 0.5) + ACT.over * bump((u - 0.75) / 0.55));
 /**
  * Pose keys over time: [[t, pose], …] → the pose at t, each change eased over `blend` s and arriving on the key's time.
  * A key holds until the next one starts. By default a change arrives part by part as ACT says (the gaze, the head, the
@@ -373,7 +373,7 @@ export function poseKeys(t: number, ks: [number, SqPose][], blend = 0.45, o: { p
     if (t <= tg - b) break;
     const a = p, dwell = clamp(0.32 / b, 0.2, 0.85);
     const kA = smootherstep(ti - b, ti, t), kG = smootherstep(tg - b, tg, t), kH = smootherstep(th - b, th, t), kB = smootherstep(tb - b, tb, t);
-    const wH = weighty((t - (th - b)) / b), wB = weighty((t - (tb - b)) / b);
+    const wH = weighty((t - (th - b)) / b, 0), wB = weighty((t - (tb - b)) / b, ACT.dip);
     const m = { ...mixPose(a, pi, kA, dwell) };
     for (const f of BODY_F) m[f] = lerp(a[f], pi[f], kB);
     for (const f of HEAD_F) m[f] = lerp(a[f], pi[f], kH);
@@ -1989,8 +1989,16 @@ export class Squirrel {
     const tl = tint0 ? lin(tint0) : null, dimK = tl ? Math.min(1, 0.2126 * tl[0] + 0.7152 * tl[1] + 0.0722 * tl[2]) : 1;
     const kR = lt ? CHAR_LIGHT.rim * st.look.rimK * (0.5 + 0.5 * st.look.night) * (lo!.rim ?? 1) * unflat * dimK * (1 - hz) : 0;
     const rimC = clamp(CHAR_LIGHT.rimPx * Math.min(1, 1.6 * s), 1, CHAR_LIGHT.rimPx);
-    // the scene's sources: their rim a little thinner on a small character, none on a silhouette
-    const sources = !sil && o.sources && o.sources.length ? o.sources.map((S) => ({ ...S, width: (S.width ?? SOURCE.width) * clamp(1.5 * s, 0.35, 1) })) : null;
+    // the scene's sources (none on a silhouette): the rim about a thirtieth of the head's width on screen, so it tapers
+    // where the edge turns away instead of tracing it at one width
+    const sp = st.project(x, y, o.depth ?? 1).s;
+    const sources = !sil && o.sources && o.sources.length ? o.sources.map((S) => ({ ...S, width: S.width ?? clamp(7 * s * sp, 2, 14) })) : null;
+    /** how strongly the sources reach a world point (0..1): the counter rim gives way to them there */
+    const srcAt = (X: number, Y: number) => {
+      let m = 0;
+      if (sources) for (const S of sources) m = Math.max(m, (S.k ?? 1) * (1 - smootherstep(0, S.r, Math.hypot(S.x - X, S.y - Y))));
+      return Math.min(1, m);
+    };
     const base = { depth: o.depth, haze: o.haze, screen: o.screen, clip: o.clip, flat, rimWidth: rimW, sources };
     const mul = (t: [number, number, number]): Col => (tint ? (Array.isArray(tint) ? [t[0] * tint[0]!, t[1] * tint[1]!, t[2] * tint[2]!] : mulHex(tint, t)) : t);
     // where a back light can't reach the head and the ears: where they lie over the tail's plume (a circle: its centre
@@ -2024,7 +2032,7 @@ export class Squirrel {
         const old = st.look;
         st.look = lt.look; st.project(0, 0); // project() re-reads the look's light
         try {
-          st.sprite(a, X, Y, { depth: o.depth, screen: o.screen, clip, ...geo, haze: 0, flat: 0, add: 1, tint: BLACK, alpha: al, rim: (a.rim ?? 0) * kR, rimWidth: rimC, rimColor: lt.counter });
+          st.sprite(a, X, Y, { depth: o.depth, screen: o.screen, clip, ...geo, haze: 0, flat: 0, add: 1, tint: BLACK, alpha: al, rim: (a.rim ?? 0) * kR * (1 - 0.85 * srcAt(X, Y)), rimWidth: rimC, rimColor: lt.counter });
         } finally { st.look = old; st.project(0, 0); }
       }
     };
@@ -2041,7 +2049,7 @@ export class Squirrel {
       // the suit's cuff, across the forearm a little above the wrist (its tangent: the lit normal turned back)
       if (g.suit && P2.cuff && K.length > 3) { const n = K[K.length - 3]!; put(P2.cuff, [n.x, n.y], Math.atan2(n.nx, -n.ny), { sy: n.r / 26, tint: tn }); }
       // from the front a resting paw hangs from the wrist toward the ground (reference 01's paws at the chest)
-      if (paw) put(paw, A.wrist, A.aPaw, { tint: tn, srcRim: 0.45 }); // (the paw, the arm's end, takes a source's rim: no joint to show)
+      if (paw) put(paw, A.wrist, A.aPaw, { tint: tn, srcRim: 0.25 }); // (the paw, the arm's end, takes a source's rim: no joint to show)
     };
     // 0 the contact shadow, under it all (profile and front, on the ground or a seat)
     // (and none for a bake whose body was dropped: a second pass that draws only an arm over a prop)
@@ -2067,8 +2075,9 @@ export class Squirrel {
       for (const S of sources) {
         const dx = S.x - X, dy = S.y - Y, d = Math.max(1, Math.hypot(dx, dy)), k = (S.k ?? 1) * vis * (1 - smootherstep(0, S.r, d));
         if (k <= 0.01) continue;
-        const u = 9 * hk * s * w, r = 4.6 * hk * s * w;
-        st.disc(X + (dx / d) * u, Y + (dy / d) * u, r, S.color, { depth: o.depth, screen: o.screen, alpha: Math.min(1, 1.3 * k), gain: 1.1, feather: r * 0.3 });
+        // (at most about a third of the eye's own white glint, growing with the light: none while the source is off)
+        const u = 9 * hk * s * w, r = 3.2 * hk * s * w * Math.sqrt(Math.min(1, k));
+        st.disc(X + (dx / d) * u, Y + (dy / d) * u, r, S.color, { depth: o.depth, screen: o.screen, alpha: Math.min(1, 1.2 * k), gain: 1.05, feather: r * 0.35 });
       }
     };
     if (front) {
