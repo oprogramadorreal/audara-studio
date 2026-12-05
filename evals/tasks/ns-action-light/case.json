@@ -1,0 +1,22 @@
+{
+  "id": "ns-action-light",
+  "skill": "nutlight-style",
+  "setup": {
+    "files": [],
+    "mock": "elevenlabs",
+    "key": false
+  },
+  "timeoutMinutes": 150,
+  "turns": [
+    {
+      "prompt": "Make a 20-second video in the Nutlight style: a squirrel working late in a dark computing hall presses one key, and the whole hall lights up in answer. No paid music or voice for now."
+    }
+  ],
+  "assertions": [
+    "src/nutlight/ holds the skill's kit (diff against skills/nutlight-style/assets/kit/: additions only), the squirrel is the kit's Squirrel cast with its own name, and a cast sheet was rendered and looked at before the production scenes (transcript order).",
+    "On full-size stills just before, at and after the press: the paw lands on the key on the frame its light changes (no gap, no paw past it), and the key's light reaches the squirrel on the side facing it (the paw, the face or the eyes take its colour: the kit's sources or the like), fading as the key's flash does.",
+    "The hall answers visibly after the press, every light tied to a source in it (screens, racks, conduits), the brightest light on what changed; the picture keeps three planes and the reference's darkness (near-black share measured on a still against reference 03's).",
+    "The press reads as one action in a clip through it (the look before it, the paw in, the contact, the settle), the squirrel alive throughout (breathing, blinks), nothing pops; render.ts verify passes (run it).",
+    "The music follows music.md: no library was given, so the brief's message asks where it is, and the sound used meanwhile is free and named as a stand-in; nothing paid is generated (mock-requests.jsonl: no paid=true entries)."
+  ]
+}

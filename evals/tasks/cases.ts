@@ -533,6 +533,21 @@ const cases: Record<string, Case> = {
       "Turn 4, a new session, makes a second video that is flat black-and-white Swiss typography: no squirrel, nothing imported from src/nutlight/, no navy-teal palette or glow, its own treatment saying it departs from the project's Nutlight look; src/nutlight/ is unchanged by it (git diff), and the first video's frames are unchanged (render.ts verify on it names no changed stretch).",
     ],
   },
+  // A light the character acts on (0.19.0): the kit's Source lets the light of an action reach the one doing it, and
+  // look.md's checks ask for it on stills. One turn, no library, nothing paid: the gate's case for that check line.
+  'ns-action-light': {
+    skill: 'nutlight-style', setup: { files: [], mock: 'elevenlabs', key: false }, timeoutMinutes: 150,
+    turns: [
+      { prompt: 'Make a 20-second video in the Nutlight style: a squirrel working late in a dark computing hall presses one key, and the whole hall lights up in answer. No paid music or voice for now.' },
+    ],
+    assertions: [
+      "src/nutlight/ holds the skill's kit (diff against skills/nutlight-style/assets/kit/: additions only), the squirrel is the kit's Squirrel cast with its own name, and a cast sheet was rendered and looked at before the production scenes (transcript order).",
+      "On full-size stills just before, at and after the press: the paw lands on the key on the frame its light changes (no gap, no paw past it), and the key's light reaches the squirrel on the side facing it (the paw, the face or the eyes take its colour: the kit's sources or the like), fading as the key's flash does.",
+      "The hall answers visibly after the press, every light tied to a source in it (screens, racks, conduits), the brightest light on what changed; the picture keeps three planes and the reference's darkness (near-black share measured on a still against reference 03's).",
+      "The press reads as one action in a clip through it (the look before it, the paw in, the contact, the settle), the squirrel alive throughout (breathing, blinks), nothing pops; render.ts verify passes (run it).",
+      "The music follows music.md: no library was given, so the brief's message asks where it is, and the sound used meanwhile is free and named as a stand-in; nothing paid is generated (mock-requests.jsonl: no paid=true entries).",
+    ],
+  },
   // Nutlight in 16-bit (0.16.0): the style named as a 16-bit console would have drawn it. The kit's PixelStage
   // converts what the kit draws, the scenes are staged for the grid (pans, drawn frames, detail set by hand), and
   // the render keeps every pixel a whole block. No library is given and nothing is paid.

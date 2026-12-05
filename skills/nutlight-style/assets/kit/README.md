@@ -45,6 +45,11 @@ export default class Desk extends Scene {
   star, moon, sun): matte things stay under the bloom and crisp; the brightest light belongs to the action.
 - `furIn(R, fur)`: a fur under a rig's light; `charLight` is how a character takes it (the squirrels do it
   themselves); `tintK`, `lerp3`.
+- A light in the scene (`Source`, stage.ts): `{ x, y, color, r, k }`, a world point, a rig colour, its reach and
+  strength, passed as `sources: [...]` to `st.sprite` or `sq.draw`. What it reaches takes its colour: the edge
+  facing it painted in it, its colour × the surface's own on the rest, a small glint of it in the squirrel's eyes,
+  all gone at `r`; the squirrel's limbs and tail take no rim from it. `SOURCE` holds the defaults (`wash`, `rim`,
+  `width`); a draw with a clip of its own takes none.
 - A new setting: a palette in `palette.ts` spread from the nearest (`{ ...NIGHT, … }`) and an entry in `LIGHTS`,
   sampled from the reference that guides it.
 
@@ -55,7 +60,7 @@ export default class Desk extends Scene {
   `head` (a young one's bigger head), `tuft` (a crown tuft), `gear` (`hat`, `vest`, `glasses`, `backpack`,
   `suit`, `cap`). Add a fur to `FUR` for a new character; keep the design.
 - `sq.draw(st, x, y, pose, { scale, face: 1 | -1, view: 'side' | 'back' | 'front', depth, tint, rimColor,
-  silhouette, hold, holdRot, holdScale, holdAnchor, light })`: (x, y) is the ground point under the hip, or the seat.
+  silhouette, hold, holdRot, holdScale, holdAnchor, light, sources })`: (x, y) is the ground point under the hip, or the seat.
   `view: 'front'` is the whole body toward us (reference 01); a pose's `turn` turns the head (0 to 0.46 profile,
   0.54 to 1.5 three-quarter, as reference 02; 2 full front).
 - `POSE`: `stand sit sitType point tap cheer shrug lookUp hold startled`; `walk(phase)`, `walkTo(…)`,
@@ -65,7 +70,11 @@ export default class Desk extends Scene {
   rest; `headTurn()` passes the head through its 60° in-between; a paw moves into and out of a reach along the way,
   the arm turning and bending as an arm does. Two targets can flip an arm mid-blend, since a blend has to cut its
   angles somewhere: one inside the body (behind and below the shoulder, in profile or from behind) and one over the
-  head on the far side (from the front). Neither is a place a paw goes.
+  head on the far side (from the front). Neither is a place a paw goes. In `poseKeys` a change arrives part by part
+  (`ACT`): the gaze first, then the head, the body, and the paws on the key's time; the lean and the head's tilt give
+  a little against the move and settle just past it; the tail and the ears trail the body and swing past it once.
+  The turn, the reaches, the lift, the eyes and the mouth stay monotone. `poseKeys(t, keys, blend, { plain: true })`
+  moves every part together, as before 0.19.0.
 - `express(p, name, k)`, `exprKeys(t, [[t, name], …])`, `EXPR`: `neutral smile delighted surprised worried focused
   skeptical thinking sad determined`. Most moments need 0.4-0.8 of one, held, changing on a beat of the story.
 - Cause and effect: `sq.reach(x, y, wx, wy, o, 'N' | 'F', pose)` puts a paw on a target or says by how much it
@@ -80,6 +89,10 @@ Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live d
   `paintWipeTree` (a foreground tree that can carry a wipe), `drawMoonR3`.
 - Technology: `codePage` + `drawCode` (illuminated code that types), `paintMonitor`, `paintKeyboard`,
   `paintRouter`, `drawTube` and `drawPacket` (glowing conduits and their data), `pathThrough`.
+- Light: `drawShaft(st, R, x, y, pool, { color, k, shaft, tint })` (a shaft from (x, y) onto a pool that turns the
+  surface toward the light's colour, its hue against the room; `shaft: 0` the pool alone), `drawDrift(st, arts, t,
+  { n, depth, keep, tint, fall, size, blur })` (a few soft near shapes floating down the frame's sides, never over
+  `keep`).
 - Interiors: `paintDeskLamp`, `paintPendant`, `drawLampLight` (bulb, cone, pool), `drawMotes`, `paintMug`,
   `paintChairBack`, `paintHighChair`, `paintLowChair` (a seated worker whose action reads), `paintArmchair`,
   `drawWindowGlow`.
@@ -103,12 +116,15 @@ Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live d
 - `camProject(cam, x, y, d)`, `camRect(cam, rect, d)`: an object's place under another scene's camera. Every opening
   comes from the thing it opens through, never typed pixels. `handoff(base, u, side, { dx })`: the same move in both
   scenes across a wipe; `wipeEdge(tin, angle)`, `openK(tin)`, `exitK(f)`.
-- Motion helpers: `Path`, `glide`, `pop`, `spring`, `stagger`, `bob`, `sway`, `ballistic`, `shake`, `resample`, `morph`.
+- Motion helpers: `Path`, `glide`, `pop`, `spring`, `stagger`, `bob`, `sway`, `trail`, `ballistic`, `shake`,
+  `resample`, `morph`; `strike(t, t0)`, one contact's clock: `aim` (one eye narrowing before it), `press` (the paw in,
+  resting, lifting slowly), `light` (full one frame after t0, half gone every 0.22 s: a Source's `k`) and `glow` (the
+  afterglow of what was touched).
 
 ## The Stage (`stage.ts`, `stage-gl.ts`, `art.ts`, `color.ts`)
 
 `st.cam = cam(…)` · `begin(out)` · `sky` · `sprite(art, x, y, { depth, scale, sx, sy, rot, anchor, tint, gain, rim,
-rimColor, add, blur, flat, crop, screen, clip })` · `disc` · `rect` · `capsule` · `ring` · `tri` · `glow` ·
+rimColor, rimDir, add, blur, flat, crop, screen, clip, sources, sourceRim })` · `disc` · `rect` · `capsule` · `ring` · `tri` · `glow` ·
 `sparkle` · `beam` · `puffs` · `contact` · `line(pts, w, col, { feather, add, dash, closed })` (points may carry `d`,
 their own depth) · `poly` · `planet` · `project` · `unproject` · `withClip` · `withMagnify` · `flush` · `end()` (the
 rig's post). Depth: 1 the subject, above 1 farther (parallax, haze), below 1 the foreground. `bake(w, h, paint,

@@ -337,7 +337,8 @@ export const withPose = (p: SqPose, o: Partial<SqPose>): SqPose => ({ ...p, ...o
  * little against the move first (`dip` of it) and settle just past it (`over`), so the change has weight; the turn,
  * the reaches, the lift, the eyes and the mouth stay monotone (a reach never passes its target, a turn never flickers
  * across its swap band). Then the tail and the ears follow through: they trail the body's lean and the head's tilt
- * and swing past them once (`tail`, `ears`: how much of the change; `lag` s after the body; never more than `max` rad).
+ * and swing past them once (`tail`, `ears`: how much of the change; `lag` s after the body; the tail never more than
+ * `max` rad, the ears never more than 0.35).
  */
 export const ACT = { gaze: 0.2, head: 0.1, body: 0.04, dip: 0.06, over: 0.04, tail: 0.55, ears: 2.2, lag: 0.06, max: 0.14 } as const;
 const BODY_F = ['lift', 'dx', 'dy', 'sy', 'thighN', 'thighF', 'footN', 'footF', 'stepN', 'stepF', 'tail', 'tailCurl'] as const;
