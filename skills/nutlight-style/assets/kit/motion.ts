@@ -1,7 +1,8 @@
 // The illustration kit's motion (part of the Nutlight kit: scenes import from './index'). Every helper is a pure
 // function of time: no state, no dt. Times come from the words (ctx.words), durations are craft.
 import { W, H } from '../engine/gl';
-import { clamp, ease, frameIdx, frameTime, lerp, noise1, polylineLengths, pointAtLength, smootherstep, smoothKeys, springStep, TAU, type V2 } from '../engine/util';
+import { VIDEO } from '../video';
+import { clamp, ease, frameTime, lerp, noise1, polylineLengths, pointAtLength, smootherstep, smoothKeys, springStep, TAU, type V2 } from '../engine/util';
 
 // ------------------------------------------------------------------------------------------------------------
 // Arrivals and secondary motion
@@ -61,15 +62,16 @@ export interface Strike {
 export function strike(t: number, t0: number, o: { travel?: number; rest?: number; lift?: number; half?: number; stay?: number; aim?: number } = {}): Strike {
   const travel = Math.max(0, o.travel ?? 0.4), rest = Math.max(0, o.rest ?? 0.25), lift = Math.max(0, o.lift ?? 0.5);
   const half = Math.max(0, o.half ?? 0.3), stay = clamp(o.stay ?? 0.3), lead = Math.max(0, o.aim ?? 0.7);
-  const u = t - t0;
-  // the contact lands on the first output frame at or after t0, for every motion-blur sample of that frame (frameTime
-  // is a frame's own time), so it is on screen at any frame rate, however the frames fall and whatever the durations
-  const fps = frameIdx(1) / frameTime(1) || 60, f0 = Math.ceil(t0 * fps - 1e-6) / fps, uf = frameTime(t) - f0, ul = Math.max(0, t - f0);
+  // the contact lands on one output frame, the first at or after t0, for every motion-blur sample of that frame
+  // (frameTime is a frame's own time): the approach ends on it, the paw rests from it, the light and the afterglow are
+  // full all through it and decay from there, so it shows at any frame rate however the frames fall
+  const fps = VIDEO.fps, f0 = Math.ceil(t0 * fps - 1e-6) / fps, uf = frameTime(t) - f0, ul = Math.max(0, t - f0);
+  const on = uf > -1e-9, first = on && uf < 1e-9;
   // the aim fits in its lead: up over its first 0.15 s (or 3/8 of a shorter lead), down by 0.3 s before contact
-  const span = Math.min(0.4, lead), aim = span <= 0 ? 0 : smootherstep(-lead, -lead + 0.375 * span, u) * (1 - smootherstep(-lead + 0.625 * span, -lead + span, u));
-  const press = uf < -1e-9 ? (travel > 0 ? smootherstep(-travel, 0, u) : 0) : uf <= rest + 1e-9 ? 1 : lift > 0 ? 1 - smootherstep(rest, rest + lift, ul) : 0;
-  const flash = uf < -1e-9 ? 0 : half > 0 ? Math.pow(0.5, ul / half) : uf <= 1e-9 ? 1 : 0;
-  return { aim, press, light: flash, glow: uf < -1e-9 ? 0 : stay + (1 - stay) * flash };
+  const span = Math.min(0.4, lead), aim = span <= 0 ? 0 : smootherstep(-lead, -lead + 0.375 * span, t - f0) * (1 - smootherstep(-lead + 0.625 * span, -lead + span, t - f0));
+  const press = !on ? (travel > 0 ? smootherstep(f0 - travel, f0, t) : 0) : first || ul <= rest ? 1 : lift > 0 ? 1 - smootherstep(rest, rest + lift, ul) : 0;
+  const flash = !on ? 0 : first ? 1 : half > 0 ? Math.pow(0.5, ul / half) : 0;
+  return { aim, press, light: flash, glow: on ? stay + (1 - stay) * flash : 0 };
 }
 /** Follow-through: the value of `f` a little earlier (a lag of `lag` s), for parts that trail the body. */
 export const trail = (f: (t: number) => number, t: number, lag = 0.08) => f(t - lag);

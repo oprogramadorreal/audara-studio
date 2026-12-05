@@ -460,19 +460,21 @@ export class Stage implements ArtOwner {
       const rk = (S.rim ?? SOURCE.rim) * partRim * smootherstep(0.7, 1.3, Math.max(Math.abs(ux) / hw, Math.abs(uy) / hh));
       // what it can show here: its rim (the reach, k) or its patch (near × the reach × √k, the patch drawing in with
       // the light), whichever reaches further into the box
-      const wRim = rk > 0 ? k * (1 - smootherstep(0, r, box)) : 0;
-      const wWash = wash > 0 ? Math.min(1, k) * (1 - smootherstep(0, clamp(S.near ?? SOURCE.near, 0.0005, 1) * r * Math.sqrt(Math.min(1, k)), box)) : 0;
+      // (each channel by how much it can show: a rim by its strength and its width in px, a patch by how far it turns)
+      const wRim = rk > 0 ? k * clamp(rk) * clamp((S.width ?? SOURCE.width) / 1.5) * (1 - smootherstep(0, r, box)) : 0;
+      const wWash = wash > 0 ? Math.min(1, k) * clamp(wash) * (1 - smootherstep(0, clamp(S.near ?? SOURCE.near, 0.0005, 1) * r * Math.sqrt(Math.min(1, k)), box)) : 0;
       const w = Math.max(wRim, wWash);
       if (w > 0.002) all.push({ S, n, w, x: lx, y: ly, r, rk });
     });
     if (!all.length) return;
-    all.sort((p, q) => q.w - p.w);
-    // the two that show most, each eased out as a third catches up with it (a third light takes over without a jump),
-    // written in the sources' own order so their overlap never changes as their weights cross
-    const w3 = all[2]?.w ?? 0, two = all.slice(0, 2).sort((p, q) => p.n - q.n);
+    // the two that show most (on a tie, the earlier in the sources: two steady lamps stay lit whatever a third does,
+    // and a third that overtakes one takes its place at once), written in the sources' own order so their overlap
+    // never changes as their weights cross
+    all.sort((p, q) => q.w - p.w || p.n - q.n);
+    const two = all.slice(0, 2).sort((p, q) => p.n - q.n);
     two.forEach((t, slot) => {
       const { S, x: bx, y: by, r: br, rk } = t, j = i + 27 + 12 * slot;
-      const k = (S.k ?? 1) * smootherstep(0, 0.25, (t.w - w3) / t.w), L = lin(S.color), lm = Math.max(1e-3, L[0], L[1], L[2]);
+      const k = S.k ?? 1, L = lin(S.color), lm = Math.max(1e-3, L[0], L[1], L[2]);
       if (k <= 0.002) return;
       const dx = bx - cx, dy = by - cy, m = Math.hypot(dx, dy);
       const nx = m > 1e-3 ? dx / m : 0, ny = m > 1e-3 ? dy / m : -1, rw = S.width ?? SOURCE.width;

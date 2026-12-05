@@ -2014,7 +2014,7 @@ export class Squirrel {
     const sp = P(x, y, d1).s;
     // (the surface's turn to its colour within about a paw's length of it on screen, whatever the reach or the depths:
     // a small squirrel's paw turns, its body stays warm; a source that draws nothing is no source)
-    const sources = !sil && lo && o.sources && o.sources.length ? o.sources.filter((S) => S.r > 0 && ((S.wash ?? SOURCE.wash) > 0 || (S.rim ?? SOURCE.rim) > 0)).map((S) => {
+    const sources = !sil && lo && o.sources && o.sources.length ? o.sources.filter((S) => S.r > 0 && ((S.wash ?? SOURCE.wash) > 0 || ((S.rim ?? SOURCE.rim) > 0 && (S.width ?? 1) > 0))).map((S) => {
       const ls = P(S.x, S.y, S.depth ?? d1).s;
       return { ...S, width: S.width ?? clamp(7 * s * sp, 2, 14), near: Math.min(S.near ?? SOURCE.near, (55 * s * sp) / Math.max(1e-6, S.r * ls)) };
     }) : null;
@@ -2030,11 +2030,12 @@ export class Squirrel {
           const w = Math.min(1, Math.max(0, S.k ?? 1) * (1 - smootherstep(0, S.r * l.s, dd)) * unflat1);
           if (w > 0.002) out.push({ w, ux: dd > 1e-6 ? dx / dd : 0, uy: dd > 1e-6 ? dy / dd : 1, S });
         }
-        out.sort((p, q) => q.w - p.w);
+        // (the two strongest, a tie going to the earlier source, in the sources' own order so their glints never swap)
+        const at = (n: { S: Source }) => (sources as readonly Source[]).indexOf(n.S);
+        out.sort((p, q) => q.w - p.w || at(p) - at(q));
+        return out.slice(0, 2).sort((p, q) => at(p) - at(q));
       }
-      // (the two strongest, each eased out as a third catches up, in the sources' own order so their glints never swap)
-      const w3 = out[2]?.w ?? 0;
-      return out.slice(0, 2).map((n) => ({ ...n, w: n.w * smootherstep(0, 0.25, (n.w - w3) / n.w) })).sort((p, q) => (sources as readonly Source[]).indexOf(p.S) - (sources as readonly Source[]).indexOf(q.S));
+      return out;
     };
     /** how strongly the sources reach a world point (0..1): the counter rim gives way to them there */
     const srcAt = (X: number, Y: number) => Math.max(0, ...srcNear(X, Y).map((n) => n.w));
