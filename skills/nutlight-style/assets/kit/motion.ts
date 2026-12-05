@@ -40,6 +40,31 @@ export function bob(t: number, amp = 6, period = 3.2, seed = 0) {
 export function sway(t: number, amp = 0.03, period = 4.1, seed = 0) {
   return amp * (0.8 * Math.sin((TAU * t) / period + seed * 1.71 + 1.3) + 0.2 * noise1(t / period * 1.3, seed + 23));
 }
+/** A touch's clock: the envelopes of one contact at t0 (a paw on a key, a tap on glass, a press of a button). */
+export interface Strike {
+  /** the look before it, 0..1: one eye narrowing as the actor takes aim, gone before the contact (feed an expression:
+   * express(p, { lidU: 0.3, asym: 0.6 }, s.aim)) */
+  aim: number;
+  /** the paw's travel, 0 away … 1 on the target: in over `travel` s, resting `rest` s, then lifting slowly over `lift` s */
+  press: number;
+  /** the light the touch makes, 0..1: full one frame after t0, half gone every `half` s (a Source's k, a glow's gain) */
+  light: number;
+  /** the afterglow of what was touched, 0..1: it stays lit at `stay` once the flash is gone */
+  glow: number;
+}
+/**
+ * One contact at t0, as one clock: the actor aims (a narrowed eye), the paw travels in and lands on t0, the light the
+ * touch makes attacks on that frame and fades, the paw rests and lifts slowly (a release, not a recoil), and what was
+ * touched keeps an afterglow. Times are the craft's starting points, tuned on the clip.
+ */
+export function strike(t: number, t0: number, o: { travel?: number; rest?: number; lift?: number; half?: number; stay?: number; aim?: number } = {}): Strike {
+  const travel = o.travel ?? 0.4, rest = o.rest ?? 0.25, lift = o.lift ?? 0.5, half = o.half ?? 0.22, stay = o.stay ?? 0.3, aimAt = o.aim ?? 0.7;
+  const u = t - t0;
+  const aim = smootherstep(-aimAt, -aimAt + 0.15, u) * (1 - smootherstep(-aimAt + 0.25, -aimAt + 0.4, u));
+  const press = u < 0 ? smootherstep(-travel, 0, u) : u < rest ? 1 : 1 - smootherstep(rest, rest + lift, u);
+  const flash = u < 0 ? 0 : Math.min(1, u * 60) * Math.pow(0.5, u / half);
+  return { aim, press, light: flash, glow: u < 0 ? 0 : Math.max(flash, stay * smootherstep(0, 0.05, u)) };
+}
 /** Follow-through: the value of `f` a little earlier (a lag of `lag` s), for parts that trail the body. */
 export const trail = (f: (t: number) => number, t: number, lag = 0.08) => f(t - lag);
 /** Projectile motion from p0 with velocity v0 (px/s), gravity g (px/s², +y down), from t0; holds p0 before. */
