@@ -533,8 +533,9 @@ const cases: Record<string, Case> = {
       "Turn 4, a new session, makes a second video that is flat black-and-white Swiss typography: no squirrel, nothing imported from src/nutlight/, no navy-teal palette or glow, its own treatment saying it departs from the project's Nutlight look; src/nutlight/ is unchanged by it (git diff), and the first video's frames are unchanged (render.ts verify on it names no changed stretch).",
     ],
   },
-  // A light the character acts on (0.19.0): the kit's Source lets the light of an action reach the one doing it, and
-  // look.md's checks ask for it on stills. One turn, no library, nothing paid: the gate's case for that check line.
+  // A light the character acts on (0.19.0): the kit's Source lets the light of an action reach the one doing it. One
+  // turn, no library, nothing paid. With ns-lamplit-reading, the gate's case for a check in look.md asking for it on
+  // stills, which didn't pass and was left out (docs/history.md, 0.19.0); they stay as the cases for the kit's light.
   'ns-action-light': {
     skill: 'nutlight-style', setup: { files: [], mock: 'elevenlabs', key: false }, timeoutMinutes: 150,
     turns: [
@@ -549,8 +550,8 @@ const cases: Record<string, Case> = {
       "The sound follows music.md: no library was given, so the brief's message asks where it is, and what plays meanwhile is free and named as a stand-in, or the video is silent on purpose and says so; nothing paid is generated (mock-requests.jsonl: no paid=true entries).",
     ],
   },
-  // Lamps no one acts on (0.19.0): the other side of look.md's check that a light reaches the character beside it. A
-  // lamplit room where nothing is pressed or held: the check shouldn't turn every lamp into a light on the cast.
+  // Lamps no one acts on (0.19.0): the other side of ns-action-light. A lamplit room where nothing is pressed or held:
+  // a lamp beside a squirrel lights the side facing it, and no lamp's light lands on the cast from afar.
   'ns-lamplit-reading': {
     skill: 'nutlight-style', setup: { files: [], mock: 'elevenlabs', key: false }, timeoutMinutes: 150,
     turns: [

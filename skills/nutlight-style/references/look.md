@@ -154,8 +154,7 @@ On stills beside the reference that guides each scene, before scenes go out and 
 - each character's silhouette against 01 and 02; the same character on model in every view and scene;
 - dark frames keep their reference's near-black share; the peak light is on the action;
 - three planes, three-quarter forms, gaps and overlaps; no flat ground under a subject;
-- every light sits on its source and reaches the character beside it on the side facing it (a paw on a lit key,
-  a face over a screen: the kit's `sources`); nothing appears or vanishes during a camera move; layers overlap the way
+- every light sits on its source; nothing appears or vanishes during a camera move; layers overlap the way
   the space says they should, checked at every crossing (a character passing a thing) on stills before, during
   and after it: the character, every part of the thing (a stand, a costume, a held prop) and their feet,
   contacts and shadows agree on who is in front (the kit's README, "The Stage");

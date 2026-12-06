@@ -2289,9 +2289,9 @@ most of its scene changes are hard cuts, so Nutlight's transitions were left as 
 **What changed.** The kit: a `Source` (stage.ts and the sprite shader, squirrel.ts) lights what it reaches in the
 draw's own composite, the two that reach a part most at once; `poseKeys` stages a change part by part, `{ plain:
 true }` the old blend (`ACT` holds the timings); `strike()` and `aimed()` give one contact's clock and the aim's face;
-`drawShaft`, a pool in a light's own hue with its shaft. The kit's README names them. look.md's checks gained one
-clause, a light reaching the character beside it on the side facing it; `ns-action-light` and `ns-lamplit-reading`
-are the gate's two cases for it, one where a light is acted on and one where none is.
+`drawShaft`, a pool in a light's own hue with its shaft. The kit's README names them. `ns-action-light` and
+`ns-lamplit-reading` are its eval cases, one where a light is acted on and one where none is. No skill text changed:
+a check in look.md asking for that light failed the gate (below).
 
 **Decided on renders** (four shots, each one scene file drawn with main's kit and the branch's: a 5-second press of
 a key, its close view, a night study under a pendant lamp, a dusk hillside with a lantern; and a sheet of edge cases):
@@ -2318,7 +2318,20 @@ a key, its close view, a night study under a pendant lamp, a dusk hillside with 
 checkerboard, one under a clip, a small one, a mirrored rotated shelf lit at its end, a lamp in a box's corner, two
 lamps on one panel, two crossing on one squirrel, partial flat fills) shows each as intended.
 
-**Left out:** characters washed in the room's colour; purple-and-teal worlds; a wedge of light as a transition (it
-needs a blackout); a lit row on the cast sheet; a shadow under a resting paw on the belly; a sentence in motion.md
-naming `poseKeys`' lead (it would be a second gated line). **Not run:** a lit draw inside a 16-bit layer; the live
-preview's frame time with sources on.
+**The gate** (evals/README.md) ran one change: look.md's check "every light sits on its source" gaining "and
+reaches the character beside it on the side facing it (a paw on a lit key, a face over a screen: the kit's
+`sources`)", the two copies of the skills differing only there. Both cases ran on Fable 5.2, Opus 5.5, Haiku 5.5 and
+Codex's default model, each pair on one day; every delivery was rendered again with the shipping kit and judged
+blind by three Fable 5.2 judges. With the line, Opus won both 3-0 (its library's judges: without it the squirrels
+"look pasted onto the sofa rather than lit by the lamp"); Codex won the press 2-1 and lost the library 2-1; Fable
+lost both, 2-1 and 3-0; Haiku lost both 3-0, though none of its four sessions read the line, so the same text swung
+3-0 twice. Fable's and Codex's losing judges named staging and composition, not the light, but the gate asks that no
+reader do worse, so the line was left out. The kit does without it: all twelve Fable, Opus and Codex sessions lit their
+characters with `sources`, with the line or without it, from the README alone (Haiku in one of four).
+
+**Left out:** the check line above; characters washed in the room's colour; purple-and-teal worlds; a wedge of light
+as a transition (it needs a blackout); a lit row on the cast sheet; a shadow under a resting paw on the belly; a
+sentence in motion.md naming `poseKeys`' lead (it would be a gated line of its own). A lit draw inside a 16-bit layer
+keeps every block one colour (none of 82,944 blocks split); its light survives only in a palette extracted from a lit
+draw, as the README says. **Not run:** the live preview's frame time with sources on; the director's blind picks of
+the gate's pairs.

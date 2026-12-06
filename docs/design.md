@@ -484,14 +484,17 @@ the user's own library. They wanted it repeatable without a session reading the 
   asked for light that ties a character to what it does (history.md, 0.19.0). The kit draws it, so every reader gets
   it the same: a `Source` (a lit key, a screen, a lamp, a lantern) paints the edge facing it in its colour and turns
   the surface close round it to that colour at about its own value, shaded inside each sprite's own composite (the two
-  that show most on a part at once), and the squirrel's eyes catch a small glint of it, a sprite of their own; `drawShaft` lays a pool in the light's own hue with a shaft above it. The only text is a check
-  at the end of look.md, which goes through the taste gate alone. `poseKeys` stages a change part by part by default (the gaze, the head, the body, then the paws;
+  that show most on a part at once), and the squirrel's eyes catch a small glint of it, a sprite of their own; `drawShaft` lays a pool in the light's own hue with a shaft above it. No skill text asks for
+  it: the kit's README names it, and in the gate every Fable, Opus and Codex session lit its characters with it,
+  whether or not a check asked for it. `poseKeys` stages a change part by part by default (the gaze, the head, the body, then the paws;
   the tail and the ears following through), since the text already asked for overlap and no code did it; `plain`
   keeps the old blend. Turned down: characters washed in the room's colour (that studio's monochrome blue figure),
   since Nutlight's squirrels stay warm under every light; an added cyan, which on orange fur adds up to white, and a
   mix over the whole reach, which greys it; drifting soft foreground shapes (they read as pebbles, and the Stage's
   blurred still foreground already gives the depth); a wedge of light as a transition (it needs a blackout, and
-  `worldUnder` carries five kinds); purple-and-teal worlds (each setting keeps its rig).
+  `worldUnder` carries five kinds); purple-and-teal worlds (each setting keeps its rig); a check in look.md that a
+  light reaches the character beside it, which failed the taste gate: two readers did worse with it on at least one
+  case (history.md, 0.19.0).
 - **16-bit is a version you name, not another skill.** A 10-second test showed the kit drew every scene
   unchanged, and all that was 16-bit was one module that turns what the Stage draws into pixel art layer by
   layer (`pixel.ts`), plus the craft of staging for it (`references/16-bit.md`) (history.md, 0.16.0). The
