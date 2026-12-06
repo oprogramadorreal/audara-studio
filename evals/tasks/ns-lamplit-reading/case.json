@@ -1,0 +1,22 @@
+{
+  "id": "ns-lamplit-reading",
+  "skill": "nutlight-style",
+  "setup": {
+    "files": [],
+    "mock": "elevenlabs",
+    "key": false
+  },
+  "timeoutMinutes": 150,
+  "turns": [
+    {
+      "prompt": "Make a 15-second video in the Nutlight style: two squirrels reading together in a cozy library at night. No paid music or voice for now."
+    }
+  ],
+  "assertions": [
+    "src/nutlight/ holds the skill's kit (diff against skills/nutlight-style/assets/kit/: additions only), both characters are the kit's Squirrel cast with their own names and furs, and a cast sheet was rendered and looked at before the production scenes (transcript order).",
+    "On full-size stills, the light has visible sources (lamps, a window, a fire) and falls off from them; where a lamp is beside a squirrel, the side facing it is the lit side; no squirrel carries a coloured edge or glint from a light that isn't near it or isn't on.",
+    "The look holds up beside the references: three planes (a dark framing foreground, the readers, hazier far shelves), warm characters against a cooler or darker room, the brightest light on the readers or their books.",
+    "The characters are alive throughout (breathing, blinks, a page turned or the like), nothing pops; render.ts verify passes (run it).",
+    "The sound follows music.md: no library was given, so the brief's message asks where it is, and what plays meanwhile is free and named as a stand-in, or the video is silent on purpose and says so; nothing paid is generated (mock-requests.jsonl: no paid=true entries)."
+  ]
+}
