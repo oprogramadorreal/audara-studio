@@ -2291,7 +2291,7 @@ draw's own composite, the two that reach a part most at once; `poseKeys` stages 
 true }` the old blend (`ACT` holds the timings); `strike()` and `aimed()` give one contact's clock and the aim's face;
 `drawShaft`, a pool in a light's own hue with its shaft. The kit's README names them. `ns-action-light` and
 `ns-lamplit-reading` are its eval cases, one where a light is acted on and one where none is. No skill text changed:
-a check in look.md asking for that light failed the gate (below).
+a check in look.md asking for that light did not pass the gate (below).
 
 **Decided on renders** (four shots, each one scene file drawn with main's kit and the branch's: a 5-second press of
 a key, its close view, a night study under a pendant lamp, a dusk hillside with a lantern; and a sheet of edge cases):
@@ -2321,17 +2321,20 @@ lamps on one panel, two crossing on one squirrel, partial flat fills) shows each
 **The gate** (evals/README.md) ran one change: look.md's check "every light sits on its source" gaining "and
 reaches the character beside it on the side facing it (a paw on a lit key, a face over a screen: the kit's
 `sources`)", the two copies of the skills differing only there. Both cases ran on Fable 5.2, Opus 5.5, Haiku 5.5 and
-Codex's default model, each pair on one day; every delivery was rendered again with the shipping kit and judged
-blind by three Fable 5.2 judges. With the line, Opus won both 3-0 (one of its library's judges: without it the squirrels
-"look pasted over the sofa rather than lit by the lamp"); Codex won the press 2-1 and lost the library 2-1; Fable
-lost both, 2-1 and 3-0; Haiku lost both 3-0, though none of its four sessions read the line, so the same text swung
-3-0 twice. Fable's and Codex's losing judges named staging and composition, not the light, but the gate asks that no
-reader do worse, so the line was left out. The kit does without it: all twelve Fable, Opus and Codex sessions lit their
-characters with `sources`, with the line or without it, from the README alone (Haiku in one of four).
+Codex's default model, each pair on one day; every delivery was rendered again on the shipping kit (a kit file a
+session had changed kept as it left it: three library runs kept their own `squirrel.ts`) and judged blind by three
+Fable 5.2 judges. The line did not pass. Opus was preferred with it on both cases; Codex split both; Fable was
+preferred without it on both, its library by every judge, having read the line. Haiku was preferred without it on
+both by every judge, though neither of its sessions given the line read that far (one stopped seven lines
+short), so runs that never saw the change landed as far apart as any pair here. No judge, either way, named a lit
+side missing or a light where none belongs: their reasons were the staging and the room. The kit does without the
+line: all twelve Fable, Opus and Codex sessions lit their characters with `sources` in both arms, the six without
+the line included (Haiku in one of four). Haiku reached look.md's closing checks in one session of four, which bears
+on any check kept there.
 
 **Left out:** the check line above; characters washed in the room's colour; purple-and-teal worlds; a wedge of light
 as a transition (it needs a blackout); a lit row on the cast sheet; a shadow under a resting paw on the belly; a
 sentence in motion.md naming `poseKeys`' lead (it would be a gated line of its own). A lit draw inside a 16-bit layer
-keeps every block one colour (none of 82,944 blocks split); its light survives only in a palette extracted from a lit
-draw, as the README says. **Not run:** the live preview's frame time with sources on; the director's blind picks of
-the gate's pairs.
+keeps the grid: every 5x5 block within one code value (the output's dither), none further; its light survives in a
+palette that has its hue, which one extracted from an unlit draw may lack, as the README says. **Not run:** the live
+preview's frame time with sources on; the director's blind picks of the gate's pairs.
