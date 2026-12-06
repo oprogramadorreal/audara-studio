@@ -2322,8 +2322,8 @@ lamps on one panel, two crossing on one squirrel, partial flat fills) shows each
 reaches the character beside it on the side facing it (a paw on a lit key, a face over a screen: the kit's
 `sources`)", the two copies of the skills differing only there. Both cases ran on Fable 5.2, Opus 5.5, Haiku 5.5 and
 Codex's default model, each pair on one day; every delivery was rendered again with the shipping kit and judged
-blind by three Fable 5.2 judges. With the line, Opus won both 3-0 (its library's judges: without it the squirrels
-"look pasted onto the sofa rather than lit by the lamp"); Codex won the press 2-1 and lost the library 2-1; Fable
+blind by three Fable 5.2 judges. With the line, Opus won both 3-0 (one of its library's judges: without it the squirrels
+"look pasted over the sofa rather than lit by the lamp"); Codex won the press 2-1 and lost the library 2-1; Fable
 lost both, 2-1 and 3-0; Haiku lost both 3-0, though none of its four sessions read the line, so the same text swung
 3-0 twice. Fable's and Codex's losing judges named staging and composition, not the light, but the gate asks that no
 reader do worse, so the line was left out. The kit does without it: all twelve Fable, Opus and Codex sessions lit their
