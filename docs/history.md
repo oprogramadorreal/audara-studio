@@ -2323,11 +2323,13 @@ reaches the character beside it on the side facing it (a paw on a lit key, a fac
 `sources`)", the two copies of the skills differing only there. Both cases ran on Fable 5.2, Opus 5.5, Haiku 5.5 and
 Codex's default model, each pair on one day; every delivery was rendered again on the shipping kit (a kit file a
 session had changed kept as it left it: three library runs kept their own `squirrel.ts`) and judged blind by three
-Fable 5.2 judges. The line did not pass. Opus was preferred with it on both cases; Codex split both; Fable was
-preferred without it on both, its library by every judge, having read the line. Haiku was preferred without it on
-both by every judge, though neither of its sessions given the line read that far (one stopped seven lines
-short), so runs that never saw the change landed as far apart as any pair here. No judge, either way, named a lit
-side missing or a light where none belongs: their reasons were the staging and the room. The kit does without the
+Fable 5.2 judges. The line did not pass. Opus was preferred with it on both cases; Codex split both and Fable its
+press, 2-1, which settles nothing; Fable's library went 3-0 without it, having read the line. Haiku was preferred
+without it on both by every judge, though neither of its sessions given the line read that far (one stopped seven
+lines short), so runs that never saw the change landed as far apart as any pair here. The judges' reasons were
+mostly the staging and the room; where one named the light (Opus's library without the line: squirrels "pasted over
+the sofa rather than lit by the lamp", a page's glow reading as a light on a belly), both arms had passed the lamp
+to both squirrels. The kit does without the
 line: all twelve Fable, Opus and Codex sessions lit their characters with `sources` in both arms, the six without
 the line included (Haiku in one of four). Haiku reached look.md's closing checks in one session of four, which bears
 on any check kept there.
