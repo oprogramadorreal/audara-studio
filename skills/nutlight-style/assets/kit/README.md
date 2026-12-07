@@ -71,7 +71,12 @@ export default class Desk extends Scene {
   0.54 to 1.5 three-quarter, as reference 02; 2 full front).
 - `POSE`: `stand sit sitType point tap cheer shrug lookUp hold startled`; `walk(phase)`, `walkTo(…)`,
   `hop(p, t, t0)`, `typing(p, t, k)`.
-- `alive(p, t, seed)`: breathing, blinks, tail sway, ear twitches. Always: nothing on screen is frozen.
+- `alive(p, t, seed)`: breathing, blinks, the tail's sway with its plume a beat behind its root, ear twitches and,
+  where the pose doesn't direct the eyes (no `lookX` or `lookY` in its expression), a glance now and then
+  (`glance(t, seed)`). Always: nothing on screen is frozen.
+- The tail flexes: a pose's `tailBend` (rad) turns the plume further than the root along a soft arc. `alive`,
+  `walk`, `hop` and `poseKeys` set it (the tail trails a step, a jump and a change of pose, and settles after
+  them); add to it for a gust or a flick. 0 gives the tail that turns only about its root, as before 0.20.0.
 - `withPose(p, {...})`, `mixPose(a, b, k)`, `poseKeys(t, [[t, pose], …], blend)`: a pose change starts and ends at
   rest; `headTurn()` passes the head through its 60° in-between; a paw moves into and out of a reach along the way,
   the arm turning and bending as an arm does. Two targets can flip an arm mid-blend, since a blend has to cut its
@@ -79,7 +84,7 @@ export default class Desk extends Scene {
   head on the far side (from the front). Neither is a place a paw goes. In `poseKeys` a change arrives part by part
   (`ACT`): the gaze first, then the head, the body, and the paws on the key's time, nothing starting before the
   previous key's time; the lean gives a little against the move, and the lean and the head's tilt settle just past
-  it; the tail and the ears trail the body and swing past it before settling. The turn, the reaches, the lift, the
+  it; the tail and the ears trail the body and swing past it before settling, the plume after the root. The turn, the reaches, the lift, the
   eyes and the mouth stay monotone. `poseKeys(t, keys, blend, { plain: true })` moves every part together, as before
   0.19.0.
 - `express(p, name, k)`, `exprKeys(t, [[t, name], …])`, `EXPR`: `neutral smile delighted surprised worried focused
@@ -93,13 +98,19 @@ export default class Desk extends Scene {
 ## Props and structures (`props.ts`, `structures.ts`)
 
 Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live draws run every frame on the Stage.
-- Nature: `paintBushes`, `paintPines`, `paintLeaf`, `paintPottedPlant`, `paintSmallPlant`, `paintCloudBank`,
-  `paintWipeTree` (a foreground tree that can carry a wipe), `drawMoonR3`.
+- Nature: `paintBushes`, `paintPines`, `paintLeaf`, `paintPottedPlant`, `paintSmallPlant`, `paintCloudBank` (a
+  bank standing behind a horizon), `paintCloud` (a cloud afloat: a lit crown, a flat base thinning into the air),
+  `paintMeadow` (a strip of long grass with small flowers), `paintWipeTree` (a foreground tree that can carry a
+  wipe), `drawMoonR3`, `drawGlints` (strokes of light coming and going on water or a polished floor).
+- Anything that grows or hangs can stir: `st.sprite(art, x, y, { bend: sway(t, 0.05, 3.7, seed), bendFrom: 0.74 })`
+  flexes the art from its anchor (or from `bendFrom`, the rim of a pot) instead of turning it as a board. Give
+  neighbours different periods and seeds.
 - Technology: `codePage` + `drawCode` (illuminated code that types), `paintMonitor`, `paintKeyboard`,
   `paintRouter`, `drawTube` and `drawPacket` (glowing conduits and their data), `pathThrough`.
 - Light: `drawShaft(st, R, x, y, pool, { color, k, shaft, tint })`, a shaft from (x, y) onto a pool that turns the
   surface toward the light's colour, its hue against the room (`shaft: 0`: the pool alone).
 - Interiors: `paintDeskLamp`, `paintPendant`, `drawLampLight` (bulb, cone, pool), `drawMotes`, `paintMug`,
+  `drawSteam` (wisps over a cup),
   `paintChairBack`, `paintHighChair`, `paintLowChair` (a seated worker whose action reads), `paintArmchair`,
   `drawWindowGlow`.
 - Structures: `paintCylinder`, `paintBalcony`, `paintArches`, `paintArchWall`, `paintSpire`, `hazeOf`;
@@ -132,7 +143,7 @@ Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live d
 ## The Stage (`stage.ts`, `stage-gl.ts`, `art.ts`, `color.ts`)
 
 `st.cam = cam(…)` · `begin(out)` · `sky` · `sprite(art, x, y, { depth, scale, sx, sy, rot, anchor, tint, gain, rim,
-rimColor, add, blur, flat, crop, screen, clip, sources, sourceRim })` · `disc` · `rect` · `capsule` · `ring` · `tri` · `glow` ·
+rimColor, add, blur, flat, crop, bend, bendFrom, screen, clip, sources, sourceRim })` · `disc` · `rect` · `capsule` · `ring` · `tri` · `glow` ·
 `sparkle` · `beam` · `puffs` · `contact` · `line(pts, w, col, { feather, add, dash, closed })` (points may carry `d`,
 their own depth) · `poly` · `planet` · `project` · `unproject` · `withClip` · `withMagnify` · `flush` · `end()` (the
 rig's post). Depth: 1 the subject, above 1 farther (parallax, haze), below 1 the foreground. `bake(w, h, paint,
