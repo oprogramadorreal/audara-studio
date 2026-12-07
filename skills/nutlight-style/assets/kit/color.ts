@@ -2,8 +2,8 @@
 // A palette becomes a Look: the same colours as hex (Canvas2D) and linear (GL), the key light as a screen direction,
 // the post. Looks mix (mixLook) for a light that changes inside a scene and across a hand-over.
 import { ACTS, THREAD, type ActKey, type ActTokens, type MaterialKey } from './palette';
-import type { PostParams } from '../engine/post';
-import { clamp, lerp } from '../engine/util';
+import { DEFAULT_POST, type PostParams } from '../engine/post';
+import { clamp, lerp, smoothstep, smootherstep } from '../engine/util';
 
 export type RGB = [number, number, number];
 /** A colour as the kit takes it: '#rrggbb' (sRGB) or a linear triplet (may exceed 1 to glow). */
@@ -70,6 +70,8 @@ export interface Look {
   skyTop: RGB; skyBottom: RGB; horizon: RGB; ground: RGB; keyc: RGB; fill: RGB; rim: RGB; shadow: RGB; haze: RGB;
   ink: RGB; paper: RGB; accents: RGB[];
   mat: Record<MaterialKey, RGB>;
+  /** the air's colour high in the frame (airOf), where the look sets its own: a hall, whose air is lit all the way up */
+  hazeTop?: RGB;
   /** 0 day … 1 night (from the sky's top): painters dim what isn't a light source by it */
   night: number;
   /** unit vector on screen pointing TOWARD the key light (y down) */
@@ -131,7 +133,10 @@ export function mixLook(a: Look, b: Look, k: number): Look {
   const post: Partial<PostParams> = {};
   for (const key of new Set([...Object.keys(a.post), ...Object.keys(b.post)]) as Set<keyof PostParams>) {
     const x = a.post[key], y = b.post[key];
-    if (typeof x === 'number' && typeof y === 'number') (post as Record<string, number>)[key] = lerp(x, y, k);
+    // (a value only one of them sets mixes from what the other one's frames get, the project's default: a rig's own tone
+    // shoulder or bloom eases in and out with the light instead of holding and then stepping)
+    const d = DEFAULT_POST[key], x1 = x ?? d, y1 = y ?? d;
+    if (typeof x1 === 'number' && typeof y1 === 'number') (post as Record<string, number>)[key] = lerp(x1, y1, k);
     else (post as Record<string, unknown>)[key] = k < 0.5 ? x ?? y : y ?? x;
   }
   const accents = a.accents.map((c, i) => m(c, b.accents[i] ?? c));
@@ -142,6 +147,7 @@ export function mixLook(a: Look, b: Look, k: number): Look {
     skyTop: m(a.skyTop, b.skyTop), skyBottom: m(a.skyBottom, b.skyBottom), horizon: m(a.horizon, b.horizon), ground: m(a.ground, b.ground),
     keyc: m(a.keyc, b.keyc), fill: m(a.fill, b.fill), rim: m(a.rim, b.rim), shadow: m(a.shadow, b.shadow), haze: m(a.haze, b.haze),
     ink: m(a.ink, b.ink), paper: m(a.paper, b.paper), accents, mat, night: lerp(a.night, b.night, k),
+    ...(a.hazeTop || b.hazeTop ? { hazeTop: m(airTop(a), airTop(b)) } : {}),
     L, L3: [L[0] * r, L[1] * r, z], rimK: lerp(a.rimK, b.rimK, k), hazeK: lerp(a.hazeK, b.hazeK, k), post,
     hex: {} as Look['hex'],
   };
@@ -199,3 +205,62 @@ export const lit = (l: Look, c: Col, k = 0.25) => mixh(c, l.keyc, k);
 export const shade = (l: Look, c: Col, k = 0.4) => mixh(c, l.shadow, k);
 /** A colour pushed into the act's haze (far things): k 0 none … 1 all haze. */
 export const hazed = (l: Look, c: Col, k: number) => mixh(c, l.haze, k);
+
+// ---- air: what distance does to a colour ---------------------------------------------------------------------
+// The Stage's haze (a draw's `haze`, or its depth's) follows the references (05's towers, 03's far hall, 07's ranges
+// of hills, 08's twilight skyline). By day and through the golden hour it is one pale colour everything far sinks
+// into, lights included. Once the sun is gone (airNight) distance lifts a far thing's DARKS toward the air and leaves
+// its LIGHTS nearly as they were, and the air has the colour of the sky behind the thing at its own height, so a far
+// form sits in the sky (its faces at or under the sky's value there) with its windows still lit, instead of turning
+// into a pale slab laid on it.
+/** How much of the haze a light keeps off in a dark air (0 none: it fades like everything else … 1 all: untouched by
+ * distance). */
+export const AIR_KEEPS = 0.85;
+/** How far the farthest things' air leans from the sky's tone at their height to the low, luminous haze (0..1): a row
+ * of far forms steps back toward the horizon's glow one behind the other, the last ones about the sky's own value. */
+export const AIR_FAR = 0.45;
+/** How dark the air is: 0 by day and through the golden hour (the sun lights the air all the way up: the haze is the
+ * one pale colour, a line with depth, and takes the lights with the walls), 1 from dusk on (the air is as dark as the
+ * sky and lit only low down, by the horizon's glow). From the look's `night`, between 0.7 and 0.9. */
+export const airNight = (l: Look) => smootherstep(0.7, 0.9, l.night);
+/** The air's colour (linear) at height v of the frame (0 its top … 1 its bottom), between the eye and a thing hazed by
+ * `h` (0..1). Low down it is the look's haze, where far things meet the horizon's glow. High
+ * up, in a dark air (airNight) it is the sky's top colour (so under a sky drawn with the look's colours a far form
+ * sinks into the sky behind it), in a sunlit one it stays the haze, pale all the way up; a look's own `hazeTop`
+ * replaces that. Eased down the frame as the sky's gradient is. The horizon's glow is far away: the first planes
+ * behind the action (a hedge, a row of pines: 0.05 of haze or less) have only the top colour in front of them,
+ * whatever their height, and stay dark shapes; the low haze comes in from there to 0.3 of haze, and the more haze a
+ * thing takes past 0.4, the more of the low haze is in its air at any height (AIR_FAR at most, by 0.9). */
+export function airOf(l: Look, v: number, h: number): RGB {
+  const s = clamp(v), k0 = s * s * (3 - 2 * s), t = airTop(l), z = l.haze;
+  const k = k0 * smoothstep(0.05, 0.3, h) + (1 - k0) * AIR_FAR * smoothstep(0.4, 0.9, h);
+  return [lerp(t[0], z[0], k), lerp(t[1], z[1], k), lerp(t[2], z[2], k)];
+}
+/** The air's colour at the top of the frame: the look's own `hazeTop`, or its haze in a sunlit air, its sky's top in a
+ * dark one. */
+export function airTop(l: Look): RGB {
+  const n = airNight(l), h = l.haze, sk = l.skyTop;
+  return l.hazeTop ?? [lerp(h[0], sk[0], n), lerp(h[1], sk[1], n), lerp(h[2], sk[2], n)];
+}
+/** How much of a light a colour is in that air (0 a surface: it fades into the air … 1 a light: it shines through it):
+ * bright (its strongest channel from `from`, a light by `from` + 0.5) and standing well over the air in some channel.
+ * `c` linear, with its gain. What the Stage draws from a colour (a mark, a line, a polygon) is a light when its gain
+ * takes it over 1 (`from` 1: a slot, an LED, a lit window, a conduit's core; a pale wall or a pale line is a
+ * surface); in baked art, which cannot go over 1, what is bright is a light (`from` 0.2: a far tower's windows),
+ * unless its draw says it is matte (a character, a paper wall). */
+export function lightIn(c: RGB, air: RGB, from = 1): number {
+  const e = Math.max((c[0] - air[0]) / (air[0] + 0.05), (c[1] - air[1]) / (air[1] + 0.05), (c[2] - air[2]) / (air[2] + 0.05));
+  const t = clamp((e - 0.25) / 1.25), b = clamp((Math.max(c[0], c[1], c[2]) - from) / 0.5);
+  return t * t * (3 - 2 * t) * b * b * (3 - 2 * b);
+}
+/** A colour (linear, with its gain) seen through h (0..1) of air of colour `air` (airOf): mixed toward the air; in a
+ * dark air (`night`: airNight) a light (lightIn, with its `from`) by only a part of h (AIR_KEEPS). `add` 0..1 says the
+ * colour is light added to what is behind it (a glow): in a dark air the air only thins it (the air's own colour is
+ * already in what it is added to). In a sunlit air everything takes the air's colour, and a mark drawn with a `gain`
+ * takes it with that gain (a far slot by day is as bright as a near one, washed pale; a faint glow's share of the air
+ * is as faint as the glow). The Stage's sprite shader does the same per pixel. */
+export function hazeMix(c: RGB, air: RGB, h: number, from = 1, add = 0, night = 1, gain = 1): RGB {
+  const ad = clamp(add), k = h * (1 - AIR_KEEPS * night * lightIn(c, air, from));
+  const a = k * (1 - ad * night) * lerp(gain, 1, night * (1 - ad));
+  return [c[0] * (1 - k) + air[0] * a, c[1] * (1 - k) + air[1] * a, c[2] * (1 - k) + air[2] * a];
+}

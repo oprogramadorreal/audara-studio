@@ -2,7 +2,50 @@
 // function of time: no state, no dt. Times come from the words (ctx.words), durations are craft.
 import { W, H } from '../engine/gl';
 import { VIDEO } from '../video';
-import { clamp, ease, frameTime, lerp, noise1, polylineLengths, pointAtLength, smootherstep, smoothKeys, springStep, TAU, type V2 } from '../engine/util';
+import { clamp, ease, frameTime, hash, lerp, polylineLengths, pointAtLength, smootherstep, smoothKeys, TAU, type V2 } from '../engine/util';
+
+// ------------------------------------------------------------------------------------------------------------
+// The kit's own curves (the squirrel's pose code reads them too)
+// ------------------------------------------------------------------------------------------------------------
+/**
+ * Progress 0..1 of a move that LEADS or acts, at u (0..1 of its time): fast out and slow in. It starts from rest, is
+ * quickest about a third of the way through its time, has done four fifths of the way by half time and takes the
+ * rest of it to arrive, at rest. (A move that answers or accompanies another is the even ease: glide, smootherstep.)
+ * `bias` 1 is that even ease; more front-loads it further.
+ */
+export const lead = (u: number, bias = 1.6) => smootherstep(0, 1, 1 - Math.pow(1 - clamp(u), bias));
+/**
+ * A damped spring's answer to a step at t = 0, 0 → 1, released AT REST: no speed on its first instant, so what it
+ * drives starts without a jolt. Its first swing passes 1 by e^(−πζ/√(1−ζ²)) (16 % at damping 0.5, 9 % at 0.6), the
+ * second is that share of the first: from about 0.5 up it reads as one soft rebound.
+ */
+export function springRest(t: number, freq = 2, damping = 0.5): number {
+  if (t <= 0) return 0;
+  const z = clamp(damping, 0.02, 0.98), w = TAU * freq, wd = w * Math.sqrt(1 - z * z);
+  return 1 - Math.exp(-z * w * t) * (Math.cos(wd * t) + ((z * w) / wd) * Math.sin(wd * t));
+}
+/** that spring's speed (per second) */
+const springRestV = (t: number, freq: number, damping: number) => {
+  if (t <= 0) return 0;
+  const z = clamp(damping, 0.02, 0.98), w = TAU * freq, wd = w * Math.sqrt(1 - z * z);
+  return ((w * w) / wd) * Math.exp(-z * w * t) * Math.sin(wd * t);
+};
+/** one layer of gradient noise: 0 on every whole x, sloping through it either way, so it never pauses there */
+const grad1 = (x: number, seed: number) => {
+  const i = Math.floor(x), f = x - i, u = f * f * f * (f * (f * 6 - 15) + 10);
+  return lerp((hash(i, seed) * 2 - 1) * f, (hash(i + 1, seed) * 2 - 1) * (f - 1), u);
+};
+/**
+ * A slow wander, about −1..1, for drift that must never stall on a schedule: two layers of gradient noise at
+ * unrelated rates (value noise comes to rest on every whole x; this passes through at a slope). About one swing
+ * each way per unit of x.
+ */
+export const drift1 = (x: number, seed = 0) => softLimit(2.4 * grad1(x + 7.31 * hash(seed, 41), seed) + 1.2 * grad1(x * 1.937 + 3.7, seed + 17), 1, 0.6);
+/** A limit without a corner: x as it is up to `knee` of the limit m, then bending to approach m and never pass it. */
+export function softLimit(x: number, m: number, knee = 0.5) {
+  const a = Math.abs(x), k = m * knee;
+  return a <= k || m <= k ? clamp(x, -m, m) : Math.sign(x) * (k + (m - k) * (1 - Math.exp(-(a - k) / (m - k))));
+}
 
 // ------------------------------------------------------------------------------------------------------------
 // Arrivals and secondary motion
@@ -13,8 +56,11 @@ export const glide = (t: number, a: number, b: number) => smootherstep(a, b, t);
 export interface Pop { s: number; sx: number; sy: number; a: number; v: number }
 /**
  * A "pop" arrival caused by something the viewer hears or sees (a word, a hit): scale 0 → 1 with an overshoot
- * (a damped spring), stretched along y while it rises fast and squashed as it overshoots (volume kept), alpha
- * up in the first 30 % of `dur`. Before t0: s = 0. Use sx, sy as the sprite's scale; `v` is the spring's speed.
+ * (a damped spring released at rest: no size on its first instant, a quarter of it three frames in, `over` past 1 at
+ * 40 % of `dur`, one swing back), stretched along y while it rises fast and squashed as it overshoots (volume kept),
+ * alpha eased up over the first 30 % of `dur`. Before t0: s = 0. Use sx, sy as the sprite's scale; `v` is the
+ * spring's speed. `over` (0.12: it passes its size once, by 12%) and `squash` (0.18) say how lively it is; a calm pop,
+ * for a thing that arrives without a show, is `{ over: 0.06, squash: 0.05 }`.
  */
 export function pop(t: number, t0: number, o: { dur?: number; over?: number; squash?: number } = {}): Pop {
   const dur = o.dur ?? 0.55, u = t - t0;
@@ -22,57 +68,83 @@ export function pop(t: number, t0: number, o: { dur?: number; over?: number; squ
   // damping from the overshoot asked for; the first peak at 40 % of dur
   const lo = Math.log(clamp(o.over ?? 0.12, 0.005, 0.6)), damping = -lo / Math.sqrt(Math.PI * Math.PI + lo * lo);
   const freq = Math.PI / (0.4 * dur * Math.sqrt(1 - damping * damping)) / TAU;
-  const s = springStep(u, freq, damping), h = 1 / 240;
-  const v = (springStep(u + h, freq, damping) - springStep(Math.max(0, u - h), freq, damping)) / (2 * h) * dur;
-  const st = clamp(v * (o.squash ?? 0.18) * 0.35, -0.3, 0.3);
-  return { s, sx: s * (1 - st * 0.5), sy: s * (1 + st), a: clamp(u / (dur * 0.3)), v };
+  const s = springRest(u, freq, damping), v = springRestV(u, freq, damping) * dur;
+  // (the stretch has a soft limit, 0.3: a fast pop comes up to it without a flat top)
+  const st = softLimit(v * (o.squash ?? 0.18) * 0.35, 0.3, 0.6);
+  return { s, sx: s * (1 - st * 0.5), sy: s * (1 + st), a: smootherstep(0, dur * 0.3, u), v };
 }
-/** A damped spring from a to b, released at t0 (overshoots; zero before t0). */
-export const spring = (t: number, t0: number, a = 0, b = 1, freq = 2, damping = 0.4) => lerp(a, b, springStep(t - t0, freq, damping));
+/** A damped spring from a to b, released at t0 at rest (it starts without a jolt, overshoots and settles; a before
+ * t0). At the default `damping` it passes b by a quarter and comes back under it once, by 6%; more damping is calmer
+ * (0.65: one soft swing of 7%). */
+export const spring = (t: number, t0: number, a = 0, b = 1, freq = 2, damping = 0.4) => lerp(a, b, springRest(t - t0, freq, damping));
+/** the default spacing of stagger: the gaps shorten gently toward the last (the last about half the first), never
+ * bunching the final entrances into one */
+const gatherEase = (x: number) => 0.5 * x + 0.5 * ease.outQuad(x);
 /** Start time of item i of n when their entrances spread over `span` seconds from t0 (eased spacing). */
-export function stagger(i: number, n: number, t0: number, span: number, e: (x: number) => number = ease.outQuad) {
+export function stagger(i: number, n: number, t0: number, span: number, e: (x: number) => number = gatherEase) {
   return t0 + span * (n > 1 ? e(i / (n - 1)) : 0);
 }
-/** A gentle float (px): a sine with a little seeded noise, for things that hover or breathe. */
+/** A gentle float (px, within ±amp): two swells of unrelated periods and a seeded wander, for things that hover or
+ * breathe; it never repeats exactly and never rests on a schedule. `period` is the main swell's. */
 export function bob(t: number, amp = 6, period = 3.2, seed = 0) {
-  return amp * (0.82 * Math.sin((TAU * t) / period + seed * 2.39) + 0.18 * noise1(t / period * 1.7, seed + 11));
+  const a = (TAU * t) / period + seed * 2.39;
+  return amp * (0.62 * Math.sin(a) + 0.2 * Math.sin(a * 0.618 + seed * 4.1 + 2.1) + 0.15 * drift1((t / period) * 1.7, seed + 11));
 }
-/** A slow sway (radians), out of phase with bob for the same seed. */
+/** A slow sway (radians, within ±amp), layered like bob and out of step with it for the same seed. */
 export function sway(t: number, amp = 0.03, period = 4.1, seed = 0) {
-  return amp * (0.8 * Math.sin((TAU * t) / period + seed * 1.71 + 1.3) + 0.2 * noise1(t / period * 1.3, seed + 23));
+  const a = (TAU * t) / period + seed * 1.71 + 1.3;
+  return amp * (0.6 * Math.sin(a) + 0.22 * Math.sin(a * 0.618 + seed * 2.9 + 0.7) + 0.15 * drift1((t / period) * 1.3, seed + 23));
 }
 /** A touch's clock: the envelopes of one contact at t0 (a paw on a key, a tap on glass, a press of a button). */
 export interface Strike {
-  /** the look before it, 0..1: the actor taking aim, over the `aim` s before contact and gone before it (the squirrel's
-   * `aimed(pose, aim)` narrows its eyes by it) */
+  /** the look before it, 0..1: the actor taking aim, from `aim` s before contact, held into the paw's travel and let
+   * go through it, gone as the paw lands (the squirrel's `aimed(pose, aim)` narrows its eyes by it) */
   aim: number;
-  /** the paw's travel, 0 away … 1 on the target: in over `travel` s, resting `rest` s, then lifting slowly over `lift` s */
+  /** the paw's travel, 0 away … 1 on the target: in over `travel` s, still coming at about its mean speed when the contact stops it (1 on
+   * its frame); it gives a hair as the push eases, rests `rest` s, then lifts over `lift` s, slowly at first */
   press: number;
   /** the light the touch makes, 0..1: none before the contact, full on its frame (the first at or after t0), half gone
    * every `half` s (a Source's k, a glow's gain) */
   light: number;
   /** the afterglow of what was touched, 0..1: full at t0 like the light, settling to `stay` and holding there */
   glow: number;
+  /** how far what was touched is pressed in, 0..1 (a key, a button, a drawer front: sink it by this times its depth,
+   * 2-3 px for a key, and move the paw's target with it): none before the contact, in over the 0.13 s after it, held
+   * while the paw rests, and back out four frames behind the lifting paw, slowly at first; it never bounces */
+  sink: number;
 }
 /**
- * One contact at t0, as one clock: the actor aims, the paw travels in and lands on t0, the light the touch makes is full
- * on that frame and fades, the paw rests and lifts slowly (a release, not a recoil), and what was touched keeps an
- * afterglow. Times are the craft's starting points, tuned on the clip.
+ * One contact at t0, as one clock: the actor aims, the paw travels in while the aim is still on its face and lands on
+ * t0 with speed (the thing stops it: a contact, not a parking), the light the touch makes is full on that frame and
+ * fades, the paw gives a hair, rests and lifts late and softly (a release, not a recoil), and what was touched goes in
+ * under it, comes back behind it and keeps an afterglow. Times are the craft's starting points, tuned on the clip.
  */
 export function strike(t: number, t0: number, o: { travel?: number; rest?: number; lift?: number; half?: number; stay?: number; aim?: number } = {}): Strike {
   const travel = Math.max(0, o.travel ?? 0.4), rest = Math.max(0, o.rest ?? 0.25), lift = Math.max(0, o.lift ?? 0.5);
-  const half = Math.max(0, o.half ?? 0.3), stay = clamp(o.stay ?? 0.3), lead = Math.max(0, o.aim ?? 0.7);
+  const half = Math.max(0, o.half ?? 0.3), stay = clamp(o.stay ?? 0.3), aimLead = Math.max(0, o.aim ?? 0.7);
   // the contact lands on one output frame, the first at or after t0, for every motion-blur sample of that frame
   // (frameTime is a frame's own time): the approach ends on it, the paw rests from it, the light and the afterglow are
   // full all through it and decay from there, so it shows at any frame rate however the frames fall
   const fps = VIDEO.fps, f0 = Math.ceil(t0 * fps - 1e-6) / fps, uf = frameTime(t) - f0, ul = Math.max(0, t - f0);
   const on = uf > -1e-9, first = on && uf < 1e-9;
-  // the aim fits in its lead: up over its first 0.15 s (or 3/8 of a shorter lead), down by 0.3 s before contact
-  const span = Math.min(0.4, lead), aim = span <= 0 ? 0 : smootherstep(-lead, -lead + 0.375 * span, t - f0) * (1 - smootherstep(-lead + 0.625 * span, -lead + span, t - f0));
-  const press = !on ? (travel > 0 ? smootherstep(f0 - travel, f0, t) : 0) : first || ul <= rest ? 1 : lift > 0 ? 1 - smootherstep(rest, rest + lift, ul) : 0;
+  // the aim: up over its first 0.15 s (or 3/8 of a shorter lead), still full as the paw sets off, let go through most
+  // of the travel (or its last 0.12 s when the travel is shorter) and gone on the contact
+  const up = Math.min(0.15, 0.375 * aimLead), down = Math.min(aimLead - up, Math.max(0.12, 0.8 * travel));
+  const aim = aimLead <= 0 || on ? 0 : smootherstep(-aimLead, -aimLead + up, t - f0) * (down > 1e-6 ? 1 - smootherstep(-down, 0, t - f0) : 1);
+  // the approach starts from rest, is quickest two thirds of the way and has only begun to slow when the thing stops
+  // it: on the frame before contact the paw is still coming at about its mean speed (an even ease cut short at 72%)
+  const ua = travel > 0 ? clamp((t - (f0 - travel)) / travel) : 0, approach = smootherstep(0, 1, 0.72 * ua) / smootherstep(0, 1, 0.72);
+  // on the thing: two frames hard on it, then the push eases (it gives STRIKE_GIVE of the way back and stays there:
+  // weight resting, not parked), and the lift starts slowly, is quickest about two thirds through and ends at rest
+  const give = STRIKE_GIVE * smootherstep(2 / fps, 2 / fps + Math.min(0.16, 0.6 * rest), ul);
+  const press = !on ? approach : first ? 1 : (1 - give) * (ul <= rest ? 1 : lift > 0 ? lead(1 - (ul - rest) / lift, 1.5) : 0);
   const flash = !on ? 0 : first ? 1 : half > 0 ? Math.pow(0.5, ul / half) : 0;
-  return { aim, press, light: flash, glow: on ? stay + (1 - stay) * flash : 0 };
+  // what was touched goes in after the paw has met it (0.13 s, fast at first) and comes back behind the lifting paw
+  const sink = !on ? 0 : (1 - Math.pow(1 - clamp(ul / 0.13), 2.5)) * (lift > 0 ? lead(1 - (ul - rest - 4 / fps) / lift, 1.7) : ul <= rest ? 1 : 0);
+  return { aim, press, light: flash, glow: on ? stay + (1 - stay) * flash : 0, sink };
 }
+/** how much of its travel a pressing paw gives back once it is on the thing (strike) */
+const STRIKE_GIVE = 0.045;
 /** Follow-through: the value of `f` a little earlier (a lag of `lag` s), for parts that trail the body. */
 export const trail = (f: (t: number) => number, t: number, lag = 0.08) => f(t - lag);
 /** Projectile motion from p0 with velocity v0 (px/s), gravity g (px/s², +y down), from t0; holds p0 before. */
@@ -80,9 +152,10 @@ export function ballistic(t: number, t0: number, p0: V2, v0: V2, g = 1800): V2 {
   const u = Math.max(0, t - t0);
   return { x: p0.x + v0.x * u, y: p0.y + v0.y * u + 0.5 * g * u * u };
 }
-/** A smooth camera shake (px) that fades in/out with `env` (0..1): noise, not a per-frame jitter. */
+/** A smooth camera shake (px, about ±amp; scale `amp` by your own envelope to fade it in and out): noise, not a
+ * per-frame jitter, the two axes at rates a little apart so they never pause together. */
 export function shake(t: number, amp: number, freq = 9, seed = 0): [number, number] {
-  return [amp * noise1(t * freq, seed + 1), amp * noise1(t * freq, seed + 7)];
+  return [amp * drift1(t * freq, seed + 1), amp * drift1(t * freq * 1.13 + 31.7, seed + 7)];
 }
 
 // ------------------------------------------------------------------------------------------------------------

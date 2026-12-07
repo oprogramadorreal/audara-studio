@@ -78,7 +78,7 @@ export default class Desk extends Scene {
   `walk`, `hop` and `poseKeys` set it (the tail trails a step, a jump and a change of pose, and settles after
   them); add to it for a gust or a flick. 0 gives the tail that turns only about its root, as before 0.20.0.
 - `withPose(p, {...})`, `mixPose(a, b, k)`, `poseKeys(t, [[t, pose], …], blend)`: a pose change starts and ends at
-  rest; `headTurn()` passes the head through its 60° in-between; a paw moves into and out of a reach along the way,
+  rest; `headTurn()` passes the head through its 62° in-between; a paw moves into and out of a reach along the way,
   the arm turning and bending as an arm does. Two targets can flip an arm mid-blend, since a blend has to cut its
   angles somewhere: one inside the body (behind and below the shoulder, in profile or from behind) and one over the
   head on the far side (from the front). Neither is a place a paw goes. In `poseKeys` a change arrives part by part

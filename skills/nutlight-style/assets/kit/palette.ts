@@ -147,7 +147,8 @@ export interface SettingPalette {
   stripAmber: string; stripCyan: string;
   // the road and the open country: the asphalt and its
   // sheen, the lane paint, a kerb's face and top; fields of wheat and meadow (lit, in shade); hills near and far; water
-  // and its glint; the sun's disc (its pale core, its deep lower edge) and its glow
+  // and its glint; the sun's disc (its pale core, its deep lower edge) and its glow (no painter reads the sun's three
+  // by itself: a scene passes them, `drawSun(st, x, y, r, { color: R.c.sun })`, or its disc takes the rig's key)
   asphalt: string; asphaltLit: string; lane: string; kerb: string; kerbTop: string;
   field: string; fieldLit: string; fieldShade: string; meadow: string; meadowLit: string;
   hill: string; hillLit: string; hillFar: string; water: string; waterLit: string;
@@ -158,18 +159,23 @@ export interface SettingPalette {
 }
 
 /** Night: the style's constant (references 03, 05, 08 — the same world more LUMINOUS: the
- * mid values saturated cobalt and indigo instead of murky navy, far layers sinking into a bright azure haze, a cream
- * moon; near-black kept for the foreground silhouettes: leafNear, leafTeal, rackGroove, structDeep, roofEdge, chair).
- * Its VALUE STRUCTURE (the grade): the atmosphere (sky*, haze, cloud*, towerFar, towerHaze, hubBg) stays
- * mid-value cobalt; the structure (tower*, rack, struct*, module*, metal, deck, conduit, screen, device) sits a step
- * deeper, saturated navy and indigo, so near things read dark against the haze and the lights (slot*, conduitGlow,
- * core, holo, code1: saturated cyan, never washed toward white) pop off them. */
+ * mid values saturated cobalt and indigo instead of murky navy, a cream moon; near-black kept for the foreground
+ * silhouettes: leafNear, leafTeal, rackGroove, structDeep, roofEdge, chair).
+ * Its VALUE STRUCTURE (the grade): the atmosphere (sky*, haze, cloud*) stays mid-value cobalt, brightest at the
+ * horizon; far forms sink into the sky's own tone at their height and never go lighter than it (towerFar, towerHaze:
+ * the colour a far tower's faces are painted toward sits at the sky's value beside it, so the tower is a volume with
+ * its lights on, not a pale slab); the structure (tower*, rack, struct*, module*, metal, deck, conduit, screen,
+ * device) sits a step deeper, saturated navy and indigo; foliage in the middle ground is a dark shape against the air
+ * behind it (leafMid, leafFar, leafMoon), and the foreground's leaves a silhouette whose lit side is barely over its
+ * darks (leafTeal, leafTealLit); the plants beside the action keep their green (plant, plantLit); so near
+ * things read dark against the haze and the lights (slot*, conduitGlow, core, holo, code1: saturated cyan, never
+ * washed toward white) pop off them. */
 export const NIGHT: SettingPalette = {
   space: '#05164A', skyTop: '#072C7A', skyMid: '#1046A0', skyLow: '#2268C4', haze: '#2466C0', cloud: '#164696', cloudLit: '#2E76D4',
   moon: '#F6E4C4', moonGlow: '#6E9EE0', starWarm: '#FFE2A8', starCool: '#BFE6FF',
-  leafNear: '#010814', leafMid: '#061830', leafFar: '#1C4474', leafLit: '#4E5A2A', leafMoon: '#1E4C7E', ground: '#030A1C', path: '#173464',
-  leafTeal: '#03171F', leafTealLit: '#1C5262', leafWarm: '#6E5828',
-  tower: '#081A46', towerSide: '#040E2E', towerEdge: '#3A80D8', towerFar: '#1E56A6', towerHaze: '#2C70CC', rack: '#0C2858', rackGroove: '#010820',
+  leafNear: '#010814', leafMid: '#05142A', leafFar: '#081C3C', leafLit: '#4E5A2A', leafMoon: '#102E54', ground: '#030A1C', path: '#173464',
+  leafTeal: '#02121A', leafTealLit: '#061820', leafWarm: '#6E5828',
+  tower: '#081A46', towerSide: '#040E2E', towerEdge: '#3A80D8', towerFar: '#154692', towerHaze: '#0E3A8C', rack: '#0C2858', rackGroove: '#010820',
   slot: '#30DCFF', slotDim: '#1AA0E0', led: '#FFC23A', fan: '#061634', conduit: '#0C326A', conduitGlow: '#38E2FF', packet: '#FFB73A',
   motif: '#FFE3A0', windowWarm: '#FFB45A',
   deck: '#0F3270', deckLit: '#2E7AD2', ledOff: '#3A2814', slotOff: '#0C2E5C',
@@ -196,6 +202,17 @@ export const NIGHT: SettingPalette = {
   charRim: '#9EE6FF',
 };
 
+/** The computing hall (reference 03): the night's colours indoors, where there is no dark sky. The hall's
+ * background wall and the colour its far layers are painted toward are luminous cobalt (hubBg, towerHaze: the far hall
+ * of the reference holds a value of 0.19 to 0.34, against which the near racks are the dark shapes), and the racks and
+ * the screens' surrounds turn about ten degrees toward teal at the value they had (rack, fan, slotOff, bezel), the one
+ * place the references put teal on machinery. Everything else is the night's. */
+export const HUB: SettingPalette = {
+  ...NIGHT,
+  hubBg: '#0C3C80', towerHaze: '#0F4988',
+  rack: '#0A2A47', fan: '#051729', slotOff: '#0A304B', bezel: '#081522',
+};
+
 /** Morning: warm daylight, coral and amber, a pale teal sky. */
 export const MORNING: SettingPalette = {
   ...NIGHT,
@@ -220,7 +237,7 @@ export const DUSK: SettingPalette = {
   skyTop: '#142E86', skyMid: '#3A5CB8', skyLow: '#E8949A', haze: '#5C7CCC', cloud: '#4A64B6', cloudLit: '#F4B0A0',
   moon: '#FFE6CC', moonGlow: '#E8A8B4',
   leafNear: '#0A0A24', leafMid: '#182452', leafFar: '#2E4480', leafMoon: '#3E5492', leafTeal: '#121838', leafTealLit: '#3A5090', leafWarm: '#C08468',
-  tower: '#1A347E', towerSide: '#0E1A4C', towerEdge: '#5E86DA', towerFar: '#3654A8', towerHaze: '#5878C8',
+  tower: '#1A347E', towerSide: '#0E1A4C', towerEdge: '#5E86DA', towerFar: '#3654A8', towerHaze: '#4460B4',
   rack: '#1C3882', rackGroove: '#060A28', fan: '#0E1846', slotOff: '#1C3670', deck: '#22428E', deckLit: '#4A74CC', conduit: '#1E4690',
   charRim: '#C4C0FF',
 };
@@ -276,7 +293,7 @@ export const AFTERGLOW: SettingPalette = {
   moon: '#FFE6C8', moonGlow: '#C88AA0',
   leafNear: '#0E0A1E', leafMid: '#2A2250', leafFar: '#4A3A74', leafLit: '#C87A6A', leafMoon: '#6A4A7A', ground: '#181232', path: '#5A4268',
   leafTeal: '#18162E', leafTealLit: '#6A4A7A', leafWarm: '#E08A6A',
-  tower: '#262456', towerSide: '#1A1844', towerEdge: '#9078A8', towerFar: '#3A3672', towerHaze: '#64549A', rack: '#322E66', rackGroove: '#0C0A20',
+  tower: '#262456', towerSide: '#1A1844', towerEdge: '#9078A8', towerFar: '#3A3672', towerHaze: '#4E4488', rack: '#322E66', rackGroove: '#0C0A20',
   asphalt: '#221A38', asphaltLit: '#6A4A6A', lane: '#C8A8B0', kerb: '#2E2244', kerbTop: '#8A6A86',
   field: '#62405A', fieldLit: '#A06672', fieldShade: '#2E1C38', meadow: '#44405A', meadowLit: '#706078',
   hill: '#4A3268', hillLit: '#925E80', hillFar: '#7A5490', water: '#5A4480', waterLit: '#FFB890',
@@ -340,6 +357,9 @@ export interface Light {
   palette: SettingPalette;
   key: string; fill: string; rim: string; shadow: string;
   angle: number; elevation: number; rimK: number; hazeK: number;
+  /** the air's colour high in the frame, where it is not the night sky's top or the day's haze (color.ts's airOf): a
+   * hall's lit air */
+  air?: string;
   /** 0 day … 1 night (the Look's `night`, which dims what isn't a light and raises a character's back light): set by
    * hand since lifted the night skies (from the sky's value it would read the luminous night as dusk) */
   night?: number;
@@ -348,15 +368,21 @@ export interface Light {
 /** Night post (the references glows bloom softly and wide around every source; matte things, paper and type
  * included, stay under the threshold and crisp; a lighter vignette, as the references' frames keep their corners lit).
  * The grade: the threshold sits at 1.2, so only the lights (their gains over 1) bloom, strongly, and the frame-wide veil
- * a lower threshold laid over everything (it greyed the navy and lifted the darks) is gone. */
-const POST_NIGHT: Partial<PostParams> = { bloom: 1.0, bloomThreshold: 1.2, bloomRadius: 0.8, bloomKnee: 0.3, grain: 0.016, vignette: 0.26, ca: 0.35, halation: 0 };
+ * a lower threshold laid over everything (it greyed the navy and lifted the darks) is gone. The tone shoulder applies
+ * at seven tenths: a night frame's only large bright surfaces are the squirrels, and the whole shoulder took the
+ * cream's red from 252 to 241 and the fur's value from 98 to 92 (peach toward straw, orange toward ochre); less of it
+ * than this and a bright moon's disc clips (at seven tenths the cream's red is 244 and the moon's seas still show; at
+ * three tenths 248 and the seas all but gone). The daylight rigs keep the whole shoulder (their walls and skies need
+ * it) and say so; a mix of two looks moves it smoothly either way (color.ts's mixLook). */
+const POST_NIGHT: Partial<PostParams> = { bloom: 1.0, bloomThreshold: 1.2, bloomRadius: 0.8, bloomKnee: 0.3, grain: 0.016, vignette: 0.26, ca: 0.35, halation: 0, shoulder: 0.7 };
 export const LIGHTS = {
   /** the cabin at night (reference 05): the pendant lamp is the key, warm from above; the moon rims the outside */
   cabin: { palette: NIGHT, key: '#FFC870', fill: '#2E5290', rim: '#FFD08A', shadow: '#1A0C14', angle: -100, elevation: 0.5, rimK: 0.5, hazeK: 0.17, night: 0.97, post: POST_NIGHT },
   /** the server city at night: moonlight from the upper right, cyan rims */
   city: { palette: NIGHT, key: '#A8D8FF', fill: '#1E4C8E', rim: '#86E0FF', shadow: '#03102A', angle: -60, elevation: 0.45, rimK: 0.45, hazeK: 0.17, night: 0.97, post: POST_NIGHT },
-  /** the hub (reference 03): cool screens and the core light everything; warm desk lamps */
-  hub: { palette: NIGHT, key: '#86E8FF', fill: '#1E4C8E', rim: '#90EAFF', shadow: '#03102A', angle: -70, elevation: 0.5, rimK: 0.55, hazeK: 0.16, night: 0.97, post: { ...POST_NIGHT, bloom: 1.05 } },
+  /** the hub (reference 03): cool screens and the core light everything; warm desk lamps; its air is lit all the way
+   * up (a hall has no dark sky for far things to sink into) */
+  hub: { palette: HUB, key: '#86E8FF', fill: '#1E4C8E', rim: '#90EAFF', shadow: '#03102A', angle: -70, elevation: 0.5, rimK: 0.55, hazeK: 0.16, air: '#0F4988', night: 0.97, post: { ...POST_NIGHT, bloom: 1.05 } },
   /** an office at night: a warm lamp-lit interior on a dark street */
   office: { palette: NIGHT, key: '#FFC066', fill: '#28508A', rim: '#FFD490', shadow: '#160C12', angle: -110, elevation: 0.5, rimK: 0.5, hazeK: 0.17, night: 0.97, post: POST_NIGHT },
   /** space (the references): a far sun from the left, cool rims, deep black-navy */
@@ -364,7 +390,7 @@ export const LIGHTS = {
   /** the Moon base control room (the references): navy panels, amber strips, the Earth's cool light through the window */
   moonbase: { palette: NIGHT, key: '#BFE6FF', fill: '#1E3460', rim: '#9FD8FF', shadow: '#040A1C', angle: -40, elevation: 0.5, rimK: 0.55, hazeK: 0.25, night: 0.97, post: POST_NIGHT },
   /** a room in the morning: warm daylight from the window on the right */
-  morning: { palette: MORNING, key: '#FFF0D0', fill: '#A8C8E0', rim: '#FFF6E0', shadow: '#5A3A3A', angle: -30, elevation: 0.55, rimK: 0.55, hazeK: 0.22, night: 0, post: { bloom: 0.34, bloomThreshold: 1.02, bloomRadius: 0.66, grain: 0.014, vignette: 0.16, ca: 0.3 } },
+  morning: { palette: MORNING, key: '#FFF0D0', fill: '#A8C8E0', rim: '#FFF6E0', shadow: '#5A3A3A', angle: -30, elevation: 0.55, rimK: 0.55, hazeK: 0.22, night: 0, post: { bloom: 0.34, bloomThreshold: 1.02, bloomRadius: 0.66, grain: 0.014, vignette: 0.16, ca: 0.3, shoulder: 1 } },
   /** dusk (reference 08's evening): a warm low sun from the left, cobalt to periwinkle sky, peach clouds, violet shadows */
   dusk: { palette: DUSK, key: '#FFB880', fill: '#4460AC', rim: '#FFC89A', shadow: '#0A0E2C', angle: -160, elevation: 0.35, rimK: 0.6, hazeK: 0.4, night: 0.89, post: { ...POST_NIGHT, vignette: 0.28 } },
   /** a city at sunset, kept dark: the low sun in the west (left), warm and grazing; a smoky violet fill;
@@ -374,13 +400,13 @@ export const LIGHTS = {
    * grazing (long shadows to the left), gold rims on everything, violet shadows; the time-lapse mixes cabin → dusk →
    * golden (reference 07: the golden rim tracing ears, cheeks and tails on the sun's side
    * stronger and warmer; the frame's corners a step darker) */
-  golden: { palette: GOLDEN, key: '#FFC070', fill: '#8A5AA0', rim: '#FFC25A', shadow: '#3A1A40', angle: -10, elevation: 0.18, rimK: 1.25, hazeK: 0.32, night: 0.66, post: { bloom: 0.64, bloomThreshold: 0.98, bloomRadius: 0.8, bloomKnee: 0.32, grain: 0.016, vignette: 0.22, ca: 0.35, halation: 0 } },
+  golden: { palette: GOLDEN, key: '#FFC070', fill: '#8A5AA0', rim: '#FFC25A', shadow: '#3A1A40', angle: -10, elevation: 0.18, rimK: 1.25, hazeK: 0.32, night: 0.66, post: { bloom: 0.64, bloomThreshold: 0.98, bloomRadius: 0.8, bloomKnee: 0.32, grain: 0.016, vignette: 0.22, ca: 0.35, halation: 0, shoulder: 1 } },
   /** the afterglow: the sun under the horizon, its glow still low and warm, violet fill, the first stars */
   afterglow: { palette: AFTERGLOW, key: '#FF9E78', fill: '#423E88', rim: '#FFB48E', shadow: '#100C28', angle: -12, elevation: 0.08, rimK: 0.65, hazeK: 0.3, night: 0.88, post: { ...POST_NIGHT, bloom: 0.6, bloomThreshold: 1.0, bloomKnee: 0.28, bloomRadius: 0.8, vignette: 0.28 } },
   /** a golden hall (reference 06's golden laboratory): warm light from the ceiling and the spotlights, a little
    * to the right; ivory rims; a bright frame, so the bloom starts above the honey walls and only the lamps, the gold
    * and the network bloom; a light vignette (pass 2: honey rather than cream, the graphite warmed toward 06's bronze) */
-  prize: { palette: PRIZE, key: '#FFE0A6', fill: '#D8A070', rim: '#FFF0CC', shadow: '#5E3420', angle: -72, elevation: 0.55, rimK: 0.5, hazeK: 0.14, night: 0.1, post: { bloom: 0.62, bloomThreshold: 1.0, bloomRadius: 0.8, bloomKnee: 0.3, grain: 0.014, vignette: 0.3, ca: 0.3, halation: 0 } },
+  prize: { palette: PRIZE, key: '#FFE0A6', fill: '#D8A070', rim: '#FFF0CC', shadow: '#5E3420', angle: -72, elevation: 0.55, rimK: 0.5, hazeK: 0.14, night: 0.1, post: { bloom: 0.62, bloomThreshold: 1.0, bloomRadius: 0.8, bloomKnee: 0.3, grain: 0.014, vignette: 0.3, ca: 0.3, halation: 0, shoulder: 1 } },
   /** the vaulted archive: ivory clerestory light from high up on the left is the key (the
    * squirrels lit warm), a plum fill, ivory rims; the hub's post exactly, so what is shown on screens keeps every
    * pixel's colour through a move from the hub */
@@ -396,10 +422,12 @@ export type LightKey = keyof typeof LIGHTS;
  *                 closed mouth's thin line);  blush  the cheeks' soft rosy oval (a smile, delight: reference 07, 08)
  *   ear, earFold  the inner ear: a DARKER warm rust / rosy brown (reference 01, 02, 07, 08 coral
  *                 inner ear is retired), its darker fold
- *   tailOuter, tailAmber, tailOrange, tailCore  the tail's NESTED BANDS from the curl's outside in (reference 01, 02:
- *                 light gold, amber, orange, the darker burnt core at the spiral's centre; the coral fur's in coral and peach,
- *                 the tan cast's a deeper caramel); tailStrand its fine light strands; tailBand (older callers) the
- *                 tail's lighter band
+ *   tailAmber, tailOrange, tailCore, tailDeep  the tail's NESTED FLAT BANDS, light to dark (reference 01, 02, 08): the
+ *                 light band of its outer and top contour, the tail's own colour, the dark band that runs up the trunk
+ *                 into the curl, and the deepest: the side against the body and the hollow inside the hook (a palette
+ *                 written without tailDeep gets a step under its tailCore). The pale crest over them is the fur's
+ *                 rim tone, which tailStrand lightens (squirrel.ts, furTones). tailOuter and tailBand (older
+ *                 callers): the tail's art reads neither
  *   the eyes (FUR_EYES, the same dark brown eyes on every squirrel: reference 01, 02, 08): eye the iris's dark heart,
  *                 iris its dark brown, irisRing the lighter brown lower ring, sclera / scleraShade the white (a step
  *                 greyer under the upper lid), lid the thick dark upper lid line (and the lash, the brows), glint the
@@ -407,17 +435,17 @@ export type LightKey = keyof typeof LIGHTS;
 export interface FurPalette {
   base: string; light: string; shade: string; deep: string; cream: string; creamShade: string; inner: string; tailBand: string; eye: string; nose: string;
   ear: string; earFold: string; blush: string; mouthIn: string;
-  tailOuter: string; tailAmber: string; tailOrange: string; tailCore: string; tailStrand: string;
+  tailOuter: string; tailAmber: string; tailOrange: string; tailCore: string; tailStrand: string; tailDeep?: string;
   iris: string; irisRing: string; sclera: string; scleraShade: string; lid: string; glint: string;
 }
 const FUR_EYES = { eye: '#1C0A06', iris: '#3E1A0C', irisRing: '#9A4C22', sclera: '#FFF8EF', scleraShade: '#E6CCBA', lid: '#2B0F08', glint: '#FFFDF4' } as const;
 export const FUR = {
-  amber: { ...FUR_EYES, base: '#F28C24', light: '#FFB43E', shade: '#D8681C', deep: '#A84A18', cream: '#FCDAA2', creamShade: '#EAB078', inner: '#F59078', tailBand: '#FFA63A', nose: '#3E1A10', ear: '#B0532C', earFold: '#7E3318', blush: '#F99A70', mouthIn: '#5C2014', tailOuter: '#FFC24C', tailAmber: '#FA9630', tailOrange: '#E6691E', tailCore: '#A03D18', tailStrand: '#FFD77C' },
-  coral: { ...FUR_EYES, base: '#EA5E3E', light: '#FF8A5E', shade: '#C94530', deep: '#93302A', cream: '#FCD6BA', creamShade: '#EEAA8A', inner: '#F58A86', tailBand: '#FF8064', nose: '#3E1412', ear: '#9A3428', earFold: '#6C2020', blush: '#FF9A84', mouthIn: '#5A1616', tailOuter: '#FF7E56', tailAmber: '#EC6040', tailOrange: '#C63E33', tailCore: '#882228', tailStrand: '#FFA884' },
-  tan: { ...FUR_EYES, base: '#D59258', light: '#F3BC7E', shade: '#B97846', deep: '#84502C', cream: '#FCE7D2', creamShade: '#E6C4A2', inner: '#EE9682', tailBand: '#DCA068', nose: '#2C1610', ear: '#A44A2C', earFold: '#702E1A', blush: '#F2B49C', mouthIn: '#4E1C12', tailOuter: '#E8AE76', tailAmber: '#B06836', tailOrange: '#8E4C26', tailCore: '#582913', tailStrand: '#F2C496' },
-  chestnut: { ...FUR_EYES, base: '#8E5236', light: '#AE6E4A', shade: '#723E28', deep: '#4E2A1C', cream: '#EAD0B0', creamShade: '#CCA888', inner: '#E08A7E', tailBand: '#A2664A', nose: '#24120C', ear: '#7C3A26', earFold: '#52241A', blush: '#E2A08C', mouthIn: '#401610', tailOuter: '#B87C56', tailAmber: '#925538', tailOrange: '#784229', tailCore: '#4C2416', tailStrand: '#C8926A' },
-  grey: { ...FUR_EYES, base: '#8C94A6', light: '#B0B8C8', shade: '#6C7488', deep: '#4A5064', cream: '#EEF0F4', creamShade: '#C8CCD8', inner: '#E8A0AA', tailBand: '#A8B0C2', nose: '#2A2230', ear: '#9A6E7C', earFold: '#6A4C5A', blush: '#E8AAB6', mouthIn: '#3A2230', tailOuter: '#BEC6D4', tailAmber: '#9AA2B4', tailOrange: '#7E8698', tailCore: '#525870', tailStrand: '#D6DCE6' },
-  golden: { ...FUR_EYES, base: '#E8A848', light: '#FFCA70', shade: '#C88830', deep: '#985E20', cream: '#FFF0CC', creamShade: '#EED0A0', inner: '#F5947E', tailBand: '#F8BC5C', nose: '#3A2414', ear: '#B4642E', earFold: '#82441E', blush: '#F8A47E', mouthIn: '#54240F', tailOuter: '#FFD67C', tailAmber: '#F2B24E', tailOrange: '#D88E2C', tailCore: '#985A1C', tailStrand: '#FFE4A0' },
+  amber: { ...FUR_EYES, base: '#F28C24', light: '#FFB43E', shade: '#D8681C', deep: '#A84A18', cream: '#FBD194', creamShade: '#EAA971', inner: '#F59078', tailBand: '#FFA63A', nose: '#3E1A10', ear: '#B0532C', earFold: '#7E3318', blush: '#F99A70', mouthIn: '#5C2014', tailOuter: '#FFC24C', tailAmber: '#FA9630', tailOrange: '#E6691E', tailCore: '#A03D18', tailStrand: '#FFD77C', tailDeep: '#8A2A14' },
+  coral: { ...FUR_EYES, base: '#EA5E3E', light: '#FF8A5E', shade: '#C94530', deep: '#93302A', cream: '#FBCDAC', creamShade: '#EEA383', inner: '#F58A86', tailBand: '#FF8064', nose: '#3E1412', ear: '#9A3428', earFold: '#6C2020', blush: '#FF9A84', mouthIn: '#5A1616', tailOuter: '#FF7E56', tailAmber: '#EC6040', tailOrange: '#C63E33', tailCore: '#A42E2E', tailStrand: '#FFA884', tailDeep: '#882226' },
+  tan: { ...FUR_EYES, base: '#D59258', light: '#F3BC7E', shade: '#B97846', deep: '#84502C', cream: '#FBDEC4', creamShade: '#E6BD9B', inner: '#EE9682', tailBand: '#DCA068', nose: '#2C1610', ear: '#A44A2C', earFold: '#702E1A', blush: '#F2B49C', mouthIn: '#4E1C12', tailOuter: '#E8AE76', tailAmber: '#CC8850', tailOrange: '#AE6636', tailCore: '#84421F', tailStrand: '#F2C496', tailDeep: '#622C16' },
+  chestnut: { ...FUR_EYES, base: '#8E5236', light: '#AE6E4A', shade: '#723E28', deep: '#4E2A1C', cream: '#E9C7A2', creamShade: '#CCA181', inner: '#E08A7E', tailBand: '#A2664A', nose: '#24120C', ear: '#7C3A26', earFold: '#52241A', blush: '#E2A08C', mouthIn: '#401610', tailOuter: '#B87C56', tailAmber: '#925538', tailOrange: '#784229', tailCore: '#5C2E1D', tailStrand: '#C8926A', tailDeep: '#4A2414' },
+  grey: { ...FUR_EYES, base: '#8C94A6', light: '#B0B8C8', shade: '#6C7488', deep: '#4A5064', cream: '#EDE7E6', creamShade: '#C8C5D1', inner: '#E8A0AA', tailBand: '#A8B0C2', nose: '#2A2230', ear: '#9A6E7C', earFold: '#6A4C5A', blush: '#E8AAB6', mouthIn: '#3A2230', tailOuter: '#BEC6D4', tailAmber: '#9AA2B4', tailOrange: '#7E8698', tailCore: '#5E657D', tailStrand: '#D6DCE6', tailDeep: '#444A62' },
+  golden: { ...FUR_EYES, base: '#E8A848', light: '#FFCA70', shade: '#C88830', deep: '#985E20', cream: '#FEE7BE', creamShade: '#EEC999', inner: '#F5947E', tailBand: '#F8BC5C', nose: '#3A2414', ear: '#B4642E', earFold: '#82441E', blush: '#F8A47E', mouthIn: '#54240F', tailOuter: '#FFD67C', tailAmber: '#F2B24E', tailOrange: '#D88E2C', tailCore: '#AE6C20', tailStrand: '#FFE4A0', tailDeep: '#864A12' },
 } as const satisfies Record<string, FurPalette>;
 /** The cast's gear (sRGB hex). */
 export const GEAR = {
