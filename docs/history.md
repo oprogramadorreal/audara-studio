@@ -2340,3 +2340,47 @@ sentence in motion.md naming `poseKeys`' lead (it would be a gated line of its o
 keeps the grid: every 5x5 block within one code value (the output's dither), none further; its light survives in a
 palette that has its hue, which one extracted from an unlit draw may lack, as the README says. **Not run:** the live
 preview's frame time with sources on; the director's blind picks of the gate's pairs.
+
+## Soft things bend: a tail that trails, leaves that stir, clouds afloat (0.20.0, 2026-12-06)
+
+The director asked to improve the drawing and the animation of everything the Nutlight kit draws (settings,
+objects, characters), keeping a look that is already in use on the channel: the squirrels and settings nearer the
+eight reference images, the motion as fluid as the Kurzgesagt video 0.19.0 studied.
+
+**What the renders showed.** Beside the references, at twice the size, the squirrels' faces and bodies held up;
+the tail's bands read airbrushed where references 02 and 07 have crisp ones. In motion every part was a rigid card:
+the tail turned about its root as a board, plants and trees could not move at all, and `alive` never moved the
+eyes, though motion.md says it does. The video's settings are never still (wind, drifting things, soft parts
+trailing); a kit scene had stars, packets and a cursor. And a scene that wanted a cloud in the open sky had only
+`paintCloudBank`, whose flat foot is made to stand behind a horizon.
+
+**What changed** (the kit only; its README names each part):
+- `Stage.sprite`'s `bend` and `bendFrom` (stage.ts, stage-gl.ts): the art follows a circular arc from its anchor,
+  its length kept, in the vertex shader; the sprite quad is 16 strips. The shader was at 16 attributes, so the bend's
+  curvature and pivot ride in the fourth components of `iRim` and `iRimC`.
+- The squirrel (squirrel.ts): a pose's `tailBend`; `alive` lets the plume answer the root's sway 0.45 s later,
+  `walk` and `hop` trail it (the hop rings a little after landing, the ears with it), `poseKeys` runs a change of
+  pose up the tail (`ACT.flex`, `flexLag`, `flexMax`). `glance()` and its use in `alive`, only where the pose's
+  expression sets no `lookX` or `lookY`. The blur inside the tail's bands went from 6 and 3.5 rig units to 3.4 and
+  2.3, so each band reads as a shape.
+- Props (props.ts): `paintCloud`, `paintMeadow`, `drawSteam`, `drawGlints`.
+
+**Decided on renders** (a 5-second test scene written once and drawn with main's kit and the branch's: two
+squirrels at a desk on a terrace at night, one walking in, both hopping; and the cast sheet at twice the size):
+- The idle flex is kept small (the plume turns about 0.07 rad more than its root at most), after the references'
+  "one coherent rounded form"; larger values were not tried.
+- A cloud bank used as a floating cloud shows its flat foot and its straight sides, so the test keeps banks behind
+  the trees on both kits and the new cloud in the sky.
+- The crisper tail bands, on the cast sheet at twice the size beside main's: the spiral reads as nested shapes,
+  as in references 02 and 07.
+
+**Checked.** A scene of sprites alone drawn without the new options (turned, mirrored, cropped, clipped, lit by a
+source, under a turned camera) comes out the same on both kits to within 3 code values in 0.2% of the pixels, plus
+three pixels on a cropped sprite's edge: the strips change which triangle rounds a pixel. The project's `bun run
+check` passes with the kit in place.
+
+**Left out:** a mirror pass for polished floors; a squash that keeps the body's volume; flexing ears; any change
+to the squirrels' faces, bodies or furs, or to the painters of the objects (monitor, lamp, chairs, machines), which
+gain motion only. **Not run:** the taste gate (no skill text changed) and the task evals; the 16-bit sheet on the
+new kit; `render.ts verify` and the live preview's frame time; the director's look at the crisper tail, which
+two numbers in `paintTail` undo.

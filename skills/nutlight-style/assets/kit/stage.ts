@@ -46,6 +46,14 @@ export interface SpriteOpts extends DrawOpts {
   flat?: number;
   /** a part of the art, 0..1 of its padded region [u0, v0, u1, v1] */
   crop?: readonly [number, number, number, number];
+  /** a soft bend (rad): the art's far end turned this much, the way `rot` would turn it, but gradually along its
+   * height from the anchor (a circular arc: its length kept), so a plant, a tail, a flag on a pole or a hanging cord
+   * flexes instead of turning stiffly. It bends up from an anchor in the art's lower half, down from one in its upper
+   * half; what lies on the anchor's other side stays as it is. A function of t like everything else:
+   * `bend: sway(t, 0.05, 3.7, seed)`. */
+  bend?: number;
+  /** where the bend starts, 0..1 of the art's height (default the anchor's y): the rim of a pot, a trunk's first fork */
+  bendFrom?: number;
   /** lights in the scene that reach this draw (a lit key, a screen, a lamp; Source): the two that reach it most each
    * turn the surface close round them to their colour and paint a rim on the edge facing them, fading out over their
    * reach, in the draw's own composite (its coverage, haze and clip stay the draw's). A flat fill or a pure light (add)
@@ -402,7 +410,7 @@ export class Stage implements ArtOwner {
     const [px, py, s] = this.proj(x + lcx * cr - lcy * sr, y + lcx * sr + lcy * cr, d, o.screen);
     const hx = (a.w / 2 + a.pad) * sx * s, hy = (a.h / 2 + a.pad) * sy * s;
     const tr = rot + (o.screen ? 0 : this.cam.rot), c2 = Math.cos(tr), s2 = Math.sin(tr);
-    const R = Math.abs(hx) + Math.abs(hy);
+    const bend = o.bend ?? 0, R = (Math.abs(hx) + Math.abs(hy)) * (1 + Math.min(1.5, Math.abs(bend)));
     if (px + R < -2 || px - R > W + 2 || py + R < -2 || py - R > H + 2) return; // off screen
     if (this.culledByClip(px, py, R, o)) return;
     let u0 = a.u0, v0 = a.v0, u1 = a.u1, v1 = a.v1;
@@ -431,14 +439,21 @@ export class Stage implements ArtOwner {
       D[i + 18] = (lx * rw) / (2 * Math.abs(qx)) * (u1 - u0);
       D[i + 19] = (ly * rw) / (2 * Math.abs(qy)) * (v1 - v0);
       const rc = lin(o.rimColor ?? this.look.rim);
-      D[i + 20] = rc[0] * rimK; D[i + 21] = rc[1] * rimK; D[i + 22] = rc[2] * rimK;
-    } else { D[i + 18] = 0; D[i + 19] = 0; D[i + 20] = 0; D[i + 21] = 0; D[i + 22] = 0; }
+      D[i + 22] = rc[0] * rimK; D[i + 23] = rc[1] * rimK; D[i + 24] = rc[2] * rimK;
+    } else { D[i + 18] = 0; D[i + 19] = 0; D[i + 22] = 0; D[i + 23] = 0; D[i + 24] = 0; }
+    // the bend: its curvature (the turn over the art's length from the pivot to its far end, in screen px; mirrored with
+    // the art, so it turns the way `rot` does) and its pivot on this quad (−1..1 on both axes: the anchor, or `bendFrom`)
+    if (bend !== 0 && qx !== 0 && qy !== 0) {
+      const pqx = ((axn - 0.5) * a.w) / (a.w / 2 + a.pad), pqy = (((o.bendFrom ?? ayn) - 0.5) * a.h) / (a.h / 2 + a.pad);
+      D[i + 20] = (bend / (Math.abs(hy) * (1 + Math.abs(pqy)))) * Math.sign(sx * sy);
+      D[i + 21] = (pqx * hx - ox) / qx; D[i + 25] = (pqy * hy - oy) / qy;
+    } else { D[i + 20] = 0; D[i + 21] = 0; D[i + 25] = 0; }
     const cl = this.clipOf(o);
-    D[i + 23] = cl[0]; D[i + 24] = cl[1]; D[i + 25] = cl[2]; D[i + 26] = cl[3];
-    for (let j = 27; j < 51; j++) D[i + j] = 0;
+    D[i + 26] = cl[0]; D[i + 27] = cl[1]; D[i + 28] = cl[2]; D[i + 29] = cl[3];
+    for (let j = 30; j < 54; j++) D[i + j] = 0;
     if (o.sources && o.sources.length) this.lightOf(D, i, a, o, cx, cy, qx, qy, c2, s2, sx, sy, u1 - u0, v1 - v0);
   }
-  /** A sprite's light from the scene's sources (D[i + 27..50]), lit in the sprite's own composite (stage-gl.ts): the two
+  /** A sprite's light from the scene's sources (D[i + 30..53]), lit in the sprite's own composite (stage-gl.ts): the two
    * sources that show most on this art, each evaluated at every pixel (two lamps at either end of a panel light both
    * ends; two that reach a part equally both show, so nothing changes hands in a frame). Per light: its colour, its
    * reach and how much of it the surface turns in, and its rim's tap toward it (fading out as the source comes inside
@@ -473,7 +488,7 @@ export class Stage implements ArtOwner {
     all.sort((p, q) => q.w - p.w || p.n - q.n);
     const two = all.slice(0, 2).sort((p, q) => p.n - q.n);
     two.forEach((t, slot) => {
-      const { S, x: bx, y: by, r: br, rk } = t, j = i + 27 + 12 * slot;
+      const { S, x: bx, y: by, r: br, rk } = t, j = i + 30 + 12 * slot;
       const k = S.k ?? 1, L = lin(S.color), lm = Math.max(1e-3, L[0], L[1], L[2]);
       if (k <= 0.002) return;
       const dx = bx - cx, dy = by - cy, m = Math.hypot(dx, dy);

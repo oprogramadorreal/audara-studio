@@ -493,6 +493,21 @@ the user's own library. They wanted it repeatable without a session reading the 
   blurred still foreground already gives the depth); a wedge of light as a transition (it needs a blackout, and
   `worldUnder` carries five kinds); purple-and-teal worlds (each setting keeps its rig); a check in look.md that a
   light reaches the character beside it, which did not pass the taste gate (history.md, 0.19.0).
+- **Soft things bend.** Asked for richer drawing and more fluid animation in everything the style draws, nearer
+  its references (history.md, 0.20.0), the kit's stiffness came down to one thing: every sprite was a rigid card,
+  so a tail, a plant or a tree could only turn about a point. `Stage.sprite` takes `bend`, an arc from the art's
+  anchor worked out in the vertex shader (the quad cut into strips; its three numbers ride in spare components of
+  two attributes, the shader being at WebGL2's sixteen), and the kit's own motion uses it: the squirrel's tail
+  trails its root in `alive`, `walk`, `hop` and `poseKeys` (a pose's `tailBend`), by little enough that it still
+  moves as one rounded form. `alive` glances now and then where a pose doesn't direct the eyes, which motion.md
+  already said it did. For settings the kit gains what the references show and scenes had to improvise: a cloud
+  afloat, a strip of meadow, steam, glints on water. The tail's bands are painted crisper, nearer references 02
+  and 07. No skill text changed: motion.md already asks for shifts of gaze, stirring leaves and shimmering water,
+  and the kit's README names the new parts. Turned down: cutting a sprite into turned strips on the CPU (seams,
+  and many times the sprites); a mirror pass for polished floors (every draw of a character twice, through a
+  flipped projection; a pool and glints give a floor its life); a squash that widens the body as it shortens (the
+  head, the shoulders and the arms hang from its height alone); glances over a gaze the scene directs; repainting
+  the squirrels' faces or bodies, which are the channel's characters.
 - **16-bit is a version you name, not another skill.** A 10-second test showed the kit drew every scene
   unchanged, and all that was 16-bit was one module that turns what the Stage draws into pixel art layer by
   layer (`pixel.ts`), plus the craft of staging for it (`references/16-bit.md`) (history.md, 0.16.0). The
