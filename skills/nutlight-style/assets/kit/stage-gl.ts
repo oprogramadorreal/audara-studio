@@ -54,12 +54,17 @@ abstract class InstBatch {
   mat: THREE.RawShaderMaterial;
   protected scene = new THREE.Scene();
   protected cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  constructor(public stride: number, public capacity: number, attrs: [string, number][], vert: string, frag: string, uniforms: Record<string, THREE.IUniform>) {
+  /** `rows`: the quad cut into this many strips along its height (1: the plain quad), for a batch whose vertex shader
+   * bends it */
+  constructor(public stride: number, public capacity: number, attrs: [string, number][], vert: string, frag: string, uniforms: Record<string, THREE.IUniform>, rows = 1) {
     this.data = new Float32Array(stride * capacity);
     this.buf = new THREE.InstancedInterleavedBuffer(this.data, stride, 1);
     this.buf.setUsage(THREE.DynamicDrawUsage);
-    this.geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
-    this.geo.setIndex([0, 1, 2, 0, 2, 3]);
+    const pos: number[] = [], idx: number[] = [];
+    for (let r = 0; r <= rows; r++) { const y = -1 + (2 * r) / rows; pos.push(-1, y, 0, 1, y, 0); }
+    for (let r = 0; r < rows; r++) { const a = 2 * r; idx.push(a, a + 1, a + 3, a, a + 3, a + 2); }
+    this.geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+    this.geo.setIndex(idx);
     let off = 0;
     for (const [name, size] of attrs) { this.geo.setAttribute(name, new THREE.InterleavedBufferAttribute(this.buf, size, off)); off += size; }
     if (off !== stride) throw new Error(`stage-gl.ts: stride ${stride} != attributes ${off}`);
@@ -91,17 +96,23 @@ abstract class InstBatch {
 // Sprites
 // ------------------------------------------------------------------------------------------------------------
 // iC centre (screen px) · iAx, iAy half-extent axes (screen px) · iUV crop (u0 v0 u1 v1) · iCol tint×gain, alpha ·
-// iFx haze, add, mip bias, flat · iRim rim tap offset (uv) · iRimC rim colour×strength · iClip circle clip ·
+// iFx haze, add, mip bias, flat · iRim rim tap offset (uv), then the bend: its curvature (rad per screen px, 0 none)
+// and its pivot's x on the quad (−1..1) · iRimC rim colour×strength, then the pivot's y · iClip circle clip ·
 // up to two lights in the scene on this art (Stage's sources; a light is off when its iLitC.a is 0): iLit its centre
 // (screen px), reach (screen px), the share of the reach the surface turns to its colour in · iLitC its colour
 // (brightest channel 1), strength · iLitR its rim's tap offset (uv), the rim's strength, how far the surface turns to
 // its colour; iMit, iMitC, iMitR the second light the same way
 // (16 vertex attributes, WebGL2's guaranteed minimum, and 14 of its 15 varying vectors: no room for another per-sprite
-// input without packing these)
-export const SPRITE_STRIDE = 2 + 2 + 2 + 4 + 4 + 4 + 2 + 3 + 4 + 12 + 12;
+// input without packing these; the bend rides in iRim's and iRimC's spare components, and only the vertex stage reads it)
+// The bend (Stage.sprite's `bend`): the quad is cut into SPRITE_ROWS strips along its height, and from the pivot toward
+// the far end (up from a pivot in the lower half, down from one in the upper half) the art follows a circular arc: its
+// spine keeps its length and each row turns with it, so a tail, a plant or a hanging thing flexes instead of rotating
+// stiffly about its root. The part on the pivot's other side stays as it is.
+export const SPRITE_STRIDE = 2 + 2 + 2 + 4 + 4 + 4 + 4 + 4 + 4 + 12 + 12;
+export const SPRITE_ROWS = 16;
 const SPRITE_VERT = /* glsl */ `
 in vec3 position;
-in vec2 iC; in vec2 iAx; in vec2 iAy; in vec4 iUV; in vec4 iCol; in vec4 iFx; in vec2 iRim; in vec3 iRimC; in vec4 iClip;
+in vec2 iC; in vec2 iAx; in vec2 iAy; in vec4 iUV; in vec4 iCol; in vec4 iFx; in vec4 iRim; in vec4 iRimC; in vec4 iClip;
 in vec4 iLit; in vec4 iLitC; in vec4 iLitR; in vec4 iMit; in vec4 iMitC; in vec4 iMitR;
 uniform vec2 invRes;
 out vec2 vUV; out vec2 vPx; out vec4 vCol; out vec4 vFx; out vec2 vRim; out vec3 vRimC; out vec4 vClip; out vec4 vBox;
@@ -109,10 +120,24 @@ out vec4 vLit; out vec4 vLitC; out vec4 vLitR; out vec4 vMit; out vec4 vMitC; ou
 void main() {
   vec2 q = position.xy;
   vec2 p = iC + iAx * q.x + iAy * q.y;
+  float kap = iRim.z;
+  if (kap != 0.0) {
+    vec2 pv = vec2(iRim.w, iRimC.w);
+    float sg = pv.y >= 0.0 ? -1.0 : 1.0, yq = (q.y - pv.y) * sg;
+    if (yq > 0.0) {
+      float hx = length(iAx), hy = length(iAy);
+      vec2 ux = iAx / max(hx, 1e-6), uy = iAy / max(hy, 1e-6);
+      float s = yq * hy, th = kap * s, X = (q.x - pv.x) * hx;
+      // along the arc and across it (the series where the turn is too small to divide by)
+      float along = abs(th) < 1e-3 ? s * (1.0 - th * th / 6.0) : sin(th) / kap;
+      float lat = abs(th) < 1e-3 ? 0.5 * kap * s * s : (1.0 - cos(th)) / kap;
+      p = iC + iAx * pv.x + iAy * pv.y + ux * (X * cos(th) - sg * lat) + uy * (X * sin(th) + sg * along);
+    }
+  }
   vPx = p;
   vUV = mix(iUV.xy, iUV.zw, q * 0.5 + 0.5);
   vBox = vec4(min(iUV.xy, iUV.zw), max(iUV.xy, iUV.zw));
-  vCol = iCol; vFx = iFx; vRim = iRim; vRimC = iRimC; vClip = iClip;
+  vCol = iCol; vFx = iFx; vRim = iRim.xy; vRimC = iRimC.rgb; vClip = iClip;
   vLit = iLit; vLitC = iLitC; vLitR = iLitR; vMit = iMit; vMitC = iMitC; vMitR = iMitR;
   gl_Position = vec4(p.x * invRes.x * 2.0 - 1.0, 1.0 - p.y * invRes.y * 2.0, 0.0, 1.0);
 }`;
@@ -178,9 +203,10 @@ void main() {
 export class SpriteBatch extends InstBatch {
   constructor(capacity = 2048) {
     super(SPRITE_STRIDE, capacity,
-      [['iC', 2], ['iAx', 2], ['iAy', 2], ['iUV', 4], ['iCol', 4], ['iFx', 4], ['iRim', 2], ['iRimC', 3], ['iClip', 4], ['iLit', 4], ['iLitC', 4], ['iLitR', 4], ['iMit', 4], ['iMitC', 4], ['iMitR', 4]],
+      [['iC', 2], ['iAx', 2], ['iAy', 2], ['iUV', 4], ['iCol', 4], ['iFx', 4], ['iRim', 4], ['iRimC', 4], ['iClip', 4], ['iLit', 4], ['iLitC', 4], ['iLitR', 4], ['iMit', 4], ['iMitC', 4], ['iMitR', 4]],
       SPRITE_VERT, SPRITE_FRAG,
-      { tex: { value: null }, srcMode: { value: 0 }, hazeTop: { value: new THREE.Vector3() }, hazeBot: { value: new THREE.Vector3() }, invH: { value: 1 / H }, invRes: { value: new THREE.Vector2(1 / W, 1 / H) } });
+      { tex: { value: null }, srcMode: { value: 0 }, hazeTop: { value: new THREE.Vector3() }, hazeBot: { value: new THREE.Vector3() }, invH: { value: 1 / H }, invRes: { value: new THREE.Vector2(1 / W, 1 / H) } },
+      SPRITE_ROWS);
   }
   setTexture(tex: THREE.Texture, srcMode: number) { this.mat.uniforms.tex!.value = tex; this.mat.uniforms.srcMode!.value = srcMode; }
   setHaze(top: [number, number, number], bot: [number, number, number], h: number) {

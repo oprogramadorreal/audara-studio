@@ -222,6 +222,10 @@ export interface SqPose {
   stepN: number; stepF: number;
   tail: number;          // tail sway (+ toward the back)
   tailCurl: number;      // 1 normal; >1 curls tighter (a happy squirrel), <1 relaxes
+  /** the tail's flex (rad; absent: 0): its plume turned this much further than its root, the way `tail` swings it, along
+   * a soft arc, so the tail trails a move and settles after it instead of turning as a board. alive(), walk(), hop() and
+   * poseKeys() set it; a scene adds its own for a gust or a flick */
+  tailBend?: number;
   /** the arms' length (1 rest; a raised, pointing or reaching arm stretches, cartoon-style: the references' raised
    * arms are half again as long as their resting ones) */
   reachK: number;
@@ -328,6 +332,7 @@ export function mixPose(a: SqPose, b: SqPose, k: number, turnDwell = 0.6): SqPos
   }
   o.armN = lerpArm(a.armN, b.armN, k); o.armF = lerpArm(a.armF, b.armF, k);
   o.reachKF = lerp(a.reachKF ?? a.reachK, b.reachKF ?? b.reachK, k);
+  if (a.tailBend !== undefined || b.tailBend !== undefined) o.tailBend = lerp(a.tailBend ?? 0, b.tailBend ?? 0, k);
   [o.reachN, o.reachNw] = mixReach(a.reachN, b.reachN, a.reachNw, b.reachNw, k);
   [o.reachF, o.reachFw] = mixReach(a.reachF, b.reachF, a.reachFw, b.reachFw, k);
   o.turn = headTurn(k, b.turn, a.turn, turnDwell);
@@ -345,9 +350,10 @@ export const withPose = (p: SqPose, o: Partial<SqPose>): SqPose => ({ ...p, ...o
  * the reaches, the lift, the eyes and the mouth stay monotone (a reach never passes its target, a turn never flickers
  * across its swap band). Then the tail and the ears follow through: they trail the body's lean and the head's tilt
  * and swing past them before settling (a damped spring: `tail`, `ears` how much of the change; `lag` s after the body;
- * the tail never more than `max` rad, the ears never more than 0.35).
+ * the tail never more than `max` rad, the ears never more than 0.35). The tail's plume trails its root (`flex` times
+ * the root's share as a bend, `flexLag` s later, never more than `flexMax` rad), so the change runs up the tail.
  */
-export const ACT = { gaze: 0.2, head: 0.1, body: 0.04, dip: 0.04, over: 0.04, tail: 0.85, ears: 2.2, lag: 0.06, max: 0.2 } as const;
+export const ACT = { gaze: 0.2, head: 0.1, body: 0.04, dip: 0.04, over: 0.04, tail: 0.85, ears: 2.2, lag: 0.06, max: 0.2, flex: 1.7, flexLag: 0.09, flexMax: 0.32 } as const;
 const BODY_F = ['lift', 'dx', 'dy', 'sy', 'thighN', 'thighF', 'footN', 'footF', 'stepN', 'stepF', 'tail', 'tailCurl'] as const;
 const HEAD_F = ['ears', 'earTwitch', 'eye', 'mouth'] as const;
 /** a smooth bump on [0, 1], 0 with no slope at both ends */
@@ -374,7 +380,7 @@ export function poseKeys(t: number, ks: [number, SqPose][], blend = 0.45, o: { p
     }
     return p;
   }
-  let tail = 0, ears = 0;
+  let tail = 0, ears = 0, flex = 0;
   /** smootherstep over [a, b], a step at b when the window has no width */
   const ss = (a: number, b: number, x: number) => (b - a > 1e-6 ? smootherstep(a, b, x) : x >= b ? 1 : 0);
   for (let i = 1; i < ks.length; i++) {
@@ -392,6 +398,7 @@ export function poseKeys(t: number, ks: [number, SqPose][], blend = 0.45, o: { p
     const wH = bh > 1e-6 ? weighty((t - (th - bh)) / bh, 0) : kH, wB = bb > 1e-6 ? weighty((t - (tb - bb)) / bb, ACT.dip) : kB;
     const m = { ...mixPose(a, pi, kA, dwell) };
     for (const f of BODY_F) m[f] = lerp(a[f], pi[f], kB);
+    if (a.tailBend !== undefined || pi.tailBend !== undefined) m.tailBend = lerp(a.tailBend ?? 0, pi.tailBend ?? 0, kB);
     for (const f of HEAD_F) m[f] = lerp(a[f], pi[f], kH);
     m.lean = lerp(a.lean, pi.lean, wB);
     m.head = lerp(a.head, pi.head, wH);
@@ -406,11 +413,13 @@ export function poseKeys(t: number, ks: [number, SqPose][], blend = 0.45, o: { p
     const sB = springStep(t - (tb - bb / 2) - ACT.lag, 2.2, 0.38) - kB, sH = springStep(t - (th - bh / 2) - ACT.lag, 2.6, 0.38) - kH;
     // (the tail trails toward the back as the body leans forward; the ears lag back, drooping, as the head nods down)
     tail += -ACT.tail * (pi.lean - a.lean + 0.004 * (pi.dx - a.dx)) * sB;
+    // (the plume a beat behind its root, and further: the tail arrives as a soft thing, root first)
+    flex += -ACT.tail * ACT.flex * (pi.lean - a.lean + 0.004 * (pi.dx - a.dx) + 0.0025 * (pi.lift - a.lift)) * (springStep(t - (tb - bb / 2) - ACT.lag - ACT.flexLag, 1.9, 0.32) - kB);
     ears += ACT.ears * (pi.head - a.head + 0.5 * (pi.lean - a.lean)) * sH;
     p = m;
   }
-  if (tail === 0 && ears === 0) return p;
-  return { ...p, tail: p.tail + clamp(tail, -ACT.max, ACT.max), ears: p.ears + clamp(ears, -0.35, 0.35) };
+  if (tail === 0 && ears === 0 && flex === 0) return p;
+  return { ...p, tail: p.tail + clamp(tail, -ACT.max, ACT.max), tailBend: (p.tailBend ?? 0) + clamp(flex, -ACT.flexMax, ACT.flexMax), ears: p.ears + clamp(ears, -0.35, 0.35) };
 }
 
 // ------------------------------------------------------------------------------------------------------------
@@ -435,6 +444,14 @@ export function earTwitch(t: number, seed = 0): number {
   const period = 4.5, k = Math.floor(t / period), u = t - k * period - 3.2 * hash(seed, k, 9);
   return u > 0 && u < 0.32 && hash(seed, k, 10) < 0.6 ? Math.sin((Math.PI * u) / 0.32) * Math.sin(TAU * u / 0.16) : 0;
 }
+/** Small changes of gaze: now and then the eyes dart to something near, rest there a moment and come back (offsets for
+ * lookX and lookY, 0 most of the time), seeded. */
+export function glance(t: number, seed = 0): [number, number] {
+  const period = 5.3, k = Math.floor(t / period), u = t - k * period - 3.4 * hash(seed, k, 31), hold = 0.5 + 0.65 * hash(seed, k, 32);
+  if (u <= 0 || u >= hold + 0.16 || hash(seed, k, 33) < 0.2) return [0, 0];
+  const e = smootherstep(0, 0.08, u) * (1 - smootherstep(hold, hold + 0.14, u)), a = TAU * hash(seed, k, 34);
+  return [e * 0.6 * Math.cos(a), e * 0.3 * Math.sin(a)];
+}
 /** How much of the blink an expression lets through (1 all … 0 none): while its lower lids are up (lidL, and the
  * cheeks that lift them: a smile's crescents, delighted's), a blink on top reads as shut eyes, so it fades out from a
  * lower lid at 0.2 to none from 0.3 . */
@@ -442,18 +459,25 @@ function blinkRoom(e: Partial<Expr> | undefined) {
   if (!e) return 1;
   return 1 - smootherstep(0.2, 0.3, clamp((e.lidL ?? 0) + 0.35 * (e.cheek ?? 0), 0, 1));
 }
-/** A pose brought to life: breathing, blinks, tail sway, ear twitches, a slow head drift. `k` scales it all. */
+/** A pose brought to life: breathing, blinks, the tail's sway with its plume trailing the root, ear twitches, a slow
+ * head drift and, where the pose doesn't direct the eyes (no lookX or lookY in its expression), a glance now and then,
+ * the head giving a hair toward it. `k` scales it all. */
 export function alive(p: SqPose, t: number, seed = 0, k = 1): SqPose {
   const b = breathe(t, seed, k), bl = blink(t, seed), room = blinkRoom(p.expr);
-  return {
+  const free = p.expr?.lookX === undefined && p.expr?.lookY === undefined, g = free && k > 0 ? glance(t, seed) : [0, 0];
+  const out: SqPose = {
     ...p,
     sy: p.sy * (1 + 0.012 * b),
-    head: p.head + k * (0.015 * b + 0.02 * noise1(t * 0.35, seed + 5)),
+    head: p.head + k * (0.015 * b + 0.02 * noise1(t * 0.35, seed + 5)) + 0.02 * g[1]!,
     eye: p.eye * (room >= 1 ? bl : 1 - room * (1 - bl)),
     earTwitch: p.earTwitch + k * earTwitch(t, seed),
     tail: p.tail + tailSway(t, seed, k),
+    // the plume answers the root's sway a beat later and rises a hair with each breath
+    tailBend: (p.tailBend ?? 0) + 1.5 * tailSway(t - 0.45, seed, k) + 0.012 * b,
     tailCurl: p.tailCurl * (1 + 0.015 * k * Math.sin(TAU * (t / 5.1 + hash(seed, 11)))),
   };
+  if (g[0] !== 0 || g[1] !== 0) out.expr = { ...(p.expr ?? {}), lookX: g[0]!, lookY: g[1]! };
+  return out;
 }
 /** Typing: the paws pat the keys, alternating, at about 7 strokes a second (k 0..1 how hard; 0 rests). */
 export function typing(p: SqPose, t: number, k = 1, seed = 0): SqPose {
@@ -473,16 +497,25 @@ export function walk(phase: number, k = 1): SqPose {
     thighN: 0.15 + 0.55 * s, thighF: 0.1 - 0.55 * s, footN: -0.25 * s, footF: 0.25 * s,
     stepN: Math.max(0, -c) * 16, stepF: Math.max(0, c) * 16,
     armN: { sh: 0.3 - 0.35 * s, el: 0.6 }, armF: { sh: 0.25 + 0.35 * s, el: 0.6 },
-    tail: 0.06 * c, head: 0.03 * s,
+    // (the plume a quarter-step behind the root's swing, and bobbing after each footfall)
+    tail: 0.06 * c, tailBend: 0.1 * Math.cos(a - 0.9) + 0.05 * Math.cos(2 * a - 1.5), head: 0.03 * s, ears: 0.1 * Math.abs(s),
   }, k);
 }
 /** A hop of joy (a jump with a squash on landing), from t0, dur s. */
 export function hop(p: SqPose, t: number, t0: number, height = 40, dur = 0.5): SqPose {
   const u = (t - t0) / dur;
-  if (u <= -0.15 || u >= 1.15) return p;
+  if (u <= -0.15 || u >= 1.9) return p;
   const air = u > 0 && u < 1 ? Math.sin(Math.PI * u) : 0;
-  const squash = u < 0 ? Math.sin(Math.PI * (u + 0.15) / 0.15) : u > 1 ? Math.sin(Math.PI * (u - 1) / 0.15) : 0;
-  return { ...p, dy: p.dy - height * air, sy: p.sy * (1 - 0.08 * squash + 0.06 * air), tail: p.tail - 0.1 * air };
+  const squash = u < 0 ? Math.sin(Math.PI * (u + 0.15) / 0.15) : u > 1 && u < 1.15 ? Math.sin(Math.PI * (u - 1) / 0.15) : 0;
+  // the plume trails the jump (down as the body rises, up as it falls: the air's slope, a beat late) and rings a little
+  // after the landing, the ears with it
+  const lagU = clamp(u - 0.16), trailK = u > 0 && u < 1.16 ? Math.cos(Math.PI * lagU) * Math.sin(Math.PI * clamp(u / 1.16)) : 0;
+  const ring = u > 1 ? Math.exp(-(u - 1) * 4.2) * Math.sin(TAU * (u - 1) * 1.7) * (1 - smootherstep(1.6, 1.9, u)) : 0;
+  const hk = clamp(height / 40, 0, 1.6);
+  return {
+    ...p, dy: p.dy - height * air, sy: p.sy * (1 - 0.08 * squash + 0.06 * air), tail: p.tail - 0.1 * air,
+    tailBend: (p.tailBend ?? 0) + hk * (-0.2 * trailK + 0.14 * ring), ears: p.ears - hk * (0.3 * trailK * (u < 0.5 ? 1 : 0.3) - 0.2 * ring),
+  };
 }
 /** A walk between two points: where the character is at t and its pose (stride ~ 70 u per step at scale 1). */
 export function walkTo(t: number, t0: number, t1: number, x0: number, x1: number, scale = 1, stride = 140): { x: number; face: 1 | -1; k: number; pose: SqPose } {
@@ -1314,8 +1347,8 @@ function paintTail(c: C2, f: FurPalette, view: 'side' | 'back') {
   // from nothing at the curl's start (on the curl's tight inside a full disc would reach back past where its bands
   // begin: a straight cut), and its bands begin well before them, so where it lies over the wrap's own end the two
   // passes paint the same and no seam shows; only where it crosses the plume's inside does its edge show.
-  pass(0, cu + 0.12, f.tailAmber, 6 * rw, view === 'side' ? 9 : 7, seed, ell(C[0], C[1], 46, 46));
-  pass(cu - 0.1, 1, f.tailAmber, 3.5 * rw, 0, seed + 1, undefined, cu, (u) => smootherstep(cu - 0.01, cu + 0.12, u));
+  pass(0, cu + 0.12, f.tailAmber, 3.4 * rw, view === 'side' ? 9 : 7, seed, ell(C[0], C[1], 46, 46));
+  pass(cu - 0.1, 1, f.tailAmber, 2.3 * rw, 0, seed + 1, undefined, cu, (u) => smootherstep(cu - 0.01, cu + 0.12, u));
 }
 
 // ---- gear ----
@@ -1970,13 +2003,15 @@ export class Squirrel {
     return {
       head: W2(R.onHead([20 * (view === 'front' ? 0 : 1), -100])), eye: W2(F.eye), nose: W2(F.nose), mouth: W2(F.mouth), neck: W2(R.neck),
       pawN: W2(addP(R.armN.wrist, [d[0]! * SK.paw, d[1]! * SK.paw])), pawF: W2(addP(R.armF.wrist, [df[0]! * SK.paw, df[1]! * SK.paw])), tip: W2(addP(R.armN.wrist, [d[0]! * tipLen, d[1]! * tipLen])),
-      chest: W2(addP(R.root, rotP([(view === 'front' ? 0 : 40) * this.slim, -150], R.lean))), tailTop: W2(addP(R.tailBase, rotP(tailTop(tv), this.tailRot(p, R.lean, view === 'back')))), shoulderN: W2(R.armN.sh), s,
+      chest: W2(addP(R.root, rotP([(view === 'front' ? 0 : 40) * this.slim, -150], R.lean))), tailTop: W2(addP(R.tailBase, rotP(tailTop(tv), this.tailRot(p, R.lean, view === 'back', 0.5)))), shoulderN: W2(R.armN.sh), s,
     };
   }
 
   /** The tail's angle about its root: it follows a third of the body's lean in profile; seated from behind, the plume
    * rests against the back, so it follows most of it (a hunch over the keys never opens a gap between them). */
-  private tailRot(p: SqPose, lean: number, back: boolean) { return lean * (back ? 0.75 : 0.3) + p.tail; }
+  /** the tail's turn about its root; `flexK` adds that share of its flex (a point on a bent tail lies half its turn
+   * round from the root: 0.5 for the tail's top) */
+  private tailRot(p: SqPose, lean: number, back: boolean, flexK = 0) { return lean * (back ? 0.75 : 0.3) + p.tail + flexK * (p.tailBend ?? 0); }
   /** Draw the squirrel at (x, y) (the ground point under the hip, or the seat point) in pose p. */
   draw(st: Stage, x: number, y: number, p: SqPose, o: SqDrawOpts = {}) {
     const s = o.scale ?? 1, face = o.face ?? 1, view = o.view ?? 'side', back = view === 'back', front = view === 'front', P2 = this.parts;
@@ -2049,17 +2084,17 @@ export class Squirrel {
     const plumeClip = (): Clip | null => {
       if (plume !== undefined) return plume;
       const v = back ? 'back' : 'side', cu = p.tailCurl, sxT = 1 / Math.sqrt(cu), c = TAIL_DEF[v].c;
-      const pc = addP(R.tailBase, rotP([c[0] * sxT, c[1] * cu], this.tailRot(p, R.lean, back)));
+      const pc = addP(R.tailBase, rotP([c[0] * sxT, c[1] * cu], this.tailRot(p, R.lean, back, 0.4)));
       const q = st.project(x + face * pc[0] * s, y + pc[1] * s, o.depth ?? 1);
       plume = { x: q.x, y: q.y, r: PLUME_R[v] * 0.5 * (sxT + cu) * s * q.s, feather: 4, outside: true };
       return plume;
     };
-    const put = (a: Art | undefined, q: Pt, rot: number, o2: { sx?: number; sy?: number; tint?: Col; scale?: number; alpha?: number; rimColor?: Col; anchor?: readonly [number, number]; counter?: boolean | 'outer'; srcRim?: number } = {}) => {
+    const put = (a: Art | undefined, q: Pt, rot: number, o2: { sx?: number; sy?: number; tint?: Col; scale?: number; alpha?: number; rimColor?: Col; anchor?: readonly [number, number]; counter?: boolean | 'outer'; srcRim?: number; bend?: number } = {}) => {
       if (!a) return;
       const al = (o.alpha ?? 1) * (o2.alpha ?? 1);
       if (al <= 0.002) return;
       const X = x + face * q[0] * s, Y = y + q[1] * s;
-      const geo = { rot: face * rot, sx: face * (o2.sx ?? 1) * s * (o2.scale ?? 1), sy: (o2.sy ?? 1) * s * (o2.scale ?? 1), anchor: o2.anchor };
+      const geo = { rot: face * rot, sx: face * (o2.sx ?? 1) * s * (o2.scale ?? 1), sy: (o2.sy ?? 1) * s * (o2.scale ?? 1), anchor: o2.anchor, bend: o2.bend ? face * o2.bend : undefined };
       st.sprite(a, X, Y, {
         ...base, ...geo,
         tint: o2.tint ?? tint, alpha: al, rim: rimK * (a.rim ?? 0) * (sil ? 3 : 1), rimColor: o2.rimColor ?? (sil ? sil.rim : undefined) ?? o.rimColor,
@@ -2103,9 +2138,9 @@ export class Squirrel {
         st.contact(cx + face * 8 * s, y + 2 * s, (front ? 200 : 160) * s * this.slim * w, 13 * s * w, { ...co, alpha: 0.75 * kC * air });
       }
     }
-    // 1 the tail (behind everything): it sways about its root
+    // 1 the tail (behind everything): it sways about its root and flexes along its length (the pose's tailBend)
     const curl = p.tailCurl;
-    put(back ? P2.tailBack : P2.tail, R.tailBase, this.tailRot(p, R.lean, back) + (front ? 0.1 : 0), { sx: (1 / Math.sqrt(curl)) * (front ? 1.08 : 1), sy: curl * (front ? 1.08 : 1), rimColor: sil?.tailRim, counter: 'outer', srcRim: 0 }); // (no source rim: a light the character acts on is in front of it, the body between)
+    put(back ? P2.tailBack : P2.tail, R.tailBase, this.tailRot(p, R.lean, back) + (front ? 0.1 : 0), { sx: (1 / Math.sqrt(curl)) * (front ? 1.08 : 1), sy: curl * (front ? 1.08 : 1), rimColor: sil?.tailRim, counter: 'outer', srcRim: 0, bend: p.tailBend }); // (no source rim: a light the character acts on is in front of it, the body between)
     const hk = this.headK, ex = exprOf(p);
     // an eye catching a source in the scene: a small round glint of its colour on the iris, on the side toward it,
     // under the lids (q: the iris on the head; vis: how much of the eye shows; sxk: its width in this view)

@@ -152,6 +152,43 @@ export function paintPines(c: C2, w: number, h: number, o: { base: string; lit: 
     c.lineTo(w, h); c.closePath(); c.fill();
   }
 }
+/**
+ * A strip of meadow (reference 07: long grass with small flowers in it), growing up from the bottom of (0..w, 0..h):
+ * tapering blades fanning out in three rows, the tall ones behind and dark, the short ones in front a step or two
+ * lighter, those leaning toward `light` catching it on their tips, and a few round five-petalled flowers on thin
+ * stems (`flowers`: how many; 0 none). Bake a strip or two and let them stir (st.sprite's `bend`).
+ */
+export function paintMeadow(c: C2, w: number, h: number, R: Rig, o: { seed?: number; n?: number; flowers?: number; base?: string; lit?: string; petal?: string; heart?: string; light?: Pt } = {}) {
+  const k = R.c, rnd = mulberry32(o.seed ?? 4), n = o.n ?? Math.round(w / 9), base = o.base ?? k.meadow, lit = o.lit ?? k.meadowLit;
+  const side = (o.light ?? [0.4, -1])[0] >= 0 ? 1 : -1;
+  const blade = (x: number, len: number, lean: number, wid: number, col: string, tip: string | null) => {
+    const tx = x + lean, ty = h - len, mx = x + lean * 0.25, my = h - len * 0.6, p = new Path2D();
+    p.moveTo(x - wid, h + 2); p.quadraticCurveTo(mx - wid * 0.7, my, tx, ty); p.quadraticCurveTo(mx + wid * 0.7, my, x + wid, h + 2); p.closePath();
+    c.fillStyle = col; c.fill(p);
+    if (tip) { c.save(); c.clip(p); c.fillStyle = tip; c.fillRect(Math.min(x, tx) - wid * 2, ty - 2, Math.abs(lean) + wid * 4, len * 0.42); c.restore(); }
+  };
+  for (const [row, hk, tone] of [[0, 1, 0], [1, 0.72, 0.35], [2, 0.48, 0.6]] as const) {
+    const m = Math.round(n * (row === 0 ? 0.6 : 1));
+    for (let i = 0; i < m; i++) {
+      const x = ((i + rnd()) / m) * w, len = h * hk * (0.45 + 0.55 * rnd()), lean = (rnd() - 0.5) * len * 0.7 + side * len * 0.08;
+      const wid = 2.2 + 2.6 * rnd() + len * 0.012, tk = rnd(), pick = rnd();
+      if (x + lean < 3 || x + lean > w - 3) continue; // a blade the art's edge would cut
+      const col = mixs(base, lit, tone * (0.6 + 0.4 * tk));
+      blade(x, len, lean, wid, col, lean * side > 0 || pick < 0.3 ? css(mixs(col, lit, 0.7), 0.8) : null);
+    }
+  }
+  // the flowers: pale at night (the petals sink toward the grass), a warm heart
+  const nf = o.flowers ?? Math.round(w / 110), petal = mixs(o.petal ?? k.paper, base, 0.42 * R.night), heart = o.heart ?? k.led;
+  for (let i = 0; i < nf; i++) {
+    const x = ((i + 0.2 + 0.6 * rnd()) / nf) * w, y = h * (0.16 + 0.5 * rnd()), r = 5 + 4.5 * rnd(), sx = (rnd() - 0.5) * 10, bx = (rnd() - 0.5) * 8, a0 = rnd() * TAU;
+    if (x < r * 2.5 || x > w - r * 2.5) continue;
+    c.strokeStyle = mixs(base, lit, 0.5); c.lineWidth = 1.6; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(x + sx, h); c.quadraticCurveTo(x + bx, (h + y) / 2, x, y); c.stroke();
+    c.fillStyle = petal;
+    for (let j = 0; j < 5; j++) { const a = a0 + (j * TAU) / 5; c.fill(ell(x + Math.cos(a) * r * 0.62, y + Math.sin(a) * r * 0.62, r * 0.5, r * 0.37, a)); }
+    c.fillStyle = heart; c.fill(ell(x, y, r * 0.34, r * 0.34));
+  }
+}
 /** A plant pot (bake time), origin its bottom centre, `pw` its top width, `ph` its height: a tapered body lit on one
  * side, a rim with a lit top, the soil. Colour: the rig's pot, a cream glaze or terracotta (`kind`). */
 function paintPot(c: C2, R: Rig, pw: number, ph: number, kind: 0 | 1 | 2) {
@@ -228,6 +265,51 @@ export function paintCloudBank(c: C2, w: number, h: number, R: Rig, o: { seed?: 
   // the underside a step darker (a broad shadow plane, flat-bottomed), the sky showing a touch through the bottom edge
   c.fillStyle = lgrad(c, 0, h * 0.45, 0, h, [[0, css(mixs(base, R.c.skyTop, 0.35), 0)], [0.6, css(mixs(base, R.c.skyTop, 0.35), 0.55)], [1, css(mixs(base, R.c.skyTop, 0.5), 0.8)]]);
   c.fillRect(0, h * 0.45, w, h * 0.55);
+  c.restore();
+}
+/**
+ * A cloud on its own in the sky (references 05, 07, 08: stylised cumulus, flat-based, banked in layers), filling
+ * (0..w, 0..h): a crown of lobes over a long rounded base, its edge toward `light` lit, a nearer bank of lobes inside it
+ * a step deeper, the underside a broad shade plane, the base thinning into the air so it floats (paintCloudBank's flat
+ * foot is for a bank standing behind a horizon). Bake one or two; drift them at different depths and speeds.
+ */
+export function paintCloud(c: C2, w: number, h: number, R: Rig, o: { seed?: number; base?: string; lit?: string; light?: Pt } = {}) {
+  const rnd = mulberry32(o.seed ?? 5), base = o.base ?? R.c.cloud, lit = o.lit ?? R.c.cloudLit, L = o.light ?? [0.4, -1];
+  const lm = Math.hypot(L[0], L[1]) || 1, lx = L[0] / lm, ly = L[1] / lm, by = h * 0.8, n = Math.max(4, Math.round(w / (h * 0.5)));
+  const crown = (k: number) => {
+    const out: { x: number; y: number; r: number }[] = [];
+    for (let i = 0; i < n; i++) {
+      const u = (i + 0.5) / n, env = Math.pow(Math.sin(Math.PI * u), 0.7), r = h * k * (0.14 + 0.25 * env * (0.65 + 0.35 * rnd()));
+      out.push({ x: w * (0.11 + 0.78 * u) + (rnd() - 0.5) * (w / n) * 0.35, y: by - r * (0.7 + 0.35 * rnd()), r });
+    }
+    return out;
+  };
+  const back = crown(1), near = crown(0.7), sil = new Path2D();
+  for (const b of back) sil.addPath(ell(b.x, b.y, b.r * 1.14, b.r));
+  sil.addPath(rr(w * 0.04, by - h * 0.24, w * 0.92, h * 0.3, h * 0.15));
+  // the whole in the lit colour, then its body laid over it a little away from the light: what stays is the lit edge
+  c.fillStyle = lgrad(c, 0, 0, 0, h, [[0, mixs(lit, R.c.moon, 0.22)], [0.6, lit], [1, mixs(lit, base, 0.5)]]);
+  c.fill(sil, 'nonzero');
+  c.save(); c.clip(sil, 'nonzero');
+  const mid = mixs(base, lit, 0.42);
+  c.fillStyle = mid;
+  for (const b of back) c.fill(ell(b.x - lx * b.r * 0.13, b.y - ly * b.r * 0.17, b.r * 1.08, b.r * 0.95));
+  c.fillRect(0, by - h * 0.2, w, h);
+  // the nearer bank inside it, a step deeper, its own crown catching a little of the light
+  c.fillStyle = mixs(mid, lit, 0.45);
+  for (const b of near) c.fill(ell(b.x, b.y + h * 0.09, b.r * 1.1, b.r));
+  c.fillStyle = base;
+  for (const b of near) c.fill(ell(b.x - lx * b.r * 0.12, b.y + h * 0.09 - ly * b.r * 0.16, b.r * 1.06, b.r * 0.96));
+  c.fillRect(0, by - h * 0.05, w, h);
+  // the underside: a broad plane a step darker
+  const under = mixs(base, R.c.skyTop, 0.4);
+  c.fillStyle = lgrad(c, 0, by - h * 0.12, 0, h, [[0, css(under, 0)], [0.5, css(under, 0.6)], [1, css(under, 0.85)]]);
+  c.fillRect(0, by - h * 0.12, w, h);
+  c.restore();
+  // the base thins into the air
+  c.save(); c.globalCompositeOperation = 'destination-out';
+  c.fillStyle = lgrad(c, 0, by - h * 0.02, 0, h, [[0, css(base, 0)], [1, css(base, 0.6)]]);
+  c.fillRect(0, by - h * 0.02, w, h);
   c.restore();
 }
 /** The moon: a pale disc with a soft halo, maria and a few small craters, its lit limb (live: a few marks). */
@@ -608,6 +690,43 @@ export function drawMotes(st: Stage, R: Rig, cx: number, cy: number, w: number, 
     const u = mod(ph + t * sp, 1), x = cx + (hash(seed, i, 3) - 0.5) * w + 12 * Math.sin(TAU * (t * 0.07 + ph)), y = cy - h / 2 + u * h;
     const a = Math.sin(Math.PI * u) * (0.4 + 0.6 * hash(seed, i, 4));
     st.disc(x, y, 1.6 + 1.2 * hash(seed, i, 5), R.c.lampLight, { ...o, alpha: a * (o.alpha ?? 1), gain: 1.2, add: 1 });
+  }
+}
+
+/** Steam over a cup, a pot or a vent (live; a pure function of t, seeded): a few thin wisps rising from (x, y) to about
+ * `h` above it, swaying wider and thinning out as they climb. `k` its strength (0 none). */
+export function drawSteam(st: Stage, R: Rig, x: number, y: number, t: number, o: DrawOpts & { h?: number; w?: number; n?: number; seed?: number; k?: number; color?: Col } = {}) {
+  const hgt = o.h ?? 70, wid = o.w ?? 16, n = o.n ?? 3, seed = o.seed ?? 2, k = o.k ?? 1, col = o.color ?? R.c.paper;
+  if (!(k > 0)) return;
+  const d: DrawOpts = { depth: o.depth, haze: o.haze, screen: o.screen, clip: o.clip };
+  for (let i = 0; i < n; i++) {
+    // each wisp a short length of line climbing the column on its own clock, in at the bottom and out near the top
+    const u = mod(t / (2.6 + 1.2 * hash(seed, i, 1)) + hash(seed, i, 2), 1), x0 = x + (i - (n - 1) / 2) * wid * 0.45;
+    const life = smootherstep(0, 0.18, u) * (1 - smootherstep(0.7, 1, u)), pts: { x: number; y: number; a: number }[] = [];
+    for (let j = 0; j <= 10; j++) {
+      const v = j / 10, rise = u * 0.55 + v * 0.45;
+      pts.push({ x: x0 + Math.sin(TAU * (rise * 1.3 - t * 0.35 + hash(seed, i, 3))) * wid * 0.5 * (0.3 + rise), y: y - hgt * rise, a: Math.sin(Math.PI * v) * (1 - 0.7 * rise) });
+    }
+    st.line(pts, 3.2, col, { ...d, feather: 2.4, alpha: (o.alpha ?? 1) * 0.3 * k * life, add: 0.5 });
+  }
+}
+/**
+ * Glints on water or a polished floor (live; a pure function of t, seeded; the references' motion: "small changes in
+ * reflection animate the water"): short level strokes of light inside the box centred on (x, y), w × h, each swelling
+ * and fading on its own clock, gathered toward the box's middle column (the path a sun, a moon or a lamp lays on the
+ * surface) and longer toward its bottom (nearer). `color` the light's (default the rig's lit water), `len` the longest.
+ */
+export function drawGlints(st: Stage, R: Rig, x: number, y: number, w: number, h: number, t: number, o: DrawOpts & { n?: number; seed?: number; k?: number; color?: Col; len?: number } = {}) {
+  const n = o.n ?? 26, seed = o.seed ?? 6, k = o.k ?? 1, col = o.color ?? R.c.waterLit, len = o.len ?? w * 0.16;
+  if (!(k > 0)) return;
+  const d: DrawOpts = { depth: o.depth, haze: o.haze, screen: o.screen, clip: o.clip };
+  for (let i = 0; i < n; i++) {
+    const g = (hash(seed, i, 1) + hash(seed, i, 2) + hash(seed, i, 3)) / 3 - 0.5, v = hash(seed, i, 4);
+    const ph = t / (1.4 + 1.8 * hash(seed, i, 5)) + hash(seed, i, 6), a = Math.max(0, Math.sin(TAU * ph)) ** 2;
+    if (a < 0.02) continue;
+    const near = 1 - Math.min(1, Math.abs(g) * 2.4), l = len * (0.35 + 0.65 * hash(seed, i, 7)) * (0.5 + 0.5 * v) * (0.6 + 0.4 * a);
+    st.rect(x + g * w * 1.6 * (0.35 + 0.65 * v) + 3 * Math.sin(TAU * ph * 0.5), y - h / 2 + v * h, l, 1.6 + 1.6 * v, col,
+      { ...d, r: 1.5, alpha: (o.alpha ?? 1) * a * k * (0.25 + 0.75 * near), gain: 1 + 0.6 * near, add: 0.6 });
   }
 }
 
