@@ -58,6 +58,10 @@
 //            difference means a scene there depends on what was drawn before it. A streamed shot made again
 //            while the pieces render (scripts/shot.ts) stops the run before the join: each browser opened it
 //            when its page loaded, so pieces could show two versions of it
+//            A shot's draft (scripts/shot.ts: a shot with two tiers, made at its draft) is never the final
+//            render: a video the final render's name would get, and a poster, refuse while the page opens one
+//            (bun scripts/shot.ts make --final <shot> first); a range, --only, --draft and --as-preview render
+//            it as it is, and stills, sheets and verify say which shots they show as drafts
 //   perf:    bun scripts/render.ts perf --from 0 --to 5 [--only ids] [--samples 1]   (ms per frame: what the preview pays,
 //            on the scenes' preview path, the engine's own share of it, and what an export pays on their
 //            full-quality path, with the readback; a video frame also pays the transfer to ffmpeg and the encode)
@@ -106,7 +110,7 @@
 // (playwright-core itself is loaded by launch(), when a browser is needed: link and preview need none, and
 // start in less than half the time without it)
 import type { Browser, Page } from 'playwright-core';
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync } from 'node:fs';
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const argv = process.argv.slice(2);
@@ -555,6 +559,11 @@ async function openPage(browser: Browser, server: Server, video: string, preview
   // (the viewport is set to the video's logical size once the page has said what it is)
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
   const logs: string[] = [];
+  // (the streamed shots this page opens: each reads its footage/<shot>/manifest.json as its scenes start)
+  const shots = new Set<string>();
+  page.on('request', (r) => {
+    try { const m = /\/footage\/([^/]+)\/manifest\.json$/.exec(new URL(r.url()).pathname); if (m) shots.add(decodeURIComponent(m[1]!)); } catch {}
+  });
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') logs.push(`[${m.type()}] ${m.text()}`); });
   page.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`));
   // (a console error names only the network error, net::ERR_NO_BUFFER_SPACE say: this names what failed to
@@ -624,7 +633,7 @@ async function openPage(browser: Browser, server: Server, video: string, preview
   const ids = info.timeline.map((e) => e.id), unknown = ONLY.filter((id) => !ids.includes(id));
   if (unknown.length) fail(`--only ${unknown.join(',')}: no such entry in videos/${video}/timeline.ts. Its entries: ${ids.join(', ') || 'none'}`);
   await page.setViewportSize({ width: info.logicalWidth, height: info.logicalHeight });
-  return { page, logs, info };
+  return { page, logs, info, shots };
 }
 const ONLY = (opt('only') ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 
@@ -1239,6 +1248,37 @@ function shotManifests() {
 }
 /** The shots' manifests when this run started, before any page opened (videoInPieces compares them before the join). */
 let SHOTS_AT_START = '';
+/**
+ * Of the shots a page opened, those whose version on screen is a shot's draft (scripts/shot.ts, a shot with two
+ * tiers): by the record in the version's own folder, made.json, which only shot.ts writes, so a project's own
+ * "tier" in a manifest says nothing here. With each, the version its manifest names.
+ */
+function draftShots(opened: Iterable<string>) {
+  const out: { shot: string; dir: string; draft: boolean }[] = [];
+  for (const shot of [...opened].sort()) {
+    try {
+      const m = JSON.parse(readFileSync(path.join(PROJECT, 'footage', shot, 'manifest.json'), 'utf8'));
+      if (m?.made !== 'scripts/shot.ts' || typeof m.dir !== 'string' || !/^g\d+-[0-9a-f]{8}$/.test(m.dir)) continue;
+      let tier: unknown;
+      try { tier = JSON.parse(readFileSync(path.join(PROJECT, 'footage', shot, m.dir, 'made.json'), 'utf8')).tier; } catch {}
+      out.push({ shot, dir: m.dir, draft: tier === 'draft' });
+    } catch { /* (footage this script didn't make, or no manifest: nothing to say) */ }
+  }
+  return out;
+}
+/**
+ * This run's lease, .audara-cache/leases/<pid>.json: the shot versions its page opened, which scripts/shot.ts
+ * keeps while this process runs, so a make (or two) meanwhile can't remove a version a page is reading.
+ */
+const LEASE = path.join(PROJECT, '.audara-cache', 'leases', `${process.pid}.json`);
+function lease(opened: { shot: string; dir: string }[]) {
+  if (!opened.length) return;
+  try {
+    mkdirSync(path.dirname(LEASE), { recursive: true });
+    writeFileSync(`${LEASE}.tmp`, JSON.stringify({ pid: process.pid, at: new Date().toISOString(), shots: Object.fromEntries(opened.map((o) => [o.shot, o.dir])) }) + '\n');
+    renameSync(`${LEASE}.tmp`, LEASE);
+  } catch { /* (a lease protects a render from a make meanwhile; without one it runs as before) */ }
+}
 /** Browsers a --jobs run opened besides the first, closed when the run ends however it ends. */
 const extraBrowsers: Browser[] = [];
 
@@ -1723,8 +1763,16 @@ async function main() {
   try {
     browser = await launch();
     // (perf opens the preview path's page itself: this one draws the full-quality path)
-    const { page, logs, info } = await openPage(browser, server, name!, AS_PREVIEW && mode !== 'perf');
+    const { page, logs, info, shots } = await openPage(browser, server, name!, AS_PREVIEW && mode !== 'perf');
     if (mode !== 'verify' && info.errors.length) fail('SCENE ERRORS:\n' + info.errors.join('\n'));
+    // (the shot versions the page opened: kept from a make meanwhile; a shot's draft among them is said, and is
+    // never the final render)
+    const opened = draftShots(shots), drafts = opened.filter((o) => o.draft).map((o) => o.shot);
+    lease(opened);
+    const notFinal = (what: string) => `${drafts.join(', ')} ${drafts.length > 1 ? 'are shots' : 'is a shot'} made at ${drafts.length > 1 ? 'their' : 'its'} draft (lower resolution and samples than the final), so ${what} isn't made from ${drafts.length > 1 ? 'them' : 'it'}: make the final first (bun scripts/shot.ts make --final ${drafts.join(' ')}), then run this again. A range, --only, --draft or --as-preview renders a draft as it is, named for what it is`;
+    if (drafts.length && (mode === 'stills' || mode === 'sheet' || mode === 'verify'))
+      console.log(`${drafts.join(', ')}: ${drafts.length > 1 ? 'shots' : 'a shot'} at ${drafts.length > 1 ? 'their' : 'its'} draft here (lower resolution and samples than the final: bun scripts/shot.ts make --final ${drafts.join(' ')})`);
+    if (drafts.length && mode === 'poster' && !AS_PREVIEW) fail(notFinal('a poster, the frame at full quality,'));
     const fps = info.fps, D = info.duration;
     // the export's last frame (video() renders frames 0 .. round(D * fps) - 1)
     const lastFrame = Math.max(0, Math.round(D * fps) - 1);
@@ -1830,13 +1878,15 @@ async function main() {
     } else if (mode === 'video') {
       const from = num('from', '0'), to = Math.min(num('to', String(D)), D);
       if (!(to > from)) fail(`--from ${from} --to ${to}: nothing to render`);
+      // only the whole video, every entry, on the full-quality path takes the final render's name: anything
+      // less is named for what it is, so a quick clip can't replace the delivery
+      const whole = from <= 1e-9 && to >= D - 1e-9;
+      // (and the final render is never made from a shot's draft, whatever --out names)
+      if (drafts.length && whole && !ONLY.length && !DRAFT && !AS_PREVIEW) fail(notFinal('the final render'));
       // (the frames video() renders, at the times the page's stream() computes: n * dt from round(from * fps)
       // up to round(to * fps), that one left out)
       const dt = 1 / fps;
       await settleSampling(page, Math.round(from * fps) * dt, (Math.round(to * fps) - 1) * dt, dt);
-      // only the whole video, every entry, on the full-quality path takes the final render's name: anything
-      // less is named for what it is, so a quick clip can't replace the delivery
-      const whole = from <= 1e-9 && to >= D - 1e-9;
       const parts = [name!, ...(whole ? [] : [`${+from.toFixed(3)}-${+to.toFixed(3)}`]), ...(ONLY.length ? [`only-${ONLY.join('+')}`] : []), ...(DRAFT ? ['draft'] : []), ...(AS_PREVIEW ? ['preview'] : [])];
       const out = path.resolve(opt('out', path.join(OUT, `${parts.join('-')}.mp4`))!);
       if (JOBS) await videoInPieces({ browser, page, logs }, server, name!, info, from, to, fps, out, JOBS);
@@ -1853,6 +1903,7 @@ async function main() {
     await Promise.all(extraBrowsers.map((b) => b.close().catch(() => {})));
     await browser?.close();
     server.stop();
+    try { rmSync(LEASE, { force: true }); } catch {}
   }
   if (!ok) process.exitCode = 1;
 }
