@@ -43,8 +43,16 @@ export default class Desk extends Scene {
 - `mixRig(a, b, k)`: between two lights (night falling, morning arriving); bake with a pure rig.
 - `GLOW3`: gains by role (matte, screen, code, slot, led, window, lamp, conduit, packet, node, link, core, spark,
   star, moon, sun): matte things stay under the bloom and crisp; the brightest light belongs to the action.
+- Distance: a draw's `depth` above 1 puts it in the rig's air (`hazeAt(look, depth)` is the share it takes; `haze`
+  sets it by hand). In a dark air what is far sinks into the night and its lights stay lights, dimmer and bluer with
+  each plane behind (`AIR_KEEPS`, `airKeeps(depth)` in `color.ts`), so a far tower is a dark shape with lit windows
+  and never a pale slab that competes with the action. A pale thing that gives off no light (paper, a plate, a far
+  character) says `matte: true` on its sprite, or `st.withMatte(() => …)` round several, and fades as a surface; the
+  squirrels draw matte. Added light (`glow`, `beam`, `rect` with `add`) takes `lands` (0..1): how much of it lies on
+  what is behind it instead of hanging in the air in front (a wash on a far wall: `lands: 1`).
 - `furIn(R, fur)`: a fur under a rig's light; `charLight` is how a character takes it (the squirrels do it
-  themselves); `tintK`, `lerp3`.
+  themselves): the rim on the edge away from the key is the fur's own pale tone with a little of the rig's colour
+  (`CHAR_LIGHT.rimFur`), so warm fur never takes a cyan line; `tintK`, `lerp3`.
 - A light in the scene (`Source`, stage.ts): `{ x, y, color, r, k }`, a world point, a rig colour, its reach and
   strength, passed as `sources: [...]` to `st.sprite` or `sq.draw`, and lit in the draw's own composite (its coverage,
   haze and clip stay the draw's). The two that show most on a part both light it, pixel by pixel, in the sources' own
@@ -56,24 +64,41 @@ export default class Desk extends Scene {
   and its counter rim gives way where a source is strong. `SOURCE` holds the defaults (`wash`, `near`, `rim`,
   `width`); none on a silhouette or with `light: false`, a flat fill or a pure light (`add`) taking them in proportion.
   For a draw in screen px, the source is in screen px too.
-- A new setting: a palette in `palette.ts` spread from the nearest (`{ ...NIGHT, … }`) and an entry in `LIGHTS`,
-  sampled from the reference that guides it.
+- A new setting: a palette in `palette.ts` spread from the nearest (`{ ...NIGHT, … }`, or `HUB` for a hall of
+  machines) and an entry in `LIGHTS`, sampled from the reference that guides it. Its planes step back in value: at
+  night each plane of leaves is a step lighter and bluer than the one in front (`leafMid`, `leafFar`, `leafMoon`);
+  `towerFar` is the colour far faces lean to, `towerHaze` the mist at a far thing's foot (painters' `mist`).
 
 ## The squirrels (`squirrel.ts`)
 
 - `CAST`: starting points, one per fur (`amber`, `coral`, `tan`, `chestnut`, `grey`, `golden`). A character is
   `new Squirrel({ ...CAST.coral, name: 'Rue', gear: { glasses: true } })`. Fields: `fur` (`FUR.*`), `slim`,
   `head` (a young one's bigger head), `tuft` (a crown tuft), `gear` (`hat`, `vest`, `glasses`, `backpack`,
-  `suit`, `cap`). Add a fur to `FUR` for a new character; keep the design.
+  `suit`, `cap`). Add a fur to `FUR` for a new character; keep the design: a fur's tail tones are steps of its own
+  base, a step under the body (`palette.ts` says the ladder), and `furTones(f)` and `furMass(…)` shade a new fur art
+  by the recipe every part of the squirrel uses (flat fills told apart by a few crisp planes).
+- The body is one drawing: head, torso, limbs and tail share one light, and the tail stands behind the figure in its
+  own shade. `TORSO` in `squirrel.ts` is how tall the body is drawn from the line of the feet (1.08; 1 is the shorter
+  body). Take the head, the eye, the nose and the paws from `sq.joints(…)`, not from measured numbers: they move with
+  it.
 - `sq.draw(st, x, y, pose, { scale, face: 1 | -1, view: 'side' | 'back' | 'front', depth, tint, rimColor,
   silhouette, hold, holdRot, holdScale, holdAnchor, light, sources })`: (x, y) is the ground point under the hip, or the seat.
   `view: 'front'` is the whole body toward us (reference 01); a pose's `turn` turns the head (0 to 0.46 profile,
   0.54 to 1.5 three-quarter, as reference 02; 2 full front).
 - `POSE`: `stand sit sitType point tap cheer shrug lookUp hold startled`; `walk(phase)`, `walkTo(…)`,
   `hop(p, t, t0)`, `typing(p, t, k)`.
-- `alive(p, t, seed)`: breathing, blinks, the tail's sway with its plume a beat behind its root, ear twitches and,
-  where the pose doesn't direct the eyes (no `lookX` or `lookY` in its expression), a glance now and then
-  (`glance(t, seed)`). Always: nothing on screen is frozen.
+- `walkTo(t, t0, t1, x0, x1, scale)` → `{ x, face, k, pose }`: draw the character at its `x` in its `pose` (exactly
+  `POSE.stand` at both ends, so the pose before and after it is `POSE.stand` too). A foot stays where it landed while
+  the body passes over it (the pose's `plantN` / `plantF`), the walk gets going, keeps a pace and slows into its last
+  step. What follows the walker (a camera, a thing it carries) follows the returned `x` or `k`, not an ease of its
+  own. A walk takes at most four steps a second: given less time it takes longer steps and becomes a run (leaning in,
+  off the ground between steps), so the time given is also the choice of gait.
+- `hop` starts its crouch about a quarter second before `t0` and is home about half a second after landing: leave it
+  that room on either side of the beat.
+- `alive(p, t, seed)`: breathing, blinks (about 0.28 s, lids that close and open), the tail's sway with its plume a
+  beat behind its root, ear twitches and, where the pose doesn't direct the eyes (no `lookX` or `lookY` in its
+  expression), a glance now and then (`glance(t, seed)`). The feet stay planted under it. Always: nothing on screen is
+  frozen.
 - The tail flexes: a pose's `tailBend` (rad) turns the plume further than the root along a soft arc. `alive`,
   `walk`, `hop` and `poseKeys` set it (the tail trails a step, a jump and a change of pose, and settles after
   them); add to it for a gust or a flick. 0 gives the tail that turns only about its root, as before 0.20.0.
@@ -86,7 +111,10 @@ export default class Desk extends Scene {
   previous key's time; the lean gives a little against the move, and the lean and the head's tilt settle just past
   it; the tail and the ears trail the body and swing past it before settling, the plume after the root. The turn, the reaches, the lift, the
   eyes and the mouth stay monotone. `poseKeys(t, keys, blend, { plain: true })` moves every part together, as before
-  0.19.0.
+  0.19.0. A head turn in `poseKeys` blinks on the way (a look over and back blinks each way) and tells `alive` so
+  through the pose's `blinkIn` / `blinkAlso`, so the two never blink side by side; a scene that leaves `poseKeys` for
+  another pose within a second of a turn passes both fields on (`withPose(next, { blinkIn: k.blinkIn, blinkAlso:
+  k.blinkAlso })`).
 - `express(p, name, k)`, `exprKeys(t, [[t, name], …])`, `EXPR`: `neutral smile delighted surprised worried focused
   skeptical thinking sad determined`. Most moments need 0.4-0.8 of one, held, changing on a beat of the story.
   `aimed(p, k)` narrows the eyes a little on top of the expression a pose has (strike's `aim`).
@@ -98,26 +126,43 @@ export default class Desk extends Scene {
 ## Props and structures (`props.ts`, `structures.ts`)
 
 Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live draws run every frame on the Stage.
-- Nature: `paintBushes`, `paintPines`, `paintLeaf`, `paintPottedPlant`, `paintSmallPlant`, `paintCloudBank` (a
-  bank standing behind a horizon), `paintCloud` (a cloud afloat: a lit crown, a flat base thinning into the air),
-  `paintMeadow` (a strip of long grass with small flowers), `paintWipeTree` (a foreground tree that can carry a
-  wipe), `drawMoonR3`, `drawGlints` (strokes of light coming and going on water or a polished floor).
+- Nature: `paintBushes` (`blades`: a share of its near clumps as fans of long blades), `paintPines`, `paintLeaf` (`bow` curves it, `tip` points
+  it, `edge` a lit edge; a vein with `rib`), `paintPottedPlant`, `paintSmallPlant`, `paintCloudBank` (a bank standing
+  behind a horizon), `paintCloud` (a cloud afloat: a lopsided pile in three ranks of lobes, its base dissolving into
+  the sky; `streak`: one of the thin level clouds near a low sun), `paintMeadow` (a strip of long grass in clumps
+  with small daisies; `body`: how high its solid part stands, lower in front of a character's feet), `paintWipeTree`
+  (a foreground tree that can carry a wipe), `drawMoonR3`, `drawGlints` (strokes of light coming and going on water;
+  with a `color`, the upright streaks a polished floor mirrors of the lights above it: `streak: 0` for water in a
+  colour of its own).
 - Anything that grows or hangs can stir: `st.sprite(art, x, y, { bend: sway(t, 0.05, 3.7, seed), bendFrom: 0.74 })`
   flexes the art from its anchor (or from `bendFrom`, the rim of a pot) instead of turning it as a board. Give
   neighbours different periods and seeds.
-- Technology: `codePage` + `drawCode` (illuminated code that types), `paintMonitor`, `paintKeyboard`,
-  `paintRouter`, `drawTube` and `drawPacket` (glowing conduits and their data), `pathThrough`.
+- Technology: `codePage` + `drawCode` (illuminated code that types), `paintMonitor` (an idle screen's strips and
+  its light on the stand and the surface: `chrome: 0` for a plain glass a scene draws on, `glow: 0` for a screen that
+  is off, `side` a panel down its right), `paintKeyboard`, `paintRouter`, `drawTube` and `drawPacket` (glowing
+  conduits and their data; a pulse sent along one says which way it runs with `pulseDir`, 1 toward the path's end or
+  -1 toward its start, and leaves a wake behind it), `pathThrough`.
 - Light: `drawShaft(st, R, x, y, pool, { color, k, shaft, tint })`, a shaft from (x, y) onto a pool that turns the
   surface toward the light's colour, its hue against the room (`shaft: 0`: the pool alone).
-- Interiors: `paintDeskLamp`, `paintPendant`, `drawLampLight` (bulb, cone, pool), `drawMotes`, `paintMug`,
-  `drawSteam` (wisps over a cup),
+- Interiors: `paintDeskLamp` (it warms the edge of what it stands on by itself; `pool: 0` on a surface seen from
+  above), `paintPendant` (`crown`: the deep bell of reference 05, with that much more room baked above),
+  `drawLampLight` (the bulb, a halo out of the shade's mouth along `dir`, a faint cone, a pool; `wall`: a patch of
+  the wall right behind it), `drawMotes`, `paintMug`, `drawSteam` (wisps over a cup),
   `paintChairBack`, `paintHighChair`, `paintLowChair` (a seated worker whose action reads), `paintArmchair`,
-  `drawWindowGlow`.
-- Structures: `paintCylinder`, `paintBalcony`, `paintArches`, `paintArchWall`, `paintSpire`, `hazeOf`;
+  `drawWindowGlow` (the light stays on the box, no veil in the air; over a tower of racks in a dark air it wakes the
+  tower's own bays instead, brighter and more of them as `k` rises; `panes`: windows of a grid the scene knows).
+  A lamp's light is read on what it lands on: draw `drawLampLight` after the things that stand behind the lamp, and
+  pass the lamp as a `Source` to the sprites near it.
+- Structures: `paintCylinder` (a tower of racks: cabinets, fans, a terrace with masts on a `flat` cap, so leave
+  room above `top`), `paintRackWall`, `paintRack`, `paintHangModule` (a module hung on rods) and `paintHallRing`
+  (a hall of machines); the three rack painters and `paintCylinder` return `CylData` (where their bays and lights
+  are), which `drawWindowGlow` reads from the baked art. `far` on a tower tones it for its distance (`farTone`: faces
+  toward `towerFar`, lights dimmer and never out); `mist` lays the air at a far thing's foot. `paintBalcony`,
+  `paintArches` (`style`), `paintArchWall` (`slots`), `paintSpire`, `hazeOf`;
   `paintInterior` (a lit cut-open room) and `paintSlabEdge`; machines: `paintCrate`, `paintConveyor` +
   `conveyorDashes`, `paintPress` + `paintPressRam`, `paintMoldShelf`, `paintGear`.
-- Live things (`live.ts`): `StarField`, `Counter` (a rolling counter), `drawSun`, `drawMoon`, `flare`, `fadeIn`,
-  `corner` (a safe-area corner for a small overlay).
+- Live things (`live.ts`): `StarField` (few stars twinkle; fine dust between them), `Counter` (a rolling counter),
+  `drawSun`, `drawMoon`, `flare`, `fadeIn`, `corner` (a safe-area corner for a small overlay).
 - Helpers: `bakeAt`, `ell`, `lgrad`, `rgrad`, `smooth`, `rr`, `polyPath`, `label`.
 
 ## Camera and transitions (`camera.ts`, `motion.ts`)
@@ -134,19 +179,27 @@ Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live d
   comes from the thing it opens through, never typed pixels. `handoff(base, u, side, { dx })`: the same move in both
   scenes across a wipe; `wipeEdge(tin, angle)`, `openK(tin)`, `exitK(f)`.
 - Motion helpers: `Path`, `glide`, `pop`, `spring`, `stagger`, `bob`, `sway`, `trail`, `ballistic`, `shake`,
-  `resample`, `morph`; `strike(t, t0)`, one contact's clock: `aim` (taking aim before it: `aimed(pose, aim)` narrows
-  the squirrel's eyes), `press` (the paw in, resting, lifting slowly), `light` (none before t0, full from t0, half gone
-  every 0.3 s: a Source's `k`) and `glow` (the afterglow of what was touched); the contact lands on the first output
-  frame at or after t0 (the approach ending, the paw resting and the light full all through that frame), at any frame
-  rate.
+  `resample`, `morph`. Each starts from rest and settles: `pop` and `spring` leave with no speed, pass their mark
+  once and come back (`pop(t, t0, { over: 0.06, squash: 0.05 })` is a calm one, for a thing that arrives without a
+  show), `stagger`'s gaps shorten gently toward the last entrance, `bob`, `sway` and `shake` wander without repeating
+  or stalling. For a move of your own: `lead(u)` (four fifths of the way by half time, then a long arrival: a thing
+  that leads; what answers it takes the even ease), `springRest(t)` (a spring let go at rest), `drift1(x, seed)` (a
+  wander of about -1..1 that never stalls), `softLimit(x, m)` (a limit without a corner).
+- `strike(t, t0)`, one contact's clock: `aim` (taking aim before it: `aimed(pose, aim)` narrows
+  the squirrel's eyes), `press` (the paw in, resting, lifting slowly), `sink` (how far what was touched is pressed
+  in: move a key or a button by it times its depth, so it goes down under the paw and comes back up just behind it),
+  `light` (none before t0, full from t0, half gone every 0.3 s: a Source's `k`) and `glow` (the afterglow of what was
+  touched); the contact lands on the first output frame at or after t0 (the approach ending, the paw resting and the
+  light full all through that frame), at any frame rate.
 
 ## The Stage (`stage.ts`, `stage-gl.ts`, `art.ts`, `color.ts`)
 
 `st.cam = cam(…)` · `begin(out)` · `sky` · `sprite(art, x, y, { depth, scale, sx, sy, rot, anchor, tint, gain, rim,
-rimColor, add, blur, flat, crop, bend, bendFrom, screen, clip, sources, sourceRim })` · `disc` · `rect` · `capsule` · `ring` · `tri` · `glow` ·
+rimColor, add, blur, flat, crop, bend, bendFrom, screen, clip, haze, matte, sources, sourceRim })` · `disc` · `rect` · `capsule` · `ring` · `tri` · `glow` ·
 `sparkle` · `beam` · `puffs` · `contact` · `line(pts, w, col, { feather, add, dash, closed })` (points may carry `d`,
-their own depth) · `poly` · `planet` · `project` · `unproject` · `withClip` · `withMagnify` · `flush` · `end()` (the
-rig's post). Depth: 1 the subject, above 1 farther (parallax, haze), below 1 the foreground. `bake(w, h, paint,
+their own depth) · `poly` · `planet` · `project` · `unproject` · `withClip` · `withMagnify` · `withMatte` · `flush` ·
+`end()` (the rig's post). Depth: 1 the subject, above 1 farther (parallax, the air: "Distance", above), below 1 the
+foreground. `bake(w, h, paint,
 { res, anchor, rim })` and `Atlas` paint once, never in `render()`.
 
 The order of the calls is what covers what: `depth` scales, shifts and hazes a draw but never sorts it. A

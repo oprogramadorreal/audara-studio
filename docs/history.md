@@ -2384,3 +2384,76 @@ to the squirrels' faces, bodies or furs, or to the painters of the objects (moni
 gain motion only. **Not run:** the taste gate (no skill text changed) and the task evals; the 16-bit sheet on the
 new kit; `render.ts verify` and the live preview's frame time; the director's look at the crisper tail, which
 two numbers in `paintTail` undo.
+
+## The same world, drawn as the references draw it: every painter, every move (0.21.0, 2026-12-07)
+
+The director asked to improve the artwork and the animation of every visual element of the Nutlight kit
+(settings, objects, characters): the same world, in use on the channel, with more polished drawings and smoother,
+more expressive movement. The eight reference images were the visual target, the squirrels and their settings
+first; for how a movement starts, changes speed and settles, the Kurzgesagt video 0.19.0 and 0.20.0 studied. They
+asked for one five-second scene, rendered before and after and shown side by side.
+
+**What the comparison showed.** One scene was written once and drawn with both kits: a squirrel walks in to a
+desk on a terrace at night, a city behind; it presses a key, the screen fills, a pulse runs down a conduit to a
+tower, which answers; the squirrel turns to us and hops. Beside the references at the same size, the kit differed
+in how a form is built:
+- The squirrel: every fur mass was a soft ball (a fill under a radial glow) where references 01, 02 and 08 have
+  flat fills told apart by a few crisp planes. The body was about 1.1 heads from chin to floor (the references:
+  1.5 to 1.9), the head near a circle, the cream an owl mask at three-quarter, the resting arm a third leg, the
+  paw an ellipse with three lines, the tail a thin spiral whose dark tones were redder and far darker than
+  anything on its body.
+- The setting: far towers were pale slabs brighter than the sky beside them (0.33 to 0.36 against 0.20 to 0.27 of
+  luma) with windows 1.3 times their faces, where reference 05's are dark shapes with lit bays; 69% of the frame
+  sat in one band of value; a pine was a feather on a stick, a cloud a symmetric emblem with a ruled base, the
+  moon a shaded grey ball in a wide halo.
+- Light: a lamp's cone and halo, a window's glow and a screen's code hung in the air as veils (a warm wash turned
+  a blue tower grey-violet) where the references' light lies on surfaces.
+- Motion, measured against the study (a move leaves from rest, its parts arrive frames apart, the slow part
+  last; a pass beyond the mark is small and single): `pop` was 17% grown on its first frame, a walk's feet slid 33
+  to 39 px at each contact, a hop was a sine with no crouch and a speed jump of 311 units a second, a blink was
+  0.16 s, a pressed key did not move, and the tail's idle sway repeated itself visibly.
+
+**What changed** (the kit only; its README says what a scene author needs, and each painter's comment its why):
+- The squirrel (squirrel.ts, palette.ts): one shading recipe (`furTones`, `furMass`) paints every mass; a pear
+  body drawn 1.08 times as tall from the line of the feet (`TORSO`), haunches inside it, a wide-cheeked head with
+  eye patches over a muzzle, leaf ears, a mouth that is one line bent each frame, mitten paws whose pointing
+  finger ends on `joints().tip`, lids that close; one tail art for every view, its tones steps of the fur's own
+  base and a step under the body, standing behind the figure; the rim is the fur's pale tone (light.ts
+  `CHAR_LIGHT.rimFur`).
+- Its motion (squirrel.ts, motion.ts): `pop`, `spring`, `bob`, `sway` and `shake` start from rest; `lead`,
+  `springRest`, `drift1`, `softLimit`; `hop` crouches, flies a parabola and gives on landing; planted feet
+  (`plantN`, `plantF`) and a `walkTo` of whole steps that becomes a run past four steps a second; `poseKeys`
+  arrives eyes first, with a blink on a turn that `alive` knows of (`blinkIn`, `blinkAlso`); a 0.28 s blink; a
+  breath that travels chest to tail; typing that rests; `strike`'s `sink`.
+- The air and the light (stage.ts, stage-gl.ts, color.ts, light.ts): in a dark air a far thing sinks into the
+  night and its lights stay, dimmer by plane (`hazeAt`, `AIR_KEEPS`, `airKeeps`); `matte` for a pale thing that is
+  no light; `lands` for light that lies on what is behind it; night palettes that step back plane by plane and a
+  `HUB` palette.
+- Structures (structures.ts): towers of racks with cabinets, fans and capped roofs that return where their bays
+  are (`CylData`), `farTone`, `paintRackWall`, `paintRack`, `paintHangModule`, `paintHallRing`; spires,
+  balconies, arches and a room that take the light.
+- Nature and sky (props.ts, live.ts, art.ts): broad-leaved bushes, firs, a meadow in clumps, clouds in ranks,
+  a flat cream moon with seas, fewer and finer stars, hills, a sea, pots that take the night.
+- Objects (props.ts, art.ts): a monitor that lights its desk, a keyboard of keys, lamps whose light is on the
+  surface and a halo out of the shade, grounded chairs, code that glows without washing out, a window glow that
+  wakes a tower's own bays (`wakeBays`), conduits whose pulse has a direction (`pulseDir`).
+
+**How it was done, and what decided it.** Eight parts of the kit were first redrawn apart, each against the
+references it answers to. Put together they did not make one picture: the tail was a maroon slab beside an
+orange body, the hedge and the plants had gone near black, the city's lights were as bright at depth 8 as at 5,
+and the walk glided. A second pass took the whole in three regions (the squirrel as one drawing, its motion on
+that drawing, the frame's light) and is where the rules above come from. Each was decided on renders of the
+same files with both kits: the five-second scene, the cast and character sheets beside references 01 and 02,
+a gallery of every painter, one test scene under all thirteen rigs, and the 16-bit sheet. Numbers where a
+picture could be measured: the home tower's lights 0.68 of luma against faces of 0.15, each tower behind dimmer
+(0.65, 0.65, 0.57); the hedge 0.12 (0.17 on 0.20.0, 0.06 after the first pass); amber's tail 58.9 L* against a
+body of 63.2 (references 02 and 08: a tail 14 under the body; 01: about level with it); a landed foot that moves 0.13 units; a
+hop's worst speed jump 21 units a second.
+
+**Left out:** a grade in post, reflections of characters, a perspective ground, mountains and round-crowned
+trees; calmer `pop` and `spring` defaults (options); easing the front view's arm clamps (a paw can snap over
+three frames at a hop's take-off); the head's swap in a turn (one ghost frame each way under motion blur);
+`sitType` from behind on the longer body (an elbow lobe on the haunch). Far towers under the sunlit rigs are still
+pale slabs, and the night city is dimmer than reference 05's. **Not run:** the taste gate (no skill text
+changed: look.md and motion.md already ask for all of this) and the task evals; the live preview's frame time
+(the test scene renders about 5% slower than on 0.20.0).
