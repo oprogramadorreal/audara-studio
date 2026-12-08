@@ -311,7 +311,7 @@ async function hashInputs(r: Recipe) {
 }
 /** keyOf, from the inputs' hashes already read. */
 function keyFrom(r: Recipe, files: [string, string][], scale: number, tier?: Tier) {
-  const base ={ protocol: PROTOCOL, command: r.command, cwd: rel(r.cwd), inputs: r.inputs, fps: r.fps, frames: r.frames, size: r.size };
+  const base = { protocol: PROTOCOL, command: r.command, cwd: rel(r.cwd), inputs: r.inputs, fps: r.fps, frames: r.frames, size: r.size };
   const what: Record<string, unknown> = r.draft === null ? { ...base, scale, quality: r.quality }
     : tier === 'draft' ? { ...base, quality: r.quality, tier: 'draft', draft: r.draft } : { ...base, scale, quality: r.quality, tier: 'final' };
   return { key: sha(JSON.stringify({ ...what, files })), files, what, source: sourceOf(what, files) };
