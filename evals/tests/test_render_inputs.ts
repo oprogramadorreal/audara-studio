@@ -20,16 +20,18 @@ const helperSource = [
   declaration('function planPieces(', '\n}'),
   declaration('function inputsFingerprint(', '\n}'),
   declaration('function shotManifests(', '\n}'),
+  declaration('function draftShots(', '\n}'),
 ].join('\n');
 const compiled = new Bun.Transpiler({ loader: 'ts' }).transformSync(helperSource);
 type Piece = [number, number];
 type Helpers = {
   inputsFingerprint(browser: string, skip: string[]): string;
   shotManifests(): string;
+  draftShots(opened: Iterable<string>): { shot: string; dir: string; draft: boolean }[];
   planPieces(from: number, to: number, fps: number, cuts: number[], stateful: Piece[], shutter: number): Piece[];
 };
 const makeHelpers = new Function('path', 'existsSync', 'lstatSync', 'readdirSync', 'readFileSync', 'PROJECT', 'Bun', 'process',
-  `${compiled}\nreturn { inputsFingerprint, planPieces, shotManifests };`) as (...args: unknown[]) => Helpers;
+  `${compiled}\nreturn { inputsFingerprint, planPieces, shotManifests, draftShots };`) as (...args: unknown[]) => Helpers;
 const tempRoot = realpathSync(os.tmpdir());
 const scratch = mkdtempSync(path.join(tempRoot, 'audara-render-inputs-test-'));
 const helpers = makeHelpers(path, existsSync, lstatSync, readdirSync, readFileSync, scratch, Bun,
@@ -105,6 +107,20 @@ test('a shot made again shows in the shots\' manifests (what a --jobs render com
   check(helpers.shotManifests() === before, 'a manifest removed was not seen');
   write('footage/made/manifest.json', '{"frames":1,"fps":30,"dir":"g2-11111111","made":"scripts/shot.ts"}');
   check(helpers.shotManifests() !== before, 'a manifest rewritten was not seen');
+});
+test('of the shots a page opened, a shot\'s draft is the one whose version\'s record says so; a manifest\'s own "tier", a shot not opened, or footage shot.ts didn\'t make is not', () => {
+  const shot = (name: string, manifest: object, made?: object) => {
+    write(`footage/${name}/manifest.json`, JSON.stringify({ frames: 1, fps: 30, ...manifest }));
+    if (made) write(`footage/${name}/g1-aaaaaaaa/made.json`, JSON.stringify(made));
+  };
+  shot('rough', { dir: 'g1-aaaaaaaa', made: 'scripts/shot.ts', tier: 'draft' }, { tier: 'draft' });
+  shot('done', { dir: 'g1-aaaaaaaa', made: 'scripts/shot.ts', tier: 'final' }, { tier: 'final' });
+  shot('plain', { dir: 'g1-aaaaaaaa', made: 'scripts/shot.ts', tier: 'draft' }, {});
+  shot('captured', { tier: 'draft' });
+  shot('unopened', { dir: 'g1-aaaaaaaa', made: 'scripts/shot.ts', tier: 'draft' }, { tier: 'draft' });
+  const got = helpers.draftShots(['rough', 'done', 'plain', 'captured', 'missing']);
+  check(JSON.stringify(got) === JSON.stringify([{ shot: 'done', dir: 'g1-aaaaaaaa', draft: false }, { shot: 'plain', dir: 'g1-aaaaaaaa', draft: false }, { shot: 'rough', dir: 'g1-aaaaaaaa', draft: true }]), `opened: ${JSON.stringify(got)}`);
+  check(helpers.draftShots([]).length === 0, 'a page that opened no shot');
 });
 test('video notes and its YouTube package stay excluded', () => {
   const before = fingerprint();

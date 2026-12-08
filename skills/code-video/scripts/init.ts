@@ -426,7 +426,20 @@ function engineGuide() {
 function renderer() {
   let text = '';
   try { text = readFileSync(path.join(P, 'scripts', 'render.ts'), 'utf8'); } catch {}
-  return { size: text.includes('--size WxH'), changes: text.includes('--since <report>'), refine: text.includes('sets `refine = true`'), jobs: text.includes('--jobs N') };
+  return { size: text.includes('--size WxH'), changes: text.includes('--since <report>'), refine: text.includes('sets `refine = true`'), jobs: text.includes('--jobs N'), drafts: text.includes("A shot's draft (scripts/shot.ts") };
+}
+
+/**
+ * The shots whose recipe declares a draft (a shot's draft and its final, scripts/shot.ts 0.22.0), when the
+ * project's own shot.ts makes them: AGENTS.md speaks of tiers only then, so an older project reads as before.
+ */
+function tieredShots(shots: string[]) {
+  let text = '';
+  try { text = readFileSync(path.join(P, 'scripts', 'shot.ts'), 'utf8'); } catch {}
+  if (!text.includes('make --final')) return [];
+  return shots.filter((s) => {
+    try { const d = JSON.parse(readFileSync(path.join(P, 'shots', s, 'shot.json'), 'utf8')).draft; return d !== undefined && d !== null; } catch { return false; }
+  });
 }
 
 /** The shots a program makes here (scripts/shot.ts): each folder of shots/ that holds a recipe, shot.json. */
@@ -440,8 +453,12 @@ function shotRecipes() {
 function agentsSection(): string {
   const vids = listVideos();
   const r = renderer();
-  const shots = shotRecipes();
-  const lacks = [...(r.size ? [] : ['`--size` for a second format']), ...(r.changes ? [] : ["`verify`'s list of what changed since its last run"]), ...(r.jobs ? [] : ['`video --jobs` for a long render'])];
+  const shots = shotRecipes(), tiered = tieredShots(shots);
+  const lacks = [...(r.size ? [] : ['`--size` for a second format']), ...(r.changes ? [] : ["`verify`'s list of what changed since its last run"]), ...(r.jobs ? [] : ['`video --jobs` for a long render']), ...(r.drafts || !tiered.length ? [] : ["the refusal to make a final render or a poster from a shot's draft (until then, `bun scripts/shot.ts make --final` each shot with a draft before either)"])];
+  const code = (s: string) => '`' + s + '`';
+  const tiers = tiered.length
+    ? ` ${tiered.map(code).join(', ')} ${tiered.length > 1 ? 'have' : 'has'} a draft (the recipe's \`"draft"\`): a plain \`make\` makes the shot's draft, smaller and with fewer samples, for the preview and for notes; \`make --final <shot>\` makes the final, which a final render and a poster need (render.ts refuses a shot's draft there), and refuses inputs whose draft nobody has seen yet; \`frame <shot> --t <seconds> --final\` renders one frame of it at full quality to judge. Make the finals before a final render, \`verify\` and the critic's review of it, in the background when one outlasts a turn, and say how long it will take (\`status\` says how far a make is).`
+    : '';
   const cell = (s: string) => s.replace(/[\r\n]+/g, ' ').replace(/\|/g, '\\|');
   const rows = vids.length
     ? vids.map((v) => `| \`${v.name}\` | ${cell(v.title)} | \`videos/${v.name}/TREATMENT.md\` | \`bun scripts/render.ts link --video ${v.name}\` |`)
@@ -459,7 +476,7 @@ function agentsSection(): string {
     '',
     `- **Shared look:** \`docs/STYLE.md\` in words and \`src/look.ts\` in code (palette, post). **Engine guide:** \`docs/ENGINE.md\` (the scene API, its rules, the render commands; every option is in the header of \`scripts/render.ts\`).`,
     ...(existsSync(path.join(P, 'src', 'realism')) ? ["- **Photographic 3D:** `src/realism/` is the code-video skill's realism kit, used by scenes that should read as photographed; its `README.md` has the rules that keep the shared renderer and the frames stable (shadows only inside `withRenderer`, samples from the sub-frame's index, `refine = true` on its scenes, " + (r.refine ? 'whose stretches render.ts then renders with a fixed 12 sub-frames).' : "and `--samples 12` on renders of their stretches: this project's render.ts predates that default).")] : []),
-    ...(shots.length ? [`- **Shots made by programs:** ${shots.map((s) => `\`${s}\``).join(', ')} ${shots.length > 1 ? 'are' : 'is'} drawn outside the browser by a program in \`shots/<shot>/\` (its recipe, \`shot.json\`) and played from \`footage/<shot>/\`. After a change to a shot's program or inputs, \`bun scripts/shot.ts make <shot>\` (it says whether a running preview reloads on it); \`status\` says which are stale and why, \`check <shot>\` holds the program to the f(t) rule on a sample of frames, and \`--help\` has the rest. \`make\` runs a shot's command whenever the shot is stale and \`check\` runs it again, so it stays free and offline.`] : []),
+    ...(shots.length ? [`- **Shots made by programs:** ${shots.map((s) => `\`${s}\``).join(', ')} ${shots.length > 1 ? 'are' : 'is'} drawn outside the browser by a program in \`shots/<shot>/\` (its recipe, \`shot.json\`) and played from \`footage/<shot>/\`. After a change to a shot's program or inputs, \`bun scripts/shot.ts make <shot>\` (it says whether a running preview reloads on it); \`status\` says which are stale and why, \`check <shot>\` holds the program to the f(t) rule on a sample of frames, and \`--help\` has the rest. \`make\` runs a shot's command whenever the shot is stale and \`check\` runs it again, so it stays free and offline.${tiers}`] : []),
     "- **Preview:** `bun scripts/render.ts preview --video <video> --t <seconds>` starts it unless it runs and prints its link, `<preview>/?v=<video>&t=<seconds>`, after checking the server is this project's: another app may hold Vite's default port, 5173. Run it yourself (the director doesn't run commands), before the first scene and again in a new session; the preview runs in a process of its own, so it outlives your turn, until `preview --stop`. Every change gets a link.",
     `- **Render:** \`bun scripts/render.ts stills|sheet|verify|video|poster --video <video>\` (into \`out/<video>/\`${r.size ? '; a second format of the video, recomposed for its frame, is `--size 1080x1920` on any of them and on `preview`, into `out/<video>/1080x1920/`' : ''}; \`video --draft\` for a quick look; \`--scale 2\` for twice the size (4K from 1080p; \`--scale 3\` from 720p), every frame drawn again, once the files it shows have the most pixels their sources give (the code-video skill's \`references/contract.md\`, "4K"); a full \`video\` render takes minutes${r.jobs ? ', hours for a long video (`--jobs 3` renders it in pieces at once, 2 on a laptop; `--resume` after an interruption)' : ''}: wait for it before replying). Before calling a change to a video done: \`bun run check\` and \`verify\`${r.changes ? ", whose last lines name the stretches whose frames changed since its last run: they should be the ones the note names or forces, and any other is a side effect to undo or to report with its link. With no `out/<video>/verify.json` yet (`out/` isn't committed), run `verify` once before you change anything, so there is something to compare with." : '.'}`,
     ...(lacks.length ? [`- **This project's \`scripts/render.ts\` is older than the code-video skill's:** it lacks ${lacks.join(' and ')}. Running the skill's \`scripts/init.ts\` here again with \`--force\` updates it, and every other file that differs from the template's, the example video's included (\`videos/example/\`: its timeline, scenes, audio and data); it keeps each replaced file beside it as \`<file>.orig\`, and never replaces \`src/engine/\`, \`src/look.ts\`, \`docs/\`, \`README.md\` or any other video. Read what it reports as replaced, and bring back from the \`.orig\` copies what the project had changed on purpose. Until then, don't use what it lacks.`] : []),
@@ -479,8 +496,9 @@ function writeAgents() {
   const file = path.join(P, 'AGENTS.md');
   const section = agentsSection();
   const r = renderer();
-  if (!r.size || !r.changes || !r.jobs)
-    log(`  scripts/render.ts: older than the template's (${[...(r.size ? [] : ['no --size']), ...(r.changes ? [] : ['no change report in verify']), ...(r.jobs ? [] : ['no --jobs'])].join(', ')}): run init again with --force to update it (it also resets every other file that differs from the template's, videos/example/ included, keeping each as <file>.orig); AGENTS.md says so meanwhile`);
+  const draftless = !r.drafts && tieredShots(shotRecipes()).length > 0;
+  if (!r.size || !r.changes || !r.jobs || draftless)
+    log(`  scripts/render.ts: older than the template's (${[...(r.size ? [] : ['no --size']), ...(r.changes ? [] : ['no change report in verify']), ...(r.jobs ? [] : ['no --jobs']), ...(draftless ? ["no refusal of a final render from a shot's draft"] : [])].join(', ')}): run init again with --force to update it (it also resets every other file that differs from the template's, videos/example/ included, keeping each as <file>.orig); AGENTS.md says so meanwhile`);
   try {
     if (!existsSync(file)) {
       writeFileSync(file, `# ${path.basename(P)}\n\n${section}\n`);

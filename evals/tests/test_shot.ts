@@ -979,6 +979,32 @@ test('make of a shot with a draft says so when the project\'s render.ts is older
   } finally { q.done(); }
 });
 
+test('init\'s AGENTS.md speaks of a shot\'s draft only when a recipe declares one and the project\'s shot.ts makes them, and names an older render.ts that lacks the refusal', () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'audara shot init-'));
+  const init = (dir: string) => Bun.spawnSync(['bun', path.resolve(TEMPLATE, '../../scripts/init.ts'), dir, '--no-install'], { stdout: 'pipe', stderr: 'pipe' });
+  const agents = (dir: string) => readFileSync(path.join(dir, 'AGENTS.md'), 'utf8');
+  const says = /has a draft \(the recipe's `"draft"`\): a plain `make` makes the shot's draft/;
+  try {
+    const dir = path.join(root, 'p');
+    mkdirSync(path.join(dir, 'shots/bars'), { recursive: true });
+    writeFileSync(path.join(dir, 'shots/bars/shot.json'), JSON.stringify(RECIPE));
+    init(dir);
+    check(/Shots made by programs:\*\* `bars` is drawn/.test(agents(dir)) && !says.test(agents(dir)), 'a shot without tiers');
+    writeFileSync(path.join(dir, 'shots/bars/shot.json'), JSON.stringify(TIERED));
+    init(dir);
+    check(says.test(agents(dir)) && /`bars` has a draft/.test(agents(dir)) && !/refusal to make a final render/.test(agents(dir)), 'a shot with a draft');
+    // (a project of 0.21.0: its shot.ts has no tiers, so AGENTS.md says nothing of them; its render.ts lacks the refusal)
+    const old = (file: string) => Bun.spawnSync(['git', 'show', `${BEFORE_TIERS}:skills/code-video/assets/template-webgl/scripts/${file}`], { cwd: REPO, stdout: 'pipe' }).stdout;
+    if (!old.length) return;
+    writeFileSync(path.join(dir, 'scripts/render.ts'), old('render.ts'));
+    const r = init(dir);
+    check(/refusal to make a final render or a poster from a shot's draft/.test(agents(dir)) && /no refusal of a final render from a shot's draft/.test(r.stdout.toString()), `an older render.ts: ${r.stdout}`);
+    writeFileSync(path.join(dir, 'scripts/shot.ts'), old('shot.ts'));
+    init(dir);
+    check(!says.test(agents(dir)) && !/shot's draft/.test(agents(dir)), 'an older shot.ts');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 let passed = 0;
 for (const [name, run] of cases) {
   try { await run(); passed++; console.log('PASS ' + name); }

@@ -1248,6 +1248,8 @@ function shotManifests() {
 }
 /** The shots' manifests when this run started, before any page opened (videoInPieces compares them before the join). */
 let SHOTS_AT_START = '';
+/** Browsers a --jobs run opened besides the first, closed when the run ends however it ends. */
+const extraBrowsers: Browser[] = [];
 /**
  * Of the shots a page opened, those whose version on screen is a shot's draft (scripts/shot.ts, a shot with two
  * tiers): by the record in the version's own folder, made.json, which only shot.ts writes, so a project's own
@@ -1279,8 +1281,6 @@ function lease(opened: { shot: string; dir: string }[]) {
     renameSync(`${LEASE}.tmp`, LEASE);
   } catch { /* (a lease protects a render from a make meanwhile; without one it runs as before) */ }
 }
-/** Browsers a --jobs run opened besides the first, closed when the run ends however it ends. */
-const extraBrowsers: Browser[] = [];
 
 /** What a video run will write, said before the minutes or hours it takes: a size or length nobody wanted is stopped now, not found at the end. */
 function announce(info: Info, out: string, from: number, to: number, fps: number, total: number, segs: Info['audio'], how = '') {
