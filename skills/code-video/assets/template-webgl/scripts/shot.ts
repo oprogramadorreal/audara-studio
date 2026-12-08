@@ -95,10 +95,12 @@
 // that was ended shares nothing with the next; but a final that was ended keeps its frames, and the next make of
 // the same final renders only those missing. While the program runs, make looks at its inputs every 10 s: a
 // change ends it and its processes at once (nothing is published), and a make started for the new inputs takes
-// over. It keeps .audara-cache/shots/<shot>.progress.json while it runs ({ shot, tier, phase: preparing,
-// rendering or encoding, done, total, startedAt, updatedAt, pid, token, source }: true while the lock's process
-// runs), and says how far it is every 30 s of a long make. Everything that reads or writes a shot's state runs
-// under one lock per shot (.audara-cache/shots/<shot>.lock).
+// over. It keeps .audara-cache/shots/<shot>.progress.json while it runs ({ shot, tier: draft, final or null,
+// phase: preparing, rendering or encoding, done, total, startedAt, updatedAt, pid, token, source }, written
+// whole and renamed into place, updatedAt within about 5 s in every phase; removed when the make ends; true
+// while its token is the lock's and the lock's process runs), and says how far it is every 30 s of a long make.
+// Everything that reads or writes a shot's state runs under one lock per shot (.audara-cache/shots/<shot>.lock,
+// { pid, token, at }). Other programs read these two files: their names and fields stay as they are.
 import { copyFileSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync, openSync, closeSync, unlinkSync, type Dirent } from 'node:fs';
 import path from 'node:path';
 
@@ -701,6 +703,10 @@ function tracker(shot: string, token: string, tier: Tier | null, total: number, 
     wrote = Date.now();
   };
   write();
+  // (a heartbeat: updatedAt stays within about 5 s in every phase, the encode's hashing and ffmpeg passes too,
+  // so a reader can tell a make still running from one that stopped without a word)
+  const beat = setInterval(() => { if (Date.now() - wrote >= 4500) write(); }, 5000);
+  beat.unref?.();
   return {
     update(done: number, phase: Progress['phase'] = done ? 'rendering' : 'preparing') {
       const now = Date.now(), changed = phase !== p.phase, moved = done !== p.done;
@@ -715,7 +721,10 @@ function tracker(shot: string, token: string, tier: Tier | null, total: number, 
         log(`  ${shot}: ${tier ? `${tier}, ` : ''}${phase === 'preparing' ? `preparing (${Math.round((now - t0) / 1000)} s, no frame yet)` : `${done}/${total} frames`}${rate > 0 && phase === 'rendering' ? `, ${(1 / rate).toFixed(1)} s a frame over the last minute, about ${left >= 90 ? `${Math.round(left / 60)} min` : `${Math.round(left)} s`} left` : ''}`);
       }
     },
-    end() { try { const o = JSON.parse(readFileSync(progressFile(shot), 'utf8')); if (o.token === token) unlinkSync(progressFile(shot)); } catch {} },
+    end() {
+      clearInterval(beat);
+      try { const o = JSON.parse(readFileSync(progressFile(shot), 'utf8')); if (o.token === token) unlinkSync(progressFile(shot)); } catch {}
+    },
   };
 }
 
