@@ -3,12 +3,13 @@
 // screens with illuminated code that types, a router, the glowing cable and conduits with their data packets, lamps
 // with cones of light, plants, frames, a chair, a mug. Colours come from the rig (R.c.*), never typed here.
 import { bake, smooth, rr, type Art, type Pt } from './art';
-import { css, gain, lin, mixs, type Col } from './color';
+import { airNight, css, gain, lin, mixs, type Col } from './color';
 import { Path } from './motion';
 import type { Stage, DrawOpts } from './stage';
+import type { CylData } from './structures';
 import { GLOW3, type Rig } from './light';
 import { moonSeas } from './live';
-import { clamp, hash, lerp, mod, mulberry32, smootherstep, TAU, type V2 } from '../engine/util';
+import { clamp, hash, lerp, mod, mulberry32, smoothstep, smootherstep, TAU, type V2 } from '../engine/util';
 
 type C2 = CanvasRenderingContext2D;
 export const ell = (x: number, y: number, rx: number, ry: number, rot = 0) => { const p = new Path2D(); p.ellipse(x, y, rx, ry, rot, 0, TAU); return p; };
@@ -73,10 +74,11 @@ export function leafPath(len: number, wid: number, bow = 0, tip = 0): Path2D {
  * fold (the references' two-tone leaves; in a bowed leaf the fold lies off the middle, so one half is the broader).
  * No vein is drawn unless `rib` names its colour (then a hairline). `edge` lays a crescent of that colour along the
  * contour facing the light, widest at the leaf's shoulder (a leaf catching a lamp or the moon on its edge; a leaf
- * too small to carry one three px wide gets none). `bow`: see leafPath; left out, the leaf bows a little, away from
+ * too small to carry one three px wide gets none; `edgeW` its width as a share of the leaf's, default 0.26: a clump's
+ * big leaves take less, so the light stays an edge and never a band). `bow`: see leafPath; left out, the leaf bows a little, away from
  * the side it leans to (no leaf in the references is a symmetric almond). `tip`: see leafPath.
  */
-export function paintLeaf(c: C2, x: number, y: number, len: number, wid: number, rot: number, col: string, o: { lit?: string; rib?: string | null; light?: Pt; litA?: number; bow?: number; edge?: string; tip?: number } = {}) {
+export function paintLeaf(c: C2, x: number, y: number, len: number, wid: number, rot: number, col: string, o: { lit?: string; rib?: string | null; light?: Pt; litA?: number; bow?: number; edge?: string; edgeW?: number; tip?: number } = {}) {
   const bow = o.bow ?? (rot > 0 ? -0.35 : 0.35), tip = o.tip ?? 0, p = leafPath(len, wid, bow, tip), b = bow * wid * 0.5, e = clamp(bow, -1, 1) * wid * 0.24;
   const L = o.light ?? [0.3, -1], sd = Math.sign(L[0] * Math.cos(rot) + L[1] * Math.sin(rot) || 1);
   c.save(); c.translate(x, y); c.rotate(rot);
@@ -90,7 +92,7 @@ export function paintLeaf(c: C2, x: number, y: number, len: number, wid: number,
     c.lineTo(far, -len); c.lineTo(far, 0); c.closePath(); c.fill();
     c.restore();
   }
-  const ew = wid * 0.26;
+  const ew = wid * (o.edgeW ?? 0.26);
   if (o.edge && ew >= 3) {
     // the leaf less itself moved off the light: what is left is a crescent, widest where the edge faces the light
     const less = new Path2D();
@@ -131,7 +133,7 @@ function paintFan(c: C2, rnd: () => number, x: number, y: number, len: number, b
   list.sort((p, q) => (p.back ? 0 : 1) - (q.back ? 0 : 1) || q.l - p.l);
   for (const f of list) {
     const col = f.back ? mixs(T.base, T.mid, 0.7) : T.base, tip = blade ? 0 : 0.8;
-    if (f.pick > 0.72 && f.face > -0.25 && lk > 0.05) paintLeaf(c, x, y, f.l, f.wid, f.a, mixs(col, T.mid, 0.5), { bow: f.bow, tip, lit: T.lit, light: [lx, ly], litA: 0.35 + 0.65 * lk, edge: T.rim && f.pick > 0.86 && !f.back ? css(T.rim, 0.3 + 0.7 * lk) : undefined });
+    if (f.pick > 0.72 && f.face > -0.25 && lk > 0.05) paintLeaf(c, x, y, f.l, f.wid, f.a, mixs(col, T.mid, 0.5), { bow: f.bow, tip, lit: T.lit, light: [lx, ly], litA: 0.35 + 0.65 * lk, edge: T.rim && f.pick > 0.86 && !f.back ? css(T.rim, 0.3 + 0.7 * lk) : undefined, edgeW: Math.min(0.26, 0.1 + 4 / Math.max(f.wid, 1)) });
     else paintLeaf(c, x, y, f.l, f.wid, f.a, col, { bow: f.bow, tip });
   }
 }
@@ -492,10 +494,10 @@ function paintPot(c: C2, R: Rig, pw: number, ph: number, kind: 0 | 1 | 2) {
   const glaze = kind === 1 ? mixs(k.paper, k.wallShade, 0.22) : kind === 2 ? mixs(k.wood, k.rug, 0.45) : k.pot;
   // (the night keeps each glaze its hue: the cream sinks toward the palette's own night pot, a lavender grey, the
   // terracotta toward a red-brown; nothing of the night's blue is mixed in here)
-  const col = kind === 0 ? glaze : kind === 1 ? mixs(deepen(glaze, 0.66 * d), k.pot, 0.6 * d) : mixs(deepen(glaze, 0.62 * d), k.rugInner, 0.25 * d);
+  const col = kind === 0 ? glaze : kind === 1 ? mixs(deepen(glaze, 0.66 * d), k.pot, 0.85 * d) : mixs(deepen(glaze, 0.5 * d), k.rugInner, 0.25 * d);
   // (by day its lit side takes the key's colour and its shade the rig's shadow; at night both stay the glaze's own
   // hue, lighter and deeper, or a cool key and a navy shadow would make every pot the same blue-grey)
-  const dark = mixs(mixs(col, R.hex.shadow, 0.6), mixs(deepen(col, 0.52), R.hex.shadow, 0.2), d), lit = mixs(mixs(col, R.hex.key, 0.34), mixs(gain(col, 2.1), R.hex.key, 0.06), d), soil = mixs(mixs(k.woodDark, k.wood, 0.25), R.hex.shadow, 0.45 * d);
+  const dark = mixs(mixs(col, R.hex.shadow, 0.6), mixs(deepen(col, 0.4), R.hex.shadow, 0.14), d), lit = mixs(mixs(col, R.hex.key, 0.34), mixs(gain(col, 2.1), R.hex.key, 0.06), d), soil = mixs(mixs(k.woodDark, k.wood, 0.25), R.hex.shadow, 0.45 * d);
   const ry = pw * 0.085, yo = -ph * 1.16 + ry, rimH = ph * 0.2, bow = pw * 0.035;
   // the contact shadow, lying a little to the side away from the light
   c.save(); c.translate(-sx * pw * 0.05, 0.5); c.scale(1, Math.min(0.11, 6 / (pw * 0.62)));
@@ -543,7 +545,7 @@ function paintPot(c: C2, R: Rig, pw: number, ph: number, kind: 0 | 1 | 2) {
  */
 function potLeaves(c: C2, R: Rig, box: [number, number, number, number], leaves: { x: number; y: number; len: number; wid: number; rot: number; back: boolean; bow: number }[]) {
   const k = R.c, d = nightOf(R), [lx, ly] = skyLight(R), [bx, by, bw, bh] = box;
-  const face = mixs(k.plant, mixs(deepen(k.plant, 0.62), k.leafTeal, 0.5), d), lit = mixs(k.plantLit, mixs(k.leafTealLit, k.plantLit, 0.3), d), back = mixs(face, mixs(k.leafNear, k.leafTeal, 0.5 * d), 0.4);
+  const face = mixs(k.plant, mixs(deepen(k.plant, 0.38), k.leafTeal, 0.25), d), lit = mixs(k.plantLit, mixs(k.leafTealLit, k.plantLit, 0.3), d), back = mixs(face, mixs(k.leafNear, k.leafTeal, 0.5 * d), 0.4);
   const shade = css(deepen(back, 0.5), 0.7), edge = mixs(lit, R.hex.key, 0.35);
   c.save(); c.translate(bx, by);
   sheet(c, bw, bh, (g) => {
@@ -585,7 +587,7 @@ export function paintPottedPlant(c: C2, R: Rig, s = 1, seed = 3) {
  * the rig as paintPottedPlant does. */
 export function paintSmallPlant(c: C2, R: Rig, s = 1, seed = 5, trail = 0) {
   const k = R.c, rnd = mulberry32(seed), d = nightOf(R), [lx, ly] = skyLight(R);
-  const face = mixs(k.plant, mixs(deepen(k.plant, 0.62), k.leafTeal, 0.5), d), dark = mixs(face, mixs(k.leafNear, k.leafTeal, 0.5 * d), 0.4), lit = mixs(k.plantLit, mixs(k.leafTealLit, k.plantLit, 0.3), d);
+  const face = mixs(k.plant, mixs(deepen(k.plant, 0.38), k.leafTeal, 0.25), d), dark = mixs(face, mixs(k.leafNear, k.leafTeal, 0.5 * d), 0.4), lit = mixs(k.plantLit, mixs(k.leafTealLit, k.plantLit, 0.3), d);
   c.save(); c.scale(s, s);
   paintPot(c, R, 36, 24, (seed % 3) as 0 | 1 | 2);
   for (let j = 0; j < trail; j++) { // a trailing vine: a stem swinging down, broad heart-shaped leaves along it
@@ -1077,7 +1079,7 @@ export function paintMonitor(c: C2, R: Rig, w: number, h: number, o: { light?: b
  */
 export function paintKeyboard(c: C2, R: Rig, w = 150) {
   const k = R.c, H = Math.min(24, w / 8), top = 2 - H, lip = 2 - H * 0.3, inset = w * 0.055;
-  const plane = mixs(k.device, k.rackGroove, 0.45), keyC = mixs(k.device, k.metal, 0.8), keyLit = mixs(keyC, mixs(k.screenGlow, k.code4, 0.3), 0.5), front = mixs(k.device, k.rackGroove, 0.62);
+  const plane = mixs(k.device, k.rackGroove, 0.45), keyC = mixs(k.device, k.metal, 0.9), keyLit = mixs(keyC, mixs(k.screenGlow, k.code4, 0.55), 0.8), front = mixs(k.device, k.rackGroove, 0.62);
   footShadow(c, R, 0, w * 0.53, { y: 2, ry: 3.2 });
   c.fillStyle = front; c.fill(rr(-w / 2, lip - 2, w, 4 - lip, [0, 0, 3, 3]));
   const face = new Path2D();
@@ -1162,8 +1164,10 @@ export function paintDeskLamp(c: C2, R: Rig, s = 1, o: { pool?: number } = {}): 
   const pk = o.pool ?? 1;
   if (pk > 0) {
     c.save(); c.beginPath(); c.rect(-100, 0, 160, 14); c.clip();
-    c.translate(-47, 0.2); c.scale(1, 0.2);
-    c.fillStyle = rgrad(c, 0, 0, 46, [[0, css(k.lampLight, 0.8 * pk)], [0.4, css(k.warmLight, 0.52 * pk)], [1, css(k.warmLight, 0)]]); c.fill(ell(0, 0, 46, 46));
+    // (it has fallen to nothing 94 units left of the base, inside this clip and inside the box a scene bakes the lamp
+    // in, about 95 units to that side: its edge is its own fall-off and never a cut)
+    c.translate(-44, 0.2); c.scale(1, 0.24);
+    c.fillStyle = rgrad(c, 0, 0, 50, [[0, css(k.lampLight, 0.86 * pk)], [0.4, css(k.warmLight, 0.62 * pk)], [0.78, css(k.warmLight, 0.2 * pk)], [1, css(k.warmLight, 0)]]); c.fill(ell(0, 0, 50, 50));
     c.restore();
   }
   footShadow(c, R, 2, 27);
@@ -1493,10 +1497,12 @@ export function paintArmchair(c: C2, R: Rig, s = 1, part: ChairPart = 'all') {
 // Light: a lamp's cone and pool, live
 // ------------------------------------------------------------------------------------------------------------
 /**
- * A warm lamp: its bulb, a tight halo round it, a faint cone of light down (dir radians), a pool where it lands. `k`
- * its brightness. The light is read on what it lands on, not in the air: the halo is about one shade wide and the cone
- * faint; the pool turns its surface toward the light's colour, with a brighter core. `wall` (a radius, px) when a
- * wall stands right behind the lamp: a patch of the wall that far round the bulb turned toward the light's colour.
+ * A warm lamp: its bulb, a soft halo round it, a faint cone of light down (dir radians), a pool where it lands. `k`
+ * its brightness. The light is read on what it lands on more than in the air: the halo is the lamp's own warmth in the
+ * air just out of its mouth, about a shade wide (what says the lamp is on, against a night sky as against a wall; none
+ * of it behind the shade), and the cone stays faint; the pool turns its surface toward the light's colour, with a
+ * brighter core. `wall` (a radius, px) when a wall stands right behind the lamp: a patch of the wall that far round the
+ * bulb turned toward the light's colour.
  */
 export function drawLampLight(st: Stage, R: Rig, x: number, y: number, o: DrawOpts & { k?: number; dir?: number; len?: number; spread?: number; pool?: { x: number; y: number; rx: number; ry: number }; wall?: number } = {}) {
   const k = o.k ?? 1;
@@ -1509,7 +1515,10 @@ export function drawLampLight(st: Stage, R: Rig, x: number, y: number, o: DrawOp
     st.glow(pool.x, pool.y, pool.rx * 1.1, R.c.warmLight, { ...d, ry: pool.ry * 1.1, k: 1.6, add: 0, alpha: Math.min(1, 0.4 * k) * (d.alpha ?? 1) });
     st.glow(pool.x, pool.y, pool.rx * 0.75, R.c.lampLight, { ...d, ry: pool.ry * 0.75, k: 2.2, gain: 0.2 * k });
   }
-  st.glow(x, y, 56, R.c.warmLight, { ...d, gain: 0.13 * k, k: 3 });
+  // (the halo's middle lies a little out of the mouth, the way the light goes: behind the shade the air stays dark,
+  // so what stands behind the lamp's head keeps its own colours)
+  const hd = o.dir ?? Math.PI / 2;
+  st.glow(x + Math.cos(hd) * 28, y + Math.sin(hd) * 28, 84, mixs(R.c.warmLight, R.c.lampLight, 0.25), { ...d, gain: 0.3 * k, k: 3.4 });
   st.glow(x, y, 22, R.c.lampLight, { ...d, gain: GLOW3.lamp * k, k: 3 });
 }
 /**
@@ -1713,10 +1722,64 @@ export function drawTube(st: Stage, R: Rig, path: Path, t: number, o: TubeOpts =
 export const pathThrough = (pts: V2[], per = 20) => Path.through(pts, false, per);
 
 /**
+ * A tower of racks waking under light that lands on it: the bays of the lit arts behind the box (Stage.lit: a tower
+ * or a rack wall drawn earlier this frame at the same depth) come alive as `k` rises, each at a strength of its own:
+ * the ones in the box's middle first, the ones at its edge last. A bay that is awake has its own lights brighter (the
+ * light lands inside its recess: what is lit there takes it, the near-black round it barely, and the tower's face
+ * none of it, so no veil lies on the face), and some of its unlit units come on where they are, each a bar of the
+ * tower's own light (the colours its painter lit the others with, about four in ten of them amber), a little over
+ * the baked ones' brightness, on or off within a narrow step of `k` (few are ever caught between). By `k` 0.8 the bays
+ * in the box are awake and about two woken units in three are on; the rest come on above that, all of them by 1.6, as
+ * a flash peaks, and go off again as it settles (a `k` that jumps takes them all in the same few frames: the spread
+ * shows in a `k` that ramps, and in the settling). Only in a dark air (color.ts's airNight), where a light shines
+ * through: by day and through the golden hour nothing wakes, and the light is the soft one drawWindowGlow lays on any
+ * wall. False when no such art is behind the box or the air is sunlit.
+ */
+function wakeBays(st: Stage, R: Rig, x: number, y: number, w: number, h: number, k: number, col: Col, d: DrawOpts): boolean {
+  const depth = d.depth ?? 1, night = airNight(st.look);
+  if (!(night > 0)) return false;
+  let found = false;
+  for (const n of st.lit) {
+    if (n.depth !== depth) continue;
+    const a = n.art, D = a.data as CylData, sx = Math.abs(n.sx), sy = Math.abs(n.sy);
+    const X = (px: number) => n.x + (px + (a.ox ?? 0) - n.ax * a.w) * n.sx, Y = (py: number) => n.y + (py + (a.oy ?? 0) - n.ay * a.h) * n.sy;
+    if (Math.min(X(0), X(a.w)) > x + w / 2 || Math.max(X(0), X(a.w)) < x - w / 2 || Math.min(Y(0), Y(a.h)) > y + h / 2 || Math.max(Y(0), Y(a.h)) < y - h / 2) continue;
+    // the strength at which the thing at (wx, wy) comes on: a draw of its own and its distance from the box's middle,
+    // later toward the box's edge (which so has no line of its own), and `late` of them later still (0..1 of them)
+    const from = (wx: number, wy: number, i: number, salt: number, late: number) => {
+      const ux = (wx - x) / (w / 2), uy = (wy - y) / (h / 2), e = Math.max(Math.abs(ux), Math.abs(uy));
+      if (e >= 1) return 1e3; // (outside the box: never)
+      return 0.04 + 0.62 * (0.5 * hash(i, salt) + 0.5 * Math.min(1, Math.hypot(ux, uy))) + 0.7 * smoothstep(0.78, 1, e) + 0.7 * clamp((hash(i, salt + 1) - 1 + late) / Math.max(late, 1e-3));
+    };
+    for (let i = 0; i < D.bays.length; i++) {
+      const b = D.bays[i]!, bx = X(b.x + b.w / 2), by = Y(b.y + b.h / 2), th = from(bx, by, i, 31, 0);
+      if (Math.abs(bx - x) < w / 2 && Math.abs(by - y) < h / 2) found = true;
+      const aw = smootherstep(th, th + 0.2, k);
+      if (aw < 0.01) continue;
+      const ins = clamp(b.w * 0.09, 1.5, 4), bw = Math.max(1, (b.w - 2 * ins) * sx), bh = Math.max(1, (b.h - 2 * ins) * sy);
+      st.rect(bx, by, bw, bh, col, { ...d, r: 2, feather: 1.5, add: 1, gain: (0.24 + 0.3 * k) * aw * night, lands: 1 });
+    }
+    const off = D.unlit ?? [], cool = D.tone?.cool ?? R.c.slot, warm = D.tone?.warm ?? R.c.led;
+    for (let j = 0; j < off.length; j++) {
+      if (hash(j, 37) > 0.72) continue; // (some units stay off: a tower at work is never all lit)
+      const u = off[j]!, ux = X(u.x + u.w / 2), uy = Y(u.y + u.h / 2), th = from(ux, uy, j, 41, 0.25), aw = smootherstep(th, th + 0.06, k) * night;
+      if (aw < 0.02) continue;
+      const c = u.warm || hash(j, 43) < 0.2 ? warm : cool, uw = u.w * sx, uh = u.h * sy;
+      st.rect(ux, uy, uw + uh * 2, uh * 3, c, { ...d, r: uh * 1.5, feather: uh * 1.2, add: 1, gain: 0.16 * aw });
+      st.rect(ux, uy, uw, uh, c, { ...d, r: Math.min(uw, uh) * 0.4, gain: 1.45 + 0.25 * clamp(k - 1), alpha: (d.alpha ?? 1) * aw });
+    }
+  }
+  return found;
+}
+
+/**
  * The light of lit windows seen from outside (live), in the box centred on (x, y), w × h; `k` its strength. No veil
  * in the air round it: the light stays on the box, a little on the face itself and a halo that hugs its edge (a
  * third of a small window wide, never more than about a window's width on a wall). A box the size of a wall (the
- * face of a tower that answers) takes less of it per px, so the wall's own lights still read through it.
+ * face of a tower that answers) takes less of it per px, so the wall's own lights still read through it; and where
+ * the wall is an art that says where its bays are (a tower of racks, a rack wall: structures.ts's CylData), the light
+ * wakes those bays instead (wakeBays): their own lights rise and more of their units come on, in place, and the
+ * face between them takes nothing.
  * `panes` lights windows of the wall's own grid instead, for a scene that knows that grid: [columns, rows] (or the
  * columns alone) of the grid the box covers; a seeded share of its windows come on as `k` rises, about one in four
  * at most, each a small lit pane with a halo its own size, fading in over a spread of `k`; one in four in the
@@ -1730,6 +1793,7 @@ export function drawWindowGlow(st: Stage, R: Rig, x: number, y: number, w: numbe
   void _k; void _c; void _s;
   const d: DrawOpts = d0, cols = Math.round(typeof panes === 'number' ? panes : panes?.[0] ?? 0);
   if (cols <= 0) {
+    if (wakeBays(st, R, x, y, w, h, k, col, d)) return;
     // `ins`: on a wall the light eases in from the box's edge over that much more, so the box shows no edge of its own
     const m0 = Math.min(w, h) * 0.32, m = Math.min(m0, 34), ins = (m0 - m) * 1.3, big = clamp(200 / Math.max(w, h), 0.55, 1);
     st.rect(x, y, w - 2 * ins, h - 2 * ins, col, { ...d, r: m * 0.25 + ins * 0.5, feather: m * 4.4 + 2 * ins, add: 1, gain: 0.1 * k * big, lands: 1 });
@@ -1771,8 +1835,9 @@ function limb(c: C2, x0: number, y0: number, qx: number, qy: number, x1: number,
  * day). Its trunk is the height of the frame: a flared foot on x = w/2, straight to above the middle, then leaning
  * a little into a fork of three bending limbs that taper to a third; under the fork two lower limbs leave it, one
  * to each side, and rise into the canopy's underside. The wood is three planes: its shade; a lit plane down the
- * side of the rig's light, one smooth-edged shape whose width swells and thins a little on its way (broad in warm
- * light, a narrow rim of the moon's at night) and thins to nothing under the lower limb of that side; and a thin
+ * side of the rig's light, one smooth-edged shape whose width swells and thins a little on its way (broad and warm
+ * in warm light; at night a quiet step of the bark toward the moon's rim, wide enough to be a plane and never a pale
+ * line down the trunk's edge) and thins to nothing under the lower limb of that side; and a thin
  * plane of the sky's light on the far side. The canopy is leaves: sprigs of five to seven broad leaves, closed into
  * a dark core over the trunk and open toward its edge, where thin branches cross the gaps; its underside ends in
  * leaves that hang from the mass (nothing dangles under it). About one leaf in four, on the side of the light, is
@@ -1784,7 +1849,7 @@ export function paintWipeTree(c: C2, R: Rig, w: number, h: number, seed = 5) {
   const dark = mixs(k.leafNear, k.leafTeal, lerp(0.8, 0.25, d)), litC = mixs(k.leafTealLit, R.hex.key, 0.3 * (1 - d));
   // (the bark is the leaves' dark with the rig's dark wood in it, more of the wood by day; its lit plane is a step
   // of the same bark toward the rig's wood in the key's light, not that wood itself: a stripe of another colour)
-  const bark = mixs(dark, k.woodDark, lerp(0.7, 0.3, d)), woodLit = mixs(mixs(bark, R.hex.rim, 0.3), mixs(bark, mixs(k.wood, R.hex.key, 0.3), 0.62), 1 - d), hot = mixs(woodLit, R.hex.key, 0.28), bounce = mixs(bark, R.hex.fill, 0.24);
+  const bark = mixs(dark, k.woodDark, lerp(0.7, 0.3, d)), woodLit = mixs(mixs(bark, mixs(R.hex.rim, R.hex.fill, 0.55), 0.2), mixs(bark, mixs(k.wood, R.hex.key, 0.3), 0.62), 1 - d), hot = mixs(woodLit, R.hex.key, 0.28), bounce = mixs(bark, R.hex.fill, 0.24);
   // the trunk: centre line and half-width down its height, and the fork
   const yf = h * 0.45, mid = (y: number) => cx + ln * h * 0.032 * Math.pow(clamp((h * 0.62 - y) / (h * 0.17)), 2), hw = (y: number) => h * (0.047 + 0.017 * Math.pow(clamp((y - h * 0.84) / (h * 0.16)), 2));
   const tr = new Path2D(), xf = mid(yf);
@@ -1831,7 +1896,7 @@ export function paintWipeTree(c: C2, R: Rig, w: number, h: number, seed = 5) {
   // the wood and its planes: each a band down one edge of the trunk, from where the canopy's shadow lets go of it
   // to the foot (`wid`: its width at a height)
   c.fill(wood);
-  const tw = h * 0.094, lw = tw * lerp(0.4, 0.15, d), ph = rnd() * TAU, y1 = h * 0.5;
+  const tw = h * 0.094, lw = tw * lerp(0.4, 0.3, d), ph = rnd() * TAU, y1 = h * 0.5;
   // (a plane grows out of nothing under the lower limb of its side, which passes in front of the trunk there)
   const out = (y: number, s: number) => smootherstep(0, 1, clamp((y - h * ((s === ln ? 0.545 : 0.61) + 0.025)) / (h * 0.16)));
   const band = (s: number, wid: (y: number) => number) => {
@@ -1854,7 +1919,12 @@ export function paintWipeTree(c: C2, R: Rig, w: number, h: number, seed = 5) {
   c.fillStyle = lgrad(c, 0, h * 0.3, 0, h * 0.56, [[0, css(deepen(bark, 0.25), 0.85)], [1, css(bark, 0)]]); c.fillRect(0, 0, w, h * 0.56);
   c.restore();
   // the leaves: the edge of the canopy first and a step lighter (it is the farther), the core over it
-  const tones = (col: string, lk: number): ClumpTones => ({ fill: col, base: col, deep: deepen(col, 0.42), mid: mixs(col, litC, 0.22), lit: mixs(col, litC, lerp(0.7, 0.62, d) * lk), edge: mixs(litC, R.hex.key, 0.3) });
+  // (at night a leaf's lit edge is little over its lit plane: where other leaves cover the rest of the leaf, what
+  // shows is a sliver of a lit leaf between them and never a pale arc of its own)
+  const tones = (col: string, lk: number): ClumpTones => {
+    const lit = mixs(col, litC, lerp(0.7, 0.48, d) * lk);
+    return { fill: col, base: col, deep: deepen(col, 0.42), mid: mixs(col, litC, 0.22), lit, edge: mixs(mixs(litC, R.hex.key, 0.3 * (1 - 0.8 * d)), lit, 0.6 * d) };
+  };
   const far = tones(mixs(dark, k.leafMid, 0.3), 0.85), nearT = tones(dark, 1);
   for (const ring of [2, 3, 1, 0]) for (const s of sprigs) if (s.ring === ring) {
     // the light reaches the sprigs on the canopy's side toward it and on its top; little of it under the canopy
@@ -1865,6 +1935,8 @@ export function paintWipeTree(c: C2, R: Rig, w: number, h: number, seed = 5) {
 
 /** Bake helper: an art whose origin (0, 0) is placed at (ox, oy) of a w × h canvas. */
 export function bakeAt<T = unknown>(w: number, h: number, ox: number, oy: number, paint: (c: C2) => T, o: { res?: number; rim?: number; pad?: number } = {}): Art {
-  return bake(w, h, (c) => { c.save(); c.translate(ox, oy); const d = paint(c); c.restore(); return d; }, { anchor: [ox / w, oy / h], res: o.res, rim: o.rim ?? 0, pad: o.pad ?? 4 });
+  const a = bake(w, h, (c) => { c.save(); c.translate(ox, oy); const d = paint(c); c.restore(); return d; }, { anchor: [ox / w, oy / h], res: o.res, rim: o.rim ?? 0, pad: o.pad ?? 4 });
+  a.ox = ox; a.oy = oy;
+  return a;
 }
 export { lin };

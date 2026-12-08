@@ -7,9 +7,9 @@ import type { PostParams } from '../engine/post';
 import type { ActKey } from './palette';
 import { W, H, SCALE, clearRT } from '../engine/gl';
 import { clamp, lerp, smoothstep, smootherstep } from '../engine/util';
-import { MarkBatch, MK, MAX_POLY, QuadPass, RibbonBatch, RIB_STRIDE, SpriteBatch, planetPass, polyPass, skyPass, underPass } from './stage-gl';
+import { hazePack, MarkBatch, MK, MAX_POLY, QuadPass, RibbonBatch, RIB_STRIDE, SpriteBatch, planetPass, polyPass, skyPass, underPass } from './stage-gl';
 import { BUDGET, setArtOwner, type Art, type ArtOwner } from './art';
-import { AIR_FAR, AIR_KEEPS, airNight, airOf, airTop, gain as gainc, hazeMix, lightIn, lin, look as lookOf, mixc, threadColor, type Col, type Look, type RGB, type ThreadRole } from './color';
+import { AIR_FAR, AIR_KEEPS, airKeeps, airNight, airOf, airTop, gain as gainc, hazeMix, lightIn, lin, look as lookOf, mixc, threadColor, type Col, type Look, type RGB, type ThreadRole } from './color';
 import { cam as mkCam, type Cam, type Path } from './motion';
 
 /** A point: {x, y} or [x, y], with an optional own depth (d / third element) for lines that recede (each point
@@ -92,6 +92,9 @@ export interface Source {
    * px, default SOURCE.width) */
   wash?: number; near?: number; rim?: number; width?: number;
 }
+/** An art that says where its lights are, as it was drawn this frame (Stage.lit): a point (px, py) of what its painter
+ * returned lies in the world at x + (px + (art.ox ?? 0) − ax × art.w) × sx, and the same in y, at `depth`. */
+export interface LitArt { art: Art; x: number; y: number; sx: number; sy: number; ax: number; ay: number; depth: number }
 /** The defaults of a Source: how far the surfaces nearest it turn to its colour and within what share of its reach
  * (close round it: the paw on a key, not the arm), its rim (strongest where an edge looks straight at it, falling off
  * with the cube of the reach) and the rim's width in screen px. A source inside a part's own outline (the key under the paw that presses it) lights the part
@@ -224,6 +227,11 @@ export class Stage implements ArtOwner {
   clip: Clip | null = null;
   /** every sprite that doesn't say otherwise is matte (SpriteOpts.matte): set by withMatte */
   matte = false;
+  /** The arts drawn so far this frame whose painter said where their lights are (an Art whose `data` has `bays`: a
+   * tower of racks, a rack wall), each with where it was put, in draw order: light that lands in a box later in the
+   * frame finds the bays behind it there (props.ts's drawWindowGlow wakes them). Emptied by begin(): nothing is kept
+   * from one frame to the next. Arts drawn turned, bent or in screen px are left out. */
+  readonly lit: LitArt[] = [];
   /** extra post overrides merged into end()'s result */
   post: Partial<PostParams> = {};
   out: THREE.WebGLRenderTarget | null = null;
@@ -293,6 +301,7 @@ export class Stage implements ArtOwner {
     setArtOwner(this); // art baked lazily in render() is this scene's too
     this.touch();
     this.si = 0; this.mi = 0; this.ri = 0; this.li = 0; this.cur = null;
+    this.lit.length = 0;
     this.prepare();
     return this;
   }
@@ -371,20 +380,20 @@ export class Stage implements ArtOwner {
    * shader does it per pixel. A colour drawn by the stage is a light in a dark air only when its gain takes it over 1 (a
    * slot, a lit window, a conduit's core: a pale line or a pale wall is a surface and fades); added light (`add`) has to
    * be about full strength to count as one, and a dark air only thins it. `g`: a mark's own gain, which its share of a
-   * sunlit air takes too. */
-  private inAir(c: RGB, hz: number, y: number, add = 0, g = 1): RGB {
+   * sunlit air takes too. `keeps`: how much of the haze a light keeps off at the draw's depth (color.ts's airKeeps). */
+  private inAir(c: RGB, hz: number, y: number, add = 0, g = 1, keeps = AIR_KEEPS): RGB {
     if (!(hz > 0)) return c;
     const l = this.look, a = Math.min(1, add);
-    return hazeMix(c, airOf(l, y / H, hz), hz, 1 - 0.5 * a, a, airNight(l), g);
+    return hazeMix(c, airOf(l, y / H, hz), hz, 1 - 0.5 * a, a, airNight(l), g, keeps);
   }
   /** The shaded side of a lit mark or polygon whose face is hazed by `hz` (`c`: the face through the air; `c0`: as
    * drawn, without its gain `g`). In a dark air it takes six tenths of the face's haze, so a far ball keeps its two
    * values: its face sinks into the air first and its shadow side stays a step under it. In a sunlit air it is the
    * hazed face mixed toward the look's shadow, or the draw's own `shade` through `day` of the haze. */
-  private shadeIn(c: RGB, c0: RGB, shade: Col | undefined, hz: number, y: number, add: number, g: number, day: number): RGB {
+  private shadeIn(c: RGB, c0: RGB, shade: Col | undefined, hz: number, y: number, add: number, g: number, day: number, keeps = AIR_KEEPS): RGB {
     const l = this.look, n = airNight(l);
     const s0 = shade !== undefined ? lin(shade) : mixc(c0, l.shadow, 0.45);
-    const dark = this.inAir([s0[0] * g, s0[1] * g, s0[2] * g], hz * (shade !== undefined ? lerp(day, 0.6, n) : 0.6), y, add, g);
+    const dark = this.inAir([s0[0] * g, s0[1] * g, s0[2] * g], hz * (shade !== undefined ? lerp(day, 0.6, n) : 0.6), y, add, g, keeps);
     if (shade !== undefined || n >= 1) return dark;
     const sun = mixc(c, [l.shadow[0] * g, l.shadow[1] * g, l.shadow[2] * g], 0.45);
     return [lerp(sun[0], dark[0], n), lerp(sun[1], dark[1], n), lerp(sun[2], dark[2], n)];
@@ -490,6 +499,7 @@ export class Stage implements ArtOwner {
     const bend = o.bend ?? 0, R = (Math.abs(hx) + Math.abs(hy)) * (1 + Math.min(1.5, Math.abs(bend)));
     if (px + R < -2 || px - R > W + 2 || py + R < -2 || py - R > H + 2) return; // off screen
     if (this.culledByClip(px, py, R, o)) return;
+    if (a.data && a.data.bays && rot === 0 && bend === 0 && !o.screen && !o.crop && this.lit.length < 64) this.lit.push({ art: a, x, y, sx, sy, ax: axn, ay: ayn, depth: d });
     let u0 = a.u0, v0 = a.v0, u1 = a.u1, v1 = a.v1;
     let qx = hx, qy = hy, ox = 0, oy = 0;
     if (o.crop) { // a part: shrink the quad to it, move its centre
@@ -507,9 +517,10 @@ export class Stage implements ArtOwner {
     D[i + 6] = u0; D[i + 7] = v0; D[i + 8] = u1; D[i + 9] = v1;
     const tint = o.tint === undefined ? ONE : lin(o.tint), g = o.gain ?? 1;
     D[i + 10] = tint[0] * g; D[i + 11] = tint[1] * g; D[i + 12] = tint[2] * g; D[i + 13] = alpha;
-    // (the haze's sign says the art is matte: the shader's air step)
+    // (the haze, with the share of itself a light keeps at this depth and, in its sign, whether the art is matte: the
+    // shader's air step)
     const matte = o.matte ?? this.matte, hz = this.hazeOf(o, o.add ?? 0, matte);
-    D[i + 14] = matte ? -hz : hz; D[i + 15] = o.add ?? 0; D[i + 16] = o.blur ?? 0; D[i + 17] = o.flat ?? 0;
+    D[i + 14] = hazePack(hz, airKeeps(d) / AIR_KEEPS, matte); D[i + 15] = o.add ?? 0; D[i + 16] = o.blur ?? 0; D[i + 17] = o.flat ?? 0;
     const rimK = (o.rim ?? a.rim ?? 1) * this.look.rimK;
     if (rimK > 0 && !(o.flat && o.flat >= 1) && qx !== 0 && qy !== 0) {
       const lx0 = this.k0.Lx, ly0 = this.k0.Ly;
@@ -589,9 +600,9 @@ export class Stage implements ArtOwner {
     if (px + R < 0 || px - R > W || py + R < 0 || py - R > H) return;
     if (this.culledByClip(px, py, R, o)) return;
     const tr = (o.rot ?? 0) + (o.screen ? 0 : this.cam.rot);
-    const g = o.gain ?? 1, add = o.add ?? defAdd, hz = this.hazeOf(o, add), l = this.look;
+    const g = o.gain ?? 1, add = o.add ?? defAdd, hz = this.hazeOf(o, add), l = this.look, kp = airKeeps(o.depth ?? 1);
     // (the colour with its gain, then the air: a light keeps its own colour through it, a dark lifts)
-    const c0 = lin(col), cg: RGB = [c0[0] * g, c0[1] * g, c0[2] * g], c = this.inAir(cg, hz, py, add, g);
+    const c0 = lin(col), cg: RGB = [c0[0] * g, c0[1] * g, c0[2] * g], c = this.inAir(cg, hz, py, add, g, kp);
     // (added light, the part of it that lands on what is behind it: the same shape drawn first into a batch that
     // multiplies, as strong as the thing it lands on is still seen through the air, and the rest added as it was)
     const land = add > 0 ? this.landsOf(cg, hz, py, o) * Math.min(1, add) : 0;
@@ -614,7 +625,7 @@ export class Stage implements ArtOwner {
     D[i + 6] = kind; D[i + 7] = param * (kind === MK.rect || kind === MK.ring ? s : 1); D[i + 8] = (o.feather ?? 0) * s; D[i + 9] = lit;
     D[i + 10] = c[0]; D[i + 11] = c[1]; D[i + 12] = c[2]; D[i + 13] = alpha * (1 - land);
     let sh: RGB = ONE;
-    if (lit > 0) sh = this.shadeIn(c, c0, o.shade, hz, py, add, g, 1);
+    if (lit > 0) sh = this.shadeIn(c, c0, o.shade, hz, py, add, g, 1, kp);
     D[i + 14] = sh[0]; D[i + 15] = sh[1]; D[i + 16] = sh[2]; D[i + 17] = add;
     const rk = lit > 0 ? (o.rim ?? 1) * l.rimK : 0;
     D[i + 18] = l.rim[0] * rk; D[i + 19] = l.rim[1] * rk; D[i + 20] = l.rim[2] * rk; D[i + 21] = 0;
@@ -685,7 +696,8 @@ export class Stage implements ArtOwner {
     if (n < 2) return;
     const b = this.ribbonBatch(n * 2), D = b.data;
     const g = o.gain ?? 1, cl0 = lin(col), c0: RGB = [cl0[0] * g, cl0[1] * g, cl0[2] * g];
-    const add = o.add ?? 0, dash = o.dash ?? [0, 0], cl = this.clipOf(o);
+    // (a line's lights keep the haze off by the line's own depth, wherever its points stand)
+    const add = o.add ?? 0, dash = o.dash ?? [0, 0], cl = this.clipOf(o), kp = airKeeps(d0);
     // arc length in screen px
     const A: number[] = [0];
     for (let i = 1; i < n; i++) A.push(A[i - 1]! + Math.hypot(X[i]! - X[i - 1]!, Y[i]! - Y[i - 1]!));
@@ -706,7 +718,7 @@ export class Stage implements ArtOwner {
       let px = X[i]!, py = Y[i]!, along = A[i]!;
       if (!closed && i === 0) { px -= tx * ext; py -= ty * ext; along = -ext; }
       if (!closed && i === n - 1) { px += tx * ext; py += ty * ext; along = len + ext; }
-      const c = this.inAir(c0, HZ[i]!, Y[i]!, add, g), ai = alpha * AL[i]!;
+      const c = this.inAir(c0, HZ[i]!, Y[i]!, add, g, kp), ai = alpha * AL[i]!;
       for (const side of [-1, 1]) {
         const j = b.nv++ * RIB_STRIDE;
         D[j] = px + nx * mit * side; D[j + 1] = py + ny * mit * side;
@@ -791,7 +803,7 @@ export class Stage implements ArtOwner {
     set3('L3', [L3[0]! / m3, L3[1]! / m3, L3[2]! / m3]);
     const lm = Math.hypot(L3[0]!, L3[1]!);
     (u.Lxy!.value as THREE.Vector2).set(lm > 1e-4 ? L3[0]! / lm : 0, lm > 1e-4 ? L3[1]! / lm : -1);
-    const hz = this.hazeOf(o), hzc = (c: RGB) => this.inAir(c, hz, py);
+    const hz = this.hazeOf(o), kp = airKeeps(o.depth ?? 1), hzc = (c: RGB) => this.inAir(c, hz, py, 0, 1, kp);
     set3('cDay', hzc(lin(o.day ?? l.ground))); set3('cDay2', hzc(lin(o.day2 ?? o.day ?? l.fill))); set3('cNight', hzc(lin(o.night ?? l.shadow)));
     set3('cAtm', lin(o.atmosphere ?? l.horizon)); set3('cWarm', lin(o.warm ?? l.keyc));
     u.alpha!.value = o.alpha ?? 1; u.rimK!.value = o.rimK ?? 1; u.glowK!.value = o.glowK ?? 1;
@@ -841,8 +853,8 @@ export class Stage implements ArtOwner {
     if (x1 < 0 || x0 > W || y1 < 0 || y0 > H) return;
     u.n!.value = pts.length;
     const hz = this.hazeOf(o), g = o.gain ?? 1, yc = (y0 + y1) / 2;
-    const c0 = lin(col), c = this.inAir([c0[0] * g, c0[1] * g, c0[2] * g], hz, yc, 0, g);
-    const sh = this.shadeIn(c, c0, o.shade, hz, yc, 0, g, 0);
+    const c0 = lin(col), c = this.inAir([c0[0] * g, c0[1] * g, c0[2] * g], hz, yc, 0, g, airKeeps(o.depth ?? 1));
+    const sh = this.shadeIn(c, c0, o.shade, hz, yc, 0, g, 0, airKeeps(o.depth ?? 1));
     (u.col!.value as THREE.Vector3).set(c[0], c[1], c[2]);
     (u.col2!.value as THREE.Vector3).set(sh[0], sh[1], sh[2]);
     const rk = (o.rim ?? 1) * l.rimK;

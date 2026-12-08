@@ -15,6 +15,13 @@ import * as THREE from 'three';
 import { GLSL_COMMON } from '../engine/glsl/common';
 import { W, H, rtScale } from '../engine/gl';
 
+/** A sprite's haze as its instance carries it (one float): the haze (0..1), the share of the look's AIR_KEEPS a light
+ * at the sprite's depth keeps (0..1, in hundredths), and in its sign whether the art is matte. */
+export function hazePack(haze: number, keepShare: number, matte: boolean): number {
+  const v = Math.min(1, Math.max(0, haze)) + 0.25 + 2 * Math.round(Math.min(1, Math.max(0, keepShare)) * 100);
+  return matte ? -v : v;
+}
+
 function premultBlend(m: THREE.RawShaderMaterial) {
   m.side = THREE.DoubleSide; // quads are wound for y-down screen px: never cull them
   m.transparent = true;
@@ -97,7 +104,7 @@ abstract class InstBatch {
 // Sprites
 // ------------------------------------------------------------------------------------------------------------
 // iC centre (screen px) · iAx, iAy half-extent axes (screen px) · iUV crop (u0 v0 u1 v1) · iCol tint×gain, alpha ·
-// iFx haze, add, mip bias, flat · iRim rim tap offset (uv), then the bend: its curvature (rad per screen px, 0 none)
+// iFx haze (as hazePack writes it), add, mip bias, flat · iRim rim tap offset (uv), then the bend: its curvature (rad per screen px, 0 none)
 // and its pivot's x on the quad (−1..1) · iRimC rim colour×strength, then the pivot's y · iClip circle clip ·
 // up to two lights in the scene on this art (Stage's sources; a light is off when its iLitC.a is 0): iLit its centre
 // (screen px), reach (screen px), the share of the reach the surface turns to its colour in · iLitC its colour
@@ -203,7 +210,8 @@ void main() {
   c = mix(c, vCol.rgb, vFx.w);
   if (vLitC.a > 0.0) c = lit(c, a, vLit, vLitC, vLitR, gx, gy, bias);
   if (vMitC.a > 0.0) c = lit(c, a, vMit, vMitC, vMitR, gx, gy, bias);
-  float hz = abs(vFx.x);
+  // (the haze, and with it how much of it a light at this depth keeps off: HAZE_PACK below)
+  float hv = abs(vFx.x), kq = floor(hv * 0.5), hz = max(0.0, hv - 2.0 * kq - 0.25);
   if (hz > 0.0) {
     // the air between the eye and a far thing (color.ts's airOf, lightIn, hazeMix: the same numbers): the air's top
     // colour high in the frame and for the first planes behind the action, the luminous haze low in it for what is
@@ -218,7 +226,9 @@ void main() {
     // strength to count as a light, and a dark air only thins it)
     float from = vFx.x < 0.0 ? 1.0 : 0.2 + 0.3 * vFx.y;
     float light = smoothstep(0.25, 1.5, max(e3.r, max(e3.g, e3.b))) * smoothstep(from, from + 0.5, max(c.r, max(c.g, c.b)));
-    float hk = hz * (1.0 - airK.x * light);
+    // (a light keeps the haze off over the first planes and gives way with distance: color.ts's airKeeps, as a share
+    // of airK.x)
+    float hk = hz * (1.0 - airK.x * (kq * 0.01) * light);
     c = c * (1.0 - hk) + air * (hk * (1.0 - vFx.y * airK.y));
   }
   float A = a * vCol.a * clipMask(vPx, vClip);

@@ -121,7 +121,10 @@ export interface SettingPalette {
   leafNear: string; leafMid: string; leafFar: string; leafLit: string; leafMoon: string; ground: string; path: string;
   /** the references' foliage: dark teal-green clumps, their moonlit edge, the warm edge by a lit window */
   leafTeal: string; leafTealLit: string; leafWarm: string;
-  // the server city
+  // the server city. towerFar: the colour a far thing's faces lean to, and its lights a little, by the painters' `far`.
+  // towerHaze: the mist, the air where it gathers at a far thing's foot; a painter uses it only when given `mist`, and
+  // never as a face's or a light's colour. It is no lighter than the sky at the horizon beside it (in a hall, the far
+  // wall's air), so a foot in mist sinks into the air and never turns to a pale band.
   tower: string; towerSide: string; towerEdge: string; towerFar: string; towerHaze: string; rack: string; rackGroove: string;
   slot: string; slotDim: string; led: string; fan: string; conduit: string; conduitGlow: string; packet: string;
   motif: string; windowWarm: string;
@@ -162,26 +165,29 @@ export interface SettingPalette {
  * mid values saturated cobalt and indigo instead of murky navy, a cream moon; near-black kept for the foreground
  * silhouettes: leafNear, leafTeal, rackGroove, structDeep, roofEdge, chair).
  * Its VALUE STRUCTURE (the grade): the atmosphere (sky*, haze, cloud*) stays mid-value cobalt, brightest at the
- * horizon; far forms sink into the sky's own tone at their height and never go lighter than it (towerFar, towerHaze:
- * the colour a far tower's faces are painted toward sits at the sky's value beside it, so the tower is a volume with
- * its lights on, not a pale slab); the structure (tower*, rack, struct*, module*, metal, deck, conduit, screen,
- * device) sits a step deeper, saturated navy and indigo; foliage in the middle ground is a dark shape against the air
- * behind it (leafMid, leafFar, leafMoon), and the foreground's leaves a silhouette whose lit side is barely over its
- * darks (leafTeal, leafTealLit); the plants beside the action keep their green (plant, plantLit); so near
- * things read dark against the haze and the lights (slot*, conduitGlow, core, holo, code1: saturated cyan, never
- * washed toward white) pop off them. */
+ * horizon; far forms sink into the sky's own tone at their height and never go lighter than it (towerFar: the
+ * colour a far tower's faces are painted toward sits at the sky's value beside it, so the tower is a volume with its
+ * lights on, not a pale slab; towerHaze: the mist at its foot, a step under the sky there); the structure (tower*,
+ * rack, struct*, module*, metal, deck, conduit, screen, device) sits a step deeper, saturated navy and indigo; foliage
+ * is dark against the air behind it and steps up plane by plane, each a little lighter and bluer than the one in
+ * front and none of them grey (reference 05's garden: the leaves at the camera near-black, leafTeal; the hedge
+ * behind the action, leafMid, a navy a clear step over them; the pines behind that, leafFar; leafMoon the moonlit
+ * side of both), and the foreground's leaves are a silhouette in which about one leaf in four is
+ * a step lighter, a dark teal (leafTealLit: the painters mix it into leafTeal, it is never a leaf's whole colour);
+ * the plants beside the action keep their green (plant, plantLit); so near things read dark against the haze and the
+ * lights (slot*, conduitGlow, core, holo, code1: saturated cyan, never washed toward white) pop off them. */
 export const NIGHT: SettingPalette = {
   space: '#05164A', skyTop: '#072C7A', skyMid: '#1046A0', skyLow: '#2268C4', haze: '#2466C0', cloud: '#164696', cloudLit: '#2E76D4',
   moon: '#F6E4C4', moonGlow: '#6E9EE0', starWarm: '#FFE2A8', starCool: '#BFE6FF',
-  leafNear: '#010814', leafMid: '#05142A', leafFar: '#081C3C', leafLit: '#4E5A2A', leafMoon: '#102E54', ground: '#030A1C', path: '#173464',
-  leafTeal: '#02121A', leafTealLit: '#061820', leafWarm: '#6E5828',
+  leafNear: '#010814', leafMid: '#0B284E', leafFar: '#0C2E5E', leafLit: '#4E5A2A', leafMoon: '#143C70', ground: '#030A1C', path: '#173464',
+  leafTeal: '#02121A', leafTealLit: '#1C5262', leafWarm: '#6E5828',
   tower: '#081A46', towerSide: '#040E2E', towerEdge: '#3A80D8', towerFar: '#154692', towerHaze: '#0E3A8C', rack: '#0C2858', rackGroove: '#010820',
   slot: '#30DCFF', slotDim: '#1AA0E0', led: '#FFC23A', fan: '#061634', conduit: '#0C326A', conduitGlow: '#38E2FF', packet: '#FFB73A',
   motif: '#FFE3A0', windowWarm: '#FFB45A',
   deck: '#0F3270', deckLit: '#2E7AD2', ledOff: '#3A2814', slotOff: '#0C2E5C',
   wallLit: '#E89238', wall: '#B8642C', wallShade: '#703620', beam: '#5C2C1A', beamLit: '#A45828', wood: '#7E4024', woodDark: '#3C1E14',
   floor: '#9E4E2C', rug: '#F0862A', rugInner: '#4A1C1A', roof: '#0A1632', roofEdge: '#040A1E', brick: '#443A52', lampShade: '#1C1A24',
-  lampLight: '#FFE7A0', warmLight: '#FFB050', book1: '#7A3A2E', book2: '#2E4458', book3: '#A86A2E', book4: '#4E5A3A', pot: '#3A3646',
+  lampLight: '#FFE7A0', warmLight: '#FFB050', book1: '#7A3A2E', book2: '#2E4458', book3: '#A86A2E', book4: '#4E5A3A', pot: '#3C3852',
   plant: '#28462E', plantLit: '#5E7A34', frame: '#2A1A16', paper: '#F3EADB', ink: '#1A1E2A',
   desk: '#3A1E16', deskTop: '#5E3220', chair: '#08142E', chairLit: '#203C7A', bezel: '#0A1428', screen: '#051A40', screenGlow: '#1E8ED6',
   code1: '#44DAF8', code2: '#FFB040', code3: '#FF8A6E', code4: '#CFE6F2', device: '#0D1834', metal: '#173670', metalLit: '#5C9CE8',
@@ -203,7 +209,7 @@ export const NIGHT: SettingPalette = {
 };
 
 /** The computing hall (reference 03): the night's colours indoors, where there is no dark sky. The hall's
- * background wall and the colour its far layers are painted toward are luminous cobalt (hubBg, towerHaze: the far hall
+ * background wall and the mist at the foot of its far layers are luminous cobalt (hubBg, towerHaze: the far hall
  * of the reference holds a value of 0.19 to 0.34, against which the near racks are the dark shapes), and the racks and
  * the screens' surrounds turn about ten degrees toward teal at the value they had (rack, fan, slotOff, bezel), the one
  * place the references put teal on machinery. Everything else is the night's. */
@@ -424,10 +430,16 @@ export type LightKey = keyof typeof LIGHTS;
  *                 inner ear is retired), its darker fold
  *   tailAmber, tailOrange, tailCore, tailDeep  the tail's NESTED FLAT BANDS, light to dark (reference 01, 02, 08): the
  *                 light band of its outer and top contour, the tail's own colour, the dark band that runs up the trunk
- *                 into the curl, and the deepest: the side against the body and the hollow inside the hook (a palette
- *                 written without tailDeep gets a step under its tailCore). The pale crest over them is the fur's
- *                 rim tone, which tailStrand lightens (squirrel.ts, furTones). tailOuter and tailBand (older
- *                 callers): the tail's art reads neither
+ *                 into the curl (and the gap between the figure and its tail), and the deepest: the hollow inside the
+ *                 hook, nowhere else (a palette written without tailDeep gets a step under its tailCore). They are
+ *                 the fur's own ladder, each a set part of the base's lightness (L*) at the fur's own hue, which
+ *                 turns a few degrees toward red as it darkens, as the fur's own shade and deep do: tailAmber 1.10,
+ *                 tailOrange 0.88 (between the base and the fur's shade plane), tailCore 0.64 (about the fur's deep) and
+ *                 tailDeep 0.47. So the tail is one material with the body and a step darker than it (reference 02,
+ *                 08: the body is the lit form in front, the tail the darker mass behind): a tail as light as the body
+ *                 ran into the back and the head in front of it, most on the tan and the grey, from behind and at a
+ *                 16-bit sprite's size. The pale crest over them is the fur's rim tone, which tailStrand lightens
+ *                 (squirrel.ts, furTones). tailOuter and tailBand (older callers): the tail's art reads neither
  *   the eyes (FUR_EYES, the same dark brown eyes on every squirrel: reference 01, 02, 08): eye the iris's dark heart,
  *                 iris its dark brown, irisRing the lighter brown lower ring, sclera / scleraShade the white (a step
  *                 greyer under the upper lid), lid the thick dark upper lid line (and the lash, the brows), glint the
@@ -440,12 +452,12 @@ export interface FurPalette {
 }
 const FUR_EYES = { eye: '#1C0A06', iris: '#3E1A0C', irisRing: '#9A4C22', sclera: '#FFF8EF', scleraShade: '#E6CCBA', lid: '#2B0F08', glint: '#FFFDF4' } as const;
 export const FUR = {
-  amber: { ...FUR_EYES, base: '#F28C24', light: '#FFB43E', shade: '#D8681C', deep: '#A84A18', cream: '#FBD194', creamShade: '#EAA971', inner: '#F59078', tailBand: '#FFA63A', nose: '#3E1A10', ear: '#B0532C', earFold: '#7E3318', blush: '#F99A70', mouthIn: '#5C2014', tailOuter: '#FFC24C', tailAmber: '#FA9630', tailOrange: '#E6691E', tailCore: '#A03D18', tailStrand: '#FFD77C', tailDeep: '#8A2A14' },
-  coral: { ...FUR_EYES, base: '#EA5E3E', light: '#FF8A5E', shade: '#C94530', deep: '#93302A', cream: '#FBCDAC', creamShade: '#EEA383', inner: '#F58A86', tailBand: '#FF8064', nose: '#3E1412', ear: '#9A3428', earFold: '#6C2020', blush: '#FF9A84', mouthIn: '#5A1616', tailOuter: '#FF7E56', tailAmber: '#EC6040', tailOrange: '#C63E33', tailCore: '#A42E2E', tailStrand: '#FFA884', tailDeep: '#882226' },
-  tan: { ...FUR_EYES, base: '#D59258', light: '#F3BC7E', shade: '#B97846', deep: '#84502C', cream: '#FBDEC4', creamShade: '#E6BD9B', inner: '#EE9682', tailBand: '#DCA068', nose: '#2C1610', ear: '#A44A2C', earFold: '#702E1A', blush: '#F2B49C', mouthIn: '#4E1C12', tailOuter: '#E8AE76', tailAmber: '#CC8850', tailOrange: '#AE6636', tailCore: '#84421F', tailStrand: '#F2C496', tailDeep: '#622C16' },
-  chestnut: { ...FUR_EYES, base: '#8E5236', light: '#AE6E4A', shade: '#723E28', deep: '#4E2A1C', cream: '#E9C7A2', creamShade: '#CCA181', inner: '#E08A7E', tailBand: '#A2664A', nose: '#24120C', ear: '#7C3A26', earFold: '#52241A', blush: '#E2A08C', mouthIn: '#401610', tailOuter: '#B87C56', tailAmber: '#925538', tailOrange: '#784229', tailCore: '#5C2E1D', tailStrand: '#C8926A', tailDeep: '#4A2414' },
-  grey: { ...FUR_EYES, base: '#8C94A6', light: '#B0B8C8', shade: '#6C7488', deep: '#4A5064', cream: '#EDE7E6', creamShade: '#C8C5D1', inner: '#E8A0AA', tailBand: '#A8B0C2', nose: '#2A2230', ear: '#9A6E7C', earFold: '#6A4C5A', blush: '#E8AAB6', mouthIn: '#3A2230', tailOuter: '#BEC6D4', tailAmber: '#9AA2B4', tailOrange: '#7E8698', tailCore: '#5E657D', tailStrand: '#D6DCE6', tailDeep: '#444A62' },
-  golden: { ...FUR_EYES, base: '#E8A848', light: '#FFCA70', shade: '#C88830', deep: '#985E20', cream: '#FEE7BE', creamShade: '#EEC999', inner: '#F5947E', tailBand: '#F8BC5C', nose: '#3A2414', ear: '#B4642E', earFold: '#82441E', blush: '#F8A47E', mouthIn: '#54240F', tailOuter: '#FFD67C', tailAmber: '#F2B24E', tailOrange: '#D88E2C', tailCore: '#AE6C20', tailStrand: '#FFE4A0', tailDeep: '#864A12' },
+  amber: { ...FUR_EYES, base: '#F28C24', light: '#FFB43E', shade: '#D8681C', deep: '#A84A18', cream: '#FBD194', creamShade: '#EAA971', inner: '#F59078', tailBand: '#FFA63A', nose: '#3E1A10', ear: '#B0532C', earFold: '#7E3318', blush: '#F99A70', mouthIn: '#5C2014', tailOuter: '#FFC24C', tailAmber: '#FBA534', tailOrange: '#DF721E', tailCore: '#AA4717', tailStrand: '#FFD77C', tailDeep: '#7E2F10' },
+  coral: { ...FUR_EYES, base: '#EA5E3E', light: '#FF8A5E', shade: '#C94530', deep: '#93302A', cream: '#FBCDAC', creamShade: '#EEA383', inner: '#F58A86', tailBand: '#FF8064', nose: '#3E1412', ear: '#9A3428', earFold: '#6C2020', blush: '#FF9A84', mouthIn: '#5A1616', tailOuter: '#FF7E56', tailAmber: '#F27650', tailOrange: '#D24C34', tailCore: '#9B3328', tailStrand: '#FFA884', tailDeep: '#75241F' },
+  tan: { ...FUR_EYES, base: '#D59258', light: '#F3BC7E', shade: '#B97846', deep: '#84502C', cream: '#FBDEC4', creamShade: '#E6BD9B', inner: '#EE9682', tailBand: '#DCA068', nose: '#2C1610', ear: '#A44A2C', earFold: '#702E1A', blush: '#F2B49C', mouthIn: '#4E1C12', tailOuter: '#E8AE76', tailAmber: '#E1A76C', tailOrange: '#BE7D4A', tailCore: '#8C5731', tailStrand: '#F2C496', tailDeep: '#693F22' },
+  chestnut: { ...FUR_EYES, base: '#8E5236', light: '#AE6E4A', shade: '#723E28', deep: '#4E2A1C', cream: '#E9C7A2', creamShade: '#CCA181', inner: '#E08A7E', tailBand: '#A2664A', nose: '#24120C', ear: '#7C3A26', earFold: '#52241A', blush: '#E2A08C', mouthIn: '#401610', tailOuter: '#B87C56', tailAmber: '#985D3E', tailOrange: '#7F472E', tailCore: '#5E3322', tailStrand: '#C8926A', tailDeep: '#482619' },
+  grey: { ...FUR_EYES, base: '#8C94A6', light: '#B0B8C8', shade: '#6C7488', deep: '#4A5064', cream: '#EDE7E6', creamShade: '#C8C5D1', inner: '#E8A0AA', tailBand: '#A8B0C2', nose: '#2A2230', ear: '#9A6E7C', earFold: '#6A4C5A', blush: '#E8AAB6', mouthIn: '#3A2230', tailOuter: '#BEC6D4', tailAmber: '#9DA4B5', tailOrange: '#798195', tailCore: '#555C70', tailStrand: '#D6DCE6', tailDeep: '#3E4354' },
+  golden: { ...FUR_EYES, base: '#E8A848', light: '#FFCA70', shade: '#C88830', deep: '#985E20', cream: '#FEE7BE', creamShade: '#EEC999', inner: '#F5947E', tailBand: '#F8BC5C', nose: '#3A2414', ear: '#B4642E', earFold: '#82441E', blush: '#F8A47E', mouthIn: '#54240F', tailOuter: '#FFD67C', tailAmber: '#F8BE61', tailOrange: '#CF9036', tailCore: '#9A6322', tailStrand: '#FFE4A0', tailDeep: '#734716' },
 } as const satisfies Record<string, FurPalette>;
 /** The cast's gear (sRGB hex). */
 export const GEAR = {

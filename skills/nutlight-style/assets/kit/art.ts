@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { SCALE, scaleContext2D } from '../engine/gl';
 import { F, font, measure } from '../engine/type';
 import { clamp, hash, lerp, mulberry32 } from '../engine/util';
-import { css, faces, hex, lin, mixh, mixs, type Col, type Look } from './color';
+import { airNight, css, faces, hex, lin, mixh, mixs, type Col, type Look } from './color';
 import { ACTS } from './palette';
 
 // ------------------------------------------------------------------------------------------------------------
@@ -31,6 +31,9 @@ export interface Art {
   rim?: number;
   /** what the painter returned (window rects, joints …), in art px from the content's top-left */
   data?: any;
+  /** where the painter's origin lies in the content (art px; default its top-left): set by a bake that moves it
+   * (props.ts's bakeAt), so what the painter returned can be placed in the world with the art */
+  ox?: number; oy?: number;
 }
 export interface BakeOpts {
   /** texels per art px over the output scale (default 1; 2 for art the camera pushes into, 0.5 for soft far layers) */
@@ -253,6 +256,20 @@ export function formFill(c: CanvasRenderingContext2D, path: Path2D, base: Col, l
 export function gradFill(c: CanvasRenderingContext2D, path: Path2D, base: Col, l: Look, x: number, y: number, w: number, h: number, k = 0.5) {
   c.fillStyle = litGrad(c, l, base, x, y, w, h, k);
   c.fill(path);
+}
+/**
+ * A pale matte thing (paper, a glaze, enamel, steel) as a rig's light leaves it, for a painter whose scene gave it no
+ * colour of its own: itself by day and through the golden hour; in a dark air (airNight) it keeps about half its light
+ * and takes the tint of the rig's fill, the sky's light (a warm key, a lamp-lit room, leaves it its cream). So on a
+ * night table it is the palest matte thing there, near 0.6 of luma, and still a step under every light. An act's look
+ * (it carries no world colours, `c`) keeps its paper as it is: there the paper is one of the lights.
+ */
+function paleAt(l: Look, col: Col): string {
+  const d = 'c' in l ? airNight(l) : 0;
+  if (!(d > 0)) return hex(col);
+  const k = l.keyc, warm = clamp(((k[0] - k[2]) / Math.max(1e-3, k[0], k[1], k[2])) * 1.25 + 0.6);
+  const f = l.fill, m = Math.max(1e-3, f[0], f[1], f[2]), t = 0.45 * d * (1 - warm), v = 1 - 0.5 * d, p = lin(col);
+  return hex([p[0] * lerp(1, f[0] / m, t) * v, p[1] * lerp(1, f[1] / m, t) * v, p[2] * lerp(1, f[2] / m, t) * v]);
 }
 
 // ------------------------------------------------------------------------------------------------------------
@@ -612,7 +629,7 @@ export function paintHouse(c: CanvasRenderingContext2D, w: number, h: number, l:
 
 /** A document card: paper, rounded corners, a title bar and lines of text as bars (no fake readable text). */
 export function paintCard(c: CanvasRenderingContext2D, w: number, h: number, l: Look, o: { paper?: Col; ink?: Col; lines?: number; title?: boolean; seed?: number; accent?: Col } = {}) {
-  const paper = o.paper ?? l.hex.paper, ink = o.ink ?? mixh(l.hex.ink, paper, 0.55), r = Math.min(w, h) * 0.06;
+  const paper = o.paper ?? paleAt(l, l.hex.paper), ink = o.ink ?? mixh(l.hex.ink, paper, 0.55), r = Math.min(w, h) * 0.06;
   const p = rr(0, 0, w, h, r);
   formFill(c, p, paper, l, 0, 0, w, h, { shadow: 0.035, light: 0.01, grad: 0.35 });
   const rnd = mulberry32(o.seed ?? 5), m = w * 0.1, lh = Math.max(4, h * 0.045);
@@ -771,11 +788,13 @@ export function paintPressRam(c: CanvasRenderingContext2D, w: number, h: number,
  * and the toast sits in its slot.
  */
 export function paintToaster(c: CanvasRenderingContext2D, w: number, h: number, l: Look, o: { body?: Col; accent?: Col; part?: 'all' | 'back' | 'front' } = {}) {
-  const body = o.body ?? mixh(l.hex.paper, l.hex.fill, 0.35), accent = o.accent ?? l.hex.accents[0] ?? '#E8553E';
+  const body = o.body ?? paleAt(l, mixh(l.hex.paper, l.hex.fill, 0.35)), accent = o.accent ?? l.hex.accents[0] ?? '#E8553E';
   const topH = h * 0.16, feet = h * 0.06, bh = h - feet, part = o.part ?? 'all';
+  // (what is mixed into a body of the painter's own, its top face and the window's bars, follows it into the night)
+  const pale = (col: Col) => (o.body ? hex(col) : paleAt(l, col));
   const slots: number[] = [];
   const topFace = () => {
-    c.fillStyle = css(mixh(body, '#FFFFFF', 0.4)); c.beginPath(); c.roundRect(w * 0.07, topH * 0.15, w * 0.86, topH * 0.8, topH * 0.4); c.fill();
+    c.fillStyle = css(mixh(body, pale('#FFFFFF'), 0.4)); c.beginPath(); c.roundRect(w * 0.07, topH * 0.15, w * 0.86, topH * 0.8, topH * 0.4); c.fill();
     for (const k of [0.33, 0.67]) {
       const x = w * k; slots.push(x);
       c.fillStyle = css(mixh(l.hex.ink, body, 0.15)); c.beginPath(); c.roundRect(x - w * 0.14, topH * 0.35, w * 0.28, topH * 0.36, topH * 0.18); c.fill();
@@ -800,7 +819,7 @@ export function paintToaster(c: CanvasRenderingContext2D, w: number, h: number, 
   const litRight = l.L[0] > 0;
   c.fillStyle = css(mixh(body, l.shadow, 0.3)); c.fillRect(litRight ? 0 : w * 0.9, y0, w * 0.1, bodyH);
   const sx = litRight ? w * 0.66 : w * 0.22;
-  c.fillStyle = css(mixh(body, l.hex.paper, 0.42));
+  c.fillStyle = css(mixh(body, pale(l.hex.paper), 0.42));
   c.beginPath(); c.roundRect(sx, y0 + bodyH * 0.1, w * 0.085, bodyH * 0.6, w * 0.04); c.fill();
   c.beginPath(); c.roundRect(sx + w * 0.115, y0 + bodyH * 0.1, w * 0.03, bodyH * 0.6, w * 0.015); c.fill();
   c.restore();
@@ -848,7 +867,7 @@ export function paintToast(c: CanvasRenderingContext2D, w: number, h: number, l:
 }
 /** A plate seen a little from above: a rim, a well, a highlight. */
 export function paintPlate(c: CanvasRenderingContext2D, w: number, h: number, l: Look, o: { col?: Col } = {}) {
-  const col = o.col ?? l.hex.paper;
+  const col = o.col ?? paleAt(l, l.hex.paper);
   const outer = new Path2D(); outer.ellipse(w / 2, h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
   formFill(c, outer, col, l, 0, 0, w, h, { shadow: 0.06 });
   const well = new Path2D(); well.ellipse(w / 2, h * 0.52, w * 0.33, h * 0.3, 0, 0, Math.PI * 2);
@@ -858,7 +877,7 @@ export function paintPlate(c: CanvasRenderingContext2D, w: number, h: number, l:
 }
 /** A butter knife, pointing right: a rounded blade with a lit edge, a handle. */
 export function paintKnife(c: CanvasRenderingContext2D, w: number, h: number, l: Look, o: { handle?: Col } = {}) {
-  const steel = mixh(l.hex.paper, l.hex.fill, 0.4), handle = o.handle ?? l.hex.accents[1] ?? '#2FA39A';
+  const steel = paleAt(l, mixh(l.hex.paper, l.hex.fill, 0.4)), handle = o.handle ?? l.hex.accents[1] ?? '#2FA39A';
   const blade = smooth([[w * 0.38, h * 0.32], [w * 0.92, h * 0.18], [w, h * 0.45], [w * 0.92, h * 0.72], [w * 0.38, h * 0.7]], true, 0.3);
   formFill(c, blade, steel, l, w * 0.38, 0, w * 0.62, h);
   formFill(c, rr(0, h * 0.25, w * 0.42, h * 0.5, h * 0.25), handle, l, 0, h * 0.25, w * 0.42, h * 0.5);

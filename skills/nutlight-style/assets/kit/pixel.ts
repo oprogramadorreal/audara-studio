@@ -513,10 +513,12 @@ export class PixelStage {
   hop(p: SqPose, t: number, t0: number, height = 85, dur = 0.5): { pose: SqPose; lift: number; air: number } {
     const u = (t - t0) / dur, air = u > 0 && u < 1 ? Math.sin(Math.PI * u) : 0;
     if (this.hd) return { pose: kitHop(p, t, t0, height, dur), lift: 0, air };
-    const ua = (this.drawing(t) - t0) / dur;
-    const pose = ua >= -0.17 && ua < 0 ? withPose(p, { sy: p.sy * 0.9 })
-      : ua >= 0 && ua < 1 ? withPose(p, { sy: p.sy * 1.05, tail: p.tail - 0.12 })
-      : ua >= 1 && ua < 1.17 ? withPose(p, { sy: p.sy * 0.9 }) : p;
+    // (the three drawings go with the hop's size, as the kit's hop does: in full from 40 u, less for a smaller hop,
+    // which gathers little)
+    const ua = (this.drawing(t) - t0) / dur, g = Math.min(1, Math.max(0, height / 40));
+    const pose = ua >= -0.17 && ua < 0 ? withPose(p, { sy: p.sy * (1 - 0.1 * g) })
+      : ua >= 0 && ua < 1 ? withPose(p, { sy: p.sy * (1 + 0.05 * g), tail: p.tail - 0.12 * g })
+      : ua >= 1 && ua < 1.17 ? withPose(p, { sy: p.sy * (1 - 0.1 * g) }) : p;
     return { pose, lift: height * air, air };
   }
 

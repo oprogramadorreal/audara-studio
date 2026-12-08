@@ -2,8 +2,11 @@
 // depth from, as Canvas2D painters (bake them once). Every one paints in the references' value ladder: a form in three
 // mid values (a shadow plane, a face, a lit plane toward the light), near-black only in its recesses, pale steel trims
 // (pilasters, slab edges, rails), and its lights as the detail: cyan bars and amber LEDs, each inside a small halo.
-// With `far`, a structure's darks lift toward the air it stands in and its lights stay as they are; with `mist` as
-// well (the tower, the spire, the viaduct, the walls), its foot fades into the rig's pale mist.
+// With `far`, a structure's darks lift toward the air it stands in, its lights dim a little toward the air's blue and
+// thin to a few lit bays; with `mist` as well (the tower, the spire, the viaduct, the walls), its foot fades into the
+// rig's pale mist. `far` is the painter's own distance, for a thing drawn without the Stage's (a far tower on a page,
+// a skyline in one bake); a scene that also gives the sprite a `depth` gets both, as a far tower there should: the
+// painter thins the detail, the Stage's air (color.ts, "air") lifts the darks further and takes the lights' edge off.
 //
 //   ARCHITECTURE (the references' hub, the city's far layers)
 //   paintCylinder(c, R, o)     a round tower in tiers: cabinets of rack units between steel pilasters, fans, ledges with
@@ -13,7 +16,7 @@
 //   paintArchWall(c, R, o)     a massive wall with an arch opening (the opening is cut out: what is behind shows)
 //   paintSpire(c, R, x, base, w, h, far, o)   a slim far tower on a stepped base: tall slots of light, a light at its tip
 //   hazeOf(R, col, k)          a colour sunk k into the rig's mist
-//   farTone(R, col, far, light)   a structure's colour at a distance: darks lift toward the air, lights stay
+//   farTone(R, col, far, light)   a structure's colour at a distance: darks lift toward the air, lights dim a little
 //
 //   THE LIT INTERIOR (the office, the site office at dusk, the workshop, the school, the prize hall)
 //   paintInterior(c, R, o)     a cut-open room: a back wall holding the lamp's pool of light (pale round the lamp,
@@ -54,13 +57,24 @@ export const hazeOf = (R: Rig, col: string, k: number) => (k > 0 ? mixs(col, R.c
  * A structure's colour at `far` (0 crisp … 1 the farthest): distance lifts the darks and leaves the lights. A dark tone
  * (a face, a frame, a recess) goes toward the air a far tower stands in: a deep, saturated tone that stays under the
  * sky behind it (the rig's far-tower colour, deepened; the pale mist, R.c.towerHaze, belongs only at a far thing's
- * foot), and never all the way, so a far form keeps its planes. A light (`light`: a slot, an LED, a lamp) keeps
- * nearly all of its brightness and its hue (the references' far windows are as bright as the near ones).
+ * foot), and never all the way, so a far form keeps its planes. A light (`light`: a slot, an LED, a lamp) keeps most
+ * of its brightness and leans to the far-tower blue (FAR_LIGHT of the way at the farthest: reference 05's far windows
+ * are about three quarters as bright as the near ones and bluer, never grey; a scene that also gives the sprite a
+ * depth gets the Stage's share on top, color.ts's airKeeps).
  */
 export function farTone(R: Rig, col: string, far: number, light = false) {
   if (far <= 0) return col;
-  return light ? mixs(col, R.c.towerHaze, 0.12 * far) : mixs(col, mixs(R.c.towerFar, R.c.struct, 0.25), 0.82 * far);
+  return light ? mixs(col, R.c.towerFar, FAR_LIGHT * far) : mixs(col, mixs(R.c.towerFar, R.c.struct, 0.25), 0.82 * far);
 }
+/** How far a light leans to the far-tower colour at `far` 1 (farTone). */
+const FAR_LIGHT = 0.26;
+/** The share of a cabinet's units that are lit at `far`, from the tower's own (`dens`) and the cabinet's draw `u`
+ * (0..1): with distance the lights thin and gather. Near, every cabinet has the tower's share. With `far` a growing
+ * part of the cabinets (three in ten at 0.3, four in ten from 0.37 on) is quiet, a third of its units lit, and the
+ * others lose a little, so a far tower's lights gather in some bays of every tier and none of its tiers goes dark
+ * (reference 05's far towers: 2 to 5 % of their face lit, against 9 to 11 % near, every tier still at work), and it
+ * is never a grid of dashes as dense as a screen's text nor a grid of empty frames. */
+const farDens = (dens: number, far: number, u: number) => (far <= 0.05 ? dens : u < Math.min(0.4, (far - 0.05) * 1.25) ? dens * 0.33 : dens * (1 - 0.2 * far));
 
 /** The tones a structure is built from under a rig, at `far`: three values of its body (shade, body, lit), the
  * near-black of its recesses, pale steel for its trims in three values (the lit one takes the key light's colour: pale
@@ -114,22 +128,25 @@ function ringBand(cx: number, y: number, rx: number, ry: number, th: number) {
 type Mark = [number, number, number, number, string];
 /** Adds a cabinet's lights to what its painter returns. `dyAt`: how far below where it was painted a light at x
  * shows (a drum's rows follow its ring). */
-function noteLights(data: CylData, T: Tones, marks: Mark[], dots: Mark[], dyAt: (x: number) => number = () => 0) {
+function noteLights(data: CylData, T: Tones, marks: Mark[], dots: Mark[], dyAt: (x: number) => number = () => 0, off: Mark[] = []) {
+  data.tone ??= { cool: T.cyan, warm: T.amber };
   for (const [x, y, w, h, col] of [...marks, ...dots]) data.lights.push({ x, y: y + dyAt(x + w / 2), w, h, warm: col === T.amber });
+  if (off.length) { const u = (data.unlit ??= []); for (const [x, y, w, h, col] of off) u.push({ x, y: y + dyAt(x + w / 2), w, h, warm: col === T.amber }); }
 }
 /** What one cabinet is painted from: its box; `w0`, its width before any foreshortening (it sizes the cabinet's parts,
  * so one turned away round a drum keeps its neighbours' proportions); `lod`, how much of it is drawn (0 strokes on a
  * dark strip, 1 a framed recess with a stroke a unit, 2 unit plates with their marks); whether it is a fan housing;
  * its frame's and its unit plates' colours; the turn where it stands (0 shade … 1 lit); the share of units lit and
- * the amber share of their lights. */
-interface Cab { x: number; y: number; w: number; h: number; w0: number; lod: number; fan: boolean; frame: string; plate: string; v: number; dens: number; warm: number }
+ * the amber share of their lights; `head`, how likely its header bar is lit (default from `dens`). */
+interface Cab { x: number; y: number; w: number; h: number; w0: number; lod: number; fan: boolean; frame: string; plate: string; v: number; dens: number; warm: number; head?: number }
 /** One rack cabinet: a frame a step lighter than what it stands in round a near-black recess, a cyan header bar and
  * unit plates carrying bars, dots and blocks of light; or a fan housing (a dark round well, swept blades, a pale
  * ring, a hub with a small light, louvres under it). Paints the dark parts and returns the lights (bars and dots),
- * which the caller paints last, over whatever shading it lays on the cabinet. `q`: the cabinet's own random stream. */
-function paintCabinet(c: C2, T: Tones, q: () => number, s: Cab): { marks: Mark[]; dots: Mark[] } {
+ * which the caller paints last, over whatever shading it lays on the cabinet, and `off`, where the bars of its unlit
+ * units would be (nothing is painted there: a scene can light them). `q`: the cabinet's own random stream. */
+function paintCabinet(c: C2, T: Tones, q: () => number, s: Cab): { marks: Mark[]; dots: Mark[]; off: Mark[] } {
   const xa = s.x, yT = s.y, bw = s.w, cabH = s.h, bw0 = s.w0, lod = s.lod, isFan = s.fan, frame = s.frame, plate = s.plate, v = s.v, dens = s.dens, warm = s.warm;
-  const k = bw / bw0, xc = xa + bw / 2, marks: Mark[] = [], dots: Mark[] = [];
+  const k = bw / bw0, xc = xa + bw / 2, marks: Mark[] = [], dots: Mark[] = [], off: Mark[] = [];
   const fr = clamp(bw0 * 0.07, 1.2, 3.5), frx = Math.max(1, fr * k), iw = bw - 2 * frx, rad = Math.min(4, bw0 * 0.1) * Math.min(1, k + 0.3);
   // a light's colour: amber by `warm` for the small ones (dots, LEDs); a bar (a mark a fifth of the bay wide or
   // more) is cyan light, amber at most three times in ten (the references' racks: cyan bars, amber LEDs)
@@ -167,7 +184,7 @@ function paintCabinet(c: C2, T: Tones, q: () => number, s: Cab): { marks: Mark[]
       c.fillStyle = css(mixs(T.deep, plate, 0.4), 0.95); c.fill(rr(xa + frx, yT + fr, iw, cabH - 2 * fr, Math.max(1, rad - 1)));
       // the header bar, then the unit rows
       const hh = lod === 2 ? clamp(bw0 * 0.085, 3, 6) : clamp(bw0 * 0.08, 2, 3.2), hy = yT + fr + (lod === 2 ? 2.5 : 1.5), px = xa + frx + iw * 0.1, pw = iw * 0.8;
-      if (q() < 0.4 + 0.55 * dens) marks.push([px, hy, pw, hh, T.cyan]); else { c.fillStyle = T.cyanOff; c.fill(rr(px, hy, pw, hh, hh * 0.4)); }
+      if (q() < (s.head ?? 0.4 + 0.55 * dens)) marks.push([px, hy, pw, hh, T.cyan]); else { c.fillStyle = T.cyanOff; c.fill(rr(px, hy, pw, hh, hh * 0.4)); }
       const top = hy + hh + (lod === 2 ? 3 : 2.2), room2 = yT + cabH - fr - top, up0 = lod === 2 ? clamp(bw0 * 0.235, 7, 13) : clamp(bw0 * 0.165, 4.2, 7);
       const nu = Math.max(0, Math.floor((room2 + 1) / up0)), up = nu > 0 ? room2 / nu : 0;
       for (let u = 0; u < nu; u++) {
@@ -175,7 +192,7 @@ function paintCabinet(c: C2, T: Tones, q: () => number, s: Cab): { marks: Mark[]
         const on = q() < dens;
         if (lod === 1) { // a single stroke, or two short ones
           const sh2 = clamp(up * 0.4, 1.7, 3), sy = yU + (up - 1 - sh2) / 2, two = q() < 0.45, len = 0.32 + 0.5 * q(), lead = q() < 0.75 ? 0.06 : 0.94 - len;
-          if (!on) continue;
+          if (!on) { off.push([at(lead), sy, w0 * len, sh2, u % 4 === 1 ? T.amber : T.cyan]); continue; }
           if (two) { marks.push([at(0.06), sy, w0 * 0.26, sh2, col(0.26)]); const l2 = 0.2 + 0.3 * q(); marks.push([at(0.42), sy, w0 * l2, sh2, col(l2)]); }
           else marks.push([at(lead), sy, w0 * len, sh2, col(len)]);
           continue;
@@ -185,7 +202,7 @@ function paintCabinet(c: C2, T: Tones, q: () => number, s: Cab): { marks: Mark[]
         const kind = q(), stat = q() < 0.7;
         // the status light in the plate's end cell (cyan; unlit on a unit that is off)
         if (stat) { if (on) dots.push([at(0.9) - dw / 2, my, dw, mh, col()]); else { c.fillStyle = T.cyanOff; c.fill(rr(at(0.9) - dw / 2, my, dw, mh, mh * 0.4)); } }
-        if (!on) { if (q() < 0.5) { c.fillStyle = T.amberOff; c.fill(rr(at(0.08), my, dw, mh, mh * 0.4)); } continue; }
+        if (!on) { if (q() < 0.5) { c.fillStyle = T.amberOff; c.fill(rr(at(0.08), my, dw, mh, mh * 0.4)); } off.push([at(0.07 + 0.14 * (u % 2)), my, w0 * [0.42, 0.3, 0.52][u % 3]!, mh, u % 4 === 1 ? T.amber : T.cyan]); continue; }
         if (kind < 0.36) { // a long bar
           const len = 0.34 + 0.3 * q(); marks.push([at(q() < 0.7 ? 0.07 : 0.78 - len), my, w0 * len, mh, col(1)]);
         } else if (kind < 0.7) { // a row of dots
@@ -200,7 +217,7 @@ function paintCabinet(c: C2, T: Tones, q: () => number, s: Cab): { marks: Mark[]
       }
     }
   }
-  return { marks, dots };
+  return { marks, dots, off };
 }
 
 // ------------------------------------------------------------------------------------------------------------
@@ -233,8 +250,17 @@ export interface CylOpts {
 }
 /** Where a tower's bays are and where the lights in them are (art px, the painter's own coordinates; a light's box
  * ignores the slight slant its row has round a drum): a scene can light a bay, turn a fan live, or make a few of the
- * lights blink by drawing over them. `warm`: an amber light (else cyan). */
-export interface CylData { bays: { x: number; y: number; w: number; h: number; kind: 'rack' | 'fan' }[]; lights: { x: number; y: number; w: number; h: number; warm: boolean }[] }
+ * lights blink by drawing over them. `warm`: an amber light (else cyan). An art baked from a painter that returns
+ * this is noted by the Stage as it is drawn (Stage.lit), so light that lands on it finds its bays. */
+export interface CylData {
+  bays: { x: number; y: number; w: number; h: number; kind: 'rack' | 'fan' }[]; lights: { x: number; y: number; w: number; h: number; warm: boolean }[];
+  /** where the bars of the unlit units would be (nothing is painted there): what comes on when the tower wakes
+   * (props.ts's drawWindowGlow lights some of them, in place) */
+  unlit?: { x: number; y: number; w: number; h: number; warm: boolean }[];
+  /** the colours the painter lit its lights with (cyan and amber as they are at its `far`), so a light a scene adds
+   * is one of the tower's own */
+  tone?: { cool: string; warm: string };
+}
 /**
  * A round tower of server racks, seen front-on from a little above (references 05 and 03): drums in tiers, each
  * turning to the light in three values (a core shadow, the body, a broad lit zone), with columns of cabinets between
@@ -331,9 +357,11 @@ export function paintCylinder(c: C2, R: Rig, o: CylOpts): CylData {
         const isFan = j === mech && (r + mechPh) % 2 === 0 && bw >= 9 && cabH >= bw0 * 0.8;
         data.bays.push({ x: xa, y: yT, w: bw, h: cabH, kind: isFan ? 'fan' : 'rack' });
         c.save(); shear();
-        const { marks, dots } = paintCabinet(c, T, q, { x: xa, y: yT, w: bw, h: cabH, w0: bw0, lod, fan: isFan, frame, plate, v, dens, warm });
+        // (far off the lights thin and gather: farDens, by a draw of the cabinet's own)
+        const dn = farDens(dens, far, mulberry32(seed * 7919 + i * 613 + j * 97 + r * 13 + 11)());
+        const { marks, dots, off } = paintCabinet(c, T, q, { x: xa, y: yT, w: bw, h: cabH, w0: bw0, lod, fan: isFan, frame, plate, v, dens: dn, warm, head: (0.4 + 0.55 * dens) * (dens > 0 ? dn / dens : 1) });
         c.restore();
-        noteLights(data, T, marks, dots, (x) => sh * (x - xc));
+        noteLights(data, T, marks, dots, (x) => sh * (x - xc), off);
         if (marks.length || dots.length) lights.push(() => {
           c.save(); shear();
           for (const [mx, my, mw, mh, col] of marks) litMark(c, mx, my, mw, mh, col, la, lod === 0 ? 0 : 1);

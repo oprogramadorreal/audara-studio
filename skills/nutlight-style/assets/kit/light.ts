@@ -118,8 +118,11 @@ export function furIn(r: Rig, f: FurPalette, k = 1): FurPalette {
  */
 export interface CharLight { tint: RGB; counter: RGB; dir: [number, number]; look: Look }
 /** The strengths (Squirrel.draw; SqDrawOpts.light scales each per draw): the key tint's share, the counter rim (× the
- * rig's rimK) and its width in screen px at full scale, the contact shadow's darkness. */
-export const CHAR_LIGHT = { tint: 0.22, rim: 1.4, rimPx: 1.6, contact: 0.7 } as const;
+ * rig's rimK) and its width in screen px at full scale, the contact shadow's darkness. `rimFur`: how much of the
+ * counter rim's colour is the fur's own pale crest tone, the rest the rig's counter colour (a back light shows on fur
+ * as that fur lit up: gold on amber, a light coral on coral, silver on grey; all of the rig's cyan drawn over warm fur
+ * came out as a pale pink line, a colour neither the fur nor the light has). */
+export const CHAR_LIGHT = { tint: 0.22, rim: 1.4, rimPx: 1.6, contact: 0.7, rimFur: 0.72 } as const;
 const CHAR = new WeakMap<Look, CharLight>();
 export function charLight(l: Look): CharLight {
   const hit = CHAR.get(l);
@@ -130,9 +133,11 @@ export function charLight(l: Look): CharLight {
   const tint: RGB = [lerp(1, k[0] / mx, w), lerp(1, k[1] / mx, w), lerp(1, k[2] / mx, w)];
   const pal = (l as Partial<Rig>).cl;
   const counter: RGB = pal ? pal.charRim : mixc(l.fill, l.rim, 0.6);
-  // across from the key (saturating, so it turns smoothly when a mixed key passes overhead), from above
-  const x = -l.L[0], sx = x / Math.max(Math.abs(x), 0.35), m = Math.hypot(sx, 0.55);
-  const dir: [number, number] = [sx / m, -0.55 / m];
+  // across from the key (saturating, so it turns smoothly when a mixed key passes overhead), from above: about 40°
+  // up, so it runs along the tops (the crown, the ears, the tail's dome and its far side) and leaves the edges that
+  // face down, the back of the head where it lies on the shoulders
+  const x = -l.L[0], sx = x / Math.max(Math.abs(x), 0.35), m = Math.hypot(sx, 0.85);
+  const dir: [number, number] = [sx / m, -0.85 / m];
   const c: CharLight = { tint, counter, dir, look: { ...l, L: dir, rim: counter, rimK: 1 } };
   CHAR.set(l, c);
   return c;

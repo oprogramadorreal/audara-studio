@@ -210,12 +210,23 @@ export const hazed = (l: Look, c: Col, k: number) => mixh(c, l.haze, k);
 // The Stage's haze (a draw's `haze`, or its depth's) follows the references (05's towers, 03's far hall, 07's ranges
 // of hills, 08's twilight skyline). By day and through the golden hour it is one pale colour everything far sinks
 // into, lights included. Once the sun is gone (airNight) distance lifts a far thing's DARKS toward the air and leaves
-// its LIGHTS nearly as they were, and the air has the colour of the sky behind the thing at its own height, so a far
-// form sits in the sky (its faces at or under the sky's value there) with its windows still lit, instead of turning
-// into a pale slab laid on it.
+// its LIGHTS nearly as they were over the first planes and less and less behind them (airKeeps), and the air has the
+// colour of the sky behind the thing at its own height, so a far form sits in the sky (its faces at or under the sky's
+// value there) with its windows still lit, dimmer and bluer the farther it stands, instead of turning into a pale slab
+// laid on it.
 /** How much of the haze a light keeps off in a dark air (0 none: it fades like everything else … 1 all: untouched by
- * distance). */
+ * distance), over the first planes behind the action. */
 export const AIR_KEEPS = 0.85;
+/** The depths between which that share falls, and the part of it that is left from the second on (AIR_KEEPS_FAR): a
+ * light gives way to the air later than the wall it is in, and never all the way, so a city's lights get dimmer and
+ * bluer tower behind tower (reference 05: the near towers' lights at 0.85 of value, the far ones' about 0.6 with the
+ * sky's blue in them), the brightest lights of a frame stay with what is near, and the farthest tower still has its
+ * lights on (it is never a slab of the air's colour). By depth, not by haze: under a rig whose air is thick (dusk, the
+ * afterglow) a tower at the same place keeps the same share of its lights. */
+export const AIR_KEEPS_FADE: readonly [number, number] = [4.5, 12];
+export const AIR_KEEPS_FAR = 0.6;
+/** The share of the haze a light at `depth` keeps off in a dark air (AIR_KEEPS up to the first of AIR_KEEPS_FADE). */
+export const airKeeps = (depth: number) => AIR_KEEPS * (1 - (1 - AIR_KEEPS_FAR) * smoothstep(AIR_KEEPS_FADE[0], AIR_KEEPS_FADE[1], depth));
 /** How far the farthest things' air leans from the sky's tone at their height to the low, luminous haze (0..1): a row
  * of far forms steps back toward the horizon's glow one behind the other, the last ones about the sky's own value. */
 export const AIR_FAR = 0.45;
@@ -254,13 +265,14 @@ export function lightIn(c: RGB, air: RGB, from = 1): number {
   return t * t * (3 - 2 * t) * b * b * (3 - 2 * b);
 }
 /** A colour (linear, with its gain) seen through h (0..1) of air of colour `air` (airOf): mixed toward the air; in a
- * dark air (`night`: airNight) a light (lightIn, with its `from`) by only a part of h (AIR_KEEPS). `add` 0..1 says the
+ * dark air (`night`: airNight) a light (lightIn, with its `from`) by only a part of h (`keeps`: airKeeps of the
+ * thing's depth; left out, a light on the first planes). `add` 0..1 says the
  * colour is light added to what is behind it (a glow): in a dark air the air only thins it (the air's own colour is
  * already in what it is added to). In a sunlit air everything takes the air's colour, and a mark drawn with a `gain`
  * takes it with that gain (a far slot by day is as bright as a near one, washed pale; a faint glow's share of the air
  * is as faint as the glow). The Stage's sprite shader does the same per pixel. */
-export function hazeMix(c: RGB, air: RGB, h: number, from = 1, add = 0, night = 1, gain = 1): RGB {
-  const ad = clamp(add), k = h * (1 - AIR_KEEPS * night * lightIn(c, air, from));
+export function hazeMix(c: RGB, air: RGB, h: number, from = 1, add = 0, night = 1, gain = 1, keeps = AIR_KEEPS): RGB {
+  const ad = clamp(add), k = h * (1 - keeps * night * lightIn(c, air, from));
   const a = k * (1 - ad * night) * lerp(gain, 1, night * (1 - ad));
   return [c[0] * (1 - k) + air[0] * a, c[1] * (1 - k) + air[1] * a, c[2] * (1 - k) + air[2] * a];
 }
