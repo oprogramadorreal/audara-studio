@@ -901,8 +901,9 @@ function footStep(X: number, s0: number, s1: number, peel: number, u: number, fi
  * the push (GAIT's rock, bob and squash); the arms pump against the legs, the elbow closing as the arm comes forward
  * (a run holds them bent at the chest, a runner's, where a reach out level with the chest read as a sitting pose
  * carried along); the head rides the lean with its nose up, level in a run, and nods a beat after each landing; the
- * ears lie back with the pace and flop a beat behind the body; the tail streams behind, laid back and long in a run,
- * its root answering the hips and its plume a beat after the root; the two sides are not twins.
+ * ears lie back with the pace and flop a beat behind the body; in a run the tail leans in with the body, long, its
+ * plume bent back (laid back from the root it stood off the back, a wedge of sky between them, and read as a sack
+ * hung on the rump), its root answering the hips and its plume a beat after the root; the two sides are not twins.
  */
 function walkBody(c: number, w: number, m: number, q = 1, duty: number = GAIT.duty, run = 0): SqPose {
   // (`at`: how far into a cycle the hips are lowest, as an angle of the bob)
@@ -917,7 +918,7 @@ function walkBody(c: number, w: number, m: number, q = 1, duty: number = GAIT.du
     armN: arm(s.armN, 0.3 - 0.75 * run, 0.75 + 0.95 * run, 0.34 + 0.26 * run, 0.35), armF: arm(s.armF, 0.24 - 0.7 * run, 0.8 + 0.9 * run, -0.3 - 0.24 * run, 0.5),
     head: -(0.03 + 0.25 * run) * w + (0.014 + 0.026 * run) * mq * Math.cos(2 * A - at - 1.1) + 0.008 * m * Math.cos(A - 1.3),
     ears: -(0.12 + 0.3 * run) * w + (0.07 + 0.11 * run) * mq * Math.cos(2 * A - at - 1.3),
-    tail: -(0.03 + 0.3 * run) * w + 0.045 * m * Math.cos(A - 0.9) + (0.012 + 0.03 * run) * mq * Math.cos(2 * A - at - 1.2),
+    tail: (0.2 * run - 0.03) * w + 0.045 * m * Math.cos(A - 0.9) + (0.012 + 0.03 * run) * mq * Math.cos(2 * A - at - 1.2),
     tailBend: -(0.06 + 0.26 * run) * w + 0.085 * m * Math.cos(A - 1.9) + (0.04 + 0.07 * run) * mq * Math.cos(2 * A - at - 2.2),
     // (a run's tail is long behind it)
     tailCurl: s.tailCurl * (1 + 0.07 * run * w),

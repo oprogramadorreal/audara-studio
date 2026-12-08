@@ -97,9 +97,10 @@ export default class Desk extends Scene {
   the body passes over it (the pose's `plantN` / `plantF`), the walk gets going, keeps a pace and slows into its last
   step. What follows the walker (a camera, a thing it carries) follows the returned `x` or `k`, not an ease of its
   own. A walk takes at most four steps a second: given less time it takes longer steps and becomes a run (leaning in,
-  riding higher, the tail laid back, off the ground between steps), so the time given is also the choice of gait. On
-  arrival the body carries on a little over its stopped feet and settles back: `x` passes `x1` by up to 12 units ×
-  scale in the last 0.4 s and is `x1` from `t1`, so a thing that stops at the mark uses `x1`.
+  riding higher, its tail with it and the plume bent back, off the ground between steps), so the time given is also
+  the choice of gait. On arrival the body carries on a little over its stopped feet and settles back: `x` passes
+  `x1` by up to 12 units × scale in the last 0.4 s and is `x1` from `t1`, so a thing that stops at the mark uses
+  `x1`.
 - `hop` starts its crouch about 0.3 s before `t0` and is home about 0.6 s after landing: leave it that room on
   either side of the beat. The top of the jump is at half its `dur`, at `height`.
 - `alive(p, t, seed)`: breathing, blinks (about 0.28 s, lids that close and open), the tail's sway with its plume a

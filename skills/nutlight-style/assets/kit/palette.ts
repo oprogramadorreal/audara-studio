@@ -278,6 +278,9 @@ export const GOLDEN: SettingPalette = {
   leafNear: '#1C1024', leafMid: '#4A3C6C', leafFar: '#7A5082', leafLit: '#F2AA3A', leafMoon: '#C8706A', ground: '#3A1E30', path: '#C88E6A',
   leafTeal: '#24283C', leafTealLit: '#D8865A', leafWarm: '#FFC070',
   tower: '#4A3058', towerSide: '#34203F', towerEdge: '#F4A878', towerFar: '#8A5A7E', towerHaze: '#C88290', rack: '#5A3C66', rackGroove: '#1E1028',
+  // (a near tower's body, as its `tower`: aubergine, turning to the low sun's rose-gold. The night's cobalt, which dusk
+  // keeps, stood out of this light as a cold silver-blue slab)
+  struct: '#4A3058', structLit: '#F4A878', structDeep: '#1A0E22',
   fan: '#2A1A38', conduit: '#5A3A60', deck: '#6A4868', deckLit: '#F0A880', ledOff: '#6A4A3A', slotOff: '#4A3E66', windowWarm: '#FFCE7A',
   wallLit: '#F0A050', wall: '#C86E3A', wallShade: '#7A3A2A', beam: '#6A3424', beamLit: '#C8703A', wood: '#A65A34', woodDark: '#5A2A22',
   roof: '#3A2440', roofEdge: '#22142A', brick: '#9A5048', paper: '#FFF0D8', ink: '#2A1A2A', metal: '#8A6A7A', metalLit: '#F4C8A0',
@@ -295,6 +298,7 @@ export const GOLDEN: SettingPalette = {
  * under a violet sky that deepens to navy, the land in violet silhouette, the first stars. */
 export const AFTERGLOW: SettingPalette = {
   ...GOLDEN,
+  struct: NIGHT.struct, structLit: NIGHT.structLit, structDeep: NIGHT.structDeep, // (the sun is down: the night's own)
   space: '#10123A', skyTop: '#22286A', skyMid: '#5A4494', skyLow: '#F48A60', haze: '#86629C', cloud: '#5A4284', cloudLit: '#FF9A78',
   moon: '#FFE6C8', moonGlow: '#C88AA0',
   leafNear: '#0E0A1E', leafMid: '#2A2250', leafFar: '#4A3A74', leafLit: '#C87A6A', leafMoon: '#6A4A7A', ground: '#181232', path: '#5A4268',
