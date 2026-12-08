@@ -36,6 +36,13 @@ def stop(message):
     os._exit(1)
 
 
+def nodes(idblock):
+    """A material's or world's node tree, switched on first where Blender makes none (before 5.0, a new one has none)."""
+    if idblock.node_tree is None:
+        idblock.use_nodes = True
+    return idblock.node_tree
+
+
 def _alive(pid):
     """Whether a process runs. (os.kill(pid, 0) ends the process on Windows: there, ask for its handle.)"""
     if pid <= 0:
@@ -109,6 +116,7 @@ class Shot:
         self.cache = env.get("AUDARA_BLENDER_CACHE") or os.path.join(_project(), ".audara-cache", "blender")
         self.parent = int(env.get("AUDARA_BLENDER_PARENT", "0"))
         self._apply = None
+        self._failed = None
 
     # ---------------------------------------------------------------- the scene, built once per its inputs
     def open(self, build, key=None):
@@ -158,8 +166,16 @@ class Shot:
         self._apply = apply
         fps = self.fps
 
+        # (Blender prints an error raised in a handler, its traceback in the log, and renders on with what the last
+        # call set: the error is kept, and render() ends the run on it without keeping that frame)
         def handler(scene, *_):
-            apply(scene, (scene.frame_current + scene.frame_subframe - 1) / fps)
+            t = (scene.frame_current + scene.frame_subframe - 1) / fps
+            try:
+                apply(scene, t)
+            except Exception:
+                if self._failed is None:
+                    self._failed = t
+                raise
 
         bpy.app.handlers.frame_change_pre.append(handler)
 
@@ -211,7 +227,14 @@ class Shot:
             scene.frame_set(k)
             r = scene.render
             r.filepath = os.path.join(self.out, f"{k:06d}.png")
-            bpy.ops.render.render(write_still=True)
+            if self._failed is None:
+                bpy.ops.render.render(write_still=True)
+            if self._failed is not None:
+                try:
+                    os.remove(r.filepath)
+                except OSError:
+                    pass
+                stop(f"apply() failed at {self._failed:.4f} s into the shot, frame {k} (its traceback is in the log): no frame of it is kept")
             times.append(time.time() - t0)
             print(f"frame {k} in {times[-1]:.2f} s", flush=True)
         side = {
@@ -477,6 +500,13 @@ class Haze:
             glow = x.math("MULTIPLY", x.math("MULTIPLY", x.math("DIVIDE", span, h), power), x.math("MULTIPLY", density, camera_ray))
             e = x.node("ShaderNodeBackground" if world else "ShaderNodeEmission")
             e.inputs["Color"].default_value = (*light.data.color, 1)
+            for i in range(3):  # (the light's colour, as it moves)
+                d = e.inputs["Color"].driver_add("default_value", i).driver
+                d.type = "AVERAGE"
+                var = d.variables.new()
+                var.type = "SINGLE_PROP"
+                var.targets[0].id_type = "LIGHT"
+                var.targets[0].id, var.targets[0].data_path = light.data, f"color[{i}]"
             x.feed(e.inputs["Strength"], glow)
             add = x.node("ShaderNodeAddShader")
             x.feed(add.inputs[0], result)

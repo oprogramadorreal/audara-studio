@@ -836,33 +836,48 @@ so the director's notes can't wait on a final per edit (history.md, 0.22.0).
   moment and every `?t=` link the final will, and the engine picks frames as it always did. A draft no bigger
   than a proxy has none (`"proxy": false`).
 - **A final only of what was seen.** `make --final` refuses inputs whose draft wasn't the version on screen
-  (`--unreviewed` past it): a final costs minutes to hours. A final render and a poster refuse a shot's draft,
-  only those and only for shots the page opened (its manifest requests), judged by the version's own record,
-  so a project's own `"tier"` field means nothing; ranges, `--only`, `--draft`, stills, sheets and verify work
-  on a draft and name it.
-- **Work kept, and stopped early.** A make looks up every kept version by key, so an edit undone publishes again
-  without rendering; prune keeps the newest final and the versions a running render opened (its lease in
-  `.audara-cache/leases/`); a final that was ended keeps its frames under its key, and the next make of it
-  renders only those missing. Inputs are looked at every 10 s while the program runs: a change ends its whole
-  process tree, and a make started for the new inputs takes over from one for the old.
+  (`--unreviewed` past it; with nothing published there is nothing to show first, and it makes the final): a
+  final costs minutes to hours. A final render and a poster refuse a shot's draft, only those and only for
+  shots the page opened, judged by the manifest the page read (a final published while it opened changes
+  nothing) and the version's own record, so a project's own `"tier"` field beside a record means nothing;
+  ranges, `--only`, `--draft`, stills, sheets and verify work on a draft and name it.
+- **Work kept, and stopped early, only where a recipe opts in.** A make looks up every kept version by key, so
+  an edit undone publishes again without rendering; prune keeps the newest final and the versions a running
+  render opened (its lease in `.audara-cache/leases/`). A final that was ended keeps its frames and its scale
+  (status prints the command that resumes it, and a plain `make --final` takes that scale), and the next make
+  of it renders only those missing; the frames kept from finals of other inputs go only when another final is
+  rendered, so a draft or a refused make loses none. In a recipe with two tiers inputs are looked at every 10 s
+  while the program runs: a change ends its process tree (and the program itself, should the tree refuse), the
+  frames written since the last look that found them as they were are dropped from what a resume keeps, and a
+  make started after the change takes over from the old one, judged by the files' times so a busy make costs
+  no hashing. A recipe without tiers keeps its one look when the program is done and its output, so an edit
+  undone while it ran publishes as it always did. A program left running by a make that died is ended only
+  while it is the process that make started (its start time), never one the system gave its number since.
 - **What other programs read stays put.** `.audara-cache/shots/<shot>.progress.json` (`shot`, `tier`, `phase`,
   `done`, `total`, `startedAt`, `updatedAt`, `pid`, `token`, `source`; `updatedAt` within about 5 s in every
   phase) is live while its token is the lock's (`<shot>.lock`: `pid`, `token`, `at`) and that process runs.
 - **`check` within a tolerance,** given by the recipe and kept out of the key: GPU Cycles differs between runs
   by a level on up to a few percent of the pixels, the denoiser spreading its rounding; a moved detail still
-  fails. `frame` renders one frame at full quality without publishing.
+  fails. Each frame rendered again is also held to the shot as published, kept as JPEG only: put through the
+  same JPEG and averaged over 8×8 pixels, the same frame came within 2 levels and a glow 4% brighter showed 4,
+  so the bound is the tolerance's plus one. `frame` renders one frame at full quality, at the final's scale,
+  without publishing.
 - **The kit, `assets/blender/`, copied on demand.** A bun launcher, so no machine's path to Blender enters a
   recipe or a key; one Blender process for every frame of a run, with persistent data; the scene built once
   and kept by the bytes of what builds it, so a cue (kept in the program's per-frame code) renders again
-  without building again; frames finished in AgX and sRGB, with the entry's post off; the engine's shutter in
-  seconds. The realism pieces are a study's that cost little: linking (rims, catchlights, light from within),
-  focus on a target, haze and a light's glow on camera rays only, monotone keys.
+  without building again; an error in that code ends the run (Blender would render on with the last values);
+  frames finished in AgX and sRGB, with the entry's post off; the engine's shutter in seconds. The realism
+  pieces are a study's that cost little: linking (rims, catchlights, light from within), focus on a target,
+  haze and a light's glow on camera rays only, monotone keys.
 - **Turned down:** EEVEE as the draft (above); rendering a browser video in Blender (a GLSL scene has no Cycles
   equivalent); a GUI driven through an MCP server (blender.md's reasons stand, and their headless tools stop at
   120 s); a render.ts flag that makes finals (make stays explicit and visible); a draft at another frame rate (a
   note at a time would land on another frame); adaptive sampling (each run stops at another count, and check
   renders frames again); emission-sampling and bounce shortcuts by default (one did nothing on the machine that
-  measured it). Left for later: browser versions of the study's techniques, a GLB stand-in that previews a
+  measured it); looking at a recipe without tiers while it runs (an edit undone meanwhile would no longer
+  publish, which it always did); keeping every ended final until a clean (a 4K final's frames run to
+  gigabytes); a stop signal programs would have to honour (ending the tree, then the program, covers the kit).
+  Left for later: browser versions of the study's techniques, a GLB stand-in that previews a
   Blender shot live, a temporal filter for the denoiser's flicker.
 - **What a session reads gained facts, no lean.** SKILL.md and blender.md's list of when Blender earns its place
   are as they were; the facts went to blender.md, contract.md, critique.md's Delivery (step 0) and the kit, and

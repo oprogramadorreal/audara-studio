@@ -27,7 +27,7 @@ type Piece = [number, number];
 type Helpers = {
   inputsFingerprint(browser: string, skip: string[]): string;
   shotManifests(): string;
-  draftShots(opened: Iterable<string>): { shot: string; dir: string; draft: boolean }[];
+  draftShots(opened: Map<string, Record<string, unknown> | null>): { shot: string; dir: string; draft: boolean }[];
   planPieces(from: number, to: number, fps: number, cuts: number[], stateful: Piece[], shutter: number): Piece[];
 };
 const makeHelpers = new Function('path', 'existsSync', 'lstatSync', 'readdirSync', 'readFileSync', 'PROJECT', 'Bun', 'process',
@@ -108,19 +108,27 @@ test('a shot made again shows in the shots\' manifests (what a --jobs render com
   write('footage/made/manifest.json', '{"frames":1,"fps":30,"dir":"g2-11111111","made":"scripts/shot.ts"}');
   check(helpers.shotManifests() !== before, 'a manifest rewritten was not seen');
 });
-test('of the shots a page opened, a shot\'s draft is the one whose version\'s record says so; a manifest\'s own "tier", a shot not opened, or footage shot.ts didn\'t make is not', () => {
-  const shot = (name: string, manifest: object, made?: object) => {
+test('of the shots a page opened, a shot\'s draft is the one whose version, as the page read its manifest, has a record that says so (without a record, its manifest); a manifest\'s own "tier" beside a record, a shot not opened, or footage shot.ts didn\'t make is not', () => {
+  const shot = (name: string, manifest: object, made?: object, dir = 'g1-aaaaaaaa') => {
     write(`footage/${name}/manifest.json`, JSON.stringify({ frames: 1, fps: 30, ...manifest }));
-    if (made) write(`footage/${name}/g1-aaaaaaaa/made.json`, JSON.stringify(made));
+    if (made) write(`footage/${name}/${dir}/made.json`, JSON.stringify(made));
   };
   shot('rough', { dir: 'g1-aaaaaaaa', made: 'scripts/shot.ts', tier: 'draft' }, { tier: 'draft' });
   shot('done', { dir: 'g1-aaaaaaaa', made: 'scripts/shot.ts', tier: 'final' }, { tier: 'final' });
   shot('plain', { dir: 'g1-aaaaaaaa', made: 'scripts/shot.ts', tier: 'draft' }, {});
   shot('captured', { tier: 'draft' });
   shot('unopened', { dir: 'g1-aaaaaaaa', made: 'scripts/shot.ts', tier: 'draft' }, { tier: 'draft' });
-  const got = helpers.draftShots(['rough', 'done', 'plain', 'captured', 'missing']);
-  check(JSON.stringify(got) === JSON.stringify([{ shot: 'done', dir: 'g1-aaaaaaaa', draft: false }, { shot: 'plain', dir: 'g1-aaaaaaaa', draft: false }, { shot: 'rough', dir: 'g1-aaaaaaaa', draft: true }]), `opened: ${JSON.stringify(got)}`);
-  check(helpers.draftShots([]).length === 0, 'a page that opened no shot');
+  shot('norecord', { dir: 'g1-aaaaaaaa', made: 'scripts/shot.ts', tier: 'draft' });
+  // (the page read the draft's manifest; a final was published before the guard looked at the disk)
+  shot('raced', { dir: 'g1-aaaaaaaa', made: 'scripts/shot.ts', tier: 'draft' }, { tier: 'draft' });
+  shot('raced', { dir: 'g2-bbbbbbbb', made: 'scripts/shot.ts', tier: 'final' }, { tier: 'final' }, 'g2-bbbbbbbb');
+  const read = new Map<string, Record<string, unknown> | null>([['rough', null], ['done', null], ['plain', null], ['captured', null], ['missing', null], ['norecord', null],
+    ['raced', { frames: 1, fps: 30, dir: 'g1-aaaaaaaa', made: 'scripts/shot.ts', tier: 'draft' }]]);
+  const got = helpers.draftShots(read);
+  const want = [{ shot: 'done', dir: 'g1-aaaaaaaa', draft: false }, { shot: 'norecord', dir: 'g1-aaaaaaaa', draft: true }, { shot: 'plain', dir: 'g1-aaaaaaaa', draft: false },
+    { shot: 'raced', dir: 'g1-aaaaaaaa', draft: true }, { shot: 'rough', dir: 'g1-aaaaaaaa', draft: true }];
+  check(JSON.stringify(got) === JSON.stringify(want), `opened: ${JSON.stringify(got)}`);
+  check(helpers.draftShots(new Map()).length === 0, 'a page that opened no shot');
 });
 test('video notes and its YouTube package stay excluded', () => {
   const before = fingerprint();

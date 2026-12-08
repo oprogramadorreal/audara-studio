@@ -2519,11 +2519,13 @@ no progress.
 `make --final` the final, the same frames at the same rate (`shot.ts`'s header, contract.md's "Images and
 footage"). `make --final` refuses inputs whose draft wasn't on screen; a kept version of the same inputs is
 published again; prune keeps the newest final and what a running render opened; a final that was ended keeps its
-frames; inputs are looked at every 10 s, a change ending the program's process tree, and a make for new inputs
-takes over; a progress file sits beside the lock; `frame` renders one PNG; a recipe's `"check"` gives a
-tolerance. `render.ts` refuses a final render and a poster while its page opens a shot's draft and names drafts in
-stills, sheets and verify. The kit, `assets/blender/` (its README), is copied on demand: a bun launcher and a
-Python module for the program, and a 3-second example. blender.md, contract.md, critique.md's Delivery (step 0:
+frames, but those written after its inputs changed, and its scale; in such a recipe inputs are looked at every
+10 s, a change ending the program's process tree, and a make for new inputs takes over (a recipe without tiers
+keeps its one look at the end); a progress file sits beside the lock; `frame` renders one PNG; a recipe's
+`"check"` gives a tolerance, each frame still held to the shot as published. `render.ts` refuses a final render
+and a poster while the manifest its page read names a shot's draft, and names drafts in stills, sheets and
+verify. The kit, `assets/blender/` (its README), is copied on demand: a bun launcher and a Python module for the
+program (an error in a cue ends the run), and a 3-second example. blender.md, contract.md, critique.md's Delivery (step 0:
 the finals before verify, the review and the render), the engine guide, the template's README and init's
 AGENTS.md section say it where they already speak of shots; design.md has the choices and what was turned down.
 A recipe without `"draft"` keys, records and publishes as before.
@@ -2539,7 +2541,11 @@ and no Blender left. One frame rendered alone twice differed by a level on 4.1% 
 alone against one inside a run), so the example's tolerance is 2 levels on 8%. A project made by 0.21.0 with a
 Blender shot without tiers, its scripts replaced by these: the shot still current, the same manifest, the final
 render byte for byte the same, and init writing the same AGENTS.md; under 0.21.0's `shot.ts`, a recipe with a
-draft stopped at once, naming the update.
+draft stopped at once, naming the update. On Blender 4.2.23, the oldest the launcher takes, the example failed
+before its first frame until the module switched on the node trees 4.x doesn't make for a new material, then
+rendered (its first frame after 7 minutes of compiling kernels for a newer GPU), the look a little apart from
+5.2's. With a cue left out of `inputs` and changed by 4%, the tolerant `check` failed on the frame it changed;
+with the cue restored, 30 frames passed, within 2 levels of the shot as published.
 
 **Left out:** browser versions of the study's techniques (a light's glow in the realism kit's haze, AgX in the
 engine, shaded fur ribbons with a faked inner glow), a GLB stand-in that previews a Blender shot live, and a

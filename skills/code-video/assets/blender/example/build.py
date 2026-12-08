@@ -11,7 +11,7 @@ import audara_blender as ab
 
 def principled(name, color, roughness, **inputs):
     m = bpy.data.materials.new(name)
-    b = next(n for n in m.node_tree.nodes if n.bl_idname == "ShaderNodeBsdfPrincipled")
+    b = next(n for n in ab.nodes(m).nodes if n.bl_idname == "ShaderNodeBsdfPrincipled")
     b.inputs["Base Color"].default_value = (*color, 1)
     b.inputs["Roughness"].default_value = roughness
     for k, v in inputs.items():
@@ -27,7 +27,7 @@ def build():
 
     world = bpy.data.worlds.new("night")
     scene.world = world
-    bg = next(n for n in world.node_tree.nodes if n.bl_idname == "ShaderNodeBackground")
+    bg = next(n for n in ab.nodes(world).nodes if n.bl_idname == "ShaderNodeBackground")
     bg.inputs["Color"].default_value = (0.010, 0.017, 0.035, 1)
 
     # the ground: dark stone whose fine grain only the final resolves
@@ -74,7 +74,7 @@ def build():
     # specks of light far behind, discs at this aperture
     rng = random.Random(7)
     speck = bpy.data.materials.new("speck")
-    sb = next(n for n in speck.node_tree.nodes if n.bl_idname == "ShaderNodeBsdfPrincipled")
+    sb = next(n for n in ab.nodes(speck).nodes if n.bl_idname == "ShaderNodeBsdfPrincipled")
     sb.inputs["Base Color"].default_value = (0, 0, 0, 1)
     sb.inputs["Emission Color"].default_value = (1.0, 0.72, 0.42, 1)
     sb.inputs["Emission Strength"].default_value = 6.0

@@ -505,9 +505,9 @@ override dispose() { this.clip.dispose(); }
   the shot's draft by default, at that fraction of its size and with the program's cheaper settings
   (`{tier}`), and the final with `make --final <shot>`; both have every frame. The preview and notes use the
   draft; a final render and a poster refuse it, and stills, sheets and verify name it. `make --final` refuses
-  inputs whose draft nobody has seen (`--unreviewed`), an input changed during a make ends it, a final that
-  was ended keeps its frames, and `frame <shot> --t <s> --final` renders one frame at full quality without
-  publishing. `.audara-cache/shots/<shot>.progress.json` says how far a make is while it runs. Blender's shots:
+  inputs whose draft nobody has seen (`--unreviewed`; with nothing published it makes the final), an input
+  changed during a make ends it, a final that was ended keeps its frames and scale (`status` gives the
+  command), and `frame <shot> --t <s> --final` renders one frame at full quality without publishing. `.audara-cache/shots/<shot>.progress.json` says how far a make is while it runs. Blender's shots:
   the code-video skill's `assets/blender/` kit and `references/blender.md`.
 
 ## Toolbox

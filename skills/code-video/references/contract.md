@@ -338,11 +338,13 @@ fraction of its size with the program's cheaper settings (it gets `{tier}`, `AUD
 final will, with less detail and more noise: the preview, its links, stills and the director's notes use it. A
 final render and a poster refuse while the page opens a shot's draft (a range, `--only`, `--draft` and
 `--as-preview` render it as it is, named for what they are), and stills, sheets and verify name the drafts they
-show. `make --final` refuses inputs whose draft nobody has seen yet (`--unreviewed` makes it anyway), a final
-that was ended keeps its frames for the next make of it, and an input changed while a make runs ends it within
-seconds. `shot.ts frame <shot> --t <seconds> --final` renders one frame at full quality as a PNG, publishing
-nothing, to judge before a final make. A recipe's `"check": { "max": 2, "share": 0.08 }` lets `check` compare
-frames of a renderer whose runs differ by rounding (GPU Cycles). Blender's shots: `references/blender.md`.
+show. `make --final` refuses inputs whose draft nobody has seen yet (`--unreviewed` makes it anyway; with
+nothing published yet it makes the final, there being nothing to show first), a final that was ended keeps its
+frames and its scale for the next make of it (`status` gives the command), and an input changed while a make
+runs ends it within seconds. `shot.ts frame <shot> --t <seconds> --final` (`--scale 2` for a 4K final) renders
+one frame at full quality as a PNG, publishing nothing, to judge before a final make. A recipe's
+`"check": { "max": 2, "share": 0.08 }` lets `check` compare frames of a renderer whose runs differ by rounding
+(GPU Cycles), each still held to the shot as published. Blender's shots: `references/blender.md`.
 
 A project made before 0.17.0 has a `footage.ts` that reads no `"dir"`, which `shot.ts make` says before it
 renders anything: copying the template's `src/engine/footage.ts` over it is the port (keep what the project

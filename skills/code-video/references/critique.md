@@ -443,8 +443,9 @@ the preview restarted.
 When the director says yes to a version they've previewed, or says not to wait:
 
 0. For a video that shows a shot made at its draft (`bun scripts/shot.ts status` names them), first
-   `bun scripts/shot.ts make --final <shot>` for each, so verify, the review and the render see the final
-   frames (render.ts refuses a final render and a poster from a shot's draft). A final takes minutes to
+   `bun scripts/shot.ts make --final <shot>` for each (with `--scale 2` for a 4K render: contract.md, "4K"),
+   so verify, the review and the render see the final frames (render.ts refuses a final render and a poster
+   from a shot's draft). A final takes minutes to
    hours: past a tool's time limit for one command, run it in the background and check on it with `status`
    (how far it is) until it ends, polling where the tool gives no notice. An input changed meanwhile ends it:
    that change's draft goes to the director first, then the final starts again.

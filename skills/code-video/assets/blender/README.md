@@ -5,7 +5,10 @@ copied in by the code-video skill when a shot calls for it (its `references/blen
 a shot's draft is low-resolution Cycles rather than EEVEE). Original code; the realism ideas in it come from
 studying [keep-warm](https://github.com/awesomeguy2323/keep-warm) (commit `9d7b3b0`), a 20-second short made
 entirely by code in Blender from Python (none of its code is used). Tested with Blender 5.2.2 on Windows 11
-with an RTX laptop GPU; it refuses Blender older than 4.2.
+with an RTX laptop GPU, and the example's frame on 4.2.23, the oldest it takes (it refuses older): there the
+stone's grain is stronger and the inner light shows through the skin (bump and subsurface changed since; the
+example was tuned on 5.2), and the first frame waited 7 minutes once while OptiX compiled its kernels for a GPU
+newer than that Blender.
 
 ```
 mkdir -p scripts/blender shots/<shot>
@@ -31,13 +34,15 @@ cp <skill>/assets/blender/example/{shot.json,shot.py,build.py,cues.json} shots/<
 
 - `"draft"` gives the shot two tiers: a plain `make` renders the shot's draft (half the size here, and the
   draft's samples), which the preview, stills and notes use; `make --final` the final, which a final render and a
-  poster need. Both have every frame. Without `"draft"` the shot is made once, at the final's samples.
+  poster need. Both have every frame. Without `"draft"` the shot is made once, at the final's samples: take
+  `"--tier", "{tier}"` out of the command with it (a recipe without tiers gets no `{tier}`, and shot.ts refuses it).
 - `"--tier", "{tier}"` lets the program stop at once in a project whose `shot.ts` is older than tiers (it would
   pass `{tier}` as it is written), naming the update.
 - `"check"`: GPU Cycles differs from run to run by rounding. On the example, one frame rendered alone twice
-  differed by 1 level on about 4% of its pixels (the denoiser spreads it), so `check` compares within that; a
-  detail that moved still differs by more. On the CPU (`AUDARA_BLENDER_DEVICE=CPU`) frames are the same in
-  every run.
+  differed by 1 level on about 4% of its pixels (the denoiser spreads it), so `check` compares within that, and
+  each frame with the shot as published, averaged over 8×8 pixels (the same frame came within 2 levels there,
+  and one whose glow was 4% brighter 4); a detail that moved still differs by more. On the CPU
+  (`AUDARA_BLENDER_DEVICE=CPU`) frames are the same in every run.
 - The shot's fps divides the video's (30 or 60 in a 60 fps video), or its frames are held for uneven counts.
 
 ## The program
@@ -63,7 +68,11 @@ shot.render(scene)
 - **Every frame from its time alone.** `each_frame(apply)` calls `apply(scene, t)` for each frame and for the
   motion-blur steps either side of it (checked: ±0.05 of a frame at a 0.2 shutter), so `apply` sets everything
   that moves from `t`. Frame k (from 1) is at `(k - 1) / fps`. Seeds come from the frame (`use_animated_seed`),
-  and sampling is fixed, not adaptive, so a frame renders the same alone or inside a run.
+  and sampling is fixed, not adaptive, so a frame renders the same alone or inside a run. An error raised in
+  `apply` ends the run and keeps no frame of it (Blender itself would print it and render on with what the last
+  call had set).
+- **`nodes(material)`** (or a world): its node tree in every Blender the kit takes; before 5.0 a new
+  one has none until nodes are switched on.
 - **Tiers:** the size is shot.ts's (the draft's fraction of the 1× size, or the final's times its `--scale`);
   the samples are `samples[tier]`, denoised with OpenImageDenoise (albedo and normal), on the GPU when Cycles
   renders there.
@@ -88,9 +97,9 @@ shot.render(scene)
   apertures (f/0.5 to 1) give the macro, miniature feel that hides a simple set.
 - `Haze(scene, density, start, color, glows=[(point_light, strength)])`: air computed in the shaders on camera
   rays only: each surface's colour fades toward the haze's with distance, and a point light's glow in the air
-  is the closed-form integral of its light along the ray. Bounce rays see the scene as it is, so it costs
-  about nothing; sampled volumes cost about a third more a frame in one study and looked worse. Its
-  `density`, `start` and `color` sockets can move in `apply`.
+  is the closed-form integral of its light along the ray, its colour and power the light's in every frame.
+  Bounce rays see the scene as it is, so it costs about nothing; sampled volumes cost about a third more a
+  frame in one study and looked worse. Its `density`, `start` and `color` sockets can move in `apply`.
 - `Channel(keys)`: a value keyed at times, monotone between keys (it never overshoots a key, unlike a
   spline), holding still at its ends; numpy, a function of `t`.
 - Optional, measured to do nothing on one machine: materials' `emission_sampling = 'NONE'` (emissive

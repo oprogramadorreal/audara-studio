@@ -559,10 +559,17 @@ async function openPage(browser: Browser, server: Server, video: string, preview
   // (the viewport is set to the video's logical size once the page has said what it is)
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
   const logs: string[] = [];
-  // (the streamed shots this page opens: each reads its footage/<shot>/manifest.json as its scenes start)
-  const shots = new Set<string>();
-  page.on('request', (r) => {
-    try { const m = /\/footage\/([^/]+)\/manifest\.json$/.exec(new URL(r.url()).pathname); if (m) shots.add(decodeURIComponent(m[1]!)); } catch {}
+  // (the streamed shots this page opens: each reads its footage/<shot>/manifest.json once, as its scenes start, and
+  // what it read names the version it plays, whatever a make publishes after)
+  const shots = new Map<string, Record<string, unknown> | null>(), reading: Promise<void>[] = [];
+  page.on('response', (r) => {
+    try {
+      const m = /\/footage\/([^/]+)\/manifest\.json$/.exec(new URL(r.url()).pathname);
+      if (!m) return;
+      const shot = decodeURIComponent(m[1]!);
+      if (!shots.has(shot)) shots.set(shot, null);
+      reading.push(r.json().then((j) => { if (j && typeof j === 'object') shots.set(shot, j); }, () => {}));
+    } catch {}
   });
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') logs.push(`[${m.type()}] ${m.text()}`); });
   page.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`));
@@ -633,6 +640,7 @@ async function openPage(browser: Browser, server: Server, video: string, preview
   const ids = info.timeline.map((e) => e.id), unknown = ONLY.filter((id) => !ids.includes(id));
   if (unknown.length) fail(`--only ${unknown.join(',')}: no such entry in videos/${video}/timeline.ts. Its entries: ${ids.join(', ') || 'none'}`);
   await page.setViewportSize({ width: info.logicalWidth, height: info.logicalHeight });
+  await Promise.all(reading);
   return { page, logs, info, shots };
 }
 const ONLY = (opt('only') ?? '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -1252,18 +1260,19 @@ let SHOTS_AT_START = '';
 const extraBrowsers: Browser[] = [];
 /**
  * Of the shots a page opened, those whose version on screen is a shot's draft (scripts/shot.ts, a shot with two
- * tiers): by the record in the version's own folder, made.json, which only shot.ts writes, so a project's own
- * "tier" in a manifest says nothing here. With each, the version its manifest names.
+ * tiers), with the version each plays: the one the manifest the page read names (the one on disk when that read
+ * can't be had), a draft by the record in the version's own folder, made.json, which only shot.ts writes, so a
+ * project's own "tier" in a manifest says nothing here; without that record, by the manifest's "tier".
  */
-function draftShots(opened: Iterable<string>) {
+function draftShots(opened: Map<string, Record<string, unknown> | null>) {
   const out: { shot: string; dir: string; draft: boolean }[] = [];
-  for (const shot of [...opened].sort()) {
+  for (const [shot, read] of [...opened].sort(([a], [b]) => a.localeCompare(b))) {
     try {
-      const m = JSON.parse(readFileSync(path.join(PROJECT, 'footage', shot, 'manifest.json'), 'utf8'));
+      const m = read ?? JSON.parse(readFileSync(path.join(PROJECT, 'footage', shot, 'manifest.json'), 'utf8'));
       if (m?.made !== 'scripts/shot.ts' || typeof m.dir !== 'string' || !/^g\d+-[0-9a-f]{8}$/.test(m.dir)) continue;
-      let tier: unknown;
-      try { tier = JSON.parse(readFileSync(path.join(PROJECT, 'footage', shot, m.dir, 'made.json'), 'utf8')).tier; } catch {}
-      out.push({ shot, dir: m.dir, draft: tier === 'draft' });
+      let record: Record<string, unknown> | null = null;
+      try { record = JSON.parse(readFileSync(path.join(PROJECT, 'footage', shot, m.dir, 'made.json'), 'utf8')); } catch {}
+      out.push({ shot, dir: m.dir, draft: (record ? record.tier : m.tier) === 'draft' });
     } catch { /* (footage this script didn't make, or no manifest: nothing to say) */ }
   }
   return out;
