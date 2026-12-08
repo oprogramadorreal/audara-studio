@@ -1306,7 +1306,7 @@ async function check(shot: string, n: number) {
 /** One frame of the shot at `t` seconds into it, at its draft (or its final, or as a shot without tiers is made) and 1x, as a PNG under out/. */
 async function frame(shot: string, t: number, final: boolean) {
   const unlock = lock(shot);
-  const dir = path.join(CACHE, shot, `frame-${Date.now()}`);
+  const dir = path.join(CACHE, shot, `frame-${Date.now()}`), t0 = Date.now();
   try {
     const r = recipe(shot);
     const tier: Tier | null = r.draft === null ? null : final ? 'final' : 'draft';
@@ -1318,7 +1318,7 @@ async function frame(shot: string, t: number, final: boolean) {
     const file = path.join(folder, `${shot}-${+((k - 1) / r.fps).toFixed(3)}s${tier ? `-${tier}` : ''}.png`);
     const e = await run(['ffmpeg', '-v', 'error', '-y', '-f', 'image2', '-start_number', String(k), '-i', path.join(dir, 'raw', `%06d.${got.ext}`), '-frames:v', '1', file], { quiet: true });
     if (e.code !== 0) fail(`${shot}: ffmpeg couldn't write ${rel(file)}: ${tail(e.err)}`);
-    log(`${shot}: frame ${k} of ${r.frames}, ${+((k - 1) / r.fps).toFixed(3)} s into the shot, at ${job.pixels.join('x')}${tier === 'draft' ? ": its draft's size and samples (--final: the final's)" : tier === 'final' ? ', final' : ''}; nothing published`);
+    log(`${shot}: frame ${k} of ${r.frames}, ${+((k - 1) / r.fps).toFixed(3)} s into the shot, at ${job.pixels.join('x')}${tier === 'draft' ? ": its draft's size and samples (--final: the final's)" : tier === 'final' ? ', final' : ''}, in ${((Date.now() - t0) / 1000).toFixed(1)} s with the program's start (times the shot's ${r.frames} frames: an upper bound for a make of it); nothing published`);
     log(file);
   } finally {
     discard(dir);

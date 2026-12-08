@@ -819,6 +819,55 @@ a program's frames come into the template as a streamed shot, and everything aro
   footage, and init's AGENTS.md gains a line only in a project with a recipe. A project without shots
   renders the same pixels.
 
+### A shot's draft and its final: a slow renderer behind a fast loop
+
+The browser stays the editor, and Blender an opt-in way to make one shot. A path-traced shot costs seconds a
+frame (a fur close-up, 6 s at 1920×804 on a laptop GPU; a 20-second short, 2 h 37 min on its author's machine),
+so the director's notes can't wait on a final per edit (history.md, 0.22.0).
+
+- **Two tiers, opt-in per recipe.** `"draft": { "size": 0.5 }` makes a plain `make` render the shot's draft (that
+  fraction of the size, the program's cheaper settings) and `make --final` the final. A recipe without it keys,
+  records and publishes exactly as before: no protocol number moved, so no shot went stale.
+- **The draft is the same renderer, smaller and noisier.** Low-resolution Cycles kept the light, colour, glow
+  from within, haze, depth of field and motion blur (34 dB from the final at a third of the size and 4 samples;
+  38 dB at half and 16). EEVEE, 2.4 times faster there, came out at 16 to 19 dB, the light through fur gone and
+  glass frosted: a cheaper path changes cost, never content.
+- **Every frame, at the shot's rate.** Both tiers have the same fps and frame count, so the draft shows every
+  moment and every `?t=` link the final will, and the engine picks frames as it always did. A draft no bigger
+  than a proxy has none (`"proxy": false`).
+- **A final only of what was seen.** `make --final` refuses inputs whose draft wasn't the version on screen
+  (`--unreviewed` past it): a final costs minutes to hours. A final render and a poster refuse a shot's draft,
+  only those and only for shots the page opened (its manifest requests), judged by the version's own record,
+  so a project's own `"tier"` field means nothing; ranges, `--only`, `--draft`, stills, sheets and verify work
+  on a draft and name it.
+- **Work kept, and stopped early.** A make looks up every kept version by key, so an edit undone publishes again
+  without rendering; prune keeps the newest final and the versions a running render opened (its lease in
+  `.audara-cache/leases/`); a final that was ended keeps its frames under its key, and the next make of it
+  renders only those missing. Inputs are looked at every 10 s while the program runs: a change ends its whole
+  process tree, and a make started for the new inputs takes over from one for the old.
+- **What other programs read stays put.** `.audara-cache/shots/<shot>.progress.json` (`shot`, `tier`, `phase`,
+  `done`, `total`, `startedAt`, `updatedAt`, `pid`, `token`, `source`; `updatedAt` within about 5 s in every
+  phase) is live while its token is the lock's (`<shot>.lock`: `pid`, `token`, `at`) and that process runs.
+- **`check` within a tolerance,** given by the recipe and kept out of the key: GPU Cycles differs between runs
+  by a level on up to a few percent of the pixels, the denoiser spreading its rounding; a moved detail still
+  fails. `frame` renders one frame at full quality without publishing.
+- **The kit, `assets/blender/`, copied on demand.** A bun launcher, so no machine's path to Blender enters a
+  recipe or a key; one Blender process for every frame of a run, with persistent data; the scene built once
+  and kept by the bytes of what builds it, so a cue (kept in the program's per-frame code) renders again
+  without building again; frames finished in AgX and sRGB, with the entry's post off; the engine's shutter in
+  seconds. The realism pieces are a study's that cost little: linking (rims, catchlights, light from within),
+  focus on a target, haze and a light's glow on camera rays only, monotone keys.
+- **Turned down:** EEVEE as the draft (above); rendering a browser video in Blender (a GLSL scene has no Cycles
+  equivalent); a GUI driven through an MCP server (blender.md's reasons stand, and their headless tools stop at
+  120 s); a render.ts flag that makes finals (make stays explicit and visible); a draft at another frame rate (a
+  note at a time would land on another frame); adaptive sampling (each run stops at another count, and check
+  renders frames again); emission-sampling and bounce shortcuts by default (one did nothing on the machine that
+  measured it). Left for later: browser versions of the study's techniques, a GLB stand-in that previews a
+  Blender shot live, a temporal filter for the denoiser's flicker.
+- **What a session reads gained facts, no lean.** SKILL.md and blender.md's list of when Blender earns its place
+  are as they were; the facts went to blender.md, contract.md, critique.md's Delivery (step 0) and the kit, and
+  init's AGENTS.md speaks of drafts only in a project whose `shot.ts` makes them and whose recipe has one.
+
 ### The preview's frames: one a refresh
 
 The render steps `t = n/fps` exactly, and the preview plays the same frames: at each display refresh the player

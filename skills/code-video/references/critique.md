@@ -427,7 +427,9 @@ reply gives the director, every time:
   "4K"), its time estimated from the draft's (`docs/ENGINE.md`, "Rules": what a render costs; at a higher
   scale, from a few seconds rendered at it), the review it gets first when the picture changed since the
   last critic round (Delivery, step 2) and that review's time, and that its fixes come back to the preview
-  before the render; what it brings: the MP4 with motion blur, sheets, a poster and the QC report; and that
+  before the render; for a shot shown at its draft, the final make it needs first (Delivery, step 0) and its
+  time, at most one frame's (`shot.ts frame <shot> --t <s> --final` prints it, the program's start included)
+  times the shot's frames; what it brings: the MP4 with motion blur, sheets, a poster and the QC report; and that
   the project's `README.md` has the commands to watch and render it without an agent;
 - when the round left a lot on disk, the line on what could go and what the next round needs (Disk).
 
@@ -440,6 +442,12 @@ the preview restarted.
 
 When the director says yes to a version they've previewed, or says not to wait:
 
+0. For a video that shows a shot made at its draft (`bun scripts/shot.ts status` names them), first
+   `bun scripts/shot.ts make --final <shot>` for each, so verify, the review and the render see the final
+   frames (render.ts refuses a final render and a poster from a shot's draft). A final takes minutes to
+   hours: past a tool's time limit for one command, run it in the background and check on it with `status`
+   (how far it is) until it ends, polling where the tool gives no notice. An input changed meanwhile ends it:
+   that change's draft goes to the director first, then the final starts again.
 1. `bun scripts/render.ts verify --video <video>`, passing.
 2. The review, before the render. A picture changed since the last critic round gets one full-cut round
    on a `--draft` of the whole video (the last one, when nothing changed after it), and its fixes, unless

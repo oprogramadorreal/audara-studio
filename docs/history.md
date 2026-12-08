@@ -2491,3 +2491,59 @@ atrium rig is a pale grey against its plum light, and the night city is dimmer t
 the taste gate (SKILL.md and its references are as they were; the kit's README changed with the kit, whose
 pictures were judged blind instead) and the task evals; the live preview's frame time (the five-second scene
 renders about 8% slower than on 0.20.0).
+
+## A shot's draft and its final, and a Blender kit (0.22.0, 2026-12-08)
+
+The director saw [keep-warm](https://github.com/awesomeguy2323/keep-warm), a public 20-second short whose models,
+fur, rig, animation, light and score were all made by code, Claude driving Blender's Cycles from Python, and
+asked to keep making and editing videos as today, with the fast browser preview, plus an optional high-quality
+Blender render when a video calls for it, without changing anything for videos that don't.
+
+**What the study found** (measured on a Windows laptop with an RTX 5070 at 55 W and Blender 5.2.2 unless said).
+keep-warm had no interactive loop: every image was Cycles, each edit rebuilt a shot's scene (58 s for one) and
+rendered it again, 2 h 37 min for 480 frames on its author's fanless machine, about 6 s a frame at 1920×804 and
+28 samples here. A low-resolution Cycles render of the same scene was a faithful preview of all but fine detail:
+its own preview (a third of the size, 4 samples, denoised) cost 0.9 s a frame at 34 dB from the final, half the
+size at 16 samples 1.5 s at 38 dB, and about 0.5 to 0.9 s a frame stayed whatever the settings (syncing the
+scene, the hair's ray-tracing structure, denoising). EEVEE was no preview of that look: 16 to 19 dB, the light
+through the down gone and glass frosted, for 2.4 times the speed. What carried the realism, switched off one at a
+time: strand fur (36 to 87% of a frame's time), a very shallow focus, one warm light in a blue night with light
+linking, a hidden light whose shadow linking let it through the skin but not the down (+32%), haze and a point
+light's glow computed in the shaders on camera rays only (+2%, where sampled volumes cost +34% and looked worse),
+and motion blur. `shot.ts` already ran a headless Blender program; it had no tier, made a proxy only after the
+full render, matched only the current version and kept two, couldn't resume, looked at inputs only at the end,
+compared exact hashes (GPU Cycles with its denoiser differed by a level on about 0.03% of pixels there), and wrote
+no progress.
+
+**What changed.** A recipe opts in with `"draft": { "size": 0.5 }`: a plain `make` renders the shot's draft and
+`make --final` the final, the same frames at the same rate (`shot.ts`'s header, contract.md's "Images and
+footage"). `make --final` refuses inputs whose draft wasn't on screen; a kept version of the same inputs is
+published again; prune keeps the newest final and what a running render opened; a final that was ended keeps its
+frames; inputs are looked at every 10 s, a change ending the program's process tree, and a make for new inputs
+takes over; a progress file sits beside the lock; `frame` renders one PNG; a recipe's `"check"` gives a
+tolerance. `render.ts` refuses a final render and a poster while its page opens a shot's draft and names drafts in
+stills, sheets and verify. The kit, `assets/blender/` (its README), is copied on demand: a bun launcher and a
+Python module for the program, and a 3-second example. blender.md, contract.md, critique.md's Delivery (step 0:
+the finals before verify, the review and the render), the engine guide, the template's README and init's
+AGENTS.md section say it where they already speak of shots; design.md has the choices and what was turned down.
+A recipe without `"draft"` keys, records and publishes as before.
+
+**Evidence.** The script tests (14 new for tiers, one for init's AGENTS.md, one for render.ts's reading of
+drafts) run without Blender. End to end with Blender 5.2.2 on the kit's example: the draft, 90 frames at 960×540
+and 8 samples, in 35 s (44 s the first time, compiling the GPU's kernels); one frame in 2.3 s at the draft and
+5.3 s at the final; the final, 90 frames at 1920×1080 and 64 samples, in 327 s; a final render and a poster
+refused while the shot was a draft, the render and its QC clean once it was final. After a cue changed,
+`--final` refused, and the draft took 35 s without building the scene again; a final ended at 30 frames was
+finished by the next make rendering 61; a cue changed during a final ended it a second later, nothing published
+and no Blender left. One frame rendered alone twice differed by a level on 4.1% of its pixels (so did a frame
+alone against one inside a run), so the example's tolerance is 2 levels on 8%. A project made by 0.21.0 with a
+Blender shot without tiers, its scripts replaced by these: the shot still current, the same manifest, the final
+render byte for byte the same, and init writing the same AGENTS.md; under 0.21.0's `shot.ts`, a recipe with a
+draft stopped at once, naming the update.
+
+**Left out:** browser versions of the study's techniques (a light's glow in the realism kit's haze, AgX in the
+engine, shaded fur ribbons with a faked inner glow), a GLB stand-in that previews a Blender shot live, and a
+temporal filter for the denoiser's flicker (its flicker at final samples on fur is to be measured first).
+blender.md's list of when Blender earns its place is unchanged. **Not run:** the taste gate (no skill's text
+leans another way: the facts went where sessions already look) and the task evals; a draft and its final on
+macOS or Linux.

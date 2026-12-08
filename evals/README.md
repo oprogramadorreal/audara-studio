@@ -431,8 +431,8 @@ numbers, which name groups of processes, stop nothing. It needs node.
 included), piece boundaries around stateful scenes' shutter exposures, which values of video.json's
 `shutter` a render takes or reports, and the shots' manifests a `--jobs` render compares before its join
 (changed by a manifest written, rewritten or removed, not by a version folder written before it, a file in
-`footage/` or a shot's folder before its first manifest); none of the three needs Chrome
-or ffmpeg.
+`footage/` or a shot's folder before its first manifest), and which of the shots a page opened show a shot's
+draft (by the version's record, never a manifest's own `"tier"`); none of them needs Chrome or ffmpeg.
 `test_judge_pick.ts` checks the gate's comparison tools on two one-second videos ffmpeg makes, with no judge
 started (a stand-in for the judge's CLI comes first on PATH, so no failure reaches a model): which video
 `judge.ts --dry` takes from a run, the packets it builds, uses again or refuses to touch, two runs told
@@ -487,7 +487,20 @@ folders of their own, what ended runs left removed and a check's kept frames not
 junction on Windows) or to nothing among the program's files refused, a version with a link among its recorded
 files read as stale and made again, and, where the account can make one, a
 link to a file published as a file of the version's own; and what make says of a
-`render.ts` older than the check a `--jobs` render makes.
+`render.ts` older than the check a `--jobs` render makes. For a shot's draft and its final (a recipe with
+`"draft"`): a version 0.21.0's shot.ts made (from git) current under this one, and a recipe without tiers keyed,
+recorded and published as before, its program given no tier; a plain make making the draft at its fraction with
+`{tier}`, a final satisfying it, `--force` keeping the tier on screen, the recipe's own fields rewriting the
+manifest with its tier and source kept; a draft never scaled, `--scale` with `--final` sticking through a draft
+and a lost record, a draft bigger than a proxy given one, `{tier}` and a bad `"draft"` refused; `--final`
+refused for inputs whose draft wasn't shown, `--unreviewed` past it; an edit undone publishing a kept version
+without rendering, prune keeping the newest final; a final ended mid-run resumed from its kept frames to the
+same pixels; an input changed mid-run ending the program within seconds, nothing published; a make for new
+inputs taking over from a running one, one for the same inputs refused; the progress file while a make runs
+and gone after; `frame` writing a PNG and publishing nothing; `check` within a tolerance passing rounding
+noise and failing a moved detail; a running render's lease keeping a version; a project's own `"tier"` read as
+no tier; make naming a render.ts older than the draft refusal; and init's AGENTS.md speaking of drafts only
+when the project's shot.ts makes them and a recipe has one.
 `test_soundtrack.ts` checks how the preview reads its soundtrack, with the browser's `Audio` and `fetch`
 stubbed: why a file isn't read (missing: a 404 or a page in its place; not audio, an empty file's 416
 included; not read yet: no answer, the read broken off, or a probe that fails) and the problem each gives;
