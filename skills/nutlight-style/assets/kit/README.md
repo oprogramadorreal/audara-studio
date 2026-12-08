@@ -26,8 +26,8 @@ export default class Desk extends Scene {
     st.cam = camKeys(t, [[f.start, cam(960, 540, 1)], [t0, cam(960, 540, 1)], [t0 + 1.6, cam(900, 600, 1.4)]]);
     st.begin(out);
     st.sky({ top: R.c.skyTop, bottom: R.c.skyLow });                            // far to near
-    st.sprite(this.plant, 1500, 980, { depth: 0.8 });                          // foreground: < 1
     this.pip.draw(st, 960, 900, alive(typing(POSE.sitType, t), t, 1), { scale: 0.6, view: 'back' });
+    st.sprite(this.plant, 1500, 980, { depth: 0.8 });                          // foreground: < 1, drawn after
     worldUnder(st, f, { kind: 'iris', x: 1500, y: 300, from: 40 });             // LAST: the previous scene through a mask
     return st.end();                                                          // the rig's post
   }
@@ -68,7 +68,8 @@ export default class Desk extends Scene {
   For a draw in screen px, the source is in screen px too.
 - A new setting: a palette in `palette.ts` spread from the nearest (`{ ...NIGHT, … }`, or `HUB` for a hall of
   machines) and an entry in `LIGHTS`, sampled from the reference that guides it. Its planes step back in value: at
-  night each plane of leaves is a step lighter and bluer than the one in front (`leafMid`, `leafFar`, `leafMoon`);
+  night each plane of leaves is a step lighter and bluer than the one in front (`leafNear`, `leafMid`, `leafFar`;
+  `leafMoon` is the moonlit side of the two behind);
   `towerFar` is the colour far faces lean to, `towerHaze` the mist at a far thing's foot (painters' `mist`).
 
 ## The squirrels (`squirrel.ts`)
@@ -96,9 +97,9 @@ export default class Desk extends Scene {
   `POSE.stand` at both ends, so the pose before and after it is `POSE.stand` too). A foot stays where it landed while
   the body passes over it (the pose's `plantN` / `plantF`), the walk gets going, keeps a pace and slows into its last
   step. What follows the walker (a camera, a thing it carries) follows the returned `x` or `k`, not an ease of its
-  own. A walk takes at most four steps a second: given less time it takes longer steps and becomes a run (leaning in,
-  riding higher, its tail with it and the plume bent back, off the ground between steps), so the time given is also
-  the choice of gait. On arrival the body carries on a little over its stopped feet and settles back: `x` passes
+  own. A walk takes at most four steps a second, longer ones when it has less time, and with its pace it becomes a
+  run (from about 200 units a second, a full run at 480: leaning in, riding higher, its tail with it and the plume
+  bent back, off the ground between steps), so the time given is also the choice of gait. On arrival the body carries on a little over its stopped feet and settles back: `x` passes
   `x1` by up to 12 units × scale in the last 0.4 s and is `x1` from `t1`, so a thing that stops at the mark uses
   `x1`.
 - `hop` starts its crouch about 0.3 s before `t0` and is home about 0.6 s after landing: leave it that room on
@@ -118,10 +119,11 @@ export default class Desk extends Scene {
   the arm turning and bending as an arm does. Two targets can flip an arm mid-blend, since a blend has to cut its
   angles somewhere: one inside the body (behind and below the shoulder, in profile or from behind) and one over the
   head on the far side (from the front). Neither is a place a paw goes. In `poseKeys` a change arrives part by part
-  (`ACT`): the gaze first, then the head, the body, and the paws on the key's time, nothing starting before the
-  previous key's time; the lean gives a little against the move, and the lean and the head's tilt settle just past
-  it; the tail and the ears trail the body and swing past it before settling, the plume after the root. The turn, the reaches, the lift, the
-  eyes and the mouth stay monotone. `poseKeys(t, keys, blend, { plain: true })` moves every part together, as before
+  (`ACT`): the gaze first, then the head, the body, and the paws on the key's time (the far paw a moment before the
+  near one), nothing starting before the previous key's time; before a big change of the body the lean gives a
+  little against the move; the head's tilt settles just past the key and the lean stops on its mark; the tail and
+  the ears trail the body and swing past it before settling, the plume after the root. The turn, the reaches, the
+  lift and the mouth stay monotone. `poseKeys(t, keys, blend, { plain: true })` moves every part together, as before
   0.19.0. A head turn in `poseKeys` blinks on the way (a look over and back blinks each way) and tells `alive` so
   through the pose's `blinkIn` / `blinkAlso`, so the two never blink side by side; a scene that leaves `poseKeys` for
   another pose within a second of a turn passes both fields on (`withPose(next, { blinkIn: k.blinkIn, blinkAlso:
@@ -138,8 +140,8 @@ export default class Desk extends Scene {
 ## Props and structures (`props.ts`, `structures.ts`)
 
 Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live draws run every frame on the Stage.
-- Nature: `paintBushes` (`blades`: a share of its near clumps as fans of long blades), `paintPines`, `paintLeaf` (`bow` curves it, `tip` points
-  it, `edge` a lit edge; a vein with `rib`), `paintPottedPlant`, `paintSmallPlant`, `paintCloudBank` (a bank standing
+- Nature: `paintBushes` (`blades`: a share of its near clumps as fans of long blades), `paintPines`, `paintLeaf` (`bow` curves it, `tip` rounds
+  its point, `edge` a lit edge; a vein with `rib`), `paintPottedPlant`, `paintSmallPlant`, `paintCloudBank` (a bank standing
   behind a horizon), `paintCloud` (a cloud afloat: a lopsided pile in three ranks of lobes, its base dissolving into
   the sky; `streak`: one of the thin level clouds near a low sun), `paintMeadow` (a strip of long grass in clumps
   with small daisies; `body`: how high its solid part stands, lower in front of a character's feet), `paintWipeTree`
@@ -167,7 +169,7 @@ Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live d
   pass the lamp as a `Source` to the sprites near it.
 - Structures: `paintCylinder` (a tower of racks: cabinets, fans, a terrace with masts on a `flat` cap, so leave
   room above `top`), `paintRackWall`, `paintRack`, `paintHangModule` (a module hung on rods) and `paintHallRing`
-  (a hall of machines); the three rack painters and `paintCylinder` return `CylData` (where their bays and lights
+  (the ring over a hall of machines, seen from below); the three rack painters and `paintCylinder` return `CylData` (where their bays and lights
   are, each with `a` where mist dims it), which `drawWindowGlow` reads from the baked art. `far` on a tower tones it
   for its distance (`farTone`: faces toward `towerFar`, lights dimmer and never out). A few of a tower's lights are
   the bright ones and the rest sit a step under them, fewer bright ones with `far`, so a tower beside the action does
@@ -175,7 +177,7 @@ Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live d
   `paintArches` (`style`), `paintArchWall` (`slots`), `paintSpire`, `hazeOf`;
   `paintInterior` (a lit cut-open room) and `paintSlabEdge`; machines: `paintCrate`, `paintConveyor` +
   `conveyorDashes`, `paintPress` + `paintPressRam`, `paintMoldShelf`, `paintGear`.
-- Live things (`live.ts`): `StarField` (few stars twinkle; fine dust between them), `Counter` (a rolling counter),
+- Live things (`live.ts`): `StarField` (every star twinkles, a few sparkle; fine dust between them), `Counter` (a rolling counter),
   `drawSun`, `drawMoon`, `flare`, `fadeIn`, `corner` (a safe-area corner for a small overlay).
 - Helpers: `bakeAt`, `ell`, `lgrad`, `rgrad`, `smooth`, `rr`, `polyPath`, `label`.
 
@@ -193,8 +195,8 @@ Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live d
   comes from the thing it opens through, never typed pixels. `handoff(base, u, side, { dx })`: the same move in both
   scenes across a wipe; `wipeEdge(tin, angle)`, `openK(tin)`, `exitK(f)`.
 - Motion helpers: `Path`, `glide`, `pop`, `spring`, `stagger`, `bob`, `sway`, `trail`, `ballistic`, `shake`,
-  `resample`, `morph`. Each starts from rest and settles: `pop` and `spring` leave with no speed, pass their mark
-  once and come back (`pop(t, t0, { over: 0.06, squash: 0.05 })` is a calm one, for a thing that arrives without a
+  `resample`, `morph`. What arrives starts from rest and settles: `pop` and `spring` leave with no speed, pass their
+  mark once and come back (`pop(t, t0, { over: 0.06, squash: 0.05 })` is a calm one, for a thing that arrives without a
   show), `stagger`'s gaps shorten gently toward the last entrance, `bob`, `sway` and `shake` wander without repeating
   or stalling. For a move of your own: `lead(u)` (four fifths of the way by half time, then a long arrival: a thing
   that leads; what answers it takes the even ease), `springRest(t)` (a spring let go at rest), `drift1(x, seed)` (a

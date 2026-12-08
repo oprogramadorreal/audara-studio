@@ -1065,9 +1065,9 @@ function cruiseAt(y: number, ra: number, rd: number): number {
  * body and a walk seen from the front does not slide sideways; and down, as a squash over a base that stays on the
  * ground, leaning in) and settles back more slowly than it went, the head nodding, the plume and the ears swinging
  * forward past their rest once behind it, all of it over by t1 (the last 0.42 s). A quick walk does not take quicker
- * steps than four a second: it takes longer ones and turns into a run, which leans in far (0.4 rad, the head kept
- * level over it), rides high over its feet, lifts them higher, tucks its arms and pumps them, lays its tail out
- * behind and is off the ground between two steps.
+ * steps than four a second: it takes longer ones, and with its pace (GAIT.pace) turns into a run, which leans in far
+ * (0.4 rad, the head kept level over it), rides high over its feet, lifts them higher, tucks its arms and pumps
+ * them, carries its tail in with it, the plume bent back, and is off the ground between two steps.
  */
 export function walkTo(t: number, t0: number, t1: number, x0: number, x1: number, scale = 1, stride = 140): { x: number; face: 1 | -1; k: number; pose: SqPose } {
   const face: 1 | -1 = x1 >= x0 ? 1 : -1, T = t1 - t0, D = Math.abs(x1 - x0) / Math.max(1e-6, Math.abs(scale));

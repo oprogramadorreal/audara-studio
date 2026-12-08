@@ -470,7 +470,7 @@ the user's own library. They wanted it repeatable without a session reading the 
   keeps its own subject, story, settings, cast, length and tracks.
 - **The cast is code; the rest is craft.** A first version shipped words and images only, and its first
   real run drew a different animal: a design that took seven revisions can't be re-derived each time, and a
-  channel needs the same characters in every video. So the kit (about 890 KB of TypeScript) is that film's
+  channel needs the same characters in every video. So the kit (about 956 KB of TypeScript) is that film's
   squirrel rig and stage, which a video casts from and extends; the references keep the lessons that aren't
   code. A project's kit is its own copy, so a newer skill never changes how a finished video looks.
 - **The Stage paints in call order.** `depth` doesn't sort draws, since the kit can't know a scene's route or which
@@ -515,21 +515,33 @@ the user's own library. They wanted it repeatable without a session reading the 
   reference tells a form with a few flat tones and crisp planes, and the kit airbrushed; a reference's far tower is
   a dark shape with lit windows, and the kit's was a pale slab that pulled the eye from the action; its light lies
   on things, and the kit's hung in the air as veils; a reference squirrel has a chest, a muzzle and a tail that
-  stands behind it. So the painters were redrawn toward the references part by part (the squirrel, towers and
-  machines, plants and sky, desk things and their light, the air), and then once more as one picture, because parts
-  that had each improved did not agree where they met: a tail redder and darker than the body it belongs to, lights
-  as bright far off as near. What holds the picture together is now a few rules in code and no longer each
-  painter's taste: one shading recipe for every fur mass and the tail a step under the body; one rule for distance
-  (a far thing sinks into the air, its lights stay and dim by plane, a pale thing that is no light says so); light
-  that lands on what is behind it; and motion that leaves from rest and settles (a walker's feet stay where they
-  land and a quick walk becomes a run, a pressed key sinks and comes back, the helpers ease). Scenes written before
-  it run unchanged and the kit's README says what moved (a longer body, so the head's joints sit higher). No skill
-  text changed: look.md and motion.md already ask for all of it. Turned down: a grade in post (the palette is the
+  stands behind it. Parts redrawn nearer the references did not agree where they met (a tail redder and darker
+  than the body it belongs to, lights as bright far off as near), so what holds the picture together is now a few
+  rules in code and no longer each painter's taste: one shading recipe for every fur mass and the tail a step under
+  the body; one rule for distance (a far thing sinks into the air, its lights stay and dim by plane, a pale thing
+  that is no light says so; by day a far tower keeps a lit side); light that lands on what is behind it; a tower
+  whose bright lights are few, so it stays under the action; and motion that arrives from rest and settles (a
+  walker's feet stay where they land and with its pace a walk becomes a run, a standing pose's feet stay on the
+  ground while its body leans and stretches, a pressed key sinks and comes back, the helpers ease). Judges who were
+  not told which kit was which took the new world and the new body's drawing, and the old kit's face, poses,
+  walk-in and hop, for reasons that could be drawn. So the face from the front is reference 01's (cream that rises
+  over each eye and runs into a wide muzzle, fur in a V between, tall tufted ears) where the redraw had ringed each
+  eye; each pose has a line of its own where they had shared one torso; a quick walk changes its silhouette where
+  it had slid a seated figure along; a hop crouches longer and deeper and stretches as it leaves; and a head turn
+  changes drawings by a cut that falls between two frames when the turn is timed on them, never a fade, because a
+  fade inside one frame's shutter shows two heads. Scenes written before it run unchanged and the kit's README
+  says what moved (a longer body, so the head's joints sit higher). No skill text changed: look.md and motion.md
+  already ask for all of it (look.md's soft gradient inside each mass is here a gentle drift under flat planes;
+  the judges asked for more, and it was left as it is). Turned down: a grade in post (the palette is the
   grade), a darker sky, more vignette or grain; lights kept through the air by day (far bars went white-hot) and
-  far lights as bright as near ones (the city outshone the squirrel); mist on every far tower (grey towers); a tail
+  far lights as bright as near ones (the city outshone the squirrel); mist at every far tower's foot by default
+  (it greyed the foot of a tower that stands on something: it is the option `mist`); a tail
   as light as the body (it ran into the back and the head) and a darker, redder one (a slab that showed and hid
   with a sway); new fur hues or a larger head; an honest muzzle depth (a fox); calmer `pop` and `spring` defaults
-  (they would restyle every scene: a calm pop is an option); a wind-up before every change of pose (mannered);
+  (they would restyle every scene: a calm pop is an option); a wind-up before every change of pose (mannered); a
+  pale rim on the back to part it from the tail (a pale rim read as an outline on the old ears); feet that follow
+  a change made to a pose after `alive` or `aimed` (those two are the last layers instead); one batch for every
+  far light that lands on another (it changed the picture, so overlapping bright ones still cost two draws each);
   character reflections, a perspective ground, mountains and round-crowned trees (left for later).
 - **16-bit is a version you name, not another skill.** A 10-second test showed the kit drew every scene
   unchanged, and all that was 16-bit was one module that turns what the Stage draws into pixel art layer by
