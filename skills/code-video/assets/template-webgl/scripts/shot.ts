@@ -47,10 +47,10 @@
 //                                     optional: check's tolerance for a renderer whose runs differ by rounding (a
 //                                     GPU path tracer): a frame rendered alone and inside a run agree when no
 //                                     channel differs by more than "max" (0-255) and at most "share" of the pixels
-//                                     differ at all; against the shot as published (JPEG), averaged over 16x16
-//                                     pixels, by "max" + 1, and pixel by pixel by more than "max" + 8 x the
-//                                     recipe's "quality" on at most 0.01% of the pixels ("max": 0 compares
-//                                     exactly). Not part of what the frames are made from
+//                                     differ at all; against the shot as published (JPEG), by "max" + 1 on
+//                                     average over 16x16 pixels (how far apart, either way), and pixel by pixel
+//                                     by more than "max" + 8 x the recipe's "quality" on at most 0.01% of the
+//                                     pixels ("max": 0 compares exactly). Not part of what the frames are made from
 // The command is run as it is written (no shell), with these in its arguments and as environment variables:
 //   {out}    AUDARA_SHOT_OUT     the folder to write the frames to (absolute)
 //   {first}  AUDARA_SHOT_FIRST   the first frame to write, from 1
@@ -321,9 +321,16 @@ async function keyOf(r: Recipe, scale: number, tier?: Tier) {
   return keyFrom(r, await hashInputs(r), scale, tier);
 }
 /** The recipe's input files and their hashes, by their project paths. */
+/** Hashes read in this process, by file and its size and time: a status, or a look, reads a file once while it stays so. */
+const hashed = new Map<string, string>();
 async function hashInputs(r: Recipe) {
   const files: [string, string][] = [];
-  for (const f of inputFiles(r)) files.push([f, await hashFile(path.join(PROJECT, f))]);
+  for (const f of inputFiles(r)) {
+    const abs = path.join(PROJECT, f), st = statSync(abs, { throwIfNoEntry: false }), memo = st ? `${abs}\n${st.size}:${st.mtimeMs}` : '';
+    let h = memo ? hashed.get(memo) : undefined;
+    if (h === undefined) { h = await hashFile(abs); if (memo) hashed.set(memo, h); }
+    files.push([f, h]);
+  }
   return files;
 }
 /** keyOf, from the inputs' hashes already read. */
@@ -923,11 +930,12 @@ const proxySize = (size: [number, number]): [number, number] => [Math.max(2, Mat
 const hasProxy = (pixels: [number, number], size: [number, number]) => { const [pw, ph] = proxySize(size); return pixels[0] * pixels[1] > pw * ph; };
 /**
  * The manifest the engine reads: the recipe's own fields, then what the frames are (their version's folder in
- * "dir"); in a recipe with two tiers, which one this is, the final's scale and the inputs' identity too.
+ * "dir"); in a recipe with two tiers, which one this is, the final's scale, the inputs' identity and the 1x size
+ * the version was made for too (a draft's pixels don't say it).
  */
 function manifestFor(r: Recipe, m: Made) {
   const base = { ...r.manifest, frames: m.frames, fps: m.fps, size: m.pixels, proxy: m.proxy === false ? false : proxySize(m.size), dir: m.dir, made: MADE_BY, recipe: `shots/${r.shot}/shot.json` };
-  return m.tier ? { ...base, tier: m.tier, scale: m.scale, source: m.source } : base;
+  return m.tier ? { ...base, tier: m.tier, scale: m.scale, source: m.source, size1x: m.size } : base;
 }
 /**
  * The scale a shot is at when its version's record is gone: read from the size the manifest gives against the
@@ -992,37 +1000,42 @@ const resumable = (s: Partial<Store> & { dir: string }, r: Recipe, files: [strin
   r.draft !== null && Number.isInteger(s.scale) && path.basename(s.dir) === storeName(keyFrom(r, files, s.scale!, 'final').key);
 /**
  * The scale chosen last for a final of these inputs at the recipe's length, rate and size: a final of them
- * published (by its record, made when it was rendered; the one on screen also when its manifest was last written,
- * so a final put back on screen counts from then; by that manifest alone when its record is gone), a make of one
- * that was ended (its frames resumable), or a make --final --scale that found it made (chosen.json), whichever came
+ * rendered (by its record, or by the manifest that names it when its record is gone), a make of one that was ended
+ * (its frames resumable), or a kept final of them put back on screen or found there by a make (chosen.json), whichever came
  * last; undefined when there is none.
  */
 function finalScale(shot: string, r: Recipe, files: [string, string][]): number | undefined {
   const source = keyFrom(r, files, 1, 'final').source, chosen: { scale: number; t: number }[] = [];
   const fits = (frames: unknown, fps: unknown, size: unknown, scale: number) =>
     frames === r.frames && fps === r.fps && JSON.stringify(size) === JSON.stringify([r.size[0] * scale, r.size[1] * scale]);
-  const man = manifestOf(shot), s = Number(man?.scale);
-  let shown = 0;
-  try { if (ours(man)) shown = statSync(path.join(shotDir(shot), 'manifest.json')).mtimeMs; } catch {}
   for (const v of versions(shot)) {
     const m = record(shot, v);
-    if (m?.tier === 'final' && sourceOfMade(m) === source && fits(m.frames, m.fps, m.pixels, m.scale))
-      chosen.push({ scale: m.scale, t: Math.max(Date.parse(m.at) || 0, v === man?.dir ? shown : 0) });
+    if (m?.tier === 'final' && sourceOfMade(m) === source && fits(m.frames, m.fps, m.pixels, m.scale)) chosen.push({ scale: m.scale, t: Date.parse(m.at) || 0 });
   }
-  if (shown && !made(shot) && man!.tier === 'final' && man!.source === source && Number.isInteger(s) && s >= 1 && s <= 4 && fits(man!.frames, man!.fps, man!.size, s))
-    chosen.push({ scale: s, t: shown });
+  const man = manifestOf(shot), s = Number(man?.scale);
+  if (ours(man) && !made(shot) && man!.tier === 'final' && man!.source === source && Number.isInteger(s) && s >= 1 && s <= 4 && fits(man!.frames, man!.fps, man!.size, s))
+    try { chosen.push({ scale: s, t: statSync(path.join(shotDir(shot), 'manifest.json')).mtimeMs }); } catch {}
   for (const x of stores(shot)) if (resumable(x, r, files)) chosen.push({ scale: x.scale!, t: x.t });
-  try {
-    const c = JSON.parse(readFileSync(path.join(CACHE, shot, 'chosen.json'), 'utf8'));
-    if (c.source === source && Number.isInteger(c.scale) && fits(c.frames, c.fps, c.size, c.scale)) chosen.push({ scale: c.scale, t: Number(c.at) || 0 });
-  } catch {}
+  const c = choices(shot)[choiceOf(r, source)];
+  if (c && Number.isInteger(c.scale) && c.scale >= 1 && c.scale <= 4) chosen.push({ scale: c.scale, t: Number(c.at) || 0 });
   return chosen.sort((a, b) => b.t - a.t)[0]?.scale;
 }
-/** Notes a make --final --scale that found its final made, so a plain make --final takes that scale over an ended make at another. */
+/** The scales a make put a final on screen at, or found one there, by its inputs, length, rate and size (chosen.json). */
+const choices = (shot: string): Record<string, { scale: number; at: number }> => {
+  try {
+    const c = JSON.parse(readFileSync(path.join(CACHE, shot, 'chosen.json'), 'utf8'));
+    return Object.fromEntries(Object.entries(c && typeof c === 'object' && !Array.isArray(c) ? c : {}).filter(([, v]: [string, any]) => v && Number.isInteger(v.scale) && Number.isFinite(v.at))) as Record<string, { scale: number; at: number }>;
+  } catch { return {}; }
+};
+const choiceOf = (r: Recipe, source: string) => `${source} ${r.frames} ${r.fps} ${r.size.join('x')}`;
+/** Notes that a make put a kept final of these inputs back on screen at `scale`, or found it there: the scale chosen for them since (a final rendered says so by its record). */
 function choose(shot: string, r: Recipe, source: string, scale: number) {
   try {
+    const c = { ...choices(shot), [choiceOf(r, source)]: { scale, at: Date.now() } };
+    // (the newest few: one for each set of inputs a shot was finished with lately)
+    const keep = Object.entries(c).sort(([, a], [, b]) => b.at - a.at).slice(0, 32);
     mkdirSync(path.join(CACHE, shot), { recursive: true });
-    writeAtomic(path.join(CACHE, shot, 'chosen.json'), JSON.stringify({ scale, source, frames: r.frames, fps: r.fps, size: [r.size[0] * scale, r.size[1] * scale], at: Date.now() }) + '\n');
+    writeAtomic(path.join(CACHE, shot, 'chosen.json'), JSON.stringify(Object.fromEntries(keep)) + '\n');
   } catch {}
 }
 /**
@@ -1187,6 +1200,25 @@ function gather(store: string, frames: number) {
   if (new Set(have.values()).size > 1) { for (const f of readdirSync(done)) rmSync(path.join(done, f), { recursive: true, force: true }); have.clear(); }
   return have;
 }
+/**
+ * The frames of a folder that don't read on their own: each image probed alone, a frame bad when ffprobe says a word
+ * about it, reads other than one picture, or reads at another size than asked. A probe that can't start stops the make.
+ */
+async function badFrames(dir: string, frames: number, pixels: [number, number]) {
+  let ext = '';
+  for (const g of readdirSync(dir)) { const m = FRAME.exec(g); if (m) { ext = m[2]!; break; } }
+  if (!ext) return [];
+  const bad: number[] = [], all = Array.from({ length: frames }, (_, i) => i + 1);
+  // (eight at a time: a long final's frames, read one by one, would take minutes)
+  for (let i = 0; i < all.length; i += 8) await Promise.all(all.slice(i, i + 8).map(async (k) => {
+    const file = path.join(dir, `${String(k).padStart(6, '0')}.${ext}`);
+    if (!existsSync(file)) { bad.push(k); return; }
+    const p = await run(['ffprobe', '-v', 'error', '-i', file, '-show_entries', 'frame=width,height', '-of', 'csv=p=0'], { quiet: true });
+    const rows = p.out.trim().split(/\r?\n/).filter(Boolean), [w, h] = (rows[0] ?? '').split(',').map(Number);
+    if (p.code !== 0 || p.err.trim() || rows.length !== 1 || w !== pixels[0] || h !== pixels[1]) bad.push(k);
+  }));
+  return bad.sort((a, b) => a - b);
+}
 /** Ranges of frame numbers in 1..frames that `have` lacks. */
 function missing(have: Map<number, string>, frames: number) {
   const out: [number, number][] = [];
@@ -1209,8 +1241,8 @@ const shows = (m: Made, r: Recipe, source: string) =>
   sourceOfMade(m) === source && m.fps === r.fps && m.frames === r.frames && m.size?.[0] === r.size[0] && m.size?.[1] === r.size[1];
 /**
  * Why nobody has seen what a final of these inputs would show, or null: the version on screen was made from other
- * inputs, rate, length or size, by its record; with its record gone, by its manifest, whose "source" (a shot with
- * two tiers has one) names its inputs; with nothing published, there is nothing to have seen first.
+ * inputs, rate, length or size, by its record; with its record gone, by its manifest, whose "source" and "size1x"
+ * (a shot with two tiers has both) name its inputs and its 1x size; with nothing published, nothing was there to see.
  */
 function unseen(shot: string, r: Recipe, before: Made | null, man: Record<string, any> | null, kFinal: Key, kDraft: Key): string | null {
   if (before) return shows(before, r, kFinal.source) ? null
@@ -1223,7 +1255,7 @@ function unseen(shot: string, r: Recipe, before: Made | null, man: Record<string
     ...(man!.source !== kFinal.source ? [`its inputs changed: ${gone} to say which`] : []),
     ...(man!.fps !== r.fps ? ['its fps changed'] : []),
     ...(man!.frames !== r.frames ? ['its frames changed'] : []),
-    ...(JSON.stringify(man!.size) !== JSON.stringify(size) ? ['its size changed'] : []),
+    ...(JSON.stringify(man!.size) !== JSON.stringify(size) || JSON.stringify(man!.size1x) !== JSON.stringify(r.size) ? ['its size changed'] : []),
   ];
   return why.length ? `the version on screen (${man!.dir}, ${man!.tier === 'draft' ? 'its draft' : 'final'}, ${man!.frames} frames at ${[man!.size].flat().join('x')}) was made from other inputs than these (${why.join('; ')})` : null;
 }
@@ -1266,7 +1298,9 @@ async function make(shot: string, o: { force: boolean; scale?: number; final: bo
     const files = await hashInputs(r);
     // what this make is for: the final when asked; otherwise a shot at least as good as its draft (a final of these
     // inputs is current too), and --force makes the tier on screen again
-    const target: Tier = o.final || (o.force && before && before.tier !== 'draft') ? 'final' : 'draft';
+    // (the tier on screen: its record's, or the manifest's when the record is gone)
+    const shown = before ? (before.tier === 'draft' ? 'draft' : 'final') : ours(man) && (man!.tier === 'draft' || man!.tier === 'final') ? man!.tier as Tier : null;
+    const target: Tier = o.final || (o.force && shown === 'final') ? 'final' : 'draft';
     // (the scale is the final's: the one given; for a final, the one chosen last for these inputs (finalScale);
     // then the one the shot was last made at, which a draft keeps)
     const scale = scaleFor(shot, r, target, files, o.scale);
@@ -1274,7 +1308,9 @@ async function make(shot: string, o: { force: boolean; scale?: number; final: bo
     const fits = (m: Made) => m.key === kFinal.key || (target === 'draft' && m.key === kDraft.key);
     if (!o.force) {
       if (before && fits(before) && complete(shot, before)) {
-        if (target === 'final' && o.scale !== undefined) choose(shot, r, kFinal.source, scale);
+        // (a make --final that finds the final it asks for on screen: that scale is the one chosen, over a make at
+        // another one that was ended)
+        if (target === 'final') choose(shot, r, kFinal.source, scale);
         return rewrite(r, man, before);
       }
       // (a version kept from before with these inputs, an edit undone say: published again, nothing rendered)
@@ -1282,6 +1318,7 @@ async function make(shot: string, o: { force: boolean; scale?: number; final: bo
       const again = kept.find((m) => m.key === kFinal.key) ?? kept[0];
       if (again) {
         writeAtomic(path.join(shotDir(shot), 'manifest.json'), JSON.stringify(manifestFor(r, again), null, 1) + '\n');
+        if (again.key === kFinal.key) choose(shot, r, kFinal.source, scale);
         log(`  ${shot}: ${said(again)}, kept from a make of these same inputs, is on screen again: nothing to render`);
         log(reloads() ? '  a running preview reloads at its moment' : '  reload the preview to see it (this project\'s vite.config.ts doesn\'t reload it on a new shot)');
         return;
@@ -1402,63 +1439,85 @@ async function makeVersion(r: Recipe, a: { k: Key; job: Job; scale: number; curr
       counting = [done];
       if (have.size) log(`  ${shot}: ${have.size} of its ${r.frames} frames ${have.size === 1 ? 'is' : 'are'} kept from a make of this final that was ended: rendering the other ${r.frames - have.size}`);
       let seconds = 0, alpha = false, idle = 0, runs = have.size ? 1 : 0;
-      for (let todo = missing(have, r.frames); todo.length; todo = missing(have, r.frames)) {
-        [first, last] = todo[0]!;
-        id = `${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
-        runDir = path.join(store, `run-${id}`);
-        const before = have.size;
-        counting = [done, runDir];
-        prev = null; rec = new Map(); restart = null; runs++;
-        let got: Awaited<ReturnType<typeof render>> | null = null;
-        const began = Date.now();
-        // (a run ended for an input written with its bytes as they were goes on below, once its program is gone)
-        try { got = await render(r, job, first, last, runDir, path.join(store, `tmp-${id}`), tick); }
-        catch (e) { if (restart === null || running(owner)) throw e; }
-        // (every run counts in the time the make took, one whose frames are drawn again too)
-        seconds += got?.seconds ?? (Date.now() - began) / 1000;
-        if (got) {
-          // (the look once its program is done: all it wrote counts while the inputs are still as `base`)
-          const cur = listRun(runDir);
-          let now = '';
-          for (let i = 0; ; i++) {
-            try { now = stamps(recipe(shot)); break; }
-            catch (e) { if (!(e instanceof Fail)) throw e; if (i >= 2) fail(changed([e.message], count(), false)); await Bun.sleep(2000); }
+      // (what the last run of this make that ended well wrote for the whole shot: a version is published only after
+      // one, so a program that failed, or a make ended before its program was done, never stands for one)
+      let ended: Set<string> | null = null;
+      const ofShot = (g: string) => { const q = frameOf(g); return q === null || q < 1 || q > r.frames; };
+      let retried = false, whole: { ext: string; other: string[]; rows: Awaited<ReturnType<typeof probeFrames>> };
+      for (;;) {
+        for (let todo = missing(have, r.frames); todo.length || !ended; todo = missing(have, r.frames)) {
+          if (!todo.length) log(`  ${shot}: its ${r.frames} frames are kept, but no run of its program has ended well since they were made: frame ${r.frames} is made again, for what its program writes for the whole shot`);
+          [first, last] = todo[0] ?? [r.frames, r.frames];
+          id = `${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
+          runDir = path.join(store, `run-${id}`);
+          const before = have.size;
+          counting = [done, runDir];
+          prev = null; rec = new Map(); restart = null; runs++;
+          let got: Awaited<ReturnType<typeof render>> | null = null;
+          const began = Date.now();
+          // (a run ended for an input written with its bytes as they were goes on below, once its program is gone)
+          try { got = await render(r, job, first, last, runDir, path.join(store, `tmp-${id}`), tick); }
+          catch (e) { if (restart === null || running(owner)) throw e; }
+          // (every run counts in the time the make took, one whose frames are drawn again too)
+          seconds += got?.seconds ?? (Date.now() - began) / 1000;
+          if (got) {
+            // (the look once its program is done: all it wrote counts while the inputs are still as `base`)
+            const cur = listRun(runDir);
+            let now = '';
+            for (let i = 0; ; i++) {
+              try { now = stamps(recipe(shot)); break; }
+              catch (e) { if (!(e instanceof Fail)) throw e; if (i >= 2) fail(changed([e.message], count(), false)); await Bun.sleep(2000); }
+            }
+            if (now === base) { settle(rec, cur, cur, first, last, r.frames); writeRec(); alpha ||= got.alpha; ended = new Set([...cur.keys()].filter(ofShot)); }
+            else {
+              if (settle(rec, prev, cur, first, last, r.frames)) writeRec();
+              let again: Key | null = null;
+              try { again = await keyOf(recipe(shot), scale, job.tier ?? undefined); }
+              catch (e) { if (!(e instanceof Fail)) throw e; fail(changed([e.message], count(), false)); }
+              if (again!.key !== k.key) fail(changed(whyStale({ inputs: k.files, what: k.what }, again!, true), count(), false));
+              restart = now;
+            }
           }
-          if (now === base) { settle(rec, cur, cur, first, last, r.frames); writeRec(); alpha ||= got.alpha; }
-          else {
-            if (settle(rec, prev, cur, first, last, r.frames)) writeRec();
-            let again: Key | null = null;
-            try { again = await keyOf(recipe(shot), scale, job.tier ?? undefined); }
-            catch (e) { if (!(e instanceof Fail)) throw e; fail(changed([e.message], count(), false)); }
-            if (again!.key !== k.key) fail(changed(whyStale({ inputs: k.files, what: k.what }, again!, true), count(), false));
-            restart = now;
+          take(store, id);
+          have = gather(store, r.frames);
+          if (restart !== null) {
+            const left = r.frames - have.size;
+            log(`  ${written(touched(base, restart))}: ${got ? 'what its program wrote after the look before is left out' : 'its program was ended'}${left ? `, and the ${plural(left, 'frame')} not seen whole before then ${left === 1 ? 'is' : 'are'} made again` : ', every frame seen whole before then'}`);
+            base = restart;
+            progress.saw(sha(base));
           }
+          if (have.size > before) idle = 0;
+          else if (++idle >= 3) fail(`${shot}: three runs in a row kept no frame, ${restart !== null ? `its recipe or inputs written each time, their bytes as they were (${touched(a.base ?? '', base)}): a program writes its scratch to {tmp}, never to its recipe folder` : `their frames couldn't be moved into ${rel(done)}/ (open in another program?)`}; nothing was published${final ? ' (the frames seen whole are kept for the next make --final)' : ''}`);
         }
-        take(store, id);
-        have = gather(store, r.frames);
-        if (restart !== null) {
-          const left = r.frames - have.size;
-          log(`  ${written(touched(base, restart))}: ${got ? 'what its program wrote after the look before is left out' : 'its program was ended'}${left ? `, and the ${plural(left, 'frame')} not seen whole before then ${left === 1 ? 'is' : 'are'} made again` : ', every frame seen whole before then'}`);
-          base = restart;
-          progress.saw(sha(base));
+        counting = [done];
+        // (the files for the whole shot are those the run that ended well left: one an earlier run wrote and this one
+        // didn't, a file it removed when done say, goes)
+        for (const g of listRun(done).keys()) if (ofShot(g) && !ended!.has(g)) rmSync(path.join(done, g), { force: true });
+        // (every frame of the shot, those kept included, checked as one run's: numbered 1..frames, one kind, the size
+        // asked for. A frame that fails on its own goes with its own files, and the frames that failed are made again
+        // once; when none fails alone, all the kept frames go: every make of this tier would fail on them)
+        try {
+          const { ext, other } = framesWritten(done, 1, r.frames);
+          const rows = await probeFrames(done, ext, 1, r.frames, r.fps);
+          const wrong = rows.findIndex((x) => x.w !== job.pixels[0] || x.h !== job.pixels[1]);
+          if (wrong >= 0) fail(`frame ${String(1 + wrong).padStart(6, '0')}.${ext} is ${rows[wrong]!.w}x${rows[wrong]!.h}, not the ${job.pixels.join('x')} asked for`);
+          whole = { ext, other, rows };
+        } catch (e) {
+          if (!(e instanceof Fail)) throw e;
+          const bad = await badFrames(done, r.frames, job.pixels);
+          if (!bad.length || bad.length === r.frames) {
+            discard(done);
+            return fail(`${shot}: the frames kept for this ${job.tier} don't make a whole shot (${e.message}): they were removed; make it again`);
+          }
+          for (const g of listRun(done).keys()) { const q = frameOf(g); if (q !== null && bad.includes(q)) rmSync(path.join(done, g), { force: true }); }
+          const which = `${bad.length === 1 ? 'frame' : 'frames'} ${bad.join(', ')}`;
+          if (retried) return fail(`${shot}: ${which} of this ${job.tier} again didn't read as whole (${e.message}): removed with ${bad.length === 1 ? 'its' : 'their'} own files, the other frames kept; make it again`);
+          retried = true;
+          log(`  ${shot}: ${which} of this ${job.tier} didn't read as whole (${e.message}): removed with ${bad.length === 1 ? 'its' : 'their'} own files and made again`);
+          have = gather(store, r.frames);
+          continue;
         }
-        if (have.size > before) idle = 0;
-        else if (++idle >= 3) fail(`${shot}: three runs in a row kept no frame, ${restart !== null ? `its recipe or inputs written each time, their bytes as they were (${touched(a.base ?? '', base)}): a program writes its scratch to {tmp}, never to its recipe folder` : `their frames couldn't be moved into ${rel(done)}/ (open in another program?)`}; nothing was published${final ? ' (the frames seen whole are kept for the next make --final)' : ''}`);
-      }
-      counting = [done];
-      // (every frame of the shot, those kept included, checked as one run's: numbered 1..frames, one kind, the size
-      // asked for; kept frames that fail it are removed, or every make of this tier would fail on them)
-      let whole: { ext: string; other: string[]; rows: Awaited<ReturnType<typeof probeFrames>> };
-      try {
-        const { ext, other } = framesWritten(done, 1, r.frames);
-        const rows = await probeFrames(done, ext, 1, r.frames, r.fps);
-        const wrong = rows.findIndex((x) => x.w !== job.pixels[0] || x.h !== job.pixels[1]);
-        if (wrong >= 0) fail(`frame ${String(1 + wrong).padStart(6, '0')}.${ext} is ${rows[wrong]!.w}x${rows[wrong]!.h}, not the ${job.pixels.join('x')} asked for`);
-        whole = { ext, other, rows };
-      } catch (e) {
-        if (!(e instanceof Fail)) throw e;
-        discard(done);
-        return fail(`${shot}: the frames kept for this ${job.tier} don't make a whole shot (${e.message}): they were removed; make it again`);
+        break;
       }
       // (a file named for no frame is the whole shot's: in a version made in more than one run, the last run's)
       const shotFiles = whole.other.filter((g) => { const q = frameOf(g); return q === null || q < 1 || q > r.frames; });
@@ -1555,25 +1614,38 @@ async function pixelData(out: string, ext: string, first: number, count: number,
 }
 /**
  * How frame k of a run (`out`) differs from the shot as published, whose frames are kept as JPEG only, the frame put
- * through the same JPEG: `block`, the largest channel difference averaged over 16x16 pixels, where the JPEG's
- * rounding and a renderer's noise cancel and a change of colour or light, faint but broad, stands out (on the kit's
- * example, its draft and its final: the same frame 1 level at most, where over 8x8 it came to 3 on the final, and a
- * glow 4% brighter 4); `over`, the share of pixels apart by more than `edge` (a thin detail moved inside its cell,
- * which the averages hide; the JPEG's own outliers stay under it).
+ * through the same JPEG: `block`, how far apart its pixels are on average over 16x16 pixels, in the channel and
+ * cell where most, where the JPEG's rounding and a renderer's noise stay small and a change of colour or light, faint
+ * but broad, or a detail moved inside a cell stands out (on the kit's example at 1080p, its draft and its final: the
+ * same frame 1.5 at most, a glow 2% brighter 3 to 3.5, 4% brighter 4 and more); `over`, the share of pixels apart by
+ * more than `edge` (a thin detail moved, bright against what it covers; the JPEG's own outliers stay under it).
  */
-async function fromShot(out: string, ext: string, k: number, published: string, quality: number, jpg: string, edge: number) {
+async function fromShot(out: string, ext: string, k: number, published: string, quality: number, jpg: string, edge: number, width: number) {
   const e = await run(['ffmpeg', '-v', 'error', '-y', '-f', 'image2', '-start_number', String(k), '-i', path.join(out, `%06d.${ext}`), '-frames:v', '1', '-pix_fmt', 'yuvj444p', '-q:v', String(quality), jpg], { quiet: true });
   if (e.code !== 0) fail(`ffmpeg couldn't encode frame ${k} of ${out}: ${tail(e.err)}`);
-  const pixels = async (f: string, vf: string[] = []) => {
-    const p = Bun.spawn(['ffmpeg', '-v', 'error', '-i', f, ...vf, '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1'], { stdout: 'pipe', stderr: 'pipe', stdin: 'ignore' });
+  const pixels = async (f: string) => {
+    const p = Bun.spawn(['ffmpeg', '-v', 'error', '-i', f, '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1'], { stdout: 'pipe', stderr: 'pipe', stdin: 'ignore' });
     const [data] = await Promise.all([new Response(p.stdout as ReadableStream).bytes(), p.exited]);
     return data;
   };
-  // (a cell of 16x16 pixels, one at least for a shot smaller than that)
-  const small = ['-vf', 'scale=w=max(1\\,trunc(iw/16)):h=max(1\\,trunc(ih/16)):flags=area'];
-  const [a, b, sa, sb] = await Promise.all([pixels(jpg), pixels(published), pixels(jpg, small), pixels(published, small)]);
-  if (!a.length || a.length !== b.length || !sa.length || sa.length !== sb.length) fail(`couldn't compare frame ${k} with ${rel(published)}, the shot as published`);
-  return { block: differ(sa, sb).max, over: differ(a, b, edge).share };
+  const [a, b] = await Promise.all([pixels(jpg), pixels(published)]);
+  if (!a.length || a.length !== b.length || a.length % (width * 3)) fail(`couldn't compare frame ${k} with ${rel(published)}, the shot as published`);
+  return { block: cellsApart(a, b, width), over: differ(a, b, edge).share };
+}
+/**
+ * The largest mean of how far two frames' pixels are apart, |a - b|, over a cell of 16x16 pixels, in any channel (a
+ * cell at an edge: what of it there is). Pixels apart either way add up, so a detail moved inside its cell shows.
+ */
+function cellsApart(a: Uint8Array, b: Uint8Array, w: number, n = 16) {
+  const h = a.length / 3 / w, cw = Math.ceil(w / n), sum = new Float64Array(cw * Math.ceil(h / n) * 3), count = new Uint32Array(sum.length / 3);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (y * w + x) * 3, c = Math.floor(y / n) * cw + Math.floor(x / n);
+    count[c]!++;
+    for (let j = 0; j < 3; j++) sum[c * 3 + j]! += Math.abs(a[i + j]! - b[i + j]!);
+  }
+  let max = 0;
+  for (let c = 0; c < count.length; c++) for (let j = 0; j < 3; j++) if (count[c]) max = Math.max(max, sum[c * 3 + j]! / count[c]!);
+  return max;
 }
 /** The share of pixels that may differ from the shot as published by more than check's edge: the JPEG's rare outliers, no detail. */
 const THIN = 0.0001;
@@ -1633,17 +1705,17 @@ async function check(shot: string, n: number) {
         const d = differ(px!, py[k - a]!);
         worst = { max: Math.max(worst.max, d.max), share: Math.max(worst.share, d.share) };
         if (d.max > tol.max || d.share > tol.share) bad.push(`frame ${k} (alone, and in a run of ${a}..${b}: by up to ${d.max} on ${(d.share * 100).toFixed(3)}% of the pixels)`);
-        const s = await fromShot(x.out, x.ext, k, path.join(shotDir(shot), m.dir, 'full', `${String(k).padStart(6, '0')}.jpg`), r.quality, path.join(dir, `shot-${k}.jpg`), edge);
+        const s = await fromShot(x.out, x.ext, k, path.join(shotDir(shot), m.dir, 'full', `${String(k).padStart(6, '0')}.jpg`), r.quality, path.join(dir, `shot-${k}.jpg`), edge, m.pixels[0]);
         apart = Math.max(apart, s.block);
         thin = Math.max(thin, s.over);
-        if (s.block > tol.max + 1) bad.push(`frame ${k} (alone, and the shot as published: by up to ${s.block} over 16x16 pixels)`);
+        if (s.block > tol.max + 1) bad.push(`frame ${k} (alone, and the shot as published: by ${s.block.toFixed(1)} on average over 16x16 pixels)`);
         else if (s.over > THIN) bad.push(`frame ${k} (alone, and the shot as published: by more than ${edge} on ${(s.over * 100).toFixed(3)}% of the pixels)`);
       }
     }
   } finally { unlock(); }
   if (bad.length) {
     log(tol
-      ? `check ${shot}: ${bad.length} of the ${count} frames rendered again differ by more than the recipe's tolerance allows (${tol.max} at most, on ${(tol.share * 100).toFixed(3)}% of the pixels; from the shot as published, ${tol.max + 1} over 16x16 pixels, and ${edge} on ${(THIN * 100).toFixed(3)}% of the pixels): ${bad.join(', ')}.`
+      ? `check ${shot}: ${bad.length} of the ${count} frames rendered again differ by more than the recipe's tolerance allows (${tol.max} at most, on ${(tol.share * 100).toFixed(3)}% of the pixels; from the shot as published, ${tol.max + 1} on average over 16x16 pixels, and ${edge} on ${(THIN * 100).toFixed(3)}% of the pixels): ${bad.join(', ')}.`
       : `check ${shot}: ${bad.length} of the ${count} frames rendered again differ from the shot: ${bad.join(', ')}.`);
     log(`  A frame depends on more than its time: on what the program drew before it in the same run (state carried from frame to frame),`);
     log(`  on something that isn't an input (the clock, unseeded randomness, a file outside "inputs"), or on the GPU's rounding${tol ? ' (past the tolerance)' : ''}.`);
@@ -1653,7 +1725,7 @@ async function check(shot: string, n: number) {
     discard(dir);
     tidy(shot);
     log(tol
-      ? `check ${shot}: the ${count} frames rendered again, each alone and inside a run, agree within the recipe's tolerance (by up to ${worst.max}, on ${(worst.share * 100).toFixed(3)}% of the pixels at most), and with the shot as published (by up to ${apart} over 16x16 pixels, by more than ${edge} on ${(thin * 100).toFixed(3)}% of the pixels) (a sample: a frame not rendered again isn't checked)`
+      ? `check ${shot}: the ${count} frames rendered again, each alone and inside a run, agree within the recipe's tolerance (by up to ${worst.max}, on ${(worst.share * 100).toFixed(3)}% of the pixels at most), and with the shot as published (by up to ${apart.toFixed(1)} on average over 16x16 pixels, by more than ${edge} on ${(thin * 100).toFixed(3)}% of the pixels) (a sample: a frame not rendered again isn't checked)`
       : `check ${shot}: the ${count} frames rendered again, alone and from the middle, agree with the shot pixel for pixel (a sample: a frame not rendered again isn't checked)`);
   }
 }

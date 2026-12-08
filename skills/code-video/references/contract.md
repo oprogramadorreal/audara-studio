@@ -344,7 +344,9 @@ frames its make saw whole and its scale for the next make of it (`status` gives 
 while a make runs ends it within seconds, and one saved back to its bytes ends the run alone, its last seconds
 drawn again. A file the program writes beside its frames named by a frame's number (`cam/000012.json`) goes with
 that frame; any other (`events.json`, `camera.json`) is the whole shot's, written for all `{frames}` frames
-whatever range a run is asked for, since a final made in more than one run publishes the last run's. `shot.ts frame <shot> --t <seconds> --final` (with the render's `--scale` for a
+whatever range a run is asked for, since a final made in more than one run publishes the last run's (those it
+leaves: one it removed isn't published). `shot.ts frame <shot> --t <seconds> --final` (with the render's `--scale`
+for a
 bigger master) renders one frame at full quality as a PNG, publishing nothing, to judge before a final make; its
 time, the program's start included, times the shot's frames estimates the make. A recipe's
 `"check": { "max": 2, "share": 0.08 }` lets `check` compare frames of a renderer whose runs differ by rounding
@@ -374,7 +376,8 @@ footage/<shot>/
   manifest.json          { "frames": 720, "fps": 60 }: how many files full/ holds, and their rate
                          ("proxy": false when there is no proxy/; in a manifest scripts/shot.ts wrote,
                          "dir": "<version>": full/ and proxy/ are in footage/<shot>/<version>/; for a shot with a
-                         draft, "tier": "draft" or "final", "scale" and "source", the inputs' identity)
+                         draft, "tier": "draft" or "final", "scale", "source", the inputs' identity,
+                         and "size1x", the 1× size)
 ```
 
 ```

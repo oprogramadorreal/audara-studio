@@ -40,10 +40,10 @@ cp <skill>/assets/blender/example/{shot.json,shot.py,build.py,cues.json} shots/<
   pass `{tier}` as it is written), naming the update.
 - `"check"`: GPU Cycles differs from run to run by rounding. On the example, one frame rendered alone twice
   differed by 1 level on about 4% of its pixels (the denoiser spreads it), so `check` compares within that, and
-  each frame with the shot as published, averaged over 16×16 pixels (the same frame came within 1 level there,
-  its draft and its final, and one whose glow was 4% brighter 4) and pixel by pixel, by the tolerance plus 8 ×
-  the recipe's `quality` on at most 0.01% of the pixels (a thin detail moved within those 16×16 shows there); a
-  detail that moved still differs by more. On the CPU
+  each frame with the shot as published, by how far apart its pixels are on average over 16×16 (the same frame
+  came within 1.5 there, its draft and its final, one whose glow was 2% brighter 3 to 3.5, and a detail moved
+  within those 16×16 shows) and pixel by pixel, by the tolerance plus 8 × the recipe's `quality` on at most
+  0.01% of the pixels; a detail that moved still differs by more. On the CPU
   (`AUDARA_BLENDER_DEVICE=CPU`) frames are the same in every run.
 - The shot's fps divides the video's (30 or 60 in a 60 fps video), or its frames are held for uneven counts.
 

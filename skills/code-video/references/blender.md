@@ -122,5 +122,5 @@ while what builds it stays the same. `make`, the preview's reload, `check`, a 4K
   grain and vignette stay the look's, and a crossfade ramps between the posts.
 - **`check`:** GPU Cycles differs from run to run by a level on a few percent of the pixels (the denoiser
   spreads its rounding), so the recipe gives `check` a tolerance, and `check` still holds each frame to the shot
-  as published (averaged over 16×16 pixels, where a glow 4% brighter showed, and pixel by pixel, where a thin
-  detail moved within those 16×16 shows); on the CPU the frames match exactly.
+  as published (by how far apart its pixels are on average over 16×16, where a glow 2% brighter shows and a
+  detail moved within those 16×16 too, and pixel by pixel); on the CPU the frames match exactly.

@@ -433,9 +433,12 @@ included), piece boundaries around stateful scenes' shutter exposures, which val
 (changed by a manifest written, rewritten or removed, not by a version folder written before it, a file in
 `footage/` or a shot's folder before its first manifest), and which of the shots a page opened show a shot's
 draft (the version the manifest the page read names, a final published since changing nothing; by its record, a
-manifest's own `"tier"` beside one counting for nothing, and without one by the manifest when the inputs'
-identity is beside its `"tier"`, so an older shot's own `"tier"` counts for nothing; a manifest a shot's only
-at `footage/<shot>/` of the page's own server); none of them needs Chrome or ffmpeg.
+manifest's own `"tier"` beside one counting for nothing, and without one by the recipe the manifest names, or,
+that recipe gone, by the manifest when the inputs' identity and the 1× size are beside its `"tier"`, so an older
+shot's own `"tier"`, even beside a sha256 `"source"` of its own, counts for nothing; a manifest a shot's only
+at `footage/<shot>/` of the page's own server), a `--jobs` page that opened another version of a shot than the
+first page named, and the final's command a refusal gives at the render's `--scale`; none of them needs Chrome
+or ffmpeg.
 `test_judge_pick.ts` checks the gate's comparison tools on two one-second videos ffmpeg makes, with no judge
 started (a stand-in for the judge's CLI comes first on PATH, so no failure reaches a model): which video
 `judge.ts --dry` takes from a run, the packets it builds, uses again or refuses to touch, two runs told
@@ -493,10 +496,12 @@ link to a file published as a file of the version's own; and what make says of a
 `render.ts` older than the check a `--jobs` render makes. For a shot's draft and its final (a recipe with
 `"draft"`): a version 0.21.0's shot.ts made (from git) current under this one, and a recipe without tiers keyed,
 recorded and published as before, its program given no tier; a plain make making the draft at its fraction with
-`{tier}`, a final satisfying it, `--force` keeping the tier on screen, the recipe's own fields rewriting the
+`{tier}`, a final satisfying it, `--force` keeping the tier on screen (by its manifest when its record is gone),
+the recipe's own fields rewriting the
 manifest with its tier and source kept; a draft never scaled, `--scale` with `--final` sticking through a draft
 and a lost record, a draft bigger than a proxy given one, `{tier}` and a bad `"draft"` refused; `--final`
-refused for inputs whose draft wasn't shown, its version's record gone too (by its manifest), `--unreviewed`
+refused for inputs whose draft wasn't shown, its version's record gone too (by its manifest, a 1× size changed
+with the draft's pixels as they were included), `--unreviewed`
 past it; an edit undone publishing a kept version
 without rendering, prune keeping the newest final; a final ended mid-run resumed from the frames its looks saw
 whole to the same pixels, at its scale (status giving the command with its `--scale`), a draft or a refused
@@ -504,15 +509,19 @@ make removing none of them and a final of other inputs or another length removin
 (keeping those the recipe as it is resumes), the files beside its kept frames published with them, a file named
 by a frame's number kept with its frame though written seconds after it; a final's scale the one chosen last
 for its inputs (a final published after an ended make, its record gone too, or a make ended after a final; a
-final put back on screen at its scale, both ways; a make --final --scale that found its final made after a make
-at another scale was ended); on Windows, a frame whose own file won't move out of its run left out with all its
+final put back on screen at its scale, both ways, and still after a draft of an edit undone; a make --final
+--scale that found its final made after a make at another scale was ended); on Windows, a frame whose own file won't
+move out of its run left out with all its
 files and drawn again;
 an input changed mid-run ending the program within seconds, nothing published, and a resume keeping no frame
 written after the change; a cue saved and put back between two looks, frames whose times were set back, files
 written under a rejected cue, and kills with frames half written each leaving a final that matches a clean
 render of every frame; an input saved with its bytes as they were restarting the run (a draft's too), and
-three runs that keep nothing ending the make; a frame cut short and kept found by the whole shot's check, the
-kept frames removed; a final made in more than one run naming the files named for no frame it took from its
+three runs that keep nothing ending the make; a frame cut short and kept found by the whole shot's check, that
+frame alone removed with its files and drawn again; a program that ended with an error after its frames were
+seen whole publishing nothing, and the next make running it again for its last frame before it publishes; a
+file for the whole shot that a resumed final's last run removed left unpublished; a final made in more than one run
+naming the files named for no frame it took from its
 last run; a recipe without tiers looked at only when its program is done (an edit undone meanwhile publishing, a
 make meanwhile refused at once, no line saying how far it is); a make for new inputs, a new length, or an input
 removed, renamed or added with an old time taking over from a running one, one for the same inputs refused at

@@ -21,19 +21,28 @@ const helperSource = [
   declaration('function inputsFingerprint(', '\n}'),
   declaration('function shotManifests(', '\n}'),
   declaration('function draftShots(', '\n}'),
+  declaration('function hasDraft(', '\n}'),
   declaration('function shotOfManifest(', '\n}'),
+  declaration('let OPENED', '= [];'),
+  declaration('function otherVersions(', '\n}'),
+  declaration('function finalCommand(', '\n}'),
 ].join('\n');
 const compiled = new Bun.Transpiler({ loader: 'ts' }).transformSync(helperSource);
 type Piece = [number, number];
+type Opened = Map<string, Record<string, unknown> | null>;
 type Helpers = {
   inputsFingerprint(browser: string, skip: string[]): string;
   shotManifests(): string;
-  draftShots(opened: Map<string, Record<string, unknown> | null>): { shot: string; dir: string; draft: boolean }[];
+  draftShots(opened: Opened): { shot: string; dir: string; draft: boolean }[];
   shotOfManifest(url: string, served: string): string | null;
   planPieces(from: number, to: number, fps: number, cuts: number[], stateful: Piece[], shutter: number): Piece[];
+  /** As the run sets them once its first page opened: the versions that page plays. */
+  open(first: Opened): void;
+  otherVersions(shots: Opened): string;
+  finalCommand(drafts: string[], scale: number): string;
 };
 const makeHelpers = new Function('path', 'existsSync', 'lstatSync', 'readdirSync', 'readFileSync', 'PROJECT', 'Bun', 'process',
-  `${compiled}\nreturn { inputsFingerprint, planPieces, shotManifests, draftShots, shotOfManifest };`) as (...args: unknown[]) => Helpers;
+  `${compiled}\nreturn { inputsFingerprint, planPieces, shotManifests, draftShots, shotOfManifest, otherVersions, finalCommand, open: (first) => { OPENED = draftShots(first); } };`) as (...args: unknown[]) => Helpers;
 const tempRoot = realpathSync(os.tmpdir());
 const scratch = mkdtempSync(path.join(tempRoot, 'audara-render-inputs-test-'));
 const helpers = makeHelpers(path, existsSync, lstatSync, readdirSync, readFileSync, scratch, Bun,
@@ -110,31 +119,41 @@ test('a shot made again shows in the shots\' manifests (what a --jobs render com
   write('footage/made/manifest.json', '{"frames":1,"fps":30,"dir":"g2-11111111","made":"scripts/shot.ts"}');
   check(helpers.shotManifests() !== before, 'a manifest rewritten was not seen');
 });
-test('of the shots a page opened, a shot\'s draft is the one whose version, as the page read its manifest, has a record that says so (without a record, a manifest shot.ts wrote for a shot with two tiers: its "tier" beside the inputs\' identity); a manifest\'s own "tier" with a record or without, a shot not opened, or footage shot.ts didn\'t make is not', () => {
+test('of the shots a page opened, a shot\'s draft is the one whose version, as the page read its manifest, has a record that says so (without a record, a manifest of a recipe with a draft; that recipe gone, a manifest shot.ts wrote for a shot with two tiers: its "tier" beside the inputs\' identity and its 1x size); a manifest\'s own "tier" with a record or without, its own sha256 "source" in a recipe without a draft, a shot not opened, or footage shot.ts didn\'t make is not', () => {
   const shot = (name: string, manifest: object, made?: object, dir = 'g1-aaaaaaaa') => {
     write(`footage/${name}/manifest.json`, JSON.stringify({ frames: 1, fps: 30, ...manifest }));
     if (made) write(`footage/${name}/${dir}/made.json`, JSON.stringify(made));
   };
-  // (what shot.ts writes for a shot with two tiers: its "tier", "scale" and "source" after the recipe's own fields)
-  const tiered = (tier: string, dir = 'g1-aaaaaaaa') => ({ dir, made: 'scripts/shot.ts', recipe: 'shots/x/shot.json', tier, scale: 1, source: '5b7b3fe2'.repeat(8) });
+  const digest = '5b7b3fe2'.repeat(8);
+  // (what shot.ts writes for a shot with two tiers: its "tier", "scale", "source" and "size1x" after the recipe's own fields)
+  const tiered = (tier: string, dir = 'g1-aaaaaaaa', recipe = 'shots/x/shot.json') => ({ dir, made: 'scripts/shot.ts', recipe, tier, scale: 1, source: digest, size1x: [64, 36] });
+  const recipe = (name: string, r: object) => write(`shots/${name}/shot.json`, JSON.stringify({ command: ['bun', 'draw.ts'], fps: 30, frames: 1, size: [64, 36], ...r }));
   shot('rough', tiered('draft'), { tier: 'draft' });
   shot('done', tiered('final'), { tier: 'final' });
   shot('plain', { dir: 'g1-aaaaaaaa', made: 'scripts/shot.ts', tier: 'draft' }, {});
   shot('captured', { tier: 'draft' });
   shot('unopened', tiered('draft'), { tier: 'draft' });
   shot('norecord', tiered('draft'));
+  recipe('drafted', { draft: { size: 0.5 } });
+  shot('drafted', tiered('draft', 'g1-aaaaaaaa', 'shots/drafted/shot.json'));
   // (an older shot whose recipe's own manifest fields hold a "tier", its record gone: no "source" of shot.ts beside it)
   shot('legacy', { title: 'rough cut', tier: 'draft', size: [64, 36], proxy: [32, 18], dir: 'g1-aaaaaaaa', made: 'scripts/shot.ts', recipe: 'shots/legacy/shot.json' });
   shot('legacysource', { tier: 'draft', source: 'clips/take2.mov', dir: 'g1-aaaaaaaa', made: 'scripts/shot.ts' });
+  // (one whose own fields hold a "tier" and its source clip's sha256, made by 0.21.0: its recipe has no draft, or is gone
+  // with no 1x size beside them)
+  recipe('legacydigest', { manifest: { tier: 'draft', source: digest } });
+  shot('legacydigest', { tier: 'draft', source: digest, size: [64, 36], proxy: [32, 18], dir: 'g1-aaaaaaaa', made: 'scripts/shot.ts', recipe: 'shots/legacydigest/shot.json' });
+  shot('nosize', { tier: 'draft', source: digest, size: [64, 36], proxy: [32, 18], dir: 'g1-aaaaaaaa', made: 'scripts/shot.ts', recipe: 'shots/nosize/shot.json' });
   // (the page read the draft's manifest; a final was published before the guard looked at the disk)
   shot('raced', tiered('draft'), { tier: 'draft' });
   shot('raced', tiered('final', 'g2-bbbbbbbb'), { tier: 'final' }, 'g2-bbbbbbbb');
-  const read = new Map<string, Record<string, unknown> | null>([['rough', null], ['done', null], ['plain', null], ['captured', null], ['missing', null], ['norecord', null],
-    ['legacy', null], ['legacysource', null], ['raced', { frames: 1, fps: 30, ...tiered('draft') }]]);
+  const read = new Map<string, Record<string, unknown> | null>([['rough', null], ['done', null], ['plain', null], ['captured', null], ['missing', null], ['norecord', null], ['drafted', null],
+    ['legacy', null], ['legacysource', null], ['legacydigest', null], ['nosize', null], ['raced', { frames: 1, fps: 30, ...tiered('draft') }]]);
   const got = helpers.draftShots(read);
-  const want = [{ shot: 'done', dir: 'g1-aaaaaaaa', draft: false }, { shot: 'legacy', dir: 'g1-aaaaaaaa', draft: false }, { shot: 'legacysource', dir: 'g1-aaaaaaaa', draft: false },
-    { shot: 'norecord', dir: 'g1-aaaaaaaa', draft: true }, { shot: 'plain', dir: 'g1-aaaaaaaa', draft: false }, { shot: 'raced', dir: 'g1-aaaaaaaa', draft: true },
-    { shot: 'rough', dir: 'g1-aaaaaaaa', draft: true }];
+  const want = [{ shot: 'done', dir: 'g1-aaaaaaaa', draft: false }, { shot: 'drafted', dir: 'g1-aaaaaaaa', draft: true }, { shot: 'legacy', dir: 'g1-aaaaaaaa', draft: false },
+    { shot: 'legacydigest', dir: 'g1-aaaaaaaa', draft: false }, { shot: 'legacysource', dir: 'g1-aaaaaaaa', draft: false },
+    { shot: 'norecord', dir: 'g1-aaaaaaaa', draft: true }, { shot: 'nosize', dir: 'g1-aaaaaaaa', draft: false }, { shot: 'plain', dir: 'g1-aaaaaaaa', draft: false },
+    { shot: 'raced', dir: 'g1-aaaaaaaa', draft: true }, { shot: 'rough', dir: 'g1-aaaaaaaa', draft: true }];
   check(JSON.stringify(got) === JSON.stringify(want), `opened: ${JSON.stringify(got)}`);
   check(helpers.draftShots(new Map()).length === 0, 'a page that opened no shot');
 });
@@ -157,6 +176,20 @@ test('a manifest is a shot\'s only at footage/<shot>/ of the page\'s own server:
     const got = helpers.draftShots(map);
     check(JSON.stringify(got) === JSON.stringify([{ shot: 'intro', dir: 'g1-aaaaaaaa', draft: true }]), `the draft hidden: ${JSON.stringify(got)}`);
   }
+});
+test('every page of a --jobs render plays the versions its first page opened: one that opened another version of a shot (made again, or kept and put back after an edit undone, its manifest\'s bytes as before) is named; the same versions, a shot the first page didn\'t open, or a first page that opened none pass', () => {
+  const m = (dir: string) => ({ frames: 1, fps: 30, dir, made: 'scripts/shot.ts' });
+  helpers.open(new Map([['jobs-a', m('g1-aaaaaaaa')], ['jobs-b', m('g3-cccccccc')]]));
+  check(helpers.otherVersions(new Map([['jobs-a', m('g1-aaaaaaaa')], ['jobs-b', m('g3-cccccccc')]])) === '', 'the same versions');
+  const other = helpers.otherVersions(new Map([['jobs-a', m('g2-bbbbbbbb')], ['jobs-b', m('g3-cccccccc')]]));
+  check(other === 'jobs-a plays g2-bbbbbbbb there, g1-aaaaaaaa on the first page', `another version: ${other}`);
+  check(helpers.otherVersions(new Map([['jobs-c', m('g1-dddddddd')]])) === '', 'a shot the first page didn\'t open');
+  helpers.open(new Map());
+  check(helpers.otherVersions(new Map([['jobs-a', m('g2-bbbbbbbb')]])) === '', 'a first page that opened no shot');
+});
+test('a render\'s refusal of a shot\'s draft gives the command for its final at the render\'s scale (a 4K master of a 720p video: --scale 3)', () => {
+  check(helpers.finalCommand(['orb'], 1) === 'bun scripts/shot.ts make --final orb', helpers.finalCommand(['orb'], 1));
+  check(helpers.finalCommand(['orb', 'sea'], 3) === 'bun scripts/shot.ts make --final --scale 3 orb sea', helpers.finalCommand(['orb', 'sea'], 3));
 });
 test('video notes and its YouTube package stay excluded', () => {
   const before = fingerprint();

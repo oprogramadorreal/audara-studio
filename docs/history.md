@@ -2556,17 +2556,29 @@ the inputs as the key's listed it and the next look found it unchanged, noted be
 any moment leaves only that (`shot.ts`, design.md's "Work kept"); an input written back to its bytes ends the
 run alone and the rest is drawn again; a file named for no frame is the whole shot's (contract.md), and a final
 made in more than one run says which it took from its last run; the kit's `blender.json` moved beside its log.
-Each of those four cases, now a test, publishes wrong pixels or files before and matches a clean render of every
-frame after; a rule per file instead of per frame kept a frame without its camera. The same review gave a
+Each of those four cases is now a test: the first three published wrong pixels or files before and match a clean
+render of every frame after, pixels and the files named by a frame's number alike; the fourth, a camera named for
+no frame, is the last run's, as the make now says. A rule per file instead of per frame kept a frame without its
+camera. The same review gave a
 final the scale chosen last for its inputs (an older 1x partial had replaced a newer 2x final; a final put back
 on screen counts from then), made the next
 final and `clean` remove the frames of an ended final of another length, rate, size or quality, stopped a
 resume while the program a dead make left won't end, judged a takeover by the inputs' names, sizes and times
-(a removed input defeated it), held the review guard to the manifest when the version's record is gone, made
-`check` compare pixel by pixel too (light stripes moved within their 8×8 cells passed the averages) and average
-over 16×16 pixels (the kit's final at 1080p came within 3 of its shot over 8×8, the bound, and within 1 over
-16×16, where a glow 4% brighter still showed 4), and wrote the 4K master as the render's `--scale` (3 for a 720p
-video). Left out of it: rendering a final whole when its program writes a file named for no frame (an hour of
+(a removed input defeated it), held the review guard to the manifest when the version's record is gone (with the
+1× size, `"size1x"`: twice the size at half the fraction kept a draft's pixels and passed), and wrote the 4K
+master as the render's `--scale` (3 for a 720p video), in the refusal's command too. It publishes a version
+only after a run of its program ends well (a program that failed after its frames were seen whole was published
+by the next make without running), with that run's files for the whole shot (one a resumed run removed was
+published); makes again only the frames that don't read alone (one frame cut short removed every kept frame);
+keeps the scale chosen for each set of inputs (a draft of an edit undone had forgotten it); has `--force` read
+the tier from the manifest when the record is gone (it made a draft); judges a manifest without a record by its
+recipe in render.ts (a recipe without a draft whose own fields held a `"tier"` and a sha256 `"source"`
+blocked its delivery); and has every page of a `--jobs` render play the versions the first one opened (an edit
+undone left the manifest's bytes as before while a page played a draft). `check` compares pixel by pixel too,
+and by how far apart the pixels are on average over 16×16 (an average of the pixels missed thin bars moved
+within their cells, and faint ones passed the per-pixel edge too): the kit's final at 1080p came within 1.5 of
+its shot, a glow 2% brighter 3 to 3.5 and 4% brighter 4 and more, against the bound of 3. Left out of it: rendering
+a final whole when its program writes a file named for no frame (an hour of
 Blender lost to each harmless save), a copy of the inputs for each run, and hashing the inputs at every look.
 
 **Left out:** browser versions of the study's techniques (a light's glow in the realism kit's haze, AgX in the

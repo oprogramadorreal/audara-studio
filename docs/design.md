@@ -838,17 +838,23 @@ so the director's notes can't wait on a final per edit (history.md, 0.22.0).
 - **A final only of what was seen.** `make --final` refuses inputs whose draft wasn't the version on screen
   (`--unreviewed` past it; with nothing published there is nothing to show first, and it makes the final): a
   final costs minutes to hours; with the version's record gone, its manifest's `"source"`, rate, length and
-  size stand in, and one without `"source"` asks for the draft first. A final render and a poster refuse a
-  shot's draft, only those and only for
+  sizes stand in (its pixels, and `"size1x"`, the 1× size, which a draft's pixels don't say), one without
+  `"source"` asks for the draft first, and `--force` makes the tier it names. A final render and a poster
+  refuse a shot's draft, only those and only for
   shots the page opened, judged by the manifest the page read (a final published while it opened changes
   nothing) and the version's own record, so a project's own `"tier"` field beside a record means nothing;
+  without a record, by the recipe that manifest names, so a recipe without a draft whose own fields hold a
+  `"tier"` and a sha256 `"source"` is no draft. Every page of a `--jobs` render plays the versions the first
+  one opened (one that opened another, an edit undone and a kept version put back say, renders nothing), and the
+  refusal's command carries the render's `--scale`;
   ranges, `--only`, `--draft`, stills, sheets and verify work on a draft and name it.
 - **Work kept, and stopped early, only where a recipe opts in.** A make looks up every kept version by key, so
   an edit undone publishes again without rendering; prune keeps the newest final and the versions a running
   render opened (its lease in `.audara-cache/leases/`). A final that was ended keeps the frames its make saw
   whole and its scale (status prints the command that resumes it, `--scale` included; a plain `make --final`
   takes the scale chosen last for those inputs: a final of them rendered or put back on screen, a make of one
-  begun, or a `--scale` that found it made, whichever came last),
+  begun, or a `--scale` that found it made, whichever came last, kept for each set of inputs so a draft of
+  others in between changes nothing),
   and the next make of it renders only those missing; the frames kept from finals of other inputs, or another
   length, rate, size or quality, go only when another final is rendered or with `clean`, so a draft or a
   refused make loses none. In a recipe with two tiers inputs are looked at every 10 s while the program runs: a
@@ -859,11 +865,16 @@ so the director's notes can't wait on a final per edit (history.md, 0.22.0).
   the files named by its number) listed by a look that found them as they were, and unchanged at the next, was
   written from them. That is written beside the run, so a make ended at any moment leaves only that, and a
   frame moves out of its run with all its files or not at all (it is drawn again); a frame cut short and kept
-  all the same fails the whole shot's check, which removes the kept frames. An input written
+  all the same fails the whole shot's check, and each frame that doesn't read alone goes with its files and is
+  drawn again, the rest kept. An input written
   back to its bytes, or saved unchanged, ends the run alone, and what it drew since the look before is drawn
   again in the same make (three runs in a row that keep nothing end it: a program writing to its own inputs). A
   file named for no frame is the whole shot's: a run asked for some of the frames writes it for all of them,
-  and a final made in more than one run says which it published from its last run. A recipe without tiers keeps
+  and a final made in more than one run says which it published from its last run. A version is published only
+  after a run of its program ends well, and those files are that run's: a program that ended with an error, or a
+  make ended once every frame was whole, leaves its frames kept, and the next make runs the program again, for its
+  last frame at least, before it publishes; a file an earlier run wrote and the last one removed isn't published.
+  A recipe without tiers keeps
   its one look when the program is done and its output, so an edit undone while it ran publishes as it always
   did. A program left running by a make that died is ended only while it is the process that make started (its
   start time), never one the system gave its number since, and the make waits up to 15 s for it to go before it
@@ -875,11 +886,13 @@ so the director's notes can't wait on a final per edit (history.md, 0.22.0).
 - **`check` within a tolerance,** given by the recipe and kept out of the key: GPU Cycles differs between runs
   by a level on up to a few percent of the pixels, the denoiser spreading its rounding; a moved detail still
   fails. Each frame rendered again is also held to the shot as published, kept as JPEG only: put through the
-  same JPEG and averaged over 16×16 pixels, the same frame came within 1 level on the draft and the final (over
-  8×8 it came to 3 on the final, the bound) and a glow 4% brighter showed 4, so the bound is the tolerance's
-  plus one. Averages hide a thin detail moved within its cell (light stripes moved by half their period passed
-  them), so each pixel is also held to the tolerance plus 8 × the recipe's `quality`, what the JPEG moves a
-  pixel by, on at most 0.01% of them. `frame` renders one frame at full quality, at the final's scale, without
+  same JPEG, how far its pixels are from the shot's on average over 16×16 pixels came to 1.5 at most on the
+  draft and the final at 1080p, where a glow 2% brighter came to 3 to 3.5 and one 4% brighter to 4 and more, so
+  the bound is the tolerance's plus one. Pixels apart either way add up there, so a detail moved within a cell
+  shows: thin bars moved by half their period passed an average of the pixels themselves (over 8×8 the same
+  frame had come to 3, the bound), and faint ones, 15 levels over what they cover, the edge below too. Each pixel
+  is also held to the tolerance plus 8 × the recipe's `quality`, what the JPEG moves a pixel by, on at most
+  0.01% of them. `frame` renders one frame at full quality, at the final's scale, without
   publishing.
 - **The kit, `assets/blender/`, copied on demand.** A bun launcher, so no machine's path to Blender enters a
   recipe or a key; one Blender process for every frame of a run, with persistent data; the scene built once
@@ -900,7 +913,10 @@ so the director's notes can't wait on a final per edit (history.md, 0.22.0).
   slips by, and a clip costs gigabytes); rendering a final whole when its program writes a file named for no
   frame (an hour of Blender lost to each harmless save); looking at a recipe without tiers while it runs (an
   edit undone meanwhile would no longer
-  publish, which it always did); keeping every ended final until a clean (a 4K final's frames run to
+  publish, which it always did); a mark of its own in each manifest for render.ts to know a shot's draft by (the
+  recipe a manifest names says whether the shot has one); removing every kept frame when the whole shot's check
+  fails (one frame cut short cost a slow final the hours of the others); keeping every ended final until a clean (a
+  4K final's frames run to
   gigabytes); a stop signal programs would have to honour (ending the tree, then the program, covers the kit).
   Left for later: browser versions of the study's techniques, a GLB stand-in that previews a
   Blender shot live, a temporal filter for the denoiser's flicker.
