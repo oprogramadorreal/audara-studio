@@ -20,13 +20,14 @@ export const lead = (u: number, bias = 1.6) => smootherstep(0, 1, 1 - Math.pow(1
  * second is that share of the first: from about 0.5 up it reads as one soft rebound.
  */
 export function springRest(t: number, freq = 2, damping = 0.5): number {
-  if (t <= 0) return 0;
+  // (a spring with no frequency never leaves: 0, not the 0/0 of its formula)
+  if (t <= 0 || !(freq > 0)) return 0;
   const z = clamp(damping, 0.02, 0.98), w = TAU * freq, wd = w * Math.sqrt(1 - z * z);
   return 1 - Math.exp(-z * w * t) * (Math.cos(wd * t) + ((z * w) / wd) * Math.sin(wd * t));
 }
 /** that spring's speed (per second) */
 const springRestV = (t: number, freq: number, damping: number) => {
-  if (t <= 0) return 0;
+  if (t <= 0 || !(freq > 0)) return 0;
   const z = clamp(damping, 0.02, 0.98), w = TAU * freq, wd = w * Math.sqrt(1 - z * z);
   return ((w * w) / wd) * Math.exp(-z * w * t) * Math.sin(wd * t);
 };
@@ -136,7 +137,8 @@ export function strike(t: number, t0: number, o: { travel?: number; rest?: numbe
   const ua = travel > 0 ? clamp((t - (f0 - travel)) / travel) : 0, approach = smootherstep(0, 1, 0.72 * ua) / smootherstep(0, 1, 0.72);
   // on the thing: two frames hard on it, then the push eases (it gives STRIKE_GIVE of the way back and stays there:
   // weight resting, not parked), and the lift starts slowly, is quickest about two thirds through and ends at rest
-  const give = STRIKE_GIVE * smootherstep(2 / fps, 2 / fps + Math.min(0.16, 0.6 * rest), ul);
+  // (with no rest the give has no time to ease in: all of it from two frames on, never the 0/0 of a window without width)
+  const gw = Math.min(0.16, 0.6 * rest), give = STRIKE_GIVE * (gw > 1e-6 ? smootherstep(2 / fps, 2 / fps + gw, ul) : ul >= 2 / fps ? 1 : 0);
   const press = !on ? approach : first ? 1 : (1 - give) * (ul <= rest ? 1 : lift > 0 ? lead(1 - (ul - rest) / lift, 1.5) : 0);
   const flash = !on ? 0 : first ? 1 : half > 0 ? Math.pow(0.5, ul / half) : 0;
   // what was touched goes in after the paw has met it (0.13 s, fast at first) and comes back behind the lifting paw
@@ -155,7 +157,11 @@ export function ballistic(t: number, t0: number, p0: V2, v0: V2, g = 1800): V2 {
 /** A smooth camera shake (px, about ±amp; scale `amp` by your own envelope to fade it in and out): noise, not a
  * per-frame jitter, the two axes at rates a little apart so they never pause together. */
 export function shake(t: number, amp: number, freq = 9, seed = 0): [number, number] {
-  return [amp * drift1(t * freq, seed + 1), amp * drift1(t * freq * 1.13 + 31.7, seed + 7)];
+  // (drift1 turns about 3.6 times as often per unit as the value noise `freq` was first set by, and swings less: slowed
+  // and scaled, a shake keeps the pace and the size it had at the same freq, about 6 turns a second at 9, and stays
+  // within ±amp)
+  const axis = (x: number, sd: number) => amp * softLimit(1.8 * drift1(x, sd), 1, 0.38);
+  return [axis(t * freq * 0.28, seed + 1), axis(t * freq * 0.32 + 31.7, seed + 7)];
 }
 
 // ------------------------------------------------------------------------------------------------------------

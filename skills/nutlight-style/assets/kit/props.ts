@@ -27,8 +27,8 @@ export function rgrad(c: C2, x: number, y: number, r: number, stops: [number, st
 // ------------------------------------------------------------------------------------------------------------
 // Foliage (the references: plants frame the shot and step back in planes). Near the camera, heads of big broad
 // leaves from one root (long blades on request), most of them plain and dark, about one in four a step lighter in
-// two flat tones split along its fold. In the middle distance a bush is one scalloped mass of small lobes of mixed
-// size with lit clusters along its top and no single leaf. Behind them the pines are saw-toothed firs with a lit
+// two flat tones split along its fold. In the middle distance a bush is one mass of clumps edged with small leaf
+// tips of mixed size, with clusters of lit leaves along its top. Behind them the pines are saw-toothed firs with a lit
 // side, a dark side and a stem.
 // ------------------------------------------------------------------------------------------------------------
 /** A step deeper: a colour's own shade (a multiply, so it holds under any rig). */
@@ -57,6 +57,15 @@ function leafInto(p: Path2D, len: number, wid: number, bow: number, ox = 0, oy =
   p.moveTo(ox, oy);
   p.bezierCurveTo(ox + wid * 1.08 + b * 0.6, oy - len * 0.16, ox + tx + b, oy - ty, ox, oy - len);
   p.bezierCurveTo(ox - tx + b, oy - ty, ox - wid * 1.08 + b * 0.6, oy - len * 0.16, ox, oy);
+  p.closePath();
+}
+/** Add a leaf's outline to `p`, turned: its stalk at (x, y), its tip `len` away in the direction `a` (rad; 0 is +x);
+ * `tip` as leafInto's. Wound as an arc or an ellipse is, so a path of leaves and round forms fills as their union. */
+function leafToward(p: Path2D, x: number, y: number, a: number, len: number, wid: number, tip = 0) {
+  const ux = Math.cos(a), uy = Math.sin(a), tx = wid * (0.86 - 0.32 * tip), ty = len * (0.74 + 0.23 * tip), s = wid * 1.08, f = len * 0.16;
+  p.moveTo(x, y);
+  p.bezierCurveTo(x + ux * f + uy * s, y + uy * f - ux * s, x + ux * ty + uy * tx, y + uy * ty - ux * tx, x + ux * len, y + uy * len);
+  p.bezierCurveTo(x + ux * ty - uy * tx, y + uy * ty + ux * tx, x + ux * f - uy * s, y + uy * f + ux * s, x, y);
   p.closePath();
 }
 /** A leaf's outline: base at (0, 0), tip at (0, −len), half-width about 0.78 × wid (a broad leaf is wid ≈ len / 3, a
@@ -159,39 +168,50 @@ function paintSprig(c: C2, rnd: () => number, x: number, y: number, len: number,
   }
 }
 /**
- * One clump of a bush: a dome whose outline is a dozen or more small lobes of mixed size (no single leaf at a bush's
- * distance), in flat tones: the body, sunk a step deeper on the side away from the light, and lit clusters with the
- * same scalloped edge on the side of the light (lx, ly). `lk` 0..1 is how much of the light it takes (a clump deep
- * in the bank takes little). `sprigs`: a few small leaves break its outline (the nearest bank), none of them leaving
+ * One clump of a bush: a dome whose outline is a dozen or more small broad leaves of mixed size, their tips out (the
+ * outline is leaf tips, never round lobes: those read as cloud), in flat tones: the body, sunk a step deeper on the
+ * side away from the light, one leaf in three a near step lighter, and on the side of the light (lx, ly) clusters of
+ * lit leaves, the outline's own among them. `lk` 0..1 is how much of the light it takes (a clump deep in the bank
+ * takes little). `sprigs`: a few small leaves break its outline (the nearest bank), none of them leaving
  * (3..w−3, 3..h).
  */
 function paintScallop(c: C2, rnd: () => number, b: { x: number; y: number; r: number }, T: ClumpTones, lx: number, ly: number, lk: number, sprigs: boolean, w: number, h: number) {
-  const r = b.r, S = new Path2D(), nl = 12 + Math.floor(rnd() * 8), ph = rnd() * TAU, rim: { x: number; y: number; r: number; a: number }[] = [];
+  const r = b.r, S = new Path2D(), nl = 12 + Math.floor(rnd() * 8), ph = rnd() * TAU, rim: { x: number; y: number; r: number; a: number; leaf: [number, number, number, number, number] }[] = [];
   S.ellipse(b.x, b.y + r * 0.1, r * 0.84, r * 0.8, 0, 0, TAU);
   for (let i = 0; i < nl; i++) {
     const a = -Math.PI / 2 + ((i + 0.5) / nl - 0.5) * 4.3 + (rnd() - 0.5) * 0.18, lr = r * (0.12 + 0.24 * Math.pow(rnd(), 1.5));
     const D = r * (0.88 + 0.12 * Math.sin(a * 2.3 + ph)) - lr * 0.6, x = b.x + Math.cos(a) * D, y = b.y + Math.sin(a) * D * 0.92;
-    S.moveTo(x + lr, y); S.arc(x, y, lr, 0, TAU); rim.push({ x, y, r: lr, a });
+    // (a leaf at each place round the dome, pointing out along `la`: its tip breaks the outline, its body lies in the dome)
+    const la = a + (rnd() - 0.5) * 0.9, ll = lr * 3, leaf: [number, number, number, number, number] = [x + Math.cos(a) * lr - Math.cos(la) * ll, y + (Math.sin(a) * lr - Math.sin(la) * ll) * 0.92, la, ll, lr * 1.05];
+    leafToward(S, ...leaf, 0.45); rim.push({ x, y, r: lr, a, leaf });
   }
   c.fillStyle = T.fill; c.fill(S);
   fillLess(c, S, ell(b.x + lx * r * 0.24, b.y + ly * r * 0.4, r * 1.1, r * 1.04), css(T.deep, 0.55));
+  // (in the shade a clump is still leaves: one in three of its outline's a near step lighter, so the bank's foot and
+  // its heart are leaves in two close values and not one flat dark)
+  { const Q = new Path2D(); for (const [i, l] of rim.entries()) if (i % 3 === 0) leafToward(Q, ...l.leaf, 0.45); c.fillStyle = css(T.mid, 0.24); c.fill(Q); }
   if (lk > 0.4) { // (a clump that takes little light keeps dark: two or three lit patches would be scraps)
     c.save(); c.clip(S);
-    // the lit clusters: small round patches in two rows inside the crest that faces the light, a gap or two left in
-    // them, then the body's own lobes laid back over the band's inner edge, so every edge of the light is a scallop
-    // and it breaks into two or three clusters
+    // the lit clusters: the outline's own leaves on the crest that faces the light, whole (so the light's outer edge
+    // is the clump's leaves, with no dark line left along it), and a row of leaves inside them, a gap or two left in
+    // each; then dark leaves laid back over the light's inner edge, so every edge of the light is a leaf's and it
+    // breaks into two or three clusters
     const la = Math.atan2(ly, lx), half = 0.45 + 0.8 * lk, at = (a: number, q: number): Pt => [b.x + Math.cos(a) * q * r, b.y + Math.sin(a) * q * r * 0.92];
     const na = Math.max(3, Math.round(half * 5.5)), g0 = 1 + Math.floor(rnd() * (na - 2)), g1 = na > 5 ? (g0 + 2 + Math.floor(rnd() * (na - 4))) % na : -1;
     c.fillStyle = mixs(T.base, T.lit, 0.45 + 0.55 * lk);
-    c.beginPath();
-    for (const q0 of [0.8, 0.56 + 0.1 * (1 - lk)]) for (let i = 0; i < na; i++) {
+    const LP = new Path2D();
+    for (const [i, l] of rim.entries()) if (Math.abs(Math.atan2(Math.sin(l.a - la), Math.cos(l.a - la))) < half && (i + g0) % 5 !== 0) leafToward(LP, ...l.leaf, 0.45);
+    for (const q0 of [0.56 + 0.1 * (1 - lk)]) for (let i = 0; i < na; i++) {
       if (i === g0 || i === g1) continue;
-      const [x, y] = at(la + ((i + 0.5) / na - 0.5) * 2 * half + (rnd() - 0.5) * 0.16, q0 + (rnd() - 0.5) * 0.1), pr = r * (0.14 + 0.12 * rnd());
-      c.moveTo(x + pr, y); c.arc(x, y, pr, 0, TAU);
+      const an = la + ((i + 0.5) / na - 0.5) * 2 * half + (rnd() - 0.5) * 0.16, [x, y] = at(an, q0 + (rnd() - 0.5) * 0.1), pr = r * (0.14 + 0.12 * rnd());
+      const ta = an + (rnd() - 0.5) * 1.1, tl = pr * 2.9;
+      leafToward(LP, x - Math.cos(ta) * tl * 0.55, y - Math.sin(ta) * tl * 0.55, ta, tl, pr * 1.0, 0.45);
     }
-    c.fill();
+    c.fill(LP);
     for (let i = 0; i < na; i++) {
-      const [x, y] = at(la + ((i + 0.5) / na - 0.5) * 2.2 * half + (rnd() - 0.5) * 0.2, 0.28 + 0.1 * (1 - lk) + 0.08 * rnd()), pr = r * (0.15 + 0.1 * rnd()), lobe = ell(x, y, pr, pr);
+      const an = la + ((i + 0.5) / na - 0.5) * 2.2 * half + (rnd() - 0.5) * 0.2, [x, y] = at(an, 0.28 + 0.1 * (1 - lk) + 0.08 * rnd()), pr = r * (0.15 + 0.1 * rnd()), lobe = new Path2D();
+      const ta = an + (rnd() - 0.5) * 1.1, tl = pr * 2.9;
+      leafToward(lobe, x - Math.cos(ta) * tl * 0.55, y - Math.sin(ta) * tl * 0.55, ta, tl, pr * 1.0, 0.45);
       c.fillStyle = T.fill; c.fill(lobe);
       fillLess(c, lobe, ell(x + lx * pr * 0.34, y + ly * pr * 0.34, pr * 1.06, pr * 1.06), css(T.deep, 0.3));
     }
@@ -207,23 +227,23 @@ export interface BushOpts { base: string; lit: string; edge?: string; seed?: num
 /**
  * A bank of bushes filling (0..w, 0..h) from the bottom up, its top an uneven line near y = top, its two ends
  * sinking to the ground. With clumps up to the size of the default (`r`, radii in px) it is the middle distance: one
- * dark mass of scalloped clumps, deeper toward its heart and its foot, lit clusters (`lit`) on the clumps along its
- * top on the side of `light`. With big clumps (`r` reaching 100 px or more) it is the plants near the camera that
+ * dark mass of leafy clumps (each a dome edged with leaf tips), deeper toward its heart and its foot, clusters of lit
+ * leaves (`lit`) on the clumps along its top on the side of `light`. With big clumps (`r` reaching 100 px or more) it is the plants near the camera that
  * frame a shot: every clump a dark heart under a head of big broad leaves with round tips, closed into one mass, most
  * of them plain and dark, about one in four a step lighter, and with `edge` (the scene's warm light, for plants
  * beside a lamp) a few carrying it on their rim. `blades` (0..1, default 0) turns that share of the near clumps into
  * fans of long arcing blades. `leaves`: true puts small sprigs of leaves on a middle-distance bank's outline (the
- * nearest of several banks); false keeps even a near bank a scalloped mass.
+ * nearest of several banks); false keeps even a near bank a mass of clumps.
  */
 export function paintBushes(c: C2, w: number, h: number, top: number, o: BushOpts) {
   const rnd = mulberry32(o.seed ?? 1), n = o.n ?? Math.ceil(w / 60), [r0, r1] = o.r ?? [40, 90], L = o.light ?? [0.3, -1];
   const lm = Math.hypot(L[0], L[1]), lx = L[0] / lm, ly = L[1] / lm;
-  const blobs: { x: number; y: number; r: number; back: boolean }[] = [];
+  const blobs: { x: number; y: number; r: number }[] = [];
   for (let i = 0; i < n; i++) {
     const x = (i + 0.5) / n * w + (rnd() - 0.5) * (w / n) * 0.8, r = lerp(r0, r1, rnd());
-    blobs.push({ x, y: top + r * 0.55 + rnd() * (h - top) * 0.25, r, back: true });
+    blobs.push({ x, y: top + r * 0.55 + rnd() * (h - top) * 0.25, r });
   }
-  for (let i = 0; i < n * 0.6; i++) blobs.push({ x: r1 + rnd() * (w - 2 * r1), y: top + (h - top) * (0.3 + 0.7 * rnd()), r: lerp(r0, r1, rnd()) * 1.2, back: false });
+  for (let i = 0; i < n * 0.6; i++) blobs.push({ x: r1 + rnd() * (w - 2 * r1), y: top + (h - top) * (0.3 + 0.7 * rnd()), r: lerp(r0, r1, rnd()) * 1.2 });
   // the ends taper (no hard edge where the art stops): clumps sink toward both sides
   const end = (x: number) => clamp(Math.min(x, w - x) / (w * 0.18));
   for (const b of blobs) { const e = end(b.x); if (e < 1) { b.y += (1 - e) * (h - top) * 0.6; b.r *= 0.6 + 0.4 * e; } b.x = Math.min(Math.max(b.x, b.r * 1.16 + 1), w - b.r * 1.16 - 1); }
@@ -366,7 +386,8 @@ export function paintPines(c: C2, w: number, h: number, o: { base: string; lit: 
  * flat tones: the dark gaps beside some tufts, the grass in shade, the grass, and its lit tips on about one blade in
  * three. Small round daisies stand over it on thin stems (`flowers`: how many; 0 none), petals in two tones round a
  * warm heart, one in three half behind a blade; at night they take the night's colour. The foot fades out over the
- * strip's lowest quarter, so it sits on the ground it is drawn on without a ruled edge. Bake a strip or two and let
+ * strip's lowest tenth (a short step, so the strip ends in grass and not in a smear), and it sits on the ground it is
+ * drawn on without a ruled edge. Bake a strip or two and let
  * them stir (st.sprite's `bend`).
  */
 export function paintMeadow(c0: C2, w: number, h: number, R: Rig, o: { seed?: number; n?: number; flowers?: number; base?: string; lit?: string; petal?: string; heart?: string; light?: Pt; body?: number } = {}) {
@@ -406,12 +427,12 @@ export function paintMeadow(c0: C2, w: number, h: number, R: Rig, o: { seed?: nu
       c.fillStyle = lgrad(c, x, y0, x + lean * 0.4, y0 - len, stops);
       c.fill(p);
     };
-    // the foot: the body's lowest quarter fades out (the nearest tufts are painted after, so they stand in front of
+    // the foot: the body's lowest tenth fades out (the nearest tufts are painted after, so they stand in front of
     // the fade and the strip's lower edge is their roots, not a ruled line)
     const fade = () => {
-      const fy = h - Math.max(8, h * 0.26);
+      const fy = h - Math.max(6, h * 0.11);
       c.save(); c.globalCompositeOperation = 'destination-out';
-      c.fillStyle = lgrad(c, 0, fy, 0, h - 1, [[0, 'rgba(0,0,0,0)'], [0.4, 'rgba(0,0,0,0.35)'], [0.8, 'rgba(0,0,0,0.9)'], [1, 'rgba(0,0,0,1)']]); c.fillRect(0, fy, w, h - fy);
+      c.fillStyle = lgrad(c, 0, fy, 0, h - 1, [[0, 'rgba(0,0,0,0)'], [0.5, 'rgba(0,0,0,0.5)'], [1, 'rgba(0,0,0,1)']]); c.fillRect(0, fy, w, h - fy);
       c.restore();
     };
     // the flowers' places first (the same draws of the dice whatever the grass), their heads painted last
@@ -718,16 +739,18 @@ function paintRank(g: C2, ls: Lobe[], by: number, yb: number, c0: string, c1: st
   }
   g.restore();
 }
-/** Dissolve the foot of what is on the sheet: fully there above y0, gone by y1, with soft bites along the way so the
- * underside is no ruled line; `ends` (px) thins the two ends as well. */
+/** Dissolve the foot of what is on the sheet: fully there above y0, gone by y1, with soft bites up into it so the
+ * underside is no ruled line: each bite is centred on the line where the foot is gone, about as deep as the step from
+ * y0 to y1 and a few of it wide, so between two bites the foot hangs its full depth, a shallow lobe; `ends` (px) thins
+ * the two ends as well. */
 function dissolveFoot(g: C2, w: number, h: number, y0: number, y1: number, rnd: () => number, bites: number, ends = 0) {
   g.save(); g.globalCompositeOperation = 'destination-out';
   g.fillStyle = lgrad(g, 0, y0, 0, y1, [[0, 'rgba(0,0,0,0)'], [0.35, 'rgba(0,0,0,0.22)'], [0.75, 'rgba(0,0,0,0.8)'], [1, 'rgba(0,0,0,1)']]);
   g.fillRect(0, y0, w, h - y0);
   for (let i = 0; i < bites; i++) {
-    const x = ((i + rnd()) / bites) * w, rx = (y1 - y0) * (1.2 + 1.6 * rnd()), ry = (y1 - y0) * (0.5 + 0.5 * rnd()), y = lerp(y0, y1, 0.55 + 0.3 * rnd());
-    g.save(); g.translate(x, y); g.scale(rx / ry, 1);
-    g.fillStyle = rgrad(g, 0, 0, ry, [[0, 'rgba(0,0,0,0.7)'], [0.5, 'rgba(0,0,0,0.35)'], [1, 'rgba(0,0,0,0)']]);
+    const s = y1 - y0, x = ((i + 0.15 + 0.7 * rnd()) / bites) * w, rx = s * (1.3 + 1.5 * rnd()), ry = s * (0.9 + 0.6 * rnd());
+    g.save(); g.translate(x, y1 + ry * 0.12); g.scale(rx / ry, 1);
+    g.fillStyle = rgrad(g, 0, 0, ry, [[0, 'rgba(0,0,0,1)'], [0.55, 'rgba(0,0,0,0.9)'], [0.82, 'rgba(0,0,0,0.42)'], [1, 'rgba(0,0,0,0)']]);
     g.fillRect(-ry, -ry, ry * 2, ry * 2);
     g.restore();
   }
@@ -778,7 +801,8 @@ export function paintCloudBank(c: C2, w: number, h: number, R: Rig, o: { seed?: 
     paintRank(g, A, by, yb, T.a0, T.a1, T.cap, lx, ly, rnd, 1, T.caps > 3 ? 99 : T.caps * Math.ceil(n / 6), [B, C]);
     paintRank(g, B, by, yb, T.b0, T.b1, T.capB, lx, ly, rnd, 0.7, T.caps > 3 ? 99 : 1, [C]);
     paintRank(g, C, by, yb, T.c0, T.c1, null, lx, ly, rnd);
-    dissolveFoot(g, w, h, h * 0.66, yb, rnd, Math.max(3, Math.round(w / (h * 1.1))), w * 0.05);
+    // (the foot goes over a short step, so the bank keeps its level base as a shape)
+    dissolveFoot(g, w, h, lerp(h * 0.66, yb, 0.55), yb, rnd, Math.max(3, Math.round(w / (h * 1.1))), w * 0.05);
   });
 }
 /**
@@ -821,7 +845,8 @@ export function paintCloud(c: C2, w: number, h: number, R: Rig, o: { seed?: numb
     paintRank(g, A, by, yb, T.a0, T.a1, T.cap, lx, ly, rnd, 1, T.caps, [B, C]);
     paintRank(g, B, by, yb, T.b0, T.b1, T.capB, lx, ly, rnd, 0.7, T.caps > 3 ? 99 : 1, [C]);
     paintRank(g, C, by, yb, T.c0, T.c1, null, lx, ly, rnd);
-    dissolveFoot(g, w, h, h * 0.66, yb, rnd, Math.max(2, Math.round(w / (h * 0.9))));
+    // (the foot goes over a short step, so the cloud keeps its flat base as a shape)
+    dissolveFoot(g, w, h, lerp(h * 0.66, yb, 0.55), yb, rnd, Math.max(2, Math.round(w / (h * 0.9))));
   });
 }
 /** The moon: a cream disc in the rig's moon colour with a soft halo, its seas a few large connected shapes a step
@@ -901,13 +926,19 @@ export function drawCode(st: Stage, R: Rig, page: CodeLine[], x: number, y: numb
     const yy = y + pad * 0.6 + row * lh + lh * 0.5, x0 = x + pad + L.indent * cw * 2, come = typed === Infinity ? 1 : clamp(shown / 4);
     let xx = x0, used = 0;
     if (o.mark && o.mark.line === i && o.mark.k > 0) st.rect(x + w / 2, yy, w - pad, lh * 0.95, o.mark.col, { ...o, r: th * 0.4, alpha: A * 0.35 * o.mark.k, gain: 1.1 });
-    const kind = L.toks.length > 0 ? hash(i, 23) : 1;
+    // (which lines carry the quiet marks comes from the line itself as well as its place, so two screens showing
+    // different pages don't carry them on the same rows)
+    const own = L.toks.length > 0 ? L.toks[0]!.w * 5 + L.toks[0]!.c + L.toks.length * 31 + L.indent * 7 : 0;
+    const kind = L.toks.length > 0 ? hash(i, own, 23) : 1;
+    // (the highlighted line carries its band and its tokens only: a dim track or tail on the band reads as one more
+    // token of the found line, so they go as the highlight comes)
+    const plain = o.mark && o.mark.line === i ? 1 - clamp(o.mark.k) : 1;
     // the track behind one line in five (it comes up as the line starts), a bullet before some indented lines
-    if (kind < 0.22) {
-      const x1 = Math.min(right, x + w * (0.66 + 0.16 * hash(i, 17)));
-      if (x1 > x0 + cw * 4) st.rect((x0 + x1) / 2, yy, x1 - x0, th, quiet, { ...o, r: th * 0.3, add: 1, gain: 0.24 * k, alpha: A * come });
+    if (kind < 0.22 && plain > 0) {
+      const x1 = Math.min(right, x + w * (0.66 + 0.16 * hash(i, own, 17)));
+      if (x1 > x0 + cw * 4) st.rect((x0 + x1) / 2, yy, x1 - x0, th, quiet, { ...o, r: th * 0.3, add: 1, gain: 0.24 * k, alpha: A * come * plain });
     }
-    if (L.indent > 0 && L.toks.length > 0 && hash(i, 29) < 0.3) st.disc(x0 - cw * 1.05, yy, th * 0.6, pal[L.toks[0]!.c === 3 ? 0 : L.toks[0]!.c]!, { ...o, gain: g * 0.9, alpha: A * come });
+    if (L.indent > 0 && L.toks.length > 0 && hash(i, own, 29) < 0.3) st.disc(x0 - cw * 1.05, yy, th * 0.6, pal[L.toks[0]!.c === 3 ? 0 : L.toks[0]!.c]!, { ...o, gain: g * 0.9, alpha: A * come });
     for (const t of L.toks) {
       const vis = clamp(shown - used, 0, t.w);
       if (vis > 0 && xx < right) {
@@ -918,10 +949,10 @@ export function drawCode(st: Stage, R: Rig, page: CodeLine[], x: number, y: numb
       used += t.w + 1; xx += (t.w + 1) * cw;
     }
     // the short dim bar after a finished line (one line in four), fading in as the line ends
-    const tail = 3 + Math.floor(8 * hash(i, 17)), room = Math.min(right, x + w * 0.84) - xx;
-    if (kind >= 0.22 && kind < 0.47 && shown > n - 1 && room > cw * 2) {
+    const tail = 3 + Math.floor(8 * hash(i, own, 17)), room = Math.min(right, x + w * 0.84) - xx;
+    if (kind >= 0.22 && kind < 0.47 && shown > n - 1 && room > cw * 2 && plain > 0) {
       const ww = Math.min(tail * cw, room);
-      st.rect(xx + ww / 2, yy, ww, th, quiet, { ...o, r: th * 0.3, add: 1, gain: 0.42 * k, alpha: A * clamp(typed === Infinity ? 1 : (typed - (before - 1)) / 6) });
+      st.rect(xx + ww / 2, yy, ww, th, quiet, { ...o, r: th * 0.3, add: 1, gain: 0.42 * k, alpha: A * plain * clamp(typed === Infinity ? 1 : (typed - (before - 1)) / 6) });
     }
     last = row; lastX = x + pad + L.indent * cw * 2 + Math.min(shown, n) * cw;
   }
@@ -1552,8 +1583,10 @@ export function drawMotes(st: Stage, R: Rig, cx: number, cy: number, w: number, 
     const ph = hash(seed, i, 1), z = hash(seed, i, 5), sp = 0.012 + 0.016 * hash(seed, i, 2) + 0.012 * z;
     const u = mod(ph + t * sp, 1), y = cy - h / 2 + u * h;
     const x = cx + (hash(seed, i, 3) - 0.5) * w + 10 * Math.sin(TAU * (t * 0.05 + ph)) + 4 * Math.sin(TAU * (t * 0.11 + 2 * ph));
-    const a = smootherstep(0, 0.14, u) * (1 - smootherstep(0.84, 1, u)) * (0.3 + 0.5 * hash(seed, i, 4)) * (1 - 0.3 * z);
-    st.disc(x, y, 0.9 + 1.0 * z, col, { ...o, alpha: a * (o.alpha ?? 1), gain: 1.1, add: 1, feather: 0.5 + 0.9 * z });
+    const a = smootherstep(0, 0.14, u) * (1 - smootherstep(0.84, 1, u)) * (0.5 + 0.5 * hash(seed, i, 4)) * (1 - 0.25 * z);
+    // (a point that carries: 2 to 5 px across with its soft edge, a little over the lamp's own value, so it is seen
+    // at the frame's size and not only enlarged)
+    st.disc(x, y, 1.1 + 1.3 * z, col, { ...o, alpha: a * (o.alpha ?? 1), gain: 1.5, add: 1, feather: 0.6 + 1.0 * z });
   }
 }
 
@@ -1731,7 +1764,8 @@ export const pathThrough = (pts: V2[], per = 20) => Path.through(pts, false, per
  * the baked ones' brightness, on or off within a narrow step of `k` (few are ever caught between). By `k` 0.8 the bays
  * in the box are awake and about two woken units in three are on; the rest come on above that, all of them by 1.6, as
  * a flash peaks, and go off again as it settles (a `k` that jumps takes them all in the same few frames: the spread
- * shows in a `k` that ramps, and in the settling). Only in a dark air (color.ts's airNight), where a light shines
+ * shows in a `k` that ramps, and in the settling). A bay in the mist at a far tower's foot wakes by as much of its
+ * light as the mist leaves it (CylData's `a`). Only in a dark air (color.ts's airNight), where a light shines
  * through: by day and through the golden hour nothing wakes, and the light is the soft one drawWindowGlow lays on any
  * wall. False when no such art is behind the box or the air is sunlit.
  */
@@ -1757,12 +1791,12 @@ function wakeBays(st: Stage, R: Rig, x: number, y: number, w: number, h: number,
       const aw = smootherstep(th, th + 0.2, k);
       if (aw < 0.01) continue;
       const ins = clamp(b.w * 0.09, 1.5, 4), bw = Math.max(1, (b.w - 2 * ins) * sx), bh = Math.max(1, (b.h - 2 * ins) * sy);
-      st.rect(bx, by, bw, bh, col, { ...d, r: 2, feather: 1.5, add: 1, gain: (0.24 + 0.3 * k) * aw * night, lands: 1 });
+      st.rect(bx, by, bw, bh, col, { ...d, r: 2, feather: 1.5, add: 1, gain: (0.24 + 0.3 * k) * aw * night * (b.a ?? 1), lands: 1 });
     }
     const off = D.unlit ?? [], cool = D.tone?.cool ?? R.c.slot, warm = D.tone?.warm ?? R.c.led;
     for (let j = 0; j < off.length; j++) {
       if (hash(j, 37) > 0.72) continue; // (some units stay off: a tower at work is never all lit)
-      const u = off[j]!, ux = X(u.x + u.w / 2), uy = Y(u.y + u.h / 2), th = from(ux, uy, j, 41, 0.25), aw = smootherstep(th, th + 0.06, k) * night;
+      const u = off[j]!, ux = X(u.x + u.w / 2), uy = Y(u.y + u.h / 2), th = from(ux, uy, j, 41, 0.25), aw = smootherstep(th, th + 0.06, k) * night * (u.a ?? 1);
       if (aw < 0.02) continue;
       const c = u.warm || hash(j, 43) < 0.2 ? warm : cool, uw = u.w * sx, uh = u.h * sy;
       st.rect(ux, uy, uw + uh * 2, uh * 3, c, { ...d, r: uh * 1.5, feather: uh * 1.2, add: 1, gain: 0.16 * aw });
@@ -1779,7 +1813,8 @@ function wakeBays(st: Stage, R: Rig, x: number, y: number, w: number, h: number,
  * face of a tower that answers) takes less of it per px, so the wall's own lights still read through it; and where
  * the wall is an art that says where its bays are (a tower of racks, a rack wall: structures.ts's CylData), the light
  * wakes those bays instead (wakeBays): their own lights rise and more of their units come on, in place, and the
- * face between them takes nothing.
+ * face between them takes nothing (in a dark air; in a sunlit one the wall takes the soft light, and between the
+ * two, while a look darkens, each has its share).
  * `panes` lights windows of the wall's own grid instead, for a scene that knows that grid: [columns, rows] (or the
  * columns alone) of the grid the box covers; a seeded share of its windows come on as `k` rises, about one in four
  * at most, each a small lit pane with a halo its own size, fading in over a spread of `k`; one in four in the
@@ -1793,11 +1828,15 @@ export function drawWindowGlow(st: Stage, R: Rig, x: number, y: number, w: numbe
   void _k; void _c; void _s;
   const d: DrawOpts = d0, cols = Math.round(typeof panes === 'number' ? panes : panes?.[0] ?? 0);
   if (cols <= 0) {
-    if (wakeBays(st, R, x, y, w, h, k, col, d)) return;
+    // where bays wake, the soft light gives way to them as the air darkens, by the measure their own light rises with
+    // (airNight): all of it while the air is sunlit, none in the night, so while a look darkens (a rig mixed toward a
+    // night one) the one fades as the other comes and nothing goes out between two frames
+    const soft = wakeBays(st, R, x, y, w, h, k, col, d) ? 1 - airNight(st.look) : 1;
+    if (!(soft > 0)) return;
     // `ins`: on a wall the light eases in from the box's edge over that much more, so the box shows no edge of its own
     const m0 = Math.min(w, h) * 0.32, m = Math.min(m0, 34), ins = (m0 - m) * 1.3, big = clamp(200 / Math.max(w, h), 0.55, 1);
-    st.rect(x, y, w - 2 * ins, h - 2 * ins, col, { ...d, r: m * 0.25 + ins * 0.5, feather: m * 4.4 + 2 * ins, add: 1, gain: 0.1 * k * big, lands: 1 });
-    st.rect(x, y, w - 2 * ins, h - 2 * ins, col, { ...d, r: m * 0.25 + ins * 0.5, feather: m * 1.5 + 2 * ins, add: 1, gain: 0.2 * k * big, lands: 1 });
+    st.rect(x, y, w - 2 * ins, h - 2 * ins, col, { ...d, r: m * 0.25 + ins * 0.5, feather: m * 4.4 + 2 * ins, add: 1, gain: 0.1 * k * big * soft, lands: 1 });
+    st.rect(x, y, w - 2 * ins, h - 2 * ins, col, { ...d, r: m * 0.25 + ins * 0.5, feather: m * 1.5 + 2 * ins, add: 1, gain: 0.2 * k * big * soft, lands: 1 });
     return;
   }
   const px = w / cols, rows = Math.max(1, Math.round(typeof panes === 'object' ? panes[1] : h / (px * 0.62))), py = h / rows, pw = px * 0.36, ph = Math.max(2, Math.min(py * 0.34, pw * 0.6));

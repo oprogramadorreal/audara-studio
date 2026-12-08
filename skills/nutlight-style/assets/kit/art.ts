@@ -847,8 +847,20 @@ export function paintToast(c: CanvasRenderingContext2D, w: number, h: number, l:
   // bread in the look's own colours, so it sits in the room it is in, and warm under every look (its keys are the
   // look's warm ones: wood, lamp, the amber accent; never the ink or the shadow, which turn it grey at night). The
   // crust runs from the wood lifted toward amber to the wood at under half its value as it toasts; the crumb from pale
-  // (paper warmed by the lamp) to amber deepened by the wood, so `done` 0 to 1 spans from barely coloured to toasted
-  const done = o.done ?? 0.6, wood = l.hex.mat.wood, lamp = l.hex.mat.lamp, amber = l.hex.accents[1] ?? lamp, pale = mixs(l.hex.paper, lamp, 0.6);
+  // (paper warmed by the lamp) to amber deepened by the wood, so `done` 0 to 1 spans from barely coloured to toasted.
+  // A key is taken from the look only where it is warm there (more red than green than blue): an act's second accent
+  // can be a teal, a rose or a pale blue and a night act's wood a navy or a plum, and bread built from those is
+  // olive or slate. Then the amber is the lamp's colour deepened, and the wood that colour deepened again and
+  // darkened to a crust's brown: each deepened until its green is a set share of its red (the amber's 0.54, a crust
+  // brown's 0.28), so the bread has one hue under a pale yellow lamp and under an orange one (deepened by a fixed
+  // step, an orange lamp's bread is tangerine)
+  const warmIn = (col: Col) => { const [r, g, b] = lin(col); return r > g * 1.15 && g > b * 1.15; };
+  const deepened = (col: Col, gr: number, v: number) => {
+    const q = lin(col), m = Math.max(1e-3, q[0], q[1], q[2]), p = clamp(Math.log(gr) / Math.log(clamp(q[1] / m, 0.05, 0.98)), 1, 4);
+    return hex([(q[0] / m) ** p * m * v, (q[1] / m) ** p * m * v, (q[2] / m) ** p * m * v]);
+  };
+  const done = o.done ?? 0.6, lamp = l.hex.mat.lamp, a1 = l.hex.accents[1], pale = mixs(l.hex.paper, lamp, 0.6);
+  const amber = a1 && warmIn(a1) ? a1 : deepened(lamp, 0.54, 1), wood = warmIn(l.hex.mat.wood) ? l.hex.mat.wood : deepened(lamp, 0.28, 0.45);
   const wl = lin(wood), deep = hex([wl[0] * 0.45, wl[1] * 0.45, wl[2] * 0.45]);
   const crust = mixs(mixs(wood, amber, 0.35), deep, done * 0.6), crumb = mixs(mixs(pale, amber, 0.22), mixs(amber, wood, 0.5), done);
   const outer = smooth(toastOutline(w, h), true, 0.55);

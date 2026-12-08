@@ -2,11 +2,13 @@
 // depth from, as Canvas2D painters (bake them once). Every one paints in the references' value ladder: a form in three
 // mid values (a shadow plane, a face, a lit plane toward the light), near-black only in its recesses, pale steel trims
 // (pilasters, slab edges, rails), and its lights as the detail: cyan bars and amber LEDs, each inside a small halo.
-// With `far`, a structure's darks lift toward the air it stands in, its lights dim a little toward the air's blue and
-// thin to a few lit bays; with `mist` as well (the tower, the spire, the viaduct, the walls), its foot fades into the
-// rig's pale mist. `far` is the painter's own distance, for a thing drawn without the Stage's (a far tower on a page,
-// a skyline in one bake); a scene that also gives the sprite a `depth` gets both, as a far tower there should: the
-// painter thins the detail, the Stage's air (color.ts, "air") lifts the darks further and takes the lights' edge off.
+// With `far`, a structure's darks lift toward the air it stands in, its lights dim a little toward the far-tower blue
+// and thin (on a tower some cabinets of every tier go quiet and the rest lose a little: farDens, and fewer of its
+// lights are the bright ones: QUIET); with `mist` as well (the tower, the spire, the viaduct, the walls), its foot
+// fades into the rig's pale mist. `far` is the painter's own distance, for a thing drawn without the Stage's (a far
+// tower on a page, a skyline in one bake); a scene that also gives the sprite a `depth` gets both, as a far tower
+// there should: the painter thins the detail, the Stage's air (color.ts, "air") lifts the darks further and takes
+// the lights' edge off.
 //
 //   ARCHITECTURE (the references' hub, the city's far layers)
 //   paintCylinder(c, R, o)     a round tower in tiers: cabinets of rack units between steel pilasters, fans, ledges with
@@ -39,7 +41,7 @@
 //   paintHallRing(c, R, o)     a ring overhead seen from below, a strip of light round its inner lip, a smaller one
 //                              hung under it
 import { rr, type Pt } from './art';
-import { css, mixs } from './color';
+import { css, hex, lin, mixs } from './color';
 import type { Stage, DrawOpts } from './stage';
 import type { Rig } from './light';
 import { ell, lgrad, rgrad } from './props';
@@ -83,14 +85,35 @@ const farDens = (dens: number, far: number, u: number) => (far <= 0.05 ? dens : 
 function tonesOf(R: Rig, far = 0) {
   // (the shadow plane and the recesses fade less than the faces: a far form keeps its dark side)
   const k = R.c, D = (col: string, keep = 1) => farTone(R, col, far * keep), L = (col: string) => farTone(R, col, far, true);
-  const shade = mixs(k.struct, k.structDeep, 0.08), steel = mixs(mixs(k.struct, k.structLit, 0.55), k.paper, 0.36);
+  const toLit = faceLit(k.struct, k.structLit);
+  const shade = mixs(k.struct, k.structDeep, 0.08), steel = mixs(mixs(k.struct, toLit, 0.55), k.paper, 0.36);
   return {
-    shade: D(shade, 0.72), body: D(mixs(k.struct, k.structLit, 0.2)), lit: D(mixs(mixs(k.struct, k.structLit, 0.48), k.paper, 0.04)),
+    shade: D(shade, 0.72), body: D(mixs(k.struct, toLit, 0.2)), lit: D(mixs(mixs(k.struct, toLit, 0.48), k.paper, 0.04)),
     deep: D(mixs(k.structDeep, k.rackGroove, 0.5), 0.85), fan: D(mixs(k.fan, k.structDeep, 0.35), 0.85),
     steel: D(steel), steelSh: D(mixs(shade, steel, 0.38)), steelLit: D(mixs(mixs(steel, k.paper, 0.32), R.hex.key, 0.3)),
     moon: D(mixs(steel, mixs(k.moon, R.hex.key, 0.3), 0.74)),
-    cyan: L(k.slot), cyanDim: L(k.slotDim), amber: L(k.led), cyanOff: D(k.slotOff), amberOff: D(k.ledOff), mist: k.towerHaze,
+    cyan: L(k.slot), cyanDim: L(k.slotDim), amber: L(k.led), amberDim: L(deepLight(k.led)), cyanOff: D(k.slotOff), amberOff: D(k.ledOff), mist: k.towerHaze,
   };
+}
+/** The most a palette's structLit may stand above its struct, in lightness (CIE L*), and be taken whole (faceLit). */
+const FACE_STEP = 40;
+/** A colour's lightness, CIE L* (0 black … 100 white). */
+const lightness = (col: string) => { const q = lin(col), y = 0.2126 * q[0] + 0.7152 * q[1] + 0.0722 * q[2]; return y > 0.008856 ? 116 * Math.cbrt(y) - 16 : 903.3 * y; };
+/** The colour a structure's faces and trims turn toward in the light: the palette's structLit, held to FACE_STEP of
+ * lightness above its struct. In most palettes structLit is a lit face's tone, a step above the body (22 to 35 L*),
+ * and is taken as it is. Where it is the ivory of a lit edge over a near-black body (the archive hall: 74 L* above),
+ * a face going half way to it is a pale grey slab, the brightest large shape beside a character: there it is taken
+ * part of the way, so the body keeps the palette's dark tone and only its lit trims (steelLit, moon) go pale. */
+function faceLit(struct: string, structLit: string) {
+  const d = lightness(structLit) - lightness(struct);
+  return d > FACE_STEP ? mixs(struct, structLit, FACE_STEP / d) : structLit;
+}
+/** A light's dim tone where the rig has none of its own (the amber's): the light's colour at about half its light
+ * and deeper in hue (each channel's share of the strongest, raised to a power), as the rig's dim cyan is to its
+ * cyan. A dim amber so stays an amber, a deep orange one (mixed toward the unlit unit's brown it is a khaki). */
+function deepLight(col: string) {
+  const q = lin(col), m = Math.max(1e-3, q[0], q[1], q[2]), ch = (x: number) => (x / m) ** 1.8 * m * 0.5;
+  return hex([ch(q[0]), ch(q[1]), ch(q[2])]);
 }
 type Tones = ReturnType<typeof tonesOf>;
 
@@ -111,12 +134,26 @@ const steelAt = (T: Tones, v: number) => (v < 0.6 ? mixs(T.steelSh, T.steel, v /
 /** A lit mark: a rounded bar in its colour inside a halo about as wide as itself, painted (a baked light gets no
  * bloom: the halo is what makes it a light and not a paint mark). */
 function litMark(c: C2, x: number, y: number, w: number, h: number, col: string, a = 1, halo = 1) {
+  if (!(w > 0 && h > 0)) return; // (a mark with no size: nothing to paint, and a rounded box takes no negative radius)
   const r = Math.min(h, w) * 0.4, g = Math.min(h, w, 4) * halo;
   if (g > 0.4) {
     c.fillStyle = css(col, 0.1 * a); c.fill(rr(x - g, y - g, w + g * 2, h + g * 2, r + g));
     c.fillStyle = css(col, 0.22 * a); c.fill(rr(x - g * 0.4, y - g * 0.4, w + g * 0.8, h + g * 0.8, r + g * 0.4));
   }
   c.fillStyle = css(col, a); c.fill(rr(x, y, w, h, r));
+}
+/** How a tower's lights share the eye: QUIET.bright of its cabinets' bars and dots are the bright ones near
+ * (QUIET.brightFar of them at `far` 1), as lit as a light can be painted, inside their halo; the rest are quiet, the
+ * light's colour sunk QUIET.dim of the way to its dim tone (QUIET.dimFar more of it at `far` 1) inside a third of the
+ * halo. A face of racks at work so reads as a few lights and many small ones behind them, and a tower beside a
+ * character does not outshine it; with distance the bright ones thin, so a far tower is the quieter of two. */
+const QUIET = { bright: 0.3, brightFar: 0.12, dim: 0.62, dimFar: 0.2, thinBright: 0.5, thinDim: 0.3 } as const;
+/** One of a tower's lights (litMark), bright or quiet by its draw `u` (0..1). `thin`: the strokes of a drum of many
+ * narrow columns (a far skyline's thin tower), a px or two each with no halo: half of them are bright at any `far`
+ * (QUIET.thinBright) and the rest sink QUIET.thinDim of the way, or so small a light would not carry at all. */
+function quietMark(c: C2, T: Tones, u: number, far: number, x: number, y: number, w: number, h: number, col: string, a = 1, halo = 1, thin = false) {
+  if (u < (thin ? QUIET.thinBright : lerp(QUIET.bright, QUIET.brightFar, far))) litMark(c, x, y, w, h, col, a, halo);
+  else litMark(c, x, y, w, h, mixs(col, col === T.amber ? T.amberDim : T.cyanDim, thin ? QUIET.thinDim : Math.min(1, QUIET.dim + QUIET.dimFar * far)), a, halo * 0.34);
 }
 /** The band between two front half-rings of an ellipse (rx, ry), th apart: a round slab's fascia, a shadow under it. */
 function ringBand(cx: number, y: number, rx: number, ry: number, th: number) {
@@ -127,11 +164,17 @@ function ringBand(cx: number, y: number, rx: number, ry: number, th: number) {
 
 type Mark = [number, number, number, number, string];
 /** Adds a cabinet's lights to what its painter returns. `dyAt`: how far below where it was painted a light at x
- * shows (a drum's rows follow its ring). */
-function noteLights(data: CylData, T: Tones, marks: Mark[], dots: Mark[], dyAt: (x: number) => number = () => 0, off: Mark[] = []) {
+ * shows (a drum's rows follow its ring). `off`: its unlit units (the list is there, empty, for a painter whose every
+ * unit is lit). `la`: how much of their light the cabinet's lights were painted with (a foot in mist dims them): one
+ * the mist has all but put out is not listed, lit or unlit, so what a scene draws over the lights it is told of
+ * always lands on one that shows. A mark with no size (a cabinet too narrow for its strokes) is not listed either. */
+function noteLights(data: CylData, T: Tones, marks: Mark[], dots: Mark[], dyAt: (x: number) => number = () => 0, off?: Mark[], la = 1) {
   data.tone ??= { cool: T.cyan, warm: T.amber };
-  for (const [x, y, w, h, col] of [...marks, ...dots]) data.lights.push({ x, y: y + dyAt(x + w / 2), w, h, warm: col === T.amber });
-  if (off.length) { const u = (data.unlit ??= []); for (const [x, y, w, h, col] of off) u.push({ x, y: y + dyAt(x + w / 2), w, h, warm: col === T.amber }); }
+  if (off) data.unlit ??= [];
+  if (la < 0.3) return;
+  const a = la < 1 ? { a: la } : null;
+  for (const [x, y, w, h, col] of [...marks, ...dots]) if (w > 0 && h > 0) data.lights.push({ x, y: y + dyAt(x + w / 2), w, h, warm: col === T.amber, ...a });
+  if (off) for (const [x, y, w, h, col] of off) if (w > 0 && h > 0) data.unlit!.push({ x, y: y + dyAt(x + w / 2), w, h, warm: col === T.amber, ...a });
 }
 /** What one cabinet is painted from: its box; `w0`, its width before any foreshortening (it sizes the cabinet's parts,
  * so one turned away round a drum keeps its neighbours' proportions); `lod`, how much of it is drawn (0 strokes on a
@@ -151,9 +194,12 @@ function paintCabinet(c: C2, T: Tones, q: () => number, s: Cab): { marks: Mark[]
   // a light's colour: amber by `warm` for the small ones (dots, LEDs); a bar (a mark a fifth of the bay wide or
   // more) is cyan light, amber at most three times in ten (the references' racks: cyan bars, amber LEDs)
   const col = (len = 0) => (q() < (len > 0.19 ? Math.min(warm, 0.3) : warm) ? T.amber : T.cyan);
-  if (lod === 0) { // very small: a dark strip and its strokes
+  if (lod === 0) { // very small: a dark strip and its strokes, uneven in their rows, lengths and ends (never a ruled grid)
     c.fillStyle = css(T.deep, 0.5); c.fillRect(xa, yT, bw, cabH);
-    for (let y = yT + 2; y < yT + cabH - 3; y += 5 + q() * 2) if (q() < dens + 0.15) { const len = 0.4 + 0.35 * q(); marks.push([xa + bw * 0.15, y, bw * len, 2, col(len)]); }
+    for (let y = yT + 1.5 + q() * 2.5; y < yT + cabH - 3; y += 4.5 + q() * 3.5) if (q() < dens + 0.15) {
+      const len = 0.4 + 0.45 * q(), sh = q() < 0.3 ? 3 : 2;
+      marks.push([xa + bw * (q() < 0.7 ? 0.12 : 0.88 - len), y, bw * len, sh, col(len)]);
+    }
   } else {
     c.fillStyle = frame; c.fill(rr(xa, yT, bw, cabH, rad));
     c.fillStyle = css(T.steelLit, 0.1 + 0.22 * v); c.fillRect(xa + rad, yT, bw - 2 * rad, 1);
@@ -187,8 +233,11 @@ function paintCabinet(c: C2, T: Tones, q: () => number, s: Cab): { marks: Mark[]
       if (q() < (s.head ?? 0.4 + 0.55 * dens)) marks.push([px, hy, pw, hh, T.cyan]); else { c.fillStyle = T.cyanOff; c.fill(rr(px, hy, pw, hh, hh * 0.4)); }
       const top = hy + hh + (lod === 2 ? 3 : 2.2), room2 = yT + cabH - fr - top, up0 = lod === 2 ? clamp(bw0 * 0.235, 7, 13) : clamp(bw0 * 0.165, 4.2, 7);
       const nu = Math.max(0, Math.floor((room2 + 1) / up0)), up = nu > 0 ? room2 / nu : 0;
+      // (the units' margin inside the recess: a cabinet turned nearly edge-on round a drum, a few px wide, gives the
+      // margin up before its strokes run out of width: they keep 1.5 px, or all the recess has)
+      const mg = Math.min(Math.max(1, k * 1.5), Math.max(0, (iw - 1.5) / 2));
       for (let u = 0; u < nu; u++) {
-        const yU = top + u * up, x0 = xa + frx + Math.max(1, k * 1.5), w0 = iw - 2 * Math.max(1, k * 1.5), at = (fx: number) => x0 + w0 * fx;
+        const yU = top + u * up, x0 = xa + frx + mg, w0 = iw - 2 * mg, at = (fx: number) => x0 + w0 * fx;
         const on = q() < dens;
         if (lod === 1) { // a single stroke, or two short ones
           const sh2 = clamp(up * 0.4, 1.7, 3), sy = yU + (up - 1 - sh2) / 2, two = q() < 0.45, len = 0.32 + 0.5 * q(), lead = q() < 0.75 ? 0.06 : 0.94 - len;
@@ -225,7 +274,8 @@ function paintCabinet(c: C2, T: Tones, q: () => number, s: Cab): { marks: Mark[]
 // ------------------------------------------------------------------------------------------------------------
 export interface CylOpts {
   x: number; top: number; w: number; bottom: number;
-  /** 0 crisp … 1 the farthest: the darks lift toward the air, the lights stay, the detail thins */
+  /** 0 crisp … 1 the farthest: the darks lift toward the air, the lights dim a little toward the far-tower blue and
+   * thin (some cabinets of every tier go quiet, the rest lose a little), the detail thins */
   far?: number;
   /** the lit side: 'right' (default: the references' light from the upper right) or 'left' */
   lit?: 'left' | 'right';
@@ -250,13 +300,15 @@ export interface CylOpts {
 }
 /** Where a tower's bays are and where the lights in them are (art px, the painter's own coordinates; a light's box
  * ignores the slight slant its row has round a drum): a scene can light a bay, turn a fan live, or make a few of the
- * lights blink by drawing over them. `warm`: an amber light (else cyan). An art baked from a painter that returns
- * this is noted by the Stage as it is drawn (Stage.lit), so light that lands on it finds its bays. */
+ * lights blink by drawing over them. `warm`: an amber light (else cyan). `a`: how much of its light the mist at a far
+ * tower's foot leaves a bay and what is in it (`mist`; absent: all of it), for what a scene draws there to take too;
+ * a bay the mist has all but put out is not listed at all. An art baked from a painter that returns this is noted by
+ * the Stage as it is drawn (Stage.lit), so light that lands on it finds its bays. */
 export interface CylData {
-  bays: { x: number; y: number; w: number; h: number; kind: 'rack' | 'fan' }[]; lights: { x: number; y: number; w: number; h: number; warm: boolean }[];
+  bays: { x: number; y: number; w: number; h: number; kind: 'rack' | 'fan'; a?: number }[]; lights: { x: number; y: number; w: number; h: number; warm: boolean; a?: number }[];
   /** where the bars of the unlit units would be (nothing is painted there): what comes on when the tower wakes
    * (props.ts's drawWindowGlow lights some of them, in place) */
-  unlit?: { x: number; y: number; w: number; h: number; warm: boolean }[];
+  unlit?: { x: number; y: number; w: number; h: number; warm: boolean; a?: number }[];
   /** the colours the painter lit its lights with (cyan and amber as they are at its `far`), so a light a scene adds
    * is one of the tower's own */
   tone?: { cool: string; warm: string };
@@ -266,7 +318,8 @@ export interface CylData {
  * turning to the light in three values (a core shadow, the body, a broad lit zone), with columns of cabinets between
  * pale steel pilasters, all foreshortened round the curve and stepping along it. A cabinet is a frame a step lighter
  * than the drum round a near-black recess, with a cyan header bar and unit plates carrying bars, dots and blocks of
- * light; one column a tier carries fans, one pilaster a run of cyan slits. Each tier ends in a slab with a lit top
+ * light, a few of them bright and the rest a step under (QUIET); one column a tier carries fans, one pilaster a run
+ * of cyan slits, all bright. Each tier ends in a slab with a lit top
  * edge, a moonlit face on the light's side and a rail; the cap carries masts with tip lights. Far off the units thin
  * to single strokes and the bays stay as many.
  */
@@ -316,7 +369,9 @@ export function paintCylinder(c: C2, R: Rig, o: CylOpts): CylData {
     const xOf = (a: number) => cx + (w / 2) * Math.sin(a), bw0 = cols > 0 ? xOf(unit / 2) - xOf(-unit / 2) : 0;
     const lod = cols === 0 || bw0 < 10 ? 0 : far < 0.4 && bw0 >= 24 ? 2 : 1;
     const yA = y0 + f + clamp(w * 0.02, 3, 6), yB = last ? y1 - ry - Math.max(6, w * 0.03) : y1 - clamp(w * 0.02, 3, 6);
-    const gap = clamp(bw0 * 0.09, 2, 6), want = bw0 * (lod === 2 ? 1.2 : 1.3);
+    // (a drum of many narrow columns, under 10 px each, still has cabinets tall enough to draw: strips with their
+    // strokes, never a blank face)
+    const gap = clamp(bw0 * 0.09, 2, 6), want = lod === 2 ? bw0 * 1.2 : lod === 1 ? bw0 * 1.3 : Math.max(bw0 * 1.3, 10);
     const rows = cols > 0 ? Math.max(1, Math.round((yB - yA + gap) / (want + gap))) : 0, cabH = rows > 0 ? (yB - yA - (rows - 1) * gap) / rows : 0;
 
     c.save(); c.clip(body);
@@ -348,24 +403,40 @@ export function paintCylinder(c: C2, R: Rig, o: CylOpts): CylData {
     const slitP = cols >= 2 && lod === 2 ? 1 + Math.floor(rnd() * (cols - 1)) : -1;
     if (cabH >= 8) for (let j = 0; j < cols; j++) {
       const ac = -th + pil + unit / 2 + j * (unit + pil), xa = xOf(ac - unit / 2), xb = xOf(ac + unit / 2), bw = xb - xa, xc = (xa + xb) / 2;
-      if (bw < 2.5) continue;
-      const dy = ry * Math.cos(ac), sh = (ry * (Math.cos(ac + unit / 2) - Math.cos(ac - unit / 2))) / bw, v = vAt(xc);
+      const dy = ry * Math.cos(ac);
+      if (bw < 2.5) {
+        // (a column too narrow for a cabinet, under 2.5 px: on the farthest level of detail it is a run of short
+        // upright slits of light, as a far tower's window columns are, down to a column a px wide; nearer, where the
+        // columns beside it are cabinets, it is the drum's bare edge)
+        if (lod === 0 && bw >= 1) for (let r = 0; r < rows; r++) {
+          const q = mulberry32(seed * 7919 + i * 613 + j * 97 + r * 13 + 5), yT = yA + r * (cabH + gap) + dy, la = 1 - clamp(1.6 * mistAt(yT + cabH / 2));
+          const dn = farDens(dens, far, mulberry32(seed * 7919 + i * 613 + j * 97 + r * 13 + 11)()), slits: Mark[] = [], sw = Math.max(1, bw * 0.7);
+          for (let y = yT + q() * 3; y < yT + cabH - 4; y += 6 + q() * 5) if (q() < dn * 0.8) slits.push([xc - sw / 2, y, sw, 3 + q() * 2.5, q() < warm ? T.amber : T.cyan]);
+          noteLights(data, T, slits, [], undefined, undefined, la);
+          if (slits.length) lights.push(() => { const lv = mulberry32(seed * 7919 + i * 613 + j * 97 + r * 13 + 17); for (const [mx, my, mw, mh, col] of slits) quietMark(c, T, lv(), far, mx, my, mw, mh, col, la, 0, true); });
+        }
+        continue;
+      }
+      const sh = (ry * (Math.cos(ac + unit / 2) - Math.cos(ac - unit / 2))) / bw, v = vAt(xc);
       const shear = () => c.transform(1, sh, 0, 1, 0, -sh * xc);
       const frame = mixs(wall(xc), steelAt(T, v), lod === 2 ? 0.16 : 0.12), plate = mixs(T.deep, wall(xc), 0.4);
       for (let r = 0; r < rows; r++) {
         const q = mulberry32(seed * 7919 + i * 613 + j * 97 + r * 13 + 5), yT = yA + r * (cabH + gap) + dy, la = 1 - clamp(1.6 * mistAt(yT + cabH / 2));
         const isFan = j === mech && (r + mechPh) % 2 === 0 && bw >= 9 && cabH >= bw0 * 0.8;
-        data.bays.push({ x: xa, y: yT, w: bw, h: cabH, kind: isFan ? 'fan' : 'rack' });
+        // (a bay the mist has all but put out is not listed, as its lights are not: noteLights)
+        if (la >= 0.3) data.bays.push({ x: xa, y: yT, w: bw, h: cabH, kind: isFan ? 'fan' : 'rack', ...(la < 1 ? { a: la } : null) });
         c.save(); shear();
         // (far off the lights thin and gather: farDens, by a draw of the cabinet's own)
         const dn = farDens(dens, far, mulberry32(seed * 7919 + i * 613 + j * 97 + r * 13 + 11)());
         const { marks, dots, off } = paintCabinet(c, T, q, { x: xa, y: yT, w: bw, h: cabH, w0: bw0, lod, fan: isFan, frame, plate, v, dens: dn, warm, head: (0.4 + 0.55 * dens) * (dens > 0 ? dn / dens : 1) });
         c.restore();
-        noteLights(data, T, marks, dots, (x) => sh * (x - xc), off);
+        noteLights(data, T, marks, dots, (x) => sh * (x - xc), off, la);
         if (marks.length || dots.length) lights.push(() => {
           c.save(); shear();
-          for (const [mx, my, mw, mh, col] of marks) litMark(c, mx, my, mw, mh, col, la, lod === 0 ? 0 : 1);
-          for (const [mx, my, mw, mh, col] of dots) litMark(c, mx, my, mw, mh, col, la, 0.8);
+          // (most of a cabinet's lights are quiet ones and a share of them the bright ones: quietMark)
+          const lv = mulberry32(seed * 7919 + i * 613 + j * 97 + r * 13 + 17);
+          for (const [mx, my, mw, mh, col] of marks) quietMark(c, T, lv(), far, mx, my, mw, mh, col, la, lod === 0 ? 0 : 1, lod === 0);
+          for (const [mx, my, mw, mh, col] of dots) quietMark(c, T, lv(), far, mx, my, mw, mh, col, la, 0.8);
           c.restore();
         });
       }
@@ -605,6 +676,8 @@ export function paintArches(c: C2, R: Rig, o: ArchesOpts) {
   const hole = (i: number, dx = 0) => {
     const xa = o.x0 + i * span + pier / 2 + dx, xb = o.x0 + (i + 1) * span - pier / 2 + dx, w = xb - xa, top = yAt((xa + xb) / 2 - dx) + deck + 6;
     const ar = slim ? Math.min(w * 0.3, (o.base - top) * 0.6) : w * 0.5, p = new Path2D();
+    // (a slim arcade no taller than its deck has no room for an opening: it has none, and stands as a solid band)
+    if (slim && o.base - top < 2) return p;
     p.moveTo(xa, o.base + 2); p.lineTo(xa, top + ar); p.ellipse((xa + xb) / 2, top + ar, w / 2, ar, 0, Math.PI, TAU); p.lineTo(xb, o.base + 2); p.closePath();
     return p;
   };
@@ -938,8 +1011,10 @@ export function paintSlabEdge(c: C2, R: Rig, x0: number, x1: number, y: number, 
 export function paintCrate(c: C2, R: Rig, w: number, h: number, o: { d?: number; col?: string } = {}) {
   const k = R.c, d = o.d ?? w * 0.3, col = o.col ?? k.wood, dark = mixs(col, k.woodDark, 0.6), lit = mixs(col, k.beamLit, 0.5);
   const dx = d * 0.6, dy = d * 0.45, sideLit = R.L[0] > 0.2, lw = Math.max(1, w * 0.012);
-  // the contact shadow, leaning away from the light
-  c.fillStyle = css(k.rackGroove, 0.34); c.fill(ell(w * 0.55 + dx * 0.3 - (sideLit ? w * 0.07 : -w * 0.03), 1, w * 0.62, Math.max(3, h * 0.05)));
+  // the contact shadow, leaning away from the light (under a light from the right it stops 6 px left of the front
+  // corner, the room a default bake leaves there: the crate's origin is that corner, and nothing else is left of it)
+  const sx1 = w * 1.17 + dx * 0.3 - (sideLit ? w * 0.07 : -w * 0.03), sx0 = Math.max(-6, sx1 - w * 1.24);
+  c.fillStyle = css(k.rackGroove, 0.34); c.fill(ell((sx0 + sx1) / 2, 1, (sx1 - sx0) / 2, Math.max(3, h * 0.05)));
   // the front: soft light across the boards, lighter toward the light
   c.fillStyle = sideLit ? lgrad(c, 0, 0, w, 0, [[0, mixs(col, dark, 0.4)], [0.5, mixs(col, dark, 0.18)], [1, col]]) : lgrad(c, 0, 0, w, 0, [[0, mixs(col, lit, 0.35)], [0.6, col], [1, mixs(col, dark, 0.25)]]); c.fillRect(0, -h, w, h);
   c.fillStyle = lgrad(c, 0, -h * 0.22, 0, 0, [[0, css(k.woodDark, 0)], [1, css(k.woodDark, 0.3)]]); c.fillRect(0, -h * 0.22, w, h * 0.22);
@@ -972,13 +1047,14 @@ export function paintCrate(c: C2, R: Rig, w: number, h: number, o: { d?: number;
  * roller ends along its side, legs with a lit edge and feet. The belt's moving dashes: conveyorDashes (live). */
 export function paintConveyor(c: C2, R: Rig, w: number, o: { h?: number } = {}) {
   const k = R.c, h = o.h ?? 120, frame = k.metal, dark = mixs(k.metal, k.rackGroove, 0.6), lit = k.metalLit, right = R.L[0] > 0;
-  // the legs (a lit edge toward the light, the belt's shadow at their top), their feet, the brace between them
+  // the legs (a lit edge toward the light, the belt's shadow at their top), their feet, the brace between them (on a
+  // belt under 190 px the end legs' feet and the shadows under them stop at the belt's ends)
   for (const x of [w * 0.08, w * 0.5, w * 0.92]) {
-    c.fillStyle = css(k.rackGroove, 0.3); c.fill(ell(x, h - 1, 15, 2.5));
+    c.fillStyle = css(k.rackGroove, 0.3); c.fill(ell(x, h - 1, Math.min(15, x, w - x), 2.5));
     c.fillStyle = lgrad(c, x - 6, 0, x + 6, 0, right ? [[0, mixs(dark, k.rackGroove, 0.4)], [0.6, dark], [1, mixs(dark, frame, 0.6)]] : [[0, mixs(dark, frame, 0.6)], [0.4, dark], [1, mixs(dark, k.rackGroove, 0.4)]]); c.fillRect(x - 6, 22, 12, h - 22);
     c.fillStyle = css(lit, 0.4); c.fillRect(right ? x + 4.5 : x - 6, 26, 1.5, h - 26);
     c.fillStyle = lgrad(c, 0, 26, 0, 46, [[0, css(k.rackGroove, 0.6)], [1, css(k.rackGroove, 0)]]); c.fillRect(x - 6, 26, 12, 20);
-    c.fillStyle = mixs(dark, frame, 0.4); c.fill(rr(x - 10, h - 5, 20, 5, 1.5));
+    c.fillStyle = mixs(dark, frame, 0.4); c.fill(rr(Math.max(0, x - 10), h - 5, Math.min(w, x + 10) - Math.max(0, x - 10), 5, 1.5));
   }
   c.fillStyle = dark; c.fillRect(w * 0.08, h * 0.7, w * 0.84, 8);
   c.fillStyle = css(lit, 0.35); c.fillRect(w * 0.08, h * 0.7, w * 0.84, 1.5);
@@ -1169,8 +1245,8 @@ export function paintRackWall(c: C2, R: Rig, o: RackWallOpts): CylData {
   if (cabH >= 8) for (let j = 0; j < cols; j++) for (let r = 0; r < rows; r++) {
     const q = mulberry32(seed * 7919 + j * 97 + r * 13 + 5), xa = o.x + pil + j * (bw + pil), yT = yA + r * (cabH + gap), v = vAt(xa + bw / 2), face = turned(T, v);
     const fan = lod > 0 && q() < fans && cabH >= bw * 0.8;
-    const { marks, dots } = paintCabinet(c, T, q, { x: xa, y: yT, w: bw, h: cabH, w0: bw, lod, fan, frame: mixs(face, steelAt(T, v), lod === 2 ? 0.16 : 0.12), plate: mixs(T.deep, face, 0.4), v, dens, warm });
-    data.bays.push({ x: xa, y: yT, w: bw, h: cabH, kind: fan ? 'fan' : 'rack' }); noteLights(data, T, marks, dots);
+    const { marks, dots, off } = paintCabinet(c, T, q, { x: xa, y: yT, w: bw, h: cabH, w0: bw, lod, fan, frame: mixs(face, steelAt(T, v), lod === 2 ? 0.16 : 0.12), plate: mixs(T.deep, face, 0.4), v, dens, warm });
+    data.bays.push({ x: xa, y: yT, w: bw, h: cabH, kind: fan ? 'fan' : 'rack' }); noteLights(data, T, marks, dots, undefined, off);
     lights.push(() => { for (const [mx, my, mw, mh, col] of marks) litMark(c, mx, my, mw, mh, col, 1, lod === 0 ? 0 : 1); for (const [mx, my, mw, mh, col] of dots) litMark(c, mx, my, mw, mh, col, 1, 0.8); });
   }
   // the slab over it (steel, a lit edge, its shadow on the wall) and the plinth (darker toward the floor)
@@ -1202,8 +1278,8 @@ export function paintRack(c: C2, R: Rig, w: number, h: number, o: { d?: number; 
   c.fillStyle = lgrad(c, 0, 0, w, 0, sideLit ? [[0, mixs(front, T.shade, 0.5)], [1, front]] : [[0, mixs(front, T.lit, 0.3)], [1, mixs(front, T.shade, 0.3)]]); c.fillRect(0, -h, w, h);
   for (let r = 0; r < rows; r++) {
     const q = mulberry32((o.seed ?? 5) * 7919 + r * 13 + 5), yT = top0 + r * (cabH + gap);
-    const { marks, dots } = paintCabinet(c, T, q, { x: m, y: yT, w: bw, h: cabH, w0: bw, lod, fan: false, frame: mixs(front, steelAt(T, vF), 0.2), plate: mixs(T.deep, front, 0.4), v: vF, dens: o.density ?? 0.6, warm: o.warm ?? 0.25 });
-    data.bays.push({ x: m, y: yT, w: bw, h: cabH, kind: 'rack' }); noteLights(data, T, marks, dots);
+    const { marks, dots, off } = paintCabinet(c, T, q, { x: m, y: yT, w: bw, h: cabH, w0: bw, lod, fan: false, frame: mixs(front, steelAt(T, vF), 0.2), plate: mixs(T.deep, front, 0.4), v: vF, dens: o.density ?? 0.6, warm: o.warm ?? 0.25 });
+    data.bays.push({ x: m, y: yT, w: bw, h: cabH, kind: 'rack' }); noteLights(data, T, marks, dots, undefined, off);
     lights.push(() => { for (const [mx, my, mw, mh, col] of marks) litMark(c, mx, my, mw, mh, col, 1, lod === 0 ? 0 : 1); for (const [mx, my, mw, mh, col] of dots) litMark(c, mx, my, mw, mh, col, 1, 0.8); });
   }
   c.fillStyle = lgrad(c, 0, -h * 0.14, 0, 0, [[0, css(T.deep, 0)], [1, css(T.deep, 0.45)]]); c.fillRect(0, -h * 0.14, w, h * 0.14);
@@ -1241,8 +1317,8 @@ export function paintHangModule(c: C2, R: Rig, w: number, h: number, o: { d?: nu
   // the front, its unit lights (one cabinet across it), the under edge lit by its own glow
   c.fillStyle = lgrad(c, 0, -h, 0, 0, [[0, mixs(front, T.lit, 0.25)], [1, mixs(front, T.shade, 0.4)]]); c.fillRect(0, -h, w, h);
   { const q = mulberry32((o.seed ?? 3) * 7919 + 5), bw = w - 2 * m, cabH = h - 2 * m, lod = bw < 10 ? 0 : far < 0.4 && bw >= 24 ? 2 : 1;
-    const { marks, dots } = paintCabinet(c, T, q, { x: m, y: -h + m, w: bw, h: cabH, w0: Math.min(bw, cabH * 1.6), lod, fan: false, frame: mixs(front, steelAt(T, 0.5), 0.22), plate: mixs(T.deep, front, 0.4), v: 0.5, dens: o.density ?? 0.75, warm: o.warm ?? 0.25 });
-    data.bays.push({ x: m, y: -h + m, w: bw, h: cabH, kind: 'rack' }); noteLights(data, T, marks, dots);
+    const { marks, dots, off } = paintCabinet(c, T, q, { x: m, y: -h + m, w: bw, h: cabH, w0: Math.min(bw, cabH * 1.6), lod, fan: false, frame: mixs(front, steelAt(T, 0.5), 0.22), plate: mixs(T.deep, front, 0.4), v: 0.5, dens: o.density ?? 0.75, warm: o.warm ?? 0.25 });
+    data.bays.push({ x: m, y: -h + m, w: bw, h: cabH, kind: 'rack' }); noteLights(data, T, marks, dots, undefined, off);
     lights.push(() => { for (const [mx, my, mw, mh, col] of marks) litMark(c, mx, my, mw, mh, col, 1, lod === 0 ? 0 : 1); for (const [mx, my, mw, mh, col] of dots) litMark(c, mx, my, mw, mh, col, 1, 0.8); }); }
   // its base plate, lit (the light it throws down starts here), and that light climbing the front a little
   if (o.glow ?? true) { const bp = clamp(h * 0.05, 2.2, 5); c.fillStyle = lgrad(c, 0, -h * 0.26, 0, 0, [[0, css(glow, 0)], [1, css(glow, 0.26)]]); c.fillRect(0, -h * 0.26, w, h * 0.26); lights.push(() => { litMark(c, 0, -bp, w, bp, mixs(glow, R.c.paper, 0.3), 1, 1.4); c.fillStyle = css(glow, 0.75); c.beginPath(); c.moveTo(w, -bp); c.lineTo(w + dx, -bp - dy); c.lineTo(w + dx, -dy); c.lineTo(w, 0); c.closePath(); c.fill(); }); }

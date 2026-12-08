@@ -46,7 +46,9 @@ export default class Desk extends Scene {
 - Distance: a draw's `depth` above 1 puts it in the rig's air (`hazeAt(look, depth)` is the share it takes; `haze`
   sets it by hand). In a dark air what is far sinks into the night and its lights stay lights, dimmer and bluer with
   each plane behind (`AIR_KEEPS`, `airKeeps(depth)` in `color.ts`), so a far tower is a dark shape with lit windows
-  and never a pale slab that competes with the action. A pale thing that gives off no light (paper, a plate, a far
+  and never a pale slab that competes with the action. In a sunlit air (by day, the golden hour) nothing shines
+  through the haze, so depth alone hazes a thing by `HAZE_FAR_SUN` at most (0.78, against `HAZE_FAR` 0.92 at night):
+  a far tower keeps a lit side and its rows of windows. A pale thing that gives off no light (paper, a plate, a far
   character) says `matte: true` on its sprite, or `st.withMatte(() => …)` round several, and fades as a surface; the
   squirrels draw matte. Added light (`glow`, `beam`, `rect` with `add`) takes `lands` (0..1): how much of it lies on
   what is behind it instead of hanging in the air in front (a wash on a far wall: `lands: 1`).
@@ -84,26 +86,34 @@ export default class Desk extends Scene {
 - `sq.draw(st, x, y, pose, { scale, face: 1 | -1, view: 'side' | 'back' | 'front', depth, tint, rimColor,
   silhouette, hold, holdRot, holdScale, holdAnchor, light, sources })`: (x, y) is the ground point under the hip, or the seat.
   `view: 'front'` is the whole body toward us (reference 01); a pose's `turn` turns the head (0 to 0.46 profile,
-  0.54 to 1.5 three-quarter, as reference 02; 2 full front).
+  0.54 to 1.5 three-quarter, as reference 02; 2 full front). Turned three-quarter, the eyes meet the viewer unless
+  the expression looks aside (`lookX` from about 0.24).
 - `POSE`: `stand sit sitType point tap cheer shrug lookUp hold startled`; `walk(phase)`, `walkTo(…)`,
-  `hop(p, t, t0)`, `typing(p, t, k)`.
+  `hop(p, t, t0)`, `typing(p, t, k)`. Each pose has its own line (a lean, a stretch or a squash, the head, the ears,
+  the tail). A standing pose's feet stay on the ground: its `lift`, `lean` and `sy` move the body over them; a
+  `stepN` / `stepF` lifts a foot, and `dy` carries the whole figure.
 - `walkTo(t, t0, t1, x0, x1, scale)` → `{ x, face, k, pose }`: draw the character at its `x` in its `pose` (exactly
   `POSE.stand` at both ends, so the pose before and after it is `POSE.stand` too). A foot stays where it landed while
   the body passes over it (the pose's `plantN` / `plantF`), the walk gets going, keeps a pace and slows into its last
   step. What follows the walker (a camera, a thing it carries) follows the returned `x` or `k`, not an ease of its
   own. A walk takes at most four steps a second: given less time it takes longer steps and becomes a run (leaning in,
-  off the ground between steps), so the time given is also the choice of gait.
-- `hop` starts its crouch about a quarter second before `t0` and is home about half a second after landing: leave it
-  that room on either side of the beat.
+  riding higher, the tail laid back, off the ground between steps), so the time given is also the choice of gait. On
+  arrival the body carries on a little over its stopped feet and settles back: `x` passes `x1` by up to 12 units ×
+  scale in the last 0.4 s and is `x1` from `t1`, so a thing that stops at the mark uses `x1`.
+- `hop` starts its crouch about 0.3 s before `t0` and is home about 0.6 s after landing: leave it that room on
+  either side of the beat. The top of the jump is at half its `dur`, at `height`.
 - `alive(p, t, seed)`: breathing, blinks (about 0.28 s, lids that close and open), the tail's sway with its plume a
   beat behind its root, ear twitches and, where the pose doesn't direct the eyes (no `lookX` or `lookY` in its
-  expression), a glance now and then (`glance(t, seed)`). The feet stay planted under it. Always: nothing on screen is
-  frozen.
+  expression), a glance now and then (`glance(t, seed)`). The feet stay planted under it, so it is the last thing done
+  to a pose (`aimed`, then `hop`, then `alive`). Always: nothing on screen is frozen.
 - The tail flexes: a pose's `tailBend` (rad) turns the plume further than the root along a soft arc. `alive`,
   `walk`, `hop` and `poseKeys` set it (the tail trails a step, a jump and a change of pose, and settles after
   them); add to it for a gust or a flick. 0 gives the tail that turns only about its root, as before 0.20.0.
 - `withPose(p, {...})`, `mixPose(a, b, k)`, `poseKeys(t, [[t, pose], …], blend)`: a pose change starts and ends at
-  rest; `headTurn()` passes the head through its 62° in-between; a paw moves into and out of a reach along the way,
+  rest; `headTurn()` passes the head through its 62° in-between, one drawing a frame (the change of drawing is a cut
+  that falls between two frames, never a fade: `poseKeys` places it from `f.t`, or from a scene's own clock `f.lt`
+  with `{ start: f.start }`; `mixPose` and `headTurn` take the frame's own progress as their last argument, and
+  `heldTurn` does it for a turn of your own); a paw moves into and out of a reach along the way,
   the arm turning and bending as an arm does. Two targets can flip an arm mid-blend, since a blend has to cut its
   angles somewhere: one inside the body (behind and below the shoulder, in profile or from behind) and one over the
   head on the far side (from the front). Neither is a place a paw goes. In `poseKeys` a change arrives part by part
@@ -117,7 +127,8 @@ export default class Desk extends Scene {
   k.blinkAlso })`).
 - `express(p, name, k)`, `exprKeys(t, [[t, name], …])`, `EXPR`: `neutral smile delighted surprised worried focused
   skeptical thinking sad determined`. Most moments need 0.4-0.8 of one, held, changing on a beat of the story.
-  `aimed(p, k)` narrows the eyes a little on top of the expression a pose has (strike's `aim`).
+  `aimed(p, k)` narrows the eyes a little on top of the expression a pose has and draws the body back over feet that
+  stay where they stand (strike's `aim`): call it before `hop` and `alive`.
 - Cause and effect: `sq.reach(x, y, wx, wy, o, 'N' | 'F', pose)` puts a paw on a target or says by how much it
   misses (too far, or too close to the shoulder); `sq.standFor(wx, wy, groundY, o, pose)` places the character so the paw arrives; `sq.pointAt(…)` aims an
   arm at something out of reach; `sq.joints(…)` gives the head, eye, nose, paws, tail top; `hold` carries a prop.
@@ -156,8 +167,10 @@ Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live d
 - Structures: `paintCylinder` (a tower of racks: cabinets, fans, a terrace with masts on a `flat` cap, so leave
   room above `top`), `paintRackWall`, `paintRack`, `paintHangModule` (a module hung on rods) and `paintHallRing`
   (a hall of machines); the three rack painters and `paintCylinder` return `CylData` (where their bays and lights
-  are), which `drawWindowGlow` reads from the baked art. `far` on a tower tones it for its distance (`farTone`: faces
-  toward `towerFar`, lights dimmer and never out); `mist` lays the air at a far thing's foot. `paintBalcony`,
+  are, each with `a` where mist dims it), which `drawWindowGlow` reads from the baked art. `far` on a tower tones it
+  for its distance (`farTone`: faces toward `towerFar`, lights dimmer and never out). A few of a tower's lights are
+  the bright ones and the rest sit a step under them, fewer bright ones with `far`, so a tower beside the action does
+  not outshine it; `mist` lays the air at a far thing's foot. `paintBalcony`,
   `paintArches` (`style`), `paintArchWall` (`slots`), `paintSpire`, `hazeOf`;
   `paintInterior` (a lit cut-open room) and `paintSlabEdge`; machines: `paintCrate`, `paintConveyor` +
   `conveyorDashes`, `paintPress` + `paintPressRam`, `paintMoldShelf`, `paintGear`.
@@ -186,7 +199,7 @@ Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live d
   that leads; what answers it takes the even ease), `springRest(t)` (a spring let go at rest), `drift1(x, seed)` (a
   wander of about -1..1 that never stalls), `softLimit(x, m)` (a limit without a corner).
 - `strike(t, t0)`, one contact's clock: `aim` (taking aim before it: `aimed(pose, aim)` narrows
-  the squirrel's eyes), `press` (the paw in, resting, lifting slowly), `sink` (how far what was touched is pressed
+  the squirrel's eyes and draws it back), `press` (the paw in, resting, lifting slowly), `sink` (how far what was touched is pressed
   in: move a key or a button by it times its depth, so it goes down under the paw and comes back up just behind it),
   `light` (none before t0, full from t0, half gone every 0.3 s: a Source's `k`) and `glow` (the afterglow of what was
   touched); the contact lands on the first output frame at or after t0 (the approach ending, the paw resting and the

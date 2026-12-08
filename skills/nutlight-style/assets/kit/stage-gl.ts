@@ -210,7 +210,8 @@ void main() {
   c = mix(c, vCol.rgb, vFx.w);
   if (vLitC.a > 0.0) c = lit(c, a, vLit, vLitC, vLitR, gx, gy, bias);
   if (vMitC.a > 0.0) c = lit(c, a, vMit, vMitC, vMitR, gx, gy, bias);
-  // (the haze, and with it how much of it a light at this depth keeps off: HAZE_PACK below)
+  // (the haze, and with it the share of it a light at this depth keeps off, and in its sign whether the art is
+  // matte: hazePack above)
   float hv = abs(vFx.x), kq = floor(hv * 0.5), hz = max(0.0, hv - 2.0 * kq - 0.25);
   if (hz > 0.0) {
     // the air between the eye and a far thing (color.ts's airOf, lightIn, hazeMix: the same numbers): the air's top

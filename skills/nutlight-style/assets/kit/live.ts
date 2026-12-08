@@ -96,10 +96,11 @@ export class StarField {
       if (m <= 0.01) continue;
       const tw = 1 + tk * s.tw * Math.sin(TAU * s.f * t + s.ph), a = a0 * m, g = s.b * tw * g0;
       if (s.sp) {
-        // a sparkle: a small hot point with four short rays (a dozen px across, as the references' are), a little air
-        st.glow(s.x, s.y, s.r * 2.6, s.c, { depth: d, gain: 0.2 * g, alpha: a });
-        st.sparkle(s.x, s.y, s.r * 2.3, s.c, { depth: d, gain: 0.85 * g, alpha: a });
-        st.disc(s.x, s.y, 0.5 + s.r * 0.3, s.c, { depth: d, gain: 1.2 * g, alpha: a, add: 0.6 });
+        // a sparkle: a small hot point with four rays (a dozen to twenty px across: the few that lead the eye in a
+        // sky of points), a little air
+        st.glow(s.x, s.y, s.r * 4, s.c, { depth: d, gain: 0.22 * g, alpha: a });
+        st.sparkle(s.x, s.y, s.r * 3.5, s.c, { depth: d, gain: 1.05 * g, alpha: a });
+        st.disc(s.x, s.y, 0.6 + s.r * 0.36, s.c, { depth: d, gain: 1.3 * g, alpha: a, add: 0.6 });
       } else {
         // a point: the bigger ones only a little bigger, brighter instead; air round the biggest tenth only
         if (s.r > big) st.glow(s.x, s.y, s.r * 3.6, s.c, { depth: d, gain: 0.14 * g, alpha: a });
@@ -230,7 +231,8 @@ function bakeSender(name: string, l: Look) {
 // Light: the sun, a cable with a pulse, the crystal's inner light, the lens
 // ------------------------------------------------------------------------------------------------------------
 /**
- * The sun: a flat disc with a crisp edge, in warm layered glows that leave its limb to be seen (a low sun: put it
+ * The sun: a flat disc with a crisp edge, in a tight corona of its own colour (what makes it the light's source and
+ * not a yellow dot) and warm layered glows that leave its limb to be seen (a low sun: put it
  * behind the far ridge, which cuts it). Under a low or a setting light the disc is a pale yellow of its own colour,
  * just under the bloom, and the sky beside it brightens; by full day, or with `gain` 2 or more (a high or a space
  * sun), it is the white-hot ball. The haze of its depth doesn't grey the disc (pass `haze` for a sun seen through
@@ -245,6 +247,7 @@ export function drawSun(st: Stage, x: number, y: number, r: number, o: DrawOpts 
   st.glow(x, y, r * 16, c, { ...o, gain: 0.11 * g, k: 3 });
   st.glow(x, y, r * 6, halo, { ...o, gain: (0.26 + 0.08 * warm) * g, k: 3.5 });
   st.glow(x, y, r * 3.4, halo, { ...o, gain: (0.3 + 0.12 * hot + 0.16 * warm) * g, k: 2.4 });
+  st.glow(x, y, r * 1.9, core, { ...o, gain: 0.5 * g, k: 2 });
   st.disc(x, y, r, core, { ...o, haze: o.haze ?? 0, gain: (0.98 + 1.1 * hot) * Math.max(1, g * 0.8) });
 }
 // The moon's seas, in radii from its centre (x, y, rx, ry, turn): two masses, upper left and lower right, joined by

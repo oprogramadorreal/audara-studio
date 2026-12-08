@@ -52,7 +52,7 @@ import { css, lin, mixs, type Col, type RGB } from './color';
 import { SOURCE, type Stage, type DrawOpts, type Clip, type Source } from './stage';
 import { charLight, CHAR_LIGHT } from './light';
 import { FUR, GEAR, type FurPalette } from './palette';
-import { clamp, hash, lerp, smootherstep, TAU } from '../engine/util';
+import { clamp, frameTime, hash, lerp, smootherstep, TAU } from '../engine/util';
 import { drift1, lead, softLimit, springRest } from './motion';
 
 // ------------------------------------------------------------------------------------------------------------
@@ -156,12 +156,21 @@ export function express(p: SqPose, e: ExprKey | Partial<Expr>, k = 1): SqPose {
   return { ...p, expr: mixExpr(p.expr, to, clamp(k)) };
 }
 /** A pose taking aim by k (0..1: motion.ts's strike().aim): the eyes narrow a little (the upper lids down, the lower up, one a
- * touch more), on top of whatever expression it has, so the look it already has stays. */
+ * touch more), on top of whatever expression it has, so the look it already has stays; and the body draws back and up
+ * from what it aims at, over feet that stay where they stand, the head kept on the target: the wind-up of the
+ * press. As the aim lets go (the paw on its way in) the body goes in with it, where only the arm moved. */
 export function aimed(p: SqPose, k: number): SqPose {
   if (!(k > 0)) return p;
   const e = p.expr ?? {};
-  return { ...p, expr: { ...e, lidU: (e.lidU ?? 0) + 0.12 * k, lidL: (e.lidL ?? 0) + 0.2 * k, asym: (e.asym ?? 0) + 0.2 * k } };
+  return {
+    ...p, lean: p.lean - AIM_BACK * k, head: p.head + 0.7 * AIM_BACK * k, sy: p.sy * (1 + 0.02 * k),
+    plantN: p.plantN ?? (p.stepN ? null : heelOff(p, true)), plantF: p.plantF ?? (p.stepF ? null : heelOff(p, false)),
+    expr: { ...e, lidU: (e.lidU ?? 0) + 0.12 * k, lidL: (e.lidL ?? 0) + 0.2 * k, asym: (e.asym ?? 0) + 0.2 * k },
+  };
 }
+/** how far a pose taking aim leans back from its target (rad): the shoulders 25 u back, which is seen as a wind-up;
+ * at 0.08 it was a hesitation */
+const AIM_BACK = 0.125;
 /** the mouth's share of the face: it answers after the eyes */
 const MOUTH_E: ReadonlySet<keyof Expr> = new Set(['smile', 'flat', 'wavy', 'open', 'round', 'cheek']);
 /** Between two expressions, the face's parts each on their own clock (0 → a, 1 → b): the gaze (kG), the eyes with the
@@ -244,10 +253,13 @@ export interface SqPose {
   /** a foot held where it stands while the body moves over it (absent or null: the leg hangs from its thigh's angle,
    * as above): where its heel is, in rig units from where it rests in POSE.stand ([0, 0] is the standing foot; + x
    * forward, + y down, so a lifted foot is − y). From the side the leg turns to that point and its haunch gives along
-   * its length (the knee nobody sees: 0.66 to 1.14 of its length; past that the foot follows the leg), and the thigh's
-   * angle and the step are not read; from the front the step still is. walk(), walkTo() and hop() set it. */
+   * its length (the knee nobody sees: 0.6 to 1.6 of its length; past that the foot follows the leg), and the thigh's
+   * angle and the step are not read; from the front the step still is. walk(), walkTo() and hop() set it, and aimed()
+   * and alive() plant a foot that has none where the pose's own leg puts it: a change to dx, dy, lift, lean or a step
+   * made after them leaves that foot where it was (the leg gives toward it), so aimed() comes after the pose is made
+   * and before hop(), and alive() is the last thing done to a pose. */
   plantN?: Pt | null; plantF?: Pt | null;
-  tail: number;          // tail sway (+ toward the back)
+  tail: number;          // tail sway (rad; + toward the head, − back)
   tailCurl: number;      // 1 normal; >1 curls tighter (a happy squirrel), <1 relaxes
   /** the tail's flex (rad; absent: 0): its plume turned this much further than its root, the way `tail` swings it, along
    * a soft arc, so the tail trails a move and settles after it instead of turning as a board. alive(), walk(), hop() and
@@ -280,7 +292,13 @@ export const BASE_POSE: SqPose = {
   thighN: 0.15, thighF: 0.05, footN: 0, footF: 0, stepN: 0, stepF: 0, tail: 0, tailCurl: 1, reachK: 1, dx: 0, dy: 0,
 };
 const P = (o: Partial<SqPose>): SqPose => ({ ...BASE_POSE, ...o, armN: { ...BASE_POSE.armN, ...(o.armN ?? {}) }, armF: { ...BASE_POSE.armF, ...(o.armF ?? {}) } });
-/** Named poses. Sitting ones put the seat point at (x, y). Each reads from the front too (view: 'front'). They carry no
+/** Named poses. Sitting ones put the seat point at (x, y). Each reads from the front too (view: 'front'). Each has its
+ * own line through the whole body (the lean, the body's stretch or squash, the hips' height, the head, the ears, the
+ * tail's swing and bend), so no two share a torso: a pose is told by its silhouette before its paws. A standing one's
+ * `lift` goes with its lean: the lift that keeps the body's base on the ground, within 1 u (a body that leans back
+ * rocks on its rump, so its seat rides higher: cheer, lookUp, startled), and its legs take up the rest, since a
+ * standing foot stands on the ground (standOn). Chosen for the feet instead, as the legs were then as long as they
+ * are, those three sat 3 to 8 u in the floor. The tail keeps clear of the head (back, where the head tips back). They carry no
  * expression (the face is the scene's call: express(POSE.cheer, 'delighted'), express(POSE.startled, 'surprised'),
  * express(POSE.shrug, 'skeptical' or 'worried')). */
 export const POSE = {
@@ -288,32 +306,34 @@ export const POSE = {
   /** sitting upright (on a chair, a ledge, the floor) */
   sit: P({ lift: 0, thighN: 1.35, thighF: 1.25, footN: 0.1, footF: 0.1, armN: { sh: 0.55, el: 0.8 }, armF: { sh: 0.45, el: 0.9 } }),
   /** at the keyboard: hunched in (the shoulders forward, the head dropped toward the screen), both paws forward (give reachN / reachF from sq.reach(); typing() moves them) */
-  sitType: P({ lift: 0, lean: 0.3, head: 0.14, thighN: 1.35, thighF: 1.25, footN: 0.1, footF: 0.1, armN: { sh: 1.15, el: 0.45 }, armF: { sh: 1.05, el: 0.55 }, reachK: 1.2 }),
+  sitType: P({ lift: 0, lean: 0.34, head: 0.04, ears: 0.2, thighN: 1.35, thighF: 1.25, footN: 0.1, footF: 0.1, armN: { sh: 0.62, el: 0.62 }, armF: { sh: 0.52, el: 0.72 }, tail: -0.1, tailBend: 0.08, reachK: 1.2 }),
   /** pointing up and forward (reference 03's squirrel at the warning panel): ONE BENT CURVE, the upper arm forward and a little
    * up from under the cheek, the forearm rising, the paw at eye level a paw's width ahead of the snout (never across
    * the muzzle); the far arm tucked at the chest at its resting length (only two feet touch the floor). In a scene,
    * aim it with sq.pointAt(), which keeps the paw there. From the front: the arm out to the side and up. */
-  point: P({ lean: 0.05, head: -0.16, armN: { sh: 1.7, el: 0.8, rot: 1.25, ab: 0.5 }, armF: { sh: 0.7, el: 1.5 }, pointN: 1, tail: 0.05, ears: 0.4, reachK: 1.75, reachKF: 1 }),
+  point: P({ lean: 0.14, sy: 1.03, lift: 17, head: -0.2, armN: { sh: 1.7, el: 0.8, rot: 1.25, ab: 0.5 }, armF: { sh: 0.7, el: 1.5 }, pointN: 1, tail: -0.12, tailBend: -0.14, ears: 0.5, reachK: 1.75, reachKF: 1 }),
   /** a tap forward at chest height */
-  tap: P({ lean: 0.08, armN: { sh: 1.5, el: 0.1, rot: 0.6, ab: 0.4 }, armF: { sh: 0.7, el: 1.5 }, pointN: 1, reachK: 1.3, reachKF: 1 }),
+  tap: P({ lean: 0.15, sy: 0.985, lift: 17, head: 0.06, armN: { sh: 1.5, el: 0.1, rot: 0.6, ab: 0.4 }, armF: { sh: 0.7, el: 1.5 }, pointN: 1, tail: -0.07, tailBend: -0.06, ears: 0.25, reachK: 1.3, reachKF: 1 }),
   /** joy: both paws up in front (the near one at the chin, the far one at the chest: both read), mouth open, ears
    * up, tail curled tight (add hop() for a jump); from the front, both paws up and out */
-  cheer: P({ lean: -0.08, head: -0.16, armN: { sh: 1.55, el: 1.12, rot: 0.55, ab: 0.45 }, armF: { sh: 1.14, el: 0.94, rot: 0.55, ab: 0.45 }, mouth: 1, ears: 0.7, tailCurl: 1.1, eye: 1.05, reachK: 1.25 }),
+  cheer: P({ lean: -0.12, sy: 1.06, lift: 20.5, head: -0.2, armN: { sh: 1.55, el: 1.12, rot: 0.55, ab: 0.45 }, armF: { sh: 1.14, el: 0.94, rot: 0.55, ab: 0.45 }, mouth: 1, ears: 0.8, tail: -0.06, tailBend: 0.02, tailCurl: 1.12, eye: 1.05, reachK: 1.25 }),
   /** forearms out, palms up, head tilted toward us, ears drooped */
-  shrug: P({ lean: -0.02, head: 0.14, turn: 1, armN: { sh: 0.5, el: 1.55, rot: 1.25, ab: 0.3 }, armF: { sh: 0.4, el: 1.65, rot: 1.25, ab: 0.3 }, ears: -0.8, tail: -0.05 }),
+  shrug: P({ lean: -0.04, sy: 0.96, lift: 17, head: 0.16, turn: 1, armN: { sh: 0.5, el: 1.55, rot: 1.25, ab: 0.3 }, armF: { sh: 0.4, el: 1.65, rot: 1.25, ab: 0.3 }, ears: -0.8, tail: -0.1, tailBend: -0.14, tailCurl: 0.94 }),
   /** looking up (the question, the stars) */
-  lookUp: P({ lean: -0.1, head: -0.45, armN: { sh: 0.4, el: 0.95 }, armF: { sh: 0.35, el: 0.95 }, ears: 0.2 }),
+  lookUp: P({ lean: -0.15, sy: 1.03, lift: 21.5, head: -0.5, armN: { sh: 0.4, el: 0.95 }, armF: { sh: 0.35, el: 0.95 }, ears: -0.15, tail: -0.16, tailBend: -0.1 }),
   /** holding something in both paws at the chest (pass the thing as draw's `hold`) */
-  hold: P({ lean: 0.04, armN: { sh: 1.05, el: 1.0 }, armF: { sh: 0.95, el: 1.1 } }),
-  /** ears up, eyes wide, paws up: something went wrong */
-  startled: P({ lean: -0.12, head: -0.08, ears: 1, eye: 1.18, mouth: 0.7, armN: { sh: 1.3, el: 1.35, rot: 0.15 }, armF: { sh: 1.2, el: 1.45, rot: 0.15 }, tail: -0.12, tailCurl: 0.9, dy: -6 }),
+  hold: P({ lean: 0.06, lift: 16.5, head: 0.08, armN: { sh: 1.05, el: 1.0 }, armF: { sh: 0.95, el: 1.1 }, tail: -0.03 }),
+  /** drawn back and low, the ears pinned, eyes wide, paws up: something went wrong */
+  startled: P({ lean: -0.2, sy: 0.94, lift: 22, head: -0.06, ears: -0.9, eye: 1.18, mouth: 0.7, armN: { sh: 1.3, el: 1.35, rot: 0.15 }, armF: { sh: 1.2, el: 1.45, rot: 0.15 }, tail: 0.05, tailBend: -0.16, tailCurl: 0.85 }),
 } as const;
 export type PoseKey = keyof typeof POSE;
 
 // ---- a planted foot (the pose's plantN / plantF): the leg that reaches it ------------------------------------------
-/** how far a planted leg's haunch gives along its length (the knee nobody sees): exactly what its plant asks from 0.705
- * to 1.125, which is all a walk's steps ask of it, and softly from there toward these limits */
-const LEG_GIVE = [0.66, 1.14] as const;
+/** how far a planted leg's haunch gives along its length (the knee nobody sees): exactly what its plant asks from 0.68
+ * to 1.48, which is all a walk's and a run's steps ask of it (a run folds its leg as the heel comes up behind, and
+ * its body rides high over the foot that pushes it off: the haunch stays down on that foot and the body is seen to
+ * lift off it, which is the leg at work), and softly from there toward these limits */
+const LEG_GIVE = [0.6, 1.6] as const;
 /** a heel from its hip, for a leg at angle a (the lean less 0.6 of the thigh) whose haunch is k of its length */
 const heelFrom = (a: number, k = 1): Pt => { const c = Math.cos(a), s = Math.sin(a), y = SK.heel[1] * k; return [SK.heel[0] * c - y * s, SK.heel[0] * s + y * c]; };
 /** where a standing squirrel's heel is from its origin (`slim`: the body's width, which the hips' x takes) */
@@ -326,14 +346,26 @@ const legTo = (near: boolean, slim: number, plant: Pt, hip: Pt): [number, number
   const r = restHeel(near, slim), hx = r[0] + plant[0] - hip[0], hy = r[1] + plant[1] - hip[1];
   // (a leg asked for more than its give comes up to the limit without a jolt, and its foot leaves the plant by the rest)
   const need = Math.sqrt(Math.max(0, hx * hx + hy * hy - SK.heel[0] * SK.heel[0])) / SK.heel[1];
-  const k = need >= 1 ? 1 + softLimit(need - 1, LEG_GIVE[1] - 1, 0.89) : 1 - softLimit(1 - need, 1 - LEG_GIVE[0], 0.868);
+  const k = need >= 1 ? 1 + softLimit(need - 1, LEG_GIVE[1] - 1, 0.8) : 1 - softLimit(1 - need, 1 - LEG_GIVE[0], 0.8);
   return [Math.atan2(hy, hx) - Math.atan2(SK.heel[1] * k, SK.heel[0]), k];
 };
+/** how near the ground (u, above or under it) a standing leg's own heel is put on it; from twice that it is left where
+ * the leg's angle has it */
+const STAND_ON = 10;
+/**
+ * A standing foot stands on the ground: where a leg that hangs from its thigh's angle would leave its heel `d` u
+ * under the ground (above it: −), the height it is given instead. A pose leans, stretches, sinks or rides a little
+ * higher than POSE.stand by its body, and its legs take that up, as a planted leg's haunch does (LEG_GIVE): without
+ * this each such pose had to choose between feet in the air or in the floor and a body sunk into it. Not for a
+ * sitting pose (by its `lift`: none under 6 u, all from 12), whose feet hang where its legs put them, nor for a leg
+ * swung well off the ground; the ground is where the pose's dy has it, so a jump made with dy takes the feet along.
+ */
+const standOn = (d: number, lift: number) => lerp(d, d * smootherstep(STAND_ON, 2 * STAND_ON, Math.abs(d)), smootherstep(6, 12, lift));
 /** where pose p's own leg leaves its heel, as a plant (from the standing heel): a foot planted there has not moved */
 const heelOff = (p: SqPose, near: boolean): Pt => {
   const h = near ? SK.hipN : SK.hipF, x = h[0] * BODY_W, y = h[1] * p.sy, c = Math.cos(p.lean), s = Math.sin(p.lean);
   const r = heelFrom(p.lean - 0.6 * (near ? p.thighN : p.thighF)), r0 = restHeel(near, BODY_W);
-  return [p.dx + x * c - y * s + r[0] - r0[0], p.dy - p.lift + x * s + y * c + r[1] - (near ? p.stepN : p.stepF) - r0[1]];
+  return [p.dx + x * c - y * s + r[0] - r0[0], p.dy + standOn(-p.lift + x * s + y * c + r[1] - r0[1], p.lift) - (near ? p.stepN : p.stepF)];
 };
 const lerpU = (a: number | undefined, b: number | undefined, k: number) => (a === undefined && b === undefined ? undefined : lerp(a ?? (b as number), b ?? (a as number), k));
 const idleOf = (a: ArmAngles) => (a.rot === undefined ? 1 : a.idle ?? 0);
@@ -361,12 +393,34 @@ const mixReach = (a: Pt | null | undefined, b: Pt | null | undefined, wa: number
   const w = lerp(a ? wa ?? 1 : 0, b ? wb ?? 1 : 0, k);
   if (!(a && b)) return [(a ?? b)!, w >= 1 ? undefined : w];
   if (straight) return [[lerp(a[0], b[0], k), lerp(a[1], b[1], k)], w >= 1 ? undefined : w];
-  const dx = b[0] - a[0], dy = b[1] - a[1], bow = 0.1 * Math.sin(Math.PI * clamp(k)), up = (Math.abs(dx) > 0.2 * Math.abs(dy) ? dx : dy) > 0 ? 1 : -1;
+  // (up for a move mostly across, forward for one mostly up or down; where those are opposite sides the bow passes
+  // through none between them, so a target that moves across that line doesn't swing the paw to the other side at once)
+  const dx = b[0] - a[0], dy = b[1] - a[1], bow = 0.1 * Math.sin(Math.PI * clamp(k));
+  const up = lerp(Math.sign(dy), Math.sign(dx), smootherstep(0.1, 0.3, Math.abs(dx) / (Math.abs(dy) + 1e-9)));
   return [[lerp(a[0], b[0], k) + up * dy * bow, lerp(a[1], b[1], k) - up * dx * bow], w >= 1 ? undefined : w];
 };
 /** The swap band of `turn`: the profile up to its low end, the three-quarter from its high end, the 62° head between
  * (headsAt). No scene holds a value inside it. */
 export const TURN_BAND = [0.46, 0.54] as const;
+/** The turns where the head's drawing changes: the profile gives way to the 62° head, that to the three-quarter, the
+ * three-quarter to the full front; and, the body toward us, the face toward us to the three-quarter (the second). */
+const HEAD_CUTS = [0.47, 0.5, 0.53, 1.5] as const;
+/**
+ * A turn kept on ONE drawing of the head for a whole output frame: `turn` as it is at a moment, `atFrame` as it is at
+ * that moment's frame's own time (frameTime(t), from the engine's util: the same for every motion-blur sample of a
+ * frame; t the video's time, a scene's `f.t`: on a scene's own clock that moment is frameTime(f.t) - f.start, not
+ * frameTime(f.lt), which is another moment when the scene starts between two frames). Where the two lie either side
+ * of a change of drawing, the turn stops just short of it, on the frame's side:
+ * the samples of a frame then all draw the head the frame's own time shows, and the change falls between two frames
+ * at any frame rate, instead of inside one, where the blur showed both heads at once. poseKeys() does it by itself;
+ * mixPose() and headTurn() take the frame's own progress as their last argument; a turn made any other way goes through
+ * this: withPose(p, { turn: heldTurn(myTurn(t), myTurn(frameTime(t))) }).
+ */
+export function heldTurn(turn: number, atFrame: number): number {
+  let lo = -Infinity, hi = Infinity;
+  for (const c of HEAD_CUTS) { if (atFrame >= c) lo = c; else { hi = c; break; } }
+  return Math.max(lo, Math.min(hi - 1e-6, turn));
+}
 /** a smooth curve through points whose x and y both rise or both fall: it passes each point, never turns back between
  * two of them, and has no corner (a cubic per span, the slope at a point the harmonic mean of its two sides') */
 function through(xs: readonly number[], ys: readonly number[], x: number): number {
@@ -390,9 +444,15 @@ function through(xs: readonly number[], ys: readonly number[], x: number): numbe
  * (k 0 → from, 1 → to), so a held turn never changes. dwell 0.85 (the default) suits a ~0.25 s smootherstep ramp:
  * about three frames of the 62° head. A scene that ramps `turn` itself goes through it:
  *   turn: headTurn(smootherstep(t0, t0 + 0.25, t))          (0 → 1; a glance back: headTurn(pulse) on the way out too)
- * mixPose() and poseKeys() already do (poseKeys sets the dwell from its blend time).
+ * mixPose() and poseKeys() already do (poseKeys sets the dwell from its blend time). `kFrame`: the same progress at
+ * the frame's own time (the ramp at frameTime(t)); with it the head's drawing changes between two frames, never inside
+ * one (heldTurn):
+ *   turn: headTurn(smootherstep(t0, t0 + 0.25, t), 1, 0, 0.85, smootherstep(t0, t0 + 0.25, frameTime(t)))
  */
-export function headTurn(k: number, to = 1, from = 0, dwell = 0.85): number { return turnBy(k, to, from, dwell, false); }
+export function headTurn(k: number, to = 1, from = 0, dwell = 0.85, kFrame?: number): number {
+  const v = turnBy(k, to, from, dwell, false);
+  return kFrame === undefined ? v : heldTurn(v, turnBy(kFrame, to, from, dwell, false));
+}
 /** headTurn(), or with `straight` the turn as the kit made it at first: three straight spans (to the band, across it,
  * on from it), with a corner at each end of the band */
 function turnBy(k: number, to: number, from: number, dwell: number, straight: boolean): number {
@@ -407,8 +467,15 @@ function turnBy(k: number, to: number, from: number, dwell: number, straight: bo
   return lerp(e0, e1, (u - k0) / (k1 - k0));
 }
 /** Between two poses (k 0 → a, 1 → b). Ease k yourself (smootherstep) so a change of pose starts and ends at rest. The
- * head's turn goes through headTurn() (`turnDwell` its dwell), so a change that turns the head shows the 62° head. */
-export function mixPose(a: SqPose, b: SqPose, k: number, turnDwell = 0.6): SqPose { return mixBy(a, b, k, turnDwell, false); }
+ * head's turn goes through headTurn() (`turnDwell` its dwell), so a change that turns the head shows the 62° head.
+ * `kFrame`: the same progress at the frame's own time (your ease at frameTime(t)): with it a change that turns the head
+ * changes its drawing between two frames, never inside one (heldTurn). */
+export function mixPose(a: SqPose, b: SqPose, k: number, turnDwell = 0.6, kFrame?: number): SqPose {
+  const m = mixBy(a, b, k, turnDwell, false);
+  if (kFrame === undefined || a.turn === b.turn) return m;
+  const turn = heldTurn(m.turn, turnBy(kFrame, b.turn, a.turn, turnDwell, false));
+  return turn === m.turn ? m : { ...m, turn };
+}
 /** mixPose(), or with `plain` the blend as the kit made it at first (poseKeys' `plain`): a paw between two reach
  * targets on a straight line, the head's turn in straight spans */
 function mixBy(a: SqPose, b: SqPose, k: number, turnDwell: number, plain: boolean): SqPose {
@@ -463,8 +530,6 @@ const weighty = (x: number, w: number, big: number, over: number) => (x <= 0 ? 0
 /** the spring a loose part follows through on: from rest, past its mark once, and exactly home 2 s on (what is left of
  * the swing by then is far too small to see, and a held pose is then the key's own) */
 const follow = (x: number, freq: number, damping: number) => (x >= 2 ? 1 : 1 + (springRest(x, freq, damping) - 1) * (1 - smootherstep(1.5, 2, x)));
-/** where smootherstep reaches y (0 … 1) */
-const unEase = (y: number) => { let lo = 0, hi = 1; for (let i = 0; i < 22; i++) { const m = (lo + hi) / 2; if (smootherstep(0, 1, m) < y) lo = m; else hi = m; } return (lo + hi) / 2; };
 /**
  * Pose keys over time: [[t, pose], …] → the pose at t, each change eased over `blend` s and arriving on the key's time.
  * A key's pose holds on its time: the next change starts after it (its leads and blends shortened when the next key is
@@ -478,8 +543,21 @@ const unEase = (y: number) => { let lo = 0, hi = 1; for (let i = 0; i < 22; i++)
  * another pose within a second of such a blink passes on: see SqPose);
  * eyes that open wide lower their lids a hair first. `{ plain: true }` moves every part together on one smootherstep,
  * as the kit did at first (a paw between two reaches on a straight line, the turn in straight spans).
+ * `t` and the keys' times are the video's (a scene's `f.t`), which is the clock the output's frames lie on: a turn's
+ * change of drawing is placed between two of them. Keys on a scene's own clock (`f.lt`) say where that clock starts:
+ * poseKeys(f.lt, keys, blend, { start: f.start }). Without it a scene that starts between two frames (a cut on a
+ * beat, a word's time) had a turn's two drawings in one frame's blur, for the frames of each change.
  */
-export function poseKeys(t: number, ks: [number, SqPose][], blend = 0.45, o: { plain?: boolean } = {}): SqPose {
+export function poseKeys(t: number, ks: [number, SqPose][], blend = 0.45, o: { plain?: boolean; start?: number } = {}): SqPose {
+  // the head's drawing changes between two frames, never inside one: the turn is kept on the drawing the frame's own
+  // time shows (heldTurn), for every motion-blur sample of that frame
+  const p = keysAt(t, ks, blend, o), s = o.start ?? 0, tf = frameTime(t + s) - s;
+  if (tf === t) return p;
+  const turn = heldTurn(p.turn, keysAt(tf, ks, blend, o).turn);
+  return turn === p.turn ? p : { ...p, turn };
+}
+/** poseKeys() at t, the head's turn as the keys give it at that very moment */
+function keysAt(t: number, ks: [number, SqPose][], blend: number, o: { plain?: boolean }): SqPose {
   if (!ks.length) return BASE_POSE;
   let p = ks[0]![1];
   if (o.plain) {
@@ -509,23 +587,40 @@ export function poseKeys(t: number, ks: [number, SqPose][], blend = 0.45, o: { p
     // a blink on the way: shut as the head crosses its swap band, or a moment after the gaze has left. When it is shut
     // follows from the keys alone (the pose before is the key before's by the time this change begins), so the pose
     // can say a blink is coming before the change has begun
-    let held = i - 1, shut = NaN;
+    let held = i - 1, shut = NaN, len: number = BLINK;
+    const dwell = clamp(0.32 / b, 0.2, 0.85);
     while (held > 0 && ks[held - 1]![1] === ks[held]![1]) held--;
     if (ti - ks[held]![0] >= 0.5) {
       const q = ks[i - 1]![1], [lo, hi] = TURN_BAND, cross = (q.turn <= lo && pi.turn >= hi) || (q.turn >= hi && pi.turn <= lo);
       const far = Math.abs((pi.expr?.lookX ?? 0) - (q.expr?.lookX ?? 0)) + Math.abs((pi.expr?.lookY ?? 0) - (q.expr?.lookY ?? 0)) >= 0.5;
+      // a turn's blink is shut as the head's drawing first changes (the profile gives way to the 62° head, or the
+      // three-quarter to it), so the lids close on the old face, the change passes under them, and they open over the
+      // in-between head: the face the turn arrives on is met with open eyes (shut at the middle of the swap, that
+      // face came with its lids half down for five frames: a smug look nobody asked for). On a quick turn it is a
+      // brisk blink
+      let cut = NaN;
+      if (cross) {
+        len = clamp(0.8 * bh, 0.17, BLINK);
+        const c = pi.turn > q.turn ? HEAD_CUTS[0] : HEAD_CUTS[2], up = pi.turn > q.turn;
+        let u0 = 0, u1 = 1;
+        for (let j = 0; j < 20; j++) { const u = (u0 + u1) / 2; if ((headTurn(smootherstep(0, 1, u), pi.turn, q.turn, dwell) >= c) === up) u1 = u; else u0 = u; }
+        cut = th - bh + bh * u1;
+      }
       // (never shut sooner than a blink that starts with the change can be: the lids don't move before it does)
-      shut = Math.max(from + LID_SHUT * BLINK, cross ? th - bh + bh * unEase((0.5 - q.turn) / (pi.turn - q.turn)) : far ? tg - bg + 0.1 + LID_SHUT * BLINK : NaN);
+      shut = Math.max(from + LID_SHUT * len, cross ? cut : far ? tg - bg + 0.1 + LID_SHUT * BLINK : NaN);
       if (shut - last < (cross ? BLINK_APART : BLINK_GAP)) shut = NaN; else if (shut === shut) last = shut;
     }
     // (the nearest two: with one, a blink of the schedule beside the other came back as the nearest changed)
     if (shut === shut && Math.abs(shut - t) < 1) { const d = shut - t; if (!(Math.abs(mark) < Math.abs(d))) { mark2 = mark; mark = d; } else if (!(Math.abs(mark2) < Math.abs(d))) mark2 = d; }
     if (ahead) continue;
     if (t <= from) { ahead = true; continue; }
-    const a = p, dwell = clamp(0.32 / b, 0.2, 0.85);
+    const a = p;
     const kB = ss(tb - bb, tb, t), kH = ss(th - bh, th, t);
-    // (every part has arrived and settled: the key's own pose, and only the tail and the ears still follow through)
-    let m = pi;
+    const gX = a.expr?.lookX !== undefined || pi.expr?.lookX !== undefined, gY = a.expr?.lookY !== undefined || pi.expr?.lookY !== undefined;
+    // (every part has arrived and settled: the key's own pose, and only the tail and the ears still follow through. A
+    // gaze either end directs stays directed, at the key's own or 0, as it is all through the change: left out, alive()
+    // would start its glance on that frame, part-way through a glance and its blink)
+    let m: SqPose = (gX && pi.expr?.lookX === undefined) || (gY && pi.expr?.lookY === undefined) ? { ...pi, expr: { ...pi.expr, ...(gX ? { lookX: pi.expr?.lookX ?? 0 } : {}), ...(gY ? { lookY: pi.expr?.lookY ?? 0 } : {}) } } : pi;
     if (t < ti + 0.45) {
       const kA = ss(ti - b, ti, t), kG = ss(tg - bg, tg, t), kM = ss(ti - (2 / 3) * b, ti, t), uH = bh > 1e-6 ? (t - (th - bh)) / bh : t >= th ? 1 : 0;
       const big = smootherstep(1 / 3, 1, Math.max(Math.abs(pi.lean - a.lean) / 0.15, Math.abs(pi.lift - a.lift) / 10));
@@ -537,11 +632,14 @@ export function poseKeys(t: number, ks: [number, SqPose][], blend = 0.45, o: { p
       m.lean = lerp(a.lean, pi.lean, wB);
       m.head = lerp(a.head, pi.head, wH);
       m.turn = headTurn(kH, pi.turn, a.turn, dwell);
-      // an arm that makes a gesture: fast out and slow in, the upper arm ahead of the forearm, once past its mark
+      // an arm that makes a gesture: fast out and slow in, the upper arm ahead of the forearm, once past its mark.
+      // An arm let down a long way makes none: it is let go, slow to leave and soft to arrive, all through its window
+      // (fast out, a raised arm was down in six frames, a snap, and the rest of the change stood still)
       const gesture = (x: ArmAngles, y: ArmAngles, te: number, bw: number): [ArmAngles, number] => {
         if (bw <= 1e-6) return t >= te ? [y, 1] : [x, 0];
         const e = Math.min(0.05 * lk, 0.25 * bw), past = ACT.arm * smootherstep(te - 0.2 * bw, te + 0.05, t) * (1 - smootherstep(te + 0.05, te + 0.3, t));
-        const kS = lead((t - (te - bw)) / (bw - e)), kE = lead((t - (te - bw) - e) / (bw - e));
+        const down = smootherstep(0.3, 1, x.sh - y.sh), ease = (u: number) => { const c = clamp(u); return down > 0 ? lerp(lead(u), c * c * (3 - 2 * c), down) : lead(u); };
+        const kS = ease((t - (te - bw)) / (bw - e)), kE = ease((t - (te - bw) - e) / (bw - e));
         return [{ ...lerpArm(x, y, kS), sh: lerp(x.sh, y.sh, kS + 0.4 * past), el: lerp(x.el, y.el, kE + past) }, kE];
       };
       if (!a.reachN && !pi.reachN) { let kE: number; [m.armN, kE] = gesture(a.armN, pi.armN, ti, b); m.pointN = lerp(a.pointN, pi.pointN, kE); m.reachK = lerp(a.reachK, pi.reachK, kE); }
@@ -551,12 +649,11 @@ export function poseKeys(t: number, ks: [number, SqPose][], blend = 0.45, o: { p
       const wide = Math.max(smootherstep(0.06, 0.12, pi.eye - a.eye), smootherstep(0.25, 0.5, (pi.expr?.wide ?? 0) - (a.expr?.wide ?? 0)));
       const kE = wide > 0 ? lerp(kH, lead(uH), wide) : kH;
       const e: Partial<Expr> = { ...(mixExprBy(a.expr, pi.expr, kG, kE, kM) ?? {}) };
-      const gX = a.expr?.lookX !== undefined || pi.expr?.lookX !== undefined, gY = a.expr?.lookY !== undefined || pi.expr?.lookY !== undefined;
       if (gX) e.lookX = lerp(a.expr?.lookX ?? 0, pi.expr?.lookX ?? 0, kG);
       if (gY) e.lookY = lerp(a.expr?.lookY ?? 0, pi.expr?.lookY ?? 0, kG);
       if (Object.keys(e).length) m.expr = e; else delete m.expr;
       m.eye = lerp(a.eye, pi.eye, kE) * (1 - 0.15 * wide * bump(uH / 0.3));
-      if (shut === shut) m.eye *= 1 - blinkDepth(m.expr) * lid((t - shut) / BLINK + LID_SHUT);
+      if (shut === shut) m.eye *= 1 - blinkDepth(m.expr) * lid((t - shut) / len + LID_SHUT);
     }
     // follow-through: a damped spring let go from rest half-way through the body's move, less where the body already is
     const sB = follow(t - (tb - bb / 2) - ACT.lag, 1.7, 0.55) - kB, sH = follow(t - (th - bh / 2) - ACT.lag, 2.1, 0.55) - kH;
@@ -599,7 +696,9 @@ const BLINK_APART = 0.5, BLINK_GAP = 2 * BLINK_APART + BLINK;
 /** the blink schedule's lids at t (0 open … 1 shut); `own`, `also`: when a blink of the pose's own is shut (none: NaN) */
 function blinkLids(t: number, seed: number, len: number, own = NaN, also = NaN): number {
   let tb = -1.3 + 2.0 * hash(seed, 1), i = 0;
-  while (tb < t - 0.6 && i < 400) { tb += 2.6 + 2.6 * hash(seed, i, 2); i++; }
+  // (a blink stays the one read until its double, shut 0.72 of a length after it, has opened again)
+  const keep = Math.max(0.6, 0.08 + 1.22 * len);
+  while (tb < t - keep && i < 400) { tb += 2.6 + 2.6 * hash(seed, i, 2); i++; }
   // (a blink is shut 0.08 s after its time on the schedule, whatever its length)
   const near = (tc: number) => (Math.abs(tc + 0.08 - own) < BLINK_APART || Math.abs(tc + 0.08 - also) < BLINK_APART ? 0 : lid((t - tc - 0.08) / len + LID_SHUT));
   return clamp(near(tb) + near(tb - 2.6 - 2.6 * hash(seed, i - 1, 2)) + (hash(seed, i, 3) < 0.25 ? near(tb + 0.72 * len) : 0));
@@ -660,23 +759,24 @@ export function alive(p: SqPose, t: number, seed = 0, k = 1): SqPose {
   const shift = (at: number) => 0.007 * k * drift1(at * 0.13, seed + 29);
   // (`free`: how much of the arm its angles still hold, 1 less its reach's weight: the drift fades as a reach takes the
   // arm over and comes back as it lets go, instead of stopping and starting on one frame)
-  const arm = (a: ArmAngles, free: number, s: number): ArmAngles => (free <= 0 ? a : { ...a, sh: a.sh + free * (k * 0.012 * drift1(t * 0.3, seed + s) + 0.006 * bA), el: a.el + free * (k * 0.02 * drift1(t * 0.27, seed + s + 4) + 0.008 * bA) });
+  const arm = (a: ArmAngles, free: number, s: number): ArmAngles => (free <= 0 ? a : { ...a, sh: a.sh + free * (k * 0.012 * drift1(t * 0.3, seed + s) + 0.012 * bA), el: a.el + free * (k * 0.02 * drift1(t * 0.27, seed + s + 4) + 0.014 * bA) });
   const out: SqPose = {
     ...p,
-    sy: p.sy * (1 + 0.012 * b),
+    sy: p.sy * (1 + 0.02 * b),
     lean: p.lean + shift(t),
-    head: p.head + 0.013 * bH + k * 0.02 * drift1(t * 0.35, seed + 5) - 0.6 * shift(t - 0.15) + (free ? 0.02 * k * glanceAt(t - 0.2, seed).g[1] : 0),
+    head: p.head + 0.016 * bH + k * 0.02 * drift1(t * 0.35, seed + 5) - 0.6 * shift(t - 0.15) + (free ? 0.02 * k * glanceAt(t - 0.2, seed).g[1] : 0),
     armN: arm(p.armN, p.reachN ? 1 - clamp(p.reachNw ?? 1) : 1, 13), armF: arm(p.armF, p.reachF ? 1 - clamp(p.reachFw ?? 1) : 1, 15),
     eye: p.eye * (1 - blinkDepth(p.expr) * shut),
     ears: p.ears + 0.03 * k * drift1(t * 0.23, seed + 31),
     earTwitch: p.earTwitch + k * earTwitch(t, seed),
     tail: p.tail + tailSway(t, seed, k) - 0.7 * shift(t - 0.5),
     // the plume answers the root's sway a beat later and rises a hair with each breath
-    tailBend: (p.tailBend ?? 0) + 1.5 * tailSway(t - 0.45, seed, k) + 0.012 * bT,
+    tailBend: (p.tailBend ?? 0) + 1.5 * tailSway(t - 0.45, seed, k) + 0.02 * bT,
     tailCurl: p.tailCurl * (1 + k * (0.014 * Math.sin(TAU * (t / 5.1 + hash(seed, 11))) + 0.006 * drift1(t * 0.21, seed + 37))),
     // the feet stay where the pose puts them while the body breathes and shifts over them (a foot that breathed with
     // the body slid on the ground, and jumped by that much when a walk or a hop took it over or let it go)
-    plantN: p.plantN ?? heelOff(p, true), plantF: p.plantF ?? heelOff(p, false),
+    // (a foot the pose lifts with a step is in the air: it is left to its thigh, as the pose draws it)
+    plantN: p.plantN ?? (p.stepN ? null : heelOff(p, true)), plantF: p.plantF ?? (p.stepF ? null : heelOff(p, false)),
   };
   if (g[0] !== 0 || g[1] !== 0) out.expr = { ...(p.expr ?? {}), lookX: k * g[0]!, lookY: k * g[1]! };
   return out;
@@ -718,26 +818,42 @@ export function typing(p: SqPose, t: number, k = 1, seed = 0): SqPose {
     head: p.head + 0.009 * (sN - sF) + 0.006 * hard * drift1(t * 0.8, seed + 6), lean: p.lean + 0.004 * (sF + sN) * 0.5,
   };
 }
-/** The walk's proportions. The haunch is drawn on its heel, so it goes along the body as far as the foot does and
- * rises as far as the heel does: a foot stays down while the body goes `stance` u over it (what the haunch can go and
- * still be the body's rear) and its heel stays low. So the share of a cycle a foot is on the ground is `duty` for short
- * steps and less for longer ones (dutyOf: a 70 u step is in the air a little longer than it is down, and for a moment
- * between two steps neither foot is down, as in a trot; a long step is a bound from one foot to the other); over the
- * last `peel` of that share its heel comes up over the toe (to `pitch` rad). How far ahead of its standing place a foot
- * lands (`ahead` u, and never more than `aheadK` of a step: the leg's reach); the toe the heel turns over (from the
- * heel). A step shows in the air, where the haunch may leave the ground with its foot: how high the heel passes
- * (`clear` u) and how far the toes come up before it lands (`toes` rad), each from a walk's to a run's. `pace`: the
+/** The walk's proportions; a pair is a walk's value and a run's (GAIT.pace: `run` 0 … 1 between them). The haunch is
+ * drawn on its heel, so it goes along the body as far as the foot does and rises as far as the heel does: a foot stays
+ * down while the body goes `stance` u over it (what the haunch can go and still be the body's rear; a run leans in,
+ * which takes the hips forward, so its leg trails further). So the share of a cycle a foot is on the ground is `duty`
+ * for short steps and less for longer ones (dutyOf: a 70 u step is in the air a little longer than it is down, and for
+ * a moment between two steps neither foot is down, as in a trot; a long step is a bound from one foot to the other);
+ * over the last `peel` of that share its heel comes up over the toe (to `pitch` rad). How far ahead of its standing
+ * place a foot lands (`ahead` u, and never more than `aheadK` of a step: the leg's reach); the toe the heel turns over
+ * (from the heel). A step shows in the air, where the haunch may leave the ground with its foot: how high the heel
+ * passes (`clear` u), how far the toes come up before it lands (`toes` rad), and how much the foot is left behind as
+ * it leaves, coming through late and fast (`trail` 0 … 1). The body: how far it leans into its pace (`lean` rad) and
+ * rocks with each step (`rock`: most upright as it comes down onto a foot, leaning in most off the push), how much
+ * higher than it stands it rides (`ride` u: by more than its `bob` and its lean take its base down, so the belly
+ * stays over the ground at the lowest of every step), how far it rides up and down (`bob` u each way)
+ * and gives along its length (`squash`: shorter as a foot takes its weight, longer off the push). `pace`: the
  * speeds (u/s) between which a walk becomes a run (it leans in, rides higher, bounds, lifts its feet and trails its
  * tail: `run` 0 … 1 below). `cad`: the most steps a second: a faster walk takes longer steps instead (seven steps a
  * second were a shiver under a gliding body), up to `long` u a step (past that the trailing leg cannot follow, and a
  * dash takes quicker steps again). From the front a foot shows a step only by its lift (the pose's stepN /
- * stepF, which the side view does not read from a planted foot): `front` times the heel's. */
-const GAIT = { stance: 52, duty: 0.56, peel: 0.38, ahead: 10, aheadK: 0.27, toe: [75, 18] as Pt, pitch: 0.1, clear: [9, 15], toes: [0.24, 0.34], pace: [200, 480], cad: 4, long: 150, front: 1.5 } as const;
+ * stepF, which the side view does not read from a planted foot): `front` times the heel's, to `frontMax` u. */
+const GAIT = {
+  stance: [56, 66], duty: 0.56, peel: 0.38, ahead: [14, 26], aheadK: 0.27, toe: [75, 18] as Pt, pitch: [0.2, 0.34], clear: [10, 17], toes: [0.24, 0.34], trail: [0.2, 1],
+  lean: [0.15, 0.4], rock: [0.02, 0.07], ride: [6, 21], bob: [5.5, 8.5], squash: [0.016, 0.05],
+  pace: [200, 480], cad: 4, long: 150, front: 1.5, frontMax: 24,
+} as const;
+/** a pair of GAIT at `run` (0 a walk … 1 a run) */
+const gaitAt = (v: readonly [number, number], run: number) => lerp(v[0], v[1], run);
 /** the share of a cycle a foot is on the ground, for steps `h` u long */
-const dutyOf = (h: number) => clamp(GAIT.stance / (2 * h), 0.08, GAIT.duty);
-/** a step's size in the air for a gait `run` of the way from a walk to a run, on steps `h` u long: how high the heel
- * passes (short steps lift less) and how far the toes come up */
-const stepAir = (run: number, h: number) => ({ clear: lerp(GAIT.clear[0], GAIT.clear[1], run) * clamp(h / 70, 0.4, 1), toes: lerp(GAIT.toes[0], GAIT.toes[1], run) });
+const dutyOf = (h: number, run = 0) => clamp(gaitAt(GAIT.stance, run) / (2 * h), 0.08, GAIT.duty);
+/** how far ahead of its standing place a foot lands, for steps `h` u long */
+const aheadOf = (h: number, run = 0) => Math.min(gaitAt(GAIT.ahead, run), GAIT.aheadK * h);
+/** a step's size for a gait `run` of the way from a walk to a run, on steps `h` u long: how far the heel comes up over
+ * the toe, how high it passes (short steps lift less), how far the toes come up, how much the foot is left behind */
+const stepAir = (run: number, h: number) => ({ pitch: gaitAt(GAIT.pitch, run) * clamp(h / 70, 0.4, 1), clear: gaitAt(GAIT.clear, run) * clamp(h / 70, 0.4, 1), toes: gaitAt(GAIT.toes, run), trail: gaitAt(GAIT.trail, run) });
+/** a heel's lift as the front view shows it (the pose's stepN / stepF) */
+const frontStep = (heelY: number) => GAIT.front * softLimit(-heelY, GAIT.frontMax / GAIT.front, 0.5);
 /** where a heel is, from where it lies flat, when the foot has turned f rad over its toe */
 const peelAt = (f: number): Pt => { const c = Math.cos(f), s = Math.sin(f); return [GAIT.toe[0] * (1 - c) + GAIT.toe[1] * s, GAIT.toe[1] * (1 - c) - GAIT.toe[0] * s]; };
 /**
@@ -746,57 +862,65 @@ const peelAt = (f: number): Pt => { const c = Math.cos(f), s = Math.sin(f); retu
  * `u` 0 … 1 its way through the air (0 still on its toe, 1 landed, flat), `air` its size there (stepAir). A `first`
  * step leaves from standing flat, so `u` is the whole of it: the heel comes up over the toe through its first third
  * (the toe stays where it stands), and the foot leaves from there. In the air the heel comes up as the foot leaves,
- * the toes hanging a moment; it passes high, the toes come up as it reaches, and it lands flat. The foot has no speed
+ * the toes hanging a moment (longer in a run, where the foot is left behind, sole to the back, and comes through late
+ * and fast); it passes high, the toes come up as it reaches, and it lands flat. The foot has no speed
  * along the ground when it leaves or when it lands (it stops on its place late and quickly, so it is never far ahead
  * of where it lands: a long, early stop took it past the leg's reach), and its toe never goes under the ground.
  */
-function footStep(X: number, s0: number, s1: number, peel: number, u: number, first: boolean, air: { clear: number; toes: number }): [Pt, number] {
+function footStep(X: number, s0: number, s1: number, peel: number, u: number, first: boolean, air: { pitch: number; clear: number; toes: number; trail: number }): [Pt, number] {
   const clear = air.clear;
   if (first) {
     if (u <= 0) return [[s0 - X, 0], 0];
     if (u >= 1) return [[s1 - X, 0], 0];
     // (a low step at first: the foot leaves from under the hip, where the leg has little room to fold, and lifts as
     // it gets ahead)
-    const f1 = 0.55 * GAIT.pitch * smootherstep(0, 0.34, u), d1 = peelAt(f1), v = clamp((u - 0.24) / 0.76);
+    const f1 = 0.55 * air.pitch * smootherstep(0, 0.34, u), d1 = peelAt(f1), v = clamp((u - 0.24) / 0.76);
     const up = clear * (0.33 + 0.5 * smootherstep(0.35, 0.75, v)) * Math.sin(Math.PI * v) ** 2;
     return [[lerp(s0 + d1[0], s1, smootherstep(0, 1, v)) - X, d1[1] * (1 - smootherstep(0.34, 0.82, u)) - up], f1 * (1 - smootherstep(0.22, 0.7, u)) - air.toes * bump((u - 0.45) / 0.55)];
   }
-  const f0 = GAIT.pitch * smootherstep(0, 1, peel), d0 = peelAt(f0);
+  const f0 = air.pitch * smootherstep(0, 1, peel), d0 = peelAt(f0);
   if (u <= 0) return [[s0 + d0[0] - X, d0[1]], f0];
   if (u >= 1) return [[s1 - X, 0], 0];
   // (the toes hang as the foot leaves, by as much as the heel's height leaves them room over the ground, and come up
   // as it reaches; it lands flat)
   // (highest behind, as it leaves; lower as it passes under the hip, where the other foot has the body at its lowest)
   const up = clear * smootherstep(0, 0.17, u) * (1 - 0.35 * smootherstep(0.2, 0.55, u)) * (1 - smootherstep(0.6, 1, u));
-  const f = f0 * (1 - smootherstep(0.12, 0.5, u)) + 0.011 * clear * bump(u / 0.55) - air.toes * bump((u - 0.42) / 0.58);
-  return [[lerp(s0 + d0[0], s1, cruise(u, 0.1, 0.07)[0]) - X, d0[1] * (1 - smootherstep(0, 0.6, u)) - up], f];
+  // (a foot left behind already has its toes down from the peel: it hangs them little further, or they would dip under the ground)
+  const f = f0 * (1 - smootherstep(0.12, lerp(0.5, 0.68, air.trail), u)) + 0.011 * (1 - 0.7 * air.trail) * clear * bump(u / 0.55) - air.toes * bump((u - 0.42) / 0.58);
+  return [[lerp(s0 + d0[0], s1, cruise(u, lerp(0.1, 0.46, air.trail), 0.07)[0]) - X, d0[1] * (1 - smootherstep(0, 0.6, u)) - up], f];
 }
 /**
  * The walking body at `c` cycles (the near foot lands on whole numbers, the far one half a cycle later), without its
  * feet: `w` how far it is into the walking posture (0 standing … 1), `m` how much of the cycle's swing it has (0 … 1)
  * and `q` how much of that its quick parts keep, `duty` the share of a cycle a foot is on the ground, `run` how far
- * the gait is from a walk (0) to a run (1). The body leans into its pace and rides a little higher than it stands;
- * it bobs once a step (4.4 u each way in a walk, 5.8 in a run), lowest a moment after each foot lands while a foot is
- * always down, and in the middle of a foot's time on the ground when neither is down between two steps (it comes down
- * onto the foot and goes up off it); the arms swing against the legs, the forearm a beat behind the upper arm; the
- * head stays level over the lean and steadies after the body; the tail's root answers the hips and its plume trails
- * the root and the pace; the two sides are not twins.
+ * the gait is from a walk (0) to a run (1). The whole body works with the legs: it leans into its pace and rides
+ * higher than it stands (GAIT's ride, which goes in and out with the posture, as the bob does: slowing to a stop it
+ * never dips under standing height); once a step it comes down onto the foot that lands, shorter and more upright as
+ * that foot takes its weight (lowest a moment after the landing while a foot is always down, and in the middle of a
+ * foot's time on the ground when neither is down between two steps), and goes up off it, leaning in and longer off
+ * the push (GAIT's rock, bob and squash); the arms pump against the legs, the elbow closing as the arm comes forward
+ * (a run holds them bent at the chest, a runner's, where a reach out level with the chest read as a sitting pose
+ * carried along); the head rides the lean with its nose up, level in a run, and nods a beat after each landing; the
+ * ears lie back with the pace and flop a beat behind the body; the tail streams behind, laid back and long in a run,
+ * its root answering the hips and its plume a beat after the root; the two sides are not twins.
  */
 function walkBody(c: number, w: number, m: number, q = 1, duty: number = GAIT.duty, run = 0): SqPose {
   // (`at`: how far into a cycle the hips are lowest, as an angle of the bob)
-  const A = TAU * c, s = POSE.stand, mq = m * q, sw = m * Math.sqrt(q), at = lerp(0.63, TAU * duty, clamp((0.5 - duty) / 0.1)) - 0.63;
-  const arm = (a: ArmAngles, sh: number, el: number, swing: number, at: number): ArmAngles =>
-    ({ sh: lerp(a.sh, sh, w) - swing * sw * Math.cos(A - at), el: lerp(a.el, el, w) - swing * sw * (Math.cos(A - at - 0.55) - Math.cos(A - at)) });
+  const A = TAU * c, s = POSE.stand, mq = m * q, sw = m * Math.sqrt(q), at = lerp(0.63, TAU * duty, clamp((0.5 - duty) / 0.1)), G = (v: readonly [number, number]) => gaitAt(v, run);
+  const arm = (a: ArmAngles, sh: number, el: number, swing: number, lag: number): ArmAngles =>
+    ({ sh: lerp(a.sh, sh, w) - swing * sw * Math.cos(A - lag), el: lerp(a.el, el, w) + 0.35 * swing * sw * Math.cos(A - lag - 0.4) });
   return {
     ...s,
-    lean: (0.14 + 0.06 * run) * w + (0.008 + 0.004 * run) * mq * Math.cos(2 * A - at - 2.3),
-    lift: s.lift + (1.5 + 2.5 * run) * w - (4.4 + 1.4 * run) * m * Math.pow(q, 1.5) * Math.cos(2 * A - at - 0.63) - 0.5 * mq * Math.cos(A - 0.3),
-    sy: 1 - (0.011 + 0.007 * run) * mq * Math.cos(2 * A - at - 1.1),
-    armN: arm(s.armN, 0.3 - 0.06 * run, 0.6 + 0.5 * run, 0.32 + 0.05 * run, 0.35), armF: arm(s.armF, 0.24 - 0.06 * run, 0.66 + 0.5 * run, -0.27 - 0.04 * run, 0.5),
-    head: -0.05 * run * w + 0.012 * mq * Math.cos(2 * A - at - 1.7) + 0.008 * m * Math.cos(A - 1.3),
-    ears: -(0.1 + 0.1 * run) * w + 0.07 * mq * Math.cos(2 * A - at - 1.9),
-    tail: -(0.025 + 0.035 * run) * w + 0.045 * m * Math.cos(A - 0.9),
-    tailBend: -(0.05 + 0.05 * run) * w + 0.085 * m * Math.cos(A - 1.9) + (0.035 + 0.03 * run) * mq * Math.cos(2 * A - at - 2.4),
+    lean: G(GAIT.lean) * w + G(GAIT.rock) * mq * Math.cos(2 * A - at - 2.5),
+    lift: s.lift + w * (G(GAIT.ride) - G(GAIT.bob) * m * Math.pow(q, 1.5) * Math.cos(2 * A - at) - 0.5 * mq * Math.cos(A - 0.3)),
+    sy: 1 - G(GAIT.squash) * mq * Math.cos(2 * A - at - 0.55),
+    armN: arm(s.armN, 0.3 - 0.75 * run, 0.75 + 0.95 * run, 0.34 + 0.26 * run, 0.35), armF: arm(s.armF, 0.24 - 0.7 * run, 0.8 + 0.9 * run, -0.3 - 0.24 * run, 0.5),
+    head: -(0.03 + 0.25 * run) * w + (0.014 + 0.026 * run) * mq * Math.cos(2 * A - at - 1.1) + 0.008 * m * Math.cos(A - 1.3),
+    ears: -(0.12 + 0.3 * run) * w + (0.07 + 0.11 * run) * mq * Math.cos(2 * A - at - 1.3),
+    tail: -(0.03 + 0.3 * run) * w + 0.045 * m * Math.cos(A - 0.9) + (0.012 + 0.03 * run) * mq * Math.cos(2 * A - at - 1.2),
+    tailBend: -(0.06 + 0.26 * run) * w + 0.085 * m * Math.cos(A - 1.9) + (0.04 + 0.07 * run) * mq * Math.cos(2 * A - at - 2.2),
+    // (a run's tail is long behind it)
+    tailCurl: s.tailCurl * (1 + 0.07 * run * w),
   };
 }
 /**
@@ -807,41 +931,51 @@ function walkBody(c: number, w: number, m: number, q = 1, duty: number = GAIT.du
  * the head and the tail answer late. `k` blends from standing (0) to the walk (1).
  */
 export function walk(phase: number, k = 1): SqPose {
-  const h = 70, a = Math.min(GAIT.ahead, GAIT.aheadK * h), duty = dutyOf(h), peel = GAIT.peel * duty, air = stepAir(0, h);
+  const h = 70, a = aheadOf(h), duty = dutyOf(h), peel = GAIT.peel * duty, air = stepAir(0, h);
   const foot = (c: number) => { const i = Math.floor(c), fr = c - i; return footStep(2 * h * c, 2 * h * i + a, 2 * h * (i + 1) + a, clamp((fr - duty + peel) / peel), clamp((fr - duty) / (1 - duty)), false, air); };
   const [pn, fn] = foot(phase), [pf, ff] = foot(phase - 0.5);
-  return mixPose(POSE.stand, { ...walkBody(phase, 1, 1, 1, duty), plantN: pn, plantF: pf, footN: fn, footF: ff, stepN: -GAIT.front * pn[1], stepF: -GAIT.front * pf[1] }, k);
+  return mixPose(POSE.stand, { ...walkBody(phase, 1, 1, 1, duty), plantN: pn, plantF: pf, footN: fn, footF: ff, stepN: frontStep(pn[1]), stepF: frontStep(pf[1]) }, k);
 }
-/** A hop's times and sizes: the take-off speed of its arc, the crouch before it (depth `c`, `pre` s long, the last
- * `tp` of them the push), the give after it (depth `g`, `tl` s down, `tr` s back up) and how long after the landing
- * the loose parts take to come home (`post`). */
+/** the height (u) a body under standing height presses over: what its squash takes the shoulders down by */
+const BODY_TOP = 220;
+/** A hop's times and sizes: the take-off speed of its arc, the crouch before it (depth `c`, `pre` s long: down, held
+ * `hold` s, and the last `tp` of them the push), the give after it (depth `g`, `tl` s down, `tr` s back up) and how
+ * long after the landing the loose parts take to come home (`post`). */
 function hopPlan(height: number, dur: number) {
   const v0 = (4 * height) / dur, hk = clamp(height / 40, 0, 1.6);
-  const c = clamp(0.14 * height, 1.2, 10.5), tp = (2.4 * c) / v0, g = 0.85 * clamp(0.19 * height, 1.5, 14), tl = (2.4 * g) / v0, tr = 0.36;
-  return { height, dur, v0, hk, c, tp, pre: 0.155 + 0.03 * hk + tp, g, tl, tr, post: tl + tr + 0.14 };
+  const c = clamp(height / 6, 1.2, 14), tp = (2.4 * c) / v0, g = clamp(0.2 * height, 1.5, 16), tl = (2.4 * g) / v0, tr = 0.4;
+  const hold = 0.03 + 0.03 * Math.min(hk, 1);
+  return { height, dur, v0, hk, c, tp, hold, pre: 0.15 + 0.04 * hk + hold + tp, g, tl, tr, post: tl + tr + 0.16 };
 }
 /** The body's height over standing (u, + up) T s after take-off, smooth in value and in speed all the way: down
  * into the crouch, pushed off to the arc's own take-off speed, the arc (gravity's: it hangs at the top), caught by
  * the legs past standing, and back up once. */
 function hopY(T: number, H: ReturnType<typeof hopPlan>): number {
   if (T <= -H.pre || T >= H.dur + H.tl + H.tr) return 0;
-  if (T < -H.tp) return -H.c * smootherstep(-H.pre, -H.tp, T);
+  // (down, and still sinking a little while it holds: a crouch that is seen, never a stop)
+  if (T < -H.tp) return -H.c * (0.86 * smootherstep(-H.pre, -H.tp - H.hold, T) + 0.14 * smootherstep(-H.pre, -H.tp, T));
   if (T < 0) { const s = (T + H.tp) / H.tp, s2 = s * s, s3 = s2 * s; return -H.c * (2 * s3 - 3 * s2 + 1) + H.v0 * H.tp * (s3 - s2); }
   if (T < H.dur) { const u = T / H.dur; return 4 * H.height * u * (1 - u); }
   if (T < H.dur + H.tl) { const s = (T - H.dur) / H.tl, s2 = s * s, s3 = s2 * s; return -H.v0 * H.tl * (s3 - 2 * s2 + s) - H.g * (3 * s2 - 2 * s3); }
   return -H.g * (1 - lead((T - H.dur - H.tl) / H.tr, 1.4));
 }
 /**
- * A hop of joy: a jump with weight. The body is in the air from t0 to t0 + dur and `height` u up at the top. Before
- * it, a crouch (0.23 s before t0 for the defaults: 0.16 to 0.2 s of sinking by the height, then the push, two or
- * three frames): the hips sink a seventh of the height and the body gathers, squashed a little, leaning in a little,
- * the hips back, the arms back, the ears back, the tail pressed, on feet that stay where they stand; the head goes
- * down by under half of what it will rise (45% at 40 u; less in a high hop, 29% at 85 u, and less in a small one,
- * 29% at 20 u, which gathers little). The push stretches it a little (the
- * stretch goes with the speed: none at the top); the arc is gravity's; in the air the legs tuck and reach for the
- * ground, the arms go up and float. The landing gives: the legs catch the body past standing, it squashes and comes
- * back up once, softly (0.41 s after t0 + dur). The tail, its plume and the ears trail all of it a beat behind and
- * come home last (0.14 s more). Every part moves without a jump in place or in speed.
+ * A hop of joy: a jump with weight. The body is in the air from t0 to t0 + dur and `height` u up at the top, half-way
+ * through, whatever else is tuned here. Before it, a crouch that is seen (0.3 s before t0 for the defaults, 18 frames:
+ * down in about 0.2 s, held three or four frames still sinking a hair, then the push, three frames): the body goes
+ * down over its legs by a sixth of the height (its seat by 2 u of that at most, since its base is on the ground
+ * already, and the rest as the body's own squash: the shoulders and the head come down, the rump and the belly do not
+ * go through the floor) and gathers, squashed, leaning in, the hips back, the arms swung back, the head and the ears a
+ * moment behind, the tail pressed, on feet that stay where they stand; with it the head goes down by about 0.7 of the
+ * height at 40 to 54 u, and by half of it in a high hop (85 u) and in a small one (20 u, which gathers little). The
+ * push stretches the body (the stretch goes with the speed: none at the top; a small hop stretches little), the legs
+ * long under it, so the feet leave the ground after the body does, toes down but never through the ground; the arc
+ * is gravity's; in the air the legs tuck and reach for the ground, the arms go up and float. The landing gives: the
+ * legs catch the body past standing (a fifth of the height, taken as the crouch is), it squashes and comes back up
+ * once, softly (0.46 s after t0 + dur). The ears trail the rise and float on the fall; the tail and its plume are
+ * dragged back by the rise, come forward only a little on the fall (never over the head) and are long with the speed;
+ * the landing presses the tail short and wide and swings it back a moment after the body, and it comes home last
+ * (0.16 s more). Every part moves without a jump in place or in speed.
  */
 export function hop(p: SqPose, t: number, t0: number, height = 40, dur = 0.5): SqPose {
   if (!(height > 0) || !(dur > 0)) return p;
@@ -852,37 +986,53 @@ export function hop(p: SqPose, t: number, t0: number, height = 40, dur = 0.5): S
   // with the hop's: under 40 u it falls off as the square of the height (a hop of 20 gathers a quarter of what one of
   // 40 does, so the head goes down by under a third of its rise there, as it does in a high hop: a small hop that
   // gathered as much as half its rise read as a duck before a twitch)
-  const Q = (hk < 1 ? (hk * hk) / hs : 1) * ss(-H.pre, -H.tp - 0.02, T) * (1 - ss(-H.tp - 0.01, 0.07, T));
+  const small = hk < 1 ? (hk * hk) / hs : 1, Q = small * ss(-H.pre, -H.tp - H.hold, T) * (1 - ss(-H.tp - 0.01, 0.07, T));
+  // (the head and the ears go down after the hips and come up after them)
+  const Qh = small * ss(-H.pre + 0.04, -H.tp - 0.3 * H.hold, T) * (1 - ss(-H.tp + 0.01, 0.1, T));
   // the stretch goes with the speed: on through the push, none at the top, some of it back for the fall, gone on landing
   const E = ss(-H.tp, 0.03, T) * (1 - ss(0.04, 0.45 * dur, T)) + 0.6 * ss(0.58 * dur, 0.9 * dur, T) * (1 - ss(dur - 0.03, dur + 0.6 * H.tl, T));
   // the landing's squash at T: on as the legs catch the body, back out with its rise (fast, then a long soft end)
   const G = (x: number) => ss(dur - 0.015, dur + H.tl, x) * (1 - lead((x - dur - H.tl) / H.tr, 1.4));
   // the arms: thrown up through the push a moment after the body, floating at the top, down with the landing
-  const up = ss(-H.tp + 0.02, 0.09, T) * (1 - 0.5 * ss(0.3 * dur, 0.62 * dur, T)) * (1 - ss(dur - 0.05, dur + 0.09, T));
+  const up = ss(-H.tp + 0.02, 0.15, T) * (1 - 0.5 * ss(0.3 * dur, 0.62 * dur, T)) * (1 - ss(dur - 0.05, dur + 0.12, T));
   // what trails: a loose part is where the body was `lag` s ago (−1 rising at take-off speed … +1 falling at it), so
   // it hangs back on the way up, floats on the way down, and comes down after the landing, through the give, once
   const trail = (lag: number) => (hopY(T - lag, H) - Y) / (H.v0 * lag);
+  // (the tail is dragged back and down by the rise, all of it; floating on the fall it comes forward only a little,
+  // since forward is over the head: thrown that way as far as it trails the rise, its plume was a hood over the face
+  // through the landing. What the fall and the landing do to it shows in its length instead, below)
+  const tailTrail = (lag: number) => { const x = trail(lag); return x > 0 ? softLimit(x, 0.3, 0) : x; };
+  // the body under standing height: the legs fold, and the body's base is already on the ground, so the seat goes
+  // down by 2 u at most and the rest of the way is the body's own squash (BODY_TOP: the height it presses over), which
+  // takes the shoulders and the head down as far as a sunk seat did, without the rump and the belly going through the floor
+  const Yr = Y < 0 ? -softLimit(-Y, 2, 0.5) : Y, press = (Yr - Y) / BODY_TOP;
   // the feet: on the ground through the crouch and the give; in the air the legs stay long a moment, tuck toward the
   // top and reach down again, so the feet leave after the body and meet the ground a hair before it would
   const tuck = ss(0.1 * dur, 0.45 * dur, T) * (1 - ss(0.55 * dur, 0.9 * dur, T)), reach = ss(0.72 * dur, 0.95 * dur, T);
-  const ext = T < 0 || T > dur ? 0 : 3.5 * hs * (1 - ss(0.12 * dur, 0.4 * dur, T)) - Math.min(13, 0.22 * height) * tuck + 3.5 * hs * reach;
+  const ext = T < 0 || T > dur ? 0 : 8 * hs * (1 - ss(0.1 * dur, 0.38 * dur, T)) - Math.min(20, 0.32 * height) * tuck + 5 * hs * reach;
   const over = Y - ext, footUp = T > 0 && T < dur && over > 0 ? (over * over) / (over + 3) : 0;
   // (toes down as the feet leave, never through the ground; up for the landing, flat on it)
-  const pitch = 0.3 * ss(0, 0.06, T) * (1 - ss(0.2 * dur, 0.5 * dur, T)) * softLimit(footUp / 26, 1, 0.5) - 0.16 * ss(0.6 * dur, 0.9 * dur, T) * (1 - ss(dur - 0.01, dur + 0.05, T));
-  const baseN = p.plantN ?? heelOff(p, true), baseF = p.plantF ?? heelOff(p, false), fx = 6 * hs * tuck, step = footUp - Y;
-  const Gd = G(T - 0.035), arm = (a: ArmAngles): ArmAngles => ({ ...a, sh: a.sh + hs * (-0.22 * Q + 0.2 * up - 0.1 * Gd), el: a.el + hs * (0.14 * Q - 0.1 * up + 0.1 * Gd) });
+  // (the toe is 75 u from the heel: turned down by no more than the heel's height over 80, it stays over the ground)
+  const pitch = softLimit(footUp / 80, 0.4 * ss(0, 0.06, T) * (1 - ss(0.2 * dur, 0.5 * dur, T)), 0.5) - 0.16 * ss(0.6 * dur, 0.9 * dur, T) * (1 - ss(dur - 0.01, dur + 0.05, T));
+  const baseN = p.plantN ?? heelOff(p, true), baseF = p.plantF ?? heelOff(p, false), fx = 8 * hs * tuck, step = footUp - Yr;
+  // (the arms swing from the shoulder: back in the crouch, up with the push; the elbow only opens a little in the air)
+  const Gd = G(T - 0.035), arm = (a: ArmAngles): ArmAngles => ({ ...a, sh: a.sh + hs * (-0.28 * Q + 0.26 * up - 0.1 * Gd), el: a.el + hs * (0.08 * up + 0.08 * Gd) });
   return {
     ...p,
-    dy: p.dy - Y, dx: p.dx - 3 * hs * Q,
-    sy: p.sy * (1 - 0.045 * hs * Q + 0.045 * hs * E - 0.085 * hs * G(T)),
-    lean: p.lean + hs * (0.04 * Q - 0.025 * E + 0.04 * G(T)),
-    head: p.head + hs * (0.03 * Q - 0.05 * ss(-H.tp + 0.03, 0.08, T) * (1 - ss(0.25 * dur, 0.6 * dur, T)) + 0.07 * G(T - 0.05)),
+    dy: p.dy - Yr, dx: p.dx - 5 * hs * Q,
+    // (a small hop stretches as little as it gathers: stretched as a full one is, its head was highest a tenth of a
+    // second after take-off, well before the top)
+    sy: p.sy * (1 - 0.08 * hs * Q + 0.07 * hs * small * E - 0.1 * hs * G(T)) * (1 - press),
+    lean: p.lean + hs * (0.07 * Q - 0.04 * small * E + 0.05 * G(T)),
+    head: p.head + hs * (0.06 * Qh - 0.07 * ss(-H.tp + 0.03, 0.08, T) * (1 - ss(0.25 * dur, 0.6 * dur, T)) + 0.08 * G(T - 0.05)),
     armN: arm(p.armN), armF: arm(p.armF),
     plantN: [baseN[0] + fx, baseN[1] - footUp], plantF: [baseF[0] + fx, baseF[1] - footUp],
     stepN: p.stepN + step, stepF: p.stepF + step, footN: p.footN + pitch, footF: p.footF + pitch,
-    ears: p.ears - 0.3 * hs * Q + 0.4 * hk * trail(0.07),
-    tail: p.tail - 0.05 * hs * Q + 0.1 * hk * trail(0.06),
-    tailBend: (p.tailBend ?? 0) + 0.07 * hs * Q + 0.24 * hk * trail(0.12),
+    ears: p.ears - 0.34 * hs * Qh + 0.52 * hk * trail(0.07),
+    tail: p.tail - 0.06 * hs * Q + 0.14 * hk * tailTrail(0.07) - 0.05 * hs * G(T - 0.03),
+    tailBend: (p.tailBend ?? 0) + 0.07 * hs * Q + 0.34 * hk * tailTrail(0.13) - 0.08 * hs * G(T - 0.08),
+    // (the tail is long with the speed, as the body is, and the landing presses it short and wide a moment after the body)
+    tailCurl: p.tailCurl * (1 + 0.05 * hs * small * E - 0.1 * hs * G(T - 0.045)),
   };
 }
 /** A walk's way along its line, `x` of the way through its time (0 … 1): how far it has gone (0 … 1) and its speed
@@ -902,15 +1052,21 @@ function cruiseAt(y: number, ra: number, rd: number): number {
   return (lo + hi) / 2;
 }
 /**
- * A walk between two points: where the character is at t (`x`, exactly x0 up to t0 and x1 from t1), which way it
+ * A walk between two points: where the character is at t (`x`, exactly x0 up to t0 and x1 from t1; on arriving it
+ * goes up to 12 u, times the scale, past x1 and comes back to it by t1, see below), which way it
  * faces, how far it has gone (`k` 0 … 1) and its pose (exactly POSE.stand up to t0 and from t1). The way is cut into
  * whole steps of about half a `stride` (rig units; the squirrel's `scale` turns x into them), and every foot stays
  * where it landed while the body passes over it. It gets going over the first quarter of the time (at most 0.5 s),
- * the first foot leaving as the body starts; keeps a steady pace; slows over the last 35% (at most 0.7 s), where the
- * steps slow with it. The last foot comes up beside the other and rests about 0.12 s before t1, and the body, the
- * tail and the ears settle over planted feet into t1. A quick walk does not take quicker steps than four a second: it
- * takes longer ones and turns into a run, which leans in further, rides higher, lifts its feet higher, bends its arms
- * and is off the ground between two steps.
+ * the first foot leaving as the body starts and the body leaning in ahead of its pace; keeps a steady pace; slows over
+ * the last 35% (at most 0.7 s), where the steps slow with it and the body comes upright. The last foot comes up beside
+ * the other and rests about a fifth of a second before t1; the body carries on over its stopped feet (a little
+ * forward, which is in `x` with the feet as far back in the pose, so what follows the walker by `x` goes with its
+ * body and a walk seen from the front does not slide sideways; and down, as a squash over a base that stays on the
+ * ground, leaning in) and settles back more slowly than it went, the head nodding, the plume and the ears swinging
+ * forward past their rest once behind it, all of it over by t1 (the last 0.42 s). A quick walk does not take quicker
+ * steps than four a second: it takes longer ones and turns into a run, which leans in far (0.4 rad, the head kept
+ * level over it), rides high over its feet, lifts them higher, tucks its arms and pumps them, lays its tail out
+ * behind and is off the ground between two steps.
  */
 export function walkTo(t: number, t0: number, t1: number, x0: number, x1: number, scale = 1, stride = 140): { x: number; face: 1 | -1; k: number; pose: SqPose } {
   const face: 1 | -1 = x1 >= x0 ? 1 : -1, T = t1 - t0, D = Math.abs(x1 - x0) / Math.max(1e-6, Math.abs(scale));
@@ -922,12 +1078,12 @@ export function walkTo(t: number, t0: number, t1: number, x0: number, x1: number
   // whole steps of about half a stride; fewer and longer ones (to GAIT.long) where those would come faster than
   // GAIT.cad a second
   const pace = (vc * D) / T, run = smootherstep(GAIT.pace[0], GAIT.pace[1], pace);
-  const n = Math.max(1, Math.min(Math.round(D / Math.max(1, stride / 2)), Math.max(Math.round((GAIT.cad * D) / pace), Math.ceil(D / GAIT.long - 1e-6)))), h = D / n, a = Math.min(GAIT.ahead, GAIT.aheadK * h);
-  const duty = dutyOf(h), air = 2 * h * (1 - duty), pl = 2 * h * GAIT.peel * duty, clear = stepAir(run, h);
+  const n = Math.max(1, Math.min(Math.round(D / Math.max(1, stride / 2)), Math.max(Math.round((GAIT.cad * D) / pace), Math.ceil(D / GAIT.long - 1e-6)))), h = D / n, a = aheadOf(h, run);
+  const duty = dutyOf(h, run), air = 2 * h * (1 - duty), pl = 2 * h * GAIT.peel * duty, clear = stepAir(run, h);
   // the closing step is timed, not paced: it leaves when its time on the ground is up, or as the last pacing foot
   // has landed if that comes first, and rests before t1, after that foot has landed
   const Xn = n * h - a + 0.03 * h, Xc = Math.min(Xn, (n - 1) * h - a + 2 * h * duty), tl = t0 + T * cruiseAt(Xc / D, ra, rd);
-  const tc = Math.min(t1, Math.max(t1 - 0.12, t0 + T * cruiseAt(Xn / D, ra, rd) + 0.07));
+  const tc = Math.min(t1, Math.max(t1 - 0.22, t0 + T * cruiseAt(Xn / D, ra, rd) + 0.07));
   const foot = (odd: boolean): [Pt, number] => {
     if (((n + 1) % 2 === 1) === odd && X >= Xc - pl) return footStep(X, (n - 1) * h, D, clamp((X - (Xc - pl)) / pl), clamp((t - tl) / (tc - tl)), false, clear);
     // (the latest of this foot's steps whose heel has begun to come up)
@@ -938,24 +1094,34 @@ export function walkTo(t: number, t0: number, t1: number, x0: number, x1: number
     return footStep(X, Math.max(0, j - 2) * h, j * h, clamp((X - (lx - pl)) / pl), u, j === 1, clear);
   };
   const [pn, fn] = foot(true), [pf, ff] = foot(false);
-  // the posture in over the start and out over the arrival; the cycle's swing with the pace; the quick parts by the
-  // steps a second at pace
-  const w = smootherstep(t0, t0 + Math.min(0.3, 0.4 * T), t) * (1 - smootherstep(t1 - Math.min(0.36, 0.45 * T), t1 - 0.02, t)), m = v / vc;
+  // the posture in over the start (ahead of the pace: the body leans in, then goes) and out as it slows, upright
+  // before the last foot is down; the cycle's swing with the pace; the quick parts by the steps a second at pace
+  const end = Math.min(0.42, 0.45 * T);
+  const w = smootherstep(t0, t0 + Math.min(0.26, 0.35 * T), t) * (1 - smootherstep(t1 - Math.min(0.5, 0.55 * T), t1 - 0.45 * end, t)), m = v / vc;
   const q = clamp((4.6 * h) / pace, 0.5, 1);
   const b = walkBody(((X + a) / h - 1) / 2, w, m, q, duty, run), late = (lag: number) => at(t - lag)[1] / vc;
-  // the arrival, all of it over by t1: the weight comes onto both feet (a small sink), the plume and the ears, which
-  // trailed the pace, swing forward past their rest once, and the head nods a hair
-  const end = Math.min(0.34, 0.45 * T), arrive = (from: number) => bump((t - (t1 - from * end)) / (from * end)), out = 1 - smootherstep(t1 - 0.8 * end, t1 - 0.2 * end, t);
-  const size = clamp(pace / 300, 0.3, 1);
+  // the arrival, all of it over by t1: the body carries on over its stopped feet (forward, down onto both legs,
+  // leaning in a little) and settles back; the head nods behind it; the plume and the ears, which trailed the pace,
+  // swing forward past their rest once
+  // (each part's swing: up over the first 0.45 of its time, which is `from` of the arrival's, and back, more slowly, by t1)
+  const arrive = (from: number) => { const x = (t - (t1 - from * end)) / (from * end); return smootherstep(0, 0.45, x) * (1 - smootherstep(0.45, 1, x)); };
+  const out = 1 - smootherstep(t1 - 0.8 * end, t1 - 0.2 * end, t);
+  const size = clamp(pace / 300, 0.3, 1) * clamp(T / 0.8, 0.3, 1);
+  // (the way the body carries on is in `x`, with the feet as far back under it: the picture from the side is the same
+  // as a shift of the pose would give, and from the front, where the way is toward us, nothing slides sideways)
+  const carry = 12 * size * arrive(1);
   return {
-    x: lerp(x0, x1, k), face, k,
+    x: lerp(x0, x1, k) + face * carry * Math.abs(scale), face, k,
     pose: {
-      ...b, plantN: pn, plantF: pf, footN: fn, footF: ff, stepN: -GAIT.front * pn[1], stepF: -GAIT.front * pf[1],
-      lift: b.lift - 1.6 * size * bump((t - (tc - 0.05)) / (t1 - tc + 0.05)),
-      head: b.head + 0.02 * size * arrive(0.8),
-      ears: b.ears - 0.1 * late(0.08) * out + 0.09 * size * arrive(0.9),
-      tail: b.tail - 0.03 * late(0.06) * out + 0.02 * size * arrive(1),
-      tailBend: (b.tailBend ?? 0) - 0.07 * late(0.15) * out + 0.05 * size * arrive(1),
+      ...b, plantN: [pn[0] - carry, pn[1]], plantF: [pf[0] - carry, pf[1]], footN: fn, footF: ff, stepN: frontStep(pn[1]), stepF: frontStep(pf[1]),
+      lift: b.lift - 2 * size * arrive(0.95),
+      lean: b.lean + 0.07 * size * arrive(1),
+      sy: b.sy * (1 - 0.045 * size * arrive(0.95)),
+      armN: { ...b.armN, sh: b.armN.sh + 0.16 * size * arrive(0.9) }, armF: { ...b.armF, sh: b.armF.sh + 0.12 * size * arrive(0.86) },
+      head: b.head + 0.07 * size * arrive(0.85),
+      ears: b.ears - 0.14 * late(0.08) * out + 0.26 * size * arrive(0.8),
+      tail: b.tail - 0.04 * late(0.06) * out + 0.06 * size * arrive(0.85),
+      tailBend: (b.tailBend ?? 0) - 0.09 * late(0.15) * out + 0.1 * size * arrive(0.78),
     },
   };
 }
@@ -1074,12 +1240,16 @@ const YAWS = [62, 42, 0] as const;
 // egg a little taller than wide, about a third of the head's height, a little more than an eye's width apart; each in
 // a cream patch that hugs it; the nose at the top of a cream muzzle; an ear over each eye)
 const FM = {
-  eye: { phi: 48.6, r: 84, y: -94, rx: 28, ry: 30 },
-  // the cream patch round an eye: how far it reaches past the eye at the sides, above and below
-  patch: { side: 9, up: 17, down: 7 },
+  eye: { phi: 48.6, r: 84, y: -94, rx: 29, ry: 32 },
+  // the cream patch round an eye (reference 01, 02): not a ring of one width (two of those and a separate muzzle read
+  // as goggles) but a lobe that rises over the eye like a pale brow, the eye low in it: how far it reaches past the
+  // eye above and below, and at its sides toward the nose (`in`) and away from it (`out`), each [on the full front, in
+  // profile] (the side of the skull that faces us shows more of it: the inner side from the front, the temple on a
+  // turned head); `lean`: how far its top leans toward the nose on the full front
+  patch: { up: 18, down: 3.5, in: [9, 4.5], out: [4, 12], lean: 6 },
   nose: { r: 100, y: -62, w: 28, low: 8 },
   mouth: { r: 96, y: -40 },
-  ear: { phi: 100, r: 71, y: -151 },
+  ear: { phi: 100, r: 74, y: -151 },
   tuft: { r: 24, y: -176 },
   // (on the cheek under the eye's patch and outside it: half on the patch's edge it read as a smudge of the lid)
   blush: { phi: 68, r: 84, y: -42 },
@@ -1115,7 +1285,9 @@ function faceGeo(yawDeg: number): FaceGeo {
   const low = FM.nose.low * smootherstep(0, 0.5, ps);
   // (an eye turning away gets a little shorter as well as narrower: reference 02, 07, 08's far eyes)
   const feat = (phi: number, r: number, y: number, eye = false): FeatT => {
-    const x = at(phi, r), sx = fs(phi);
+    // (three-quarter, the far eye sits a few units in from where its longitude puts it: there it lay on the skull's
+    // contour with its lid line over the edge; now a hair of its patch's cream shows between it and the contour)
+    const x = at(phi, r) - (eye && phi > 0 ? 8 * ps * pc : 0), sx = fs(phi);
     return { x, y, sx, sy: 0.84 + 0.16 * smootherstep(0.4, 0.68, sx), vis: eye ? smootherstep(-0.36, -0.12, Math.cos(phi * D2R + psi)) : vis(phi), inner: eye ? (phi < 0 ? 1 : -1) : noseX >= x ? 1 : -1 };
   };
   return {
@@ -1126,7 +1298,7 @@ function faceGeo(yawDeg: number): FaceGeo {
     mouth: { x: at(0, FM.mouth.r + fwd), y: FM.mouth.y + low, sx: Math.pow(pc, 0.6) },
     ears: [-1, 1].map((sd) => {
       const th = sd * FM.ear.phi * D2R + psi;
-      return { x: cx + FM.ear.r * Math.sin(th), y: FM.ear.y + 4 * ps, rot: 0.05 * Math.sin(th) - 0.3 * ps, sx: lerp(0.66, 1, pc) };
+      return { x: cx + FM.ear.r * Math.sin(th), y: FM.ear.y + 4 * ps, rot: 0.14 * Math.sin(th) - 0.3 * ps, sx: lerp(0.7, 1, pc) };
     }),
     tuft: [at(0, FM.tuft.r), FM.tuft.y],
   };
@@ -1159,10 +1331,14 @@ function headLobes(G: FaceGeo) {
 }
 /** The bridge of the nose on a turned head, at height y: the far eye's patch lies beyond it (a gentle bow toward that
  * eye, so the patch shows as a rim round the eye's inner side, never as a patch cut by a straight line). */
-const ridgeX = (G: FaceGeo, y: number) => G.cx + G.ps * (103 - 0.0075 * (y + 90) ** 2);
+const ridgeX = (G: FaceGeo, y: number) => G.cx + G.ps * (103 - 0.0075 * (y + 90) ** 2) - 12 * G.ps * G.pc;
 /** The skull's edge at G's yaw: its top over x, its far side at height y. */
 const skullTop = ([kx, ky, krx, kry]: Lobe, x: number) => ky - kry * Math.sqrt(Math.max(0, 1 - ((x - kx) / krx) ** 2));
 const skullSide = ([kx, ky, krx, kry]: Lobe, y: number) => kx + krx * Math.sqrt(Math.max(0, 1 - ((y - ky) / kry) ** 2));
+/** The head's far edge at height y: the outermost of its masses there (under the skull's middle its cheek, jaw and
+ * muzzle stand out past the skull). */
+const headSide = (L: ReturnType<typeof headLobes>, y: number) =>
+  Math.max(...[L.skull, L.cheekF, L.jaw, L.muzzle].map((l) => (Math.abs(y - l[1]) < l[3] ? skullSide(l, y) : -Infinity)));
 /** How far along a ray from (ox, oy) it leaves an ellipse (0 when it misses it). */
 function rayEll(ox: number, oy: number, dx: number, dy: number, [ex, ey, a, b, rot = 0]: Lobe): number {
   const c = Math.cos(rot), s = Math.sin(rot);
@@ -1223,11 +1399,6 @@ function gradL(c: C2, x0: number, y0: number, x1: number, y1: number, stops: Sto
   for (const [k, col] of stops) g.addColorStop(clamp(k), col);
   c.fillStyle = g; c.fillRect(-900, -900, 1800, 1800);
 }
-/** A mass's volume (the references: "soft internal gradients, broad shadow planes"): inside the clip, the base lit toward
- * (lx, ly) through the fur's light (a gold top) and fading at radius rx × ry into what is under it (the shade). */
-function volume(c: C2, f: FurPalette, lx: number, ly: number, rx: number, ry: number, lit = 1) {
-  gradE(c, lx, ly, rx, ry, [[0, mixs(f.base, f.light, lit)], [0.34, mixs(f.base, f.light, 0.45 * lit)], [0.62, f.base], [0.86, mixs(f.base, f.shade, 0.55)], [1, css(f.shade, 0)]]);
-}
 /** The fur's tones, one recipe for every mass (the skull, the body, the limbs, the tail), so the parts agree wherever
  * they meet (reference 01, 02, 08: flat fills told apart by a few crisp shapes, each a step of the same ladder):
  * `mid` the fur itself; `plane` its shadow plane, a step down and a little redder; `crease` the deepest accent (an
@@ -1253,41 +1424,6 @@ export function furMass(c: C2, f: FurPalette, shape: Path2D, y0: number, y1: num
   for (const p of o.lits ?? []) { c.fillStyle = T.lit; c.fill(p); }
   for (const p of o.creases ?? []) { c.fillStyle = T.crease; c.fill(p); }
   c.restore();
-}
-/** An ellipse whose arcs [a0, a1, n, sweep] (canvas angles, rad, a0 < a1, in increasing order within one turn from
- * the first a0) carry n SOFT points of fur each (reference 01: one or two small rounded points, never spikes): their
- * tips on the ellipse (so the mass never grows), the dips between them `depth` of the radius inside it, each point
- * leaning toward a1 (sweep 1) or a0 (−1); the outline is one smooth curve through it all. */
-type TuftArc = [number, number, number, 1 | -1];
-function tuftEll(x: number, y: number, rx: number, ry: number, arcs: TuftArc[], depth = 0.08): Path2D {
-  const at = (a: number, k: number): Pt => [x + rx * k * Math.cos(a), y + ry * k * Math.sin(a)];
-  const pts: Pt[] = [];
-  const plain = (a: number, b: number) => { const n = Math.max(1, Math.ceil((b - a) / 0.2)); for (let i = 1; i <= n; i++) pts.push(at(a + ((b - a) * i) / n, 1)); };
-  const start = arcs[0]![0];
-  pts.push(at(start, 1));
-  let cur = start;
-  for (const [a0, a1, n, sw] of arcs) {
-    plain(cur, a0);
-    const st = (a1 - a0) / n;
-    for (let j = 0; j < n; j++) {
-      const aA = a0 + st * j;
-      if (sw > 0) { pts.push(at(aA + 0.3 * st, 1 - depth), at(aA + 0.75 * st, 1 - 0.35 * depth), at(aA + st, 1)); }
-      else { pts.push(at(aA + 0.25 * st, 1 - 0.35 * depth), at(aA + 0.7 * st, 1 - depth), at(aA + st, 1)); }
-    }
-    cur = a1;
-  }
-  plain(cur, start + TAU - 0.1);
-  return smooth(pts, true, 0.5);
-}
-/** Short fur strokes (the references: "subtle short strokes on the forehead, cheeks and tail, never noisy"): each [x, y,
- * angle, length, width], in one colour, round-capped and gently curved. */
-function strokes(c: C2, col: string, list: [number, number, number, number, number][], bend = 0.18) {
-  c.strokeStyle = col; c.lineCap = 'round';
-  for (const [x, y, a, len, w] of list) {
-    const dx = Math.cos(a) * len, dy = Math.sin(a) * len;
-    c.lineWidth = w; c.beginPath(); c.moveTo(x, y);
-    c.quadraticCurveTo(x + dx * 0.5 - dy * bend, y + dy * 0.5 + dx * bend, x + dx, y + dy); c.stroke();
-  }
 }
 /** A blade of fur: a tapered wedge from its root (a to b) to its tip, bowed sideways by `bow` of its length. The
  * references' tufts are two or three such filled shapes (a forelock, a point on the cheek), never hair strokes. */
@@ -1338,21 +1474,34 @@ function headOutline(G: FaceGeo, crown = true): Path2D[] {
 /** What the head's painter needs of an eye: its place, its half-size as drawn there, how much of it shows. */
 interface EyeSpot { x: number; y: number; rx: number; ry: number; vis: number }
 const eyeSpots = (G: FaceGeo): EyeSpot[] => G.eyes.map((e) => ({ x: e.x, y: e.y, rx: FM.eye.rx * e.sx, ry: FM.eye.ry * e.sy, vis: e.vis }));
-/** The cream patch round an eye (reference 01: an egg that hugs the eye, taller above it than below, its top a
- * little narrower). The lids are laid over the eye in this cream, so it reaches past the eye all round. */
-function patchPath(e: EyeSpot, down = 0): Path2D {
-  const P = FM.patch, k = clamp(e.rx / FM.eye.rx, 0.5, 1), rx = e.rx + P.side * k, top = e.ry + P.up, bot = e.ry + P.down + down, pts: Pt[] = [];
-  for (let i = 0; i < 40; i++) {
-    const a = (i / 40) * TAU, s = Math.sin(a);
-    pts.push([e.x + rx * Math.cos(a) * (1 - 0.05 * Math.max(0, -s) ** 2), e.y + (s < 0 ? top : bot) * s]);
+/** An eye's patch at a height `dy` from the eye's centre: how far its two edges lie from that centre, [toward the
+ * nose, away from it] (head units; an eye of half-size rx × ry on a head whose yaw's sine is `ps`; a narrow far eye's
+ * margins scaled by `k`). The painter draws the patch from this and the rig asks it, so the lids stay on the cream. */
+function patchSpan(dy: number, rx: number, ry: number, ps: number, k = 1): [number, number] {
+  const P = FM.patch, pIn = lerp(P.in[0]!, P.in[1]!, ps) * k, pOut = lerp(P.out[0]!, P.out[1]!, ps) * k;
+  const s = clamp(dy / (ry + (dy < 0 ? P.up : P.down)), -1, 1), up = Math.max(0, -s) ** 2;
+  // (the top a little narrower, and leaning toward the nose on the full front)
+  const w = (rx + 0.5 * (pIn + pOut)) * Math.sqrt(1 - s * s) * (1 - 0.1 * up), mid = 0.5 * (pIn - pOut) + P.lean * (1 - ps) * k * up;
+  return [mid + w, w - mid];
+}
+/** The cream patch round an eye (reference 01, 02: a lobe taller above the eye than below, the eye low in it);
+ * `inner`: which way the nose lies. The lids are laid over the eye in this cream, so it reaches past the eye all round. */
+function patchPath(e: EyeSpot, inner: 1 | -1, ps: number): Path2D {
+  const P = FM.patch, k = clamp(e.rx / FM.eye.rx, 0.5, 1), top = e.ry + P.up, bot = e.ry + P.down, pts: Pt[] = [];
+  for (let i = 0; i < 48; i++) {
+    const a = (i / 48) * TAU, s = Math.sin(a), dy = (s < 0 ? top : bot) * s, [uIn, uOut] = patchSpan(dy, e.rx, e.ry, ps, k);
+    pts.push([e.x + inner * (Math.cos(a) >= 0 ? uIn : -uOut), e.y + dy]);
   }
   return smooth(pts, true, 0.5);
 }
-/** An eye's patch as a part of its own, origin the eye's centre (the turned views' eye at rest): the rig lays it under
- * an eye that has grown (wide, startled) or whose lids slant (worried, sad, a frown), so the lids, which are cut for
- * the eye as it is then, stay on cream: the patch's top follows the brow. */
-function paintPatch(c: C2, f: FurPalette) {
-  c.fillStyle = furTones(f).cream; c.fill(patchPath({ x: 0, y: 0, rx: FM.eye.rx, ry: FM.eye.ry, vis: 1 }));
+/** The top of the cheek under an eye and outside it, in the fur's light tone: an oval that wraps the eye's lower outer
+ * side (the cream is painted over its inner part). */
+const cheekLit = (e: EyeSpot, inner: 1 | -1) => ell(e.x - inner * 5, e.y + 0.62 * e.ry, e.rx + 9, e.ry + 3);
+/** An eye's patch as a part of its own, origin the eye's centre, the nose toward +x (an eye of half-size rx × ry on a
+ * head whose yaw's sine is `ps`): the rig lays it under an eye that has grown (wide, startled), so the lids, which are
+ * cut for the eye as it is then, stay on cream. */
+function paintPatch(c: C2, f: FurPalette, ps: number, rx = FM.eye.rx, ry = FM.eye.ry) {
+  c.fillStyle = furTones(f).cream; c.fill(patchPath({ x: 0, y: 0, rx, ry, vis: 1 }, 1, ps));
 }
 /** The nose at G's yaw (reference 01: a rounded heart, deeper than a flat triangle, its point running into the
  * philtrum): turned, its near side stays whole and its far side shortens, never sheared (reference 02). */
@@ -1360,6 +1509,18 @@ function nosePath(G: FaceGeo): Path2D {
   const N = G.nose, k = N.w / 31, far = lerp(1, 0.42, Math.pow(G.ps, 1.5));
   const P = (x: number, y: number): Pt => [N.x + (x < 0 ? x : x * far) * k + (y > 8 ? 3 * G.ps : 0), N.y + y];
   return smooth([P(-15.5, -4.5), P(-8.5, -9), P(0, -8), P(8.5, -9), P(15.5, -4.5), P(10.5, 3.5), P(0, 9.5), P(-10.5, 3.5)], true, 0.62);
+}
+/** The lower face's cream at G's yaw, `near` its near eye: the muzzle's bun, and the points of the outline of the bun,
+ * the chin and, turned, the lobe that joins the near eye's patch to them (paintHeadAt fills it; the lids ask where it
+ * meets the cheek under the eye: LID_SEAM). */
+function lowerFace(G: FaceGeo, near: EyeSpot) {
+  const ps = G.ps, pc = G.pc, kF = smootherstep(0.75, 1, pc);
+  const bun: Lobe = [G.cx + (HM.muzzle.Z + G.fwd - 12) * ps, lerp(-34, -31, kF), Math.hypot(lerp(66, 75, kF) * pc, 58 * ps), lerp(29, 39, kF)];
+  const chin: Lobe = [G.cx + 34 * ps, -14, Math.hypot(58 * pc, 44 * ps), 24];
+  // turned, the near eye's patch runs into the lower face too: at the eye's inner lower corner, the cheek under the
+  // rest of the eye fur (reference 02); in profile along the patch's whole width (reference 05)
+  const join: Lobe = ps > 0.95 ? [near.x + 4 * ps, -42, near.rx + 4, 22] : [near.x + 0.9 * near.rx, near.y + 0.85 * near.ry, 0.5 * near.rx, 15];
+  return { kF, bun, pts: hullPts((bun[0] + chin[0]) / 2, -22, ps > 0.3 ? [bun, chin, join] : [bun, chin], 16) };
 }
 /** how far the shadow plane reaches in from the back of a profile's skull (head units; none on the full front), and
  * how much further up it reaches from under a turned head than the 7 units under the full front's cheeks: the two make
@@ -1385,6 +1546,10 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
   fillLeft(c, head, headAt(-7 * ps, 12), T.lit);
   c.fillStyle = T.lit;
   if (ps < 0.3) { c.fill(E(L.cheekN, 4, 0, -9, -12)); c.fill(E(L.cheekF, -4, 0, -9, -12)); }
+  // (and on the full front the top of each cheek, under and outside its eye: reference 01. A raised lower lid is the
+  // cheek come up over the eye, in the cheek's own tone: this light on the full front, the fur's mid tone on a turned
+  // head, whose cheek under the eye has no light plane: a lit oval there was a ball on the cheek)
+  if (ps < 0.3) eyes.forEach((e, j) => c.fill(cheekLit(e, j === 0 ? 1 : -1)));
   if (crown) {
     const tx = G.cx + FM.tuft.r * ps, ty = ky - kry * Math.sqrt(Math.max(0, 1 - ((tx - kx) / krx) ** 2)) + 4, B = crownBlades(tx, ty, lerp(1, 0.8, ps));
     c.fillStyle = T.plane; c.fill(B[0]!); c.fill(B[2]!);
@@ -1402,26 +1567,58 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
     for (let y = -190; y <= 0; y += 10) beyond.lineTo(ridgeX(G, y), y);
     beyond.lineTo(400, 0); beyond.lineTo(400, -200); beyond.closePath();
     c.save(); c.clip(beyond);
-    c.fillStyle = T.cream; c.fill(patchPath(far));
+    c.fillStyle = T.cream; c.fill(patchPath(far, -1, 0));
     c.restore();
   }
   c.fillStyle = T.cream;
-  // (turned, the near eye's patch runs down into the muzzle's cream: reference 02)
-  c.fill(patchPath(near, 16 * ps));
+  c.fill(patchPath(near, 1, ps));
   // the lower face is one cream shape: the muzzle's bun (the nose at its top, the mouth on it) and under it the chin,
-  // down to the head's lower edge, where it meets the chest's cream (reference 01: no band of fur under the muzzle)
-  // (turned, the cheek under the near eye is cream too, so the patch runs into the lower face along its whole width:
-  // reference 02; on the full front the patches stand apart from the muzzle: reference 01)
-  const bun: Lobe = [G.cx + (HM.muzzle.Z + G.fwd - 12) * ps, -34, Math.hypot(66 * pc, 58 * ps), 29];
-  const chin: Lobe = [G.cx + 34 * ps, -14, Math.hypot(58 * pc, 44 * ps), 24];
-  const cheek: Lobe = [near.x + 4 * ps, -42, near.rx + 4, 22];
-  const lower = smooth(hullPts((bun[0] + chin[0]) / 2, -22, ps > 0.3 ? [bun, chin, cheek] : [bun, chin], 16), true, 0.5), bunP = E(bun);
+  // down to the head's lower edge, where it meets the chest's cream (reference 01: no band of fur under the muzzle).
+  // On the full front (`kF`) the bun is reference 01's wide dome: it comes up to the nose's top and out under the
+  // eyes' inner halves, where the patches run into it, the cheeks outside it fur
+  const { kF, bun, pts: lowerPts } = lowerFace(G, near);
+  const lower = smooth(lowerPts, true, 0.5), bunP = E(bun);
+  c.save();
+  if (kF > 0.5) {
+    // the full front: the cream rises beside the nose to the eyes' inner corners, and the fur comes down between the
+    // patches in a V to the nose (reference 01). The V is cut out of the lower face only: the patches stay whole
+    const V = smooth([[-36, -160], [-27, -103], [-11.5, -70], [0, -60], [11.5, -70], [27, -103], [36, -160]].map(([x, y]) => [G.cx + x!, y!] as Pt), true, 0.25);
+    const notV = new Path2D(); notV.rect(-900, -900, 1800, 1800); notV.addPath(V);
+    c.clip(notV, 'evenodd');
+    // (the cream beside the nose, wide enough to fill the corner between each patch's lower end and the bun's top and
+    // tall enough to meet the patch where the V's edge leaves it: narrower, it left a small triangle of fur in that
+    // corner and a ledge in the V's edge, both plain once a raised lid had taken the eye away from beside them)
+    c.fill(ell(G.cx, -80, 60, 24));
+  }
   c.fill(lower);
+  if (ps > 0.3 && ps <= 0.95) {
+    // part turned, the cream that runs down from the near eye's patch into the muzzle has one edge toward the nose:
+    // the corner between the patch's edge and the lobe that joins it to the lower face is filled (it was a step
+    // half-way down that cream, plain once a raised lid had taken the eye from beside it)
+    const A: Pt = [near.x + patchSpan(0, near.rx, near.ry, ps, clamp(near.rx / FM.eye.rx, 0.5, 1))[0] - 0.4, near.y];
+    let B: Pt | null = null, best = -Infinity;
+    for (const q of lowerPts) {
+      // (the lobe's own side toward the nose, not the muzzle's top beyond it)
+      if (q[0] < near.x || q[0] > near.x + 1.4 * near.rx + 5 || q[1] < near.y + 0.4 * near.ry || q[1] > near.y + 1.3 * near.ry) continue;
+      const k = (q[0] - A[0]) / (q[1] - A[1]);
+      if (k > best) { best = k; B = q; }
+    }
+    if (B) {
+      // (run on two units past the point it touches the lobe at, into the cream: ended on it, a nick was left there)
+      const fillIn = new Path2D(), x = near.x + 0.6 * near.rx, k = 1 + 2 / Math.hypot(B[0] - A[0], B[1] - A[1]);
+      const bx = A[0] + (B[0] - A[0]) * k, by = A[1] + (B[1] - A[1]) * k;
+      fillIn.moveTo(A[0], A[1]); fillIn.lineTo(bx, by); fillIn.lineTo(x, by); fillIn.lineTo(x, A[1]); fillIn.closePath();
+      c.fill(fillIn);
+    }
+  }
   // the planes, crisp: the chin's underside (the fur's shadow plane carried across the cream, thinner), a light band
-  // along the top of the bun about the nose (not out along the cheek: there the cream is one field)
+  // along the top of the bun about the nose (not out along the cheek: there the cream is one field). The band thins
+  // to a point at each end (cut by a round a little taller than the bun and narrower): cut square, its ends stood
+  // out in the cream beside the nose once a raised cheek's lid had taken the fur away from them
   fillLeft(c, lower, headAt(SHADE_BACK * ps, -5), T.creamPlane);
-  c.save(); c.clip(lower); c.clip(ell(G.nose.x - 6 * ps, bun[1], bun[2] * 0.6, 60));
+  c.save(); c.clip(lower); c.clip(ell(G.nose.x - 6 * ps, bun[1], bun[2] * 0.72, bun[3] + 1.5));
   fillLeft(c, bunP, E(bun, -4 * ps, 6), T.creamLit);
+  c.restore();
   c.restore();
   c.restore();
   // the nose, its small highlight on the upper side toward the light
@@ -1435,13 +1632,13 @@ function paintHeadT(c: C2, f: FurPalette, G: FaceGeo, crown = true) { paintHeadA
 function paintHead(c: C2, f: FurPalette, crown = true) {
   paintHeadAt(c, f, GEO_P, [{ x: SK.eye[0], y: SK.eye[1], rx: EYE_P.rx, ry: EYE_P.ry, vis: 1 }], crown);
 }
-/** The cream the lids are painted in. The upper lid: the eye patch's own taken this part of the way to the cream's
- * shadow plane, so a lid laid over the eye is seen as a lid, a round of skin with the eye's own outline (in the patch's
- * cream itself a lowered lid left a bar across a blank disc and a shut eye a line on one). The lower lid: the patch's
- * own cream, no darker. It is the cheek rising under the eye, and in any tone of its own it was a disc inside the
- * patch (a bag under a smile's eye, a target round a happy eye's arc): a raised lower lid is the patch itself come up
- * over the eye, and the happy eye a dark arc on plain cream. */
-const LID_TONE = { upper: 0.4, lower: 0 };
+/** The cream the lids are painted in: the eye patch's own, no darker (how far toward the cream's shadow plane each
+ * would go; both 0). An upper lid in a tone of its own was a muddy tan patch over the eye, a lower one a disc inside
+ * the patch. A lowered upper lid is the patch itself come down over the eye, under the eye's firm dark lid line
+ * (reference 02); what tells it from a blank patch is that line and the patch's shape, a lobe and never a disc. A
+ * raised lower lid is the cheek come up: the patch's cream where the cheek under the eye is cream (the profile), the
+ * fur where it is fur (the turned heads and the full front: paintLidL, paintLidSeam). */
+const LID_TONE = { upper: 0, lower: 0 };
 /** A turned eye shut by its lid (a blink, a held shut eye): the lid's edge bows down as the eye flattens under it, by
  * this much of the eye's half-height at its middle (the lower half of a flat ellipse, the eye's own lower outline
  * come up to meet the lid), so the shut eye is a round lid over a curved lash line, never a straight bar. */
@@ -1462,13 +1659,10 @@ function paintEyeBall(c: C2, f: FurPalette, rx: number, ry: number, I: { dx: num
   fillLeft(c, ir, ell(I.dx, I.dy - 0.3 * I.ry, I.rx * 1.05, I.ry * 0.92), f.iris);
   fillLeft(c, ir, ell(I.dx, I.dy - 0.13 * I.ry, I.rx * 1.01, I.ry * 0.97), f.irisRing);
   c.restore();
-  // a thin dark contour all round that swells into the upper lid (about a ninth of the eye's height at the top)
+  // a thin dark contour all round that swells into the upper lid: thickest at the top (about a ninth of the eye's
+  // height), still heavy down the eye's outer side (−x), run out at the bottom and toward the nose (reference 01, 02)
   c.strokeStyle = f.lid; c.lineWidth = 1.5; c.stroke(eye);
-  const lid = new Path2D();
-  lid.ellipse(0, 0, rx + 0.9, ry + 0.9, 0, Math.PI, TAU);
-  lid.ellipse(0, 0.1 * ry, rx - 0.4, 0.92 * ry, 0, TAU, Math.PI, true);
-  lid.closePath();
-  c.fillStyle = f.lid; c.fill(lid);
+  fillLeft(c, ell(0, 0, rx + 0.9, ry + 0.9), ell(1.5, 0.1 * ry, rx - 0.9, 0.92 * ry - 0.2), f.lid);
 }
 /** The eye's glints, about the iris's centre: one main highlight up on the light's side (about a sixth of the eye's
  * height), a small second one low on the other side (reference 01, 02). `k` their size. */
@@ -1479,7 +1673,10 @@ function paintGlints(c: C2, f: FurPalette, x: number, y: number, k = 1) {
 /** the profile eye's size (head units: a taller oval, reference 05) and its iris, forward toward the nose */
 const EYE_P = { rx: 26, ry: 35.5 }, IRIS_P = { dx: 3.8, dy: 1.6, rx: 21, ry: 30.2 };
 /** the turned views' iris (toward the nose, a little low: the white shows as a crescent on the eye's outer side) */
-const IRIS_T = { dx: 4.6, dy: 1.6, rx: 22, ry: 24.6 };
+const IRIS_T = { dx: 5.2, dy: 3.4, rx: 23.4, ry: 27.6 };
+/** Three-quarter, the near eye's iris stays on its outer side (the eyes meet the viewer) until a look the way the face
+ * points (Expr.lookX) passes this; from there it is on the nose's side. */
+const MEET_LOOK = 0.24;
 function paintEye(c: C2, f: FurPalette) {
   // origin: the eye's centre (facing right): the eyeball, its glints up and ahead (the profile has one eye: baked in)
   paintEyeBall(c, f, EYE_P.rx, EYE_P.ry, IRIS_P);
@@ -1525,12 +1722,45 @@ function paintLidHorns(c: C2, col: string) {
 }
 /** the arch's height (head units) at full weight */
 const ARCH_H = 11;
+/** A raised lower lid's upper edge is an arch about the eye's middle. Raised all the way, its top is this far up the
+ * eye (in the eye's half-heights from its centre) and it falls LID_DROP of the eye's half-height over the eye's
+ * half-width and 3.5: it runs just inside the eye's thick upper lid line (paintEyeBall), which is then all that shows
+ * of the eye, a dark arc that thins to its ends. */
+const LID_ARC = -0.845, LID_DROP = 0.554;
 /** A lower lid, its origin the ends of its upper edge: the edge an arch rising 12 (so the raised lid leaves a crescent
  * eye), the bottom half of a disc below. */
 function paintLidL(c: C2, col: string) {
   const p = new Path2D(); p.moveTo(-30, 0); p.quadraticCurveTo(0, -24, 30, 0); p.ellipse(0, 0, 30, 30, 0, 0, Math.PI); p.closePath();
   c.fillStyle = col; c.fill(p);
 }
+/** The cream beside a cheek's raised lid, toward the nose: the corner of a 30 x 30 square (the corner at the origin,
+ * the square up and toward the cheek, -x) left outside the quarter round that joins the square's two far ends. The
+ * rig stretches it from the point where the lower face's cream meets the cheek under the eye's patch (LID_SEAM) up to
+ * the end of the lid's dark arc: the lid's fur ends in that round, as a cheek does, and runs into the muzzle's
+ * outline. (Painted into the lid's own drawing, that edge stretched with the lid: a step half-way up a lid part of the
+ * way up. A straight edge from the eye's inner corner made the risen cheek a pad with a hard side.) */
+function paintLidSeam(c: C2, col: string) {
+  c.fillStyle = col;
+  c.beginPath(); c.moveTo(-30, 0); c.ellipse(-30, -30, 30, 30, 0, Math.PI / 2, 0, true); c.lineTo(1, -30); c.lineTo(1, 1); c.lineTo(-30, 1); c.closePath(); c.fill();
+}
+/** Where the lower face's cream meets the cheek's fur just under the near eye's patch, on each turned head (GEO's
+ * order): `x`, how far toward the nose from the eye's centre (head units). The same on the full front's other eye.
+ * Where that meeting is on the steep side of the lobe that joins the patch to the lower face (three-quarter), the
+ * point is the corner at that side's foot, `below` the level under the patch: a raised lid's edge runs into the
+ * muzzle's outline there (ended higher, on the lobe's side, it left that side as a step under it). */
+const LID_SEAM = GEO.map((G) => {
+  const near = eyeSpots(G)[0]!, y = near.y + near.ry + FM.patch.down + 1.5, pts = lowerFace(G, near).pts;
+  let x = Infinity, below = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i]!, b = pts[(i + 1) % pts.length]!;
+    if (a[1] === b[1] || (a[1] - y) * (b[1] - y) > 0) continue;
+    const xi = a[0] + ((y - a[1]) / (b[1] - a[1])) * (b[0] - a[0]);
+    if (xi >= x) continue;
+    const foot = Math.abs(b[1] - a[1]) > Math.abs(b[0] - a[0]) ? (a[1] > b[1] ? a : b) : null;
+    x = foot ? foot[0] : xi; below = foot ? foot[1] - y : 0;
+  }
+  return { x: x - near.x, below };
+});
 /** A lid's edge line (a bar, origin its centre, ±29): the eye's THICK DARK upper lid line carried down with the lid. */
 function paintLidLine(c: C2, f: FurPalette) {
   c.strokeStyle = f.lid; c.lineWidth = 3.4; c.lineCap = 'round';
@@ -1619,23 +1849,30 @@ function leaf(b: number, w: number, h: number, len: number, tx = 0, dx = 0, dy =
   p.closePath();
   return p;
 }
-/** An ear, its origin the base, pointing up (references 01, 02, 08): a LEAF about half the head's height, widest low
- * down, its edges nearly straight to a pointed tip. Seen from the front (`far` false): its back in the fur with a light
- * rim along the back edge (−x); the hollow a darker warm rust; the front edge folded over the hollow, in the fur (+x),
- * a dark crescent under the fold and low in the hollow; flat tones, crisp edges. Seen from behind (`far`: the far ear
- * in profile and three-quarter): the fur and one shadow plane, no hollow. */
-const EAR = { b: 26, w: 36, h: 26, len: 92 };
+/** An ear, its origin the base, pointing up (references 01, 02, 08): a tall LEAF, more than half the head's height,
+ * wide at its base and widest low down, its edges nearly straight to a pointed tip that carries a small tuft (two short
+ * blades of the ear's own fur). Seen from the front (`far` false): its back in the fur with a light band along the back
+ * edge (−x); the hollow a darker warm rust; the front edge folded over the hollow, in the fur (+x), a dark crescent
+ * under the fold and low in the hollow; flat tones, crisp edges. Seen from behind (`far`: the far ear in profile): the
+ * fur and one shadow plane, no hollow. */
+const EAR = { b: 30, w: 39, h: 34, len: 112, tip: -8 };
+/** How far the ear's hollow goes from the palette's `ear` toward its `inner` (reference 01, 02: a warm hollow lighter
+ * than the fold's shadow in it, where the rust alone made the hollow and its fold one dark field at a viewer's size). */
+const EAR_HOLLOW = 0.3;
 function paintEar(c: C2, f: FurPalette, far: boolean) {
-  const T = furTones(f), outer = leaf(EAR.b, EAR.w, EAR.h, EAR.len, -1);
+  const T = furTones(f), L = EAR.len, tx = EAR.tip, outer = leaf(EAR.b, EAR.w, EAR.h, L, tx);
   c.fillStyle = T.mid; c.fill(outer);
-  if (far) { fillLeft(c, outer, leaf(EAR.b, EAR.w, EAR.h, EAR.len, -1, 9, -9), T.plane); return; }
-  fillLeft(c, outer, leaf(EAR.b, EAR.w, EAR.h, EAR.len, -1, 4.5, 3), T.lit);
-  const inner = leaf(15, 25.5, 24, 79, -1, -2.5, -1);
-  c.fillStyle = f.ear; c.fill(inner);
-  c.save(); c.clip(inner);
-  const fold = (dx: number) => { const p = new Path2D(); p.moveTo(dx - 3, -86); p.bezierCurveTo(dx + 9, -60, dx + 9, -28, dx - 1, 12); p.lineTo(60, 12); p.lineTo(60, -86); p.closePath(); return p; };
-  c.fillStyle = f.earFold; c.fill(fold(-7)); c.fill(ell(-7, 6, 17, 15));
-  c.fillStyle = T.mid; c.fill(fold(0));
+  c.fill(blade([tx - 7, -L + 16], [tx + 1, -L + 8], [tx - 7.5, -L - 11], 0.16)); c.fill(blade([tx - 1, -L + 9], [tx + 6, -L + 17], [tx + 5, -L - 6], -0.12));
+  if (far) { fillLeft(c, outer, leaf(EAR.b, EAR.w, EAR.h, L, tx, 9, -9), T.plane); return; }
+  fillLeft(c, outer, leaf(EAR.b, EAR.w, EAR.h, L, tx, 4.5, 3), T.lit);
+  const inner = leaf(18, 28.5, 30, L - 15, tx, -2.5, -1);
+  const fold = (dx: number) => { const p = new Path2D(); p.moveTo(dx + tx - 1, -L + 6); p.bezierCurveTo(dx + 11, -0.65 * L, dx + 13, -0.3 * L, dx + 3, 12); p.lineTo(60, 12); p.lineTo(60, -L + 6); p.closePath(); return p; };
+  // the hollow, painted only where it shows (the fold over it is the ear's own fur, already there: painted over a
+  // whole hollow, the hollow's edge showed through as a dark hairline along the fold's far edge)
+  const open = new Path2D(); open.rect(-900, -900, 1800, 1800); open.addPath(fold(0));
+  c.save(); c.clip(inner); c.clip(open, 'evenodd');
+  c.fillStyle = mixs(f.ear, f.inner, EAR_HOLLOW); c.fillRect(-900, -900, 1800, 1800);
+  c.fillStyle = f.earFold; c.fill(fold(-7)); c.fill(ell(-5, 6, 19, 15));
   c.restore();
 }
 /** The crown tuft (a character's own mark: a spec with `tuft`): three filled blades on the crown, origin their root,
@@ -1691,10 +1928,17 @@ function bodyShape(slim: number): Path2D {
  * above), and the body under the haunch, well inside the haunch's edge: what a stride's swing of the haunch
  * uncovers behind it is shadow, and ahead of it the fur's own tone. */
 const bodyBackPlane = (slim: number) => smooth(slimX([[-8, -252], [-34, -212], [-54, -170], [-62, -140], [-59, -119], [-48, -104], [-30, -94], [-14, -80], [-6, -56], [-6, -20], [-10, 10], [-10, 40], [-130, 40], [-130, -252]], slim), true, 0.5);
+/** The same shadow as the back's fur takes it: a crescent INSIDE the back from the nape to the rump, a little further
+ * into the body, the back's own edge left in the fur's tone for a strip (the light that comes round a form's far
+ * side). With the shadow run out to the edge, the back and the tail behind it were two dark fields either side of
+ * the contour, and at a viewer's size the figure and its tail were one mass with a groove in it; the edge strip is
+ * the figure's lit contour against the tail's shadow. Below the rump's widest part it runs out to the contour, as it
+ * did (the body under and behind the haunch). */
+const bodyBackCore = (slim: number) => smooth(slimX([[-6, -250], [-26, -214], [-44, -172], [-52, -140], [-52, -119], [-46, -104], [-30, -94], [-14, -80], [-6, -56], [-6, -20], [-10, 10], [-10, 40], [-130, 40], [-130, -6], [-92, -40], [-88, -78], [-81, -112], [-69, -150], [-53, -191], [-37, -225], [-18, -244]], slim), true, 0.5);
 function paintBody(c: C2, f: FurPalette, slim: number) {
   const T = furTones(f), S = (pts: Pt[], t = 0.5) => smooth(slimX(pts, slim), true, t);
   const body = bodyShape(slim);
-  furMass(c, f, body, BODY_Y[0], BODY_Y[1], { planes: [bodyBackPlane(slim)], drift: BODY_DRIFT });
+  furMass(c, f, body, BODY_Y[0], BODY_Y[1], { planes: [bodyBackCore(slim)], drift: BODY_DRIFT });
   c.save(); c.clip(body);
   // the cream: the body's front from the throat to the floor, itself the front contour; its rear edge an S (two soft
   // points of fur on the chest, then back over the belly to the front of the haunch), so it still shows past a resting arm
@@ -1723,7 +1967,8 @@ function paintBack(c: C2, f: FurPalette, slim: number) {
   const body = backShape(slim);
   // lit from the front-right (the screen, the lamp): the form shadow one crescent down the far side of the back and
   // under the rump
-  const far = S([[-40, -262], [-58, -214], [-76, -160], [-82, -100], [-74, -50], [-48, -18], [-10, -4], [30, 2], [30, 30], [-150, 30], [-150, -262]]);
+  // (a crescent inside the back's far side, the far edge itself left in the fur's tone: bodyBackCore)
+  const far = S([[-30, -252], [-48, -214], [-66, -160], [-72, -100], [-66, -50], [-44, -18], [-10, -4], [30, 2], [30, 30], [-150, 30], [-150, -14], [-97, -44], [-99, -84], [-98, -116], [-87, -164], [-60, -206], [-36, -234]]);
   furMass(c, f, body, -248, 14, { planes: [far], drift: BODY_DRIFT });
   c.save(); c.clip(body);
   // the near haunch: a big lobe on the lower front third, the body's own tone, told by a light crescent along its
@@ -1836,8 +2081,10 @@ function paintPaw(c: C2, f: FurPalette, pointing: boolean) {
 const THIGH_PTS: Pt[] = [[-46, -113], [-17, -105], [5, -85], [17, -57], [22, -29], [24, -7], [21, 6], [11, 14], [-28, 15.5], [-66, 13], [-88, -1], [-100, -30], [-100.5, -62], [-90, -94], [-70, -109]];
 /** the hip and the thigh's angle the haunch's art is drawn for: the near leg at rest */
 const THIGH_REST = { hip: [-4, -58] as Pt, a: -0.09 };
-/** how much of its leg's swing from rest the haunch's art turns by (the rest shows as the foot's own travel) */
-const THIGH_TURN = 0.45;
+/** how much of its leg's swing from rest the haunch's art turns by (the rest shows as the foot's own travel): with a
+ * leg that reaches forward, where more would take its rear down through the ground, and with one that trails, where
+ * the haunch is seen to open behind the body: a leg that works */
+const THIGH_TURN = [0.4, 0.65] as const;
 /** a point of the body at rest (before its width) in the haunch's own frame: origin the hip, turned back by its rest angle */
 const onThigh = (slim: number) => (p: Pt): Pt => rotP([(p[0] - THIGH_REST.hip[0]) * slim, p[1] - THIGH_REST.hip[1]], -THIGH_REST.a);
 function thighShape(slim: number): Path2D { return smooth(THIGH_PTS.map(onThigh(slim)), true, 0.5); }
@@ -1966,8 +2213,8 @@ interface TailDef { spine: Pt[]; r: number[]; c: Pt; h: Pt; hub: number; tip: nu
 // inner edge keeps the hollow's round), 9-12 the hook, coming in under the dome to its tip lobe (the lobe stays a few
 // units clear of the trunk's far edge: moved in against it, the notch under the hook closes and the outline is a bean
 // again). Knots 1-2 reach to the standing figure's nape on the body's side, so the tail fills the gap between the head
-// and the back. (The whole stays at most 376 units wide, its box included: so wide, the tail, the head and two of the
-// turned heads share the atlas's first row; wider, every character's atlas grows by a row of heads.)
+// and the back. (The whole stays at most 376 units wide, its box included: it is the atlas's tallest part and opens its
+// first row, and a wider tail leaves that row less room for the tall parts packed beside it.)
 const TAIL_DEF: TailDef = {
   spine: [[-108, -102], [-70, -178], [-58, -256], [-72, -318], [-112, -346], [-166, -352], [-214, -342], [-250, -318], [-267, -286], [-266, -254], [-250, -230], [-224, -228], [-208, -240]],
   r: [112, 110, 102, 98, 84, 70, 61, 51, 41, 37, 36, 38, 37],
@@ -2053,7 +2300,7 @@ interface TailTones { rim: string; light: string; ridge: string; base: string; s
 /** the tail's deepest tone: the fur's own `tailDeep`, or (a palette written without one) a step under its core */
 const tailDeep = (f: FurPalette) => f.tailDeep ?? mixs(f.tailCore, f.lid, 0.3);
 const tailTones = (f: FurPalette): TailTones => ({
-  rim: furTones(f).rim, light: f.tailAmber, ridge: mixs(f.tailOrange, f.tailAmber, 0.5), base: f.tailOrange, shade: mixs(f.tailOrange, f.tailCore, 0.5), dark: f.tailCore, deep: tailDeep(f), hollow: tailDeep(f),
+  rim: furTones(f).rim, light: f.tailAmber, ridge: mixs(f.tailOrange, f.tailAmber, 0.34), base: f.tailOrange, shade: mixs(f.tailOrange, f.tailCore, 0.5), dark: f.tailCore, deep: tailDeep(f), hollow: tailDeep(f),
 });
 /** A band of the tail (reference 01, 02, 07, 08): ONE closed shape, filled flat in one tone of the ladder, between two
  * edges that run the same way along the tail, each a smooth curve through its points (rig units, origin the root).
@@ -2088,17 +2335,18 @@ const TAIL_BANDS: TailBand[] = [
   { tone: 'dark', a: [[-66, -10], [-90, -30], [-118, -48], [-144, -70], [-162, -98], [-172, -130], [-170, -165], [-162, -196], [-149, -227], [-139, -256], [-137, -282], [-156, -322], [-196, -336], [-225, -323], [-237, -301], [-236, -283], [-232, -272]], b: [[-66, -10], [-100, -18], [-135, -34], [-166, -58], [-188, -88], [-200, -120], [-214, -150], [-234, -172], [-216, -200], [-190, -222], [-170, -250], [-196, -282], [-232, -272]] },
   // the side against the body: the body's shadow on the tail, a plane in the shade tone from a point behind the haunch
   // up behind the back and the head to a point behind the far ear, out to the tail's own edge. On the standing figure
-  // it shows 30 units wide and more beside the back and the head: the figure in front is lighter than the tail behind
-  // it all the way up. (Stopped at the nape, the plane's end was a corner beside the neck that a nod uncovered, and
+  // it shows 45 units wide and more beside the back and the head: the figure in front is lighter than the tail behind
+  // it all the way up, at the size a viewer sees the figure too (30 wide, the back and the tail ran together there).
+  // (Stopped at the nape, the plane's end was a corner beside the neck that a nod uncovered, and
   // the head stood against a tail of its own tone)
-  { tone: 'shade', a: [[-30, -10], [-49, -34], [-54, -62], [-53, -92], [-50, -124], [-45, -154], [-40, -182], [-36, -210], [-35, -240], [-36, -270], [-38, -300], [-37, -328], [-31, -354], [-20, -378], [-8, -396]], b: [[-30, -10], [60, -40], [95, -140], [95, -260], [60, -360], [-8, -396]] },
+  { tone: 'shade', a: [[-30, -10], [-56, -34], [-66, -62], [-68, -92], [-67, -124], [-63, -154], [-58, -182], [-54, -210], [-53, -240], [-54, -270], [-55, -300], [-52, -328], [-43, -354], [-27, -378], [-8, -396]], b: [[-30, -10], [60, -40], [95, -140], [95, -260], [60, -360], [-8, -396]] },
   // and the dark of the gap between the figure and its tail, inside it: a crescent from the same point behind the
-  // haunch up behind the head to a point beside the plane's. The figure covers all but a strip of it (15 units beside
+  // haunch up behind the head to a point beside the plane's. The figure covers all but a strip of it (20 units beside
   // the back and more, wider behind the head); a lean or a swing of the tail shows more of the same band or less (its
   // inner edge slides along the back, nothing appears). Below the nape its edge on the body's side stops a dozen units
   // inside the tail's own: the standing figure covers that strip of the plane, and when the body leans well away from
   // its tail the dark is a band with the shade tone on both its sides (run out to the tail's edge, it was a slab)
-  { tone: 'dark', a: [[-30, -10], [-36, -34], [-38, -62], [-37, -92], [-35, -124], [-30, -154], [-25, -182], [-21, -210], [-20, -240], [-22, -270], [-25, -300], [-25, -328], [-21, -354], [-13, -376], [-3, -394]], b: [[-30, -10], [-24, -34], [-16, -60], [-8, -97], [10, -120], [22, -147], [28, -178], [34, -205], [46, -228], [60, -255], [60, -300], [45, -350], [-3, -394]] },
+  { tone: 'dark', a: [[-30, -10], [-39, -34], [-43, -62], [-42, -92], [-40, -124], [-35, -154], [-30, -182], [-26, -210], [-25, -240], [-27, -270], [-30, -300], [-30, -328], [-25, -354], [-15, -376], [-3, -394]], b: [[-30, -10], [-24, -34], [-16, -60], [-8, -97], [10, -120], [22, -147], [28, -178], [34, -205], [46, -228], [60, -255], [60, -300], [45, -350], [-3, -394]] },
   // the hollow's lower end: from its disc down between the tip lobe and the trunk, to a point in the dark band
   { tone: 'hollow', a: [[-170, -306], [-159, -287], [-152, -266], [-152, -244], [-160, -224], [-180, -206]], b: [[-200, -300], [-198, -250], [-180, -206]] },
 ];
@@ -2531,9 +2779,15 @@ interface Parts {
   head: Art; eye: Art; mouth: Art; earN: Art; earF: Art; tuft?: Art; body: Art; back: Art; thigh: Art; foot: Art;
   upper: Art; fore: Art; paw: Art; pawPoint: Art; tail: Art; tailBack: Art;
   headT: Art[]; eyeT: Art; lidU: Art; lidL: Art; lidUT: Art; lidLT: Art; lidLine: Art; lidHorns: Art; blush: Art;
+  /** the lower lid of a head turned part of the way (the full front's is lidLT, the profile's lidL) */
+  lidLM: Art;
+  /** the cream beside a cheek's raised lid (paintLidSeam) */
+  lidSeam: Art;
   /** the turned eyes' glints, the eye's lash, a brow (optional: a scene's arm-only bake drops them) */
   glintT?: Art; lash?: Art; brow?: Art;
-  mouthSeg: Art; mouthWavyP: Art; grinT: Art; ohT: Art; patch: Art;
+  mouthSeg: Art; mouthWavyP: Art; grinT: Art; ohT: Art;
+  /** an eye's patch for the rig to lay under a grown eye: the profile's, the turned heads' (as headT) */
+  patch: Art; patchT: Art[];
   front: Art; thighFront: Art; footFront: Art;
   hat?: Art; hatT?: Art[]; vest?: Art; vestBack?: Art; vestFront?: Art; glasses?: Art; lensT?: Art; bar?: Art; backpack?: Art; straps?: Art;
   cap?: Art; capT?: Art[];
@@ -2568,20 +2822,18 @@ function packHeight(width: number, sizes: [number, number, number][]): number {
   return y + rowH;
 }
 
-/** Which baked head shows at a turn (and the next one fading in over it): 0 the profile, 1-3 the turned heads (YAWS). */
+/** Which baked head shows at a turn: 0 the profile, 1-3 the turned heads (YAWS). ONE head at every turn (`b` is `a`
+ * and `k` 0, kept for what reads them): a change of drawing is a cut, as cut-out replacement is, never a fade of one
+ * head over another, which showed as two heads in a frame. */
 function headsAt(turn: number, front: boolean): { a: number; b: number; k: number } {
   // a head's band, as the rig has always read `turn`: the profile up to 0.46 (a small turn squashes it), the swap
   // inside 0.46-0.54, three-quarter from 0.54 to 1.5,
-  // front beyond. The 62° head is the swap's in-between (alone at 0.475-0.525, with headTurn() a turn
-  // lingers there for about three frames), so a turn passes profile → 62° → three-quarter and every held value from
+  // front beyond. The 62° head is the swap's in-between (from 0.47 to 0.53: with headTurn() a turn
+  // lingers there for a few frames), so a turn passes profile → 62° → three-quarter and every held value from
   // 0.54 up is the three-quarter face toward us (0.46 and 0.54 are still exactly the profile and the three-quarter).
-  // Each change is a very quick fade of the new head over the old (0.01 of turn: cut-out replacement, so a frame almost
-  // never lands on a see-through double face; the final render's motion blur turns it into a sub-frame dissolve).
-  const t = front ? 2 - clamp(turn, 0, 1) : clamp(turn, 0, 2);
-  const edges: [number, number, number, number][] = [[0.47, 0.005, 0, 1], [0.53, 0.005, 1, 2], [1.5, 0.04, 2, 3]];
-  let a = 0;
-  for (const [e, w, , to] of edges) if (t >= e + w) a = to;
-  for (const [e, w, from, to] of edges) if (t > e - w && t < e + w) return { a: from, b: to, k: smootherstep(e - w, e + w, t) };
+  // The body toward us reads the turn the other way: the face toward us under 0.5, the three-quarter from there.
+  // Where the drawing changes is HEAD_CUTS, which heldTurn() keeps a frame's samples on one side of.
+  const a = front ? (turn < HEAD_CUTS[1] ? 3 : 2) : turn >= HEAD_CUTS[3] ? 3 : turn >= HEAD_CUTS[2] ? 2 : turn >= HEAD_CUTS[0] ? 1 : 0;
   return { a, b: a, k: 0 };
 }
 
@@ -2612,12 +2864,12 @@ export class Squirrel {
     const FW = Math.ceil(252 * slim) + 12, FX = Math.ceil(126 * slim) + 6;
     // (the haunch from the side: an egg behind and under its hip)
     const TW = Math.ceil(124 * slim) + 8, TX = Math.ceil(98 * slim) + 4;
-    // every part: [key, w, h, px, py, paint, rim, pad]; packed in this order, the atlas sized to hold them
+    // every part: [key, w, h, px, py, paint, rim]; packed tallest first (below), the atlas sized to hold them
     type Spec = [string, number, number, number, number, (c: C2) => void, number?];
     const L: Spec[] = [
       ['tail', TB.x1 - TB.x0, TB.y1 - TB.y0, -TB.x0, -TB.y0, (c) => paintTail(c, f), 0.7],
       ['head', 272, 232, 108, 218, (c) => paintHead(c, f, !spec.tuft), 0.55],
-      ...GEO.map((G, i): Spec => [`headT${i}`, 308, 236, 140, 222, (c) => paintHeadT(c, f, G, !spec.tuft), 0.55]),
+      ...GEO.map((G, i): Spec => [`headT${i}`, 292, 236, 140, 222, (c) => paintHeadT(c, f, G, !spec.tuft), 0.55]),
       ['body', BW, 262, BX, 250, (c) => paintBody(c, f, slim), 0.45],
       ['back', KW, 280, KX, 262, (c) => paintBack(c, f, slim), 0.45],
       ['front', FW, 262, FX, 250, (c) => paintFront(c, f, slim), 0.45],
@@ -2625,8 +2877,8 @@ export class Squirrel {
       ['thighFront', 104, 128, 52, 64, (c) => paintThighFront(c, f, slim)],
       ['eye', 76, 90, 38, 45, (c) => paintEye(c, f)],
       ['eyeT', 60, 66, 30, 33, (c) => paintEyeT(c, f)],
-      ['earN', 80, 136, 40, 126, (c) => paintEar(c, f, false), 0.55],
-      ['earF', 80, 136, 40, 126, (c) => paintEar(c, f, true), 0.3],
+      ['earN', 90, 136, 45, 126, (c) => paintEar(c, f, false), 0.55],
+      ['earF', 90, 136, 45, 126, (c) => paintEar(c, f, true), 0.3],
       ['foot', 92, 42, 20, 21, (c) => paintFoot(c, f)],
       ['footFront', 92, 40, 46, 38, (c) => paintFootFront(c, f)],
       ['upper', 2 * DISC_R + 2, 2 * DISC_R + 2, DISC_R + 1, DISC_R + 1, (c) => paintDisc(c, furTones(f).plane)],
@@ -2637,12 +2889,15 @@ export class Squirrel {
       ['lidU', 62, 32, 31, 31, (c) => paintLidU(c, ringCream(f))],
       ['lidL', 62, 44, 31, 13, (c) => paintLidL(c, ringCream(f, LID_TONE.lower))],
       ['lidUT', 62, 32, 31, 31, (c) => paintLidU(c, ringCream(f))],
-      ['lidLT', 62, 44, 31, 13, (c) => paintLidL(c, ringCream(f, LID_TONE.lower))],
+      ['lidLT', 62, 44, 31, 13, (c) => paintLidL(c, furTones(f).lit)],
+      ['lidLM', 62, 44, 31, 13, (c) => paintLidL(c, furTones(f).mid)],
+      ['lidSeam', 32, 32, 31, 31, (c) => paintLidSeam(c, ringCream(f, LID_TONE.lower))],
       ['lidLine', 64, 6, 32, 3, (c) => paintLidLine(c, f)],
       ['lidHorns', 62, 14, 31, 12.5, (c) => paintLidHorns(c, ringCream(f))],
       ['blush', 32, 19, 16, 9.5, (c) => paintBlush(c, f)],
       ['mouthSeg', 8, 4, 4, 2, (c) => paintMouthSeg(c, f)],
-      ['patch', 78, 90, 39, 50, (c) => paintPatch(c, f)],
+      ['patch', 84, 100, 44, 57, (c) => paintPatch(c, f, 1, EYE_P.rx, EYE_P.ry)],
+      ...GEO.map((G, i): Spec => [`patchT${i}`, 84, 100, 44, 57, (c) => paintPatch(c, f, G.ps)]),
       ['mouthWavyP', 34, 26, 26, 4, (c) => paintMouthWavyP(c, f)],
       ['grinT', 50, 32, 25, 12, (c) => paintOpenT(c, f, false)],
       ['ohT', 24, 32, 12, 12, (c) => paintOpenT(c, f, true)],
@@ -2668,6 +2923,10 @@ export class Squirrel {
     L.push(['toolbox', 124, 88, 62, 44, (c) => paintToolbox(c), 0.3]);
     // (the turned eyes' glints, the lash, the brow; small, so they pack into the last row's free width)
     L.push(['glintT', 26, 26, 13, 13, (c) => paintGlintT(c, f)], ['lash', 16, 14, 4, 10, (c) => paintLash(c, f)], ['brow', 36, 12, 18, 6, (c) => paintBrow(c, f)]);
+    // packed tallest first (Atlas.add fills rows left to right, each row as tall as its tallest part: in the list's own
+    // order a tall part of the gear landed in a row of eyes and lids and made that row as tall as a body, and some
+    // gear sets no longer fitted the atlas). Nothing reads where a part sits: the parts are found by name
+    L.sort((a, b) => b[2] - a[2]);
     const PAD = 5, AW = 1280;
     const AH = Math.min(2048, Math.ceil(packHeight(AW, L.map(([, w, h]): [number, number, number] => [w, h, PAD])) / 16) * 16 + 16);
     const A = (this.atlas = new Atlas(AW, AH, o.res ?? 0.9));
@@ -2681,9 +2940,9 @@ export class Squirrel {
       head: arts.head!, eye: arts.eye!, mouth: arts.mouth!, earN: arts.earN!, earF: arts.earF!, tuft: opt('tuft'),
       body: arts.body!, back: arts.back!, thigh: arts.thigh!, foot: arts.foot!,
       upper: arts.upper!, fore: arts.fore!, paw: arts.paw!, pawPoint: arts.pawPoint!, tail: arts.tail!, tailBack: arts.tailBack!,
-      headT: GEO.map((_, i) => arts[`headT${i}`]!), eyeT: arts.eyeT!, lidU: arts.lidU!, lidL: arts.lidL!, lidUT: arts.lidUT!, lidLT: arts.lidLT!, lidLine: arts.lidLine!, lidHorns: arts.lidHorns!, blush: arts.blush!,
+      headT: GEO.map((_, i) => arts[`headT${i}`]!), eyeT: arts.eyeT!, lidU: arts.lidU!, lidL: arts.lidL!, lidUT: arts.lidUT!, lidLT: arts.lidLT!, lidLM: arts.lidLM!, lidSeam: arts.lidSeam!, lidLine: arts.lidLine!, lidHorns: arts.lidHorns!, blush: arts.blush!,
       glintT: opt('glintT'), lash: opt('lash'), brow: opt('brow'),
-      mouthSeg: arts.mouthSeg!, mouthWavyP: arts.mouthWavyP!, grinT: arts.grinT!, ohT: arts.ohT!, patch: arts.patch!,
+      mouthSeg: arts.mouthSeg!, mouthWavyP: arts.mouthWavyP!, grinT: arts.grinT!, ohT: arts.ohT!, patch: arts.patch!, patchT: GEO.map((_, i) => arts[`patchT${i}`]!),
       front: arts.front!, thighFront: arts.thighFront!, footFront: arts.footFront!,
       hat: opt('hat'), hatT: g.hat ? GEO.map((_, i) => arts[`hatT${i}`]!) : undefined, vest: opt('vest'), vestBack: opt('vestBack'), vestFront: opt('vestFront'),
       glasses: opt('glasses'), lensT: opt('lensT'), bar: opt('bar'), backpack: opt('backpack'), straps: opt('straps'),
@@ -2771,11 +3030,19 @@ export class Squirrel {
         };
         // (the profile's resting arm is bent back at the elbow: from the front it is the same idle as an arm hanging a
         // little forward, so its angles are read as that arm's, the more the nearer the arm is to the resting one)
-        const k0 = clamp((0.2 - a.sh) / (0.2 - A0.sh)), shI = a.sh + (0.2 - A0.sh) * k0, elI = a.el - (A0.el - 0.55) * k0;
-        // (fold: 0 the resting arm, 1 a side pose's elbow bent 0.45 further. The elbow out from the side by 0.3 more
-        // than the arm's own opening, which a blend toward a posed arm changes from its first frame: added to it, so
-        // the idle never jumps there)
-        const fold = clamp((elI - 0.55) / 0.45);
+        // (how near: 1 up to the resting arm, 0 from a shoulder 0.35 forward on, which every named pose's is, and no
+        // corner at either end)
+        const k0 = 1 - smootherstep(A0.sh, 0.35, a.sh), shI = a.sh + (0.2 - A0.sh) * k0;
+        // (fold: 0 the resting arm, 1 a side pose's elbow bent 0.45 further; an elbow more open than the resting one
+        // opens the idle a little too, so an arm that sways through rest does not stop dead there. It is read both
+        // ways, as the resting arm's elbow and as a forward arm's, and the two are mixed by the shoulder, each within
+        // its limits first: the fold then changes over the shoulder's whole way between them, at most by its range
+        // over a radian and a half. Taken from the elbow shifted by the shoulder instead, the whole fold went by in a
+        // sixth of a radian: an arm swinging through there, a walk's or a hop's, shot its paw up the chest, 19 u in a
+        // frame. The elbow out from the side by 0.3 more than the arm's own opening, which a blend toward a posed arm
+        // changes from its first frame: added to it, so the idle never jumps there)
+        const foldOf = (el0: number) => { const xf = (a.el - el0) / 0.45; return xf >= 0 ? Math.min(1, xf) : softLimit(xf, 0.1, 0); };
+        const fold = lerp(foldOf(0.55), foldOf(A0.el), k0);
         const I = w > 0 ? place(armFront({ sh: 0.06 + 0.25 * shI, el: lerp(1.4, 2.25, fold), rot: lerp(-0.95, -0.68, fold), ab: (a.ab ?? 0.1) + 0.3 }, out), lerp(0.72, 0.8, fold), lerp(0.88, 0.8, fold)) : null;
         const Q = w < 1 ? place(armFront(a, out), 1, 1) : null;
         [elbow, wrist] = I && Q ? armBetween(sh, Q, I, w, out) : (I ?? Q)!;
@@ -2797,12 +3064,27 @@ export class Squirrel {
     const hipN = onSeat(front ? SKF.hipN : SK.hipN), hipF = onSeat(front ? SKF.hipF : SK.hipF);
     const leg = (hip: Pt, th: number, foot: number, step: number, near: boolean, plant?: Pt | null) => {
       // (a planted foot, the pose's plantN / plantF: the leg turns to it and gives along its length, k)
-      const to = plant && !front ? legTo(near, this.slim, plant, hip) : null, a = to ? to[0] : lean - th * 0.6, k = to ? to[1] : 1;
+      const to = plant && !front ? legTo(near, this.slim, plant, hip) : null;
+      let a = to ? to[0] : lean - th * 0.6, k = to ? to[1] : 1;
+      if (!to && !front) {
+        // (a leg that hangs from its thigh's angle, near the ground: it stands on it, standOn(), giving as a planted
+        // one does)
+        const own = addP(hip, heelFrom(a)), r0 = restHeel(near, this.slim), d = own[1] - r0[1] - p.dy, on = standOn(d, p.lift);
+        if (on !== d) [a, k] = legTo(near, this.slim, [own[0] - r0[0], on + p.dy], hip);
+      }
       const heel = addP(hip, heelFrom(a, k));
       return { hip, a, k, heel: [heel[0], heel[1] - (to ? 0 : step)] as Pt, footA: foot };
     };
     const legN = leg(hipN, p.thighN, p.footN, p.stepN, true, p.plantN), legF = leg(hipF, p.thighF, p.footF, p.stepF, false, p.plantF);
-    if (front) { legN.heel = addP(addP(root, [SKF.footN[0] * this.slim, SKF.footN[1]]), [0, -p.stepN]); legF.heel = addP(addP(root, [SKF.footF[0] * this.slim, SKF.footF[1]]), [0, -p.stepF]); }
+    if (front) {
+      // (from the front the feet keep to the ground while the hips ride up and down over them, a walk's rise and fall,
+      // a pose that stretches up or sinks: from about standing height the hips' height is the body's alone, as far as
+      // the legs give, and the feet lift only by the step. Under that the feet come down with the seat, as a sitting
+      // pose has them)
+      const up = p.lift - BASE_POSE.lift, fl = up >= 0 ? p.lift - softLimit(up, (LEG_GIVE[1] - 1) * SK.heel[1], 0.8) : BASE_POSE.lift * smootherstep(0, 0.75 * BASE_POSE.lift, p.lift);
+      const ground: Pt = [root[0], p.dy - fl];
+      legN.heel = addP(addP(ground, [SKF.footN[0] * this.slim, SKF.footN[1]]), [0, -p.stepN]); legF.heel = addP(addP(ground, [SKF.footF[0] * this.slim, SKF.footF[1]]), [0, -p.stepF]);
+    }
     const tailBase = onSeat(front ? SKF.tailBase : back ? SK.tailBaseBack : SK.tailBase);
     return { root: rootT, lean, sy, neck, headA, onHead, armN, armF, legN, legF, tailBase };
   }
@@ -2859,8 +3141,9 @@ export class Squirrel {
   joints(x: number, y: number, p: SqPose, o: SqDrawOpts = {}): Joints {
     const s = o.scale ?? 1, face = o.face ?? 1, view = o.view ?? 'side', R = this.solve(p, view);
     const W2 = (q: Pt): Pt => [x + face * q[0] * s, y + q[1] * s];
-    // (the paws as drawn: from the front a resting paw hangs from its wrist)
-    const aN = R.armN.aPaw;
+    // (the paws as drawn: from the front a resting paw hangs from its wrist; in profile a paw that holds something
+    // continues the forearm, as draw() places it and what it holds)
+    const aN = o.hold && view !== 'front' ? R.armN.a2 : R.armN.aPaw;
     // (the tip ends where the paw drawn ends, so it swaps with the art at pointN 0.5; the paw's angle doesn't jump)
     const tipLen = p.pointN > 0.5 ? 56 : 38, d = [Math.cos(aN), Math.sin(aN)], df = [Math.cos(R.armF.aPaw), Math.sin(R.armF.aPaw)];
     const F = this.facePts(p, view, R), tv = view === 'back' ? 'back' : 'side';
@@ -3034,7 +3317,7 @@ export class Squirrel {
         const n = K[i]!, e = smootherstep(ARM_CAST.from[0], ARM_CAST.from[1], i / Math.max(1, m));
         if (e > 0.02) cs.push({ x: n.x + (front ? 0 : ARM_CAST.dx) * e * n.r, y: n.y + ARM_CAST.dy * far * e * n.r, r: n.r });
       }
-      const d = [Math.cos(A.aPaw), Math.sin(A.aPaw)], rw = SK.rWr * th;
+      const aP = o.hold && !front && A === R.armN ? A.a2 : A.aPaw, d = [Math.cos(aP), Math.sin(aP)], rw = SK.rWr * th;
       for (const [t, r] of ARM_CAST.paw) cs.push({ x: A.wrist[0] + d[0]! * t + (front ? 0 : ARM_CAST.dx) * rw, y: A.wrist[1] + d[1]! * t + ARM_CAST.dy * far * rw, r });
       return cs;
     };
@@ -3156,12 +3439,15 @@ export class Squirrel {
     // 2 far ear, far arm, far leg (behind the body)
     const H = headsAt(p.turn, false);
     const kP = H.a === 0 ? 1 : H.b === 0 ? 1 - H.k : 0;
-    if (kP > 0) put(P2.earF, R.onHead(SK.earF), R.headA - 0.62 - 0.18 * (p.ears + ex.ears) + 0.7 * ex.droop, { sy: (1 + 0.08 * (p.ears + ex.ears)) * (g.hat || g.cap ? 0.9 : 1) * (1 - 0.2 * ex.droop), scale: hk * 0.86, alpha: kP , srcRim: 0 });
+    // (under a hard hat or a cap the far ear is shorter and a droop moves it less, as the near one: drawHeadAt)
+    const droopF = ex.droop * (g.hat || g.cap ? 0.4 : 1);
+    if (kP > 0) put(P2.earF, R.onHead(SK.earF), R.headA - 0.62 - 0.18 * (p.ears + ex.ears) + 0.7 * droopF, { sy: (1 + 0.08 * (p.ears + ex.ears)) * (g.hat || g.cap ? 0.76 : 1) * (1 - 0.2 * droopF), scale: hk * 0.86, alpha: kP , srcRim: 0 });
     // the haunch from the side: a big mass of the body, so it turns with its leg only part of the way (THIGH_TURN) and
     // stays ON its foot (its ankle on the heel): standing it is the pear's rear, in a stride it slides along the body
-    // with the foot, sitting it lies forward into the lap, and it never swings down through the seat
+    // with the foot and opens behind it as the leg trails, sitting it lies forward into the lap, and it never swings
+    // down through the seat
     const haunch = (L: { a: number; heel: Pt }, o2: { tint?: Col; sx?: number } = {}) => {
-      const th = R.lean + THIGH_REST.a + THIGH_TURN * (L.a - R.lean - THIGH_REST.a), q = rotP(SK.heel, th);
+      const sw = L.a - R.lean - THIGH_REST.a, th = R.lean + THIGH_REST.a + lerp(THIGH_TURN[0], THIGH_TURN[1], smootherstep(-0.2, 0.2, sw)) * sw, q = rotP(SK.heel, th);
       put(g.suit ? P2.suitThigh : P2.thigh, [L.heel[0] - q[0], L.heel[1] - q[1]], th, o2);
     };
     const farUp = !back && R.armF.wrist[1] < R.neck[1] - 10 && R.armF.wrist[0] < R.neck[0]; // a far paw raised behind the crown (cheer)
@@ -3179,8 +3465,9 @@ export class Squirrel {
     put(back ? P2.back : P2.body, R.root, R.lean, { sy: R.sy, counter: false });
     if (g.suit) put(back ? P2.suitBack : P2.suit, R.root, R.lean, { sy: R.sy, counter: false });
     if (g.vest) put(back ? P2.vestBack : P2.vest, R.root, R.lean, { sy: R.sy, counter: false });
-    if (g.backpack && !back) put(P2.backpack, R.root, R.lean, { sy: R.sy, counter: false });
     armCast([back ? P2.back : P2.body, g.suit ? (back ? P2.suitBack : P2.suit) : undefined, g.vest ? (back ? P2.vestBack : P2.vest) : undefined], R.armN, rk);
+    // (the pack over the body's shadow, then its own: a paw reaching back casts on the pack, never the fur's tone on it)
+    if (g.backpack && !back) { put(P2.backpack, R.root, R.lean, { sy: R.sy, counter: false }); armCast([P2.backpack], R.armN, rk); }
     // 4 near leg
     if (!back && !o.noLegs) {
       put(P2.foot, R.legN.heel, R.legN.footA);
@@ -3201,20 +3488,21 @@ export class Squirrel {
     } else tube(R.armN, rk, undefined, p.pointN > 0.5 ? P2.pawPoint : P2.paw);
   }
 
-  /** The head showing at the pose's turn (a new one fading in over the old at a change) with its face. */
+  /** The head showing at the pose's turn, with its face: one drawing, whatever the turn (headsAt). */
   private drawHead(put: PutFn, R: ReturnType<Squirrel['solve']>, p: SqPose, ex: Expr, front: boolean, hk: number, catchlight: EyeLight) {
     // (a bake whose head parts were dropped, a scene's arm-only second pass, draws no head)
     if (!this.parts.head && !this.parts.headT) return;
     const H = headsAt(p.turn, front);
     this.drawHeadAt(put, R, p, ex, H.a, 1, hk, catchlight);
-    if (H.k > 0 && H.b !== H.a) this.drawHeadAt(put, R, p, ex, H.b, H.k, hk, catchlight);
   }
   /** One baked head (0 the profile, 1-3 the turned heads) and its face at alpha `al`. */
   private drawHeadAt(put: PutFn, R: ReturnType<Squirrel['solve']>, p: SqPose, ex: Expr, i: number, al: number, hk: number, catchlight: EyeLight) {
     const P2 = this.parts, g = this.spec.gear ?? {};
     const earUp = p.ears + ex.ears;
-    // the taller ears are a step shorter under a hard hat or a cap, so they still come out of it as ears
-    const earK = g.hat || g.cap ? 0.9 : 1;
+    // under a hard hat or a cap the ears are shorter (about three quarters: they come out of it as ears), and a droop
+    // swings and shortens them less: drooped all the way, they lay along the crown's sides as a rim of fur with their
+    // tufts over it
+    const earK = g.hat || g.cap ? 0.74 : 1, earDroop = ex.droop * (g.hat || g.cap ? 0.4 : 1);
     // the eyes: open (the pose's blink and wideness, the expression's), and the lids over them
     const eyeOpen = clamp(p.eye, 0, 1.4), wideK = 1 + 0.12 * clamp(ex.wide, 0, 1);
     // (an eye opened wider than 1, startled, is drawn bigger: its lids span it as drawn)
@@ -3231,7 +3519,7 @@ export class Squirrel {
     const blinkLu = Math.min(0.94 * shut, 0.5), blinkSq = lerp(1, 0.04, smootherstep(0.5, 1, shut));
     // this head's skull as painted (a brow and a grown eye's patch stay under its top; a far eye's lids stay inside its
     // far edge), and how much a small turn squashes the profile across
-    const GT = i > 0 ? GEO[i - 1]! : GEO_P, SKL = headLobes(GT).skull;
+    const GT = i > 0 ? GEO[i - 1]! : GEO_P, HL = headLobes(GT), SKL = HL.skull;
     const xk = i === 0 ? 1 - 0.16 * smootherstep(0, 0.5, clamp(p.turn, 0, 1)) : 1;
     // a lens tints what is under it: its glass lifts the dark eye to a mid grey and takes a lowered lid's
     // edge line with it, so behind glasses a lid didn't read. The edge line is drawn again OVER the lens (its part inside
@@ -3250,70 +3538,251 @@ export class Squirrel {
       return [[mid[0] - Math.cos(ang) * sh, mid[1] - Math.sin(ang) * sh], ang, { sx: hk, sy: hk, alpha, crop: [c0, 0, c0 + 2 * du, 1] }];
     };
     const lensR = (turned: boolean) => (turned ? LENS_T_IN : LENS_P_IN) - 1.6;
-    // the eye's patch under an eye that has grown (paintPatch): scaled with the eye about its centre, so it grows out
-    // of the painted patch evenly (turned with the lids it showed a corner beside the painted one), and never past the
-    // skull's top. Not under a far eye on the contour: there it would leave the head
-    const patchUnder = (c: Pt, rx: number, ry: number, sx: number, turned: boolean) => {
+    // The eye's patch under an eye that has grown (paintPatch), never past the skull's top. Not under a far eye on the
+    // contour: there it would leave the head. In profile, where the patch runs into the muzzle under the eye, it is
+    // scaled with the eye about its centre. On a head turned toward us only the lobe over the eye and its side toward
+    // the nose grow with the eye: the rim under the eye and on its outer side stays where it is painted, the grown eye
+    // comes down over it, and from there the cream runs out on the eye's lower outer side, the eye's outline on the
+    // fur (reference 01). (Grown evenly there too, the cream was one band all round a wide eye: a ring, where the
+    // eye at rest sits low in a lobe.)
+    const patchUnder = (c: Pt, rx: number, ry: number, sx: number, turned: boolean, inner: 1 | -1 = 1, near = true) => {
       const kx = rx / (turned ? FM.eye.rx : EYE_P.rx), ky = ry / (turned ? FM.eye.ry : EYE_P.ry);
       if (kx < 1.01 || sx < 0.75) return;
-      const P = FM.patch, fx = turned ? 1 : (EYE_P.rx + P.side) / (FM.eye.rx + P.side), fy = turned ? 1 : (EYE_P.ry + P.up) / (FM.eye.ry + P.up);
-      const room = (c[1] - skullTop(SKL, c[0] / xk) - 5) / (FM.eye.ry + P.up);
-      put(P2.patch, R.onHead(c), R.headA, { sx: sx * hk * kx * fx, sy: hk * Math.min(ky * fy, Math.max(fy, room)), alpha: al });
+      const roomTop = c[1] - skullTop(SKL, c[0] / xk) - 5;
+      if (!turned) {
+        put(P2.patch, R.onHead(c), R.headA, { sx: inner * sx * hk * kx, sy: hk * Math.min(ky, Math.max(1, roomTop / (EYE_P.ry + FM.patch.up))), alpha: al });
+        return;
+      }
+      // the drawing's own reach from the eye's centre (toward the nose, away from it, up, down), the painted patch's
+      // on this head, and the reach wanted
+      const P = FM.patch, psE = near ? GT.ps : 0, km = clamp(sx, 0.5, 1), ry0 = ry / kx;
+      const aIn = FM.eye.rx + lerp(P.in[0]!, P.in[1]!, GT.ps), aOut = FM.eye.rx + lerp(P.out[0]!, P.out[1]!, GT.ps), aBot = FM.eye.ry + P.down;
+      const bIn = FM.eye.rx * sx + lerp(P.in[0]!, P.in[1]!, psE) * km, bOut = FM.eye.rx * sx + lerp(P.out[0]!, P.out[1]!, psE) * km;
+      const wIn = bIn * kx, wOut = Math.max(bOut, rx * sx + 3), top = Math.min(ry + P.up * kx, Math.max(ry0 + P.up, roomTop)), bot = Math.max(ry0 + P.down, ry - 1.5);
+      const sxA = (wIn + wOut) / (aIn + aOut), syA = (top + bot) / (FM.eye.ry + P.up + aBot);
+      put(P2.patchT[i - 1], R.onHead([c[0] + inner * (wIn - sxA * aIn), c[1] + bot - syA * aBot]), R.headA, { sx: inner * sxA * hk, sy: syA * hk, alpha: al });
+    };
+    // a raised lower lid: how far up it is (0 under the eye, 1 with its arch just inside the eye's upper lid line: a
+    // happy eye's dark arc; the last of the way comes early, so a wide smile's eye is that arc and not a sliver of eye
+    // over a lid), the top of its arch and its bottom (head units), and how fast the arch falls from its top (per
+    // unit across, squared: shallower for a lid that is lower). `cheek`: the lid is the cheek's fur (it starts under
+    // the patch's lower rim, on the fur, and covers the rim on its way up; under an eye grown by `gk`, which has come
+    // down over that rim, it starts at the eye's lower end: patchUnder); `oy` where the gaze has the eye: a lid
+    // raised all the way rides with the eye, so the arc it leaves stays whole
+    const lowerLid = (cy: number, rx: number, ry: number, ryL: number, sx: number, gk: number, cheek: boolean, l: number, oy: number) => {
+      const up = clamp(l * (0.55 + 0.82 * l)), low = cheek ? cy + Math.max(ry / gk + FM.patch.down, ry) : cy + ryL, bot = cheek ? low + 1.5 : low + 3 * (ryL / ry);
+      return { up, bot, peak: lerp(low, cy + oy + ryL * LID_ARC, up), fall: (LID_DROP * ryL * lerp(0.6, 1, up)) / ((rx + 3.5) * sx) ** 2 };
+    };
+    const lidLv = Math.max(lidL0, 0.24 * shut);
+    // where such an arch meets the outline of an eye of half-size a x b whose centre is at the height cy: half the
+    // width between the two points (0: the arch has not come up into the eye)
+    const archMeet = (peak: number, fall: number, cy: number, a: number, b: number) => {
+      const p0 = (peak - cy) / b, q = fall / b, B = 1 / (a * a) + 2 * p0 * q;
+      if (p0 >= 1) return 0;
+      return Math.sqrt(Math.max(0, q < 1e-7 ? (1 - p0 * p0) * a * a : (-B + Math.sqrt(Math.max(0, B * B + 4 * q * q * (1 - p0 * p0)))) / (2 * q * q)));
+    };
+    // An upper lid over an eye whose socket is at the height cy (half-height ry, flattened by `sq` as it shuts; `oy`
+    // the gaze's lift): how far down it is (lu), its arch's weight (wA, the profile's inner corner up) and height (H),
+    // its top and its edge (head units).
+    const upperLid = (cy: number, ry: number, sq: number, near: boolean, turned: boolean, oy: number) => {
+      const lu = Math.max(clamp(ex.lidU + (near ? 0.35 : -0.35) * ex.asym, 0, 1), blinkLu);
+      // in profile, inner corners up (worried, sad): the lid's edge ARCHES (paintLidHorns), the arch growing with the
+      // slant from nothing (so it starts as the straight lid), the lid set a little deeper so it droops at the back
+      // (a closing eye's lid straightens on its way to the eye's middle, where the shut eye's own curve takes over)
+      const wA = turned || !P2.lidHorns ? 0 : smootherstep(0.15, 0.6, ex.slant) * (1 - smootherstep(0, 0.5, shut));
+      // (the lid keeps its top where the open eye's is while the eye flattens under it: the shut eye keeps the round
+      // of its lid)
+      const ryL = ry * sq, top = cy - ry - 3 + Math.min(0, oy), edge = cy - ryL + 2 * ryL * (lu + 0.16 * wA) + 1.2 * Math.abs(ex.slant) * 3 * sq;
+      return { lu, wA, top, edge, H: Math.min(ARCH_H * wA, 0.6 * (edge - top)) };
+    };
+    // Where an eye's drawing `a` (drawn `syA` tall per unit, its centre at the height ey0) is cut under a lowered upper
+    // lid, as the top of a crop (0: not at all): the level of the higher end of the lid's edge across the eye (`rx`
+    // its half-width, `ox` the gaze's shift). Over that level the lid has the eye covered, and under the eye there is
+    // its patch, in the lid's own cream: with the eye whole, a lid's patch narrower than the eye it slants across left
+    // the top of the eye's outline showing over its higher end, a hairline on the cream.
+    const eyeTopCut = (a: Art, U: ReturnType<typeof upperLid>, rx: number, ox: number, ey0: number, syA: number) => {
+      if (U.lu <= 0.004) return 0;
+      const hi = U.edge - U.H - Math.abs(Math.tan(0.36 * clamp(ex.slant, -1.2, 1.2))) * (rx + 1.2 + Math.abs(ox)) - 1;
+      return clamp((a.pad + a.ay * a.h + ((hi - ey0) * hk) / syA) / (a.h + 2 * a.pad));
     };
     // c: the eye's socket (head units); rx, ry: the eye's half-size there (head units, before hk); sx its squash across
     // (a far eye, a squashed profile); sq the profile eye's own blink squash (its rest corner comes down with it); o
-    // where the gaze has moved the eye from the socket
-    const lids = (c: Pt, rx: number, ry: number, sx: number, inner: 1 | -1, near: boolean, turned: boolean, sq = 1, lashK = 1, o: Pt = [0, 0]) => {
-      const lidUP = turned ? P2.lidUT : P2.lidU, lidLA = turned ? P2.lidLT : P2.lidL, far = turned && !near;
+    // where the gaze has moved the eye from the socket; artDir which way the eye's drawing has its iris (1 toward the
+    // nose, -1 mirrored)
+    const lids = (c: Pt, rx: number, ry: number, sx: number, inner: 1 | -1, near: boolean, turned: boolean, sq = 1, lashK = 1, o: Pt = [0, 0], artDir = 1) => {
+      const far = turned && !near, farT = far && GT.ps >= 0.05;
+      // (a turned head's lower lids are the fur come up over the eye, the far eye's too: the fur under its patch. In
+      // the patch's cream, that eye shut by its lower lid was a blank cream disc under a dark arc)
+      const lidUP = turned ? P2.lidUT : P2.lidU, cheekLid = turned, lidLA = !cheekLid ? P2.lidL : GT.ps < 0.3 ? P2.lidLT : P2.lidLM;
       // (how far a lid may reach past the eye at its sides, inside the patch: less on a far eye, whose patch is a
       // narrow rim. Too little, and the eye's own outline showed beside a lowered, slanted lid)
       const mW = turned ? 7 * (far ? Math.min(1, 0.4 + 0.64 * sx) : 1) : 5;
-      const lu = Math.max(clamp(ex.lidU + (near ? 0.35 : -0.35) * ex.asym, 0, 1), blinkLu);
-      const lidL = Math.max(lidL0, 0.24 * shut);
+      const UL = upperLid(c[1], ry, sq, near, turned, o[1]), lu = UL.lu;
+      // (a blink brings the profile's cream lower lid up a little to meet the upper; the cheek does not rise for a blink)
+      const lidL = cheekLid ? lidL0 : lidLv;
       const rot = -0.36 * clamp(ex.slant, -1.2, 1.2) * inner, th = R.headA + rot;
       // the eye as the lids span it (it flattens as it shuts: `sq`), and its patch, which doesn't: how wide
       // the patch is at a height from the eye's centre (patchPath, grown with the eye as patchUnder grows it)
       const ryL = ry * sq, gk = rx / (turned ? FM.eye.rx : EYE_P.rx);
-      const patchW = (dy: number) => {
-        const v = dy / (ry + (dy < 0 ? FM.patch.up : FM.patch.down) * gk);
-        return (rx * sx + FM.patch.side * clamp(sx, 0.5, 1) * gk) * Math.sqrt(Math.max(0, 1 - v * v)) * (dy < 0 ? 1 - 0.05 * v * v : 1);
+      const patchIO = (dy: number): [number, number] => {
+        const r0 = turned ? FM.eye.rx : EYE_P.rx, [uIn, uOut] = patchSpan(dy / gk, r0 * sx, ry / gk, far ? 0 : GT.ps, clamp((r0 * sx) / FM.eye.rx, 0.5, 1));
+        return [uIn * gk, uOut * gk];
       };
-      // a far eye's lid of half-width w over the heights y0..y1 stays between the bridge of the nose and the skull's
-      // far edge (past either it was cream on the fur, or off the head): [its centre's shift, its half-width]
-      const fit = (w: number, y0: number, y1: number): [number, number] => {
-        if (!far || GT.ps < 0.05) return [0, w];
-        const ys = [y0, (y0 + y1) / 2, y1];
-        const lo = Math.max(...ys.map((y) => ridgeX(GT, y))) + 0.6, hi = Math.min(...ys.map((y) => skullSide(SKL, y))) - 1.2;
-        const a = Math.max(c[0] - w, Math.min(lo, c[0])), b = Math.min(c[0] + w, Math.max(hi, c[0]));
-        return [(a + b) / 2 - c[0], (b - a) / 2];
+      // a far eye's upper lid (a half-ellipse standing on its edge at the height y1, its top at y0) of half-width w
+      // stays between the bridge of the nose and the head's far edge at every height it spans (past either it was
+      // cream on the fur, or off the head): [its centre's shift, its half-width]. It narrows toward its top, where
+      // the skull does too: held to the skull's width at its top all the way down, it left the eye's outer end
+      // showing over its edge
+      // (`wN`: its half-width toward the nose, where a far eye's patch is wider than on its other side)
+      const fit = (w: number, y0: number, y1: number, wN = w): [number, number] => {
+        if (!farT) return [0, w];
+        let wl = inner < 0 ? wN : w, wr = inner < 0 ? w : wN;
+        for (const t of [0, 0.35, 0.65, 0.9]) {
+          const y = lerp(y1, y0, t), k = Math.sqrt(1 - t * t);
+          wl = Math.min(wl, Math.max(0, c[0] - ridgeX(GT, y) - 0.6) / k);
+          wr = Math.min(wr, Math.max(0, headSide(HL, y) - 1.2 - c[0]) / k);
+        }
+        return [(wr - wl) / 2, (wl + wr) / 2];
       };
       // (the lids' edge lines go on after both lids: a raised lower lid covered a shut eye's line)
       const lines: (() => void)[] = [];
       // (the outer end of a shut eye's bowed line, head units: its lash sits there)
       let lashAt: Pt | null = null;
-      // in profile, inner corners up (worried, sad): the lid's edge ARCHES (paintLidHorns), the arch growing with the
-      // slant from nothing (so it starts as the straight lid), the lid set a little deeper so it droops at the back
-      // (a closing eye's lid straightens on its way to the eye's middle, where the shut eye's own curve takes over)
-      const wA = turned || !P2.lidHorns ? 0 : smootherstep(0.15, 0.6, ex.slant) * (1 - smootherstep(0, 0.5, shut));
+      const wA = UL.wA;
       let edgeDy = -ryL;
+      // the lower lid first: the upper lid, a shut eye's bowed edge and the lids' lines go over it. Its one drawing
+      // twice, cut at the level of the arch's ends: the arch above that level at its own height (so its curve is the
+      // eye's upper lid line's, whatever the lid's depth), the body under it down to the lid's bottom
+      if (lidL > 0.004) {
+        const L = lowerLid(c[1], rx, ry, ryL, sx, gk, cheekLid, lidL, o[1]), { up, peak, fall } = L;
+        const a = lidLA, uW = a.w + 2 * a.pad, vH = a.h + 2 * a.pad, vE = (a.pad + a.ay * a.h) / vH;
+        // (the arch about the eye's own middle, where the gaze has it; the eye's lid line is thickest a little to the
+        // outer side of it)
+        const d = (inner * o[0] + 1.5 * artDir * gk * sx) * up, cx = c[0] + inner * d;
+        // the profile's lid, in the patch's cream, is the part of the eye under the arch and no more: the arch ends
+        // on the eye's outline, the body under it is the eye's own lower end (wider, a lid part of the way up was a
+        // pale mound with its corners out on the fur beside the patch)
+        let W = archMeet(peak, fall, c[1] + o[1], (rx + 0.9) * sx, ryL + 0.9), u0 = 0, u1 = 1, uC = 1;
+        // (a far eye's patch ends just over the nose: its lid ends with the patch, the painted one or, under a grown
+        // eye, the one patchUnder lays)
+        const bot = farT ? c[1] + Math.max(ry / gk + FM.patch.down, ry - 1.5) + 0.3 : L.bot;
+        // (the bottom of the lid's drawing: `bot`, or lower: see LID_SEAM)
+        let botF = bot;
+        // the cheek's lid (in the cheek's own tone: paintLidL) reaches past the patch's outer edge at its widest, so
+        // under its arch it covers the patch's rim under and outside the eye, and no cream is left between it and
+        // the cheek it rises from; toward the nose it is cut inside the patch
+        let seam: { x: number; w: number; h: number; y: number; u: number } | null = null;
+        // the arch meets the eye's outline (the dark arc's end) this far to each side of the eye's middle; that middle
+        // lies `e0` toward the nose from the arch's
+        const wM = W, e0 = inner * o[0] - d;
+        // Beside the arc's end, on a side where fur lies beyond the patch (a near eye's outer side, a far eye's side
+        // toward the nose), the arch goes on falling to the patch's edge and left the patch's margin over it: a spike
+        // of cream hanging beside the lid once the arc's end was above the eye's middle. The lid's tone fills that
+        // margin from the level of the arc's end down: [from, to] toward the nose from the arch's middle, and how far
+        // from that middle the arc's end is. Not in the full front's lit tone: the fur beside its patch is not lit
+        let fill: [number, number, number] | null = null;
+        // (a far eye's lid stops inside the head's far edge, the arch and the body under it each at their own height)
+        let u0B = 0;
+        if (cheekLid) {
+          const [uIn, uOut] = patchSpan(0, FM.eye.rx * sx, ry / gk, farT ? 0 : GT.ps, clamp(sx, 0.5, 1));
+          // (u of a point x from the arch's middle toward the nose)
+          const uAt = (x: number) => clamp((a.pad + a.ax * a.w + (30 * x) / W) / uW);
+          if (farT) {
+            // the far eye: fur on both sides of its patch. Toward the nose the lid runs out over the bridge's fur; on
+            // the other side it stops at the patch's edge, inside the head's (past it, it was off the head)
+            W = Math.max(4, uIn * gk + 2.5 - d, uOut * gk + 0.6 + d);
+            const mid = Math.min(bot, peak + fall * W * W), side = (ys: number[]) => uAt(Math.max(-(uOut * gk + 0.6 + d), inner * (Math.min(...ys.map((y) => headSide(HL, y))) - 0.5 - cx)));
+            // (the arch reaches its outer end only near its ends' level: the head's edge is asked there, not at the
+            // arch's top, where the skull is narrower and the cut left the patch's rim showing beside the contour)
+            u0 = side([Math.min(mid, peak + fall * (uOut * gk + 0.6 + d) ** 2), mid]); u0B = side([mid, (mid + bot) / 2, bot]);
+            if (wM > 0.5) fill = [e0 + wM, W, e0 + wM];
+          } else {
+            W = Math.max(4, uOut * gk + 2.5 + d);
+            if (wM > 0.5 && lidLA === P2.lidLM) fill = [-W, e0 - wM, wM - e0];
+            u1 = uC = uAt(uIn * gk - 0.5 - d);
+            // it is fur as far as the point where its arch meets the eye's outline on the nose's side (xC: the dark
+            // arc's end); from there its edge rounds down to where the lower face's cream meets the cheek under the
+            // patch (xB), and the cream beside the nose stays a band from the brow down to the muzzle (paintLidSeam).
+            // (Run on to the eye's inner corner and cut straight from there, the fur was a shelf with a point out on
+            // that cream, and a pad with one long straight edge once it was all the way up.) A lid that has only
+            // begun to rise ends in a small round
+            // (that point is on the painted head: it stays where it is under an eye that has grown)
+            const SM = LID_SEAM[i - 1]!, xB = SM.x - d, yB = c[1] + ry / gk + FM.patch.down + 1.5 + SM.below, xE = Math.sqrt(Math.max(0, yB - peak) / Math.max(1e-6, fall));
+            // (the fur reaches down to that point: a little under the patch where it is the lobe's foot)
+            if (SM.below > 0) botF = Math.max(bot, yB + 0.4);
+            if (xE > xB + 0.5) {
+              const xC = Math.max(xB + Math.min(6, 0.9 * (xE - xB)), e0 + wM);
+              uC = Math.min(u1, uAt(xC));
+              seam = { x: xC, w: xC - xB, h: yB - (peak + fall * xC * xC), y: yB, u: uAt(xB) };
+            }
+          }
+        }
+        if (W > 0.5) {
+          const edge = peak + fall * W * W, sxA = inner * (W / 30) * hk;
+          // (an arch whose ends would lie under the lid's bottom is cut there: a lid that has only begun to rise is the
+          // top of the arch, a low round coming up into the patch)
+          const vA = edge <= botF ? vE + 0.5 / vH : (a.pad + a.ay * a.h - 12 * (1 - (botF - peak) / (edge - peak))) / vH;
+          const body = edge < botF - 0.05, syA = ((edge - peak) / 12) * hk, syB = ((botF - edge) / 30) * hk, q = R.onHead([cx, edge]);
+          if (cheekLid) {
+            // (the cream toward the nose first, a hair under the fur's end)
+            if (uC < u1 - 0.004) {
+              const uS = uC - 0.6 / uW, lc = P2.lidL;
+              if (body) put(lc, q, R.headA, { sx: sxA, sy: syB, alpha: al, crop: [uS, vE - 0.5 / vH, u1, 1] });
+              put(lc, q, R.headA, { sx: sxA, sy: syA, alpha: al, crop: [uS, 0, u1, vA] });
+            }
+            // (from the point its edge rounds down to on toward the nose, the fur ends at that point's level: lower, a
+            // line of it showed under the cream)
+            const uB = seam && botF > seam.y + 0.05 ? clamp(seam.u, u0, uC) : uC;
+            if (body) {
+              put(a, q, R.headA, { sx: sxA, sy: syB, alpha: al, crop: [farT ? u0B : u0, vE - 0.5 / vH, uB, 1] });
+              if (uB < uC && seam!.y > edge) put(a, q, R.headA, { sx: sxA, sy: syB, alpha: al, crop: [uB, vE - 0.5 / vH, uC, Math.min(1, (a.pad + a.ay * a.h + (30 * (seam!.y - edge)) / (botF - edge)) / vH)] });
+            }
+            if (uB < uC && seam!.y < edge) {
+              // (the same for an arch whose ends lie under that level: a lid that has only begun to rise)
+              put(a, q, R.headA, { sx: sxA, sy: syA, alpha: al, crop: [u0, 0, uB, vA] });
+              put(a, q, R.headA, { sx: sxA, sy: syA, alpha: al, crop: [uB, 0, uC, Math.min(vA, (a.pad + a.ay * a.h - 12 * (1 - (seam!.y - peak) / (edge - peak))) / vH)] });
+            } else put(a, q, R.headA, { sx: sxA, sy: syA, alpha: al, crop: [u0, 0, uC, vA] });
+            if (fill) {
+              // (the fill comes in as the arc's end rises through the eye's lower half, its top sliding up to the
+              // end's level, and is whole a little before that end reaches the eye's middle: later, the patch's
+              // cream stood beside the eye's outer end as a leg. A block from inside the lid's drawing, stretched)
+              const yEnd = peak + fall * fill[2] ** 2, y1 = Math.min(edge, botF) + 0.5;
+              // (never from over a lowered upper lid's edge: beside an eye shutting on a risen cheek, its top was a
+              // step in the patch's outline above the shut eye's line)
+              const y0 = Math.max(lerp(y1, yEnd, 1 - smootherstep(0.1 * ryL, 0.5 * ryL, yEnd - c[1] - o[1])), lu > 0.004 ? UL.edge : -1e9);
+              if (y1 - y0 > 0.3 && fill[1] - fill[0] > 0.3) {
+                const kx = (fill[1] - fill[0]) / 24, ky = (y1 - y0) / 20, ox = a.pad + a.ax * a.w, oy = a.pad + a.ay * a.h;
+                put(a, R.onHead([cx + inner * 0.5 * (fill[0] + fill[1]), y0 - 2 * ky]), R.headA, { sx: inner * kx * hk, sy: ky * hk, alpha: al, crop: [(ox - 12) / uW, (oy + 2) / vH, (ox + 12) / uW, (oy + 22) / vH] });
+              }
+            }
+            if (seam && seam.h > 0.05) put(P2.lidSeam, R.onHead([cx + inner * seam.x, seam.y]), R.headA, { sx: inner * (seam.w / 30) * hk, sy: (seam.h / 30) * hk, alpha: al });
+          } else {
+            // (the arch sits a little to one side of the eye's middle: the body is that much wider, so it covers the
+            // eye's outline on both sides)
+            if (body) put(a, q, R.headA, { sx: ((W + Math.abs(d - inner * o[0])) / 30) * hk, sy: syB, alpha: al, crop: [0, vE - 0.5 / vH, 1, 1] });
+            put(a, q, R.headA, { sx: sxA, sy: syA, alpha: al, crop: [0, 0, 1, vA] });
+          }
+        }
+      }
       if (lu > 0.004) {
-        // (the lid keeps its top where the open eye's is while the eye flattens under it: the shut eye keeps the round
-        // of its lid)
-        const top = c[1] - ry - 3 + Math.min(0, o[1]), edge = c[1] - ryL + 2 * ryL * (lu + 0.16 * wA) + 1.2 * Math.abs(ex.slant) * 3 * (ryL / ry);
+        const { top, edge } = UL;
         const bowl = (LID_BOWL * ry * (1 - sq)) / 0.96;
         edgeDy = edge - c[1];
         // (the line comes in at once: half-faded on a patch that has already covered the top of the eye's own thick
         // line, it was a grey bar there)
         const kL = smootherstep(0, 0.02, lu);
         const q0 = R.onHead([c[0], edge]), SX = ((rx + mW) / 30) * sx * hk;
-        const H = Math.min(ARCH_H * wA, 0.6 * (edge - top)); // the arch's height (head units)
+        const H = UL.H; // the arch's height (head units)
         if (H < 0.05) {
           // the patch narrows to what covering the eye above its edge takes (its outline included), never past its
           // old width: at that width a shallow lid hung past the eye's narrow top onto the fur beside a far eye's patch,
           // a cream band with a hard edge (a skeptical look's far eye). It stays opaque: faded, it was a grey film.
           // (and never wider than the patch is at the lid's edge)
-          const wH = Math.min((rx + mW) * sx, lidCoverW(edgeDy, rot, rx * sx + 1.2, ryL + 1.2, o, edge - top) + 1.5, patchW(edgeDy) - 0.5), kE = al * kL;
-          const [dxF, wF] = fit(wH, top, edge);
+          // (a far eye's patch has more room toward the nose than on its other side: the lid takes it, or a slanted
+          // lid left the top of the eye's outline showing on that side, a hairline on the cream)
+          const cover = lidCoverW(edgeDy, rot, rx * sx + 1.2, ryL + 1.2, o, edge - top) + 1.5, need = Math.min((rx + mW) * sx, cover), [pIn, pOut] = patchIO(edgeDy);
+          const wH = Math.min(need, Math.min(pIn, pOut) - 0.5), kE = al * kL;
+          const [dxF, wF] = fit(wH, top, edge, Math.min(far ? cover : need, pIn - 0.5));
           put(lidUP, R.onHead([c[0] + dxF, edge]), th, { sx: (wF / 30) * hk, sy: ((edge - top) / 30) * hk, alpha: al });
           // the lid's line is the eye's thick upper lid line carried down: it spans the eye as it is at the
           // lid's edge (its chord), never past the eye's outline onto the cream
@@ -3359,13 +3828,6 @@ export class Squirrel {
           }
           edgeDy -= H;
         }
-      }
-      if (lidL > 0.004) {
-        const bot = c[1] + ryL + 3 * (ryL / ry), edge = c[1] + ryL - ryL * lidL * (0.6 + 0.8 * lidL);
-        // (as wide as the eye is at its edge and below, so a shallow lid stays inside the eye's patch)
-        const eD = Math.max(0, (edge - c[1]) / ryL), wL = Math.min(rx + mW, rx * Math.sqrt(Math.max(0, 1 - eD * eD)) + 3.5);
-        const [dxF, wF] = fit(wL * sx, edge, bot);
-        put(lidLA, R.onHead([c[0] + dxF, edge]), R.headA, { sx: (wF / 30) * hk, sy: ((bot - edge) / 30) * hk, alpha: al });
       }
       for (const line of lines) line();
       // the lash, a small flick at the eye's OUTER corner (reference 02, 07, 08), where the upper lid's line
@@ -3423,7 +3885,18 @@ export class Squirrel {
       put(P2.head, R.neck, R.headA, { scale: hk, sx: sxP, alpha: al });
       const look: Pt = [5 * clamp(ex.lookX, -1, 1), 5 * clamp(ex.lookY, -1, 1)];
       patchUnder([SK.eye[0] * sxP, SK.eye[1]], EYE_P.rx * wideK * big, EYE_P.ry * wideK * big, sxP, false);
-      put(P2.eye, R.onHead([(SK.eye[0] + look[0]) * sxP, SK.eye[1] + look[1] * blinkSq]), R.headA, { sy: Math.max(eyeSy, hk * wideK) * blinkSq, sx: eyeSx * sxP, alpha: al * (1 - smootherstep(0.9, 1, shut)) });
+      // (the eye is cut at the level where a raised lower lid's arch meets its outline: under that level the lid is
+      // the patch itself, with no outline of the eye left round it, a ring round a blank of cream)
+      let cutP: readonly [number, number, number, number] | undefined;
+      if (lidLv > 0.004) {
+        const rxE = EYE_P.rx * wideK * big, ryE = EYE_P.ry * wideK * big, ey0 = SK.eye[1] + look[1] * blinkSq, LL = lowerLid(SK.eye[1], rxE, ryE, ryE * blinkSq, sxP, wideK * big, false, lidLv, look[1] * blinkSq);
+        const a = P2.eye, wL = archMeet(LL.peak, LL.fall, ey0, (rxE + 0.9) * sxP, ryE * blinkSq + 0.9), edge = LL.peak + LL.fall * wL * wL;
+        if (wL > 0.5) cutP = [0, 0, 1, clamp((a.pad + a.ay * a.h + ((edge - 0.6 - ey0) * hk) / (Math.max(eyeSy, hk * wideK) * blinkSq)) / (a.h + 2 * a.pad))];
+      }
+      // (and under a lowered upper lid: eyeTopCut)
+      const vP = eyeTopCut(P2.eye, upperLid(SK.eye[1], EYE_P.ry * wideK * big, blinkSq, true, false, look[1] * blinkSq), EYE_P.rx * wideK * big * sxP, look[0] * sxP, SK.eye[1] + look[1] * blinkSq, Math.max(eyeSy, hk * wideK) * blinkSq);
+      if (vP > 0) cutP = [0, Math.min(vP, cutP?.[3] ?? 1), 1, cutP?.[3] ?? 1];
+      put(P2.eye, R.onHead([(SK.eye[0] + look[0]) * sxP, SK.eye[1] + look[1] * blinkSq]), R.headA, { sy: Math.max(eyeSy, hk * wideK) * blinkSq, sx: eyeSx * sxP, alpha: al * (1 - smootherstep(0.9, 1, shut)), crop: cutP });
       catchlight(R.onHead([(SK.eye[0] + look[0] + 3) * sxP, SK.eye[1] + look[1] * blinkSq]), al * clamp(p.eye), sxP, clamp(p.eye), R.headA);
       lids([SK.eye[0] * sxP, SK.eye[1]], EYE_P.rx * wideK * big, EYE_P.ry * wideK * big, sxP, 1, true, false, blinkSq, 1, [look[0] * sxP, look[1] * blinkSq]);
       brow([SK.eye[0] * sxP, SK.eye[1]], EYE_P.rx * wideK * big, EYE_P.ry * wideK * big, sxP, 1, true, 1);
@@ -3439,7 +3912,9 @@ export class Squirrel {
       if (g.glasses) put(P2.glasses, R.onHead([SK.eye[0] * sxP, SK.eye[1]]), R.headA, { scale: hk, sx: sxP, alpha: al });
       for (const [q, a, o2] of overLens) put(P2.lidLine, q, a, o2);
       // the ear upright (the references' ears stand up, leaning back a little), its base where it was
-      put(P2.earN, R.onHead(SK.earN), R.headA - 0.36 - 0.2 * earUp + 0.25 * p.earTwitch + 0.75 * ex.droop, { sy: (1 + 0.1 * earUp) * hk * earK * (1 - 0.22 * ex.droop), sx: hk, alpha: al , srcRim: 0 });
+      // (under a hard hat or a cap it never swings forward past the crown's back: further, it lay over the crown)
+      const earA = -0.36 - 0.2 * earUp + 0.25 * p.earTwitch + 0.75 * earDroop;
+      put(P2.earN, R.onHead(SK.earN), R.headA + (g.hat || g.cap ? Math.min(earA, -0.1) : earA), { sy: (1 + 0.1 * earUp) * hk * earK * (1 - 0.22 * earDroop), sx: hk, alpha: al , srcRim: 0 });
       if (P2.tuft && !g.hat && !g.cap) put(P2.tuft, R.onHead(SK.tuft), R.headA - 0.12, { scale: hk, alpha: al });
       if (g.hat) put(P2.hat, R.neck, R.headA, { scale: hk, sx: sxP, alpha: al });
       if (g.cap) put(P2.cap, R.neck, R.headA, { scale: hk, sx: sxP, alpha: al });
@@ -3450,9 +3925,11 @@ export class Squirrel {
     const G = GEO[i - 1]!;
     G.ears.forEach((e, j) => {
       const sd = j === 0 ? -1 : 1;
-      // (turned, the far ear shows its back, smaller, behind the skull; from the full front both show their hollows)
-      const rear = j === 1 && G.ps > 0.3, kR = rear ? 0.84 : 1;
-      put(rear ? P2.earF : P2.earN, R.onHead([e.x, e.y]), R.headA + e.rot + sd * 0.16 * earUp * (1 - G.ps) - 0.18 * earUp * G.ps + (j === 0 ? 0.25 * p.earTwitch : 0) + ex.droop * (0.6 * G.ps - sd * 0.45 * (1 - G.ps)), { sy: (1 + 0.1 * earUp) * hk * earK * kR * (1 - 0.22 * ex.droop), sx: -sd * hk * e.sx * kR, alpha: al , srcRim: 0 });
+      // (three-quarter and from the full front both ears show their hollows, the far one a step smaller behind the
+      // skull: reference 02; nearer the profile the far ear shows its back)
+      // (under a hard hat or a cap the far ear is shorter again: its tuft stays behind the crown)
+      const farE = j === 1 && G.ps > 0.3, rear = farE && G.ps > 0.8, kR = farE ? 0.84 : 1, kG = farE && (g.hat || g.cap) ? 0.78 : 1;
+      put(rear ? P2.earF : P2.earN, R.onHead([e.x, e.y]), R.headA + e.rot + sd * 0.16 * earUp * (1 - G.ps) - 0.18 * earUp * G.ps + (j === 0 ? 0.25 * p.earTwitch : 0) + earDroop * (0.6 * G.ps - sd * 0.45 * (1 - G.ps)), { sy: (1 + 0.1 * earUp) * hk * earK * kR * kG * (1 - 0.22 * earDroop), sx: -sd * hk * e.sx * kR, alpha: al , srcRim: 0 });
     });
     put(P2.headT?.[i - 1], R.neck, R.headA, { scale: hk, alpha: al });
     const look: Pt = [7 * clamp(ex.lookX, -1, 1), 6 * clamp(ex.lookY, -1, 1)];
@@ -3464,14 +3941,31 @@ export class Squirrel {
       // each eye's iris toward the nose (the white a crescent on its outer side: reference 01, 02), its glints
       // on the iris, up and toward the way the face looks
       const ex0 = e.x + look[0] * e.sx, ey0 = e.y + look[1] * blinkSq, sY = Math.max(eyeSy, hk * wideK) * blinkSq;
-      patchUnder([e.x, e.y], FM.eye.rx * wideK * big, FM.eye.ry * wideK * big * e.sy, e.sx, true);
+      patchUnder([e.x, e.y], FM.eye.rx * wideK * big, FM.eye.ry * wideK * big * e.sy, e.sx, true, e.inner, j === 0);
       // (the last of the flattened eye goes under the shut lid: a far eye's lid is narrower than its eye, and the eye's
       // end showed beside it as a pale tick)
       const eyeA = al * e.vis * (1 - smootherstep(0.9, 1, shut));
-      put(P2.eyeT, R.onHead([ex0, ey0]), R.headA, { sx: eyeSx * e.sx * e.inner, sy: sY * e.sy, alpha: eyeA });
-      put(P2.glintT, R.onHead([ex0 + e.inner * IRIS_T.dx * (eyeSx / hk) * e.sx, ey0 + IRIS_T.dy * (sY / hk)]), R.headA, { sx: eyeSx * Math.max(0.5, e.sx), sy: sY * e.sy, alpha: eyeA });
+      // (a far eye's raised lower lid stops at the skull's edge, where it may be narrower than the eye: the eye is cut
+      // at the level where the lid's arch meets its outline, so none of that outline is left beside the lid or under it)
+      let cut: readonly [number, number, number, number] | undefined;
+      if (j === 1 && G.ps >= 0.05 && lidL0 > 0.004) {
+        const rxE = FM.eye.rx * wideK * big, ryE = FM.eye.ry * wideK * big * e.sy, LL = lowerLid(e.y, rxE, ryE, ryE * blinkSq, e.sx, wideK * big, true, lidL0, look[1] * blinkSq);
+        const a = P2.eyeT, wL = archMeet(LL.peak, LL.fall, ey0, (rxE + 0.9) * e.sx, ryE * blinkSq + 0.9), edge = LL.peak + LL.fall * wL * wL;
+        if (wL > 0.5) cut = [0, 0, 1, clamp((a.pad + a.ay * a.h + ((edge - 0.6 - ey0) * hk) / (sY * e.sy)) / (a.h + 2 * a.pad))];
+      }
+      // (and every eye under a lowered upper lid: eyeTopCut)
+      const vT = eyeTopCut(P2.eyeT, upperLid(e.y, FM.eye.ry * wideK * big * e.sy, blinkSq, j === 0, true, look[1] * blinkSq), FM.eye.rx * wideK * big * e.sx, look[0] * e.sx, ey0, sY * e.sy);
+      if (vT > 0) cut = [0, Math.min(vT, cut?.[3] ?? 1), 1, cut?.[3] ?? 1];
+      // three-quarter, with both eyes showing and no look directed, the near eye's iris sits on its OUTER side, toward
+      // us, as the far eye's (toward the nose) already does: the two eyes meet the viewer. Both irises toward the nose
+      // looked past us, the way the face points. A look that way (lookX > 0) turns the near eye back to the nose: the
+      // iris flicks across at MEET_LOOK, as an eye does (one drawing or the other, never both: cross-faded, the eye
+      // between the two was a grey film with two irises and two pairs of glints)
+      const dr = j === 0 && G.ps > 0.3 && G.eyes[1]!.vis > 0.5 && ex.lookX < MEET_LOOK ? -1 : 1;
+      put(P2.eyeT, R.onHead([ex0, ey0]), R.headA, { sx: eyeSx * e.sx * e.inner * dr, sy: sY * e.sy, alpha: eyeA, crop: cut });
+      put(P2.glintT, R.onHead([ex0 + dr * e.inner * IRIS_T.dx * (eyeSx / hk) * e.sx, ey0 + IRIS_T.dy * (sY / hk)]), R.headA, { sx: eyeSx * Math.max(0.5, e.sx), sy: sY * e.sy, alpha: eyeA });
       catchlight(R.onHead([ex0, ey0]), al * e.vis * clamp(p.eye), e.sx, clamp(p.eye), R.headA);
-      lids([e.x, e.y], FM.eye.rx * wideK * big, FM.eye.ry * wideK * big * e.sy, e.sx, e.inner, j === 0, true, blinkSq, browK, [look[0] * e.sx, look[1] * blinkSq]);
+      lids([e.x, e.y], FM.eye.rx * wideK * big, FM.eye.ry * wideK * big * e.sy, e.sx, e.inner, j === 0, true, blinkSq, browK, [look[0] * e.sx, look[1] * blinkSq], dr);
       brow([e.x, e.y], FM.eye.rx * wideK * big, FM.eye.ry * wideK * big * e.sy, e.sx, e.inner, j === 0, browK * e.vis);
       if (ex.cheek > 0.02 && G.blush[j]!.vis > 0.02) put(P2.blush, R.onHead([G.blush[j]!.x, G.blush[j]!.y]), R.headA, { scale: hk, sx: G.blush[j]!.sx, alpha: al * 0.5 * clamp(ex.cheek) * G.blush[j]!.vis });
     }
