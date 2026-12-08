@@ -111,14 +111,16 @@ while what builds it stays the same. `make`, the preview's reload, `check`, a 4K
   times longer, and the make says it renders there.
 - **When to make the final:** once the director has approved the shot's draft (`make --final` refuses inputs
   whose draft nobody has seen), before the final render, `verify` and the critic's review of it
-  (`references/critique.md`, Delivery), with `--scale 2` for a 4K render. `frame <shot> --t <seconds> --final`
-  renders one frame at full quality in seconds to judge first. A final takes minutes to hours: start it in the
-  background, say when it will end (the make prints its pace every 30 s, and `status` says how far it is), and
-  keep working on the rest; a change to its inputs ends it within seconds, and a final that was ended renders
+  (`references/critique.md`, Delivery), at the render's `--scale` for a bigger master (2 for a 1080p video in 4K, 3
+  for 720p). `frame <shot> --t <seconds> --final`, at that scale, renders one frame at full quality in seconds to
+  judge first; its time times the shot's frames estimates the final, more where the shot shows more. A final
+  takes minutes to hours: start it in the background, say when it will end (the make prints its pace every 30 s,
+  and `status` says how far it is), and keep working on the rest; a change to its inputs ends it within seconds, and a final that was ended renders
   only its missing frames next time (`status` gives the command, its scale included).
 - **The colour:** the frames arrive finished, AgX into sRGB, so the shot's entry gets the post
   `{ bloom: 0, shoulder: 0, halation: 0 }` (the engine's bloom and shoulder would act on them a second time);
   grain and vignette stay the look's, and a crossfade ramps between the posts.
 - **`check`:** GPU Cycles differs from run to run by a level on a few percent of the pixels (the denoiser
   spreads its rounding), so the recipe gives `check` a tolerance, and `check` still holds each frame to the shot
-  as published (averaged over 8×8 pixels, where a glow 4% brighter showed); on the CPU the frames match exactly.
+  as published (averaged over 16×16 pixels, where a glow 4% brighter showed, and pixel by pixel, where a thin
+  detail moved within those 16×16 shows); on the CPU the frames match exactly.

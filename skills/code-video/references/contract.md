@@ -339,10 +339,14 @@ final will, with less detail and more noise: the preview, its links, stills and 
 final render and a poster refuse while the page opens a shot's draft (a range, `--only`, `--draft` and
 `--as-preview` render it as it is, named for what they are), and stills, sheets and verify name the drafts they
 show. `make --final` refuses inputs whose draft nobody has seen yet (`--unreviewed` makes it anyway; with
-nothing published yet it makes the final, there being nothing to show first), a final that was ended keeps its
-frames and its scale for the next make of it (`status` gives the command), and an input changed while a make
-runs ends it within seconds. `shot.ts frame <shot> --t <seconds> --final` (`--scale 2` for a 4K final) renders
-one frame at full quality as a PNG, publishing nothing, to judge before a final make. A recipe's
+nothing published yet it makes the final, there being nothing to show first), a final that was ended keeps the
+frames its make saw whole and its scale for the next make of it (`status` gives the command), an input changed
+while a make runs ends it within seconds, and one saved back to its bytes ends the run alone, its last seconds
+drawn again. A file the program writes beside its frames named by a frame's number (`cam/000012.json`) goes with
+that frame; any other (`events.json`, `camera.json`) is the whole shot's, written for all `{frames}` frames
+whatever range a run is asked for, since a final made in more than one run publishes the last run's. `shot.ts frame <shot> --t <seconds> --final` (with the render's `--scale` for a
+bigger master) renders one frame at full quality as a PNG, publishing nothing, to judge before a final make; its
+time, the program's start included, times the shot's frames estimates the make. A recipe's
 `"check": { "max": 2, "share": 0.08 }` lets `check` compare frames of a renderer whose runs differ by rounding
 (GPU Cycles), each still held to the shot as published. Blender's shots: `references/blender.md`.
 
@@ -480,7 +484,7 @@ numbers:
   are JPEG, so a clip with alpha stays at boot, cropped).
 - **Frames made by code** (a capture of something built, `references/filming-a-build.md`; a
   Blender or Manim render): the stretches the timeline shows, rendered again at that size (a shot with a
-  draft: `shot.ts make --final --scale 2 <shot>`; its draft stays at its fraction of the 1× size).
+  draft: `shot.ts make --final --scale <N> <shot>`, N the render's; its draft stays at its fraction of the 1× size).
 - **Images:** a found one at its source's largest size. A generated one stays: the API takes no seed, so
   making it again makes another picture, and that costs. The reply names one that plays enlarged and
   offers it made again at its new size, with the cost (`references/images.md`, "Size and 4K").

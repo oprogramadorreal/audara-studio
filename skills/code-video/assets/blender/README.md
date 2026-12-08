@@ -40,8 +40,10 @@ cp <skill>/assets/blender/example/{shot.json,shot.py,build.py,cues.json} shots/<
   pass `{tier}` as it is written), naming the update.
 - `"check"`: GPU Cycles differs from run to run by rounding. On the example, one frame rendered alone twice
   differed by 1 level on about 4% of its pixels (the denoiser spreads it), so `check` compares within that, and
-  each frame with the shot as published, averaged over 8×8 pixels (the same frame came within 2 levels there,
-  and one whose glow was 4% brighter 4); a detail that moved still differs by more. On the CPU
+  each frame with the shot as published, averaged over 16×16 pixels (the same frame came within 1 level there,
+  its draft and its final, and one whose glow was 4% brighter 4) and pixel by pixel, by the tolerance plus 8 ×
+  the recipe's `quality` on at most 0.01% of the pixels (a thin detail moved within those 16×16 shows there); a
+  detail that moved still differs by more. On the CPU
   (`AUDARA_BLENDER_DEVICE=CPU`) frames are the same in every run.
 - The shot's fps divides the video's (30 or 60 in a 60 fps video), or its frames are held for uneven counts.
 
@@ -84,8 +86,9 @@ shot.render(scene)
 - **Motion blur:** the video's shutter (video.json's, 0.2 by default) in seconds, centred on the frame like the
   engine's: Blender's shutter is `shutter × shot fps / video fps` frames.
 - Lines printed with `audara: ` in front reach the make; the rest of Blender's output goes to
-  `.audara-cache/blender/logs/<shot>-<tier>.log`, whose last lines a failure prints. `blender.json` beside the
-  frames records the Blender version, device, tier, samples and seconds per frame.
+  `.audara-cache/blender/logs/<shot>-<tier>.log`, whose last lines a failure prints. `<shot>-<tier>.json` beside
+  it records the last run's Blender version, device, tier, samples and seconds per frame; it stays out of the
+  frames' folder, so a version holds its frames alone.
 
 ## Realism that costs little
 

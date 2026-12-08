@@ -37,7 +37,10 @@ def stop(message):
 
 
 def nodes(idblock):
-    """A material's or world's node tree, switched on first where Blender makes none (before 5.0, a new one has none)."""
+    """A material's or world's node tree, switched on first where Blender makes none (before 5.0, a new one has
+    none). Cycles renders the tree, so set the colour there: a world's on its Background node, a material's on its
+    Principled BSDF's Base Color (a world switched on here keeps the colour it had; a 5.x world's tree comes with
+    it, and its colour property set later doesn't reach it)."""
     if idblock.node_tree is None:
         idblock.use_nodes = True
     return idblock.node_tree
@@ -214,7 +217,7 @@ class Shot:
         r.motion_blur_position = "CENTER"
 
     def render(self, scene):
-        """Frames first..last into out, as <k in six digits>.png, then blender.json beside them."""
+        """Frames first..last into out, as <k in six digits>.png, then its timings beside its log (<shot>-<tier>.json), out of {out}."""
         if self._apply is None:
             say("no each_frame(apply): every frame shows the scene as built")
         self.setup(scene)
@@ -242,7 +245,11 @@ class Shot:
             "samples": int(self.samples[self.tier]), "size": list(self.size), "fps": self.fps,
             "secondsPerFrame": round(sum(times) / max(1, len(times)), 3),
         }
-        with open(os.path.join(self.out, "blender.json"), "w", encoding="utf-8") as f:
+        # (beside the log, not among the frames: a version holds its frames alone, and a final made in more than
+        # one run would publish the last run's)
+        side_file = os.path.splitext(os.environ.get("AUDARA_BLENDER_LOG") or os.path.join(self.cache, "logs", f"{self.name}-{self.tier}.log"))[0] + ".json"
+        os.makedirs(os.path.dirname(side_file), exist_ok=True)
+        with open(side_file, "w", encoding="utf-8") as f:
             json.dump(side, f, indent=1)
         print(f"rendered {len(times)} frames, {side['secondsPerFrame']} s each on {self.device}", flush=True)
 
@@ -425,7 +432,8 @@ class Haze:
         haze.density.default_value = 0.06        # (in apply(): its sockets can move with t)
 
     glows: (point light, strength): its colour, and its power times strength, follow the light in every frame.
-    far: where the sky is, for its haze and glow. Materials made after it need haze.add(material).
+    far: where the sky is, for its haze and glow. Materials made after it need haze.add(material); a material
+    without nodes (Blender before 5.0 makes them so) is left as it is, without haze: nodes(material) first.
     """
 
     def __init__(self, scene, density=0.03, start=0.0, color=(0.05, 0.08, 0.13), glows=(), far=500.0):
@@ -443,7 +451,7 @@ class Haze:
         for m in bpy.data.materials:
             self.add(m)
         if scene.world:
-            self._wrap(scene.world.node_tree, "ShaderNodeOutputWorld", self.sky)
+            self._wrap(nodes(scene.world), "ShaderNodeOutputWorld", self.sky)
 
     def add(self, material):
         if material.node_tree:

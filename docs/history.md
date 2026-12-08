@@ -2518,11 +2518,11 @@ no progress.
 **What changed.** A recipe opts in with `"draft": { "size": 0.5 }`: a plain `make` renders the shot's draft and
 `make --final` the final, the same frames at the same rate (`shot.ts`'s header, contract.md's "Images and
 footage"). `make --final` refuses inputs whose draft wasn't on screen; a kept version of the same inputs is
-published again; prune keeps the newest final and what a running render opened; a final that was ended keeps its
-frames, but those written after its inputs changed, and its scale; in such a recipe inputs are looked at every
-10 s, a change ending the program's process tree, and a make for new inputs takes over (a recipe without tiers
-keeps its one look at the end); a progress file sits beside the lock; `frame` renders one PNG; a recipe's
-`"check"` gives a tolerance, each frame still held to the shot as published. `render.ts` refuses a final render
+published again; prune keeps the newest final and what a running render opened; a final that was ended keeps the
+frames its make saw whole and its scale; in such a recipe inputs are looked at every 10 s, a change ending the
+program's process tree, and a make for new inputs takes over (a recipe without tiers keeps its one look at the
+end); a progress file sits beside the lock; `frame` renders one PNG; a recipe's `"check"` gives a tolerance,
+each frame still held to the shot as published. `render.ts` refuses a final render
 and a poster while the manifest its page read names a shot's draft, and names drafts in stills, sheets and
 verify. The kit, `assets/blender/` (its README), is copied on demand: a bun launcher and a Python module for the
 program (an error in a cue ends the run), and a 3-second example. blender.md, contract.md, critique.md's Delivery (step 0:
@@ -2530,8 +2530,8 @@ the finals before verify, the review and the render), the engine guide, the temp
 AGENTS.md section say it where they already speak of shots; design.md has the choices and what was turned down.
 A recipe without `"draft"` keys, records and publishes as before.
 
-**Evidence.** The script tests (14 new for tiers, one for init's AGENTS.md, one for render.ts's reading of
-drafts) run without Blender. End to end with Blender 5.2.2 on the kit's example: the draft, 90 frames at 960×540
+**Evidence.** The script tests (for tiers, for init's AGENTS.md and for render.ts's reading of drafts) run
+without Blender. End to end with Blender 5.2.2 on the kit's example: the draft, 90 frames at 960×540
 and 8 samples, in 35 s (44 s the first time, compiling the GPU's kernels); one frame in 2.3 s at the draft and
 5.3 s at the final; the final, 90 frames at 1920×1080 and 64 samples, in 327 s; a final render and a poster
 refused while the shot was a draft, the render and its QC clean once it was final. After a cue changed,
@@ -2546,6 +2546,28 @@ before its first frame until the module switched on the node trees 4.x doesn't m
 rendered (its first frame after 7 minutes of compiling kernels for a newer GPU), the look a little apart from
 5.2's. With a cue left out of `inputs` and changed by 4%, the tolerant `check` failed on the frame it changed;
 with the cue restored, 30 frames passed, within 2 levels of the shot as published.
+
+**A final's frames kept by what was seen, not by their times.** The review of this release found a final
+that could publish what its inputs never asked for: a cue saved and put back between two looks published the
+frames drawn meanwhile; frames a program copied with their source's times passed for older ones; events
+written under a rejected cue reached the next final; a camera written for the frames a run was asked for was
+cut short by a resume. A make now keeps a frame, with the files named by its number, only if a look that found
+the inputs as the key's listed it and the next look found it unchanged, noted beside the run so a make ended at
+any moment leaves only that (`shot.ts`, design.md's "Work kept"); an input written back to its bytes ends the
+run alone and the rest is drawn again; a file named for no frame is the whole shot's (contract.md), and a final
+made in more than one run says which it took from its last run; the kit's `blender.json` moved beside its log.
+Each of those four cases, now a test, publishes wrong pixels or files before and matches a clean render of every
+frame after; a rule per file instead of per frame kept a frame without its camera. The same review gave a
+final the scale chosen last for its inputs (an older 1x partial had replaced a newer 2x final; a final put back
+on screen counts from then), made the next
+final and `clean` remove the frames of an ended final of another length, rate, size or quality, stopped a
+resume while the program a dead make left won't end, judged a takeover by the inputs' names, sizes and times
+(a removed input defeated it), held the review guard to the manifest when the version's record is gone, made
+`check` compare pixel by pixel too (light stripes moved within their 8×8 cells passed the averages) and average
+over 16×16 pixels (the kit's final at 1080p came within 3 of its shot over 8×8, the bound, and within 1 over
+16×16, where a glow 4% brighter still showed 4), and wrote the 4K master as the render's `--scale` (3 for a 720p
+video). Left out of it: rendering a final whole when its program writes a file named for no frame (an hour of
+Blender lost to each harmless save), a copy of the inputs for each run, and hashing the inputs at every look.
 
 **Left out:** browser versions of the study's techniques (a light's glow in the realism kit's haze, AgX in the
 engine, shaded fur ribbons with a faked inner glow), a GLB stand-in that previews a Blender shot live, and a

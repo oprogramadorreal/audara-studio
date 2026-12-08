@@ -433,8 +433,9 @@ included), piece boundaries around stateful scenes' shutter exposures, which val
 (changed by a manifest written, rewritten or removed, not by a version folder written before it, a file in
 `footage/` or a shot's folder before its first manifest), and which of the shots a page opened show a shot's
 draft (the version the manifest the page read names, a final published since changing nothing; by its record, a
-manifest's own `"tier"` beside one counting for nothing, and without one by the manifest); none of them needs
-Chrome or ffmpeg.
+manifest's own `"tier"` beside one counting for nothing, and without one by the manifest when the inputs'
+identity is beside its `"tier"`, so an older shot's own `"tier"` counts for nothing; a manifest a shot's only
+at `footage/<shot>/` of the page's own server); none of them needs Chrome or ffmpeg.
 `test_judge_pick.ts` checks the gate's comparison tools on two one-second videos ffmpeg makes, with no judge
 started (a stand-in for the judge's CLI comes first on PATH, so no failure reaches a model): which video
 `judge.ts --dry` takes from a run, the packets it builds, uses again or refuses to touch, two runs told
@@ -495,20 +496,38 @@ recorded and published as before, its program given no tier; a plain make making
 `{tier}`, a final satisfying it, `--force` keeping the tier on screen, the recipe's own fields rewriting the
 manifest with its tier and source kept; a draft never scaled, `--scale` with `--final` sticking through a draft
 and a lost record, a draft bigger than a proxy given one, `{tier}` and a bad `"draft"` refused; `--final`
-refused for inputs whose draft wasn't shown, `--unreviewed` past it; an edit undone publishing a kept version
-without rendering, prune keeping the newest final; a final ended mid-run resumed from its kept frames to the
-same pixels, at its scale (status giving the command), a draft or a refused make removing none of them and a
-final of other inputs removing them, the files beside its kept frames published with them; an input changed
-mid-run ending the program within seconds, nothing published, and a resume keeping no frame written after the
-change; a recipe without tiers looked at only when its program is done (an edit undone meanwhile publishing, a
-make meanwhile refused at once, no line saying how far it is); a make for new inputs or a new length taking
-over from a running one, one for the same inputs refused; a program left by a dead make ended only while its
-start time matches; the progress file while a make runs and gone after; `frame` writing a PNG at the draft, the
+refused for inputs whose draft wasn't shown, its version's record gone too (by its manifest), `--unreviewed`
+past it; an edit undone publishing a kept version
+without rendering, prune keeping the newest final; a final ended mid-run resumed from the frames its looks saw
+whole to the same pixels, at its scale (status giving the command with its `--scale`), a draft or a refused
+make removing none of them and a final of other inputs or another length removing them, as `clean` does
+(keeping those the recipe as it is resumes), the files beside its kept frames published with them, a file named
+by a frame's number kept with its frame though written seconds after it; a final's scale the one chosen last
+for its inputs (a final published after an ended make, its record gone too, or a make ended after a final; a
+final put back on screen at its scale, both ways; a make --final --scale that found its final made after a make
+at another scale was ended); on Windows, a frame whose own file won't move out of its run left out with all its
+files and drawn again;
+an input changed mid-run ending the program within seconds, nothing published, and a resume keeping no frame
+written after the change; a cue saved and put back between two looks, frames whose times were set back, files
+written under a rejected cue, and kills with frames half written each leaving a final that matches a clean
+render of every frame; an input saved with its bytes as they were restarting the run (a draft's too), and
+three runs that keep nothing ending the make; a frame cut short and kept found by the whole shot's check, the
+kept frames removed; a final made in more than one run naming the files named for no frame it took from its
+last run; a recipe without tiers looked at only when its program is done (an edit undone meanwhile publishing, a
+make meanwhile refused at once, no line saying how far it is); a make for new inputs, a new length, or an input
+removed, renamed or added with an old time taking over from a running one, one for the same inputs refused at
+once (also once the running make has looked at an input saved with the same bytes); a program left by a dead
+make ended only while its start time matches, and on Windows one that won't end stopping the resume before it
+touches the kept frames; the progress file while a make runs and gone after, status saying a shot is being
+made only while a make renders it (not during a check or a frame), and a recipe without tiers refused in the
+words it always was; `frame` writing a PNG at the draft, the
 final or its `--scale` and publishing nothing; `check` within a tolerance passing rounding noise and failing a
-moved detail or a change since the make that no input names, `"max": 0` comparing exactly; a running render's
+moved detail, thin bars moved by half their period, or a change since the make that no input names, `"max": 0`
+comparing exactly; a running render's
 lease keeping a version; a project's own `"tier"` read as no tier; make naming a render.ts older than the draft
 refusal; and init's AGENTS.md speaking of drafts only when the project's shot.ts makes them and a recipe has
-one (a recipe with a byte-order mark too), and of render.ts's refusal only when it has it.
+one (a recipe with a byte-order mark too), of the finals at the render's `--scale`, and of render.ts's refusal
+only when it has it. `ONLY=<regex>` runs the checks whose names match.
 `test_soundtrack.ts` checks how the preview reads its soundtrack, with the browser's `Audio` and `fetch`
 stubbed: why a file isn't read (missing: a 404 or a page in its place; not audio, an empty file's 416
 included; not read yet: no answer, the read broken off, or a probe that fails) and the problem each gives;

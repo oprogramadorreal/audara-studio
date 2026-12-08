@@ -559,14 +559,13 @@ async function openPage(browser: Browser, server: Server, video: string, preview
   // (the viewport is set to the video's logical size once the page has said what it is)
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
   const logs: string[] = [];
-  // (the streamed shots this page opens: each reads its footage/<shot>/manifest.json once, as its scenes start, and
-  // what it read names the version it plays, whatever a make publishes after)
+  // (the streamed shots this page opens: each reads footage/<shot>/manifest.json at the project root once, as its
+  // scenes start, and what it read names the version it plays, whatever a make publishes after)
   const shots = new Map<string, Record<string, unknown> | null>(), reading: Promise<void>[] = [];
   page.on('response', (r) => {
     try {
-      const m = /\/footage\/([^/]+)\/manifest\.json$/.exec(new URL(r.url()).pathname);
-      if (!m) return;
-      const shot = decodeURIComponent(m[1]!);
+      const shot = shotOfManifest(r.url(), server.url);
+      if (shot === null) return;
       if (!shots.has(shot)) shots.set(shot, null);
       reading.push(r.json().then((j) => { if (j && typeof j === 'object') shots.set(shot, j); }, () => {}));
     } catch {}
@@ -1262,7 +1261,9 @@ const extraBrowsers: Browser[] = [];
  * Of the shots a page opened, those whose version on screen is a shot's draft (scripts/shot.ts, a shot with two
  * tiers), with the version each plays: the one the manifest the page read names (the one on disk when that read
  * can't be had), a draft by the record in the version's own folder, made.json, which only shot.ts writes, so a
- * project's own "tier" in a manifest says nothing here; without that record, by the manifest's "tier".
+ * project's own "tier" in a manifest says nothing here; without that record, by the manifest's "tier" when the
+ * inputs' identity is beside it ("source", a sha256), which shot.ts writes only for a shot with two tiers (an
+ * older shot's manifest can hold a "tier" of its recipe's own, never with that).
  */
 function draftShots(opened: Map<string, Record<string, unknown> | null>) {
   const out: { shot: string; dir: string; draft: boolean }[] = [];
@@ -1272,10 +1273,23 @@ function draftShots(opened: Map<string, Record<string, unknown> | null>) {
       if (m?.made !== 'scripts/shot.ts' || typeof m.dir !== 'string' || !/^g\d+-[0-9a-f]{8}$/.test(m.dir)) continue;
       let record: Record<string, unknown> | null = null;
       try { record = JSON.parse(readFileSync(path.join(PROJECT, 'footage', shot, m.dir, 'made.json'), 'utf8')); } catch {}
-      out.push({ shot, dir: m.dir, draft: (record ? record.tier : m.tier) === 'draft' });
+      out.push({ shot, dir: m.dir, draft: record ? record.tier === 'draft' : m.tier === 'draft' && /^[0-9a-f]{64}$/.test(String(m.source)) });
     } catch { /* (footage this script didn't make, or no manifest: nothing to say) */ }
   }
   return out;
+}
+/**
+ * The shot whose manifest a response is: footage/<shot>/manifest.json at the root of the server the page renders
+ * from, the one folder scripts/shot.ts publishes to. A clip a scene streams from another URL (another folder named
+ * footage, another server) is none of its shots, whatever its folder is called.
+ */
+function shotOfManifest(url: string, served: string): string | null {
+  try {
+    const u = new URL(url), root = new URL(`${served.replace(/\/+$/, '')}/`);
+    if (u.origin !== root.origin || !u.pathname.startsWith(root.pathname)) return null;
+    const m = /^footage\/([^/]+)\/manifest\.json$/.exec(u.pathname.slice(root.pathname.length));
+    return m ? decodeURIComponent(m[1]!) : null;
+  } catch { return null; }
 }
 /**
  * This run's lease, .audara-cache/leases/<pid>.json: the shot versions its page opened, which scripts/shot.ts
