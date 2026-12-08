@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { SCALE, scaleContext2D } from '../engine/gl';
 import { F, font, measure } from '../engine/type';
 import { clamp, hash, lerp, mulberry32 } from '../engine/util';
-import { css, faces, hex, lin, mixh, mixs, type Col, type Look } from './color';
+import { airNight, css, faces, hex, lin, mixh, mixs, type Col, type Look } from './color';
 import { ACTS } from './palette';
 
 // ------------------------------------------------------------------------------------------------------------
@@ -31,6 +31,9 @@ export interface Art {
   rim?: number;
   /** what the painter returned (window rects, joints …), in art px from the content's top-left */
   data?: any;
+  /** where the painter's origin lies in the content (art px; default its top-left): set by a bake that moves it
+   * (props.ts's bakeAt), so what the painter returned can be placed in the world with the art */
+  ox?: number; oy?: number;
 }
 export interface BakeOpts {
   /** texels per art px over the output scale (default 1; 2 for art the camera pushes into, 0.5 for soft far layers) */
@@ -254,6 +257,20 @@ export function gradFill(c: CanvasRenderingContext2D, path: Path2D, base: Col, l
   c.fillStyle = litGrad(c, l, base, x, y, w, h, k);
   c.fill(path);
 }
+/**
+ * A pale matte thing (paper, a glaze, enamel, steel) as a rig's light leaves it, for a painter whose scene gave it no
+ * colour of its own: itself by day and through the golden hour; in a dark air (airNight) it keeps about half its light
+ * and takes the tint of the rig's fill, the sky's light (a warm key, a lamp-lit room, leaves it its cream). So on a
+ * night table it is the palest matte thing there, near 0.6 of luma, and still a step under every light. An act's look
+ * (it carries no world colours, `c`) keeps its paper as it is: there the paper is one of the lights.
+ */
+function paleAt(l: Look, col: Col): string {
+  const d = 'c' in l ? airNight(l) : 0;
+  if (!(d > 0)) return hex(col);
+  const k = l.keyc, warm = clamp(((k[0] - k[2]) / Math.max(1e-3, k[0], k[1], k[2])) * 1.25 + 0.6);
+  const f = l.fill, m = Math.max(1e-3, f[0], f[1], f[2]), t = 0.45 * d * (1 - warm), v = 1 - 0.5 * d, p = lin(col);
+  return hex([p[0] * lerp(1, f[0] / m, t) * v, p[1] * lerp(1, f[1] / m, t) * v, p[2] * lerp(1, f[2] / m, t) * v]);
+}
 
 // ------------------------------------------------------------------------------------------------------------
 // Painters: land, sea, a town
@@ -271,49 +288,119 @@ export function hillEdge(w: number, h: number, seed: number, o: { bumps?: number
   }
   return pts;
 }
-/** A layer of hills (or dunes, or a far shore): rounded top edge, lit top, darker foot, optional lollipop trees. */
-export function paintHills(c: CanvasRenderingContext2D, w: number, h: number, l: Look, o: { seed?: number; base?: Col; bumps?: number; amp?: number; level?: number; trees?: number; treeCol?: Col } = {}) {
-  const base = o.base ?? l.hex.ground, edge = hillEdge(w, h, o.seed ?? 1, o);
-  const p = new Path2D();
-  p.moveTo(0, h);
-  for (const [x, y] of edge) p.lineTo(x, y);
-  p.lineTo(w, h); p.closePath();
-  const top = Math.min(...edge.map((e) => e[1]));
-  const g = c.createLinearGradient(0, top, 0, h);
-  g.addColorStop(0, mixh(base, l.keyc, 0.18));
-  g.addColorStop(0.35, hex(base));
-  g.addColorStop(1, mixh(base, l.shadow, 0.45));
-  c.fillStyle = g;
-  c.fill(p);
-  // a lit lip along the crest, on the light's side of each bump
-  c.save(); c.clip(p);
-  c.strokeStyle = css(mixh(base, l.keyc, 0.4), 0.55);
-  c.lineWidth = Math.max(2, h * 0.012);
-  c.beginPath(); edge.forEach(([x, y], i) => (i ? c.lineTo(x, y + 1) : c.moveTo(x, y + 1))); c.stroke();
+/**
+ * A layer of hills (or dunes, or a far shore) rising from the bottom of (0..w, 0..h); its top edge is hillEdge's,
+ * returned to stand things on. Flat planes that overlap: the range itself and two nearer folds rolling across its
+ * face, each a step deeper. The light lies on a plane as a broad shoulder under its top edge, only where the slope
+ * faces the look's light: deepest on the steepest slope, nothing on a level crest or on the side turned away, and
+ * fading out downhill. It is the plane's own colour made lighter, with a little of the key in it, so a hill keeps its
+ * hue in the light (`lit` names that tone instead). `trees` stand along the crest in groups of one to three: small
+ * firs and round crowns on a stem, in one dark tone (`treeCol`) with their side to the light a step lighter.
+ */
+export function paintHills(c: CanvasRenderingContext2D, w: number, h: number, l: Look, o: { seed?: number; base?: Col; bumps?: number; amp?: number; level?: number; trees?: number; treeCol?: Col; lit?: Col } = {}) {
+  const base = o.base ?? l.hex.ground, seed = o.seed ?? 1, edge = hillEdge(w, h, seed, o), sx = l.L[0] >= 0 ? 1 : -1, day = 1 - 0.6 * l.night;
+  // a tone in the light: itself, lighter, and a little of the key's colour
+  const inKey = (tone: Col, k: number) => { const [r, g, b] = lin(tone), q = 1 + 2 * k * day, up: Col = [r * q, g * q, b * q]; return mixh(up, l.keyc, 0.26 * k * day); };
+  // the plane under a top edge (its ends carried past the art)
+  const under = (pts: readonly Pt[]) => {
+    const p = new Path2D(), a = pts[0]!, b = pts[pts.length - 1]!;
+    p.moveTo(-w, h * 2); p.lineTo(-w, a[1]);
+    for (const [x, y] of pts) p.lineTo(x, y);
+    p.lineTo(w * 2, b[1]); p.lineTo(w * 2, h * 2); p.closePath();
+    return p;
+  };
+  // the light's shoulder on a plane: under its edge, as deep as the slope there faces the light (measured against
+  // the edge's steepest slope), laid in thin layers that each reach a little less far down, so it fades downhill
+  const shoulder = (pts: readonly Pt[], col: string, deep: number) => {
+    const n = pts.length, sl = pts.map((_, i) => { const a = pts[Math.max(0, i - 2)]!, b = pts[Math.min(n - 1, i + 2)]!; return (sx * (b[1] - a[1])) / Math.max(1, b[0] - a[0]); });
+    const smax = Math.max(1e-4, ...sl), D = sl.map((s) => { const q = clamp((s / smax - 0.12) / 0.6); return deep * q * q * (3 - 2 * q); });
+    c.save(); c.clip(under(pts)); c.fillStyle = css(col, 0.1);
+    for (let j = 1; j <= 16; j++) {
+      const p = new Path2D();
+      pts.forEach(([x, y], i) => (i ? p.lineTo(x, y - 2) : p.moveTo(x, y - 2)));
+      for (let i = n - 1; i >= 0; i--) p.lineTo(pts[i]![0], pts[i]![1] + D[i]! * (j / 16));
+      p.closePath(); c.fill(p);
+    }
+    c.restore();
+  };
+  const plane = (pts: readonly Pt[], tone: string, litK: number, deep: number) => {
+    const top = Math.min(...pts.map((e) => e[1])), g = c.createLinearGradient(0, top, 0, h);
+    g.addColorStop(0, mixh(tone, l.keyc, 0.06 * day)); g.addColorStop(0.45, hex(tone)); g.addColorStop(1, mixh(tone, l.shadow, 0.4));
+    c.fillStyle = g; c.fill(under(pts));
+    shoulder(pts, o.lit ? mixh(tone, o.lit, clamp(litK * 2.2)) : inKey(tone, litK), deep);
+  };
+  c.save(); c.beginPath(); c.rect(0, 0, w, h); c.clip();
+  plane(edge, hex(base), 0.34, h * 0.3);
+  const frnd = mulberry32(seed * 17 + 5);
+  for (const [j, lo, hi] of [[1, 0.22, 0.62], [2, 0.58, 0.94]] as const) {
+    // a nearer fold: a slow wave between two depths of the face under the crest, so it never runs level with it
+    const f = 0.7 + 0.9 * frnd(), ph = frnd() * Math.PI * 2, f2 = 2.2 + frnd(), ph2 = frnd() * Math.PI * 2;
+    plane(edge.map(([x, y]): Pt => { const u = x / w, q = 0.5 + 0.38 * Math.sin(u * Math.PI * 2 * f + ph) + 0.12 * Math.sin(u * Math.PI * 2 * f2 + ph2); return [x, y + (h - y) * lerp(lo, hi, q)]; }), mixh(base, l.shadow, 0.13 * j), 0.24 - 0.06 * j, h * (0.2 - 0.04 * j));
+  }
   c.restore();
-  const rnd = mulberry32((o.seed ?? 1) * 31 + 7);
+  // trees on the crest, read at a distance: a fir is a few saw-teeth a side on a stem, a leafy tree a crown of three
+  // rounds on a stem. One dark tone; the side to the light is what the same shape, moved off the light, leaves.
+  const rnd = mulberry32(seed * 31 + 7), col = o.treeCol ?? mixh(base, l.shadow, 0.3), colLit = inKey(col, 0.3);
+  const edgeY = (u: number) => { const q = clamp(u) * 64, i = Math.min(63, Math.floor(q)); return lerp(edge[i]![1], edge[i + 1]![1], q - i); };
+  let cu = 0, left = 0, pine = true;
   for (let i = 0; i < (o.trees ?? 0); i++) {
-    const u = rnd(), x = u * w, y = edge[Math.round(u * 64)]![1] + 4;
-    const s = h * (0.05 + rnd() * 0.05), col = o.treeCol ?? mixh(base, l.shadow, 0.3);
-    c.fillStyle = css(mixh(col, l.shadow, 0.3)); c.fillRect(x - s * 0.08, y - s * 1.2, s * 0.16, s * 1.2);
-    const crown = new Path2D(); crown.ellipse(x, y - s * 1.45, s * 0.55, s * 0.7, 0, 0, Math.PI * 2);
-    formFill(c, crown, col, l, x - s * 0.55, y - s * 2.15, s * 1.1, s * 1.4);
+    if (left === 0) { cu = rnd(); left = 1 + Math.floor(rnd() * 3); pine = rnd() < 0.6; }
+    left--;
+    const s = h * (0.05 + rnd() * 0.05) * (left === 0 ? 1 : 0.78), u = clamp(cu + ((rnd() - 0.5) * s * 3.2) / w, 0.01, 0.99), x = u * w, y = edgeY(u) + 3, p = new Path2D();
+    const q = 0.85 + 0.3 * rnd();
+    c.fillStyle = css(col);
+    if (pine) {
+      const th = s * 2.3, hw = th * 0.27, st = th * 0.12, nb = th > 30 ? 4 : 3, R: Pt[] = [[0, -th]];
+      for (let t = 1; t <= nb; t++) {
+        const v = t / nb, yy = -st - (th - st) * (1 - v), ww = hw * (0.24 + 0.76 * Math.pow(v, 0.9)) * (t < nb ? 0.9 + 0.2 * q : 1);
+        R.push([ww, yy]);
+        if (t < nb) R.push([ww * 0.5, yy - (th - st) * 0.035]);
+      }
+      R.push([0, -st]);
+      R.forEach(([px, py], k) => (k ? p.lineTo(x + px, y + py) : p.moveTo(x + px, y + py)));
+      for (let k = R.length - 2; k > 0; k--) p.lineTo(x - R[k]![0], y + R[k]![1]);
+      p.closePath();
+      c.fillRect(x - Math.max(0.8, th * 0.03), y - st - 1, Math.max(1.6, th * 0.06), st + 2);
+    } else {
+      const st = s * 0.5;
+      p.ellipse(x, y - st - s * 0.62, s * 0.6 * q, s * 0.6, 0, 0, Math.PI * 2);
+      p.ellipse(x - s * 0.46, y - st - s * 0.34, s * 0.4, s * 0.38, 0, 0, Math.PI * 2);
+      p.ellipse(x + s * 0.44, y - st - s * 0.38, s * 0.44 * q, s * 0.42, 0, 0, Math.PI * 2);
+      c.fillRect(x - Math.max(0.8, s * 0.07), y - st - s * 0.3, Math.max(1.6, s * 0.14), st + s * 0.3 + 1);
+    }
+    c.fillStyle = colLit; c.fill(p);
+    c.save(); c.clip(p); c.translate(-sx * s * (pine ? 0.2 : 0.24), s * 0.12); c.fillStyle = css(col); c.fill(p); c.restore();
   }
   return edge;
 }
-/** Sea bands: horizontal rounded strokes, lighter toward the horizon, for a harbour or a far ocean. */
-export function paintSea(c: CanvasRenderingContext2D, w: number, h: number, l: Look, o: { base?: Col; seed?: number } = {}) {
-  const base = o.base ?? l.hex.accents[2] ?? l.hex.ground;
+/**
+ * The sea, filling (0..w, 0..h) from the horizon at its top: paler and hazier far off, deeper near. Long thin swells
+ * lie across it a step deeper, and the light's glints gather in a column under the light (`lightX`, 0..1 of w; by
+ * default the side the look's light comes from): many and small at the horizon, fewer and longer nearer, with a few
+ * strays out to the sides. Flat pointed lenses, for a harbour or a far ocean.
+ */
+export function paintSea(c: CanvasRenderingContext2D, w: number, h: number, l: Look, o: { base?: Col; seed?: number; lightX?: number } = {}) {
+  const base = o.base ?? l.hex.accents[2] ?? l.hex.ground, lu = o.lightX ?? clamp(0.5 + 0.42 * l.L[0], 0.08, 0.92);
   const g = c.createLinearGradient(0, 0, 0, h);
-  g.addColorStop(0, mixh(base, l.haze, 0.45)); g.addColorStop(1, mixh(base, l.shadow, 0.35));
+  g.addColorStop(0, mixh(base, l.haze, 0.45)); g.addColorStop(0.3, mixh(base, l.haze, 0.16)); g.addColorStop(1, mixh(base, l.shadow, 0.35));
   c.fillStyle = g; c.fillRect(0, 0, w, h);
   const rnd = mulberry32(o.seed ?? 3);
-  for (let i = 0; i < 26; i++) {
-    const y = h * Math.pow(rnd(), 1.4), x = rnd() * w, len = (30 + rnd() * 110) * (0.4 + y / h);
-    c.strokeStyle = css(mixh(base, l.keyc, 0.35), 0.35 + 0.3 * (1 - y / h));
-    c.lineWidth = 2 + 3 * (y / h); c.lineCap = 'round';
-    c.beginPath(); c.moveTo(x, y); c.lineTo(x + len, y); c.stroke();
+  const lens = (x: number, y: number, len: number, th: number, col: string) => {
+    c.fillStyle = col; c.beginPath(); c.moveTo(x - len / 2, y); c.quadraticCurveTo(x, y - th, x + len / 2, y); c.quadraticCurveTo(x, y + th, x - len / 2, y); c.fill();
+  };
+  c.save(); c.beginPath(); c.rect(0, 0, w, h); c.clip();
+  const deep = mixh(base, l.shadow, 0.32);
+  for (let i = 0; i < 9; i++) {
+    const v = Math.pow((i + rnd()) / 9, 1.3), y = h * (0.07 + 0.9 * v);
+    lens(rnd() * w, y, w * (0.1 + 0.2 * rnd()) * (0.5 + v), 1.2 + 5 * v, css(deep, 0.5));
   }
+  const lit = mixh(base, l.keyc, 0.55);
+  for (let i = 0; i < 46; i++) {
+    const v = Math.pow(rnd(), 1.5), y = h * (0.02 + 0.95 * v), col = i % 5 !== 0;
+    const x = col ? lu * w + (rnd() + rnd() - 1) * w * (0.03 + 0.2 * v) : rnd() * w, len = (14 + 60 * rnd()) * (0.35 + 1.1 * v) * (col ? 1 : 0.8);
+    lens(x, y, len, 0.9 + 2.6 * v, css(lit, col ? 0.5 + 0.4 * (1 - v) : 0.26));
+  }
+  c.restore();
 }
 
 /** A window that is a line of text: a rect in art px, and its words (x ranges inside it); `tag` what rowWords gave;
@@ -345,7 +432,9 @@ export interface PageBuildingOpts {
 /**
  * A page building: a sheet of text standing up, whose windows are its lines. Front facade (the page) + an oblique
  * roof face (we see the town from above) + a side face, all three from faces(): the roof catches the key light,
- * the front sits a step darker so its lit lines read, the side away from the light darkest. A big folded corner
+ * the front sits a step darker so its lit lines read, the side away from the light darkest; the roof's edge shades
+ * the top of the page, the page's edge on the light's side catches it, and a tight dark line runs where the building
+ * stands (a little of it falls on the ground just under the content box, in the bake's margin). A big folded corner
  * (top 'page'), a heading and a picture block make it a page, not an office block. The text lines are painted at
  * their own brightness (no two windows alike); their rects come back in art.data.lines (art px, from the content's
  * top-left) so the scene can light some per frame (st.rect, a motif). Content box: w × h, the roof inside it above
@@ -365,6 +454,8 @@ export function paintPageBuilding(c: CanvasRenderingContext2D, w: number, h: num
     ? polyPath([[sx, fy], [sx + side, fy - roof], [sx + side, fy + fh - roof], [sx, fy + fh]])
     : polyPath([[side, fy], [0, fy - roof], [0, fy + fh - roof], [side, fy + fh]]);
   c.fillStyle = css(F.side); c.fill(sp);
+  // (the side sinks toward the ground)
+  { const g = c.createLinearGradient(0, fy + fh * 0.4, 0, fy + fh); g.addColorStop(0, css(l.shadow, 0)); g.addColorStop(1, css(l.shadow, 0.28)); c.fillStyle = g; c.fill(sp); }
   // roof face: the facade's top edge pushed back, lit
   const rx0 = fx, rx1 = fx + fw, dx = right ? side : -side;
   const ear = top === 'page' ? Math.min(fw * (o.ear ?? 0.3), fh * 0.3) : 0;
@@ -402,13 +493,36 @@ export function paintPageBuilding(c: CanvasRenderingContext2D, w: number, h: num
     c.fillStyle = css(mixh(F.top, l.keyc, 0.2));
     c.fill(polyPath([[fx + fw - ear, fy], [fx + fw, fy + ear], [fx + fw - ear, fy + ear]]));
   }
+  // the roof's edge casts a thin shadow down the top of the page, and the page sinks where it meets the ground
+  { const es = clamp(fh * 0.014, 2, 6), g1 = c.createLinearGradient(0, fy + es, 0, fy + es * 4), g2 = c.createLinearGradient(0, fy + fh * 0.92, 0, fy + fh);
+    g1.addColorStop(0, css(l.shadow, 0.16)); g1.addColorStop(1, css(l.shadow, 0)); g2.addColorStop(0, css(l.shadow, 0)); g2.addColorStop(1, css(l.shadow, 0.3));
+    c.save(); c.clip(facePath);
+    c.fillStyle = css(l.shadow, 0.3); c.fillRect(fx, fy, fw - ear, es);
+    c.fillStyle = g1; c.fillRect(fx, fy + es, fw - ear, es * 3);
+    c.fillStyle = g2; c.fillRect(fx, fy + fh * 0.92, fw, fh * 0.08);
+    c.restore(); }
+  // where it stands: a tight dark line along the foot of the page and of the side, inside that softer sink, and a
+  // little of it on the ground just under the page (in the bake's margin)
+  { const ct = clamp(fh * 0.01, 1.4, 3.5), g = c.createLinearGradient(0, fy + fh, 0, fy + fh + 4);
+    c.fillStyle = css(l.shadow, 0.5);
+    c.save(); c.clip(facePath); c.fillRect(fx, fy + fh - ct, fw, ct); c.restore();
+    if (side > 0) c.fill(right ? polyPath([[sx, fy + fh - ct], [sx + side, fy + fh - roof - ct], [sx + side, fy + fh - roof], [sx, fy + fh]]) : polyPath([[side, fy + fh - ct], [0, fy + fh - roof - ct], [0, fy + fh - roof], [side, fy + fh]]));
+    g.addColorStop(0, css(l.shadow, 0.3)); g.addColorStop(1, css(l.shadow, 0)); c.fillStyle = g; c.fillRect(fx, fy + fh, fw, 4); }
+  // an edge of light down the page's edge on the light's side
+  if (Math.abs(l.L[0]) > 0.15) {
+    const ew = clamp(fw * 0.012, 1.2, 2.4), g = c.createLinearGradient(0, fy, 0, fy + fh);
+    g.addColorStop(0, css(F.edge, 0.7)); g.addColorStop(1, css(F.edge, 0.15));
+    c.save(); c.clip(facePath); c.fillStyle = g; c.fillRect(l.L[0] > 0 ? fx + fw - ew : fx, fy, ew, fh); c.restore();
+  }
   // the text: lines of word-bars, like a printed page; a heading, a picture
   const lineH = o.lineH ?? Math.max(5, Math.round(fw * 0.075));
   const marginX = Math.max(4, fw * 0.12), y0 = fy + Math.max(6, fh * 0.07) + (ear > 0 ? ear * 0.35 : 0);
   const maxRows = Math.floor((fh * (o.door ? 0.76 : 0.88) - (y0 - fy)) / (lineH * 1.9));
   const rows = Math.min(o.rows ?? maxRows, maxRows);
   const lines: TextLine[] = [];
-  const unlit = o.unlit ?? mixh(wall, l.shadow, 0.45);
+  // (a line that is not lit still reads on the page: where the light brings it to the page's own value, a step under it)
+  const lumOf = (col: Col) => { const n = parseInt(hex(col).slice(1), 16); return (0.3 * ((n >> 16) & 255) + 0.59 * ((n >> 8) & 255) + 0.11 * (n & 255)) / 255; };
+  const unlit0 = o.unlit ?? mixh(wall, l.shadow, 0.45), unlit = o.unlit === undefined && Math.abs(lumOf(unlit0) - lumOf(F.front)) < 0.05 ? mixs(F.front, l.shadow, 0.3) : unlit0;
   const dim = o.dim ?? 0.15, bright = o.bright ?? 0.08;
   const heading = (o.heading ?? rows >= 4) && rows >= 2;
   const image = (o.image ?? rnd() < 0.35) && rows >= 7 && fw > 24;
@@ -447,39 +561,75 @@ export function paintPageBuilding(c: CanvasRenderingContext2D, w: number, h: num
     for (const [a, b] of words) { c.beginPath(); c.roundRect(tl.x + a, yy, b - a, lh, lh * 0.35); c.fill(); }
   }
   if (o.door) {
-    const dw = Math.max(8, fw * 0.2), dh = Math.max(12, fh * 0.12);
+    // the door: a frame a step off the page, a dark leaf, a fanlight lit from inside, a step
+    const dw = Math.max(8, fw * 0.2), dh = Math.max(12, fh * 0.12), dx0 = fx + fw / 2 - dw / 2, dy0 = fy + fh - dh, fr = Math.max(1.5, dw * 0.08), step = Math.max(1.5, fh * 0.008);
+    c.fillStyle = css(mixs(F.front, F.edge, 0.3)); c.beginPath(); c.roundRect(dx0 - fr, dy0 - fr, dw + 2 * fr, dh + fr, [dw / 2 + fr, dw / 2 + fr, 0, 0]); c.fill();
     c.fillStyle = css(mixh(F.front, l.shadow, 0.6));
-    c.beginPath(); c.roundRect(fx + fw / 2 - dw / 2, fy + fh - dh, dw, dh, [dw / 2, dw / 2, 0, 0]); c.fill();
+    c.beginPath(); c.roundRect(dx0, dy0, dw, dh, [dw / 2, dw / 2, 0, 0]); c.fill();
+    c.fillStyle = css(l.hex.mat.lamp, 0.35 + 0.55 * l.night); c.beginPath(); c.arc(fx + fw / 2, dy0 + dw / 2, dw * 0.32, Math.PI, Math.PI * 2); c.fill();
+    c.fillStyle = css(mixs(F.front, F.edge, 0.4)); c.fillRect(dx0 - fr * 2, fy + fh - step, dw + fr * 4, step);
   }
   return { lines, face: [fx, fy, fw, fh] };
 }
 
-/** A small house (yours): a gable roof, a chimney, a warm lit window, a door. Content w × h, anchored at its foot. */
+/** A small house (yours): a gable roof with its courses and the slope toward the light lit, a chimney, a warm window
+ * that glows from inside in its frame, a door with a step; the eaves' shadow on the wall, and the dark where the wall
+ * meets the ground. Content w × h, anchored at its foot. */
 export function paintHouse(c: CanvasRenderingContext2D, w: number, h: number, l: Look, o: { wall?: Col; roofCol?: Col; windowCol?: Col } = {}) {
   const wall = o.wall ?? l.hex.mat.wall, roofCol = o.roofCol ?? l.hex.mat.roof;
-  const bodyY = h * 0.42, bw = w * 0.84, bx = (w - bw) / 2;
-  // chimney behind the roof
-  c.fillStyle = css(mixh(roofCol, l.shadow, 0.35)); c.fillRect(bx + bw * 0.68, h * 0.1, bw * 0.11, h * 0.25);
-  const body = rr(bx, bodyY, bw, h - bodyY, [4, 4, 6, 6]);
-  formFill(c, body, wall, l, bx, bodyY, bw, h - bodyY, { shadow: 0.12 });
+  const bodyY = h * 0.42, bw = w * 0.84, bx = (w - bw) / 2, bh = h - bodyY, right = l.L[0] > 0;
+  const down = (y0: number, y1: number, a: string, b: string) => { const g = c.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, a); g.addColorStop(1, b); return g; };
+  // chimney behind the roof: a front, a side toward the light, a cap
+  { const cx = bx + bw * 0.68, cy = h * 0.1, cw = bw * 0.11, ch = h * 0.25, cc = mixh(roofCol, l.shadow, 0.35);
+    c.fillStyle = css(cc); c.fillRect(cx, cy, cw, ch);
+    c.fillStyle = css(mixs(cc, l.keyc, 0.2)); c.fillRect(right ? cx + cw * 0.6 : cx, cy, cw * 0.4, ch);
+    c.fillStyle = css(mixs(cc, l.keyc, 0.38)); c.fillRect(cx - cw * 0.1, cy, cw * 1.2, Math.max(2, ch * 0.1)); }
+  const body = rr(bx, bodyY, bw, bh, [4, 4, 6, 6]);
+  formFill(c, body, wall, l, bx, bodyY, bw, bh, { shadow: 0.12 });
   const roof = smooth([[0, bodyY + 4], [w / 2, h * 0.04], [w, bodyY + 4], [w * 0.5, bodyY + 1]], true, 0.12);
   formFill(c, roof, roofCol, l, 0, 0, w, bodyY, { shadow: 0.1 });
-  // eaves shadow
-  c.fillStyle = css(l.shadow, 0.35); c.fillRect(bx, bodyY + 2, bw, Math.max(3, h * 0.03));
-  // window and door
+  // the roof: courses of tiles, the slope toward the light lit along its edge
+  c.save(); c.clip(roof);
+  { const g = c.createLinearGradient(w / 2, 0, right ? w : 0, 0); g.addColorStop(0, css(mixs(roofCol, l.keyc, 0.5), 0)); g.addColorStop(1, css(mixs(roofCol, l.keyc, 0.5), 0.2)); c.fillStyle = g; c.fillRect(right ? w / 2 : 0, 0, w / 2, bodyY + 4); }
+  for (let y = bodyY * 0.86; y > h * 0.1; y -= Math.max(5, bodyY * 0.15)) { c.fillStyle = css(l.shadow, 0.3); c.fillRect(0, y, w, 1.4); c.fillStyle = css(mixs(roofCol, l.keyc, 0.4), 0.22); c.fillRect(0, y + 1.4, w, 1.1); }
+  c.strokeStyle = css(mixs(roofCol, l.keyc, 0.45), 0.8); c.lineWidth = Math.max(3, h * 0.022);
+  c.beginPath(); c.moveTo(w / 2, h * 0.04); c.lineTo(right ? w : 0, bodyY + 4); c.stroke();
+  c.restore();
   const win = o.windowCol ?? l.hex.mat.lamp;
-  const ww = bw * 0.34, wh = (h - bodyY) * 0.36, wx = bx + bw * 0.12, wy = bodyY + (h - bodyY) * 0.22;
-  c.fillStyle = css(mixh(wall, l.shadow, 0.5)); c.beginPath(); c.roundRect(wx - 3, wy - 3, ww + 6, wh + 6, 5); c.fill();
-  c.fillStyle = css(win); c.beginPath(); c.roundRect(wx, wy, ww, wh, 3); c.fill();
-  c.fillStyle = css(mixh(wall, l.shadow, 0.5)); c.fillRect(wx + ww / 2 - 1.5, wy, 3, wh); c.fillRect(wx, wy + wh / 2 - 1.5, ww, 3);
-  const dw = bw * 0.2, dh = (h - bodyY) * 0.55;
-  c.fillStyle = css(mixh(roofCol, l.shadow, 0.45)); c.beginPath(); c.roundRect(bx + bw * 0.66, h - dh, dw, dh, [dw / 2, dw / 2, 0, 0]); c.fill();
+  const ww = bw * 0.34, wh = bh * 0.36, wx = bx + bw * 0.12, wy = bodyY + bh * 0.22, fc = mixh(wall, l.shadow, 0.5);
+  // the wall: faint courses, the eaves' shadow (a band with an edge, a softer one under it), the dark at the ground,
+  // and by night the window's glow on the wall around it
+  c.save(); c.clip(body);
+  c.fillStyle = css(l.shadow, 0.06); for (let y = bodyY + bh * 0.3; y < h - 2; y += Math.max(6, bh * 0.15)) c.fillRect(bx, y, bw, 1.2);
+  const es = Math.max(3, h * 0.03);
+  c.fillStyle = css(l.shadow, 0.38); c.fillRect(bx, bodyY, bw, es + 2);
+  c.fillStyle = down(bodyY + es + 2, bodyY + es * 3 + 2, css(l.shadow, 0.2), css(l.shadow, 0)); c.fillRect(bx, bodyY + es + 2, bw, es * 2);
+  c.fillStyle = down(h - bh * 0.14, h, css(l.shadow, 0), css(l.shadow, 0.3)); c.fillRect(bx, h - bh * 0.14, bw, bh * 0.14);
+  if (l.night > 0.3) { const g = c.createRadialGradient(wx + ww / 2, wy + wh / 2, Math.min(ww, wh) * 0.4, wx + ww / 2, wy + wh / 2, ww * 1.15); g.addColorStop(0, css(win, 0.3 * l.night)); g.addColorStop(1, css(win, 0)); c.fillStyle = g; c.fillRect(bx, bodyY, bw, bh); }
+  c.restore();
+  // the window: its frame, the panes lit from inside (brightest low in the middle, a pelmet's shade along the top),
+  // the bars, a sill with its shadow
+  c.fillStyle = css(fc); c.beginPath(); c.roundRect(wx - 3, wy - 3, ww + 6, wh + 6, 5); c.fill();
+  { const g = c.createRadialGradient(wx + ww / 2, wy + wh * 0.62, 0, wx + ww / 2, wy + wh * 0.62, ww * 0.75); g.addColorStop(0, css(mixs(win, l.hex.paper, 0.5))); g.addColorStop(1, css(win)); c.fillStyle = g; }
+  c.beginPath(); c.roundRect(wx, wy, ww, wh, 3); c.fill();
+  c.fillStyle = css(mixs(win, wall, 0.3), 0.55); c.fillRect(wx, wy, ww, wh * 0.16);
+  c.fillStyle = css(fc); c.fillRect(wx + ww / 2 - 1.5, wy, 3, wh); c.fillRect(wx, wy + wh / 2 - 1.5, ww, 3);
+  const sill = Math.max(2.5, h * 0.014);
+  c.fillStyle = css(mixs(wall, l.keyc, 0.3)); c.fillRect(wx - 5, wy + wh + 3, ww + 10, sill);
+  c.fillStyle = css(l.shadow, 0.3); c.fillRect(wx - 4, wy + wh + 3 + sill, ww + 8, 2);
+  // the door: its frame, a leaf darker toward its foot, a panel, a knob, a step
+  const dw = bw * 0.2, dh = bh * 0.55, dx = bx + bw * 0.66, dc = mixh(roofCol, l.shadow, 0.45);
+  c.fillStyle = css(mixs(wall, l.keyc, 0.22)); c.beginPath(); c.roundRect(dx - 2.5, h - dh - 2.5, dw + 5, dh + 2.5, [dw / 2 + 2.5, dw / 2 + 2.5, 0, 0]); c.fill();
+  c.fillStyle = down(h - dh, h, css(mixs(dc, l.keyc, 0.12)), css(dc)); c.beginPath(); c.roundRect(dx, h - dh, dw, dh, [dw / 2, dw / 2, 0, 0]); c.fill();
+  c.strokeStyle = css(l.shadow, 0.3); c.lineWidth = 1.2; c.beginPath(); c.roundRect(dx + dw * 0.18, h - dh * 0.8, dw * 0.64, dh * 0.64, [dw * 0.32, dw * 0.32, 2, 2]); c.stroke();
+  c.fillStyle = css(win); c.beginPath(); c.arc(dx + dw * (right ? 0.22 : 0.78), h - dh * 0.42, Math.max(1.2, dw * 0.07), 0, Math.PI * 2); c.fill();
+  c.fillStyle = css(mixs(wall, l.keyc, 0.35)); c.fillRect(dx - 5, h - sill, dw + 10, sill);
   return { window: [wx, wy, ww, wh] as [number, number, number, number] };
 }
 
 /** A document card: paper, rounded corners, a title bar and lines of text as bars (no fake readable text). */
 export function paintCard(c: CanvasRenderingContext2D, w: number, h: number, l: Look, o: { paper?: Col; ink?: Col; lines?: number; title?: boolean; seed?: number; accent?: Col } = {}) {
-  const paper = o.paper ?? l.hex.paper, ink = o.ink ?? mixh(l.hex.ink, paper, 0.55), r = Math.min(w, h) * 0.06;
+  const paper = o.paper ?? paleAt(l, l.hex.paper), ink = o.ink ?? mixh(l.hex.ink, paper, 0.55), r = Math.min(w, h) * 0.06;
   const p = rr(0, 0, w, h, r);
   formFill(c, p, paper, l, 0, 0, w, h, { shadow: 0.035, light: 0.01, grad: 0.35 });
   const rnd = mulberry32(o.seed ?? 5), m = w * 0.1, lh = Math.max(4, h * 0.045);
@@ -550,10 +700,12 @@ export function paintCrystal(c: CanvasRenderingContext2D, w: number, h: number, 
     c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]);
   }
   c.stroke();
-  // a glint on the lit top edge
+  // a glint just inside the lit top edge, lying along it
+  const ea = Math.atan2(0.2 * h, 0.4 * w), gx = litLeft ? w * 0.29 : w * 0.71, gy = h * 0.105 + Math.max(2.2, w * 0.03);
+  c.save(); c.clip(body);
   c.fillStyle = css('#FFFFFF', 0.9);
-  const gx = litLeft ? w * 0.22 : w * 0.78, gy = h * 0.12;
-  c.beginPath(); c.ellipse(gx, gy, w * 0.05, w * 0.012, litLeft ? -0.6 : 0.6, 0, Math.PI * 2); c.fill();
+  c.beginPath(); c.ellipse(gx, gy, w * 0.075, Math.max(1, w * 0.011), litLeft ? -ea : ea, 0, Math.PI * 2); c.fill();
+  c.restore();
   return { outline: out };
 }
 
@@ -591,6 +743,14 @@ export function paintConveyor(c: CanvasRenderingContext2D, w: number, h: number,
   for (let i = 0; i < n; i++) {
     const x = bh / 2 + (i * (w - bh)) / (n - 1);
     c.fillStyle = css(mixh(frame, l.shadow, 0.5)); c.beginPath(); c.arc(x, bh * 0.77, bh * 0.12, 0, Math.PI * 2); c.fill();
+    c.fillStyle = css(mixs(frame, l.keyc, 0.4), 0.7); c.beginPath(); c.arc(x - bh * 0.03, bh * 0.74, bh * 0.04, 0, Math.PI * 2); c.fill();
+  }
+  // the light along the belt's top run and the rail's top edge; the rail's shadow on the legs; a foot under each leg
+  c.fillStyle = css(mixs(belt, l.keyc, 0.3), 0.7); c.fillRect(bh / 2, 0, w - bh, Math.max(1.2, bh * 0.07));
+  c.fillStyle = css(mixs(frame, l.keyc, 0.45), 0.8); c.fillRect(w * 0.02 + bh * 0.2, bh * 0.55, w * 0.96 - bh * 0.4, Math.max(1.2, bh * 0.06));
+  for (const x of [w * 0.12, w * 0.88]) {
+    c.fillStyle = css(l.shadow, 0.35); c.fillRect(x - w * 0.02, bh, w * 0.04, Math.min(h - bh, bh * 0.5));
+    c.fillStyle = css(mixh(frame, l.shadow, 0.45)); c.fill(rr(x - w * 0.035, h - Math.max(3, h * 0.04), w * 0.07, Math.max(3, h * 0.04), 2));
   }
 }
 /** A press: two pillars, a top beam and a base plate (the ram is separate: paintPressRam). */
@@ -598,13 +758,23 @@ export function paintPress(c: CanvasRenderingContext2D, w: number, h: number, l:
   const col = o.col ?? l.hex.accents[0] ?? '#E8553E';
   const pw = w * 0.12, beam = h * 0.14, base = h * 0.1;
   for (const x of [0, w - pw]) formFill(c, rr(x, beam * 0.5, pw, h - beam * 0.5 - base * 0.5, 6), mixh(col, l.shadow, 0.15), l, x, 0, pw, h);
+  // (the beam's shadow on the pillars under it)
+  for (const x of [0, w - pw]) { const g = c.createLinearGradient(0, beam, 0, beam * 1.7); g.addColorStop(0, css(l.shadow, 0.4)); g.addColorStop(1, css(l.shadow, 0)); c.fillStyle = g; c.fillRect(x, beam, pw, beam * 0.7); }
   formFill(c, rr(0, 0, w, beam, beam * 0.3), col, l, 0, 0, w, beam);
   formFill(c, rr(-w * 0.03, h - base, w * 1.06, base, base * 0.3), mixh(col, l.ink, 0.45), l, 0, h - base, w, base);
+  // the light along the beam's top and the base's, the beam's bolts, the base's dark foot
+  c.fillStyle = css(mixs(col, l.keyc, 0.5), 0.8); c.fillRect(beam * 0.3, 0, w - beam * 0.6, Math.max(1.5, beam * 0.07));
+  c.fillStyle = css(mixs(mixh(col, l.ink, 0.45), l.keyc, 0.35), 0.8); c.fillRect(-w * 0.03 + base * 0.3, h - base, w * 1.06 - base * 0.6, Math.max(1.5, base * 0.08));
+  c.fillStyle = css(l.shadow, 0.35); c.fillRect(-w * 0.03 + base * 0.3, h - Math.max(2, base * 0.16), w * 1.06 - base * 0.6, Math.max(2, base * 0.16));
+  for (let i = 0; i < 4; i++) { const bx = w * (0.14 + 0.24 * i), r = Math.max(1.5, beam * 0.09); c.fillStyle = css(mixh(col, l.shadow, 0.5)); c.beginPath(); c.arc(bx, beam * 0.5, r, 0, Math.PI * 2); c.fill(); c.fillStyle = css(mixs(col, l.keyc, 0.5), 0.8); c.beginPath(); c.arc(bx - r * 0.3, beam * 0.5 - r * 0.3, r * 0.4, 0, Math.PI * 2); c.fill(); }
 }
+/** The press's ram: a rod and its block (the content's top is the rod's top), a lit top edge and a dark plate under the block. */
 export function paintPressRam(c: CanvasRenderingContext2D, w: number, h: number, l: Look, o: { col?: Col } = {}) {
   const col = o.col ?? mixh(l.hex.paper, l.hex.ink, 0.35);
   formFill(c, rr(w * 0.38, 0, w * 0.24, h * 0.7, 6), col, l, w * 0.38, 0, w * 0.24, h * 0.7);
   formFill(c, rr(0, h * 0.62, w, h * 0.38, h * 0.1), mixh(col, l.keyc, 0.1), l, 0, h * 0.62, w, h * 0.38);
+  c.fillStyle = css(mixs(col, l.keyc, 0.55), 0.8); c.fillRect(h * 0.1, h * 0.62, w - h * 0.2, Math.max(1.5, h * 0.02));
+  c.fillStyle = css(l.shadow, 0.4); c.fill(rr(0, h * 0.9, w, h * 0.1, [0, 0, h * 0.1, h * 0.1]));
 }
 
 // ------------------------------------------------------------------------------------------------------------
@@ -618,11 +788,13 @@ export function paintPressRam(c: CanvasRenderingContext2D, w: number, h: number,
  * and the toast sits in its slot.
  */
 export function paintToaster(c: CanvasRenderingContext2D, w: number, h: number, l: Look, o: { body?: Col; accent?: Col; part?: 'all' | 'back' | 'front' } = {}) {
-  const body = o.body ?? mixh(l.hex.paper, l.hex.fill, 0.35), accent = o.accent ?? l.hex.accents[0] ?? '#E8553E';
+  const body = o.body ?? paleAt(l, mixh(l.hex.paper, l.hex.fill, 0.35)), accent = o.accent ?? l.hex.accents[0] ?? '#E8553E';
   const topH = h * 0.16, feet = h * 0.06, bh = h - feet, part = o.part ?? 'all';
+  // (what is mixed into a body of the painter's own, its top face and the window's bars, follows it into the night)
+  const pale = (col: Col) => (o.body ? hex(col) : paleAt(l, col));
   const slots: number[] = [];
   const topFace = () => {
-    c.fillStyle = css(mixh(body, '#FFFFFF', 0.4)); c.beginPath(); c.roundRect(w * 0.07, topH * 0.15, w * 0.86, topH * 0.8, topH * 0.4); c.fill();
+    c.fillStyle = css(mixh(body, pale('#FFFFFF'), 0.4)); c.beginPath(); c.roundRect(w * 0.07, topH * 0.15, w * 0.86, topH * 0.8, topH * 0.4); c.fill();
     for (const k of [0.33, 0.67]) {
       const x = w * k; slots.push(x);
       c.fillStyle = css(mixh(l.hex.ink, body, 0.15)); c.beginPath(); c.roundRect(x - w * 0.14, topH * 0.35, w * 0.28, topH * 0.36, topH * 0.18); c.fill();
@@ -630,6 +802,8 @@ export function paintToaster(c: CanvasRenderingContext2D, w: number, h: number, 
     }
   };
   if (part === 'back') { topFace(); return { slots, top: topH * 0.5, lever: [0, 0, 0] as [number, number, number], dial: [0, 0, 0] as [number, number, number] }; }
+  // the shadow under the body, between and round the feet (inside the box: the toaster sits)
+  c.fillStyle = css(mixs(l.hex.shadow, l.hex.ink, 0.5), 0.6); c.beginPath(); c.roundRect(w * 0.07, bh - 3, w * 0.86, feet * 0.7 + 3, feet * 0.35); c.fill();
   // feet
   for (const x of [w * 0.16, w * 0.84]) { c.fillStyle = css(mixh(l.hex.ink, body, 0.25)); c.beginPath(); c.roundRect(x - w * 0.06, bh - 4, w * 0.12, feet + 4, 4); c.fill(); }
   // the body
@@ -645,7 +819,7 @@ export function paintToaster(c: CanvasRenderingContext2D, w: number, h: number, 
   const litRight = l.L[0] > 0;
   c.fillStyle = css(mixh(body, l.shadow, 0.3)); c.fillRect(litRight ? 0 : w * 0.9, y0, w * 0.1, bodyH);
   const sx = litRight ? w * 0.66 : w * 0.22;
-  c.fillStyle = css(mixh(body, l.hex.paper, 0.42));
+  c.fillStyle = css(mixh(body, pale(l.hex.paper), 0.42));
   c.beginPath(); c.roundRect(sx, y0 + bodyH * 0.1, w * 0.085, bodyH * 0.6, w * 0.04); c.fill();
   c.beginPath(); c.roundRect(sx + w * 0.115, y0 + bodyH * 0.1, w * 0.03, bodyH * 0.6, w * 0.015); c.fill();
   c.restore();
@@ -670,15 +844,32 @@ export function toastOutline(w: number, h: number): Pt[] {
   return [[w * 0.12, h], [w * 0.08, h * 0.42], [w * 0.0, h * 0.22], [w * 0.1, h * 0.04], [w * 0.5, h * 0.0], [w * 0.9, h * 0.04], [w * 1.0, h * 0.22], [w * 0.92, h * 0.42], [w * 0.88, h]];
 }
 export function paintToast(c: CanvasRenderingContext2D, w: number, h: number, l: Look, o: { done?: number; seed?: number } = {}) {
-  const done = o.done ?? 0.6;
-  const crust = mixh('#B8692E', '#5A2D14', done * 0.6), crumb = mixh('#F6D9A0', '#D9913F', done);
+  // bread in the look's own colours, so it sits in the room it is in, and warm under every look (its keys are the
+  // look's warm ones: wood, lamp, the amber accent; never the ink or the shadow, which turn it grey at night). The
+  // crust runs from the wood lifted toward amber to the wood at under half its value as it toasts; the crumb from pale
+  // (paper warmed by the lamp) to amber deepened by the wood, so `done` 0 to 1 spans from barely coloured to toasted.
+  // A key is taken from the look only where it is warm there (more red than green than blue): an act's second accent
+  // can be a teal, a rose or a pale blue and a night act's wood a navy or a plum, and bread built from those is
+  // olive or slate. Then the amber is the lamp's colour deepened, and the wood that colour deepened again and
+  // darkened to a crust's brown: each deepened until its green is a set share of its red (the amber's 0.54, a crust
+  // brown's 0.28), so the bread has one hue under a pale yellow lamp and under an orange one (deepened by a fixed
+  // step, an orange lamp's bread is tangerine)
+  const warmIn = (col: Col) => { const [r, g, b] = lin(col); return r > g * 1.15 && g > b * 1.15; };
+  const deepened = (col: Col, gr: number, v: number) => {
+    const q = lin(col), m = Math.max(1e-3, q[0], q[1], q[2]), p = clamp(Math.log(gr) / Math.log(clamp(q[1] / m, 0.05, 0.98)), 1, 4);
+    return hex([(q[0] / m) ** p * m * v, (q[1] / m) ** p * m * v, (q[2] / m) ** p * m * v]);
+  };
+  const done = o.done ?? 0.6, lamp = l.hex.mat.lamp, a1 = l.hex.accents[1], pale = mixs(l.hex.paper, lamp, 0.6);
+  const amber = a1 && warmIn(a1) ? a1 : deepened(lamp, 0.54, 1), wood = warmIn(l.hex.mat.wood) ? l.hex.mat.wood : deepened(lamp, 0.28, 0.45);
+  const wl = lin(wood), deep = hex([wl[0] * 0.45, wl[1] * 0.45, wl[2] * 0.45]);
+  const crust = mixs(mixs(wood, amber, 0.35), deep, done * 0.6), crumb = mixs(mixs(pale, amber, 0.22), mixs(amber, wood, 0.5), done);
   const outer = smooth(toastOutline(w, h), true, 0.55);
   formFill(c, outer, crust, l, 0, 0, w, h, { shadow: 0.1 });
   const iw = w * 0.82, ih = h * 0.84, ix = (w - iw) / 2, iy = h * 0.075;
   const inner = smooth(toastOutline(iw, ih).map(([x, y]) => [x + ix, y + iy] as Pt), true, 0.55);
   c.save(); c.clip(inner);
   const g = c.createRadialGradient(w * 0.5, h * 0.48, w * 0.05, w * 0.5, h * 0.5, w * 0.6);
-  g.addColorStop(0, mixh(crumb, '#FFF1C8', 0.35)); g.addColorStop(0.65, crumb); g.addColorStop(1, mixh(crumb, crust, 0.55));
+  g.addColorStop(0, mixs(crumb, pale, 0.35)); g.addColorStop(0.65, crumb); g.addColorStop(1, mixh(crumb, crust, 0.55));
   c.fillStyle = g; c.fill(inner);
   const rnd = mulberry32(o.seed ?? 11);
   c.fillStyle = css(mixh(crumb, crust, 0.5), 0.45);
@@ -688,7 +879,7 @@ export function paintToast(c: CanvasRenderingContext2D, w: number, h: number, l:
 }
 /** A plate seen a little from above: a rim, a well, a highlight. */
 export function paintPlate(c: CanvasRenderingContext2D, w: number, h: number, l: Look, o: { col?: Col } = {}) {
-  const col = o.col ?? l.hex.paper;
+  const col = o.col ?? paleAt(l, l.hex.paper);
   const outer = new Path2D(); outer.ellipse(w / 2, h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
   formFill(c, outer, col, l, 0, 0, w, h, { shadow: 0.06 });
   const well = new Path2D(); well.ellipse(w / 2, h * 0.52, w * 0.33, h * 0.3, 0, 0, Math.PI * 2);
@@ -698,7 +889,7 @@ export function paintPlate(c: CanvasRenderingContext2D, w: number, h: number, l:
 }
 /** A butter knife, pointing right: a rounded blade with a lit edge, a handle. */
 export function paintKnife(c: CanvasRenderingContext2D, w: number, h: number, l: Look, o: { handle?: Col } = {}) {
-  const steel = mixh(l.hex.paper, l.hex.fill, 0.4), handle = o.handle ?? l.hex.accents[1] ?? '#2FA39A';
+  const steel = paleAt(l, mixh(l.hex.paper, l.hex.fill, 0.4)), handle = o.handle ?? l.hex.accents[1] ?? '#2FA39A';
   const blade = smooth([[w * 0.38, h * 0.32], [w * 0.92, h * 0.18], [w, h * 0.45], [w * 0.92, h * 0.72], [w * 0.38, h * 0.7]], true, 0.3);
   formFill(c, blade, steel, l, w * 0.38, 0, w * 0.62, h);
   formFill(c, rr(0, h * 0.25, w * 0.42, h * 0.5, h * 0.25), handle, l, 0, h * 0.25, w * 0.42, h * 0.5);

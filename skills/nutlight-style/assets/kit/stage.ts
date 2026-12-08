@@ -6,10 +6,10 @@ import type { SceneCtx } from '../engine/scene';
 import type { PostParams } from '../engine/post';
 import type { ActKey } from './palette';
 import { W, H, SCALE, clearRT } from '../engine/gl';
-import { clamp, smootherstep } from '../engine/util';
-import { MarkBatch, MK, MAX_POLY, QuadPass, RibbonBatch, RIB_STRIDE, SpriteBatch, planetPass, polyPass, skyPass, underPass } from './stage-gl';
+import { clamp, lerp, smoothstep, smootherstep } from '../engine/util';
+import { hazePack, MarkBatch, MK, MAX_POLY, QuadPass, RibbonBatch, RIB_STRIDE, SpriteBatch, planetPass, polyPass, skyPass, underPass } from './stage-gl';
 import { BUDGET, setArtOwner, type Art, type ArtOwner } from './art';
-import { gain as gainc, lin, look as lookOf, mixc, threadColor, type Col, type Look, type RGB, type ThreadRole } from './color';
+import { AIR_FAR, AIR_KEEPS, airKeeps, airNight, airOf, airTop, gain as gainc, hazeMix, lightIn, lin, look as lookOf, mixc, threadColor, type Col, type Look, type RGB, type ThreadRole } from './color';
 import { cam as mkCam, type Cam, type Path } from './motion';
 
 /** A point: {x, y} or [x, y], with an optional own depth (d / third element) for lines that recede (each point
@@ -23,7 +23,9 @@ export interface DrawOpts {
   /** parallax depth: 1 the focal plane (default), 2 twice as far (pans half as much, zooms less), Infinity the sky,
    * 0.5 a near foreground (pans twice as much). */
   depth?: number;
-  /** 0..1 atmospheric fade toward the look's haze (default from depth: look.hazeK × (depth − 1), up to 0.92). */
+  /** 0..1 atmospheric fade toward the look's air (default from depth: hazeAt). By day the air is the look's haze and
+   * everything sinks into it; in a dark air the darks lift toward it (the sky's deeper tone high in the frame, the
+   * look's haze low in it) and the lights keep most of their own brightness and colour (color.ts, "air"). */
   haze?: number;
   alpha?: number;
   /** coordinates are screen px (tags, HUD-like labels): no camera, no parallax */
@@ -44,6 +46,11 @@ export interface SpriteOpts extends DrawOpts {
   blur?: number;
   /** 0..1: the silhouette in the tint colour (cast shadows, colour-match cuts) */
   flat?: number;
+  /** nothing in this art gives off light (a character, a cloud, paper, a pale wall): far off in a dark air the whole of
+   * it fades, its bright parts with its dark ones, and steadily with its depth (hazeAt's line), so a far character
+   * recedes behind planes that stay dark. Without it what is bright in a far art counts as a light (a tower's windows,
+   * a rack's slots) and keeps its brightness. Default the stage's `matte` (withMatte). */
+  matte?: boolean;
   /** a part of the art, 0..1 of its padded region [u0, v0, u1, v1] */
   crop?: readonly [number, number, number, number];
   /** a soft bend (rad): the art's far end turned this much, the way `rot` would turn it, but gradually along its
@@ -85,11 +92,14 @@ export interface Source {
    * px, default SOURCE.width) */
   wash?: number; near?: number; rim?: number; width?: number;
 }
+/** An art that says where its lights are, as it was drawn this frame (Stage.lit): a point (px, py) of what its painter
+ * returned lies in the world at x + (px + (art.ox ?? 0) − ax × art.w) × sx, and the same in y, at `depth`. */
+export interface LitArt { art: Art; x: number; y: number; sx: number; sy: number; ax: number; ay: number; depth: number }
 /** The defaults of a Source: how far the surfaces nearest it turn to its colour and within what share of its reach
  * (close round it: the paw on a key, not the arm), its rim (strongest where an edge looks straight at it, falling off
  * with the cube of the reach) and the rim's width in screen px. A source inside a part's own outline (the key under the paw that presses it) lights the part
  * without a rim, which there would trace the part's inner edge. */
-export const SOURCE = { wash: 1, near: 0.2, rim: 2.6, width: 4 } as const;
+export const SOURCE = { wash: 1, near: 0.2, rim: 3.8, width: 4 } as const;
 export interface MarkOpts extends DrawOpts {
   rot?: number;
   /** 0 flat … 1 lit: a terminator toward `shade` away from the key light and a rim on the lit edge */
@@ -100,7 +110,16 @@ export interface MarkOpts extends DrawOpts {
   feather?: number;
   add?: number;
   gain?: number;
+  /** for added light (a glow, a beam, a sparkle), 0..1: how much of it lands on what is drawn behind it instead of
+   * hanging in the air in front of it. What lands multiplies what is there (by 1 + LANDS × the light): a lit window,
+   * warm wood or fur gets brighter in its own colour and the light's, a dark face barely lifts, empty dark air stays
+   * empty, so a warm wash over a blue world never turns to grey violet. Default 0 near the action (a pool of light
+   * stays a pool); in a dark air, most of a faint wash of light far off (Stage.landsOf). */
+  lands?: number;
 }
+/** How much a wash of light that lands is worth on what it lands on, against the same wash added to the air (the
+ * night's own light on a surface is about a quarter of a full light's). */
+export const LANDS = 4;
 export interface LineOpts extends DrawOpts {
   feather?: number; add?: number; gain?: number;
   /** round sharp corners (turns past ~100°) with a fillet as wide as the line, so wide or glowing lines never fold
@@ -172,8 +191,8 @@ export interface SkyOpts {
 }
 
 // Shared GPU pools: one scene renders at a time (a crossfade renders its scenes one after the other).
-type Pools = { sprites: SpriteBatch[]; marks: MarkBatch[]; ribs: RibbonBatch[]; sky?: QuadPass; skyClip?: QuadPass; planet?: QuadPass; poly?: QuadPass; under?: QuadPass };
-const POOLS: Pools = { sprites: [], marks: [], ribs: [] };
+type Pools = { sprites: SpriteBatch[]; marks: MarkBatch[]; lands: MarkBatch[]; few: MarkBatch[]; fewLands: MarkBatch[]; ribs: RibbonBatch[]; sky?: QuadPass; skyClip?: QuadPass; planet?: QuadPass; poly?: QuadPass; under?: QuadPass };
+const POOLS: Pools = { sprites: [], marks: [], lands: [], few: [], fewLands: [], ribs: [] };
 
 /** The stage of each timeline entry (by id): a stage made for an entry frees the textures of the one before it (a
  * hot reload), and in export the least recently drawn stages give their textures back to the GPU (re-uploaded from
@@ -185,20 +204,63 @@ export const TEXEL_BUDGET = { perScene: 12e6, resident: 40e6 };
 
 const ONE: RGB = [1, 1, 1];
 
+/** A run of marks (Stage.landBatch): the marks it can hold in wait for the light that lands later in it to be tested
+ * against (a run that would hold more ends there), and the most a mark's light may differ from what drawing every
+ * mark in turn gives it (linear, at its brightest point: about one step of an 8-bit frame at a middle grey). */
+const RUN_MAX = 512, RUN_SLACK = 0.004;
+/** The marks a run's two batches hold at first (Stage.landBatch). A light that lands on something bright drawn just
+ * before it has to be drawn in its own turn, so a string of such lights is a run each, of a mark or two: their
+ * batches are this small, and a run that outgrows one moves to a full-size batch (Stage.grown). A hundred lamps far
+ * off so keep a few kB of buffers for the session, where a full-size batch each kept tens of MB. */
+const RUN_FEW = 16;
+
+/** The most a depth alone hazes a thing: a far form keeps a little of its own values (a face and a shadow side). */
+export const HAZE_FAR = 0.92;
+/** The most of it in a sunlit air (by day, through the golden hour). There no light shines through the haze (color.ts's
+ * hazeMix), so what a far form keeps of its own values is all that tells its lit side from its shadow side and shows
+ * its rows of windows: at HAZE_FAR a far tower is a flat slab of the haze's colour. */
+export const HAZE_FAR_SUN = 0.78;
+/** The default haze of a depth under a look: none at the focal plane, nearer than it and for the sky (Infinity). Past
+ * it, in a sunlit air (by day, through the golden hour) it is a line, `look.hazeK` per unit of depth, up to
+ * HAZE_FAR_SUN: those rigs' strong pale haze, plane behind plane. In a dark air (color.ts's airNight) it shows as distance adds up,
+ * with the square of it: almost nothing over the first planes behind the action (a hedge, a row of pines stay dark
+ * shapes), then quickly (about 0.6 where `look.hazeK` × (depth − 1) is 1), up to HAZE_FAR. A draw's own `haze` can
+ * still be 1. `matte`: the haze of a thing that gives off no light (SpriteOpts.matte: a character), which is the line
+ * under every look: a bright matte thing sinks toward the air as soon as it is behind the action (up to HAZE_FAR in
+ * a dark air, HAZE_FAR_SUN in a sunlit one, between them while a look darkens). */
+export function hazeAt(l: Look, depth: number, matte = false): number {
+  if (!(depth > 1) || depth === Infinity) return 0;
+  const dark = airNight(l), most = HAZE_FAR - (HAZE_FAR - HAZE_FAR_SUN) * (1 - dark);
+  const x = l.hazeK * (depth - 1), line = Math.min(most, x), n = matte ? 0 : dark;
+  return n > 0 ? lerp(line, HAZE_FAR * (1 - Math.exp(-x * x)), n) : line;
+}
+
 export class Stage implements ArtOwner {
   /** the camera (set it every frame: a pure function of t) */
   cam: Cam = mkCam();
   look: Look;
   /** a clip applied to every draw that doesn't pass its own (set it, draw, set it back to null) */
   clip: Clip | null = null;
+  /** every sprite that doesn't say otherwise is matte (SpriteOpts.matte): set by withMatte */
+  matte = false;
+  /** The arts drawn so far this frame whose painter said where their lights are (an Art whose `data` has `bays`: a
+   * tower of racks, a rack wall), each with where it was put, in draw order: light that lands in a box later in the
+   * frame finds the bays behind it there (props.ts's drawWindowGlow wakes them). Emptied by begin(): nothing is kept
+   * from one frame to the next. Arts drawn turned, bent or in screen px are left out. */
+  readonly lit: LitArt[] = [];
   /** extra post overrides merged into end()'s result */
   post: Partial<PostParams> = {};
   out: THREE.WebGLRenderTarget | null = null;
   /** begin()'s target, which target(null) returns to */
   private frameOut: THREE.WebGLRenderTarget | null = null;
   private renderer: THREE.WebGLRenderer;
-  private si = 0; private mi = 0; private ri = 0;
-  private cur: { kind: 'sprite'; b: SpriteBatch; tex: THREE.Texture } | { kind: 'mark'; b: MarkBatch; L: [number, number] } | { kind: 'ribbon'; b: RibbonBatch } | null = null;
+  private si = 0; private mi = 0; private ri = 0; private li = 0; private fi = 0; private fli = 0;
+  private cur: { kind: 'sprite'; b: SpriteBatch; tex: THREE.Texture } | { kind: 'mark'; b: MarkBatch | null; lb: MarkBatch | null; L: [number, number] } | { kind: 'ribbon'; b: RibbonBatch } | null = null;
+  /** the marks waiting in a run that holds landing light (landBatch), nine numbers each: the box on screen (x0, y0,
+   * x1, y1), a glow's centre and its sharpness over its radius squared (0: a shape with an edge), the brightest value
+   * it draws, and the landed light counted over it so far; `rn` of them, `rfull` when one more did not fit */
+  private run = new Float32Array(RUN_MAX * 9); private rn = 0; private rfull = false;
+  private rhit = new Int16Array(RUN_MAX); private racc = new Float32Array(RUN_MAX);
   // derived from the camera's roll and the look's light (recomputed when either changes)
   private k0 = { rc: 1, rs: 0, Lx: 0, Ly: -1, rot: NaN, L: null as null | readonly number[] };
   /** a screen-space magnifier applied after projection (withMagnify) */
@@ -259,7 +321,9 @@ export class Stage implements ArtOwner {
     this.out = out; this.frameOut = out;
     setArtOwner(this); // art baked lazily in render() is this scene's too
     this.touch();
-    this.si = 0; this.mi = 0; this.ri = 0; this.cur = null;
+    this.si = 0; this.mi = 0; this.ri = 0; this.li = 0; this.fi = 0; this.fli = 0; this.cur = null;
+    this.rn = 0; this.rfull = false;
+    this.lit.length = 0;
     this.prepare();
     return this;
   }
@@ -324,10 +388,46 @@ export class Stage implements ArtOwner {
     if (m) { px = m.x + (px - m.x) * m.m; py = m.y + (py - m.y) * m.m; s *= m.m; }
     return [px, py, s];
   }
-  private hazeOf(o: DrawOpts) {
+  /** A draw's haze: its own, or its depth's (hazeAt). Light added in the air (`add` 0..1: a glow, a beam, an additive
+   * sprite or line) thins faster than a surface does, `look.hazeK` per unit of depth up to hazeAt's most: a faint wash of light
+   * far off is all but gone, and a bright light keeps its own (inAir). Matte art takes that line too. */
+  private hazeOf(o: DrawOpts, add = 0, matte = false) {
     if (o.haze !== undefined) return o.haze;
-    const d = o.depth ?? 1;
-    return d > 1 && d !== Infinity ? Math.min(0.92, this.look.hazeK * (d - 1)) : 0;
+    const d = o.depth ?? 1, line = hazeAt(this.look, d, true);
+    if (matte || !(line > 0)) return line;
+    const h = hazeAt(this.look, d);
+    return add > 0 ? lerp(h, line, Math.min(1, add)) : h;
+  }
+  /** A colour (linear, with its gain) through `hz` of the air at screen height y: color.ts's hazeMix, as the sprite
+   * shader does it per pixel. A colour drawn by the stage is a light in a dark air only when its gain takes it over 1 (a
+   * slot, a lit window, a conduit's core: a pale line or a pale wall is a surface and fades); added light (`add`) has to
+   * be about full strength to count as one, and a dark air only thins it. `g`: a mark's own gain, which its share of a
+   * sunlit air takes too. `keeps`: how much of the haze a light keeps off at the draw's depth (color.ts's airKeeps). */
+  private inAir(c: RGB, hz: number, y: number, add = 0, g = 1, keeps = AIR_KEEPS): RGB {
+    if (!(hz > 0)) return c;
+    const l = this.look, a = Math.min(1, add);
+    return hazeMix(c, airOf(l, y / H, hz), hz, 1 - 0.5 * a, a, airNight(l), g, keeps);
+  }
+  /** The shaded side of a lit mark or polygon whose face is hazed by `hz` (`c`: the face through the air; `c0`: as
+   * drawn, without its gain `g`). In a dark air it takes six tenths of the face's haze, so a far ball keeps its two
+   * values: its face sinks into the air first and its shadow side stays a step under it. In a sunlit air it is the
+   * hazed face mixed toward the look's shadow, or the draw's own `shade` through `day` of the haze. */
+  private shadeIn(c: RGB, c0: RGB, shade: Col | undefined, hz: number, y: number, add: number, g: number, day: number, keeps = AIR_KEEPS): RGB {
+    const l = this.look, n = airNight(l);
+    const s0 = shade !== undefined ? lin(shade) : mixc(c0, l.shadow, 0.45);
+    const dark = this.inAir([s0[0] * g, s0[1] * g, s0[2] * g], hz * (shade !== undefined ? lerp(day, 0.6, n) : 0.6), y, add, g, keeps);
+    if (shade !== undefined || n >= 1) return dark;
+    const sun = mixc(c, [l.shadow[0] * g, l.shadow[1] * g, l.shadow[2] * g], 0.45);
+    return [lerp(sun[0], dark[0], n), lerp(sun[1], dark[1], n), lerp(sun[2], dark[2], n)];
+  }
+  /** How much of an added light (linear, with its gain) hazed by `hz` lands on what is behind it (MarkOpts.lands): the
+   * draw's own `lands`, or, in a dark air, most of a faint wash far off (from 0.1 of haze, all of it by 0.6), none of a
+   * light bright enough to be seen as one (its glow belongs to it and stays in the air). */
+  landsOf(c: RGB, hz: number, y: number, o: MarkOpts): number {
+    if (o.lands !== undefined) return clamp(o.lands);
+    const l = this.look, n = airNight(l);
+    if (!(hz > 0.1) || n <= 0) return 0;
+    return n * smoothstep(0.1, 0.6, hz) * (1 - lightIn(c, airOf(l, y / H, hz), 0.5));
   }
   /** Nothing of a draw (bounding circle at px, py, radius R) is inside the clip that keeps the inside. */
   private culledByClip(px: number, py: number, R: number, o: DrawOpts) {
@@ -354,6 +454,12 @@ export class Stage implements ArtOwner {
     const old = this.clip; this.clip = c;
     try { fn(); } finally { this.clip = old; }
   }
+  /** Run `fn` with every sprite in it matte (SpriteOpts.matte), then restore: for something drawn by code that doesn't
+   * pass the option on (a character or a paper thing far off in a dark air). */
+  withMatte(fn: () => void, on = true) {
+    const old = this.matte; this.matte = on;
+    try { fn(); } finally { this.matte = old; }
+  }
 
   // ---- batching -------------------------------------------------------------------------------------------------
   /** Flush what is pending (the next draw of another kind does it by itself). */
@@ -361,8 +467,13 @@ export class Stage implements ArtOwner {
     this.sync();
     const c = this.cur;
     if (!c || !this.out) { this.cur = null; return; }
-    if (c.kind === 'sprite') { const l = this.look; c.b.setHaze(l.haze, l.haze, H); c.b.flush(this.renderer, this.out); }
-    else if (c.kind === 'mark') { c.b.setLight(c.L); c.b.flush(this.renderer, this.out); }
+    if (c.kind === 'sprite') { const l = this.look, n = airNight(l); c.b.setHaze(airTop(l), l.haze, H, AIR_KEEPS * n, n, AIR_FAR); c.b.flush(this.renderer, this.out); }
+    else if (c.kind === 'mark') {
+      // (a run's landing light first: it multiplies what was there before the run, then the run's marks go over it)
+      if (c.lb) { c.lb.setLight(c.L); c.lb.flush(this.renderer, this.out); }
+      if (c.b) { c.b.setLight(c.L); c.b.flush(this.renderer, this.out); }
+      this.rn = 0; this.rfull = false;
+    }
     else c.b.flush(this.renderer, this.out);
     this.cur = null;
   }
@@ -380,13 +491,81 @@ export class Stage implements ArtOwner {
     // (a batch has one light, set when it flushes: a camera's roll (withCam) or the look's light changing mid-frame
     // starts a new batch, so every mark keeps the light it was drawn under)
     this.sync();
-    const c = this.cur, L: [number, number] = [this.k0.Lx, this.k0.Ly];
-    if (c && c.kind === 'mark' && !c.b.full && c.L[0] === L[0] && c.L[1] === L[1]) return c.b;
+    const c = this.cur, Lx = this.k0.Lx, Ly = this.k0.Ly;
+    if (c && c.kind === 'mark' && c.L[0] === Lx && c.L[1] === Ly && !this.rfull) {
+      // (a run that has only landing light so far gets its batch of marks when the first one comes: a small one,
+      // which gives way to a full-size one if the run goes on)
+      if (!c.b) { c.b = POOLS.few[this.fi] ?? (POOLS.few[this.fi] = new MarkBatch(RUN_FEW)); this.fi++; return c.b; }
+      if (!c.b.full) return c.b;
+      if (c.b.capacity === RUN_FEW) return (c.b = this.grown(c.b, false));
+    }
     this.flush();
     const b = POOLS.marks[this.mi] ?? (POOLS.marks[this.mi] = new MarkBatch(4096));
     this.mi++;
-    this.cur = { kind: 'mark', b, L };
+    this.cur = { kind: 'mark', b, lb: null, L: [Lx, Ly] };
     return b;
+  }
+  /**
+   * The batch for light that lands on what is there (MarkOpts.lands): one that multiplies, drawn before the marks of
+   * its run. A run is the marks from the first landing light on, for as long as each later landing light may be drawn
+   * ahead of the marks that came before it in the run without the frame showing it: its light must multiply
+   * everything drawn before it, and drawn ahead it misses the run's earlier marks, so it joins only while what it
+   * would have added to each of them stays under RUN_SLACK (the mark's brightest value × the landing light's
+   * strength × how much of the one lies on the other: for two glows the most their two falloffs reach together, for
+   * a shape with an edge all of it wherever the boxes meet). Faint lights spread over a far plane (a town's windows,
+   * a conduit's halo) so make two draw calls a run where every one of them would make two; a light that lands on
+   * something bright drawn just before it starts a new run, and is drawn in its own turn.
+   * (x, y, ex, ey): the landing mark's box on screen, centre and half size; `g`: a glow's sharpness over its radius
+   * squared, else 0; `lk`: the most it multiplies by, less 1.
+   */
+  private landBatch(x: number, y: number, ex: number, ey: number, g: number, lk: number): MarkBatch {
+    this.sync();
+    const c = this.cur, Lx = this.k0.Lx, Ly = this.k0.Ly;
+    if (c && c.kind === 'mark' && c.lb && !(c.lb.full && c.lb.capacity > RUN_FEW) && c.L[0] === Lx && c.L[1] === Ly && this.runTakes(x, y, ex, ey, g, lk)) {
+      if (c.lb.full) c.lb = this.grown(c.lb, true);
+      return c.lb;
+    }
+    this.flush();
+    const lb = POOLS.fewLands[this.fli] ?? (POOLS.fewLands[this.fli] = new MarkBatch(RUN_FEW, true));
+    this.fli++;
+    this.cur = { kind: 'mark', b: null, lb, L: [Lx, Ly] };
+    return lb;
+  }
+  /** A full-size batch holding what a run's small one (RUN_FEW) held, for a run that goes on: the small one was not
+   * drawn yet, so the next run takes it again. */
+  private grown(b: MarkBatch, lands: boolean): MarkBatch {
+    let big: MarkBatch;
+    if (lands) { big = POOLS.lands[this.li] ?? (POOLS.lands[this.li] = new MarkBatch(256, true)); this.li++; this.fli--; }
+    else { big = POOLS.marks[this.mi] ?? (POOLS.marks[this.mi] = new MarkBatch(4096)); this.mi++; this.fi--; }
+    big.data.set(b.data.subarray(0, b.count * b.stride)); big.count = b.count; b.count = 0;
+    return big;
+  }
+  /** Whether a landing light may join the run (landBatch), and if so its light counted over the marks it reaches. */
+  private runTakes(x: number, y: number, ex: number, ey: number, g: number, lk: number): boolean {
+    if (this.rfull) return false;
+    const R = this.run, hit = this.rhit, acc = this.racc, x0 = x - ex, x1 = x + ex, y0 = y - ey, y1 = y + ey;
+    let nh = 0;
+    for (let i = 0, j = 0; i < this.rn; i++, j += 9) {
+      if (R[j]! >= x1 || R[j + 2]! <= x0 || R[j + 1]! >= y1 || R[j + 3]! <= y0) continue;
+      // how much of the one lies on the other at most: two glows, where their falloffs' product peaks between their
+      // centres; a glow and a shape with an edge, the glow at the shape's nearest point; two shapes with edges, all
+      const gi = R[j + 6]!;
+      let p = 1;
+      if (gi > 0 && g > 0) { const dx = R[j + 4]! - x, dy = R[j + 5]! - y; p = Math.exp(-(dx * dx + dy * dy) * (gi * g) / (gi + g)); }
+      else if (gi > 0) { const dx = Math.max(0, Math.abs(R[j + 4]! - x) - ex), dy = Math.max(0, Math.abs(R[j + 5]! - y) - ey); p = Math.exp(-(dx * dx + dy * dy) * gi); }
+      else if (g > 0) { const dx = Math.max(R[j]! - x, x - R[j + 2]!, 0), dy = Math.max(R[j + 1]! - y, y - R[j + 3]!, 0); p = Math.exp(-(dx * dx + dy * dy) * g); }
+      const a = R[j + 8]! + lk * p;
+      if (R[j + 7]! * a > RUN_SLACK) return false;
+      hit[nh] = i; acc[nh] = a; nh++;
+    }
+    for (let n = 0; n < nh; n++) R[hit[n]! * 9 + 8] = acc[n]!;
+    return true;
+  }
+  /** Notes a mark just added to a run's batch (landBatch): where it is and the brightest value it draws. */
+  private runNote(x: number, y: number, ex: number, ey: number, g: number, peak: number) {
+    if (this.rn >= RUN_MAX) { this.rfull = true; return; }
+    const R = this.run, j = this.rn++ * 9;
+    R[j] = x - ex; R[j + 1] = y - ey; R[j + 2] = x + ex; R[j + 3] = y + ey; R[j + 4] = x; R[j + 5] = y; R[j + 6] = g; R[j + 7] = peak; R[j + 8] = 0;
   }
   private ribbonBatch(nv: number): RibbonBatch {
     const c = this.cur;
@@ -413,6 +592,7 @@ export class Stage implements ArtOwner {
     const bend = o.bend ?? 0, R = (Math.abs(hx) + Math.abs(hy)) * (1 + Math.min(1.5, Math.abs(bend)));
     if (px + R < -2 || px - R > W + 2 || py + R < -2 || py - R > H + 2) return; // off screen
     if (this.culledByClip(px, py, R, o)) return;
+    if (a.data && a.data.bays && rot === 0 && bend === 0 && !o.screen && !o.crop && this.lit.length < 64) this.lit.push({ art: a, x, y, sx, sy, ax: axn, ay: ayn, depth: d });
     let u0 = a.u0, v0 = a.v0, u1 = a.u1, v1 = a.v1;
     let qx = hx, qy = hy, ox = 0, oy = 0;
     if (o.crop) { // a part: shrink the quad to it, move its centre
@@ -430,7 +610,10 @@ export class Stage implements ArtOwner {
     D[i + 6] = u0; D[i + 7] = v0; D[i + 8] = u1; D[i + 9] = v1;
     const tint = o.tint === undefined ? ONE : lin(o.tint), g = o.gain ?? 1;
     D[i + 10] = tint[0] * g; D[i + 11] = tint[1] * g; D[i + 12] = tint[2] * g; D[i + 13] = alpha;
-    D[i + 14] = this.hazeOf(o); D[i + 15] = o.add ?? 0; D[i + 16] = o.blur ?? 0; D[i + 17] = o.flat ?? 0;
+    // (the haze, with the share of itself a light keeps at this depth and, in its sign, whether the art is matte: the
+    // shader's air step)
+    const matte = o.matte ?? this.matte, hz = this.hazeOf(o, o.add ?? 0, matte);
+    D[i + 14] = hazePack(hz, airKeeps(d) / AIR_KEEPS, matte); D[i + 15] = o.add ?? 0; D[i + 16] = o.blur ?? 0; D[i + 17] = o.flat ?? 0;
     const rimK = (o.rim ?? a.rim ?? 1) * this.look.rimK;
     if (rimK > 0 && !(o.flat && o.flat >= 1) && qx !== 0 && qy !== 0) {
       const lx0 = this.k0.Lx, ly0 = this.k0.Ly;
@@ -510,22 +693,44 @@ export class Stage implements ArtOwner {
     if (px + R < 0 || px - R > W || py + R < 0 || py - R > H) return;
     if (this.culledByClip(px, py, R, o)) return;
     const tr = (o.rot ?? 0) + (o.screen ? 0 : this.cam.rot);
-    const g = o.gain ?? 1, hz = this.hazeOf(o), l = this.look;
-    let c = lin(col);
-    if (hz > 0) c = mixc(c, l.haze, hz);
+    const g = o.gain ?? 1, add = o.add ?? defAdd, hz = this.hazeOf(o, add), l = this.look, kp = airKeeps(o.depth ?? 1);
+    // (the colour with its gain, then the air: a light keeps its own colour through it, a dark lifts)
+    const c0 = lin(col), cg: RGB = [c0[0] * g, c0[1] * g, c0[2] * g], c = this.inAir(cg, hz, py, add, g, kp);
+    // (added light, the part of it that lands on what is behind it: the same shape drawn first into a batch that
+    // multiplies, as strong as the thing it lands on is still seen through the air, and the rest added as it was)
+    const land = add > 0 ? this.landsOf(cg, hz, py, o) * Math.min(1, add) : 0;
+    // (the mark's box on screen, as its quad is drawn, and a glow's falloff: what a run of marks is tested with)
+    const edge = kind === MK.glow || kind === MK.sparkle || kind === MK.beam ? 0 : (o.feather ?? 0) * s + 1.5, bx = Math.max(0.01, sx) + edge, by = Math.max(0.01, sy) + edge;
+    const ct = Math.abs(Math.cos(tr)), sn = Math.abs(Math.sin(tr)), ex = ct * bx + sn * by, ey = sn * bx + ct * by;
+    const gq = kind === MK.glow ? (param > 0 ? param : 4) / (Math.max(bx, by) * Math.max(bx, by)) : 0;
+    if (land > 0.004) {
+      const k = LANDS * (1 - (o.haze ?? hazeAt(l, o.depth ?? 1)));
+      const b = this.landBatch(px, py, ex, ey, gq, Math.max(cg[0], cg[1], cg[2]) * k * alpha * land), D = b.data, i = b.next();
+      D[i] = px; D[i + 1] = py; D[i + 2] = Math.max(0.01, sx); D[i + 3] = Math.max(0.01, sy);
+      D[i + 4] = Math.cos(tr); D[i + 5] = Math.sin(tr);
+      D[i + 6] = kind; D[i + 7] = param * (kind === MK.rect || kind === MK.ring ? s : 1); D[i + 8] = (o.feather ?? 0) * s; D[i + 9] = 0;
+      D[i + 10] = cg[0] * k; D[i + 11] = cg[1] * k; D[i + 12] = cg[2] * k; D[i + 13] = alpha * land;
+      D[i + 14] = 1; D[i + 15] = 1; D[i + 16] = 1; D[i + 17] = 1;
+      D[i + 18] = 0; D[i + 19] = 0; D[i + 20] = 0; D[i + 21] = 0;
+      const cl = this.clipOf(o);
+      D[i + 22] = cl[0]; D[i + 23] = cl[1]; D[i + 24] = cl[2]; D[i + 25] = cl[3];
+      if (land >= 0.996) return;
+    }
     const b = this.markBatch(), D = b.data, i = b.next();
     D[i] = px; D[i + 1] = py; D[i + 2] = Math.max(0.01, sx); D[i + 3] = Math.max(0.01, sy);
     D[i + 4] = Math.cos(tr); D[i + 5] = Math.sin(tr);
     const lit = o.lit ?? 0;
     D[i + 6] = kind; D[i + 7] = param * (kind === MK.rect || kind === MK.ring ? s : 1); D[i + 8] = (o.feather ?? 0) * s; D[i + 9] = lit;
-    D[i + 10] = c[0] * g; D[i + 11] = c[1] * g; D[i + 12] = c[2] * g; D[i + 13] = alpha;
+    D[i + 10] = c[0]; D[i + 11] = c[1]; D[i + 12] = c[2]; D[i + 13] = alpha * (1 - land);
     let sh: RGB = ONE;
-    if (lit > 0) { sh = o.shade !== undefined ? lin(o.shade) : mixc(c, l.shadow, 0.45); if (hz > 0 && o.shade !== undefined) sh = mixc(sh, l.haze, hz); }
-    D[i + 14] = sh[0] * g; D[i + 15] = sh[1] * g; D[i + 16] = sh[2] * g; D[i + 17] = o.add ?? defAdd;
+    if (lit > 0) sh = this.shadeIn(c, c0, o.shade, hz, py, add, g, 1, kp);
+    D[i + 14] = sh[0]; D[i + 15] = sh[1]; D[i + 16] = sh[2]; D[i + 17] = add;
     const rk = lit > 0 ? (o.rim ?? 1) * l.rimK : 0;
     D[i + 18] = l.rim[0] * rk; D[i + 19] = l.rim[1] * rk; D[i + 20] = l.rim[2] * rk; D[i + 21] = 0;
     const cl = this.clipOf(o);
     D[i + 22] = cl[0]; D[i + 23] = cl[1]; D[i + 24] = cl[2]; D[i + 25] = cl[3];
+    const cu = this.cur;
+    if (cu && cu.kind === 'mark' && cu.lb) this.runNote(px, py, ex, ey, gq, (Math.max(c[0], c[1], c[2]) + (rk > 0 ? Math.max(l.rim[0], l.rim[1], l.rim[2]) * rk : 0)) * alpha * (1 - land));
   }
   /** A disc (radius r) or, with ry, an ellipse. */
   disc(x: number, y: number, r: number, col: Col, o: MarkOpts & { ry?: number } = {}) { this.mark(MK.ellipse, x, y, r, o.ry ?? r, 0, col, o); }
@@ -572,7 +777,7 @@ export class Stage implements ArtOwner {
     const alpha = o.alpha ?? 1;
     if (alpha <= 0 || pts.length < 2) return;
     const d0 = o.depth ?? 1, X: number[] = [], Y: number[] = [], S: number[] = [], AL: number[] = [], HZ: number[] = [];
-    const l = this.look, hz0 = this.hazeOf(o), perHaze = o.haze === undefined && !o.screen;
+    const add0 = o.add ?? 0, hz0 = this.hazeOf(o, add0), perHaze = o.haze === undefined && !o.screen;
     for (const p of pts) {
       const arr = Array.isArray(p), x = arr ? (p as number[])[0]! : (p as { x: number }).x, y = arr ? (p as number[])[1]! : (p as { y: number }).y;
       const d = arr ? ((p as number[])[2] ?? d0) : ((p as { d?: number }).d ?? d0);
@@ -581,7 +786,7 @@ export class Stage implements ArtOwner {
       if (n && Math.abs(q[0] - X[n - 1]!) < 0.01 && Math.abs(q[1] - Y[n - 1]!) < 0.01) continue;
       X.push(q[0]); Y.push(q[1]); S.push((o.px ? 1 : q[2]) * (arr ? 1 : ((p as { w?: number }).w ?? 1)));
       AL.push(arr ? 1 : ((p as { a?: number }).a ?? 1));
-      HZ.push(perHaze && d !== d0 ? this.hazeOf({ depth: d }) : hz0);
+      HZ.push(perHaze && d !== d0 ? this.hazeOf({ depth: d }, add0) : hz0);
     }
     const fea = o.feather ?? 0;
     if ((o.fillet ?? true) && X.length > 2) filletSharp(X, Y, S, AL, HZ, width / 2, fea);
@@ -590,8 +795,9 @@ export class Stage implements ArtOwner {
     const n = X.length;
     if (n < 2) return;
     const b = this.ribbonBatch(n * 2), D = b.data;
-    const g = o.gain ?? 1, c0 = lin(col);
-    const add = o.add ?? 0, dash = o.dash ?? [0, 0], cl = this.clipOf(o);
+    const g = o.gain ?? 1, cl0 = lin(col), c0: RGB = [cl0[0] * g, cl0[1] * g, cl0[2] * g];
+    // (a line's lights keep the haze off by the line's own depth, wherever its points stand)
+    const add = o.add ?? 0, dash = o.dash ?? [0, 0], cl = this.clipOf(o), kp = airKeeps(d0);
     // arc length in screen px
     const A: number[] = [0];
     for (let i = 1; i < n; i++) A.push(A[i - 1]! + Math.hypot(X[i]! - X[i - 1]!, Y[i]! - Y[i - 1]!));
@@ -612,12 +818,12 @@ export class Stage implements ArtOwner {
       let px = X[i]!, py = Y[i]!, along = A[i]!;
       if (!closed && i === 0) { px -= tx * ext; py -= ty * ext; along = -ext; }
       if (!closed && i === n - 1) { px += tx * ext; py += ty * ext; along = len + ext; }
-      const hz = HZ[i]!, c = hz > 0 ? mixc(c0, l.haze, hz) : c0, ai = alpha * AL[i]!;
+      const c = this.inAir(c0, HZ[i]!, Y[i]!, add, g, kp), ai = alpha * AL[i]!;
       for (const side of [-1, 1]) {
         const j = b.nv++ * RIB_STRIDE;
         D[j] = px + nx * mit * side; D[j + 1] = py + ny * mit * side;
         D[j + 2] = ext * side; D[j + 3] = along; D[j + 4] = closed ? 1e9 : len; D[j + 5] = hw; D[j + 6] = fe;
-        D[j + 7] = c[0] * g; D[j + 8] = c[1] * g; D[j + 9] = c[2] * g; D[j + 10] = ai; D[j + 11] = add;
+        D[j + 7] = c[0]; D[j + 8] = c[1]; D[j + 9] = c[2]; D[j + 10] = ai; D[j + 11] = add;
         D[j + 12] = dash[0]; D[j + 13] = dash[1];
         D[j + 14] = cl[0]; D[j + 15] = cl[1]; D[j + 16] = cl[2]; D[j + 17] = cl[3];
       }
@@ -697,7 +903,7 @@ export class Stage implements ArtOwner {
     set3('L3', [L3[0]! / m3, L3[1]! / m3, L3[2]! / m3]);
     const lm = Math.hypot(L3[0]!, L3[1]!);
     (u.Lxy!.value as THREE.Vector2).set(lm > 1e-4 ? L3[0]! / lm : 0, lm > 1e-4 ? L3[1]! / lm : -1);
-    const hz = this.hazeOf(o), hzc = (c: RGB) => (hz > 0 ? mixc(c, l.haze, hz) : c);
+    const hz = this.hazeOf(o), kp = airKeeps(o.depth ?? 1), hzc = (c: RGB) => this.inAir(c, hz, py, 0, 1, kp);
     set3('cDay', hzc(lin(o.day ?? l.ground))); set3('cDay2', hzc(lin(o.day2 ?? o.day ?? l.fill))); set3('cNight', hzc(lin(o.night ?? l.shadow)));
     set3('cAtm', lin(o.atmosphere ?? l.horizon)); set3('cWarm', lin(o.warm ?? l.keyc));
     u.alpha!.value = o.alpha ?? 1; u.rimK!.value = o.rimK ?? 1; u.glowK!.value = o.glowK ?? 1;
@@ -746,11 +952,11 @@ export class Stage implements ArtOwner {
     });
     if (x1 < 0 || x0 > W || y1 < 0 || y0 > H) return;
     u.n!.value = pts.length;
-    const hz = this.hazeOf(o), g = o.gain ?? 1;
-    let c = lin(col); if (hz > 0) c = mixc(c, l.haze, hz);
-    const sh = o.shade !== undefined ? lin(o.shade) : mixc(c, l.shadow, 0.45);
-    (u.col!.value as THREE.Vector3).set(c[0] * g, c[1] * g, c[2] * g);
-    (u.col2!.value as THREE.Vector3).set(sh[0] * g, sh[1] * g, sh[2] * g);
+    const hz = this.hazeOf(o), g = o.gain ?? 1, yc = (y0 + y1) / 2;
+    const c0 = lin(col), c = this.inAir([c0[0] * g, c0[1] * g, c0[2] * g], hz, yc, 0, g, airKeeps(o.depth ?? 1));
+    const sh = this.shadeIn(c, c0, o.shade, hz, yc, 0, g, 0, airKeeps(o.depth ?? 1));
+    (u.col!.value as THREE.Vector3).set(c[0], c[1], c[2]);
+    (u.col2!.value as THREE.Vector3).set(sh[0], sh[1], sh[2]);
     const rk = (o.rim ?? 1) * l.rimK;
     (u.rimC!.value as THREE.Vector3).set(l.rim[0] * rk, l.rim[1] * rk, l.rim[2] * rk);
     u.lit!.value = o.lit ?? 0; u.invEdge!.value = 1 / (1 / SCALE + (o.feather ?? 0) * sMax); u.alpha!.value = o.alpha ?? 1; u.add!.value = o.add ?? 0;

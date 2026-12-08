@@ -38,13 +38,14 @@ function toLook(k: LightKey): Look {
   };
   const matL = {} as Record<MaterialKey, RGB>;
   for (const m of Object.keys(mat) as MaterialKey[]) matL[m] = lin(mat[m]);
-  const sky = lin(p.skyTop), lum = 0.2126 * sky[0] + 0.7152 * sky[1] + 0.0722 * sky[2];
+  const sky = lin(p.skyTop), lum = 0.2126 * sky[0] + 0.7152 * sky[1] + 0.0722 * sky[2], air = (t as { air?: string }).air;
   return {
     key: 'mix', name: k, hex: hx,
     skyTop: lin(hx.skyTop), skyBottom: lin(hx.skyBottom), horizon: lin(hx.horizon), ground: lin(hx.ground), keyc: lin(t.key),
     fill: lin(t.fill), rim: lin(t.rim), shadow: lin(t.shadow), haze: lin(hx.haze), ink: lin(hx.ink), paper: lin(hx.paper),
     accents: accents.map((c) => lin(c)), mat: matL, night: (t as { night?: number }).night ?? clamp(1 - lum / 0.12),
     L, L3: [L[0] * r, L[1] * r, z], rimK: t.rimK, hazeK: t.hazeK, post: { ...(t.post as Partial<PostParams>) },
+    ...(air ? { hazeTop: lin(air) } : {}),
   };
 }
 function linPal(p: SettingPalette): Record<PalKey, RGB> {
@@ -54,7 +55,8 @@ function linPal(p: SettingPalette): Record<PalKey, RGB> {
 }
 
 const RIGS = new Map<LightKey, Rig>();
-/** The rig of a location: 'cabin' | 'city' | 'hub' | 'office' | 'space' | 'moonbase' | 'morning' | 'dusk'. */
+/** The rig of a location, any key of palette.ts's LIGHTS: by night 'cabin' | 'city' | 'hub' | 'office' | 'space' |
+ * 'moonbase'; toward evening 'dusk' | 'ember' | 'golden' | 'afterglow'; by day 'morning'; the halls 'prize' | 'atrium'. */
 export function rig(k: LightKey): Rig {
   let r = RIGS.get(k);
   if (!r) {
@@ -102,9 +104,10 @@ export function furIn(r: Rig, f: FurPalette, k = 1): FurPalette {
  * rig or a mix of two, so no scene passes anything): the references' characters carry the key light's colour, a thin
  * rim from the OTHER source of their location, and a soft contact shadow. From the look alone:
  *   tint     the key light's colour, its brightest channel 1 (linear): Squirrel.draw multiplies the fur by lerp(1,
- *            tint, CHAR_LIGHT.tint), so a warm lamp warms it; a cool key (the hub's screens, the city's moon) tints it
- *            only a third as much (references 01-03 keep the squirrels' warm identities vivid against the
- *            cyan world; the cool light reaches them as the counter rim instead)
+ *            tint, CHAR_LIGHT.tint), so a warm lamp warms it; a cool key (the hub's screens, the city's moon) doesn't
+ *            tint it (references 01-03 and 05 keep the squirrels' fur and cream fully warm against the cyan
+ *            world: a third of the tint was enough to turn the cream from peach toward straw; the cool light
+ *            reaches them as the counter rim instead)
  *   counter  the counter light (linear): the palette's `charRim`, the night world's cyan (the moon, the city, the
  *            screens), the sunset's gold (reference 07: golden light traces the ears and the tails), whatever the
  *            key: the warm side is the key's (a lamp, a window; the rim each scene passes on the key's side)
@@ -115,21 +118,26 @@ export function furIn(r: Rig, f: FurPalette, k = 1): FurPalette {
  */
 export interface CharLight { tint: RGB; counter: RGB; dir: [number, number]; look: Look }
 /** The strengths (Squirrel.draw; SqDrawOpts.light scales each per draw): the key tint's share, the counter rim (× the
- * rig's rimK) and its width in screen px at full scale, the contact shadow's darkness. */
-export const CHAR_LIGHT = { tint: 0.22, rim: 1.4, rimPx: 1.6, contact: 0.7 } as const;
+ * rig's rimK) and its width in screen px at full scale, the contact shadow's darkness. `rimFur`: how much of the
+ * counter rim's colour is the fur's own pale crest tone, the rest the rig's counter colour (a back light shows on fur
+ * as that fur lit up: gold on amber, a light coral on coral, silver on grey; all of the rig's cyan drawn over warm fur
+ * came out as a pale pink line, a colour neither the fur nor the light has). */
+export const CHAR_LIGHT = { tint: 0.22, rim: 1.4, rimPx: 1.6, contact: 0.7, rimFur: 0.72 } as const;
 const CHAR = new WeakMap<Look, CharLight>();
 export function charLight(l: Look): CharLight {
   const hit = CHAR.get(l);
   if (hit) return hit;
   const k = l.keyc, mx = Math.max(1e-3, k[0], k[1], k[2]);
-  // a cool key (more blue than red) tints a third as much as a warm one, smoothly between
-  const warm = clamp((k[0] - k[2]) / mx * 1.25 + 0.6), w = lerp(0.35, 1, warm);
+  // a cool key (more blue than red) doesn't tint at all, a warm one fully, smoothly between
+  const warm = clamp((k[0] - k[2]) / mx * 1.25 + 0.6), w = warm;
   const tint: RGB = [lerp(1, k[0] / mx, w), lerp(1, k[1] / mx, w), lerp(1, k[2] / mx, w)];
   const pal = (l as Partial<Rig>).cl;
   const counter: RGB = pal ? pal.charRim : mixc(l.fill, l.rim, 0.6);
-  // across from the key (saturating, so it turns smoothly when a mixed key passes overhead), from above
-  const x = -l.L[0], sx = x / Math.max(Math.abs(x), 0.35), m = Math.hypot(sx, 0.55);
-  const dir: [number, number] = [sx / m, -0.55 / m];
+  // across from the key (saturating, so it turns smoothly when a mixed key passes overhead), from above: about 40°
+  // up, so it runs along the tops (the crown, the ears, the tail's dome and its far side) and leaves the edges that
+  // face down, the back of the head where it lies on the shoulders
+  const x = -l.L[0], sx = x / Math.max(Math.abs(x), 0.35), m = Math.hypot(sx, 0.85);
+  const dir: [number, number] = [sx / m, -0.85 / m];
   const c: CharLight = { tint, counter, dir, look: { ...l, L: dir, rim: counter, rimK: 1 } };
   CHAR.set(l, c);
   return c;

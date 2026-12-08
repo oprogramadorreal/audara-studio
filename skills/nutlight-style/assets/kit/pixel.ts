@@ -21,7 +21,7 @@ import { frameTime, hash } from '../engine/util';
 import { cam as mkCam, type Cam } from './motion';
 import { lin, type Col } from './color';
 import type { Stage } from './stage';
-import { alive, blink, hop as kitHop, withPose, type SqPose } from './squirrel';
+import { alive, blink, hop as kitHop, type SqPose } from './squirrel';
 
 // ------------------------------------------------------------------------------------------------------------
 // Colour: sRGB bytes <-> linear <-> Oklab, and 15-bit colour (5 bits a channel)
@@ -499,25 +499,36 @@ export class PixelStage {
 
   /** A character at rest: alive()'s breathing, head drift and tail sway at three moments of their cycle, played as
    * the loop 0, 1, 2, 1, three steps a second (the same three drawings every time round), and blinks of two drawings
-   * at the kit's own seeded times. Call it last, on the pose the scene has acted. */
+   * at the kit's own seeded times. Call it last, on the pose the scene has acted. A drawing changes between two
+   * frames, never inside one: a frame whose motion blur caught both showed the tail twice, one of them see-through. */
   idle(p: SqPose, t: number, seed = 0): SqPose {
     if (this.hd) return alive(p, t, seed);
-    const k = IDLE_LOOP[Math.floor(t * 3 + 4 * hash(seed, 1)) % 4]!;
+    const tf = frameTime(t), k = IDLE_LOOP[Math.floor(tf * 3 + 4 * hash(seed, 1)) % 4]!;
     const q = alive(p, 0.9 * k + 3 * hash(seed, 2), seed);
-    return { ...q, eye: p.eye * (blink(t, seed) < 0.5 ? 0.06 : 1) };
+    return { ...q, eye: p.eye * (blink(tf, seed) < 0.5 ? 0.06 : 1) };
   }
 
-  /** A hop from `t0`, `dur` s long: the height moves every frame (draw the sprite at `snap(y - lift)`), the drawings
-   * are a crouch before it, a stretch in the air and a landing. `air` (0..1) shrinks its shadow. Under `hd`, the
-   * kit's hop(). */
+  /** A hop from `t0`, `dur` s long: the height moves every frame, on the kit's own arc (draw the sprite at
+   * `snap(y - lift)`), and the drawings are the kit's hop at the drawings' times: the crouch before it (the body down
+   * over its feet, gathered), the stretch off the ground, the tuck at the top, the reach for the ground and the
+   * landing's give, each held as a drawing. `air` (0..1) shrinks its shadow. Under `hd`, the kit's hop(). */
   hop(p: SqPose, t: number, t0: number, height = 85, dur = 0.5): { pose: SqPose; lift: number; air: number } {
     const u = (t - t0) / dur, air = u > 0 && u < 1 ? Math.sin(Math.PI * u) : 0;
     if (this.hd) return { pose: kitHop(p, t, t0, height, dur), lift: 0, air };
-    const ua = (this.drawing(t) - t0) / dur;
-    const pose = ua >= -0.17 && ua < 0 ? withPose(p, { sy: p.sy * 0.9 })
-      : ua >= 0 && ua < 1 ? withPose(p, { sy: p.sy * 1.05, tail: p.tail - 0.12 })
-      : ua >= 1 && ua < 1.17 ? withPose(p, { sy: p.sy * 0.9 }) : p;
-    return { pose, lift: height * air, air };
+    // (the drawing: the kit's pose at the drawing's time, less the height it has there, which the sprite's own lift
+    // carries every frame; below the ground line, in the crouch and the landing, the body stays down in the drawing.
+    // The drawings are counted from the take-off and each is the pose at the middle of its time, so the crouch's last
+    // one gives way to the stretch on the frame the sprite leaves the ground, and the landing's squash is there on the
+    // frame it comes down: a crouch never floats and a landing is never late. The feet hang no lower than they stand,
+    // or a drawing made for the air would put them through the ground on its first frame; and their toes turn down
+    // no further than the sprite's height leaves them room for at its lowest while the drawing shows (the toe is 75 u
+    // from the heel), so the drawing that leaves the ground has its feet flat and the next one points them)
+    const td = this.drawing(t - t0), arc = (x: number) => { const v = x / dur; return v > 0 && v < 1 ? 4 * height * v * (1 - v) : 0; };
+    const h = kitHop(p, t0 + td + 1 / 24, t0, height, dur), up = Math.max(0, p.dy - h.dy), g = kitHop(p, t0, t0, height, dur);
+    const foot = (q: SqPose['plantN'], on: SqPose['plantN']): SqPose['plantN'] => (q && on ? [q[0], Math.min(q[1] + up, on[1])] : q);
+    const low = Math.min(arc(td), arc(td + 1 / 12)), toes = (a: number, a0: number, q: SqPose['plantN'], on: SqPose['plantN']) => Math.min(a, Math.max(a0, (low + (q && on ? Math.max(0, on[1] - q[1] - up) : 0)) / 80));
+    const pose = h === p ? p : { ...h, dy: h.dy + up, plantN: foot(h.plantN, g.plantN), plantF: foot(h.plantF, g.plantF), footN: toes(h.footN, p.footN, h.plantN, g.plantN), footF: toes(h.footF, p.footF, h.plantF, g.plantF) };
+    return { pose, lift: arc(t - t0), air };
   }
 
   /** A block of `w` × `h` pixels of the grid, its top-left at (x, y) (world px, snapped). Small lights, cursors,

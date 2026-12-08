@@ -11,23 +11,32 @@ import type { Stage, DrawOpts } from './stage';
 // Stars
 // ------------------------------------------------------------------------------------------------------------
 interface Star { x: number; y: number; r: number; c: RGB; b: number; f: number; ph: number; tw: number; sp: boolean }
+// The dust: for every star asked for, this many more that are only faint points (the references' skies: most stars
+// are a pixel or so and dim, a few are bright, a handful sparkle). Each is a mark drawn every frame, so none is
+// made too faint to be seen at 1080p.
+const STAR_DUST = 2.4;
+const STAR_WARM = '#FFE2A8';
 /** A Milky Way: a band of sky (world px, from a to b, `width` across) where stars crowd and a faint glow lies. */
 export interface StarBand { a: V2; b: V2; width: number; share?: number }
 /**
  * A seeded star field over a world box (at `depth`, default Infinity: fixed in the sky). Sizes follow a steep
  * power law (most are pinpricks), colours lean cool or warm, a few of the brightest carry a sparkle. Twinkle is a
  * smooth sine of t per star. "A few stars" is n ≈ 20-40; open space 200-500. A `band` gives the sky a structure
- * (a share of the stars crowd along it: a Milky Way that can lead the eye), `bright` a few big stars.
+ * (a share of the stars crowd along it: a Milky Way that can lead the eye), `bright` a few big stars (four-point
+ * sparkles a few px across, about two in five of them warm). Behind the `n` stars lies a dust of fainter points,
+ * about five for every two of them (one mark apiece), so a sky is deep without a scene asking for more.
  */
 export class StarField {
   stars: Star[] = [];
+  /** the faint points behind them */
+  dust: Star[] = [];
   constructor(public o: { seed: number; n: number; x?: number; y?: number; w?: number; h?: number; depth?: number; size?: [number, number]; sparkle?: number; band?: StarBand; bright?: number }) {
     const [x, y, w, h] = [o.x ?? 0, o.y ?? 0, o.w ?? 1920, o.h ?? 1080], [r0, r1] = o.size ?? [0.7, 2.6];
     const B = o.band, share = B ? B.share ?? 0.55 : 0;
     for (let i = 0; i < o.n; i++) {
       const u = hash(o.seed, i, 3), temp = hash(o.seed, i, 4);
       const c = temp < 0.33 ? mixc('#FFFFFF', '#FFD9A8', 0.6) : temp < 0.75 ? mixc('#FFFFFF', '#BFD8FF', 0.55) : lin('#FFFFFF');
-      const b = 0.45 + 1.4 * Math.pow(hash(o.seed, i, 5), 3);
+      const b = 0.24 + 1.5 * Math.pow(hash(o.seed, i, 5), 3);
       let sx = x + hash(o.seed, i, 1) * w, sy = y + hash(o.seed, i, 2) * h;
       if (B && hash(o.seed, i, 9) < share) { // along the band: gaussian across it
         const k = hash(o.seed, i, 10), g = (hash(o.seed, i, 11) + hash(o.seed, i, 12) + hash(o.seed, i, 13) - 1.5) * 0.9;
@@ -37,12 +46,26 @@ export class StarField {
       this.stars.push({
         x: sx, y: sy, r: r0 + (r1 - r0) * Math.pow(u, 4.5), c, b,
         f: 0.15 + 0.7 * hash(o.seed, i, 6), ph: TAU * hash(o.seed, i, 7), tw: 0.08 + 0.3 * hash(o.seed, i, 8),
-        sp: u > 1 - (o.sparkle ?? 0.025),
+        sp: u > 1 - (o.sparkle ?? 0.008),
       });
     }
     for (let i = 0; i < (o.bright ?? 0); i++) { // a few bright stars, spread out
-      const c = hash(o.seed, i, 21) < 0.5 ? mixc('#FFFFFF', '#FFE2B8', 0.5) : mixc('#FFFFFF', '#CFE0FF', 0.5);
+      const c = hash(o.seed, i, 21) < 0.4 ? mixc('#FFFFFF', STAR_WARM, 0.85) : mixc('#FFFFFF', '#CFE0FF', 0.5);
       this.stars.push({ x: x + (0.08 + 0.84 * hash(o.seed, i, 22)) * w, y: y + (0.06 + 0.8 * hash(o.seed, i, 23)) * h, r: r1 * 1.25, c, b: 1.7, f: 0.2 + 0.3 * hash(o.seed, i, 24), ph: TAU * hash(o.seed, i, 25), tw: 0.12, sp: true });
+    }
+    // the dust: faint points over the same box (the same share of them along the band), each slow to twinkle
+    for (let i = 0, nd = Math.round(o.n * STAR_DUST); i < nd; i++) {
+      let sx = x + hash(o.seed, i, 41) * w, sy = y + hash(o.seed, i, 42) * h;
+      if (B && hash(o.seed, i, 43) < share) {
+        const k = hash(o.seed, i, 44), g = (hash(o.seed, i, 45) + hash(o.seed, i, 46) + hash(o.seed, i, 47) - 1.5) * 1.05;
+        const dx = B.b.x - B.a.x, dy = B.b.y - B.a.y, m = Math.hypot(dx, dy) || 1;
+        sx = B.a.x + dx * k - (dy / m) * g * B.width; sy = B.a.y + dy * k + (dx / m) * g * B.width;
+      }
+      const v = 0.4 + 0.6 * hash(o.seed, i, 48);
+      this.dust.push({
+        x: sx, y: sy, r: 0.42 + 0.3 * v * v, c: hash(o.seed, i, 49) < 0.2 ? mixc('#FFFFFF', STAR_WARM, 0.6) : mixc('#FFFFFF', '#BFD8FF', 0.5), b: 0.1 + 0.38 * v * v * v,
+        f: 0.1 + 0.35 * hash(o.seed, i, 50), ph: TAU * hash(o.seed, i, 51), tw: 0.08 + 0.14 * hash(o.seed, i, 52), sp: false,
+      });
     }
   }
   /** The band's faint glow (a Milky Way): a row of very soft, broad lights along it, gain kept low. */
@@ -62,13 +85,27 @@ export class StarField {
     const a0 = o.alpha ?? 1;
     if (a0 <= 0) return;
     const d = o.depth ?? this.o.depth ?? Infinity, tk = o.twinkle ?? 1, g0 = o.gain ?? 1;
+    const [r0, r1] = this.o.size ?? [0.7, 2.6], big = r0 + (r1 - r0) * 0.62; // (the biggest tenth: sizes go as u^4.5)
+    for (const s of this.dust) {
+      const m = o.mask ? o.mask(s.x, s.y) : 1;
+      if (m <= 0.01) continue;
+      st.disc(s.x, s.y, s.r, s.c, { depth: d, gain: s.b * (1 + tk * s.tw * Math.sin(TAU * s.f * t + s.ph)) * g0, alpha: a0 * m, add: 0.6 });
+    }
     for (const s of this.stars) {
       const m = o.mask ? o.mask(s.x, s.y) : 1;
       if (m <= 0.01) continue;
       const tw = 1 + tk * s.tw * Math.sin(TAU * s.f * t + s.ph), a = a0 * m, g = s.b * tw * g0;
-      st.glow(s.x, s.y, s.r * 4.5, s.c, { depth: d, gain: 0.16 * g, alpha: a });
-      st.disc(s.x, s.y, s.r, s.c, { depth: d, gain: 1.1 * g, alpha: a, add: 0.6 });
-      if (s.sp) st.sparkle(s.x, s.y, s.r * 9, s.c, { depth: d, gain: 0.55 * g, alpha: a });
+      if (s.sp) {
+        // a sparkle: a small hot point with four rays (a dozen to twenty px across: the few that lead the eye in a
+        // sky of points), a little air
+        st.glow(s.x, s.y, s.r * 4, s.c, { depth: d, gain: 0.22 * g, alpha: a });
+        st.sparkle(s.x, s.y, s.r * 3.5, s.c, { depth: d, gain: 1.05 * g, alpha: a });
+        st.disc(s.x, s.y, 0.6 + s.r * 0.36, s.c, { depth: d, gain: 1.3 * g, alpha: a, add: 0.6 });
+      } else {
+        // a point: the bigger ones only a little bigger, brighter instead; air round the biggest tenth only
+        if (s.r > big) st.glow(s.x, s.y, s.r * 3.6, s.c, { depth: d, gain: 0.14 * g, alpha: a });
+        st.disc(s.x, s.y, 0.44 + s.r * 0.4, s.c, { depth: d, gain: g, alpha: a, add: 0.6 });
+      }
     }
   }
 }
@@ -160,12 +197,14 @@ export class ChatBubble {
     const a = (o.alpha ?? 1) * appear, base: DrawOpts = { depth: o.depth, haze: o.haze, screen: o.screen, clip: o.clip };
     const sc = lerp(0.92, 1, appear);
     st.contact(x + w / 2, y + h + 6, w * 0.95, 26, { ...base, alpha: 0.28 * a });
-    st.rect(x + w / 2, y + h / 2, w * sc, h * sc, paper, { ...base, alpha: a, r: 28, lit: 0.35 });
+    // the tail first, in the tone the body's lower edge has under its shading, so the body covers where they join and
+    // the two read as one shape
     const tail = o.tail === undefined ? 'left' : o.tail;
     if (tail) {
       const tx = tail === 'left' ? x + 46 : x + w - 46;
-      st.tri(tx, y + h + 10, 34, 30, paper, { ...base, alpha: a, rot: Math.PI + (tail === 'left' ? 0.35 : -0.35) });
+      st.tri(tx, y + h + 10, 34, 30, mixc(paper, l.shadow, 0.15), { ...base, alpha: a, rot: Math.PI + (tail === 'left' ? 0.35 : -0.35) });
     }
+    st.rect(x + w / 2, y + h / 2, w * sc, h * sc, paper, { ...base, alpha: a, r: 28, lit: 0.35 });
     if (this.sender) st.sprite(this.sender, x + 8, y - 34, { ...base, anchor: [0, 0.5], alpha: a, rim: 0 });
     let lastX = x + this.padX, lastY = y + this.padY + this.lineH / 2;
     for (let i = 0; i < n; i++) {
@@ -191,23 +230,55 @@ function bakeSender(name: string, l: Look) {
 // ------------------------------------------------------------------------------------------------------------
 // Light: the sun, a cable with a pulse, the crystal's inner light, the lens
 // ------------------------------------------------------------------------------------------------------------
-/** The sun: a white-hot disc with warm layered glows (gain feeds the bloom). Its rim light on things is the look's. */
+/**
+ * The sun: a flat disc with a crisp edge, in a tight corona of its own colour (what makes it the light's source and
+ * not a yellow dot) and warm layered glows that leave its limb to be seen (a low sun: put it
+ * behind the far ridge, which cuts it). Under a low or a setting light the disc is a pale yellow of its own colour,
+ * just under the bloom, and the sky beside it brightens; by full day, or with `gain` 2 or more (a high or a space
+ * sun), it is the white-hot ball. The haze of its depth doesn't grey the disc (pass `haze` for a sun seen through
+ * dust). Its rim light on things is the look's.
+ */
 export function drawSun(st: Stage, x: number, y: number, r: number, o: DrawOpts & { color?: Col; gain?: number } = {}) {
-  const c = o.color ?? st.look.keyc, g = o.gain ?? 1;
-  st.glow(x, y, r * 16, c, { ...o, gain: 0.12 * g, k: 3 });
-  st.glow(x, y, r * 6, c, { ...o, gain: 0.35 * g, k: 3.5 });
-  st.glow(x, y, r * 2.4, mixc(c, '#FFFFFF', 0.4), { ...o, gain: 1.2 * g, k: 4 });
-  st.disc(x, y, r, mixc(c, '#FFFFFF', 0.7), { ...o, gain: 3.2 * g, add: 0.6 });
+  const c = o.color ?? st.look.keyc, g = o.gain ?? 1, hot = Math.max(clamp(g - 1), 1 - smootherstep(0, 0.5, st.look.night));
+  // (a low warm sun's disc is a step yellower than its light, so its edge is a change of hue in the glow round it)
+  const [cr, cg, cb] = lin(c), warm = clamp((cr - cb) * 2.5) * (1 - hot), core = mixc(mixc(c, '#FFE680', 0.62 * warm), '#FFFFFF', 0.2 * (1 - warm) + 0.5 * hot);
+  // (and its glow a step deeper: added to a bright evening sky the light's own colour would run to white beside the disc)
+  const halo: RGB = [cr, cg * (1 - 0.24 * warm), cb * (1 - 0.5 * warm)];
+  st.glow(x, y, r * 16, c, { ...o, gain: 0.11 * g, k: 3 });
+  st.glow(x, y, r * 6, halo, { ...o, gain: (0.26 + 0.08 * warm) * g, k: 3.5 });
+  st.glow(x, y, r * 3.4, halo, { ...o, gain: (0.3 + 0.12 * hot + 0.16 * warm) * g, k: 2.4 });
+  st.glow(x, y, r * 1.9, core, { ...o, gain: 0.5 * g, k: 2 });
+  st.disc(x, y, r, core, { ...o, haze: o.haze ?? 0, gain: (0.98 + 1.1 * hot) * Math.max(1, g * 0.8) });
 }
-/** The moon: a pale disc with soft seas, a cool halo (a light source: it blooms a little), the night's key light. */
+// The moon's seas, in radii from its centre (x, y, rx, ry, turn): two masses, upper left and lower right, joined by
+// a neck, and a smaller one lower left, each a few crisp ovals that run into one another, so its outline is a shape
+// of its own and not a row of round spots (about a third of the disc); then two small craters.
+const MOON_SEAS: readonly (readonly [number, number, number, number, number])[] = [
+  [-0.34, -0.3, 0.34, 0.26, -0.5], [-0.08, -0.5, 0.26, 0.17, 0.3], [-0.52, -0.02, 0.2, 0.26, 0.2], [-0.2, -0.1, 0.2, 0.16, 0.8],
+  [0.05, 0.08, 0.16, 0.12, 0.6],
+  [0.3, 0.28, 0.27, 0.2, 0.5], [0.48, 0.05, 0.16, 0.22, -0.3], [0.2, 0.5, 0.18, 0.12, 0.2],
+  [-0.36, 0.5, 0.2, 0.13, -0.3],
+  [0.52, -0.42, 0.035, 0.035, 0], [-0.05, 0.74, 0.03, 0.03, 0],
+];
+/** The seas of a full moon of radius r at (x, y), in the colour `sea`, at the disc's own gain (eleven marks). */
+export function moonSeas(st: Stage, x: number, y: number, r: number, sea: Col, g: number, o: DrawOpts = {}) {
+  for (const [dx, dy, rx, ry, rot] of MOON_SEAS) st.disc(x + dx * r, y + dy * r, rx * r, sea, { ...o, ry: ry * r, rot, gain: g, feather: r * 0.012 });
+}
+/**
+ * A full moon in marks: a thin halo of `halo` that is gone by a radius and a half from the limb, the disc in `disc`
+ * (its own colour, undiluted, at a gain that leaves it its hue: no bloom washes it white), and its seas in `sea`.
+ */
+function moonMarks(st: Stage, x: number, y: number, r: number, disc: Col, sea: Col, halo: Col, g: number, o: DrawOpts = {}) {
+  st.glow(x, y, r * 2.5, halo, { ...o, gain: 0.5 * g, k: 3.4 });
+  st.glow(x, y, r * 1.45, halo, { ...o, gain: 0.5 * g, k: 1.6 });
+  st.disc(x, y, r, disc, { ...o, gain: g });
+  moonSeas(st, x, y, r, sea, g, o);
+}
+/** The moon: a pale disc with crisp seas a step darker in its own hue, a thin halo in the colour of the air (a light
+ * source in the sky: the night's key light). `gain` 1 keeps it just under the bloom, so it holds its colour. */
 export function drawMoon(st: Stage, x: number, y: number, r: number, o: DrawOpts & { color?: Col; gain?: number; phase?: number } = {}) {
   const c = o.color ?? st.look.mat.moon, g = o.gain ?? 1;
-  st.glow(x, y, r * 9, st.look.keyc, { ...o, gain: 0.08 * g, k: 2.6 });
-  st.glow(x, y, r * 3, c, { ...o, gain: 0.3 * g, k: 3 });
-  st.disc(x, y, r, c, { ...o, gain: GLOW.lamp * g });
-  const sea = mixc(c, st.look.fill, 0.35);
-  for (const [dx, dy, rr] of [[-0.3, -0.2, 0.28], [0.25, 0.15, 0.2], [-0.05, 0.38, 0.16], [0.32, -0.32, 0.12]] as const)
-    st.disc(x + dx * r, y + dy * r, rr * r, sea, { ...o, gain: GLOW.lamp * g * 0.92, alpha: (o.alpha ?? 1) * 0.55, feather: rr * r * 0.25 });
+  moonMarks(st, x, y, r, c, mixc(c, st.look.mat.wood, 0.1), mixc(st.look.fill, st.look.horizon, 0.5), 0.95 * g, o);
 }
 /** A hanging cable from a to b (sag px at the middle), as a Path. */
 export function cablePath(a: V2, b: V2, sag: number, n = 40): Path {
@@ -215,9 +286,10 @@ export function cablePath(a: V2, b: V2, sag: number, n = 40): Path {
 }
 /**
  * Draw a cable: a dark core with a lit edge, an optional light pulse travelling along it (pulse 0..1 along the
- * path, or null), and an optional fray (0..1: at its middle the strands part and thin out).
+ * path, or null) with the cable lit behind it for a moment (a pulse runs toward the path's end; `pulseDir: -1` for
+ * one that runs toward its start), and an optional fray (0..1: at its middle the strands part and thin out).
  */
-export function drawCable(st: Stage, path: Path, o: DrawOpts & { width?: number; color?: Col; pulse?: number | null; pulseColor?: Col; fray?: number } = {}) {
+export function drawCable(st: Stage, path: Path, o: DrawOpts & { width?: number; color?: Col; pulse?: number | null; pulseDir?: 1 | -1; pulseColor?: Col; fray?: number } = {}) {
   const w = o.width ?? 5, col = o.color ?? mixc(st.look.ink, st.look.fill, 0.4), fray = o.fray ?? 0;
   if (fray <= 0) {
     st.line(path.pts, w, col, o);
@@ -234,6 +306,10 @@ export function drawCable(st: Stage, path: Path, o: DrawOpts & { width?: number;
   }
   if (o.pulse != null && o.pulse >= 0 && o.pulse <= 1) {
     const p = path.atU(o.pulse), pc = o.pulseColor ?? '#BFF4FF', fade = Math.sin(Math.PI * o.pulse);
+    // the wake: the cable lit behind the pulse, settling back over a seventh of its length
+    const wake: { x: number; y: number; a: number }[] = [], dir = o.pulseDir ?? 1;
+    for (let j = 0; j <= 10; j++) { const v = j / 10, u = o.pulse - dir * 0.14 * v; if (u < 0 || u > 1) break; const q = path.atU(u); wake.push({ x: q.x, y: q.y, a: (1 - v) ** 2 }); }
+    if (wake.length > 1) st.line(wake, w * 0.5, pc, { ...o, alpha: (o.alpha ?? 1) * fade, gain: 1.5, add: 0.7, feather: w * 0.3 });
     st.glow(p.x, p.y, w * 3.5, pc, { ...o, gain: 0.55 * fade });
     st.disc(p.x, p.y, w * 0.6, pc, { ...o, gain: 1.8, add: 0.6, alpha: (o.alpha ?? 1) * fade });
   }
@@ -246,7 +322,7 @@ export function makeCrystal(l: Look, w: number, h: number, inner?: (c: CanvasRen
   return { body, w, h };
 }
 /** Draw the crystal standing at (x, y) (its foot), glowing from inside: a breathing core light, a pool on the table,
- * glints that travel up its edges. k 0..1 its light. */
+ * glints that travel up the prism's inner edges. k 0..1 its light. */
 export function drawCrystal(st: Stage, cr: Crystal, x: number, y: number, t: number, o: DrawOpts & { k?: number; scale?: number; tint?: Col } = {}) {
   const k = o.k ?? 1, s = o.scale ?? 1, tint = o.tint ?? lin(CRYSTAL_TINT), breathe = 0.85 + 0.15 * Math.sin(TAU * t / 3.1);
   const cx = x, cy = y - cr.h * 0.48 * s;
@@ -256,8 +332,9 @@ export function drawCrystal(st: Stage, cr: Crystal, x: number, y: number, t: num
   st.glow(cx, cy + cr.h * 0.05 * s, cr.w * 0.55 * s, mixc(tint, '#FFFFFF', 0.5), { ...o, gain: 0.7 * k * breathe });
   for (let i = 0; i < 2; i++) {
     const u = mod(t * 0.23 + i * 0.5, 1), side = i ? 1 : -1;
-    const gx = cx + side * cr.w * 0.5 * s * (1 - Math.abs(u - 0.5) * 0.2), gy = y - cr.h * s * lerp(0.22, 0.7, u);
-    st.sparkle(gx, gy, cr.w * 0.16 * s, '#FFFFFF', { ...o, gain: 0.8 * k * Math.sin(Math.PI * u) });
+    // (up the prism's two inner edges, a fifth of the width from the middle: a glint stays inside the form)
+    const gx = cx + side * cr.w * 0.2 * s, gy = y - cr.h * s * lerp(0.2, 0.62, u);
+    st.sparkle(gx, gy, cr.w * 0.13 * s, '#FFFFFF', { ...o, gain: 0.8 * k * Math.sin(Math.PI * u) });
   }
 }
 

@@ -9,10 +9,18 @@
 //   RibbonBatch  polylines as triangle strips: round caps, miter joins, AA or feathered (glows), dashes
 //   QuadPass     one-off shaders on a quad: the sky, a planet, a filled polygon (morphable), the previous scene's
 //                frame through a mask (transitions)
-// Output alpha: a = coverage × (1 − add), so one batch mixes alpha-over (add 0) and pure light (add 1).
+// Output alpha: a = coverage × (1 − add), so one batch mixes alpha-over (add 0) and pure light (add 1). A MarkBatch
+// made with `lands` multiplies instead: light that lands on what is drawn already.
 import * as THREE from 'three';
 import { GLSL_COMMON } from '../engine/glsl/common';
 import { W, H, rtScale } from '../engine/gl';
+
+/** A sprite's haze as its instance carries it (one float): the haze (0..1), the share of the look's AIR_KEEPS a light
+ * at the sprite's depth keeps (0..1, in hundredths), and in its sign whether the art is matte. */
+export function hazePack(haze: number, keepShare: number, matte: boolean): number {
+  const v = Math.min(1, Math.max(0, haze)) + 0.25 + 2 * Math.round(Math.min(1, Math.max(0, keepShare)) * 100);
+  return matte ? -v : v;
+}
 
 function premultBlend(m: THREE.RawShaderMaterial) {
   m.side = THREE.DoubleSide; // quads are wound for y-down screen px: never cull them
@@ -96,7 +104,7 @@ abstract class InstBatch {
 // Sprites
 // ------------------------------------------------------------------------------------------------------------
 // iC centre (screen px) · iAx, iAy half-extent axes (screen px) · iUV crop (u0 v0 u1 v1) · iCol tint×gain, alpha ·
-// iFx haze, add, mip bias, flat · iRim rim tap offset (uv), then the bend: its curvature (rad per screen px, 0 none)
+// iFx haze (as hazePack writes it), add, mip bias, flat · iRim rim tap offset (uv), then the bend: its curvature (rad per screen px, 0 none)
 // and its pivot's x on the quad (−1..1) · iRimC rim colour×strength, then the pivot's y · iClip circle clip ·
 // up to two lights in the scene on this art (Stage's sources; a light is off when its iLitC.a is 0): iLit its centre
 // (screen px), reach (screen px), the share of the reach the surface turns to its colour in · iLitC its colour
@@ -144,16 +152,17 @@ void main() {
 const SPRITE_FRAG = /* glsl */ `
 in vec2 vUV; in vec2 vPx; in vec4 vCol; in vec4 vFx; in vec2 vRim; in vec3 vRimC; in vec4 vClip; in vec4 vBox;
 in vec4 vLit; in vec4 vLitC; in vec4 vLitR; in vec4 vMit; in vec4 vMitC; in vec4 vMitR;
-uniform sampler2D tex; uniform int srcMode; uniform vec3 hazeTop; uniform vec3 hazeBot; uniform float invH;
+uniform sampler2D tex; uniform int srcMode; uniform vec3 hazeTop; uniform vec3 hazeBot; uniform float invH; uniform vec3 airK;
 out vec4 fragColor;
 ${CLIP_GLSL}
 // A light in the scene on this art, in this one composite (its coverage stays the art's). Close round the light (L.w of
 // its reach, at full strength in the inner third: the paw on the key, not the arm) the surface turns to its colour at
 // about its own value, less on pale surfaces: warm fur goes clearly teal under a cyan key (a part-way mix of opposites
 // would pass through grey), a warm lamp makes warm fur richer; a weaker light draws that patch in toward its centre
-// instead of thinning the mix, so a fading key never greys the paw. The edge facing it is painted in its colour:
-// strongest where the edge looks straight at it (the soft alpha's change toward it, from two blurred taps), weaker as it
-// turns away, falling off with the cube of the reach, so it is gone about a head from a key.
+// instead of thinning the mix, so a fading key never greys the paw. The edge facing it is painted in its colour, a step
+// paler: a line with a soft inner side, strongest where the edge looks straight at it (the soft alpha's change toward
+// it, from two blurred taps), weaker as it turns away, falling off with the cube of the reach, so it is gone about a
+// head from a key.
 vec3 lit(vec3 c, float a, vec4 L, vec4 LC, vec4 LR, vec2 gx, vec2 gy, float bias) {
   float k = LC.a, d = distance(vPx, L.xy), R = max(L.z, 1e-3), fall = 1.0 - smoothstep(0.0, R, d);
   vec3 lc = LC.rgb;
@@ -171,8 +180,15 @@ vec3 lit(vec3 c, float a, vec4 L, vec4 LC, vec4 LR, vec2 gx, vec2 gy, float bias
     float b1 = textureGrad(tex, clamp(vUV - LR.xy * 1.5, vBox.xy, vBox.zw), gx * e2, gy * e2).a;
     float b2 = textureGrad(tex, clamp(vUV + LR.xy * 1.5, vBox.xy, vBox.zw), gx * e2, gy * e2).a;
     float facing = sat((b1 - b2) * 2.5);
-    float Ar = sat(sat((a - a3) / max(a, 1e-3)) * LR.z * fall * fall * fall * k * facing);
-    c = mix(c, lc, Ar);
+    // (a crisp line as wide as the tap, and inside it a soft skirt from the blurred tap half again as far, never more
+    // than half a mix and gone by the skirt's inner side; half as much on a near-black surface, which takes a glint,
+    // not a wash: a nose stays a nose)
+    float edge = sat((a - a3) / max(a, 1e-3)), skirt = sat((a - b2) / max(a, 1e-3));
+    float F = LR.z * fall * fall * fall * k * facing;
+    float Ar = max(sat(edge * F), skirt * skirt * 0.5 * sat(F)) * mix(0.5, 1.0, smoothstep(0.02, 0.12, lum));
+    // (its colour a step paler and brighter than the light's own: a lamp's edge on warm fur is pale gold, not the fur's
+    // orange again)
+    c = mix(c, (lc + (1.0 - lc) * 0.3) * 1.15, Ar);
   }
   return c;
 }
@@ -194,8 +210,28 @@ void main() {
   c = mix(c, vCol.rgb, vFx.w);
   if (vLitC.a > 0.0) c = lit(c, a, vLit, vLitC, vLitR, gx, gy, bias);
   if (vMitC.a > 0.0) c = lit(c, a, vMit, vMitC, vMitR, gx, gy, bias);
-  vec3 hz = mix(hazeTop, hazeBot, sat(vPx.y * invH));
-  c = mix(c, hz, vFx.x);
+  // (the haze, and with it the share of it a light at this depth keeps off, and in its sign whether the art is
+  // matte: hazePack above)
+  float hv = abs(vFx.x), kq = floor(hv * 0.5), hz = max(0.0, hv - 2.0 * kq - 0.25);
+  if (hz > 0.0) {
+    // the air between the eye and a far thing (color.ts's airOf, lightIn, hazeMix: the same numbers): the air's top
+    // colour high in the frame and for the first planes behind the action, the luminous haze low in it for what is
+    // farther and, the farther the thing, the more of that low haze at any height; the darks lift toward it and, in a
+    // dark air (airK.y), what is bright and stands well over it in some channel (a lit window, a slot, a lamp) keeps
+    // most of its own light
+    float v = sat(vPx.y * invH), k0 = v * v * (3.0 - 2.0 * v);
+    vec3 air = mix(hazeTop, hazeBot, k0 * smoothstep(0.05, 0.3, hz) + (1.0 - k0) * airK.z * smoothstep(0.4, 0.9, hz));
+    vec3 e3 = (c - air) / (air + 0.05);
+    // (in baked art what is bright is a light, unless the draw says the art is matte (a negative haze): then only what
+    // its gain takes over 1 is. An additive sprite is light added to what is behind it: it has to be about full
+    // strength to count as a light, and a dark air only thins it)
+    float from = vFx.x < 0.0 ? 1.0 : 0.2 + 0.3 * vFx.y;
+    float light = smoothstep(0.25, 1.5, max(e3.r, max(e3.g, e3.b))) * smoothstep(from, from + 0.5, max(c.r, max(c.g, c.b)));
+    // (a light keeps the haze off over the first planes and gives way with distance: color.ts's airKeeps, as a share
+    // of airK.x)
+    float hk = hz * (1.0 - airK.x * (kq * 0.01) * light);
+    c = c * (1.0 - hk) + air * (hk * (1.0 - vFx.y * airK.y));
+  }
   float A = a * vCol.a * clipMask(vPx, vClip);
   fragColor = vec4(c * A, A * (1.0 - vFx.y));
 }`;
@@ -205,14 +241,18 @@ export class SpriteBatch extends InstBatch {
     super(SPRITE_STRIDE, capacity,
       [['iC', 2], ['iAx', 2], ['iAy', 2], ['iUV', 4], ['iCol', 4], ['iFx', 4], ['iRim', 4], ['iRimC', 4], ['iClip', 4], ['iLit', 4], ['iLitC', 4], ['iLitR', 4], ['iMit', 4], ['iMitC', 4], ['iMitR', 4]],
       SPRITE_VERT, SPRITE_FRAG,
-      { tex: { value: null }, srcMode: { value: 0 }, hazeTop: { value: new THREE.Vector3() }, hazeBot: { value: new THREE.Vector3() }, invH: { value: 1 / H }, invRes: { value: new THREE.Vector2(1 / W, 1 / H) } },
+      { tex: { value: null }, srcMode: { value: 0 }, hazeTop: { value: new THREE.Vector3() }, hazeBot: { value: new THREE.Vector3() }, invH: { value: 1 / H }, airK: { value: new THREE.Vector3() }, invRes: { value: new THREE.Vector2(1 / W, 1 / H) } },
       SPRITE_ROWS);
   }
   setTexture(tex: THREE.Texture, srcMode: number) { this.mat.uniforms.tex!.value = tex; this.mat.uniforms.srcMode!.value = srcMode; }
-  setHaze(top: [number, number, number], bot: [number, number, number], h: number) {
+  /** The air's colour at the frame's top and at its bottom (h: the frame's height); how much of the haze a light keeps
+   * off (0: lights fade with the rest), how dark the air is (0 sunlit: added light takes the air's colour too … 1
+   * dark: the air only thins it), and how far the farthest things' air leans to the bottom colour at any height. */
+  setHaze(top: [number, number, number], bot: [number, number, number], h: number, keeps = 0, night = 0, far = 0) {
     (this.mat.uniforms.hazeTop!.value as THREE.Vector3).set(top[0], top[1], top[2]);
     (this.mat.uniforms.hazeBot!.value as THREE.Vector3).set(bot[0], bot[1], bot[2]);
     this.mat.uniforms.invH!.value = 1 / h;
+    (this.mat.uniforms.airK!.value as THREE.Vector3).set(keeps, night, far);
   }
 }
 
@@ -309,10 +349,17 @@ void main() {
 }`;
 
 export class MarkBatch extends InstBatch {
-  constructor(capacity = 8192) {
+  /** `lands`: the marks of this batch are light that lands on what is drawn already: each multiplies what is behind it
+   * by (1 + its colour × its coverage), so a lit thing there gets brighter in its own colours and the light's, a dark
+   * one barely lifts and empty dark air stays empty (no veil); the target's alpha stays as it is. */
+  constructor(capacity = 8192, lands = false) {
     super(MARK_STRIDE, capacity,
       [['iC', 2], ['iH', 2], ['iR', 2], ['iShape', 4], ['iCol', 4], ['iCol2', 4], ['iRimC', 4], ['iClip', 4]],
       MARK_VERT, MARK_FRAG, { invRes: { value: new THREE.Vector2(1 / W, 1 / H) }, L: { value: new THREE.Vector2(0, -1) } });
+    if (lands) {
+      this.mat.blendSrc = THREE.DstColorFactor; this.mat.blendDst = THREE.OneFactor;
+      this.mat.blendSrcAlpha = THREE.ZeroFactor; this.mat.blendDstAlpha = THREE.OneFactor;
+    }
   }
   setLight(L: [number, number]) { (this.mat.uniforms.L!.value as THREE.Vector2).set(L[0], L[1]); }
 }
