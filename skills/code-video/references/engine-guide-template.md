@@ -501,6 +501,14 @@ override dispose() { this.clip.dispose(); }
   one shot are invisible to verify's cut checks, which look at the timeline's. Its command must be free and
   offline, since `make` runs it whenever the shot is stale and `check` runs it again. A project without
   `scripts/shot.ts`: run the code-video skill's init again (it adds the file and replaces nothing).
+- **A shot's draft and its final.** A recipe with `"draft": { "size": 0.5 }` (a slow renderer: Cycles) makes
+  the shot's draft by default, at that fraction of its size and with the program's cheaper settings
+  (`{tier}`), and the final with `make --final <shot>`; both have every frame. The preview and notes use the
+  draft; a final render and a poster refuse it, and stills, sheets and verify name it. `make --final` refuses
+  inputs whose draft nobody has seen (`--unreviewed`; with nothing published it makes the final), an input
+  changed during a make ends it, a final that was ended keeps its frames and scale (`status` gives the
+  command), and `frame <shot> --t <s> --final` renders one frame at full quality without publishing. `.audara-cache/shots/<shot>.progress.json` says how far a make is while it runs. Blender's shots:
+  the code-video skill's `assets/blender/` kit and `references/blender.md`.
 
 ## Toolbox
 

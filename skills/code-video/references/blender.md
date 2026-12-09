@@ -83,10 +83,44 @@ frame at 1600×600; Cycles about 2.5 s).
 - Frames from the Blender app, not the bpy module: on a Windows laptop with two GPUs the module's EEVEE ran
   on the integrated one.
 - Record the script, the Blender version and the command in `assets/SOURCES.md`, like any asset.
-- A shot whose whole picture is Blender's (opaque: no `film_transparent`) can instead be a shot made by
-  `scripts/shot.ts` (`references/contract.md`, "Images and footage"): its recipe runs
-  `blender -b --factory-startup --python-exit-code 1 -P render.py -- {out} {first} {last} {width} {height} {fps}`,
-  the script renders frames `{first}`..`{last}`, each named by its number in six digits (`{out}/000001.png`
-  for frame 1, `000120.png` for frame 120, in a run that starts there too), and `make`, the preview's reload,
-  `check` (whether the seed and the denoiser give the same pixels in every run) and a 4K make are the script's.
-  A transparent layer stays on the path above: a shot drops alpha.
+- A transparent layer stays on this path: a shot (below) drops alpha.
+
+## A shot of its own: the Blender kit
+
+A shot whose whole picture is Blender's (opaque) is a shot made by `scripts/shot.ts`
+(`references/contract.md`, "Images and footage"), through the kit in this skill's `assets/blender/`: copy
+`run.ts` and `audara_blender.py` into the project's `scripts/blender/`, and start the shot from its example
+(`assets/blender/README.md`: the commands, the recipe, the program, what each piece does). The recipe runs
+`bun ../../scripts/blender/run.ts shot.py`, so no machine's path to Blender enters it: the launcher finds
+Blender as above (`BLENDER_BIN` first), runs it headless with its files and log under `.audara-cache/blender/`,
+and the program renders the frames `shot.ts` asks for in one Blender process, from a scene built once and kept
+while what builds it stays the same. `make`, the preview's reload, `check`, a 4K make and the stops below are
+`shot.ts`'s.
+
+- **The shot's draft, then its final.** The recipe's `"draft": { "size": 0.5 }` gives the shot two tiers: a
+  plain `make` renders the shot's draft (half the size, a few samples, denoised), which the preview and the
+  director's notes use, and `make --final <shot>` the final. The draft is the same Cycles scene at a lower
+  resolution and sample count, so it shows the light, colour, glow from within, haze, depth of field and
+  motion blur the final will, with less detail and more noise (measured on a fur close-up: 34 dB from the
+  final at a third of the size and 4 samples; 38 dB at half and 16). EEVEE is no draft of a Cycles look: the
+  same shots came out at 16 to 19 dB, the light through fur gone and glass frosted, for only 2.4 times the speed.
+- **What it costs.** On an RTX laptop GPU (OptiX, 55 W): the kit's example, a simple scene, drafts 90 frames at
+  960×540 in 35 s and makes the final at 1920×1080 and 64 samples in 3.6 s a frame; strand fur took 6 s a frame at
+  1920×804 and 28 samples, and its draft a quarter of that, since about 0.5 to 0.9 s a frame (syncing and
+  denoising) stays whatever the settings. OptiX was about 7 times CUDA on fur; on the CPU a final takes many
+  times longer, and the make says it renders there.
+- **When to make the final:** once the director has approved the shot's draft (`make --final` refuses inputs
+  whose draft nobody has seen), before the final render, `verify` and the critic's review of it
+  (`references/critique.md`, Delivery), at the render's `--scale` for a bigger master (2 for a 1080p video in 4K, 3
+  for 720p). `frame <shot> --t <seconds> --final`, at that scale, renders one frame at full quality in seconds to
+  judge first; its time times the shot's frames estimates the final, more where the shot shows more. A final
+  takes minutes to hours: start it in the background, say when it will end (the make prints its pace every 30 s,
+  and `status` says how far it is), and keep working on the rest; a change to its inputs ends it within seconds, and a final that was ended renders
+  only its missing frames next time (`status` gives the command, its scale included).
+- **The colour:** the frames arrive finished, AgX into sRGB, so the shot's entry gets the post
+  `{ bloom: 0, shoulder: 0, halation: 0 }` (the engine's bloom and shoulder would act on them a second time);
+  grain and vignette stay the look's, and a crossfade ramps between the posts.
+- **`check`:** GPU Cycles differs from run to run by a level on a few percent of the pixels (the denoiser
+  spreads its rounding), so the recipe gives `check` a tolerance, and `check` still holds each frame to the shot
+  as published (by how far apart its pixels are on average over 16×16, where a glow 2% brighter shows and a
+  detail moved within those 16×16 too, and pixel by pixel); on the CPU the frames match exactly.

@@ -58,6 +58,10 @@
 //            difference means a scene there depends on what was drawn before it. A streamed shot made again
 //            while the pieces render (scripts/shot.ts) stops the run before the join: each browser opened it
 //            when its page loaded, so pieces could show two versions of it
+//            A shot's draft (scripts/shot.ts: a shot with two tiers, made at its draft) is never the final
+//            render: a video the final render's name would get, and a poster, refuse while the page opens one
+//            (bun scripts/shot.ts make --final <shot> first); a range, --only, --draft and --as-preview render
+//            it as it is, and stills, sheets and verify say which shots they show as drafts
 //   perf:    bun scripts/render.ts perf --from 0 --to 5 [--only ids] [--samples 1]   (ms per frame: what the preview pays,
 //            on the scenes' preview path, the engine's own share of it, and what an export pays on their
 //            full-quality path, with the readback; a video frame also pays the transfer to ffmpeg and the encode)
@@ -106,7 +110,7 @@
 // (playwright-core itself is loaded by launch(), when a browser is needed: link and preview need none, and
 // start in less than half the time without it)
 import type { Browser, Page } from 'playwright-core';
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync } from 'node:fs';
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const argv = process.argv.slice(2);
@@ -555,6 +559,10 @@ async function openPage(browser: Browser, server: Server, video: string, preview
   // (the viewport is set to the video's logical size once the page has said what it is)
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
   const logs: string[] = [];
+  // (the streamed shots this page opens: each reads footage/<shot>/manifest.json at the project root once, as its
+  // scenes start, and what it read names the version it plays, whatever a make publishes after)
+  const reads = shotReads(server.url);
+  page.on('response', (r) => { try { reads.seen(r.url(), () => r.text()); } catch {} });
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') logs.push(`[${m.type()}] ${m.text()}`); });
   page.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`));
   // (a console error names only the network error, net::ERR_NO_BUFFER_SPACE say: this names what failed to
@@ -602,6 +610,7 @@ async function openPage(browser: Browser, server: Server, video: string, preview
     if (!late || load === 3) break;
     console.log('loading the page again: the dev server bundled a dependency a scene imports as the page loaded (two copies of three.js otherwise)');
     logs.length = 0; // (the discarded load's)
+    reads.reset(); // (the shots it opened: the next load opens its own)
   }
   const err: string | undefined = await page.evaluate(() => (window as any).__audara.error);
   if (err) {
@@ -624,7 +633,38 @@ async function openPage(browser: Browser, server: Server, video: string, preview
   const ids = info.timeline.map((e) => e.id), unknown = ONLY.filter((id) => !ids.includes(id));
   if (unknown.length) fail(`--only ${unknown.join(',')}: no such entry in videos/${video}/timeline.ts. Its entries: ${ids.join(', ') || 'none'}`);
   await page.setViewportSize({ width: info.logicalWidth, height: info.logicalHeight });
-  return { page, logs, info };
+  await Promise.all(reads.reading);
+  return { page, logs, info, shots: reads.shots };
+}
+/**
+ * The shots a page's document opens (shotOfManifest), each with its manifest as that document read it: decoded as
+ * the engine decodes it (a byte-order mark dropped), or null when it can't be. `reset`, for a new load of the
+ * page: what the load before opened, or reads still under way for it, say nothing of what this one plays.
+ */
+function shotReads(server: string) {
+  const shots = new Map<string, Record<string, unknown> | null>(), reading: Promise<void>[] = [];
+  let load = 0;
+  return {
+    shots, reading,
+    seen(url: string, text: () => Promise<string>) {
+      const shot = shotOfManifest(url, server);
+      if (shot === null) return;
+      const at = load;
+      if (!shots.has(shot)) shots.set(shot, null);
+      reading.push(text().then((t) => {
+        const j: unknown = JSON.parse(t.replace(/^\uFEFF/, ''));
+        if (at === load && j && typeof j === 'object') shots.set(shot, j as Record<string, unknown>);
+      }).catch(() => {}));
+    },
+    reset() { load++; shots.clear(); reading.length = 0; },
+  };
+}
+/** A shot's manifest on disk, decoded as the engine decodes it (a byte-order mark dropped); undefined when it can't be read. */
+function manifestOnDisk(shot: string): Record<string, unknown> | undefined {
+  try {
+    const m: unknown = JSON.parse(readFileSync(path.join(PROJECT, 'footage', shot, 'manifest.json'), 'utf8').replace(/^\uFEFF/, ''));
+    return m && typeof m === 'object' ? m as Record<string, unknown> : undefined;
+  } catch { return undefined; }
 }
 const ONLY = (opt('only') ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 
@@ -1076,7 +1116,7 @@ async function videoInPieces(first: { browser: Browser; page: Page; logs: string
   // texture or soundtrack-timed data changes the fingerprint; --jobs itself may differ), the streamed shots'
   // manifests as they were before any page opened among it (a shot made again before the fingerprint was taken
   // would otherwise let pieces of two versions through)
-  const runOf = { video: name, fps, frames: [n0, n1], pieces, samples: SAMPLES, shutter: SHUTTER, x264: x264(), scale: SCALE, size: SIZE, only: ONLY, asPreview: AS_PREVIEW, timeline: info.timeline, inputs: inputsFingerprint(first.browser.version(), [out, `${out}.part`, dir]), shots: new Bun.CryptoHasher('sha1').update(SHOTS_AT_START).digest('hex') };
+  const runOf = { video: name, fps, frames: [n0, n1], pieces, samples: SAMPLES, shutter: SHUTTER, x264: x264(), scale: SCALE, size: SIZE, only: ONLY, asPreview: AS_PREVIEW, timeline: info.timeline, inputs: inputsFingerprint(first.browser.version(), [out, `${out}.part`, dir]), shots: new Bun.CryptoHasher('sha1').update(SHOTS_AT_START).digest('hex'), opened: new Bun.CryptoHasher('sha1').update(JSON.stringify(OPENED)).digest('hex') };
   const run = JSON.stringify(runOf, null, 1);
   let kept = 0;
   // (files a run.json doesn't vouch for, from an older render.ts or put there by hand, are never adopted)
@@ -1086,7 +1126,7 @@ async function videoInPieces(first: { browser: Browser; page: Page; logs: string
     let before: Record<string, unknown> = {};
     try { before = JSON.parse(readFileSync(runFile, 'utf8')); } catch {}
     const differs = Object.keys(runOf).filter((k) => JSON.stringify(before[k]) !== JSON.stringify((runOf as Record<string, unknown>)[k]));
-    const changed = [...new Set(differs.map((k) => (k === 'inputs' || k === 'shots' ? 'the files (a scene, its data, an asset, the footage, render.ts or the browser)' : k === 'frames' || k === 'pieces' ? 'the range' : k === 'x264' ? 'the encoder settings' : k === 'video' || k === 'timeline' ? `the ${k}` : `--${k === 'asPreview' ? 'as-preview' : k}`)))].join(', ');
+    const changed = [...new Set(differs.map((k) => (k === 'inputs' || k === 'shots' || k === 'opened' ? 'the files (a scene, its data, an asset, the footage, render.ts or the browser)' : k === 'frames' || k === 'pieces' ? 'the range' : k === 'x264' ? 'the encoder settings' : k === 'video' || k === 'timeline' ? `the ${k}` : `--${k === 'asPreview' ? 'as-preview' : k}`)))].join(', ');
     const has = pieces.filter((x) => existsSync(pieceFile(x))).length;
     // (hours of pieces aren't thrown away for a forgotten flag, nor kept for a render they don't belong to)
     if (!differs.length && !flag('resume') && has)
@@ -1119,6 +1159,10 @@ async function videoInPieces(first: { browser: Browser; page: Page; logs: string
       const f = await openPage(w.browser, server, name);
       Object.assign(w, { page: f.page, logs: f.logs, crashed: false });
       watch(w);
+      // (a shot made again, or its manifest written otherwise, since the first page opened: this page would render
+      // pieces of another version of it, or of the same at another offset; the same manifests are the same drafts)
+      const moved = otherVersions(f.shots);
+      if (moved) { console.log(`\na new page opened its shots otherwise than the first (${moved}): it renders nothing`); return false; }
       return !(await pageTrouble(w.page, w.logs));
     } catch { return false; }
   };
@@ -1126,7 +1170,9 @@ async function videoInPieces(first: { browser: Browser; page: Page; logs: string
   const workers: Worker[] = [{ ...first, crashed: false, renewed: 0 }, ...(await Promise.all(Array.from({ length: count - 1 }, async () => {
     const browser = await launch();
     extraBrowsers.push(browser);
-    const { page, logs } = await openPage(browser, server, name);
+    const { page, logs, shots } = await openPage(browser, server, name);
+    const moved = otherVersions(shots);
+    if (moved) fail(`a shot changed as the render's browsers opened (${moved}), so its pieces would show two versions of it; nothing was rendered. Run the render again`);
     const w: Worker = { browser, page, logs, crashed: false, renewed: 0 };
     // (the first page already loaded as cleanly: another one's trouble gets one fresh page before it counts)
     const trouble = await pageTrouble(page, logs);
@@ -1239,8 +1285,83 @@ function shotManifests() {
 }
 /** The shots' manifests when this run started, before any page opened (videoInPieces compares them before the join). */
 let SHOTS_AT_START = '';
+/** The shots a page opened, each with its manifest as the page read it (the one on disk when that read can't be had). */
+function openedManifests(shots: Map<string, Record<string, unknown> | null>) {
+  const out: Record<string, string> = {};
+  for (const [shot, read] of [...shots].sort(([a], [b]) => a.localeCompare(b))) {
+    out[shot] = JSON.stringify(read ?? manifestOnDisk(shot) ?? null);
+  }
+  return out;
+}
+/**
+ * The shots the first page opened and their manifests (openedManifests), which the draft refusal judged: every other
+ * page of the run opens the same, each manifest as it was (a version, an offset or anything else it says).
+ */
+let OPENED: Record<string, string> = {};
+/** How a page's shots differ from the first page's, said; '' when they don't. */
+function otherVersions(shots: Map<string, Record<string, unknown> | null>) {
+  const now = openedManifests(shots), dir = (m?: string) => { try { return String(JSON.parse(m!).dir ?? 'its manifest'); } catch { return 'no manifest'; } };
+  for (const shot of new Set([...Object.keys(OPENED), ...Object.keys(now)])) {
+    if (!(shot in now)) return `${shot}, opened on the first page, isn't there`;
+    if (!(shot in OPENED)) return `${shot} is opened there, not on the first page`;
+    if (now[shot] !== OPENED[shot]) return `${shot} plays ${dir(now[shot])} there, ${dir(OPENED[shot])} on the first page${dir(now[shot]) === dir(OPENED[shot]) ? ', its manifest written again between them' : ''}`;
+  }
+  return '';
+}
 /** Browsers a --jobs run opened besides the first, closed when the run ends however it ends. */
 const extraBrowsers: Browser[] = [];
+/**
+ * Of the shots a page opened, those whose version on screen is a shot's draft (scripts/shot.ts, a shot with two
+ * tiers), with the version each plays: the one the manifest the page read names (the one on disk when that read
+ * can't be had), a draft by the record in the version's own folder, made.json, which only shot.ts writes, so a
+ * project's own "tier" in a manifest says nothing here; without that record, by the manifest's "tier" when the
+ * inputs' identity and the 1x size are beside it ("source", a sha256, and "size1x", two whole numbers), which shot.ts writes with a
+ * version of a shot with two tiers (a recipe's own fields can hold a "tier" and a "source", never with those; and a
+ * recipe edited since says nothing of a version made before).
+ */
+function draftShots(opened: Map<string, Record<string, unknown> | null>) {
+  const out: { shot: string; dir: string; draft: boolean }[] = [];
+  for (const [shot, read] of [...opened].sort(([a], [b]) => a.localeCompare(b))) {
+    try {
+      const m = read ?? manifestOnDisk(shot);
+      if (m?.made !== 'scripts/shot.ts' || typeof m.dir !== 'string' || !/^g\d+-[0-9a-f]{8}$/.test(m.dir)) continue;
+      let record: Record<string, unknown> | null = null;
+      try { record = JSON.parse(readFileSync(path.join(PROJECT, 'footage', shot, m.dir, 'made.json'), 'utf8')); } catch {}
+      out.push({ shot, dir: m.dir, draft: record ? record.tier === 'draft' : m.tier === 'draft' && /^[0-9a-f]{64}$/.test(String(m.source)) && Array.isArray(m.size1x) && m.size1x.length === 2 && m.size1x.every((x: unknown) => Number.isInteger(x) && (x as number) > 0) });
+    } catch { /* (footage this script didn't make, or no manifest: nothing to say) */ }
+  }
+  return out;
+}
+/** The command that makes these shots' finals for a render at `scale`: a scaled render, a 4K master say, wants them at its scale. */
+function finalCommand(drafts: string[], scale: number) {
+  return `bun scripts/shot.ts make --final${Number.isInteger(scale) && scale > 1 ? ` --scale ${scale}` : ''} ${drafts.join(' ')}`;
+}
+/**
+ * The shot whose manifest a response is: footage/<shot>/manifest.json at the root of the server the page renders
+ * from, the one folder scripts/shot.ts publishes to. A clip a scene streams from another URL (another folder named
+ * footage, another server) is none of its shots, whatever its folder is called.
+ */
+function shotOfManifest(url: string, served: string): string | null {
+  try {
+    const u = new URL(url), root = new URL(`${served.replace(/\/+$/, '')}/`);
+    if (u.origin !== root.origin || !u.pathname.startsWith(root.pathname)) return null;
+    const m = /^footage\/([^/]+)\/manifest\.json$/.exec(u.pathname.slice(root.pathname.length));
+    return m ? decodeURIComponent(m[1]!) : null;
+  } catch { return null; }
+}
+/**
+ * This run's lease, .audara-cache/leases/<pid>.json: the shot versions its page opened, which scripts/shot.ts
+ * keeps while this process runs, so a make (or two) meanwhile can't remove a version a page is reading.
+ */
+const LEASE = path.join(PROJECT, '.audara-cache', 'leases', `${process.pid}.json`);
+function lease(opened: { shot: string; dir: string }[]) {
+  if (!opened.length) return;
+  try {
+    mkdirSync(path.dirname(LEASE), { recursive: true });
+    writeFileSync(`${LEASE}.tmp`, JSON.stringify({ pid: process.pid, at: new Date().toISOString(), shots: Object.fromEntries(opened.map((o) => [o.shot, o.dir])) }) + '\n');
+    renameSync(`${LEASE}.tmp`, LEASE);
+  } catch { /* (a lease protects a render from a make meanwhile; without one it runs as before) */ }
+}
 
 /** What a video run will write, said before the minutes or hours it takes: a size or length nobody wanted is stopped now, not found at the end. */
 function announce(info: Info, out: string, from: number, to: number, fps: number, total: number, segs: Info['audio'], how = '') {
@@ -1723,8 +1844,18 @@ async function main() {
   try {
     browser = await launch();
     // (perf opens the preview path's page itself: this one draws the full-quality path)
-    const { page, logs, info } = await openPage(browser, server, name!, AS_PREVIEW && mode !== 'perf');
+    const { page, logs, info, shots } = await openPage(browser, server, name!, AS_PREVIEW && mode !== 'perf');
     if (mode !== 'verify' && info.errors.length) fail('SCENE ERRORS:\n' + info.errors.join('\n'));
+    // (the shot versions the page opened: kept from a make meanwhile; a shot's draft among them is said, and is
+    // never the final render)
+    const opened = draftShots(shots), drafts = opened.filter((o) => o.draft).map((o) => o.shot);
+    lease(opened);
+    OPENED = openedManifests(shots);
+    const toFinal = finalCommand(drafts, SCALE);
+    const notFinal = (what: string) => `${drafts.join(', ')} ${drafts.length > 1 ? 'are shots' : 'is a shot'} made at ${drafts.length > 1 ? 'their' : 'its'} draft (lower resolution and samples than the final), so ${what} isn't made from ${drafts.length > 1 ? 'them' : 'it'}: make the final first (${toFinal}), then run this again. A range, --only, --draft or --as-preview renders a draft as it is, named for what it is`;
+    if (drafts.length && (mode === 'stills' || mode === 'sheet' || mode === 'verify'))
+      console.log(`${drafts.join(', ')}: ${drafts.length > 1 ? 'shots' : 'a shot'} at ${drafts.length > 1 ? 'their' : 'its'} draft here (lower resolution and samples than the final: ${toFinal})`);
+    if (drafts.length && mode === 'poster' && !AS_PREVIEW) fail(notFinal('a poster, the frame at full quality,'));
     const fps = info.fps, D = info.duration;
     // the export's last frame (video() renders frames 0 .. round(D * fps) - 1)
     const lastFrame = Math.max(0, Math.round(D * fps) - 1);
@@ -1830,13 +1961,15 @@ async function main() {
     } else if (mode === 'video') {
       const from = num('from', '0'), to = Math.min(num('to', String(D)), D);
       if (!(to > from)) fail(`--from ${from} --to ${to}: nothing to render`);
+      // only the whole video, every entry, on the full-quality path takes the final render's name: anything
+      // less is named for what it is, so a quick clip can't replace the delivery
+      const whole = from <= 1e-9 && to >= D - 1e-9;
+      // (and the final render is never made from a shot's draft, whatever --out names)
+      if (drafts.length && whole && !ONLY.length && !DRAFT && !AS_PREVIEW) fail(notFinal('the final render'));
       // (the frames video() renders, at the times the page's stream() computes: n * dt from round(from * fps)
       // up to round(to * fps), that one left out)
       const dt = 1 / fps;
       await settleSampling(page, Math.round(from * fps) * dt, (Math.round(to * fps) - 1) * dt, dt);
-      // only the whole video, every entry, on the full-quality path takes the final render's name: anything
-      // less is named for what it is, so a quick clip can't replace the delivery
-      const whole = from <= 1e-9 && to >= D - 1e-9;
       const parts = [name!, ...(whole ? [] : [`${+from.toFixed(3)}-${+to.toFixed(3)}`]), ...(ONLY.length ? [`only-${ONLY.join('+')}`] : []), ...(DRAFT ? ['draft'] : []), ...(AS_PREVIEW ? ['preview'] : [])];
       const out = path.resolve(opt('out', path.join(OUT, `${parts.join('-')}.mp4`))!);
       if (JOBS) await videoInPieces({ browser, page, logs }, server, name!, info, from, to, fps, out, JOBS);
@@ -1853,6 +1986,7 @@ async function main() {
     await Promise.all(extraBrowsers.map((b) => b.close().catch(() => {})));
     await browser?.close();
     server.stop();
+    try { rmSync(LEASE, { force: true }); } catch {}
   }
   if (!ok) process.exitCode = 1;
 }

@@ -2491,3 +2491,121 @@ atrium rig is a pale grey against its plum light, and the night city is dimmer t
 the taste gate (SKILL.md and its references are as they were; the kit's README changed with the kit, whose
 pictures were judged blind instead) and the task evals; the live preview's frame time (the five-second scene
 renders about 8% slower than on 0.20.0).
+
+## A shot's draft and its final, and a Blender kit (0.22.0, 2026-12-08)
+
+The director saw [keep-warm](https://github.com/awesomeguy2323/keep-warm), a public 20-second short whose models,
+fur, rig, animation, light and score were all made by code, Claude driving Blender's Cycles from Python, and
+asked to keep making and editing videos as today, with the fast browser preview, plus an optional high-quality
+Blender render when a video calls for it, without changing anything for videos that don't.
+
+**What the study found** (measured on a Windows laptop with an RTX 5070 at 55 W and Blender 5.2.2 unless said).
+keep-warm had no interactive loop: every image was Cycles, each edit rebuilt a shot's scene (58 s for one) and
+rendered it again, 2 h 37 min for 480 frames on its author's fanless machine, about 6 s a frame at 1920×804 and
+28 samples here. A low-resolution Cycles render of the same scene was a faithful preview of all but fine detail:
+its own preview (a third of the size, 4 samples, denoised) cost 0.9 s a frame at 34 dB from the final, half the
+size at 16 samples 1.5 s at 38 dB, and about 0.5 to 0.9 s a frame stayed whatever the settings (syncing the
+scene, the hair's ray-tracing structure, denoising). EEVEE was no preview of that look: 16 to 19 dB, the light
+through the down gone and glass frosted, for 2.4 times the speed. What carried the realism, switched off one at a
+time: strand fur (36 to 87% of a frame's time), a very shallow focus, one warm light in a blue night with light
+linking, a hidden light whose shadow linking let it through the skin but not the down (+32%), haze and a point
+light's glow computed in the shaders on camera rays only (+2%, where sampled volumes cost +34% and looked worse),
+and motion blur. `shot.ts` already ran a headless Blender program; it had no tier, made a proxy only after the
+full render, matched only the current version and kept two, couldn't resume, looked at inputs only at the end,
+compared exact hashes (GPU Cycles with its denoiser differed by a level on about 0.03% of pixels there), and wrote
+no progress.
+
+**What changed.** A recipe opts in with `"draft": { "size": 0.5 }`: a plain `make` renders the shot's draft and
+`make --final` the final, the same frames at the same rate (`shot.ts`'s header, contract.md's "Images and
+footage"). `make --final` refuses inputs whose draft wasn't on screen; a kept version of the same inputs is
+published again; prune keeps the newest final and what a running render opened; a final that was ended keeps the
+frames its make saw whole and its scale; in such a recipe inputs are looked at every 10 s, a change ending the
+program's process tree, and a make for new inputs takes over (a recipe without tiers keeps its one look at the
+end); a progress file sits beside the lock; `frame` renders one PNG; a recipe's `"check"` gives a tolerance,
+each frame still held to the shot as published. `render.ts` refuses a final render
+and a poster while the manifest its page read names a shot's draft, and names drafts in stills, sheets and
+verify. The kit, `assets/blender/` (its README), is copied on demand: a bun launcher and a Python module for the
+program (an error in a cue ends the run), and a 3-second example. blender.md, contract.md, critique.md's Delivery (step 0:
+the finals before verify, the review and the render), the engine guide, the template's README and init's
+AGENTS.md section say it where they already speak of shots; design.md has the choices and what was turned down.
+A recipe without `"draft"` keys, records and publishes as before.
+
+**Evidence.** The script tests (for tiers, for init's AGENTS.md and for render.ts's reading of drafts) run
+without Blender. End to end with Blender 5.2.2 on the kit's example: the draft, 90 frames at 960×540
+and 8 samples, in 35 s (44 s the first time, compiling the GPU's kernels); one frame in 2.3 s at the draft and
+5.3 s at the final; the final, 90 frames at 1920×1080 and 64 samples, in 327 s; a final render and a poster
+refused while the shot was a draft, the render and its QC clean once it was final. After a cue changed,
+`--final` refused, and the draft took 35 s without building the scene again; a final ended at 30 frames was
+finished by the next make rendering 61; a cue changed during a final ended it a second later, nothing published
+and no Blender left. One frame rendered alone twice differed by a level on 4.1% of its pixels (so did a frame
+alone against one inside a run), so the example's tolerance is 2 levels on 8%. A project made by 0.21.0 with a
+Blender shot without tiers, its scripts replaced by these: the shot still current, the same manifest, the final
+render byte for byte the same, and init writing the same AGENTS.md; under 0.21.0's `shot.ts`, a recipe with a
+draft stopped at once, naming the update. On Blender 4.2.23, the oldest the launcher takes, the example failed
+before its first frame until the module switched on the node trees 4.x doesn't make for a new material, then
+rendered (its first frame after 7 minutes of compiling kernels for a newer GPU), the look a little apart from
+5.2's. With a cue left out of `inputs` and changed by 4%, the tolerant `check` failed on the frame it changed;
+with the cue restored, 30 frames passed, within 2 levels of the shot as published.
+
+**A final's frames kept by what was seen, not by their times.** The review of this release found a final
+that could publish what its inputs never asked for: a cue saved and put back between two looks published the
+frames drawn meanwhile; frames a program copied with their source's times passed for older ones; events
+written under a rejected cue reached the next final; a camera written for the frames a run was asked for was
+cut short by a resume. A make now keeps a frame, with the files named by its number, only if a look that found
+the inputs as the key's listed it and the next look found it unchanged, noted beside the run so a make ended at
+any moment leaves only that (`shot.ts`, design.md's "Work kept"); an input written back to its bytes ends the
+run alone and the rest is drawn again; a file named for no frame is the whole shot's (contract.md), and a final
+made in more than one run says which it took from its last run; the kit's `blender.json` moved beside its log.
+Each of those four cases is now a test: the first three published wrong pixels or files before and match a clean
+render of every frame after, pixels and the files named by a frame's number alike; the fourth, a camera named for
+no frame, is the last run's, as the make now says. A rule per file instead of per frame kept a frame without its
+camera. The same review gave a
+final the scale chosen last for its inputs (an older 1x partial had replaced a newer 2x final; a final put back
+on screen counts from then), made the next
+final and `clean` remove the frames of an ended final of another length, rate, size or quality, stopped a
+resume while the program a dead make left won't end, judged a takeover by the inputs' names, sizes and times
+(a removed input defeated it), held the review guard to the manifest when the version's record is gone (with the
+1× size, `"size1x"`: twice the size at half the fraction kept a draft's pixels and passed), and wrote the 4K
+master as the render's `--scale` (3 for a 720p video), in the refusal's command too. It publishes a version
+only after a run of its program ends well (a program that failed after its frames were seen whole was published
+by the next make without running), with that run's files for the whole shot (one a resumed run removed was
+published); makes again only the frames that don't read alone (one frame cut short removed every kept frame);
+keeps the scale chosen for each set of inputs (a draft of an edit undone had forgotten it); has `--force` read
+the tier from the manifest when the record is gone (it made a draft); judges a manifest without a record by its
+recipe in render.ts (a recipe without a draft whose own fields held a `"tier"` and a sha256 `"source"`
+blocked its delivery); and has every page of a `--jobs` render play the versions the first one opened (an edit
+undone left the manifest's bytes as before while a page played a draft). `check` compares pixel by pixel too,
+and by how far apart the pixels are on average over 16×16 (an average of the pixels missed thin bars moved
+within their cells, and faint ones passed the per-pixel edge too): the kit's final at 1080p came within 1.5 of
+its shot, a glow 2% brighter 3 to 3.5 and 4% brighter 4 and more, against the bound of 3. Left out of it: rendering
+a final whole when its program writes a file named for no frame (an hour of
+Blender lost to each harmless save), a copy of the inputs for each run, and hashing the inputs at every look.
+The review also found a make without tiers that published an input put back with other bytes of the same size and
+time (status's reuse of a hash by size and time had reached the make: it is status's alone again); a recipe
+edited after a draft that flipped the delivery guard (a manifest without a record is now judged by what shot.ts
+wrote with it, `"size1x"` beside a sha256 `"source"`, never by the recipe); `--jobs` pages that joined
+pieces of another version or another offset of a shot without a word (every page now opens the same shots, each
+manifest as the first page read it); a run whose program rejected a frame and exited with an error, published
+by a retry of the last frame (such a run now keeps nothing); a `camera.json` an ended run left unfinished
+replacing a whole one (the files for the whole shot come only from a run that ended well); a frame's own file a
+retry no longer wrote, published beside it; a JPEG cut short that ffprobe read at its size with an error (its
+errors now send each frame to be read alone); one failed read of the sequence deleting every good frame (it is
+read again, then the frames are kept); the scale of a final lost when its version was pruned (a final rendered
+now notes it too); and a 2-pixel strip at a frame's edge failing `check` within its tolerance (every cell is a
+whole 16×16 now). A further pass found a manifest saved with a byte-order mark hiding a draft from the render
+(it is read as the engine reads it now, as is a "size1x" of strings no longer taken for shot.ts's); a page load
+discarded for a dependency bundled meanwhile counting the shots it opened; a program's own error, ended while a
+look decided to restart it, taken for the make's doing (its frames were published by the retry); an input
+changed with its size and time kept refused at publishing but its frames kept for the next make (they go now);
+output shot.ts refused, a link to a folder, kept for a retry that left it out; every JPEG of a final cut short
+taken as the format's diagnostic; and a frame's file renamed at the end leaving the run with nothing to move.
+Each is now a test that failed before the change. Treating every check of a run's output as refused output went
+too far: one ffprobe read error on a finished final threw all its frames away, so a run's frames that don't read
+are read once more, and failing again are kept for the next make's check, as before.
+
+**Left out:** browser versions of the study's techniques (a light's glow in the realism kit's haze, AgX in the
+engine, shaded fur ribbons with a faked inner glow), a GLB stand-in that previews a Blender shot live, and a
+temporal filter for the denoiser's flicker (its flicker at final samples on fur is to be measured first).
+blender.md's list of when Blender earns its place is unchanged. **Not run:** the taste gate (no skill's text
+leans another way: the facts went where sessions already look) and the task evals; a draft and its final on
+macOS or Linux.

@@ -819,6 +819,135 @@ a program's frames come into the template as a streamed shot, and everything aro
   footage, and init's AGENTS.md gains a line only in a project with a recipe. A project without shots
   renders the same pixels.
 
+### A shot's draft and its final: a slow renderer behind a fast loop
+
+The browser stays the editor, and Blender an opt-in way to make one shot. A path-traced shot costs seconds a
+frame (a fur close-up, 6 s at 1920×804 on a laptop GPU; a 20-second short, 2 h 37 min on its author's machine),
+so the director's notes can't wait on a final per edit (history.md, 0.22.0).
+
+- **Two tiers, opt-in per recipe.** `"draft": { "size": 0.5 }` makes a plain `make` render the shot's draft (that
+  fraction of the size, the program's cheaper settings) and `make --final` the final. A recipe without it keys,
+  records and publishes exactly as before: no protocol number moved, so no shot went stale.
+- **The draft is the same renderer, smaller and noisier.** Low-resolution Cycles kept the light, colour, glow
+  from within, haze, depth of field and motion blur (34 dB from the final at a third of the size and 4 samples;
+  38 dB at half and 16). EEVEE, 2.4 times faster there, came out at 16 to 19 dB, the light through fur gone and
+  glass frosted: a cheaper path changes cost, never content.
+- **Every frame, at the shot's rate.** Both tiers have the same fps and frame count, so the draft shows every
+  moment and every `?t=` link the final will, and the engine picks frames as it always did. A draft no bigger
+  than a proxy has none (`"proxy": false`).
+- **A final only of what was seen.** `make --final` refuses inputs whose draft wasn't the version on screen
+  (`--unreviewed` past it; with nothing published there is nothing to show first, and it makes the final): a
+  final costs minutes to hours; with the version's record gone, its manifest's `"source"`, rate, length and
+  sizes stand in (its pixels, and `"size1x"`, the 1× size, which a draft's pixels don't say), one without
+  `"source"` asks for the draft first, and `--force` makes the tier it names. A final render and a poster
+  refuse a shot's draft, only those and only for
+  shots the page opened, judged by the manifest the page read, as the engine reads it (a byte-order mark
+  dropped; a final published while it opened, or a load of the page discarded for a dependency bundled meanwhile,
+  changes nothing) and the version's own record, so a project's own `"tier"` field beside a record means nothing;
+  without a record, by what shot.ts wrote with that version, its `"tier"` beside a sha256 `"source"` and
+  `"size1x"`, two whole numbers, never by the recipe, which may have been edited since (a recipe's own fields
+  holding a `"tier"` and a sha256 `"source"` are no draft). Every page of a `--jobs` render opens the shots the first one opened,
+  each manifest as that page read it (one that opened another version, an edit undone and a kept version put
+  back say, another offset, or a shot more or less, renders nothing), and the refusal's command carries the
+  render's `--scale`;
+  ranges, `--only`, `--draft`, stills, sheets and verify work on a draft and name it.
+- **Work kept, and stopped early, only where a recipe opts in.** A make looks up every kept version by key, so
+  an edit undone publishes again without rendering; prune keeps the newest final and the versions a running
+  render opened (its lease in `.audara-cache/leases/`). A final that was ended keeps the frames its make saw
+  whole and its scale (status prints the command that resumes it, `--scale` included; a plain `make --final`
+  takes the scale chosen last for those inputs: a final of them rendered or put back on screen, a make of one
+  begun, or a `--scale` that found it made, whichever came last, kept for each set of inputs apart from the
+  versions, so a draft of others in between, or the version pruned, changes nothing),
+  and the next make of it renders only those missing; the frames kept from finals of other inputs, or another
+  length, rate, size or quality, go only when another final is rendered or with `clean`, so a draft or a
+  refused make loses none. In a recipe with two tiers inputs are looked at every 10 s while the program runs: a
+  change ends its process tree (and the program itself, should the tree refuse), and a make started after the
+  change takes over from the old one, judged by the files' names, sizes and times against those the running
+  make last found, so a busy make costs no hashing. A frame is kept only if the make saw it whole while the
+  inputs were as the key's: a look lists the run's folder before it reads the inputs' stamps, so a frame (with
+  the files named by its number) listed by a look that found them as they were, and unchanged at the next, was
+  written from them. That is written beside the run, so a make ended at any moment leaves only that, and a
+  frame moves out of its run with all its files or not at all (it is drawn again), and a frame drawn again
+  replaces all of its files, one the new run didn't write going; a frame cut short and kept all the same fails
+  the whole shot's check (an error ffprobe reports counts: a JPEG cut short reads at its size with one), and each
+  frame that doesn't read alone goes with its files and is drawn again, the rest kept; when each reads alone and
+  the sequence doesn't, it is read once more, then the make stops with the frames kept, saying how to render
+  them all again (an hour of final lost to a failed read is worse than a make to run again). An input written
+  back to its bytes, or saved unchanged, ends the run alone, and what it drew since the look before is drawn
+  again in the same make (three runs in a row that keep nothing end it: a program writing to its own inputs). A
+  file named for no frame is the whole shot's: a run asked for some of the frames writes it for all of them,
+  and may leave it unfinished until it ends, so it is taken only from a run that ended well, and a final made in
+  more than one run says which it published from its last such run. A version is published only after a run of
+  its program ends well, and those files are that run's: a make ended once every frame was whole leaves its
+  frames kept, and the next make runs the program again, for its last frame at least, before it publishes; a file
+  an earlier run wrote and the last one removed isn't published; at the look once a run ended well, what it keeps
+  is what the program left (a frame's file written under a passing name and renamed at the end goes in under its
+  name). A run whose program ends with an error by itself, or whose output shot.ts refuses (a link to a folder,
+  say), keeps none of its frames and ends the make: a program can write a frame and then reject it, and only a
+  run the make ended (a change of the inputs) or a make ended from outside keeps what its looks saw. Frames
+  ffprobe can't read are not refused output: they are read once more, and failing again the make ends with what
+  its looks saw kept, since the next make's check of the whole shot draws again any frame that doesn't read (an
+  I/O error of a moment shouldn't cost a final its hours). A final
+  whose inputs changed with their sizes and times as the looks found them, so that only the bytes read when it
+  is published show it, is refused, and the frames that make drew go with it: which of them show the change
+  can't be told (those of earlier makes, drawn before it began, stay).
+  A recipe without tiers keeps
+  its one look when the program is done and its output, so an edit undone while it ran publishes as it always
+  did. A program left running by a make that died is ended only while it is the process that make started (its
+  start time), never one the system gave its number since, and the make waits up to 15 s for it to go before it
+  reads the kept frames; one that won't end stops the make, naming it, the frames as they were.
+- **What other programs read stays put.** `.audara-cache/shots/<shot>.progress.json` (`shot`, `tier`, `phase`,
+  `done`, `total`, `startedAt`, `updatedAt`, `pid`, `token`, `source`, and in a tiered make `stamps`, a digest
+  of the inputs' names, sizes and times as it last found them; `updatedAt` within about 5 s in every
+  phase) is live while its token is the lock's (`<shot>.lock`: `pid`, `token`, `at`) and that process runs.
+- **`check` within a tolerance,** given by the recipe and kept out of the key: GPU Cycles differs between runs
+  by a level on up to a few percent of the pixels, the denoiser spreading its rounding; a moved detail still
+  fails. Each frame rendered again is also held to the shot as published, kept as JPEG only: put through the
+  same JPEG, how far its pixels are from the shot's on average over 16×16 pixels (each cell whole: a side that
+  isn't a multiple of 16 ends in a cell shifted inward, as a strip of a few pixels, alone, stood for the JPEG's
+  rounding and failed a shot within its tolerance) came to 1.5 at most on the
+  draft and the final at 1080p, where a glow 2% brighter came to 3 to 3.5 and one 4% brighter to 4 and more, so
+  the bound is the tolerance's plus one. Pixels apart either way add up there, so a detail moved within a cell
+  shows: thin bars moved by half their period passed an average of the pixels themselves (over 8×8 the same
+  frame had come to 3, the bound), and faint ones, 15 levels over what they cover, the edge below too. Each pixel
+  is also held to the tolerance plus 8 × the recipe's `quality`, what the JPEG moves a pixel by, on at most
+  0.01% of them. `frame` renders one frame at full quality, at the final's scale, without
+  publishing.
+- **The kit, `assets/blender/`, copied on demand.** A bun launcher, so no machine's path to Blender enters a
+  recipe or a key; one Blender process for every frame of a run, with persistent data; the scene built once
+  and kept by the bytes of what builds it, so a cue (kept in the program's per-frame code) renders again
+  without building again; an error in that code ends the run (Blender would render on with the last values);
+  frames finished in AgX and sRGB, with the entry's post off; the engine's shutter in seconds. The realism
+  pieces are a study's that cost little: linking (rims, catchlights, light from within), focus on a target,
+  haze and a light's glow on camera rays only, monotone keys.
+- **Turned down:** EEVEE as the draft (above); rendering a browser video in Blender (a GLSL scene has no Cycles
+  equivalent); a GUI driven through an MCP server (blender.md's reasons stand, and their headless tools stop at
+  120 s); a render.ts flag that makes finals (make stays explicit and visible); a draft at another frame rate (a
+  note at a time would land on another frame); adaptive sampling (each run stops at another count, and check
+  renders frames again); emission-sampling and bounce shortcuts by default (one did nothing on the machine that
+  measured it); trusting a frame by its file's time (a copy that keeps its source's time passed for an old
+  one); carrying on when a look finds the inputs back at the key's bytes (the frames drawn meanwhile showed the
+  edit); a copy of the inputs for each run (long clips, paths from the project root, a build kept by the
+  inputs' hash); hashing the inputs at every look, or watching them (an edit undone between two hashes still
+  slips by, and a clip costs gigabytes); rendering a final whole when its program writes a file named for no
+  frame (an hour of Blender lost to each harmless save); looking at a recipe without tiers while it runs (an
+  edit undone meanwhile would no longer
+  publish, which it always did); a mark of its own in each manifest for render.ts to know a shot's draft by
+  (`"size1x"` beside a sha256 `"source"` is shot.ts's already, and a recipe's own fields could hold a mark just the
+  same), or asking the recipe (edited since the version was made, it flipped the guard); a make reusing an input's
+  hash while its size and time stay (one put back with other bytes of the same size and time was published: only
+  `status` reuses them); keeping the frames of a run whose program ended with an error (a program can write a frame
+  and then reject it; a crash late in a long final costs that run's frames, a make ended from outside keeps them);
+  removing every kept frame when the whole shot's check
+  fails (one frame cut short cost a slow final the hours of the others); keeping every ended final until a clean (a
+  4K final's frames run to
+  gigabytes); a stop signal programs would have to honour (ending the tree, then the program, covers the kit).
+  Left for later: browser versions of the study's techniques, a GLB stand-in that previews a
+  Blender shot live, a temporal filter for the denoiser's flicker.
+- **What a session reads gained facts, no lean.** SKILL.md and blender.md's list of when Blender earns its place
+  are as they were; the facts went to blender.md, contract.md, critique.md's Delivery (step 0) and the kit, and
+  init's AGENTS.md speaks of drafts only in a project whose `shot.ts` makes them and whose recipe has one.
+
 ### The preview's frames: one a refresh
 
 The render steps `t = n/fps` exactly, and the preview plays the same frames: at each display refresh the player
