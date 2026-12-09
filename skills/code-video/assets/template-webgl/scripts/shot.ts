@@ -157,7 +157,7 @@ const RESERVED = new Set(['manifest.json', 'made.json', 'contact.jpg', 'full', '
 const NEVER = /(^|\/)(node_modules|__pycache__|\.git|\.venv|\.audara-cache|\.cache|\.[a-z]+_cache|\.ipynb_checkpoints|out|footage)(\/|$)|(^|\/)(\.DS_Store|\._[^/]*|Thumbs\.db|desktop\.ini|\.[^/]*\.sw[a-p]|\.#[^/]*)$|\.pyc$/;
 
 class Fail extends Error {}
-/** A run whose program ended with an error on its own: what it wrote may be what it rejected. */
+/** A run whose program ended with an error on its own, or whose output this script refused: what it wrote may be what it rejected. */
 class RunFailed extends Fail {}
 const fail = (msg: string): never => { throw new Fail(msg); };
 const rel = (p: string) => path.relative(PROJECT, p).split(path.sep).join('/');
@@ -569,13 +569,14 @@ async function runProgram(cmd: string[], o: { cwd: string; env: Record<string, s
     await Promise.race([exited, Bun.sleep(1000)]);
     if (!done) stopped = await o.tick(p.pid);
   }
-  if (stopped && !done) {
-    killTree(p.pid);
-    // (and the program itself, should its tree refuse: the Blender kit's launcher ends Blender when it goes)
-    try { p.kill(9); } catch {}
-    await Promise.race([exited, Bun.sleep(15_000)]);
-    if (!done) { log(`  its program (process ${p.pid}) didn't end when asked: end it by hand (nothing it writes now is kept)`); return { code: -1, stopped }; }
-  }
+  // (a program that ended by itself while a look decided to end it wasn't ended by the make: its own end counts,
+  // an error among them)
+  if (!stopped || done) return { code: await exited, stopped: null };
+  killTree(p.pid);
+  // (and the program itself, should its tree refuse: the Blender kit's launcher ends Blender when it goes)
+  try { p.kill(9); } catch {}
+  await Promise.race([exited, Bun.sleep(15_000)]);
+  if (!done) { log(`  its program (process ${p.pid}) didn't end when asked: end it by hand (nothing it writes now is kept)`); return { code: -1, stopped }; }
   return { code: await exited, stopped };
 }
 /** Ends a process and every process it started (Windows: taskkill /T; elsewhere its descendants by ps, deepest first). */
@@ -896,12 +897,17 @@ async function render(r: Recipe, job: Job, first: number, last: number, out: str
   const res = await runProgram(cmd, { cwd: r.cwd, env: env as Record<string, string>, tick });
   if (res.stopped) fail(res.stopped);
   if (res.code !== 0) throw new RunFailed(`${r.shot}: the program exited with code ${res.code} (its output is above); the shot is as it was`);
-  const { ext, other } = framesWritten(out, first, last);
-  const rows = await probeFrames(out, ext, first, last - first + 1, r.fps);
-  const wrong = rows.findIndex((x) => x.w !== w || x.h !== h);
-  if (wrong >= 0) fail(`${r.shot}: frame ${String(first + wrong).padStart(6, '0')}.${ext} is ${rows[wrong]!.w}x${rows[wrong]!.h}, not the ${w}x${h} asked for ({width}x{height}: ${job.tier === 'draft' ? 'the draft\'s fraction of the recipe\'s size' : 'the recipe\'s size times the scale'})`);
-  const alpha = rows.some((x) => /rgba|bgra|argb|abgr|gbrap|yuva|^ya/.test(x.fmt));
-  return { ext, other, alpha, seconds: (Date.now() - t0) / 1000 };
+  try {
+    const { ext, other } = framesWritten(out, first, last);
+    const rows = await probeFrames(out, ext, first, last - first + 1, r.fps);
+    const wrong = rows.findIndex((x) => x.w !== w || x.h !== h);
+    if (wrong >= 0) fail(`${r.shot}: frame ${String(first + wrong).padStart(6, '0')}.${ext} is ${rows[wrong]!.w}x${rows[wrong]!.h}, not the ${w}x${h} asked for ({width}x{height}: ${job.tier === 'draft' ? 'the draft\'s fraction of the recipe\'s size' : 'the recipe\'s size times the scale'})`);
+    const alpha = rows.some((x) => /rgba|bgra|argb|abgr|gbrap|yuva|^ya/.test(x.fmt));
+    return { ext, other, alpha, seconds: (Date.now() - t0) / 1000 };
+  } catch (e) {
+    // (output refused is the run's own failure: none of it is kept, whatever the looks saw)
+    throw e instanceof Fail && !(e instanceof RunFailed) ? new RunFailed(e.message) : e;
+  }
 }
 
 /** Engine support for a shot's versions (manifest "dir"): this project's src/engine/footage.ts. */
@@ -1213,24 +1219,23 @@ function gather(store: string, frames: number) {
 }
 /**
  * The frames of a folder that don't read on their own: each image probed alone, a frame bad when it is missing, reads
- * other than one picture or at another size than asked, or when ffprobe reports an error about it and not about
- * every frame (one about all of them is the format's). A probe that can't start stops the make.
+ * other than one picture or at another size than asked, or when ffprobe reports an error about it (a JPEG cut short
+ * reads at its size with one). A probe that can't start stops the make.
  */
 async function badFrames(dir: string, frames: number, pixels: [number, number]) {
   let ext = '';
   for (const g of readdirSync(dir)) { const m = FRAME.exec(g); if (m) { ext = m[2]!; break; } }
   if (!ext) return [];
-  const bad: number[] = [], noisy: number[] = [], all = Array.from({ length: frames }, (_, i) => i + 1);
+  const bad: number[] = [], all = Array.from({ length: frames }, (_, i) => i + 1);
   // (eight at a time: a long final's frames, read one by one, would take minutes)
   for (let i = 0; i < all.length; i += 8) await Promise.all(all.slice(i, i + 8).map(async (k) => {
     const file = path.join(dir, `${String(k).padStart(6, '0')}.${ext}`);
     if (!existsSync(file)) { bad.push(k); return; }
     const p = await run(['ffprobe', '-v', 'error', '-i', file, '-show_entries', 'frame=width,height', '-of', 'csv=p=0'], { quiet: true });
     const rows = p.out.trim().split(/\r?\n/).filter(Boolean), [w, h] = (rows[0] ?? '').split(',').map(Number);
-    if (p.code !== 0 || rows.length !== 1 || w !== pixels[0] || h !== pixels[1]) bad.push(k);
-    else if (p.err.trim()) noisy.push(k);
+    if (p.code !== 0 || p.err.trim() || rows.length !== 1 || w !== pixels[0] || h !== pixels[1]) bad.push(k);
   }));
-  return [...bad, ...(noisy.length < frames ? noisy : [])].sort((a, b) => a - b);
+  return bad.sort((a, b) => a - b);
 }
 /** Ranges of frame numbers in 1..frames that `have` lacks. */
 function missing(have: Map<number, string>, frames: number) {
@@ -1436,6 +1441,8 @@ async function makeVersion(r: Recipe, a: { k: Key; job: Job; scale: number; curr
     }
     return changed(why, done, true);
   };
+  // (the frames this make took into a final's store, which a change its looks couldn't see takes out again)
+  const madeHere = new Set<number>();
   try {
     let out: Awaited<ReturnType<typeof render>> & { raw: string };
     if (store) {
@@ -1472,9 +1479,10 @@ async function makeVersion(r: Recipe, a: { k: Key; job: Job; scale: number; curr
           // (a run ended for an input written with its bytes as they were goes on below, once its program is gone)
           try { got = await render(r, job, first, last, runDir, path.join(store, `tmp-${id}`), tick); }
           catch (e) {
-            // (a run its program ended with an error keeps none of its frames: a program can write a frame, then reject
-            // it; one the make ended, or a make that was ended, keeps what its looks saw)
-            if (e instanceof RunFailed) { rmSync(path.join(store, `run-${id}.json`), { force: true }); discard(runDir); discard(path.join(store, `tmp-${id}`)); }
+            // (a run its program ended with an error, or whose output this script refused, keeps none of its frames and
+            // ends the make, a restart due or not: a program can write a frame, then reject it; one the make ended, or a
+            // make that was ended, keeps what its looks saw)
+            if (e instanceof RunFailed) { rmSync(path.join(store, `run-${id}.json`), { force: true }); discard(runDir); discard(path.join(store, `tmp-${id}`)); throw e; }
             if (restart === null || running(owner)) throw e;
           }
           // (every run counts in the time the make took, one whose frames are drawn again too)
@@ -1487,7 +1495,9 @@ async function makeVersion(r: Recipe, a: { k: Key; job: Job; scale: number; curr
               try { now = stamps(recipe(shot)); break; }
               catch (e) { if (!(e instanceof Fail)) throw e; if (i >= 2) fail(changed([e.message], count(), false)); await Bun.sleep(2000); }
             }
-            if (now === base) { settle(rec, cur, cur, first, last, r.frames, true); writeRec(); alpha ||= got.alpha; ended = new Set([...cur.keys()].filter(ofShot)); }
+            // (the program done and the inputs as `base`: what it left is what counts, a file it renamed or removed
+            // since a look saw it included)
+            if (now === base) { rec.clear(); settle(rec, cur, cur, first, last, r.frames, true); writeRec(); alpha ||= got.alpha; ended = new Set([...cur.keys()].filter(ofShot)); }
             else {
               if (settle(rec, prev, cur, first, last, r.frames)) writeRec();
               let again: Key | null = null;
@@ -1497,6 +1507,7 @@ async function makeVersion(r: Recipe, a: { k: Key; job: Job; scale: number; curr
               restart = now;
             }
           }
+          for (const g of rec.keys()) { const q = frameOf(g); if (q !== null && q >= 1 && q <= r.frames) madeHere.add(q); }
           take(store, id);
           have = gather(store, r.frames);
           if (restart !== null) {
@@ -1527,7 +1538,7 @@ async function makeVersion(r: Recipe, a: { k: Key; job: Job; scale: number; curr
           const bad = await badFrames(done, r.frames, job.pixels);
           if (!bad.length) {
             if (!lenient) { lenient = true; continue; }
-            return fail(`${shot}: the frames kept for this ${job.tier} each read whole, but not as one shot (${e.message}): they are kept in ${rel(store)}/ for the next make; delete that folder to render them all again`);
+            return fail(final ? `${shot}: the frames kept for this final each read whole, but not as one shot (${e.message}): they are kept in ${rel(store)}/ for the next make; delete that folder to render them all again` : `${shot}: the frames of this draft each read whole, but not as one shot (${e.message}): make it again`);
           }
           if (bad.length === r.frames) {
             discard(done);
@@ -1535,7 +1546,7 @@ async function makeVersion(r: Recipe, a: { k: Key; job: Job; scale: number; curr
           }
           for (const g of listRun(done).keys()) { const q = frameOf(g); if (q !== null && bad.includes(q)) rmSync(path.join(done, g), { force: true }); }
           const which = `${bad.length === 1 ? 'frame' : 'frames'} ${bad.join(', ')}`;
-          if (retried) return fail(`${shot}: ${which} of this ${job.tier} again didn't read as whole (${e.message}): removed with ${bad.length === 1 ? 'its' : 'their'} own files, the other frames kept; make it again`);
+          if (retried) return fail(`${shot}: ${which} of this ${job.tier} again didn't read as whole (${e.message}): removed with ${bad.length === 1 ? 'its' : 'their'} own files${final ? ', the other frames kept' : ''}; make it again`);
           retried = true;
           log(`  ${shot}: ${which} of this ${job.tier} didn't read as whole (${e.message}): removed with ${bad.length === 1 ? 'its' : 'their'} own files and made again`);
           have = gather(store, r.frames);
@@ -1578,7 +1589,18 @@ async function makeVersion(r: Recipe, a: { k: Key; job: Job; scale: number; curr
     }
     // (the recipe and the inputs again, read afresh: a change while the program ran would publish frames of another one)
     const now = recipe(shot), again = await keyOf(now, scale, job.tier ?? undefined);
-    if (again.key !== k.key) fail(`${shot}: its recipe or inputs changed while it was being made (${whyStale({ inputs: k.files, what: k.what }, again, true).join('; ')}): nothing was published; make it again (a program writes its scratch files to {tmp}, never to its recipe folder)`);
+    if (again.key !== k.key) {
+      // (a final whose inputs changed with their sizes and times as the looks last found them: which frames show the
+      // change can't be told, so those this make drew go, with the files for the whole shot; frames of earlier makes
+      // stay, drawn before it began from the inputs its key names)
+      let unseen = false;
+      try { unseen = !!(final && store) && stamps(now) === base; } catch {}
+      if (unseen) {
+        const done = path.join(store!, 'frames');
+        for (const g of listRun(done).keys()) { const q = frameOf(g); if (q === null || q < 1 || q > r.frames || madeHere.has(q)) rmSync(path.join(done, g), { force: true }); }
+      }
+      fail(`${shot}: its recipe or inputs changed while it was being made (${whyStale({ inputs: k.files, what: k.what }, again, true).join('; ')}): nothing was published${unseen ? `, and the ${plural(madeHere.size, 'frame')} this make drew ${madeHere.size === 1 ? 'was' : 'were'} removed (the change kept the files' sizes and times, so which frames show it can't be told)` : ''}; make it again (a program writes its scratch files to {tmp}, never to its recipe folder)`);
+    }
     const record: Made = {
       'shot.ts': PROTOCOL, shot, key: k.key, dir, previous: current, frames: r.frames, fps: r.fps, size: r.size, scale, pixels: [w, h], hashes,
       inputs: k.files, what: k.what, other: out.other, at: new Date().toISOString(), seconds: Math.round(out.seconds * 10) / 10,

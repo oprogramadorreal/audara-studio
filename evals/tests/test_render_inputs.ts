@@ -23,6 +23,8 @@ const helperSource = [
   declaration('function draftShots(', '\n}'),
   declaration('function shotOfManifest(', '\n}'),
   declaration('function openedManifests(', '\n}'),
+  declaration('function shotReads(', '\n}'),
+  declaration('function manifestOnDisk(', '\n}'),
   declaration('let OPENED', '= {};'),
   declaration('function otherVersions(', '\n}'),
   declaration('function finalCommand(', '\n}'),
@@ -39,10 +41,11 @@ type Helpers = {
   /** As the run sets them once its first page opened: the shots that page opened, with their manifests. */
   open(first: Opened): void;
   otherVersions(shots: Opened): string;
+  shotReads(server: string): { shots: Opened; reading: Promise<void>[]; seen(url: string, text: () => Promise<string>): void; reset(): void };
   finalCommand(drafts: string[], scale: number): string;
 };
 const makeHelpers = new Function('path', 'existsSync', 'lstatSync', 'readdirSync', 'readFileSync', 'PROJECT', 'Bun', 'process',
-  `${compiled}\nreturn { inputsFingerprint, planPieces, shotManifests, draftShots, shotOfManifest, otherVersions, finalCommand, open: (first) => { OPENED = openedManifests(first); } };`) as (...args: unknown[]) => Helpers;
+  `${compiled}\nreturn { inputsFingerprint, planPieces, shotManifests, draftShots, shotOfManifest, otherVersions, finalCommand, shotReads, open: (first) => { OPENED = openedManifests(first); } };`) as (...args: unknown[]) => Helpers;
 const tempRoot = realpathSync(os.tmpdir());
 const scratch = mkdtempSync(path.join(tempRoot, 'audara-render-inputs-test-'));
 const helpers = makeHelpers(path, existsSync, lstatSync, readdirSync, readFileSync, scratch, Bun,
@@ -142,6 +145,11 @@ test('of the shots a page opened, a shot\'s draft is the one whose version, as t
   // (an older shot whose own fields hold a "tier", its record gone, then its recipe given a draft: no draft made yet)
   recipe('optedin', { draft: { size: 0.5 }, manifest: { tier: 'draft' } });
   shot('optedin', { tier: 'draft', size: [64, 36], proxy: [32, 18], dir: 'g1-aaaaaaaa', made: 'scripts/shot.ts', recipe: 'shots/optedin/shot.json' });
+  // (an older shot whose own fields hold a "tier", a sha256 "source" and a "size1x" of two strings: shot.ts writes numbers)
+  shot('stringsize', { tier: 'draft', source: digest, size1x: ['64', '36'], dir: 'g1-aaaaaaaa', made: 'scripts/shot.ts', recipe: 'shots/stringsize/shot.json' });
+  // (a draft's manifest saved again with a byte-order mark, as Windows PowerShell 5.1 writes one, its record there)
+  write('footage/bommed/manifest.json', '\uFEFF' + JSON.stringify({ frames: 1, fps: 30, ...tiered('draft') }));
+  write('footage/bommed/g1-aaaaaaaa/made.json', JSON.stringify({ tier: 'draft' }));
   // (an older shot whose recipe's own manifest fields hold a "tier", its record gone: no "source" of shot.ts beside it)
   shot('legacy', { title: 'rough cut', tier: 'draft', size: [64, 36], proxy: [32, 18], dir: 'g1-aaaaaaaa', made: 'scripts/shot.ts', recipe: 'shots/legacy/shot.json' });
   shot('legacysource', { tier: 'draft', source: 'clips/take2.mov', dir: 'g1-aaaaaaaa', made: 'scripts/shot.ts' });
@@ -153,14 +161,14 @@ test('of the shots a page opened, a shot\'s draft is the one whose version, as t
   // (the page read the draft's manifest; a final was published before the guard looked at the disk)
   shot('raced', tiered('draft'), { tier: 'draft' });
   shot('raced', tiered('final', 'g2-bbbbbbbb'), { tier: 'final' }, 'g2-bbbbbbbb');
-  const read = new Map<string, Record<string, unknown> | null>([['rough', null], ['done', null], ['plain', null], ['captured', null], ['missing', null], ['norecord', null], ['drafted', null], ['optedout', null], ['optedin', null],
+  const read = new Map<string, Record<string, unknown> | null>([['rough', null], ['done', null], ['plain', null], ['captured', null], ['missing', null], ['norecord', null], ['drafted', null], ['optedout', null], ['optedin', null], ['stringsize', null], ['bommed', null],
     ['legacy', null], ['legacysource', null], ['legacydigest', null], ['nosize', null], ['raced', { frames: 1, fps: 30, ...tiered('draft') }]]);
   const got = helpers.draftShots(read);
-  const want = [{ shot: 'done', dir: 'g1-aaaaaaaa', draft: false }, { shot: 'drafted', dir: 'g1-aaaaaaaa', draft: true }, { shot: 'legacy', dir: 'g1-aaaaaaaa', draft: false },
+  const want = [{ shot: 'bommed', dir: 'g1-aaaaaaaa', draft: true }, { shot: 'done', dir: 'g1-aaaaaaaa', draft: false }, { shot: 'drafted', dir: 'g1-aaaaaaaa', draft: true }, { shot: 'legacy', dir: 'g1-aaaaaaaa', draft: false },
     { shot: 'legacydigest', dir: 'g1-aaaaaaaa', draft: false }, { shot: 'legacysource', dir: 'g1-aaaaaaaa', draft: false },
     { shot: 'norecord', dir: 'g1-aaaaaaaa', draft: true }, { shot: 'nosize', dir: 'g1-aaaaaaaa', draft: false }, { shot: 'optedin', dir: 'g1-aaaaaaaa', draft: false },
     { shot: 'optedout', dir: 'g1-aaaaaaaa', draft: true }, { shot: 'plain', dir: 'g1-aaaaaaaa', draft: false },
-    { shot: 'raced', dir: 'g1-aaaaaaaa', draft: true }, { shot: 'rough', dir: 'g1-aaaaaaaa', draft: true }];
+    { shot: 'raced', dir: 'g1-aaaaaaaa', draft: true }, { shot: 'rough', dir: 'g1-aaaaaaaa', draft: true }, { shot: 'stringsize', dir: 'g1-aaaaaaaa', draft: false }];
   check(JSON.stringify(got) === JSON.stringify(want), `opened: ${JSON.stringify(got)}`);
   check(helpers.draftShots(new Map()).length === 0, 'a page that opened no shot');
 });
@@ -206,6 +214,28 @@ test('every page of a --jobs render opens the shots its first page opened, each 
   check(helpers.otherVersions(new Map([['jobs-d', m('g1-eeeeeeee')]])) === '', 'read by the page, as on disk');
   write('footage/jobs-d/manifest.json', JSON.stringify(m('g2-ffffffff')));
   check(helpers.otherVersions(new Map([['jobs-d', null]])) === 'jobs-d plays g2-ffffffff there, g1-eeeeeeee on the first page', 'the manifest on disk changed');
+  // (two manifests with a byte-order mark, read from disk: each as the engine reads it, so they differ)
+  write('footage/jobs-e/manifest.json', '\uFEFF' + JSON.stringify(m('g1-eeeeeeee')));
+  helpers.open(new Map([['jobs-e', null]]));
+  write('footage/jobs-e/manifest.json', '\uFEFF' + JSON.stringify(m('g2-ffffffff')));
+  check(helpers.otherVersions(new Map([['jobs-e', null]])) === 'jobs-e plays g2-ffffffff there, g1-eeeeeeee on the first page', 'two manifests with a byte-order mark compared equal');
+});
+test('a page\'s shots are those its last load opened, each manifest read as the engine reads it: a load discarded for a dependency bundled meanwhile, or a read of it still under way, says nothing; a byte-order mark is dropped, and what can\'t be read is null', async () => {
+  const O = 'http://127.0.0.1:5173', url = (s: string) => `${O}/footage/${s}/manifest.json`;
+  const r = helpers.shotReads(O);
+  let late!: (t: string) => void;
+  r.seen(url('a'), async () => JSON.stringify({ dir: 'g1-aaaaaaaa' }));
+  r.seen(url('slow'), () => new Promise<string>((ok) => { late = ok; }));
+  await Promise.all(r.reading);
+  check(r.shots.get('a')?.dir === 'g1-aaaaaaaa', 'the first load\'s read');
+  r.reset();
+  r.seen(url('b'), async () => '\uFEFF' + JSON.stringify({ dir: 'g2-bbbbbbbb' }));
+  r.seen(url('broken'), async () => '{ not json');
+  r.seen(`${O}/videos/one/assets/footage/c/manifest.json`, async () => '{}');
+  late(JSON.stringify({ dir: 'g9-99999999' }));
+  await Promise.all(r.reading);
+  await Bun.sleep(10);
+  check(JSON.stringify([...r.shots]) === JSON.stringify([['b', { dir: 'g2-bbbbbbbb' }], ['broken', null]]), `the second load's: ${JSON.stringify([...r.shots])}`);
 });
 test('a render\'s refusal of a shot\'s draft gives the command for its final at the render\'s scale (a 4K master of a 720p video: --scale 3)', () => {
   check(helpers.finalCommand(['orb'], 1) === 'bun scripts/shot.ts make --final orb', helpers.finalCommand(['orb'], 1));

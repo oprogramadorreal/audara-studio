@@ -561,15 +561,8 @@ async function openPage(browser: Browser, server: Server, video: string, preview
   const logs: string[] = [];
   // (the streamed shots this page opens: each reads footage/<shot>/manifest.json at the project root once, as its
   // scenes start, and what it read names the version it plays, whatever a make publishes after)
-  const shots = new Map<string, Record<string, unknown> | null>(), reading: Promise<void>[] = [];
-  page.on('response', (r) => {
-    try {
-      const shot = shotOfManifest(r.url(), server.url);
-      if (shot === null) return;
-      if (!shots.has(shot)) shots.set(shot, null);
-      reading.push(r.json().then((j) => { if (j && typeof j === 'object') shots.set(shot, j); }, () => {}));
-    } catch {}
-  });
+  const reads = shotReads(server.url);
+  page.on('response', (r) => { try { reads.seen(r.url(), () => r.text()); } catch {} });
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') logs.push(`[${m.type()}] ${m.text()}`); });
   page.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`));
   // (a console error names only the network error, net::ERR_NO_BUFFER_SPACE say: this names what failed to
@@ -617,6 +610,7 @@ async function openPage(browser: Browser, server: Server, video: string, preview
     if (!late || load === 3) break;
     console.log('loading the page again: the dev server bundled a dependency a scene imports as the page loaded (two copies of three.js otherwise)');
     logs.length = 0; // (the discarded load's)
+    reads.reset(); // (the shots it opened: the next load opens its own)
   }
   const err: string | undefined = await page.evaluate(() => (window as any).__audara.error);
   if (err) {
@@ -639,8 +633,38 @@ async function openPage(browser: Browser, server: Server, video: string, preview
   const ids = info.timeline.map((e) => e.id), unknown = ONLY.filter((id) => !ids.includes(id));
   if (unknown.length) fail(`--only ${unknown.join(',')}: no such entry in videos/${video}/timeline.ts. Its entries: ${ids.join(', ') || 'none'}`);
   await page.setViewportSize({ width: info.logicalWidth, height: info.logicalHeight });
-  await Promise.all(reading);
-  return { page, logs, info, shots };
+  await Promise.all(reads.reading);
+  return { page, logs, info, shots: reads.shots };
+}
+/**
+ * The shots a page's document opens (shotOfManifest), each with its manifest as that document read it: decoded as
+ * the engine decodes it (a byte-order mark dropped), or null when it can't be. `reset`, for a new load of the
+ * page: what the load before opened, or reads still under way for it, say nothing of what this one plays.
+ */
+function shotReads(server: string) {
+  const shots = new Map<string, Record<string, unknown> | null>(), reading: Promise<void>[] = [];
+  let load = 0;
+  return {
+    shots, reading,
+    seen(url: string, text: () => Promise<string>) {
+      const shot = shotOfManifest(url, server);
+      if (shot === null) return;
+      const at = load;
+      if (!shots.has(shot)) shots.set(shot, null);
+      reading.push(text().then((t) => {
+        const j: unknown = JSON.parse(t.replace(/^\uFEFF/, ''));
+        if (at === load && j && typeof j === 'object') shots.set(shot, j as Record<string, unknown>);
+      }).catch(() => {}));
+    },
+    reset() { load++; shots.clear(); reading.length = 0; },
+  };
+}
+/** A shot's manifest on disk, decoded as the engine decodes it (a byte-order mark dropped); undefined when it can't be read. */
+function manifestOnDisk(shot: string): Record<string, unknown> | undefined {
+  try {
+    const m: unknown = JSON.parse(readFileSync(path.join(PROJECT, 'footage', shot, 'manifest.json'), 'utf8').replace(/^\uFEFF/, ''));
+    return m && typeof m === 'object' ? m as Record<string, unknown> : undefined;
+  } catch { return undefined; }
 }
 const ONLY = (opt('only') ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 
@@ -1265,9 +1289,7 @@ let SHOTS_AT_START = '';
 function openedManifests(shots: Map<string, Record<string, unknown> | null>) {
   const out: Record<string, string> = {};
   for (const [shot, read] of [...shots].sort(([a], [b]) => a.localeCompare(b))) {
-    let m: unknown = read;
-    if (!m) try { m = JSON.parse(readFileSync(path.join(PROJECT, 'footage', shot, 'manifest.json'), 'utf8')); } catch {}
-    out[shot] = JSON.stringify(m ?? null);
+    out[shot] = JSON.stringify(read ?? manifestOnDisk(shot) ?? null);
   }
   return out;
 }
@@ -1293,7 +1315,7 @@ const extraBrowsers: Browser[] = [];
  * tiers), with the version each plays: the one the manifest the page read names (the one on disk when that read
  * can't be had), a draft by the record in the version's own folder, made.json, which only shot.ts writes, so a
  * project's own "tier" in a manifest says nothing here; without that record, by the manifest's "tier" when the
- * inputs' identity and the 1x size are beside it ("source", a sha256, and "size1x"), which shot.ts writes with a
+ * inputs' identity and the 1x size are beside it ("source", a sha256, and "size1x", two whole numbers), which shot.ts writes with a
  * version of a shot with two tiers (a recipe's own fields can hold a "tier" and a "source", never with those; and a
  * recipe edited since says nothing of a version made before).
  */
@@ -1301,11 +1323,11 @@ function draftShots(opened: Map<string, Record<string, unknown> | null>) {
   const out: { shot: string; dir: string; draft: boolean }[] = [];
   for (const [shot, read] of [...opened].sort(([a], [b]) => a.localeCompare(b))) {
     try {
-      const m = read ?? JSON.parse(readFileSync(path.join(PROJECT, 'footage', shot, 'manifest.json'), 'utf8'));
+      const m = read ?? manifestOnDisk(shot);
       if (m?.made !== 'scripts/shot.ts' || typeof m.dir !== 'string' || !/^g\d+-[0-9a-f]{8}$/.test(m.dir)) continue;
       let record: Record<string, unknown> | null = null;
       try { record = JSON.parse(readFileSync(path.join(PROJECT, 'footage', shot, m.dir, 'made.json'), 'utf8')); } catch {}
-      out.push({ shot, dir: m.dir, draft: record ? record.tier === 'draft' : m.tier === 'draft' && /^[0-9a-f]{64}$/.test(String(m.source)) && Array.isArray(m.size1x) && m.size1x.length === 2 });
+      out.push({ shot, dir: m.dir, draft: record ? record.tier === 'draft' : m.tier === 'draft' && /^[0-9a-f]{64}$/.test(String(m.source)) && Array.isArray(m.size1x) && m.size1x.length === 2 && m.size1x.every((x: unknown) => Number.isInteger(x) && (x as number) > 0) });
     } catch { /* (footage this script didn't make, or no manifest: nothing to say) */ }
   }
   return out;

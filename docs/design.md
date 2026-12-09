@@ -841,11 +841,12 @@ so the director's notes can't wait on a final per edit (history.md, 0.22.0).
   sizes stand in (its pixels, and `"size1x"`, the 1× size, which a draft's pixels don't say), one without
   `"source"` asks for the draft first, and `--force` makes the tier it names. A final render and a poster
   refuse a shot's draft, only those and only for
-  shots the page opened, judged by the manifest the page read (a final published while it opened changes
-  nothing) and the version's own record, so a project's own `"tier"` field beside a record means nothing;
+  shots the page opened, judged by the manifest the page read, as the engine reads it (a byte-order mark
+  dropped; a final published while it opened, or a load of the page discarded for a dependency bundled meanwhile,
+  changes nothing) and the version's own record, so a project's own `"tier"` field beside a record means nothing;
   without a record, by what shot.ts wrote with that version, its `"tier"` beside a sha256 `"source"` and
-  `"size1x"`, never by the recipe, which may have been edited since (a recipe's own fields holding a `"tier"`
-  and a sha256 `"source"` are no draft). Every page of a `--jobs` render opens the shots the first one opened,
+  `"size1x"`, two whole numbers, never by the recipe, which may have been edited since (a recipe's own fields
+  holding a `"tier"` and a sha256 `"source"` are no draft). Every page of a `--jobs` render opens the shots the first one opened,
   each manifest as that page read it (one that opened another version, an edit undone and a kept version put
   back say, another offset, or a shot more or less, renders nothing), and the refusal's command carries the
   render's `--scale`;
@@ -879,9 +880,14 @@ so the director's notes can't wait on a final per edit (history.md, 0.22.0).
   more than one run says which it published from its last such run. A version is published only after a run of
   its program ends well, and those files are that run's: a make ended once every frame was whole leaves its
   frames kept, and the next make runs the program again, for its last frame at least, before it publishes; a file
-  an earlier run wrote and the last one removed isn't published. A run whose program ends with an error keeps
-  none of its frames: a program can write a frame and then reject it, and only a run ended from outside (the
-  make, or a change of the inputs) keeps what its looks saw.
+  an earlier run wrote and the last one removed isn't published; at the look once a run ended well, what it keeps
+  is what the program left (a frame's file written under a passing name and renamed at the end goes in under its
+  name). A run whose program ends with an error by itself, or whose output shot.ts refuses (a link to a folder,
+  say), keeps none of its frames and ends the make: a program can write a frame and then reject it, and only a
+  run the make ended (a change of the inputs) or a make ended from outside keeps what its looks saw. A final
+  whose inputs changed with their sizes and times as the looks found them, so that only the bytes read when it
+  is published show it, is refused, and the frames that make drew go with it: which of them show the change
+  can't be told (those of earlier makes, drawn before it began, stay).
   A recipe without tiers keeps
   its one look when the program is done and its output, so an edit undone while it ran publishes as it always
   did. A program left running by a make that died is ended only while it is the process that make started (its

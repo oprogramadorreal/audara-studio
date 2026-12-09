@@ -436,8 +436,10 @@ draft (the version the manifest the page read names, a final published since cha
 manifest's own `"tier"` beside one counting for nothing, and without one by the manifest when the inputs'
 identity and the 1× size are beside its `"tier"`, whatever its recipe says now, so an older shot's own `"tier"`,
 even beside a sha256 `"source"` of its own, counts for nothing; a manifest a shot's only at `footage/<shot>/`
-of the page's own server), a `--jobs` page whose shots differ from the first page's (another version, another
-offset, a shot more or less), and the final's command a refusal gives at the render's `--scale`; none of them
+of the page's own server; a manifest with a byte-order mark read as the engine reads it; a `"size1x"` of strings
+no draft), a `--jobs` page whose shots differ from the first page's (another version, another offset, a shot
+more or less), a page's shots those its last load opened, and the final's command a refusal gives at the render's
+`--scale`; none of them
 needs Chrome or ffmpeg.
 `test_judge_pick.ts` checks the gate's comparison tools on two one-second videos ffmpeg makes, with no judge
 started (a stand-in for the judge's CLI comes first on PATH, so no failure reaches a model): which video
@@ -520,7 +522,11 @@ render of every frame; an input saved with its bytes as they were restarting the
 three runs that keep nothing ending the make; a frame cut short and kept, a BMP or a JPEG ffprobe reads at its
 size, found by the whole shot's check, that frame alone removed with its files and drawn again; a sequence
 ffprobe fails to read once read again, and one it never reads kept and named (an ffprobe on the PATH before the
-real one); a program that ended with an error keeping none of that run's frames; a make ended after its frames
+real one); a program that ended with an error, by itself or while a look was deciding to restart it, and output the
+script refuses, each keeping none of that run's frames; every JPEG of a final cut short refused, its frames
+removed; an input changed with its size and time kept refused when the final is published, the frames that make
+drew removed; a frame's file renamed when its program is done published under its name, in one run; a make ended
+after its frames
 were seen whole publishing nothing, and the next make running it again for its last frame before it publishes,
 that frame's own files replaced; a file for the whole shot that an ended run wrote, or left unfinished, never
 published; a final made in more than one run

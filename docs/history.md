@@ -2592,7 +2592,14 @@ retry no longer wrote, published beside it; a JPEG cut short that ffprobe read a
 errors now send each frame to be read alone); one failed read of the sequence deleting every good frame (it is
 read again, then the frames are kept); the scale of a final lost when its version was pruned (a final rendered
 now notes it too); and a 2-pixel strip at a frame's edge failing `check` within its tolerance (every cell is a
-whole 16×16 now). Each is now a test that failed before the change (a JPEG cut short among them).
+whole 16×16 now). A further pass found a manifest saved with a byte-order mark hiding a draft from the render
+(it is read as the engine reads it now, as is a "size1x" of strings no longer taken for shot.ts's); a page load
+discarded for a dependency bundled meanwhile counting the shots it opened; a program's own error, ended while a
+look decided to restart it, taken for the make's doing (its frames were published by the retry); an input
+changed with its size and time kept refused at publishing but its frames kept for the next make (they go now);
+output shot.ts refused, a link to a folder, kept for a retry that left it out; every JPEG of a final cut short
+taken as the format's diagnostic; and a frame's file renamed at the end leaving the run with nothing to move.
+Each is now a test that failed before the change.
 
 **Left out:** browser versions of the study's techniques (a light's glow in the realism kit's haze, AgX in the
 engine, shaded fur ribbons with a faked inner glow), a GLB stand-in that previews a Blender shot live, and a

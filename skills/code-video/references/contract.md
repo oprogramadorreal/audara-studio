@@ -346,10 +346,12 @@ drawn again. A file the program writes beside its frames named by a frame's numb
 that frame, and a frame drawn again takes only its new files; any other (`events.json`, `camera.json`) is the
 whole shot's, written for all `{frames}` frames whatever range a run is asked for, since a final made in more
 than one run publishes those of its last run that ended well (those it leaves: one it removed isn't published).
-A program that exits with an error keeps none of that run's frames, so one that finds a frame wrong after
-writing it can fail and have it drawn again. `shot.ts frame <shot> --t <seconds> --final` (with the render's
-`--scale` for a bigger master) renders one frame at full quality as a PNG, publishing nothing, to judge before a final make; its
-time, the program's start included, times the shot's frames estimates the make. A recipe's
+A program that exits with an error keeps none of that run's frames (nor does a run whose output shot.ts refuses),
+so one that finds a frame wrong after writing it can fail and have it drawn again; what a run that ends well
+leaves is what counts, so a file written under a passing name and renamed at the end goes in under its name.
+`shot.ts frame <shot> --t <seconds> --final` (with the render's `--scale` for a bigger master) renders one frame at
+full quality as a PNG, publishing nothing, to judge before a final make; its time, the program's start included,
+times the shot's frames estimates the make. A recipe's
 `"check": { "max": 2, "share": 0.08 }` lets `check` compare frames of a renderer whose runs differ by rounding
 (GPU Cycles), each still held to the shot as published. Blender's shots: `references/blender.md`.
 
