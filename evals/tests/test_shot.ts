@@ -39,13 +39,14 @@ if (e.LOG) appendFileSync(e.LOG, JSON.stringify({ pid: process.pid, first: +firs
 if (e.FAIL) process.exit(3);
 // (INPROGRESS: a file for the whole shot kept while the run goes, removed when it ends well, events.json written then)
 if (e.INPROGRESS) writeFileSync(out + '/events.inprogress.json', '[]');
+if (e.PROVISIONAL) writeFileSync(out + '/camera.json', '{"provisional": true}');
 if (e.SIDE) writeFileSync(out + '/events.json', '{"jump": [3]}');
 if (e.RESERVED) writeFileSync(out + '/manifest.json', '{}');
 if (e.TOUCH) writeFileSync(e.TOUCH, String(Date.now()));
 if (e.RECIPE) { const r = JSON.parse(readFileSync(e.RECIPE, 'utf8')); r.fps = 25; writeFileSync(e.RECIPE, JSON.stringify(r)); }
 if (e.SLEEP) Bun.sleepSync(+e.SLEEP);
 if (e.DUP) writeFileSync(out + '/' + String(+first).padStart(6, '0') + '.png', 'x');
-const EXT = e.EXT ?? 'bmp';
+const EXT = e.JPG ? 'jpg' : e.EXT ?? 'bmp';
 let carried = 0;
 for (let k = +first; k <= +last; k++) {
   if (e.SKIP && k === +e.SKIP) continue;
@@ -68,10 +69,16 @@ for (let k = +first; k <= +last; k++) {
   if (e.FRAME_MS) Bun.sleepSync(+e.FRAME_MS);
   // (REWRITE: a file of the recipe folder saved again, its bytes as they were, at each frame)
   if (e.REWRITE) writeFileSync(e.REWRITE, readFileSync(e.REWRITE));
+  // (SWAPCUE: after frame 6, that file written with other bytes of its size, its times put back as they were)
+  if (e.SWAPCUE && k === 6) { const fs = require('node:fs'), st = fs.statSync(e.SWAPCUE); writeFileSync(e.SWAPCUE, '240'); fs.utimesSync(e.SWAPCUE, st.atime, st.mtime); }
   const file = out + '/' + String(k).padStart(6, '0') + '.' + EXT;
+  // (JPG: the frame as a JPEG, as a renderer that writes them does)
+  const data = e.JPG ? Bun.spawnSync(['ffmpeg', '-v', 'error', '-f', 'bmp_pipe', '-i', 'pipe:0', '-q:v', '2', '-f', 'mjpeg', 'pipe:1'], { stdin: px }).stdout : px;
   // (SLOWWRITE: the frame written in two halves, that many ms apart: a frame in flight)
-  if (e.SLOWWRITE) { writeFileSync(file, px.subarray(0, px.length >> 1)); Bun.sleepSync(+e.SLOWWRITE); appendFileSync(file, px.subarray(px.length >> 1)); }
-  else writeFileSync(file, px);
+  if (e.SLOWWRITE) { writeFileSync(file, data.subarray(0, data.length >> 1)); Bun.sleepSync(+e.SLOWWRITE); appendFileSync(file, data.subarray(data.length >> 1)); }
+  else writeFileSync(file, data);
+  // (PENDINGONCE: the run's last frame with a file named by its number, 000012.pending.json, in the first run only)
+  if (e.PENDINGONCE && k === +last && !existsSync(e.PENDINGONCE)) { writeFileSync(out + '/' + String(k).padStart(6, '0') + '.pending.json', '{}'); writeFileSync(e.PENDINGONCE, 'x'); }
   // (OLDTIME: the frame's time set back, as a copy that keeps its source's time does)
   if (e.OLDTIME) require('node:fs').utimesSync(file, new Date('2001-01-01'), new Date('2001-01-01'));
   // (EVENTS: a file for each frame drawn while the cue is not its usual 200)
@@ -88,6 +95,10 @@ if (e.ENDSLEEP) Bun.sleepSync(+e.ENDSLEEP);
 if (e.FAILONCE && !existsSync(e.FAILONCE)) { writeFileSync(e.FAILONCE, 'x'); process.exit(9); }
 if (e.SUMMARY) writeFileSync(out + '/summary.json', '{"frames": ' + e.AUDARA_SHOT_FRAMES + '}');
 if (e.INPROGRESS) { unlinkSync(out + '/events.inprogress.json'); writeFileSync(out + '/events.json', '[]'); }
+// (PROVISIONAL: camera.json for the whole shot, a placeholder from the start and every frame once the run is done)
+if (e.PROVISIONAL) writeFileSync(out + '/camera.json', JSON.stringify(Array.from({ length: +e.AUDARA_SHOT_FRAMES }, (_, i) => i + 1)));
+// (RANGEFILE: a file for the whole shot named by the run's range)
+if (e.RANGEFILE) writeFileSync(out + '/range-' + first + '-' + last + '.json', '{}');
 `;
 
 const RECIPE = { command: ['bun', 'draw.ts', '{out}', '{first}', '{last}', '{width}', '{height}', '{fps}'], fps: 30, frames: 12, size: [64, 36] };
@@ -239,6 +250,15 @@ test('an input written while the program runs publishes nothing: the program\'s 
     // (scratch.txt is new: the first key didn't have it)
     check(r.code === 1 && /changed while it was being made/.test(r.out) && !existsSync(path.join(p.root, 'footage/bars/manifest.json')), `${r.code} ${r.out}`);
   } finally { p.done(); }
+  // (an input written with other bytes of the same size, its time put back as it was: its bytes are read again)
+  const q = project();
+  try {
+    const cue = path.join(q.root, 'shots/bars/cue.txt'), then = new Date('2001-01-01T00:00:00Z');
+    writeFileSync(cue, '100');
+    utimesSync(cue, then, then);
+    const r = q.shot(['make'], { CUE: 'cue.txt', SWAPCUE: cue });
+    check(r.code === 1 && /changed while it was being made/.test(r.out) && !existsSync(path.join(q.root, 'footage/bars/manifest.json')), `the same size and time: ${r.code} ${r.out}`);
+  } finally { q.done(); }
 });
 
 test('footage this script didn\'t make is left alone; an engine that can\'t read "dir" is refused with what to do; a live lock stops a second make', () => {
@@ -734,7 +754,7 @@ const pngSize = (file: string) => { const b = readFileSync(file); return `${b.re
 /** The folders kept from finals whose makes were ended, and the frames a make of each would keep: those in its frames/, and those its runs' records name. */
 const stores = (p: ReturnType<typeof project>) => { try { const c = path.join(p.root, '.audara-cache/shots/bars'); return readdirSync(c).filter((d) => d.startsWith('final-')).map((d) => path.join(c, d)); } catch { return []; } };
 const recorded = (d: string) => readdirSync(d).filter((r) => /^run-.+\.json$/.test(r)).flatMap((r) => { try { return Object.keys(JSON.parse(readFileSync(path.join(d, r), 'utf8')).files ?? {}); } catch { return []; } });
-const keptFrames = (p: ReturnType<typeof project>) => stores(p).flatMap((d) => { try { return [...(existsSync(path.join(d, 'frames')) ? readdirSync(path.join(d, 'frames')) : []), ...recorded(d)]; } catch { return []; } }).filter((f) => /^\d{6}\.bmp$/.test(f)).length;
+const keptFrames = (p: ReturnType<typeof project>) => stores(p).flatMap((d) => { try { return [...(existsSync(path.join(d, 'frames')) ? readdirSync(path.join(d, 'frames')) : []), ...recorded(d)]; } catch { return []; } }).filter((f) => /^\d{6}\.(?:bmp|jpg)$/.test(f)).length;
 /**
  * A final of `bars` started and ended (its make and program killed) once `n` frames (?:is|are) kept: a frame is kept once
  * a look saw it whole (two looks, 10 s apart), so its frames take 4 s each, by default, and the run outlasts them.
@@ -930,7 +950,7 @@ test('a final whose make was ended keeps its frames: status says so, and the nex
     const r = p.shot(['make', '--final'], { LOG: log });
     const m = /(\d+) of its 12 frames (?:is|are) kept/.exec(r.out), last = calls(log).at(-1);
     check(r.code === 0 && m && +m[1]! >= 4 && last.first === +m[1]! + 1 && last.last === 12, `the make after it: ${r.out} ${JSON.stringify(last)}`);
-    check(p.json('footage/bars/manifest.json').tier === 'final' && !readdirSync(path.join(p.root, '.audara-cache/shots')).some((d) => d === 'bars'), 'the final\'s frames weren\'t removed once it was published');
+    check(p.json('footage/bars/manifest.json').tier === 'final' && !stores(p).length, 'the final\'s frames weren\'t removed once it was published');
     check(p.shot(['check', 'bars', '--n', '3']).code === 0, 'check of a final made in two runs');
   } finally { p.done(); }
 });
@@ -1079,7 +1099,7 @@ test('a final made in more than one run names the files named for no frame it pu
     check(d.code === 0 && !/more than one run/.test(d.out), `the draft: ${d.out}`);
     await endedFinal(p, 4, [], { CAMRANGE: '1' });
     const r = p.shot(['make', '--final'], { CAMRANGE: '1' });
-    check(r.code === 0 && /this final was made in more than one run, so camera\.json, named for no frame, is the last run's to write it: a run asked for some of the frames writes such a file for the whole shot, all 12 frames/.test(r.out), `the resumed final: ${r.out}`);
+    check(r.code === 0 && /this final was made in more than one run, so camera\.json, named for no frame, is the last run's that ended well: a run asked for some of the frames writes such a file for the whole shot, all 12 frames/.test(r.out), `the resumed final: ${r.out}`);
   } finally { p.done(); }
 });
 
@@ -1109,41 +1129,133 @@ test('a frame cut short and left so for longer than two looks is kept, but the w
     check(p.shot(['make']).code === 0, 'the draft');
     // (its first half written, then 40 s before the rest: two looks find it as it was)
     await endedFinal(p, 1, [], { FRAME_MS: '0', SLOWWRITE: '40000', PERFRAME: '1' });
-    const r = p.shot(['make', '--final'], { LOG: log, PERFRAME: '1' });
+    const r = p.shot(['make', '--final'], { LOG: log, PERFRAME: '1', RANGEFILE: '1' });
     check(r.code === 0 && /bars: frame 1 of this final didn't read as whole \(.+\): removed with its own files and made again/.test(r.out), `the resume: ${r.code} ${r.out}`);
     const runs = calls(log).map((c) => `${c.first}-${c.last}`);
     check(runs.join(' ') === '2-12 1-1', `the runs of the resume: ${runs.join(' ')}`);
     check(readdirSync(path.join(published(p), 'full')).length === 12 && readdirSync(path.join(published(p), 'cam')).length === 12, 'the version published');
+    // (the files for the whole shot are the last run's that ended well: one the run before wrote and it didn't goes)
+    const files = readdirSync(published(p));
+    check(files.includes('range-1-1.json') && !files.includes('range-2-12.json'), `the files for the whole shot: ${files.join(', ')}`);
     check(p.shot(['check', 'bars', '--n', '3']).code === 0, 'check');
   } finally { p.done(); }
 });
 
-test('a program that ends with an error after its frames were seen whole publishes nothing; the next make keeps the frames and runs it again for its last frame, for the files it writes for the whole shot, before it publishes', async () => {
+test('a final whose frames each read whole, but not as one sequence, is kept: ffprobe failing once on the sequence, the make reads it again and publishes; failing each time, it stops with its frames kept and says how to render them all again', () => {
+  // (ffprobe on the PATH before the real one: on the sequence of the frames kept, frames/%06d, it fails as on an I/O
+  // error, once or always)
+  const real = Bun.which('ffprobe');
+  check(real, 'ffprobe is not on the PATH');
+  const shim = mkdtempSync(path.join(os.tmpdir(), 'ffprobe shim '));
+  writeFileSync(path.join(shim, 'shim.ts'), `const a = process.argv.slice(2), mark = ${JSON.stringify(path.join(shim, 'failed'))};
+if (a.includes('image2') && a.some((x) => x.replaceAll('\\\\', '/').includes('/frames/%06d')) && process.env.PROBEFAIL && (process.env.PROBEFAIL === 'always' || !require('node:fs').existsSync(mark))) { require('node:fs').writeFileSync(mark, 'x'); console.error('Input/output error'); process.exit(1); }
+const r = Bun.spawnSync([${JSON.stringify(real)}, ...a], { stdout: 'inherit', stderr: 'inherit', stdin: 'ignore' });
+process.exit(r.exitCode ?? 1);
+`);
+  // (on Windows an .exe: a .cmd isn't given an argument with a %, as the sequence's %06d)
+  if (process.platform === 'win32') check(Bun.spawnSync(['bun', 'build', path.join(shim, 'shim.ts'), '--compile', '--outfile', path.join(shim, 'ffprobe.exe')], { stdout: 'pipe', stderr: 'pipe' }).exitCode === 0, 'the shim was not built');
+  else { writeFileSync(path.join(shim, 'ffprobe'), `#!/bin/sh\nexec bun "$(dirname "$0")/shim.ts" "$@"\n`); chmodSync(path.join(shim, 'ffprobe'), 0o755); }
+  const key = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
+  const withShim = (mode: string) => ({ [key]: `${shim}${path.delimiter}${process.env[key]}`, PROBEFAIL: mode });
+  try {
+    const p = project(TIERED);
+    try {
+      check(p.shot(['make']).code === 0, 'the draft');
+      const r = p.shot(['make', '--final'], withShim('once'));
+      check(existsSync(path.join(shim, 'failed')), `the shim was not used: ${r.out}`);
+      check(r.code === 0 && p.json('footage/bars/manifest.json').tier === 'final' && !/frames? .* removed/.test(r.out), `once: ${r.code} ${r.out}`);
+    } finally { p.done(); }
+    const q = project(TIERED);
+    try {
+      check(q.shot(['make']).code === 0, 'the draft');
+      const r = q.shot(['make', '--final'], withShim('always'));
+      check(r.code === 1 && /bars: the frames kept for this final each read whole, but not as one shot \(.+\): they are kept in \.audara-cache\/shots\/bars\/final-[0-9a-f]+\/ for the next make; delete that folder to render them all again/.test(r.out), `always: ${r.code} ${r.out}`);
+      check(keptFrames(q) === 12 && q.json('footage/bars/manifest.json').tier === 'draft', `the frames kept: ${keptFrames(q)}`);
+    } finally { q.done(); }
+  } finally { rmSync(shim, { recursive: true, force: true }); }
+});
+
+test('a JPEG frame cut short, which ffprobe reads at its size with an error, is found by the whole shot\'s check and made again alone', async () => {
+  const p = project({ ...TIERED, size: [640, 360] });
+  const log = path.join(p.root, 'calls.jsonl');
+  try {
+    check(p.shot(['make'], { JPG: '1' }).code === 0, 'the draft');
+    await endedFinal(p, 1, [], { FRAME_MS: '0', SLOWWRITE: '40000', JPG: '1' });
+    const r = p.shot(['make', '--final'], { LOG: log, JPG: '1' });
+    check(r.code === 0 && /bars: frame 1 of this final didn't read as whole \(.+\): removed with its own files and made again/.test(r.out), `the resume: ${r.code} ${r.out}`);
+    const runs = calls(log).map((c) => `${c.first}-${c.last}`);
+    check(runs.join(' ') === '2-12 1-1', `the runs of the resume: ${runs.join(' ')}`);
+    check(p.shot(['check', 'bars', '--n', '3'], { JPG: '1' }).code === 0, 'check');
+  } finally { p.done(); }
+});
+
+test('a program that ends with an error publishes nothing and keeps none of that run\'s frames; a make ended after its frames were seen whole, before its program was done, keeps them, and the next runs the program again for its last frame before it publishes, that frame\'s files replaced', async () => {
   const p = project(TIERED);
   const log = path.join(p.root, 'calls.jsonl'), once = path.join(p.root, 'failed-once');
   try {
     check(p.shot(['make']).code === 0, 'the draft');
     // (all 12 frames at once, then 25 s finishing summary.json, and an error before it is written: two looks see the frames)
     const failed = p.shot(['make', '--final'], { FRAME_MS: '0', ENDSLEEP: '25000', FAILONCE: once, SUMMARY: '1', LOG: log });
-    check(failed.code === 1 && !existsSync(path.join(published(p), 'summary.json')) && p.json('footage/bars/manifest.json').tier === 'draft' && keptFrames(p) === 12, `the make that failed: ${failed.code} ${failed.out}`);
+    check(failed.code === 1 && !existsSync(path.join(published(p), 'summary.json')) && p.json('footage/bars/manifest.json').tier === 'draft' && keptFrames(p) === 0, `the make that failed: ${failed.code} ${failed.out} (${keptFrames(p)} frames kept)`);
     const r = p.shot(['make', '--final'], { FAILONCE: once, SUMMARY: '1', LOG: log });
-    check(r.code === 0 && /bars: its 12 frames are kept, but no run of its program has ended well since they were made: frame 12 is made again, for what its program writes for the whole shot/.test(r.out), `the next make: ${r.out}`);
+    check(r.code === 0 && !/frames? (?:is|are) kept/.test(r.out), `the next make: ${r.out}`);
     const runs = calls(log).map((c) => `${c.first}-${c.last}`);
-    check(runs.join(' ') === '1-12 12-12', `the runs: ${runs.join(' ')}`);
+    check(runs.join(' ') === '1-12 1-12', `the runs: ${runs.join(' ')}`);
     check(p.json('footage/bars/manifest.json').tier === 'final' && JSON.parse(readFileSync(path.join(published(p), 'summary.json'), 'utf8')).frames === 12, 'the final published, with its summary');
   } finally { p.done(); }
+  const q = project(TIERED);
+  const qlog = path.join(q.root, 'calls.jsonl'), pending = path.join(q.root, 'pending-once');
+  try {
+    check(q.shot(['make']).code === 0, 'the draft');
+    // (all 12 frames, 000012.pending.json beside the last, then 60 s finishing: the make ended once its looks saw them)
+    await endedFinal(q, 12, [], { FRAME_MS: '0', ENDSLEEP: '60000', SUMMARY: '1', PENDINGONCE: pending, LOG: qlog });
+    const r = q.shot(['make', '--final'], { SUMMARY: '1', PENDINGONCE: pending, LOG: qlog });
+    check(r.code === 0 && /bars: its 12 frames are kept, but no run of its program has ended well since they were made: frame 12 is made again, for what its program writes for the whole shot/.test(r.out), `the next make: ${r.out}`);
+    const runs = calls(qlog).map((c) => `${c.first}-${c.last}`);
+    check(runs.join(' ') === '1-12 12-12', `the runs: ${runs.join(' ')}`);
+    const files = readdirSync(published(q));
+    check(files.includes('summary.json') && !files.includes('000012.pending.json'), `published: ${files.join(', ')}`);
+  } finally { q.done(); }
 });
 
-test('a final resumed publishes the files for the whole shot that its last run left: one an earlier run wrote and the last removed when done is not published', async () => {
+test('a file for the whole shot is kept only from a run that ended well: one a run that was ended wrote, and the run that ended well removed, is not published', async () => {
   const p = project(TIERED);
   try {
     check(p.shot(['make']).code === 0, 'the draft');
     await endedFinal(p, 3, [], { INPROGRESS: '1' });
-    check(stores(p).some((d) => recorded(d).includes('events.inprogress.json') || existsSync(path.join(d, 'frames', 'events.inprogress.json'))), 'the file of the run in progress was not kept: the test proves nothing');
+    check(!stores(p).some((d) => recorded(d).includes('events.inprogress.json')), 'a file for the whole shot was kept from a run that was ended');
     const r = p.shot(['make', '--final'], { INPROGRESS: '1' });
     check(r.code === 0, `the resume: ${r.out}`);
     const files = readdirSync(published(p));
     check(files.includes('events.json') && !files.includes('events.inprogress.json'), `published: ${files.join(', ')}`);
+  } finally { p.done(); }
+});
+
+test('a file for the whole shot a run wrote unfinished, before a save of an input with its bytes as they were ended that run, doesn\'t replace the one a run that ended well wrote', async () => {
+  const p = project(TIERED);
+  const recipeFile = path.join(p.root, 'shots/bars/shot.json');
+  const frameNo = (f: string) => { for (const s of f.split('/')) { const m = /^(\d{6})(\.|$)/.exec(s); if (m) return Number(m[1]); } return null; };
+  try {
+    check(p.shot(['make']).code === 0, 'the draft');
+    await endedFinal(p, 4);
+    // (frames 1-3 and 7 on taken out of what the make kept: the resume runs 1-3, then 7-12)
+    const drop = (f: string) => { const k = frameNo(f); return k !== null && (k <= 3 || k >= 7); };
+    for (const d of stores(p)) {
+      for (const r of readdirSync(d).filter((f) => /^run-.+\.json$/.test(f))) {
+        const j = JSON.parse(readFileSync(path.join(d, r), 'utf8'));
+        for (const f of Object.keys(j.files ?? {})) if (drop(f)) delete j.files[f];
+        writeFileSync(path.join(d, r), JSON.stringify(j));
+      }
+      try { for (const f of readdirSync(path.join(d, 'frames'))) if (drop(f)) rmSync(path.join(d, 'frames', f), { force: true }); } catch {}
+    }
+    const run = start(p, ['make', '--final'], { PROVISIONAL: '1', ENDSLEEP: '40000', FRAME_MS: '0' });
+    // (the second run, 7-12: its six frames seen whole while it finishes camera.json, then the recipe saved as it was)
+    await until('frames 7-12 kept', () => keptFrames(p) >= 12, 240_000).catch(async (e) => { killTree(run.pid); throw new Error(`${e.message}: ${await output(run)}`); });
+    writeFileSync(recipeFile, readFileSync(recipeFile));
+    const [out, code] = await Promise.all([output(run), run.exited]);
+    check(code === 0 && /bytes as they were/.test(out), `the resume: ${code} ${out}`);
+    const cam = JSON.parse(readFileSync(path.join(published(p), 'camera.json'), 'utf8'));
+    check(Array.isArray(cam) && cam.length === 12, `camera.json published: ${JSON.stringify(cam)}`);
   } finally { p.done(); }
 });
 
@@ -1335,6 +1447,20 @@ test('a final put back on screen at its scale is the scale chosen last, both way
     check(plain.code === 0 && /nothing to make/.test(plain.out) && !/frames? (?:is|are) kept/.test(plain.out) && size(q) === '64x36', `a plain make --final after it: ${plain.out}`);
     check(/a make of a final at scale 2 was ended with \d+ frames? made: bun scripts\/shot\.ts make --final --scale 2 bars/.test(q.shot(['status']).out), 'status no longer offers the 2x make');
   } finally { q.done(); }
+  // (a final rendered at 2x, then an edit's final at 1x, which prunes it: the edit undone, its draft and its final are at 2x)
+  const s = project(TIERED);
+  try {
+    check(s.shot(['make']).code === 0 && s.shot(['make', '--final', '--scale', '2']).code === 0 && size(s) === '128x72', 'the draft, then the final at 2x');
+    const g2 = s.json('footage/bars/manifest.json').dir;
+    edit(s, 'b');
+    check(s.shot(['make']).code === 0 && s.shot(['make', '--final', '--scale', '1']).code === 0 && size(s) === '64x36', 'the edit\'s draft, then its final at 1x');
+    check(!existsSync(path.join(s.root, 'footage/bars', g2)), 'the 2x final was not pruned: the test proves nothing');
+    writeFileSync(path.join(s.root, 'shots/bars/draw.ts'), PROGRAM);
+    check(s.shot(['make']).code === 0 && s.json('footage/bars/manifest.json').tier === 'draft', 'the draft of the edit undone');
+    const f = s.shot(['frame', 'bars', '--t', '0.2', '--final']);
+    check(pngSize(f.out.trim().split(/\r?\n/).at(-1)!.trim()) === '128x72', `frame --final, the edit undone: ${f.out}`);
+    check(s.shot(['make', '--final']).code === 0 && size(s) === '128x72', 'make --final, the edit undone');
+  } finally { s.done(); }
 });
 
 test('a frame whose own file won\'t move out of its run is left out with all its files and made again, the version whole', async () => {
@@ -1529,6 +1655,23 @@ test('frame renders one frame as a PNG under out/shot-frames/, publishing nothin
     const r = q.shot(['frame', 'bars', '--t', '9']);
     check(r.code === 0 && r.out.trim().endsWith('bars-0.367s.png') && /frame 12 of 12/.test(r.out), `a shot without tiers, past its end: ${r.out}`);
   } finally { q.done(); }
+});
+
+test('check\'s measure against the shot as published is over whole 16x16 cells: a side not a multiple of 16 ends in a whole cell shifted inward, so a strip of a few pixels weighs as much as it covers', () => {
+  const src = readFileSync(path.join(TEMPLATE, 'scripts/shot.ts'), 'utf8'), a = src.indexOf('function cellsApart('), b = src.indexOf('\n}\n', a);
+  check(a >= 0 && b > a, 'cellsApart not found in shot.ts');
+  const cellsApart = new Function(`${new Bun.Transpiler({ loader: 'ts' }).transformSync(src.slice(a, b + 2))}\nreturn cellsApart;`)() as (a: Uint8Array, b: Uint8Array, w: number) => number;
+  const frame = (w: number, h: number, off: (x: number, y: number) => number) => {
+    const x = new Uint8Array(w * h * 3), y = new Uint8Array(w * h * 3);
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) for (let c = 0; c < 3; c++) { x[(j * w + i) * 3 + c] = 100; y[(j * w + i) * 3 + c] = 100 + off(i, j); }
+    return cellsApart(x, y, w);
+  };
+  // (34x20: 4 apart on the last two columns, and on the last four rows: each is 2/16 or 4/16 of its cell)
+  check(Math.abs(frame(34, 20, (x) => (x >= 32 ? 4 : 0)) - 0.5) < 1e-9, `the last two columns: ${frame(34, 20, (x) => (x >= 32 ? 4 : 0))}`);
+  check(Math.abs(frame(34, 20, (_, y) => (y >= 16 ? 4 : 0)) - 1) < 1e-9, `the last four rows: ${frame(34, 20, (_, y) => (y >= 16 ? 4 : 0))}`);
+  // (a cell all apart is still found whole, inside or at an edge; a side under 16 is one cell)
+  check(frame(34, 20, (x, y) => (x < 16 && y < 16 ? 9 : 0)) === 9 && frame(34, 20, (x, y) => (x >= 18 && y >= 4 ? 9 : 0)) === 9, 'a whole cell apart');
+  check(Math.abs(frame(10, 6, (x) => (x === 0 ? 6 : 0)) - 0.6) < 1e-9, `a frame under 16: ${frame(10, 6, (x) => (x === 0 ? 6 : 0))}`);
 });
 
 test('check with a tolerance: frames that differ by rounding agree, a detail moved still fails, thin bars moved by half their period too, faint ones as well, and so does every frame when something not an input changed since the make; exact (or "max": 0), the same rounding fails; the tolerance makes nothing stale', () => {

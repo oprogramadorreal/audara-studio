@@ -2580,6 +2580,19 @@ within their cells, and faint ones passed the per-pixel edge too): the kit's fin
 its shot, a glow 2% brighter 3 to 3.5 and 4% brighter 4 and more, against the bound of 3. Left out of it: rendering
 a final whole when its program writes a file named for no frame (an hour of
 Blender lost to each harmless save), a copy of the inputs for each run, and hashing the inputs at every look.
+The review also found a make without tiers that published an input put back with other bytes of the same size and
+time (status's reuse of a hash by size and time had reached the make: it is status's alone again); a recipe
+edited after a draft that flipped the delivery guard (a manifest without a record is now judged by what shot.ts
+wrote with it, `"size1x"` beside a sha256 `"source"`, never by the recipe); `--jobs` pages that joined
+pieces of another version or another offset of a shot without a word (every page now opens the same shots, each
+manifest as the first page read it); a run whose program rejected a frame and exited with an error, published
+by a retry of the last frame (such a run now keeps nothing); a `camera.json` an ended run left unfinished
+replacing a whole one (the files for the whole shot come only from a run that ended well); a frame's own file a
+retry no longer wrote, published beside it; a JPEG cut short that ffprobe read at its size with an error (its
+errors now send each frame to be read alone); one failed read of the sequence deleting every good frame (it is
+read again, then the frames are kept); the scale of a final lost when its version was pruned (a final rendered
+now notes it too); and a 2-pixel strip at a frame's edge failing `check` within its tolerance (every cell is a
+whole 16×16 now). Each is now a test that failed before the change (a JPEG cut short among them).
 
 **Left out:** browser versions of the study's techniques (a light's glow in the realism kit's haze, AgX in the
 engine, shaded fur ribbons with a faked inner glow), a GLB stand-in that previews a Blender shot live, and a

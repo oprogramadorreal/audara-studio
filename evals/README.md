@@ -433,12 +433,12 @@ included), piece boundaries around stateful scenes' shutter exposures, which val
 (changed by a manifest written, rewritten or removed, not by a version folder written before it, a file in
 `footage/` or a shot's folder before its first manifest), and which of the shots a page opened show a shot's
 draft (the version the manifest the page read names, a final published since changing nothing; by its record, a
-manifest's own `"tier"` beside one counting for nothing, and without one by the recipe the manifest names, or,
-that recipe gone, by the manifest when the inputs' identity and the 1× size are beside its `"tier"`, so an older
-shot's own `"tier"`, even beside a sha256 `"source"` of its own, counts for nothing; a manifest a shot's only
-at `footage/<shot>/` of the page's own server), a `--jobs` page that opened another version of a shot than the
-first page named, and the final's command a refusal gives at the render's `--scale`; none of them needs Chrome
-or ffmpeg.
+manifest's own `"tier"` beside one counting for nothing, and without one by the manifest when the inputs'
+identity and the 1× size are beside its `"tier"`, whatever its recipe says now, so an older shot's own `"tier"`,
+even beside a sha256 `"source"` of its own, counts for nothing; a manifest a shot's only at `footage/<shot>/`
+of the page's own server), a `--jobs` page whose shots differ from the first page's (another version, another
+offset, a shot more or less), and the final's command a refusal gives at the render's `--scale`; none of them
+needs Chrome or ffmpeg.
 `test_judge_pick.ts` checks the gate's comparison tools on two one-second videos ffmpeg makes, with no judge
 started (a stand-in for the judge's CLI comes first on PATH, so no failure reaches a model): which video
 `judge.ts --dry` takes from a run, the packets it builds, uses again or refuses to touch, two runs told
@@ -517,10 +517,13 @@ an input changed mid-run ending the program within seconds, nothing published, a
 written after the change; a cue saved and put back between two looks, frames whose times were set back, files
 written under a rejected cue, and kills with frames half written each leaving a final that matches a clean
 render of every frame; an input saved with its bytes as they were restarting the run (a draft's too), and
-three runs that keep nothing ending the make; a frame cut short and kept found by the whole shot's check, that
-frame alone removed with its files and drawn again; a program that ended with an error after its frames were
-seen whole publishing nothing, and the next make running it again for its last frame before it publishes; a
-file for the whole shot that a resumed final's last run removed left unpublished; a final made in more than one run
+three runs that keep nothing ending the make; a frame cut short and kept, a BMP or a JPEG ffprobe reads at its
+size, found by the whole shot's check, that frame alone removed with its files and drawn again; a sequence
+ffprobe fails to read once read again, and one it never reads kept and named (an ffprobe on the PATH before the
+real one); a program that ended with an error keeping none of that run's frames; a make ended after its frames
+were seen whole publishing nothing, and the next make running it again for its last frame before it publishes,
+that frame's own files replaced; a file for the whole shot that an ended run wrote, or left unfinished, never
+published; a final made in more than one run
 naming the files named for no frame it took from its
 last run; a recipe without tiers looked at only when its program is done (an edit undone meanwhile publishing, a
 make meanwhile refused at once, no line saying how far it is); a make for new inputs, a new length, or an input

@@ -343,11 +343,12 @@ nothing published yet it makes the final, there being nothing to show first), a 
 frames its make saw whole and its scale for the next make of it (`status` gives the command), an input changed
 while a make runs ends it within seconds, and one saved back to its bytes ends the run alone, its last seconds
 drawn again. A file the program writes beside its frames named by a frame's number (`cam/000012.json`) goes with
-that frame; any other (`events.json`, `camera.json`) is the whole shot's, written for all `{frames}` frames
-whatever range a run is asked for, since a final made in more than one run publishes the last run's (those it
-leaves: one it removed isn't published). `shot.ts frame <shot> --t <seconds> --final` (with the render's `--scale`
-for a
-bigger master) renders one frame at full quality as a PNG, publishing nothing, to judge before a final make; its
+that frame, and a frame drawn again takes only its new files; any other (`events.json`, `camera.json`) is the
+whole shot's, written for all `{frames}` frames whatever range a run is asked for, since a final made in more
+than one run publishes those of its last run that ended well (those it leaves: one it removed isn't published).
+A program that exits with an error keeps none of that run's frames, so one that finds a frame wrong after
+writing it can fail and have it drawn again. `shot.ts frame <shot> --t <seconds> --final` (with the render's
+`--scale` for a bigger master) renders one frame at full quality as a PNG, publishing nothing, to judge before a final make; its
 time, the program's start included, times the shot's frames estimates the make. A recipe's
 `"check": { "max": 2, "share": 0.08 }` lets `check` compare frames of a renderer whose runs differ by rounding
 (GPU Cycles), each still held to the shot as published. Blender's shots: `references/blender.md`.

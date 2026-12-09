@@ -21,9 +21,9 @@ const helperSource = [
   declaration('function inputsFingerprint(', '\n}'),
   declaration('function shotManifests(', '\n}'),
   declaration('function draftShots(', '\n}'),
-  declaration('function hasDraft(', '\n}'),
   declaration('function shotOfManifest(', '\n}'),
-  declaration('let OPENED', '= [];'),
+  declaration('function openedManifests(', '\n}'),
+  declaration('let OPENED', '= {};'),
   declaration('function otherVersions(', '\n}'),
   declaration('function finalCommand(', '\n}'),
 ].join('\n');
@@ -36,13 +36,13 @@ type Helpers = {
   draftShots(opened: Opened): { shot: string; dir: string; draft: boolean }[];
   shotOfManifest(url: string, served: string): string | null;
   planPieces(from: number, to: number, fps: number, cuts: number[], stateful: Piece[], shutter: number): Piece[];
-  /** As the run sets them once its first page opened: the versions that page plays. */
+  /** As the run sets them once its first page opened: the shots that page opened, with their manifests. */
   open(first: Opened): void;
   otherVersions(shots: Opened): string;
   finalCommand(drafts: string[], scale: number): string;
 };
 const makeHelpers = new Function('path', 'existsSync', 'lstatSync', 'readdirSync', 'readFileSync', 'PROJECT', 'Bun', 'process',
-  `${compiled}\nreturn { inputsFingerprint, planPieces, shotManifests, draftShots, shotOfManifest, otherVersions, finalCommand, open: (first) => { OPENED = draftShots(first); } };`) as (...args: unknown[]) => Helpers;
+  `${compiled}\nreturn { inputsFingerprint, planPieces, shotManifests, draftShots, shotOfManifest, otherVersions, finalCommand, open: (first) => { OPENED = openedManifests(first); } };`) as (...args: unknown[]) => Helpers;
 const tempRoot = realpathSync(os.tmpdir());
 const scratch = mkdtempSync(path.join(tempRoot, 'audara-render-inputs-test-'));
 const helpers = makeHelpers(path, existsSync, lstatSync, readdirSync, readFileSync, scratch, Bun,
@@ -119,7 +119,7 @@ test('a shot made again shows in the shots\' manifests (what a --jobs render com
   write('footage/made/manifest.json', '{"frames":1,"fps":30,"dir":"g2-11111111","made":"scripts/shot.ts"}');
   check(helpers.shotManifests() !== before, 'a manifest rewritten was not seen');
 });
-test('of the shots a page opened, a shot\'s draft is the one whose version, as the page read its manifest, has a record that says so (without a record, a manifest of a recipe with a draft; that recipe gone, a manifest shot.ts wrote for a shot with two tiers: its "tier" beside the inputs\' identity and its 1x size); a manifest\'s own "tier" with a record or without, its own sha256 "source" in a recipe without a draft, a shot not opened, or footage shot.ts didn\'t make is not', () => {
+test('of the shots a page opened, a shot\'s draft is the one whose version, as the page read its manifest, has a record that says so (without a record, a manifest shot.ts wrote for a shot with two tiers: its "tier" beside the inputs\' identity and its 1x size, whatever its recipe says now); a manifest\'s own "tier" with a record or without, with its own sha256 "source" or in a recipe that has a draft now, a shot not opened, or footage shot.ts didn\'t make is not', () => {
   const shot = (name: string, manifest: object, made?: object, dir = 'g1-aaaaaaaa') => {
     write(`footage/${name}/manifest.json`, JSON.stringify({ frames: 1, fps: 30, ...manifest }));
     if (made) write(`footage/${name}/${dir}/made.json`, JSON.stringify(made));
@@ -136,6 +136,12 @@ test('of the shots a page opened, a shot\'s draft is the one whose version, as t
   shot('norecord', tiered('draft'));
   recipe('drafted', { draft: { size: 0.5 } });
   shot('drafted', tiered('draft', 'g1-aaaaaaaa', 'shots/drafted/shot.json'));
+  // (a draft published, its record gone, then its recipe's draft taken out: the version on screen is still that draft)
+  recipe('optedout', {});
+  shot('optedout', tiered('draft', 'g1-aaaaaaaa', 'shots/optedout/shot.json'));
+  // (an older shot whose own fields hold a "tier", its record gone, then its recipe given a draft: no draft made yet)
+  recipe('optedin', { draft: { size: 0.5 }, manifest: { tier: 'draft' } });
+  shot('optedin', { tier: 'draft', size: [64, 36], proxy: [32, 18], dir: 'g1-aaaaaaaa', made: 'scripts/shot.ts', recipe: 'shots/optedin/shot.json' });
   // (an older shot whose recipe's own manifest fields hold a "tier", its record gone: no "source" of shot.ts beside it)
   shot('legacy', { title: 'rough cut', tier: 'draft', size: [64, 36], proxy: [32, 18], dir: 'g1-aaaaaaaa', made: 'scripts/shot.ts', recipe: 'shots/legacy/shot.json' });
   shot('legacysource', { tier: 'draft', source: 'clips/take2.mov', dir: 'g1-aaaaaaaa', made: 'scripts/shot.ts' });
@@ -147,12 +153,13 @@ test('of the shots a page opened, a shot\'s draft is the one whose version, as t
   // (the page read the draft's manifest; a final was published before the guard looked at the disk)
   shot('raced', tiered('draft'), { tier: 'draft' });
   shot('raced', tiered('final', 'g2-bbbbbbbb'), { tier: 'final' }, 'g2-bbbbbbbb');
-  const read = new Map<string, Record<string, unknown> | null>([['rough', null], ['done', null], ['plain', null], ['captured', null], ['missing', null], ['norecord', null], ['drafted', null],
+  const read = new Map<string, Record<string, unknown> | null>([['rough', null], ['done', null], ['plain', null], ['captured', null], ['missing', null], ['norecord', null], ['drafted', null], ['optedout', null], ['optedin', null],
     ['legacy', null], ['legacysource', null], ['legacydigest', null], ['nosize', null], ['raced', { frames: 1, fps: 30, ...tiered('draft') }]]);
   const got = helpers.draftShots(read);
   const want = [{ shot: 'done', dir: 'g1-aaaaaaaa', draft: false }, { shot: 'drafted', dir: 'g1-aaaaaaaa', draft: true }, { shot: 'legacy', dir: 'g1-aaaaaaaa', draft: false },
     { shot: 'legacydigest', dir: 'g1-aaaaaaaa', draft: false }, { shot: 'legacysource', dir: 'g1-aaaaaaaa', draft: false },
-    { shot: 'norecord', dir: 'g1-aaaaaaaa', draft: true }, { shot: 'nosize', dir: 'g1-aaaaaaaa', draft: false }, { shot: 'plain', dir: 'g1-aaaaaaaa', draft: false },
+    { shot: 'norecord', dir: 'g1-aaaaaaaa', draft: true }, { shot: 'nosize', dir: 'g1-aaaaaaaa', draft: false }, { shot: 'optedin', dir: 'g1-aaaaaaaa', draft: false },
+    { shot: 'optedout', dir: 'g1-aaaaaaaa', draft: true }, { shot: 'plain', dir: 'g1-aaaaaaaa', draft: false },
     { shot: 'raced', dir: 'g1-aaaaaaaa', draft: true }, { shot: 'rough', dir: 'g1-aaaaaaaa', draft: true }];
   check(JSON.stringify(got) === JSON.stringify(want), `opened: ${JSON.stringify(got)}`);
   check(helpers.draftShots(new Map()).length === 0, 'a page that opened no shot');
@@ -177,15 +184,28 @@ test('a manifest is a shot\'s only at footage/<shot>/ of the page\'s own server:
     check(JSON.stringify(got) === JSON.stringify([{ shot: 'intro', dir: 'g1-aaaaaaaa', draft: true }]), `the draft hidden: ${JSON.stringify(got)}`);
   }
 });
-test('every page of a --jobs render plays the versions its first page opened: one that opened another version of a shot (made again, or kept and put back after an edit undone, its manifest\'s bytes as before) is named; the same versions, a shot the first page didn\'t open, or a first page that opened none pass', () => {
-  const m = (dir: string) => ({ frames: 1, fps: 30, dir, made: 'scripts/shot.ts' });
+test('every page of a --jobs render opens the shots its first page opened, each with the same manifest: another version of a shot (made again, or kept and put back after an edit undone), the same version with another offset, a shot more or one less is named; the same shots and manifests pass, a manifest the page couldn\'t read compared as it is on disk', () => {
+  const m = (dir: string, more: object = {}) => ({ frames: 1, fps: 30, dir, made: 'scripts/shot.ts', ...more });
   helpers.open(new Map([['jobs-a', m('g1-aaaaaaaa')], ['jobs-b', m('g3-cccccccc')]]));
-  check(helpers.otherVersions(new Map([['jobs-a', m('g1-aaaaaaaa')], ['jobs-b', m('g3-cccccccc')]])) === '', 'the same versions');
+  check(helpers.otherVersions(new Map([['jobs-b', m('g3-cccccccc')], ['jobs-a', m('g1-aaaaaaaa')]])) === '', 'the same shots and manifests');
   const other = helpers.otherVersions(new Map([['jobs-a', m('g2-bbbbbbbb')], ['jobs-b', m('g3-cccccccc')]]));
   check(other === 'jobs-a plays g2-bbbbbbbb there, g1-aaaaaaaa on the first page', `another version: ${other}`);
-  check(helpers.otherVersions(new Map([['jobs-c', m('g1-dddddddd')]])) === '', 'a shot the first page didn\'t open');
+  const offset = helpers.otherVersions(new Map([['jobs-a', m('g1-aaaaaaaa', { frameOffset: 5 })], ['jobs-b', m('g3-cccccccc')]]));
+  check(offset === 'jobs-a plays g1-aaaaaaaa there, g1-aaaaaaaa on the first page, its manifest written again between them', `another offset: ${offset}`);
+  const more = helpers.otherVersions(new Map([['jobs-a', m('g1-aaaaaaaa')], ['jobs-b', m('g3-cccccccc')], ['jobs-c', m('g1-dddddddd')]]));
+  check(more === 'jobs-c is opened there, not on the first page', `a shot more: ${more}`);
+  const less = helpers.otherVersions(new Map([['jobs-a', m('g1-aaaaaaaa')]]));
+  check(less === 'jobs-b, opened on the first page, isn\'t there', `a shot less: ${less}`);
   helpers.open(new Map());
-  check(helpers.otherVersions(new Map([['jobs-a', m('g2-bbbbbbbb')]])) === '', 'a first page that opened no shot');
+  check(helpers.otherVersions(new Map()) === '', 'no shot on either page');
+  check(helpers.otherVersions(new Map([['jobs-a', m('g2-bbbbbbbb')]])) !== '', 'a shot on a page when the first opened none');
+  // (a manifest the page couldn't read, null: the one on disk, on both pages)
+  write('footage/jobs-d/manifest.json', JSON.stringify(m('g1-eeeeeeee')));
+  helpers.open(new Map([['jobs-d', null]]));
+  check(helpers.otherVersions(new Map([['jobs-d', null]])) === '', 'the same manifest on disk');
+  check(helpers.otherVersions(new Map([['jobs-d', m('g1-eeeeeeee')]])) === '', 'read by the page, as on disk');
+  write('footage/jobs-d/manifest.json', JSON.stringify(m('g2-ffffffff')));
+  check(helpers.otherVersions(new Map([['jobs-d', null]])) === 'jobs-d plays g2-ffffffff there, g1-eeeeeeee on the first page', 'the manifest on disk changed');
 });
 test('a render\'s refusal of a shot\'s draft gives the command for its final at the render\'s scale (a 4K master of a 720p video: --scale 3)', () => {
   check(helpers.finalCommand(['orb'], 1) === 'bun scripts/shot.ts make --final orb', helpers.finalCommand(['orb'], 1));

@@ -1092,7 +1092,7 @@ async function videoInPieces(first: { browser: Browser; page: Page; logs: string
   // texture or soundtrack-timed data changes the fingerprint; --jobs itself may differ), the streamed shots'
   // manifests as they were before any page opened among it (a shot made again before the fingerprint was taken
   // would otherwise let pieces of two versions through)
-  const runOf = { video: name, fps, frames: [n0, n1], pieces, samples: SAMPLES, shutter: SHUTTER, x264: x264(), scale: SCALE, size: SIZE, only: ONLY, asPreview: AS_PREVIEW, timeline: info.timeline, inputs: inputsFingerprint(first.browser.version(), [out, `${out}.part`, dir]), shots: new Bun.CryptoHasher('sha1').update(SHOTS_AT_START).digest('hex'), opened: OPENED.map((o) => `${o.shot} ${o.dir}`) };
+  const runOf = { video: name, fps, frames: [n0, n1], pieces, samples: SAMPLES, shutter: SHUTTER, x264: x264(), scale: SCALE, size: SIZE, only: ONLY, asPreview: AS_PREVIEW, timeline: info.timeline, inputs: inputsFingerprint(first.browser.version(), [out, `${out}.part`, dir]), shots: new Bun.CryptoHasher('sha1').update(SHOTS_AT_START).digest('hex'), opened: new Bun.CryptoHasher('sha1').update(JSON.stringify(OPENED)).digest('hex') };
   const run = JSON.stringify(runOf, null, 1);
   let kept = 0;
   // (files a run.json doesn't vouch for, from an older render.ts or put there by hand, are never adopted)
@@ -1135,9 +1135,10 @@ async function videoInPieces(first: { browser: Browser; page: Page; logs: string
       const f = await openPage(w.browser, server, name);
       Object.assign(w, { page: f.page, logs: f.logs, crashed: false });
       watch(w);
-      // (a shot made again since the first page opened: this page would render pieces of another version of it)
+      // (a shot made again, or its manifest written otherwise, since the first page opened: this page would render
+      // pieces of another version of it, or of the same at another offset; the same manifests are the same drafts)
       const moved = otherVersions(f.shots);
-      if (moved) { console.log(`\na new page opened another version of a shot (${moved}): it renders nothing`); return false; }
+      if (moved) { console.log(`\na new page opened its shots otherwise than the first (${moved}): it renders nothing`); return false; }
       return !(await pageTrouble(w.page, w.logs));
     } catch { return false; }
   };
@@ -1147,7 +1148,7 @@ async function videoInPieces(first: { browser: Browser; page: Page; logs: string
     extraBrowsers.push(browser);
     const { page, logs, shots } = await openPage(browser, server, name);
     const moved = otherVersions(shots);
-    if (moved) fail(`a shot was made again as the render's browsers opened (${moved}), so its pieces would show two versions of it; nothing was rendered. Run the render again`);
+    if (moved) fail(`a shot changed as the render's browsers opened (${moved}), so its pieces would show two versions of it; nothing was rendered. Run the render again`);
     const w: Worker = { browser, page, logs, crashed: false, renewed: 0 };
     // (the first page already loaded as cleanly: another one's trouble gets one fresh page before it counts)
     const trouble = await pageTrouble(page, logs);
@@ -1260,13 +1261,28 @@ function shotManifests() {
 }
 /** The shots' manifests when this run started, before any page opened (videoInPieces compares them before the join). */
 let SHOTS_AT_START = '';
-/** The shot versions the first page opened, which the draft refusal judged: every other page of the run plays them. */
-let OPENED: { shot: string; dir: string }[] = [];
-/** A shot a page plays another version of than the first page did, said; '' when there is none. */
+/** The shots a page opened, each with its manifest as the page read it (the one on disk when that read can't be had). */
+function openedManifests(shots: Map<string, Record<string, unknown> | null>) {
+  const out: Record<string, string> = {};
+  for (const [shot, read] of [...shots].sort(([a], [b]) => a.localeCompare(b))) {
+    let m: unknown = read;
+    if (!m) try { m = JSON.parse(readFileSync(path.join(PROJECT, 'footage', shot, 'manifest.json'), 'utf8')); } catch {}
+    out[shot] = JSON.stringify(m ?? null);
+  }
+  return out;
+}
+/**
+ * The shots the first page opened and their manifests (openedManifests), which the draft refusal judged: every other
+ * page of the run opens the same, each manifest as it was (a version, an offset or anything else it says).
+ */
+let OPENED: Record<string, string> = {};
+/** How a page's shots differ from the first page's, said; '' when they don't. */
 function otherVersions(shots: Map<string, Record<string, unknown> | null>) {
-  for (const o of draftShots(shots)) {
-    const was = OPENED.find((x) => x.shot === o.shot);
-    if (was && was.dir !== o.dir) return `${o.shot} plays ${o.dir} there, ${was.dir} on the first page`;
+  const now = openedManifests(shots), dir = (m?: string) => { try { return String(JSON.parse(m!).dir ?? 'its manifest'); } catch { return 'no manifest'; } };
+  for (const shot of new Set([...Object.keys(OPENED), ...Object.keys(now)])) {
+    if (!(shot in now)) return `${shot}, opened on the first page, isn't there`;
+    if (!(shot in OPENED)) return `${shot} is opened there, not on the first page`;
+    if (now[shot] !== OPENED[shot]) return `${shot} plays ${dir(now[shot])} there, ${dir(OPENED[shot])} on the first page${dir(now[shot]) === dir(OPENED[shot]) ? ', its manifest written again between them' : ''}`;
   }
   return '';
 }
@@ -1277,9 +1293,9 @@ const extraBrowsers: Browser[] = [];
  * tiers), with the version each plays: the one the manifest the page read names (the one on disk when that read
  * can't be had), a draft by the record in the version's own folder, made.json, which only shot.ts writes, so a
  * project's own "tier" in a manifest says nothing here; without that record, by the manifest's "tier" when the
- * recipe it names has a draft (a recipe without one can put a "tier" of its own in its manifest), or, that recipe
- * gone, when the inputs' identity and the 1x size are beside it ("source", a sha256, and "size1x"), which shot.ts
- * writes for a shot with two tiers.
+ * inputs' identity and the 1x size are beside it ("source", a sha256, and "size1x"), which shot.ts writes with a
+ * version of a shot with two tiers (a recipe's own fields can hold a "tier" and a "source", never with those; and a
+ * recipe edited since says nothing of a version made before).
  */
 function draftShots(opened: Map<string, Record<string, unknown> | null>) {
   const out: { shot: string; dir: string; draft: boolean }[] = [];
@@ -1289,7 +1305,7 @@ function draftShots(opened: Map<string, Record<string, unknown> | null>) {
       if (m?.made !== 'scripts/shot.ts' || typeof m.dir !== 'string' || !/^g\d+-[0-9a-f]{8}$/.test(m.dir)) continue;
       let record: Record<string, unknown> | null = null;
       try { record = JSON.parse(readFileSync(path.join(PROJECT, 'footage', shot, m.dir, 'made.json'), 'utf8')); } catch {}
-      out.push({ shot, dir: m.dir, draft: record ? record.tier === 'draft' : m.tier === 'draft' && (hasDraft(m.recipe) ?? (/^[0-9a-f]{64}$/.test(String(m.source)) && Array.isArray(m.size1x) && m.size1x.length === 2)) });
+      out.push({ shot, dir: m.dir, draft: record ? record.tier === 'draft' : m.tier === 'draft' && /^[0-9a-f]{64}$/.test(String(m.source)) && Array.isArray(m.size1x) && m.size1x.length === 2 });
     } catch { /* (footage this script didn't make, or no manifest: nothing to say) */ }
   }
   return out;
@@ -1297,16 +1313,6 @@ function draftShots(opened: Map<string, Record<string, unknown> | null>) {
 /** The command that makes these shots' finals for a render at `scale`: a scaled render, a 4K master say, wants them at its scale. */
 function finalCommand(drafts: string[], scale: number) {
   return `bun scripts/shot.ts make --final${Number.isInteger(scale) && scale > 1 ? ` --scale ${scale}` : ''} ${drafts.join(' ')}`;
-}
-/** Whether the recipe a manifest names (its "recipe", from the project's root) has a draft; null when it can't be read. */
-function hasDraft(recipe: unknown): boolean | null {
-  if (typeof recipe !== 'string') return null;
-  const file = path.resolve(PROJECT, recipe), r = path.relative(PROJECT, file);
-  if (!r || r.startsWith('..') || path.isAbsolute(r)) return null;
-  try {
-    const j = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
-    return !!j && typeof j === 'object' && !!j.draft && typeof j.draft === 'object';
-  } catch { return null; }
 }
 /**
  * The shot whose manifest a response is: footage/<shot>/manifest.json at the root of the server the page renders
@@ -1822,7 +1828,7 @@ async function main() {
     // never the final render)
     const opened = draftShots(shots), drafts = opened.filter((o) => o.draft).map((o) => o.shot);
     lease(opened);
-    OPENED = opened;
+    OPENED = openedManifests(shots);
     const toFinal = finalCommand(drafts, SCALE);
     const notFinal = (what: string) => `${drafts.join(', ')} ${drafts.length > 1 ? 'are shots' : 'is a shot'} made at ${drafts.length > 1 ? 'their' : 'its'} draft (lower resolution and samples than the final), so ${what} isn't made from ${drafts.length > 1 ? 'them' : 'it'}: make the final first (${toFinal}), then run this again. A range, --only, --draft or --as-preview renders a draft as it is, named for what it is`;
     if (drafts.length && (mode === 'stills' || mode === 'sheet' || mode === 'verify'))
