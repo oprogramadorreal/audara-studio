@@ -22,7 +22,7 @@ critic's findings fixed or listed as open (the last fixes not yet reviewed), and
 with one more critic review before it. Since 0.11.0 a render waits for your yes to what you've watched; add
 "then render it without waiting for my review" to a prompt to get the MP4 in one go. None
 stopped to ask a question, and none spent money: the sound was synthesized in code, or was the user's own
-song. They haven't been run in Codex yet. Entries 6 and 7 came later and were run their own way, as they say.
+song. They haven't been run in Codex yet. Entries 6 to 8 came later and were run their own way, as they say.
 
 The same evening the maintainer ran all five again with the plugin disabled. Those runs were faster: 51, 38
 and 27 minutes to a final MP4 for 1, 3 and 4, against 74, 65 and 83 minutes to the plugin's draft, and 65
@@ -42,10 +42,12 @@ For 5 the picture made without the plugin was preferred (its entry below). The c
 | 6 | An explainer in a house style: Nutlight | 39 s | 2 h 2 min | 2 |
 | 7 | Flat cartoon characters in a 3D world | 10 s | 48 min | 1 |
 | 7, Nutlight | The same, with the Nutlight cast | 10 s | 54 min | 1 |
+| 8 | Light through fine detail, rendered in Blender | 10 s | 49 min | 1 |
 
 Times run from the prompt to the hand-off, as each session reported it, on one machine; yours will differ.
 The sessions estimated the final render at 5 to 20 minutes for 1 to 4, 30 to 60 minutes for 5 and a few
-minutes for 7, after a last critic review of about 10 to 15 minutes.
+minutes for 7, after a last critic review of about 10 to 15 minutes. For 8, Blender's full-quality frames
+come first, about 30 minutes on a laptop GPU, then that review, then about 2 minutes for the MP4.
 
 ## 1. Ink wash, drawn in code
 
@@ -215,6 +217,40 @@ I want a 10 second animated scene in the style of history explainer cartoons: nu
   The critic's round found an opening that never showed the sledge stuck, a glide that was invisible because
   the camera moved with it, no wet stripe, bare sand, and words landing late near the frame's edge. All were
   fixed, and the fixes wait for the same review.
+
+## 8. Light through fine detail, rendered in Blender
+
+```text
+A 10-second shot rendered in Blender with Cycles: a dandelion seed head backlit by a low sun, its seeds’ fine filaments glowing at their edges, until a breath of wind lifts the first seeds and they drift out of the shallow focus. Choose the framing, the colour and the sound.
+```
+
+- **How it was run:** on 2026-12-09, with audara-studio 0.22.0 in Claude Code 2.1.340, Opus 5.5 at effort
+  xhigh, auto mode on, on Windows 11, in an empty folder, sent from Audara App with the paragraph 7 describes.
+  Blender 5.2.2 LTS was installed, with its path in `BLENDER_BIN`, and Cycles rendered on OptiX on an RTX 5070
+  Laptop GPU. One message and no notes afterwards; it ended at the hand-off, the preview playing the shot's
+  half-size draft, with the final render offered. The maintainer judged that draft. Nothing was spent.
+- **What it asks for:** Blender by name, for what a path tracer lights and the browser doesn't: sun passing
+  through something fine and translucent so its edges glow, in a real shallow focus. Then one event that
+  breaks the stillness and carries things out of that focus.
+- **Left open:** the framing, the colour and the sound, as it says, and how many seeds go and when.
+- **In the test:** the agent built about 160 seeds in code, each an achene, a beak and a parachute of 44 to 54
+  filaments, thin enough for the sun to show through. Of three style frames it chose the head right of centre
+  against a near-black hedge, the sun just out of frame at the top left and its glints in the leaves opened
+  into gold discs, under a slow push. The wind comes in from the right, the head leans about 2.5° on its stem,
+  and ten neighbouring seeds let go in an uneven rhythm, one crossing close to the lens as a blur, leaving a
+  gap in the crown. It plays as slow motion, as if shot at a high frame rate, at 24 fps with a 180° shutter.
+  The sound was synthesized in code: evening air, crickets, the wind crossing right to left on the same gust
+  that leans the head, and a dry whisper and a glass note for each seed, at the moment it comes clear of the
+  crown, which the Blender shot writes out for the sound. The critic's round found a head lit evenly like a
+  matte ball with no glow, a first five seconds that read as a still, release sounds ahead of their seeds, a
+  head that ignored the wind, no gap in the crown and releases evenly spaced. All were fixed, and the fixes
+  wait for the review that comes before the final render. Left open: a palette still mostly one warm hue,
+  seeds hanging in the frame at the end rather than one fading away, and a mix nobody had listened to.
+- **To adapt:** keep "rendered in Blender with Cycles", and choose a subject whose look comes from light
+  passing through or scattering in fine detail (frost, a dewy web, a feather, smoke in a beam). Say where the
+  light comes from and what glows, and name the one event that breaks the stillness. Without Blender, the
+  skill makes the shot in three.js and says what Blender would have added; on the CPU, Blender's final takes
+  many times longer than on a GPU ([blender.md](../skills/code-video/references/blender.md)).
 
 ## Adding a prompt
 
