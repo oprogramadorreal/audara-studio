@@ -521,9 +521,11 @@ written under a rejected cue, and kills with frames half written each leaving a 
 render of every frame; an input saved with its bytes as they were restarting the run (a draft's too), and
 three runs that keep nothing ending the make; a frame cut short and kept, a BMP or a JPEG ffprobe reads at its
 size, found by the whole shot's check, that frame alone removed with its files and drawn again; a sequence
-ffprobe fails to read once read again, and one it never reads kept and named (an ffprobe on the PATH before the
-real one); a program that ended with an error, by itself or while a look was deciding to restart it, and output the
-script refuses, each keeping none of that run's frames; every JPEG of a final cut short refused, its frames
+ffprobe fails to read once read again, and one it never reads kept and named, and the same for the frames a run
+wrote: read again, the final published after one run; never read, the make ended with them kept and the next
+drawing only the last frame again (an ffprobe on the PATH before the real one); a program that ended with an error,
+by itself or while a look was deciding to restart it, and output the script refuses, each keeping none of that
+run's frames; every JPEG of a final cut short refused, its frames
 removed; an input changed with its size and time kept refused when the final is published, the frames that make
 drew removed; a frame's file renamed when its program is done published under its name, in one run; a make ended
 after its frames

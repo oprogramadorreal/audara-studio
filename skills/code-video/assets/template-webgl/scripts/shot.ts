@@ -897,17 +897,22 @@ async function render(r: Recipe, job: Job, first: number, last: number, out: str
   const res = await runProgram(cmd, { cwd: r.cwd, env: env as Record<string, string>, tick });
   if (res.stopped) fail(res.stopped);
   if (res.code !== 0) throw new RunFailed(`${r.shot}: the program exited with code ${res.code} (its output is above); the shot is as it was`);
-  try {
-    const { ext, other } = framesWritten(out, first, last);
-    const rows = await probeFrames(out, ext, first, last - first + 1, r.fps);
-    const wrong = rows.findIndex((x) => x.w !== w || x.h !== h);
-    if (wrong >= 0) fail(`${r.shot}: frame ${String(first + wrong).padStart(6, '0')}.${ext} is ${rows[wrong]!.w}x${rows[wrong]!.h}, not the ${w}x${h} asked for ({width}x{height}: ${job.tier === 'draft' ? 'the draft\'s fraction of the recipe\'s size' : 'the recipe\'s size times the scale'})`);
-    const alpha = rows.some((x) => /rgba|bgra|argb|abgr|gbrap|yuva|^ya/.test(x.fmt));
-    return { ext, other, alpha, seconds: (Date.now() - t0) / 1000 };
-  } catch (e) {
-    // (output refused is the run's own failure: none of it is kept, whatever the looks saw)
-    throw e instanceof Fail && !(e instanceof RunFailed) ? new RunFailed(e.message) : e;
-  }
+  // (output refused is the run's own failure: none of it is kept, whatever the looks saw)
+  let written: ReturnType<typeof framesWritten>;
+  try { written = framesWritten(out, first, last); }
+  catch (e) { throw e instanceof Fail && !(e instanceof RunFailed) ? new RunFailed(e.message) : e; }
+  const { ext, other } = written;
+  // (frames ffprobe can't read are read once more, an I/O error of a moment costing nothing; read wrong again, the make
+  // ends as it stands, its looks' frames kept: the next make's check of the whole shot draws again any that don't read)
+  const rows = await probeFrames(out, ext, first, last - first + 1, r.fps).catch((e: unknown) => {
+    if (!(e instanceof Fail)) throw e;
+    log(`  ${r.shot}: ${e.message}; reading them once more`);
+    return probeFrames(out, ext, first, last - first + 1, r.fps);
+  });
+  const wrong = rows.findIndex((x) => x.w !== w || x.h !== h);
+  if (wrong >= 0) throw new RunFailed(`${r.shot}: frame ${String(first + wrong).padStart(6, '0')}.${ext} is ${rows[wrong]!.w}x${rows[wrong]!.h}, not the ${w}x${h} asked for ({width}x{height}: ${job.tier === 'draft' ? 'the draft\'s fraction of the recipe\'s size' : 'the recipe\'s size times the scale'})`);
+  const alpha = rows.some((x) => /rgba|bgra|argb|abgr|gbrap|yuva|^ya/.test(x.fmt));
+  return { ext, other, alpha, seconds: (Date.now() - t0) / 1000 };
 }
 
 /** Engine support for a shot's versions (manifest "dir"): this project's src/engine/footage.ts. */

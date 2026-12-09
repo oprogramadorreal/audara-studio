@@ -1148,14 +1148,14 @@ test('a frame cut short and left so for longer than two looks is kept, but the w
   } finally { p.done(); }
 });
 
-test('a final whose frames each read whole, but not as one sequence, is kept: ffprobe failing once on the sequence, the make reads it again and publishes; failing each time, it stops with its frames kept and says how to render them all again', () => {
-  // (ffprobe on the PATH before the real one: on the sequence of the frames kept, frames/%06d, it fails as on an I/O
-  // error, once or always)
+test('a final whose frames each read whole, but not as one sequence, is kept: ffprobe failing once on the sequence, the make reads it again and publishes; failing each time, it stops with its frames kept and says how to render them all again; the frames a run wrote, read once more, and failing again kept for the next make', () => {
+  // (ffprobe on the PATH before the real one: on the sequence of the frames kept, frames/%06d, or those a run wrote,
+  // run-<id>/%06d with PROBEAT=/run-, it fails as on an I/O error, once or always)
   const real = Bun.which('ffprobe');
   check(real, 'ffprobe is not on the PATH');
   const shim = mkdtempSync(path.join(os.tmpdir(), 'ffprobe shim '));
   writeFileSync(path.join(shim, 'shim.ts'), `const a = process.argv.slice(2), mark = ${JSON.stringify(path.join(shim, 'failed'))};
-if (a.includes('image2') && a.some((x) => x.replaceAll('\\\\', '/').includes('/frames/%06d')) && process.env.PROBEFAIL && (process.env.PROBEFAIL === 'always' || !require('node:fs').existsSync(mark))) { require('node:fs').writeFileSync(mark, 'x'); console.error('Input/output error'); process.exit(1); }
+if (a.includes('image2') && a.some((x) => x.replaceAll('\\\\', '/').includes(process.env.PROBEAT || '/frames/%06d')) && process.env.PROBEFAIL && (process.env.PROBEFAIL === 'always' || !require('node:fs').existsSync(mark))) { require('node:fs').writeFileSync(mark, 'x'); console.error('Input/output error'); process.exit(1); }
 const r = Bun.spawnSync([${JSON.stringify(real)}, ...a], { stdout: 'inherit', stderr: 'inherit', stdin: 'ignore' });
 process.exit(r.exitCode ?? 1);
 `);
@@ -1163,7 +1163,7 @@ process.exit(r.exitCode ?? 1);
   if (process.platform === 'win32') check(Bun.spawnSync(['bun', 'build', path.join(shim, 'shim.ts'), '--compile', '--outfile', path.join(shim, 'ffprobe.exe')], { stdout: 'pipe', stderr: 'pipe' }).exitCode === 0, 'the shim was not built');
   else { writeFileSync(path.join(shim, 'ffprobe'), `#!/bin/sh\nexec bun "$(dirname "$0")/shim.ts" "$@"\n`); chmodSync(path.join(shim, 'ffprobe'), 0o755); }
   const key = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
-  const withShim = (mode: string) => ({ [key]: `${shim}${path.delimiter}${process.env[key]}`, PROBEFAIL: mode });
+  const withShim = (mode: string, at = '') => ({ [key]: `${shim}${path.delimiter}${process.env[key]}`, PROBEFAIL: mode, PROBEAT: at });
   try {
     const p = project(TIERED);
     try {
@@ -1185,6 +1185,31 @@ process.exit(r.exitCode ?? 1);
       const r = d.shot(['make'], withShim('always'));
       check(r.code === 1 && /bars: the frames of this draft each read whole, but not as one shot \(.+\): make it again/.test(r.out) && !/delete that folder/.test(r.out), `the draft: ${r.code} ${r.out}`);
     } finally { d.done(); }
+    // (the frames a run wrote, failing once: read again, the final is published after one run of the program)
+    rmSync(path.join(shim, 'failed'), { force: true });
+    const o = project(TIERED);
+    const olog = path.join(o.root, 'calls.jsonl');
+    try {
+      check(o.shot(['make']).code === 0, 'the draft');
+      const r = o.shot(['make', '--final'], { ...withShim('once', '/run-'), LOG: olog });
+      check(existsSync(path.join(shim, 'failed')), `the shim was not used on the run: ${r.out}`);
+      check(r.code === 0 && /bars: ffprobe can't read the frames in .*: Input\/output error; reading them once more/.test(r.out) && o.json('footage/bars/manifest.json').tier === 'final', `a run read once more: ${r.code} ${r.out}`);
+      check(calls(olog).length === 1, `the runs: ${calls(olog).map((c) => `${c.first}-${c.last}`).join(' ')}`);
+    } finally { o.done(); }
+    // (failing each time, once its frames were seen whole: the make ends, they are kept, and the next make draws only the
+    // last frame again, for the files of the whole shot, before it publishes)
+    const a = project(TIERED);
+    const alog = path.join(a.root, 'calls.jsonl');
+    try {
+      check(a.shot(['make']).code === 0, 'the draft');
+      const r = a.shot(['make', '--final'], { ...withShim('always', '/run-'), FRAME_MS: '0', ENDSLEEP: '25000', LOG: alog });
+      check(r.code === 1 && /^shot: ffprobe can't read the frames in .*run-.*: Input\/output error\r?$/m.test(r.out) && a.json('footage/bars/manifest.json').tier === 'draft', `a run that can't be read: ${r.code} ${r.out}`);
+      check(keptFrames(a) === 12, `the frames kept: ${keptFrames(a)}`);
+      const again = a.shot(['make', '--final'], { LOG: alog });
+      check(again.code === 0 && a.json('footage/bars/manifest.json').tier === 'final', `the make after it: ${again.code} ${again.out}`);
+      const runs = calls(alog).map((c) => `${c.first}-${c.last}`).join(' ');
+      check(runs === '1-12 12-12', `the runs: ${runs}`);
+    } finally { a.done(); }
   } finally { rmSync(shim, { recursive: true, force: true }); }
 });
 

@@ -884,7 +884,10 @@ so the director's notes can't wait on a final per edit (history.md, 0.22.0).
   is what the program left (a frame's file written under a passing name and renamed at the end goes in under its
   name). A run whose program ends with an error by itself, or whose output shot.ts refuses (a link to a folder,
   say), keeps none of its frames and ends the make: a program can write a frame and then reject it, and only a
-  run the make ended (a change of the inputs) or a make ended from outside keeps what its looks saw. A final
+  run the make ended (a change of the inputs) or a make ended from outside keeps what its looks saw. Frames
+  ffprobe can't read are not refused output: they are read once more, and failing again the make ends with what
+  its looks saw kept, since the next make's check of the whole shot draws again any frame that doesn't read (an
+  I/O error of a moment shouldn't cost a final its hours). A final
   whose inputs changed with their sizes and times as the looks found them, so that only the bytes read when it
   is published show it, is refused, and the frames that make drew go with it: which of them show the change
   can't be told (those of earlier makes, drawn before it began, stay).

@@ -66,7 +66,7 @@ function check(value: unknown, message: string): asserts value {
   if (!value) throw new Error(message);
 }
 const cases: [string, () => void][] = [];
-const test = (name: string, run: () => void) => cases.push([name, run]);
+const test = (name: string, run: () => void | Promise<void>) => cases.push([name, run]);
 function plan(cuts: number[], scenes: Piece[], shutter = 0.2, end = 960) {
   const pieces = helpers.planPieces(0, end, 60, cuts, scenes, shutter);
   check(pieces.length > 0 && pieces[0]![0] === 0 && pieces.at(-1)![1] === end, 'range not covered');
@@ -225,16 +225,17 @@ test('a page\'s shots are those its last load opened, each manifest read as the 
   const r = helpers.shotReads(O);
   let late!: (t: string) => void;
   r.seen(url('a'), async () => JSON.stringify({ dir: 'g1-aaaaaaaa' }));
-  r.seen(url('slow'), () => new Promise<string>((ok) => { late = ok; }));
   await Promise.all(r.reading);
   check(r.shots.get('a')?.dir === 'g1-aaaaaaaa', 'the first load\'s read');
+  // (a read of the first load still under way when the page loads again: it lands after the second load's reads)
+  r.seen(url('slow'), () => new Promise<string>((ok) => { late = ok; }));
+  const slow = r.reading.at(-1)!;
   r.reset();
   r.seen(url('b'), async () => '\uFEFF' + JSON.stringify({ dir: 'g2-bbbbbbbb' }));
   r.seen(url('broken'), async () => '{ not json');
   r.seen(`${O}/videos/one/assets/footage/c/manifest.json`, async () => '{}');
   late(JSON.stringify({ dir: 'g9-99999999' }));
-  await Promise.all(r.reading);
-  await Bun.sleep(10);
+  await Promise.all([...r.reading, slow]);
   check(JSON.stringify([...r.shots]) === JSON.stringify([['b', { dir: 'g2-bbbbbbbb' }], ['broken', null]]), `the second load's: ${JSON.stringify([...r.shots])}`);
 });
 test('a render\'s refusal of a shot\'s draft gives the command for its final at the render\'s scale (a 4K master of a 720p video: --scale 3)', () => {
@@ -320,7 +321,7 @@ try {
     'tsconfig.json', 'tsconfig.scripts.json', 'tsconfig.base.json', 'bun.lockb', 'footage/shot/full/000001.jpg',
   ]) write(name, 'fixture');
   for (const [name, run] of cases) {
-    try { run(); passed++; console.log('PASS ' + name); }
+    try { await run(); passed++; console.log('PASS ' + name); }
     catch (e) { console.log('FAIL ' + name + ': ' + (e as Error).message); }
   }
 } finally {

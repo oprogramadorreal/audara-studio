@@ -2599,7 +2599,9 @@ look decided to restart it, taken for the make's doing (its frames were publishe
 changed with its size and time kept refused at publishing but its frames kept for the next make (they go now);
 output shot.ts refused, a link to a folder, kept for a retry that left it out; every JPEG of a final cut short
 taken as the format's diagnostic; and a frame's file renamed at the end leaving the run with nothing to move.
-Each is now a test that failed before the change.
+Each is now a test that failed before the change. Treating every check of a run's output as refused output went
+too far: one ffprobe read error on a finished final threw all its frames away, so a run's frames that don't read
+are read once more, and failing again are kept for the next make's check, as before.
 
 **Left out:** browser versions of the study's techniques (a light's glow in the realism kit's haze, AgX in the
 engine, shaded fur ribbons with a faked inner glow), a GLB stand-in that previews a Blender shot live, and a
