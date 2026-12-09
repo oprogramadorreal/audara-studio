@@ -229,9 +229,9 @@ A 10-second shot rendered in Blender with Cycles: a dandelion seed head backlit 
   Blender 5.2.2 LTS was installed, with its path in `BLENDER_BIN`, and Cycles rendered on OptiX on an RTX 5070
   Laptop GPU. One message and no notes afterwards; it ended at the hand-off, the preview playing the shot's
   half-size draft, with the final render offered. The maintainer judged that draft. Nothing was spent.
-- **What it asks for:** Blender by name, for what a path tracer lights and the browser doesn't: sun passing
-  through something fine and translucent so its edges glow, in a real shallow focus. Then one event that
-  breaks the stillness and carries things out of that focus.
+- **What it asks for:** Blender by name, to trace a low sun through fine, translucent filaments so their
+  edges glow, in shallow focus. Then one event that breaks the stillness and carries things out of that
+  focus.
 - **Left open:** the framing, the colour and the sound, as it says, and how many seeds go and when.
 - **In the test:** the agent built about 160 seeds in code, each an achene, a beak and a parachute of 44 to 54
   filaments, thin enough for the sun to show through. Of three style frames it chose the head right of centre
