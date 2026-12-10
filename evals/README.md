@@ -406,7 +406,8 @@ placed after that end, or one playing only a pause inside a sentence, dubbing no
 translate written before any mix is built; the voice test of a rewritten paragraph being its new take; a transcriber's language codes in their
 older and individual forms; `--language` kept in the command eleven.py suggests; grouped effects keeping the video's gains,
 and each effect's gain read back from a record of each mix.py since it was recorded (a hand setting from the plan,
-a solved gain without set_db less its cut and `effects_gain_db`);
+a solved gain without set_db, or with one that no longer gives its final gain as mix.py multiplies gains, less its
+cut and `effects_gain_db`);
 a sentence too long for its place left open, its track "incomplete"; and speech that would run past the end of a
 video cut close after its narration left open. It needs ffmpeg and uv, and takes about two and a half minutes.
 `test_render_failures.ts` checks encoder exits, socket write failures, cancellation and ffprobe preflight
@@ -596,7 +597,8 @@ kept whole-file transcript, the transcription patched with a stand-in that hears
 the clips priced and asked for first, kept for a free re-run, used from memory when they can't be kept, the
 take's two channels kept (in opposite phase, a mix-down would cancel), a dropped first word and a changed one read
 as written, a word said twice found in its place both ways, a phrase said twice a moment apart read at its own
-time (and "other" where the clip has its neighbours only at the other), an extra or a dropped word the clip hears
+time (and "other" where the clip has its neighbours only at the other), a last word not credited by the same word
+heard a second earlier, an extra or a dropped word the clip hears
 otherwise left as "other" (an extra word too, where the clip hears another word in its place), no clip bought for a word that could lie
 anywhere in a minute or that would be the whole file (and either one in the JSON with its reason),
 and a long run of differences cut into clips of at most 8 s that never overlap. On Windows it also runs `tts`
@@ -613,7 +615,8 @@ loudest 100 ms. A clean variant lists nothing, with and without words.json: drum
 set by hand over the music listed with how long it stays over, and its line; the same at one of the plan's hits
 listed for its second second only (and the part of the next line it covers, with that share), a crash at a hit and
 a loud crash in the music's rest not listed, a riser whose lead-in into a hit is over the music listed, and a cue
-with a second burst between two hits held to the nearer whichever is listed first; a hop
+with a second burst between two hits held to the nearer whichever is listed first, and one at frame 241 of 24 fps
+between hits at 240 and 242 held to the earlier, from its own sample; a hop
 whose landing comes 0.6 s after its onset noted with its lift there, solved and set by hand; a line from 0 to
 0.13 s not charged with an effect that starts after its windows; the stacking cut on one of two effects 0.1 s
 apart and not on one marked `"cluster": false`; an effect past the mix's end printed as outside it; the report

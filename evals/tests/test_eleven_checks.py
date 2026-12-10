@@ -266,6 +266,23 @@ class SttTest(unittest.TestCase):
                 self.assertEqual(code, 0, d)
                 self.assertEqual([r["verdict"] for r in d["rechecks"]], [verdict], d["rechecks"])
 
+    def test_a_last_word_is_read_at_its_own_time(self):
+        # The script's last word, "home", heard "slow" at 3.60 s in a take whose music runs on after it: the clip
+        # hears "home" earlier, at 2.65 s, and "straight" at 3.60 s. The "home" after "go" isn't where the whole file
+        # heard the difference: "other". A clip that hears "home" at 3.60 s reads it as written.
+        whole = [("We", 2.0), ("go", 2.3), ("slow", 3.6)]
+        for truth, verdict in (([("We", 2.0), ("go", 2.3), ("home", 2.65), ("straight", 3.6)], "other"),
+                               ([("We", 2.0), ("go", 2.3), ("home", 3.6)], "as written")):
+            with self.subTest(truth=truth):
+                self.calls.clear()
+                self.prepare("We go home.", whole, truth, 9.0)
+                with patch.dict(os.environ, {"ELEVENLABS_API_KEY": "eval-fake-key-0f3a9c"}), \
+                        patch.object(eleven, "transcribe", self.fake_transcribe), \
+                        patch.object(eleven, "keep_transcript", lambda path, j: None):
+                    code, d = run(*self.stt("--recheck", "--yes"))
+                self.assertEqual(code, 0, d)
+                self.assertEqual([r["verdict"] for r in d["rechecks"]], [verdict], d["rechecks"])
+
     def test_a_clip_that_hears_neither_reading_decides_nothing(self):
         # an extra word heard ("um") where the clip hears another ("er"), and a word dropped ("will") where the clip
         # hears another in its place ("might"): neither reading has evidence, so "other", not a verdict by default

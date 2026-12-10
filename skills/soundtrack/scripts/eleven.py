@@ -3712,8 +3712,8 @@ def recheck(a, out: Out, w: Where, audio: Path, asha: str, y: np.ndarray, diffs:
 
     def frames(tw: list[tuple], lk: list[str], rk: list[str], longest: int) -> list[tuple]:
         """Each place the clip has the difference's neighbours (lk before, rk after, up to longest + 2 words apart,
-        every such pair): (where lk ends, where rk starts, the words between). With one neighbour, the words on its
-        open side."""
+        every such pair): (where lk ends, where rk starts, the words between, with their times). With one neighbour,
+        the words on its open side."""
         keys = [x[0] for x in tw]
         at = lambda i, seq: keys[i:i + len(seq)] == seq
         found = []
@@ -3721,11 +3721,11 @@ def recheck(a, out: Out, w: Where, audio: Path, asha: str, y: np.ndarray, diffs:
             if at(i, lk):
                 a = i + len(lk)
                 if not rk:
-                    found.append((tw[a - 1][2], None, keys[a:]))
-                found += [(tw[a - 1][2], tw[j][1], keys[a:j])
+                    found.append((tw[a - 1][2], None, tw[a:]))
+                found += [(tw[a - 1][2], tw[j][1], tw[a:j])
                           for j in range(a, min(a + longest + 2, len(keys) - len(rk)) + 1) if rk and at(j, rk)]
         if not lk and rk:
-            found = [(None, tw[j][1], keys[:j]) for j in range(len(keys) - len(rk) + 1) if at(j, rk)]
+            found = [(None, tw[j][1], tw[:j]) for j in range(len(keys) - len(rk) + 1) if at(j, rk)]
         return found
 
     out(f"Around each difference, a clip of {RECHECK_PAD_S:g} s either side transcribed on its own:")
@@ -3754,10 +3754,15 @@ def recheck(a, out: Out, w: Where, audio: Path, asha: str, y: np.ndarray, diffs:
                           if off(f) <= RECHECK_EDGE_S)
             place = near[0][2] if near and (len(near) == 1 or near[1][0] > 2 * near[0][0]) else None
             # (each reading needs evidence of its own: the words between its neighbours there, or with one
-            # neighbour the words on its open side; a clip that hears neither, or both, decides nothing)
+            # neighbour the words on its open side, heard within RECHECK_EDGE_S of where the whole file heard the
+            # difference; a clip that hears neither, or both, decides nothing)
+            s0, s1 = d["span"][0] - c[0] - RECHECK_EDGE_S, d["span"][1] - c[0] + RECHECK_EDGE_S
             mid = place[2] if place else []
-            seen = lambda x: place is not None and (mid == x if lk and rk else
-                                                    bool(x) and (mid[-len(x):] if not lk else mid[:len(x)]) == x)
+            inside = lambda ws: all((w[1] is None or w[1] >= s0) and (w[2] is None or w[2] <= s1) for w in ws)
+            side = lambda x: mid[len(mid) - len(x):] if not lk else mid[:len(x)]
+            seen = lambda x: place is not None and (
+                [w[0] for w in mid] == x if lk and rk else
+                bool(x) and len(mid) >= len(x) and [w[0] for w in side(x)] == x and inside(side(x)))
             as_written, same = seen(want), seen(got_k)
             if place is None:
                 verdict, why = "other", ("the clip has the words around it more than once near there: it can't "

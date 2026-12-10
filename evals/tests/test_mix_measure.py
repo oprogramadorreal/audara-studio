@@ -645,14 +645,26 @@ class MixMeasureTest(unittest.TestCase):
                 self.assertFalse(e[0]["listed"], e[0])
                 self.assertNotIn(3, [x["i"] for x in rep["effects_over_music"]["lines"] if x["listed"]])
                 self.assertIn("none measured outside the plan's hits (each to a second after it)", printed)
+        # Frames 240 and 242 at 24 fps as hits and the cue at 241, 2,000 samples from each: the earlier, from the
+        # cue's own sample (its time in the record, 10.0417 s, is nearer the later), so its second burst, past the
+        # earlier hit's second, is listed.
+        d = self.project("hit-frames", m, {}, effects=[{"file": "in/burst.wav", "at": 241 / 24, "gain_db": 0}])
+        write(d / "in" / "burst.wav", burst)
+        plan = json.loads((d / "mix.json").read_text(encoding="utf-8"))
+        (d / "mix.json").write_text(json.dumps({**plan, "hits": [242 / 24, 240 / 24]}), encoding="utf-8")
+        rep, _ = self.build(d)
+        e = rep["effects_over_music"]["effects"]
+        self.assertEqual(e[0].get("at_hit"), 10.0, e[0])
+        self.assertTrue(e[0]["listed"], e[0])
 
     def test_an_effect_between_two_hits_takes_the_earlier(self):
         # 10.3 s is 4,800 samples from both 10.2 and 10.4 (floats put 10.4 nearer); listed either way
+        at = lambda t: int(round(t * SR))
         for hits in ([10.2, 10.4], [10.4, 10.2]):
-            self.assertEqual(mix.nearest_hit(10.3, hits), 10.2)
-        self.assertEqual(mix.nearest_hit(10.2, [10.0, 10.2]), 10.2)
-        self.assertEqual(mix.nearest_hit(10.2, [10.2, 10.0]), 10.2)
-        self.assertIsNone(mix.nearest_hit(10.6, [10.2, 10.0]))  # (past FXM_HIT_S of both)
+            self.assertEqual(mix.nearest_hit(at(10.3), hits), 10.2)
+        self.assertEqual(mix.nearest_hit(at(10.2), [10.0, 10.2]), 10.2)
+        self.assertEqual(mix.nearest_hit(at(10.2), [10.2, 10.0]), 10.2)
+        self.assertIsNone(mix.nearest_hit(at(10.6), [10.2, 10.0]))  # (past FXM_HIT_S of both)
 
     def test_a_short_line_is_measured_on_its_own_windows(self):
         # A line from 0.00 to 0.13 s and an effect that starts at 0.36 s: the line's windows, centred in it, end by

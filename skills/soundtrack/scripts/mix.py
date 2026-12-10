@@ -2113,10 +2113,10 @@ def placed(s: np.ndarray, start: int, g: float, g_stem: np.ndarray, a: int, b: i
     return out
 
 
-def nearest_hit(t: float, hits: list[float]) -> float | None:
-    """The plan's hit an effect at t (s) is at: the nearest within FXM_HIT_S, the earlier on a tie, so the order the
-    hits are listed in changes nothing; measured in samples (10.3 s is as near 10.2 as 10.4, which floats don't say)."""
-    at = round(t * SR)
+def nearest_hit(at: int, hits: list[float]) -> float | None:
+    """The plan's hit an effect whose cue lands at sample `at` is at: the nearest within FXM_HIT_S, the earlier on a
+    tie, so the order the hits are listed in changes nothing; measured in samples (10.3 s is as near 10.2 as 10.4,
+    which floats don't say), from the cue's own sample (its time in the record is rounded)."""
     near = [(abs(round(h * SR) - at), h) for h in hits]
     return min([x for x in near if x[0] <= round(FXM_HIT_S * SR)], default=(0, None))[1]
 
@@ -2908,7 +2908,7 @@ def cmd_build(args) -> dict:
                       "band_hz": [round(band[0]), round(band[1])], "gain_db": dbv(sol["gain"]),
                       "set_db": e["gain_db"] if e["gain_db"] is not None else dbv(sol["gain"]), "bound": sol["bound"],
                       "unreachable": sol["unreachable"], "target_db": e["target_db"] if e["gain_db"] is None else None,
-                      "_g": sol["gain"], "_start": start, "_W": W, "_band": band})
+                      "_g": sol["gain"], "_start": start, "_cue": int(round(e["t"] * SR)), "_W": W, "_band": band})
         if start < 0:
             notes.append(f"{e['where']} would start {-start / SR * 1000:.0f} ms before 0 s; its first part is cut")
         tail = s[max(0, n - start):]
@@ -3054,14 +3054,14 @@ def cmd_build(args) -> dict:
     # one of the plan's hits from the hit (or its own time, if earlier) to FXM_HIT_HOLD_S after it: meant to land
     # louder there; a riser's lead-in into the hit and a long sound's tail after it count.
     kf = None
-    fx_hit = [nearest_hit(row["time"], [t for _, t in hit_times]) for row in frows]
+    fx_hit = [nearest_hit(row["_cue"], [t for _, t in hit_times]) for row in frows]
     if frows and bed_name == "music":
         for i0 in range(0, n, SR * 10):
             mix_r[i0:i0 + SR * 10] -= mo_r[i0:i0 + SR * 10]
         for row, info, h in zip(frows, fx_info, fx_hit):
             if h is None:
                 continue
-            a_ = max(0, row["_start"], int(round(min(h, row["time"]) * SR)))
+            a_ = max(0, row["_start"], min(int(round(h * SR)), row["_cue"]))
             b_ = min(n, row["_start"] + len(info["s"]), int(round((h + FXM_HIT_HOLD_S) * SR)))
             if b_ > a_:
                 mix_r[a_:b_] -= placed(info["s"], row["_start"], row["_g"], g_stem, a_, b_).astype(np.float32)
@@ -3124,7 +3124,7 @@ def cmd_build(args) -> dict:
         erows = []
         for i, (row, info, at_hit) in enumerate(zip(frows, fx_info, fx_hit)):
             m = effect_over_music(info["s"], row["_start"], row["_g"], g_stem, km_r, rest,
-                                  (int(round(min(at_hit, row["time"]) * SR)), int(round((at_hit + FXM_HIT_HOLD_S) * SR)))
+                                  (min(int(round(at_hit * SR)), row["_cue"]), int(round((at_hit + FXM_HIT_HOLD_S) * SR)))
                                   if at_hit is not None else None)
             erows.append({"fx": i, "file": row["file"], "time": row["time"], **m,
                           **({"at_hit": round(at_hit, 3)} if at_hit is not None else {}),

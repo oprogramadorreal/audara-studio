@@ -2265,11 +2265,17 @@ def effects_as_mixed(raw: dict, frows: list[dict], rebase) -> list[dict]:
     is_num = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool)
     by_hand = lambda e: e.get("gain_db") if isinstance(e, dict) and is_num(e.get("gain_db")) else None
 
+    def mixed(sd: float, fr: dict) -> float:  # (the final gain mix.py makes of a setting, its arithmetic and rounding)
+        g = 10 ** (sd / 20) * cluster_x(fr)
+        if trim:
+            g *= 10 ** (trim / 20)
+        return round(20 * math.log10(g), 2) + 0.0 if g > 0 else -120.0
+
     def solved(fr: dict) -> float:
-        cut, sd = cluster_db(fr), fr.get("set_db")
-        if is_num(sd) and (not is_num(fr.get("gain_db")) or round(sd + cut + trim, 2) == round(fr["gain_db"], 2)):
+        sd = fr.get("set_db")
+        if is_num(sd) and (not is_num(fr.get("gain_db")) or mixed(sd, fr) == round(fr["gain_db"], 2)):
             return sd
-        return round(fr["gain_db"] - cut - trim, 3)
+        return round(fr["gain_db"] - cluster_db(fr) - trim, 3)
 
     return [{"file": rebase(e["file"]), "at": fr["time"], "align": fr.get("align", "onset"),
              "gain_db": by_hand(e) if by_hand(e) is not None else solved(fr),
@@ -2278,10 +2284,15 @@ def effects_as_mixed(raw: dict, frows: list[dict], rebase) -> list[dict]:
             for e, fr in zip(raw.get("effects") or [], frows)]
 
 
+def cluster_x(frow: dict) -> float:
+    """The cut for effects close together, as recorded in an effect's bound: the factor its gain was multiplied by."""
+    m = re.search(r"x([0-9.]+) \(within", str(frow.get("bound", "")))
+    return float(m.group(1)) if m and float(m.group(1)) > 0 else 1.0
+
+
 def cluster_db(frow: dict) -> float:
     """The cut an older mix.py recorded only in an effect's bound (made again on a plan that repeats its gain)."""
-    m = re.search(r"x([0-9.]+) \(within", str(frow.get("bound", "")))
-    return 20 * math.log10(float(m.group(1))) if m and float(m.group(1)) > 0 else 0.0
+    return 20 * math.log10(cluster_x(frow))
 
 
 def compare_lines(orig_rec: dict, dub_rec: dict) -> list[dict]:
