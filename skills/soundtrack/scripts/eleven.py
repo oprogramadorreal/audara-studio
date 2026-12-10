@@ -226,7 +226,16 @@ FLAT_BINS = 24  # flatness is measured over at least 24 FFT bins (517 Hz at 2048
 LONG_S = 0.8  # longer than 0.8 s is too long for a transition that repeats
 ONSET_DB = 30.0  # onset = first 5 ms within 30 dB of the loudest 5 ms (the sound's attack)
 ACTIVE_DB = 26.0  # active = within 26 dB (5% amplitude) of the loudest moment
-NOISY_WORDS = ("whoosh", "swoosh", "swish", "wind", "air", "noise", "static", "rain", "hiss", "breath")
+# Words in a prompt that ask for what a flag measures: the flag then doesn't reject (or rank down) what was asked for.
+# A stomp is mostly under 150 Hz, rain mostly over 6 kHz, a whoosh is noise (one explainer's screening rejected 70
+# of 106 candidates, every robot stomp as "boomy" with 93-98% of its energy under 150 Hz). Stems, matched at a word's
+# start ("stomps", "rumbling"; not "rain" in "train"), and not after a no, not or without in the same clause ("soft
+# short whoosh, no low rumble"). What sounds high is noise-like too, so HISSY_WORDS also clear "noise-like".
+BOOMY_WORDS = ("boom", "thud", "thump", "stomp", "impact", "rumbl", "explosi", "explod", "slam", "quake", "kick",
+               "bass", "drum")
+HISSY_WORDS = ("hiss", "rain", "steam", "sizzl", "spray", "weld", "fizz", "crackl", "sparkl", "shimmer", "cymbal")
+NOISY_WORDS = ("whoosh", "swoosh", "swish", "wind", "air", "noise", "static", "rain", "hiss", "breath", "whir")
+NOT_WORDS = ("no", "not", "without", "less")
 
 
 # ---------------------------------------------------------------------------------------------
@@ -2382,7 +2391,13 @@ def assemble_narration(out: Out, w: Where, script: Path, blocks: list[Block], pa
     wav_path = w.audio_dir / "narration.wav"
     pcm = to_pcm16(mix)
     data = wav_bytes(pcm)
-    changed = write_bytes(wav_path, data)
+    try:
+        changed = write_bytes(wav_path, data)
+    except PermissionError as e:  # Windows: a file the preview plays can't be replaced while it is served
+        raise Fail(ERROR, f"cannot replace {rel(wav_path)} ({e.strerror or e}): it is open somewhere (a project's "
+                          f"running preview, a player or an editor?). Close it and run the same command again (the "
+                          f"takes are kept: nothing more is spent); for the preview, `bun scripts/render.ts preview "
+                          f"--stop`, then start it again")
     asha = sha256_bytes(data)
     y_out = pcm.astype(np.float32) / 32768.0  # the samples in the file, as ffmpeg (and align.py) decode them
 
@@ -3216,6 +3231,19 @@ def write_song_words(w: Where, main: Path, chunks: list[dict], wt: list[dict]) -
 # sfx
 
 
+def asked_for(prompt: str | None, words: tuple[str, ...]) -> str | None:
+    """The prompt's first word that starts with one of `words` (not after a no, not or without in its clause), or
+    None."""
+    for clause in re.split(r"[,;.:!?()]|\b(?:and|but|then|with)\b", (prompt or "").lower()):
+        negated = False
+        for tok in re.findall(r"[a-z]+", clause):
+            if tok in NOT_WORDS:
+                negated = True
+            elif not negated and any(tok.startswith(w) for w in words):
+                return tok
+    return None
+
+
 def screen(path: Path, prompt: str | None = None) -> dict:
     """Measure an effect before anyone listens: where it starts (its onset, for placement), how
     long it sounds, and whether it reads as a boom, hiss or noise."""
@@ -3254,20 +3282,29 @@ def screen(path: Path, prompt: str | None = None) -> dict:
     flat_f = np.exp(np.log(P[:, band] + 1e-20).mean(1)) / (P[:, band].mean(1) + 1e-20)
     flat = float((flat_f * fe).sum() / (fe.sum() + 1e-20))
     dur = float(a1 - a0)
-    noisy_ok = bool(prompt) and any(x in prompt.lower() for x in NOISY_WORDS)
-    flags = []
+    boom_w, hiss_w = asked_for(prompt, BOOMY_WORDS), asked_for(prompt, HISSY_WORDS)
+    noise_w = asked_for(prompt, NOISY_WORDS) or hiss_w
+    boomy_ok, hissy_ok, noisy_ok = bool(boom_w), bool(hiss_w), bool(noise_w)
+    flags, info = [], []
     if low > BOOM_SHARE:
-        flags.append("boomy")
+        if boomy_ok:
+            info.append(f"{low * 100:.0f}% of it under 150 Hz, as \"{boom_w}\" asks: not counted as boomy")
+        else:
+            flags.append("boomy")
     if high > HISS_SHARE:
-        flags.append("hissy/clicky")
+        if hissy_ok:
+            info.append(f"{high * 100:.0f}% of it over 6 kHz, as \"{hiss_w}\" asks: not counted as hissy")
+        else:
+            flags.append("hissy/clicky")
     if flat > NOISE_FLAT and dur >= NOISE_MIN_S and not noisy_ok:
         flags.append("noise-like")
-    info = []
     if dur > LONG_S:
         info.append("long for a repeated transition")
     if onset >= 1 / 60:
         info.append(f"starts {onset * 1000:.0f} ms in: place it at the event minus {onset:.3f} s")
-    score = low / BOOM_SHARE + high / HISS_SHARE + (0 if noisy_ok else flat / NOISE_FLAT)
+    # (what the prompt asks for doesn't rank a candidate down either: among stomps, the least boomy isn't the best)
+    score = ((0 if boomy_ok else low / BOOM_SHARE) + (0 if hissy_ok else high / HISS_SHARE)
+             + (0 if noisy_ok else flat / NOISE_FLAT))
     return {"file": rel(path), "onset_s": r3(onset), "peak_s": r3(peak_t), "rise_ms": round((peak_t - onset) * 1000),
             "active_s": r3(dur), "peak_dbfs": round(20 * math.log10(float(np.abs(y).max()) + 1e-12), 1),
             "below_150hz": round(low, 3), "above_6khz": round(high, 3), "centroid_hz": round(cen),
@@ -3295,8 +3332,10 @@ SFX_SIDES = (".request.json",)
 
 def cmd_sfx(a, out: Out) -> None:
     if a.screen:
-        rows = [screen(Path(p)) if Path(p).is_file() else {"file": p, "error": "not found"} for p in a.screen]
-        out(f"Screened {len(rows)} file{'s' if len(rows) != 1 else ''} (measured; cleanest first):")
+        # (a prompt given with them says what they are meant to be: a library stomp isn't rejected as boomy)
+        rows = [screen(Path(p), a.prompt) if Path(p).is_file() else {"file": p, "error": "not found"} for p in a.screen]
+        out(f"Screened {len(rows)} file{'s' if len(rows) != 1 else ''}"
+            + (f" as \"{a.prompt}\"" if a.prompt else "") + " (measured; cleanest first):")
         out.data["ranked"] = rank_print(out, rows)
         out("Place each by its onset (the event time minus onset_s), not by its file start.")
         return
@@ -3452,41 +3491,35 @@ def cmd_stt(a, out: Out) -> None:
         exp_path = w.data_dir / "words.json"
     else:
         exp_path = None
+    if a.recheck and exp_path is None:
+        raise Fail(USAGE, "--recheck transcribes again around each difference from the expected text: give --expect "
+                          "(or --video with data/words.json)")
     asha = sha256_file(audio)
-    secs = len(decode(audio)) / SR
+    y = decode(audio)
+    secs = len(y) / SR
     cache = w.review_dir / "stt" / f"{audio.stem}.{asha[:12]}.{STT_MODEL}{'.' + a.language if a.language else ''}.json"
     j = read_json(cache)
     if j is None:
         est = {"seconds": r3(secs), "credits": round(STT_CREDITS_PER_MIN * secs / 60),
                "usd": round(STT_USD_PER_HOUR * secs / 3600, 4)}
         cost = f"{secs:.1f} s of audio = about {num(est['credits'])} credits"
+        if a.recheck:  # (merged, the clips never overlap: together they are at most the file again)
+            est["recheck_up_to_credits"] = est["credits"]
+            cost += ", then up to about as much again for the clips around what differs (--recheck)"
         key = get_key()
         if not key:
             raise no_key("the transcription", "stt", [cost])
-        api = Api(key)
         if not a.yes:
             out(f"Would transcribe {rel(audio)} with {STT_MODEL}: {cost}.")
             raise confirm(out, "transcribe it", {"estimate": est})
         note(f"stt: transcribing {rel(audio)} ({secs:.0f} s)")
-        data = {"model_id": STT_MODEL, "timestamps_granularity": "word", "tag_audio_events": "false"}
-        if a.language:
-            data["language_code"] = a.language
-        mime = "audio/wav" if audio.suffix.lower() == ".wav" else "audio/mpeg"
-        with audio.open("rb") as fh:
-            resp = api.call("POST", "/v1/speech-to-text", "speech-to-text", paid=True, data=data,
-                            files={"file": (audio.name, fh, mime)})
-        try:
-            j = resp.json()
-        except ValueError:
-            raise Fail(ERROR, "speech-to-text: the response was not JSON (it may still have been billed)")
-        try:
-            write_json(cache, j)
-        except OSError as e:  # the transcript is used below anyway; only the free re-run is lost
-            note(f"stt: could not keep the transcript in {rel(cache)} ({e.strerror or e}): a re-run pays again")
+        j = transcribe(Api(key), audio, a.language, "speech-to-text")
+        keep_transcript(cache, j)
     heard = [x for x in (j.get("words") or []) if x.get("type", "word") == "word"]
-    out(f"Heard ({j.get('language_code', '?')}, {len(heard)} words): {str(j.get('text', '')).strip()[:400]}")
     res = {"audio": rel(audio), "transcript": j.get("text"), "language": j.get("language_code"),
            "words_heard": len(heard), "cache": rel(cache)}
+    # (the comparison first and the transcript last: a console that keeps only the start of a long output keeps the
+    # differences, which are what the check is for)
     if exp_path is not None:
         exp = expected_words(exp_path, w)
         ek, hk = [say_key(x) for x in exp], [say_key(str(x.get("text", ""))) for x in heard]
@@ -3501,15 +3534,134 @@ def cmd_stt(a, out: Out) -> None:
             said = " ".join(exp[ek_i[i]] for i in range(i0, i1))
             got = " ".join(str(heard[hk_i[k]].get("text", "")) for k in range(j0, j1))
             at = heard[hk_i[j0]].get("start") if j0 < len(hk_i) else None
-            diffs.append({"expected": said, "heard": got, "at": at})
+            # where it is on the audio: the words heard in its place, or, for words not heard at all, the gap between
+            # the heard words around them (a soft first word dropped sits from 0 s to the first word heard)
+            t0 = float(heard[hk_i[j0]]["start"]) if j1 > j0 else (float(heard[hk_i[j0 - 1]]["end"]) if j0 else 0.0)
+            t1 = float(heard[hk_i[j1 - 1]]["end"]) if j1 > j0 else (float(heard[hk_i[j0]]["start"]) if j0 < len(hk_i)
+                                                                    else secs)
+            diffs.append({"expected": said, "heard": got, "at": at, "span": [r3(t0), r3(max(t0, t1))],
+                          "_keys": ([ek[ek_i[i]] for i in range(i0, i1)], [hk[hk_i[k]] for k in range(j0, j1)])})
         out(f"Against {rel(exp_path)}: {same} of {len(ek_i)} words match ({100 * same / max(1, len(ek_i)):.1f}%).")
         for d in diffs[:20]:
             out(f"  expected \"{d['expected']}\", heard \"{d['heard']}\""
                 + (f" at {float(d['at']):.2f} s" if d["at"] is not None else ""))
+        if len(diffs) > 20:
+            out(f"  ({len(diffs) - 20} more in the JSON: --json)")
         if diffs:
             out("Numbers, names and respelled words can differ in writing and still sound right: listen at those times.")
+        if a.recheck and diffs:
+            res["rechecks"] = recheck(a, out, w, audio, asha, y, diffs, a.language or j.get("language_code"))
+        for d in diffs:
+            d.pop("_keys")
         res.update({"expected": rel(exp_path), "matched": same, "expected_words": len(ek_i), "differences": diffs})
+    out(f"Heard ({j.get('language_code', '?')}, {len(heard)} words): {str(j.get('text', '')).strip()[:400]}")
     out.data.update(res)
+
+
+def transcribe(api: Api, path: Path, language: str | None, what: str) -> dict:
+    """One paid speech-to-text call: the transcript's JSON, word by word."""
+    data = {"model_id": STT_MODEL, "timestamps_granularity": "word", "tag_audio_events": "false"}
+    if language:
+        data["language_code"] = language
+    mime = "audio/wav" if path.suffix.lower() == ".wav" else "audio/mpeg"
+    with path.open("rb") as fh:
+        resp = api.call("POST", "/v1/speech-to-text", what, paid=True, data=data, files={"file": (path.name, fh, mime)})
+    try:
+        return resp.json()
+    except ValueError:
+        raise Fail(ERROR, f"{what}: the response was not JSON (it may still have been billed)")
+
+
+def keep_transcript(path: Path, j: dict) -> None:
+    try:
+        write_json(path, j)
+    except OSError as e:  # the transcript is used anyway; only the free re-run is lost
+        note(f"stt: could not keep the transcript in {rel(path)} ({e.strerror or e}): a re-run pays again")
+
+
+RECHECK_PAD_S = 1.5
+# A transcript of a whole file reads each word in the context of all the others, and can drop or change one from it:
+# a soft opening word after a second of music was dropped, and "pedir" read "pediu", a word said earlier; clips of
+# 1.5 s either side read both as written. So --recheck transcribes such a clip around each difference (merged where
+# they overlap): one that reads it as written points at the transcript, one that hears the same at the audio. Neither
+# is a verdict on the sound: both are moments to listen to.
+
+
+def recheck(a, out: Out, w: Where, audio: Path, asha: str, y: np.ndarray, diffs: list[dict],
+            lang: str | None) -> list[dict]:
+    secs = len(y) / SR
+    wins: list[list] = []  # [start, end, [diff indices]] in seconds, merged where they overlap
+    for k, d in sorted(enumerate(diffs), key=lambda kd: kd[1]["span"][0]):
+        a0, a1 = max(0.0, d["span"][0] - RECHECK_PAD_S), min(secs, d["span"][1] + RECHECK_PAD_S)
+        if wins and a0 <= wins[-1][1]:
+            wins[-1][1] = max(wins[-1][1], a1)
+            wins[-1][2].append(k)
+        else:
+            wins.append([a0, a1, [k]])
+    sdir = w.review_dir / "stt"
+    cpath = lambda c: sdir / (f"{audio.stem}.{asha[:12]}.{round(c[0] * 1000)}-{round(c[1] * 1000)}ms.{STT_MODEL}"
+                              f"{'.' + lang if lang else ''}.json")
+    todo = [c for c in wins if read_json(cpath(c)) is None]
+    if todo:
+        clip_s = sum(c[1] - c[0] for c in todo)
+        # (a request priced under one credit is charged one)
+        credits = sum(max(1, round(STT_CREDITS_PER_MIN * (c[1] - c[0]) / 60)) for c in todo)
+        est = {"clips": len(todo), "seconds": r3(clip_s), "credits": credits,
+               "usd": round(STT_USD_PER_HOUR * clip_s / 3600, 4)}
+        cost = (f"{len(todo)} clip{'s' if len(todo) != 1 else ''} around the differences, {clip_s:.1f} s of audio = "
+                f"about {num(credits)} credits")
+        key = get_key()
+        if not key:
+            raise no_key("the clips' transcription", "stt", [cost])
+        if not a.yes:
+            out(f"Would transcribe {cost} ({STT_MODEL}" + (f", held to {lang}" if lang else "") + ").")
+            raise confirm(out, "transcribe the clips", {"estimate": est})
+        api = Api(key)
+        for i, c in enumerate(todo, 1):
+            note(f"stt: clip {i}/{len(todo)}, {c[0]:.2f}-{c[1]:.2f} s")
+            tmp = sdir / f"{audio.stem}.clip.wav"
+            sdir.mkdir(parents=True, exist_ok=True)
+            tmp.write_bytes(wav_bytes(to_pcm16(y[int(round(c[0] * SR)):int(round(c[1] * SR))])))
+            try:
+                keep_transcript(cpath(c), transcribe(api, tmp, lang, f"speech-to-text of the clip at {c[0]:.2f} s"))
+            finally:
+                tmp.unlink(missing_ok=True)
+
+    def holds(seq: list[str], sub: list[str]) -> bool:
+        return bool(sub) and any(seq[i:i + len(sub)] == sub for i in range(len(seq) - len(sub) + 1))
+
+    rows = []
+    out(f"Around each difference, a clip of {RECHECK_PAD_S:g} s either side transcribed on its own:")
+    for c in wins:
+        cj = read_json(cpath(c)) or {}
+        cw = [str(x.get("text", "")) for x in (cj.get("words") or []) if x.get("type", "word") == "word"]
+        ck = [k for k in (say_key(x) for x in cw) if k]
+        text = " ".join(cw)
+        for k in c[2]:
+            d = diffs[k]
+            want, got = d["_keys"]  # (the expected words and the words heard in their place, as matching keys)
+            as_written, same = holds(ck, want), holds(ck, got)
+            if not want:  # words heard where none were expected
+                verdict = "same" if same else "as written"
+                why = ("the clip hears them too" if same
+                       else "the clip doesn't hear them: the whole file's transcript added them")
+            elif not got:  # words expected and not heard
+                verdict = "as written" if as_written else "same"
+                why = ("the clip hears them: the whole file's transcript dropped them" if as_written
+                       else "the clip doesn't hear them either")
+            elif as_written != same:
+                verdict = "as written" if as_written else "same"
+                why = ("the clip reads it as written: the whole file's transcript likely took it from its context"
+                       if as_written else "the clip hears it the same way")
+            else:
+                verdict, why = "other", "the clip reads it another way" if not as_written else "the clip reads both"
+            rows.append({"expected": d["expected"], "heard": d["heard"], "span": d["span"],
+                         "clip": [r3(c[0]), r3(c[1])], "clip_text": text, "verdict": verdict})
+            out(f"  {d['span'][0]:.2f} s expected \"{d['expected']}\", heard \"{d['heard']}\": {why}"
+                f" (clip {c[0]:.2f}-{c[1]:.2f} s: \"{text[:90] + ('...' if len(text) > 90 else '')}\")")
+    out("A clip that reads a word as written points at the transcript, one that hears the same at the audio (a word "
+        "lost, or covered by the music); either way, listen there before changing anything.")
+    return rows
 
 
 # ---------------------------------------------------------------------------------------------
@@ -3578,12 +3730,14 @@ file, whatever seed or format it was made with.
   uv run scripts/eleven.py sfx "soft short whoosh, no low rumble" --n 4 --duration 0.6 --video promo --yes
   uv run scripts/eleven.py sfx "soft short whoosh, no low rumble" --n 4 --duration 0.6 --video promo --pick 3
   uv run scripts/eleven.py sfx --screen library/click.wav library/pop.mp3      (screen any files; free)
+  uv run scripts/eleven.py sfx "heavy robot stomp" --screen library/stomp-*.wav   (a prompt: what they're meant to be)
 Candidates go to audio/sfx/takes/<slug>.takeK.mp3; --pick copies one to audio/sfx/<slug>.mp3
 with its measured onset in the request record.
 """,
     "stt": """examples:
   uv run scripts/eleven.py stt --video intro --yes                  (narration.wav against words.json)
   uv run scripts/eleven.py stt take.mp3 --expect script.txt --language pt --yes
+  uv run scripts/eleven.py stt --video intro --recheck --yes        (and a clip around each difference)
 """,
 }
 
@@ -3724,6 +3878,9 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("audio", nargs="?", help="audio file (default with --video: audio/narration.wav)")
     x.add_argument("--expect", help="expected text: a script or a words.json (default: data/words.json)")
     x.add_argument("--language", help="language code (default: detected)")
+    x.add_argument("--recheck", action="store_true",
+                   help=f"transcribe a clip {RECHECK_PAD_S:g} s either side of each difference on its own (credits, "
+                        "priced first): a whole file's transcript can drop or change a word from its context")
     return p
 
 

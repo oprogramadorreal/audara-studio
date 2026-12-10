@@ -575,6 +575,15 @@ takes from those copied for free, that asking again for takes that exist buys no
 paragraph is inserted before a block with takes they are reused for free and can be picked under its new
 number. It needs ffmpeg, and takes under a minute.
 
+`test_eleven_checks.py` checks `eleven.py`'s free checks: the effect screening against what a prompt asks for (a
+low thud boomy unless a stomp was asked for, a high noise hissy and noise-like unless rain was, "no low rumble"
+still counting a rumble against it, "train" not asking for rain, `sfx "<prompt>" --screen`); `stt`'s report,
+the comparison before the transcript; and `stt --recheck` on a kept whole-file transcript that dropped a first
+word and changed another, the transcription patched: the clips priced and asked for first, each read as written,
+kept for a free re-run. On Windows it also runs `tts` against the mock with narration.wav held open for reading,
+as the preview holds the file it plays: the run stops naming `preview --stop`, the file as it was. It needs
+ffmpeg, and takes a few seconds.
+
 `test_mix_measure.py` checks `mix.py build`'s two lists of moments to listen to, on synthetic stems built
 through a small mix.json (it needs ffmpeg). With a planned hole, a surge, a stop under the voice and its hard
 return, an intended silence, the music ending under the last line on purpose, a loud effect over one line and a
@@ -611,6 +620,7 @@ without `--loop` (no seam). It needs ffmpeg for those, and takes a few seconds.
 ```sh
 uv run evals/tests/test_imagegen.py
 uv run evals/tests/test_eleven_pitch.py
+uv run evals/tests/test_eleven_checks.py
 uv run evals/tests/test_mix_measure.py
 uv run evals/tests/test_dub.py
 uv run evals/tests/test_qc_seam.py

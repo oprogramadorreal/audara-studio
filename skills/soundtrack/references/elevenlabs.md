@@ -292,8 +292,11 @@ Also adapted from motion-video-kit (`references/audio.md`, `scripts/sfx-candidat
   label). A 3D reveal reads better with a musical accent in the score's key than with a noise.
 - **Screen before anyone listens.** `sfx "<prompt>" --n 4 --duration 0.6 --yes` ranks the
   candidates: more than 50% of the energy under 150 Hz reads as a boom; more than 40% over 6 kHz as
-  hiss or a harsh click; broadband noise reads as a whoosh unless a whoosh was asked for; over 0.8 s
-  is long for a transition that repeats. `sfx --screen <files>` does the same for library sounds.
+  hiss or a harsh click; broadband noise reads as a whoosh; over 0.8 s is long for a transition that
+  repeats. What the prompt asks for doesn't count against a candidate (a stomp, thud or rumble isn't
+  boomy, rain, steam or a sizzle isn't hissy, a whoosh or wind isn't noise-like), unless the prompt
+  says no to it ("no low rumble"): one explainer's screening had rejected every robot stomp as boomy.
+  `sfx "<prompt>" --screen <files>` does the same for library sounds, the prompt saying what they are.
 - **Place each effect by its measured onset, not its file start**: a 33 ms lead-in made every hit
   two frames late at 60 fps. `--pick` records `onset_s` with the effect. A whoosh or riser leads into
   its cut, so it goes by its peak: one started on the cut peaked 0.3 s after it.
@@ -310,7 +313,11 @@ Also adapted from motion-video-kit (`references/audio.md`, `scripts/sfx-candidat
   (`words.json`'s spoken words); it lists the differences with their times. A transcript catches a wrong
   word, not an accent, a stressed vowel or a flat delivery: a take it passes can still sound foreign or
   unnatural, and a respelled word it reads differently may still be right. So a transcript is a check on
-  the words, and the lines and words nobody has listened to yet are named in the hand-off.
+  the words, and the lines and words nobody has listened to yet are named in the hand-off. A whole
+  file's transcript reads each word among all the others and can drop or change one from its context (a
+  soft first word after music, a word said earlier): `stt --recheck` transcribes a clip 1.5 s either
+  side of each difference on its own (priced and asked first), and says whether it reads the word as
+  written. Either way it is a moment to listen to, not a verdict.
 - The numbers measure, they don't judge. The director approves the voice, the takes and the music
   by ear when they want to; say plainly what nobody has listened to yet.
 
