@@ -376,8 +376,8 @@ message names the scene and the time. It writes `out/<video>/verify.json` and ex
 fix that before anything else. Its last lines say what changed since the report it replaces (or the one
 `--since` names): the stretches whose frames differ and their scenes, from a hash of the pixels at every
 half second, cut and word start (and the earlier report's times), so "nothing else moved" is measured at
-those frames, though a change shorter than half a second between them can go unseen (a frame changed by
-no more than a GPU's rounding step can is listed apart with its time: look at any outside the change); a change of length
+those frames, though a change shorter than half a second between them can go unseen (a frame whose hash
+changed with its cells within a GPU's rounding step is listed apart with its time: look at any outside the change); a change of length
 (the time only one run has isn't compared); and the timeline entries added, removed or moved. A stretch you didn't mean to change is a regression until you have
 looked at it.
 

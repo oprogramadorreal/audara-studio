@@ -62,6 +62,10 @@ test("a few pixels a level or two off read as a rounding step; changes that keep
   // the limit, as the report says: a thin line moved a pixel is a change that small
   const line = (dx: number) => frame((x, y) => (x === 765 + dx && y >= 240 && y < 360 ? [210, 210, 210] : [10, 10, 10]));
   assert.equal(R.roundingSized(vals(line(0)), vals(line(1)), [W, H]), true);
+  // and so is a checkerboard of 30-pixel squares inverted (Codex's): each 120-pixel cell holds a balanced 4 x 4 of
+  // them, so its sums and moments don't move; the changed hash is what the report leads with
+  const board = (flip: number) => frame((x, y) => ((Math.floor(x / 30) + Math.floor(y / 30) + flip) % 2 ? [255, 255, 255] : [0, 0, 0]));
+  assert.equal(R.roundingSized(vals(board(0)), vals(board(1)), [W, H]), true);
 });
 
 test('cells round-trip through the file beside the report, bound by its digest', () => {
@@ -104,11 +108,14 @@ test('changesSince counts every changed hash, and lists the rounding-sized ones 
   assert.equal(c.report.cells, 'compared');
   assert.deepEqual(c.report.stretches.map((s: any) => [s.from, s.to]), [[1.5, 2]]);
   assert.match(c.lines[0], /: 2 of 5 sampled frames, in 1\.500–2\.000 s \('a'\)/);
-  assert.match(c.lines[1], /^2 more whose hash changed by no more than a rounding step can.*: 0\.500 s, 1\.000 s; look at any outside the change$/);
+  assert.match(c.lines[1], /^2 more whose hash changed, each with its 16x9 cells' sums and moments within a rounding step's tolerances: 0\.500 s, 1\.000 s: .*; look at any outside the change$/);
 
+  // (one changed hash, its cells within the tolerances: the count of hashes leads, not "no frame changed")
   const only = R.changesSince(prev, 'x', [shot(0, 'a', c0), shot(0.5, 'B', cFew)], info, [], cells);
-  assert.match(only.lines[0], /: no sampled frame beyond a rounding step \(2 compared\)/);
-  assert.match(only.lines[1], /^1 whose hash changed by no more than a rounding step can/);
+  assert.match(only.lines[0], /: 1 of 2 sampled frames' hashes, its 16x9 cells' sums and moments within a rounding step's tolerances$/);
+  assert.match(only.lines[1], /^at 0\.500 s: as when a GPU rounds/);
+  const same = R.changesSince(prev, 'x', [shot(0, 'a', c0)], info, [], cells);
+  assert.match(same.lines[0], /: no sampled frame \(1 compared\)$/);
 
   const none = R.changesSince(prev, 'x', now, info, [], 'no verify.json.cells beside it');
   assert.equal(none.report.roundingSized.count, 0);

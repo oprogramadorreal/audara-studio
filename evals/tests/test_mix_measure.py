@@ -624,6 +624,28 @@ class MixMeasureTest(unittest.TestCase):
         lines = {x["i"]: x for x in rep["effects_over_music"]["lines"]}
         self.assertTrue(lines[0]["listed"], lines[0])
 
+    def test_the_nearest_hit_counts_whatever_the_order(self):
+        # A cue at 10.20 s with a second burst 0.84 s later, at the plan's hit at 10.2 and near one at 10.0: both
+        # bursts are the 10.2 hit's whichever hit is listed first (the first within reach had left the second burst
+        # out of it), for the effect and for line 3 (10.40-12.54 s); with no other effect, the summary says nothing
+        # was measured outside the hits.
+        m = pad(int(23.5 * SR), (110, 220, 261.6, 329.6, 440), self.rng)
+        burst = np.zeros(int(1.0 * SR))
+        for a0 in (0.0, 0.84):
+            burst[int(a0 * SR):int((a0 + 0.12) * SR)] = self.rng.standard_normal(int(0.12 * SR)) * 0.5
+        for k, hits in enumerate(([10.0, 10.2], [10.2, 10.0])):
+            with self.subTest(hits=hits):
+                d = self.project(f"hit-order-{k}", m, {}, effects=[{"file": "in/burst.wav", "at": 10.2, "gain_db": 0}])
+                write(d / "in" / "burst.wav", burst)
+                plan = json.loads((d / "mix.json").read_text(encoding="utf-8"))
+                (d / "mix.json").write_text(json.dumps({**plan, "hits": hits}), encoding="utf-8")
+                rep, printed = self.build(d)
+                e = rep["effects_over_music"]["effects"]
+                self.assertEqual(e[0].get("at_hit"), 10.2, e[0])
+                self.assertFalse(e[0]["listed"], e[0])
+                self.assertNotIn(3, [x["i"] for x in rep["effects_over_music"]["lines"] if x["listed"]])
+                self.assertIn("none measured outside the plan's hits (each to a second after it)", printed)
+
     def test_a_short_line_is_measured_on_its_own_windows(self):
         # A line from 0.00 to 0.13 s and an effect that starts at 0.36 s: the line's windows, centred in it, end by
         # 0.33 s, so the effect is in none of them (a window moved onto the first whole 400 ms had it in all).

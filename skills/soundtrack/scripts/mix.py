@@ -3046,7 +3046,10 @@ def cmd_build(args) -> dict:
     # one of the plan's hits from the hit (or its own time, if earlier) to FXM_HIT_HOLD_S after it: meant to land
     # louder there; a riser's lead-in into the hit and a long sound's tail after it count.
     kf = None
-    fx_hit = [next((t for _, t in hit_times if abs(row["time"] - t) <= FXM_HIT_S), None) for row in frows]
+    # (each effect's hit is the nearest within FXM_HIT_S, the earlier on a tie: the order hits are listed in changes
+    # nothing)
+    fx_hit = [min((t for _, t in hit_times if abs(row["time"] - t) <= FXM_HIT_S),
+                  key=lambda t: (abs(row["time"] - t), t), default=None) for row in frows]
     if frows and bed_name == "music":
         for i0 in range(0, n, SR * 10):
             mix_r[i0:i0 + SR * 10] -= mo_r[i0:i0 + SR * 10]
@@ -3319,8 +3322,11 @@ def print_stem_checks(rec: dict, music_new: bool = False) -> None:
         head = ("  effects against the music (each as mixed, momentary loudness K-weighted in 400 ms windows, against "
                 "music-only.wav's there)")
         if not meas:
-            print(head + ": " + ("each plays only in the music's rests" if any(x.get("over_rest") for x in effs)
-                                 else "none sounds with the music"))
+            hit, rest = any(x.get("at_hit") is not None for x in effs), any(x.get("over_rest") for x in effs)
+            print(head + ": " + ("none measured outside the plan's hits (each to a second after it) and the music's "
+                                 "rests" if hit and rest else
+                                 "none measured outside the plan's hits (each to a second after it)" if hit else
+                                 "each plays only in the music's rests" if rest else "none sounds with the music"))
         else:
             top = max(meas, key=lambda x: x["over_music_lu"])
             most = (f"the most any comes over it is {top['over_music_lu']:.1f} LU" if top["over_music_lu"] > 0 else

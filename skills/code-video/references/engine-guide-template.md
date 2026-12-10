@@ -94,10 +94,10 @@ Toolbox · Typography · Output scale (4K) · Another format · Motion blur and 
   start, and again at the times the earlier report sampled, such as a moved word's old start; a frame is a
   function of `t`, so an equal hash is an unchanged frame), with their scenes, a change of length (the
   time only one run has isn't compared), and the timeline entries added, removed or moved. A frame whose
-  hash changed by no more than a rounding step can, by its cells' sums and moments (in
-  `verify.json.cells` beside the report), is listed apart from the stretches with its time: a GPU's
-  rounding can change a few pixels of frames nothing touched, and so can a change that small (a thin
-  line moved a pixel), so look at any outside your change. After a change, the stretches should be the
+  hash changed with its cells' sums and moments (in `verify.json.cells` beside the report) within a
+  rounding step's tolerances is counted, and listed apart from the stretches with its time: a GPU's
+  rounding can change a few pixels of frames nothing touched, and some changes keep those measurements
+  too (a thin line moved a pixel, a checkerboard inverted), so look at any outside your change. After a change, the stretches should be the
   ones you meant to change; any other is a side effect (a shared helper, the look, a moved cut). With no
   report yet (`out/` isn't committed), run verify before you change anything. `--since <report>`
   compares with an earlier `verify.json` kept elsewhere instead, with its `.cells` file beside it

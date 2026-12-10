@@ -51,6 +51,28 @@ def load(name: str, path: Path):
 dub = load("audara_dub", SK / "dub.py")
 
 
+class EffectsAsMixedTest(unittest.TestCase):
+    """The video's effects as a dub's plan repeats them, from records of each mix.py since the effects' gain was
+    recorded: a hand setting from the plan exactly, a solved gain unrounded, and a record without set_db read back
+    from its final gain less its cut and the plan's effects_gain_db (which the dub's plan applies again)."""
+
+    def test_records_of_each_version(self):
+        same = lambda f: f
+        raw = {"effects_gain_db": -3, "effects": [{"file": "a.wav", "at": 1, "gain_db": -3.00501},
+                                                  {"file": "b.wav", "at": 2}, {"file": "c.wav", "at": 3}]}
+        # (a record whose set_db is rounded to 4 decimals, and a solved one whose final gain holds the trim, -9 dB)
+        old = [{"time": 1, "gain_db": -6.01, "set_db": -3.005},
+               {"time": 2, "gain_db": -9.0, "bound": "target"},
+               {"time": 3, "gain_db": -13.437, "bound": "target, x0.6 (within 150 ms of another effect)"}]
+        got = [e["gain_db"] for e in dub.effects_as_mixed(raw, old, same)]
+        self.assertEqual(got[0], -3.00501)
+        self.assertEqual(got[1], -6.0)
+        self.assertAlmostEqual(got[2], -13.437 + 3 - 20 * np.log10(0.6), places=3)
+        new = [{"time": 1, "gain_db": -6.01, "set_db": -3.00501}, {"time": 2, "gain_db": -9.0, "set_db": -6.0000123}]
+        self.assertEqual([e["gain_db"] for e in dub.effects_as_mixed({**raw, "effects": raw["effects"][:2]}, new, same)],
+                         [-3.00501, -6.0000123])
+
+
 def take_audio(d: Path, secs: float, sr: int = 48000) -> None:
     """A dub's take that sounds only where its words.json puts its words: a voice pauses between them, and placement
     cuts in those pauses (a tone without one would be cut inside its words)."""

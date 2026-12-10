@@ -71,16 +71,17 @@ class AskedForTest(unittest.TestCase):
         self.assertEqual(a("heavy robot stomp", eleven.BOOMY_WORDS), "stomp")
         self.assertEqual(a("stomps on a metal floor", eleven.BOOMY_WORDS), "stomps")
         self.assertEqual(a("distant rumbling", eleven.BOOMY_WORDS), "rumbling")
-        self.assertIsNone(a("soft short whoosh, no low rumble", eleven.BOOMY_WORDS))
-        self.assertIsNone(a("a light tap without a thud", eleven.BOOMY_WORDS))
+        self.assertEqual(a("soft short whoosh, no low rumble", eleven.BOOMY_WORDS), "")
+        self.assertEqual(a("a light tap without a thud", eleven.BOOMY_WORDS), "")
         self.assertIsNone(a("a train passing", eleven.HISSY_WORDS))  # ("rain" inside a word doesn't count)
         self.assertEqual(a("steam hiss and no boom", eleven.HISSY_WORDS), "steam")
-        self.assertIsNone(a("steam hiss and no boom", eleven.BOOMY_WORDS))
+        self.assertEqual(a("steam hiss and no boom", eleven.BOOMY_WORDS), "")
         self.assertEqual(a("no music, then a heavy thud", eleven.BOOMY_WORDS), "thud")  # (a no holds to its clause)
-        self.assertIsNone(a("no boom, then a heavy thud", eleven.BOOMY_WORDS))  # (and a no outranks a yes)
-        self.assertIsNone(a("light rain without hiss", eleven.HISSY_WORDS))
-        self.assertIsNone(a("a tap without rumble and hiss", eleven.HISSY_WORDS))  # (and through "and", "or", commas)
-        self.assertIsNone(a("a click, no boom, rumble or quake", eleven.BOOMY_WORDS))
+        self.assertEqual(a("no boom, then a heavy thud", eleven.BOOMY_WORDS), "")  # (and a no outranks a yes)
+        self.assertEqual(a("light rain without hiss", eleven.HISSY_WORDS), "")
+        self.assertIsNone(a("light rain", eleven.BOOMY_WORDS))  # (none named: None; said no to: "")
+        self.assertEqual(a("a tap without rumble and hiss", eleven.HISSY_WORDS), "")  # (through "and", "or", commas)
+        self.assertEqual(a("a click, no boom, rumble or quake", eleven.BOOMY_WORDS), "")
         self.assertEqual(a("no music but rain on glass", eleven.HISSY_WORDS), "rain")
         self.assertIsNone(a(None, eleven.BOOMY_WORDS))
 
@@ -121,6 +122,9 @@ class ScreenTest(unittest.TestCase):
         refused = eleven.screen(self.rain, "a tap without rumble and hiss")
         self.assertEqual(refused["score"], plain["score"], refused)  # (counted against it as with no prompt)
         self.assertIn("noise-like", refused["flags"])
+        # (a cymbal asks for high sound, and so for noise-like sound, unless the prompt says no to noise)
+        self.assertEqual(eleven.screen(self.rain, "bright cymbal")["flags"], [])
+        self.assertEqual(eleven.screen(self.rain, "bright cymbal without noise")["flags"], ["noise-like"])
 
     def test_screen_files_with_a_prompt(self):
         code, d = run("sfx", "heavy stomp", "--screen", str(self.thud))
@@ -239,6 +243,23 @@ class SttTest(unittest.TestCase):
                 self.assertEqual(len(self.calls), 1)
                 self.assertEqual([(r["expected"], r["verdict"]) for r in d["rechecks"]], [("go", verdict)], d)
 
+    def test_a_phrase_said_twice_is_read_at_its_own_time(self):
+        # "go left now" twice, a word every quarter second; the whole file heard "right" in the first. A clip that
+        # hears "straight" there isn't credited by the second "left" (within a second of it): "other". A clip that
+        # hears both as written reads the first as written.
+        expect = "Go left now, go left now."
+        for said, verdict in (("Go straight now, go left now.", "other"), (expect, "as written")):
+            with self.subTest(said=said):
+                self.calls.clear()
+                self.prepare(expect, timed("Go right now, go left now.", 1.0, 0.25), timed(said, 1.0, 0.25), 9.0)
+                with patch.dict(os.environ, {"ELEVENLABS_API_KEY": "eval-fake-key-0f3a9c"}), \
+                        patch.object(eleven, "transcribe", self.fake_transcribe), \
+                        patch.object(eleven, "keep_transcript", lambda path, j: None):  # (each said its own way)
+                    code, d = run(*self.stt("--recheck", "--yes"))
+                self.assertEqual(code, 0, d)
+                self.assertEqual([(r["expected"], r["heard"], r["verdict"]) for r in d["rechecks"]],
+                                 [("left", "right", verdict)], d["rechecks"])
+
     def test_a_clip_that_hears_neither_reading_decides_nothing(self):
         # an extra word heard ("um") where the clip hears another ("er"), and a word dropped ("will") where the clip
         # hears another in its place ("might"): neither reading has evidence, so "other", not a verdict by default
@@ -260,9 +281,13 @@ class SttTest(unittest.TestCase):
         with patch.dict(os.environ, {"ELEVENLABS_API_KEY": "eval-fake-key-0f3a9c"}), \
                 patch.object(eleven, "transcribe", self.fake_transcribe):
             code, text = run_text(*self.stt("--recheck", "--yes"))
+            jcode, d = run(*self.stt("--recheck", "--yes"))
         self.assertEqual(code, 0, text)
         self.assertEqual(self.calls, [])
         self.assertIn("too long to place it in a clip", text)
+        self.assertEqual(jcode, 0, d)  # (and in the JSON, with its reason)
+        self.assertEqual([(r["expected"], r["verdict"]) for r in d["rechecks"]], [("Antes", "not rechecked")])
+        self.assertIn("too long to place it in a clip", d["rechecks"][0]["why"])
 
     def test_a_clip_that_would_be_the_whole_file_is_not_bought(self):
         expect = "Antes de pedir ajuda."
@@ -270,9 +295,11 @@ class SttTest(unittest.TestCase):
         with patch.dict(os.environ, {"ELEVENLABS_API_KEY": "eval-fake-key-0f3a9c"}), \
                 patch.object(eleven, "transcribe", self.fake_transcribe):
             code, text = run_text(*self.stt("--recheck", "--yes"))
+            jcode, d = run(*self.stt("--recheck", "--yes"))
         self.assertEqual(code, 0, text)
         self.assertEqual(self.calls, [])
         self.assertIn("would be the whole recording", text)
+        self.assertEqual([r["verdict"] for r in d["rechecks"]], ["not rechecked"], d)
 
     def test_recheck_needs_an_expected_text(self):
         self.portuguese()

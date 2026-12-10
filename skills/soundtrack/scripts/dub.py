@@ -2221,19 +2221,9 @@ def cmd_mix(a) -> dict:
     frows = res.get("effects") or []
     if len(fx_raw) != len(frows):
         raise Fail(ERROR, f"the video's mix record lists {len(frows)} effects and its plan {len(fx_raw)}: build it again")
-    # (each at the gain it was set to in the video's mix, by hand or by the solver ("set_db", unrounded), with the
-    # plan's cut for effects close together and its effects_gain_db, which mix.py makes again at the same times: the
-    # gain it ended up with, rounded in the record, would not come back exactly. A record from before set_db has no
-    # effects_gain_db: a gain set by hand is taken from the plan, a solved one with its cut read from the bound.)
     if "effects_gain_db" in raw:
         plan["effects_gain_db"] = raw["effects_gain_db"]
-    plan["effects"] = [{"file": rebase(e["file"]), "at": fr["time"], "align": fr.get("align", "onset"),
-                        "gain_db": fr["set_db"] if "set_db" in fr else (
-                            e["gain_db"] if isinstance(e, dict) and isinstance(e.get("gain_db"), (int, float))
-                            else round(fr["gain_db"] - cluster_db(fr), 3)),
-                        **({"cluster": False} if isinstance(e, dict) and e.get("cluster") is False else {}),
-                        "note": f"{fr.get('where')}: {fr.get('source')}, in the video's mix"}
-                       for e, fr in zip(fx_raw, frows)]
+    plan["effects"] = effects_as_mixed(raw, frows, rebase)
     write_json(lang.mix_plan, plan)
     lang.pkg.mkdir(parents=True, exist_ok=True)
     env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
@@ -2262,6 +2252,23 @@ def cmd_mix(a) -> dict:
         say("  Every line keeps at least the margin over the music and effects that it has in the video's mix.")
     write_json(lang.review / "mix-compare.json", {"lang": lang.code, "lines": cmp_, "at": now()})
     return {"lang": lang.code, "mix": v.rel(lang.mix_wav), "status": out.get("status"), "lines": cmp_}
+
+
+def effects_as_mixed(raw: dict, frows: list[dict], rebase) -> list[dict]:
+    """The video's effects for a dub's plan, each at the gain it was set to in the video's mix: by hand, as the plan
+    has it, or by the solver ("set_db", unrounded), with the plan's cut for effects close together and its
+    effects_gain_db, which mix.py makes again at the same times (the gain it ended up with, rounded in the record,
+    would not come back exactly). A record without set_db has its solved gain read back from the one it ended up
+    with, less its cut (from the bound) and the plan's effects_gain_db."""
+    trim = raw.get("effects_gain_db") if isinstance(raw.get("effects_gain_db"), (int, float)) else 0.0
+    by_hand = lambda e: (e.get("gain_db") if isinstance(e, dict) and isinstance(e.get("gain_db"), (int, float))
+                         and not isinstance(e.get("gain_db"), bool) else None)
+    return [{"file": rebase(e["file"]), "at": fr["time"], "align": fr.get("align", "onset"),
+             "gain_db": by_hand(e) if by_hand(e) is not None else fr["set_db"] if "set_db" in fr else
+             round(fr["gain_db"] - cluster_db(fr) - trim, 3),
+             **({"cluster": False} if isinstance(e, dict) and e.get("cluster") is False else {}),
+             "note": f"{fr.get('where')}: {fr.get('source')}, in the video's mix"}
+            for e, fr in zip(raw.get("effects") or [], frows)]
 
 
 def cluster_db(frow: dict) -> float:

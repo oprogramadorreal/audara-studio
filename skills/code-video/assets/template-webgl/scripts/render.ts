@@ -27,9 +27,9 @@
 //            of their pixels at every half second, cut and word start, and at the times the earlier report
 //            sampled (a frame is a function of t, so an equal hash is an unchanged frame; between samples, a
 //            short change can go unseen), with their scenes, a change of length (the time only one run has
-//            isn't compared), and the timeline entries added, removed or moved. A frame whose hash changed by no
-//            more than a rounding step can, by each cell's sums and moments in <report>.cells, is listed apart
-//            with its time: keep that file beside a copy of the report
+//            isn't compared), and the timeline entries added, removed or moved. A frame whose hash changed with
+//            each cell's sums and moments in <report>.cells within a rounding step's tolerances is counted and
+//            listed apart with its time: keep that file beside a copy of the report
 //   video:   bun scripts/render.ts video [--from 0] [--to <end>] [--out out/<video>/<video>.mp4]
 //            first prints the file it will write: its size (the video's, times --scale), fps and length
 //            the final render: --samples auto --shutter 0.2 (or video.json's "shutter") --crf 16 --preset slow
@@ -1779,17 +1779,22 @@ function changesSince(prev: any, from: string, shots: Celled[], info: Info, time
   }
   for (const id of old.keys()) if (!now.has(id)) moved.push(`'${id}' removed`);
   const ts = (xs: number[]) => xs.slice(0, 8).map((t) => `${t.toFixed(3)} s`).join(', ') + (xs.length > 8 ? ', …' : '');
-  const lines = [!real
-    ? `${head}: no sampled frame${rounding.length ? ' beyond a rounding step' : ''}${resized ? ` in the 0–${both.toFixed(3)} s both runs have` : ''} (${compared} compared)`
+  // (the hashes that changed come first, every one of them: the cells' measurements are evidence about a frame, and
+  // some changes keep them all, such as a checkerboard of black and white squares inverted)
+  const within = `${CELLS_W}x${CELLS_H} cells' sums and moments within a rounding step's tolerances`;
+  const lines = [!changed
+    ? `${head}: no sampled frame${resized ? ` in the 0–${both.toFixed(3)} s both runs have` : ''} (${compared} compared)`
+    : !real
+    ? `${head}: ${changed} of ${compared} sampled frames' hashes${resized ? ` in the 0–${both.toFixed(3)} s both runs have` : ''}, ${changed === 1 ? 'its' : 'each with its'} ${within}`
     : `${head}: ${real} of ${compared} sampled frames, in ${stretches.map((s) => `${span(s)} (${named(s.scenes)})`).join('; ')}`
       + (real > 0.9 * compared && compared >= 10 ? ' — nearly every frame: as after a change to what every scene shares (src/look.ts, POST, the engine, a font); if nothing like that changed, the browser or the GPU did' : '')];
   if (rounding.length)
-    lines.push(`${rounding.length}${real ? ' more' : ''} whose hash changed by no more than a rounding step can, by each ${CELLS_W}x${CELLS_H} cell's sums and moments (as when a GPU rounds a few pixels the other way, or by a change that small, such as a thin line moved a pixel): ${ts(rounding)}; look at any outside the change`);
+    lines.push(`${real ? `${rounding.length} more whose hash changed, each with its ${within}: ` : 'at '}${ts(rounding)}${rounding.length > 8 ? ' (every time in changes.roundingSized.times)' : ''}: as when a GPU rounds a few pixels the other way, or a change those measurements don't see (a thin line moved a pixel, a pattern of black and white squares inverted); look at any outside the change`);
   else if (changed && typeof cells === 'string') lines.push(`(every changed frame counts: ${cells}, so a rounding step can't be told from a change)`);
   if (resized) lines.push(`length since then: ${D0.toFixed(3)} → ${D.toFixed(3)} s (${both.toFixed(3)}–${Math.max(D0, D).toFixed(3)} s ${D < D0 ? 'removed' : 'added'}, not compared)`);
   if (moved.length) lines.push(`timeline since then: ${moved.join('; ')}`);
   return { lines, report: { since: from, at: prev.at ?? null, compared, changed,
-    roundingSized: { count: rounding.length, times: rounding, by: "each cell's channel sums and brightness moments within what a rounding step can change: evidence, not the cause" },
+    roundingSized: { count: rounding.length, times: rounding, by: "hashes that changed, each cell's channel sums and brightness moments within what a rounding step can change: evidence, not the cause" },
     cells: typeof cells === 'string' ? cells : 'compared', stretches, duration: resized ? { was: D0, now: D } : null, timeline: moved } };
 }
 

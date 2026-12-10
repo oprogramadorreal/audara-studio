@@ -310,6 +310,12 @@ def r3(x: float) -> float:
     return round(float(x), 3)
 
 
+def tnum(x: dict, key: str) -> float | None:
+    """A transcript word's time (start or end), or None if it has none."""
+    v = x.get(key)
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
 def num(n: float) -> str:
     return f"{n:,.0f}"
 
@@ -3251,10 +3257,11 @@ def write_song_words(w: Where, main: Path, chunks: list[dict], wt: list[dict]) -
 
 
 def asked_for(prompt: str | None, words: tuple[str, ...]) -> str | None:
-    """The prompt's first word that starts with one of `words` (not after a no, not or without in its clause), or
-    None. A clause runs on through "and", "or" and commas ("without rumble and hiss" asks for neither), to a "with",
-    "but", "then" or a stop, and any such word the prompt says no to outranks one it asks for ("light rain without
-    hiss" isn't asking for hiss): a word wrongly taken as unwanted keeps its flag, the safer mistake."""
+    """The prompt's first word that starts with one of `words` (not after a no, not or without in its clause); ""
+    if it says no to one, or None if it names none. A clause runs on through "and", "or" and commas ("without rumble
+    and hiss" asks for neither), to a "with", "but", "then" or a stop, and any such word the prompt says no to
+    outranks one it asks for ("light rain without hiss" isn't asking for hiss): a word wrongly taken as unwanted keeps
+    its flag, the safer mistake."""
     first = None
     for clause in re.split(r"[;.:!?()]|\b(?:but|then|with)\b", (prompt or "").lower()):
         negated = False
@@ -3263,7 +3270,7 @@ def asked_for(prompt: str | None, words: tuple[str, ...]) -> str | None:
                 negated = True
             elif any(tok.startswith(w) for w in words):
                 if negated:
-                    return None
+                    return ""
                 first = first or tok
     return first
 
@@ -3307,7 +3314,8 @@ def screen(path: Path, prompt: str | None = None) -> dict:
     flat = float((flat_f * fe).sum() / (fe.sum() + 1e-20))
     dur = float(a1 - a0)
     boom_w, hiss_w = asked_for(prompt, BOOMY_WORDS), asked_for(prompt, HISSY_WORDS)
-    noise_w = asked_for(prompt, NOISY_WORDS) or hiss_w
+    noise_w = asked_for(prompt, NOISY_WORDS)  # (high sounds are noise-like too, unless it says no to noise)
+    noise_w = hiss_w if noise_w is None else noise_w
     boomy_ok, hissy_ok, noisy_ok = bool(boom_w), bool(hiss_w), bool(noise_w)
     flags, info = [], []
     if low > BOOM_SHARE:
@@ -3565,7 +3573,10 @@ def cmd_stt(a, out: Out) -> None:
                                                                     else secs)
             diffs.append({"expected": said, "heard": got, "at": at, "span": [r3(t0), r3(max(t0, t1))],
                           "_keys": ([ek[ek_i[i]] for i in range(i0, i1)], [hk[hk_i[k]] for k in range(j0, j1)]),
-                          "_side": ([ek[ek_i[i0 - 1]]] if i0 else [], [ek[ek_i[i1]]] if i1 < len(ek_i) else [])})
+                          "_side": ([ek[ek_i[i0 - 1]]] if i0 else [], [ek[ek_i[i1]]] if i1 < len(ek_i) else []),
+                          # (where its neighbours end and start in the whole file, the file's ends for none)
+                          "_edges": (tnum(heard[hk_i[j0 - 1]], "end") if j0 else 0.0,
+                                     tnum(heard[hk_i[j1]], "start") if j1 < len(hk_i) else secs)})
         out(f"Against {rel(exp_path)}: {same} of {len(ek_i)} words match ({100 * same / max(1, len(ek_i)):.1f}%).")
         for d in diffs[:20]:
             out(f"  expected \"{d['expected']}\", heard \"{d['heard']}\""
@@ -3577,7 +3588,7 @@ def cmd_stt(a, out: Out) -> None:
         if a.recheck and diffs:
             res["rechecks"] = recheck(a, out, w, audio, asha, y, diffs, a.language or j.get("language_code"))
         for d in diffs:
-            d.pop("_keys"), d.pop("_side")
+            d.pop("_keys"), d.pop("_side"), d.pop("_edges")
         res.update({"expected": rel(exp_path), "matched": same, "expected_words": len(ek_i), "differences": diffs})
     out(f"Heard ({j.get('language_code', '?')}, {len(heard)} words): {str(j.get('text', '')).strip()[:400]}")
     out.data.update(res)
@@ -3643,18 +3654,27 @@ def recheck(a, out: Out, w: Where, audio: Path, asha: str, y: np.ndarray, diffs:
             lang: str | None) -> list[dict]:
     secs = len(y) / SR
     wins, long = recheck_windows(diffs, secs)
+    rows = []
+
+    def skipped(d: dict, why: str) -> None:
+        rows.append({"expected": d["expected"], "heard": d["heard"], "span": d["span"], "clip": None,
+                     "clip_text": None, "verdict": "not rechecked", "why": why})
+
     for k in long:
         d = diffs[k]
+        skipped(d, f"where it lies spans {d['span'][1] - d['span'][0]:.1f} s, too long to place it in a clip")
         out(f"  {d['span'][0]:.2f} s expected \"{d['expected']}\", heard \"{d['heard']}\": not rechecked: where it lies "
             f"spans {d['span'][1] - d['span'][0]:.1f} s ({d['span'][0]:.2f}-{d['span'][1]:.2f} s), too long to place "
             f"it in a clip; listen there")
     whole = [c for c in wins if c[0] <= 0.0 and c[1] >= secs]
     for c in whole:  # (a clip that is the whole file is the transcript already made)
+        for k in c[2]:
+            skipped(diffs[k], f"the clip around it would be the whole recording ({secs:.1f} s)")
         out(f"  {len(c[2])} difference{'s' if len(c[2]) != 1 else ''} not rechecked: the clip around "
             f"{'them' if len(c[2]) != 1 else 'it'} would be the whole recording ({secs:.1f} s)")
     wins = [c for c in wins if c not in whole]
     if not wins:
-        return []
+        return rows
     sdir = w.review_dir / "stt"
     cpath = lambda c: sdir / (f"{audio.stem}.{asha[:12]}.{round(c[0] * 1000)}-{round(c[1] * 1000)}ms.{STT_MODEL}"
                               f"{'.' + lang if lang else ''}.json")
@@ -3690,10 +3710,23 @@ def recheck(a, out: Out, w: Where, audio: Path, asha: str, y: np.ndarray, diffs:
             keep_transcript(cpath(c), got[id(c)])  # (used from memory: a clip not kept is only paid again)
         del ys
 
-    def holds(seq: list[str], sub: list[str]) -> bool:
-        return bool(sub) and any(seq[i:i + len(sub)] == sub for i in range(len(seq) - len(sub) + 1))
+    def frames(tw: list[tuple], lk: list[str], rk: list[str], longest: int) -> list[tuple]:
+        """Each place the clip has the difference's neighbours (lk before, rk after, up to longest + 2 words apart):
+        (where lk ends, where rk starts, the words between). With one neighbour, the words on its open side."""
+        keys = [x[0] for x in tw]
+        at = lambda i, seq: keys[i:i + len(seq)] == seq
+        found = []
+        for i in range(len(keys) - len(lk) + 1 if lk else 0):
+            if at(i, lk):
+                a = i + len(lk)
+                j = next((j for j in range(a, min(a + longest + 2, len(keys) - len(rk)) + 1) if at(j, rk)), None) \
+                    if rk else len(keys)
+                if j is not None:
+                    found.append((tw[a - 1][2], tw[j][1] if rk else None, keys[a:j]))
+        if not lk and rk:
+            found = [(None, tw[j][1], keys[:j]) for j in range(len(keys) - len(rk) + 1) if at(j, rk)]
+        return found
 
-    rows = []
     out(f"Around each difference, a clip of {RECHECK_PAD_S:g} s either side transcribed on its own:")
     for c in wins:
         cj = got[id(c)] or {}
@@ -3703,19 +3736,32 @@ def recheck(a, out: Out, w: Where, audio: Path, asha: str, y: np.ndarray, diffs:
             d = diffs[k]
             want, got_k = d["_keys"]  # (the expected words and the words heard in their place, as matching keys)
             left, right = d["_side"]  # (the script's words on each side of it, heard as written in the whole file)
-            t0, t1 = d["span"][0] - c[0] - RECHECK_NEAR_S, d["span"][1] - c[0] + RECHECK_NEAR_S
-            near = [x for x in cws if not isinstance(x.get("start"), (int, float))
-                    or (float(x["start"]) < t1 and float(x.get("end", x["start"])) > t0)]
-            # (the file's ends stand for a neighbour the script lacks, where the clip and its words reach them)
-            at0 = ["^"] if c[0] <= 0.0 and near[:1] == cws[:1] else []
-            at1 = ["$"] if c[1] >= secs and near[-1:] == cws[-1:] else []
-            ck = at0 + [k2 for k2 in (say_key(str(x.get("text", ""))) for x in near) if k2] + at1
+            # (the clip's words with their times in it; the file's ends stand for a neighbour the script lacks,
+            # where the clip reaches them)
+            at0, at1 = (["^"] if c[0] <= 0.0 else []), (["$"] if c[1] >= secs else [])
+            tw = ([("^", 0.0, 0.0)] if at0 else []) + [
+                (k2, tnum(x, "start"), tnum(x, "end")) for x in cws if (k2 := say_key(str(x.get("text", ""))))] + (
+                [("$", c[1] - c[0], c[1] - c[0])] if at1 else [])
             lk, rk = left or at0, right or at1
-            # (each reading needs evidence of its own: the words with their neighbours, or, for no words, the two
-            # neighbours side by side; a clip that hears neither, or both, decides nothing)
-            seen = lambda x: (bool(x) or (bool(lk) and bool(rk))) and holds(ck, lk + x + rk)
+            # (the place under review is where the clip has its neighbours at the whole file's times for them, the
+            # nearest within RECHECK_NEAR_S, and only if no other is within twice as far: a phrase said twice a
+            # moment apart isn't credited by its other place)
+            edges = [(e - c[0]) if e is not None else None for e in d["_edges"]]
+            off = lambda f: (sum(ds) / len(ds) if (ds := [abs(a - b) for a, b in zip(f[:2], edges)
+                                                          if a is not None and b is not None]) else 0.0)
+            near = sorted((off(f), n, f) for n, f in enumerate(frames(tw, lk, rk, max(len(want), len(got_k))))
+                          if off(f) <= RECHECK_NEAR_S)
+            place = near[0][2] if near and (len(near) == 1 or near[1][0] > 2 * near[0][0]) else None
+            # (each reading needs evidence of its own: the words between its neighbours there, or with one
+            # neighbour the words on its open side; a clip that hears neither, or both, decides nothing)
+            mid = place[2] if place else []
+            seen = lambda x: place is not None and (mid == x if lk and rk else
+                                                    bool(x) and (mid[-len(x):] if not lk else mid[:len(x)]) == x)
             as_written, same = seen(want), seen(got_k)
-            if as_written != same:
+            if place is None:
+                verdict, why = "other", ("the clip has the words around it more than once near there: it can't "
+                                         "tell which" if near else "the clip doesn't have the words around it there")
+            elif as_written != same:
                 verdict = "as written" if as_written else "same"
                 why = (("the clip doesn't hear them: the whole file's transcript added them" if not want else
                         "the clip hears them: the whole file's transcript dropped them" if not got_k else
@@ -3726,12 +3772,12 @@ def recheck(a, out: Out, w: Where, audio: Path, asha: str, y: np.ndarray, diffs:
             else:
                 verdict, why = "other", "the clip reads it another way" if not as_written else "the clip reads both"
             rows.append({"expected": d["expected"], "heard": d["heard"], "span": d["span"],
-                         "clip": [r3(c[0]), r3(c[1])], "clip_text": text, "verdict": verdict})
+                         "clip": [r3(c[0]), r3(c[1])], "clip_text": text, "verdict": verdict, "why": why})
             out(f"  {d['span'][0]:.2f} s expected \"{d['expected']}\", heard \"{d['heard']}\": {why}"
                 f" (clip {c[0]:.2f}-{c[1]:.2f} s: \"{text[:90] + ('...' if len(text) > 90 else '')}\")")
     out("A clip that reads a word as written points at the transcript, one that hears the same at the audio (a word "
         "lost, or covered by the music); either way, listen there before changing anything.")
-    return rows
+    return sorted(rows, key=lambda r: r["span"][0])
 
 
 # ---------------------------------------------------------------------------------------------

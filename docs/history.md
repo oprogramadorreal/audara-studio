@@ -2635,11 +2635,11 @@ director's second note, to thin out continuous room sounds and keep the actions 
 **Effects screening and the transcript.** Screening had rejected 70 of 106 candidates, every robot stomp as boomy
 (93 to 98% of its energy under 150 Hz) and a projector's whir as hissy: a word the prompt asks for (a stomp,
 rain, steam) no longer counts against a candidate, unless the prompt says no to any such word, through "and", "or"
-and commas ("without rumble and hiss", "light rain without hiss"). `stt` prints its comparison before the transcript (a console that keeps the start
+and commas ("without rumble and hiss", "light rain without hiss", "cymbal without noise"). `stt` prints its comparison before the transcript (a console that keeps the start
 of a long output kept only the transcript), and `--recheck` transcribes a clip 1.5 s either side of each
 difference on its own: a whole file's transcript had dropped a soft first word after music and read a word said
 earlier in place of the one said, and clips read both as written. A difference is found between its neighbours
-in the clip (a word said twice was credited by its other place), a clip that hears neither reading decides
+in the clip, at the whole file's times for them (a phrase said twice was credited by its other place), a clip that hears neither reading decides
 nothing, clips keep the file's channels, close ones join up to 8 s, and none is bought that would be the whole file
 or for a word that could lie anywhere in a long stretch (a first word dropped after a minute of music). On Windows a narration the preview plays can't be
 replaced; `tts` and `standin.py` now stop saying so and how to get out, the takes kept (0.8.2 recorded the held
@@ -2652,7 +2652,8 @@ the same rounding put untouched frames in "changed since". A determinism probe o
 2/255 on 0.05% of the frame) is now rendered again both ways, up to three times, and fails if it comes back; across
 runs, a frame whose hash changed by no more than that can, by each of 16×9 cells' channel sums and brightness
 moments in `verify.json.cells` beside the report, is listed apart from the stretches with its time, as evidence
-and not a cause (thumbnails of cell means were tried first: inverted stripes, every pixel 255 off, passed them). On
+and not a cause, after the count of every hash that changed (thumbnails of cell means were tried first: inverted
+stripes, every pixel 255 off, passed them; an inverted checkerboard still passes the moments). On
 a scratch project a 9-pixel change was listed apart and a 60×60 one as a stretch; a report copied without its
 cells counts every changed frame and says why. It lives in render.ts, the engine guide, `critique.md` (copy both files) and `docs/design.md`.
 

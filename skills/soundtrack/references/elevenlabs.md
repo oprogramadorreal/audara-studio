@@ -299,7 +299,7 @@ Also adapted from motion-video-kit (`references/audio.md`, `scripts/sfx-candidat
   hiss or a harsh click; broadband noise reads as a whoosh; over 0.8 s is long for a transition that
   repeats. What the prompt asks for doesn't count against a candidate (a stomp, thud or rumble isn't
   boomy, rain, steam or a sizzle isn't hissy, a whoosh or wind isn't noise-like), unless the prompt
-  says no to any such word ("no low rumble", "rain without hiss"): one explainer's screening had
+  says no to any such word ("no low rumble", "rain without hiss", "cymbal without noise"): one explainer's screening had
   rejected every robot stomp as boomy.
   `sfx "<prompt>" --screen <files>` does the same for library sounds, the prompt saying what they are.
 - **Place each effect by its measured onset, not its file start**: a 33 ms lead-in made every hit
@@ -330,8 +330,8 @@ Also adapted from motion-video-kit (`references/audio.md`, `scripts/sfx-candidat
   side of each difference on its own (priced and asked first; clips close together are joined up to
   8 s, and none is bought that would be the whole file or for a word that could lie anywhere in a
   long stretch), and says whether it reads the word as written or as heard, between the same
-  neighbours (a word said twice isn't credited by its other place), or neither. Either way it is a
-  moment to listen to, not a verdict.
+  neighbours where the whole file has them (a phrase said twice isn't credited by its other place),
+  or neither. Either way it is a moment to listen to, not a verdict.
 - The numbers measure, they don't judge. The director approves the voice, the takes and the music
   by ear when they want to; say plainly what nobody has listened to yet.
 
