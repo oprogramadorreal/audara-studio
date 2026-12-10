@@ -16,7 +16,8 @@
 //   verify:  bun scripts/render.ts verify   (renders every word, cut and half second; scene, browser and WebGL errors;
 //            the soundtrack against the timeline, and the timing data against the soundtrack (a song's window, in
 //            the window's time, must be the file that plays); gaps; determinism: the same frame reached by
-//            different seeks must give identical pixels; motion blur must not carry a scene across a hard cut)
+//            different seeks must give identical pixels (a difference of a rounding step is rendered again, both
+//            ways, and fails only if it comes back); motion blur must not carry a scene across a hard cut)
 //            -> out/<video>/verify.json (with --only: verify-only-<ids>.json, so a check of a few entries never
 //            replaces the whole video's report), exit code 1 when it fails (warnings, such as a project still
 //            on the template's test-card palette, don't fail it). Its renders are fixed (one sub-frame, and
@@ -26,7 +27,9 @@
 //            of their pixels at every half second, cut and word start, and at the times the earlier report
 //            sampled (a frame is a function of t, so an equal hash is an unchanged frame; between samples, a
 //            short change can go unseen), with their scenes, a change of length (the time only one run has
-//            isn't compared), and the timeline entries added, removed or moved
+//            isn't compared), and the timeline entries added, removed or moved. A frame whose hash changed by a
+//            rounding step at most, by its thumbnail and pixel sums in <report>.thumbs, is listed apart: keep
+//            that file beside a copy of the report
 //   video:   bun scripts/render.ts video [--from 0] [--to <end>] [--out out/<video>/<video>.mp4]
 //            first prints the file it will write: its size (the video's, times --scale), fps and length
 //            the final render: --samples auto --shutter 0.2 (or video.json's "shutter") --crf 16 --preset slow
@@ -1401,7 +1404,7 @@ async function video(page: Page, logs: string[], info: Info, from: number, to: n
  * every cut (±1 frame) and every half second; then the determinism probes; then the soundtrack's files.
  */
 async function verifyInPage(page: Page, earlier: number[]) {
-  return page.evaluate(async (earlier: number[]) => {
+  return page.evaluate(async ({ earlier, thumbW, thumbH, roundMax, roundShare }) => {
     const p = (window as any).__audara, E = p.engine;
     const fps: number = p.fps, D: number = p.duration, f1 = 1 / fps;
     const TL = p.timeline as { id: string; start: number; end: number }[];
@@ -1433,6 +1436,31 @@ async function verifyInPage(page: Page, earlier: number[]) {
       h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
       return (h2 >>> 0).toString(16).padStart(8, '0') + (h1 >>> 0).toString(16).padStart(8, '0');
     };
+    /**
+     * A frame's thumbnail (THUMB_W x THUMB_H cells, each the mean of its pixels' R, G and B, rounded to a level,
+     * as base64) and its whole R, G and B sums: what the next verify needs to tell a hash changed by a rounding
+     * step of the GPU's from a change (changesSince).
+     */
+    const TW = thumbW, TH = thumbH, W = p.width, H = p.height;
+    const colCell = Int32Array.from({ length: W }, (_, x) => Math.floor((x * TW) / W));
+    const cellPx = new Float64Array(TW * TH);
+    for (let y = 0; y < H; y++) { const cy = Math.floor((y * TH) / H); for (let x = 0; x < W; x++) cellPx[cy * TW + colCell[x]!]++; }
+    const acc = new Float64Array(TW * TH * 3), tb = new Uint8Array(TW * TH * 3);
+    const thumb = (b: Uint8Array) => {
+      acc.fill(0);
+      let sr = 0, sg = 0, sb = 0;
+      for (let y = 0, i = 0; y < H; y++) {
+        const row = Math.floor((y * TH) / H) * TW;
+        for (let x = 0; x < W; x++, i += 4) {
+          const c = (row + colCell[x]!) * 3, r = b[i]!, g = b[i + 1]!, bl = b[i + 2]!;
+          acc[c] += r; acc[c + 1] += g; acc[c + 2] += bl; sr += r; sg += g; sb += bl;
+        }
+      }
+      for (let k = 0; k < TW * TH; k++) for (let j = 0; j < 3; j++) tb[k * 3 + j] = Math.round(acc[k * 3 + j]! / cellPx[k]!);
+      let bin = '';
+      for (let k = 0; k < tb.length; k += 0x8000) bin += String.fromCharCode(...tb.subarray(k, k + 0x8000));
+      return { thumb: btoa(bin), sum: [sr, sg, sb] };
+    };
 
     // 1. every word, cut and half second. The frames at every half second, frame 0 and the last, both sides of
     // every cut and each word's first are also hashed, for the next verify to compare (a readback waits for the
@@ -1443,29 +1471,45 @@ async function verifyInPage(page: Page, earlier: number[]) {
     for (const e of TL) for (const t of [e.start - f1, e.start + f1, e.end - f1]) { times.add(t); hashed.add(t); }
     for (let t = 0; t < D; t += 0.5) { times.add(t); hashed.add(t); }
     let frames = 0;
-    const shots: { t: number; scenes: string[]; hash: string }[] = [];
+    const shots: { t: number; scenes: string[]; hash: string; thumb: string; sum: number[] }[] = [];
     for (const t of [...times].sort((a, b) => a - b)) {
       if (t < 0 || t >= D) continue;
       await p.still(t); frames++;
       if (hashed.has(t)) {
         await E.readPixelsAsync(ref);
-        shots.push({ t, scenes: at(t), hash: hash(ref) });
+        shots.push({ t, scenes: at(t), hash: hash(ref), ...thumb(ref) });
       }
       if (frames % 20 === 0) await yieldNow();
     }
     // ...and the times the earlier report hashed that this run doesn't sample (a word that moved: its old start),
     // so a change there is compared too. They are compared, not kept in this report, so the list doesn't grow.
-    const again: { t: number; scenes: string[]; hash: string }[] = [];
+    const again: { t: number; scenes: string[]; hash: string; thumb: string; sum: number[] }[] = [];
     for (const t of earlier) {
       if (!(t >= 0 && t < D) || hashed.has(t)) continue;
       await p.still(t);
       await E.readPixelsAsync(ref);
-      again.push({ t, scenes: at(t), hash: hash(ref) });
+      again.push({ t, scenes: at(t), hash: hash(ref), ...thumb(ref) });
     }
 
     // 2. determinism: a frame must not depend on what was rendered before it. Each probe time is rendered
     // after seeking from 1 s before, from 1 s after and from 0, and (when no stateful scene is on screen)
     // straight after the previous frame, as the export renders it; the pixels must be identical.
+    // A difference no bigger than a rounding step (at most ROUND_MAX/255, on at most ROUND_SHARE of the frame) is
+    // rendered again, the reference and the variant back to back, up to three times: a frame that depends on how
+    // it was reached differs every time, and stays an error, as does one that differs by more on a later try.
+    // One that matches never depended on it: the GPU rounded a few pixels of the last pass the other way from some
+    // moment of the run on, with the same inputs (seen on a laptop GPU through ANGLE/D3D11, in runs of 20 s and
+    // more, where every frame rendered after that moment had the new rounding however it was reached). It is kept
+    // in the report as `once` and listed as a warning; the reference rendered again serves the variants after it.
+    const compare = () => {
+      let differing = 0, maxDiff = 0;
+      for (let i = 0; i < N; i += 4) {
+        const d = Math.max(Math.abs(ref[i]! - cur[i]!), Math.abs(ref[i + 1]! - cur[i + 1]!), Math.abs(ref[i + 2]! - cur[i + 2]!));
+        if (d) { differing++; if (d > maxDiff) maxDiff = d; }
+      }
+      return { differing, maxDiff };
+    };
+    const roundingStep = (c: { differing: number; maxDiff: number }) => c.differing > 0 && c.maxDiff <= roundMax && c.differing <= (N / 4) * roundShare;
     const snap = (t: number) => Math.round(t * fps) / fps;
     const probes = new Set<number>();
     for (const e of TL) { probes.add(snap(e.start)); if (e.start > 0) probes.add(snap(e.start) - f1); }
@@ -1480,7 +1524,8 @@ async function verifyInPage(page: Page, earlier: number[]) {
       await E.readPixelsAsync(into);
     };
     const statefulAt = (t: number) => at(t).some((id) => E.loaded.get(id)?.scene?.stateful);
-    const probeResults: { t: number; scenes: string[]; variants: { from: number; how: string; differing: number; maxDiff: number }[] }[] = [];
+    type Variant = { from: number; how: string; differing: number; maxDiff: number; once?: { differing: number; maxDiff: number } };
+    const probeResults: { t: number; scenes: string[]; variants: Variant[] }[] = [];
     for (const t of [...probes].filter((t) => t >= 0 && t < D).sort((a, b) => a - b)) {
       const variants: { from: number; how: string }[] = [];
       if (t - 1 >= 0) variants.push({ from: t - 1, how: 'seek from 1 s before' });
@@ -1491,17 +1536,22 @@ async function verifyInPage(page: Page, earlier: number[]) {
       if (t > 1.5) variants.push({ from: 0, how: 'seek from 0' });
       if (t - f1 >= 0 && !statefulAt(t)) variants.push({ from: t - f1, how: 'step from the previous frame' });
       if (variants.length < 2) continue;
-      const res: { from: number; how: string; differing: number; maxDiff: number }[] = [];
+      const res: Variant[] = [];
       await render(variants[0]!.from, t, ref);
       res.push({ ...variants[0]!, differing: 0, maxDiff: 0 });
       for (const v of variants.slice(1)) {
         await render(v.from, t, cur);
-        let differing = 0, maxDiff = 0;
-        for (let i = 0; i < N; i += 4) {
-          const d = Math.max(Math.abs(ref[i]! - cur[i]!), Math.abs(ref[i + 1]! - cur[i + 1]!), Math.abs(ref[i + 2]! - cur[i + 2]!));
-          if (d) { differing++; if (d > maxDiff) maxDiff = d; }
+        let c = compare(), once: Variant['once'];
+        if (roundingStep(c)) {
+          const first = c;
+          for (let k = 0; k < 3 && roundingStep(c); k++) {
+            await render(variants[0]!.from, t, ref);
+            await render(v.from, t, cur);
+            c = compare();
+          }
+          if (!c.differing) once = first;
         }
-        res.push({ ...v, differing, maxDiff });
+        res.push({ ...v, ...c, ...(once ? { once } : {}) });
       }
       probeResults.push({ t, scenes: at(t), variants: res });
       await yieldNow();
@@ -1535,8 +1585,8 @@ async function verifyInPage(page: Page, earlier: number[]) {
     });
     const fileLengths: Record<string, number | null> = {};
     for (const s of segs) if (!(s.file in fileLengths)) fileLengths[s.file] = await meta('/' + s.file.split('/').map(encodeURIComponent).join('/'));
-    return { frames, shots, again, probes: probeResults, cuts: E.cuts as number[], leaks, segments: segs, fileLengths };
-  }, earlier);
+    return { frames, shots, again, px: [W, H], probes: probeResults, cuts: E.cuts as number[], leaks, segments: segs, fileLengths };
+  }, { earlier, thumbW: THUMB_W, thumbH: THUMB_H, roundMax: ROUND_MAX, roundShare: ROUND_SHARE });
 }
 
 /** A project file as JSON, or null when it is missing or isn't JSON. */
@@ -1601,13 +1651,77 @@ type Shot = { t: number; scenes: string[]; hash: string };
 const HASH_VERSION = 2;
 type Entry = { id: string; start: number; end: number };
 /**
+ * A difference of a rounding step: at most ROUND_MAX/255 on at most ROUND_SHARE of the frame's pixels. A laptop GPU
+ * through ANGLE/D3D11 failed a full verify about 7 runs in 10 by 1/255 on 20-180 pixels, with the scenes' output,
+ * the bloom targets and every post parameter bit-identical on those frames: from some moment of a long run on, the
+ * last 8-bit pass rounded a few pixels the other way however the frame was reached. In a run, verifyInPage
+ * renders such a probe again; across runs, changesSince tells such a frame apart by its thumbnail and sums.
+ */
+const ROUND_MAX = 2, ROUND_SHARE = 5e-4;
+/**
+ * Each hashed frame's thumbnail (THUMB_W x THUMB_H cells of mean R, G, B) and whole R, G, B sums, in a file beside
+ * the report (`<report>.thumbs`) that the report names by its digest, so a report copied without it, or beside
+ * another run's, is compared by hash alone. The format: "AVT1", u16 cells across and down, u32 the frame's pixels
+ * across and down, u32 the count; then per frame f64 t, f64 x 3 sums, the cells' bytes (little-endian).
+ */
+const THUMB_W = 32, THUMB_H = 18, THUMBS_MAGIC = 'AVT1';
+type Thumbed = Shot & { thumb: string; sum: number[] };
+type ThumbRec = { thumb: Uint8Array; sum: number[] };
+function packThumbs(shots: Thumbed[], px: number[]): Uint8Array {
+  const cells = THUMB_W * THUMB_H * 3, rec = 32 + cells;
+  const buf = new Uint8Array(20 + shots.length * rec), dv = new DataView(buf.buffer);
+  buf.set(new TextEncoder().encode(THUMBS_MAGIC), 0);
+  dv.setUint16(4, THUMB_W, true); dv.setUint16(6, THUMB_H, true);
+  dv.setUint32(8, px[0]!, true); dv.setUint32(12, px[1]!, true); dv.setUint32(16, shots.length, true);
+  shots.forEach((s, k) => {
+    const o = 20 + k * rec;
+    dv.setFloat64(o, s.t, true);
+    for (let j = 0; j < 3; j++) dv.setFloat64(o + 8 + 8 * j, s.sum[j]!, true);
+    buf.set(Buffer.from(s.thumb, 'base64'), o + 32);
+  });
+  return buf;
+}
+const digestOf = (b: Uint8Array) => new Bun.CryptoHasher('sha256').update(b).digest('hex');
+/** The thumbnails beside an earlier report, by time, or why there are none to compare with. */
+function readThumbs(report: string, digest: unknown): Map<number, ThumbRec> | string {
+  const f = `${report}.thumbs`, name = path.basename(f);
+  if (typeof digest !== 'string') return 'it has no thumbnails (an older render.ts)';
+  if (!existsSync(f)) return `no ${name} beside it`;
+  const buf = new Uint8Array(readFileSync(f));
+  if (digestOf(buf) !== digest) return `the ${name} beside it is another run's`;
+  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  if (buf.length < 20 || new TextDecoder().decode(buf.subarray(0, 4)) !== THUMBS_MAGIC
+    || dv.getUint16(4, true) !== THUMB_W || dv.getUint16(6, true) !== THUMB_H) return `${name} is in another format`;
+  const n = dv.getUint32(16, true), cells = THUMB_W * THUMB_H * 3, rec = 32 + cells, map = new Map<number, ThumbRec>();
+  if (buf.length !== 20 + n * rec) return `${name} is cut short`;
+  for (let k = 0; k < n; k++) {
+    const o = 20 + k * rec;
+    map.set(dv.getFloat64(o, true), { sum: [0, 1, 2].map((j) => dv.getFloat64(o + 8 + 8 * j, true)), thumb: buf.subarray(o + 32, o + 32 + cells) });
+  }
+  return map;
+}
+/**
+ * Whether two renders of a frame differ by no more than a rounding step as far as their thumbnails and sums tell:
+ * every cell within a level, and each channel's sum within what ROUND_SHARE of the pixels moving ROUND_MAX levels
+ * can change it by (a tint of the whole frame by a level passes the cells and fails the sums). A small change can
+ * pass too, a thin line moving inside a cell: the cause stays open, so such frames are listed apart, not dropped.
+ */
+function roundingSized(a: ThumbRec, b: ThumbRec, pixels: number) {
+  const most = Math.floor(ROUND_SHARE * pixels) * ROUND_MAX;
+  if (a.sum.some((v, j) => !(Math.abs(v - b.sum[j]!) <= most))) return false;
+  if (a.thumb.length !== b.thumb.length) return false;
+  for (let i = 0; i < a.thumb.length; i++) if (Math.abs(a.thumb[i]! - b.thumb[i]!) > 1) return false;
+  return true;
+}
+/**
  * What changed since an earlier verify of the same video (`prev`, its report): the frames both rendered at the
  * same times, compared by the hash of their pixels, so a sampled frame that changed is known, not guessed (a frame is
- * a function of t); a change of length; and the timeline entries that were added, removed or moved. `lines` are
- * for the console, `report` for verify.json. A report from another size, scale, frame rate, path or --only isn't
- * compared.
+ * a function of t); a change of length; and the timeline entries that were added, removed or moved. A frame whose
+ * hash changed by no more than a rounding step, by its thumbnail and sums against the earlier report's (`thumbs`:
+ * them by time, or why there are none), is counted apart from the stretches. `lines` are for the console, `report`
+ * for verify.json. A report from another size, scale, frame rate, path or --only isn't compared.
  */
-function changesSince(prev: any, from: string, shots: Shot[], info: Info, timeline: Entry[]) {
+function changesSince(prev: any, from: string, shots: Thumbed[], info: Info, timeline: Entry[], thumbs: Map<number, ThumbRec> | string, pixels: number) {
   const d = typeof prev?.at === 'string' ? new Date(prev.at) : null, two = (n: number) => String(n).padStart(2, '0');
   const when = d && !isNaN(+d) ? `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}` : 'an earlier run';
   const head = `changed since the verify of ${when} (${from})`;
@@ -1627,7 +1741,8 @@ function changesSince(prev: any, from: string, shots: Shot[], info: Info, timeli
   const before = new Map<number, string>((prev.shots as Shot[]).map((s) => [s.t, s.hash]));
   // stretches of changed frames: a run of them, broken by a frame that is the same (a time only one run
   // rendered, such as a word that moved, is neither)
-  const runs: Shot[][] = [];
+  // (a frame changed by a rounding step at most counts in `changed` and is listed apart, outside the stretches)
+  const runs: Shot[][] = [], rounding: number[] = [];
   let compared = 0, changed = 0, open = false;
   for (const s of [...shots].sort((a, b) => a.t - b.t)) {
     const h = before.get(s.t);
@@ -1635,8 +1750,11 @@ function changesSince(prev: any, from: string, shots: Shot[], info: Info, timeli
     compared++;
     if (h === s.hash) { open = false; continue; }
     changed++;
+    const was = typeof thumbs === 'string' ? undefined : thumbs.get(s.t);
+    if (was && roundingSized(was, { thumb: Buffer.from(s.thumb, 'base64'), sum: s.sum }, pixels)) { rounding.push(s.t); open = false; continue; }
     if (open) runs.at(-1)!.push(s); else { runs.push([s]); open = true; }
   }
+  const real = changed - rounding.length;
   const stretches = runs.map((r) => ({ from: r[0]!.t, to: r.at(-1)!.t, scenes: [...new Set(r.flatMap((s) => s.scenes))] }));
   const named = (ids: string[]) => (ids.length ? ids.map((x) => `'${x}'`).join(', ') : 'no scene');
   const span = (s: { from: number; to: number }) => (s.from === s.to ? `${s.from.toFixed(3)} s` : `${s.from.toFixed(3)}–${s.to.toFixed(3)} s`);
@@ -1650,13 +1768,18 @@ function changesSince(prev: any, from: string, shots: Shot[], info: Info, timeli
     else if (Math.abs(o.start - e.start) > 1e-6 || Math.abs(o.end - e.end) > 1e-6) moved.push(`'${id}' ${at(o)} → ${at(e)} s`);
   }
   for (const id of old.keys()) if (!now.has(id)) moved.push(`'${id}' removed`);
-  const lines = [!changed
-    ? `${head}: no sampled frame${resized ? ` in the 0–${both.toFixed(3)} s both runs have` : ''} (${compared} compared)`
-    : `${head}: ${changed} of ${compared} sampled frames, in ${stretches.map((s) => `${span(s)} (${named(s.scenes)})`).join('; ')}`
-      + (changed > 0.9 * compared && compared >= 10 ? ' — nearly every frame: as after a change to what every scene shares (src/look.ts, POST, the engine, a font); if nothing like that changed, the browser or the GPU did' : '')];
+  const ts = (xs: number[]) => xs.slice(0, 8).map((t) => `${t.toFixed(3)} s`).join(', ') + (xs.length > 8 ? ', …' : '');
+  const lines = [!real
+    ? `${head}: no sampled frame${rounding.length ? ' beyond a rounding step' : ''}${resized ? ` in the 0–${both.toFixed(3)} s both runs have` : ''} (${compared} compared)`
+    : `${head}: ${real} of ${compared} sampled frames, in ${stretches.map((s) => `${span(s)} (${named(s.scenes)})`).join('; ')}`
+      + (real > 0.9 * compared && compared >= 10 ? ' — nearly every frame: as after a change to what every scene shares (src/look.ts, POST, the engine, a font); if nothing like that changed, the browser or the GPU did' : '')];
+  if (rounding.length)
+    lines.push(`${rounding.length}${real ? ' more' : ''} changed by a rounding step at most, by their thumbnails and pixel sums (the GPU rounding a few pixels the other way, or a change that small): ${ts(rounding)}`);
+  else if (changed && typeof thumbs === 'string') lines.push(`(every changed frame counts: ${thumbs}, so a rounding step can't be told from a change)`);
   if (resized) lines.push(`length since then: ${D0.toFixed(3)} → ${D.toFixed(3)} s (${both.toFixed(3)}–${Math.max(D0, D).toFixed(3)} s ${D < D0 ? 'removed' : 'added'}, not compared)`);
   if (moved.length) lines.push(`timeline since then: ${moved.join('; ')}`);
-  return { lines, report: { since: from, at: prev.at ?? null, compared, changed, stretches, duration: resized ? { was: D0, now: D } : null, timeline: moved } };
+  return { lines, report: { since: from, at: prev.at ?? null, compared, changed, roundingOnly: { count: rounding.length, times: rounding },
+    thumbs: typeof thumbs === 'string' ? thumbs : 'compared', stretches, duration: resized ? { was: D0, now: D } : null, timeline: moved } };
 }
 
 async function verify(page: Page, info: Info, logs: string[], out: string) {
@@ -1668,6 +1791,8 @@ async function verify(page: Page, info: Info, logs: string[], out: string) {
   try { prev = existsSync(since) ? JSON.parse(readFileSync(since, 'utf8')) : null; } catch {}
   // (the earlier report's sample times, so a frame it sampled that this run wouldn't, such as a moved word's, is compared too)
   const earlier: number[] = Array.isArray(prev?.shots) ? prev.shots.map((s: Shot) => s.t).filter((t: unknown) => typeof t === 'number' && Number.isFinite(t)) : [];
+  // (read before this run writes its own beside the report it replaces)
+  const prevThumbs = prev ? readThumbs(since, prev.thumbs?.sha256) : 'none';
   const r = await verifyInPage(page, earlier);
   const errors: string[] = [], warnings: string[] = [...info.warnings];
   const D = info.duration;
@@ -1694,6 +1819,12 @@ async function verify(page: Page, info: Info, logs: string[], out: string) {
     const hows = [...new Set(vs.map((v) => v.how))];
     const ts = ps.map((p) => p.t.toFixed(3));
     errors.push(`determinism: ${k} renders the same t differently at ${ps.length} of ${all} probes (t=${ts.slice(0, 6).join(', ')}${ts.length > 6 ? ', …' : ''}; up to ${Math.max(...vs.map((v) => v.differing))} px differ, max ${Math.max(...vs.map((v) => v.maxDiff))}/255) when reached by ${hows.join(' / ')} instead of "${ps[0]!.variants[0]!.how}". A frame must depend on t only: look for Math.random(), Date.now(), performance.now(), state kept between render() calls, a render target not fully overwritten, or (a few pixels off by 1/255, at other probes when verify runs again) overlapping faces blended in a multisampled target (transparent meshes in a makeRT with samples: use samples 0, at pxScale 2 * SCALE for smooth edges) or added (LineBatch blend 'add': use 'max'), which some GPUs round differently from one render to the next.`);
+  }
+  // (differences of a rounding step that didn't come back when both renders were made again: verifyInPage, step 2)
+  const once = r.probes.flatMap((p) => p.variants.filter((v) => v.once).map((v) => ({ t: p.t, ...v.once! })));
+  if (once.length) {
+    const ts = [...new Set(once.map((o) => o.t.toFixed(3)))];
+    warnings.push(`determinism: at ${ts.length} of ${r.probes.length} probes (t=${ts.slice(0, 6).join(', ')}${ts.length > 6 ? ', …' : ''}) a render differed once, by up to ${Math.max(...once.map((o) => o.differing))} px and ${Math.max(...once.map((o) => o.maxDiff))}/255, and matched when both were rendered again: the GPU rounded a few pixels the other way from some moment of this run on, however a frame is reached (a frame that depends on what came before it differs every time)`);
   }
   // motion blur across the cuts
   for (const l of r.leaks)
@@ -1736,8 +1867,9 @@ async function verify(page: Page, info: Info, logs: string[], out: string) {
   const passed = errors.length === 0;
   const renders = r.probes.reduce((n, p) => n + p.variants.length, 0);
   const rel = path.relative(PROJECT, since), from = rel.startsWith('..') || path.isAbsolute(rel) ? since : rel.replace(/\\/g, '/');
-  const changes = prev ? changesSince(prev, from, [...r.shots, ...r.again], info, info.timeline)
+  const changes = prev ? changesSince(prev, from, [...r.shots, ...r.again], info, info.timeline, prevThumbs, r.px[0]! * r.px[1]!)
     : { lines: ['changes: none to compare (the first verify here: the next one names the stretches that change after it)'], report: null };
+  const thumbs = packThumbs(r.shots, r.px);
   const result = {
     passed, at: new Date().toISOString(), video: info.video, title: info.title, duration: D, durationSource: info.durationSource, fps: info.fps,
     size: [info.logicalWidth, info.logicalHeight], scale: SCALE, frames: r.frames, only: ONLY.length ? ONLY : null,
@@ -1747,10 +1879,13 @@ async function verify(page: Page, info: Info, logs: string[], out: string) {
     audio: { segments: r.segments, fileLengths: r.fileLengths },
     timeline: info.timeline, errors, warnings, browserLog: logs, seconds: +((performance.now() - t0) / 1000).toFixed(1),
     changes: changes.report,
-    // (the frames step 1 hashed, with their scenes: what the next verify compares)
-    hashVersion: HASH_VERSION, shots: r.shots,
+    // (the frames step 1 hashed, with their scenes: what the next verify compares; their thumbnails and sums in
+    // the file beside the report, which it names by digest)
+    hashVersion: HASH_VERSION, shots: r.shots.map(({ t, scenes, hash }) => ({ t, scenes, hash })),
+    thumbs: { file: `${path.basename(out)}.thumbs`, sha256: digestOf(thumbs), cells: [THUMB_W, THUMB_H] },
   };
   mkdirSync(path.dirname(out), { recursive: true });
+  await Bun.write(`${out}.thumbs`, thumbs);
   await Bun.write(out, JSON.stringify(result, null, 2));
   console.log(`verify ${info.video}${info.exporting ? '' : " (the scenes' preview path)"}: ${passed ? 'PASS' : 'FAIL'}  ${r.frames} frames, ${r.probes.length} determinism probes (${renders} renders, ${bad.length} mismatched), ${r.cuts.length} cut${r.cuts.length === 1 ? '' : 's'} checked for motion-blur leaks (${r.leaks.length} leaking), ${errors.length} error${errors.length === 1 ? '' : 's'}, ${warnings.length} warning${warnings.length === 1 ? '' : 's'}  (${result.seconds}s)`);
   for (const e of errors) console.log(`  error: ${e}`);

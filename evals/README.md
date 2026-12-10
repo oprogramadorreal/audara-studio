@@ -408,6 +408,12 @@ a sentence too long for its place left open, its track "incomplete"; and speech 
 video cut close after its narration left open. It needs ffmpeg and uv, and takes about two and a half minutes.
 `test_render_failures.ts` checks encoder exits, socket write failures, cancellation and ffprobe preflight
 with in-memory peers and bounded waits, and what `preview` says when every one of its ports is taken.
+`test_verify_changes.ts` checks what `verify` says changed since an earlier report, on render.ts's own
+functions and synthetic shots: the thumbnails and pixel sums kept beside a report read back by time and bound
+to it by digest (none for a report without one, beside a copy, or another run's); a rounding step (a cell
+within a level, the sums within 0.05% of the frame moving 2 levels) told from a level more in a cell, a tint of
+the whole frame and sums past the bound; and the changed hashes all counted, the rounding-sized ones listed
+apart from the stretches, or with no thumbnails all in them, saying why.
 `test_left_running.ts` checks what the runners stop when a run ends, with eight small node processes in a
 temp folder whose path has a space: a dev server started from the run's folder by a relative path (found by
 the folder it answers `/__audara` with, on a port of its own) and a process running a script of the folder by
@@ -635,6 +641,7 @@ bun evals/tests/test_audit.ts
 bun evals/tests/test_init_gitignore.ts
 bun evals/tests/test_youtube.ts
 bun evals/tests/test_render_failures.ts
+bun evals/tests/test_verify_changes.ts
 bun evals/tests/test_left_running.ts
 bun evals/tests/test_render_inputs.ts
 bun evals/tests/test_judge_pick.ts

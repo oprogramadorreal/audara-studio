@@ -59,7 +59,15 @@ part of the design serves that loop:
 - **The f(t) rule** makes any moment linkable and re-renderable, and a change measurable: the same frame
   always has the same pixels, so `verify` hashes them and names the stretches a change touched, and any
   change of length ("a note changes only what it names" is checked, not hoped for, though a change shorter
-  than half a second between samples can go unseen).
+  than half a second between samples can go unseen). One GPU (a laptop's, through ANGLE/D3D11) broke the
+  rule's letter: from some moment of a long run on, its last 8-bit pass rounded a few pixels a level the other
+  way, with every input bit-identical, failing about 7 verifies in 10. So a determinism probe off by a
+  rounding step (at most 2/255 on at most 0.05% of the frame) is rendered again, both ways, and fails only
+  if the difference comes back, as a frame that depends on how it was reached does; and a frame whose hash
+  changed since the last report by no more than that, by a 32 x 18 thumbnail and the pixel sums kept beside
+  the report, is listed apart from the stretches, with its time, since a small real change can pass too.
+  Turned down: tolerating such differences outright (it weakens the check behind f(t)), and rendering a
+  changed frame again to match the earlier hash (once the GPU rounds the new way, it repeats it).
 - **The preview** shows a change seconds after it's made.
 - **The briefs** keep the crew consistent.
 - **The critic** catches what the director shouldn't have to.
