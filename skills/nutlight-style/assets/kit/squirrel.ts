@@ -3164,9 +3164,13 @@ export class Squirrel {
   draw(st: Stage, x: number, y: number, p: SqPose, o: SqDrawOpts = {}) {
     const s = o.scale ?? 1, face = o.face ?? 1, view = o.view ?? 'side', back = view === 'back', front = view === 'front', P2 = this.parts;
     const R = this.solve(p, view), rk = p.reachK ?? 1, rkF = p.reachKF ?? rk;
-    if (!this.warned && (R.armN.short > 12 || R.armF.short > 12)) {
+    // (only a reach the pose has taken whole: while a pose blends into or out of one, reachNw / reachFw under 1, the
+    // arm is part-way there at a part-way stretch, and a target placed for its full stretch reads short of it; the paw
+    // lands when the blend ends. Read then, the one warning a character gets went to a reach that arrives)
+    const missN = (p.reachNw ?? 1) >= 1 ? R.armN.short : 0, missF = (p.reachFw ?? 1) >= 1 ? R.armF.short : 0;
+    if (!this.warned && (missN > 12 || missF > 12)) {
       this.warned = true;
-      console.warn(`[squirrel] ${this.spec.name}: a reach misses by ${Math.round(Math.max(R.armN.short, R.armF.short) * s)} px — place the character with standFor() or move the target`);
+      console.warn(`[squirrel] ${this.spec.name}: a reach misses by ${Math.round(Math.max(missN, missF) * s)} px — place the character with standFor() or move the target`);
     }
     const sil = o.silhouette;
     // under the scene's light the character's rim is the counter rim alone (charLight: from the side away
