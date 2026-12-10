@@ -596,7 +596,8 @@ kept whole-file transcript, the transcription patched with a stand-in that hears
 the clips priced and asked for first, kept for a free re-run, used from memory when they can't be kept, the
 take's two channels kept (in opposite phase, a mix-down would cancel), a dropped first word and a changed one read
 as written, a word said twice found in its place both ways, a phrase said twice a moment apart read at its own
-time, an extra or a dropped word the clip hears otherwise left as "other", no clip bought for a word that could lie
+time (and "other" where the clip has its neighbours only at the other), an extra or a dropped word the clip hears
+otherwise left as "other" (an extra word too, where the clip hears another word in its place), no clip bought for a word that could lie
 anywhere in a minute or that would be the whole file (and either one in the JSON with its reason),
 and a long run of differences cut into clips of at most 8 s that never overlap. On Windows it also runs `tts`
 against the mock with narration.wav held open for reading, as the preview holds the file it plays: the run stops

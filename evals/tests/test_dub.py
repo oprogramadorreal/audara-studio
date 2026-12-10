@@ -68,6 +68,11 @@ class EffectsAsMixedTest(unittest.TestCase):
         self.assertEqual(got[0], -3.00501)
         self.assertEqual(got[1], -6.0)
         self.assertAlmostEqual(got[2], -13.437 + 3 - 20 * np.log10(0.6), places=3)
+        # (a prerelease solved gain of -3.00501 dB kept as set_db -3.005, its final -6.01 with the trim: -3.005 would
+        # give -6.00; read back from the final gain, it gives -6.01 again)
+        pre = dub.effects_as_mixed({**raw, "effects": raw["effects"][1:2]},
+                                   [{"time": 2, "gain_db": -6.01, "set_db": -3.005, "bound": "peak cap"}], same)
+        self.assertEqual(round(pre[0]["gain_db"] + raw["effects_gain_db"], 2), -6.01)
         new = [{"time": 1, "gain_db": -6.01, "set_db": -3.00501}, {"time": 2, "gain_db": -9.0, "set_db": -6.0000123}]
         self.assertEqual([e["gain_db"] for e in dub.effects_as_mixed({**raw, "effects": raw["effects"][:2]}, new, same)],
                          [-3.00501, -6.0000123])

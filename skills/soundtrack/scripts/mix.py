@@ -2113,6 +2113,14 @@ def placed(s: np.ndarray, start: int, g: float, g_stem: np.ndarray, a: int, b: i
     return out
 
 
+def nearest_hit(t: float, hits: list[float]) -> float | None:
+    """The plan's hit an effect at t (s) is at: the nearest within FXM_HIT_S, the earlier on a tie, so the order the
+    hits are listed in changes nothing; measured in samples (10.3 s is as near 10.2 as 10.4, which floats don't say)."""
+    at = round(t * SR)
+    near = [(abs(round(h * SR) - at), h) for h in hits]
+    return min([x for x in near if x[0] <= round(FXM_HIT_S * SR)], default=(0, None))[1]
+
+
 def momentary_at(k: KEnergy, ends: np.ndarray) -> np.ndarray:
     """k's loudness (LUFS) in the FXM_WIN windows ending at `ends` (s), as KEnergy.curve measures them; a window
     that reaches past either end of k is measured on the samples it covers (SILENT if none)."""
@@ -3046,10 +3054,7 @@ def cmd_build(args) -> dict:
     # one of the plan's hits from the hit (or its own time, if earlier) to FXM_HIT_HOLD_S after it: meant to land
     # louder there; a riser's lead-in into the hit and a long sound's tail after it count.
     kf = None
-    # (each effect's hit is the nearest within FXM_HIT_S, the earlier on a tie: the order hits are listed in changes
-    # nothing)
-    fx_hit = [min((t for _, t in hit_times if abs(row["time"] - t) <= FXM_HIT_S),
-                  key=lambda t: (abs(row["time"] - t), t), default=None) for row in frows]
+    fx_hit = [nearest_hit(row["time"], [t for _, t in hit_times]) for row in frows]
     if frows and bed_name == "music":
         for i0 in range(0, n, SR * 10):
             mix_r[i0:i0 + SR * 10] -= mo_r[i0:i0 + SR * 10]

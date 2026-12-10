@@ -2258,14 +2258,21 @@ def effects_as_mixed(raw: dict, frows: list[dict], rebase) -> list[dict]:
     """The video's effects for a dub's plan, each at the gain it was set to in the video's mix: by hand, as the plan
     has it, or by the solver ("set_db", unrounded), with the plan's cut for effects close together and its
     effects_gain_db, which mix.py makes again at the same times (the gain it ended up with, rounded in the record,
-    would not come back exactly). A record without set_db has its solved gain read back from the one it ended up
-    with, less its cut (from the bound) and the plan's effects_gain_db."""
+    would not come back exactly). A solved gain the record lacks, or kept rounded so that it no longer gives the
+    final gain the record has (a prerelease kept 4 decimals), is read back from that final gain, less its cut (from
+    the bound) and the plan's effects_gain_db."""
     trim = raw.get("effects_gain_db") if isinstance(raw.get("effects_gain_db"), (int, float)) else 0.0
-    by_hand = lambda e: (e.get("gain_db") if isinstance(e, dict) and isinstance(e.get("gain_db"), (int, float))
-                         and not isinstance(e.get("gain_db"), bool) else None)
+    is_num = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool)
+    by_hand = lambda e: e.get("gain_db") if isinstance(e, dict) and is_num(e.get("gain_db")) else None
+
+    def solved(fr: dict) -> float:
+        cut, sd = cluster_db(fr), fr.get("set_db")
+        if is_num(sd) and (not is_num(fr.get("gain_db")) or round(sd + cut + trim, 2) == round(fr["gain_db"], 2)):
+            return sd
+        return round(fr["gain_db"] - cut - trim, 3)
+
     return [{"file": rebase(e["file"]), "at": fr["time"], "align": fr.get("align", "onset"),
-             "gain_db": by_hand(e) if by_hand(e) is not None else fr["set_db"] if "set_db" in fr else
-             round(fr["gain_db"] - cluster_db(fr) - trim, 3),
+             "gain_db": by_hand(e) if by_hand(e) is not None else solved(fr),
              **({"cluster": False} if isinstance(e, dict) and e.get("cluster") is False else {}),
              "note": f"{fr.get('where')}: {fr.get('source')}, in the video's mix"}
             for e, fr in zip(raw.get("effects") or [], frows)]

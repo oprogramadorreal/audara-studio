@@ -67,7 +67,7 @@ part of the design serves that loop:
   changed since the last report by no more than that can, as told by each of 16 x 9 cells' exact channel
   sums and two moments of its brightness (kept beside the report; the moments see pixels moved inside a
   cell, which a cell's mean or sums don't: inverted stripes kept them all), is listed apart from the
-  stretches with its time, the changed hashes counted first: evidence, not the cause, since some real changes
+  stretches with its time, every changed hash counted: evidence, not the cause, since some real changes
   pass too (a thin line moved a pixel, a checkerboard inverted), and the session looks at any outside its
   change. Turned down: tolerating such differences
   outright (it weakens the check behind f(t)), rendering a changed frame again to match the earlier hash

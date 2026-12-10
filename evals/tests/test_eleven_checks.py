@@ -234,7 +234,8 @@ class SttTest(unittest.TestCase):
         for said, verdict in (("Lets now go home and rest.", "same"), (expect, "as written")):
             with self.subTest(said=said):
                 self.calls.clear()
-                self.prepare(expect, timed("Lets now go home and rest.", 1.0), timed(said, 1.0), 9.0)
+                truth = timed(said, 1.0)  # (the whole file heard the take with its first "go" left out)
+                self.prepare(expect, truth if said != expect else truth[:1] + truth[2:], truth, 9.0)
                 with patch.dict(os.environ, {"ELEVENLABS_API_KEY": "eval-fake-key-0f3a9c"}), \
                         patch.object(eleven, "transcribe", self.fake_transcribe), \
                         patch.object(eleven, "keep_transcript", lambda path, j: None):  # (a cache write that fails)
@@ -245,29 +246,35 @@ class SttTest(unittest.TestCase):
 
     def test_a_phrase_said_twice_is_read_at_its_own_time(self):
         # "go left now" twice, a word every quarter second; the whole file heard "right" in the first. A clip that
-        # hears "straight" there isn't credited by the second "left" (within a second of it): "other". A clip that
-        # hears both as written reads the first as written.
+        # hears "straight" there, or "no straight" (its only "go ... now" the second, 0.75 s later), isn't credited
+        # by the second "left": "other". A clip that hears both as written reads the first as written. And an extra
+        # "straight" heard in "go home now" where the clip hears "go home home now" isn't read as left out: the
+        # "home" after it is at the whole file's time for "home", the one before it isn't.
         expect = "Go left now, go left now."
-        for said, verdict in (("Go straight now, go left now.", "other"), (expect, "as written")):
+        for script, whole, said, verdict in (
+                (expect, "Go right now, go left now.", "Go straight now, go left now.", "other"),
+                (expect, "Go right now, go left now.", "No straight now, go left now.", "other"),
+                (expect, "Go right now, go left now.", expect, "as written"),
+                ("Go home now.", "Go straight home now.", "Go home home now.", "other")):
             with self.subTest(said=said):
                 self.calls.clear()
-                self.prepare(expect, timed("Go right now, go left now.", 1.0, 0.25), timed(said, 1.0, 0.25), 9.0)
+                self.prepare(script, timed(whole, 1.0, 0.25), timed(said, 1.0, 0.25), 9.0)
                 with patch.dict(os.environ, {"ELEVENLABS_API_KEY": "eval-fake-key-0f3a9c"}), \
                         patch.object(eleven, "transcribe", self.fake_transcribe), \
                         patch.object(eleven, "keep_transcript", lambda path, j: None):  # (each said its own way)
                     code, d = run(*self.stt("--recheck", "--yes"))
                 self.assertEqual(code, 0, d)
-                self.assertEqual([(r["expected"], r["heard"], r["verdict"]) for r in d["rechecks"]],
-                                 [("left", "right", verdict)], d["rechecks"])
+                self.assertEqual([r["verdict"] for r in d["rechecks"]], [verdict], d["rechecks"])
 
     def test_a_clip_that_hears_neither_reading_decides_nothing(self):
         # an extra word heard ("um") where the clip hears another ("er"), and a word dropped ("will") where the clip
         # hears another in its place ("might"): neither reading has evidence, so "other", not a verdict by default
-        for expect, whole, said in (("We stop here.", "We um stop here.", "We er stop here."),
-                                    ("We will stop here.", "We stop here.", "We might stop here.")):
-            with self.subTest(whole=whole, said=said):
+        might = timed("We might stop here.", 2.0)  # (the whole file heard it with "might" left out)
+        for expect, whole, truth in (("We stop here.", timed("We um stop here.", 2.0), timed("We er stop here.", 2.0)),
+                                     ("We will stop here.", might[:1] + might[2:], might)):
+            with self.subTest(expect=expect):
                 self.calls.clear()
-                self.prepare(expect, timed(whole, 2.0), timed(said, 2.0), 9.0)
+                self.prepare(expect, whole, truth, 9.0)
                 with patch.dict(os.environ, {"ELEVENLABS_API_KEY": "eval-fake-key-0f3a9c"}), \
                         patch.object(eleven, "transcribe", self.fake_transcribe):
                     code, d = run(*self.stt("--recheck", "--yes"))

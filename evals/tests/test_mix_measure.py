@@ -646,6 +646,14 @@ class MixMeasureTest(unittest.TestCase):
                 self.assertNotIn(3, [x["i"] for x in rep["effects_over_music"]["lines"] if x["listed"]])
                 self.assertIn("none measured outside the plan's hits (each to a second after it)", printed)
 
+    def test_an_effect_between_two_hits_takes_the_earlier(self):
+        # 10.3 s is 4,800 samples from both 10.2 and 10.4 (floats put 10.4 nearer); listed either way
+        for hits in ([10.2, 10.4], [10.4, 10.2]):
+            self.assertEqual(mix.nearest_hit(10.3, hits), 10.2)
+        self.assertEqual(mix.nearest_hit(10.2, [10.0, 10.2]), 10.2)
+        self.assertEqual(mix.nearest_hit(10.2, [10.2, 10.0]), 10.2)
+        self.assertIsNone(mix.nearest_hit(10.6, [10.2, 10.0]))  # (past FXM_HIT_S of both)
+
     def test_a_short_line_is_measured_on_its_own_windows(self):
         # A line from 0.00 to 0.13 s and an effect that starts at 0.36 s: the line's windows, centred in it, end by
         # 0.33 s, so the effect is in none of them (a window moved onto the first whole 400 ms had it in all).

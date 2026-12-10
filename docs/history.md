@@ -2652,8 +2652,9 @@ the same rounding put untouched frames in "changed since". A determinism probe o
 2/255 on 0.05% of the frame) is now rendered again both ways, up to three times, and fails if it comes back; across
 runs, a frame whose hash changed by no more than that can, by each of 16×9 cells' channel sums and brightness
 moments in `verify.json.cells` beside the report, is listed apart from the stretches with its time, as evidence
-and not a cause, after the count of every hash that changed (thumbnails of cell means were tried first: inverted
-stripes, every pixel 255 off, passed them; an inverted checkerboard still passes the moments). On
+and not a cause; every such hash is counted, and when no other changed, that count leads the line (thumbnails of
+cell means were tried first: inverted stripes, every pixel 255 off, passed them; an inverted checkerboard still
+passes the moments). On
 a scratch project a 9-pixel change was listed apart and a 60×60 one as a stretch; a report copied without its
 cells counts every changed frame and says why. It lives in render.ts, the engine guide, `critique.md` (copy both files) and `docs/design.md`.
 
