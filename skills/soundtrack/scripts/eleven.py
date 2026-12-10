@@ -3253,15 +3253,19 @@ def write_song_words(w: Where, main: Path, chunks: list[dict], wt: list[dict]) -
 def asked_for(prompt: str | None, words: tuple[str, ...]) -> str | None:
     """The prompt's first word that starts with one of `words` (not after a no, not or without in its clause), or
     None. A clause runs on through "and", "or" and commas ("without rumble and hiss" asks for neither), to a "with",
-    "but", "then" or a stop: a word wrongly taken as unwanted keeps its flag, the safer mistake."""
+    "but", "then" or a stop, and any such word the prompt says no to outranks one it asks for ("light rain without
+    hiss" isn't asking for hiss): a word wrongly taken as unwanted keeps its flag, the safer mistake."""
+    first = None
     for clause in re.split(r"[;.:!?()]|\b(?:but|then|with)\b", (prompt or "").lower()):
         negated = False
         for tok in re.findall(r"[a-z]+", clause):
             if tok in NOT_WORDS:
                 negated = True
-            elif not negated and any(tok.startswith(w) for w in words):
-                return tok
-    return None
+            elif any(tok.startswith(w) for w in words):
+                if negated:
+                    return None
+                first = first or tok
+    return first
 
 
 def screen(path: Path, prompt: str | None = None) -> dict:
@@ -3611,12 +3615,17 @@ RECHECK_PAD_S, RECHECK_MAX_S, RECHECK_NEAR_S = 1.5, 8.0, 1.0
 # words within RECHECK_NEAR_S of where it was heard, so a word said twice is not credited by its other occurrence.
 
 
-def recheck_windows(diffs: list[dict], secs: float) -> list[list]:
+def recheck_windows(diffs: list[dict], secs: float) -> tuple[list[list], list[int]]:
     """The clips around the differences: [start, end, [diff indices]] in seconds, merged where they overlap up to
-    RECHECK_MAX_S, a longer run cut midway between two differences (so they never overlap)."""
+    RECHECK_MAX_S, a longer run cut midway between two differences (so they never overlap); and the differences whose
+    own clip would pass RECHECK_MAX_S (a word dropped after a minute of music lies anywhere in that minute)."""
     wins: list[list] = []
+    long = []
     for k, d in sorted(enumerate(diffs), key=lambda kd: kd[1]["span"][0]):
         a0, a1 = max(0.0, d["span"][0] - RECHECK_PAD_S), min(secs, d["span"][1] + RECHECK_PAD_S)
+        if a1 - a0 > RECHECK_MAX_S:
+            long.append(k)
+            continue
         if wins and a0 <= wins[-1][1]:
             if max(wins[-1][1], a1) - wins[-1][0] <= RECHECK_MAX_S:
                 wins[-1][1] = max(wins[-1][1], a1)
@@ -3627,13 +3636,18 @@ def recheck_windows(diffs: list[dict], secs: float) -> list[list]:
             cut = max(wins[-1][0], min(a1, (last + d["span"][0]) / 2))
             wins[-1][1], a0 = cut, cut
         wins.append([a0, a1, [k]])
-    return wins
+    return wins, long
 
 
 def recheck(a, out: Out, w: Where, audio: Path, asha: str, y: np.ndarray, diffs: list[dict],
             lang: str | None) -> list[dict]:
     secs = len(y) / SR
-    wins = recheck_windows(diffs, secs)
+    wins, long = recheck_windows(diffs, secs)
+    for k in long:
+        d = diffs[k]
+        out(f"  {d['span'][0]:.2f} s expected \"{d['expected']}\", heard \"{d['heard']}\": not rechecked: where it lies "
+            f"spans {d['span'][1] - d['span'][0]:.1f} s ({d['span'][0]:.2f}-{d['span'][1]:.2f} s), too long to place "
+            f"it in a clip; listen there")
     whole = [c for c in wins if c[0] <= 0.0 and c[1] >= secs]
     for c in whole:  # (a clip that is the whole file is the transcript already made)
         out(f"  {len(c[2])} difference{'s' if len(c[2]) != 1 else ''} not rechecked: the clip around "
@@ -3692,20 +3706,23 @@ def recheck(a, out: Out, w: Where, audio: Path, asha: str, y: np.ndarray, diffs:
             t0, t1 = d["span"][0] - c[0] - RECHECK_NEAR_S, d["span"][1] - c[0] + RECHECK_NEAR_S
             near = [x for x in cws if not isinstance(x.get("start"), (int, float))
                     or (float(x["start"]) < t1 and float(x.get("end", x["start"])) > t0)]
-            ck = [k2 for k2 in (say_key(str(x.get("text", ""))) for x in near) if k2]
-            as_written, same = holds(ck, left + want + right), holds(ck, left + got_k + right)
-            if not want:  # words heard where none were expected
-                verdict = "same" if same else "as written"
-                why = ("the clip hears them too" if same
-                       else "the clip doesn't hear them: the whole file's transcript added them")
-            elif not got_k:  # words expected and not heard
+            # (the file's ends stand for a neighbour the script lacks, where the clip and its words reach them)
+            at0 = ["^"] if c[0] <= 0.0 and near[:1] == cws[:1] else []
+            at1 = ["$"] if c[1] >= secs and near[-1:] == cws[-1:] else []
+            ck = at0 + [k2 for k2 in (say_key(str(x.get("text", ""))) for x in near) if k2] + at1
+            lk, rk = left or at0, right or at1
+            # (each reading needs evidence of its own: the words with their neighbours, or, for no words, the two
+            # neighbours side by side; a clip that hears neither, or both, decides nothing)
+            seen = lambda x: (bool(x) or (bool(lk) and bool(rk))) and holds(ck, lk + x + rk)
+            as_written, same = seen(want), seen(got_k)
+            if as_written != same:
                 verdict = "as written" if as_written else "same"
-                why = ("the clip hears them: the whole file's transcript dropped them" if as_written
-                       else "the clip doesn't hear them either")
-            elif as_written != same:
-                verdict = "as written" if as_written else "same"
-                why = ("the clip reads it as written: the whole file's transcript likely took it from its context"
-                       if as_written else "the clip hears it the same way")
+                why = (("the clip doesn't hear them: the whole file's transcript added them" if not want else
+                        "the clip hears them: the whole file's transcript dropped them" if not got_k else
+                        "the clip reads it as written: the whole file's transcript likely took it from its context")
+                       if as_written else
+                       ("the clip hears them too" if not want else "the clip doesn't hear them either" if not got_k
+                        else "the clip hears it the same way"))
             else:
                 verdict, why = "other", "the clip reads it another way" if not as_written else "the clip reads both"
             rows.append({"expected": d["expected"], "heard": d["heard"], "span": d["span"],

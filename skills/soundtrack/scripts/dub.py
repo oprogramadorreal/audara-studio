@@ -2221,14 +2221,16 @@ def cmd_mix(a) -> dict:
     frows = res.get("effects") or []
     if len(fx_raw) != len(frows):
         raise Fail(ERROR, f"the video's mix record lists {len(frows)} effects and its plan {len(fx_raw)}: build it again")
-    # (each at the gain it was set to in the video's mix, by hand or by the solver ("set_db"), with the plan's cut for
-    # effects close together and its effects_gain_db, which mix.py makes again at the same times: the gain it ended
-    # up with can lie past what a plan may set, as a -79 dB effect cut 4.4 dB does. A record from before set_db has
-    # no effects_gain_db, and its cut is read from the bound.)
+    # (each at the gain it was set to in the video's mix, by hand or by the solver ("set_db", unrounded), with the
+    # plan's cut for effects close together and its effects_gain_db, which mix.py makes again at the same times: the
+    # gain it ended up with, rounded in the record, would not come back exactly. A record from before set_db has no
+    # effects_gain_db: a gain set by hand is taken from the plan, a solved one with its cut read from the bound.)
     if "effects_gain_db" in raw:
         plan["effects_gain_db"] = raw["effects_gain_db"]
     plan["effects"] = [{"file": rebase(e["file"]), "at": fr["time"], "align": fr.get("align", "onset"),
-                        "gain_db": fr["set_db"] if "set_db" in fr else round(fr["gain_db"] - cluster_db(fr), 3),
+                        "gain_db": fr["set_db"] if "set_db" in fr else (
+                            e["gain_db"] if isinstance(e, dict) and isinstance(e.get("gain_db"), (int, float))
+                            else round(fr["gain_db"] - cluster_db(fr), 3)),
                         **({"cluster": False} if isinstance(e, dict) and e.get("cluster") is False else {}),
                         "note": f"{fr.get('where')}: {fr.get('source')}, in the video's mix"}
                        for e, fr in zip(fx_raw, frows)]

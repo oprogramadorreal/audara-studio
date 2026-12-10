@@ -379,7 +379,8 @@ placed one by one without covering the narration, and that a Korean web
 face drawing its characters a square wide isn't called a fallback (with Windows' Malgun Gothic Semilight; skipped
 without it: 0.13.2's width test called it one).
 `test_dub.py` checks `dub.py` against the ElevenLabs mock, served in-process, on a small project (music, two effects
-on a word 0.1 s apart and one at a time its record rounds, all 3 dB down by `effects_gain_db`, a three-paragraph
+on a word 0.1 s apart and one at a time its record rounds, one set by hand at -79 dB that its cut and the plan's
+gain take past what a plan may set, one set to -3.00501 dB, all 3 dB down by `effects_gain_db`, a three-paragraph
 narration, its mix): sentence ends in five scripts and an ordinal that isn't one, words
 found by text and occurrence, the model each language gets, a cap split by estimates; that source and plan spend
 nothing and speak refuses without an approved job; that mix.py refuses a mix with another voice and no --to, or
@@ -408,12 +409,14 @@ a sentence too long for its place left open, its track "incomplete"; and speech 
 video cut close after its narration left open. It needs ffmpeg and uv, and takes about two and a half minutes.
 `test_render_failures.ts` checks encoder exits, socket write failures, cancellation and ffprobe preflight
 with in-memory peers and bounded waits, and what `preview` says when every one of its ports is taken.
-`test_verify_changes.ts` checks what `verify` says changed since an earlier report, on render.ts's own
-functions and synthetic shots: the thumbnails and pixel sums kept beside a report read back by time and bound
-to it by digest (none for a report without one, beside a copy, or another run's); a rounding step (a cell
-within a level, the sums within 0.05% of the frame moving 2 levels) told from a level more in a cell, a tint of
-the whole frame and sums past the bound; and the changed hashes all counted, the rounding-sized ones listed
-apart from the stretches, or with no thumbnails all in them, saying why.
+`test_verify_changes.ts` checks what `verify` says changed since an earlier report, on render.ts's own code
+(the page's cells of a frame included) and synthetic 1080p frames: 180 pixels a level or two off read as a
+rounding step, and inverted stripes (every pixel 255 off, each cell's sums kept, either way), red and green
+swapped in a patch, the frame a level brighter and a block moved 3 px don't, while a thin line moved a pixel
+does (the limit the report states); the cells kept beside a report read back by time and bound to it by digest
+(none for a report without them, beside a copy, another run's or cut short); and the changed hashes all
+counted, the rounding-sized ones listed apart from the stretches with their times, or with no cells all in
+them, saying why.
 `test_left_running.ts` checks what the runners stop when a run ends, with eight small node processes in a
 temp folder whose path has a space: a dev server started from the run's folder by a relative path (found by
 the folder it answers `/__audara` with, on a port of its own) and a process running a script of the folder by
@@ -584,13 +587,18 @@ paragraph is inserted before a block with takes they are reused for free and can
 number. It needs ffmpeg, and takes under a minute.
 
 `test_eleven_checks.py` checks `eleven.py`'s free checks: the effect screening against what a prompt asks for (a
-low thud boomy unless a stomp was asked for, a high noise hissy and noise-like unless rain was, "no low rumble"
-still counting a rumble against it, "train" not asking for rain, `sfx "<prompt>" --screen`); `stt`'s report,
-the comparison before the transcript; and `stt --recheck` on a kept whole-file transcript that dropped a first
-word and changed another, the transcription patched: the clips priced and asked for first, each read as written,
-kept for a free re-run. On Windows it also runs `tts` against the mock with narration.wav held open for reading,
-as the preview holds the file it plays: the run stops naming `preview --stop`, the file as it was. It needs
-ffmpeg, and takes a few seconds.
+low thud boomy unless a stomp was asked for, a high noise hissy and noise-like unless rain was, "no low rumble",
+"without rumble and hiss" and "light rain without hiss" still counting them against it, "train" not asking for
+rain, `sfx "<prompt>" --screen`); `stt`'s report, the comparison before the transcript; and `stt --recheck` on a
+kept whole-file transcript, the transcription patched with a stand-in that hears the clip's span with its times:
+the clips priced and asked for first, kept for a free re-run, used from memory when they can't be kept, the
+take's two channels kept (in opposite phase, a mix-down would cancel), a dropped first word and a changed one read
+as written, a word said twice found in its place both ways, an extra or a dropped word the clip hears otherwise
+left as "other", no clip bought for a word that could lie anywhere in a minute or that would be the whole file,
+and a long run of differences cut into clips of at most 8 s that never overlap. On Windows it also runs `tts`
+against the mock with narration.wav held open for reading, as the preview holds the file it plays: the run stops
+naming `preview --stop`, the file as it was, and the next run pays for nothing. It needs ffmpeg, and takes a few
+seconds.
 
 `test_mix_measure.py` checks `mix.py build`'s three lists of moments to listen to, on synthetic stems built
 through a small mix.json (it needs ffmpeg). With a planned hole, a surge, a stop under the voice and its hard
@@ -598,10 +606,14 @@ return, an intended silence, the music ending under the last line on purpose, a 
 loud section under another, each is listed or listed as intended, the crash named as what plays in its line's
 loudest 100 ms. A clean variant lists nothing, with and without words.json: drums whose 100 ms windows swing
 10 dB, a crossfade join, and an effect the solver levels, under the music. Effects against the music: a held hum
-set by hand over the music listed with how long it stays over, and its line; the same at one of the plan's hits,
-and a loud crash in the music's rest, not listed; a hop whose landing comes 0.6 s after its onset noted with its
-lift there; the stacking cut on one of two effects 0.1 s apart and not on one marked `"cluster": false`; and
-`effects_gain_db` taking 30 dB off every effect, solved or set by hand, the hum then under the music. It also
+set by hand over the music listed with how long it stays over, and its line; the same at one of the plan's hits
+listed for its second second only (and the part of the next line it covers, with that share), a crash at a hit and
+a loud crash in the music's rest not listed, and a riser whose lead-in into a hit is over the music listed; a hop
+whose landing comes 0.6 s after its onset noted with its lift there, solved and set by hand; a line from 0 to
+0.13 s not charged with an effect that starts after its windows; the stacking cut on one of two effects 0.1 s
+apart and not on one marked `"cluster": false`; an effect past the mix's end printed as outside it; the report
+in `build --json`, fresh and up to date; and `effects_gain_db` taking 30 dB off every effect, solved or set by
+hand, the hum then under the music. It also
 covers the two joins the devlogs measured, a ramp before a join that isn't a surge, an intended join inside a
 silence, a return listed in `music.joins` taking the stop's reason, the music's start and end intents apart, the
 median line over silence and room tone, a line at the plan's `under_voice`, the median bar following a plan

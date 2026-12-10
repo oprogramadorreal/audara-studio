@@ -127,6 +127,8 @@ class DubTest(unittest.TestCase):
                         # (set by hand near the floor a plan may set, then cut as close to another and by
                         # effects_gain_db: it ends up past that floor, and the dub still repeats it)
                         {"file": "audio/click.wav", "word": "clouds", "offset": 0.05, "gain_db": -79},
+                        # (a level set by hand past the record's two decimals: the dub repeats it, not its rounding)
+                        {"file": "audio/click.wav", "at": 5.0, "gain_db": -3.00501},
                         # (a time its record rounds: a copy of the rounded time lands two samples away)
                         {"file": "audio/click.wav", "at": 2 + 1 / 60}],
             "effects_gain_db": -3}), encoding="utf-8")  # (applied once: the dub's plan has the gains it ended up with)

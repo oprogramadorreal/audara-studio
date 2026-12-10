@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
 // Offline checks of what `render.ts verify` says changed since an earlier report:
 //   bun evals/tests/test_verify_changes.ts
-// Executes the actual functions from render.ts (the thumbnails beside a report, the rounding-step test and
-// changesSince) on synthetic shots. No Chrome or GPU; a temp folder for the thumbnail files.
+// Executes the actual code from render.ts (the page's cells of a frame, the file of them beside a report, the
+// rounding-step test and changesSince) on synthetic frames. No Chrome or GPU; a temp folder for the files.
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -18,78 +18,102 @@ function extract(start: string, end: string) {
 const js = extract('const ROUND_MAX = 2', '\nasync function verify(');
 const SCALE = 1, ONLY: string[] = [], HASH_VERSION = 2;
 const R = new Function('path', 'existsSync', 'readFileSync', 'Buffer', 'Bun', 'SCALE', 'ONLY', 'HASH_VERSION',
-  `${js}\nreturn { ROUND_MAX, ROUND_SHARE, THUMB_W, THUMB_H, packThumbs, readThumbs, digestOf, roundingSized, changesSince };`)(
+  `${js}\nreturn { ROUND_MAX, ROUND_SHARE, CELLS_W, CELLS_H, packCells, readCells, cellValues, digestOf, roundingSized, changesSince };`)(
   path, existsSync, readFileSync, Buffer, Bun, SCALE, ONLY, HASH_VERSION);
+// (the page's own code for a frame's cells, from inside verifyInPage)
+const pageCells = new Function('p', 'cellsW', 'cellsH', 'btoa',
+  `${extract('    const CW = cellsW, CH = cellsH', '    // 1. every word')}\nreturn cells;`);
 
-const W = 1920, H = 1080, PX = W * H, CELLS = R.THUMB_W * R.THUMB_H * 3;
+const W = 1920, H = 1080;
+const cellsOf = pageCells({ width: W, height: H }, R.CELLS_W, R.CELLS_H, btoa) as (b: Uint8Array) => { cells: string };
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'audara-verify-changes-'));
 let failed = 0;
 function test(name: string, fn: () => void) {
   try { fn(); console.log(`ok   ${name}`); } catch (e) { failed++; console.log(`FAIL ${name}\n${(e as Error).stack}`); }
 }
-const b64 = (u: Uint8Array) => Buffer.from(u).toString('base64');
-/** A shot: a hash, a thumbnail of one grey (plus `bump` on cell 0) and sums of that grey over the frame (plus `dsum`). */
-function shot(t: number, hash: string, grey = 100, bump = 0, dsum = 0) {
-  const th = new Uint8Array(CELLS).fill(grey);
-  th[0] = grey + bump;
-  return { t, scenes: ['a'], hash, thumb: b64(th), sum: [grey * PX + dsum, grey * PX, grey * PX] };
+/** A frame (RGBA, as readPixels gives it) drawn by f(x, y) -> [r, g, b]. */
+function frame(f: (x: number, y: number) => number[]) {
+  const b = new Uint8Array(W * H * 4);
+  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i += 4) { const c = f(x, y); b[i] = c[0]!; b[i + 1] = c[1]!; b[i + 2] = c[2]!; b[i + 3] = 255; }
+  return b;
 }
-const info = { video: 'v', logicalWidth: W, logicalHeight: H, fps: 30, exporting: true, duration: 10, timeline: [] };
-const prevReport = (shots: { t: number; hash: string }[], thumbs?: string) => ({
-  video: 'v', size: [W, H], scale: SCALE, fps: 30, path: 'full quality (ctx.export)', only: null, hashVersion: HASH_VERSION,
-  duration: 10, timeline: [], at: '2026-12-10T10:00:00.000Z', shots: shots.map(({ t, hash }) => ({ t, scenes: ['a'], hash })),
-  ...(thumbs ? { thumbs: { sha256: thumbs } } : {}),
+const scene = (x: number, y: number) => [(x * 7 + y * 3) % 200 + 20, (x * 3 + y * 5) % 180 + 30, ((x ^ y) & 63) + 90];
+const base = frame(scene);
+const vals = (b: Uint8Array) => R.cellValues(cellsOf(b).cells) as Float64Array;
+const rounded = (b: Uint8Array) => R.roundingSized(vals(base), vals(b), [W, H]);
+
+test("a few pixels a level or two off read as a rounding step; changes that keep a cell's sums don't", () => {
+  const few = base.slice();  // (180 pixels, a level or two, as the laptop GPU's flake had them)
+  for (let k = 0; k < 180; k++) { const i = ((k * 104729) % (W * H)) * 4; few[i] += 1; few[i + 1] -= 2; }
+  assert.equal(rounded(few), true);
+  assert.equal(rounded(base.slice()), true);
+  // Codex's case: 30-pixel black and white stripes, inverted (every pixel 255 off; each cell's sums unchanged)
+  const stripes = frame((x) => (Math.floor(x / 30) % 2 ? [255, 255, 255] : [0, 0, 0]));
+  const inverted = frame((x) => (Math.floor(x / 30) % 2 ? [0, 0, 0] : [255, 255, 255]));
+  assert.equal(R.roundingSized(vals(stripes), vals(inverted), [W, H]), false);
+  const hstripes = frame((_, y) => (Math.floor(y / 30) % 2 ? [255, 255, 255] : [0, 0, 0]));
+  const hinverted = frame((_, y) => (Math.floor(y / 30) % 2 ? [0, 0, 0] : [255, 255, 255]));
+  assert.equal(R.roundingSized(vals(hstripes), vals(hinverted), [W, H]), false);
+  // red and green swapped in a patch (brightness kept), the whole frame a level brighter, a block moved 3 px
+  assert.equal(rounded(frame((x, y) => { const c = scene(x, y); return x > 900 && x < 1000 && y > 500 && y < 600 ? [c[1]!, c[0]!, c[2]!] : c; })), false);
+  assert.equal(rounded(frame((x, y) => scene(x, y).map((v) => v + 1))), false);
+  const block = (dx: number) => frame((x, y) => (x >= 700 + dx && x < 740 + dx && y >= 300 && y < 340 ? [250, 250, 250] : [10, 10, 10]));
+  assert.equal(R.roundingSized(vals(block(0)), vals(block(3)), [W, H]), false);
+  // the limit, as the report says: a thin line moved a pixel is a change that small
+  const line = (dx: number) => frame((x, y) => (x === 765 + dx && y >= 240 && y < 360 ? [210, 210, 210] : [10, 10, 10]));
+  assert.equal(R.roundingSized(vals(line(0)), vals(line(1)), [W, H]), true);
 });
 
-test('thumbnails round-trip through the file beside the report, bound by its digest', () => {
-  const shots = [shot(0, 'h0'), shot(0.49997, 'h1', 80, 3), shot(1 / 3, 'h2', 200, 0, 12345)];
-  const bytes: Uint8Array = R.packThumbs(shots, [W, H]);
+test('cells round-trip through the file beside the report, bound by its digest', () => {
+  const shots = [{ t: 0, cells: cellsOf(base).cells }, { t: 0.49997, cells: cellsOf(base).cells }, { t: 1 / 3, cells: cellsOf(base).cells }];
+  const bytes: Uint8Array = R.packCells(shots, [W, H]);
   const rep = path.join(tmp, 'verify.json');
-  writeFileSync(`${rep}.thumbs`, bytes);
-  const m = R.readThumbs(rep, R.digestOf(bytes));
-  assert(m instanceof Map, String(m));
-  assert.deepEqual([...m.keys()], [0, 0.49997, 1 / 3]);  // (times as exact keys, as the report keeps them)
-  assert.equal(m.get(0.49997).thumb[0], 83);
-  assert.equal(m.get(1 / 3).sum[0], 200 * PX + 12345);
-  assert.match(R.readThumbs(rep, undefined), /no thumbnails \(an older render\.ts\)/);
-  assert.match(R.readThumbs(rep, 'f'.repeat(64)), /another run's/);
-  assert.match(R.readThumbs(path.join(tmp, 'elsewhere.json'), R.digestOf(bytes)), /no elsewhere\.json\.thumbs beside it/);
+  writeFileSync(`${rep}.cells`, bytes);
+  const m = R.readCells(rep, R.digestOf(bytes));
+  assert(typeof m !== 'string', String(m));
+  assert.deepEqual(m.px, [W, H]);
+  assert.deepEqual([...m.at.keys()], [0, 0.49997, 1 / 3]);  // (times as exact keys, as the report keeps them)
+  assert.deepEqual([...m.at.get(1 / 3)], [...vals(base)]);
+  assert.match(R.readCells(rep, undefined), /no cells \(an older render\.ts\)/);
+  assert.match(R.readCells(rep, 'f'.repeat(64)), /another run's/);
+  assert.match(R.readCells(path.join(tmp, 'elsewhere.json'), R.digestOf(bytes)), /no elsewhere\.json\.cells beside it/);
+  writeFileSync(path.join(tmp, 'short.json.cells'), bytes.subarray(0, 100));
+  assert.match(R.readCells(path.join(tmp, 'short.json'), R.digestOf(bytes.subarray(0, 100))), /cut short/);
 });
 
-test('a rounding step passes; a level more in a cell, a tint of the whole frame, or sums past the bound do not', () => {
-  const rec = (s: ReturnType<typeof shot>) => ({ thumb: new Uint8Array(Buffer.from(s.thumb, 'base64')), sum: s.sum });
-  const most = Math.floor(R.ROUND_SHARE * PX) * R.ROUND_MAX;  // 0.05% of the pixels moving 2 levels
-  const base = rec(shot(0, 'x'));
-  assert.equal(R.roundingSized(base, rec(shot(0, 'y')), PX), true);
-  assert.equal(R.roundingSized(base, rec(shot(0, 'y', 100, 1, most)), PX), true);
-  assert.equal(R.roundingSized(base, rec(shot(0, 'y', 100, 1, most + 1)), PX), false);
-  assert.equal(R.roundingSized(base, rec(shot(0, 'y', 100, 2)), PX), false);
-  assert.equal(R.roundingSized(base, rec(shot(0, 'y', 101)), PX), false);  // every cell +1: the sums move by the frame
-});
-
-test('changesSince counts every changed hash, and lists the rounding-sized ones apart from the stretches', () => {
-  const was = [shot(0, 'a'), shot(0.5, 'b'), shot(1, 'c'), shot(1.5, 'd'), shot(2, 'e')];
-  const now = [shot(0, 'a'), shot(0.5, 'B', 100, 1), shot(1, 'C', 100, 0, 500), shot(1.5, 'D', 140), shot(2, 'E', 100, 9)];
-  const thumbs = R.readThumbs(path.join(tmp, 'v2.json'), (() => {
-    const b = R.packThumbs(was, [W, H]); writeFileSync(path.join(tmp, 'v2.json.thumbs'), b); return R.digestOf(b);
-  })());
-  const c = R.changesSince(prevReport(was), 'out/v/verify.json', now, info, [], thumbs, PX);
+test('changesSince counts every changed hash, and lists the rounding-sized ones apart, with their times', () => {
+  const few = base.slice();
+  for (let k = 0; k < 50; k++) few[((k * 7919) % (W * H)) * 4] += 1;
+  const moved = frame((x, y) => scene(x + 2, y));
+  const c0 = cellsOf(base).cells, cFew = cellsOf(few).cells, cMoved = cellsOf(moved).cells;
+  const shot = (t: number, hash: string, cells: string) => ({ t, scenes: ['a'], hash, cells });
+  const was = [shot(0, 'a', c0), shot(0.5, 'b', c0), shot(1, 'c', c0), shot(1.5, 'd', c0), shot(2, 'e', c0)];
+  const now = [shot(0, 'a', c0), shot(0.5, 'B', cFew), shot(1, 'C', cFew), shot(1.5, 'D', cMoved), shot(2, 'E', cMoved)];
+  const b = R.packCells(was, [W, H]);
+  writeFileSync(path.join(tmp, 'v2.json.cells'), b);
+  const cells = R.readCells(path.join(tmp, 'v2.json'), R.digestOf(b));
+  const info = { video: 'v', logicalWidth: W, logicalHeight: H, fps: 30, exporting: true, duration: 10, timeline: [] };
+  const prev = { video: 'v', size: [W, H], scale: SCALE, fps: 30, path: 'full quality (ctx.export)', only: null, hashVersion: HASH_VERSION,
+    duration: 10, timeline: [], at: '2026-12-10T10:00:00.000Z', shots: was.map(({ t, hash }) => ({ t, scenes: ['a'], hash })) };
+  const c = R.changesSince(prev, 'out/v/verify.json', now, info, [], cells);
   assert.equal(c.report.compared, 5);
   assert.equal(c.report.changed, 4);  // (the exact count of hashes that changed)
-  assert.deepEqual(c.report.roundingOnly, { count: 2, times: [0.5, 1] });
-  assert.equal(c.report.thumbs, 'compared');
+  assert.equal(c.report.roundingSized.count, 2);
+  assert.deepEqual(c.report.roundingSized.times, [0.5, 1]);
+  assert.match(c.report.roundingSized.by, /evidence, not the cause/);
+  assert.equal(c.report.cells, 'compared');
   assert.deepEqual(c.report.stretches.map((s: any) => [s.from, s.to]), [[1.5, 2]]);
   assert.match(c.lines[0], /: 2 of 5 sampled frames, in 1\.500–2\.000 s \('a'\)/);
-  assert.match(c.lines[1], /^2 more changed by a rounding step at most.*: 0\.500 s, 1\.000 s$/);
+  assert.match(c.lines[1], /^2 more whose hash changed by no more than a rounding step can.*: 0\.500 s, 1\.000 s; look at any outside the change$/);
 
-  const only = R.changesSince(prevReport(was), 'x', [shot(0, 'a'), shot(0.5, 'B', 100, 1)], info, [], thumbs, PX);
+  const only = R.changesSince(prev, 'x', [shot(0, 'a', c0), shot(0.5, 'B', cFew)], info, [], cells);
   assert.match(only.lines[0], /: no sampled frame beyond a rounding step \(2 compared\)/);
-  assert.match(only.lines[1], /^1 changed by a rounding step at most/);
+  assert.match(only.lines[1], /^1 whose hash changed by no more than a rounding step can/);
 
-  const none = R.changesSince(prevReport(was), 'x', now, info, [], 'no verify.json.thumbs beside it', PX);
-  assert.equal(none.report.roundingOnly.count, 0);
+  const none = R.changesSince(prev, 'x', now, info, [], 'no verify.json.cells beside it');
+  assert.equal(none.report.roundingSized.count, 0);
   assert.deepEqual(none.report.stretches.map((s: any) => [s.from, s.to]), [[0.5, 2]]);
-  assert.match(none.lines.at(-1), /every changed frame counts: no verify\.json\.thumbs beside it/);
+  assert.match(none.lines.at(-1), /every changed frame counts: no verify\.json\.cells beside it/);
 });
 
 rmSync(tmp, { recursive: true, force: true });

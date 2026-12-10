@@ -64,10 +64,13 @@ part of the design serves that loop:
   way, with every input bit-identical, failing about 7 verifies in 10. So a determinism probe off by a
   rounding step (at most 2/255 on at most 0.05% of the frame) is rendered again, both ways, and fails only
   if the difference comes back, as a frame that depends on how it was reached does; and a frame whose hash
-  changed since the last report by no more than that, by a 32 x 18 thumbnail and the pixel sums kept beside
-  the report, is listed apart from the stretches, with its time, since a small real change can pass too.
-  Turned down: tolerating such differences outright (it weakens the check behind f(t)), and rendering a
-  changed frame again to match the earlier hash (once the GPU rounds the new way, it repeats it).
+  changed since the last report by no more than that can, as told by each of 16 x 9 cells' exact channel
+  sums and two moments of its brightness (kept beside the report; the moments see pixels moved inside a
+  cell, which a cell's mean or sums don't: inverted stripes kept them all), is listed apart from the
+  stretches with its time: evidence, not the cause, since a small real change (a thin line moved a pixel)
+  passes too, and the session looks at any outside its change. Turned down: tolerating such differences
+  outright (it weakens the check behind f(t)), rendering a changed frame again to match the earlier hash
+  (once the GPU rounds the new way, it repeats it), and keeping the frames themselves (megabytes each).
 - **The preview** shows a change seconds after it's made.
 - **The briefs** keep the crew consistent.
 - **The critic** catches what the director shouldn't have to.
@@ -1099,8 +1102,8 @@ verdict and never a failure. `soundtrack/references/score.md` and `mix.py` have 
   voice as the window's own figure is, so the fix goes to the layer that masks the word.
 - **Effects against the music:** each effect as mixed against `music-only.wav` at the same moments, momentary
   loudness (K-weighted, 400 ms windows): listed when it comes over the music, with how long it stays over
-  (a held tone stays, a hit passes), except over a rest in the music and in the first second after one of the
-  plan's `hits` (a long sound that starts on a hit counts after it); and per line, the effects as a whole in
+  (a held tone stays, a hit passes), except over a rest in the music and an effect at one of the plan's `hits`
+  from the hit to a second after it (a riser's lead-in and a long sound's tail count); and per line, the effects as a whole in
   the windows centred in the line where they come within 20 LU of the music, listed when their loudest tenth
   is over it, with the share of the line that is.
 - **Music joins:** the bed's energy around the music's start and end, each join the plan declares inside the

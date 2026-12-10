@@ -2617,11 +2617,12 @@ them up for the plugin. Each was taken only where it serves other projects.
 
 **The effects against the music.** Its director heard the effects as "too loud and conflicting with the
 background music". Measured as momentary loudness against `music-only.wav`, the effects' loudest tenth was 1 to
-11 LU over the music on most lines; the mix they approved moved every effect 8.5 dB down with their balance kept
-(held tones and hums further) and sits 1.5 to 7 LU under it on every line. `mix.py build` now lists each effect
+11 LU over the music on most lines; the mix they approved moved the effects 8.5 dB down with their balance kept
+(held tones and hums further, the few the director had called good left as they were) and sits 1.5 to 7 LU under
+it on every line. `mix.py build` now lists each effect
 that comes over the music and for how long (a held tone stays over, a hit passes), and per line the effects as a
-whole (`effects_over_music` in the report, the record and `build --json`; the music's rests and the first second
-after one of the plan's `hits` left out); a listed line names what plays in its loudest 100 ms; an effect whose
+whole (`effects_over_music` in the report, the record and `build --json`; the music's rests left out, and an
+effect at one of the plan's `hits` from the hit to a second after it); a listed line names what plays in its loudest 100 ms; an effect whose
 loudest moment comes well after its onset, solved or set by hand, is noted with its lift there (the motivating
 hop's landing read 0 dB); `"effects_gain_db"` moves every effect with their balance kept, and `"cluster": false`
 keeps an effect from the 4.4 dB cut for one within 150 ms of another. A dub repeats each effect's gain as set
@@ -2633,13 +2634,14 @@ director's second note, to thin out continuous room sounds and keep the actions 
 
 **Effects screening and the transcript.** Screening had rejected 70 of 106 candidates, every robot stomp as boomy
 (93 to 98% of its energy under 150 Hz) and a projector's whir as hissy: a word the prompt asks for (a stomp,
-rain, steam) no longer counts against a candidate, unless the prompt says no to it, through "and", "or" and commas
-("without rumble and hiss"). `stt` prints its comparison before the transcript (a console that keeps the start
+rain, steam) no longer counts against a candidate, unless the prompt says no to any such word, through "and", "or"
+and commas ("without rumble and hiss", "light rain without hiss"). `stt` prints its comparison before the transcript (a console that keeps the start
 of a long output kept only the transcript), and `--recheck` transcribes a clip 1.5 s either side of each
 difference on its own: a whole file's transcript had dropped a soft first word after music and read a word said
 earlier in place of the one said, and clips read both as written. A difference is found between its neighbours
-in the clip (a word said twice was credited by its other place), clips keep the file's channels, close ones join
-up to 8 s, and none is bought that would be the whole file. On Windows a narration the preview plays can't be
+in the clip (a word said twice was credited by its other place), a clip that hears neither reading decides
+nothing, clips keep the file's channels, close ones join up to 8 s, and none is bought that would be the whole file
+or for a word that could lie anywhere in a long stretch (a first word dropped after a minute of music). On Windows a narration the preview plays can't be
 replaced; `tts` and `standin.py` now stop saying so and how to get out, the takes kept (0.8.2 recorded the held
 `mix.wav` with its cause open).
 
@@ -2648,10 +2650,11 @@ one had none: on a laptop GPU through ANGLE/D3D11, a full verify of a long video
 1/255 on 20 to 180 pixels, with the scenes' output, the bloom targets and every post parameter bit-identical, and
 the same rounding put untouched frames in "changed since". A determinism probe off by a rounding step (at most
 2/255 on 0.05% of the frame) is now rendered again both ways, up to three times, and fails if it comes back; across
-runs, a frame whose hash changed by no more than that, by a 32×18 thumbnail and the pixel sums in
-`verify.json.thumbs` beside the report, is listed apart from the stretches. On a scratch project a 9-pixel change
-was listed apart and a 60×60 one as a stretch; a report copied without its thumbnails counts every changed frame
-and says why. It lives in render.ts, the engine guide, `critique.md` (copy both files) and `docs/design.md`.
+runs, a frame whose hash changed by no more than that can, by each of 16×9 cells' channel sums and brightness
+moments in `verify.json.cells` beside the report, is listed apart from the stretches with its time, as evidence
+and not a cause (thumbnails of cell means were tried first: inverted stripes, every pixel 255 off, passed them). On
+a scratch project a 9-pixel change was listed apart and a 60×60 one as a stretch; a report copied without its
+cells counts every changed frame and says why. It lives in render.ts, the engine guide, `critique.md` (copy both files) and `docs/design.md`.
 
 **Smaller.** The kit's squirrel warned of a reach that misses while a pose was still blending into it (it warns
 once the reach is whole); `contract.md` has three three.js lines (coplanar faces, a flat card's depth offset per

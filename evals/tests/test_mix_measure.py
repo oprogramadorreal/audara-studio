@@ -542,6 +542,8 @@ class MixMeasureTest(unittest.TestCase):
         (d / "mix.json").write_text(json.dumps({**plan, "hits": [12.0, 6.6]}), encoding="utf-8")
         rep, printed = self.build(d)
         self.assertRegex(printed, r"fx11 \S*crash\.wav: outside the mix")
+        self.assertIn("effects[11] lies past the end of the mix: none of it sounds", printed)
+        self.assertNotIn("effects[11] is still sounding", printed)
         fxm = rep["effects_over_music"]
         e = fxm["effects"]
         self.assertTrue(e[1]["listed"], e[1])  # the held hum, over the music for most of its 2 s
@@ -551,7 +553,7 @@ class MixMeasureTest(unittest.TestCase):
         self.assertTrue(e[2]["listed"], e[2])  # the same at a hit, past its first second
         self.assertEqual(e[2]["at_hit"], 12.0)
         self.assertGreaterEqual(e[2]["at"], 13.0 - 0.01)
-        self.assertRegex(printed, r"fx2 \S*hum\.wav \(at 12\.00 s\).*past the first 1 s after its hit")
+        self.assertRegex(printed, r"fx2 \S*hum\.wav \(at 12\.00 s\).*outside its hit at 12\.00 s and the 1 s after it")
         self.assertFalse(e[9]["listed"], e[9])  # a short crash at a hit: all of it the hit's
         self.assertEqual(e[9]["at_hit"], 6.6)
         self.assertFalse(e[3]["listed"])  # alone in the music's rest
@@ -599,6 +601,41 @@ class MixMeasureTest(unittest.TestCase):
             self.assertIn("effects_gain_db -30", b["bound"])
         self.assertFalse(rep2["effects_over_music"]["effects"][1]["listed"])
         self.assertIn("effects_gain_db", printed2)
+
+    def test_a_hit_leaves_out_only_its_own_moment(self):
+        # A 3 s riser set loud, its loudest moment put on a hit at 4.0 s: its lead-in over the music, from 1 s,
+        # counts, for the effect and for line 0 (0.8-3.0 s); a crash set loud on a hit at 9.9 s, between lines, is
+        # all the hit's and isn't listed.
+        n = int(23.5 * SR)
+        m = pad(n, (110, 220, 261.6, 329.6, 440), self.rng)
+        t = np.arange(int(3.0 * SR)) / SR
+        riser = self.rng.standard_normal(len(t)) * (t / t[-1]) ** 2 * 0.5
+        d = self.project("hit-lead-in", m, {}, effects=[{"file": "in/riser.wav", "at": 4.0, "align": "peak", "gain_db": 0},
+                                                         {"file": "in/crash.wav", "at": 9.9, "gain_db": 0}])
+        write(d / "in" / "riser.wav", riser)
+        plan = json.loads((d / "mix.json").read_text(encoding="utf-8"))
+        (d / "mix.json").write_text(json.dumps({**plan, "hits": [4.0, 9.9]}), encoding="utf-8")
+        rep, printed = self.build(d)
+        e = rep["effects_over_music"]["effects"]
+        self.assertTrue(e[0]["listed"], e[0])
+        self.assertLess(e[0]["at"], 4.0)
+        self.assertRegex(printed, r"fx0 \S*riser\.wav .*outside its hit at 4\.00 s")
+        self.assertFalse(e[1]["listed"], e[1])
+        lines = {x["i"]: x for x in rep["effects_over_music"]["lines"]}
+        self.assertTrue(lines[0]["listed"], lines[0])
+
+    def test_a_short_line_is_measured_on_its_own_windows(self):
+        # A line from 0.00 to 0.13 s and an effect that starts at 0.36 s: the line's windows, centred in it, end by
+        # 0.33 s, so the effect is in none of them (a window moved onto the first whole 400 ms had it in all).
+        fx = np.zeros((int(2.0 * SR), 2))
+        fx[int(0.36 * SR):int(1.0 * SR)] = self.rng.standard_normal((int(1.0 * SR) - int(0.36 * SR), 2)) * 0.3
+        music = pad(int(2.0 * SR), (110, 220, 330), self.rng)[:, None] * db(-6) * np.ones((1, 2))
+        kf, km = mix.KEnergy(fx, phone=False), mix.KEnergy(music, phone=False)
+        rows = mix.lines_over_music(kf, km, [{"i": 0, "start": 0.0, "end": 0.13, "text": "a"},
+                                             {"i": 1, "start": 0.5, "end": 0.9, "text": "b"}], km.integrated() - 20)
+        by = {x["i"]: x for x in rows}
+        self.assertNotIn(0, by, rows)
+        self.assertTrue(by[1]["listed"], rows)
 
     def test_a_voice_file_words_json_does_not_time_is_measured_by_region(self):
         # Voice A with data/words.json timed to it, then voice B with none, the music only under B's first three

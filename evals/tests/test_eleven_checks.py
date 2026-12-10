@@ -7,9 +7,9 @@
 The effect screening against what a prompt asks for (a stomp isn't rejected as boomy, rain not as hissy, "no low rumble"
 or "without rumble and hiss" still counts them against it); stt's report, the comparison before the transcript, and
 --recheck, which transcribes a clip around each difference (priced and asked first, kept for a free re-run, used from
-memory when it can't be kept, the file's channels kept, a word said twice found in its place, no clip that is the
-whole file, a long run of differences cut into clips that never overlap; the transcription is patched, nothing is
-sent); and, on Windows, a narration.wav held open by a reader (as the preview's dev server holds the file it plays)
+memory when it can't be kept, the file's channels kept, a word said twice found in its place, a clip that hears
+neither reading deciding nothing, no clip for a word that can't be placed or that is the whole file, a long run of
+differences cut into clips that never overlap; the transcription is patched, nothing is sent); and, on Windows, a narration.wav held open by a reader (as the preview's dev server holds the file it plays)
 failing with the way out, the file as it was, and the next run paying for nothing. Needs ffmpeg (as eleven.py does); no network, no paid call."""
 import contextlib
 import importlib.util
@@ -76,7 +76,9 @@ class AskedForTest(unittest.TestCase):
         self.assertIsNone(a("a train passing", eleven.HISSY_WORDS))  # ("rain" inside a word doesn't count)
         self.assertEqual(a("steam hiss and no boom", eleven.HISSY_WORDS), "steam")
         self.assertIsNone(a("steam hiss and no boom", eleven.BOOMY_WORDS))
-        self.assertEqual(a("no boom, then a heavy thud", eleven.BOOMY_WORDS), "thud")  # (a no holds to its clause)
+        self.assertEqual(a("no music, then a heavy thud", eleven.BOOMY_WORDS), "thud")  # (a no holds to its clause)
+        self.assertIsNone(a("no boom, then a heavy thud", eleven.BOOMY_WORDS))  # (and a no outranks a yes)
+        self.assertIsNone(a("light rain without hiss", eleven.HISSY_WORDS))
         self.assertIsNone(a("a tap without rumble and hiss", eleven.HISSY_WORDS))  # (and through "and", "or", commas)
         self.assertIsNone(a("a click, no boom, rumble or quake", eleven.BOOMY_WORDS))
         self.assertEqual(a("no music but rain on glass", eleven.HISSY_WORDS), "rain")
@@ -237,6 +239,31 @@ class SttTest(unittest.TestCase):
                 self.assertEqual(len(self.calls), 1)
                 self.assertEqual([(r["expected"], r["verdict"]) for r in d["rechecks"]], [("go", verdict)], d)
 
+    def test_a_clip_that_hears_neither_reading_decides_nothing(self):
+        # an extra word heard ("um") where the clip hears another ("er"), and a word dropped ("will") where the clip
+        # hears another in its place ("might"): neither reading has evidence, so "other", not a verdict by default
+        for expect, whole, said in (("We stop here.", "We um stop here.", "We er stop here."),
+                                    ("We will stop here.", "We stop here.", "We might stop here.")):
+            with self.subTest(whole=whole, said=said):
+                self.calls.clear()
+                self.prepare(expect, timed(whole, 2.0), timed(said, 2.0), 9.0)
+                with patch.dict(os.environ, {"ELEVENLABS_API_KEY": "eval-fake-key-0f3a9c"}), \
+                        patch.object(eleven, "transcribe", self.fake_transcribe):
+                    code, d = run(*self.stt("--recheck", "--yes"))
+                self.assertEqual(code, 0, d)
+                self.assertEqual([r["verdict"] for r in d["rechecks"]], ["other"], d["rechecks"])
+
+    def test_a_word_too_far_to_place_is_not_bought(self):
+        # the first word dropped after a minute of music: it lies anywhere in that minute
+        expect = "Antes de pedir ajuda."
+        self.prepare(expect, timed("de pedir ajuda.", 60.0), timed(expect, 59.6), 62.0)
+        with patch.dict(os.environ, {"ELEVENLABS_API_KEY": "eval-fake-key-0f3a9c"}), \
+                patch.object(eleven, "transcribe", self.fake_transcribe):
+            code, text = run_text(*self.stt("--recheck", "--yes"))
+        self.assertEqual(code, 0, text)
+        self.assertEqual(self.calls, [])
+        self.assertIn("too long to place it in a clip", text)
+
     def test_a_clip_that_would_be_the_whole_file_is_not_bought(self):
         expect = "Antes de pedir ajuda."
         self.prepare(expect, timed("de pedir ajuda.", 0.5), timed(expect, 0.1), 2.0)
@@ -259,7 +286,8 @@ class RecheckWindowsTest(unittest.TestCase):
 
     def test_long_chain_is_cut(self):
         diffs = [{"span": [float(t), float(t) + 0.3]} for t in np.arange(2.0, 30.0, 2.0)]
-        wins = eleven.recheck_windows(diffs, 32.0)
+        wins, long = eleven.recheck_windows(diffs, 32.0)
+        self.assertEqual(long, [])
         self.assertGreater(len(wins), 1)
         self.assertEqual(sorted(k for c in wins for k in c[2]), list(range(len(diffs))))
         for c in wins:
@@ -271,9 +299,11 @@ class RecheckWindowsTest(unittest.TestCase):
         self.assertLessEqual(sum(c[1] - c[0] for c in wins), 32.0)
 
     def test_apart_and_close(self):
-        wins = eleven.recheck_windows([{"span": [1.0, 1.2]}, {"span": [2.0, 2.3]}, {"span": [9.0, 9.4]}], 12.0)
+        wins, long = eleven.recheck_windows([{"span": [1.0, 1.2]}, {"span": [2.0, 2.3]}, {"span": [9.0, 9.4]},
+                                             {"span": [12.0, 20.0]}], 30.0)
         self.assertEqual([(round(c[0], 3), round(c[1], 3), c[2]) for c in wins],
                          [(0.0, 3.8, [0, 1]), (7.5, 10.9, [2])])
+        self.assertEqual(long, [3])  # (its own clip would be 11 s)
 
 
 @unittest.skipUnless(os.name == "nt", "a file open for reading can be replaced on POSIX")

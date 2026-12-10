@@ -27,9 +27,9 @@
 //            of their pixels at every half second, cut and word start, and at the times the earlier report
 //            sampled (a frame is a function of t, so an equal hash is an unchanged frame; between samples, a
 //            short change can go unseen), with their scenes, a change of length (the time only one run has
-//            isn't compared), and the timeline entries added, removed or moved. A frame whose hash changed by a
-//            rounding step at most, by its thumbnail and pixel sums in <report>.thumbs, is listed apart: keep
-//            that file beside a copy of the report
+//            isn't compared), and the timeline entries added, removed or moved. A frame whose hash changed by no
+//            more than a rounding step can, by each cell's sums and moments in <report>.cells, is listed apart
+//            with its time: keep that file beside a copy of the report
 //   video:   bun scripts/render.ts video [--from 0] [--to <end>] [--out out/<video>/<video>.mp4]
 //            first prints the file it will write: its size (the video's, times --scale), fps and length
 //            the final render: --samples auto --shutter 0.2 (or video.json's "shutter") --crf 16 --preset slow
@@ -1404,7 +1404,7 @@ async function video(page: Page, logs: string[], info: Info, from: number, to: n
  * every cut (±1 frame) and every half second; then the determinism probes; then the soundtrack's files.
  */
 async function verifyInPage(page: Page, earlier: number[]) {
-  return page.evaluate(async ({ earlier, thumbW, thumbH, roundMax, roundShare }) => {
+  return page.evaluate(async ({ earlier, cellsW, cellsH, roundMax, roundShare }) => {
     const p = (window as any).__audara, E = p.engine;
     const fps: number = p.fps, D: number = p.duration, f1 = 1 / fps;
     const TL = p.timeline as { id: string; start: number; end: number }[];
@@ -1437,29 +1437,34 @@ async function verifyInPage(page: Page, earlier: number[]) {
       return (h2 >>> 0).toString(16).padStart(8, '0') + (h1 >>> 0).toString(16).padStart(8, '0');
     };
     /**
-     * A frame's thumbnail (THUMB_W x THUMB_H cells, each the mean of its pixels' R, G and B, rounded to a level,
-     * as base64) and its whole R, G and B sums: what the next verify needs to tell a hash changed by a rounding
-     * step of the GPU's from a change (changesSince).
+     * A frame's cells (CELLS_W x CELLS_H): for each, the exact sums of its pixels' R, G and B and two moments of
+     * their brightness (R + G + B) about the cell's centre, across and down (each pixel's offset doubled, to stay a
+     * whole number), as base64 of float64s: what the next verify needs to tell a hash changed by no more than a
+     * rounding step of the GPU's can from a change (changesSince). The moments see pixels moved inside a cell,
+     * which its sums don't.
      */
-    const TW = thumbW, TH = thumbH, W = p.width, H = p.height;
-    const colCell = Int32Array.from({ length: W }, (_, x) => Math.floor((x * TW) / W));
-    const cellPx = new Float64Array(TW * TH);
-    for (let y = 0; y < H; y++) { const cy = Math.floor((y * TH) / H); for (let x = 0; x < W; x++) cellPx[cy * TW + colCell[x]!]++; }
-    const acc = new Float64Array(TW * TH * 3), tb = new Uint8Array(TW * TH * 3);
-    const thumb = (b: Uint8Array) => {
+    const CW = cellsW, CH = cellsH, W = p.width, H = p.height;
+    const colCell = Int32Array.from({ length: W }, (_, x) => Math.floor((x * CW) / W));
+    const rowCell = Int32Array.from({ length: H }, (_, y) => Math.floor((y * CH) / H));
+    const edge = (cellOf: Int32Array, n: number) => {  // (each cell's first and one-past-last pixel, added)
+      const lo = new Float64Array(n).fill(Infinity), hi = new Float64Array(n);
+      cellOf.forEach((c, x) => { lo[c] = Math.min(lo[c]!, x); hi[c] = Math.max(hi[c]!, x + 1); });
+      return lo.map((v, c) => v + hi[c]!);
+    };
+    const cx2 = edge(colCell, CW), cy2 = edge(rowCell, CH), acc = new Float64Array(CW * CH * 5);
+    const cells = (b: Uint8Array) => {
       acc.fill(0);
-      let sr = 0, sg = 0, sb = 0;
       for (let y = 0, i = 0; y < H; y++) {
-        const row = Math.floor((y * TH) / H) * TW;
+        const cy = rowCell[y]!, dy = 2 * y + 1 - cy2[cy]!, row = cy * CW;
         for (let x = 0; x < W; x++, i += 4) {
-          const c = (row + colCell[x]!) * 3, r = b[i]!, g = b[i + 1]!, bl = b[i + 2]!;
-          acc[c] += r; acc[c + 1] += g; acc[c + 2] += bl; sr += r; sg += g; sb += bl;
+          const cx = colCell[x]!, o = (row + cx) * 5, r = b[i]!, g = b[i + 1]!, bl = b[i + 2]!, v = r + g + bl;
+          acc[o] += r; acc[o + 1] += g; acc[o + 2] += bl; acc[o + 3] += (2 * x + 1 - cx2[cx]!) * v; acc[o + 4] += dy * v;
         }
       }
-      for (let k = 0; k < TW * TH; k++) for (let j = 0; j < 3; j++) tb[k * 3 + j] = Math.round(acc[k * 3 + j]! / cellPx[k]!);
+      const u = new Uint8Array(acc.buffer);
       let bin = '';
-      for (let k = 0; k < tb.length; k += 0x8000) bin += String.fromCharCode(...tb.subarray(k, k + 0x8000));
-      return { thumb: btoa(bin), sum: [sr, sg, sb] };
+      for (let k = 0; k < u.length; k += 0x8000) bin += String.fromCharCode(...u.subarray(k, k + 0x8000));
+      return { cells: btoa(bin) };
     };
 
     // 1. every word, cut and half second. The frames at every half second, frame 0 and the last, both sides of
@@ -1471,24 +1476,24 @@ async function verifyInPage(page: Page, earlier: number[]) {
     for (const e of TL) for (const t of [e.start - f1, e.start + f1, e.end - f1]) { times.add(t); hashed.add(t); }
     for (let t = 0; t < D; t += 0.5) { times.add(t); hashed.add(t); }
     let frames = 0;
-    const shots: { t: number; scenes: string[]; hash: string; thumb: string; sum: number[] }[] = [];
+    const shots: { t: number; scenes: string[]; hash: string; cells: string }[] = [];
     for (const t of [...times].sort((a, b) => a - b)) {
       if (t < 0 || t >= D) continue;
       await p.still(t); frames++;
       if (hashed.has(t)) {
         await E.readPixelsAsync(ref);
-        shots.push({ t, scenes: at(t), hash: hash(ref), ...thumb(ref) });
+        shots.push({ t, scenes: at(t), hash: hash(ref), ...cells(ref) });
       }
       if (frames % 20 === 0) await yieldNow();
     }
     // ...and the times the earlier report hashed that this run doesn't sample (a word that moved: its old start),
     // so a change there is compared too. They are compared, not kept in this report, so the list doesn't grow.
-    const again: { t: number; scenes: string[]; hash: string; thumb: string; sum: number[] }[] = [];
+    const again: { t: number; scenes: string[]; hash: string; cells: string }[] = [];
     for (const t of earlier) {
       if (!(t >= 0 && t < D) || hashed.has(t)) continue;
       await p.still(t);
       await E.readPixelsAsync(ref);
-      again.push({ t, scenes: at(t), hash: hash(ref), ...thumb(ref) });
+      again.push({ t, scenes: at(t), hash: hash(ref), ...cells(ref) });
     }
 
     // 2. determinism: a frame must not depend on what was rendered before it. Each probe time is rendered
@@ -1586,7 +1591,7 @@ async function verifyInPage(page: Page, earlier: number[]) {
     const fileLengths: Record<string, number | null> = {};
     for (const s of segs) if (!(s.file in fileLengths)) fileLengths[s.file] = await meta('/' + s.file.split('/').map(encodeURIComponent).join('/'));
     return { frames, shots, again, px: [W, H], probes: probeResults, cuts: E.cuts as number[], leaks, segments: segs, fileLengths };
-  }, { earlier, thumbW: THUMB_W, thumbH: THUMB_H, roundMax: ROUND_MAX, roundShare: ROUND_SHARE });
+  }, { earlier, cellsW: CELLS_W, cellsH: CELLS_H, roundMax: ROUND_MAX, roundShare: ROUND_SHARE });
 }
 
 /** A project file as JSON, or null when it is missing or isn't JSON. */
@@ -1655,73 +1660,78 @@ type Entry = { id: string; start: number; end: number };
  * through ANGLE/D3D11 failed a full verify about 7 runs in 10 by 1/255 on 20-180 pixels, with the scenes' output,
  * the bloom targets and every post parameter bit-identical on those frames: from some moment of a long run on, the
  * last 8-bit pass rounded a few pixels the other way however the frame was reached. In a run, verifyInPage
- * renders such a probe again; across runs, changesSince tells such a frame apart by its thumbnail and sums.
+ * renders such a probe again and compares the pixels; across runs, changesSince lists apart a frame whose cells
+ * changed no more than such a step can.
  */
 const ROUND_MAX = 2, ROUND_SHARE = 5e-4;
 /**
- * Each hashed frame's thumbnail (THUMB_W x THUMB_H cells of mean R, G, B) and whole R, G, B sums, in a file beside
- * the report (`<report>.thumbs`) that the report names by its digest, so a report copied without it, or beside
- * another run's, is compared by hash alone. The format: "AVT1", u16 cells across and down, u32 the frame's pixels
- * across and down, u32 the count; then per frame f64 t, f64 x 3 sums, the cells' bytes (little-endian).
+ * Each hashed frame's cells (verifyInPage's `cells`), in a file beside the report (`<report>.cells`) that the report
+ * names by its digest, so a report copied without it, or beside another run's, is compared by hash alone. The
+ * format: "AVC1", u16 cells across and down, u32 the frame's pixels across and down, u32 the count; then per frame
+ * f64 t and its cells' five f64s each (little-endian). About 6 KB a frame.
  */
-const THUMB_W = 32, THUMB_H = 18, THUMBS_MAGIC = 'AVT1';
-type Thumbed = Shot & { thumb: string; sum: number[] };
-type ThumbRec = { thumb: Uint8Array; sum: number[] };
-function packThumbs(shots: Thumbed[], px: number[]): Uint8Array {
-  const cells = THUMB_W * THUMB_H * 3, rec = 32 + cells;
+const CELLS_W = 16, CELLS_H = 9, CELLS_MAGIC = 'AVC1', CELL_VALUES = CELLS_W * CELLS_H * 5;
+type Celled = Shot & { cells: string };
+function packCells(shots: Celled[], px: number[]): Uint8Array {
+  const rec = 8 + CELL_VALUES * 8;
   const buf = new Uint8Array(20 + shots.length * rec), dv = new DataView(buf.buffer);
-  buf.set(new TextEncoder().encode(THUMBS_MAGIC), 0);
-  dv.setUint16(4, THUMB_W, true); dv.setUint16(6, THUMB_H, true);
+  buf.set(new TextEncoder().encode(CELLS_MAGIC), 0);
+  dv.setUint16(4, CELLS_W, true); dv.setUint16(6, CELLS_H, true);
   dv.setUint32(8, px[0]!, true); dv.setUint32(12, px[1]!, true); dv.setUint32(16, shots.length, true);
   shots.forEach((s, k) => {
-    const o = 20 + k * rec;
+    const o = 20 + k * rec, v = cellValues(s.cells);
     dv.setFloat64(o, s.t, true);
-    for (let j = 0; j < 3; j++) dv.setFloat64(o + 8 + 8 * j, s.sum[j]!, true);
-    buf.set(Buffer.from(s.thumb, 'base64'), o + 32);
+    for (let j = 0; j < CELL_VALUES; j++) dv.setFloat64(o + 8 + 8 * j, v[j]!, true);
   });
   return buf;
 }
+/** A frame's cells as verifyInPage sends them (base64 of float64s in the platform's order: little-endian here). */
+const cellValues = (b64: string) => { const u = Buffer.from(b64, 'base64'); return new Float64Array(u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength)); };
 const digestOf = (b: Uint8Array) => new Bun.CryptoHasher('sha256').update(b).digest('hex');
-/** The thumbnails beside an earlier report, by time, or why there are none to compare with. */
-function readThumbs(report: string, digest: unknown): Map<number, ThumbRec> | string {
-  const f = `${report}.thumbs`, name = path.basename(f);
-  if (typeof digest !== 'string') return 'it has no thumbnails (an older render.ts)';
+/** The cells beside an earlier report, by time, with the frame's size, or why there are none to compare with. */
+function readCells(report: string, digest: unknown): { px: number[]; at: Map<number, Float64Array> } | string {
+  const f = `${report}.cells`, name = path.basename(f);
+  if (typeof digest !== 'string') return 'it has no cells (an older render.ts)';
   if (!existsSync(f)) return `no ${name} beside it`;
-  const buf = new Uint8Array(readFileSync(f));
+  let buf: Uint8Array;
+  try { buf = new Uint8Array(readFileSync(f)); } catch (e) { return `${name} can't be read (${(e as Error).message})`; }
   if (digestOf(buf) !== digest) return `the ${name} beside it is another run's`;
   const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
-  if (buf.length < 20 || new TextDecoder().decode(buf.subarray(0, 4)) !== THUMBS_MAGIC
-    || dv.getUint16(4, true) !== THUMB_W || dv.getUint16(6, true) !== THUMB_H) return `${name} is in another format`;
-  const n = dv.getUint32(16, true), cells = THUMB_W * THUMB_H * 3, rec = 32 + cells, map = new Map<number, ThumbRec>();
+  if (buf.length < 20 || new TextDecoder().decode(buf.subarray(0, 4)) !== CELLS_MAGIC
+    || dv.getUint16(4, true) !== CELLS_W || dv.getUint16(6, true) !== CELLS_H) return `${name} is in another format`;
+  const n = dv.getUint32(16, true), rec = 8 + CELL_VALUES * 8, at = new Map<number, Float64Array>();
   if (buf.length !== 20 + n * rec) return `${name} is cut short`;
   for (let k = 0; k < n; k++) {
-    const o = 20 + k * rec;
-    map.set(dv.getFloat64(o, true), { sum: [0, 1, 2].map((j) => dv.getFloat64(o + 8 + 8 * j, true)), thumb: buf.subarray(o + 32, o + 32 + cells) });
+    const o = 20 + k * rec, v = new Float64Array(CELL_VALUES);
+    for (let j = 0; j < CELL_VALUES; j++) v[j] = dv.getFloat64(o + 8 + 8 * j, true);
+    at.set(dv.getFloat64(o, true), v);
   }
-  return map;
+  return { px: [dv.getUint32(8, true), dv.getUint32(12, true)], at };
 }
 /**
- * Whether two renders of a frame differ by no more than a rounding step as far as their thumbnails and sums tell:
- * every cell within a level, and each channel's sum within what ROUND_SHARE of the pixels moving ROUND_MAX levels
- * can change it by (a tint of the whole frame by a level passes the cells and fails the sums). A small change can
- * pass too, a thin line moving inside a cell: the cause stays open, so such frames are listed apart, not dropped.
+ * Whether two renders of a frame (W x H) differ by no more than a rounding step can, as far as their cells tell: at
+ * most ROUND_SHARE of the pixels moving at most ROUND_MAX levels in each channel changes each channel's cell sums by
+ * ROUND_MAX for each such pixel in all, and a brightness moment by 3 x ROUND_MAX times the cell's width (or height).
+ * It is evidence, not the cause: a change that small passes too (a thin line moved a pixel), and so would one
+ * that moves no cell's sums or moments (a cell's content mirrored).
  */
-function roundingSized(a: ThumbRec, b: ThumbRec, pixels: number) {
-  const most = Math.floor(ROUND_SHARE * pixels) * ROUND_MAX;
-  if (a.sum.some((v, j) => !(Math.abs(v - b.sum[j]!) <= most))) return false;
-  if (a.thumb.length !== b.thumb.length) return false;
-  for (let i = 0; i < a.thumb.length; i++) if (Math.abs(a.thumb[i]! - b.thumb[i]!) > 1) return false;
-  return true;
+function roundingSized(a: Float64Array, b: Float64Array, px: number[]) {
+  const k = Math.floor(ROUND_SHARE * px[0]! * px[1]!), w = Math.ceil(px[0]! / CELLS_W), h = Math.ceil(px[1]! / CELLS_H);
+  const most = [k * ROUND_MAX, k * ROUND_MAX, k * ROUND_MAX, 3 * k * ROUND_MAX * w, 3 * k * ROUND_MAX * h];
+  if (a.length !== CELL_VALUES || b.length !== CELL_VALUES) return false;
+  const off = [0, 0, 0, 0, 0];
+  for (let i = 0; i < CELL_VALUES; i++) off[i % 5] += Math.abs(a[i]! - b[i]!);
+  return off.every((v, j) => v <= most[j]!);
 }
 /**
  * What changed since an earlier verify of the same video (`prev`, its report): the frames both rendered at the
  * same times, compared by the hash of their pixels, so a sampled frame that changed is known, not guessed (a frame is
  * a function of t); a change of length; and the timeline entries that were added, removed or moved. A frame whose
- * hash changed by no more than a rounding step, by its thumbnail and sums against the earlier report's (`thumbs`:
- * them by time, or why there are none), is counted apart from the stretches. `lines` are for the console, `report`
- * for verify.json. A report from another size, scale, frame rate, path or --only isn't compared.
+ * hash changed with its cells within what a rounding step can change (roundingSized, against the earlier report's
+ * `cells`, or why there are none) is counted apart from the stretches, with its time. `lines` are for the console,
+ * `report` for verify.json. A report from another size, scale, frame rate, path or --only isn't compared.
  */
-function changesSince(prev: any, from: string, shots: Thumbed[], info: Info, timeline: Entry[], thumbs: Map<number, ThumbRec> | string, pixels: number) {
+function changesSince(prev: any, from: string, shots: Celled[], info: Info, timeline: Entry[], cells: ReturnType<typeof readCells>) {
   const d = typeof prev?.at === 'string' ? new Date(prev.at) : null, two = (n: number) => String(n).padStart(2, '0');
   const when = d && !isNaN(+d) ? `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}` : 'an earlier run';
   const head = `changed since the verify of ${when} (${from})`;
@@ -1750,8 +1760,8 @@ function changesSince(prev: any, from: string, shots: Thumbed[], info: Info, tim
     compared++;
     if (h === s.hash) { open = false; continue; }
     changed++;
-    const was = typeof thumbs === 'string' ? undefined : thumbs.get(s.t);
-    if (was && roundingSized(was, { thumb: Buffer.from(s.thumb, 'base64'), sum: s.sum }, pixels)) { rounding.push(s.t); open = false; continue; }
+    const was = typeof cells === 'string' ? undefined : cells.at.get(s.t);
+    if (was && typeof cells !== 'string' && roundingSized(was, cellValues(s.cells), cells.px)) { rounding.push(s.t); open = false; continue; }
     if (open) runs.at(-1)!.push(s); else { runs.push([s]); open = true; }
   }
   const real = changed - rounding.length;
@@ -1774,12 +1784,13 @@ function changesSince(prev: any, from: string, shots: Thumbed[], info: Info, tim
     : `${head}: ${real} of ${compared} sampled frames, in ${stretches.map((s) => `${span(s)} (${named(s.scenes)})`).join('; ')}`
       + (real > 0.9 * compared && compared >= 10 ? ' — nearly every frame: as after a change to what every scene shares (src/look.ts, POST, the engine, a font); if nothing like that changed, the browser or the GPU did' : '')];
   if (rounding.length)
-    lines.push(`${rounding.length}${real ? ' more' : ''} changed by a rounding step at most, by their thumbnails and pixel sums (the GPU rounding a few pixels the other way, or a change that small): ${ts(rounding)}`);
-  else if (changed && typeof thumbs === 'string') lines.push(`(every changed frame counts: ${thumbs}, so a rounding step can't be told from a change)`);
+    lines.push(`${rounding.length}${real ? ' more' : ''} whose hash changed by no more than a rounding step can, by each ${CELLS_W}x${CELLS_H} cell's sums and moments (as when a GPU rounds a few pixels the other way, or by a change that small, such as a thin line moved a pixel): ${ts(rounding)}; look at any outside the change`);
+  else if (changed && typeof cells === 'string') lines.push(`(every changed frame counts: ${cells}, so a rounding step can't be told from a change)`);
   if (resized) lines.push(`length since then: ${D0.toFixed(3)} → ${D.toFixed(3)} s (${both.toFixed(3)}–${Math.max(D0, D).toFixed(3)} s ${D < D0 ? 'removed' : 'added'}, not compared)`);
   if (moved.length) lines.push(`timeline since then: ${moved.join('; ')}`);
-  return { lines, report: { since: from, at: prev.at ?? null, compared, changed, roundingOnly: { count: rounding.length, times: rounding },
-    thumbs: typeof thumbs === 'string' ? thumbs : 'compared', stretches, duration: resized ? { was: D0, now: D } : null, timeline: moved } };
+  return { lines, report: { since: from, at: prev.at ?? null, compared, changed,
+    roundingSized: { count: rounding.length, times: rounding, by: "each cell's channel sums and brightness moments within what a rounding step can change: evidence, not the cause" },
+    cells: typeof cells === 'string' ? cells : 'compared', stretches, duration: resized ? { was: D0, now: D } : null, timeline: moved } };
 }
 
 async function verify(page: Page, info: Info, logs: string[], out: string) {
@@ -1792,7 +1803,7 @@ async function verify(page: Page, info: Info, logs: string[], out: string) {
   // (the earlier report's sample times, so a frame it sampled that this run wouldn't, such as a moved word's, is compared too)
   const earlier: number[] = Array.isArray(prev?.shots) ? prev.shots.map((s: Shot) => s.t).filter((t: unknown) => typeof t === 'number' && Number.isFinite(t)) : [];
   // (read before this run writes its own beside the report it replaces)
-  const prevThumbs = prev ? readThumbs(since, prev.thumbs?.sha256) : 'none';
+  const prevCells = prev ? readCells(since, prev.cells?.sha256) : 'none';
   const r = await verifyInPage(page, earlier);
   const errors: string[] = [], warnings: string[] = [...info.warnings];
   const D = info.duration;
@@ -1824,7 +1835,7 @@ async function verify(page: Page, info: Info, logs: string[], out: string) {
   const once = r.probes.flatMap((p) => p.variants.filter((v) => v.once).map((v) => ({ t: p.t, ...v.once! })));
   if (once.length) {
     const ts = [...new Set(once.map((o) => o.t.toFixed(3)))];
-    warnings.push(`determinism: at ${ts.length} of ${r.probes.length} probes (t=${ts.slice(0, 6).join(', ')}${ts.length > 6 ? ', …' : ''}) a render differed once, by up to ${Math.max(...once.map((o) => o.differing))} px and ${Math.max(...once.map((o) => o.maxDiff))}/255, and matched when both were rendered again: the GPU rounded a few pixels the other way from some moment of this run on, however a frame is reached (a frame that depends on what came before it differs every time)`);
+    warnings.push(`determinism: at ${ts.length} of ${r.probes.length} probes (t=${ts.slice(0, 6).join(', ')}${ts.length > 6 ? ', …' : ''}) a render differed by a rounding step (up to ${Math.max(...once.map((o) => o.differing))} px and ${Math.max(...once.map((o) => o.maxDiff))}/255) and matched on a later try, the reference and the variant rendered again back to back: as when a GPU rounds a few pixels of the last pass the other way from some moment of a long run on, however a frame is reached (a frame that depends on what came before it went on differing)`);
   }
   // motion blur across the cuts
   for (const l of r.leaks)
@@ -1867,9 +1878,9 @@ async function verify(page: Page, info: Info, logs: string[], out: string) {
   const passed = errors.length === 0;
   const renders = r.probes.reduce((n, p) => n + p.variants.length, 0);
   const rel = path.relative(PROJECT, since), from = rel.startsWith('..') || path.isAbsolute(rel) ? since : rel.replace(/\\/g, '/');
-  const changes = prev ? changesSince(prev, from, [...r.shots, ...r.again], info, info.timeline, prevThumbs, r.px[0]! * r.px[1]!)
+  const changes = prev ? changesSince(prev, from, [...r.shots, ...r.again], info, info.timeline, prevCells)
     : { lines: ['changes: none to compare (the first verify here: the next one names the stretches that change after it)'], report: null };
-  const thumbs = packThumbs(r.shots, r.px);
+  const cellsFile = packCells(r.shots, r.px);
   const result = {
     passed, at: new Date().toISOString(), video: info.video, title: info.title, duration: D, durationSource: info.durationSource, fps: info.fps,
     size: [info.logicalWidth, info.logicalHeight], scale: SCALE, frames: r.frames, only: ONLY.length ? ONLY : null,
@@ -1879,13 +1890,13 @@ async function verify(page: Page, info: Info, logs: string[], out: string) {
     audio: { segments: r.segments, fileLengths: r.fileLengths },
     timeline: info.timeline, errors, warnings, browserLog: logs, seconds: +((performance.now() - t0) / 1000).toFixed(1),
     changes: changes.report,
-    // (the frames step 1 hashed, with their scenes: what the next verify compares; their thumbnails and sums in
-    // the file beside the report, which it names by digest)
+    // (the frames step 1 hashed, with their scenes: what the next verify compares; their cells in the file beside
+    // the report, which it names by digest)
     hashVersion: HASH_VERSION, shots: r.shots.map(({ t, scenes, hash }) => ({ t, scenes, hash })),
-    thumbs: { file: `${path.basename(out)}.thumbs`, sha256: digestOf(thumbs), cells: [THUMB_W, THUMB_H] },
+    cells: { file: `${path.basename(out)}.cells`, sha256: digestOf(cellsFile), grid: [CELLS_W, CELLS_H] },
   };
   mkdirSync(path.dirname(out), { recursive: true });
-  await Bun.write(`${out}.thumbs`, thumbs);
+  await Bun.write(`${out}.cells`, cellsFile);
   await Bun.write(out, JSON.stringify(result, null, 2));
   console.log(`verify ${info.video}${info.exporting ? '' : " (the scenes' preview path)"}: ${passed ? 'PASS' : 'FAIL'}  ${r.frames} frames, ${r.probes.length} determinism probes (${renders} renders, ${bad.length} mismatched), ${r.cuts.length} cut${r.cuts.length === 1 ? '' : 's'} checked for motion-blur leaks (${r.leaks.length} leaking), ${errors.length} error${errors.length === 1 ? '' : 's'}, ${warnings.length} warning${warnings.length === 1 ? '' : 's'}  (${result.seconds}s)`);
   for (const e of errors) console.log(`  error: ${e}`);
