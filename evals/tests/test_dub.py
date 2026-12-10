@@ -15,8 +15,8 @@ character than reserved stops the job at the cap; a higher cap lifts a stop on a
 possible charge; paid audio is never bought twice; sentences land on their original sentences and an anchored word
 on its original word; a sentence too long for its place, or one running past the video's end, stays open and its
 track is not "ready"; narration the video doesn't play (before 0 s, outside its block, or after a shorter
-render's end) is neither dubbed nor subtitled; a track made before its inputs changed fails verify; the dub's music and effects (grouped ones
-and a plan-wide effects_gain_db included) are the video's mix's, and the video's own mix.wav is untouched; mix.py refuses a mix with another
+render's end) is neither dubbed nor subtitled; a track made before its inputs changed fails verify; the dub's music and effects (grouped ones,
+a plan-wide effects_gain_db, and one whose gain ends up below what a plan may set, included) are the video's mix's, and the video's own mix.wav is untouched; mix.py refuses a mix with another
 voice and nowhere else to go. Needs ffmpeg and uv; no network, no paid call. Two or three minutes."""
 import importlib.util
 import json
@@ -124,6 +124,9 @@ class DubTest(unittest.TestCase):
             "music": {"file": "audio/music.wav", "under_voice": 14, "fade_out": 2},
             "effects": [{"file": "audio/click.wav", "word": "clouds"},
                         {"file": "audio/click.wav", "word": "clouds", "offset": 0.1},
+                        # (set by hand near the floor a plan may set, then cut as close to another and by
+                        # effects_gain_db: it ends up past that floor, and the dub still repeats it)
+                        {"file": "audio/click.wav", "word": "clouds", "offset": 0.05, "gain_db": -79},
                         # (a time its record rounds: a copy of the rounded time lands two samples away)
                         {"file": "audio/click.wav", "at": 2 + 1 / 60}],
             "effects_gain_db": -3}), encoding="utf-8")  # (applied once: the dub's plan has the gains it ended up with)

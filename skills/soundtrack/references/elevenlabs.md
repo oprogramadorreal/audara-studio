@@ -290,9 +290,10 @@ Also adapted from motion-video-kit (`references/audio.md`, `scripts/sfx-candidat
 - **Few and clean.** One short, soft whoosh on real transitions only (scene changes, wipes, a title
   slam); small clean sounds only on real actions (a click on a click, a pop on a badge, a tick on a
   label). A 3D reveal reads better with a musical accent in the score's key than with a noise.
-  Continuous room sounds with no action of their own on screen (a hum, air, a machine's whir) fill the
-  space the music needs: under narration and a score, one director asked to thin them out and keep the
-  actions. Listen to such a passage with the continuous sound muted before keeping it.
+  Under narration and a score, one director asked to thin out the continuous room sounds with no
+  action of their own on screen (a projector's whir, a hall's air) and keep the actions; with them out
+  the effects' layer was 1.6 to 3.5 dB lower. Listen to such a passage with the continuous sound muted
+  before keeping it.
 - **Screen before anyone listens.** `sfx "<prompt>" --n 4 --duration 0.6 --yes` ranks the
   candidates: more than 50% of the energy under 150 Hz reads as a boom; more than 40% over 6 kHz as
   hiss or a harsh click; broadband noise reads as a whoosh; over 0.8 s is long for a transition that
@@ -309,7 +310,7 @@ Also adapted from motion-video-kit (`references/audio.md`, `scripts/sfx-candidat
   That lift suits a short sound on an action; a held tone at it competes with the music for its whole
   length. `mix.py build` lists each effect that comes over the music's momentary loudness, and how
   long: a mix whose director heard the effects as "conflicting with the background music" had them
-  over it on every line, the one approved after 1.5 to 7 LU under. `"effects_gain_db"` in mix.json
+  over it on most lines, the one approved after 1.5 to 7 LU under. `"effects_gain_db"` in mix.json
   moves every effect, their balance kept; `"cluster": false` keeps a second sound of the same action
   (another band) from the 4.4 dB cut for effects within 150 ms.
 - `--duration` makes an effect predictable, and cheaper when it is under 5 s (40 credits per second
@@ -325,8 +326,10 @@ Also adapted from motion-video-kit (`references/audio.md`, `scripts/sfx-candidat
   the words, and the lines and words nobody has listened to yet are named in the hand-off. A whole
   file's transcript reads each word among all the others and can drop or change one from its context (a
   soft first word after music, a word said earlier): `stt --recheck` transcribes a clip 1.5 s either
-  side of each difference on its own (priced and asked first), and says whether it reads the word as
-  written. Either way it is a moment to listen to, not a verdict.
+  side of each difference on its own (priced and asked first; clips close together are joined up to
+  8 s, and none is bought that would be the whole file), and says whether it reads the word as
+  written, between the same neighbours (a word said twice isn't credited by its other place). Either
+  way it is a moment to listen to, not a verdict.
 - The numbers measure, they don't judge. The director approves the voice, the takes and the music
   by ear when they want to; say plainly what nobody has listened to yet.
 

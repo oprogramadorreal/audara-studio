@@ -1095,12 +1095,14 @@ verdict and never a failure. `soundtrack/references/score.md` and `mix.py` have 
   on median (Torcoli et al., AES 2019, recommend at least 10 LU between commentary and music; a plan's own
   `under_voice` moves the bar), when its worst 100 ms above 300 Hz comes within 3 LU (an effect over a
   word), or when it sits 4 LU or more under the video's median line while under the plan's `under_voice`. A
-  line listed for its worst window names what plays there (the music, each effect), loudest first, so the fix
-  goes to the layer that masks the word.
+  listed line names what plays in its worst window (the music, each effect), loudest first, against the line's
+  voice as the window's own figure is, so the fix goes to the layer that masks the word.
 - **Effects against the music:** each effect as mixed against `music-only.wav` at the same moments, momentary
   loudness (K-weighted, 400 ms windows): listed when it comes over the music, with how long it stays over
-  (a held tone stays, a hit passes), except over a rest in the music and at one of the plan's `hits`; and per
-  line, the effects as a whole, listed when their loudest tenth is over the music.
+  (a held tone stays, a hit passes), except over a rest in the music and in the first second after one of the
+  plan's `hits` (a long sound that starts on a hit counts after it); and per line, the effects as a whole in
+  the windows centred in the line where they come within 20 LU of the music, listed when their loudest tenth
+  is over it, with the share of the line that is.
 - **Music joins:** the bed's energy around the music's start and end, each join the plan declares inside the
   music file (`music.joins`) and each stop under the voice. Only the arrangement knows where a spliced
   score's joins are, so the agent declares them; `"intended"` marks one as meant.
@@ -1119,16 +1121,20 @@ bytes.
 The effects list came from a narrated, scored explainer whose director heard the effects as "too loud and
 conflicting with the background music". Each effect's level is solved in its own band (about +3.5 dB there, a
 range a client approved for short sounds on actions); held tones and long sounds at that lift compete with the
-music for their whole length. The approved mix had every effect 8.5 dB lower and their loudest moments 1.5 to
-7 LU under the music on every line, so the first had them over it: "over the music" is the line between the two.
+music for their whole length. In the first mix the effects' loudest tenth was 1 to 11 LU over the music on most
+lines. The approved one moved every effect 8.5 dB down with their balance kept (held tones and hums further, and
+the few the director had called good left as they were), and its effects' loudest moments sit 1.5 to 7 LU under
+the music on every line: "over the music" lies between the two.
 The solver's default stays: that project had set every level itself, and a lower default would re-level every
 mix built so far, a change of taste for the gate in `evals/README.md`. What changed is what the build shows and
 the levers: `effects_gain_db` moves every effect against the music with their balance kept (the fix that
 director approved), and `"cluster": false` leaves an effect whole that the 150 ms stacking cut would soften
 (another band, a level set by ear). The cut stays on by default: taking it off for levels set by hand would make
-mixes built before louder. An effect whose loudest moment comes past the 0.4 s its level is solved over (a hop's
-landing) is noted with its lift there, not solved on a second window: where the sound meets the picture is the
-director's call (`"align": "peak"`).
+mixes built before louder. An effect whose loudest moment comes well after its onset (a hop's landing) is noted
+with its lift there, against the music at that moment, when that is 3 dB more than the lift reported for its first
+0.4 s (the loudest moment of music and effect there against the music's, which can be another moment): a level
+set by hand is then less weak than its lift reads, one solved may stand out. It is not solved on a second window:
+where the sound meets the picture is the director's call (`"align": "peak"`).
 
 Left out: finding joins by analysis (the music's own section changes would read as joins), separating a
 finished file's voice from its music, any judgement of how it sounds, and re-tuning the window rule on one

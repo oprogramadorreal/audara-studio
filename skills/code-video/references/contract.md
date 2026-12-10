@@ -257,9 +257,10 @@ The rule, applied to three.js:
   pick it per shot, changing over time if it must, or stand the card clear of slanted pieces in front of it.
 - Light worked out along each line of sight (a beam or cone marched as a see-through volume) stops at what is
   opaque: a beam stopped only by the ground showed through a sign standing in front of it ("it's going through
-  the sign from behind it", the director said). End each march at the nearest opaque surface on its pixel (a
-  depth texture of the scene, or the beam drawn at the depth its light lies at, so the depth test hides what
-  is behind), with a soft rim where light passes an edge.
+  the sign from behind it", the director said). End each march at the nearest opaque surface on its pixel,
+  read from a depth texture of the scene, with a soft rim where light passes an edge. The depth test alone (the
+  beam drawn at one depth) keeps or hides the whole of a pixel's light, so it serves only a beam that lies wholly
+  in front of or behind what is opaque there.
 - A physics engine that has to run forward is stateful (above); one that can run ahead in `init()` into a
   table keeps adaptive blur, and particles need no state at all ("Noise and emitters").
 - `docs/ENGINE.md` lists what the example's three.js scene ran into: aliased edges without a multisampled
