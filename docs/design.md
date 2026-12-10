@@ -1086,7 +1086,13 @@ verdict and never a failure. `soundtrack/references/score.md` and `mix.py` have 
 - **Voice over the bed, per narration line:** a line is listed when the bed sits under 10 LU below the voice
   on median (Torcoli et al., AES 2019, recommend at least 10 LU between commentary and music; a plan's own
   `under_voice` moves the bar), when its worst 100 ms above 300 Hz comes within 3 LU (an effect over a
-  word), or when it sits 4 LU or more under the video's median line while under the plan's `under_voice`.
+  word), or when it sits 4 LU or more under the video's median line while under the plan's `under_voice`. A
+  line listed for its worst window names what plays there (the music, each effect), loudest first, so the fix
+  goes to the layer that masks the word.
+- **Effects against the music:** each effect as mixed against `music-only.wav` at the same moments, momentary
+  loudness (K-weighted, 400 ms windows): listed when it comes over the music, with how long it stays over
+  (a held tone stays, a hit passes), except over a rest in the music and at one of the plan's `hits`; and per
+  line, the effects as a whole, listed when their loudest tenth is over the music.
 - **Music joins:** the bed's energy around the music's start and end, each join the plan declares inside the
   music file (`music.joins`) and each stop under the voice. Only the arrangement knows where a spliced
   score's joins are, so the agent declares them; `"intended"` marks one as meant.
@@ -1102,9 +1108,26 @@ and a harsh cut above 4 kHz: it hears energy, not timing or timbre. The checks c
 isn't rebuilt for it; a build says when the record's lists are older, and `--force` measures them again to the same
 bytes.
 
+The effects list came from a narrated, scored explainer whose director heard the effects as "too loud and
+conflicting with the background music". Each effect's level is solved in its own band (about +3.5 dB there, a
+range a client approved for short sounds on actions); held tones and long sounds at that lift compete with the
+music for their whole length. The approved mix had every effect 8.5 dB lower and their loudest moments 1.5 to
+7 LU under the music on every line, so the first had them over it: "over the music" is the line between the two.
+The solver's default stays: that project had set every level itself, and a lower default would re-level every
+mix built so far, a change of taste for the gate in `evals/README.md`. What changed is what the build shows and
+the levers: `effects_gain_db` moves every effect against the music with their balance kept (the fix that
+director approved), and `"cluster": false` leaves an effect whole that the 150 ms stacking cut would soften
+(another band, a level set by ear). The cut stays on by default: taking it off for levels set by hand would make
+mixes built before louder. An effect whose loudest moment comes past the 0.4 s its level is solved over (a hop's
+landing) is noted with its lift there, not solved on a second window: where the sound meets the picture is the
+director's call (`"align": "peak"`).
+
 Left out: finding joins by analysis (the music's own section changes would read as joins), separating a
 finished file's voice from its music, any judgement of how it sounds, and re-tuning the window rule on one
-approved mix with no record of what its director would have flagged.
+approved mix with no record of what its director would have flagged. A plan key marking an effect as a
+continuous room sound (`"bed": true`) was turned down: that director's second note, to thin out the continuous
+room sounds and keep the actions, is a choice made by listening, which `references/elevenlabs.md` asks for
+(audition such a passage with them muted), not a level the mixer can set.
 
 ### Adding more tools later
 

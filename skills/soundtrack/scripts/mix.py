@@ -125,11 +125,13 @@ BLK = SR // 1000
 MIX_VERSION = 2
 # Bump when a change in this file changes the audio a plan produces: every up-to-date mix then rebuilds once.
 # (2: a mono file plays on both channels at full level; the music rises between a narration's paragraphs.)
-STEM_CHECKS = 2
-# The version of the moments-to-listen-to checks (voice over the bed, music joins) in a build's record, apart from
+STEM_CHECKS = 3
+# The version of the moments-to-listen-to checks (voice over the bed, effects against the music, music joins) in a
+# build's record, apart from
 # MIX_VERSION: a change to them changes the report, not the audio, so an up-to-date mix isn't rebuilt for it, and
 # its summary says the record's checks are older (--force measures them again, to the same audio).
-# (2: the median bar follows a plan's under_voice under 12 LU.)
+# (2: the median bar follows a plan's under_voice under 12 LU. 3: effects against the music; what covers a line's
+# loudest 100 ms.)
 
 TIME_ORIGIN = ("Time: t = 0 is the first sample of mix.wav and music-only.wav, as browsers and ffmpeg play them (PCM: "
                "no encoder delay): never shift these times; no offset is needed. Each input went in through ffmpeg's "
@@ -234,7 +236,12 @@ FX_GAIN_MIN, FX_GAIN_MAX, FX_GAIN_STEP = -60.0, 24.0, 0.05
 # placed at +24 dB, never muted (motion-video-kit's solve-sfx-gains.py returned its starting 0.005 there).
 FX_CLUSTER_S, FX_CLUSTER_GAIN = 0.15, 0.6
 # Effects starting within 150 ms of an earlier one are softened x0.6 (-4.4 dB) so they don't stack
-# (motion-video-kit audio rule 3).
+# (motion-video-kit audio rule 3). "cluster": false on an effect leaves it whole: two sounds of one action in
+# different bands (a clank and a hiss) don't stack, and one explainer's cut took 4.4 dB off levels set by ear.
+FX_LATE_DB = 3.0
+# An effect whose loudest moment lies past the window its level is solved over (a hop: a scuff, the landing 0.5 s
+# later) is set by its weaker start, so its loudest moment lifts the music more than asked. Noted when, measured
+# on 50 ms at that moment, it lifts the music 3 dB or more over the window's lift.
 ONSET_REL_DB = -30.0
 # An effect's onset is its first sample within 30 dB of its peak: a lead-in of silence or faint noise is skipped
 # (a 33 ms lead-in placed by the file start made every hit two frames late at 60 fps)...
@@ -341,6 +348,27 @@ REGION_GAP_S, REGION_MIN_S = 0.5, 0.3
 # 0.5 s or more (longer than most pauses between sentences, see DUCK_HOLD), each at least 0.3 s long. With one,
 # the speech its lines don't reach (beyond 0.5 s of any line) is measured by its regions too: words.json times one
 # voice file, and a second file after it went unmeasured.
+
+# Effects against the music (build only). On a narrated explainer the director heard the effects as "too loud and
+# conflicting with the background music". The mix the director approved had every effect 8.5 dB lower (held tones
+# lower still), and their loudest moments 1.5 to 7 LU under the music's momentary loudness on every line: in the
+# first they came over it on every line. So each effect's momentary loudness as mixed (K-weighted, 400 ms windows
+# every 10 ms) is set against the music-only stem's at the same moments, and an effect that comes over it is
+# listed, with how long it stays over (a held tone stays; a hit passes).
+FXM_WIN, FXM_HOP = 0.4, 0.01
+FXM_OVER_LU = 0.0
+FXM_REST_LU = 20.0
+# Music 20 LU or more under its own integrated loudness is a rest: an effect there is the only thing playing and
+# is heard by design (the effects that director called right sat in the silence after a line).
+FXM_HIT_S = 0.25
+# An effect within 0.25 s of one of the plan's "hits" is that hit, meant to land louder: not listed.
+FXM_NEAR_LU = 20.0
+# Per narration line, the effects as a whole (mix.wav less the voice and music-only.wav) in the windows where they
+# come within 20 LU of the music: their median and 90th percentile against it, the line listed when the 90th
+# percentile is over the music.
+FXM_CULPRITS, FXM_CULPRIT_LU = 3, 10.0
+# A line whose loudest 100 ms comes near the voice names what plays there (the music, each effect), through the same
+# 300 Hz high-pass: up to three, each within 10 LU of the loudest of them.
 
 # Music joins (build only). One join went from a -17 dB bridge into a -8.5 dB section (the director: a "very
 # noticeable cut"); another left the mix at -30..-32 dBFS for 0.3 s after the cut, then the music came up 10 dB;
@@ -1486,7 +1514,7 @@ def block_gaps(doc: dict | None, layer: str | None, shift: float) -> list[tuple[
 # ------------------------------------------------------------------------------------------------ the plan
 
 PLAN_KEYS = {"kind", "loudness", "true_peak", "max_limit_db", "duration", "fade_in", "fade_out", "voice", "music",
-             "effects", "hits", "hit_lu", "build_lu", "note", "notes", "voice_words"}
+             "effects", "effects_gain_db", "hits", "hit_lu", "build_lu", "note", "notes", "voice_words"}
 VOICE_KEYS = {"file", "at", "from", "dur", "gain_db", "note"}
 MUSIC_KEYS = {"file", "at", "from", "dur", "gain_db", "under_voice", "fade_in", "fade_out", "duck", "joins",
               "intended_start", "intended_end", "note"}
@@ -1494,7 +1522,7 @@ MUSIC_KEYS = {"file", "at", "from", "dur", "gain_db", "under_voice", "fade_in", 
 # under the voice at the end, and one key for both let excusing the first hide the second.
 DUCK_KEYS = {"depth_db", "attack", "hold", "release", "note"}
 FX_KEYS = {"file", "at", "cue", "word", "line", "beat", "downbeat", "nth", "edge", "offset", "align", "gain_db",
-           "target_db", "peak_cap_db", "note"}
+           "target_db", "peak_cap_db", "cluster", "note"}
 FX_WHEN = ("at", "cue", "word", "line", "beat", "downbeat")
 JOIN_KEYS = {"at", "cue", "word", "line", "beat", "downbeat", "nth", "edge", "offset", "intended", "note"}
 # A join inside the music file is placed as an effect is (a time, or a word, line, cue or beat), so an arrangement
@@ -1531,8 +1559,11 @@ videos/<video>/ writes them the way video.json does ("audio/narration.wav"). Tim
     {"file": "audio/sfx/hit.wav", "at": "0:20"},
     {"file": "audio/sfx/pop.wav", "word": "starter", "nth": 0, "edge": "start"},
     {"file": "audio/sfx/tick.wav", "downbeat": 8, "target_db": 2.5},
-    {"file": "audio/sfx/bell.wav", "line": "see you", "gain_db": -12}
+    {"file": "audio/sfx/bell.wav", "line": "see you", "gain_db": -12},
+    {"file": "audio/sfx/hiss.wav", "at": "0:20.05", "cluster": false}
   ],
+  "effects_gain_db": -6,           every effect this much quieter (or louder) after its level is set: the
+                                   effects against the music as a whole, the balance between them kept
   "hits": [20, "drop"],            moments meant to land louder than the 4 s before them (seconds or cue names):
                                    each gets its measured onset, its contrast and the build into it. A soft
                                    resolve chord is a cue, not a hit.
@@ -1545,9 +1576,11 @@ or several in a row, in data/words.json, found as the engine's findWords does; "
 "downbeat" (index into data/audio.json), plus "offset" seconds. "align": "onset" (default) puts the effect's
 measured onset on that time; "peak" puts its loudest moment there (whooshes into a cut). Its level is solved in
 its own band against the music: "target_db" (the lift over the music, above 0; default 3.5 dB), "peak_cap_db"
-(default 6), or "gain_db" to set it by hand.
+(default 6), or "gain_db" to set it by hand. An effect starting within 150 ms of an earlier one is softened 4.4 dB
+so the two don't stack; "cluster": false leaves it whole (another band, a level set by ear). The lift is measured
+in the 0.4 s from the onset: one whose loudest moment comes later (a hop's landing) is noted with its lift there.
 
-Two checks in the report (mix-report.json, the record and the summary) list moments to listen to, each with its
+Three checks in the report (mix-report.json, the record and the summary) list moments to listen to, each with its
 time for a ?v=<video>&t= link: measurements, not a judgement of how it sounds, and never a failure.
   Voice over the bed: for each data/words.json line, and each stretch of speech no line reaches (all of it
   without them, or a voice file they don't time: the report names those files), the voice as mixed
@@ -1559,7 +1592,14 @@ time for a ?v=<video>&t= link: measurements, not a judgement of how it sounds, a
   under_voice (12 LU by default). A line shorter than 100 ms is not measured. On a long narration with whole
   paragraphs as lines, many lines get one loud moment each (on a finished 14-minute explainer its director had
   approved by ear, the worst-window rule listed 10 of its 23 paragraphs): a list for the ear, not defects to fix by
-  measurement.
+  measurement. A line listed for its worst window names what plays there (the music, each effect), loudest first.
+  Effects against the music: each effect's momentary loudness as mixed (K-weighted, 400 ms windows every 10 ms)
+  against music-only.wav's at the same moments. An effect that comes over the music is listed, with how long it
+  stays over, except over a rest in the music (20 LU or more under its own loudness) and at one of "hits"; and per
+  data/words.json line, the effects as a whole where they come within 20 LU of the music, their median and 90th
+  percentile against it, the line listed when the 90th percentile is over it. A mix its director heard as
+  "conflicting with the background music" had effects over the music on every line; the one approved after,
+  1.5 to 7 LU under it ("effects_gain_db" moves them all).
   Music joins: around the music's start and end, each of "joins", and each stop of the music under the voice and
   where it comes back, the energy of the bed without the voice (dBFS RMS, not LUFS) in 100 ms windows over
   +-1.5 s. Listed: a hole (its quietest 0.2 s 6 dB or more under both sides), a surge (up 6 dB or more within
@@ -1713,6 +1753,7 @@ def parse_plan(raw, base: Path) -> dict:
     if not isinstance(fx, list):
         raise usage("plan.effects must be a list of {\"file\": ..., \"at\" | \"cue\" | \"word\" | ...: ...}")
     plan["effects"] = []
+    plan["effects_gain_db"] = num(raw, "effects_gain_db", "plan", 0.0, -40, 12)
     for i, e in enumerate(fx):
         where = f"effects[{i}]"
         if isinstance(e, str):
@@ -1729,10 +1770,15 @@ def parse_plan(raw, base: Path) -> dict:
             raise usage(f"{where}.target_db is {target:g}: it is how far the effect lifts the music in its own band, so 0 "
                         f"or less asks for no lift and would mute it. For a quiet effect give a small lift (0.5 to 2), "
                         f'or set "gain_db" by hand')
+        cluster = e.get("cluster", True)
+        if not isinstance(cluster, bool):
+            raise usage(f"{where}.cluster must be true (default: softened within {FX_CLUSTER_S * 1000:.0f} ms of an "
+                        f"earlier effect) or false (left whole), got {json.dumps(cluster)}")
         plan["effects"].append({"file": need_file(e, where, base), **when, "align": align,
                                 "gain_db": num(e, "gain_db", where, None, -80, 40),
                                 "target_db": target,
-                                "peak_cap_db": num(e, "peak_cap_db", where, FX_PEAK_CAP_DB, -20, 40)})
+                                "peak_cap_db": num(e, "peak_cap_db", where, FX_PEAK_CAP_DB, -20, 40),
+                                "cluster": cluster})
     hits = raw.get("hits") or []
     if not isinstance(hits, list):
         raise usage('plan.hits must be a list of times or cue names, e.g. [20, "drop"]')
@@ -2052,6 +2098,90 @@ def solve_effect(bed: np.ndarray, s: np.ndarray, start: int, onset: int, target:
 # ------------------------------------------------------------------------------------------------ the stems as built
 
 STEM_NOTE = "Measurements, not a judgement of how it sounds: each one listed is a moment to listen to, not a failure."
+
+
+def placed(s: np.ndarray, start: int, g: float, g_stem: np.ndarray, a: int, b: int) -> np.ndarray:
+    """An effect's samples as they went into the mix (its gain, then the master's gain and limiter), over [a, b) of
+    the mix, stereo: zeros where it doesn't sound or the mix doesn't reach."""
+    out = np.zeros((b - a, 2), np.float64)
+    i0, i1 = max(a, start, 0), min(b, start + len(s), len(g_stem))
+    if i1 > i0:
+        out[i0 - a:i1 - a] = s[i0 - start:i1 - start] * (g * g_stem[i0:i1, None])
+    return out
+
+
+def momentary_at(k: KEnergy, ends: np.ndarray) -> np.ndarray:
+    """k's loudness (LUFS) in the FXM_WIN windows ending at `ends` (s), as KEnergy.curve measures them."""
+    E, C = k.cs("full")
+    W = round(FXM_WIN * 1000)
+    if len(k.cnt) < W:
+        return np.full(len(ends), SILENT)
+    e = np.clip(np.round(np.asarray(ends) * 1000).astype(np.int64), W, len(k.cnt))
+    return lufs_arr((E[e] - E[e - W]) / (C[e] - C[e - W]))
+
+
+def effect_over_music(s: np.ndarray, start: int, g: float, g_stem: np.ndarray, km: KEnergy, rest: float) -> dict:
+    """One effect's momentary loudness as mixed against the music's at the same moments: its most over the music
+    (LU, and when), and for how long it is over, leaving out the music's rests (under `rest` LUFS)."""
+    pad = int(FXM_WIN * SR)
+    a = start - pad
+    ke = KEnergy(placed(s, start, g, g_stem, a, start + len(s) + pad), phone=False)
+    ends, fl = ke.curve(FXM_WIN, FXM_HOP)
+    te = a / SR + ends  # (the windows' ends on the mix's time line)
+    inside = (te >= FXM_WIN) & (te <= km.dur)
+    ml = momentary_at(km, te)
+    sounding = inside & (fl > -70.0)
+    m = sounding & (ml >= rest)
+    out = {"loudest_lufs": r(float(fl[sounding].max())) if sounding.any() else None}
+    if not m.any():
+        out["over_rest"] = bool(sounding.any())  # (it plays only where the music rests, or not at all)
+        return out
+    ex = np.where(m, fl - ml, -np.inf)
+    k = int(np.argmax(ex))
+    out.update({"over_music_lu": r(float(ex[k])), "at": round(float(te[k] - FXM_WIN / 2), 2),
+                "over_s": round(float((ex > FXM_OVER_LU).sum()) * FXM_HOP, 2)})
+    return out
+
+
+def lines_over_music(kf: KEnergy, km: KEnergy, lines: list[dict], rest: float) -> list[dict]:
+    """Per line, the effects as a whole against the music where they come within FXM_NEAR_LU of it (and the music
+    isn't resting): their median and 90th percentile, in LU over the music."""
+    out = []
+    for x in lines:
+        ends = np.arange(x["start"] + FXM_WIN, x["end"] + 1e-9, FXM_HOP)
+        if not len(ends):
+            continue
+        fl, ml = momentary_at(kf, ends), momentary_at(km, ends)
+        near = (fl > -70.0) & (ml >= rest) & (fl >= ml - FXM_NEAR_LU)
+        if not near.any():
+            continue
+        p50, p90 = np.percentile((fl - ml)[near], [50, 90])
+        out.append({"i": x["i"], "start": x["start"], "end": x["end"], "text": x.get("text"),
+                    "median_lu": r(float(p50)), "p90_lu": r(float(p90)), "listed": bool(p90 > FXM_OVER_LU)})
+    return out
+
+
+def phone_lufs(x: np.ndarray, skip: int) -> float:
+    """K-weighted loudness through the 300 Hz high-pass of x[skip:] (stereo), the filters run from x's start."""
+    y = signal.sosfilt(K_SOS, signal.sosfilt(PHONE_SOS, x, axis=0), axis=0)[skip:]
+    return to_lufs(float((y * y).sum(axis=1).mean())) if len(y) else SILENT
+
+
+def what_covers(row: dict, music: np.ndarray | None, fx: list[tuple[str, np.ndarray, int, float]],
+                g_stem: np.ndarray) -> list[dict]:
+    """What plays in a line's loudest 100 ms above 300 Hz (worst_at), loudest first: the music and each effect as
+    mixed, in LU against the voice there (through the same high-pass and K-weighting)."""
+    a, pre = int(round(row["worst_at"] * SR)), int(FX_PAD * SR)
+    b = a + int(VOB_WIN * SR)
+    lv = row["worst_lu"] + row["worst_bed_lufs_phone"]  # the voice's level, through the high-pass
+    got = []
+    if music is not None:
+        got.append((phone_lufs(np.asarray(music[max(0, a - pre):b], np.float64), a - max(0, a - pre)), "music"))
+    for label, s, start, g in fx:
+        if start < b and start + len(s) > a:
+            got.append((phone_lufs(placed(s, start, g, g_stem, a - pre, b), pre), label))
+    got = sorted((x for x in got if x[0] > -70.0), reverse=True)
+    return [{"what": w, "lu": r(v - lv)} for v, w in got[:FXM_CULPRITS] if v >= got[0][0] - FXM_CULPRIT_LU]
 
 
 class Power:
@@ -2766,10 +2896,15 @@ def cmd_build(args) -> dict:
     order = sorted(range(len(frows)), key=lambda i: frows[i]["time"])
     for j, i in enumerate(order):
         ti = frows[i]["time"]
-        if any(0 <= ti - frows[k]["time"] < FX_CLUSTER_S for k in order[:j]):
+        if plan["effects"][i]["cluster"] and any(0 <= ti - frows[k]["time"] < FX_CLUSTER_S for k in order[:j]):
             frows[i]["_g"] *= FX_CLUSTER_GAIN
             frows[i]["gain_db"] = dbv(frows[i]["_g"])
             frows[i]["bound"] += f", x{FX_CLUSTER_GAIN} (within {FX_CLUSTER_S * 1000:.0f} ms of another effect)"
+    if plan["effects_gain_db"]:  # (the effects as a whole against the music: each keeps its place among them)
+        for row in frows:
+            row["_g"] *= 10 ** (plan["effects_gain_db"] / 20)
+            row["gain_db"] = dbv(row["_g"])
+            row["bound"] += f", effects_gain_db {plan['effects_gain_db']:+g}"
     for row, info in zip(frows, fx_info):
         place(FX, info["s"], row["_start"], row["_g"])
     bed = None
@@ -2892,6 +3027,18 @@ def cmd_build(args) -> dict:
             pts.append({"t": j["t"], "kind": "join", "source": j["source"], "note": j["note"],
                         "intended": j["intended"]})
         joins = music_joins(Power(mix_r), Power(mo_r), active if has_voice else None, pts, dur, len(mu["joins"]))
+    # The effects as mixed, for the effects against the music: the bed less music-only.wav, and less each effect at
+    # one of the plan's hits (meant to land louder).
+    kf = None
+    fx_hit = [next((t for _, t in hit_times if abs(row["time"] - t) <= FXM_HIT_S), None) for row in frows]
+    if frows and bed_name == "music":
+        for i0 in range(0, n, SR * 10):
+            mix_r[i0:i0 + SR * 10] -= mo_r[i0:i0 + SR * 10]
+        for row, info, h in zip(frows, fx_info, fx_hit):
+            a_, b_ = max(0, row["_start"]), min(n, row["_start"] + len(info["s"]))
+            if h is not None and b_ > a_:
+                mix_r[a_:b_] -= placed(info["s"], row["_start"], row["_g"], g_stem, a_, b_).astype(np.float32)
+        kf = KEnergy(mix_r, phone=False)
     del mix_r
     # Whether this build is the first with its music file (new to the plan, or changed), or the first to measure the
     # joins at all (a project mixed before these checks: its score may be spliced from several tracks, and with no
@@ -2937,7 +3084,31 @@ def cmd_build(args) -> dict:
     # Effects as they ended up: where each landed and its lift, measured on its placed samples against the written
     # music-only stem (local windows only).
     bed_r = mo_r.mean(axis=1) if bed_name == "music" else (V.mean(axis=1) if bed_name else None)
-    del mo_r
+    fx_placed = [(f"fx{i} {row['file']}", info["s"], row["_start"], row["_g"])
+                 for i, (row, info) in enumerate(zip(frows, fx_info))]
+    if vob:  # what plays in each line's loudest 100 ms above 300 Hz where it comes near the voice
+        for x in vob["lines"]:
+            if x["worst_lu"] < VOB_WORST_LU:
+                x["worst_from"] = what_covers(x, mo_r if has_music else None, fx_placed, g_stem)
+    fxm = None
+    mi = km_r.integrated() if kf is not None else SILENT
+    if mi > SILENT:
+        rest = mi - FXM_REST_LU
+        erows = []
+        for i, (row, info, at_hit) in enumerate(zip(frows, fx_info, fx_hit)):
+            m = effect_over_music(info["s"], row["_start"], row["_g"], g_stem, km_r, rest)
+            erows.append({"fx": i, "file": row["file"], "time": row["time"], **m,
+                          **({"at_hit": round(at_hit, 3)} if at_hit is not None else {}),
+                          "listed": bool(m.get("over_music_lu") is not None and m["over_music_lu"] > FXM_OVER_LU
+                                         and at_hit is None)})
+        lrows = lines_over_music(kf, km_r, vob["lines"], rest) if vob else []
+        fxm = {"measured_on": "each effect as mixed against music-only.wav at the same moments, K-weighted momentary "
+                              "loudness (400 ms windows every 10 ms), the music's rests left out; per line, the "
+                              "effects as a whole (mix.wav less the voice and the music)",
+               "bars": {"over_lu": FXM_OVER_LU, "rest_lu": FXM_REST_LU, "hit_s": FXM_HIT_S, "near_lu": FXM_NEAR_LU},
+               "music_lufs": r(mi), "effects": erows, "lines": lrows, "listed": sum(x["listed"] for x in erows),
+               "lines_listed": sum(x["listed"] for x in lrows), "note": STEM_NOTE}
+    del mo_r, kf
     for row, info in zip(frows, fx_info):
         s, start = info["s"], row["_start"]
         a, b = max(0, start), min(n, start + len(s))
@@ -2951,6 +3122,17 @@ def cmd_build(args) -> dict:
         row["landing_error_ms"] = round((landed - row["time"]) * 1000, 2)
         m = effect_metrics(bed_r, c, a, start + info["onset"], row["_band"], row["_W"])
         row.update({"lift_db": r(m.get("band")), "hf_lift_db": r(m.get("hf")), "body_db": r(m.get("body"))})
+        late = (info["peak"] - info["onset"]) / SR
+        if row["target_db"] is not None and m.get("band") is not None and info["peak"] - info["onset"] > row["_W"]:
+            h = int(FX_PEAK_WIN * SR)  # (its loudest moment, past the window its level was solved over)
+            mp = effect_metrics(bed_r, c, a, start + info["peak"] - h // 2, row["_band"], h)
+            if mp.get("band") is not None and mp["band"] - m["band"] >= FX_LATE_DB:
+                row["late_peak"] = {"after_onset_s": round(late, 3), "lift_db": r(mp["band"])}
+                notes.append(f"{row['where']} ({row['file']}): its loudest moment comes {late:.2f} s after its onset, "
+                             f"past the {row['_W'] / SR:.1f} s its level is solved over, and lifts the music "
+                             f"{mp['band']:+.1f} dB in its band there ({m['band']:+.1f} over that window): listen "
+                             f"there, and set it by ear (\"gain_db\" or a smaller \"target_db\") if it stands out; "
+                             f"if the picture's moment is that later sound, \"align\": \"peak\" puts it there")
         row["gain_db"] = r(row["gain_db"], 2)
     by_file: dict[str, list] = {}
     for row in frows:
@@ -2989,7 +3171,7 @@ def cmd_build(args) -> dict:
     if in_project_cache:
         notes.append(cache_size_note(in_project_cache, ctx["w"]))
     rep_out = {"file": relpath(mix_path, root), **rep, "png": relpath(png, root), "voice_over_bed": vob,
-               "music_joins": joins, "time_origin": TIME_ORIGIN}
+               "effects_over_music": fxm, "music_joins": joins, "time_origin": TIME_ORIGIN}
     write_json(jpath, rep_out)
 
     for row in frows:
@@ -3021,7 +3203,7 @@ def cmd_build(args) -> dict:
                                              "integrated_lufs_phone", "first_sound_s", "dead_tail_s",
                                              "quiet_intro_s", "last_2s_lufs")},
         "balance": balance, "hits": rep["hits"], "warnings": rep["warnings"], "sync": sync,
-        "voice_over_bed": vob, "music_joins": joins, "stem_checks": STEM_CHECKS,
+        "voice_over_bed": vob, "effects_over_music": fxm, "music_joins": joins, "stem_checks": STEM_CHECKS,
         "stems_residual_dbfs": r(dbv(resid)),
         "outputs": {"mix.wav": sha256(mix_path), "music-only.wav": sha256(mo_path)},
         "notes": notes, "time_origin": TIME_ORIGIN,
@@ -3055,10 +3237,10 @@ def short(s: str | None, n: int = 48) -> str:
 
 
 def print_stem_checks(rec: dict, music_new: bool = False) -> None:
-    """The two lists of moments to listen to (voice over the bed, music joins), from the record. music_new: the
-    build is the first with its music file, or the first to measure joins, when the note on joins inside the music
-    is printed."""
-    vob, joins = rec.get("voice_over_bed"), rec.get("music_joins")
+    """The lists of moments to listen to (voice over the bed, effects against the music, music joins), from the
+    record. music_new: the build is the first with its music file, or the first to measure joins, when the note on
+    joins inside the music is printed."""
+    vob, fxm, joins = rec.get("voice_over_bed"), rec.get("effects_over_music"), rec.get("music_joins")
     if vob:
         lines = vob["lines"]
         listed = [x for x in lines if x["findings"]]
@@ -3094,8 +3276,40 @@ def print_stem_checks(rec: dict, music_new: bool = False) -> None:
             print(f"    {x['start']:.2f} s  {'voice region' if region else 'line'} {x['i']}"
                   + (f" of {x['voice']}" if region and x.get("voice") not in (None, "voice") else "")
                   + (f' "{txt}"' if txt else "") + f" ({x['start']:.2f}-{x['end']:.2f} s): " + "; ".join(x["findings"]))
+            if x.get("worst_from") and x["worst_lu"] < VOB_WORST_LU:
+                print("      playing in its loudest 100 ms (LU against the voice there): "
+                      + ", ".join(f"{c['what']} {c['lu']:+.1f}" for c in x["worst_from"]))
         if len(listed) > PRINTED_MAX:
             print(f"    ({len(listed) - PRINTED_MAX} more in mix-report.json)")
+    if fxm:
+        effs, lns = fxm["effects"], fxm.get("lines") or []
+        meas = [x for x in effs if x.get("over_music_lu") is not None]
+        listed, llisted = [x for x in effs if x["listed"]], [x for x in lns if x["listed"]]
+        head = ("  effects against the music (each as mixed, momentary loudness K-weighted in 400 ms windows, against "
+                "music-only.wav's there)")
+        if not meas:
+            print(head + ": " + ("each plays only in the music's rests" if any(x.get("over_rest") for x in effs)
+                                 else "none sounds with the music"))
+        else:
+            top = max(meas, key=lambda x: x["over_music_lu"])
+            most = (f"the most any comes over it is {top['over_music_lu']:.1f} LU" if top["over_music_lu"] > 0 else
+                    f"the closest any comes is {-top['over_music_lu']:.1f} LU under it")
+            print(head + f": {most} (fx{top['fx']} at {top['at']:.2f} s)"
+                  + (f"; per line, the effects' loudest tenth sits {float(np.median([x['p90_lu'] for x in lns])):+.1f} "
+                     "LU against it on median" if lns else "") + "; "
+                  + (f"{len(listed)} effect{'s' if len(listed) != 1 else ''} and {len(llisted)} "
+                     f"line{'s' if len(llisted) != 1 else ''} to listen to:" if listed or llisted else
+                     "none over it (its rests and the plan's hits aside)"))
+        for x in listed[:PRINTED_MAX]:
+            print(f"    {x['at']:.2f} s  fx{x['fx']} {x['file']} (at {x['time']:.2f} s): {x['over_music_lu']:.1f} LU over "
+                  f"the music, over it for {x['over_s']:.2f} s")
+        for x in llisted[:PRINTED_MAX]:
+            txt = short(x.get("text"))
+            print(f"    {x['start']:.2f} s  line {x['i']}" + (f' "{txt}"' if txt else "")
+                  + f" ({x['start']:.2f}-{x['end']:.2f} s): the effects' loudest tenth {x['p90_lu']:+.1f} LU against "
+                    f"the music (median {x['median_lu']:+.1f})")
+        if len(listed) > PRINTED_MAX or len(llisted) > PRINTED_MAX:
+            print("    (more in mix-report.json)")
     if joins:
         pts = joins["points"]
         which = (", ".join(f"{p['kind']} {p['t']:.2f} s" for p in pts[:6]) + (", ..." if len(pts) > 6 else "")
@@ -3118,7 +3332,7 @@ def print_stem_checks(rec: dict, music_new: bool = False) -> None:
             print(f"    ({len(shown) - PRINTED_MAX} more in mix-report.json)")
         if joins.get("inside_the_music") and music_new:
             print(f"    note: {joins['inside_the_music']}")
-    if vob or joins:
+    if vob or fxm or joins:
         print("    (measurements, not a judgement of how it sounds: listen at each time, ?v=<video>&t=<seconds> a "
               "second or two before, before changing anything)")
 
@@ -3198,6 +3412,9 @@ def print_build(res: dict) -> None:
                 line += (f"; lift {e['lift_db']:+.1f} dB in {e['band_hz'][0]}-{e['band_hz'][1]} Hz, "
                          f"2-8 kHz {e['hf_lift_db']:+.1f} dB")
             line += f" [{e['bound']}]"
+            if e.get("late_peak"):
+                lp = e["late_peak"]
+                line += f" (loudest {lp['after_onset_s']:.2f} s after its onset: lift {lp['lift_db']:+.1f} dB there)"
             if e["unreachable"]:
                 line += f" (target {e['target_db']:g} dB unreachable: the effect is too weak in its band)"
             print(line)

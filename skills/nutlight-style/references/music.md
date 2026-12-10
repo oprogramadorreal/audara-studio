@@ -50,4 +50,8 @@ provisional until someone has listened.
 Before the hand-off, score.md's checks (entrances, joins, stops, the voice over the bed, licences), and:
 - every big music change has a change in the picture;
 - where the voice speaks, nothing sung competes with it;
+- the effects `mix.py build` lists over the music, and each passage with a continuous sound (a hum, air, a
+  machine), listened to with it on and off: on a narrated Nutlight cut the director heard the effects as "too
+  loud and conflicting with the background music", and asked for the continuous room sounds to be thinned out
+  and the actions kept;
 - the outro is music-led and resolves.

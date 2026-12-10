@@ -4,7 +4,7 @@
 # ///
 """dub.py, offline: uv run evals/tests/test_dub.py.
 
-A small audara project (music, two effects on a word 0.1 s apart and one at a time its record rounds, a
+A small audara project (music, two effects on a word 0.1 s apart and one at a time its record rounds, all 3 dB down, a
 three-paragraph English narration made by eleven.py against evals/mocks/elevenlabs.py, served in-process, and its
 mix), dubbed. What it holds dub.py to: the free steps spend nothing, and the text to translate needs no mix;
 nothing is paid for without an approved job, past its cap or past a language's share; the
@@ -16,7 +16,7 @@ possible charge; paid audio is never bought twice; sentences land on their origi
 on its original word; a sentence too long for its place, or one running past the video's end, stays open and its
 track is not "ready"; narration the video doesn't play (before 0 s, outside its block, or after a shorter
 render's end) is neither dubbed nor subtitled; a track made before its inputs changed fails verify; the dub's music and effects (grouped ones
-included) are the video's mix's, and the video's own mix.wav is untouched; mix.py refuses a mix with another
+and a plan-wide effects_gain_db included) are the video's mix's, and the video's own mix.wav is untouched; mix.py refuses a mix with another
 voice and nowhere else to go. Needs ffmpeg and uv; no network, no paid call. Two or three minutes."""
 import importlib.util
 import json
@@ -125,7 +125,8 @@ class DubTest(unittest.TestCase):
             "effects": [{"file": "audio/click.wav", "word": "clouds"},
                         {"file": "audio/click.wav", "word": "clouds", "offset": 0.1},
                         # (a time its record rounds: a copy of the rounded time lands two samples away)
-                        {"file": "audio/click.wav", "at": 2 + 1 / 60}]}), encoding="utf-8")
+                        {"file": "audio/click.wav", "at": 2 + 1 / 60}],
+            "effects_gain_db": -3}), encoding="utf-8")  # (applied once: the dub's plan has the gains it ended up with)
         cls.uv(SK / "mix.py", "build", "--video", "demo")
         cls.orig_mix = dub.sha256(v / "audio" / "mix.wav")
         for code, paras in (("es", ES), ("de", DE), ("fr", FR), ("it", IT), ("pt", PT)):

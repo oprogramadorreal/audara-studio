@@ -379,13 +379,15 @@ placed one by one without covering the narration, and that a Korean web
 face drawing its characters a square wide isn't called a fallback (with Windows' Malgun Gothic Semilight; skipped
 without it: 0.13.2's width test called it one).
 `test_dub.py` checks `dub.py` against the ElevenLabs mock, served in-process, on a small project (music, two effects
-on a word and one at a time its record rounds, a three-paragraph narration, its mix): sentence ends in five scripts and an ordinal that isn't one, words
+on a word 0.1 s apart and one at a time its record rounds, all 3 dB down by `effects_gain_db`, a three-paragraph
+narration, its mix): sentence ends in five scripts and an ordinal that isn't one, words
 found by text and occurrence, the model each language gets, a cap split by estimates; that source and plan spend
 nothing and speak refuses without an approved job; that mix.py refuses a mix with another voice and no --to, or
 --to the video's own audio folder; a cap too low refused before anything is sent, and a second yes kept in the
 job's history; a language end to end (a voice test, the rest, nothing bought again on a re-run, sentences on their
 originals and an anchored word within 0.3 s, a voice as long as the video, the original lines named in its words,
-a mix whose effects and music gain are the video's mix's while the video's own mix.wav is untouched, a
+a mix whose effects (the stacked one's cut and the plan-wide gain applied once) and music gain are the video's
+mix's while the video's own mix.wav is untouched, a
 transcription kept and not paid twice, verify "ready"); a request billed and then dropped (the mock's
 TRIGGER_DROP) left "possibly charged" at its most, its language stopped, never sent again, the other languages
 going on; a run stopped mid-request settled the same way; a language's share spent stopping it before anything is
@@ -584,11 +586,16 @@ kept for a free re-run. On Windows it also runs `tts` against the mock with narr
 as the preview holds the file it plays: the run stops naming `preview --stop`, the file as it was. It needs
 ffmpeg, and takes a few seconds.
 
-`test_mix_measure.py` checks `mix.py build`'s two lists of moments to listen to, on synthetic stems built
+`test_mix_measure.py` checks `mix.py build`'s three lists of moments to listen to, on synthetic stems built
 through a small mix.json (it needs ffmpeg). With a planned hole, a surge, a stop under the voice and its hard
 return, an intended silence, the music ending under the last line on purpose, a loud effect over one line and a
-loud section under another, each is listed or listed as intended. A clean variant lists nothing, with and without
-words.json: drums whose 100 ms windows swing 10 dB, a crossfade join, and an effect the solver levels. It also
+loud section under another, each is listed or listed as intended, the crash named as what plays in its line's
+loudest 100 ms. A clean variant lists nothing, with and without words.json: drums whose 100 ms windows swing
+10 dB, a crossfade join, and an effect the solver levels, under the music. Effects against the music: a held hum
+set by hand over the music listed with how long it stays over, and its line; the same at one of the plan's hits,
+and a loud crash in the music's rest, not listed; a hop whose landing comes 0.6 s after its onset noted with its
+lift there; the stacking cut on one of two effects 0.1 s apart and not on one marked `"cluster": false`; and
+`effects_gain_db` taking 30 dB off every effect, solved or set by hand, the hum then under the music. It also
 covers the two joins the devlogs measured, a ramp before a join that isn't a surge, an intended join inside a
 silence, a return listed in `music.joins` taking the stop's reason, the music's start and end intents apart, the
 median line over silence and room tone, a line at the plan's `under_voice`, the median bar following a plan

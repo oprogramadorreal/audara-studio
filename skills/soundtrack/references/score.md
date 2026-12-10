@@ -71,7 +71,8 @@ on top of the bed can bury a phrase the average calls fine. Check the voice's pr
 against everything else on `mix.wav`, with `mix.py measure`'s phone check too, line by line (`mix.py build` lists
 the lines where the bed comes close, and measures the speech no `words.json` line times, such as a second voice
 file, by its regions: start there). Where it is masked,
-find which layer masks it (the music, an effect, a game sound) and change that one: dip the music's presence band
+find which layer masks it (the music, an effect, a game sound: the build names what plays in a listed line's
+loudest 100 ms) and change that one: dip the music's presence band
 under the words from the arrangement (holding the dips through short breaths, so it doesn't pump between
 sentences), or lower or move the effect. A track the director says is a little loud everywhere it plays comes
 down everywhere it plays.
@@ -93,4 +94,6 @@ Before the hand-off:
 - every join: with the music's phrasing, nothing chopped mid-phrase, no click, no hole or surge across it;
 - every stop under the voice: chosen, and listed;
 - the voice stays clear over the music and the effects, line by line;
+- each effect `mix.py build` lists over the music, listened to: kept where it is meant to stand out, lowered
+  where it competes with the music;
 - each track has its source and licence in SOURCES.md.

@@ -2221,8 +2221,10 @@ def cmd_mix(a) -> dict:
     frows = res.get("effects") or []
     if len(fx_raw) != len(frows):
         raise Fail(ERROR, f"the video's mix record lists {len(frows)} effects and its plan {len(fx_raw)}: build it again")
+    # (each at the gain it ended up with in the video's mix, any cut for effects close together and the plan's
+    # effects_gain_db included: "cluster": false keeps mix.py from cutting it again)
     plan["effects"] = [{"file": rebase(e["file"]), "at": fr["time"], "align": fr.get("align", "onset"),
-                        "gain_db": round(fr["gain_db"] - cluster_db(fr), 3),
+                        "gain_db": round(fr["gain_db"], 3), "cluster": False,
                         "note": f"{fr.get('where')}: {fr.get('source')}, in the video's mix"}
                        for e, fr in zip(fx_raw, frows)]
     write_json(lang.mix_plan, plan)
@@ -2253,13 +2255,6 @@ def cmd_mix(a) -> dict:
         say("  Every line keeps at least the margin over the music and effects that it has in the video's mix.")
     write_json(lang.review / "mix-compare.json", {"lang": lang.code, "lines": cmp_, "at": now()})
     return {"lang": lang.code, "mix": v.rel(lang.mix_wav), "status": out.get("status"), "lines": cmp_}
-
-
-def cluster_db(frow: dict) -> float:
-    """The cut mix.py made to an effect within 150 ms of another (its record's gain includes it, and mix.py makes it
-    again on a plan that repeats that gain): taken out here, so the dub's effect sounds as the video's does."""
-    m = re.search(r"x([0-9.]+) \(within", str(frow.get("bound", "")))
-    return 20 * math.log10(float(m.group(1))) if m and float(m.group(1)) > 0 else 0.0
 
 
 def compare_lines(orig_rec: dict, dub_rec: dict) -> list[dict]:

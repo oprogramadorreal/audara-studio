@@ -290,6 +290,9 @@ Also adapted from motion-video-kit (`references/audio.md`, `scripts/sfx-candidat
 - **Few and clean.** One short, soft whoosh on real transitions only (scene changes, wipes, a title
   slam); small clean sounds only on real actions (a click on a click, a pop on a badge, a tick on a
   label). A 3D reveal reads better with a musical accent in the score's key than with a noise.
+  Continuous room sounds with no action of their own on screen (a hum, air, a machine's whir) fill the
+  space the music needs: under narration and a score, one director asked to thin them out and keep the
+  actions. Listen to such a passage with the continuous sound muted before keeping it.
 - **Screen before anyone listens.** `sfx "<prompt>" --n 4 --duration 0.6 --yes` ranks the
   candidates: more than 50% of the energy under 150 Hz reads as a boom; more than 40% over 6 kHz as
   hiss or a harsh click; broadband noise reads as a whoosh; over 0.8 s is long for a transition that
@@ -303,6 +306,12 @@ Also adapted from motion-video-kit (`references/audio.md`, `scripts/sfx-candidat
 - **Set each level inside the effect's own frequency band against the music** (`mix.py`): about
   +3-4 dB in band, with the ear-sensitive 2-8 kHz lift capped near 4 dB. Keep repeated sounds at
   the same level, deliver a music-only version, and change one thing per round, named by timestamp.
+  That lift suits a short sound on an action; a held tone at it competes with the music for its whole
+  length. `mix.py build` lists each effect that comes over the music's momentary loudness, and how
+  long: a mix whose director heard the effects as "conflicting with the background music" had them
+  over it on every line, the one approved after 1.5 to 7 LU under. `"effects_gain_db"` in mix.json
+  moves every effect, their balance kept; `"cluster": false` keeps a second sound of the same action
+  (another band) from the 4.4 dB cut for effects within 150 ms.
 - `--duration` makes an effect predictable, and cheaper when it is under 5 s (40 credits per second
   instead of 200 per effect).
 - Licensed library sounds often beat generated ones; screen them the same way.
