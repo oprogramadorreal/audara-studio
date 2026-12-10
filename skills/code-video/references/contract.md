@@ -248,6 +248,18 @@ The rule, applied to three.js:
   target's physical px.
 - three.js's own lines are one physical pixel wide whatever `linewidth` says, so they halve at 4K
   (measured); `LineBatch` draws lines with a width.
+- Faces in one plane z-fight: a sign mounted flush on its posts flickered where the posts' front faces lay in
+  its plane. Set a part that sits behind another a few centimetres back (more as the camera gets farther);
+  draw order doesn't settle it.
+- A flat card (a 2D character or prop drawn on a plane) stood in a 3D set cuts through whatever crosses its
+  depth at a slant: a railing in front of a character went through the mug in its paws, its muzzle and an eye.
+  Its depth offset trades feet clipped by the floor (it needs more) against such crossings (it needs less):
+  pick it per shot, changing over time if it must, or stand the card clear of slanted pieces in front of it.
+- Light worked out along each line of sight (a beam or cone marched as a see-through volume) stops at what is
+  opaque: a beam stopped only by the ground showed through a sign standing in front of it ("it's going through
+  the sign from behind it", the director said). End each march at the nearest opaque surface on its pixel (a
+  depth texture of the scene, or the beam drawn at the depth its light lies at, so the depth test hides what
+  is behind), with a soft rim where light passes an edge.
 - A physics engine that has to run forward is stateful (above); one that can run ahead in `init()` into a
   table keeps adaptive blur, and particles need no state at all ("Noise and emitters").
 - `docs/ENGINE.md` lists what the example's three.js scene ran into: aliased edges without a multisampled
