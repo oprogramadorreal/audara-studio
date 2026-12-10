@@ -128,8 +128,8 @@ session that built the video passed it after looking at one frame and an eight-f
   quoted from the treatment's Decisions, not summarized), facts about the work (paths, size, fps, duration, scene ids and windows,
   cut times, the timing data) and the commands to render what it wants. In a verification round, the
   earlier reports too, and the stretches `verify --since` measured as changed since the render they
-  reviewed: keep a copy of `out/<video>/verify.json` in the round's folder
-  (`out/<video>/critique/r<N>/verify.json`) when you start a round, and run
+  reviewed: keep a copy of `out/<video>/verify.json` and `verify.json.cells` in the round's folder
+  (`out/<video>/critique/r<N>/`) when you start a round, and run
   `verify --video <video> --since out/<video>/critique/r<N>/verify.json` before the next one. With another
   backend, give it that backend's commands for stills and clips; `qc.py` works on any MP4.
 - **It never gets** your reasoning, your account of what you changed, what you believe is fixed, or your
@@ -376,7 +376,8 @@ message names the scene and the time. It writes `out/<video>/verify.json` and ex
 fix that before anything else. Its last lines say what changed since the report it replaces (or the one
 `--since` names): the stretches whose frames differ and their scenes, from a hash of the pixels at every
 half second, cut and word start (and the earlier report's times), so "nothing else moved" is measured at
-those frames, though a change shorter than half a second between them can go unseen; a change of length
+those frames, though a change shorter than half a second between them can go unseen (a frame whose hash
+changed with its cells within a GPU's rounding step is listed apart with its time: look at any outside the change); a change of length
 (the time only one run has isn't compared); and the timeline entries added, removed or moved. A stretch you didn't mean to change is a regression until you have
 looked at it.
 

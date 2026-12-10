@@ -4,7 +4,7 @@
 # ///
 """dub.py, offline: uv run evals/tests/test_dub.py.
 
-A small audara project (music, two effects on a word 0.1 s apart and one at a time its record rounds, a
+A small audara project (music, two effects on a word 0.1 s apart and one at a time its record rounds, all 3 dB down, a
 three-paragraph English narration made by eleven.py against evals/mocks/elevenlabs.py, served in-process, and its
 mix), dubbed. What it holds dub.py to: the free steps spend nothing, and the text to translate needs no mix;
 nothing is paid for without an approved job, past its cap or past a language's share; the
@@ -15,8 +15,8 @@ character than reserved stops the job at the cap; a higher cap lifts a stop on a
 possible charge; paid audio is never bought twice; sentences land on their original sentences and an anchored word
 on its original word; a sentence too long for its place, or one running past the video's end, stays open and its
 track is not "ready"; narration the video doesn't play (before 0 s, outside its block, or after a shorter
-render's end) is neither dubbed nor subtitled; a track made before its inputs changed fails verify; the dub's music and effects (grouped ones
-included) are the video's mix's, and the video's own mix.wav is untouched; mix.py refuses a mix with another
+render's end) is neither dubbed nor subtitled; a track made before its inputs changed fails verify; the dub's music and effects (grouped ones,
+a plan-wide effects_gain_db, and one whose gain ends up below what a plan may set, included) are the video's mix's, and the video's own mix.wav is untouched; mix.py refuses a mix with another
 voice and nowhere else to go. Needs ffmpeg and uv; no network, no paid call. Two or three minutes."""
 import importlib.util
 import json
@@ -49,6 +49,37 @@ def load(name: str, path: Path):
 
 
 dub = load("audara_dub", SK / "dub.py")
+
+
+class EffectsAsMixedTest(unittest.TestCase):
+    """The video's effects as a dub's plan repeats them, from records of each mix.py since the effects' gain was
+    recorded: a hand setting from the plan exactly, a solved gain unrounded, and a record without set_db read back
+    from its final gain less its cut and the plan's effects_gain_db (which the dub's plan applies again)."""
+
+    def test_records_of_each_version(self):
+        same = lambda f: f
+        raw = {"effects_gain_db": -3, "effects": [{"file": "a.wav", "at": 1, "gain_db": -3.00501},
+                                                  {"file": "b.wav", "at": 2}, {"file": "c.wav", "at": 3}]}
+        # (a record whose set_db is rounded to 4 decimals, and a solved one whose final gain holds the trim, -9 dB)
+        old = [{"time": 1, "gain_db": -6.01, "set_db": -3.005},
+               {"time": 2, "gain_db": -9.0, "bound": "target"},
+               {"time": 3, "gain_db": -13.437, "bound": "target, x0.6 (within 150 ms of another effect)"}]
+        got = [e["gain_db"] for e in dub.effects_as_mixed(raw, old, same)]
+        self.assertEqual(got[0], -3.00501)
+        self.assertEqual(got[1], -6.0)
+        self.assertAlmostEqual(got[2], -13.437 + 3 - 20 * np.log10(0.6), places=3)
+        # (prerelease solved gains of -3.00501 and -3.00499 dB, each kept as set_db -3.005, final -6.01 and -6.00 with
+        # the trim: one of them -3.005 can't give again; each is checked as mix.py makes it, gains multiplied, and
+        # read back from the final gain where it doesn't)
+        def mixed(db: float) -> float:  # (as mix.py: the setting, times the trim, in dB, to 2 decimals)
+            return round(20 * np.log10(10 ** (db / 20) * 10 ** (raw["effects_gain_db"] / 20)), 2)
+        for final in (-6.01, -6.0):
+            pre = dub.effects_as_mixed({**raw, "effects": raw["effects"][1:2]},
+                                       [{"time": 2, "gain_db": final, "set_db": -3.005, "bound": "peak cap"}], same)
+            self.assertEqual(mixed(pre[0]["gain_db"]), final, (final, pre[0]["gain_db"]))
+        new = [{"time": 1, "gain_db": -6.01, "set_db": -3.00501}, {"time": 2, "gain_db": -9.0, "set_db": -6.0000123}]
+        self.assertEqual([e["gain_db"] for e in dub.effects_as_mixed({**raw, "effects": raw["effects"][:2]}, new, same)],
+                         [-3.00501, -6.0000123])
 
 
 def take_audio(d: Path, secs: float, sr: int = 48000) -> None:
@@ -124,8 +155,14 @@ class DubTest(unittest.TestCase):
             "music": {"file": "audio/music.wav", "under_voice": 14, "fade_out": 2},
             "effects": [{"file": "audio/click.wav", "word": "clouds"},
                         {"file": "audio/click.wav", "word": "clouds", "offset": 0.1},
+                        # (set by hand near the floor a plan may set, then cut as close to another and by
+                        # effects_gain_db: it ends up past that floor, and the dub still repeats it)
+                        {"file": "audio/click.wav", "word": "clouds", "offset": 0.05, "gain_db": -79},
+                        # (a level set by hand past the record's two decimals: the dub repeats it, not its rounding)
+                        {"file": "audio/click.wav", "at": 5.0, "gain_db": -3.00501},
                         # (a time its record rounds: a copy of the rounded time lands two samples away)
-                        {"file": "audio/click.wav", "at": 2 + 1 / 60}]}), encoding="utf-8")
+                        {"file": "audio/click.wav", "at": 2 + 1 / 60}],
+            "effects_gain_db": -3}), encoding="utf-8")  # (applied once: the dub's plan has the gains it ended up with)
         cls.uv(SK / "mix.py", "build", "--video", "demo")
         cls.orig_mix = dub.sha256(v / "audio" / "mix.wav")
         for code, paras in (("es", ES), ("de", DE), ("fr", FR), ("it", IT), ("pt", PT)):

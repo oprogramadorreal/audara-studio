@@ -2025,7 +2025,14 @@ def assemble(out: Out, w: Where, script: Path, blocks: list[Block], paths: list[
         written_sha = new_sha
     # narration.wav last: a run cut short before it leaves the earlier narration.wav, which standin.json still names,
     # so the next run knows both files as its own (guard) instead of refusing them
-    changed = write_bytes(wav_path, data)
+    try:
+        changed = write_bytes(wav_path, data)
+    except PermissionError as e:  # Windows: a file the preview plays can't be replaced while it is served
+        if e.filename2 is None:  # (the new file itself couldn't be written: not a file held open)
+            raise
+        raise Fail(ERROR, f"cannot replace {rel(wav_path)} ({e.strerror or e}): it is open somewhere (a project's "
+                          f"running preview, a player or an editor?) or read-only. Close it and run again (nothing was "
+                          f"spent); for the preview, `bun scripts/render.ts preview --stop`, then start it again")
     m_out = loudness(path=wav_path)
 
     nwords = sum(len(l["words"]) for l in lines)

@@ -2609,3 +2609,64 @@ temporal filter for the denoiser's flicker (its flicker at final samples on fur 
 blender.md's list of when Blender earns its place is unchanged. **Not run:** the taste gate (no skill's text
 leans another way: the facts went where sessions already look) and the task evals; a draft and its final on
 macOS or Linux.
+
+## Effects under the music, a GPU's rounding, and a word rechecked in its place (0.23.0, 2026-12-10)
+
+A narrated, scored explainer in the Nutlight style needed a dozen fixes in its own session, and its agent wrote
+them up for the plugin. Each was taken only where it serves other projects.
+
+**The effects against the music.** Its director heard the effects as "too loud and conflicting with the
+background music". Measured as momentary loudness against `music-only.wav`, the effects' loudest tenth was 1 to
+11 LU over the music on most lines; the mix they approved moved the effects 8.5 dB down with their balance kept
+(held tones and hums further, the few the director had called good left as they were) and sits 1.5 to 7 LU under
+it on every line. `mix.py build` now lists each effect
+that comes over the music and for how long (a held tone stays over, a hit passes), and per line the effects as a
+whole (`effects_over_music` in the report, the record and `build --json`; the music's rests left out, and an
+effect at one of the plan's `hits` from the hit to a second after it); a listed line names what plays in its loudest 100 ms; an effect whose
+loudest moment comes well after its onset, solved or set by hand, is noted with its lift there (the motivating
+hop's landing read 0 dB); `"effects_gain_db"` moves every effect with their balance kept, and `"cluster": false`
+keeps an effect from the 4.4 dB cut for one within 150 ms of another. A dub repeats each effect's gain as set
+(`set_db` in the record) with the same cut and plan-wide gain, since a gain that ends up past what a plan may set
+(-79 dB, cut) can't be written back. Where it lives: `mix.py`'s plan help, `docs/design.md` ("What mix.py lists
+to listen to"), `references/elevenlabs.md` and `score.md`, and a Checks line in Nutlight's `music.md`. That
+director's second note, to thin out continuous room sounds and keep the actions (the effects' layer came down
+1.6 to 3.5 dB), went to `elevenlabs.md` as their case and a listening step, not a rule.
+
+**Effects screening and the transcript.** Screening had rejected 70 of 106 candidates, every robot stomp as boomy
+(93 to 98% of its energy under 150 Hz) and a projector's whir as hissy: a word the prompt asks for (a stomp,
+rain, steam) no longer counts against a candidate, unless the prompt says no to any such word, through "and", "or"
+and commas ("without rumble and hiss", "light rain without hiss", "cymbal without noise"). `stt` prints its comparison before the transcript (a console that keeps the start
+of a long output kept only the transcript), and `--recheck` transcribes a clip 1.5 s either side of each
+difference on its own: a whole file's transcript had dropped a soft first word after music and read a word said
+earlier in place of the one said, and clips read both as written. A difference is found between its neighbours
+in the clip, at the whole file's times for them (a phrase said twice was credited by its other place), a clip that hears neither reading decides
+nothing, clips keep the file's channels, close ones join up to 8 s, and none is bought that would be the whole file
+or for a word that could lie anywhere in a long stretch (a first word dropped after a minute of music). On Windows a narration the preview plays can't be
+replaced; `tts` and `standin.py` now stop saying so and how to get out, the takes kept (0.8.2 recorded the held
+`mix.wav` with its cause open).
+
+**verify and a GPU's rounding.** 0.8.2 left out tolerating GPU rounding while that flake had a named cause. This
+one had none: on a laptop GPU through ANGLE/D3D11, a full verify of a long video failed about 7 runs in 10 by
+1/255 on 20 to 180 pixels, with the scenes' output, the bloom targets and every post parameter bit-identical, and
+the same rounding put untouched frames in "changed since". A determinism probe off by a rounding step (at most
+2/255 on 0.05% of the frame) is now rendered again both ways, up to three times, and fails if it comes back; across
+runs, a frame whose hash changed by no more than that can, by each of 16×9 cells' channel sums and brightness
+moments in `verify.json.cells` beside the report, is listed apart from the stretches with its time, as evidence
+and not a cause; every such hash is counted, and when no other changed, that count leads the line (thumbnails of
+cell means were tried first: inverted stripes, every pixel 255 off, passed them; an inverted checkerboard still
+passes the moments). On
+a scratch project a 9-pixel change was listed apart and a 60×60 one as a stretch; a report copied without its
+cells counts every changed frame and says why. It lives in render.ts, the engine guide, `critique.md` (copy both files) and `docs/design.md`.
+
+**Smaller.** The kit's squirrel warned of a reach that misses while a pose was still blending into it (it warns
+once the reach is whole); `contract.md` has three three.js lines (coplanar faces, a flat card's depth offset per
+shot, marched light that stops at what is opaque); an effect placed wholly outside the mix no longer stops the
+summary.
+
+**Left out:** a fix to the headphones of that project's own character (the plugin's kit has none); a lower default
+lift for effects (a change of taste for the gate, and it would re-level every mix built so far); a `"bed"` key
+for continuous sounds; a cluster cut that compares bands (an opt-out instead); solving a late-peaking effect on a
+second window. ElevenLabs lowered batch speech-to-text to $0.20 an hour (2026-11-17); `STT_USD_PER_HOUR` still
+says $0.22. No SKILL.md changed. **Not run:** the taste gate (no text leans a new way: the levels and the lists
+are measured, and the one Nutlight line is a check), the task evals, verify on another GPU or on macOS or Linux,
+and a paid `--recheck`.

@@ -59,7 +59,19 @@ part of the design serves that loop:
 - **The f(t) rule** makes any moment linkable and re-renderable, and a change measurable: the same frame
   always has the same pixels, so `verify` hashes them and names the stretches a change touched, and any
   change of length ("a note changes only what it names" is checked, not hoped for, though a change shorter
-  than half a second between samples can go unseen).
+  than half a second between samples can go unseen). One GPU (a laptop's, through ANGLE/D3D11) broke the
+  rule's letter: from some moment of a long run on, its last 8-bit pass rounded a few pixels a level the other
+  way, with every input bit-identical, failing about 7 verifies in 10. So a determinism probe off by a
+  rounding step (at most 2/255 on at most 0.05% of the frame) is rendered again, both ways, and fails only
+  if the difference comes back, as a frame that depends on how it was reached does; and a frame whose hash
+  changed since the last report by no more than that can, as told by each of 16 x 9 cells' exact channel
+  sums and two moments of its brightness (kept beside the report; the moments see pixels moved inside a
+  cell, which a cell's mean or sums don't: inverted stripes kept them all), is listed apart from the
+  stretches with its time, every changed hash counted: evidence, not the cause, since some real changes
+  pass too (a thin line moved a pixel, a checkerboard inverted), and the session looks at any outside its
+  change. Turned down: tolerating such differences
+  outright (it weakens the check behind f(t)), rendering a changed frame again to match the earlier hash
+  (once the GPU rounds the new way, it repeats it), and keeping the frames themselves (megabytes each).
 - **The preview** shows a change seconds after it's made.
 - **The briefs** keep the crew consistent.
 - **The critic** catches what the director shouldn't have to.
@@ -1086,7 +1098,15 @@ verdict and never a failure. `soundtrack/references/score.md` and `mix.py` have 
 - **Voice over the bed, per narration line:** a line is listed when the bed sits under 10 LU below the voice
   on median (Torcoli et al., AES 2019, recommend at least 10 LU between commentary and music; a plan's own
   `under_voice` moves the bar), when its worst 100 ms above 300 Hz comes within 3 LU (an effect over a
-  word), or when it sits 4 LU or more under the video's median line while under the plan's `under_voice`.
+  word), or when it sits 4 LU or more under the video's median line while under the plan's `under_voice`. A
+  listed line names what plays in its worst window (the music, each effect), loudest first, against the line's
+  voice as the window's own figure is, so the fix goes to the layer that masks the word.
+- **Effects against the music:** each effect as mixed against `music-only.wav` at the same moments, momentary
+  loudness (K-weighted, 400 ms windows): listed when it comes over the music, with how long it stays over
+  (a held tone stays, a hit passes), except over a rest in the music and an effect at one of the plan's `hits`
+  from the hit to a second after it (a riser's lead-in and a long sound's tail count); and per line, the effects as a whole in
+  the windows centred in the line where they come within 20 LU of the music, listed when their loudest tenth
+  is over it, with the share of the line that is.
 - **Music joins:** the bed's energy around the music's start and end, each join the plan declares inside the
   music file (`music.joins`) and each stop under the voice. Only the arrangement knows where a spliced
   score's joins are, so the agent declares them; `"intended"` marks one as meant.
@@ -1102,9 +1122,30 @@ and a harsh cut above 4 kHz: it hears energy, not timing or timbre. The checks c
 isn't rebuilt for it; a build says when the record's lists are older, and `--force` measures them again to the same
 bytes.
 
+The effects list came from a narrated, scored explainer whose director heard the effects as "too loud and
+conflicting with the background music". Each effect's level is solved in its own band (about +3.5 dB there, a
+range a client approved for short sounds on actions); held tones and long sounds at that lift compete with the
+music for their whole length. In the first mix the effects' loudest tenth was 1 to 11 LU over the music on most
+lines. The approved one moved every effect 8.5 dB down with their balance kept (held tones and hums further, and
+the few the director had called good left as they were), and its effects' loudest moments sit 1.5 to 7 LU under
+the music on every line: "over the music" lies between the two.
+The solver's default stays: that project had set every level itself, and a lower default would re-level every
+mix built so far, a change of taste for the gate in `evals/README.md`. What changed is what the build shows and
+the levers: `effects_gain_db` moves every effect against the music with their balance kept (the fix that
+director approved), and `"cluster": false` leaves an effect whole that the 150 ms stacking cut would soften
+(another band, a level set by ear). The cut stays on by default: taking it off for levels set by hand would make
+mixes built before louder. An effect whose loudest moment comes well after its onset (a hop's landing) is noted
+with its lift there, against the music at that moment, when that is 3 dB more than the lift reported for its first
+0.4 s (the loudest moment of music and effect there against the music's, which can be another moment): a level
+set by hand is then less weak than its lift reads, one solved may stand out. It is not solved on a second window:
+where the sound meets the picture is the director's call (`"align": "peak"`).
+
 Left out: finding joins by analysis (the music's own section changes would read as joins), separating a
 finished file's voice from its music, any judgement of how it sounds, and re-tuning the window rule on one
-approved mix with no record of what its director would have flagged.
+approved mix with no record of what its director would have flagged. A plan key marking an effect as a
+continuous room sound (`"bed": true`) was turned down: that director's second note, to thin out the continuous
+room sounds and keep the actions, is a choice made by listening, which `references/elevenlabs.md` asks for
+(audition such a passage with them muted), not a level the mixer can set.
 
 ### Adding more tools later
 

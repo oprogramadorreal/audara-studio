@@ -81,7 +81,11 @@ Toolbox · Typography · Output scale (4K) · Another format · Motion blur and 
   word, cut and half second; reports scene, browser and WebGL errors; checks the soundtrack against the
   timeline, the timing data in `data/` against the soundtrack (a song's window has to be the file that
   plays), and the gaps between scenes; checks determinism (the same frame reached by different seeks
-  must give identical pixels); and checks that motion blur never carries a scene across a hard cut.
+  must give identical pixels; a difference of a rounding step, at most 2/255 on at most 0.05% of the
+  frame, is rendered again, both ways back to back, and fails only if it comes back: one that doesn't is
+  the GPU rounding a few pixels of the last pass the other way from some moment of a long run on, with
+  the same inputs, and is a warning, `once` in the report); and checks that motion blur never carries a
+  scene across a hard cut.
   One-line verdict, details in `out/<video>/verify.json` (with `--only`, `verify-only-<ids>.json`: a check of a
   few entries never replaces the whole video's report), exit code 1 on failure. Warnings don't fail it,
   among them one for every video but `example` while `src/look.ts` still has the template's test-card
@@ -89,10 +93,15 @@ Toolbox · Typography · Output scale (4K) · Another format · Motion blur and 
   replaces: the stretches whose frames differ (it hashes the pixels at every half second, cut and word
   start, and again at the times the earlier report sampled, such as a moved word's old start; a frame is a
   function of `t`, so an equal hash is an unchanged frame), with their scenes, a change of length (the
-  time only one run has isn't compared), and the timeline entries added, removed or moved. After a change, those should be the stretches you meant to change; any
-  other is a side effect (a shared helper, the look, a moved cut). With no report yet (`out/` isn't
-  committed), run verify before you change anything. `--since <report>` compares with an earlier
-  `verify.json` kept elsewhere instead.
+  time only one run has isn't compared), and the timeline entries added, removed or moved. A frame whose
+  hash changed with its cells' sums and moments (in `verify.json.cells` beside the report) within a
+  rounding step's tolerances is counted, and listed apart from the stretches with its time: a GPU's
+  rounding can change a few pixels of frames nothing touched, and some changes keep those measurements
+  too (a thin line moved a pixel, a checkerboard inverted), so look at any outside your change. After a change, the stretches should be the
+  ones you meant to change; any other is a side effect (a shared helper, the look, a moved cut). With no
+  report yet (`out/` isn't committed), run verify before you change anything. `--since <report>`
+  compares with an earlier `verify.json` kept elsewhere instead, with its `.cells` file beside it
+  (without it, every changed frame counts).
 - **Speed**: `bun scripts/render.ts perf --video <video> --from 20 --to 25 --only hook` prints what a
   frame costs the preview on the scenes' preview path (render until the GPU is done), split into the
   engine's own share (post-processing, paid by every frame) and the scenes', and what an export pays per

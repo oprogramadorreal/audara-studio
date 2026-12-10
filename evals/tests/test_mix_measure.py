@@ -419,6 +419,10 @@ class MixMeasureTest(unittest.TestCase):
         self.assertGreaterEqual(listed[4]["median_lu"], mix.VOB_MEDIAN_LU)  # ...not averaged into the line
         self.assertAlmostEqual(listed[4]["worst_at"], 14.6, delta=0.15)
         self.assertTrue(listed[4].get("worst_word"))
+        self.assertRegex(listed[4]["worst_from"][0]["what"], r"^fx0 \S*crash\.wav$")  # what covers it, loudest first
+        self.assertGreater(listed[4]["worst_from"][0]["lu"], -mix.VOB_WORST_LU)
+        self.assertEqual(listed[2]["worst_from"][0]["what"], "music", listed[2])  # (listed on median: what plays
+        # in its loudest 100 ms all the same)
         self.assertTrue(listed[2]["text"].startswith("line 2"))
 
         pts = {round(p["t"], 1): p for p in rep["music_joins"]["points"]}
@@ -502,6 +506,178 @@ class MixMeasureTest(unittest.TestCase):
                 self.assertEqual([p["t"] for p in joins["points"]], [9.9])  # (the music plays to the end of the mix)
                 self.assertIn("none under the bars", printed)
                 self.assertIn("nothing listed", printed)
+                fxm = rep["effects_over_music"]  # the effect the solver levels stays under the music
+                self.assertEqual((fxm["listed"], fxm["lines_listed"]), (0, 0), json.dumps(fxm, indent=1))
+                self.assertIn("none over it", printed)
+
+    def test_effects_against_the_music(self):
+        # A pad with a rest from 17.0 to 19.2 s. A crash the solver levels (4.5 s); a held two-tone hum set by hand
+        # far over the music (8.0 s), the same at one of the plan's hits (12.0 s: its first second is the hit's,
+        # the next counts); a crash set loud in the rest (17.8 s) and one at a hit (6.6 s); a hop whose landing
+        # comes 0.6 s after a faint scuff, solved (2.0 s) and set by hand (20.4 s); and two pairs 0.1 s apart, the
+        # second of one pair softened as it stacks (16.0, 16.1 s), of the other left whole ("cluster": false).
+        n = int(23.5 * SR)
+        m = pad(n, (110, 220, 261.6, 329.6, 440), self.rng) * envelope(n, [(17.0, 19.2, None)])
+        t = np.arange(int(2.0 * SR)) / SR
+        hum = (0.35 * np.sin(2 * np.pi * 300 * t) + 0.35 * np.sin(2 * np.pi * 600 * t)) * np.minimum(1, np.minimum(
+            t, t[-1] - t) / 0.02)
+        hop = np.zeros(int(1.0 * SR))
+        for at, amp, ln in ((0.0, 0.06, 0.04), (0.6, 0.6, 0.25)):  # the scuff, then the landing
+            k = np.arange(int(ln * SR)) / SR
+            hop[int(at * SR):int(at * SR) + len(k)] += amp * np.sin(2 * np.pi * 90 * k) * np.exp(-k / (ln / 3))
+        fx = [{"file": "in/crash.wav", "at": 4.5},
+              {"file": "in/hum.wav", "at": 8.0, "gain_db": 0},
+              {"file": "in/hum.wav", "at": 12.0, "gain_db": 0},
+              {"file": "in/crash.wav", "at": 17.8, "gain_db": 0},
+              {"file": "in/hop.wav", "at": 2.0},
+              {"file": "in/crash.wav", "at": 16.0}, {"file": "in/crash.wav", "at": 16.1},
+              {"file": "in/crash.wav", "at": 22.5}, {"file": "in/crash.wav", "at": 22.6, "cluster": False},
+              {"file": "in/crash.wav", "at": 6.6, "gain_db": 0}, {"file": "in/hop.wav", "at": 20.4, "gain_db": 0},
+              {"file": "in/crash.wav", "at": 30.0}]  # (past the plan's duration: nothing of it sounds)
+        d = self.project("fx-music", m, {}, effects=fx)
+        write(d / "in" / "hum.wav", hum)
+        write(d / "in" / "hop.wav", hop)
+        plan = json.loads((d / "mix.json").read_text(encoding="utf-8"))
+        plan["duration"] = 24.0
+        (d / "mix.json").write_text(json.dumps({**plan, "hits": [12.0, 6.6]}), encoding="utf-8")
+        rep, printed = self.build(d)
+        self.assertRegex(printed, r"fx11 \S*crash\.wav: outside the mix")
+        self.assertIn("effects[11] lies past the end of the mix: none of it sounds", printed)
+        self.assertNotIn("effects[11] is still sounding", printed)
+        fxm = rep["effects_over_music"]
+        e = fxm["effects"]
+        self.assertTrue(e[1]["listed"], e[1])  # the held hum, over the music for most of its 2 s
+        self.assertGreater(e[1]["over_music_lu"], 3)
+        self.assertGreaterEqual(e[1]["over_s"], 1.5)
+        self.assertAlmostEqual(e[1]["at"], 9.0, delta=1.1)
+        self.assertTrue(e[2]["listed"], e[2])  # the same at a hit, past its first second
+        self.assertEqual(e[2]["at_hit"], 12.0)
+        self.assertGreaterEqual(e[2]["at"], 13.0 - 0.01)
+        self.assertRegex(printed, r"fx2 \S*hum\.wav \(at 12\.00 s\).*outside its hit at 12\.00 s and the 1 s after it")
+        self.assertFalse(e[9]["listed"], e[9])  # a short crash at a hit: all of it the hit's
+        self.assertEqual(e[9]["at_hit"], 6.6)
+        self.assertFalse(e[3]["listed"])  # alone in the music's rest
+        self.assertTrue(e[3]["over_rest"], e[3])
+        self.assertNotIn("over_music_lu", e[3])
+        self.assertFalse(e[0]["listed"], e[0])  # a short hit at the solver's default stays under the music
+        self.assertLess(e[0]["over_music_lu"], 0)
+        self.assertEqual(fxm["listed"], sum(x["listed"] for x in e))
+        lines = {x["i"]: x for x in fxm["lines"]}
+        self.assertTrue(lines[2]["listed"], lines[2])  # the hum's line
+        for i in (1, 3):  # (the crash at a hit and the hit's hum, in their first second, are left out per line)
+            self.assertFalse(lines.get(i, {}).get("listed", False), lines.get(i))
+        self.assertTrue(lines[4]["listed"], lines[4])  # the hit's hum past its first second, in part of line 4
+        self.assertLess(lines[4]["near_share"], 0.5)
+        self.assertRegex(printed, r"line 4 .*in the \d+% of the line where they come near it")
+        self.assertIn("effects against the music", printed)
+        self.assertRegex(printed, r"fx1 \S*hum\.wav \(at 8\.00 s\): \d+\.\d LU over the music, over it for")
+
+        # what plays in a line's loudest 100 ms above 300 Hz: on line 2, the hum
+        vlines = {x["i"]: x for x in rep["voice_over_bed"]["lines"]}
+        self.assertRegex(vlines[2]["worst_from"][0]["what"], r"^fx1 \S*hum\.wav$", vlines[2])
+        self.assertIn("playing in its loudest 100 ms", printed)
+
+        rec = json.loads((d / "audio" / "mix.wav.request.json").read_text(encoding="utf-8"))
+        rows = rec["resolved"]["effects"]
+        self.assertIn("x0.6", rows[6]["bound"])  # stacked on the one 0.1 s before
+        self.assertNotIn("x0.6", rows[8]["bound"])  # "cluster": false
+        self.assertIn("late_peak", rows[4], rows[4])  # the hop's landing, past the 0.4 s its level is solved over
+        self.assertAlmostEqual(rows[4]["late_peak"]["after_onset_s"], 0.6, delta=0.05)
+        self.assertTrue(any("its loudest moment comes 0.6" in x for x in rec["notes"]), rec["notes"])
+        self.assertNotIn("late_peak", rows[0])
+        self.assertIn("late_peak", rows[10], rows[10])  # the hop set by hand: its lift reads its first 0.4 s
+        self.assertTrue(any("not as weak as that lift reads" in x for x in rec["notes"]), rec["notes"])
+        fresh = self.build_json(d, "--force")  # (build --json carries the report, fresh and up to date)
+        self.assertEqual(fresh["effects_over_music"]["listed"], fxm["listed"])
+        self.assertEqual(self.cached_json(d)["effects_over_music"]["listed"], fxm["listed"])
+        self.assertEqual(rec["stem_checks"], mix.STEM_CHECKS)
+
+        # effects_gain_db: every effect 30 dB down, solved or set by hand, the stacking cut kept; the hum then under
+        (d / "mix.json").write_text(json.dumps({**plan, "hits": [12.0], "effects_gain_db": -30}), encoding="utf-8")
+        rep2, printed2 = self.build(d)
+        rows2 = json.loads((d / "audio" / "mix.wav.request.json").read_text(encoding="utf-8"))["resolved"]["effects"]
+        for a, b in zip(rows, rows2):
+            self.assertAlmostEqual(b["gain_db"], a["gain_db"] - 30, delta=0.02)
+            self.assertIn("effects_gain_db -30", b["bound"])
+        self.assertFalse(rep2["effects_over_music"]["effects"][1]["listed"])
+        self.assertIn("effects_gain_db", printed2)
+
+    def test_a_hit_leaves_out_only_its_own_moment(self):
+        # A 3 s riser set loud, its loudest moment put on a hit at 4.0 s: its lead-in over the music, from 1 s,
+        # counts, for the effect and for line 0 (0.8-3.0 s); a crash set loud on a hit at 9.9 s, between lines, is
+        # all the hit's and isn't listed.
+        n = int(23.5 * SR)
+        m = pad(n, (110, 220, 261.6, 329.6, 440), self.rng)
+        t = np.arange(int(3.0 * SR)) / SR
+        riser = self.rng.standard_normal(len(t)) * (t / t[-1]) ** 2 * 0.5
+        d = self.project("hit-lead-in", m, {}, effects=[{"file": "in/riser.wav", "at": 4.0, "align": "peak", "gain_db": 0},
+                                                         {"file": "in/crash.wav", "at": 9.9, "gain_db": 0}])
+        write(d / "in" / "riser.wav", riser)
+        plan = json.loads((d / "mix.json").read_text(encoding="utf-8"))
+        (d / "mix.json").write_text(json.dumps({**plan, "hits": [4.0, 9.9]}), encoding="utf-8")
+        rep, printed = self.build(d)
+        e = rep["effects_over_music"]["effects"]
+        self.assertTrue(e[0]["listed"], e[0])
+        self.assertLess(e[0]["at"], 4.0)
+        self.assertRegex(printed, r"fx0 \S*riser\.wav .*outside its hit at 4\.00 s")
+        self.assertFalse(e[1]["listed"], e[1])
+        lines = {x["i"]: x for x in rep["effects_over_music"]["lines"]}
+        self.assertTrue(lines[0]["listed"], lines[0])
+
+    def test_the_nearest_hit_counts_whatever_the_order(self):
+        # A cue at 10.20 s with a second burst 0.84 s later, at the plan's hit at 10.2 and near one at 10.0: both
+        # bursts are the 10.2 hit's whichever hit is listed first (the first within reach had left the second burst
+        # out of it), for the effect and for line 3 (10.40-12.54 s); with no other effect, the summary says nothing
+        # was measured outside the hits.
+        m = pad(int(23.5 * SR), (110, 220, 261.6, 329.6, 440), self.rng)
+        burst = np.zeros(int(1.0 * SR))
+        for a0 in (0.0, 0.84):
+            burst[int(a0 * SR):int((a0 + 0.12) * SR)] = self.rng.standard_normal(int(0.12 * SR)) * 0.5
+        for k, hits in enumerate(([10.0, 10.2], [10.2, 10.0])):
+            with self.subTest(hits=hits):
+                d = self.project(f"hit-order-{k}", m, {}, effects=[{"file": "in/burst.wav", "at": 10.2, "gain_db": 0}])
+                write(d / "in" / "burst.wav", burst)
+                plan = json.loads((d / "mix.json").read_text(encoding="utf-8"))
+                (d / "mix.json").write_text(json.dumps({**plan, "hits": hits}), encoding="utf-8")
+                rep, printed = self.build(d)
+                e = rep["effects_over_music"]["effects"]
+                self.assertEqual(e[0].get("at_hit"), 10.2, e[0])
+                self.assertFalse(e[0]["listed"], e[0])
+                self.assertNotIn(3, [x["i"] for x in rep["effects_over_music"]["lines"] if x["listed"]])
+                self.assertIn("none measured outside the plan's hits (each to a second after it)", printed)
+        # Frames 240 and 242 at 24 fps as hits and the cue at 241, 2,000 samples from each: the earlier, from the
+        # cue's own sample (its time in the record, 10.0417 s, is nearer the later), so its second burst, past the
+        # earlier hit's second, is listed.
+        d = self.project("hit-frames", m, {}, effects=[{"file": "in/burst.wav", "at": 241 / 24, "gain_db": 0}])
+        write(d / "in" / "burst.wav", burst)
+        plan = json.loads((d / "mix.json").read_text(encoding="utf-8"))
+        (d / "mix.json").write_text(json.dumps({**plan, "hits": [242 / 24, 240 / 24]}), encoding="utf-8")
+        rep, _ = self.build(d)
+        e = rep["effects_over_music"]["effects"]
+        self.assertEqual(e[0].get("at_hit"), 10.0, e[0])
+        self.assertTrue(e[0]["listed"], e[0])
+
+    def test_an_effect_between_two_hits_takes_the_earlier(self):
+        # 10.3 s is 4,800 samples from both 10.2 and 10.4 (floats put 10.4 nearer); listed either way
+        at = lambda t: int(round(t * SR))
+        for hits in ([10.2, 10.4], [10.4, 10.2]):
+            self.assertEqual(mix.nearest_hit(at(10.3), hits), 10.2)
+        self.assertEqual(mix.nearest_hit(at(10.2), [10.0, 10.2]), 10.2)
+        self.assertEqual(mix.nearest_hit(at(10.2), [10.2, 10.0]), 10.2)
+        self.assertIsNone(mix.nearest_hit(at(10.6), [10.2, 10.0]))  # (past FXM_HIT_S of both)
+
+    def test_a_short_line_is_measured_on_its_own_windows(self):
+        # A line from 0.00 to 0.13 s and an effect that starts at 0.36 s: the line's windows, centred in it, end by
+        # 0.33 s, so the effect is in none of them (a window moved onto the first whole 400 ms had it in all).
+        fx = np.zeros((int(2.0 * SR), 2))
+        fx[int(0.36 * SR):int(1.0 * SR)] = self.rng.standard_normal((int(1.0 * SR) - int(0.36 * SR), 2)) * 0.3
+        music = pad(int(2.0 * SR), (110, 220, 330), self.rng)[:, None] * db(-6) * np.ones((1, 2))
+        kf, km = mix.KEnergy(fx, phone=False), mix.KEnergy(music, phone=False)
+        rows = mix.lines_over_music(kf, km, [{"i": 0, "start": 0.0, "end": 0.13, "text": "a"},
+                                             {"i": 1, "start": 0.5, "end": 0.9, "text": "b"}], km.integrated() - 20)
+        by = {x["i"]: x for x in rows}
+        self.assertNotIn(0, by, rows)
+        self.assertTrue(by[1]["listed"], rows)
 
     def test_a_voice_file_words_json_does_not_time_is_measured_by_region(self):
         # Voice A with data/words.json timed to it, then voice B with none, the music only under B's first three
@@ -597,13 +773,15 @@ class MixMeasureTest(unittest.TestCase):
         rec_path = d / "audio" / "mix.wav.request.json"
         mix_sha = mix.sha256(d / "audio" / "mix.wav")
         rec = json.loads(rec_path.read_text(encoding="utf-8"))
-        for k in ("voice_over_bed", "music_joins", "stem_checks"):
-            rec.pop(k)
+        for k in ("voice_over_bed", "effects_over_music", "music_joins", "stem_checks"):
+            rec.pop(k, None)
         rec_path.write_text(json.dumps(rec), encoding="utf-8")
         _, printed = self.build(d)
         self.assertIn("is up to date", printed)
         self.assertIn("predates the voice-over-bed and music-join checks", printed)
-        self.assertEqual(self.cached_json(d)["stem_checks"]["status"], "missing")  # (--json says it too)
+        old = self.cached_json(d)
+        self.assertEqual(old["stem_checks"]["status"], "missing")  # (--json says it too)
+        self.assertIsNone(old["effects_over_music"])  # (nothing measured: null, as the other checks)
         rep, printed = self.build(d, "--force")
         self.assertEqual(mix.sha256(d / "audio" / "mix.wav"), mix_sha)
         self.assertIn(rep["music_joins"]["inside_the_music"], printed)
@@ -621,6 +799,12 @@ class MixMeasureTest(unittest.TestCase):
         sc = self.cached_json(d)["stem_checks"]
         self.assertEqual((sc["status"], sc["version"], sc["current"]), ("older", mix.STEM_CHECKS - 1, mix.STEM_CHECKS))
         self.assertIn("--force measures them again", sc["note"])
+
+    def build_json(self, d: Path, *extra: str) -> dict:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(mix.main(["build", "--plan", str(d / "mix.json"), "--out", str(d), "--json", *extra]), 0)
+        return json.loads(out.getvalue())
 
     def cached_json(self, d: Path) -> dict:
         """mix.py build --json on an up-to-date plan: what an agent reading JSON gets."""
