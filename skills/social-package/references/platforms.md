@@ -9,7 +9,7 @@ Shorts · Instagram · TikTok · X · Facebook · LinkedIn · Threads · Bluesky
 
 ## One file for all
 
-One 9:16 master plays everywhere: MP4, H.264 High, yuv420p, a closed GOP, the index at the front
+One 9:16 master plays everywhere: MP4, H.264 High, yuv420p, progressive, a closed GOP, no edit lists, the index at the front
 (faststart), AAC-LC stereo 48 kHz (Instagram's posting API lists 128 kbps; shorts' burn writes 192), square pixels, the picture held near
 20 Mb/s (X's web upload and Instagram's posting API take 25 Mbps at most), 30 or 60 fps (never over 60; Threads needs 23 or more),
 1080x1920. Its length is what differs most:
@@ -29,19 +29,34 @@ One 9:16 master plays everywhere: MP4, H.264 High, yuv420p, a closed GOP, the in
 default), or through its publishing API (`--route api`: a scheduler, or a script). A limit only the API
 documents is a note by hand and a FAIL through the API: TikTok's 360 to 4096 px a side, 23 to 60 fps, codecs and
 containers, 10:00, 4 GB and 2,200 characters (its 3:00, which some accounts pass, a warning); Instagram's 1920 px
-wide, 23 to 60 fps, 25 Mbps of video, codecs and containers, 4:2:0 colour, sound of 48 kHz at most in mono or
-stereo, 3 s to 15:00 and 300 MB; Facebook's 3 to 90 s, 24 to 60 fps and codecs; X's 0.5 s at least. X's web upload limits and X Help's
+wide, 23 to 60 fps, 25 Mbps of video, codecs and containers, no edit lists, the index at the front, progressive
+scan, 4:2:0 colour, sound of 48 kHz at most in mono or stereo, 3 s to 15:00 and 300 MB; Facebook's 3 to 90 s, 24
+to 60 fps and codecs; X's 0.5 s at least. X's web upload limits and X Help's
 lengths (2:20, 4 hours with Premium) are notes through its API, where the API's own (60 fps, 1:3 to 3:1, 20:00,
-6 hours for a Premium or verified account) hold. For the other places no separate API limits were read.
+6 hours for a Premium or verified account) hold. The formats X's API page gives (4:2:0, progressive scan, square
+pixels, AAC-LC, mono or stereo) fail on both routes, as X Help gives its web upload none of its own. For the
+other places no separate API limits were read.
 
-A frame rate is judged by the fastest the file holds, beside its average: the shortest time 3 frame intervals
-in a row all stay within, from its packets' times (no decoding), so one frame early, late or extra doesn't
-count. A variable-rate file can average 24 fps with half a second at 120, which X's 40 fps refuses; two
-seconds at 61 fps in a file that averages 60 are over 60. The times are read on the stream's own clock, and a
-file is over a limit only when that time is shorter than the limit's interval by more than half a tick of the
-clock, what rounding each time to it can cost: a steady 60 fps on a WebM's milliseconds (16 and 17 ms apart) is
-60. A place's lowest rate is held to the average. A slower file needs a constant-rate copy (`ffmpeg -i in.mp4
--vf fps=30 ...`, each frame repeated as long as it shows) or a render again at 30 fps (`render.ts video --fps
+ffmpeg writes an MP4 with edit lists unless told not to (for AAC's start-up delay, and for B-frames), and
+Instagram's publishing API takes none: `shorts.ts burn` writes none; for another file, `ffmpeg -i in.mp4 -af
+atrim=start_sample=1024,asetpts=PTS-STARTPTS -c:v libx264 -bf 0 -pix_fmt yuv420p -c:a aac -b:a 192k
+-use_editlist 0 -avoid_negative_ts disabled -movflags +faststart out.mp4` keeps its picture and sound in step and
+as long as they were (it leaves out the sound's first 1,024 samples, the room AAC's start-up delay takes; a copy
+with `-c copy -use_editlist 0` alone came out 0.07 s longer, by its B-frames' delay). In a file with none, `ffmpeg
+-i in.mp4 -c copy -use_editlist 0 -movflags +faststart out.mp4` moves an index at the end to the front (a plain
+`-c copy` writes edit lists again). An interlaced file (a field order ffprobe reads as tt, bb, tb or bt) gets `-vf
+bwdif=mode=send_frame` in the same encode; `shorts.ts burn` makes it progressive as it encodes.
+
+A frame rate is judged by the fastest the file holds, beside its average, from its packets' times on the
+stream's own clock (no decoding). It is over a limit when 3 frame intervals in a row are all shorter than the
+limit's by more than half a tick of the clock, what rounding each time to it can cost, or when two seconds' worth
+of intervals at the limit (the whole file, if shorter) take less time than one fewer at the limit, less a tick: so
+one frame early, late or extra doesn't count. A variable-rate file can average 24 fps with half a second at 120,
+which X's 40 fps refuses; two seconds at 61 fps in a file that averages 60 are over 60, and so is a steady 61 fps
+on a millisecond clock (16 and 17 ms apart, every 3 intervals in a row hold a 17 ms one, but 120 of them take
+1.967 s, under the 1.983 s 119 take at 60), while a steady 60 there (2.000 s) is 60. A place's lowest rate is
+held to the average. A slower file needs a constant-rate copy (the encode above with `-vf fps=30`,
+each frame repeated as long as it shows) or a render again at 30 fps (`render.ts video --fps
 30`); `shorts.ts burn --fps` only lowers a rate.
 
 The codecs each place lists: Instagram and Threads, H.264 or HEVC with AAC; TikTok's posting API, H.264, H.265,
@@ -207,7 +222,8 @@ Shorts from your own video (answer/15824265), A/B testing (answer/18997321). Ins
 Help: reels length, captions, covers, AI labels; Meta Business Help: Reels specs, safe zones, Business Suite
 dubbed tracks; Meta newsroom on AI labels (2 December 2026); Instagram's publishing API, its Reel
 specifications (developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/media,
-read 2026-12-11: MOV or MP4, HEVC or H.264, 4:2:0, 23 to 60 fps, 1920 columns at most, "Video bitrate: VBR,
+read 2026-12-11: "MOV or MP4 (MPEG-4 Part 14), no edit lists, moov atom at the front of the file", HEVC or
+H.264, "progressive scan", 4:2:0, 23 to 60 fps, 1920 columns at most, "Video bitrate: VBR,
 25Mbps maximum", AAC at 48 kHz at most, mono or stereo, 3 s to 15 minutes, 300 MB). TikTok Support: upload
 limits, captions, covers, AI-generated content (effective 24 September 2025), Creator Rewards; TikTok for
 Developers: content posting API (caption 2,200, cover timestamp, containers and codecs, 360 to 4096 px a side,
@@ -215,7 +231,8 @@ Developers: content posting API (caption 2,200, cover timestamp, containers and 
 initialize Upload Video endpoint is 10 minutes": developers.tiktok.com/docs/en/content-posting-api-media-transfer-guide,
 read 2026-12-11). X's API: media best practices (docs.x.com/x-api/media/quickstart/best-practices, read
 2026-12-11: a Post's video 0.5 seconds to 20 minutes and 512 MB, 0.5 seconds to 6 hours and 16 GB for X Premium
-or verified accounts; 60 fps at most, 1:3 to 3:1, YUV 4:2:0, AAC-LC, mono or stereo). X Help: video upload FAQ
+or verified accounts; 60 fps at most, 1:3 to 3:1, YUV 4:2:0, "Pixel aspect ratio: must have 1:1", "Must use
+progressive scan", AAC-LC, mono or stereo). X Help: video upload FAQ
 (help.x.com/en/using-x/x-videos: 2:20, 512 MB, the web upload's 1920x1200, 40 fps and 25 Mbps), captions
 (help.x.com/en/using-x/upload-caption-srt-file), counting characters (developer.x.com, twitter-text v3:
 every domain without a protocol counts as a link, under the endings in its 3.1.0 lists, validGTLD.js and

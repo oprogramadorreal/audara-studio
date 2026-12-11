@@ -2696,10 +2696,12 @@ every translation failed a YouTube package over Spanish made for TikTok; `youtub
 own subtitles there across a run that removed them, older notes are read only for the same translation (old
 notes once entered a new Spanish text), and a stretch never writes a whole video's subtitles, under any name.
 Subtitles, `snap` and YouTube's check take the words where they are heard, by one module, soundtrack's
-`heard.ts` (three copies differed in every review): in the mix, the voice's placement from its record added,
-only when the video plays that mix, it was made from these words and it is the file the record made (trusting
-the record alone moved an SRT 4 s for a video that played its narration directly, and kept a replaced mix's
-timing); in their own file, found by its digest before its name (a music file of the same name won once);
+`heard.ts` (three copies differed in every review): in the mix, only when the video plays that mix, it was made
+from these words and it is the file the record made (trusting the record alone moved an SRT 4 s for a video that
+played its narration directly, and kept a replaced mix's timing), and wherever it played the file they were
+timed on, each voice block and the music with its own placement (a recording placed twice lost its second use, a
+trimmed song kept its cut lyric, a music-only mix put a caption over silence; `mix.py` now records each block's
+`from`); in their own file, found by its digest before its name (a music file of the same name won once);
 each segment on its own (a mix segment hid the raw voice after it), through video.json's segments onto the
 video's clock (a segment noted instead of mapped left a word heard at 7.2 s at 2.2), segments that continue
 each other as one (a split mix said "Hello. Hello."). Thai's lines are 35, Netflix's Thai guide, and Khmer, Lao and
@@ -2726,7 +2728,10 @@ once replaced its language's 12 s track with 1 s). A frame rate is constant only
 grid (two dropped frames once passed a 1% test and froze edges between real frames), and a cut on a varying
 rate takes its sound from its first frame's time; a top rate is the fastest a file holds, not its average (a
 120 fps burst averaging 26 passed X's 40), allowing half a tick of its clock and no more (a 3% allowance passed
-61 fps held for two seconds, a whole tick a 1/90 s clock's 45 fps as 30), and `burn --fps` holds it. `burn` measures the true
+61 fps held for two seconds, a whole tick a 1/90 s clock's 45 fps as 30), over two seconds too (a steady 61 fps on
+a millisecond clock passed 60), and `burn --fps` holds it. `burn` writes no edit lists, which Instagram's API
+refuses (no B-frames, AAC's start-up delay taken from the sound's first 1,024 samples: some 25 to 30% more bytes on
+rendered graphics), and makes an interlaced source progressive. `burn` measures the true
 peak after the AAC encode and encodes the sound again quieter while it is over -1 dBTP (a WAV at -1.5 came out
 at +0.1), and holds the picture near 20 Mb/s (a noisy X copy came out at 128 Mbps), in square pixels. A talk with no script gets its words from `align.py transcribe` (faster-whisper, local, free), and
 `song` aligns the corrected transcript on the same clock, gaps inside the track kept (one put a word 1 s early

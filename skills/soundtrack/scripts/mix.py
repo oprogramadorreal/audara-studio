@@ -2822,8 +2822,10 @@ def cmd_build(args) -> dict:
         if len(cut) and peak_abs(cut) > 10 ** (DEAD_DBFS / 20):  # only a cut that removes sound
             notes.append(f"voice{'' if len(plan['voice']) == 1 else f'[{i}]'} is still sounding at the end of the mix: "
                          f"{len(cut) / SR:.2f} s of it are cut")
-        vrows.append({"file": relpath(b["file"], root), "at": round(b["at"], 3), "end": round(pb / SR, 3),
-                      "gain_db": b["gain_db"]})
+        # ("from" with "at" and "end": where the block plays its file, so a reader of the record (heard.ts) puts the
+        # words timed on that file in every block of it, each at its own at - from, as the music row has them)
+        vrows.append({"file": relpath(b["file"], root), "at": round(b["at"], 3), "from": round(b["from"], 3),
+                      "end": round(pb / SR, 3), "gain_db": b["gain_db"]})
     for b in plan["voice"]:
         forget(b["file"])
     has_voice = bool(plan["voice"]) and peak_abs(V) > 0

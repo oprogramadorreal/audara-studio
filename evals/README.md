@@ -410,11 +410,14 @@ writing a whole video's file, `--on original` never writing the language's file 
 for another translation left out, the words taken where they are heard (a mix's placement only for the mix the
 video plays, made from these words and not replaced since; then through video.json's segments: trimmed,
 repeated, a mix split in two heard once, an edge at 0.1 + 0.2 s, the words' file by its digest over a file
-of the same name, a mix segment beside the raw voice, the end of a video with no duration), Thai's 35-a-line
+of the same name, a mix segment beside the raw voice, the end of a video with no duration, a recording the
+mix places twice, a song it trims, a music-only mix beside the raw voice), the script without `heard.ts` beside
+it (exit 2), Thai's 35-a-line
 lines, a note's spaces and Khmer, Lao and Burmese stretches with their captions; the test of `youtube.ts` keeps that a Korean web
 face drawing its characters a square wide isn't called a fallback (with Windows' Malgun Gothic Semilight; skipped
 without it: 0.13.2's width test called it one). `test_heard.ts` calls soundtrack's `heard.ts`, the words rule
-subtitles.ts, youtube.ts's check and shorts.ts's snap share, directly: its pieces, `mapWords` and
+subtitles.ts, youtube.ts's check and shorts.ts's snap share, directly: its pieces (every placement of the
+words' file in the mix, bounded where it plays; none from a mix that never played it), `mapWords` and
 `videoLength`.
 `test_dub.py` checks `dub.py` against the ElevenLabs mock, served in-process, on a small project (music, two effects
 on a word 0.1 s apart and one at a time its record rounds, one set by hand at -79 dB that its cut and the plan's
@@ -669,7 +672,10 @@ same bytes, the joins reminder) and up to date again, an older checks version na
 build without `music.joins`, a line shorter than a window, speech
 no words.json line reaches (a stretch the lines leave out; a second voice file under music, its masked regions
 listed and the file named), builds with no line over a bed (voice only, music only before the voice), plan
-mistakes as usage errors, and `measure` saying it needs the plan.
+mistakes as usage errors, and `measure` saying it needs the plan. The record keeps each voice block's `from`
+(one recording placed twice: both blocks, keyed as its inputs), an older record without it stays up to date to
+the byte, and, with bun, subtitles.ts reads the real records of a recording placed twice, a trimmed song and a
+music-only mix.
 
 `test_qc_seam.py` checks `qc.py --loop`, how a loop's last frame leads into frame 0, on loops drawn at the
 analysis size: a closed loop and a still picture smooth; a last frame equal to frame 0 a repeat, a slow one too;

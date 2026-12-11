@@ -1055,7 +1055,8 @@ function planPieces(n0: number, n1: number, fps: number, cuts: number[], statefu
  * posts' words), so a post written while a render waits to resume costs it no pieces. One of those a source
  * names (a scene importing `../shorts/<name>/short.json`: any code or data file in src/, public/, index.html
  * or a video's folder whose text has `shorts/`, or a path ending in the folder itself as a directory import does,
- * `'../shorts'`, and so on through what that folder's own files name) is an input again, in every video; the project's
+ * `'../shorts'`, in any case, `.mts` and `.cts` modules too, and so on through what that folder's own files name) is
+ * an input again, in every video; the project's
  * own scripts and configs aren't read for it (this file names all three). languages/ and dub/ stay inputs: a scene or video.json can
  * read a dub's track or its placed words. A folder of one of those names
  * deeper in (assets/posts/) is an input like any other. Nor is the render's own output (`skip`: the file, its
@@ -1066,7 +1067,8 @@ function planPieces(n0: number, n1: number, fps: number, cuts: number[], statefu
 function inputsFingerprint(browser: string, skip: string[]) {
   const delivery = new Set(['youtube', 'shorts', 'posts']);
   const named = new Set<string>(), left: string[] = [];
-  const source = /\.(ts|tsx|js|jsx|mjs|cjs|json|html|css|glsl|frag|vert|wgsl)$/i, mention = /(?<![\w-])(youtube|shorts|posts)[\\/]|[\\/](youtube|shorts|posts)(?=['"`])/g;
+  // (any case: Windows and macOS find ../Shorts/ in shorts/)
+  const source = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|json|html|css|glsl|frag|vert|wgsl)$/i, mention = /(?<![\w-])(youtube|shorts|posts)[\\/]|[\\/](youtube|shorts|posts)(?=['"`])/gi;
   const h = new Bun.CryptoHasher('sha1');
   h.update(`${browser}\n${process.env.CHROME_FLAGS ?? ''}\n`);
   const walk = (rel: string, all = false) => {
@@ -1074,11 +1076,11 @@ function inputsFingerprint(browser: string, skip: string[]) {
     if (!existsSync(abs) || skip.some((x) => samePath(abs, x))) return;
     const st = lstatSync(abs), parts = rel.split(path.sep), inVideos = parts[0] === 'videos';
     if (st.isDirectory()) {
-      if (!all && inVideos && parts.length === 3 && delivery.has(parts[2]!)) { left.push(rel); return; }
+      if (!all && inVideos && parts.length === 3 && delivery.has(parts[2]!.toLowerCase())) { left.push(rel); return; }
       for (const n of readdirSync(abs).sort()) walk(path.join(rel, n), all);
     } else if (st.isFile() && !(inVideos && rel.endsWith('.md'))) {
       h.update(`${rel}\t${st.size}\t${st.mtimeMs}\n`);
-      if (source.test(rel) && /^(src|videos|public)[\\/]|^index\.html$/.test(rel)) { try { for (const m of readFileSync(abs, 'utf8').matchAll(mention)) named.add((m[1] ?? m[2])!); } catch {} }
+      if (source.test(rel) && /^(src|videos|public)[\\/]|^index\.html$/.test(rel)) { try { for (const m of readFileSync(abs, 'utf8').matchAll(mention)) named.add((m[1] ?? m[2])!.toLowerCase()); } catch {} }
     }
   };
   const configs = readdirSync(PROJECT).filter((n) => /^tsconfig.*\.json$/.test(n)).sort();
@@ -1088,7 +1090,7 @@ function inputsFingerprint(browser: string, skip: string[]) {
   const read = new Set<string>();
   for (let more = true; more;) {
     more = false;
-    for (const rel of left) if (!read.has(rel) && named.has(rel.split(path.sep)[2]!)) { read.add(rel); walk(rel, true); more = true; }
+    for (const rel of left) if (!read.has(rel) && named.has(rel.split(path.sep)[2]!.toLowerCase())) { read.add(rel); walk(rel, true); more = true; }
   }
   return h.digest('hex');
 }

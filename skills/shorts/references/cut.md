@@ -25,9 +25,10 @@ segments that "can be watched independently"), and what holds in practice:
   stretch. Take one, or say why neither. It prints the passage's text: read it as a stranger would. It takes the
   words where they are heard, by soundtrack's `scripts/heard.ts`, the rule its subtitles share (its
   references/languages.md, "Subtitles"): each file video.json plays on its own, the video's mix where its
-  record holds, the words' own file by its sha256, a path they name or a name only one file has; through
-  the segments onto the video's clock, which ends at the final render, else as the engine ends it (else
-  their own times, with a note). `snap --video` needs soundtrack beside shorts, and says so without it.
+  record holds and it played their file (each voice block and the music that did, only while it plays them),
+  the words' own file by its sha256, a path they name or a name only one file has; through the segments onto
+  the video's clock, which ends at the final render, else as the engine ends it, in the frames its render will
+  have (its length times the rate, rounded) (else their own times, with a note). `snap --video` needs soundtrack beside shorts, and says so without it.
 - **Their choice wins.** "The part about X", "from 1:20 to 2:05": take it, snap it, and say what changed at the
   edges. Asked for "a short" with no passage: two or three candidates, each with its first and last line, its
   length and why it works, then go on with the best unless they choose.

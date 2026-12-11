@@ -8,11 +8,13 @@
 // MPEG-4 Part 2, VP9 and HEVC video, 4:4:4 colour, the index at the end, a long one, a wide one, a 2.67:1 one, ones
 // over 1920 px wide, a still PNG, Matroska and MOV, one at 30 Mbps, one of non-square pixels, TikTok's 360 to 4096 px,
 // a WebM streamed to a pipe with no length recorded, a raw H.264 stream with none at all, a 120 fps burst in a file
-// averaging 24, 61 then 59 fps and 41 then 39 timed to the microsecond, a steady 60 timed to the millisecond, one
-// frame early or extra, 20 and 8 fps and the constant-rate copy that fixes them, 10:01 and 5:00 for TikTok, 0.4 s and
-// 20:01 for X, about 31 Mbps for Instagram), each codec, container and shape held where the place sets it, the route
-// (--route app|api: a 320x320 file for TikTok by hand and through its API; the codecs, containers, frame rates,
-// lengths, Instagram's width and bitrate only an API gives, notes by hand), twitter-text's tables in their own file
+// averaging 24, 61 then 59 fps and 41 then 39 timed to the microsecond, a steady 60, 61 and 41 timed to the
+// millisecond, one frame early or extra, 20 and 8 fps and the constant-rate copy that fixes them, one JPEG frame with
+// 5 s of sound, 10:01 and 5:00 for TikTok, 0.4 s and 20:01 for X, about 31 Mbps for Instagram, ffmpeg's edit lists and
+// the encode without them that keeps a flash and a beep together, an interlaced one, and the copies the fixes make),
+// each codec, container and shape held where the place sets it, the route (--route app|api: a 320x320 file for TikTok
+// by hand and through its API; the codecs, containers, frame rates, lengths, Instagram's width and bitrate, its edit
+// lists, index and scan only an API gives, notes by hand; X's scan and pixels on both), twitter-text's tables in their own file
 // with their license (a query or a port after a bare domain counted as twitter-text 3.1.0's parseTweet counts it),
 // platforms.md agreeing with check, the usage errors, and cover's JPEG and preview (never over the source, a hard link
 // included; a frame of non-square pixels drawn square; of two video streams, the one it reports).
@@ -52,6 +54,9 @@ const tone = (secs: number) => ['-f', 'lavfi', '-i', `sine=f=440:r=48000:d=${sec
 const h264 = ['-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '30', '-pix_fmt', 'yuv420p'];
 const aac = ['-c:a', 'aac', '-ac', '2', '-b:a', '128k'];
 const front = ['-movflags', '+faststart', '-shortest'];
+// (no edit lists: ffmpeg writes them unless told not to, for AAC's start-up delay and for B-frames; Instagram's publishing
+// API takes none)
+const noEdits = ['-bf', '0', '-use_editlist', '0'];
 /** A JPEG's or PNG's size from its header. */
 function imageSize(file: string): [number, number] | undefined {
   const b = readFileSync(file);
@@ -334,6 +339,10 @@ try {
   // tolerance and the fix for a slow one
   expect("platforms.md: TikTok's and Instagram's formats and frame rates are their APIs' (a note by hand); TikTok's API 10:00, X's API 0.5 s to 20 min (6 hours)", /TikTok's 360 to 4096 px a side, 23 to 60 fps, codecs and\s+containers, 10:00/.test(allFile) && /Instagram's 1920 px\s+wide, 23 to 60 fps, 25 Mbps of video, codecs and containers/.test(allFile) && /the posting API: 10 min/.test(row('One file for all', 'TikTok')) && /X's API: 0\.5 s to 20 min, 6 hours with Premium or verified/.test(row('One file for all', 'X')), allFile);
   expect('platforms.md: over a rate only by more than half a tick of its clock (61 fps over 60); a slower file a constant-rate copy, not burn --fps', /half a tick of the\s+clock/.test(allFile) && /61 fps in a file that averages 60 are over 60/.test(allFile) && /-vf fps=30/.test(allFile) && /`shorts\.ts burn --fps`\s+only lowers a rate/.test(allFile), allFile);
+  // and the sixth review's: a steady rate just over a limit on a coarse clock, Instagram's edit lists, index and scan,
+  // X's scan and pixels
+  expect("platforms.md: two seconds' worth of frame intervals count too (a steady 61 fps on a millisecond clock is over 60, a steady 60 isn't)", /two seconds' worth\s+of intervals at the limit/.test(allFile) && /a steady 61 fps\s+on a millisecond clock/.test(allFile) && /a steady 60 there \(2\.000 s\) is 60/.test(allFile), allFile);
+  expect("platforms.md: Instagram's publishing API takes no edit lists, the index at the front and progressive scan; X's API page's formats fail on both routes; both quoted", /codecs and containers, no edit lists, the index at the front, progressive\s+scan/.test(allFile) && /\(4:2:0, progressive scan, square\s+pixels, AAC-LC, mono or stereo\) fail on both routes/.test(allFile) && /bwdif=mode=send_frame/.test(allFile) && /"MOV or MP4 \(MPEG-4 Part 14\), no edit lists, moov atom at the front of the file"/.test(md) && /"Pixel aspect ratio: must have 1:1"/.test(md) && /"Must use\s+progressive scan"/.test(md), allFile);
   expect("platforms.md: the APIs' figures quoted with their pages and the day they were read", /"The longest video a developer can send via the\s+initialize Upload Video endpoint is 10 minutes"/.test(md) && /0\.5 seconds to 20 minutes and 512 MB, 0\.5 seconds to 6 hours and 16 GB for X Premium\s+or verified/.test(md) && /"Video bitrate: VBR,\s+25Mbps maximum"/.test(md) && (md.match(/read\s+2026-12-11/g) ?? []).length >= 3, section('Sources'));
 
   // media, checked per destination
@@ -354,7 +363,7 @@ try {
   // a codec list only a place's publishing API gives is a FAIL on --route api and a note by hand (a review found MP3
   // in a Reel and MPEG-4 Part 2 for TikTok failing a manual upload on the API's list)
   r = run(['check', ig, '--media', mp3, '--route', 'api']);
-  expect('instagram --route api: MP3 audio fails (its publishing API takes AAC), with the fix', r.code === 1 && /FAIL\s+mp3\.mp4\s+MP3 audio: Instagram's publishing API takes AAC/.test(r.out) && /ffmpeg -i <in> -c:v libx264/.test(r.out), r.out);
+  expect('instagram --route api: MP3 audio fails (its publishing API takes AAC), with the fix', r.code === 1 && /FAIL\s+mp3\.mp4\s+MP3 audio: Instagram's publishing API takes AAC/.test(r.out) && /ffmpeg -i <in> -af atrim=start_sample=1024,asetpts=PTS-STARTPTS -c:v libx264 -bf 0 /.test(r.out), r.out);
   r = run(['check', ig, '--media', mp3]);
   expect('instagram by hand: MP3 audio is a note (only its publishing API lists AAC), exit 0', r.code === 0 && /note\s+mp3\.mp4\s+MP3 audio: Instagram's publishing API takes AAC \(Instagram Graph API, IG User media, read [\d-]+\); a FAIL on --route api/.test(r.out) && !/^FAIL/m.test(r.out), r.out);
   const tt = post('videos/v/posts/tiktok/m', { 'text.txt': 'ok #a #b' });
@@ -379,8 +388,9 @@ try {
   const ys = post('videos/v/posts/youtube-shorts/m', { 'title.txt': 'A title', 'description.txt': 'A description.' });
   r = run(['check', ys, '--media', chroma]);
   expect('youtube-shorts: 4:4:4 colour is a note (YouTube documents no such limit)', r.code === 0 && /note\s+chroma\.mp4\s+yuv444p colour: YouTube Shorts lists no colour format; phones play 4:2:0/.test(r.out), r.out);
+  // (the index at the front is Instagram's publishing API's: a note by hand, a FAIL on --route api, below)
   r = run(['check', ig, '--media', slow]);
-  expect('instagram: the index at the end warns (faststart), exit 0', r.code === 0 && /warn\s+slow\.mp4\s+its index \(moov\) is at the end/.test(r.out) && /-movflags \+faststart/.test(r.out), r.out);
+  expect('instagram by hand: the index at the end is a note naming --route api (faststart), exit 0', r.code === 0 && /note\s+slow\.mp4\s+its index \(moov\) is at the end: .*Instagram's publishing API takes it at the front only .*a FAIL on --route api/.test(r.out) && /-c copy -movflags \+faststart/.test(r.out), r.out);
   r = run(['check', xd, '--media', long]);
   expect('x: 3:10 fails without Premium (2:20)', r.code === 1 && /3:10: an account without Premium posts 2:20 at most/.test(r.out), r.out);
   r = run(['check', xd, '--media', long, '--premium']);
@@ -483,7 +493,7 @@ try {
   for (const dest of ['youtube-shorts', 'instagram', 'tiktok', 'x', 'facebook', 'linkedin', 'threads', 'bluesky']) {
     const dir = post(`videos/v/posts/${dest}/every`, dest === 'youtube-shorts' ? { 'title.txt': 'A title' } : { 'text.txt': 'ok' });
     r = run(['check', dir, '--media', every]);
-    expect(`${dest}: a 720x1280 H.264/AAC MP4 passes, nothing said of its container`, r.code === 0 && /ok\s+every\.mp4\s+720x1280 \(9:16\), 30 fps, 0:05 \(5\.\d\d s\), MP4, H\.264/.test(r.out) && !/ file: /.test(r.out), r.out);
+    expect(`${dest}: a 720x1280 H.264/AAC MP4 passes, nothing said of its container`, r.code === 0 && /ok\s+every\.mp4\s+720x1280 \(9:16\), 30 fps, 0:05 \(5\.\d\d s\), MP4, H\.264/.test(r.out) && !/MP4 file: /.test(r.out), r.out);
   }
 
   // X's web upload takes 25 Mbps at most (a review found a 30.94 Mbps file passing)
@@ -492,14 +502,16 @@ try {
   expect("x: about 30 Mbps of video fails X's web upload (25 at most), with the copy from the approved version", r.code === 1 && /FAIL\s+heavy\.mp4\s+(2[6-9]|3\d)\.\d Mbps of video \(its video stream's\): X's web upload takes at most 1920x1200 \(1200x1900 upright\), 40 fps and 25 Mbps/.test(r.out) && r.out.includes(xFix), r.out);
   // Instagram's publishing API takes 25 Mbps of video too (a review found a 4 s 720x1280 file of 31.2 Mbps "ok" on
   // --route api): a FAIL there, a note by hand (the app gives no figure)
-  const heavy4 = clip('heavy4.mp4', [...picture('720x1280', 30, 4), ...tone(4), '-c:v', 'libx264', '-preset', 'ultrafast', '-b:v', '32M', '-minrate', '32M', '-maxrate', '32M', '-bufsize', '16M', '-x264-params', 'nal-hrd=cbr', '-pix_fmt', 'yuv420p', ...aac, ...front]);
+  const heavy4 = clip('heavy4.mp4', [...picture('720x1280', 30, 4), ...tone(4), '-c:v', 'libx264', '-preset', 'ultrafast', '-b:v', '32M', '-minrate', '32M', '-maxrate', '32M', '-bufsize', '16M', '-x264-params', 'nal-hrd=cbr', '-pix_fmt', 'yuv420p', ...aac, ...noEdits, ...front]);
   r = run(['check', ig, '--media', heavy4, '--route', 'api']);
   const igMbps = /(\d+\.\d) Mbps of video \(its video stream's\): Instagram's publishing API takes 25 Mbps at most/.exec(r.out);
   expect("instagram --route api: about 31 Mbps of video fails (its publishing API takes 25), the only FAIL, with a copy held near 20", r.code === 1 && !!igMbps && +igMbps[1] > 27 && /FAIL\s+heavy4\.mp4\s+\d+\.\d Mbps of video \(its video stream's\): Instagram's publishing API takes 25 Mbps at most \(Instagram Graph API, IG User media/.test(r.out) && /shorts\.ts burn <file\.mp4> --out <copy\.mp4> makes a copy held near 20 Mbps/.test(r.out) && r.out.match(/^FAIL/gm)?.length === 1, r.out);
   r = run(['check', ig, '--media', heavy4]);
   expect('instagram by hand: the same file is a note on bitrate naming --route api, exit 0', r.code === 0 && /note\s+heavy4\.mp4\s+\d+\.\d Mbps of video \(its video stream's\): Instagram's publishing API takes 25 Mbps at most .*a FAIL on --route api/.test(r.out), r.out);
-  r = run(['check', ig, '--media', good, '--route', 'api']);
-  expect('instagram --route api: audara\'s 1080x1920 clip passes (under 25 Mbps)', r.code === 0 && !/Mbps of video/.test(r.out), r.out);
+  // (audara's clip as burn writes it: no edit lists, which Instagram's publishing API refuses, below)
+  const clean = clip('clean.mp4', [...picture('1080x1920', 30, 5), ...tone(5), ...h264, ...aac, ...noEdits, ...front]);
+  r = run(['check', ig, '--media', clean, '--route', 'api']);
+  expect('instagram --route api: audara\'s 1080x1920 clip passes (under 25 Mbps, no edit lists)', r.code === 0 && !/Mbps of video/.test(r.out) && !/edit list/.test(r.out), r.out);
 
   // a non-square pixel's file is the shape it shows (a review found 720x480 of 2:3 pixels, shown square, called 1.50:1
   // and refused as a Short)
@@ -546,15 +558,17 @@ try {
   // Part 2 at 24 fps, failing both routes on the API's lists); and a rate under a place's lowest is raised by a
   // constant-rate copy, not burn --fps, which only lowers one (a review found 20 fps told to use burn --fps 30)
   const fps20 = clip('fps20.mp4', [...picture('720x1280', 20, 4), ...tone(4), ...h264, ...aac, ...front]);
-  const raise = 'ffmpeg -i <in> -vf fps=30 -c:v libx264 -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart <out.mp4> makes a constant 30 fps copy';
+  // (with no edit list, as every encode check offers, so it doesn't fail Instagram's API for another reason)
+  const raise = 'ffmpeg -i <in> -vf fps=30 -af atrim=start_sample=1024,asetpts=PTS-STARTPTS -c:v libx264 -bf 0 -pix_fmt yuv420p -c:a aac -b:a 192k -use_editlist 0 -avoid_negative_ts disabled -movflags +faststart <out.mp4> makes a constant 30 fps copy';
   r = run(['check', tt, '--media', fps20, '--route', 'api']);
   expect("tiktok --route api: 20 fps fails (its posting API takes 23 to 60), the fix a constant 30 fps copy or a render at 30, not burn --fps", r.code === 1 && /FAIL\s+fps20\.mp4\s+20 fps: TikTok's posting API takes 23 to 60 fps \(TikTok Content Posting API, media, read [\d-]+\); ffmpeg -i <in> -vf fps=30 /.test(r.out) && r.out.includes(raise) && /code-video renders again at 30 fps \(render\.ts video --fps 30\)/.test(r.out) && !/burn --fps 30 makes it 30/.test(r.out), r.out);
   r = run(['check', tt, '--media', fps20]);
   expect('tiktok by hand: the same 20 fps is a note naming --route api, with the same fix, exit 0', r.code === 0 && /note\s+fps20\.mp4\s+20 fps: TikTok's posting API takes 23 to 60 fps .*a FAIL on --route api/.test(r.out) && r.out.includes(raise), r.out);
   // the copy the fix makes passes
-  const fixed = Bun.spawnSync(['ffmpeg', '-v', 'error', '-y', '-i', path.join(root, fps20), '-vf', 'fps=30', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', path.join(root, 'fps30.mp4')], { stdout: 'pipe', stderr: 'pipe' });
+  const fixed = Bun.spawnSync(['ffmpeg', '-v', 'error', '-y', '-i', path.join(root, fps20), ...raise.replace(/^ffmpeg -i <in> /, '').replace(/ <out\.mp4> makes.*$/, '').split(' '), path.join(root, 'fps30.mp4')], { stdout: 'pipe', stderr: 'pipe' });
   r = run(['check', tt, '--media', 'fps30.mp4', '--route', 'api']);
-  expect('tiktok --route api: the constant 30 fps copy the fix writes passes', fixed.exitCode === 0 && r.code === 0 && /(ok|note)\s+fps30\.mp4\s+720x1280 \(9:16\), 30 fps, 0:04/.test(r.out) && !/fps:/.test(r.out), r.out);
+  const rIg = run(['check', post('videos/v/posts/instagram/fps30', { 'text.txt': 'ok' }), '--media', 'fps30.mp4', '--route', 'api']);
+  expect('tiktok and instagram --route api: the constant 30 fps copy the fix writes passes (no edit list in it either)', fixed.exitCode === 0 && r.code === 0 && /(ok|note)\s+fps30\.mp4\s+720x1280 \(9:16\), 30 fps, 0:04/.test(r.out) && !/fps:/.test(r.out) && rIg.code === 0 && !/edit list/.test(rIg.out), r.out + rIg.out);
   r = run(['check', post('videos/v/posts/linkedin/fps', { 'text.txt': 'ok' }), '--media', clip('fps8.mp4', [...picture('720x1280', 8, 4), ...tone(4), ...h264, ...aac, ...front])]);
   expect("linkedin: 8 fps fails its own 10 (not only its API's), with the constant-rate fix", r.code === 1 && /FAIL\s+fps8\.mp4\s+8 fps: LinkedIn takes 10 to 60 fps/.test(r.out) && r.out.includes(raise), r.out);
   const mp4v24 = clip('mpeg4-24.mp4', [...picture('720x1280', 24, 4), ...tone(4), '-c:v', 'mpeg4', '-q:v', '8', ...aac, ...front]);
@@ -626,7 +640,7 @@ try {
   };
   const timeBase = (f: string) => Bun.spawnSync(['ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=time_base', '-of', 'csv=p=0', path.join(root, f)], { stdout: 'pipe' }).stdout.toString().trim();
   const r6159 = twoRates('r61-59.mp4', 61, 59, 1_000_000), r4139 = twoRates('r41-39.mp4', 41, 39, 1_000_000);
-  const ms60 = clip('ms60.mp4', [...picture('720x1280', 60, 4), ...tone(4), '-vf', 'settb=1/1000,setpts=PTS-STARTPTS', '-fps_mode', 'passthrough', '-enc_time_base:v', '1/1000', '-video_track_timescale', '1000', ...h264, ...aac, ...front]);
+  const ms60 = clip('ms60.mp4', [...picture('720x1280', 60, 4), ...tone(4), '-vf', 'settb=1/1000,setpts=PTS-STARTPTS', '-fps_mode', 'passthrough', '-enc_time_base:v', '1/1000', '-video_track_timescale', '1000', ...h264, ...aac, ...noEdits, '-avoid_negative_ts', 'disabled', ...front]);
   // (the intervals in the clock's own ticks)
   const tickGaps = (f: string) => { const t = Bun.spawnSync(['ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries', 'packet=pts', '-of', 'csv=p=0', path.join(root, f)], { stdout: 'pipe' }).stdout.toString().split('\n').filter((l) => l.trim()).map(Number).sort((a, b) => a - b); return [...new Set(t.slice(1).map((x, i) => x - t[i]))].sort((a, b) => a - b); };
   expect('(the fixtures: 61 then 59 fps and 41 then 39 on a microsecond clock; 60 fps on a millisecond one, 16 and 17 ms apart)', timeBase(r6159) === '1/1000000' && timeBase(r4139) === '1/1000000' && timeBase(ms60) === '1/1000' && tickGaps(ms60).join(' ') === '16 17' && tickGaps(r6159).every((g) => [16393, 16394, 16949, 16950].includes(g)) && tickGaps(r4139).every((g) => [24390, 24391, 25641, 25642].includes(g)), `${timeBase(r6159)} ${timeBase(r4139)} ${timeBase(ms60)}: ${tickGaps(ms60).join(' ')}; ${tickGaps(r6159).join(' ')}`);
@@ -649,6 +663,129 @@ try {
     r = run(['check', tt, '--media', f, '--route', 'api']);
     expect(`tiktok --route api: ${f === early ? 'one frame early' : 'one frame extra'} in a 30 fps file passes 60, no "up to"`, r.code === 0 && !/up to/.test(r.out) && !/fps:/.test(r.out), r.out);
   }
+  // a steady rate just over a limit on a coarse clock counts too (a review found a steady 61 fps on a millisecond
+  // clock, 244 frames in 4 s, passing X's and TikTok's APIs' 60, and a steady 41 passing X's web 40: every 3 gaps in a
+  // row hold a rounded-up 17 or 25 ms one); a run of two seconds' worth of gaps that takes too little time catches it
+  const steady = (name: string, fps: number) => clip(name, [...picture('360x640', fps, 4), ...tone(4), ...h264, ...aac, '-video_track_timescale', '1000', ...front]);
+  const s61 = steady('steady61.mp4', 61), s41 = steady('steady41.mp4', 41), s60 = steady('steady60.mp4', 60);
+  const counted = (f: string) => Bun.spawnSync(['ffprobe', '-v', 'error', '-select_streams', 'v', '-count_packets', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', path.join(root, f)], { stdout: 'pipe' }).stdout.toString().trim();
+  expect('(the fixtures: a steady 61, 41 and 60 fps on a millisecond clock: 244, 164 and 240 frames, 16 and 17, 24 and 25, 16 and 17 ms apart)', [s61, s41, s60].every((f) => timeBase(f) === '1/1000') && counted(s61) === '244' && counted(s41) === '164' && counted(s60) === '240' && tickGaps(s61).join(' ') === '16 17' && tickGaps(s41).join(' ') === '24 25' && tickGaps(s60).join(' ') === '16 17', [s61, s41, s60].map((f) => `${timeBase(f)} ${counted(f)} ${tickGaps(f).join(' ')}`).join('; '));
+  r = run(['check', xd, '--media', s61, '--route', 'api']);
+  expect("x --route api: a steady 61 fps on a millisecond clock fails X's API's 60, its rate 61", r.code === 1 && /FAIL\s+steady61\.mp4\s+61 fps: X's API takes 60 fps at most \(X API, media best practices/.test(r.out) && /360x640 \(9:16\), 61 fps, 0:04/.test(r.out), r.out);
+  r = run(['check', tt, '--media', s61, '--route', 'api']);
+  expect("tiktok --route api: the same steady 61 fps fails its posting API's 60", r.code === 1 && /FAIL\s+steady61\.mp4\s+61 fps: TikTok's posting API takes 23 to 60 fps/.test(r.out), r.out);
+  r = run(['check', ig, '--media', s61, '--route', 'api']);
+  expect("instagram --route api: the same steady 61 fps fails its publishing API's 60", r.code === 1 && /FAIL\s+steady61\.mp4\s+61 fps: Instagram's publishing API takes 23 to 60 fps/.test(r.out), r.out);
+  r = run(['check', xd, '--media', s41]);
+  expect("x: a steady 41 fps on a millisecond clock fails X's web upload's 40, its rate 41", r.code === 1 && /FAIL\s+steady41\.mp4\s+41 fps: X's web upload takes at most 1920x1200 \(1200x1900 upright\), 40 fps/.test(r.out), r.out);
+  r = run(['check', xd, '--media', s41, '--route', 'api']);
+  expect("x --route api: the same steady 41 fps is a note there (the web upload's 40; the API takes 60), exit 0", r.code === 0 && /note\s+steady41\.mp4\s+41 fps: X's web upload takes at most .*, not its API/.test(r.out), r.out);
+  // (the controls: a steady 60 on the same clock passes 60; one frame early or extra against 40, and the 120 fps
+  // burst, above)
+  for (const [dir, label] of [[xd, 'x'], [tt, 'tiktok']] as const) {
+    r = run(['check', dir, '--media', s60, '--route', 'api']);
+    expect(`${label} --route api: a steady 60 fps on the same millisecond clock passes 60, its rate 60`, r.code === 0 && /360x640 \(9:16\), 60 fps, 0:04/.test(r.out) && !/up to/.test(r.out) && !/API takes (23 to )?60 fps/.test(r.out), r.out);
+  }
+  r = run(['check', tt, '--media', ms60, '--route', 'api']);
+  expect('tiktok --route api: the 720x1280 steady 60 on a millisecond clock passes too', r.code === 0 && !/fps:/.test(r.out), r.out);
+  // a frame count is the packets counted, never a length times a nominal rate (one JPEG frame in Matroska, with 5 s
+  // of sound, was 125 frames at 25 fps: a video)
+  const one = clip('one.mkv', ['-f', 'lavfi', '-i', 'color=c=red:s=320x240:r=25:d=0.04', ...tone(5), '-map', '0:v', '-map', '1:a', '-c:v', 'mjpeg', ...aac]);
+  r = run(['check', ys, '--media', one]);
+  expect('youtube-shorts: one JPEG frame in Matroska with 5 s of sound is a still picture (its frames counted: 1)', counted(one) === '1' && r.code === 1 && /FAIL\s+one\.mkv\s+a still picture \(JPEG, 320x240\), not a video/.test(r.out), `${counted(one)}\n${r.out}`);
+
+  // Instagram's publishing API takes an MP4 or MOV with no edit lists and its index at the front ("no edit lists,
+  // moov atom at the front of the file"; a review found a burn output with two edit lists passing, and the index at
+  // the end only warned): a FAIL on --route api, a note by hand
+  const layout = (f: string) => {
+    const b = readFileSync(path.join(root, f)), boxes: string[] = [];
+    let moov: Buffer | undefined;
+    for (let o = 0; o + 8 <= b.length;) {
+      let n = b.readUInt32BE(o);
+      const t = b.toString('latin1', o + 4, o + 8);
+      if (n === 1) n = Number(b.readBigUInt64BE(o + 8)); else if (n === 0) n = b.length - o;
+      if (n < 8) break;
+      boxes.push(t);
+      if (t === 'moov') moov = b.subarray(o, o + n);
+      o += n;
+    }
+    return { moovLast: boxes.indexOf('moov') > boxes.indexOf('mdat'), elst: !!moov && moov.includes('elst') };
+  };
+  expect("(the fixtures: ffmpeg's default MP4 has edit lists; one made with -use_editlist 0 -bf 0 has none)", layout(good).elst && !layout(clean).elst, `${JSON.stringify(layout(good))} ${JSON.stringify(layout(clean))}`);
+  r = run(['check', ig, '--media', good, '--route', 'api']);
+  expect("instagram --route api: ffmpeg's default H.264/AAC MP4 fails on its edit lists, the fix burn or an encode that writes none", r.code === 1 && /FAIL\s+good\.mp4\s+edit lists in 2 tracks \(.*\): Instagram's publishing API takes an MP4 or MOV with none \(Instagram Graph API, IG User media, read [\d-]+\); shorts\.ts burn <file\.mp4> --out <copy\.mp4> writes none \(the shorts skill\); for any file: ffmpeg -i <in> .*-use_editlist 0/.test(r.out), r.out);
+  r = run(['check', ig, '--media', good]);
+  expect('instagram by hand: the same edit lists are a note naming --route api, exit 0', r.code === 0 && /note\s+good\.mp4\s+edit lists in 2 tracks .*a FAIL on --route api/.test(r.out), r.out);
+  // (the clean clip passes that line: checked above, with no FAIL)
+  // the encode the line gives keeps picture and sound in step and as long as they were (a review found -c copy
+  // -use_editlist 0 making a 4.00 s file 4.07): a white flash and a beep at 1 s, in an MP4 with B-frames
+  const sync = clip('sync.mp4', ['-f', 'lavfi', '-i', 'color=c=black:s=360x640:r=30:d=4', '-f', 'lavfi', '-i', "aevalsrc='if(between(t,1,1.1),sin(2*PI*1000*t),0)':s=48000:d=4", '-vf', "drawbox=x=0:y=0:w=360:h=640:color=white:t=fill:enable='between(n,30,32)'", '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', ...aac, ...front]);
+  r = run(['check', ig, '--media', sync, '--route', 'api']);
+  const given = /for any file: (ffmpeg -i <in> .*? <out\.mp4>) encodes it again with no edit list/.exec(r.out)?.[1] ?? '';
+  /** Run a command a line gives, on `from` into `to`. */
+  const runFix = (cmd: string, from: string, to: string) => !!cmd && Bun.spawnSync(['ffmpeg', '-v', 'error', '-y', ...cmd.split(' ').slice(1).map((a) => a === '<in>' ? path.join(root, from) : a === '<out.mp4>' ? path.join(root, to) : a)], { stdout: 'pipe', stderr: 'pipe' }).exitCode === 0;
+  /** When the flash shows and the beep starts (to the millisecond), and the file's length. */
+  const marks = (f: string) => {
+    const meta = (args: string[]) => Bun.spawnSync(['ffmpeg', '-v', 'error', '-i', path.join(root, f), ...args, '-f', 'null', '-'], { stdout: 'pipe', stderr: 'pipe' }).stdout.toString();
+    const first = (out: string, key: string, hit: (x: number) => boolean) => {
+      let t = NaN;
+      for (const l of out.split('\n')) {
+        const p = /pts_time:([\d.]+)/.exec(l);
+        if (p) t = +p[1];
+        const k = l.indexOf(`${key}=`);
+        if (k >= 0 && hit(parseFloat(l.slice(k + key.length + 1)))) return t;
+      }
+      return NaN;
+    };
+    const flash = first(meta(['-an', '-vf', 'signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-']), 'lavfi.signalstats.YAVG', (y) => y > 100);
+    const beep = first(meta(['-vn', '-af', 'asetnsamples=n=48,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.Peak_level:file=-']), 'lavfi.astats.Overall.Peak_level', (y) => y > -20);
+    const length = +Bun.spawnSync(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', path.join(root, f)], { stdout: 'pipe' }).stdout.toString().trim();
+    return { flash, beep, length };
+  };
+  // (platforms.md gives the same encode)
+  const mdEncode = (/`(ffmpeg -i in\.mp4 -af\s[\s\S]*?out\.mp4)`/.exec(allFile)?.[1] ?? '').replace(/\s+/g, ' ').replace('-i in.mp4', '-i <in>').replace(/ out\.mp4$/, ' <out.mp4>');
+  expect("platforms.md: the encode with no edit list is the one check gives", !!given && mdEncode === given, `${mdEncode}\n${given}`);
+  const fixedSync = runFix(given, sync, 'sync.fixed.mp4');
+  const [was, now] = [marks(sync), fixedSync ? marks('sync.fixed.mp4') : undefined];
+  r = fixedSync ? run(['check', ig, '--media', 'sync.fixed.mp4', '--route', 'api']) : r;
+  expect("instagram --route api: the encode its edit-list line gives writes none, the flash and the beep still together and the length the same (to 2 ms), and passes", fixedSync && layout(sync).elst && !layout('sync.fixed.mp4').elst && Math.abs(was.flash - 1) <= 0.002 && Math.abs(was.beep - 1) <= 0.002 && Math.abs(now!.flash - was.flash) <= 0.002 && Math.abs(now!.beep - was.beep) <= 0.002 && Math.abs(now!.length - was.length) <= 0.002 && r.code === 0, `${given}\n${JSON.stringify(was)} ${JSON.stringify(now)}\n${r.out}`);
+  // the index at the end, in a file with no edit list: a FAIL on --route api, the only one, with a copy that moves it
+  // and writes none; a note by hand
+  const late = clip('late.mp4', [...picture('720x1280', 30, 4), ...tone(4), ...h264, ...aac, ...noEdits, '-shortest']);
+  r = run(['check', ig, '--media', late, '--route', 'api']);
+  const moveFix = /; (ffmpeg -i <in> -c copy .*? <out\.mp4>) moves it/.exec(r.out)?.[1] ?? '';
+  expect("instagram --route api: the index at the end fails (its publishing API takes it at the front), the only FAIL", layout(late).moovLast && !layout(late).elst && r.code === 1 && /FAIL\s+late\.mp4\s+its index \(moov\) is at the end: .*Instagram's publishing API takes it at the front only \(Instagram Graph API, IG User media, read [\d-]+\); ffmpeg -i <in> -c copy -use_editlist 0 -movflags \+faststart <out\.mp4>/.test(r.out) && r.out.match(/^FAIL/gm)?.length === 1, r.out);
+  const moved = runFix(moveFix, late, 'late.moved.mp4');
+  r = moved ? run(['check', ig, '--media', 'late.moved.mp4', '--route', 'api']) : r;
+  expect('instagram --route api: the copy that line gives (platforms.md\'s too) has its index at the front and no edit list, and passes', moved && !layout('late.moved.mp4').moovLast && !layout('late.moved.mp4').elst && r.code === 0 && /`ffmpeg\s+-i in\.mp4 -c copy -use_editlist 0 -movflags \+faststart out\.mp4`/.test(allFile) && moveFix === 'ffmpeg -i <in> -c copy -use_editlist 0 -movflags +faststart <out.mp4>', `${moveFix}\n${r.out}`);
+  r = run(['check', ig, '--media', late]);
+  expect('instagram by hand: the same index at the end is a note, exit 0', r.code === 0 && /note\s+late\.mp4\s+its index \(moov\) is at the end: .*a FAIL on --route api/.test(r.out), r.out);
+
+  // progressive scan: Instagram's publishing API and X take nothing else, and X square pixels only (a review found a
+  // 720x480 H.264 High file with field order tt passing both, and pixels of 2:3 passing X); X's, like its 4:2:0 and
+  // AAC-LC, FAIL on both routes
+  const inter = clip('interlaced.mp4', [...picture('720x480', 30, 4), ...tone(4), '-vf', 'setfield=tff', '-c:v', 'libx264', '-preset', 'veryfast', '-profile:v', 'high', '-flags', '+ildct+ilme', '-x264-params', 'tff=1', '-pix_fmt', 'yuv420p', ...aac, ...noEdits, ...front]);
+  const streamOf = (f: string) => Bun.spawnSync(['ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=profile,field_order,sample_aspect_ratio', '-of', 'csv=p=0', path.join(root, f)], { stdout: 'pipe' }).stdout.toString().trim();
+  expect('(the fixture: 720x480 H.264 High, field order tt, square pixels)', streamOf(inter) === 'High,1:1,tt', streamOf(inter));
+  r = run(['check', ig, '--media', inter, '--route', 'api']);
+  const deint = /; (ffmpeg -i <in> -vf bwdif=mode=send_frame .*? <out\.mp4>) deinterlaces it/.exec(r.out)?.[1] ?? '';
+  expect("instagram --route api: an interlaced file (tt) fails (its publishing API takes progressive scan only), the only FAIL, with a deinterlacing encode that writes no edit list", r.code === 1 && /FAIL\s+interlaced\.mp4\s+interlaced \(field order tt\): Instagram's publishing API takes progressive scan only \(Instagram Graph API, IG User media, read [\d-]+\); ffmpeg -i <in> -vf bwdif=mode=send_frame .*-use_editlist 0/.test(r.out) && r.out.match(/^FAIL/gm)?.length === 1, r.out);
+  r = run(['check', ig, '--media', inter]);
+  expect('instagram by hand: the same interlaced file is a note naming --route api, exit 0', r.code === 0 && /note\s+interlaced\.mp4\s+interlaced \(field order tt\): Instagram's publishing API takes progressive scan only .*a FAIL on --route api/.test(r.out), r.out);
+  for (const route of ['app', 'api']) {
+    r = run(['check', xd, '--media', inter, '--route', route]);
+    expect(`x --route ${route}: the same interlaced file fails (X takes progressive scan only), the only FAIL`, r.code === 1 && /FAIL\s+interlaced\.mp4\s+interlaced \(field order tt\): X takes progressive scan only \(X API, media best practices, read [\d-]+\); ffmpeg -i <in> -vf bwdif=mode=send_frame /.test(r.out) && r.out.match(/^FAIL/gm)?.length === 1, r.out);
+    r = run(['check', xd, '--media', ana, '--route', route]);
+    expect(`x --route ${route}: pixels of 2:3 fail (X takes square pixels only), the only FAIL, with burn and an encode in square pixels at 480x480`, r.code === 1 && /FAIL\s+anamorphic\.mp4\s+pixels of 2:3, not square \(720x480 stored, shown 480x480\): X takes square pixels only, a pixel aspect of 1:1 \(X API, media best practices, read [\d-]+\); shorts\.ts burn <file\.mp4> --out <copy\.mp4> writes it in square pixels at the size it shows; for any file: ffmpeg -i <in> -vf scale=480:480,setsar=1 /.test(r.out) && r.out.match(/^FAIL/gm)?.length === 1, r.out);
+  }
+  // the fixes those lines give make a progressive file and square pixels, which pass
+  const deinterlaced = runFix(deint, inter, 'interlaced.fixed.mp4');
+  const squareFix = /for any file: (ffmpeg -i <in> -vf scale=\S+ .*? <out\.mp4>)/.exec(r.out)?.[1] ?? '';
+  const squared = runFix(squareFix, ana, 'anamorphic.fixed.mp4');
+  const [igFixed, xFixed, xSquare] = [run(['check', ig, '--media', 'interlaced.fixed.mp4', '--route', 'api']), run(['check', xd, '--media', 'interlaced.fixed.mp4', '--route', 'api']), run(['check', xd, '--media', 'anamorphic.fixed.mp4'])];
+  expect('the deinterlaced copy (progressive) passes Instagram\'s publishing API and X; the square-pixel copy (480x480, 1:1) passes X', deinterlaced && squared && streamOf('interlaced.fixed.mp4') === 'High,1:1,progressive' && /^High,1:1,progressive$/.test(streamOf('anamorphic.fixed.mp4')) && igFixed.code === 0 && xFixed.code === 0 && xSquare.code === 0 && /480x480 \(1:1\)/.test(xSquare.out), `${streamOf('interlaced.fixed.mp4')} ${streamOf('anamorphic.fixed.mp4')}\n${igFixed.out}\n${xFixed.out}\n${xSquare.out}`);
+  r = run(['check', xd, '--media', small, '--route', 'api']);
+  expect('x --route api: a progressive file of square pixels says nothing of either', r.code === 0 && !/interlaced|pixels of/.test(r.out), r.out);
 
   // a file over 1920 px wide for Instagram or Threads: the fix keeps its shape (shorts.ts burn refuses another)
   const sameShape = (size: string, w: number, h: number) => { const [a, b] = size.split('x').map(Number); return a <= 1920 && a % 2 === 0 && b % 2 === 0 && Math.abs(a / b - w / h) <= 0.01 * (w / h); };

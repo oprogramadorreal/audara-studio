@@ -10,7 +10,9 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -21,6 +23,7 @@ import soundfile as sf
 from scipy import signal
 
 SCRIPT = Path(__file__).resolve().parents[2] / "skills/soundtrack/scripts/mix.py"
+SUBS = SCRIPT.parent / "subtitles.ts"  # (the record read as subtitles read it, with bun on PATH)
 spec = importlib.util.spec_from_file_location("audara_mix", SCRIPT)
 mix = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = mix
@@ -831,6 +834,101 @@ class MixMeasureTest(unittest.TestCase):
                     code = mix.main(["build", "--plan", str(d / "mix.json"), "--out", str(d)])
                 self.assertEqual(code, mix.EXIT_USAGE)
                 self.assertIn(msg, err.getvalue())
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs ffmpeg and ffprobe on PATH")
+class WhereTheRecordPlaysEachFileTest(unittest.TestCase):
+    """The record says where the mix plays each file (a voice block's and the music's file, at, from, end), so
+    soundtrack's heard.ts, which subtitles.ts reads, finds words timed on a file in every block of it, only inside
+    the stretch each plays (codex's sixth review of a998689). With bun on PATH, subtitles.ts reads the real record."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="audara-mix-record-")
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        os.environ["MPLCONFIGDIR"] = str(self.root / "mpl")
+        self.addCleanup(os.chdir, os.getcwd())
+
+    def build(self, name: str, plan: dict, audio, duration: float) -> tuple[Path, dict, str]:
+        """videos/<name>/ in a project: a recording whose words sound at 0.2-0.8 s ("First.") and 3.2-3.8 s
+        ("Second."), data/words.json timed on it, a music file, the plan, video.json playing `audio`; built."""
+        v = self.root / "videos" / name
+        n, t = 5 * SR, np.arange(5 * SR) / SR
+        x = np.zeros(n)
+        for a, b in ((0.2, 0.8), (3.2, 3.8)):
+            i0, i1 = int(a * SR), int(b * SR)
+            x[i0:i1] = 0.3 * np.sin(2 * np.pi * 220 * t[i0:i1]) * np.sin(np.pi * np.arange(i1 - i0) / (i1 - i0))
+        write(v / "audio" / "take.wav", x)
+        write(v / "audio" / "music.wav", pad(n, (110, 220, 330), np.random.default_rng(5)))
+        (v / "data").mkdir(parents=True, exist_ok=True)
+        (v / "data" / "words.json").write_text(json.dumps({
+            "audio": "take.wav", "audioSha256": sha(v / "audio" / "take.wav"),
+            "lines": [{"text": w, "start": a, "end": b, "words": [{"w": w, "start": a, "end": b}]}
+                      for w, a, b in (("First.", 0.2, 0.8), ("Second.", 3.2, 3.8))]}), encoding="utf-8")
+        (v / "mix.json").write_text(json.dumps(plan), encoding="utf-8")
+        (v / "video.json").write_text(json.dumps({"fps": 30, "duration": duration, "audio": audio}), encoding="utf-8")
+        os.chdir(self.root)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = mix.main(["build", "--video", name])
+        self.assertEqual(code, 0, err.getvalue() + out.getvalue())
+        return v, json.loads((v / "audio" / "mix.wav.request.json").read_text(encoding="utf-8")), out.getvalue()
+
+    def cues(self, name: str) -> list[str] | None:
+        """subtitles.ts's cues for the video, "text@start" each; None without bun."""
+        if not shutil.which("bun"):
+            return None
+        r = subprocess.run(["bun", str(SUBS), "--video", name, "--lang", "en"], cwd=self.root, capture_output=True,
+                           text=True, encoding="utf-8", errors="replace")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        f = self.root / "videos" / name / "languages" / "en" / "subtitles.en.srt"
+        body = f.read_text(encoding="utf-8") if f.is_file() else ""
+        return [f"{m.group(2)}@{m.group(1)}" for m in re.finditer(r"^(\S+) --> \S+\n(.+)$", body, re.M)]
+
+    def test_each_voice_block_records_where_in_its_file_it_starts(self):
+        # One recording used twice, a second at 0 from 0 and a second at 4 from 3: both rows say where in the file
+        # they start, by the path the inputs give its sha256 under; both uses are heard.
+        v, rec, _ = self.build("twice", {"voice": [{"file": "audio/take.wav", "at": 0, "dur": 1},
+                                                   {"file": "audio/take.wav", "at": 4, "from": 3, "dur": 1}],
+                                         "duration": 6}, "audio/mix.wav", 6)
+        rows = rec["resolved"]["voice"]
+        self.assertEqual([(r["at"], r.get("from"), r["end"]) for r in rows], [(0, 0, 1), (4, 3, 5)], rows)
+        self.assertEqual({r["file"] for r in rows}, {"videos/twice/audio/take.wav"})
+        self.assertIn("videos/twice/audio/take.wav", rec["inputs"])
+        self.assertEqual(rec["resolved"]["timing_data"]["words.json"]["layer"], "voice[0]")
+        both = ["First.@00:00:00,200", "Second.@00:00:04,200"]
+        self.assertIn(self.cues("twice"), (None, both))
+        # A record from before (no "from" on its voice rows) stays up to date, byte for byte (dub.py's sources hash
+        # the record: nothing reads as changed), and its blocks take their from from its plan.
+        path = v / "audio" / "mix.wav.request.json"
+        for r in rec["resolved"]["voice"]:
+            r.pop("from")
+        path.write_text(json.dumps(rec, indent=1), encoding="utf-8")
+        before = path.read_bytes()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(mix.main(["build", "--video", "twice"]), 0)
+        self.assertIn("is up to date", out.getvalue())
+        self.assertEqual(path.read_bytes(), before)
+        self.assertIn(self.cues("twice"), (None, both))
+
+    def test_the_music_row_bounds_words_timed_on_the_music(self):
+        # The recording as music, trimmed (at 4 from 3 for 1 s): the lyric the trim cut isn't heard.
+        _, rec, _ = self.build("song", {"music": {"file": "audio/take.wav", "at": 4, "from": 3, "dur": 1, "gain_db": 0},
+                                        "duration": 6}, "audio/mix.wav", 6)
+        self.assertEqual(rec["resolved"]["timing_data"]["words.json"]["layer"], "music")
+        mu = rec["resolved"]["music"]
+        self.assertEqual((mu["file"], mu["at"], mu["from"], mu["end"]), ("videos/song/audio/take.wav", 4, 3, 5))
+        self.assertIn(self.cues("song"), (None, ["Second.@00:00:04,200"]))
+
+    def test_a_mix_that_never_played_the_words_file_holds_none_of_them(self):
+        # A music-only mix reads data/words.json (its record hashes it, layer null); the video plays its first 2 s,
+        # then the recording itself at 3 s: the words are heard there only.
+        _, rec, _ = self.build("music-only", {"music": {"file": "audio/music.wav", "gain_db": 0}, "duration": 5},
+                               [{"file": "audio/mix.wav", "at": 0, "from": 0, "dur": 2}, {"file": "audio/take.wav", "at": 3}], 8)
+        self.assertIn("videos/music-only/data/words.json", rec["data"])
+        self.assertIsNone(rec["resolved"]["timing_data"]["words.json"]["layer"])
+        self.assertIn(self.cues("music-only"), (None, ["First.@00:00:03,200", "Second.@00:00:06,200"]))
 
 
 if __name__ == "__main__":

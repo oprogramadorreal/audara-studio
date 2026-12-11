@@ -323,12 +323,13 @@ try {
     const srt = (text: string) => `1\n00:00:01,000 --> 00:00:03,000\n${text}\n`;
     const sha256 = (f: string) => new Bun.CryptoHasher('sha256').update(readFileSync(f)).digest('hex');
     /** The video's mix as mix.py leaves it: audio/mix.wav (a stand-in) and its record, made from data/words.json as it
-     *  is now and naming that mix.wav's sha256 (outputs["mix.wav"]), placing the voice at `resolved`. */
-    const mixOf = (v: string, resolved: object) => {
+     *  is now and naming that mix.wav's sha256 (outputs["mix.wav"]), placing the voice at `resolved`; `rest`, the
+     *  rest of the record (its inputs, its plan). */
+    const mixOf = (v: string, resolved: object, rest: object = {}) => {
       mkdirSync(path.join(v, 'audio'), { recursive: true });
       writeFileSync(path.join(v, 'audio', 'mix.wav'), `a stand-in mix, ${JSON.stringify(resolved)}`);
       writeFileSync(path.join(v, 'audio', 'mix.wav.request.json'), JSON.stringify({ data: { 'videos/v/data/words.json': sha256(path.join(v, 'data', 'words.json')) }, resolved,
-        outputs: { 'mix.wav': sha256(path.join(v, 'audio', 'mix.wav')), 'music-only.wav': '0'.repeat(64) } }));
+        outputs: { 'mix.wav': sha256(path.join(v, 'audio', 'mix.wav')), 'music-only.wav': '0'.repeat(64) }, ...rest }));
     };
     /** A project with video v (10 s, narrated from 1 s), its YouTube package whole (three thumbnails, title,
      *  description, tags), and the files given (relative to videos/v/). */
@@ -504,6 +505,35 @@ try {
     const k4 = k4p.stdout.toString() + k4p.stderr.toString();
     expect('check: without the soundtrack skill beside it, says that scripts/heard.ts isn\'t there and where it looked',
       k4p.exitCode === 2 && /soundtrack skill's scripts\/heard\.ts, which isn't at [^\n]*lone[\\/]skills[\\/]soundtrack[\\/]scripts[\\/]heard\.ts/.test(k4), k4);
+    // codex's sixth review of a998689: a recording whose words sound at 0.2-0.8 s ("First.") and 3.2-3.8 s
+    // ("Second."), mixed as mix.py records it (its inputs' sha256, the plan, each block's at, from and end)
+    const rec6 = Buffer.from('a stand-in for the recorded take'), rec6Sha = new Bun.CryptoHasher('sha256').update(rec6).digest('hex');
+    const music6 = Buffer.from('a stand-in for the music');
+    const words6 = { audio: 'take.wav', audioSha256: rec6Sha, lines: [{ text: 'First.', words: [{ w: 'First.', start: 0.2, end: 0.8 }] }, { text: 'Second.', words: [{ w: 'Second.', start: 3.2, end: 3.8 }] }] };
+    const sixth = (name: string, audio: unknown, duration: number, resolved: object, rest: object) => {
+      const p = project(name, { 'audio/take.wav': rec6, 'audio/music.wav': music6, 'video.json': JSON.stringify({ fps: 30, duration, audio }) }, words6);
+      mixOf(path.join(p, 'videos', 'v'), resolved, rest);
+      return at(p, ['check', '--video', 'v', '--full']);
+    };
+    // (1) the recording used twice (a second at 0 from 0, a second at 4 from 3; the record's layer, mix.py's first
+    // match, voice[0]): the mix's 4-5 s played alone at 0 s plays "Second.", so subtitles are asked for
+    const y1 = sixth('sixth-twice', [{ file: 'audio/mix.wav', at: 0, from: 4, dur: 1 }], 2, { duration: 5, voice: [{ file: 'videos/v/audio/take.wav', at: 0, from: 0, end: 1, gain_db: 0 },
+      { file: 'videos/v/audio/take.wav', at: 4, from: 3, end: 5, gain_db: 0 }], music: null, timing_data: { 'words.json': { layer: 'voice[0]', shift_s: 0 } } },
+    { inputs: { 'videos/v/audio/take.wav': rec6Sha }, plan: { voice: [{ file: 'audio/take.wav', at: 0, dur: 1 }, { file: 'audio/take.wav', at: 4, from: 3, dur: 1 }] } });
+    expect('check --full: the second use of one recording in the mix, played alone, is narration heard, so subtitles are asked for',
+      y1.code === 1 && /FAIL\s+package\s+no subtitles/.test(y1.out), y1.out);
+    // (2) the recording as music, trimmed (at 4 from 3 for 1 s), the video the mix's first 3 s: the lyric the trim cut
+    // isn't heard, so none are asked for
+    const y2 = sixth('sixth-song', [{ file: 'audio/mix.wav', at: 0, from: 0, dur: 3 }], 3, { duration: 5, voice: [], music: { file: 'videos/v/audio/take.wav', at: 4, from: 3, end: 5 },
+      timing_data: { 'words.json': { layer: 'music', shift_s: 1 } } }, { inputs: { 'videos/v/audio/take.wav': rec6Sha }, plan: { music: { file: 'audio/take.wav', at: 4, from: 3, dur: 1 } } });
+    expect('check --full: a lyric the mix\'s trim of the song cut isn\'t heard, so no subtitles are asked for', y2.code === 0 && !/no subtitles/.test(y2.out), y2.out);
+    // (3) a music-only mix (layer null: it read data/words.json, never played the recording) for 2 s, then the
+    // recording's 1-2.5 s (between its words) at 3 s: no narration heard, so none are asked for
+    const y3 = sixth('sixth-musiconly', [{ file: 'audio/mix.wav', at: 0, from: 0, dur: 2 }, { file: 'audio/take.wav', at: 3, from: 1, dur: 1.5 }], 5,
+      { duration: 5, voice: [], music: { file: 'videos/v/audio/music.wav', at: 0, from: 0, end: 5 }, timing_data: { 'words.json': { layer: null, shift_s: 0 } } },
+      { inputs: { 'videos/v/audio/music.wav': new Bun.CryptoHasher('sha256').update(music6).digest('hex') }, plan: { music: { file: 'audio/music.wav' } } });
+    expect('check --full: a mix that never played the recording, beside the recording itself, hears none of its words over the music, so no subtitles are asked for',
+      y3.code === 0 && !/no subtitles/.test(y3.out), y3.out);
 
     // claude's review of 1dacef3: in a brand-new project youtube.ts srt said its file was "as before 0.24.0", and that
     // subtitles.ts writes a new one to languages/en/ (it rewrites youtube/'s in place). Each message is true now

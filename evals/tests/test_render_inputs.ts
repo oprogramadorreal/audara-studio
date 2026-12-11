@@ -330,6 +330,20 @@ test('a directory import (../shorts, its index re-exporting posts/) makes both i
   check(fingerprint() === quiet, 'a sentence naming shorts and posts made them inputs');
   rmSync(path.join(scratch, scene));
 });
+test('a .mts module re-exporting ../shorts/ and a path in another case (../Shorts/) make shorts an input', () => {
+  const data = 'videos/one/shorts/label.json';
+  write(data, '{"text": "Label"}');
+  for (const [file, text] of [['videos/one/scenes/title.mts', "export { default } from '../shorts/label.json';\n"],
+    ['videos/one/scenes/title.ts', "export { default } from '../Shorts/label.json';\n"]] as const) {
+    write(file, text);
+    const before = fingerprint();
+    write(data, '{"text": "New label"}');
+    check(fingerprint() !== before, `${file} (${text.trim()}) left shorts/ out`);
+    write(data, '{"text": "Label"}');
+    rmSync(path.join(scratch, file));
+  }
+  rmSync(path.join(scratch, data));
+});
 test('the shipped render.ts, which names every delivery folder in its comments, makes none of them an input', () => {
   const own = path.join(scratch, 'scripts', 'render.ts'), had = existsSync(own) ? readFileSync(own) : null;
   mkdirSync(path.dirname(own), { recursive: true });

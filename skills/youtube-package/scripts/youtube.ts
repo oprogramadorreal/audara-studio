@@ -63,10 +63,12 @@
 //            inside the video). With --video and no folder, the video's package and then each language's are
 //            checked; --full also asks the package for its subtitles when the narration is heard, as
 //            soundtrack's subtitles.ts takes its words (its scripts/heard.ts, read from beside this skill): each
-//            file video.json plays on its own, data/words.json where the video's mix places them
-//            (audio/mix.wav.request.json) when that mix was made from these words (its record's sha256 of
-//            data/words.json) and is the one it made (outputs["mix.wav"]), and at their own times on the file
-//            they were timed on (by its sha256, audioSha256; else a path the words name; else its name, when
+//            file video.json plays on its own, data/words.json in the video's mix (audio/mix.wav.request.json)
+//            when that mix was made from these words (its record's sha256 of data/words.json) and is the one it
+//            made (outputs["mix.wav"]): in every voice block and the music that play the file they were timed on
+//            (by its sha256), each only while it plays, or as they are when timed on the mix itself (a mix that
+//            never played their file holds none of them when the video plays that file); and at their own times
+//            on the file they were timed on (by its sha256, audioSha256; else a path the words name; else its name, when
 //            only one file played has it); put on the video's clock by video.json's segments, to the
 //            microsecond, until the video's end. Narration heard nowhere needs no subtitles.
 //   srt:     bun <skill>/scripts/youtube.ts srt --video <video> --lang <code> [...]

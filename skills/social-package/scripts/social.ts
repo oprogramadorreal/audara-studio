@@ -19,23 +19,27 @@
 //          codecs (the ones the place lists; audara's H.264 with AAC in MP4 goes everywhere), its length (the
 //          file's, or its packets' where it records none, as a WebM streamed while recording doesn't; with
 //          neither, a warning), size (TikTok's posting API: 360 to 4096 px a side), frame rate (its average, held
-//          to a place's lowest rate; and the fastest it holds, held to its highest: the shortest time 3 frame
-//          intervals in a row all stay within, from its packets' times on the stream's own clock, no decoding, so
-//          one frame early, late or extra doesn't count; over a limit only when shorter than the limit's interval
-//          by more than half a tick of that clock, what rounding each time to it can cost), video bitrate, shape
-//          (as shown: a non-square pixel's file is measured as it displays), 4:2:0 colour, its index at the front
-//          (faststart) and its bytes.
+//          to a place's lowest rate; and the fastest it holds, held to its highest, from its packets' times on the
+//          stream's own clock, no decoding: over a limit when 3 frame intervals in a row are all shorter than the
+//          limit's by more than half a tick of that clock, what rounding each time to it can cost, or when two
+//          seconds' worth of intervals at the limit (the whole file, if shorter) take less time than one fewer at
+//          the limit, less a tick; so one frame early, late or extra doesn't count, and a burst does, and so does a
+//          steady 61 fps on a millisecond clock), video bitrate, shape (as shown: a non-square pixel's file is
+//          measured as it displays), its pixels' shape, interlacing, 4:2:0 colour, an MP4's edit lists, its index at
+//          the front (faststart) and its bytes.
 //          --premium: the X account has Premium (posts up to 25,000 characters, longer and bigger videos; through
 //          X's API, Premium or verified).
 //          --route: how the post goes up. app (the default): by hand, in the place's app or on its website. api:
 //          through the place's publishing API (a scheduler, or a script). A limit a place documents only for its
 //          API is a note on app and a FAIL on api: TikTok's 360 to 4096 px a side, 23 to 60 fps, codecs,
 //          containers, 10:00, 4 GB and 2,200 characters (its 3:00, which some accounts pass, warns); Instagram's
-//          1920 px wide, 23 to 60 fps, 25 Mbps of video, codecs, containers, 4:2:0 colour, sound of 48 kHz at most
-//          in mono or stereo, 3 s to 15:00 and 300 MB; Facebook's 3 to 90 s, 24 to 60 fps and codecs; X's 0.5 s
-//          at least. X's web upload's (1920x1200, 40 fps, 25 Mbps, 2.39:1; X Help's 2:20, 4 hours with Premium)
-//          is a note on api, where X's API's holds (60 fps, 3:1, 20:00, 6 hours with Premium). Other places give
-//          no separate API limits here.
+//          1920 px wide, 23 to 60 fps, 25 Mbps of video, codecs, containers, no edit lists, its index at the front,
+//          progressive scan, 4:2:0 colour, sound of 48 kHz at most in mono or stereo, 3 s to 15:00 and 300 MB;
+//          Facebook's 3 to 90 s, 24 to 60 fps and codecs; X's 0.5 s at least. X's web upload's (1920x1200, 40 fps,
+//          25 Mbps, 2.39:1; X Help's 2:20, 4 hours with Premium) is a note on api, where X's API's holds (60 fps,
+//          3:1, 20:00, 6 hours with Premium). The formats X's API page gives (4:2:0 colour, progressive scan, square
+//          pixels, AAC-LC, mono or stereo) FAIL on both routes: X Help gives its web upload none of its own. Other
+//          places give no separate API limits here.
 //          FAIL is a limit the destination documents for that route (its app, its web upload or its publishing
 //          API, as the line says): it would refuse, cut or ignore the post there. warn and note are advice: an
 //          encoding that suits every place, or what another route to the same place takes, is a note.
@@ -184,6 +188,9 @@ const LIMITS = {
     fpsMin: apiRule(23, SRC.igApi), fpsMax: apiRule(60, SRC.igApi),
     mbps: apiRule(25, SRC.igApi),                  // "Video bitrate: VBR, 25Mbps maximum" (the video's, measured)
     yuv420: apiRule(1, SRC.igApi),                 // 4:2:0 colour only (documented; the number isn't used)
+    // "MOV or MP4 (MPEG-4 Part 14), no edit lists, moov atom at the front of the file"; "progressive scan" (the
+    // numbers aren't used)
+    noEditLists: apiRule(1, SRC.igApi), moovFront: apiRule(1, SRC.igApi), progressive: apiRule(1, SRC.igApi),
     audioRate: apiRule(48000, SRC.igApi), audioChannels: apiRule(2, SRC.igApi),
     shape: rule(9 / 16, SRC.igTips),               // 9:16 without borders, for recommendations
     // "HEVC or H.264", "AAC" (the API's spec; Meta's ad spec says H.264; the app lists none)
@@ -236,7 +243,10 @@ const LIMITS = {
     web: { landscape: [1920, 1200], portrait: [1200, 1900], fps: 40, mbps: 25, aspect: 2.39, src: SRC.xVideos, read: '2026-12-11' },
     aspect: rule(3, SRC.xApi),                     // the API: between 1:3 and 3:1
     fpsMax: rule(60, SRC.xApi),                    // the API (--route api): the fastest frames
+    // the format rules of X's API page FAIL on both routes (X Help gives its web upload no format of its own):
     yuv420: rule(1, SRC.xApi),                     // YUV 4:2:0 only
+    progressive: rule(1, SRC.xApi),                // "Must use progressive scan"
+    squarePixels: rule(1, SRC.xApi),               // "Pixel aspect ratio: must have 1:1"
     audioChannels: rule(2, SRC.xApi),              // mono or stereo; AAC-LC only (not HE-AAC)
     srtBytes: rule(1 * MiB, SRC.xApi),             // SRT only
     // "H.264 High Profile recommended"; "AAC-LC only (HE-AAC not supported)"
@@ -460,15 +470,19 @@ function report(out: Finding[], dest: Destination): number {
 
 type Media = {
   bytes: number; duration?: number; container: string; format: string; mbps?: number; faststart?: boolean;
+  /** an MP4's or MOV's tracks that carry an edit list (an elst box: ffmpeg writes one for AAC's start-up delay and for
+   *  B-frames), read from its boxes (mp4Layout) */
+  editLists?: number;
   /** 'packets': the file records no length (a WebM streamed as it was recorded), so it was measured from its packets */
   lengthFrom?: 'file' | 'packets';
   /** the video's own bitrate (Mbps): its stream's, as the file records it, else the file's less its sound's */
   videoMbps?: { mbps: number; from: string };
   /** index: the stream's in the file (the one read, and the one ffmpeg takes a frame from); w x h: the frame as stored
-   *  (turned as it plays); dw x dh: as it displays (its pixels' shape applied), for shape; fps: its average rate;
-   *  held: the shortest time 3 frame intervals in a row all stay within (topRate), and tick: its clock's step, both
-   *  in seconds; fpsTop: 1/held, the fastest rate it holds */
-  video?: { index: number; codec: string; profile: string; w: number; h: number; dw: number; dh: number; sar: string; frames?: number; pixFmt: string; fps?: number; fpsTop?: number; held?: number; tick?: number; bits: number; space: string; range: string; transfer: string };
+   *  (turned as it plays); dw x dh: as it displays (its pixels' shape applied), for shape; frames: its packets, as the
+   *  file records them or as counted; fps: its average rate; gaps: the times between its frames as they show, held:
+   *  the shortest time 3 of them in a row all stay within, and tick: its clock's step, all in seconds (topRate);
+   *  field: its field order as ffprobe names it (progressive, tt, bb, tb, bt, unknown, or none) */
+  video?: { index: number; codec: string; profile: string; w: number; h: number; dw: number; dh: number; sar: string; field: string; frames?: number; pixFmt: string; fps?: number; gaps?: number[]; held?: number; tick?: number; bits: number; space: string; range: string; transfer: string };
   audio?: { codec: string; profile: string; rate: number; channels: number };
 };
 
@@ -515,12 +529,15 @@ function probe(file: string, rates = true): { media?: Media; error?: string } {
     const fps = rate(vs.avg_frame_rate) ?? rate(vs.r_frame_rate);
     // the fastest rate it holds, measured from its packets (a variable rate's burst hides in its average: 120 fps
     // for half a second averages 24 over 4.5 s); not for a cover, or a still picture's codec
-    const top = rates && !STILL_CODECS.has(String(vs.codec_name)) ? topRate(file, index, String(vs.time_base ?? '')) : undefined;
+    const still = STILL_CODECS.has(String(vs.codec_name));
+    const top = rates && !still ? topRate(file, index, String(vs.time_base ?? '')) : undefined;
     media.video = {
       index, codec: String(vs.codec_name ?? '?'), profile: String(vs.profile ?? ''),
       w: rot === 90 ? ch : cw, h: rot === 90 ? cw : ch, dw: rot === 90 ? ch : dw, dh: rot === 90 ? dw : ch,
-      sar: sar !== 1 ? `${sm![1]}:${sm![2]}` : '1:1', frames: positive(vs.nb_frames),
-      pixFmt, fps, fpsTop: top ? 1 / top.held : undefined, held: top?.held, tick: top?.tick, bits,
+      sar: sar !== 1 ? `${sm![1]}:${sm![2]}` : '1:1', field: String(vs.field_order ?? ''),
+      // (its frames: the packets the file records, else those counted, never its length times a nominal rate)
+      frames: positive(vs.nb_frames) ?? top?.count ?? (still ? packetCount(file, index) : undefined),
+      pixFmt, fps, gaps: top?.gaps, held: top?.held, tick: top?.tick, bits,
       space: String(vs.color_space ?? ''), range: String(vs.color_range ?? ''), transfer: String(vs.color_transfer ?? ''),
     };
     // the video's bitrate: its stream's (MP4 records it; Matroska's muxers often as a BPS tag), else the file's less
@@ -533,8 +550,14 @@ function probe(file: string, rates = true): { media?: Media; error?: string } {
     }
   }
   if (as) media.audio = { codec: String(as.codec_name ?? '?'), profile: String(as.profile ?? ''), rate: +(as.sample_rate ?? 0), channels: +(as.channels ?? 0) };
-  if (/mp4|mov/.test(format)) media.faststart = moovFirst(file);
+  if (/mp4|mov/.test(format)) { const l = mp4Layout(file); media.faststart = l.moovFirst; media.editLists = l.editLists; }
   return { media };
+}
+
+/** A stream's packets, counted (ffprobe reads them without decoding). */
+function packetCount(file: string, index: number): number | undefined {
+  const r = run([FFPROBE, '-v', 'error', '-select_streams', String(index), '-count_packets', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', file]);
+  return r.code === 0 ? positive(r.out.trim()) : undefined;
 }
 
 /** A file's length from its packets' times, read without decoding: from the first packet's start to the last one's
@@ -552,13 +575,11 @@ function packetSpan(file: string): number | undefined {
   return end > start ? end - start : undefined;
 }
 
-/** The fastest a video stream's frames come, from its packets' times on the stream's own clock (its time base), read
- *  without decoding: `held`, the shortest time that 3 frame intervals in a row all stay within (4 frames), and
- *  `tick`, the clock's step, both in seconds. So one frame early or late, or one extra frame (each makes at most two
- *  short intervals in a row) doesn't count, and a burst of 4 frames or more does. Each time is rounded to that clock,
- *  so an interval can read up to a tick short: `over` allows half of one. Undefined when fewer than 4 packets carry a
- *  time. */
-function topRate(file: string, index: number, timeBase: string): { held: number; tick: number } | undefined {
+/** A video stream's frames from its packets' times on the stream's own clock (its time base), read without decoding:
+ *  `gaps`, the times between frames in the order they show (a microsecond or less apart is one frame shown twice, not
+ *  a rate: left out), `held`, the shortest time that 3 gaps in a row all stay within (4 frames), `tick`, the clock's
+ *  step, all in seconds, and `count`, the packets with a time. Undefined when fewer than 4 frames carry a time. */
+function topRate(file: string, index: number, timeBase: string): { gaps: number[]; held: number; tick: number; count: number } | undefined {
   const tb = /^(\d+)\/(\d+)$/.exec(timeBase);
   const tick = tb && +tb[1] > 0 && +tb[2] > 0 ? +tb[1] / +tb[2] : undefined;
   // (the times in the clock's own ticks, exact; with no time base, in seconds as ffprobe prints them, to the microsecond)
@@ -567,19 +588,42 @@ function topRate(file: string, index: number, timeBase: string): { held: number;
   // (in the order they show: a file with B-frames stores them out of it)
   const t = r.out.split('\n').map((x) => parseFloat(x)).filter(Number.isFinite).sort((a, b) => a - b);
   const step = tick ?? 1e-6;
-  // (intervals of a microsecond or less are one frame shown twice, not a rate)
-  const d = t.slice(1).map((x, i) => (x - t[i]) * (tick ?? 1)).filter((x) => x > 1e-6);
+  const gaps = t.slice(1).map((x, i) => (x - t[i]) * (tick ?? 1)).filter((x) => x > 1e-6);
   let held = Infinity;
-  for (let i = 0; i + 3 <= d.length; i++) held = Math.min(held, Math.max(d[i], d[i + 1], d[i + 2]));
-  return Number.isFinite(held) ? { held, tick: step } : undefined;
+  for (let i = 0; i + 3 <= gaps.length; i++) held = Math.min(held, Math.max(gaps[i], gaps[i + 1], gaps[i + 2]));
+  return Number.isFinite(held) ? { gaps, held, tick: step, count: t.length } : undefined;
 }
 
-/** Whether a video's frames come faster than `limit` fps: the fastest it holds (topRate) shorter than 1/limit by more
- *  than half its clock's tick, what rounding each time to that clock can cost (a 60 fps file on a WebM's
- *  milliseconds, 16 and 17 ms apart, holds 17; 61 fps on microseconds is over 60). With no packet times, its average. */
-function over(v: NonNullable<Media['video']>, limit: number): boolean {
-  if (v.held !== undefined) return v.held < 1 / limit - v.tick! / 2 - 1e-6;
-  return v.fps !== undefined && v.fps > limit + 0.01;
+/** Whether a video's frames come faster than `limit` fps, and if so how fast, from the stretch that decides it (its
+ *  rate, and that rate as a line says it); undefined when they don't. Over it is either of:
+ *  a burst: 3 gaps in a row all shorter than 1/limit by more than half a tick of its clock, what rounding each time
+ *  to it can cost (held, from topRate; one frame early, late or extra makes at most two short gaps in a row, so it
+ *  doesn't count, and 4 frames or more do); or
+ *  a run: over k gaps in a row, k two seconds' worth at the limit (round(2 x limit); the whole file when it has
+ *  fewer, and 4 at least), less time than k - 1 gaps at the limit take, less a tick for the rounding of its two
+ *  ends: one stray frame a window allowed. It catches a steady rate just over the limit on a coarse clock: 61 fps
+ *  on a WebM's or an MP4's milliseconds steps 16 and 17 ms, every 3 gaps in a row hold a 17, and 120 of them take
+ *  1.967 s, under the 1.983 s 119 take at 60. A steady 60 there (2.000 s) isn't over 60.
+ *  With no packet times, its average against the limit. */
+function peak(v: NonNullable<Media['video']>, limit: number): { fps: number; text: string } | undefined {
+  if (v.gaps === undefined || v.held === undefined || v.tick === undefined) return v.fps !== undefined && v.fps > limit + 0.01 ? { fps: v.fps, text: fpsText(v.fps) } : undefined;
+  const { gaps: g, held, tick } = v;
+  if (held < 1 / limit - tick / 2 - 1e-6) return rateHeld(1, held, tick / 2);
+  const k = Math.min(Math.round(2 * limit), g.length);
+  if (k < 4) return undefined;
+  // (the shortest span of k gaps in a row, from their running sums)
+  const sums = [0];
+  for (const x of g) sums.push(sums[sums.length - 1] + x);
+  let span = Infinity;
+  for (let i = 0; i + k < sums.length; i++) span = Math.min(span, sums[i + k] - sums[i]);
+  return span < (k - 1) / limit - tick - 1e-6 ? rateHeld(k, span, tick) : undefined;
+}
+const over = (v: NonNullable<Media['video']>, limit: number) => peak(v, limit) !== undefined;
+/** The rate of k gaps in `span` seconds, and as a line says it: a whole rate where the clock can't tell them apart
+ *  (`slack`, what rounding to it can cost the span), else to two decimals. */
+function rateHeld(k: number, span: number, slack: number): { fps: number; text: string } {
+  const n = Math.round(k / span);
+  return { fps: k / span, text: n > 0 && Math.abs(span - k / n) <= slack + 1e-6 ? `${n} fps` : `${(k / span).toFixed(2)} fps` };
 }
 
 /** The container, by the names LIMITS lists them with: mp4, mov and 3gp told apart by the file's brand, webm and mkv
@@ -607,23 +651,45 @@ function ebmlDocType(file: string): string | undefined {
   } finally { closeSync(fd); }
 }
 
-/** Whether an MP4's index (moov) comes before its data (mdat), so it plays while it downloads; read from the
- *  top-level boxes, without reading the file. */
-function moovFirst(file: string): boolean | undefined {
+/** An MP4's or MOV's layout, from its boxes, without decoding: `moovFirst`, whether its index (moov) comes before its
+ *  data (mdat), so it plays while it downloads (from the top-level boxes); `editLists`, how many of its tracks carry
+ *  an edit list (moov > trak > edts > elst), read from the index alone. Each undefined where the boxes don't say. */
+function mp4Layout(file: string): { moovFirst?: boolean; editLists?: number } {
   const fd = openSync(file, 'r');
   try {
     const size = fstatSync(fd).size, b = Buffer.alloc(16);
+    let moovFirst: boolean | undefined, moov: { off: number; len: number } | undefined;
     for (let off = 0; off + 8 <= size;) {
       readSync(fd, b, 0, 16, off);
-      let len = b.readUInt32BE(0);
+      let len = b.readUInt32BE(0), head = 8;
       const type = b.toString('latin1', 4, 8);
-      if (type === 'moov') return true;
-      if (type === 'mdat') return false;
-      if (len === 1) len = Number(b.readBigUInt64BE(8)); else if (len === 0) return undefined;
-      if (len < 8) return undefined;
+      if (len === 1) { len = Number(b.readBigUInt64BE(8)); head = 16; } else if (len === 0) len = size - off;
+      if (len < head) break;
+      if (type === 'mdat' && moovFirst === undefined) moovFirst = false;
+      if (type === 'moov') { if (moovFirst === undefined) moovFirst = true; moov = { off: off + head, len: Math.min(len, size - off) - head }; break; }
       off += len;
     }
-    return undefined;
+    if (!moov || moov.len > 512 * MiB) return { moovFirst };
+    const m = Buffer.alloc(moov.len);
+    readSync(fd, m, 0, moov.len, moov.off);
+    // (the boxes inside one, each as its type and its contents' bounds)
+    const children = (from: number, to: number) => {
+      const out: { type: string; from: number; to: number }[] = [];
+      for (let off = from; off + 8 <= to;) {
+        let len = m.readUInt32BE(off), head = 8;
+        if (len === 1 && off + 16 <= to) { len = Number(m.readBigUInt64BE(off + 8)); head = 16; } else if (len === 0) len = to - off;
+        if (len < head || off + len > to) break;
+        out.push({ type: m.toString('latin1', off + 4, off + 8), from: off + head, to: off + len });
+        off += len;
+      }
+      return out;
+    };
+    let editLists = 0;
+    for (const trak of children(0, m.length).filter((c) => c.type === 'trak')) {
+      const edts = children(trak.from, trak.to).filter((c) => c.type === 'edts');
+      if (edts.some((e) => children(e.from, e.to).some((c) => c.type === 'elst'))) editLists++;
+    }
+    return { moovFirst, editLists };
   } finally { closeSync(fd); }
 }
 
@@ -635,18 +701,30 @@ function shapeOf(w: number, h: number): string {
 }
 // (a whole rate within 0.02% is that rate: packet times in microseconds put 120 fps at 119.99; 29.97 stays)
 const fpsText = (f: number) => `${Math.abs(f - Math.round(f)) < Math.max(0.005, f * 2e-4) ? Math.round(f) : f.toFixed(2)} fps`;
-/** A video's frame rate as a line says it: its average, and where it holds a faster one (over its average, as `over`
- *  reads a limit) that too: a whole rate where its clock can't tell them apart, else to two decimals. */
-const varies = (v: NonNullable<Media['video']>) => v.fps !== undefined && v.held !== undefined && over(v, v.fps);
-const topText = (v: NonNullable<Media['video']>) => {
-  const n = Math.round(1 / v.held!);
-  return n > 0 && Math.abs(v.held! - 1 / n) <= v.tick! / 2 + 1e-6 ? `${n} fps` : `${(1 / v.held!).toFixed(2)} fps`;
+/** A video's frame rate as a line says it: its average, and where a stretch of it is faster, that too ("up to"): the
+ *  stretch that puts it over `limit` where one is given and it is faster than the average, else the one faster than
+ *  its average (as `peak` reads one). A steady file is its average: a steady 61 fps is "61 fps" against 60. */
+const rateText = (v: NonNullable<Media['video']>, limit?: number) => {
+  const p = limit !== undefined ? peak(v, limit) : undefined;
+  if (v.fps === undefined) return p?.text ?? (v.held !== undefined ? rateHeld(1, v.held, v.tick! / 2).text : 'frame rate unknown');
+  const avg = fpsText(v.fps);
+  const faster = (x?: { fps: number; text: string }) => x !== undefined && x.fps > v.fps! && x.text !== avg;
+  const top = [p, v.gaps !== undefined ? peak(v, v.fps) : undefined].find(faster);
+  return top ? `${avg} on average, up to ${top.text}` : avg;
 };
-const rateText = (v: NonNullable<Media['video']>) => varies(v) ? `${fpsText(v.fps!)} on average, up to ${topText(v)}` : v.fps !== undefined ? fpsText(v.fps) : v.held !== undefined ? topText(v) : 'frame rate unknown';
-const ENCODE_FIX = 'shorts.ts burn makes H.264 and AAC (the shorts skill); for any file: ffmpeg -i <in> -c:v libx264 -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart <out.mp4>';
+/** An encode in H.264 and AAC; `vf`, a filter for its picture. Every encode offered is `clean`: with no edit list and
+ *  its sound and picture in step and as long as they were: no B-frames, and the sound's first 1,024 samples left out,
+ *  the room AAC's start-up delay takes, which an edit list would otherwise hide (Instagram's publishing API takes no
+ *  edit list, so a fix for another line mustn't fail that one; burn writes the same). */
+const ffmpegEncode = (vf = '', clean = true) => `ffmpeg -i <in>${vf ? ` -vf ${vf}` : ''}${clean ? ' -af atrim=start_sample=1024,asetpts=PTS-STARTPTS' : ''} -c:v libx264${clean ? ' -bf 0' : ''} -pix_fmt yuv420p -c:a aac -b:a 192k${clean ? ' -use_editlist 0 -avoid_negative_ts disabled' : ''} -movflags +faststart <out.mp4>`;
+const ENCODE_FIX = `shorts.ts burn makes H.264 and AAC (the shorts skill); for any file: ${ffmpegEncode()}`;
+const CLEAN_TAIL = 'with no edit list, its picture and sound in step and as long as they were (the sound\'s first 1,024 samples, 21 ms at 48 kHz, left out: the room AAC\'s start-up delay takes)';
+const EDITLIST_FIX = `shorts.ts burn <file.mp4> --out <copy.mp4> writes none (the shorts skill); for any file: ${ffmpegEncode('', true)} encodes it again ${CLEAN_TAIL}`;
 // (burn --fps only lowers a rate: a slower file is made a constant rate by showing each frame as long as it lasts)
-const RAISE_FIX = (fps: number) => `ffmpeg -i <in> -vf fps=${fps} -c:v libx264 -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart <out.mp4> makes a constant ${fps} fps copy, each frame repeated for as long as it shows (shorts.ts burn --fps only lowers a rate); a video made with code-video renders again at ${fps} fps (render.ts video --fps ${fps})`;
+const RAISE_FIX = (fps: number) => `${ffmpegEncode(`fps=${fps}`)} makes a constant ${fps} fps copy, each frame repeated for as long as it shows (shorts.ts burn --fps only lowers a rate); a video made with code-video renders again at ${fps} fps (render.ts video --fps ${fps})`;
 const FASTSTART_FIX = 'ffmpeg -i <in> -c copy -movflags +faststart <out.mp4> moves it without encoding again';
+// (for a file with no edit list, kept with none: ffmpeg writes them unless told not to)
+const FASTSTART_CLEAN = 'ffmpeg -i <in> -c copy -use_editlist 0 -movflags +faststart <out.mp4> moves it without encoding again, and with no edit list';
 const orList = (xs: string[]) => xs.length > 1 ? `${xs.slice(0, -1).join(', ')} or ${xs[xs.length - 1]}` : xs[0];
 const andList = (xs: string[]) => xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}` : xs[0];
 
@@ -697,8 +775,8 @@ function checkMedia(dest: Destination, file: string, add: Add) {
   const v = m.video;
   if (!v) { add('FAIL', name, 'no video in it'); return; }
   // a video plays for a time: a still picture (a cover, a frame) isn't one, whatever its name (its frames as the file
-  // counts them, else as its length and frame rate give them)
-  const frames = v.frames ?? (m.duration && v.fps ? m.duration * v.fps : 0);
+  // records them, else its packets counted)
+  const frames = v.frames ?? 0;
   if (m.container === 'image' || (STILL_CODECS.has(v.codec) && frames < 1.5)) {
     add('FAIL', name, `a still picture (${STILL_NAME[v.codec] ?? codecName(v.codec)}, ${v.w}x${v.h}), not a video: ${LABEL[dest]} posts a video file (MP4). A cover goes in its own field (upload.md says where)`);
     return;
@@ -730,7 +808,7 @@ function checkMedia(dest: Destination, file: string, add: Add) {
     P(r ? at(r) : 'note', '', msg);
   }
   // the frame rate: a place's lowest against the file's average, its highest against the fastest the file holds
-  // (topRate and over: a burst at 120 fps in a file that averages 24 is over 60, and so is 61 fps for two seconds)
+  // (peak: a burst at 120 fps in a file that averages 24 is over 60, and so is a steady 61 fps, on any clock)
   if (v.fps !== undefined && dest !== 'x') {
     const [lo, hi] = [L.fpsMin?.n ?? FPS_USUAL[0], L.fpsMax?.n ?? FPS_USUAL[1]];
     const slow = v.fps < lo - 0.01, fast = over(v, hi);
@@ -739,13 +817,33 @@ function checkMedia(dest: Destination, file: string, add: Add) {
       const r: Rule | undefined = L.fpsMax;
       const says = r ? `${r.api ? API_NAME[dest] : LABEL[dest]} takes ${lo} to ${hi} fps${cite(r)}${handTail(r)}` : `${LABEL[dest]} lists no frame rate; the places that give one take ${lo} to ${hi} fps`;
       // (a slower file needs its frames repeated, which burn --fps doesn't do; a constant 30 suits every place)
-      P(r ? at(r) : 'note', '', `${fast ? rateText(v) : fpsText(v.fps)}: ${says}; ${slow ? RAISE_FIX(30) : 'shorts.ts burn --fps 30 makes it 30'}`);
+      P(r ? at(r) : 'note', '', `${fast ? rateText(v, hi) : fpsText(v.fps)}: ${says}; ${slow ? RAISE_FIX(30) : 'shorts.ts burn --fps 30 makes it 30'}`);
     }
   }
-  if (m.faststart === false) {
-    const asks = dest === 'instagram' || dest === 'threads';
-    P(asks ? 'warn' : 'note', '', `its index (moov) is at the end: it can't start playing until it has all downloaded${asks ? `, and ${LABEL[dest]}'s publishing API asks for it at the front${cite(L.yuv420)}` : ''}; ${FASTSTART_FIX}`);
+  // an MP4's or MOV's layout: Instagram's publishing API takes no edit list (ffmpeg writes one for AAC's start-up delay
+  // and for B-frames) and the index at the front, a FAIL on --route api and a note by hand; elsewhere the index at the
+  // end is advice (Threads asks for it at the front)
+  if (dest === 'instagram' && m.editLists) {
+    const r = LIMITS.instagram.noEditLists;
+    P(at(r), '', `edit lists in ${m.editLists === 1 ? 'one track' : `${m.editLists} tracks`} (they move a track's start: ffmpeg writes them for AAC's start-up delay and for B-frames): Instagram's publishing API takes an MP4 or MOV with none${cite(r)}${handTail(r)}; ${EDITLIST_FIX}`);
   }
+  if (m.faststart === false) {
+    const late = "its index (moov) is at the end: it can't start playing until it has all downloaded";
+    if (dest === 'instagram') {
+      const r = LIMITS.instagram.moovFront;
+      P(at(r), '', `${late}, and Instagram's publishing API takes it at the front only${cite(r)}${handTail(r)}; ${!m.editLists ? FASTSTART_CLEAN : API ? 'the copy without edit lists above puts it there too' : FASTSTART_FIX}`);
+    } else P(dest === 'threads' ? 'warn' : 'note', '', `${late}${dest === 'threads' ? `, and Threads' publishing API asks for it at the front${cite(L.yuv420)}` : ''}; ${FASTSTART_FIX}`);
+  }
+  // interlaced video (a field order ffprobe knows: tt, bb, tb, bt): Instagram's publishing API and X take progressive
+  // scan only, and X square pixels only (a FAIL on both routes, as X's other format rules are)
+  const interlaced = /^(tt|bb|tb|bt)$/.test(v.field);
+  const deinterlace = (clean: boolean) => `${ffmpegEncode('bwdif=mode=send_frame', clean)} deinterlaces it, a whole picture a frame at the same rate${clean ? `, ${CLEAN_TAIL}` : ''}; or shorts.ts burn <file.mp4> --out <copy.mp4>, which makes an interlaced picture progressive as it encodes (the shorts skill)`;
+  if (interlaced && dest === 'instagram') {
+    const r = LIMITS.instagram.progressive;
+    P(at(r), '', `interlaced (field order ${v.field}): Instagram's publishing API takes progressive scan only${cite(r)}${handTail(r)}; ${deinterlace(true)}`);
+  }
+  if (interlaced && dest === 'x') P('FAIL', '', `interlaced (field order ${v.field}): X takes progressive scan only${cite(LIMITS.x.progressive)}; ${deinterlace(true)}`);
+  if (v.sar !== '1:1' && dest === 'x') P('FAIL', '', `pixels of ${v.sar}, not square (${w}x${h} stored, shown ${dw}x${dh}): X takes square pixels only, a pixel aspect of 1:1${cite(LIMITS.x.squarePixels)}; shorts.ts burn <file.mp4> --out <copy.mp4> writes it in square pixels at the size it shows; for any file: ${ffmpegEncode(`scale=${Math.round(dw / 2) * 2}:${Math.round(dh / 2) * 2},setsar=1`)}`);
   if (!m.audio) P('note', '', 'no sound: it plays silent');
   if (v.transfer === 'smpte2084' || v.transfer === 'arib-std-b67') P('note', '', `HDR (${v.transfer}): where it plays in SDR its colours change; look at it on a phone`);
 
@@ -792,8 +890,8 @@ function checkMedia(dest: Destination, file: string, add: Add) {
   if (dest === 'x') {
     const X = LIMITS.x, W = X.web;
     // the web upload's limits FAIL by hand (x.com's composer) and are notes on --route api, where the API's hold (60
-    // fps, 1:3 to 3:1, 0.5 s to 20:00); its frame rate is the fastest the file holds (over: a burst at 120 fps in a
-    // file that averages 24 is over 40, and so is 41 fps for two seconds)
+    // fps, 1:3 to 3:1, 0.5 s to 20:00); its frame rate is the fastest the file holds (peak: a burst at 120 fps in a
+    // file that averages 24 is over 40, and so is a steady 41 fps)
     const web: Level = API ? 'note' : 'FAIL';
     const fits = (w <= W.landscape[0] && h <= W.landscape[1]) || (w <= W.portrait[0] && h <= W.portrait[1]);
     const fast = over(v, W.fps);
@@ -803,10 +901,10 @@ function checkMedia(dest: Destination, file: string, add: Add) {
       // social-package skill's recipe)
       const size = Math.abs(dw / dh - 9 / 16) < 0.01 ? '720x1280' : Math.abs(dw / dh - 16 / 9) < 0.01 ? '1280x720' : fitIn(dw, dh);
       const [fps, profile] = [30, `x-web-${Math.min(...size.split('x').map(Number))}p30`];
-      const what = [[!fits ? `${w}x${h}` : '', fast ? rateText(v) : ''].filter(Boolean).join(' at '), heavy ? `${m.videoMbps!.mbps.toFixed(1)} Mbps of video (${m.videoMbps!.from})` : ''].filter(Boolean).join(', ');
+      const what = [[!fits ? `${w}x${h}` : '', fast ? rateText(v, W.fps) : ''].filter(Boolean).join(' at '), heavy ? `${m.videoMbps!.mbps.toFixed(1)} Mbps of video (${m.videoMbps!.from})` : ''].filter(Boolean).join(', ');
       P(web, '', `${what}: X's web upload takes at most 1920x1200 (1200x1900 upright), ${W.fps} fps and ${W.mbps} Mbps (${W.src.name}, read ${W.read})${API ? ', not its API' : ''}; shorts.ts burn <name>.<version>.mp4 --size ${size} --fps ${fps} --out <name>.<version>.${profile}.mp4 makes a copy it takes from the approved version (its captions and voice as they are), beside it`);
     }
-    if (API && over(v, X.fpsMax.n)) P('FAIL', '', `${rateText(v)}: X's API takes ${X.fpsMax.n} fps at most${cite(X.fpsMax)}; shorts.ts burn --fps 30 makes it 30`);
+    if (API && over(v, X.fpsMax.n)) P('FAIL', '', `${rateText(v, X.fpsMax.n)}: X's API takes ${X.fpsMax.n} fps at most${cite(X.fpsMax)}; shorts.ts burn --fps 30 makes it 30`);
     const ratio = Math.max(dw / dh, dh / dw);
     if (ratio > W.aspect + 0.001) {
       const wide = ratio > X.aspect.n + 0.001;
@@ -868,7 +966,7 @@ function checkMedia(dest: Destination, file: string, add: Add) {
   const sound = m.audio ? `${codecName(m.audio.codec)}${m.audio.profile && m.audio.codec === 'aac' ? ` ${m.audio.profile}` : ''} ${m.audio.rate / 1000} kHz ${m.audio.channels === 1 ? 'mono' : m.audio.channels === 2 ? 'stereo' : `${m.audio.channels} ch`}` : 'no sound';
   const shown = dw !== w || dh !== h ? `, shown ${dw}x${dh}: pixels ${v.sar}` : '';
   const vrate = m.videoMbps ? `, ${m.videoMbps.mbps.toFixed(1)} Mbps video` : '';
-  const summary = `${w}x${h} (${shape}${shown}), ${(v.fps ?? v.fpsTop) !== undefined ? rateText(v) : 'frame rate unknown'}, ${secs !== undefined ? `${clock(secs)} (${secs.toFixed(2)} s${m.lengthFrom === 'packets' ? ', measured' : ''})` : 'length unknown'}, ${containerName(m.container)}, ${codecName(v.codec)}${v.profile ? ` ${v.profile}` : ''} ${v.pixFmt}${vrate} + ${sound}, ${bytes(m.bytes)}${m.faststart ? ', index at the front' : ''}`;
+  const summary = `${w}x${h} (${shape}${shown}), ${rateText(v)}, ${secs !== undefined ? `${clock(secs)} (${secs.toFixed(2)} s${m.lengthFrom === 'packets' ? ', measured' : ''})` : 'length unknown'}, ${containerName(m.container)}, ${codecName(v.codec)}${v.profile ? ` ${v.profile}` : ''} ${v.pixFmt}${interlaced ? ` interlaced (${v.field})` : ''}${vrate} + ${sound}, ${bytes(m.bytes)}${m.faststart ? ', index at the front' : ''}`;
   add(found.some((f) => f.level === 'FAIL' || f.level === 'warn') ? 'note' : 'ok', name, summary);
   for (const f of found) add(f.level, f.what, f.msg);
 }

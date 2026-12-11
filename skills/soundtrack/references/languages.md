@@ -158,8 +158,11 @@ read each as a native editor when you can, and say whose reading it is.
 - The words are taken where they are heard, by `scripts/heard.ts`, which subtitles.ts, youtube.ts's check
   and shorts.ts's snap share. Each file video.json plays is taken on its own: the video's mix
   (`audio/mix.wav`) when its record (`audio/mix.wav.request.json`) was made from these words (it holds this
-  words.json's sha256) and the mix is the one it made (its `outputs` sha256), a word at its time plus the
-  voice's placement; the words' own file, found by its sha256 (`audioSha256`), else a path the words name,
+  words.json's sha256) and the mix is the one it made (its `outputs` sha256): wherever the mix plays the file
+  the words were timed on, each voice block and the music by its sha256, a word at its time plus that block's
+  placement while the block plays it (one recording placed twice is heard twice; a song the mix trims loses the
+  lyrics it cut), or as they are when they were timed on the mix itself; a mix that never played their file
+  holds none of them when the video plays that file itself; the words' own file, found by its sha256 (`audioSha256`), else a path the words name,
   else a name only one played file has (two or more: a note, neither taken); music aside. Then onto the
   video's clock through those segments: `at` plus the time past `from`, edges exact to the microsecond as the
   render cuts them, segments that continue each other as one, a word cut to its segment, one in no segment

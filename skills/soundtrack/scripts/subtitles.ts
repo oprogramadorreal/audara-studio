@@ -40,17 +40,20 @@
 // they are heard (heard.ts, beside this script: youtube.ts check and shorts.ts snap take them so too), each file
 // video.json plays on its own. The video's mix, audio/mix.wav, when its record (audio/mix.wav.request.json) was made
 // from these words (its sha256 of data/words.json is the file's now) and the mix.wav played is the one it made (its
-// outputs["mix.wav"] is that file's sha256): a word is where the mix placed the voice (the record's shift, inside
-// the stretch the mix plays it). The file they were timed on: by its sha256 when the words keep one (audioSha256),
-// else a path they name (audio, source.audio), else its name when only one file played has it: at their own times
-// there. Other files, music, are left aside. None of those played: at their own times, and a note says why. Then
-// onto the video's clock: video.json's audio as one file plays it from 0; a list of segments plays each part of a
-// file a segment holds, at the segment's time ("at", from "from", for "dur"), to the microsecond as the render cuts
-// it: a word partly inside one is cut to it, one in none isn't heard, one a segment repeats is shown each time, and
-// segments that carry on one another (the same clock, edge to edge) are one. With a narration.txt (a
-// translation, one paragraph per narration line), from it: timed on the language's dubbed voice when dub.py placed
-// it from that text (the paragraphs it recorded, word for word), else each translated sentence shown while its
-// original sentence is spoken, spread over that speech by length (Japanese, Chinese, Thai, Khmer, Lao and Burmese
+// outputs["mix.wav"] is that file's sha256): a word is where the mix placed the file it was timed on, in each voice
+// block and the music that plays that file (by its sha256, as the record has it; else the layer it names), each at
+// its own place and only inside the stretch it plays (a recording used twice is heard twice, a song's cut lyrics
+// not at all); words timed on the mix itself at their own times in it; a mix that never played their file holds
+// none of them when video.json plays that file itself. The file they were timed on: by its sha256 when the words
+// keep one (audioSha256), else a path they name (audio, source.audio), else its name when only one file played has
+// it: at their own times there. Other files, music, are left aside. None of those played: at their own times, and
+// a note says why. Then onto the video's clock: video.json's audio as one file plays it from 0; a list of segments
+// plays each part of a file a segment holds, at the segment's time ("at", from "from", for "dur"), to the
+// microsecond as the render cuts it: a word partly inside one is cut to it, one in none isn't heard, one a segment
+// repeats is shown each time, and segments that carry on one another (the same clock, edge to edge) are one. With
+// a narration.txt (a translation, one paragraph per narration line), from it: timed on the language's dubbed voice
+// when dub.py placed it from that text (the paragraphs it recorded, word for word), else each translated sentence
+// shown while its original sentence is spoken, spread over that speech by length (Japanese, Chinese, Thai, Khmer, Lao and Burmese
 // split into their words first; never over a pause of a second or more; a paragraph whose sentences don't match
 // the original's one for one is spread over its whole line's speech, and said). Timed notes for words the picture
 // shows (the folder's notes.tsv: time, seconds, text) fill gaps in the narration. Written to the folder's
@@ -75,9 +78,6 @@
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-// (where the narration is heard, and the video's length as the engine resolves it: the rule youtube.ts check and
-// shorts.ts snap read too, from here)
-import { AS_THEY_ARE, mapWords, playedAudio, sameFile, videoLength as engineLength, wordsTiming } from './heard.ts';
 
 const argv = process.argv.slice(2);
 const VALUED = new Set(['video', 'words', 'translation', 'notes', 'lang', 'line', 'on', 'from', 'to', 'out', 'duration', 'fps', 'root']);
@@ -104,6 +104,12 @@ if (opts.has('help')) {
   console.log(lines.slice(0, end < 0 ? lines.length : end).map((l) => l.slice(3)).join('\n'));
   process.exit(0);
 }
+
+// where the narration is heard, and the video's length as the engine resolves it: heard.ts, beside this script, the
+// rule youtube.ts check and shorts.ts snap read too (loaded here, so a copy without it says so, as they do)
+const HEARD_TS = path.join(import.meta.dir, 'heard.ts');
+if (!existsSync(HEARD_TS)) fail(`where a video's narration is heard and how long the video is are read by scripts/heard.ts, beside this script, which isn't at ${HEARD_TS}: install the whole soundtrack skill (the audara-studio plugin), its scripts side by side`);
+const { AS_THEY_ARE, mapWords, playedAudio, sameFile, videoLength: engineLength, wordsTiming }: typeof import('./heard.ts') = await import(HEARD_TS);
 
 const ROOT = path.resolve(opt('root', '.')!);
 

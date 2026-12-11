@@ -5,7 +5,8 @@
 // FFMPEG and FFPROBE (the paths of other builds). Burning captions needs an ffmpeg with libass (its ass filter).
 // A file's clock starts at its first displayed frame: its frames, its sound (one that starts later stays later) and
 // its words are all counted from there. A range is half-open: its first frame, up to its end frame, not included.
-// A picture is placed as it is shown: upright, and in square pixels (anamorphic footage's are made square first).
+// A picture is placed as it is shown: upright, progressive and in square pixels (an interlaced one's fields made
+// frames, anamorphic footage's pixels made square, first).
 // An output never replaces a file the mode reads (one named, or one it finds: a dub's track, video.json), under its
 // own name, a hard link or its .part name (exit 2).
 //
@@ -26,9 +27,13 @@
 //             source's end, or a stretch with no frame left, is refused. --video reads data/words.json where the
 //             words are heard, by soundtrack's scripts/heard.ts (beside this skill: subtitles.ts and youtube-package's
 //             check read them by it too), each file video.json plays taken on its own: the video's mix,
-//             audio/mix.wav, at the words' times (in the voice file they were timed on) plus its placement of that
-//             voice (audio/mix.wav.request.json: the shift, and only while the mix plays that voice), when its record
-//             was made from these words and the mix is the one it made (their sha256 are the files' now); the file
+//             audio/mix.wav, at the words' times (in the file they were timed on) plus each placement the mix gives
+//             that file (audio/mix.wav.request.json: every voice block and the music playing it, by its sha256, each
+//             its own shift and only while it plays, so a recording used twice is heard twice and a trimmed song's cut
+//             lyric not at all), when its record was made from these words and the mix is the one it made (their
+//             sha256 are the files' now), and only with something tying the words to the mix (it played their file,
+//             they were timed on the mix itself, or its record names no layer and no other file played is theirs:
+//             a mix that never played their file holds none of them when the video plays that file itself); the file
 //             they were timed on, at their times: by its sha256 (words.json's audioSha256), else a path the words
 //             name ("audio", source.audio), else a name only one file played has (two: none taken, said); any other
 //             file (music) aside. None of them played: their own times, with a note saying why. On the video's clock:
@@ -36,8 +41,9 @@
 //             the word's time less its "from", cut to the segment (to the microsecond, as the render trims it), so a
 //             word no segment plays is left out, one a segment plays twice is there twice, and segments that carry
 //             on one another (one mix split in two) are one. The video ends where its final render
-//             (out/<video>/<video>.mp4) does, else as the engine resolves it: video.json's duration, else where its
-//             last segment ends, else data/audio.json's duration, else its one audio file's length. With --lang
+//             (out/<video>/<video>.mp4) does, its frames counted, else as the engine resolves it: video.json's
+//             duration, else where its last segment ends, else data/audio.json's duration, else its one audio file's
+//             length, in the frames the render makes of it (that length times the rate, rounded). With --lang
 //             <code>, that language's dub (dub/<code>/data/words-placed.json), refused unless placed from
 //             languages/<code>/narration.txt as it is now (its paragraphs, each run of whitespace one space): the
 //             edges stay as given (the short's range, one picture for every version), and a dubbed sentence either
@@ -106,14 +112,19 @@
 //             18 held to 20 Mb/s (a buffer of 4 Mb a second of picture, up to 40, so even a short file's average stays
 //             under 24 Mb/s: X on the web and Instagram's publishing API take 25 at most), a closed GOP every 2 s, its
 //             index at the front (faststart), AAC-LC 48 kHz stereo 192 kb/s, as long as the picture; its bitrate is
-//             measured on the file and reported. Its true peak is read after the AAC encode, which raises it (1.6 dB
-//             measured on speech over music): while it is over -1 dBTP, the sound alone is encoded again from its
-//             source, quieter by the excess and 0.5 dB, the picture copied, up to 4 times, each reported; still over,
-//             nothing is written (exit 1). --size scales it (720x1280 for X on the web), --fps caps its frame rate (30
+//             measured on the file and reported. No edit lists, which Instagram's publishing API refuses: no B-frames
+//             (at that CRF, a quarter larger on rendered motion graphics, about the same on camera footage), and the
+//             sound's first 1024 samples (21 ms) give way to the AAC encoder's priming, so every later one plays at
+//             its own time, in step with the picture. Its true peak is read after the AAC encode, which raises it
+//             (1.6 dB measured on speech over music): while it is over -1 dBTP, the sound alone is encoded again from
+//             its source, quieter by the excess and 0.5 dB, the picture copied, up to 4 times, each reported; still
+//             over, nothing is written (exit 1). --size scales it (720x1280 for X on the web), --fps caps its frame rate (30
 //             for X on the web, which takes 40 at most) everywhere in the file, not on average: a picture with any two
 //             frames closer than 1/fps (a variable rate's burst too), by more than half a tick of its clock (what
 //             rounding a timestamp to it can cost), is made a constant --fps, and the written file's closest frames
-//             are measured on its own clock, likewise, and reported (over the cap, nothing is written: exit 1).
+//             are measured on its own clock, likewise, and reported; a picture within the cap only by its own clock's
+//             rounding, over it on the finer clock it is written on, is encoded again, made a constant --fps (still
+//             over the cap, nothing is written: exit 1).
 //             --fps only caps: a 20 fps picture stays 20. To raise a rate (some places take 23 or 24 fps at least),
 //             make it constant first, its frames repeated (ffmpeg -i <in> -vf fps=30 <out.mp4>), or render it at 30.
 //             A file that records no length (a streamed WebM) is as long as its packets' times say.
@@ -124,14 +135,16 @@
 //             buttons from x 780 below y 840 filled) and the captions' box in white; on a landscape frame, the 90%
 //             title-safe area. They are ad-overlay guides: the platforms publish no safe area for posts.
 //   check:    bun <skill>/scripts/shorts.ts check <file.mp4> [--from <s> --to <s>]
-//             The delivered file: its length (against --to minus --from, to a frame), size (pixels that aren't
-//             square warn: an app that ignores their shape shows the picture stretched), frame rate (the fastest
-//             it holds over three frame gaps, not its average; over 60 by more than half a tick of the file's clock
-//             fails), codecs, profile, pixel format, its index at the front (faststart), its sound's loudness and
-//             true peak (over -1 dBTP fails), and its first and last frames. Exit 1 when something fails; a warning
-//             doesn't fail it. A silent sound and a black first or last frame are warnings, things to look at (a
-//             passage can be silent on purpose, a fade can start or end on black): the first frame is what a feed
-//             shows before play where no cover is set.
+//             The delivered file: its length (against --to minus --from, to a frame) and its frames, counted, size
+//             (pixels that aren't square warn: an app that ignores their shape shows the picture stretched), frame
+//             rate (the fastest it holds, not its average: over a limit when three frame gaps in a row are each
+//             shorter than 1/limit by more than half a tick of the file's clock, or when two seconds' worth of gaps in
+//             a row take less than one frame fewer at the limit would, less a tick; over 60 fails, over 40 names X on
+//             the web's limit), codecs, profile, pixel format, its index at the front (faststart), its sound's
+//             loudness and true peak (over -1 dBTP fails), and its first and last frames. Exit 1 when something
+//             fails; a warning doesn't fail it. A silent sound and a black first or last frame are warnings, things
+//             to look at (a passage can be silent on purpose, a fade can start or end on black): the first frame is
+//             what a feed shows before play where no cover is set.
 //
 // ffmpeg: Windows: winget install Gyan.FFmpeg. macOS: brew install ffmpeg-full (Homebrew's plain ffmpeg has had no
 // libass since 2026-01-13; ffmpeg-full isn't put on PATH: FFMPEG="$(brew --prefix ffmpeg-full)/bin/ffmpeg").
@@ -405,6 +418,29 @@ function frameGaps(f: Frames): { gaps: number[]; tick: number } {
 /** Frames `s` seconds apart on a clock of `tick` are faster than `L` frames a second: closer than 1/L by more than
  *  half a tick (what rounding each timestamp to its clock can cost) and a microsecond. */
 const fasterThan = (s: number, L: number, tick: number) => s < 1 / L - tick / 2 - 1e-6;
+/** Whether frames `gaps` apart (frameGaps) on a clock of `tick` come faster than `L` frames a second, the rule
+ *  social.ts's check keeps too: (a) a burst, three gaps in a row all shorter than 1/L by more than half a tick and a
+ *  microsecond (one stray frame makes two short gaps, not three); or (b) a run, any k = round(2L) gaps in a row
+ *  (two seconds' worth; the whole file when it has fewer; no run under 4) that take less than (k - 1)/L by more than
+ *  a tick and a microsecond (one stray frame a window allowed, a tick for its two ends' rounding): a steady 61 fps on
+ *  a millisecond clock, whose every three gaps hold a 17 ms one rounded up. `fps`: the rate of the window that
+ *  decides it (a burst's slowest gap, a run's gaps over its time). Fewer than three gaps: the stream's own, `own`. */
+function rateOver(gaps: number[], tick: number, L: number, own: number): { over: boolean; fps: number } {
+  if (gaps.length < 3) return { over: own > L + 0.01, fps: own };
+  let held = Infinity;
+  for (let i = 0; i + 3 <= gaps.length; i++) held = Math.min(held, Math.max(gaps[i], gaps[i + 1], gaps[i + 2]));
+  if (fasterThan(held, L, tick)) return { over: true, fps: 1 / held };
+  const k = Math.min(Math.round(2 * L), gaps.length);
+  let run = Infinity;
+  if (k >= 4) {
+    let s = 0;
+    for (let i = 0; i < k; i++) s += gaps[i];
+    run = s;
+    for (let i = k; i < gaps.length; i++) { s += gaps[i] - gaps[i - k]; run = Math.min(run, s); }
+  }
+  if (run < (k - 1) / L - tick - 1e-6) return { over: true, fps: k / run };
+  return { over: false, fps: Math.max(1 / held, Number.isFinite(run) ? k / run : 0) };
+}
 /** The first frame that leaves a steady rate's grid (frame k at k / rate after the first, within a quarter frame: a
  *  frame missing, held or drifting off), or -1 when none does. */
 function offGrid(f: Frames, c: Rate): number {
@@ -508,6 +544,10 @@ function media(file: string, needPicture = true, frames = false): Media {
 /** The filter that makes a picture's pixels square, at the size it is shown (m.w x m.h): first in every graph that
  *  places a window or a mark on it. Nothing for square pixels. */
 const squarePixels = (m: Media): string[] => (m.sar !== 1 ? [`scale=${m.w}:${m.h}:flags=lanczos`, 'setsar=1'] : []);
+/** An interlaced picture (its fields in either order) made progressive, a frame for each frame, before anything scales
+ *  it: scaled or encoded as frames, its two fields woven together comb every moving edge, and Instagram's API and X
+ *  take progressive scan only. */
+const progressive = (m: Media): string[] => (/^(tt|bb|tb|bt)$/.test(String(m.v?.field_order ?? '')) ? ['bwdif=mode=send_frame'] : []);
 const sarText = (m: Media) => String(m.v?.sample_aspect_ratio ?? '').replace(':', '/');
 
 /** Where a file's picture starts: its first displayed frame, in seconds after the point ffmpeg reads the file from
@@ -727,7 +767,12 @@ async function snap() {
     } else {
       process.env.FFPROBE ||= FFPROBE; // (its one audio file's length read by the ffprobe this script uses)
       const length = H.videoLength(vdir, vj);
-      if (length.seconds) { end = length.seconds; endFrom = length.from; }
+      // (in the frames the render will have: render.ts makes round(length x fps) of them, at video.json's fps, so
+      // a 59,200-sample WAV at 30 fps is 37 frames, though ffprobe's 1.233333 s floored would leave the last out)
+      if (length.seconds) {
+        const own = typeof vj.fps === 'number' && vj.fps > 0 && rational(vj.fps)?.text === R.text ? vj.fps : R.fps;
+        counted = Math.round(length.seconds * own); end = counted * R.den / R.num; endFrom = length.from;
+      }
     }
     const code = opt('lang');
     if (code) {
@@ -750,7 +795,10 @@ async function snap() {
       const doc = readJson(wf);
       const heard = H.wordsTiming(vdir, doc, end);
       words = wordsOf(doc, (ws) => H.mapWords(ws, heard.pieces));
-      source = `${rel(wf)}${heard.shift ? ` (${heard.shift > 0 ? '+' : ''}${heard.shift.toFixed(3)} s, where the video's mix plays them)` : ''}`;
+      // (each placement of their file in the mix, once: a recording it plays twice has two, the record's shift_s
+      // only the first)
+      const shifts = heard.shifts.some((x) => Math.abs(x) >= 0.0005) ? heard.shifts : [];
+      source = `${rel(wf)}${shifts.length ? ` (${shifts.map((x) => `${x > 0 ? '+' : ''}${x.toFixed(3)}`).join(' and ')} s, where the video's mix plays them)` : ''}`;
       if (Array.isArray(vj.audio) && heard.mapped.length) {
         const plays = new Map<string, string[]>();
         for (const s of heard.mapped) plays.set(s.name, [...(plays.get(s.name) ?? []), `at ${+s.at.toFixed(3)} s from ${+s.from.toFixed(3)} s for ${Number.isFinite(s.dur) ? `${+s.dur.toFixed(3)} s` : 'the rest'}`]);
@@ -1190,7 +1238,7 @@ function cut() {
   const fits = segs.filter((s) => s.fit);
   let graph: string;
   // (the picture as it is shown: pixels that aren't square made square first, so the window is the shape it shows)
-  const clock = [`setpts=PTS-STARTPTS${m.vfr ? `,fps=${R.text}` : ''}`, ...squarePixels(m)].join(',');
+  const clock = [...progressive(m), `setpts=PTS-STARTPTS${m.vfr ? `,fps=${R.text}` : ''}`, ...squarePixels(m)].join(',');
   if (!fits.length) graph = `[0:v]${clock},${crop},${scaleTo},format=yuv420p[v]`;
   else {
     const on = fits.map((s) => `gte(t,${T(s.f0)})*lt(t,${s.f1 >= total ? '1e9' : T(s.f1)})`).join('+');
@@ -1604,7 +1652,8 @@ function burn() {
   // a tick of its clock is allowed for, what rounding each timestamp to it can cost, and no more: a 30 fps picture
   // timed in milliseconds steps 33 and 34 ms, and on a 1/90 s clock 30 fps is three ticks, two ticks 45 fps. The
   // cap only lowers a rate: a 20 fps picture stays 20)
-  let outFps = m.fps, capped = false;
+  let capped = false;
+  const within: string[] = []; // (what is said of a picture taken as within the cap, unsaid if it proves not to be)
   const closestOf = (f: Frames) => {
     const { gaps, tick } = frameGaps(f);
     let closest = Infinity;
@@ -1619,13 +1668,14 @@ function burn() {
     const { closest, tick } = closestOf(readFrames(pic, m.v));
     const burst = fasterThan(closest, cap, tick);
     if (m.fps > cap + 0.01 || burst) {
-      outFps = cap; capped = true;
+      capped = true;
       if (burst && m.fps <= cap + 0.01) notes.push(`the picture's frames come as close as ${ms(closest)} apart (${fpsOf(closest)} fps there, on a ${clockOf(tick)} clock; ${+m.avgFps.toFixed(3)} fps on average, a variable rate): made a constant ${opt('fps')} fps, so no two are closer than 1/${opt('fps')} s`);
     } else {
-      notes.push(`the picture is ${+m.fps.toFixed(3)} fps${m.vfr ? ` on a variable rate` : ''}, ${apart(closest)}: already within --fps ${opt('fps')}`);
+      within.push(`the picture is ${+m.fps.toFixed(3)} fps${m.vfr ? ` on a variable rate` : ''}, ${apart(closest)}: already within --fps ${opt('fps')}`);
       // (a rate under the 23 or 24 some places take at least: --fps doesn't raise it)
       const avg = m.avgFps || m.fps;
-      if (avg > 0 && avg < 24 - 0.01) notes.push(`--fps only caps: the picture stays ${+avg.toFixed(3)} fps on average, under the 23 or 24 fps some places take at least. To raise it, make it a constant rate first, its frames repeated (ffmpeg -i ${rel(pic)} -vf fps=30 -c:v libx264 -crf 18 <picture.30.mp4>), or render it at 30, then burn that`);
+      if (avg > 0 && avg < 24 - 0.01) within.push(`--fps only caps: the picture stays ${+avg.toFixed(3)} fps on average, under the 23 or 24 fps some places take at least. To raise it, make it a constant rate first, its frames repeated (ffmpeg -i ${rel(pic)} -vf fps=30 -c:v libx264 -crf 18 <picture.30.mp4>), or render it at 30, then burn that`);
+      notes.push(...within);
     }
   }
   if (ass) {
@@ -1635,41 +1685,74 @@ function burn() {
   }
   // (the picture from its first frame at 0 s: the captions' clock, and the sound's; pixels that aren't square made
   // square, at the size it is shown)
-  const vf: string[] = ['setpts=PTS-STARTPTS'];
-  if (TW !== m.w || TH !== m.h || m.sar !== 1) vf.push(`scale=${TW}:${TH}:flags=lanczos`, 'setsar=1');
+  const vfOf = (fps: boolean) => {
+    const vf: string[] = [...progressive(m), 'setpts=PTS-STARTPTS'];
+    if (TW !== m.w || TH !== m.h || m.sar !== 1) vf.push(`scale=${TW}:${TH}:flags=lanczos`, 'setsar=1');
+    if (fps) vf.push(`fps=${rational(opt('fps'))!.text}`);
+    if (ass) vf.push(`ass=filename=${filterPath(ass)}${fontsdir ? `:fontsdir=${filterPath(fontsdir)}` : ''}`);
+    // (an untagged picture is taken as HD video is, BT.709, and tagged so: players guess otherwise)
+    if (!m.v?.color_space || m.v.color_space === 'unknown') vf.push('setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709');
+    vf.push('format=yuv420p');
+    return vf.join(',');
+  };
   if (m.sar !== 1) notes.push(`the picture's pixels aren't square (${sarText(m)}: stored ${m.stored.w}x${m.stored.h}, shown ${m.w}x${m.h}): written in square pixels at ${TW}x${TH}`);
-  if (capped) vf.push(`fps=${rational(opt('fps'))!.text}`);
-  if (ass) vf.push(`ass=filename=${filterPath(ass)}${fontsdir ? `:fontsdir=${filterPath(fontsdir)}` : ''}`);
-  // (an untagged picture is taken as HD video is, BT.709, and tagged so: players guess otherwise)
-  if (!m.v?.color_space || m.v.color_space === 'unknown') vf.push('setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709');
-  vf.push('format=yuv420p');
   const length = m.vdur;
   if (!(length > 0)) fail(`${rel(pic)}: no length to read, from the file or its packets' times`);
   if (m.measured) notes.push(`${rel(pic)} records no length (a WebM streamed as it was recorded, say): ${length.toFixed(3)} s, measured from its packets`);
-  const args = ['-i', pic];
-  if (sound) args.push('-i', sound);
   const aIn = sound ? media(sound, false) : undefined;
   if (sound && !aIn!.a) fail(`--audio ${opt('audio')}: no sound in it`);
   const has = sound ? true : !!m.a;
-  args.push('-map', '0:v:0');
-  if (has) args.push('-map', sound ? '1:a:0' : '0:a:0');
   // (CRF 18 held to 20 Mb/s: X on the web and Instagram's publishing API take 25 Mb/s at most, and a noisy picture at
   // CRF 18 alone came out at 128. The buffer, 4 Mb a second of picture up to 40, keeps even a short file's average
   // under 24 Mb/s: the encoder may spend 90% of it at once on top of the cap)
   const bufMb = clamp(4 * length, 1, 40);
-  args.push('-vf', vf.join(','), '-c:v', 'libx264', '-profile:v', 'high', '-preset', 'medium', '-crf', '18', '-maxrate', `${MAX_MBPS}M`, '-bufsize', `${+bufMb.toFixed(2)}M`, '-pix_fmt', 'yuv420p',
-    '-g', String(Math.max(1, Math.round(2 * outFps))), '-flags', '+cgop');
   // (the sound on the picture's clock, as long as the picture to the sample: --audio from its start, the picture's own
   // where the picture plays it, a late start kept late)
   const heardIn = sound ? aIn! : m;
   // (192 kb/s and no more: Instagram's publishing API gives AAC at 128 kb/s, which may be a ceiling)
   const AAC = ['-c:a', 'aac', '-profile:a', 'aac_low', '-b:a', '192k', '-ar', String(SR), '-ac', '2'];
   const snd = has ? soundOn(heardIn, 0, length) : undefined;
-  if (snd) args.push('-af', snd.filter, ...AAC);
+  // (no edit lists, which Instagram's publishing API refuses: ffmpeg writes one per track by default, the picture's
+  // to hide B-frames' delay, the sound's to hide the AAC encoder's 1024 samples of priming. So no B-frames (the
+  // picture's frames start at 0 as they are shown), and the sound's first 1024 samples left out for the priming to
+  // take their place (the rest keep their times, so the encoder's first packet, the priming's, is at 0): every sample
+  // after them plays at its own time, and the track is as long as the picture, by its index (-use_editlist 0 alone
+  // made a 4.00 s file 4.07 s and put the sound 21 ms late). No B-frames cost a quarter more bytes on rendered motion
+  // graphics at CRF 18 (8.07 MB against 6.23 for 8 s of 1080p60), about none on camera footage; negative composition
+  // offsets (-movflags +negative_cts_offsets) kept B-frames at no cost, but need readers of the ctts box's version 1)
+  const PRIMING = 1024;
+  const sndFilter = snd ? `${snd.filter}${snd.samples > PRIMING ? `,atrim=start_sample=${PRIMING}` : ''}` : '';
   const part = partOf(out);
-  const tail = ['-t', length.toFixed(6), '-movflags', '+faststart', '-f', 'mp4'];
-  args.push(...tail, part);
-  ffmpeg(args, `burning ${rel(out)}`, part);
+  const tail = ['-t', length.toFixed(6), '-use_editlist', '0', '-movflags', '+faststart', '-f', 'mp4'];
+  const encode = (fps: boolean) => {
+    const args = ['-i', pic, ...(sound ? ['-i', sound] : []), '-map', '0:v:0', ...(has ? ['-map', sound ? '1:a:0' : '0:a:0'] : []),
+      '-vf', vfOf(fps), '-c:v', 'libx264', '-profile:v', 'high', '-preset', 'medium', '-crf', '18', '-maxrate', `${MAX_MBPS}M`, '-bufsize', `${+bufMb.toFixed(2)}M`, '-pix_fmt', 'yuv420p',
+      '-bf', '0', '-g', String(Math.max(1, Math.round(2 * (fps ? cap : m.fps)))), '-flags', '+cgop',
+      ...(snd ? ['-af', sndFilter, ...AAC] : []), ...tail, part];
+    ffmpeg(args, `burning ${rel(out)}`, part);
+  };
+  encode(capped);
+  // (the cap read on what was written, on its own clock: its closest frames, by their timestamps, allowing half a tick
+  // of that clock and nothing of the source's. A source within the cap only by its own clock's rounding (frames two
+  // ticks of 1/75 s apart, 37.5 fps, exactly half a tick under 1/30) is over it on the finer clock it is written on:
+  // encoded again, made a constant --fps, and read again)
+  let fastest = '';
+  if (cap) {
+    let { closest, tick } = closestOf(readFrames(part, media(part).v));
+    if (fasterThan(closest, cap, tick) && !capped) {
+      for (const x of within) notes.splice(notes.indexOf(x), 1);
+      notes.push(`the picture's closest frames are within --fps ${opt('fps')} only by its own clock's rounding: written on a ${clockOf(tick)} clock they were ${ms(closest)} apart (${fpsOf(closest)} fps), so it was encoded again, made a constant ${opt('fps')} fps`);
+      capped = true;
+      encode(true);
+      ({ closest, tick } = closestOf(readFrames(part, media(part).v)));
+    }
+    if (fasterThan(closest, cap, tick)) {
+      rmSync(part, { force: true });
+      broke(`the encoded picture has frames ${ms(closest)} apart (${fpsOf(closest)} fps, on its ${clockOf(tick)} clock), over --fps ${opt('fps')}: ${rel(out)} isn't written`);
+    }
+    const rounded = closest < 1 / cap - 1e-6 ? `, its ${clockOf(tick)} clock's rounding allowed` : '';
+    fastest = `${Number.isFinite(closest) ? `, at most ${fpsOf(closest)} fps` : ''} (${apart(closest)}, within --fps ${opt('fps')}${rounded})`;
+  }
   // the delivered file's true peak at or under -1 dBTP: the AAC encode moves it (1.6 dB over the WAV's measured on
   // speech over music, more on bursts of noise, and not in step with the gain), so it is read on the encoded file, and
   // while it is over, the sound alone is encoded again from its source, quieter by the excess and 0.5 dB, the picture
@@ -1686,7 +1769,7 @@ function burn() {
           const was = peak;
           gain -= was - TP_MAX + 0.5;
           const again = path.join(work, 'again.mp4');
-          ffmpeg(['-i', part, ...snd.input, '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-af', `${snd.filter},volume=${gain.toFixed(2)}dB`, ...AAC, ...tail, again],
+          ffmpeg(['-i', part, ...snd.input, '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-af', `${sndFilter},volume=${gain.toFixed(2)}dB`, ...AAC, ...tail, again],
             `encoding ${rel(out)}'s sound again`);
           peak = loudness(again).TP;
           copyFileSync(again, part);
@@ -1698,18 +1781,6 @@ function burn() {
         broke(`the encoded sound's true peak is still ${db(peak, 'dBTP')} after ${TRIES} encodes, each quieter, over the ${TP_MAX} dBTP ceiling: ${rel(out)} isn't written.\n${notes.filter((x) => x.startsWith('the AAC encode')).map((x) => `  ${x}`).join('\n')}\nA quieter --audio (audio --target a few LU lower) is the next thing to try`);
       }
     }
-  }
-  // (the cap read on what was written, on its own clock: its closest frames, by their timestamps, allowing half a tick
-  // of that clock and nothing of the source's)
-  let fastest = '';
-  if (cap) {
-    const { closest, tick } = closestOf(readFrames(part, media(part).v));
-    if (fasterThan(closest, cap, tick)) {
-      rmSync(part, { force: true });
-      broke(`the encoded picture has frames ${ms(closest)} apart (${fpsOf(closest)} fps, on its ${clockOf(tick)} clock), over --fps ${opt('fps')}: ${rel(out)} isn't written`);
-    }
-    const rounded = closest < 1 / cap - 1e-6 ? `, its ${clockOf(tick)} clock's rounding allowed` : '';
-    fastest = `${Number.isFinite(closest) ? `, at most ${fpsOf(closest)} fps` : ''} (${apart(closest)}, within --fps ${opt('fps')}${rounded})`;
   }
   place(part, out);
   const got = media(out);
@@ -1847,11 +1918,15 @@ function check() {
     // length, against the stretch it was cut from
     const a = seconds('from'), b = seconds('to');
     if ((a === undefined) !== (b === undefined)) fail('--from and --to go together: the stretch the file was cut from');
-    const frames = Math.round(m.vdur * F);
+    // (its frames counted on its packets, not its length times a rate: a steady 61 fps that ffprobe guesses is a
+    // varying 60 has 244 frames in 4 s, not 240; and its rate, a varying one's average, not the common rate nearest)
+    const ft = readFrames(file, v);
+    const frames = ft.pts.length;
+    const shownFps = m.vfr && m.avgFps > 0 ? m.avgFps : F;
     if (a !== undefined && b !== undefined) {
       const want = b - a, off = m.vdur - want;
       if (Math.abs(off) <= 1 / F + 1e-3) ok(`length ${m.vdur.toFixed(3)} s (${frames} frames), the stretch's ${want.toFixed(3)} s to a frame`);
-      else bad(`length ${m.vdur.toFixed(3)} s: the stretch ${a}-${b} s is ${want.toFixed(3)} s, ${Math.abs(off).toFixed(3)} s ${off > 0 ? 'longer' : 'shorter'} (${Math.round(Math.abs(off) * F)} frames)`);
+      else bad(`length ${m.vdur.toFixed(3)} s: the stretch ${a}-${b} s is ${want.toFixed(3)} s, ${Math.abs(off).toFixed(3)} s ${off > 0 ? 'longer' : 'shorter'} (${Math.round(Math.abs(off) * shownFps)} frames)`);
     } else ok(`length ${m.vdur.toFixed(3)} s (${frames} frames)`);
     if (m.vdur > 180) warn(`over 3 minutes: YouTube doesn't count it as a Short, Instagram doesn't recommend a reel that long to new viewers`);
     // size (its shape as shown)
@@ -1860,20 +1935,20 @@ function check() {
     if (sw % 2 || sh % 2) bad(`size ${sw}x${sh}: odd, which H.264 players refuse`);
     else if (m.sar !== 1) warn(`size ${sw}x${sh} in pixels that aren't square (${sarText(m)}), shown ${m.w}x${m.h} (${shape}): an app that ignores the pixels' shape shows it stretched. burn writes square pixels`);
     else ok(`size ${m.w}x${m.h} (${shape})`);
-    // frame rate: the fastest the file holds, three frame gaps in a row (one stray frame doesn't count), as social.ts
-    // check judges it: a 120 fps burst among 12 fps footage averages under 30. Over a limit only by more than half a
-    // tick of the file's clock (what rounding a timestamp to it can cost: a steady 60 timed in milliseconds steps 16
-    // and 17 ms), and never the average or the stream's rate in its place: 61 fps for two seconds is over 60
+    // frame rate: the fastest the file holds, by its frames' timestamps (rateOver, social.ts check's rule): a burst of
+    // three gaps in a row (one stray frame doesn't count; a 120 fps burst among 12 fps footage averages under 30), or a
+    // run of two seconds' worth (one stray frame a window allowed: a steady 61 fps timed in milliseconds steps 16 and
+    // 17 ms, and every three gaps hold a 17). Over a limit only by more than the file's clock's rounding (a steady 60
+    // timed in milliseconds passes), and never the average or the stream's rate in its place
     const real = rate(v.r_frame_rate), avg = rate(v.avg_frame_rate);
     if (real && avg && Math.abs(real - avg) / real > 0.005) warn(`frame rate ${+avg.toFixed(3)} fps on average against ${+real.toFixed(3)} fps: a variable rate, which some apps play unevenly`);
-    const { gaps, tick } = frameGaps(readFrames(file, v));
-    let held = Infinity;
-    for (let i = 0; i + 3 <= gaps.length; i++) held = Math.min(held, Math.max(gaps[i]!, gaps[i + 1]!, gaps[i + 2]!));
-    // (fewer than four frames: the stream's own rate)
-    const over = (L: number) => (Number.isFinite(held) ? fasterThan(held, L, tick) : F > L + 0.01);
-    const shown = Number.isFinite(held) && F > 0 && fasterThan(held, F, tick) ? `${+F.toFixed(3)} fps, up to ${+(1 / held).toFixed(2)} fps` : `${+F.toFixed(3)} fps`;
-    if (over(60)) bad(`frame rate ${shown}: over 60, more than the destinations play (burn --fps 30 makes it constant)`);
-    else ok(`frame rate ${shown}${over(40) ? ' (X on the web takes 40 at most: burn --fps 30 for it)' : ''}`);
+    const { gaps, tick } = frameGaps(ft);
+    const at60 = rateOver(gaps, tick, 60, shownFps), at40 = rateOver(gaps, tick, 40, shownFps);
+    const own = shownFps > 0 ? rateOver(gaps, tick, shownFps, shownFps) : { over: false, fps: 0 };
+    // (the rate said is the window's that decides it, when it is faster than the file's own)
+    const upTo = (o: { fps: number }) => (o.fps > shownFps * 1.005 + 0.01 ? `, up to ${+o.fps.toFixed(2)} fps` : '');
+    if (at60.over) bad(`frame rate ${+shownFps.toFixed(3)} fps${upTo(at60)}: over 60, more than the destinations play (burn --fps 30 makes it constant)`);
+    else ok(`frame rate ${+shownFps.toFixed(3)} fps${own.over ? upTo(own) : ''}${at40.over ? ' (X on the web takes 40 at most: burn --fps 30 for it)' : ''}`);
     // codecs
     if (v.codec_name !== 'h264') bad(`video codec ${v.codec_name}: the destinations all take H.264 (burn writes it)`);
     else if (!/^high$/i.test(v.profile ?? '')) warn(`H.264 profile ${v.profile}: burn writes High, which every destination takes`);

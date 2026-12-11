@@ -3,7 +3,7 @@
 // translations, for a whole video or a stretch of it), with youtube-package's check reading what it writes, and the
 // layout from before 0.24.0 (a language in youtube/<code>/) read in place. No network, no paid call; check starts a
 // local Chrome only for thumbnails (none here). Run: bun evals/tests/test_subtitles.ts
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, existsSync, linkSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, existsSync, linkSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -908,6 +908,63 @@ try {
     const jaBody = ja.code === 0 ? readFileSync(path.join(np, 'videos', 'v', 'languages', 'ja', 'subtitles.ja.srt'), 'utf8') : '';
     expect('srt: a note keeps the spaces its text has, as a translation does (Thai "สวัสดี ครับ"); Japanese none between its own characters',
       /00:00:01,000 --> [^\n]*\nสวัสดี ครับ\n/.test(thBody) && /00:00:01,000 --> [^\n]*\n雪が降る\n/.test(jaBody), th.out + thBody + ja.out + jaBody);
+  }
+  {
+    // codex's sixth review of a998689: a recording whose words sound at 0.2-0.8 s ("First.") and 3.2-3.8 s
+    // ("Second."), and mixes of it as mix.py records them: its inputs by their path from the project with their
+    // sha256, the plan, each voice block's at, from and end, the music's
+    const sp6 = path.join(root, 'fix-sixth');
+    const take = Buffer.from('a stand-in for the recorded take'), music = Buffer.from('a stand-in for the music');
+    const takeSha = new Bun.CryptoHasher('sha256').update(take).digest('hex'), musicSha = new Bun.CryptoHasher('sha256').update(music).digest('hex');
+    const takeDoc = { audio: 'take.wav', audioSha256: takeSha, lines: [{ text: 'First.', words: [{ w: 'First.', start: 0.2, end: 0.8 }] }, { text: 'Second.', words: [{ w: 'Second.', start: 3.2, end: 3.8 }] }] };
+    /** videos/<name>/ playing `audio`, its mix's record `rec` (given videos/<name>/audio, the path its files are
+     *  recorded by), and its subtitles: their cues as "text@start". */
+    const sixth = (name: string, audio: unknown, duration: number, rec: (a: string) => object) => {
+      const vd = path.join(sp6, 'videos', name);
+      mkdirSync(path.join(vd, 'data'), { recursive: true }); mkdirSync(path.join(vd, 'audio'), { recursive: true });
+      writeFileSync(path.join(vd, 'audio', 'take.wav'), take); writeFileSync(path.join(vd, 'audio', 'music.wav'), music);
+      writeFileSync(path.join(vd, 'video.json'), JSON.stringify({ fps: 30, duration, audio }));
+      writeFileSync(path.join(vd, 'data', 'words.json'), JSON.stringify(takeDoc));
+      writeFileSync(path.join(vd, 'audio', 'mix.wav'), `a stand-in for ${name}'s mix`);
+      writeFileSync(path.join(vd, 'audio', 'mix.wav.request.json'), JSON.stringify({ data: { [`videos/${name}/data/words.json`]: sha256(path.join(vd, 'data', 'words.json')) },
+        outputs: { 'mix.wav': sha256(path.join(vd, 'audio', 'mix.wav')), 'music-only.wav': '0'.repeat(64) }, ...rec(`videos/${name}/audio`) }));
+      const p = runIn(sp6, ['--video', name, '--lang', 'en']);
+      const f = path.join(vd, 'languages', 'en', 'subtitles.en.srt'), body = existsSync(f) ? readFileSync(f, 'utf8') : '';
+      return { ...p, body, cues: [...body.matchAll(/^(\S+) --> \S+\n(.+)$/gm)].map((m) => `${m[2]}@${m[1]}`).join(' ') };
+    };
+    // (1) the recording used twice, a second at 0 from 0 and a second at 4 from 3 (mix.py's first match, voice[0], is
+    // the record's layer): both cues; the mix's 4-5 s played alone at 0 s has "Second." at 0.2 s; and a record from
+    // before voice rows kept "from" takes each block's from from its plan
+    const twice = (from: boolean) => (a: string) => ({ inputs: { [`${a}/take.wav`]: takeSha },
+      plan: { voice: [{ file: 'audio/take.wav', at: 0, dur: 1 }, { file: 'audio/take.wav', at: 4, from: 3, dur: 1 }] },
+      resolved: { duration: 5, voice: [{ file: `${a}/take.wav`, at: 0, ...(from ? { from: 0 } : {}), end: 1, gain_db: 0 }, { file: `${a}/take.wav`, at: 4, ...(from ? { from: 3 } : {}), end: 5, gain_db: 0 }],
+        music: null, timing_data: { 'words.json': { layer: 'voice[0]', shift_s: 0 } } } });
+    const w1 = sixth('twice', 'audio/mix.wav', 6, twice(true)), w2 = sixth('twice-old', 'audio/mix.wav', 6, twice(false));
+    const w3 = sixth('twice-4-5', [{ file: 'audio/mix.wav', at: 0, from: 4, dur: 1 }], 2, twice(true));
+    expect('srt: one recording in two voice blocks of the mix has both cues ("First." at 0.2 s, "Second." at 4.2 s), from an older record too; the second block\'s stretch alone at 0 s, "Second." at 0.2 s',
+      w1.code === 0 && w1.cues === 'First.@00:00:00,200 Second.@00:00:04,200' && w2.code === 0 && w2.cues === w1.cues && w3.code === 0 && w3.cues === 'Second.@00:00:00,200',
+      [w1, w2, w3].map((x) => x.out + x.body).join('\n'));
+    // (2) the recording as music, trimmed (at 4 from 3 for 1 s): only "Second." at 4.2 s, not the lyric the trim cut
+    const w4 = sixth('song', 'audio/mix.wav', 6, (a) => ({ inputs: { [`${a}/take.wav`]: takeSha }, plan: { music: { file: 'audio/take.wav', at: 4, from: 3, dur: 1 } },
+      resolved: { duration: 5, voice: [], music: { file: `${a}/take.wav`, at: 4, from: 3, end: 5 }, timing_data: { 'words.json': { layer: 'music', shift_s: 1 } } } }));
+    expect('srt: a song the mix trims has no cue for the lyric it cut: "Second." at 4.2 s alone', w4.code === 0 && w4.cues === 'Second.@00:00:04,200', w4.out + w4.body);
+    // (3) a music-only mix (its record read data/words.json: layer null) for 2 s, then the recording itself at 3 s:
+    // its cues there (3.2 s, 6.2 s), none over the music
+    const w5 = sixth('music-only', [{ file: 'audio/mix.wav', at: 0, from: 0, dur: 2 }, { file: 'audio/take.wav', at: 3 }], 8, (a) => ({ inputs: { [`${a}/music.wav`]: musicSha },
+      plan: { music: { file: 'audio/music.wav' } }, resolved: { duration: 5, voice: [], music: { file: `${a}/music.wav`, at: 0, from: 0, end: 5 }, timing_data: { 'words.json': { layer: null, shift_s: 0 } } } }));
+    expect('srt: a mix that never played the recording adds no cue when the video plays the recording itself (3.2 s and 6.2 s only), and says so',
+      w5.code === 0 && w5.cues === 'First.@00:00:03,200 Second.@00:00:06,200' && /audio\/mix\.wav holds none of data\/words\.json's words/.test(w5.out), w5.out + w5.body);
+    // (codex's sixth review, 10) heard.ts is read from beside subtitles.ts: a copy without it says so, exit 2, as
+    // youtube.ts check and shorts.ts snap do; --help needs nothing
+    const lone = path.join(root, 'lone-subs', 'skills', 'soundtrack', 'scripts');
+    mkdirSync(lone, { recursive: true });
+    copyFileSync(SUBS, path.join(lone, 'subtitles.ts'));
+    const l1 = Bun.spawnSync(['bun', path.join(lone, 'subtitles.ts'), '--video', 'twice', '--lang', 'en'], { cwd: sp6, stdout: 'pipe', stderr: 'pipe' });
+    const l2 = Bun.spawnSync(['bun', path.join(lone, 'subtitles.ts'), '--help'], { cwd: sp6, stdout: 'pipe', stderr: 'pipe' });
+    const lo = l1.stdout.toString() + l1.stderr.toString();
+    expect('srt: without heard.ts beside it, subtitles.ts says where it looked and exits 2 (--help still prints)',
+      l1.exitCode === 2 && /^subtitles: [^\n]*scripts\/heard\.ts, beside this script, which isn't at [^\n]*lone-subs[\\/]skills[\\/]soundtrack[\\/]scripts[\\/]heard\.ts/m.test(lo)
+      && l2.exitCode === 0 && /^audara-studio soundtrack: timed subtitles/.test(l2.stdout.toString()), lo + l2.stdout.toString() + l2.stderr.toString());
   }
 } finally {
   for (let i = 0; i < 20; i++) { try { rmSync(root, { recursive: true, force: true }); break; } catch { await Bun.sleep(200); } }
