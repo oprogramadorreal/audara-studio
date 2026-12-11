@@ -18,11 +18,17 @@ One 9:16 master plays everywhere: MP4, H.264 High, yuv420p, a closed GOP, the in
 | YouTube Shorts | 3:00 | | over 1:00 with any copyright claim: blocked everywhere |
 | Instagram | 20 min (app) | 300 MB (API) | over 3:00: shown only to followers |
 | TikTok | 60 min | 30 GB (Studio Web; the posting API: 4 GB) | Creator Rewards pays only over 1:00 |
-| X | 2:20 free, longer with Premium | 512 MB free | web upload: at most 1920x1200 or 1200x1900, 40 fps |
+| X | 2:20 free, longer with Premium | 512 MB free | web upload: at most 1920x1200 or 1200x1900, 40 fps, shapes 1:2.39 to 2.39:1 |
 | Facebook | no limit for Reels in the app | | API: 90 s for Reels |
 | LinkedIn | 15 min | 5 GB | |
 | Threads | 5 min | 1 GB | width at most 1920 |
 | Bluesky | 10 min (since August 2026) | 300 MB | |
+
+The codecs each place lists: Instagram and Threads, H.264 or HEVC with AAC; TikTok's posting API, H.264, H.265,
+VP8 or VP9 (its only list); Facebook's Reels publishing API, H.264 or H.265 (VP9 and AV1 also), AAC-LC; X
+recommends H.264 and takes AAC-LC only; YouTube, LinkedIn and Bluesky list containers, no codec. H.264 with AAC
+goes everywhere, so audara delivers that; `social.ts check` fails a codec only where the place's own list leaves
+it out.
 
 A square or vertical video of 3:00 or less uploaded to YouTube becomes a Short, whatever it was made for.
 No place wants another platform's watermark: always upload the file audara made, never one saved from an app.
@@ -35,14 +41,14 @@ words, not the picture).
 
 | Place | Words | Hashtags | Links |
 |---|---|---|---|
-| YouTube Shorts | title 100 (about 40 show), description 5,000 | 3 to 5; over 60 and all are ignored | not clickable: Related video, set in Studio |
-| Instagram | caption 2,200, @mentions 20 | at most 5 (since December 2025) | not clickable: "link in bio" |
-| TikTok | caption 2,200 (the posting API; the app may take more, reported) | 3 to 5 (5 reported as the cap) | not clickable: "link in bio" |
-| X | 280, counted as X counts (most characters 1; Chinese, Japanese, Korean and emoji 2; any link 23); Premium 25,000, cut in the feed | 0 or 1 | clickable |
-| Facebook | the caption; no limit that matters | at most 5 | links lower reach |
-| LinkedIn | 3,000, about 140 shown before "see more" | 3 to 5 | clickable |
-| Threads | 500 | not documented: a word or two at most | clickable |
-| Bluesky | 300 graphemes | as words | clickable |
+| YouTube Shorts | title 100 (about 40 show), description 5,000 | up to 3 show by the title; over 60 and all are ignored | not clickable: Related video, set in Studio |
+| Instagram | caption 2,200, @mentions 20 | at most 5 (since December 2025, reported) | not clickable: "link in bio" |
+| TikTok | caption 2,200 (the posting API; the app may take more, reported) | 2 to 3 (TikTok's advice); 5 at most (reported) | not clickable: "link in bio" |
+| X | 280, counted as X counts (most characters 1; Chinese, Japanese, Korean and emoji 2; any link 23, found as X finds it); Premium 25,000, cut in the feed | 0 or 1 (reported: X's owner calls them unneeded; none in X ads) | clickable |
+| Facebook | the caption; no limit that matters | up to 5 (Facebook's advice) | links lower reach |
+| LinkedIn | 3,000, about 140 shown before "see more" | no figure documented | clickable |
+| Threads | 500 | no figure documented | clickable |
+| Bluesky | 300 graphemes | no figure documented | clickable |
 
 X translates posts itself (since 2026), so a post per language matters less there than elsewhere; TikTok
 translates captions for viewers. Alt text, where a place has a field for it (Bluesky, Threads, X: 1,000
@@ -69,9 +75,9 @@ characters), is one plain sentence of what the video shows.
 | TikTok | none for posts | on every upload: edit or remove in the app |
 | X | SRT on the web composer (and Media Studio) | X makes translated captions itself since 2026 |
 | Facebook | `<name>.<locale>.srt` under 200 KB for videos (for Reels, unconfirmed) | on |
-| LinkedIn | one SRT, on a computer | none |
+| LinkedIn | one SRT, on a computer | automatic captions in 10 languages, reviewed before viewers see them if you choose; off with "Add auto captions" |
 | Threads | none | none |
-| Bluesky | WebVTT, up to 20 tracks of 20 KB each | none |
+| Bluesky | WebVTT, up to 20 tracks of 20,000 bytes each | none |
 
 Burned captions serve every place; a caption file in the same language never goes on a burned video. A clean
 video with caption files: YouTube (many languages), X on the web, LinkedIn on a computer, Facebook, Bluesky.
@@ -122,8 +128,9 @@ sources fit its STEM feed.
 ## X
 
 Web composer: the video, then "Upload captions (.srt)" when it's clean. The free web upload takes at most
-1920x1200 or 1200x1900 and 40 fps: a 720x1280 30 fps copy of the approved file. Free accounts: 2:20 and 512 MB;
-ask whether the account is Premium when the video is longer.
+1920x1200 or 1200x1900 and 40 fps: a 720x1280 30 fps copy of the approved file. It takes shapes from 1:2.39 to
+2.39:1 (X's API, a scheduler's route, 1:3 to 3:1): a wider picture needs a 16:9 version. Free accounts: 2:20 and
+512 MB; ask whether the account is Premium when the video is longer.
 
 ## Facebook
 
@@ -133,16 +140,20 @@ posting from Instagram loses the dubbed tracks.
 ## LinkedIn
 
 On a computer: the video, its one caption file (English through the API), a cover image. The first 140
-characters carry the post.
+characters carry the post. LinkedIn adds automatic captions to every member's and Page's video, in English,
+Spanish, Portuguese, French, German, Italian, Indonesian, Turkish, Arabic and Dutch, unless "Add auto captions"
+is switched off when posting: off for a video with captions burned in. For a clean one, its caption file or the
+automatic ones; "Review captions before viewers can see them" holds them for a read first (in the app, the
+review is on the website; a scheduled post's are ready only once it's posted).
 
 ## Threads
 
-No captions of any kind: burned in is the only way. 500 characters, one topic tag.
+No captions of any kind: burned in is the only way. 500 characters.
 
 ## Bluesky
 
-Up to 20 WebVTT caption tracks, 20 KB each (a long narration's file can pass that: subtitles.ts reports its
-size), alt text for the video, 300 graphemes of text.
+Up to 20 WebVTT caption tracks, 20,000 bytes each (a long narration's file can pass that: `social.ts check`
+reports each file's size in the post folder), alt text for the video, 300 graphemes of text.
 
 ## Sources
 
@@ -157,6 +168,7 @@ dubbed tracks; Meta newsroom on AI labels (2 December 2026). TikTok Support: upl
 AI-generated content (effective 24 September 2025), Creator Rewards; TikTok for Developers: content posting
 API (caption 2,200, cover timestamp). X Help: video upload FAQ (help.x.com/en/using-x/x-videos), captions
 (help.x.com/en/using-x/upload-caption-srt-file), counting characters (developer.x.com, twitter-text).
-LinkedIn Help: video specs, captions. Threads: Meta's developer docs (video, alt text). Bluesky: its blog
+LinkedIn Help: video specs, captions, automatic captions (linkedin.com/help/linkedin/answer/a1360638). Threads:
+Meta's developer docs (video, alt text). Bluesky: its blog
 (video length, August 2026) and lexicon (captions, alt text). Hashtag caps and the reported numbers: from the
 research snapshot in this change's pull request.

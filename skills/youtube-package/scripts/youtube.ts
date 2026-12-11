@@ -47,16 +47,26 @@
 //            given; JPEG with --jpg), title.txt, description.txt and tags.txt; without it, a missing part is
 //            only a note. The video's length: --duration, else its final render, else as the engine reads it
 //            (video.json's duration, its audio segments, data/audio.json, its one audio file).
-//            A language (videos/<video>/youtube/<code>/, with its subtitles and dubbed track in
-//            videos/<video>/languages/<code>/) is held to what it uploads: the title, the description, its
-//            thumbnails with words, subtitles.<code>.srt and, when dubbed, mix.wav (as long as the video, to a
-//            frame); tags stay one list for the video. The video's own subtitles are languages/<code>/'s with no
-//            narration.txt (a project from before 0.24.0: youtube/subtitles.<code>.srt and youtube/<code>/). Every subtitles.*.srt is read as YouTube reads
-//            SubRip (plain UTF-8, numbered, times in order, inside the video). With --video and no folder, the
-//            video's package and then each language's are checked; --full also asks the package for its subtitles.
+//            The package's languages are its youtube/<code>/ folders. Each is held to what it uploads: the title,
+//            the description, its thumbnails with words, subtitles.<code>.srt and, when dubbed, mix.wav (as long
+//            as the video, to a frame), the last two taken from the language's one folder only:
+//            videos/<video>/languages/<code>/, or, in a project from before 0.24.0, youtube/<code>/ itself while
+//            it holds the translation (narration.txt) and languages/<code>/ doesn't. A file in the other folder is
+//            an older copy, named, and never what passes. Tags stay one list for the video. The video's own
+//            subtitles: languages/<code>/subtitles.<code>.srt, or a project's older youtube/subtitles.<code>.srt
+//            while that is the only one, for its own language (the one data/words.json's source.language or
+//            dub/job.json's "from" declares; else a language that is no translation anywhere). A language in
+//            languages/<code>/ with no youtube/<code>/ (made for another place) is named, never asked for. Every
+//            subtitles.*.srt is read as YouTube reads SubRip (plain UTF-8, numbered, times in order, inside the
+//            video). With --video and no folder, the video's package and then each language's are checked;
+//            --full also asks the package for its subtitles.
 //   srt:     bun <skill>/scripts/youtube.ts srt --video <video> --lang <code> [...]
 //            Moved to the soundtrack skill (scripts/subtitles.ts, 0.24.0): subtitles serve every place a
-//            video goes, not only YouTube. This forwards its options there, for projects that call it here.
+//            video goes, not only YouTube. This forwards its options there, for projects that call it here;
+//            an older project's files are rewritten where they are (a translation's in youtube/<code>/ while
+//            languages/<code>/ has no narration.txt; the video's own youtube/subtitles.<code>.srt while
+//            languages/<code>/ has no subtitles.<code>.srt), and a run with nothing to show removes the file it
+//            would have written.
 // <dir> is the package folder: thumbnail-1.png ... and title.txt, description.txt, tags.txt. In an audara project,
 // --video <video> means videos/<video>/youtube/, previews go to out/<video>/youtube/, and the video's length is
 // read from its render (out/<video>/<video>.mp4), else as the engine resolves it (ffprobe for media).
@@ -1175,17 +1185,10 @@ async function check() {
   // with --video and no folder named: the video's package, then each language's
   const folders = [dir];
   if (video && !positional.length && path.basename(dir) === 'youtube') {
-    // each language: its YouTube text (youtube/<code>/) and its translation, subtitles and dub (languages/<code>/),
-    // checked together under youtube/<code>/ (one there, or a translation in languages/ with no YouTube text yet)
-    const vdir = path.dirname(dir), codes = new Set<string>();
-    if (existsSync(dir)) for (const f of readdirSync(dir).sort()) {
-      const d = path.join(dir, f);
-      if (statSync(d).isDirectory() && ['title.txt', 'description.txt', 'narration.txt'].some((x) => existsSync(path.join(d, x)))) codes.add(f);
-    }
-    const langs = path.join(vdir, 'languages');
-    if (existsSync(langs)) for (const f of readdirSync(langs).sort())
-      if (statSync(path.join(langs, f)).isDirectory() && ['narration.txt', 'mix.wav'].some((x) => existsSync(path.join(langs, f, x)))) codes.add(f);
-    for (const c of [...codes].sort()) folders.push(path.join(dir, c));
+    // each language of the YouTube package (youtube/<code>/: its title, description and thumbnails with words),
+    // checked with its subtitles and dub from the language's own folder. A language in languages/<code>/ alone was
+    // made for another place, or not offered on YouTube yet: the package's check names it, and never asks for it
+    for (const c of youtubeLanguages(dir)) folders.push(path.join(dir, c));
   }
   let fails = 0;
   for (const d of folders) {
@@ -1206,6 +1209,50 @@ function langAssets(ytLangDir: string): string {
   const code = path.basename(ytLangDir), vdir = path.dirname(path.dirname(ytLangDir));
   const neutral = path.join(vdir, 'languages', code);
   return !existsSync(path.join(neutral, 'narration.txt')) && existsSync(path.join(ytLangDir, 'narration.txt')) ? ytLangDir : neutral;
+}
+
+/** The YouTube package's languages: its youtube/<code>/ folders with a title, a description or (a project from before
+ *  0.24.0) a translation. */
+function youtubeLanguages(yt: string): string[] {
+  if (!existsSync(yt)) return [];
+  return readdirSync(yt).sort().filter((f) => statSync(path.join(yt, f)).isDirectory()
+    && ['title.txt', 'description.txt', 'narration.txt'].some((x) => existsSync(path.join(yt, f, x))));
+}
+
+/** The narration's language where something says it: data/words.json's source.language (align.py transcribe), else
+ *  the dub's approved job (dub/job.json "from"), as soundtrack's subtitles.ts reads it. */
+function declaredLanguage(vdir: string): string | undefined {
+  const ok = (c: unknown): c is string => typeof c === 'string' && /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/i.test(c.trim());
+  for (const [file, key] of [['data/words.json', 'source'], ['dub/job.json', '']] as const) {
+    try {
+      const j = JSON.parse(readText(path.join(vdir, file)));
+      const c = key ? j?.[key]?.language : j?.from;
+      if (ok(c)) return c.trim();
+    } catch {}
+  }
+  return undefined;
+}
+
+/** The video's own subtitles: languages/<code>/subtitles.<code>.srt, or, in a project from before 0.24.0 with none
+ *  there, its youtube/subtitles.<code>.srt (rewritten there by subtitles.ts). The own language is the one the words
+ *  or the dub's job declare; else any language that is no translation, in languages/<code>/ or youtube/<code>/ (an
+ *  older project's Spanish in youtube/es/ is never the video's own, whatever languages/es/ holds). */
+function ownSubtitles(vdir: string): { code?: string; srts: string[]; older: string[]; folders: string[] } {
+  const yt = path.join(vdir, 'youtube'), langs = path.join(vdir, 'languages');
+  const declared = declaredLanguage(vdir);
+  const base = (c: string) => c.split('-')[0].toLowerCase();
+  const translation = (c: string) => [path.join(langs, c), path.join(yt, c)].some((d) => ['narration.txt', 'mix.wav'].some((f) => existsSync(path.join(d, f))));
+  const codes = new Set<string>();
+  if (existsSync(langs)) for (const c of readdirSync(langs)) if (statSync(path.join(langs, c)).isDirectory()) codes.add(c);
+  if (existsSync(yt)) for (const f of readdirSync(yt)) { const m = /^subtitles\.(.+)\.srt$/i.exec(f); if (m) codes.add(m[1]); }
+  const own = [...codes].sort().filter((c) => !translation(c) && (!declared || base(c) === base(declared)));
+  const srts: string[] = [], older: string[] = [];
+  for (const c of own) {
+    const now = path.join(langs, c, `subtitles.${c}.srt`), before = path.join(yt, `subtitles.${c}.srt`);
+    if (existsSync(now)) { srts.push(now); if (existsSync(before)) older.push(before); }
+    else if (existsSync(before)) srts.push(before);
+  }
+  return { code: declared, srts, older, folders: own.map((c) => path.join(langs, c)).filter((d) => existsSync(d)) };
 }
 
 async function checkFolder(dir: string, video?: string, proj?: string): Promise<number> {
@@ -1328,22 +1375,52 @@ async function checkFolder(dir: string, video?: string, proj?: string): Promise<
     else if (tags.size) add('ok', 'hashtags', `${tags.size}: ${[...tags].join(' ')} (YouTube shows up to three it finds most engaging by the title)`);
   } else add('note', 'description.txt', 'none');
 
-  // subtitles, and a language's dubbed track (the video's own subtitles: languages/<code>/ with no translation in it,
-  // or an older project's youtube/subtitles.<code>.srt)
+  // subtitles, and a language's dubbed track: each from the one folder the language resolves to (languages/<code>/,
+  // or an older project's youtube/<code>/ that holds its translation while languages/<code>/ doesn't); a file in the
+  // other is an older copy, named, and never the one that counts. The video's own: languages/<code>/'s, or an older
+  // project's youtube/subtitles.<code>.srt while languages/<code>/ has none
   const srtsIn = (d: string) => existsSync(d) ? readdirSync(d).filter((f) => /\.srt$/i.test(f)).sort().map((f) => path.join(d, f)) : [];
   const vdir = video && proj ? path.join(proj, 'videos', video) : undefined;
-  const own = !langCode && vdir && path.basename(dir) === 'youtube' && path.dirname(dir) === vdir
-    ? (existsSync(path.join(vdir, 'languages')) ? readdirSync(path.join(vdir, 'languages')).sort() : [])
-      .map((c) => path.join(vdir, 'languages', c)).filter((d) => statSync(d).isDirectory() && !existsSync(path.join(d, 'narration.txt')))
-    : [];
-  const srts = [...new Set([...srtsIn(dir), ...(assets ? srtsIn(assets) : []), ...own.flatMap(srtsIn)])];
-  for (const f of srts) checkSrt(f, len, add);
-  for (const d of own) {
-    const c = path.basename(d), old = path.join(dir, `subtitles.${c}.srt`);
-    if (existsSync(old) && existsSync(path.join(d, `subtitles.${c}.srt`))) add('warn', `subtitles.${c}.srt`, `two copies: youtube/subtitles.${c}.srt is the older one, from before subtitles moved to languages/${c}/; upload languages/${c}/subtitles.${c}.srt and delete the other`);
+  const relV = (f: string) => vdir ? path.relative(vdir, f).replace(/\\/g, '/') : path.basename(f);
+  const top = !langCode && !!vdir && path.basename(dir) === 'youtube' && path.dirname(dir) === vdir;
+  const own: ReturnType<typeof ownSubtitles> = top ? ownSubtitles(vdir!) : { srts: [], older: [], folders: [] };
+  let srts: string[];
+  if (langCode) {
+    srts = srtsIn(assets!);
+    if (assets !== dir) {
+      const why = existsSync(path.join(assets!, 'narration.txt')) ? ` (its translation, narration.txt, is there)` : '';
+      for (const f of srtsIn(dir)) {
+        const now = path.join(assets!, path.basename(f));
+        add('warn', relV(f), `an older copy: this language's subtitles are in ${relV(assets!)}/ now${why}, so this file isn't the one to upload; ${existsSync(now) ? `upload ${relV(now)} and delete this one` : `soundtrack's subtitles.ts --video ${video} --lang ${langCode} writes ${relV(path.join(assets!, `subtitles.${langCode}.srt`))}`}`);
+      }
+      if (existsSync(path.join(dir, 'mix.wav'))) add('warn', relV(path.join(dir, 'mix.wav')), `an older copy: this language's dubbed track is ${relV(path.join(assets!, 'mix.wav'))} now${why}, so this one isn't the track to upload; dub.py mix writes it there`);
+    } else if (vdir) {
+      // (an older project's language read in youtube/<code>/: what languages/<code>/ holds isn't this language's)
+      const other = path.join(vdir, 'languages', langCode);
+      const stray = [...srtsIn(other), path.join(other, 'mix.wav')].filter((f) => existsSync(f)).map(relV);
+      if (stray.length) add('note', `languages/${langCode}/`, `${stray.join(', ')} not read: this language's translation is in ${relV(dir)}/ (this project's older place), so its subtitles and dub are taken from there`);
+    }
+  } else {
+    srts = [...new Set([...srtsIn(dir).filter((f) => !own.older.includes(f)), ...own.srts, ...own.folders.flatMap(srtsIn)])];
+    for (const f of own.older) {
+      const c = /^subtitles\.(.+)\.srt$/i.exec(path.basename(f))![1];
+      add('warn', `subtitles.${c}.srt`, `two copies: youtube/subtitles.${c}.srt is the older one, from before subtitles moved to languages/${c}/; upload languages/${c}/subtitles.${c}.srt and delete the other`);
+    }
   }
-  const wav = [assets, dir].filter(Boolean).map((d) => path.join(d!, 'mix.wav')).find((f) => existsSync(f));
+  for (const f of srts) checkSrt(f, len, add);
+  const wav = assets && existsSync(path.join(assets, 'mix.wav')) ? path.join(assets, 'mix.wav') : undefined;
   if (wav) checkTrack(wav, len, fps, langCode, add);
+  // (a language made for another place, or not on YouTube yet: never asked for here, only named)
+  if (top) {
+    const inPackage = new Set(youtubeLanguages(dir)), langs = path.join(vdir!, 'languages');
+    const others = existsSync(langs) ? readdirSync(langs).sort().filter((c) => !inPackage.has(c) && statSync(path.join(langs, c)).isDirectory()
+      && ['narration.txt', 'mix.wav'].some((f) => existsSync(path.join(langs, c, f)))) : [];
+    for (const c of others) {
+      const has = [existsSync(path.join(langs, c, 'narration.txt')) && 'a translation', existsSync(path.join(langs, c, `subtitles.${c}.srt`)) && 'subtitles', existsSync(path.join(langs, c, 'mix.wav')) && 'a dubbed track'].filter((x): x is string => !!x);
+      const list = has.length > 1 ? `${has.slice(0, -1).join(', ')} and ${has[has.length - 1]}` : has[0];
+      add('note', `languages/${c}/`, `${list}; ${c} isn't in this YouTube package (no youtube/${c}/ with a title or description): add one if ${c} is wanted on YouTube`);
+    }
+  }
 
   // tags
   const tagsFile = path.join(dir, 'tags.txt');
@@ -1365,14 +1442,19 @@ async function checkFolder(dir: string, video?: string, proj?: string): Promise<
   const timed = !!(video && proj && narrationHeard(path.join(proj, 'videos', video), video, proj));
   const wantSrt = !timed ? '' : langCode ? `subtitles.${langCode}.srt` : 'subtitles.<code>.srt';
   if (langCode) {
-    const lm = ['title.txt', 'description.txt', wantSrt].filter((f) => f && !(f === wantSrt ? srts.some((x) => path.basename(x) === f) : existsSync(path.join(dir, f))));
-    if (full) for (const f of lm) add('FAIL', 'package', `${f} is missing`);
-    else if (lm.length) add('note', 'package', `no ${lm.join(', ')} yet`);
+    // (the subtitles from the language's own folder only: an older copy elsewhere doesn't count)
+    const lm = ['title.txt', 'description.txt', wantSrt].filter((f) => f && !existsSync(path.join(f === wantSrt ? assets! : dir, f)));
+    const named = (f: string) => f === wantSrt && assets !== dir ? relV(path.join(assets!, f)) : f;
+    if (full) for (const f of lm) add('FAIL', 'package', `${named(f)} is missing${f === wantSrt ? ` (soundtrack's subtitles.ts --video ${video} --lang ${langCode} writes it)` : ''}`);
+    else if (lm.length) add('note', 'package', `no ${lm.map(named).join(', ')} yet`);
     if (full && !lm.length) add('ok', 'package', `${langCode}: the title, the description${wantSrt ? ' and the subtitles' : ' (no timed narration heard in the video, so no subtitles)'}${thumbs.length ? `, ${thumbs.length} thumbnail(s)` : ''}${wav ? ', the dubbed track' : ''}`);
     for (const [name, [w, h, kind]] of full ? sizes : new Map()) if (w !== wantW || h !== wantH || kind !== (opts.has('jpg') ? 'JPEG' : 'PNG')) add('FAIL', 'package', `${name} is ${w}x${h} ${kind}, not the ${wantW}x${wantH} asked for`);
     return report(out, full);
   }
-  if (full && wantSrt && !srts.length) add('FAIL', 'package', `no ${wantSrt}: the package has the narration's subtitles (soundtrack's subtitles.ts --video ${video} --lang <code>, to languages/<code>/)`);
+  if (full && wantSrt && !own.srts.length) {
+    const c = own.code ?? '<code>';
+    add('FAIL', 'package', `no subtitles.${c}.srt: the package has the narration's subtitles in the video's own language (soundtrack's subtitles.ts --video ${video} --lang ${c}, to languages/${c}/)`);
+  }
   const missing = ['title.txt', 'description.txt', 'tags.txt'].filter((f) => !existsSync(path.join(dir, f)));
   // (the package's thumbnails are PNG, as the skill makes them; --jpg when JPEG was asked for)
   const wantKind = opts.has('jpg') ? 'JPEG' : 'PNG';

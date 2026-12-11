@@ -477,7 +477,7 @@ sources), shaped the split:
   or both; the descriptions divide there, and shorts hands its files on to social-package for the posts.
 - **Captions burned in, everywhere, by default.** Instagram, TikTok and Threads take no caption file; YouTube
   takes one for a Short but documents nothing about showing it in the Shorts player, and publishes its own
-  automatic captions; X takes an SRT only in its web composer; most feed video plays muted. One file per
+  automatic captions; X takes an SRT only in its web composer; many watch muted (over 30% of the viewers TikTok surveyed). One file per
   language with its captions drawn in works in all of them, and its SRT stays beside it for the places that
   take one (YouTube's search, X, LinkedIn, Facebook, Bluesky as VTT), never as the same language's track on a
   burned video, which would show the words twice. A clean copy only when asked, or where one upload carries
@@ -490,13 +490,22 @@ sources), shaped the split:
   and captions leave clear (TikTok's buttons start at x 780 below y 840); lines of 18 characters, 10 in
   Japanese, Chinese and Korean, two at most.
 - **The sound of the passage.** The original voice is the render's own audio on that range, and a dub's is its
-  language's track cut on the same range, so the picture and the words keep one clock; the loudness goes
-  toward -14 LUFS with true peak at most -1 dBTP, measured after the encode.
+  language's track cut on the same range, taken only once `dub.py` finds it current, so the picture, the voice
+  and the words keep one clock: the first displayed frame's, which a sound that starts late keeps (moving it
+  to zero once put a delayed tone 0.8 s early). The loudness goes toward -14 LUFS with its true peak held at
+  -1.5 dBTP before the encode, so the delivered AAC stays at or under -1 dBTP, which `check` measures.
 - **One file fits all, with one exception.** H.264, 4:2:0, AAC, the index at the front, 30 or 60 fps, at
-  1080x1920, plays everywhere; X's web upload refuses more than 1920x1200 or 1200x1900 and 40 fps, so X gets a
-  720x1280 30 fps copy beside the approved file, named as its encode, never in its place.
+  1080x1920, plays everywhere; X's web upload refuses more than 1920x1200 or 1200x1900, 40 fps, or a shape past
+  2.39:1, so X gets a 720x1280 30 fps copy beside the approved file, named as its encode, never in its place.
+  `social.ts check` fails a file only on what that place documents (a codec outside its own list, its sizes,
+  its length); what merely suits every place is a note.
 - **Speech without a script.** A talk filmed elsewhere has no timed words; `align.py transcribe` makes them
-  on the machine (faster-whisper, free), and they are read before captions are drawn from them.
+  on the machine (faster-whisper, free), on the first frame's clock, and they are read before captions are
+  drawn from them.
+- **A language resolved once.** A translation's folder is `languages/<code>/`, or an older project's
+  `youtube/<code>/` that holds its narration.txt; every script reads that one folder, so an older copy is
+  named and never satisfies a check, and a language made for one place isn't demanded by another's (YouTube's
+  check asks only for the languages its own package has).
 
 Considered and left out: a skill for languages (its description would compete with soundtrack's and with every
 delivery skill's, and its work is soundtrack's: timed words, voices, mixes); a skill per platform (eight

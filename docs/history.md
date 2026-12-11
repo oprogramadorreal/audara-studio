@@ -2687,10 +2687,16 @@ description, thumbnails, Studio's steps). A language's translation, subtitles an
 before reads and writes where its translation is (`youtube/<code>/` holding a narration.txt and
 `languages/<code>/` none), in `subtitles.ts`, `dub.py` and youtube.ts's `check` alike, so a job and its ledger
 resume where they were and nothing paid is bought again; when both hold a narration.txt, `languages/` wins and
-the older copy is named, with whether its text differs. `subtitles.ts` also cuts a stretch of the video for a
+the older copy is named, with whether its text differs, and `dub.py speak` pays for nothing until one of two
+different texts is gone. The video's own subtitles stay at `youtube/subtitles.<code>.srt` while
+`languages/<code>/` has none, so an upload that read that file gets the new words. youtube.ts's `check` takes a
+language's subtitles and track only from its one folder, and asks only for the languages its YouTube package
+has: a check that pooled both folders once passed a superseded translation's subtitles, and one that counted
+every translation failed a YouTube package over Spanish made for TikTok. `subtitles.ts` also cuts a stretch of the video for a
 short (`--from`/`--to`, timed from its start, saying when an edge cuts a word or a sentence), writes lines for a
 vertical frame (`--vertical`), follows the voice it is told (`--on original|dub`), writes WebVTT, and refuses a
-"translation" that reads as another language, since a missing translation once would have shipped as subtitles.
+"translation" that reads as another language or a `--lang` other than the one the words declare, since a
+missing translation would otherwise ship as subtitles (English words once came out as `subtitles.fr.srt`).
 
 **Two skills.** `shorts` cuts a short: the passage (offered with its first and last lines when not named, its
 edges snapped to sentences and frames), recomposed at 1080x1920 for an audara video through `render.ts
@@ -2698,12 +2704,15 @@ edges snapped to sentences and frames), recomposed at 1080x1920 for an audara vi
 per language (`en`, `es`, `es-dub`, `clean`), its record in `videos/<video>/shorts/<name>/short.json`.
 `social-package` writes each place's post (YouTube Shorts, Instagram, TikTok, X, Facebook, LinkedIn, Threads,
 Bluesky) with `social.ts check` counting text as each place counts it (X's weights, Bluesky's graphemes) and
-checking the file against each place's limits, and `social.ts cover` for a cover frame. A talk with no script gets
-its words from `align.py transcribe` (faster-whisper, local, free), which also lists stretches with sound and no
-word: in a test clip Whisper dropped the closing sentence in all five settings tried, at high confidence on the
-rest. `render.ts`'s resume fingerprint leaves a video's delivery folders out (`youtube/`, `shorts/`, `posts/`,
-`languages/`, `dub/`), so a post written while a render waits costs it no pieces, except a soundtrack its
-video.json plays from one of them.
+checking the file against each place's own limits (a codec outside a place's documented list fails there, not
+everywhere), and `social.ts cover` for a cover frame. A short's sound and picture share one clock, the first
+displayed frame's: a cut that started the sound at zero once moved a tone that began 0.8 s late to the first
+frame. A dub's track is taken only once `dub.py` finds it current. No script writes over its own input. A talk
+with no script gets its words from `align.py transcribe` (faster-whisper, local, free), on the same clock, which
+also lists stretches with sound and no word: in a test clip Whisper dropped the closing sentence in all five
+settings tried, at high confidence on the rest. `render.ts`'s resume fingerprint leaves a video's `youtube/`, `shorts/` and `posts/` out, so a post written
+while a render waits costs it no pieces; `languages/` and `dub/` stay in, since a scene can import a dub's placed
+words and video.json can play its track (leaving them out let a changed placement reuse stale frames).
 
 **The evidence that decided it.** Research read on 2026-12-11 (sources in `social-package/references/platforms.md`
 and `shorts/references/captions.md`): Instagram, TikTok and Threads take no caption file; YouTube takes one for a

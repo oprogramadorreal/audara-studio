@@ -11,7 +11,7 @@ The video is made; the user names where it goes. For each place, in each languag
 - **Each place's own rules, dated.** references/platforms.md has them with sources; `social.ts check` holds the words and the file to them. Where a place says otherwise today, it wins: say so, and note the date.
 - **Nothing is posted from here.** No sign-in, no scheduling, no account keys: the user uploads, and `upload.md` says exactly what goes where and what only they can do.
 - **Honest words.** The post says what the video shows: no invented result, quote or endorsement, no claim the video doesn't make. The AI label is answered as the place defines it, not as reach would prefer.
-- **The approved file stays.** A place that can't take it (X's web upload: 1200x1900 and 40 fps at most) gets another encode beside it (`shorts.ts burn --size 720x1280 --fps 30`), named for that place, never in its place.
+- **The approved file stays.** A place that can't take it (X's web upload: 1200x1900, 40 fps and 2.39:1 at most) gets the approved file encoded again beside it (its captions and its voice as they are: `shorts.ts burn <approved.mp4> --size 720x1280 --fps 30`), named for that place, never in its place; a shape it refuses needs another cut (shorts).
 - **One layer of captions.** A video with captions burned in gets no caption file in the same language, and the steps turn the app's automatic captions off where it allows.
 
 ## A post
@@ -19,7 +19,7 @@ Keep this checklist in your notes.
 - [ ] **What goes where.** Each place named, the file for it (the short's version in that language, or the whole video), and its length, size and frame rate against the place's limits. One it can't take: the fix, or the plain fact ("2:40 is over X's 2:20 for free accounts: Premium takes it, or a shorter cut from shorts").
 - [ ] **The words**, per place and language (references/platforms.md, "The words"), in the video's language first. A Short: `title.txt` (its point in the first 40 characters) and `description.txt`; everywhere else one `text.txt`. Its first line says what the video is, in the words people search; the link to the full video as that place allows ("link in bio" where links don't work); hashtags as that place counts them. Another language: the same post translated as soundtrack's references/languages.md translates, its captions in that language too.
 - [ ] **The cover.** Where one is uploaded (Instagram, a YouTube Short, TikTok in the app, X's Media Studio, LinkedIn): `social.ts cover` from a frame that reads small, its words inside the centre 3:4 the Instagram grid shows. Elsewhere the first frame is the cover: say if it doesn't read as one. One cover, not options: a Short's views come from the feed.
-- [ ] **Captions.** Burned in: turn the app's own off. A clean file: the caption files the place takes (YouTube, X on the web, LinkedIn on a computer, Facebook; VTT for Bluesky), named by language, from soundtrack's subtitles.ts.
+- [ ] **Captions.** Burned in: turn the app's own off (LinkedIn's "Add auto captions" too). A clean file: the caption files the place takes (YouTube, X on the web, LinkedIn on a computer, Facebook; VTT for Bluesky), named by language, from soundtrack's subtitles.ts on the voice that file plays. A whole video with speech going where no caption file is taken (Instagram, TikTok, Threads): offer a copy with captions burned in (shorts' captions and burn steps over the whole video, at its own size).
 - [ ] **The AI label**, a line per place: needed or not, and why (references/platforms.md, "AI labels").
 - [ ] **upload.md**, per place and language: the file, the words ready to paste, the cover or the frame, what to do with captions, the AI-label answer, the link back to the full video (a Short: Related video in Studio, by hand), and what only they can do.
 - [ ] **Check.** `social.ts check <posts/place/code> --media <file>` for each; fix every FAIL. A text-only check says the file wasn't checked.
@@ -32,8 +32,8 @@ From the project folder (`social.ts` is `bun <skill>/scripts/social.ts`; `--help
 |---|---|
 | Check a post | `social.ts check videos/<video>/shorts/<name>/posts/instagram/en --media <mp4>` |
 | A cover | `social.ts cover <mp4> --at <s> --out <cover.jpg> --preview <png>` |
-| A file for X's web upload | `bun <shorts>/scripts/shorts.ts burn <picture.mp4> --ass <ass> --size 720x1280 --fps 30 --out <mp4>` |
-| Caption files | `bun <soundtrack>/scripts/subtitles.ts --video <video> --lang <code> [--from <s> --to <s>] --out <file.srt or .vtt>` |
+| A file for X's web upload | `bun <shorts>/scripts/shorts.ts burn <name>.<version>.mp4 --size 720x1280 --fps 30 --out <name>.<version>.x-web-720p30.mp4` |
+| Caption files | `bun <soundtrack>/scripts/subtitles.ts --video <video> --lang <code> [--from <s> --to <s> --on original\|dub] --out <file.srt or .vtt>` (`--on`: the voice the file plays) |
 
 ## Read when
 - references/platforms.md: each place's limits, words, covers, captions, audio tracks and AI labels, with sources and dates.

@@ -1,12 +1,19 @@
 #!/usr/bin/env bun
 // Offline tests of shorts' scripts/shorts.ts on media ffmpeg makes here (test patterns, tones, noise): snap's edges on
-// a project's words (the mix's shift, the sentence each edge cuts, frame boundaries, never into another word), words
-// from an SRT, shots finding a hard cut, cut's window per shot and its fit on a blurred fill, audio's gain toward the
-// target or bounded by the true peak (and the dub's track, an older project's too), captions' ASS (Encoding -1 for
-// Arabic) and where burn draws it, burn's size and frame rate, sheet, and check's exit codes. The project sits in a
-// folder whose name has a space and an apostrophe, as the ass filter's path escaping has to survive. No network, no
-// paid call; needs ffmpeg with libass and drawtext on PATH (or FFMPEG). Run: bun evals/tests/test_shorts.ts
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+// a project's words (the mix's shift, the sentence each edge cuts, frame boundaries as a half-open range with a
+// rational rate, never into another word, a variable frame rate by the source's own timestamps, a range past the end
+// refused, an edge inside a caption's cue called an estimate, a dub's words checked against its translation and
+// against the range as given), words from an SRT, shots finding a hard cut, cut's window per shot and its fit on a
+// blurred fill (and a variable rate made constant), audio's gain toward the target or bounded by the true peak (and
+// the dub's track, an older project's too, only when soundtrack's dub.py status finds it current), the picture's
+// clock everywhere (a sound that starts late stays late in audio, cut and burn; an AAC source's first frame kept),
+// captions' ASS (Encoding -1 for Arabic, a square frame's margins, the outline and --box inside the box) and where
+// burn draws it, burn's size and frame rate, sheet and its guides, and check's exit codes (silence and black frames
+// warn, a true peak over -1 dBTP fails). The project sits in a folder whose name has a space and an apostrophe, as
+// the ass filter's path escaping has to survive. No paid call; dub.py is a stand-in beside a copy of the script,
+// except one run of the real one (through uv), which finds no job. Needs ffmpeg with libass and drawtext on PATH (or
+// FFMPEG), and uv. Run: bun evals/tests/test_shorts.ts
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -15,10 +22,12 @@ const SCRIPT = path.join(REPO, 'skills', 'shorts', 'scripts', 'shorts.ts');
 const FFMPEG = process.env.FFMPEG || 'ffmpeg';
 const FFPROBE = process.env.FFPROBE || 'ffprobe';
 const root = mkdtempSync(path.join(os.tmpdir(), "audara shorts'test-"));
+// (a copy of the script with a stand-in dub.py beside it, where the script looks for soundtrack's)
+const kit = mkdtempSync(path.join(os.tmpdir(), 'audara-shorts-kit-'));
 let passed = 0, failed = 0;
 
-function run(args: string[]): { code: number; out: string } {
-  const p = Bun.spawnSync(['bun', SCRIPT, ...args], { cwd: root, stdout: 'pipe', stderr: 'pipe' });
+function run(args: string[], script = SCRIPT): { code: number; out: string } {
+  const p = Bun.spawnSync(['bun', script, ...args], { cwd: root, stdout: 'pipe', stderr: 'pipe' });
   return { code: p.exitCode ?? -1, out: p.stdout.toString() + p.stderr.toString() };
 }
 function expect(name: string, ok: boolean, detail = '') {
@@ -42,6 +51,19 @@ function gray(file: string, t: number, filter = ''): Uint8Array {
   const p = ff(['-ss', String(t), '-i', file, '-frames:v', '1', ...(filter ? ['-vf', filter] : []), '-f', 'rawvideo', '-pix_fmt', 'gray', '-']);
   return new Uint8Array(p.stdout.buffer, p.stdout.byteOffset, p.stdout.byteLength);
 }
+/** An image's pixels as RGB, with its width. */
+function rgb(file: string): { w: number; px: Uint8Array } {
+  const p = ff(['-i', file, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+  return { w: +vs(probe(file))?.width, px: new Uint8Array(p.stdout.buffer, p.stdout.byteOffset, p.stdout.byteLength) };
+}
+/** A file's sound as ffmpeg decodes it (its edit list applied): 48 kHz mono samples. */
+function pcm(file: string): Float32Array {
+  const p = ff(['-i', file, '-map', '0:a:0', '-ac', '1', '-ar', '48000', '-f', 'f32le', '-']);
+  const b = new Uint8Array(p.stdout);
+  return new Float32Array(b.buffer, 0, Math.floor(b.byteLength / 4));
+}
+const onset = (x: Float32Array, thr = 0.08) => x.findIndex((v) => Math.abs(v) > thr);
+const rms = (x: Float32Array, a: number, b: number) => { let s = 0; for (let i = a; i < b; i++) s += x[i] * x[i]; return Math.sqrt(s / (b - a)); };
 function loud(file: string): { I: number; TP: number } {
   const p = Bun.spawnSync([FFMPEG, '-nostdin', '-hide_banner', '-nostats', '-i', file, '-af', 'ebur128=peak=true:framelog=quiet', '-f', 'null', '-'], { cwd: root, stderr: 'pipe' });
   const s = p.stderr.toString();
@@ -50,6 +72,7 @@ function loud(file: string): { I: number; TP: number } {
 }
 const write = (rel: string, body: string) => { const f = path.join(root, rel); mkdirSync(path.dirname(f), { recursive: true }); writeFileSync(f, body, 'utf8'); };
 const near = (a: number, b: number, tol: number) => Math.abs(a - b) <= tol;
+const json = (s: string) => { try { return JSON.parse(s); } catch { return {}; } };
 
 try {
   // ----------------------------------------------------------------------------------------------------------
@@ -62,8 +85,17 @@ try {
   ff(['-f', 'lavfi', '-i', 'testsrc2=s=1080x1920:r=60:d=2', '-c:v', 'libx264', '-profile:v', 'high', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', 'picture60.mp4']);
   ff(['-f', 'lavfi', '-i', 'color=c=black:s=1080x1920:r=30:d=0.5', '-f', 'lavfi', '-i', 'color=c=0x808080:s=1080x1920:r=30:d=1.5', '-filter_complex', '[0:v][1:v]concat=n=2:v=1:a=0[v]', '-map', '[v]', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', 'blackstart.mp4']);
   ff(['-f', 'lavfi', '-i', 'color=c=0x808080:s=1080x1920:r=30:d=1', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', 'slowstart.mp4']);
-  // a project: words in two lines, placed 0.5 s later by the mix; its mix a steady tone; a dub's track; an older
-  // project's dub where it was kept before 0.24.0
+  // a picture whose sound starts 0.8 s after its first frame (as an external clip can), one whose AAC sound starts
+  // with it and beeps at 1.0 s, a silent track, a sound peaking over -1 dBTP, and a variable frame rate (6 fps for a
+  // second, then 30)
+  ff(['-f', 'lavfi', '-i', 'sine=f=1000:d=2.2:sample_rate=48000', '-c:a', 'pcm_s16le', 'tone.wav']);
+  ff(['-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=30:d=3', '-itsoffset', '0.8', '-i', 'tone.wav', '-map', '0:v', '-map', '1:a', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', 'delayed.mp4']);
+  ff(['-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=30:d=3', '-f', 'lavfi', '-i', "aevalsrc='if(gte(t,1),0.5*sin(2*PI*1000*t),0)':s=48000:d=3", '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', 'beep.mp4']);
+  ff(['-f', 'lavfi', '-i', 'color=c=0x606060:s=1080x1920:r=30:d=2', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-t', '2', '-movflags', '+faststart', 'silent.mp4']);
+  ff(['-f', 'lavfi', '-i', 'color=c=0x606060:s=1080x1920:r=30:d=2', '-f', 'lavfi', '-i', "aevalsrc='0.95*sin(2*PI*440*t)|0.95*sin(2*PI*440*t)':s=48000:d=2", '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart', 'loud.mp4']);
+  ff(['-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=30:d=2', '-vf', "select='gte(n\\,30)+not(mod(n\\,5))'", '-fps_mode', 'passthrough', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', 'vfr.mp4']);
+  // a project: words in two lines, placed 0.5 s later by the mix; its mix a steady tone; a dub's track and its
+  // translation; an older project's dub where it was kept before 0.24.0
   const v = path.join('videos', 'v');
   write(path.join(v, 'video.json'), JSON.stringify({ fps: 30, duration: 12 }));
   const W = (w: string, start: number, end: number) => ({ w, start, end });
@@ -75,6 +107,7 @@ try {
   ff(['-f', 'lavfi', '-i', 'sine=f=220:d=12:sample_rate=48000', '-f', 'lavfi', '-i', 'sine=f=660:d=12:sample_rate=48000', '-filter_complex', '[0][1]amix=inputs=2,aformat=channel_layouts=stereo', '-c:a', 'pcm_s16le', path.join(v, 'audio', 'mix.wav')]);
   mkdirSync(path.join(root, v, 'languages', 'es'), { recursive: true });
   ff(['-f', 'lavfi', '-i', 'sine=f=330:d=12:sample_rate=48000', '-c:a', 'pcm_s16le', path.join(v, 'languages', 'es', 'mix.wav')]);
+  write(path.join(v, 'languages', 'es', 'narration.txt'), 'Hola. Esto es todo.\n');
   write(path.join(v, 'youtube', 'fr', 'narration.txt'), 'Bonjour.\n\nEncore.\n');
   ff(['-f', 'lavfi', '-i', 'sine=f=550:d=12:sample_rate=48000', '-c:a', 'pcm_s16le', path.join(v, 'youtube', 'fr', 'mix.wav')]);
   // a quiet tone with loud clicks: its true peak stops the gain long before the target
@@ -82,39 +115,77 @@ try {
   // captions
   write('en.srt', '1\n00:00:00,200 --> 00:00:01,400\nThe quick brown fox\njumps over the dog.\n\n2\n00:00:01,500 --> 00:00:02,800\nA second {cue} here.\n');
   write('ar.srt', '1\n00:00:00,200 --> 00:00:02,800\nمرحبا بالعالم.\n');
+  write('long.srt', '1\n00:00:00,200 --> 00:00:02,800\nPneumonoultramicroscopicsilicovolcanoconiosis is\n');
+  // the copy of the script, and a stand-in dub.py that answers with fake-status.json (from the project folder)
+  mkdirSync(path.join(kit, 'skills', 'shorts', 'scripts'), { recursive: true });
+  mkdirSync(path.join(kit, 'skills', 'soundtrack', 'scripts'), { recursive: true });
+  const KIT = path.join(kit, 'skills', 'shorts', 'scripts', 'shorts.ts');
+  copyFileSync(SCRIPT, KIT);
+  writeFileSync(path.join(kit, 'skills', 'soundtrack', 'scripts', 'dub.py'), [
+    'import json, os, sys',
+    "open(os.path.join(os.getcwd(), 'fake-args.txt'), 'w').write(' '.join(sys.argv[1:]))",
+    "spec = json.load(open(os.path.join(os.getcwd(), 'fake-status.json'), encoding='utf-8'))",
+    "print(spec['out'])",
+    "sys.exit(spec.get('exit', 0))", ''].join('\n'));
+  const status = (out: string, exit = 0) => write('fake-status.json', JSON.stringify({ out, exit }));
+  const row = (state: string[], next = 'verify') => JSON.stringify({ ok: true, video: 'v', rows: [{ lang: 'es', state, next }] });
 
   // ----------------------------------------------------------------------------------------------------------
   // snap
   let r = run(['snap', '--video', 'v', '--from', '2.6', '--to', '5.0', '--json']);
-  let j: any = {};
-  try { j = JSON.parse(r.out); } catch {}
+  let j: any = json(r.out);
   // (video time is words.json + 0.5: "This" 2.10, "sentence" 4.95-5.40, "here." ends 5.80, "And" starts 5.82)
   expect('snap: --from inside a sentence moves back to its start, 0.15 s of air, on a frame (1.9333)', r.code === 0 && j.from === 1.9333, r.out);
   expect('snap: --to cutting a word moves out to its sentence\'s end, never into the next word (5.8, not 6.15)', j.to === 5.8 && j.frames === 116, r.out);
+  expect('snap: the range is half-open, whole frames and a rational rate ([58, 174) at 30/1)', j.range?.first === 58 && j.range?.end === 174 && j.range?.fps === '30/1' && j.fps === '30/1' && /frames \[58, 174\) at 30\/1/.test(run(['snap', '--video', 'v', '--from', '2.6', '--to', '5.0']).out), r.out);
   expect('snap: reports the passage\'s text and what each edge cut', j.text === 'This is a test of the snap. Another sentence here.' && /starts inside a sentence; it starts at 2\.10/.test(j.edges?.from?.why ?? '') && /cuts the word "sentence"/.test(j.edges?.to?.why ?? ''), r.out);
   r = run(['snap', '--video', 'v', '--from', '1.2', '--to', '6.5', '--json']);
-  try { j = JSON.parse(r.out); } catch { j = {}; }
+  j = json(r.out);
   expect('snap: a cut first word moves to its start; the inward choice ends at the last whole sentence', r.code === 0 && j.from === 0.8333 && j.to === 7.7667 && j.inward?.to === 5.8 && j.inward?.from === 0.8333, r.out);
   r = run(['snap', '--video', 'v', '--from', '5.83', '--to', '7']);
   expect('snap: the air before a sentence stops at the word before it (5.80, not 5.67)', r.code === 0 && /proposed\s+5\.8000 s to 7\.7667 s/.test(r.out) && /\| And the last one ends/.test(r.out), r.out);
   r = run(['snap', '--video', 'v', '--lang', 'de', '--from', '1', '--to', '3']);
   expect('snap: --lang with no dub placed says what to do (exit 2)', r.code === 2 && /words-placed\.json doesn't exist/.test(r.out) && /leave --lang out/.test(r.out), r.out);
-  // a dub's words, placed by dub.py in video time: no shift of the mix's applies to them
+  // a dub's words, placed by dub.py in video time from languages/es/narration.txt: no shift of the mix's applies, and
+  // the range stays as given (the short's: every version is cut on one picture)
   write(path.join(v, 'dub', 'es', 'data', 'words-placed.json'), JSON.stringify({ lines: [{ words: [W('Hola.', 1.0, 1.5), W('Esto', 2.0, 2.3), W('es', 2.4, 2.6), W('todo.', 2.7, 3.2)] }] }));
   r = run(['snap', '--video', 'v', '--lang', 'es', '--from', '2.5', '--to', '3', '--json']);
-  try { j = JSON.parse(r.out); } catch { j = {}; }
-  expect('snap: --lang reads the dub\'s placed words, in video time', r.code === 0 && j.from === 1.8333 && j.to === 3.5667 && j.text === 'Esto es todo.' && /dub\/es\/data\/words-placed\.json/.test(j.source), r.out);
+  j = json(r.out);
+  expect('snap: --lang keeps the range as given and reports the dubbed sentence each edge cuts', r.code === 0 && j.kept === true && j.from === 2.5 && j.to === 3 && j.range?.first === 75 && j.range?.end === 90
+    && j.cuts?.length === 2 && j.cuts[0].edge === 'from' && j.cuts[0].sentence === 'Esto es todo.' && j.cuts[0].word === 'es' && j.cuts[1].word === 'todo.' && /dub\/es\/data\/words-placed\.json/.test(j.source)
+    && /snap --video v --from 2 --to 3\.2/.test(j.notes?.join(' ') ?? ''), r.out);
+  r = run(['snap', '--video', 'v', '--lang', 'es', '--from', '1.8', '--to', '3.5']);
+  expect('snap: --lang with edges between the dub\'s sentences says neither cuts one', r.code === 0 && /neither edge cuts a sentence of the es dub/.test(r.out) && /Esto es todo\./.test(r.out), r.out);
+  write(path.join(v, 'languages', 'es', 'narration.txt'), 'Hola. Esto es otra cosa.\n');
+  r = run(['snap', '--video', 'v', '--lang', 'es', '--from', '2.5', '--to', '3']);
+  expect('snap: --lang refuses a dub placed from another text than narration.txt, naming the free step (exit 2)', r.code === 2 && /placed from another text than videos\/v\/languages\/es\/narration\.txt/.test(r.out) && /dub\.py place --video v --lang es/.test(r.out), r.out);
+  write(path.join(v, 'languages', 'es', 'narration.txt'), 'Hola. Esto es todo.\n');
   write('talk-words.json', JSON.stringify({ lines: [{ text: 'One two. Three four.', words: [W('One', 1, 1.3), W('two.', 1.4, 1.8), W('Three', 2.5, 2.8), W('four.', 2.9, 3.3)] }] }));
   r = run(['snap', '--words', 'talk-words.json', '--fps', '25', '--from', '1.5', '--to', '2.6', '--json']);
-  try { j = JSON.parse(r.out); } catch { j = {}; }
-  expect('snap: --words in the media\'s own time at --fps 25 (frame boundaries of 0.04 s)', r.code === 0 && j.from === 0.84 && j.to === 3.68 && j.fps === 25, r.out);
+  j = json(r.out);
+  expect('snap: --words in the media\'s own time at --fps 25 (frame boundaries of 0.04 s)', r.code === 0 && j.from === 0.84 && j.to === 3.68 && j.fps === '25/1' && j.range?.first === 21 && j.range?.end === 92, r.out);
+  r = run(['snap', '--words', 'talk-words.json', '--fps', '29.97', '--from', '1.5', '--to', '2.6', '--json']);
+  j = json(r.out);
+  expect('snap: 29.97 is NTSC\'s 30000/1001, its frames whole numbers', r.code === 0 && j.fps === '30000/1001' && j.range?.fps === '30000/1001' && Number.isInteger(j.range?.first) && j.from === +(j.range.first * 1001 / 30000).toFixed(4) && j.to === +(j.range.end * 1001 / 30000).toFixed(4), r.out);
+  r = run(['snap', '--words', 'talk-words.json', '--media', 'picture.mp4', '--from', '6', '--to', '8']);
+  expect('snap: a --from past the source\'s end is refused, no negative length (exit 2)', r.code === 2 && /past the source's end \(3\.000 s, picture\.mp4\)/.test(r.out) && !/-\d+ frames/.test(r.out), r.out);
+  // a variable frame rate: the source's own frames, by their timestamps
+  write('vfr-words.json', JSON.stringify({ lines: [{ text: 'Hello. Two three.', words: [W('Hello.', 0.45, 0.8), W('Two', 1.2, 1.35), W('three.', 1.4, 1.6)] }] }));
+  r = run(['snap', '--words', 'vfr-words.json', '--media', 'vfr.mp4', '--from', '0.5', '--to', '1.5', '--json']);
+  j = json(r.out);
+  expect('snap: a variable frame rate says so and gives the edges as the source\'s own timestamps, with the constant rate cut makes', r.code === 0 && j.range?.variable === true && j.range?.timeBase === '1/15360'
+    && j.range?.firstPts === 2560 && j.range?.endPts === 30208 && j.range?.constant === '30/1' && j.from === 0.1667 && j.to === 1.9667 && /the frame rate varies/.test(j.notes?.join(' ') ?? ''), r.out);
+  write('plan-one.json', JSON.stringify({ shots: [{ at: 0, x: 0.5 }] }));
+  r = run(['cut', 'vfr.mp4', '--from', String(j.from), '--to', String(j.to), '--plan', 'plan-one.json', '--size', '180x320', '--out', 'out/vfr.cut.mp4']);
+  let pj = probe('out/vfr.cut.mp4');
+  expect('cut: a variable rate is made a constant one, said, the whole range in frames (54 at 30/1)', r.code === 0 && /a constant 30\/1 fps/.test(r.out) && vs(pj)?.avg_frame_rate === '30/1' && +vs(pj)?.nb_frames === 54, r.out + JSON.stringify(vs(pj) ?? {}).slice(0, 300));
   // a caption's cue that ends mid-sentence (words from `words`): its end isn't a sentence's
   write('cue-words.json', JSON.stringify({ lines: [
     { text: 'First. And a second one', words: [W('First.', 0.2, 0.6), W('And', 1.0, 1.2), W('a', 1.25, 1.3), W('second', 1.35, 1.6), W('one', 1.65, 1.9)] },
     { text: 'that ends here. Then a third.', words: [W('that', 2.2, 2.4), W('ends', 2.45, 2.7), W('here.', 2.75, 3.1), W('Then', 3.5, 3.7), W('a', 3.75, 3.8), W('third.', 3.85, 4.2)] },
   ] }));
   r = run(['snap', '--words', 'cue-words.json', '--fps', '25', '--from', '2.3', '--to', '3.0', '--json']);
-  try { j = JSON.parse(r.out); } catch { j = {}; }
+  j = json(r.out);
   expect('snap: a cue\'s end inside a sentence isn\'t taken for the sentence\'s end', r.code === 0 && j.from === 0.84 && j.to === 3.48 && j.text === 'And a second one that ends here.' && j.sentences === 1, r.out);
   // lyrics with no sentence marks: a line's end is where a phrase ends
   write('lyric-words.json', JSON.stringify({ lines: [
@@ -123,7 +194,7 @@ try {
     { text: 'and again', words: [W('and', 4.0, 4.4), W('again', 4.5, 5.0)] },
   ] }));
   r = run(['snap', '--words', 'lyric-words.json', '--fps', '25', '--from', '2.9', '--to', '3.2', '--json']);
-  try { j = JSON.parse(r.out); } catch { j = {}; }
+  j = json(r.out);
   expect('snap: in lyrics without punctuation, a line is the unit', r.code === 0 && j.from === 2.32 && j.to === 3.88 && j.text === 'sing it now', r.out);
   r = run(['snap', '--words', 'talk-words.json', '--from', '1.5', '--to', '2.6']);
   expect('snap: --words without a frame rate asks for --fps or --media (exit 2)', r.code === 2 && /--fps N, or --media/.test(r.out), r.out);
@@ -135,8 +206,28 @@ try {
   const l0 = wj.lines?.[0]?.words ?? [];
   expect('words: a cue a line, its words spread over its time (first at its start, last at its end, in order)', r.code === 0 && wj.lines?.length === 2 && l0.length === 8
     && l0[0].start === 0.2 && l0[7].end === 1.4 && l0.every((w: any, i: number) => w.end > w.start && (!i || w.start >= l0[i - 1].end)) && wj.lines[0].text === 'The quick brown fox jumps over the dog.', r.out + JSON.stringify(wj).slice(0, 400));
+  expect('words: marked as made from captions (source.kind "captions")', wj.source?.kind === 'captions' && wj.source?.file === 'en.srt', JSON.stringify(wj.source ?? {}));
+  // an edge inside a cue rests on an estimated word time; one at a cue's end doesn't
+  write('cues.srt', '1\n00:00:00,200 --> 00:00:02,000\nFirst one. Second one is here.\n\n2\n00:00:02,500 --> 00:00:03,000\nThird.\n');
+  run(['words', 'cues.srt', '--out', 'cues.words.json']);
+  r = run(['snap', '--words', 'cues.words.json', '--fps', '25', '--from', '1.3', '--to', '1.8', '--json']);
+  j = json(r.out);
+  expect('snap: an edge inside a caption\'s cue is said to be an estimate; one on a cue\'s end isn\'t', r.code === 0 && j.text === 'Second one is here.' && j.edges?.from?.estimate === true && j.edges?.to?.estimate === false
+    && /the start is inside a caption cue/.test(j.notes?.join(' ') ?? '') && !/the end is inside/.test(j.notes?.join(' ') ?? ''), r.out);
 
   // ----------------------------------------------------------------------------------------------------------
+  // an output never replaces its input (cut, burn: the original stays as it was)
+  const srcBytes = readFileSync(path.join(root, 'src.mp4')), picBytes = readFileSync(path.join(root, 'picture.mp4'));
+  write('plan0.json', JSON.stringify({ shots: [{ at: 0, x: 0.5 }] }));
+  for (const alias of ['src.mp4', './src.mp4', ...(process.platform === 'win32' ? ['SRC.MP4'] : [])]) {
+    r = run(['cut', 'src.mp4', '--from', '0', '--to', '1', '--plan', 'plan0.json', '--out', alias]);
+    expect(`cut: --out ${alias}, its own source, is refused and the source left as it was (exit 2)`, r.code === 2 && /an input/.test(r.out) && Buffer.compare(readFileSync(path.join(root, 'src.mp4')), srcBytes) === 0, r.out);
+  }
+  r = run(['burn', 'picture.mp4', '--out', 'picture.mp4']);
+  expect('burn: --out naming the picture is refused and the picture left as it was (exit 2)', r.code === 2 && Buffer.compare(readFileSync(path.join(root, 'picture.mp4')), picBytes) === 0, r.out);
+  r = run(['audio', '--media', 'picture.mp4', '--out', 'picture.mp4']);
+  expect('audio: --out naming its source is refused (exit 2)', r.code === 2 && Buffer.compare(readFileSync(path.join(root, 'picture.mp4')), picBytes) === 0, r.out);
+
   // shots
   r = run(['shots', 'src.mp4', '--from', '0.5', '--to', '3.5', '--out', 'shots']);
   const sj = existsSync(path.join(root, 'shots', 'shots.json')) ? JSON.parse(readFileSync(path.join(root, 'shots', 'shots.json'), 'utf8')) : [];
@@ -147,7 +238,7 @@ try {
   // cut: two windows and a fit
   write('plan.json', JSON.stringify({ shots: [{ at: 0, x: 0.25 }, { at: 0.8, x: 0.75 }, { at: 1.5, fit: true }] }));
   r = run(['cut', 'src.mp4', '--from', '0.5', '--to', '3.5', '--plan', 'plan.json', '--out', 'out/picture.mp4']);
-  let pj = probe('out/picture.mp4');
+  pj = probe('out/picture.mp4');
   expect('cut: 1080x1920, the stretch\'s length to a frame, the source\'s sound kept', r.code === 0 && vs(pj)?.width === 1080 && vs(pj)?.height === 1920
     && near(+vs(pj)?.duration, 3, 1 / 30 + 1e-3) && !!as(pj), r.out + JSON.stringify(vs(pj) ?? {}).slice(0, 300));
   expect('cut: reports each shot\'s choice', /x 0\.25: the 608x1080 window from x 176 of 1920/.test(r.out) && /x 0\.75: the 608x1080 window from x 1136/.test(r.out) && /fit: the whole frame/.test(r.out) && /scaled up 1\.78x/.test(r.out), r.out);
@@ -165,6 +256,10 @@ try {
   write('bad-plan.json', JSON.stringify({ shots: [{ at: 1, x: 0.5 }] }));
   r = run(['cut', 'src.mp4', '--from', '0', '--to', '2', '--plan', 'bad-plan.json', '--out', 'out/bad.mp4']);
   expect('cut: a plan that doesn\'t start at 0 is refused, saying so (exit 2)', r.code === 2 && /start the plan at 0/.test(r.out), r.out);
+  // a sound that starts 0.8 s after the first frame stays there, to the sample
+  r = run(['cut', 'delayed.mp4', '--from', '0.5', '--to', '2.5', '--plan', 'plan-one.json', '--size', '180x320', '--out', 'out/delayed.cut.mp4']);
+  let x = pcm('out/delayed.cut.mp4');
+  expect('cut: a sound that starts after the first frame keeps its place (0.3 s into a cut from 0.5 s), as long as the cut', r.code === 0 && near(onset(x), 0.3 * 48000, 96) && x.length === 96000, `${r.out}\nonset ${onset(x)}, ${x.length} samples`);
 
   // ----------------------------------------------------------------------------------------------------------
   // audio
@@ -173,18 +268,51 @@ try {
   r = run(['audio', '--media', 'videos/v/audio/mix.wav', '--from', '2', '--to', '8', '--out', 'out/audio.en.wav']);
   let aj = probe('out/audio.en.wav');
   let lv = loud('out/audio.en.wav');
-  expect('audio: a stretch at -14 LUFS (within 0.5 LU), true peak under -1 dBTP', r.code === 0 && near(lv.I, -14, 0.5) && lv.TP <= -1, r.out + JSON.stringify(lv));
+  expect('audio: a stretch at -14 LUFS (within 0.5 LU), true peak under -1.5 dBTP', r.code === 0 && near(lv.I, -14, 0.5) && lv.TP <= -1.5, r.out + JSON.stringify(lv));
   expect('audio: 48 kHz stereo 24-bit, the stretch\'s length to the sample', as(aj)?.sample_rate === '48000' && as(aj)?.channels === 2 && as(aj)?.codec_name === 'pcm_s24le' && +as(aj)?.duration_ts === 288000, JSON.stringify(as(aj) ?? {}).slice(0, 300));
   expect('audio: reports before and after', /measured\s+-?\d/.test(r.out) && /result\s+-1[34]\.\d LUFS/.test(r.out) && /videos\/v\/audio\/mix\.wav/.test(r.out), r.out);
   r = run(['audio', '--media', 'picture.mp4', '--out', 'out/audio.whole.wav']);
   expect('audio: --media alone takes the whole file (a passage\'s render, as it plays)', r.code === 0 && +as(probe('out/audio.whole.wav'))?.duration_ts === 144000 && /0\.000-3\.000 s/.test(r.out), r.out + JSON.stringify(as(probe('out/audio.whole.wav'))?.duration_ts));
-  r = run(['audio', '--media', 'spiky.wav', '--from', '0', '--to', '6', '--fade-in', '0', '--fade-out', '0', '--out', 'out/spiky.wav']);
+  x = pcm('out/audio.whole.wav');
+  const tail = 20 * Math.log10(rms(x, x.length - 12000, x.length) / rms(x, 48000, 96000));
+  expect('audio: no fade unless asked (the last 0.25 s as loud as the middle), and says so', /no fades/.test(r.out) && Math.abs(tail) < 0.5, `${r.out}\nlast 0.25 s ${tail.toFixed(2)} dB against the middle`);
+  r = run(['audio', '--media', 'spiky.wav', '--from', '0', '--to', '6', '--out', 'out/spiky.wav']);
   lv = loud('out/spiky.wav');
-  expect('audio: a peaky file stops at the -1 dBTP ceiling, short of the target, and says why', r.code === 0 && /the true peak bounds it/.test(r.out) && lv.TP <= -1 + 0.05 && lv.TP > -1.5 && lv.I < -16, r.out + JSON.stringify(lv));
-  r = run(['audio', '--video', 'v', '--lang', 'es', '--from', '1', '--to', '3', '--out', 'out/audio.es-dub.wav']);
-  expect('audio: --lang reads the dub\'s full track (languages/es/mix.wav)', r.code === 0 && /videos\/v\/languages\/es\/mix\.wav 1\.000-3\.000/.test(r.out), r.out);
+  expect('audio: a peaky file stops at the -1.5 dBTP ceiling (room for the encode), short of the target, and says why', r.code === 0 && /the true peak bounds it/.test(r.out) && /-1\.5 dBTP ceiling/.test(r.out) && lv.TP <= -1.5 + 0.05 && lv.TP > -2.0 && lv.I < -16, r.out + JSON.stringify(lv));
+  // the picture's clock: a sound that starts late stays late, an AAC sound's first frame isn't dropped
+  r = run(['audio', '--media', 'delayed.mp4', '--out', 'out/delayed.wav']);
+  x = pcm('out/delayed.wav');
+  expect('audio: a sound that starts 0.8 s after the picture\'s first frame starts at 0.8 s, as long as the picture to the sample', r.code === 0 && near(onset(x), 0.8 * 48000, 96) && x.length === 144000 && /starts 0\.\d+ s after the picture's first frame/.test(r.out), `${r.out}\nonset ${onset(x)}, ${x.length} samples`);
+  r = run(['audio', '--media', 'delayed.mp4', '--from', '0.5', '--to', '2.5', '--out', 'out/delayed.part.wav']);
+  x = pcm('out/delayed.part.wav');
+  expect('audio: a stretch of it from 0.5 s hears the sound at 0.3 s', r.code === 0 && near(onset(x), 0.3 * 48000, 96) && x.length === 96000, `${r.out}\nonset ${onset(x)}, ${x.length} samples`);
+  r = run(['audio', '--media', 'beep.mp4', '--out', 'out/beep.wav']);
+  x = pcm('out/beep.wav');
+  const beepWhole = onset(x), beepLen = x.length;
+  r = run(['audio', '--media', 'beep.mp4', '--from', '0.5', '--to', '2.5', '--out', 'out/beep.part.wav']);
+  x = pcm('out/beep.part.wav');
+  expect('audio: an AAC sound keeps its first frame: a beep at 1.0 s is at 1.0 s (0.5 s in a stretch from 0.5), to the sample\'s length', r.code === 0 && near(beepWhole, 48000, 48) && beepLen === 144000 && near(onset(x), 24000, 48) && x.length === 96000, `${r.out}\nwhole: onset ${beepWhole}, ${beepLen} samples; stretch: onset ${onset(x)}, ${x.length}`);
+  // a dub's track, only when dub.py status finds it current (a stand-in dub.py beside a copy of the script)
+  status(row(['translation yes', 'blocks 1/1', 'voice test passed', 'heard yes', '10/100 credits']));
+  r = run(['audio', '--video', 'v', '--lang', 'es', '--from', '1', '--to', '3', '--out', 'out/audio.es-dub.wav'], KIT);
+  const asked = existsSync(path.join(root, 'fake-args.txt')) ? readFileSync(path.join(root, 'fake-args.txt'), 'utf8') : '';
+  expect('audio: --lang reads the dub\'s full track (languages/es/mix.wav) once dub.py status finds it current', r.code === 0 && /videos\/v\/languages\/es\/mix\.wav 1\.000-3\.000/.test(r.out) && /dub\.py status: .* is made from the es dub's placement as it is now/.test(r.out) && asked === 'status --video v --json', `${r.out}\nasked: ${asked}`);
+  rmSync(path.join(root, 'out', 'audio.es-dub.wav'), { force: true });
+  status(row(['translation yes', 'blocks 1/1', 'voice test passed', "not current: placed before the original's words changed (place again); mixed from an earlier placement (mix again)", 'heard yes'], 'placed before the original\'s words changed (place again)'));
+  r = run(['audio', '--video', 'v', '--lang', 'es', '--from', '1', '--to', '3', '--out', 'out/audio.es-dub.wav'], KIT);
+  expect('audio: a dub track older than its placement is refused, naming the first free step, nothing written (exit 2)', r.code === 2 && /isn't made from the es dub as it is now/.test(r.out) && /First free step: uv run \S*dub\.py place --video v --lang es, then uv run \S*dub\.py mix --video v --lang es/.test(r.out) && !existsSync(path.join(root, 'out', 'audio.es-dub.wav')), r.out);
+  status(row(['translation yes', 'not current: the narration made in this language doesn\'t say videos/v/languages/es/narration.txt any more (from paragraph 1): speak again (only what changed is made)'], 'speak'));
+  r = run(['audio', '--video', 'v', '--lang', 'es', '--from', '1', '--to', '3', '--out', 'out/audio.es-dub.wav'], KIT);
+  expect('audio: a dub whose narration is older than its text says speak is paid and needs the yes (exit 2)', r.code === 2 && /speak makes what changed \(paid, inside the approved job: the director's yes first\)/.test(r.out), r.out);
+  status('Traceback (most recent call last): oops', 1);
+  r = run(['audio', '--video', 'v', '--lang', 'es', '--from', '1', '--to', '3', '--out', 'out/audio.es-dub.wav'], KIT);
+  expect('audio: when dub.py can\'t answer, the track is used and the report says what wasn\'t checked', r.code === 0 && /not checked: whether videos\/v\/languages\/es\/mix\.wav is made from the es dub as it is now \(dub\.py status gave no answer/.test(r.out), r.out);
+  status(JSON.stringify({ ok: true, video: 'v', rows: [{ lang: 'it', state: [], next: 'verify' }] }));
+  r = run(['audio', '--video', 'v', '--lang', 'es', '--from', '1', '--to', '3', '--out', 'out/audio.es-dub.wav'], KIT);
+  expect('audio: a language dub.py\'s job doesn\'t hold is said to be unchecked', r.code === 0 && /not checked: .*job \(videos\/v\/dub\/job\.json\) has no es/.test(r.out), r.out);
+  // (the real dub.py, through uv: this project has no dub job, so the track can't be checked, and it says so)
   r = run(['audio', '--video', 'v', '--lang', 'fr', '--from', '1', '--to', '3', '--out', 'out/audio.fr-dub.wav']);
-  expect('audio: an older project\'s dub in youtube/fr/ is read where it is', r.code === 0 && /videos\/v\/youtube\/fr\/mix\.wav/.test(r.out) && /older place/.test(r.out), r.out);
+  expect('audio: an older project\'s dub in youtube/fr/ is read where it is; the real dub.py finds no job, said', r.code === 0 && /videos\/v\/youtube\/fr\/mix\.wav/.test(r.out) && /older place/.test(r.out) && /not checked: whether videos\/v\/youtube\/fr\/mix\.wav/.test(r.out), r.out);
   r = run(['audio', '--video', 'v', '--lang', 'de', '--from', '1', '--to', '3', '--out', 'out/x.wav']);
   expect('audio: --lang with no dub says what to do (exit 2)', r.code === 2 && /languages\/de\/mix\.wav doesn't exist/.test(r.out) && /audio --media <picture\.mp4>/.test(r.out), r.out);
 
@@ -192,18 +320,31 @@ try {
   // captions
   r = run(['captions', 'en.srt', '--out', 'en.ass', '--lang', 'en']);
   const en = existsSync(path.join(root, 'en.ass')) ? readFileSync(path.join(root, 'en.ass'), 'utf8') : '';
-  expect('captions: ASS at the frame\'s size, scaled borders, 64 px bold, in the box at 120/300/672, left to right', r.code === 0 && /PlayResX: 1080\nPlayResY: 1920/.test(en) && /ScaledBorderAndShadow: yes/.test(en)
-    && /Style: Default,[^,]+,64,&H00FFFFFF,&H00FFFFFF,&H00141414,&H80000000,-1,0,0,0,100,100,0,0,1,5,0,2,120,300,672,1\n/.test(en), r.out + en);
+  expect('captions: ASS at the frame\'s size, scaled borders, 64 px bold, the outline inside the box at 120/300/672, left to right', r.code === 0 && /PlayResX: 1080\nPlayResY: 1920/.test(en) && /ScaledBorderAndShadow: yes/.test(en)
+    && /Style: Default,[^,]+,64,&H00FFFFFF,&H00FFFFFF,&H00141414,&H80000000,-1,0,0,0,100,100,0,0,1,5,0,2,125,305,677,1\n/.test(en), r.out + en);
   expect('captions: the SRT\'s line breaks kept as \\N, its braces kept as text', /,The quick brown fox\\Njumps over the dog\.\n/.test(en) && /A second \\\{cue\\\} here\./.test(en), en);
-  expect('captions: reports the longest line against the box, estimated and measured', /longest line: 20 characters, "A second \{cue\} here\."/.test(r.out) && /of the 660 px box/.test(r.out) && /measured \(libass/.test(r.out), r.out);
+  expect('captions: reports the look and the longest line against the box, estimated and measured', /white with a 5 px dark outline; the block's bottom at y 1248, between x 120 and 780 \(660 px wide\), the outline included/.test(r.out)
+    && /longest line: 20 characters, "A second \{cue\} here\."/.test(r.out) && /of the 650 px the words have/.test(r.out) && /measured \(libass/.test(r.out), r.out);
   r = run(['captions', 'ar.srt', '--out', 'ar.ass', '--lang', 'ar']);
   const ar = existsSync(path.join(root, 'ar.ass')) ? readFileSync(path.join(root, 'ar.ass'), 'utf8') : '';
-  expect('captions: Arabic is right to left (Encoding -1 on its style)', r.code === 0 && /,672,-1\n/.test(ar) && /right to left/.test(r.out), r.out + ar);
+  expect('captions: Arabic is right to left (Encoding -1 on its style)', r.code === 0 && /,677,-1\n/.test(ar) && /right to left/.test(r.out), r.out + ar);
   r = run(['captions', 'ar.srt', '--out', 'ar2.ass']);
-  expect('captions: without --lang, the text\'s own script picks right to left', r.code === 0 && /,672,-1\n/.test(readFileSync(path.join(root, 'ar2.ass'), 'utf8')), r.out);
+  expect('captions: without --lang, the text\'s own script picks right to left', r.code === 0 && /,677,-1\n/.test(readFileSync(path.join(root, 'ar2.ass'), 'utf8')), r.out);
   r = run(['captions', 'en.srt', '--out', 'en-16x9.ass', '--size', '1920x1080']);
   const wide = existsSync(path.join(root, 'en-16x9.ass')) ? readFileSync(path.join(root, 'en-16x9.ass'), 'utf8') : '';
-  expect('captions: a landscape frame: type 5% of the height, 10% sides, 7% bottom', r.code === 0 && /PlayResX: 1920\nPlayResY: 1080/.test(wide) && /,54,&H00FFFFFF[^\n]*,1,4,0,2,192,192,76,1\n/.test(wide), wide);
+  expect('captions: a landscape frame: type 5% of the height, 10% sides, 7% bottom (the outline inside)', r.code === 0 && /PlayResX: 1920\nPlayResY: 1080/.test(wide) && /,54,&H00FFFFFF[^\n]*,1,4,0,2,196,196,80,1\n/.test(wide), wide);
+  r = run(['captions', 'en.srt', '--out', 'en-1x1.ass', '--size', '1080x1080']);
+  const sq = existsSync(path.join(root, 'en-1x1.ass')) ? readFileSync(path.join(root, 'en-1x1.ass'), 'utf8') : '';
+  const r45 = run(['captions', 'en.srt', '--out', 'en-4x5.ass', '--size', '1080x1350']);
+  const fx = existsSync(path.join(root, 'en-4x5.ass')) ? readFileSync(path.join(root, 'en-4x5.ass'), 'utf8') : '';
+  expect('captions: a square or 4:5 frame takes the 9:16 margins as fractions (64 px type, 120/300 of 1080, 672/1920 of the height)', r.code === 0 && r45.code === 0
+    && /,64,&H00FFFFFF[^\n]*,1,5,0,2,125,305,383,1\n/.test(sq) && /,64,&H00FFFFFF[^\n]*,1,5,0,2,125,305,478,1\n/.test(fx), sq + fx);
+  r = run(['captions', 'en.srt', '--out', 'en-box.ass', '--box']);
+  const bx = existsSync(path.join(root, 'en-box.ass')) ? readFileSync(path.join(root, 'en-box.ass'), 'utf8') : '';
+  expect('captions --box: says the box, and its padding sits inside the box (margins 136/316/688)', r.code === 0 && /,&H60000000,&H80000000,-1,0,0,0,100,100,0,0,3,16,0,2,136,316,688,1\n/.test(bx)
+    && /white on a dark box \(16 px around each line\)/.test(r.out) && !/no box/.test(r.out) && /the box included/.test(r.out), r.out + bx);
+  r = run(['captions', 'long.srt', '--out', 'long.ass']);
+  expect('captions: a spaced line drawn past the box blames the long word, not a missing space', /drawn past the box's sides/.test(r.out) && /a word wider than the box/.test(r.out) && !/no space/.test(r.out), r.out);
 
   // ----------------------------------------------------------------------------------------------------------
   // burn
@@ -211,24 +352,27 @@ try {
   pj = probe('out/v.en.mp4');
   expect('burn: H.264 High yuv420p, AAC-LC 48 kHz stereo, the picture\'s size and length', r.code === 0 && vs(pj)?.codec_name === 'h264' && vs(pj)?.profile === 'High' && vs(pj)?.pix_fmt === 'yuv420p'
     && vs(pj)?.width === 1080 && as(pj)?.codec_name === 'aac' && as(pj)?.profile === 'LC' && as(pj)?.sample_rate === '48000' && as(pj)?.channels === 2 && near(+pj.format?.duration, 3, 0.05), r.out);
-  // where the captions are: bright fill inside the box, nothing (fill or outline) below y 1248 and its outline
+  // where the captions are: bright fill inside the box, nothing (fill or outline) below y 1248 or past x 120..780
   const shot = gray('out/v.en.mp4', 0.8);
   const census = (f: Uint8Array) => {
     let inBox = 0, below = 0, outside = 0;
     for (let y = 0; y < 1920; y++) for (let x = 0; x < 1080; x++) {
       const p = f[y * 1080 + x];
-      const ink = p > 200, outline = p < 45;
+      const ink = p > 200, dark = p < 45;
       if (ink && x >= 120 && x <= 780 && y < 1248) inBox++;
-      if ((ink && y >= 1248) || (outline && y > 1248 + 5 + 2)) below++;
-      if ((ink || outline) && (x < 120 - 8 || x > 780 + 8)) outside++;
+      if ((ink || dark) && y > 1248) below++;
+      if ((ink || dark) && (x < 119 || x > 781)) outside++;
     }
     return { inBox, below, outside };
   };
   let c = census(shot);
-  expect('burn: the English caption is drawn inside the box, none of it below y 1248 (with its outline) or past the sides', shot.length === 1080 * 1920 && c.inBox > 2000 && c.below === 0 && c.outside === 0, JSON.stringify(c));
+  expect('burn: the English caption is drawn inside the box, its outline too: none below y 1248 or past the sides', shot.length === 1080 * 1920 && c.inBox > 2000 && c.below === 0 && c.outside === 0, JSON.stringify(c));
   r = run(['burn', 'picture.mp4', '--ass', 'ar.ass', '--out', 'out/v.ar.mp4']);
   c = census(gray('out/v.ar.mp4', 1.0));
   expect('burn: the Arabic caption is drawn inside the box too', r.code === 0 && c.inBox > 1000 && c.below === 0 && c.outside === 0, r.out + JSON.stringify(c));
+  r = run(['burn', 'picture.mp4', '--ass', 'en-box.ass', '--out', 'out/v.en.box.mp4']);
+  c = census(gray('out/v.en.box.mp4', 0.8));
+  expect('burn: --box\'s box stays inside x 120 to 780 and above y 1248', r.code === 0 && c.inBox > 2000 && c.below === 0 && c.outside === 0, r.out + JSON.stringify(c));
   r = run(['burn', 'picture60.mp4', '--ass', 'en.ass', '--size', '720x1280', '--fps', '30', '--out', 'out/v.en.x.mp4']);
   pj = probe('out/v.en.x.mp4');
   expect('burn: --size 720x1280 --fps 30 (X on the web)', r.code === 0 && vs(pj)?.width === 720 && vs(pj)?.height === 1280 && vs(pj)?.r_frame_rate === '30/1' && near(+vs(pj)?.duration, 2, 1 / 30 + 1e-3) && !as(pj), r.out + JSON.stringify(vs(pj) ?? {}).slice(0, 200));
@@ -238,12 +382,26 @@ try {
   expect('burn: --audio longer than the picture is cut at the picture\'s end', r.code === 0 && near(+as(pj)?.duration, 3, 0.05) && near(+vs(pj)?.duration, 3, 1 / 30 + 1e-3) && /longer than the picture/.test(r.out), r.out + JSON.stringify(as(pj) ?? {}).slice(0, 200));
   r = run(['burn', 'src.mp4', '--size', '1080x1920', '--out', 'out/nope.mp4']);
   expect('burn: --size of another shape is refused (exit 2)', r.code === 2 && /another shape/.test(r.out), r.out);
+  r = run(['burn', 'delayed.mp4', '--out', 'out/delayed.own.mp4']);
+  x = pcm('out/delayed.own.mp4');
+  const ownOnset = onset(x), ownLen = x.length;
+  r = run(['burn', 'delayed.mp4', '--audio', 'out/delayed.wav', '--out', 'out/delayed.burn.mp4']);
+  x = pcm('out/delayed.burn.mp4');
+  expect('burn: a sound 0.8 s after the first frame is at 0.8 s in the MP4, from the picture or from audio\'s file, as long as the picture', r.code === 0 && near(ownOnset, 38400, 96) && ownLen === 144000 && near(onset(x), 38400, 96) && x.length === 144000, `${r.out}\nown: onset ${ownOnset}, ${ownLen}; --audio: onset ${onset(x)}, ${x.length}`);
+  r = run(['burn', 'picture.mp4', '--audio', 'out/spiky.wav', '--out', 'out/spiky.mp4']);
+  lv = loud('out/spiky.mp4');
+  expect('burn: audio\'s -1.5 dBTP leaves the encoded AAC at or under -1 dBTP', r.code === 0 && lv.TP <= -1.0 && !/FAIL\s+sound/.test(run(['check', 'out/spiky.mp4']).out), r.out + JSON.stringify(lv));
 
   // ----------------------------------------------------------------------------------------------------------
   // sheet
   r = run(['sheet', 'out/v.en.mp4', '--n', '4', '--guides', '--out', 'out/sheet.png']);
   const sh = vs(probe('out/sheet.png'));
   expect('sheet: four 9:16 frames in a row with the guides\' legend', r.code === 0 && sh?.width === 8 + 4 * (360 + 8) && sh?.height === 8 + (640 + 28 + 8) + 6 * 24 + 12 && /ad-overlay guides/.test(r.out), r.out + JSON.stringify(sh ?? {}).slice(0, 200));
+  // TikTok's buttons, filled magenta: from x 780 below y 840 (a frame's point (X, Y) is at (8 + X/3, 36 + Y/3) here)
+  r = run(['sheet', 'picture.mp4', '--n', '1', '--guides', '--out', 'out/sheet1.png']);
+  const img = rgb('out/sheet1.png');
+  const tint = (X: number, Y: number) => { const i = (Math.round(36 + Y / 3) * img.w + Math.round(8 + X / 3)) * 3; return img.px[i] - img.px[i + 1]; };
+  expect('sheet --guides: TikTok\'s buttons drawn from x 780 below y 840', r.code === 0 && tint(800, 1000) > 40 && tint(950, 1200) > 40 && tint(760, 1000) < 15 && tint(900, 800) < 15, `${r.out}\ntint at (800,1000) ${tint(800, 1000)}, (950,1200) ${tint(950, 1200)}, (760,1000) ${tint(760, 1000)}, (900,800) ${tint(900, 800)}`);
 
   // ----------------------------------------------------------------------------------------------------------
   // check
@@ -256,7 +414,11 @@ try {
   r = run(['check', 'slowstart.mp4']);
   expect('check: the index after the media fails (exit 1)', r.code === 1 && /FAIL\s+the index \(moov\) is after the media/.test(r.out), r.out);
   r = run(['check', 'blackstart.mp4']);
-  expect('check: a black first frame fails (exit 1)', r.code === 1 && /FAIL\s+first frame is black/.test(r.out) && /ok\s+last frame/.test(r.out), r.out);
+  expect('check: a black first frame is a warning to look at, saying why (exit 0)', r.code === 0 && /WARN\s+first frame is black/.test(r.out) && /what a feed shows before play where no cover is set/.test(r.out) && /ok\s+last frame/.test(r.out), r.out);
+  r = run(['check', 'silent.mp4']);
+  expect('check: a silent sound track is a warning to look at (exit 0)', r.code === 0 && /WARN\s+sound: silent/.test(r.out), r.out);
+  r = run(['check', 'loud.mp4']);
+  expect('check: a true peak over -1 dBTP fails (exit 1)', r.code === 1 && /FAIL\s+sound: .*over the -1 dBTP ceiling/.test(r.out), r.out);
   r = run(['check', 'picture60.mp4']);
   expect('check: a 60 fps file with no sound passes with warnings, naming X\'s 40 fps', r.code === 0 && /X on the web takes 40 at most/.test(r.out) && /WARN\s+no sound/.test(r.out), r.out);
 
@@ -292,9 +454,9 @@ try {
   r = run(['snap', '--size', '1080x1920']);
   expect('usage: an option of another mode is refused (exit 2)', r.code === 2 && /isn't an option of snap/.test(r.out), r.out);
   r = run(['--help']);
-  expect('usage: --help prints the header', r.code === 0 && /snap:/.test(r.out) && /check:/.test(r.out) && !/import /.test(r.out), r.out.slice(0, 300));
+  expect('usage: --help prints the header', r.code === 0 && /snap:/.test(r.out) && /check:/.test(r.out) && /half-open/.test(r.out) && /-1\.5 dBTP/.test(r.out) && !/import /.test(r.out), r.out.slice(0, 300));
 } finally {
-  for (let i = 0; i < 20; i++) { try { rmSync(root, { recursive: true, force: true }); break; } catch { await Bun.sleep(200); } }
+  for (const d of [root, kit]) for (let i = 0; i < 20; i++) { try { rmSync(d, { recursive: true, force: true }); break; } catch { await Bun.sleep(200); } }
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

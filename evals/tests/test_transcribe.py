@@ -17,8 +17,10 @@ it tell), the license and a song command that song itself accepts and that reads
 transcript.txt or words.json changed since, or another tool's
 words.json, is never replaced (and Whisper doesn't run); the model stage gets --transcribe and --lang auto, and with
 auto passes language None and looks at four windows, writes the detected language and its probability, and computes
-no CTC emissions. align.py song's model command and check on a voice-like signal are checked to be as they were.
-Needs ffmpeg and uv. Under a minute."""
+no CTC emissions. A video whose sound starts 0.8 s after its first frame: the offset is measured (0 for sound alone
+or a sound that starts with the picture), the model stage gets --offset and decodes on the frame's clock (the tone
+0.8 s in, its decode and Whisper's words in files of their own), and words.json says so. align.py song's model
+command and check on a voice-like signal are checked to be as they were. Needs ffmpeg and uv. Under a minute."""
 import contextlib
 import hashlib
 import importlib.util
@@ -85,6 +87,21 @@ ENGLISH = [
 ]
 
 
+def late_clip(path: Path) -> Path:
+    """A 3 s picture whose sound (a 330 Hz tone, AAC) starts 0.8 s after its first frame, the way an edit list
+    leaves it: the sound track's first sample plays at 0.779 s (its 21 ms of encoder priming before the tone)."""
+    if not path.is_file():
+        ffmpeg("-f", "lavfi", "-i", "color=c=black:s=64x64:d=3:r=25", "-itsoffset", "0.8", "-f", "lavfi", "-i",
+               "sine=frequency=330:sample_rate=48000:duration=2", "-map", "0:v", "-map", "1:a", "-c:v", "mpeg4",
+               "-c:a", "aac", str(path))
+    return path
+
+
+def onset(y: np.ndarray, sr: int = 16000) -> float:
+    """Where a decode's sound starts (s): its first sample over 0.05 (lavfi's sine peaks at 0.125)."""
+    return float(np.argmax(np.abs(y) > 0.05)) / sr
+
+
 def voice(path: Path, spans, dur: float = 4.0, sr: int = 16000) -> None:
     """A voice-like tone in bursts (each a phrase), digital silence between them, as a 16-bit WAV."""
     import wave
@@ -107,9 +124,11 @@ class Stage:
     def __init__(self, words, language="en", prob=0.97, duration=4.0, decode=False):
         self.words, self.language, self.prob, self.duration, self.decode = words, language, prob, duration, decode
         self.calls: list[tuple] = []
+        self.offsets: list[float] = []
 
-    def __call__(self, media, work, cache, model, lang):
+    def __call__(self, media, work, cache, model, lang, offset=0.0):
         self.calls.append((media, work, cache, model, lang))
+        self.offsets.append(offset)
         if self.decode:
             ffmpeg("-i", str(media), "-map", "0:a:0", "-ac", "1", "-ar", "16000", "-f", "f32le", "-c:a", "pcm_f32le",
                    str(Path(work) / "mix-16k.f32"))
@@ -420,6 +439,46 @@ class GuardTest(Base):
         self.assertEqual(run(["transcribe", "talk.wav", "--out", "again"])[0], 0)
 
 
+class PictureClockTest(Base):
+    """A video whose sound starts after its first frame: its words go on the picture's clock (a review found the
+    decode's samples starting at the sound's first one, so a word heard 0.8 s into the picture was written 0.78 s
+    early)."""
+
+    def test_offset(self):
+        late = late_clip(self.tmp / "late.mp4")
+        off = align.picture_offset(late)
+        self.assertAlmostEqual(off, 0.8 - 1024 / 48000, delta=0.002)  # (the tone at 0.8 s, after AAC's priming)
+        self.assertAlmostEqual(align.picture_offset(self.media / "talk.mp4"), 0.0, delta=0.001)
+        self.assertIsNone(align.picture_offset(self.media / "talk.wav"))  # (sound alone: its own first sample)
+
+    def test_transcribe_on_the_frame_clock(self):
+        late = late_clip(self.tmp / "late.mp4")
+        shutil.copyfile(late, self.case / "late.mp4")
+        st = self.stage([{"w": "Hello.", "start": 0.8, "end": 1.6, "p": 0.9}], duration=2.8)
+        code, out, err = run(["transcribe", "late.mp4", "--lang", "en"])
+        self.assertEqual(code, 0, err)
+        self.assertAlmostEqual(st.offsets[0], 0.778667, delta=0.002)  # (the model stage decodes on the frame's clock)
+        doc = json.loads((self.case / "late-delivery" / "data" / "words.json").read_text(encoding="utf-8"))
+        self.assertEqual((doc["source"]["origin"], doc["source"]["sound_starts"]), ("first frame", st.offsets[0]))
+        self.assertIn("t = 0 is the first frame of late.mp4", doc["notes"])
+        self.assertIn("its sound starts 0.779 s after it", doc["notes"])
+        self.assertIn("align.py song counts from the sound's first sample", out)
+        # sound alone, or a picture whose sound starts with it: the first sample, as before, and no --offset
+        self.stage(ENGLISH)
+        self.copy("talk.wav")
+        self.assertEqual(run(["transcribe", "talk.wav"])[0], 0)
+        doc = json.loads((self.case / "talk-delivery" / "data" / "words.json").read_text(encoding="utf-8"))
+        self.assertEqual(doc["source"]["origin"], "first sample")
+        self.assertNotIn("sound_starts", doc["source"])
+        st = self.stage(ENGLISH)
+        self.copy("talk.mp4")
+        self.assertEqual(run(["transcribe", "talk.mp4"])[0], 0)
+        self.assertEqual(st.offsets, [0.0])
+        doc = json.loads((self.case / "talk-delivery" / "data" / "words.json").read_text(encoding="utf-8"))
+        self.assertEqual((doc["source"]["origin"], doc["source"]["sound_starts"]), ("first frame", 0.0))
+        self.assertRegex(doc["notes"], r"^Time: t = 0 is the first sample of [^.]*talk\.mp4")
+
+
 class ModelStageTest(unittest.TestCase):
     """align_models.py's --transcribe path, with a stand-in for faster-whisper."""
 
@@ -509,6 +568,68 @@ class ModelStageTest(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("--lang") + 1], "auto")
         self.assertEqual(cmd[cmd.index("--whisper") + 1], "large-v3-turbo")
         self.assertNotIn("--acoustic", cmd)
+        self.assertNotIn("--offset", cmd)  # (the sound starts with the picture, or there is none: as before)
+        cmd = align.transcribe_command("uv", SK / "align_models.py", Path("late.mp4"), Path("w"), Path("c"),
+                                       "large-v3-turbo", "auto", 0.778667)
+        self.assertEqual(cmd[cmd.index("--offset") + 1], "0.778667")
+
+    def test_decode_on_the_frame_clock(self):
+        """The decode with --offset: the tone 0.8 s after the first frame is 0.8 s into it (without, 0.02 s)."""
+        late = late_clip(self.tmp / "late.mp4")
+        off = align.picture_offset(late)
+        self.assertAlmostEqual(onset(models.ffmpeg_decode(late, 16000, 1)), 0.8 - off, delta=0.005)
+        y = models.ffmpeg_decode(late, 16000, 1, off)
+        self.assertAlmostEqual(onset(y), 0.8, delta=0.005)
+        self.assertAlmostEqual(len(y) / 16000, off + 2.0, delta=0.05)
+        st = models.ffmpeg_decode(late, 44100, 2, off)  # (Demucs' stereo decode, the same way)
+        self.assertEqual(st.shape[0], 2)
+        self.assertAlmostEqual(onset(st[0], 44100), 0.8, delta=0.005)
+        # the sound starting before the first frame: what plays before it is left out
+        ones = np.ones((1000, 1), np.float32)
+        self.assertEqual(len(models.on_frame_clock(ones, -0.01, 16000)), 1000 - 160)
+        self.assertEqual(len(models.on_frame_clock(ones, 0.01, 16000)), 1000 + 160)
+        self.assertEqual(models.offset_tag(0.0), "")
+
+    def test_main_transcribe_on_the_frame_clock(self):
+        """align_models.py --transcribe --offset: Whisper (a stand-in that puts its one word where the sound starts)
+        hears the tone 0.8 s in, and the decode and its words are files of their own (never an earlier run's, made
+        on the sound's own clock)."""
+        late = late_clip(self.tmp / "late.mp4")
+        off = align.picture_offset(late)
+
+        class Model:
+            def __init__(self, name, **kw):
+                pass
+
+            def transcribe(self, y, **kw):
+                t = onset(y)
+                w = types.SimpleNamespace(word=" tone", start=t, end=t + 0.5, probability=0.9)
+                info = types.SimpleNamespace(language="en", language_probability=1.0)
+                return [types.SimpleNamespace(words=[w])], info
+
+        sys.modules["faster_whisper"] = types.SimpleNamespace(WhisperModel=Model)
+        work = self.tmp / "work"
+        base = ["align_models.py", "--audio", str(late), "--work", str(work), "--cache", str(self.tmp / "cache"),
+                "--transcribe", "--lang", "en"]
+        results = []
+        saved = sys.argv
+        try:
+            for extra in ([], ["--offset", f"{off:.6f}"]):
+                sys.argv = base + extra
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    self.assertEqual(models.main(), 0, err.getvalue())
+                results.append(json.loads(out.getvalue().strip().splitlines()[-1]))
+        finally:
+            sys.argv = saved
+        sound, frame = results
+        start = lambda r: json.loads(Path(r["whisper"]).read_text(encoding="utf-8"))["words"][0]["start"]
+        self.assertAlmostEqual(start(sound), 0.8 - off, delta=0.005)  # (the sound's own clock, as align.py song has it)
+        self.assertAlmostEqual(start(frame), 0.8, delta=0.005)
+        self.assertAlmostEqual(frame["duration"], off + 2.0, delta=0.05)
+        self.assertNotEqual(sound["audio16k"], frame["audio16k"])
+        self.assertNotEqual(sound["whisper"], frame["whisper"])
+        self.assertIn("-frame+0.778667", Path(frame["audio16k"]).name)
 
 
 class SongAndCheckTest(Base):

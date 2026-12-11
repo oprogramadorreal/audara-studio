@@ -12,21 +12,24 @@ short.json · When it is another video
 One moment a stranger can watch without the rest. What clip pickers look for (YouTube's own tool asks for
 segments that "can be watched independently"), and what holds in practice:
 
-- **A hook in the first one to three seconds**: the question, the surprising number, the moment something
-  starts to go wrong. Not a greeting, a logo, or "in this video". A strong line from later can't be moved to
-  the front: that changes what the video says. Start where the moment starts.
+- **It opens on its promise.** A feed plays it with no click to answer, so its first seconds make the promise
+  themselves (code-video's treatment-template, "What a video is for"): a passage that starts on its question
+  or its moment, not on a greeting, a logo or "in this video". A strong line from later can't be moved to the
+  front: that changes what the video says. Start where the moment starts.
 - **One idea, carried to its payoff**: the answer, the result, the turn. An end mid-thought sends viewers away
   unsatisfied; an end on the payoff makes them want the rest (and the link to it).
-- **Its words on sentence boundaries.** `shorts.ts snap` moves each edge to the nearest sentence start or end,
-  a little air before the first word and after the last, never into another word, on a frame. It prints the
-  passage's text: read it as a stranger would.
+- **Its words on sentence boundaries.** `shorts.ts snap` widens the passage to whole sentences: an edge that
+  cuts a sentence moves out to that sentence's start (or end), never to the nearer boundary inside, with a
+  little air before the first word and after the last, never into another word, on a frame. It also prints
+  the inward choice, for a tighter cut: the first whole sentence's start and the last one's end inside the
+  stretch. Take one, or say why neither. It prints the passage's text: read it as a stranger would.
 - **Their choice wins.** "The part about X", "from 1:20 to 2:05": take it, snap it, and say what changed at the
   edges. Asked for "a short" with no passage: two or three candidates, each with its first and last line, its
   length and why it works, then go on with the best unless they choose.
 
 ## Its length
 
-20 to 60 seconds by default. Over 60 s: a YouTube Short with any copyright claim is blocked in every country,
+At most 60 seconds unless they ask: over 60 s, a YouTube Short with any copyright claim is blocked in every country,
 which matters for licensed or library music; TikTok pays Creator Rewards only for videos over a minute, and
 Instagram shows reels over 3 minutes only to followers. Studies of what performs conflict and change; ask what
 they want (reach, or Creator Rewards on TikTok) before going past a minute, never past 3:00 for Shorts or
@@ -61,27 +64,42 @@ Footage, a screen recording, a video made elsewhere. One static window per shot,
    words talk about, on the hands at work. A shot whose subject moves across the frame: a second window
    position at the moment it moves, or the whole frame. Text, a chart or two people that span the frame: the
    whole frame on a blurred fill of itself (`"fit": true`), never a crop that cuts the words.
-3. The plan, in the cut's own clock (0 at A): `{"shots": [{"at": 0, "x": 0.5}, {"at": 4.2, "x": 0.31},
-   {"at": 9.0, "fit": true}]}`, x the window's centre as a fraction of the source's width.
+3. The plan, in the cut's own clock (0 at the frame nearest A, as `shots` counts it): `{"shots": [{"at": 0,
+   "x": 0.5}, {"at": 4.2, "x": 0.31}, {"at": 9.0, "fit": true}]}`, x the window's centre as a fraction of the
+   source's width.
 4. `shorts.ts cut <media> --from A --to B --plan <plan> --out picture.mp4`, then `sheet` it and look again.
+   It cuts from the frame nearest A up to the one nearest B. A source whose frame rate varies (a phone's
+   recording, a screen capture) comes out at a constant rate, its own, and `cut` says which.
 
 Say which shots were cropped where and which were fit, and why. No tracking model joins this: the tools that
 track a subject are unmaintained or heavy, and a choice per shot made by looking is what editors do anyway.
 
 ## Sound
 
+- **One clock:** a file's time starts at its first frame. A sound that starts later in the file (an exported
+  clip can start its sound a little after the picture) stays that much later in `audio`, `cut` and `burn`, and
+  each comes out as long as the picture, to the sample.
 - **The original voice:** the picture's own track (render.ts spliced it from the soundtrack; `cut` keeps the
   MP4's). It is already on the passage's clock: don't cut the mix again. `shorts.ts audio --media picture.mp4`
   sets its loudness, and `burn --audio` takes the result.
 - **A dub:** `shorts.ts audio --video <video> --lang <code> --from A --to B` cuts the language's full track
-  (`languages/<code>/mix.wav`) on the same range, and `burn --audio` puts it in place of the picture's. A dub's
-  sentence that crosses an edge is reported: move the edge, since the dub's sentences don't fall where the
-  original's do.
-- **Edges:** a fade only where an edge cuts sound (music under the first or last word): about 0.1 s in, 0.3 to
-  0.5 s out. None where the passage starts or ends in silence.
+  (`languages/<code>/mix.wav`) on the same range, and `burn --audio` puts it in place of the picture's. It
+  takes the track only when soundtrack's `dub.py status` (free) finds it made from the dub as it is now; an
+  older one is refused with the free step that makes it again (`dub.py place`, then `mix`), and when dub.py
+  can't be asked the report says what wasn't checked. Every version is cut on one range, the short's:
+  `snap --video <video> --lang <code> --from A --to B` with that range keeps the edges and reports a dubbed
+  sentence either one cuts, since the dub's sentences don't fall where the original's do (it refuses a
+  placement older than `languages/<code>/narration.txt`). Where one is cut, widen the short's range for every
+  version (`snap` without `--lang`, around that sentence's times), or leave that language's dub out.
+- **Edges:** no fades unless asked: `audio` cuts on the frame. Where an edge cuts sound (music under the first
+  or last word), `--fade-in 0.1` and `--fade-out 0.3` to `0.5`. None where the passage starts or ends in
+  silence.
 - **Loudness:** measured on the cut. A loud stretch of a -14 LUFS mix can measure -11; a static gain toward
-  -14 LUFS, never past a true peak of -1 dBTP after encoding, no compression or limiting. No platform publishes
-  another target, and none raises a quiet one (YouTube only turns audio down). A silent cut stays silent.
+  -14 LUFS, no compression or limiting, no further than a true peak of -1.5 dBTP in `audio`'s WAV: the AAC
+  encode moves peaks a little, and the room keeps the delivered file at or under -1 dBTP (`check` fails one
+  over it). No platform publishes another target, and none raises a quiet one (YouTube only turns audio down).
+  A silent cut stays silent; `check` names silence, and a black first or last frame, as things to look at,
+  since either can be meant.
 
 ## short.json
 
@@ -100,10 +118,14 @@ The record, so a language, a destination or a fix later uses the same passage:
 ```
 
 An MP4 outside a project: `"source": { "file": "talk.mp4", "sha256": "..." }`, its path relative to the
-`<stem>-delivery/` folder's parent, and `"frame": "plan.json"` beside the record. A range snapped by `snap` is
-on frame boundaries (the first frame and the end frame, exclusive); a source with a variable frame rate is cut
-by its timestamps, and `snap` says so. Captions timed from a caption file's cues (`shorts.ts words`) know only
-where each cue starts and ends: an edge inside a cue is an estimate, and `snap` says that too.
+`<stem>-delivery/` folder's parent, and `"frame": "plan.json"` beside the record. `snap --json` gives the
+range: its first frame and its end frame, not included (`range.first`, `range.end`, whole numbers), with the
+frame rate as a fraction (`"30000/1001"` for 29.97), so `frames` and `fps` are copied, never rounded. A source
+whose frame rate varies has no frame numbers to give: `snap` says so and gives the edges as the source's own
+timestamps (`range.firstPts`, `range.endPts` in `range.timeBase`), with the constant rate `cut` makes it
+(`range.constant`); copy those instead of `frames`. A `--from` past the source's end, or a stretch with no
+frame in it, is refused. Captions timed from a caption file's cues (`shorts.ts words`) know only where each
+cue starts and ends: an edge inside a cue is an estimate, and `snap` says that too.
 
 ## When it is another video
 

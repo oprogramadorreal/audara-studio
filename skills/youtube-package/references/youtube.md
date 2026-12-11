@@ -97,8 +97,9 @@ where they show · Policy and disclosure · Sources
   word).
 - **Format:** `0:00 Name`, one per line, under a short heading line in the video's language. A separator such as
   "·" may become part of each name.
-- **Subtitles:** when the video has `data/words.json` and plays any of it, the package has `subtitles.<code>.srt`
-  made from it (`srt`): viewers who watch muted or in another language read it, and YouTube's automatic captions
+- **Subtitles:** when the video has `data/words.json` and plays any of it, the package has its subtitles,
+  `languages/<code>/subtitles.<code>.srt` from soundtrack's `subtitles.ts` (a project from before 0.24.0 keeps
+  `youtube/subtitles.<code>.srt`, written where it is): viewers who watch muted or in another language read it, and YouTube's automatic captions
   come only in the video's language. Other languages' subtitles, titles and descriptions: references/languages.md.
 
 ## Tags and hashtags

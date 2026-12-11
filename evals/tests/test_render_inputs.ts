@@ -259,17 +259,30 @@ test('source Markdown and a nested youtube folder remain inputs', () => {
 // (what shorts, social-package, subtitles.ts and dub.py write beside a video: none of it is read by a render)
 const DELIVERED = [
   'videos/one/shorts/teaser/posts/x/en/text.txt', 'videos/one/shorts/teaser/short.json', 'videos/one/shorts/teaser/es-dub.ass',
-  'videos/one/posts/linkedin/en/text.txt', 'videos/two/posts/x/en/text.txt',
+  'videos/one/posts/linkedin/en/text.txt', 'videos/two/posts/x/en/text.txt', 'videos/one/youtube/title.txt',
+];
+// (a scene or video.json can read these: a dub's track, its placed words)
+const READABLE = [
   'videos/one/languages/es/subtitles.es.srt', 'videos/one/languages/es/narration.txt', 'videos/one/languages/es/mix.wav',
   'videos/one/dub/es/audio/voice.wav', 'videos/one/dub/es/data/words-placed.json', 'videos/one/dub/job.json',
 ];
-test('a video\'s delivery folders (its shorts, posts, languages and dubs), edited or new, stay excluded', () => {
+test('a video\'s delivery folders (its YouTube package, shorts and posts), edited or new, stay excluded', () => {
   const before = fingerprint();
   for (const name of DELIVERED) edit(name);
   check(fingerprint() === before, 'an edit in a delivery folder invalidated resume');
   for (const name of ['videos/one/shorts/second/short.json', 'videos/one/shorts/second/posts/tiktok/es/text.txt', 'videos/one/posts/bluesky/en/text.txt',
-    'videos/one/languages/fr/subtitles.fr.srt', 'videos/one/dub/fr/audio/voice.wav', 'videos/two/languages/de/narration.txt']) write(name, 'new');
+    'videos/one/youtube/es/title.txt']) write(name, 'new');
   check(fingerprint() === before, 'a new file in a delivery folder invalidated resume');
+});
+test('a video\'s languages/ and dub/ stay inputs (a scene can import a dub\'s placed words; video.json can play its track)', () => {
+  for (const name of READABLE) {
+    const before = fingerprint();
+    edit(name);
+    check(fingerprint() !== before, `${name} was excluded, but a render can read it`);
+  }
+  const before = fingerprint();
+  write('videos/one/dub/fr/data/words-placed.json', '{}');
+  check(fingerprint() !== before, 'a new dub placement was excluded');
 });
 test('a folder named like a delivery folder deeper in, or a video of that name, remains an input, as do the video\'s data and soundtrack', () => {
   for (const name of ['videos/one/assets/posts/a.png', 'videos/one/assets/shorts/b.png', 'videos/one/scenes/languages/es.ts', 'videos/one/data/dub/es.json',
@@ -282,21 +295,6 @@ test('a folder named like a delivery folder deeper in, or a video of that name, 
   const before = fingerprint();
   write('videos/one/assets/posts/new.png', 'new');
   check(fingerprint() !== before, 'a new file in videos/one/assets/posts/ was incorrectly excluded');
-});
-test('a soundtrack video.json plays from a delivery folder (a dub\'s languages/<code>/mix.wav) remains an input; the folder\'s other files don\'t', () => {
-  write('videos/dubbed/video.json', JSON.stringify({ fps: 30, audio: 'languages/es/mix.wav' }));
-  write('videos/dubbed/languages/es/mix.wav', 'track');
-  write('videos/dubbed/languages/es/subtitles.es.srt', 'subs');
-  write('videos/segments/video.json', JSON.stringify({ fps: 30, audio: [{ file: 'languages/de/mix.wav', at: 0, dur: 4 }] }));
-  write('videos/segments/languages/de/mix.wav', 'track');
-  let before = fingerprint();
-  edit('videos/dubbed/languages/es/subtitles.es.srt');
-  check(fingerprint() === before, 'a subtitle file beside the played track was counted');
-  for (const name of ['videos/dubbed/languages/es/mix.wav', 'videos/segments/languages/de/mix.wav']) {
-    before = fingerprint();
-    edit(name);
-    check(fingerprint() !== before, `${name}, played by its video.json, was excluded`);
-  }
 });
 test('actual output, partial file and pieces inside a video stay excluded', () => {
   const before = fingerprint();
@@ -360,7 +358,7 @@ try {
   for (const name of [
     'src/look.ts', 'src/plate.md', 'videos/one/video.json', 'videos/one/TREATMENT.md', 'videos/one/CRITIQUE.md',
     'videos/one/youtube/thumbnail.png', 'videos/one/assets/youtube/plate.png', 'videos/two/scenes/shared.ts',
-    'tsconfig.json', 'tsconfig.scripts.json', 'tsconfig.base.json', 'bun.lockb', 'footage/shot/full/000001.jpg', ...DELIVERED,
+    'tsconfig.json', 'tsconfig.scripts.json', 'tsconfig.base.json', 'bun.lockb', 'footage/shot/full/000001.jpg', ...DELIVERED, ...READABLE,
     'videos/one/assets/posts/a.png', 'videos/one/assets/shorts/b.png', 'videos/one/scenes/languages/es.ts', 'videos/one/data/dub/es.json',
     'src/scenes/shorts/x.ts', 'src/posts/card.ts', 'public/languages/es.png', 'footage/shorts/full/000001.jpg', 'videos/shorts/scenes/a.ts', 'videos/posts/video.json',
     'videos/one/data/words.json', 'videos/one/data/audio.json', 'videos/one/audio/mix.wav',

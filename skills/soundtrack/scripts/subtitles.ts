@@ -9,8 +9,11 @@
 //       [--notes <file.tsv>] [--from <s> --to <s>] [--fps N] [--duration <s | m:ss>]   (media outside a project:
 //       its words from align.py transcribe or align.py song, in the media's own time)
 //
-// --out <file.vtt> writes WebVTT in place of SubRip. --own: the narration is in --lang (it is refused when its words
-// read as another language and there is no translation, so a missing translation never ships as subtitles).
+// --out <file.vtt> writes WebVTT in place of SubRip (&, < and > in the text written as &amp;, &lt; and &gt;).
+// With no translation, the subtitles are the narration itself, so --lang has to be its language: a language the
+// words file declares (source.language, from align.py transcribe) or the dub's job states (dub/job.json "from")
+// that isn't --lang is refused, and so are words that read as another language (Portuguese asked for as es, say),
+// so a missing translation never ships as subtitles. --own: the narration is in --lang all the same.
 //
 // --on: which voice the cues follow. original: each translated sentence while its original is spoken (subtitles
 // over the original voice); dub: the language's dubbed voice (dub.py place). Default: the dub when one was placed
@@ -18,21 +21,29 @@
 // says which (--on), since a short can play either.
 //
 // Lines of the language's length (Netflix's guides: 42 characters, Japanese 13, Korean and Chinese 16; --line
-// sets another), two a subtitle, at a sentence's end or a clause's, on screen 5/6 s to 7 s. --vertical: lines for
-// captions burned into a 9:16 frame (shorts.ts captions: about 64 px type in a box 660 px wide), 18 characters,
-// Japanese, Chinese and Korean 10.
+// sets another), two a subtitle, at a sentence's end or a clause's, on screen 5/6 s to 7 s; Japanese, Chinese and
+// Thai, written without spaces between words, break between their words. --vertical: lines for captions burned
+// into a 9:16 frame (shorts.ts captions: about 64 px type in a box 660 px wide), 18 characters, Japanese, Chinese
+// and Korean 10, Thai 16.
 //
 // A language's folder is videos/<video>/languages/<code>/ (a project from before 0.24.0 has its translations in
 // videos/<video>/youtube/<code>/: one there with a narration.txt and none in languages/ is read and written where
-// it is). With no narration.txt there, the subtitles come from the video's own narration (data/words.json); with
-// one (a translation, one paragraph per narration line), from it: timed on the language's dubbed voice when
-// dub.py placed it from that text, else each translated sentence while its original sentence is spoken. Timed
-// notes for words the picture shows (the folder's notes.tsv: time, seconds, text) fill gaps in the narration.
-// Written to the folder's subtitles.<code>.srt; reports the reading speed.
+// it is; its notes.tsv is read from there too while languages/<code>/ has none). With no narration.txt there, the
+// subtitles come from the video's own narration (data/words.json); with one (a translation, one paragraph per
+// narration line), from it: timed on the language's dubbed voice when dub.py placed it from that text, else each
+// translated sentence shown while its original sentence is spoken, spread over that speech by length (never over
+// a pause of a second or more; a paragraph whose sentences don't match the original's one for one is spread over
+// its whole line's speech, and said). Timed notes for words the picture shows (the folder's notes.tsv: time,
+// seconds, text) fill gaps in the narration. Written to the folder's subtitles.<code>.srt (the video's own
+// language in a project from before 0.24.0: its youtube/subtitles.<code>.srt, rewritten where it is while
+// languages/<code>/ has none, so the file its uploads use stays current); reports the reading speed. A run with
+// nothing heard and no note writes no file, and removes the one it would have written.
 //
 // --from/--to: only what is heard in that stretch of the video, timed from its start (0 s at --from), as a cut of
 // it plays (render.ts video --from --to); needs --out, so it never replaces the whole video's file. It says when
-// an edge cuts a word or a sentence, and where that sentence starts or ends.
+// an edge cuts a word or a sentence, and where that sentence starts or ends. A translated sentence shows only
+// where its original is heard inside the stretch; a paragraph whose sentences don't match the original's, which
+// the stretch cuts, is left out and said (which of its words fall inside can't be told).
 //
 // The video's length (where subtitles stop): --duration, else its final render (out/<video>/<video>.mp4), else as
 // the engine resolves it (video.json's duration, its audio segments, data/audio.json, its one audio file).
@@ -141,13 +152,17 @@ const SUB_RULES: Record<string, SubRule> = {
   en: { line: 42, cps: 20, spaced: true }, ar: { line: 42, cps: 20, spaced: true },
   hi: { line: 42, cps: 22, spaced: true }, bn: { line: 42, cps: 22, spaced: true },
   ja: { line: 13, cps: 4, spaced: false }, ko: { line: 16, cps: 12, spaced: true }, zh: { line: 16, cps: 9, spaced: false },
+  // (Thai writes no space between words, only between phrases: its lines break between words, as Japanese and
+  // Chinese do; the line and speed are the default's)
+  th: { line: 42, cps: 17, spaced: false },
 };
 const SUB_DEFAULT: SubRule = { line: 42, cps: 17, spaced: true };
 // Captions burned into a 9:16 frame (--vertical): shorts.ts captions sets 64 px type in a box 660 px wide on
 // 1080x1920 (x 120 to 780: what every short-form app leaves clear at caption height, TikTok's buttons from x 780),
-// about 10 em: some 18 Latin letters, 10 full-width Japanese, Chinese or Korean characters a line. A line too
-// long for the box wraps onto a third line in the burn, which shorts.ts sheet shows.
-const VERTICAL_LINE: Record<string, number> = { ja: 10, zh: 10, ko: 10 };
+// about 10 em: some 18 Latin letters, 10 full-width Japanese, Chinese or Korean characters a line. Thai: 16 (a
+// 32-character Thai phrase measured 922 px at 64 px in a review, about 29 px a character: 16 is some 460 px, room
+// for a wider face). A line too long for the box wraps onto a third line in the burn, which shorts.ts sheet shows.
+const VERTICAL_LINE: Record<string, number> = { ja: 10, zh: 10, ko: 10, th: 16 };
 const VERTICAL_DEFAULT = 18;
 const SUB_MIN = 5 / 6, SUB_MAX = 7, SUB_LINGER = 0.25, SUB_PAUSE = 1.0;
 const subRule = (code: string): SubRule => {
@@ -343,6 +358,41 @@ function paragraphsOf(file: string): string[] {
   return readText(file).split(/\n\s*\n/).map((p) => p.split(/\s+/).filter(Boolean).join(' ')).filter(Boolean);
 }
 
+/** A translated sentence's words timed over its original's speech, shared by length: the original words' own times,
+ *  with a pause under a second between two of them counted in (each word runs up to the next, as in speech), and a
+ *  longer one left out, so no translated word is shown over a silence. A word whose share would cross such a pause
+ *  stays on the side holding most of it. */
+function spreadOver(tw: { w: string; start: number; end: number }[], ows: { start: number; end: number }[], lang: string) {
+  const runs: [number, number][] = [];
+  for (const w of ows) {
+    const last = runs[runs.length - 1];
+    if (last && w.start - last[1] < SUB_PAUSE) last[1] = Math.max(last[1], w.end);
+    else runs.push([w.start, Math.max(w.start, w.end)]);
+  }
+  if (!runs.length) return;
+  const total = runs.reduce((n, [a, b]) => n + (b - a), 0);
+  // (a place along the speech, 0 to total: its run and its time in the video)
+  const place = (p: number) => {
+    for (let k = 0; k < runs.length; k++) {
+      const [a, b] = runs[k];
+      if (p <= b - a || k === runs.length - 1) return { k, t: Math.min(b, a + Math.max(0, p)) };
+      p -= b - a;
+    }
+    return { k: 0, t: runs[0][0] };
+  };
+  const n = tw.reduce((x, w) => x + graphemes(w.w, lang) + 1, 0);
+  let acc = 0;
+  for (const w of tw) {
+    const p0 = total * acc / n;
+    acc += graphemes(w.w, lang) + 1;
+    const p1 = total * acc / n;
+    const s = place(p0 + 1e-9), e = place(p1), m = place((p0 + p1) / 2);
+    if (s.k === e.k) { w.start = s.t; w.end = e.t; continue; }
+    const [a, b] = runs[m.k];
+    w.start = Math.max(a, m.k === s.k ? s.t : a); w.end = Math.min(b, m.k === e.k ? e.t : b);
+  }
+}
+
 function sentencesOf<T extends { w: string }>(ws: T[]): T[][] {
   const out: T[][] = []; let cur: T[] = [];
   for (const w of ws) { cur.push(w); if (SENT_END.test(w.w) && !NOT_END.test(w.w)) { out.push(cur); cur = []; } }
@@ -350,39 +400,70 @@ function sentencesOf<T extends { w: string }>(ws: T[]): T[][] {
   return out;
 }
 
-// (a script per language, and a few of the commonest words of the languages written in Latin letters)
+// (a script per language, and, for the languages written in Latin letters, common words each has and none of the
+// others uses much: a word two of them share, as Spanish and Portuguese share de, que, para and como, or Italian
+// and Spanish una and con, tells them apart no better than chance, so it is in neither list)
 const SCRIPT_OF: Record<string, RegExp> = {
   ja: /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u, zh: /\p{Script=Han}/u, ko: /\p{Script=Hangul}/u,
   ar: /\p{Script=Arabic}/u, fa: /\p{Script=Arabic}/u, ur: /\p{Script=Arabic}/u, he: /\p{Script=Hebrew}/u,
   hi: /\p{Script=Devanagari}/u, mr: /\p{Script=Devanagari}/u, bn: /\p{Script=Bengali}/u, ru: /\p{Script=Cyrillic}/u,
   uk: /\p{Script=Cyrillic}/u, bg: /\p{Script=Cyrillic}/u, el: /\p{Script=Greek}/u, th: /\p{Script=Thai}/u,
 };
-const COMMON: Record<string, string[]> = {
-  en: ['the', 'and', 'of', 'to', 'is', 'that', 'it', 'you', 'this', 'with'],
-  es: ['el', 'la', 'de', 'que', 'y', 'los', 'en', 'es', 'una', 'por'],
-  pt: ['o', 'a', 'de', 'que', 'e', 'do', 'da', 'em', 'um', 'não'],
-  fr: ['le', 'la', 'de', 'et', 'les', 'des', 'est', 'un', 'une', 'pas'],
-  de: ['der', 'die', 'und', 'das', 'ist', 'nicht', 'ein', 'eine', 'zu', 'mit'],
-  it: ['il', 'di', 'che', 'e', 'la', 'un', 'una', 'non', 'per', 'è'],
-  id: ['yang', 'dan', 'di', 'ini', 'itu', 'dengan', 'untuk', 'tidak', 'ada', 'dari'],
-  tr: ['bir', 've', 'bu', 'da', 'de', 'için', 'ile', 'çok', 'ne', 'gibi'],
-  vi: ['và', 'là', 'của', 'có', 'những', 'không', 'một', 'các', 'được', 'này'],
+const SCRIPT_NAMES: [RegExp, string][] = [
+  [/[\p{Script=Hiragana}\p{Script=Katakana}]/u, 'ja'], [/\p{Script=Hangul}/u, 'ko'], [/\p{Script=Han}/u, 'zh'],
+  [/\p{Script=Cyrillic}/u, 'a language in Cyrillic letters'], [/\p{Script=Arabic}/u, 'a language in Arabic letters'],
+  [/\p{Script=Devanagari}/u, 'a language in Devanagari'], [/\p{Script=Bengali}/u, 'bn'], [/\p{Script=Thai}/u, 'th'],
+  [/\p{Script=Greek}/u, 'el'], [/\p{Script=Hebrew}/u, 'he'],
+];
+const WORDS: Record<string, string> = {
+  en: 'the and of to is that it you this with for are have not but what they we she his from by at which there can would all their has been were if when about into than then these those our your its how why who more just like only because out up be one',
+  es: 'el los las y es pero muy también hay yo sus cuando donde fue tiene tienen nuestro nuestra eso esto ella ellos qué cómo sí ya hasta sin mismo están hoy aquí alguien hecho puede pueden hace ese esa esos esas mucho muchos muchas después entonces ahora siempre otra otro había habían hemos',
+  pt: 'do da dos em na nas uma é não com mas ao isso esse essa isto pelo pela também muito são foi tem eu ele ela eles você seu já só ainda então aqui até sem outro outra mesmo nosso nossa hoje alguém vem vêm pra pode faz nós há depois agora os numa num',
+  fr: 'les des est et une pas dans du au aux ce cette sur avec pour plus nous vous ils elle sont été être fait comme tout très aussi où ces leur ont avait était peut je sous quand donc alors depuis jusqu',
+  de: 'der die und ist nicht ein eine zu mit den dem von sich auf für im auch sie er wir ich wird werden sind wie aber oder wenn noch nur bei aus nach hat haben kann dass diese dieser einen einem einer über kein gibt sehr zum zur vom bis wo nie',
+  it: 'che è non per gli della nel anche più molto dei delle alla ci sono questo questa loro dove essere stato hanno ancora tutto tutti perché fino nella sul dal dalla degli come ma mai sotto',
+  id: 'yang dan ini itu dengan untuk tidak ada dari dalam akan pada juga saya kita kami mereka bisa sudah atau karena oleh seperti lebih harus adalah ke telah banyak bahwa apa kalau hanya sangat bagi sebagai tetapi sampai',
+  tr: 'bir ve bu için ile çok daha olarak var ama kadar sonra olan ben sen biz onlar şey değil göre bunu bunun şu nasıl neden olduğu oldu ise veya hem hiç gibi',
+  vi: 'và là của có những không một các được này cho trong với người đã để khi thì đến như cũng ra nhiều từ lại rất sẽ nhưng chúng tôi mà đó vào về nó bằng nơi',
 };
-/** The language the words read as, when that is clear: a script's language family, or the Latin-letter language
- *  whose commonest words make up far more of the text than the one asked for. undefined when it can't tell. */
-function readsAs(text: string, want: string): string | undefined {
+const COMMON: Record<string, Set<string>> = (() => {
+  const n = new Map<string, number>();
+  for (const l of Object.keys(WORDS)) for (const w of new Set(WORDS[l].split(' '))) n.set(w, (n.get(w) ?? 0) + 1);
+  return Object.fromEntries(Object.keys(WORDS).map((l) => [l, new Set(WORDS[l].split(' ').filter((w) => n.get(w) === 1))]));
+})();
+/** The language the words read as, when that is clear: another script than the one asked for (or kana in what is
+ *  asked for as Chinese), or the Latin-letter language whose own common words make up a clear share of the text
+ *  (6% or more) and four times the share of the one asked for. undefined when it can't tell, or for a language
+ *  with no word list here. */
+export function readsAs(text: string, want: string): string | undefined {
   const letters = [...text].filter((ch) => /\p{L}/u.test(ch));
   if (letters.length < 20) return undefined;
   const share = (re: RegExp) => letters.filter((ch) => re.test(ch)).length / letters.length;
   const latin = share(/\p{Script=Latin}/u);
+  const named = () => SCRIPT_NAMES.map(([re, name]) => [share(re), name] as const).sort((a, b) => b[0] - a[0])[0];
   const wantScript = SCRIPT_OF[want];
-  if (wantScript && share(wantScript) < 0.2) return latin > 0.5 ? 'a language in Latin letters' : 'another script';
-  if (wantScript || latin < 0.5 || !COMMON[want]) return undefined;
+  if (wantScript && share(wantScript) < 0.2) return latin > 0.5 ? 'a language in Latin letters' : named()[0] > 0.2 ? named()[1] : 'another script';
+  if (want === 'zh' && share(/[\p{Script=Hiragana}\p{Script=Katakana}]/u) > 0.05) return 'ja';
+  if (wantScript || !COMMON[want]) return undefined;
+  if (latin < 0.2) return named()[0] > 0.2 ? named()[1] : 'another script';
+  if (latin < 0.5) return undefined;
   const words = text.toLowerCase().split(/[^\p{L}]+/u).filter(Boolean);
   if (words.length < 12) return undefined;
-  const score = (l: string) => words.filter((w) => COMMON[l].includes(w)).length / words.length;
+  const score = (l: string) => words.filter((w) => COMMON[l].has(w)).length / words.length;
   const best = Object.keys(COMMON).sort((a, b) => score(b) - score(a))[0];
-  return best !== want && score(best) > 0.12 && score(best) > 2.5 * score(want) ? best : undefined;
+  return best !== want && score(best) >= 0.06 && score(best) >= 4 * score(want) ? best : undefined;
+}
+
+/** The narration's language where something says it: the words file's source.language (align.py transcribe writes
+ *  it, heard or given), else the dub's approved job (dub/job.json "from", the video's language as the director
+ *  gave it). undefined when nothing does (eleven.py's words don't say). */
+function declaredLanguage(doc: WordsDoc, label: string, vdir: string): { code: string; from: string } | undefined {
+  const ok = (c: unknown): c is string => typeof c === 'string' && /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/i.test(c.trim());
+  if (ok(doc.source?.language)) return { code: doc.source.language.trim(), from: `${label}'s source.language` };
+  if (!vdir) return undefined;
+  const job = path.join(vdir, 'dub', 'job.json');
+  try { const from = JSON.parse(readText(job))?.from; if (ok(from)) return { code: from.trim(), from: `${path.relative(ROOT, job).replace(/\\/g, '/')}'s "from"` }; } catch {}
+  return undefined;
 }
 
 function main() {
@@ -436,13 +517,18 @@ function main() {
   let words: { w: string; start: number; end: number }[] = [];
   let from = '';
   const notes: string[] = [];
+  const cutUnmatched: number[] = []; // (translated paragraphs a stretch cuts and can't show: see below)
   const translated = !!narration && existsSync(narration);
   if (on === 'dub' && !translated) fail(`--on dub: there is no ${video ? rel(path.join(pkg, 'narration.txt')) : 'translation'}, so no dub of it (the video's own language follows its own voice)`);
-  // (a language with no translation is the video's own: one whose words read as another language is a missing
-  // translation, never subtitles in English under a Spanish name)
+  // (a language with no translation is the video's own: one the narration is declared not to be in, or whose words
+  // read as another language, is a missing translation, never subtitles in English under a Spanish name)
   if (!translated && !opts.has('own')) {
-    const as = readsAs(full.flat().map((w) => w.w).join(' '), lang);
-    if (as) fail(`--lang ${code}: there is no ${video ? rel(path.join(pkg, 'narration.txt')) : '--translation'}, and the narration reads as ${as}, not ${code}. A translation comes first (${video ? `dub.py source writes the text to translate; it goes in ${rel(path.join(pkg, 'narration.txt'))}` : 'pass it with --translation'}); if the narration really is in ${code}, add --own`);
+    const first = `--lang ${code}: there is no ${video ? rel(path.join(pkg, 'narration.txt')) : '--translation'}`;
+    const then = `A translation comes first (${video ? `dub.py source writes the text to translate; it goes in ${rel(path.join(pkg, 'narration.txt'))}` : 'pass it with --translation'}); if the narration really is in ${code}, add --own`;
+    const declared = declaredLanguage(orig, wordsLabel, vdir);
+    if (declared && declared.code.split('-')[0].toLowerCase() !== lang) fail(`${first}, and the narration is in ${declared.code} (${declared.from}), not ${code}. ${then}`);
+    const as = declared ? undefined : readsAs(full.flat().map((w) => w.w).join(' '), lang);
+    if (as) fail(`${first}, and the narration reads as ${as}, not ${code}. ${then}`);
   }
   // (a stretch of a translation says which voice it plays over: a short in Spanish over the original voice, or over
   // the Spanish dub)
@@ -476,27 +562,32 @@ function main() {
     } else {
       // each translated sentence shown while its original sentence is spoken (the paragraph's, when they don't match)
       let whole = 0, trimmedOut = 0;
+      const inVideo = Math.min(stops, videoEnd);
       paras.forEach((p, i) => {
         const tw = p.split(' ').map((w) => ({ w, start: 0, end: 0 }));
         const os = sentencesOf(full[i]), ts = sentencesOf(tw);
-        const pairs: [typeof tw, number, number, typeof full[number]][] = [];
-        if (os.length && os.length === ts.length) ts.forEach((s, k) => pairs.push([s, os[k][0].start, os[k][os[k].length - 1].end, os[k]]));
-        else if (full[i].length) { pairs.push([tw, full[i][0].start, full[i][full[i].length - 1].end, full[i]]); whole++; }
-        for (const [s, a, b, ows] of pairs) {
-          const n = s.reduce((x, w) => x + graphemes(w.w, lang) + 1, 0);
-          let acc = 0;
-          // (the sentence's time shared by length, each word up to the next, with no gap between them: wherever the
-          // original is heard, so is its translation)
-          for (const w of s) { w.start = a + (b - a) * acc / n; acc += graphemes(w.w, lang) + 1; w.end = a + (b - a) * acc / n; }
+        const pairs: [typeof tw, typeof full[number], boolean][] = [];
+        if (os.length && os.length === ts.length) ts.forEach((s, k) => pairs.push([s, os[k], true]));
+        else if (full[i].length) pairs.push([tw, full[i], false]);
+        for (const [s, ows, matched] of pairs) {
+          spreadOver(s, ows, lang);
           // (a sentence none of whose words the video plays isn't shown, though its span may reach into what it
           // plays, through a pause; one it cuts in part, where it plays)
-          if (ows.some((w) => at(w, plays, Math.min(stops, videoEnd)))) words.push(...s);
-          else trimmedOut++;
+          if (!ows.some((w) => at(w, plays, inVideo))) { trimmedOut++; continue; }
+          if (windowed) {
+            // (in a stretch, only where its original is heard inside it: not over a pause the stretch holds)
+            if (!ows.some((w) => at(w, Math.max(plays, wa), Math.min(inVideo, wb)))) continue;
+            // (a paragraph timed as a whole, which the stretch cuts: which of its words fall inside can't be told)
+            if (!matched && ows.some((w) => at(w, plays, inVideo) && !at(w, wa, wb))) { cutUnmatched.push(i + 1); continue; }
+          }
+          if (!matched) whole++;
+          words.push(...s);
         }
       });
       if (trimmedOut) notes.push(`${trimmedOut} translated sentence(s) left out: the video doesn't play their original (its mix or its end cuts the narration there)`);
       from = `${rel(narration)}, each sentence shown while its original is spoken (${wordsLabel})`;
-      if (whole) notes.push(`${whole} paragraph(s) whose sentences don't match the original's one for one: shown across the original line`);
+      if (whole) notes.push(`${whole} paragraph(s) whose sentences don't match the original's one for one: each spread over its original line's speech by length (never over a pause of a second or more), so a word may show a little before or after its moment; a sentence for each of the original's times them exactly`);
+      if (cutUnmatched.length) notes.push(`paragraph ${cutUnmatched.join(', ')} of ${rel(narration)} left out: the stretch cuts ${cutUnmatched.length > 1 ? 'them' : 'it'}, and ${cutUnmatched.length > 1 ? 'their' : 'its'} sentences don't match the original's one for one, so which of ${cutUnmatched.length > 1 ? 'their' : 'its'} words are heard between ${wa.toFixed(2)} s and ${Number.isFinite(wb) ? `${wb.toFixed(2)} s` : 'the end'} can't be told. Split ${cutUnmatched.length > 1 ? 'each' : 'it'} into the original's sentences, one for one, and run this again`);
     }
   }
   // only what is heard, inside the video (and the stretch): words outside where they play and after the end go into
@@ -511,7 +602,10 @@ function main() {
   // a stretch's edges: a word or a sentence it cuts, and where that sentence starts or ends (to move the edge there)
   if (windowed) {
     const spoken = all.filter((t) => at(t, heardFrom, Math.min(heardTo, videoEnd)));
-    const first = spoken.findIndex((t) => t.end > wa), last = spoken.length - 1 - [...spoken].reverse().findIndex((t) => t.start < wb);
+    // (the first word ending after --from, the last starting before --to: none at all when the stretch is over
+    // before the narration starts, or starts after it ends)
+    const first = spoken.findIndex((t) => t.end > wa), back = [...spoken].reverse().findIndex((t) => t.start < wb);
+    const last = back < 0 ? -1 : spoken.length - 1 - back;
     const s2 = (t: number) => `${t.toFixed(2)} s`;
     if (first >= 0 && first <= last) {
       const f = spoken[first];
@@ -528,7 +622,7 @@ function main() {
         while (k < spoken.length - 1 && !spoken[k].sent) k++;
         notes.push(`--to ${s2(wb)} ends inside a sentence: it ends at ${s2(spoken[k].end)} ("...${joinWords(spoken.slice(Math.max(last, k - 4), k + 1), rule.spaced)}")`);
       }
-    } else notes.push(`nothing of the narration is heard between ${s2(wa)} and ${s2(wb)}`);
+    } else if (!cutUnmatched.length) notes.push(`nothing of the narration is heard between ${s2(wa)} and ${s2(wb)}`);
   }
   const built = buildCues(heard, lang, rule, gap);
   const long = built.long;
@@ -543,6 +637,13 @@ function main() {
   let notesFile = video ? path.join(pkg, 'notes.tsv') : opt('notes') ? path.resolve(ROOT, opt('notes')!) : '';
   if (video && opt('notes')) notesFile = path.resolve(ROOT, opt('notes')!);
   if (video && !opt('notes') && !translated && !existsSync(notesFile) && existsSync(path.join(vdir, 'youtube', `notes.${code}.tsv`))) notesFile = path.join(vdir, 'youtube', `notes.${code}.tsv`);
+  // (a translation made again in languages/<code>/ while its notes stayed in the older youtube/<code>/: read there,
+  // and said, rather than dropped)
+  const olderNotes = video ? path.join(vdir, 'youtube', code, 'notes.tsv') : '';
+  if (video && !opt('notes') && translated && !legacy && !existsSync(notesFile) && existsSync(olderNotes)) {
+    notesFile = olderNotes;
+    notes.push(`${rel(pkg)}/ has no notes.tsv: read the older ${rel(olderNotes)} (move it to ${rel(pkg)}/, so the language's notes are in one place)`);
+  }
   if (opt('notes') && !existsSync(notesFile)) fail(`--notes ${opt('notes')}: no such file`);
   let placedNotes = 0;
   if (notesFile && existsSync(notesFile)) {
@@ -565,19 +666,32 @@ function main() {
     }
     cues.sort((x, y) => x.start - y.start);
   }
-  const out = opt('out') ? path.resolve(ROOT, opt('out')!) : path.join(pkg, `subtitles.${code}.srt`);
+  let out = opt('out') ? path.resolve(ROOT, opt('out')!) : path.join(pkg, `subtitles.${code}.srt`);
+  // the video's own language in a project that kept its subtitles in youtube/ before 0.24.0, with none in
+  // languages/<code>/ yet: that file is rewritten where it is, so what its uploads pick up never goes stale
+  const olderOwn = video ? path.join(vdir, 'youtube', `subtitles.${code}.srt`) : '';
+  const inPlace = !!video && !opt('out') && !translated && !existsSync(out) && existsSync(olderOwn);
+  if (inPlace) out = olderOwn;
+  const sayOlder = () => {
+    if (inPlace) console.log(`  (${rel(olderOwn)} is where this project kept the video's own subtitles before 0.24.0, so it is ${cues.length ? 'rewritten' : 'removed'} there, in place; new videos keep them in videos/<video>/languages/${code}/)`);
+    else if (video && !translated && !opt('out') && existsSync(olderOwn)) console.log(`  note: ${rel(olderOwn)} is an older copy from before subtitles moved to languages/${code}/: delete it, so only ${rel(out)} is uploaded`);
+  };
   if (!cues.length) {
     // nothing heard and no note: no file to upload (an empty one is no subtitles at all), and none left from before
-    if (existsSync(out)) rmSync(out);
-    console.log(windowed ? `No subtitles: none of the narration is heard between ${wa.toFixed(2)} s and ${wb.toFixed(2)} s, and there is no note there.`
-      : `No subtitles: none of the narration is heard in the video (its mix doesn't play it before the video's end), and there is no note, so there is no ${rel(out)} to upload.`);
+    const had = existsSync(out);
+    if (had) rmSync(out);
+    console.log(windowed ? `No subtitles between ${wa.toFixed(2)} s and ${Number.isFinite(wb) ? `${wb.toFixed(2)} s` : 'the end'}: ${cutUnmatched.length ? 'what is heard there can\'t be shown (the note below says why)' : 'none of the narration is heard there'}, and there is no note there${had ? ` (${rel(out)}, from before, removed)` : ''}.`
+      : `No subtitles: none of the narration is heard in the video (its mix doesn't play it before the video's end), and there is no note, so there is no ${rel(out)} to upload${had ? ' (the one from before was removed)' : ''}.`);
     for (const n of notes) console.log(`  note: ${n}`);
+    sayOlder();
     return;
   }
   // in the stretch's own time: 0 s at --from, as its cut plays
   const vtt = /\.vtt$/i.test(out);
   const stamp = (t: number) => vtt ? stampSrt(t).replace(',', '.') : stampSrt(t);
-  const body = (vtt ? 'WEBVTT\n\n' : '') + cues.map((c, i) => `${i + 1}\n${stamp(c.start - wa)} --> ${stamp(c.end - wa)}\n${c.lines.join('\n')}\n`).join('\n');
+  // (WebVTT reads < as a tag's start and & as an entity's: the text's own are written as entities)
+  const text = (l: string) => vtt ? l.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') : l;
+  const body = (vtt ? 'WEBVTT\n\n' : '') + cues.map((c, i) => `${i + 1}\n${stamp(c.start - wa)} --> ${stamp(c.end - wa)}\n${c.lines.map(text).join('\n')}\n`).join('\n');
   mkdirSync(path.dirname(out), { recursive: true });
   writeFileSync(out, body, 'utf8');
   // the report: what was read, and how fast it reads
@@ -598,9 +712,9 @@ function main() {
     const same = paragraphsOf(older).join('\n') === paragraphsOf(narration).join('\n');
     console.log(`  note: videos/${video}/youtube/${code}/narration.txt is an older copy (${same ? 'the same text' : 'a different text'}); ${rel(narration)} is the one used`);
   }
-  // the video's own language, in a project that kept its subtitles in youtube/ before: that copy is the old one now
-  const old = path.join(vdir, 'youtube', `subtitles.${code}.srt`);
-  if (video && !translated && !windowed && !opt('out') && existsSync(old)) console.log(`  note: videos/${video}/youtube/subtitles.${code}.srt is an older copy from before subtitles moved to languages/${code}/: delete it, so only this one is uploaded`);
+  // the video's own language, in a project that kept its subtitles in youtube/ before: rewritten there while it is
+  // the only one, an older copy to delete once languages/<code>/ has its own
+  sayOlder();
 }
 
 if (import.meta.main) main();

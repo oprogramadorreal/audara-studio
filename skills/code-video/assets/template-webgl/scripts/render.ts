@@ -1051,17 +1051,16 @@ function planPieces(n0: number, n1: number, fps: number, cuts: number[], statefu
  * dependencies, root tsconfig*.json, render.ts itself), by path, size and modification time, and the
  * browser. A video's notes (the .md files under videos/: a treatment's Decisions, the critic's ledger) aren't
  * inputs, nor is what is made from it for delivery, in folders at its top level that neither the engine nor a
- * render reads: youtube/ (its YouTube package), shorts/ (its short cuts' records, captions and posts), posts/,
- * languages/ (its subtitles, translations and dubbed tracks) and dub/ (the dubs' voices and records), so a post
- * written or a dub made while a render waits to resume costs it no pieces. A folder of one of those names
- * deeper in (assets/posts/) is an input like any other, and so is a soundtrack video.json plays from one of them
- * (a dub's languages/<code>/mix.wav). Nor is the render's own output (`skip`: the file, its .part and its
- * pieces, wherever --out puts them).
+ * render reads: youtube/ (its YouTube package), shorts/ (its short cuts' records and captions) and posts/ (its
+ * posts' words), so a post written while a render waits to resume costs it no pieces. languages/ and dub/ stay
+ * inputs: a scene or video.json can read a dub's track or its placed words. A folder of one of those names
+ * deeper in (assets/posts/) is an input like any other. Nor is the render's own output (`skip`: the file, its
+ * .part and its pieces, wherever --out puts them).
  * --resume reuses pieces only while it is unchanged: a shot captured again can't be resumed over. (A file a
  * scene reads from outside these folders isn't in it, and links aren't followed.)
  */
 function inputsFingerprint(browser: string, skip: string[]) {
-  const delivery = new Set(['youtube', 'shorts', 'posts', 'languages', 'dub']);
+  const delivery = new Set(['youtube', 'shorts', 'posts']);
   const h = new Bun.CryptoHasher('sha1');
   h.update(`${browser}\n${process.env.CHROME_FLAGS ?? ''}\n`);
   const walk = (rel: string) => {
@@ -1073,17 +1072,6 @@ function inputsFingerprint(browser: string, skip: string[]) {
   };
   const configs = readdirSync(PROJECT).filter((n) => /^tsconfig.*\.json$/.test(n)).sort();
   for (const rel of ['src', 'videos', 'public', 'footage', 'index.html', 'vite.config.ts', 'package.json', 'bun.lock', 'bun.lockb', ...configs, path.join('scripts', 'render.ts')]) walk(rel);
-  // (a soundtrack video.json plays from a delivery folder: a render reads it, so it counts)
-  const videosDir = path.join(PROJECT, 'videos');
-  for (const v of existsSync(videosDir) ? readdirSync(videosDir).sort() : []) {
-    let audio: unknown;
-    try { audio = JSON.parse(readFileSync(path.join(videosDir, v, 'video.json'), 'utf8')).audio; } catch { continue; }
-    const files = typeof audio === 'string' ? [audio] : Array.isArray(audio) ? audio.map((a) => (a as { file?: unknown })?.file).filter((f): f is string => typeof f === 'string') : [];
-    for (const f of files) {
-      const abs = path.resolve(videosDir, v, f), rel = path.relative(PROJECT, abs), parts = rel.split(path.sep);
-      if (parts[0] === 'videos' && parts.length > 3 && delivery.has(parts[2]!) && existsSync(abs)) { const st = lstatSync(abs); h.update(`${rel}\t${st.size}\t${st.mtimeMs}\n`); }
-    }
-  }
   return h.digest('hex');
 }
 
@@ -2001,7 +1989,8 @@ async function main() {
   if (SIZE && opt('out')) {
     const o = path.resolve(opt('out')!);
     const under = (dir: string) => { const r = path.relative(dir, o); return !!r && !r.startsWith('..') && !path.isAbsolute(r); };
-    if (under(path.join(PROJECT, 'out', name!)) && !under(OUT))
+    // (a short's folder, out/<video>/shorts/, holds no file of the video's own format)
+    if (under(path.join(PROJECT, 'out', name!)) && !under(OUT) && !under(path.join(PROJECT, 'out', name!, 'shorts')))
       console.log(`warning: --out ${opt('out')} is outside out/${name}/${sizeTag()}/, where --size keeps this format's files: if a file of the video's own format is there, this run replaces it`);
   }
 

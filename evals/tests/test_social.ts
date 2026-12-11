@@ -1,10 +1,13 @@
 #!/usr/bin/env bun
 // Offline tests of social-package's scripts/social.ts: check's counts for each destination (X's weighted count:
-// Japanese double, a link 23, emoji 2; Instagram's five hashtags; LinkedIn's 3,000; Bluesky's graphemes; TikTok's
-// two limits; a Short's title, description and hashtags), caption files beside a post, the media rules on small
-// clips ffmpeg makes from its own test sources (a 1080x1920 30 fps H.264/AAC clip, one at 60 fps, MP3 audio,
-// MPEG-4 Part 2 video, 4:4:4 colour, the index at the end, a long one, a wide one), the usage errors, and cover's
-// JPEG and preview. Needs ffmpeg and ffprobe; no network, no paid call. Run: bun evals/tests/test_social.ts
+// Japanese double, a link 23 found as twitter-text finds it, emoji 2; Instagram's five hashtags; LinkedIn's 3,000;
+// Bluesky's graphemes; TikTok's two limits; a Short's title, description and hashtags), caption files beside a post
+// (their sizes, LinkedIn's automatic captions), the media rules on small clips ffmpeg makes from its own test
+// sources (a 1080x1920 30 fps H.264/AAC clip, one at 60 fps, MP3 audio, MPEG-4 Part 2, VP9 and HEVC video, 4:4:4
+// colour, the index at the end, a long one, a wide one, a 2.67:1 one, ones over 1920 px wide), each codec and shape
+// held where the place sets it, platforms.md agreeing with check, the usage errors, and cover's JPEG and preview.
+// Needs ffmpeg and ffprobe (libvpx-vp9 and libx265 for two groups, skipped without); no network, no paid call.
+// Run: bun evals/tests/test_social.ts
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -89,6 +92,23 @@ try {
   r = run(['check', d]);
   // "write to me@example.com or see " 31 (an email isn't a link), www.example.org/page 23
   expect('x: an email address is not a link, www. is', /54 of 280/.test(r.out), r.out);
+  // links as twitter-text finds them (a review found a link swallowing the Japanese after it: a false pass)
+  d = post('videos/v/posts/x/ja-link', { 'text.txt': '日'.repeat(120) + '詳しくはhttps://example.com/aから本本本' });
+  r = run(['check', d]);
+  // 120 x 2 + 詳しくは 8 + the link 23 + から本本本 10 = 281: the link ends where its path's characters do
+  expect('x: Japanese right after a link is text again, 2 each (281 fails)', r.code === 1 && /FAIL\s+text\.txt\s+281 as X counts/.test(r.out), r.out);
+  d = post('videos/v/posts/x/ja-bare', { 'text.txt': '詳しくはexample.com/aから' });
+  r = run(['check', d]);
+  expect('x: a bare domain right after Japanese is a link, and only the domain and its path (8 + 23 + 4 = 35)', /35 of 280/.test(r.out), r.out);
+  d = post('videos/v/posts/x/tlds', { 'text.txt': 'a example.de b example.de/x c www.example.de d example.co e example.shop f example.zz' });
+  r = run(['check', d]);
+  // a 2, example.de 10 (one name under a country code, no path: text), " b " 3, 23, " c " 3, 23, " d " 3, 23 (.co is
+  // a link), " e " 3, 23 (a generic ending posts use), " f " 3, example.zz 10 (no such ending): 129
+  expect('x: country codes as twitter-text has them, and the generic endings posts use (129)', /129 of 280/.test(r.out), r.out);
+  d = post('videos/v/posts/x/paths', { 'text.txt': 'https://en.wikipedia.org/wiki/Foo_(bar) HTTPS://EXAMPLE.COM. https://日本.jp/a です' });
+  r = run(['check', d]);
+  // 23 + 1 + 23 + "." 1 + 1 + 23 + 1 + です 4 = 77: parentheses in a path, capitals, a domain in Japanese
+  expect('x: a path with parentheses, capitals and a Japanese domain are links (77)', /77 of 280/.test(r.out), r.out);
 
   // Instagram: five hashtags, mentions, links
   d = post('videos/v/posts/instagram/en', { 'text.txt': 'A caption #one #two #three #four #five', 'upload.md': 'steps' });
@@ -178,6 +198,36 @@ try {
   d = post('videos/v/posts/instagram/caps', { 'text.txt': 'hi', 'subtitles.en.srt': '1\n00:00:00,000 --> 00:00:01,000\nhi\n' });
   r = run(['check', d]);
   expect('instagram: a caption file is a note (it takes none)', r.code === 0 && /note\s+subtitles\.en\.srt\s+Instagram takes no caption file/.test(r.out), r.out);
+  d = post('videos/v/posts/threads/caps', { 'text.txt': 'hi', 'subtitles.en.srt': '1\n00:00:00,000 --> 00:00:01,000\nhi\n' });
+  r = run(['check', d]);
+  expect('threads: a caption file is a note, and no automatic captions are promised', r.code === 0 && /note\s+subtitles\.en\.srt\s+Threads takes no caption file: captions burned into the video\n/.test(r.out), r.out);
+  // a caption file's size for Bluesky's 20,000 bytes: check reports it, the SRT's too (a review found platforms.md
+  // said subtitles.ts did)
+  const cue = (i: number) => `${i + 1}\n00:00:${String(i % 60).padStart(2, '0')},000 --> 00:00:${String(i % 60).padStart(2, '0')},900\nline ${i}\n\n`;
+  d = post('videos/v/posts/bluesky/size', { 'text.txt': 'hi', 'talk.en.vtt': 'WEBVTT\n\n00:00.000 --> 00:01.000\nhi\n', 'talk.pt.srt': Array.from({ length: 40 }, (_, i) => cue(i)).join('') });
+  r = run(['check', d]);
+  const srtBytes = statSync(path.join(root, d, 'talk.pt.srt')).size, vttBytes = statSync(path.join(root, d, 'talk.en.vtt')).size;
+  expect("bluesky: a VTT's bytes against 20,000, and an SRT's bytes in its FAIL", new RegExp(`ok\\s+talk\\.en\\.vtt\\s+${vttBytes} of 20,000 bytes`).test(r.out) && new RegExp(`FAIL\\s+talk\\.pt\\.srt\\s+Bluesky takes WebVTT \\(\\.vtt\\) only, 20,000 bytes a file.*this SRT is ${srtBytes.toLocaleString('en-US')} bytes`).test(r.out), r.out);
+  // LinkedIn's automatic captions (a review found the table saying none)
+  d = post('videos/v/posts/linkedin/caps', { 'text.txt': 'hi' });
+  r = run(['check', d]);
+  expect('linkedin: a note on its automatic captions, their languages, the review and the switch', r.code === 0 && /note\s+captions\s+LinkedIn adds automatic captions \(English, Spanish, Portuguese, French, German, Italian, Indonesian, Turkish, Arabic and Dutch\) unless "Add auto captions" is switched off/.test(r.out) && /Review captions before viewers can see them/.test(r.out) && /LinkedIn Help, automatic captions/.test(r.out), r.out);
+
+  // platforms.md says what check holds to (a review found TikTok's hashtags, figures with no source, the caption
+  // file's size and LinkedIn's automatic captions wrong there)
+  const md = readFileSync(path.join(REPO, 'skills', 'social-package', 'references', 'platforms.md'), 'utf8');
+  const section = (h: string) => md.split(/\n## /).find((s) => s.startsWith(h)) ?? '';
+  const row = (h: string, place: string) => section(h).split('\n').find((l) => l.startsWith(`| ${place} |`)) ?? '';
+  const ttTags = row('The words', 'TikTok').split('|')[3] ?? '';
+  expect("platforms.md: TikTok's hashtags as check advises them (2 to 3, TikTok's; 5 reported)", /2 to 3/.test(ttTags) && /5/.test(ttTags) && /reported/.test(ttTags) && !/3 to 5/.test(ttTags), ttTags);
+  r = run(['check', post('videos/v/posts/tiktok/four', { 'text.txt': 'hi #a #b #c #d' })]);
+  expect('tiktok: four hashtags are a note saying 2 to 3, as platforms.md does', r.code === 0 && /note\s+hashtags\s+4: .*TikTok advises 2 to 3/.test(r.out), r.out);
+  const words = section('The words');
+  expect('platforms.md: no hashtag figure without a source (LinkedIn 3 to 5, a Short 3 to 5)', !/3 to 5/.test(row('The words', 'LinkedIn')) && !/3 to 5/.test(row('The words', 'YouTube Shorts')) && /up to 3 show/.test(row('The words', 'YouTube Shorts')) && /reported/.test(row('The words', 'Instagram')), words);
+  expect('platforms.md: Threads has no "one topic tag" (no source for it)', !/one topic tag/.test(md), section('Threads'));
+  expect("platforms.md: social.ts check reports a caption file's size for Bluesky, not subtitles.ts", !/subtitles\.ts reports its\s+size/.test(md) && /social\.ts check/.test(section('Bluesky')), section('Bluesky'));
+  const liCaps = row('Captions', 'LinkedIn');
+  expect('platforms.md: LinkedIn has automatic captions, with a review, and a switch', !/\|\s*none\s*\|\s*$/.test(liCaps) && /automatic/i.test(liCaps + section('LinkedIn')) && /review/i.test(liCaps) && /Add auto captions/.test(section('LinkedIn')), `${liCaps}\n${section('LinkedIn')}`);
 
   // media, checked per destination
   const ig = post('videos/v/posts/instagram/m', { 'text.txt': 'ok', 'upload.md': 'steps' });
@@ -193,17 +243,17 @@ try {
   r = run(['check', ig, '--media', fast]);
   expect('instagram: 60 fps passes (23 to 60)', r.code === 0, r.out);
   r = run(['check', ig, '--media', mp3]);
-  expect('instagram: MP3 audio fails, with the fix', r.code === 1 && /MP3 audio: not the H\.264 or HEVC video with AAC audio/.test(r.out) && /ffmpeg -i <in> -c:v libx264/.test(r.out), r.out);
+  expect('instagram: MP3 audio fails (its publishing API takes AAC), with the fix', r.code === 1 && /FAIL\s+mp3\.mp4\s+MP3 audio: Instagram's publishing API takes AAC/.test(r.out) && /ffmpeg -i <in> -c:v libx264/.test(r.out), r.out);
   const tt = post('videos/v/posts/tiktok/m', { 'text.txt': 'ok #a #b' });
   r = run(['check', tt, '--media', mpeg4]);
-  expect('tiktok: MPEG-4 Part 2 video fails', r.code === 1 && /MPEG-4 Part 2 video: not the H\.264/.test(r.out), r.out);
+  expect("tiktok: MPEG-4 Part 2 video fails (not in TikTok's own list)", r.code === 1 && /FAIL\s+mpeg4\.mp4\s+MPEG-4 Part 2 video: TikTok's posting API, the only codec list TikTok gives, takes H\.264, HEVC, VP8 or VP9/.test(r.out), r.out);
   r = run(['check', tt, '--media', good]);
   expect('tiktok: a 5 s clip passes, with the Creator Rewards note (under a minute)', r.code === 0 && /under a minute, so Creator Rewards/.test(r.out), r.out);
   r = run(['check', xd, '--media', chroma]);
   expect('x: 4:4:4 colour fails (X takes 4:2:0 only)', r.code === 1 && /yuv444p colour: X takes 4:2:0 only/.test(r.out), r.out);
   const ys = post('videos/v/posts/youtube-shorts/m', { 'title.txt': 'A title', 'description.txt': 'A description.' });
   r = run(['check', ys, '--media', chroma]);
-  expect('youtube-shorts: 4:4:4 colour only warns (YouTube documents no such limit)', r.code === 0 && /warn\s+chroma\.mp4\s+yuv444p colour: phones play 4:2:0/.test(r.out), r.out);
+  expect('youtube-shorts: 4:4:4 colour is a note (YouTube documents no such limit)', r.code === 0 && /note\s+chroma\.mp4\s+yuv444p colour: YouTube Shorts lists no colour format; phones play 4:2:0/.test(r.out), r.out);
   r = run(['check', ig, '--media', slow]);
   expect('instagram: the index at the end warns (faststart), exit 0', r.code === 0 && /warn\s+slow\.mp4\s+its index \(moov\) is at the end/.test(r.out) && /-movflags \+faststart/.test(r.out), r.out);
   r = run(['check', xd, '--media', long]);
@@ -227,6 +277,51 @@ try {
   }
   r = run(['check', th, '--media', long]);
   expect('threads: 3:10 passes (5:00 at most)', r.code === 0, r.out);
+
+  // each hard limit where the place sets it (a review found a 2.67:1 file passing X, and VP9 failing TikTok's API)
+  const ultrawide = clip('ultrawide.mp4', [...picture('720x270', 30, 2), ...tone(2), ...h264, ...aac, ...front]);
+  r = run(['check', xd, '--media', ultrawide]);
+  expect("x: 720x270 (2.67:1) fails X's web upload (1:2.39 to 2.39:1), saying its API takes up to 3:1", r.code === 1 && /FAIL\s+ultrawide\.mp4\s+2\.67:1: X's web upload takes shapes from 1:2\.39 to 2\.39:1 \(X Help, x-videos/.test(r.out) && /X's API takes up to 3:1/.test(r.out), r.out);
+  r = run(['check', xd, '--media', wide]);
+  expect('x: 640x360 (16:9) passes', r.code === 0 && /ok\s+wide\.mp4/.test(r.out), r.out);
+  r = run(['check', xd, '--media', mp3]);
+  expect('x: MP3 audio fails (X takes AAC-LC only)', r.code === 1 && /FAIL\s+mp3\.mp4\s+MP3 audio: X takes AAC \(X API/.test(r.out), r.out);
+  r = run(['check', tt, '--media', mp3]);
+  expect('tiktok: MP3 audio is a note (TikTok lists no audio codec), exit 0', r.code === 0 && /note\s+mp3\.mp4\s+MP3 audio: TikTok lists no audio codec; audara delivers H\.264 with AAC/.test(r.out), r.out);
+  r = run(['check', li, '--media', mpeg4]);
+  expect('linkedin: MPEG-4 Part 2 video is a note (LinkedIn lists formats, no codec), exit 0', r.code === 0 && /note\s+mpeg4\.mp4\s+MPEG-4 Part 2 video: LinkedIn lists no video codec/.test(r.out), r.out);
+  const fb = post('videos/v/posts/facebook/m', { 'text.txt': 'ok' });
+  r = run(['check', fb, '--media', mpeg4]);
+  expect("facebook: MPEG-4 Part 2 video is a note naming the Reels publishing API's list, exit 0", r.code === 0 && /note\s+mpeg4\.mp4\s+MPEG-4 Part 2 video: Facebook's Reels publishing API \(a scheduler; the app lists none\) takes H\.264, HEVC, VP9 or AV1/.test(r.out), r.out);
+  const encoders = Bun.spawnSync(['ffmpeg', '-hide_banner', '-encoders'], { stdout: 'pipe' }).stdout.toString();
+  if (/libvpx-vp9/.test(encoders) && /libopus/.test(encoders)) {
+    const vp9 = clip('vp9.webm', [...picture('720x1280', 30, 2), ...tone(2), '-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-b:v', '600k', '-pix_fmt', 'yuv420p', '-c:a', 'libopus', '-b:a', '64k', '-shortest']);
+    r = run(['check', tt, '--media', vp9]);
+    expect("tiktok: VP9 in WebM passes (TikTok's posting API takes it), with a note that audara delivers H.264", r.code === 0 && /note\s+vp9\.webm\s+VP9 video: TikTok's posting API, the only codec list TikTok gives, takes it/.test(r.out) && /audara delivers H\.264 with AAC/.test(r.out), r.out);
+    r = run(['check', ig, '--media', vp9]);
+    expect("instagram: VP9 and Opus fail (its publishing API takes H.264 or HEVC with AAC)", r.code === 1 && /FAIL\s+vp9\.webm\s+VP9 video: Instagram's publishing API takes H\.264 or HEVC/.test(r.out) && /FAIL\s+vp9\.webm\s+Opus audio: Instagram's publishing API takes AAC/.test(r.out), r.out);
+    r = run(['check', li, '--media', vp9]);
+    expect('linkedin: VP9 is a note, exit 0', r.code === 0 && /note\s+vp9\.webm\s+VP9 video: LinkedIn lists no video codec/.test(r.out), r.out);
+  } else console.log('skip  VP9 cases: this ffmpeg has no libvpx-vp9 or libopus');
+  if (/libx265/.test(encoders)) {
+    const hevc = clip('hevc.mp4', [...picture('720x1280', 30, 2), ...tone(2), '-c:v', 'libx265', '-preset', 'ultrafast', '-x265-params', 'log-level=error', '-pix_fmt', 'yuv420p', '-tag:v', 'hvc1', ...aac, ...front]);
+    r = run(['check', xd, '--media', hevc]);
+    expect('x: HEVC warns (X recommends H.264), exit 0', r.code === 0 && /warn\s+hevc\.mp4\s+HEVC video: X recommends H\.264/.test(r.out), r.out);
+    r = run(['check', ig, '--media', hevc]);
+    expect('instagram: HEVC passes (in its list)', r.code === 0 && !/HEVC video:/.test(r.out), r.out);
+  } else console.log('skip  HEVC cases: this ffmpeg has no libx265');
+
+  // a file over 1920 px wide for Instagram or Threads: the fix keeps its shape (shorts.ts burn refuses another)
+  const sameShape = (size: string, w: number, h: number) => { const [a, b] = size.split('x').map(Number); return a <= 1920 && a % 2 === 0 && b % 2 === 0 && Math.abs(a / b - w / h) <= 0.01 * (w / h); };
+  const fixSize = (out: string) => /--size (\d+x\d+) --out <copy\.mp4> makes a copy of the same shape/.exec(out)?.[1] ?? '';
+  for (const [size, want] of [['2560x1440', '1920x1080'], ['2400x1002', '1920x802'], ['2160x3840', '1080x1920']]) {
+    const [w, h] = size.split('x').map(Number);
+    const f = clip(`big-${size}.mp4`, [...picture(size, 30, 1), ...tone(1), ...h264, ...aac, ...front]);
+    for (const dir of [ig, th]) {
+      r = run(['check', dir, '--media', f]);
+      expect(`${dir.split('/')[3]}: ${size} fails on width, and the fix is --size ${want}, the same shape`, r.code === 1 && new RegExp(`FAIL\\s+big-${size}\\.mp4\\s+${w} px wide`).test(r.out) && fixSize(r.out) === want && sameShape(fixSize(r.out), w, h), r.out);
+    }
+  }
 
   // usage
   d = post('videos/v/posts/mastodon/en', { 'text.txt': 'hi' });
@@ -261,6 +356,14 @@ try {
   r = run(['cover', png, '--out', 'out/v/cover-png.jpg']);
   const ws = imageSize(path.join(root, 'out', 'v', 'cover-png.jpg'));
   expect('cover: a PNG is taken as it is, with a note that 4:5 is not 9:16', r.code === 0 && ws?.[0] === 1080 && ws?.[1] === 1350 && /4:5, not 9:16/.test(r.out), r.out);
+  const pngBytes = readFileSync(path.join(root, png));
+  r = run(['cover', png, '--out', 'out/v/c2.jpg', '--preview', png]);
+  expect('cover: a --preview naming the source is refused and the source left as it was (exit 2)', r.code === 2 && Buffer.compare(readFileSync(path.join(root, png)), pngBytes) === 0 && !existsSync(path.join(root, 'out', 'v', 'c2.jpg')), r.out);
+  const jpg = clip('still.jpg', ['-f', 'lavfi', '-i', 'testsrc2=s=1080x1920', '-frames:v', '1']), jpgBytes = readFileSync(path.join(root, jpg));
+  for (const alias of [jpg, ...(process.platform === 'win32' ? [jpg.toUpperCase()] : [])]) {
+    r = run(['cover', jpg, '--out', alias]);
+    expect(`cover: --out naming the source (${alias === jpg ? 'as given' : 'in capitals'}) is refused and the source left as it was (exit 2)`, r.code === 2 && Buffer.compare(readFileSync(path.join(root, jpg)), jpgBytes) === 0, r.out);
+  }
   r = run(['cover', good, '--at', '9', '--out', 'out/v/late.jpg']);
   expect('cover: --at past the end exits 2', r.code === 2 && /the video lasts 5\.00 s/.test(r.out), r.out);
   r = run(['cover', good, '--out', 'out/v/cover.png']);

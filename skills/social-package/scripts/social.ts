@@ -13,11 +13,13 @@
 //          each, most other characters 1); Bluesky's graphemes. Hashtags, @mentions and links are counted too.
 //          Caption files in the folder (.srt, .vtt) are held to what the destination takes; a missing upload.md
 //          is noted. --media: the file to upload, read with ffprobe: its length, size, frame rate, shape, codecs
-//          (H.264 or HEVC with AAC), 4:2:0 colour, its index at the front (faststart) and its bytes.
+//          (the ones the place lists; audara's H.264 with AAC goes everywhere), 4:2:0 colour, its index at the
+//          front (faststart) and its bytes.
 //          --premium: the X account has Premium (posts up to 25,000 characters, longer and bigger videos).
 //          FAIL is a limit the destination documents for where it is posted (its app, its web upload or its
 //          publishing API, as the line says): it would refuse, cut or ignore the post there. warn and note are
-//          advice. Exit 1 on a FAIL, 2 when the command is wrong.
+//          advice: an encoding that suits every place, or what another route to the same place takes, is a note.
+//          Exit 1 on a FAIL, 2 when the command is wrong.
 //   cover: bun <skill>/scripts/social.ts cover <video | image.png> [--at <s | m:ss>] --out <cover.jpg> [--preview <png>]
 //          The frame at --at (the first frame without it), or the image given, as an sRGB JPEG at its own size,
 //          about quality 93, lowered until the file is under 8 MB (Instagram's limit for a cover; the others
@@ -27,7 +29,7 @@
 // Every limit is in LIMITS below, with where it is documented and the day that page was read. They change
 // often: when a platform's own page says otherwise, the page is right, and LIMITS is what to update.
 
-import { closeSync, copyFileSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -74,6 +76,13 @@ const KiB = 1024, MiB = 1024 * KiB, GiB = 1024 * MiB;
 type Source = { name: string; url: string };
 type Rule = { n: number; src: Source; read: string };
 const rule = (n: number, src: Source, read = '2026-12-11'): Rule => ({ n, src, read });
+// The codecs a place lists (ffprobe's names), where it lists them, and what a file in another one gets there: FAIL
+// where the place takes only those; warn where it only recommends them; note where the list is a scheduler's API's
+// and the app documents none. A place that lists none here (YouTube, LinkedIn, Bluesky: the research found no codec
+// list, only containers) gets a note, as a codec the place lists beyond H.264 and HEVC does: audara delivers H.264
+// with AAC, which every place here takes.
+type Codecs = { list: string[]; level: Level; where: string; src: Source; read: string };
+const codecs = (list: string[], level: Level, where: string, src: Source, read = '2026-12-11'): Codecs => ({ list, level, where, src, read });
 
 const SRC = {
   ytSettings: { name: 'YouTube Help, video settings', url: 'https://support.google.com/youtube/answer/57404' },
@@ -105,6 +114,7 @@ const SRC = {
   liVideo: { name: 'LinkedIn Help, video', url: 'https://www.linkedin.com/help/linkedin/answer/a548372' },
   liPost: { name: 'LinkedIn Help, post length', url: 'https://www.linkedin.com/help/learning/answer/a528176' },
   liCaptions: { name: 'LinkedIn Help, captions', url: 'https://www.linkedin.com/help/linkedin/answer/a7486279' },
+  liAutoCaptions: { name: 'LinkedIn Help, automatic captions', url: 'https://www.linkedin.com/help/linkedin/answer/a1360638' },
   liSeeMore: { name: 'third-party figures; LinkedIn gives none', url: '(AuthoredUp and Hootsuite guides, which disagree)' },
   thApi: { name: 'Threads API overview', url: 'https://developers.facebook.com/docs/threads/overview' },
   bsVideo: { name: 'Bluesky lexicon app.bsky.embed.video', url: 'https://github.com/bluesky-social/atproto/blob/main/packages/api/lexicons/app/bsky/embed/video.json' },
@@ -134,6 +144,9 @@ const LIMITS = {
     yuv420: rule(1, SRC.igApi),                    // 4:2:0 colour only (documented; the number isn't used)
     audioRate: rule(48000, SRC.igApi), audioChannels: rule(2, SRC.igApi),
     shape: rule(9 / 16, SRC.igTips),               // 9:16 without borders, for recommendations
+    // "HEVC or H.264", "AAC" (the API's spec; Meta's ad spec says H.264; the app lists none)
+    videoCodecs: codecs(['h264', 'hevc'], 'FAIL', "Instagram's publishing API takes", SRC.igApi),
+    audioCodecs: codecs(['aac'], 'FAIL', "Instagram's publishing API takes", SRC.igApi),
   },
   tiktok: {
     textApi: rule(2200, SRC.ttPost),               // UTF-16 units, posting API (what a scheduler can send)
@@ -147,6 +160,9 @@ const LIMITS = {
     apiBytes: rule(4 * GiB, SRC.ttMedia),          // through the posting API (a scheduler)
     shortSide: rule(720, SRC.ttWebHelp),          // "720x1280 or higher" (Help Center, web upload)
     fpsMin: rule(23, SRC.ttMedia), fpsMax: rule(60, SRC.ttMedia),
+    // "H.264 (recommended), H.265, VP8 or VP9" in MP4, WebM or MOV: the only codecs TikTok lists (the web upload
+    // names MP4 and WebM, no codec); no audio codec anywhere
+    videoCodecs: codecs(['h264', 'hevc', 'vp8', 'vp9'], 'FAIL', "TikTok's posting API, the only codec list TikTok gives, takes", SRC.ttMedia),
   },
   x: {
     text: rule(280, SRC.xCount),                   // weighted (twitter-text v3: see xWeighted)
@@ -157,18 +173,26 @@ const LIMITS = {
     secondsPremium: rule(4 * 3600, SRC.xLonger),   // x.com and iOS; Android 10 minutes
     secondsAndroid: rule(10 * 60, SRC.xLonger),
     bytes: rule(512 * MiB, SRC.xVideos), bytesPremium: rule(16 * GiB, SRC.xLonger),
-    web: { landscape: [1920, 1200], portrait: [1200, 1900], fps: 40, mbps: 25, src: SRC.xVideos, read: '2026-12-11' },
-    aspect: rule(3, SRC.xApi),                     // between 1:3 and 3:1
+    // the web upload (x.com's composer, where a caption file goes): at most 1920x1200 or 1200x1900, 40 fps, 25 Mbps,
+    // shapes from 1:2.39 to 2.39:1 (X Help, x-videos)
+    web: { landscape: [1920, 1200], portrait: [1200, 1900], fps: 40, mbps: 25, aspect: 2.39, src: SRC.xVideos, read: '2026-12-11' },
+    aspect: rule(3, SRC.xApi),                     // the API: between 1:3 and 3:1
     fpsMax: rule(60, SRC.xApi),
     yuv420: rule(1, SRC.xApi),                     // YUV 4:2:0 only
     audioChannels: rule(2, SRC.xApi),              // mono or stereo; AAC-LC only (not HE-AAC)
     srtBytes: rule(1 * MiB, SRC.xApi),             // SRT only
+    // "H.264 High Profile recommended"; "AAC-LC only (HE-AAC not supported)"
+    videoCodecs: codecs(['h264'], 'warn', 'X recommends', SRC.xApi),
+    audioCodecs: codecs(['aac'], 'FAIL', 'X takes', SRC.xApi),
   },
   facebook: {
     hashtags: rule(5, SRC.fbCreators),             // advice: "up to five hashtags, no links in captions"
     apiSeconds: rule(90, SRC.fbReelsApi), apiMinSeconds: rule(3, SRC.fbReelsApi), // the app takes any length
     fpsMin: rule(24, SRC.fbReelsApi), fpsMax: rule(60, SRC.fbReelsApi),           // the API's; the app says none
     srtBytes: rule(200 * KiB, SRC.fbCaptions),     // filename.locale.srt
+    // "H.264/H.265 (VP9, AV1 also accepted)", "AAC-LC": the Reels publishing API's; the app documents no format
+    videoCodecs: codecs(['h264', 'hevc', 'vp9', 'av1'], 'note', "Facebook's Reels publishing API (a scheduler; the app lists none) takes", SRC.fbReelsApi),
+    audioCodecs: codecs(['aac'], 'note', "Facebook's Reels publishing API (a scheduler; the app lists none) takes", SRC.fbReelsApi),
   },
   linkedin: {
     text: rule(3000, SRC.liPost),                  // characters
@@ -181,6 +205,9 @@ const LIMITS = {
     fpsMin: rule(10, SRC.liVideo), fpsMax: rule(60, SRC.liVideo),
     mbps: rule(30, SRC.liVideo),
     captionFiles: rule(1, SRC.liCaptions),         // one SRT a video
+    // automatic captions for every member and Page, reviewable before viewers see them, in these languages
+    autoCaptions: { langs: ['English', 'Spanish', 'Portuguese', 'French', 'German', 'Italian', 'Indonesian', 'Turkish', 'Arabic', 'Dutch'], src: SRC.liAutoCaptions, read: '2026-12-11' },
+    // (formats: MP4, MOV, WEBM, MKV and others; no codec list)
   },
   threads: {
     text: rule(500, SRC.thApi),                    // characters
@@ -189,6 +216,9 @@ const LIMITS = {
     fpsMin: rule(23, SRC.thApi), fpsMax: rule(60, SRC.thApi),
     yuv420: rule(1, SRC.thApi),
     audioRate: rule(48000, SRC.thApi), audioChannels: rule(2, SRC.thApi),
+    // "HEVC or H.264", "AAC" (the publishing API's spec; the app is taken to match)
+    videoCodecs: codecs(['h264', 'hevc'], 'FAIL', 'Threads takes', SRC.thApi),
+    audioCodecs: codecs(['aac'], 'FAIL', 'Threads takes', SRC.thApi),
   },
   bluesky: {
     text: rule(300, SRC.bsPost),                   // graphemes
@@ -260,23 +290,77 @@ function readPost(file: string, add: Add): string | undefined {
   }
 }
 
-// Hashtags (# or the full-width ＃ some keyboards type, then letters, marks, digits or _, not digits alone),
-// @mentions (letters, digits, _ and inner dots) and links (with http(s):// or www., or a bare domain with a
-// common ending; an email address isn't one), each found where the platforms find them: not inside a word.
+// Hashtags (# or the full-width ＃ some keyboards type, then letters, marks, digits or _, not digits alone) and
+// @mentions (letters, digits, _ and inner dots), each found where the platforms find them: not inside a word.
 const HASHTAG = /(?<![\p{L}\p{M}\p{N}_&#＃/])[#＃]([\p{L}\p{M}\p{N}_]*[\p{L}\p{M}_][\p{L}\p{M}\p{N}_]*)/gu;
 const MENTION = /(?<![\p{L}\p{M}\p{N}_.@＠])[@＠]([A-Za-z0-9_](?:[A-Za-z0-9_.]*[A-Za-z0-9_])?)/gu;
-const TLDS = 'com|org|net|io|dev|app|co|me|tv|ly|gg|ai|edu|gov|info|xyz|link|page|site|blog|news|br|pt|es|uk|de|fr|it|nl|jp|kr|cn|in|us|ca|au|mx|ar|ru|pl|eu|be|ch|at|se|no|dk|fi|ie|nz|za|cl|pe|id|tr|ua';
-const URL_RE = new RegExp(`(?:https?://|www\\.)[^\\s<>"]+|(?<![\\p{L}\\p{M}\\p{N}_@.-])(?:[\\p{L}\\p{N}](?:[\\p{L}\\p{N}-]*[\\p{L}\\p{N}])?\\.)+(?:${TLDS})(?![\\p{L}\\p{N}_-])(?:[/?#][^\\s<>"]*)?`, 'giu');
 const unique = (xs: string[]) => [...new Set(xs.map((x) => x.toLowerCase()))];
 const hashtagsIn = (s: string) => unique([...s.matchAll(HASHTAG)].map((m) => '#' + m[1]));
 const mentionsIn = (s: string) => unique([...s.matchAll(MENTION)].map((m) => '@' + m[1]));
-function urlsIn(s: string): { url: string; at: number }[] {
-  return [...s.matchAll(URL_RE)].map((m) => ({ url: m[0].replace(/[.,;:!?'")\]}>]+$/, ''), at: m.index! }));
+
+// Links, found as twitter-text finds them (its extractor and conformance/tld_lib.yml,
+// https://github.com/twitter/twitter-text), since X counts each one 23:
+// - after a character that isn't a Latin letter, a digit, @, $ or # (Chinese or Japanese right before one is fine);
+// - with http(s)://, a domain in any script and a top-level ending; then a port, a path and a query made of Latin
+//   (accents too), Cyrillic, digits and URL punctuation only, the path ending on a letter, a digit or + - = _ # /.
+//   So text right after a link, Japanese or a full stop, is text again (X counts each Japanese character 2);
+// - without, a domain in Latin letters whose ending is known: one of the generic endings posts use most (twitter-text
+//   knows about 1,300), or any country code; not after - _ . or /, so an email address isn't one. For X's count, a
+//   single name under a country code ("example.de") is a link only with a path ("example.de/x"), or under .co or
+//   .tv, as twitter-text has it.
+const TLD_GENERIC = [
+  'com net org info biz edu gov mil int name pro mobi app dev page blog news shop store online site website xyz',
+  'tech live studio art design link cloud world today fun video media digital agency email space top club wiki',
+  'social life games game academy network systems solutions software tools zone guru ninja ltd inc llc company',
+  'center group global photo photos photography pics show film movie tips help team works fyi lol bot new day chat',
+  'events travel jobs museum one support community education school university health care money finance bank',
+  'capital ventures consulting services marketing gallery fashion style beauty fitness coach football family love',
+  'church codes computer technology science engineering energy earth eco green city land house market exchange',
+  'watch review reviews report press coffee cafe restaurant food recipes wine fit run red blue black pink asia',
+  'africa berlin london nyc paris tokyo how',
+].join(' ').split(' ');
+// every two-letter country code in twitter-text's list
+const COUNTRY = new Set([
+  'ac ad ae af ag ai al am an ao aq ar as at au aw ax az ba bb bd be bf bg bh bi bj bl bm bn bo bq br bs bt bv bw by',
+  'bz ca cc cd cf cg ch ci ck cl cm cn co cr cu cv cw cx cy cz de dj dk dm do dz ec ee eg eh er es et eu fi fj fk fm',
+  'fo fr ga gb gd ge gf gg gh gi gl gm gn gp gq gr gs gt gu gw gy hk hm hn hr ht hu id ie il im in io iq ir is it je',
+  'jm jo jp ke kg kh ki km kn kp kr kw ky kz la lb lc li lk lr ls lt lu lv ly ma mc md me mf mg mh mk ml mm mn mo mp',
+  'mq mr ms mt mu mv mw mx my mz na nc ne nf ng ni nl no np nr nu nz om pa pe pf pg ph pk pl pm pn pr ps pt pw py qa',
+  're ro rs ru rw sa sb sc sd se sg sh si sj sk sl sm sn so sr ss st su sv sx sy sz tc td tf tg th tj tk tl tm tn to',
+  'tp tr tt tv tw tz ua ug uk um us uy uz va vc ve vg vi vn vu wf ws ye yt za zm zw',
+].join(' ').split(' '));
+const LATIN = '\\u00c0-\\u00d6\\u00d8-\\u00f6\\u00f8-\\u00ff\\u0100-\\u024f\\u0253\\u0254\\u0256\\u0257\\u0259\\u025b\\u0263\\u0268\\u026f\\u0272\\u0289\\u028b\\u02bb\\u0300-\\u036f\\u1e00-\\u1eff';
+const URL_RE = (() => {
+  const dc = '[^\\s\\x21-\\x2f\\x3a-\\x40\\x5b-\\x60\\x7b-\\x7e\\ufffe\\ufeff\\uffff\\u202a-\\u202e]'; // a domain's character
+  const gp = `[a-z\\u0400-\\u04ff0-9!*';:=+,.$/%#\\[\\]\\-\\u2013_~|&@${LATIN}]`;                      // a path's
+  const parens = `\\((?:${gp}+|${gp}*\\(${gp}+\\)${gp}*)\\)`;
+  const end = `(?:[+\\-a-z\\u0400-\\u04ff0-9=_#/${LATIN}]|${parens})`;
+  // (a port, the path, captured for the rule on country codes below, and a query)
+  const rest = `(?::\\d+)?((?:/(?:${gp}*(?:${parens}${gp}*)*${end})?)?)(?:\\?[a-z0-9!?*'@();:&=+$/%#\\[\\]\\-_.,~|]*[a-z0-9\\-_&=#/])?`;
+  const ending = '(?![0-9a-z@+\\-])';
+  const tlds = [...TLD_GENERIC, ...COUNTRY].sort((a, b) => b.length - a.length).join('|');
+  const before = '(?<![A-Za-z0-9@＠$#＃\\u202a-\\u202e';
+  return new RegExp(
+    `${before}])https?://(?:(?:${dc}(?:[_-]|${dc})*)?${dc}\\.)+(?:[a-z]{2,}|xn--[a-z0-9-]+)${ending}${rest}` +
+    `|${before}._/\\-])((?:[\\-a-z0-9${LATIN}]+\\.)+)(${tlds})${ending}${rest}`, 'giu');
+})();
+/** The links in a text, where twitter-text finds them (above); `forX`: X's count, which leaves out a single name
+ *  under a country code with no path. */
+function urlsIn(s: string, forX = false): { url: string; at: number }[] {
+  const out: { url: string; at: number }[] = [];
+  for (const m of s.matchAll(URL_RE)) {
+    const [labels, tld, path] = [m[2], m[3], m[4]]; // (group 1: a link with http(s)://'s path)
+    const short = labels !== undefined && labels.split('.').length === 2 && COUNTRY.has(tld.toLowerCase()) && !/^(co|tv)$/i.test(tld);
+    if (forX && short && !path) continue;
+    out.push({ url: m[0], at: m.index! });
+  }
+  return out;
 }
 
 /** X's weighted length, by twitter-text's v3 rules (https://github.com/twitter/twitter-text, config/v3.json): the
- *  text in Unicode NFC; a link (as found above) 23 whatever its length; an emoji (a whole sequence: a flag, a skin
- *  tone, a family) 2; code points up to U+10FF (Latin, Greek, Cyrillic, Hebrew, Arabic, Indic, Thai...) and
+ *  text in Unicode NFC; a link (as twitter-text finds it: urlsIn) 23 whatever its length; an emoji (a whole
+ *  sequence: a flag, a skin tone, a family) 2; code points up to U+10FF (Latin, Greek, Cyrillic, Hebrew, Arabic,
+ *  Indic, Thai...) and
  *  U+2000-200D, U+2010-201F, U+2032-2037 (spaces, dashes, quotes, primes) 1; everything else 2 (Chinese, Japanese,
  *  Korean, most symbols). */
 function xWeighted(text: string): number {
@@ -285,7 +369,7 @@ function xWeighted(text: string): number {
   const emoji = (g: string) => /\p{Regional_Indicator}|\u20E3/u.test(g) || (/\p{Extended_Pictographic}/u.test(g) && (g.length > 1 || g.codePointAt(0)! > 0x10ff));
   const plain = (t: string) => graphemes(t).reduce((w, g) => w + (emoji(g) ? 2 : [...g].reduce((n, ch) => n + (light(ch.codePointAt(0)!) ? 1 : 2), 0)), 0);
   let w = 0, from = 0;
-  for (const u of urlsIn(s)) { w += plain(s.slice(from, u.at)) + LIMITS.x.url.n; from = u.at + u.url.length; }
+  for (const u of urlsIn(s, true)) { w += plain(s.slice(from, u.at)) + LIMITS.x.url.n; from = u.at + u.url.length; }
   return w + plain(s.slice(from));
 }
 
@@ -373,6 +457,25 @@ function shapeOf(w: number, h: number): string {
 const fpsText = (f: number) => `${Math.abs(f - Math.round(f)) < 0.005 ? Math.round(f) : f.toFixed(2)} fps`;
 const ENCODE_FIX = 'shorts.ts burn makes H.264 and AAC (the shorts skill); for any file: ffmpeg -i <in> -c:v libx264 -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart <out.mp4>';
 const FASTSTART_FIX = 'ffmpeg -i <in> -c copy -movflags +faststart <out.mp4> moves it without encoding again';
+const orList = (xs: string[]) => xs.length > 1 ? `${xs.slice(0, -1).join(', ')} or ${xs[xs.length - 1]}` : xs[0];
+const andList = (xs: string[]) => xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}` : xs[0];
+
+/** A codec against the list the place gives (`r`), at the level that list has there (Codecs, by LIMITS). In the list,
+ *  or a place that gives none, a codec other than audara's (H.264 or HEVC, AAC) is a note: audara delivers H.264
+ *  with AAC, which every place here takes. */
+function checkCodec(dest: Destination, kind: 'video' | 'audio', c: string, r: Codecs | undefined, P: Add) {
+  const what = `${codecName(c)} ${kind}`;
+  if (r && !r.list.includes(c)) { P(r.level, '', `${what}: ${r.where} ${orList(r.list.map(codecName))}${cite(r)}. ${ENCODE_FIX}`); return; }
+  if ((kind === 'video' ? ['h264', 'hevc'] : ['aac']).includes(c)) return;
+  P('note', '', `${what}: ${r ? `${r.where} it${cite(r)}` : `${LABEL[dest]} lists no ${kind} codec`}; audara delivers H.264 with AAC (shorts.ts burn), which every place here takes`);
+}
+
+/** The same shape at most `max` px wide, in even sizes (9:16 and 16:9 at their usual 1080 and 1920): what
+ *  shorts.ts burn --size makes from the file (it refuses another shape). */
+function narrower(w: number, h: number, max = 1920): string {
+  if (Math.abs(w / h - 9 / 16) < 0.01) return '1080x1920';
+  return `${max}x${Math.max(2, Math.round(max * h / w / 2) * 2)}`;
+}
 
 function checkMedia(dest: Destination, file: string, add: Add) {
   const name = path.basename(file);
@@ -388,23 +491,26 @@ function checkMedia(dest: Destination, file: string, add: Add) {
   const secs = m.duration;
   const premium = opts.has('premium');
 
-  // what every destination here takes: H.264 or HEVC video, AAC audio, 4:2:0, 23 to 60 fps, the index first
-  const vOk = v.codec === 'h264' || v.codec === 'hevc';
-  const aOk = !m.audio || m.audio.codec === 'aac';
-  if (!vOk || !aOk) P('FAIL', '', `${[!vOk ? `${codecName(v.codec)} video` : '', !aOk ? `${codecName(m.audio!.codec)} audio` : ''].filter(Boolean).join(' and ')}: not the H.264 or HEVC video with AAC audio every destination here takes. ${ENCODE_FIX}`);
-  if (v.codec === 'h264' && v.bits > 8) P('warn', '', `${v.bits}-bit H.264 (${v.profile || v.pixFmt}): most phones can't play it; 8-bit (yuv420p) plays everywhere. ${ENCODE_FIX}`);
+  // the codecs, each against the list the place gives where it gives one (LIMITS: videoCodecs, audioCodecs); then
+  // what suits every place (8-bit 4:2:0, 23 to 60 fps, the index first) as notes, a FAIL where the place says so
+  checkCodec(dest, 'video', v.codec, L.videoCodecs, P);
+  if (m.audio) checkCodec(dest, 'audio', m.audio.codec, L.audioCodecs, P);
+  if (v.codec === 'h264' && v.bits > 8) P('note', '', `${v.bits}-bit H.264 (${v.profile || v.pixFmt}): most phones can't play it; 8-bit (yuv420p) plays everywhere. ${ENCODE_FIX}`);
   if (!/^(yuvj?420p|nv12|nv21|p010)/.test(v.pixFmt)) {
-    const msg = `${v.pixFmt || 'unknown'} colour: ${L.yuv420 ? `${LABEL[dest]} takes 4:2:0 only${cite(L.yuv420)}` : 'phones play 4:2:0 (yuv420p)'}; -pix_fmt yuv420p makes it. ${ENCODE_FIX}`;
-    P(L.yuv420 ? 'FAIL' : 'warn', '', msg);
+    const msg = `${v.pixFmt || 'unknown'} colour: ${L.yuv420 ? `${LABEL[dest]} takes 4:2:0 only${cite(L.yuv420)}` : `${LABEL[dest]} lists no colour format; phones play 4:2:0 (yuv420p)`}; -pix_fmt yuv420p makes it. ${ENCODE_FIX}`;
+    P(L.yuv420 ? 'FAIL' : 'note', '', msg);
   }
   if (v.fps !== undefined && dest !== 'x') {
     const [lo, hi] = [L.fpsMin?.n ?? FPS_USUAL[0], L.fpsMax?.n ?? FPS_USUAL[1]];
     if (v.fps < lo - 0.01 || v.fps > hi + 0.01) {
       const documented = L.fpsMax && dest !== 'facebook';
-      P(documented ? 'FAIL' : dest === 'facebook' ? 'note' : 'warn', '', `${fpsText(v.fps)}: ${documented ? `${LABEL[dest]} takes ${lo} to ${hi} fps${cite(L.fpsMax)}` : dest === 'facebook' ? `Facebook's Reels publishing API takes ${lo} to ${hi} fps (the app documents no limit)${cite(L.fpsMax)}` : `the destinations that give a range take ${lo} to ${hi} fps`}; shorts.ts burn --fps 30 makes it 30`);
+      P(documented ? 'FAIL' : 'note', '', `${fpsText(v.fps)}: ${documented ? `${LABEL[dest]} takes ${lo} to ${hi} fps${cite(L.fpsMax)}` : dest === 'facebook' ? `Facebook's Reels publishing API takes ${lo} to ${hi} fps (the app documents no limit)${cite(L.fpsMax)}` : `${LABEL[dest]} lists no frame rate; the places that give one take ${lo} to ${hi} fps`}; shorts.ts burn --fps 30 makes it 30`);
     }
   }
-  if (m.faststart === false) P('warn', '', `its index (moov) is at the end: it can't start playing until it has all downloaded, and Instagram's and Threads' publishing APIs ask for it at the front; ${FASTSTART_FIX}`);
+  if (m.faststart === false) {
+    const asks = dest === 'instagram' || dest === 'threads';
+    P(asks ? 'warn' : 'note', '', `its index (moov) is at the end: it can't start playing until it has all downloaded${asks ? `, and ${LABEL[dest]}'s publishing API asks for it at the front${cite(L.yuv420)}` : ''}; ${FASTSTART_FIX}`);
+  }
   if (!m.audio) P('note', '', 'no sound: it plays silent');
   if (v.transfer === 'smpte2084' || v.transfer === 'arib-std-b67') P('note', '', `HDR (${v.transfer}): where it plays in SDR its colours change; look at it on a phone`);
 
@@ -422,7 +528,7 @@ function checkMedia(dest: Destination, file: string, add: Add) {
     if (secs !== undefined && secs > I.apiSeconds.n && secs <= I.seconds.n) P('note', '', `over 15:00: the app takes it, a scheduler using Instagram's publishing API doesn't${cite(I.apiSeconds)}`);
     if (secs !== undefined && secs < I.apiMinSeconds.n) P('note', '', `under 3 s: Instagram's publishing API takes 3 s at least${cite(I.apiMinSeconds)}`);
     if (m.bytes > I.apiBytes.n) P('note', '', `${bytes(m.bytes)}: over 300 MB, a scheduler using Instagram's publishing API refuses it${cite(I.apiBytes)}`);
-    if (w > I.width.n) P('FAIL', '', `${w} px wide: Instagram's publishing API takes 1920 at most${cite(I.width)}; shorts.ts burn --size 1080x1920 makes a 9:16 one`);
+    if (w > I.width.n) P('FAIL', '', `${w} px wide: Instagram's publishing API takes 1920 at most${cite(I.width)}; shorts.ts burn <file.mp4> --size ${narrower(w, h)} --out <copy.mp4> makes a copy of the same shape it takes`);
     if (Math.abs(w / h - I.shape.n) > 0.01) P('warn', '', `${shape}, not 9:16: Instagram recommends vertical 9:16 without borders, and plays other shapes small${cite(I.shape)}`);
   }
   if (dest === 'tiktok') {
@@ -442,7 +548,11 @@ function checkMedia(dest: Destination, file: string, add: Add) {
       const size = Math.abs(w / h - 9 / 16) < 0.01 ? '720x1280' : Math.abs(w / h - 16 / 9) < 0.01 ? '1280x720' : fitIn(w, h);
       P('FAIL', '', `${[!fits ? `${w}x${h}` : '', fast ? fpsText(v.fps!) : ''].filter(Boolean).join(' at ')}: X's web upload takes at most 1920x1200 (1200x1900 upright) and ${W.fps} fps (${W.src.name}, read ${W.read}); shorts.ts burn <picture.mp4> --size ${size} --fps 30 makes a copy it takes`);
     }
-    if (Math.max(w / h, h / w) > X.aspect.n + 0.001) P('FAIL', '', `${shape}: X takes shapes from 1:3 to 3:1${cite(X.aspect)}`);
+    const ratio = Math.max(w / h, h / w);
+    if (ratio > W.aspect + 0.001) {
+      const api = ratio > X.aspect.n + 0.001 ? `, and its API from 1:3 to 3:1${cite(X.aspect)}` : `; X's API takes up to 3:1 (a scheduler)${cite(X.aspect)}`;
+      P('FAIL', '', `${shape}: X's web upload takes shapes from 1:${W.aspect} to ${W.aspect}:1 (${W.src.name}, read ${W.read})${api}. A 16:9 version goes up: code-video renders one at another size; footage is cropped or padded to it`);
+    }
     if (secs !== undefined) {
       if (!premium && secs > X.seconds.n) P('FAIL', '', `${clock(secs)}: an account without Premium posts 2:20 at most${cite(X.seconds)}; a shorter cut, or --premium if the account has it`);
       else if (premium && secs > X.secondsPremium.n) P('FAIL', '', `${clock(secs)}: over 4 hours, the longest a Premium account posts${cite(X.secondsPremium)}`);
@@ -474,7 +584,7 @@ function checkMedia(dest: Destination, file: string, add: Add) {
     const H = LIMITS.threads;
     if (secs !== undefined && secs > H.seconds.n) P('FAIL', '', `${clock(secs)}: over 5:00, the longest Threads video${cite(H.seconds)}`);
     if (m.bytes > H.bytes.n) P('FAIL', '', `${bytes(m.bytes)}: over 1 GB${cite(H.bytes)}`);
-    if (w > H.width.n) P('FAIL', '', `${w} px wide: Threads takes 1920 at most${cite(H.width)}; shorts.ts burn --size 1080x1920 makes a 9:16 one`);
+    if (w > H.width.n) P('FAIL', '', `${w} px wide: Threads takes 1920 at most${cite(H.width)}; shorts.ts burn <file.mp4> --size ${narrower(w, h)} --out <copy.mp4> makes a copy of the same shape it takes`);
   }
   if (dest === 'bluesky') {
     const B = LIMITS.bluesky;
@@ -659,14 +769,18 @@ function checkPostText(dest: Exclude<Destination, 'youtube-shorts'>, dir: string
  *  video with captions turned on shows the words twice. */
 function checkCaptionFiles(dest: Destination, dir: string, add: Add) {
   const files = readdirSync(dir).filter((f) => /\.(srt|vtt)$/i.test(f)).sort();
+  if (dest === 'linkedin') {
+    const A = LIMITS.linkedin.autoCaptions;
+    add('note', 'captions', `LinkedIn adds automatic captions (${andList(A.langs)}) unless "Add auto captions" is switched off when posting: off for a video with captions burned in; for a clean one, ${files.length ? 'the caption file here' : 'its one SRT (on a computer)'} or the automatic ones, read before viewers see them ("Review captions before viewers can see them")${cite(A)}`);
+  }
   if (!files.length) return;
   const size = (f: string) => statSync(path.join(dir, f)).size;
   const vtt = files.filter((f) => /\.vtt$/i.test(f)), srt = files.filter((f) => /\.srt$/i.test(f));
-  const none = (f: string) => add('note', f, `${LABEL[dest]} takes no caption file: captions burned into the video, or its own automatic ones`);
+  const none = (f: string) => add('note', f, `${LABEL[dest]} takes no caption file: captions burned into the video${dest === 'threads' ? '' : ', or its own automatic ones'}`);
   if (dest === 'instagram' || dest === 'tiktok' || dest === 'threads') { files.forEach(none); return; }
   if (dest === 'bluesky') {
     const B = LIMITS.bluesky;
-    for (const f of srt) add('FAIL', f, `Bluesky takes WebVTT (.vtt) only${cite(B.vttBytes)}; ffmpeg -i ${f} ${f.replace(/\.srt$/i, '.vtt')} makes one`);
+    for (const f of srt) add('FAIL', f, `Bluesky takes WebVTT (.vtt) only, ${num(B.vttBytes.n)} bytes a file${cite(B.vttBytes)}; ffmpeg -i ${f} ${f.replace(/\.srt$/i, '.vtt')} makes one (this SRT is ${num(size(f))} bytes; the VTT comes out about as big)`);
     for (const f of vtt) {
       if (size(f) > B.vttBytes.n) add('FAIL', f, `${num(size(f))} bytes: Bluesky takes ${num(B.vttBytes.n)} a caption file${cite(B.vttBytes)}; fewer, longer cues make it smaller`);
       else add('ok', f, `${num(size(f))} of ${num(B.vttBytes.n)} bytes`);
@@ -691,6 +805,11 @@ function checkCaptionFiles(dest: Destination, dir: string, add: Add) {
 
 const COVER_MAX = 8_000_000; // bytes: Instagram's 8 MB for a cover, read as the smaller number
 
+/** Two paths that name one file (case folded where the file system folds it, links followed where they exist). */
+function sameFile(a: string, b: string): boolean {
+  const norm = (p: string) => { let r = path.resolve(p); try { r = realpathSync(r); } catch {} return process.platform === 'win32' || process.platform === 'darwin' ? r.toLowerCase() : r; };
+  return norm(a) === norm(b);
+}
 function cover() {
   if (positional.length !== 1) fail('cover takes one video or image: bun <skill>/scripts/social.ts cover out/<video>/shorts/<name>/<name>.en.mp4 --at 3.2 --out out/<video>/shorts/<name>/cover.jpg');
   const src = path.resolve(positional[0]);
@@ -699,9 +818,10 @@ function cover() {
   if (!outArg) fail('cover needs --out <cover.jpg>');
   if (!/\.jpe?g$/i.test(outArg)) fail(`--out ${outArg}: a cover is a JPEG (.jpg)`);
   const outFile = path.resolve(outArg);
-  if (outFile === src) fail('--out names the source: write the cover to another file');
+  if (sameFile(outFile, src)) fail('--out names the source: write the cover to another file');
   const previewArg = opt('preview');
   if (previewArg && !/\.png$/i.test(previewArg)) fail(`--preview ${previewArg}: the preview is a PNG (.png)`);
+  if (previewArg && (sameFile(path.resolve(previewArg), src) || sameFile(path.resolve(previewArg), outFile))) fail(`--preview ${previewArg} names the source or the cover: write the preview to another file`);
   const image = /\.(png|jpe?g|webp|bmp|tiff?)$/i.test(src);
   if (image && opts.has('at')) fail('--at picks a frame of a video: an image is its own frame');
   let at = 0;

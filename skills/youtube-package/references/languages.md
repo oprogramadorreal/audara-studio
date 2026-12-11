@@ -63,8 +63,11 @@ what each language adds, like this (adapt the words; keep every part):
   each (it names a face that didn't draw), and look at each at 168 px.
 - **Subtitles:** `bun <soundtrack>/scripts/subtitles.ts --video <video> --lang <code>` (`<soundtrack>` is the
   soundtrack skill's folder, beside this one), after the translation, and again after a dub is placed.
-- **Check:** `check --video <video>` checks the package and every language: its `youtube/<code>/` text and
-  thumbnails with its `languages/<code>/` subtitles and dubbed track (as long as the video, to a frame).
+- **Check:** `check --video <video>` checks the package and each of its languages (the `youtube/<code>/`
+  folders): their text and thumbnails, with the subtitles and dubbed track from that language's one folder
+  (`languages/<code>/`, or an older project's `youtube/<code>/`), a dub as long as the video, to a frame. An
+  older copy is named, never counted; a language made only for another place (a `languages/<code>/` with no
+  `youtube/<code>/`) is noted, not required.
 
 ## Where each file goes
 
@@ -74,8 +77,8 @@ look rather than promise a button):
 - **Title and description:** Add language, then "Title and description": `youtube/<code>/title.txt`,
   `description.txt`.
 - **Subtitles:** "Subtitles", Upload file, With timing: `languages/<code>/subtitles.<code>.srt` (the video's
-  own language's too).
-- **Dub:** "Dub", Add: `languages/<code>/mix.wav`. Needs Studio's advanced features; an automatic dub
+  own language's too; an older project's `youtube/<code>/` and `youtube/subtitles.<code>.srt`).
+- **Dub:** "Dub", Add: `languages/<code>/mix.wav` (an older project's `youtube/<code>/mix.wav`). Needs Studio's advanced features; an automatic dub
   already there for that language has to be deleted first.
 - **Thumbnail:** "Thumbnail", Add, for a long-form video: `thumbnail-N.png` of the option they picked.
   Without it, every language sees the original thumbnail.

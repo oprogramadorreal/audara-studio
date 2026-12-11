@@ -133,21 +133,30 @@ read each as a native editor when you can, and say whose reading it is.
 `bun <soundtrack>/scripts/subtitles.ts --video <video> --lang <code>` (`--help` for the rest):
 
 - No `languages/<code>/narration.txt`: the video's own narration, to `languages/<code>/subtitles.<code>.srt`.
-- With it: each translated sentence shown while its original sentence is spoken; once the dub is placed from
-  that text, timed on the dubbed voice (made again after placing). `--on original` keeps a translation on the
-  original voice (subtitles over the original speech), `--on dub` insists on the dub.
+  A `--lang` other than the language the words declare (words.json's `source.language`, or the dub job's) is
+  refused without a translation, as is text that reads as another language, so a missing translation never
+  ships under another language's name; `--own` says the narration really is in `--lang`.
+- With it: each translated sentence shown while its original sentence is spoken (its words spread over that
+  speech, never across a pause of a second or more); once the dub is placed from that text, timed on the
+  dubbed voice (made again after placing). `--on original` keeps a translation on the original voice
+  (subtitles over the original speech), `--on dub` insists on the dub.
 - A stretch of the video (a short): `--from <s> --to <s> --out <file>` writes only what is heard there, timed
-  from its start; it says when an edge cuts a word or a sentence, and where that sentence starts or ends.
-  `--vertical` makes lines for captions burned into a 9:16 frame (20 characters, Japanese and Chinese 10,
-  Korean 11).
+  from its start; it says when an edge cuts a word or a sentence, and where that sentence starts or ends. A
+  translated sentence shows only if its original is heard inside the stretch; a paragraph the stretch cuts
+  whose sentences don't match the original's one for one is left out, and named (split it to match).
+  `--vertical` makes lines for captions burned into a 9:16 frame (18 characters; Japanese, Chinese and
+  Korean 10, Thai 16).
+- `--out <file.vtt>` writes WebVTT, for Bluesky.
 - Media outside a project: `--words <words.json> [--translation <narration.txt>] --out <file>`.
 - Lines and speeds follow Netflix's guides (42 characters a line, Japanese 13, Korean and Chinese 16; two
   lines; 5/6 s to 7 s on screen). They carry the narration word for word, so a fast voice reads fast: the
   report gives the speed against the language's guide, to mention, not to fix by cutting words.
 - Japanese and Chinese have no spaces: a space after each sentence's last mark in `narration.txt` lets the
-  dub time each sentence (the voice doesn't read spaces); the subtitles leave the spaces out.
+  dub time each sentence (the voice doesn't read spaces); the subtitles leave the spaces out. Thai has none
+  between words either: its lines break between words, as theirs do.
 - Words the picture shows in the video's language while nobody speaks (a count, a label) can get timed notes:
-  `languages/<code>/notes.tsv`, `time<TAB>seconds<TAB>[the words]`, placed where no narration subtitle is.
+  `languages/<code>/notes.tsv`, `time<TAB>seconds<TAB>[the words]`, placed where no narration subtitle is (an
+  older project's `youtube/<code>/notes.tsv` is read when the new folder has none, and named).
 
 ## The dubbed tracks
 
@@ -164,9 +173,11 @@ video's tracks; everywhere else a language with a dub is its own upload, its own
 `subtitles.<code>.srt`, `notes.tsv`, and with a dub `mix.wav` and its record (the dub's working files stay
 in `dub/<code>/`). The delivery's own files go where its skill puts them (`youtube/<code>/`,
 `shorts/<name>/`, `posts/`). A project from before 0.24.0 has its translations in `youtube/<code>/` (and
-the video's own subtitles in `youtube/`): subtitles.ts, dub.py and youtube.ts read and write a language there
-while that folder holds its `narration.txt` and `languages/<code>/` doesn't. Nothing is moved, so no paid
-file is made again; a new language goes in `languages/`.
+the video's own subtitles in `youtube/`): subtitles.ts, dub.py, shorts.ts and youtube.ts read and write a
+translation there while that folder holds its `narration.txt` and `languages/<code>/` doesn't, and the video's
+own subtitles at `youtube/subtitles.<code>.srt` while `languages/<code>/` has none, so an upload that used
+that file gets the new words. Nothing is moved, so no paid file is made again; a new language goes in
+`languages/`, and where both places hold one, `languages/` is read and the other named as an older copy.
 
 ## Sources
 

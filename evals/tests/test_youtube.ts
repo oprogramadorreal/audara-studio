@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 // Offline tests of youtube-package's scripts/youtube.ts: check's rules (chapters, title, tags, hashtags,
-// Markdown, images that don't decode or aren't 16:9) and shoot's diagnostics (a font that doesn't load, a
+// Markdown, images that don't decode or aren't 16:9; a language's subtitles and dub from its one folder, the video's
+// own subtitles, an older project's package as it is) and shoot's diagnostics (a font that doesn't load, a
 // character a font lacks, a missing image, the exit codes), and niche's numbers against a local stand-in for the
 // Data API. No network, no paid call; shoot and check start a local Chrome. Run: bun evals/tests/test_youtube.ts
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync, existsSync } from 'node:fs';
@@ -307,6 +308,94 @@ try {
     const o3 = old(['check', '--video', 'v', '--duration', '10']);
     expect('check: an older project\'s language folder is checked where it is, with its subtitles',
       /ok\s+subtitles\.es\.srt/.test(o3.out) && /ok\s+subtitles\.en\.srt/.test(o3.out), o3.out);
+  }
+
+  // the fixes after the platform review (codex's and claude's): one language, one folder, resolved once
+  {
+    const said = (text: string, t0: number) => text.split(' ').map((w, i) => ({ w, start: t0 + i * 0.5, end: t0 + i * 0.5 + 0.4 }));
+    const wav = (seconds: number) => {
+      const n = Math.round(seconds * 48000) * 4, b = Buffer.alloc(44 + n);
+      b.write('RIFF', 0); b.writeUInt32LE(36 + n, 4); b.write('WAVE', 8); b.write('fmt ', 12); b.writeUInt32LE(16, 16);
+      b.writeUInt16LE(1, 20); b.writeUInt16LE(2, 22); b.writeUInt32LE(48000, 24); b.writeUInt32LE(192000, 28);
+      b.writeUInt16LE(4, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n, 40); return b;
+    };
+    const srt = (text: string) => `1\n00:00:01,000 --> 00:00:03,000\n${text}\n`;
+    /** A project with video v (10 s, narrated from 1 s), its YouTube package whole (three thumbnails, title,
+     *  description, tags), and the files given (relative to videos/v/). */
+    const project = (name: string, files: Record<string, string | Buffer>, words: object = { lines: [{ text: 'Our garden blooms.', words: said('Our garden blooms.', 1) }] }) => {
+      const p = path.join(root, name), v = path.join(p, 'videos', 'v');
+      const all: Record<string, string | Buffer> = { 'video.json': JSON.stringify({ fps: 30, duration: 10, audio: null }), 'data/words.json': JSON.stringify(words),
+        'youtube/title.txt': 'A garden\n', 'youtube/description.txt': 'About a garden.\n', 'youtube/tags.txt': 'garden\n', ...files };
+      for (const [f, body] of Object.entries(all)) { mkdirSync(path.dirname(path.join(v, f)), { recursive: true }); writeFileSync(path.join(v, f), body); }
+      for (const i of [1, 2, 3]) copyFileSync(path.join(good, 'thumbnail-1.png'), path.join(v, 'youtube', `thumbnail-${i}.png`));
+      return p;
+    };
+    // (thumbnails read from their headers: no browser needed here)
+    const at = (p: string, args: string[]) => {
+      const r = Bun.spawnSync(['bun', SCRIPT, ...args], { cwd: p, stdout: 'pipe', stderr: 'pipe', env: noChrome });
+      return { code: r.exitCode ?? -1, out: r.stdout.toString() + r.stderr.toString() };
+    };
+
+    // codex's review (4): youtube.ts srt wrote the video's own subtitles to languages/en/ and left an older project's
+    // upload file, youtube/subtitles.en.srt, as it was ("Old text."); rewritten there now, and removed when a run has
+    // nothing to show
+    const ip = project('inplace', { 'youtube/subtitles.en.srt': srt('Old text.') }), iv = path.join(ip, 'videos', 'v');
+    const i1 = at(ip, ['srt', '--video', 'v', '--lang', 'en']);
+    const kept = existsSync(path.join(iv, 'youtube', 'subtitles.en.srt')) ? readFileSync(path.join(iv, 'youtube', 'subtitles.en.srt'), 'utf8') : '';
+    expect('srt: youtube.ts srt rewrites an older project\'s youtube/subtitles.<code>.srt where it is (the file its uploads use), and says so',
+      i1.code === 0 && /Our garden blooms\./.test(kept) && !/Old text/.test(kept) && !existsSync(path.join(iv, 'languages', 'en', 'subtitles.en.srt'))
+      && /rewritten there, in place/.test(i1.out), i1.out + kept);
+    mkdirSync(path.join(iv, 'audio'), { recursive: true });
+    writeFileSync(path.join(iv, 'audio', 'mix.wav.request.json'), JSON.stringify({ resolved: { duration: 10,
+      voice: [{ file: 'videos/v/audio/narration.wav', at: 10.5, end: 12 }], timing_data: { 'words.json': { layer: 'voice', shift_s: 9.5 } } } }));
+    const i2 = at(ip, ['srt', '--video', 'v', '--lang', 'en']);
+    expect('srt: a run with nothing heard removes that file, as youtube.ts srt did', i2.code === 0 && /No subtitles/.test(i2.out)
+      && !existsSync(path.join(iv, 'youtube', 'subtitles.en.srt')) && !existsSync(path.join(iv, 'languages', 'en', 'subtitles.en.srt')), i2.out);
+
+    // codex's review (2) and claude's: a language whose folder is languages/es/ (its new translation there) took an
+    // older youtube/es/ SRT about something else, and an older dub, and passed --full
+    const sp = project('superseded', { 'languages/en/subtitles.en.srt': srt('Our garden blooms.'), 'languages/es/narration.txt': 'Nuestro jardín florece.\n',
+      'youtube/es/title.txt': 'Un jardín\n', 'youtube/es/description.txt': 'Sobre un jardín.\n', 'youtube/es/subtitles.es.srt': srt('El gato duerme.'), 'youtube/es/mix.wav': wav(10) });
+    const s1 = at(sp, ['check', path.join('videos', 'v', 'youtube', 'es'), '--video', 'v', '--full']), s2 = at(sp, ['check', '--video', 'v', '--full']);
+    expect('check --full: a language\'s subtitles and dub come only from its one folder; an older copy in youtube/<code>/ is named and never passes',
+      [s1, s2].every((x) => x.code === 1 && /FAIL\s+package\s+languages\/es\/subtitles\.es\.srt is missing/.test(x.out) && /warn\s+youtube\/es\/subtitles\.es\.srt\s+an older copy/.test(x.out)
+        && /warn\s+youtube\/es\/mix\.wav\s+an older copy/.test(x.out) && !/ok\s+subtitles\.es\.srt/.test(x.out) && !/ok\s+mix\.wav/.test(x.out)), s1.out + s2.out);
+    // ...and once its own subtitles and track are there, they pass, the older copies still named
+    writeFileSync(path.join(sp, 'videos', 'v', 'languages', 'es', 'subtitles.es.srt'), srt('Nuestro jardín florece.'));
+    writeFileSync(path.join(sp, 'videos', 'v', 'languages', 'es', 'mix.wav'), wav(10));
+    const s3 = at(sp, ['check', '--video', 'v', '--full']);
+    expect('check --full: the language\'s own files pass, its older copies still named', s3.code === 0 && /ok\s+subtitles\.es\.srt/.test(s3.out) && /ok\s+mix\.wav/.test(s3.out)
+      && /warn\s+youtube\/es\/subtitles\.es\.srt\s+an older copy[^\n]*upload languages\/es\/subtitles\.es\.srt and delete this one/.test(s3.out), s3.out);
+
+    // a package from before 0.24.0, as it is: its languages in youtube/<code>/, its own subtitles in youtube/
+    const lp = project('legacy', { 'youtube/subtitles.en.srt': srt('Our garden blooms.'), 'youtube/es/narration.txt': 'Nuestro jardín florece.\n',
+      'youtube/es/title.txt': 'Un jardín\n', 'youtube/es/description.txt': 'Sobre un jardín.\n', 'youtube/es/subtitles.es.srt': srt('Nuestro jardín florece.'), 'youtube/es/mix.wav': wav(10) });
+    const l1 = at(lp, ['check', '--video', 'v', '--full']);
+    expect('check --full: a package from before 0.24.0 passes as it is', l1.code === 0 && /ok\s+subtitles\.en\.srt/.test(l1.out) && /ok\s+subtitles\.es\.srt/.test(l1.out)
+      && /ok\s+mix\.wav/.test(l1.out) && !/older copy|warn/.test(l1.out), l1.out);
+
+    // codex's review (3): Spanish made for another place (languages/es/, no youtube/es/) failed the English package
+    const ep = project('elsewhere', { 'languages/en/subtitles.en.srt': srt('Our garden blooms.'), 'languages/es/narration.txt': 'Nuestro jardín florece.\n',
+      'languages/es/subtitles.es.srt': srt('Nuestro jardín florece.'), 'languages/es/mix.wav': wav(10) });
+    const e1 = at(ep, ['check', '--video', 'v', '--full']);
+    expect('check --full: a language with no youtube/<code>/ is never asked for, only named', e1.code === 0 && !/FAIL/.test(e1.out)
+      && /note\s+languages\/es\/\s+a translation, subtitles and a dubbed track; es isn't in this YouTube package/.test(e1.out), e1.out);
+
+    // claude's review: an older project's Spanish (youtube/es/ with its translation) and a languages/es/ holding only
+    // subtitles: those are no subtitles of the video's own, which are missing
+    const op = project('ownlang', { 'youtube/es/narration.txt': 'Nuestro jardín florece.\n', 'youtube/es/title.txt': 'Un jardín\n',
+      'youtube/es/description.txt': 'Sobre un jardín.\n', 'youtube/es/subtitles.es.srt': srt('Nuestro jardín florece.'), 'languages/es/subtitles.es.srt': srt('Hola.') });
+    const w1 = at(op, ['check', '--video', 'v', '--full']);
+    expect('check --full: a languages/<code>/ for an older project\'s translation isn\'t the video\'s own subtitles',
+      w1.code === 1 && /FAIL\s+package\s+no subtitles\.<code>\.srt/.test(w1.out) && /note\s+languages\/es\/\s+languages\/es\/subtitles\.es\.srt not read/.test(w1.out), w1.out);
+    // (the language declared, as align.py transcribe writes it: the failure names it, and its file passes)
+    writeFileSync(path.join(op, 'videos', 'v', 'data', 'words.json'), JSON.stringify({ source: { kind: 'transcript', language: 'en' }, lines: [{ text: 'Our garden blooms.', words: said('Our garden blooms.', 1) }] }));
+    const w2 = at(op, ['check', '--video', 'v', '--full']);
+    mkdirSync(path.join(op, 'videos', 'v', 'languages', 'en'), { recursive: true });
+    writeFileSync(path.join(op, 'videos', 'v', 'languages', 'en', 'subtitles.en.srt'), srt('Our garden blooms.'));
+    const w3 = at(op, ['check', '--video', 'v', '--full']);
+    expect('check --full: the video\'s declared language names its subtitles, and they pass', w2.code === 1 && /FAIL\s+package\s+no subtitles\.en\.srt/.test(w2.out)
+      && w3.code === 0 && /ok\s+subtitles\.en\.srt/.test(w3.out), w2.out + w3.out);
   }
 
   // shoot: a Korean face draws its characters a square wide, as the fallback does; it is still the face that draws
