@@ -22,8 +22,8 @@
 # url = "https://download.pytorch.org/whl/cpu"
 # explicit = true
 # ///
-"""Model stages of `align.py song`, in their own environment so `align.py check` never installs
-torch. align.py runs this; run it yourself only to debug a stage.
+"""Model stages of `align.py song` and `align.py transcribe`, in their own environment so `align.py
+check` never installs torch. align.py runs this; run it yourself only to debug a stage.
 
 Stages, each skipped when its result is already in --work (keyed by the audio's SHA-256):
   1. vocals: ffmpeg's gapless decode -> Demucs htdemucs on CPU -> vocal stem, mono 16 kHz
@@ -31,10 +31,13 @@ Stages, each skipped when its result is already in --work (keyed by the audio's 
   2. emissions: CTC log-probabilities (20 ms frames) from --acoustic, mapped onto the shared
      alphabet "-abcdefghijklmnopqrstuvwxyz'" (0 = blank), then the model's word separator ("|")
   3. whisper: faster-whisper words with times on the same audio (the cross-check)
+--transcribe (align.py transcribe) runs the decode and Whisper alone: no separation, no CTC
+model; --lang auto lets Whisper detect the language.
 Models download once into --cache (torch/, hf/, whisper/). Progress goes to stderr; the last
 line on stdout is a JSON result for align.py.
 
   uv run align_models.py --audio song.mp3 --work <cache>/work/<sha12> --cache <cache> --acoustic lv60k
+  uv run align_models.py --audio talk.mp4 --work <cache>/work/<sha12> --cache <cache> --transcribe --lang auto
 
 Exit codes: 0 ok, 1 error, 2 bad usage.
 """
@@ -99,6 +102,9 @@ CHUNK_S, CONTEXT_S = 20.0, 3.0  # emissions in 20 s chunks with 3 s of context e
 #                                 memory, and no frame is computed without context (pdoom-video)
 WHISPER_SIZES = {"tiny": "78 MB", "base": "145 MB", "small": "484 MB", "medium": "1.5 GB", "large-v3": "3.1 GB",
                  "large-v3-turbo": "1.6 GB", "turbo": "1.6 GB"}  # CTranslate2 int8-ready downloads
+DETECT_WINDOWS = 4  # --lang auto: Whisper detects the language on up to four 30 s windows, taking the first it is
+#                    sure of (over 0.5), so a music intro it can't place doesn't decide it (faster-whisper's
+#                    default looks at the first window only)
 LICENSES = {  # what each model's weights are published under (model cards / torchaudio docs)
     "htdemucs": "MIT (Demucs)",
     "lv60k": "MIT",
@@ -323,21 +329,25 @@ def stage_whisper(args, y, work: Path, source: str, times: dict, cache: Path) ->
         return out
     from faster_whisper import WhisperModel
     size = WHISPER_SIZES.get(args.whisper, "its model")
-    log(f"cross-check: faster-whisper {args.whisper} on the {source} (first use downloads {size}) ...")
+    what = "transcription" if getattr(args, "transcribe", False) else "cross-check"
+    log(f"{what}: faster-whisper {args.whisper} on the {source} (first use downloads {size}) ...")
     t0 = time.time()
     kw = dict(device="cpu", compute_type="int8", cpu_threads=args.threads, download_root=str(cache / "whisper"))
     try:  # cached: no network round trip (and works offline)
         model = WhisperModel(args.whisper, local_files_only=True, **kw)
     except Exception:
         model = WhisperModel(args.whisper, **kw)
+    detect = {"language_detection_segments": DETECT_WINDOWS} if args.lang in ("", "auto") else {}
     # a numpy array, not a path: PyAV 19 broke faster-whisper's own file decoding
-    segs, info = model.transcribe(y, language=args.lang or None, beam_size=5, word_timestamps=True,
-                                  vad_filter=False, condition_on_previous_text=False,
-                                  initial_prompt=args.prompt or None)
+    segs, info = model.transcribe(y, language=None if args.lang in ("", "auto") else args.lang, beam_size=5,
+                                  word_timestamps=True, vad_filter=False, condition_on_previous_text=False,
+                                  initial_prompt=args.prompt or None, **detect)
     words = [{"w": w.word.strip(), "start": round(float(w.start), 3), "end": round(float(w.end), 3),
               "p": round(float(w.probability), 3)} for s in segs for w in (s.words or [])]
-    out.write_text(json.dumps({"model": args.whisper, "language": info.language, "prompt": args.prompt,
-                               "words": words}, ensure_ascii=False), encoding="utf-8")
+    out.write_text(json.dumps({"model": args.whisper, "language": info.language,
+                               "language_probability": round(float(info.language_probability), 3),
+                               "detected": bool(detect), "prompt": args.prompt, "words": words},
+                              ensure_ascii=False), encoding="utf-8")
     times["whisper"] = round(time.time() - t0, 1)
     return out
 
@@ -351,13 +361,20 @@ def main() -> int:
     p.add_argument("--separate", dest="separate", action="store_true", default=True)
     p.add_argument("--no-separate", dest="separate", action="store_false")
     p.add_argument("--whisper", default="large-v3-turbo", help="faster-whisper model, or none")
-    p.add_argument("--lang", default="en")
+    p.add_argument("--lang", default="en", help="the language's code, or auto (Whisper detects it)")
     p.add_argument("--prompt", default="", help="Whisper initial prompt (rare words of the lyrics)")
+    p.add_argument("--transcribe", action="store_true", help="the decode and Whisper alone (align.py transcribe): "
+                                                             "no separation, no CTC emissions")
     p.add_argument("--threads", type=int, default=os.cpu_count() or 4)
     try:
         args = p.parse_args()
     except SystemExit as e:
         return int(e.code or 0)
+    if args.transcribe and args.whisper == "none":
+        log("--transcribe needs a Whisper model: give --whisper <model> (large-v3-turbo), not none")
+        return 2
+    if args.transcribe:
+        args.separate = False  # (a transcription listens to the audio as it is)
     cache, work = Path(args.cache), Path(args.work)
     work.mkdir(parents=True, exist_ok=True)
     # every download lands in the user cache, never in the project or the default home caches
@@ -373,7 +390,7 @@ def main() -> int:
         import numpy as np
         audio16k, source = stage_audio(args, work, times)
         y = np.fromfile(audio16k, np.float32)
-        emissions, lic = stage_emissions(args, y, work, source, times, cache)
+        emissions, lic = (None, None) if args.transcribe else stage_emissions(args, y, work, source, times, cache)
         whisper = stage_whisper(args, y, work, source, times, cache)
     except SystemExit as e:
         log(str(e))
@@ -392,7 +409,7 @@ def main() -> int:
     downloads = [{"what": k, "bytes": v[0], "license": v[1] or (lic if k == hf_repo else None)}
                  for k, v in grown.items() if v[0] > 0]
     print(json.dumps({"source": source, "audio16k": str(audio16k), "duration": round(len(y) / SR, 4),
-                      "emissions": str(emissions), "frame_s": HOP / SR, "acoustic_license": lic,
+                      "emissions": str(emissions) if emissions else None, "frame_s": HOP / SR, "acoustic_license": lic,
                       "whisper": str(whisper) if whisper else None, "downloads": downloads, "times": times}))
     return 0
 

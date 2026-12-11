@@ -191,7 +191,9 @@ const skillRe = (s: string) => new RegExp(`(?:^|[^\\w-])(?:[\\w-]+:)?${s}(?:[/\\
 // render.ts too, which counts as code-video's use: read a packaging near-miss in code-video's set by its loads.)
 const useRe: Record<string, RegExp | undefined> = {
   'code-video': /code-video[/\\]+scripts[/\\]+\w+\.(ts|py)|scripts[/\\]+render\.ts|init\.ts/i,
-  'soundtrack': /soundtrack[/\\]+scripts[/\\]+(beats|eleven|mix|align)\.py/i,
+  'soundtrack': /soundtrack[/\\]+scripts[/\\]+((beats|eleven|mix|align|dub|standin)\.py|subtitles\.ts)/i,
+  'shorts': /shorts[/\\]+scripts[/\\]+shorts\.ts/i,
+  'social-package': /social-package[/\\]+scripts[/\\]+social\.ts/i,
   'video-repo': /video-repo[/\\]+scripts[/\\]+audit\.ts/i,
   'youtube-package': /youtube-package[/\\]+scripts[/\\]+youtube\.ts/i,
 };

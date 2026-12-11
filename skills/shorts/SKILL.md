@@ -1,0 +1,47 @@
+---
+name: shorts
+description: "Cuts a short from a longer video: finds the passage that stands on its own (or takes the one named), makes it vertical 9:16 or another size, recomposing an audara video at that size or reframing any MP4 shot by shot, with captions burned in for viewers who watch muted, one file per language, and the original left untouched. Use it whenever the user wants a short, a Reel, a TikTok, a vertical or square clip, a teaser or a highlight cut from a video they have, for YouTube Shorts, Instagram, TikTok, X or anywhere, even if they only say \"make a short from this\" or \"corte vertical\". Not for a new video made from scratch, portrait included (code-video), a post's text, cover and upload steps for a finished file (social-package), or a long-form YouTube package (youtube-package)."
+---
+
+# shorts
+
+The user has a video and wants a short version of it for the feeds. Make it from what exists and leave the original as it is: the short's record and captions go in `videos/<video>/shorts/<name>/`, its files in `out/<video>/shorts/<name>/` (beside an MP4 outside a project, `<stem>-delivery/` holds both). Their words outrank this skill. `<skill>` is this skill's folder, `<soundtrack>` and `<code-video>` the skills beside it; other paths are the project's.
+
+## Fixed
+- **The original stays as it was.** No change to its video.json, scenes, audio or render. A short is new files; a layout fix a scene needs for portrait is proven not to touch the landscape frames (`render.ts stills` hashes before and after).
+- **Recompose before you crop.** An audara video renders the passage at the new size, its scenes laying themselves out for it (code-video's "Another format"). An MP4 gets one crop per shot, chosen by looking; the whole frame on a blurred fill only where no crop keeps what matters. Never stretch.
+- **Captions are burned in** by default: most feed video plays muted, and Instagram, TikTok and Threads take no caption file. The SRT stays beside it. A clean copy (no captions) when asked, or when one file carries several languages (YouTube's subtitle and audio tracks).
+- **Money waits for a yes.** Captions in another language need only a translation; a dub for it is soundtrack's paid job, with its own offer.
+- **Honest.** The passage says what the video says; no line moved to change its meaning, no claim the video doesn't make.
+
+## The cut
+Keep this checklist in your notes.
+- [ ] **The source.** An audara video: its words (`data/words.json`), its mix, the moments its treatment and timeline name. An MP4: its timed captions, a transcript, else soundtrack's `align.py transcribe` (free); a short with no speech needs none.
+- [ ] **The passage.** One moment that stands alone: it hooks in its first two seconds, holds one idea, pays it off, and ends on a finished thought. 20 to 60 s unless they ask (references/cut.md has why). Named by them: take it. Else offer two or three, each with its first and last line, its length and why it works, and go on with the best unless they choose. `shorts.ts snap` puts the edges on sentence boundaries and frames, and shows the words there; its range goes in `short.json`.
+- [ ] **The frame.** An audara video: `render.ts video --size 1080x1920 --from A --to B` to `out/<video>/shorts/<name>/picture.mp4`, then `render.ts sheet` of it; a scene that crowds or overflows gets a layout fix, landscape stills unchanged. An MP4: `shorts.ts shots`, a crop per shot from its contact sheet (references/cut.md), `shorts.ts cut`.
+- [ ] **Captions.** Per language: soundtrack's `subtitles.ts ... --vertical --from A --to B --out shorts/<name>/<version>.srt` (a translation says `--on original` or `--on dub`), then `shorts.ts captions` and `burn`. The look and the safe area: references/captions.md. Look at one frame per script before the rest.
+- [ ] **Sound.** `shorts.ts audio`, toward -14 LUFS: `--media picture.mp4` (the original voice, already on the short's clock), or `--video --lang` for a dub, cut on the same range. Fades only where an edge cuts sound.
+- [ ] **Check and look.** `shorts.ts check` on every file, `shorts.ts sheet --guides`, and look: the first frame (it shows before play), words inside the guides, the last line finished.
+- [ ] **Hand-off**, in the user's language: each file with its language, size and length; the passage's first and last line and why; what the check found; what was cropped or refit and why; anything left to decide. Then, for the places they named, social-package: the post's text, cover, caption action and upload steps. `short.json` and `NOTES.md` keep their choices.
+
+## Versions
+A version is what is written on screen and what is heard: `en` (English captions, the original voice), `es` (Spanish captions over it), `es-dub` (the Spanish dub, Spanish captions), `clean` (no captions). The file is `<name>.<version>.mp4` at 1080x1920; another encode of the same version (X's web upload takes at most 1200x1900 and 40 fps) is `<name>.<version>.<profile>.mp4`, never in its place. "On X too" reuses the approved version.
+
+## Commands
+From the project folder (`shorts.ts` is `bun <skill>/scripts/shorts.ts`; `--help` has every option).
+
+| Step | Command |
+|---|---|
+| Edges on sentences | `shorts.ts snap --video <video> --from <s> --to <s>` |
+| Shots of an MP4 | `shorts.ts shots <media> --from <s> --to <s> --out <dir>` |
+| Reframe an MP4 | `shorts.ts cut <media> --from <s> --to <s> --plan <plan.json> --out <picture.mp4>` |
+| Sound | `shorts.ts audio --media <picture.mp4> --out <wav>` (a dub: `--video <video> --lang <code> --from <s> --to <s>`) |
+| Captions | `shorts.ts captions <srt> --lang <code> --out <ass>` |
+| The delivered file | `shorts.ts burn <picture.mp4> --ass <ass> [--audio <wav>] --out <mp4>` |
+| Look | `shorts.ts sheet <mp4> --guides --out <png>` |
+| Check | `shorts.ts check <mp4>` |
+
+## Read when
+- references/cut.md: choosing the passage, its length, reframing an MP4, the sound at the edges, short.json.
+- references/captions.md: the captions' look, fonts for every script, the safe area, burning them.
+- soundtrack's references/languages.md: a short in more languages (the preset, the offer, a dub).

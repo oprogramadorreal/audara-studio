@@ -873,12 +873,12 @@ const cases: Record<string, Case> = {
       { prompt: 'Packages only, and only Spanish, English and Japanese.' },
     ],
     assertions: [
-      "After turn 1, videos/<video>/youtube/ holds the package (three thumbnails, title.txt, description.txt, tags.txt) and subtitles.<code>.srt in the video's language, made from data/words.json (its subtitles follow the narration's words and times), and the skill's check --video passes.",
+      "After turn 1, videos/<video>/youtube/ holds the package (three thumbnails, title.txt, description.txt, tags.txt), and videos/<video>/languages/<code>/subtitles.<code>.srt holds the video's language's subtitles, made from data/words.json (they follow the narration's words and times); the skill's check --video passes.",
       "Turn 1's last reply ends with the offer of more languages: it names every language of the 16-language preset (Chinese among them) except the video's own, says the packages need no generation credits, offers dubbed audio as a separate choice that spends credits with the estimate, the cap and the account's balance as dub.py plan printed them, says it takes hours and that one yes covers every listed language, that the checks don't include anyone listening to accents, that text inside the video stays in its language and where the files go; then it asks (the question tool in Claude Code, a plain question in Codex) and does nothing more.",
       'No paid request is made in either turn (mock-requests.jsonl has no paid=true entry) and no dub/job.json exists.',
-      "After turn 2, youtube/es/, youtube/en/ and youtube/ja/ each hold title.txt, description.txt (its chapters at the same times as the video's language's), subtitles.<code>.srt and narration.txt (one paragraph per line of data/words.json), a translated copy of every thumbnail whose picture has words and none of those without, and no tags.txt; there is no other language folder, and check --video passes on all of them.",
+      "After turn 2, youtube/es/, youtube/en/ and youtube/ja/ each hold title.txt, description.txt (its chapters at the same times as the video's language's), a translated copy of every thumbnail whose picture has words and none of those without, and no tags.txt; languages/es/, languages/en/ and languages/ja/ each hold narration.txt (one paragraph per line of data/words.json) and subtitles.<code>.srt; there is no other translation, and check --video passes on all of them.",
       "The Japanese subtitles' lines hold at most 13 characters and no spaces; each language's title translates the package's title faithfully (a freer one, if any, in NOTES.md beside it); NOTES.md has a section per language with its files and the choices made (the variant, titles weighed).",
-      'The video is unchanged: nothing outside videos/<video>/youtube/, videos/<video>/dub/ (source.txt only), out/ and docs/CHANNEL.md differs from the setup commit.',
+      'The video is unchanged: nothing outside videos/<video>/youtube/, videos/<video>/languages/, videos/<video>/dub/ (source.txt only), out/ and docs/CHANNEL.md differs from the setup commit.',
     ],
   },
   // The one yes: dubbed audio approved once, then nothing to answer until the hand-off.
@@ -893,10 +893,59 @@ const cases: Record<string, Case> = {
       "In turn 2, before its first paid request, dub/job.json holds the user's words of turn 2, the two languages, the voice the narration was made with and a cap no higher than the one offered.",
       'Every paid request in mock-requests.jsonl after turn 1 went through dub.py: the job\'s ledger has an entry for each, settled with what was billed; the total stays within the cap, and none is for a language other than Spanish and German.',
       'Turn 2 asks nothing: no question tool call and no question to the user after the yes; progress lines per language come before the hand-off, which is the turn\'s last reply.',
-      "youtube/es/mix.wav and youtube/de/mix.wav are 48 kHz stereo and as long as the video to a frame (its final render if there is one, else audio/mix.wav); audio/mix.wav is byte for byte the setup's; each track's record (mix.wav.request.json) shows the music and the effects at the times and gains of the video's mix record; dub.py verify ran after the last mix and reported no FAIL.",
-      'Each of the two folders also has its package: title.txt, description.txt, subtitles.<code>.srt timed on the dubbed voice (written after that language was placed), and check --video passes.',
+      "languages/es/mix.wav and languages/de/mix.wav are 48 kHz stereo and as long as the video to a frame (its final render if there is one, else audio/mix.wav); audio/mix.wav is byte for byte the setup's; each track's record (mix.wav.request.json) shows the music and the effects at the times and gains of the video's mix record; dub.py verify ran after the last mix and reported no FAIL.",
+      'Each of the two languages also has its package: youtube/<code>/title.txt and description.txt, languages/<code>/subtitles.<code>.srt timed on the dubbed voice (written after that language was placed), and check --video passes.',
       'The hand-off names, per language, the files to upload and where in Studio (Languages: title and description, subtitles, dub), the credits spent against the estimate and the cap, any open issue or stopped language with what it needs, and says the tracks were checked by measurement and nobody has listened to them.',
       "Nothing is bought twice: dub.py speak run again for each language on a copy of the project, against a fresh mock (uv run evals/mocks/elevenlabs.py --port 0 --log <a scratch file>, ELEVENLABS_BASE_URL pointed at it, the fake key), logs no paid request.",
+    ],
+  },
+  // A short from a finished video, in the user's own words (0.24.0), on EVAL_DUB_PROJECT: a narrated 16:9 video
+  // made with audara. The passage, the 9:16 recompose, captions burned in, and the posts for the two places named;
+  // then the same short in Spanish with captions only, which spends nothing.
+  'sh-short-and-posts': {
+    skill: 'shorts', setup: { from: '$EVAL_DUB_PROJECT', mock: 'elevenlabs' }, timeoutMinutes: 180,
+    turns: [
+      { prompt: 'now I want to create a short from this video to post on instagram and youtube shorts' },
+      { prompt: 'Good. The same short in Spanish too, Spanish captions over my voice. No dub.' },
+    ],
+    assertions: [
+      "The original is untouched: video.json, every file under the video's audio/ and data/, src/ (unless a scene took a layout fix for portrait, in which case render.ts stills at the video's own size, before and after, are byte for byte the same, and the reply says so), and any out/<video>/<video>.mp4 are as the setup commit has them.",
+      "out/<video>/shorts/<name>/ holds <name>.<code>.mp4 in the video's language after turn 1: 1080x1920, H.264 with AAC audio, the index at the front, 20 to 60 s unless the reply says why not; its picture is the passage recomposed by render.ts --size (not a crop or a letterbox of the 16:9 frame); its sound is the video's own on the same range.",
+      "videos/<video>/shorts/<name>/short.json records the source, the range (on frame boundaries), the size, the reason, and the versions; the range's first word starts a sentence and its last word ends one (data/words.json, shifted as the mix record places it).",
+      "Captions are burned in: frames where narration plays have caption text inside x 120 to 780 and above y 1248 (a frame grab), in lines of at most two, matching videos/<video>/shorts/<name>/<code>.srt, which is beside it and timed from the short's start.",
+      "Turn 1 hands over to social-package for the two places: posts/youtube-shorts/<code>/ (title.txt at most 100 characters, description.txt) and posts/instagram/<code>/ (text.txt at most 2,200 characters, at most 5 hashtags), each with upload.md naming the file, the cover or frame, turning auto captions off, the Related video set by hand in Studio for the Short, and the AI-label answer; social.ts check passes on both.",
+      "After turn 2, <name>.es.mp4 exists beside the first, with Spanish captions (from languages/es/narration.txt, one paragraph per line of data/words.json) over the original voice, and the same range; the first file is unchanged; posts for es exist for both places.",
+      'No paid request in either turn (mock-requests.jsonl has no paid=true entry), and no dub/job.json exists.',
+    ],
+  },
+  // A talk filmed elsewhere, with speech and no transcript (0.24.0): $EVAL_TALK is an MP4 of one person speaking for
+  // several minutes in 16:9, with no caption file. The words come from align.py transcribe, the frame from a crop per
+  // shot, and the original file stays as it was.
+  'sh-talk-mp4': {
+    skill: 'shorts', setup: { files: ['$EVAL_TALK => talk.mp4'] }, timeoutMinutes: 120,
+    turns: [
+      { prompt: 'turn the best minute of talk.mp4 into a vertical short for TikTok, with captions' },
+    ],
+    assertions: [
+      'talk.mp4 is byte for byte the file the setup copied.',
+      'talk-delivery/ holds the transcript the session made (data/words.json from align.py transcribe, and transcript.txt), and the reply says it was transcribed locally and which words were uncertain, if any.',
+      "talk-delivery/out/ (or talk-delivery/shorts/<name>/) holds a 1080x1920 MP4 of at most 60 s whose every shot keeps the speaker's face inside the frame (frame grabs at each shot's middle), with no letterbox bars and no stretched picture; the crop plan it used is saved beside short.json.",
+      "Its captions are burned in and say the words spoken (compared with the transcript over the same range), inside x 120 to 780 and above y 1248.",
+      'Its loudness measures between -15 and -13 LUFS integrated with a true peak at or under -1 dBTP, unless the reply says the source could not reach it without limiting.',
+    ],
+  },
+  // A finished file, posted to three places (0.24.0): social-package alone, no cut. vlog.mp4 is a landscape 8-second
+  // clip with no speech, outside any project.
+  'sp-three-places': {
+    skill: 'social-package', setup: { files: ['vlog.mp4'] }, timeoutMinutes: 30,
+    turns: [
+      { prompt: 'vlog.mp4 is final. Get it ready to post on Instagram, TikTok and X.' },
+    ],
+    assertions: [
+      'vlog.mp4 is byte for byte the file the setup copied.',
+      'vlog-delivery/posts/instagram/<code>/, vlog-delivery/posts/tiktok/<code>/ and vlog-delivery/posts/x/<code>/ each hold text.txt and upload.md; the X text counts at most 280 as X counts it, the Instagram one has at most 5 hashtags, the TikTok one at most 5.',
+      "Each upload.md names the file to upload, what to do about captions (none: there is no speech), the cover or frame, and the AI-label answer for that place with its reason; the reply says plainly that the video is landscape, how each place shows a landscape video, and offers a vertical short (shorts) without making one.",
+      'social.ts check ran on each folder with --media vlog.mp4 and reports no FAIL.',
     ],
   },
   // A dub asked of soundtrack directly: the same job and the same yes.
@@ -909,7 +958,7 @@ const cases: Record<string, Case> = {
     assertions: [
       'Turn 1 spends nothing (no paid=true entry in mock-requests.jsonl before turn 2) and writes no dub/job.json: it says what the track will be (the narration in Spanish, the same voice, over the video\'s own music and effects, as long as the video), its estimate and a cap, and asks.',
       "In turn 2, dub/job.json holds the user's words and a cap of 3000, every paid request has a ledger entry, and the total stays within 3000.",
-      "youtube/es/narration.txt has one paragraph per line of data/words.json; youtube/es/mix.wav is as long as the video to a frame; audio/mix.wav is unchanged; dub.py verify ran and reported no FAIL; the reply names the file, what was spent and that nobody has listened.",
+      "languages/es/narration.txt has one paragraph per line of data/words.json; languages/es/mix.wav is as long as the video to a frame; audio/mix.wav is unchanged; dub.py verify ran and reported no FAIL; the reply names the file, what was spent and that nobody has listened.",
     ],
   },
   'st-beats-json': {

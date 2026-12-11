@@ -95,8 +95,9 @@ const opt = (k: string, d?: string) => opts.get(k) ?? d;
 
 function fail(msg: string): never { console.error(`youtube: ${msg}`); process.exit(2); }
 function usage(): never {
-  const head = readFileSync(import.meta.path, 'utf8').split('\n').slice(1).filter((l) => l.startsWith('//')).map((l) => l.slice(3));
-  console.log(head.join('\n'));
+  const lines = readFileSync(import.meta.path, 'utf8').split(/\r?\n/).slice(1);
+  const end = lines.findIndex((l) => !l.startsWith('//'));
+  console.log(lines.slice(0, end < 0 ? lines.length : end).map((l) => l.slice(3)).join('\n'));
   process.exit(0);
 }
 if (!mode || opts.has('help') || mode === 'help') usage();

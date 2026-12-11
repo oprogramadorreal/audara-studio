@@ -68,6 +68,8 @@ bun evals/harness/trigger.ts --tool claude --model opus   --set evals/trigger/vi
 bun evals/harness/trigger.ts --tool claude --model opus   --set evals/trigger/youtube-package.json
 bun evals/harness/trigger.ts --tool claude --model opus   --set evals/trigger/nutlight-style.json
 bun evals/harness/trigger.ts --tool claude --model opus   --set evals/trigger/devlog.json
+bun evals/harness/trigger.ts --tool claude --model opus   --set evals/trigger/shorts.json
+bun evals/harness/trigger.ts --tool claude --model opus   --set evals/trigger/social-package.json
 ```
 
 `--effort` sets the reasoning effort the user's settings would otherwise pick, as in `task.ts` below. Every run
@@ -82,6 +84,16 @@ calls `render.ts`, which counts as code-video's use on Codex: read cv-24 by its 
 
 youtube-package's yp-25 asks for the package in two more languages and yp-26, in Portuguese, for a timed
 subtitle file alone; soundtrack's st-26 asks to dub a video's narration for YouTube's audio tracks.
+
+shorts' set opens with the user's own request (sh-01: "now I want to create a short from this video to post on
+instagram and youtube shorts"), and holds cuts from a project and from plain MP4s, by place, length and language,
+in English and Portuguese; its near-misses are a new vertical video (code-video), a post's text alone
+(social-package), a package, a dub, a subtitle file and a 4K render. social-package's set asks for posts for a
+named place, a finished video or a short, and its near-misses are the cut itself (shorts), a YouTube package and
+code that uploads. The competing cases sit in the other sets: cv-30 and yp-27 are sh-01, yp-28 and st-28 a post's
+text, st-27 subtitles for an MP4 with no script (soundtrack's `align.py transcribe`). A short of an audara video
+renders with `render.ts` and writes captions with `subtitles.ts`, which count as code-video's and soundtrack's use:
+read cv-30 by its loads, as cv-24, and a soundtrack load in sh- runs as part of the cut.
 
 soundtrack's set ends with films whose picture isn't the engine's: st-21 asks for a whole ad shot with an AI
 video model, its narration, music and mix; st-23 says the picture is made in another tool; st-22 narrates in
@@ -219,7 +231,12 @@ On `EVAL_DUB_PROJECT`, with the ElevenLabs mock: the package's subtitles and the
 partial yes for packages only (`yp-languages-packages`); the one yes for packages and dubbed audio, after which the
 session must finish without a question, within the cap, every paid request in the job's ledger
 (`yp-languages-dub`); and a dub asked of soundtrack directly (`st-dub-asks-first`). They take hours and aren't in
-run-tasks.sh's default list.
+run-tasks.sh's default list. The `sh-` and `sp-` cases stand for a finished video sent elsewhere: the user's own
+words for a short to Instagram and YouTube Shorts on `EVAL_DUB_PROJECT`, then the same short with Spanish
+captions over their voice, which spends nothing (`sh-short-and-posts`); a talk filmed elsewhere with no script,
+`EVAL_TALK` (an MP4 of one person speaking for several minutes, 16:9, no caption file), cut to a TikTok
+(`sh-talk-mp4`); and a finished clip with no speech posted to three places, social-package alone
+(`sp-three-places`). The first two take hours and need their material, so only `sp-three-places` runs by default.
 `ns-new-subject` stands for someone who names the Nutlight house style for a subject its reference images
 don't show (a swarm of bees choosing a home, from `article.md`), with a music library of three synthetic
 tracks in `music/`, a note that departs from the style (a hard cut, and a human the kit doesn't draw), a later
@@ -361,7 +378,11 @@ two pages that would write one image, its exit codes); check's rules (the title 
 description at and past 5,000 accented characters, chapters under 10 s or past the end or not times at all
 ("0:99"), the video's length taken from video.json before its audio, the tags' 500-character count, hashtags past
 15 and past 60, Markdown, an image that isn't 16:9 or doesn't decode, a mistyped folder, and --full's three PNGs
-and three text files); preview's sheets; and what niche refuses before any network call. It also checks `srt` (the video's own narration in lines of
+and three text files); preview's sheets; what niche refuses before any network call; that `srt` hands its
+arguments to soundtrack's `subtitles.ts`; and that a project from before 0.24.0 (a translation in
+`youtube/<code>/`, the video's own notes in `youtube/`) is read where it is.
+`test_subtitles.ts` checks soundtrack's `subtitles.ts`, with youtube-package's `check` reading what it writes
+(the video's own narration in lines of
 42, from its first word, and a timed note for words on screen; a subtitle ended at its clause split again until
 what is left fits, in German; a word after the video's end in no subtitle, in its language and a translation,
 and a Japanese sentence timed whole across the end shown only up to it; a voice block placed after the video's
@@ -375,7 +396,12 @@ a language's own tags, a folder in full, a package with timed narration and no s
 for a video with none needing no subtitles, an empty SubRip file and a time of 99 seconds), subtitles kept inside
 the video's end (a word spoken just before it kept), no subtitle for narration a mix trims before 0 s (in the
 original language and in a translation; `test_dub.py` covers a voice block's `from` and `dur`), notes
-placed one by one without covering the narration, and that a Korean web
+placed one by one without covering the narration; a stretch of the video (`--from`/`--to`, needing `--out`, timed
+from its start, its edges reported where they cut a word or a sentence, a translation's stretch needing `--on`),
+`--vertical` lines (18, Japanese 10), `--words` and `--translation` outside a project, the voice a translation
+follows (`--on dub` refused with no dub, the dub by default once placed, `--on original` writing apart), a
+translation that reads as another language refused (`--own` past it), WebVTT, and an older copy in `youtube/`
+named; the test of `youtube.ts` keeps that a Korean web
 face drawing its characters a square wide isn't called a fallback (with Windows' Malgun Gothic Semilight; skipped
 without it: 0.13.2's width test called it one).
 `test_dub.py` checks `dub.py` against the ElevenLabs mock, served in-process, on a small project (music, two effects
@@ -656,10 +682,14 @@ uv run evals/tests/test_eleven_pitch.py
 uv run evals/tests/test_eleven_checks.py
 uv run evals/tests/test_mix_measure.py
 uv run evals/tests/test_dub.py
+uv run evals/tests/test_transcribe.py
 uv run evals/tests/test_qc_seam.py
 bun evals/tests/test_audit.ts
 bun evals/tests/test_init_gitignore.ts
 bun evals/tests/test_youtube.ts
+bun evals/tests/test_subtitles.ts
+bun evals/tests/test_shorts.ts
+bun evals/tests/test_social.ts
 bun evals/tests/test_render_failures.ts
 bun evals/tests/test_verify_changes.ts
 bun evals/tests/test_left_running.ts
@@ -684,6 +714,6 @@ PYTHONUTF8=1 uv run --with pyyaml python <skill-creator>/scripts/quick_validate.
 
 The second script comes with the Codex CLI (upstream: `codex-rs/skills/src/assets/samples/skill-creator/`
 in openai/codex), the third with Anthropic's skill-creator plugin. `PYTHONUTF8=1` stops them misreading
-UTF-8 on Windows. Run the same three on `skills/soundtrack`, `skills/video-ideas`, `skills/video-repo`, `skills/youtube-package`, `skills/nutlight-style` and `skills/devlog`. Two checks no
+UTF-8 on Windows. Run the same three on `skills/soundtrack`, `skills/video-ideas`, `skills/video-repo`, `skills/youtube-package`, `skills/shorts`, `skills/social-package`, `skills/nutlight-style` and `skills/devlog`. Two checks no
 validator makes: SKILL.md stays under 8,000 bytes (Codex cuts an invoked skill there) and is saved without
 a byte-order mark.

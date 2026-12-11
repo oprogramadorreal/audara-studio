@@ -132,7 +132,8 @@ where they show · Policy and disclosure · Sources
 - **Size:** 1280x720 by default (a common ask, and the floor for a full-quality test); YouTube now
   recommends 3840x2160 (`shoot --scale 3` renders it from the same page); 16:9; at least 640 wide; JPG or PNG.
   Up to 2 MB uploads from the YouTube app; Studio on a computer takes up to 50 MB. A Short's is 9:16 (one
-  package made them 1080x1920): `check --full --size 1080x1920` holds it to that shape, and `preview` still
+  package made them 1080x1920; a Short cut from a video, its post and cover are the shorts and social-package
+  skills'): `check --full --size 1080x1920` holds it to that shape, and `preview` still
   crops it into 16:9 tiles, so look at it full size instead.
 - **Where** (measured on youtube.com on 2026-10-12, logged out): the home grid, three across (344 px wide at a
   1366 px window, up to 528 on a big screen); search (500); the up-next column (about 215 to 325, beside the

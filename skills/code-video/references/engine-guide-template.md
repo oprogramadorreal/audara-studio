@@ -633,7 +633,9 @@ every render.ts command given `--size` makes, `preview` and `link` included, as 
 `?size=`. So a format is listed from its first link on, in a page already open too, which reads the
 list again every few seconds (a copy of the project without `out/` lists it again once one of them
 runs). Switching format keeps the moment, the timeline being the same; another video opens in its own
-format.
+format. A short (a passage of a finished video, for the feeds) is the shorts skill's: it renders that
+passage at the new size (`video --size 1080x1920 --from <s> --to <s> --out out/<video>/shorts/<name>/picture.mp4`)
+and burns its captions in, and the video stays as it was.
 
 - Lay out from the frame, not from numbers typed for one shape: positions, sizes and margins from `W` and
   `H` and the format's safe area (`docs/STYLE.md`; for a format the project hasn't used yet, the Layout

@@ -2670,3 +2670,51 @@ second window. ElevenLabs lowered batch speech-to-text to $0.20 an hour (2026-11
 says $0.22. No SKILL.md changed. **Not run:** the taste gate (no text leans a new way: the levels and the lists
 are measured, and the one Nutlight line is a check), the task evals, verify on another GPU or on macOS or Linux,
 and a paid `--recheck`.
+
+## Free of any one platform: shorts, posts, and languages for every place (0.24.0, 2026-12-11)
+
+The user asked for audara to leave a director free of any one platform: make the video, then say where it goes,
+in words like "now I want to create a short from this video to post on instagram and youtube shorts", and get what
+each place needs, the original left as it was. The languages (the 16-language preset, translations, subtitles,
+dubbed tracks) lived in youtube-package, though only a title and thumbnails are YouTube's. `docs/design.md`
+("Delivering it anywhere") holds the design.
+
+**Languages moved to soundtrack.** `youtube.ts srt` became soundtrack's `subtitles.ts` (`youtube.ts srt` hands
+its arguments on, so an older note still works), and the offer, the preset and the translation rules became
+soundtrack's `references/languages.md`; youtube-package keeps a page of what is YouTube's (a language's title,
+description, thumbnails, Studio's steps). A language's translation, subtitles and dubbed track now live in
+`videos/<video>/languages/<code>/`, its YouTube text and thumbnails still in `youtube/<code>/`. A project from
+before reads and writes where its translation is (`youtube/<code>/` holding a narration.txt and
+`languages/<code>/` none), in `subtitles.ts`, `dub.py` and youtube.ts's `check` alike, so a job and its ledger
+resume where they were and nothing paid is bought again; when both hold a narration.txt, `languages/` wins and
+the older copy is named, with whether its text differs. `subtitles.ts` also cuts a stretch of the video for a
+short (`--from`/`--to`, timed from its start, saying when an edge cuts a word or a sentence), writes lines for a
+vertical frame (`--vertical`), follows the voice it is told (`--on original|dub`), writes WebVTT, and refuses a
+"translation" that reads as another language, since a missing translation once would have shipped as subtitles.
+
+**Two skills.** `shorts` cuts a short: the passage (offered with its first and last lines when not named, its
+edges snapped to sentences and frames), recomposed at 1080x1920 for an audara video through `render.ts
+--size --from --to`, or reframed shot by shot from a contact sheet for any MP4, with captions burned in, a file
+per language (`en`, `es`, `es-dub`, `clean`), its record in `videos/<video>/shorts/<name>/short.json`.
+`social-package` writes each place's post (YouTube Shorts, Instagram, TikTok, X, Facebook, LinkedIn, Threads,
+Bluesky) with `social.ts check` counting text as each place counts it (X's weights, Bluesky's graphemes) and
+checking the file against each place's limits, and `social.ts cover` for a cover frame. A talk with no script gets
+its words from `align.py transcribe` (faster-whisper, local, free), which also lists stretches with sound and no
+word: in a test clip Whisper dropped the closing sentence in all five settings tried, at high confidence on the
+rest. `render.ts`'s resume fingerprint leaves a video's delivery folders out (`youtube/`, `shorts/`, `posts/`,
+`languages/`, `dub/`), so a post written while a render waits costs it no pieces, except a soundtrack its
+video.json plays from one of them.
+
+**The evidence that decided it.** Research read on 2026-12-11 (sources in `social-package/references/platforms.md`
+and `shorts/references/captions.md`): Instagram, TikTok and Threads take no caption file; YouTube takes one for a
+Short but nothing documents it in the Shorts player, and it publishes its own automatic captions; X takes an SRT
+only in its web composer, and refuses over 1920x1200 or 1200x1900 and 40 fps there, hence the 720x1280 30 fps copy;
+over a minute with a copyright claim a Short is blocked; a 3-minute Reel is the most Instagram recommends to
+non-followers. So captions are burned in everywhere by default, with the SRT kept beside. The caption box (x 120 to
+780, above y 1248) is what the four apps' buttons and text leave clear on 1080x1920.
+
+**Left out:** a languages skill (its description would compete with soundtrack's and every delivery skill's); a
+skill per platform; shorts inside code-video; posting through the places' APIs; AI reframing models. **Not run:**
+the task evals (`sh-short-and-posts` and `sh-talk-mp4` need a narrated project and a filmed talk), the
+taste gate (no text about the look of a video changed: the captions' look is the short's own, measured against the
+apps' buttons), and anything on macOS or Linux.

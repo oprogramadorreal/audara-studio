@@ -17,7 +17,10 @@ on its original word; a sentence too long for its place, or one running past the
 track is not "ready"; narration the video doesn't play (before 0 s, outside its block, or after a shorter
 render's end) is neither dubbed nor subtitled; a track made before its inputs changed fails verify; the dub's music and effects (grouped ones,
 a plan-wide effects_gain_db, and one whose gain ends up below what a plan may set, included) are the video's mix's, and the video's own mix.wav is untouched; mix.py refuses a mix with another
-voice and nowhere else to go. Needs ffmpeg and uv; no network, no paid call. Two or three minutes."""
+voice and nowhere else to go. A language's files are in languages/<code>/; a project from before 0.24.0, its
+languages in youtube/<code>/, resumes and verifies where it is without buying anything again, a languages/<code>/
+holding only subtitles doesn't hide it, and one with its own translation wins, the older copy named. Needs ffmpeg,
+uv and bun (subtitles.ts); no network, no paid call. Two or three minutes."""
 import importlib.util
 import json
 import os
@@ -93,6 +96,13 @@ def take_audio(d: Path, secs: float, sr: int = 48000) -> None:
             x[a:b] = tone[a:b]
     sf.write(str(d / "audio" / "narration.wav"), x, sr)
 
+
+def subtitles(root: Path, video: str, code: str) -> subprocess.CompletedProcess:
+    """soundtrack's subtitles.ts for the whole video in one language, run in its project."""
+    return subprocess.run(["bun", str(SK / "subtitles.ts"), "--video", video, "--lang", code], cwd=root,
+                          capture_output=True, text=True, encoding="utf-8", errors="replace")
+
+
 SCRIPT = ["Our journey begins here, a hundred kilometers above the surface. This is the edge of space.",
           "The colors come from real satellite photos. The clouds are real too.",
           "Put it all together, and this is our planet."]
@@ -166,19 +176,19 @@ class DubTest(unittest.TestCase):
         cls.uv(SK / "mix.py", "build", "--video", "demo")
         cls.orig_mix = dub.sha256(v / "audio" / "mix.wav")
         for code, paras in (("es", ES), ("de", DE), ("fr", FR), ("it", IT), ("pt", PT)):
-            (v / "youtube" / code).mkdir(parents=True)
-            (v / "youtube" / code / "narration.txt").write_text("\n\n".join(paras) + "\n", encoding="utf-8")
+            (v / "languages" / code).mkdir(parents=True)
+            (v / "languages" / code / "narration.txt").write_text("\n\n".join(paras) + "\n", encoding="utf-8")
 
     @classmethod
-    def uv(cls, script: Path, *args, ok=(0,)) -> subprocess.CompletedProcess:
-        r = subprocess.run(["uv", "run", "--quiet", str(script), *args], cwd=cls.root, env=cls.env, capture_output=True,
-                           text=True, encoding="utf-8", errors="replace")
+    def uv(cls, script: Path, *args, ok=(0,), cwd: Path | None = None) -> subprocess.CompletedProcess:
+        r = subprocess.run(["uv", "run", "--quiet", str(script), *args], cwd=cwd or cls.root, env=cls.env,
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
         if ok is not None and r.returncode not in ok:
             raise AssertionError(f"{script.name} {' '.join(args)} exited {r.returncode}:\n{r.stdout}\n{r.stderr}")
         return r
 
-    def dub(self, *args, ok=(0,)) -> tuple[int, dict, str]:
-        r = self.uv(SK / "dub.py", *args, "--json", ok=None)
+    def dub(self, *args, ok=(0,), cwd: Path | None = None) -> tuple[int, dict, str]:
+        r = self.uv(SK / "dub.py", *args, "--json", ok=None, cwd=cwd)
         try:
             j = json.loads(r.stdout.strip().splitlines()[-1])
         except (ValueError, IndexError):
@@ -338,10 +348,12 @@ class DubTest(unittest.TestCase):
         self.assertAlmostEqual(sf.info(str(self.v / "dub" / "es" / "audio" / "voice.wav")).duration, 30.0, places=2)
         placed = json.loads((self.v / "dub" / "es" / "data" / "words-placed.json").read_text(encoding="utf-8"))
         self.assertEqual([l["sourceText"] for l in placed["lines"]], [l["text"] for l in orig])
-        self.dub("mix", "--video", "demo", "--lang", "es")
-        self.assertTrue((self.v / "youtube" / "es" / "mix.wav").is_file())
+        code, m, _ = self.dub("mix", "--video", "demo", "--lang", "es")
+        self.assertEqual(m["mix"], "videos/demo/languages/es/mix.wav")
+        self.assertTrue((self.v / "languages" / "es" / "mix.wav").is_file())
+        self.assertFalse((self.v / "youtube").exists(), "a new project's dub wrote into youtube/")
         self.assertEqual(dub.sha256(self.v / "audio" / "mix.wav"), self.orig_mix, "the video's own mix changed")
-        drec = json.loads((self.v / "youtube" / "es" / "mix.wav.request.json").read_text(encoding="utf-8"))
+        drec = json.loads((self.v / "languages" / "es" / "mix.wav.request.json").read_text(encoding="utf-8"))
         orec = json.loads((self.v / "audio" / "mix.wav.request.json").read_text(encoding="utf-8"))
         self.assertEqual([(e["file"], e["gain_db"]) for e in drec["resolved"]["effects"]],
                          [(e["file"], e["gain_db"]) for e in orec["resolved"]["effects"]])
@@ -375,6 +387,82 @@ class DubTest(unittest.TestCase):
         (self.v / "dub" / "es" / "say.tsv").unlink()
         code, v, _ = self.dub("verify", "--video", "demo", "--langs", "es")
         self.assertEqual(v["rows"][0]["status"], "ready")
+
+    def test_05b_a_project_from_before_languages_resumes_where_it_is(self):
+        """A project from before 0.24.0 keeps its languages in youtube/<code>/: the project above copied, the Spanish
+        dub's translation and track moved there, its job, ledger and paid takes as they are. It resumes and verifies
+        where it is, buying nothing again; a languages/es/ holding only subtitles doesn't hide it; one holding its own
+        translation wins, the older copy is named, and the track is made there, still buying nothing."""
+        old = self.tmp / "legacy"
+        shutil.copytree(self.root, old)
+        v = old / "videos" / "demo"
+        (v / "youtube").mkdir()
+        for d in sorted((v / "languages").iterdir()):
+            shutil.move(str(d), str(v / "youtube" / d.name))
+        (v / "languages").rmdir()
+        self.assertTrue((v / "youtube" / "es" / "mix.wav").is_file())
+        self.assertTrue(any(e["lang"] == "es" and e["status"] == "done" for e in self.job()["ledger"]))
+        before = self.paid()
+        code, s, _ = self.dub("status", "--video", "demo", cwd=old)
+        self.assertEqual({r["lang"]: r["next"] for r in s["rows"]}["es"], "verify", s["rows"])
+        self.dub("speak", "--video", "demo", "--lang", "es", cwd=old)  # (every block is there)
+        self.dub("place", "--video", "demo", "--lang", "es", cwd=old)
+        code, m, _ = self.dub("mix", "--video", "demo", "--lang", "es", cwd=old)
+        self.assertEqual(m["mix"], "videos/demo/youtube/es/mix.wav")
+        self.dub("hear", "--video", "demo", "--lang", "es", cwd=old)
+        code, ver, err = self.dub("verify", "--video", "demo", "--langs", "es", cwd=old)
+        self.assertEqual((ver["rows"][0]["status"], ver["rows"][0]["file"]), ("ready", "videos/demo/youtube/es/mix.wav"),
+                         ver["rows"][0])
+        self.assertNotIn("older copy", err)
+        r = subtitles(old, "demo", "es")
+        self.assertIn("timed on its dubbed voice", r.stdout, r.stdout + r.stderr)
+        self.assertTrue((v / "youtube" / "es" / "subtitles.es.srt").is_file())
+        self.assertFalse((v / "languages").exists(), "a project from before languages/ was written there")
+        self.assertEqual(self.paid(), before, "the older layout bought something again")
+        # a languages/es/ holding only subtitles (a short's, say) doesn't hide the translation and track in youtube/es/;
+        # verify finds the track there with no job naming it
+        (v / "languages" / "es").mkdir(parents=True)
+        (v / "languages" / "es" / "subtitles.es.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\nHola.\n",
+                                                                 encoding="utf-8")
+        cwd = os.getcwd()
+        os.chdir(old)
+        self.addCleanup(os.chdir, cwd)
+        lang = dub.Lang(dub.Video("demo"), "es")
+        self.assertEqual((lang.pkg, lang.legacy), (v / "youtube" / "es", True))
+        self.assertEqual(dub.dubbed(dub.Video("demo")), {"es"})
+        job = v / "dub" / "job.json"
+        job.rename(job.with_name("job.away.json"))
+        try:
+            code, ver, err = self.dub("verify", "--video", "demo", cwd=old)
+        finally:
+            job.with_name("job.away.json").rename(job)
+        self.assertEqual({r["lang"]: (r["status"], r.get("file")) for r in ver["rows"]},
+                         {"es": ("ready", "videos/demo/youtube/es/mix.wav")}, ver["rows"])
+        # a translation of its own in languages/es/ (the same text): it is read and written now, the older copy named
+        # once a run, and the track made there from the paid takes, buying nothing
+        shutil.copy(v / "youtube" / "es" / "narration.txt", v / "languages" / "es" / "narration.txt")
+        code, s, err = self.dub("status", "--video", "demo", cwd=old)
+        self.assertEqual(err.count("is an older copy of"), 1, err)
+        self.assertIn("videos/demo/youtube/es/narration.txt is an older copy of videos/demo/languages/es/narration.txt, "
+                      "the same text", err)
+        self.assertIn("dub.py mix writes languages/es/mix.wav", err)
+        self.assertIn("no track yet", {r["lang"]: r["next"] for r in s["rows"]}["es"], s["rows"])
+        code, m, _ = self.dub("mix", "--video", "demo", "--lang", "es", cwd=old)
+        self.assertEqual(m["mix"], "videos/demo/languages/es/mix.wav")
+        code, ver, _ = self.dub("verify", "--video", "demo", "--langs", "es", cwd=old)
+        self.assertEqual((ver["rows"][0]["status"], ver["rows"][0]["file"]), ("ready", "videos/demo/languages/es/mix.wav"),
+                         ver["rows"][0])
+        self.assertEqual(self.paid(), before, "a translation moved to languages/ bought something again")
+        # the two texts apart: said so, and the changed paragraph is speak's (paid, inside the job), not done here
+        (v / "languages" / "es" / "narration.txt").write_text("\n\n".join(ES[:2] + ["Júntalo todo: este es nuestro "
+                                                                                     "planeta."]) + "\n", encoding="utf-8")
+        code, s, err = self.dub("status", "--video", "demo", cwd=old)
+        self.assertIn("videos/demo/youtube/es/narration.txt is an older copy of videos/demo/languages/es/narration.txt, "
+                      "and its text differs", err)
+        self.assertIn("speak", {r["lang"]: r["next"] for r in s["rows"]}["es"], s["rows"])
+        code, j, _ = self.dub("speak", "--video", "demo", "--lang", "es", cwd=old, ok=(2,))
+        self.assertIn("hold different translations; nothing is spoken (paid)", j.get("message", ""), j)
+        self.assertEqual(self.paid(), before)
 
     def test_06_billed_without_an_answer_stops_only_its_language(self):
         self.assertTrue(self.pilot("de", 1, DE[0])["pass"])
@@ -526,15 +614,15 @@ class DubTest(unittest.TestCase):
 
     def test_12_speech_past_the_videos_end_stays_open(self):
         tight = self.root / "videos" / "tight"
-        shutil.copytree(self.v, tight, ignore=shutil.ignore_patterns("dub", "youtube"))
+        shutil.copytree(self.v, tight, ignore=shutil.ignore_patterns("dub", "youtube", "languages"))
         words = json.loads((tight / "data" / "words.json").read_text(encoding="utf-8"))
         end = words["lines"][-1]["end"]
         plan = json.loads((tight / "mix.json").read_text(encoding="utf-8"))
         plan["duration"] = round(end + 0.6, 2)
         (tight / "mix.json").write_text(json.dumps(plan), encoding="utf-8")
         self.uv(SK / "mix.py", "build", "--video", "tight")
-        (tight / "youtube" / "es").mkdir(parents=True)
-        (tight / "youtube" / "es" / "narration.txt").write_text("\n\n".join(TIGHT) + "\n", encoding="utf-8")
+        (tight / "languages" / "es").mkdir(parents=True)
+        (tight / "languages" / "es" / "narration.txt").write_text("\n\n".join(TIGHT) + "\n", encoding="utf-8")
         self.dub("plan", "--video", "tight", "--langs", "es", "--from", "en", "--approve", "yes", "--cap", "3000")
         self.dub("speak", "--video", "tight", "--lang", "es", "--test", "1")
         self.mock.STATE["tts_texts"][:] = [TIGHT[0]]
@@ -591,7 +679,7 @@ class DubTest(unittest.TestCase):
         self.dub("hear", "--video", "demo", "--lang", "es")
         code, v, _ = self.dub("verify", "--video", "demo", "--langs", "es")
         self.assertEqual((v["rows"][0]["status"], v["duration"]), ("ready", 31.0), v["rows"][0])
-        self.assertAlmostEqual(sf.info(str(self.v / "youtube" / "es" / "mix.wav")).duration, 31.0, places=3)
+        self.assertAlmostEqual(sf.info(str(self.v / "languages" / "es" / "mix.wav")).duration, 31.0, places=3)
         # a render shorter than the mix: the track is cut with it, the music's end compared where both play
         subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-f", "lavfi", "-i", "color=s=16x16:r=30:d=29",
                         "-c:v", "libx264", "-pix_fmt", "yuv420p", str(render)], check=True)
@@ -606,7 +694,7 @@ class DubTest(unittest.TestCase):
         root = self.tmp / "trim"
         v = root / "videos" / "v"
         d = v / "dub" / "es"
-        for p in (v / "audio", v / "data", v / "youtube" / "es", d / "audio", d / "data"):
+        for p in (v / "audio", v / "data", v / "languages" / "es", d / "audio", d / "data"):
             p.mkdir(parents=True, exist_ok=True)
         sr = 48000
         tone = lambda s: (0.1 * np.sin(2 * np.pi * 220 * np.arange(int(s * sr)) / sr)).astype(np.float32)
@@ -621,7 +709,7 @@ class DubTest(unittest.TestCase):
             {"w": "Inicio", "start": 0.5, "end": 0.7}, {"w": "cortado.", "start": 0.8, "end": 1.0},
             {"w": "Final", "start": 3, "end": 3.2}, {"w": "conservado.", "start": 3.3, "end": 3.5}]}]})
         take_audio(d, 5)
-        (v / "youtube" / "es" / "narration.txt").write_text("Inicio cortado. Final conservado.\n", encoding="utf-8")
+        (v / "languages" / "es" / "narration.txt").write_text("Inicio cortado. Final conservado.\n", encoding="utf-8")
         put(v / "audio" / "mix.wav.request.json", {
             "outputs": {"mix.wav": dub.sha256(v / "audio" / "mix.wav")}, "plan_file": "videos/v/mix.json",
             "plan": {"voice": {"file": "audio/narration.wav", "from": 5}},
@@ -635,9 +723,8 @@ class DubTest(unittest.TestCase):
         self.assertEqual(rec["issues"], [])
         self.assertEqual(rec["inputs"]["tool"], dub.sha256(Path(dub.__file__)))  # (a new dub.py places again)
         # its subtitles are timed on the dubbed voice, the trimmed sentence left out (codex's third review)
-        r = subprocess.run(["bun", str(REPO / "skills/youtube-package/scripts/youtube.ts"), "srt", "--video", "v",
-                            "--lang", "es"], cwd=root, capture_output=True, text=True, encoding="utf-8")
-        srt = (v / "youtube" / "es" / "subtitles.es.srt").read_text(encoding="utf-8")
+        r = subtitles(root, "v", "es")
+        srt = (v / "languages" / "es" / "subtitles.es.srt").read_text(encoding="utf-8")
         placed = json.loads((d / "data" / "words-placed.json").read_text(encoding="utf-8"))["lines"][0]["words"]
         self.assertIn("timed on its dubbed voice", r.stdout, r.stdout + r.stderr)
         self.assertNotIn("Inicio", srt)
@@ -645,7 +732,7 @@ class DubTest(unittest.TestCase):
         h, m, rest = last.split(":")
         self.assertGreaterEqual(int(h) * 3600 + int(m) * 60 + float(rest.replace(",", ".")), placed[-1]["end"] - 1e-3, srt)
         # a translation whose sentences don't match: the trimmed part can't be told apart, an open issue
-        (v / "youtube" / "es" / "narration.txt").write_text("Inicio cortado y final conservado.\n", encoding="utf-8")
+        (v / "languages" / "es" / "narration.txt").write_text("Inicio cortado y final conservado.\n", encoding="utf-8")
         put(d / "data" / "words.json", {"lines": [{"text": "Inicio cortado y final conservado.", "words": [
             {"w": w, "start": 0.5 + k * 0.5, "end": 0.9 + k * 0.5} for k, w in
             enumerate("Inicio cortado y final conservado.".split())]}]})
@@ -659,7 +746,7 @@ class DubTest(unittest.TestCase):
         root = self.tmp / "block"
         v = root / "videos" / "v"
         d = v / "dub" / "es"
-        for p in (v / "audio", v / "data", v / "youtube" / "es", d / "audio", d / "data"):
+        for p in (v / "audio", v / "data", v / "languages" / "es", d / "audio", d / "data"):
             p.mkdir(parents=True, exist_ok=True)
         sr = 48000
         tone = lambda s: (0.1 * np.sin(2 * np.pi * 220 * np.arange(int(s * sr)) / sr)).astype(np.float32)
@@ -682,19 +769,17 @@ class DubTest(unittest.TestCase):
             "resolved": {"duration": 10, "voice": [{"file": "videos/v/audio/narration.wav", "at": 2, "end": 4}],
                          "timing_data": {"words.json": {"layer": "voice", "shift_s": -3}}}})
         es = "Antes del bloque. Dentro del bloque. Después del bloque."
-        (v / "youtube" / "es" / "narration.txt").write_text(es + "\n", encoding="utf-8")
+        (v / "languages" / "es" / "narration.txt").write_text(es + "\n", encoding="utf-8")
         put(d / "data" / "words.json", {"lines": [{"text": es, "words": [
             {"w": w, "start": 0.5 + k * 0.5, "end": 0.9 + k * 0.5} for k, w in enumerate(es.split())]}]})
         take_audio(d, 6)
-        srt = lambda code, f: (subprocess.run(["bun", str(REPO / "skills/youtube-package/scripts/youtube.ts"), "srt",
-                                               "--video", "v", "--lang", code], cwd=root, capture_output=True, text=True,
-                                              encoding="utf-8"), f.read_text(encoding="utf-8") if f.is_file() else "")
+        srt = lambda code, f: (subtitles(root, "v", code), f.read_text(encoding="utf-8") if f.is_file() else "")
         # the video's own subtitles, and a translation's before any dub: only the sentence the block plays
-        r, own = srt("en", v / "youtube" / "subtitles.en.srt")
+        r, own = srt("en", v / "languages" / "en" / "subtitles.en.srt")
         self.assertIn("Inside", own, r.stdout + r.stderr)
         self.assertNotIn("Before", own)
         self.assertNotIn("After", own)
-        r, tr = srt("es", v / "youtube" / "es" / "subtitles.es.srt")
+        r, tr = srt("es", v / "languages" / "es" / "subtitles.es.srt")
         self.assertIn("Dentro", tr, r.stdout + r.stderr)
         self.assertNotIn("Antes", tr)
         self.assertNotIn("Después", tr)
@@ -704,7 +789,7 @@ class DubTest(unittest.TestCase):
         self.assertEqual([p["text"] for p in rec["pieces"]], ["Dentro del bloque."])
         self.assertEqual(rec["pieces"][0]["target"], 2.5)
         self.assertEqual(rec["issues"], [])
-        r, tr = srt("es", v / "youtube" / "es" / "subtitles.es.srt")
+        r, tr = srt("es", v / "languages" / "es" / "subtitles.es.srt")
         self.assertIn("timed on its dubbed voice", r.stdout, r.stdout + r.stderr)
         self.assertNotIn("Antes", tr)
         self.assertNotIn("Después", tr)
@@ -716,7 +801,7 @@ class DubTest(unittest.TestCase):
         root = self.tmp / "short"
         v = root / "videos" / "v"
         d = v / "dub" / "es"
-        for p in (v / "audio", v / "data", v / "youtube" / "es", d / "audio", d / "data", root / "out" / "v"):
+        for p in (v / "audio", v / "data", v / "languages" / "es", d / "audio", d / "data", root / "out" / "v"):
             p.mkdir(parents=True, exist_ok=True)
         sr = 48000
         tone = lambda s: (0.1 * np.sin(2 * np.pi * 220 * np.arange(int(s * sr)) / sr)).astype(np.float32)
@@ -730,7 +815,7 @@ class DubTest(unittest.TestCase):
             {"w": "Kept", "start": 1, "end": 1.2}, {"w": "opening.", "start": 1.3, "end": 1.5},
             {"w": "Late", "start": 6, "end": 6.2}, {"w": "ending.", "start": 6.3, "end": 6.5}]}]})
         es = "Inicio conservado. Final tardío."
-        (v / "youtube" / "es" / "narration.txt").write_text(es + "\n", encoding="utf-8")
+        (v / "languages" / "es" / "narration.txt").write_text(es + "\n", encoding="utf-8")
         put(d / "data" / "words.json", {"lines": [{"text": es, "words": [
             {"w": w, "start": 0.5 + k * 0.5, "end": 0.9 + k * 0.5} for k, w in enumerate(es.split())]}]})
         take_audio(d, 5)
@@ -752,7 +837,7 @@ class DubTest(unittest.TestCase):
         # a voice block placed after the render's end (at 5.1 s in a 5 s video): nothing is heard, so nothing is
         # placed, not even a word that crosses the block's start (codex's ninth review)
         put(v / "data" / "words.json", {"lines": [{"text": "Hello.", "words": [{"w": "Hello.", "start": 0, "end": 1}]}]})
-        (v / "youtube" / "es" / "narration.txt").write_text("Hola.\n", encoding="utf-8")
+        (v / "languages" / "es" / "narration.txt").write_text("Hola.\n", encoding="utf-8")
         put(d / "data" / "words.json", {"lines": [{"text": "Hola.", "words": [{"w": "Hola.", "start": 0.5, "end": 0.9}]}]})
         take_audio(d, 5)
         put(v / "audio" / "mix.wav.request.json", {
@@ -766,7 +851,7 @@ class DubTest(unittest.TestCase):
         # it heard, so "Hola mundo." isn't dubbed (codex's twelfth review)
         put(v / "data" / "words.json", {"lines": [{"text": "Hello world.", "words": [
             {"w": "Hello", "start": 0, "end": 0.2}, {"w": "world.", "start": 0.8, "end": 1}]}]})
-        (v / "youtube" / "es" / "narration.txt").write_text("Hola mundo.\n", encoding="utf-8")
+        (v / "languages" / "es" / "narration.txt").write_text("Hola mundo.\n", encoding="utf-8")
         put(d / "data" / "words.json", {"lines": [{"text": "Hola mundo.", "words": [
             {"w": "Hola", "start": 0.5, "end": 0.8}, {"w": "mundo.", "start": 0.9, "end": 1.3}]}]})
         take_audio(d, 5)
@@ -811,7 +896,7 @@ class DubTest(unittest.TestCase):
         root = self.tmp / "drift"
         v = root / "videos" / "v"
         d = v / "dub" / "en"
-        for p in (v / "audio", v / "data", v / "youtube" / "en", d / "audio", d / "data"):
+        for p in (v / "audio", v / "data", v / "languages" / "en", d / "audio", d / "data"):
             p.mkdir(parents=True, exist_ok=True)
         put = lambda p, o: p.write_text(json.dumps(o, ensure_ascii=False), encoding="utf-8")
         sf.write(str(v / "audio" / "narration.wav"), tone(10), sr)
@@ -827,7 +912,7 @@ class DubTest(unittest.TestCase):
             "resolved": {"duration": 10, "voice": [{"file": "videos/v/audio/narration.wav", "at": 0, "end": 10}],
                          "timing_data": {"words.json": {"layer": "voice", "shift_s": 0}}}})
         en = "Software engineering. Computer science."
-        (v / "youtube" / "en" / "narration.txt").write_text(en + "\n", encoding="utf-8")
+        (v / "languages" / "en" / "narration.txt").write_text(en + "\n", encoding="utf-8")
         cwd = os.getcwd()
         os.chdir(root)
         self.addCleanup(os.chdir, cwd)
@@ -905,7 +990,7 @@ class DubTest(unittest.TestCase):
                                                          {"w": "de", "start": 1.55, "end": 1.65},
                                                          {"w": "software.", "start": 1.7, "end": 2.2}]},
             {"text": "Que piada.", "words": [{"w": "Que", "start": 3.0, "end": 3.3}, {"w": "piada.", "start": 3.35, "end": 3.8}]}]})
-        (v / "youtube" / "en" / "narration.txt").write_text("Software engineering.\n\nWhat a joke.\n", encoding="utf-8")
+        (v / "languages" / "en" / "narration.txt").write_text("Software engineering.\n\nWhat a joke.\n", encoding="utf-8")
         sf.write(str(d / "audio" / "narration.wav"), sound([(0.8, 2.0), (2.4, 2.9), (2.9, 3.8)], 4.5), sr)
         put(d / "data" / "words.json", {"lines": [
             {"text": "Software engineering.", "words": [{"w": "Software", "start": 0.8, "end": 1.4},
@@ -1010,7 +1095,7 @@ class DubTest(unittest.TestCase):
             {"text": "Engenharia. Software.", "words": [{"w": "Engenharia.", "start": 1.0, "end": 1.3},
                                                         {"w": "Software.", "start": 1.5, "end": 1.9}]},
             {"text": "Que piada.", "words": [{"w": "Que", "start": 3.0, "end": 3.2}, {"w": "piada.", "start": 3.25, "end": 3.5}]}]})
-        (v / "youtube" / "en" / "narration.txt").write_text("Software. Engineering.\n\nWhat a joke.\n", encoding="utf-8")
+        (v / "languages" / "en" / "narration.txt").write_text("Software. Engineering.\n\nWhat a joke.\n", encoding="utf-8")
         sf.write(str(d / "audio" / "narration.wav"), sound([(0.5, 1.0), (1.4, 2.0), (2.45, 3.3)], 4.5), sr)
         put(d / "data" / "words.json", {"spokenPerWord": True, "lines": [
             {"text": "Software. Engineering.", "span": [0.45, 2.05], "words": [{"w": "Software.", "start": 0.5, "end": 0.8},

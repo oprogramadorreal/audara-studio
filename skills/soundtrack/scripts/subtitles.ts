@@ -19,8 +19,8 @@
 //
 // Lines of the language's length (Netflix's guides: 42 characters, Japanese 13, Korean and Chinese 16; --line
 // sets another), two a subtitle, at a sentence's end or a clause's, on screen 5/6 s to 7 s. --vertical: lines for
-// captions burned into a 9:16 frame (shorts.ts captions: about 64 px type in a box about 700 px wide), 20
-// characters, Japanese and Chinese 10, Korean 11.
+// captions burned into a 9:16 frame (shorts.ts captions: about 64 px type in a box 660 px wide), 18 characters,
+// Japanese, Chinese and Korean 10.
 //
 // A language's folder is videos/<video>/languages/<code>/ (a project from before 0.24.0 has its translations in
 // videos/<video>/youtube/<code>/: one there with a narration.txt and none in languages/ is read and written where
@@ -60,8 +60,9 @@ const opt = (k: string, d?: string) => opts.get(k) ?? d;
 
 function fail(msg: string): never { console.error(`subtitles: ${msg}`); process.exit(2); }
 if (opts.has('help')) {
-  const head = readFileSync(import.meta.path, 'utf8').split('\n').slice(1).filter((l) => l.startsWith('//')).map((l) => l.slice(3));
-  console.log(head.join('\n'));
+  const lines = readFileSync(import.meta.path, 'utf8').split(/\r?\n/).slice(1);
+  const end = lines.findIndex((l) => !l.startsWith('//'));
+  console.log(lines.slice(0, end < 0 ? lines.length : end).map((l) => l.slice(3)).join('\n'));
   process.exit(0);
 }
 
@@ -93,7 +94,7 @@ function videoLength(video: string): { seconds?: number; from: string } {
   if (opt('duration')) return videoLengthGiven();
   const probe = (file: string) => {
     try {
-      const r = Bun.spawnSync(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file]);
+      const r = Bun.spawnSync([process.env.FFPROBE || 'ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file]);
       const s = parseFloat(r.stdout.toString());
       return r.exitCode === 0 && s > 0 ? s : undefined;
     } catch { return undefined; } // no ffprobe

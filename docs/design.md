@@ -383,7 +383,7 @@ description with chapters, and tags (history.md, 0.7.0). `youtube-package` holds
 
 `youtube.ts` has no dependencies (Bun serves, headless Chrome renders over the DevTools protocol), so it runs
 the same in both tools, with modes to shoot a page at an exact size, make the feed sheets, check YouTube's
-limits, make subtitles, and gather the niche through YouTube's own endpoints, since its terms forbid
+limits (subtitles are soundtrack's `subtitles.ts` since 0.24.0), and gather the niche through YouTube's own endpoints, since its terms forbid
 scraping. Words are set in Chrome, which kerns them (Pillow on Windows doesn't). It is a camera, not a
 compositor: the pages are the model's, so no layout ships. The package's decisions stay in its `NOTES.md`,
 not the treatment's Decisions, which are the video's; video-repo keeps the folder, since a rebuild isn't
@@ -401,13 +401,14 @@ rankings for generating and editing in October 2026).
 
 The user packaged a finished 8-minute narrated explainer by hand in nine languages over two days (history.md,
 2026-11-17), with scripts written for that video. What came back from that is three steps of the existing
-skills, not a new one; `youtube-package/references/languages.md` and `soundtrack/references/dub.md` have the
-details.
+skills, not a new one; `soundtrack/references/languages.md` and `dub.md` have the details, and
+`youtube-package/references/languages.md` the parts that are YouTube's (since 0.24.0, when the languages moved
+to soundtrack: "Delivering it anywhere").
 
 - **By default, the package's subtitles,** from the narration's timed words, in lines of each language's
   length and timing (Netflix's timed-text guides); word for word, so reading speed is reported, not enforced.
   A narrow request (a title) gets neither the subtitles nor the offer below.
-- **One offer, two choices, after a whole package:** the package in a 16-language preset (the 15 languages
+- **One offer, two choices, after a whole package** (or a short, or a post): the translations in a 16-language preset (the 15 languages
   with the most native-speaking YouTube users in one estimate, which counts speakers, not views; and
   Chinese, which that ranking leaves out and directors asked for every time), and dubbed tracks in the
   narration's own voice. The offer names each language in words and says what it adds and spends, that
@@ -453,6 +454,58 @@ paid); YouTube's automatic dubbing as the only path (from Portuguese only into E
 voice it picks); a local transcriber for the check (heavy on a CPU, unmeasured here); lifting every flagged
 line; reconciling an unknown outcome through the account's history API; and tags per language (YouTube has
 none).
+
+### Delivering it anywhere: shorts, posts and languages
+
+A finished video goes to more places than YouTube. The user asked for audara to leave them free of any one
+platform: make the video, then say where it goes ("now I want to create a short from this video to post on
+instagram and youtube shorts") and get what each place needs (history.md, 0.24.0). Research on eight places,
+read on 2026-12-11 (`social-package/references/platforms.md` and `shorts/references/captions.md` list the
+sources), shaped the split:
+
+- **What travels moved; what is YouTube's stayed.** A translation, its subtitles and its dubbed track serve
+  every destination, so they moved from youtube-package to soundtrack, which already made the dubs:
+  `subtitles.ts` and `references/languages.md`, with each language in `videos/<video>/languages/<code>/`. What
+  only YouTube has (thumbnails for its feed and Test & Compare, chapters, tags, Studio's Languages tab) stayed in
+  youtube-package, and its text and thumbnails per language in `youtube/<code>/`. A project from before keeps
+  its translation where it is (`youtube/<code>/` holding a narration.txt and `languages/<code>/` none), read and
+  written there, so a dub already paid for is never bought again because a folder moved.
+- **Two skills, split by what is asked.** `shorts` makes new files from a finished one: the passage, the 9:16
+  frame, the captions, one file per language. `social-package` makes no picture: each place's words within its
+  limits, the cover or frame, caption files where a place takes them, the answer to its AI label, and the
+  upload steps, for a video or a short. A request names a cut ("a short from this"), a place ("post it on X"),
+  or both; the descriptions divide there, and shorts hands its files on to social-package for the posts.
+- **Captions burned in, everywhere, by default.** Instagram, TikTok and Threads take no caption file; YouTube
+  takes one for a Short but documents nothing about showing it in the Shorts player, and publishes its own
+  automatic captions; X takes an SRT only in its web composer; most feed video plays muted. One file per
+  language with its captions drawn in works in all of them, and its SRT stays beside it for the places that
+  take one (YouTube's search, X, LinkedIn, Facebook, Bluesky as VTT), never as the same language's track on a
+  burned video, which would show the words twice. A clean copy only when asked, or where one upload carries
+  several languages (YouTube's audio tracks, Facebook's captions by locale).
+- **Recomposed, not cropped.** An audara video's short is the same video rendered at 1080x1920 on the passage
+  ("Another format"), so its type and framing are made for that screen; a scene that needs a layout fix for
+  portrait proves its landscape frames unchanged. A plain MP4 is reframed shot by shot from a contact sheet,
+  with the crop plan saved, and the hand-off says what each shot lost.
+- **Where the words sit.** Inside x 120 to 780 and above y 1248 on 1080x1920, the box the four apps' buttons
+  and captions leave clear (TikTok's buttons start at x 780 below y 840); lines of 18 characters, 10 in
+  Japanese, Chinese and Korean, two at most.
+- **The sound of the passage.** The original voice is the render's own audio on that range, and a dub's is its
+  language's track cut on the same range, so the picture and the words keep one clock; the loudness goes
+  toward -14 LUFS with true peak at most -1 dBTP, measured after the encode.
+- **One file fits all, with one exception.** H.264, 4:2:0, AAC, the index at the front, 30 or 60 fps, at
+  1080x1920, plays everywhere; X's web upload refuses more than 1920x1200 or 1200x1900 and 40 fps, so X gets a
+  720x1280 30 fps copy beside the approved file, named as its encode, never in its place.
+- **Speech without a script.** A talk filmed elsewhere has no timed words; `align.py transcribe` makes them
+  on the machine (faster-whisper, free), and they are read before captions are drawn from them.
+
+Considered and left out: a skill for languages (its description would compete with soundtrack's and with every
+delivery skill's, and its work is soundtrack's: timed words, voices, mixes); a skill per platform (eight
+descriptions saying the same thing with different numbers, where one table of limits keeps them comparable);
+shorts inside code-video (a short is a cut of a finished video, often not made with audara, and code-video's
+checklist pulls toward building); posting through each place's API (keys, app review, and a post the user
+doesn't see before it is live); a caption file instead of burned captions for YouTube Shorts (not documented in
+the Shorts player); and models that reframe by themselves (heavy to install, and an audara video can be
+recomposed exactly).
 
 ### A house style you can name: Nutlight
 
@@ -583,13 +636,15 @@ Other frameworks are only suggested, through their own official skills, for vide
 HyperFrames (free) first, Remotion (paid for companies) only as an optional last resort. Two small plugin
 manifests, one for Claude Code and one for Codex. No MCP server; agents only as optional extras.
 
-It has seven skills: **`code-video`** for the picture, **`soundtrack`** for the sound (a song or a script
+It has nine skills: **`code-video`** for the picture, **`soundtrack`** for the sound (a song or a script
 turned into audio plus the timing data the engine reads, for a video made elsewhere too, and with an
-ElevenLabs key, generated narration, music and effects: "Sound and ElevenLabs"), **`video-ideas`** for
+ElevenLabs key, generated narration, music and effects: "Sound and ElevenLabs"; and a video's subtitles,
+translations and dubbed tracks: "More languages"), **`video-ideas`** for
 deciding what to make ("Before the brief"), **`devlog`** for a build with a video about it in view ("A
 devlog: the build is the story"), **`video-repo`** for handing a finished project on ("Handing it on: a
-repository"), **`youtube-package`** for publishing a finished video ("Publishing it: the YouTube package")
-and **`nutlight-style`**, a house style the director can name ("A house style you can name: Nutlight").
+repository"), **`youtube-package`** for publishing a finished video ("Publishing it: the YouTube package"),
+**`shorts`** for a short cut from it and **`social-package`** for posting it anywhere else ("Delivering it
+anywhere"), and **`nutlight-style`**, a house style the director can name ("A house style you can name: Nutlight").
 
 ### Room for the model
 
@@ -763,7 +818,9 @@ timing data and scenes are shared, so a cut or a fix lands in both; scenes lay o
 get; and each format's files go to `out/<video>/<W>x<H>/`. A size with the video's own shape is refused:
 that is the same picture smaller or bigger (`--scale` makes it bigger; history.md, 0.2.0). A second video
 folder was the other way, but its timing data and audio would have had to be copied and would drift; a
-format that needs another edit is still another video.
+format that needs another edit is still another video. A short is both: the same video at the new size, cut
+to a passage of it, which the shorts skill renders with `--from`/`--to` into its own folder ("Delivering it
+anywhere").
 
 The preview lists a video's formats in a menu (history.md, 0.12.3): a vertical version made from one prompt
 was otherwise reachable only through the link the agent printed. The menu reads the folders in
@@ -1157,7 +1214,7 @@ subtitles from the word timings, with dubbed tracks (0.14.0).
 
 ## Writing the skills: Anthropic and OpenAI best practices
 
-All seven skills follow the skill-writing guidance of Anthropic and of OpenAI, and the open Agent Skills spec
+All nine skills follow the skill-writing guidance of Anthropic and of OpenAI, and the open Agent Skills spec
 (links under Sources). The two agree on almost everything; where they differ, the stricter rule wins.
 
 ### Format, for both tools
@@ -1257,12 +1314,14 @@ audara-studio/
 └── skills/
     ├── code-video/                  # the picture: SKILL.md, references/, scripts (init.ts, qc.py, imagegen.py),
     │                                # assets/template-webgl/ (the engine init copies), assets/realism/ (the kit)
-    ├── soundtrack/                  # the sound: eleven.py, standin.py, beats.py, align.py, mix.py, dub.py;
-    │                                # references elevenlabs.md, score.md, dub.md
+    ├── soundtrack/                  # the sound: eleven.py, standin.py, beats.py, align.py, mix.py, dub.py,
+    │                                # subtitles.ts; references elevenlabs.md, score.md, dub.md, languages.md
     ├── video-ideas/                 # text only: directions, the prompt's three parts, where it stops
     ├── devlog/                      # text only: SKILL.md, references/rerun.md and log-template.md
     ├── video-repo/                  # SKILL.md, references/repository-files.md, scripts/audit.ts
     ├── youtube-package/             # SKILL.md, references (art, youtube, languages), scripts/youtube.ts
+    ├── shorts/                      # SKILL.md, references (cut, captions), scripts/shorts.ts
+    ├── social-package/              # SKILL.md, references/platforms.md, scripts/social.ts
     └── nutlight-style/              # SKILL.md, references (look, motion, music, 16-bit), assets: reference
                                      # images, the code kit (copied into src/nutlight/), cast sheets
 ```

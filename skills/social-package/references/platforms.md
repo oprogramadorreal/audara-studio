@@ -1,0 +1,162 @@
+# The places
+
+What each place takes and shows, as its own pages said on 2026-12-11 (a few numbers come from reliable
+reporting where the place publishes none: marked "reported"). These pages change often: when a composer says
+otherwise, it wins, and the date here gets updated. `social.ts` holds the same numbers in one table.
+
+Contents: One file for all · The words · Covers · Captions · Audio tracks and languages · AI labels · YouTube
+Shorts · Instagram · TikTok · X · Facebook · LinkedIn · Threads · Bluesky · Sources
+
+## One file for all
+
+One 9:16 master plays everywhere: MP4, H.264 High, yuv420p, a closed GOP, the index at the front
+(faststart), AAC-LC stereo 48 kHz at 128 kbps or more, 30 or 60 fps (never over 60; Threads needs 23 or more),
+1080x1920. Its length is what differs most:
+
+| Place | Longest | Biggest file | Notes |
+|---|---|---|---|
+| YouTube Shorts | 3:00 | | over 1:00 with any copyright claim: blocked everywhere |
+| Instagram | 20 min (app) | 300 MB (API) | over 3:00: shown only to followers |
+| TikTok | 60 min | 30 GB (Studio Web; the posting API: 4 GB) | Creator Rewards pays only over 1:00 |
+| X | 2:20 free, longer with Premium | 512 MB free | web upload: at most 1920x1200 or 1200x1900, 40 fps |
+| Facebook | no limit for Reels in the app | | API: 90 s for Reels |
+| LinkedIn | 15 min | 5 GB | |
+| Threads | 5 min | 1 GB | width at most 1920 |
+| Bluesky | 10 min (since August 2026) | 300 MB | |
+
+A square or vertical video of 3:00 or less uploaded to YouTube becomes a Short, whatever it was made for.
+No place wants another platform's watermark: always upload the file audara made, never one saved from an app.
+
+## The words
+
+Written for each place, in each language asked; the first line carries what the video is, in the words people
+search for it (Instagram's search, YouTube's, TikTok's and Google's for public Instagram accounts read the
+words, not the picture).
+
+| Place | Words | Hashtags | Links |
+|---|---|---|---|
+| YouTube Shorts | title 100 (about 40 show), description 5,000 | 3 to 5; over 60 and all are ignored | not clickable: Related video, set in Studio |
+| Instagram | caption 2,200, @mentions 20 | at most 5 (since December 2025) | not clickable: "link in bio" |
+| TikTok | caption 2,200 (the posting API; the app may take more, reported) | 3 to 5 (5 reported as the cap) | not clickable: "link in bio" |
+| X | 280, counted as X counts (most characters 1; Chinese, Japanese, Korean and emoji 2; any link 23); Premium 25,000, cut in the feed | 0 or 1 | clickable |
+| Facebook | the caption; no limit that matters | at most 5 | links lower reach |
+| LinkedIn | 3,000, about 140 shown before "see more" | 3 to 5 | clickable |
+| Threads | 500 | not documented: a word or two at most | clickable |
+| Bluesky | 300 graphemes | as words | clickable |
+
+X translates posts itself (since 2026), so a post per language matters less there than elsewhere; TikTok
+translates captions for viewers. Alt text, where a place has a field for it (Bluesky, Threads, X: 1,000
+characters), is one plain sentence of what the video shows.
+
+## Covers
+
+- **Instagram:** an uploaded cover, a 1080x1920 sRGB JPEG under 8 MB; the profile grid shows its centre 3:4
+  (y 240 to 1680), so its words and subject sit there. Adjust the grid crop after posting.
+- **YouTube Shorts:** an uploaded cover for every creator since November 2026 (9:16, 2160x3840 recommended, 640
+  high at least). It shows in search, channels and subscriptions, not in the Shorts feed, where 99.9% of views
+  come from: one cover, never options; the first second matters more.
+- **TikTok:** a cover uploaded in the app or on TikTok Studio on the web; through the API, only a frame's time.
+- **X:** the first frame, or an image in Media Studio (verified accounts). **LinkedIn:** an image uploaded on
+  a computer. **Threads, Bluesky:** the first frame. So the short's first frame should read as a cover: its
+  subject and words visible, never black.
+
+## Captions
+
+| Place | A caption file | Its own automatic captions |
+|---|---|---|
+| YouTube Shorts | SRT and others in Studio; not documented to show in the Shorts player | on, published automatically |
+| Instagram | none | on by default: Advanced settings, captions off |
+| TikTok | none for posts | on every upload: edit or remove in the app |
+| X | SRT on the web composer (and Media Studio) | X makes translated captions itself since 2026 |
+| Facebook | `<name>.<locale>.srt` under 200 KB for videos (for Reels, unconfirmed) | on |
+| LinkedIn | one SRT, on a computer | none |
+| Threads | none | none |
+| Bluesky | WebVTT, up to 20 tracks of 20 KB each | none |
+
+Burned captions serve every place; a caption file in the same language never goes on a burned video. A clean
+video with caption files: YouTube (many languages), X on the web, LinkedIn on a computer, Facebook, Bluesky.
+
+## Audio tracks and languages
+
+Only YouTube (multi-language audio, Shorts included, with advanced features) and a Facebook Page (up to 20 of
+your own dubbed tracks on a Reel, through Meta Business Suite: Reels composer, "Closed captions and
+translations") take more than one audio track. Everywhere else a language with a dub is its own post: its own
+file with its captions burned in, its own words. Instagram's and YouTube's own automatic dubbing exist (free,
+a voice they pick, worse under music); say they're there.
+
+## AI labels
+
+| Place | Needs a label | Doesn't |
+|---|---|---|
+| YouTube | realistic altered or synthetic content; AI music that is the main focus | animation, your own cloned voice, AI scripts or captions |
+| Instagram, Facebook | "a reel with a realistic AI voiceover", realistic AI images or video; unlabelled since 2 December 2026, it loses recommendations | clearly animated pictures alone |
+| TikTok | photoreal AI images; a voice that sounds like a real, recognizable person (your own clone, if it passes as you) | animated or stylized pictures with a generic voice |
+| X | voluntary ("Add content disclosures") | |
+| LinkedIn | shown only from a file's Content Credentials (audara renders carry none) | |
+
+The answer, per place, in upload.md: which case applies and why. A label doesn't lower reach where the places
+say so (Meta, TikTok); an honest one keeps it on Meta.
+
+## YouTube Shorts
+
+Upload in Studio (desktop: Create, Upload; up to 15 at once) or the app. A Short's link back to the full video
+is its **Related video** (Studio, Content, the Short, Related video: needs advanced features; the API can't set
+it). Studio's own "Create clip or Short" makes a vertical cut with blurred bars and its own captions, and
+links back by itself: a free fallback, worse than a recomposed one. Several languages on one Short: the clean
+file, a subtitle file per language, dubbed tracks (Languages, Dub). A/B testing doesn't cover Shorts.
+
+## Instagram
+
+One reel per language. Before sharing: cover (Edit cover, Add from camera roll), captions off (Advanced
+settings, Show captions) when they're burned in, the AI label when it applies (Advanced settings). Trial reels
+(shown to non-followers first) suit a cut they're unsure of: their choice, in the app.
+
+## TikTok
+
+One post per language (often a separate account per language). Upload in the app or TikTok Studio on the web.
+Cover in the editor (Cover, upload). Auto captions: Edit captions, turn off when burned in. The AI-generated
+content toggle when it applies (it can't be removed later). A landscape video can go as it is (TikTok offers a
+"Full screen" button); a letterboxed 16:9 inside 9:16 reads as copied from another app. Explainers with named
+sources fit its STEM feed.
+
+## X
+
+Web composer: the video, then "Upload captions (.srt)" when it's clean. The free web upload takes at most
+1920x1200 or 1200x1900 and 40 fps: a 720x1280 30 fps copy of the approved file. Free accounts: 2:20 and 512 MB;
+ask whether the account is Premium when the video is longer.
+
+## Facebook
+
+A Reel from the Page (or Meta Business Suite for dubbed tracks). Caption files: `name.pt_BR.srt` form. Cross-
+posting from Instagram loses the dubbed tracks.
+
+## LinkedIn
+
+On a computer: the video, its one caption file (English through the API), a cover image. The first 140
+characters carry the post.
+
+## Threads
+
+No captions of any kind: burned in is the only way. 500 characters, one topic tag.
+
+## Bluesky
+
+Up to 20 WebVTT caption tracks, 20 KB each (a long narration's file can pass that: subtitles.ts reports its
+size), alt text for the video, 300 graphemes of text.
+
+## Sources
+
+Read 2026-12-11 unless dated. YouTube Help: what counts as a Short, its length
+and copyright claims (support.google.com/youtube/answer/15424877), uploading (answer/12779649), titles and
+descriptions (answer/57404), hashtags (answer/6390658), Related video (answer/14075157), links in Shorts
+descriptions (answer/13748639), custom thumbnails (answer/72431), caption files (answer/2734698), automatic
+captions (answer/6373554), multi-language audio (answer/13338784), AI disclosure (answer/14328491), Clips and
+Shorts from your own video (answer/15824265), A/B testing (answer/18997321). Instagram
+Help: reels length, captions, covers, AI labels; Meta Business Help: Reels specs, safe zones, Business Suite
+dubbed tracks; Meta newsroom on AI labels (2 December 2026). TikTok Support: upload limits, captions, covers,
+AI-generated content (effective 24 September 2025), Creator Rewards; TikTok for Developers: content posting
+API (caption 2,200, cover timestamp). X Help: video upload FAQ (help.x.com/en/using-x/x-videos), captions
+(help.x.com/en/using-x/upload-caption-srt-file), counting characters (developer.x.com, twitter-text).
+LinkedIn Help: video specs, captions. Threads: Meta's developer docs (video, alt text). Bluesky: its blog
+(video length, August 2026) and lexicon (captions, alt text). Hashtag caps and the reported numbers: from the
+research snapshot in this change's pull request.

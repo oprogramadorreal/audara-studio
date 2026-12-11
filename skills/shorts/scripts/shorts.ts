@@ -1,0 +1,1267 @@
+#!/usr/bin/env bun
+// audara-studio shorts: the pieces of a short cut from a longer video. Where to cut it (snap), its picture at 9:16
+// from a plain MP4 (shots, cut), its sound (audio), its captions (words, captions, burn), and a look at and a check
+// of the file a destination takes (sheet, check). Bun runs it as it is; ffmpeg and ffprobe come from PATH, or from
+// FFMPEG and FFPROBE (the paths of other builds). Burning captions needs an ffmpeg with libass (its ass filter).
+//
+// Usage (from the project folder; paths are relative to it; times are seconds, or m:ss):
+//   snap:     bun <skill>/scripts/shorts.ts snap (--video <video> [--lang <code>] | --words <words.json> [--media <file>])
+//             --from <s> --to <s> [--fps N] [--pre 0.15] [--post 0.35] [--json]
+//             Where a passage starts and ends, on its words: the words between --from and --to, a word or a sentence
+//             either edge cuts, and both edges moved out to that sentence's start and end (in words with no sentence
+//             marks, as lyrics often are, a line's), with --pre and --post seconds of air, never into the word before
+//             or after, on the video's frames (video.json's fps, or --fps). Prints the passage's text and length,
+//             each edge with the words around it, and the edges that stay inside the stretch instead (its first whole
+//             sentence's start, its last one's end). --video reads data/words.json in video time, as the mix places it
+//             (audio/mix.wav.request.json: the shift, and only words the mix plays); with --lang <code>, that
+//             language's dub (dub/<code>/data/words-placed.json). --words: any words.json (align.py transcribe, or
+//             `words` below), in the media's own time; --media reads its frame rate and length. --json: as JSON.
+//   words:    bun <skill>/scripts/shorts.ts words <file.srt> --out <words.json>
+//             A caption file's cues as words.json lines, each cue's words spread over its time by their length: for
+//             snap and subtitles.ts when a plain MP4 comes with captions and no word timings.
+//   shots:    bun <skill>/scripts/shorts.ts shots <media> [--from <s> --to <s>] [--threshold 0.3] --out <dir>
+//             The cuts in a stretch of a plain MP4 (where ffmpeg's scene score passes --threshold): shots.json
+//             ([{"start", "end"}], in the stretch's own time, 0 s at --from) and contact sheets (shots-1.png ...),
+//             each shot's first, middle and last frame with a centred 9:16 window outlined and ticks at each tenth of
+//             the width along the top (the x of cut's plan). A video made with code-video knows its cuts (its
+//             timeline) and renders at 9:16 itself (render.ts video --size 1080x1920): this is for footage and MP4s
+//             without their code.
+//   cut:      bun <skill>/scripts/shorts.ts cut <media> --from <s> --to <s> --plan <plan.json> --out <picture.mp4>
+//             [--size 1080x1920]
+//             A plain MP4's stretch at 9:16 (or --size). plan.json: {"shots": [{"at": 0, "x": 0.5}, {"at": 4.2,
+//             "x": 0.31}, {"at": 9.0, "fit": true}]}, times in the cut's own time (the first at 0), each held until
+//             the next: x places the window's centre (a fraction of the source's width; an optional y does the same
+//             down), fit shows the whole frame on a blurred copy of itself (for text or a screen across the frame).
+//             The source's sound is kept. Reports each shot's choice and how much the window is scaled up.
+//   audio:    bun <skill>/scripts/shorts.ts audio (--video <video> --lang <code> --from <s> --to <s> | --media <file>
+//             [--from <s> --to <s>]) --out <file.wav> [--fade-in 0.1] [--fade-out 0.4] [--target -14]
+//             The short's sound: a language's dubbed full track (languages/<code>/mix.wav) cut on the source's range,
+//             or any file's sound, whole or a stretch (the passage's own render, picture.mp4, for the original voice:
+//             it is already on the short's clock, as the video plays it); faded at both edges, measured (integrated loudness,
+//             true peak), turned up or down by one fixed gain toward --target LUFS, no further than keeps the true
+//             peak at -1 dBTP (no limiter or compressor: the mix stays as it was mixed), measured again. 48 kHz
+//             stereo, 24-bit.
+//   captions: bun <skill>/scripts/shorts.ts captions <file.srt> --out <file.ass> [--lang <code>] [--size 1080x1920]
+//             [--font "<family>"] [--fontsdir <dir>] [--px 64] [--box]
+//             An SRT as captions to burn: white bold type with a dark outline (--box: on a dark box, a line each,
+//             for a busy picture), the SRT's own line breaks kept, centred at the bottom of the box the short-form
+//             apps' buttons and text leave clear. On 1080x1920: 64 px type, a block at most 660 px wide (x 120 to
+//             780, clear of TikTok's buttons right of x 780), its bottom edge at y 1248; scaled for
+//             other sizes (a landscape frame: type 5% of the height, 7% up from the bottom, 10% in from the sides).
+//             The face: --font, else one this system has for the language's script (Arial on Windows, Noto Sans
+//             elsewhere when installed). Right to left for Arabic, Hebrew, Persian and Urdu (from --lang, or the text).
+//             Reports the longest line and its width against the box, estimated and, with an ffmpeg that has libass,
+//             as libass draws it (a line with no spaces, as Japanese and Chinese are written, doesn't wrap: break it
+//             in the SRT).
+//   burn:     bun <skill>/scripts/shorts.ts burn <picture.mp4> --out <file.mp4> [--ass <file.ass>] [--audio <file.wav>]
+//             [--size 720x1280] [--fps 30] [--fontsdir <dir>]
+//             The file a destination takes: the picture with the captions drawn in (--ass), the sound from --audio
+//             (else the picture's own), H.264 High, yuv420p, CRF 18, a closed GOP every 2 s, its index at the front
+//             (faststart), AAC-LC 48 kHz stereo 192 kb/s, as long as the picture. --size scales it (720x1280 for X on
+//             the web), --fps caps its frame rate (30 for X on the web, which takes 40 at most).
+//   sheet:    bun <skill>/scripts/shorts.ts sheet <file.mp4> [--n 8 | --times <s,s,...>] [--guides] --out <file.png>
+//             Frames of a file in one image, each with its time. --guides draws the safe areas of the ad specs on a
+//             vertical frame (Google's 288/672/48/192 px on 1080x1920 in yellow, Meta's 14%/35%/6% in cyan, a
+//             third-party reading of TikTok's 240/660/120 and its buttons' column in magenta) and the captions' box in
+//             white; on a landscape frame, the 90% title-safe area. They are ad-overlay guides: the platforms publish
+//             no safe area for posts.
+//   check:    bun <skill>/scripts/shorts.ts check <file.mp4> [--from <s> --to <s>]
+//             The delivered file: its length (against --to minus --from, to a frame), size, frame rate, codecs,
+//             profile, pixel format, its index at the front (faststart), its sound's loudness and true peak, and a
+//             first and last frame that aren't black. Exit 1 when something fails; a warning doesn't fail it.
+//
+// ffmpeg: Windows: winget install Gyan.FFmpeg. macOS: brew install ffmpeg-full (Homebrew's plain ffmpeg has had no
+// libass since 2026-01-13; ffmpeg-full isn't put on PATH: FFMPEG="$(brew --prefix ffmpeg-full)/bin/ffmpeg").
+// Debian and Ubuntu: sudo apt install ffmpeg.
+
+import { closeSync, copyFileSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const argv = process.argv.slice(2);
+const MODES = ['snap', 'words', 'shots', 'cut', 'audio', 'captions', 'burn', 'sheet', 'check'];
+const mode = argv[0] && !argv[0].startsWith('--') ? argv[0] : '';
+const VALUED = new Set(['video', 'lang', 'words', 'media', 'from', 'to', 'fps', 'pre', 'post', 'out', 'threshold', 'plan',
+  'size', 'fade-in', 'fade-out', 'target', 'font', 'fontsdir', 'px', 'ass', 'audio', 'n', 'times', 'root']);
+const FLAGS = new Set(['json', 'guides', 'box']);
+const ALLOWED: Record<string, string[]> = {
+  snap: ['video', 'lang', 'words', 'media', 'from', 'to', 'fps', 'pre', 'post', 'json'],
+  words: ['out'],
+  shots: ['from', 'to', 'threshold', 'out'],
+  cut: ['from', 'to', 'plan', 'out', 'size'],
+  audio: ['video', 'lang', 'media', 'from', 'to', 'out', 'fade-in', 'fade-out', 'target'],
+  captions: ['out', 'lang', 'size', 'font', 'fontsdir', 'px', 'box'],
+  burn: ['out', 'ass', 'audio', 'size', 'fps', 'fontsdir'],
+  sheet: ['n', 'times', 'guides', 'out'],
+  check: ['from', 'to'],
+};
+const opts = new Map<string, string>();
+const positional: string[] = [];
+for (let i = mode ? 1 : 0; i < argv.length; i++) {
+  const a = argv[i];
+  if (!a.startsWith('--')) { positional.push(a); continue; }
+  const k = a.slice(2);
+  if (k === 'help' || k === 'h') opts.set('help', '1');
+  else if (FLAGS.has(k)) opts.set(k, '1');
+  else if (VALUED.has(k)) {
+    const v = argv[i + 1];
+    if (v === undefined || v.startsWith('--')) fail(`--${k} needs a value`);
+    opts.set(k, v); i++;
+  } else fail(`unknown option --${k} (see: bun <skill>/scripts/shorts.ts --help)`);
+}
+const opt = (k: string, d?: string) => opts.get(k) ?? d;
+
+function fail(msg: string): never { console.error(`shorts: ${msg}`); process.exit(2); }
+/** A failure of the work itself (ffmpeg failed, a file couldn't be written), not of how it was asked: exit 1. */
+function broke(msg: string): never { console.error(`shorts: ${msg}`); process.exit(1); }
+function usage(): never {
+  const head: string[] = [];
+  for (const l of readFileSync(import.meta.path, 'utf8').replace(/\r\n?/g, '\n').split('\n').slice(1)) {
+    if (!l.startsWith('//')) break;
+    head.push(l.slice(3));
+  }
+  console.log(head.join('\n'));
+  process.exit(0);
+}
+if (!mode || opts.has('help') || mode === 'help') usage();
+if (!MODES.includes(mode)) fail(`unknown mode "${mode}": use ${MODES.join(', ')}`);
+for (const k of opts.keys()) {
+  if (k !== 'root' && !ALLOWED[mode].includes(k)) fail(`--${k} isn't an option of ${mode} (see --help)`);
+}
+
+const ROOT = path.resolve(opt('root', '.')!);
+const WIN = process.platform === 'win32';
+const FFMPEG = process.env.FFMPEG || 'ffmpeg';
+// (an ffprobe beside the FFMPEG named, before the one on PATH: the same build)
+const FFPROBE = process.env.FFPROBE || (() => {
+  if (!process.env.FFMPEG) return 'ffprobe';
+  const beside = path.join(path.dirname(process.env.FFMPEG), WIN ? 'ffprobe.exe' : 'ffprobe');
+  return existsSync(beside) ? beside : 'ffprobe';
+})();
+
+// ---------------------------------------------------------------------------------------------------------------
+// small helpers
+
+const rel = (p: string) => {
+  const r = path.relative(ROOT, p);
+  return (r && !r.startsWith('..') && !path.isAbsolute(r) ? r : p).replace(/\\/g, '/');
+};
+function readText(file: string): string { return readFileSync(file, 'utf8').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n'); }
+function readJson(file: string): any {
+  try { return JSON.parse(readText(file)); } catch (e) { fail(`${rel(file)}: not readable JSON (${(e as Error).message})`); }
+}
+const fix = (t: number, n = 3) => t.toFixed(n);
+const t4 = (t: number) => +t.toFixed(4);
+const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
+const even = (x: number) => Math.max(2, 2 * Math.round(x / 2));
+const lastLine = (s: string) => s.trim().split('\n').filter((l) => l.trim()).pop()?.trim() ?? '';
+const graphemes = (s: string) => [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(s)].map((g) => g.segment);
+
+/** Seconds from a plain number (12.5), m:ss(.s) or h:mm:ss(.s); undefined for anything else. */
+function parseClock(s: string): number | undefined {
+  const m = /^(?:(\d+):)?(\d{1,2}):(\d{2}(?:\.\d+)?)$/.exec(s.trim());
+  if (m) {
+    if (+m[3] >= 60 || (m[1] !== undefined && +m[2] > 59)) return undefined;
+    return (m[1] ? +m[1] * 3600 : 0) + +m[2] * 60 + +m[3];
+  }
+  return /^\d+(\.\d+)?$/.test(s.trim()) ? +s : undefined;
+}
+function seconds(k: string): number | undefined {
+  const v = opt(k);
+  if (v === undefined) return undefined;
+  const s = parseClock(v);
+  if (s === undefined) fail(`--${k} ${v}: seconds (12.5) or m:ss (1:02.5)`);
+  return s;
+}
+function need(k: string, what: string): number {
+  const s = seconds(k);
+  if (s === undefined) fail(`needs --${k} <s>: ${what}`);
+  return s;
+}
+function numOpt(k: string, d: number, ok: (x: number) => boolean, what: string): number {
+  const v = opt(k);
+  if (v === undefined) return d;
+  const x = Number(v);
+  if (!Number.isFinite(x) || !ok(x)) fail(`--${k} ${v}: ${what}`);
+  return x;
+}
+/** A frame rate from 30, 29.97 or 30000/1001; 0 for anything else. */
+function rate(s: string | undefined): number {
+  if (!s) return 0;
+  const m = /^(\d+(?:\.\d+)?)(?:\/(\d+(?:\.\d+)?))?$/.exec(String(s).trim());
+  if (!m) return 0;
+  const r = m[2] !== undefined ? +m[1] / +m[2] : +m[1];
+  return Number.isFinite(r) && r > 0 && r <= 1000 ? r : 0;
+}
+function parseSize(s: string, k = 'size'): { W: number; H: number } {
+  const m = /^(\d+)x(\d+)$/.exec(s);
+  if (!m || +m[1] < 16 || +m[2] < 16 || +m[1] % 2 || +m[2] % 2) fail(`--${k} ${s}: <width>x<height> in even pixels (H.264 needs even sizes), e.g. 1080x1920`);
+  return { W: +m[1], H: +m[2] };
+}
+function outPath(what: string): string {
+  const o = opt('out');
+  if (!o) fail(`needs --out <${what}>`);
+  const p = path.resolve(ROOT, o);
+  mkdirSync(path.dirname(p), { recursive: true });
+  return p;
+}
+function inputPath(p: string | undefined, what: string): string {
+  if (!p) fail(`needs ${what} (see --help)`);
+  const f = path.resolve(ROOT, p);
+  if (!existsSync(f)) fail(`${p} doesn't exist (paths are relative to ${ROOT})`);
+  return f;
+}
+/** A file written under a temporary name and given its own when complete: a failed run never leaves half a file
+ *  under the name a destination takes. */
+function place(part: string, out: string) {
+  try { renameSync(part, out); }
+  catch (e) { broke(`can't replace ${rel(out)} (${(e as Error).message}): is it open in a player? Close it and run again; the new file is ${rel(part)}`); }
+}
+const tmp = () => mkdtempSync(path.join(os.tmpdir(), 'audara-shorts-'));
+const drop = (dir: string) => { try { rmSync(dir, { recursive: true, force: true }); } catch {} };
+
+// ---------------------------------------------------------------------------------------------------------------
+// ffmpeg and ffprobe
+
+const INSTALL = 'Windows: winget install Gyan.FFmpeg; macOS: brew install ffmpeg-full, then FFMPEG="$(brew --prefix ffmpeg-full)/bin/ffmpeg" (it isn\'t put on PATH); Debian and Ubuntu: sudo apt install ffmpeg';
+function run(bin: string, args: string[], cwd?: string) {
+  let r: ReturnType<typeof Bun.spawnSync>;
+  try { r = Bun.spawnSync([bin, ...args], { cwd, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' }); }
+  catch (e) {
+    const env = bin === FFPROBE ? 'FFPROBE' : 'FFMPEG';
+    // (anything else that stops it starting, as a .cmd wrapper that can't take a % in an argument, said as it is)
+    if ((e as any)?.code !== 'ENOENT' && !/not found/i.test(String((e as Error)?.message))) return broke(`couldn't start ${bin}: ${(e as Error)?.message ?? e}${process.env[env] ? ` (${env}=${process.env[env]}: name the program itself, not a script around it)` : ''}`);
+    return fail(`${bin} not found${process.env[env] ? ` (${env}=${process.env[env]})` : ''}. Install ffmpeg (${INSTALL}), then open a new terminal so it is on PATH, or set ${env} to its path.`);
+  }
+  return { code: r.exitCode ?? -1, out: r.stdout?.toString() ?? '', err: r.stderr?.toString() ?? '', bytes: r.stdout as Buffer };
+}
+/** ffmpeg, or a failure that says what it was doing; `partial`, the file it was writing, is removed when it fails. */
+function ffmpeg(args: string[], what: string, partial?: string) {
+  const r = run(FFMPEG, ['-nostdin', '-hide_banner', '-y', ...args]);
+  if (r.code !== 0) {
+    if (partial) rmSync(partial, { force: true });
+    broke(`ffmpeg failed ${what} (exit ${r.code}): ${lastLine(r.err)}`);
+  }
+  return r;
+}
+let FILTERS: string | undefined;
+function hasFilter(name: string): boolean {
+  FILTERS ??= run(FFMPEG, ['-hide_banner', '-filters']).out;
+  return new RegExp(`^\\s*[A-Z.|]+\\s+${name}\\s`, 'm').test(FILTERS);
+}
+/** A path or a text as an option's value inside an ffmpeg filter graph: escaped once for the option (its quotes and
+ *  colons) and again for the graph (its commas, semicolons and brackets), so a drive's colon, a space, a quote or a
+ *  bracket in it is read as itself. (Tested with C:/.../we'ird, [dir];x/cap.ass.) */
+function filterValue(s: string): string {
+  const forOption = s.replace(/[\\':]/g, (c) => '\\' + c);
+  return forOption.replace(/[\\'[\],;]/g, (c) => '\\' + c);
+}
+const filterPath = (p: string) => filterValue(WIN ? path.resolve(p).replace(/\\/g, '/') : path.resolve(p));
+/** drawtext's face: by name through fontconfig (Arial on Windows and macOS, the default sans elsewhere). */
+const LABEL_FONT = WIN || process.platform === 'darwin' ? 'Arial' : 'Sans';
+const label = (text: string, x: number, y: number, size: number, color = 'white') =>
+  `drawtext=font=${LABEL_FONT}:expansion=none:text=${filterValue(text)}:x=${Math.round(x)}:y=${Math.round(y)}:fontsize=${size}:fontcolor=${color}`;
+
+type Media = { file: string; w: number; h: number; fps: number; avgFps: number; duration: number; vdur: number; adur: number;
+  v?: any; a?: any; format: any };
+function media(file: string, needPicture = true): Media {
+  const r = run(FFPROBE, ['-v', 'error', '-show_format', '-show_streams', '-of', 'json', file]);
+  if (r.code !== 0) fail(`${rel(file)}: ffprobe can't read it (${lastLine(r.err)})`);
+  const j = JSON.parse(r.out || '{}');
+  const streams: any[] = j.streams ?? [];
+  const v = streams.find((s) => s.codec_type === 'video' && !s.disposition?.attached_pic);
+  const a = streams.find((s) => s.codec_type === 'audio');
+  if (needPicture && !v) fail(`${rel(file)} has no picture`);
+  let w = +v?.width || 0, h = +v?.height || 0;
+  // (a phone's footage stored on its side: ffmpeg turns it upright, so its size is the turned one)
+  const rot = +(v?.side_data_list?.find((d: any) => d.rotation !== undefined)?.rotation ?? v?.tags?.rotate ?? 0);
+  if (Math.abs(rot) % 180 === 90) [w, h] = [h, w];
+  const duration = +j.format?.duration || 0;
+  const real = rate(v?.r_frame_rate), avg = rate(v?.avg_frame_rate);
+  return { file, w, h, fps: real && real <= 240 ? real : avg, avgFps: avg || real, duration, vdur: +v?.duration || duration,
+    adur: +a?.duration || (a ? duration : 0), v, a, format: j.format ?? {} };
+}
+
+type Loud = { I: number; TP: number; S: number; LRA: number };
+/** ffmpeg's EBU R128 meter (as mix.py measures): integrated loudness, loudness range, the true peak (4x oversampled)
+ *  and the loudest short-term (3 s) window. A mono file is measured as dual mono, as two speakers play it. */
+function loudness(file: string, mono = false): Loud {
+  const r = run(FFMPEG, ['-nostdin', '-hide_banner', '-nostats', '-i', file, '-map', '0:a:0', '-af',
+    `ebur128=peak=true:framelog=info${mono ? ':dualmono=true' : ''}`, '-f', 'null', '-']);
+  const at = r.err.lastIndexOf('Summary:');
+  if (r.code !== 0 || at < 0) broke(`ffmpeg's loudness meter (ebur128) failed on ${rel(file)}: ${lastLine(r.err)}`);
+  const s = r.err.slice(at);
+  const num = (re: RegExp) => { const m = re.exec(s); return !m ? NaN : /inf/.test(m[1]) ? -Infinity : +m[1]; };
+  let S = -Infinity;
+  for (const m of r.err.slice(0, at).matchAll(/\bS:\s*(-?\d+(?:\.\d+)?)/g)) S = Math.max(S, +m[1]);
+  return { I: num(/I:\s*(-?inf|-?\d+(?:\.\d+)?)\s*LUFS/), LRA: num(/LRA:\s*(-?inf|-?\d+(?:\.\d+)?)\s*LU\b/),
+    TP: num(/True peak:\s*Peak:\s*(-?inf|-?\d+(?:\.\d+)?)/), S: S < -100 ? -Infinity : S };
+}
+const SILENT = -69.9; // (BS.1770's absolute gate: an integrated reading at -70 LUFS is silence)
+const db = (x: number, unit: string) => Number.isFinite(x) ? `${x.toFixed(1)} ${unit}` : `-inf ${unit}`;
+
+// ---------------------------------------------------------------------------------------------------------------
+// words (as soundtrack's subtitles.ts reads them)
+
+// (the sentence ends dub.py and subtitles.ts split on: ., !, ?, ... and their CJK, Arabic and Devanagari forms)
+const SENT_END = /[.!?…。！？؟।॥]+["'”’»」』)\]]*$/;
+const NOT_END = /^(\d{1,2}\.|mr\.|mrs\.|ms\.|dr\.|st\.|sr\.|sra\.|jr\.|vs\.|e\.g\.|i\.e\.|z\.b\.|bzw\.|ca\.|nr\.|prof\.)$/i;
+type Word = { w: string; start: number; end: number; sent: boolean };
+
+/** Where data/words.json's times sit in the video, as the video's mix recorded them (subtitles.ts reads it so): their
+ *  shift (a voice placed later), and the stretch where the mix plays the voice block they were timed to. Else no
+ *  shift, and the whole video. */
+function wordsTiming(vdir: string): { shift: number; from: number; to: number } {
+  const rec = path.join(vdir, 'audio', 'mix.wav.request.json');
+  const whole = { shift: 0, from: 0, to: Infinity };
+  if (!existsSync(rec)) return whole;
+  try {
+    const res = JSON.parse(readText(rec))?.resolved ?? {};
+    const td = res.timing_data?.['words.json'] ?? {};
+    const m = /^voice(?:\[(\d+)\])?$/.exec(String(td.layer ?? ''));
+    const row = m ? res.voice?.[+(m[1] ?? 0)] : undefined;
+    const ok = row && typeof row.end === 'number';
+    return { shift: +(td.shift_s ?? 0) || 0, from: ok ? Math.max(0, +row.at || 0) : 0, to: ok ? row.end : Infinity };
+  } catch { return whole; }
+}
+
+/** A language's folder: languages/<code>/, or a project's older youtube/<code>/ when that holds its translation and
+ *  languages/<code>/ doesn't (as subtitles.ts and dub.py find it: read where it is, nothing moved). */
+function langDir(vdir: string, code: string): { dir: string; legacy: boolean } {
+  const neutral = path.join(vdir, 'languages', code), old = path.join(vdir, 'youtube', code);
+  if (!existsSync(path.join(neutral, 'narration.txt')) && existsSync(path.join(old, 'narration.txt'))) return { dir: old, legacy: true };
+  return { dir: neutral, legacy: false };
+}
+
+/** A words.json's words in order, shifted, a sentence's end marked, only those heard between `from` and `to` (cut
+ *  there when an edge cuts one). Words with no sentence marks at all, as lyrics often are, end one at each line's end;
+ *  in punctuated words a line's end is not one (a caption's cue can end mid-sentence). */
+function wordsOf(doc: any, shift: number, from: number, to: number): Word[] {
+  const out: Word[] = [];
+  const lines = (doc?.lines ?? []).map((line: any) => (line?.words ?? []).filter((w: any) => typeof w?.start === 'number' && typeof w?.end === 'number' && String(w.w ?? '').trim()));
+  const ends = (t: string) => SENT_END.test(t) && !NOT_END.test(t);
+  const marked = lines.some((ws: any[]) => ws.some((w) => ends(String(w.w).trim())));
+  for (const ws of lines) {
+    ws.forEach((w: any, i: number) => {
+      const text = String(w.w).trim();
+      out.push({ w: text, start: w.start + shift, end: w.end + shift, sent: marked ? ends(text) : i === ws.length - 1 });
+    });
+  }
+  const lo = Math.max(0, from);
+  return out.filter((t) => t.end > lo && t.start < to).map((t) => ({ ...t, start: Math.max(lo, t.start), end: Math.min(to, t.end) }))
+    .sort((a, b) => a.start - b.start);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// snap
+
+function snap() {
+  const given = { from: need('from', 'where the passage starts'), to: need('to', 'where it ends') };
+  if (!(given.to > given.from)) fail(`--from ${given.from} --to ${given.to}: the passage ends before it starts`);
+  const pre = numOpt('pre', 0.15, (x) => x >= 0 && x <= 5, 'seconds of air before the first word, 0 to 5');
+  const post = numOpt('post', 0.35, (x) => x >= 0 && x <= 5, 'seconds of air after the last word, 0 to 5');
+  let fps = opt('fps') !== undefined ? rate(opt('fps')) : 0;
+  if (opt('fps') !== undefined && !fps) fail(`--fps ${opt('fps')}: frames a second, such as 30, 29.97 or 30000/1001`);
+  let words: Word[];
+  let source: string;
+  let end = Infinity, endFrom = '';
+  const notes: string[] = [];
+  if (opt('video')) {
+    if (opt('words') || opt('media')) fail('--video reads the video\'s own words; --words (with --media) reads any words.json: one or the other');
+    const v = opt('video')!;
+    const vdir = path.join(ROOT, 'videos', v);
+    if (!existsSync(path.join(vdir, 'video.json'))) fail(`--video ${v}: no videos/${v}/video.json in ${ROOT}`);
+    const vj = readJson(path.join(vdir, 'video.json'));
+    if (!fps) fps = rate(String(vj.fps ?? ''));
+    if (!fps) fail(`videos/${v}/video.json has no fps: pass --fps N`);
+    const code = opt('lang');
+    if (code) {
+      if (!/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(code)) fail(`--lang ${code}: a language code such as pt-BR, es or ja`);
+      const placed = path.join(vdir, 'dub', code, 'data', 'words-placed.json');
+      if (!existsSync(placed)) fail(`no ${code} dub placed: videos/${v}/dub/${code}/data/words-placed.json doesn't exist (dub.py places it). Captions in ${code} over the original voice are cut where the original is: leave --lang out`);
+      words = wordsOf(readJson(placed), 0, 0, Infinity);
+      source = `${rel(placed)} (the ${code} dub, in video time)`;
+    } else {
+      const wf = path.join(vdir, 'data', 'words.json');
+      if (!existsSync(wf)) fail(`videos/${v}/data/words.json doesn't exist: snap reads the narration's or lyrics' timed words (eleven.py tts, align.py, or align.py transcribe for speech with no script)`);
+      const { shift, from: plays, to: stops } = wordsTiming(vdir);
+      words = wordsOf(readJson(wf), shift, plays, stops);
+      source = `${rel(wf)}${shift ? ` (${shift > 0 ? '+' : ''}${shift.toFixed(3)} s, as the mix places it)` : ''}`;
+      if (Number.isFinite(stops) || plays > 0) source += `, heard ${fix(plays, 2)} to ${Number.isFinite(stops) ? fix(stops, 2) : 'the end'} s`;
+    }
+    // the video's end: its final render, else video.json's length, else its mix's
+    const render = path.join(ROOT, 'out', v, `${v}.mp4`), mix = path.join(vdir, 'audio', 'mix.wav');
+    if (existsSync(render)) { end = media(render).duration || Infinity; endFrom = rel(render); }
+    else if (typeof vj.duration === 'number' && vj.duration > 0) { end = vj.duration; endFrom = 'video.json'; }
+    else if (existsSync(mix)) { end = media(mix, false).duration || Infinity; endFrom = rel(mix); }
+  } else if (opt('words')) {
+    if (opt('lang')) fail('--lang picks a video\'s dub (with --video); with --words, name the dub\'s words file itself');
+    const wf = inputPath(opt('words'), '--words <words.json>');
+    words = wordsOf(readJson(wf), 0, 0, Infinity);
+    source = rel(wf);
+    if (opt('media')) {
+      const m = media(inputPath(opt('media'), '--media <file>'));
+      if (!fps) fps = m.fps;
+      end = m.duration || Infinity; endFrom = rel(m.file);
+    }
+    if (!fps) fail('--words needs the media\'s frame rate: --fps N, or --media <file> to read it');
+  } else fail('needs --video <video> (its narration or lyrics) or --words <words.json> (any media\'s)');
+  if (!words.length) fail(`${source}: no timed words`);
+
+  const F = fps;
+  const at = (f: number) => t4(f / F);
+  const down = (t: number) => Math.floor(t * F + 1e-6), up = (t: number) => Math.ceil(t * F - 1e-6);
+  const lastFrame = Number.isFinite(end) ? down(end) : Infinity;
+  const n = words.length;
+  const say = (ws: Word[]) => ws.map((w) => w.w).join(' ');
+  const quote = (s: string, max = 60) => (s.length > max ? s.slice(0, max - 1) + '…' : s);
+
+  // the words the stretch holds
+  const first = words.findIndex((w) => w.end > given.from);
+  let last = -1;
+  for (let i = n - 1; i >= 0; i--) if (words[i].start < given.to) { last = i; break; }
+  if (first < 0 || last < first) {
+    const a = down(given.from), b = Math.min(up(given.to), lastFrame);
+    const msg = `no word is heard between ${fix(given.from)} s and ${fix(given.to)} s: the edges stay where they are, on frames (${at(a)} to ${at(b)} s)`;
+    if (opts.has('json')) console.log(JSON.stringify({ fps: t4(F), source, given, from: at(a), to: at(b), frames: b - a, seconds: t4((b - a) / F), text: '', words: 0, sentences: 0, notes: [msg] }, null, 2));
+    else console.log(`snap: ${msg}`);
+    return;
+  }
+  const sentStart = (i: number) => { let k = i; while (k > 0 && !words[k - 1].sent) k--; return k; };
+  const sentEnd = (i: number) => { let k = i; while (k < n - 1 && !words[k].sent) k++; return k; };
+
+  /** The first frame of a passage that starts at word i: --pre before it, not into the word before (or before 0). */
+  const startEdge = (i: number) => {
+    const w = words[i], lo = i > 0 ? words[i - 1].end : 0;
+    let f = down(Math.max(w.start - pre, lo, 0));
+    if (f / F < lo - 1e-9) f = up(lo);
+    let touch = '';
+    if (f / F > w.start + 1e-9) { f = down(w.start); touch = `"${words[i - 1].w}" runs into "${w.w}" with no frame between them: the cut falls on the frame before "${w.w}", which may clip the end of "${words[i - 1].w}"`; }
+    return { f, touch };
+  };
+  /** The frame after a passage that ends with word i: --post after it, not into the word after (or past the end). */
+  const endEdge = (i: number) => {
+    const w = words[i], hi = Math.min(i < n - 1 ? words[i + 1].start : Infinity, end);
+    let f = up(Math.min(w.end + post, hi));
+    if (f / F > hi + 1e-9) f = down(hi);
+    let touch = '';
+    if (f / F < w.end - 1e-9) {
+      f = up(w.end);
+      if (i < n - 1 && f / F > words[i + 1].start + 1e-9) touch = `"${w.w}" runs into "${words[i + 1].w}" with no frame between them: the cut falls on the frame after "${w.w}", which may clip the start of "${words[i + 1].w}"`;
+    }
+    return { f: Math.min(f, lastFrame), touch };
+  };
+
+  // the start: a sentence the given --from cuts, or a word, is taken whole
+  const sA = sentStart(first);
+  const fromCutsWord = words[first].start < given.from - 1e-9;
+  const fromInside = sA < first;
+  const startWord = sA;
+  // the end: likewise, to the end of the sentence --to cuts
+  const sB = sentEnd(last);
+  const toCutsWord = words[last].end > given.to + 1e-9;
+  const toInside = sB > last;
+  const endWord = sB;
+  const a = startEdge(startWord), b = endEdge(endWord);
+  if (a.touch) notes.push(a.touch);
+  if (b.touch) notes.push(b.touch);
+  // the edges inside the given stretch instead: its first whole sentence's start, its last whole one's end
+  let inward: { from: number; to: number; text: string } | null = null;
+  if (fromInside || toInside) {
+    let i0 = first;
+    if (fromInside) { i0 = first; while (i0 <= last && !(i0 === 0 || words[i0 - 1].sent)) i0++; }
+    let i1 = last;
+    if (toInside) { i1 = last; while (i1 >= i0 && !words[i1].sent) i1--; }
+    if (i0 <= i1 && i0 <= last && i1 >= first) {
+      const ia = startEdge(i0), ib = endEdge(i1);
+      inward = { from: at(ia.f), to: at(ib.f), text: say(words.slice(i0, i1 + 1)) };
+    }
+  }
+  const passage = words.slice(startWord, endWord + 1);
+  const sentences = passage.filter((w) => w.sent).length + (passage[passage.length - 1].sent ? 0 : 1);
+  const frames = b.f - a.f;
+  const secs = frames / F;
+  if (secs > 180) notes.push(`${secs.toFixed(1)} s: over 3 minutes, YouTube doesn't count it as a Short and Instagram doesn't recommend it to new viewers`);
+  else if (secs > 60) notes.push(`${secs.toFixed(1)} s: over a minute, a YouTube Short with any copyright claim (library or licensed music) is blocked everywhere`);
+  if (Number.isFinite(end) && b.f >= lastFrame && endWord === n - 1) notes.push(`the end is the video's (${fix(end, 2)} s, from ${endFrom})`);
+
+  const why = (side: 'from' | 'to') => {
+    if (side === 'from') {
+      if (fromCutsWord) return `--from ${fix(given.from)} cuts the word "${words[first].w}" (${fix(words[first].start, 2)}-${fix(words[first].end, 2)} s)${fromInside ? `, inside a sentence that starts at ${fix(words[sA].start, 2)} s` : ''}`;
+      if (fromInside) return `--from ${fix(given.from)} starts inside a sentence; it starts at ${fix(words[sA].start, 2)} s`;
+      return `--from ${fix(given.from)} is before a sentence's start (${fix(words[first].start, 2)} s)`;
+    }
+    if (toCutsWord) return `--to ${fix(given.to)} cuts the word "${words[last].w}" (${fix(words[last].start, 2)}-${fix(words[last].end, 2)} s)${toInside ? `, inside a sentence that ends at ${fix(words[sB].end, 2)} s` : ''}`;
+    if (toInside) return `--to ${fix(given.to)} ends inside a sentence; it ends at ${fix(words[sB].end, 2)} s`;
+    return `--to ${fix(given.to)} is after a sentence's end (${fix(words[last].end, 2)} s)`;
+  };
+  const before = (i: number) => words.slice(Math.max(0, i - 4), i);
+  const after = (i: number) => words.slice(i, Math.min(n, i + 5));
+  const edgeWords = (i: number, side: 'from' | 'to') => side === 'from'
+    ? { before: say(before(i)), after: say(after(i)), lastBefore: i > 0 ? t4(words[i - 1].end) : null, firstAfter: t4(words[i].start) }
+    : { before: say(before(i + 1)), after: say(after(i + 1)), lastBefore: t4(words[i].end), firstAfter: i < n - 1 ? t4(words[i + 1].start) : null };
+  const result = {
+    fps: t4(F), source, given,
+    from: at(a.f), to: at(b.f), frames, seconds: t4(secs),
+    text: say(passage), words: passage.length, sentences,
+    edges: {
+      from: { moved: Math.abs(at(a.f) - given.from) > 0.5 / F, why: why('from'), ...edgeWords(startWord, 'from') },
+      to: { moved: Math.abs(at(b.f) - given.to) > 0.5 / F, why: why('to'), ...edgeWords(endWord, 'to') },
+    },
+    inward, notes,
+  };
+  if (opts.has('json')) { console.log(JSON.stringify(result, null, 2)); return; }
+  console.log(`snap: ${source}, ${+F.toFixed(3)} fps`);
+  console.log(`  given     ${fix(given.from)} s to ${fix(given.to)} s (${(given.to - given.from).toFixed(2)} s)`);
+  console.log(`  proposed  ${fix(result.from, 4)} s to ${fix(result.to, 4)} s (${secs.toFixed(2)} s, ${frames} frames, frames ${a.f} to ${b.f})`);
+  const ef = result.edges.from, et = result.edges.to;
+  console.log(`  from ${fix(result.from, 4)}: ${ef.why}; ${pre ? `${pre} s before its first word` : 'at its first word'}${ef.lastBefore !== null ? ` (the word before ends at ${fix(ef.lastBefore, 2)} s)` : ''}`);
+  console.log(`      ${startWord > 4 ? "… " : ""}${quote(ef.before, 50)} | ${quote(ef.after, 50)}${startWord + 5 < n ? " …" : ""}`);
+  console.log(`  to   ${fix(result.to, 4)}: ${et.why}; ${post ? `${post} s after its last word` : 'at its last word'}${et.firstAfter !== null ? ` (the next word starts at ${fix(et.firstAfter, 2)} s)` : ''}`);
+  console.log(`      ${endWord + 1 > 4 ? "… " : ""}${quote(et.before, 50)} | ${et.after ? quote(et.after, 50) : "(the end of the words)"}${endWord + 6 < n ? " …" : ""}`);
+  if (inward) console.log(`  or inside the given stretch: ${fix(inward.from, 4)} s to ${fix(inward.to, 4)} s (${(inward.to - inward.from).toFixed(2)} s), its whole sentences only`);
+  console.log(`  text (${passage.length} words, ${sentences} sentence${sentences === 1 ? '' : 's'}):`);
+  console.log(`    ${result.text}`);
+  for (const x of notes) console.log(`  note: ${x}`);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// SubRip
+
+type Cue = { start: number; end: number; lines: string[] };
+function srtTime(s: string): number | undefined {
+  const m = /^(?:(\d+):)?(\d{1,2}):(\d{2})[,.](\d{1,3})$/.exec(s.trim());
+  if (!m) return undefined;
+  return (m[1] ? +m[1] * 3600 : 0) + +m[2] * 60 + +m[3] + +m[4].padEnd(3, '0') / 1000;
+}
+function parseSrt(file: string): Cue[] {
+  const cues: Cue[] = [];
+  for (const block of readText(file).split(/\n[ \t]*\n/)) {
+    const ls = block.split('\n').map((l) => l.trimEnd());
+    const k = ls.findIndex((l) => l.includes('-->'));
+    if (k < 0) continue;
+    const m = /^\s*(\S+)\s*-->\s*(\S+)/.exec(ls[k]);
+    const a = m ? srtTime(m[1]) : undefined, b = m ? srtTime(m[2]) : undefined;
+    if (a === undefined || b === undefined) fail(`${rel(file)}: a timing line SubRip can't read: "${ls[k].trim()}" (00:00:01,000 --> 00:00:03,500)`);
+    const lines = ls.slice(k + 1).filter((l) => l.trim() !== '');
+    if (lines.length && b > a) cues.push({ start: a, end: b, lines });
+  }
+  return cues.sort((x, y) => x.start - y.start);
+}
+// (a language written without spaces: two of its lines join with nothing between them)
+const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u3000-\u303f\uff00-\uffef]/u;
+const plain = (l: string) => l.replace(/<[^>]*>/g, '').replace(/\{\\[^}]*\}/g, '').trim();
+function joinLines(lines: string[]): string {
+  return lines.map(plain).filter(Boolean).reduce((s, l) => !s ? l : s + (CJK.test(s.slice(-1)) && CJK.test(l[0]) ? '' : ' ') + l, '');
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// words
+
+function words() {
+  const srt = inputPath(positional[0], 'the caption file: words <file.srt> --out <words.json>');
+  const out = outPath('words.json');
+  const cues = parseSrt(srt);
+  if (!cues.length) fail(`${rel(srt)}: no cues`);
+  const seg = new Intl.Segmenter(undefined, { granularity: 'word' });
+  const lines = cues.map((c) => {
+    const text = joinLines(c.lines);
+    // (a run with no spaces, as Japanese and Chinese are written: its words, a mark kept on the word before it)
+    const toks: string[] = [];
+    for (const t of text.split(/\s+/).filter(Boolean)) {
+      if (!CJK.test(t) || graphemes(t).length <= 4) { toks.push(t); continue; }
+      for (const s of seg.segment(t)) {
+        if (!s.segment.trim()) continue;
+        if (!s.isWordLike && toks.length && CJK.test(t)) toks[toks.length - 1] += s.segment;
+        else toks.push(s.segment);
+      }
+    }
+    const len = toks.map((t) => graphemes(t).length);
+    const total = len.reduce((x, y) => x + y, 0) + Math.max(0, toks.length - 1); // (a space's share between words)
+    let acc = 0;
+    const ws = toks.map((w, i) => {
+      const s = c.start + (c.end - c.start) * acc / total;
+      acc += len[i];
+      const e = c.start + (c.end - c.start) * acc / total;
+      acc += 1;
+      return { w, start: +s.toFixed(3), end: +e.toFixed(3) };
+    });
+    return { text, words: ws };
+  });
+  writeFileSync(out, JSON.stringify({ lines }, null, 2) + '\n', 'utf8');
+  const n = lines.reduce((x, l) => x + l.words.length, 0);
+  console.log(`${rel(out)}: ${lines.length} lines (one a cue), ${n} words, ${fix(cues[0].start, 2)} to ${fix(cues[cues.length - 1].end, 2)} s, from ${rel(srt)}`);
+  console.log('  each cue\'s words are spread over its time by their length: a cue\'s edges are exact, a word\'s are estimates (align.py song <media> --lyrics <text> times them on the voice)');
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// shots
+
+function shots() {
+  const src = inputPath(positional[0], 'the media: shots <media> --out <dir>');
+  const dir = path.resolve(ROOT, opt('out') ?? fail('needs --out <dir> (shots.json and the contact sheets go there)'));
+  const m = media(src);
+  const a = seconds('from') ?? 0, b = Math.min(seconds('to') ?? m.vdur, m.vdur);
+  if (!(b > a)) fail(`--from ${a} --to ${b}: an empty stretch (the media is ${m.vdur.toFixed(2)} s)`);
+  const th = numOpt('threshold', 0.3, (x) => x > 0 && x < 1, 'a scene score between 0 and 1 (0.3 to 0.5 is the usual range)');
+  const F = m.fps, dur = b - a, total = Math.round(dur * F);
+  const r = ffmpeg(['-nostats', '-ss', String(a), '-t', String(dur), '-i', src, '-an', '-sn', '-dn',
+    '-vf', `select='gt(scene,${th})',metadata=print`, '-f', 'null', '-'], `reading ${rel(src)}'s scene scores`);
+  const found: { t: number; score: number }[] = [];
+  for (const x of r.err.matchAll(/pts_time:(-?[\d.]+)[\s\S]*?lavfi\.scene_score=([\d.]+)/g)) found.push({ t: +x[1], score: +x[2] });
+  // (a cut on a frame: one within two frames of another is the same change, a flash or a fast dissolve)
+  const cuts: { f: number; score: number }[] = [];
+  for (const c of found) {
+    const f = Math.round(c.t * F);
+    if (f <= 0 || f >= total) continue;
+    const prev = cuts[cuts.length - 1];
+    if (prev && f - prev.f <= 2) { if (c.score > prev.score) { prev.f = f; prev.score = c.score; } continue; }
+    cuts.push({ f, score: c.score });
+  }
+  const edges = [0, ...cuts.map((c) => c.f), total];
+  const list = edges.slice(0, -1).map((f, i) => ({ start: t4(f / F), end: t4(edges[i + 1] / F), f0: f, f1: edges[i + 1] }));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, 'shots.json'), JSON.stringify(list.map(({ start, end }) => ({ start, end })), null, 2) + '\n', 'utf8');
+
+  // contact sheets: each shot's first, middle and last frame, the centred 9:16 window outlined
+  const tw = m.w >= m.h ? 480 : 270, th2 = even(tw * m.h / m.w), band = 24, pad = 6;
+  const picks = list.map((s) => [s.f0, Math.min(s.f1 - 1, Math.round((s.f0 + s.f1) / 2)), Math.max(s.f0, s.f1 - 1)]);
+  const uniq = [...new Set(picks.flat())].sort((x, y) => x - y);
+  const work = tmp();
+  const sheets: string[] = [];
+  try {
+    const ww = Math.round(th2 * 9 / 16), wx = Math.round((tw - ww) / 2);
+    const boxes = [
+      ...(m.w / m.h > 9 / 16 + 0.01 ? [`drawbox=x=${wx}:y=0:w=${ww}:h=${th2}:color=yellow:t=2`] : []),
+      ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => `drawbox=x=${Math.round(k * tw / 10) - 1}:y=0:w=2:h=${k === 5 ? 16 : 9}:color=white@0.9:t=fill`),
+    ];
+    const sel = uniq.map((f) => `eq(n,${f})`).join('+');
+    ffmpeg(['-nostats', '-ss', String(a), '-t', String(dur), '-i', src, '-an', '-sn', '-dn',
+      '-vf', `select='${sel}',scale=${tw}:${th2},setsar=1,${boxes.join(',')},pad=iw:ih+${band}:0:${band}:color=0x1c1c1c`,
+      '-fps_mode', 'passthrough', path.join(work, 'u%05d.png')], 'drawing the shots\' frames');
+    // (a frame the stretch ends before, when the media is shorter than its header says: the last one read)
+    const fileOf = (f: number) => {
+      for (let k = uniq.indexOf(f); k >= 0; k--) { const p = path.join(work, `u${String(k + 1).padStart(5, '0')}.png`); if (existsSync(p)) return p; }
+      return broke(`ffmpeg drew none of ${rel(src)}'s frames between ${a} and ${b} s`);
+    };
+    const ROWS = 6;
+    for (let s0 = 0, k = 1; s0 < list.length; s0 += ROWS, k++) {
+      const part = list.slice(s0, s0 + ROWS);
+      const seq = path.join(work, `s${k}`);
+      mkdirSync(seq);
+      let i = 0;
+      for (const [j] of part.entries()) for (const f of picks[s0 + j]) copyFileSync(fileOf(f), path.join(seq, `${String(++i).padStart(4, '0')}.png`));
+      const labels: string[] = [];
+      part.forEach((s, r2) => {
+        const y = pad + r2 * (th2 + band + pad) + 5;
+        const at = [s.f0, picks[s0 + r2][1], picks[s0 + r2][2]].map((f) => (f / F).toFixed(2));
+        labels.push(label(`shot ${s0 + r2 + 1}  ${s.start.toFixed(2)}-${s.end.toFixed(2)} s`, pad + 6, y, 15));
+        labels.push(label(`middle ${at[1]} s`, pad + (tw + pad) + 6, y, 15));
+        labels.push(label(`last ${at[2]} s`, pad + 2 * (tw + pad) + 6, y, 15));
+      });
+      const out = path.join(dir, `shots-${k}.png`);
+      const tile = `tile=3x${part.length}:padding=${pad}:margin=${pad}:color=0x1c1c1c`;
+      const args = (lab: boolean) => ['-loglevel', 'error', '-framerate', '1', '-i', path.join(seq, '%04d.png'), '-vf', lab && labels.length ? `${tile},${labels.join(',')}` : tile, '-frames:v', '1', '-update', '1', out];
+      if (!hasFilter('drawtext') || run(FFMPEG, ['-nostdin', '-hide_banner', '-y', ...args(true)]).code !== 0) ffmpeg(args(false), 'tiling the contact sheet');
+      sheets.push(out);
+    }
+  } finally { drop(work); }
+  console.log(`shots: ${rel(src)} ${fix(a, 2)}-${fix(b, 2)} s (${dur.toFixed(2)} s at ${+F.toFixed(3)} fps): ${list.length} shot${list.length === 1 ? '' : 's'}, ${cuts.length} cut${cuts.length === 1 ? '' : 's'} where the scene score passes ${th}`);
+  list.forEach((s, i) => console.log(`  ${String(i + 1).padStart(2)}  ${s.start.toFixed(3)}-${s.end.toFixed(3)} s  (${(s.end - s.start).toFixed(2)} s)${i ? `  cut score ${cuts[i - 1].score.toFixed(2)}` : ''}`));
+  console.log(`  ${rel(path.join(dir, 'shots.json'))} (times in the stretch's own time: 0 s at ${fix(a, 2)} s)`);
+  console.log(`  contact sheets: ${sheets.map(rel).join(', ')}: each shot's first, middle and last frame, the centred 9:16 window in yellow, ticks at each tenth of the width (x in cut's plan)`);
+  if (!cuts.length) console.log('  no cut found: one shot. A slow dissolve or a moving camera passes no threshold; a lower --threshold (0.2) finds softer cuts');
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// cut
+
+function cut() {
+  const src = inputPath(positional[0], 'the media: cut <media> --from s --to s --plan <plan.json> --out <picture.mp4>');
+  const m = media(src);
+  const a = need('from', 'where the cut starts in the media'), b0 = need('to', 'where it ends');
+  if (!(b0 > a)) fail(`--from ${a} --to ${b0}: the cut ends before it starts`);
+  if (a >= m.vdur) fail(`--from ${a}: past the media's end (${m.vdur.toFixed(2)} s)`);
+  const b = Math.min(b0, m.vdur);
+  const planFile = inputPath(opt('plan'), '--plan <plan.json> ({"shots": [{"at": 0, "x": 0.5}, ...]})');
+  const out = outPath('picture.mp4');
+  const { W: TW, H: TH } = parseSize(opt('size', '1080x1920')!);
+  const F = m.fps, dur = b - a, total = Math.round(dur * F);
+  // the window: the largest of the target's shape in the source, moved across it (or down it, in a taller source)
+  const A = TW / TH;
+  let cw: number, ch: number;
+  if (m.w / m.h > A) { ch = m.h; cw = Math.min(m.w - (m.w % 2), even(m.h * A)); }
+  else { cw = m.w; ch = Math.min(m.h - (m.h % 2), even(m.w / A)); }
+  const plan = readJson(planFile);
+  const entries: any[] = Array.isArray(plan?.shots) ? plan.shots : fail(`${rel(planFile)}: {"shots": [{"at": 0, "x": 0.5}, {"at": 4.2, "fit": true}, ...]}`);
+  if (!entries.length) fail(`${rel(planFile)}: its "shots" list is empty`);
+  type Seg = { f0: number; f1: number; fit: boolean; x: number; y: number; left: number; top: number; clamped: string };
+  const segs: Seg[] = [];
+  entries.forEach((e, i) => {
+    const where = `${rel(planFile)} shot ${i + 1}`;
+    if (typeof e?.at !== 'number' || !(e.at >= 0)) fail(`${where}: "at" (seconds in the cut's own time) is missing or negative`);
+    const fit = e.fit === true;
+    if (!fit && (typeof e.x !== 'number' || !(e.x >= 0 && e.x <= 1))) fail(`${where}: "x" (the window's centre, 0 to 1 across the source) or "fit": true`);
+    if (e.y !== undefined && (typeof e.y !== 'number' || !(e.y >= 0 && e.y <= 1))) fail(`${where}: "y" is a fraction, 0 to 1 down the source`);
+    const f0 = Math.round(e.at * F);
+    if (i === 0 && f0 !== 0) fail(`${where}: the first shot is at ${e.at} s; start the plan at 0 (what the cut shows from its first frame)`);
+    if (segs.length && f0 <= segs[segs.length - 1].f0) fail(`${where}: at ${e.at} s is not after the shot before it (each "at" later than the last, on different frames)`);
+    if (f0 >= total) { console.log(`  note: ${where} at ${e.at} s is past the cut's end (${dur.toFixed(2)} s): left out`); return; }
+    const x = fit ? 0.5 : e.x, y = e.y ?? 0.5;
+    const rawL = Math.round(x * m.w - cw / 2), rawT = Math.round(y * m.h - ch / 2);
+    const left = clamp(rawL, 0, m.w - cw), top = clamp(rawT, 0, m.h - ch);
+    const clamped = fit ? '' : rawL < left ? 'held at the left edge' : rawL > left ? 'held at the right edge' : rawT !== top ? 'held at an edge' : '';
+    segs.push({ f0, f1: total, fit, x, y, left, top, clamped });
+  });
+  segs.forEach((s, i) => { if (i < segs.length - 1) s.f1 = segs[i + 1].f0; });
+  // a fit shot's crop isn't seen: it keeps the window where it was, so the expression changes only where it shows
+  segs.forEach((s, i) => { if (s.fit && i > 0) { s.left = segs[i - 1].left; s.top = segs[i - 1].top; } });
+  // values held between frames: each change half a frame before its frame, so a time's rounding can't move it
+  const T = (f: number) => ((f - 0.5) / F).toFixed(6);
+  const piecewise = (vals: number[]) => {
+    // (built from the last shot back; a shot with the same value as the next needs no change of its own)
+    let e = String(vals[vals.length - 1]);
+    for (let i = vals.length - 2; i >= 0; i--) if (vals[i] !== vals[i + 1]) e = `if(lt(t,${T(segs[i + 1].f0)}),${vals[i]},${e})`;
+    return e;
+  };
+  const xe = piecewise(segs.map((s) => s.left)), ye = piecewise(segs.map((s) => s.top));
+  const scaleTo = `scale=${TW}:${TH}:flags=lanczos,setsar=1`;
+  const crop = `crop=w=${cw}:h=${ch}:x='${xe}':y='${ye}'`;
+  const fits = segs.filter((s) => s.fit);
+  let graph: string;
+  if (!fits.length) graph = `[0:v]setpts=PTS-STARTPTS,${crop},${scaleTo},format=yuv420p[v]`;
+  else {
+    const on = fits.map((s) => `gte(t,${T(s.f0)})*lt(t,${s.f1 >= total ? '1e9' : T(s.f1)})`).join('+');
+    graph = [
+      `[0:v]setpts=PTS-STARTPTS,split=3[c][b][f]`,
+      `[c]${crop},${scaleTo}[framed]`,
+      `[b]scale=${TW}:${TH}:force_original_aspect_ratio=increase,crop=${TW}:${TH},boxblur=20:2,setsar=1[fill]`,
+      `[f]scale=${TW}:${TH}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,setsar=1[whole]`,
+      `[fill][whole]overlay=(W-w)/2:(H-h)/2[fit]`,
+      `[framed][fit]overlay=0:0:enable='${on}',format=yuv420p[v]`,
+    ].join(';');
+  }
+  const part = out.replace(/(\.mp4)?$/i, '.part.mp4');
+  ffmpeg(['-ss', String(a), '-t', String(dur), '-i', src, '-filter_complex', graph, '-map', '[v]', ...(m.a ? ['-map', '0:a:0'] : []),
+    '-frames:v', String(total), '-c:v', 'libx264', '-preset', 'medium', '-crf', '16', '-pix_fmt', 'yuv420p',
+    ...(m.a ? ['-c:a', 'aac', '-b:a', '320k', '-ar', '48000', '-ac', '2'] : []), '-movflags', '+faststart', part], `cutting ${rel(src)}`, part);
+  place(part, out);
+  const got = media(out);
+  const scaleUp = TH / ch;
+  console.log(`cut: ${rel(src)} ${fix(a)}-${fix(b)} s (${m.w}x${m.h}, ${+F.toFixed(3)} fps) -> ${rel(out)}: ${got.w}x${got.h}, ${got.vdur.toFixed(3)} s, ${total} frames${m.a ? ', its sound kept' : ', no sound (the source has none)'}`);
+  if (b < b0) console.log(`  note: --to ${b0} is past the media's end: the cut ends there (${b.toFixed(3)} s)`);
+  for (const s of segs) {
+    const span = `${(s.f0 / F).toFixed(2)}-${(s.f1 / F).toFixed(2)} s`;
+    if (s.fit) {
+      const fw = m.w / m.h >= TW / TH ? TW : Math.round(TH * m.w / m.h), fh = m.w / m.h >= TW / TH ? Math.round(TW * m.h / m.w) : TH;
+      console.log(`  ${span.padEnd(16)} fit: the whole frame (about ${fw}x${fh}) on a blurred copy of itself`);
+    } else console.log(`  ${span.padEnd(16)} x ${s.x.toFixed(2)}${ch < m.h ? `, y ${s.y.toFixed(2)}` : ''}: the ${cw}x${ch} window from ${ch < m.h ? `(${s.left}, ${s.top})` : `x ${s.left}`} of ${ch < m.h ? `${m.w}x${m.h}` : m.w}${s.clamped ? ` (${s.clamped}: it can't leave the frame)` : ''}`);
+  }
+  if (segs.some((s) => !s.fit) && scaleUp > 1.05) console.log(`  the window is scaled up ${scaleUp.toFixed(2)}x to ${TW}x${TH}: softer than a picture made at that size (a video made with code-video renders sharp at it: render.ts video --size ${TW}x${TH})`);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// audio
+
+function audio() {
+  // (--media alone: the whole file, so the passage's render is taken as it is)
+  const whole = !!opt('media') && opt('from') === undefined && opt('to') === undefined;
+  const a = whole ? 0 : need('from', 'where the stretch starts');
+  const b = whole ? (() => { const m0 = media(inputPath(opt('media'), '--media <file>'), false); return m0.v ? m0.vdur : (m0.adur || m0.duration); })() : need('to', 'where it ends');
+  if (!(b > a)) fail(`--from ${a} --to ${b}: the stretch ends before it starts`);
+  const fi = numOpt('fade-in', 0.1, (x) => x >= 0 && x <= 10, 'seconds, 0 to 10');
+  const fo = numOpt('fade-out', 0.4, (x) => x >= 0 && x <= 10, 'seconds, 0 to 10');
+  const target = numOpt('target', -14, (x) => x >= -40 && x <= -5, 'integrated loudness in LUFS, such as -14');
+  const dur = b - a;
+  if (fi + fo > dur) fail(`--fade-in ${fi} and --fade-out ${fo} are longer than the stretch (${dur.toFixed(2)} s)`);
+  let src: string;
+  const notes: string[] = [];
+  if (opt('video')) {
+    if (opt('media')) fail('--video reads a dub\'s track; --media any file\'s sound: one or the other');
+    const v = opt('video')!;
+    const vdir = path.join(ROOT, 'videos', v);
+    if (!existsSync(path.join(vdir, 'video.json'))) fail(`--video ${v}: no videos/${v}/video.json in ${ROOT}`);
+    const code = opt('lang');
+    if (code) {
+      if (!/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(code)) fail(`--lang ${code}: a language code such as pt-BR, es or ja`);
+      const { dir, legacy } = langDir(vdir, code);
+      src = path.join(dir, 'mix.wav');
+      if (!existsSync(src)) fail(`no ${code} dub's full track: ${rel(src)} doesn't exist (dub.py writes it). For captions in ${code} over the original voice, the sound is the passage's own render: audio --media <picture.mp4>`);
+      if (legacy) notes.push(`${rel(dir)}/ is this project's older place for ${code} (from before 0.24.0), read where it is`);
+    } else fail(`--video reads a dub (--lang <code>). The original voice is the passage's own render, already on the short's clock: audio --media out/${v}/shorts/<name>/picture.mp4 (a video can play other files, several pieces or silence, which its mix alone doesn't say)`);
+  } else if (opt('media')) {
+    if (opt('lang')) fail('--lang picks a video\'s dub (with --video); with --media, name the dub\'s file itself');
+    src = inputPath(opt('media'), '--media <file>');
+  } else fail('needs --video <video> --lang <code> (a dub) or --media <file> (any file\'s sound: the passage\'s render for the original voice)');
+  const out = outPath('file.wav');
+  const m = media(src, false);
+  if (!m.a) fail(`${rel(src)} has no sound`);
+  const srcEnd = m.adur || m.duration;
+  if (a >= srcEnd) fail(`--from ${a}: past the sound's end (${srcEnd.toFixed(2)} s, ${rel(src)})`);
+  if (b > srcEnd + 0.001) notes.push(`the sound ends at ${srcEnd.toFixed(3)} s: the last ${(b - srcEnd).toFixed(3)} s are silence`);
+  const work = tmp();
+  try {
+    // 1. the stretch, its length to the sample, faded, as 32-bit float (nothing clips before the gain)
+    const cutWav = path.join(work, 'cut.wav');
+    const fades = [fi > 0 ? `afade=t=in:st=0:d=${fi}` : '', fo > 0 ? `afade=t=out:st=${(dur - fo).toFixed(6)}:d=${fo}` : ''].filter(Boolean);
+    ffmpeg(['-ss', String(a), '-t', String(dur), '-i', src, '-map', '0:a:0', '-af',
+      ['asetpts=PTS-STARTPTS', 'aresample=48000', 'aformat=sample_fmts=flt:channel_layouts=stereo', `apad=whole_dur=${dur.toFixed(6)}`, ...fades].join(','),
+      '-t', dur.toFixed(6), '-c:a', 'pcm_f32le', cutWav], `cutting ${rel(src)}`);
+    const before = loudness(cutWav);
+    // 2. one gain: toward the target, no further than the -1 dBTP ceiling allows
+    const CEIL = -1.0;
+    let gain = 0, why = '';
+    if (!(before.I > SILENT)) why = 'silent (under the -70 LUFS gate): left as it is';
+    else {
+      const want = target - before.I, room = CEIL - before.TP;
+      gain = Math.min(want, room);
+      if (room < want - 0.05) why = `the true peak bounds it: ${want > 0 ? '+' : ''}${want.toFixed(2)} dB would reach ${target} LUFS and take the peak to ${(before.TP + want).toFixed(1)} dBTP, over the ${CEIL} dBTP ceiling, so it stops ${(want - gain).toFixed(2)} dB short. No limiter or compressor: the mix keeps its dynamics; a louder short needs a louder mix (soundtrack's mix plan, "loudness")`;
+    }
+    const write = (g: number) => ffmpeg(['-i', cutWav, '-af', `volume=${g.toFixed(4)}dB`, '-ar', '48000', '-ac', '2', '-c:a', 'pcm_s24le', path.join(work, 'out.wav')], `writing ${rel(out)}`);
+    write(gain);
+    let after = loudness(path.join(work, 'out.wav'));
+    // (the gain is linear, so the peak moves with it; a rounding past the ceiling is taken back once)
+    if (after.TP > CEIL + 0.01 && Number.isFinite(after.TP)) { gain -= after.TP - CEIL + 0.02; write(gain); after = loudness(path.join(work, 'out.wav')); }
+    const part = out.replace(/(\.wav)?$/i, '.part.wav');
+    copyFileSync(path.join(work, 'out.wav'), part);
+    place(part, out);
+    console.log(`audio: ${rel(src)} ${fix(a)}-${fix(b)} s (${dur.toFixed(3)} s) -> ${rel(out)}: 48 kHz stereo, 24-bit; fades ${fi} s in, ${fo} s out`);
+    console.log(`  measured  ${db(before.I, 'LUFS')} integrated, true peak ${db(before.TP, 'dBTP')}, loudest 3 s ${db(before.S, 'LUFS')}`);
+    console.log(`  gain      ${gain >= 0 ? '+' : ''}${gain.toFixed(2)} dB toward ${target} LUFS${why ? `: ${why}` : ''}`);
+    console.log(`  result    ${db(after.I, 'LUFS')} integrated, true peak ${db(after.TP, 'dBTP')}, loudest 3 s ${db(after.S, 'LUFS')}`);
+    // (EBU R 128 s1, for short items: the loudest 3 s at most 5 LU over the target)
+    if (Number.isFinite(after.S) && after.I > SILENT && after.S > after.I + 5 + 0.05) console.log(`  note: its loudest 3 s are ${(after.S - after.I).toFixed(1)} LU over the whole: a loud moment that will stand out (EBU R 128 s1 keeps a short item's within 5 LU)`);
+    if (dur < 3) console.log(`  note: under 3 s, the integrated reading rests on few blocks: the numbers are rough`);
+    for (const x of notes) console.log(`  note: ${x}`);
+  } finally { drop(work); }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// captions
+
+// Where captions go on a 1080x1920 frame, scaled to other vertical sizes: 64 px bold type with a 5 px outline, the
+// block centred between x 120 and 780 (660 px, outline included) with its bottom edge at y 1248: clear of TikTok's
+// buttons (from x 780, below y 840), inside Google's vertical ad safe zone (672 px from the bottom) and Meta's (35%
+// from the bottom). Sheet's white box draws the same.
+const CAPTION = { px: 64, outline: 5, left: 120, right: 300, bottom: 672 };
+const RTL = new Set(['ar', 'he', 'iw', 'fa', 'ur', 'yi', 'ps', 'sd', 'ug', 'dv', 'ckb', 'syr']);
+type Script = 'latin' | 'ja' | 'zh-hans' | 'zh-hant' | 'ko' | 'deva' | 'beng' | 'arab' | 'hebr' | 'thai';
+// a face per script that each system ships (Windows, macOS) or that Noto has (anywhere else)
+const FACES: Record<Script, { win: string; mac: string; noto: string }> = {
+  latin: { win: 'Arial', mac: 'Arial', noto: 'Noto Sans' },
+  ja: { win: 'Yu Gothic', mac: 'Hiragino Sans', noto: 'Noto Sans CJK JP' },
+  'zh-hans': { win: 'Microsoft YaHei', mac: 'PingFang SC', noto: 'Noto Sans CJK SC' },
+  'zh-hant': { win: 'Microsoft JhengHei', mac: 'PingFang TC', noto: 'Noto Sans CJK TC' },
+  ko: { win: 'Malgun Gothic', mac: 'Apple SD Gothic Neo', noto: 'Noto Sans CJK KR' },
+  deva: { win: 'Nirmala UI', mac: 'Kohinoor Devanagari', noto: 'Noto Sans Devanagari' },
+  beng: { win: 'Nirmala UI', mac: 'Kohinoor Bangla', noto: 'Noto Sans Bengali' },
+  arab: { win: 'Arial', mac: 'Geeza Pro', noto: 'Noto Sans Arabic' },
+  hebr: { win: 'Arial', mac: 'Arial Hebrew', noto: 'Noto Sans Hebrew' },
+  thai: { win: 'Leelawadee UI', mac: 'Thonburi', noto: 'Noto Sans Thai' },
+};
+function scriptOf(code: string | undefined, text: string): Script {
+  const base = code?.split('-')[0].toLowerCase();
+  const sub = code?.split('-')[1]?.toLowerCase();
+  if (base === 'ja') return 'ja';
+  if (base === 'zh') return sub === 'hant' || sub === 'tw' || sub === 'hk' ? 'zh-hant' : 'zh-hans';
+  if (base === 'ko') return 'ko';
+  if (base && ['hi', 'mr', 'ne', 'sa'].includes(base)) return 'deva';
+  if (base === 'bn') return 'beng';
+  if (base && ['ar', 'fa', 'ur', 'ps', 'sd', 'ug', 'ckb'].includes(base)) return 'arab';
+  if (base && ['he', 'iw', 'yi'].includes(base)) return 'hebr';
+  if (base === 'th') return 'thai';
+  if (base) return 'latin';
+  // no --lang: the text's own script
+  if (/\p{Script=Arabic}/u.test(text)) return 'arab';
+  if (/\p{Script=Hebrew}/u.test(text)) return 'hebr';
+  if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text)) return 'ja';
+  if (/\p{Script=Hangul}/u.test(text)) return 'ko';
+  if (/\p{Script=Han}/u.test(text)) return 'zh-hans';
+  if (/\p{Script=Devanagari}/u.test(text)) return 'deva';
+  if (/\p{Script=Bengali}/u.test(text)) return 'beng';
+  if (/\p{Script=Thai}/u.test(text)) return 'thai';
+  return 'latin';
+}
+let FC: string | undefined;
+function fontconfigHas(family: string): boolean {
+  if (FC === undefined) { try { const r = Bun.spawnSync(['fc-list', ':', 'family'], { stdout: 'pipe', stderr: 'pipe' }); FC = r.exitCode === 0 ? r.stdout.toString() : ''; } catch { FC = ''; } }
+  return FC.split('\n').some((l) => l.split(',').some((f) => f.trim().toLowerCase() === family.toLowerCase()));
+}
+function defaultFace(script: Script): { face: string; how: string } {
+  const f = FACES[script];
+  if (WIN) return { face: f.win, how: 'Windows has it' };
+  if (fontconfigHas(f.noto)) return { face: f.noto, how: 'installed here' };
+  if (process.platform === 'darwin') return { face: f.mac, how: 'macOS has it' };
+  return { face: 'sans-serif', how: `${f.noto} isn't installed (fc-list), so fontconfig picks a sans face; install it, or name one with --font` };
+}
+// (libass sizes type by its line, ascent plus descent: Arial's em is 64/1.117 = 57 px at size 64, Noto Sans's 47 px)
+const LINE_PER_EM: Record<string, number> = { arial: 1.117, 'noto sans': 1.362 };
+/** A line's width in ems, roughly, for a bold sans: a check against the box, not a layout. */
+function ems(line: string): number {
+  let w = 0;
+  for (const g of graphemes(line)) {
+    if (/\s/.test(g)) w += 0.28;
+    else if (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303f\uff00-\uffef]/u.test(g)) w += 1;
+    else if (/[.,:;'!|il1ijtfrI()[\]\-]/.test(g)) w += 0.33;
+    else if (/[mwMW@%]/.test(g)) w += 0.9;
+    else if (/[A-Z0-9]/.test(g)) w += 0.68;
+    else if (/\p{Script=Arabic}/u.test(g)) w += 0.33; // (joined letters: measured 0.3 em in Arial Bold)
+    else if (/\p{Script=Hebrew}/u.test(g)) w += 0.5;
+    else w += 0.58;
+  }
+  return w;
+}
+const assTime = (t: number) => {
+  const cs = Math.max(0, Math.round(t * 100));
+  const h = Math.floor(cs / 360000), mi = Math.floor(cs / 6000) % 60, s = Math.floor(cs / 100) % 60;
+  return `${h}:${String(mi).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(cs % 100).padStart(2, '0')}`;
+};
+/** A SubRip line as ASS text: its braces kept as text, <i> <b> <u> as ASS's own, other tags left out. */
+function assText(line: string): string {
+  return line.replace(/\{\\[^}]*\}/g, '').replace(/[{}]/g, (c) => '\\' + c)
+    .replace(/<(\/?)([ibu])>/gi, (_, close, t) => `{\\${t.toLowerCase()}${close ? 0 : 1}}`).replace(/<[^>]*>/g, '');
+}
+
+type Box = { x0: number; x1: number; y0: number; y1: number };
+/** Where libass draws the captions at each time, on a mid-grey frame: the box of the pixels it changed (null where
+ *  it drew nothing). */
+function measureAss(ass: string, W: number, H: number, times: number[], fontsdir?: string): (Box | null)[] {
+  if (!times.length) return [];
+  let at = String(+times[times.length - 1].toFixed(3));
+  for (let i = times.length - 2; i >= 0; i--) at = `if(eq(N,${i}),${+times[i].toFixed(3)},${at})`;
+  const graph = `color=c=0x808080:s=${W}x${H}:r=1:d=${times.length},settb=1/1000,setpts='(${at})/TB',`
+    + `ass=filename=${filterPath(ass)}${fontsdir ? `:fontsdir=${filterPath(fontsdir)}` : ''},format=gray[v]`;
+  const r = run(FFMPEG, ['-nostdin', '-hide_banner', '-loglevel', 'error', '-filter_complex', graph, '-map', '[v]', '-fps_mode', 'passthrough', '-f', 'rawvideo', '-']);
+  if (r.code !== 0) broke(`libass couldn't draw ${rel(ass)} (ffmpeg exit ${r.code}): ${lastLine(r.err)}`);
+  const px = new Uint8Array(r.bytes.buffer, r.bytes.byteOffset, r.bytes.byteLength);
+  const size = W * H;
+  return times.map((_, k) => {
+    const f = px.subarray(k * size, (k + 1) * size);
+    if (f.length < size) return null;
+    const bg = f[0];
+    let x0 = W, x1 = -1, y0 = H, y1 = -1;
+    for (let y = 0; y < H; y++) {
+      const row = y * W;
+      for (let x = 0; x < W; x++) {
+        if (Math.abs(f[row + x] - bg) > 24) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      }
+    }
+    return x1 < 0 ? null : { x0, x1, y0, y1 };
+  });
+}
+
+function captions() {
+  const srt = inputPath(positional[0], 'the caption file: captions <file.srt> --out <file.ass>');
+  const out = outPath('file.ass');
+  const { W, H } = parseSize(opt('size', '1080x1920')!);
+  const cues = parseSrt(srt);
+  if (!cues.length) fail(`${rel(srt)}: no cues`);
+  const code = opt('lang');
+  if (code && !/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(code)) fail(`--lang ${code}: a language code such as pt-BR, ar or ja`);
+  const all = cues.map((c) => c.lines.join(' ')).join(' ');
+  const script = scriptOf(code, all);
+  const rtl = code ? RTL.has(code.split('-')[0].toLowerCase()) : script === 'arab' || script === 'hebr';
+  const fontsdir = opt('fontsdir') ? inputPath(opt('fontsdir'), '--fontsdir <dir>') : undefined;
+  const chosen = opt('font') ? { face: opt('font')!, how: '--font' } : defaultFace(script);
+  if (/[,\n]/.test(chosen.face)) fail(`--font ${chosen.face}: a family name without commas`);
+  // the type and the box: 1080x1920's numbers, scaled to the frame; a landscape frame's own
+  const portrait = H > W;
+  const s = W / 1080;
+  const px = opt('px') !== undefined ? numOpt('px', CAPTION.px, (x) => x >= 8 && x <= H / 4, `type size in the frame's pixels, 8 to ${Math.floor(H / 4)}`)
+    : portrait ? Math.round(CAPTION.px * s) : Math.round(0.05 * H);
+  const left = portrait ? Math.round(CAPTION.left * s) : Math.round(0.10 * W);
+  const right = portrait ? Math.round(CAPTION.right * s) : Math.round(0.10 * W);
+  const bottom = portrait ? Math.round(CAPTION.bottom / 1920 * H) : Math.round(0.07 * H);
+  const outline = Math.max(1, Math.round(px * CAPTION.outline / CAPTION.px));
+  const boxed = opts.has('box'); // (BorderStyle 3: a dark box behind each line, its padding the outline's width)
+  const box = W - left - right;
+  const enc = rtl ? -1 : 1;
+  const head = [
+    '[Script Info]',
+    `; audara-studio shorts.ts captions, from ${path.basename(srt)}`,
+    'ScriptType: v4.00+',
+    `PlayResX: ${W}`,
+    `PlayResY: ${H}`,
+    'ScaledBorderAndShadow: yes',
+    'WrapStyle: 3',
+    '',
+    '[V4+ Styles]',
+    'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
+    `Style: Default,${chosen.face},${px},&H00FFFFFF,&H00FFFFFF,${boxed ? '&H60000000' : '&H00141414'},&H80000000,-1,0,0,0,100,100,0,0,${boxed ? 3 : 1},${boxed ? Math.round(px / 4) : outline},0,2,${left},${right},${bottom},${enc}`,
+    '',
+    '[Events]',
+    'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+  ];
+  const events = cues.map((c) => `Dialogue: 0,${assTime(c.start)},${assTime(c.end)},Default,,0,0,0,,${c.lines.map((l) => assText(l)).join('\\N')}`);
+  writeFileSync(out, [...head, ...events, ''].join('\n'), 'utf8');
+
+  // the report: the longest line, against the box
+  const lines = cues.flatMap((c, i) => c.lines.map((l) => ({ text: plain(l), cue: i })));
+  const longest = lines.reduce((x, y) => (graphemes(y.text).length > graphemes(x.text).length ? y : x));
+  const em = px / (LINE_PER_EM[chosen.face.toLowerCase()] ?? 1.25);
+  const est = (l: string) => Math.round(ems(l) * em);
+  const wide = lines.filter((l) => est(l.text) > box);
+  const many = cues.filter((c) => c.lines.length > 2);
+  console.log(`captions: ${cues.length} cues from ${rel(srt)} -> ${rel(out)}`);
+  console.log(`  ${W}x${H}: ${chosen.face} bold ${px} px (${chosen.how}), white with a ${outline} px dark outline, no box; the block's bottom at y ${H - bottom}, between x ${left} and ${W - right} (${box} px wide)${rtl ? '; right to left (Encoding -1)' : ''}`);
+  console.log(`  longest line: ${graphemes(longest.text).length} characters, "${longest.text}" (cue ${longest.cue + 1}): about ${est(longest.text)} px of the ${box} px box (an estimate)`);
+  if (wide.length) console.log(`  ${wide.length} line(s) estimated wider than the box: ${CJK.test(wide[0].text) && !/\s/.test(wide[0].text) ? 'with no spaces, libass doesn\'t wrap them: they run past the box. Break them in the SRT (subtitles.ts --vertical)' : 'libass wraps them at a space, onto another line'}`);
+  if (many.length) console.log(`  ${many.length} cue(s) of more than two lines: three lines reach up into the picture`);
+  // measured: as libass draws them, where this ffmpeg has it
+  if (hasFilter('ass')) {
+    // (a frame each, in memory: a whole long video's captions are measured by their 40 widest cues)
+    const MEASURE = 40;
+    const widestOf = (c: Cue) => Math.max(...c.lines.map((l) => est(plain(l)))) * 10 + c.lines.length;
+    const picked = cues.map((c, i) => ({ c, i })).sort((x, y) => widestOf(y.c) - widestOf(x.c)).slice(0, MEASURE).sort((x, y) => x.i - y.i);
+    if (cues.length > MEASURE) console.log(`  measuring the ${MEASURE} widest of the ${cues.length} cues`);
+    const boxes = measureAss(out, W, H, picked.map(({ c }) => (c.start + c.end) / 2), fontsdir);
+    const drawn = boxes.map((b, k) => ({ b, i: picked[k].i })).filter((x) => x.b) as { b: Box; i: number }[];
+    if (!drawn.length) console.log('  measured: libass drew nothing at the cues\' times (no face for these characters?): look at a burned frame');
+    else {
+      const widest = drawn.reduce((x, y) => (y.b.x1 - y.b.x0 > x.b.x1 - x.b.x0 ? y : x));
+      const highest = drawn.reduce((x, y) => (y.b.y0 < x.b.y0 ? y : x));
+      const lineH = px * 1.0;
+      console.log(`  measured (libass, this machine's faces): the widest caption ${widest.b.x1 - widest.b.x0 + 1} px with its outline (cue ${widest.i + 1}); the highest reaches y ${highest.b.y0} (cue ${highest.i + 1}), the lowest bottom y ${Math.max(...drawn.map((x) => x.b.y1))}`);
+      const past = drawn.filter((x) => x.b.x0 < left - outline - 2 || x.b.x1 > W - right + outline + 1);
+      if (past.length) console.log(`  ${past.length} caption(s) drawn past the box (cue ${past.slice(0, 5).map((x) => x.i + 1).join(', ')}): a line with no space libass can wrap at. Break it in the SRT`);
+      const tall = drawn.filter((x) => (x.b.y1 - x.b.y0) > 2.6 * lineH);
+      if (tall.length) console.log(`  ${tall.length} caption(s) drawn on three or more lines (cue ${tall.slice(0, 5).map((x) => x.i + 1).join(', ')}): shorter lines (subtitles.ts --vertical) keep them to two`);
+    }
+  } else console.log(`  not measured: this ffmpeg has no ass filter (libass), which burn needs too (${INSTALL})`);
+  if (fontsdir) console.log(`  fonts from ${rel(fontsdir)} come before the system's; a character the face lacks still falls back to another face, so look at a burned frame (sheet)`);
+  if (script !== 'latin' && !opt('font')) console.log(`  the ${script} script: ${chosen.face}; another face with --font (and --fontsdir for one in the project)`);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// burn
+
+function burn() {
+  const pic = inputPath(positional[0], 'the picture: burn <picture.mp4> --out <file.mp4>');
+  const out = outPath('file.mp4');
+  const m = media(pic);
+  const ass = opt('ass') ? inputPath(opt('ass'), '--ass <file.ass>') : undefined;
+  const sound = opt('audio') ? inputPath(opt('audio'), '--audio <file.wav>') : undefined;
+  const fontsdir = opt('fontsdir') ? inputPath(opt('fontsdir'), '--fontsdir <dir>') : undefined;
+  if (fontsdir && !ass) fail('--fontsdir is for the captions\' faces: it goes with --ass');
+  const enc = run(FFMPEG, ['-hide_banner', '-encoders']).out;
+  if (!/libx264/.test(enc)) fail(`this ffmpeg (${FFMPEG}) has no libx264 (H.264) encoder: install a full build (${INSTALL})`);
+  if (ass && !hasFilter('ass')) fail(`this ffmpeg (${FFMPEG}) has no ass filter: it was built without libass, which draws the captions. ${INSTALL}. Or set FFMPEG to another build's path`);
+  const notes: string[] = [];
+  let TW = m.w, TH = m.h;
+  if (opt('size')) {
+    ({ W: TW, H: TH } = parseSize(opt('size')!));
+    if (Math.abs(TW / TH - m.w / m.h) > 0.01 * (m.w / m.h)) fail(`--size ${TW}x${TH} has another shape than the picture (${m.w}x${m.h}): cut or render it at that shape first`);
+  }
+  const cap = opt('fps') !== undefined ? rate(opt('fps')) : 0;
+  if (opt('fps') !== undefined && !cap) fail(`--fps ${opt('fps')}: the most frames a second, such as 30`);
+  const outFps = cap && m.fps > cap + 0.01 ? cap : m.fps;
+  if (cap && m.fps <= cap + 0.01) notes.push(`the picture is ${+m.fps.toFixed(3)} fps, already within --fps ${cap}`);
+  if (ass) {
+    const head = readText(ass);
+    const rx = +(/^PlayResX:\s*(\d+)/m.exec(head)?.[1] ?? 0), ry = +(/^PlayResY:\s*(\d+)/m.exec(head)?.[1] ?? 0);
+    if (rx && ry && Math.abs(rx / ry - TW / TH) > 0.01 * (TW / TH)) notes.push(`the captions were laid out for ${rx}x${ry} and the picture is ${TW}x${TH}: they come out stretched. Make them for this shape: captions --size ${TW}x${TH}`);
+  }
+  const vf: string[] = [];
+  if (TW !== m.w || TH !== m.h) vf.push(`scale=${TW}:${TH}:flags=lanczos`, 'setsar=1');
+  if (outFps !== m.fps) vf.push(`fps=${outFps}`);
+  if (ass) vf.push(`ass=filename=${filterPath(ass)}${fontsdir ? `:fontsdir=${filterPath(fontsdir)}` : ''}`);
+  // (an untagged picture is taken as HD video is, BT.709, and tagged so: players guess otherwise)
+  if (!m.v?.color_space || m.v.color_space === 'unknown') vf.push('setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709');
+  vf.push('format=yuv420p');
+  const length = m.vdur;
+  const args = ['-i', pic];
+  if (sound) args.push('-i', sound);
+  const aIn = sound ? media(sound, false) : undefined;
+  if (sound && !aIn!.a) fail(`--audio ${opt('audio')}: no sound in it`);
+  const has = sound ? true : !!m.a;
+  args.push('-map', '0:v:0');
+  if (has) args.push('-map', sound ? '1:a:0' : '0:a:0');
+  args.push('-vf', vf.join(','), '-c:v', 'libx264', '-profile:v', 'high', '-preset', 'medium', '-crf', '18', '-pix_fmt', 'yuv420p',
+    '-g', String(Math.max(1, Math.round(2 * outFps))), '-flags', '+cgop');
+  if (has) args.push('-af', 'aresample=48000,aformat=channel_layouts=stereo,apad', '-c:a', 'aac', '-profile:a', 'aac_low', '-b:a', '192k', '-ar', '48000', '-ac', '2');
+  const part = out.replace(/(\.mp4)?$/i, '.part.mp4');
+  args.push('-t', length.toFixed(6), '-movflags', '+faststart', '-f', 'mp4', part);
+  ffmpeg(args, `burning ${rel(out)}`, part);
+  place(part, out);
+  const got = media(out);
+  const heard = sound ? aIn!.adur || aIn!.duration : m.adur;
+  if (has && Math.abs(heard - length) > 1 / m.fps) notes.push(heard > length ? `the sound is ${(heard - length).toFixed(2)} s longer than the picture: cut at the picture's end` : `the sound is ${(length - heard).toFixed(2)} s shorter than the picture: silence after it`);
+  if (!has) notes.push('no sound: the picture has none and no --audio was given');
+  const mb = (Bun.file(out).size / 1e6).toFixed(1);
+  console.log(`burn: ${rel(pic)}${ass ? ` + ${rel(ass)}` : ''}${sound ? ` + ${rel(sound)}` : ''} -> ${rel(out)}`);
+  console.log(`  ${got.w}x${got.h}, ${+got.fps.toFixed(3)} fps, ${got.vdur.toFixed(3)} s, H.264 ${got.v?.profile ?? ''} ${got.v?.pix_fmt ?? ''}, ${got.a ? `AAC ${got.a.sample_rate} Hz ${got.a.channels} ch` : 'no sound'}, ${mb} MB`);
+  for (const x of notes) console.log(`  note: ${x}`);
+  console.log(`  check it: bun <skill>/scripts/shorts.ts check ${rel(out)}; look at it: sheet ${rel(out)} --guides --out <file.png>`);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// sheet
+
+function sheet() {
+  const src = inputPath(positional[0], 'the file: sheet <file.mp4> --out <file.png>');
+  const out = outPath('file.png');
+  const m = media(src);
+  let times: number[];
+  if (opt('times')) {
+    if (opt('n')) fail('--n or --times, not both');
+    times = opt('times')!.split(',').map((x) => { const s = parseClock(x); if (s === undefined) fail(`--times ${opt('times')}: seconds or m:ss, separated by commas`); return s; });
+  } else {
+    const n = numOpt('n', 8, (x) => Number.isInteger(x) && x >= 1 && x <= 48, 'how many frames, 1 to 48');
+    times = Array.from({ length: n }, (_, i) => (i + 0.5) * m.vdur / n);
+  }
+  times = times.map((t) => clamp(t, 0, Math.max(0, m.vdur - 1 / (m.fps || 30))));
+  const portrait = m.h > m.w;
+  const tw = portrait ? 360 : 640, th = even(tw * m.h / m.w), band = 28, pad = 8;
+  const cols = Math.min(times.length, portrait ? 4 : 3), rows = Math.ceil(times.length / cols);
+  const guides = opts.has('guides');
+  // the guides, on the frame at its own size (so they scale down with it)
+  const sx = m.w / 1080, sy = m.h / 1920, t = Math.max(2, Math.round(m.w / 180));
+  const rect = (x0: number, y0: number, x1: number, y1: number, color: string, th2 = t) =>
+    `drawbox=x=${Math.round(x0)}:y=${Math.round(y0)}:w=${Math.round(x1 - x0)}:h=${Math.round(y1 - y0)}:color=${color}:t=${th2}`;
+  const marks = !guides ? [] : portrait ? [
+    rect(48 * sx, 288 * sy, m.w - 192 * sx, m.h - 672 * sy, 'yellow'),                          // Google's vertical ad safe zone
+    rect(0.06 * m.w, 0.14 * m.h, 0.94 * m.w, 0.65 * m.h, 'cyan'),                                // Meta's Reels ads
+    rect(120 * sx, 240 * sy, m.w - 120 * sx, m.h - 660 * sy, 'magenta'),                         // TikTok ads (third-party reading)
+    `drawbox=x=${Math.round(m.w - 240 * sx)}:y=${Math.round(0.42 * m.h)}:w=${Math.round(120 * sx)}:h=${Math.round(m.h - 660 * sy - 0.42 * m.h)}:color=magenta@0.35:t=fill`,
+    // the captions' box (three lines tall)
+    rect(CAPTION.left * sx, m.h - CAPTION.bottom * sy - 3 * CAPTION.px * sx, m.w - CAPTION.right * sx, m.h - CAPTION.bottom * sy, 'white', Math.max(1, Math.round(t / 2))),
+  ] : [rect(0.05 * m.w, 0.05 * m.h, 0.95 * m.w, 0.95 * m.h, 'yellow')];                          // 90% title-safe (SMPTE ST 2046-1)
+  const work = tmp();
+  try {
+    times.forEach((at, i) => {
+      ffmpeg(['-loglevel', 'error', '-ss', at.toFixed(3), '-i', src, '-frames:v', '1', '-an', '-sn',
+        '-vf', [...marks, `scale=${tw}:${th}`, 'setsar=1', `pad=iw:ih+${band}:0:${band}:color=0x1c1c1c`].join(','),
+        '-update', '1', path.join(work, `${String(i + 1).padStart(3, '0')}.png`)], `reading the frame at ${at.toFixed(2)} s`);
+    });
+    const labels = times.map((at, i) => label(`${at.toFixed(2)} s`, pad + (i % cols) * (tw + pad) + 6, pad + Math.floor(i / cols) * (th + band + pad) + 5, 18));
+    const sheetH = pad + rows * (th + band + pad);
+    const legend = !guides ? [] : portrait ? [
+      'yellow  Google ads: 288 top, 672 bottom, 48 left, 192 right',
+      'cyan  Meta Reels ads: 14% top, 35% bottom, 6% sides',
+      'magenta  TikTok ads: 240 top, 660 bottom, 120 sides, buttons',
+      '    (third-party readings of its templates, approximate)',
+      'white  the captions\' box',
+      'ad-overlay guides, not the platforms\' rules for posts',
+    ] : ['yellow  90% title-safe area (SMPTE ST 2046-1)'];
+    const legendH = legend.length ? legend.length * 24 + 12 : 0;
+    // (a sheet of one or two frames is widened for its legend's lines)
+    const tile = `tile=${cols}x${rows}:padding=${pad}:margin=${pad}:color=0x1c1c1c${legendH ? `,pad=w=${filterValue('max(iw,500)')}:h=ih+${legendH}:x=0:y=0:color=0x1c1c1c` : ''}`;
+    const legendLabels = legend.map((l, i) => label(l, pad + 4, sheetH + 6 + i * 24, 16, i === legend.length - 1 ? '0xbbbbbb' : 'white'));
+    const part = out.replace(/(\.png)?$/i, '.part.png');
+    const args = (lab: boolean) => ['-loglevel', 'error', '-framerate', '1', '-i', path.join(work, '%03d.png'), '-vf',
+      lab ? [tile, ...labels, ...legendLabels].join(',') : tile, '-frames:v', '1', '-update', '1', part];
+    let labelled = hasFilter('drawtext') && run(FFMPEG, ['-nostdin', '-hide_banner', '-y', ...args(true)]).code === 0;
+    if (!labelled) ffmpeg(args(false), 'tiling the sheet');
+    place(part, out);
+    console.log(`sheet: ${rel(src)} (${m.w}x${m.h}, ${m.vdur.toFixed(2)} s) -> ${rel(out)}: ${times.length} frame${times.length === 1 ? '' : 's'} at ${times.map((x) => x.toFixed(2)).join(', ')} s`);
+    if (!labelled) console.log(`  no labels: this ffmpeg has no drawtext (or no face for it); the frames are in that order, left to right${guides ? `; the guides: ${legend.map((l) => l.trim()).join('; ')}` : ''}`);
+    else if (guides) console.log(`  guides: ${legend.map((l) => l.trim()).join('; ')}`);
+  } finally { drop(work); }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// check
+
+/** The top-level boxes of an MP4, in order (ftyp, moov, mdat ...): faststart puts moov before mdat. */
+function topBoxes(file: string): string[] {
+  const fd = openSync(file, 'r');
+  try {
+    const size = fstatSync(fd).size, buf = Buffer.alloc(16), out: string[] = [];
+    let pos = 0;
+    while (pos + 8 <= size && out.length < 100) {
+      readSync(fd, buf, 0, 16, pos);
+      let len = buf.readUInt32BE(0);
+      const type = buf.toString('latin1', 4, 8);
+      if (len === 1) len = Number(buf.readBigUInt64BE(8));
+      else if (len === 0) len = size - pos;
+      if (len < 8) break;
+      out.push(type);
+      pos += len;
+    }
+    return out;
+  } finally { closeSync(fd); }
+}
+/** The luma of a file's first or last frame: its brightest pixel and its mean (signalstats, 8-bit). */
+function frameLuma(file: string, which: 'first' | 'last'): { max: number; avg: number } | null {
+  const args = which === 'first' ? ['-i', file, '-frames:v', '1'] : ['-sseof', '-0.5', '-i', file];
+  const r = run(FFMPEG, ['-nostdin', '-hide_banner', '-nostats', ...args, '-an', '-sn', '-vf', 'signalstats,metadata=print', '-f', 'null', '-']);
+  const maxes = [...r.err.matchAll(/lavfi\.signalstats\.YMAX=(\d+)/g)], avgs = [...r.err.matchAll(/lavfi\.signalstats\.YAVG=([\d.]+)/g)];
+  if (!maxes.length) return null;
+  const k = which === 'first' ? 0 : maxes.length - 1;
+  return { max: +maxes[k][1], avg: +(avgs[Math.min(k, avgs.length - 1)]?.[1] ?? 0) };
+}
+
+function check() {
+  const file = inputPath(positional[0], 'the file: check <file.mp4>');
+  const m = media(file, false);
+  let fails = 0, warns = 0;
+  const ok = (s: string) => console.log(`ok    ${s}`);
+  const warn = (s: string) => { warns++; console.log(`WARN  ${s}`); };
+  const bad = (s: string) => { fails++; console.log(`FAIL  ${s}`); };
+  console.log(`check: ${rel(file)}`);
+  const v = m.v, F = m.fps;
+  if (!v) bad('no picture');
+  else {
+    // length, against the stretch it was cut from
+    const a = seconds('from'), b = seconds('to');
+    if ((a === undefined) !== (b === undefined)) fail('--from and --to go together: the stretch the file was cut from');
+    const frames = Math.round(m.vdur * F);
+    if (a !== undefined && b !== undefined) {
+      const want = b - a, off = m.vdur - want;
+      if (Math.abs(off) <= 1 / F + 1e-3) ok(`length ${m.vdur.toFixed(3)} s (${frames} frames), the stretch's ${want.toFixed(3)} s to a frame`);
+      else bad(`length ${m.vdur.toFixed(3)} s: the stretch ${a}-${b} s is ${want.toFixed(3)} s, ${Math.abs(off).toFixed(3)} s ${off > 0 ? 'longer' : 'shorter'} (${Math.round(Math.abs(off) * F)} frames)`);
+    } else ok(`length ${m.vdur.toFixed(3)} s (${frames} frames)`);
+    if (m.vdur > 180) warn(`over 3 minutes: YouTube doesn't count it as a Short, Instagram doesn't recommend a reel that long to new viewers`);
+    // size
+    const shape = Math.abs(m.w / m.h - 9 / 16) < 0.01 ? '9:16' : Math.abs(m.w / m.h - 16 / 9) < 0.01 ? '16:9' : Math.abs(m.w / m.h - 1) < 0.01 ? '1:1' : Math.abs(m.w / m.h - 4 / 5) < 0.01 ? '4:5' : `${(m.w / m.h).toFixed(3)}:1`;
+    if (m.w % 2 || m.h % 2) bad(`size ${m.w}x${m.h}: odd, which H.264 players refuse`);
+    else ok(`size ${m.w}x${m.h} (${shape})`);
+    // frame rate
+    const real = rate(v.r_frame_rate), avg = rate(v.avg_frame_rate);
+    if (real && avg && Math.abs(real - avg) / real > 0.005) warn(`frame rate ${+avg.toFixed(3)} fps on average against ${+real.toFixed(3)} fps: a variable rate, which some apps play unevenly`);
+    if (F > 60.01) bad(`frame rate ${+F.toFixed(3)} fps: over 60, more than the destinations play`);
+    else ok(`frame rate ${+F.toFixed(3)} fps${F > 40.01 ? ' (X on the web takes 40 at most: burn --fps 30 for it)' : ''}`);
+    // codecs
+    if (v.codec_name !== 'h264') bad(`video codec ${v.codec_name}: the destinations all take H.264 (burn writes it)`);
+    else if (!/^high$/i.test(v.profile ?? '')) warn(`H.264 profile ${v.profile}: burn writes High, which every destination takes`);
+    else ok(`H.264 High${v.level ? `, level ${(v.level / 10).toFixed(1)}` : ''}`);
+    if (v.pix_fmt !== 'yuv420p') bad(`pixel format ${v.pix_fmt}: phones play yuv420p (8-bit 4:2:0); others fail or are converted`);
+    else ok('pixel format yuv420p');
+  }
+  // the index at the front
+  const boxes = topBoxes(file);
+  const moov = boxes.indexOf('moov'), mdat = boxes.indexOf('mdat');
+  if (moov < 0) bad(`no moov box among ${boxes.slice(0, 6).join(', ') || 'none'}: not a complete MP4`);
+  else if (mdat >= 0 && moov > mdat) bad('the index (moov) is after the media (mdat): it plays only once downloaded. ffmpeg -movflags +faststart puts it in front (burn does)');
+  else ok('faststart: the index (moov) is before the media');
+  // sound
+  const a = m.a;
+  if (!a) warn('no sound');
+  else {
+    const parts = [`${a.codec_name}${a.profile ? ` ${a.profile}` : ''}`, `${a.sample_rate} Hz`, `${a.channels} channel${a.channels === 1 ? '' : 's'}`];
+    if (a.codec_name !== 'aac') bad(`audio ${parts.join(', ')}: the destinations take AAC`);
+    else if (+a.sample_rate !== 48000 && +a.sample_rate !== 44100) warn(`audio ${parts.join(', ')}: 48 kHz (or 44.1) is what the destinations take`);
+    else if (a.channels !== 2) warn(`audio ${parts.join(', ')}: stereo is what the destinations expect`);
+    else ok(`audio ${parts.join(', ')}`);
+    const l = loudness(file, a.channels === 1);
+    const level = `${db(l.I, 'LUFS')} integrated, true peak ${db(l.TP, 'dBTP')}`;
+    if (!(l.I > SILENT)) bad(`sound: silent (${level})`);
+    else if (l.TP >= 0) bad(`sound: ${level}: it clips once decoded (the ceiling is -1 dBTP: audio --target sets the level with room)`);
+    else if (l.TP > -1.0) warn(`sound: ${level}: over the -1 dBTP ceiling, so a platform's own encode can clip it (an AAC encode moves peaks a little either way)`);
+    else if (Math.abs(l.I - -14) > 2) warn(`sound: ${level}: platforms play about -14 LUFS, turning louder files down and quieter ones mostly not up (audio --target -14)`);
+    else ok(`sound: ${level}`);
+  }
+  // first and last frames
+  if (v) for (const which of ['first', 'last'] as const) {
+    const y = frameLuma(file, which);
+    if (!y) warn(`${which} frame: couldn't read it`);
+    else if (y.max <= 32) bad(`${which} frame is black (brightest pixel ${y.max} of 255): ${which === 'first' ? 'the feed shows it as the short starts, and some apps take it for the cover' : 'it ends on nothing; a loop back to the start shows a black flash'}`);
+    else ok(`${which} frame isn't black (brightest pixel ${y.max}, mean ${y.avg.toFixed(0)})`);
+  }
+  console.log(fails ? `\n${fails} failure${fails === 1 ? '' : 's'}${warns ? `, ${warns} warning${warns === 1 ? '' : 's'}` : ''}` : `\npasses${warns ? `, ${warns} warning${warns === 1 ? '' : 's'}` : ''}`);
+  if (fails) process.exit(1);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+
+({ snap, words, shots, cut, audio, captions, burn, sheet, check } as Record<string, () => void>)[mode]();

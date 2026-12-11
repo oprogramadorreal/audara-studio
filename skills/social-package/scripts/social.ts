@@ -1,0 +1,861 @@
+#!/usr/bin/env bun
+// audara-studio social-package: check a post against what its destination documents, and make its cover.
+// Nothing to install: Bun runs it; ffprobe and ffmpeg (on PATH, or where FFPROBE and FFMPEG point) read the
+// video and draw the cover.
+//
+// Usage (from the project folder; paths are relative to it):
+//   check: bun <skill>/scripts/social.ts check <post folder> [--media <file.mp4>] [--premium] [--destination <name>]
+//          The post folder is posts/<destination>/<code>/: a whole video's (videos/<video>/posts/...) or a
+//          short's (videos/<video>/shorts/<name>/posts/...). The destination comes from that path, or from
+//          --destination: youtube-shorts, instagram, tiktok, x, facebook, linkedin, threads, bluesky.
+//          Its text, text.txt (for youtube-shorts, title.txt and description.txt), is counted as the destination
+//          counts it: characters, not bytes; X's weighted count (a link 23, Chinese, Japanese, Korean and emoji 2
+//          each, most other characters 1); Bluesky's graphemes. Hashtags, @mentions and links are counted too.
+//          Caption files in the folder (.srt, .vtt) are held to what the destination takes; a missing upload.md
+//          is noted. --media: the file to upload, read with ffprobe: its length, size, frame rate, shape, codecs
+//          (H.264 or HEVC with AAC), 4:2:0 colour, its index at the front (faststart) and its bytes.
+//          --premium: the X account has Premium (posts up to 25,000 characters, longer and bigger videos).
+//          FAIL is a limit the destination documents for where it is posted (its app, its web upload or its
+//          publishing API, as the line says): it would refuse, cut or ignore the post there. warn and note are
+//          advice. Exit 1 on a FAIL, 2 when the command is wrong.
+//   cover: bun <skill>/scripts/social.ts cover <video | image.png> [--at <s | m:ss>] --out <cover.jpg> [--preview <png>]
+//          The frame at --at (the first frame without it), or the image given, as an sRGB JPEG at its own size,
+//          about quality 93, lowered until the file is under 8 MB (Instagram's limit for a cover; the others
+//          take more). --preview: a PNG of it at full size, beside the centre 3:4 the Instagram profile grid
+//          shows and small (135 px wide, as a feed shows a cover), labelled.
+//
+// Every limit is in LIMITS below, with where it is documented and the day that page was read. They change
+// often: when a platform's own page says otherwise, the page is right, and LIMITS is what to update.
+
+import { closeSync, copyFileSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const argv = process.argv.slice(2);
+const MODES = ['check', 'cover'];
+const mode = argv[0] && !argv[0].startsWith('--') ? argv[0] : '';
+const rest = argv.slice(1);
+const VALUED = new Set(['media', 'destination', 'at', 'out', 'preview']);
+const MODE_OF: Record<string, string> = { media: 'check', destination: 'check', premium: 'check', at: 'cover', out: 'cover', preview: 'cover' };
+const opts = new Map<string, string>();
+const positional: string[] = [];
+for (let i = 0; i < rest.length; i++) {
+  const a = rest[i];
+  if (!a.startsWith('--')) { positional.push(a); continue; }
+  const k = a.slice(2);
+  if (k === 'help' || k === 'h') opts.set('help', '1');
+  else if (k === 'premium') opts.set('premium', '1');
+  else if (VALUED.has(k)) {
+    const v = rest[i + 1];
+    if (v === undefined || v.startsWith('--')) fail(`--${k} needs a value`);
+    opts.set(k, v); i++;
+  } else fail(`unknown option --${k} (see: bun <skill>/scripts/social.ts --help)`);
+}
+const opt = (k: string, d?: string) => opts.get(k) ?? d;
+
+function fail(msg: string): never { console.error(`social: ${msg}`); process.exit(2); }
+function usage(): never {
+  // the header: the comment lines after the #! line, up to the first that isn't one
+  const lines = readFileSync(import.meta.path, 'utf8').split(/\r?\n/).slice(1);
+  const end = lines.findIndex((l) => !l.startsWith('//'));
+  console.log(lines.slice(0, end < 0 ? lines.length : end).map((l) => l.slice(3)).join('\n'));
+  process.exit(0);
+}
+if (!mode || opts.has('help') || mode === 'help') usage();
+if (!MODES.includes(mode)) fail(`unknown mode "${mode}": use ${MODES.join(' or ')}`);
+for (const k of opts.keys()) if (MODE_OF[k] && MODE_OF[k] !== mode) fail(`--${k} is for ${MODE_OF[k]}, not ${mode}`);
+
+// ---------------------------------------------------------------------------------------------------------------
+// The limits, each with its source and the day it was read (out of the research behind this skill, 2026-12-11).
+// A size in "MB" or "GB" on a platform's page is read as 1024-based (the larger reading, so a FAIL is never
+// stricter than the page); Bluesky's is given in bytes.
+
+const KiB = 1024, MiB = 1024 * KiB, GiB = 1024 * MiB;
+type Source = { name: string; url: string };
+type Rule = { n: number; src: Source; read: string };
+const rule = (n: number, src: Source, read = '2026-12-11'): Rule => ({ n, src, read });
+
+const SRC = {
+  ytSettings: { name: 'YouTube Help, video settings', url: 'https://support.google.com/youtube/answer/57404' },
+  ytHashtags: { name: 'YouTube Help, hashtags', url: 'https://support.google.com/youtube/answer/6390658' },
+  ytShorts: { name: 'YouTube Help, Shorts up to 3 minutes', url: 'https://support.google.com/youtube/answer/15424877' },
+  ytLinks: { name: 'YouTube Help, links in Shorts', url: 'https://support.google.com/youtube/answer/13748639' },
+  ytTitleShown: { name: 'vidIQ (third-party)', url: 'https://vidiq.com/blog/post/youtube-shorts-titles/' },
+  igApi: { name: 'Instagram Graph API, IG User media', url: 'https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/media' },
+  igReels: { name: 'Instagram, Reels', url: 'https://about.instagram.com/features/reels/' },
+  igHashtags: { name: 'Instagram via Social Media Today, 2025-12-18', url: 'https://www.socialmediatoday.com/news/instagram-implements-new-limits-on-hashtag-use/808309/' },
+  igTips: { name: 'Instagram, recommendation tips', url: 'https://creators.instagram.com/blog/instagram-recommendations-eligibility-tips-creators' },
+  ttPost: { name: 'TikTok Content Posting API, Direct Post', url: 'https://developers.tiktok.com/doc/content-posting-api-reference-direct-post' },
+  ttMedia: { name: 'TikTok Content Posting API, media', url: 'https://developers.tiktok.com/doc/content-posting-api-media-transfer-guide' },
+  ttApp4000: { name: 'onlinemarketing.de, 2023-08-04 (TikTok gives no figure)', url: 'https://onlinemarketing.de/social-media-marketing/tiktok-captions-limit-4000-zeichen' },
+  ttHashtags5: { name: 'Social Media Today, 2025-08-17 (TikTok gives no figure)', url: 'https://www.socialmediatoday.com/news/tiktok-implements-five-hashtag-limit-per-post/757857/' },
+  ttElements: { name: 'TikTok Creator Academy', url: 'https://www.tiktok.com/creator-academy/en/article/elements-of-tiktok-video' },
+  ttStudio: { name: 'TikTok Creator Academy, Studio Web', url: 'https://www.tiktok.com/creator-academy/article/power-of-tiktok-studio-web' },
+  ttWebHelp: { name: 'TikTok Help, tools for creators', url: 'https://www.tiktok.com/support/faq_detail?id=7581820704895703564&lang=en' },
+  ttRewards: { name: 'TikTok Help, Creator Rewards Program', url: 'https://www.tiktok.com/support/faq_detail?id=7581821550694013452&lang=en' },
+  xCount: { name: 'X docs, counting characters', url: 'https://docs.x.com/resources/fundamentals/counting-characters' },
+  xPremium: { name: 'X Help, Premium', url: 'https://help.x.com/en/using-x/x-premium-how-to' },
+  xVideos: { name: 'X Help, x-videos', url: 'https://help.x.com/en/using-x/x-videos' },
+  xLonger: { name: 'X Help, longer videos', url: 'https://help.x.com/en/using-x/premium-longer-videos' },
+  xApi: { name: 'X API, media best practices', url: 'https://docs.x.com/x-api/media/quickstart/best-practices' },
+  xHashtags: { name: 'Business Today, 2025-06-26 (Musk on hashtags)', url: 'https://www.businesstoday.in/technology/news/story/esthetic-nightmare-elon-musk-says-hashtags-will-be-banned-on-x-ads-starting-tomorrow-481950-2025-06-26' },
+  fbCreators: { name: 'Facebook creators, unoriginal content', url: 'https://creators.facebook.com/blog/combating-unoriginal-content' },
+  fbReelsApi: { name: 'Facebook Reels Publishing API', url: 'https://developers.facebook.com/docs/video-api/guides/reels-publishing' },
+  fbCaptions: { name: 'Graph API, video captions', url: 'https://developers.facebook.com/docs/graph-api/reference/video/captions/' },
+  liVideo: { name: 'LinkedIn Help, video', url: 'https://www.linkedin.com/help/linkedin/answer/a548372' },
+  liPost: { name: 'LinkedIn Help, post length', url: 'https://www.linkedin.com/help/learning/answer/a528176' },
+  liCaptions: { name: 'LinkedIn Help, captions', url: 'https://www.linkedin.com/help/linkedin/answer/a7486279' },
+  liSeeMore: { name: 'third-party figures; LinkedIn gives none', url: '(AuthoredUp and Hootsuite guides, which disagree)' },
+  thApi: { name: 'Threads API overview', url: 'https://developers.facebook.com/docs/threads/overview' },
+  bsVideo: { name: 'Bluesky lexicon app.bsky.embed.video', url: 'https://github.com/bluesky-social/atproto/blob/main/packages/api/lexicons/app/bsky/embed/video.json' },
+  bsPost: { name: 'Bluesky lexicon app.bsky.feed.post', url: 'https://github.com/bluesky-social/atproto/blob/main/packages/api/lexicons/app/bsky/feed/post.json' },
+  bsLength: { name: 'Bluesky, 2026-08-26 (via Gigazine)', url: 'https://gigazine.net/gsc_news/en/20260826-bluesky-post-video-10-min/' },
+} satisfies Record<string, Source>;
+
+const LIMITS = {
+  'youtube-shorts': {
+    title: rule(100, SRC.ytSettings),              // characters
+    titleShown: rule(40, SRC.ytTitleShown),        // shelves and feed tiles cut a title about here
+    description: rule(5000, SRC.ytSettings),       // characters
+    hashtags: rule(60, SRC.ytHashtags),            // over this, YouTube ignores every hashtag on the video
+    seconds: rule(180, SRC.ytShorts),              // over this, a square or vertical upload is a long-form video
+    claimSeconds: rule(60, SRC.ytShorts),          // over this, any copyright claim blocks the Short worldwide
+    linksClickable: rule(0, SRC.ytLinks),          // URLs in a Short's description aren't links
+  },
+  instagram: {
+    text: rule(2200, SRC.igApi),                   // characters in a caption
+    hashtags: rule(5, SRC.igHashtags),             // a Reel or post, since December 2025 (the API page still says 30)
+    mentions: rule(20, SRC.igApi),
+    recommendSeconds: rule(180, SRC.igReels),      // longer Reels aren't recommended to new audiences
+    seconds: rule(20 * 60, SRC.igReels),           // the longest Reel
+    apiSeconds: rule(15 * 60, SRC.igApi), apiMinSeconds: rule(3, SRC.igApi), apiBytes: rule(300 * MiB, SRC.igApi),
+    width: rule(1920, SRC.igApi),                  // pixels, publishing API
+    fpsMin: rule(23, SRC.igApi), fpsMax: rule(60, SRC.igApi),
+    yuv420: rule(1, SRC.igApi),                    // 4:2:0 colour only (documented; the number isn't used)
+    audioRate: rule(48000, SRC.igApi), audioChannels: rule(2, SRC.igApi),
+    shape: rule(9 / 16, SRC.igTips),               // 9:16 without borders, for recommendations
+  },
+  tiktok: {
+    textApi: rule(2200, SRC.ttPost),               // UTF-16 units, posting API (what a scheduler can send)
+    textApp: rule(4000, SRC.ttApp4000),            // characters, the app (reported)
+    hashtags: rule(5, SRC.ttHashtags5),            // reported cap
+    hashtagsAdvised: rule(3, SRC.ttElements),      // "2 to 3 relevant hashtags"
+    seconds: rule(60 * 60, SRC.ttStudio),          // uploads in the app and on Studio Web
+    apiSeconds: rule(180, SRC.ttMedia),            // what every account can post through the API (some 10 minutes)
+    rewardsSeconds: rule(60, SRC.ttRewards),       // Creator Rewards pays for videos at least a minute long
+    bytes: rule(30 * GiB, SRC.ttStudio),
+    apiBytes: rule(4 * GiB, SRC.ttMedia),          // through the posting API (a scheduler)
+    shortSide: rule(720, SRC.ttWebHelp),          // "720x1280 or higher" (Help Center, web upload)
+    fpsMin: rule(23, SRC.ttMedia), fpsMax: rule(60, SRC.ttMedia),
+  },
+  x: {
+    text: rule(280, SRC.xCount),                   // weighted (twitter-text v3: see xWeighted)
+    textPremium: rule(25000, SRC.xPremium),
+    url: rule(23, SRC.xCount),                     // what any link counts
+    hashtags: rule(1, SRC.xHashtags),              // advice: X's owner calls them unneeded; banned in X ads
+    seconds: rule(140, SRC.xVideos),               // an account without Premium
+    secondsPremium: rule(4 * 3600, SRC.xLonger),   // x.com and iOS; Android 10 minutes
+    secondsAndroid: rule(10 * 60, SRC.xLonger),
+    bytes: rule(512 * MiB, SRC.xVideos), bytesPremium: rule(16 * GiB, SRC.xLonger),
+    web: { landscape: [1920, 1200], portrait: [1200, 1900], fps: 40, mbps: 25, src: SRC.xVideos, read: '2026-12-11' },
+    aspect: rule(3, SRC.xApi),                     // between 1:3 and 3:1
+    fpsMax: rule(60, SRC.xApi),
+    yuv420: rule(1, SRC.xApi),                     // YUV 4:2:0 only
+    audioChannels: rule(2, SRC.xApi),              // mono or stereo; AAC-LC only (not HE-AAC)
+    srtBytes: rule(1 * MiB, SRC.xApi),             // SRT only
+  },
+  facebook: {
+    hashtags: rule(5, SRC.fbCreators),             // advice: "up to five hashtags, no links in captions"
+    apiSeconds: rule(90, SRC.fbReelsApi), apiMinSeconds: rule(3, SRC.fbReelsApi), // the app takes any length
+    fpsMin: rule(24, SRC.fbReelsApi), fpsMax: rule(60, SRC.fbReelsApi),           // the API's; the app says none
+    srtBytes: rule(200 * KiB, SRC.fbCaptions),     // filename.locale.srt
+  },
+  linkedin: {
+    text: rule(3000, SRC.liPost),                  // characters
+    seeMore: rule(140, SRC.liSeeMore),             // shown on a phone before "see more" (about 210 on a computer)
+    seconds: rule(15 * 60, SRC.liVideo), minSeconds: rule(3, SRC.liVideo), minSecondsApp: rule(2, SRC.liVideo),
+    bytes: rule(5 * GiB, SRC.liVideo), minBytes: rule(75 * KiB, SRC.liVideo),
+    longSide: rule(4096, SRC.liVideo), shortSide: rule(2304, SRC.liVideo), // 256x144 to 4096x2304
+    minLong: rule(256, SRC.liVideo), minShort: rule(144, SRC.liVideo),
+    aspect: rule(2.4, SRC.liVideo),                // between 1:2.4 and 2.4:1
+    fpsMin: rule(10, SRC.liVideo), fpsMax: rule(60, SRC.liVideo),
+    mbps: rule(30, SRC.liVideo),
+    captionFiles: rule(1, SRC.liCaptions),         // one SRT a video
+  },
+  threads: {
+    text: rule(500, SRC.thApi),                    // characters
+    seconds: rule(5 * 60, SRC.thApi), bytes: rule(1 * GiB, SRC.thApi),
+    width: rule(1920, SRC.thApi),
+    fpsMin: rule(23, SRC.thApi), fpsMax: rule(60, SRC.thApi),
+    yuv420: rule(1, SRC.thApi),
+    audioRate: rule(48000, SRC.thApi), audioChannels: rule(2, SRC.thApi),
+  },
+  bluesky: {
+    text: rule(300, SRC.bsPost),                   // graphemes
+    textBytes: rule(3000, SRC.bsPost),             // UTF-8 bytes
+    seconds: rule(10 * 60, SRC.bsLength),          // since 2026-08-26
+    bytes: rule(300_000_000, SRC.bsVideo),
+    vttBytes: rule(20_000, SRC.bsVideo), vttTracks: rule(20, SRC.bsVideo), // WebVTT only
+  },
+};
+type Destination = keyof typeof LIMITS;
+const DESTINATIONS = Object.keys(LIMITS) as Destination[];
+const LABEL: Record<Destination, string> = {
+  'youtube-shorts': 'YouTube Shorts', instagram: 'Instagram', tiktok: 'TikTok', x: 'X', facebook: 'Facebook',
+  linkedin: 'LinkedIn', threads: 'Threads', bluesky: 'Bluesky',
+};
+// Where no destination documents a frame rate, the range the documented ones share is advice.
+const FPS_USUAL = [23, 60];
+
+// ---------------------------------------------------------------------------------------------------------------
+// Helpers
+
+const FFPROBE = process.env.FFPROBE || 'ffprobe';
+const FFMPEG = process.env.FFMPEG || 'ffmpeg';
+const INSTALL = 'install ffmpeg (Windows: winget install Gyan.FFmpeg; macOS: brew install ffmpeg; Linux: sudo apt install ffmpeg), or set FFMPEG and FFPROBE to its programs';
+
+function run(cmd: string[], cwd?: string): { code: number; out: string; err: string } {
+  let p: ReturnType<typeof Bun.spawnSync>;
+  try { p = Bun.spawnSync(cmd, { cwd, stdout: 'pipe', stderr: 'pipe' }); }
+  catch { fail(`${cmd[0]} didn't start: ${INSTALL}`); }
+  return { code: p.exitCode ?? -1, out: p.stdout.toString(), err: p.stderr.toString() };
+}
+function rel(p: string): string {
+  const r = path.relative(process.cwd(), p);
+  return (r && !r.startsWith('..') && !path.isAbsolute(r) ? r : p).replace(/\\/g, '/');
+}
+const num = (n: number) => n.toLocaleString('en-US');
+const bytes = (b: number) => b >= GiB ? `${(b / GiB).toFixed(2)} GB` : b >= MiB ? `${(b / MiB).toFixed(1)} MB` : `${Math.max(1, Math.round(b / KiB))} KB`;
+const cite = (r: { src: Source; read: string }) => ` (${r.src.name}, read ${r.read})`;
+function clock(sec: number): string {
+  const s = Math.round(sec), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+  return h ? `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}` : `${m}:${String(r).padStart(2, '0')}`;
+}
+/** Seconds from "m:ss", "h:mm:ss" or a plain number; undefined for anything else, "0:99" included. */
+function parseClock(s: string): number | undefined {
+  const m = /^(?:(\d+):)?(\d{1,2}):(\d{2}(?:\.\d+)?)$/.exec(s.trim());
+  if (m) {
+    if (+m[3] >= 60 || (m[1] !== undefined && +m[2] > 59)) return undefined;
+    return (m[1] ? +m[1] * 3600 : 0) + +m[2] * 60 + +m[3];
+  }
+  return /^\d+(\.\d+)?$/.test(s.trim()) ? +s : undefined;
+}
+const chars = (s: string) => [...s].length;
+const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+const graphemes = (s: string) => [...segmenter.segment(s)].map((g) => g.segment);
+function opening(s: string, n = 60): string {
+  const first = s.split('\n')[0];
+  return chars(first) > n ? [...first].slice(0, n - 3).join('') + '...' : first;
+}
+
+/** A post's text as the destination gets it: UTF-8 without a byte-order mark, its ends trimmed. Undefined (and a
+ *  FAIL) when the file isn't UTF-8. */
+function readPost(file: string, add: Add): string | undefined {
+  const name = path.basename(file);
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(file)).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
+  } catch {
+    add('FAIL', name, 'not UTF-8: save it as UTF-8 so every character arrives as written');
+    return undefined;
+  }
+}
+
+// Hashtags (# or the full-width ＃ some keyboards type, then letters, marks, digits or _, not digits alone),
+// @mentions (letters, digits, _ and inner dots) and links (with http(s):// or www., or a bare domain with a
+// common ending; an email address isn't one), each found where the platforms find them: not inside a word.
+const HASHTAG = /(?<![\p{L}\p{M}\p{N}_&#＃/])[#＃]([\p{L}\p{M}\p{N}_]*[\p{L}\p{M}_][\p{L}\p{M}\p{N}_]*)/gu;
+const MENTION = /(?<![\p{L}\p{M}\p{N}_.@＠])[@＠]([A-Za-z0-9_](?:[A-Za-z0-9_.]*[A-Za-z0-9_])?)/gu;
+const TLDS = 'com|org|net|io|dev|app|co|me|tv|ly|gg|ai|edu|gov|info|xyz|link|page|site|blog|news|br|pt|es|uk|de|fr|it|nl|jp|kr|cn|in|us|ca|au|mx|ar|ru|pl|eu|be|ch|at|se|no|dk|fi|ie|nz|za|cl|pe|id|tr|ua';
+const URL_RE = new RegExp(`(?:https?://|www\\.)[^\\s<>"]+|(?<![\\p{L}\\p{M}\\p{N}_@.-])(?:[\\p{L}\\p{N}](?:[\\p{L}\\p{N}-]*[\\p{L}\\p{N}])?\\.)+(?:${TLDS})(?![\\p{L}\\p{N}_-])(?:[/?#][^\\s<>"]*)?`, 'giu');
+const unique = (xs: string[]) => [...new Set(xs.map((x) => x.toLowerCase()))];
+const hashtagsIn = (s: string) => unique([...s.matchAll(HASHTAG)].map((m) => '#' + m[1]));
+const mentionsIn = (s: string) => unique([...s.matchAll(MENTION)].map((m) => '@' + m[1]));
+function urlsIn(s: string): { url: string; at: number }[] {
+  return [...s.matchAll(URL_RE)].map((m) => ({ url: m[0].replace(/[.,;:!?'")\]}>]+$/, ''), at: m.index! }));
+}
+
+/** X's weighted length, by twitter-text's v3 rules (https://github.com/twitter/twitter-text, config/v3.json): the
+ *  text in Unicode NFC; a link (as found above) 23 whatever its length; an emoji (a whole sequence: a flag, a skin
+ *  tone, a family) 2; code points up to U+10FF (Latin, Greek, Cyrillic, Hebrew, Arabic, Indic, Thai...) and
+ *  U+2000-200D, U+2010-201F, U+2032-2037 (spaces, dashes, quotes, primes) 1; everything else 2 (Chinese, Japanese,
+ *  Korean, most symbols). */
+function xWeighted(text: string): number {
+  const s = text.normalize('NFC');
+  const light = (cp: number) => cp <= 0x10ff || (cp >= 0x2000 && cp <= 0x200d) || (cp >= 0x2010 && cp <= 0x201f) || (cp >= 0x2032 && cp <= 0x2037);
+  const emoji = (g: string) => /\p{Regional_Indicator}|\u20E3/u.test(g) || (/\p{Extended_Pictographic}/u.test(g) && (g.length > 1 || g.codePointAt(0)! > 0x10ff));
+  const plain = (t: string) => graphemes(t).reduce((w, g) => w + (emoji(g) ? 2 : [...g].reduce((n, ch) => n + (light(ch.codePointAt(0)!) ? 1 : 2), 0)), 0);
+  let w = 0, from = 0;
+  for (const u of urlsIn(s)) { w += plain(s.slice(from, u.at)) + LIMITS.x.url.n; from = u.at + u.url.length; }
+  return w + plain(s.slice(from));
+}
+
+type Level = 'ok' | 'note' | 'warn' | 'FAIL';
+type Finding = { level: Level; what: string; msg: string };
+type Add = (level: Level, what: string, msg: string) => void;
+
+function report(out: Finding[], dest: Destination): number {
+  const pad = Math.min(16, Math.max(...out.map((f) => f.what.length)));
+  for (const f of out) console.log(`${f.level.padEnd(4)}  ${f.what.padEnd(pad)}  ${f.msg}`);
+  const fails = out.filter((f) => f.level === 'FAIL').length;
+  if (fails) console.log(`${fails} problem(s): ${LABEL[dest]} would refuse, cut or ignore them where the line says.`);
+  else console.log(`Nothing ${LABEL[dest]} documents against it. This checks limits, not whether it is good: watch it on a phone.`);
+  return fails;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Media, read with ffprobe
+
+type Media = {
+  bytes: number; duration?: number; container: string; mbps?: number; faststart?: boolean;
+  video?: { codec: string; profile: string; w: number; h: number; pixFmt: string; fps?: number; bits: number; space: string; range: string; transfer: string };
+  audio?: { codec: string; profile: string; rate: number; channels: number };
+};
+
+function probe(file: string): { media?: Media; error?: string } {
+  const r = run([FFPROBE, '-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', file]);
+  if (r.code !== 0) return { error: r.err.trim().split('\n').pop() || `ffprobe exited ${r.code}` };
+  let j: any;
+  try { j = JSON.parse(r.out); } catch { return { error: 'ffprobe gave no answer it could read' }; }
+  const streams: any[] = j.streams ?? [];
+  const vs = streams.find((s) => s.codec_type === 'video' && !s.disposition?.attached_pic);
+  const as = streams.find((s) => s.codec_type === 'audio');
+  const rate = (s?: string) => { const m = /^(\d+)\/(\d+)$/.exec(s ?? ''); return m && +m[2] ? +m[1] / +m[2] : undefined; };
+  const media: Media = {
+    bytes: statSync(file).size,
+    duration: parseFloat(j.format?.duration ?? vs?.duration ?? '') || undefined,
+    container: String(j.format?.format_name ?? ''),
+  };
+  if (j.format?.bit_rate) media.mbps = +j.format.bit_rate / 1e6;
+  if (vs) {
+    // a phone's video stored sideways shows turned: its displayed size is what platforms see
+    const rot = Math.abs(Number(vs.side_data_list?.find((d: any) => d.rotation !== undefined)?.rotation ?? vs.tags?.rotate ?? 0)) % 180;
+    const pixFmt = String(vs.pix_fmt ?? '');
+    const deep = /p(9|10|12|14|16)(le|be)?$/.exec(pixFmt);
+    const bits = +(vs.bits_per_raw_sample ?? 0) || (deep ? +deep[1] : 8);
+    media.video = {
+      codec: String(vs.codec_name ?? '?'), profile: String(vs.profile ?? ''),
+      w: rot === 90 ? +vs.height : +vs.width, h: rot === 90 ? +vs.width : +vs.height,
+      pixFmt, fps: rate(vs.avg_frame_rate) ?? rate(vs.r_frame_rate), bits,
+      space: String(vs.color_space ?? ''), range: String(vs.color_range ?? ''), transfer: String(vs.color_transfer ?? ''),
+    };
+  }
+  if (as) media.audio = { codec: String(as.codec_name ?? '?'), profile: String(as.profile ?? ''), rate: +(as.sample_rate ?? 0), channels: +(as.channels ?? 0) };
+  if (/mp4|mov/.test(media.container)) media.faststart = moovFirst(file);
+  return { media };
+}
+
+/** Whether an MP4's index (moov) comes before its data (mdat), so it plays while it downloads; read from the
+ *  top-level boxes, without reading the file. */
+function moovFirst(file: string): boolean | undefined {
+  const fd = openSync(file, 'r');
+  try {
+    const size = fstatSync(fd).size, b = Buffer.alloc(16);
+    for (let off = 0; off + 8 <= size;) {
+      readSync(fd, b, 0, 16, off);
+      let len = b.readUInt32BE(0);
+      const type = b.toString('latin1', 4, 8);
+      if (type === 'moov') return true;
+      if (type === 'mdat') return false;
+      if (len === 1) len = Number(b.readBigUInt64BE(8)); else if (len === 0) return undefined;
+      if (len < 8) return undefined;
+      off += len;
+    }
+    return undefined;
+  } finally { closeSync(fd); }
+}
+
+const CODEC: Record<string, string> = { h264: 'H.264', hevc: 'HEVC', aac: 'AAC', mp3: 'MP3', mpeg4: 'MPEG-4 Part 2', vp9: 'VP9', vp8: 'VP8', av1: 'AV1', opus: 'Opus', prores: 'ProRes', mjpeg: 'Motion JPEG', pcm_s16le: 'PCM' };
+const codecName = (c: string) => CODEC[c] ?? c.toUpperCase();
+function shapeOf(w: number, h: number): string {
+  for (const [a, b] of [[9, 16], [16, 9], [1, 1], [4, 5], [3, 4], [4, 3]]) if (Math.abs(w / h - a / b) < 0.01) return `${a}:${b}`;
+  return w >= h ? `${(w / h).toFixed(2)}:1` : `1:${(h / w).toFixed(2)}`;
+}
+const fpsText = (f: number) => `${Math.abs(f - Math.round(f)) < 0.005 ? Math.round(f) : f.toFixed(2)} fps`;
+const ENCODE_FIX = 'shorts.ts burn makes H.264 and AAC (the shorts skill); for any file: ffmpeg -i <in> -c:v libx264 -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart <out.mp4>';
+const FASTSTART_FIX = 'ffmpeg -i <in> -c copy -movflags +faststart <out.mp4> moves it without encoding again';
+
+function checkMedia(dest: Destination, file: string, add: Add) {
+  const name = path.basename(file);
+  const { media: m, error } = probe(file);
+  if (!m) { add('FAIL', name, `ffprobe can't read it (${error}): not a video file, or a damaged one`); return; }
+  const v = m.video;
+  if (!v) { add('FAIL', name, 'no video in it'); return; }
+  const found: Finding[] = [];
+  const P: Add = (level, _what, msg) => found.push({ level, what: name, msg });
+  const L: any = LIMITS[dest];
+  const { w, h } = v;
+  const shape = shapeOf(w, h);
+  const secs = m.duration;
+  const premium = opts.has('premium');
+
+  // what every destination here takes: H.264 or HEVC video, AAC audio, 4:2:0, 23 to 60 fps, the index first
+  const vOk = v.codec === 'h264' || v.codec === 'hevc';
+  const aOk = !m.audio || m.audio.codec === 'aac';
+  if (!vOk || !aOk) P('FAIL', '', `${[!vOk ? `${codecName(v.codec)} video` : '', !aOk ? `${codecName(m.audio!.codec)} audio` : ''].filter(Boolean).join(' and ')}: not the H.264 or HEVC video with AAC audio every destination here takes. ${ENCODE_FIX}`);
+  if (v.codec === 'h264' && v.bits > 8) P('warn', '', `${v.bits}-bit H.264 (${v.profile || v.pixFmt}): most phones can't play it; 8-bit (yuv420p) plays everywhere. ${ENCODE_FIX}`);
+  if (!/^(yuvj?420p|nv12|nv21|p010)/.test(v.pixFmt)) {
+    const msg = `${v.pixFmt || 'unknown'} colour: ${L.yuv420 ? `${LABEL[dest]} takes 4:2:0 only${cite(L.yuv420)}` : 'phones play 4:2:0 (yuv420p)'}; -pix_fmt yuv420p makes it. ${ENCODE_FIX}`;
+    P(L.yuv420 ? 'FAIL' : 'warn', '', msg);
+  }
+  if (v.fps !== undefined && dest !== 'x') {
+    const [lo, hi] = [L.fpsMin?.n ?? FPS_USUAL[0], L.fpsMax?.n ?? FPS_USUAL[1]];
+    if (v.fps < lo - 0.01 || v.fps > hi + 0.01) {
+      const documented = L.fpsMax && dest !== 'facebook';
+      P(documented ? 'FAIL' : dest === 'facebook' ? 'note' : 'warn', '', `${fpsText(v.fps)}: ${documented ? `${LABEL[dest]} takes ${lo} to ${hi} fps${cite(L.fpsMax)}` : dest === 'facebook' ? `Facebook's Reels publishing API takes ${lo} to ${hi} fps (the app documents no limit)${cite(L.fpsMax)}` : `the destinations that give a range take ${lo} to ${hi} fps`}; shorts.ts burn --fps 30 makes it 30`);
+    }
+  }
+  if (m.faststart === false) P('warn', '', `its index (moov) is at the end: it can't start playing until it has all downloaded, and Instagram's and Threads' publishing APIs ask for it at the front; ${FASTSTART_FIX}`);
+  if (!m.audio) P('note', '', 'no sound: it plays silent');
+  if (v.transfer === 'smpte2084' || v.transfer === 'arib-std-b67') P('note', '', `HDR (${v.transfer}): where it plays in SDR its colours change; look at it on a phone`);
+
+  // each destination's own limits
+  if (dest === 'youtube-shorts') {
+    const Y = LIMITS['youtube-shorts'];
+    if (w > h) P('FAIL', '', `${w}x${h}, wider than tall: YouTube makes it a long-form video, not a Short (a Short is square or vertical)${cite(Y.seconds)}`);
+    if (secs !== undefined && secs > Y.seconds.n) P('FAIL', '', `${clock(secs)}: over 3:00, YouTube makes it a long-form video, not a Short${cite(Y.seconds)}`);
+    else if (secs !== undefined && secs > Y.claimSeconds.n) P('note', '', `${clock(secs)}, over a minute: a Short this long with any copyright claim (its music too) is blocked worldwide until the claim is resolved${cite(Y.claimSeconds)}`);
+  }
+  if (dest === 'instagram') {
+    const I = LIMITS.instagram;
+    if (secs !== undefined && secs > I.seconds.n) P('FAIL', '', `${clock(secs)}: over 20:00, the longest Reel${cite(I.seconds)}`);
+    else if (secs !== undefined && secs > I.recommendSeconds.n) P('warn', '', `${clock(secs)}: Reels over 3:00 aren't recommended to new audiences${cite(I.recommendSeconds)}`);
+    if (secs !== undefined && secs > I.apiSeconds.n && secs <= I.seconds.n) P('note', '', `over 15:00: the app takes it, a scheduler using Instagram's publishing API doesn't${cite(I.apiSeconds)}`);
+    if (secs !== undefined && secs < I.apiMinSeconds.n) P('note', '', `under 3 s: Instagram's publishing API takes 3 s at least${cite(I.apiMinSeconds)}`);
+    if (m.bytes > I.apiBytes.n) P('note', '', `${bytes(m.bytes)}: over 300 MB, a scheduler using Instagram's publishing API refuses it${cite(I.apiBytes)}`);
+    if (w > I.width.n) P('FAIL', '', `${w} px wide: Instagram's publishing API takes 1920 at most${cite(I.width)}; shorts.ts burn --size 1080x1920 makes a 9:16 one`);
+    if (Math.abs(w / h - I.shape.n) > 0.01) P('warn', '', `${shape}, not 9:16: Instagram recommends vertical 9:16 without borders, and plays other shapes small${cite(I.shape)}`);
+  }
+  if (dest === 'tiktok') {
+    const T = LIMITS.tiktok;
+    if (secs !== undefined && secs > T.seconds.n) P('FAIL', '', `${clock(secs)}: over 60 minutes, the longest TikTok upload${cite(T.seconds)}`);
+    if (secs !== undefined && secs > T.apiSeconds.n && secs <= T.seconds.n) P('note', '', `${clock(secs)}: the app and Studio Web take it; through TikTok's posting API (a scheduler) every account can post 3:00, some 10:00${cite(T.apiSeconds)}`);
+    if (secs !== undefined && secs < T.rewardsSeconds.n) P('note', '', `${clock(secs)}: under a minute, so Creator Rewards doesn't pay for it (fine for reach)${cite(T.rewardsSeconds)}`);
+    if (m.bytes > T.bytes.n) P('FAIL', '', `${bytes(m.bytes)}: over 30 GB${cite(T.bytes)}`);
+    else if (m.bytes > T.apiBytes.n) P('note', '', `${bytes(m.bytes)}: Studio Web takes it; TikTok's posting API (a scheduler) takes 4 GB at most${cite(T.apiBytes)}`);
+    if (Math.min(w, h) < T.shortSide.n) P('warn', '', `${w}x${h}: TikTok's web upload asks for 720x1280 or more${cite(T.shortSide)}`);
+  }
+  if (dest === 'x') {
+    const X = LIMITS.x, W = X.web;
+    const fits = (w <= W.landscape[0] && h <= W.landscape[1]) || (w <= W.portrait[0] && h <= W.portrait[1]);
+    const fast = v.fps !== undefined && v.fps > W.fps + 0.01;
+    if (!fits || fast) {
+      const size = Math.abs(w / h - 9 / 16) < 0.01 ? '720x1280' : Math.abs(w / h - 16 / 9) < 0.01 ? '1280x720' : fitIn(w, h);
+      P('FAIL', '', `${[!fits ? `${w}x${h}` : '', fast ? fpsText(v.fps!) : ''].filter(Boolean).join(' at ')}: X's web upload takes at most 1920x1200 (1200x1900 upright) and ${W.fps} fps (${W.src.name}, read ${W.read}); shorts.ts burn <picture.mp4> --size ${size} --fps 30 makes a copy it takes`);
+    }
+    if (Math.max(w / h, h / w) > X.aspect.n + 0.001) P('FAIL', '', `${shape}: X takes shapes from 1:3 to 3:1${cite(X.aspect)}`);
+    if (secs !== undefined) {
+      if (!premium && secs > X.seconds.n) P('FAIL', '', `${clock(secs)}: an account without Premium posts 2:20 at most${cite(X.seconds)}; a shorter cut, or --premium if the account has it`);
+      else if (premium && secs > X.secondsPremium.n) P('FAIL', '', `${clock(secs)}: over 4 hours, the longest a Premium account posts${cite(X.secondsPremium)}`);
+      else if (premium && secs > X.secondsAndroid.n) P('note', '', `${clock(secs)}: Premium posts it from x.com and iOS; the Android app takes 10:00${cite(X.secondsAndroid)}`);
+    }
+    if (!premium && m.bytes > X.bytes.n) P('FAIL', '', `${bytes(m.bytes)}: an account without Premium uploads 512 MB at most${cite(X.bytes)}`);
+    else if (premium && m.bytes > X.bytesPremium.n) P('FAIL', '', `${bytes(m.bytes)}: over 16 GB${cite(X.bytesPremium)}`);
+    if (m.mbps !== undefined && m.mbps > W.mbps) P('warn', '', `${m.mbps.toFixed(1)} Mbps: X's web upload lists ${W.mbps} Mbps (${W.src.name}, read ${W.read}); shorts.ts burn makes a smaller file`);
+    if (m.audio?.codec === 'aac' && /HE/i.test(m.audio.profile)) P('FAIL', '', `${m.audio.profile} audio: X takes AAC-LC, not HE-AAC${cite(X.audioChannels)}; ${ENCODE_FIX}`);
+    if (m.audio && m.audio.channels > X.audioChannels.n) P('FAIL', '', `${m.audio.channels} audio channels: X takes mono or stereo${cite(X.audioChannels)}; -ac 2 makes stereo`);
+  }
+  if (dest === 'facebook') {
+    const F = LIMITS.facebook;
+    if (secs !== undefined && (secs > F.apiSeconds.n || secs < F.apiMinSeconds.n)) P('note', '', `${clock(secs)}: Facebook takes any length as a Reel; a scheduler using its Reels publishing API takes 3 to 90 s${cite(F.apiSeconds)}`);
+  }
+  if (dest === 'linkedin') {
+    const K = LIMITS.linkedin;
+    if (secs !== undefined && secs > K.seconds.n) P('FAIL', '', `${clock(secs)}: over 15:00, LinkedIn's longest video${cite(K.seconds)}`);
+    if (secs !== undefined && secs < K.minSecondsApp.n) P('FAIL', '', `${secs.toFixed(1)} s: LinkedIn takes 3 s at least (2 s in the app)${cite(K.minSeconds)}`);
+    else if (secs !== undefined && secs < K.minSeconds.n) P('warn', '', `${secs.toFixed(1)} s: LinkedIn on a computer takes 3 s at least (the app 2 s)${cite(K.minSeconds)}`);
+    if (m.bytes > K.bytes.n) P('FAIL', '', `${bytes(m.bytes)}: over 5 GB${cite(K.bytes)}`);
+    if (m.bytes < K.minBytes.n) P('FAIL', '', `${bytes(m.bytes)}: LinkedIn takes 75 KB at least${cite(K.minBytes)}`);
+    const [long, short] = [Math.max(w, h), Math.min(w, h)];
+    if (long > K.longSide.n || short > K.shortSide.n || long < K.minLong.n || short < K.minShort.n) P('FAIL', '', `${w}x${h}: LinkedIn takes 256x144 to 4096x2304${cite(K.longSide)}`);
+    if (long / short > K.aspect.n + 0.001) P('FAIL', '', `${shape}: LinkedIn takes shapes from 1:2.4 to 2.4:1${cite(K.aspect)}`);
+    if (m.mbps !== undefined && m.mbps > K.mbps.n) P('FAIL', '', `${m.mbps.toFixed(1)} Mbps: LinkedIn takes 30 Mbps at most${cite(K.mbps)}; shorts.ts burn makes a smaller file`);
+  }
+  if (dest === 'threads') {
+    const H = LIMITS.threads;
+    if (secs !== undefined && secs > H.seconds.n) P('FAIL', '', `${clock(secs)}: over 5:00, the longest Threads video${cite(H.seconds)}`);
+    if (m.bytes > H.bytes.n) P('FAIL', '', `${bytes(m.bytes)}: over 1 GB${cite(H.bytes)}`);
+    if (w > H.width.n) P('FAIL', '', `${w} px wide: Threads takes 1920 at most${cite(H.width)}; shorts.ts burn --size 1080x1920 makes a 9:16 one`);
+  }
+  if (dest === 'bluesky') {
+    const B = LIMITS.bluesky;
+    if (secs !== undefined && secs > B.seconds.n) P('FAIL', '', `${clock(secs)}: over 10:00, the longest Bluesky video${cite(B.seconds)}`);
+    if (m.bytes > B.bytes.n) P('FAIL', '', `${bytes(m.bytes)} (${num(m.bytes)} bytes): Bluesky takes 300,000,000 bytes at most${cite(B.bytes)}`);
+  }
+  if ((dest === 'instagram' || dest === 'threads') && m.audio) {
+    const A = LIMITS[dest];
+    if (m.audio.rate > A.audioRate.n) P('FAIL', '', `${m.audio.rate / 1000} kHz audio: ${LABEL[dest]} takes 48 kHz at most${cite(A.audioRate)}; -ar 48000 makes it`);
+    if (m.audio.channels > A.audioChannels.n) P('FAIL', '', `${m.audio.channels} audio channels: ${LABEL[dest]} takes mono or stereo${cite(A.audioChannels)}; -ac 2 makes stereo`);
+  }
+
+  const sound = m.audio ? `${codecName(m.audio.codec)}${m.audio.profile && m.audio.codec === 'aac' ? ` ${m.audio.profile}` : ''} ${m.audio.rate / 1000} kHz ${m.audio.channels === 1 ? 'mono' : m.audio.channels === 2 ? 'stereo' : `${m.audio.channels} ch`}` : 'no sound';
+  const summary = `${w}x${h} (${shape}), ${v.fps !== undefined ? fpsText(v.fps) : 'frame rate unknown'}, ${secs !== undefined ? `${clock(secs)} (${secs.toFixed(2)} s)` : 'length unknown'}, ${codecName(v.codec)}${v.profile ? ` ${v.profile}` : ''} ${v.pixFmt} + ${sound}, ${bytes(m.bytes)}${m.faststart ? ', index at the front' : ''}`;
+  add(found.some((f) => f.level === 'FAIL' || f.level === 'warn') ? 'note' : 'ok', name, summary);
+  for (const f of found) add(f.level, f.what, f.msg);
+}
+
+/** The largest even size of the same shape inside X's web limits. */
+function fitIn(w: number, h: number): string {
+  const [bw, bh] = w >= h ? LIMITS.x.web.landscape : LIMITS.x.web.portrait;
+  const k = Math.min(1, bw / w, bh / h);
+  return `${Math.floor(w * k / 2) * 2}x${Math.floor(h * k / 2) * 2}`;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// check
+
+function check() {
+  if (positional.length !== 1) fail('check takes one post folder: bun <skill>/scripts/social.ts check videos/<video>/posts/instagram/en');
+  const given = positional[0];
+  if (!existsSync(given)) fail(`${given}: no such folder`);
+  const dir = statSync(given).isDirectory() ? path.resolve(given) : path.dirname(path.resolve(given));
+  const segs = dir.split(/[\\/]/);
+  const at = segs.lastIndexOf('posts');
+  const inPath = at >= 0 ? segs[at + 1] : undefined;
+  const code = at >= 0 ? segs[at + 2] : undefined;
+  const named = opt('destination');
+  if (named && !DESTINATIONS.includes(named as Destination)) fail(`--destination ${named}: use one of ${DESTINATIONS.join(', ')}`);
+  if (!named && !inPath) fail(`${rel(dir)}: no posts/<destination>/ in its path; pass --destination (${DESTINATIONS.join(', ')})`);
+  if (!named && !DESTINATIONS.includes(inPath as Destination)) fail(`posts/${inPath}/ isn't a destination this checks (${DESTINATIONS.join(', ')}): rename the folder, or pass --destination`);
+  const dest = (named ?? inPath) as Destination;
+  const out: Finding[] = [];
+  const add: Add = (level, what, msg) => out.push({ level, what, msg });
+  console.log(`${rel(dir)}/: ${LABEL[dest]}${code ? `, ${code}` : ''}${named && inPath && named !== inPath ? ` (--destination; the path says ${inPath})` : ''}`);
+  if (opts.has('premium') && dest !== 'x') add('note', '--premium', 'is for X: not used here');
+
+  if (dest === 'youtube-shorts') checkShortsText(dir, add);
+  else checkPostText(dest, dir, add);
+  checkCaptionFiles(dest, dir, add);
+
+  const media = opt('media');
+  if (media) {
+    if (!existsSync(media) || statSync(media).isDirectory()) fail(`--media ${media}: no such file`);
+    checkMedia(dest, path.resolve(media), add);
+  } else add('note', 'media', 'not checked (--media <file.mp4>: the file to upload)');
+  if (!existsSync(path.join(dir, 'upload.md'))) add('note', 'upload.md', 'none: the steps to post it go there');
+  if (report(out, dest)) process.exit(1);
+}
+
+/** YouTube Shorts: a title and a description, as for any YouTube video. */
+function checkShortsText(dir: string, add: Add) {
+  const Y = LIMITS['youtube-shorts'];
+  if (existsSync(path.join(dir, 'text.txt'))) add('note', 'text.txt', "YouTube takes a title and a description (title.txt, description.txt): this file isn't read");
+  let title = '';
+  const titleFile = path.join(dir, 'title.txt');
+  if (existsSync(titleFile)) {
+    const t = readPost(titleFile, add);
+    if (t !== undefined) {
+      const lines = t.split('\n').map((l) => l.trim()).filter(Boolean);
+      title = lines[0] ?? '';
+      const n = chars(title);
+      if (!title) add('FAIL', 'title.txt', 'empty: YouTube needs a title');
+      else if (lines.length > 1) add('FAIL', 'title.txt', `${lines.length} lines: one title, on one line`);
+      else if (n > Y.title.n) add('FAIL', 'title.txt', `${n} characters: YouTube's limit is ${Y.title.n}${cite(Y.title)}`);
+      else if (/[<>]/.test(title)) add('FAIL', 'title.txt', `has < or >, which YouTube refuses${cite(Y.title)}`);
+      else add('ok', 'title.txt', `${n} characters: "${title}"`);
+      if (title && lines.length === 1 && n <= Y.title.n && n > Y.titleShown.n) add('note', 'title.txt', `Shorts shelves and feed tiles cut a title near ${Y.titleShown.n} characters (a third-party figure): here after "${[...title].slice(0, Y.titleShown.n).join('')}"`);
+    }
+  } else add('warn', 'title.txt', "none: YouTube takes the file's name as the title");
+  let desc = '';
+  const descFile = path.join(dir, 'description.txt');
+  if (existsSync(descFile)) {
+    const d = readPost(descFile, add);
+    if (d !== undefined) {
+      desc = d;
+      const n = chars(desc);
+      if (!desc) add('note', 'description.txt', 'empty');
+      else if (n > Y.description.n) add('FAIL', 'description.txt', `${num(n)} characters: YouTube's limit is ${num(Y.description.n)}${cite(Y.description)}`);
+      else if (/[<>]/.test(desc)) add('FAIL', 'description.txt', `has < or > (line ${desc.split('\n').findIndex((l) => /[<>]/.test(l)) + 1}), which YouTube refuses${cite(Y.description)}`);
+      else add('ok', 'description.txt', `${num(n)} characters; it opens "${opening(desc)}"`);
+      const links = urlsIn(desc);
+      if (links.length) add('note', 'links', `${links.slice(0, 3).map((l) => l.url).join(', ')}${links.length > 3 ? ` and ${links.length - 3} more` : ''}: links in a Short's description aren't clickable; the link back to the video is its Related Video, set in Studio${cite(Y.linksClickable)}`);
+    }
+  } else add('note', 'description.txt', 'none');
+  const tags = hashtagsIn(`${title}\n${desc}`);
+  if (tags.length > Y.hashtags.n) add('FAIL', 'hashtags', `${tags.length}: over ${Y.hashtags.n}, YouTube ignores every hashtag on the video${cite(Y.hashtags)}`);
+  else if (tags.length) add('ok', 'hashtags', `${tags.length}: ${tags.join(' ')} (up to three show by the title)`);
+  if (tags.includes('#shorts')) add('note', 'hashtags', "#Shorts isn't needed: a square or vertical video up to 3:00 is a Short by its shape and length");
+}
+
+/** Every other destination: one text, text.txt. */
+function checkPostText(dest: Exclude<Destination, 'youtube-shorts'>, dir: string, add: Add) {
+  for (const f of ['title.txt', 'description.txt']) if (existsSync(path.join(dir, f))) add('note', f, `${LABEL[dest]} takes one text, text.txt: this file isn't read`);
+  const file = path.join(dir, 'text.txt');
+  if (!existsSync(file)) { add('note', 'text.txt', 'none: it goes up with no text'); return; }
+  const text = readPost(file, add);
+  if (text === undefined) return;
+  if (!text) { add('note', 'text.txt', 'empty: it goes up with no text'); return; }
+  const tags = hashtagsIn(text), mentions = mentionsIn(text), links = urlsIn(text).map((u) => u.url);
+  const n = chars(text);
+  const opens = `; it opens "${opening(text)}"`;
+  const linkList = `${links.slice(0, 3).join(', ')}${links.length > 3 ? ` and ${links.length - 3} more` : ''}`;
+  const tagList = tags.length ? `${tags.length}: ${tags.join(' ')}` : '';
+
+  if (dest === 'instagram') {
+    const I = LIMITS.instagram;
+    if (n > I.text.n) add('FAIL', 'text.txt', `${num(n)} characters: Instagram's limit is ${num(I.text.n)}${cite(I.text)}`);
+    else add('ok', 'text.txt', `${num(n)} of ${num(I.text.n)} characters${opens}`);
+    if (tags.length > I.hashtags.n) add('FAIL', 'hashtags', `${tagList}: Instagram takes ${I.hashtags.n} a post since December 2025${cite(I.hashtags)}`);
+    else if (tags.length) add('ok', 'hashtags', tagList);
+    if (mentions.length > I.mentions.n) add('FAIL', 'mentions', `${mentions.length} @mentions: Instagram takes ${I.mentions.n}${cite(I.mentions)}`);
+    if (links.length) add('note', 'links', `${linkList}: a link in a caption is plain text on Instagram; say "link in bio" and put it there`);
+  }
+  if (dest === 'tiktok') {
+    const T = LIMITS.tiktok;
+    const u = text.length; // UTF-16 units, as TikTok's posting API counts ("UTF-16 runes"): an emoji is 2
+    const counted = u === n ? `${num(n)} characters` : `${num(n)} characters (${num(u)} UTF-16 units, as TikTok's API counts)`;
+    if (n > T.textApp.n) add('FAIL', 'text.txt', `${counted}: over ${num(T.textApp.n)}, the app's limit as reported${cite(T.textApp)}`);
+    else if (u > T.textApi.n) add('warn', 'text.txt', `${counted}: over ${num(T.textApi.n)}, the limit of TikTok's posting API (a scheduler using it refuses it); the app is reported to take ${num(T.textApp.n)}${cite(T.textApi)}`);
+    else add('ok', 'text.txt', `${counted}${opens}`);
+    if (tags.length > T.hashtags.n) add('warn', 'hashtags', `${tagList}: TikTok is reported to stop a post at ${T.hashtags.n}${cite(T.hashtags)}`);
+    else if (tags.length >= 2 && tags.length <= T.hashtagsAdvised.n) add('ok', 'hashtags', tagList);
+    else add('note', 'hashtags', `${tagList || 'none'}: TikTok advises 2 to 3 that say what it is about${cite(T.hashtagsAdvised)}`);
+  }
+  if (dest === 'x') {
+    const X = LIMITS.x;
+    const premium = opts.has('premium');
+    const max = premium ? X.textPremium : X.text;
+    const wt = xWeighted(text);
+    const how = 'as X counts (a link 23, Chinese, Japanese, Korean and emoji 2 each)';
+    if (wt > max.n) add('FAIL', 'text.txt', `${num(wt)} ${how}: the limit is ${num(max.n)}${premium ? ' with Premium' : ' (25,000 with Premium: --premium)'}${cite(max)}`);
+    else add('ok', 'text.txt', `${num(wt)} of ${num(max.n)} ${how}${opens}`);
+    if (premium && wt > X.text.n && wt <= max.n) add('note', 'text.txt', 'over 280: the timeline shows its start with "Show more"; a longer post can\'t be scheduled yet');
+    if (tags.length > X.hashtags.n) add('note', 'hashtags', `${tagList}: X's owner calls them unneeded and X bans them in ads; one at most, or none`);
+    else if (tags.length) add('ok', 'hashtags', tagList);
+  }
+  if (dest === 'facebook') {
+    const F = LIMITS.facebook;
+    add('ok', 'text.txt', `${num(n)} characters${opens}`);
+    if (tags.length > F.hashtags.n) add('warn', 'hashtags', `${tagList}: Facebook advises five at most${cite(F.hashtags)}`);
+    else if (tags.length) add('ok', 'hashtags', tagList);
+    if (links.length) add('note', 'links', `${linkList}: Facebook advises no links in a Reel's caption (it reaches fewer people)`);
+  }
+  if (dest === 'linkedin') {
+    const K = LIMITS.linkedin;
+    if (n > K.text.n) add('FAIL', 'text.txt', `${num(n)} characters: LinkedIn's limit is ${num(K.text.n)}${cite(K.text)}`);
+    else add('ok', 'text.txt', `${num(n)} of ${num(K.text.n)} characters${opens}`);
+    if (n > K.seeMore.n) {
+      const cut = [...text].slice(0, K.seeMore.n).join('').replace(/\n/g, ' / ');
+      add('note', 'see more', `a phone shows about the first ${K.seeMore.n} characters before "see more", a computer about 210 (${K.seeMore.src.name}): here up to "...${[...cut].slice(-40).join('')}"`);
+    }
+    if (tags.length) add('ok', 'hashtags', tagList);
+  }
+  if (dest === 'threads') {
+    const H = LIMITS.threads;
+    if (n > H.text.n) add('FAIL', 'text.txt', `${num(n)} characters: Threads' limit is ${H.text.n}${cite(H.text)}`);
+    else add('ok', 'text.txt', `${num(n)} of ${H.text.n} characters${opens}`);
+    if (tags.length) add('ok', 'hashtags', tagList);
+  }
+  if (dest === 'bluesky') {
+    const B = LIMITS.bluesky;
+    const g = graphemes(text.normalize('NFC')).length, b = Buffer.byteLength(text, 'utf8');
+    if (g > B.text.n) add('FAIL', 'text.txt', `${num(g)} graphemes (characters as seen; an emoji is 1): Bluesky's limit is ${B.text.n}${cite(B.text)}`);
+    else if (b > B.textBytes.n) add('FAIL', 'text.txt', `${num(b)} bytes: Bluesky's limit is ${num(B.textBytes.n)}${cite(B.textBytes)}`);
+    else add('ok', 'text.txt', `${g} of ${B.text.n} graphemes${opens}`);
+    if (tags.length) add('ok', 'hashtags', tagList);
+  }
+}
+
+/** Caption files beside the post: what each destination takes. A file meant for a clean video only: a burned
+ *  video with captions turned on shows the words twice. */
+function checkCaptionFiles(dest: Destination, dir: string, add: Add) {
+  const files = readdirSync(dir).filter((f) => /\.(srt|vtt)$/i.test(f)).sort();
+  if (!files.length) return;
+  const size = (f: string) => statSync(path.join(dir, f)).size;
+  const vtt = files.filter((f) => /\.vtt$/i.test(f)), srt = files.filter((f) => /\.srt$/i.test(f));
+  const none = (f: string) => add('note', f, `${LABEL[dest]} takes no caption file: captions burned into the video, or its own automatic ones`);
+  if (dest === 'instagram' || dest === 'tiktok' || dest === 'threads') { files.forEach(none); return; }
+  if (dest === 'bluesky') {
+    const B = LIMITS.bluesky;
+    for (const f of srt) add('FAIL', f, `Bluesky takes WebVTT (.vtt) only${cite(B.vttBytes)}; ffmpeg -i ${f} ${f.replace(/\.srt$/i, '.vtt')} makes one`);
+    for (const f of vtt) {
+      if (size(f) > B.vttBytes.n) add('FAIL', f, `${num(size(f))} bytes: Bluesky takes ${num(B.vttBytes.n)} a caption file${cite(B.vttBytes)}; fewer, longer cues make it smaller`);
+      else add('ok', f, `${num(size(f))} of ${num(B.vttBytes.n)} bytes`);
+    }
+    if (vtt.length > B.vttTracks.n) add('FAIL', 'captions', `${vtt.length} files: Bluesky takes ${B.vttTracks.n} a video${cite(B.vttTracks)}`);
+    return;
+  }
+  // YouTube, X, Facebook and LinkedIn take SubRip
+  for (const f of vtt) add(dest === 'youtube-shorts' ? 'ok' : 'FAIL', f, dest === 'youtube-shorts' ? `${bytes(size(f))}; YouTube takes WebVTT` : `${LABEL[dest]} takes SRT (.srt) only; ffmpeg -i ${f} ${f.replace(/\.vtt$/i, '.srt')} makes one`);
+  for (const f of srt) {
+    const b = size(f);
+    if (dest === 'x' && b > LIMITS.x.srtBytes.n) add('FAIL', f, `${bytes(b)}: X takes 1 MB a caption file${cite(LIMITS.x.srtBytes)}`);
+    else if (dest === 'facebook' && b > LIMITS.facebook.srtBytes.n) add('FAIL', f, `${bytes(b)}: Facebook takes 200 KB a caption file${cite(LIMITS.facebook.srtBytes)}`);
+    else if (dest === 'facebook' && !/^.+\.[a-z]{2}_[A-Z]{2}\.srt$/.test(f)) add('FAIL', f, `Facebook reads the language from the name: <name>.<locale>.srt, e.g. ${f.replace(/(\.[A-Za-z_-]+)?\.srt$/i, '')}.en_US.srt${cite(LIMITS.facebook.srtBytes)}`);
+    else add('ok', f, `${bytes(b)}; for a clean video (a burned one with captions on shows the words twice)`);
+  }
+  if (dest === 'linkedin' && files.length > LIMITS.linkedin.captionFiles.n) add('warn', 'captions', `${files.length} files: LinkedIn takes one caption file a video${cite(LIMITS.linkedin.captionFiles)}`);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// cover
+
+const COVER_MAX = 8_000_000; // bytes: Instagram's 8 MB for a cover, read as the smaller number
+
+function cover() {
+  if (positional.length !== 1) fail('cover takes one video or image: bun <skill>/scripts/social.ts cover out/<video>/shorts/<name>/<name>.en.mp4 --at 3.2 --out out/<video>/shorts/<name>/cover.jpg');
+  const src = path.resolve(positional[0]);
+  if (!existsSync(src) || statSync(src).isDirectory()) fail(`${positional[0]}: no such file`);
+  const outArg = opt('out');
+  if (!outArg) fail('cover needs --out <cover.jpg>');
+  if (!/\.jpe?g$/i.test(outArg)) fail(`--out ${outArg}: a cover is a JPEG (.jpg)`);
+  const outFile = path.resolve(outArg);
+  if (outFile === src) fail('--out names the source: write the cover to another file');
+  const previewArg = opt('preview');
+  if (previewArg && !/\.png$/i.test(previewArg)) fail(`--preview ${previewArg}: the preview is a PNG (.png)`);
+  const image = /\.(png|jpe?g|webp|bmp|tiff?)$/i.test(src);
+  if (image && opts.has('at')) fail('--at picks a frame of a video: an image is its own frame');
+  let at = 0;
+  if (opts.has('at')) {
+    const a = parseClock(opt('at')!);
+    if (a === undefined) fail(`--at ${opt('at')}: use seconds (3.2) or m:ss (0:03)`);
+    at = a;
+  }
+  const { media: m, error } = probe(src);
+  if (!m?.video) fail(`${positional[0]}: ${error ? `ffprobe can't read it (${error})` : 'no picture in it'}`);
+  const v = m.video;
+  if (!image && m.duration !== undefined && at >= m.duration) fail(`--at ${at}: the video lasts ${m.duration.toFixed(2)} s`);
+
+  // the frame as RGB, read through the video's own colour matrix and range (HD is BT.709, SD BT.601 when the file
+  // doesn't say), then JPEG's own YCbCr (BT.601, full range), so its colours are the video's in sRGB
+  const matrix = v.space === 'bt709' ? 'bt709' : /bt470bg|smpte170m|bt601/.test(v.space) ? 'bt601' : v.h >= 720 ? 'bt709' : 'bt601';
+  const range = v.range === 'pc' || /^yuvj/.test(v.pixFmt) ? 'pc' : 'tv';
+  const alpha = /^(rgba|bgra|argb|abgr|ya|yuva|gbrap|pal8)/.test(v.pixFmt);
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 'audara-cover-'));
+  try {
+    // the frame, once, as plain RGB (a PPM: quick to read again for each quality tried)
+    const input = image ? ['-i', src] : ['-ss', String(at), '-i', src];
+    const rgb = path.join(tmp, 'frame.ppm');
+    const toRgb = image ? 'format=rgb24' : `scale=in_color_matrix=${matrix}:in_range=${range},format=rgb24`;
+    const take = alpha
+      // (a JPEG has no transparency: transparent pixels go on black, not on whatever colour they hide)
+      ? [FFMPEG, '-v', 'error', '-y', '-f', 'lavfi', '-i', `color=c=black:s=${v.w}x${v.h}`, ...input, '-filter_complex', '[1:v]format=rgba[f];[0:v][f]overlay=shortest=1,format=rgb24[o]', '-map', '[o]']
+      : [FFMPEG, '-v', 'error', '-y', ...input, '-vf', toRgb];
+    const t = run([...take, '-frames:v', '1', '-an', rgb]);
+    if (t.code !== 0 || !existsSync(rgb)) fail(`ffmpeg couldn't take the frame: ${t.err.trim().split('\n').pop()}`);
+    // then JPEG at ffmpeg's finest step (-q:v 2), or the finest under 8 MB. (Said outright: left to ffmpeg, the
+    // step to JPEG's YCbCr keeps a video's BT.709 tag and shifts the colours.)
+    const trial = (q: number) => {
+      const f = path.join(tmp, `q${q}.jpg`);
+      const r = run([FFMPEG, '-v', 'error', '-y', '-i', rgb, '-vf', 'scale=out_color_matrix=bt601:out_range=pc,format=yuvj420p', '-frames:v', '1', '-q:v', String(q), f]);
+      if (r.code !== 0 || !existsSync(f)) fail(`ffmpeg couldn't write the JPEG: ${r.err.trim().split('\n').pop()}`);
+      return { q, f, size: statSync(f).size };
+    };
+    let best = trial(2);
+    if (best.size >= COVER_MAX) {
+      let under: ReturnType<typeof trial> | undefined, last = best;
+      for (let lo = 3, hi = 31; lo <= hi;) { // the finest quality under 8 MB
+        const mid = (lo + hi) >> 1;
+        last = trial(mid);
+        if (last.size < COVER_MAX) { under = last; hi = mid - 1; } else lo = mid + 1;
+      }
+      if (!under) { console.log(`${rel(outFile)}: still ${bytes(last.size)} at ffmpeg's lowest JPEG quality: make the picture smaller first.`); process.exit(1); }
+      best = under;
+    }
+    const { q, size: written } = best;
+    mkdirSync(path.dirname(outFile), { recursive: true });
+    copyFileSync(best.f, outFile);
+    const quality = jpegQuality(readFileSync(outFile));
+    const what = image ? rel(src) : `the frame at ${at.toFixed(2)} s of ${rel(src)}${opts.has('at') ? '' : ' (the first; --at <s> picks another)'}`;
+    console.log(`${rel(outFile)}: ${v.w}x${v.h} JPEG, ${bytes(written)}, about quality ${quality ?? '?'} (ffmpeg -q:v ${q}), sRGB; ${what}`);
+    const shape = shapeOf(v.w, v.h);
+    if (shape !== '9:16') console.log(`  ${shape}, not 9:16: Instagram crops a cover to its centre 9:16; TikTok and YouTube Shorts ask for 9:16; X wants the video's own shape`);
+    if (v.h < 640) console.log(`  under 640 px tall: YouTube takes a Short's cover from 640 px tall`);
+    else if (Math.min(v.w, v.h) < 1080) console.log(`  smaller than 1080x1920, the size TikTok asks for a cover`);
+    if (v.transfer === 'smpte2084' || v.transfer === 'arib-std-b67') console.log(`  the video is HDR (${v.transfer}): the cover's colours won't match it; look at it`);
+    if (alpha) console.log('  its transparent pixels are on black (a JPEG has no transparency)');
+    if (previewArg) previewSheet(outFile, v.w, v.h, path.resolve(previewArg), tmp);
+  } finally { rmSync(tmp, { recursive: true, force: true }); }
+}
+
+/** A JPEG's quality on the usual 0-100 scale, estimated from its first quantization table against the standard
+ *  one (as libjpeg scales it), by the sum of their entries. */
+function jpegQuality(b: Buffer): number | undefined {
+  const STD = [16, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55, 14, 13, 16, 24, 40, 57, 69, 56, 14, 17, 22, 29, 51, 87, 80, 62,
+    18, 22, 37, 56, 68, 109, 103, 77, 24, 35, 55, 64, 81, 104, 113, 92, 49, 64, 78, 87, 103, 121, 120, 101, 72, 92, 95, 98, 112, 100, 103, 99];
+  for (let i = 2; i + 4 < b.length;) {
+    if (b[i] !== 0xff) { i++; continue; }
+    const marker = b[i + 1];
+    if (marker === 0xda) return undefined;
+    if (marker === 0xdb) {
+      const wide = b[i + 4] >> 4; // 16-bit entries
+      const t = Array.from({ length: 64 }, (_, k) => wide ? b.readUInt16BE(i + 5 + 2 * k) : b[i + 5 + k]);
+      const sum = t.reduce((a, c) => a + c, 0);
+      let best = 0, gap = Infinity;
+      for (let q = 1; q <= 100; q++) {
+        const s = q < 50 ? 5000 / q : 200 - 2 * q;
+        const d = Math.abs(STD.reduce((a, c) => a + Math.min(255, Math.max(1, Math.floor((c * s + 50) / 100))), 0) - sum);
+        if (d < gap) { gap = d; best = q; }
+      }
+      return best;
+    }
+    i += 2 + b.readUInt16BE(i + 2);
+  }
+  return undefined;
+}
+
+/** The preview: the cover at full size with the grid's 3:4 drawn on it, the centre 3:4 the Instagram profile grid
+ *  shows, and the cover 135 px wide, as a feed shows it; labels when this ffmpeg can draw text. A cover bigger
+ *  than a phone's screen (over 1920 px) is drawn at 1920, as a phone shows it at most. */
+function previewSheet(jpg: string, W: number, H: number, outPng: string, tmp: string) {
+  const [cw, ch] = W / H > 3 / 4 ? [Math.round(H * 3 / 4), H] : [W, Math.round(W * 4 / 3)];
+  const [cx, cy] = [Math.floor((W - cw) / 2), Math.floor((H - ch) / 2)];
+  const k = Math.min(1, 1920 / Math.max(W, H));
+  const [dw, dh, dcw, dch, dcx, dcy] = [W, H, cw, ch, cx, cy].map((x) => Math.round(x * k));
+  const sw = 135, sh = Math.max(1, Math.round(135 * H / W));
+  const fs = Math.max(18, Math.round(Math.max(dw, dh) / 60));
+  const pad = Math.round(fs * 1.5);
+  const top = pad + Math.round(fs * 2.8);
+  const smallCol = Math.max(sw, fs * 9);
+  const [x1, x2] = [pad, pad + dw + pad];
+  const x3 = x2 + dcw + pad;
+  const CW = x3 + smallCol + pad, CH = top + Math.max(dh, dch, sh) + pad;
+  const font = findFont();
+  const filters = ffmpegFilters();
+  const labels = font && filters.has('drawtext');
+  const fit = k < 1 ? `,scale=${dw}:${dh}:flags=area` : '';
+  const graph = [
+    `[0:v]format=rgb24,split=3[a][b][c]`,
+    // (the grid's edge in yellow on a dark line, so it shows on a yellow picture too)
+    `[a]format=rgb24${fit},drawbox=x=${dcx}:y=${dcy}:w=${dcw}:h=${dch}:color=0x101010@0.8:t=${Math.max(4, Math.round(dw / 135))},drawbox=x=${dcx}:y=${dcy}:w=${dcw}:h=${dch}:color=0xFFD400:t=${Math.max(2, Math.round(dw / 270))}[full]`,
+    `[b]crop=${cw}:${ch}:${cx}:${cy}${k < 1 ? `,scale=${dcw}:${dch}:flags=area` : ''}[grid]`,
+    `[c]scale=${sw}:${sh}:flags=area[small]`,
+    `color=c=0x202428:s=${CW}x${CH}:r=1,format=rgb24[bg]`,
+    `[bg][full]overlay=${x1}:${top}[o1]`, `[o1][grid]overlay=${x2}:${top}[o2]`, `[o2][small]overlay=${x3}:${top}${labels ? '[o3]' : '[out]'}`,
+  ];
+  if (labels) {
+    copyFileSync(font!, path.join(tmp, 'label' + path.extname(font!)));
+    const texts = [
+      [k < 1 ? `${W}x${H}, drawn at ${dw}x${dh}` : `full size, ${W}x${H}`, `yellow: what the grid shows`],
+      [`Instagram profile grid`, `the centre 3:4, ${cw}x${ch}`],
+      [`small`, `${sw} px wide`],
+    ];
+    texts.forEach((t, i) => writeFileSync(path.join(tmp, `label${i}.txt`), t.join('\n')));
+    const draw = texts.map((_, i) => `drawtext=fontfile=label${path.extname(font!)}:textfile=label${i}.txt:expansion=none:fontsize=${fs}:fontcolor=0xF2F2F2:line_spacing=${Math.round(fs / 4)}:x=${[x1, x2, x3][i]}:y=${pad}`).join(',');
+    graph.push(`[o3]${draw}[out]`);
+  }
+  mkdirSync(path.dirname(outPng), { recursive: true });
+  const r = run([FFMPEG, '-v', 'error', '-y', '-i', jpg, '-filter_complex', graph.join(';'), '-map', '[out]', '-frames:v', '1', outPng], tmp);
+  if (r.code !== 0 || !existsSync(outPng)) { console.log(`  no preview: ffmpeg said ${r.err.trim().split('\n').pop()}`); process.exit(1); }
+  console.log(`${rel(outPng)}: the cover ${k < 1 ? `drawn at ${dw}x${dh}` : 'at full size'} (yellow: the centre 3:4 the Instagram profile grid shows, ${cw}x${ch} from y ${cy} to ${cy + ch}), that crop, and ${sw} px wide as a feed shows it${labels ? '' : `; unlabelled (${font ? "this ffmpeg can't draw text" : 'no font found'})`}`);
+}
+
+function ffmpegFilters(): Set<string> {
+  const r = run([FFMPEG, '-hide_banner', '-filters']);
+  return new Set(r.out.split('\n').map((l) => l.trim().split(/\s+/)[1]).filter(Boolean));
+}
+
+/** A font for the preview's labels: the plugin's own (code-video's template ships Archivo), else a system one. */
+function findFont(): string | undefined {
+  const candidates = [
+    path.join(import.meta.dir, '..', '..', 'code-video', 'assets', 'template-webgl', 'public', 'fonts', 'Archivo-w1000-500.ttf'),
+    'C:/Windows/Fonts/segoeui.ttf', 'C:/Windows/Fonts/arial.ttf',
+    '/System/Library/Fonts/Supplemental/Arial.ttf', '/Library/Fonts/Arial.ttf',
+    '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', '/usr/share/fonts/TTF/DejaVuSans.ttf', '/usr/share/fonts/dejavu/DejaVuSans.ttf',
+  ];
+  return candidates.find((f) => existsSync(f));
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+
+if (mode === 'check') check();
+else cover();
