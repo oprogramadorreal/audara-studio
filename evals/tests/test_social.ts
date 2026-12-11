@@ -1,13 +1,15 @@
 #!/usr/bin/env bun
 // Offline tests of social-package's scripts/social.ts: check's counts for each destination (X's weighted count:
-// Japanese double, a link 23 found as twitter-text v3 finds it, a bare domain under a country code included, emoji 2;
-// Instagram's five hashtags; LinkedIn's 3,000; Bluesky's graphemes; TikTok's two limits; a Short's title,
-// description and hashtags), the note about links (file names aren't links), caption files beside a post (their
-// sizes, LinkedIn's automatic captions), the media rules on small clips ffmpeg makes from its own test sources (a
-// 1080x1920 30 fps H.264/AAC clip, one at 60 fps, MP3 audio, MPEG-4 Part 2, VP9 and HEVC video, 4:4:4 colour, the
-// index at the end, a long one, a wide one, a 2.67:1 one, ones over 1920 px wide, a still PNG, Matroska and MOV, one
-// at 30 Mbps, one of non-square pixels), each codec, container and shape held where the place sets it, platforms.md
-// agreeing with check, the usage errors, and cover's JPEG and preview (never over the source, a hard link included).
+// Japanese double, a link 23 found as twitter-text v3 finds it, under every ending in its lists (.camera, punycode,
+// Cyrillic), a bare domain under a country code included, emoji 2; Instagram's five hashtags; LinkedIn's 3,000;
+// Bluesky's graphemes; TikTok's two limits; a Short's title, description and hashtags), the note about links (file
+// names aren't links), caption files beside a post (their sizes, LinkedIn's automatic captions), the media rules on
+// small clips ffmpeg makes from its own test sources (a 1080x1920 30 fps H.264/AAC clip, one at 60 fps, MP3 audio,
+// MPEG-4 Part 2, VP9 and HEVC video, 4:4:4 colour, the index at the end, a long one, a wide one, a 2.67:1 one, ones
+// over 1920 px wide, a still PNG, Matroska and MOV, one at 30 Mbps, one of non-square pixels, TikTok's 360 to 4096 px,
+// a WebM streamed to a pipe with no length recorded, a raw H.264 stream with none at all), each codec, container and
+// shape held where the place sets it, platforms.md agreeing with check, the usage errors, and cover's JPEG and preview
+// (never over the source, a hard link included; a frame of non-square pixels drawn square).
 // Needs ffmpeg and ffprobe (libvpx-vp9 and libx265 for two groups, skipped without); no network, no paid call.
 // Run: bun evals/tests/test_social.ts
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -55,6 +57,24 @@ function imageSize(file: string): [number, number] | undefined {
     i += 2 + b.readUInt16BE(i + 2);
   }
   return undefined;
+}
+/** The width and height of the leftmost green box in a picture: the runs of green pixels through its middle. */
+function greenBox(file: string): [number, number] | undefined {
+  const size = imageSize(path.join(root, file));
+  if (!size) return undefined;
+  const [W, H] = size;
+  const px = Bun.spawnSync(['ffmpeg', '-v', 'error', '-i', path.join(root, file), '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { stdout: 'pipe' }).stdout;
+  const green = (x: number, y: number) => { const i = (y * W + x) * 3; return px[i + 1] > 160 && px[i] < 100 && px[i + 2] < 100; };
+  let left = -1;
+  for (let x = 0; x < W && left < 0; x++) for (let y = 0; y < H; y++) if (green(x, y)) { left = x; break; }
+  if (left < 0) return undefined;
+  const ys = Array.from({ length: H }, (_, y) => y).filter((y) => green(left + 3, y));
+  const mid = ys[Math.floor(ys.length / 2)];
+  let w = 0; while (left + w < W && green(left + w, mid)) w++;
+  const cx = left + Math.floor(w / 2);
+  let top = mid; while (top > 0 && green(cx, top - 1)) top--;
+  let h = 0; while (top + h < H && green(cx, top + h)) h++;
+  return [w, h];
 }
 
 try {
@@ -120,6 +140,22 @@ try {
   r = run(['check', d]);
   // 23 + 1 + 23 + "." 1 + 1 + 23 + 1 + です 4 = 77: parentheses in a path, capitals, a domain in Japanese
   expect('x: a path with parentheses, capitals and a Japanese domain are links (77)', /77 of 280/.test(r.out), r.out);
+  // every ending twitter-text knows, from its own lists (a review found 270 letters and " a.camera" counted 279: X
+  // counts .camera a link, 294, and refuses the post); the expected counts are twitter-text 3.1.0's parseTweet's
+  d = post('videos/v/posts/x/camera', { 'text.txt': 'x'.repeat(270) + ' a.camera' });
+  r = run(['check', d]);
+  expect('x: 270 characters and " a.camera" count 294 and fail (.camera is one of twitter-text\'s endings)', r.code === 1 && /FAIL\s+text\.txt\s+294 as X counts/.test(r.out), r.out);
+  d = post('videos/v/posts/x/endings', { 'text.txt': 'see a.camera, b.photography, c.xn--p1ai and news.google' });
+  r = run(['check', d]);
+  // "see " 4, 23, ", " 2, 23, ", " 2, 23 (punycode), " and " 5, 23: 105
+  expect('x: .camera, .photography, punycode (.xn--p1ai) and .google are links (105)', /105 of 280/.test(r.out), r.out);
+  d = post('videos/v/posts/x/scripts', { 'text.txt': 'd.онлайн, x.中国 and https://пример.рф/a' });
+  r = run(['check', d]);
+  // d.онлайн 23, ", " 2, x.中国 23, " and " 5, https://пример.рф/a 23: 76 (endings in other scripts are in its lists)
+  expect('x: endings in Cyrillic and Chinese are links, with a protocol or without (76)', /76 of 280/.test(r.out), r.out);
+  d = post('videos/v/posts/x/unknown', { 'text.txt': 'https://example.zz/a/very/long/path/that/goes/on' });
+  r = run(['check', d]);
+  expect('x: an ending twitter-text doesn\'t know is no link, with a protocol too (48 characters, not 23)', /48 of 280/.test(r.out), r.out);
 
   // Instagram: five hashtags, mentions, links
   d = post('videos/v/posts/instagram/en', { 'text.txt': 'A caption #one #two #three #four #five', 'upload.md': 'steps' });
@@ -252,6 +288,12 @@ try {
   expect("platforms.md: X's web upload takes 25 Mbps of video, the copy from the approved version beside it", /25 Mbps/.test(xRow) && /25 Mbps/.test(section('X')) && /--out\s+<name>\.<version>\.x-web-720p30\.mp4/.test(section('X')), `${xRow}\n${section('X')}`);
   expect('platforms.md: the containers, as check holds them (Instagram and Threads MP4 or MOV; TikTok MP4, WebM or MOV; Bluesky with MPEG)', /Instagram and Threads, MP4 or MOV/.test(allFile) && /TikTok's posting API, MP4, WebM or MOV/.test(allFile) && /Bluesky, MP4, MPEG, WebM or MOV/.test(allFile) && /still picture/.test(allFile), allFile);
   expect('platforms.md: X counts a bare domain (audara.io, README.md) as a link; elsewhere a file name is no link', /audara\.io/.test(row('The words', 'X')) && /README\.md/.test(row('The words', 'X')) && /main\.py, README\.md and setup\.sh are file names/.test(words), words);
+  // and the rules the third reviews added: twitter-text's endings, TikTok's sizes, a streamed WebM's length, a cover
+  // of non-square pixels
+  expect("platforms.md: X finds links under twitter-text's own endings (a.camera)", /twitter-text's own lists/.test(row('The words', 'X')) && /a\.camera/.test(row('The words', 'X')), row('The words', 'X'));
+  expect("platforms.md: TikTok's posting API takes 360 to 4096 px a side", /360 to 4096 px a side/.test(row('One file for all', 'TikTok')), row('One file for all', 'TikTok'));
+  expect('platforms.md: a streamed WebM is measured from its packets (no FAIL for no length), and the copy that writes it', /measured from its packets/.test(allFile) && /ffmpeg -i in\.webm -c\s+copy out\.webm/.test(allFile) && !/file with no length isn't a video/.test(allFile), allFile);
+  expect('platforms.md: a cover of non-square pixels is drawn as it shows, in square pixels', /social\.ts cover` draws its frame that shape,\s+in square pixels/.test(allFile), allFile);
 
   // media, checked per destination
   const ig = post('videos/v/posts/instagram/m', { 'text.txt': 'ok', 'upload.md': 'steps' });
@@ -328,7 +370,24 @@ try {
     expect("instagram: VP9 and Opus fail (its publishing API takes H.264 or HEVC with AAC)", r.code === 1 && /FAIL\s+vp9\.webm\s+VP9 video: Instagram's publishing API takes H\.264 or HEVC/.test(r.out) && /FAIL\s+vp9\.webm\s+Opus audio: Instagram's publishing API takes AAC/.test(r.out), r.out);
     r = run(['check', li, '--media', vp9]);
     expect('linkedin: VP9 is a note, exit 0', r.code === 0 && /note\s+vp9\.webm\s+VP9 video: LinkedIn lists no video codec/.test(r.out), r.out);
+    // a WebM streamed as it was recorded (a browser's MediaRecorder, or ffmpeg writing to a pipe) records no length:
+    // it is measured from its packets (a review found it failing everywhere as "a damaged or unfinished file?")
+    const piped = Bun.spawnSync(['ffmpeg', '-v', 'error', ...picture('720x1280', 30, 2), ...tone(2), '-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-b:v', '600k', '-pix_fmt', 'yuv420p', '-c:a', 'libopus', '-b:a', '64k', '-shortest', '-f', 'webm', '-'], { stdout: 'pipe', stderr: 'pipe' });
+    writeFileSync(path.join(root, 'streamed.webm'), piped.stdout);
+    const lengthOf = (f: string) => Bun.spawnSync(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', path.join(root, f)], { stdout: 'pipe' }).stdout.toString().trim();
+    expect('(the streamed WebM records no length: ffprobe gives none)', piped.exitCode === 0 && !/^\d/.test(lengthOf('streamed.webm')), lengthOf('streamed.webm'));
+    for (const [dir, label] of [[tt, 'tiktok'], [bs, 'bluesky']]) {
+      r = run(['check', dir, '--media', 'streamed.webm']);
+      expect(`${label}: a streamed WebM passes, its length measured from its packets (2 s), with a note and the copy that writes it`, r.code === 0 && /(ok|note)\s+streamed\.webm\s+720x1280 \(9:16\), 30 fps, 0:02 \(2\.0\d s, measured\), WebM, VP9/.test(r.out) && /note\s+streamed\.webm\s+the file records no length \(a WebM streamed as it was recorded.*2\.0\d s, measured from its packets; ffmpeg -i <in> -c copy <out\.webm>/.test(r.out) && !/FAIL/.test(r.out), r.out);
+    }
+    const remux = Bun.spawnSync(['ffmpeg', '-v', 'error', '-y', '-i', path.join(root, 'streamed.webm'), '-c', 'copy', path.join(root, 'written.webm')]);
+    expect('(the copy the note gives records its length)', remux.exitCode === 0 && /^2\.0\d*$/.test(lengthOf('written.webm')), lengthOf('written.webm'));
   } else console.log('skip  VP9 cases: this ffmpeg has no libvpx-vp9 or libopus');
+  // a file whose packets carry no times either (a raw H.264 stream): its length is unknown, a warning with the copy
+  // that writes one, not a FAIL
+  const raw = clip('stream.h264', [...picture('720x1280', 30, 2), ...h264]);
+  r = run(['check', fb, '--media', raw]);
+  expect('facebook: a raw H.264 stream with no length anywhere warns (length unknown, the copy that writes it), exit 0', r.code === 0 && /warn\s+stream\.h264\s+no length: the file records none and its packets carry no times to measure one by.*ffmpeg -i <in> -c copy <out\.webm> \(<out\.mp4> for H\.264 or HEVC\)/.test(r.out) && /note\s+stream\.h264\s+720x1280 \(9:16\), .*length unknown/.test(r.out), r.out);
   if (/libx265/.test(encoders)) {
     const hevc = clip('hevc.mp4', [...picture('720x1280', 30, 2), ...tone(2), '-c:v', 'libx265', '-preset', 'ultrafast', '-x265-params', 'log-level=error', '-pix_fmt', 'yuv420p', '-tag:v', 'hvc1', ...aac, ...front]);
     r = run(['check', xd, '--media', hevc]);
@@ -378,6 +437,18 @@ try {
   expect('youtube-shorts: 720x480 of 2:3 pixels shows square: a Short, not wider than tall', r.code === 0 && !/wider than tall/.test(r.out) && /720x480 \(1:1, shown 480x480: pixels 2:3\)/.test(r.out), r.out);
   r = run(['check', ig, '--media', ana]);
   expect('instagram: the same file is 1:1, not 9:16 (a warning on the shape it shows)', /warn\s+anamorphic\.mp4\s+1:1, not 9:16/.test(r.out), r.out);
+
+  // TikTok's posting API takes 360 to 4096 px a side, the only size limit TikTok gives (a review found 4320x2160 with
+  // "Nothing TikTok documents against it")
+  const huge = clip('huge.mp4', [...picture('4320x2160', 30, 1), ...tone(1), ...h264, ...aac, ...front]);
+  r = run(['check', tt, '--media', huge]);
+  expect("tiktok: 4320x2160 fails (its posting API takes 4096 a side), the fix a copy of the same shape at 4096x2048", r.code === 1 && /FAIL\s+huge\.mp4\s+4320x2160: TikTok's posting API, the only size limit TikTok gives, takes 360 to 4096 px a side \(TikTok Content Posting API, media, read/.test(r.out) && r.out.includes('--size 4096x2048 --out <copy.mp4>'), r.out);
+  const tiny = clip('tiny.mp4', [...picture('352x640', 30, 1), ...tone(1), ...h264, ...aac, ...front]);
+  r = run(['check', tt, '--media', tiny]);
+  expect('tiktok: 352x640 fails (360 a side at least)', r.code === 1 && /FAIL\s+tiny\.mp4\s+352x640: TikTok's posting API, the only size limit TikTok gives, takes 360 to 4096 px a side/.test(r.out), r.out);
+  const least = clip('least.mp4', [...picture('360x640', 30, 1), ...tone(1), ...h264, ...aac, ...front]);
+  r = run(['check', tt, '--media', least]);
+  expect('tiktok: 360x640 passes its posting API, with the web upload\'s 720x1280 a warning (exit 0)', r.code === 0 && /warn\s+least\.mp4\s+360x640: TikTok's web upload asks for 720x1280 or more/.test(r.out) && !/posting API, the only size/.test(r.out), r.out);
 
   // a file over 1920 px wide for Instagram or Threads: the fix keeps its shape (shorts.ts burn refuses another)
   const sameShape = (size: string, w: number, h: number) => { const [a, b] = size.split('x').map(Number); return a <= 1920 && a % 2 === 0 && b % 2 === 0 && Math.abs(a / b - w / h) <= 0.01 * (w / h); };
@@ -448,6 +519,16 @@ try {
     r = run(['cover', lpng, '--out', 'out/v/linked.jpg', '--preview', 'out/v/linked-preview.png']);
     expect('cover: a --preview of its own is written as before', r.code === 0 && existsSync(path.join(root, 'out', 'v', 'linked-preview.png')), r.out);
   } else console.log(`skip  hard link cases: this file system refuses hard links (${linked})`);
+  // a video of non-square pixels: its cover is drawn as it shows, in square pixels (a review found 720x480 of 2:3
+  // pixels, shown square, made a 720x480 cover: a square in it came out 120x80)
+  const anaBox = clip('ana-box.mp4', ['-f', 'lavfi', '-i', 'color=c=black:s=720x480:r=30:d=1', '-vf', 'drawbox=x=300:y=200:w=120:h=80:color=0x00FF00:t=fill,setsar=2/3', ...h264]);
+  r = run(['cover', anaBox, '--out', 'out/v/ana.jpg', '--preview', 'out/v/ana-preview.png']);
+  const anaSize = existsSync(path.join(root, 'out', 'v', 'ana.jpg')) ? imageSize(path.join(root, 'out', 'v', 'ana.jpg')) : undefined;
+  const square = (b?: [number, number]) => !!b && Math.abs(b[0] - 80) <= 4 && Math.abs(b[1] - 80) <= 4;
+  const anaCover = existsSync(path.join(root, 'out', 'v', 'ana.jpg')) ? greenBox('out/v/ana.jpg') : undefined;
+  expect('cover: 720x480 of 2:3 pixels gives a 480x480 cover, its 80x80 square still square, and says so', r.code === 0 && anaSize?.[0] === 480 && anaSize?.[1] === 480 && square(anaCover) && /480x480 JPEG/.test(r.out) && /it stores 720x480 of 2:3 pixels/.test(r.out), `box ${anaCover}\n${r.out}`);
+  const anaPreview = existsSync(path.join(root, 'out', 'v', 'ana-preview.png')) ? greenBox('out/v/ana-preview.png') : undefined;
+  expect('cover --preview: the same square is square in the preview, at full size', square(anaPreview), `box ${anaPreview}\n${r.out}`);
   r = run(['cover', good, '--at', '9', '--out', 'out/v/late.jpg']);
   expect('cover: --at past the end exits 2', r.code === 2 && /the video lasts 5\.00 s/.test(r.out), r.out);
   r = run(['cover', good, '--out', 'out/v/cover.png']);

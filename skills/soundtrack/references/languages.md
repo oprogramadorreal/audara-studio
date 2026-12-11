@@ -133,24 +133,33 @@ read each as a native editor when you can, and say whose reading it is.
 `bun <soundtrack>/scripts/subtitles.ts --video <video> --lang <code>` (`--help` for the rest):
 
 - No `languages/<code>/narration.txt`: the video's own narration, to `languages/<code>/subtitles.<code>.srt`.
-  A `--lang` other than the language the words declare (words.json's `source.language`, or the dub job's) is
+  A `--lang` other than the language the words declare (words.json's `source.language` or, after `align.py song`, its `provenance.lang`; else the dub job's) is
   refused without a translation, as is text that reads as another language, so a missing translation never
   ships under another language's name; `--own` says the narration really is in `--lang`.
 - With it: each translated sentence shown while its original sentence is spoken (its words spread over that
-  speech, never across a pause of a second or more); once the dub is placed from that text, timed on the
+  speech, never across a pause of a second or more; Japanese, Chinese and Thai split into their words
+  first); once the dub is placed from that text (the paragraphs it recorded, word for word, runs of spaces
+  as one: "nowhere" isn't "now here"), timed on the
   dubbed voice (made again after placing). `--on original` keeps a translation on the original voice
   (subtitles over the original speech), `--on dub` insists on the dub; a file on the voice the language's
   `subtitles.<code>.srt` doesn't follow goes to its own `--out`, never that file (refused, naming it).
 - A stretch of the video (a short): `--from <s> --to <s> --out <file>` writes only what is heard there, timed
-  from its start, to its own file (the short's folder: a whole video's `subtitles.<code>.srt` is refused); it says when an edge cuts a word or a sentence, and where that sentence starts or ends. A
-  translated sentence shows only if its original is heard inside the stretch; a paragraph the stretch cuts
-  whose sentences don't match the original's one for one is left out, and named (split it to match).
+  from its start, to its own file (the short's folder: a whole video's `subtitles.<code>.srt`, in
+  `languages/<code>/`, `youtube/` or `youtube/<code>/`, in a project or beside media outside one, or that file
+  by another name, is refused); it says when an edge cuts a word or a sentence, and where that sentence starts
+  or ends. A translated sentence shows only if its original is heard inside the stretch; one whose translated
+  words all fall outside it, or a paragraph it cuts whose sentences don't match the original's one for one,
+  is left out and named (split it to match).
   `--vertical` makes lines for captions burned into a 9:16 frame (18 characters; Japanese, Chinese and
   Korean 10, Thai 16).
 - `--out <file.vtt>` writes WebVTT, for Bluesky. `--out` ends in .srt or .vtt and is never a file the run reads
-  (by its path, or the same file by another name, a hard link), so a run with nothing heard never removes one.
-- `data/words.json` is read in video time, as the scenes read it; a note says when video.json plays the file
-  the words were timed on from another point (a segment's `at` and `from` differ).
+  (by its path, or the same file by another name, a hard link), so a run with nothing heard never removes one;
+  a file is written as a new one renamed over the old, so another name for the old keeps its bytes.
+- The words are taken where they are heard: their own times, plus the placement mix.py recorded for the voice
+  (`audio/mix.wav.request.json`) only when the video plays `audio/mix.wav` and that mix was made from these
+  words (the record holds this words.json's sha256); otherwise their own times, with a note saying which of
+  the two failed (a record of a mix the video doesn't play, words retimed since). A video.json segment that
+  plays the words' own file from another point is noted, not mapped.
 - Media outside a project: `--words <words.json> [--translation <narration.txt>] --out <file>`.
 - Lines and speeds follow Netflix's guides (42 characters a line, Japanese 13, Korean and Chinese 16; two
   lines; 5/6 s to 7 s on screen). They carry the narration word for word, so a fast voice reads fast: the
@@ -182,8 +191,8 @@ in `dub/<code>/`). The delivery's own files go where its skill puts them (`youtu
 the video's own subtitles in `youtube/`): subtitles.ts, dub.py, shorts.ts and youtube.ts read and write a
 translation there while that folder holds its `narration.txt` and `languages/<code>/` doesn't, and the video's
 own subtitles at `youtube/subtitles.<code>.srt` while `languages/<code>/` has none, so an upload that used
-that file gets the new words (`youtube.ts srt` keeps writing them there, even after a run with nothing heard
-removed the file). Nothing is moved, so no paid file is made again; a new language goes in
+that file gets the new words. `youtube.ts srt`, the older command, writes them there in any project while
+`languages/<code>/` has none, even after a run with nothing heard removed the file. Nothing is moved, so no paid file is made again; a new language goes in
 `languages/`, and where both places hold one, `languages/` is read and the other named as an older copy.
 
 ## Sources

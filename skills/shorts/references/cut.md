@@ -22,9 +22,10 @@ segments that "can be watched independently"), and what holds in practice:
   cuts a sentence moves out to that sentence's start (or end), never to the nearer boundary inside, with a
   little air before the first word and after the last, never into another word, on a frame. It also prints
   the inward choice, for a tighter cut: the first whole sentence's start and the last one's end inside the
-  stretch. Take one, or say why neither. It prints the passage's text: read it as a stranger would. It reads
-  `data/words.json` in video time, as the scenes do, and says when video.json plays the words' own file from
-  another point.
+  stretch. Take one, or say why neither. It prints the passage's text: read it as a stranger would. It takes the
+  words where they are heard: their own times, plus the voice's placement in the video's mix only when the
+  video plays `audio/mix.wav` and that mix was made from these words (else a note says which failed); a
+  video.json segment playing the words' own file from another point is noted.
 - **Their choice wins.** "The part about X", "from 1:20 to 2:05": take it, snap it, and say what changed at the
   edges. Asked for "a short" with no passage: two or three candidates, each with its first and last line, its
   length and why it works, then go on with the best unless they choose.
@@ -65,7 +66,8 @@ passage:
 Footage, a screen recording, a video made elsewhere. One static window per shot, chosen by looking:
 
 1. `shorts.ts shots <media> --from A --to B --out <dir>` finds the cuts and makes a contact sheet: each shot's
-   first, middle and last frame with a centred 9:16 window drawn.
+   first, middle and last frame with a centred 9:16 window drawn, as the frame shows (non-square pixels made
+   square).
 2. For each shot, where the window goes: on the speaker's face (eyes about a third from the top), on what the
    words talk about, on the hands at work. A shot whose subject moves across the frame: a second window
    position at the moment it moves, or the whole frame. Text, a chart or two people that span the frame: the
@@ -74,9 +76,11 @@ Footage, a screen recording, a video made elsewhere. One static window per shot,
    "x": 0.5}, {"at": 4.2, "x": 0.31}, {"at": 9.0, "fit": true}]}`, x the window's centre as a fraction of the
    source's width.
 4. `shorts.ts cut <media> --from A --to B --plan <plan> --out picture.mp4`, then `sheet` it and look again.
-   It cuts from the frame nearest A up to the one nearest B. A source whose frame rate varies (a phone's
+   It cuts from the frame nearest A up to the one nearest B, its sound from that first frame's time, in
+   square pixels (x is a fraction of the width as shown). A source whose frame rate varies (a phone's
    recording, a screen capture, a steady one with a dropped frame: judged from every frame's timestamp)
-   comes out at a constant rate, its own, and `cut` says which and where the frames left it.
+   comes out at a constant rate, its own, and `cut` says which, where the frames left it, and the first
+   frame's time.
 
 Say which shots were cropped where and which were fit, and why. No tracking model joins this: the tools that
 track a subject are unmaintained or heavy, and a choice per shot made by looking is what editors do anyway.
@@ -94,11 +98,14 @@ track a subject are unmaintained or heavy, and a choice per shot made by looking
   takes the track only when soundtrack's `dub.py status` (free) finds it made from the dub as it is now; an
   older one is refused with the free step that makes it again (`dub.py place`, then `mix`), and so is one
   whose freshness can't be told (dub.py can't answer, has no job for the language, or can't read the original
-  because `data/words.json` changed after its mix: `mix.py build` first), saying why. A track the director
-  approved as it is: `audio --media videos/<video>/languages/<code>/mix.wav --from A --to B`. Every version is cut on one range, the short's:
+  because its `data/words.json` changed after its mix was built), saying why. Building the original's mix
+  again changes the original video's sound, and its render may need to follow: the director's call, not a
+  step of the short. A track the director approved as it is: `audio --media
+  videos/<video>/languages/<code>/mix.wav --from A --to B`, which the refusal prints with every option given. Every version is cut on one range, the short's:
   `snap --video <video> --lang <code> --from A --to B` with that range keeps the edges and reports a dubbed
   sentence either one cuts, since the dub's sentences don't fall where the original's do (it refuses a
-  placement older than `languages/<code>/narration.txt`). Where one is cut, widen the short's range for every
+  placement from another text than `languages/<code>/narration.txt`: its recorded paragraphs word for word,
+  runs of spaces as one). Where one is cut, widen the short's range for every
   version (`snap` without `--lang`, around that sentence's times), or leave that language's dub out.
 - **Edges:** no fades unless asked: `audio` cuts on the frame. Where an edge cuts sound (music under the first
   or last word), `--fade-in 0.1` and `--fade-out 0.3` to `0.5`. None where the passage starts or ends in
@@ -130,7 +137,8 @@ The record, so a language, a destination or a fix later uses the same passage:
 An MP4 outside a project: `"source": { "file": "talk.mp4", "sha256": "..." }`, its path relative to the
 `<stem>-delivery/` folder's parent, and `"frame": "plan.json"` beside the record. `snap --json` gives the
 range: its first frame and its end frame, not included (`range.first`, `range.end`, whole numbers), with the
-frame rate as a fraction (`"30000/1001"` for 29.97), so `frames` and `fps` are copied, never rounded. A source
+frame rate as a fraction (`"30000/1001"` for 29.97), so `frames` and `fps` are copied, never rounded; a steady file ends at its last counted frame, not at its
+rounded duration. A source
 whose frame rate varies (a dropped frame in a steady recording too; `snap`'s note names the gap) has no frame
 numbers to give: `snap` says so and gives the edges as the source's own
 timestamps (`range.firstPts`, `range.endPts` in `range.timeBase`), with the constant rate `cut` makes it

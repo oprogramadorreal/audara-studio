@@ -53,22 +53,27 @@
 //            videos/<video>/languages/<code>/, or, in a project from before 0.24.0, youtube/<code>/ itself while
 //            it holds the translation (narration.txt) and languages/<code>/ doesn't. A file in the other folder is
 //            an older copy, named, and never what passes. Tags stay one list for the video. The video's own
-//            subtitles: languages/<code>/subtitles.<code>.srt, or a project's older youtube/subtitles.<code>.srt
-//            while that is the only one, for its own language (the one data/words.json's source.language or
-//            dub/job.json's "from" declares; else a language that is no translation anywhere); a package staged
-//            in another folder for --video <video> has them there, as subtitles.<code>.srt in that language. A
-//            language in languages/<code>/ with no youtube/<code>/ (made for another place) is named, never asked
+//            subtitles: languages/<code>/subtitles.<code>.srt, or youtube/subtitles.<code>.srt (where youtube.ts
+//            srt writes them) while that is the only one, for its own language (the one data/words.json's
+//            source.language or provenance.lang, from align.py transcribe or song, or dub/job.json's "from"
+//            declares; else a language that is no translation anywhere); a package staged in another folder
+//            for --video <video> has them there, as subtitles.<code>.srt in that language. A language in
+//            languages/<code>/ with no youtube/<code>/ (made for another place) is named, never asked
 //            for. Every subtitles.*.srt is read as YouTube reads SubRip (plain UTF-8, numbered, times in order,
 //            inside the video). With --video and no folder, the video's package and then each language's are
-//            checked; --full also asks the package for its subtitles.
+//            checked; --full also asks the package for its subtitles when the narration is heard, as
+//            soundtrack's subtitles.ts takes its words: data/words.json at its own times, plus the placement
+//            audio/mix.wav.request.json gives their voice when the video plays audio/mix.wav and that mix was
+//            made from these words (its record's sha256 of data/words.json).
 //   srt:     bun <skill>/scripts/youtube.ts srt --video <video> --lang <code> [...]
 //            Moved to the soundtrack skill (scripts/subtitles.ts, 0.24.0): subtitles serve every place a
 //            video goes, not only YouTube. This forwards its options there, for projects that call it here;
 //            an older project's files are rewritten where they are (a translation's in youtube/<code>/ while
 //            languages/<code>/ has no narration.txt), and the video's own subtitles go where this command
-//            always wrote them, youtube/subtitles.<code>.srt, while languages/<code>/ has no
-//            subtitles.<code>.srt (subtitles.ts --own-in-youtube; subtitles.ts run directly puts a new one in
-//            languages/<code>/). A run with nothing to show removes the file it would have written.
+//            always wrote them, youtube/subtitles.<code>.srt, in a new project as in an old one, while
+//            languages/<code>/ has no subtitles.<code>.srt (subtitles.ts --own-in-youtube; subtitles.ts run
+//            directly rewrites that file in place while it is there, and writes languages/<code>/ when it
+//            isn't). A run with nothing to show removes the file it would have written.
 // <dir> is the package folder: thumbnail-1.png ... and title.txt, description.txt, tags.txt. In an audara project,
 // --video <video> means videos/<video>/youtube/, previews go to out/<video>/youtube/, and the video's length is
 // read from its render (out/<video>/<video>.mp4), else as the engine resolves it (ffprobe for media).
@@ -1124,20 +1129,39 @@ async function srt() {
 // (what check reads to know whether the video's narration is heard, so it has subtitles to give)
 type WordsDoc = { lines?: { text?: string; words?: { w: string; start: number; end: number; spoken?: string }[] }[]; source?: any };
 
-/** Where data/words.json's times sit in the video, as the video's mix recorded them: their shift (a voice placed
- *  later), and the stretch where the mix plays the voice block they were timed to (from its start, 0 s at the
- *  earliest, to its end: its "from" and "dur" and the mix's end cut it). Else no shift, and the whole video. */
-function wordsTiming(vdir: string): { shift: number; from: number; to: number } {
-  const rec = path.join(vdir, 'audio', 'mix.wav.request.json');
+// (paths compared as the file system does: Windows and macOS ignore a letter's case)
+const CASELESS = process.platform === 'win32' || process.platform === 'darwin';
+const fold = (p: string) => { const r = path.resolve(p); return CASELESS ? r.toLowerCase() : r; };
+
+/** Where data/words.json's words are heard in the video, as soundtrack's subtitles.ts takes them: their own times
+ *  (where they are in the voice file they were timed on), plus the placement the video's mix gave that voice (its
+ *  record, audio/mix.wav.request.json: their shift, and the stretch where the mix plays the voice block they were
+ *  timed to, from its start, 0 s at the earliest, to its end) when the video plays that mix (video.json's audio is
+ *  audio/mix.wav, or a segment of it plays audio/mix.wav) and the mix was made from these words (the record's
+ *  sha256 of data/words.json is the file's now). Else no shift, and the whole video. */
+function wordsTiming(vdir: string, proj: string): { shift: number; from: number; to: number } {
+  const recFile = path.join(vdir, 'audio', 'mix.wav.request.json'), wordsFile = path.join(vdir, 'data', 'words.json');
   const whole = { shift: 0, from: 0, to: Infinity };
-  if (!existsSync(rec)) return whole;
+  if (!existsSync(recFile)) return whole;
   try {
-    const res = JSON.parse(readText(rec))?.resolved ?? {};
+    const rec = JSON.parse(readText(recFile));
+    const res = rec?.resolved ?? {};
     const td = res.timing_data?.['words.json'] ?? {};
     const m = /^voice(?:\[(\d+)\])?$/.exec(String(td.layer ?? ''));
-    const row = m ? res.voice?.[+(m[1] ?? 0)] : undefined;
+    const row = m && Array.isArray(res.voice) ? res.voice[+(m[1] ?? 0)] : undefined;
     const ok = row && typeof row.end === 'number';
-    return { shift: +(td.shift_s ?? 0) || 0, from: ok ? Math.max(0, +row.at || 0) : 0, to: ok ? row.end : Infinity };
+    // (the video plays that mix)
+    const vj = JSON.parse(readText(path.join(vdir, 'video.json')));
+    const files = typeof vj?.audio === 'string' ? [vj.audio] : Array.isArray(vj?.audio) ? vj.audio.map((s: any) => s?.file) : [];
+    const mix = fold(path.join(vdir, 'audio', 'mix.wav'));
+    if (!files.some((f: unknown) => typeof f === 'string' && f && fold(path.resolve(vdir, f)) === mix)) return whole;
+    // (made from these words: mix.py records each file it read by its path from the project, with its sha256)
+    const want = fold(wordsFile);
+    const recorded = [rec?.data, rec?.inputs].flatMap((o) => o && typeof o === 'object' ? Object.entries(o) : [])
+      .find(([k]) => fold(path.resolve(proj, k)) === want)?.[1];
+    const sha = new Bun.CryptoHasher('sha256').update(readFileSync(wordsFile)).digest('hex');
+    if (typeof recorded !== 'string' || recorded.toLowerCase() !== sha) return whole;
+    return { shift: +(td.shift_s ?? 0) || 0, from: ok ? Math.max(0, +row.at || 0) : 0, to: ok ? +row.end : Infinity };
   } catch { return whole; }
 }
 
@@ -1148,7 +1172,7 @@ function narrationHeard(vdir: string, video: string, proj: string): boolean {
   if (!existsSync(wordsFile)) return false;
   let doc: WordsDoc;
   try { doc = JSON.parse(readText(wordsFile)); } catch { return true; } // (unreadable: srt says why)
-  const { shift, from, to } = wordsTiming(vdir);
+  const { shift, from, to } = wordsTiming(vdir, proj);
   const hi = Math.min(to, videoLength(path.join(vdir, 'youtube'), video, proj).seconds ?? Infinity);
   return hi > from && (doc.lines ?? []).some((l) => (l.words ?? []).some((w) => typeof w.start === 'number' && w.end + shift > from && w.start + shift < hi));
 }
@@ -1225,21 +1249,19 @@ function youtubeLanguages(yt: string): string[] {
 }
 
 /** The narration's language where something says it: data/words.json's source.language (align.py transcribe), else
- *  the dub's approved job (dub/job.json "from"), as soundtrack's subtitles.ts reads it. */
+ *  its provenance.lang (align.py song, which a corrected transcript goes through), else the dub's approved job
+ *  (dub/job.json "from"), as soundtrack's subtitles.ts reads it. */
 function declaredLanguage(vdir: string): string | undefined {
   const ok = (c: unknown): c is string => typeof c === 'string' && /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/i.test(c.trim());
-  for (const [file, key] of [['data/words.json', 'source'], ['dub/job.json', '']] as const) {
-    try {
-      const j = JSON.parse(readText(path.join(vdir, file)));
-      const c = key ? j?.[key]?.language : j?.from;
-      if (ok(c)) return c.trim();
-    } catch {}
-  }
+  const read = (file: string) => { try { return JSON.parse(readText(path.join(vdir, file))); } catch { return undefined; } };
+  const words = read('data/words.json');
+  for (const c of [words?.source?.language, words?.provenance?.lang, read('dub/job.json')?.from]) if (ok(c)) return c.trim();
   return undefined;
 }
 
-/** The video's own subtitles: languages/<code>/subtitles.<code>.srt, or, in a project from before 0.24.0 with none
- *  there, its youtube/subtitles.<code>.srt (rewritten there by subtitles.ts). The own language is the one the words
+/** The video's own subtitles: languages/<code>/subtitles.<code>.srt, or, while that isn't there, youtube/
+ *  subtitles.<code>.srt (where youtube.ts srt writes them, and subtitles.ts rewrites them in place, in a new project
+ *  as in one from before 0.24.0). The own language is the one the words
  *  or the dub's job declare; else any language that is no translation, in languages/<code>/ or youtube/<code>/ (an
  *  older project's Spanish in youtube/es/ is never the video's own, whatever languages/es/ holds). */
 function ownSubtitles(vdir: string): { code?: string; srts: string[]; older: string[]; folders: string[]; isOwn: (c: string) => boolean } {
@@ -1414,7 +1436,7 @@ async function checkFolder(dir: string, video?: string, proj?: string): Promise<
     srts = [...new Set([...srtsIn(dir).filter((f) => !own.older.includes(f)), ...own.srts, ...own.folders.flatMap(srtsIn)])];
     for (const f of own.older) {
       const c = /^subtitles\.(.+)\.srt$/i.exec(path.basename(f))![1];
-      add('warn', `subtitles.${c}.srt`, `two copies: youtube/subtitles.${c}.srt is the older one, from before subtitles moved to languages/${c}/; upload languages/${c}/subtitles.${c}.srt and delete the other`);
+      add('warn', `subtitles.${c}.srt`, `two copies: youtube/subtitles.${c}.srt is the older one, no longer written once languages/${c}/subtitles.${c}.srt is there (subtitles.ts and youtube.ts srt both write that one); upload languages/${c}/subtitles.${c}.srt and delete the other`);
     }
   }
   for (const f of srts) checkSrt(f, len, add);

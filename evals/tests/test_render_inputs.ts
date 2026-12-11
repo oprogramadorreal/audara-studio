@@ -301,6 +301,30 @@ test('a delivery folder a source names (a scene importing a short\'s record) is 
   edit('videos/one/shorts/teaser/short.json');
   check(fingerprint() === gone, 'shorts/ stayed an input once no source named it');
 });
+test('the shipped render.ts, which names every delivery folder in its comments, makes none of them an input', () => {
+  const own = path.join(scratch, 'scripts', 'render.ts'), had = existsSync(own) ? readFileSync(own) : null;
+  mkdirSync(path.dirname(own), { recursive: true });
+  writeFileSync(own, readFileSync(renderer));
+  try {
+    for (const name of ['videos/one/posts/linkedin/en/text.txt', 'videos/one/shorts/teaser/short.json', 'videos/one/youtube/title.txt']) {
+      const before = fingerprint();
+      edit(name);
+      check(fingerprint() === before, `${name} invalidated resume with the shipped render.ts in the project`);
+    }
+    write('vite.config.ts', "// builds to dist/ (not posts/)\nexport default {};\n");
+    const before = fingerprint();
+    edit('videos/one/posts/linkedin/en/text.txt');
+    check(fingerprint() === before, 'a config naming posts/ made it an input');
+    const scene = 'videos/one/scenes/badge.ts';
+    write(scene, "import short from '../shorts/teaser/short.json';\nexport default short;\n");
+    const mid = fingerprint();
+    edit('videos/one/shorts/teaser/short.json');
+    check(fingerprint() !== mid, 'with the shipped render.ts, a short.json a scene imports was excluded');
+    rmSync(path.join(scratch, scene));
+  } finally {
+    if (had) writeFileSync(own, had); else rmSync(own);
+  }
+});
 test('a folder named like a delivery folder deeper in, or a video of that name, remains an input, as do the video\'s data and soundtrack', () => {
   for (const name of ['videos/one/assets/posts/a.png', 'videos/one/assets/shorts/b.png', 'videos/one/scenes/languages/es.ts', 'videos/one/data/dub/es.json',
     'src/scenes/shorts/x.ts', 'src/posts/card.ts', 'public/languages/es.png', 'footage/shorts/full/000001.jpg', 'videos/shorts/scenes/a.ts', 'videos/posts/video.json',

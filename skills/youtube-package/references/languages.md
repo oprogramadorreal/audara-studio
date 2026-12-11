@@ -77,7 +77,8 @@ look rather than promise a button):
 - **Title and description:** Add language, then "Title and description": `youtube/<code>/title.txt`,
   `description.txt`.
 - **Subtitles:** "Subtitles", Upload file, With timing: `languages/<code>/subtitles.<code>.srt` (the video's
-  own language's too; an older project's `youtube/<code>/` and `youtube/subtitles.<code>.srt`).
+  own language's too; an older project's `youtube/<code>/`, and `youtube/subtitles.<code>.srt` where
+  `youtube.ts srt` wrote it).
 - **Dub:** "Dub", Add: `languages/<code>/mix.wav` (an older project's `youtube/<code>/mix.wav`). Needs Studio's advanced features; an automatic dub
   already there for that language has to be deleted first.
 - **Thumbnail:** "Thumbnail", Add, for a long-form video: `thumbnail-N.png` of the option they picked.

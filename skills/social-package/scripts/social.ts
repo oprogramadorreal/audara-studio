@@ -11,21 +11,24 @@
 //          Its text, text.txt (for youtube-shorts, title.txt and description.txt), is counted as the destination
 //          counts it: characters, not bytes; X's weighted count (a link 23, Chinese, Japanese, Korean and emoji 2
 //          each, most other characters 1); Bluesky's graphemes. Hashtags, @mentions and links are counted too (for
-//          X, every domain X counts as a link, main.py and README.md too; elsewhere, only what reads as a link).
-//          Caption files in the folder (.srt, .vtt) are held to what the destination takes; a missing upload.md
-//          is noted. --media: the file to upload, read with ffprobe: a video with a length (a still image isn't
-//          one), its container and codecs (the ones the place lists; audara's H.264 with AAC in MP4 goes
-//          everywhere), its length, size, frame rate, video bitrate, shape (as shown: a non-square pixel's file
-//          is measured as it displays), 4:2:0 colour, its index at the front (faststart) and its bytes.
+//          X, every domain under an ending twitter-text knows is a link, main.py, README.md and a.camera too;
+//          elsewhere, only what reads as a link). Caption files in the folder (.srt, .vtt) are held to what the
+//          destination takes; a missing upload.md is noted. --media: the file to upload, read with ffprobe: a
+//          video (a still image isn't one), its container and codecs (the ones the place lists; audara's H.264 with
+//          AAC in MP4 goes everywhere), its length (the file's, or its packets' where it records none, as a WebM
+//          streamed while recording doesn't; with neither, a warning), size (TikTok's posting API: 360 to 4096 px a
+//          side), frame rate, video bitrate, shape (as shown: a non-square pixel's file is measured as it
+//          displays), 4:2:0 colour, its index at the front (faststart) and its bytes.
 //          --premium: the X account has Premium (posts up to 25,000 characters, longer and bigger videos).
 //          FAIL is a limit the destination documents for where it is posted (its app, its web upload or its
 //          publishing API, as the line says): it would refuse, cut or ignore the post there. warn and note are
 //          advice: an encoding that suits every place, or what another route to the same place takes, is a note.
 //          Exit 1 on a FAIL, 2 when the command is wrong.
 //   cover: bun <skill>/scripts/social.ts cover <video | image.png> [--at <s | m:ss>] --out <cover.jpg> [--preview <png>]
-//          The frame at --at (the first frame without it), or the image given, as an sRGB JPEG at its own size,
-//          about quality 93, lowered until the file is under 8 MB (Instagram's limit for a cover; the others
-//          take more). --preview: a PNG of it at full size, beside the centre 3:4 the Instagram profile grid
+//          The frame at --at (the first frame without it) at the size it shows, in square pixels (a video of
+//          non-square pixels, 720x480 of 2:3 shown square, gives 480x480), or the image given at its own size, as an
+//          sRGB JPEG, about quality 93, lowered until the file is under 8 MB (Instagram's limit for a cover; the
+//          others take more). --preview: a PNG of it at full size, beside the centre 3:4 the Instagram profile grid
 //          shows and small (135 px wide, as a feed shows a cover), labelled. --out and --preview never name the
 //          source or each other, by another name or a hard link either.
 //
@@ -169,6 +172,9 @@ const LIMITS = {
     bytes: rule(30 * GiB, SRC.ttStudio),
     apiBytes: rule(4 * GiB, SRC.ttMedia),          // through the posting API (a scheduler)
     shortSide: rule(720, SRC.ttWebHelp),          // "720x1280 or higher" (Help Center, web upload)
+    // "Minimum of 360 pixels for both height and width", "Maximum of 4096 pixels for both height and width" (the
+    // posting API, the only size limit TikTok gives; the app and Studio Web give none)
+    apiMinSide: rule(360, SRC.ttMedia), apiMaxSide: rule(4096, SRC.ttMedia),
     fpsMin: rule(23, SRC.ttMedia), fpsMax: rule(60, SRC.ttMedia),
     // "H.264 (recommended), H.265, VP8 or VP9" in MP4, WebM or MOV: the only codecs TikTok lists (the web upload
     // names MP4 and WebM, no codec); no audio codec anywhere
@@ -320,35 +326,114 @@ const mentionsIn = (s: string) => unique([...s.matchAll(MENTION)].map((m) => '@'
 // Links, found as twitter-text finds them (its extractor and conformance/tld_lib.yml,
 // https://github.com/twitter/twitter-text), since X counts each one 23:
 // - after a character that isn't a Latin letter, a digit, @, $ or # (Chinese or Japanese right before one is fine);
-// - with http(s)://, a domain in any script and a top-level ending; then a port, a path and a query made of Latin
+// - with http(s)://, a domain in any script and an ending twitter-text knows; then a port, a path and a query of Latin
 //   (accents too), Cyrillic, digits and URL punctuation only, the path ending on a letter, a digit or + - = _ # /.
 //   So text right after a link, Japanese or a full stop, is text again (X counts each Japanese character 2);
-// - without, a domain in Latin letters whose ending is known: one of the generic endings posts use most (twitter-text
-//   knows about 1,300), or any country code; not after - _ . or /, so an email address isn't one. X counts every one
-//   of these 23, a single name under a country code too ("audara.io", "fal.ai", and file names that look like one:
-//   "main.py", "README.md"): twitter-text v3 (extractUrlsWithIndices) keeps every domain it finds without a protocol;
-//   the exception for short ones under a country code was its 1.x library's.
-const TLD_GENERIC = [
-  'com net org info biz edu gov mil int name pro mobi app dev page blog news shop store online site website xyz',
-  'tech live studio art design link cloud world today fun video media digital agency email space top club wiki',
-  'social life games game academy network systems solutions software tools zone guru ninja ltd inc llc company',
-  'center group global photo photos photography pics show film movie tips help team works fyi lol bot new day chat',
-  'events travel jobs museum one support community education school university health care money finance bank',
-  'capital ventures consulting services marketing gallery fashion style beauty fitness coach football family love',
-  'church codes computer technology science engineering energy earth eco green city land house market exchange',
-  'watch review reviews report press coffee cafe restaurant food recipes wine fit run red blue black pink asia',
-  'africa berlin london nyc paris tokyo how',
-].join(' ').split(' ');
-// every two-letter country code in twitter-text's list
-const COUNTRY = new Set([
-  'ac ad ae af ag ai al am an ao aq ar as at au aw ax az ba bb bd be bf bg bh bi bj bl bm bn bo bq br bs bt bv bw by',
-  'bz ca cc cd cf cg ch ci ck cl cm cn co cr cu cv cw cx cy cz de dj dk dm do dz ec ee eg eh er es et eu fi fj fk fm',
-  'fo fr ga gb gd ge gf gg gh gi gl gm gn gp gq gr gs gt gu gw gy hk hm hn hr ht hu id ie il im in io iq ir is it je',
-  'jm jo jp ke kg kh ki km kn kp kr kw ky kz la lb lc li lk lr ls lt lu lv ly ma mc md me mf mg mh mk ml mm mn mo mp',
-  'mq mr ms mt mu mv mw mx my mz na nc ne nf ng ni nl no np nr nu nz om pa pe pf pg ph pk pl pm pn pr ps pt pw py qa',
-  're ro rs ru rw sa sb sc sd se sg sh si sj sk sl sm sn so sr ss st su sv sx sy sz tc td tf tg th tj tk tl tm tn to',
-  'tp tr tt tv tw tz ua ug uk um us uy uz va vc ve vg vi vn vu wf ws ye yt za zm zw',
-].join(' ').split(' '));
+// - without, a domain in Latin letters (its ending may be in any script) whose ending twitter-text knows: one of its
+//   generic endings or country codes, below, or punycode (xn--...); not after - _ . or /, so an email address isn't
+//   one. X counts every one of these 23, a single name under a country code too ("audara.io", "fal.ai", and file
+//   names that look like one: "main.py", "README.md"): twitter-text v3 (extractUrlsWithIndices) keeps every domain it
+//   finds without a protocol; the exception for short ones under a country code was its 1.x library's.
+// An ending twitter-text doesn't know (example.zz, https://example.zz/a) is no link: its characters count as text.
+// twitter-text's own lists of endings, as its 3.1.0 release has them (js/src/regexp/validGTLD.js and validCCTLD.js,
+// https://github.com/twitter/twitter-text, Apache License 2.0; unchanged on its master since 2020-03-31, read
+// 2026-12-11): 1,259 generic endings and 315 country codes, in every script it lists.
+const TLD_GENERIC = (
+  '삼성|닷컴|닷넷|香格里拉|餐厅|食品|飞利浦|電訊盈科|集团|通販|购物|谷歌|诺基亚|联通|网络|网站|网店|网址|组织机构|移动|珠宝|点看|游戏|淡马锡|机构|書籍|时尚|新闻|政府|政务|招聘|手表|' +
+  '手机|我爱你|慈善|微博|广东|工行|家電|娱乐|天主教|大拿|大众汽车|在线|嘉里大酒店|嘉里|商标|商店|商城|公益|公司|八卦|健康|信息|佛山|企业|中文网|中信|世界|ポイント|ファッション|セール|' +
+  'ストア|コム|グーグル|クラウド|みんな|คอม|संगठन|नेट|कॉम|همراه|موقع|موبايلي|كوم|كاثوليك|عرب|شبكة|بيتك|بازار|العليان|ارامكو|' +
+  'اتصالات|ابوظبي|קום|сайт|рус|орг|онлайн|москва|ком|католик|дети|zuerich|zone|zippo|zip|zero|zara|zappos|yun|' +
+  'youtube|you|yokohama|yoga|yodobashi|yandex|yamaxun|yahoo|yachts|xyz|xxx|xperia|xin|xihuan|xfinity|xerox|' +
+  'xbox|wtf|wtc|wow|world|works|work|woodside|wolterskluwer|wme|winners|wine|windows|win|williamhill|wiki|' +
+  'wien|whoswho|weir|weibo|wedding|wed|website|weber|webcam|weatherchannel|weather|watches|watch|warman|' +
+  'wanggou|wang|walter|walmart|wales|vuelos|voyage|voto|voting|vote|volvo|volkswagen|vodka|vlaanderen|vivo|' +
+  'viva|vistaprint|vista|vision|visa|virgin|vip|vin|villas|viking|vig|video|viajes|vet|versicherung|' +
+  'vermögensberatung|vermögensberater|verisign|ventures|vegas|vanguard|vana|vacations|ups|uol|uno|university|' +
+  'unicom|uconnect|ubs|ubank|tvs|tushu|tunes|tui|tube|trv|trust|travelersinsurance|travelers|travelchannel|' +
+  'travel|training|trading|trade|toys|toyota|town|tours|total|toshiba|toray|top|tools|tokyo|today|tmall|' +
+  'tkmaxx|tjx|tjmaxx|tirol|tires|tips|tiffany|tienda|tickets|tiaa|theatre|theater|thd|teva|tennis|temasek|' +
+  'telefonica|telecity|tel|technology|tech|team|tdk|tci|taxi|tax|tattoo|tatar|tatamotors|target|taobao|talk|' +
+  'taipei|tab|systems|symantec|sydney|swiss|swiftcover|swatch|suzuki|surgery|surf|support|supply|supplies|' +
+  'sucks|style|study|studio|stream|store|storage|stockholm|stcgroup|stc|statoil|statefarm|statebank|starhub|' +
+  'star|staples|stada|srt|srl|spreadbetting|spot|sport|spiegel|space|soy|sony|song|solutions|solar|sohu|' +
+  'software|softbank|social|soccer|sncf|smile|smart|sling|skype|sky|skin|ski|site|singles|sina|silk|shriram|' +
+  'showtime|show|shouji|shopping|shop|shoes|shiksha|shia|shell|shaw|sharp|shangrila|sfr|sexy|sex|sew|seven|' +
+  'ses|services|sener|select|seek|security|secure|seat|search|scot|scor|scjohnson|science|schwarz|schule|' +
+  'school|scholarships|schmidt|schaeffler|scb|sca|sbs|sbi|saxo|save|sas|sarl|sapo|sap|sanofi|sandvikcoromant|' +
+  'sandvik|samsung|samsclub|salon|sale|sakura|safety|safe|saarland|ryukyu|rwe|run|ruhr|rugby|rsvp|room|rogers|' +
+  'rodeo|rocks|rocher|rmit|rip|rio|ril|rightathome|ricoh|richardli|rich|rexroth|reviews|review|restaurant|' +
+  'rest|republican|report|repair|rentals|rent|ren|reliance|reit|reisen|reise|rehab|redumbrella|redstone|red|' +
+  'recipes|realty|realtor|realestate|read|raid|radio|racing|qvc|quest|quebec|qpon|pwc|pub|prudential|pru|' +
+  'protection|property|properties|promo|progressive|prof|productions|prod|pro|prime|press|praxi|pramerica|' +
+  'post|porn|politie|poker|pohl|pnc|plus|plumbing|playstation|play|place|pizza|pioneer|pink|ping|pin|pid|' +
+  'pictures|pictet|pics|piaget|physio|photos|photography|photo|phone|philips|phd|pharmacy|pfizer|pet|pccw|pay|' +
+  'passagens|party|parts|partners|pars|paris|panerai|panasonic|pamperedchef|page|ovh|ott|otsuka|osaka|origins|' +
+  'orientexpress|organic|org|orange|oracle|open|ooo|onyourside|online|onl|ong|one|omega|ollo|oldnavy|' +
+  'olayangroup|olayan|okinawa|office|off|observer|obi|nyc|ntt|nrw|nra|nowtv|nowruz|now|norton|' +
+  'northwesternmutual|nokia|nissay|nissan|ninja|nikon|nike|nico|nhk|ngo|nfl|nexus|nextdirect|next|news|' +
+  'newholland|new|neustar|network|netflix|netbank|net|nec|nba|navy|natura|nationwide|name|nagoya|nadex|nab|' +
+  'mutuelle|mutual|museum|mtr|mtpc|mtn|msd|movistar|movie|mov|motorcycles|moto|moscow|mortgage|mormon|mopar|' +
+  'montblanc|monster|money|monash|mom|moi|moe|moda|mobily|mobile|mobi|mma|mls|mlb|mitsubishi|mit|mint|mini|' +
+  'mil|microsoft|miami|metlife|merckmsd|meo|menu|men|memorial|meme|melbourne|meet|media|med|mckinsey|' +
+  'mcdonalds|mcd|mba|mattel|maserati|marshalls|marriott|markets|marketing|market|map|mango|management|man|' +
+  'makeup|maison|maif|madrid|macys|luxury|luxe|lupin|lundbeck|ltda|ltd|lplfinancial|lpl|love|lotto|lotte|' +
+  'london|lol|loft|locus|locker|loans|loan|llp|llc|lixil|living|live|lipsy|link|linde|lincoln|limo|limited|' +
+  'lilly|like|lighting|lifestyle|lifeinsurance|life|lidl|liaison|lgbt|lexus|lego|legal|lefrak|leclerc|lease|' +
+  'lds|lawyer|law|latrobe|latino|lat|lasalle|lanxess|landrover|land|lancome|lancia|lancaster|lamer|' +
+  'lamborghini|ladbrokes|lacaixa|kyoto|kuokgroup|kred|krd|kpn|kpmg|kosher|komatsu|koeln|kiwi|kitchen|kindle|' +
+  'kinder|kim|kia|kfh|kerryproperties|kerrylogistics|kerryhotels|kddi|kaufen|juniper|juegos|jprs|jpmorgan|joy|' +
+  'jot|joburg|jobs|jnj|jmp|jll|jlc|jio|jewelry|jetzt|jeep|jcp|jcb|java|jaguar|iwc|iveco|itv|itau|istanbul|ist|' +
+  'ismaili|iselect|irish|ipiranga|investments|intuit|international|intel|int|insure|insurance|institute|ink|' +
+  'ing|info|infiniti|industries|inc|immobilien|immo|imdb|imamat|ikano|iinet|ifm|ieee|icu|ice|icbc|ibm|hyundai|' +
+  'hyatt|hughes|htc|hsbc|how|house|hotmail|hotels|hoteles|hot|hosting|host|hospital|horse|honeywell|honda|' +
+  'homesense|homes|homegoods|homedepot|holiday|holdings|hockey|hkt|hiv|hitachi|hisamitsu|hiphop|hgtv|hermes|' +
+  'here|helsinki|help|healthcare|health|hdfcbank|hdfc|hbo|haus|hangout|hamburg|hair|guru|guitars|guide|guge|' +
+  'gucci|guardian|group|grocery|gripe|green|gratis|graphics|grainger|gov|got|gop|google|goog|goodyear|' +
+  'goodhands|goo|golf|goldpoint|gold|godaddy|gmx|gmo|gmbh|gmail|globo|global|gle|glass|glade|giving|gives|' +
+  'gifts|gift|ggee|george|genting|gent|gea|gdn|gbiz|gay|garden|gap|games|game|gallup|gallo|gallery|gal|fyi|' +
+  'futbol|furniture|fund|fun|fujixerox|fujitsu|ftr|frontier|frontdoor|frogans|frl|fresenius|free|fox|' +
+  'foundation|forum|forsale|forex|ford|football|foodnetwork|food|foo|fly|flsmidth|flowers|florist|flir|' +
+  'flights|flickr|fitness|fit|fishing|fish|firmdale|firestone|fire|financial|finance|final|film|fido|fidelity|' +
+  'fiat|ferrero|ferrari|feedback|fedex|fast|fashion|farmers|farm|fans|fan|family|faith|fairwinds|fail|fage|' +
+  'extraspace|express|exposed|expert|exchange|everbank|events|eus|eurovision|etisalat|esurance|estate|esq|' +
+  'erni|ericsson|equipment|epson|epost|enterprises|engineering|engineer|energy|emerck|email|education|edu|' +
+  'edeka|eco|eat|earth|dvr|dvag|durban|dupont|duns|dunlop|duck|dubai|dtv|drive|download|dot|doosan|domains|' +
+  'doha|dog|dodge|doctor|docs|dnp|diy|dish|discover|discount|directory|direct|digital|diet|diamonds|dhl|dev|' +
+  'design|desi|dentist|dental|democrat|delta|deloitte|dell|delivery|degree|deals|dealer|deal|dds|dclk|day|' +
+  'datsun|dating|date|data|dance|dad|dabur|cyou|cymru|cuisinella|csc|cruises|cruise|crs|crown|cricket|' +
+  'creditunion|creditcard|credit|cpa|courses|coupons|coupon|country|corsica|coop|cool|cookingchannel|cooking|' +
+  'contractors|contact|consulting|construction|condos|comsec|computer|compare|company|community|commbank|' +
+  'comcast|com|cologne|college|coffee|codes|coach|clubmed|club|cloud|clothing|clinique|clinic|click|cleaning|' +
+  'claims|cityeats|city|citic|citi|citadel|cisco|circle|cipriani|church|chrysler|chrome|christmas|chloe|' +
+  'chintai|cheap|chat|chase|charity|channel|chanel|cfd|cfa|cern|ceo|center|ceb|cbs|cbre|cbn|cba|catholic|' +
+  'catering|cat|casino|cash|caseih|case|casa|cartier|cars|careers|career|care|cards|caravan|car|capitalone|' +
+  'capital|capetown|canon|cancerresearch|camp|camera|cam|calvinklein|call|cal|cafe|cab|bzh|buzz|buy|business|' +
+  'builders|build|bugatti|budapest|brussels|brother|broker|broadway|bridgestone|bradesco|box|boutique|bot|' +
+  'boston|bostik|bosch|boots|booking|book|boo|bond|bom|bofa|boehringer|boats|bnpparibas|bnl|bmw|bms|blue|' +
+  'bloomberg|blog|blockbuster|blanco|blackfriday|black|biz|bio|bingo|bing|bike|bid|bible|bharti|bet|bestbuy|' +
+  'best|berlin|bentley|beer|beauty|beats|bcn|bcg|bbva|bbt|bbc|bayern|bauhaus|basketball|baseball|bargains|' +
+  'barefoot|barclays|barclaycard|barcelona|bar|bank|band|bananarepublic|banamex|baidu|baby|azure|axa|aws|' +
+  'avianca|autos|auto|author|auspost|audio|audible|audi|auction|attorney|athleta|associates|asia|asda|arte|' +
+  'art|arpa|army|archi|aramco|arab|aquarelle|apple|app|apartments|aol|anz|anquan|android|analytics|amsterdam|' +
+  'amica|amfam|amex|americanfamily|americanexpress|alstom|alsace|ally|allstate|allfinanz|alipay|alibaba|' +
+  'alfaromeo|akdn|airtel|airforce|airbus|aigo|aig|agency|agakhan|africa|afl|afamilycompany|aetna|aero|aeg|' +
+  'adult|ads|adac|actor|active|aco|accountants|accountant|accenture|academy|abudhabi|abogado|able|abc|abbvie|' +
+  'abbott|abb|abarth|aarp|aaa|onion'
+).split('|');
+const TLD_COUNTRY = (
+  '한국|香港|澳門|新加坡|台灣|台湾|中國|中国|გე|ລາວ|ไทย|ලංකා|ഭാരതം|ಭಾರತ|భారత్|சிங்கப்பூர்|இலங்கை|இந்தியா|ଭାରତ|ભારત|ਭਾਰਤ|ভাৰত|' +
+  'ভারত|বাংলা|भारोत|भारतम्|भारत|ڀارت|پاکستان|موريتانيا|مليسيا|مصر|قطر|فلسطين|عمان|عراق|سورية|سودان|تونس|بھارت|' +
+  'بارت|ایران|امارات|المغرب|السعودية|الجزائر|البحرين|الاردن|հայ|қаз|укр|срб|рф|мон|мкд|ею|бел|бг|ευ|ελ|zw|zm|' +
+  'za|yt|ye|ws|wf|vu|vn|vi|vg|ve|vc|va|uz|uy|us|um|uk|ug|ua|tz|tw|tv|tt|tr|tp|to|tn|tm|tl|tk|tj|th|tg|tf|td|' +
+  'tc|sz|sy|sx|sv|su|st|ss|sr|so|sn|sm|sl|sk|sj|si|sh|sg|se|sd|sc|sb|sa|rw|ru|rs|ro|re|qa|py|pw|pt|ps|pr|pn|' +
+  'pm|pl|pk|ph|pg|pf|pe|pa|om|nz|nu|nr|np|no|nl|ni|ng|nf|ne|nc|na|mz|my|mx|mw|mv|mu|mt|ms|mr|mq|mp|mo|mn|mm|' +
+  'ml|mk|mh|mg|mf|me|md|mc|ma|ly|lv|lu|lt|ls|lr|lk|li|lc|lb|la|kz|ky|kw|kr|kp|kn|km|ki|kh|kg|ke|jp|jo|jm|je|' +
+  'it|is|ir|iq|io|in|im|il|ie|id|hu|ht|hr|hn|hm|hk|gy|gw|gu|gt|gs|gr|gq|gp|gn|gm|gl|gi|gh|gg|gf|ge|gd|gb|ga|' +
+  'fr|fo|fm|fk|fj|fi|eu|et|es|er|eh|eg|ee|ec|dz|do|dm|dk|dj|de|cz|cy|cx|cw|cv|cu|cr|co|cn|cm|cl|ck|ci|ch|cg|' +
+  'cf|cd|cc|ca|bz|by|bw|bv|bt|bs|br|bq|bo|bn|bm|bl|bj|bi|bh|bg|bf|be|bd|bb|ba|az|ax|aw|au|at|as|ar|aq|ao|an|' +
+  'am|al|ai|ag|af|ae|ad|ac'
+).split('|');
+const COUNTRY = new Set(TLD_COUNTRY);
 const LATIN = '\\u00c0-\\u00d6\\u00d8-\\u00f6\\u00f8-\\u00ff\\u0100-\\u024f\\u0253\\u0254\\u0256\\u0257\\u0259\\u025b\\u0263\\u0268\\u026f\\u0272\\u0289\\u028b\\u02bb\\u0300-\\u036f\\u1e00-\\u1eff';
 const URL_RE = (() => {
   const dc = '[^\\s\\x21-\\x2f\\x3a-\\x40\\x5b-\\x60\\x7b-\\x7e\\ufffe\\ufeff\\uffff\\u202a-\\u202e]'; // a domain's character
@@ -357,22 +442,23 @@ const URL_RE = (() => {
   const end = `(?:[+\\-a-z\\u0400-\\u04ff0-9=_#/${LATIN}]|${parens})`;
   // (a port, the path, captured for the rule on country codes below, and a query)
   const rest = `(?::\\d+)?((?:/(?:${gp}*(?:${parens}${gp}*)*${end})?)?)(?:\\?[a-z0-9!?*'@();:&=+$/%#\\[\\]\\-_.,~|]*[a-z0-9\\-_&=#/])?`;
-  const ending = '(?![0-9a-z@+\\-])';
-  const tlds = [...TLD_GENERIC, ...COUNTRY].sort((a, b) => b.length - a.length).join('|');
+  // (an ending: one of twitter-text's, not followed by a letter, digit, @, + or -; or punycode)
+  const tlds = [...TLD_GENERIC, ...TLD_COUNTRY].sort((a, b) => b.length - a.length).join('|');
+  const ending = `(?:(?:${tlds})(?![0-9a-z@+\\-])|xn--[\\-0-9a-z]+)`;
   const before = '(?<![A-Za-z0-9@＠$#＃\\u202a-\\u202e';
   return new RegExp(
-    `${before}])https?://(?:(?:${dc}(?:[_-]|${dc})*)?${dc}\\.)+(?:[a-z]{2,}|xn--[a-z0-9-]+)${ending}${rest}` +
-    `|${before}._/\\-])((?:[\\-a-z0-9${LATIN}]+\\.)+)(${tlds})${ending}${rest}`, 'giu');
+    `${before}])https?://(?:(?:${dc}(?:[_-]|${dc})*)?${dc}\\.)+${ending}${rest}` +
+    `|${before}._/\\-])((?:[\\-a-z0-9${LATIN}]+\\.)+)(${ending})${rest}`, 'giu');
 })();
 /** The links in a text, where twitter-text finds them (above): what X counts 23 each. `plain`: a domain with no
- *  protocol, no www., no path, under a country code ("main.py", "README.md", "audara.io"), which X counts but a
- *  reader takes for a file's name as often as for a site's. */
+ *  protocol, no www., no path, under a two-letter country code ("main.py", "README.md", "audara.io"), which X counts
+ *  but a reader takes for a file's name as often as for a site's. */
 function urlsIn(s: string): { url: string; at: number; plain: boolean }[] {
   const out: { url: string; at: number; plain: boolean }[] = [];
   for (const m of s.matchAll(URL_RE)) {
     const [labels, tld, path] = [m[2], m[3], m[4]]; // (group 1: a link with http(s)://'s path)
     // (a country code under a second-level com, co, org... reads as a site: bbc.co.uk, globo.com.br)
-    const plain = labels !== undefined && COUNTRY.has(tld.toLowerCase()) && !path && !/^www\./i.test(labels)
+    const plain = labels !== undefined && /^[a-z]{2}$/i.test(tld) && COUNTRY.has(tld.toLowerCase()) && !path && !/^www\./i.test(labels)
       && !/\.(com|co|org|net|gov|edu|ac)\.$/i.test(labels);
     out.push({ url: m[0], at: m.index!, plain });
   }
@@ -417,6 +503,8 @@ function report(out: Finding[], dest: Destination): number {
 
 type Media = {
   bytes: number; duration?: number; container: string; format: string; mbps?: number; faststart?: boolean;
+  /** 'packets': the file records no length (a WebM streamed as it was recorded), so it was measured from its packets */
+  lengthFrom?: 'file' | 'packets';
   /** the video's own bitrate (Mbps): its stream's, as the file records it, else the file's less its sound's */
   videoMbps?: { mbps: number; from: string };
   /** w x h: the frame as stored (turned as it plays); dw x dh: as it displays (its pixels' shape applied), for shape */
@@ -442,7 +530,15 @@ function probe(file: string): { media?: Media; error?: string } {
     duration: positive(j.format?.duration) ?? positive(vs?.duration),
     container: containerOf(file, format, String(j.format?.tags?.major_brand ?? '')), format,
   };
+  if (media.duration) media.lengthFrom = 'file';
+  else if (vs && media.container !== 'image') {
+    // a file that records no length (a WebM streamed as it was recorded: a browser's MediaRecorder, or ffmpeg writing
+    // to a pipe) is as long as its packets' times say
+    const span = packetSpan(file);
+    if (span) { media.duration = span; media.lengthFrom = 'packets'; }
+  }
   if (j.format?.bit_rate) media.mbps = +j.format.bit_rate / 1e6;
+  else if (media.duration) media.mbps = media.bytes * 8 / media.duration / 1e6;
   if (vs) {
     // a phone's video stored sideways shows turned: its displayed size is what platforms see
     const rot = Math.abs(Number(vs.side_data_list?.find((d: any) => d.rotation !== undefined)?.rotation ?? vs.tags?.rotate ?? 0)) % 180;
@@ -472,6 +568,21 @@ function probe(file: string): { media?: Media; error?: string } {
   if (as) media.audio = { codec: String(as.codec_name ?? '?'), profile: String(as.profile ?? ''), rate: +(as.sample_rate ?? 0), channels: +(as.channels ?? 0) };
   if (/mp4|mov/.test(format)) media.faststart = moovFirst(file);
   return { media };
+}
+
+/** A file's length from its packets' times, read without decoding: from the first packet's start to the last one's
+ *  end. Undefined when ffprobe reads no packet with a time. */
+function packetSpan(file: string): number | undefined {
+  const r = run([FFPROBE, '-v', 'error', '-show_entries', 'packet=pts_time,duration_time', '-of', 'csv=p=0', file]);
+  if (r.code !== 0) return undefined;
+  let start = Infinity, end = -Infinity;
+  for (const line of r.out.split('\n')) {
+    const [t, d] = line.split(',').map((x) => parseFloat(x));
+    if (!Number.isFinite(t)) continue;
+    start = Math.min(start, t);
+    end = Math.max(end, t + (Number.isFinite(d) ? d : 0));
+  }
+  return end > start ? end - start : undefined;
 }
 
 /** The container, by the names LIMITS lists them with: mp4, mov and 3gp told apart by the file's brand, webm and mkv
@@ -578,7 +689,6 @@ function checkMedia(dest: Destination, file: string, add: Add) {
     add('FAIL', name, `a still picture (${STILL_NAME[v.codec] ?? codecName(v.codec)}, ${v.w}x${v.h}), not a video: ${LABEL[dest]} posts a video file (MP4). A cover goes in its own field (upload.md says where)`);
     return;
   }
-  if (!m.duration) { add('FAIL', name, `no length: ffprobe reads no duration in it, so it isn't a video ${LABEL[dest]} can play (a damaged or unfinished file?)`); return; }
   const found: Finding[] = [];
   const P: Add = (level, _what, msg) => found.push({ level, what: name, msg });
   const L: any = LIMITS[dest];
@@ -587,6 +697,11 @@ function checkMedia(dest: Destination, file: string, add: Add) {
   const shape = shapeOf(dw, dh);
   const secs = m.duration;
   const premium = opts.has('premium');
+  // its length: the file's, else its packets' (a streamed WebM records none); with neither, the length limits go
+  // unchecked, a warning
+  const LENGTH_FIX = 'ffmpeg -i <in> -c copy <out.webm> (<out.mp4> for H.264 or HEVC) writes the length into a copy without encoding again';
+  if (secs === undefined) P('warn', '', `no length: the file records none and its packets carry no times to measure one by, so no length limit was checked (a recording cut short?); ${LENGTH_FIX}`);
+  else if (m.lengthFrom === 'packets') P('note', '', `the file records no length (a WebM streamed as it was recorded: a browser's MediaRecorder, or ffmpeg writing to a pipe), and some players show none: ${secs.toFixed(2)} s, measured from its packets; ${LENGTH_FIX}`);
 
   // the container and the codecs, each against the list the place gives where it gives one (LIMITS: containers,
   // videoCodecs, audioCodecs); then what suits every place (8-bit 4:2:0, 23 to 60 fps, the index first) as notes, a
@@ -637,7 +752,11 @@ function checkMedia(dest: Destination, file: string, add: Add) {
     if (secs !== undefined && secs < T.rewardsSeconds.n) P('note', '', `${clock(secs)}: under a minute, so Creator Rewards doesn't pay for it (fine for reach)${cite(T.rewardsSeconds)}`);
     if (m.bytes > T.bytes.n) P('FAIL', '', `${bytes(m.bytes)}: over 30 GB${cite(T.bytes)}`);
     else if (m.bytes > T.apiBytes.n) P('note', '', `${bytes(m.bytes)}: Studio Web takes it; TikTok's posting API (a scheduler) takes 4 GB at most${cite(T.apiBytes)}`);
-    if (Math.min(w, h) < T.shortSide.n) P('warn', '', `${w}x${h}: TikTok's web upload asks for 720x1280 or more${cite(T.shortSide)}`);
+    // the posting API's 360 to 4096 px a side: the only size limit TikTok gives, so a FAIL, as its only codec list is
+    const [lo, hi] = [T.apiMinSide.n, T.apiMaxSide.n];
+    if (Math.max(w, h) > hi) P('FAIL', '', `${w}x${h}: TikTok's posting API, the only size limit TikTok gives, takes ${lo} to ${hi} px a side${cite(T.apiMaxSide)}; shorts.ts burn <file.mp4> --size ${fitIn(dw, dh, [hi, hi])} --out <copy.mp4> makes a copy of the same shape it takes`);
+    else if (Math.min(w, h) < lo) P('FAIL', '', `${w}x${h}: TikTok's posting API, the only size limit TikTok gives, takes ${lo} to ${hi} px a side${cite(T.apiMinSide)}; a render at 720x1280 or more, as its web upload asks`);
+    else if (Math.min(w, h) < T.shortSide.n) P('warn', '', `${w}x${h}: TikTok's web upload asks for 720x1280 or more${cite(T.shortSide)}`);
   }
   if (dest === 'x') {
     const X = LIMITS.x, W = X.web;
@@ -703,14 +822,13 @@ function checkMedia(dest: Destination, file: string, add: Add) {
   const sound = m.audio ? `${codecName(m.audio.codec)}${m.audio.profile && m.audio.codec === 'aac' ? ` ${m.audio.profile}` : ''} ${m.audio.rate / 1000} kHz ${m.audio.channels === 1 ? 'mono' : m.audio.channels === 2 ? 'stereo' : `${m.audio.channels} ch`}` : 'no sound';
   const shown = dw !== w || dh !== h ? `, shown ${dw}x${dh}: pixels ${v.sar}` : '';
   const vrate = m.videoMbps ? `, ${m.videoMbps.mbps.toFixed(1)} Mbps video` : '';
-  const summary = `${w}x${h} (${shape}${shown}), ${v.fps !== undefined ? fpsText(v.fps) : 'frame rate unknown'}, ${clock(secs)} (${secs.toFixed(2)} s), ${containerName(m.container)}, ${codecName(v.codec)}${v.profile ? ` ${v.profile}` : ''} ${v.pixFmt}${vrate} + ${sound}, ${bytes(m.bytes)}${m.faststart ? ', index at the front' : ''}`;
+  const summary = `${w}x${h} (${shape}${shown}), ${v.fps !== undefined ? fpsText(v.fps) : 'frame rate unknown'}, ${secs !== undefined ? `${clock(secs)} (${secs.toFixed(2)} s${m.lengthFrom === 'packets' ? ', measured' : ''})` : 'length unknown'}, ${containerName(m.container)}, ${codecName(v.codec)}${v.profile ? ` ${v.profile}` : ''} ${v.pixFmt}${vrate} + ${sound}, ${bytes(m.bytes)}${m.faststart ? ', index at the front' : ''}`;
   add(found.some((f) => f.level === 'FAIL' || f.level === 'warn') ? 'note' : 'ok', name, summary);
   for (const f of found) add(f.level, f.what, f.msg);
 }
 
-/** The largest even size of the same shape inside X's web limits. */
-function fitIn(w: number, h: number): string {
-  const [bw, bh] = w >= h ? LIMITS.x.web.landscape : LIMITS.x.web.portrait;
+/** The largest even size of the same shape inside a box: X's web limits unless another is given. */
+function fitIn(w: number, h: number, [bw, bh] = w >= h ? LIMITS.x.web.landscape : LIMITS.x.web.portrait): string {
   const k = Math.min(1, bw / w, bh / h);
   return `${Math.floor(w * k / 2) * 2}x${Math.floor(h * k / 2) * 2}`;
 }
@@ -951,15 +1069,19 @@ function cover() {
   const matrix = v.space === 'bt709' ? 'bt709' : /bt470bg|smpte170m|bt601/.test(v.space) ? 'bt601' : v.h >= 720 ? 'bt709' : 'bt601';
   const range = v.range === 'pc' || /^yuvj/.test(v.pixFmt) ? 'pc' : 'tv';
   const alpha = /^(rgba|bgra|argb|abgr|ya|yuva|gbrap|pal8)/.test(v.pixFmt);
+  // a video's frame at the size it shows, in square pixels (a JPEG's pixels are square: 720x480 of 2:3 pixels, shown
+  // 480x480, is drawn 480x480, so a square in it stays square); an image keeps its own pixels
+  const [W, H] = image ? [v.w, v.h] : [v.dw, v.dh];
+  const squared = W !== v.w || H !== v.h;
   const tmp = mkdtempSync(path.join(os.tmpdir(), 'audara-cover-'));
   try {
     // the frame, once, as plain RGB (a PPM: quick to read again for each quality tried)
     const input = image ? ['-i', src] : ['-ss', String(at), '-i', src];
     const rgb = path.join(tmp, 'frame.ppm');
-    const toRgb = image ? 'format=rgb24' : `scale=in_color_matrix=${matrix}:in_range=${range},format=rgb24`;
+    const toRgb = image ? 'format=rgb24' : `scale=w=${W}:h=${H}:in_color_matrix=${matrix}:in_range=${range},setsar=1,format=rgb24`;
     const take = alpha
       // (a JPEG has no transparency: transparent pixels go on black, not on whatever colour they hide)
-      ? [FFMPEG, '-v', 'error', '-y', '-f', 'lavfi', '-i', `color=c=black:s=${v.w}x${v.h}`, ...input, '-filter_complex', '[1:v]format=rgba[f];[0:v][f]overlay=shortest=1,format=rgb24[o]', '-map', '[o]']
+      ? [FFMPEG, '-v', 'error', '-y', '-f', 'lavfi', '-i', `color=c=black:s=${W}x${H}`, ...input, '-filter_complex', `[1:v]scale=w=${W}:h=${H},setsar=1,format=rgba[f];[0:v][f]overlay=shortest=1,format=rgb24[o]`, '-map', '[o]']
       : [FFMPEG, '-v', 'error', '-y', ...input, '-vf', toRgb];
     const t = run([...take, '-frames:v', '1', '-an', rgb]);
     if (t.code !== 0 || !existsSync(rgb)) fail(`ffmpeg couldn't take the frame: ${t.err.trim().split('\n').pop()}`);
@@ -987,14 +1109,15 @@ function cover() {
     copyFileSync(best.f, outFile);
     const quality = jpegQuality(readFileSync(outFile));
     const what = image ? rel(src) : `the frame at ${at.toFixed(2)} s of ${rel(src)}${opts.has('at') ? '' : ' (the first; --at <s> picks another)'}`;
-    console.log(`${rel(outFile)}: ${v.w}x${v.h} JPEG, ${bytes(written)}, about quality ${quality ?? '?'} (ffmpeg -q:v ${q}), sRGB; ${what}`);
-    const shape = shapeOf(v.w, v.h);
+    console.log(`${rel(outFile)}: ${W}x${H} JPEG, ${bytes(written)}, about quality ${quality ?? '?'} (ffmpeg -q:v ${q}), sRGB; ${what}`);
+    if (squared) console.log(`  drawn as the video shows it, in square pixels: it stores ${v.w}x${v.h} of ${v.sar} pixels`);
+    const shape = shapeOf(W, H);
     if (shape !== '9:16') console.log(`  ${shape}, not 9:16: Instagram crops a cover to its centre 9:16; TikTok and YouTube Shorts ask for 9:16; X wants the video's own shape`);
-    if (v.h < 640) console.log(`  under 640 px tall: YouTube takes a Short's cover from 640 px tall`);
-    else if (Math.min(v.w, v.h) < 1080) console.log(`  smaller than 1080x1920, the size TikTok asks for a cover`);
+    if (H < 640) console.log(`  under 640 px tall: YouTube takes a Short's cover from 640 px tall`);
+    else if (Math.min(W, H) < 1080) console.log(`  smaller than 1080x1920, the size TikTok asks for a cover`);
     if (v.transfer === 'smpte2084' || v.transfer === 'arib-std-b67') console.log(`  the video is HDR (${v.transfer}): the cover's colours won't match it; look at it`);
     if (alpha) console.log('  its transparent pixels are on black (a JPEG has no transparency)');
-    if (previewArg) previewSheet(outFile, v.w, v.h, path.resolve(previewArg), tmp);
+    if (previewArg) previewSheet(outFile, W, H, path.resolve(previewArg), tmp);
   } finally { rmSync(tmp, { recursive: true, force: true }); }
 }
 

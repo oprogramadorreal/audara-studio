@@ -1053,8 +1053,9 @@ function planPieces(n0: number, n1: number, fps: number, cuts: number[], statefu
  * inputs, nor is what is made from it for delivery, in folders at its top level that neither the engine nor a
  * render reads: youtube/ (its YouTube package), shorts/ (its short cuts' records and captions) and posts/ (its
  * posts' words), so a post written while a render waits to resume costs it no pieces. One of those a source
- * names (a scene importing `../shorts/<name>/short.json`: any code or data file outside them whose text has
- * `shorts/`) is an input again, in every video. languages/ and dub/ stay inputs: a scene or video.json can
+ * names (a scene importing `../shorts/<name>/short.json`: any code or data file in src/, public/, index.html
+ * or a video's folder outside them whose text has `shorts/`) is an input again, in every video; the project's
+ * own scripts and configs aren't read for it (this file names all three). languages/ and dub/ stay inputs: a scene or video.json can
  * read a dub's track or its placed words. A folder of one of those names
  * deeper in (assets/posts/) is an input like any other. Nor is the render's own output (`skip`: the file, its
  * .part and its pieces, wherever --out puts them).
@@ -1076,7 +1077,7 @@ function inputsFingerprint(browser: string, skip: string[]) {
       for (const n of readdirSync(abs).sort()) walk(path.join(rel, n), all);
     } else if (st.isFile() && !(inVideos && rel.endsWith('.md'))) {
       h.update(`${rel}\t${st.size}\t${st.mtimeMs}\n`);
-      if (!all && source.test(rel)) { try { for (const m of readFileSync(abs, 'utf8').matchAll(mention)) named.add(m[1]!); } catch {} }
+      if (!all && source.test(rel) && /^(src|videos|public)[\\/]|^index\.html$/.test(rel)) { try { for (const m of readFileSync(abs, 'utf8').matchAll(mention)) named.add(m[1]!); } catch {} }
     }
   };
   const configs = readdirSync(PROJECT).filter((n) => /^tsconfig.*\.json$/.test(n)).sort();

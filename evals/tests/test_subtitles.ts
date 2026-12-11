@@ -3,7 +3,7 @@
 // translations, for a whole video or a stretch of it), with youtube-package's check reading what it writes, and the
 // layout from before 0.24.0 (a language in youtube/<code>/) read in place. No network, no paid call; check starts a
 // local Chrome only for thumbnails (none here). Run: bun evals/tests/test_subtitles.ts
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, linkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, existsSync, linkSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -20,6 +20,16 @@ function expect(name: string, ok: boolean, detail = '') {
 }
 /** srt runs soundtrack's subtitles.ts; anything else, youtube.ts (check). */
 const pick = (args: string[]) => args[0] === 'srt' ? [SUBS, ...args.slice(1)] : [SCRIPT, ...args];
+const sha256 = (f: string) => new Bun.CryptoHasher('sha256').update(readFileSync(f)).digest('hex');
+/** A video that plays its mix (video.json's audio: audio/mix.wav), with the mix's record as mix.py writes it: made
+ *  from data/words.json as it is now (its sha256 under "data", by its path from the project), and `resolved` (the
+ *  words' shift and the voice rows). Where the mix places the words counts only so. */
+function playsMix(vdir: string, resolved: object, words = sha256(path.join(vdir, 'data', 'words.json'))) {
+  const vj = JSON.parse(readFileSync(path.join(vdir, 'video.json'), 'utf8'));
+  writeFileSync(path.join(vdir, 'video.json'), JSON.stringify({ ...vj, audio: 'audio/mix.wav' }));
+  mkdirSync(path.join(vdir, 'audio'), { recursive: true });
+  writeFileSync(path.join(vdir, 'audio', 'mix.wav.request.json'), JSON.stringify({ data: { [`videos/${path.basename(vdir)}/data/words.json`]: words }, resolved }));
+}
 
 try {
   // srt: subtitles from the narration's timed words, the video's own and translations' (no dub: each translated
@@ -140,8 +150,7 @@ try {
     mkdirSync(path.join(lv, 'languages', 'es'), { recursive: true }); mkdirSync(path.join(lv, 'youtube', 'es'), { recursive: true });
     writeFileSync(path.join(lv, 'video.json'), JSON.stringify({ fps: 30, duration: 5, audio: null }));
     writeFileSync(path.join(lv, 'data', 'words.json'), JSON.stringify({ lines: [{ text: 'Hello.', words: [{ w: 'Hello.', start: 0, end: 1 }] }] }));
-    writeFileSync(path.join(lv, 'audio', 'mix.wav.request.json'), JSON.stringify({ resolved: { duration: 10,
-      voice: [{ file: 'videos/late/audio/narration.wav', at: 5.1, end: 7.1 }], timing_data: { 'words.json': { layer: 'voice', shift_s: 4.6 } } } }));
+    playsMix(lv, { duration: 10, voice: [{ file: 'videos/late/audio/narration.wav', at: 5.1, end: 7.1 }], timing_data: { 'words.json': { layer: 'voice', shift_s: 4.6 } } });
     writeFileSync(path.join(lv, 'languages', 'es', 'narration.txt'), 'Hola.\n');
     // (an empty file left from before goes: it would be uploaded as subtitles with nothing in them)
     writeFileSync(path.join(lv, 'languages', 'es', 'subtitles.es.srt'), '');
@@ -167,8 +176,7 @@ try {
       mkdirSync(path.join(gv, 'languages', 'es'), { recursive: true }); mkdirSync(path.join(gv, 'youtube', 'es'), { recursive: true });
       writeFileSync(path.join(gv, 'video.json'), JSON.stringify({ fps: 30, duration: 5, audio: null }));
       writeFileSync(path.join(gv, 'data', 'words.json'), JSON.stringify({ lines: [{ text, words: [{ w: text, start: 0, end: 1 }] }] }));
-      writeFileSync(path.join(gv, 'audio', 'mix.wav.request.json'), JSON.stringify({ resolved: { duration: 5,
-        voice: [{ file: `videos/${name}/audio/narration.wav`, ...row }], timing_data: { 'words.json': { layer: 'voice', shift_s: shift } } } }));
+      playsMix(gv, { duration: 5, voice: [{ file: `videos/${name}/audio/narration.wav`, ...row }], timing_data: { 'words.json': { layer: 'voice', shift_s: shift } } });
       writeFileSync(path.join(gv, 'languages', 'es', 'narration.txt'), es + '\n');
       writeFileSync(path.join(gv, 'youtube', 'es', 'title.txt'), 'Un vídeo\n');
       writeFileSync(path.join(gv, 'youtube', 'es', 'description.txt'), 'Una breve introducción.\n');
@@ -187,8 +195,7 @@ try {
     mkdirSync(path.join(pv, 'languages', 'es'), { recursive: true }); mkdirSync(path.join(pv, 'youtube', 'es'), { recursive: true });
     writeFileSync(path.join(pv, 'video.json'), JSON.stringify({ fps: 30, duration: 5, audio: null }));
     writeFileSync(path.join(pv, 'data', 'words.json'), JSON.stringify({ lines: [{ text: 'Hello world.', words: [{ w: 'Hello', start: 0, end: 0.2 }, { w: 'world.', start: 0.8, end: 1 }] }] }));
-    writeFileSync(path.join(pv, 'audio', 'mix.wav.request.json'), JSON.stringify({ resolved: { duration: 5,
-      voice: [{ file: 'videos/pause/audio/narration.wav', at: 0, end: 0.2 }], timing_data: { 'words.json': { layer: 'voice', shift_s: -0.3 } } } }));
+    playsMix(pv, { duration: 5, voice: [{ file: 'videos/pause/audio/narration.wav', at: 0, end: 0.2 }], timing_data: { 'words.json': { layer: 'voice', shift_s: -0.3 } } });
     writeFileSync(path.join(pv, 'languages', 'es', 'narration.txt'), 'Hola mundo.\n');
     writeFileSync(path.join(pv, 'youtube', 'es', 'title.txt'), 'Un vídeo\n');
     writeFileSync(path.join(pv, 'youtube', 'es', 'description.txt'), 'Una breve introducción.\n');
@@ -271,10 +278,10 @@ try {
   mkdirSync(path.join(tv, 'data'), { recursive: true });
   mkdirSync(path.join(tv, 'audio'), { recursive: true });
   writeFileSync(path.join(tv, 'video.json'), JSON.stringify({ fps: 30, duration: 10, audio: null }));
-  writeFileSync(path.join(tv, 'audio', 'mix.wav.request.json'), JSON.stringify({ resolved: { timing_data: { 'words.json': { shift_s: -5 } } } }));
   writeFileSync(path.join(tv, 'data', 'words.json'), JSON.stringify({ lines: [
     { text: 'Cut opening.', words: [{ w: 'Cut', start: 1, end: 1.4 }, { w: 'opening.', start: 1.5, end: 2 }] },
     { text: 'Kept ending.', words: [{ w: 'Kept', start: 6, end: 6.4 }, { w: 'ending.', start: 6.5, end: 7 }] }] }));
+  playsMix(tv, { timing_data: { 'words.json': { shift_s: -5 } } });
   r = inSub(['srt', '--video', 't', '--lang', 'en']);
   const tsrt = r.code === 0 ? readFileSync(path.join(tv, 'languages', 'en', 'subtitles.en.srt'), 'utf8') : '';
   mkdirSync(path.join(tv, 'youtube'), { recursive: true }); // (the package's folder: subtitles go to languages/ now)
@@ -285,6 +292,7 @@ try {
   // ...and a translation of a line whose first sentence the mix trims leaves that sentence out too (codex's review)
   writeFileSync(path.join(tv, 'data', 'words.json'), JSON.stringify({ lines: [{ text: 'Cut opening. Kept ending.', words: [
     { w: 'Cut', start: 1, end: 1.4 }, { w: 'opening.', start: 1.5, end: 2 }, { w: 'Kept', start: 6, end: 6.4 }, { w: 'ending.', start: 6.5, end: 7 }] }] }));
+  playsMix(tv, { timing_data: { 'words.json': { shift_s: -5 } } }); // (mixed again from these words)
   mkdirSync(path.join(tv, 'languages', 'es'), { recursive: true }); mkdirSync(path.join(tv, 'youtube', 'es'), { recursive: true });
   writeFileSync(path.join(tv, 'languages', 'es', 'narration.txt'), 'Inicio cortado. Final conservado.\n');
   r = inSub(['srt', '--video', 't', '--lang', 'es']);
@@ -360,7 +368,7 @@ try {
   const kept = readFileSync(path.join(sv, 'youtube', 'subtitles.en.srt'), 'utf8');
   expect('srt: the video\'s own subtitles in an older project\'s youtube/subtitles.<code>.srt are rewritten there while languages/<code>/ has none',
     r.code === 0 && /Our journey/.test(kept) && !/Old\./.test(kept) && !existsSync(path.join(sv, 'languages', 'en', 'subtitles.en.srt'))
-    && /youtube\/subtitles\.en\.srt is where this project kept[^\n]*rewritten there, in place/.test(r.out), r.out + kept);
+    && /youtube\/subtitles\.en\.srt holds the video's own subtitles while videos\/v\/languages\/en\/ has none, so it is rewritten there, in place/.test(r.out) && !/0\.24\.0/.test(r.out), r.out + kept);
   // once languages/en/ has its own, that one is written, and youtube/'s is the older copy
   writeFileSync(path.join(sv, 'languages', 'en', 'subtitles.en.srt'), '1\n00:00:01,000 --> 00:00:02,000\nNew.\n');
   r = inSub(['srt', '--video', 'v', '--lang', 'en']);
@@ -581,8 +589,8 @@ try {
       && f8.code === 0 && existsSync(path.join(fp, 'out', 'es-original.srt')), [dubbed, ...f7, f8].map((x) => x.out).join('\n'));
   }
   {
-    // codex's review of 67f81dd (8): data/words.json is in video time (the scenes read it so); a segment of
-    // video.json playing the file the words were timed on from another time than its own is said, never moved
+    // codex's review of 67f81dd (8): a segment of video.json playing the file the words were timed on from another
+    // time than its own is said, never moved (only the mix's placement is added: below)
     const take = Buffer.from('a stand-in for a recorded take');
     const sha = new Bun.CryptoHasher('sha256').update(take).digest('hex');
     const sp = project('fix-segments', 20, {
@@ -597,11 +605,143 @@ try {
     const g1 = runIn(sp, ['--video', 'v', '--lang', 'en']), g2 = runIn(sp, ['--video', 'v', '--lang', 'en', '--from', '0.5', '--to', '6', '--out', 'out/v.srt']);
     const g3 = runIn(sp, ['--video', 's', '--lang', 'en']), g4 = runIn(sp, ['--video', 'z', '--lang', 'en']);
     const vs = g1.code === 0 ? readFileSync(path.join(sp, 'videos', 'v', 'languages', 'en', 'subtitles.en.srt'), 'utf8') : '';
-    const say = /video\.json plays audio\/narration\.wav \(the file data\/words\.json was timed on\) from 3 s: words\.json is read in video time, as the scenes read it; if its times are audio\/narration\.wav's own, they are 3 s early here and in the scenes/;
-    expect('srt: a segment of video.json playing the words\' file from another time is said (by its name, or its audioSha256), the words read in video time',
-      g1.code === 0 && say.test(g1.out) && /^1\n00:00:01,000 --> /.test(vs) && g2.code === 0 && say.test(g2.out)
+    const say = /video\.json plays audio\/narration\.wav \(the file data\/words\.json was timed on\) from 3 s: its words are taken at their own times, not moved; if those are audio\/narration\.wav's own, they are 3 s early here and in the scenes/;
+    expect('srt: a segment of video.json playing the words\' file from another time is said (by its name, or its audioSha256), the words taken at their own times',
+      g1.code === 0 && say.test(g1.out) && /^1\n00:00:01,000 --> /.test(vs) && g2.code === 0 && say.test(g2.out) && !/as the scenes read it/.test(g1.out + g2.out + g3.out)
       && g3.code === 0 && /video\.json plays audio\/take\.wav \(the file data\/words\.json was timed on\) from 2 s[^\n]*they are 1\.5 s early/.test(g3.out)
       && g4.code === 0 && !/video\.json plays/.test(g4.out), [g1.out, vs, g2.out, g3.out, g4.out].join('\n'));
+  }
+  {
+    // codex's review of 1dacef3 (1): with cuts/en.srt hard-linked to languages/en/subtitles.en.srt, a stretch written
+    // to cuts/en.srt left both holding only the stretch's cue (the file was written in place). Refused now; and every
+    // file is written as a new file renamed over the old, so another name of the old file keeps its bytes
+    const hp = project('fix-hardlink', 12, { 'videos/v/data/words.json': wordsOf(['It starts here.', 1, 2], ['And then it ends.', 7.5, 1.5]),
+      'videos/w/video.json': JSON.stringify({ fps: 30, duration: 12, audio: null }), 'videos/w/languages/en/subtitles.en.srt': '1\n00:00:01,000 --> 00:00:02,000\nOther.\n' });
+    const h0 = runIn(hp, ['--video', 'v', '--lang', 'en']);
+    const whole = path.join(hp, 'videos', 'v', 'languages', 'en', 'subtitles.en.srt'), wholeBody = existsSync(whole) ? readFileSync(whole, 'utf8') : '';
+    mkdirSync(path.join(hp, 'cuts'), { recursive: true });
+    linkSync(whole, path.join(hp, 'cuts', 'en.srt'));
+    const h1 = runIn(hp, ['--video', 'v', '--lang', 'en', '--from', '7', '--to', '9', '--out', 'cuts/en.srt']);
+    expect('srt --from/--to: --out hard-linked to a whole video\'s subtitles is refused, and the whole video\'s file keeps both cues',
+      h0.code === 0 && (wholeBody.match(/-->/g) ?? []).length === 2 && h1.code === 2 && /that is videos\/v\/languages\/en\/subtitles\.en\.srt, the same file by another name \(a hard link\), a whole video's subtitles/.test(h1.out)
+      && readFileSync(whole, 'utf8') === wholeBody && readFileSync(path.join(hp, 'cuts', 'en.srt'), 'utf8') === wholeBody, h0.out + h1.out + wholeBody);
+    const other = path.join(hp, 'videos', 'w', 'languages', 'en', 'subtitles.en.srt'), otherBody = readFileSync(other, 'utf8');
+    linkSync(other, path.join(hp, 'cuts', 'w.srt'));
+    const h2 = runIn(hp, ['--video', 'v', '--lang', 'en', '--out', 'cuts/w.srt']);
+    expect('srt: a file is written as a new one renamed over the old: another name of the old file (a hard link) keeps its bytes',
+      h2.code === 0 && readFileSync(other, 'utf8') === otherBody && readFileSync(path.join(hp, 'cuts', 'w.srt'), 'utf8') === wholeBody
+      && !readdirSync(path.join(hp, 'cuts')).some((f) => /\.tmp$/.test(f)), h2.out + readFileSync(other, 'utf8'));
+  }
+  {
+    // claude's review of 1dacef3: outside a project the YouTube package keeps the whole video's subtitles in a
+    // youtube/ folder beside the video, and a stretch replaced youtube/subtitles.en.srt (it matched videos/<video>/ only)
+    const op = path.join(root, 'fix-outside');
+    const two = '1\n00:00:01,000 --> 00:00:03,000\nIt starts here.\n\n2\n00:00:07,500 --> 00:00:09,000\nAnd then it ends.\n';
+    for (const f of ['youtube/subtitles.en.srt', 'youtube/en/subtitles.en.srt', 'languages/en/subtitles.en.srt']) { mkdirSync(path.dirname(path.join(op, f)), { recursive: true }); writeFileSync(path.join(op, f), two); }
+    writeFileSync(path.join(op, 'words.json'), wordsOf(['It starts here.', 1, 2], ['And then it ends.', 7.5, 1.5]));
+    const o1 = ['youtube/subtitles.en.srt', 'youtube/en/subtitles.en.srt', 'languages/en/subtitles.en.srt'].map((o) => runIn(op, ['--words', 'words.json', '--lang', 'en', '--from', '6.5', '--to', '10', '--vertical', '--out', o]));
+    mkdirSync(path.join(op, 'shorts'), { recursive: true });
+    linkSync(path.join(op, 'youtube', 'subtitles.en.srt'), path.join(op, 'shorts', 'linked.srt'));
+    const o2 = runIn(op, ['--words', 'words.json', '--lang', 'en', '--from', '6.5', '--to', '10', '--vertical', '--out', 'shorts/linked.srt']);
+    const o3 = runIn(op, ['--words', 'words.json', '--lang', 'en', '--from', '6.5', '--to', '10', '--vertical', '--out', 'shorts/en.srt']);
+    expect('srt --from/--to outside a project: --out may not name the whole video\'s subtitles (youtube/, youtube/<code>/, languages/<code>/), nor one by another name',
+      o1.every((x) => x.code === 2 && /a stretch goes to its own file/i.test(x.out)) && o2.code === 2 && /a hard link/.test(o2.out)
+      && ['youtube/subtitles.en.srt', 'youtube/en/subtitles.en.srt', 'languages/en/subtitles.en.srt'].every((f) => readFileSync(path.join(op, f), 'utf8') === two)
+      && o3.code === 0 && /And then it ends/.test(readFileSync(path.join(op, 'shorts', 'en.srt'), 'utf8')), [...o1, o2, o3].map((x) => x.out).join('\n'));
+  }
+  {
+    // codex's review of 1dacef3 (2): the words' clock. data/words.json's times are where the words are in the voice
+    // file they were timed on; the mix's placement (its record's shift) is added only when the video plays that mix
+    // and the mix was made from these words. A stale +4 s record moved a video that plays narration.wav directly to
+    // 4.2 s, and words retimed on the finished mix were shifted twice. (shorts' test_shorts.ts runs the same three.)
+    const cp = path.join(root, 'fix-clock');
+    const clockVideo = (name: string, audio: unknown, recorded: (sha: string) => string) => {
+      const vd = path.join(cp, 'videos', name);
+      mkdirSync(path.join(vd, 'data'), { recursive: true }); mkdirSync(path.join(vd, 'audio'), { recursive: true });
+      writeFileSync(path.join(vd, 'video.json'), JSON.stringify({ fps: 30, duration: 10, audio }));
+      writeFileSync(path.join(vd, 'data', 'words.json'), JSON.stringify({ audio: 'narration.wav', lines: [{ text: 'Hello there.', words: [{ w: 'Hello', start: 0.2, end: 0.5 }, { w: 'there.', start: 0.6, end: 0.9 }] }] }));
+      writeFileSync(path.join(vd, 'audio', 'mix.wav.request.json'), JSON.stringify({ data: { [`videos/${name}/data/words.json`]: recorded(sha256(path.join(vd, 'data', 'words.json'))) },
+        resolved: { duration: 10, voice: [{ file: `videos/${name}/audio/narration.wav`, at: 4, end: 9 }], timing_data: { 'words.json': { layer: 'voice', shift_s: 4 } } } }));
+      const p = runIn(cp, ['--video', name, '--lang', 'en']);
+      const f = path.join(vd, 'languages', 'en', 'subtitles.en.srt');
+      return { ...p, first: existsSync(f) ? /^1\n(\S+) -->/.exec(readFileSync(f, 'utf8'))?.[1] : undefined };
+    };
+    const direct = clockVideo('direct', 'audio/narration.wav', (s) => s);
+    const mixed = clockVideo('mixed', 'audio/mix.wav', (s) => s), segs = clockVideo('segs', [{ file: 'audio/mix.wav', at: 0, dur: 10 }], (s) => s);
+    const retimed = clockVideo('retimed', 'audio/mix.wav', () => 'f'.repeat(64));
+    expect('srt: a video playing narration.wav directly, with an old +4 s mix record, has its words at their own times, and says why',
+      direct.code === 0 && direct.first === '00:00:00,200' && /places the voice data\/words\.json was timed on \+4 s[^\n]*but video\.json plays audio\/narration\.wav, not audio\/mix\.wav: the words are taken at their own times/.test(direct.out), direct.out);
+    expect('srt: a video playing its mix (audio/mix.wav, or a segment of it), made from these words, has them where the mix places them',
+      mixed.code === 0 && mixed.first === '00:00:04,200' && /\+4\.000 s, where the video's mix places them/.test(mixed.out) && segs.code === 0 && segs.first === '00:00:04,200', mixed.out + segs.out);
+    expect('srt: words changed since the mix (retimed on it) are taken at their own times, never shifted twice, and said',
+      retimed.code === 0 && retimed.first === '00:00:00,200' && /but it was made from another data\/words\.json than this one[^\n]*the words are taken at their own times/.test(retimed.out)
+      && ![direct, mixed, retimed].some((x) => /as the scenes read it/.test(x.out)), retimed.out);
+  }
+  {
+    // codex's review of 1dacef3 (3): align.py song (the step a corrected transcript goes through) records the language
+    // as provenance.lang, not source.language: French asked for English words without a translation wrote "tone."
+    const song = { lines: [{ i: 0, text: 'The tone rings.', start: 1, end: 2.2, words: [{ w: 'The', start: 1, end: 1.2, conf: 0.91 }, { w: 'tone', start: 1.3, end: 1.6, conf: 0.88 },
+      { w: 'rings.', start: 1.7, end: 2.2, conf: 0.9 }] }], audio: 'speech.wav', audioSha256: 'a'.repeat(64), notes: 'Made by align.py song.',
+      provenance: { tool: 'align.py song', lyrics: 'transcript.txt', lang: 'en', acoustic: { model: 'stand-in', license: 'n/a' }, separation: null, whisper: null, say: null, corrections: 1, origin: 'first sample' } };
+    const sp = project('fix-song', 10, { 'videos/v/data/words.json': JSON.stringify(song), 'song.json': JSON.stringify(song) });
+    const s1 = runIn(sp, ['--video', 'v', '--lang', 'fr']), s2 = runIn(sp, ['--words', 'song.json', '--lang', 'fr', '--out', 'out/fr.srt']);
+    const noFr = !existsSync(path.join(sp, 'videos', 'v', 'languages', 'fr', 'subtitles.fr.srt'));
+    const s3 = runIn(sp, ['--video', 'v', '--lang', 'en']), s4 = runIn(sp, ['--video', 'v', '--lang', 'fr', '--own']);
+    expect('srt: words from align.py song declare their language (provenance.lang): French asked for without a translation is refused; --own overrides',
+      s1.code === 2 && /the narration is in en \(videos\/v\/data\/words\.json's provenance\.lang\), not fr/.test(s1.out) && noFr
+      && s2.code === 2 && /provenance\.lang/.test(s2.out) && !existsSync(path.join(sp, 'out', 'fr.srt')) && s3.code === 0 && s4.code === 0, [s1, s2, s3, s4].map((x) => x.out).join('\n'));
+  }
+  {
+    // codex's review of 1dacef3 (4): the dub's text compared with every space taken out: "It is now here." passed as
+    // the placed "It is nowhere.", and the subtitles said the old sentence. Compared word for word now
+    const fp = project('fix-fresh', 10, { 'videos/v/data/words.json': wordsOf(['It is nowhere.', 1, 2]), 'videos/v/languages/es/narration.txt': 'It is now here.\n',
+      'videos/v/dub/es/data/words-placed.json': JSON.stringify({ source: { paragraphs: ['It is nowhere.'] }, lines: [{ words: timed('It is nowhere.', 2, 2) }] }) });
+    const f1 = runIn(fp, ['--video', 'v', '--lang', 'es', '--on', 'dub', '--out', 'out/dub.srt']);
+    const f2 = runIn(fp, ['--video', 'v', '--lang', 'es']);
+    const f2body = existsSync(path.join(fp, 'videos', 'v', 'languages', 'es', 'subtitles.es.srt')) ? readFileSync(path.join(fp, 'videos', 'v', 'languages', 'es', 'subtitles.es.srt'), 'utf8') : '';
+    expect('srt --on dub: a dub placed from "It is nowhere." isn\'t current for "It is now here." (spaces are word breaks)',
+      f1.code === 2 && /placed from another text than narration\.txt/.test(f1.out) && !existsSync(path.join(fp, 'out', 'dub.srt'))
+      && f2.code === 0 && /It is now here\./.test(f2body) && !/nowhere/.test(f2body) && /placed from another text than narration\.txt: timed on the original instead/.test(f2.out), f1.out + f2.out + f2body);
+    // (a run of spaces, a line break, is one space: the same text, in narration.txt or in the paragraphs recorded)
+    writeFileSync(path.join(fp, 'videos', 'v', 'languages', 'es', 'narration.txt'), 'It  is\nnowhere.\n');
+    writeFileSync(path.join(fp, 'videos', 'v', 'dub', 'es', 'data', 'words-placed.json'), JSON.stringify({ source: { paragraphs: [' It is   nowhere. '] }, lines: [{ words: timed('It is nowhere.', 2, 2) }] }));
+    const f3 = runIn(fp, ['--video', 'v', '--lang', 'es', '--on', 'dub', '--out', 'out/dub.srt']);
+    expect('srt --on dub: the recorded paragraphs match with a run of spaces as one', f3.code === 0 && /timed on its dubbed voice/.test(f3.out), f3.out);
+  }
+  {
+    // ...and an older placement, with no paragraphs recorded, is still checked by its words, spaces aside (a Japanese
+    // sentence timed whole matches its text with a space after the sentence's mark)
+    const lp = project('fix-fresh-legacy', 10, { 'videos/v/data/words.json': wordsOf(['It is nowhere. Snow melts.', 1, 3]), 'videos/v/languages/es/narration.txt': 'It is nowhere. Snow melts.\n',
+      'videos/v/dub/es/data/words-placed.json': JSON.stringify({ lines: [{ words: timed('It is nowhere. Snow melts.', 2, 3) }] }),
+      'videos/j/video.json': JSON.stringify({ fps: 30, duration: 10, audio: null }), 'videos/j/data/words.json': wordsOf(['It snows. It melts.', 1, 3]),
+      'videos/j/languages/ja/narration.txt': '雪が降る。 雪が溶ける。\n', 'videos/j/dub/ja/data/words-placed.json': JSON.stringify({ lines: [{ words: [{ w: '雪が降る。雪が溶ける。', start: 2, end: 5 }] }] }) });
+    const l1 = runIn(lp, ['--video', 'v', '--lang', 'es', '--on', 'dub', '--out', 'out/es.srt']), l2 = runIn(lp, ['--video', 'j', '--lang', 'ja', '--on', 'dub', '--out', 'out/ja.srt']);
+    expect('srt --on dub: an older placement (no paragraphs recorded) is checked by its words, spaces aside',
+      l1.code === 0 && /timed on its dubbed voice/.test(l1.out) && l2.code === 0 && /timed on its dubbed voice/.test(l2.out), l1.out + l2.out);
+  }
+  {
+    // codex's review of 1dacef3 (5): "The snow" at 0-1 s, "melts away." at 5-7 s, in Chinese "积雪慢慢融化了。": the
+    // translation was split at its spaces (none), so the whole sentence went to the longer speech after the pause, and
+    // --from 0 --to 1 had no subtitles. Split into its words first, and Japanese too
+    const said = JSON.stringify({ lines: [{ text: 'The snow melts away.', words: [...timed('The snow', 0, 1), ...timed('melts away.', 5, 2)] }] });
+    const up = project('fix-unspaced', 10, { 'videos/v/data/words.json': said, 'videos/v/languages/zh/narration.txt': '积雪慢慢融化了。\n', 'videos/v/languages/ja/narration.txt': '雪がゆっくり溶けていく。\n' });
+    const u1 = runIn(up, ['--video', 'v', '--lang', 'zh', '--on', 'original', '--from', '0', '--to', '1', '--out', 'out/zh.srt']);
+    const u2 = runIn(up, ['--video', 'v', '--lang', 'ja', '--on', 'original', '--from', '0', '--to', '1', '--out', 'out/ja.srt']);
+    const zh = existsSync(path.join(up, 'out', 'zh.srt')) ? cues(path.join(up, 'out', 'zh.srt')) : [], ja = existsSync(path.join(up, 'out', 'ja.srt')) ? cues(path.join(up, 'out', 'ja.srt')) : [];
+    expect('srt --on original: a stretch of a Chinese or Japanese translation, split into its words, gets the words spread over the speech it holds',
+      u1.code === 0 && zh.length === 1 && /^积雪/.test(zh[0].lines.join('')) && !/融化/.test(zh[0].lines.join('')) && /--to 1\.00 s ends inside a sentence/.test(u1.out)
+      && u2.code === 0 && ja.length === 1 && /^雪が?/.test(ja[0].lines.join('')) && !/溶け/.test(ja[0].lines.join('')), u1.out + u2.out + JSON.stringify([zh, ja]));
+    // (the whole video's: the sentence over both stretches of its speech, not only the one after the pause)
+    const u3 = runIn(up, ['--video', 'v', '--lang', 'zh']);
+    const zw = u3.code === 0 ? ends(path.join(up, 'videos', 'v', 'languages', 'zh', 'subtitles.zh.srt')) : [];
+    expect('srt: a Chinese translation shows over its original\'s speech before a pause and after it', zw.length >= 2 && zw[0][0] < 1 && zw[zw.length - 1][0] >= 5, u3.out + JSON.stringify(zw));
+    // where none of a sentence's translated words falls in the stretch, though its original is heard there: named
+    const np = project('fix-unplaced', 10, { 'videos/v/data/words.json': JSON.stringify({ lines: [{ text: 'So, the snow melts away.', words: [...timed('So,', 0, 0.2), ...timed('the snow melts away.', 2, 4)] }] }),
+      'videos/v/languages/zh/narration.txt': '所以积雪慢慢融化了。\n' });
+    const u4 = runIn(np, ['--video', 'v', '--lang', 'zh', '--on', 'original', '--from', '0', '--to', '1', '--out', 'out/zh.srt']);
+    expect('srt --on original: a sentence whose original the stretch holds, and none of whose translated words fall in it, is named, not dropped without a word',
+      u4.code === 0 && !existsSync(path.join(np, 'out', 'zh.srt')) && /what is heard there can't be shown/.test(u4.out)
+      && /"所以积雪慢慢融化了。" \(paragraph 1\) of videos\/v\/languages\/zh\/narration\.txt left out: the stretch holds part of its original's speech/.test(u4.out) && !/nothing of the narration is heard/.test(u4.out), u4.out);
   }
 } finally {
   for (let i = 0; i < 20; i++) { try { rmSync(root, { recursive: true, force: true }); break; } catch { await Bun.sleep(200); } }

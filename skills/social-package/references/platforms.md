@@ -10,14 +10,15 @@ Shorts · Instagram · TikTok · X · Facebook · LinkedIn · Threads · Bluesky
 ## One file for all
 
 One 9:16 master plays everywhere: MP4, H.264 High, yuv420p, a closed GOP, the index at the front
-(faststart), AAC-LC stereo 48 kHz (Instagram's posting API lists 128 kbps; shorts' burn writes 192), 30 or 60 fps (never over 60; Threads needs 23 or more),
+(faststart), AAC-LC stereo 48 kHz (Instagram's posting API lists 128 kbps; shorts' burn writes 192), square pixels, the picture held near
+20 Mb/s (X's web upload and Instagram's posting API take 25 Mbps at most), 30 or 60 fps (never over 60; Threads needs 23 or more),
 1080x1920. Its length is what differs most:
 
 | Place | Longest | Biggest file | Notes |
 |---|---|---|---|
 | YouTube Shorts | 3:00 | | over 1:00 with any copyright claim: blocked everywhere |
 | Instagram | 20 min (app) | 300 MB (API) | over 3:00: shown only to followers |
-| TikTok | 60 min | 30 GB (Studio Web; the posting API: 4 GB) | Creator Rewards pays only over 1:00 |
+| TikTok | 60 min | 30 GB (Studio Web; the posting API: 4 GB) | Creator Rewards pays only over 1:00; the posting API takes 360 to 4096 px a side, the only size limit TikTok gives |
 | X | 2:20 free, longer with Premium | 512 MB free | web upload: at most 1920x1200 or 1200x1900, 40 fps, 25 Mbps of video, shapes 1:2.39 to 2.39:1 |
 | Facebook | no limit for Reels in the app | | API: 90 s for Reels |
 | LinkedIn | 15 min | 5 GB | |
@@ -35,9 +36,13 @@ web upload names MP4 and WebM); Bluesky, MP4, MPEG, WebM or MOV; YouTube, MP4, M
 and WebM among others; LinkedIn, MP4, MOV, WebM, MKV, AVI, WMV and MPEG "and others"; Facebook's Reels API
 recommends MP4; X's list wasn't readable. MP4 goes everywhere. `social.ts check` fails another container where
 the place's list is all it takes (Instagram, Threads, TikTok, Bluesky), warns on YouTube, notes it elsewhere;
-and a still picture (a PNG or JPEG cover, whatever its name) or a file with no length isn't a video anywhere.
+and a still picture (a PNG or JPEG cover, whatever its name) isn't a video anywhere. A file that records no
+length (a WebM streamed as it was recorded: a browser's MediaRecorder, or ffmpeg writing to a pipe) is
+measured from its packets, with a note; with no times to measure by either, a warning. `ffmpeg -i in.webm -c
+copy out.webm` writes the length into a copy.
 The shape it checks is the one a player shows: a file of non-square pixels (720x480 at 2:3 shows square) is
-held to its displayed shape, and to its stored pixels for sizes.
+held to its displayed shape, and to its stored pixels for sizes; `social.ts cover` draws its frame that shape,
+in square pixels (a 480x480 cover).
 
 A square or vertical video of 3:00 or less uploaded to YouTube becomes a Short, whatever it was made for.
 No place wants another platform's watermark: always upload the file audara made, never one saved from an app.
@@ -53,7 +58,7 @@ words, not the picture).
 | YouTube Shorts | title 100 (about 40 show), description 5,000 | up to 3 show by the title; over 60 and all are ignored | not clickable: Related video, set in Studio |
 | Instagram | caption 2,200, @mentions 20 | at most 5 (since December 2025, reported) | not clickable: "link in bio" |
 | TikTok | caption 2,200 (the posting API; the app may take more, reported) | 2 to 3 (TikTok's advice); 5 at most (reported) | not clickable: "link in bio" |
-| X | 280, counted as X counts (most characters 1; Chinese, Japanese, Korean and emoji 2; any link 23, found as X finds it: a bare domain such as audara.io, and a file name that looks like one, main.py or README.md, is a link too); Premium 25,000, cut in the feed | 0 or 1 (reported: X's owner calls them unneeded; none in X ads) | clickable |
+| X | 280, counted as X counts (most characters 1; Chinese, Japanese, Korean and emoji 2; any link 23, found as X finds it: a bare domain such as audara.io, and a file name that looks like one, main.py or README.md, is a link too, under any ending in twitter-text's own lists, a.camera and b.photography included); Premium 25,000, cut in the feed | 0 or 1 (reported: X's owner calls them unneeded; none in X ads) | clickable |
 | Facebook | the caption; no limit that matters | up to 5 (Facebook's advice) | links lower reach |
 | LinkedIn | 3,000, about 140 shown before "see more" | no figure documented | clickable |
 | Threads | 500 | no figure documented | clickable |
@@ -70,8 +75,9 @@ characters), is one plain sentence of what the video shows.
 
 - **Instagram:** an uploaded cover, a 1080x1920 sRGB JPEG under 8 MB; the profile grid shows its centre 3:4
   (y 240 to 1680), so its words and subject sit there. Adjust the grid crop after posting.
-- **YouTube Shorts:** an uploaded cover for every creator since November 2026 (9:16, 2160x3840 recommended, 640
-  high at least). It shows in search, channels and subscriptions, not in the Shorts feed, where 99.9% of views
+- **YouTube Shorts:** an uploaded cover (9:16, 2160x3840 recommended, 640 high at least) on a verified account
+  (Studio, Settings, Channel, Feature eligibility; YouTube's help, read 2026-12-11; some accounts may still lack
+  it): without it, pick a frame in Studio, and say which. It shows in search, channels and subscriptions, not in the Shorts feed, where 99.9% of views
   come from: one cover, never options; the first second matters more.
 - **TikTok:** a cover uploaded in the app or on TikTok Studio on the web; through the API, only a frame's time.
 - **X:** the first frame, or an image in Media Studio (verified accounts). **LinkedIn:** an image uploaded on
@@ -142,7 +148,7 @@ sources fit its STEM feed.
 Web composer: the video, then "Upload captions (.srt)" when it's clean. The free web upload takes at most
 1920x1200 or 1200x1900, 40 fps and 25 Mbps of video: a 720x1280 30 fps copy of the approved language version,
 beside it (`shorts.ts burn <name>.<version>.mp4 --size 720x1280 --fps 30 --out
-<name>.<version>.x-web-720p30.mp4`). It takes shapes from 1:2.39 to
+<name>.<version>.x-web-720p30.mp4`; burn holds it under 25 Mbps and reports the bitrate it measured). It takes shapes from 1:2.39 to
 2.39:1 (X's API, a scheduler's route, 1:3 to 3:1): a wider picture needs a 16:9 version. Free accounts: 2:20 and
 512 MB; ask whether the account is Premium when the video is longer.
 
@@ -180,9 +186,11 @@ Shorts from your own video (answer/15824265), A/B testing (answer/18997321). Ins
 Help: reels length, captions, covers, AI labels; Meta Business Help: Reels specs, safe zones, Business Suite
 dubbed tracks; Meta newsroom on AI labels (2 December 2026). TikTok Support: upload limits, captions, covers,
 AI-generated content (effective 24 September 2025), Creator Rewards; TikTok for Developers: content posting
-API (caption 2,200, cover timestamp, containers and codecs). X Help: video upload FAQ (help.x.com/en/using-x/x-videos), captions
+API (caption 2,200, cover timestamp, containers and codecs, 360 to 4096 px a side:
+developers.tiktok.com/doc/content-posting-api-media-transfer-guide). X Help: video upload FAQ (help.x.com/en/using-x/x-videos), captions
 (help.x.com/en/using-x/upload-caption-srt-file), counting characters (developer.x.com, twitter-text v3:
-every domain without a protocol counts as a link).
+every domain without a protocol counts as a link, under the endings in its 3.1.0 lists, validGTLD.js and
+validCCTLD.js).
 LinkedIn Help: video specs, captions, automatic captions (linkedin.com/help/linkedin/answer/a1360638). Threads:
 Meta's developer docs (video, alt text). Bluesky: its blog
 (video formats, 11 September 2024; video length, August 2026) and lexicon (captions, alt text). Hashtag caps and the reported numbers: from the

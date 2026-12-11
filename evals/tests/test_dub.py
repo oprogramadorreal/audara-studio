@@ -765,6 +765,7 @@ class DubTest(unittest.TestCase):
         sf.write(str(v / "audio" / "mix.wav"), np.column_stack([tone(10)] * 2), sr)
         put(v / "audio" / "mix.wav.request.json", {
             "outputs": {"mix.wav": dub.sha256(v / "audio" / "mix.wav")}, "plan_file": "videos/v/mix.json",
+            "data": {"videos/v/data/words.json": dub.sha256(v / "data" / "words.json")},
             "plan": {"voice": {"file": "audio/narration.wav", "from": 5, "at": 2, "dur": 2}},
             "resolved": {"duration": 10, "voice": [{"file": "videos/v/audio/narration.wav", "at": 2, "end": 4}],
                          "timing_data": {"words.json": {"layer": "voice", "shift_s": -3}}}})

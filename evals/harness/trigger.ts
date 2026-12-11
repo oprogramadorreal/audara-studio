@@ -200,9 +200,10 @@ const useRe: Record<string, RegExp | undefined> = {
 // (a command uses a skill when it runs one of its scripts. The project's render.ts making a short's picture is
 // the shorts skill's documented step, not code-video's use: a passage at another size (--size with --from) or
 // a file written under a shorts/ folder, judged per command in a chain)
-const shortsStep = (part: string) => /render\.ts\b/i.test(part) && (/[/\\]shorts[/\\]/i.test(part) || (/--size\s+\d+x\d+/i.test(part) && /--from\b/i.test(part)));
+const shortsStep = (part: string) => /render\.ts\b/i.test(part) && (/[/\\]shorts[/\\]/i.test(part) || (/--size[\s=]+["']?\d+x\d+/i.test(part) && /--from\b/i.test(part)));
+// (a line continued with bash's \ or PowerShell's ` is one command)
 const uses = (s: string, cmd: string) => s === 'code-video'
-  ? cmd.split(/&&|\|\||[;|\n]/).some((part) => useRe[s]!.test(part) && !shortsStep(part))
+  ? cmd.replace(/[\\`]\r?\n/g, ' ').split(/&&|\|\||[;|\n]/).some((part) => useRe[s]!.test(part) && !shortsStep(part))
   : !!useRe[s]?.test(cmd);
 
 const SCRIPTED = !!useRe[SET.skill];
