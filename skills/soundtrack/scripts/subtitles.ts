@@ -9,7 +9,9 @@
 //       [--notes <file.tsv>] [--from <s> --to <s>] [--fps N] [--duration <s | m:ss>]   (media outside a project:
 //       its words from align.py transcribe or align.py song, in the media's own time)
 //
-// --out <file.vtt> writes WebVTT in place of SubRip (&, < and > in the text written as &amp;, &lt; and &gt;).
+// --out <file.vtt> writes WebVTT in place of SubRip (&, < and > in the text written as &amp;, &lt; and &gt;). --out
+// ends in .srt or .vtt and is never a file the run reads (its words, translation, notes, the dub's placed words, the
+// mix's record...: by its path, or the same file by another name, a hard link).
 // With no translation, the subtitles are the narration itself, so --lang has to be its language: a language the
 // words file declares (source.language, from align.py transcribe) or the dub's job states (dub/job.json "from")
 // that isn't --lang is refused, and so are words that read as another language (Portuguese asked for as es, say),
@@ -17,8 +19,9 @@
 //
 // --on: which voice the cues follow. original: each translated sentence while its original is spoken (subtitles
 // over the original voice); dub: the language's dubbed voice (dub.py place). Default: the dub when one was placed
-// from this narration.txt, else the original; the other voice's file needs --out. A stretch of a translation
-// says which (--on), since a short can play either.
+// from this narration.txt, else the original; the other voice's file needs --out, never the language's whole-video
+// subtitles.<code>.srt (it would replace them). A stretch of a translation says which (--on), since a short can
+// play either.
 //
 // Lines of the language's length (Netflix's guides: 42 characters, Japanese 13, Korean and Chinese 16; --line
 // sets another), two a subtitle, at a sentence's end or a clause's, on screen 5/6 s to 7 s; Japanese, Chinese and
@@ -28,19 +31,25 @@
 //
 // A language's folder is videos/<video>/languages/<code>/ (a project from before 0.24.0 has its translations in
 // videos/<video>/youtube/<code>/: one there with a narration.txt and none in languages/ is read and written where
-// it is; its notes.tsv is read from there too while languages/<code>/ has none). With no narration.txt there, the
-// subtitles come from the video's own narration (data/words.json); with one (a translation, one paragraph per
+// it is; while languages/<code>/ has no notes.tsv, youtube/<code>/'s is read when written for the text used: the
+// same narration.txt there, or, for the video's own language, none; else it is left out, and said). With no
+// narration.txt there, the subtitles come from the video's own narration (data/words.json, read in video time, as
+// the scenes read it: a segment of video.json's audio playing the file the words were timed on, by words.json's
+// audio or audioSha256, from another time than its own is said); with one (a translation, one paragraph per
 // narration line), from it: timed on the language's dubbed voice when dub.py placed it from that text, else each
 // translated sentence shown while its original sentence is spoken, spread over that speech by length (never over
 // a pause of a second or more; a paragraph whose sentences don't match the original's one for one is spread over
 // its whole line's speech, and said). Timed notes for words the picture shows (the folder's notes.tsv: time,
 // seconds, text) fill gaps in the narration. Written to the folder's subtitles.<code>.srt (the video's own
 // language in a project from before 0.24.0: its youtube/subtitles.<code>.srt, rewritten where it is while
-// languages/<code>/ has none, so the file its uploads use stays current); reports the reading speed. A run with
-// nothing heard and no note writes no file, and removes the one it would have written.
+// languages/<code>/ has none, so the file its uploads use stays current; youtube.ts srt, the older command, passes
+// --own-in-youtube, which writes it there while languages/<code>/ has none, even when it isn't there yet);
+// reports the reading speed. A run with nothing heard and no note writes no file, and removes the one it would
+// have written.
 //
 // --from/--to: only what is heard in that stretch of the video, timed from its start (0 s at --from), as a cut of
-// it plays (render.ts video --from --to); needs --out, so it never replaces the whole video's file. It says when
+// it plays (render.ts video --from --to); needs --out, its own file, never a whole video's (languages/<code>/
+// subtitles.<code>.srt, or youtube/'s from before 0.24.0, of any video): a short's goes in its folder. It says when
 // an edge cuts a word or a sentence, and where that sentence starts or ends. A translated sentence shows only
 // where its original is heard inside the stretch; a paragraph whose sentences don't match the original's, which
 // the stretch cuts, is left out and said (which of its words fall inside can't be told).
@@ -48,12 +57,12 @@
 // The video's length (where subtitles stop): --duration, else its final render (out/<video>/<video>.mp4), else as
 // the engine resolves it (video.json's duration, its audio segments, data/audio.json, its one audio file).
 
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const argv = process.argv.slice(2);
 const VALUED = new Set(['video', 'words', 'translation', 'notes', 'lang', 'line', 'on', 'from', 'to', 'out', 'duration', 'fps', 'root']);
-const FLAGS = new Set(['vertical', 'own']);
+const FLAGS = new Set(['vertical', 'own', 'own-in-youtube']);
 const opts = new Map<string, string>();
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
@@ -132,6 +141,27 @@ function videoLength(video: string): { seconds?: number; from: string } {
     }
   } catch {}
   return { from: 'unknown (pass --duration)' };
+}
+
+// (paths compared as the file system does: Windows and macOS ignore a letter's case)
+const CASELESS = process.platform === 'win32' || process.platform === 'darwin';
+const fold = (p: string) => { const r = path.resolve(p); return CASELESS ? r.toLowerCase() : r; };
+/** Whether two paths name one file: the same path, or, both there, the same file by another name (a hard link, a
+ *  link to it). */
+function sameFile(a: string, b: string): boolean {
+  if (fold(a) === fold(b)) return true;
+  try {
+    const x = statSync(a, { bigint: true }), y = statSync(b, { bigint: true });
+    return x.ino !== 0n && x.dev === y.dev && x.ino === y.ino;
+  } catch { return false; } // (one isn't there)
+}
+/** Whether a path is where a whole video's subtitles go, of any video: videos/<video>/languages/<code>/
+ *  subtitles.<code>.srt, or, in a project from before 0.24.0, its youtube/subtitles.<code>.srt or
+ *  youtube/<code>/subtitles.<code>.srt (each one a package uploads, or check reads as the video's). */
+function wholeVideoFile(p: string): boolean {
+  const s = fold(p).split(/[\\/]/), n = s.length;
+  if (!/^subtitles\..+\.srt$/.test(s[n - 1] ?? '')) return false;
+  return (s[n - 5] === 'videos' && (s[n - 3] === 'languages' || s[n - 3] === 'youtube')) || (s[n - 4] === 'videos' && s[n - 2] === 'youtube');
 }
 
 /** A language's folder: languages/<code>/, or a project's older youtube/<code>/ when that holds its translation and
@@ -331,10 +361,51 @@ function stampSrt(t: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')},${String(ms % 1000).padStart(3, '0')}`;
 }
 
-type WordsDoc = { lines?: { text?: string; words?: { w: string; start: number; end: number; spoken?: string }[] }[]; source?: any };
+type WordsDoc = { lines?: { text?: string; words?: { w: string; start: number; end: number; spoken?: string }[] }[]; source?: any; audio?: unknown; audioSha256?: unknown };
 
 function readJson(file: string): any {
   try { return JSON.parse(readText(file)); } catch (e) { fail(`${file}: not readable JSON (${(e as Error).message})`); }
+}
+
+/** The audio files video.json plays (its one file, or its list of segments), each with where it plays: "at" in the
+ *  video, from "from" in the file. */
+function playedAudio(vdir: string): { segments: boolean; files: { file: string; name: string; at: number; from: number }[] } {
+  let vj: any;
+  try { vj = JSON.parse(readText(path.join(vdir, 'video.json'))); } catch { return { segments: false, files: [] }; }
+  const list = typeof vj?.audio === 'string' ? [{ file: vj.audio, at: 0, from: 0 }] : Array.isArray(vj?.audio) ? vj.audio : [];
+  return { segments: Array.isArray(vj?.audio), files: list.filter((s: any) => s && typeof s.file === 'string' && s.file)
+    .map((s: any) => ({ file: path.resolve(vdir, s.file), name: s.file, at: +s.at || 0, from: +s.from || 0 })) };
+}
+
+/** data/words.json is in video time (the engine's contract: the scenes read it so). A segment of video.json that plays
+ *  the file the words were timed on (words.json's audio, by name, or its audioSha256) somewhere else than at its own
+ *  time: said, since words timed on that file's own clock would be early (or late) by that much, here and in the
+ *  scenes. Not moved: the words are read as the scenes read them. */
+function segmentNotes(vdir: string, doc: WordsDoc): string[] {
+  const played = playedAudio(vdir);
+  if (!played.segments) return [];
+  const base = (s: string) => { const b = path.basename(s.replace(/\\/g, '/')); return CASELESS ? b.toLowerCase() : b; };
+  const names = [doc.audio, doc.source?.audio].filter((s): s is string => typeof s === 'string' && !!s).map(base);
+  const sha = typeof doc.audioSha256 === 'string' ? doc.audioSha256.toLowerCase() : '';
+  const hashed = new Map<string, string>();
+  const shaOf = (f: string) => {
+    if (!hashed.has(f)) {
+      let h = '';
+      // (a file of a gigabyte or more isn't hashed here: matched by its name only)
+      try { if (statSync(f).size < 2 ** 30) h = new Bun.CryptoHasher('sha256').update(readFileSync(f)).digest('hex'); } catch {}
+      hashed.set(f, h);
+    }
+    return hashed.get(f)!;
+  };
+  const n3 = (x: number) => `${+x.toFixed(3)}`;
+  const out: string[] = [];
+  for (const s of played.files) {
+    const off = s.at - s.from;
+    if (Math.abs(off) < 0.0005) continue;
+    if (!names.includes(base(s.name)) && !(sha && shaOf(s.file) === sha)) continue;
+    out.push(`video.json plays ${s.name} (the file data/words.json was timed on) from ${n3(s.at)} s: words.json is read in video time, as the scenes read it; if its times are ${s.name}'s own, they are ${n3(Math.abs(off))} s ${off > 0 ? 'early' : 'late'} here and in the scenes`);
+  }
+  return out;
 }
 
 /** Where data/words.json's times sit in the video, as the video's mix recorded them: their shift (a voice placed
@@ -476,6 +547,8 @@ function main() {
   if (wordsArg && on === 'dub') fail('--on dub needs --video: a dub is placed in a project (dub.py)');
   if (video && opt('translation')) fail('--translation goes with --words; in a project the translation is videos/<video>/languages/<code>/narration.txt');
   if (wordsArg && !opt('out')) fail('--words needs --out <file.srt>: there is no project folder to put it in');
+  // (a subtitle file, never another: a run that removes its file when nothing is heard would remove that too)
+  if (opt('out') && !/\.(srt|vtt)$/i.test(opt('out')!)) fail(`--out ${opt('out')}: a subtitle file's name ends in .srt (SubRip) or .vtt (WebVTT)`);
   const vdir = video ? path.join(ROOT, 'videos', video) : '';
   if (video && !existsSync(path.join(vdir, 'video.json'))) fail(`--video ${video}: no videos/${video}/video.json in ${ROOT}`);
   // a stretch of the video (a short): its own time, its own file
@@ -487,6 +560,7 @@ function main() {
   const wa = wFrom ?? 0, wb = wTo ?? Infinity;
   if (windowed && !(wb > wa)) fail(`--from ${opt('from')} --to ${opt('to')}: the stretch ends before it starts`);
   if (windowed && !opt('out')) fail('a stretch\'s subtitles need --out <file.srt> (its own file: the whole video\'s stays as it is)');
+  if (windowed && wholeVideoFile(path.resolve(ROOT, opt('out')!))) fail(`--out ${opt('out')}: that is where a whole video's subtitles go (languages/<code>/subtitles.<code>.srt, or youtube/'s in a project from before 0.24.0), and --from/--to make a stretch's, which would replace them. A stretch goes to its own file, in the short's folder, say: videos/<video>/shorts/<name>/<version>.srt`);
   const lang = code.split('-')[0].toLowerCase();
   const rule = subRule(code);
   let fps = 30;
@@ -516,7 +590,7 @@ function main() {
   const placedFile = video ? path.join(vdir, 'dub', code, 'data', 'words-placed.json') : '';
   let words: { w: string; start: number; end: number }[] = [];
   let from = '';
-  const notes: string[] = [];
+  const notes: string[] = video ? segmentNotes(vdir, orig) : [];
   const cutUnmatched: number[] = []; // (translated paragraphs a stretch cuts and can't show: see below)
   const translated = !!narration && existsSync(narration);
   if (on === 'dub' && !translated) fail(`--on dub: there is no ${video ? rel(path.join(pkg, 'narration.txt')) : 'translation'}, so no dub of it (the video's own language follows its own voice)`);
@@ -554,6 +628,12 @@ function main() {
     // voice's subtitles are another file)
     const auto = dubbed ? 'dub' : 'original';
     if (on && on !== auto && !windowed && !opt('out')) fail(`--on ${on}: ${rel(path.join(pkg, `subtitles.${code}.srt`))} follows the ${auto === 'dub' ? 'dubbed voice' : 'original voice'}; the other voice's subtitles need --out <file>`);
+    // (nor --out naming that file, in either of the language's places: the other voice's would replace it)
+    if (on && on !== auto && video && opt('out')) {
+      const target = path.resolve(ROOT, opt('out')!);
+      const whole = [pkg, path.join(vdir, 'languages', code), path.join(vdir, 'youtube', code)].map((d) => path.join(d, `subtitles.${code}.srt`)).find((f) => sameFile(f, target));
+      if (whole) fail(`--on ${on} --out ${opt('out')}: that would replace ${rel(whole)}, the whole video's ${code} subtitles, which follow the ${auto === 'dub' ? `dubbed voice (the dub placed from ${rel(narration)})` : 'original voice'}. The ${on === 'original' ? 'original' : 'dubbed'} voice's go to a file of their own`);
+    }
     const placed = (on ?? auto) === 'dub' ? dubbed : undefined;
     if (placed) {
       words = (placed.lines ?? []).flatMap((l) => (l.words ?? []).map((w) => ({ w: String(w.w), start: w.start, end: w.end })));
@@ -637,12 +717,17 @@ function main() {
   let notesFile = video ? path.join(pkg, 'notes.tsv') : opt('notes') ? path.resolve(ROOT, opt('notes')!) : '';
   if (video && opt('notes')) notesFile = path.resolve(ROOT, opt('notes')!);
   if (video && !opt('notes') && !translated && !existsSync(notesFile) && existsSync(path.join(vdir, 'youtube', `notes.${code}.tsv`))) notesFile = path.join(vdir, 'youtube', `notes.${code}.tsv`);
-  // (a translation made again in languages/<code>/ while its notes stayed in the older youtube/<code>/: read there,
-  // and said, rather than dropped)
-  const olderNotes = video ? path.join(vdir, 'youtube', code, 'notes.tsv') : '';
-  if (video && !opt('notes') && translated && !legacy && !existsSync(notesFile) && existsSync(olderNotes)) {
-    notesFile = olderNotes;
-    notes.push(`${rel(pkg)}/ has no notes.tsv: read the older ${rel(olderNotes)} (move it to ${rel(pkg)}/, so the language's notes are in one place)`);
+  // (notes left in the older youtube/<code>/ while languages/<code>/ has none: read there, and said, when they were
+  // written for the text used: the same translation there, or, for the video's own language, no translation there.
+  // Notes for another translation stay out, and that is said too)
+  const olderDir = video ? path.join(vdir, 'youtube', code) : '';
+  const olderNotes = video ? path.join(olderDir, 'notes.tsv') : '', olderText = video ? path.join(olderDir, 'narration.txt') : '';
+  if (video && !opt('notes') && !legacy && !existsSync(notesFile) && existsSync(olderNotes)) {
+    const sameText = translated && existsSync(olderText) && paragraphsOf(olderText).join('\n') === paragraphsOf(narration).join('\n');
+    if (sameText || (!translated && !existsSync(olderText))) {
+      notesFile = olderNotes;
+      notes.push(`${rel(pkg)}/ has no notes.tsv: read the older ${rel(olderNotes)} (move it to ${rel(pkg)}/, so the language's notes are in one place)`);
+    } else notes.push(`${rel(olderNotes)} not read: ${existsSync(olderText) ? `it was written for another translation (${rel(olderText)} isn't the text of ${rel(narration)})` : `nothing in ${rel(olderDir)}/ says which translation it was written for (it has no narration.txt)`}; move it to ${rel(pkg)}/ if its notes still apply`);
   }
   if (opt('notes') && !existsSync(notesFile)) fail(`--notes ${opt('notes')}: no such file`);
   let placedNotes = 0;
@@ -668,14 +753,26 @@ function main() {
   }
   let out = opt('out') ? path.resolve(ROOT, opt('out')!) : path.join(pkg, `subtitles.${code}.srt`);
   // the video's own language in a project that kept its subtitles in youtube/ before 0.24.0, with none in
-  // languages/<code>/ yet: that file is rewritten where it is, so what its uploads pick up never goes stale
+  // languages/<code>/ yet: that file is rewritten where it is, so what its uploads pick up never goes stale. youtube.ts
+  // srt, the older command, keeps it there (--own-in-youtube) even when a run before removed it
   const olderOwn = video ? path.join(vdir, 'youtube', `subtitles.${code}.srt`) : '';
-  const inPlace = !!video && !opt('out') && !translated && !existsSync(out) && existsSync(olderOwn);
+  const olderHad = !!video && existsSync(olderOwn);
+  const inPlace = !!video && !opt('out') && !translated && !existsSync(out) && (olderHad || opts.has('own-in-youtube'));
   if (inPlace) out = olderOwn;
   const sayOlder = () => {
-    if (inPlace) console.log(`  (${rel(olderOwn)} is where this project kept the video's own subtitles before 0.24.0, so it is ${cues.length ? 'rewritten' : 'removed'} there, in place; new videos keep them in videos/<video>/languages/${code}/)`);
+    if (inPlace && olderHad) console.log(`  (${rel(olderOwn)} is where this project kept the video's own subtitles before 0.24.0, so it is ${cues.length ? 'rewritten' : 'removed'} there, in place; new videos keep them in videos/<video>/languages/${code}/)`);
+    else if (inPlace && cues.length) console.log(`  (youtube.ts srt writes the video's own subtitles to ${rel(olderOwn)}, as before 0.24.0, while ${rel(pkg)}/ has none; soundtrack's subtitles.ts writes a new one to ${rel(pkg)}/)`);
     else if (video && !translated && !opt('out') && existsSync(olderOwn)) console.log(`  note: ${rel(olderOwn)} is an older copy from before subtitles moved to languages/${code}/: delete it, so only ${rel(out)} is uploaded`);
   };
+  // never a file this run reads (its words, its translation, its notes, the dub's placed words, the mix's record...),
+  // by its path or as the same file by another name: written over, or removed when nothing is heard, it would be lost
+  const reads: [string, string][] = [[wordsFile, 'the timed words'], [narration, 'the translation'], [notesFile, 'the notes'],
+    ...(video ? [[path.join(vdir, 'video.json'), 'video.json'], [placedFile, 'the dub\'s placed words'], [path.join(vdir, 'audio', 'mix.wav.request.json'), 'the mix\'s record'],
+      [path.join(vdir, 'data', 'audio.json'), 'data/audio.json'], [path.join(vdir, 'dub', 'job.json'), 'the dub\'s job'], [path.join(ROOT, 'out', video, `${video}.mp4`), 'the final render'],
+      [path.join(vdir, 'youtube', `notes.${code}.tsv`), 'the older notes'], [olderNotes, 'the older notes'], [olderText, 'the older translation'],
+      ...playedAudio(vdir).files.map((s) => [s.file, 'the audio video.json plays'] as [string, string])] as [string, string][] : [])];
+  const clash = reads.find(([f]) => f && sameFile(f, out));
+  if (clash) fail(`${opt('out') ? `--out ${opt('out')}` : rel(out)}: that is ${clash[1]} (${rel(clash[0])}${fold(clash[0]) === fold(out) ? '' : ', the same file by another name'}), which this run reads; ${opt('out') ? 'subtitles go to a file of their own' : 'pass --out <file.srt> for the subtitles'}`);
   if (!cues.length) {
     // nothing heard and no note: no file to upload (an empty one is no subtitles at all), and none left from before
     const had = existsSync(out);

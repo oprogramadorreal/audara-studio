@@ -92,8 +92,9 @@ in English and Portuguese; its near-misses are a new vertical video (code-video)
 named place, a finished video or a short, and its near-misses are the cut itself (shorts), a YouTube package and
 code that uploads. The competing cases sit in the other sets: cv-30 and yp-27 are sh-01, yp-28 and st-28 a post's
 text, st-27 subtitles for an MP4 with no script (soundtrack's `align.py transcribe`). A short of an audara video
-renders with `render.ts` and writes captions with `subtitles.ts`, which count as code-video's and soundtrack's use:
-read cv-30 by its loads, as cv-24, and a soundtrack load in sh- runs as part of the cut.
+renders its passage with `render.ts`, which the harness counts as the shorts step, not code-video's use, when it
+renders a passage at another size (`--size` with `--from`) or writes under a `shorts/` folder; its captions come
+from `subtitles.ts`, so a soundtrack load in sh- runs as part of the cut.
 
 soundtrack's set ends with films whose picture isn't the engine's: st-21 asks for a whole ad shot with an AI
 video model, its narration, music and mix; st-23 says the picture is made in another tool; st-22 narrates in
@@ -379,8 +380,11 @@ description at and past 5,000 accented characters, chapters under 10 s or past t
 ("0:99"), the video's length taken from video.json before its audio, the tags' 500-character count, hashtags past
 15 and past 60, Markdown, an image that isn't 16:9 or doesn't decode, a mistyped folder, and --full's three PNGs
 and three text files); preview's sheets; what niche refuses before any network call; that `srt` hands its
-arguments to soundtrack's `subtitles.ts`; and that a project from before 0.24.0 (a translation in
-`youtube/<code>/`, the video's own notes in `youtube/`) is read where it is.
+arguments to soundtrack's `subtitles.ts` and keeps the video's own subtitles in `youtube/subtitles.<code>.srt`
+across a run that removed them; that a project from before 0.24.0 (a translation in `youtube/<code>/`, the video's
+own notes in `youtube/`) is read where it is; that check reads a language from its one folder (an older copy named,
+never counted) and asks only for its package's languages; and that a package staged in another folder passes
+--full with its own-language SRT.
 `test_subtitles.ts` checks soundtrack's `subtitles.ts`, with youtube-package's `check` reading what it writes
 (the video's own narration in lines of
 42, from its first word, and a timed note for words on screen; a subtitle ended at its clause split again until
@@ -401,7 +405,9 @@ from its start, its edges reported where they cut a word or a sentence, a transl
 `--vertical` lines (18, Japanese 10), `--words` and `--translation` outside a project, the voice a translation
 follows (`--on dub` refused with no dub, the dub by default once placed, `--on original` writing apart), a
 translation that reads as another language refused (`--own` past it), WebVTT, and an older copy in `youtube/`
-named; the test of `youtube.ts` keeps that a Korean web
+named; `--out` only .srt or .vtt and never a file the run reads (by path, case or hard link), a stretch never
+writing a whole video's file, `--on original` never writing the language's file over a placed dub, older notes
+for another translation left out, and a note when video.json plays the words' file from another point; the test of `youtube.ts` keeps that a Korean web
 face drawing its characters a square wide isn't called a fallback (with Windows' Malgun Gothic Semilight; skipped
 without it: 0.13.2's width test called it one).
 `test_dub.py` checks `dub.py` against the ElevenLabs mock, served in-process, on a small project (music, two effects
@@ -468,7 +474,8 @@ a tree is a process and all that descends from it, the deepest first; with three
 started by the one before, that stopping the first stops the child of its child; and that 0 and negative
 numbers, which name groups of processes, stop nothing. It needs node.
 `test_render_inputs.ts` checks resume fingerprints (streamed footage
-included), piece boundaries around stateful scenes' shutter exposures, which values of video.json's
+included; a video's `youtube/`, `shorts/` and `posts/` left out unless a source names one, its `languages/` and
+`dub/` kept in), piece boundaries around stateful scenes' shutter exposures, which values of video.json's
 `shutter` a render takes or reports, and the shots' manifests a `--jobs` render compares before its join
 (changed by a manifest written, rewritten or removed, not by a version folder written before it, a file in
 `footage/` or a shot's folder before its first manifest), and which of the shots a page opened show a shot's

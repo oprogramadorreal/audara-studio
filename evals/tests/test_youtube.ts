@@ -300,11 +300,12 @@ try {
     writeFileSync(path.join(ov, 'youtube', 'es', 'description.txt'), 'Una descripción.\n');
     const old = (args: string[]) => { const p = Bun.spawnSync(['bun', SCRIPT, ...args], { cwd: op, stdout: 'pipe', stderr: 'pipe' }); return { code: p.exitCode, out: p.stdout.toString() + p.stderr.toString() }; };
     const o1 = old(['srt', '--video', 'v', '--lang', 'es']), o2 = old(['srt', '--video', 'v', '--lang', 'en']);
-    const es = path.join(ov, 'youtube', 'es', 'subtitles.es.srt'), en = path.join(ov, 'languages', 'en', 'subtitles.en.srt');
+    const es = path.join(ov, 'youtube', 'es', 'subtitles.es.srt'), en = path.join(ov, 'youtube', 'subtitles.en.srt');
     expect('srt: youtube.ts srt forwards to soundtrack\'s subtitles.ts; an older project\'s translation is written where it is',
       o1.code === 0 && /subtitles\.ts now/.test(o1.out) && existsSync(es) && /Hola, mundo\./.test(readFileSync(es, 'utf8')) && !existsSync(path.join(ov, 'languages', 'es')), o1.out);
-    expect('srt: the video\'s own subtitles go to languages/<code>/, its older notes (youtube/notes.<code>.tsv) still read',
-      o2.code === 0 && existsSync(en) && /\[on screen\]/.test(readFileSync(en, 'utf8')), o2.out);
+    // (where youtube.ts srt always wrote them, while languages/en/ has none: codex's review of 67f81dd, below)
+    expect('srt: youtube.ts srt writes the video\'s own subtitles to youtube/subtitles.<code>.srt, its older notes (youtube/notes.<code>.tsv) still read',
+      o2.code === 0 && existsSync(en) && /\[on screen\]/.test(readFileSync(en, 'utf8')) && !existsSync(path.join(ov, 'languages', 'en', 'subtitles.en.srt')), o2.out);
     const o3 = old(['check', '--video', 'v', '--duration', '10']);
     expect('check: an older project\'s language folder is checked where it is, with its subtitles',
       /ok\s+subtitles\.es\.srt/.test(o3.out) && /ok\s+subtitles\.en\.srt/.test(o3.out), o3.out);
@@ -351,6 +352,32 @@ try {
     const i2 = at(ip, ['srt', '--video', 'v', '--lang', 'en']);
     expect('srt: a run with nothing heard removes that file, as youtube.ts srt did', i2.code === 0 && /No subtitles/.test(i2.out)
       && !existsSync(path.join(iv, 'youtube', 'subtitles.en.srt')) && !existsSync(path.join(iv, 'languages', 'en', 'subtitles.en.srt')), i2.out);
+    // codex's review of 67f81dd (5): after that removal, the next youtube.ts srt wrote languages/en/ only, and the
+    // package's file was gone; the forwarder keeps youtube/subtitles.en.srt (first word at 5 s: --duration 2, then 9)
+    const rp = project('recreate', { 'youtube/subtitles.en.srt': srt('Old text.') }, { lines: [{ text: 'Our garden blooms.', words: said('Our garden blooms.', 5) }] });
+    const rv = path.join(rp, 'videos', 'v');
+    const q1 = at(rp, ['srt', '--video', 'v', '--lang', 'en', '--duration', '2']), q1gone = !existsSync(path.join(rv, 'youtube', 'subtitles.en.srt'));
+    const q2 = at(rp, ['srt', '--video', 'v', '--lang', 'en', '--duration', '9']);
+    const back = existsSync(path.join(rv, 'youtube', 'subtitles.en.srt')) ? readFileSync(path.join(rv, 'youtube', 'subtitles.en.srt'), 'utf8') : '';
+    const q2lang = existsSync(path.join(rv, 'languages', 'en', 'subtitles.en.srt'));
+    // (subtitles.ts run directly keeps its rule: a new file goes to languages/en/)
+    const q3 = Bun.spawnSync(['bun', path.join(REPO, 'skills', 'soundtrack', 'scripts', 'subtitles.ts'), '--video', 'v', '--lang', 'en', '--duration', '2'], { cwd: rp });
+    const q4 = Bun.spawnSync(['bun', path.join(REPO, 'skills', 'soundtrack', 'scripts', 'subtitles.ts'), '--video', 'v', '--lang', 'en', '--duration', '9'], { cwd: rp });
+    expect('srt: youtube.ts srt removes the video\'s own youtube/subtitles.<code>.srt when nothing is heard, and writes it there again (not to languages/) once something is',
+      q1.code === 0 && q1gone && q2.code === 0 && /Our garden blooms\./.test(back) && !q2lang
+      && q3.exitCode === 0 && q4.exitCode === 0 && existsSync(path.join(rv, 'languages', 'en', 'subtitles.en.srt')) && !existsSync(path.join(rv, 'youtube', 'subtitles.en.srt')), q1.out + q2.out + back);
+
+    // codex's review of 67f81dd (4): a package staged in another folder for the video (three 1280x720 PNGs, its text
+    // and an English SRT there) failed check --full for want of subtitles, which it has
+    const gp = project('staged', {}), gd = path.join(gp, 'staged');
+    mkdirSync(gd, { recursive: true });
+    for (const f of ['title.txt', 'description.txt', 'tags.txt']) copyFileSync(path.join(gp, 'videos', 'v', 'youtube', f), path.join(gd, f));
+    for (const i of [1, 2, 3]) copyFileSync(path.join(good, 'thumbnail-1.png'), path.join(gd, `thumbnail-${i}.png`));
+    const g0 = at(gp, ['check', 'staged', '--video', 'v', '--full']);
+    writeFileSync(path.join(gd, 'subtitles.en.srt'), srt('Our garden blooms.'));
+    const g1 = at(gp, ['check', 'staged', '--video', 'v', '--full']);
+    expect('check --full: a package staged in another folder for --video has its own-language subtitles there (and fails without them)',
+      g0.code === 1 && /FAIL\s+package\s+no subtitles\.<code>\.srt in this folder/.test(g0.out) && g1.code === 0 && /ok\s+subtitles\.en\.srt/.test(g1.out) && !/FAIL/.test(g1.out), g0.out + g1.out);
 
     // codex's review (2) and claude's: a language whose folder is languages/es/ (its new translation there) took an
     // older youtube/es/ SRT about something else, and an older dub, and passed --full

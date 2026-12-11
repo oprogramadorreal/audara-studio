@@ -26,20 +26,24 @@
 check` never installs torch. align.py runs this; run it yourself only to debug a stage.
 
 Stages, each skipped when its result is already in --work (keyed by the audio's SHA-256):
-  1. vocals: ffmpeg's gapless decode -> Demucs htdemucs on CPU -> vocal stem, mono 16 kHz
+  1. vocals: ffmpeg's decode -> Demucs htdemucs on CPU -> vocal stem, mono 16 kHz
      (--no-separate: the decode itself, mono 16 kHz)
   2. emissions: CTC log-probabilities (20 ms frames) from --acoustic, mapped onto the shared
      alphabet "-abcdefghijklmnopqrstuvwxyz'" (0 = blank), then the model's word separator ("|")
   3. whisper: faster-whisper words with times on the same audio (the cross-check)
 --transcribe (align.py transcribe) runs the decode and Whisper alone: no separation, no CTC
-model; --lang auto lets Whisper detect the language. --offset (align.py transcribe, for a file with a
-picture): where the sound's first sample falls after the first frame, in seconds; the decode is padded
-with that much silence (or trimmed, when the sound starts first), so its t = 0 is the first frame.
+model; --lang auto lets Whisper detect the language. --frame (align.py song, transcribe and check, for a
+file with a picture): where its first displayed frame falls on the file's timeline, in seconds. The
+decode is then the sound where a player plays it, from that frame: silence before a sound that starts
+later, a gap in the sound track kept as silence, what plays before the frame left out. Without it
+(sound alone), the decode starts at the sound's first sample, as before. Its files are named for the
+clock they're on, so a decode on another clock is never reused.
 Models download once into --cache (torch/, hf/, whisper/). Progress goes to stderr; the last
 line on stdout is a JSON result for align.py.
 
   uv run align_models.py --audio song.mp3 --work <cache>/work/<sha12> --cache <cache> --acoustic lv60k
-  uv run align_models.py --audio talk.mp4 --work <cache>/work/<sha12> --cache <cache> --transcribe --lang auto
+  uv run align_models.py --audio talk.mp4 --work <cache>/work/<sha12> --cache <cache> --transcribe --lang auto \
+      --frame 0.000000
 
 Exit codes: 0 ok, 1 error, 2 bad usage.
 """
@@ -152,43 +156,53 @@ def describe(path: str) -> tuple[str, str | None]:
     return Path(p).name, None
 
 
-def ffmpeg_decode(path: Path, sr: int, channels: int, offset: float = 0.0):
-    """ffmpeg's gapless decode of the first audio track. Its samples start at the track's first one whatever its
-    presentation time: `offset` (s, from the first frame to that sample) puts them on the first frame's clock."""
+# The filter that puts a decode on the file's timeline, as shorts.ts does for the sound it delivers: the samples where
+# their timestamps put them, a jump of over 20 ms in them filled with silence (or overlapping samples dropped), and
+# silence from the timeline's 0 to a sound that starts later. (ffmpeg's timeline: the file's start time is its 0.)
+TIMELINE = "aresample={sr}:async=1:min_hard_comp=0.02:first_pts=0"
+
+
+def ffmpeg_decode(path: Path, sr: int, channels: int, frame: float | None = None):
+    """ffmpeg's decode of the first audio track. Sound alone (`frame` None): the gapless decode, its samples from the
+    track's first one, back to back. A file with a picture: the sound on the file's timeline (TIMELINE), from its first
+    displayed frame, `frame` s into that timeline (what plays before the frame is left out)."""
     import numpy as np
     exe = shutil.which("ffmpeg")
     if not exe:
         raise SystemExit("ffmpeg not found: install it (winget install Gyan.FFmpeg), then reopen the terminal")
+    rate = ["-ar", str(sr)] if frame is None else ["-af", TIMELINE.format(sr=sr)]
     r = subprocess.run([exe, "-v", "error", "-nostdin", "-i", str(path), "-map", "0:a:0", "-vn", "-ac", str(channels),
-                        "-ar", str(sr), "-f", "f32le", "-c:a", "pcm_f32le", "-"], capture_output=True)
+                        *rate, "-f", "f32le", "-c:a", "pcm_f32le", "-"], capture_output=True)
     if r.returncode != 0:
         raise SystemExit(f"ffmpeg could not decode {path.name}: {r.stderr.decode(errors='replace')[:300]}")
-    y = on_frame_clock(np.frombuffer(r.stdout, np.float32).reshape(-1, channels), offset, sr)
+    y = np.frombuffer(r.stdout, np.float32).reshape(-1, channels)
+    if frame is not None:
+        y = from_frame(y, frame, sr)
     return y.T.copy() if channels > 1 else y[:, 0].copy()
 
 
-def on_frame_clock(y, offset: float, sr: int):
-    """Samples (frames x channels) moved to the first frame's clock: `offset` seconds of silence before them when the
-    sound starts after the first frame, its first -offset seconds left out when it starts before (they play before
-    the picture does)."""
+def from_frame(y, frame: float, sr: int):
+    """Samples on the file's timeline (frames x channels) from `frame` s on: what plays before it left out (silence
+    before it, should the frame come before the timeline's 0)."""
     import numpy as np
-    n = int(round(abs(offset) * sr))
-    if offset > 0:
+    n = int(round(abs(frame) * sr))
+    if frame < 0:
         return np.concatenate([np.zeros((n, y.shape[1]), y.dtype), y])
     return y[n:] if n else y
 
 
-def offset_tag(offset: float) -> str:
-    """The decode's file-name part for an offset: none at 0 (the files earlier runs made), so a decode on another
-    clock is never read as this one."""
-    return f"-frame{offset:+.6f}" if offset else ""
+def frame_tag(frame: float | None) -> str:
+    """The decode's file-name part for its clock: none for sound alone (the files earlier runs made, on the same
+    clock), "-pts" and the frame's time for a file with a picture, so a decode on another clock (an earlier run's,
+    gapless from the sound's first sample) is never read as this one. (align.py's frame_tag is the same.)"""
+    return "" if frame is None else f"-pts{frame:+.6f}"
 
 
 def stage_audio(args, work: Path, times: dict) -> tuple[Path, str]:
     import numpy as np
-    offset = getattr(args, "offset", 0.0) or 0.0
+    frame = getattr(args, "frame", None)
     if args.separate:
-        out = work / f"vocals-htdemucs-16k{offset_tag(offset)}.f32"
+        out = work / f"vocals-htdemucs-16k{frame_tag(frame)}.f32"
         if out.is_file():
             return out, "vocals"
         import soxr
@@ -198,7 +212,7 @@ def stage_audio(args, work: Path, times: dict) -> tuple[Path, str]:
         log("vocals: Demucs htdemucs on CPU (first use downloads 84 MB) ...")
         t0 = time.time()
         model = get_model("htdemucs").eval()
-        x = torch.from_numpy(ffmpeg_decode(Path(args.audio), model.samplerate, 2, offset))
+        x = torch.from_numpy(ffmpeg_decode(Path(args.audio), model.samplerate, 2, frame))
         ref = x.mean(0)
         mean, std = ref.mean(), ref.std().clamp_min(1e-8)
         with torch.inference_mode():
@@ -209,9 +223,9 @@ def stage_audio(args, work: Path, times: dict) -> tuple[Path, str]:
         y.tofile(out)
         times["vocals"] = round(time.time() - t0, 1)
         return out, "vocals"
-    out = work / f"mix-16k{offset_tag(offset)}.f32"
+    out = work / f"mix-16k{frame_tag(frame)}.f32"
     if not out.is_file():
-        ffmpeg_decode(Path(args.audio), SR, 1, offset).astype(np.float32).tofile(out)
+        ffmpeg_decode(Path(args.audio), SR, 1, frame).astype(np.float32).tofile(out)
     return out, "mix"
 
 
@@ -309,7 +323,8 @@ def load_acoustic(acoustic: str, cache: Path):
 def stage_emissions(args, y, work: Path, source: str, times: dict, cache: Path) -> tuple[Path, str | None]:
     import numpy as np
     slug = re.sub(r"[^A-Za-z0-9.-]+", "-", args.acoustic)
-    out = work / f"ctc{EMISSIONS}-{slug}-{source}.npy"
+    # (emissions of a decode on another clock are another file)
+    out = work / f"ctc{EMISSIONS}-{slug}-{source}{frame_tag(getattr(args, 'frame', None))}.npy"
     meta = out.with_suffix(".json")
     if out.is_file() and meta.is_file():
         return out, json.loads(meta.read_text(encoding="utf-8")).get("license")
@@ -346,7 +361,7 @@ def stage_whisper(args, y, work: Path, source: str, times: dict, cache: Path) ->
     if args.whisper == "none":
         return None
     tag = hashlib.sha256(args.prompt.encode("utf-8")).hexdigest()[:8]
-    clock = offset_tag(getattr(args, "offset", 0.0) or 0.0)  # (words on another clock are another file)
+    clock = frame_tag(getattr(args, "frame", None))  # (words on another clock are another file)
     out = work / f"whisper-{args.whisper}-{source}{clock}-{args.lang}-{tag}.json"
     if out.is_file():
         return out
@@ -388,9 +403,9 @@ def main() -> int:
     p.add_argument("--prompt", default="", help="Whisper initial prompt (rare words of the lyrics)")
     p.add_argument("--transcribe", action="store_true", help="the decode and Whisper alone (align.py transcribe): "
                                                              "no separation, no CTC emissions")
-    p.add_argument("--offset", type=float, default=0.0,
-                   help="(align.py transcribe) seconds from the first frame to the sound's first sample: the decode "
-                        "is put on the frame's clock")
+    p.add_argument("--frame", type=float, default=None,
+                   help="(a file with a picture) where its first displayed frame falls on the file's timeline, in "
+                        "seconds: the decode is the sound where a player plays it, from that frame")
     p.add_argument("--threads", type=int, default=os.cpu_count() or 4)
     try:
         args = p.parse_args()

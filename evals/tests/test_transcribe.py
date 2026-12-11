@@ -17,10 +17,14 @@ it tell), the license and a song command that song itself accepts and that reads
 transcript.txt or words.json changed since, or another tool's
 words.json, is never replaced (and Whisper doesn't run); the model stage gets --transcribe and --lang auto, and with
 auto passes language None and looks at four windows, writes the detected language and its probability, and computes
-no CTC emissions. A video whose sound starts 0.8 s after its first frame: the offset is measured (0 for sound alone
-or a sound that starts with the picture), the model stage gets --offset and decodes on the frame's clock (the tone
-0.8 s in, its decode and Whisper's words in files of their own), and words.json says so. align.py song's model
-command and check on a voice-like signal are checked to be as they were. Needs ffmpeg and uv. Under a minute."""
+no CTC emissions. A video whose sound starts 0.8 s after its first frame, and one whose sound track has a gap in its
+timestamps: the first frame's place on the file's timeline is measured (none for sound alone), the model stage gets
+--frame and decodes the sound where a player plays it (the tone 0.8 s in; after the gap, 2 s in and 3 s long, not
+1 s in), its decode and Whisper's words in files of their own (an earlier run's, on the old clock, never read), and
+words.json says so; the song command transcribe prints times the same text on the same clock (the word where
+transcribe heard it, with stand-ins for Whisper and the CTC model that hear the tone), and check measures it there.
+align.py song's model command and check on a voice-like signal are checked to be as they were. Needs ffmpeg and uv.
+Under a minute."""
 import contextlib
 import hashlib
 import importlib.util
@@ -97,9 +101,91 @@ def late_clip(path: Path) -> Path:
     return path
 
 
+def gapped_clip(path: Path) -> Path:
+    """A 3 s picture whose sound track stops and starts again (AAC): a second of silence, a jump in its timestamps from
+    1 s to 2 s (a gap in the audio packets, as a recording that dropped some leaves it), then a 330 Hz tone. Both
+    tracks start at 0. A player, and shorts.ts audio, play the tone from 2.02 s (2 s, then the 21 ms of encoder
+    priming the second piece starts with); a decode of the samples back to back puts it at 1.05 s."""
+    if not path.is_file():
+        d = path.parent
+        ffmpeg("-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", "-t", "1", "-c:a", "aac", str(d / "gap-a.m4a"))
+        ffmpeg("-f", "lavfi", "-i", "sine=frequency=330:sample_rate=48000:duration=1", "-c:a", "aac",
+               str(d / "gap-b.m4a"))
+        (d / "gap.txt").write_text("file 'gap-a.m4a'\nduration 2\nfile 'gap-b.m4a'\n", encoding="utf-8")
+        ffmpeg("-f", "lavfi", "-i", "color=c=black:s=64x64:d=3:r=25", "-f", "concat", "-safe", "0", "-i",
+               str(d / "gap.txt"), "-map", "0:v", "-map", "1:a", "-c:v", "mpeg4", "-c:a", "copy", str(path))
+    return path
+
+
+GAP_TONE = 2.0 + 1024 / 48000  # where a player plays the gapped clip's tone
+
+
 def onset(y: np.ndarray, sr: int = 16000) -> float:
     """Where a decode's sound starts (s): its first sample over 0.05 (lavfi's sine peaks at 0.125)."""
     return float(np.argmax(np.abs(y) > 0.05)) / sr
+
+
+def in_process(cmd: list[str], uv: str) -> dict:
+    """align.run_worker's stand-in: align_models.py's main in this process, on the command line align.py built."""
+    out, err = io.StringIO(), io.StringIO()
+    saved = sys.argv
+    sys.argv = ["align_models.py", *cmd[4:]]  # (after: uv run --script <worker>)
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = models.main()
+    finally:
+        sys.argv = saved
+    if code != 0:
+        raise AssertionError(f"align_models.py exited {code}: {err.getvalue()}")
+    return json.loads(out.getvalue().strip().splitlines()[-1])
+
+
+class OnsetWhisper:
+    """faster-whisper's stand-in: one word, "tone.", where the audio it is given starts to sound."""
+
+    def __init__(self, name, **kw):
+        pass
+
+    def transcribe(self, y, **kw):
+        t = onset(y)
+        w = types.SimpleNamespace(word=" tone.", start=t, end=t + 0.5, probability=0.9)
+        return [types.SimpleNamespace(words=[w])], types.SimpleNamespace(language="en", language_probability=1.0)
+
+
+def onset_acoustic(acoustic, cache):
+    """load_acoustic's stand-in: a CTC model that hears letters (every letter alike, so the path takes the lyrics')
+    wherever the audio sounds, and blank elsewhere."""
+    labels = list(models.ALPHA) + ["|"]
+
+    def fwd(x):
+        n = len(x) // models.HOP
+        voiced = (x[:n * models.HOP].reshape(n, models.HOP) ** 2).mean(axis=1) > 1e-3
+        lp = np.full((n, len(labels)), np.log(1e-4))
+        lp[~voiced, 0] = 0.0
+        lp[voiced, 0] = np.log(0.01)
+        lp[voiced, 1:len(models.ALPHA)] = np.log(0.03)
+        return lp
+    return fwd, labels, [0], [len(labels) - 1], "MIT"
+
+
+@contextlib.contextmanager
+def model_stand_ins():
+    """align_models.py run in this process for transcribe and song, with OnsetWhisper and onset_acoustic for its
+    models (and no torch: the stand-in needs none)."""
+    saved = {k: sys.modules.get(k) for k in ("faster_whisper", "torch")}
+    real = (align.run_worker, models.load_acoustic)
+    sys.modules["faster_whisper"] = types.SimpleNamespace(WhisperModel=OnsetWhisper)
+    sys.modules["torch"] = types.SimpleNamespace(set_num_threads=lambda n: None)
+    align.run_worker, models.load_acoustic = in_process, onset_acoustic
+    try:
+        yield
+    finally:
+        align.run_worker, models.load_acoustic = real
+        for k, v in saved.items():
+            if v is None:
+                sys.modules.pop(k, None)
+            else:
+                sys.modules[k] = v
 
 
 def voice(path: Path, spans, dur: float = 4.0, sr: int = 16000) -> None:
@@ -124,11 +210,11 @@ class Stage:
     def __init__(self, words, language="en", prob=0.97, duration=4.0, decode=False):
         self.words, self.language, self.prob, self.duration, self.decode = words, language, prob, duration, decode
         self.calls: list[tuple] = []
-        self.offsets: list[float] = []
+        self.frames: list[float | None] = []
 
-    def __call__(self, media, work, cache, model, lang, offset=0.0):
+    def __call__(self, media, work, cache, model, lang, frame=None):
         self.calls.append((media, work, cache, model, lang))
-        self.offsets.append(offset)
+        self.frames.append(frame)
         if self.decode:
             ffmpeg("-i", str(media), "-map", "0:a:0", "-ac", "1", "-ar", "16000", "-f", "f32le", "-c:a", "pcm_f32le",
                    str(Path(work) / "mix-16k.f32"))
@@ -295,9 +381,9 @@ class WriteTest(Base):
         class Stop(BaseException):  # (main reports an Exception as a bug and returns; this one comes through)
             pass
 
-        def models_stub(args, audio, work, cache, acoustic, prompt, lang):
+        def models_stub(args, audio, work, cache, acoustic, prompt, lang, frame=None):
             seen.update(audio=audio, lyrics=align.read_lyrics(Path(args.lyrics)), out=args.out, lang=lang,
-                        acoustic=acoustic, separate=not args.no_separate, whisper=args.whisper)
+                        acoustic=acoustic, separate=not args.no_separate, whisper=args.whisper, frame=frame)
             raise Stop
 
         real = align.run_models
@@ -309,7 +395,7 @@ class WriteTest(Base):
         finally:
             align.run_models = real
         self.assertEqual(seen, {"audio": media.resolve(), "lyrics": texts, "out": "talk-delivery", "lang": "en",
-                                "acoustic": "lv60k", "separate": False, "whisper": "none"})
+                                "acoustic": "lv60k", "separate": False, "whisper": "none", "frame": None})
         # --json: one object
         code, out, err = run(["transcribe", "talk.wav", "--json"])
         self.assertEqual(code, 0, err)
@@ -450,6 +536,10 @@ class PictureClockTest(Base):
         self.assertAlmostEqual(off, 0.8 - 1024 / 48000, delta=0.002)  # (the tone at 0.8 s, after AAC's priming)
         self.assertAlmostEqual(align.picture_offset(self.media / "talk.mp4"), 0.0, delta=0.001)
         self.assertIsNone(align.picture_offset(self.media / "talk.wav"))  # (sound alone: its own first sample)
+        # where the first frame falls on the file's timeline (the decode's `frame`): 0 here, the picture first
+        self.assertEqual(align.picture_clock(late), (0.0, off))
+        self.assertEqual(align.picture_start(gapped_clip(self.tmp / "gapped.mp4")), 0.0)
+        self.assertIsNone(align.picture_start(self.media / "talk.wav"))
 
     def test_transcribe_on_the_frame_clock(self):
         late = late_clip(self.tmp / "late.mp4")
@@ -457,26 +547,85 @@ class PictureClockTest(Base):
         st = self.stage([{"w": "Hello.", "start": 0.8, "end": 1.6, "p": 0.9}], duration=2.8)
         code, out, err = run(["transcribe", "late.mp4", "--lang", "en"])
         self.assertEqual(code, 0, err)
-        self.assertAlmostEqual(st.offsets[0], 0.778667, delta=0.002)  # (the model stage decodes on the frame's clock)
+        self.assertEqual(st.frames, [0.0])  # (the model stage decodes on the frame's clock: the frame at 0)
         doc = json.loads((self.case / "late-delivery" / "data" / "words.json").read_text(encoding="utf-8"))
-        self.assertEqual((doc["source"]["origin"], doc["source"]["sound_starts"]), ("first frame", st.offsets[0]))
+        self.assertEqual(doc["source"]["origin"], "first frame")
+        self.assertAlmostEqual(doc["source"]["sound_starts"], 0.778667, delta=0.002)
         self.assertIn("t = 0 is the first frame of late.mp4", doc["notes"])
         self.assertIn("its sound starts 0.779 s after it", doc["notes"])
-        self.assertIn("align.py song counts from the sound's first sample", out)
-        # sound alone, or a picture whose sound starts with it: the first sample, as before, and no --offset
+        # song times it on the same clock now: no word to add 0.779 s to its times (a review found the two apart)
+        self.assertNotIn("align.py song counts from the sound's first sample", out)
+        # sound alone: the first sample, as before, and no --frame
         self.stage(ENGLISH)
         self.copy("talk.wav")
         self.assertEqual(run(["transcribe", "talk.wav"])[0], 0)
         doc = json.loads((self.case / "talk-delivery" / "data" / "words.json").read_text(encoding="utf-8"))
         self.assertEqual(doc["source"]["origin"], "first sample")
         self.assertNotIn("sound_starts", doc["source"])
+        # a picture whose sound starts with it: the frame's clock all the same (a gap in its sound would move words)
         st = self.stage(ENGLISH)
         self.copy("talk.mp4")
         self.assertEqual(run(["transcribe", "talk.mp4"])[0], 0)
-        self.assertEqual(st.offsets, [0.0])
+        self.assertEqual(st.frames, [0.0])
         doc = json.loads((self.case / "talk-delivery" / "data" / "words.json").read_text(encoding="utf-8"))
         self.assertEqual((doc["source"]["origin"], doc["source"]["sound_starts"]), ("first frame", 0.0))
-        self.assertRegex(doc["notes"], r"^Time: t = 0 is the first sample of [^.]*talk\.mp4")
+        self.assertRegex(doc["notes"], r"^Time: t = 0 is the first frame of talk\.mp4[^.]*its sound starts with it")
+
+    def test_gap_in_the_sound(self):
+        """A sound track with a gap in its timestamps (both tracks starting at 0, so no first-frame offset to see):
+        transcribe hears the tone where a player plays it, 2 s in, not 1 s in as the samples back to back have it
+        (a review found it 1 s early and 1 s short), and an earlier run's decode, on that clock, isn't reused."""
+        gapped = gapped_clip(self.tmp / "gapped.mp4")
+        shutil.copyfile(gapped, self.case / "gapped.mp4")
+        # what an earlier run left in the cache: the decode with the samples back to back, under its old name
+        work = Path(os.environ["AUDARA_CACHE"]) / "work" / sha(gapped)[:12]
+        work.mkdir(parents=True, exist_ok=True)
+        ffmpeg("-i", str(gapped), "-map", "0:a:0", "-ac", "1", "-ar", "16000", "-f", "f32le", "-c:a", "pcm_f32le",
+               str(work / "mix-16k.f32"))
+        with model_stand_ins():
+            code, out, err = run(["transcribe", "gapped.mp4", "--lang", "en", "--json"])
+        self.assertEqual(code, 0, err)
+        r = json.loads(out)
+        self.assertAlmostEqual(r["media"]["duration"], 3.02, delta=0.05)
+        doc = json.loads((self.case / "gapped-delivery" / "data" / "words.json").read_text(encoding="utf-8"))
+        self.assertAlmostEqual(doc["lines"][0]["words"][0]["start"], GAP_TONE, delta=0.01)
+
+    def test_song_where_transcribe_put_it(self):
+        """transcribe, then the song command it prints on its corrected text (here unchanged): the word stays where
+        transcribe heard it, on the first frame's clock, for a sound that starts 0.8 s after the picture and for one
+        with a gap in it (a review found song counting from the sound's first sample, 0.78 s early)."""
+        for name, clip, at in (("late.mp4", late_clip, 0.8), ("gapped.mp4", gapped_clip, GAP_TONE)):
+            with self.subTest(name):
+                media = clip(self.tmp / name)
+                shutil.copyfile(media, self.case / name)
+                work = Path(os.environ["AUDARA_CACHE"]) / "work" / sha(media)[:12]
+                work.mkdir(parents=True, exist_ok=True)
+                # an earlier song run's emissions, on the old clock (the word at the start): not to be reused
+                stale = np.full((150, len(models.ALPHA) + 1), np.log(1e-4), np.float32)
+                stale[:, 0] = 0.0
+                stale[:20, 1:len(models.ALPHA)] = 0.0
+                np.save(work / f"ctc{models.EMISSIONS}-lv60k-mix.npy", stale)
+                (work / f"ctc{models.EMISSIONS}-lv60k-mix.json").write_text('{"license": "MIT"}', encoding="utf-8")
+                with model_stand_ins():
+                    code, out, err = run(["transcribe", name, "--lang", "en", "--json"])
+                    self.assertEqual(code, 0, err)
+                    r = json.loads(out)
+                    words = Path(r["words_json"])
+                    heard = json.loads(words.read_text(encoding="utf-8"))["lines"][0]["words"][0]["start"]
+                    self.assertAlmostEqual(heard, at, delta=0.01)
+                    cmd = shlex.split(r["song_command"])
+                    code, out, err = run(cmd[3:] + ["--no-sheet"])
+                self.assertEqual(code, 0, err)
+                doc = json.loads(words.read_text(encoding="utf-8"))
+                self.assertEqual(doc["provenance"]["tool"], "align.py song")
+                timed = doc["lines"][0]["words"][0]
+                self.assertEqual(timed["w"], "tone.")
+                self.assertAlmostEqual(timed["start"], heard, delta=0.03)
+                self.assertEqual(doc["provenance"]["origin"], "first frame")
+                self.assertIn(f"t = 0 is the first frame of {name}", doc["notes"])
+                # check measures the same words on the same clock: the phrase start where the sound starts
+                code, out, err = run(["check", name, "--words", str(words), "--no-sheet", "--json"])
+                self.assertAlmostEqual(abs(json.loads(out)["starts"]["worst_ms"]), 0, delta=30, msg=out)
 
 
 class ModelStageTest(unittest.TestCase):
@@ -568,34 +717,61 @@ class ModelStageTest(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("--lang") + 1], "auto")
         self.assertEqual(cmd[cmd.index("--whisper") + 1], "large-v3-turbo")
         self.assertNotIn("--acoustic", cmd)
-        self.assertNotIn("--offset", cmd)  # (the sound starts with the picture, or there is none: as before)
+        self.assertNotIn("--frame", cmd)  # (sound alone: its own first sample, as before)
         cmd = align.transcribe_command("uv", SK / "align_models.py", Path("late.mp4"), Path("w"), Path("c"),
-                                       "large-v3-turbo", "auto", 0.778667)
-        self.assertEqual(cmd[cmd.index("--offset") + 1], "0.778667")
+                                       "large-v3-turbo", "auto", 0.0)
+        self.assertEqual(cmd[cmd.index("--frame") + 1], "0.000000")  # (a picture: its clock, even at 0)
+        # song's model command the same way
+        got = {}
+        real = align.run_worker
+        align.run_worker = lambda cmd, uv: got.setdefault("cmd", cmd)
+        try:
+            a = types.SimpleNamespace(whisper="none", no_separate=True)
+            with contextlib.redirect_stderr(io.StringIO()):
+                align.run_models(a, Path("late.mp4"), Path("w"), Path("c"), "lv60k", "", "en", frame=0.5)
+        finally:
+            align.run_worker = real
+        self.assertEqual(got["cmd"][got["cmd"].index("--frame") + 1], "0.500000")
 
     def test_decode_on_the_frame_clock(self):
-        """The decode with --offset: the tone 0.8 s after the first frame is 0.8 s into it (without, 0.02 s)."""
+        """The decode with --frame: the tone 0.8 s after the first frame is 0.8 s into it (without, 0.02 s)."""
         late = late_clip(self.tmp / "late.mp4")
-        off = align.picture_offset(late)
+        frame, off = align.picture_clock(late)
         self.assertAlmostEqual(onset(models.ffmpeg_decode(late, 16000, 1)), 0.8 - off, delta=0.005)
-        y = models.ffmpeg_decode(late, 16000, 1, off)
+        y = models.ffmpeg_decode(late, 16000, 1, frame)
         self.assertAlmostEqual(onset(y), 0.8, delta=0.005)
         self.assertAlmostEqual(len(y) / 16000, off + 2.0, delta=0.05)
-        st = models.ffmpeg_decode(late, 44100, 2, off)  # (Demucs' stereo decode, the same way)
+        st = models.ffmpeg_decode(late, 44100, 2, frame)  # (Demucs' stereo decode, the same way)
         self.assertEqual(st.shape[0], 2)
         self.assertAlmostEqual(onset(st[0], 44100), 0.8, delta=0.005)
-        # the sound starting before the first frame: what plays before it is left out
+        y, sr = align.decode_mono(late, frame=frame)  # (align.py's own decode, for check and song's snapping)
+        self.assertAlmostEqual(onset(y, sr), 0.8, delta=0.005)
+        # a frame after the timeline's start: what plays before it is left out
         ones = np.ones((1000, 1), np.float32)
-        self.assertEqual(len(models.on_frame_clock(ones, -0.01, 16000)), 1000 - 160)
-        self.assertEqual(len(models.on_frame_clock(ones, 0.01, 16000)), 1000 + 160)
-        self.assertEqual(models.offset_tag(0.0), "")
+        self.assertEqual(len(models.from_frame(ones, 0.01, 16000)), 1000 - 160)
+        self.assertEqual(len(models.from_frame(ones, -0.01, 16000)), 1000 + 160)
+        self.assertEqual((models.frame_tag(None), models.frame_tag(0.0)), ("", "-pts+0.000000"))
+        self.assertEqual(align.frame_tag(0.25), models.frame_tag(0.25))
+
+    def test_decode_a_gap(self):
+        """A sound track with a gap in its timestamps: the decode keeps the gap as silence, so the tone after it is
+        2 s in and the decode lasts 3 s, as a player and shorts.ts audio have them (a review found it at 1 s, and
+        1.997 s long); the samples back to back, sound alone's decode, are unchanged."""
+        gapped = gapped_clip(self.tmp / "gapped.mp4")
+        frame = align.picture_start(gapped)
+        y = models.ffmpeg_decode(gapped, 16000, 1, frame)
+        self.assertAlmostEqual(onset(y), GAP_TONE, delta=0.005)
+        self.assertAlmostEqual(len(y) / 16000, 3.02, delta=0.03)
+        y, sr = align.decode_mono(gapped, 16000, frame)
+        self.assertAlmostEqual(onset(y, sr), GAP_TONE, delta=0.005)
+        self.assertAlmostEqual(onset(models.ffmpeg_decode(gapped, 16000, 1)), 1.05, delta=0.03)
 
     def test_main_transcribe_on_the_frame_clock(self):
-        """align_models.py --transcribe --offset: Whisper (a stand-in that puts its one word where the sound starts)
+        """align_models.py --transcribe --frame: Whisper (a stand-in that puts its one word where the sound starts)
         hears the tone 0.8 s in, and the decode and its words are files of their own (never an earlier run's, made
         on the sound's own clock)."""
         late = late_clip(self.tmp / "late.mp4")
-        off = align.picture_offset(late)
+        frame, off = align.picture_clock(late)
 
         class Model:
             def __init__(self, name, **kw):
@@ -614,7 +790,7 @@ class ModelStageTest(unittest.TestCase):
         results = []
         saved = sys.argv
         try:
-            for extra in ([], ["--offset", f"{off:.6f}"]):
+            for extra in ([], ["--frame", f"{frame:.6f}"]):
                 sys.argv = base + extra
                 out, err = io.StringIO(), io.StringIO()
                 with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -629,7 +805,7 @@ class ModelStageTest(unittest.TestCase):
         self.assertAlmostEqual(frame["duration"], off + 2.0, delta=0.05)
         self.assertNotEqual(sound["audio16k"], frame["audio16k"])
         self.assertNotEqual(sound["whisper"], frame["whisper"])
-        self.assertIn("-frame+0.778667", Path(frame["audio16k"]).name)
+        self.assertIn("-pts+0.000000", Path(frame["audio16k"]).name)
 
 
 class SongAndCheckTest(Base):

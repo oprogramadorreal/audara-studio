@@ -284,6 +284,23 @@ test('a video\'s languages/ and dub/ stay inputs (a scene can import a dub\'s pl
   write('videos/one/dub/fr/data/words-placed.json', '{}');
   check(fingerprint() !== before, 'a new dub placement was excluded');
 });
+test('a delivery folder a source names (a scene importing a short\'s record) is an input again, in every video', () => {
+  const scene = 'videos/one/scenes/badge.ts';
+  write(scene, "import short from '../shorts/teaser/short.json';\nexport default short;\n");
+  const before = fingerprint();
+  edit('videos/one/shorts/teaser/short.json');
+  check(fingerprint() !== before, 'a short.json a scene imports was excluded');
+  const mid = fingerprint();
+  write('videos/two/shorts/other/short.json', '{}');
+  check(fingerprint() !== mid, 'another video\'s shorts/ was excluded while a source names shorts/');
+  const posts = fingerprint();
+  edit('videos/one/posts/linkedin/en/text.txt');
+  check(fingerprint() === posts, 'posts/, which no source names, invalidated resume');
+  rmSync(path.join(scratch, scene));
+  const gone = fingerprint();
+  edit('videos/one/shorts/teaser/short.json');
+  check(fingerprint() === gone, 'shorts/ stayed an input once no source named it');
+});
 test('a folder named like a delivery folder deeper in, or a video of that name, remains an input, as do the video\'s data and soundtrack', () => {
   for (const name of ['videos/one/assets/posts/a.png', 'videos/one/assets/shorts/b.png', 'videos/one/scenes/languages/es.ts', 'videos/one/data/dub/es.json',
     'src/scenes/shorts/x.ts', 'src/posts/card.ts', 'public/languages/es.png', 'footage/shorts/full/000001.jpg', 'videos/shorts/scenes/a.ts', 'videos/posts/video.json',

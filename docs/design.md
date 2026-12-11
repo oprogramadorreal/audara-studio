@@ -486,26 +486,51 @@ sources), shaped the split:
   ("Another format"), so its type and framing are made for that screen; a scene that needs a layout fix for
   portrait proves its landscape frames unchanged. A plain MP4 is reframed shot by shot from a contact sheet,
   with the crop plan saved, and the hand-off says what each shot lost.
+- **A passage, not a formula.** It opens on its promise (code-video's treatment rule for a video a feed plays),
+  carries one idea to its payoff, and lasts what that idea takes; its length is held only by the limits of the
+  places it goes (a Short with claimable music at 1:00 or under). A two-second hook and a 20-to-60-second
+  default were turned down: they direct pacing, which takes the taste gate, and no source tied them to a
+  place.
 - **Where the words sit.** Inside x 120 to 780 and above y 1248 on 1080x1920, the box the four apps' buttons
   and captions leave clear (TikTok's buttons start at x 780 below y 840); lines of 18 characters, 10 in
-  Japanese, Chinese and Korean, two at most.
+  Japanese, Chinese and Korean, two at most. White words with a dark outline, or a dark box where the picture
+  is busy: what the subtitle guides set for legibility (Netflix's white, Ofcom's dark background), at the size
+  the box holds; a channel's or house style's typeface wins.
 - **The sound of the passage.** The original voice is the render's own audio on that range, and a dub's is its
-  language's track cut on the same range, taken only once `dub.py` finds it current, so the picture, the voice
-  and the words keep one clock: the first displayed frame's, which a sound that starts late keeps (moving it
-  to zero once put a delayed tone 0.8 s early). The loudness goes toward -14 LUFS with its true peak held at
-  -1.5 dBTP before the encode, so the delivered AAC stays at or under -1 dBTP, which `check` measures.
+  language's track cut on the same range, taken only when `dub.py` finds it current (a track whose freshness
+  can't be told is refused too; one the director approved as it is is cut by naming it), so the picture, the
+  voice and the words keep one clock: the first displayed frame's, which a sound that starts late keeps
+  (moving it to zero once put a delayed tone 0.8 s early). A frame rate counts as constant only when every
+  frame's timestamp sits on its grid (a steady recording with two frames dropped passed a 1% test on the
+  average rate). The loudness goes toward -14 LUFS with its true peak held at -1.5 dBTP before the encode;
+  the AAC encode can still raise it (to +0.1 dBTP on speech over music), so `burn` measures the encoded file
+  and encodes the sound again, quieter, until it is at or under -1 dBTP. Turned down: 256 kb/s audio (it held
+  the peak there, but Instagram's posting API lists 128 kb/s) and a limiter (the mix keeps its dynamics).
 - **One file fits all, with one exception.** H.264, 4:2:0, AAC, the index at the front, 30 or 60 fps, at
-  1080x1920, plays everywhere; X's web upload refuses more than 1920x1200 or 1200x1900, 40 fps, or a shape past
-  2.39:1, so X gets a 720x1280 30 fps copy beside the approved file, named as its encode, never in its place.
-  `social.ts check` fails a file only on what that place documents (a codec outside its own list, its sizes,
-  its length); what merely suits every place is a note.
+  1080x1920, plays everywhere; X's web upload refuses more than 1920x1200 or 1200x1900, 40 fps, 25 Mbps of
+  video, or a shape past 2.39:1, so X gets a 720x1280 30 fps copy of the approved language version beside it,
+  named as its encode, never in its place. `social.ts check` fails a file only on what that place documents (a
+  codec or container outside its own list, its sizes, its length); a still picture or a file with no length
+  fails everywhere; a shape is judged as it displays (non-square pixels), sizes by stored pixels; what merely
+  suits every place is a note. X counts every bare domain as a 23-character link, as twitter-text v3 does
+  (`audara.io`, `README.md`); the link notes elsewhere skip a bare country-code name (`main.py`).
 - **Speech without a script.** A talk filmed elsewhere has no timed words; `align.py transcribe` makes them
-  on the machine (faster-whisper, free), on the first frame's clock, and they are read before captions are
-  drawn from them.
+  on the machine (faster-whisper, free), and they are read before captions are drawn from them. Transcribe,
+  `song` (the corrected transcript aligned) and `check` all decode the file where a player plays it: from its
+  first displayed frame, a late start and any gap inside the track kept as silence, so song's words land
+  where transcribe put them. Turned down: printing an offset to add (wrong after a gap inside the track).
 - **A language resolved once.** A translation's folder is `languages/<code>/`, or an older project's
   `youtube/<code>/` that holds its narration.txt; every script reads that one folder, so an older copy is
   named and never satisfies a check, and a language made for one place isn't demanded by another's (YouTube's
-  check asks only for the languages its own package has).
+  check asks only for the languages its own package has; a package staged in another folder holds its own
+  SRT). Older notes are read only for the same translation. `youtube.ts srt` keeps the video's own subtitles
+  where an older project's upload reads them, even after a run with nothing heard removed them.
+- **Nothing written over what is read.** Every script refuses an output that is one of its inputs, by path
+  or by file identity (a hard link), the inputs it finds for itself included (a dub's track, the words); a
+  stretch never writes a whole video's subtitles, nor a voice the language's file doesn't follow. `data/
+  words.json` is read in video time, as the scenes read it, with a note where video.json plays its file from
+  another point; mapping the words through video.json's segments was turned down, since the captions would
+  then leave the scenes' timing.
 
 Considered and left out: a skill for languages (its description would compete with soundtrack's and with every
 delivery skill's, and its work is soundtrack's: timed words, voices, mixes); a skill per platform (eight

@@ -197,8 +197,14 @@ const useRe: Record<string, RegExp | undefined> = {
   'video-repo': /video-repo[/\\]+scripts[/\\]+audit\.ts/i,
   'youtube-package': /youtube-package[/\\]+scripts[/\\]+youtube\.ts/i,
 };
+// (a command uses a skill when it runs one of its scripts. The project's render.ts making a short's picture is
+// the shorts skill's documented step, not code-video's use: a passage at another size (--size with --from) or
+// a file written under a shorts/ folder, judged per command in a chain)
+const shortsStep = (part: string) => /render\.ts\b/i.test(part) && (/[/\\]shorts[/\\]/i.test(part) || (/--size\s+\d+x\d+/i.test(part) && /--from\b/i.test(part)));
+const uses = (s: string, cmd: string) => s === 'code-video'
+  ? cmd.split(/&&|\|\||[;|\n]/).some((part) => useRe[s]!.test(part) && !shortsStep(part))
+  : !!useRe[s]?.test(cmd);
 
-// (whether the skill under test has scripts, so that its use can be seen at all)
 const SCRIPTED = !!useRe[SET.skill];
 
 async function runOnce(q: (typeof SET.queries)[number], k: number) {
@@ -236,7 +242,7 @@ async function runOnce(q: (typeof SET.queries)[number], k: number) {
           const blob = JSON.stringify(c.input ?? {});
           for (const s of SKILLS) {
             if ((c.name === 'Skill' && skillRe(s).test(String(c.input?.skill ?? c.input?.command ?? ''))) || (c.name === 'Read' && skillRe(s).test(blob))) seen.add(s);
-            if (c.name === 'Bash' && useRe[s]?.test(blob)) used.add(s);
+            if (c.name === 'Bash' && uses(s, String(c.input?.command ?? blob))) used.add(s);
           }
         }
       } else {
@@ -244,7 +250,7 @@ async function runOnce(q: (typeof SET.queries)[number], k: number) {
         const item = ev?.item;
         if (item?.type === 'command_execution' && ev.type === 'item.started') {
           commands++; tools.push('cmd');
-          for (const s of SKILLS) if (useRe[s]?.test(String(item.command ?? ''))) used.add(s);
+          for (const s of SKILLS) if (uses(s, String(item.command ?? ''))) used.add(s);
         }
         for (const s of SKILLS) if (new RegExp(`${s}[/\\\\]+SKILL\\.md`, 'i').test(line)) seen.add(s);
         if (commands >= CODEX_MAX_COMMANDS) stop = true;

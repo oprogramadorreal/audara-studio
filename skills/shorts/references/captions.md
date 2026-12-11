@@ -7,8 +7,8 @@ Contents: Burned or a file · What they say · The look · Where they sit · Eve
 
 ## Burned or a file
 
-Burned in by default, for every destination. Most feed video plays muted; Instagram, TikTok and Threads take
-no caption file at all; YouTube documents subtitle files for Shorts but not that its swipe player shows them;
+Burned in by default, for every destination. Instagram, TikTok and Threads take no caption file at all, and
+many watch muted (over 30% of the viewers TikTok surveyed); YouTube documents subtitle files for Shorts but not that its swipe player shows them;
 X takes one only in its web composer. Burned captions are accessible captions (WCAG accepts open captions)
 and look the same everywhere.
 
@@ -30,9 +30,11 @@ on screen that matter while nobody speaks get notes (soundtrack's references/lan
 
 ## The look
 
-- **White words, a dark outline** (about 5 px at 1080 wide), bold sans, about 64 px at 1080x1920: legible at
-  phone size over any picture. A dark box behind them only when the picture is busy where they sit (`captions
-  --box`, a box behind each line, about 16 px around it at 1080 wide); `captions` says which look it wrote.
+- **Legible over any picture, at phone size:** white words (Netflix's guides set white) with something dark
+  behind their edges. A dark outline (about 5 px at 1080 wide) keeps the most picture; a dark box behind each
+  line (`captions --box`, about 16 px around it) gives the most contrast (Ofcom: a solid black background
+  gives the best), for a picture that is busy or bright where they sit; `captions` says which it wrote. The
+  size is what the box holds: about 64 px at 1080x1920 puts `--vertical`'s 18 characters in its 660 px.
 - **The channel's typeface** when it covers the script (docs/CHANNEL.md, docs/STYLE.md), else a Noto face of
   the same weight. A house style that sets captions (a Nutlight short) follows that style.
 - **The words of a scene** (a title, a label) and the captions never overlap: one of them moves.
@@ -79,5 +81,6 @@ Read 2026-12-11. YouTube Help: adding subtitle files (support.google.com/youtube
 captions (answer/6373554). Instagram Help: captions on reels. TikTok Help: auto captions. X Help: captions
 in the web composer (help.x.com/en/using-x/upload-caption-srt-file). W3C WCAG technique G93 (open captions).
 Google Ads vertical video safe zone; Meta's Reels safe zone (14/35/6%); TikTok's ad safe-zone templates. BBC
-subtitle guidelines (9:16 line height, number of lines). libass and FFmpeg documentation (ASS styles,
+subtitle guidelines (9:16 line height, number of lines); Netflix Timed Text Style Guide (white, a sans serif, two
+lines); Ofcom's guideline on providing access services (a solid black background gives the best contrast). libass and FFmpeg documentation (ASS styles,
 ScaledBorderAndShadow, fontsdir, Encoding).

@@ -22,30 +22,36 @@ segments that "can be watched independently"), and what holds in practice:
   cuts a sentence moves out to that sentence's start (or end), never to the nearer boundary inside, with a
   little air before the first word and after the last, never into another word, on a frame. It also prints
   the inward choice, for a tighter cut: the first whole sentence's start and the last one's end inside the
-  stretch. Take one, or say why neither. It prints the passage's text: read it as a stranger would.
+  stretch. Take one, or say why neither. It prints the passage's text: read it as a stranger would. It reads
+  `data/words.json` in video time, as the scenes do, and says when video.json plays the words' own file from
+  another point.
 - **Their choice wins.** "The part about X", "from 1:20 to 2:05": take it, snap it, and say what changed at the
   edges. Asked for "a short" with no passage: two or three candidates, each with its first and last line, its
   length and why it works, then go on with the best unless they choose.
 
 ## Its length
 
-At most 60 seconds unless they ask: over 60 s, a YouTube Short with any copyright claim is blocked in every country,
-which matters for licensed or library music; TikTok pays Creator Rewards only for videos over a minute, and
-Instagram shows reels over 3 minutes only to followers. Studies of what performs conflict and change; ask what
-they want (reach, or Creator Rewards on TikTok) before going past a minute, never past 3:00 for Shorts or
-Reels. X's free accounts post up to 2:20.
+As long as its one idea takes; the places it goes set the limits, so say the ones that apply:
+
+- **YouTube Shorts:** up to 3:00, but over 1:00 a Short with a Content ID claim is blocked in every country,
+  so one with licensed or library music that could be claimed stays at 1:00 or under.
+- **TikTok:** Creator Rewards pay only for videos over a minute; ask whether they want them.
+- **Instagram:** reels over 3:00 are shown only to followers.
+- **X:** free accounts post up to 2:20.
+
+Studies of what length performs best conflict and change; none of them is a rule here.
 
 ## An audara video at another size
 
-The engine already recomposes: `bun scripts/render.ts video --size 1080x1920 --from A --to B --out
-out/<video>/shorts/<name>/picture.mp4` renders the passage with its scenes laid out for that frame, its sound
+The engine already recomposes: `bun scripts/render.ts video --video <video> --size 1080x1920 --from A --to B
+--out out/<video>/shorts/<name>/picture.mp4` renders the passage with its scenes laid out for that frame, its sound
 spliced from the video's soundtrack (code-video's engine guide, "Another format"). Before encoding the whole
 passage:
 
-- `render.ts sheet --size 1080x1920 --from A --to B` and look: a title that overflows, a chart squeezed to
+- `render.ts sheet --video <video> --size 1080x1920 --from A --to B` and look: a title that overflows, a chart squeezed to
   nothing, a subject that drifted off frame, words under where the captions go.
 - A scene that needs a layout fix for portrait gets it in the scene, reading W and H, so the landscape picture
-  doesn't move: `render.ts stills --t <a few times>` at the video's own size before and after the change, and
+  doesn't move: `render.ts stills --video <video> --t <a few times>` at the video's own size before and after the change, and
   their files compared byte for byte (`sha256sum` or `certutil -hashfile`). Different bytes mean the fix
   touched the original: undo it and find another.
 - The captions take the bottom third (references/captions.md): a scene's own words sit above it, or the
@@ -69,7 +75,8 @@ Footage, a screen recording, a video made elsewhere. One static window per shot,
    source's width.
 4. `shorts.ts cut <media> --from A --to B --plan <plan> --out picture.mp4`, then `sheet` it and look again.
    It cuts from the frame nearest A up to the one nearest B. A source whose frame rate varies (a phone's
-   recording, a screen capture) comes out at a constant rate, its own, and `cut` says which.
+   recording, a screen capture, a steady one with a dropped frame: judged from every frame's timestamp)
+   comes out at a constant rate, its own, and `cut` says which and where the frames left it.
 
 Say which shots were cropped where and which were fit, and why. No tracking model joins this: the tools that
 track a subject are unmaintained or heavy, and a choice per shot made by looking is what editors do anyway.
@@ -85,8 +92,10 @@ track a subject are unmaintained or heavy, and a choice per shot made by looking
 - **A dub:** `shorts.ts audio --video <video> --lang <code> --from A --to B` cuts the language's full track
   (`languages/<code>/mix.wav`) on the same range, and `burn --audio` puts it in place of the picture's. It
   takes the track only when soundtrack's `dub.py status` (free) finds it made from the dub as it is now; an
-  older one is refused with the free step that makes it again (`dub.py place`, then `mix`), and when dub.py
-  can't be asked the report says what wasn't checked. Every version is cut on one range, the short's:
+  older one is refused with the free step that makes it again (`dub.py place`, then `mix`), and so is one
+  whose freshness can't be told (dub.py can't answer, has no job for the language, or can't read the original
+  because `data/words.json` changed after its mix: `mix.py build` first), saying why. A track the director
+  approved as it is: `audio --media videos/<video>/languages/<code>/mix.wav --from A --to B`. Every version is cut on one range, the short's:
   `snap --video <video> --lang <code> --from A --to B` with that range keeps the edges and reports a dubbed
   sentence either one cuts, since the dub's sentences don't fall where the original's do (it refuses a
   placement older than `languages/<code>/narration.txt`). Where one is cut, widen the short's range for every
@@ -95,9 +104,10 @@ track a subject are unmaintained or heavy, and a choice per shot made by looking
   or last word), `--fade-in 0.1` and `--fade-out 0.3` to `0.5`. None where the passage starts or ends in
   silence.
 - **Loudness:** measured on the cut. A loud stretch of a -14 LUFS mix can measure -11; a static gain toward
-  -14 LUFS, no compression or limiting, no further than a true peak of -1.5 dBTP in `audio`'s WAV: the AAC
-  encode moves peaks a little, and the room keeps the delivered file at or under -1 dBTP (`check` fails one
-  over it). No platform publishes another target, and none raises a quiet one (YouTube only turns audio down).
+  -14 LUFS, no compression or limiting, no further than a true peak of -1.5 dBTP in `audio`'s WAV. The AAC
+  encode can raise a peak (by 1.6 dB on speech over music), so `burn` measures the encoded file and, while it
+  is over -1 dBTP, encodes the sound again quieter by the excess and 0.5 dB (the picture copied, each try
+  reported, up to four; it fails if none gets there); `check` fails a file over it. No platform publishes another target, and none raises a quiet one (YouTube only turns audio down).
   A silent cut stays silent; `check` names silence, and a black first or last frame, as things to look at,
   since either can be meant.
 
@@ -121,7 +131,8 @@ An MP4 outside a project: `"source": { "file": "talk.mp4", "sha256": "..." }`, i
 `<stem>-delivery/` folder's parent, and `"frame": "plan.json"` beside the record. `snap --json` gives the
 range: its first frame and its end frame, not included (`range.first`, `range.end`, whole numbers), with the
 frame rate as a fraction (`"30000/1001"` for 29.97), so `frames` and `fps` are copied, never rounded. A source
-whose frame rate varies has no frame numbers to give: `snap` says so and gives the edges as the source's own
+whose frame rate varies (a dropped frame in a steady recording too; `snap`'s note names the gap) has no frame
+numbers to give: `snap` says so and gives the edges as the source's own
 timestamps (`range.firstPts`, `range.endPts` in `range.timeBase`), with the constant rate `cut` makes it
 (`range.constant`); copy those instead of `frames`. A `--from` past the source's end, or a stretch with no
 frame in it, is refused. Captions timed from a caption file's cues (`shorts.ts words`) know only where each

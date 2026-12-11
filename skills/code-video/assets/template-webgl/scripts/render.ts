@@ -1052,8 +1052,10 @@ function planPieces(n0: number, n1: number, fps: number, cuts: number[], statefu
  * browser. A video's notes (the .md files under videos/: a treatment's Decisions, the critic's ledger) aren't
  * inputs, nor is what is made from it for delivery, in folders at its top level that neither the engine nor a
  * render reads: youtube/ (its YouTube package), shorts/ (its short cuts' records and captions) and posts/ (its
- * posts' words), so a post written while a render waits to resume costs it no pieces. languages/ and dub/ stay
- * inputs: a scene or video.json can read a dub's track or its placed words. A folder of one of those names
+ * posts' words), so a post written while a render waits to resume costs it no pieces. One of those a source
+ * names (a scene importing `../shorts/<name>/short.json`: any code or data file outside them whose text has
+ * `shorts/`) is an input again, in every video. languages/ and dub/ stay inputs: a scene or video.json can
+ * read a dub's track or its placed words. A folder of one of those names
  * deeper in (assets/posts/) is an input like any other. Nor is the render's own output (`skip`: the file, its
  * .part and its pieces, wherever --out puts them).
  * --resume reuses pieces only while it is unchanged: a shot captured again can't be resumed over. (A file a
@@ -1061,17 +1063,26 @@ function planPieces(n0: number, n1: number, fps: number, cuts: number[], statefu
  */
 function inputsFingerprint(browser: string, skip: string[]) {
   const delivery = new Set(['youtube', 'shorts', 'posts']);
+  const named = new Set<string>(), left: string[] = [];
+  const source = /\.(ts|tsx|js|jsx|mjs|cjs|json|html|css|glsl|frag|vert|wgsl)$/i, mention = /(?<![\w-])(youtube|shorts|posts)[\\/]/g;
   const h = new Bun.CryptoHasher('sha1');
   h.update(`${browser}\n${process.env.CHROME_FLAGS ?? ''}\n`);
-  const walk = (rel: string) => {
+  const walk = (rel: string, all = false) => {
     const abs = path.join(PROJECT, rel);
     if (!existsSync(abs) || skip.some((x) => samePath(abs, x))) return;
     const st = lstatSync(abs), parts = rel.split(path.sep), inVideos = parts[0] === 'videos';
-    if (st.isDirectory()) { if (!(inVideos && parts.length === 3 && delivery.has(parts[2]!))) for (const n of readdirSync(abs).sort()) walk(path.join(rel, n)); }
-    else if (st.isFile() && !(inVideos && rel.endsWith('.md'))) h.update(`${rel}\t${st.size}\t${st.mtimeMs}\n`);
+    if (st.isDirectory()) {
+      if (!all && inVideos && parts.length === 3 && delivery.has(parts[2]!)) { left.push(rel); return; }
+      for (const n of readdirSync(abs).sort()) walk(path.join(rel, n), all);
+    } else if (st.isFile() && !(inVideos && rel.endsWith('.md'))) {
+      h.update(`${rel}\t${st.size}\t${st.mtimeMs}\n`);
+      if (!all && source.test(rel)) { try { for (const m of readFileSync(abs, 'utf8').matchAll(mention)) named.add(m[1]!); } catch {} }
+    }
   };
   const configs = readdirSync(PROJECT).filter((n) => /^tsconfig.*\.json$/.test(n)).sort();
   for (const rel of ['src', 'videos', 'public', 'footage', 'index.html', 'vite.config.ts', 'package.json', 'bun.lock', 'bun.lockb', ...configs, path.join('scripts', 'render.ts')]) walk(rel);
+  // (a delivery folder a source names: read after the rest, so the order of the walk doesn't decide it)
+  for (const rel of left) if (named.has(rel.split(path.sep)[2]!)) walk(rel, true);
   return h.digest('hex');
 }
 

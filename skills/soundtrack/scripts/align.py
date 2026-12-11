@@ -44,9 +44,11 @@ all-capitals text).
 
 Time origin: t = 0 is the first sample of ffmpeg's gapless decode (the encoder delay removed),
 which is what browsers and ffmpeg play. The times are never shifted: a player that keeps the
-encoder delay plays every sound later, so it gets a WAV of that decode instead. transcribe of a
-file with a picture counts from its first frame instead: where the sound starts after it (or
-before), the words are placed on the picture's clock, and its notes say by how much.
+encoder delay plays every sound later, so it gets a WAV of that decode instead. A file with a
+picture counts from its first frame instead, in song, transcribe and check alike: its sound is
+decoded where a player plays it (silence before a sound that starts later, a gap in the sound
+track kept as silence, what plays before the frame left out), and the notes say where the sound
+starts.
 
 Exit codes: 0 ok, 1 error, or check found problems (edges beyond the tolerance, a broken
 structure), 2 bad usage. align.py never calls a paid API, so 3 (missing API key) and 4 (needs
@@ -437,9 +439,11 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def decode_mono(path: Path, sr: int | None = None) -> tuple[np.ndarray, int]:
+def decode_mono(path: Path, sr: int | None = None, frame: float | None = None) -> tuple[np.ndarray, int]:
     """ffmpeg's gapless decode (encoder delay trimmed, as Chrome's decodeAudioData plays it),
-    mixed to mono, at the file's own rate unless `sr` is given."""
+    mixed to mono, at the file's own rate unless `sr` is given. A file with a picture (`frame`: its
+    first displayed frame on the file's timeline, picture_clock): the sound on that timeline from
+    the frame on, as align_models.py's decode has it (TIMELINE there)."""
     if sr is None:
         r = subprocess.run([tool("ffprobe"), "-v", "error", "-select_streams", "a:0", "-show_entries",
                             "stream=sample_rate", "-of", "csv=p=0", str(path)], capture_output=True, text=True)
@@ -447,14 +451,26 @@ def decode_mono(path: Path, sr: int | None = None) -> tuple[np.ndarray, int]:
             sr = int(r.stdout.strip().splitlines()[0])
         except (ValueError, IndexError):
             raise Fail(1, f"{path.name}: no audio stream that ffprobe can read ({r.stderr.strip()[:200]})") from None
+    rate = ["-ar", str(sr)] if frame is None else ["-af", TIMELINE.format(sr=sr)]
     r = subprocess.run([tool("ffmpeg"), "-v", "error", "-nostdin", "-i", str(path), "-map", "0:a:0", "-vn",
-                        "-ac", "1", "-ar", str(sr), "-f", "f32le", "-c:a", "pcm_f32le", "-"], capture_output=True)
+                        "-ac", "1", *rate, "-f", "f32le", "-c:a", "pcm_f32le", "-"], capture_output=True)
     if r.returncode != 0:
         raise Fail(1, f"ffmpeg could not decode {path.name}: {r.stderr.decode(errors='replace').strip()[:300]}")
     y = np.frombuffer(r.stdout, np.float32).copy()
+    if frame is not None:
+        n = int(round(abs(frame) * sr))
+        y = np.concatenate([np.zeros(n, np.float32), y]) if frame < 0 else y[n:]
     if len(y) == 0:
         raise Fail(1, f"{path.name}: decoded to zero samples")
     return y, sr
+
+
+# The sound on a file's timeline, and the decode files named for their clock: the same as in align_models.py.
+TIMELINE = "aresample={sr}:async=1:min_hard_comp=0.02:first_pts=0"
+
+
+def frame_tag(frame: float | None) -> str:
+    return "" if frame is None else f"-pts{frame:+.6f}"
 
 
 # priming and time_note are the same code in beats.py, mix.py, align.py and eleven.py (mix.py runs ffprobe by name, as
@@ -928,11 +944,11 @@ def render(path: Path, title: str, panels: list[dict], width: int = 1700) -> Pat
 # check
 
 
-def cached_vocals(w: Where, audio_sha: str) -> tuple[np.ndarray, int] | None:
-    """The Demucs vocal stem align.py song left in the cache for this exact audio, if any (read
-    only: check never creates a cache)."""
+def cached_vocals(w: Where, audio_sha: str, frame: float | None = None) -> tuple[np.ndarray, int] | None:
+    """The Demucs vocal stem align.py song left in the cache for this exact audio, on this clock
+    (frame_tag), if any (read only: check never creates a cache)."""
     for root in (user_cache(), w.base / ".audara-cache"):
-        f = root / "work" / audio_sha[:12] / "vocals-htdemucs-16k.f32"
+        f = root / "work" / audio_sha[:12] / f"vocals-htdemucs-16k{frame_tag(frame)}.f32"
         if f.is_file():
             return np.fromfile(f, np.float32), 16000
     return None
@@ -961,9 +977,11 @@ def run_check(args) -> dict:
         raise Fail(2, "check needs --words <file> (or --video <video> with videos/<video>/data/words.json)")
     doc, ws, fmt = load_words(words_path)
     asha = sha256(audio)
-    y, sr = decode_mono(audio)
+    # (a file with a picture: on its first frame's clock, as song and transcribe time it)
+    frame = picture_start(audio)
+    y, sr = decode_mono(audio, frame=frame)
     duration = len(y) / sr
-    stem = cached_vocals(w, asha)
+    stem = cached_vocals(w, asha, frame)
     prov = doc.get("provenance") if isinstance(doc, dict) else None
     sung = stem is not None or (isinstance(prov, dict) and bool(prov.get("separation")))
     if stem is not None:  # a song align.py song separated: show the words over its vocal stem
@@ -1628,11 +1646,14 @@ def model_worker() -> tuple[Path, str]:
     return worker, uv
 
 
-def run_models(args, audio: Path, work: Path, cache: Path, acoustic: str, prompt: str, lang: str) -> dict:
+def run_models(args, audio: Path, work: Path, cache: Path, acoustic: str, prompt: str, lang: str,
+               frame: float | None = None) -> dict:
+    """align_models.py's stages for song; on the first frame's clock (--frame) for a file with a picture."""
     worker, uv = model_worker()
     cmd = [uv, "run", "--script", str(worker), "--audio", str(audio), "--work", str(work), "--cache", str(cache),
            "--acoustic", acoustic, "--whisper", args.whisper, "--lang", lang,
-           "--separate" if not args.no_separate else "--no-separate", "--prompt", prompt]
+           "--separate" if not args.no_separate else "--no-separate", "--prompt", prompt] + (
+        ["--frame", f"{frame:.6f}"] if frame is not None else [])
     note("align.py song: model stages (align_models.py). The first run installs torch CPU, Demucs and "
          "faster-whisper and downloads the models (about 3 GB, once); later runs reuse them.")
     return run_worker(cmd, uv)
@@ -1737,7 +1758,11 @@ def run_song(args) -> dict:
     work = cache / "work" / asha[:12]
     work.mkdir(parents=True, exist_ok=True)
     prompt = whisper_prompt(lines)
-    res = run_models(args, audio, work, cache, acoustic, prompt, lang)
+    # a file with a picture (a video transcribe read, say): on its first frame's clock, as transcribe has it, so a
+    # corrected transcript timed here stays where transcribe put it
+    clock = picture_clock(audio)
+    frame, offset = clock if clock else (None, 0.0)
+    res = run_models(args, audio, work, cache, acoustic, prompt, lang, frame=frame)
     E = np.load(res["emissions"]).astype(np.float64)
     y16 = np.fromfile(res["audio16k"], np.float32)
     duration = float(res["duration"])
@@ -1777,7 +1802,7 @@ def run_song(args) -> dict:
     if speech:
         # measured on the full-band decode, exactly as check does: at 16 kHz a soft /f/ lost its
         # energy above 8 kHz and crossed the threshold 20 ms late on the S1 voiceover
-        snd = analyze(*decode_mono(audio), None, "audio")
+        snd = analyze(*decode_mono(audio, frame=frame), None, "audio")
         ws = [W(k, tk.text, tk.start, tk.end, tk.line, {}) for k, tk in enumerate(toks)]
         n_snap = len(snap(ws, match(ws, snd)))
         for tk, x in zip(toks, ws):
@@ -1823,7 +1848,8 @@ def run_song(args) -> dict:
     label, lic = acoustic_label(acoustic, res.get("acoustic_license"))
     whisper_txt = (f"faster-whisper {args.whisper} transcribed the {res['source']} as a cross-check only (it never "
                    f"replaces the lyrics); ") if res.get("whisper") else ""
-    notes = (time_note(audio.name, priming(audio)) + " Made by align.py song: "
+    notes = ((frame_note(audio.name, offset) if clock else time_note(audio.name, priming(audio)))
+             + " Made by align.py song: "
              + ("Demucs htdemucs isolated the vocals from the decoded audio; " if res["source"] == "vocals" else "")
              + f"{label} CTC emissions (20 ms frames) and one Viterbi forced alignment of all {len(lines)} lines, with a "
              f"garbage token between lines for ad-libs and backing vocals; a word that starts with a hiss (s, f, sh...) "
@@ -1839,7 +1865,10 @@ def run_song(args) -> dict:
                           "separation": "htdemucs" if res["source"] == "vocals" else None,
                           "whisper": args.whisper if res.get("whisper") else None,
                           "say": {tk.text: tk.spoken for tk in toks if tk.spoken} or None,
-                          "corrections": len(corrected) or None}}
+                          "corrections": len(corrected) or None,
+                          # t = 0, as transcribe's source block says it
+                          "origin": "first frame" if clock else "first sample",
+                          **({"sound_starts": offset} if clock else {})}}
     out_path = w.data_dir / "words.json"
     win = window_of_song(w, asha)
     if win:  # (data/words.json is the window's, in its time: these are the song's, in the song's)
@@ -2025,15 +2054,18 @@ def first_time(path: Path, stream: str, packets: int) -> float | None:
     return min(ts) if ts else None
 
 
-def picture_offset(path: Path) -> float | None:
-    """For a file with a picture: how long after its first displayed frame the sound's first sample plays (s; below
-    0 when the sound starts first). None for sound alone (a cover image in an audio file isn't a picture). The
-    decode's samples start at that first sample, so words heard in it are this much early against the picture."""
+def picture_clock(path: Path) -> tuple[float, float] | None:
+    """For a file with a picture: where its first displayed frame falls on the file's timeline (s after the file's
+    start time, the 0 ffmpeg counts from: what decode_mono and align_models.py take as `frame`), and how long after
+    that frame the sound's first sample plays (s; below 0 when the sound starts first). None for sound alone (a cover
+    image in an audio file isn't a picture), or when either can't be read."""
     r = subprocess.run([tool("ffprobe"), "-v", "error", "-show_entries", "stream=index,codec_type:stream_disposition="
-                        "attached_pic", "-of", "json", str(path)], capture_output=True, text=True)
+                        "attached_pic:format=start_time", "-of", "json", str(path)], capture_output=True, text=True)
     try:
-        streams = json.loads(r.stdout).get("streams", [])
-    except ValueError:
+        j = json.loads(r.stdout)
+        streams = j.get("streams", [])
+        start = float((j.get("format") or {}).get("start_time") or 0.0)
+    except (ValueError, TypeError, AttributeError):
         return None
     pic = next((s for s in streams if s.get("codec_type") == "video"
                 and not (s.get("disposition") or {}).get("attached_pic")), None)
@@ -2041,32 +2073,49 @@ def picture_offset(path: Path) -> float | None:
         return None
     # (the first displayed frame is among the first few decoded: B-frames come out of order)
     frame, sound = first_time(path, str(pic["index"]), 8), first_time(path, "a:0", 2)
-    return round(sound - frame, 6) if frame is not None and sound is not None else None
+    if frame is None or sound is None:
+        return None
+    return round(frame - start, 6) + 0.0, round(sound - frame, 6) + 0.0  # (+ 0.0: never -0.0, so one file name)
+
+
+def picture_start(path: Path) -> float | None:
+    """Where a file's first displayed frame falls on its timeline (picture_clock); None for sound alone."""
+    clock = picture_clock(path)
+    return clock[0] if clock else None
+
+
+def picture_offset(path: Path) -> float | None:
+    """For a file with a picture: how long after its first displayed frame the sound's first sample plays (s; below
+    0 when the sound starts first). None for sound alone (picture_clock)."""
+    clock = picture_clock(path)
+    return clock[1] if clock else None
 
 
 def transcribe_command(uv: str, worker: Path, media: Path, work: Path, cache: Path, model: str, lang: str,
-                       offset: float = 0.0) -> list[str]:
-    """align_models.py with Whisper alone: the decode as it is (no separation), no CTC model; on the first frame's
-    clock (--offset) when the sound of a file with a picture starts elsewhere."""
+                       frame: float | None = None) -> list[str]:
+    """align_models.py with Whisper alone: the decode as it is (no separation), no CTC model; for a file with a
+    picture, on its first frame's clock (--frame: the frame's time on the file's timeline)."""
     return [uv, "run", "--script", str(worker), "--audio", str(media), "--work", str(work), "--cache", str(cache),
-            "--transcribe", "--whisper", model, "--lang", lang] + (["--offset", f"{offset:.6f}"] if offset else [])
+            "--transcribe", "--whisper", model, "--lang", lang] + (
+        ["--frame", f"{frame:.6f}"] if frame is not None else [])
 
 
-def run_transcriber(media: Path, work: Path, cache: Path, model: str, lang: str, offset: float = 0.0) -> dict:
+def run_transcriber(media: Path, work: Path, cache: Path, model: str, lang: str, frame: float | None = None) -> dict:
     worker, uv = model_worker()
     note(f"align.py transcribe: faster-whisper {model} on CPU (align_models.py). The first run installs its "
          f"environment (torch CPU, Demucs and faster-whisper, about 850 MB, shared with align.py song) and downloads "
          f"the model, once; later runs reuse them.")
-    return run_worker(transcribe_command(uv, worker, media, work, cache, model, lang, offset), uv)
+    return run_worker(transcribe_command(uv, worker, media, work, cache, model, lang, frame), uv)
 
 
 def frame_note(name: str, offset: float) -> str:
-    """The time origin of a transcription of a file with a picture whose sound starts elsewhere than its first
-    frame (time_note says it for the rest)."""
-    when = f"{abs(offset):.3f} s {'after' if offset > 0 else 'before'}"
+    """The time origin of words timed on a file with a picture (time_note says it for sound alone): its first frame,
+    and where its sound starts against it."""
+    when = (f"starts {abs(offset):.3f} s {'after' if offset > 0 else 'before'} it" if round(offset, 3)
+            else "starts with it")
     cut = " (what plays before the first frame is left out)" if offset < 0 else ""
-    return (f"Time: t = 0 is the first frame of {name}, as a player shows it; its sound starts {when} it, and these "
-            f"times count from the frame{cut}.")
+    return (f"Time: t = 0 is the first frame of {name}, as a player shows it; its sound {when}, and these times count "
+            f"from the frame{cut}, each sound where a player plays it (a gap in the sound track is silence here too).")
 
 
 def whisper_words(raw: list, duration: float) -> list[dict]:
@@ -2219,10 +2268,12 @@ def run_transcribe(args) -> dict:
     cache, in_project = cache_root(w)
     work = cache / "work" / asha[:12]
     work.mkdir(parents=True, exist_ok=True)
-    # (a video's sound can start after its first frame, or before: the words go on the picture's clock)
-    picture = picture_offset(media)
-    offset = picture or 0.0
-    res = run_transcriber(media, work, cache, model, lang, offset)
+    # (a video's sound can start after its first frame, or before, or stop and start again: the words go on the
+    # picture's clock, each where a player plays it)
+    clock = picture_clock(media)
+    frame, offset = clock if clock else (None, 0.0)
+    picture = offset if clock else None
+    res = run_transcriber(media, work, cache, model, lang, frame)
     try:
         heard = json.loads(Path(res["whisper"]).read_text(encoding="utf-8"))
     except (KeyError, TypeError, OSError, ValueError) as e:
@@ -2249,7 +2300,7 @@ def run_transcribe(args) -> dict:
                                              "so speech Whisper left out can't be found by its sound: listen through")
     how = (f"detected, probability {prob:.2f}" if detected and isinstance(prob, (int, float))
            else "detected" if detected else "given with --lang")
-    notes = ((frame_note(media.name, offset) if offset else time_note(media.name, priming(media)))
+    notes = ((frame_note(media.name, offset) if clock else time_note(media.name, priming(media)))
              + f" Transcribed by align.py transcribe: faster-whisper {model} on "
              f"CPU wrote down what it heard in {code} ({how}), with its own word times; p = Whisper's probability "
              f"for the word (0..1), and words under {LOW_P:g} are the ones to check. A line ends at a sentence's end or "
@@ -2276,13 +2327,8 @@ def run_transcribe(args) -> dict:
     dump_json(words_path, doc)
     warnings = [f"line {i} starts with '#', which align.py song skips as a comment: reword its start in "
                 f"{txt_path.name} (\"Number one\" for \"#1\")" for i, t in enumerate(text_lines) if t.startswith("#")]
+    # (song times the corrected text on the same clock: the first frame's, for a file with a picture)
     latin = latin_share(transcript) >= 0.5
-    if offset and latin:
-        s, late = f"{abs(offset):.3f} s", offset > 0
-        warnings.append(f"{media.name}'s sound starts {s} {'after' if late else 'before'} its first frame. These times "
-                        f"count from the frame; align.py song counts from the sound's first sample, so the words it "
-                        f"times are {s} {'early' if late else 'late'} against the picture: "
-                        f"{'add' if late else 'take'} {s} {'to' if late else 'from'} its times")
     nxt = [f"correct {rel(txt_path)}, listening first where the lists above point (words Whisper was unsure of, "
            f"sound it put no word on): fix the words and add what it left out; each line becomes a line of words.json "
            f"when song times it. A number in digits needs a --say for song (--say \"2024=twenty twenty-four\"), or "
