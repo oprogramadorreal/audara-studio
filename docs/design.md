@@ -514,11 +514,15 @@ sources), shaped the split:
   1080x1920, plays everywhere; X's web upload refuses more than 1920x1200 or 1200x1900, 40 fps, 25 Mbps of
   video, or a shape past 2.39:1, so X gets a 720x1280 30 fps copy of the approved language version beside it,
   named as its encode, never in its place. A frame rate is the fastest the file holds, over three frame gaps
-  in a row (one stray frame doesn't count), not its average: a 120 fps burst in 12 fps footage averaged 26 and
-  passed X's 40; `burn --fps` caps that, then measures what it wrote. `social.ts check` fails a file only on
-  what that place documents for the way it goes up (a codec or container outside its own list, its sizes, its
-  length; by hand by default, `--route api` for a scheduler or a script: TikTok's 360 to 4096 px a side is an
-  API limit, which failed a 320x320 file uploaded by hand); a
+  in a row (one stray frame doesn't count), not its average, and over a limit by more than half a tick of its
+  clock, what rounding a timestamp costs: a 120 fps burst in 12 fps footage averaged 26 and passed X's 40, a
+  3% allowance passed 61 fps held for two seconds, and a whole tick let a 1/90 s clock's 45 fps pass as 30.
+  `burn --fps` caps the closest frames, then reads what it wrote on its own clock; it only lowers a rate, so a
+  rate under a place's minimum is raised by a constant-rate copy (`ffmpeg -vf fps=30`) or a render at 30.
+  `social.ts check` fails a file only on what that place documents for the way it goes up: by hand by default,
+  `--route api` for a scheduler or a script, where what only an API documents (TikTok's 360 to 4096 px a side,
+  its 10:00, its codec and frame-rate lists; Instagram's width, its lists and 25 Mbps; X's 0.5 s to 20:00)
+  fails, and is a note by hand (a 320x320 file, a 2160x3840 Reel and a 20 fps TikTok upload failed by hand); a
   still picture fails everywhere, and a file that records no length (a WebM streamed while recording) is
   measured from its packets, a warning only when that fails too (failing it refused valid recordings); a
   shape is judged as it displays (non-square pixels), sizes by stored pixels; what merely suits every place
@@ -553,15 +557,21 @@ sources), shaped the split:
   or by file identity (a hard link), the inputs it finds for itself included (a dub's track, the words); a
   stretch never writes a whole video's subtitles, nor a voice the language's file doesn't follow. Files
   are written as new ones renamed over the old, so another name for the old (a hard link) keeps its bytes.
-- **Words where they are heard.** Subtitles, `snap` and YouTube's check find the file the words are heard
-  in: the video's mix when the video plays it, its record was made from these words (their sha256) and the
-  mix is the one it made (its own sha256), the voice's recorded placement added; else the words' own file
-  when the video plays it; else their own times, with a note. Then video.json's segments that play that file
-  put them on the video's clock (cut to a segment, left out where none plays, twice where one repeats).
-  Trusting the record alone moved an SRT 4 s for a video that played its narration directly, shifted words
-  retimed on the mix a second time, and kept a replaced mix's old timing; noting a segment instead of mapping
-  it put a word at 2.2 s that is heard at 7.2. The engine's scenes still read words.json's own times: a video
-  that places its voice elsewhere shows its words early there, which the subtitles don't copy.
+- **Words where they are heard.** One module, soundtrack's `scripts/heard.ts`, decides it for subtitles,
+  `snap` and YouTube's check: three copies of the rule differed in every review that read them. Each file
+  video.json plays is taken on its own: the video's mix when its record was made from these words (their
+  sha256) and it is the mix that record made (its own sha256), the voice's recorded placement added; the
+  words' own file, found by its sha256, then a path the words name, then a name only one played file has.
+  Their segments put the words on the video's clock: edges to the microsecond as the render cuts them,
+  segments that continue each other as one, a word cut to its segment, left out where none plays, twice where
+  one repeats; the video ends where the engine ends it (a duration, else its last segment's end). None of
+  them: their own times, with a note. Trusting the record alone moved an SRT 4 s for a video that played its
+  narration directly, shifted words retimed on the mix a second time, and kept a replaced mix's old timing;
+  noting a segment instead of mapping it put a word at 2.2 s that is heard at 7.2; a mix split into two
+  segments said "Hello. Hello."; a music file with the words' file name beat their own by its digest; a mix
+  segment hid the raw voice played after it; and a mix's own length refused a stretch the video plays. The
+  engine's scenes still read words.json's own times: a video that places its voice elsewhere shows its words
+  early there, which the subtitles don't copy.
 
 Considered and left out: a skill for languages (its description would compete with soundtrack's and with every
 delivery skill's, and its work is soundtrack's: timed words, voices, mixes); a skill per platform (eight
@@ -1380,7 +1390,8 @@ audara-studio/
     ├── code-video/                  # the picture: SKILL.md, references/, scripts (init.ts, qc.py, imagegen.py),
     │                                # assets/template-webgl/ (the engine init copies), assets/realism/ (the kit)
     ├── soundtrack/                  # the sound: eleven.py, standin.py, beats.py, align.py, mix.py, dub.py,
-    │                                # subtitles.ts; references elevenlabs.md, score.md, dub.md, languages.md
+    │                                # subtitles.ts, heard.ts; references elevenlabs.md, score.md, dub.md,
+    │                                # languages.md
     ├── video-ideas/                 # text only: directions, the prompt's three parts, where it stops
     ├── devlog/                      # text only: SKILL.md, references/rerun.md and log-template.md
     ├── video-repo/                  # SKILL.md, references/repository-files.md, scripts/audit.ts

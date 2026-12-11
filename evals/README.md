@@ -409,9 +409,13 @@ named; `--out` only .srt or .vtt and never a file the run reads (by path, case o
 writing a whole video's file, `--on original` never writing the language's file over a placed dub, older notes
 for another translation left out, the words taken where they are heard (a mix's placement only for the mix the
 video plays, made from these words and not replaced since; then through video.json's segments: trimmed,
-repeated), Thai's 35-a-line lines and Khmer, Lao and Burmese stretches with their captions; the test of `youtube.ts` keeps that a Korean web
+repeated, a mix split in two heard once, an edge at 0.1 + 0.2 s, the words' file by its digest over a file
+of the same name, a mix segment beside the raw voice, the end of a video with no duration), Thai's 35-a-line
+lines, a note's spaces and Khmer, Lao and Burmese stretches with their captions; the test of `youtube.ts` keeps that a Korean web
 face drawing its characters a square wide isn't called a fallback (with Windows' Malgun Gothic Semilight; skipped
-without it: 0.13.2's width test called it one).
+without it: 0.13.2's width test called it one). `test_heard.ts` calls soundtrack's `heard.ts`, the words rule
+subtitles.ts, youtube.ts's check and shorts.ts's snap share, directly: its pieces, `mapWords` and
+`videoLength`.
 `test_dub.py` checks `dub.py` against the ElevenLabs mock, served in-process, on a small project (music, two effects
 on a word 0.1 s apart and one at a time its record rounds, one set by hand at -79 dB that its cut and the plan's
 gain take past what a plan may set, one set to -3.00501 dB, all 3 dB down by `effects_gain_db`, a three-paragraph
@@ -697,6 +701,7 @@ bun evals/tests/test_audit.ts
 bun evals/tests/test_init_gitignore.ts
 bun evals/tests/test_youtube.ts
 bun evals/tests/test_subtitles.ts
+bun evals/tests/test_heard.ts
 bun evals/tests/test_shorts.ts
 bun evals/tests/test_social.ts
 bun evals/tests/test_render_failures.ts

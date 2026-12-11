@@ -1054,8 +1054,8 @@ function planPieces(n0: number, n1: number, fps: number, cuts: number[], statefu
  * render reads: youtube/ (its YouTube package), shorts/ (its short cuts' records and captions) and posts/ (its
  * posts' words), so a post written while a render waits to resume costs it no pieces. One of those a source
  * names (a scene importing `../shorts/<name>/short.json`: any code or data file in src/, public/, index.html
- * or a video's folder whose text has `shorts/`, and so on through what that folder's own files name) is an
- * input again, in every video; the project's
+ * or a video's folder whose text has `shorts/`, or a path ending in the folder itself as a directory import does,
+ * `'../shorts'`, and so on through what that folder's own files name) is an input again, in every video; the project's
  * own scripts and configs aren't read for it (this file names all three). languages/ and dub/ stay inputs: a scene or video.json can
  * read a dub's track or its placed words. A folder of one of those names
  * deeper in (assets/posts/) is an input like any other. Nor is the render's own output (`skip`: the file, its
@@ -1066,7 +1066,7 @@ function planPieces(n0: number, n1: number, fps: number, cuts: number[], statefu
 function inputsFingerprint(browser: string, skip: string[]) {
   const delivery = new Set(['youtube', 'shorts', 'posts']);
   const named = new Set<string>(), left: string[] = [];
-  const source = /\.(ts|tsx|js|jsx|mjs|cjs|json|html|css|glsl|frag|vert|wgsl)$/i, mention = /(?<![\w-])(youtube|shorts|posts)[\\/]/g;
+  const source = /\.(ts|tsx|js|jsx|mjs|cjs|json|html|css|glsl|frag|vert|wgsl)$/i, mention = /(?<![\w-])(youtube|shorts|posts)[\\/]|[\\/](youtube|shorts|posts)(?=['"`])/g;
   const h = new Bun.CryptoHasher('sha1');
   h.update(`${browser}\n${process.env.CHROME_FLAGS ?? ''}\n`);
   const walk = (rel: string, all = false) => {
@@ -1078,7 +1078,7 @@ function inputsFingerprint(browser: string, skip: string[]) {
       for (const n of readdirSync(abs).sort()) walk(path.join(rel, n), all);
     } else if (st.isFile() && !(inVideos && rel.endsWith('.md'))) {
       h.update(`${rel}\t${st.size}\t${st.mtimeMs}\n`);
-      if (source.test(rel) && /^(src|videos|public)[\\/]|^index\.html$/.test(rel)) { try { for (const m of readFileSync(abs, 'utf8').matchAll(mention)) named.add(m[1]!); } catch {} }
+      if (source.test(rel) && /^(src|videos|public)[\\/]|^index\.html$/.test(rel)) { try { for (const m of readFileSync(abs, 'utf8').matchAll(mention)) named.add((m[1] ?? m[2])!); } catch {} }
     }
   };
   const configs = readdirSync(PROJECT).filter((n) => /^tsconfig.*\.json$/.test(n)).sort();

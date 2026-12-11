@@ -471,6 +471,39 @@ try {
     const m2 = at(gp2, ['check', '--video', 'v', '--full']);
     expect('check --full: narration video.json\'s segments never play (the mix\'s 0-2 s) needs no subtitles; the same narration played by a segment needs them',
       m1.code === 0 && !/no subtitles/.test(m1.out) && m2.code === 1 && /FAIL\s+package\s+no subtitles/.test(m2.out), m1.out + m2.out);
+    // codex's fifth review of f2c6ec0 (1-3): the rule is soundtrack's heard.ts now, the one subtitles.ts uses.
+    // (2) music/take.wav first, trimmed past the word, then audio/take.wav at 3 s, the words naming take.wav with the
+    // second's sha256: heard at 3.2 s on the second, so subtitles are asked for (the first file, found by its name,
+    // played none of it, and the package passed without them)
+    const take = Buffer.from('a stand-in for the recorded take');
+    const tp = project('take', { 'music/take.wav': 'a stand-in for the music', 'audio/take.wav': take,
+      'video.json': JSON.stringify({ fps: 30, duration: 10, audio: [{ file: 'music/take.wav', at: 0, from: 0.5, dur: 2.5 }, { file: 'audio/take.wav', at: 3, dur: 5 }] }) },
+      { audio: 'take.wav', audioSha256: new Bun.CryptoHasher('sha256').update(take).digest('hex'), lines: [{ text: 'Hello.', words: [{ w: 'Hello.', start: 0.2, end: 0.45 }] }] });
+    const k1 = at(tp, ['check', '--video', 'v', '--full']);
+    expect('check --full: the file with the words\' sha256 plays them (at 3.2 s), not another of the same name played first, so subtitles are asked for',
+      k1.code === 1 && /FAIL\s+package\s+no subtitles/.test(k1.out), k1.out);
+    // (3) the +2 s mix's first 2 s (no voice in it yet), then the raw voice from its start at 2 s: heard at 2.2 s
+    const rp2 = project('rawvoice', { 'video.json': JSON.stringify({ fps: 30, duration: 10, audio: [{ file: 'audio/mix.wav', at: 0, from: 0, dur: 2 }, { file: 'audio/narration.wav', at: 2, from: 0, dur: 5 }] }) },
+      { audio: 'narration.wav', lines: [{ text: 'Our garden blooms.', words: said('Our garden blooms.', 0.2) }] });
+    mixOf(path.join(rp2, 'videos', 'v'), { duration: 12, voice: [{ file: 'videos/v/audio/narration.wav', at: 2, end: 7 }], timing_data: { 'words.json': { layer: 'voice', shift_s: 2 } } });
+    const k2 = at(rp2, ['check', '--video', 'v', '--full']);
+    expect('check --full: a mix segment hides nothing another segment plays: the raw voice after it is heard, so subtitles are asked for',
+      k2.code === 1 && /FAIL\s+package\s+no subtitles/.test(k2.out), k2.out);
+    // (1) a segment's edges to the microsecond, as the render cuts them: from 0.1 s for 0.2 s plays none of a word at
+    // 0.300 s, so a package whose only word that is needs no subtitles
+    const ep2 = project('edge', { 'video.json': JSON.stringify({ fps: 30, duration: 10, audio: [{ file: 'audio/narration.wav', at: 0, from: 0.1, dur: 0.2 }] }) },
+      { audio: 'narration.wav', lines: [{ text: 'Edge.', words: [{ w: 'Edge.', start: 0.3, end: 0.5 }] }] });
+    const k3 = at(ep2, ['check', '--video', 'v', '--full']);
+    expect('check --full: a word starting where a segment ends (0.1 + 0.2 s) isn\'t heard, so no subtitles are asked for',
+      k3.code === 0 && !/no subtitles/.test(k3.out), k3.out);
+    // (heard.ts is read from the soundtrack skill beside this one: without it, check says where it looked)
+    const lone = path.join(root, 'lone', 'skills', 'youtube-package', 'scripts');
+    mkdirSync(lone, { recursive: true });
+    copyFileSync(SCRIPT, path.join(lone, 'youtube.ts'));
+    const k4p = Bun.spawnSync(['bun', path.join(lone, 'youtube.ts'), 'check', '--video', 'v', '--full'], { cwd: rp2, stdout: 'pipe', stderr: 'pipe', env: noChrome });
+    const k4 = k4p.stdout.toString() + k4p.stderr.toString();
+    expect('check: without the soundtrack skill beside it, says that scripts/heard.ts isn\'t there and where it looked',
+      k4p.exitCode === 2 && /soundtrack skill's scripts\/heard\.ts, which isn't at [^\n]*lone[\\/]skills[\\/]soundtrack[\\/]scripts[\\/]heard\.ts/.test(k4), k4);
 
     // claude's review of 1dacef3: in a brand-new project youtube.ts srt said its file was "as before 0.24.0", and that
     // subtitles.ts writes a new one to languages/en/ (it rewrites youtube/'s in place). Each message is true now

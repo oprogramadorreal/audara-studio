@@ -17,9 +17,9 @@ One 9:16 master plays everywhere: MP4, H.264 High, yuv420p, a closed GOP, the in
 | Place | Longest | Biggest file | Notes |
 |---|---|---|---|
 | YouTube Shorts | 3:00 | | over 1:00 with any copyright claim: blocked everywhere |
-| Instagram | 20 min (app) | 300 MB (API) | over 3:00: shown only to followers |
-| TikTok | 60 min | 30 GB (Studio Web; the posting API: 4 GB) | Creator Rewards pays only over 1:00; the posting API takes 360 to 4096 px a side (the app and Studio Web give no size limit; the web upload asks for 720x1280 or more) |
-| X | 2:20 free, longer with Premium | 512 MB free | web upload: at most 1920x1200 or 1200x1900, 40 fps, 25 Mbps of video, shapes 1:2.39 to 2.39:1 |
+| Instagram | 20 min (app; the publishing API: 3 s to 15 min) | 300 MB (API) | over 3:00: shown only to followers; the publishing API takes 1920 px wide and 25 Mbps of video at most |
+| TikTok | 60 min (the posting API: 10 min) | 30 GB (Studio Web; the posting API: 4 GB) | Creator Rewards pays only over 1:00; the posting API takes 360 to 4096 px a side (the app and Studio Web give no size limit; the web upload asks for 720x1280 or more) |
+| X | 2:20 free, longer with Premium (X's API: 0.5 s to 20 min, 6 hours with Premium or verified) | 512 MB free | web upload: at most 1920x1200 or 1200x1900, 40 fps, 25 Mbps of video, shapes 1:2.39 to 2.39:1 |
 | Facebook | no limit for Reels in the app | | API: 90 s for Reels |
 | LinkedIn | 15 min | 5 GB | |
 | Threads | 5 min | 1 GB | width at most 1920 |
@@ -27,26 +27,36 @@ One 9:16 master plays everywhere: MP4, H.264 High, yuv420p, a closed GOP, the in
 
 `social.ts check` holds a file to the way it goes up: by hand, in the place's app or on its website (the
 default), or through its publishing API (`--route api`: a scheduler, or a script). A limit only the API
-documents is a note by hand and a FAIL through the API: TikTok's 360 to 4096 px a side, 4 GB and 2,200
-characters (its 3:00, which some accounts pass, a warning); Instagram's 3 s to 15:00 and 300 MB; Facebook's 3 to
-90 s, 24 to 60 fps and codecs. X's web upload limits are notes through its API, where the API's own (60 fps,
-1:3 to 3:1) hold. For the other places no separate API limits were read.
+documents is a note by hand and a FAIL through the API: TikTok's 360 to 4096 px a side, 23 to 60 fps, codecs and
+containers, 10:00, 4 GB and 2,200 characters (its 3:00, which some accounts pass, a warning); Instagram's 1920 px
+wide, 23 to 60 fps, 25 Mbps of video, codecs and containers, 4:2:0 colour, sound of 48 kHz at most in mono or
+stereo, 3 s to 15:00 and 300 MB; Facebook's 3 to 90 s, 24 to 60 fps and codecs; X's 0.5 s at least. X's web upload limits and X Help's
+lengths (2:20, 4 hours with Premium) are notes through its API, where the API's own (60 fps, 1:3 to 3:1, 20:00,
+6 hours for a Premium or verified account) hold. For the other places no separate API limits were read.
 
 A frame rate is judged by the fastest the file holds, beside its average: the shortest time 3 frame intervals
 in a row all stay within, from its packets' times (no decoding), so one frame early, late or extra doesn't
-count. A variable-rate file can average 24 fps with half a second at 120, which X's 40 fps refuses.
+count. A variable-rate file can average 24 fps with half a second at 120, which X's 40 fps refuses; two
+seconds at 61 fps in a file that averages 60 are over 60. The times are read on the stream's own clock, and a
+file is over a limit only when that time is shorter than the limit's interval by more than half a tick of the
+clock, what rounding each time to it can cost: a steady 60 fps on a WebM's milliseconds (16 and 17 ms apart) is
+60. A place's lowest rate is held to the average. A slower file needs a constant-rate copy (`ffmpeg -i in.mp4
+-vf fps=30 ...`, each frame repeated as long as it shows) or a render again at 30 fps (`render.ts video --fps
+30`); `shorts.ts burn --fps` only lowers a rate.
 
 The codecs each place lists: Instagram and Threads, H.264 or HEVC with AAC; TikTok's posting API, H.264, H.265,
 VP8 or VP9 (its only list); Facebook's Reels publishing API, H.264 or H.265 (VP9 and AV1 also), AAC-LC; X
 recommends H.264 and takes AAC-LC only; YouTube, LinkedIn and Bluesky list containers, no codec. H.264 with AAC
 goes everywhere, so audara delivers that; `social.ts check` fails a codec only where the place's own list leaves
-it out.
+it out, and where that list is only its API's (Instagram's, TikTok's, Facebook's), only on `--route api`: a
+note by hand.
 
 The containers each place lists: Instagram and Threads, MP4 or MOV; TikTok's posting API, MP4, WebM or MOV (its
 web upload names MP4 and WebM); Bluesky, MP4, MPEG, WebM or MOV; YouTube, MP4, MOV, MPEG, AVI, WMV, FLV, 3GPP
 and WebM among others; LinkedIn, MP4, MOV, WebM, MKV, AVI, WMV and MPEG "and others"; Facebook's Reels API
 recommends MP4; X's list wasn't readable. MP4 goes everywhere. `social.ts check` fails another container where
-the place's list is all it takes (Instagram, Threads, TikTok, Bluesky), warns on YouTube, notes it elsewhere;
+the place's list is all it takes (Threads, Bluesky; Instagram and TikTok on `--route api`, their lists being
+their APIs', a note by hand), warns on YouTube, notes it elsewhere;
 and a still picture (a PNG or JPEG cover, whatever its name) isn't a video anywhere. A file that records no
 length (a WebM streamed as it was recorded: a browser's MediaRecorder, or ffmpeg writing to a pipe) is
 measured from its packets, with a note; with no times to measure by either, a warning. `ffmpeg -i in.webm -c
@@ -195,10 +205,18 @@ descriptions (answer/13748639), file formats (support.google.com/youtube/trouble
 captions (answer/6373554), multi-language audio (answer/13338784), AI disclosure (answer/14328491), Clips and
 Shorts from your own video (answer/15824265), A/B testing (answer/18997321). Instagram
 Help: reels length, captions, covers, AI labels; Meta Business Help: Reels specs, safe zones, Business Suite
-dubbed tracks; Meta newsroom on AI labels (2 December 2026). TikTok Support: upload limits, captions, covers,
-AI-generated content (effective 24 September 2025), Creator Rewards; TikTok for Developers: content posting
-API (caption 2,200, cover timestamp, containers and codecs, 360 to 4096 px a side:
-developers.tiktok.com/doc/content-posting-api-media-transfer-guide). X Help: video upload FAQ (help.x.com/en/using-x/x-videos), captions
+dubbed tracks; Meta newsroom on AI labels (2 December 2026); Instagram's publishing API, its Reel
+specifications (developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/media,
+read 2026-12-11: MOV or MP4, HEVC or H.264, 4:2:0, 23 to 60 fps, 1920 columns at most, "Video bitrate: VBR,
+25Mbps maximum", AAC at 48 kHz at most, mono or stereo, 3 s to 15 minutes, 300 MB). TikTok Support: upload
+limits, captions, covers, AI-generated content (effective 24 September 2025), Creator Rewards; TikTok for
+Developers: content posting API (caption 2,200, cover timestamp, containers and codecs, 360 to 4096 px a side,
+23 to 60 fps, 3 minutes for every account and 5 or 10 for some, "The longest video a developer can send via the
+initialize Upload Video endpoint is 10 minutes": developers.tiktok.com/docs/en/content-posting-api-media-transfer-guide,
+read 2026-12-11). X's API: media best practices (docs.x.com/x-api/media/quickstart/best-practices, read
+2026-12-11: a Post's video 0.5 seconds to 20 minutes and 512 MB, 0.5 seconds to 6 hours and 16 GB for X Premium
+or verified accounts; 60 fps at most, 1:3 to 3:1, YUV 4:2:0, AAC-LC, mono or stereo). X Help: video upload FAQ
+(help.x.com/en/using-x/x-videos: 2:20, 512 MB, the web upload's 1920x1200, 40 fps and 25 Mbps), captions
 (help.x.com/en/using-x/upload-caption-srt-file), counting characters (developer.x.com, twitter-text v3:
 every domain without a protocol counts as a link, under the endings in its 3.1.0 lists, validGTLD.js and
 validCCTLD.js, which `scripts/twitter-text-tlds.ts` keeps with their Apache License 2.0).

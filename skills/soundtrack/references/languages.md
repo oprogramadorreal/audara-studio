@@ -155,15 +155,18 @@ read each as a native editor when you can, and say whose reading it is.
 - `--out <file.vtt>` writes WebVTT, for Bluesky. `--out` ends in .srt or .vtt and is never a file the run reads
   (by its path, or the same file by another name, a hard link), so a run with nothing heard never removes one;
   a file is written as a new one renamed over the old, so another name for the old keeps its bytes.
-- The words are taken where they are heard. Which file they are heard in: the video's mix, when the video
-  plays `audio/mix.wav`, its record (`audio/mix.wav.request.json`) was made from these words (it holds this
-  words.json's sha256) and the mix is the one it made (its `outputs` sha256), so a word sits at its time plus
-  the voice's placement; else the words' own file, when the video plays it; else their own times, with a note
-  saying which failed (a mix the video doesn't play, words retimed since, a mix replaced since). Then onto the
-  video's clock through video.json's segments that play that file: `at` plus the time past `from`, a word cut
-  to its segment, one in no segment left out (not heard), a segment played twice heard twice. The engine's
-  scenes read words.json's own times, so a video that places its voice elsewhere shows its words early in its
-  scenes; the subtitles follow the sound.
+- The words are taken where they are heard, by `scripts/heard.ts`, which subtitles.ts, youtube.ts's check
+  and shorts.ts's snap share. Each file video.json plays is taken on its own: the video's mix
+  (`audio/mix.wav`) when its record (`audio/mix.wav.request.json`) was made from these words (it holds this
+  words.json's sha256) and the mix is the one it made (its `outputs` sha256), a word at its time plus the
+  voice's placement; the words' own file, found by its sha256 (`audioSha256`), else a path the words name,
+  else a name only one played file has (two or more: a note, neither taken); music aside. Then onto the
+  video's clock through those segments: `at` plus the time past `from`, edges exact to the microsecond as the
+  render cuts them, segments that continue each other as one, a word cut to its segment, one in no segment
+  left out (not heard), a segment played twice heard twice. None of them: their own times, with a note saying
+  which failed (a mix the video doesn't play, words retimed since, a mix replaced since). The engine's scenes
+  read words.json's own times, so a video that places its voice elsewhere shows its words early in its scenes;
+  the subtitles follow the sound.
 - Media outside a project: `--words <words.json> [--translation <narration.txt>] --out <file>`.
 - Lines and speeds follow Netflix's guides (42 characters a line, Japanese 13, Korean and Chinese 16; two
   lines; 5/6 s to 7 s on screen). They carry the narration word for word, so a fast voice reads fast: the
@@ -172,7 +175,8 @@ read each as a native editor when you can, and say whose reading it is.
   dub time each sentence (the voice doesn't read spaces); the subtitles leave the spaces out. Thai has none
   between words either, only between phrases: its lines break between words (35 a line, Netflix's Thai guide),
   and words timed one by one are joined with none. Khmer, Lao and Burmese, with no Netflix guide, take Thai's.
-- Words the picture shows in the video's language while nobody speaks (a count, a label) can get timed notes:
+- Words the picture shows in the video's language while nobody speaks (a count, a label) can get timed notes,
+  their spaces kept as written (Thai "สวัสดี ครับ"):
   `languages/<code>/notes.tsv`, `time<TAB>seconds<TAB>[the words]`, placed where no narration subtitle is (an
   older project's `youtube/<code>/notes.tsv` is read when the new folder has none and it was written for the
   text used: the same narration.txt there, or none for the video's own language; else it is left out, and

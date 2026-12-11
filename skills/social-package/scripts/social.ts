@@ -18,18 +18,24 @@
 //          --media: the file to upload, read with ffprobe: a video (a still image isn't one), its container and
 //          codecs (the ones the place lists; audara's H.264 with AAC in MP4 goes everywhere), its length (the
 //          file's, or its packets' where it records none, as a WebM streamed while recording doesn't; with
-//          neither, a warning), size (TikTok's posting API: 360 to 4096 px a side), frame rate (its average, and
-//          the fastest it holds: the shortest time 3 frame intervals in a row all stay within, from its packets'
-//          times, no decoding, so one frame early, late or extra doesn't count; a place's top rate is held to the
-//          fastest), video bitrate, shape (as shown: a non-square pixel's file is measured as it displays), 4:2:0
-//          colour, its index at the front (faststart) and its bytes.
-//          --premium: the X account has Premium (posts up to 25,000 characters, longer and bigger videos).
+//          neither, a warning), size (TikTok's posting API: 360 to 4096 px a side), frame rate (its average, held
+//          to a place's lowest rate; and the fastest it holds, held to its highest: the shortest time 3 frame
+//          intervals in a row all stay within, from its packets' times on the stream's own clock, no decoding, so
+//          one frame early, late or extra doesn't count; over a limit only when shorter than the limit's interval
+//          by more than half a tick of that clock, what rounding each time to it can cost), video bitrate, shape
+//          (as shown: a non-square pixel's file is measured as it displays), 4:2:0 colour, its index at the front
+//          (faststart) and its bytes.
+//          --premium: the X account has Premium (posts up to 25,000 characters, longer and bigger videos; through
+//          X's API, Premium or verified).
 //          --route: how the post goes up. app (the default): by hand, in the place's app or on its website. api:
 //          through the place's publishing API (a scheduler, or a script). A limit a place documents only for its
-//          API is a note on app and a FAIL on api: TikTok's 360 to 4096 px a side, 4 GB and 2,200 characters,
-//          Instagram's 3 s to 15:00 and 300 MB, Facebook's 3 to 90 s, 24 to 60 fps and its codec list (TikTok's
-//          3:00, which some accounts pass, warns); X's web upload's (1920x1200, 40 fps, 25 Mbps, 2.39:1) is a
-//          note on api, where X's API's (60 fps, 3:1) holds. Other places give no separate API limits here.
+//          API is a note on app and a FAIL on api: TikTok's 360 to 4096 px a side, 23 to 60 fps, codecs,
+//          containers, 10:00, 4 GB and 2,200 characters (its 3:00, which some accounts pass, warns); Instagram's
+//          1920 px wide, 23 to 60 fps, 25 Mbps of video, codecs, containers, 4:2:0 colour, sound of 48 kHz at most
+//          in mono or stereo, 3 s to 15:00 and 300 MB; Facebook's 3 to 90 s, 24 to 60 fps and codecs; X's 0.5 s
+//          at least. X's web upload's (1920x1200, 40 fps, 25 Mbps, 2.39:1; X Help's 2:20, 4 hours with Premium)
+//          is a note on api, where X's API's holds (60 fps, 3:1, 20:00, 6 hours with Premium). Other places give
+//          no separate API limits here.
 //          FAIL is a limit the destination documents for that route (its app, its web upload or its publishing
 //          API, as the line says): it would refuse, cut or ignore the post there. warn and note are advice: an
 //          encoding that suits every place, or what another route to the same place takes, is a note.
@@ -96,18 +102,21 @@ const API = ROUTE === 'api';
 
 const KiB = 1024, MiB = 1024 * KiB, GiB = 1024 * MiB;
 type Source = { name: string; url: string };
-type Rule = { n: number; src: Source; read: string };
+// `api`: a limit only the place's publishing API documents (the app and the website give none): a FAIL on --route
+// api, a note by hand (the default route)
+type Rule = { n: number; src: Source; read: string; api?: boolean };
 const rule = (n: number, src: Source, read = '2026-12-11'): Rule => ({ n, src, read });
+const apiRule = (n: number, src: Source, read = '2026-12-11'): Rule => ({ n, src, read, api: true });
 // The codecs a place lists (ffprobe's names), where it lists them, and what a file in another one gets there: FAIL
-// where the place takes only those; warn where it only recommends them; note where the list is a scheduler's API's
-// and the app documents none. A place that lists none here (YouTube, LinkedIn, Bluesky: the research found no codec
-// list, only containers) gets a note, as a codec the place lists beyond H.264 and HEVC does: audara delivers H.264
-// with AAC, which every place here takes. Containers the same way (`containers`, by containerOf's names: mp4, mov,
-// webm, mkv, avi, mpeg, ts, wmv, flv, 3gp), at the level the place's own words give them.
-// `api`: the list is only the place's publishing API's (Facebook's), so its level holds on the app route and a codec
-// outside it FAILs on --route api.
+// where the place takes only those; warn where it only recommends them. A place that lists none here (YouTube,
+// LinkedIn, Bluesky: the research found no codec list, only containers) gets a note, as a codec the place lists beyond
+// H.264 and HEVC does: audara delivers H.264 with AAC, which every place here takes. Containers the same way
+// (`containers`, by containerOf's names: mp4, mov, webm, mkv, avi, mpeg, ts, wmv, flv, 3gp), at the level the place's
+// own words give them. `api`: the list is only the place's publishing API's (Instagram's, TikTok's, Facebook's), so
+// its level holds on --route api and a file outside it is a note by hand.
 type Codecs = { list: string[]; level: Level; where: string; src: Source; read: string; api?: boolean };
 const codecs = (list: string[], level: Level, where: string, src: Source, read = '2026-12-11'): Codecs => ({ list, level, where, src, read });
+const apiCodecs = (list: string[], level: Level, where: string, src: Source, read = '2026-12-11'): Codecs => ({ ...codecs(list, level, where, src, read), api: true });
 
 const SRC = {
   ytSettings: { name: 'YouTube Help, video settings', url: 'https://support.google.com/youtube/answer/57404' },
@@ -121,7 +130,7 @@ const SRC = {
   igHashtags: { name: 'Instagram via Social Media Today, 2025-12-18', url: 'https://www.socialmediatoday.com/news/instagram-implements-new-limits-on-hashtag-use/808309/' },
   igTips: { name: 'Instagram, recommendation tips', url: 'https://creators.instagram.com/blog/instagram-recommendations-eligibility-tips-creators' },
   ttPost: { name: 'TikTok Content Posting API, Direct Post', url: 'https://developers.tiktok.com/doc/content-posting-api-reference-direct-post' },
-  ttMedia: { name: 'TikTok Content Posting API, media', url: 'https://developers.tiktok.com/doc/content-posting-api-media-transfer-guide' },
+  ttMedia: { name: 'TikTok Content Posting API, media', url: 'https://developers.tiktok.com/docs/en/content-posting-api-media-transfer-guide' },
   ttApp4000: { name: 'onlinemarketing.de, 2023-08-04 (TikTok gives no figure)', url: 'https://onlinemarketing.de/social-media-marketing/tiktok-captions-limit-4000-zeichen' },
   ttHashtags5: { name: 'Social Media Today, 2025-08-17 (TikTok gives no figure)', url: 'https://www.socialmediatoday.com/news/tiktok-implements-five-hashtag-limit-per-post/757857/' },
   ttElements: { name: 'TikTok Creator Academy', url: 'https://www.tiktok.com/creator-academy/en/article/elements-of-tiktok-video' },
@@ -168,16 +177,19 @@ const LIMITS = {
     mentions: rule(20, SRC.igApi),
     recommendSeconds: rule(180, SRC.igReels),      // longer Reels aren't recommended to new audiences
     seconds: rule(20 * 60, SRC.igReels),           // the longest Reel
+    // the rest of what it takes is its publishing API's "Reel specifications" (the app documents none of it): a FAIL
+    // on --route api, a note by hand
     apiSeconds: rule(15 * 60, SRC.igApi), apiMinSeconds: rule(3, SRC.igApi), apiBytes: rule(300 * MiB, SRC.igApi),
-    width: rule(1920, SRC.igApi),                  // pixels, publishing API
-    fpsMin: rule(23, SRC.igApi), fpsMax: rule(60, SRC.igApi),
-    yuv420: rule(1, SRC.igApi),                    // 4:2:0 colour only (documented; the number isn't used)
-    audioRate: rule(48000, SRC.igApi), audioChannels: rule(2, SRC.igApi),
+    width: apiRule(1920, SRC.igApi),               // pixels: "Maximum columns (horizontal pixels): 1920"
+    fpsMin: apiRule(23, SRC.igApi), fpsMax: apiRule(60, SRC.igApi),
+    mbps: apiRule(25, SRC.igApi),                  // "Video bitrate: VBR, 25Mbps maximum" (the video's, measured)
+    yuv420: apiRule(1, SRC.igApi),                 // 4:2:0 colour only (documented; the number isn't used)
+    audioRate: apiRule(48000, SRC.igApi), audioChannels: apiRule(2, SRC.igApi),
     shape: rule(9 / 16, SRC.igTips),               // 9:16 without borders, for recommendations
     // "HEVC or H.264", "AAC" (the API's spec; Meta's ad spec says H.264; the app lists none)
-    videoCodecs: codecs(['h264', 'hevc'], 'FAIL', "Instagram's publishing API takes", SRC.igApi),
-    audioCodecs: codecs(['aac'], 'FAIL', "Instagram's publishing API takes", SRC.igApi),
-    containers: codecs(['mp4', 'mov'], 'FAIL', "Instagram's publishing API takes", SRC.igApi), // "MOV or MP4"
+    videoCodecs: apiCodecs(['h264', 'hevc'], 'FAIL', "Instagram's publishing API takes", SRC.igApi),
+    audioCodecs: apiCodecs(['aac'], 'FAIL', "Instagram's publishing API takes", SRC.igApi),
+    containers: apiCodecs(['mp4', 'mov'], 'FAIL', "Instagram's publishing API takes", SRC.igApi), // "MOV or MP4"
   },
   tiktok: {
     textApi: rule(2200, SRC.ttPost),               // UTF-16 units, posting API (what a scheduler can send)
@@ -185,7 +197,10 @@ const LIMITS = {
     hashtags: rule(5, SRC.ttHashtags5),            // reported cap
     hashtagsAdvised: rule(3, SRC.ttElements),      // "2 to 3 relevant hashtags"
     seconds: rule(60 * 60, SRC.ttStudio),          // uploads in the app and on Studio Web
-    apiSeconds: rule(180, SRC.ttMedia),            // what every account can post through the API (some 10 minutes)
+    // "All TikTok creators can post 3-minute videos, while some have access to post 5-minute or 10-minute videos"
+    // (a warning through the API: its creator info says which); "The longest video a developer can send via the
+    // initialize Upload Video endpoint is 10 minutes" (a FAIL through the API)
+    apiSeconds: rule(180, SRC.ttMedia), apiMaxSeconds: rule(10 * 60, SRC.ttMedia),
     rewardsSeconds: rule(60, SRC.ttRewards),       // Creator Rewards pays for videos at least a minute long
     bytes: rule(30 * GiB, SRC.ttStudio),
     apiBytes: rule(4 * GiB, SRC.ttMedia),          // through the posting API (a scheduler)
@@ -193,12 +208,13 @@ const LIMITS = {
     // "Minimum of 360 pixels for both height and width", "Maximum of 4096 pixels for both height and width" (the
     // posting API's; the app and Studio Web give none, so it FAILs on --route api only)
     apiMinSide: rule(360, SRC.ttMedia), apiMaxSide: rule(4096, SRC.ttMedia),
-    fpsMin: rule(23, SRC.ttMedia), fpsMax: rule(60, SRC.ttMedia),
-    // "H.264 (recommended), H.265, VP8 or VP9" in MP4, WebM or MOV: the only codecs TikTok lists (the web upload
-    // names MP4 and WebM, no codec); no audio codec anywhere
-    videoCodecs: codecs(['h264', 'hevc', 'vp8', 'vp9'], 'FAIL', "TikTok's posting API, the only codec list TikTok gives, takes", SRC.ttMedia),
-    // "MP4 (recommended), WebM, MOV" (the posting API); "MP4 or WebM" (the web upload): MOV is a note
-    containers: codecs(['mp4', 'webm', 'mov'], 'FAIL', "TikTok's posting API takes", SRC.ttMedia),
+    // "Minimum of 23 FPS", "Maximum of 60 FPS": the posting API's too (the app and Studio Web give none)
+    fpsMin: apiRule(23, SRC.ttMedia), fpsMax: apiRule(60, SRC.ttMedia),
+    // "H.264 (recommended), H.265, VP8 or VP9" in MP4, WebM or MOV: the only codecs TikTok lists, its posting API's
+    // (the web upload names MP4 and WebM, no codec); no audio codec anywhere
+    videoCodecs: apiCodecs(['h264', 'hevc', 'vp8', 'vp9'], 'FAIL', "TikTok's posting API, the only codec list TikTok gives, takes", SRC.ttMedia),
+    // "MP4 (recommended), WebM, MOV" (the posting API); "MP4 or WebM" (the web upload): MOV is a note by hand
+    containers: apiCodecs(['mp4', 'webm', 'mov'], 'FAIL', "TikTok's posting API takes", SRC.ttMedia),
     webContainers: codecs(['mp4', 'webm'], 'note', "TikTok's web upload names", SRC.ttWebHelp),
   },
   x: {
@@ -206,9 +222,12 @@ const LIMITS = {
     textPremium: rule(25000, SRC.xPremium),
     url: rule(23, SRC.xCount),                     // what any link counts
     hashtags: rule(1, SRC.xHashtags),              // advice: X's owner calls them unneeded; banned in X ads
-    seconds: rule(140, SRC.xVideos),               // an account without Premium
+    seconds: rule(140, SRC.xVideos),               // an account without Premium (by hand: X Help)
     secondsPremium: rule(4 * 3600, SRC.xLonger),   // x.com and iOS; Android 10 minutes
     secondsAndroid: rule(10 * 60, SRC.xLonger),
+    // the API's (--route api), a Post's video: "0.5 seconds–20 minutes" without Premium, "0.5 seconds–6 hours" for
+    // "X Premium / verified accounts" (a note by hand, where X Help's hold)
+    apiSeconds: rule(20 * 60, SRC.xApi), apiSecondsPremium: rule(6 * 3600, SRC.xApi), apiMinSeconds: apiRule(0.5, SRC.xApi),
     bytes: rule(512 * MiB, SRC.xVideos), bytesPremium: rule(16 * GiB, SRC.xLonger),
     // the web upload (x.com's composer, where a caption file goes): at most 1920x1200 or 1200x1900, 40 fps, 25 Mbps,
     // shapes from 1:2.39 to 2.39:1 (X Help, x-videos); the bitrate is the video's, measured (its stream's, else the
@@ -227,11 +246,11 @@ const LIMITS = {
   facebook: {
     hashtags: rule(5, SRC.fbCreators),             // advice: "up to five hashtags, no links in captions"
     apiSeconds: rule(90, SRC.fbReelsApi), apiMinSeconds: rule(3, SRC.fbReelsApi), // the app takes any length
-    fpsMin: rule(24, SRC.fbReelsApi), fpsMax: rule(60, SRC.fbReelsApi),           // the API's; the app says none
+    fpsMin: apiRule(24, SRC.fbReelsApi), fpsMax: apiRule(60, SRC.fbReelsApi),     // the API's; the app says none
     srtBytes: rule(200 * KiB, SRC.fbCaptions),     // filename.locale.srt
     // "H.264/H.265 (VP9, AV1 also accepted)", "AAC-LC": the Reels publishing API's; the app documents no format
-    videoCodecs: { ...codecs(['h264', 'hevc', 'vp9', 'av1'], 'note', "Facebook's Reels publishing API (a scheduler; the app lists none) takes", SRC.fbReelsApi), api: true },
-    audioCodecs: { ...codecs(['aac'], 'note', "Facebook's Reels publishing API (a scheduler; the app lists none) takes", SRC.fbReelsApi), api: true },
+    videoCodecs: apiCodecs(['h264', 'hevc', 'vp9', 'av1'], 'FAIL', "Facebook's Reels publishing API takes", SRC.fbReelsApi),
+    audioCodecs: apiCodecs(['aac'], 'FAIL', "Facebook's Reels publishing API takes", SRC.fbReelsApi),
     // ".mp4 (recommended)": a recommendation, so a note on either route
     containers: codecs(['mp4'], 'note', "Facebook's Reels publishing API (a scheduler; the app lists none) recommends", SRC.fbReelsApi),
   },
@@ -281,6 +300,14 @@ const LABEL: Record<Destination, string> = {
 };
 // Where no destination documents a frame rate, the range the documented ones share is advice.
 const FPS_USUAL = [23, 60];
+// The publishing API whose own limits a line names (LIMITS: api)
+const API_NAME: Partial<Record<Destination, string>> = {
+  instagram: "Instagram's publishing API", tiktok: "TikTok's posting API", facebook: "Facebook's Reels publishing API", x: "X's API",
+};
+/** A limit's level on the route checked: one only the place's API documents (api) is a note by hand. */
+const at = (r: { api?: boolean } | undefined, level: Level = 'FAIL'): Level => r?.api && !API ? 'note' : level;
+/** What a note by hand says of such a limit: where it holds. */
+const handTail = (r: { api?: boolean } | undefined) => r?.api && !API ? '; a FAIL on --route api (a scheduler, or a script); by hand, the app and the website give no such limit' : '';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Helpers
@@ -439,8 +466,9 @@ type Media = {
   videoMbps?: { mbps: number; from: string };
   /** index: the stream's in the file (the one read, and the one ffmpeg takes a frame from); w x h: the frame as stored
    *  (turned as it plays); dw x dh: as it displays (its pixels' shape applied), for shape; fps: its average rate;
-   *  fpsTop: the fastest it holds (topRate), the average where the two are within 3% (a steady rate) */
-  video?: { index: number; codec: string; profile: string; w: number; h: number; dw: number; dh: number; sar: string; frames?: number; pixFmt: string; fps?: number; fpsTop?: number; bits: number; space: string; range: string; transfer: string };
+   *  held: the shortest time 3 frame intervals in a row all stay within (topRate), and tick: its clock's step, both
+   *  in seconds; fpsTop: 1/held, the fastest rate it holds */
+  video?: { index: number; codec: string; profile: string; w: number; h: number; dw: number; dh: number; sar: string; frames?: number; pixFmt: string; fps?: number; fpsTop?: number; held?: number; tick?: number; bits: number; space: string; range: string; transfer: string };
   audio?: { codec: string; profile: string; rate: number; channels: number };
 };
 
@@ -487,12 +515,12 @@ function probe(file: string, rates = true): { media?: Media; error?: string } {
     const fps = rate(vs.avg_frame_rate) ?? rate(vs.r_frame_rate);
     // the fastest rate it holds, measured from its packets (a variable rate's burst hides in its average: 120 fps
     // for half a second averages 24 over 4.5 s); not for a cover, or a still picture's codec
-    const top = rates && !STILL_CODECS.has(String(vs.codec_name)) ? topRate(file, index) : undefined;
+    const top = rates && !STILL_CODECS.has(String(vs.codec_name)) ? topRate(file, index, String(vs.time_base ?? '')) : undefined;
     media.video = {
       index, codec: String(vs.codec_name ?? '?'), profile: String(vs.profile ?? ''),
       w: rot === 90 ? ch : cw, h: rot === 90 ? cw : ch, dw: rot === 90 ? ch : dw, dh: rot === 90 ? dw : ch,
       sar: sar !== 1 ? `${sm![1]}:${sm![2]}` : '1:1', frames: positive(vs.nb_frames),
-      pixFmt, fps, fpsTop: top === undefined || fps === undefined ? top ?? fps : top > fps * 1.03 ? top : fps, bits,
+      pixFmt, fps, fpsTop: top ? 1 / top.held : undefined, held: top?.held, tick: top?.tick, bits,
       space: String(vs.color_space ?? ''), range: String(vs.color_range ?? ''), transfer: String(vs.color_transfer ?? ''),
     };
     // the video's bitrate: its stream's (MP4 records it; Matroska's muxers often as a BPS tag), else the file's less
@@ -524,20 +552,34 @@ function packetSpan(file: string): number | undefined {
   return end > start ? end - start : undefined;
 }
 
-/** The fastest frame rate a video stream holds, from its packets' times, read without decoding: the shortest time that
- *  3 frame intervals in a row all stay within (4 frames), as a rate. So one frame early or late, or one extra frame
- *  (each makes at most two short intervals in a row) doesn't count, and a burst of 4 frames or more does. Times
- *  rounded to a coarse clock (a WebM's milliseconds: 16 and 17 ms at 60 fps) read a little slow, never fast.
- *  Undefined when fewer than 4 packets carry a time. */
-function topRate(file: string, index: number): number | undefined {
-  const r = run([FFPROBE, '-v', 'error', '-select_streams', String(index), '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', file]);
+/** The fastest a video stream's frames come, from its packets' times on the stream's own clock (its time base), read
+ *  without decoding: `held`, the shortest time that 3 frame intervals in a row all stay within (4 frames), and
+ *  `tick`, the clock's step, both in seconds. So one frame early or late, or one extra frame (each makes at most two
+ *  short intervals in a row) doesn't count, and a burst of 4 frames or more does. Each time is rounded to that clock,
+ *  so an interval can read up to a tick short: `over` allows half of one. Undefined when fewer than 4 packets carry a
+ *  time. */
+function topRate(file: string, index: number, timeBase: string): { held: number; tick: number } | undefined {
+  const tb = /^(\d+)\/(\d+)$/.exec(timeBase);
+  const tick = tb && +tb[1] > 0 && +tb[2] > 0 ? +tb[1] / +tb[2] : undefined;
+  // (the times in the clock's own ticks, exact; with no time base, in seconds as ffprobe prints them, to the microsecond)
+  const r = run([FFPROBE, '-v', 'error', '-select_streams', String(index), '-show_entries', `packet=${tick ? 'pts' : 'pts_time'}`, '-of', 'csv=p=0', file]);
   if (r.code !== 0) return undefined;
   // (in the order they show: a file with B-frames stores them out of it)
   const t = r.out.split('\n').map((x) => parseFloat(x)).filter(Number.isFinite).sort((a, b) => a - b);
-  const d = t.slice(1).map((x, i) => x - t[i]).filter((x) => x > 1e-6);
-  let shortest = Infinity;
-  for (let i = 0; i + 3 <= d.length; i++) shortest = Math.min(shortest, Math.max(d[i], d[i + 1], d[i + 2]));
-  return Number.isFinite(shortest) ? 1 / shortest : undefined;
+  const step = tick ?? 1e-6;
+  // (intervals of a microsecond or less are one frame shown twice, not a rate)
+  const d = t.slice(1).map((x, i) => (x - t[i]) * (tick ?? 1)).filter((x) => x > 1e-6);
+  let held = Infinity;
+  for (let i = 0; i + 3 <= d.length; i++) held = Math.min(held, Math.max(d[i], d[i + 1], d[i + 2]));
+  return Number.isFinite(held) ? { held, tick: step } : undefined;
+}
+
+/** Whether a video's frames come faster than `limit` fps: the fastest it holds (topRate) shorter than 1/limit by more
+ *  than half its clock's tick, what rounding each time to that clock can cost (a 60 fps file on a WebM's
+ *  milliseconds, 16 and 17 ms apart, holds 17; 61 fps on microseconds is over 60). With no packet times, its average. */
+function over(v: NonNullable<Media['video']>, limit: number): boolean {
+  if (v.held !== undefined) return v.held < 1 / limit - v.tick! / 2 - 1e-6;
+  return v.fps !== undefined && v.fps > limit + 0.01;
 }
 
 /** The container, by the names LIMITS lists them with: mp4, mov and 3gp told apart by the file's brand, webm and mkv
@@ -593,20 +635,27 @@ function shapeOf(w: number, h: number): string {
 }
 // (a whole rate within 0.02% is that rate: packet times in microseconds put 120 fps at 119.99; 29.97 stays)
 const fpsText = (f: number) => `${Math.abs(f - Math.round(f)) < Math.max(0.005, f * 2e-4) ? Math.round(f) : f.toFixed(2)} fps`;
-/** A video's frame rate as a line says it: its average, and for a varying rate the fastest it holds too. */
-const varies = (v: NonNullable<Media['video']>) => v.fps !== undefined && v.fpsTop !== undefined && v.fpsTop > v.fps * 1.03;
-const rateText = (v: NonNullable<Media['video']>) => varies(v) ? `${fpsText(v.fps!)} on average, up to ${fpsText(v.fpsTop!)}` : fpsText((v.fps ?? v.fpsTop)!);
+/** A video's frame rate as a line says it: its average, and where it holds a faster one (over its average, as `over`
+ *  reads a limit) that too: a whole rate where its clock can't tell them apart, else to two decimals. */
+const varies = (v: NonNullable<Media['video']>) => v.fps !== undefined && v.held !== undefined && over(v, v.fps);
+const topText = (v: NonNullable<Media['video']>) => {
+  const n = Math.round(1 / v.held!);
+  return n > 0 && Math.abs(v.held! - 1 / n) <= v.tick! / 2 + 1e-6 ? `${n} fps` : `${(1 / v.held!).toFixed(2)} fps`;
+};
+const rateText = (v: NonNullable<Media['video']>) => varies(v) ? `${fpsText(v.fps!)} on average, up to ${topText(v)}` : v.fps !== undefined ? fpsText(v.fps) : v.held !== undefined ? topText(v) : 'frame rate unknown';
 const ENCODE_FIX = 'shorts.ts burn makes H.264 and AAC (the shorts skill); for any file: ffmpeg -i <in> -c:v libx264 -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart <out.mp4>';
+// (burn --fps only lowers a rate: a slower file is made a constant rate by showing each frame as long as it lasts)
+const RAISE_FIX = (fps: number) => `ffmpeg -i <in> -vf fps=${fps} -c:v libx264 -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart <out.mp4> makes a constant ${fps} fps copy, each frame repeated for as long as it shows (shorts.ts burn --fps only lowers a rate); a video made with code-video renders again at ${fps} fps (render.ts video --fps ${fps})`;
 const FASTSTART_FIX = 'ffmpeg -i <in> -c copy -movflags +faststart <out.mp4> moves it without encoding again';
 const orList = (xs: string[]) => xs.length > 1 ? `${xs.slice(0, -1).join(', ')} or ${xs[xs.length - 1]}` : xs[0];
 const andList = (xs: string[]) => xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}` : xs[0];
 
-/** A codec against the list the place gives (`r`), at the level that list has there (Codecs, by LIMITS). In the list,
- *  or a place that gives none, a codec other than audara's (H.264 or HEVC, AAC) is a note: audara delivers H.264
- *  with AAC, which every place here takes. */
+/** A codec against the list the place gives (`r`), at the level that list has there (Codecs, by LIMITS; a list only
+ *  its API gives, a note by hand). In the list, or a place that gives none, a codec other than audara's (H.264 or
+ *  HEVC, AAC) is a note: audara delivers H.264 with AAC, which every place here takes. */
 function checkCodec(dest: Destination, kind: 'video' | 'audio', c: string, r: Codecs | undefined, P: Add) {
   const what = `${codecName(c)} ${kind}`;
-  if (r && !r.list.includes(c)) { P(r.api && API ? 'FAIL' : r.level, '', `${what}: ${r.where} ${orList(r.list.map(codecName))}${cite(r)}. ${ENCODE_FIX}`); return; }
+  if (r && !r.list.includes(c)) { P(at(r, r.level), '', `${what}: ${r.where} ${orList(r.list.map(codecName))}${cite(r)}${handTail(r)}. ${ENCODE_FIX}`); return; }
   if ((kind === 'video' ? ['h264', 'hevc'] : ['aac']).includes(c)) return;
   P('note', '', `${what}: ${r ? `${r.where} it${cite(r)}` : `${LABEL[dest]} lists no ${kind} codec`}; audara delivers H.264 with AAC (shorts.ts burn), which every place here takes`);
 }
@@ -615,14 +664,19 @@ const CONTAINER: Record<string, string> = { mp4: 'MP4', mov: 'MOV', webm: 'WebM'
 const containerName = (c: string) => CONTAINER[c] ?? c.toUpperCase();
 const REMUX_FIX = `ffmpeg -i <in> -c copy -movflags +faststart <out.mp4> moves H.264 or HEVC with AAC into an MP4 without encoding again; other codecs: ${ENCODE_FIX}`;
 
-/** The container against the list the place gives (LIMITS: containers), at its level there; a place that gives none
- *  gets a note for anything but MP4, which every place here takes. TikTok's web upload names MP4 and WebM only. */
+/** The container against the list the place gives (LIMITS: containers), at its level there (a list only its API
+ *  gives, a note by hand); a place that gives none gets a note for anything but MP4, which every place here takes.
+ *  TikTok's web upload names MP4 and WebM only, said by hand. */
 function checkContainer(dest: Destination, c: string, L: any, P: Add) {
-  const r: Codecs | undefined = L.containers, what = `${containerName(c)} file`;
-  if (r && !r.list.includes(c)) P(r.level, '', `${what}: ${r.where} ${orList(r.list.map(containerName))}${cite(r)}. ${REMUX_FIX}`);
-  else if (!r && c !== 'mp4') P('note', '', `${what}: no list of containers was read for ${LABEL[dest]}; audara delivers MP4, which every place here takes. ${REMUX_FIX}`);
+  const r: Codecs | undefined = L.containers, web: Codecs | undefined = L.webContainers, what = `${containerName(c)} file`;
+  const offWeb = !API && web !== undefined && !web.list.includes(c);
+  const webSays = offWeb ? `${web!.where} ${orList(web!.list.map(containerName))}${cite(web!)}` : '';
+  if (r && !r.list.includes(c)) {
+    const tail = offWeb && r.api ? `; a FAIL on --route api (a scheduler, or a script); by hand, ${webSays}` : handTail(r);
+    P(at(r, r.level), '', `${what}: ${r.where} ${orList(r.list.map(containerName))}${cite(r)}${tail}. ${REMUX_FIX}`);
+  } else if (!r && c !== 'mp4') P('note', '', `${what}: no list of containers was read for ${LABEL[dest]}; audara delivers MP4, which every place here takes. ${REMUX_FIX}`);
   // (the web upload's list, said on the app route only: its posting API takes the file)
-  else if (!API && L.webContainers && !L.webContainers.list.includes(c)) P(L.webContainers.level, '', `${what}: ${L.webContainers.where} ${orList(L.webContainers.list.map(containerName))}${cite(L.webContainers)}; its posting API (a scheduler) and the app take it. ${REMUX_FIX}`);
+  else if (offWeb) P(web!.level, '', `${what}: ${webSays}; its posting API (a scheduler) and the app take it. ${REMUX_FIX}`);
 }
 
 /** The same shape at most `max` px wide, in even sizes (9:16 and 16:9 at their usual 1080 and 1920): what
@@ -671,19 +725,21 @@ function checkMedia(dest: Destination, file: string, add: Add) {
   if (m.audio) checkCodec(dest, 'audio', m.audio.codec, L.audioCodecs, P);
   if (v.codec === 'h264' && v.bits > 8) P('note', '', `${v.bits}-bit H.264 (${v.profile || v.pixFmt}): most phones can't play it; 8-bit (yuv420p) plays everywhere. ${ENCODE_FIX}`);
   if (!/^(yuvj?420p|nv12|nv21|p010)/.test(v.pixFmt)) {
-    const msg = `${v.pixFmt || 'unknown'} colour: ${L.yuv420 ? `${LABEL[dest]} takes 4:2:0 only${cite(L.yuv420)}` : `${LABEL[dest]} lists no colour format; phones play 4:2:0 (yuv420p)`}; -pix_fmt yuv420p makes it. ${ENCODE_FIX}`;
-    P(L.yuv420 ? 'FAIL' : 'note', '', msg);
+    const r: Rule | undefined = L.yuv420;
+    const msg = `${v.pixFmt || 'unknown'} colour: ${r ? `${r.api ? API_NAME[dest] : LABEL[dest]} takes 4:2:0 only${cite(r)}${handTail(r)}` : `${LABEL[dest]} lists no colour format; phones play 4:2:0 (yuv420p)`}; -pix_fmt yuv420p makes it. ${ENCODE_FIX}`;
+    P(r ? at(r) : 'note', '', msg);
   }
   // the frame rate: a place's lowest against the file's average, its highest against the fastest the file holds
-  // (topRate: a burst at 120 fps in a file that averages 24 is over 60)
+  // (topRate and over: a burst at 120 fps in a file that averages 24 is over 60, and so is 61 fps for two seconds)
   if (v.fps !== undefined && dest !== 'x') {
     const [lo, hi] = [L.fpsMin?.n ?? FPS_USUAL[0], L.fpsMax?.n ?? FPS_USUAL[1]];
-    const fast = (v.fpsTop ?? v.fps) > hi + 0.01;
-    if (v.fps < lo - 0.01 || fast) {
-      // (Facebook's range is its Reels publishing API's: a FAIL on --route api, a note by hand)
-      const documented = L.fpsMax && (dest !== 'facebook' || API);
-      const fb = `Facebook's Reels publishing API takes ${lo} to ${hi} fps${API ? '' : ' (the app documents no limit)'}`;
-      P(documented ? 'FAIL' : 'note', '', `${fast ? rateText(v) : fpsText(v.fps)}: ${documented || dest === 'facebook' ? `${dest === 'facebook' ? fb : `${LABEL[dest]} takes ${lo} to ${hi} fps`}${cite(L.fpsMax)}` : `${LABEL[dest]} lists no frame rate; the places that give one take ${lo} to ${hi} fps`}; shorts.ts burn --fps 30 makes it 30`);
+    const slow = v.fps < lo - 0.01, fast = over(v, hi);
+    if (slow || fast) {
+      // (a range only a place's API gives, Instagram's, TikTok's and Facebook's: a FAIL on --route api, a note by hand)
+      const r: Rule | undefined = L.fpsMax;
+      const says = r ? `${r.api ? API_NAME[dest] : LABEL[dest]} takes ${lo} to ${hi} fps${cite(r)}${handTail(r)}` : `${LABEL[dest]} lists no frame rate; the places that give one take ${lo} to ${hi} fps`;
+      // (a slower file needs its frames repeated, which burn --fps doesn't do; a constant 30 suits every place)
+      P(r ? at(r) : 'note', '', `${fast ? rateText(v) : fpsText(v.fps)}: ${says}; ${slow ? RAISE_FIX(30) : 'shorts.ts burn --fps 30 makes it 30'}`);
     }
   }
   if (m.faststart === false) {
@@ -709,16 +765,19 @@ function checkMedia(dest: Destination, file: string, add: Add) {
     if (secs !== undefined && secs > I.apiSeconds.n && secs <= I.seconds.n) P(api, '', `over 15:00: the app takes it, a scheduler using Instagram's publishing API doesn't${cite(I.apiSeconds)}`);
     if (secs !== undefined && secs < I.apiMinSeconds.n) P(api, '', `under 3 s: Instagram's publishing API takes 3 s at least${cite(I.apiMinSeconds)}`);
     if (m.bytes > I.apiBytes.n) P(api, '', `${bytes(m.bytes)}: over 300 MB, a scheduler using Instagram's publishing API refuses it${cite(I.apiBytes)}`);
-    if (w > I.width.n) P('FAIL', '', `${w} px wide: Instagram's publishing API takes 1920 at most${cite(I.width)}; shorts.ts burn <file.mp4> --size ${narrower(dw, dh)} --out <copy.mp4> makes a copy of the same shape it takes`);
+    if (w > I.width.n) P(at(I.width), '', `${w} px wide: Instagram's publishing API takes 1920 at most${cite(I.width)}${handTail(I.width)}; shorts.ts burn <file.mp4> --size ${narrower(dw, dh)} --out <copy.mp4> makes a copy of the same shape it takes`);
+    // (its video's bitrate, measured: its stream's, else the file's less its sound's)
+    if (m.videoMbps !== undefined && m.videoMbps.mbps > I.mbps.n) P(at(I.mbps), '', `${m.videoMbps.mbps.toFixed(1)} Mbps of video (${m.videoMbps.from}): Instagram's publishing API takes ${I.mbps.n} Mbps at most${cite(I.mbps)}${handTail(I.mbps)}; shorts.ts burn <file.mp4> --out <copy.mp4> makes a copy held near 20 Mbps`);
     if (Math.abs(dw / dh - I.shape.n) > 0.01) P('warn', '', `${shape}, not 9:16: Instagram recommends vertical 9:16 without borders, and plays other shapes small${cite(I.shape)}`);
   }
   if (dest === 'tiktok') {
     const T = LIMITS.tiktok;
     // (its posting API's own limits: a FAIL on --route api, a note by hand; its 3:00 is every account's, some post
-    // 10:00, so a warning there)
+    // 10:00, so a warning there; over 10:00 its Upload Video endpoint takes nothing, a FAIL there)
     const api: Level = API ? 'FAIL' : 'note';
     if (secs !== undefined && secs > T.seconds.n) P('FAIL', '', `${clock(secs)}: over 60 minutes, the longest TikTok upload${cite(T.seconds)}`);
-    if (secs !== undefined && secs > T.apiSeconds.n && secs <= T.seconds.n) P(API ? 'warn' : 'note', '', `${clock(secs)}: the app and Studio Web take it; through TikTok's posting API (a scheduler) every account can post 3:00, some 10:00${API ? ' (its creator info says which)' : ''}${cite(T.apiSeconds)}`);
+    if (secs !== undefined && secs > T.apiMaxSeconds.n && secs <= T.seconds.n) P(api, '', `${clock(secs)}: the app and Studio Web take it; TikTok's posting API (a scheduler) takes 10:00 at most, from any account${cite(T.apiMaxSeconds)}`);
+    else if (secs !== undefined && secs > T.apiSeconds.n && secs <= T.seconds.n) P(API ? 'warn' : 'note', '', `${clock(secs)}: the app and Studio Web take it; through TikTok's posting API (a scheduler) every account can post 3:00, some 10:00${API ? ' (its creator info says which)' : ''}${cite(T.apiSeconds)}`);
     if (secs !== undefined && secs < T.rewardsSeconds.n) P('note', '', `${clock(secs)}: under a minute, so Creator Rewards doesn't pay for it (fine for reach)${cite(T.rewardsSeconds)}`);
     if (m.bytes > T.bytes.n) P('FAIL', '', `${bytes(m.bytes)}: over 30 GB${cite(T.bytes)}`);
     else if (m.bytes > T.apiBytes.n) P(api, '', `${bytes(m.bytes)}: Studio Web takes it; TikTok's posting API (a scheduler) takes 4 GB at most${cite(T.apiBytes)}`);
@@ -733,12 +792,11 @@ function checkMedia(dest: Destination, file: string, add: Add) {
   if (dest === 'x') {
     const X = LIMITS.x, W = X.web;
     // the web upload's limits FAIL by hand (x.com's composer) and are notes on --route api, where the API's hold (60
-    // fps, 1:3 to 3:1); its frame rate is the fastest the file holds (a burst at 120 fps in a file that averages 24
-    // is over 40)
+    // fps, 1:3 to 3:1, 0.5 s to 20:00); its frame rate is the fastest the file holds (over: a burst at 120 fps in a
+    // file that averages 24 is over 40, and so is 41 fps for two seconds)
     const web: Level = API ? 'note' : 'FAIL';
-    const top = v.fpsTop ?? v.fps;
     const fits = (w <= W.landscape[0] && h <= W.landscape[1]) || (w <= W.portrait[0] && h <= W.portrait[1]);
-    const fast = top !== undefined && top > W.fps + 0.01;
+    const fast = over(v, W.fps);
     const heavy = m.videoMbps !== undefined && m.videoMbps.mbps > W.mbps;
     if (!fits || fast || heavy) {
       // the copy for X's web upload: the approved language version encoded again beside it, never in its place (the
@@ -748,17 +806,23 @@ function checkMedia(dest: Destination, file: string, add: Add) {
       const what = [[!fits ? `${w}x${h}` : '', fast ? rateText(v) : ''].filter(Boolean).join(' at '), heavy ? `${m.videoMbps!.mbps.toFixed(1)} Mbps of video (${m.videoMbps!.from})` : ''].filter(Boolean).join(', ');
       P(web, '', `${what}: X's web upload takes at most 1920x1200 (1200x1900 upright), ${W.fps} fps and ${W.mbps} Mbps (${W.src.name}, read ${W.read})${API ? ', not its API' : ''}; shorts.ts burn <name>.<version>.mp4 --size ${size} --fps ${fps} --out <name>.<version>.${profile}.mp4 makes a copy it takes from the approved version (its captions and voice as they are), beside it`);
     }
-    if (API && top !== undefined && top > X.fpsMax.n + 0.01) P('FAIL', '', `${rateText(v)}: X's API takes ${X.fpsMax.n} fps at most${cite(X.fpsMax)}; shorts.ts burn --fps 30 makes it 30`);
+    if (API && over(v, X.fpsMax.n)) P('FAIL', '', `${rateText(v)}: X's API takes ${X.fpsMax.n} fps at most${cite(X.fpsMax)}; shorts.ts burn --fps 30 makes it 30`);
     const ratio = Math.max(dw / dh, dh / dw);
     if (ratio > W.aspect + 0.001) {
       const wide = ratio > X.aspect.n + 0.001;
       const api = wide ? `, and its API from 1:3 to 3:1${cite(X.aspect)}` : `; X's API takes up to 3:1 (a scheduler)${cite(X.aspect)}`;
       P(wide ? 'FAIL' : web, '', `${shape}: X's web upload takes shapes from 1:${W.aspect} to ${W.aspect}:1 (${W.src.name}, read ${W.read})${api}. A 16:9 version goes up: code-video renders one at another size; footage is cropped or padded to it`);
     }
+    // its length: X Help's figures by hand, the API's on --route api (each a note on the other route)
     if (secs !== undefined) {
-      if (!premium && secs > X.seconds.n) P('FAIL', '', `${clock(secs)}: an account without Premium posts 2:20 at most${cite(X.seconds)}; a shorter cut, or --premium if the account has it`);
-      else if (premium && secs > X.secondsPremium.n) P('FAIL', '', `${clock(secs)}: over 4 hours, the longest a Premium account posts${cite(X.secondsPremium)}`);
-      else if (premium && secs > X.secondsAndroid.n) P('note', '', `${clock(secs)}: Premium posts it from x.com and iOS; the Android app takes 10:00${cite(X.secondsAndroid)}`);
+      const [most, apiMost] = premium ? [X.secondsPremium, X.apiSecondsPremium] : [X.seconds, X.apiSeconds];
+      const who = premium ? 'a Premium account' : 'an account without Premium';
+      if (secs < X.apiMinSeconds.n) P(at(X.apiMinSeconds), '', `${secs.toFixed(2)} s: X's API takes 0.5 s at least${cite(X.apiMinSeconds)}${handTail(X.apiMinSeconds)}`);
+      if (!API) {
+        if (secs > most.n) P('FAIL', '', `${clock(secs)}: ${who} posts ${clock(most.n)} at most${cite(most)}${premium ? '' : '; a shorter cut, or --premium if the account has it'} (through X's API, --route api: ${premium ? '6 hours' : '20:00'})`);
+        else if (premium && secs > X.secondsAndroid.n) P('note', '', `${clock(secs)}: Premium posts it from x.com and iOS; the Android app takes 10:00${cite(X.secondsAndroid)}`);
+      } else if (secs > apiMost.n) P('FAIL', '', `${clock(secs)}: X's API takes ${premium ? '6 hours' : '20:00'} at most from ${premium ? 'a Premium or verified account' : 'an account without Premium'}${cite(apiMost)}${premium ? '' : '; a shorter cut, or --premium if the account has Premium or is verified'}`);
+      else if (secs > most.n) P('note', '', `${clock(secs)}: X's API takes it (${premium ? '6 hours' : '20:00'} at most${cite(apiMost)}); by hand, ${who} posts ${clock(most.n)} at most${cite(most)}`);
     }
     if (!premium && m.bytes > X.bytes.n) P('FAIL', '', `${bytes(m.bytes)}: an account without Premium uploads 512 MB at most${cite(X.bytes)}`);
     else if (premium && m.bytes > X.bytesPremium.n) P('FAIL', '', `${bytes(m.bytes)}: over 16 GB${cite(X.bytesPremium)}`);
@@ -794,9 +858,11 @@ function checkMedia(dest: Destination, file: string, add: Add) {
     if (m.bytes > B.bytes.n) P('FAIL', '', `${bytes(m.bytes)} (${num(m.bytes)} bytes): Bluesky takes 300,000,000 bytes at most${cite(B.bytes)}`);
   }
   if ((dest === 'instagram' || dest === 'threads') && m.audio) {
-    const A = LIMITS[dest];
-    if (m.audio.rate > A.audioRate.n) P('FAIL', '', `${m.audio.rate / 1000} kHz audio: ${LABEL[dest]} takes 48 kHz at most${cite(A.audioRate)}; -ar 48000 makes it`);
-    if (m.audio.channels > A.audioChannels.n) P('FAIL', '', `${m.audio.channels} audio channels: ${LABEL[dest]} takes mono or stereo${cite(A.audioChannels)}; -ac 2 makes stereo`);
+    // (Instagram's are its publishing API's: a FAIL on --route api, a note by hand)
+    const A: { audioRate: Rule; audioChannels: Rule } = LIMITS[dest];
+    const who = (r: Rule) => r.api ? API_NAME[dest] : LABEL[dest];
+    if (m.audio.rate > A.audioRate.n) P(at(A.audioRate), '', `${m.audio.rate / 1000} kHz audio: ${who(A.audioRate)} takes 48 kHz at most${cite(A.audioRate)}${handTail(A.audioRate)}; -ar 48000 makes it`);
+    if (m.audio.channels > A.audioChannels.n) P(at(A.audioChannels), '', `${m.audio.channels} audio channels: ${who(A.audioChannels)} takes mono or stereo${cite(A.audioChannels)}${handTail(A.audioChannels)}; -ac 2 makes stereo`);
   }
 
   const sound = m.audio ? `${codecName(m.audio.codec)}${m.audio.profile && m.audio.codec === 'aac' ? ` ${m.audio.profile}` : ''} ${m.audio.rate / 1000} kHz ${m.audio.channels === 1 ? 'mono' : m.audio.channels === 2 ? 'stereo' : `${m.audio.channels} ch`}` : 'no sound';

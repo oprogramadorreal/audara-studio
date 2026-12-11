@@ -1,9 +1,12 @@
 #!/usr/bin/env bun
 // Offline tests of shorts' scripts/shorts.ts on media ffmpeg makes here (test patterns, tones, noise): snap's edges on
-// a project's words where they are heard (the mix's shift only when the video plays that mix, its record was made from
-// these words and the mix is the one it made, not one replaced since; else the words' own file when the video plays
-// it; else their own times and a note; then through the segments that play that file, the mix played at 5 s among
-// them, a trimmed one leaving words out and a repeated one putting them in twice), the sentence each edge cuts, frame
+// a project's words where they are heard, by soundtrack's heard.ts (the mix's shift only when the video plays that mix,
+// its record was made from these words and the mix is the one it made, not one replaced since; the words' own file,
+// by its sha256 before a name another file played shares, none taken when two share it and nothing tells; else their
+// own times and a note; each segment on its own, so a mix segment hides no raw voice after it; the mix played at 5 s
+// among them, a trimmed one leaving words out, a repeated one putting them in twice, one split in two hearing a word
+// across the seam once, a segment's end to the microsecond; with no duration, the video's end where its last segment
+// ends; heard.ts missing said, --words read without it), the sentence each edge cuts, frame
 // boundaries as a half-open range with a rational rate, never into another word, a variable frame rate by the
 // source's own timestamps, two dropped frames in a steady rate found by them while clean 29.97 and 25 fps stay
 // constant, a steady file's last frame counted, a range past the end refused, an edge inside a caption's cue called an
@@ -16,12 +19,14 @@
 // fades and target carried over), the picture's clock everywhere (a sound that starts late stays late in audio, cut
 // and burn; an AAC source's first frame kept), captions' ASS (Encoding -1 for Arabic, a square frame's margins, the
 // outline and --box inside the box) and where burn draws it, burn's size, frame rate (a variable rate's 120 fps burst
-// capped by its closest frames, not its average), square pixels and bitrate (a noisy picture under 25 Mb/s), a
-// streamed WebM's length from its packets, and its true peak held at -1 dBTP after the AAC encode, sheet and its
-// guides, and check's exit codes (silence, black frames and pixels that aren't square warn, a true peak over -1 dBTP
-// fails). The project sits in a folder whose name has a space and an apostrophe, as the ass filter's path escaping has
-// to survive. No paid call; dub.py is a stand-in beside a copy of the script, except one run of the real one (through
-// uv), which finds no job. Needs ffmpeg with libass and drawtext on PATH (or FFMPEG), and uv; the WebM case needs
+// capped by its closest frames, not its average; a 1/90 s clock's two-tick frames, 45 fps, capped, with half a tick
+// allowed and not a whole one; the written file read on its own clock, refused over the cap; a 20 fps picture left
+// at 20, with how to raise it), square pixels and bitrate (a noisy picture under 25 Mb/s), a streamed WebM's length
+// from its packets, and its true peak held at -1 dBTP after the AAC encode, sheet and its guides, and check's exit
+// codes (silence, black frames and pixels that aren't square warn, a true peak over -1 dBTP fails, and so does 61 fps
+// held for two seconds, while a steady 60 on a millisecond clock passes). The project sits in a folder whose name has
+// a space and an apostrophe, as the ass filter's path escaping has to survive. No paid call; dub.py is a stand-in
+// beside a copy of the script, except one run of the real one (through uv), which finds no job. Needs ffmpeg with libass and drawtext on PATH (or FFMPEG), and uv; the WebM case needs
 // libvpx-vp9 and libopus (skipped, said, without). Run: bun evals/tests/test_shorts.ts
 import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -125,6 +130,15 @@ try {
   // frames 8.3 ms apart in the burst
   ff(['-f', 'lavfi', '-i', 'testsrc2=s=180x320:r=120:d=3', '-f', 'lavfi', '-i', 'sine=f=440:d=3:sample_rate=48000', '-vf', "select='lt(n\\,60)+not(mod(n\\,10))'", '-fps_mode', 'passthrough',
     '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', 'burst.mp4']);
+  // a 1/90 s clock (timescale 90): ten frames two ticks apart (45 fps), then seven ticks apart; 30 fps is three ticks
+  ff(['-f', 'lavfi', '-i', 'testsrc2=s=180x320:r=90:d=1', '-vf', "settb=1/90,setpts='if(lt(N\\,11)\\,2*N\\,20+7*(N-10))'", '-fps_mode', 'passthrough', '-enc_time_base', '1:90',
+    '-frames:v', '40', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-video_track_timescale', '90', 'tick90.mp4']);
+  // a sustained peak on a microsecond clock: 61 fps for two seconds, then 59 (60 on average, r_frame_rate 60); a steady
+  // 60 fps on a millisecond clock (16 and 17 ms apart); and a steady 20 fps
+  ff(['-f', 'lavfi', '-i', 'testsrc2=s=180x320:r=120:d=5', '-vf', "settb=1/1000000,setpts='if(lt(N\\,122)\\,N*1000000/61\\,2000000+(N-122)*1000000/59)'", '-fps_mode', 'passthrough',
+    '-enc_time_base', '1:1000000', '-frames:v', '240', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-video_track_timescale', '1000000', '-movflags', '+faststart', 'r61-59.mp4']);
+  ff(['-f', 'lavfi', '-i', 'testsrc2=s=180x320:r=60:d=2', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-video_track_timescale', '1000', '-movflags', '+faststart', 'ms60.mp4']);
+  ff(['-f', 'lavfi', '-i', 'testsrc2=s=180x320:r=20:d=2', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', 'f20.mp4']);
   // bursts of white noise over a quiet tone: at -1.5 dBTP as a WAV, ffmpeg's AAC at 192 kb/s takes its true peak over
   // -1 dBTP (to -0.7 with ffmpeg 9.0), and a 6 s picture for it
   ff(['-f', 'lavfi', '-i', 'anoisesrc=d=6:c=white:r=48000:a=0.9:seed=7', '-f', 'lavfi', '-i', "aevalsrc='0.05*sin(2*PI*220*t)|0.05*sin(2*PI*330*t)':s=48000:d=6",
@@ -342,6 +356,68 @@ try {
   j = clock('audio/mix.wav', 0, 1);
   expect('snap: a mix.wav replaced since its record (another sha256 than its outputs say) isn\'t placed by it: their own times, said', fresh.from === 2.0333 && j.text === 'Hello there.' && j.from === 0.0333
     && (j.notes ?? []).some((x: string) => /audio\/mix\.wav isn't the file it made .*: the words are taken at their own times, as they are/.test(x)), JSON.stringify(fresh) + JSON.stringify(j));
+  // each file video.json plays taken on its own, by soundtrack's heard.ts (Codex's fifth review's fixtures): a fresh
+  // +2 s record, the mix's first two seconds, then the raw voice from its start at 2 s: the voice's 0.2 s word is at
+  // 2.2 s, not hidden by the mix segment
+  receipt(sha(path.join(cv, 'data', 'words.json')), 2);
+  j = clock([{ file: 'audio/mix.wav', at: 0, from: 0, dur: 2 }, { file: 'audio/narration.wav', at: 2, from: 0, dur: 10 }], 2, 3);
+  expect('snap: a mix segment hides nothing another segment plays: the raw voice at 2 s puts its 0.2 s word at 2.2 s ("Hello there." from 2.0333)',
+    j.text === 'Hello there.' && j.from === 2.0333 && /audio\/narration\.wav: at 2 s from 0 s for 10 s/.test(j.source ?? ''), JSON.stringify(j));
+  /** A video `name` whose mix (`secs` long) was made from its words, its record placing the voice 2 s in. */
+  const mixed = (name: string, lines: object[], secs: number, video: object) => {
+    const d = path.join('videos', name);
+    write(path.join(d, 'data', 'words.json'), JSON.stringify({ audio: 'audio/narration.wav', lines }));
+    mkdirSync(path.join(root, d, 'audio'), { recursive: true });
+    ff(['-f', 'lavfi', '-i', `sine=f=250:d=${secs}:sample_rate=48000`, '-c:a', 'pcm_s16le', path.join(d, 'audio', 'mix.wav')]);
+    write(path.join(d, 'audio', 'mix.wav.request.json'), JSON.stringify({ data: { [`videos/${name}/data/words.json`]: sha(path.join(d, 'data', 'words.json')) }, outputs: { 'mix.wav': sha(path.join(d, 'audio', 'mix.wav')) },
+      resolved: { voice: [{ file: `videos/${name}/audio/narration.wav`, at: 2, end: 14 }], timing_data: { 'words.json': { layer: 'voice', shift_s: 2 } } } }));
+    write(path.join(d, 'video.json'), JSON.stringify({ fps: 30, ...video }));
+  };
+  // (one mix split at 2.5 s into two segments that carry on one another: "Hello." at 2.2-2.8 s in it is heard once,
+  // and a stretch starting inside its second half keeps the whole word)
+  mixed('split', [{ text: 'Hello.', words: [W('Hello.', 0.2, 0.8)] }], 12, { duration: 12, audio: [{ file: 'audio/mix.wav', at: 0, from: 0, dur: 2.5 }, { file: 'audio/mix.wav', at: 2.5, from: 2.5, dur: 9.5 }] });
+  j = json(run(['snap', '--video', 'split', '--from', '2', '--to', '3', '--json']).out);
+  const half = json(run(['snap', '--video', 'split', '--from', '2.6', '--to', '3', '--json']).out);
+  expect('snap: one mix split at 2.5 s into two segments hears "Hello." (2.2-2.8 s) once, and a stretch from inside its second half keeps it whole (from 2.0333, not 2.5)',
+    j.text === 'Hello.' && j.words === 1 && j.from === 2.0333 && half.text === 'Hello.' && half.words === 1 && half.from === 2.0333, JSON.stringify(j) + JSON.stringify(half));
+  // (a segment from 0.1 s for 0.2 s ends at 0.300 s, to the microsecond, as the render trims it: the word starting
+  // there isn't in it)
+  write(path.join('videos', 'edge', 'data', 'words.json'), JSON.stringify({ audio: 'audio/narration.wav', lines: [{ text: 'Hi. Yes.', words: [W('Hi.', 0.3, 0.5), W('Yes.', 1.2, 1.5)] }] }));
+  write(path.join('videos', 'edge', 'video.json'), JSON.stringify({ fps: 30, duration: 3, audio: [{ file: 'audio/narration.wav', at: 0.1, from: 0.1, dur: 0.2 }, { file: 'audio/narration.wav', at: 1, from: 1, dur: 1 }] }));
+  r = run(['snap', '--video', 'edge', '--from', '0', '--to', '0.9', '--json']);
+  j = json(r.out);
+  expect('snap: a segment from 0.1 s for 0.2 s ends at 0.300 s: the word starting there isn\'t heard (no word in 0-0.9 s)', r.code === 0 && j.words === 0 && j.text === '', r.out);
+  // (music/take.wav first, then audio/take.wav at 3 s, the words naming take.wav: with the second's sha256, it is
+  // theirs; with none, neither is, said)
+  const hv = path.join('videos', 'h');
+  mkdirSync(path.join(root, hv, 'music'), { recursive: true });
+  mkdirSync(path.join(root, hv, 'audio'), { recursive: true });
+  ff(['-f', 'lavfi', '-i', 'sine=f=200:d=3:sample_rate=48000', '-c:a', 'pcm_s16le', path.join(hv, 'music', 'take.wav')]);
+  ff(['-f', 'lavfi', '-i', 'sine=f=400:d=5:sample_rate=48000', '-c:a', 'pcm_s16le', path.join(hv, 'audio', 'take.wav')]);
+  const takeWords = (src: object) => write(path.join(hv, 'data', 'words.json'), JSON.stringify({ audio: 'take.wav', lines: [{ text: 'Hello. Bye.', words: [W('Hello.', 0.2, 0.6), W('Bye.', 1.0, 1.4)] }], ...src }));
+  write(path.join(hv, 'video.json'), JSON.stringify({ fps: 30, duration: 8, audio: [{ file: 'music/take.wav', at: 0, from: 0, dur: 3 }, { file: 'audio/take.wav', at: 3, from: 0, dur: 5 }] }));
+  takeWords({ audioSha256: sha(path.join(hv, 'audio', 'take.wav')) });
+  j = json(run(['snap', '--video', 'h', '--from', '3', '--to', '3.8', '--json']).out);
+  expect('snap: the file with the words\' sha256 is theirs, not an earlier one of the same name: "Hello." at 3.2 s, music/take.wav left aside, said',
+    j.text === 'Hello.' && j.from === 3.0333 && (j.notes ?? []).some((x: string) => /^music\/take\.wav has the name data\/words\.json gives the file it was timed on .* but not its sha256/.test(x)), JSON.stringify(j));
+  takeWords({});
+  j = json(run(['snap', '--video', 'h', '--from', '0', '--to', '1', '--json']).out);
+  expect('snap: two files played with the name the words give and nothing telling which: neither taken, said, the words at their own times',
+    j.text === 'Hello.' && j.from === 0.0333 && (j.notes ?? []).some((x: string) => /^2 files video\.json plays have the name .*none is taken/.test(x)), JSON.stringify(j));
+  // (no duration in video.json: the six-second mix played at 5 s ends the video at 11 s, where its last segment ends,
+  // not at the mix's 6 s)
+  mixed('late', [{ text: 'Hello there. Bye now.', words: [W('Hello', 0.2, 0.5), W('there.', 0.55, 0.9), W('Bye', 2.0, 2.3), W('now.', 2.35, 2.7)] }], 6,
+    { audio: [{ file: 'audio/music.wav', at: 0, from: 0, dur: 5 }, { file: 'audio/mix.wav', at: 5, from: 0, dur: 6 }] });
+  r = run(['snap', '--video', 'late', '--from', '7', '--to', '8', '--json']);
+  j = json(r.out);
+  expect('snap: with no duration in video.json, the video ends where its last segment does (11 s, not the mix\'s 6 s): 7-8 s finds "Hello there." at 7.2 s',
+    r.code === 0 && j.text === 'Hello there.' && j.from === 7.0333 && j.to === 8.2667, r.out);
+  // (the rule is soundtrack's: a copy of this script with no soundtrack skill beside it says so for --video, and reads
+  // --words without it)
+  r = run(['snap', '--video', 'v', '--from', '2.6', '--to', '5.0'], KIT);
+  const lone = run(['snap', '--words', 'talk-words.json', '--fps', '25', '--from', '1.5', '--to', '2.6', '--json'], KIT);
+  expect('snap --video: without the soundtrack skill beside it, says that scripts/heard.ts isn\'t there and where it looked (exit 2); --words needs no heard.ts',
+    r.code === 2 && /scripts\/heard\.ts, which isn't at .*skills\/soundtrack\/scripts\/heard\.ts/.test(r.out) && lone.code === 0 && json(lone.out).from === 0.84, r.out + lone.out);
   // a caption's cue that ends mid-sentence (words from `words`): its end isn't a sentence's
   write('cue-words.json', JSON.stringify({ lines: [
     { text: 'First. And a second one', words: [W('First.', 0.2, 0.6), W('And', 1.0, 1.2), W('a', 1.25, 1.3), W('second', 1.35, 1.6), W('one', 1.65, 1.9)] },
@@ -638,6 +714,49 @@ try {
   const rc = run(['check', 'out/burst.x.mp4']);
   expect('check: a 120 fps burst among 12 fps footage fails over 60 by its fastest frames, not passed on its average; burn --fps 30\'s copy passes',
     r.code === 1 && /FAIL  frame rate [\d.]+ fps, up to 1[12]\d(\.\d+)? fps: over 60/.test(r.out) && /ok    frame rate 30 fps$/m.test(rc.out), r.out + rc.out);
+  // (on a 1/90 s clock, two ticks are 45 fps and three are 30: half a tick is what rounding costs, not a whole one, so
+  // the two-tick run is capped, and what is written is read on its own clock)
+  /** A picture's frames' timestamps, in ticks of its time base, in order. */
+  const ptsOf = (file: string) => Bun.spawnSync([FFPROBE, '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts', '-of', 'csv=p=0', file], { cwd: root, stdout: 'pipe' }).stdout.toString()
+    .split(/\r?\n/).filter((l) => /\d/.test(l)).map(Number).sort((a, b) => a - b);
+  const pts90 = ptsOf('tick90.mp4');
+  r = run(['burn', 'tick90.mp4', '--fps', '30', '--out', 'out/tick90.x.mp4']);
+  const t90 = gaps('out/tick90.x.mp4');
+  expect('burn --fps 30: a 1/90 s clock\'s frames two ticks apart (45 fps) are capped to a constant 30, not passed as within a tick of 30',
+    vs(probe('tick90.mp4'))?.time_base === '1/90' && pts90.slice(0, 12).join(' ') === '0 2 4 6 8 10 12 14 16 18 20 27'
+    && r.code === 0 && t90.closest >= 1 / 30 - 1e-4 && /come as close as 22\.2 ms apart \(45 fps there, on a 1\/90 s clock/.test(r.out)
+    && /at most 30 fps \(its closest frames 33\.3 ms apart, within --fps 30\)/.test(r.out) && !/at most 45 fps/.test(r.out) && vs(probe('out/tick90.x.mp4'))?.avg_frame_rate === '30/1',
+    `${r.out}\nsource pts ${pts90.slice(0, 12).join(' ')}; written closest ${t90.closest}`);
+  // (the written file is read on its own clock, with none of the source's tick: an ffmpeg that leaves the fps filter
+  // out writes the 45 fps run on a 1/11520 s clock, and nothing is placed)
+  const capDir = mkdtempSync(path.join(os.tmpdir(), 'audara-nofps-'));
+  try {
+    const strip = path.join(capDir, 'nofps.ts');
+    writeFileSync(strip, `const a = process.argv.slice(2);\nconst i = a.indexOf('-vf');\nif (i >= 0) a[i + 1] = a[i + 1].split(',').filter((f) => !/^fps=/.test(f)).join(',');\n`
+      + `const p = Bun.spawnSync([${JSON.stringify(FFMPEG)}, ...a], { stdio: ['inherit', 'inherit', 'inherit'] });\nprocess.exit(p.exitCode ?? 1);\n`);
+    const fake = path.join(capDir, process.platform === 'win32' ? 'ffmpeg.cmd' : 'ffmpeg');
+    if (process.platform === 'win32') writeFileSync(fake, `@echo off\r\nbun "${strip}" %*\r\n`);
+    else writeFileSync(fake, `#!/bin/sh\nexec bun "${strip}" "$@"\n`, { mode: 0o755 });
+    const p = Bun.spawnSync(['bun', SCRIPT, 'burn', 'tick90.mp4', '--fps', '30', '--out', 'out/tick90.nofps.mp4'], { cwd: root, stdout: 'pipe', stderr: 'pipe', env: { ...process.env, FFMPEG: fake, FFPROBE } });
+    const out = p.stdout.toString() + p.stderr.toString();
+    expect('burn --fps 30: a written file over the cap on its own clock (the fps filter left out) is refused, nothing placed (exit 1)',
+      p.exitCode === 1 && /the encoded picture has frames 22\.2 ms apart \(45 fps, on its 1\/\d+ s clock\), over --fps 30/.test(out)
+      && !existsSync(path.join(root, 'out', 'tick90.nofps.mp4')) && !existsSync(path.join(root, 'out', 'tick90.nofps.part.mp4')), out);
+  } finally { rmSync(capDir, { recursive: true, force: true }); }
+  // (--fps only caps: a 20 fps picture stays 20, said, with a constant-rate conversion for raising it)
+  r = run(['burn', 'f20.mp4', '--fps', '30', '--out', 'out/f20.x.mp4']);
+  expect('burn --fps 30: a 20 fps picture stays 20, and burn says --fps only caps and how to raise a rate',
+    r.code === 0 && vs(probe('out/f20.x.mp4'))?.avg_frame_rate === '20/1' && /--fps only caps: the picture stays 20 fps on average/.test(r.out) && /-vf fps=30/.test(r.out), r.out);
+  // (check: a sustained 61 fps is over 60, the average and the stream's rate not put in its place; a steady 60 on a
+  // millisecond clock isn't)
+  r = run(['check', 'r61-59.mp4']);
+  expect('check: 61 fps for two seconds, then 59, on a microsecond clock fails over 60 (exit 1), its peak said',
+    vs(probe('r61-59.mp4'))?.time_base === '1/1000000' && ptsOf('r61-59.mp4').slice(0, 2).join(' ') === '0 16393'
+    && r.code === 1 && /FAIL  frame rate 60 fps, up to 61(\.0\d)? fps: over 60/.test(r.out) && (r.out.match(/^FAIL/gm) ?? []).length === 1, r.out);
+  r = run(['check', 'ms60.mp4']);
+  const ms60 = ptsOf('ms60.mp4');
+  expect('check: a steady 60 fps on a millisecond clock (16 and 17 ms apart) passes, X\'s 40 named',
+    vs(probe('ms60.mp4'))?.time_base === '1/1000' && ms60.slice(0, 4).join(' ') === '0 17 33 50' && r.code === 0 && /ok    frame rate 60 fps \(X on the web takes 40 at most/.test(r.out), r.out);
   // a WebM streamed to a pipe records no length (ffprobe: N/A): burn reads it from its packets, not -t 0
   const encs = Bun.spawnSync([FFMPEG, '-hide_banner', '-encoders'], { stdout: 'pipe' }).stdout.toString();
   if (/libvpx-vp9/.test(encs) && /libopus/.test(encs)) {
@@ -741,6 +860,8 @@ try {
   expect('usage: an option of another mode is refused (exit 2)', r.code === 2 && /isn't an option of snap/.test(r.out), r.out);
   r = run(['--help']);
   expect('usage: --help prints the header', r.code === 0 && /snap:/.test(r.out) && /check:/.test(r.out) && /half-open/.test(r.out) && /-1\.5 dBTP/.test(r.out) && !/import /.test(r.out), r.out.slice(0, 300));
+  expect('usage: --help says --fps only caps (a 20 fps picture stays 20) and names a constant-rate conversion to raise one, and half a tick of a clock',
+    /--fps only caps: a 20 fps picture stays 20/.test(r.out) && /-vf fps=30/.test(r.out) && /half a tick of its clock/.test(r.out), r.out.slice(0, 300));
 } finally {
   for (const d of [root, kit]) for (let i = 0; i < 20; i++) { try { rmSync(d, { recursive: true, force: true }); break; } catch { await Bun.sleep(200); } }
 }
