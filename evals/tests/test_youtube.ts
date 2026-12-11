@@ -322,6 +322,14 @@ try {
     };
     const srt = (text: string) => `1\n00:00:01,000 --> 00:00:03,000\n${text}\n`;
     const sha256 = (f: string) => new Bun.CryptoHasher('sha256').update(readFileSync(f)).digest('hex');
+    /** The video's mix as mix.py leaves it: audio/mix.wav (a stand-in) and its record, made from data/words.json as it
+     *  is now and naming that mix.wav's sha256 (outputs["mix.wav"]), placing the voice at `resolved`. */
+    const mixOf = (v: string, resolved: object) => {
+      mkdirSync(path.join(v, 'audio'), { recursive: true });
+      writeFileSync(path.join(v, 'audio', 'mix.wav'), `a stand-in mix, ${JSON.stringify(resolved)}`);
+      writeFileSync(path.join(v, 'audio', 'mix.wav.request.json'), JSON.stringify({ data: { 'videos/v/data/words.json': sha256(path.join(v, 'data', 'words.json')) }, resolved,
+        outputs: { 'mix.wav': sha256(path.join(v, 'audio', 'mix.wav')), 'music-only.wav': '0'.repeat(64) } }));
+    };
     /** A project with video v (10 s, narrated from 1 s), its YouTube package whole (three thumbnails, title,
      *  description, tags), and the files given (relative to videos/v/). */
     const project = (name: string, files: Record<string, string | Buffer>, words: object = { lines: [{ text: 'Our garden blooms.', words: said('Our garden blooms.', 1) }] }) => {
@@ -348,10 +356,8 @@ try {
       i1.code === 0 && /Our garden blooms\./.test(kept) && !/Old text/.test(kept) && !existsSync(path.join(iv, 'languages', 'en', 'subtitles.en.srt'))
       && /rewritten there, in place/.test(i1.out), i1.out + kept);
     // (the video plays its mix, made from these words, which places the voice after the video's end)
-    mkdirSync(path.join(iv, 'audio'), { recursive: true });
     writeFileSync(path.join(iv, 'video.json'), JSON.stringify({ fps: 30, duration: 10, audio: 'audio/mix.wav' }));
-    writeFileSync(path.join(iv, 'audio', 'mix.wav.request.json'), JSON.stringify({ data: { 'videos/v/data/words.json': sha256(path.join(iv, 'data', 'words.json')) }, resolved: { duration: 10,
-      voice: [{ file: 'videos/v/audio/narration.wav', at: 10.5, end: 12 }], timing_data: { 'words.json': { layer: 'voice', shift_s: 9.5 } } } }));
+    mixOf(iv, { duration: 10, voice: [{ file: 'videos/v/audio/narration.wav', at: 10.5, end: 12 }], timing_data: { 'words.json': { layer: 'voice', shift_s: 9.5 } } });
     const i2 = at(ip, ['srt', '--video', 'v', '--lang', 'en']);
     expect('srt: a run with nothing heard removes that file, as youtube.ts srt did', i2.code === 0 && /No subtitles/.test(i2.out)
       && !existsSync(path.join(iv, 'youtube', 'subtitles.en.srt')) && !existsSync(path.join(iv, 'languages', 'en', 'subtitles.en.srt')), i2.out);
@@ -441,15 +447,30 @@ try {
     // the video's end) says, so its package needs subtitles
     const dp = project('direct', {}), dv = path.join(dp, 'videos', 'v');
     writeFileSync(path.join(dv, 'video.json'), JSON.stringify({ fps: 30, duration: 10, audio: 'audio/narration.wav' }));
-    mkdirSync(path.join(dv, 'audio'), { recursive: true });
-    writeFileSync(path.join(dv, 'audio', 'mix.wav.request.json'), JSON.stringify({ data: { 'videos/v/data/words.json': sha256(path.join(dv, 'data', 'words.json')) }, resolved: { duration: 12,
-      voice: [{ file: 'videos/v/audio/narration.wav', at: 10.5, end: 12 }], timing_data: { 'words.json': { layer: 'voice', shift_s: 9.5 } } } }));
+    mixOf(dv, { duration: 12, voice: [{ file: 'videos/v/audio/narration.wav', at: 10.5, end: 12 }], timing_data: { 'words.json': { layer: 'voice', shift_s: 9.5 } } });
     const d1 = at(dp, ['check', '--video', 'v', '--full']);
     // (the same record, when the video plays that mix: nothing heard before the end, no subtitles asked for)
     writeFileSync(path.join(dv, 'video.json'), JSON.stringify({ fps: 30, duration: 10, audio: 'audio/mix.wav' }));
     const d2 = at(dp, ['check', '--video', 'v', '--full']);
     expect('check --full: a video playing narration.wav directly needs subtitles though an old mix record places the voice after its end; playing that mix, it doesn\'t',
       d1.code === 1 && /FAIL\s+package\s+no subtitles/.test(d1.out) && d2.code === 0 && !/no subtitles/.test(d2.out), d1.out + d2.out);
+    // codex's fourth review of 0d503d1 (2): another mix.wav at the same path since (its sha256 isn't the record's
+    // outputs["mix.wav"]): the record's placement isn't its, so the words are taken as they are, heard at 1 s
+    writeFileSync(path.join(dv, 'audio', 'mix.wav'), 'another mix, made by hand');
+    const d3 = at(dp, ['check', '--video', 'v', '--full']);
+    expect('check --full: a mix.wav replaced since its record (the voice no longer after the end) needs subtitles',
+      d3.code === 1 && /FAIL\s+package\s+no subtitles/.test(d3.out), d3.out);
+    // codex's fourth review (1): where video.json's segments play the mix. A fresh +2 s record has "Our garden blooms."
+    // at 3-4.4 s of the mix; a segment playing 0-2 s of it plays none of the narration (no subtitles asked for), one
+    // playing 3-5 s of it at 5 s plays all of it
+    const gp2 = project('segments', {}), gv = path.join(gp2, 'videos', 'v');
+    mixOf(gv, { duration: 12, voice: [{ file: 'videos/v/audio/narration.wav', at: 2, end: 8 }], timing_data: { 'words.json': { layer: 'voice', shift_s: 2 } } });
+    writeFileSync(path.join(gv, 'video.json'), JSON.stringify({ fps: 30, duration: 10, audio: [{ file: 'audio/music.wav', at: 0, dur: 5 }, { file: 'audio/mix.wav', from: 0, at: 5, dur: 2 }] }));
+    const m1 = at(gp2, ['check', '--video', 'v', '--full']);
+    writeFileSync(path.join(gv, 'video.json'), JSON.stringify({ fps: 30, duration: 10, audio: [{ file: 'audio/music.wav', at: 0, dur: 5 }, { file: 'audio/mix.wav', from: 3, at: 5, dur: 2 }] }));
+    const m2 = at(gp2, ['check', '--video', 'v', '--full']);
+    expect('check --full: narration video.json\'s segments never play (the mix\'s 0-2 s) needs no subtitles; the same narration played by a segment needs them',
+      m1.code === 0 && !/no subtitles/.test(m1.out) && m2.code === 1 && /FAIL\s+package\s+no subtitles/.test(m2.out), m1.out + m2.out);
 
     // claude's review of 1dacef3: in a brand-new project youtube.ts srt said its file was "as before 0.24.0", and that
     // subtitles.ts writes a new one to languages/en/ (it rewrites youtube/'s in place). Each message is true now

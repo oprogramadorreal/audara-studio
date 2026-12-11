@@ -137,8 +137,8 @@ read each as a native editor when you can, and say whose reading it is.
   refused without a translation, as is text that reads as another language, so a missing translation never
   ships under another language's name; `--own` says the narration really is in `--lang`.
 - With it: each translated sentence shown while its original sentence is spoken (its words spread over that
-  speech, never across a pause of a second or more; Japanese, Chinese and Thai split into their words
-  first); once the dub is placed from that text (the paragraphs it recorded, word for word, runs of spaces
+  speech, never across a pause of a second or more; Japanese, Chinese, Thai, Khmer, Lao and Burmese split into their
+  words first); once the dub is placed from that text (the paragraphs it recorded, word for word, runs of spaces
   as one: "nowhere" isn't "now here"), timed on the
   dubbed voice (made again after placing). `--on original` keeps a translation on the original voice
   (subtitles over the original speech), `--on dub` insists on the dub; a file on the voice the language's
@@ -151,22 +151,27 @@ read each as a native editor when you can, and say whose reading it is.
   words all fall outside it, or a paragraph it cuts whose sentences don't match the original's one for one,
   is left out and named (split it to match).
   `--vertical` makes lines for captions burned into a 9:16 frame (18 characters; Japanese, Chinese and
-  Korean 10, Thai 16).
+  Korean 10, Thai, Khmer, Lao and Burmese 16).
 - `--out <file.vtt>` writes WebVTT, for Bluesky. `--out` ends in .srt or .vtt and is never a file the run reads
   (by its path, or the same file by another name, a hard link), so a run with nothing heard never removes one;
   a file is written as a new one renamed over the old, so another name for the old keeps its bytes.
-- The words are taken where they are heard: their own times, plus the placement mix.py recorded for the voice
-  (`audio/mix.wav.request.json`) only when the video plays `audio/mix.wav` and that mix was made from these
-  words (the record holds this words.json's sha256); otherwise their own times, with a note saying which of
-  the two failed (a record of a mix the video doesn't play, words retimed since). A video.json segment that
-  plays the words' own file from another point is noted, not mapped.
+- The words are taken where they are heard. Which file they are heard in: the video's mix, when the video
+  plays `audio/mix.wav`, its record (`audio/mix.wav.request.json`) was made from these words (it holds this
+  words.json's sha256) and the mix is the one it made (its `outputs` sha256), so a word sits at its time plus
+  the voice's placement; else the words' own file, when the video plays it; else their own times, with a note
+  saying which failed (a mix the video doesn't play, words retimed since, a mix replaced since). Then onto the
+  video's clock through video.json's segments that play that file: `at` plus the time past `from`, a word cut
+  to its segment, one in no segment left out (not heard), a segment played twice heard twice. The engine's
+  scenes read words.json's own times, so a video that places its voice elsewhere shows its words early in its
+  scenes; the subtitles follow the sound.
 - Media outside a project: `--words <words.json> [--translation <narration.txt>] --out <file>`.
 - Lines and speeds follow Netflix's guides (42 characters a line, Japanese 13, Korean and Chinese 16; two
   lines; 5/6 s to 7 s on screen). They carry the narration word for word, so a fast voice reads fast: the
   report gives the speed against the language's guide, to mention, not to fix by cutting words.
 - Japanese and Chinese have no spaces: a space after each sentence's last mark in `narration.txt` lets the
   dub time each sentence (the voice doesn't read spaces); the subtitles leave the spaces out. Thai has none
-  between words either: its lines break between words, as theirs do.
+  between words either, only between phrases: its lines break between words (35 a line, Netflix's Thai guide),
+  and words timed one by one are joined with none. Khmer, Lao and Burmese, with no Netflix guide, take Thai's.
 - Words the picture shows in the video's language while nobody speaks (a count, a label) can get timed notes:
   `languages/<code>/notes.tsv`, `time<TAB>seconds<TAB>[the words]`, placed where no narration subtitle is (an
   older project's `youtube/<code>/notes.tsv` is read when the new folder has none and it was written for the

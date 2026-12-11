@@ -18,12 +18,23 @@ One 9:16 master plays everywhere: MP4, H.264 High, yuv420p, a closed GOP, the in
 |---|---|---|---|
 | YouTube Shorts | 3:00 | | over 1:00 with any copyright claim: blocked everywhere |
 | Instagram | 20 min (app) | 300 MB (API) | over 3:00: shown only to followers |
-| TikTok | 60 min | 30 GB (Studio Web; the posting API: 4 GB) | Creator Rewards pays only over 1:00; the posting API takes 360 to 4096 px a side, the only size limit TikTok gives |
+| TikTok | 60 min | 30 GB (Studio Web; the posting API: 4 GB) | Creator Rewards pays only over 1:00; the posting API takes 360 to 4096 px a side (the app and Studio Web give no size limit; the web upload asks for 720x1280 or more) |
 | X | 2:20 free, longer with Premium | 512 MB free | web upload: at most 1920x1200 or 1200x1900, 40 fps, 25 Mbps of video, shapes 1:2.39 to 2.39:1 |
 | Facebook | no limit for Reels in the app | | API: 90 s for Reels |
 | LinkedIn | 15 min | 5 GB | |
 | Threads | 5 min | 1 GB | width at most 1920 |
 | Bluesky | 10 min (since August 2026) | 300 MB | |
+
+`social.ts check` holds a file to the way it goes up: by hand, in the place's app or on its website (the
+default), or through its publishing API (`--route api`: a scheduler, or a script). A limit only the API
+documents is a note by hand and a FAIL through the API: TikTok's 360 to 4096 px a side, 4 GB and 2,200
+characters (its 3:00, which some accounts pass, a warning); Instagram's 3 s to 15:00 and 300 MB; Facebook's 3 to
+90 s, 24 to 60 fps and codecs. X's web upload limits are notes through its API, where the API's own (60 fps,
+1:3 to 3:1) hold. For the other places no separate API limits were read.
+
+A frame rate is judged by the fastest the file holds, beside its average: the shortest time 3 frame intervals
+in a row all stay within, from its packets' times (no decoding), so one frame early, late or extra doesn't
+count. A variable-rate file can average 24 fps with half a second at 120, which X's 40 fps refuses.
 
 The codecs each place lists: Instagram and Threads, H.264 or HEVC with AAC; TikTok's posting API, H.264, H.265,
 VP8 or VP9 (its only list); Facebook's Reels publishing API, H.264 or H.265 (VP9 and AV1 also), AAC-LC; X
@@ -58,7 +69,7 @@ words, not the picture).
 | YouTube Shorts | title 100 (about 40 show), description 5,000 | up to 3 show by the title; over 60 and all are ignored | not clickable: Related video, set in Studio |
 | Instagram | caption 2,200, @mentions 20 | at most 5 (since December 2025, reported) | not clickable: "link in bio" |
 | TikTok | caption 2,200 (the posting API; the app may take more, reported) | 2 to 3 (TikTok's advice); 5 at most (reported) | not clickable: "link in bio" |
-| X | 280, counted as X counts (most characters 1; Chinese, Japanese, Korean and emoji 2; any link 23, found as X finds it: a bare domain such as audara.io, and a file name that looks like one, main.py or README.md, is a link too, under any ending in twitter-text's own lists, a.camera and b.photography included); Premium 25,000, cut in the feed | 0 or 1 (reported: X's owner calls them unneeded; none in X ads) | clickable |
+| X | 280, counted as X counts (most characters 1; Chinese, Japanese, Korean and emoji 2; any link 23, found as X finds it: a bare domain such as audara.io, and a file name that looks like one, main.py or README.md, is a link too, under any ending in twitter-text's own lists, a.camera and b.photography included; with no path, a port or a query after a bare domain is text: example.com?utm_source=video is 23 + 17); Premium 25,000, cut in the feed | 0 or 1 (reported: X's owner calls them unneeded; none in X ads) | clickable |
 | Facebook | the caption; no limit that matters | up to 5 (Facebook's advice) | links lower reach |
 | LinkedIn | 3,000, about 140 shown before "see more" | no figure documented | clickable |
 | Threads | 500 | no figure documented | clickable |
@@ -146,7 +157,7 @@ sources fit its STEM feed.
 ## X
 
 Web composer: the video, then "Upload captions (.srt)" when it's clean. The free web upload takes at most
-1920x1200 or 1200x1900, 40 fps and 25 Mbps of video: a 720x1280 30 fps copy of the approved language version,
+1920x1200 or 1200x1900, 40 fps (its fastest frames, not its average) and 25 Mbps of video: a 720x1280 30 fps copy of the approved language version,
 beside it (`shorts.ts burn <name>.<version>.mp4 --size 720x1280 --fps 30 --out
 <name>.<version>.x-web-720p30.mp4`; burn holds it under 25 Mbps and reports the bitrate it measured). It takes shapes from 1:2.39 to
 2.39:1 (X's API, a scheduler's route, 1:3 to 3:1): a wider picture needs a 16:9 version. Free accounts: 2:20 and
@@ -190,7 +201,7 @@ API (caption 2,200, cover timestamp, containers and codecs, 360 to 4096 px a sid
 developers.tiktok.com/doc/content-posting-api-media-transfer-guide). X Help: video upload FAQ (help.x.com/en/using-x/x-videos), captions
 (help.x.com/en/using-x/upload-caption-srt-file), counting characters (developer.x.com, twitter-text v3:
 every domain without a protocol counts as a link, under the endings in its 3.1.0 lists, validGTLD.js and
-validCCTLD.js).
+validCCTLD.js, which `scripts/twitter-text-tlds.ts` keeps with their Apache License 2.0).
 LinkedIn Help: video specs, captions, automatic captions (linkedin.com/help/linkedin/answer/a1360638). Threads:
 Meta's developer docs (video, alt text). Bluesky: its blog
 (video formats, 11 September 2024; video length, August 2026) and lexicon (captions, alt text). Hashtag caps and the reported numbers: from the

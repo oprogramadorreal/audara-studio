@@ -513,16 +513,24 @@ sources), shaped the split:
 - **One file fits all, with one exception.** H.264, 4:2:0, AAC, the index at the front, 30 or 60 fps, at
   1080x1920, plays everywhere; X's web upload refuses more than 1920x1200 or 1200x1900, 40 fps, 25 Mbps of
   video, or a shape past 2.39:1, so X gets a 720x1280 30 fps copy of the approved language version beside it,
-  named as its encode, never in its place. `social.ts check` fails a file only on what that place documents (a
-  codec or container outside its own list, its sizes, TikTok's API's 360 to 4096 px a side, its length); a
+  named as its encode, never in its place. A frame rate is the fastest the file holds, over three frame gaps
+  in a row (one stray frame doesn't count), not its average: a 120 fps burst in 12 fps footage averaged 26 and
+  passed X's 40; `burn --fps` caps that, then measures what it wrote. `social.ts check` fails a file only on
+  what that place documents for the way it goes up (a codec or container outside its own list, its sizes, its
+  length; by hand by default, `--route api` for a scheduler or a script: TikTok's 360 to 4096 px a side is an
+  API limit, which failed a 320x320 file uploaded by hand); a
   still picture fails everywhere, and a file that records no length (a WebM streamed while recording) is
   measured from its packets, a warning only when that fails too (failing it refused valid recordings); a
   shape is judged as it displays (non-square pixels), sizes by stored pixels; what merely suits every place
-  is a note. `burn` holds the picture near 20 Mb/s (CRF 18 alone made a noisy X copy 128 Mbps) and writes
+  is a note. `burn` measures a streamed WebM's length from its packets too (it read none, and cut nothing), and
+  holds the picture near 20 Mb/s (CRF 18 alone made a noisy X copy 128 Mbps) and writes
   square pixels, as `cut` and `cover` do (an anamorphic 80x80 box came out 120x80). X counts a bare domain
-  as a 23-character link under any ending in twitter-text 3.1.0's own lists, embedded whole (`audara.io`,
-  `README.md`, `a.camera`; a hand-picked list passed `a.camera` at 279 where X counts 294); the link notes
-  elsewhere skip a bare country-code name (`main.py`).
+  as a 23-character link under any ending in twitter-text 3.1.0's own lists, kept whole in their own file
+  with twitter-text's Apache 2.0 notice and license text (`audara.io`, `README.md`, `a.camera`; a hand-picked
+  list passed `a.camera` at 279 where X counts 294); a bare domain's link ends where its path would start, so
+  a query or a port after it counts as text (`example.com?utm_source=video` is 23 + 17); the link notes
+  elsewhere skip a bare country-code name (`main.py`). `cover` takes its frame from the track it measured (an
+  MKV with two picture tracks gave one's size and the other's frame).
 - **Speech without a script.** A talk filmed elsewhere has no timed words; `align.py transcribe` makes them
   on the machine (faster-whisper, free), and they are read before captions are drawn from them. Transcribe,
   `song` (the corrected transcript aligned) and `check` all decode the file where a player plays it: from its
@@ -538,17 +546,22 @@ sources), shaped the split:
   (`source.language`, or `provenance.lang` after `align.py song`: correcting a transcript once let English
   words ship as French subtitles). Japanese, Chinese and Thai translations are split into words before they
   are spread over speech (a stretch once lost its Chinese caption whole), and a dub counts as placed from a
-  text only word for word, runs of spaces as one ("nowhere" isn't "now here").
+  text only word for word, runs of spaces as one ("nowhere" isn't "now here"). Khmer, Lao and Burmese, which
+  have no Netflix guide, take Thai's rule: 35 a line (Netflix's Thai guide), split into words, joined without
+  spaces where the timed words say nothing of them.
 - **Nothing written over what is read.** Every script refuses an output that is one of its inputs, by path
   or by file identity (a hard link), the inputs it finds for itself included (a dub's track, the words); a
   stretch never writes a whole video's subtitles, nor a voice the language's file doesn't follow. Files
   are written as new ones renamed over the old, so another name for the old (a hard link) keeps its bytes.
-- **Words where they are heard.** Subtitles and `snap` take `data/words.json`'s times plus the voice's
-  placement mix.py recorded, only when the video plays that mix and the mix was made from these words (the
-  record holds their sha256); otherwise the words' own times, with a note. Trusting the record alone moved an
-  SRT 4 s when the video played the narration directly, and shifted words retimed on the mix a second time.
-  A video.json segment playing the words' own file from another point is noted, not mapped: mapping through
-  segments was turned down, since the engine's scenes read the words as they are.
+- **Words where they are heard.** Subtitles, `snap` and YouTube's check find the file the words are heard
+  in: the video's mix when the video plays it, its record was made from these words (their sha256) and the
+  mix is the one it made (its own sha256), the voice's recorded placement added; else the words' own file
+  when the video plays it; else their own times, with a note. Then video.json's segments that play that file
+  put them on the video's clock (cut to a segment, left out where none plays, twice where one repeats).
+  Trusting the record alone moved an SRT 4 s for a video that played its narration directly, shifted words
+  retimed on the mix a second time, and kept a replaced mix's old timing; noting a segment instead of mapping
+  it put a word at 2.2 s that is heard at 7.2. The engine's scenes still read words.json's own times: a video
+  that places its voice elsewhere shows its words early there, which the subtitles don't copy.
 
 Considered and left out: a skill for languages (its description would compete with soundtrack's and with every
 delivery skill's, and its work is soundtrack's: timed words, voices, mixes); a skill per platform (eight

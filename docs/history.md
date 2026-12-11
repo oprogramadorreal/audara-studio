@@ -2695,9 +2695,13 @@ has: a check that pooled both folders once passed a superseded translation's sub
 every translation failed a YouTube package over Spanish made for TikTok; `youtube.ts srt` keeps the video's
 own subtitles there across a run that removed them, older notes are read only for the same translation (old
 notes once entered a new Spanish text), and a stretch never writes a whole video's subtitles, under any name.
-Subtitles and `snap` add the voice's placement from the mix's record only when the video plays that mix and it
-was made from these words: trusting the record alone moved an SRT 4 s for a video that played its narration
-directly. `subtitles.ts` also cuts a stretch of the video for a
+Subtitles and `snap` take the words where they are heard: in the mix, the voice's placement from its record
+added, only when the video plays that mix, it was made from these words and it is the file the record made
+(trusting the record alone moved an SRT 4 s for a video that played its narration directly, and kept a
+replaced mix's timing), then through video.json's segments onto the video's clock (a segment noted instead of
+mapped left a word heard at 7.2 s at 2.2). Thai's lines are 35, Netflix's Thai guide, and Khmer, Lao and
+Burmese, which have none, take Thai's rule (they were treated as spaced, so a stretch of one lost its caption).
+`subtitles.ts` also cuts a stretch of the video for a
 short (`--from`/`--to`, timed from its start, saying when an edge cuts a word or a sentence), writes lines for a
 vertical frame (`--vertical`), follows the voice it is told (`--on original|dub`), writes WebVTT, and refuses a
 "translation" that reads as another language or a `--lang` other than the one the words declare, since a
@@ -2710,13 +2714,15 @@ per language (`en`, `es`, `es-dub`, `clean`), its record in `videos/<video>/shor
 `social-package` writes each place's post (YouTube Shorts, Instagram, TikTok, X, Facebook, LinkedIn, Threads,
 Bluesky) with `social.ts check` counting text as each place counts it (X's weights, Bluesky's graphemes) and
 checking the file against each place's own limits (a codec outside a place's documented list fails there, not
-everywhere), and `social.ts cover` for a cover frame. A short's sound and picture share one clock, the first
+everywhere; a limit only a place's API documents fails only with `--route api`, since TikTok's 360 px minimum
+failed a file uploaded by hand), and `social.ts cover` for a cover frame. A short's sound and picture share one clock, the first
 displayed frame's: a cut that started the sound at zero once moved a tone that began 0.8 s late to the first
 frame. A dub's track is taken only when `dub.py` finds it current, so one whose freshness can't be told is
 refused too. No script writes over its own input, the ones it finds itself and hard links included (a dub cut
 once replaced its language's 12 s track with 1 s). A frame rate is constant only when every timestamp is on its
 grid (two dropped frames once passed a 1% test and froze edges between real frames), and a cut on a varying
-rate takes its sound from its first frame's time. `burn` measures the true
+rate takes its sound from its first frame's time; a top rate is the fastest a file holds, not its average (a
+120 fps burst averaging 26 passed X's 40), and `burn --fps` holds it. `burn` measures the true
 peak after the AAC encode and encodes the sound again quieter while it is over -1 dBTP (a WAV at -1.5 came out
 at +0.1), and holds the picture near 20 Mb/s (a noisy X copy came out at 128 Mbps), in square pixels. A talk with no script gets its words from `align.py transcribe` (faster-whisper, local, free), and
 `song` aligns the corrected transcript on the same clock, gaps inside the track kept (one put a word 1 s early
@@ -2733,6 +2739,9 @@ only in its web composer, and refuses over 1920x1200 or 1200x1900 and 40 fps the
 over a minute with a copyright claim a Short is blocked; a 3-minute Reel is the most Instagram recommends to
 non-followers. So captions are burned in everywhere by default, with the SRT kept beside. The caption box (x 120 to
 780, above y 1248) is what the four apps' buttons and text leave clear on 1080x1920.
+
+X's tables of domain endings are twitter-text 3.1.0's, in their own file with its Apache 2.0 license and a NOTICE
+entry.
 
 **Left out:** a languages skill (its description would compete with soundtrack's and every delivery skill's); a
 skill per platform; shorts inside code-video; posting through the places' APIs; AI reframing models. **Not run:**

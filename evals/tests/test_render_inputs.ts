@@ -301,6 +301,19 @@ test('a delivery folder a source names (a scene importing a short\'s record) is 
   edit('videos/one/shorts/teaser/short.json');
   check(fingerprint() === gone, 'shorts/ stayed an input once no source named it');
 });
+test('a delivery folder named only by another one a scene imports is an input too (shorts/ re-exporting posts/)', () => {
+  const scene = 'videos/one/scenes/title.ts', relay = 'videos/one/shorts/title/index.ts', data = 'videos/one/posts/launch/title.json';
+  write(scene, "export { default } from '../shorts/title';\n");
+  write(relay, "export { default } from '../../posts/launch/title.json';\n");
+  write(data, '{"text": "Launch day"}');
+  const before = fingerprint();
+  write(data, '{"text": "New launch day"}');
+  check(fingerprint() !== before, 'a posts/ file reached through shorts/ was excluded');
+  for (const f of [scene, relay, data]) rmSync(path.join(scratch, f));
+  const after = fingerprint();
+  edit('videos/one/posts/linkedin/en/text.txt');
+  check(fingerprint() === after, 'posts/ stayed an input once nothing reached it');
+});
 test('the shipped render.ts, which names every delivery folder in its comments, makes none of them an input', () => {
   const own = path.join(scratch, 'scripts', 'render.ts'), had = existsSync(own) ? readFileSync(own) : null;
   mkdirSync(path.dirname(own), { recursive: true });

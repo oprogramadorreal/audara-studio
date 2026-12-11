@@ -24,13 +24,15 @@
 //             vary, where, and its edges are the source's own frames, given as their timestamps in its time base,
 //             with the constant rate cut makes it; a steady one ends after its last frame, counted. A --from past the
 //             source's end, or a stretch with no frame left, is refused. --video reads data/words.json where the
-//             words are heard: their times (where they are in the voice file they were timed on), plus the mix's
-//             placement of that voice (audio/mix.wav.request.json: the shift, and only words the mix plays) when the
-//             video plays that mix (video.json's audio is audio/mix.wav, or a segment of it plays it) and the mix was
-//             made from these words (its record's hash of data/words.json is the file's now); else their own times,
-//             with a note saying which isn't so. When a segment of video.json's audio plays the file the words were
-//             timed on (words.json's "audio" or source.audio, or its audioSha256) from another point than its own
-//             time, a note says how far off they are if their times are that file's own. With --lang <code>, that
+//             words are heard: in the video's mix, at their times (in the voice file they were timed on) plus its
+//             placement of that voice (audio/mix.wav.request.json: the shift, and only words the mix plays), when the
+//             video plays audio/mix.wav, its record was made from these words (its hash of data/words.json is the
+//             file's now) and the mix is the one it made (its hash of mix.wav is the file's now); else in the file
+//             they were timed on (words.json's "audio" or source.audio, or its audioSha256), when the video plays it,
+//             at their times; else at their times, with a note saying which of those isn't so. Then on the video's
+//             clock: video.json's audio as one file plays it from 0; each segment of its list that plays that file
+//             puts a word at its "at" plus the word's time less its "from", cut to the segment, so a word no segment
+//             plays is left out and one a segment plays twice is there twice. With --lang <code>, that
 //             language's dub (dub/<code>/data/words-placed.json), refused unless placed from
 //             languages/<code>/narration.txt as it is now (its paragraphs, each run of whitespace one space): the
 //             edges stay as given (the short's range, one picture for every version), and a dubbed sentence either
@@ -91,7 +93,7 @@
 //             (Arial on Windows, Noto Sans elsewhere when installed). Right to left for Arabic, Hebrew, Persian and
 //             Urdu (from --lang, or the text). Reports the look, the box, and the longest line against it, estimated
 //             and, with an ffmpeg that has libass, as libass draws it, outline or box included (a line with no
-//             spaces, as Japanese, Chinese and Thai are written, doesn't wrap: break it in the SRT).
+//             spaces, as Japanese, Chinese, Thai, Khmer, Lao and Burmese are written, doesn't wrap: break it in the SRT).
 //   burn:     bun <skill>/scripts/shorts.ts burn <picture.mp4> --out <file.mp4> [--ass <file.ass>] [--audio <file.wav>]
 //             [--size 720x1280] [--fps 30] [--fontsdir <dir>]
 //             The file a destination takes: the picture from its first frame with the captions drawn in (--ass), the
@@ -103,7 +105,10 @@
 //             measured on speech over music): while it is over -1 dBTP, the sound alone is encoded again from its
 //             source, quieter by the excess and 0.5 dB, the picture copied, up to 4 times, each reported; still over,
 //             nothing is written (exit 1). --size scales it (720x1280 for X on the web), --fps caps its frame rate (30
-//             for X on the web, which takes 40 at most).
+//             for X on the web, which takes 40 at most) everywhere in the file, not on average: a picture with any two
+//             frames closer than 1/fps (a variable rate's burst too) is made a constant --fps, and the written file's
+//             closest frames are measured and reported (over the cap, nothing is written: exit 1). A file that
+//             records no length (a streamed WebM) is as long as its packets' times say.
 //   sheet:    bun <skill>/scripts/shorts.ts sheet <file.mp4> [--n 8 | --times <s,s,...>] [--guides] --out <file.png>
 //             Frames of a file in one image, as shown, each with its time. --guides draws the safe areas of the ad
 //             specs on a vertical, square or 4:5 frame (1080x1920's numbers as fractions: Google's 288/672/48/192 px
@@ -112,7 +117,8 @@
 //             title-safe area. They are ad-overlay guides: the platforms publish no safe area for posts.
 //   check:    bun <skill>/scripts/shorts.ts check <file.mp4> [--from <s> --to <s>]
 //             The delivered file: its length (against --to minus --from, to a frame), size (pixels that aren't
-//             square warn: an app that ignores their shape shows the picture stretched), frame rate, codecs,
+//             square warn: an app that ignores their shape shows the picture stretched), frame rate (the fastest
+//             it holds over three frame gaps, not its average), codecs,
 //             profile, pixel format, its index at the front (faststart), its sound's loudness and true peak (over
 //             -1 dBTP fails), and its first and last frames. Exit 1 when something fails; a warning doesn't fail it.
 //             A silent sound and a black first or last frame are warnings, things to look at (a passage can be silent
@@ -368,7 +374,7 @@ const label = (text: string, x: number, y: number, size: number, color = 'white'
  *  (upright, in square pixels); `stored` is its frame as stored and `sar` the shape of its pixels (1: square; 2/3:
  *  each a third narrower than tall, as anamorphic footage is), so a 720x480 frame of 2:3 pixels is shown 480x480. */
 type Media = { file: string; w: number; h: number; stored: { w: number; h: number }; sar: number; fps: number; avgFps: number; rate: Rate | null; vfr: boolean;
-  irregular: string; frames?: Frames; duration: number; vdur: number; adur: number; v?: any; a?: any; format: any };
+  irregular: string; frames?: Frames; duration: number; vdur: number; adur: number; measured: boolean; v?: any; a?: any; format: any };
 /** A picture's frames as its packets give them (no decoding): their timestamps in its time base, in order. */
 type Frames = { tb: string; pts: number[] };
 function readFrames(file: string, v: any): Frames {
@@ -400,12 +406,29 @@ function irregularity(f: Frames, c: Rate, k: number): string {
     ? `after its frame at ${t(k - 1).toFixed(4)} s the next comes ${(t(k) - t(k - 1)).toFixed(4)} s later, ${step(k).toFixed(2)} frames at ${c.text}${step(k) > 1 ? ': a frame dropped there, or a pause' : ''}${all}`
     : `its frames drift off a steady ${c.text}: the one at ${t(k).toFixed(4)} s is a quarter frame or more off it${all}`;
 }
+/** Where each of a file's streams starts and ends by its packets' times (no decoding), by stream index: the length
+ *  of a file that records none (a WebM streamed as it was recorded: a browser's MediaRecorder, ffmpeg writing to a
+ *  pipe). A packet with no duration ends where it starts, plus `frame(index)`. */
+function packetSpans(file: string, frame: (index: number) => number): Map<number, { start: number; end: number }> {
+  const r = run(FFPROBE, ['-v', 'error', '-show_entries', 'packet=stream_index,pts_time,duration_time', '-of', 'csv=p=0', file]);
+  const spans = new Map<number, { start: number; end: number }>();
+  for (const line of r.out.split(/\r?\n/)) {
+    const [i, t, d] = line.split(',').map((x) => parseFloat(x));
+    if (!Number.isFinite(i) || !Number.isFinite(t)) continue;
+    const s = spans.get(i) ?? { start: Infinity, end: -Infinity };
+    s.start = Math.min(s.start, t);
+    s.end = Math.max(s.end, t + (Number.isFinite(d) && d > 0 ? d : frame(i)));
+    spans.set(i, s);
+  }
+  return spans;
+}
 /** A file as ffprobe reads it. `rate` is its picture's frame rate. With `frames` (snap, shots and cut, which cut on
  *  frames), every frame's timestamp is read (its packets, no decoding: a fraction of a second for ten minutes): the
  *  picture is constant only when each sits on a steady rate's grid, frame k at k / rate after the first within a
  *  quarter frame, none missing; else `vfr` is set (a phone's varying rate, frames dropped), `irregular` says where,
  *  and `rate` is the constant rate a cut of it is made at (the real one, else the common rate nearest its average).
- *  Without `frames`, `vfr` is r_frame_rate and avg_frame_rate more than 1% apart. */
+ *  Without `frames`, `vfr` is r_frame_rate and avg_frame_rate more than 1% apart. A file that records no length (a
+ *  streamed WebM: ffprobe says N/A) is as long as its packets' times say (`measured`). */
 function media(file: string, needPicture = true, frames = false): Media {
   const r = run(FFPROBE, ['-v', 'error', '-show_format', '-show_streams', '-of', 'json', file]);
   if (r.code !== 0) fail(`${rel(file)}: ffprobe can't read it (${lastLine(r.err)})`);
@@ -428,7 +451,6 @@ function media(file: string, needPicture = true, frames = false): Media {
   if (turned) sar = 1 / sar;
   if (Math.abs(sar - 1) < 1e-3) sar = 1;
   if (sar !== 1 && w) w = even(w * sar);
-  const duration = +j.format?.duration || 0;
   const real = rational(v?.r_frame_rate), avg = rational(v?.avg_frame_rate);
   let vfr = !!(real && avg && Math.abs(real.fps - avg.fps) / real.fps > 0.01);
   let R = real && real.fps <= 240 ? real : avg;
@@ -447,8 +469,22 @@ function media(file: string, needPicture = true, frames = false): Media {
     if (k > 0) irregular = irregularity(ft!, R, k);
   }
   if (needPicture && !R) fail(`${rel(file)}: ffprobe gives no frame rate for its picture`);
-  return { file, w, h, stored, sar, fps: R?.fps ?? 0, avgFps: avg?.fps || real?.fps || 0, rate: R, vfr, irregular, frames: ft, duration, vdur: +v?.duration || duration,
-    adur: +a?.duration || (a ? duration : 0), v, a, format: j.format ?? {} };
+  // its length: the file's, else (a streamed WebM records none, and ffmpeg would be told -t 0) its packets': each
+  // stream from its start to its last packet's end, the file from its start to the last end of all
+  let duration = +j.format?.duration || 0, vdur = +v?.duration || 0, adur = +a?.duration || 0;
+  const measured = !duration && !vdur && !adur && streams.length > 0;
+  if (measured) {
+    const spans = packetSpans(file, (i) => (v && i === v.index && R ? 1 / R.fps : 0));
+    const from = (s: any, span?: { start: number }) => (Number.isFinite(parseFloat(s?.start_time)) ? parseFloat(s.start_time) : span?.start ?? 0);
+    const vs = v ? spans.get(v.index) : undefined, as = a ? spans.get(a.index) : undefined;
+    if (vs && vs.end > from(v, vs)) vdur = vs.end - from(v, vs);
+    if (as && as.end > from(a, as)) adur = as.end - from(a, as);
+    const ends = [...spans.values()].filter((s) => Number.isFinite(s.end));
+    const t0 = from(j.format, { start: Math.min(...ends.map((s) => s.start)) });
+    if (ends.length) duration = Math.max(0, Math.max(...ends.map((s) => s.end)) - t0);
+  }
+  return { file, w, h, stored, sar, fps: R?.fps ?? 0, avgFps: avg?.fps || real?.fps || 0, rate: R, vfr, irregular, frames: ft, duration, vdur: vdur || duration,
+    adur: adur || (a ? duration : 0), measured, v, a, format: j.format ?? {} };
 }
 /** The filter that makes a picture's pixels square, at the size it is shown (m.w x m.h): first in every graph that
  *  places a window or a mark on it. Nothing for square pixels. */
@@ -551,74 +587,117 @@ const NOT_END = /^(\d{1,2}\.|mr\.|mrs\.|ms\.|dr\.|st\.|sr\.|sra\.|jr\.|vs\.|e\.g
  *  words came from one: the only times there that are exact). */
 type Word = { w: string; start: number; end: number; sent: boolean; first: boolean; last: boolean };
 
-const sha256Of = (file: string) => new Bun.CryptoHasher('sha256').update(readFileSync(file)).digest('hex');
-/** Where data/words.json's words are heard in the video (subtitles.ts reads them so). Their times are where they are
- *  in the voice file they were timed on; the video's mix places that voice and records it (audio/mix.wav.request.json:
- *  the shift, and the stretch where the mix plays the voice block), so the words move with it, but only when the
- *  video plays that mix (video.json's audio is audio/mix.wav, or one of its segments plays it) and the mix was made
- *  from these words (its record's hash of data/words.json is the file's now). Else the words' own times, the whole
- *  video, and a note saying which of the two isn't so. */
-function wordsTiming(vdir: string, vj: any, wf: string): { shift: number; from: number; to: number; note: string } {
-  const rec = path.join(vdir, 'audio', 'mix.wav.request.json');
-  const whole = { shift: 0, from: 0, to: Infinity, note: '' };
-  if (!existsSync(rec)) return whole;
-  let j: any;
-  try { j = JSON.parse(readText(rec)); } catch { return whole; }
-  const res = j?.resolved ?? {};
-  const td = res.timing_data?.['words.json'] ?? {};
-  const m = /^voice(?:\[(\d+)\])?$/.exec(String(td.layer ?? ''));
-  const row = m ? res.voice?.[+(m[1] ?? 0)] : undefined;
-  const ok = row && typeof row.end === 'number';
-  const placed = { shift: +(td.shift_s ?? 0) || 0, from: ok ? Math.max(0, +row.at || 0) : 0, to: ok ? +row.end : Infinity };
-  // (a record that leaves the words where they are: nothing to add, nothing to say)
-  if (Math.abs(placed.shift) < 0.0005 && !placed.from && placed.to === Infinity) return whole;
-  const n3 = (x: number) => `${x > 0 ? '+' : ''}${+x.toFixed(3)}`;
-  const what = `audio/mix.wav.request.json places the voice data/words.json was timed on ${n3(placed.shift)} s${ok ? ` (heard from ${+placed.from.toFixed(3)} to ${+placed.to.toFixed(3)} s)` : ''}`;
-  const asThey = 'the words are taken at their own times, as they are';
-  // (a) the video plays that mix: video.json's audio is it, or one of its segments plays it
-  const mix = path.join(vdir, 'audio', 'mix.wav');
-  const files: string[] = typeof vj?.audio === 'string' ? [vj.audio] : Array.isArray(vj?.audio) ? vj.audio.map((s: any) => s?.file).filter((f: any) => typeof f === 'string' && f) : [];
-  if (!files.some((f) => sameFile(path.resolve(vdir, f), mix))) {
-    return { ...whole, note: `${what}, but video.json plays ${files.length ? files.join(', ') : 'no audio'}, not audio/mix.wav: ${asThey}` };
+const HASHED = new Map<string, string>();
+/** A file's sha256, read a piece at a time (a long mix needn't sit in memory whole); '' when it can't be read. */
+function sha256Of(file: string): string {
+  const key = path.resolve(file);
+  if (!HASHED.has(key)) {
+    let h = '';
+    try {
+      const fd = openSync(key, 'r');
+      try {
+        const hash = new Bun.CryptoHasher('sha256'), buf = Buffer.alloc(1 << 22);
+        for (let n = 0; (n = readSync(fd, buf, 0, buf.length, null)) > 0;) hash.update(buf.subarray(0, n));
+        h = hash.digest('hex');
+      } finally { closeSync(fd); }
+    } catch {}
+    HASHED.set(key, h);
   }
-  // (b) the mix was made from these words: mix.py records each file it read by its path from the project, with its
-  // sha256 (the timing data under "data", the audio under "inputs"), and data/words.json's is the file's now
-  let recorded = '';
-  for (const kept of [j?.data, j?.inputs]) {
-    for (const [k, h] of Object.entries(kept && typeof kept === 'object' ? kept : {})) {
-      if (typeof h === 'string' && sameFile(path.resolve(ROOT, k), wf)) recorded = h.toLowerCase();
-    }
-  }
-  let sha = '';
-  try { sha = sha256Of(wf); } catch {}
-  if (!recorded || !sha || recorded !== sha) {
-    const why = recorded ? 'it was made from another data/words.json than this one (the words changed since: retimed on the finished mix, say)'
-      : 'it doesn\'t say which data/words.json it was made from';
-    return { ...whole, note: `${what}, but ${why}: ${asThey} (if they are still the voice file's own, mix again: soundtrack's mix.py)` };
-  }
-  return { ...placed, note: '' };
+  return HASHED.get(key)!;
 }
 
-/** A segment of video.json's audio list that plays the file data/words.json was timed on (by its name, words.json's
- *  "audio" or source.audio, as align.py, eleven.py tts and its songs write them, or by its audioSha256) somewhere else
- *  than at that file's own time: said (as subtitles.ts says it), since words timed on that file's own clock are early,
- *  or late, by that much, here and in the scenes. Not moved: only the mix's placement is added (wordsTiming). */
-function segmentNotes(vdir: string, vj: any, doc: any): string[] {
-  if (!Array.isArray(vj?.audio)) return [];
-  const fold = WIN || process.platform === 'darwin';
-  const base = (s: string) => { const b = path.basename(s.replace(/\\/g, '/')); return fold ? b.toLowerCase() : b; };
-  const names = [doc?.audio, doc?.source?.audio].filter((s): s is string => typeof s === 'string' && !!s).map(base);
-  const sha = typeof doc?.audioSha256 === 'string' ? doc.audioSha256.toLowerCase() : '';
-  const shaOf = (f: string) => { try { return statSync(f).size < 2 ** 30 ? sha256Of(f) : ''; } catch { return ''; } };
-  const out: string[] = [];
-  for (const s of vj.audio) {
-    if (typeof s?.file !== 'string' || !s.file) continue;
-    const at = +s.at || 0, from = +s.from || 0, off = at - from;
-    if (Math.abs(off) < 0.0005) continue;
-    if (!names.includes(base(s.file)) && !(sha && shaOf(path.resolve(vdir, s.file)) === sha)) continue;
-    out.push(`video.json plays ${s.file} (the file data/words.json was timed on) from ${+at.toFixed(3)} s${from ? ` (${+from.toFixed(3)} s into it)` : ''}: its words are taken at their own times, not moved; if those are ${s.file}'s own, they are ${+Math.abs(off).toFixed(3)} s ${off > 0 ? 'early' : 'late'} here and in the scenes`);
+/** A stretch of the video's sound: `file` (`name` as video.json gives it) played from `from` s into it, at `at` s in
+ *  the video, for `dur` s. video.json's audio as one file is one stretch, from 0 at 0 to its end. */
+type Seg = { file: string; name: string; at: number; from: number; dur: number };
+function playedAudio(vdir: string, vj: any): { list: boolean; segs: Seg[] } {
+  if (typeof vj?.audio === 'string' && vj.audio) return { list: false, segs: [{ file: path.resolve(vdir, vj.audio), name: vj.audio, at: 0, from: 0, dur: Infinity }] };
+  if (!Array.isArray(vj?.audio)) return { list: false, segs: [] };
+  return { list: true, segs: vj.audio.filter((s: any) => typeof s?.file === 'string' && s.file)
+    .map((s: any) => ({ file: path.resolve(vdir, s.file), name: s.file, at: Math.max(0, +s.at || 0), from: Math.max(0, +s.from || 0), dur: +s.dur > 0 ? +s.dur : Infinity })) };
+}
+/** How a words.json's times become the video's: shifted, kept to the stretch [from, to) of the file they are heard in,
+ *  then through `segs`, the segments of video.json's audio list that play that file (null: video.json's audio is that
+ *  file, its clock the video's). */
+type Place = { shift: number; from: number; to: number; segs: Seg[] | null };
+const AS_THEY_ARE: Place = { shift: 0, from: 0, to: Infinity, segs: null };
+
+/** Where data/words.json's words are heard in the video (subtitles.ts and youtube.ts read them by the same rule). The
+ *  file they are heard in: (i) the video's mix, audio/mix.wav, when the video plays it, its record
+ *  (audio/mix.wav.request.json) was made from these words (its sha256 of data/words.json is the file's now) and the
+ *  mix played is the one it made (its sha256 of mix.wav is the file's now: mix.py checks the same): a word at t in the
+ *  voice is at t + the record's shift in the mix, and only while the mix plays that voice block; (ii) else the file
+ *  they were timed on (words.json's "audio" or source.audio, by name, or its audioSha256), when the video plays it:
+ *  their times as they are, on it; (iii) else their times as they are, and a note saying which of those isn't so.
+ *  Then onto the video's clock: video.json's audio as that file plays it from 0 at 0; a list's segments that play it
+ *  each put a word at `at` + (its time - `from`) while it is inside [from, from + dur), cut to that window, so a word
+ *  no segment plays isn't heard and a segment played twice is heard twice. Segments of other files (music) aside. */
+function wordsTiming(vdir: string, vj: any, wf: string, doc: any): Place & { on: string; note: string } {
+  const played = playedAudio(vdir, vj);
+  const on = (file: string) => played.segs.filter((s) => sameFile(s.file, file));
+  const through = (segs: Seg[]) => (played.list ? segs : null);
+  const plays = played.segs.length ? [...new Set(played.segs.map((s) => s.name))].join(', ') : 'no audio';
+  const n3 = (x: number) => `${x > 0 ? '+' : ''}${+x.toFixed(3)}`;
+  // (i) the mix, as its record places the voice the words were timed on
+  const mix = path.join(vdir, 'audio', 'mix.wav'), recFile = path.join(vdir, 'audio', 'mix.wav.request.json');
+  let rec: any = null;
+  if (existsSync(recFile)) { try { rec = JSON.parse(readText(recFile)); } catch {} }
+  const mixSegs = on(mix);
+  const asThey = 'the words are taken at their own times, as they are';
+  let said = '', hint = '', placesNothing = true;
+  if (rec && typeof rec === 'object') {
+    const res = rec.resolved ?? {};
+    const td = res.timing_data?.['words.json'] ?? {};
+    const m = /^voice(?:\[(\d+)\])?$/.exec(String(td.layer ?? ''));
+    const row = m && Array.isArray(res.voice) ? res.voice[+(m[1] ?? 0)] : undefined;
+    const ok = row && typeof row.end === 'number';
+    const placed = { shift: +(td.shift_s ?? 0) || 0, from: ok ? Math.max(0, +row.at || 0) : 0, to: ok ? +row.end : Infinity };
+    placesNothing = Math.abs(placed.shift) < 0.0005 && !placed.from && placed.to === Infinity;
+    const why: string[] = [];
+    if (!mixSegs.length) why.push(`video.json plays ${plays}, not audio/mix.wav`);
+    else {
+      // (mix.py records each file it read by its path from the project, with its sha256: the timing data under "data",
+      // the audio under "inputs"; and what it wrote under "outputs")
+      let recorded = '';
+      for (const kept of [rec.data, rec.inputs]) {
+        for (const [k, h] of Object.entries(kept && typeof kept === 'object' ? kept : {})) {
+          if (typeof h === 'string' && sameFile(path.resolve(ROOT, k), wf)) recorded = h.toLowerCase();
+        }
+      }
+      if (!recorded || recorded !== sha256Of(wf)) {
+        why.push(recorded ? 'it was made from another data/words.json than this one (the words changed since: retimed on the finished mix, say)' : 'it doesn\'t say which data/words.json it was made from');
+        hint = ' (if they are still the voice file\'s own, mix again: soundtrack\'s mix.py)';
+      }
+      const made = typeof rec.outputs?.['mix.wav'] === 'string' ? rec.outputs['mix.wav'].toLowerCase() : '';
+      if (!made || !existsSync(mix) || made !== sha256Of(mix)) {
+        why.push(!made ? 'it doesn\'t say which audio/mix.wav it made (no outputs["mix.wav"])' : !existsSync(mix) ? 'audio/mix.wav, which video.json plays, isn\'t there'
+          : 'audio/mix.wav isn\'t the file it made (its sha256 isn\'t the record\'s outputs["mix.wav"]: replaced since), so where it has the voice can\'t be told');
+        hint ||= ' (mix again, soundtrack\'s mix.py, for a record of the mix the video plays)';
+      }
+    }
+    if (!why.length) return { ...placed, segs: through(mixSegs), on: mixSegs[0].name, note: '' };
+    said = `audio/mix.wav.request.json places the voice data/words.json was timed on ${n3(placed.shift)} s${ok ? ` (heard from ${+placed.from.toFixed(3)} to ${+placed.to.toFixed(3)} s)` : ''}, but ${why.join(', and ')}`;
   }
-  return out;
+  // (ii) the file the words were timed on, as align.py, eleven.py tts and its songs name it, or by its audioSha256
+  const caseless = WIN || process.platform === 'darwin';
+  const base = (s: string) => { const b = path.basename(s.replace(/\\/g, '/')); return caseless ? b.toLowerCase() : b; };
+  const named = [doc?.audio, doc?.source?.audio].filter((s): s is string => typeof s === 'string' && !!s);
+  const names = named.map(base);
+  const want = typeof doc?.audioSha256 === 'string' ? doc.audioSha256.toLowerCase() : '';
+  // (a file of a gigabyte or more isn't hashed here: found by its name only)
+  const hashOk = (f: string) => { try { return statSync(f).size < 2 ** 30; } catch { return false; } };
+  const own = played.segs.find((s) => names.includes(base(s.name))) ?? (want ? played.segs.find((s) => hashOk(s.file) && sha256Of(s.file) === want) : undefined);
+  if (own) {
+    // (a record that would have moved them, left aside, is said)
+    const where = played.list ? ', heard where video.json\'s segments play it' : '';
+    return { ...AS_THEY_ARE, segs: through(on(own.file)), on: own.name, note: said && !placesNothing ? `${said}: ${asThey}, on ${own.name}, the file they were timed on${where}` : '' };
+  }
+  // (iii) their own times, and why (nothing to say for one file played and nothing naming where the words are heard)
+  const ownFile = named[0] ?? (want ? `the file whose sha256 is ${want.slice(0, 12)}...` : '');
+  const note = said ? `${said}: ${asThey}${hint}`
+    : ownFile ? `data/words.json was timed on ${ownFile}, which video.json doesn't play (it plays ${plays}), and no mix record (audio/mix.wav.request.json) places it: ${asThey}`
+    : played.list ? `nothing says which file data/words.json was timed on (no audio or audioSha256 in it, and no mix record, audio/mix.wav.request.json), so where video.json's segments play its words can't be told: ${asThey}`
+    : '';
+  return { ...AS_THEY_ARE, on: '', note };
 }
 
 /** A language's folder: languages/<code>/, or a project's older youtube/<code>/ when that holds its translation and
@@ -675,10 +754,13 @@ function dubStatus(video: string, code: string): { row: { state?: string[]; next
   return { row, err };
 }
 
-/** A words.json's words in order, shifted, a sentence's end marked, only those heard between `from` and `to` (cut
- *  there when an edge cuts one). Words with no sentence marks at all, as lyrics often are, end one at each line's end;
- *  in punctuated words a line's end is not one (a caption's cue can end mid-sentence). */
-function wordsOf(doc: any, shift: number, from: number, to: number): Word[] {
+/** A words.json's words on the video's clock, in order, a sentence's end marked: shifted, only those heard between
+ *  `from` and `to` of the file they are heard in, then each segment that plays that file placing them where it plays
+ *  them (cut to it; a word no segment plays left out, one a segment plays twice there twice), as `place` says
+ *  (wordsTiming). Words with no sentence marks at all, as lyrics often are, end one at each line's end; in punctuated
+ *  words a line's end is not one (a caption's cue can end mid-sentence). */
+function wordsOf(doc: any, place: Place = AS_THEY_ARE): Word[] {
+  const { shift, from, to, segs } = place;
   const out: Word[] = [];
   const lines = (doc?.lines ?? []).map((line: any) => (line?.words ?? []).filter((w: any) => typeof w?.start === 'number' && typeof w?.end === 'number' && String(w.w ?? '').trim()));
   const ends = (t: string) => SENT_END.test(t) && !NOT_END.test(t);
@@ -689,9 +771,14 @@ function wordsOf(doc: any, shift: number, from: number, to: number): Word[] {
       out.push({ w: text, start: w.start + shift, end: w.end + shift, sent: marked ? ends(text) : i === ws.length - 1, first: i === 0, last: i === ws.length - 1 });
     });
   }
-  const lo = Math.max(0, from);
-  return out.filter((t) => t.end > lo && t.start < to).map((t) => ({ ...t, start: Math.max(lo, t.start), end: Math.min(to, t.end) }))
-    .sort((a, b) => a.start - b.start);
+  const heard: Word[] = [];
+  for (const t of out) {
+    for (const s of segs ?? [{ at: 0, from: 0, dur: Infinity }]) {
+      const a = Math.max(t.start, from, 0, s.from), b = Math.min(t.end, to, s.from + s.dur);
+      if (b > a) heard.push({ ...t, start: s.at + a - s.from, end: s.at + b - s.from });
+    }
+  }
+  return heard.sort((a, b) => a.start - b.start);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -731,21 +818,23 @@ function snap() {
       const doc = readJson(placed);
       if (!existsSync(narration)) fail(`the ${code} dub's translation, ${rel(narration)}, doesn't exist: what ${rel(placed)} was placed from can't be checked`);
       if (!placedFrom(doc, narration)) fail(`the ${code} dub in videos/${video}/dub/${code}/ was placed from another text than ${rel(narration)}, so its times aren't the words it says now. Place it again (free): ${dubCmd('place', video, code)}; then mix`);
-      words = wordsOf(doc, 0, 0, Infinity);
+      words = wordsOf(doc);
       source = `${rel(placed)} (the ${code} dub, in video time, placed from ${rel(narration)} as it is)`;
       dub = code;
     } else {
       const wf = path.join(vdir, 'data', 'words.json');
       if (!existsSync(wf)) fail(`videos/${video}/data/words.json doesn't exist: snap reads the narration's or lyrics' timed words (eleven.py tts, align.py, or align.py transcribe for speech with no script)`);
-      // (the words where they are heard: their times, plus the mix's placement when the video plays that mix and it
-      // was made from these words; else their own times, and a note saying why)
-      const { shift, from: plays, to: stops, note } = wordsTiming(vdir, vj, wf);
+      // (the words where they are heard: in the video's mix, shifted as its record places them, when the video plays
+      // the mix that record made from these words; else in the file they were timed on, when the video plays it; then
+      // through the segments of video.json that play that file. Else their own times, and a note saying why)
       const doc = readJson(wf);
-      words = wordsOf(doc, shift, plays, stops);
+      const heard = wordsTiming(vdir, vj, wf, doc);
+      const { shift, from: plays, to: stops, segs, note } = heard;
+      words = wordsOf(doc, heard);
       source = `${rel(wf)}${shift ? ` (${shift > 0 ? '+' : ''}${shift.toFixed(3)} s, where the video's mix plays them)` : ''}`;
       if (Number.isFinite(stops) || plays > 0) source += `, heard ${fix(plays, 2)} to ${Number.isFinite(stops) ? fix(stops, 2) : 'the end'} s`;
+      if (segs) source += `, on the video's clock where video.json plays ${heard.on}: ${segs.map((s) => `at ${+s.at.toFixed(3)} s from ${+s.from.toFixed(3)} s for ${Number.isFinite(s.dur) ? `${+s.dur.toFixed(3)} s` : 'the rest'}`).join('; ')}`;
       if (note) notes.push(note);
-      notes.push(...segmentNotes(vdir, vj, doc));
     }
     // the video's end: its final render, else video.json's length, else its mix's
     const render = path.join(ROOT, 'out', video, `${video}.mp4`), mix = path.join(vdir, 'audio', 'mix.wav');
@@ -760,7 +849,7 @@ function snap() {
     if (opt('lang')) fail('--lang picks a video\'s dub (with --video); with --words, name the dub\'s words file itself');
     const wf = inputPath(opt('words'), '--words <words.json>');
     const doc = readJson(wf);
-    words = wordsOf(doc, 0, 0, Infinity);
+    words = wordsOf(doc);
     source = rel(wf);
     if (doc?.source?.kind === 'captions') cues = String(doc.source.file ?? 'a caption file');
     if (opt('media')) {
@@ -991,7 +1080,7 @@ function parseSrt(file: string): Cue[] {
   return cues.sort((x, y) => x.start - y.start);
 }
 // (a language written without spaces: two of its lines join with nothing between them)
-const CJK = /[\p{Script=Thai}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u3000-\u303f\uff00-\uffef]/u;
+const CJK = /[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u3000-\u303f\uff00-\uffef]/u;
 const plain = (l: string) => l.replace(/<[^>]*>/g, '').replace(/\{\\[^}]*\}/g, '').trim();
 function joinLines(lines: string[]): string {
   return lines.map(plain).filter(Boolean).reduce((s, l) => !s ? l : s + (CJK.test(s.slice(-1)) && CJK.test(l[0]) ? '' : ' ') + l, '');
@@ -1596,8 +1685,29 @@ function burn() {
   }
   const cap = opt('fps') !== undefined ? rate(opt('fps')) : 0;
   if (opt('fps') !== undefined && !cap) fail(`--fps ${opt('fps')}: the most frames a second, such as 30`);
-  const outFps = cap && m.fps > cap + 0.01 ? cap : m.fps;
-  if (cap && m.fps <= cap + 0.01) notes.push(`the picture is ${+m.fps.toFixed(3)} fps, already within --fps ${cap}`);
+  // (--fps caps the rate everywhere in the file, not on average: no two frames closer than 1/cap. The source is judged
+  // by its closest pair of frames, from their timestamps: a variable rate's 120 fps burst among 12 fps footage
+  // averages under 30 and still has frames 8.3 ms apart. Any pair closer makes the whole picture a constant cap. One
+  // tick of the time base is allowed for: a 30 fps picture timed in milliseconds steps 33 and 34 ms)
+  let outFps = m.fps, srcTick = 0, capped = false;
+  const closestOf = (f: Frames) => {
+    const [n, d] = f.tb.split('/').map(Number);
+    let c = Infinity;
+    for (let i = 1; i < f.pts.length; i++) c = Math.min(c, (f.pts[i] - f.pts[i - 1]) * n / d);
+    return { closest: c, tick: n / d };
+  };
+  const ms = (s: number) => `${(s * 1000).toFixed(1)} ms`;
+  const fpsOf = (s: number) => (Number.isFinite(s) && s > 0 ? +(1 / s).toFixed(2) : 0);
+  const apart = (s: number) => (Number.isFinite(s) ? `its closest frames ${ms(s)} apart` : 'a single frame');
+  if (cap) {
+    const { closest, tick } = closestOf(readFrames(pic, m.v));
+    srcTick = tick;
+    const burst = closest < 1 / cap - tick - 1e-9;
+    if (m.fps > cap + 0.01 || burst) {
+      outFps = cap; capped = true;
+      if (burst && m.fps <= cap + 0.01) notes.push(`the picture's frames come as close as ${ms(closest)} apart (${fpsOf(closest)} fps there; ${+m.avgFps.toFixed(3)} fps on average, a variable rate): made a constant ${opt('fps')} fps, so no two are closer than 1/${opt('fps')} s`);
+    } else notes.push(`the picture is ${+m.fps.toFixed(3)} fps${m.vfr ? ` on a variable rate` : ''}, ${apart(closest)}: already within --fps ${opt('fps')}`);
+  }
   if (ass) {
     const head = readText(ass);
     const rx = +(/^PlayResX:\s*(\d+)/m.exec(head)?.[1] ?? 0), ry = +(/^PlayResY:\s*(\d+)/m.exec(head)?.[1] ?? 0);
@@ -1608,12 +1718,14 @@ function burn() {
   const vf: string[] = ['setpts=PTS-STARTPTS'];
   if (TW !== m.w || TH !== m.h || m.sar !== 1) vf.push(`scale=${TW}:${TH}:flags=lanczos`, 'setsar=1');
   if (m.sar !== 1) notes.push(`the picture's pixels aren't square (${sarText(m)}: stored ${m.stored.w}x${m.stored.h}, shown ${m.w}x${m.h}): written in square pixels at ${TW}x${TH}`);
-  if (outFps !== m.fps) vf.push(`fps=${outFps}`);
+  if (capped) vf.push(`fps=${rational(opt('fps'))!.text}`);
   if (ass) vf.push(`ass=filename=${filterPath(ass)}${fontsdir ? `:fontsdir=${filterPath(fontsdir)}` : ''}`);
   // (an untagged picture is taken as HD video is, BT.709, and tagged so: players guess otherwise)
   if (!m.v?.color_space || m.v.color_space === 'unknown') vf.push('setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709');
   vf.push('format=yuv420p');
   const length = m.vdur;
+  if (!(length > 0)) fail(`${rel(pic)}: no length to read, from the file or its packets' times`);
+  if (m.measured) notes.push(`${rel(pic)} records no length (a WebM streamed as it was recorded, say): ${length.toFixed(3)} s, measured from its packets`);
   const args = ['-i', pic];
   if (sound) args.push('-i', sound);
   const aIn = sound ? media(sound, false) : undefined;
@@ -1667,6 +1779,16 @@ function burn() {
       }
     }
   }
+  // (the cap read on what was written: its closest frames, by their timestamps, allowing a tick of each time base)
+  let fastest = '';
+  if (cap) {
+    const { closest, tick } = closestOf(readFrames(part, media(part).v));
+    if (closest < 1 / cap - tick - srcTick - 1e-9) {
+      rmSync(part, { force: true });
+      broke(`the encoded picture has frames ${ms(closest)} apart (${fpsOf(closest)} fps), over --fps ${opt('fps')}: ${rel(out)} isn't written`);
+    }
+    fastest = `${Number.isFinite(closest) ? `, at most ${fpsOf(closest)} fps` : ''} (${apart(closest)}, within --fps ${opt('fps')})`;
+  }
   place(part, out);
   const got = media(out);
   if (has) {
@@ -1682,7 +1804,7 @@ function burn() {
   const mbps = (x: number) => (Number.isFinite(x) ? `${x.toFixed(x < 1 ? 2 : 1)} Mb/s` : 'unknown');
   if (fileMbps > POST_MBPS) notes.push(`${mbps(fileMbps)} on average, over the ${POST_MBPS} Mb/s X on the web and Instagram's publishing API take: a smaller --size, or a picture with less noise or grain`);
   console.log(`burn: ${rel(pic)}${ass ? ` + ${rel(ass)}` : ''}${sound ? ` + ${rel(sound)}` : ''} -> ${rel(out)}`);
-  console.log(`  ${got.w}x${got.h}, ${+got.fps.toFixed(3)} fps, ${got.vdur.toFixed(3)} s, H.264 ${got.v?.profile ?? ''} ${got.v?.pix_fmt ?? ''}, ${got.a ? `AAC ${got.a.sample_rate} Hz ${got.a.channels} ch, true peak ${db(peak, 'dBTP')}` : 'no sound'}, ${mb} MB`);
+  console.log(`  ${got.w}x${got.h}, ${+got.fps.toFixed(3)} fps${fastest}, ${got.vdur.toFixed(3)} s, H.264 ${got.v?.profile ?? ''} ${got.v?.pix_fmt ?? ''}, ${got.a ? `AAC ${got.a.sample_rate} Hz ${got.a.channels} ch, true peak ${db(peak, 'dBTP')}` : 'no sound'}, ${mb} MB`);
   console.log(`  bitrate ${mbps(fileMbps)} on average, the picture ${mbps(picMbps)} (held near ${MAX_MBPS}; X on the web and Instagram's publishing API take ${POST_MBPS} at most)`);
   for (const x of notes) console.log(`  note: ${x}`);
   console.log(`  check it: bun <skill>/scripts/shorts.ts check ${rel(out)}; look at it: sheet ${rel(out)} --guides --out <file.png>`);
@@ -1816,11 +1938,19 @@ function check() {
     if (sw % 2 || sh % 2) bad(`size ${sw}x${sh}: odd, which H.264 players refuse`);
     else if (m.sar !== 1) warn(`size ${sw}x${sh} in pixels that aren't square (${sarText(m)}), shown ${m.w}x${m.h} (${shape}): an app that ignores the pixels' shape shows it stretched. burn writes square pixels`);
     else ok(`size ${m.w}x${m.h} (${shape})`);
-    // frame rate
+    // frame rate: the fastest the file holds, three frame gaps in a row (one stray frame doesn't count), as social.ts
+    // check judges it: a 120 fps burst among 12 fps footage averages under 30
     const real = rate(v.r_frame_rate), avg = rate(v.avg_frame_rate);
     if (real && avg && Math.abs(real - avg) / real > 0.005) warn(`frame rate ${+avg.toFixed(3)} fps on average against ${+real.toFixed(3)} fps: a variable rate, which some apps play unevenly`);
-    if (F > 60.01) bad(`frame rate ${+F.toFixed(3)} fps: over 60, more than the destinations play`);
-    else ok(`frame rate ${+F.toFixed(3)} fps${F > 40.01 ? ' (X on the web takes 40 at most: burn --fps 30 for it)' : ''}`);
+    const fr = readFrames(file, v), [tn, td] = fr.tb.split('/').map(Number);
+    const gaps = fr.pts.slice(1).map((x, i) => (x - fr.pts[i]!) * tn! / td!).filter((x) => x > 1e-6);
+    let held = Infinity;
+    for (let i = 0; i + 3 <= gaps.length; i++) held = Math.min(held, Math.max(gaps[i]!, gaps[i + 1]!, gaps[i + 2]!));
+    // (a clock in milliseconds reads a steady rate a little fast or slow: within 3% of the stream's own, its own)
+    const top = Number.isFinite(held) && 1 / held > F * 1.03 ? 1 / held : F;
+    const shown = top > F ? `${+F.toFixed(3)} fps, up to ${+top.toFixed(2)} fps` : `${+F.toFixed(3)} fps`;
+    if (top > 60.01) bad(`frame rate ${shown}: over 60, more than the destinations play (burn --fps 30 makes it constant)`);
+    else ok(`frame rate ${shown}${top > 40.01 ? ' (X on the web takes 40 at most: burn --fps 30 for it)' : ''}`);
     // codecs
     if (v.codec_name !== 'h264') bad(`video codec ${v.codec_name}: the destinations all take H.264 (burn writes it)`);
     else if (!/^high$/i.test(v.profile ?? '')) warn(`H.264 profile ${v.profile}: burn writes High, which every destination takes`);

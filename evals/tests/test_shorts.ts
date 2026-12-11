@@ -1,25 +1,28 @@
 #!/usr/bin/env bun
 // Offline tests of shorts' scripts/shorts.ts on media ffmpeg makes here (test patterns, tones, noise): snap's edges on
-// a project's words (the mix's shift only when the video plays that mix and it was made from these words, else their
-// own times and a note, the sentence each edge cuts, frame boundaries as a half-open range with a rational rate,
-// never into another word, a variable frame rate by the source's own timestamps, two dropped frames in a steady rate
-// found by them while clean 29.97 and 25 fps stay constant, a steady file's last frame counted, a range past the end
-// refused, an edge inside a caption's cue called an estimate, a note when video.json plays words.json's file from
-// another point, found by its name or its audioSha256, a dub's words checked against its translation, word
-// boundaries kept, and against the range as given), words from an SRT, shots finding a hard cut, cut's window per
-// shot and its fit on a blurred fill (a variable rate made constant from the frame nearest --from, its sound from
-// there, and anamorphic pixels made square), an output never replacing an input (its name, a hard link, a dub's track
-// or video.json audio finds itself), audio's gain toward the target or bounded by the true peak (and the dub's track,
-// an older project's too, only when soundtrack's dub.py status finds it current: anything short of that stops, and
-// --media cuts an approved track as it is, its fades and target carried over), the picture's clock everywhere (a sound
-// that starts late stays late in audio, cut and burn; an AAC source's first frame kept), captions' ASS (Encoding -1
-// for Arabic, a square frame's margins, the outline and --box inside the box) and where burn draws it, burn's size,
-// frame rate, square pixels and bitrate (a noisy picture under 25 Mb/s) and its true peak held at -1 dBTP after the
-// AAC encode, sheet and its guides, and check's exit codes (silence, black frames and pixels that aren't square warn,
-// a true peak over -1 dBTP fails). The project sits
-// in a folder whose name has a space and an apostrophe, as the ass filter's path escaping has to survive. No paid
-// call; dub.py is a stand-in beside a copy of the script, except one run of the real one (through uv), which finds
-// no job. Needs ffmpeg with libass and drawtext on PATH (or FFMPEG), and uv. Run: bun evals/tests/test_shorts.ts
+// a project's words where they are heard (the mix's shift only when the video plays that mix, its record was made from
+// these words and the mix is the one it made, not one replaced since; else the words' own file when the video plays
+// it; else their own times and a note; then through the segments that play that file, the mix played at 5 s among
+// them, a trimmed one leaving words out and a repeated one putting them in twice), the sentence each edge cuts, frame
+// boundaries as a half-open range with a rational rate, never into another word, a variable frame rate by the
+// source's own timestamps, two dropped frames in a steady rate found by them while clean 29.97 and 25 fps stay
+// constant, a steady file's last frame counted, a range past the end refused, an edge inside a caption's cue called an
+// estimate, a dub's words checked against its translation, word boundaries kept, and against the range as given),
+// words from an SRT, shots finding a hard cut, cut's window per shot and its fit on a blurred fill (a variable rate
+// made constant from the frame nearest --from, its sound from there, and anamorphic pixels made square), an output
+// never replacing an input (its name, a hard link, a dub's track or video.json audio finds itself), audio's gain
+// toward the target or bounded by the true peak (and the dub's track, an older project's too, only when soundtrack's
+// dub.py status finds it current: anything short of that stops, and --media cuts an approved track as it is, its
+// fades and target carried over), the picture's clock everywhere (a sound that starts late stays late in audio, cut
+// and burn; an AAC source's first frame kept), captions' ASS (Encoding -1 for Arabic, a square frame's margins, the
+// outline and --box inside the box) and where burn draws it, burn's size, frame rate (a variable rate's 120 fps burst
+// capped by its closest frames, not its average), square pixels and bitrate (a noisy picture under 25 Mb/s), a
+// streamed WebM's length from its packets, and its true peak held at -1 dBTP after the AAC encode, sheet and its
+// guides, and check's exit codes (silence, black frames and pixels that aren't square warn, a true peak over -1 dBTP
+// fails). The project sits in a folder whose name has a space and an apostrophe, as the ass filter's path escaping has
+// to survive. No paid call; dub.py is a stand-in beside a copy of the script, except one run of the real one (through
+// uv), which finds no job. Needs ffmpeg with libass and drawtext on PATH (or FFMPEG), and uv; the WebM case needs
+// libvpx-vp9 and libopus (skipped, said, without). Run: bun evals/tests/test_shorts.ts
 import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -118,6 +121,10 @@ try {
     '-vf', "drawbox=x=0:y=0:w=iw:h=ih:color=white:t=fill:enable='eq(n,30)',select='not(eq(n,90))'", '-fps_mode', 'passthrough', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', 'flash.mp4']);
   // a noisy 720x1280 30 fps picture, which CRF 18 alone encodes at well over 100 Mb/s
   ff(['-f', 'lavfi', '-i', 'color=c=0x808080:s=720x1280:r=30:d=2,noise=alls=60:allf=t', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '16', '-pix_fmt', 'yuv420p', 'noisy.mp4']);
+  // a variable rate with a 120 fps burst (its first half second), then 12 fps footage: under 31 fps on average, its
+  // frames 8.3 ms apart in the burst
+  ff(['-f', 'lavfi', '-i', 'testsrc2=s=180x320:r=120:d=3', '-f', 'lavfi', '-i', 'sine=f=440:d=3:sample_rate=48000', '-vf', "select='lt(n\\,60)+not(mod(n\\,10))'", '-fps_mode', 'passthrough',
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', 'burst.mp4']);
   // bursts of white noise over a quiet tone: at -1.5 dBTP as a WAV, ffmpeg's AAC at 192 kb/s takes its true peak over
   // -1 dBTP (to -0.7 with ffmpeg 9.0), and a 6 s picture for it
   ff(['-f', 'lavfi', '-i', 'anoisesrc=d=6:c=white:r=48000:a=0.9:seed=7', '-f', 'lavfi', '-i', "aevalsrc='0.05*sin(2*PI*220*t)|0.05*sin(2*PI*330*t)':s=48000:d=6",
@@ -132,9 +139,11 @@ try {
     { text: 'Hello there. This is a test of the snap.', words: [W('Hello', 0.5, 0.8), W('there.', 0.85, 1.2), W('This', 1.6, 1.8), W('is', 1.85, 1.95), W('a', 2.0, 2.05), W('test', 2.1, 2.4), W('of', 2.45, 2.55), W('the', 2.6, 2.7), W('snap.', 2.75, 3.2)] },
     { text: 'Another sentence here. And the last one ends now.', words: [W('Another', 4.0, 4.4), W('sentence', 4.45, 4.9), W('here.', 4.95, 5.3), W('And', 5.32, 5.45), W('the', 5.5, 5.6), W('last', 5.65, 5.9), W('one', 5.95, 6.1), W('ends', 6.15, 6.4), W('now.', 6.45, 6.9)] },
   ] }));
-  write(path.join(v, 'audio', 'mix.wav.request.json'), JSON.stringify({ data: { 'videos/v/data/words.json': sha(path.join(v, 'data', 'words.json')) },
-    resolved: { voice: [{ file: 'videos/v/audio/narration.wav', at: 0, end: 12 }], timing_data: { 'words.json': { layer: 'voice', shift_s: 0.5 } } } }));
+  mkdirSync(path.join(root, v, 'audio'), { recursive: true });
   ff(['-f', 'lavfi', '-i', 'sine=f=220:d=12:sample_rate=48000', '-f', 'lavfi', '-i', 'sine=f=660:d=12:sample_rate=48000', '-filter_complex', '[0][1]amix=inputs=2,aformat=channel_layouts=stereo', '-c:a', 'pcm_s16le', path.join(v, 'audio', 'mix.wav')]);
+  // (the mix's record, as mix.py writes it: the words it read and the mix.wav it made, by their sha256)
+  write(path.join(v, 'audio', 'mix.wav.request.json'), JSON.stringify({ data: { 'videos/v/data/words.json': sha(path.join(v, 'data', 'words.json')) }, outputs: { 'mix.wav': sha(path.join(v, 'audio', 'mix.wav')) },
+    resolved: { voice: [{ file: 'videos/v/audio/narration.wav', at: 0, end: 12 }], timing_data: { 'words.json': { layer: 'voice', shift_s: 0.5 } } } }));
   mkdirSync(path.join(root, v, 'languages', 'es'), { recursive: true });
   ff(['-f', 'lavfi', '-i', 'sine=f=330:d=12:sample_rate=48000', '-c:a', 'pcm_s16le', path.join(v, 'languages', 'es', 'mix.wav')]);
   write(path.join(v, 'languages', 'es', 'narration.txt'), 'Hola. Esto es todo.\n');
@@ -260,18 +269,19 @@ try {
   r = run(['snap', '--video', 'r', '--from', '1.0', '--to', '1.23', '--pre', '0', '--post', '0', '--json']);
   j = json(r.out);
   expect('snap: a video whose 37-frame render ends it keeps the last frame too: [27, 37)', r.code === 0 && j.range?.end === 37 && /out\/r\/r\.mp4/.test(j.notes?.join(' ') ?? ''), r.out);
-  // the words taken at their own times (no mix here): a segment of video.json that plays the file they were timed on
-  // from another point than its own time is noted (they'd be that far off if they were the file's own)
+  // the words where they are heard: in the file they were timed on (words.json's "audio", eleven.py's source.audio, or
+  // its audioSha256) when the video plays it and no mix record places them, mapped through the segments that play it
+  // (at + time - from, cut to the segment: a word no segment plays is left out)
   const wv = path.join('videos', 'w');
   write(path.join(wv, 'video.json'), JSON.stringify({ fps: 30, duration: 12, audio: [{ file: 'audio/intro.wav', at: 0, from: 0, dur: 2 }, { file: 'audio/song.wav', at: 2, from: 0.5, dur: 10 }] }));
   write(path.join(wv, 'data', 'words.json'), JSON.stringify({ audio: 'song.wav', lines: [{ text: 'One two. Three four.', words: [W('One', 3, 3.3), W('two.', 3.4, 3.8), W('Three', 4.5, 4.8), W('four.', 4.9, 5.3)] }] }));
-  r = run(['snap', '--video', 'w', '--from', '3.5', '--to', '4.6', '--json']);
+  r = run(['snap', '--video', 'w', '--from', '4.6', '--to', '5.0', '--json']);
   j = json(r.out);
-  expect('snap: video.json playing words.json\'s file from 2 s (0.5 s into it) is noted: 1.5 s early if the words were the file\'s own', r.code === 0
-    && (j.notes ?? []).some((x: string) => /^video\.json plays audio\/song\.wav \(the file data\/words\.json was timed on\) from 2 s \(0\.5 s into it\): its words are taken at their own times, not moved; if those are audio\/song\.wav's own, they are 1\.5 s early here and in the scenes$/.test(x)), r.out);
+  expect('snap: video.json playing words.json\'s file from 2 s (0.5 s into it) puts its words there: "One" at 4.5 s, not 3', r.code === 0 && j.text === 'One two.' && j.from === 4.3333 && j.to === 5.6667
+    && /where video\.json plays audio\/song\.wav: at 2 s from 0\.5 s for 10 s/.test(j.source ?? '') && !(j.notes ?? []).length, r.out);
   write(path.join(wv, 'video.json'), JSON.stringify({ fps: 30, duration: 12, audio: [{ file: 'audio/song.wav', at: 0, from: 0, dur: 12 }] }));
   r = run(['snap', '--video', 'w', '--from', '3.5', '--to', '4.6', '--json']);
-  expect('snap: words.json\'s file played from 0 at 0 needs no note', r.code === 0 && !/video\.json plays/.test(r.out), r.out);
+  expect('snap: words.json\'s file played from 0 at 0 needs no note', r.code === 0 && !(json(r.out).notes ?? []).length && json(r.out).text === 'One two. Three four.', r.out);
   // the file the words were timed on as eleven.py tts names it: source.audio, and its audioSha256 (no top-level audio)
   const ev = path.join('videos', 'e');
   mkdirSync(path.join(root, ev, 'audio'), { recursive: true });
@@ -279,35 +289,59 @@ try {
   const elevenWords = (src: object) => JSON.stringify({ lines: [{ text: 'One two. Three four.', words: [W('One', 0.3, 0.6), W('two.', 0.7, 1.0), W('Three', 1.5, 1.8), W('four.', 1.9, 2.3)] }], ...src });
   write(path.join(ev, 'video.json'), JSON.stringify({ fps: 30, duration: 12, audio: [{ file: 'audio/narration.wav', at: 2, from: 0, dur: 10 }] }));
   write(path.join(ev, 'data', 'words.json'), elevenWords({ audioSha256: 'ab'.repeat(32), source: { kind: 'narration', tool: 'audara-studio soundtrack/scripts/eleven.py', audio: 'audio/narration.wav', duration: 2.3 } }));
-  r = run(['snap', '--video', 'e', '--from', '0.5', '--to', '1.2', '--json']);
+  r = run(['snap', '--video', 'e', '--from', '2.4', '--to', '2.8', '--json']);
   j = json(r.out);
-  expect('snap: an eleven.py words.json (source.audio) played from 2 s is noted: 2 s early if its times are the file\'s own', r.code === 0
-    && (j.notes ?? []).some((x: string) => /^video\.json plays audio\/narration\.wav \(the file data\/words\.json was timed on\) from 2 s: its words are taken at their own times, not moved; if those are audio\/narration\.wav's own, they are 2 s early here and in the scenes$/.test(x)), r.out);
+  expect('snap: an eleven.py words.json (source.audio) played from 2 s is heard 2 s later: "One" at 2.3 s', r.code === 0 && j.text === 'One two.' && j.from === 2.1333 && j.to === 3.3667 && !(j.notes ?? []).length, r.out);
+  // (a trimmed segment, found by the words' audioSha256 alone: voice.wav from 1 s, at 3 s, for 2 s; the words before 1 s
+  // in it aren't heard)
   write(path.join(ev, 'video.json'), JSON.stringify({ fps: 30, duration: 12, audio: [{ file: 'audio/voice.wav', at: 3, from: 1, dur: 2 }] }));
   write(path.join(ev, 'data', 'words.json'), elevenWords({ audioSha256: sha(path.join(ev, 'audio', 'voice.wav')), source: { kind: 'song', audio: 'audio/take-3.wav' } }));
-  r = run(['snap', '--video', 'e', '--from', '0.5', '--to', '1.2', '--json']);
+  r = run(['snap', '--video', 'e', '--from', '3', '--to', '4.5', '--json']);
   j = json(r.out);
-  expect('snap: a words.json found by its audioSha256 alone (another name) is noted too', r.code === 0
-    && (j.notes ?? []).some((x: string) => /^video\.json plays audio\/voice\.wav \(the file data\/words\.json was timed on\) from 3 s \(1 s into it\): its words are taken at their own times, not moved; if those are audio\/voice\.wav's own, they are 2 s early/.test(x)), r.out);
-  // the words' clock: their times are where they are in the voice they were timed on; the mix's placement (+4 s, its
-  // voice block from 4 s) is added only when the video plays that mix and the mix was made from these words
-  const cv = path.join('videos', 'c');
+  const early = json(run(['snap', '--video', 'e', '--from', '0.5', '--to', '1.2', '--json']).out);
+  expect('snap: a trimmed segment of the words\' file (found by its audioSha256) plays "Three four." at 3.5 s and leaves out the words before its "from"', r.code === 0 && j.text === 'Three four.' && j.words === 2 && j.from === 3.3333
+    && early.text === '' && early.words === 0, r.out + JSON.stringify(early));
+  // the words' clock: their times are where they are in the voice they were timed on; the mix's placement (its shift,
+  // its voice block) is added only when the video plays that mix, its record was made from these words and the mix is
+  // the one it made; then each segment that plays the mix puts them where it plays it
+  const cv = path.join('videos', 'c'), cmix = path.join(cv, 'audio', 'mix.wav');
   write(path.join(cv, 'data', 'words.json'), JSON.stringify({ audio: 'audio/narration.wav', lines: [{ text: 'Hello there. Bye now.', words: [W('Hello', 0.2, 0.5), W('there.', 0.55, 0.9), W('Bye', 2.0, 2.3), W('now.', 2.35, 2.7)] }] }));
-  const receipt = (wordsSha: string) => write(path.join(cv, 'audio', 'mix.wav.request.json'), JSON.stringify({ inputs: { 'videos/c/audio/narration.wav': 'cd'.repeat(32) }, data: { 'videos/c/data/words.json': wordsSha },
-    resolved: { voice: [{ file: 'videos/c/audio/narration.wav', at: 4, end: 16 }], timing_data: { 'words.json': { layer: 'voice', shift_s: 4 } } } }));
+  mkdirSync(path.join(root, cv, 'audio'), { recursive: true });
+  ff(['-f', 'lavfi', '-i', 'sine=f=250:d=20:sample_rate=48000', '-c:a', 'pcm_s16le', cmix]);
+  const receipt = (wordsSha: string, shift = 4, mixSha = sha(cmix)) => write(path.join(cv, 'audio', 'mix.wav.request.json'), JSON.stringify({ inputs: { 'videos/c/audio/narration.wav': 'cd'.repeat(32) }, data: { 'videos/c/data/words.json': wordsSha },
+    outputs: { 'mix.wav': mixSha, 'music-only.wav': 'ef'.repeat(32) }, resolved: { voice: [{ file: 'videos/c/audio/narration.wav', at: shift, end: shift + 12 }], timing_data: { 'words.json': { layer: 'voice', shift_s: shift } } } }));
   const clock = (audio: unknown, from: number, to: number) => { write(path.join(cv, 'video.json'), JSON.stringify({ fps: 30, duration: 20, audio })); return json(run(['snap', '--video', 'c', '--from', String(from), '--to', String(to), '--json']).out); };
   receipt(sha(path.join(cv, 'data', 'words.json')));
   j = clock('audio/narration.wav', 0, 1);
-  expect('snap: a video that plays narration.wav itself takes the words at their own times, a +4 s receipt for a mix it doesn\'t play left aside, said', j.text === 'Hello there.' && j.from === 0.0333
-    && (j.notes ?? []).some((x: string) => /places the voice data\/words\.json was timed on \+4 s \(heard from 4 to 16 s\), but video\.json plays audio\/narration\.wav, not audio\/mix\.wav: the words are taken at their own times, as they are/.test(x)), JSON.stringify(j));
+  expect('snap: a video that plays narration.wav itself (the words\' file) hears them at their own times; a +4 s record for a mix it doesn\'t play is left aside, said', j.text === 'Hello there.' && j.from === 0.0333
+    && (j.notes ?? []).some((x: string) => /places the voice data\/words\.json was timed on \+4 s \(heard from 4 to 16 s\), but video\.json plays audio\/narration\.wav, not audio\/mix\.wav: the words are taken at their own times, as they are, on audio\/narration\.wav, the file they were timed on$/.test(x)), JSON.stringify(j));
   j = clock('audio/mix.wav', 4, 5);
   const viaSegment = clock([{ file: 'audio/mix.wav', at: 0, from: 0, dur: 20 }], 4, 5);
   expect('snap: a video that plays the mix made from these words hears them where the mix places them (+4 s), as audio or as a segment', j.text === 'Hello there.' && j.from === 4.0333 && /\+4\.000 s, where the video's mix plays them/.test(j.source ?? '')
     && !(j.notes ?? []).length && viaSegment.text === 'Hello there.' && viaSegment.from === 4.0333, JSON.stringify(j) + JSON.stringify(viaSegment));
+  // (a fresh record placing the voice 2 s in, the mix played from 0 at 5 s for 6 s after a music segment: a word at 0.2
+  // s in the voice is at 2.2 s in the mix and 7.2 s in the video)
+  receipt(sha(path.join(cv, 'data', 'words.json')), 2);
+  j = clock([{ file: 'audio/music.wav', at: 0, from: 0, dur: 5 }, { file: 'audio/mix.wav', from: 0, at: 5, dur: 6 }], 7, 8);
+  expect('snap: the mix played as a segment at 5 s puts the voice\'s 0.2 s word, 2.2 s in the mix, at 7.2 s: a 7-8 s stretch finds it', j.text === 'Hello there.' && j.from === 7.0333 && j.to === 8.2667
+    && /\+2\.000 s, where the video's mix plays them/.test(j.source ?? '') && /where video\.json plays audio\/mix\.wav: at 5 s from 0 s for 6 s/.test(j.source ?? '') && !(j.notes ?? []).length, JSON.stringify(j));
+  j = clock([{ file: 'audio/mix.wav', from: 2.6, at: 5, dur: 6 }], 4.9, 7.2);
+  expect('snap: a trimmed segment of the mix (from 2.6 s) leaves out the word before it and cuts the one it starts in', j.text === 'there. Bye now.' && j.words === 3 && j.from === 4.8333 && j.to === 7.4667, JSON.stringify(j));
+  const twice = [{ file: 'audio/mix.wav', from: 2, at: 0, dur: 1.5 }, { file: 'audio/mix.wav', from: 2, at: 5, dur: 1.5 }];
+  j = clock(twice, 0, 6);
+  const second = clock(twice, 5, 6);
+  expect('snap: a segment of the mix played twice puts its words in twice (0.2 s and 5.2 s), each found', j.text === 'Hello there. Hello there.' && j.words === 4 && second.text === 'Hello there.' && second.from === 5.0333, JSON.stringify(j) + JSON.stringify(second));
   receipt('00'.repeat(32));
   j = clock('audio/mix.wav', 0, 1);
   expect('snap: a mix made from other words (retimed since) doesn\'t move these: their own times, said', j.text === 'Hello there.' && j.from === 0.0333
     && (j.notes ?? []).some((x: string) => /but it was made from another data\/words\.json than this one .*: the words are taken at their own times, as they are/.test(x)), JSON.stringify(j));
+  // (the mix replaced at the same path since its record: the record's placement isn't this file's)
+  receipt(sha(path.join(cv, 'data', 'words.json')), 2);
+  const fresh = clock('audio/mix.wav', 2, 3);
+  ff(['-f', 'lavfi', '-i', 'sine=f=350:d=20:sample_rate=48000', '-c:a', 'pcm_s16le', cmix]);
+  j = clock('audio/mix.wav', 0, 1);
+  expect('snap: a mix.wav replaced since its record (another sha256 than its outputs say) isn\'t placed by it: their own times, said', fresh.from === 2.0333 && j.text === 'Hello there.' && j.from === 0.0333
+    && (j.notes ?? []).some((x: string) => /audio\/mix\.wav isn't the file it made .*: the words are taken at their own times, as they are/.test(x)), JSON.stringify(fresh) + JSON.stringify(j));
   // a caption's cue that ends mid-sentence (words from `words`): its end isn't a sentence's
   write('cue-words.json', JSON.stringify({ lines: [
     { text: 'First. And a second one', words: [W('First.', 0.2, 0.6), W('And', 1.0, 1.2), W('a', 1.25, 1.3), W('second', 1.35, 1.6), W('one', 1.65, 1.9)] },
@@ -588,6 +622,33 @@ try {
   pj = probe('out/noisy.x.mp4');
   const noisyMbps = +pj.format?.bit_rate / 1e6, saidMbps = +(/bitrate (\d+\.\d+) Mb\/s on average, the picture \d+\.\d+ Mb\/s \(held near 20/.exec(r.out)?.[1] ?? NaN);
   expect('burn: a noisy 720x1280 30 fps picture comes out under 25 Mb/s, its bitrate measured and reported', r.code === 0 && noisyMbps > 5 && noisyMbps < 25 && near(saidMbps, noisyMbps, 0.1), `${r.out}\n${noisyMbps} Mb/s`);
+  // (--fps caps the closest frames, not the average: the burst's are made a constant 30, measured on the file written)
+  r = run(['burn', 'burst.mp4', '--fps', '30', '--out', 'out/burst.x.mp4']);
+  const gaps = (file: string) => {
+    const p = Bun.spawnSync([FFPROBE, '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', file], { cwd: root, stdout: 'pipe' });
+    const ts = p.stdout.toString().split(/\r?\n/).map((l) => parseFloat(l)).filter(Number.isFinite).sort((a, b) => a - b);
+    return { n: ts.length, closest: Math.min(...ts.slice(1).map((t, i) => t - ts[i])) };
+  };
+  const src = gaps('burst.mp4'), got = gaps('out/burst.x.mp4');
+  expect('burn --fps 30: a variable rate\'s 120 fps burst is made a constant 30 (no two frames closer than 1/30 s), measured and reported', r.code === 0 && near(src.closest, 1 / 120, 1e-4) && got.closest >= 1 / 30 - 1e-4
+    && /come as close as 8\.3 ms apart/.test(r.out) && /at most 30 fps \(its closest frames 33\.3 ms apart, within --fps 30\)/.test(r.out) && vs(probe('out/burst.x.mp4'))?.avg_frame_rate === '30/1', `${r.out}\nsource closest ${src.closest}, written closest ${got.closest} (${got.n} frames)`);
+  // (check judges the rate by the fastest the file holds, as social.ts does: the burst is over 60, though it averages
+  // under 31; the capped copy passes)
+  r = run(['check', 'burst.mp4']);
+  const rc = run(['check', 'out/burst.x.mp4']);
+  expect('check: a 120 fps burst among 12 fps footage fails over 60 by its fastest frames, not passed on its average; burn --fps 30\'s copy passes',
+    r.code === 1 && /FAIL  frame rate [\d.]+ fps, up to 1[12]\d(\.\d+)? fps: over 60/.test(r.out) && /ok    frame rate 30 fps$/m.test(rc.out), r.out + rc.out);
+  // a WebM streamed to a pipe records no length (ffprobe: N/A): burn reads it from its packets, not -t 0
+  const encs = Bun.spawnSync([FFMPEG, '-hide_banner', '-encoders'], { stdout: 'pipe' }).stdout.toString();
+  if (/libvpx-vp9/.test(encs) && /libopus/.test(encs)) {
+    const piped = ff(['-f', 'lavfi', '-i', 'testsrc2=s=180x320:r=30:d=2', '-f', 'lavfi', '-i', 'sine=f=440:d=2:sample_rate=48000', '-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-b:v', '300k', '-c:a', 'libopus', '-f', 'webm', '-']);
+    writeFileSync(path.join(root, 'streamed.webm'), piped.stdout);
+    const wm = probe('streamed.webm');
+    r = run(['burn', 'streamed.webm', '--out', 'out/streamed.mp4']);
+    pj = probe('out/streamed.mp4');
+    expect('burn: a streamed VP9/Opus WebM with no recorded length is burned whole, its length measured from its packets (2 s), said', !(+wm.format?.duration > 0) && r.code === 0 && near(+vs(pj)?.duration, 2, 1 / 30 + 1e-3) && near(+as(pj)?.duration, 2, 0.05)
+      && /records no length .*2\.000 s, measured from its packets/.test(r.out), `${r.out}\n${JSON.stringify(wm.format ?? {})}`);
+  } else console.log('skip  burn: a streamed WebM (this ffmpeg has no libvpx-vp9 or libopus to make one)');
   r = run(['burn', 'picture.mp4', '--audio', 'out/audio.en.wav', '--out', 'out/v.clean.mp4']);
   pj = probe('out/v.clean.mp4');
   expect('burn: --audio longer than the picture is cut at the picture\'s end', r.code === 0 && near(+as(pj)?.duration, 3, 0.05) && near(+vs(pj)?.duration, 3, 1 / 30 + 1e-3) && /longer than the picture/.test(r.out), r.out + JSON.stringify(as(pj) ?? {}).slice(0, 200));

@@ -62,9 +62,11 @@
 //            for. Every subtitles.*.srt is read as YouTube reads SubRip (plain UTF-8, numbered, times in order,
 //            inside the video). With --video and no folder, the video's package and then each language's are
 //            checked; --full also asks the package for its subtitles when the narration is heard, as
-//            soundtrack's subtitles.ts takes its words: data/words.json at its own times, plus the placement
-//            audio/mix.wav.request.json gives their voice when the video plays audio/mix.wav and that mix was
-//            made from these words (its record's sha256 of data/words.json).
+//            soundtrack's subtitles.ts takes its words: data/words.json where the video's mix places them
+//            (audio/mix.wav.request.json) when the video plays audio/mix.wav, that mix was made from these
+//            words (its record's sha256 of data/words.json) and is the one it made (outputs["mix.wav"]); else
+//            at their own times, on the file they were timed on when the video plays that; put on the video's
+//            clock by video.json's segments that play that file. Narration heard nowhere needs no subtitles.
 //   srt:     bun <skill>/scripts/youtube.ts srt --video <video> --lang <code> [...]
 //            Moved to the soundtrack skill (scripts/subtitles.ts, 0.24.0): subtitles serve every place a
 //            video goes, not only YouTube. This forwards its options there, for projects that call it here;
@@ -81,7 +83,7 @@
 //
 // The limits and sizes below were checked against YouTube's help pages on 2026-10-12 (references/youtube.md).
 
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -1133,48 +1135,101 @@ type WordsDoc = { lines?: { text?: string; words?: { w: string; start: number; e
 const CASELESS = process.platform === 'win32' || process.platform === 'darwin';
 const fold = (p: string) => { const r = path.resolve(p); return CASELESS ? r.toLowerCase() : r; };
 
-/** Where data/words.json's words are heard in the video, as soundtrack's subtitles.ts takes them: their own times
- *  (where they are in the voice file they were timed on), plus the placement the video's mix gave that voice (its
- *  record, audio/mix.wav.request.json: their shift, and the stretch where the mix plays the voice block they were
- *  timed to, from its start, 0 s at the earliest, to its end) when the video plays that mix (video.json's audio is
- *  audio/mix.wav, or a segment of it plays audio/mix.wav) and the mix was made from these words (the record's
- *  sha256 of data/words.json is the file's now). Else no shift, and the whole video. */
-function wordsTiming(vdir: string, proj: string): { shift: number; from: number; to: number } {
-  const recFile = path.join(vdir, 'audio', 'mix.wav.request.json'), wordsFile = path.join(vdir, 'data', 'words.json');
-  const whole = { shift: 0, from: 0, to: Infinity };
-  if (!existsSync(recFile)) return whole;
+/** Whether two paths name one file: the same path, or, both there, the same file by another name (a hard link). */
+function sameFile(a: string, b: string): boolean {
+  if (fold(a) === fold(b)) return true;
   try {
-    const rec = JSON.parse(readText(recFile));
-    const res = rec?.resolved ?? {};
+    const x = statSync(a, { bigint: true }), y = statSync(b, { bigint: true });
+    return x.ino !== 0n && x.dev === y.dev && x.ino === y.ino;
+  } catch { return false; }
+}
+/** A file's sha256, read in pieces (an hour's mix is some 700 MB), '' when it can't be read; once a run. */
+const hashes = new Map<string, string>();
+function sha256Of(file: string): string {
+  const key = fold(file);
+  if (!hashes.has(key)) {
+    let h = '';
+    try {
+      const hasher = new Bun.CryptoHasher('sha256'), buf = Buffer.alloc(1 << 22), fd = openSync(file, 'r');
+      try { for (let n; (n = readSync(fd, buf, 0, buf.length, null)) > 0;) hasher.update(buf.subarray(0, n)); } finally { closeSync(fd); }
+      h = hasher.digest('hex');
+    } catch {}
+    hashes.set(key, h);
+  }
+  return hashes.get(key)!;
+}
+
+/** A stretch of the words' own time the video plays: a word at t, lo <= t < hi, is heard at t + off in the video. */
+type Piece = { lo: number; hi: number; off: number };
+
+/** Where data/words.json's words are heard in the video, as soundtrack's subtitles.ts takes them (its wordsTiming:
+ *  the same rule). (i) In the video's mix, audio/mix.wav, when the video plays it, its record (audio/mix.wav.request
+ *  .json) was made from these words (its sha256 of data/words.json is the file's now) and the mix.wav played is the
+ *  one it made (outputs["mix.wav"]): a word at t is at t + the record's shift in the mix, inside the stretch the mix
+ *  plays the voice block. (ii) Else on the file they were timed on (words.json's audio or source.audio, by name, or
+ *  its audioSha256), when the video plays that: at their own times there. (iii) Else at their own times. Then onto
+ *  the video's clock: one file plays from 0; each segment of a list playing that file maps the part it holds to its
+ *  time (at + t - from, from <= t < from + dur); segments of other files are left aside. */
+function wordsTiming(vdir: string, proj: string, doc: any): Piece[] {
+  const asThey: Piece[] = [{ lo: 0, hi: Infinity, off: 0 }];
+  let vj: any;
+  try { vj = JSON.parse(readText(path.join(vdir, 'video.json'))); } catch { return asThey; }
+  const list = typeof vj?.audio === 'string' ? [{ file: vj.audio }] : Array.isArray(vj?.audio) ? vj.audio : [];
+  const played = list.filter((s: any) => s && typeof s.file === 'string' && s.file)
+    .map((s: any) => ({ file: path.resolve(vdir, s.file), name: s.file as string, at: Math.max(0, +s.at || 0), from: Math.max(0, +s.from || 0), dur: +s.dur > 0 ? +s.dur : Infinity }));
+  // (i) the mix
+  const recFile = path.join(vdir, 'audio', 'mix.wav.request.json'), wordsFile = path.join(vdir, 'data', 'words.json');
+  const mix = path.join(vdir, 'audio', 'mix.wav');
+  const mixSegs = played.filter((s: any) => sameFile(s.file, mix));
+  let rec: any;
+  if (mixSegs.length && existsSync(recFile)) try { rec = JSON.parse(readText(recFile)); } catch {}
+  if (rec && typeof rec === 'object') {
+    const res = rec.resolved ?? {};
     const td = res.timing_data?.['words.json'] ?? {};
     const m = /^voice(?:\[(\d+)\])?$/.exec(String(td.layer ?? ''));
     const row = m && Array.isArray(res.voice) ? res.voice[+(m[1] ?? 0)] : undefined;
-    const ok = row && typeof row.end === 'number';
-    // (the video plays that mix)
-    const vj = JSON.parse(readText(path.join(vdir, 'video.json')));
-    const files = typeof vj?.audio === 'string' ? [vj.audio] : Array.isArray(vj?.audio) ? vj.audio.map((s: any) => s?.file) : [];
-    const mix = fold(path.join(vdir, 'audio', 'mix.wav'));
-    if (!files.some((f: unknown) => typeof f === 'string' && f && fold(path.resolve(vdir, f)) === mix)) return whole;
-    // (made from these words: mix.py records each file it read by its path from the project, with its sha256)
+    const ok = !!row && typeof row.end === 'number';
+    const shift = +(td.shift_s ?? 0) || 0, bf = ok ? Math.max(0, +row.at || 0) : 0, bt = ok ? +row.end : Infinity;
+    // (made from these words: mix.py records each file it read by its path from the project, with its sha256; and
+    // the mix.wav it made, as mix.py checks it)
     const want = fold(wordsFile);
-    const recorded = [rec?.data, rec?.inputs].flatMap((o) => o && typeof o === 'object' ? Object.entries(o) : [])
+    const recorded = [rec.data, rec.inputs].flatMap((o) => o && typeof o === 'object' ? Object.entries(o) : [])
       .find(([k]) => fold(path.resolve(proj, k)) === want)?.[1];
-    const sha = new Bun.CryptoHasher('sha256').update(readFileSync(wordsFile)).digest('hex');
-    if (typeof recorded !== 'string' || recorded.toLowerCase() !== sha) return whole;
-    return { shift: +(td.shift_s ?? 0) || 0, from: ok ? Math.max(0, +row.at || 0) : 0, to: ok ? +row.end : Infinity };
-  } catch { return whole; }
+    const sha = sha256Of(wordsFile), made = rec.outputs?.['mix.wav'];
+    if (typeof recorded === 'string' && sha && recorded.toLowerCase() === sha && typeof made === 'string' && existsSync(mix) && made.toLowerCase() === sha256Of(mix)) {
+      return mixSegs.map((s: any) => {
+        const a = Math.max(s.from, bf), b = Math.min(s.from + s.dur, bt);
+        return { lo: a - shift, hi: b - shift, off: shift + s.at - s.from };
+      }).filter((p: Piece) => p.hi > p.lo);
+    }
+  }
+  // (ii) the file the words were timed on, played by the video
+  const base = (s: string) => { const b = path.basename(s.replace(/\\/g, '/')); return CASELESS ? b.toLowerCase() : b; };
+  const names = [doc?.audio, doc?.source?.audio].filter((s): s is string => typeof s === 'string' && !!s).map(base);
+  const wsha = typeof doc?.audioSha256 === 'string' ? doc.audioSha256.toLowerCase() : '';
+  // (a file of a gigabyte or more isn't hashed here: found by its name only)
+  const hashOk = (f: string) => { try { return statSync(f).size < 2 ** 30; } catch { return false; } };
+  const found = played.find((s: any) => names.includes(base(s.name))) ?? (wsha ? played.find((s: any) => hashOk(s.file) && sha256Of(s.file) === wsha) : undefined);
+  const own = found ? played.filter((s: any) => sameFile(s.file, found.file)) : [];
+  if (own.length) return own.map((s: any) => ({ lo: s.from, hi: s.from + s.dur, off: s.at - s.from })).filter((p: Piece) => p.hi > p.lo);
+  // (iii) their own times
+  return asThey;
 }
 
-/** Whether any of the video's narration is heard in it: a word of data/words.json inside the stretch its mix plays
- *  it, before the video's end. One that never plays (a voice block after the end) has no subtitles to give. */
+/** Whether any of the video's narration is heard in it: a word of data/words.json somewhere the video plays it (its
+ *  mix, or the file it was timed on, on the video's clock), before the video's end. One that never plays (a voice
+ *  block after the end, between the segments that play the mix) has no subtitles to give. */
 function narrationHeard(vdir: string, video: string, proj: string): boolean {
   const wordsFile = path.join(vdir, 'data', 'words.json');
   if (!existsSync(wordsFile)) return false;
   let doc: WordsDoc;
   try { doc = JSON.parse(readText(wordsFile)); } catch { return true; } // (unreadable: srt says why)
-  const { shift, from, to } = wordsTiming(vdir, proj);
-  const hi = Math.min(to, videoLength(path.join(vdir, 'youtube'), video, proj).seconds ?? Infinity);
-  return hi > from && (doc.lines ?? []).some((l) => (l.words ?? []).some((w) => typeof w.start === 'number' && w.end + shift > from && w.start + shift < hi));
+  const pieces = wordsTiming(vdir, proj, doc);
+  const end = videoLength(path.join(vdir, 'youtube'), video, proj).seconds ?? Infinity;
+  return (doc.lines ?? []).some((l) => (l.words ?? []).some((w) => typeof w.start === 'number' && pieces.some((p) => {
+    const a = Math.max(w.start, p.lo) + p.off, b = Math.min(w.end, p.hi) + p.off;
+    return w.end > p.lo && w.start < p.hi && end > 0 && b > 0 && a < end;
+  })));
 }
 
 // ---------------------------------------------------------------------------------------------------------------

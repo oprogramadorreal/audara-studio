@@ -7,9 +7,12 @@
 // small clips ffmpeg makes from its own test sources (a 1080x1920 30 fps H.264/AAC clip, one at 60 fps, MP3 audio,
 // MPEG-4 Part 2, VP9 and HEVC video, 4:4:4 colour, the index at the end, a long one, a wide one, a 2.67:1 one, ones
 // over 1920 px wide, a still PNG, Matroska and MOV, one at 30 Mbps, one of non-square pixels, TikTok's 360 to 4096 px,
-// a WebM streamed to a pipe with no length recorded, a raw H.264 stream with none at all), each codec, container and
-// shape held where the place sets it, platforms.md agreeing with check, the usage errors, and cover's JPEG and preview
-// (never over the source, a hard link included; a frame of non-square pixels drawn square).
+// a WebM streamed to a pipe with no length recorded, a raw H.264 stream with none at all, a 120 fps burst in a file
+// averaging 24, one frame early or extra), each codec, container and shape held where the place sets it, the route
+// (--route app|api: a 320x320 file for TikTok by hand and through its API), twitter-text's tables in their own file
+// with their license (a query or a port after a bare domain counted as twitter-text 3.1.0's parseTweet counts it),
+// platforms.md agreeing with check, the usage errors, and cover's JPEG and preview (never over the source, a hard link
+// included; a frame of non-square pixels drawn square; of two video streams, the one it reports).
 // Needs ffmpeg and ffprobe (libvpx-vp9 and libx265 for two groups, skipped without); no network, no paid call.
 // Run: bun evals/tests/test_social.ts
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -156,6 +159,31 @@ try {
   d = post('videos/v/posts/x/unknown', { 'text.txt': 'https://example.zz/a/very/long/path/that/goes/on' });
   r = run(['check', d]);
   expect('x: an ending twitter-text doesn\'t know is no link, with a protocol too (48 characters, not 23)', /48 of 280/.test(r.out), r.out);
+  // a bare domain with a query or a port and no path is its domain alone, the rest text (a review found
+  // "example.com?utm_source=video" counted 23 whole: 280 where X counts 297); with a path, all of it is the link.
+  // The counts are twitter-text 3.1.0's parseTweet's
+  for (const [tail, want, code] of [[' example.com?utm_source=video', 297, 1], [' example.com:8080', 285, 1], [' example.com:8080/x', 280, 0], [' example.com/?q=1', 280, 0]] as const) {
+    r = run(['check', post(`videos/v/posts/x/q${want}${code}${tail.length}`, { 'text.txt': 'a'.repeat(256) + tail })]);
+    expect(`x: 256 letters and "${tail}" count ${want}, as twitter-text 3.1.0 does`, r.code === code && new RegExp(code ? `FAIL\\s+text\\.txt\\s+${want} as X counts` : `${want} of 280`).test(r.out), r.out);
+  }
+  r = run(['check', post('videos/v/posts/x/qtext', { 'text.txt': 'see example.com?a=b.co then' })]);
+  // "see " 4, example.com 23, "?a=b.co" 7 (the query is text, and no link is looked for in it), " then" 5: 39
+  expect('x: a query after a bare domain is text, a domain inside it no link (39)', /39 of 280/.test(r.out), r.out);
+
+  // twitter-text's tables in a file of their own, with its copyright, its license and what was changed (a review
+  // found them inside social.ts with neither license nor notice); the counts above are unchanged with them
+  const scripts = path.join(REPO, 'skills', 'social-package', 'scripts');
+  const tldFile = path.join(scripts, 'twitter-text-tlds.ts'), tldLicense = path.join(scripts, 'LICENSE-twitter-text.txt');
+  const tldText = existsSync(tldFile) ? readFileSync(tldFile, 'utf8') : '';
+  expect('twitter-text-tlds.ts keeps the upstream header: copyright, Apache-2.0, source and version, and that it was reformatted', tldText.startsWith('// Copyright 2018 Twitter, Inc.\n// Licensed under the Apache License, Version 2.0\n// http://www.apache.org/licenses/LICENSE-2.0\n') && /twitter-text 3\.1\.0/.test(tldText) && /https:\/\/github\.com\/twitter\/twitter-text/.test(tldText) && /reformatted from validGTLD\.js and validCCTLD\.js/.test(tldText) && /LICENSE-twitter-text\.txt/.test(tldText), tldText.slice(0, 900));
+  const licenseText = existsSync(tldLicense) ? readFileSync(tldLicense, 'utf8') : '';
+  expect('the Apache License 2.0 text is beside it, as the twitter-text package has it', /^Copyright 2011 Twitter, Inc\./.test(licenseText) && /Apache License\s+Version 2\.0, January 2004/.test(licenseText) && /4\. Redistribution\./.test(licenseText) && /9\. Accepting Warranty or Additional Liability\./.test(licenseText), licenseText.slice(0, 300));
+  let tables: { TLD_GENERIC?: string[]; TLD_COUNTRY?: string[] } = {};
+  try { tables = await import(tldFile); } catch {}
+  const socialText = readFileSync(SCRIPT, 'utf8');
+  expect("social.ts imports the tables (1,259 generic endings, 315 country codes, as twitter-text 3.1.0 has them) and doesn't copy them", tables.TLD_GENERIC?.length === 1259 && tables.TLD_COUNTRY?.length === 315 && tables.TLD_GENERIC[0] === '삼성' && tables.TLD_GENERIC.at(-1) === 'onion' && tables.TLD_COUNTRY.at(-1) === 'ac' && /from '\.\/twitter-text-tlds'/.test(socialText) && !/삼성/.test(socialText), `${tables.TLD_GENERIC?.length} ${tables.TLD_COUNTRY?.length}`);
+  const notice = readFileSync(path.join(REPO, 'NOTICE'), 'utf8'), license = readFileSync(path.join(REPO, 'LICENSE'), 'utf8');
+  expect('NOTICE names twitter-text: what, where, its copyright, its license and where its text is; LICENSE lists its copyright', /\ntwitter-text\n-+\nhttps:\/\/github\.com\/twitter\/twitter-text\nCopyright 2018 Twitter, Inc\. Apache License 2\.0\./.test(notice) && /skills\/social-package\/scripts\/twitter-text-tlds\.ts/.test(notice) && /LICENSE-twitter-text\.txt/.test(notice) && /Copyright 2018 Twitter, Inc\./.test(license), notice.slice(notice.indexOf('twitter-text') - 40, notice.indexOf('twitter-text') + 900));
 
   // Instagram: five hashtags, mentions, links
   d = post('videos/v/posts/instagram/en', { 'text.txt': 'A caption #one #two #three #four #five', 'upload.md': 'steps' });
@@ -294,6 +322,11 @@ try {
   expect("platforms.md: TikTok's posting API takes 360 to 4096 px a side", /360 to 4096 px a side/.test(row('One file for all', 'TikTok')), row('One file for all', 'TikTok'));
   expect('platforms.md: a streamed WebM is measured from its packets (no FAIL for no length), and the copy that writes it', /measured from its packets/.test(allFile) && /ffmpeg -i in\.webm -c\s+copy out\.webm/.test(allFile) && !/file with no length isn't a video/.test(allFile), allFile);
   expect('platforms.md: a cover of non-square pixels is drawn as it shows, in square pixels', /social\.ts cover` draws its frame that shape,\s+in square pixels/.test(allFile), allFile);
+  // and the fourth review's: the route a post goes up by, the fastest frame rate a file holds, a query or a port
+  // after a bare domain
+  expect("platforms.md: the route (--route api): TikTok's 360 to 4096 px a FAIL through its API, a note by hand", /`--route api`/.test(allFile) && /a note by hand and a FAIL through the API:\s+TikTok's 360 to 4096 px a side/.test(allFile) && /the app and Studio Web give no size limit/.test(row('One file for all', 'TikTok')) && !/the only size limit TikTok gives/.test(md), allFile);
+  expect('platforms.md: a frame rate is judged by the fastest the file holds (3 intervals in a row), X\'s 40 fps too', /fastest the file holds/.test(allFile) && /3 frame intervals\s+in a row/.test(allFile) && /40 fps \(its fastest frames, not its average\)/.test(section('X')), `${allFile}\n${section('X')}`);
+  expect('platforms.md: for X a query or a port after a bare domain with no path is text', /example\.com\?utm_source=video is 23 \+ 17/.test(row('The words', 'X')), row('The words', 'X'));
 
   // media, checked per destination
   const ig = post('videos/v/posts/instagram/m', { 'text.txt': 'ok', 'upload.md': 'steps' });
@@ -438,17 +471,64 @@ try {
   r = run(['check', ig, '--media', ana]);
   expect('instagram: the same file is 1:1, not 9:16 (a warning on the shape it shows)', /warn\s+anamorphic\.mp4\s+1:1, not 9:16/.test(r.out), r.out);
 
-  // TikTok's posting API takes 360 to 4096 px a side, the only size limit TikTok gives (a review found 4320x2160 with
-  // "Nothing TikTok documents against it")
+  // TikTok's posting API takes 360 to 4096 px a side (a review found 4320x2160 with "Nothing TikTok documents against
+  // it"); the app and Studio Web give no size limit, so it is a FAIL on --route api and a note by hand (a review found
+  // a 320x320 file failing a manual upload's check, with no way to say the route)
   const huge = clip('huge.mp4', [...picture('4320x2160', 30, 1), ...tone(1), ...h264, ...aac, ...front]);
+  r = run(['check', tt, '--media', huge, '--route', 'api']);
+  expect("tiktok --route api: 4320x2160 fails (its posting API takes 4096 a side), the fix a copy of the same shape at 4096x2048", r.code === 1 && /FAIL\s+huge\.mp4\s+4320x2160: TikTok's posting API takes 360 to 4096 px a side \(TikTok Content Posting API, media, read/.test(r.out) && r.out.includes('--size 4096x2048 --out <copy.mp4>') && /TikTok, m, through its publishing API \(--route api\)/.test(r.out), r.out);
   r = run(['check', tt, '--media', huge]);
-  expect("tiktok: 4320x2160 fails (its posting API takes 4096 a side), the fix a copy of the same shape at 4096x2048", r.code === 1 && /FAIL\s+huge\.mp4\s+4320x2160: TikTok's posting API, the only size limit TikTok gives, takes 360 to 4096 px a side \(TikTok Content Posting API, media, read/.test(r.out) && r.out.includes('--size 4096x2048 --out <copy.mp4>'), r.out);
+  expect('tiktok by hand (the default): the same 4320x2160 is a note naming --route api, exit 0', r.code === 0 && /note\s+huge\.mp4\s+4320x2160: TikTok's posting API \(a scheduler, or a script: --route api\) takes 360 to 4096 px a side .*; by hand, the app and Studio Web give no size limit/.test(r.out), r.out);
   const tiny = clip('tiny.mp4', [...picture('352x640', 30, 1), ...tone(1), ...h264, ...aac, ...front]);
-  r = run(['check', tt, '--media', tiny]);
-  expect('tiktok: 352x640 fails (360 a side at least)', r.code === 1 && /FAIL\s+tiny\.mp4\s+352x640: TikTok's posting API, the only size limit TikTok gives, takes 360 to 4096 px a side/.test(r.out), r.out);
+  r = run(['check', tt, '--media', tiny, '--route', 'api']);
+  expect('tiktok --route api: 352x640 fails (360 a side at least)', r.code === 1 && /FAIL\s+tiny\.mp4\s+352x640: TikTok's posting API takes 360 to 4096 px a side/.test(r.out), r.out);
+  const sq320 = clip('square320.mp4', [...picture('320x320', 30, 1), ...tone(1), ...h264, ...aac, ...front]);
+  r = run(['check', tt, '--media', sq320]);
+  const byHand = run(['check', tt, '--media', sq320, '--route', 'app']), byApi = run(['check', tt, '--media', sq320, '--route', 'api']);
+  expect('tiktok: one 320x320 MP4 passes by hand (no --route, and --route app: a note and the web upload\'s warning), fails on --route api', r.code === 0 && byHand.code === 0 && byApi.code === 1 && /note\s+square320\.mp4\s+320x320: TikTok's posting API \(a scheduler, or a script: --route api\)/.test(byHand.out) && /warn\s+square320\.mp4\s+320x320: TikTok's web upload asks for 720x1280/.test(byHand.out) && /FAIL\s+square320\.mp4\s+320x320: TikTok's posting API takes 360 to 4096 px a side/.test(byApi.out), `${r.code} ${byHand.code} ${byApi.code}\n${byHand.out}\n${byApi.out}`);
   const least = clip('least.mp4', [...picture('360x640', 30, 1), ...tone(1), ...h264, ...aac, ...front]);
+  r = run(['check', tt, '--media', least, '--route', 'api']);
+  expect('tiktok --route api: 360x640 passes its posting API, the web upload\'s 720x1280 a note (exit 0)', r.code === 0 && /note\s+least\.mp4\s+360x640: TikTok's web upload asks for 720x1280 or more/.test(r.out) && !/posting API takes 360/.test(r.out), r.out);
   r = run(['check', tt, '--media', least]);
-  expect('tiktok: 360x640 passes its posting API, with the web upload\'s 720x1280 a warning (exit 0)', r.code === 0 && /warn\s+least\.mp4\s+360x640: TikTok's web upload asks for 720x1280 or more/.test(r.out) && !/posting API, the only size/.test(r.out), r.out);
+  expect('tiktok by hand: 360x640, the web upload\'s 720x1280 a warning (exit 0)', r.code === 0 && /warn\s+least\.mp4\s+360x640: TikTok's web upload asks for 720x1280 or more/.test(r.out) && !/posting API/.test(r.out), r.out);
+  // the other limits only a place's API documents, by route: Instagram's 3 s, X's web upload, a place with none
+  r = run(['check', ig, '--media', small]);
+  expect('instagram by hand: 2 s is a note (its publishing API takes 3 s), exit 0', r.code === 0 && /note\s+small\.mp4\s+under 3 s: Instagram's publishing API takes 3 s at least/.test(r.out), r.out);
+  r = run(['check', ig, '--media', small, '--route', 'api']);
+  expect('instagram --route api: 2 s fails', r.code === 1 && /FAIL\s+small\.mp4\s+under 3 s: Instagram's publishing API takes 3 s at least/.test(r.out), r.out);
+  r = run(['check', xd, '--media', good, '--route', 'api']);
+  expect("x --route api: 1080x1920 is a note (the web upload's limit, not the API's), exit 0", r.code === 0 && /note\s+good\.mp4\s+1080x1920: X's web upload takes at most 1920x1200 \(1200x1900 upright\), 40 fps and 25 Mbps \(X Help, x-videos, read [\d-]+\), not its API/.test(r.out), r.out);
+  r = run(['check', li, '--media', good, '--route', 'api']);
+  expect('linkedin --route api: a note that no API limits apart from its own were read, exit 0', r.code === 0 && /note\s+--route\s+api: no limits of LinkedIn's API apart from its own were read/.test(r.out), r.out);
+  r = run(['check', tt, '--route', 'scheduler']);
+  expect('--route takes app or api only (exit 2)', r.code === 2 && /--route scheduler: use app/.test(r.out), r.out);
+  r = run(['cover', good, '--route', 'api', '--out', 'out/v/route.jpg']);
+  expect('--route is for check (exit 2 on cover)', r.code === 2 && /--route is for check, not cover/.test(r.out), r.out);
+
+  // a frame rate is held by the fastest the file keeps up, from its packets' times (a review found X approving a
+  // copy at its 26.29 fps average whose frames were 8.33 ms apart: X's web upload takes 40): half a second at 120 fps,
+  // then 4 s at 12, averages 24
+  const burst = Bun.spawnSync(['ffmpeg', '-v', 'error', '-y', ...picture('720x1280', 120, 0.5), ...picture('720x1280', 12, 4), ...tone(4.5), '-filter_complex', '[0:v]settb=1/1440,setpts=PTS-STARTPTS[a];[1:v]settb=1/1440,setpts=PTS-STARTPTS[b];[a][b]concat=n=2:v=1:a=0[v]', '-map', '[v]', '-map', '2:a', '-fps_mode', 'passthrough', ...h264, ...aac, ...front, path.join(root, 'burst.mp4')], { stdout: 'pipe', stderr: 'pipe' });
+  const burstRate = Bun.spawnSync(['ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=avg_frame_rate', '-of', 'csv=p=0', path.join(root, 'burst.mp4')], { stdout: 'pipe' }).stdout.toString().trim();
+  expect('(the burst file averages 24 fps)', burst.exitCode === 0 && burstRate === '24/1', `${burstRate}\n${burst.stderr}`);
+  r = run(['check', xd, '--media', 'burst.mp4']);
+  expect('x: a 120 fps burst in a file averaging 24 fails the web upload\'s 40 fps, saying both rates', r.code === 1 && /note\s+burst\.mp4\s+720x1280 \(9:16\), 24 fps on average, up to 120 fps, 0:05/.test(r.out) && /FAIL\s+burst\.mp4\s+24 fps on average, up to 120 fps: X's web upload takes at most 1920x1200 \(1200x1900 upright\), 40 fps/.test(r.out) && r.out.includes(xFix), r.out);
+  r = run(['check', xd, '--media', 'burst.mp4', '--route', 'api']);
+  expect("x --route api: the same burst fails X's API's 60 fps", r.code === 1 && /FAIL\s+burst\.mp4\s+24 fps on average, up to 120 fps: X's API takes 60 fps at most/.test(r.out), r.out);
+  r = run(['check', ig, '--media', 'burst.mp4']);
+  expect("instagram: the same burst fails its 60 fps", r.code === 1 && /FAIL\s+burst\.mp4\s+24 fps on average, up to 120 fps: Instagram takes 23 to 60 fps/.test(r.out), r.out);
+  // one frame early, or one extra, doesn't count: 30 fps with frame 15 moved 25 ms earlier, and with a frame between
+  // 15 and 16
+  // (times on a 1/1200 clock, kept to the file: the encoder's own would round them to the 30 fps grid)
+  const tb = (expr: string) => ['-vf', `settb=1/1200,setpts='${expr}'`, '-fps_mode', 'passthrough', '-enc_time_base:v', '1/1200', '-bf', '0'];
+  const early = clip('early.mp4', [...picture('720x1280', 30, 2), ...tone(2), ...tb('if(eq(N,15),N*40-30,N*40)'), ...h264, ...aac, ...front]);
+  const extra = clip('extra.mp4', [...picture('720x1280', 30, 2), ...tone(2), ...tb('if(lte(N,15),N*40,if(eq(N,16),620,(N-1)*40))'), ...h264, ...aac, ...front]);
+  const gaps = (f: string) => { const t = Bun.spawnSync(['ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', path.join(root, f)], { stdout: 'pipe' }).stdout.toString().split('\n').filter((l) => l.trim()).map(Number).sort((a, b) => a - b); return t.slice(1).map((x, i) => Math.round((x - t[i]) * 1200)); };
+  expect('(the fixtures: one interval of 10/1200 s then 70, and two of 20)', gaps(early).join(' ').includes('40 10 70 40') && gaps(extra).join(' ').includes('40 20 20 40'), `${gaps(early).join(' ')}\n${gaps(extra).join(' ')}`);
+  for (const f of [early, extra]) {
+    r = run(['check', xd, '--media', f]);
+    expect(`x: ${f === early ? 'one frame early (8 ms after the last)' : 'one frame extra'} in a 30 fps file is no faster than its average, no FAIL`, r.code === 0 && new RegExp(`ok\\s+${f.replace('.', '\\.')}\\s+720x1280 \\(9:16\\), 30(\\.\\d\\d)? fps, 0:02`).test(r.out) && !/up to/.test(r.out), r.out);
+  }
 
   // a file over 1920 px wide for Instagram or Threads: the fix keeps its shape (shorts.ts burn refuses another)
   const sameShape = (size: string, w: number, h: number) => { const [a, b] = size.split('x').map(Number); return a <= 1920 && a % 2 === 0 && b % 2 === 0 && Math.abs(a / b - w / h) <= 0.01 * (w / h); };
@@ -529,6 +609,13 @@ try {
   expect('cover: 720x480 of 2:3 pixels gives a 480x480 cover, its 80x80 square still square, and says so', r.code === 0 && anaSize?.[0] === 480 && anaSize?.[1] === 480 && square(anaCover) && /480x480 JPEG/.test(r.out) && /it stores 720x480 of 2:3 pixels/.test(r.out), `box ${anaCover}\n${r.out}`);
   const anaPreview = existsSync(path.join(root, 'out', 'v', 'ana-preview.png')) ? greenBox('out/v/ana-preview.png') : undefined;
   expect('cover --preview: the same square is square in the preview, at full size', square(anaPreview), `box ${anaPreview}\n${r.out}`);
+  // a file of two video streams, neither the default: the cover is the frame of the one it reports, the first (a
+  // review found a red 320x320 first stream reported and a blue frame of the 480x480 second written)
+  clip('two.mkv', ['-f', 'lavfi', '-i', 'color=c=red:s=320x320:r=30:d=1', '-f', 'lavfi', '-i', 'color=c=blue:s=480x480:r=30:d=1', '-map', '0:v', '-map', '1:v', ...h264, '-disposition:v:0', '0', '-disposition:v:1', '0']);
+  r = run(['cover', 'two.mkv', '--at', '0.5', '--out', 'out/v/two.jpg']);
+  const twoSize = existsSync(path.join(root, 'out', 'v', 'two.jpg')) ? imageSize(path.join(root, 'out', 'v', 'two.jpg')) : undefined;
+  const twoPx = twoSize ? [...Bun.spawnSync(['ffmpeg', '-v', 'error', '-i', path.join(root, 'out', 'v', 'two.jpg'), '-vf', 'format=rgb24,crop=2:2:160:160', '-frames:v', '1', '-f', 'rawvideo', '-'], { stdout: 'pipe' }).stdout.subarray(0, 3)] : [];
+  expect('cover: of two video streams, the first one\'s frame (red, 320x320), as it reports', r.code === 0 && /320x320 JPEG/.test(r.out) && twoSize?.[0] === 320 && twoSize?.[1] === 320 && twoPx[0] > 200 && twoPx[2] < 60, `${twoSize} ${twoPx.join(',')}\n${r.out}`);
   r = run(['cover', good, '--at', '9', '--out', 'out/v/late.jpg']);
   expect('cover: --at past the end exits 2', r.code === 2 && /the video lasts 5\.00 s/.test(r.out), r.out);
   r = run(['cover', good, '--out', 'out/v/cover.png']);

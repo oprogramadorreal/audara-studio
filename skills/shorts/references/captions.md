@@ -61,7 +61,7 @@ thing they publish: `sheet --guides` draws them on frames to look, not as rules,
   Encoding -1) so punctuation lands on the right side.
 - **Hindi, Bengali and other Indic scripts:** a font that covers them (Noto Sans Devanagari, Bengali); never
   a style tag inside a word, which breaks its shaping.
-- **Japanese, Chinese, Thai:** no spaces, so the burn can't wrap them: the SRT's own line breaks are kept, and
+- **Japanese, Chinese, Thai, Khmer, Lao, Burmese:** no spaces, so the burn can't wrap them: the SRT's own line breaks are kept, and
   `--vertical` made them short enough. A line drawn past the box is named: one with no space to break at, or
   (in a spaced script) a word wider than the box.
 

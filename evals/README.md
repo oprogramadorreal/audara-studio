@@ -407,7 +407,9 @@ follows (`--on dub` refused with no dub, the dub by default once placed, `--on o
 translation that reads as another language refused (`--own` past it), WebVTT, and an older copy in `youtube/`
 named; `--out` only .srt or .vtt and never a file the run reads (by path, case or hard link), a stretch never
 writing a whole video's file, `--on original` never writing the language's file over a placed dub, older notes
-for another translation left out, and a note when video.json plays the words' file from another point; the test of `youtube.ts` keeps that a Korean web
+for another translation left out, the words taken where they are heard (a mix's placement only for the mix the
+video plays, made from these words and not replaced since; then through video.json's segments: trimmed,
+repeated), Thai's 35-a-line lines and Khmer, Lao and Burmese stretches with their captions; the test of `youtube.ts` keeps that a Korean web
 face drawing its characters a square wide isn't called a fallback (with Windows' Malgun Gothic Semilight; skipped
 without it: 0.13.2's width test called it one).
 `test_dub.py` checks `dub.py` against the ElevenLabs mock, served in-process, on a small project (music, two effects

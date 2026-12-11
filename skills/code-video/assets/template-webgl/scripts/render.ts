@@ -1054,7 +1054,8 @@ function planPieces(n0: number, n1: number, fps: number, cuts: number[], statefu
  * render reads: youtube/ (its YouTube package), shorts/ (its short cuts' records and captions) and posts/ (its
  * posts' words), so a post written while a render waits to resume costs it no pieces. One of those a source
  * names (a scene importing `../shorts/<name>/short.json`: any code or data file in src/, public/, index.html
- * or a video's folder outside them whose text has `shorts/`) is an input again, in every video; the project's
+ * or a video's folder whose text has `shorts/`, and so on through what that folder's own files name) is an
+ * input again, in every video; the project's
  * own scripts and configs aren't read for it (this file names all three). languages/ and dub/ stay inputs: a scene or video.json can
  * read a dub's track or its placed words. A folder of one of those names
  * deeper in (assets/posts/) is an input like any other. Nor is the render's own output (`skip`: the file, its
@@ -1077,13 +1078,18 @@ function inputsFingerprint(browser: string, skip: string[]) {
       for (const n of readdirSync(abs).sort()) walk(path.join(rel, n), all);
     } else if (st.isFile() && !(inVideos && rel.endsWith('.md'))) {
       h.update(`${rel}\t${st.size}\t${st.mtimeMs}\n`);
-      if (!all && source.test(rel) && /^(src|videos|public)[\\/]|^index\.html$/.test(rel)) { try { for (const m of readFileSync(abs, 'utf8').matchAll(mention)) named.add(m[1]!); } catch {} }
+      if (source.test(rel) && /^(src|videos|public)[\\/]|^index\.html$/.test(rel)) { try { for (const m of readFileSync(abs, 'utf8').matchAll(mention)) named.add(m[1]!); } catch {} }
     }
   };
   const configs = readdirSync(PROJECT).filter((n) => /^tsconfig.*\.json$/.test(n)).sort();
   for (const rel of ['src', 'videos', 'public', 'footage', 'index.html', 'vite.config.ts', 'package.json', 'bun.lock', 'bun.lockb', ...configs, path.join('scripts', 'render.ts')]) walk(rel);
-  // (a delivery folder a source names: read after the rest, so the order of the walk doesn't decide it)
-  for (const rel of left) if (named.has(rel.split(path.sep)[2]!)) walk(rel, true);
+  // (a delivery folder a source names: read after the rest, so the order of the walk doesn't decide it, and
+  // its own sources read too, until no other is named: a scene importing shorts/ that imports posts/)
+  const read = new Set<string>();
+  for (let more = true; more;) {
+    more = false;
+    for (const rel of left) if (!read.has(rel) && named.has(rel.split(path.sep)[2]!)) { read.add(rel); walk(rel, true); more = true; }
+  }
   return h.digest('hex');
 }
 

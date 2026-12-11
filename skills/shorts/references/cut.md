@@ -23,9 +23,10 @@ segments that "can be watched independently"), and what holds in practice:
   little air before the first word and after the last, never into another word, on a frame. It also prints
   the inward choice, for a tighter cut: the first whole sentence's start and the last one's end inside the
   stretch. Take one, or say why neither. It prints the passage's text: read it as a stranger would. It takes the
-  words where they are heard: their own times, plus the voice's placement in the video's mix only when the
-  video plays `audio/mix.wav` and that mix was made from these words (else a note says which failed); a
-  video.json segment playing the words' own file from another point is noted.
+  words where they are heard, as soundtrack's subtitles.ts does (its references/languages.md, "Subtitles"):
+  in the video's mix when the video plays the mix made from these words, else in their own file when the
+  video plays it, then through video.json's segments onto the video's clock (else their own times, with a
+  note).
 - **Their choice wins.** "The part about X", "from 1:20 to 2:05": take it, snap it, and say what changed at the
   edges. Asked for "a short" with no passage: two or three candidates, each with its first and last line, its
   length and why it works, then go on with the best unless they choose.
