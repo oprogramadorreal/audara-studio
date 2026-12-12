@@ -416,7 +416,11 @@ on one another heard once, a path the words name over another file called mix.wa
 placed through the mix, a name two played files share refused (and words with no lines under it, their notes
 written), the video's end at the last frame its render
 will make, 49/48 s at 24 fps 25 frames, one narration split in two whose offsets round a microsecond apart
-placed once, a hard link made since to another take not outranking the path the record kept), the script
+placed once, a hard link made since to another take not outranking the path the record kept, a take played
+raw then in its mix heard once), a translated sentence shown once each time it is played (a pause added
+inside it, a replay, a replay split in two) and only where the video plays it whole (a word cut stops the
+run, the earlier file kept, `--as-heard` past it; pauses cut pass; YouTube's check warns), every cue an
+ordered interval after clipping (joined to the one before, else refused), edges to a microsecond, the script
 without `heard.ts` beside
 it (exit 2), Thai's 35-a-line
 lines, a note's spaces and Khmer, Lao and Burmese stretches with their captions; the test of `youtube.ts` keeps that a Korean web
@@ -427,7 +431,8 @@ words' file in the mix, bounded where it plays and placed to the sample, from th
 older record's plan; none from a mix that never played it; the words' file found among every played file
 before the mix is read, by the digest the mix's record kept for a path they name when they keep none (the
 take renamed or replaced since), else that file's, a path with nothing there and nothing kept noted; a shared
-name left unplaced, with its message), `mapWords`, `videoLength` (the engine's own sum of a segment list, unrounded) and
+name left unplaced, with its message; pieces that carry on one another to half a sample at 48 kHz joined),
+the sentence rule moved there from subtitles.ts (`sentencePairs`, `playsOf`, `heardOf`), `mapWords`, `videoLength` (the engine's own sum of a segment list, unrounded) and
 `renderedLength`.
 `test_dub.py` checks `dub.py` against the ElevenLabs mock, served in-process, on a small project (music, two effects
 on a word 0.1 s apart and one at a time its record rounds, one set by hand at -79 dB that its cut and the plan's

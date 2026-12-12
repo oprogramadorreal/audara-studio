@@ -2716,12 +2716,17 @@ offsets 2 µs apart and said it twice), to the last frame the render will make (
 stopped there: 4.015 s at 30 fps ends at 4.000; a length rounded to the microsecond first lost a frame, and
 `snap` takes 60 fps when video.json gives none, as the engine does). Thai's lines are 35, Netflix's Thai guide, and Khmer, Lao and
 Burmese, which have none, take Thai's rule (they were treated as spaced, so a stretch of one lost its caption).
-A translated sentence shows only where a placement plays its original's words, spread over all of them
-(asked of any placement, it was spread into every one, and "Hola mundo." showed over a pause; spread over the
-whole sentence, "Hola!" was lost over the "Good" a video kept and the earlier file removed), and a run with
-narration it can't show writes nothing and keeps the earlier file. `subtitles.ts` also cuts a stretch of the video for a
+A translated sentence shows once each time the video plays it, each word where most of its share is heard
+(asked of any placement, it was spread into every one, and "Hola mundo." showed over a pause; a pause put
+inside a sentence said "Hola! Hola!"), and only where all of it is heard: a sentence played in part stops the
+run and keeps the earlier file, unless `--as-heard` says the translation follows what is heard (spread over the
+words heard, "Do not enter." with "not" cut read "Do enter." under "No entres."; YouTube's check warns about
+one). Every cue is an ordered interval after clipping, joined to the one before or refused (a clipped
+translation wrote one ending before it started, and `shorts.ts captions`, which dropped it, now refuses it). `subtitles.ts` also cuts a stretch of the video for a
 short (`--from`/`--to`, timed from its start, an edge to a microsecond and `snap`'s edges printed exact, since
-1.3667 brought the next sentence in; saying when an edge cuts a word or a sentence), writes lines for a
+1.3667 brought the next sentence in, a project's rate as declared, since 29.97 taken as 30000/1001 did too,
+and an edge in a pause rounded inward, since a selection between two words took in both; saying when an edge
+cuts a word or a sentence), writes lines for a
 vertical frame (`--vertical`), follows the voice it is told (`--on original|dub`), writes WebVTT, and refuses a
 "translation" that reads as another language or a `--lang` other than the one the words declare, since a
 missing translation would otherwise ship as subtitles (English words once came out as `subtitles.fr.srt`).
@@ -2740,20 +2745,25 @@ on the grid too: 8 dropped in 4 s had passed, a steady 30 copied onto a finer cl
 held a second had passed; Instagram's and Threads' shapes run from 0.01:1 to 10:1), AAC Main no longer passes as AAC-LC, a MOV's
 declared AAC rate is read from its `wave` box, and through those APIs `check` says what the `.api.mp4` copy will
 be, 1,024 samples of its own sound longer, 21 ms at burn's 48 kHz and 64 ms for an encode at 16 kHz, since a 23
-fps master's averaged 22.88 and a 5:00 one's ran 5:00.021; a lowest rate is met at 1000/1001 of it, NTSC's, since
-identical 23.976 fps timestamps passed Facebook's 24 on one clock and failed on another), and `social.ts cover` for a cover frame. A short's sound and picture share one clock, the first
+fps master's averaged 22.88 and a 5:00 one's ran 5:00.021, read from the command offered, which carries every fix
+the file needs, since one kept 96 kHz sound; a lowest rate is met with no allowance but the timestamps' rounding,
+since meeting it at 1000/1001 passed 22.98 fps under TikTok's 23, and a regular 23.976 against Facebook's 24 is a
+warning, which Facebook's documents don't settle), and `social.ts cover` for a cover frame. A short's sound and picture share one clock, the first
 displayed frame's: a cut that started the sound at zero once moved a tone that began 0.8 s late to the first
 frame. A dub's track is taken only when `dub.py` finds it current, so one whose freshness can't be told is
 refused too. No script writes over its own input, the ones it finds itself and hard links included (a dub cut
 once replaced its language's 12 s track with 1 s). A frame rate is constant only when every timestamp is on its
 grid (two dropped frames once passed a 1% test and froze edges between real frames), and a cut on a varying
 rate takes its sound from its first frame's time; a file is over a top rate when its frames run ahead of a clock ticking at it by more than their
-timestamps' rounding, one stray frame set aside from five frames up, one rule in both scripts: it replaced five
+timestamps' rounding, one stray frame set aside in a picture that isn't regular, from five frames up (a steady
+60.3 passed 60 with a middle frame set aside), in whole numbers on the file's clock, equality within (two
+scripts computing in seconds parted at a lead of exactly the allowance), a frame a microsecond after another
+the same frame counted in ticks (one tick read as 1,000,000 fps): one rule in both scripts: it replaced five
 parts with allowances of their own (a burst, two seconds, the whole file, a regular file, a few gaps), which
 disagreed at their edges, a 120 fps burst averaging 26 having passed X's 40, 61 fps held for two seconds 60, a
 steady 60.5 and 61 passed 60 after a copy onto a finer clock, and one extra frame on a millisecond clock read as a
 burst; both copies and a direct reading of the rule agreed on 1,663 synthetic timings over nine seeds once two
-differences were fixed. A regular picture is the one grid that fits it best in the worst case (least squares
+differences were fixed, and in whole numbers on 9,088 timings over twelve seeds. A regular picture is the one grid that fits it best in the worst case (least squares
 missed a steady 60.5 by 0.004 ms). `burn --fps` holds it, its frame count rounded once and bounding the encode (an ordinary 60 to 30 fps
 conversion lost a frame to `-t` and was refused). Rates and
 averages come from the frames a player shows (a stream-copied cut's hidden 120 fps failed X; 73 frames over 4 s
@@ -2762,9 +2772,13 @@ passed TikTok's 23 as 30). A picture lasts to the end of its last frame (a varia
 out at 2 s; a short last sample is a whole frame; a held sample that isn't the last shown is repeated through
 the stream's end, where `burn` once wrote 2 s of picture under 3 s of sound), and `cut` and `burn` refuse a file
 with fewer frames than they said (9 of 240 were lost silently), and leave no partial file; a download cut short
-is refused before anything is written (its missing last frame was filled with the one before), and `burn` counts
-a steady picture as `snap` and `cut` do (a frame shifted 2.6 ms lost the last one). With `--media`, `snap` leaves
-out words past the picture's end.
+is refused before anything is written, at any `--fps` (its missing last frame was filled with the one before,
+and a cap of 30 wrote 24 frames), and fails both checks by one rule, a stream saying half a frame (the median
+gap) past what its packets reach (counted in slots at each script's own rate, 59 of 24,963 synthetic cuts parted
+them, a jittered 120 fps picture missing its last frame passing one and a steady 61 on a 1/90 s clock the
+other; the one rule and an exact reading agreed on 50,040 cuts over 24 seeds); `burn` counts a steady picture as `snap` and `cut` do,
+capped at its own rate too (a frame shifted 2.6 ms lost the last one). With `--media`, `snap` leaves out words
+past the picture's end and cuts one across it.
 `burn` writes an ordinary MP4, every sample kept; `burn --no-edit-lists` makes the `.api.mp4` copy Instagram's and
 Threads' APIs take (no B-frames, picture and sound moved together by AAC's start-up delay: some 25 to 30% more
 bytes on rendered graphics), since taking the delay from the sound's first 1,024 samples erased an opening click,

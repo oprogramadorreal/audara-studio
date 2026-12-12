@@ -528,35 +528,51 @@ sources), shaped the split:
   two APIs `check` says what the copy will be, its length by the way it is made, 1,024 samples of its own sound
   later (burn's at 48 kHz, 21 ms, the picture's length; the encode's at the file's own rate, 64 ms at 16 kHz,
   the longer of picture and sound) and its frames averaged over the picture's (4 s of picture with 6 s of sound
-  read 19.93 fps and was offered a 30 fps copy; it is 29.84): a 23 fps master's copy
+  read 19.93 fps and was offered a 30 fps copy; it is 29.84), read from the options of the command it offers,
+  which carries every fix the file needs (`-ar 48000` and `fps=30` together: 92 frames at 23.08 fps with 96 kHz
+  sound were offered an encode that kept 96 kHz, and `-ar 48000` alone came out at 22.96): a 23 fps master's copy
   averaged 22.88, under Instagram's 23, so it names a 30 fps copy first, and a 5:00 master's ran 5:00.021, over
   Threads' 5:00, so it says to cut whole frames; lengths just over a limit print their milliseconds. A frame
   rate is over a limit when the frames run ahead of a clock ticking at it by more than their timestamps'
   rounding can explain (twice half a tick and half a millisecond, a millisecond clock's rounding carried onto
-  a finer one by a copy), with one stray frame set aside in a file of five or more: one rule, in `shorts.ts`
-  and `social.ts` alike, naming the stretch that decides it. It replaced five parts, a burst of three gaps, two
+  a finer one by a copy), with one stray frame set aside in a picture that isn't regular, of five frames or
+  more; a regular picture has none to set aside, so its whole drift counts (a steady 60.3 on a millisecond
+  clock passed 60 with a middle frame set aside, and failed once copied onto 1/90000 s). One rule, in
+  `shorts.ts` and `social.ts` alike, worked out in whole numbers on the file's own clock, a lead of exactly
+  the allowance within (computed in seconds, 24 frames leading 1,002 µs passed in one script and failed in
+  the other), naming the stretch that decides it. It replaced five parts, a burst of three gaps, two
   seconds' worth, the whole file, a regular picture and a fallback for few gaps, each with its own allowance,
   which disagreed at their edges: a 120 fps burst in 12 fps footage averaged 26 and passed X's 40, 61 fps held
   for two seconds passed 60 under a 3% allowance, a steady 61 and a steady 60.5 passed 60 on one clock and
   again after a copy onto another, one extra frame on a millisecond clock read as a burst, and the two scripts
   judged a three-frame clip apart. A side-by-side run of both scripts' copies and a direct reading of the rule
-  over 1,663 synthetic timings on nine seeds found two differences, both fixed, then none. A regular picture,
+  over 1,663 synthetic timings on nine seeds found two differences, both fixed, then none; in whole numbers,
+  9,088 timings on twelve seeds, 410 verdicts exactly at the line, found none. A regular picture,
   every frame within that rounding of one grid, is found by the grid that fits it best in the worst case, the
   same search in both (least squares missed a steady 60.5 by 0.004 ms, and a bisection over the hull's slopes
   failed a 23.976 copied onto a 1/600 s clock). No verdict reads a rounded or snapped rate.
-  Every rate is read from the frames a player shows, one per time shown (a frame a microsecond after another is
-  that frame shown twice), those an edit list hides left out (a stream-copied cut's
+  Every rate is read from the frames a player shows, one per time shown (a frame a microsecond or less after
+  another is that frame shown twice, counted in ticks: in seconds, one tick of 1/1000000 s read just over a
+  microsecond, a repeat as 1,000,000 fps, and a repeat lifted 91 frames in 4 s over TikTok's 23 as 92), those an
+  edit list hides left out (a stream-copied cut's
   120 hidden frames failed X at 120 fps and averaged 60.5 for a 30 fps picture); frames are counted, not timed
   by a rate, and the average is the frames over the picture's length, which minimum rates are held to (73
-  frames over 4 s passed TikTok's 23 as 30); a lowest rate is met at its NTSC version, 1000/1001 of it, how
-  video carries film's 24 (identical 23.976 fps timestamps passed Facebook's 24 on one clock and failed on
-  another). A picture ends at its last frame's end, a short last sample in a
+  frames over 4 s passed TikTok's 23 as 30), with no allowance but the timestamps' rounding. A regular
+  23.976, 29.97 or 59.94 (every frame on the 1001/1000 grid of 24, 30 or 60) against that rate's minimum is
+  a warning, named "24 by name", with a constant 30 fps copy offered: Facebook documents 24 to 60 and doesn't
+  say whether 23.976 counts. Turned down: meeting every minimum at 1000/1001 of it (22.98 fps passed TikTok's
+  23, which has no NTSC version), and reading the name from the length (a 29.97 whose last sample was 34 ms
+  was under, a true 24 named 23.976). A picture ends at its last frame's end, a short last sample in a
   regular picture a whole frame (a stream copy's last frame lasting 1/120 s on a 30 fps grid read 30.38 fps,
   and `cut` and `burn` lost it), or where its stream ends when later (with B-frames the held sample needn't be
   the last frame shown: `burn` wrote 2.000 s of picture under 2.967 s of sound), as far as its packets reach (a
-  download cut short is refused before anything is written, not padded with its last frame). `burn` writes a
-  steady picture at its own constant rate, counted as `snap` and `cut` count it (a frame shifted 2.6 ms lost
-  the last frame to burn's own rounding), a held
+  download cut short is refused before anything is written, at any `--fps`, not padded with its last frame,
+  and fails `check` in both scripts: a cap of 30 once let a second of 60 fps cut at frame 48 through as 24
+  frames, and X's API read it as 1.000 s at 48 fps; one rule, word for word in both, a stream saying half a frame
+  or more past what its packets reach, a frame the median gap in ticks, since counting frame slots at each
+  script's own rate parted them on 59 of 24,963 synthetic cuts). `burn` writes a
+  steady picture at its own constant rate, or capped at it, counted as `snap` and `cut` count it (a frame
+  shifted 2.6 ms lost the last frame to burn's own rounding, and again with `--fps 30`), a held
   last frame repeated through its end (60 frames at 30 fps, the last held to 3 s, came out 2 s and lost the
   sound under it). Its frame count is the picture's length times the new rate, rounded half up once, and
   bounds the encode (`-frames:v`; `-t 3.983333` dropped the 120th frame of 239 at 60 fps made 30, and the
@@ -572,7 +588,7 @@ sources), shaped the split:
   its 10:00, its codec and frame-rate lists; Instagram's width, its lists, 25 Mbps, no edit lists, the index at
   the front, progressive scan and shapes from 0.01:1 to 10:1 (a 15:1 file passed); Threads' the same, and 100
   Mbps; Facebook's 540x960, a fixed 24 to 60 fps (every frame within half a tick and half a millisecond of
-  one grid, the worst-case fit, one early, late, extra or missing frame allowed, 24 met at 23.976: 8 frames dropped in 4 s passed a rule
+  one grid, the worst-case fit, one early, late, extra or missing frame allowed, a regular 23.976 a warning: 8 frames dropped in 4 s passed a rule
   allowing a tenth, gaps measured against their median failed a steady 30 copied onto a 1/16384 s clock and
   passed 60 slowing to 57.14; the header's nominal rate is left out of the fit, since a variable file's can be
   wrong; every frame on consecutive slots is tried first, a frame on its neighbour's slot is the one exception,
@@ -657,14 +673,23 @@ sources), shaped the split:
   1.2 to 0.2 s; a length rounded to the microsecond before its frames were counted lost one
   (49/48 s at 24 fps is 25 frames, not 24); `snap` asked for an `--fps` the engine doesn't; and a take played
   raw then inside its mix, its offsets the same 3,200 samples, composed to 66.666 and 66.668 ms and said
-  "Hello. Hello." at a whole microsecond. A translated sentence shows only in a placement that plays some of
-  its original's words, its words spread by length over all the parts of that speech the video plays, each
-  part showing those that fall in it (asking whether any placement played it, then spreading it into every
-  placement, put "Hola mundo." over a pause played from the same take; spreading it over the whole sentence
-  and keeping what fell where it is heard lost "Hola!" over the "Good" a video kept, and removed the earlier
-  file as empty); where narration is heard but nothing can be shown, nothing is written and the earlier file
-  stays. An edge given to a stretch counts to a microsecond, and `snap` prints its edges exact
-  (1.3666666666666667; rounded to 1.3667, a sentence starting at 41/30 s came into the captions). `mix.py` records each voice block's and the music's place in samples for
+  "Hello. Hello." at a whole microsecond. A translated sentence shows once each time the video plays it,
+  each word in the part of it that holds most of its share (placements that play the same speech again are
+  a replay; ones that play other parts of it, a split: a pause put inside "Good morning." said "Hola! Hola!"),
+  and only where every word of it is heard: a sentence played in part stops the run, the earlier file kept,
+  until it is played whole, an edge moves, or `--as-heard` says the translation follows what is heard (cut
+  from "Do not enter.", "not" left "Do enter." under "No entres."). Pauses cut or added are fine. Turned down:
+  asking whether any placement played it, then spreading it into every one ("Hola mundo." over a pause), and
+  spreading it over the words heard on its own ("Hola!" over a kept "Good", until "Do enter."); YouTube's
+  check warns about such a sentence, since it can't tell whether the subtitles say what is heard. That logic
+  lives in `heard.ts` too, so the check reads the same sentences. Every cue ends after it starts and starts
+  after the one before ends, after clipping and rounding: one left with no time joins the cue before, or the
+  run stops (a clipped translation wrote a cue ending before it started, and `captions` dropped it; it now
+  refuses one). An edge given to a stretch counts to a microsecond, and `snap` prints its edges exact
+  (1.3666666666666667; rounded to 1.3667, a sentence starting at 41/30 s came into the captions), a
+  project's rate as it declares it (29.97 is 2997/100 to the engine; taken as 30000/1001, a sentence before
+  the edge came in), an edge in a pause rounded inward inside it, and the words it reports always the words
+  its frames hold (a selection between two words reported none and took in both). `mix.py` records each voice block's and the music's place in samples for
   this (an older record's plan is read at 48 kHz, as the mixer read it). The
   engine's scenes still read words.json's own times: a video that places its voice elsewhere shows its words
   early there, which the subtitles don't copy.

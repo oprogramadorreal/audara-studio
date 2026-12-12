@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 // Offline tests of soundtrack's scripts/heard.ts, the one rule for where a video's narration is heard (subtitles.ts,
-// youtube.ts check and shorts.ts snap read it): its pieces, mapWords and videoLength, called directly. No network,
-// no paid call. Run: bun evals/tests/test_heard.ts
+// youtube.ts check and shorts.ts snap read it): its pieces, mapWords and videoLength, and the translation's sentences
+// over the original's (sentencePairs, playsOf, heardOf), called directly. No network, no paid call. Run:
+// bun evals/tests/test_heard.ts
 import { linkSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -349,6 +350,33 @@ try {
   expect('wordsTiming: a take played raw, then inside the mix that placed it to a sample, 3200 samples later both ways, is one piece: a word across the seam once; placed a sample later, two',
     sa.t.pieces.length === 1 && heardAt(sa.vd, sa.doc) === 'Hello.@0.866666' && sb.t.pieces.length === 2 && heardAt(sb.vd, sb.doc).split(' ').length === 2,
     `${JSON.stringify(sa.t.pieces)} ${heardAt(sa.vd, sa.doc)} | ${JSON.stringify(sb.t.pieces)} ${heardAt(sb.vd, sb.doc)}`);
+
+  // codex's twelfth review (7, 8): a translation's sentences over the original's, and where the video plays each.
+  // "Good" 0-0.5 s, "morning." 0.5-1 s: two placements apart (0 and 0.7 s) are one play, both words; the whole take
+  // twice two plays; a replay split in two (each half again at 2 and 2.7 s) two plays, each whole. "Do not enter."
+  // (0-0.3, 0.5-0.8, 1-1.5 s) with its first and third words back to back: one play, "not" missing ("Do ... enter.");
+  // a stretch's edge (to 0.2 s) leaves "morning." out of the play
+  const gm = [{ w: 'Good', start: 0, end: 0.5 }, { w: 'morning.', start: 0.5, end: 1 }];
+  const dn = [{ w: 'Do', start: 0, end: 0.3 }, { w: 'not', start: 0.5, end: 0.8 }, { w: 'enter.', start: 1, end: 1.5 }];
+  const summary = (ps: any[]) => ps.map((p) => `${p.placed.length}:${p.missing.join(',') || '-'}`).join(' ');
+  const pA = H.playsOf(gm, [{ lo: 0, hi: 0.5, off: 0 }, { lo: 0.5, hi: 1, off: 0.2 }], 0, Infinity);
+  const pB = H.playsOf(gm, [{ lo: 0, hi: 1, off: 0 }, { lo: 0, hi: 1, off: 2 }], 0, Infinity);
+  const pC = H.playsOf(gm, [{ lo: 0, hi: 0.5, off: 0 }, { lo: 0.5, hi: 1, off: 0.2 }, { lo: 0, hi: 0.5, off: 2 }, { lo: 0.5, hi: 1, off: 2.2 }], 0, Infinity);
+  const pD = H.playsOf(dn, [{ lo: 0, hi: 0.3, off: 0 }, { lo: 1, hi: 1.5, off: -0.7 }], 0, Infinity);
+  const pE = H.playsOf(gm, [{ lo: 0, hi: 1, off: 0 }], 0, 0.2);
+  expect('playsOf: placements apart are one play, a replay another, a replay split in two two whole plays; a word cut out, or past a stretch\'s edge, is missing',
+    summary(pA) === '2:-' && summary(pB) === '1:- 1:-' && summary(pC) === '2:- 2:-' && summary(pD) === '2:1' && summary(pE) === '1:1'
+    && pE[0].placed[0].words[0].end === 0.2, [pA, pB, pC, pD, pE].map(summary).join(' | '));
+  expect('heardOf: the words heard, each run of missing ones "..."; with none missing, the sentence',
+    H.heardOf(dn, [1]) === 'Do ... enter.' && H.heardOf(gm, [1]) === 'Good ...' && H.heardOf(dn, [0, 1]) === '... enter.' && H.heardOf(dn, []) === 'Do not enter.'
+    && H.heardOf([{ w: '雪が' }, { w: '溶ける。' }], []) === '雪が溶ける。', [H.heardOf(dn, [1]), H.heardOf(gm, [1]), H.heardOf(dn, [0, 1])].join(' | '));
+  // (sentences paired one for one when a paragraph has as many as its line, else the paragraph with the line; a
+  // Japanese paragraph with no spaces split into its words first, so its two sentences pair with two)
+  const pairs = H.sentencePairs(['No entres. Hola.', 'Todo junto.', '雪が降る。雪が溶ける。'], [dn.concat([{ w: 'Hi.', start: 2, end: 2.2 }]), [...gm, { w: 'Bye.', start: 1.2, end: 1.4 }], [{ w: 'It', start: 0, end: 0.1 }, { w: 'snows.', start: 0.1, end: 0.2 }, { w: 'It', start: 0.3, end: 0.4 }, { w: 'melts.', start: 0.4, end: 0.5 }]], 'es');
+  const jaPairs = H.sentencePairs(['雪が降る。雪が溶ける。'], [[{ w: 'It', start: 0, end: 0.1 }, { w: 'snows.', start: 0.1, end: 0.2 }, { w: 'It', start: 0.3, end: 0.4 }, { w: 'melts.', start: 0.4, end: 0.5 }]], 'ja');
+  expect('sentencePairs: one for one where the counts match, else the paragraph with its whole line; a Japanese paragraph split into words first',
+    pairs.map((p: any) => `${p.para}${p.matched ? 'm' : 'w'}:${H.joinTimed(p.tw)}=${p.ows.length}`).join(' ') === '1m:No entres.=3 1m:Hola.=1 2w:Todo junto.=3 3w:雪が降る。雪が溶ける。=4'
+    && jaPairs.length === 2 && jaPairs.every((p: any) => p.matched), JSON.stringify(pairs.map((p: any) => [p.para, p.matched, H.joinTimed(p.tw)])) + JSON.stringify(jaPairs.map((p: any) => H.joinTimed(p.tw))));
 
   // (4) videoLength as the engine resolves it: video.json's duration, else the last segment's end, else
   // data/audio.json's duration

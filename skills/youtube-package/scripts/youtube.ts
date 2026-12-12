@@ -79,7 +79,11 @@
 //            the render ends it, in whole frames, before it is rendered). Narration heard nowhere needs no
 //            subtitles. A name two files played share, nothing saying which: where it is heard can't be told, so
 //            the subtitles can't be judged, which --full fails (a warning without it) until data/words.json gives
-//            the file's path or audioSha256.
+//            the file's path or audioSha256. With --full, a language's translated sentence (its narration.txt,
+//            paired with the original's as subtitles.ts pairs them, through heard.ts) that the video plays only
+//            part of, some of the original's words not at all, is a warning naming it and what is heard of it
+//            ("Do ... enter."): check its subtitles say what is heard (subtitles.ts stops there unless
+//            --as-heard says the translation is of what is heard, which the file can't show).
 //   srt:     bun <skill>/scripts/youtube.ts srt --video <video> --lang <code> [...]
 //            Moved to the soundtrack skill (scripts/subtitles.ts, 0.24.0): subtitles serve every place a
 //            video goes, not only YouTube. This forwards its options there, for projects that call it here;
@@ -1158,6 +1162,34 @@ async function narrationHeard(vdir: string, video: string, proj: string): Promis
   return { heard: end > 0 && mapWords(words as { start: number; end: number }[], timing.pieces).some((w) => w.end > 0 && w.start < end) };
 }
 
+/** The translated sentences of a language's narration.txt the video plays only part of (some of their original's
+ *  words not at all), each time it does, named with what is heard of it: soundtrack's heard.ts pairs them with the
+ *  original's and finds where the video plays them, as its subtitles.ts does (which stops there unless --as-heard
+ *  says the translation is of what is heard). None when where the narration is heard can't be told, or the
+ *  paragraphs aren't one a line (subtitles.ts says why). */
+async function playedInPart(vdir: string, video: string, proj: string, narration: string, code: string): Promise<string[]> {
+  const wordsFile = path.join(vdir, 'data', 'words.json');
+  if (!existsSync(wordsFile) || !existsSync(narration)) return [];
+  let doc: any;
+  try { doc = JSON.parse(readText(wordsFile)); } catch { return []; }
+  const end = (await videoLength(path.join(vdir, 'youtube'), video, proj)).seconds ?? Infinity;
+  const H = await heard();
+  const timing = H.wordsTiming(vdir, doc, end);
+  if (timing.ambiguous) return [];
+  // (each line's timed words, as subtitles.ts takes them)
+  const lines = (Array.isArray(doc?.lines) ? doc.lines : []).map((l: any) => (Array.isArray(l?.words) ? l.words : [])
+    .filter((w: any) => typeof w?.start === 'number').map((w: any) => ({ w: String(w.w), start: w.start, end: w.end })));
+  const paras = H.paragraphsOf(readText(narration));
+  if (paras.length !== lines.length) return [];
+  const out: string[] = [];
+  for (const p of H.sentencePairs(paras, lines, code)) for (const play of H.playsOf(p.ows, timing.pieces, 0, end)) {
+    if (!play.missing.length) continue;
+    const t0 = Math.min(...play.placed.flatMap((x) => x.words.map((w) => w.start + x.pc.off)));
+    out.push(`"${H.joinTimed(p.tw)}" (paragraph ${p.para}) at ${t0.toFixed(2)} s: the video plays "${H.heardOf(p.ows, play.missing)}" of "${H.heardOf(p.ows, [])}"`);
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // check
 
@@ -1465,6 +1497,14 @@ async function checkFolder(dir: string, video?: string, proj?: string): Promise<
     if (full) for (const f of lm) add('FAIL', 'package', `${named(f)} is missing${f === wantSrt ? ` (soundtrack's subtitles.ts --video ${video} --lang ${langCode} writes it)` : ''}`);
     else if (lm.length) add('note', 'package', `no ${lm.map(named).join(', ')} yet`);
     if (full && !lm.length && !narration.unsure) add('ok', 'package', `${langCode}: the title, the description${wantSrt ? ' and the subtitles' : ' (no timed narration heard in the video, so no subtitles)'}${thumbs.length ? `, ${thumbs.length} thumbnail(s)` : ''}${wav ? ', the dubbed track' : ''}`);
+    // (a translated sentence the video plays only part of: the subtitles may carry the whole sentence's translation
+    // over what is heard of it, "No entres." over "Do ... enter.". subtitles.ts stops there unless --as-heard says
+    // the translation is of what is heard, which a file can't show: a warning, never a failure)
+    const srtHere = path.join(assets!, `subtitles.${langCode}.srt`);
+    if (full && wantSrt && existsSync(srtHere) && proj && video) {
+      for (const s of await playedInPart(path.join(proj, 'videos', video), video, proj, path.join(assets!, 'narration.txt'), langCode))
+        add('warn', `subtitles.${langCode}.srt`, `${s}: check the subtitles say what is heard (a translation of the whole sentence may not: "Do not enter." with "not" cut reads "Do enter.")`);
+    }
     for (const [name, [w, h, kind]] of full ? sizes : new Map()) if (w !== wantW || h !== wantH || kind !== (opts.has('jpg') ? 'JPEG' : 'PNG')) add('FAIL', 'package', `${name} is ${w}x${h} ${kind}, not the ${wantW}x${wantH} asked for`);
     return report(out, full);
   }

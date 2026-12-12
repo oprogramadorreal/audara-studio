@@ -136,24 +136,33 @@ read each as a native editor when you can, and say whose reading it is.
   A `--lang` other than the language the words declare (words.json's `source.language` or, after `align.py song`, its `provenance.lang`; else the dub job's) is
   refused without a translation, as is text that reads as another language, so a missing translation never
   ships under another language's name; `--own` says the narration really is in `--lang`.
-- With it: each translated sentence shown while its original sentence is spoken, only where the video plays
-  some of its original's words, never over a pause alone (its words spread by length over the parts of that
-  speech the video plays, each part showing the words that fall in it, a part that shows none named;
-  never across a pause of a second or more; Japanese, Chinese, Thai, Khmer, Lao and Burmese split into their
+- With it: each translated sentence shown while its original sentence is spoken, once each time the video
+  plays it, never over a pause alone (its words spread by length over that speech, each word in the part of it
+  the video plays that holds most of its share; pauses cut or added are fine; never across a pause of a
+  second or more; Japanese, Chinese, Thai, Khmer, Lao and Burmese split into their
   words first); once the dub is placed from that text (the paragraphs it recorded, word for word, runs of spaces
   as one: "nowhere" isn't "now here"), timed on the
   dubbed voice (made again after placing). `--on original` keeps a translation on the original voice
   (subtitles over the original speech), `--on dub` insists on the dub; a file on the voice the language's
   `subtitles.<code>.srt` doesn't follow goes to its own `--out`, never that file (refused, naming it).
+- A translated sentence the video plays only in part (a word cut from inside, or by the video's end or a
+  stretch's edge) stops the run: its translation may no longer say what is heard ("Do not enter." with "not"
+  cut reads "Do enter.", and "No entres." would still show). Nothing is written, a file from before is kept,
+  and the run exits 2 naming each such sentence and what is heard of it ("Do ... enter."), with the ways on:
+  play the whole sentence, move the stretch's edge, or translate the line as heard and run again with
+  `--as-heard` (the translation then spread over the words heard). In a project the translation is the
+  language's own narration.txt, so for a short the way on is the edge. YouTube's check warns about such a
+  sentence; it can't tell whether its subtitles say what is heard.
 - A stretch of the video (a short): `--from <s> --to <s> --out <file>` writes only what is heard there, timed
   from its start, to its own file (the short's folder: a whole video's `subtitles.<code>.srt`, in
   `languages/<code>/`, `youtube/` or `youtube/<code>/`, in a project or beside media outside one, or that file
   by another name, is refused); a word within a microsecond of `--from` or `--to` is outside it (give the
   edges as snap printed them); it says when an edge cuts a word or a sentence, and where that sentence starts
-  or ends. Where narration is heard but none of it can be shown, nothing is written, a file from before is
-  kept, and the run exits 2 saying why (move an edge). A translated sentence shows only if its original is heard inside the stretch; one whose translated
-  words all fall outside it, or a paragraph it cuts whose sentences don't match the original's one for one,
-  is left out and named (split it to match).
+  or ends; a translated sentence it cuts stops the run, as above, saying where all of it runs.
+- Every cue ends after it starts and starts no earlier than the one before ends, after spacing, clipping and
+  rounding: one left with no time joins the cue before when both are narration and fit two lines together
+  (said in a note); else nothing is written, a file from before is kept, and the run exits 2 naming it (end
+  later, or a shorter translation).
   `--vertical` makes lines for captions burned into a 9:16 frame (18 characters; Japanese, Chinese and
   Korean 10, Thai, Khmer, Lao and Burmese 16).
 - `--out <file.vtt>` writes WebVTT, for Bluesky. `--out` ends in .srt or .vtt and is never a file the run reads

@@ -52,9 +52,22 @@
 // video.json's fps (renderedLength: 4.015 s at 30 fps is 120 frames, so it ends at 4.000 s; a segment at 0 for
 // 49/48 s at 24 fps is 24.5 frames, so 25).
 //
+// A translation (a narration.txt, one paragraph per line) over those words, for subtitles.ts and youtube.ts check:
+// each translated sentence paired with the original's, one for one when a paragraph has as many sentences as its
+// line, else the paragraph with the whole line (sentencePairs); and where the video plays each original sentence
+// (playsOf), its placements grouped into plays, one a time the sentence is heard: a placement whose stretch of the
+// words' own time overlaps one already in a play is a replay, and starts or joins another play; one apart from a
+// play's placements carries it on (a pause cut out, silence put in), and joins it. A play missing some of the
+// sentence's words (none of a word played: cut from inside, by the video's end, or by a stretch's edge) plays it in
+// part, and a translation of the whole sentence may not say what is heard ("Do not enter." with "not" cut reads "Do
+// enter."); heardOf says what is ("Do ... enter.").
+//
 // API: wordsTiming(vdir, doc, end?) -> { pieces, mapped, shift, shifts, how, notes, ambiguous? };
 // mapWords(words, pieces); videoLength(vdir, vj?) -> { seconds?, from }; renderedLength(vdir, vj?, fps?) ->
-// { seconds?, frames?, fps?, length?, from }; playedAudio(vdir, vj?, end?); sameFile(a, b); sha256Of(file). See each
+// { seconds?, frames?, fps?, length?, from }; playedAudio(vdir, vj?, end?); sameFile(a, b); sha256Of(file);
+// paragraphsOf(text); sentencePairs(paras, lines, code, spaced?) -> [{ tw, ows, matched, para }];
+// playsOf(ows, pieces, from, to) -> [{ placed, missing }]; heardOf(ows, missing); and the sentence rule they share
+// with subtitles.ts (SENT_END, NOT_END, sentencesOf, glue, translatedWords, joinTimed, spacedLanguage). See each
 // one's comment.
 
 import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
@@ -169,6 +182,129 @@ export function mapWords<T extends { start: number; end: number }>(words: T[], p
     if (w.end > p.lo + EPS && w.start < p.hi - EPS) out.push({ ...w, start: Math.max(w.start, p.lo) + p.off, end: Math.min(w.end, p.hi) + p.off });
   }
   return pieces.length > 1 ? out.sort((a, b) => a.start - b.start) : out;
+}
+
+// A translation's sentences over the original's (the rule above): one copy, here, so subtitles.ts, which shows them,
+// and youtube.ts check, which warns where the video plays one only in part, pair them alike.
+
+/** A timed word: its text, its time, and whether the text had a space before it (a translation's word split from a
+ *  run with no spaces in it, a Japanese or Chinese sentence, has none). */
+export type Timed = { w: string; start: number; end: number; space?: boolean };
+/** A sentence's end, as dub.py splits: ., !, ?, ... and their CJK, Arabic and Devanagari forms, a closing quote or
+ *  bracket after it. */
+export const SENT_END = /[.!?…。！？؟।॥]+["'”’»」』)\]]*$/;
+/** A word ending in a full stop that ends no sentence: "3.", "Dr.", "e.g.". */
+export const NOT_END = /^(\d{1,2}\.|mr\.|mrs\.|ms\.|dr\.|st\.|sr\.|sra\.|jr\.|vs\.|e\.g\.|i\.e\.|z\.b\.|bzw\.|ca\.|nr\.|prof\.)$/i;
+/** Words in sentences, each ending at a word SENT_END ends (NOT_END's aside); words after the last end, one more. */
+export function sentencesOf<T extends { w: string }>(ws: T[]): T[][] {
+  const out: T[][] = []; let cur: T[] = [];
+  for (const w of ws) { cur.push(w); if (SENT_END.test(w.w) && !NOT_END.test(w.w)) { out.push(cur); cur = []; } }
+  if (cur.length) out.push(cur);
+  return out;
+}
+/** Whether a language is written with spaces between its words: all but Japanese, Chinese, Thai, Khmer, Lao and
+ *  Burmese (subtitles.ts breaks their lines between words, and splits their translations into words). */
+export function spacedLanguage(code: string): boolean {
+  return !['ja', 'zh', 'th', 'km', 'lo', 'my'].includes(code.split('-')[0].toLowerCase());
+}
+/** Word segments with their punctuation kept on the word before (a line never starts with 、 or 。) or, for an
+ *  opening bracket or quote, on the word after, each saying whether the text had a space before it: a space stays
+ *  on the side it was on ("MIT (USA)", "a / b"). */
+export function glue(parts: string[]): { text: string; space: boolean }[] {
+  const out: { text: string; space: boolean }[] = [];
+  let space = false, open = '', openSpace = false;
+  for (const p of parts) {
+    const t = p.trim();
+    if (!t) { space = true; continue; }
+    const punct = /^[\p{P}\s]+$/u.test(p);
+    if (punct && /^[\p{Ps}\p{Pi}]/u.test(t)) { if (!open) openSpace = space; open += t; space = false; continue; }
+    if (open && space) { out.push({ text: open, space: openSpace }); open = ''; }  // (« Bonjour »: its space kept)
+    if (punct && out.length && !space && !open) { out[out.length - 1].text += t; continue; }
+    out.push({ text: open + t, space: open ? openSpace : space });
+    open = '';
+    space = false;
+  }
+  if (open) out.push({ text: open, space: openSpace });
+  return out;
+}
+// (the scripts written with no space between words: a run of them is split into its words before it is spread)
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+/** A translated paragraph's words, untimed, each saying whether the text had a space before it: split at its spaces,
+ *  and, in a language written without them (spaced false: Japanese, Chinese, Thai, Khmer, Lao, Burmese), each run in
+ *  such a script split into its words too (the language's word breaks, Intl.Segmenter), its punctuation kept on the
+ *  word before. Split at spaces alone, a Chinese sentence was one word, and spread over its original's speech it went
+ *  whole to the longer stretch of it; so were Khmer, Lao and Burmese, while their rule said they were spaced. */
+export function translatedWords(p: string, code: string, spaced = spacedLanguage(code)): Timed[] {
+  const seg = new Intl.Segmenter(code, { granularity: 'word' });
+  return p.split(/\s+/).filter(Boolean).flatMap((chunk) => {
+    if (spaced || !UNSPACED.test(chunk)) return [{ w: chunk, start: 0, end: 0, space: true }];
+    return glue([...seg.segment(chunk)].map((s) => s.segment)).map((g, k) => ({ w: g.text, start: 0, end: 0, space: k === 0 || g.space }));
+  });
+}
+/** Words as the text has them: a space only where it had one. */
+export const joinTimed = (ws: Timed[]) => ws.reduce((s, w, k) => s + (k && w.space !== false ? ' ' : '') + w.w, '');
+/** A narration.txt's paragraphs (blank lines between them), each with its runs of spaces and line breaks as one. */
+export function paragraphsOf(text: string): string[] {
+  return text.replace(/^﻿/, '').replace(/\r\n?/g, '\n').split(/\n\s*\n/).map((p) => p.split(/\s+/).filter(Boolean).join(' ')).filter(Boolean);
+}
+/** A translated sentence (`tw`, untimed) and the original's words it is shown over (`ows`): its sentence when the
+ *  paragraph has as many as its line (`matched`), else the paragraph and the whole line. `para`: from 1. */
+export type Pair = { tw: Timed[]; ows: Timed[]; matched: boolean; para: number };
+/** Each paragraph's sentences paired with its line's (`lines`: the original's timed words, a line each). */
+export function sentencePairs(paras: string[], lines: Timed[][], code: string, spaced = spacedLanguage(code)): Pair[] {
+  const out: Pair[] = [];
+  paras.forEach((p, i) => {
+    const line = lines[i] ?? [], tw = translatedWords(p, code, spaced);
+    const os = sentencesOf(line), ts = sentencesOf(tw);
+    if (os.length && os.length === ts.length) ts.forEach((s, k) => out.push({ tw: s, ows: os[k], matched: true, para: i + 1 }));
+    else if (line.length) out.push({ tw, ows: line, matched: false, para: i + 1 });
+  });
+  return out;
+}
+/** A placement of an original sentence: the piece that plays it, the part of it that is heard (`lo` to `hi`, in the
+ *  words' own time) and its words heard there, each cut to it, with its place in the sentence (`i`). */
+export type Placed = { pc: Piece; lo: number; hi: number; words: (Timed & { i: number })[] };
+/** One time the video plays a sentence: its placements, in the order the video plays them, and the sentence's words
+ *  none of them plays (`missing`, by place; none: it plays them all). */
+export type Play = { placed: Placed[]; missing: number[] };
+/** Where the video plays an original sentence (`ows`), between `from` and `to` on its clock (the whole video: 0 and
+ *  its end; a stretch: its edges, the end at the video's): each piece holding a word of it there by a microsecond or
+ *  more, its words cut to the piece and to there, grouped into plays (the rule above). In the order the video plays
+ *  them; none when it plays none of it there. */
+export function playsOf(ows: Timed[], pieces: Piece[], from: number, to: number): Play[] {
+  if (!(to > from)) return [];
+  const ix = ows.map((w, i) => ({ ...w, i }));
+  const placed: Placed[] = [];
+  for (const pc of [...pieces].sort((x, y) => x.lo + x.off - (y.lo + y.off))) {
+    // (in the piece, and inside from-to on the video's clock, as subtitles.ts compares times: by a microsecond)
+    const lo = Math.max(pc.lo, from - pc.off), hi = Math.min(pc.hi, to - pc.off);
+    const words = mapWords(ix, [{ lo: pc.lo, hi: pc.hi, off: 0 }])
+      .filter((w) => w.end + pc.off > from + EPS && w.start + pc.off < to - EPS)
+      .map((w) => ({ ...w, start: Math.max(w.start, lo), end: Math.min(w.end, hi) }));
+    if (words.length) placed.push({ pc, lo, hi, words });
+  }
+  // (a placement's stretch of the sentence: from its first word heard to its last; two overlap by a microsecond or
+  // more. It joins the latest play it overlaps none of, else starts one)
+  const span = (p: Placed) => [Math.min(...p.words.map((w) => w.start)), Math.max(...p.words.map((w) => w.end))];
+  const apart = (a: Placed, b: Placed) => { const [a0, a1] = span(a), [b0, b1] = span(b); return a0 >= b1 - EPS || b0 >= a1 - EPS; };
+  const plays: Placed[][] = [];
+  for (const p of placed) {
+    const home = plays.findLast((q) => q.every((x) => apart(x, p)));
+    if (home) home.push(p); else plays.push([p]);
+  }
+  return plays.map((q) => {
+    const got = new Set(q.flatMap((x) => x.words.map((w) => w.i)));
+    return { placed: q, missing: ows.map((_, i) => i).filter((i) => !got.has(i)) };
+  });
+}
+// (a space between two words, but none between two of a script written without them, nor before its marks)
+const TIGHT = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}　-〿＀-￯]/u;
+/** What is heard of a sentence (`ows`) played without the words at `missing`: its words, each run of the missing
+ *  ones "..." ("Do ... enter."). */
+export function heardOf(ows: { w: string }[], missing: number[]): string {
+  const parts: string[] = [];
+  ows.forEach((w, i) => { if (!missing.includes(i)) parts.push(w.w); else if (parts[parts.length - 1] !== '...') parts.push('...'); });
+  return parts.reduce((s, w) => s + (s && !(TIGHT.test(s.slice(-1)) && TIGHT.test(w[0])) ? ' ' : '') + w, '');
 }
 
 /** A time in whole microseconds, the renderer's grid: times are compared so, never as seconds in floating point

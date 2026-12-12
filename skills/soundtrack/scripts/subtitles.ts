@@ -4,10 +4,10 @@
 //
 // Usage (from the project folder):
 //   bun <skill>/scripts/subtitles.ts --video <video> --lang <code> [--line N] [--vertical] [--on original|dub]
-//       [--from <s> --to <s> --out <file.srt>] [--notes <file.tsv>] [--duration <s | m:ss>]
+//       [--from <s> --to <s> --out <file.srt>] [--notes <file.tsv>] [--duration <s | m:ss>] [--as-heard]
 //   bun <skill>/scripts/subtitles.ts --words <words.json> --lang <code> --out <file.srt> [--translation <file.txt>]
-//       [--notes <file.tsv>] [--from <s> --to <s>] [--fps N] [--duration <s | m:ss>]   (media outside a project:
-//       its words from align.py transcribe or align.py song, in the media's own time)
+//       [--notes <file.tsv>] [--from <s> --to <s>] [--fps N] [--duration <s | m:ss>] [--as-heard]   (media outside
+//       a project: its words from align.py transcribe or align.py song, in the media's own time)
 //
 // --out <file.vtt> writes WebVTT in place of SubRip (&, < and > in the text written as &amp;, &lt; and &gt;). --out
 // ends in .srt or .vtt and is never a file the run reads (its words, translation, notes, the dub's placed words, the
@@ -60,19 +60,29 @@
 // segments that carry on one another (the same clock, edge to edge, each to half a sample at 48 kHz) are one. With
 // a narration.txt (a translation, one paragraph per narration line), from it: timed on the language's dubbed voice
 // when dub.py placed it from that text (the paragraphs it recorded, word for word), else each translated sentence
-// shown while its original sentence is spoken, in each place the video plays some of the original's words (never
-// where it plays only a pause inside it), spread by length over the parts of that speech the video plays, each
-// part where it plays (Japanese, Chinese, Thai, Khmer, Lao and Burmese split into their words first; never over a
-// pause of a second or more; a paragraph whose sentences don't match the original's one for one is spread over its
-// whole line's speech, and said); a place that plays only part of it, its translated words all in what other
-// places play, shows none of them, and is named. Timed notes for words the picture shows (the folder's notes.tsv:
-// time, seconds, text) fill gaps in the narration. Written to the folder's
+// shown while its original sentence is spoken (heard.ts pairs them; a paragraph whose sentences don't match the
+// original's one for one is taken with its whole line, and said), once each time the video plays it: its places
+// grouped into plays (one replaying a stretch another place played is another play; one carrying it on, a pause cut
+// out or silence put in, the same play), where a play holds some of its words (never over a pause played alone),
+// its words spread by length over the speech the play holds (Japanese, Chinese, Thai, Khmer, Lao and Burmese split
+// into their words first; never over a pause of a second or more), each shown in the place holding most of its
+// share ("Good" and "morning." played apart: "Hola!" once). A sentence the video plays only part of (some of its
+// words not at all: cut from inside, by the video's end or a stretch's edge; cutting or adding pauses is fine)
+// stops the run: a translation of the whole sentence may not say what is heard ("Do not enter." with "not" cut reads
+// "Do enter.", and "No entres." would still show), so nothing is written, a file from before is kept, and it exits
+// 2, naming each such sentence, what is heard of it ("Do ... enter.") and the ways on: play the whole sentence, move
+// a stretch's edge, or translate the line as heard and run again with --as-heard (the translation already says what
+// the video plays of each sentence it plays in part: spread over the words heard). Timed notes for words the picture
+// shows (the folder's notes.tsv: time, seconds, text) fill gaps in the narration. Every subtitle, as written to the
+// millisecond, ends after it starts and starts no earlier than the one before ends: one overlapping the one before
+// has that one end where it starts; one left with no time (heard too near the end, after the one before) joins the
+// one before when both fit two lines, and is said; else nothing is written, a file from before is kept, and it
+// exits 2 (no words heard are dropped). Written to the folder's
 // subtitles.<code>.srt (the video's own language, while languages/<code>/ has none and videos/<video>/youtube/
 // subtitles.<code>.srt is there: that file, rewritten where it is, so the file its uploads use stays current;
 // youtube.ts srt, the older command, passes --own-in-youtube, which writes it there while languages/<code>/ has
 // none, even when it isn't there yet); reports the reading speed. A run with nothing heard and no note writes no
-// file, and removes the one it would have written; one where narration is heard but none of it can be shown (the
-// named sentences and paragraphs) writes nothing, keeps the file from before, and exits 2.
+// file, and removes the one it would have written.
 //
 // --from/--to: only what is heard in that stretch of the video, timed from its start (0 s at --from), as a cut of
 // it plays (render.ts video --from --to); needs --out, its own file, never a whole video's (a subtitles.<code>.srt
@@ -80,11 +90,9 @@
 // another name, a hard link: the project's, or beside the words file): a short's goes in its folder. A word is in
 // it by a microsecond or more, as snap and heard.ts compare times: one starting within a microsecond of --to, or
 // ending within one of --from, is outside. It says when an edge cuts a word or a sentence, and where that sentence
-// starts or ends. A translated sentence shows only where
-// its original is heard inside the stretch; one whose original the stretch holds but none of whose translated
-// words fall inside it (spread by length, they fall outside) is left out and named; a paragraph whose sentences
-// don't match the original's, which the stretch cuts, is left out and said (which of its words fall inside can't
-// be told).
+// starts or ends. A translated sentence shows only where its original is heard inside the stretch, spread over the
+// words heard there; one the stretch cuts (a word of it outside) is played in part: the run stops (above), and says
+// where all of it runs, unless --as-heard.
 //
 // The video's length (where subtitles stop): --duration, else its final render (out/<video>/<video>.mp4), else where
 // the render will end it: the length as the engine resolves it (video.json's duration, its audio segments,
@@ -96,7 +104,7 @@ import path from 'node:path';
 
 const argv = process.argv.slice(2);
 const VALUED = new Set(['video', 'words', 'translation', 'notes', 'lang', 'line', 'on', 'from', 'to', 'out', 'duration', 'fps', 'root']);
-const FLAGS = new Set(['vertical', 'own', 'own-in-youtube']);
+const FLAGS = new Set(['vertical', 'own', 'own-in-youtube', 'as-heard']);
 const opts = new Map<string, string>();
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
@@ -124,7 +132,12 @@ if (opts.has('help')) {
 // the rule youtube.ts check and shorts.ts snap read too (loaded here, so a copy without it says so, as they do)
 const HEARD_TS = path.join(import.meta.dir, 'heard.ts');
 if (!existsSync(HEARD_TS)) fail(`where a video's narration is heard and how long the video is are read by scripts/heard.ts, beside this script, which isn't at ${HEARD_TS}: install the whole soundtrack skill (the audara-studio plugin), its scripts side by side`);
-const { AS_THEY_ARE, EPS, mapWords, playedAudio, sameFile, renderedLength, wordsTiming }: typeof import('./heard.ts') = await import(HEARD_TS);
+const { AS_THEY_ARE, EPS, mapWords, playedAudio, sameFile, renderedLength, wordsTiming, SENT_END, NOT_END, glue, joinTimed, paragraphsOf: paragraphsIn,
+  sentencePairs, playsOf, heardOf, spacedLanguage }: typeof import('./heard.ts') = await import(HEARD_TS);
+type Timed = import('./heard.ts').Timed;
+type Pair = import('./heard.ts').Pair;
+type Play = import('./heard.ts').Play;
+type Placed = import('./heard.ts').Placed;
 
 const ROOT = path.resolve(opt('root', '.')!);
 
@@ -218,20 +231,21 @@ export function langDir(vdir: string, code: string): { dir: string; legacy: bool
 // full-width, Korean and Chinese 16; 17 characters a second for most, English and Arabic 20, Hindi and Bengali 22,
 // Korean 12, Chinese 9, Japanese 4. On screen 5/6 s to 7 s, two frames apart. The speeds are reported, not enforced:
 // these subtitles carry the narration word for word.
+// (spaced: whether the language puts a space between words, heard.ts's spacedLanguage, which pairs a translation's
+// sentences with the original's for youtube.ts check too)
 type SubRule = { line: number; cps: number; spaced: boolean };
 // (Thai writes no space between words, only between phrases: its lines break between words, as Japanese and
 // Chinese do; 35 a line, Netflix's Thai guide's count without tone marks and the vowels above or below, which
 // graphemes leave out; the speed is the default's. Khmer, Lao and Burmese are written so too, and Netflix has no
 // guide for them: Thai's rule, so their translations are split into their words before they are spread, and a
 // stretch of one gets the words heard in it)
-const THAI: SubRule = { line: 35, cps: 17, spaced: false };
-const SUB_RULES: Record<string, SubRule> = {
-  en: { line: 42, cps: 20, spaced: true }, ar: { line: 42, cps: 20, spaced: true },
-  hi: { line: 42, cps: 22, spaced: true }, bn: { line: 42, cps: 22, spaced: true },
-  ja: { line: 13, cps: 4, spaced: false }, ko: { line: 16, cps: 12, spaced: true }, zh: { line: 16, cps: 9, spaced: false },
+const THAI = { line: 35, cps: 17 };
+const SUB_RULES: Record<string, { line: number; cps: number }> = {
+  en: { line: 42, cps: 20 }, ar: { line: 42, cps: 20 }, hi: { line: 42, cps: 22 }, bn: { line: 42, cps: 22 },
+  ja: { line: 13, cps: 4 }, ko: { line: 16, cps: 12 }, zh: { line: 16, cps: 9 },
   th: THAI, km: THAI, lo: THAI, my: THAI,
 };
-const SUB_DEFAULT: SubRule = { line: 42, cps: 17, spaced: true };
+const SUB_DEFAULT = { line: 42, cps: 17 };
 // Captions burned into a 9:16 frame (--vertical): shorts.ts captions sets 64 px type in a box 660 px wide on
 // 1080x1920 (x 120 to 780: what every short-form app leaves clear at caption height, TikTok's buttons from x 780),
 // about 10 em: some 18 Latin letters, 10 full-width Japanese, Chinese or Korean characters a line. Thai: 16 (a
@@ -246,13 +260,12 @@ const subRule = (code: string): SubRule => {
   const r = SUB_RULES[base] ?? SUB_DEFAULT;
   const line = opt('line') ? +opt('line')! : opts.has('vertical') ? (VERTICAL_LINE[base] ?? VERTICAL_DEFAULT) : r.line;
   if (!(line >= 8 && line <= 80)) fail(`--line ${opt('line')}: characters a line, 8 to 80`);
-  return { ...r, line };
+  return { ...r, line, spaced: spacedLanguage(code) };
 };
 const graphemes = (s: string, lang: string) => [...new Intl.Segmenter(lang, { granularity: 'grapheme' }).segment(s)].length;
-// (the sentence and clause ends dub.py splits on: ., !, ?, ... and their CJK, Arabic and Devanagari forms)
-const SENT_END = /[.!?…。！？؟।॥]+["'”’»」』)\]]*$/;
+// (the clause ends dub.py splits on, beside its sentence ends, heard.ts's SENT_END: , ; : and dashes, and their CJK and
+// Arabic forms)
 const CLAUSE_END = /[,;:—–、，；：،]["'”’»)\]]*$/;
-const NOT_END = /^(\d{1,2}\.|mr\.|mrs\.|ms\.|dr\.|st\.|sr\.|sra\.|jr\.|vs\.|e\.g\.|i\.e\.|z\.b\.|bzw\.|ca\.|nr\.|prof\.)$/i;
 type Tok = { text: string; start: number; end: number; sent: boolean; clause: boolean; space?: boolean };
 // (a Japanese line or subtitle doesn't open on a particle or an ending: は, を, から, ます)
 const noStart = (t: Tok, lang: string) => lang === 'ja' && /^(は|が|を|に|で|と|も|へ|の|から|まで|より|って|ます|です|た|て)/.test(t.text);
@@ -273,9 +286,6 @@ const joinWords = (ts: Tok[], spaced: boolean) => spaced ? ts.map((t) => t.text)
   : ts.reduce((s, t) => s + (s && t.space !== false && !CJK_END.test(s) && !CJK_START.test(t.text)
     && !(t.space === undefined && SEA_END.test(s) && SEA_START.test(t.text)) ? ' ' : '') + t.text, '');
 
-// (a word's space: whether the text had one before it; a translation's word split from a run with no spaces in it,
-// a Japanese or Chinese sentence, has none)
-type Timed = { w: string; start: number; end: number; space?: boolean };
 function toks(words: Timed[], lang: string, spaced: boolean): Tok[] {
   const out: Tok[] = [];
   const seg = new Intl.Segmenter(lang, { granularity: 'word' });
@@ -297,27 +307,6 @@ function toks(words: Timed[], lang: string, spaced: boolean): Tok[] {
         clause: last ? clause : CLAUSE_END.test(p.text), space: k === 0 ? w.space : p.space });
     });
   }
-  return out;
-}
-
-/** Word segments with their punctuation kept on the word before (a line never starts with 、 or 。) or, for an
- *  opening bracket or quote, on the word after, each saying whether the text had a space before it: a space stays
- *  on the side it was on ("MIT (USA)", "a / b"). */
-function glue(parts: string[]): { text: string; space: boolean }[] {
-  const out: { text: string; space: boolean }[] = [];
-  let space = false, open = '', openSpace = false;
-  for (const p of parts) {
-    const t = p.trim();
-    if (!t) { space = true; continue; }
-    const punct = /^[\p{P}\s]+$/u.test(p);
-    if (punct && /^[\p{Ps}\p{Pi}]/u.test(t)) { if (!open) openSpace = space; open += t; space = false; continue; }
-    if (open && space) { out.push({ text: open, space: openSpace }); open = ''; }  // (« Bonjour »: its space kept)
-    if (punct && out.length && !space && !open) { out[out.length - 1].text += t; continue; }
-    out.push({ text: open + t, space: open ? openSpace : space });
-    open = '';
-    space = false;
-  }
-  if (open) out.push({ text: open, space: openSpace });
   return out;
 }
 
@@ -422,26 +411,8 @@ function readJson(file: string): any {
   try { return JSON.parse(readText(file)); } catch (e) { fail(`${file}: not readable JSON (${(e as Error).message})`); }
 }
 
-function paragraphsOf(file: string): string[] {
-  return readText(file).split(/\n\s*\n/).map((p) => p.split(/\s+/).filter(Boolean).join(' ')).filter(Boolean);
-}
-
-// (the scripts written with no space between words: a run of them is split into its words before it is spread)
-const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
-/** A translated paragraph's words, each saying whether the text had a space before it: split at its spaces, and, in a
- *  language written without them (Japanese, Chinese, Thai, Khmer, Lao, Burmese), each run in such a script split
- *  into its words too (the language's word breaks, Intl.Segmenter), its punctuation kept on the word before. Split at
- *  spaces alone, a Chinese sentence was one word, and spread over its original's speech it went whole to the longer
- *  stretch of it; so were Khmer, Lao and Burmese, while their rule said they were spaced. */
-function translatedWords(p: string, code: string, spaced: boolean): Timed[] {
-  const seg = new Intl.Segmenter(code, { granularity: 'word' });
-  return p.split(/\s+/).filter(Boolean).flatMap((chunk) => {
-    if (spaced || !UNSPACED.test(chunk)) return [{ w: chunk, start: 0, end: 0, space: true }];
-    return glue([...seg.segment(chunk)].map((s) => s.segment)).map((g, k) => ({ w: g.text, start: 0, end: 0, space: k === 0 || g.space }));
-  });
-}
-/** Words as the text has them: a space only where it had one. */
-const joinTimed = (ws: Timed[]) => ws.reduce((s, w, k) => s + (k && w.space !== false ? ' ' : '') + w.w, '');
+/** A narration.txt's paragraphs (heard.ts's rule: blank lines between them, a run of spaces as one). */
+const paragraphsOf = (file: string) => paragraphsIn(readText(file));
 
 /** An original's speech: its words' own times, with a pause under a second between two of them counted in (each
  *  word runs up to the next, as in speech), and a longer one left out. */
@@ -481,13 +452,6 @@ function spreadOver(tw: Timed[], runs: [number, number][], lang: string) {
     const [a, b] = runs[m.k];
     w.start = Math.max(a, m.k === s.k ? s.t : a); w.end = Math.min(b, m.k === e.k ? e.t : b);
   }
-}
-
-function sentencesOf<T extends { w: string }>(ws: T[]): T[][] {
-  const out: T[][] = []; let cur: T[] = [];
-  for (const w of ws) { cur.push(w); if (SENT_END.test(w.w) && !NOT_END.test(w.w)) { out.push(cur); cur = []; } }
-  if (cur.length) out.push(cur);
-  return out;
 }
 
 // (a script per language, and, for the languages written in Latin letters, common words each has and none of the
@@ -628,11 +592,12 @@ function main() {
   let words: Timed[] = [];
   let from = '';
   const notes: string[] = [...timing.notes];
-  const cutUnmatched: number[] = []; // (translated paragraphs a stretch cuts and can't show: see below)
-  const unplaced: string[] = []; // (translated sentences a stretch holds some of the original of, and none of: below)
-  const unplacedWhole: string[] = []; // (and a placement of one in a whole video, the same way: below)
+  // (translated sentences the video plays only part of, each time it does: the run stops for them, below)
+  const inPart: (Pair & { play: Play })[] = [];
+  const asHeard = opts.has('as-heard');
   const translated = !!narration && existsSync(narration);
   if (on === 'dub' && !translated) fail(`--on dub: there is no ${video ? rel(path.join(pkg, 'narration.txt')) : 'translation'}, so no dub of it (the video's own language follows its own voice)`);
+  if (asHeard && !translated) fail(`--as-heard goes with a translation (${video ? rel(path.join(pkg, 'narration.txt')) : '--translation'}): the video's own language is shown as it is heard already`);
   // (a language with no translation is the video's own: one the narration is declared not to be in, or whose words
   // read as another language, is a missing translation, never subtitles in English under a Spanish name)
   if (!translated && !opts.has('own')) {
@@ -692,72 +657,73 @@ function main() {
       from = `${rel(narration)}, timed on its dubbed voice (videos/${video}/dub/${code}/data/words-placed.json)`;
     } else {
       told();
-      // each translated sentence shown while its original sentence is spoken (the paragraph's, when they don't match),
-      // in each placement of it (heard.ts's pieces: a stretch of the words' own time the video plays, at its place)
-      // on its own: only in a placement that plays some of the original's words before the video's end, never one
-      // that plays only a pause inside it (a pause alone had "Hola mundo." over silence), its words spread by length
-      // over the parts of the original the video plays (each placement's speech, cut at the video's end; a part played
-      // twice counted once), so a sentence whose end the video never plays isn't spread onto it ("Hola!" for a heard
-      // "Good" and an unheard "morning." was lost, and the file removed as if nothing were heard), and one cut in two
-      // (a pause taken out) shows each part's words in its part, once. Then on the video's clock, placement by
-      // placement
+      // each translated sentence shown while its original sentence is spoken (the paragraph's, when they don't match:
+      // heard.ts's sentencePairs), once each time the video plays it (heard.ts's playsOf: its placements grouped into
+      // plays, a replay one of its own, a sentence split by a pause cut out or silence put in one), where a play holds
+      // some of its words before the video's end (and inside the stretch), never over a pause alone (a pause played
+      // alone had "Hola mundo." over silence). Its words are spread by length over the speech the play holds (each
+      // placement's, cut at the video's end and the stretch's edges), each shown in the placement holding most of its
+      // share, so a sentence split by silence put in says "Hola!" once, not "Hola! Hola!". A play missing some of the
+      // sentence's words (cut from inside, by the video's end or by a stretch's edge) plays it in part, and the
+      // translation of the whole sentence may not say what is heard ("Do not enter." with "not" cut reads "Do enter.",
+      // and "No entres." was shown): the run stops for it, below, unless --as-heard says the translation is of what
+      // the video plays (then spread over the words heard, "Hola!" over "Good")
       const placedT: Timed[] = [];
       let whole = 0, trimmedOut = 0;
       const lo = wa, hi = Math.min(videoEnd, wb);
-      paras.forEach((p, i) => {
-        const tw = translatedWords(p, code, rule.spaced);
-        const os = sentencesOf(full[i]), ts = sentencesOf(tw);
-        const pairs: [typeof tw, typeof full[number], boolean][] = [];
-        if (os.length && os.length === ts.length) ts.forEach((s, k) => pairs.push([s, os[k], true]));
-        else if (full[i].length) pairs.push([tw, full[i], false]);
-        for (const [s, ows, matched] of pairs) {
-          // (each placement's words of the original: in its own time, cut to the placement and the video's end, and on
-          // the video's clock)
-          const plays = pieces.map((pc) => {
-            const own = mapWords(ows, [{ lo: pc.lo, hi: Math.min(pc.hi, videoEnd - pc.off), off: 0 }]);
-            return { pc, own, heardO: own.map((w) => ({ ...w, start: w.start + pc.off, end: w.end + pc.off })) };
-          }).filter((x) => x.heardO.some((w) => at(w, 0, videoEnd)));
-          if (!plays.length) { trimmedOut++; continue; }
+      for (const pair of sentencePairs(paras, full, code, rule.spaced)) {
+        const { tw, ows, matched } = pair;
+        // (one the video plays none of before its end: left out, and counted)
+        if (!playsOf(ows, pieces, 0, videoEnd).length) { trimmedOut++; continue; }
+        let shown = false;
+        for (const play of playsOf(ows, pieces, lo, hi)) {
+          if (play.missing.length && !asHeard) { inPart.push({ ...pair, play }); continue; }
+          // (the speech the play holds: each placement's, a pause under a second inside it counted in, as runsOf has
+          // it; a pause cut out between two placements isn't)
           const runs: [number, number][] = [];
-          for (const r of plays.flatMap((x) => runsOf(x.own)).sort((a, b) => a[0] - b[0])) {
+          for (const r of play.placed.flatMap((x) => runsOf(x.words)).sort((a, b) => a[0] - b[0])) {
             const last = runs[runs.length - 1];
             if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]);
             else runs.push([r[0], r[1]]);
           }
-          spreadOver(s, runs, lang);
-          let shown = false;
-          for (const { pc, heardO } of plays) {
-            const heardT = mapWords(s, [pc]).filter((w) => at(w, 0, videoEnd));
-            const name = `"${joinTimed(s)}" (paragraph ${i + 1})`;
-            if (windowed) {
-              // (in a stretch, only where its original is heard inside it: not over a pause the stretch holds)
-              if (!heardO.some((w) => at(w, lo, hi))) continue;
-              // (a paragraph timed as a whole, which the stretch cuts: which of its words fall inside can't be told)
-              if (!matched && heardO.some((w) => !at(w, wa, wb))) { if (!cutUnmatched.includes(i + 1)) cutUnmatched.push(i + 1); continue; }
-              // (its original heard inside, but none of its translated words: spread by length, they fall outside, so
-              // which of them are heard there can't be told. Named, never dropped without a word)
-              if (!heardT.some((w) => at(w, lo, hi))) { if (!unplaced.includes(name)) unplaced.push(name); continue; }
-            } else if (!heardT.length) {
-              // (a placement that plays only part of it, its translated words all in the parts others play: named)
-              const where = `${name} at ${clock(heardO[0].start)}`;
-              if (!unplacedWhole.includes(where)) unplacedWhole.push(where);
-              continue;
-            }
-            shown = true;
-            placedT.push(...heardT);
+          const t = tw.map((w) => ({ ...w }));
+          spreadOver(t, runs, lang);
+          for (const w of t) {
+            // (the placement holding most of its share, the first the video plays when two hold as much; there, on the
+            // video's clock)
+            const held = (x: Placed) => Math.min(w.end, x.hi) - Math.max(w.start, x.lo);
+            const x = play.placed.reduce((b, y) => (held(y) > held(b) + EPS ? y : b));
+            const a = Math.min(Math.max(w.start, x.lo), x.hi);
+            placedT.push({ ...w, start: a + x.pc.off, end: Math.max(a, Math.min(w.end, x.hi)) + x.pc.off });
           }
-          if (shown && !matched) whole++;
+          shown = true;
         }
-      });
+        if (shown && !matched) whole++;
+      }
       words = placedT.sort((a, b) => a.start - b.start);
-      pieces = AS_THEY_ARE; // (on the video's clock now, placement by placement)
+      pieces = AS_THEY_ARE; // (on the video's clock now, play by play)
       if (trimmedOut) notes.push(`${trimmedOut} translated sentence(s) left out: the video doesn't play their original (its mix, its segments or its end cut the narration there)`);
-      from = `${rel(narration)}, each sentence shown while its original is spoken (${wordsLabel})`;
+      from = `${rel(narration)}, each sentence shown while its original is spoken (${wordsLabel})${asHeard ? '; --as-heard: where the video plays one in part, the translation is of what it plays, spread over the words heard' : ''}`;
       if (whole) notes.push(`${whole} paragraph(s) whose sentences don't match the original's one for one: each spread over its original line's speech by length (never over a pause of a second or more), so a word may show a little before or after its moment; a sentence for each of the original's times them exactly`);
-      if (cutUnmatched.length) notes.push(`paragraph ${cutUnmatched.join(', ')} of ${rel(narration)} left out: the stretch cuts ${cutUnmatched.length > 1 ? 'them' : 'it'}, and ${cutUnmatched.length > 1 ? 'their' : 'its'} sentences don't match the original's one for one, so which of ${cutUnmatched.length > 1 ? 'their' : 'its'} words are heard between ${wa.toFixed(2)} s and ${Number.isFinite(wb) ? `${wb.toFixed(2)} s` : 'the end'} can't be told. Split ${cutUnmatched.length > 1 ? 'each' : 'it'} into the original's sentences, one for one, and run this again`);
-      if (unplaced.length) notes.push(`${unplaced.join(', ')} of ${rel(narration)} left out: the stretch holds part of ${unplaced.length > 1 ? 'their originals\'' : 'its original\'s'} speech, but none of ${unplaced.length > 1 ? 'their' : 'its'} translated words, spread over that speech by length, fall between ${wa.toFixed(2)} s and ${Number.isFinite(wb) ? `${wb.toFixed(2)} s` : 'the end'}, so which of them are heard there can't be told. Move an edge to hold more of ${unplaced.length > 1 ? 'each' : 'it'}, or leave ${unplaced.length > 1 ? 'them' : 'it'} out`);
-      if (unplacedWhole.length) notes.push(`${unplacedWhole.join(', ')} of ${rel(narration)} not shown there: the video plays only part of ${unplacedWhole.length > 1 ? 'their originals\'' : 'its original\'s'} speech there, and none of ${unplacedWhole.length > 1 ? 'their' : 'its'} translated words, spread by length over the speech the video plays, fall in that part (they are shown where the rest of it plays), so which of them are heard there can't be told`);
     }
+  }
+  // a translated sentence the video plays only part of (some of its words not at all), and no --as-heard: nothing
+  // written, a file from before kept as it was, exit 2, each named with what is heard of it, and the ways on
+  if (inPart.length) {
+    const target = opt('out') ? path.resolve(ROOT, opt('out')!) : path.join(pkg, `subtitles.${code}.srt`);
+    const had = existsSync(target), s2 = (t: number) => `${t.toFixed(2)} s`, many = inPart.length > 1;
+    console.error(`subtitles: no subtitles written: the video plays only part of ${many ? `${inPart.length} sentences` : 'a sentence'} whose translation would be shown over ${many ? 'them' : 'it'}, and a translation of a whole sentence may not say what is heard of it ("Do not enter." with "not" cut out reads "Do enter.", and "No entres." would still show)${had ? `; ${rel(target)}, from before, is kept as it was` : ''}.`);
+    for (const { tw, ows, matched, para, play } of inPart) {
+      const t0 = Math.min(...play.placed.flatMap((x) => x.words.map((w) => w.start + x.pc.off)));
+      // (in a stretch, where all of it runs in the video, when the placements that play it hold it all: an edge to move)
+      const all = windowed ? playsOf(ows, play.placed.map((x) => x.pc), 0, videoEnd) : [];
+      const runs = all.length === 1 && !all[0].missing.length ? all[0].placed.flatMap((x) => x.words.map((w) => [w.start + x.pc.off, w.end + x.pc.off])) : [];
+      const where = runs.length ? `; all of it runs from ${s2(Math.min(...runs.map((r) => r[0])))} to ${s2(Math.max(...runs.map((r) => r[1])))} in the video` : '';
+      console.error(`  "${joinTimed(tw)}" (paragraph ${para}${matched ? '' : ', taken whole: its sentences don\'t match the original\'s one for one'}) at ${s2(t0)}: the video plays "${heardOf(ows, play.missing)}" of "${heardOf(ows, [])}"${where}`);
+    }
+    console.error(`  Ways on: play the whole sentence (cutting the pauses inside it, or adding some, is fine)${windowed ? '; move the stretch\'s edges to hold all of it' : ''}; or translate the line as heard, put that in ${rel(narration)}, and run this again with --as-heard (the translation then says what the video plays of each sentence it plays in part).${inPart.some((x) => !x.matched) ? ' A paragraph whose sentences don\'t match the original\'s one for one is taken whole: split it into the original\'s sentences, one for one, so only the ones played in part need this.' : ''}`);
+    for (const n of notes) console.error(`  note: ${n}`);
+    process.exit(2);
   }
   // only what is heard, inside the video (and the stretch): words outside where they play and after the end go into
   // no subtitle. Put on the video's clock and cut once a timed run with no spaces (a Japanese sentence) is split into
@@ -793,7 +759,7 @@ function main() {
         while (k < spoken.length - 1 && !spoken[k].sent) k++;
         notes.push(`--to ${s2(wb)} ends inside a sentence: it ends at ${s2(spoken[k].end)} ("...${joinWords(spoken.slice(Math.max(last, k - 4), k + 1), rule.spaced)}")`);
       }
-    } else if (!cutUnmatched.length && !unplaced.length) notes.push(`nothing of the narration is heard between ${s2(wa)} and ${s2(wb)}`);
+    } else notes.push(`nothing of the narration is heard between ${s2(wa)} and ${s2(wb)}`);
   }
   const built = buildCues(heard, lang, rule, gap);
   const long = built.long;
@@ -867,16 +833,38 @@ function main() {
       ...playedAudio(vdir).segs.map((s) => [s.file, 'the audio video.json plays'] as [string, string])] as [string, string][] : [])];
   const clash = reads.find(([f]) => f && sameFile(f, out));
   if (clash) fail(`${opt('out') ? `--out ${opt('out')}` : rel(out)}: that is ${clash[1]} (${rel(clash[0])}${fold(clash[0]) === fold(out) ? '' : ', the same file by another name'}), which this run reads; ${opt('out') ? 'subtitles go to a file of their own' : 'pass --out <file.srt> for the subtitles'}`);
-  if (!cues.length) {
-    // narration heard that can't be shown (a translation's words that fall outside the part heard, a paragraph a
-    // stretch cuts) and no note: nothing written, and a file from before kept as it was, never removed as empty (it
-    // isn't that nothing is said there); exit 2, the note saying what to change
-    if (cutUnmatched.length || unplaced.length || unplacedWhole.length) {
-      const had = existsSync(out);
-      console.error(`subtitles: no subtitles written ${windowed ? `between ${wa.toFixed(2)} s and ${Number.isFinite(wb) ? `${wb.toFixed(2)} s` : 'the end'}` : 'for the video'}: narration is heard ${windowed ? 'there' : 'in it'}, but what is heard there can't be shown (the note below says why), and there is no note there${had ? `; ${rel(out)}, from before, is kept as it was` : ''}.`);
+  // every subtitle a time of its own, as written (whole milliseconds, from --from): ending after it starts, starting no
+  // earlier than the one before ends. Spacing, the video's or the stretch's end and rounding can leave one without (a
+  // clipped translation wrote 00:00:00,217 --> 00:00:00,150, and a burn dropped it without a word): one starting
+  // before the one before ends has that one end there; one left with no time joins the one before when both are
+  // narration and fit two lines together (its words kept, shown in the time they are heard). Else nothing is written,
+  // a file from before is kept, exit 2: never dropped, since its words are heard, and never a third line, which a
+  // 9:16 burn wraps out of its box
+  {
+    const ms = (t: number) => Math.max(0, Math.round((t - wa) * 1000));
+    const kept: Cue[] = [], lost: { c: Cue; prev?: Cue }[] = [];
+    let joined = 0;
+    for (const c of cues) {
+      const prev = kept[kept.length - 1];
+      if (prev && ms(c.start) < ms(prev.end) && ms(c.start) > ms(prev.start)) prev.end = c.start;
+      if (ms(c.end) > ms(c.start) && (!prev || ms(c.start) >= ms(prev.end))) { kept.push(c); continue; }
+      const ts = prev && !prev.note && !c.note ? [...prev.toks, ...c.toks] : [];
+      const lines = ts.length ? breakLines(ts, lang, rule) : null;
+      if (prev && lines) { prev.lines = lines; prev.toks = ts; prev.end = Math.max(prev.end, c.end); joined++; continue; }
+      lost.push({ c, prev });
+    }
+    if (lost.length) {
+      const had = existsSync(out), s2 = (t: number) => `${t.toFixed(2)} s`;
+      console.error(`subtitles: no subtitles written: ${lost.length > 1 ? `${lost.length} subtitles` : 'a subtitle'} would have no time on screen before the ${windowed ? 'stretch\'s' : 'video\'s'} end (${s2(end)}), or after the one before${had ? `; ${rel(out)}, from before, is kept as it was` : ''}.`);
+      for (const { c, prev } of lost) console.error(`  "${c.lines.join(' ')}" (heard from ${s2(c.toks[0]?.start ?? c.start)})${prev ? `: it doesn't fit in two lines with the one before, "${prev.lines.join(' ')}"` : ''}`);
+      console.error(`  Ways on: ${windowed ? 'end the stretch later (--to), so its words have time to be read' : 'a longer video'}${translated ? ', or a shorter translation of what is heard there' : ''}.`);
       for (const n of notes) console.error(`  note: ${n}`);
       process.exit(2);
     }
+    if (joined) notes.push(`${joined} subtitle(s) with no time of their own (heard too near the ${windowed ? 'stretch\'s' : 'video\'s'} end, or the one before) joined the one before`);
+    cues.splice(0, cues.length, ...kept);
+  }
+  if (!cues.length) {
     // nothing heard and no note: no file to upload (an empty one is no subtitles at all), and none left from before
     const had = existsSync(out);
     if (had) rmSync(out);

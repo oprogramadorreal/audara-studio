@@ -69,7 +69,8 @@ thing they publish: `sheet --guides` draws them on frames to look, not as rules,
 
 `shorts.ts captions <srt> --lang <code> --out <ass>` writes an ASS file at the frame's own size (so a size in it
 is a size on screen; an SRT styled through ffmpeg is laid out at 384x288 and comes out far larger), and
-`shorts.ts burn` draws it with ffmpeg's libass. `burn` checks ffmpeg has it first (Homebrew's plain `ffmpeg`
+`shorts.ts burn` draws it with ffmpeg's libass. A cue that ends before or where it starts, or starts before the
+one before it, is refused (exit 1, the cue named, nothing written), never dropped. `burn` checks ffmpeg has it first (Homebrew's plain `ffmpeg`
 hasn't since January 2026: `brew install ffmpeg-full`, and `FFMPEG` pointing at it).
 
 The engine could draw captions itself, with the browser's text layout; it doesn't, so one path serves audara
