@@ -146,7 +146,7 @@ read each as a native editor when you can, and say whose reading it is.
   (subtitles over the original speech), `--on dub` insists on the dub; a file on the voice the language's
   `subtitles.<code>.srt` doesn't follow goes to its own `--out`, never that file (refused, naming it).
 - A translated sentence the video plays only in part (a word cut from inside, or by the video's end or a
-  stretch's edge) stops the run: its translation may no longer say what is heard ("Do not enter." with "not"
+  stretch's edge, or its parts played out of order: "car." before "Red") stops the run: its translation may no longer say what is heard ("Do not enter." with "not"
   cut reads "Do enter.", and "No entres." would still show). Nothing is written, a file from before is kept,
   and the run exits 2 naming each such sentence and what is heard of it ("Do ... enter."), with the ways on:
   play the whole sentence, move the stretch's edge, or translate the line as heard and run again with
@@ -229,7 +229,8 @@ the video's own subtitles in `youtube/`): subtitles.ts, dub.py, shorts.ts and yo
 translation there while that folder holds its `narration.txt` and `languages/<code>/` doesn't, and the video's
 own subtitles at `youtube/subtitles.<code>.srt` while `languages/<code>/` has none, so an upload that used
 that file gets the new words. `youtube.ts srt`, the older command, writes them there in any project while
-`languages/<code>/` has none, even after a run with nothing heard removed the file. Nothing is moved, so no paid file is made again; a new language goes in
+`languages/<code>/` has none, even after a run with nothing heard removed the file; a run with nothing heard
+that removes `languages/<code>/`'s copy removes the older one too, so it isn't read as current again. Nothing is moved, so no paid file is made again; a new language goes in
 `languages/`, and where both places hold one, `languages/` is read and the other named as an older copy.
 
 ## Sources

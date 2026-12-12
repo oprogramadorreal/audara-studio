@@ -432,7 +432,8 @@ older record's plan; none from a mix that never played it; the words' file found
 before the mix is read, by the digest the mix's record kept for a path they name when they keep none (the
 take renamed or replaced since), else that file's, a path with nothing there and nothing kept noted; a shared
 name left unplaced, with its message; pieces that carry on one another to half a sample at 48 kHz joined),
-the sentence rule moved there from subtitles.ts (`sentencePairs`, `playsOf`, `heardOf`), `mapWords`, `videoLength` (the engine's own sum of a segment list, unrounded) and
+the sentence rule moved there from subtitles.ts (`sentencePairs`, `playsOf`, with parts played out of order
+plays of their own, `heardOf`), `mapWords`, `videoLength` (the engine's own sum of a segment list, unrounded) and
 `renderedLength`.
 `test_dub.py` checks `dub.py` against the ElevenLabs mock, served in-process, on a small project (music, two effects
 on a word 0.1 s apart and one at a time its record rounds, one set by hand at -79 dB that its cut and the plan's
@@ -499,8 +500,9 @@ a tree is a process and all that descends from it, the deepest first; with three
 started by the one before, that stopping the first stops the child of its child; and that 0 and negative
 numbers, which name groups of processes, stop nothing. It needs node.
 `test_render_inputs.ts` checks resume fingerprints (streamed footage
-included; a video's `youtube/`, `shorts/` and `posts/` left out unless a source names one, its `languages/` and
-`dub/` kept in), piece boundaries around stateful scenes' shutter exposures, which values of video.json's
+included; a video's `youtube/`, `shorts/` and `posts/` left out unless a source names one or an
+`import.meta.glob` in one takes a file there, the template's own globs not, every folder when a pattern can't be
+read, its `languages/` and `dub/` kept in), piece boundaries around stateful scenes' shutter exposures, which values of video.json's
 `shutter` a render takes or reports, and the shots' manifests a `--jobs` render compares before its join
 (changed by a manifest written, rewritten or removed, not by a version folder written before it, a file in
 `footage/` or a shot's folder before its first manifest), and which of the shots a page opened show a shot's

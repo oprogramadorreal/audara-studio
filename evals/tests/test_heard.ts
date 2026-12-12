@@ -367,6 +367,15 @@ try {
   expect('playsOf: placements apart are one play, a replay another, a replay split in two two whole plays; a word cut out, or past a stretch\'s edge, is missing',
     summary(pA) === '2:-' && summary(pB) === '1:- 1:-' && summary(pC) === '2:- 2:-' && summary(pD) === '2:1' && summary(pE) === '1:1'
     && pE[0].placed[0].words[0].end === 0.2, [pA, pB, pC, pD, pE].map(summary).join(' | '));
+  // the halves of "Good morning." played back to front, "morning." at 0 s and "Good" at 1 s, are no "Good morning."
+  // (a review found them one whole play, and "Coche rojo." shown as "rojo. Coche"): two plays, each in part; what
+  // carries on forward after the jump back joins it ("morning." again at 2 s), and a play only moves forward
+  const pF = H.playsOf(gm, [{ lo: 0, hi: 0.5, off: 1 }, { lo: 0.5, hi: 1, off: -0.5 }], 0, Infinity);
+  const pG = H.playsOf(gm, [{ lo: 0.5, hi: 1, off: -0.5 }, { lo: 0, hi: 0.5, off: 1 }, { lo: 0.5, hi: 1, off: 1.5 }], 0, Infinity);
+  const pH = H.playsOf(dn, [{ lo: 1, hi: 1.5, off: -1 }, { lo: 0, hi: 0.3, off: 1 }, { lo: 0.5, hi: 0.8, off: 1 }], 0, Infinity);
+  expect('playsOf: placements that jump back through the sentence start another play, each in part; one forward after the jump joins it',
+    summary(pF) === '1:0 1:1' && summary(pG) === '1:0 2:-' && summary(pH) === '1:0,1 2:2'
+    && pF[0].placed[0].words[0].w === 'morning.' && pF[1].placed[0].words[0].w === 'Good', [pF, pG, pH].map(summary).join(' | '));
   expect('heardOf: the words heard, each run of missing ones "..."; with none missing, the sentence',
     H.heardOf(dn, [1]) === 'Do ... enter.' && H.heardOf(gm, [1]) === 'Good ...' && H.heardOf(dn, [0, 1]) === '... enter.' && H.heardOf(dn, []) === 'Do not enter.'
     && H.heardOf([{ w: '雪が' }, { w: '溶ける。' }], []) === '雪が溶ける。', [H.heardOf(dn, [1]), H.heardOf(gm, [1]), H.heardOf(dn, [0, 1])].join(' | '));

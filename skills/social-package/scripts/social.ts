@@ -77,10 +77,11 @@
 //          encoding that suits every place, or what another route to the same place takes, is a note.
 //          Exit 1 on a FAIL, 2 when the command is wrong.
 //   cover: bun <skill>/scripts/social.ts cover <video | image.png> [--at <s | m:ss>] --out <cover.jpg> [--preview <png>]
-//          The frame at --at (the first frame without it) of its first video stream (the one it reports), at the
-//          size it shows, in square pixels (a video of non-square pixels, 720x480 of 2:3 shown square, gives
-//          480x480), or the image given at its own size, as an sRGB JPEG, about quality 93, lowered until the
-//          file is under 8 MB (Instagram's limit for a cover; the others take more). --preview: a PNG of it at
+//          The frame on screen at --at (the last one shown at or before it, in seconds from its first frame; the
+//          first frame without it) of its first video stream (the one it reports), at the size it shows, in
+//          square pixels (a video of non-square pixels, 720x480 of 2:3 shown square, gives 480x480), or the
+//          image given at its own size, as an sRGB JPEG, about quality 93, lowered until the file is under 8 MB
+//          (Instagram's limit for a cover; the others take more). --preview: a PNG of it at
 //          full size, beside the centre 3:4 the Instagram profile grid shows and small (135 px wide, as a feed
 //          shows a cover), labelled. --out and --preview never name the source or each other, by another name or
 //          a hard link either.
@@ -551,10 +552,11 @@ type Media = {
    *  times: when each frame shows, from the first, gaps: the times between them, tick: its clock's step, span: the time
    *  its frames show, and regular: every frame on one steady grid, one after another (frameRates), all in seconds;
    *  clock: the same frames on the stream's own clock, exact, for every verdict on a rate (ticks: each frame's time in
-   *  ticks after the first; n/d: a tick in seconds; span: the time they show, in ticks); field: its field order as
+   *  ticks after the first; n/d: a tick in seconds; span: the time they show, in ticks); origin: its first shown
+   *  frame's time, in seconds after the file's start (where ffmpeg's -ss counts from); field: its field order as
    *  ffprobe names it (progressive, tt, bb, tb, bt, unknown, or none); turned: stored turned or upside down, a display
    *  matrix (rotation) turning it upright as it plays */
-  video?: { index: number; codec: string; profile: string; w: number; h: number; dw: number; dh: number; sar: string; field: string; turned: boolean; frames?: number; pixFmt: string; fps?: number; times?: number[]; gaps?: number[]; tick?: number; span?: number; regular?: boolean; clock?: Clock; bits: number; space: string; range: string; transfer: string };
+  video?: { index: number; codec: string; profile: string; w: number; h: number; dw: number; dh: number; sar: string; field: string; turned: boolean; frames?: number; pixFmt: string; fps?: number; times?: number[]; gaps?: number[]; tick?: number; span?: number; regular?: boolean; clock?: Clock; origin?: number; bits: number; space: string; range: string; transfer: string };
   /** profile: AAC's as ffprobe names it (LC, Main, HE-AAC, HE-AACv2, LTP...); kbps: its bitrate, the larger of what it
    *  averages (its stream's, as the file records it) and the most an MP4 or a MOV declares for it (its esds box: ffmpeg
    *  writes the rate it was set to there, so a quiet or silent track set to 192k isn't read as the few kbps it
@@ -613,18 +615,23 @@ function probe(file: string, rates = true): { media?: Media; error?: string } {
     const index = +vs.index || 0;
     // its rates, from the frames it shows (a variable rate's burst hides in its average: 120 fps for half a second
     // averages 24 over 4.5 s; and the header's average counts frames an edit list hides, over a stream's length that
-    // can end before its last frame does); not for a cover, or a still picture's codec
-    const still = STILL_CODECS.has(String(vs.codec_name));
+    // can end before its last frame does); not for a picture ffmpeg reads as an image (a PNG, a JPEG). A video in a
+    // still picture's codec (Motion JPEG, PNG or GIF frames in a MOV, an AVI, an animated GIF) is read as any other:
+    // a burst hides in its average too, and a download of it can be cut short. One frame of such a codec is a still
+    // picture (checkMedia), unless its file states more frames and lasts past it (shortOfStream: a download cut short)
+    const still = media.container === 'image';
     const shown = rates && !still ? shownFrames(file, vs) : undefined;
     const fr = shown ? frameRates(shown, vs) : undefined;
     media.video = {
       index, codec: String(vs.codec_name ?? '?'), profile: String(vs.profile ?? ''),
       w: rot === 90 ? ch : cw, h: rot === 90 ? cw : ch, dw: rot === 90 ? ch : dw, dh: rot === 90 ? dw : ch,
       sar: sar !== 1 ? `${sm![1]}:${sm![2]}` : '1:1', field: String(vs.field_order ?? ''), turned,
-      // (its frames: those it shows, else the packets the file records, else those counted, never its length times a
-      // nominal rate)
-      frames: fr?.times.length ?? positive(vs.nb_frames) ?? (still ? packetCount(file, index) : undefined),
+      // (its frames: those it shows, else the packets the file records, else, a still picture's codec, those counted,
+      // never its length times a nominal rate)
+      frames: fr?.times.length ?? positive(vs.nb_frames) ?? (still || STILL_CODECS.has(String(vs.codec_name)) ? packetCount(file, index) : undefined),
       pixFmt, fps: fr?.fps ?? rate(vs.avg_frame_rate) ?? rate(vs.r_frame_rate), times: fr?.times, gaps: fr?.gaps, tick: fr?.tick, span: fr?.span, regular: fr?.regular, clock: fr?.clock, bits,
+      // (where its first shown frame is, in seconds after the file's start, where ffmpeg's -ss counts from)
+      origin: shown ? Math.max(0, shown.times[0] * shown.tick - (parseFloat(j.format?.start_time) || 0)) : undefined,
       space: String(vs.color_space ?? ''), range: String(vs.color_range ?? ''), transfer: String(vs.color_transfer ?? ''),
     };
     // (a stream that says it lasts half a frame or more past what its packets reach: a download cut short. Its length
@@ -756,10 +763,10 @@ function frameRates(s: Shown, vs: any): { times: number[]; gaps: number[]; tick:
   const reach = Math.max(s.reach - s.times[0], end);
   const spanT = says === undefined ? end : Math.max(end, Math.min(says, reach)), span = spanT * tick;
   // (a download cut short, by the rule shorts.ts keeps word for word: its claim, the stream's duration as ffprobe gives
-  // it, none for a file that records none)
-  const cut = says !== undefined ? shortOfStream(ticks, s.reach - s.times[0], s.last, grid ? grid.P / tick : undefined, says) : null;
+  // it, none for a file that records none; and the frames its container states, for one frame left of many)
+  const cut = says !== undefined ? shortOfStream(ticks, s.reach - s.times[0], s.last, grid ? grid.P / tick : undefined, says, positive(vs.nb_frames) ?? 0) : null;
   const R = grid ? 1 / grid.P : period > 0 ? 1 / period : 0;
-  const short = cut ? `its stream says ${(says! * tick).toFixed(3)} s (${num(cut.held + cut.missing)} frames at ${fpsText(R)}) and its packets hold ${(cut.reach * tick).toFixed(3)} s (${num(cut.held)} frames): the file is short of what it says, its last frame${cut.missing === 1 ? '' : 's'} missing (a download cut short?)` : undefined;
+  const short = cut ? `its stream says ${(says! * tick).toFixed(3)} s (${num(cut.held + cut.missing)} frames at ${fpsText(R)}) and its packets hold ${(cut.reach * tick).toFixed(3)} s (${num(cut.held)} frame${cut.held === 1 ? '' : 's'}): the file is short of what it says, its last frame${cut.missing === 1 ? '' : 's'} missing (a download cut short?)` : undefined;
   return { times, gaps, tick, span, period, regular: !!grid, P: grid?.P, fps: span > 0 ? snap(ticks.length, span, tick) : undefined, clock: { ticks, n, d, span: spanT }, short };
 }
 /** A DOWNLOAD CUT SHORT: a stream that says it lasts half a frame or more past what its packets hold. One rule, which
@@ -767,19 +774,30 @@ function frameRates(s: Shown, vs: any): { times: number[]; gaps: number[]; tick:
  *  `shown`: its frames, one per time shown, in ticks after the first; `ends`: the furthest end its packets give (a
  *  packet's time plus its duration); `last`: its last frame's packet duration (0: none given, and that frame lasts a
  *  gap); `P`: a regular picture's period in ticks (the minimax grid both scripts read), undefined for any other;
- *  `says`: the length the stream states (its duration), in ticks. reach = `ends`, and in a regular picture at least
- *  the last frame's time plus P rounded half up to whole ticks (a short last sample made whole; P read to a millionth
- *  of a tick, so an exact half, 1.5 ticks for 50 fps on a 1/75 s clock, rounds up wherever the search for P lands);
- *  gap = the median of the gaps between shown frames (an even count's lower middle, so a whole number of ticks);
- *  short when 2 x (says - reach) >= gap. Never with fewer than two frames. Null when not short; else `reach`, `gap`,
- *  `held` (the frames shown) and `missing`: what the stream says past reach at the picture's own pace (its frames
- *  over the time from its first to its last), rounded half up, one at least. It replaced two readings that counted
- *  slots at different rates (a steady or cut rate, 60 at most for a variable picture; a regular grid's period, else
- *  the stream's nominal rate up to 240) and disagreed on 59 of 24,963 synthetic downloads cut short: a 120 fps
- *  picture jittered by up to 4 ms, its last frame missing, was short to one; a steady 40 fps on a 1/75 s clock, its
- *  last frame missing, to the other. */
-function shortOfStream(shown: number[], ends: number, last: number, P: number | undefined, says: number): { reach: number; gap: number; held: number; missing: number } | null {
+ *  `says`: the length the stream states (its duration), in ticks; `declared`: the frames its container states (the
+ *  stream's nb_frames), 0 when it states none. reach = `ends`, and in a regular picture at least the last frame's
+ *  time plus P rounded half up to whole ticks (a short last sample made whole; P read to a millionth of a tick, so an
+ *  exact half, 1.5 ticks for 50 fps on a 1/75 s clock, rounds up wherever the search for P lands); gap = the median
+ *  of the gaps between shown frames (an even count's lower middle, so a whole number of ticks); short when
+ *  2 x (says - reach) >= gap. Null when not short; else `reach`, `gap`, `held` (the frames shown) and `missing`: what
+ *  the stream says past reach at the picture's own pace (its frames over the time from its first to its last),
+ *  rounded half up, one at least. One frame is short only when `declared` is over 1 and its packet gives a duration:
+ *  gap = `last`, reach = `ends`, the same test, and `missing` the frames declared less the one held (a download cut
+ *  to its first packet: its index says 600 frames and 20 s, and one 33 ms packet is left; counted by that packet's
+ *  pace, rounded to the millisecond, it read 606); a genuine one-frame video, its container stating one frame or
+ *  none, never is; nor is a stream of no frame. It replaced two readings that counted slots at different rates (a
+ *  steady or cut rate, 60 at most for a variable picture; a regular grid's period, else the stream's nominal rate
+ *  up to 240) and disagreed on 59 of 24,963 synthetic downloads cut short: a 120 fps picture jittered by up to 4 ms,
+ *  its last frame missing, was short to one; a steady 40 fps on a 1/75 s clock, its last frame missing, to the
+ *  other. */
+function shortOfStream(shown: number[], ends: number, last: number, P: number | undefined, says: number, declared: number): { reach: number; gap: number; held: number; missing: number } | null {
   const N = shown.length;
+  if (N === 1) {
+    if (!(declared > 1 && last > 0)) return null;
+    const gap = last, reach = ends;
+    if (2 * (says - reach) < gap) return null;
+    return { reach, gap, held: 1, missing: declared - 1 };
+  }
   if (N < 2) return null;
   const gaps = shown.slice(1).map((p, k) => p - shown[k]).sort((a, b) => a - b), gap = gaps[(gaps.length - 1) >> 1], at = shown[N - 1];
   const reach = Math.max(ends, P !== undefined ? at + Math.floor(P + 0.5 + 1e-6) : ends, last > 0 ? ends : at + gap);
@@ -1309,7 +1327,9 @@ function narrower(w: number, h: number, max = 1920): string {
   return `${max}x${Math.max(2, Math.round(max * h / w / 2) * 2)}`;
 }
 
-// Codecs of still pictures: a file of one of these, one frame or none counted, is a picture, not a video
+// Codecs of still pictures: a file of one of these, one frame or none counted, is a picture, not a video (unless it
+// is a download cut short to one: its file states more frames, and a stream that lasts past it); of several frames
+// (Motion JPEG in a MOV, an animated GIF), a video, read as any other
 const STILL_CODECS = new Set(['png', 'apng', 'mjpeg', 'jpeg2000', 'jpegls', 'webp', 'bmp', 'tiff', 'gif', 'qoi']);
 const STILL_NAME: Record<string, string> = { mjpeg: 'JPEG', webp: 'WebP', gif: 'GIF' };
 
@@ -1319,10 +1339,11 @@ function checkMedia(dest: Destination, file: string, add: Add) {
   if (!m) { add('FAIL', name, `ffprobe can't read it (${error}): not a video file, or a damaged one`); return; }
   const v = m.video;
   if (!v) { add('FAIL', name, 'no video in it'); return; }
-  // a video plays for a time: a still picture (a cover, a frame) isn't one, whatever its name (its frames as the file
-  // records them, else its packets counted)
+  // a video plays for a time: a still picture (a cover, a frame) isn't one, whatever its name (its frames as it shows
+  // them, else as the file records them, else its packets counted); one frame left of a download cut short is a video
+  // cut short, said below
   const frames = v.frames ?? 0;
-  if (m.container === 'image' || (STILL_CODECS.has(v.codec) && frames < 1.5)) {
+  if (m.container === 'image' || (STILL_CODECS.has(v.codec) && frames < 1.5 && !m.short)) {
     add('FAIL', name, `a still picture (${STILL_NAME[v.codec] ?? codecName(v.codec)}, ${v.w}x${v.h}), not a video: ${LABEL[dest]} posts a video file (MP4). A cover goes in its own field (upload.md says where)`);
     return;
   }
@@ -1852,10 +1873,25 @@ function cover() {
     if (a === undefined) fail(`--at ${opt('at')}: use seconds (3.2) or m:ss (0:03)`);
     at = a;
   }
-  const { media: m, error } = probe(src, false);
+  // (a video's frames read too, for the one on screen at --at)
+  const { media: m, error } = probe(src, !image);
   if (!m?.video) fail(`${positional[0]}: ${error ? `ffprobe can't read it (${error})` : 'no picture in it'}`);
   const v = m.video;
   if (!image && m.duration !== undefined && at >= m.duration) fail(`--at ${at}: the video lasts ${m.duration.toFixed(2)} s`);
+  // the frame on screen at --at: the last one shown at or before it, on the stream's own clock from its first shown
+  // frame (probe's), taken from where it starts, as shorts.ts's sheet takes its frames: a seek to --at itself passes
+  // a frame shown across that time by (the last of a 6 s, 30 fps video, shown from 5.967 s, at 5.99), and takes the
+  // next or none. With no frames read, the seek is to --at
+  let seek = at, shownFrom = at;
+  if (!image && v.clock && v.origin !== undefined) {
+    const { ticks, n, d } = v.clock, upTo = (at + 1e-6) * d / n;
+    let k = 0;
+    while (k + 1 < ticks.length && ticks[k + 1] <= upTo) k++;
+    shownFrom = ticks[k] * n / d;
+    // (half a millisecond early: ffmpeg's seek keeps the frames from the time it is given, and its rounding to the
+    // stream's clock mustn't pass this one by)
+    seek = Math.max(0, v.origin + shownFrom - 0.0005);
+  }
 
   // the frame as RGB, read through the video's own colour matrix and range (HD is BT.709, SD BT.601 when the file
   // doesn't say), then JPEG's own YCbCr (BT.601, full range), so its colours are the video's in sRGB
@@ -1869,7 +1905,7 @@ function cover() {
   const tmp = mkdtempSync(path.join(os.tmpdir(), 'audara-cover-'));
   try {
     // the frame, once, as plain RGB (a PPM: quick to read again for each quality tried)
-    const input = image ? ['-i', src] : ['-ss', String(at), '-i', src];
+    const input = image ? ['-i', src] : ['-ss', seek.toFixed(6), '-i', src];
     const rgb = path.join(tmp, 'frame.ppm');
     const toRgb = image ? 'format=rgb24' : `scale=w=${W}:h=${H}:in_color_matrix=${matrix}:in_range=${range},setsar=1,format=rgb24`;
     // (from the video stream probe read, by its index: left to itself ffmpeg takes the largest of several, so a file of
@@ -1903,7 +1939,9 @@ function cover() {
     mkdirSync(path.dirname(outFile), { recursive: true });
     copyFileSync(best.f, outFile);
     const quality = jpegQuality(readFileSync(outFile));
-    const what = image ? rel(src) : `the frame at ${at.toFixed(2)} s of ${rel(src)}${opts.has('at') ? '' : ' (the first; --at <s> picks another)'}`;
+    // (the time the frame taken starts, where that isn't --at)
+    const from = Math.abs(shownFrom - at) > 1e-6 ? `, shown from ${shownFrom.toFixed(3)} s` : '';
+    const what = image ? rel(src) : `the frame at ${at.toFixed(2)} s of ${rel(src)}${from}${opts.has('at') ? '' : ' (the first; --at <s> picks another)'}`;
     console.log(`${rel(outFile)}: ${W}x${H} JPEG, ${bytes(written)}, about quality ${quality ?? '?'} (ffmpeg -q:v ${q}), sRGB; ${what}`);
     if (squared) console.log(`  drawn as the video shows it, in square pixels: it stores ${v.w}x${v.h} of ${v.sar} pixels`);
     const shape = shapeOf(W, H);

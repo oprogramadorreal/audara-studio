@@ -495,7 +495,9 @@ sources), shaped the split:
   and captions leave clear (TikTok's buttons start at x 780 below y 840); lines of 18 characters, 10 in
   Japanese, Chinese and Korean, two at most. White words with a dark outline, or a dark box where the picture
   is busy: what the subtitle guides set for legibility (Netflix's white, Ofcom's dark background), at the size
-  the box holds; a channel's or house style's typeface wins.
+  the box holds; a channel's or house style's typeface wins. The words are drawn as written, an SRT's own
+  formatting tags the only tags (`x < 3 and y > 0` lost its middle), and a cue ASS's hundredths of a second
+  leave with no time is refused, not lost.
 - **The sound of the passage.** The original voice is the render's own audio on that range, and a dub's is its
   language's track cut on the same range, taken only when `dub.py` finds it current (a track whose freshness
   can't be told is refused too; one the director approved as it is is cut by naming it), so the picture, the
@@ -504,7 +506,11 @@ sources), shaped the split:
   frame's timestamp sits on its grid (a steady recording with two frames dropped passed a 1% test on the
   average rate); a cut on a varying rate starts on the frame nearest `--from`, its sound from that frame's
   time (taking the frame at or after it, with the sound from `--from`, put a flash and its click 23 ms
-  apart). The loudness goes toward -14 LUFS with its true peak held at -1.5 dBTP before the encode;
+  apart); each frame of the constant copy is the one on screen at its time, so a burst keeps that first frame
+  (rounding to the nearest frame, ffmpeg's default, opened a 120 fps passage made 24 on a later frame), and the
+  sound stops at the source's frame edge nearest `--to`, silence to the copy's end (a click 5 ms past the
+  passage was heard). Every step reads the one picture stream `check` reads (with a second, larger one,
+  `shots` showed that one and `cut` the other). The loudness goes toward -14 LUFS with its true peak held at -1.5 dBTP before the encode;
   the AAC encode can still raise it (to +0.1 dBTP on speech over music), so `burn` measures the encoded file
   and encodes the sound again, quieter, until it is at or under -1 dBTP. Turned down: 256 kb/s audio (it held
   the peak there, but Instagram's posting API lists 128 kb/s) and a limiter (the mix keeps its dynamics). An
@@ -551,7 +557,9 @@ sources), shaped the split:
   every frame within that rounding of one grid, is found by the grid that fits it best in the worst case, the
   same search in both (least squares missed a steady 60.5 by 0.004 ms, and a bisection over the hull's slopes
   failed a 23.976 copied onto a 1/600 s clock). No verdict reads a rounded or snapped rate.
-  Every rate is read from the frames a player shows, one per time shown (a frame a microsecond or less after
+  Every rate is read from the frames a player shows, a video in a still picture's codec (Motion JPEG, PNG)
+  like any other, only a file read as an image left out (a Motion JPEG MOV cut short, and one with a 120 fps
+  burst, passed unread), one per time shown (a frame a microsecond or less after
   another is that frame shown twice, counted in ticks: in seconds, one tick of 1/1000000 s read just over a
   microsecond, a repeat as 1,000,000 fps, and a repeat lifted 91 frames in 4 s over TikTok's 23 as 92), those an
   edit list hides left out (a stream-copied cut's
@@ -570,7 +578,9 @@ sources), shaped the split:
   and fails `check` in both scripts: a cap of 30 once let a second of 60 fps cut at frame 48 through as 24
   frames, and X's API read it as 1.000 s at 48 fps; one rule, word for word in both, a stream saying half a frame
   or more past what its packets reach, a frame the median gap in ticks, since counting frame slots at each
-  script's own rate parted them on 59 of 24,963 synthetic cuts). `burn` writes a
+  script's own rate parted them on 59 of 24,963 synthetic cuts; a file down to one frame is short when its
+  container states more frames and that packet's own duration leaves half a frame or more of what it says: a
+  download cut to its first packet, 600 frames and 20 s said, passed both). `burn` writes a
   steady picture at its own constant rate, or capped at it, counted as `snap` and `cut` count it (a frame
   shifted 2.6 ms lost the last frame to burn's own rounding, and again with `--fps 30`), a held
   last frame repeated through its end (60 frames at 30 fps, the last held to 3 s, came out 2 s and lost the
@@ -613,19 +623,25 @@ sources), shaped the split:
   list passed `a.camera` at 279 where X counts 294); a bare domain's link ends where its path would start, so
   a query or a port after it counts as text (`example.com?utm_source=video` is 23 + 17); the link notes
   elsewhere skip a bare country-code name (`main.py`). `cover` takes its frame from the track it measured (an
-  MKV with two picture tracks gave one's size and the other's frame).
+  MKV with two picture tracks gave one's size and the other's frame), and the frame on screen at `--at`, in
+  seconds from the picture's first frame, as `shorts.ts` counts (a seek to 5.99 s, the last frame shown from
+  5.967, found no frame).
 - **Speech without a script.** A talk filmed elsewhere has no timed words; `align.py transcribe` makes them
   on the machine (faster-whisper, free), and they are read before captions are drawn from them. Transcribe,
   `song` (the corrected transcript aligned) and `check` all decode the file where a player plays it: from its
   first displayed frame, a late start and any gap inside the track kept as silence, so song's words land
   where transcribe put them. Turned down: printing an offset to add (wrong after a gap inside the track).
+  The first displayed frame is looked for until one decodes, to the stream's end: a copy cut mid-GOP hid
+  25 packets before it, eight were read, and a one-second late start was lost to timing from the sound
+  alone. A picture with no frame that decodes, or sound with no sample, stops the run instead.
 - **A language resolved once.** A translation's folder is `languages/<code>/`, or an older project's
   `youtube/<code>/` that holds its narration.txt; every script reads that one folder, so an older copy is
   named and never satisfies a check, and a language made for one place isn't demanded by another's (YouTube's
   check asks only for the languages its own package has; a package staged in another folder holds its own
   SRT). Older notes are read only for the same translation. `youtube.ts srt`, the older command, keeps writing the
   video's own subtitles to `youtube/subtitles.<code>.srt` in any project while `languages/<code>/` has none,
-  even after a run with nothing heard removed them. The video's language is the one its words declare
+  even after a run with nothing heard removed them; one that removes `languages/<code>/`'s copy removes the
+  older one too, which would otherwise be read as current again. The video's language is the one its words declare
   (`source.language`, or `provenance.lang` after `align.py song`: correcting a transcript once let English
   words ship as French subtitles). Japanese, Chinese and Thai translations are split into words before they
   are spread over speech (a stretch once lost its Chinese caption whole), and a dub counts as placed from a
@@ -635,7 +651,9 @@ sources), shaped the split:
 - **Nothing written over what is read.** Every script refuses an output that is one of its inputs, by path
   or by file identity (a hard link), the inputs it finds for itself included (a dub's track, the words); a
   stretch never writes a whole video's subtitles, nor a voice the language's file doesn't follow. Files
-  are written as new ones renamed over the old, so another name for the old (a hard link) keeps its bytes.
+  are written as new ones renamed over the old, so another name for the old (a hard link) keeps its bytes. A
+  short writes nothing in the original video's folder but its `shorts/` (a dub's cut sent to `audio/mix.wav`
+  replaced the original's mix).
 - **Words where they are heard.** One module, soundtrack's `scripts/heard.ts`, decides it for subtitles,
   `snap` and YouTube's check: three copies of the rule differed in every review that read them. First, which
   played file the words were timed on, among all of them, the mix included: by sha256 (the mix's as its record
@@ -675,7 +693,9 @@ sources), shaped the split:
   raw then inside its mix, its offsets the same 3,200 samples, composed to 66.666 and 66.668 ms and said
   "Hello. Hello." at a whole microsecond. A translated sentence shows once each time the video plays it,
   each word in the part of it that holds most of its share (placements that play the same speech again are
-  a replay; ones that play other parts of it, a split: a pause put inside "Good morning." said "Hola! Hola!"),
+  a replay; ones that play other parts of it in order, a split: a pause put inside "Good morning." said
+  "Hola! Hola!"; one that goes back to speech before it starts another play, and "Red car." played back to
+  front had shown "rojo. Coche"),
   and only where every word of it is heard: a sentence played in part stops the run, the earlier file kept,
   until it is played whole, an edge moves, or `--as-heard` says the translation follows what is heard (cut
   from "Do not enter.", "not" left "Do enter." under "No entres."). Pauses cut or added are fine. Turned down:

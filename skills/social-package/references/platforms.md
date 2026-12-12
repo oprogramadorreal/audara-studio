@@ -100,8 +100,10 @@ left out, so a second at 40 fps with two frames repeated a tick of 1/1000000 s l
 and 91 frames in 4 s with a repeat a tick after the first are 91, under TikTok's 23. A file whose stream says it
 lasts half a frame or more past what its packets reach (a frame the median gap between its frames, in ticks of
 its clock; a regular picture's last frame a whole slot; the rule shorts.ts keeps word for word: a download cut short: a second of 60 fps cut
-before its frame 49 says 1.000 s and holds 0.800), fails everywhere, its length and rates read from what the
-packets reach.
+before its frame 49 says 1.000 s and holds 0.800; a file down to one frame, when its container states more and
+that packet's duration leaves half a frame or more of what it says), fails everywhere, its length and rates read
+from what the packets reach. A video in a still picture's codec (Motion JPEG, PNG, GIF) is read the same way;
+only a file read as an image is a still.
 A place's lowest rate L is met when its frames over that time, less what its two ends may be off (twice s),
 reach L, and no other allowance, never the rate a line says: TikTok's and Instagram's 23 have no NTSC version, so
 92 frames at 22.98 fps fail it. One case is named, not passed: a regular picture on the grid of NTSC's version of

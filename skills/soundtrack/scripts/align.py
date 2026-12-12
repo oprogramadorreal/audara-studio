@@ -48,7 +48,8 @@ encoder delay plays every sound later, so it gets a WAV of that decode instead. 
 picture counts from its first frame instead, in song, transcribe and check alike: its sound is
 decoded where a player plays it (silence before a sound that starts later, a gap in the sound
 track kept as silence, what plays before the frame left out), and the notes say where the sound
-starts.
+starts. When its first frame or its sound can't be read, align.py stops and says so, rather than
+count from the sound's first sample.
 
 Exit codes: 0 ok, 1 error, or check found problems (edges beyond the tolerance, a broken
 structure), 2 bad usage. align.py never calls a paid API, so 3 (missing API key) and 4 (needs
@@ -2042,23 +2043,31 @@ def this_command(*args) -> str:
 
 def first_time(path: Path, stream: str, packets: int) -> float | None:
     """The earliest presentation time (s) of the frames ffprobe decodes from the stream's first packets: decoded, so
-    an edit list's start and the priming samples the gapless decode drops are taken into account."""
-    r = subprocess.run([tool("ffprobe"), "-v", "error", "-select_streams", stream, "-read_intervals", f"%+#{packets}",
-                        "-show_frames", "-show_entries", "frame=best_effort_timestamp_time", "-of", "json", str(path)],
-                       capture_output=True, text=True)
-    try:
-        ts = [float(f["best_effort_timestamp_time"]) for f in json.loads(r.stdout).get("frames", [])
-              if f.get("best_effort_timestamp_time") not in (None, "N/A")]
-    except (ValueError, TypeError, AttributeError):
-        return None
-    return min(ts) if ts else None
+    an edit list's start and the priming samples the gapless decode drops are taken into account. A read that shows
+    none (a stream copy cut mid-GOP keeps the frames from the keyframe before the cut, hidden by its edit list, often
+    more than eight) is read again 8 times longer, then whole. None when the whole stream shows none."""
+    for n in (packets, packets * 8, packets * 64, packets * 512, None):
+        reach = ["-read_intervals", f"%+#{n}"] if n else []
+        r = subprocess.run([tool("ffprobe"), "-v", "error", "-select_streams", stream, *reach, "-show_frames",
+                            "-show_entries", "frame=best_effort_timestamp_time", "-of", "json", str(path)],
+                           capture_output=True, text=True)
+        try:
+            ts = [float(f["best_effort_timestamp_time"]) for f in json.loads(r.stdout).get("frames", [])
+                  if f.get("best_effort_timestamp_time") not in (None, "N/A")]
+        except (ValueError, TypeError, AttributeError):
+            return None
+        if ts:  # (the earliest of those decoded: B-frames come out of order)
+            return min(ts)
+    return None
 
 
 def picture_clock(path: Path) -> tuple[float, float] | None:
     """For a file with a picture: where its first displayed frame falls on the file's timeline (s after the file's
     start time, the 0 ffmpeg counts from: what decode_mono and align_models.py take as `frame`), and how long after
     that frame the sound's first sample plays (s; below 0 when the sound starts first). None for sound alone (a cover
-    image in an audio file isn't a picture), or when either can't be read."""
+    image in an audio file isn't a picture), and for a picture with no sound (the decode says there's none). When the
+    first frame, or the sound's first sample, can't be read, it stops (Fail): timing the sound on its own clock
+    instead would move every word off the picture by however far apart the two start."""
     r = subprocess.run([tool("ffprobe"), "-v", "error", "-show_entries", "stream=index,codec_type:stream_disposition="
                         "attached_pic:format=start_time", "-of", "json", str(path)], capture_output=True, text=True)
     try:
@@ -2069,12 +2078,23 @@ def picture_clock(path: Path) -> tuple[float, float] | None:
         return None
     pic = next((s for s in streams if s.get("codec_type") == "video"
                 and not (s.get("disposition") or {}).get("attached_pic")), None)
-    if pic is None:
+    if pic is None or not any(s.get("codec_type") == "audio" for s in streams):
         return None
-    # (the first displayed frame is among the first few decoded: B-frames come out of order)
-    frame, sound = first_time(path, str(pic["index"]), 8), first_time(path, "a:0", 2)
+    # (the first displayed frame is among the first decoded: first_time reads on past the frames an edit list hides)
+    frame = first_time(path, str(pic["index"]), 8)
+    sound = first_time(path, "a:0", 2) if frame is not None else None
     if frame is None or sound is None:
-        return None
+        name, copy = shell_arg(path.name), f"ffmpeg -i {shell_arg(path.name)} {shell_arg(path.stem + '-reencoded.mp4')}"
+        if frame is None:
+            what = "its picture to the end and decoded no frame that shows"
+            then = (f"Timed from the sound alone, the words could sit off the picture. Make a copy ffmpeg re-encodes "
+                    f"({copy}) and give that; or, for times counted from its sound's first sample instead, give its "
+                    f"sound alone (ffmpeg -i {name} -vn {shell_arg(path.stem + '.wav')})")
+        else:
+            what = "its sound to the end and decoded no sample"
+            then = f"Make a copy ffmpeg re-encodes ({copy}) and give that"
+        raise Fail(USAGE, f"{path.name}: ffprobe read {what}, so the picture's clock can't be established: where its "
+                          f"first frame shows, and when its sound starts against it. {then}")
     return round(frame - start, 6) + 0.0, round(sound - frame, 6) + 0.0  # (+ 0.0: never -0.0, so one file name)
 
 
@@ -2259,6 +2279,11 @@ def run_transcribe(args) -> dict:
         return this_command("song", rel(media), "--lyrics", rel(txt_path), "--no-separate", "--lang", code,
                             "--whisper", "none", "--out", rel(w.base))
     media_with_audio(media)
+    # (a video's sound can start after its first frame, or before, or stop and start again: the words go on the
+    # picture's clock, each where a player plays it; a clock that can't be read stops here, before anything is written)
+    clock = picture_clock(media)
+    frame, offset = clock if clock else (None, 0.0)
+    picture = offset if clock else None
     transcript_guard(words_path, txt_path, song_cmd, lang)
     try:  # (before Whisper runs, not after)
         w.data_dir.mkdir(parents=True, exist_ok=True)
@@ -2268,11 +2293,6 @@ def run_transcribe(args) -> dict:
     cache, in_project = cache_root(w)
     work = cache / "work" / asha[:12]
     work.mkdir(parents=True, exist_ok=True)
-    # (a video's sound can start after its first frame, or before, or stop and start again: the words go on the
-    # picture's clock, each where a player plays it)
-    clock = picture_clock(media)
-    frame, offset = clock if clock else (None, 0.0)
-    picture = offset if clock else None
     res = run_transcriber(media, work, cache, model, lang, frame)
     try:
         heard = json.loads(Path(res["whisper"]).read_text(encoding="utf-8"))

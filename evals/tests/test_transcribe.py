@@ -22,7 +22,10 @@ timestamps: the first frame's place on the file's timeline is measured (none for
 --frame and decodes the sound where a player plays it (the tone 0.8 s in; after the gap, 2 s in and 3 s long, not
 1 s in), its decode and Whisper's words in files of their own (an earlier run's, on the old clock, never read), and
 words.json says so; the song command transcribe prints times the same text on the same clock (the word where
-transcribe heard it, with stand-ins for Whisper and the CTC model that hear the tone), and check measures it there.
+transcribe heard it, with stand-ins for Whisper and the CTC model that hear the tone), and check measures it there. A
+stream copy cut mid-GOP, its first frame shown after more than eight hidden packets, gets the same clock (its sound
+0.979 s after the frame); a picture, or its sound, that can't be read stops transcribe before Whisper runs, and song
+and check too.
 align.py song's model command and check on a voice-like signal are checked to be as they were. Needs ffmpeg and uv.
 Under a minute."""
 import contextlib
@@ -118,6 +121,28 @@ def gapped_clip(path: Path) -> Path:
 
 
 GAP_TONE = 2.0 + 1024 / 48000  # where a player plays the gapped clip's tone
+
+
+def cut_clip(path: Path) -> Path:
+    """A 4 s picture with a keyframe every 120 frames and its sound (a 330 Hz tone, AAC) 2 s in, cut 1 s in by a
+    stream copy (-ss 1 -c copy): the copy keeps the frames from the keyframe before the cut, its edit list hiding the
+    first 25 (more than eight packets before the first frame shown), and its sound's first sample plays 0.979 s after
+    that frame (the tone 1 s after it, after AAC's 21 ms of priming)."""
+    if not path.is_file():
+        src = path.with_name(f"{path.stem}-src.mp4")
+        ffmpeg("-f", "lavfi", "-i", "color=c=black:s=64x64:d=4:r=25", "-itsoffset", "2", "-f", "lavfi", "-i",
+               "sine=frequency=330:sample_rate=48000:duration=2", "-map", "0:v", "-map", "1:a", "-c:v", "mpeg4",
+               "-g", "120", "-c:a", "aac", str(src))
+        ffmpeg("-ss", "1", "-i", str(src), "-c", "copy", str(path))
+    return path
+
+
+def shown_in(path: Path, packets: int) -> int:
+    """How many frames the picture's first packets show (ffprobe, as align.py reads them)."""
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-read_intervals", f"%+#{packets}",
+                        "-show_frames", "-show_entries", "frame=best_effort_timestamp_time", "-of", "json", str(path)],
+                       capture_output=True, text=True, check=True)
+    return len(json.loads(r.stdout).get("frames", []))
 
 
 def onset(y: np.ndarray, sr: int = 16000) -> float:
@@ -570,6 +595,57 @@ class PictureClockTest(Base):
         doc = json.loads((self.case / "talk-delivery" / "data" / "words.json").read_text(encoding="utf-8"))
         self.assertEqual((doc["source"]["origin"], doc["source"]["sound_starts"]), ("first frame", 0.0))
         self.assertRegex(doc["notes"], r"^Time: t = 0 is the first frame of talk\.mp4[^.]*its sound starts with it")
+
+    def test_frames_hidden_before_the_first(self):
+        """A stream copy cut mid-GOP: more than eight packets before the first frame shown. The clock is read past
+        them (a review found it lost there, the words then timed from the sound's first sample, 1 s early); a picture
+        whose frames, or sound, can't be read at all stops transcribe (before Whisper runs), song and check, never on
+        sound alone's clock."""
+        cut = cut_clip(self.tmp / "cut.mp4")
+        self.assertEqual(shown_in(cut, 8), 0)  # (the fixture as meant: eight packets read, nothing shown yet)
+        frame, off = align.picture_clock(cut)
+        self.assertEqual(frame, 0.0)
+        self.assertAlmostEqual(off, 1.0 - 1024 / 48000, delta=0.002)
+        shutil.copyfile(cut, self.case / "cut.mp4")
+        st = self.stage([{"w": "Hello.", "start": 1.0, "end": 1.6, "p": 0.9}], duration=3.0)
+        code, out, err = run(["transcribe", "cut.mp4", "--lang", "en"])
+        self.assertEqual(code, 0, err)
+        self.assertEqual(st.frames, [0.0])
+        doc = json.loads((self.case / "cut-delivery" / "data" / "words.json").read_text(encoding="utf-8"))
+        self.assertEqual(doc["source"]["origin"], "first frame")
+        self.assertAlmostEqual(doc["source"]["sound_starts"], off, delta=0.001)
+        self.assertIn("its sound starts 0.979 s after it", doc["notes"])
+        # nothing shown to the end of the picture (or nothing heard to the end of the sound): a stop that says so
+        late = late_clip(self.tmp / "late.mp4")
+        shutil.copyfile(late, self.case / "late.mp4")
+        # (song and check read the same clock, and stop the same way)
+        (self.case / "lyrics.txt").write_text("Hello.\n", encoding="utf-8")
+        (self.case / "words.json").write_text(json.dumps({"lines": [{"text": "Hello.", "words": [
+            {"w": "Hello.", "start": 0.8, "end": 1.6}]}]}), encoding="utf-8")
+        real, real_worker = align.first_time, align.run_worker
+        for unread, says in (("0", "read its picture to the end and decoded no frame that shows"),
+                             ("a:0", "read its sound to the end and decoded no sample")):
+            with self.subTest(unread):
+                st, models_run = self.stage(ENGLISH), []
+                align.first_time = lambda p, s, n: None if s == unread else real(p, s, n)
+                align.run_worker = lambda cmd, uv: models_run.append(cmd)
+                try:
+                    ran = [run(["transcribe", "late.mp4", "--lang", "en"]),
+                           run(["song", "late.mp4", "--lyrics", "lyrics.txt", "--no-separate", "--whisper", "none",
+                                "--lang", "en", "--out", "song", "--no-sheet"]),
+                           run(["check", "late.mp4", "--words", "words.json", "--no-sheet"])]
+                    with self.assertRaises(align.Fail):
+                        align.picture_start(late)
+                finally:
+                    align.first_time, align.run_worker = real, real_worker
+                for code, out, err in ran:
+                    self.assertEqual(code, 2, err)
+                    self.assertIn(f"late.mp4: ffprobe {says}, so the picture's clock can't be established", err)
+                    self.assertIn("ffmpeg -i late.mp4 late-reencoded.mp4", err)
+                    self.assertEqual(("give its sound alone (ffmpeg -i late.mp4 -vn late.wav)" in err), unread == "0")
+                self.assertEqual((st.calls, models_run), ([], []))  # (Whisper, and song's models, never ran)
+                self.assertFalse((self.case / "late-delivery").exists(), "a refusal writes nothing")
+                self.assertFalse((self.case / "song" / "data" / "words.json").exists())
 
     def test_gap_in_the_sound(self):
         """A sound track with a gap in its timestamps (both tracks starting at 0, so no first-frame offset to see):

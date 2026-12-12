@@ -88,15 +88,25 @@ Footage, a screen recording, a video made elsewhere. One static window per shot,
    square pixels (x is a fraction of the width as shown). A source whose frame rate varies (a phone's
    recording, a screen capture, a steady one with a dropped frame: judged from the frames a player shows,
    those an edit list hides left out) comes out at a constant rate, its own, and `cut` says which, where the
-   frames left it, and the first frame's time. A picture runs to the end of its last frame, even past the
+   frames left it, and the first frame's time. Each frame of the constant copy is the source's frame on screen
+   at that frame's time, so the first is the frame nearest A even in a burst (a 120 fps opening made 24 lost its
+   first frame), and the sound stops at the source's frame edge nearest B, silence after it to the copy's last
+   frame's end (a click past B was heard). `burn --fps` takes frames the same way. A picture runs to the end of its last frame, even past the
    length its stream records, and a last frame held past its rate's frame is repeated through its end (60
    frames at 30 fps, the last to 3 s, cut as 90); it lasts to where its stream ends when that is later (with
    B-frames the held sample needn't be the last frame shown), and a short last sample in a steady picture is a
    whole frame (60 frames on a 30 fps grid, the last lasting 1/120 s, cut as 60). A file whose stream says
    half a frame or more longer than its packets reach (a frame the median gap between its frames, in ticks of
-   its clock: a download cut short) is refused before anything is written, at any `--fps`, and `check` fails
+   its clock: a download cut short; one frame left, when its container states more, and its packet's duration
+   leaves half a frame or more of what it says) is refused before anything is written, at any `--fps`, and `check` fails
    it, by the rule social-package's check keeps. `cut` and `burn` count the frames they wrote and write
-   nothing (exit 1) on any other count.
+   nothing (exit 1) on any other count. Every step reads the picture `check` reads, the file's first video
+   stream that isn't a cover image, and its sound by stream too: with a second, larger video stream, `shots`
+   and `sheet` once showed that one and `cut` the other.
+
+Shorts write nothing in the original video's folder but its `shorts/` (the short's record and captions): an
+`--out` anywhere else in `videos/<video>/` is refused (a dub's cut written to `audio/mix.wav` replaced the
+original's mix), and its files go to `out/<video>/shorts/<name>/`.
 
 Say which shots were cropped where and which were fit, and why. No tracking model joins this: the tools that
 track a subject are unmaintained or heavy, and a choice per shot made by looking is what editors do anyway.
@@ -163,8 +173,9 @@ reports are always the words its frames hold. A source
 whose frame rate varies (a dropped frame in a steady recording too; `snap`'s note names the gap) has no frame
 numbers to give: `snap` says so and gives the edges as the source's own
 timestamps (`range.firstPts`, `range.endPts` in `range.timeBase`), with the constant rate `cut` makes it
-(`range.constant`); copy those instead of `frames`. A `--from` past the source's end, or a stretch with no
-frame in it, is refused. Captions timed from a caption file's cues (`shorts.ts words`) know only where each
+(`range.constant`); copy those instead of `frames`. A `--from` past the source's end, a stretch with no
+frame in it, or one that makes no whole frame at the constant rate (a single 120 fps frame made 24), is
+refused. Captions timed from a caption file's cues (`shorts.ts words`) know only where each
 cue starts and ends: an edge inside a cue is an estimate, and `snap` says that too.
 
 ## When it is another video

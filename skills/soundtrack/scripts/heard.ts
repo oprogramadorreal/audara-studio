@@ -56,8 +56,9 @@
 // each translated sentence paired with the original's, one for one when a paragraph has as many sentences as its
 // line, else the paragraph with the whole line (sentencePairs); and where the video plays each original sentence
 // (playsOf), its placements grouped into plays, one a time the sentence is heard: a placement whose stretch of the
-// words' own time overlaps one already in a play is a replay, and starts or joins another play; one apart from a
-// play's placements carries it on (a pause cut out, silence put in), and joins it. A play missing some of the
+// words' own time starts where a play's placements end, or after, carries it on (a pause cut out, silence put in),
+// and joins it; one that overlaps them is a replay, and one before them a jump back (the halves of "Red car." played
+// "car." then "Red" are no "Red car."), and each starts or joins another play. A play missing some of the
 // sentence's words (none of a word played: cut from inside, by the video's end, or by a stretch's edge) plays it in
 // part, and a translation of the whole sentence may not say what is heard ("Do not enter." with "not" cut reads "Do
 // enter."); heardOf says what is ("Do ... enter.").
@@ -283,13 +284,15 @@ export function playsOf(ows: Timed[], pieces: Piece[], from: number, to: number)
       .map((w) => ({ ...w, start: Math.max(w.start, lo), end: Math.min(w.end, hi) }));
     if (words.length) placed.push({ pc, lo, hi, words });
   }
-  // (a placement's stretch of the sentence: from its first word heard to its last; two overlap by a microsecond or
-  // more. It joins the latest play it overlaps none of, else starts one)
+  // (a placement's stretch of the sentence: from its first word heard to its last. It joins the latest play it
+  // carries forward, starting where that play's placements end or after, to a microsecond, else starts one: one
+  // overlapping them by a microsecond or more is a replay, and one before them a jump back, "car." then "Red" no
+  // "Red car.")
   const span = (p: Placed) => [Math.min(...p.words.map((w) => w.start)), Math.max(...p.words.map((w) => w.end))];
-  const apart = (a: Placed, b: Placed) => { const [a0, a1] = span(a), [b0, b1] = span(b); return a0 >= b1 - EPS || b0 >= a1 - EPS; };
+  const reach = (q: Placed[]) => Math.max(...q.map((x) => span(x)[1]));
   const plays: Placed[][] = [];
   for (const p of placed) {
-    const home = plays.findLast((q) => q.every((x) => apart(x, p)));
+    const home = plays.findLast((q) => span(p)[0] >= reach(q) - EPS);
     if (home) home.push(p); else plays.push([p]);
   }
   return plays.map((q) => {

@@ -32,7 +32,8 @@
 // 60 by exactly 1,002 µs (and a tick less and more), 40 fps with two frames repeated a tick later and 91 frames in 4 s
 // with one, a second of 60 fps cut short before packet 48 and before packet 59 (every place, both routes), and by
 // shorts.ts's rule 61 fps on 1/90 s and 120 fps jittered on milliseconds missing their last frame, not 30 fps on 1/75 s a
-// tick over its slot, 15:1 and
+// tick over its slot, 2 s of 30 fps cut to its first packet (and the rule for one frame alone), Motion JPEG in a MOV
+// read as any video (a 120 fps burst in its 24 fps average, and the same cut short), 15:1 and
 // 1:15 for Instagram's and Threads' APIs' 0.01:1 to 10:1, the copy with no edit list of a 4 s 23 fps master, a 5:00
 // one, 4 s of picture with 6 s of sound, 93 frames in 4 s with 16 kHz sound and 92 at 23.08 fps with 96 kHz (its
 // length and average rate by route said, a 30 fps copy, its sound at 48 kHz, or a cut named), AAC signalled as Main, an
@@ -42,7 +43,8 @@
 // too, notes by hand; X's scan, pixels and AAC profile on both), twitter-text's tables in their own file
 // with their license (a query or a port after a bare domain counted as twitter-text 3.1.0's parseTweet counts it),
 // platforms.md agreeing with check, the usage errors, and cover's JPEG and preview (never over the source, a hard link
-// included; a frame of non-square pixels drawn square; of two video streams, the one it reports).
+// included; a frame of non-square pixels drawn square; of two video streams, the one it reports; the frame on screen at
+// --at, the last shown at or before it).
 // Needs ffmpeg and ffprobe (libvpx-vp9 and libx265 for two groups, skipped without); no network, no paid call.
 // Run: bun evals/tests/test_social.ts
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -394,7 +396,7 @@ try {
   // fails everywhere; a lowest rate with no NTSC allowance, 23.976 against Facebook's 24 a warning; a regular
   // picture's whole drift; equality within; every encode with what its sound needs, its copy's delay at that rate
   const flatAll = allFile.replace(/\s+/g, ' ');
-  const twelfth = ["The frames are one per time shown: a frame a microsecond or less after the one before, counted in whole ticks of its clock, is that frame shown twice and left out", "40 fps, not a million", "91 frames in 4 s with a repeat a tick after the first are 91, under TikTok's 23", "says 1.000 s and holds 0.800), fails everywhere, its length and rates read from what the packets reach", "TikTok's and Instagram's 23 have no NTSC version, so 92 frames at 22.98 fps fail it", "is a warning where L is a place's lowest, as Facebook's Reels API documents 24 to 60 fps and doesn't say whether 23.976 counts; a constant 30 fps copy is safe", "a true 24 passes, and 23.9 fps fails", "a regular picture has none to set aside, and its whole drift counts", "a steady 60.3 (45 frames)", "lead by exactly 1,002 µs on a 1/1000000 clock pass 60", "`-ar 48000` and `-vf fps=30`, and its copy passes at 29.84"];
+  const twelfth = ["The frames are one per time shown: a frame a microsecond or less after the one before, counted in whole ticks of its clock, is that frame shown twice and left out", "40 fps, not a million", "91 frames in 4 s with a repeat a tick after the first are 91, under TikTok's 23", "says 1.000 s and holds 0.800; a file down to one frame, when its container states more", "of what it says), fails everywhere, its length and rates read from what the packets reach", "only a file read as an image is a still", "TikTok's and Instagram's 23 have no NTSC version, so 92 frames at 22.98 fps fail it", "is a warning where L is a place's lowest, as Facebook's Reels API documents 24 to 60 fps and doesn't say whether 23.976 counts; a constant 30 fps copy is safe", "a true 24 passes, and 23.9 fps fails", "a regular picture has none to set aside, and its whole drift counts", "a steady 60.3 (45 frames)", "lead by exactly 1,002 µs on a 1/1000000 clock pass 60", "`-ar 48000` and `-vf fps=30`, and its copy passes at 29.84"];
   expect("platforms.md: frames one per time shown (40 fps, not a million; 91 frames under 23), a download cut short a FAIL everywhere, no NTSC allowance (22.98 fails 23; 23.976 a warning against Facebook's 24), a regular picture's whole drift (60.3), equality within (1,002 µs), one command with -ar 48000 and fps=30", twelfth.every((x) => flatAll.includes(x)) && !/NTSC's version of it \(23\.976 for 24|meet Facebook's 24|met by an average of L x 1000\/1001/.test(flatAll), twelfth.filter((x) => !flatAll.includes(x)).join('\n'));
 
   // media, checked per destination
@@ -1415,6 +1417,35 @@ try {
     /FAIL\s+c61\.mp4\s+its stream says 0\.500 s \(31 frames at [\d.]+ fps\) and its packets hold 0\.489 s \(30 frames\): the file is short of what it says, its last frame missing/.test(rc61.out)
     && /FAIL\s+jit120\.mp4\s+its stream says 0\.206 s \(25 frames at [\d.]+ fps\) and its packets hold 0\.198 s \(24 frames\): the file is short of what it says, its last frame missing/.test(rj120.out)
     && !/short of what it says/.test(rt75.out) && /t75\.mp4\s+64x64/.test(rt75.out), `${rc61.out}\n${rj120.out}\n${rt75.out}`);
+  // one packet left of many (a review found a download cut to its first packet, its index still saying 600 frames and
+  // 20 s, passing: the rule read two frames at least): short where its index states more frames than the one it holds
+  const w30 = clip('w30.mp4', ['-f', 'lavfi', '-i', 'testsrc2=s=64x64:r=30:d=2', ...h264, '-bf', '0', '-movflags', '+faststart']);
+  writeFileSync(path.join(root, 'one30.mp4'), readFileSync(path.join(root, w30)).subarray(0, packetsOf(w30)[1]?.[2] ?? 0));
+  expect('(the fixture: 60 frames at 30 fps on 1/15360 s, cut before packet 1, still saying 2 s and 60 frames, holding one packet of 512 ticks)', saysOf('one30.mp4') === '2.000000,60' && packetsOf('one30.mp4').map((p) => p.slice(0, 2).join(',')).join(' ') === '0,512', `${saysOf('one30.mp4')} ${packetsOf('one30.mp4').map((p) => p.join(',')).join(' ')}`);
+  r = run(['check', xd, '--media', 'one30.mp4']);
+  expect("x: one packet left of 60 fails as a download cut short, the stream's 2 s and 60 frames against the 0.033 s and 1 frame it holds", r.code === 1 && /FAIL\s+one30\.mp4\s+its stream says 2\.000 s \(60 frames at 30 fps\) and its packets hold 0\.033 s \(1 frame\): the file is short of what it says, its last frames missing \(a download cut short\?\)/.test(r.out), r.out);
+  // (the rule as both scripts keep it, read from this file: one frame is short only where its container states more
+  // and its packet gives a duration; a genuine one-frame video, stating one frame or none, never is)
+  const shortRule = /\nfunction shortOfStream\([\s\S]*?\n\}\n/.exec(socialText)?.[0] ?? '';
+  let shortOf: ((...a: unknown[]) => { held: number; missing: number } | null) | undefined;
+  try { shortOf = new Function(`${new Bun.Transpiler({ loader: 'ts' }).transformSync(shortRule)}\nreturn shortOfStream;`)(); } catch {}
+  const oneFrame = shortOf ? [
+    shortOf([0], 33, 33, undefined, 20000, 600), // the review's: 600 frames and 20 s said, one 33 ms packet left
+    shortOf([0], 512, 512, undefined, 307200, 600), // the same on 1/15360 s
+    shortOf([0], 512, 512, undefined, 307200, 1), // one frame stated
+    shortOf([0], 512, 512, undefined, 307200, 0), // none stated
+    shortOf([0], 512, 0, undefined, 307200, 600), // its packet gives no duration
+    shortOf([], 0, 0, undefined, 307200, 600), // no frame
+  ] : [];
+  expect("shortOfStream: one frame held of 600 stated over 20 s is short, 599 missing, the frames stated less the one held, on a millisecond clock as on 1/15360 s (by its packet's pace, 605 on the first); a genuine one-frame video, stating one frame or none, isn't, nor one whose packet gives no duration, nor a stream of none", oneFrame[0]?.held === 1 && oneFrame[0]?.missing === 599 && oneFrame[1]?.held === 1 && oneFrame[1]?.missing === 599 && oneFrame.length === 6 && oneFrame.slice(2).every((c) => c === null), `${JSON.stringify(oneFrame)}\n${shortRule.slice(0, 200)}`);
+  // a video in a still picture's codec is read as any other (a review found Motion JPEG in a MOV left unread: its
+  // header's 24 fps hid a 120 fps burst, and a copy of it cut short passed)
+  const mjBurst = clip('mjburst.mov', [...picture('64x64', 120, 0.5), ...picture('64x64', 12, 4), '-filter_complex', '[0:v]settb=1/1440,setpts=PTS-STARTPTS[a];[1:v]settb=1/1440,setpts=PTS-STARTPTS[b];[a][b]concat=n=2:v=1:a=0[v]', '-map', '[v]', '-fps_mode', 'passthrough', '-c:v', 'mjpeg', '-q:v', '31', '-movflags', '+faststart']);
+  writeFileSync(path.join(root, 'mjcut.mov'), readFileSync(path.join(root, mjBurst)).subarray(0, packetsOf(mjBurst)[100]?.[2] ?? 0));
+  const mjHeader = (f: string) => Bun.spawnSync(['ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=codec_name,avg_frame_rate,duration,nb_frames', '-of', 'csv=p=0', path.join(root, f)], { stdout: 'pipe' }).stdout.toString().trim();
+  expect('(the fixtures: Motion JPEG in a MOV, 108 frames, its header saying 24 fps over 4.5 s; the same cut before packet 100, still saying so)', mjHeader(mjBurst) === 'mjpeg,24/1,4.500000,108' && mjHeader('mjcut.mov') === 'mjpeg,24/1,4.500000,108' && packetsOf('mjcut.mov').length === 100, `${mjHeader(mjBurst)}; ${mjHeader('mjcut.mov')}; ${packetsOf('mjcut.mov').length}`);
+  const [rMj, rMjCut] = [run(['check', xd, '--media', mjBurst]), run(['check', xd, '--media', 'mjcut.mov'])];
+  expect("x: Motion JPEG in a MOV is read as any other video: a 120 fps burst in its 24 fps average fails the web upload's 40 fps; the copy cut before packet 100 fails as a download cut short", rMj.code === 1 && /FAIL\s+mjburst\.mov\s+24 fps on average, up to 120 fps \(frames 1 to 61, 0\.000 to 0\.500 s\): X's web upload takes at most/.test(rMj.out) && !/short of what it says|still picture/.test(rMj.out) && rMjCut.code === 1 && /FAIL\s+mjcut\.mov\s+its stream says 4\.500 s \([\d,]+ frames at [\d.]+ fps\) and its packets hold [\d.]+ s \(100 frames\): the file is short of what it says, its last frames missing/.test(rMjCut.out), `${rMj.out}\n${rMjCut.out}`);
   // the copy's command has every fix the file needs, and its delay is read from what that command writes (codex's
   // twelfth review: 92 frames at 577/25 with 96 kHz AAC: the 48 kHz line, and the encode named for its shorter delay,
   // which kept 96 kHz; -ar 48000 alone made 22.96 fps, under 23; with -vf fps=30 too, 29.84, which passes)
@@ -1504,6 +1535,16 @@ try {
   expect('cover: of two video streams, the first one\'s frame (red, 320x320), as it reports', r.code === 0 && /320x320 JPEG/.test(r.out) && twoSize?.[0] === 320 && twoSize?.[1] === 320 && twoPx[0] > 200 && twoPx[2] < 60, `${twoSize} ${twoPx.join(',')}\n${r.out}`);
   r = run(['cover', good, '--at', '9', '--out', 'out/v/late.jpg']);
   expect('cover: --at past the end exits 2', r.code === 2 && /the video lasts 5\.00 s/.test(r.out), r.out);
+  // the frame on screen at --at (a review found a seek to --at itself passing the frame shown across it by: the next
+  // one taken, and none at 5.99 s of a 6 s, 30 fps video): the last one shown at or before it, and when that starts
+  const marked = clip('marks.mp4', ['-f', 'lavfi', '-i', 'color=c=red:s=64x64:r=30:d=1', '-vf', "drawbox=c=lime:t=fill:enable='eq(n,14)',drawbox=c=blue:t=fill:enable='eq(n,29)'", ...h264]);
+  const centre = (file: string) => [...Bun.spawnSync(['ffmpeg', '-v', 'error', '-i', path.join(root, file), '-vf', 'format=rgb24,crop=2:2:31:31', '-frames:v', '1', '-f', 'rawvideo', '-'], { stdout: 'pipe' }).stdout.subarray(0, 3)];
+  const onScreen = ([['0.49', 1, 'the frame at 0.49 s of marks.mp4, shown from 0.467 s'], ['0.99', 2, 'the frame at 0.99 s of marks.mp4, shown from 0.967 s'], ['0.5', 0, 'the frame at 0.50 s of marks.mp4\n']] as const).map(([at, colour, says]) => {
+    const out = `out/v/marks-${at}.jpg`, res = run(['cover', marked, '--at', at, '--out', out]);
+    const px = existsSync(path.join(root, out)) ? centre(out) : [];
+    return { at, ok: res.code === 0 && px.length === 3 && px[colour] > 200 && px.every((x, i) => i === colour || x < 60) && res.out.replace(/\r/g, '').includes(says), got: `${px.join(',')}: ${res.out}` };
+  });
+  expect("cover: the frame on screen at --at, the last shown at or before it: 0.49 s takes frame 14 (green, from 0.467 s), 0.99 s the last (blue, from 0.967 s), 0.5 s frame 15 (red, at 0.5 s itself), each saying when the frame starts where that isn't --at", onScreen.every((x) => x.ok), onScreen.filter((x) => !x.ok).map((x) => `${x.at}: ${x.got}`).join('\n'));
   r = run(['cover', good, '--out', 'out/v/cover.png']);
   expect('cover: --out must be a JPEG', r.code === 2 && /a cover is a JPEG/.test(r.out), r.out);
   r = run(['cover', png, '--at', '1', '--out', 'out/v/x.jpg']);

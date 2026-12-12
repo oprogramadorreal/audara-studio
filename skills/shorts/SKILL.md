@@ -5,7 +5,7 @@ description: "Cuts a short from a longer video: finds the passage that stands on
 
 # shorts
 
-The user has a video and wants a short version of it for the feeds. Make it from what exists and leave the original as it is: the short's record and captions go in `videos/<video>/shorts/<name>/`, its files in `out/<video>/shorts/<name>/` (beside an MP4 outside a project, `<stem>-delivery/` holds both). Their words outrank this skill. `<skill>` is this skill's folder, `<soundtrack>` and `<code-video>` the skills beside it; other paths are the project's.
+The user has a video and wants a short version of it for the feeds. Make it from what exists and leave the original as it is: the short's record and captions go in `videos/<video>/shorts/<name>/`, its files in `out/<video>/shorts/<name>/`, nothing elsewhere in the video's folder (shorts.ts refuses it; beside an MP4 outside a project, `<stem>-delivery/` holds both). Their words outrank this skill. `<skill>` is this skill's folder, `<soundtrack>` and `<code-video>` the skills beside it; other paths are the project's.
 
 ## Fixed
 - **The original stays as it was.** No change to its video.json, scenes, audio or render. A short is new files; a layout fix a scene needs for portrait is proven not to touch the landscape frames (`render.ts stills` hashes before and after).

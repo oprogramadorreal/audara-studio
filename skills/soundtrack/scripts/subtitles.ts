@@ -659,15 +659,16 @@ function main() {
       told();
       // each translated sentence shown while its original sentence is spoken (the paragraph's, when they don't match:
       // heard.ts's sentencePairs), once each time the video plays it (heard.ts's playsOf: its placements grouped into
-      // plays, a replay one of its own, a sentence split by a pause cut out or silence put in one), where a play holds
-      // some of its words before the video's end (and inside the stretch), never over a pause alone (a pause played
-      // alone had "Hola mundo." over silence). Its words are spread by length over the speech the play holds (each
-      // placement's, cut at the video's end and the stretch's edges), each shown in the placement holding most of its
-      // share, so a sentence split by silence put in says "Hola!" once, not "Hola! Hola!". A play missing some of the
-      // sentence's words (cut from inside, by the video's end or by a stretch's edge) plays it in part, and the
-      // translation of the whole sentence may not say what is heard ("Do not enter." with "not" cut reads "Do enter.",
-      // and "No entres." was shown): the run stops for it, below, unless --as-heard says the translation is of what
-      // the video plays (then spread over the words heard, "Hola!" over "Good")
+      // plays, a replay or a jump back one of its own, a sentence split by a pause cut out or silence put in one, its
+      // pieces in their order), where a play holds some of its words before the video's end (and inside the stretch),
+      // never over a pause alone (a pause played alone had "Hola mundo." over silence). A jump back plays it in part
+      // twice ("car." then "Red" had "rojo. Coche" shown for "Coche rojo."). Its words are spread by length over the
+      // speech the play holds (each placement's, cut at the video's end and the stretch's edges), each shown in the
+      // placement holding most of its share, so a sentence split by silence put in says "Hola!" once, not "Hola!
+      // Hola!". A play missing some of the sentence's words (cut from inside, by the video's end or by a stretch's
+      // edge) plays it in part, and the translation of the whole sentence may not say what is heard ("Do not enter."
+      // with "not" cut reads "Do enter.", and "No entres." was shown): the run stops for it, below, unless --as-heard
+      // says the translation is of what the video plays (then spread over the words heard, "Hola!" over "Good")
       const placedT: Timed[] = [];
       let whole = 0, trimmedOut = 0;
       const lo = wa, hi = Math.min(videoEnd, wb);
@@ -711,8 +712,11 @@ function main() {
   // written, a file from before kept as it was, exit 2, each named with what is heard of it, and the ways on
   if (inPart.length) {
     const target = opt('out') ? path.resolve(ROOT, opt('out')!) : path.join(pkg, `subtitles.${code}.srt`);
-    const had = existsSync(target), s2 = (t: number) => `${t.toFixed(2)} s`, many = inPart.length > 1;
-    console.error(`subtitles: no subtitles written: the video plays only part of ${many ? `${inPart.length} sentences` : 'a sentence'} whose translation would be shown over ${many ? 'them' : 'it'}, and a translation of a whole sentence may not say what is heard of it ("Do not enter." with "not" cut out reads "Do enter.", and "No entres." would still show)${had ? `; ${rel(target)}, from before, is kept as it was` : ''}.`);
+    const had = existsSync(target), s2 = (t: number) => `${t.toFixed(2)} s`;
+    // (counted as sentences, each played in part once or more: one played back to front is one, in two places)
+    const n = new Set(inPart.map((x) => `${x.para}\n${joinTimed(x.tw)}`)).size, many = n > 1;
+    const places = inPart.length > n ? ` (in ${inPart.length} places)` : '';
+    console.error(`subtitles: no subtitles written: the video plays only part of ${many ? `${n} sentences` : 'a sentence'}${places} whose translation would be shown over ${many ? 'them' : 'it'}, and a translation of a whole sentence may not say what is heard of it ("Do not enter." with "not" cut out reads "Do enter.", and "No entres." would still show)${had ? `; ${rel(target)}, from before, is kept as it was` : ''}.`);
     for (const { tw, ows, matched, para, play } of inPart) {
       const t0 = Math.min(...play.placed.flatMap((x) => x.words.map((w) => w.start + x.pc.off)));
       // (in a stretch, where all of it runs in the video, when the placements that play it hold it all: an edge to move)
@@ -865,11 +869,15 @@ function main() {
     cues.splice(0, cues.length, ...kept);
   }
   if (!cues.length) {
-    // nothing heard and no note: no file to upload (an empty one is no subtitles at all), and none left from before
+    // nothing heard and no note: no file to upload (an empty one is no subtitles at all), and none left from before.
+    // The video's own removed from languages/<code>/ takes the older youtube/subtitles.<code>.srt with it: left
+    // there, it would be the one that counts again (youtube.ts's ownSubtitles), its words never heard
     const had = existsSync(out);
     if (had) rmSync(out);
+    const olderGone = had && !!video && !opt('out') && !translated && !inPlace && existsSync(olderOwn) && !reads.some(([f]) => f && sameFile(f, olderOwn));
+    if (olderGone) rmSync(olderOwn);
     console.log(windowed ? `No subtitles between ${wa.toFixed(2)} s and ${Number.isFinite(wb) ? `${wb.toFixed(2)} s` : 'the end'}: none of the narration is heard there, and there is no note there${had ? ` (${rel(out)}, from before, removed)` : ''}.`
-      : `No subtitles: none of the narration is heard in the video (no word of it before the video's end), and there is no note, so there is no ${rel(out)} to upload${had ? ' (the one from before was removed)' : ''}.`);
+      : `No subtitles: none of the narration is heard in the video (no word of it before the video's end), and there is no note, so there is no ${rel(out)} to upload${had ? ` (the one from before was removed${olderGone ? `, and so was the older copy, ${rel(olderOwn)}, which would be uploaded in its place` : ''})` : ''}.`);
     for (const n of notes) console.log(`  note: ${n}`);
     sayOlder();
     return;

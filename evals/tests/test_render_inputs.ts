@@ -18,6 +18,7 @@ const helperSource = [
   declaration('const samePath = ', '\n};'),
   seconds,
   declaration('function planPieces(', '\n}'),
+  declaration('function importGlobs(', '\n}'),
   declaration('function inputsFingerprint(', '\n}'),
   declaration('function shotManifests(', '\n}'),
   declaration('function draftShots(', '\n}'),
@@ -53,7 +54,7 @@ const helpers = makeHelpers(path, existsSync, lstatSync, readdirSync, readFileSy
 const out = path.join(scratch, 'videos', 'one', 'final.mp4');
 const skipped = [out, `${out}.part`, `${out}.pieces`];
 const fingerprint = () => helpers.inputsFingerprint('fixture-chrome', skipped);
-function write(name: string, text: string) {
+function write(name: string, text: string | Uint8Array) {
   const file = path.join(scratch, name);
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, text);
@@ -343,6 +344,77 @@ test('a .mts module re-exporting ../shorts/ and a path in another case (../Short
     rmSync(path.join(scratch, file));
   }
   rmSync(path.join(scratch, data));
+});
+test('a delivery folder holding a file a source\'s import.meta.glob takes (a timeline\'s ./**/short.json, no folder named) is an input again, that folder alone', () => {
+  const timeline = 'videos/one/timeline.ts', other = 'videos/two/shorts/other/short.json';
+  write(timeline, "const shorts = import.meta.glob('./**/short.json', { eager: true });\nexport default shorts;\n");
+  write(other, '{}');
+  const before = fingerprint();
+  edit('videos/one/shorts/teaser/short.json');
+  check(fingerprint() !== before, 'a short.json the timeline\'s glob takes was excluded');
+  const mid = fingerprint();
+  edit('videos/one/posts/linkedin/en/text.txt');
+  edit(other);
+  check(fingerprint() === mid, 'a folder the glob takes nothing from (posts/, another video\'s shorts/) invalidated resume');
+  rmSync(path.join(scratch, timeline));
+  const gone = fingerprint();
+  edit('videos/one/shorts/teaser/short.json');
+  check(fingerprint() === gone, 'shorts/ stayed an input once no glob took from it');
+});
+test('a delivery folder a glob in another one takes is an input too (a scene\'s glob taking a short\'s index.ts, whose glob takes a post\'s data)', () => {
+  const scene = 'videos/one/scenes/cards.ts', relay = 'videos/one/shorts/cards/index.ts', data = 'videos/one/posts/launch/title.json';
+  write(scene, "export default import.meta.glob('../*/*/index.ts', { eager: true });\n");
+  write(relay, "export default import.meta.glob('../../*/launch/*.json', { eager: true });\n");
+  write(data, '{"text": "Launch day"}');
+  const before = fingerprint();
+  write(data, '{"text": "New launch day"}');
+  check(fingerprint() !== before, 'a posts/ file reached through a glob in shorts/ was excluded');
+  for (const f of [scene, relay, data]) rmSync(path.join(scratch, f));
+});
+test('the template\'s own globs (/videos/*/video.json, /videos/*/timeline.ts, /videos/*/data/*.json) and its comments leave every delivery folder out', () => {
+  // (its src/, index.html and example video as shipped, beside the fixtures; a file one of those has kept)
+  const template = path.dirname(path.dirname(renderer));
+  const copied = ['index.html', ...['src', 'videos/example'].flatMap((d) => readdirSync(path.join(template, d), { recursive: true }).map((f) => path.join(d, String(f))))]
+    .filter((f) => lstatSync(path.join(template, f)).isFile() && !existsSync(path.join(scratch, f)));
+  // (files a segment deeper than the template's patterns: a * doesn't take a folder's /)
+  const near = ['videos/one/shorts/teaser/video.json', 'videos/one/posts/data/words.json', 'videos/one/youtube/timeline.ts'];
+  try {
+    for (const f of copied) write(f, readFileSync(path.join(template, f)));
+    check(copied.some((f) => readFileSync(path.join(template, f), 'utf8').includes('import.meta.glob(')), `no glob among the template's files copied: ${copied.join(', ')}`);
+    for (const f of near) write(f, '{}');
+    const before = fingerprint();
+    for (const name of [...DELIVERED, ...near]) edit(name);
+    check(fingerprint() === before, 'with the template\'s globs, an edit in a delivery folder invalidated resume');
+  } finally {
+    for (const f of [...copied, ...near]) rmSync(path.join(scratch, f), { force: true });
+  }
+});
+test('a glob whose patterns its text doesn\'t give (a variable, a ${}, an alias, a base) makes every delivery folder, in every video, an input', () => {
+  const scene = 'videos/one/scenes/any.ts';
+  for (const text of [
+    "const pattern = './**/*.txt';\nexport default import.meta.glob(pattern);\n",
+    "const kind = 'text';\nexport default import.meta.glob(`./**/${kind}.txt`);\n",
+    "export default import.meta.glob(['./*.ts', '@/**/*.txt']);\n",
+    "export default import.meta.glob('./*.txt', { base: '../..' });\n",
+  ]) {
+    write(scene, text);
+    const before = fingerprint();
+    edit('videos/two/posts/x/en/text.txt');
+    check(fingerprint() !== before, `${text.trim()} left another video's posts/ out`);
+  }
+  rmSync(path.join(scratch, scene));
+});
+test('a file a glob leaves out (a ! pattern) doesn\'t make its delivery folder an input; another the glob takes there does', () => {
+  const timeline = 'videos/one/timeline.ts', cover = 'videos/one/shorts/teaser/cover.json';
+  write(timeline, "export default import.meta.glob(['./**/*.json', '!**/short.json'], { eager: true });\n");
+  const before = fingerprint();
+  edit('videos/one/shorts/teaser/short.json');
+  check(fingerprint() === before, 'a short.json the glob leaves out invalidated resume');
+  write(cover, '{}');
+  const taken = fingerprint();
+  edit('videos/one/shorts/teaser/short.json');
+  check(fingerprint() !== taken, 'with a file the glob takes in it, shorts/ was excluded');
+  for (const f of [timeline, cover]) rmSync(path.join(scratch, f));
 });
 test('the shipped render.ts, which names every delivery folder in its comments, makes none of them an input', () => {
   const own = path.join(scratch, 'scripts', 'render.ts'), had = existsSync(own) ? readFileSync(own) : null;

@@ -26,7 +26,9 @@
 // A picture is placed as it is shown: upright, progressive and in square pixels (an interlaced one's fields made
 // frames, as stored, before it is turned upright; anamorphic footage's pixels made square, first).
 // An output never replaces a file the mode reads (one named, or one it finds: a dub's track, video.json), under its
-// own name, a hard link or its .part name (exit 2).
+// own name, a hard link or its .part name (exit 2). Nor is anything written in a source video's folder, videos/<video>/
+// (--video's, or that of a file read there), but in its shorts/ folder, the short's record and captions: a short
+// leaves the original as it was, its files go in out/<video>/shorts/<name>/ (exit 2).
 //
 // Usage (from the project folder; paths are relative to it; times are seconds, or m:ss):
 //   snap:     bun <skill>/scripts/shorts.ts snap (--video <video> [--lang <code>] | --words <words.json> [--media <file>])
@@ -55,8 +57,9 @@
 //             held past its rate's frame, as many as it shows for, which cut repeats it as), never past what its
 //             packets hold (a download cut short, its frames missing, said). Its words are those heard while the
 //             picture lasts: one past its end left out, said, one across it cut to it, said. A --from past the
-//             source's end, or a stretch with no
-//             frame left, is refused. --video reads data/words.json where the
+//             source's end, a stretch with no frame left, or edges whose frames make no whole frame at the constant
+//             rate cut makes (a variable rate's frames 1/120 s apart, at 24 fps), is refused (exit 2), as cut would
+//             refuse it. --video reads data/words.json where the
 //             words are heard, by soundtrack's scripts/heard.ts (beside this skill: subtitles.ts and youtube-package's
 //             check read them by it too). First, which file played, the mix among them, is the one they were timed
 //             on: by its sha256 (words.json's audioSha256; else, kept none, for a path the words name, "audio" or
@@ -112,7 +115,9 @@
 //             [--size 1080x1920]
 //             A plain MP4's stretch at 9:16 (or --size), from the frame nearest --from up to the one nearest --to, its
 //             sound from that first frame's time. The cut is a constant rate: one that varies (as snap reads it) made
-//             constant (its rate, where it varies and the first frame's time, said), a frame held past its rate's
+//             constant (its rate, where it varies and the first frame's time, said), each frame the source's frame on
+//             screen at its time, its first frame first, its sound to the edge nearest --to and silence where the
+//             constant rate's last frame runs past it (the source's sound there left out), a frame held past its rate's
 //             frame repeated through its end (a steady picture's last one, shown from 1.967 to 3 s at 30 fps, is 31
 //             frames), a short last sample kept as a whole frame. A stretch that asks for a frame the file's stream
 //             says it has and its packets don't hold (a download cut short: its last frame missing) is refused before
@@ -158,7 +163,9 @@
 //             and, with an ffmpeg that has libass, as libass draws it, outline or box included (a line with no
 //             spaces, as Japanese, Chinese, Thai, Khmer, Lao and Burmese are written, doesn't wrap: break it in the SRT).
 //             An SRT (or WebVTT) with a cue whose end isn't after its start, or that starts before the cue before
-//             it, is refused, the cue named, nothing written (exit 1).
+//             it, or that lasts no hundredth of a second once timed in ASS's hundredths (0.001 to 0.004 s), is
+//             refused, the cue named, nothing written (exit 1). Only SubRip's tags (<b> <i> <u> <s>, <font>) are
+//             read as tags, so a < or > in the text is drawn (x < 3), and a brace or backslash there as itself.
 //   burn:     bun <skill>/scripts/shorts.ts burn <picture.mp4> --out <file.mp4> [--ass <file.ass>] [--audio <file.wav>]
 //             [--size 720x1280] [--fps 30] [--fontsdir <dir>] [--no-edit-lists]
 //             The file a destination takes: the picture from its first frame with the captions drawn in (--ass), the
@@ -190,7 +197,9 @@
 //             be 24 by name, unverified (Facebook documents 24 to 60), the 30 fps copy named as the safe one.
 //             A steady picture is written at its own constant rate, a last frame held past its rate's frame repeated
 //             through its end (a variable rate is kept as it is, unless its last frame is held so: then made the
-//             constant rate cut makes, said). At a constant rate the frames are counted before the encode: a steady
+//             constant rate cut makes, said). Made constant, a steady picture at its own rate keeps each frame in its
+//             slot; any other (capped below its rate, or a variable rate) shows at each slot's time the frame on screen
+//             then, its first frame first. At a constant rate the frames are counted before the encode: a steady
 //             picture at its own rate, uncapped or at an --fps that is its rate, as snap and cut count it (its
 //             frames, a held last one as many as it shows for, a short last sample its own slot), otherwise its
 //             length times the rate rounded half up (59 frames at 60 fps, --fps 30: 30); the encode held to that
@@ -419,8 +428,46 @@ function partOf(out: string): string {
   return ext ? out.replace(new RegExp(`(\\${ext})?$`, 'i'), `.part${ext}`) : out;
 }
 const INPUT_KEYS = ['media', 'ass', 'audio', 'plan', 'words'];
+/** A path as the file system compares it, as sameFile does: resolved, the part of it that exists through its links,
+ *  its case folded where the system folds it. */
+function fold(p: string): string {
+  let head = path.resolve(p);
+  const tail: string[] = [];
+  for (;;) {
+    try { head = realpathSync(head); break; } catch {}
+    const up = path.dirname(head);
+    if (up === head) break;
+    tail.unshift(path.basename(head)); head = up;
+  }
+  const r = path.join(head, ...tail);
+  return WIN || process.platform === 'darwin' ? r.toLowerCase() : r;
+}
+/** Whether a path is a folder or lies inside it, compared as the file system does. */
+function within(p: string, dir: string): boolean {
+  const r = path.relative(fold(dir), fold(p));
+  return r === '' || (r.split(path.sep)[0] !== '..' && !path.isAbsolute(r));
+}
+/** A SOURCE VIDEO'S FOLDER stays as it was: an output (a file, or shots' folder) is refused (exit 2) inside
+ *  videos/<x>/ for --video's x and for that of any file the mode reads there (`read`: those named and those it finds,
+ *  a dub's track, video.json), but in its shorts/ folder, which holds the short's record and captions. Its own name
+ *  alone kept the original's mix: audio --video v --lang es --out videos/v/audio/mix.wav replaced the mix dub.py
+ *  measures the dub against with the dub's stretch. */
+function keepOriginal(p: string, o: string, read: string[]) {
+  const videos = path.join(ROOT, 'videos'), x = new Set<string>();
+  if (opt('video')) x.add(opt('video')!);
+  for (const f of read) {
+    if (!within(f, videos)) continue;
+    // (its folder's name as given, else as the file system has it)
+    const given = path.relative(videos, path.resolve(f)).split(path.sep), found = path.relative(fold(videos), fold(f)).split(path.sep);
+    if (found.length > 1) x.add(given.length > 1 && given[0] !== '..' ? given[0] : found[0]);
+  }
+  for (const v of x) {
+    const dir = path.join(videos, v);
+    if (within(p, dir) && !within(p, path.join(dir, 'shorts'))) fail(`--out ${o} is inside videos/${v}/, the original video's folder, which a short leaves as it was (only its shorts/ folder takes the short's record and captions): write it to out/${v}/shorts/<name>/`);
+  }
+}
 /** --out, checked against every file the mode reads: those named (positional, --media ...) and `read`, the ones it
- *  finds itself (a dub's track, video.json). */
+ *  finds itself (a dub's track, video.json); and kept out of the source video's folder (keepOriginal). */
 function outPath(what: string, read: string[] = []): string {
   const o = opt('out');
   if (!o) fail(`needs --out <${what}>`);
@@ -428,9 +475,11 @@ function outPath(what: string, read: string[] = []): string {
   // (an output never replaces what it is made from, under its own name, a hard link or its .part name: the original
   // stays as it was)
   const named = [...positional, ...INPUT_KEYS.map((k) => opt(k)).filter((v): v is string => !!v)];
-  for (const f of [...named.map((x) => path.resolve(ROOT, x)), ...read]) {
+  const inputs = [...named.map((x) => path.resolve(ROOT, x)), ...read];
+  for (const f of inputs) {
     if (sameFile(f, p) || sameFile(f, partOf(p))) fail(`--out ${o} is ${rel(f)}${sameFile(f, p) ? '' : ` (its .part name, ${rel(partOf(p))}, is)`}, an input: write to another file, so the input stays as it was`);
   }
+  keepOriginal(p, o, inputs);
   mkdirSync(path.dirname(p), { recursive: true });
   return p;
 }
@@ -620,19 +669,30 @@ const sameRate = (x: Rate | null | undefined, y: Rate | null | undefined) => !!x
  *  `shown`: its frames, one per time shown, in ticks after the first; `ends`: the furthest end its packets give (a
  *  packet's time plus its duration); `last`: its last frame's packet duration (0: none given, and that frame lasts a
  *  gap); `P`: a regular picture's period in ticks (the minimax grid both scripts read), undefined for any other;
- *  `says`: the length the stream states (its duration), in ticks. reach = `ends`, and in a regular picture at least
- *  the last frame's time plus P rounded half up to whole ticks (a short last sample made whole; P read to a millionth
- *  of a tick, so an exact half, 1.5 ticks for 50 fps on a 1/75 s clock, rounds up wherever the search for P lands);
- *  gap = the median of the gaps between shown frames (an even count's lower middle, so a whole number of ticks);
- *  short when 2 x (says - reach) >= gap. Never with fewer than two frames. Null when not short; else `reach`, `gap`,
- *  `held` (the frames shown) and `missing`: what the stream says past reach at the picture's own pace (its frames
- *  over the time from its first to its last), rounded half up, one at least. It replaced two readings that counted
- *  slots at different rates (a steady or cut rate, 60 at most for a variable picture; a regular grid's period, else
- *  the stream's nominal rate up to 240) and disagreed on 59 of 24,963 synthetic downloads cut short: a 120 fps
- *  picture jittered by up to 4 ms, its last frame missing, was short to one; a steady 40 fps on a 1/75 s clock, its
- *  last frame missing, to the other. */
-function shortOfStream(shown: number[], ends: number, last: number, P: number | undefined, says: number): { reach: number; gap: number; held: number; missing: number } | null {
+ *  `says`: the length the stream states (its duration), in ticks; `declared`: the frames its container states (the
+ *  stream's nb_frames), 0 when it states none. reach = `ends`, and in a regular picture at least the last frame's
+ *  time plus P rounded half up to whole ticks (a short last sample made whole; P read to a millionth of a tick, so an
+ *  exact half, 1.5 ticks for 50 fps on a 1/75 s clock, rounds up wherever the search for P lands); gap = the median
+ *  of the gaps between shown frames (an even count's lower middle, so a whole number of ticks); short when
+ *  2 x (says - reach) >= gap. Null when not short; else `reach`, `gap`, `held` (the frames shown) and `missing`: what
+ *  the stream says past reach at the picture's own pace (its frames over the time from its first to its last),
+ *  rounded half up, one at least. One frame is short only when `declared` is over 1 and its packet gives a duration:
+ *  gap = `last`, reach = `ends`, the same test, and `missing` the frames declared less the one held (a download cut
+ *  to its first packet: its index says 600 frames and 20 s, and one 33 ms packet is left; counted by that packet's
+ *  pace, rounded to the millisecond, it read 606); a genuine one-frame video, its container stating one frame or
+ *  none, never is; nor is a stream of no frame. It replaced two readings that counted slots at different rates (a
+ *  steady or cut rate, 60 at most for a variable picture; a regular grid's period, else the stream's nominal rate
+ *  up to 240) and disagreed on 59 of 24,963 synthetic downloads cut short: a 120 fps picture jittered by up to 4 ms,
+ *  its last frame missing, was short to one; a steady 40 fps on a 1/75 s clock, its last frame missing, to the
+ *  other. */
+function shortOfStream(shown: number[], ends: number, last: number, P: number | undefined, says: number, declared: number): { reach: number; gap: number; held: number; missing: number } | null {
   const N = shown.length;
+  if (N === 1) {
+    if (!(declared > 1 && last > 0)) return null;
+    const gap = last, reach = ends;
+    if (2 * (says - reach) < gap) return null;
+    return { reach, gap, held: 1, missing: declared - 1 };
+  }
   if (N < 2) return null;
   const gaps = shown.slice(1).map((p, k) => p - shown[k]).sort((a, b) => a - b), gap = gaps[(gaps.length - 1) >> 1], at = shown[N - 1];
   const reach = Math.max(ends, P !== undefined ? at + Math.floor(P + 0.5 + 1e-6) : ends, last > 0 ? ends : at + gap);
@@ -643,14 +703,16 @@ function shortOfStream(shown: number[], ends: number, last: number, P: number | 
  *  by that rule (shortOfStream) on its own clock, before any conversion, never at another rate: at a cap of 30, 48 of
  *  60 frames at 60 fps held looked like the 30 the stream asks for, and burn --fps 30 wrote 0.8 s of a 1 s file. Its
  *  claim: its stream's duration as ffprobe gives it (a file that records none claims nothing), up to `to` s after its
- *  first frame where a stretch ends there. `says` and `reach` in seconds; `all` the frames the whole stream says,
- *  `holds` those its packets hold. Null for any other picture. */
+ *  first frame where a stretch ends there, and the frames it states (nb_frames: a file down to one packet is short
+ *  only by them). `says` and `reach` in seconds; `all` the frames the whole stream says, `holds` those its packets
+ *  hold. Null for any other picture. */
 function shortBy(m: Media, to = Infinity): { says: number; reach: number; holds: number; all: number } | null {
   const f = m.frames, stated = +m.v?.duration || 0;
   if (!f || !(stated > 0)) return null;
   const [n, d] = f.tb.split('/').map(Number), tick = n / d;
   const shown = f.shown.map((p) => p - f.shown[0]), P = m.period !== undefined ? m.period / tick : undefined, says = Math.round(stated / tick);
-  const at = (s: number) => shortOfStream(shown, f.reach - f.pts[0], f.last, P, s);
+  const declared = /^\d+$/.test(String(m.v?.nb_frames ?? '').trim()) ? +m.v.nb_frames : 0;
+  const at = (s: number) => shortOfStream(shown, f.reach - f.pts[0], f.last, P, s, declared);
   if (!at(Math.min(says, Math.round(to / tick)))) return null;
   const s = at(says)!;
   return { says: says * tick, reach: s.reach * tick, holds: s.held, all: s.held + s.missing };
@@ -658,7 +720,7 @@ function shortBy(m: Media, to = Infinity): { says: number; reach: number; holds:
 /** That, said ('' for a picture whose packets hold what is asked). */
 function shortOf(m: Media, to = Infinity): string {
   const s = shortBy(m, to);
-  return s ? `its stream says ${fix(s.says)} s (${s.all} frames at ${m.rate!.text} fps) and its packets hold ${fix(s.reach)} s (${s.holds} frames): the file is short of what it says, its last frame${s.all - s.holds === 1 ? '' : 's'} missing (a download cut short?)` : '';
+  return s ? `its stream says ${fix(s.says)} s (${s.all} frames at ${m.rate!.text} fps) and its packets hold ${fix(s.reach)} s (${s.holds} frame${s.holds === 1 ? '' : 's'}): the file is short of what it says, its last frame${s.all - s.holds === 1 ? '' : 's'} missing (a download cut short?)` : '';
 }
 /** The seconds between a picture's frames as shown (one per time shown), and its clock's tick (its time base): a
  *  timestamp is rounded to that clock, so a gap can read short by up to half a tick. */
@@ -840,7 +902,10 @@ function packetSpans(file: string, frame: (index: number) => number): Map<number
  *  last: its timestamp plus its packet's duration, else the stream's frame period, and in a regular picture, `period`
  *  set, at least that period), never the file's, which its sound can make longer (`ticks`: the same on its clock);
  *  its average rate, `avgFps`, its frames over that length. A file that records no length (a streamed WebM: ffprobe
- *  says N/A) is as long as its packets' times say (`measured`). */
+ *  says N/A) is as long as its packets' times say (`measured`). `v` and `a`: the picture and the sound it reads, its
+ *  first video stream that isn't a cover picture and its first audio stream, which every ffmpeg read of the file names
+ *  by index (-map 0:<index>, [0:<index>]): left to ffmpeg, a second, larger picture was read for the shots, the
+ *  sheet and check's frames while cut took the first. */
 function media(file: string, needPicture = true, frames = false): Media {
   const r = run(FFPROBE, ['-v', 'error', '-show_format', '-show_streams', '-of', 'json', file]);
   if (r.code !== 0) fail(`${rel(file)}: ffprobe can't read it (${lastLine(r.err)})`);
@@ -990,15 +1055,19 @@ const SR = 48000;
  *  stereo float, the sound where the file plays it. A sound that starts after the picture keeps its silence before it
  *  (aresample's first_pts fills it), an encoder's priming before 0 is left out, and the end is padded with silence.
  *  No -ss at 0: ffmpeg's seek there drops an AAC stream's first frame (1024 samples). A long way in, a seek 10 s
- *  before `a`, then the exact cut by timestamp. */
-function soundOn(m: Media, a: number, dur: number): { input: string[]; filter: string; samples: number } {
+ *  before `a`, then the exact cut by timestamp. `until`: where the sound stops, on the same clock, to the sample, the
+ *  rest of `dur` silence (a variable rate's cut: its sound ends at the edge it picked, though its last frame made
+ *  constant runs past it). */
+function soundOn(m: Media, a: number, dur: number, until?: number): { input: string[]; filter: string; samples: number } {
   const S = a > 30 ? Math.floor(a - 10) : 0;
   const start = Math.round((originOf(m) + a - S) * SR);
   const N = Math.round(dur * SR);
+  // (the samples from `a` to `until`, counted as N is, so an `until` at the picture's end trims none)
+  const K = until === undefined ? N : Math.max(0, Math.min(N, Math.round((until - a) * SR)));
   return {
     input: [...(S > 0 ? ['-ss', String(S)] : []), '-i', m.file],
     filter: [`aresample=${SR}:async=1:min_hard_comp=0.02:first_pts=0`, 'aformat=sample_fmts=flt:channel_layouts=stereo',
-      `atrim=start_pts=${start}`, 'asetpts=PTS-STARTPTS', `apad=whole_len=${N}`, `atrim=end_sample=${N}`].join(','),
+      `atrim=start_pts=${start}`, 'asetpts=PTS-STARTPTS', ...(K < N ? [`atrim=end_sample=${K}`] : []), `apad=whole_len=${N}`, `atrim=end_sample=${N}`].join(','),
     samples: N,
   };
 }
@@ -1012,13 +1081,16 @@ function soundSpan(m: Media): { start: number; end: number } {
  *  end, as a steady picture's last one shown past its rate's frame), and how ffmpeg reads it: `seek`, the -ss that
  *  keeps the source's frame shown at `a` first (a frame held from before `a` is that frame: `skip` copies of it left
  *  out once made constant), and `span`, the seconds read from there, half a frame past the stretch's end; `hold`, that
- *  the picture lasts past where a decoder ends its last frame (Media's hold), so it is repeated through explicitly. The
- *  sound is taken from `a`, the first frame's own time, so picture and sound start together. */
-type Stretch = { a: number; total: number; seek: number; R: Rate; skip: number; span: number; hold: number };
+ *  the picture lasts past where a decoder ends its last frame (Media's hold), so it is repeated through explicitly;
+ *  `shift`, how the constant clock picks its frames (atRate). The sound is taken from `a`, the first frame's own time,
+ *  so picture and sound start together, up to `end`, where the stretch ends on the source's clock: a variable rate's
+ *  edge (a frame's start, or the picture's end), which its frames made constant can end before or after (0.0167 to
+ *  0.4167 s is 9.6 frames at 24 fps, written as 10), a steady picture's a + total / R. */
+type Stretch = { a: number; total: number; end: number; seek: number; R: Rate; skip: number; span: number; hold: number; shift?: number };
 function framesOf(m: Media, from: number, to: number): Stretch {
   const R = m.rate!, F = R.fps, off = originOf(m);
   const { times } = frameTimes(m);
-  let a: number, total: number, k: number;
+  let a: number, total: number, k: number, end: number;
   if (m.vfr) {
     // (a variable rate: the source's own frame nearest --from (snap gives its timestamp), and the end on the frame
     // edge nearest --to (a frame's start, or the picture's end), as the constant rate's are)
@@ -1028,40 +1100,59 @@ function framesOf(m: Media, from: number, to: number): Stretch {
       return i <= 0 ? 0 : i >= xs.length ? xs.length - 1 : t - xs[i - 1] < xs[i] - t ? i - 1 : i;
     };
     k = nearest(times, from); a = times[k];
-    total = Math.round((edges[nearest(edges, Math.min(to, m.vdur))] - a) * F);
+    end = edges[nearest(edges, Math.min(to, m.vdur))];
+    total = Math.round((end - a) * F);
   } else {
     // (a steady one: frame f at f / R, its last frame held to the picture's end counted as the frames it shows for)
     const f0 = Math.round(from * F), f1 = Math.min(Math.round(to * F), steadyFrames(m));
-    a = f0 * R.den / R.num; total = f1 - f0;
+    a = f0 * R.den / R.num; total = f1 - f0; end = a + total / F;
     k = Math.min(Math.max(f0, 0), times.length - 1);
   }
   const skip = Math.max(0, Math.round((a - times[k]) * F));
   // (the seek halfway back to the frame before, so that frame is first whatever the timestamps' rounding)
   const seek = off + (k > 0 ? (times[k] + times[k - 1]) / 2 : times[k] - 0.0005);
-  return { a, total, seek, R, skip, span: a + total / F - (seek - off) + 0.5 / F, hold: m.hold };
+  return { a, total, end, seek, R, skip, span: a + total / F - (seek - off) + 0.5 / F, hold: m.hold, shift: rateShift(m, R) };
 }
 const seekArgs = (s: number) => (s > 0 ? ['-ss', s.toFixed(6)] : []);
+/** How the fps filter picks a picture's frames at a constant rate R: undefined for a steady picture at its own rate,
+ *  each of its frames in its own slot (round=near: frame k, within a quarter frame of k / R, is frame k, as snap and
+ *  steadyFrames count it); else (a variable rate made constant, a cap below its rate) d, the slack its timestamps carry
+ *  (half a tick of its clock and half a millisecond: slack), for atRate. */
+function rateShift(m: Media, R: Rate): number | undefined {
+  if (!m.vfr && sameRate(R, m.rate)) return undefined;
+  const [n, d] = (m.frames?.tb ?? '1/1000000').split('/').map(Number);
+  return slack(n / d);
+}
 /** The fps filter at a constant rate R, keeping a last frame that starts on its rate's frame however short its own
  *  sample (eof_action=pass rounds the stream's end up, where the default, to the nearest, dropped a stream copy's last
  *  frame, 1/120 s long on a 30 fps grid), and, with `hold`, the last frame repeated past its own end (tpad), for the
  *  count that bounds the encode (-frames:v, or trim) to end: a stream that lasts 2.967 s by a B-frame's sample held
  *  in decode order, its last frame shown from 1.967 s, ended at 2.000 s. Never past where the picture's packets
- *  reach: a file whose stream says longer than its packets (a download cut short) stays short, and is refused. */
-const atRate = (R: Rate, hold = 0) => [`fps=${R.text}:eof_action=pass`, ...repeatLast(R, hold)];
+ *  reach: a file whose stream says longer than its packets (a download cut short) stays short, and is refused.
+ *  `shift` (rateShift): undefined keeps a steady picture's frames in their slots (round=near); a number d puts on
+ *  slot k the frame on screen at k / R, its first frame first, where its sound starts: its times on a microsecond
+ *  clock moved back by d and rounded up, so a frame that starts within d after k / R is on it. round=near showed the
+ *  frame on screen half a slot later, so a 120 fps burst's first frame, 1/120 s before the next, gave its slot to a
+ *  later one at 24 fps; plain round=up put a frame its clock rounded late past its slot (30 fps on a 1/1000 s clock,
+ *  frame 2 at 67 ms, 2.01 slots, was lost). */
+const atRate = (R: Rate, hold = 0, shift?: number) => [
+  ...(shift === undefined ? [`fps=${R.text}:eof_action=pass`] : ['settb=1/1000000', `setpts=PTS-${Math.round(shift * 1e6)}`, `fps=${R.text}:round=up:eof_action=pass`]),
+  ...repeatLast(R, hold)];
 /** The last frame repeated for `hold` seconds and a frame more, at a constant rate R (nothing when there's none). */
 const repeatLast = (R: Rate, hold: number) => (hold > 1e-6 ? [`tpad=stop_mode=clone:stop_duration=${(hold + 1 / R.fps).toFixed(6)}`] : []);
 /** The filters that put a stretch (framesOf) on its constant clock: its first frame at 0 s, a frame every 1/R s (the
  *  fps filter repeats a frame through its end, a held last one included: atRate, before `skip`, so a stretch inside
- *  the hold has its frames), `skip` copies of a frame held from before the stretch left out, and its `total` frames,
- *  no more. */
-const constantClock = (s: Stretch) => ['setpts=PTS-STARTPTS', ...atRate(s.R, s.hold), ...(s.skip ? [`trim=start_frame=${s.skip}`, 'setpts=PTS-STARTPTS'] : []),
+ *  the hold has its frames; a variable rate's slot k the frame on screen at k / R, its first frame first), `skip`
+ *  copies of a frame held from before the stretch left out, and its `total` frames, no more. */
+const constantClock = (s: Stretch) => ['setpts=PTS-STARTPTS', ...atRate(s.R, s.hold, s.shift), ...(s.skip ? [`trim=start_frame=${s.skip}`, 'setpts=PTS-STARTPTS'] : []),
   `trim=end_frame=${s.total}`].join(',');
 
 type Loud = { I: number; TP: number; S: number; LRA: number };
 /** ffmpeg's EBU R128 meter (as mix.py measures): integrated loudness, loudness range, the true peak (4x oversampled)
- *  and the loudest short-term (3 s) window. A mono file is measured as dual mono, as two speakers play it. */
-function loudness(file: string, mono = false): Loud {
-  const r = run(FFMPEG, ['-nostdin', '-hide_banner', '-nostats', '-i', file, '-map', '0:a:0', '-af',
+ *  and the loudest short-term (3 s) window. A mono file is measured as dual mono, as two speakers play it. `index`:
+ *  the sound media() chose in a file it didn't write (else its first). */
+function loudness(file: string, mono = false, index?: number): Loud {
+  const r = run(FFMPEG, ['-nostdin', '-hide_banner', '-nostats', '-i', file, '-map', index === undefined ? '0:a:0' : `0:${index}`, '-af',
     `ebur128=peak=true:framelog=info${mono ? ':dualmono=true' : ''}`, '-f', 'null', '-']);
   const at = r.err.lastIndexOf('Summary:');
   if (r.code !== 0 || at < 0) broke(`ffmpeg's loudness meter (ebur128) failed on ${rel(file)}: ${lastLine(r.err)}`);
@@ -1333,6 +1424,11 @@ async function snap() {
   const framesSay = (fa: number, fb: number) => vfr
     ? `the source's frames ${fa} to ${fb}, timestamps ${vfr.pts[fa]} up to ${fb < vfr.pts.length ? vfr.pts[fb] : 'its end'} in ${vfr.tb} s; ${count(fa, fb)} frames once made a constant ${rateText} fps`
     : `frames [${fa}, ${fb}) at ${rateText} fps, ${fb - fa} frames`;
+  /** A range that holds no whole frame at the rate cut makes it is refused, never given with 0 frames, which cut
+   *  refuses: a variable rate's frames 1/120 s apart are no frame at 24 fps. */
+  const whole = (fa: number, fb: number) => {
+    if (count(fa, fb) < 1) fail(`--from ${fix(given.from)} --to ${fix(given.to)}: the frames there (${at(fa)} to ${at(fb)} s, ${framesSay(fa, fb)}) make no whole frame at the constant ${rateText} fps cut makes the picture, so there is nothing to cut: widen the range`);
+  };
   const n = words.length;
   const say = (ws: Word[]) => ws.map((w) => w.w).join(' ');
   const quote = (s: string, max = 60) => (s.length > max ? s.slice(0, max - 1) + '…' : s);
@@ -1391,6 +1487,7 @@ async function snap() {
     if (pb - pa >= 1) { fa = clamp(up(given.from), pa, pb - 1); fb = clamp(down(given.to), fa + 1, pb); }
     else { fa = down(given.from); fb = Math.min(up(given.to), nFrames); }
     if (!(fb > fa)) fail(`--from ${fix(given.from)} --to ${fix(given.to)}: no frame between them (the source ends at ${fix(end)} s, ${endFrom})`);
+    whole(fa, fb);
     const got = held(fa, fb);
     const msg = !got.length ? `no word is heard between ${fix(given.from)} s and ${fix(given.to)} s: the edges are on the frames inside that pause (${at(fa)} to ${at(fb)} s), no word in them`
       : `no word is heard between ${fix(given.from)} s and ${fix(given.to)} s, and no whole frame lies in that pause (${fix(lo)}-${fix(hi)} s): the frames nearest (${at(fa)} to ${at(fb)} s) hold "${quote(say(got))}"`;
@@ -1438,6 +1535,7 @@ async function snap() {
   const endWord = sB;
   const a = startEdge(startWord), b = endEdge(endWord);
   if (!(b.f > a.f)) fail(`--from ${fix(given.from)} --to ${fix(given.to)}: the passage's words lie past the source's end (${fix(end)} s, ${endFrom}): no frame holds them`);
+  whole(a.f, b.f);
   if (a.touch) notes.push(a.touch);
   if (b.touch) notes.push(b.touch);
   // (words spread over a caption's cue: an edge inside a cue rests on an estimated word time)
@@ -1461,7 +1559,8 @@ async function snap() {
     if (toInside) { i1 = last; while (i1 >= i0 && !words[i1].sent) i1--; }
     if (i0 <= i1 && i0 <= last && i1 >= first) {
       const ia = startEdge(i0), ib = endEdge(i1);
-      if (ib.f > ia.f) inward = { from: at(ia.f), to: at(ib.f), text: say(held(ia.f, ib.f)) };
+      // (only a range that holds a whole frame at the cut's rate: one snap would refuse isn't offered)
+      if (ib.f > ia.f && count(ia.f, ib.f) >= 1) inward = { from: at(ia.f), to: at(ib.f), text: say(held(ia.f, ib.f)) };
     }
   }
   // (the words reported are the words its frames hold, always: a cut that falls inside the word before or after, no
@@ -1518,7 +1617,9 @@ async function snap() {
 // ---------------------------------------------------------------------------------------------------------------
 // SubRip
 
-type Cue = { start: number; end: number; lines: string[] };
+/** A cue: its times, its lines as written, `name` (its number as the file gives it, else its place, and its timing
+ *  line), and `vtt`, from a WebVTT (whose tags and entities differ: tagsOf, webText). */
+type Cue = { start: number; end: number; lines: string[]; name: string; vtt: boolean };
 function srtTime(s: string): number | undefined {
   const m = /^(?:(\d+):)?(\d{1,2}):(\d{2})[,.](\d{1,3})$/.exec(s.trim());
   if (!m) return undefined;
@@ -1530,7 +1631,8 @@ function srtTime(s: string): number | undefined {
 function parseSrt(file: string): Cue[] {
   const cues: Cue[] = [];
   let count = 0, before = '';
-  for (const block of readText(file).split(/\n[ \t]*\n/)) {
+  const text = readText(file), vtt = /^WEBVTT(?:[ \t]|$)/.test(text.split('\n', 1)[0]);
+  for (const block of text.split(/\n[ \t]*\n/)) {
     const ls = block.split('\n').map((l) => l.trimEnd());
     const k = ls.findIndex((l) => l.includes('-->'));
     if (k < 0) continue;
@@ -1544,15 +1646,23 @@ function parseSrt(file: string): Cue[] {
     const prev = cues[cues.length - 1];
     if (prev && a < prev.start) broke(`${rel(file)}: ${name} starts before the cue before it (${before}): out of order, nothing is written. Make the subtitles again, or put the cues in order`);
     const lines = ls.slice(k + 1).filter((l) => l.trim() !== '');
-    if (lines.length) { cues.push({ start: a, end: b, lines }); before = name; }
+    if (lines.length) { cues.push({ start: a, end: b, lines, name, vtt }); before = name; }
   }
   return cues;
 }
 // (a language written without spaces: two of its lines join with nothing between them)
 const CJK = /[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u3000-\u303f\uff00-\uffef]/u;
-const plain = (l: string) => l.replace(/<[^>]*>/g, '').replace(/\{\\[^}]*\}/g, '').trim();
-function joinLines(lines: string[]): string {
-  return lines.map(plain).filter(Boolean).reduce((s, l) => !s ? l : s + (CJK.test(s.slice(-1)) && CJK.test(l[0]) ? '' : ' ') + l, '');
+/** A cue line's tags, which aren't its text: in an SRT, SubRip's formatting tags only (<b> <i> <u> <s>, <font ...>
+ *  and their closing forms, any case), so any other < or > is text (every <...> left out once made x < 3 and y > 0
+ *  "x  0"); in a WebVTT, every tag (it writes a literal < as &lt;: webText). */
+const tagsOf = (vtt: boolean) => (vtt ? /<[^>]*>/g : /<\/?[bius]>|<font\b[^>]*>|<\/font\s*>/gi);
+const ENTITY: Record<string, string> = { lt: '<', gt: '>', amp: '&', nbsp: '\u00a0', lrm: '\u200e', rlm: '\u200f' };
+/** A WebVTT line's entities as the characters they stand for (&lt; is <), once its tags are read; an SRT's as written. */
+const webText = (l: string, vtt: boolean) => (vtt ? l.replace(/&(lt|gt|amp|nbsp|lrm|rlm);/g, (_, e) => ENTITY[e]) : l);
+/** A cue line's text: its tags (tagsOf) and an SSA override an SRT carries ({\an8}) left out. */
+const plain = (l: string, vtt = false) => webText(l.replace(tagsOf(vtt), '').replace(/\{\\[^}]*\}/g, ''), vtt).trim();
+function joinLines(lines: string[], vtt = false): string {
+  return lines.map((l) => plain(l, vtt)).filter(Boolean).reduce((s, l) => !s ? l : s + (CJK.test(s.slice(-1)) && CJK.test(l[0]) ? '' : ' ') + l, '');
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1565,7 +1675,7 @@ function words() {
   if (!cues.length) fail(`${rel(srt)}: no cues`);
   const seg = new Intl.Segmenter(undefined, { granularity: 'word' });
   const lines = cues.map((c) => {
-    const text = joinLines(c.lines);
+    const text = joinLines(c.lines, c.vtt);
     // (a run with no spaces, as Japanese and Chinese are written: its words, a mark kept on the word before it)
     const toks: string[] = [];
     for (const t of text.split(/\s+/).filter(Boolean)) {
@@ -1602,6 +1712,7 @@ function words() {
 function shots() {
   const src = inputPath(positional[0], 'the media: shots <media> --out <dir>');
   const dir = path.resolve(ROOT, opt('out') ?? fail('needs --out <dir> (shots.json and the contact sheets go there)'));
+  keepOriginal(dir, opt('out')!, [src]);
   const m = media(src, true, true);
   const from = seconds('from') ?? 0, to = Math.min(seconds('to') ?? m.vdur, m.vdur);
   if (from >= m.vdur) fail(`--from ${from}: past the media's end (${m.vdur.toFixed(2)} s)`);
@@ -1612,7 +1723,8 @@ function shots() {
   const st = framesOf(m, from, to), { a, total, seek, R } = st;
   if (total < 1) fail(`--from ${from} --to ${to}: no whole frame between them`);
   const F = R.fps, dur = total / F, b = a + dur;
-  const head = [...seekArgs(seek), '-t', st.span.toFixed(6), '-i', src, '-an', '-sn', '-dn'];
+  // (the picture media() read, by its index: left to ffmpeg, a second, larger one was read)
+  const head = [...seekArgs(seek), '-t', st.span.toFixed(6), '-i', src, '-map', `0:${m.v.index}`];
   const clock = constantClock(st);
   const r = ffmpeg(['-nostats', ...head, '-vf', `${clock},select='gt(scene,${th})',metadata=print`, '-f', 'null', '-'], `reading ${rel(src)}'s scene scores`);
   const found: { t: number; score: number }[] = [];
@@ -1753,11 +1865,13 @@ function cut() {
   // the constant clock, a frame held past its rate's frame repeated through its end: a steady picture's last frame
   // shown from 1.967 to 3 s is 31 frames of a cut to 3 s, not one, which left the cut 2 s long)
   const clock = [...progressive(m), constantClock(st), ...squarePixels(m)].join(',');
-  if (!fits.length) graph = `[0:v]${clock},${crop},${scaleTo},format=yuv420p[v]`;
+  // (the picture media() read, by its index: [0:v] is ffmpeg's first video stream, a cover picture too)
+  const pic = `[0:${m.v.index}]`;
+  if (!fits.length) graph = `${pic}${clock},${crop},${scaleTo},format=yuv420p[v]`;
   else {
     const on = fits.map((s) => `gte(t,${T(s.f0)})*lt(t,${s.f1 >= total ? '1e9' : T(s.f1)})`).join('+');
     graph = [
-      `[0:v]${clock},split=3[c][b][f]`,
+      `${pic}${clock},split=3[c][b][f]`,
       `[c]${crop},${scaleTo}[framed]`,
       `[b]scale=${TW}:${TH}:force_original_aspect_ratio=increase,crop=${TW}:${TH},boxblur=20:2,setsar=1[fill]`,
       `[f]scale=${TW}:${TH}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,setsar=1[whole]`,
@@ -1766,9 +1880,11 @@ function cut() {
     ].join(';');
   }
   // the sound: the same stretch on the picture's clock, where the file plays it (a sound that starts late stays late),
-  // to the sample
-  const snd = m.a ? soundOn(m, a, dur) : undefined;
-  if (snd) graph += `;[1:a:0]${snd.filter}[a]`;
+  // to the sample, from the first frame's time up to where the stretch ends on the source's clock (st.end): a variable
+  // rate's frames made constant can run past the edge it picked (0.0167 to 0.4167 s, 9.6 frames at 24 fps, is 10, to
+  // 0.4333 s), and silence fills that, never the sound after the edge (a click at 0.425 s was heard)
+  const snd = m.a ? soundOn(m, a, dur, st.end) : undefined;
+  if (snd) graph += `;[1:${m.a.index}]${snd.filter}[a]`;
   const part = partOf(out);
   writing(part);
   ffmpeg([...seekArgs(seek), '-t', st.span.toFixed(6), '-i', src, ...(snd ? snd.input : []), '-filter_complex', graph, '-map', '[v]', ...(snd ? ['-map', '[a]'] : []),
@@ -1785,7 +1901,7 @@ function cut() {
   console.log(`cut: ${rel(src)} ${fix(a)}-${fix(b)} s (${m.w}x${m.h}, ${R.text} fps) -> ${rel(out)}: ${got.w}x${got.h}, ${got.vdur.toFixed(3)} s, ${wrote} frames${m.a ? ', its sound kept' : ', no sound (the source has none)'}`);
   if (!m.vfr && Math.round(a * F) + total > (m.frames?.shown.length ?? 0) && lastShows(m) > 1.5 / F) console.log(`  note: the source's last frame shows ${lastShows(m).toFixed(3)} s, to its end at ${m.vdur.toFixed(3)} s: repeated through it, ${R.text} fps`);
   if (m.sar !== 1) console.log(`  note: the source's pixels aren't square (${sarText(m)}: stored ${m.stored.w}x${m.stored.h}, shown ${m.w}x${m.h}): the window is placed on the picture as it is shown, and the cut has square pixels`);
-  if (m.vfr) console.log(`  note: the source's frame rate varies (${+m.avgFps.toFixed(3)} fps on average; ${m.irregular}): the cut starts on its frame at ${fix(a, 4)} s (the one nearest --from), its sound from there, and is a constant ${R.text} fps, a frame repeated or left out where the source's rate changed`);
+  if (m.vfr) console.log(`  note: the source's frame rate varies (${+m.avgFps.toFixed(3)} fps on average; ${m.irregular}): the cut starts on its frame at ${fix(a, 4)} s (the one nearest --from), its sound from there, and is a constant ${R.text} fps, a frame repeated or left out where the source's rate changed${m.a && st.end < b - 0.5 / SR ? `; its sound ends at the source's frame edge at ${fix(st.end, 4)} s (the one nearest --to), silence after it to the cut's end at ${fix(b, 4)} s` : ''}`);
   else if (Math.abs(a - from) > 0.001 || Math.abs(b - Math.min(b0, m.vdur)) > 0.001) console.log(`  note: on the source's frames: --from ${from} --to ${b0} cut from the frame nearest each (${fix(a, 4)} s, and ${fix(b, 4)} s, the end frame not included)`);
   if (b0 > m.vdur + 0.001) console.log(`  note: --to ${b0} is past the media's end: the cut ends there (${b.toFixed(3)} s)`);
   if (m.a) { const sp = soundSpan(m); if (sp.start > a + 0.01) console.log(`  note: the source's sound starts ${sp.start.toFixed(3)} s after its first frame (${(sp.start - a).toFixed(3)} s into the cut): kept there, silence before it`); }
@@ -1899,7 +2015,7 @@ function audio() {
     const cutWav = path.join(work, 'cut.wav');
     const s = soundOn(m, a, dur);
     const fades = [fi > 0 ? `afade=t=in:st=0:d=${fi}` : '', fo > 0 ? `afade=t=out:st=${(dur - fo).toFixed(6)}:d=${fo}` : ''].filter(Boolean);
-    ffmpeg([...s.input, '-map', '0:a:0', '-af', [s.filter, ...fades].join(','), '-c:a', 'pcm_f32le', cutWav], `cutting ${rel(src)}`);
+    ffmpeg([...s.input, '-map', `0:${m.a.index}`, '-af', [s.filter, ...fades].join(','), '-c:a', 'pcm_f32le', cutWav], `cutting ${rel(src)}`);
     const before = loudness(cutWav);
     // 2. one gain: toward the target, no further than the -1.5 dBTP ceiling allows (room for the AAC encode, which
     // moves peaks a little: the delivered file stays at or under -1 dBTP)
@@ -2015,15 +2131,21 @@ function ems(line: string): number {
   }
   return w;
 }
+/** A time in ASS's hundredths of a second, as its events are timed. */
+const centis = (t: number) => Math.max(0, Math.round(t * 100));
 const assTime = (t: number) => {
-  const cs = Math.max(0, Math.round(t * 100));
+  const cs = centis(t);
   const h = Math.floor(cs / 360000), mi = Math.floor(cs / 6000) % 60, s = Math.floor(cs / 100) % 60;
   return `${h}:${String(mi).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(cs % 100).padStart(2, '0')}`;
 };
-/** A SubRip line as ASS text: its braces kept as text, <i> <b> <u> as ASS's own, other tags left out. */
-function assText(line: string): string {
-  return line.replace(/\{\\[^}]*\}/g, '').replace(/[{}]/g, (c) => '\\' + c)
-    .replace(/<(\/?)([ibu])>/gi, (_, close, t) => `{\\${t.toLowerCase()}${close ? 0 : 1}}`).replace(/<[^>]*>/g, '');
+/** A cue's line as ASS text. Its tags (tagsOf) aren't text: <i> <b> <u> become ASS's own, the others are left out;
+ *  any other < or > is text. No text becomes an override or an escape: an SSA override an SRT carries ({\an8}) is
+ *  left out, every brace left is escaped (\{ and \}, which libass draws as braces), and a backslash before n, N or h
+ *  (C:\new) gets a word joiner after it (U+2060, drawn as nothing), where libass read a space, a line break or a hard
+ *  space. A WebVTT's entities are read last (webText), so its &lt;b&gt; stays text. */
+function assText(line: string, vtt = false): string {
+  return webText(line.replace(/\{\\[^}]*\}/g, '').replace(/\\(?=[nNh])/g, '\\\u2060').replace(/[{}]/g, (c) => '\\' + c)
+    .replace(tagsOf(vtt), (tag) => { const m = /^<(\/?)([biu])(?:\.[^>\s]*)?>$/i.exec(tag); return m ? `{\\${m[2].toLowerCase()}${m[1] ? 0 : 1}}` : ''; }), vtt);
 }
 
 type Box = { x0: number; x1: number; y0: number; y1: number };
@@ -2096,11 +2218,14 @@ function captions() {
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
   ];
-  const events = cues.map((c) => `Dialogue: 0,${assTime(c.start)},${assTime(c.end)},Default,,0,0,0,,${c.lines.map((l) => assText(l)).join('\\N')}`);
+  // (ASS times an event to a hundredth of a second: a cue that rounds to no length there, 0.001 to 0.004 s, would never
+  // show, and is refused before anything is written, as parseSrt refuses one that ends before it starts)
+  for (const c of cues) if (!(centis(c.end) > centis(c.start))) broke(`${rel(srt)}: ${c.name} is ${assTime(c.start)} to ${assTime(c.end)} in ASS, which times captions to a hundredth of a second: it would never show, so nothing is written. Make it a hundredth of a second long or more, or fix that cue`);
+  const events = cues.map((c) => `Dialogue: 0,${assTime(c.start)},${assTime(c.end)},Default,,0,0,0,,${c.lines.map((l) => assText(l, c.vtt)).join('\\N')}`);
   writeFileSync(out, [...head, ...events, ''].join('\n'), 'utf8');
 
   // the report: the longest line, against the box
-  const lines = cues.flatMap((c, i) => c.lines.map((l) => ({ text: plain(l), cue: i })));
+  const lines = cues.flatMap((c, i) => c.lines.map((l) => ({ text: plain(l, c.vtt), cue: i })));
   const longest = lines.reduce((x, y) => (graphemes(y.text).length > graphemes(x.text).length ? y : x));
   const em = px / (LINE_PER_EM[chosen.face.toLowerCase()] ?? 1.25);
   const est = (l: string) => Math.round(ems(l) * em);
@@ -2117,7 +2242,7 @@ function captions() {
   if (hasFilter('ass')) {
     // (a frame each, in memory: a whole long video's captions are measured by their 40 widest cues)
     const MEASURE = 40;
-    const widestOf = (c: Cue) => Math.max(...c.lines.map((l) => est(plain(l)))) * 10 + c.lines.length;
+    const widestOf = (c: Cue) => Math.max(...c.lines.map((l) => est(plain(l, c.vtt)))) * 10 + c.lines.length;
     const picked = cues.map((c, i) => ({ c, i })).sort((x, y) => widestOf(y.c) - widestOf(x.c)).slice(0, MEASURE).sort((x, y) => x.i - y.i);
     if (cues.length > MEASURE) console.log(`  measuring the ${MEASURE} widest of the ${cues.length} cues`);
     const boxes = measureAss(out, W, H, picked.map(({ c }) => (c.start + c.end) / 2), fontsdir);
@@ -2131,7 +2256,7 @@ function captions() {
       // (a pixel of antialiasing either way)
       const past = drawn.filter((x) => x.b.x0 < cb.left - 1 || x.b.x1 > W - cb.right);
       if (past.length) {
-        const unbroken = past.some((x) => cues[x.i].lines.some((l) => noSpace(plain(l))));
+        const unbroken = past.some((x) => cues[x.i].lines.some((l) => noSpace(plain(l, cues[x.i].vtt))));
         console.log(`  ${past.length} caption(s) drawn past the box's sides (cue ${past.slice(0, 5).map((x) => x.i + 1).join(', ')}): ${unbroken ? 'a line with no space libass can wrap at. Break it in the SRT' : 'a word wider than the box (libass wraps only between words). Shorten or break the line in the SRT, or a smaller --px'}`);
       }
       const below = drawn.filter((x) => x.b.y1 > H - cb.bottom);
@@ -2215,11 +2340,12 @@ function burn() {
   }
   // (the picture from its first frame at 0 s: the captions' clock, and the sound's; pixels that aren't square made
   // square, at the size it is shown; made a constant rate `r` by the fps filter, which repeats a frame through its end,
-  // a short last sample kept and a last frame held past its own end repeated through it (atRate))
+  // a short last sample kept and a last frame held past its own end repeated through it, a steady picture at its own
+  // rate keeping each frame in its slot, any other putting on slot k the frame on screen at k / r (atRate))
   const vfOf = (r: Rate | null) => {
     const vf: string[] = [...progressive(m), 'setpts=PTS-STARTPTS'];
     if (TW !== m.w || TH !== m.h || m.sar !== 1) vf.push(`scale=${TW}:${TH}:flags=lanczos`, 'setsar=1');
-    if (r) vf.push(...atRate(r, m.hold));
+    if (r) vf.push(...atRate(r, m.hold, rateShift(m, r)));
     if (ass) vf.push(`ass=filename=${filterPath(ass)}${fontsdir ? `:fontsdir=${filterPath(fontsdir)}` : ''}`);
     // (an untagged picture is taken as HD video is, BT.709, and tagged so: players guess otherwise)
     if (!m.v?.color_space || m.v.color_space === 'unknown') vf.push('setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709');
@@ -2280,7 +2406,7 @@ function burn() {
     if (want < 1) fail(`${rel(pic)} is ${m.frames!.pts.length} frame${m.frames!.pts.length === 1 ? '' : 's'}, ${length.toFixed(3)} s: ${+(length * made!.fps).toFixed(3)} of a frame at ${made!.text} fps, which rounds (half up) to no frame, so nothing is written. Burn it without --fps, or a longer picture`);
     outLen = made ? want * made.den / made.num : length;
     snd = has ? soundOn(heardIn, 0, outLen) : undefined;
-    const args = ['-i', pic, ...(sound ? ['-i', sound] : []), '-map', '0:v:0', ...(has ? ['-map', sound ? '1:a:0' : '0:a:0'] : []),
+    const args = ['-i', pic, ...(sound ? ['-i', sound] : []), '-map', `0:${m.v.index}`, ...(has ? ['-map', sound ? `1:${aIn!.a.index}` : `0:${m.a.index}`] : []),
       '-vf', vfOf(made), '-frames:v', String(want), '-c:v', 'libx264', '-profile:v', 'high', '-preset', 'medium', '-crf', '18', '-maxrate', `${MAX_MBPS}M`, '-bufsize', `${+bufMb.toFixed(2)}M`, '-pix_fmt', 'yuv420p',
       ...(noEdits ? ['-bf', '0'] : []), '-g', String(Math.max(1, Math.round(2 * (made ? made.fps : m.fps)))), '-flags', '+cgop',
       ...(snd ? ['-af', snd.filter, ...AAC] : []), ...tail, part];
@@ -2340,7 +2466,7 @@ function burn() {
           const was = peak;
           gain -= was - TP_MAX + 0.5;
           const again = path.join(work, 'again.mp4');
-          ffmpeg(['-i', part, ...snd.input, '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-af', `${sndFilter},volume=${gain.toFixed(2)}dB`, ...AAC, ...tail, again],
+          ffmpeg(['-i', part, ...snd.input, '-map', '0:v:0', '-map', `1:${heardIn.a.index}`, '-c:v', 'copy', '-af', `${sndFilter},volume=${gain.toFixed(2)}dB`, ...AAC, ...tail, again],
             `encoding ${rel(out)}'s sound again`);
           peak = loudness(again).TP;
           copyFileSync(again, part);
@@ -2432,7 +2558,7 @@ function sheet() {
   try {
     times.forEach((at, i) => {
       // (the guides on the picture as it is shown: square pixels first)
-      ffmpeg(['-loglevel', 'error', '-ss', Math.max(0, seekTo(at)).toFixed(6), '-i', src, '-frames:v', '1', '-an', '-sn',
+      ffmpeg(['-loglevel', 'error', '-ss', Math.max(0, seekTo(at)).toFixed(6), '-i', src, '-map', `0:${m.v.index}`, '-frames:v', '1',
         '-vf', [...squarePixels(m), ...marks, `scale=${tw}:${th}`, 'setsar=1', `pad=iw:ih+${band}:0:${band}:color=0x1c1c1c`].join(','),
         '-update', '1', path.join(work, `${String(i + 1).padStart(3, '0')}.png`)], `reading the frame at ${at.toFixed(2)} s`);
     });
@@ -2520,11 +2646,11 @@ function editLists(file: string): number {
 }
 /** The luma of a file's first or last frame: its brightest pixel and its mean (signalstats, 8-bit). The last read
  *  from `lastAt` (the last frame's time, seconds from the file's start) less a quarter second, else from half a second
- *  before the file's end. */
-function frameLuma(file: string, which: 'first' | 'last', lastAt?: number): { max: number; avg: number } | null {
+ *  before the file's end. `index`: the picture media() read. */
+function frameLuma(file: string, which: 'first' | 'last', index: number, lastAt?: number): { max: number; avg: number } | null {
   const args = which === 'first' ? ['-i', file, '-frames:v', '1']
     : lastAt !== undefined && Number.isFinite(lastAt) ? [...seekArgs(lastAt - 0.25), '-i', file] : ['-sseof', '-0.5', '-i', file];
-  const r = run(FFMPEG, ['-nostdin', '-hide_banner', '-nostats', ...args, '-an', '-sn', '-vf', 'signalstats,metadata=print', '-f', 'null', '-']);
+  const r = run(FFMPEG, ['-nostdin', '-hide_banner', '-nostats', ...args, '-map', `0:${index}`, '-vf', 'signalstats,metadata=print', '-f', 'null', '-']);
   const maxes = [...r.err.matchAll(/lavfi\.signalstats\.YMAX=(\d+)/g)], avgs = [...r.err.matchAll(/lavfi\.signalstats\.YAVG=([\d.]+)/g)];
   if (!maxes.length) return null;
   const k = which === 'first' ? 0 : maxes.length - 1;
@@ -2622,7 +2748,7 @@ function check() {
     else if (+a.sample_rate !== 48000 && +a.sample_rate !== 44100) warn(`audio ${parts.join(', ')}: 48 kHz (or 44.1) is what the destinations take`);
     else if (a.channels !== 2) warn(`audio ${parts.join(', ')}: stereo is what the destinations expect`);
     else ok(`audio ${parts.join(', ')}`);
-    const l = loudness(file, a.channels === 1);
+    const l = loudness(file, a.channels === 1, a.index);
     const level = `${db(l.I, 'LUFS')} integrated, true peak ${db(l.TP, 'dBTP')}`;
     // (silence can be meant, a passage with no sound: a review item, not a fault of the file)
     if (!(l.I > SILENT)) warn(`sound: silent (${level}): to look at. Fine for a passage meant to be silent; otherwise its sound is missing (burn --audio, or the picture's own track)`);
@@ -2635,7 +2761,7 @@ function check() {
   let lastAt: number | undefined;
   if (m.frames) { const [n, d] = m.frames.tb.split('/').map(Number); lastAt = m.frames.pts[m.frames.pts.length - 1] * n / d - (+m.format.start_time || 0); }
   if (v) for (const which of ['first', 'last'] as const) {
-    const y = frameLuma(file, which, lastAt);
+    const y = frameLuma(file, which, v.index, lastAt);
     if (!y) warn(`${which} frame: couldn't read it`);
     else if (y.max <= 32) warn(`${which} frame is black (brightest pixel ${y.max} of 255): to look at. ${which === 'first' ? 'The first frame is what a feed shows before play where no cover is set, and what some apps take for the cover' : 'The short ends on nothing, and a loop back to its start shows a black flash'}; fine where a fade is meant`);
     else ok(`${which} frame isn't black (brightest pixel ${y.max}, mean ${y.avg.toFixed(0)})`);

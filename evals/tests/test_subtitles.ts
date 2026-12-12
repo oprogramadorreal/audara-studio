@@ -405,6 +405,23 @@ try {
     expect('srt --from/--to: a note inside a stretch with no narration is still placed', e2.code === 0 && /^1\n00:00:00,500 --> 00:00:01,700\n\[Title\]\n/.test(early), e2.out + early);
   }
   {
+    // nothing heard, the video's own subtitles in languages/en/ and an older copy in youtube/: both go (codex's
+    // twelfth review: only languages/'s went, and check then took youtube/'s, from before, as the one to upload)
+    const bp = project('fix-both-gone', 5, { 'videos/v/data/words.json': wordsOf(['Too late.', 6, 1]),
+      'videos/v/languages/en/subtitles.en.srt': '1\n00:00:01,000 --> 00:00:02,000\nNew.\n', 'videos/v/youtube/subtitles.en.srt': '1\n00:00:01,000 --> 00:00:02,000\nOld.\n' });
+    const now = path.join(bp, 'videos', 'v', 'languages', 'en', 'subtitles.en.srt'), before = path.join(bp, 'videos', 'v', 'youtube', 'subtitles.en.srt');
+    // (a file of its own, --out: neither is touched)
+    const b0 = runIn(bp, ['--video', 'v', '--lang', 'en', '--out', 'out/own.srt']);
+    const kept = existsSync(now) && existsSync(before);
+    const b1 = runIn(bp, ['--video', 'v', '--lang', 'en']);
+    const ck = Bun.spawnSync(['bun', SCRIPT, 'check', '--video', 'v'], { cwd: bp, stdout: 'pipe', stderr: 'pipe' });
+    const cko = ck.stdout.toString() + ck.stderr.toString();
+    expect('srt: nothing heard removes the video\'s own subtitles in languages/<code>/ and the older youtube/ copy with them, and says so; check names neither',
+      b0.code === 0 && kept && b1.code === 0 && !existsSync(now) && !existsSync(before)
+      && /so there is no videos\/v\/languages\/en\/subtitles\.en\.srt to upload \(the one from before was removed, and so was the older copy, videos\/v\/youtube\/subtitles\.en\.srt, which would be uploaded in its place\)/.test(b1.out)
+      && !/subtitles\.en\.srt/.test(cko), b0.out + b1.out + cko);
+  }
+  {
     // a translated excerpt over the original voice showed words across a silence: two sentences 0-1 s and 10-11 s
     // translated as one, a stretch 3-7 s held "primero y lo" (codex's review)
     const sp = project('fix-silence', 15, {
@@ -1254,6 +1271,16 @@ try {
       o1.code === 0 && o1.got === 'Hola!@00:00:00,000' && o2.code === 0 && o2.got === 'Hola!@00:00:00,000'
       && o3.code === 0 && o3.got === 'Hola!@00:00:00,000 | Hola!@00:00:02,000' && o4.code === 0 && o4.got === 'Hola!@00:00:00,000 | Hola!@00:00:02,000',
       [o1, o2, o3, o4].map((x) => `${x.got}\n${x.out}`).join('\n'));
+    // a review: "Red car." (0-0.5 and 0.5-1 s) played back to front, "car." at 0 s and "Red" at 1 s, counted as the
+    // whole sentence, and Spanish showed "rojo. Coche" for "Coche rojo.", no word missing. Now each half is a play of
+    // its own, in part: the run stops (exit 2, the file from before kept), naming both; English shows what is heard,
+    // "car. Red"; check --full warns, never fails
+    const bv = placedVideo('backwards', 3, [[0, 0.5, 0.5], [1, 0, 0.5]], [['Red', 0, 0.5], ['car.', 0.5, 1]], 'Coche rojo.', before);
+    const b1 = runIn(tp, ['--video', 'backwards', '--lang', 'es']), b2 = runIn(tp, ['--video', 'backwards', '--lang', 'en']), b3 = ck11('backwards');
+    expect('srt: a sentence whose halves are played back to front ("car." then "Red") stops its translation: exit 2, one sentence in 2 places, both halves named, the file from before kept, never "rojo. Coche"; check --full warns, never fails',
+      inPartOf(b1, 'Coche rojo.', '... car.', '0.00') && inPartOf(b1, 'Coche rojo.', 'Red ...', '1.00') && /part of a sentence \(in 2 places\)/.test(b1.out) && readFileSync(path.join(bv, 'languages', 'es', 'subtitles.es.srt'), 'utf8') === before
+      && b2.code === 0 && cuesOf(path.join(bv, 'languages', 'en', 'subtitles.en.srt')) === 'car. Red@00:00:00,000'
+      && b3.code === 0 && warned(b3, 'Coche rojo.', '... car.') && !/FAIL/.test(b3.out), [b1.out, b2.out, b3.out].join('\n'));
   }
   {
     // codex's twelfth review (9): every cue a positive, ordered interval as written. "We have prepared a surprise for

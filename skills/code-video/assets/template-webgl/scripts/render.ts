@@ -1051,6 +1051,67 @@ function planPieces(n0: number, n1: number, fps: number, cuts: number[], statefu
 }
 
 /**
+ * What a source's `import.meta.glob` calls take, as Vite reads them, for inputsFingerprint: per call, the patterns
+ * it takes and those it leaves out (a leading `!`), from the project's root with / between (a `/` pattern from the
+ * root, a `./` or `../` one from the folder of `file`, the source's own path, one starting with `**` anywhere).
+ * null when a call's patterns aren't all in its text, so any file could be one it takes: a variable or an
+ * expression, a template's `${}`, an alias (`@/`), a `base` option, which moves them, or a pattern Bun.Glob doesn't
+ * match as Vite does (a `..` left inside braces, a group or an extglob). The name with no `(` after it (in a
+ * comment, a type) is no call.
+ */
+function importGlobs(text: string, file: string) {
+  const calls: { take: string[]; drop: string[] }[] = [], dir = path.posix.dirname(file.split(path.sep).join('/'));
+  const call = /\bimport\.meta\.glob\b/g;
+  while (call.exec(text)) {
+    let i = call.lastIndex;
+    const space = () => { while (/\s/.test(text[i] ?? '')) i++; };
+    // (a string as its quotes hold it; null for a template's ${} or what isn't a string)
+    const literal = () => {
+      const q = text[i];
+      if (q !== "'" && q !== '"' && q !== '`') return null;
+      let s = '';
+      for (i++; i < text.length && text[i] !== q; i++) {
+        if (q === '`' && text.startsWith('${', i)) return null;
+        s += text[i] === '\\' ? text[++i] ?? '' : text[i];
+      }
+      i++;
+      return s;
+    };
+    space();
+    // (its type, import.meta.glob<{ default: T }>, bracket by bracket: an arrow's > closes none)
+    if (text[i] === '<') for (let depth = 0; i < text.length;) { const c = text[i++]; if (c === '<') depth++; else if (c === '>' && text[i - 2] !== '=' && --depth === 0) break; }
+    space();
+    if (text[i] !== '(') continue;
+    i++;
+    space();
+    const patterns: (string | null)[] = [];
+    if (text[i] === '[') {
+      for (i++, space(); i < text.length && text[i] !== ']'; space()) {
+        patterns.push(literal());
+        space();
+        if (text[i] === ',') i++; else if (text[i] !== ']') { patterns.push(null); break; }
+      }
+      i++;
+    } else patterns.push(literal());
+    space();
+    // (the call's end or its options next: a + after the patterns, or a base among the options, makes them others)
+    if ((text[i] !== ',' && text[i] !== ')') || /\bbase\b/.test(/^[^)]*/.exec(text.slice(i))![0])) return null;
+    const take: string[] = [], drop: string[] = [];
+    for (const p of patterns) {
+      if (p === null) return null;
+      const not = p.startsWith('!'), q = not ? p.slice(1) : p;
+      const r = q.startsWith('/') ? q.slice(1) : q.startsWith('./') || q.startsWith('../') ? path.posix.join(dir, q) : q.startsWith('**') ? q : null;
+      if (r === null) return null;
+      // (one left out that Bun.Glob misreads leaves out less, so only those taken need reading right)
+      if (!not && (/\.\./.test(r.replace(/^(\.\.\/)+/, '')) || /[()]/.test(r))) return null;
+      (not ? drop : take).push(r);
+    }
+    calls.push({ take, drop });
+  }
+  return calls;
+}
+
+/**
  * What a render's frames depend on besides its options: the project's code, data and assets (src/, videos/
  * with every video's scenes, since one can remix another's, public/, the streamed footage in footage/, the
  * dependencies, root tsconfig*.json, render.ts itself), by path, size and modification time, and the
@@ -1060,8 +1121,11 @@ function planPieces(n0: number, n1: number, fps: number, cuts: number[], statefu
  * posts' words), so a post written while a render waits to resume costs it no pieces. One of those a source
  * names (a scene importing `../shorts/<name>/short.json`: any code or data file in src/, public/, index.html
  * or a video's folder whose text has `shorts/`, or a path ending in the folder itself as a directory import does,
- * `'../shorts'`, in any case, `.mts` and `.cts` modules too, and so on through what that folder's own files name) is
- * an input again, in every video; the project's
+ * `'../shorts'`, in any case, `.mts` and `.cts` modules too) is an input again, in every video. So is one holding
+ * a file such a source's `import.meta.glob` takes (a timeline's glob of every short.json below it names no
+ * folder), its patterns resolved as Vite resolves them (`/` the project, `./` and `../` the source's folder, `!`
+ * leaving out), and every one when a call's patterns aren't in its text (a variable, a `${}`, an alias: see
+ * importGlobs); and so on through what those folders' own files name and take. The project's
  * own scripts and configs aren't read for it (this file names all three). languages/ and dub/ stay inputs: a scene or video.json can
  * read a dub's track or its placed words. A folder of one of those names
  * deeper in (assets/posts/) is an input like any other. Nor is the render's own output (`skip`: the file, its
@@ -1071,7 +1135,8 @@ function planPieces(n0: number, n1: number, fps: number, cuts: number[], statefu
  */
 function inputsFingerprint(browser: string, skip: string[]) {
   const delivery = new Set(['youtube', 'shorts', 'posts']);
-  const named = new Set<string>(), left: string[] = [];
+  const named = new Set<string>(), left: string[] = [], globs: { take: Bun.Glob[]; drop: Bun.Glob[] }[] = [];
+  let unread = false;
   // (any case: Windows and macOS find ../Shorts/ in shorts/)
   const source = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|json|html|css|glsl|frag|vert|wgsl)$/i, mention = /(?<![\w-])(youtube|shorts|posts)[\\/]|[\\/](youtube|shorts|posts)(?=['"`])/gi;
   const h = new Bun.CryptoHasher('sha1');
@@ -1085,17 +1150,32 @@ function inputsFingerprint(browser: string, skip: string[]) {
       for (const n of readdirSync(abs).sort()) walk(path.join(rel, n), all);
     } else if (st.isFile() && !(inVideos && rel.endsWith('.md'))) {
       h.update(`${rel}\t${st.size}\t${st.mtimeMs}\n`);
-      if (source.test(rel) && /^(src|videos|public)[\\/]|^index\.html$/.test(rel)) { try { for (const m of readFileSync(abs, 'utf8').matchAll(mention)) named.add((m[1] ?? m[2])!.toLowerCase()); } catch {} }
+      if (source.test(rel) && /^(src|videos|public)[\\/]|^index\.html$/.test(rel)) {
+        try {
+          const text = readFileSync(abs, 'utf8'), calls = importGlobs(text, rel), glob = (p: string) => new Bun.Glob(p.toLowerCase());
+          for (const m of text.matchAll(mention)) named.add((m[1] ?? m[2])!.toLowerCase());
+          if (calls) for (const c of calls) globs.push({ take: c.take.map(glob), drop: c.drop.map(glob) }); else unread = true;
+        } catch {}
+      }
     }
   };
+  // (a folder left out's files, as a glob sees them: from the project, with / between, in any case like a path
+  // a source names; one a glob takes and doesn't leave out makes the folder an input)
+  const list = (rel: string): string[] => {
+    const abs = path.join(PROJECT, rel);
+    if (skip.some((x) => samePath(abs, x))) return [];
+    const st = lstatSync(abs);
+    return st.isDirectory() ? readdirSync(abs).flatMap((n) => list(path.join(rel, n))) : st.isFile() ? [rel.split(path.sep).join('/').toLowerCase()] : [];
+  };
+  const taken = (rel: string) => list(rel).some((f) => globs.some((g) => g.take.some((p) => p.match(f)) && !g.drop.some((p) => p.match(f))));
   const configs = readdirSync(PROJECT).filter((n) => /^tsconfig.*\.json$/.test(n)).sort();
   for (const rel of ['src', 'videos', 'public', 'footage', 'index.html', 'vite.config.ts', 'package.json', 'bun.lock', 'bun.lockb', ...configs, path.join('scripts', 'render.ts')]) walk(rel);
-  // (a delivery folder a source names: read after the rest, so the order of the walk doesn't decide it, and
-  // its own sources read too, until no other is named: a scene importing shorts/ that imports posts/)
+  // (a delivery folder a source names or globs: read after the rest, so the order of the walk doesn't decide it,
+  // and its own sources read too, until no other is named or globbed: a scene importing shorts/ that imports posts/)
   const read = new Set<string>();
   for (let more = true; more;) {
     more = false;
-    for (const rel of left) if (!read.has(rel) && named.has(rel.split(path.sep)[2]!.toLowerCase())) { read.add(rel); walk(rel, true); more = true; }
+    for (const rel of left) if (!read.has(rel) && (unread || named.has(rel.split(path.sep)[2]!.toLowerCase()) || taken(rel))) { read.add(rel); walk(rel, true); more = true; }
   }
   return h.digest('hex');
 }
