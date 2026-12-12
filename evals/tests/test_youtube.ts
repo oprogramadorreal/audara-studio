@@ -632,6 +632,28 @@ try {
     const le1 = at(lep, ['check', '--video', 'v', '--full']);
     expect('check: an older copy reached through another language\'s linked folder is still the older copy, never checked as one to upload',
       /two copies[^\n]*delete the other/.test(le1.out) && (le1.out.match(/ok\s+subtitles\.en\.srt/g) ?? []).length === 1, le1.out);
+
+    // codex's nineteenth review (3): videos/w/youtube/ a junction to videos/v/youtube/, which holds w's only SRT. Once
+    // v has languages/en/, check for v said "delete the other": the file w uploads. A file another video's subtitles
+    // are read from is never one to delete: the upload named, and whose the other is
+    const cp = project('claimed-incoming', { 'languages/en/subtitles.en.srt': srt('Our garden blooms.'), 'youtube/subtitles.en.srt': srt('W speaks.') });
+    const cw = path.join(cp, 'videos', 'w');
+    mkdirSync(cw, { recursive: true });
+    writeFileSync(path.join(cw, 'video.json'), JSON.stringify({ fps: 30, duration: 10, audio: null }));
+    symlinkSync(path.join(cp, 'videos', 'v', 'youtube'), path.join(cw, 'youtube'), 'junction');
+    const cv1 = at(cp, ['check', '--video', 'v', '--full']);
+    expect('check: the older copy is the file another video uploads (its youtube/ linked to this one): upload the current one, the other left as w\'s, never "delete"',
+      /two copies[^\n]*upload languages\/en\/subtitles\.en\.srt and leave the other: it is videos\/w's too, videos\/w\/youtube\/subtitles\.en\.srt, where its subtitles are read from/.test(cv1.out)
+      && !/delete/.test(cv1.out), cv1.out);
+    // (4) an older youtube/subtitles.en.srt ("invalid") hard-linked to languages/en-US/subtitles.en-US.srt, that
+    // language's upload: the filter of older copies by file identity passed the en-US file over, and check passed.
+    // Only the older copy's own entry is passed over: a hard link is a file of its own, checked
+    const hp = project('hardlink-older', { 'languages/en/subtitles.en.srt': srt('Our garden blooms.'), 'youtube/subtitles.en.srt': 'invalid\n' }), hv = path.join(hp, 'videos', 'v');
+    mkdirSync(path.join(hv, 'languages', 'en-US'), { recursive: true });
+    linkSync(path.join(hv, 'youtube', 'subtitles.en.srt'), path.join(hv, 'languages', 'en-US', 'subtitles.en-US.srt'));
+    const hc = at(hp, ['check', '--video', 'v']);
+    expect('check: a hard link to the older copy that is another code\'s upload (en-US) is checked as its own file, and fails',
+      hc.code === 1 && /FAIL\s+subtitles\.en-US\.srt/.test(hc.out) && /two copies/.test(hc.out), hc.out);
   }
 
   // shoot: a Korean face draws its characters a square wide, as the fallback does; it is still the face that draws

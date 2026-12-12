@@ -48,14 +48,16 @@
 // after the one before on 1/90000 s, a transparent video's, an open GOP's leading frames, an AVI's with B-frames and
 // packets without a pts; a stream copy that starts on a leading frame refused, as shorts.ts refuses it), and --at
 // within the picture, from its first frame, its end exact in ticks on a millisecond and a microsecond clock and where
-// pictureEnd puts it between ticks, --at said as typed (17 decimals, 101); never written through an output that is
-// a hard link to another file, nor over a file beside it at its .part name (one linked, an earlier output, the
-// source); a folder at --out or --preview; names of 240 letters; a preview name it can't hold refused before the cover is written, and
-// one named as a folder of the other, refused before any folder is made; on Windows the cover put back where the
-// preview, open elsewhere, can't be put in place, and the folders the run made taken away).
+// pictureEnd puts it between ticks (N frames at their rate, 26/30 s), --at said as typed (17 decimals, 101); never
+// written through an output that is a hard link to another file, nor over a file beside it at its .part name (one
+// linked, an earlier output, the source); a folder at --out or --preview; names of 240 letters; a preview name it
+// can't hold refused before the cover is written, and one named as a folder of the other, through a junction too,
+// refused before any folder is made; a run that fails in a junction to no folder taking away the folders it made
+// and none that were there; on Windows the cover put back where the preview, open elsewhere, can't be put in place,
+// and the folders the run made taken away, those that were there left, past 260 characters too).
 // Needs ffmpeg and ffprobe (libvpx-vp9 and libx265 for two groups, skipped without); no network, no paid call.
 // Run: bun evals/tests/test_social.ts
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -1664,7 +1666,17 @@ try {
     const out = `out/v/grid-floor-${at}.jpg`, res = run(['cover', gridFloor, '--at', at, '--out', out]);
     return { at, ok: res.code === code && existsSync(path.join(root, out)) === (code === 0) && (code === 0 || new RegExp(`--at ${at.replace('.', '\\.')}: the video lasts 0\\.52 s`).test(res.out)), got: `${res.code}: ${res.out}` };
   });
-  expect('cover: 26 frames at 50 fps on 1/60 s, each time rounded down, end at 0.520 s: --at 0.519 takes the last, 0.52 and 0.53 are refused (exit 2)', endCases.every((x) => x.ok), endCases.filter((x) => !x.ok).map((x) => `${x.at}: ${x.got}`).join('\n'));
+  expect('cover: 26 frames at 50 fps on 1/60 s, each time rounded down, end at 0.520 s: --at 0.519 takes the last,0.52 and 0.53 are refused (exit 2)', endCases.every((x) => x.ok), endCases.filter((x) => !x.ok).map((x) => `${x.at}: ${x.got}`).join('\n'));
+  // and where that end falls between ticks, compared with it exactly, as N frames at their rate (a review found 26 frames
+  // at 30 fps on 1/40 s, ending at 34 2/3 ticks, 26/30 s, read to a millionth of a tick: 0.86666667, past it, was taken,
+  // and 25 frames' 0.83333333, before 25/30, refused)
+  const thirdsOf = (frames: number) => clip(`c40b-${frames}.mp4`, ['-f', 'lavfi', '-i', 'color=black:s=64x64:r=30', '-frames:v', String(frames), '-vf', "geq=lum='16+7*N':cb=128:cr=128,settb=1/40,setpts='floor(N*40/30)'", '-fps_mode', 'passthrough', '-enc_time_base', '1/40', '-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '0', '-bf', '0', '-pix_fmt', 'yuv420p', '-video_track_timescale', '40']);
+  const [t25, t26] = [thirdsOf(25), thirdsOf(26)];
+  const thirds = ([[t25, '0.83333333', 0], [t25, '0.83333334', 2], [t26, '0.8666666', 0], [t26, '0.86666667', 2]] as const).map(([f, at, code]) => {
+    const out = `out/v/${f.replace('.mp4', '')}-${at}.jpg`, res = run(['cover', f, '--at', at, '--out', out]);
+    return { at: `${f} ${at}`, ok: res.code === code && existsSync(path.join(root, out)) === (code === 0) && (code === 0 || /the video lasts 0\.8[37] s/.test(res.out)), got: `${res.code}: ${res.out}` };
+  });
+  expect('cover: 25 and 26 frames at 30 fps on 1/40 s end at 25/30 and 26/30 s exactly: 0.83333333 and 0.8666666 are taken, 0.83333334 and 0.86666667 refused (exit 2)', thirds.every((x) => x.ok), thirds.filter((x) => !x.ok).map((x) => `${x.at}: ${x.got}`).join('\n'));
   // what is already beside an output is left as it is (a review found shorts.ts removing a finished output named
   // story.part.json, its intermediate name, when writing story.json; the cover and the preview had the same name):
   // an earlier cover and preview named x.part.jpg and p.part.png keep their bytes when x.jpg and p.png are written, a
@@ -1708,6 +1720,24 @@ try {
     return { out, ok: res.code === 2 && !existsSync(path.join(root, 'out', 'v', 'apart')) && /one names a folder the other needs/.test(res.out), got: `${res.code}: ${res.out}` };
   });
   expect('cover: --out x.jpg with --preview x.jpg/p.png, and --preview p.png with --out p.png/x.jpg, are refused before any folder is made (exit 2)', crossed.every((x) => x.ok), crossed.filter((x) => !x.ok).map((x) => `${x.out}: ${x.got}`).join('\n'));
+  // the same through a junction, and a run that fails on one takes away only the folders it made (a review found, on
+  // Windows, a recursive mkdir's answer, \\?\C:\..., read as another path, so a failed run took away every empty
+  // folder above its own and a junction): alias, a junction to work, which holds a file: --out work/cv.jpg with
+  // --preview alias/cv.jpg/p.png refused, the junction and the file left; gone, a junction to a folder not there:
+  // --out keep/empty/new/c.jpg with --preview gone/p.png fails, keep/empty left as it was, new taken away
+  const inV = (...p: string[]) => path.join(root, 'out', 'v', ...p);
+  mkdirSync(inV('work'), { recursive: true });
+  writeFileSync(inV('work', 'kept.txt'), 'kept');
+  mkdirSync(inV('keep', 'empty'), { recursive: true });
+  symlinkSync(inV('work'), inV('alias'), 'junction');
+  symlinkSync(inV('nowhere'), inV('gone'), 'junction');
+  const throughLink = run(['cover', partSrc, '--out', 'out/v/work/cv.jpg', '--preview', 'out/v/alias/cv.jpg/p.png']);
+  const intoGone = run(['cover', partSrc, '--out', 'out/v/keep/empty/new/c.jpg', '--preview', 'out/v/gone/p.png']);
+  const linkThere = (p: string) => { try { return lstatSync(p).isSymbolicLink(); } catch { return false; } };
+  expect('cover: --out work/cv.jpg with --preview alias/cv.jpg/p.png, alias a junction to work, is refused, the junction and work\'s file left; one that fails in a junction to no folder takes away the folder it made and none of those that were there (exit 2)',
+    throughLink.code === 2 && /one names a folder the other needs/.test(throughLink.out) && linkThere(inV('alias')) && readFileSync(inV('alias', 'kept.txt'), 'utf8') === 'kept' && !existsSync(inV('work', 'cv.jpg'))
+      && intoGone.code === 2 && existsSync(inV('keep', 'empty')) && !existsSync(inV('keep', 'empty', 'new')) && linkThere(inV('gone')),
+    `${throughLink.code}: ${throughLink.out}\n${intoGone.code}: ${intoGone.out}\n${['alias', 'keep/empty', 'keep/empty/new', 'gone'].map((p) => `${p}: ${existsSync(inV(p))}`).join(', ')}`);
   // where the preview can't be put in place once both are made (a file open elsewhere: held here by PowerShell
   // without leave to rename it, so Windows only), the cover is put back: a run that fails leaves both names as they were,
   // and the folders it made for them are taken away again
@@ -1719,10 +1749,16 @@ try {
     for (let i = 0; i < 300 && !existsSync(ready); i++) await Bun.sleep(100);
     const lockedRun = run(['cover', partSrc, '--out', 'out/v/kept.jpg', '--preview', 'out/v/locked.png']);
     const madeFor = run(['cover', partSrc, '--out', 'out/v/fresh/deep/c.jpg', '--preview', 'out/v/locked.png']);
+    // (and in empty folders that were there, one of them past 260 characters, where Windows' long names begin: those
+    // are left)
+    const longDir = inV('there', 'a'.repeat(90), 'b'.repeat(90), 'c'.repeat(90));
+    mkdirSync(longDir, { recursive: true });
+    const inThere = run(['cover', partSrc, '--out', path.join(longDir, 'n1', 'n2', 'c.jpg'), '--preview', 'out/v/locked.png']);
     holder.kill();
     await holder.exited;
     expect('cover: where the preview can\'t be put in place (open elsewhere, on Windows), the cover is put back as it was and the preview left as it was, nothing of the run\'s own left (exit 2)', existsSync(ready) && lockedRun.code === 2 && /can't replace out[\\/]v[\\/]locked\.png/.test(lockedRun.out) && readFileSync(keptCover, 'utf8') === 'original' && readFileSync(lockedPreview, 'utf8') === 'old preview' && ownLeft().length === 0, `${ownLeft().join(' ')}\n${lockedRun.out}`);
     expect('cover: a run that fails so, its cover in folders it made (out/v/fresh/deep), takes those folders away again (exit 2)', existsSync(ready) && madeFor.code === 2 && /can't replace out[\\/]v[\\/]locked\.png/.test(madeFor.out) && !existsSync(path.join(root, 'out', 'v', 'fresh')) && ownLeft().length === 0, `${madeFor.code}: ${madeFor.out}`);
+    expect(`cover: a run that fails so in empty folders that were there (the cover at a path of ${longDir.length + 13} characters) leaves them and takes away only the two it made (exit 2)`, longDir.length > 260 && inThere.code === 2 && existsSync(longDir) && !existsSync(path.join(longDir, 'n1')), `${inThere.code}: ${inThere.out}\n${['there', 'there/' + 'a'.repeat(90)].map((p) => `${p.slice(0, 10)}: ${existsSync(inV(p))}`).join(', ')}`);
   }
   r = run(['cover', good, '--out', 'out/v/cover.png']);
   expect('cover: --out must be a JPEG', r.code === 2 && /a cover is a JPEG/.test(r.out), r.out);

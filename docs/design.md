@@ -519,7 +519,8 @@ sources), shaped the split:
   is read from its decoded frames in both scripts; how frames are picked never changes how many (a shift once wrote 499 of 500), a span's frames counted in
   its clock's ticks (two equal spans made 5 and 4 frames by float rounding), the words `snap` promises those in
   the sound a cut delivers, its range widened by whole frames to carry them or the word named (a one-frame range
-  lost its only word), and a
+  lost its only word), the captions' edges given as that sound's, apart from the picture's where they differ
+  (captions to the picture's end showed the next word), and a
   packet that doesn't decode fails the run (a last frame padded to keep the count hid one, written black), and the
   sound stops at the source's frame edge nearest `--to`, silence to the copy's end (a click 5 ms past the
   passage was heard). Every step reads the one picture stream `check` reads (with a second, larger one,
@@ -646,12 +647,14 @@ sources), shaped the split:
   read from its decoded frames' times, as ffmpeg's filters see them (read from the packets, every frame came one
   early), and its first frame is taken as decoding gives it; any other frame comes out at its own time or the cover
   is refused, as `shorts.ts` refuses it (a stream copy starting on an open GOP's leading frame gave a later
-  frame, said to be shown from 0). The end is `pictureEnd`'s, exact, never rounded up to a tick (0.53 s passed a
-  0.520 s picture). Both names are checked before any work, each against the folders the other needs (a name
+  frame, said to be shown from 0). The end is `pictureEnd`'s, an exact fraction, never rounded either way (0.53 s
+  passed a 0.520 s picture, and a millionth-of-a-tick rounding passed 26/30 s and refused just under 25/30). Both names are checked before any work, each against the folders the other needs (a name
   Windows can't hold, a device's name, one past 255 characters), and cover and preview are put in place together,
   the files they replace set aside and put back if either can't be, so a failed run leaves both names as they
-  were, and no folder it made (a preview that couldn't be renamed left a new cover behind; a preview named inside
-  the cover's name left a folder there).
+  were, and no folder it made: its folders are made one at a time and only those are removed, emptied and never
+  through a link (a preview that couldn't be renamed left a new cover behind; a preview named inside the cover's
+  name left a folder there; reading back which folders a recursive mkdir made, under Windows' `\\?\` prefix,
+  removed folders that were there before, and a junction).
 - **Speech without a script.** A talk filmed elsewhere has no timed words; `align.py transcribe` makes them
   on the machine (faster-whisper, free), and they are read before captions are drawn from them. Transcribe,
   `song` (the corrected transcript aligned) and `check` all decode the file where a player plays it: from its
@@ -668,7 +671,10 @@ sources), shaped the split:
   video's own subtitles to `youtube/subtitles.<code>.srt` in any project while `languages/<code>/` has none,
   even after a run with nothing heard removed them; one for the whole video that writes `languages/<code>/`'s copy,
   its default or its `--out` by any path, removes the older one too, held there or not, since it would
-  otherwise be read as current again; a stretch never removes it (an empty stretch written through a linked
+  otherwise be read as current again; a run for one video never writes, rewrites or removes a file another
+  video's subtitles are read from, through a link either way, and YouTube's check never calls one deletable (a
+  link from one video's `youtube/` into another's language folder let a run delete that video's only
+  subtitles); a stretch never removes it (an empty stretch written through a linked
   folder deleted a video's only subtitles). The video's language is the one its words declare
   (`source.language`, or `provenance.lang` after `align.py song`: correcting a transcript once let English
   words ship as French subtitles). Japanese, Chinese and Thai translations are split into words before they

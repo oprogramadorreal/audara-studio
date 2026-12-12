@@ -88,9 +88,10 @@
 //          at full size, beside the centre 3:4 the Instagram profile grid shows and small (135 px wide, as a feed
 //          shows a cover), labelled. --out and --preview never name the source or each other, by another name or
 //          a hard link either, nor a name the file system can't hold (on Windows <>:"|?*, a dot or a space at
-//          its end, CON or NUL; anywhere, over 255 characters), nor one a folder the other needs. Both are made
-//          before either is written, and their folders last, and put in place together, so a run that fails
-//          leaves both names as they were, and no folder it made. Each is written whole into a file made new
+//          its end, CON or NUL; anywhere, over 255 characters), nor one a folder the other needs, through a link
+//          or junction either. Both are made before either is written, and their folders last, one at a time, and
+//          put in place together, so a run that fails leaves both names as they were, and no folder it made (only
+//          those: the folders that were there stay). Each is written whole into a file made new
 //          beside it under a short name of the run's own (.3f9a2c71.part.jpg, created exclusively); the
 //          file at its name is set aside under another and put back if either can't be put in place, else
 //          removed: a hard link at either name leaves the file it links to as it was, and a file already beside it
@@ -100,7 +101,7 @@
 // often: when a platform's own page says otherwise, the page is right, and LIMITS is what to update.
 
 import { randomBytes } from 'node:crypto';
-import { closeSync, copyFileSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readlinkSync, readSync, readdirSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { TLD_COUNTRY, TLD_GENERIC } from './twitter-text-tlds';
@@ -594,10 +595,11 @@ type Media = {
 };
 /** A picture's frames on its stream's own clock (frameRates): `ticks`, each frame's time after the first, one per
  *  time shown, whole numbers; a tick is `n`/`d` seconds; `span`, the time they show, in ticks, the whole tick at or
- *  after where they end; `end`, where they end, as pictureEnd gives it (31.2 ticks for 26 frames at 50 fps on 1/60 s);
- *  `first`, the first frame's own time on that clock, as its packet gives it (frame k's is first + ticks[k]);
- *  `decoded`, read from its frames as the decoder gives them (shownFrames: its packets give no pts). */
-type Clock = { ticks: number[]; n: number; d: number; span: number; end: number; first: number; decoded: boolean };
+ *  after where they end; `end`, where they end, as pictureEnd gives it, an exact fraction of ticks, end[0] / end[1]
+ *  (frameRates: 31.2 ticks for 26 frames at 50 fps on 1/60 s, 26/50 s); `first`, the first frame's own time on that
+ *  clock, as its packet gives it (frame k's is first + ticks[k]); `decoded`, read from its frames as the decoder gives
+ *  them (shownFrames: its packets give no pts). */
+type Clock = { ticks: number[]; n: number; d: number; span: number; end: [bigint, bigint]; first: number; decoded: boolean };
 
 /** A positive number from ffprobe's text, or undefined ("N/A", 0, nothing). */
 const positive = (x: unknown) => { const n = parseFloat(String(x ?? '')); return Number.isFinite(n) && n > 0 ? n : undefined; };
@@ -811,12 +813,24 @@ function frameRates(s: Shown, vs: any): { times: number[]; gaps: number[]; tick:
   const said = positive(vs.duration), says = said !== undefined ? Math.round(said / tick) : undefined;
   const pic = pictureEnd(ticks, lastAt, s.last, s.reach - s.times[0], Math.round(period / tick), grid ? grid.P / tick : undefined, says ?? 0, tick);
   const spanT = Math.ceil(pic.end), span = pic.end * tick;
+  // (that end as an exact fraction of ticks, for --at to be compared with exactly (cover): a whole number of ticks as
+  // it is; a regular picture's N periods, where they are within a millionth of a tick of N frames at a rate the stream
+  // gives (r_frame_rate, avg_frame_rate) or a whole or television one, N x b/a s at a/b fps (26 frames at 30 fps on
+  // 1/40 s end at 34 2/3 ticks, 26/30 s: read to a millionth of a tick, 0.86666667 was taken, past it); else the float
+  // pictureEnd gives, exactly as it is, never rounded either way)
+  const frac = (x?: string) => { const m = /^(\d+)\/(\d+)$/.exec(x ?? ''); return m && +m[1] > 0 && +m[2] > 0 ? [BigInt(m[1]), BigInt(m[2])] : undefined; };
+  let end: [bigint, bigint] | undefined = Number.isInteger(pic.end) ? [BigInt(pic.end), 1n] : undefined;
+  if (!end && grid) for (const r of [frac(vs.r_frame_rate), frac(vs.avg_frame_rate), [BigInt(Math.round(1 / grid.P)), 1n], [BigInt(Math.round(1.001 / grid.P) * 1000), 1001n]]) {
+    const q: [bigint, bigint] | undefined = r && r[0] > 0n ? [BigInt(ticks.length) * r[1] * D, r[0] * N] : undefined;
+    if (q && Math.abs(Number(q[0]) / Number(q[1]) - pic.end) <= 1e-6) { end = q; break; }
+  }
+  if (!end) { let x = Number.isFinite(pic.end) ? pic.end : 0, b = 1n; while (!Number.isInteger(x)) { x *= 2; b *= 2n; } end = [BigInt(x), b]; }
   // (a download cut short, by the rule shorts.ts keeps word for word: its claim, the stream's duration as ffprobe gives
   // it, none for a file that records none; and the frames its container states, for one frame left of many)
   const cut = says !== undefined ? shortOfStream(ticks, s.reach - s.times[0], s.last, grid ? grid.P / tick : undefined, says, positive(vs.nb_frames) ?? 0) : null;
   const R = grid ? 1 / grid.P : period > 0 ? 1 / period : 0;
   const short = cut ? `its stream says ${(says! * tick).toFixed(3)} s (${num(cut.held + cut.missing)} frames at ${fpsText(R)}) and its packets hold ${(cut.reach * tick).toFixed(3)} s (${num(cut.held)} frame${cut.held === 1 ? '' : 's'}): the file is short of what it says, its last frame${cut.missing === 1 ? '' : 's'} missing (a download cut short?)` : undefined;
-  return { times, gaps, tick, span, period, regular: !!grid, P: grid?.P, fps: span > 0 ? snap(ticks.length, span, tick) : undefined, clock: { ticks, n, d, span: spanT, end: pic.end, first: s.times[0], decoded: !!s.decoded }, short };
+  return { times, gaps, tick, span, period, regular: !!grid, P: grid?.P, fps: span > 0 ? snap(ticks.length, span, tick) : undefined, clock: { ticks, n, d, span: spanT, end, first: s.times[0], decoded: !!s.decoded }, short };
 }
 /** WHERE A PICTURE ENDS, in ticks of its own clock after its first shown frame. One rule, which shorts.ts and social.ts
  *  keep word for word. `shown`: its frames, one per time shown, in ticks after the first; `at`: its last frame's time;
@@ -1935,6 +1949,22 @@ function sameFile(a: string, b: string): boolean {
     return x.ino !== 0n && x.ino === y.ino && x.dev === y.dev; // (0: a file system that gives no file numbers)
   } catch { return false; } // (one of them doesn't exist yet)
 }
+/** Where a path really is, there or not yet, as subtitles.ts's placeOf reads it: the deepest of its folders that is
+ *  there taken to where it is (a link or junction to a folder), the parts not there yet after it as given; a link to a
+ *  folder not there yet taken to where it leads. Its own last part isn't followed. Said without Windows' \\?\ prefix
+ *  for a long path, so two places compare as one spelling. */
+function placeOf(p: string, hops = 0): string {
+  const bare = (x: string) => x.replace(/^\\\\\?\\UNC\\/, '\\\\').replace(/^\\\\\?\\/, '');
+  const r = path.resolve(p), rest = [path.basename(r)];
+  for (let dir = path.dirname(r); ; ) {
+    try { return path.join(bare(realpathSync.native(dir)), ...rest); } catch {}
+    if (hops < 32) try { return placeOf(path.join(path.resolve(path.dirname(dir), bare(readlinkSync(dir))), ...rest), hops + 1); } catch {}
+    const up = path.dirname(dir);
+    if (up === dir) return r;
+    rest.unshift(path.basename(dir));
+    dir = up;
+  }
+}
 /** What keeps a file from being made at `p`, as words to follow its name, or undefined: a name Windows can't give a
  *  file, there (any of <>:"|?* or a control character, a dot or a space at its end, a device's name, as CON, NUL or
  *  COM1, with any extension), a name past the 255 characters a name can have (UTF-16 units on Windows, bytes
@@ -2017,11 +2047,12 @@ function cover() {
     const problem = p ? destinationProblem(p) : undefined;
     if (problem) fail(`--${k} ${opt(k)}${problem}`);
   }
-  // (nor is one a folder the other needs: --preview cover.jpg/preview.png made a folder cover.jpg, then failed, and
-  // left it there)
+  // (nor is one a folder the other needs, where each really is (placeOf: --preview cover.jpg/preview.png made a folder
+  // cover.jpg, then failed, and left it there; so did alias/cover.jpg/p.png beside work/cover.jpg, alias a junction to
+  // work))
   if (previewArg) {
     const fold = (p: string) => (process.platform === 'win32' || process.platform === 'darwin' ? p.toLowerCase() : p);
-    const [a, b] = [fold(outFile), fold(path.resolve(previewArg))];
+    const [a, b] = [fold(placeOf(outFile)), fold(placeOf(path.resolve(previewArg)))];
     if (b.startsWith(a + path.sep) || a.startsWith(b + path.sep)) fail(`--out ${outArg} and --preview ${previewArg}: one names a folder the other needs, so it can't be a file too: name them apart`);
   }
   const image = /\.(png|jpe?g|webp|bmp|tiff?)$/i.test(src);
@@ -2049,13 +2080,14 @@ function cover() {
   // --at falls before the picture's end: with its frames read, counted from its first shown frame to the end of its
   // last, the picture's length check reports (its span: 30 frames shown from 2 s of a file whose sound runs 0 to 3 s
   // last 1 s, and --at 1.5 is past them; seven frames at 20 fps on a 1/1000 s clock end at 350 ticks, and --at 0.35
-  // is past them, 0.349 not); its end where pictureEnd puts it, read to a millionth of a tick (a float's error either
-  // side of an edge left out) and never rounded up to a whole one, so cover takes the times shorts.ts's length holds (26 frames at 50 fps on
-  // 1/60 s end at 31.2 ticks, 0.520 s: 0.530 was taken as the end was rounded to 32); with none read, the file's length
+  // is past them, 0.349 not); its end where pictureEnd puts it, as an exact fraction of ticks (Clock's end), never
+  // rounded either way, so cover takes the times shorts.ts's length holds (26 frames at 50 fps on 1/60 s end at 31.2
+  // ticks, 0.520 s: 0.530 was taken as the end was rounded up to 32; 26 at 30 fps on 1/40 s at 26/30 s, and
+  // 0.86666667 was taken as 34 2/3 ticks were read to a millionth); with none read, the file's length
   if (c) {
     const whole = m.duration !== undefined && Math.abs(m.duration - v.span!) > 5e-4 ? ` of the ${m.duration.toFixed(2)} s file` : '';
     const from = v.origin! > 5e-4 || whole ? `, its picture from its first frame (at ${v.origin!.toFixed(2)} s${whole})` : '';
-    if (BigInt(Math.round(c.end * 1e6)) * N * atX.den <= upTo * 1_000_000n) fail(`--at ${atSaid}: the video lasts ${v.span!.toFixed(2)} s${from}`);
+    if (c.end[0] * N * atX.den <= upTo * c.end[1]) fail(`--at ${atSaid}: the video lasts ${v.span!.toFixed(2)} s${from}`);
   } else if (!image && m.duration !== undefined && at >= m.duration) fail(`--at ${atSaid}: the video lasts ${m.duration.toFixed(2)} s`);
   // the frame on screen at --at: the last one shown at or before it, on the stream's own clock from its first shown
   // frame (probe's), taken by its own time, never by an offset from it: a seek to --at itself passes a frame shown
@@ -2154,17 +2186,17 @@ function cover() {
     const preview = previewArg ? previewSheet(best.f, W, H, path.resolve(previewArg), tmp) : undefined;
     // (both put in place together or neither (installAll): never written into a file --out or --preview names, which
     // can be a hard link to another, nor over one beside it)
-    // (the folders they need made last, once everything is checked, and taken away again, those the run made and only
-    // while empty, if it then fails)
+    // (the folders they need made last, once everything is checked, one at a time from the deepest that is there, each
+    // kept as made; if the run then fails, those and no others are taken away again, the deepest first, only while
+    // empty, never a link: a recursive mkdir's answer, \\?\C:\..., read as another path, once took every folder above
+    // them to the drive's root, and a junction)
     const madeDirs: string[] = [];
-    process.on('exit', (code) => { if (code !== 0) for (const dir of [...madeDirs].sort((x, y) => y.length - x.length)) try { rmdirSync(dir); } catch {} });
+    process.on('exit', (code) => { if (code !== 0) for (const dir of [...madeDirs].reverse()) try { if (!lstatSync(dir).isSymbolicLink()) rmdirSync(dir); } catch {} });
     for (const f of [outFile, preview?.out]) {
       if (!f) continue;
-      const dir = path.dirname(f);
-      try {
-        const first = mkdirSync(dir, { recursive: true });
-        if (first) for (let x = dir; ; x = path.dirname(x)) { madeDirs.push(x); if (path.resolve(x) === path.resolve(first) || path.dirname(x) === x) break; }
-      } catch (e) { fail(`can't make the folder for ${rel(f)} (${(e as Error).message})`); }
+      const missing: string[] = [];
+      for (let x = path.dirname(f); !existsSync(x) && path.dirname(x) !== x; x = path.dirname(x)) missing.unshift(x);
+      for (const x of missing) try { mkdirSync(x); madeDirs.push(x); } catch (e) { fail(`can't make the folder for ${rel(f)} (${(e as Error).message})`); }
     }
     installAll([{ out: outFile, bytes: readFileSync(best.f) }, ...(preview ? [{ out: preview.out, bytes: readFileSync(preview.made) }] : [])]);
     // (--at to as many decimals as it was given, two at least: 0.349 isn't said as 0.35; then when the frame taken

@@ -196,7 +196,10 @@ timestamps (`range.firstPts`, `range.endPts` in `range.timeBase`), with the cons
 (`range.constant`); copy those instead of `frames`. Its words are those in the sound a cut of that range
 delivers, from its first frame for its frames at the constant rate (`sound` in `--json`), which can end before the
 stretch's last stamped time: `snap` widens the range by whole frames until that sound carries every word asked
-for, and names a word it can't (`clipped`: at the picture's end, or before the next word). `cut` prints a note
+for, and names a word it can't (`clipped`: at the picture's end, or before the next word). The captions' edges, for
+subtitles.ts, run from the first frame to where that sound ends (`captions` in `--json`, and a line of their own
+when they differ from the picture's: captions to the picture's end once showed the next word), and a range inside
+the given stretch is offered only where its own sound carries its words. `cut` prints a note
 when its sound ends early (a one-frame range once lost the only word in it, silently). A `--from` past the source's end, a stretch with no
 frame in it, or one that makes no whole frame at the constant rate (a single 120 fps frame made 24), is
 refused. Captions timed from a caption file's cues (`shorts.ts words`) know only where each

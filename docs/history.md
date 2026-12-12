@@ -2701,8 +2701,10 @@ notes once entered a new Spanish text), and a stretch never writes in a folder w
 link, those folders listed through their links and the destination resolved from its deepest existing folder
 (a language folder that was itself a junction let a stretch delete the only subtitles, and so did a words
 folder reached through one), nor under a whole video's name or beside one; an older copy that is the same file
-by another path is no second copy, and one that is another video's file is never removed as stale (the run
-stops instead).
+by another path is no second copy, and a file another video's subtitles are read from, through a link either
+way, is never written, rewritten or removed by a run for this one (the run stops instead), nor called deletable
+by YouTube's check, which counts a hard link as a file of its own (layouts linking one video's folders into
+another's deleted or replaced that video's only subtitles 898 times in 1,656 runs, and none now).
 Subtitles, `snap` and YouTube's check take the words where they are heard, by one module, soundtrack's
 `heard.ts` (three copies differed in every review): in the mix, only when the video plays that mix, it was made
 from these words and it is the file the record made (trusting the record alone moved an SRT 4 s for a video that
@@ -2765,7 +2767,9 @@ picture that starts 2 s into its file returned its last frame; 0.35 s passed a 0
 before, 0.5 ms earlier, and turned a transparent video's cover black), a stream with no presentation times read from
 its decoded frames (an AVI with B-frames lost its cover, then took each frame one early), any other frame at its own time or refused (an open GOP's
 leading frame gave a later one), the end exact, and cover and preview put in place together, the old ones put
-back and new folders removed on failure (a preview that couldn't be renamed left a new cover). A short's sound and picture share one clock, the first
+back and the folders it made, one at a time, removed on failure, no others (a preview that couldn't be renamed
+left a new cover; a recursive mkdir's `\\?\` path made the cleanup remove folders that were there before, and a
+junction). A short's sound and picture share one clock, the first
 displayed frame's: a cut that started the sound at zero once moved a tone that began 0.8 s late to the first
 frame. A dub's track is taken only when `dub.py` finds it current, so one whose freshness can't be told is
 refused too. No script writes over its own input, the ones it finds itself and hard links included (a dub cut
@@ -2790,7 +2794,8 @@ grid end rounded to its clock first added one), the same end in `social.ts cover
 phase snap put it in the last slot, and a seek past an open GOP's leading frame made the cut that excluded frame),
 packets with no presentation time read from the decoded frames (an AVI's cuts opened a frame early),
 `snap`'s words those in the sound a cut delivers, widened to carry them or named (a one-frame range lost its only
-word), a span's frames counted in ticks (two six-tick spans made 5 and 4), its sound ending at the frame
+word), the captions' edges that sound's (32 of 384 sweeps captioned a word the cut doesn't play), an inner range
+offered only where its sound carries its words (47 of 336 were wrong), a span's frames counted in ticks (two six-tick spans made 5 and 4), its sound ending at the frame
 edge nearest `--to` (a click past it was heard), every step on the one picture stream `check` reads (with a second,
 larger stream, `shots` showed it and `cut` the other); a file is over a top rate when its frames run ahead of a clock ticking at it by more than their
 timestamps' rounding, one stray frame set aside in a picture that isn't regular, from five frames up (a steady

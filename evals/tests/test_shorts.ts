@@ -87,8 +87,8 @@
 // no edit lists is the stretch's length with the AAC priming); nothing written in a project's video folder (any with
 // a video.json, whatever is read, by its name, through a junction or a junction to one, an 8.3 name or
 // \\localhost\c$, a shorts/ junction elsewhere kept too) but inside its own shorts/ folder, nor over a file its
-// video.json names (made or not), nor a folder over one, nor where a link in it leads not made yet, a folder
-// without one left free, every file a run writes (shots' too) checked
+// video.json names (made or not), nor a folder over one, nor where a link in it leads not made yet, nor a file where
+// a folder above one of those goes, a folder without one left free, every file a run writes (shots' too) checked
 // before any is written; every write to a new file of the run's own with a short name in the output's folder, a
 // hard link at the output replaced and a file at an old .part name kept, a 245-character output written (captions
 // of such a name burned); --out
@@ -97,8 +97,9 @@
 // frame); packets without a pts (an AVI with B-frames, MPEG-PS) read from the frames as decoded; a
 // variable rate made constant from its first frame, counted on its clock's ticks, none of its frames from the end
 // frame on, its sound to the edge it picked and silence after (the words a range holds those in the sound its cut
-// delivers, a word it can't carry said, clipped), and a cap showing at each slot the frame on screen
-// then in the source's true time (a regular picture's on its grid from its phase, an irregular one's by its own
+// delivers, a word it can't carry, or the picture's end cut, said clipped; the captions' edges that sound's, said
+// apart from the picture's; the range inside the stretch offered only when it carries its words), and a cap
+// showing at each slot the frame on screen then in the source's true time (a regular picture's on its grid from its phase, an irregular one's by its own
 // timestamps), its end kept (500 frames at 30 made 29.97 are 500; 30 on a 1/40 s clock are 30; 26 at 50 fps on a
 // 1/60 s clock, their times rounded up, down or to the nearest, 26, none held, nor a last frame that lasts a step
 // its clock rounded); a cut from a coarse
@@ -2598,6 +2599,68 @@ try {
       [...reserved6.map(({ a, r }) => `${a.join(' ')}: exit ${r.code}\n${r.out}`), `made: ${made6.join(' ')}`, `free: exit ${free6.code}\n${free6.out}`].join('\n'));
     for (const [at] of links) rmSync(path.join(root, at), { force: true });
     for (const d of [path.join('videos', 'v6'), path.join('videos', 'w6'), 'store6', 'shared6']) rmSync(path.join(root, d), { recursive: true, force: true });
+  }
+  {
+    // (codex's review of 9d6bbd3, on beep40.mov above: 30 frames at 30 fps on a 1/40 s clock, rounded down. 1: the
+    // captions' edges are the sound a cut delivers, not the picture's: Beep. at 0.187-0.197 s and Next. at 0.220 s,
+    // snap 0.15-0.225 s, its sound to 0.2167 s; subtitles.ts on the picture's edges captioned "Beep. Next.", the cut
+    // plays Beep. On a steady rate they are the same, said once. 2: the range inside the given stretch is offered only
+    // when its cut's sound carries its words: Say hello. Beep. Boop., --from 0.031 --to 0.197, offered 0.15-0.2 s, its
+    // text empty, its cut silent; on a steady 30 fps it carries Beep., offered. 4: a word the picture's end cuts,
+    // Bye. at 0.9-1.15 s on the 1 s picture, is in "clipped" by its own end, its note said once)
+    write('cap-words.json', JSON.stringify({ lines: [{ words: [{ w: 'Beep.', start: 0.187, end: 0.197 }] }, { words: [{ w: 'Next.', start: 0.22, end: 0.34 }] }] }));
+    write('in-words.json', JSON.stringify({ lines: [{ words: [{ w: 'Say', start: 0.001, end: 0.02 }, { w: 'hello.', start: 0.031, end: 0.05 }, { w: 'Beep.', start: 0.187, end: 0.197 }, { w: 'Boop.', start: 0.205, end: 0.3 }] }] }));
+    write('bye-words.json', JSON.stringify({ lines: [{ words: [{ w: 'Bye.', start: 0.9, end: 1.15 }] }] }));
+    const tight = ['--pre', '0', '--post', '0'];
+    const capJ = json(run(['snap', '--media', 'beep40.mov', '--words', 'cap-words.json', '--from', '0.187', '--to', '0.197', ...tight, '--json']).out);
+    const capT = run(['snap', '--media', 'beep40.mov', '--words', 'cap-words.json', '--from', '0.187', '--to', '0.197', ...tight]);
+    const line = /\n  captions  (\S+) s to (\S+) s \(0\.07 s\): the captions' edges, subtitles\.ts --from and --to, where the cut's sound ends; the edges above are the picture's, cut --from and --to/.exec(capT.out);
+    rmSync(path.join(root, 'cap-en.srt'), { force: true });
+    const capSubs = line ? run(['--words', 'cap-words.json', '--lang', 'en', '--vertical', '--from', line[1], '--to', line[2], '--out', 'cap-en.srt'], SUBS) : { code: -1, out: 'no captions line' };
+    const capSrt = existsSync(path.join(root, 'cap-en.srt')) ? readFileSync(path.join(root, 'cap-en.srt'), 'utf8') : '';
+    const capCues = [...capSrt.matchAll(/^\d\d:\S+ --> \S+\r?\n([\s\S]*?)(?:\r?\n\r?\n|\r?\n?$)/gm)].map((m) => m[1].replace(/\r?\n/g, ' '));
+    const sameT = run(['snap', '--words', 'cap-words.json', '--fps', '30', '--from', '0.187', '--to', '0.197', ...tight]);
+    const sameJ = json(run(['snap', '--words', 'cap-words.json', '--fps', '30', '--from', '0.187', '--to', '0.197', ...tight, '--json']).out);
+    expect('snap: the captions\' edges, the sound its cut delivers, said apart from the picture\'s where they differ, in text and JSON: Beep. then Next. at 0.220 s on beep40.mov, the picture 0.15-0.225 s, the captions 0.15-0.21666666666666667 s, which subtitles.ts captions "Beep." alone; on a steady 30 fps the same, said once ("the captions\' edges too")',
+      capJ.from === 0.15 && capJ.to === 0.225 && capJ.captions?.from === 0.15 && capJ.captions?.to === capJ.sound?.to && Math.abs(capJ.captions?.to - 0.65 / 3) < 1e-9 && capJ.text === 'Beep.'
+        && capT.code === 0 && line?.[1] === '0.15' && line?.[2] === '0.21666666666666667' && capSubs.code === 0 && capCues.length === 1 && capCues[0] === 'Beep.' && !/Next/.test(capSrt)
+        && sameT.code === 0 && /\n  proposed  0\.16666666666666666 s to 0\.2 s \([^\n]*\), the captions' edges too\n/.test(sameT.out) && !/\n  captions  /.test(sameT.out)
+        && sameJ.captions?.from === sameJ.from && sameJ.captions?.to === sameJ.to,
+      [`snap: ${capT.out}`, `json captions ${JSON.stringify(capJ.captions)} sound ${JSON.stringify(capJ.sound)}`, `subtitles.ts: exit ${capSubs.code}\n${capSubs.out}\n${capSrt}`, `steady: ${sameT.out}`].join('\n'));
+    const inJ = json(run(['snap', '--media', 'beep40.mov', '--words', 'in-words.json', '--from', '0.031', '--to', '0.197', ...tight, '--json']).out);
+    const inT = run(['snap', '--media', 'beep40.mov', '--words', 'in-words.json', '--from', '0.031', '--to', '0.197', ...tight]);
+    const in30 = json(run(['snap', '--words', 'in-words.json', '--fps', '30', '--from', '0.031', '--to', '0.197', ...tight, '--json']).out);
+    const in30T = run(['snap', '--words', 'in-words.json', '--fps', '30', '--from', '0.031', '--to', '0.197', ...tight]);
+    expect('snap: the range inside the given stretch is offered only where its cut\'s sound carries its words: Say hello. Beep. Boop. on beep40.mov, --from 0.031 --to 0.197, offers none (its frame, 0.15-0.2 s, plays to 0.1833 s, before Beep.); on a steady 30 fps, 0.16666666666666666-0.2 s, "Beep."',
+      inJ.from === 0 && inJ.text === 'Say hello. Beep.' && inJ.inward === null && inT.code === 0 && !/or inside the given stretch/.test(inT.out)
+        && in30.inward?.from === 0.5 / 3 && in30.inward?.to === 0.2 && in30.inward?.text === 'Beep.' && in30.inward?.captions?.to === 0.2
+        && /or inside the given stretch: 0\.16666666666666666 s to 0\.2 s \(0\.03 s\), its whole sentences only, the captions' edges too/.test(in30T.out),
+      [`beep40: ${inT.out}`, `inward ${JSON.stringify(inJ.inward)}`, `steady: ${in30T.out}`].join('\n'));
+    const byeJ = json(run(['snap', '--media', 'beep40.mov', '--words', 'bye-words.json', '--from', '0.9', '--to', '1', ...tight, '--json']).out);
+    expect('snap: a word the picture\'s end cuts is clipped, by its own end: Bye. at 0.9-1.15 s on a 1 s picture, "clipped" [Bye. 0.9-1.15], the sound to 1 s, its note (cut to the end) said once',
+      byeJ.to === 1 && byeJ.sound?.to === 1 && JSON.stringify(byeJ.clipped) === JSON.stringify([{ w: 'Bye.', start: 0.9, end: 1.15 }])
+        && byeJ.notes?.filter((x: string) => /"Bye\."/.test(x)).length === 1 && byeJ.notes?.some((x: string) => /"Bye\." \(0\.900-1\.150 s\) runs past the picture's end \(1\.000 s, beep40\.mov\): cut to it/.test(x)),
+      JSON.stringify(byeJ, null, 2));
+    // (3: a file where a folder goes above a place not made yet: videos/v7/audio a junction to shared7/session, neither
+    // made, and words --out shared7 wrote a file named shared7, so shared7/session could never be made; likewise above
+    // a file video.json names outside its folder, ext7/deep/mix.wav. A folder there is fine, and a file beside it)
+    write(path.join('videos', 'v7', 'video.json'), JSON.stringify({ fps: 30, audio: 'audio/mix.wav' }));
+    write(path.join('videos', 'u7', 'video.json'), JSON.stringify({ fps: 30, audio: '../../ext7/deep/mix.wav' }));
+    symlinkSync(path.join(root, 'shared7', 'session'), path.join(root, 'videos', 'v7', 'audio'), 'junction');
+    const folding7 = process.platform === 'win32' || process.platform === 'darwin';
+    const above7 = [['words', 'en.srt', '--out', 'shared7'], ...(folding7 ? [['words', 'en.srt', '--out', 'SHARED7']] : []), ['words', 'en.srt', '--out', 'ext7'], ['words', 'en.srt', '--out', 'ext7/deep']]
+      .map((a) => ({ a, r: run(a) }));
+    const made7 = ['shared7', 'ext7'].filter((d) => existsSync(path.join(root, d)));
+    const beside7 = [['words', 'en.srt', '--out', 'shared7/other.json'], ['words', 'en.srt', '--out', 'ext7/other.json']].map((a) => ({ a, r: run(a) }));
+    rmSync(path.join(root, 'shared7'), { recursive: true, force: true });
+    const shots7 = run(['shots', 'whole60.mp4', '--out', 'shared7']);
+    const shots7Dir = existsSync(path.join(root, 'shared7', 'shots.json'));
+    expect('words and shots: a file where a folder goes above a place not made yet is refused (videos/v7/audio a junction to shared7/session, neither made: --out shared7, in another case too; video.json naming ../../ext7/deep/mix.wav: --out ext7 and ext7/deep), nothing made; a file beside it, and shots\' folder there, made',
+      above7.every(({ r }) => r.code === 2 && /would be a file where a folder goes: (videos\/v7\/audio, a link in videos\/v7\/, the original video's folder, leads to shared7\/session, not made yet|videos\/u7\/video\.json names ext7\/deep\/mix\.wav \(audio\), not made yet)/.test(r.out))
+        && !made7.length && beside7.every(({ r }) => r.code === 0) && shots7.code === 0 && shots7Dir,
+      [...above7.map(({ a, r }) => `${a.join(' ')}: exit ${r.code}\n${r.out}`), `made: ${made7.join(' ')}`, ...beside7.map(({ a, r }) => `${a.join(' ')}: exit ${r.code}\n${r.out}`), `shots: exit ${shots7.code}\n${shots7.out}`].join('\n'));
+    rmSync(path.join(root, 'videos', 'v7', 'audio'), { force: true });
+    for (const d of [path.join('videos', 'v7'), path.join('videos', 'u7'), 'shared7', 'ext7']) rmSync(path.join(root, d), { recursive: true, force: true });
   }
   // an interlaced picture (60 fps motion woven into 30 frames, its top field first) is made progressive before it is
   // scaled or encoded: its fields woven together comb every moving edge, which ffmpeg's idet counts, and Instagram's API

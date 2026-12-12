@@ -159,7 +159,7 @@ read each as a native editor when you can, and say whose reading it is.
   through a linked folder or where a link leads, made yet or not, nor that file by another name, nor any file
   named `subtitles.<code>.srt` or in a folder that holds one (a stretch written where a junction led deleted a
   video's only subtitles); a word within a microsecond of `--from` or `--to` is outside it (give the
-  edges as snap printed them); it says when an edge cuts a word or a sentence, and where that sentence starts
+  captions' edges snap printed, which end where the cut's sound ends); it says when an edge cuts a word or a sentence, and where that sentence starts
   or ends; a translated sentence it cuts stops the run, as above, saying where all of it runs.
 - Every cue ends after it starts and starts no earlier than the one before ends, after spacing, clipping and
   rounding: one left with no time joins the cue before when both are narration and fit two lines together
@@ -232,7 +232,9 @@ translation there while that folder holds its `narration.txt` and `languages/<co
 own subtitles at `youtube/subtitles.<code>.srt` while `languages/<code>/` has none, so an upload that used
 that file gets the new words. `youtube.ts srt`, the older command, writes them there in any project while
 `languages/<code>/` has none, even after a run with nothing heard removed the file; a run with nothing heard
-that removes `languages/<code>/`'s copy removes the older one too, so it isn't read as current again. Nothing is moved, so no paid file is made again; a new language goes in
+that removes `languages/<code>/`'s copy removes the older one too, so it isn't read as current again. A run for
+one video never writes, rewrites or removes a file another video's subtitles are read from (one folder linked
+into another's): it stops (exit 2) and names it, and the link is the user's to undo. Nothing is moved, so no paid file is made again; a new language goes in
 `languages/`, and where both places hold one, `languages/` is read and the other named as an older copy.
 
 ## Sources

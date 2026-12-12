@@ -609,9 +609,62 @@ try {
     writeFileSync(path.join(xp, 'videos', 'v', 'data', 'words.json'), wordsOf(['Hello.', 1, 1]));
     const x2 = runIn(xp, ['--video', 'v', '--lang', 'en']);
     expect('srt: nothing heard, the older youtube/ copy really another video\'s file: refused, nothing changed, both named; heard, languages/en/ is written and that file kept',
-      x1.code === 2 && /videos\/v\/youtube\/subtitles\.en\.srt, the one uploaded while videos\/v\/languages\/en\/ has none, would stay[^\n]*it is also videos\/w\/youtube\/subtitles\.en\.srt \(both are videos\/w\/youtube\/subtitles\.en\.srt, through a linked folder\)/.test(x1.out)
+      x1.code === 2 && /videos\/v\/youtube\/subtitles\.en\.srt, the one uploaded while videos\/v\/languages\/en\/ has none, would stay[^\n]*it is videos\/w's too: videos\/w\/youtube\/subtitles\.en\.srt, where its subtitles are read from \(videos\/v\/youtube\/ and videos\/w\/youtube\/ are one folder, through a link\)/.test(x1.out)
       && x2.code === 0 && existsSync(path.join(xp, 'videos', 'v', 'languages', 'en', 'subtitles.en.srt')) && readFileSync(path.join(xp, 'videos', 'w', 'youtube', 'subtitles.en.srt'), 'utf8') === stale
       && !/older copy/.test(x2.out), x1.out + x2.out);
+  }
+  {
+    // codex's nineteenth review: one rule for every write and removal, claimedBy. A file another video's subtitles are
+    // read from (its languages/<any>/, youtube/ or youtube/<any>/, where it really is, whatever the file's name or
+    // code) is never written, rewritten or removed by a run for another. (1) videos/v/youtube/ a junction to
+    // videos/w/languages/en-US/, holding w's only SRT, subtitles.en.srt: v's run with nothing heard removed it (only
+    // w's en names were looked for)
+    const late = wordsOf(['Too late.', 6, 1]), heard = wordsOf(['Hello.', 1, 1]), theirs = '1\n00:00:01,000 --> 00:00:02,000\nW speaks.\n';
+    const wjson = JSON.stringify({ fps: 30, duration: 5, audio: null });
+    const rp = project('fix-claimed-regional', 5, { 'videos/v/data/words.json': late, 'videos/w/video.json': wjson, 'videos/w/youtube/title.txt': 'W',
+      'videos/w/languages/en-US/subtitles.en.srt': theirs });
+    const rw = path.join(rp, 'videos', 'w', 'languages', 'en-US', 'subtitles.en.srt');
+    symlinkSync(path.dirname(rw), path.join(rp, 'videos', 'v', 'youtube'), 'junction');
+    const r1 = runIn(rp, ['--video', 'v', '--lang', 'en']), r1kept = existsSync(rw) && readFileSync(rw, 'utf8') === theirs;
+    writeFileSync(path.join(rp, 'videos', 'v', 'data', 'words.json'), heard);
+    const r2 = runIn(rp, ['--video', 'v', '--lang', 'en']);
+    expect('srt: the older youtube/ copy is another video\'s file in a regional folder (languages/en-US/): nothing heard, refused with w and the link named; heard, languages/en/ is written and w\'s file left, said',
+      r1.code === 2 && r1kept && /it is videos\/w's too: videos\/w\/languages\/en-US\/subtitles\.en\.srt, where its subtitles are read from \(videos\/v\/youtube\/ and videos\/w\/languages\/en-US\/ are one folder, through a link\)[^\n]*Nothing was changed/.test(r1.out)
+      && r2.code === 0 && /Hello\./.test(readFileSync(path.join(rp, 'videos', 'v', 'languages', 'en', 'subtitles.en.srt'), 'utf8')) && readFileSync(rw, 'utf8') === theirs
+      && /note: videos\/v\/youtube\/subtitles\.en\.srt was left as it is: it is videos\/w's too/.test(r2.out) && !/delete/.test(r2.out), r1.out + r2.out);
+    // (2) both videos/v/youtube/ and videos/v/languages/en/ junctions to videos/w/youtube/: the destination itself is
+    // w's file, which a run with nothing heard removed and one with a word heard replaced with v's text. And an --out
+    // naming w's file by its own path is refused as well
+    const dp = project('fix-claimed-destination', 5, { 'videos/v/data/words.json': late, 'videos/w/video.json': wjson, 'videos/w/youtube/subtitles.en.srt': theirs });
+    const dw = path.join(dp, 'videos', 'w', 'youtube', 'subtitles.en.srt');
+    mkdirSync(path.join(dp, 'videos', 'v', 'languages'), { recursive: true });
+    for (const l of ['youtube', path.join('languages', 'en')]) symlinkSync(path.dirname(dw), path.join(dp, 'videos', 'v', l), 'junction');
+    const d1 = runIn(dp, ['--video', 'v', '--lang', 'en']), d1kept = existsSync(dw) && readFileSync(dw, 'utf8') === theirs;
+    writeFileSync(path.join(dp, 'videos', 'v', 'data', 'words.json'), heard);
+    const d2 = runIn(dp, ['--video', 'v', '--lang', 'en']), d2kept = existsSync(dw) && readFileSync(dw, 'utf8') === theirs;
+    const d3 = runIn(dp, ['--video', 'v', '--lang', 'en', '--out', 'videos/w/youtube/subtitles.en.srt']);
+    // (and words outside the videos, media beside them: never into a video's folder; their own package, youtube/ in
+    // the folder they run from, takes them)
+    mkdirSync(path.join(dp, 'media', 'data'), { recursive: true });
+    writeFileSync(path.join(dp, 'media', 'data', 'words.json'), heard);
+    const d4 = runIn(dp, ['--words', 'media/data/words.json', '--lang', 'en', '--out', 'videos/w/youtube/subtitles.en.srt']);
+    const d5 = runIn(dp, ['--words', 'media/data/words.json', '--lang', 'en', '--out', 'youtube/subtitles.en.srt']);
+    expect('srt: the destination is another video\'s file (languages/en/ and youtube/ linked to w\'s youtube/): refused with or without words heard, by w\'s own path, and for words outside it; w\'s file kept',
+      [d1, d2, d3, d4].every((x) => x.code === 2 && /never writes or removes another video's subtitles\. Nothing was changed/.test(x.out)) && d1kept && d2kept && readFileSync(dw, 'utf8') === theirs
+      && /videos\/v\/languages\/en\/subtitles\.en\.srt: that is videos\/w's too: videos\/w\/youtube\/subtitles\.en\.srt, where its subtitles are read from \(videos\/v\/languages\/en\/ and videos\/w\/youtube\/ are one folder, through a link\)/.test(d1.out)
+      && /--out videos\/w\/youtube\/subtitles\.en\.srt: that is videos\/w's too: videos\/w\/youtube\/subtitles\.en\.srt, where its subtitles are read from, and/.test(d3.out)
+      && d5.code === 0 && /Hello\./.test(readFileSync(path.join(dp, 'youtube', 'subtitles.en.srt'), 'utf8')),
+      [d1, d2, d3, d4, d5].map((x) => x.out).join('\n'));
+    // (3) the other way: videos/w/youtube/ a junction to videos/v/languages/en/, so w uploads v's file as its own. v's
+    // run with a word heard rewrote it, and w's subtitles with it: refused, w named. The same video's own folders
+    // linked to each other stay its own (languages/es/ to youtube/, above)
+    const ip = project('fix-claimed-incoming', 5, { 'videos/v/data/words.json': heard, 'videos/v/languages/en/subtitles.en.srt': theirs, 'videos/w/video.json': wjson });
+    const iw = path.join(ip, 'videos', 'v', 'languages', 'en', 'subtitles.en.srt');
+    symlinkSync(path.dirname(iw), path.join(ip, 'videos', 'w', 'youtube'), 'junction');
+    const i1 = runIn(ip, ['--video', 'v', '--lang', 'en']);
+    expect('srt: another video\'s youtube/ linked to this video\'s languages/en/: the file w uploads is not rewritten, w and the link named',
+      i1.code === 2 && readFileSync(iw, 'utf8') === theirs
+      && /that is videos\/w's too: videos\/w\/youtube\/subtitles\.en\.srt, where its subtitles are read from \(videos\/v\/languages\/en\/ and videos\/w\/youtube\/ are one folder, through a link\)/.test(i1.out), i1.out);
   }
   {
     // a translated excerpt over the original voice showed words across a silence: two sentences 0-1 s and 10-11 s
