@@ -1132,8 +1132,11 @@ function commentsBlanked(text: string) {
  * Bun.Glob and Vite's matcher read alike: `*`, `**` as a whole folder's name, flat `{a,b}` and plain text (not a
  * `?`, which Vite's matcher reads as one UTF-16 unit and Bun.Glob as one character, a `[`, an escape, a group,
  * braces in braces, a `..` left after normalizing, so one reaching out of the project, or a `**` one its
- * normalizing turns into another). A `!` pattern is read from the folder those taken share, as Vite's matcher
- * reads it: one from above that folder, which leaves nothing out there, isn't kept, and a `**` one is put below it.
+ * normalizing turns into another). A `!` pattern is kept only as plainly written: past its `/`, `./` or `../`,
+ * one a normalizing would change (a `//`, a `.` or `..` folder, a trailing /) isn't, since Vite's matcher may
+ * normalize it in another order (a `**` one ending in `//` leaves nothing out there), and one not kept leaves nothing
+ * out, which only takes more. One kept is read from the folder those taken share, as Vite's matcher reads it: one
+ * from above that folder, which leaves nothing out there, isn't kept either, and a `**` one is put below it.
  */
 function importGlobs(text: string, file: string) {
   if (!text.includes('import.meta.glob')) return [];
@@ -1197,6 +1200,10 @@ function importGlobs(text: string, file: string) {
     for (const p of patterns) {
       if (p === null) return null;
       const not = p.startsWith('!'), q = not ? p.slice(1) : p;
+      // (a ! one only as plainly written, past its /, ./ or ../: one a normalizing would change, a // or a trailing
+      // / or a . or .. folder, Vite's matcher may read in another order, and left out it leaves nothing out, which
+      // only takes more)
+      if (not && !q.replace(/^(\/|\.\/|(\.\.\/)+)/, '').split('/').every((s) => s && s !== '.' && s !== '..')) continue;
       // (normalized, then one trailing / dropped, as Vite's matcher drops it)
       const r = (q.startsWith('/') ? path.posix.join('.', q.slice(1)) : q.startsWith('./') || q.startsWith('../') ? path.posix.join(dir, q) : q.startsWith('**') ? path.posix.normalize(q) : null)?.replace(/(.)\/$/, '$1') ?? null;
       if (r === null || (q.startsWith('**') && !r.startsWith('**')) || !plain(r)) return null;
@@ -1226,7 +1233,8 @@ function importGlobs(text: string, file: string) {
  * `'../shorts'`, in any case, `.mts` and `.cts` modules too) is an input again, in every video. So is one holding
  * a file such a source's `import.meta.glob` takes (a timeline's glob of every short.json below it names no
  * folder), read as Vite reads it: its comments blanked first, its patterns joined to the project (`/`) or the
- * source's folder (`./`, `../`) and normalized, `!` leaving out. Where it can't be sure what Vite's matcher takes,
+ * source's folder (`./`, `../`) and normalized, `!` leaving out only as plainly written (one with a `//`, a `.` or
+ * `..` folder or a trailing / leaves nothing out). Where it can't be sure what Vite's matcher takes,
  * it takes more: every one is an input when a call's patterns aren't plainly in its text (a variable, a `${}`, an
  * alias, a `?`, a `[` or other syntax Bun.Glob reads otherwise, a pattern reaching out of the project, an option
  * that changes what they match, such as caseSensitive, a text whose reading loses its way: see importGlobs), and

@@ -87,14 +87,19 @@
 // no edit lists is the stretch's length with the AAC priming); nothing written in a project's video folder (any with
 // a video.json, whatever is read, by its name, through a junction or a junction to one, an 8.3 name or
 // \\localhost\c$, a shorts/ junction elsewhere kept too) but inside its own shorts/ folder, nor over a file its
-// video.json names (made or not), a folder without one left free, every file a run writes (shots' too) checked
+// video.json names (made or not), nor a folder over one, a folder without one left free, every file a run writes (shots' too) checked
 // before any is written; every write to a new file of the run's own with a short name in the output's folder, a
-// hard link at the output replaced and a file at an old .part name kept, a 245-character output written; --out
+// hard link at the output replaced and a file at an old .part name kept, a 245-character output written (captions
+// of such a name burned); --out
 // naming a folder refused before anything is touched; a packet that doesn't decode stopping cut, burn and audio; a
+// stretch decoded from the keyframe before it and taken from its first frame by its time (an open GOP's leading
+// frame); packets without a pts (an AVI with B-frames, MPEG-PS) read from the frames as decoded; a
 // variable rate made constant from its first frame, counted on its clock's ticks, none of its frames from the end
 // frame on, its sound to the edge it picked and silence after, and a cap showing at each slot the frame on screen
 // then in the source's true time (a regular picture's on its grid from its phase, an irregular one's by its own
-// timestamps), its end kept (500 frames at 30 made 29.97 are 500; 30 on a 1/40 s clock are 30); a cut from a coarse
+// timestamps), its end kept (500 frames at 30 made 29.97 are 500; 30 on a 1/40 s clock are 30; 26 at 50 fps on a
+// 1/60 s clock, their times rounded up, down or to the nearest, 26, none held, nor a last frame that lasts a step
+// its clock rounded); a cut from a coarse
 // clock's frame starting on it; every read of
 // the picture in the stream media() chose; a download cut to one packet short by its frame count; an SRT's < and >
 // as text, a WebVTT's entities too; a cue's times in whole milliseconds, one under a hundredth of a second in ASS
@@ -1648,12 +1653,13 @@ try {
   // (5: a regular picture is every frame within s of the grid that fits it best in the worst case (minimax), not by
   // least squares: the 60.5 fps copied onto 1/90000 s fits a 1/60.5 s grid within 0.47 ms, under its 0.506 ms, where
   // least squares missed by 0.509. With its last sample made 372 ticks (a quarter frame), a regular picture's short
-  // last sample is a whole frame: 0.596 s, 36 frames, a steady 60.45 fps on average, not 0.583 s and a variable 61.7)
+  // last sample is a whole frame: 0.595 s, its 36 periods, a steady 60.498 fps on average (by its grid; 36 frames of
+  // 60.5 fps last 0.59504 s), not 0.583 s and a variable 61.7; its end once had its grid's phase added, 0.596 s and 60.45)
   ff(['-i', 'r605k.mp4', '-c', 'copy', '-bsf:v', "setts=duration='if(eq(N\\,35)\\,372\\,DURATION)'", '-video_track_timescale', '90000', '-movflags', '+faststart', 'r605short.mp4']);
   const r605s = Bun.spawnSync([FFPROBE, '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts,duration', '-of', 'csv=p=0', 'r605short.mp4'], { cwd: root, stdout: 'pipe' }).stdout.toString().trim().split(/\r?\n/).pop();
   r = run(['check', 'r605short.mp4']);
-  expect('check: 36 frames of 60.5 fps on 1/90000 s, the last sample a quarter frame, are regular by their minimax grid: 0.596 s, a steady 60.45 fps, not 0.583 s and a variable 61.7',
-    r605s === '52110,372' && /ok    length 0\.596 s \(36 frames\)/.test(r.out) && /frame rate 60\.45 fps/.test(r.out) && !/variable rate/.test(r.out) && !/61\.7/.test(r.out), `${r605s}\n${r.out}`);
+  expect('check: 36 frames of 60.5 fps on 1/90000 s, the last sample a quarter frame, are regular by their minimax grid: 0.595 s, its 36 periods, a steady 60.498 fps, not 0.583 s and a variable 61.7',
+    r605s === '52110,372' && /ok    length 0\.595 s \(36 frames\)/.test(r.out) && /frame rate 60\.498 fps/.test(r.out) && !/variable rate/.test(r.out) && !/61\.7/.test(r.out), `${r605s}\n${r.out}`);
   // (1: snap's edges are exact, the shortest decimal that reads back as the frame's own time, in text and JSON: at 30
   // fps "First." at 0.15-1.05 s and "Second." at 41/30-2 s, --from 0 --to 1 is [0, 41), to 1.3666666666666667 s, and
   // that read back by snap is [0, 41) again. Its 1.3667 once brought "Second." in and the end out to frame 71)
@@ -2371,10 +2377,12 @@ try {
     // which starts at 0.2 s, the next shot's, put on the last slot by the grid's phase; 0.10-0.25 and 0.20-0.35, both 6
     // ticks (4.5 frames at 30), were 5 and 4 frames, and snap said the same. Its neighbours: the whole picture cut and
     // burned at 30, its last frame (tick 38, 38.67 on its grid, one tick long) once lost, the picture read as 39 ticks
-    // and its end put on that frame's slot; its last 0.2 s; and burn at 24)
+    // and its end put on that frame's slot; its last 0.2 s; and burn at 24. A regular picture's stretch is counted on
+    // its grid since (codex's review of 73c3c79): 0.05-0.2 s, frames 2 to 6, is 4 periods, frames 2 to 5 each once,
+    // where its 6 ticks counted 4.5 frames, 5, frame 5 twice; 0.10-0.25 and 0.20-0.35 are 5 periods)
     ff(['-f', 'lavfi', '-i', 'color=black:s=64x64:r=30', '-frames:v', '30', '-vf', "geq=lum='16+7*N':cb=128:cr=128,settb=1/40,setpts='floor(N*40/30)'",
       '-fps_mode', 'passthrough', '-enc_time_base', '1/40', '-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '0', '-bf', '0', '-pix_fmt', 'yuv420p', '-video_track_timescale', '40', 'c40.mp4']);
-    const c40 = [['0.05', '0.2', '2 3 4 5 5'], ['0.1', '0.25', '3 4 5 6 7'], ['0.2', '0.35', '6 7 8 9 10'], ['0.3', '0.6', '9 10 11 12 13 14 15 16 17'], ['0.8', '1', '24 25 26 27 28 29'],
+    const c40 = [['0.05', '0.2', '2 3 4 5'], ['0.1', '0.25', '3 4 5 6 7'], ['0.2', '0.35', '6 7 8 9 10'], ['0.3', '0.6', '9 10 11 12 13 14 15 16 17'], ['0.8', '1', '24 25 26 27 28 29'],
       ['0', '1', Array.from({ length: 30 }, (_, i) => i).join(' ')]].map(([from, to, want]) => {
       const o = `out/c40.${from}.mp4`, r = run(['cut', 'c40.mp4', '--from', from, '--to', to, '--plan', 'held-plan.json', '--size', '64x64', '--out', o]);
       return { how: `cut ${from}-${to}`, want, got: which(o), r };
@@ -2384,11 +2392,11 @@ try {
       return { how: `burn --fps ${fps}`, want, got: which(o), r };
     });
     write('c40-words.json', JSON.stringify({ lines: [{ words: [{ w: 'later.', start: 0.84, end: 0.88 }] }] }));
-    const snaps = [['0.05', '0.2', 2, 8], ['0.1', '0.25', 4, 10], ['0.2', '0.35', 8, 14]].map(([from, to, first, end]) => {
+    const snaps = [['0.05', '0.2', 2, 8, 4], ['0.1', '0.25', 4, 10, 5], ['0.2', '0.35', 8, 14, 5]].map(([from, to, first, end, frames]) => {
       const r = run(['snap', '--media', 'c40.mp4', '--words', 'c40-words.json', '--from', String(from), '--to', String(to), '--json']), j = json(r.out);
-      return { from, ok: r.code === 0 && j.range?.firstPts === first && j.range?.endPts === end && j.frames === 5, r };
+      return { from, ok: r.code === 0 && j.range?.firstPts === first && j.range?.endPts === end && j.frames === frames, r };
     });
-    expect('cut, burn and snap: 30 frames on a 1/40 s clock: cut 0.05-0.2 s ends on its own frames (2 3 4 5 5, not frame 6, which starts at 0.2 s); 0.10-0.25 and 0.20-0.35, 6 ticks each, are 5 frames each, as snap says; the whole picture cut and burned at 30 is its 30 frames, its last 0.2 s 24 to 29, at 24 the frames on screen',
+    expect('cut, burn and snap: 30 frames on a 1/40 s clock: cut 0.05-0.2 s ends on its own frames (2 3 4 5, its 4 periods, each frame once, not frame 6, which starts at 0.2 s); 0.10-0.25 and 0.20-0.35, 6 ticks each, are 5 periods, 5 frames each, as snap says; the whole picture cut and burned at 30 is its 30 frames, its last 0.2 s 24 to 29, at 24 the frames on screen',
       [...c40, ...c40b].every(({ want, got, r }) => r.code === 0 && got === want) && snaps.every((x) => x.ok),
       [...[...c40, ...c40b].map(({ how, want, got, r }) => `${how}: ${got} (want ${want})${r.code ? `\n${r.out}` : ''}`), ...snaps.map(({ from, ok, r }) => `snap from ${from}: ${ok}\n${r.out}`)].join('\n'));
     // (4: the file a run writes until it is placed has a short name of its own in the output's folder (.<8 hex>.part.mp4):
@@ -2405,6 +2413,131 @@ try {
       longRuns.every(({ o, r }) => r.code === 0 && existsSync(path.join(root, o))) && !leftIn(path.join('out', 'long')),
       longRuns.map(({ o, r }) => `${path.basename(o).length} characters: exit ${r.code}\n${r.out}`).join('\n'));
     rmSync(path.join(root, 'out', 'long'), { recursive: true, force: true });
+  }
+  {
+    // (codex's review of 73c3c79. 1: a stretch is decoded from the keyframe at or before its first frame and taken from
+    // that frame by its time on the source's own clock: 30 fps on a 1/40 s clock, B-frames in open GOPs of 10, the
+    // keyframe at tick 26 stored before the frame at tick 25 (frame 19) it shows after: cut 0.625-0.65 s once gave
+    // frame 20, the seek past the leading frame. Its neighbours: cuts from 0.6 s (frame 18, inside a GOP), 0.65 (the
+    // keyframe itself) and 1.3 (frame 39, the next GOP's leading frame); sheet at 0.625 s (frame 19's corner, not 20's);
+    // and a stream copy that starts on that leading frame, which doesn't decode, refused by cut and burn, nothing written;
+    // and MPEG-TS, H.264 and MPEG-2 in open GOPs at 30 fps, which ffmpeg seeks by the time a frame is decoded: a cut from
+    // a leading frame (frames 7 and 9), from inside a GOP (16) and from a keyframe (30) opened on another, 10 or 18)
+    const marker = "geq=lum='if(lt(X,16)*lt(Y,16),24+10*mod(N,20),lum(X,Y))':cb='if(lt(X,16)*lt(Y,16),128,cb(X,Y))':cr='if(lt(X,16)*lt(Y,16),128,cr(X,Y))'";
+    ff(['-f', 'lavfi', '-i', 'testsrc2=s=64x64:r=30:d=2', '-vf', `${marker},settb=1/40,setpts='floor(N*40/30)'`,
+      '-fps_mode', 'passthrough', '-enc_time_base', '1/40', '-c:v', 'libx264', '-preset', 'medium', '-bf', '3', '-x264-params', 'keyint=10:min-keyint=10:open_gop=1:scenecut=0',
+      '-video_track_timescale', '40', '-pix_fmt', 'yuv420p', 'gop.mp4']);
+    const order = Bun.spawnSync([FFPROBE, '-v', 'error', '-select_streams', 'v', '-show_entries', 'packet=pts,flags', '-of', 'csv=p=0', 'gop.mp4'], { cwd: root, stdout: 'pipe' }).stdout.toString().trim().split(/\r?\n/);
+    const leading = order.indexOf('26,K__') >= 0 && order.indexOf('26,K__') < order.indexOf('25,___');
+    // (the frame each frame of a file shows, from its corner: 24 + 10 x (its frame mod 20))
+    const corner = (file: string) => {
+      if (!existsSync(path.join(root, file))) return '';
+      const b = new Uint8Array(ff(['-i', file, '-fps_mode', 'passthrough', '-vf', 'crop=2:2:7:7,scale=1:1:flags=neighbor', '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-']).stdout);
+      return Array.from({ length: Math.floor(b.length / 3) }, (_, k) => Math.round((b[3 * k] - 24) / 10)).join(' ');
+    };
+    const gopCuts = [['0.625', '0.65', '19'], ['0.6', '0.7', '18 19 0'], ['0.65', '0.7', '0'], ['1.3', '1.375', '19 0 1']].map(([from, to, want]) => {
+      const o = `out/gop.${from}.mp4`, r = run(['cut', 'gop.mp4', '--from', from, '--to', to, '--plan', 'held-plan.json', '--size', '64x64', '--out', o]);
+      return { from, want, got: corner(o), r };
+    });
+    const tile = (t: string) => {
+      const r = run(['sheet', 'gop.mp4', '--times', t, '--out', `out/gop.sheet.${t}.png`]);
+      const b = new Uint8Array(ff(['-i', `out/gop.sheet.${t}.png`, '-vf', 'format=gray,scale=1:1:flags=area', '-f', 'rawvideo', '-']).stdout);
+      return { r, mean: b[0] };
+    };
+    const t19 = tile('0.625'), t18 = tile('0.6'), t20 = tile('0.65');
+    ff(['-f', 'lavfi', '-i', 'testsrc2=s=64x64:r=30:d=2', '-vf', marker, '-c:v', 'libx264', '-preset', 'medium', '-x264-params', 'keyint=10:min-keyint=10:open_gop=1:scenecut=0:b-adapt=0:bframes=3', '-pix_fmt', 'yuv420p', 'gop-h264.ts']);
+    ff(['-f', 'lavfi', '-i', 'testsrc2=s=64x64:r=30:d=2', '-vf', marker, '-c:v', 'mpeg2video', '-q:v', '2', '-bf', '2', '-g', '9', '-sc_threshold', '1000000000', '-pix_fmt', 'yuv420p', 'gop-mpeg2.ts']);
+    const tsCuts = ['gop-h264.ts', 'gop-mpeg2.ts'].flatMap((f) => [['0.2333', '7 8 9'], ['0.3', '9 10 11'], ['0.5333', '16 17 18'], ['1', '10 11 12']].map(([from, want]) => {
+      const o = `out/${f}.${from}.mp4`, r = run(['cut', f, '--from', from, '--to', String(+from + 0.1), '--plan', 'held-plan.json', '--size', '64x64', '--out', o]);
+      return { from: `${f} ${from}`, want, got: corner(o), r };
+    }));
+    ff(['-ss', '0.625', '-i', 'gop.mp4', '-c', 'copy', 'gop-lead.mp4']);
+    const undecoded = /its frame at 0\.000 s \(timestamp 0 in 1\/\d+ s\) isn't a frame ffmpeg decodes at that time/;
+    const leadCut = run(['cut', 'gop-lead.mp4', '--from', '0', '--to', '0.2', '--plan', 'held-plan.json', '--size', '64x64', '--out', 'out/gop-lead.cut.mp4']);
+    const leadBurn = run(['burn', 'gop-lead.mp4', '--fps', '30', '--out', 'out/gop-lead.burn.mp4']);
+    expect('cut and sheet: a stretch decoded from the keyframe at or before its first frame, taken from it by its time: an open GOP\'s leading frame (frame 19 at tick 25 of 1/40 s, stored after the keyframe at tick 26) is the cut\'s first frame, from 0.625 s, not frame 20; from inside a GOP, its keyframe and the next GOP\'s leading frame too; sheet\'s frame at 0.625 s is frame 19; in MPEG-TS, H.264 and MPEG-2, from leading frames, inside a GOP and a keyframe, each its own frame first; a stream copy that starts on a leading frame that doesn\'t decode refused by cut and burn (exit 1), nothing written',
+      leading && [...gopCuts, ...tsCuts].every(({ want, got, r }) => r.code === 0 && got === want) && [t19, t18, t20].every((t) => t.r.code === 0) && t19.mean > t20.mean && Math.abs(t19.mean - t18.mean) <= 2
+        && leadCut.code === 1 && undecoded.test(leadCut.out) && leadBurn.code === 1 && undecoded.test(leadBurn.out)
+        && !existsSync(path.join(root, 'out', 'gop-lead.cut.mp4')) && !existsSync(path.join(root, 'out', 'gop-lead.burn.mp4')) && !leftIn('out'),
+      [`leading frame stored after its keyframe: ${leading}`, ...[...gopCuts, ...tsCuts].map(({ from, want, got, r }) => `cut from ${from}: ${got} (want ${want})${r.code ? `\n${r.out}` : ''}`),
+        `sheet means: 0.6 ${t18.mean}, 0.625 ${t19.mean}, 0.65 ${t20.mean}`, `lead cut: exit ${leadCut.code}\n${leadCut.out}`, `lead burn: exit ${leadBurn.code}\n${leadBurn.out}`].join('\n'));
+    // (2: a regular picture ends N periods after its first frame's slot, exact, never rounded to its clock first, and
+    // a hold is counted only where its packets show one: 26 frames at 50 fps on a 1/60 s clock, each time rounded up,
+    // ended at 31.6 ticks rounded to 32, so cut and burn --fps 50 gave 27 frames, the last held. Its neighbours: the
+    // same picture's times rounded down and to the nearest, at 50 and at 24 fps (12 frames each, 12.48 at 24, where
+    // the one rounded up gave 13); a cut from frame 1, 0.8 tick late, to the end (25 frames); check's length)
+    const grids = ['ceil', 'floor', 'round'].map((how) => {
+      ff(['-f', 'lavfi', '-i', 'color=black:s=64x64:r=50', '-frames:v', '26', '-vf', `geq=lum='16+7*N':cb=128:cr=128,settb=1/60,setpts='${how}(N*60/50)'`,
+        '-fps_mode', 'passthrough', '-enc_time_base', '1/60', '-c:v', 'libx264', '-qp', '0', '-bf', '0', '-video_track_timescale', '60', `grid-${how}.mp4`]);
+      const f = `grid-${how}.mp4`, all = Array.from({ length: 26 }, (_, i) => i).join(' ');
+      const b50 = run(['burn', f, '--fps', '50', '--out', `out/${how}.b50.mp4`]), b24 = run(['burn', f, '--fps', '24', '--out', `out/${how}.b24.mp4`]);
+      const cut = run(['cut', f, '--from', '0', '--to', '0.52', '--plan', 'held-plan.json', '--size', '64x64', '--out', `out/${how}.cut.mp4`]);
+      const from1 = run(['cut', f, '--from', String((how === 'ceil' ? 2 : 1) / 60), '--to', '1', '--plan', 'held-plan.json', '--size', '64x64', '--out', `out/${how}.cut1.mp4`]);
+      const check = run(['check', f]);
+      const ok = b50.code === 0 && which(`out/${how}.b50.mp4`) === all && cut.code === 0 && which(`out/${how}.cut.mp4`) === all
+        && b24.code === 0 && which(`out/${how}.b24.mp4`).split(' ').length === 12 && from1.code === 0 && which(`out/${how}.cut1.mp4`) === all.split(' ').slice(1).join(' ')
+        && /length 0\.520 s \(26 frames\)/.test(check.out);
+      return { how, ok, detail: `${how}: burn 50 ${which(`out/${how}.b50.mp4`)}; cut ${which(`out/${how}.cut.mp4`)}; burn 24 ${which(`out/${how}.b24.mp4`)}; from frame 1 ${which(`out/${how}.cut1.mp4`)}\n${[b50, b24, cut, from1].filter((r) => r.code).map((r) => r.out).join('\n')}${check.out.split('\n').find((l) => /length/.test(l)) ?? check.out}` };
+    });
+    // (and a step its clock rounded is no hold: 26 frames at 24 fps on a 1/40 s clock, each time rounded to the nearest,
+    // the last at tick 42 for 2 ticks, as long as the step before it, were read as held to 1.100 s, and burn --fps 15
+    // made 17 frames, the last twice)
+    ff(['-f', 'lavfi', '-i', 'color=black:s=64x64:r=24', '-frames:v', '26', '-vf', "geq=lum='16+7*N':cb=128:cr=128,settb=1/40,setpts='round(N*40/24)'",
+      '-fps_mode', 'passthrough', '-enc_time_base', '1/40', '-c:v', 'libx264', '-qp', '0', '-bf', '0', '-video_track_timescale', '40', 'r24.mp4']);
+    const r24check = run(['check', 'r24.mp4']), r24b = run(['burn', 'r24.mp4', '--fps', '15', '--out', 'out/r24.b15.mp4']);
+    const r24ok = /length 1\.083 s \(26 frames\)/.test(r24check.out) && r24b.code === 0 && which('out/r24.b15.mp4') === '0 1 3 4 6 8 9 11 12 14 16 17 19 20 22 24';
+    expect('cut, burn and check: 26 frames at 50 fps on a 1/60 s clock, each time rounded up, down or to the nearest, are 26 frames (0.520 s), cut and burned at 50, never the last held; 12 at 24 fps (12.48), each way; 25 from frame 1 to the end; 26 at 24 fps on a 1/40 s clock, rounded to the nearest, its last frame as long as the step before it, 1.083 s, at 15 fps 16 frames',
+      grids.every((g) => g.ok) && r24ok, [...grids.map((g) => g.detail), `24 on 1/40: ${r24check.out.split('\n').find((l) => /length/.test(l)) ?? r24check.out}; burn 15 ${which('out/r24.b15.mp4')}${r24b.code ? `\n${r24b.out}` : ''}`].join('\n'));
+    // (4: every folder a run makes is checked before any is made: video.json naming external5/mix.wav and
+    // external5/track.wav, neither made yet, words --out external5/mix.wav/words.json and shots --out external5/track.wav
+    // once made folders of those names, so neither file could be made. Its neighbours: a folder deeper, a junction to
+    // external5, the name in another case (Windows and macOS fold it); a folder beside them free)
+    const rv = path.join('videos', 'r5');
+    write(path.join(rv, 'video.json'), JSON.stringify({ fps: 30, audio: [{ file: '../../external5/mix.wav' }, { file: '../../external5/track.wav' }] }));
+    const folding = process.platform === 'win32' || process.platform === 'darwin';
+    const madeOver = [
+      ['words', 'en.srt', '--out', 'external5/mix.wav/words.json'], ['shots', 'whole60.mp4', '--out', 'external5/track.wav'],
+      ['words', 'en.srt', '--out', 'external5/mix.wav/a/b/words.json'], ['shots', 'whole60.mp4', '--out', 'external5/track.wav/sh'],
+      ...(folding ? [['words', 'en.srt', '--out', 'EXTERNAL5/Mix.wav/words.json']] : []),
+    ].map((a) => ({ a, r: run(a) }));
+    const noneMade = !existsSync(path.join(root, 'external5'));
+    mkdirSync(path.join(root, 'external5'), { recursive: true });
+    symlinkSync(path.join(root, 'external5'), path.join(root, 'out', 'j5'), 'junction');
+    const viaLink = run(['words', 'en.srt', '--out', 'out/j5/mix.wav/words.json']), besideFree = run(['words', 'en.srt', '--out', 'external5/other/words.json']);
+    const reserved = (r: { code: number; out: string }) => r.code === 2 && /is external5\/(mix|track)\.wav, the file videos\/r5\/video\.json names \(audio\[[01]\]\.file\), which a short leaves as it was/.test(r.out);
+    expect('words and shots: a folder a run would make where video.json names a file not made yet (external5/mix.wav/words.json, shots\' external5/track.wav, deeper, through a junction, in another case) is refused before any is made (exit 2); a folder beside them free',
+      madeOver.every(({ r }) => reserved(r)) && noneMade && reserved(viaLink) && readdirSync(path.join(root, 'external5')).join(' ') === 'other' && besideFree.code === 0,
+      [...madeOver.map(({ a, r }) => `${a.join(' ')}: exit ${r.code}\n${r.out}`), `none made: ${noneMade}`, `junction: exit ${viaLink.code}\n${viaLink.out}`, `beside: exit ${besideFree.code}\n${besideFree.out}`].join('\n'));
+    rmSync(path.join(root, 'out', 'j5'), { force: true });
+    for (const d of [rv, 'external5']) rmSync(path.join(root, d), { recursive: true, force: true });
+    // (5: libass is given the run's own short copy of the captions: captions --out with a 240-letter name worked and
+    // burn --ass of it failed, libass unable to open a 298-character path)
+    const longAss = path.join('out', 'long5', `${'a'.repeat(240)}.ass`);
+    const madeAss = run(['captions', 'en.srt', '--out', longAss]), burned = run(['burn', 'whole60.mp4', '--ass', longAss, '--out', 'out/long5/burned.mp4']);
+    expect('burn --ass with a captions file named in 240 letters (the one captions writes) burns it, through a short copy of the run\'s own',
+      madeAss.code === 0 && burned.code === 0 && existsSync(path.join(root, 'out', 'long5', 'burned.mp4')) && !leftIn(path.join('out', 'long5')), `${madeAss.out}\n${burned.out}`);
+    rmSync(path.join(root, 'out', 'long5'), { recursive: true, force: true });
+    // (6: a stream whose packets give the time each is decoded and not the time it shows (pts missing: an AVI with
+    // B-frames, MPEG-PS) is read from its frames as decoded, the rule social.ts keeps: read by their dts, the AVI's
+    // frames were a frame early, cut --from 0.467 opening on frame 13, and burn left MPEG-PS's last frame out.
+    // Its neighbours: TS, MKV and MP4, whose packets give their pts, read from them as before; TS's cut once wrote no
+    // picture)
+    const lum = ['-f', 'lavfi', '-i', 'color=black:s=64x64:r=30:d=1', '-vf', "geq=lum='16+7*N':cb=128:cr=128"];
+    ff([...lum, '-c:v', 'mpeg4', '-q:v', '1', '-bf', '2', 'bf.avi']);
+    ff([...lum, '-c:v', 'mpeg2video', '-q:v', '1', '-bf', '2', '-f', 'vob', 'bf.mpg']);
+    for (const x of ['ts', 'mkv', 'mp4']) ff([...lum, '-c:v', 'libx264', '-qp', '0', '-bf', '2', `bf.${x}`]);
+    const all30 = Array.from({ length: 30 }, (_, i) => i);
+    const noPts = ['bf.avi', 'bf.mpg', 'bf.ts', 'bf.mkv', 'bf.mp4'].map((f) => {
+      const cuts = [['0.467', 14], ['0.5', 15], ['0.967', 29]].map(([from, first]) => {
+        const o = `out/${f}.${from}.mp4`, r = run(['cut', f, '--from', String(from), '--to', '1', '--plan', 'held-plan.json', '--size', '64x64', '--out', o]);
+        return { r, got: which(o), want: all30.slice(first as number).join(' ') };
+      });
+      const burn = run(['burn', f, '--out', `out/${f}.burn.mp4`]), check = run(['check', f]);
+      const ok = cuts.every((c) => c.r.code === 0 && c.got === c.want) && burn.code === 0 && which(`out/${f}.burn.mp4`) === all30.join(' ') && /length 1\.000 s \(30 frames\)/.test(check.out);
+      return { f, ok, detail: `${f}: ${cuts.map((c) => `${c.got} (want ${c.want})${c.r.code ? `\n${c.r.out}` : ''}`).join('; ')}; burn ${which(`out/${f}.burn.mp4`)}${burn.code ? `\n${burn.out}` : ''}` };
+    });
+    expect('cut, burn and check: an AVI with B-frames and an MPEG-PS file, their packets without a pts, read from their frames as decoded: cut from 0.467, 0.5 and 0.967 s opens on frames 14, 15 and 29, burn is its 30 frames, check 1.000 s; TS, MKV and MP4 alike, read from their packets',
+      noPts.every((x) => x.ok), noPts.map((x) => x.detail).join('\n'));
   }
   // an interlaced picture (60 fps motion woven into 30 frames, its top field first) is made progressive before it is
   // scaled or encoded: its fields woven together comb every moving edge, which ffmpeg's idet counts, and Instagram's API

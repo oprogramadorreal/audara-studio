@@ -482,6 +482,81 @@ try {
       m1.out + mco);
   }
   {
+    // codex's seventeenth review: the language's folder itself linked, videos/v/languages/en/ a junction to shared/ (a
+    // 5 s video, its one word at 1-2 s). The whole video's subtitles went through it to shared/subtitles.en.srt; a
+    // stretch with nothing heard, --out shared/subtitles.en.srt, removed them, and one with its word heard replaced
+    // them (the folder was passed over: a junction's entry is no directory). Refused now by where the file really
+    // goes: any file in a folder of a whole video's subtitles, linked or not, there or not
+    const one = wordsOf(['Hello.', 1, 1]), linked = /\(shared\/ is that folder, linked\), where a whole video's subtitles go/;
+    const jp = project('fix-linked-language', 5, { 'videos/v/data/words.json': one });
+    mkdirSync(path.join(jp, 'shared'), { recursive: true });
+    mkdirSync(path.join(jp, 'videos', 'v', 'languages'), { recursive: true });
+    symlinkSync(path.join(jp, 'shared'), path.join(jp, 'videos', 'v', 'languages', 'en'), 'junction');
+    const j0 = runIn(jp, ['--video', 'v', '--lang', 'en']);
+    const whole = path.join(jp, 'shared', 'subtitles.en.srt'), body = existsSync(whole) ? readFileSync(whole, 'utf8') : '';
+    const stretch = (out: string, from = '0.5', to = '2.5') => runIn(jp, ['--video', 'v', '--lang', 'en', '--from', from, '--to', to, '--out', out]);
+    const [j1, j2, j3, j4, j5] = [stretch('shared/subtitles.en.srt', '3', '5'), stretch('shared/subtitles.en.srt'), stretch('shared/clip.srt'),
+      stretch('videos/v/languages/en/clip.srt'), stretch('videos/v/shorts/s/en.srt')];
+    expect('srt --from/--to: languages/en/ a junction to shared/: a stretch into shared/ (the whole video\'s file, heard or not, or another) or languages/en/ is refused, the whole video\'s file kept; a short\'s folder takes it',
+      j0.code === 0 && /Hello\./.test(body) && [j1, j2, j3].every((x) => x.code === 2 && /--out shared\/[a-z.]+: that is in videos\/v\/languages\/en\/ /.test(x.out) && linked.test(x.out))
+      && j4.code === 2 && /that is in videos\/v\/languages\/en\/, where a whole video's subtitles go/.test(j4.out)
+      && readFileSync(whole, 'utf8') === body && readdirSync(path.join(jp, 'shared')).join() === 'subtitles.en.srt'
+      && j5.code === 0 && /Hello\./.test(readFileSync(path.join(jp, 'videos', 'v', 'shorts', 's', 'en.srt'), 'utf8')), [j0, j1, j2, j3, j4, j5].map((x) => x.out).join('\n'));
+    // (a translation's folder linked the same way, its stretch over the original voice: --on original)
+    const tp = project('fix-linked-translation', 5, { 'videos/v/data/words.json': one, 'shared-es/narration.txt': 'Hola.\n' });
+    mkdirSync(path.join(tp, 'videos', 'v', 'languages'), { recursive: true });
+    symlinkSync(path.join(tp, 'shared-es'), path.join(tp, 'videos', 'v', 'languages', 'es'), 'junction');
+    const t0 = runIn(tp, ['--video', 'v', '--lang', 'es']);
+    const tw = path.join(tp, 'shared-es', 'subtitles.es.srt'), tb = existsSync(tw) ? readFileSync(tw, 'utf8') : '';
+    const t1 = runIn(tp, ['--video', 'v', '--lang', 'es', '--on', 'original', '--from', '0.5', '--to', '2.5', '--out', 'shared-es/subtitles.es.srt']);
+    expect('srt --from/--to --on original: languages/es/ a junction to shared-es/: the stretch to shared-es/subtitles.es.srt is refused, the whole video\'s Spanish kept',
+      t0.code === 0 && /Hola\./.test(tb) && t1.code === 2 && /that is in videos\/v\/languages\/es\/ \(shared-es\/ is that folder, linked\)/.test(t1.out) && readFileSync(tw, 'utf8') === tb,
+      t0.out + t1.out + tb);
+    // (youtube/ a junction to a folder outside the project, where the video's own subtitles go while languages/en/
+    // has none: a stretch there by the outside path, the file not there yet, is refused, as when it is there; the
+    // whole video's run with nothing heard still removes that older copy, the one that would be uploaded)
+    const yp = project('fix-linked-youtube', 5, { 'videos/v/data/words.json': one }), ext = path.join(root, 'fix-linked-youtube-ext');
+    mkdirSync(ext, { recursive: true });
+    symlinkSync(ext, path.join(yp, 'videos', 'v', 'youtube'), 'junction');
+    const y1 = runIn(yp, ['--video', 'v', '--lang', 'en', '--from', '0.5', '--to', '2.5', '--out', path.join(ext, 'subtitles.en.srt')]);
+    const y1had = existsSync(path.join(ext, 'subtitles.en.srt'));
+    const old = '1\n00:00:01,000 --> 00:00:02,000\nOld.\n';
+    writeFileSync(path.join(ext, 'subtitles.en.srt'), old);
+    const y2 = runIn(yp, ['--video', 'v', '--lang', 'en', '--from', '0.5', '--to', '2.5', '--out', path.join(ext, 'subtitles.en.srt')]);
+    writeFileSync(path.join(yp, 'videos', 'v', 'data', 'words.json'), wordsOf(['Too late.', 6, 1]));
+    const y3 = runIn(yp, ['--video', 'v', '--lang', 'en']);
+    expect('srt: youtube/ a junction to a folder outside the project: a stretch to its subtitles.en.srt by that path, there or not, is refused; nothing heard, the whole video\'s run still removes it in place',
+      y1.code === 2 && /that is in videos\/v\/youtube\/ \(\.\.\/fix-linked-youtube-ext\/ is that folder, linked\)/.test(y1.out) && !y1had
+      && y2.code === 2 && /a stretch goes to its own file/i.test(y2.out) && y3.code === 0 && !existsSync(path.join(ext, 'subtitles.en.srt')) && /removed there, in place/.test(y3.out),
+      [y1, y2, y3].map((x) => x.out).join('\n'));
+    // (languages/en/ a junction to youtube/, so the older copy and the language's own file are one: a run writes it,
+    // and never calls it an older copy to delete)
+    const lp = project('fix-linked-loop', 5, { 'videos/v/data/words.json': one });
+    mkdirSync(path.join(lp, 'videos', 'v', 'youtube'), { recursive: true }); mkdirSync(path.join(lp, 'videos', 'v', 'languages'), { recursive: true });
+    symlinkSync(path.join(lp, 'videos', 'v', 'youtube'), path.join(lp, 'videos', 'v', 'languages', 'en'), 'junction');
+    const l1 = runIn(lp, ['--video', 'v', '--lang', 'en']);
+    expect('srt: languages/en/ a junction to youtube/: the one file is written and never called an older copy to delete',
+      l1.code === 0 && /Hello\./.test(readFileSync(path.join(lp, 'videos', 'v', 'youtube', 'subtitles.en.srt'), 'utf8')) && !/older copy|delete/.test(l1.out), l1.out);
+    // (a junction to a folder not there yet, moved or never made: a stretch to where it leads is refused, since writing
+    // there makes the folder and the file then the video's; youtube.ts check passes the junction over, not a stop)
+    const gp = project('fix-linked-gone', 5, { 'videos/v/data/words.json': one, 'videos/v/youtube/title.txt': 'A title' });
+    mkdirSync(path.join(gp, 'videos', 'v', 'languages'), { recursive: true });
+    symlinkSync(path.join(gp, 'gone'), path.join(gp, 'videos', 'v', 'languages', 'en'), 'junction');
+    const gc = Bun.spawnSync(['bun', SCRIPT, 'check', '--video', 'v'], { cwd: gp, stdout: 'pipe', stderr: 'pipe' });
+    const g1 = runIn(gp, ['--video', 'v', '--lang', 'en', '--from', '0.5', '--to', '2.5', '--out', 'gone/subtitles.en.srt']);
+    expect('srt --from/--to: languages/en/ a junction to a folder not there: the stretch to where it leads is refused, nothing made; check passes the junction over',
+      g1.code === 2 && /that is in videos\/v\/languages\/en\/ \(gone\/ is that folder, linked\)/.test(g1.out) && !existsSync(path.join(gp, 'gone'))
+      && gc.exitCode === 0 && !/ENOENT/.test(gc.stdout.toString() + gc.stderr.toString()), g1.out + gc.stdout.toString() + gc.stderr.toString());
+    // (languages/ itself a junction to a folder outside the project: a stretch into a language's folder not there yet,
+    // by the outside path, is refused as it is written under languages/)
+    const pp = project('fix-linked-languages', 5, { 'videos/v/data/words.json': one }), extl = path.join(root, 'fix-linked-languages-ext');
+    mkdirSync(extl, { recursive: true });
+    symlinkSync(extl, path.join(pp, 'videos', 'v', 'languages'), 'junction');
+    const p1 = runIn(pp, ['--video', 'v', '--lang', 'en', '--from', '0.5', '--to', '2.5', '--out', path.join(extl, 'fr', 'subtitles.fr.srt')]);
+    expect('srt --from/--to: languages/ a junction to a folder outside: a stretch into a language\'s folder not there yet, by the outside path, is refused, nothing made',
+      p1.code === 2 && /that is in videos\/v\/languages\/fr\/ \(\.\.\/fix-linked-languages-ext\/fr\/ is that folder, linked\)/.test(p1.out) && !existsSync(path.join(extl, 'fr')), p1.out);
+  }
+  {
     // a translated excerpt over the original voice showed words across a silence: two sentences 0-1 s and 10-11 s
     // translated as one, a stretch 3-7 s held "primero y lo" (codex's review)
     const sp = project('fix-silence', 15, {

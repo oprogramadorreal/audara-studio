@@ -45,10 +45,12 @@
 // platforms.md agreeing with check, the usage errors, and cover's JPEG and preview (never over the source, a hard link
 // included; a frame of non-square pixels drawn square; of two video streams, the one it reports; the frame on screen at
 // --at, the last shown at or before it, taken by its own time (frames 0.5 ms apart on a 1 MHz clock, a frame a tick
-// after the one before on 1/90000 s, a transparent video's, an open GOP's leading frames), and --at within the
-// picture, from its first frame, its end exact in ticks on a millisecond and a microsecond clock, --at said as typed
-// (17 decimals, 101); never written through an output that is a hard link to another file, nor over a file beside it
-// at its .part name (one linked, an earlier output, the source); a folder at --out or --preview; names of 240 letters).
+// after the one before on 1/90000 s, a transparent video's, an open GOP's leading frames, an AVI's with B-frames and
+// packets without a pts), and --at within the picture, from its first frame, its end exact in ticks on a millisecond
+// and a microsecond clock, --at said as typed (17 decimals, 101); never written through an output that is a hard link
+// to another file, nor over a file beside it at its .part name (one linked, an earlier output, the source); a folder
+// at --out or --preview; names of 240 letters; a preview name it can't hold refused before the cover is written, and
+// on Windows the cover put back where the preview, open elsewhere, can't be put in place).
 // Needs ffmpeg and ffprobe (libvpx-vp9 and libx265 for two groups, skipped without); no network, no paid call.
 // Run: bun evals/tests/test_social.ts
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -1628,6 +1630,17 @@ try {
     return { n, ok: res.code === 0 && Math.abs(grey - (40 + 40 * (n % 5) - 16) * 255 / 219) <= 12, got: `${grey}: ${res.out}` };
   });
   expect('cover: an open GOP\'s leading frames, decoded after their keyframe from frames before it, are each the frame taken', timeBase(openGop) === '1/15360' && leading.length > 0 && leadCases.every((x) => x.ok), `${timeBase(openGop)} leading ${leading.join(' ')}\n${leadCases.filter((x) => !x.ok).map((x) => `${x.n}: ${x.got}`).join('\n')}`);
+  // a stream whose packets give the time they are decoded, not when they show (an AVI with B-frames: its first frame,
+  // decoded at 0, shows at tick 1; a review found the cover with no --at failing, "none decoded at its time", and every
+  // later frame was taken a frame early): its frames read as the decoder gives them, white 0, green 14, blue 29
+  const bAvi = clip('b-frames.avi', ['-f', 'lavfi', '-i', 'color=c=red:s=64x64:r=30:d=1', '-vf', "drawbox=c=white:t=fill:enable='eq(n,0)',drawbox=c=lime:t=fill:enable='eq(n,14)',drawbox=c=blue:t=fill:enable='eq(n,29)'", '-c:v', 'mpeg4', '-q:v', '2', '-bf', '2']);
+  const aviPts = Bun.spawnSync(['ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries', 'packet=pts,dts', '-of', 'csv=p=0', path.join(root, bAvi)], { stdout: 'pipe' }).stdout.toString().trim().split(/\r?\n/)[0];
+  const aviCases = ([[undefined, [255, 255, 255]], ['0.02', [255, 255, 255]], ['0.49', [0, 255, 0]], ['0.5', [255, 0, 0]], ['0.99', [0, 0, 255]]] as const).map(([at, want]) => {
+    const out = `out/v/avi-${at ?? 'first'}.jpg`, res = run(['cover', bAvi, ...(at ? ['--at', at] : []), '--out', out]);
+    const px = existsSync(path.join(root, out)) ? centre(out) : [];
+    return { at: at ?? '(none)', ok: res.code === 0 && px.length === 3 && px.every((x, i) => Math.abs(x - want[i]) < 60), got: `${px.join(',')}: ${res.out}` };
+  });
+  expect('cover: an AVI with B-frames, its packets without a pts (the first at dts 0): no --at and 0.02 give its first frame, 0.49 frame 14, 0.5 frame 15, 0.99 its last', aviPts === 'N/A,0' && aviCases.every((x) => x.ok), `${aviPts}\n${aviCases.filter((x) => !x.ok).map((x) => `${x.at}: ${x.got}`).join('\n')}`);
   // what is already beside an output is left as it is (a review found shorts.ts removing a finished output named
   // story.part.json, its intermediate name, when writing story.json; the cover and the preview had the same name):
   // an earlier cover and preview named x.part.jpg and p.part.png keep their bytes when x.jpg and p.png are written, a
@@ -1651,12 +1664,46 @@ try {
   const longStem = 'a'.repeat(240);
   const longRun = run(['cover', good, '--out', `out/v/${longStem}.jpg`, '--preview', `out/v/${longStem}.png`]);
   expect('cover: a cover and a preview named with 240 letters (244 characters with .jpg, within the 255 a name can have) are written, nothing of the run\'s own left', longRun.code === 0 && existsSync(path.join(root, 'out', 'v', `${longStem}.jpg`)) && existsSync(path.join(root, 'out', 'v', `${longStem}.png`)) && readdirSync(path.join(root, 'out', 'v')).every((f) => !/\.[0-9a-f]{8}\.part\./.test(f)), longRun.out);
+  // a preview that can't be made where it is named, refused before anything is written, the cover there as it was (a
+  // review found a preview named bad?.png, and one of 256 characters, refused only at its rename, once the cover had
+  // been replaced): a name of 256 characters, a file where a folder would be, and on Windows a name with ? or a colon,
+  // a device's name and a folder's ending in a dot
+  const win = process.platform === 'win32', keptCover = path.join(root, 'out', 'v', 'kept.jpg');
+  const ownLeft = () => readdirSync(path.join(root, 'out', 'v')).filter((f) => /\.[0-9a-f]{8}\.part\./.test(f));
+  const badRuns = [`${'b'.repeat(252)}.png`, 'x.jpg/p.png', ...(win ? ['bad?.png', 'ok:ads.png', 'nul.png', 'x./p.png'] : [])].map((name) => {
+    writeFileSync(keptCover, 'original');
+    const res = run(['cover', partSrc, '--out', 'out/v/kept.jpg', '--preview', `out/v/${name}`]);
+    return { name, ok: res.code === 2 && readFileSync(keptCover, 'utf8') === 'original' && /--preview out\/v\/.*(past the 255|is a file, not a folder|Windows can't give|device's name)/.test(res.out), got: res.out };
+  });
+  expect(`cover: a preview named with 256 characters or under a file${win ? ', or with ? or a colon, NUL, or a folder ending in a dot' : ''} is refused before anything is written, the cover as it was, nothing of the run's own left (exit 2)`, badRuns.every((x) => x.ok) && ownLeft().length === 0, `${ownLeft().join(' ')}\n${badRuns.filter((x) => !x.ok).map((x) => `${x.name.slice(0, 20)}: ${x.got}`).join('\n')}`);
+  // where the preview can't be put in place once both are made (a file open elsewhere: held here by PowerShell
+  // without leave to rename it, so Windows only), the cover is put back: a run that fails leaves both names as they were
+  if (win) {
+    const [lockedPreview, ready] = [path.join(root, 'out', 'v', 'locked.png'), path.join(root, 'out', 'v', 'locked.txt')];
+    writeFileSync(keptCover, 'original');
+    writeFileSync(lockedPreview, 'old preview');
+    const holder = Bun.spawn(['powershell', '-NoProfile', '-Command', `$f = [System.IO.File]::Open('${lockedPreview}', 'Open', 'Read', 'Read'); Set-Content -Path '${ready}' -Value ok; Start-Sleep 60; $f.Close()`], { stdout: 'ignore', stderr: 'ignore' });
+    for (let i = 0; i < 300 && !existsSync(ready); i++) await Bun.sleep(100);
+    const lockedRun = run(['cover', partSrc, '--out', 'out/v/kept.jpg', '--preview', 'out/v/locked.png']);
+    holder.kill();
+    await holder.exited;
+    expect('cover: where the preview can\'t be put in place (open elsewhere, on Windows), the cover is put back as it was and the preview left as it was, nothing of the run\'s own left (exit 2)', existsSync(ready) && lockedRun.code === 2 && /can't replace out[\\/]v[\\/]locked\.png/.test(lockedRun.out) && readFileSync(keptCover, 'utf8') === 'original' && readFileSync(lockedPreview, 'utf8') === 'old preview' && ownLeft().length === 0, `${ownLeft().join(' ')}\n${lockedRun.out}`);
+  }
   r = run(['cover', good, '--out', 'out/v/cover.png']);
   expect('cover: --out must be a JPEG', r.code === 2 && /a cover is a JPEG/.test(r.out), r.out);
   r = run(['cover', png, '--at', '1', '--out', 'out/v/x.jpg']);
   expect('cover: --at on an image exits 2', r.code === 2 && /an image is its own frame/.test(r.out), r.out);
   r = run(['cover', good, '--at', '0:99', '--out', 'out/v/x.jpg']);
   expect('cover: "0:99" is not a time', r.code === 2 && /use seconds/.test(r.out), r.out);
+  // one end for shorts.ts and cover, the rule both keep (pictureEnd): 30 frames at 30 fps on a 1/40 s clock, each time
+  // rounded down, were 1.000 s in shorts.ts and 0.98 s here, which refused --at 0.99 (codex's seventeenth review); the
+  // last frame is a cover up to the end shorts.ts reports, and not at it
+  const c40 = clip('c40.mp4', ['-f', 'lavfi', '-i', 'color=black:s=64x64:r=30', '-frames:v', '30', '-vf', "geq=lum='16+7*N':cb=128:cr=128,settb=1/40,setpts='floor(N*40/30)'",
+    '-fps_mode', 'passthrough', '-enc_time_base', '1/40', '-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '0', '-bf', '0', '-pix_fmt', 'yuv420p', '-video_track_timescale', '40']);
+  const shortsSays = Bun.spawnSync(['bun', path.join(REPO, 'skills', 'shorts', 'scripts', 'shorts.ts'), 'check', c40], { cwd: root, stdout: 'pipe', stderr: 'pipe' }).stdout.toString();
+  const endAt = +(/length (\d+\.\d+) s \(30 frames\)/.exec(shortsSays)?.[1] ?? NaN);
+  const lastCover = run(['cover', c40, '--at', (endAt - 0.001).toFixed(3), '--out', 'out/v/c40-last.jpg']), endCover = run(['cover', c40, '--at', endAt.toFixed(3), '--out', 'out/v/c40-end.jpg']);
+  expect(`cover: the last frame is a cover up to the end shorts.ts reports (${endAt} s, 30 frames at 30 fps on a 1/40 s clock), and not at it`, endAt === 1 && lastCover.code === 0 && endCover.code === 2 && /lasts 1\.00 s/.test(endCover.out), `${shortsSays}\n${lastCover.out}\n${endCover.out}`);
   // colours: an orange frame encoded as render.ts encodes (BT.709) comes out orange, not shifted by the matrix
   const orange = clip('orange.mp4', ['-f', 'lavfi', '-i', 'color=c=0xFF8020:s=1080x1920:r=30:d=1', '-vf', 'format=rgb24,scale=out_color_matrix=bt709,setparams=color_primaries=bt709:color_trc=bt709', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '10', '-pix_fmt', 'yuv420p']);
   r = run(['cover', orange, '--out', 'out/v/orange.jpg']);

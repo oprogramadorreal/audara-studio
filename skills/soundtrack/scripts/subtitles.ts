@@ -85,9 +85,10 @@
 // file, and removes the one it would have written.
 //
 // --from/--to: only what is heard in that stretch of the video, timed from its start (0 s at --from), as a cut of
-// it plays (render.ts video --from --to); needs --out, its own file, never a whole video's (a subtitles.<code>.srt
-// in a languages/<code>/, youtube/ or youtube/<code>/ folder, in a project or outside one, nor one of those by
-// another name, a hard link: the project's, or beside the words file): a short's goes in its folder. A word is in
+// it plays (render.ts video --from --to); needs --out, its own file, never in a folder of a whole video's subtitles
+// (languages/<code>/, youtube/ or youtube/<code>/, in a project or outside one, by where it really is: through a
+// linked folder too), nor a subtitles.<code>.srt in one of those by another name, a hard link: a short's goes in
+// its folder. A word is in
 // it by a microsecond or more, as snap and heard.ts compare times: one starting within a microsecond of --to, or
 // ending within one of --from, is outside. It says when an edge cuts a word or a sentence, and where that sentence
 // starts or ends. A translated sentence shows only where its original is heard inside the stretch, spread over the
@@ -99,7 +100,7 @@
 // data/audio.json, its one audio file) in the whole frames the render makes of it, round(length x fps) at
 // video.json's fps (4.015 s at 30 fps is 120 frames: it ends at 4.000 s, and a word at 4.005 s is never heard).
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const argv = process.argv.slice(2);
@@ -184,12 +185,15 @@ function videoLength(video: string): { seconds?: number; from: string } {
 const CASELESS = process.platform === 'win32' || process.platform === 'darwin';
 const fold = (p: string) => { const r = path.resolve(p); return CASELESS ? r.toLowerCase() : r; };
 /** Where a path really is, there or not yet: the deepest of its folders that is there taken to where it is (a link or
- *  junction to a folder, an 8.3 name), the parts not there yet after it as given. Its own last part isn't followed:
- *  a file there by another name (a hard link, a link to a file) is a name of its own, removed or written alone. */
-function placeOf(p: string): string {
+ *  junction to a folder, an 8.3 name), the parts not there yet after it as given; a link to a folder not there yet
+ *  taken to where it leads (writing there makes that folder, and the link then leads to it). Its own last part isn't
+ *  followed: a file there by another name (a hard link, a link to a file) is a name of its own, removed or written
+ *  alone. */
+function placeOf(p: string, hops = 0): string {
   const r = path.resolve(p), rest = [path.basename(r)];
   for (let dir = path.dirname(r); ; ) {
     try { return path.join(realpathSync.native(dir), ...rest); } catch {}
+    if (hops < 32) try { return placeOf(path.join(path.resolve(path.dirname(dir), readlinkSync(dir)), ...rest), hops + 1); } catch {}
     const up = path.dirname(dir);
     if (up === dir) return r;
     rest.unshift(path.basename(dir));
@@ -202,7 +206,8 @@ function samePlace(a: string, b: string): boolean {
   return fold(placeOf(a)) === fold(placeOf(b));
 }
 /** Whether two paths are one file to keep apart: one place (samePlace), or, both there, one file by two names
- *  (heard.ts's sameFile: a hard link). Every check that keeps a destination off another file asks this. */
+ *  (heard.ts's sameFile: a hard link). What keeps a destination off a file the run reads, or the other voice's
+ *  subtitles off the whole video's, asks this (a stretch's is kept out of their folders whole: subtitleFolders). */
 const oneFile = (a: string, b: string) => samePlace(a, b) || sameFile(a, b);
 /** Whether a path is where a whole video's subtitles go, by the file's own place, in a project or outside one (the
  *  YouTube package's youtube/ folder beside the video): <dir>/languages/<code>/subtitles.<code>.srt,
@@ -213,17 +218,32 @@ function wholeVideoFile(p: string): boolean {
   if (!/^subtitles\..+\.srt$/.test(s[n - 1] ?? '')) return false;
   return s[n - 2] === 'youtube' || s[n - 3] === 'languages' || s[n - 3] === 'youtube';
 }
-/** The whole-video subtitles there are, in those places under each folder given (the project, each of its videos,
- *  the words file's folder and the one above it): what a stretch's file may not be under another name. */
-function wholeVideoFiles(bases: string[]): string[] {
-  const srts = (d: string) => { try { return readdirSync(d).filter((f) => /^subtitles\..+\.srt$/i.test(f)).map((f) => path.join(d, f)); } catch { return []; } };
-  const dirs = (d: string) => { try { return readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => path.join(d, e.name)); } catch { return []; } };
+/** Where a folder really is, there or not yet: placeOf, the folder's own last part followed too. */
+const folderPlace = (d: string) => path.dirname(placeOf(path.join(d, 'x')));
+/** Whether a folder's entry is a folder: a link or junction to one too, followed (a Dirent of a junction isn't a
+ *  directory), and a link to one not there yet. */
+function isFolder(p: string): boolean {
+  try { return statSync(p).isDirectory(); } catch { try { return lstatSync(p).isSymbolicLink(); } catch { return false; } }
+}
+/** The folders a whole video's subtitles go in, under each folder given (the project, each of its videos, the words
+ *  file's folder and the one above it), there or not: youtube/, and languages/<code>/ and youtube/<code>/ for the codes
+ *  given and every language there (a folder in languages/ or youtube/, linked or not, or a subtitles.<code>.srt in
+ *  youtube/). What each holds a package uploads, or check reads as the video's. */
+function wholeVideoFolders(bases: string[], codes: string[]): string[] {
+  const names = (d: string) => { try { return readdirSync(d); } catch { return []; } };
   const out = new Set<string>();
   for (const b of new Set(bases.map((x) => path.resolve(x)))) {
-    for (const f of srts(path.join(b, 'youtube'))) out.add(f);
-    for (const d of [...dirs(path.join(b, 'youtube')), ...dirs(path.join(b, 'languages'))]) for (const f of srts(d)) out.add(f);
+    const yt = path.join(b, 'youtube'), langs = path.join(b, 'languages');
+    const found = [...names(langs).filter((c) => isFolder(path.join(langs, c))), ...names(yt).filter((c) => isFolder(path.join(yt, c))),
+      ...names(yt).map((f) => /^subtitles\.(.+)\.srt$/i.exec(f)?.[1] ?? '').filter(Boolean)];
+    out.add(yt);
+    for (const c of new Set([...codes, ...found])) { out.add(path.join(langs, c)); out.add(path.join(yt, c)); }
   }
   return [...out];
+}
+/** The whole-video subtitles there are in those folders: what a stretch's file may not be by another name. */
+function wholeVideoFiles(folders: string[]): string[] {
+  return folders.flatMap((d) => { try { return readdirSync(d).filter((f) => /^subtitles\..+\.srt$/i.test(f)).map((f) => path.join(d, f)); } catch { return []; } });
 }
 /** A file written whole or not at all, as a new file beside it renamed over it: another name of the old file (a
  *  hard link) keeps its bytes, never the new ones. */
@@ -584,13 +604,26 @@ function main() {
   const rel = (p: string) => path.relative(ROOT, p).replace(/\\/g, '/');
   const wordsFile = wordsArg ? path.resolve(ROOT, wordsArg) : path.join(vdir, 'data', 'words.json');
   if (!existsSync(wordsFile)) fail(wordsArg ? `--words ${wordsArg}: no such file` : `videos/${video}/data/words.json doesn't exist: subtitles are timed on the narration's words (eleven.py tts or align.py writes them; align.py transcribe for speech with no script)`);
-  // (nor, for a stretch, a whole video's subtitles by another name: a hard link to one, written, would be it)
+  // the folders whole videos' subtitles go in, there or not: the project's, each video's (a linked one too) and
+  // beside the words file, for this language and every one there
+  const subtitleBases = () => {
+    const vs = path.join(ROOT, 'videos');
+    const videos = (() => { try { return readdirSync(vs).map((n) => path.join(vs, n)).filter((d) => isFolder(d)); } catch { return []; } })();
+    return [ROOT, path.dirname(wordsFile), path.dirname(path.dirname(wordsFile)), ...videos];
+  };
+  const subtitleFolders = () => wholeVideoFolders(subtitleBases(), [code]);
+  // (nor, for a stretch, a file in one of those, by where it really is: languages/en/ a junction to shared/ made
+  // shared/subtitles.en.srt the video's subtitles, and a stretch with nothing heard there removed them; nor in any
+  // language's folder, one not there yet too, in languages/ or youtube/ where they really are; nor a whole video's
+  // subtitles by another name: a hard link to one, written, would be it)
   if (windowed) {
-    const target = path.resolve(ROOT, opt('out')!);
-    const bases = [ROOT, path.dirname(wordsFile), path.dirname(path.dirname(wordsFile))];
-    try { for (const e of readdirSync(path.join(ROOT, 'videos'), { withFileTypes: true })) if (e.isDirectory()) bases.push(path.join(ROOT, 'videos', e.name)); } catch {}
-    const twin = wholeVideoFiles(bases).find((f) => oneFile(f, target));
-    if (twin) fail(`--out ${opt('out')}: that is ${rel(twin)}${fold(twin) === fold(target) ? '' : samePlace(twin, target) ? ', through a linked folder' : ', the same file by another name (a hard link)'}, a whole video's subtitles, and --from/--to make a stretch's, which would replace them. ${stretchOwn}`);
+    const target = path.resolve(ROOT, opt('out')!), at = path.dirname(placeOf(target));
+    const bases = subtitleBases(), folders = wholeVideoFolders(bases, [code]);
+    const home = folders.find((d) => fold(folderPlace(d)) === fold(at)) ?? bases.flatMap((b) => [path.join(b, 'languages'), path.join(b, 'youtube')])
+      .filter((d) => fold(folderPlace(d)) === fold(path.dirname(at))).map((d) => path.join(d, path.basename(at)))[0];
+    if (home) fail(`--out ${opt('out')}: that is in ${rel(home)}/${fold(home) === fold(path.dirname(target)) ? '' : ` (${rel(path.dirname(target)) || '.'}/ is that folder, linked)`}, where a whole video's subtitles go, and --from/--to make a stretch's, which would replace them or pass for them. ${stretchOwn}`);
+    const twin = wholeVideoFiles(folders).find((f) => sameFile(f, target));
+    if (twin) fail(`--out ${opt('out')}: that is ${rel(twin)}, the same file by another name (a hard link), a whole video's subtitles, and --from/--to make a stretch's, which would replace them. ${stretchOwn}`);
   }
   const orig: WordsDoc = readJson(wordsFile);
   // (a words file outside a project is in its media's time already: no mix record or segment moves it)
@@ -845,8 +878,16 @@ function main() {
   // what its uploads pick up never goes stale. youtube.ts srt, the older command, keeps it there (--own-in-youtube)
   // even when it isn't there yet, or a run before removed it
   const olderOwn = video ? path.join(vdir, 'youtube', `subtitles.${code}.srt`) : '';
+  // (that file is the video's own older copy, the run's to rewrite, remove or name, only while its folder really is no
+  // other folder of a whole video's subtitles: through a linked folder it can be the language's own file, or another
+  // video's)
+  let apart: boolean | undefined;
+  const olderApart = () => apart ??= !!video && !translated && (() => {
+    const yt = path.join(vdir, 'youtube'), at = fold(folderPlace(yt));
+    return subtitleFolders().every((d) => fold(d) === fold(yt) || fold(folderPlace(d)) !== at);
+  })();
   const olderHad = !!video && existsSync(olderOwn);
-  const inPlace = !!video && !opt('out') && !translated && !existsSync(out) && (olderHad || opts.has('own-in-youtube'));
+  const inPlace = !!video && !opt('out') && !translated && !existsSync(out) && (olderHad || opts.has('own-in-youtube')) && olderApart();
   if (inPlace) out = olderOwn;
   // (the whole video's subtitles written to the language's own file, languages/<code>/subtitles.<code>.srt, by default
   // or by an --out naming it: decided by where the file goes (placeOf), so an --out spelling that path another way,
@@ -857,7 +898,7 @@ function main() {
   const sayOlder = () => {
     if (inPlace && olderHad) console.log(`  (${rel(olderOwn)} holds the video's own subtitles while ${rel(pkg)}/ has none, so it is ${cues.length ? 'rewritten' : 'removed'} there, in place, and what its uploads use stays current; to keep them in ${rel(pkg)}/ instead, move the file there)`);
     else if (inPlace && cues.length) console.log(`  (youtube.ts srt writes the video's own subtitles where it always has, ${rel(olderOwn)}, while ${rel(pkg)}/ has none; subtitles.ts, run directly, rewrites that file in place while it is there)`);
-    else if (toOwn && !translated && existsSync(olderOwn)) console.log(`  note: ${rel(olderOwn)} is an older copy: the video's own subtitles are written to ${rel(out)} once that is there; delete the other, so only ${rel(out)} is uploaded`);
+    else if (toOwn && existsSync(olderOwn) && olderApart()) console.log(`  note: ${rel(olderOwn)} is an older copy: the video's own subtitles are written to ${rel(out)} once that is there; delete the other, so only ${rel(out)} is uploaded`);
   };
   // never a file this run reads (its words, its translation, its notes, the dub's placed words, the mix's record...),
   // by its path or as the same file by another name: written over, or removed when nothing is heard, it would be lost
@@ -903,10 +944,11 @@ function main() {
     // nothing heard and no note: no file to upload (an empty one is no subtitles at all), and none left from before.
     // A whole-video run for the video's own file in languages/<code>/ (toOwn: by default or an --out naming it, never a
     // stretch) removes the older youtube/subtitles.<code>.srt too, whether languages/<code>/ had one or not: left
-    // there, it would be the one that counts (youtube.ts's ownSubtitles), its words never heard
+    // there, it would be the one that counts (youtube.ts's ownSubtitles), its words never heard. Only that file, where
+    // it really is, and only while it is no other (olderApart)
     const had = existsSync(out);
     if (had) rmSync(out);
-    const olderGone = toOwn && !windowed && !translated && existsSync(olderOwn) && !reads.some(([f]) => f && oneFile(f, olderOwn));
+    const olderGone = toOwn && !windowed && existsSync(olderOwn) && olderApart() && !reads.some(([f]) => f && oneFile(f, olderOwn));
     if (olderGone) rmSync(olderOwn);
     const older = `the older copy, ${rel(olderOwn)}`;
     console.log(windowed ? `No subtitles between ${wa.toFixed(2)} s and ${Number.isFinite(wb) ? `${wb.toFixed(2)} s` : 'the end'}: none of the narration is heard there, and there is no note there${had ? ` (${rel(out)}, from before, removed)` : ''}.`

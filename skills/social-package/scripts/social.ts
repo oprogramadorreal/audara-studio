@@ -85,10 +85,13 @@
 //          the file is under 8 MB (Instagram's limit for a cover; the others take more). --preview: a PNG of it
 //          at full size, beside the centre 3:4 the Instagram profile grid shows and small (135 px wide, as a feed
 //          shows a cover), labelled. --out and --preview never name the source or each other, by another name or
-//          a hard link either. Both are made before either is written, so a run that fails writes neither. Each is
-//          written whole into a file made new beside it under a short name of the run's own (.3f9a2c71.part.jpg,
-//          created exclusively), then renamed into place: a hard link at either name leaves the file it links to as
-//          it was, and a file already beside it (cover.part.jpg, the user's or an earlier output) is never touched.
+//          a hard link either, nor a name the file system can't hold (on Windows <>:"|?*, a dot or a space at
+//          its end, CON or NUL; anywhere, over 255 characters). Both are made before either is written, and put in
+//          place together, so a run that fails leaves both names as they were. Each is written whole into a file
+//          made new beside it under a short name of the run's own (.3f9a2c71.part.jpg, created exclusively); the
+//          file at its name is set aside under another and put back if either can't be put in place, else
+//          removed: a hard link at either name leaves the file it links to as it was, and a file already beside it
+//          (cover.part.jpg, the user's or an earlier output) is never touched.
 //
 // Every limit is in LIMITS below, with where it is documented and the day that page was read. They change
 // often: when a platform's own page says otherwise, the page is right, and LIMITS is what to update.
@@ -719,22 +722,40 @@ function packetSpan(file: string): number | undefined {
  *  clock (its time base, a tick `n`/`d` seconds; with none, microseconds), whole ticks, `tick` that clock's step in
  *  seconds, `last` the last frame's packet duration on it (0 when its packet gives none), `reach` the latest end any
  *  of those packets gives (its time plus its duration: with B-frames the last in decode order, which can be held,
- *  isn't the last shown). Undefined when no packet carries a time. (shorts.ts keeps the same reading: what the two
- *  check is the same picture.) */
+ *  isn't the last shown). Undefined when no packet carries a time. A stream with a packet that gives the time it is
+ *  decoded but not the time it shows (pts missing, dts there: an AVI with B-frames, whose first frame, decoded at 0,
+ *  shows at tick 1) is read from its frames as the decoder gives them instead (decoding it, slower): each at the time
+ *  ffmpeg's filters see it, its best-effort timestamp (one missing, as that AVI's last, the frame before's plus its
+ *  duration, as ffmpeg counts it), with its own duration. (shorts.ts reads them the same way, from packets and,
+ *  for those streams, from their decoded frames: what the two check is the same picture.) */
 function shownFrames(file: string, vs: any): Shown | undefined {
   const tb = /^(\d+)\/(\d+)$/.exec(String(vs.time_base ?? ''));
   const exact = !!tb && +tb[1] > 0 && +tb[2] > 0;
   // (the times in the clock's own ticks, exact; with no time base, in seconds as ffprobe prints them, to the microsecond)
   const [n, d] = exact ? [+tb![1], +tb![2]] : [1, 1_000_000], tick = n / d, scale = exact ? 1 : 1e6;
-  const r = run([FFPROBE, '-v', 'error', '-select_streams', String(+vs.index || 0), '-show_entries', `packet=${exact ? 'pts,dts,duration' : 'pts_time,dts_time,duration_time'},flags`, '-of', 'csv=p=0', file]);
+  const idx = String(+vs.index || 0);
+  const r = run([FFPROBE, '-v', 'error', '-select_streams', idx, '-show_entries', `packet=${exact ? 'pts,dts,duration' : 'pts_time,dts_time,duration_time'},flags`, '-of', 'csv=p=0', file]);
   if (r.code !== 0) return undefined;
+  let rows = r.out.split('\n').map((line) => line.trim().split(','));
+  if (rows.some((p) => packetTime(p) !== undefined && !Number.isFinite(parseFloat(p[0])))) {
+    const f = run([FFPROBE, '-v', 'error', '-select_streams', idx, '-show_entries', `frame=${exact ? 'best_effort_timestamp,duration' : 'best_effort_timestamp_time,duration_time'}`, '-of', 'csv=p=0', file]);
+    if (f.code !== 0) return undefined;
+    let prev: number | undefined, prevDur = 0;
+    rows = f.out.split('\n').filter((line) => line.trim()).map((line) => {
+      const [b, du] = line.trim().split(','), dur = parseFloat(du) || 0;
+      let t = parseFloat(b);
+      if (!Number.isFinite(t)) t = prev === undefined ? 0 : prev + prevDur;
+      [prev, prevDur] = [t, dur];
+      return [String(t), 'N/A', String(dur), '_'];
+    });
+  }
   const startPts = exact ? parseFloat(vs.start_pts) : NaN, startTime = parseFloat(vs.start_time);
   const start = Number.isFinite(startPts) ? startPts : Number.isFinite(startTime) ? Math.round(startTime / tick) : -Infinity;
   // (each time shown, and the longest packet duration given at it)
   const at = new Map<number, number>();
   let reach = -Infinity;
-  for (const line of r.out.split('\n')) {
-    const p = line.trim().split(','), t0 = packetTime(p);
+  for (const p of rows) {
+    const t0 = packetTime(p);
     if (t0 === undefined) continue;
     const t = Math.round(t0 * scale), dur = Math.round((parseFloat(p[2]) || 0) * scale);
     if (t < start) continue;
@@ -754,12 +775,11 @@ type Shown = { times: number[]; n: number; d: number; tick: number; last: number
  *  the first, `gaps`, the times between them, `tick`, the clock's step, all in seconds; `clock`, the same on the
  *  stream's own clock, exact (Clock); `regular`, a regular picture (regularGrid: every frame within timeSlack of one
  *  steady grid, one after another, none excepted, from 3 frames) and `P` its period; `span`, how long its picture
- *  shows: from its first frame to the end of its last (that frame's time plus its packet's duration, else `period`,
- *  the stream's frame period: its r_frame_rate, 240 at most, else its average, else its median gap; in a regular
- *  picture P at least, in whole ticks, so a short final sample is a whole frame: 60 frames on a 30 fps grid whose last
- *  lasts 1/120 s show for 2 s, not 1.975), or the stream's duration where that is longer (with B-frames the packet held
- *  longest in decode order needn't be the last shown), but never past what its packets reach (shorts.ts reads it so
- *  too), never the file's (its sound can run longer); `short`, set where the stream's duration says half a frame or
+ *  shows: from its first frame to its end by the rule shorts.ts keeps word for word (pictureEnd: its last frame's
+ *  time plus its packet's duration, else `period`, the stream's frame period: its r_frame_rate, 240 at most, else its
+ *  average, else its median gap; or the stream's duration where that is longer, as far as its packets reach; a
+ *  regular picture's N periods, unless its packets hold it past them), never the file's (its sound can run longer),
+ *  and on `clock` the whole tick at or after that; `short`, set where the stream's duration says half a frame or
  *  more past what its packets reach (shortOfStream, the rule shorts.ts's cut, burn and check keep: a download cut
  *  short, its last frames missing), its frames said at its rate (1/P in a regular picture, else `period`'s); and
  *  `fps`, its average as a line says it: its frames over that span, the rate the clocks can't tell from
@@ -778,20 +798,52 @@ function frameRates(s: Shown, vs: any): { times: number[]; gaps: number[]; tick:
   const median = [...gaps].sort((a, b) => a - b)[Math.floor(gaps.length / 2)];
   const period = nominal && nominal <= 240 ? 1 / nominal : header ? 1 / header : median ?? 0;
   const grid = regularGrid(times, tick);
-  // (in ticks after the first frame: where its last packet ends, a whole period at least in a regular picture; what
-  // the stream says; and the latest end any packet gives)
+  // (where it ends, in ticks after its first frame, by the rule shorts.ts keeps word for word (pictureEnd): its last
+  // frame's own end, the stream's length as far as its packets reach, a regular picture's N periods; for the clock's
+  // sums in whole numbers, the whole tick at or after it, so no time before its end reads as past it)
   const lastAt = s.times[s.times.length - 1] - s.times[0];
-  const own = s.last > 0 ? s.last : grid ? 0 : Math.round(period / tick), whole = grid ? Math.round(grid.P / tick) : 0;
-  const end = lastAt + Math.max(own, whole);
   const said = positive(vs.duration), says = said !== undefined ? Math.round(said / tick) : undefined;
-  const reach = Math.max(s.reach - s.times[0], end);
-  const spanT = says === undefined ? end : Math.max(end, Math.min(says, reach)), span = spanT * tick;
+  const pic = pictureEnd(ticks, lastAt, s.last, s.reach - s.times[0], Math.round(period / tick), grid ? grid.P / tick : undefined, says ?? 0, tick);
+  const spanT = Math.ceil(pic.end), span = pic.end * tick;
   // (a download cut short, by the rule shorts.ts keeps word for word: its claim, the stream's duration as ffprobe gives
   // it, none for a file that records none; and the frames its container states, for one frame left of many)
   const cut = says !== undefined ? shortOfStream(ticks, s.reach - s.times[0], s.last, grid ? grid.P / tick : undefined, says, positive(vs.nb_frames) ?? 0) : null;
   const R = grid ? 1 / grid.P : period > 0 ? 1 / period : 0;
   const short = cut ? `its stream says ${(says! * tick).toFixed(3)} s (${num(cut.held + cut.missing)} frames at ${fpsText(R)}) and its packets hold ${(cut.reach * tick).toFixed(3)} s (${num(cut.held)} frame${cut.held === 1 ? '' : 's'}): the file is short of what it says, its last frame${cut.missing === 1 ? '' : 's'} missing (a download cut short?)` : undefined;
   return { times, gaps, tick, span, period, regular: !!grid, P: grid?.P, fps: span > 0 ? snap(ticks.length, span, tick) : undefined, clock: { ticks, n, d, span: spanT, first: s.times[0] }, short };
+}
+/** WHERE A PICTURE ENDS, in ticks of its own clock after its first shown frame. One rule, which shorts.ts and social.ts
+ *  keep word for word. `shown`: its frames, one per time shown, in ticks after the first; `at`: its last frame's time;
+ *  `last`: that frame's packet duration (0: none given); `ends`: the furthest end its packets give (a packet's time
+ *  plus its duration); `frame`: the stream's frame period, for a last frame whose packet gives none; `P`: a regular
+ *  picture's period (the minimax grid both scripts read), undefined for any other; `says`: the length the stream states
+ *  (0: none); `tick`: the clock's step in seconds; all but `tick` in ticks. Its packets end it where a decoder ends its
+ *  last frame (`at` plus its duration, else `frame`), or past that as far as both the stream says and a packet reaches
+ *  (with B-frames the sample held longest in decode order needn't be the last shown: a stream that lasts 2.967 s, its
+ *  last frame's own packet ending at 2 s). A regular picture ends N periods (N its frames) after its first frame's
+ *  slot, as exact as its period, never rounded to its clock first nor moved by its grid's phase (36 frames of 60.5 fps
+ *  on a millisecond clock, 0.595 s, once read 0.596 with the phase added), unless its packets show a hold: they end it
+ *  past its grid's end (the grid's phase, the middle of the band its frames' t_k - k x P span, plus N periods) by more
+ *  than its clock's rounding (half a tick and half a millisecond), and its last frame lasts longer than the longest
+ *  step between its frames (a step its clock rounded is no hold: 26 frames at 24 fps on a 1/40 s clock, each time
+ *  rounded to the nearest, the last at tick 42 for 2 ticks, as long as the step before it, were read as held to 44
+ *  ticks, 1.100 s, past the grid's end at 43.33, and burn --fps 15 made 17 frames, not 16); a hold ends it there, on
+ *  its grid. So a short last sample is a whole frame (a stream copy's 60 frames on a 30 fps grid, the last lasting
+ *  1/120 s, end at 2 s); so is a last frame a tick short of its slot (30 fps on a 1/40 s clock, the last at tick 38 for
+ *  one tick, ended at 39 ticks, 29.25 frames, and lost that frame); 26 frames at 50 fps on a 1/60 s clock, each time
+ *  rounded up, end at 31.2 ticks, where their grid's end rounded to a whole tick first, 32, made 27 frames, the last
+ *  held; and the same picture's times rounded up, down or to the nearest end alike. `end`: that, a whole number of
+ *  ticks where it is within a millionth of one; `hold`: how far its packets carry it past where a decoder ends its last
+ *  frame (0 where its grid ends it), which a constant copy repeats it through. */
+function pictureEnd(shown: number[], at: number, last: number, ends: number, frame: number, P: number | undefined, says: number, tick: number): { end: number; hold: number } {
+  const own = at + (last > 0 ? last : frame), packets = Math.max(own, Math.min(says, ends));
+  const whole = (x: number) => (Math.abs(x - Math.round(x)) <= 1e-6 ? Math.round(x) : x);
+  if (P === undefined) return { end: packets, hold: packets - own };
+  let hi = -Infinity, lo = Infinity, step = 0;
+  shown.forEach((t, k) => { const r = t - k * P; if (r > hi) hi = r; if (r < lo) lo = r; if (k) step = Math.max(step, t - shown[k - 1]); });
+  const phase = (hi + lo) / 2, N = shown.length;
+  if (packets - at > step && packets > phase + N * P + 0.5 + 0.0005 / tick + 1e-9) return { end: whole(packets - phase), hold: packets - own };
+  return { end: whole(N * P), hold: 0 };
 }
 /** A DOWNLOAD CUT SHORT: a stream that says it lasts half a frame or more past what its packets hold. One rule, which
  *  shorts.ts and social.ts keep word for word, in whole ticks of the stream's own clock from its first shown frame.
@@ -1877,24 +1929,70 @@ function sameFile(a: string, b: string): boolean {
     return x.ino !== 0n && x.ino === y.ino && x.dev === y.dev; // (0: a file system that gives no file numbers)
   } catch { return false; } // (one of them doesn't exist yet)
 }
-/** Writes `bytes` as the file `out`, whole: first into a file made new beside it, under a short name of the run's own
- *  (.3f9a2c71.part.jpg, its extension kept, whatever `out` is called: one built on its name passed the 255 characters
- *  a file system allows a name where `out`'s own, 244, didn't), created exclusively (another name where one is
- *  there), so it is never a file already there (the user's, an earlier output named cover.part.jpg) nor a hard link
- *  to one; then renamed over `out`, which replaces the name and never writes into the file that had it (an --out that
- *  is a hard link to another file leaves that file as it was). The run removes that file only, and only if it fails. */
-function writeWhole(out: string, bytes: Uint8Array) {
-  const dir = path.dirname(out), ext = path.extname(out);
-  let part = '', fd = -1;
-  for (let tries = 1; fd < 0; tries++) {
-    part = path.join(dir, `.${randomBytes(4).toString('hex')}.part${ext}`);
-    try { fd = openSync(part, 'wx'); }
-    catch (e) { if ((e as NodeJS.ErrnoException).code !== 'EEXIST' || tries >= 20) fail(`can't write beside ${rel(out)} (${(e as Error).message})`); }
+/** What keeps a file from being made at `p`, as words to follow its name, or undefined: a name Windows can't give a
+ *  file, there (any of <>:"|?* or a control character, a dot or a space at its end, a device's name, as CON, NUL or
+ *  COM1, with any extension), a name past the 255 characters a name can have (UTF-16 units on Windows, bytes
+ *  elsewhere), its own or a folder's it would make, a folder at it, or a file where a folder it needs would be. Asked
+ *  of every output before any work, so none is written where another can't be (a preview named bad?.png, or with a
+ *  name of 256 characters, failed only once the cover was replaced). */
+function destinationProblem(p: string): string | undefined {
+  const win = process.platform === 'win32', { root } = path.parse(p);
+  for (const part of p.slice(root.length).split(path.sep).filter(Boolean)) {
+    if (win && (/[<>:"|?*\x00-\x1f]/.test(part) || /[. ]$/.test(part))) return `: "${part}" is a name Windows can't give a file (none of <>:"|?*, no dot or space at its end): name it another way`;
+    if (win && /^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i.test(part)) return `: "${part}" is a device's name on Windows, not a file's: name it another way`;
+    const size = win ? part.length : Buffer.byteLength(part);
+    if (size > 255) return `: a name of ${size} ${win ? 'characters' : 'bytes'}, past the 255 a name can have: name it shorter`;
   }
-  try { writeFileSync(fd, bytes); closeSync(fd); }
-  catch (e) { try { closeSync(fd); } catch {} rmSync(part, { force: true }); fail(`can't write ${rel(out)} (${(e as Error).message})`); }
-  try { renameSync(part, out); }
-  catch (e) { rmSync(part, { force: true }); fail(`can't replace ${rel(out)} (${(e as Error).message}): is it open? Close it and run again`); }
+  if (existsSync(p) && statSync(p).isDirectory()) return ' is a folder: name a file';
+  for (let dir = path.dirname(p); ; dir = path.dirname(dir)) {
+    if (existsSync(dir)) return statSync(dir).isDirectory() ? undefined : `: ${rel(dir)} is a file, not a folder`;
+    if (path.dirname(dir) === dir) return undefined;
+  }
+}
+/** Puts each output's bytes at its name, every one or none. Each is written whole first into a file made new beside
+ *  it, under a short name of the run's own (.3f9a2c71.part.jpg, its extension kept: one built on the output's name
+ *  passed the 255 characters a name can have), created exclusively (another name where one is there), so never a
+ *  file already there (the user's, an earlier output named cover.part.jpg) nor a hard link to one. Then a file at an
+ *  output's name is renamed aside, to another name of the run's own, and each new one renamed into place, which
+ *  replaces the name and never writes into the file that had it (an --out that is a hard link to another file leaves
+ *  that file as it was). Where one can't be put in place, those put in place go and the files set aside are put back
+ *  (a preview that couldn't be renamed into place had left the cover replaced). The run removes its own files only:
+ *  what it made, and what it set aside once every output is in place. */
+function installAll(outs: { out: string; bytes: Uint8Array }[]) {
+  const made: string[] = [], aside: (string | undefined)[] = [], placed: number[] = [];
+  // (undoes what is done so far: the files set aside put back, the new ones put in place without one removed, the
+  // run's files removed; a file that can't be put back is kept where it is, and said)
+  const undo = () => {
+    const kept: string[] = [];
+    outs.forEach(({ out }, i) => {
+      if (aside[i]) { try { renameSync(aside[i]!, out); } catch { kept.push(aside[i]!); } }
+      else if (placed.includes(i)) try { rmSync(out, { force: true }); } catch {}
+    });
+    for (const f of made) if (!kept.includes(f)) try { rmSync(f, { force: true }); } catch {}
+    return kept.map((f, i) => `${i ? ';' : ' ('}the file that was there is kept as ${rel(f)}`).join('') + (kept.length ? ')' : '');
+  };
+  const own = (out: string) => {
+    for (let tries = 1; ; tries++) {
+      const f = path.join(path.dirname(out), `.${randomBytes(4).toString('hex')}.part${path.extname(out)}`);
+      try { const fd = openSync(f, 'wx'); made.push(f); return { f, fd }; }
+      catch (e) { if ((e as NodeJS.ErrnoException).code !== 'EEXIST' || tries >= 20) { undo(); fail(`can't write beside ${rel(out)} (${(e as Error).message})`); } }
+    }
+  };
+  const staged = outs.map(({ out, bytes }) => {
+    const { f, fd } = own(out);
+    try { writeFileSync(fd, bytes); closeSync(fd); }
+    catch (e) { try { closeSync(fd); } catch {} undo(); fail(`can't write ${rel(out)} (${(e as Error).message})`); }
+    return f;
+  });
+  const cant = (out: string, e: unknown): never => { const k = undo(); fail(`can't replace ${rel(out)} (${(e as Error).message}): is it open? Close it and run again${k}`); };
+  outs.forEach(({ out }, i) => {
+    if (!existsSync(out)) return;
+    const { f, fd } = own(out);
+    closeSync(fd);
+    try { renameSync(out, f); aside[i] = f; } catch (e) { cant(out, e); }
+  });
+  staged.forEach((f, i) => { try { renameSync(f, outs[i].out); placed.push(i); } catch (e) { cant(outs[i].out, e); } });
+  for (const f of aside) if (f) try { rmSync(f, { force: true }); } catch {}
 }
 function cover() {
   if (positional.length !== 1) fail('cover takes one video or image: bun <skill>/scripts/social.ts cover out/<video>/shorts/<name>/<name>.en.mp4 --at 3.2 --out out/<video>/shorts/<name>/cover.jpg');
@@ -1908,9 +2006,10 @@ function cover() {
   const previewArg = opt('preview');
   if (previewArg && !/\.png$/i.test(previewArg)) fail(`--preview ${previewArg}: the preview is a PNG (.png)`);
   if (previewArg && (sameFile(path.resolve(previewArg), src) || sameFile(path.resolve(previewArg), outFile))) fail(`--preview ${previewArg} names the source or the cover: write the preview to another file`);
-  // (a folder there can't be replaced by a file: said before any work, not at the end)
+  // (each a file that can be made there: said before any work, not at the end, and before either is written)
   for (const [k, p] of [['out', outFile], ['preview', previewArg && path.resolve(previewArg)]] as const) {
-    if (p && existsSync(p) && statSync(p).isDirectory()) fail(`--${k} ${opt(k)} is a folder: name a file`);
+    const problem = p ? destinationProblem(p) : undefined;
+    if (problem) fail(`--${k} ${opt(k)}${problem}`);
   }
   const image = /\.(png|jpe?g|webp|bmp|tiff?)$/i.test(src);
   if (image && opts.has('at')) fail('--at picks a frame of a video: an image is its own frame');
@@ -1950,8 +2049,9 @@ function cover() {
   // first, not the second). ffmpeg keeps the file's own times (-copyts), so a frame decoded carries its packet's time,
   // as probe read it, and the one taken is the one at that time, within half a tick of its clock either side, where no
   // other can be; decoding stops just after it (trim). The seek only says where decoding starts (-noaccurate_seek: the
-  // keyframe at or before the frame before it, none for the first frame); a frame decoding from there doesn't give (an
-  // open GOP's leading frame, made from frames before its keyframe) is taken decoding from the start. With no frames
+  // keyframe at or before the frame before it); a frame decoding from there doesn't give (an open GOP's leading frame,
+  // made from frames before its keyframe) is taken decoding from the start. The first frame (no --at, or one before
+  // the second frame) is the first one decoding gives, by no time (a time read wrong can't miss it). With no frames
   // read, the seek is to --at
   let shownFrom = '', pick: { seek?: number; filter: string } | undefined;
   if (c) {
@@ -1973,7 +2073,7 @@ function cover() {
     while (10n ** BigInt(q) * N < 8n * D) q++;
     const [lo, hi] = [-1n, 1n].map((h) => decimal((2n * P + h) * N, 2n * D, q));
     const end = decimal((2n * P + 1n) * N * 1000n + 2n * D, 2000n * D, 6);
-    pick = { seek: k > 0 ? Math.max(0, v.origin! + ticks[k - 1] * n / d) : undefined, filter: `trim=end=${end},select='between(t,${lo},${hi})',setpts=PTS-STARTPTS,` };
+    pick = k > 0 ? { seek: Math.max(0, v.origin! + ticks[k - 1] * n / d), filter: `trim=end=${end},select='between(t,${lo},${hi})',setpts=PTS-STARTPTS,` } : { filter: 'setpts=PTS-STARTPTS,' };
   }
 
   // the frame as RGB, read through the video's own colour matrix and range (HD is BT.709, SD BT.601 when the file
@@ -1986,6 +2086,8 @@ function cover() {
   const [W, H] = image ? [v.w, v.h] : [v.dw, v.dh];
   const squared = W !== v.w || H !== v.h;
   const tmp = mkdtempSync(path.join(os.tmpdir(), 'audara-cover-'));
+  // (removed however the run ends: a failure exits at once, past the finally below)
+  process.on('exit', () => rmSync(tmp, { recursive: true, force: true }));
   try {
     // the frame, once, as plain RGB (a PPM: quick to read again for each quality tried)
     const rgb = path.join(tmp, 'frame.ppm');
@@ -2028,11 +2130,12 @@ function cover() {
     const quality = jpegQuality(readFileSync(best.f));
     // (the preview made too before either is written: a run that fails writes neither)
     const preview = previewArg ? previewSheet(best.f, W, H, path.resolve(previewArg), tmp) : undefined;
-    // (each written whole as a file made new, then renamed into place: never into a file --out or --preview names,
-    // which can be a hard link to another, nor over one beside it)
-    for (const f of [outFile, preview?.out]) if (f) mkdirSync(path.dirname(f), { recursive: true });
-    writeWhole(outFile, readFileSync(best.f));
-    if (preview) writeWhole(preview.out, readFileSync(preview.made));
+    // (both put in place together or neither (installAll): never written into a file --out or --preview names, which
+    // can be a hard link to another, nor over one beside it)
+    for (const f of [outFile, preview?.out]) {
+      if (f) try { mkdirSync(path.dirname(f), { recursive: true }); } catch (e) { fail(`can't make the folder for ${rel(f)} (${(e as Error).message})`); }
+    }
+    installAll([{ out: outFile, bytes: readFileSync(best.f) }, ...(preview ? [{ out: preview.out, bytes: readFileSync(preview.made) }] : [])]);
     // (--at to as many decimals as it was given, two at least: 0.349 isn't said as 0.35; then when the frame taken
     // starts, where that isn't --at exactly)
     const what = image ? rel(src) : `the frame at ${decimal(atX.num, atX.den, Math.max(2, atPlaces))} s of ${rel(src)}${shownFrom}${opts.has('at') ? '' : ' (the first; --at <s> picks another)'}`;

@@ -154,9 +154,10 @@ read each as a native editor when you can, and say whose reading it is.
   language's own narration.txt, so for a short the way on is the edge. YouTube's check warns about such a
   sentence; it can't tell whether its subtitles say what is heard.
 - A stretch of the video (a short): `--from <s> --to <s> --out <file>` writes only what is heard there, timed
-  from its start, to its own file (the short's folder: a whole video's `subtitles.<code>.srt`, in
-  `languages/<code>/`, `youtube/` or `youtube/<code>/`, in a project or beside media outside one, or that file
-  by another name, is refused); a word within a microsecond of `--from` or `--to` is outside it (give the
+  from its start, to its own file in the short's folder: nothing in `languages/<code>/`, `youtube/` or
+  `youtube/<code>/`, where a whole video's subtitles go, in a project or beside media outside one, by any name,
+  through a linked folder or where a link leads, made yet or not, nor that file by another name (a stretch
+  written where a junction led deleted a video's only subtitles); a word within a microsecond of `--from` or `--to` is outside it (give the
   edges as snap printed them); it says when an edge cuts a word or a sentence, and where that sentence starts
   or ends; a translated sentence it cuts stops the run, as above, saying where all of it runs.
 - Every cue ends after it starts and starts no earlier than the one before ends, after spacing, clipping and

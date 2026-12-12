@@ -83,6 +83,15 @@ function together(pieces: Piece[], first: number, last: number) {
   check(pieces.some(([a, b]) => a <= first && b > last), `stateful frames ${first}-${last} split: ${JSON.stringify(pieces)}`);
 }
 
+// (the helpers below are taken out of render.ts by name, so a fault outside them, a */ in a doc comment that ends it
+// early, would pass them all)
+test('the whole of render.ts parses', () => {
+  try { new Bun.Transpiler({ loader: 'ts' }).transformSync(source); }
+  catch (e) {
+    const first = (e as { errors?: { message: string; position?: { line: number; column: number } }[] }).errors?.[0];
+    throw new Error(`render.ts doesn't parse: ${first ? `${first.message} at ${first.position?.line}:${first.position?.column}` : String(e)}`);
+  }
+});
 test('unchanged inputs keep the same fingerprint', () => {
   check(fingerprint() === fingerprint(), 'fingerprint changed without an input edit');
 });
@@ -475,6 +484,20 @@ test('a pattern\'s trailing / is dropped, as Vite\'s matcher drops it (./**/*.js
     const before = fingerprint();
     edit('videos/one/shorts/teaser/short.json');
     check(fingerprint() !== before, `${pattern}: a short.json the glob takes was excluded`);
+    const mid = fingerprint();
+    edit('videos/two/posts/x/en/text.txt');
+    check(fingerprint() === mid, `${pattern}: another video's posts/ was made an input`);
+  }
+  rmSync(path.join(scratch, timeline));
+});
+test('a ! pattern leaves out only as plainly written: one a normalizing would change (a //, a . or .. folder past its ./ or ../, a trailing /: !**/short.json//, which Vite\'s matcher reads as leaving nothing out) leaves nothing out, and its call is read still', () => {
+  const timeline = 'videos/one/timeline.ts';
+  for (const pattern of ['!**/short.json//', '!**/short.json///', '!**/short.json/', '!**//short.json', '!**/./short.json', '!**/x/../short.json', '!./**/short.json//', '!.//**/short.json',
+    '!./shorts/./teaser/short.json', '!./shorts//teaser/*', '!./shorts/teaser/short.json/', '!/videos/one/../one/**/short.json', '!/videos//one/**/short.json', '!../one/shorts/./teaser/*']) {
+    write(timeline, `export default import.meta.glob(['./**/*.json', '${pattern}'], { eager: true });\n`);
+    const before = fingerprint();
+    edit('videos/one/shorts/teaser/short.json');
+    check(fingerprint() !== before, `${pattern}: a short.json the glob may take was excluded`);
     const mid = fingerprint();
     edit('videos/two/posts/x/en/text.txt');
     check(fingerprint() === mid, `${pattern}: another video's posts/ was made an input`);

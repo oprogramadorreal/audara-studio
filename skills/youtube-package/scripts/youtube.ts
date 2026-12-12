@@ -1267,11 +1267,17 @@ function langAssets(ytLangDir: string): string {
   return !existsSync(path.join(neutral, 'narration.txt')) && existsSync(path.join(ytLangDir, 'narration.txt')) ? ytLangDir : neutral;
 }
 
+/** Whether a folder's entry is a folder there: a link or junction to one too, followed; one to a folder not there
+ *  (moved, or on a drive not plugged in) isn't, and is passed over, not a stop. */
+function isFolder(p: string): boolean {
+  try { return statSync(p).isDirectory(); } catch { return false; }
+}
+
 /** The YouTube package's languages: its youtube/<code>/ folders with a title, a description or (a project from before
  *  0.24.0) a translation. */
 function youtubeLanguages(yt: string): string[] {
   if (!existsSync(yt)) return [];
-  return readdirSync(yt).sort().filter((f) => statSync(path.join(yt, f)).isDirectory()
+  return readdirSync(yt).sort().filter((f) => isFolder(path.join(yt, f))
     && ['title.txt', 'description.txt', 'narration.txt'].some((x) => existsSync(path.join(yt, f, x))));
 }
 
@@ -1298,7 +1304,7 @@ function ownSubtitles(vdir: string): { code?: string; srts: string[]; older: str
   const translation = (c: string) => [path.join(langs, c), path.join(yt, c)].some((d) => ['narration.txt', 'mix.wav'].some((f) => existsSync(path.join(d, f))));
   const isOwn = (c: string) => !translation(c) && (!declared || base(c) === base(declared));
   const codes = new Set<string>();
-  if (existsSync(langs)) for (const c of readdirSync(langs)) if (statSync(path.join(langs, c)).isDirectory()) codes.add(c);
+  if (existsSync(langs)) for (const c of readdirSync(langs)) if (isFolder(path.join(langs, c))) codes.add(c);
   if (existsSync(yt)) for (const f of readdirSync(yt)) { const m = /^subtitles\.(.+)\.srt$/i.exec(f); if (m) codes.add(m[1]); }
   const own = [...codes].sort().filter(isOwn);
   const srts: string[] = [], older: string[] = [];
@@ -1472,7 +1478,7 @@ async function checkFolder(dir: string, video?: string, proj?: string): Promise<
   // (a language made for another place, or not on YouTube yet: never asked for here, only named)
   if (top) {
     const inPackage = new Set(youtubeLanguages(dir)), langs = path.join(vdir!, 'languages');
-    const others = existsSync(langs) ? readdirSync(langs).sort().filter((c) => !inPackage.has(c) && statSync(path.join(langs, c)).isDirectory()
+    const others = existsSync(langs) ? readdirSync(langs).sort().filter((c) => !inPackage.has(c) && isFolder(path.join(langs, c))
       && ['narration.txt', 'mix.wav'].some((f) => existsSync(path.join(langs, c, f)))) : [];
     for (const c of others) {
       const has = [existsSync(path.join(langs, c, 'narration.txt')) && 'a translation', existsSync(path.join(langs, c, `subtitles.${c}.srt`)) && 'subtitles', existsSync(path.join(langs, c, 'mix.wav')) && 'a dubbed track'].filter((x): x is string => !!x);

@@ -252,14 +252,18 @@
 // libass since 2026-01-13; ffmpeg-full isn't put on PATH: FFMPEG="$(brew --prefix ffmpeg-full)/bin/ffmpeg").
 // Debian and Ubuntu: sudo apt install ffmpeg.
 
-import { closeSync, copyFileSync, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, fstatSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
 // (the files this run made for its writes (claim), each until it is placed under its own name: removed on any exit
-// before that, a failed probe of one too; never a file the run didn't make)
-const OWN = new Set<string>();
-process.on('exit', () => { for (const f of OWN) { try { rmSync(f, { force: true }); } catch {} } });
+// before that, a failed probe of one too; never a file the run didn't make. And its temporary folders (tmp), which
+// hold only files it made or linked there: removed on any exit too)
+const OWN = new Set<string>(), TEMPS = new Set<string>();
+process.on('exit', () => {
+  for (const f of OWN) { try { rmSync(f, { force: true }); } catch {} }
+  for (const d of TEMPS) { try { rmSync(d, { recursive: true, force: true }); } catch {} }
+});
 const argv = process.argv.slice(2);
 const MODES =['snap', 'words', 'shots', 'cut', 'audio', 'captions', 'burn', 'sheet', 'check'];
 const mode = argv[0] && !argv[0].startsWith('--') ? argv[0] : '';
@@ -556,7 +560,8 @@ function namedFiles(): Map<string, { v: string; file: string; key: string }> {
  *  another; and a file goes inside it, not in its place. Then by identity: the deepest folder of the output that
  *  exists (a file's own folder, shots' folder itself) is none the video's folder reaches (keptFolders), whatever way
  *  it is named, but the video's folder itself where the output goes in its shorts/ folder not made yet; and the
- *  output is no file its video.json names (namedFiles). audio --video v --lang es --out
+ *  output, a file or a folder, is no file its video.json names (namedFiles), made or not (a folder made where one
+ *  goes keeps it from being made). audio --video v --lang es --out
  *  videos/v/audio/mix.wav once replaced the mix dub.py measures the dub against; so did one from a render of the
  *  short, which reads nothing in videos/, and through videos/v made a junction elsewhere, a shorts/ junction to
  *  videos/v/audio, and a junction to a junction (out/j to videos/v/audio, itself one to shared/). On Windows a name
@@ -588,7 +593,7 @@ function keepOriginal(p: string, who: string, folder = false, tail = '') {
   // (the video's folder itself, its shorts/ not made yet: the output goes in that shorts/ folder, which it may)
   const toShorts = k && k.at === path.join(ROOT, 'videos', k.v) && caseOf(rest[0]) === 'shorts' && (folder || rest.length > 1);
   if (k && !toShorts) fail(`${who} is inside videos/${k.v}/ by another way to it (it is ${rel(path.join(k.at, path.relative(d, target)))}, through a link or another name for the folder), the original video's folder, which a short leaves as it was (only its shorts/ folder takes the short's record and captions): write it to out/${k.v}/shorts/<name>/${tail}`);
-  const n = folder ? undefined : namedFiles().get(idOf(target) ?? '') ?? namedFiles().get(`@${caseOf(real(target))}`);
+  const n = namedFiles().get(idOf(target) ?? '') ?? namedFiles().get(`@${caseOf(real(target))}`);
   if (n) fail(`${who} is ${rel(n.file)}, the file videos/${n.v}/video.json names (${n.key}), which a short leaves as it was: write it to out/${n.v}/shorts/<name>/${tail}`);
 }
 /** THE GATE EVERY WRITE PASSES: each file a run writes is kept from the original's (keepOriginal: a project's video
@@ -607,6 +612,17 @@ function guard(files: string[], who = (f: string) => `--out ${rel(f)}`, tail = '
     GUARDED.add(key);
   }
 }
+/** EVERY FOLDER A RUN MAKES, checked before any is made: each folder of `dir` not made yet, from the one below the
+ *  deepest that is down to `dir` itself, is kept from the original's as an output is (keepOriginal: a project's
+ *  video folders, wherever a link to one leads, and a file its video.json names, made or not). words --out
+ *  external/mix.wav/words.json once made a folder of the mix.wav a video.json named and hadn't made yet, and shots
+ *  --out external/track.wav one of its track.wav, so neither could be made. The run's own temporary folders (tmp)
+ *  are its alone. */
+function checkFolders(dir: string, who: (d: string) => string) {
+  const missing: string[] = [];
+  for (let d = path.resolve(dir); !existsSync(d); ) { missing.unshift(d); const up = path.dirname(d); if (up === d) break; d = up; }
+  for (const d of missing) keepOriginal(d, who(d), true);
+}
 /** --out, checked against every file the mode reads: those named (positional, --media ...) and `read`, the ones it
  *  finds itself (a dub's track, video.json); kept out of a project's video folders (keepOriginal); and never a folder
  *  (a file mode writes a file: a folder there once reached the rename, and was said to be open in a player). */
@@ -623,6 +639,7 @@ function outPath(what: string, read: string[] = []): string {
   const asFile = `--out names the file to write (${o.replace(/[\\/]+$/, '')}/<name>${PART_EXT[mode] ?? ''})`;
   if (isDir(p)) fail(`--out ${o} is a folder: ${asFile}`);
   if (/[\\/]$/.test(o)) fail(`--out ${o} names a folder (it ends in a slash): ${asFile}`);
+  checkFolders(path.dirname(p), (d) => `the folder ${rel(d)}, which --out ${o} would make,`);
   try { mkdirSync(path.dirname(p), { recursive: true }); }
   catch (e) { fail(`--out ${o}: can't make the folder it goes in (${(e as Error).message})`); }
   return p;
@@ -642,8 +659,28 @@ function place(part: string, out: string) {
   try { renameSync(part, out); }
   catch (e) { broke(`can't replace ${rel(out)} (${(e as Error).message}): is it open in a player? Close it and run again; the new file is ${rel(part)}`); }
 }
-const tmp = () => mkdtempSync(path.join(os.tmpdir(), 'audara-shorts-'));
-const drop = (dir: string) => { try { rmSync(dir, { recursive: true, force: true }); } catch {} };
+const tmp = () => { const d = mkdtempSync(path.join(os.tmpdir(), 'audara-shorts-')); TEMPS.add(d); return d; };
+const drop = (dir: string) => { try { rmSync(dir, { recursive: true, force: true }); } catch {} TEMPS.delete(dir); };
+/** THE CAPTIONS AS LIBASS IS GIVEN THEM: the ass filter on the run's own short copy of the captions, in its temporary
+ *  folder `work`, and of their faces' folder (`fontsdir`: each file in it, linked where it can be, else copied, under
+ *  a short name; libass reads a face by its name inside the file): libass opens the path a filter names as it is, and
+ *  can't open one over 260 characters on Windows, so burn --ass with a captions file named in 240 letters, which
+ *  captions writes, failed to read it. */
+function assFilter(work: string, ass: string, fontsdir?: string): string {
+  const a = path.join(work, 'c.ass');
+  copyFileSync(ass, a);
+  if (!fontsdir) return `ass=filename=${filterPath(a)}`;
+  const f = path.join(work, 'f');
+  mkdirSync(f);
+  let i = 0;
+  for (const name of readdirSync(fontsdir)) {
+    const from = path.join(fontsdir, name);
+    try { if (!statSync(from).isFile()) continue; } catch { continue; }
+    const to = path.join(f, `${i++}${path.extname(name).slice(0, 8)}`);
+    try { linkSync(from, to); } catch { copyFileSync(from, to); }
+  }
+  return `ass=filename=${filterPath(a)}:fontsdir=${filterPath(f)}`;
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // ffmpeg and ffprobe
@@ -660,14 +697,17 @@ function run(bin: string, args: string[], cwd?: string) {
   }
   return { code: r.exitCode ?? -1, out: r.stdout?.toString() ?? '', err: r.stderr?.toString() ?? '', bytes: r.stdout as Buffer };
 }
+/** The decoder's own words where ffmpeg's log says its input didn't decode, else undefined. */
+const decodeError = (err: string) => /(Decoding error|Error (while decoding|submitting packet to decoder|processing packet in decoder)|corrupt decoded frame)[^\r\n]*/i.exec(err)?.[0].trim();
+const damaged = (what: string, bad: string) => `ffmpeg failed ${what}: its input doesn't decode whole (${bad}), a damaged file? Nothing is written`;
 /** ffmpeg, or a failure that says what it was doing; `partial`, the file it was writing, is removed when it fails. A
  *  failure to decode its input (WHOLE) is said as that, the decoder's own words. */
 function ffmpeg(args: string[], what: string, partial?: string) {
   const r = run(FFMPEG, ['-nostdin', '-hide_banner', '-y', ...args]);
   if (r.code !== 0) {
     if (partial) { rmSync(partial, { force: true }); OWN.delete(partial); }
-    const bad = /(Decoding error|Error (while decoding|submitting packet to decoder|processing packet in decoder)|corrupt decoded frame)[^\r\n]*/i.exec(r.err)?.[0].trim();
-    broke(bad ? `ffmpeg failed ${what}: its input doesn't decode whole (${bad}), a damaged file? Nothing is written` : `ffmpeg failed ${what} (exit ${r.code}): ${lastLine(r.err)}`);
+    const bad = decodeError(r.err);
+    broke(bad ? damaged(what, bad) : `ffmpeg failed ${what} (exit ${r.code}): ${lastLine(r.err)}`);
   }
   return r;
 }
@@ -713,8 +753,15 @@ type Media = { file: string; w: number; h: number; stored: { w: number; h: numbe
  *  one before ((p - q) x n x 1000000 <= d on an n/d s clock; floating-point seconds once put a 1 us tick just over a
  *  microsecond, a frame 1,000,000 fps after the one before) is that frame shown twice and left out. Every rate,
  *  cadence, peak, average and length this script reads from frames reads `shown`, as social.ts's check does; `pts`,
- *  the frames encoded, is what the decoding checks count (cut and burn counting what they wrote). */
-type Frames = { tb: string; pts: number[]; shown: number[]; last: number; reach: number };
+ *  the frames encoded, is what the decoding checks count (cut and burn counting what they wrote). `keys`: the times of
+ *  its keyframes (packets flagged K), in order, where a decoder can start. A stream with a packet that gives the time
+ *  it is decoded but not the time it shows (pts missing, dts there: an AVI with B-frames, or MPEG-PS, whose first
+ *  frame, decoded at 0, shows at tick 1) is read from its frames as the decoder gives them instead (decoding it,
+ *  slower), the rule social.ts keeps word for word: each at the time ffmpeg's filters see it, its best-effort
+ *  timestamp (one missing, as that AVI's last, the frame before's plus its duration, as ffmpeg counts it), with its
+ *  own duration, and no keyframe named (a stretch of it is decoded from its start). Read by their dts, every frame of
+ *  that AVI was a frame early: cut --from 0.467 opened on frame 13, not 14. */
+type Frames = { tb: string; pts: number[]; shown: number[]; last: number; reach: number; keys: number[] };
 function packetFrames(file: string, v: any): Frames | undefined {
   const tb = String(v.time_base ?? '1/90000');
   const [n, d] = tb.split('/').map(Number);
@@ -723,14 +770,27 @@ function packetFrames(file: string, v: any): Frames | undefined {
   // (the stream's first shown time, in its ticks)
   const start = Number.isFinite(int(v.start_pts)) ? int(v.start_pts) : Number.isFinite(parseFloat(v.start_time)) ? Math.round(parseFloat(v.start_time) * d / n) : -Infinity;
   const r = run(FFPROBE, ['-v', 'error', '-select_streams', String(v.index), '-show_entries', 'packet=pts,dts,duration,flags', '-of', 'compact=p=0', file]);
-  const rows: { t: number; dur: number }[] = [];
-  for (const line of r.out.split(/\r?\n/)) {
+  let rows: { t: number; dur: number; key: boolean }[] = [];
+  const packets = r.out.split(/\r?\n/).map((line) => {
     const f: Record<string, string> = {};
     for (const kv of line.trim().split('|')) { const i = kv.indexOf('='); if (i > 0) f[kv.slice(0, i)] = kv.slice(i + 1); }
-    if ((f.flags ?? '').includes('D')) continue;
+    return f;
+  }).filter((f) => !(f.flags ?? '').includes('D'));
+  // (a packet not discarded with a dts and no pts, as social.ts asks)
+  if (packets.some((f) => !Number.isFinite(int(f.pts)) && Number.isFinite(int(f.dts)))) {
+    const fr = run(FFPROBE, ['-v', 'error', '-select_streams', String(v.index), '-show_entries', 'frame=best_effort_timestamp,duration', '-of', 'csv=p=0', file]);
+    let prev: number | undefined, prevDur = 0;
+    rows = fr.out.split('\n').filter((line) => line.trim()).map((line) => {
+      const [b, du] = line.trim().split(','), dur = parseFloat(du) || 0;
+      let t = parseFloat(b);
+      if (!Number.isFinite(t)) t = prev === undefined ? 0 : prev + prevDur;
+      [prev, prevDur] = [t, dur];
+      return { t: Math.round(t), dur: dur > 0 ? Math.round(dur) : 0, key: false };
+    }).filter((p) => p.t >= start);
+  } else for (const f of packets) {
     const t = Number.isFinite(int(f.pts)) ? int(f.pts) : int(f.dts);
     if (!Number.isFinite(t) || t < start) continue;
-    rows.push({ t, dur: int(f.duration) > 0 ? int(f.duration) : 0 });
+    rows.push({ t, dur: int(f.duration) > 0 ? int(f.duration) : 0, key: (f.flags ?? '').includes('K') });
   }
   const pts = [...new Set(rows.map((p) => p.t))].sort((x, y) => x - y);
   if (!pts.length) return undefined;
@@ -741,7 +801,8 @@ function packetFrames(file: string, v: any): Frames | undefined {
     if (p.t === pts[pts.length - 1] && p.dur > last) last = p.dur;
     reach = Math.max(reach, p.t + p.dur);
   }
-  return { tb, pts, shown, last, reach };
+  const keys = [...new Set(rows.filter((p) => p.key).map((p) => p.t))].sort((x, y) => x - y);
+  return { tb, pts, shown, last, reach, keys };
 }
 function readFrames(file: string, v: any): Frames {
   return packetFrames(file, v) ?? fail(`${rel(file)}: ffprobe lists none of its picture's frames`);
@@ -791,18 +852,38 @@ function phaseOf(f: Frames, P: number): number {
   t.forEach((x, k) => { const r = x - k * P; if (r > hi) hi = r; if (r < lo) lo = r; });
   return (hi + lo) / 2;
 }
-/** Where a picture's last shown frame ends, in ticks of its clock after its first frame: that frame's time plus its
- *  packet's duration (else, in a regular picture, its period P; else `period`, the stream's frame period, in
- *  seconds), and in a regular picture at least P, in whole ticks (a short final sample is a whole frame: a stream
- *  copy's 60 frames on a 30 fps grid, its last lasting 1/120 s, end at 2 s, not 1.975, which read 30.38 fps), and at
- *  least where its grid's last slot ends (`phase` + frames x P, rounded half up): 30 frames at 30 fps on a 1/40 s
- *  clock, the last at tick 38 (38.67 on its grid) for one tick, ended at 39 ticks, 29.25 frames at 30, and lost that
- *  frame; its grid ends at 40. `own`: where a decoder ends it, its packet's duration or the stream's frame period. */
-function lastEnd(f: Frames, period: number, P?: number, phase?: number): { end: number; own: number } {
-  const [n, d] = f.tb.split('/').map(Number), tick = n / d;
-  const at = f.pts[f.pts.length - 1] - f.pts[0], frame = Math.round(period / tick), whole = P ? Math.round(P / tick) : 0;
-  const grid = P && phase !== undefined ? Math.floor((phase + f.shown.length * P) / tick + 0.5 + 1e-6) : 0;
-  return { end: Math.max(at + Math.max(f.last > 0 ? f.last : P ? 0 : frame, whole), grid), own: at + (f.last > 0 ? f.last : frame) };
+/** WHERE A PICTURE ENDS, in ticks of its own clock after its first shown frame. One rule, which shorts.ts and social.ts
+ *  keep word for word. `shown`: its frames, one per time shown, in ticks after the first; `at`: its last frame's time;
+ *  `last`: that frame's packet duration (0: none given); `ends`: the furthest end its packets give (a packet's time
+ *  plus its duration); `frame`: the stream's frame period, for a last frame whose packet gives none; `P`: a regular
+ *  picture's period (the minimax grid both scripts read), undefined for any other; `says`: the length the stream states
+ *  (0: none); `tick`: the clock's step in seconds; all but `tick` in ticks. Its packets end it where a decoder ends its
+ *  last frame (`at` plus its duration, else `frame`), or past that as far as both the stream says and a packet reaches
+ *  (with B-frames the sample held longest in decode order needn't be the last shown: a stream that lasts 2.967 s, its
+ *  last frame's own packet ending at 2 s). A regular picture ends N periods (N its frames) after its first frame's
+ *  slot, as exact as its period, never rounded to its clock first nor moved by its grid's phase (36 frames of 60.5 fps
+ *  on a millisecond clock, 0.595 s, once read 0.596 with the phase added), unless its packets show a hold: they end it
+ *  past its grid's end (the grid's phase, the middle of the band its frames' t_k - k x P span, plus N periods) by more
+ *  than its clock's rounding (half a tick and half a millisecond), and its last frame lasts longer than the longest
+ *  step between its frames (a step its clock rounded is no hold: 26 frames at 24 fps on a 1/40 s clock, each time
+ *  rounded to the nearest, the last at tick 42 for 2 ticks, as long as the step before it, were read as held to 44
+ *  ticks, 1.100 s, past the grid's end at 43.33, and burn --fps 15 made 17 frames, not 16); a hold ends it there, on
+ *  its grid. So a short last sample is a whole frame (a stream copy's 60 frames on a 30 fps grid, the last lasting
+ *  1/120 s, end at 2 s); so is a last frame a tick short of its slot (30 fps on a 1/40 s clock, the last at tick 38 for
+ *  one tick, ended at 39 ticks, 29.25 frames, and lost that frame); 26 frames at 50 fps on a 1/60 s clock, each time
+ *  rounded up, end at 31.2 ticks, where their grid's end rounded to a whole tick first, 32, made 27 frames, the last
+ *  held; and the same picture's times rounded up, down or to the nearest end alike. `end`: that, a whole number of
+ *  ticks where it is within a millionth of one; `hold`: how far its packets carry it past where a decoder ends its last
+ *  frame (0 where its grid ends it), which a constant copy repeats it through. */
+function pictureEnd(shown: number[], at: number, last: number, ends: number, frame: number, P: number | undefined, says: number, tick: number): { end: number; hold: number } {
+  const own = at + (last > 0 ? last : frame), packets = Math.max(own, Math.min(says, ends));
+  const whole = (x: number) => (Math.abs(x - Math.round(x)) <= 1e-6 ? Math.round(x) : x);
+  if (P === undefined) return { end: packets, hold: packets - own };
+  let hi = -Infinity, lo = Infinity, step = 0;
+  shown.forEach((t, k) => { const r = t - k * P; if (r > hi) hi = r; if (r < lo) lo = r; if (k) step = Math.max(step, t - shown[k - 1]); });
+  const phase = (hi + lo) / 2, N = shown.length;
+  if (packets - at > step && packets > phase + N * P + 0.5 + 0.0005 / tick + 1e-9) return { end: whole(packets - phase), hold: packets - own };
+  return { end: whole(N * P), hold: 0 };
 }
 /** How long a picture's last frame shows, to the picture's end (seconds). */
 function lastShows(m: Media): number {
@@ -821,13 +902,30 @@ function framesAt(m: Media, R: Rate): number {
 /** THE FRAMES A SPAN MAKES at a constant rate R: `ticks` of a clock of time base `tb` times R, rounded half up, in
  *  whole numbers; the one count of a stretch's frames (framesAt, framesOf, snap). Seconds subtracted and then
  *  multiplied counted 6 ticks of 1/40 s, 4.5 frames at 30 fps, as 5 from 0.10 s and as 4 (4.499999999999999) from
- *  0.20 s. */
+ *  0.20 s. A span that isn't a whole number of ticks (a regular picture's, by its grid: ticksBetween) is counted as
+ *  it is, a half up within a billionth. */
 function framesIn(ticks: number, tb: string, R: Rate): number {
+  if (!Number.isInteger(ticks)) {
+    const [n, d] = tb.split('/').map(Number);
+    return ticks > 0 ? Math.floor(ticks * n * R.num / (d * R.den) + 0.5 + 1e-9) : 0;
+  }
   const [n, d] = tb.split('/').map((x) => BigInt(x));
-  const t = BigInt(Math.round(ticks));
+  const t = BigInt(ticks);
   if (t <= 0n) return 0;
   const num = t * n * BigInt(R.num), den = d * BigInt(R.den);
   return Number((2n * num + den) / (2n * den));
+}
+/** The ticks of a picture's clock from its frame `a` to its frame `b` (shown frames, counted from 0; b its frame count:
+ *  its end, m.ticks), as its frames are counted (framesIn): a regular picture's by its grid, b - a periods, its end N
+ *  periods from its first frame's slot (pictureEnd), so a count doesn't hang on the way its clock rounded each
+ *  frame's time (26 frames at 50 fps on a 1/60 s clock, each rounded up, are 25 from frame 1, its time 0.8 tick late,
+ *  to the end, where their timestamps say 24.33); any other's by their timestamps, its end where its packets end it. */
+function ticksBetween(m: Media, a: number, b: number): number {
+  const f = m.frames!, [n, d] = f.tb.split('/').map(Number), N = f.shown.length;
+  const P = m.period !== undefined ? m.period * d / n : undefined;
+  const at = (k: number) => (k >= N ? m.ticks! : P !== undefined ? k * P : f.shown[k] - f.shown[0]);
+  const t = at(b) - at(a);
+  return Math.abs(t - Math.round(t)) <= 1e-6 ? Math.round(t) : t;
 }
 /** A steady picture's frames at its rate, made constant: its last one held to the picture's end counted as the frames
  *  it shows for (a constant copy repeats it: 60 frames at 30 fps, the last shown from 1.967 to 3 s, are 90), never
@@ -909,11 +1007,14 @@ type Over = { over: boolean; fps: number; first: number; last: number; from: num
  *  own average its frames (one per time shown) over its span in ticks of its n/d s clock, frames x d / (span x n). */
 type Frac = { a: bigint; b: bigint };
 const frac = (num: number, den = 1): Frac => ({ a: BigInt(num), b: BigInt(den) });
+/** A picture's span in whole ticks of its clock, for the rate rules' sums in whole numbers: its end (pictureEnd) where
+ *  that is a whole number of ticks, else the next one, as social.ts's clock reads it, so both scripts rule alike. */
+const wholeTicks = (m: Media) => BigInt(Math.ceil(m.ticks!));
 /** A picture's own average as a fraction (avgFps), null without its frames and span. */
 function averageOf(m: Media): Frac | null {
   if (!m.frames || !(m.ticks! > 0)) return null;
   const [n, d] = m.frames.tb.split('/').map((x) => BigInt(x));
-  return { a: BigInt(m.frames.shown.length) * d, b: BigInt(Math.round(m.ticks!)) * n };
+  return { a: BigInt(m.frames.shown.length) * d, b: wholeTicks(m) * n };
 }
 const REGULAR = new WeakMap<Frames, boolean>();
 const regular = (f: Frames) => { if (!REGULAR.has(f)) REGULAR.set(f, cadence(f) !== undefined); return REGULAR.get(f)!; };
@@ -1014,7 +1115,7 @@ function lowest(m: Media, L: number): 'met' | 'ntsc' | 'under' {
   const f = m.frames;
   if (!f || !(m.ticks! > 0)) return m.avgFps >= L ? 'met' : 'under';
   const [n, d] = f.tb.split('/').map((x) => BigInt(x));
-  const k = BigInt(f.shown.length), T = BigInt(Math.round(m.ticks!)), l = BigInt(L);
+  const k = BigInt(f.shown.length), T = wholeTicks(m), l = BigInt(L);
   // (span - 2s - 1e-6 = ((T - 1) x n x 1000000 - 1001 x d) / (d x 1000000) s)
   const room = (T - 1n) * n * 1000000n - 1001n * d;
   if (room <= 0n || k * d * 1000000n >= l * room) return 'met';
@@ -1118,10 +1219,11 @@ function media(file: string, needPicture = true, frames = false): Media {
     const t0 = from(j.format, { start: Math.min(...ends.map((s) => s.start)) });
     if (ends.length) duration = Math.max(0, Math.max(...ends.map((s) => s.end)) - t0);
   }
-  // (the picture's length reconciled with its frames: the longer of the stream's and its frames', from its first frame
-  // shown to the end of its last (lastEnd: its time plus its packet's duration, in a regular picture at least its
-  // period). A variable rate's last frame can come long after: frames to 2.400 s, then one at 3.983 s, and ffprobe
-  // gave the stream 2.417 s, so burn cut the frame and the sound under it; a steady one's last frame can be held: 60
+  // (the picture's length reconciled with its frames, from its first frame shown to the end of its last (pictureEnd:
+  // its time plus its packet's duration, or the stream's length as far as its packets reach; a regular picture's N
+  // periods, but where its packets hold it past them). A variable rate's last frame can come long after: frames to
+  // 2.400 s, then one at 3.983 s, and ffprobe gave the stream 2.417 s, so burn cut the frame and the sound under it; a
+  // steady one's last frame can be held: 60
   // frames at 30 fps, the last shown from 1.967 to 3 s; with B-frames the sample held can be the last decoded, not
   // the last shown: the stream lasts 2.967 s, its last frame's own packet ends at 2.000. Not the file's length: its
   // sound can run longer. Its average rate is its frames (one per time shown: a frame repeated a tick later, 1 us,
@@ -1139,12 +1241,12 @@ function media(file: string, needPicture = true, frames = false): Media {
     const [n, d] = ft.tb.split('/').map(Number), tick = n / d;
     period = cadence(ft);
     if (period !== undefined) phase = phaseOf(ft, period);
-    const e = lastEnd(ft, R ? 1 / R.fps : 0, period, phase);
-    const says = Math.round(vdur / tick), reach = Math.max(ft.reach - ft.pts[0], e.end);
-    ticks = Math.max(e.end, Math.min(says, reach));
+    const e = pictureEnd(ft.shown.map((p) => p - ft.shown[0]), ft.pts[ft.pts.length - 1] - ft.pts[0], ft.last, ft.reach - ft.pts[0],
+      Math.round((R ? 1 / R.fps : 0) / tick), period !== undefined ? period / tick : undefined, Math.round(vdur / tick), tick);
+    ticks = e.end;
     vdur = ticks * tick;
     if (vdur > 0) avgFps = ft.shown.length / vdur;
-    hold = Math.max(0, Math.min(ticks, reach) * tick - e.own * tick);
+    hold = e.hold * tick;
   }
   // (steady: on the grid of the rate ffprobe gives, its average's, the common rate nearest the frames' average, or
   // that average whole or as it is; one a steady picture's frames all sit on, as a steady 66 fps on a millisecond
@@ -1255,15 +1357,17 @@ function soundSpan(m: Media): { start: number; end: number } {
 }
 /** A stretch of a picture as whole frames on a constant clock, half-open: the first frame at `a` s (the frame nearest
  *  --from), `total` frames at the constant rate R (a variable rate made constant; a held frame repeated through its
- *  end, as a steady picture's last one shown past its rate's frame), and how ffmpeg reads it: `seek`, the -ss that
- *  keeps the source's frame shown at `a` first (a frame held from before `a` is that frame: `skip` copies of it left
- *  out once made constant), and `span`, the seconds read from there, half a frame past the stretch's end; `hold`, that
- *  the picture lasts past where a decoder ends its last frame (Media's hold), so it is repeated through explicitly;
- *  `grid`, how the constant clock picks its frames (gridOf, atRate: a regular picture's from its frame k). The sound is taken from `a`, the first frame's own time,
- *  so picture and sound start together, up to `end`, where the stretch ends on the source's clock: a variable rate's
- *  edge (a frame's start, or the picture's end), which its frames made constant can end before or after (0.0167 to
- *  0.4167 s is 9.6 frames at 24 fps, written as 10), a steady picture's a + total / R. */
-type Stretch = { a: number; total: number; end: number; seek: number; R: Rate; skip: number; span: number; hold: number; grid: Grid; stop?: { tb: string; pts: number; tail: number } };
+ *  end, as a steady picture's last one shown past its rate's frame), and how ffmpeg reads it: `seek`, the -ss it is
+ *  decoded from, and `first`, the time of its first frame (frame `k`, the source's frame shown at `a`) as the filters
+ *  see it in ticks of `tb`, its clock, from which it is taken (startOf; a frame held from before `a` is that frame:
+ *  `skip` copies of it left out once made constant), and `span`, the seconds read from there, half a frame past the
+ *  stretch's end; `hold`, that the picture lasts past where a decoder ends its last frame (Media's hold), so it is
+ *  repeated through explicitly; `grid`, how the constant clock picks its frames (gridOf, atRate: a regular picture's
+ *  from its frame k). The sound is taken from `a`, the first frame's own time, so picture and sound start together,
+ *  up to `end`, where the stretch ends on the source's clock: a variable rate's edge (a frame's start, or the
+ *  picture's end), which its frames made constant can end before or after (0.0167 to 0.4167 s is 9.6 frames at 24
+ *  fps, written as 10), a steady picture's a + total / R. */
+type Stretch = { a: number; total: number; end: number; k: number; seek: number; first: number; tb: string; R: Rate; skip: number; span: number; hold: number; grid: Grid; stop?: { pts: number; tail: number } };
 function framesOf(m: Media, from: number, to: number): Stretch {
   const R = m.rate!, F = R.fps, off = originOf(m);
   const { times, pts, tb } = frameTimes(m);
@@ -1279,11 +1383,10 @@ function framesOf(m: Media, from: number, to: number): Stretch {
       return i <= 0 ? 0 : i >= xs.length ? xs.length - 1 : t - xs[i - 1] < xs[i] - t ? i - 1 : i;
     };
     k = nearest(times, from); a = times[k];
-    const e = nearest(edges, Math.min(to, m.vdur)), [n, d] = tb.split('/').map(Number);
+    const e = nearest(edges, Math.min(to, m.vdur));
     end = edges[e];
-    const ticks = (e < pts.length ? pts[e] - pts[0] : Math.round(end * d / n)) - (pts[k] - pts[0]);
-    total = framesIn(ticks, tb, R);
-    if (e < pts.length && e > k) stop = { tb, pts: ticks, tail: times[e] - times[e - 1] + 1 / F };
+    total = framesIn(ticksBetween(m, k, e), tb, R);
+    if (e < pts.length && e > k) stop = { pts: pts[e] - pts[k], tail: times[e] - times[e - 1] + 1 / F };
   } else {
     // (a steady one: frame f at f / R, its last frame held to the picture's end counted as the frames it shows for)
     const f0 = Math.round(from * F), f1 = Math.min(Math.round(to * F), steadyFrames(m));
@@ -1291,15 +1394,65 @@ function framesOf(m: Media, from: number, to: number): Stretch {
     k = Math.min(Math.max(f0, 0), times.length - 1);
   }
   const skip = Math.max(0, Math.round((a - times[k]) * F));
-  // (the seek a quarter of a tick of its clock before the frame (a microsecond at least), never past halfway back to
-  // the frame before, so that frame is first: ffmpeg puts -ss on the stream's ticks, rounded, and halfway, 17.5 ticks
-  // of 1/75 s, written 0.233333, became 17, the frame before's, which a cut of 60 fps on that clock from its frame 15
-  // then opened on)
-  const tick = m.frames ? timesOf(m.frames).tick : 1e-6;
-  const seek = off + (k > 0 ? times[k] - Math.min((times[k] - times[k - 1]) / 2, Math.max(tick / 4, 1e-6)) : times[k] - 0.0005);
-  return { a, total, end, seek, R, skip, span: a + total / F - (seek - off) + 0.5 / F, hold: m.hold, grid: gridOf(m, R, k), stop };
+  const { seek, first } = startOf(m, k);
+  return { a, total, end, k, seek, first, tb, R, skip, span: off + a + total / F - seek + 0.5 / F, hold: m.hold, grid: gridOf(m, R, k), stop };
 }
 const seekArgs = (s: number) => (s > 0 ? ['-ss', s.toFixed(6)] : []);
+/** WHERE A STRETCH IS DECODED FROM: its first frame (frame k, its time p in ticks) from the keyframe at or before it by
+ *  the time it shows (its packets'), sought a tick before that keyframe, so an open GOP's leading frame (stored after
+ *  the keyframe it shows before, made from frames before that keyframe) has those frames: a seek to the frame itself
+ *  began at that next keyframe, by the time it is stored, and gave the frame after it (a cut of one frame at 0.625 s,
+ *  30 fps on a 1/40 s clock, B-frames in open GOPs, held the frame at 0.65 s). `seek`: that, a whole number of ticks
+ *  after the file's start, to the microsecond (none, decoding from the start, where it would be at or before it), so
+ *  `first`, the frame's time as the filters see it (ffmpeg's times less the seek and the file's start, to the nearest
+ *  tick), is exact, and the stretch is taken from it by that time (constantClock), never by a time in seconds. Which
+ *  frame that gives is checked before anything is written (decodeAt). */
+function startOf(m: Media, k: number, fromStart = false): { seek: number; first: number } {
+  const f = m.frames ?? readFrames(m.file, m.v), p = f.shown[k], [n, d] = f.tb.split('/').map((x) => BigInt(x));
+  const M = 1000000n, start = BigInt(Math.round((+m.format.start_time || 0) * 1e6));
+  let K: number | undefined;
+  for (const x of f.keys) if (x <= p) K = x;
+  if (K !== undefined && !fromStart) {
+    // (a whole number of ticks that is a whole number of microseconds: a multiple of q)
+    const q = d / BigInt(gcd(Number(n * M), Number(d))), j0 = BigInt(K - 1);
+    const j = (j0 >= 0n ? j0 / q : -((-j0 + q - 1n) / q)) * q, ss = j * n * M / d - start;
+    if (ss > 0n) return { seek: Number(ss) / 1e6, first: p - Number(j) };
+  }
+  // (from the start: ffmpeg takes the file's start off its times, rescaled to the nearest tick, a half away from 0)
+  const x = start * d, y = n * M, off = ((2n * (x < 0n ? -x : x) + y) / (2n * y)) * (x < 0n ? -1n : 1n);
+  return { seek: 0, first: p - Number(off) };
+}
+/** A PICTURE'S FRAME k, DECODED WHERE IT IS: decoded from its seek (startOf) and taken from its time there (settb,
+ *  trim), the first frame ffmpeg gives is that frame, at that time; else it is decoded from the file's start
+ *  (`fromStart`: from there only) and checked again; else nothing is written. A frame not there by its time is one
+ *  that doesn't decode from either place (an open GOP's leading frame whose earlier frames the file doesn't hold: a
+ *  stream copy that starts on one) or one decoded at another time than its packets give; either way which frame a
+ *  cut, a burn or a sheet would open on can't be told, so none is guessed, and the file is said to be made again
+ *  (an MP4 of it, which keeps the frames that decode). A packet on the way that doesn't decode is said as a damaged
+ *  file, as when the whole is decoded. Cut, shots, burn (frame 0) and sheet take their frames so. */
+function decodeAt(m: Media, k: number, fromStart = false): { seek: number; first: number } {
+  const f = m.frames ?? readFrames(m.file, m.v);
+  const opens = (x: { seek: number; first: number }) => {
+    const r = run(FFMPEG, ['-nostdin', '-hide_banner', ...seekArgs(x.seek), '-i', m.file, '-map', `0:${m.v.index}`,
+      '-vf', `settb=${f.tb},trim=start_pts=${x.first},showinfo`, '-frames:v', '1', '-f', 'null', '-']);
+    // (a packet on the way that doesn't decode: a damaged file, said as the decoding of the whole is)
+    const bad = decodeError(r.err);
+    if (bad) broke(damaged(`reading ${rel(m.file)}`, bad));
+    const got = /\bn:\s*0\s+pts:\s*(-?\d+)/.exec(r.err);
+    return !!got && +got[1] === x.first;
+  };
+  const s = startOf(m, k, fromStart);
+  if (opens(s)) return s;
+  const z = s.seek > 0 ? startOf(m, k, true) : undefined;
+  if (z && opens(z)) return z;
+  const [n, d] = f.tb.split('/').map(Number), t = (f.shown[k] - f.shown[0]) * n / d;
+  return broke(`${rel(m.file)}: its frame at ${fix(t)} s (timestamp ${f.shown[k]} in ${f.tb} s) isn't a frame ffmpeg decodes at that time, from the keyframe before it or from the file's start: a leading frame of an open GOP whose earlier frames the file doesn't hold (a stream copy that starts on one), or a frame decoded at another time than its packets give. Nothing is written: make an MP4 of it first (ffmpeg -i ${rel(m.file)} -c:v libx264 -crf 16 -c:a aac <name>.mp4) and use that`);
+}
+/** A stretch decoded where its first frame is (decodeAt), its span read from there. */
+function decodedFrom(m: Media, st: Stretch): Stretch {
+  const s = decodeAt(m, st.k);
+  return { ...st, ...s, span: st.span + st.seek - s.seek };
+}
 /** How the fps filter picks a picture's frames at a constant rate R (atRate): null for a steady picture at its own
  *  rate, each of its frames in its own slot (round=near: frame k, within a quarter frame of k / R, is frame k, as snap
  *  and steadyFrames count it); 0 for an irregular one, whose times are what its timestamps say; else a regular
@@ -1354,11 +1507,12 @@ const repeatLast = (R: Rate, hold: number) => (hold > 1e-6 ? [`tpad=stop_mode=cl
  *  fps filter repeats a frame through its end, a held last one included: atRate, before `skip`, so a stretch inside
  *  the hold has its frames; a variable rate's slot k the frame on screen at k / R, its first frame first), `skip`
  *  copies of a frame held from before the stretch left out, and its `total` frames, no more. */
-const constantClock = (s: Stretch) => ['setpts=PTS-STARTPTS',
-  // (a variable rate's stretch that ends on a frame: that frame and those after it left out on its own clock's ticks,
-  // exactly, before its frames are put on the constant clock; its last frame then held through to the end frame's
-  // time and a frame more, which the count cuts off)
-  ...(s.stop ? [`settb=${s.stop.tb}`, `trim=end_pts=${s.stop.pts}`] : []),
+const constantClock = (s: Stretch) => [
+  // (its first frame and those after it taken by their times on the source's own clock (startOf), exactly, before any
+  // time is moved; a variable rate's stretch that ends on a frame: that frame and those after it left out likewise,
+  // before its frames are put on the constant clock; its last frame then held through to the end frame's time and a
+  // frame more, which the count cuts off)
+  `settb=${s.tb}`, `trim=start_pts=${s.first}${s.stop ? `:end_pts=${s.first + s.stop.pts}` : ''}`, 'setpts=PTS-STARTPTS',
   ...atRate(s.R, s.stop ? 0 : s.hold, s.grid), ...(s.stop ? [`tpad=stop_mode=clone:stop_duration=${s.stop.tail.toFixed(6)}`] : []),
   ...(s.skip ? [`trim=start_frame=${s.skip}`, 'setpts=PTS-STARTPTS'] : []), `trim=end_frame=${s.total}`].join(',');
 
@@ -1501,7 +1655,7 @@ async function snap() {
   let video = '';
   let cues = '';  // (words spread over a caption file's cues by shorts.ts words: only a cue's edges are exact)
   let dub = '';   // (--lang: a dub's words, checked against the range as given, which every version shares)
-  let vfr: { tb: string; pts: number[]; times: number[] } | null = null;
+  let vfr: { tb: string; pts: number[]; times: number[] } | null = null, vm: Media | undefined;
   const notes: string[] = [];
   let clipped = 0; // (--media: words past its picture's end, left out)
   if (opt('video')) {
@@ -1580,7 +1734,7 @@ async function snap() {
       const m = media(inputPath(opt('media'), '--media <file>'), true, true);
       if (m.vfr) {
         // (a variable frame rate: the source's own frames, by their timestamps; cut makes the picture constant)
-        vfr = frameTimes(m);
+        vfr = frameTimes(m); vm = m;
         if (R && R.text !== m.rate!.text) notes.push(`--fps ${opt('fps')} is left aside: the frame rate varies, so the edges are the source's own frames`);
         R = m.rate;
         notes.push(`the frame rate varies (${+m.avgFps.toFixed(3)} fps on average, up to ${+fastestOf(m).toFixed(3)}; ${m.irregular}): the edges are the source's own frames, given as their timestamps in its time base (${vfr.tb} s); cut makes the picture a constant ${m.rate!.text} fps`);
@@ -1635,9 +1789,8 @@ async function snap() {
     ? { variable: true, timeBase: vfr.tb, firstPts: vfr.pts[fa], endPts: fb < vfr.pts.length ? vfr.pts[fb] : null, constant: rateText }
     : { first: fa, end: fb, fps: rateText };
   /** The frames the delivered cut has: a constant rate's own, a variable one's once made constant, counted on its
-   *  clock's ticks as cut counts them (framesIn), the end past its last frame the picture's own end. */
-  const tickOf = (f: number) => (f < vfr!.pts.length ? vfr!.pts[f] - vfr!.pts[0] : Math.round(end * +vfr!.tb.split('/')[1] / +vfr!.tb.split('/')[0]));
-  const count = (fa: number, fb: number) => (vfr ? framesIn(tickOf(fb) - tickOf(fa), vfr.tb, R!) : fb - fa);
+   *  clock's ticks as cut counts them (ticksBetween, framesIn), the end past its last frame the picture's own end. */
+  const count = (fa: number, fb: number) => (vfr ? framesIn(ticksBetween(vm!, fa, fb), vfr.tb, R!) : fb - fa);
   const framesSay = (fa: number, fb: number) => vfr
     ? `the source's frames ${fa} to ${fb}, timestamps ${vfr.pts[fa]} up to ${fb < vfr.pts.length ? vfr.pts[fb] : 'its end'} in ${vfr.tb} s; ${count(fa, fb)} frames once made a constant ${rateText} fps`
     : `frames [${fa}, ${fb}) at ${rateText} fps, ${fb - fa} frames`;
@@ -1935,6 +2088,8 @@ function shots() {
   const src = inputPath(positional[0], 'the media: shots <media> --out <dir>');
   const dir = path.resolve(ROOT, opt('out') ?? fail('needs --out <dir> (shots.json and the contact sheets go there)'));
   keepOriginal(dir, `--out ${opt('out')}`, true);
+  const folders = () => checkFolders(dir, (d) => (d === dir ? `--out ${opt('out')}` : `the folder ${rel(d)}, which --out ${opt('out')} would make,`));
+  folders();
   // (a file where its folder goes, or a folder where its file goes: refused before anything is read or written)
   if (existsSync(dir) && !isDir(dir)) fail(`--out ${opt('out')} is a file: shots writes a folder (shots.json and its contact sheets)`);
   const folderAt = (f: string) => { if (isDir(f)) fail(`--out ${opt('out')}: ${rel(f)} is a folder, where shots writes that file: move it, or another --out`); };
@@ -1946,11 +2101,13 @@ function shots() {
   const th = numOpt('threshold', 0.3, (x) => x > 0 && x < 1, 'a scene score between 0 and 1 (0.3 to 0.5 is the usual range)');
   // (the stretch as cut takes it: the frame nearest --from is 0 s, a variable rate made constant, so shots.json's
   // times are the plan's)
-  const st = framesOf(m, from, to), { a, total, seek, R } = st;
+  let st = framesOf(m, from, to);
+  const { a, total, R } = st;
   if (total < 1) fail(`--from ${from} --to ${to}: no whole frame between them`);
+  st = decodedFrom(m, st);
   const F = R.fps, dur = total / F, b = a + dur;
   // (the picture media() read, by its index: left to ffmpeg, a second, larger one was read)
-  const head = [...seekArgs(seek), '-t', st.span.toFixed(6), '-i', src, '-map', `0:${m.v.index}`];
+  const head = [...seekArgs(st.seek), '-t', st.span.toFixed(6), '-i', src, '-map', `0:${m.v.index}`];
   const clock = constantClock(st);
   const r = ffmpeg(['-nostats', ...head, '-vf', `${clock},select='gt(scene,${th})',metadata=print`, '-f', 'null', '-'], `reading ${rel(src)}'s scene scores`);
   const found: { t: number; score: number }[] = [];
@@ -1975,6 +2132,7 @@ function shots() {
     folderAt(f);
   }
   guard(files, (f) => `--out ${opt('out')}: its ${path.basename(f)}`, ' (shots writes none of its files)');
+  folders();
   try { mkdirSync(dir, { recursive: true }); }
   catch (e) { fail(`--out ${opt('out')}: can't make that folder (${(e as Error).message})`); }
   // (each file written to a new file of its own, then put in place, as every mode writes)
@@ -2046,12 +2204,14 @@ function cut() {
   const { W: TW, H: TH } = parseSize(opt('size', '1080x1920')!);
   // the range, half-open, on the picture's frames: the frame nearest --from first (0 s on the cut's clock, where the
   // plan and shots.json start), up to the frame nearest --to; a variable rate made constant, a held frame repeated
-  const st = framesOf(m, from, b0), { a, total, seek, R } = st;
+  let st = framesOf(m, from, b0);
+  const { a, total, R } = st;
   // (a stretch that asks for a frame the stream says it has and its packets don't hold: refused before anything is
   // written, not filled with the frame before it)
   const short = shortOf(m, b0);
   if (short) broke(`${rel(src)}: ${short}. Nothing is written: cut it from a whole copy of the file, or end the cut before its end (--to ${fix(m.vdur)})`);
   if (total < 1) fail(`--from ${from} --to ${b0}: no whole frame between them (the media is ${m.vdur.toFixed(3)} s)`);
+  st = decodedFrom(m, st);
   const F = R.fps, dur = total / F, b = a + dur;
   // the window: the largest of the target's shape in the source, moved across it (or down it, in a taller source)
   const A = TW / TH;
@@ -2121,7 +2281,7 @@ function cut() {
   if (snd) graph += `;[1:${m.a.index}]${snd.filter}[a]`;
   // (a new file of its own, which ffmpeg writes: writing over a hard link at a fixed .part name wrote through it)
   const part = claim(out);
-  ffmpeg([...WHOLE, ...seekArgs(seek), '-t', st.span.toFixed(6), '-i', src, ...(snd ? snd.input : []), '-filter_complex', graph, '-map', '[v]', ...(snd ? ['-map', '[a]'] : []),
+  ffmpeg([...WHOLE, ...seekArgs(st.seek), '-t', st.span.toFixed(6), '-i', src, ...(snd ? snd.input : []), '-filter_complex', graph, '-map', '[v]', ...(snd ? ['-map', '[a]'] : []),
     '-frames:v', String(total), '-c:v', 'libx264', '-preset', 'medium', '-crf', '16', '-pix_fmt', 'yuv420p',
     ...(snd ? ['-c:a', 'aac', '-b:a', '320k', '-ar', '48000', '-ac', '2'] : []), '-movflags', '+faststart', part], `cutting ${rel(src)}`, part);
   // (the frames written, counted as a player shows them: a cut that says 90 frames and holds 60 isn't left as one)
@@ -2390,9 +2550,11 @@ function measureAss(ass: string, W: number, H: number, times: number[], fontsdir
   if (!times.length) return [];
   let at = String(+times[times.length - 1].toFixed(3));
   for (let i = times.length - 2; i >= 0; i--) at = `if(eq(N,${i}),${+times[i].toFixed(3)},${at})`;
+  const work = tmp();
   const graph = `color=c=0x808080:s=${W}x${H}:r=1:d=${times.length},settb=1/1000,setpts='(${at})/TB',`
-    + `ass=filename=${filterPath(ass)}${fontsdir ? `:fontsdir=${filterPath(fontsdir)}` : ''},format=gray[v]`;
+    + `${assFilter(work, ass, fontsdir)},format=gray[v]`;
   const r = run(FFMPEG, ['-nostdin', '-hide_banner', '-loglevel', 'error', '-filter_complex', graph, '-map', '[v]', '-fps_mode', 'passthrough', '-f', 'rawvideo', '-']);
+  drop(work);
   if (r.code !== 0) broke(`libass couldn't draw ${rel(ass)} (ffmpeg exit ${r.code}): ${lastLine(r.err)}`);
   const px = new Uint8Array(r.bytes.buffer, r.bytes.byteOffset, r.bytes.byteLength);
   const size = W * H;
@@ -2537,6 +2699,11 @@ function burn() {
   // stream says at 60 fps once read as the 30 it asked for, and 0.8 s of a 1 s file was written)
   const short = shortOf(m);
   if (short) broke(`${rel(pic)}: ${short}. Nothing is written: burn a whole copy of the file`);
+  // (its first frame, decoded at its time from the start, the picture taken from it by that time: a stream copy that
+  // starts on an open GOP's leading frame, which doesn't decode, once opened on the frame after it a tick early)
+  const start = decodeAt(m, 0, true);
+  // (the captions and their faces as libass is given them: short copies of the run's own)
+  const work = ass ? tmp() : '', captions = ass ? assFilter(work, ass, fontsdir) : '';
   // (--fps caps the rate everywhere in the file, not on average, by the rate rule (rateOver), from the frames'
   // timestamps: a variable rate's 120 fps burst among 12 fps footage averages under 30 and its frames 0 to 60 still
   // come at 120. Over the cap makes the whole picture a constant cap, the stretch said. Its two ends' rounding is
@@ -2582,10 +2749,10 @@ function burn() {
   // a short last sample kept and a last frame held past its own end repeated through it, a steady picture at its own
   // rate keeping each frame in its slot, any other putting on slot k the frame on screen at k / r (atRate))
   const vfOf = (r: Rate | null) => {
-    const vf: string[] = [...progressive(m), 'setpts=PTS-STARTPTS'];
+    const vf: string[] = [...progressive(m), `settb=${m.frames!.tb}`, `trim=start_pts=${start.first}`, 'setpts=PTS-STARTPTS'];
     if (TW !== m.w || TH !== m.h || m.sar !== 1) vf.push(`scale=${TW}:${TH}:flags=lanczos`, 'setsar=1');
     if (r) vf.push(...atRate(r, m.hold, gridOf(m, r)));
-    if (ass) vf.push(`ass=filename=${filterPath(ass)}${fontsdir ? `:fontsdir=${filterPath(fontsdir)}` : ''}`);
+    if (ass) vf.push(captions);
     // (an untagged picture is taken as HD video is, BT.709, and tagged so: players guess otherwise)
     if (!m.v?.color_space || m.v.color_space === 'unknown') vf.push('setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709');
     vf.push('format=yuv420p');
@@ -2752,6 +2919,7 @@ function burn() {
   console.log(`  bitrate ${mbps(fileMbps)} on average, the picture ${mbps(picMbps)} (held near ${MAX_MBPS}; X on the web and Instagram's publishing API take ${POST_MBPS} at most)`);
   for (const x of notes) console.log(`  note: ${x}`);
   console.log(`  check it: bun <skill>/scripts/shorts.ts check ${rel(out)}; look at it: sheet ${rel(out)} --guides --out <file.png>`);
+  if (work) drop(work);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -2791,14 +2959,21 @@ function sheet() {
   ] : [rect(0.05 * m.w, 0.05 * m.h, 0.95 * m.w, 0.95 * m.h, 'yellow')];                          // 90% title-safe (SMPTE ST 2046-1)
   // (each time's frame as shown, read from where that frame starts: a frame held across the time, as a last one held
   // to the picture's end, starts before it, and a seek to the time itself passes it by)
-  const shownTimes = m.frames ? frameTimes(m).times : undefined, off = originOf(m);
-  const seekTo = (t: number) => (shownTimes ? off + shownTimes[Math.max(0, lowerBound(shownTimes, t + 1e-6) - 1)] - 0.0005 : t);
+  const shownTimes = m.frames ? frameTimes(m).times : undefined;
+  // (each frame decoded where it is and taken by its time there, checked (decodeAt): a seek to an open GOP's leading
+  // frame began at the keyframe after it and gave that keyframe)
+  const frameAt = (t: number) => {
+    if (!shownTimes) return { input: ['-ss', Math.max(0, t).toFixed(6)], take: [] as string[] };
+    const s = decodeAt(m, Math.max(0, lowerBound(shownTimes, t + 1e-6) - 1));
+    return { input: seekArgs(s.seek), take: [`settb=${m.frames!.tb}`, `trim=start_pts=${s.first}`] };
+  };
   const work = tmp();
   try {
     times.forEach((at, i) => {
       // (the guides on the picture as it is shown: square pixels first)
-      ffmpeg(['-loglevel', 'error', '-ss', Math.max(0, seekTo(at)).toFixed(6), '-i', src, '-map', `0:${m.v.index}`, '-frames:v', '1',
-        '-vf', [...squarePixels(m), ...marks, `scale=${tw}:${th}`, 'setsar=1', `pad=iw:ih+${band}:0:${band}:color=0x1c1c1c`].join(','),
+      const x = frameAt(at);
+      ffmpeg(['-loglevel', 'error', ...x.input, '-i', src, '-map', `0:${m.v.index}`, '-frames:v', '1',
+        '-vf', [...x.take, ...squarePixels(m), ...marks, `scale=${tw}:${th}`, 'setsar=1', `pad=iw:ih+${band}:0:${band}:color=0x1c1c1c`].join(','),
         '-update', '1', path.join(work, `${String(i + 1).padStart(3, '0')}.png`)], `reading the frame at ${at.toFixed(2)} s`);
     });
     const labels = times.map((at, i) => label(`${at.toFixed(2)} s`, pad + (i % cols) * (tw + pad) + 6, pad + Math.floor(i / cols) * (th + band + pad) + 5, 18));

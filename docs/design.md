@@ -512,7 +512,11 @@ sources), shaped the split:
   stamped (a rounding allowance taken from the rate rule pulled frame 2 of a 50 fps file on a 1/50 s clock into an
   earlier slot and let a frame 1 ms after the first take its place, and a grid counted from zero took 60 fps on a
   1/75 s clock as 0 3 4 7); no frame from the one at `--to` on is shown (a phase snap moved it into the last
-  slot); how frames are picked never changes how many (a shift once wrote 499 of 500), a span's frames counted in
+  slot), and the first frame is the one asked for even in an open GOP (decoded from the keyframe before it and
+  checked; a seek past a leading frame opened a cut on the frame it should have left out); a regular picture
+  ends N periods after its first frame, exactly, unless its packets show a hold (a grid end rounded to its clock
+  first added a frame), the same end `social.ts cover` reads; a stream whose packets carry no presentation time
+  is read from its decoded frames in both scripts; how frames are picked never changes how many (a shift once wrote 499 of 500), a span's frames counted in
   its clock's ticks (two equal spans made 5 and 4 frames by float rounding), and a
   packet that doesn't decode fails the run (a last frame padded to keep the count hid one, written black), and the
   sound stops at the source's frame edge nearest `--to`, silence to the copy's end (a click 5 ms past the
@@ -636,8 +640,12 @@ sources), shaped the split:
   into a picture of one second, starting 2 s into its file, returned the last frame; 0.35 s on a 0.35 s picture
   passed as 350 ticks times 0.001), and that frame taken by its own time, the seek only saying where decoding
   starts (a fixed half-millisecond step back took a frame 0.5 ms earlier, and laid a transparent video's
-  cover on black alone). Cover and preview are both made before either is written, so a run that fails writes
-  neither.
+  cover on black alone); a stream whose packets carry no presentation time (an AVI or MPEG-PS with B-frames) is
+  read from its decoded frames' times, as ffmpeg's filters see them (read from the packets, every frame came one
+  early), and the first frame is taken as decoding gives it. Both names are checked before any work (a name
+  Windows can't hold, a device's name, one past 255 characters), and cover and preview are put in place together,
+  the files they replace set aside and put back if either can't be, so a failed run leaves both names as they
+  were (a preview that couldn't be renamed left a new cover behind).
 - **Speech without a script.** A talk filmed elsewhere has no timed words; `align.py transcribe` makes them
   on the machine (faster-whisper, free), and they are read before captions are drawn from them. Transcribe,
   `song` (the corrected transcript aligned) and `check` all decode the file where a player plays it: from its
@@ -664,7 +672,8 @@ sources), shaped the split:
   spaces where the timed words say nothing of them.
 - **Nothing written over what is read.** Every script refuses an output that is one of its inputs, by path
   or by file identity (a hard link), the inputs it finds for itself included (a dub's track, the words); a
-  stretch never writes a whole video's subtitles, by any name or through any linked folder, existing or not,
+  stretch never writes in a folder where a whole video's subtitles go, by any name or through any link, existing
+  or not,
   nor a voice the language's file doesn't follow. Files
   are written as new ones renamed over the old, so another name for the old (a hard link) keeps its bytes, and
   the new one is a file of the run's own, created where no file was, so nothing left beside it is touched or
@@ -673,7 +682,8 @@ sources), shaped the split:
   at their own name). A
   short writes nothing in a project video's folder but inside its `shorts/`, nor in any folder that folder
   reaches through a link, nor over a file its `video.json` names, made yet or not, whatever it reads and by
-  whatever name, and a run that would write one of its files there writes none (a dub's
+  whatever name, nor makes a folder at a name it reserves, and a run that would write one of its files there
+  writes none (a dub's
   cut sent to `audio/mix.wav` replaced the original's mix; so did the passage's own sound read from `out/`, a write
   through a junction, one through a chain of them, and `shots` over a storyboard and poster `video.json` named
   outside its folder): every write passes one check, the folders known by their identity on disk, not their
