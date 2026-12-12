@@ -121,7 +121,8 @@ short's record and captions), nor in any folder it reaches through a link, nor o
 names, made yet or not, nor a folder made at such a name: a run that would write any of its files or make any of
 its folders there, by any name, writes none of them (`shots` checks its list and its sheets first), whatever was read (a dub's cut written to `audio/mix.wav`
 replaced the original's mix, and so did the passage's own sound read from `out/`, and a write through a chain of
-links), and its files go to `out/<video>/shorts/<name>/`. On Windows a name ending in a dot or a space, or holding
+links), and its files go to `out/<video>/shorts/<name>/`. A link in the video's folder to a place not made yet keeps that
+place too (a run made the original's reserved `audio/mix.wav` a folder there). On Windows a name ending in a dot or a space, or holding
 a colon, is refused too: it names another file there. Every file is written whole into a new file of the run's
 own beside it, under a short name (`.<8 hex>.part.<ext>`, so a long name still fits), created so no other file
 can be that one, then renamed into place: a hard link at its name, or a
@@ -192,7 +193,11 @@ reports are always the words its frames hold. A source
 whose frame rate varies (a dropped frame in a steady recording too; `snap`'s note names the gap) has no frame
 numbers to give: `snap` says so and gives the edges as the source's own
 timestamps (`range.firstPts`, `range.endPts` in `range.timeBase`), with the constant rate `cut` makes it
-(`range.constant`); copy those instead of `frames`. A `--from` past the source's end, a stretch with no
+(`range.constant`); copy those instead of `frames`. Its words are those in the sound a cut of that range
+delivers, from its first frame for its frames at the constant rate (`sound` in `--json`), which can end before the
+stretch's last stamped time: `snap` widens the range by whole frames until that sound carries every word asked
+for, and names a word it can't (`clipped`: at the picture's end, or before the next word). `cut` prints a note
+when its sound ends early (a one-frame range once lost the only word in it, silently). A `--from` past the source's end, a stretch with no
 frame in it, or one that makes no whole frame at the constant rate (a single 120 fps frame made 24), is
 refused. Captions timed from a caption file's cues (`shorts.ts words`) know only where each
 cue starts and ends: an edge inside a cue is an estimate, and `snap` says that too.

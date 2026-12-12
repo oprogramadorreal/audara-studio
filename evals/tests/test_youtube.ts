@@ -4,7 +4,7 @@
 // own subtitles, an older project's package as it is) and shoot's diagnostics (a font that doesn't load, a
 // character a font lacks, a missing image, the exit codes), and niche's numbers against a local stand-in for the
 // Data API. No network, no paid call; shoot and check start a local Chrome. Run: bun evals/tests/test_youtube.ts
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync, existsSync, linkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync, copyFileSync, existsSync, linkSync, symlinkSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -600,6 +600,38 @@ try {
       n1.code === 0 && /youtube\.ts srt writes the video's own subtitles where it always has, videos\/v\/youtube\/subtitles\.en\.srt, while videos\/v\/languages\/en\/ has none; subtitles\.ts, run directly, rewrites that file in place while it is there/.test(n1.out)
       && n2.code === 0 && inPlace.test(n2.out) && n3.exitCode === 0 && inPlace.test(n3out) && existsSync(path.join(nv, 'youtube', 'subtitles.en.srt')) && !existsSync(path.join(nv, 'languages', 'en', 'subtitles.en.srt'))
       && ![n1.out, n2.out, n3out].some((o) => /0\.24\.0|writes a new one/.test(o)), [n1.out, n2.out, n3out].join('\n'));
+
+    // codex's eighteenth review: languages/en/ a junction to youtube/ makes languages/en/subtitles.en.srt and
+    // youtube/subtitles.en.srt one file, and check called them two copies, "delete the other": the one there is. One
+    // file now, checked once; and youtube/es/ a junction to languages/es/ (its translation there) names no older copy
+    const kp = project('linked-own', { 'youtube/subtitles.en.srt': srt('Our garden blooms.') }), kv = path.join(kp, 'videos', 'v');
+    mkdirSync(path.join(kv, 'languages'), { recursive: true });
+    symlinkSync(path.join(kv, 'youtube'), path.join(kv, 'languages', 'en'), 'junction');
+    const lk1 = at(kp, ['check', '--video', 'v', '--full']);
+    const qp = project('linked-language', { 'languages/en/subtitles.en.srt': srt('Our garden blooms.'), 'languages/es/narration.txt': 'Nuestro jardín florece.\n',
+      'languages/es/title.txt': 'Un jardín\n', 'languages/es/description.txt': 'Sobre un jardín.\n', 'languages/es/subtitles.es.srt': srt('Nuestro jardín florece.') }), qv = path.join(qp, 'videos', 'v');
+    symlinkSync(path.join(qv, 'languages', 'es'), path.join(qv, 'youtube', 'es'), 'junction');
+    const lq1 = at(qp, ['check', '--video', 'v', '--full']);
+    expect('check: a linked folder makes two paths one file: never "two copies" or "an older copy" to delete, and it is checked once',
+      !/two copies|older copy|delete/.test(lk1.out) && (lk1.out.match(/ok\s+subtitles\.en\.srt/g) ?? []).length === 1
+      && !/older copy|delete/.test(lq1.out) && /ok\s+subtitles\.es\.srt/.test(lq1.out), lk1.out + lq1.out);
+    // (two files, the older reached through youtube/ a junction out of the video's folder, as to another video's: two
+    // copies, the current one named to upload, and the older never one to delete, since it may be another's; nor
+    // checked as one to upload)
+    const lop = project('linked-away', { 'languages/en/subtitles.en.srt': srt('Our garden blooms.'), 'youtube/subtitles.en.srt': srt('Old words.') }), lov = path.join(lop, 'videos', 'v');
+    renameSync(path.join(lov, 'youtube'), path.join(lop, 'shared-yt'));
+    symlinkSync(path.join(lop, 'shared-yt'), path.join(lov, 'youtube'), 'junction');
+    const lo1 = at(lop, ['check', '--video', 'v', '--full']);
+    expect('check: an older copy through a linked folder out of the video\'s: two copies, upload the current one, the other left as it may be another\'s',
+      /two copies[^\n]*upload languages\/en\/subtitles\.en\.srt and leave the other: it is outside the video's folder/.test(lo1.out) && !/delete/.test(lo1.out)
+      && (lo1.out.match(/ok\s+subtitles\.en\.srt/g) ?? []).length === 1, lo1.out);
+    // (languages/es/ a junction to youtube/: the older youtube/subtitles.en.srt, reached as languages/es/'s too, was
+    // checked as a second English file to upload. An older copy by any path is never one)
+    const lep = project('linked-es-older', { 'languages/en/subtitles.en.srt': srt('Our garden blooms.'), 'youtube/subtitles.en.srt': srt('Old words.') }), lev = path.join(lep, 'videos', 'v');
+    symlinkSync(path.join(lev, 'youtube'), path.join(lev, 'languages', 'es'), 'junction');
+    const le1 = at(lep, ['check', '--video', 'v', '--full']);
+    expect('check: an older copy reached through another language\'s linked folder is still the older copy, never checked as one to upload',
+      /two copies[^\n]*delete the other/.test(le1.out) && (le1.out.match(/ok\s+subtitles\.en\.srt/g) ?? []).length === 1, le1.out);
   }
 
   // shoot: a Korean face draws its characters a square wide, as the fallback does; it is still the face that draws

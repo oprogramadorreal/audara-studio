@@ -60,13 +60,16 @@
 //             player shows them (those an edit list hides left out): one whose frames don't all sit on a steady rate
 //             (frame k at k / rate within a quarter frame, none missing: a phone's varying rate, a dropped frame) is
 //             said to vary, where, and its edges are the source's own frames, given as their timestamps in its time
-//             base, with the constant rate cut makes it; a steady one ends at its last frame's end, counted (one
-//             held past its rate's frame, as many as it shows for, which cut repeats it as), never past what its
-//             packets hold (a download cut short, its frames missing, said). Its words are those heard while the
-//             picture lasts: one past its end left out, said, one across it cut to it, said. A --from past the
-//             source's end, a stretch with no frame left, or edges whose frames make no whole frame at the constant
-//             rate cut makes (a variable rate's frames 1/120 s apart, at 24 fps), is refused (exit 2), as cut would
-//             refuse it. --video reads data/words.json where the
+//             base, with the constant rate cut makes it; the words a range holds are those in the sound a cut of it
+//             delivers (from its first frame for its frames at that rate, which can end before the source's frames
+//             were timed to), the end moved later by whole frames until it carries every word asked for, else each
+//             it can't carry said, clipped (in text, and in JSON's "clipped"; "sound" is that span); a steady one
+//             ends at its last frame's end, counted (one held past its rate's frame, as many as it shows for, which
+//             cut repeats it as), never past what its packets hold (a download cut short, its frames missing,
+//             said). Its words are those heard while the picture lasts: one past its end left out, said, one across
+//             it cut to it, said. A --from past the source's end, a stretch with no frame left, or edges whose
+//             frames make no whole frame at the constant rate cut makes (a variable rate's frames 1/120 s apart, at
+//             24 fps), is refused (exit 2), as cut would refuse it. --video reads data/words.json where the
 //             words are heard, by soundtrack's scripts/heard.ts (beside this skill: subtitles.ts and youtube-package's
 //             check read them by it too). First, which file played, the mix among them, is the one they were timed
 //             on: by its sha256 (words.json's audioSha256; else, kept none, for a path the words name, "audio" or
@@ -122,7 +125,8 @@
 //             [--size 1080x1920]
 //             A plain MP4's stretch at 9:16 (or --size), from the frame nearest --from up to the one nearest --to, its
 //             sound from that first frame's time. The cut is a constant rate: one that varies (as snap reads it) made
-//             constant (its rate, where it varies and the first frame's time, said), each frame the source's frame on
+//             constant (its rate, where it varies and the first frame's time, said, and its sound's end, said, when
+//             its frames at that rate end before the source's were timed to), each frame the source's frame on
 //             screen at its time, its first frame first, its sound to the edge nearest --to and silence where the
 //             constant rate's last frame runs past it (the source's sound there left out), a frame held past its rate's
 //             frame repeated through its end (a steady picture's last one, shown from 1.967 to 3 s at 30 fps, is 31
@@ -252,7 +256,7 @@
 // libass since 2026-01-13; ffmpeg-full isn't put on PATH: FFMPEG="$(brew --prefix ffmpeg-full)/bin/ffmpeg").
 // Debian and Ubuntu: sudo apt install ffmpeg.
 
-import { closeSync, copyFileSync, existsSync, fstatSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, fstatSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -465,18 +469,22 @@ function writeNew(out: string, text: string, ext?: string) {
   place(file, out);
 }
 const INPUT_KEYS = ['media', 'ass', 'audio', 'plan', 'words'];
-/** Where the file system puts a path: the deepest part of it that exists, through its links (the system's own
- *  realpath: a junction followed, an 8.3 short name and the case as stored), and the rest as named. */
-function real(p: string): string {
-  let head = path.resolve(p);
-  const tail: string[] = [];
-  for (;;) {
-    try { head = realpathSync.native(head); break; } catch {}
-    const up = path.dirname(head);
-    if (up === head) break;
-    tail.unshift(path.basename(head)); head = up;
+/** Where the file system puts a path, there or not yet: the deepest part of it that exists, through its links (the
+ *  system's own realpath: a junction followed, an 8.3 short name and the case as stored), and the rest as named; a
+ *  link to a place not there yet taken to where it leads (writing there makes that place, and the link then leads to
+ *  it), as soundtrack's subtitles.ts places a path (placeOf), its own last part followed too. videos/v/audio a
+ *  junction to a shared/ not made yet once let words --out shared/mix.wav/words.json make a folder of the mix.wav
+ *  video.json names there, and audio --out shared/mix.wav write that mix: the path stopped above the link. */
+function real(p: string, hops = 0): string {
+  const r = path.resolve(p), rest: string[] = [];
+  for (let dir = r; ; ) {
+    try { return path.join(realpathSync.native(dir), ...rest); } catch {}
+    if (hops < 32) try { return real(path.join(path.resolve(path.dirname(dir), readlinkSync(dir)), ...rest), hops + 1); } catch {}
+    const up = path.dirname(dir);
+    if (up === dir) return r;
+    rest.unshift(path.basename(dir));
+    dir = up;
   }
-  return path.join(head, ...tail);
 }
 /** A path compared as the file system compares names (its case folded where the system folds it). */
 const caseOf = (p: string) => (WIN || process.platform === 'darwin' ? p.toLowerCase() : p);
@@ -505,12 +513,17 @@ function videoFolders(): string[] {
  *  and, through each link to a folder (a junction, a symbolic link), the folders it leads to and theirs, each once (a
  *  link back up ends there), its own shorts/ folder left out wherever it is reached (where shorts/ is that folder
  *  itself, not a link to another). Only folders are read, never a file's details: a video folder of 2,000 folders
- *  and 20,000 files added 0.1 s to a run, one of 10,000 folders 0.5 to 0.7 s. Read once a run. videos/v/audio a junction to shared/, and out/j one to
- *  videos/v/audio, once let out/j/mix.wav replace the mix: its name is in out/, its place in shared/. */
+ *  and 20,000 files added 0.1 s to a run, one of 10,000 folders 0.5 to 0.7 s. Read once a run. videos/v/audio a
+ *  junction to shared/, and out/j one to videos/v/audio, once let out/j/mix.wav replace the mix: its name is in out/,
+ *  its place in shared/. A link to a place not there yet has no identity: where it leads is kept by its place
+ *  (LINKED, real), the folder or file it will be. */
 let KEPT: Map<string, { v: string; at: string }> | undefined;
+/** The places the walk's links lead to that aren't there yet (a junction to a folder not made, a link to a file not
+ *  made), each where it is (real) with its video and the link: the video's, made or not, as the folders it reaches. */
+let LINKED: { place: string; v: string; at: string }[] = [];
 function keptFolders(): Map<string, { v: string; at: string }> {
   if (KEPT) return KEPT;
-  KEPT = new Map();
+  KEPT = new Map(); LINKED = [];
   for (const v of videoFolders()) {
     const F = path.join(ROOT, 'videos', v), S = path.join(F, 'shorts');
     const own = isDir(S) && caseOf(real(S)) === caseOf(path.join(real(F), 'shorts')) ? idOf(S) : undefined;
@@ -524,6 +537,7 @@ function keptFolders(): Map<string, { v: string; at: string }> {
       for (const e of entries) {
         const c = path.join(d, e.name);
         if (e.isDirectory() || (e.isSymbolicLink() && isDir(c))) queue.push(c);
+        else if (e.isSymbolicLink() && !existsSync(c)) LINKED.push({ place: real(c), v, at: c });
       }
     }
   }
@@ -561,7 +575,8 @@ function namedFiles(): Map<string, { v: string; file: string; key: string }> {
  *  exists (a file's own folder, shots' folder itself) is none the video's folder reaches (keptFolders), whatever way
  *  it is named, but the video's folder itself where the output goes in its shorts/ folder not made yet; and the
  *  output, a file or a folder, is no file its video.json names (namedFiles), made or not (a folder made where one
- *  goes keeps it from being made). audio --video v --lang es --out
+ *  goes keeps it from being made), nor inside a place a link in the video's folder leads to that isn't there yet
+ *  (LINKED). audio --video v --lang es --out
  *  videos/v/audio/mix.wav once replaced the mix dub.py measures the dub against; so did one from a render of the
  *  short, which reads nothing in videos/, and through videos/v made a junction elsewhere, a shorts/ junction to
  *  videos/v/audio, and a junction to a junction (out/j to videos/v/audio, itself one to shared/). On Windows a name
@@ -593,6 +608,9 @@ function keepOriginal(p: string, who: string, folder = false, tail = '') {
   // (the video's folder itself, its shorts/ not made yet: the output goes in that shorts/ folder, which it may)
   const toShorts = k && k.at === path.join(ROOT, 'videos', k.v) && caseOf(rest[0]) === 'shorts' && (folder || rest.length > 1);
   if (k && !toShorts) fail(`${who} is inside videos/${k.v}/ by another way to it (it is ${rel(path.join(k.at, path.relative(d, target)))}, through a link or another name for the folder), the original video's folder, which a short leaves as it was (only its shorts/ folder takes the short's record and captions): write it to out/${k.v}/shorts/<name>/${tail}`);
+  // (where a link in a video's folder leads, not there yet: the video's, as it will be once made)
+  const rt = real(target), l = (keptFolders(), LINKED).find((x) => inside(rt, x.place));
+  if (l) fail(`${who} is where ${rel(l.at)} leads (${rel(l.place)}, not made yet), a link in videos/${l.v}/, the original video's folder, which a short leaves as it was (only its shorts/ folder takes the short's record and captions): write it to out/${l.v}/shorts/<name>/${tail}`);
   const n = namedFiles().get(idOf(target) ?? '') ?? namedFiles().get(`@${caseOf(real(target))}`);
   if (n) fail(`${who} is ${rel(n.file)}, the file videos/${n.v}/video.json names (${n.key}), which a short leaves as it was: write it to out/${n.v}/shorts/<name>/${tail}`);
 }
@@ -1329,6 +1347,15 @@ function frameTimes(m: Media): { tb: string; pts: number[]; times: number[] } {
   return { tb, pts, times: pts.map((p) => (p - pts[0]) * n / d) };
 }
 const SR = 48000;
+/** THE SOUND A CUT DELIVERS, on the source's clock: from its first frame's time `a` for its `total` frames at the
+ *  constant rate R (frames / fps), never past `end`, where the stretch ends on the source's clock. One span, which cut
+ *  takes its sound by (soundOn) and snap reads a range's words by: a variable rate's frames made constant can last
+ *  less than the times they were stamped at, and the sound then stops before the stretch's end (30 frames at 30 fps
+ *  on a 1/40 s clock, each time rounded down: frames 5 to 6, 0.15 to 0.2 s, one frame, carried the sound to 0.1833 s,
+ *  and the word at 0.187-0.197 s snap said they held was silent in the cut). */
+function deliveredSound(a: number, total: number, R: Rate, end: number): { start: number; end: number } {
+  return { start: a, end: Math.min(a + total * R.den / R.num, end) };
+}
 /** The input and the filter that take `dur` seconds of a file's sound from `a` s on its picture's clock (0 at its
  *  first displayed frame; a file with no picture, at its sound's start): exactly round(dur * 48000) samples of 48 kHz
  *  stereo float, the sound where the file plays it. A sound that starts after the picture keeps its silence before it
@@ -1802,9 +1829,20 @@ async function snap() {
   const n = words.length;
   const say = (ws: Word[]) => ws.map((w) => w.w).join(' ');
   const quote = (s: string, max = 60) => (s.length > max ? s.slice(0, max - 1) + '…' : s);
-  /** The words frames [fa, fb) hold, to the microsecond (one ending where they start, or starting where they end,
-   *  isn't in them): what snap reports for the frames it returns, in every case. */
-  const held = (fa: number, fb: number) => words.filter((w) => w.end > T(fa) + TOL && w.start < T(fb) - TOL);
+  /** Where the sound a cut of frames [fa, fb) delivers ends (deliveredSound: from the first frame's time for its
+   *  frames at the rate cut makes, never past the end frame's time), as cut takes it. */
+  const soundEnd = (fa: number, fb: number) => deliveredSound(T(fa), count(fa, fb), R!, T(fb)).end;
+  /** The words frames [fa, fb) hold, in the sound a cut of them delivers, to the microsecond (one ending where it
+   *  starts, or starting where it ends, isn't in it): what snap reports for the frames it returns, in every case. */
+  const held = (fa: number, fb: number) => words.filter((w) => w.end > T(fa) + TOL && w.start < soundEnd(fa, fb) - TOL);
+  /** The end frame fb moved later by whole frames until the sound a cut delivers carries words i0 to i1, never into
+   *  the word after (part of it would be heard) nor past the picture's end. */
+  const fitEnd = (fa: number, fb: number, i0: number, i1: number) => {
+    const need = Math.max(...words.slice(i0, i1 + 1).map((w) => w.end)), next = i1 + 1 < n ? words[i1 + 1].start : Infinity;
+    let f = fb;
+    while (soundEnd(fa, f) < need - TOL && f < nFrames && soundEnd(fa, f + 1) <= next + TOL) f++;
+    return f;
+  };
   const sentencesOf = (ws: Word[]) => (ws.length ? ws.filter((w) => w.sent).length + (ws[ws.length - 1].sent ? 0 : 1) : 0);
 
   // a dub's words against the range as given: the short's picture is cut on one range for every version, so a dub's
@@ -1903,11 +1941,17 @@ async function snap() {
   const toCutsWord = words[last].end > given.to + TOL;
   const toInside = sB > last;
   const endWord = sB;
-  const a = startEdge(startWord), b = endEdge(endWord);
+  const a = startEdge(startWord), b0 = endEdge(endWord), b = { ...b0, f: fitEnd(a.f, b0.f, startWord, endWord) };
   if (!(b.f > a.f)) fail(`--from ${fix(given.from)} --to ${fix(given.to)}: the passage's words lie past the source's end (${fix(end)} s, ${endFrom}): no frame holds them`);
   whole(a.f, b.f);
   if (a.touch) notes.push(a.touch);
   if (b.touch) notes.push(b.touch);
+  // (the sound a cut delivers (deliveredSound) carrying every word asked for: the end later by whole frames where it
+  // can be, else each word it can't carry said, clipped)
+  const heardTo = soundEnd(a.f, b.f), moved = b.f - b0.f;
+  if (moved) notes.push(`the end is ${moved} frame${moved === 1 ? '' : 's'} later than its words alone ask, at ${at(b.f)} s: a cut's sound runs from its first frame for its frames at ${rateText} fps, to ${fix(heardTo, 4)} s here, shorter than the source's frames were timed, and so carries "${words[endWord].w}"`);
+  const unheard = words.slice(startWord, endWord + 1).filter((w) => w.end > heardTo + TOL);
+  for (const w of unheard) notes.push(`"${w.w}" (${fix(w.start)}-${fix(w.end)} s) is clipped: the sound a cut of this range delivers ends at ${fix(heardTo, 4)} s (its ${count(a.f, b.f)} frame${count(a.f, b.f) === 1 ? '' : 's'} at ${rateText} fps from ${at(a.f)} s), and it can't end later without ${b.f >= nFrames ? 'going past the picture\'s end' : `taking in part of "${words[endWord + 1].w}"`}`);
   // (words spread over a caption's cue: an edge inside a cue rests on an estimated word time)
   const estimate = { from: !!cues && !words[startWord].first, to: !!cues && !words[endWord].last };
   if (estimate.from) {
@@ -1928,7 +1972,7 @@ async function snap() {
     let i1 = last;
     if (toInside) { i1 = last; while (i1 >= i0 && !words[i1].sent) i1--; }
     if (i0 <= i1 && i0 <= last && i1 >= first) {
-      const ia = startEdge(i0), ib = endEdge(i1);
+      const ia = startEdge(i0), ib = { f: fitEnd(ia.f, endEdge(i1).f, i0, i1) };
       // (only a range that holds a whole frame at the cut's rate: one snap would refuse isn't offered)
       if (ib.f > ia.f && count(ia.f, ib.f) >= 1) inward = { from: at(ia.f), to: at(ib.f), text: say(held(ia.f, ib.f)) };
     }
@@ -1962,6 +2006,7 @@ async function snap() {
   const result = {
     fps: rateText, source, given,
     range: range(a.f, b.f), from: at(a.f), to: at(b.f), frames, seconds: t4(secs),
+    sound: { from: at(a.f), to: heardTo }, clipped: unheard.map((w) => ({ w: w.w, start: w.start, end: w.end })),
     text: say(passage), words: passage.length, sentences,
     edges: {
       from: { moved: Math.abs(at(a.f) - given.from) > 0.5 / F, estimate: estimate.from, why: why('from'), ...edgeWords(startWord, 'from') },
@@ -2277,7 +2322,8 @@ function cut() {
   // to the sample, from the first frame's time up to where the stretch ends on the source's clock (st.end): a variable
   // rate's frames made constant can run past the edge it picked (0.0167 to 0.4167 s, 9.6 frames at 24 fps, is 10, to
   // 0.4333 s), and silence fills that, never the sound after the edge (a click at 0.425 s was heard)
-  const snd = m.a ? soundOn(m, a, dur, st.end) : undefined;
+  const heard = deliveredSound(a, total, R, st.end);
+  const snd = m.a ? soundOn(m, a, dur, heard.end) : undefined;
   if (snd) graph += `;[1:${m.a.index}]${snd.filter}[a]`;
   // (a new file of its own, which ffmpeg writes: writing over a hard link at a fixed .part name wrote through it)
   const part = claim(out);
@@ -2297,6 +2343,8 @@ function cut() {
   if (m.sar !== 1) console.log(`  note: the source's pixels aren't square (${sarText(m)}: stored ${m.stored.w}x${m.stored.h}, shown ${m.w}x${m.h}): the window is placed on the picture as it is shown, and the cut has square pixels`);
   if (m.vfr) console.log(`  note: the source's frame rate varies (${+m.avgFps.toFixed(3)} fps on average; ${m.irregular}): the cut starts on its frame at ${fix(a, 4)} s (the one nearest --from), its sound from there, and is a constant ${R.text} fps, a frame repeated or left out where the source's rate changed${m.a && st.end < b - 0.5 / SR ? `; its sound ends at the source's frame edge at ${fix(st.end, 4)} s (the one nearest --to), silence after it to the cut's end at ${fix(b, 4)} s` : ''}`);
   else if (Math.abs(a - from) > 0.001 || Math.abs(b - Math.min(b0, m.vdur)) > 0.001) console.log(`  note: on the source's frames: --from ${from} --to ${b0} cut from the frame nearest each (${fix(a, 4)} s, and ${fix(b, 4)} s, the end frame not included)`);
+  // (its frames made constant lasting less than their stamped times: the sound after theirs isn't in the cut, said)
+  if (m.a && heard.end < st.end - 0.5 / SR) console.log(`  note: its sound ends at ${fix(heard.end, 4)} s (its ${total} frame${total === 1 ? '' : 's'} at ${R.text} fps from ${fix(a, 4)} s), before the stretch's end on the source's clock at ${fix(st.end, 4)} s: what the source plays between them isn't in the cut. snap --media ${rel(src)} --words <words.json> says a word that falls there, and widens a range until the sound a cut delivers carries its words`);
   if (b0 > m.vdur + 0.001) console.log(`  note: --to ${b0} is past the media's end: the cut ends there (${b.toFixed(3)} s)`);
   if (m.a) { const sp = soundSpan(m); if (sp.start > a + 0.01) console.log(`  note: the source's sound starts ${sp.start.toFixed(3)} s after its first frame (${(sp.start - a).toFixed(3)} s into the cut): kept there, silence before it`); }
   for (const s of segs) {

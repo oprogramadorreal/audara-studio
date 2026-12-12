@@ -82,13 +82,16 @@
 //          first frame without it) of its first video stream (the one it reports),
 //          at the size it shows, in square pixels (a video of non-square pixels, 720x480 of 2:3 shown square,
 //          gives 480x480), or the image given at its own size, as an sRGB JPEG, about quality 93, lowered until
-//          the file is under 8 MB (Instagram's limit for a cover; the others take more). --preview: a PNG of it
+//          the file is under 8 MB (Instagram's limit for a cover; the others take more). A frame ffmpeg doesn't
+//          decode at its time (a stream copy that starts on an open GOP's leading frame) is refused, as shorts.ts
+//          refuses it, and nothing is written. --preview: a PNG of it
 //          at full size, beside the centre 3:4 the Instagram profile grid shows and small (135 px wide, as a feed
 //          shows a cover), labelled. --out and --preview never name the source or each other, by another name or
 //          a hard link either, nor a name the file system can't hold (on Windows <>:"|?*, a dot or a space at
-//          its end, CON or NUL; anywhere, over 255 characters). Both are made before either is written, and put in
-//          place together, so a run that fails leaves both names as they were. Each is written whole into a file
-//          made new beside it under a short name of the run's own (.3f9a2c71.part.jpg, created exclusively); the
+//          its end, CON or NUL; anywhere, over 255 characters), nor one a folder the other needs. Both are made
+//          before either is written, and their folders last, and put in place together, so a run that fails
+//          leaves both names as they were, and no folder it made. Each is written whole into a file made new
+//          beside it under a short name of the run's own (.3f9a2c71.part.jpg, created exclusively); the
 //          file at its name is set aside under another and put back if either can't be put in place, else
 //          removed: a hard link at either name leaves the file it links to as it was, and a file already beside it
 //          (cover.part.jpg, the user's or an earlier output) is never touched.
@@ -97,7 +100,7 @@
 // often: when a platform's own page says otherwise, the page is right, and LIMITS is what to update.
 
 import { randomBytes } from 'node:crypto';
-import { closeSync, copyFileSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { TLD_COUNTRY, TLD_GENERIC } from './twitter-text-tlds';
@@ -590,9 +593,11 @@ type Media = {
   audio?: { codec: string; profile: string; rate: number; channels: number; kbps?: number };
 };
 /** A picture's frames on its stream's own clock (frameRates): `ticks`, each frame's time after the first, one per
- *  time shown, whole numbers; a tick is `n`/`d` seconds; `span`, the time they show, in ticks; `first`, the first
- *  frame's own time on that clock, as its packet gives it (frame k's is first + ticks[k]). */
-type Clock = { ticks: number[]; n: number; d: number; span: number; first: number };
+ *  time shown, whole numbers; a tick is `n`/`d` seconds; `span`, the time they show, in ticks, the whole tick at or
+ *  after where they end; `end`, where they end, as pictureEnd gives it (31.2 ticks for 26 frames at 50 fps on 1/60 s);
+ *  `first`, the first frame's own time on that clock, as its packet gives it (frame k's is first + ticks[k]);
+ *  `decoded`, read from its frames as the decoder gives them (shownFrames: its packets give no pts). */
+type Clock = { ticks: number[]; n: number; d: number; span: number; end: number; first: number; decoded: boolean };
 
 /** A positive number from ffprobe's text, or undefined ("N/A", 0, nothing). */
 const positive = (x: unknown) => { const n = parseFloat(String(x ?? '')); return Number.isFinite(n) && n > 0 ? n : undefined; };
@@ -737,7 +742,8 @@ function shownFrames(file: string, vs: any): Shown | undefined {
   const r = run([FFPROBE, '-v', 'error', '-select_streams', idx, '-show_entries', `packet=${exact ? 'pts,dts,duration' : 'pts_time,dts_time,duration_time'},flags`, '-of', 'csv=p=0', file]);
   if (r.code !== 0) return undefined;
   let rows = r.out.split('\n').map((line) => line.trim().split(','));
-  if (rows.some((p) => packetTime(p) !== undefined && !Number.isFinite(parseFloat(p[0])))) {
+  const decoded = rows.some((p) => packetTime(p) !== undefined && !Number.isFinite(parseFloat(p[0])));
+  if (decoded) {
     const f = run([FFPROBE, '-v', 'error', '-select_streams', idx, '-show_entries', `frame=${exact ? 'best_effort_timestamp,duration' : 'best_effort_timestamp_time,duration_time'}`, '-of', 'csv=p=0', file]);
     if (f.code !== 0) return undefined;
     let prev: number | undefined, prevDur = 0;
@@ -764,9 +770,9 @@ function shownFrames(file: string, vs: any): Shown | undefined {
   }
   if (!at.size) return undefined;
   const times = [...at.keys()].sort((a, b) => a - b);
-  return { times, n, d, tick, last: at.get(times[times.length - 1])!, reach };
+  return { times, n, d, tick, last: at.get(times[times.length - 1])!, reach, decoded };
 }
-type Shown = { times: number[]; n: number; d: number; tick: number; last: number; reach: number };
+type Shown = { times: number[]; n: number; d: number; tick: number; last: number; reach: number; decoded?: boolean };
 
 /** A video's rates from the frames it shows (shownFrames), one per time shown: a frame a microsecond or less after the
  *  one before ((p_k - p_prev) x n x 1,000,000 <= d, in whole ticks of n/d s: float seconds put a 1 µs tick just over
@@ -810,7 +816,7 @@ function frameRates(s: Shown, vs: any): { times: number[]; gaps: number[]; tick:
   const cut = says !== undefined ? shortOfStream(ticks, s.reach - s.times[0], s.last, grid ? grid.P / tick : undefined, says, positive(vs.nb_frames) ?? 0) : null;
   const R = grid ? 1 / grid.P : period > 0 ? 1 / period : 0;
   const short = cut ? `its stream says ${(says! * tick).toFixed(3)} s (${num(cut.held + cut.missing)} frames at ${fpsText(R)}) and its packets hold ${(cut.reach * tick).toFixed(3)} s (${num(cut.held)} frame${cut.held === 1 ? '' : 's'}): the file is short of what it says, its last frame${cut.missing === 1 ? '' : 's'} missing (a download cut short?)` : undefined;
-  return { times, gaps, tick, span, period, regular: !!grid, P: grid?.P, fps: span > 0 ? snap(ticks.length, span, tick) : undefined, clock: { ticks, n, d, span: spanT, first: s.times[0] }, short };
+  return { times, gaps, tick, span, period, regular: !!grid, P: grid?.P, fps: span > 0 ? snap(ticks.length, span, tick) : undefined, clock: { ticks, n, d, span: spanT, end: pic.end, first: s.times[0], decoded: !!s.decoded }, short };
 }
 /** WHERE A PICTURE ENDS, in ticks of its own clock after its first shown frame. One rule, which shorts.ts and social.ts
  *  keep word for word. `shown`: its frames, one per time shown, in ticks after the first; `at`: its last frame's time;
@@ -2011,6 +2017,13 @@ function cover() {
     const problem = p ? destinationProblem(p) : undefined;
     if (problem) fail(`--${k} ${opt(k)}${problem}`);
   }
+  // (nor is one a folder the other needs: --preview cover.jpg/preview.png made a folder cover.jpg, then failed, and
+  // left it there)
+  if (previewArg) {
+    const fold = (p: string) => (process.platform === 'win32' || process.platform === 'darwin' ? p.toLowerCase() : p);
+    const [a, b] = [fold(outFile), fold(path.resolve(previewArg))];
+    if (b.startsWith(a + path.sep) || a.startsWith(b + path.sep)) fail(`--out ${outArg} and --preview ${previewArg}: one names a folder the other needs, so it can't be a file too: name them apart`);
+  }
   const image = /\.(png|jpe?g|webp|bmp|tiff?)$/i.test(src);
   if (image && opts.has('at')) fail('--at picks a frame of a video: an image is its own frame');
   // (--at as a float for the seek with no frames read, and exactly as typed, a fraction, for the stream's clock)
@@ -2036,11 +2049,13 @@ function cover() {
   // --at falls before the picture's end: with its frames read, counted from its first shown frame to the end of its
   // last, the picture's length check reports (its span: 30 frames shown from 2 s of a file whose sound runs 0 to 3 s
   // last 1 s, and --at 1.5 is past them; seven frames at 20 fps on a 1/1000 s clock end at 350 ticks, and --at 0.35
-  // is past them, 0.349 not); with none read, the file's length
+  // is past them, 0.349 not); its end where pictureEnd puts it, read to a millionth of a tick (a float's error either
+  // side of an edge left out) and never rounded up to a whole one, so cover takes the times shorts.ts's length holds (26 frames at 50 fps on
+  // 1/60 s end at 31.2 ticks, 0.520 s: 0.530 was taken as the end was rounded to 32); with none read, the file's length
   if (c) {
     const whole = m.duration !== undefined && Math.abs(m.duration - v.span!) > 5e-4 ? ` of the ${m.duration.toFixed(2)} s file` : '';
     const from = v.origin! > 5e-4 || whole ? `, its picture from its first frame (at ${v.origin!.toFixed(2)} s${whole})` : '';
-    if (reaches(c.span)) fail(`--at ${atSaid}: the video lasts ${v.span!.toFixed(2)} s${from}`);
+    if (BigInt(Math.round(c.end * 1e6)) * N * atX.den <= upTo * 1_000_000n) fail(`--at ${atSaid}: the video lasts ${v.span!.toFixed(2)} s${from}`);
   } else if (!image && m.duration !== undefined && at >= m.duration) fail(`--at ${atSaid}: the video lasts ${m.duration.toFixed(2)} s`);
   // the frame on screen at --at: the last one shown at or before it, on the stream's own clock from its first shown
   // frame (probe's), taken by its own time, never by an offset from it: a seek to --at itself passes a frame shown
@@ -2050,10 +2065,12 @@ function cover() {
   // as probe read it, and the one taken is the one at that time, within half a tick of its clock either side, where no
   // other can be; decoding stops just after it (trim). The seek only says where decoding starts (-noaccurate_seek: the
   // keyframe at or before the frame before it); a frame decoding from there doesn't give (an open GOP's leading frame,
-  // made from frames before its keyframe) is taken decoding from the start. The first frame (no --at, or one before
-  // the second frame) is the first one decoding gives, by no time (a time read wrong can't miss it). With no frames
-  // read, the seek is to --at
-  let shownFrom = '', pick: { seek?: number; filter: string } | undefined;
+  // made from frames before its keyframe) is taken decoding from the start. The first frame of a stream read from its
+  // decoded frames (its packets give no pts) is the first one decoding gives, by no time; any other's first frame is
+  // taken at its own time too (a stream copy starting on an open GOP's leading frame, at 0, decodes first at 0.025 s:
+  // taken by no time, that was the cover for --at 0.01, a picture that starts after it). With no frames read, the seek
+  // is to --at
+  let shownFrom = '', pick: { seek?: number; filter: string; missing?: string } | undefined;
   if (c) {
     const { ticks, n, d } = c;
     let k = 0;
@@ -2073,7 +2090,11 @@ function cover() {
     while (10n ** BigInt(q) * N < 8n * D) q++;
     const [lo, hi] = [-1n, 1n].map((h) => decimal((2n * P + h) * N, 2n * D, q));
     const end = decimal((2n * P + 1n) * N * 1000n + 2n * D, 2000n * D, 6);
-    pick = k > 0 ? { seek: Math.max(0, v.origin! + ticks[k - 1] * n / d), filter: `trim=end=${end},select='between(t,${lo},${hi})',setpts=PTS-STARTPTS,` } : { filter: 'setpts=PTS-STARTPTS,' };
+    // (a frame that doesn't come out at its time, from its seek or from the start, is said, as shorts.ts says it, and
+    // nothing is written: which frame shows there can't be told)
+    const missing = `${rel(src)}: its frame at ${(ticks[k] * n / d).toFixed(3)} s (timestamp ${P} in ${n}/${d} s) isn't a frame ffmpeg decodes at that time, from the keyframe before it or from the file's start: a leading frame of an open GOP whose earlier frames the file doesn't hold (a stream copy that starts on one), or a frame decoded at another time than its packets give. Nothing is written: make an MP4 of it first (ffmpeg -i ${rel(src)} -c:v libx264 -crf 16 -c:a aac <name>.mp4) and use that`;
+    pick = k === 0 && c.decoded ? { filter: 'setpts=PTS-STARTPTS,' }
+      : { seek: k > 0 ? Math.max(0, v.origin! + ticks[k - 1] * n / d) : undefined, filter: `trim=end=${end},select='between(t,${lo},${hi})',setpts=PTS-STARTPTS,`, missing };
   }
 
   // the frame as RGB, read through the video's own colour matrix and range (HD is BT.709, SD BT.601 when the file
@@ -2106,7 +2127,8 @@ function cover() {
     };
     let t = take(pick?.seek);
     if (pick?.seek !== undefined && t.code === 0 && !existsSync(rgb)) t = take();
-    if (t.code !== 0 || !existsSync(rgb)) fail(`ffmpeg couldn't take the frame: ${t.err.trim().split('\n').pop() || (pick ? 'none decoded at its time' : 'it gave none')}`);
+    if (t.code === 0 && !existsSync(rgb) && pick?.missing) { console.error(`social: ${pick.missing}`); process.exit(1); }
+    if (t.code !== 0 || !existsSync(rgb)) fail(`ffmpeg couldn't take the frame: ${t.err.trim().split('\n').pop() || 'it gave none'}`);
     // then JPEG at ffmpeg's finest step (-q:v 2), or the finest under 8 MB. (Said outright: left to ffmpeg, the
     // step to JPEG's YCbCr keeps a video's BT.709 tag and shifts the colours.)
     const trial = (q: number) => {
@@ -2132,8 +2154,17 @@ function cover() {
     const preview = previewArg ? previewSheet(best.f, W, H, path.resolve(previewArg), tmp) : undefined;
     // (both put in place together or neither (installAll): never written into a file --out or --preview names, which
     // can be a hard link to another, nor over one beside it)
+    // (the folders they need made last, once everything is checked, and taken away again, those the run made and only
+    // while empty, if it then fails)
+    const madeDirs: string[] = [];
+    process.on('exit', (code) => { if (code !== 0) for (const dir of [...madeDirs].sort((x, y) => y.length - x.length)) try { rmdirSync(dir); } catch {} });
     for (const f of [outFile, preview?.out]) {
-      if (f) try { mkdirSync(path.dirname(f), { recursive: true }); } catch (e) { fail(`can't make the folder for ${rel(f)} (${(e as Error).message})`); }
+      if (!f) continue;
+      const dir = path.dirname(f);
+      try {
+        const first = mkdirSync(dir, { recursive: true });
+        if (first) for (let x = dir; ; x = path.dirname(x)) { madeDirs.push(x); if (path.resolve(x) === path.resolve(first) || path.dirname(x) === x) break; }
+      } catch (e) { fail(`can't make the folder for ${rel(f)} (${(e as Error).message})`); }
     }
     installAll([{ out: outFile, bytes: readFileSync(best.f) }, ...(preview ? [{ out: preview.out, bytes: readFileSync(preview.made) }] : [])]);
     // (--at to as many decimals as it was given, two at least: 0.349 isn't said as 0.35; then when the frame taken

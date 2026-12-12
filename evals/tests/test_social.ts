@@ -46,11 +46,13 @@
 // included; a frame of non-square pixels drawn square; of two video streams, the one it reports; the frame on screen at
 // --at, the last shown at or before it, taken by its own time (frames 0.5 ms apart on a 1 MHz clock, a frame a tick
 // after the one before on 1/90000 s, a transparent video's, an open GOP's leading frames, an AVI's with B-frames and
-// packets without a pts), and --at within the picture, from its first frame, its end exact in ticks on a millisecond
-// and a microsecond clock, --at said as typed (17 decimals, 101); never written through an output that is a hard link
-// to another file, nor over a file beside it at its .part name (one linked, an earlier output, the source); a folder
-// at --out or --preview; names of 240 letters; a preview name it can't hold refused before the cover is written, and
-// on Windows the cover put back where the preview, open elsewhere, can't be put in place).
+// packets without a pts; a stream copy that starts on a leading frame refused, as shorts.ts refuses it), and --at
+// within the picture, from its first frame, its end exact in ticks on a millisecond and a microsecond clock and where
+// pictureEnd puts it between ticks, --at said as typed (17 decimals, 101); never written through an output that is
+// a hard link to another file, nor over a file beside it at its .part name (one linked, an earlier output, the
+// source); a folder at --out or --preview; names of 240 letters; a preview name it can't hold refused before the cover is written, and
+// one named as a folder of the other, refused before any folder is made; on Windows the cover put back where the
+// preview, open elsewhere, can't be put in place, and the folders the run made taken away).
 // Needs ffmpeg and ffprobe (libvpx-vp9 and libx265 for two groups, skipped without); no network, no paid call.
 // Run: bun evals/tests/test_social.ts
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -1641,6 +1643,28 @@ try {
     return { at: at ?? '(none)', ok: res.code === 0 && px.length === 3 && px.every((x, i) => Math.abs(x - want[i]) < 60), got: `${px.join(',')}: ${res.out}` };
   });
   expect('cover: an AVI with B-frames, its packets without a pts (the first at dts 0): no --at and 0.02 give its first frame, 0.49 frame 14, 0.5 frame 15, 0.99 its last', aviPts === 'N/A,0' && aviCases.every((x) => x.ok), `${aviPts}\n${aviCases.filter((x) => !x.ok).map((x) => `${x.at}: ${x.got}`).join('\n')}`);
+  // a first frame its packets time but ffmpeg doesn't decode at that time (a stream copy starting on an open GOP's
+  // leading frame: timestamp 0, the first frame decoded at 256 ticks of 1/10240 s; a review found the cover with no
+  // --at and at 0.01 taken by no time, a picture that starts after 0.01): refused as shorts.ts refuses it, nothing
+  // written, an MP4 of it advised; a time from that first decoded frame on is taken
+  const gopMarker = "geq=lum='if(lt(X,16)*lt(Y,16),24+10*mod(N,20),lum(X,Y))':cb='if(lt(X,16)*lt(Y,16),128,cb(X,Y))':cr='if(lt(X,16)*lt(Y,16),128,cr(X,Y))'";
+  const gopSource = clip('gop.mp4', ['-f', 'lavfi', '-i', 'testsrc2=s=64x64:r=30:d=2', '-vf', `${gopMarker},settb=1/40,setpts='floor(N*40/30)'`, '-fps_mode', 'passthrough', '-enc_time_base', '1/40', '-c:v', 'libx264', '-preset', 'medium', '-bf', '3', '-x264-params', 'keyint=10:min-keyint=10:open_gop=1:scenecut=0', '-video_track_timescale', '40', '-pix_fmt', 'yuv420p']);
+  const gopCopy = clip('gop-lead.mp4', ['-ss', '0.625', '-i', path.join(root, gopSource), '-c', 'copy']);
+  const copyCases = ([[undefined, 1], ['0.01', 1], ['0.03', 0]] as const).map(([at, code]) => {
+    const out = `out/v/gop-lead-${at ?? 'first'}.jpg`, res = run(['cover', gopCopy, ...(at ? ['--at', at] : []), '--out', out]);
+    const ok = res.code === code && existsSync(path.join(root, out)) === (code === 0) && (code === 0 || /gop-lead\.mp4: its frame at 0\.000 s \(timestamp 0 in 1\/\d+ s\) isn't a frame ffmpeg decodes at that time[\s\S]*Nothing is written: make an MP4 of it first/.test(res.out));
+    return { at: at ?? '(none)', ok, got: `${res.code}: ${res.out}` };
+  });
+  expect('cover: a stream copy starting on an open GOP\'s leading frame (timestamp 0, not decoded there): no --at and --at 0.01 are refused as shorts.ts refuses it, nothing written (exit 1); --at 0.03 takes the frame decoded at 0.025 s', copyCases.every((x) => x.ok), copyCases.filter((x) => !x.ok).map((x) => `${x.at}: ${x.got}`).join('\n'));
+  // --at within the picture's end as pictureEnd puts it, never rounded up to a whole tick (a review found 26 frames at
+  // 50 fps on 1/60 s, ending at 31.2 ticks, 0.520 s as shorts.ts says, taking --at 0.530: the end was read as 32; 30
+  // frames at 30 fps on 1/40 s, ending at 1 s, are checked against shorts.ts below)
+  const gridFloor = clip('grid-floor.mp4', ['-f', 'lavfi', '-i', 'color=black:s=64x64:r=50', '-frames:v', '26', '-vf', "geq=lum='16+7*N':cb=128:cr=128,settb=1/60,setpts='floor(N*60/50)'", '-fps_mode', 'passthrough', '-enc_time_base', '1/60', '-c:v', 'libx264', '-qp', '0', '-bf', '0', '-pix_fmt', 'yuv420p', '-video_track_timescale', '60']);
+  const endCases = ([['0.519', 0], ['0.52', 2], ['0.53', 2]] as const).map(([at, code]) => {
+    const out = `out/v/grid-floor-${at}.jpg`, res = run(['cover', gridFloor, '--at', at, '--out', out]);
+    return { at, ok: res.code === code && existsSync(path.join(root, out)) === (code === 0) && (code === 0 || new RegExp(`--at ${at.replace('.', '\\.')}: the video lasts 0\\.52 s`).test(res.out)), got: `${res.code}: ${res.out}` };
+  });
+  expect('cover: 26 frames at 50 fps on 1/60 s, each time rounded down, end at 0.520 s: --at 0.519 takes the last, 0.52 and 0.53 are refused (exit 2)', endCases.every((x) => x.ok), endCases.filter((x) => !x.ok).map((x) => `${x.at}: ${x.got}`).join('\n'));
   // what is already beside an output is left as it is (a review found shorts.ts removing a finished output named
   // story.part.json, its intermediate name, when writing story.json; the cover and the preview had the same name):
   // an earlier cover and preview named x.part.jpg and p.part.png keep their bytes when x.jpg and p.png are written, a
@@ -1676,8 +1700,17 @@ try {
     return { name, ok: res.code === 2 && readFileSync(keptCover, 'utf8') === 'original' && /--preview out\/v\/.*(past the 255|is a file, not a folder|Windows can't give|device's name)/.test(res.out), got: res.out };
   });
   expect(`cover: a preview named with 256 characters or under a file${win ? ', or with ? or a colon, NUL, or a folder ending in a dot' : ''} is refused before anything is written, the cover as it was, nothing of the run's own left (exit 2)`, badRuns.every((x) => x.ok) && ownLeft().length === 0, `${ownLeft().join(' ')}\n${badRuns.filter((x) => !x.ok).map((x) => `${x.name.slice(0, 20)}: ${x.got}`).join('\n')}`);
+  // one destination named as a folder of the other (a review found --preview cover.jpg/preview.png refused only once
+  // a folder cover.jpg was made, and left there; the reverse too): refused before any folder is made
+  const crossed = [['out/v/apart/cv.jpg', 'out/v/apart/cv.jpg/p.png'], ['out/v/apart/pv.png/cv.jpg', 'out/v/apart/pv.png']].map(([out, preview]) => {
+    rmSync(path.join(root, 'out', 'v', 'apart'), { recursive: true, force: true });
+    const res = run(['cover', partSrc, '--out', out, '--preview', preview]);
+    return { out, ok: res.code === 2 && !existsSync(path.join(root, 'out', 'v', 'apart')) && /one names a folder the other needs/.test(res.out), got: `${res.code}: ${res.out}` };
+  });
+  expect('cover: --out x.jpg with --preview x.jpg/p.png, and --preview p.png with --out p.png/x.jpg, are refused before any folder is made (exit 2)', crossed.every((x) => x.ok), crossed.filter((x) => !x.ok).map((x) => `${x.out}: ${x.got}`).join('\n'));
   // where the preview can't be put in place once both are made (a file open elsewhere: held here by PowerShell
-  // without leave to rename it, so Windows only), the cover is put back: a run that fails leaves both names as they were
+  // without leave to rename it, so Windows only), the cover is put back: a run that fails leaves both names as they were,
+  // and the folders it made for them are taken away again
   if (win) {
     const [lockedPreview, ready] = [path.join(root, 'out', 'v', 'locked.png'), path.join(root, 'out', 'v', 'locked.txt')];
     writeFileSync(keptCover, 'original');
@@ -1685,9 +1718,11 @@ try {
     const holder = Bun.spawn(['powershell', '-NoProfile', '-Command', `$f = [System.IO.File]::Open('${lockedPreview}', 'Open', 'Read', 'Read'); Set-Content -Path '${ready}' -Value ok; Start-Sleep 60; $f.Close()`], { stdout: 'ignore', stderr: 'ignore' });
     for (let i = 0; i < 300 && !existsSync(ready); i++) await Bun.sleep(100);
     const lockedRun = run(['cover', partSrc, '--out', 'out/v/kept.jpg', '--preview', 'out/v/locked.png']);
+    const madeFor = run(['cover', partSrc, '--out', 'out/v/fresh/deep/c.jpg', '--preview', 'out/v/locked.png']);
     holder.kill();
     await holder.exited;
     expect('cover: where the preview can\'t be put in place (open elsewhere, on Windows), the cover is put back as it was and the preview left as it was, nothing of the run\'s own left (exit 2)', existsSync(ready) && lockedRun.code === 2 && /can't replace out[\\/]v[\\/]locked\.png/.test(lockedRun.out) && readFileSync(keptCover, 'utf8') === 'original' && readFileSync(lockedPreview, 'utf8') === 'old preview' && ownLeft().length === 0, `${ownLeft().join(' ')}\n${lockedRun.out}`);
+    expect('cover: a run that fails so, its cover in folders it made (out/v/fresh/deep), takes those folders away again (exit 2)', existsSync(ready) && madeFor.code === 2 && /can't replace out[\\/]v[\\/]locked\.png/.test(madeFor.out) && !existsSync(path.join(root, 'out', 'v', 'fresh')) && ownLeft().length === 0, `${madeFor.code}: ${madeFor.out}`);
   }
   r = run(['cover', good, '--out', 'out/v/cover.png']);
   expect('cover: --out must be a JPEG', r.code === 2 && /a cover is a JPEG/.test(r.out), r.out);

@@ -2699,7 +2699,10 @@ it was read as current again; a stretch never does, since an empty one written t
 video's only subtitles), older notes are read only for the same translation (old
 notes once entered a new Spanish text), and a stretch never writes in a folder where a whole video's subtitles go, under any name or through any
 link, those folders listed through their links and the destination resolved from its deepest existing folder
-(a language folder that was itself a junction let a stretch delete the only subtitles).
+(a language folder that was itself a junction let a stretch delete the only subtitles, and so did a words
+folder reached through one), nor under a whole video's name or beside one; an older copy that is the same file
+by another path is no second copy, and one that is another video's file is never removed as stale (the run
+stops instead).
 Subtitles, `snap` and YouTube's check take the words where they are heard, by one module, soundtrack's
 `heard.ts` (three copies differed in every review): in the mix, only when the video plays that mix, it was made
 from these words and it is the file the record made (trusting the record alone moved an SRT 4 s for a video that
@@ -2760,14 +2763,16 @@ warning, which Facebook's documents don't settle), and `social.ts cover` for a c
 ticks (a seek to 5.99 s in a 6 s file, its last frame shown from 5.967, found none; 1.5 s into a one-second
 picture that starts 2 s into its file returned its last frame; 0.35 s passed a 0.35 s picture by a float), taken by its own time (a fixed seek step back took the frame
 before, 0.5 ms earlier, and turned a transparent video's cover black), a stream with no presentation times read from
-its decoded frames (an AVI with B-frames lost its cover, then took each frame one early), and cover and preview
-put in place together, the old ones put back on failure (a preview that couldn't be renamed left a new cover). A short's sound and picture share one clock, the first
+its decoded frames (an AVI with B-frames lost its cover, then took each frame one early), any other frame at its own time or refused (an open GOP's
+leading frame gave a later one), the end exact, and cover and preview put in place together, the old ones put
+back and new folders removed on failure (a preview that couldn't be renamed left a new cover). A short's sound and picture share one clock, the first
 displayed frame's: a cut that started the sound at zero once moved a tone that began 0.8 s late to the first
 frame. A dub's track is taken only when `dub.py` finds it current, so one whose freshness can't be told is
 refused too. No script writes over its own input, the ones it finds itself and hard links included (a dub cut
 once replaced its language's 12 s track with 1 s), and a short writes nothing in a project video's folder but inside
 its `shorts/`, nor in a folder it reaches through a link, nor over a file its `video.json` names, made yet or not,
-nor make a folder at such a name, every write passing one check, the folders known by their identity on disk (a dub's cut sent to `audio/mix.wav`
+nor make a folder at such a name, nor write where its links lead, made yet or not (a junction to a folder not
+made yet let a run make the reserved mix a folder), every write passing one check, the folders known by their identity on disk (a dub's cut sent to `audio/mix.wav`
 replaced the original's mix, as did the passage's own sound read from `out/`, a write through a junction, one
 through a chain of them, and `shots` over a storyboard and poster named outside the folder). Every output is written into a new file of
 the run's own, under a short name so a long one still fits, and renamed into place (a hard-linked `.part` carried a write into the original's mix, a fixed `.part`
@@ -2783,7 +2788,9 @@ a failure (padding the last frame hid one, written black), a regular picture on 
 (30 fps on 1/40 s was cut at 40) and ending N periods after its first frame unless its packets show a hold (it lost its last frame, then a
 grid end rounded to its clock first added one), the same end in `social.ts cover`, no frame from `--to`'s on (a
 phase snap put it in the last slot, and a seek past an open GOP's leading frame made the cut that excluded frame),
-packets with no presentation time read from the decoded frames (an AVI's cuts opened a frame early), a span's frames counted in ticks (two six-tick spans made 5 and 4), its sound ending at the frame
+packets with no presentation time read from the decoded frames (an AVI's cuts opened a frame early),
+`snap`'s words those in the sound a cut delivers, widened to carry them or named (a one-frame range lost its only
+word), a span's frames counted in ticks (two six-tick spans made 5 and 4), its sound ending at the frame
 edge nearest `--to` (a click past it was heard), every step on the one picture stream `check` reads (with a second,
 larger stream, `shots` showed it and `cut` the other); a file is over a top rate when its frames run ahead of a clock ticking at it by more than their
 timestamps' rounding, one stray frame set aside in a picture that isn't regular, from five frames up (a steady

@@ -87,7 +87,8 @@
 // no edit lists is the stretch's length with the AAC priming); nothing written in a project's video folder (any with
 // a video.json, whatever is read, by its name, through a junction or a junction to one, an 8.3 name or
 // \\localhost\c$, a shorts/ junction elsewhere kept too) but inside its own shorts/ folder, nor over a file its
-// video.json names (made or not), nor a folder over one, a folder without one left free, every file a run writes (shots' too) checked
+// video.json names (made or not), nor a folder over one, nor where a link in it leads not made yet, a folder
+// without one left free, every file a run writes (shots' too) checked
 // before any is written; every write to a new file of the run's own with a short name in the output's folder, a
 // hard link at the output replaced and a file at an old .part name kept, a 245-character output written (captions
 // of such a name burned); --out
@@ -95,7 +96,8 @@
 // stretch decoded from the keyframe before it and taken from its first frame by its time (an open GOP's leading
 // frame); packets without a pts (an AVI with B-frames, MPEG-PS) read from the frames as decoded; a
 // variable rate made constant from its first frame, counted on its clock's ticks, none of its frames from the end
-// frame on, its sound to the edge it picked and silence after, and a cap showing at each slot the frame on screen
+// frame on, its sound to the edge it picked and silence after (the words a range holds those in the sound its cut
+// delivers, a word it can't carry said, clipped), and a cap showing at each slot the frame on screen
 // then in the source's true time (a regular picture's on its grid from its phase, an irregular one's by its own
 // timestamps), its end kept (500 frames at 30 made 29.97 are 500; 30 on a 1/40 s clock are 30; 26 at 50 fps on a
 // 1/60 s clock, their times rounded up, down or to the nearest, 26, none held, nor a last frame that lasts a step
@@ -2538,6 +2540,64 @@ try {
     });
     expect('cut, burn and check: an AVI with B-frames and an MPEG-PS file, their packets without a pts, read from their frames as decoded: cut from 0.467, 0.5 and 0.967 s opens on frames 14, 15 and 29, burn is its 30 frames, check 1.000 s; TS, MKV and MP4 alike, read from their packets',
       noPts.every((x) => x.ok), noPts.map((x) => x.detail).join('\n'));
+  }
+  {
+    // (codex's review of d639ea5. 1: the words a range holds are those in the sound a cut of it delivers, from its
+    // first frame for its frames at the constant rate: 30 frames at 30 fps on a 1/40 s clock, each time rounded down,
+    // a 10 ms beep at 0.187-0.197 s, the word "Beep." there: snap --pre 0 --post 0 gave 0.15-0.2 s, one frame, whose
+    // cut carried the sound to 0.1833 s, every sample silent. Now the end is a frame later, 0.225 s, the sound to
+    // 0.2167 s, the beep in the cut. Its neighbours: cut 0.15-0.2 and 0.05-0.2 s say their sound ends before the
+    // stretch's end; a word at the picture's end, and one a word right after it blocks, said clipped, in text and JSON)
+    ff(['-f', 'lavfi', '-i', 'color=black:s=64x64:r=30', '-frames:v', '30', '-vf', "geq=lum='16+7*N':cb=128:cr=128,settb=1/40,setpts='floor(N*40/30)'",
+      '-fps_mode', 'passthrough', '-enc_time_base', '1/40', '-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '0', '-bf', '0', '-pix_fmt', 'yuv420p', '-video_track_timescale', '40', 'c40b.mp4']);
+    ff(['-i', 'c40b.mp4', '-f', 'lavfi', '-i', "aevalsrc='if(between(t,0.187,0.197),0.8*sin(2*PI*1000*t),0)':s=48000:d=1", '-c:v', 'copy', '-video_track_timescale', '40', '-c:a', 'pcm_s16le', '-f', 'mov', 'beep40.mov']);
+    write('beep-words.json', JSON.stringify({ lines: [{ words: [{ w: 'Beep.', start: 0.187, end: 0.197 }] }] }));
+    write('beep-blocked.json', JSON.stringify({ lines: [{ words: [{ w: 'Beep.', start: 0.187, end: 0.197 }, { w: 'Boop.', start: 0.205, end: 0.3 }] }, { words: [{ w: 'End.', start: 0.98, end: 0.999 }] }] }));
+    const loud = (f: string) => pcm(f).filter((v) => Math.abs(v) > 0.1).length;
+    const tight = ['--pre', '0', '--post', '0', '--json'];
+    const sn = run(['snap', '--media', 'beep40.mov', '--words', 'beep-words.json', '--from', '0.187', '--to', '0.197', ...tight]), sj = json(sn.out);
+    const cutOf = (from: string, to: string, o: string) => run(['cut', 'beep40.mov', '--from', from, '--to', to, '--plan', 'held-plan.json', '--size', '64x64', '--out', o]);
+    const onSnap = sn.code === 0 ? cutOf(String(sj.from), String(sj.to), 'out/beep.snap.mp4') : { code: -1, out: '' };
+    const old1 = cutOf('0.15', '0.2', 'out/beep.1.mp4'), old4 = cutOf('0.05', '0.2', 'out/beep.4.mp4');
+    const endsEarly = (r: { out: string }, from: string) => new RegExp(`its sound ends at 0\\.1833 s \\(its \\d frames? at 30/1 fps from ${from.replace('.', '\\.')}0* s\\), before the stretch's end on the source's clock at 0\\.2000 s: what the source plays between them isn't in the cut`).test(r.out);
+    const blocked = run(['snap', '--media', 'beep40.mov', '--words', 'beep-blocked.json', '--from', '0.187', '--to', '0.197', ...tight]), bj = json(blocked.out);
+    const atEnd = run(['snap', '--media', 'beep40.mov', '--words', 'beep-blocked.json', '--from', '0.98', '--to', '0.999', '--pre', '0', '--post', '0']);
+    const atEndJ = json(run(['snap', '--media', 'beep40.mov', '--words', 'beep-blocked.json', '--from', '0.98', '--to', '0.999', ...tight]).out);
+    expect('snap and cut: the words a range holds are those in the sound its cut delivers: a beep at 0.187-0.197 s, 30 fps on a 1/40 s clock rounded down, snaps to 0.15-0.225 s (two frames, the sound to 0.2167 s), not one frame whose sound ends at 0.1833, and its cut carries the beep; cut 0.15-0.2 and 0.05-0.2 say their sound ends at 0.1833 s; a word a word right after it blocks, and one at the picture\'s end, said clipped, in text and JSON',
+      sn.code === 0 && sj.from === 0.15 && sj.to === 0.225 && sj.frames === 2 && Math.abs(sj.sound?.to - 0.65 / 3) < 1e-9 && sj.clipped?.length === 0 && sj.text === 'Beep.'
+        && onSnap.code === 0 && loud('out/beep.snap.mp4') >= 380 && old1.code === 0 && endsEarly(old1, '0.15') && old4.code === 0 && endsEarly(old4, '0.05')
+        && blocked.code === 0 && bj.to === 0.2 && bj.clipped?.map((w: any) => w.w).join(' ') === 'Beep.' && bj.notes?.some((x: string) => /"Beep\." \(0\.187-0\.197 s\) is clipped: the sound a cut of this range delivers ends at 0\.1833 s .*taking in part of "Boop\."/.test(x))
+        && atEnd.code === 0 && /note: "End\." \(0\.980-0\.999 s\) is clipped: the sound a cut of this range delivers ends at 0\.9833 s \(its 1 frame at 30\/1 fps from 0\.95 s\), and it can't end later without going past the picture's end/.test(atEnd.out)
+        && atEndJ.clipped?.map((w: any) => w.w).join(' ') === 'End.',
+      [`snap: ${sn.out}`, `cut on it: loud ${loud('out/beep.snap.mp4')}\n${onSnap.out}`, `cut 0.15-0.2:\n${old1.out}`, `cut 0.05-0.2:\n${old4.out}`, `blocked: ${blocked.out}`, `at the end: ${atEnd.out}`].join('\n'));
+    // (2: a link in a video's folder to a place not made yet keeps that place, by where it leads: videos/v6/audio a
+    // junction to a shared6/ not made, video.json naming audio/mix.wav, words --out shared6/mix.wav/words.json made a
+    // folder of that mix, and audio --out shared6/mix.wav wrote it. Its neighbours, each refused (exit 2), nothing made:
+    // the name in another case, a junction elsewhere to shared6, one to the video's link, a deeper link
+    // (deep/a/b to store6/b, naming deep/a/b/track.wav), a link to a link not made (chain to hop6, itself to
+    // store6/hop), and a link outside into a video's folder not made (out/k6 to videos/w6/newdir); another folder free)
+    write(path.join('videos', 'v6', 'video.json'), JSON.stringify({ fps: 30, audio: [{ file: 'audio/mix.wav' }, { file: 'deep/a/b/track.wav' }, { file: 'chain/m.wav' }] }));
+    write(path.join('videos', 'w6', 'video.json'), JSON.stringify({ fps: 30 }));
+    mkdirSync(path.join(root, 'videos', 'v6', 'deep', 'a'), { recursive: true });
+    const links: [string, string][] = [[path.join('videos', 'v6', 'audio'), 'shared6'], [path.join('videos', 'v6', 'deep', 'a', 'b'), path.join('store6', 'b')], ['hop6', path.join('store6', 'hop')],
+      [path.join('videos', 'v6', 'chain'), 'hop6'], [path.join('out', 'j6'), 'shared6'], [path.join('out', 'n6'), path.join('videos', 'v6', 'audio')], [path.join('out', 'k6'), path.join('videos', 'w6', 'newdir')]];
+    for (const [at, to] of links) symlinkSync(path.join(root, to), path.join(root, at), 'junction');
+    const folding6 = process.platform === 'win32' || process.platform === 'darwin';
+    const reserved6 = [
+      ['words', 'en.srt', '--out', 'shared6/mix.wav/words.json'], ['audio', '--media', 'spiky.wav', '--from', '0', '--to', '1', '--out', 'shared6/mix.wav'],
+      ['words', 'en.srt', '--out', 'shared6/other/words.json'], ...(folding6 ? [['words', 'en.srt', '--out', 'SHARED6/MIX.WAV/words.json']] : []),
+      ['words', 'en.srt', '--out', 'out/j6/mix.wav/words.json'], ['audio', '--media', 'spiky.wav', '--from', '0', '--to', '1', '--out', 'out/j6/mix.wav'],
+      ['words', 'en.srt', '--out', 'out/n6/x/words.json'], ['words', 'en.srt', '--out', 'store6/b/track.wav/words.json'],
+      ['audio', '--media', 'spiky.wav', '--from', '0', '--to', '1', '--out', 'store6/b/track.wav'], ['audio', '--media', 'spiky.wav', '--from', '0', '--to', '1', '--out', 'store6/hop/m.wav'],
+      ['shots', 'whole60.mp4', '--out', 'store6/hop/sh'], ['words', 'en.srt', '--out', 'out/k6/words.json'],
+    ].map((a) => ({ a, r: run(a) }));
+    const made6 = ['shared6', path.join('store6', 'b'), path.join('store6', 'hop'), path.join('videos', 'w6', 'newdir')].filter((d) => existsSync(path.join(root, d)));
+    const free6 = run(['words', 'en.srt', '--out', 'store6/free/words.json']);
+    expect('words, audio and shots: a link in a video\'s folder to a place not made yet (videos/v6/audio to shared6/, video.json naming audio/mix.wav) keeps that place: shared6/mix.wav as a folder or a file, another name in it, the name in another case, through a junction to shared6 or to the video\'s link, a deeper link, a link to a link not made, and a link outside into a video\'s folder not made, each refused (exit 2), nothing made; another folder free',
+      reserved6.every(({ r }) => r.code === 2 && /(where videos\/v6\/(audio|deep\/a\/b|chain) leads \(.+, not made yet\), a link in videos\/v6\/|is inside videos\/w6\/ through a link)/.test(r.out)) && !made6.length && free6.code === 0,
+      [...reserved6.map(({ a, r }) => `${a.join(' ')}: exit ${r.code}\n${r.out}`), `made: ${made6.join(' ')}`, `free: exit ${free6.code}\n${free6.out}`].join('\n'));
+    for (const [at] of links) rmSync(path.join(root, at), { force: true });
+    for (const d of [path.join('videos', 'v6'), path.join('videos', 'w6'), 'store6', 'shared6']) rmSync(path.join(root, d), { recursive: true, force: true });
   }
   // an interlaced picture (60 fps motion woven into 30 frames, its top field first) is made progressive before it is
   // scaled or encoded: its fields woven together comb every moving edge, which ffmpeg's idet counts, and Instagram's API

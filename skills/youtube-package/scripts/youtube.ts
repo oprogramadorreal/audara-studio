@@ -54,7 +54,9 @@
 //            as the video, to a frame), the last two taken from the language's one folder only:
 //            videos/<video>/languages/<code>/, or, in a project from before 0.24.0, youtube/<code>/ itself while
 //            it holds the translation (narration.txt) and languages/<code>/ doesn't. A file in the other folder is
-//            an older copy, named, and never what passes. Tags stay one list for the video. The video's own
+//            an older copy, named, and never what passes; the same file by two paths (a linked folder, a hard
+//            link) is one file, never two copies, and one reached through a link out of the video's folder is
+//            never called one to delete (it may be another's). Tags stay one list for the video. The video's own
 //            subtitles: languages/<code>/subtitles.<code>.srt, or youtube/subtitles.<code>.srt (where youtube.ts
 //            srt writes them) while that is the only one, for its own language (the one data/words.json's
 //            source.language or provenance.lang, from align.py transcribe or song, or dub/job.json's "from"
@@ -101,7 +103,7 @@
 //
 // The limits and sizes below were checked against YouTube's help pages on 2026-10-12 (references/youtube.md).
 
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -1273,6 +1275,31 @@ function isFolder(p: string): boolean {
   try { return statSync(p).isDirectory(); } catch { return false; }
 }
 
+/** Where a file really is: its folder taken to where it is (a link or junction to a folder, an 8.3 name), its own name
+ *  after it, compared as the file system compares names (Windows and macOS ignore a letter's case). */
+function placeOf(p: string): string {
+  const r = path.resolve(p);
+  let at = r;
+  try { at = path.join(realpathSync.native(path.dirname(r)), path.basename(r)); } catch {}
+  return process.platform === 'win32' || process.platform === 'darwin' ? at.toLowerCase() : at;
+}
+
+/** Whether a file of the video's is really in the video's folder, not reached through a link that leads out of it
+ *  (youtube/ a junction elsewhere): one that isn't may be another's, so check never says to delete it. */
+function inVideo(f: string, vdir: string): boolean {
+  return placeOf(f).startsWith(path.dirname(placeOf(path.join(vdir, 'x'))) + path.sep);
+}
+
+/** Whether two paths are one file: one place (placeOf: a linked folder), or one file by two names (a hard link). Two
+ *  paths to one file are never two copies: deleting "the other" would delete the one there is. */
+function oneFile(a: string, b: string): boolean {
+  if (placeOf(a) === placeOf(b)) return true;
+  try {
+    const x = statSync(a, { bigint: true }), y = statSync(b, { bigint: true });
+    return x.ino !== 0n && x.dev === y.dev && x.ino === y.ino;
+  } catch { return false; } // (one isn't there)
+}
+
 /** The YouTube package's languages: its youtube/<code>/ folders with a title, a description or (a project from before
  *  0.24.0) a translation. */
 function youtubeLanguages(yt: string): string[] {
@@ -1310,7 +1337,7 @@ function ownSubtitles(vdir: string): { code?: string; srts: string[]; older: str
   const srts: string[] = [], older: string[] = [];
   for (const c of own) {
     const now = path.join(langs, c, `subtitles.${c}.srt`), before = path.join(yt, `subtitles.${c}.srt`);
-    if (existsSync(now)) { srts.push(now); if (existsSync(before)) older.push(before); }
+    if (existsSync(now)) { srts.push(now); if (existsSync(before) && !oneFile(now, before)) older.push(before); }
     else if (existsSync(before)) srts.push(before);
   }
   return { code: declared, srts, older, folders: own.map((c) => path.join(langs, c)).filter((d) => existsSync(d)), isOwn };
@@ -1454,22 +1481,27 @@ async function checkFolder(dir: string, video?: string, proj?: string): Promise<
     srts = srtsIn(assets!);
     if (assets !== dir) {
       const why = existsSync(path.join(assets!, 'narration.txt')) ? ` (its translation, narration.txt, is there)` : '';
+      // (a file here that is the one there, through a linked folder or by another name, is no older copy)
       for (const f of srtsIn(dir)) {
         const now = path.join(assets!, path.basename(f));
-        add('warn', relV(f), `an older copy: this language's subtitles are in ${relV(assets!)}/ now${why}, so this file isn't the one to upload; ${existsSync(now) ? `upload ${relV(now)} and delete this one` : `soundtrack's subtitles.ts --video ${video} --lang ${langCode} writes ${relV(path.join(assets!, `subtitles.${langCode}.srt`))}`}`);
+        if (existsSync(now) && oneFile(f, now)) continue;
+        add('warn', relV(f), `an older copy: this language's subtitles are in ${relV(assets!)}/ now${why}, so this file isn't the one to upload; ${existsSync(now) ? `upload ${relV(now)} and ${!vdir || inVideo(f, vdir) ? 'delete this one' : 'leave this one: it is outside the video\'s folder, through a linked folder, so it may be another\'s'}` : `soundtrack's subtitles.ts --video ${video} --lang ${langCode} writes ${relV(path.join(assets!, `subtitles.${langCode}.srt`))}`}`);
       }
-      if (existsSync(path.join(dir, 'mix.wav'))) add('warn', relV(path.join(dir, 'mix.wav')), `an older copy: this language's dubbed track is ${relV(path.join(assets!, 'mix.wav'))} now${why}, so this one isn't the track to upload; dub.py mix writes it there`);
+      if (existsSync(path.join(dir, 'mix.wav')) && !(existsSync(path.join(assets!, 'mix.wav')) && oneFile(path.join(dir, 'mix.wav'), path.join(assets!, 'mix.wav')))) add('warn', relV(path.join(dir, 'mix.wav')), `an older copy: this language's dubbed track is ${relV(path.join(assets!, 'mix.wav'))} now${why}, so this one isn't the track to upload; dub.py mix writes it there`);
     } else if (vdir) {
       // (an older project's language read in youtube/<code>/: what languages/<code>/ holds isn't this language's)
       const other = path.join(vdir, 'languages', langCode);
-      const stray = [...srtsIn(other), path.join(other, 'mix.wav')].filter((f) => existsSync(f)).map(relV);
+      const stray = [...srtsIn(other), path.join(other, 'mix.wav')].filter((f) => existsSync(f) && !oneFile(f, path.join(dir, path.basename(f)))).map(relV);
       if (stray.length) add('note', `languages/${langCode}/`, `${stray.join(', ')} not read: this language's translation is in ${relV(dir)}/ (this project's older place), so its subtitles and dub are taken from there`);
     }
   } else {
-    srts = [...new Set([...srtsIn(dir).filter((f) => !own.older.includes(f)), ...own.srts, ...own.folders.flatMap(srtsIn)])];
+    // (each file once: one reached by two paths, a linked folder or a hard link, is checked as one; an older copy by
+    // any path is never one to upload)
+    const all = [...srtsIn(dir), ...own.srts, ...own.folders.flatMap(srtsIn)].filter((f) => !own.older.some((o) => oneFile(o, f)));
+    srts = all.filter((f, i) => all.findIndex((g) => oneFile(f, g)) === i);
     for (const f of own.older) {
       const c = /^subtitles\.(.+)\.srt$/i.exec(path.basename(f))![1];
-      add('warn', `subtitles.${c}.srt`, `two copies: youtube/subtitles.${c}.srt is the older one, no longer written once languages/${c}/subtitles.${c}.srt is there (subtitles.ts and youtube.ts srt both write that one); upload languages/${c}/subtitles.${c}.srt and delete the other`);
+      add('warn', `subtitles.${c}.srt`, `two copies: youtube/subtitles.${c}.srt is the older one, no longer written once languages/${c}/subtitles.${c}.srt is there (subtitles.ts and youtube.ts srt both write that one); upload languages/${c}/subtitles.${c}.srt and ${inVideo(f, vdir!) ? 'delete the other' : `leave the other: it is outside the video's folder, through a linked folder, so it may be another's (unlink that folder to keep the video's files its own)`}`);
     }
   }
   for (const f of srts) checkSrt(f, len, add);

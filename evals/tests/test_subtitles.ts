@@ -557,6 +557,63 @@ try {
       p1.code === 2 && /that is in videos\/v\/languages\/fr\/ \(\.\.\/fix-linked-languages-ext\/fr\/ is that folder, linked\)/.test(p1.out) && !existsSync(path.join(extl, 'fr')), p1.out);
   }
   {
+    // codex's eighteenth review (1): the words folder reached through a link. data/ a junction to media/v/data/,
+    // media/v/languages/en/ a junction to shared/, holding the only SRT: --words data/words.json, a stretch with
+    // nothing heard to shared/subtitles.en.srt, removed it (the folders were looked for beside data/, as spelled), and
+    // one with its word heard replaced it. The words folder counts where it really is too; and two rules need no
+    // folder found: a stretch is never named subtitles.<code>.srt, nor goes in a folder holding one
+    const one = wordsOf(['Hello.', 1, 1]), whole = '1\n00:00:01,000 --> 00:00:02,000\nHello.\n';
+    const ap = path.join(root, 'fix-words-link');
+    for (const d of ['media/v/data', 'media/v/languages', 'shared']) mkdirSync(path.join(ap, d), { recursive: true });
+    writeFileSync(path.join(ap, 'media', 'v', 'data', 'words.json'), one);
+    symlinkSync(path.join(ap, 'media', 'v', 'data'), path.join(ap, 'data'), 'junction');
+    symlinkSync(path.join(ap, 'shared'), path.join(ap, 'media', 'v', 'languages', 'en'), 'junction');
+    const via = (out: string, from = '0.5', to = '2.5') => runIn(ap, ['--words', 'data/words.json', '--lang', 'en', '--from', from, '--to', to, '--out', out]);
+    const a1 = via('shared/clip.srt');
+    writeFileSync(path.join(ap, 'shared', 'subtitles.en.srt'), whole);
+    const [a2, a3] = [via('shared/subtitles.en.srt', '3', '4'), via('shared/subtitles.en.srt')];
+    expect('srt --from/--to: --words through a linked folder: the language folders beside where it really is count, and the whole video\'s file there is kept',
+      a1.code === 2 && /--out shared\/clip\.srt: that is in media\/v\/languages\/en\/ \(shared\/ is that folder, linked\)/.test(a1.out) && !existsSync(path.join(ap, 'shared', 'clip.srt'))
+      && [a2, a3].every((x) => x.code === 2) && readFileSync(path.join(ap, 'shared', 'subtitles.en.srt'), 'utf8') === whole, [a1, a2, a3].map((x) => x.out).join('\n'));
+    // (the name, wherever: out/ is no folder of a whole video's, and a stretch there named as theirs is refused, any
+    // case; a folder holding a subtitles.<code>.srt takes no stretch, whatever its name)
+    const np = project('fix-stretch-name', 5, { 'videos/v/data/words.json': one, 'upload/subtitles.en.srt': whole });
+    const stretchTo = (out: string) => runIn(np, ['--video', 'v', '--lang', 'en', '--from', '0.5', '--to', '2.5', '--out', out]);
+    const [n1, n2, n3, n4] = [stretchTo('out/subtitles.en.srt'), stretchTo('out/Subtitles.EN.srt'), stretchTo('upload/clip.srt'), stretchTo('videos/v/shorts/s/en.srt')];
+    expect('srt --from/--to: never named subtitles.<code>.srt, in any folder or case, nor in a folder holding one; a short\'s folder takes it',
+      [n1, n2].every((x) => x.code === 2 && /subtitles\.<code>\.srt is the name of a whole video's subtitles/.test(x.out)) && !existsSync(path.join(np, 'out'))
+      && n3.code === 2 && /--out upload\/clip\.srt: its folder holds subtitles\.en\.srt, a whole video's subtitles by their name/.test(n3.out) && !existsSync(path.join(np, 'upload', 'clip.srt'))
+      && readFileSync(path.join(np, 'upload', 'subtitles.en.srt'), 'utf8') === whole && n4.code === 0, [n1, n2, n3, n4].map((x) => x.out).join('\n'));
+  }
+  {
+    // codex's eighteenth review (2): a 5 s video, its one word at 6-7 s, an older youtube/subtitles.en.srt with a
+    // cue at 1-2 s, none in languages/en/, and languages/es/ a junction to youtube/. The run said there was nothing to
+    // upload and left that file, which check took as the video's (the linked Spanish folder turned the cleanup off).
+    // Another language's folder is no matter (its file has its own name): the file is removed in place, as without it
+    const late = wordsOf(['Too late.', 6, 1]), stale = '1\n00:00:01,000 --> 00:00:02,000\nStale.\n';
+    const sp = project('fix-stale-linked-es', 5, { 'videos/v/data/words.json': late, 'videos/v/youtube/subtitles.en.srt': stale, 'videos/v/youtube/title.txt': 'A title' });
+    mkdirSync(path.join(sp, 'videos', 'v', 'languages'), { recursive: true });
+    symlinkSync(path.join(sp, 'videos', 'v', 'youtube'), path.join(sp, 'videos', 'v', 'languages', 'es'), 'junction');
+    const s1 = runIn(sp, ['--video', 'v', '--lang', 'en']);
+    const sc = Bun.spawnSync(['bun', SCRIPT, 'check', '--video', 'v'], { cwd: sp, stdout: 'pipe', stderr: 'pipe' }), sco = sc.stdout.toString() + sc.stderr.toString();
+    expect('srt: nothing heard, the older youtube/ copy beside a linked Spanish folder is removed in place, and check names no subtitles',
+      s1.code === 0 && !existsSync(path.join(sp, 'videos', 'v', 'youtube', 'subtitles.en.srt')) && /removed there, in place/.test(s1.out) && !/subtitles\.en\.srt/.test(sco),
+      s1.out + sco);
+    // (where it really is another video's file, videos/v/youtube/ a junction to videos/w/youtube/: not this run's to
+    // remove, and left it would be uploaded as v's: refused, nothing changed, the file and the link named. A run with
+    // its words heard writes languages/en/, which counts, and leaves w's file as it was)
+    const xp = project('fix-stale-other-video', 5, { 'videos/v/data/words.json': late, 'videos/w/video.json': JSON.stringify({ fps: 30, duration: 5, audio: null }),
+      'videos/w/youtube/subtitles.en.srt': stale });
+    symlinkSync(path.join(xp, 'videos', 'w', 'youtube'), path.join(xp, 'videos', 'v', 'youtube'), 'junction');
+    const x1 = runIn(xp, ['--video', 'v', '--lang', 'en']);
+    writeFileSync(path.join(xp, 'videos', 'v', 'data', 'words.json'), wordsOf(['Hello.', 1, 1]));
+    const x2 = runIn(xp, ['--video', 'v', '--lang', 'en']);
+    expect('srt: nothing heard, the older youtube/ copy really another video\'s file: refused, nothing changed, both named; heard, languages/en/ is written and that file kept',
+      x1.code === 2 && /videos\/v\/youtube\/subtitles\.en\.srt, the one uploaded while videos\/v\/languages\/en\/ has none, would stay[^\n]*it is also videos\/w\/youtube\/subtitles\.en\.srt \(both are videos\/w\/youtube\/subtitles\.en\.srt, through a linked folder\)/.test(x1.out)
+      && x2.code === 0 && existsSync(path.join(xp, 'videos', 'v', 'languages', 'en', 'subtitles.en.srt')) && readFileSync(path.join(xp, 'videos', 'w', 'youtube', 'subtitles.en.srt'), 'utf8') === stale
+      && !/older copy/.test(x2.out), x1.out + x2.out);
+  }
+  {
     // a translated excerpt over the original voice showed words across a silence: two sentences 0-1 s and 10-11 s
     // translated as one, a stretch 3-7 s held "primero y lo" (codex's review)
     const sp = project('fix-silence', 15, {
