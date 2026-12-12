@@ -420,6 +420,28 @@ try {
       b0.code === 0 && kept && b1.code === 0 && !existsSync(now) && !existsSync(before)
       && /so there is no videos\/v\/languages\/en\/subtitles\.en\.srt to upload \(the one from before was removed, and so was the older copy, videos\/v\/youtube\/subtitles\.en\.srt, which would be uploaded in its place\)/.test(b1.out)
       && !/subtitles\.en\.srt/.test(cko), b0.out + b1.out + cko);
+    // codex's thirteenth review: an --out naming that file (its command, and the path spelled another way) is that
+    // file, so both go, as without --out (it removed languages/'s alone, and check took youtube/'s as the one to
+    // upload). A hard link to it as --out is a file of its own: that name alone goes, both copies stay
+    const both = () => { writeFileSync(now, '1\n00:00:01,000 --> 00:00:02,000\nNew.\n'); writeFileSync(before, '1\n00:00:01,000 --> 00:00:02,000\nOld.\n'); };
+    const named = ['videos/v/languages/en/subtitles.en.srt', path.join(bp, 'videos', 'v', 'youtube', '..', 'languages', 'en', 'subtitles.en.srt')].map((o) => {
+      both();
+      const x = runIn(bp, ['--video', 'v', '--lang', 'en', '--out', o]);
+      const c = Bun.spawnSync(['bun', SCRIPT, 'check', '--video', 'v'], { cwd: bp, stdout: 'pipe', stderr: 'pipe' });
+      return { ...x, gone: !existsSync(now) && !existsSync(before), ck: c.stdout.toString() + c.stderr.toString() };
+    });
+    expect('srt: nothing heard, with --out naming the language\'s own file (as given, or spelled another way), removes it and the older youtube/ copy, as without --out; check names neither',
+      named.every((x) => x.code === 0 && x.gone && !/subtitles\.en\.srt/.test(x.ck)
+        && /so there is no videos\/v\/languages\/en\/subtitles\.en\.srt to upload \(the one from before was removed, and so was the older copy, videos\/v\/youtube\/subtitles\.en\.srt, which would be uploaded in its place\)/.test(x.out)),
+      named.map((x) => x.out + x.ck).join('\n'));
+    both();
+    const linked = path.join(bp, 'out', 'linked.srt');
+    mkdirSync(path.dirname(linked), { recursive: true });
+    linkSync(now, linked);
+    const hl = runIn(bp, ['--video', 'v', '--lang', 'en', '--out', 'out/linked.srt']);
+    expect('srt: nothing heard, with --out a hard link to the language\'s own file: that name alone is removed, both copies stay',
+      hl.code === 0 && !existsSync(linked) && /New\./.test(readFileSync(now, 'utf8')) && /Old\./.test(readFileSync(before, 'utf8'))
+      && /so there is no out\/linked\.srt to upload \(the one from before was removed\)\./.test(hl.out), hl.out);
   }
   {
     // a translated excerpt over the original voice showed words across a silence: two sentences 0-1 s and 10-11 s

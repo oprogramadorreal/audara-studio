@@ -1051,62 +1051,135 @@ function planPieces(n0: number, n1: number, fps: number, cuts: number[], statefu
 }
 
 /**
+ * A module's text as Vite reads it before it looks for globs: its comments blanked (`code`), and its strings',
+ * templates' and regular expressions' contents too (`bare`), each as long as the text, its lines kept. null when
+ * the reading loses its way: a string, template or comment left open, or a / after a `}`, which could start a
+ * regular expression or divide.
+ */
+function commentsBlanked(text: string) {
+  const n = text.length, code = text.split(''), bare = text.split('');
+  const blank = (a: number, b: number, both = false) => { for (let k = a; k < b; k++) if (text[k] !== '\n') { bare[k] = ' '; if (both) code[k] = ' '; } };
+  const word = /[\p{L}\p{N}_$]+/uy;
+  // (opens: per template's ${ still open, the { inside it not yet closed; heads: per ( open, whether an if, while,
+  // for or with leads it, after whose ) a / starts a regular expression)
+  const opens: number[] = [], heads: boolean[] = [];
+  let i = 0, last = '', name = '', head = false;
+  if (text.startsWith('#!')) { i = text.indexOf('\n') < 0 ? n : text.indexOf('\n'); blank(0, i, true); }
+  while (i < n) {
+    const c = text[i]!;
+    if (c === '/' && text[i + 1] === '/') { const e = text.indexOf('\n', i); blank(i, e < 0 ? n : e, true); i = e < 0 ? n : e; continue; }
+    if (c === '/' && text[i + 1] === '*') { const e = text.indexOf('*/', i + 2); if (e < 0) return null; blank(i, e + 2, true); i = e + 2; continue; }
+    if (c === "'" || c === '"') {
+      let e = i + 1;
+      while (e < n && text[e] !== c && text[e] !== '\n') e += text[e] === '\\' ? 2 : 1;
+      if (text[e] !== c) return null;
+      blank(i + 1, e); i = e + 1; last = c; continue;
+    }
+    // (a template's text, from its ` or the } closing one of its ${, to its ` or its next ${)
+    if (c === '`' || (c === '}' && opens.at(-1) === 0)) {
+      if (c === '}') opens.pop();
+      let e = i + 1;
+      while (e < n && text[e] !== '`' && !(text[e] === '$' && text[e + 1] === '{')) e += text[e] === '\\' ? 2 : 1;
+      if (e >= n) return null;
+      blank(i + 1, e);
+      if (text[e] === '`') { i = e + 1; last = '`'; } else { opens.push(0); i = e + 2; last = '{'; }
+      continue;
+    }
+    if (c === '/') {
+      if (last === '}') return null;
+      const regex = last === ')' ? head : last === 'a' ? /^(return|typeof|instanceof|in|of|new|delete|void|throw|case|do|else|yield|await)$/.test(name) : !/[\]'"`]/.test(last);
+      if (!regex) { i++; last = '/'; continue; }
+      let e = i + 1;
+      for (let set = false; e < n && text[e] !== '\n' && (set || text[e] !== '/'); e++) {
+        if (text[e] === '\\') e++; else if (text[e] === '[') set = true; else if (text[e] === ']') set = false;
+      }
+      if (text[e] !== '/') return null;
+      blank(i + 1, e);
+      for (i = e + 1, word.lastIndex = i; word.test(text); i = word.lastIndex);
+      last = ']'; continue;
+    }
+    if (/\s/.test(c)) { i++; continue; }
+    word.lastIndex = i;
+    const w = word.exec(text)?.[0];
+    // (a word after a . is a property's name, return or not)
+    if (w) { name = last === '.' ? '' : w; last = 'a'; i += w.length; continue; }
+    // (a !, ++ or -- right after an operand closes it: x! / 2, i++ / 2)
+    if ((c === '!' || ((c === '+' || c === '-') && text[i + 1] === c)) && /[\p{L}\p{N}_$)\]]/u.test(text[i - 1] ?? '')) { i += c === '!' ? 1 : 2; last = ']'; continue; }
+    if (c === '(') heads.push(last === 'a' && /^(if|while|for|with)$/.test(name));
+    head = c === ')' && (heads.pop() ?? false);
+    if (c === '{' && opens.length) opens[opens.length - 1]++;
+    if (c === '}' && opens.length) opens[opens.length - 1]--;
+    last = c; i++;
+  }
+  return opens.length ? null : { code: code.join(''), bare: bare.join('') };
+}
+
+/**
  * What a source's `import.meta.glob` calls take, as Vite reads them, for inputsFingerprint: per call, the patterns
  * it takes and those it leaves out (a leading `!`), from the project's root with / between (a `/` pattern from the
  * root, a `./` or `../` one from the folder of `file`, the source's own path, one starting with `**` anywhere).
- * null when a call's patterns aren't all in its text, so any file could be one it takes: a variable or an
- * expression, a template's `${}`, an alias (`@/`), a `base` option, which moves them, or a pattern Bun.Glob doesn't
- * match as Vite does (a `..` left inside braces, a group or an extglob). The name with no `(` after it (in a
- * comment, a type) is no call.
+ * Its comments are blanked first, as Vite blanks them, so a call in one is none and one can stand before a call's
+ * `(`. null when a call's patterns aren't all in its text, so any file could be one it takes: a variable or an
+ * expression, a template's `${}`, an alias (`@/`), a `base` option, which moves them, the name in code with no
+ * call after it (`typeof`), a text whose reading loses its way (commentsBlanked), or a pattern beyond what
+ * Bun.Glob and Vite's matcher read alike: `*`, `**` as a whole folder's name, `?`, flat `{a,b}` and plain text
+ * (not a `[`, an escape, a group, a `..` past the start, braces in braces). A `!` pattern Vite's matcher leaves
+ * nothing out with (one from above the folder those taken share) isn't kept.
  */
 function importGlobs(text: string, file: string) {
-  const calls: { take: string[]; drop: string[] }[] = [], dir = path.posix.dirname(file.split(path.sep).join('/'));
+  if (!text.includes('import.meta.glob')) return [];
+  const read = commentsBlanked(text);
+  if (!read) return null;
+  const { code, bare } = read, calls: { take: string[]; drop: string[] }[] = [], dir = path.posix.dirname(file.split(path.sep).join('/'));
+  const plain = (r: string) => !/[[\]()!\\|]/.test(r) && !/\.\./.test(r.replace(/^(\.\.\/)+/, '')) && r.split('/').every((s) => !s.includes('**') || s === '**')
+    && !/[{}]/.test(r.replace(/\{[^{}]*,[^{}]*\}/g, ''));
   const call = /\bimport\.meta\.glob\b/g;
-  while (call.exec(text)) {
+  while (call.exec(bare)) {
     let i = call.lastIndex;
-    const space = () => { while (/\s/.test(text[i] ?? '')) i++; };
-    // (a string as its quotes hold it; null for a template's ${} or what isn't a string)
+    const space = () => { while (/\s/.test(code[i] ?? '')) i++; };
+    // (a string as its quotes hold it; null for a template's ${}, an escape, or what isn't a string)
     const literal = () => {
-      const q = text[i];
-      if (q !== "'" && q !== '"' && q !== '`') return null;
-      let s = '';
-      for (i++; i < text.length && text[i] !== q; i++) {
-        if (q === '`' && text.startsWith('${', i)) return null;
-        s += text[i] === '\\' ? text[++i] ?? '' : text[i];
-      }
-      i++;
+      const q = code[i], e = code.indexOf(q ?? '', i + 1), s = code.slice(i + 1, e);
+      if ((q !== "'" && q !== '"' && q !== '`') || e < 0 || /[\\\n]/.test(s) || (q === '`' && s.includes('${'))) return null;
+      i = e + 1;
       return s;
     };
     space();
     // (its type, import.meta.glob<{ default: T }>, bracket by bracket: an arrow's > closes none)
-    if (text[i] === '<') for (let depth = 0; i < text.length;) { const c = text[i++]; if (c === '<') depth++; else if (c === '>' && text[i - 2] !== '=' && --depth === 0) break; }
+    if (bare[i] === '<') for (let depth = 0; i < bare.length;) { const c = bare[i++]; if (c === '<') depth++; else if (c === '>' && bare[i - 2] !== '=' && --depth === 0) break; }
     space();
-    if (text[i] !== '(') continue;
+    if (bare[i] !== '(') return null;
     i++;
     space();
     const patterns: (string | null)[] = [];
-    if (text[i] === '[') {
-      for (i++, space(); i < text.length && text[i] !== ']'; space()) {
+    if (code[i] === '[') {
+      for (i++, space(); i < code.length && code[i] !== ']'; space()) {
         patterns.push(literal());
         space();
-        if (text[i] === ',') i++; else if (text[i] !== ']') { patterns.push(null); break; }
+        if (code[i] === ',') i++; else if (code[i] !== ']') { patterns.push(null); break; }
       }
       i++;
     } else patterns.push(literal());
     space();
     // (the call's end or its options next: a + after the patterns, or a base among the options, makes them others)
-    if ((text[i] !== ',' && text[i] !== ')') || /\bbase\b/.test(/^[^)]*/.exec(text.slice(i))![0])) return null;
+    let end = i, open = 1;
+    for (; end < bare.length && open; end++) open += bare[end] === '(' ? 1 : bare[end] === ')' ? -1 : 0;
+    if ((code[i] !== ',' && code[i] !== ')') || open || /\bbase\b/.test(code.slice(i, end))) return null;
     const take: string[] = [], drop: string[] = [];
     for (const p of patterns) {
       if (p === null) return null;
       const not = p.startsWith('!'), q = not ? p.slice(1) : p;
       const r = q.startsWith('/') ? q.slice(1) : q.startsWith('./') || q.startsWith('../') ? path.posix.join(dir, q) : q.startsWith('**') ? q : null;
-      if (r === null) return null;
-      // (one left out that Bun.Glob misreads leaves out less, so only those taken need reading right)
-      if (!not && (/\.\./.test(r.replace(/^(\.\.\/)+/, '')) || /[()]/.test(r))) return null;
+      if (r === null || !plain(r)) return null;
       (not ? drop : take).push(r);
     }
-    calls.push({ take, drop });
+    // (Vite's matcher reads a ! pattern from the folder those taken share, up to their first wildcard or file name:
+    // one whose own such folder is above it leaves nothing out, a ** one leaves out anywhere. With a ** one taken,
+    // that folder is the disk's root: only a ** one is kept)
+    const base = (r: string) => { const s = r.split('/'), k = s.findIndex((x) => /[*?{}]/.test(x)), b = s.slice(0, k < 0 ? s.length : k); if (b.at(-1)?.includes('.')) b.pop(); return b; };
+    const shared = take.map(base).reduce<string[] | null>((a, b) => { if (!a) return b; let k = 0; while (k < a.length && a[k] === b[k]) k++; return a.slice(0, k); }, null)?.join('/') ?? '';
+    const anywhere = take.some((r) => r.startsWith('**'));
+    calls.push({ take, drop: drop.filter((r) => r.startsWith('**') || (!anywhere && (!shared || r.startsWith(`${shared}/`)))) });
   }
   return calls;
 }
@@ -1123,9 +1196,12 @@ function importGlobs(text: string, file: string) {
  * or a video's folder whose text has `shorts/`, or a path ending in the folder itself as a directory import does,
  * `'../shorts'`, in any case, `.mts` and `.cts` modules too) is an input again, in every video. So is one holding
  * a file such a source's `import.meta.glob` takes (a timeline's glob of every short.json below it names no
- * folder), its patterns resolved as Vite resolves them (`/` the project, `./` and `../` the source's folder, `!`
- * leaving out), and every one when a call's patterns aren't in its text (a variable, a `${}`, an alias: see
- * importGlobs); and so on through what those folders' own files name and take. The project's
+ * folder), read as Vite reads it: its comments blanked first, its patterns from the project (`/`) or the source's
+ * folder (`./`, `../`), `!` leaving out. Where it can't be sure what Vite's matcher takes, it takes more: every
+ * one is an input when a call's patterns aren't plainly in its text (a variable, a `${}`, an alias, a `[` or
+ * other syntax Bun.Glob reads otherwise, a text whose reading loses its way: see importGlobs), and a pattern
+ * taken matches in any case, one left out only in its own case. And so on through what those folders' own files
+ * name and take. The project's
  * own scripts and configs aren't read for it (this file names all three). languages/ and dub/ stay inputs: a scene or video.json can
  * read a dub's track or its placed words. A folder of one of those names
  * deeper in (assets/posts/) is an input like any other. Nor is the render's own output (`skip`: the file, its
@@ -1152,22 +1228,25 @@ function inputsFingerprint(browser: string, skip: string[]) {
       h.update(`${rel}\t${st.size}\t${st.mtimeMs}\n`);
       if (source.test(rel) && /^(src|videos|public)[\\/]|^index\.html$/.test(rel)) {
         try {
-          const text = readFileSync(abs, 'utf8'), calls = importGlobs(text, rel), glob = (p: string) => new Bun.Glob(p.toLowerCase());
+          const text = readFileSync(abs, 'utf8'), calls = importGlobs(text, rel);
           for (const m of text.matchAll(mention)) named.add((m[1] ?? m[2])!.toLowerCase());
-          if (calls) for (const c of calls) globs.push({ take: c.take.map(glob), drop: c.drop.map(glob) }); else unread = true;
+          if (calls) for (const c of calls) globs.push({ take: c.take.map((p) => new Bun.Glob(p.toLowerCase())), drop: c.drop.map((p) => new Bun.Glob(p)) }); else unread = true;
         } catch {}
       }
     }
   };
-  // (a folder left out's files, as a glob sees them: from the project, with / between, in any case like a path
-  // a source names; one a glob takes and doesn't leave out makes the folder an input)
+  // (a folder left out's files, as a glob sees them: from the project, with / between; one a glob takes and doesn't
+  // leave out makes the folder an input. Where Bun.Glob and Vite's matcher could differ, it takes more: a pattern
+  // taken matches in any case, like a path a source names, one left out only in its own case, as Vite's does, and
+  // none leaves out a file whose path has a name starting with a dot, which Vite's * and ** don't reach)
   const list = (rel: string): string[] => {
     const abs = path.join(PROJECT, rel);
     if (skip.some((x) => samePath(abs, x))) return [];
     const st = lstatSync(abs);
-    return st.isDirectory() ? readdirSync(abs).flatMap((n) => list(path.join(rel, n))) : st.isFile() ? [rel.split(path.sep).join('/').toLowerCase()] : [];
+    return st.isDirectory() ? readdirSync(abs).flatMap((n) => list(path.join(rel, n))) : st.isFile() ? [rel.split(path.sep).join('/')] : [];
   };
-  const taken = (rel: string) => list(rel).some((f) => globs.some((g) => g.take.some((p) => p.match(f)) && !g.drop.some((p) => p.match(f))));
+  const taken = (rel: string) => list(rel).some((f) => globs.some((g) => g.take.some((p) => p.match(f.toLowerCase()))
+    && (/(^|\/)\./.test(f) || !g.drop.some((p) => p.match(f)))));
   const configs = readdirSync(PROJECT).filter((n) => /^tsconfig.*\.json$/.test(n)).sort();
   for (const rel of ['src', 'videos', 'public', 'footage', 'index.html', 'vite.config.ts', 'package.json', 'bun.lock', 'bun.lockb', ...configs, path.join('scripts', 'render.ts')]) walk(rel);
   // (a delivery folder a source names or globs: read after the rest, so the order of the walk doesn't decide it,

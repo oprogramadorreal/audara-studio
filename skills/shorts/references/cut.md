@@ -89,8 +89,9 @@ Footage, a screen recording, a video made elsewhere. One static window per shot,
    recording, a screen capture, a steady one with a dropped frame: judged from the frames a player shows,
    those an edit list hides left out) comes out at a constant rate, its own, and `cut` says which, where the
    frames left it, and the first frame's time. Each frame of the constant copy is the source's frame on screen
-   at that frame's time, so the first is the frame nearest A even in a burst (a 120 fps opening made 24 lost its
-   first frame), and the sound stops at the source's frame edge nearest B, silence after it to the copy's last
+   at that frame's time, in the source's true time (a regular picture's frames on their grid: 67 ms on a
+   millisecond clock is 66.667), so the first is the frame nearest A even in a burst (a 120 fps opening made 24
+   lost its first frame), and how frames are picked never changes how many there are, and the sound stops at the source's frame edge nearest B, silence after it to the copy's last
    frame's end (a click past B was heard). `burn --fps` takes frames the same way. A picture runs to the end of its last frame, even past the
    length its stream records, and a last frame held past its rate's frame is repeated through its end (60
    frames at 30 fps, the last to 3 s, cut as 90); it lasts to where its stream ends when that is later (with
@@ -104,9 +105,11 @@ Footage, a screen recording, a video made elsewhere. One static window per shot,
    stream that isn't a cover image, and its sound by stream too: with a second, larger video stream, `shots`
    and `sheet` once showed that one and `cut` the other.
 
-Shorts write nothing in the original video's folder but its `shorts/` (the short's record and captions): an
-`--out` anywhere else in `videos/<video>/` is refused (a dub's cut written to `audio/mix.wav` replaced the
-original's mix), and its files go to `out/<video>/shorts/<name>/`.
+Shorts write nothing in a project video's folder (one with a `video.json`) but inside its `shorts/` (the
+short's record and captions): an `--out` anywhere else in `videos/<video>/`, by its name or where a link leads,
+is refused whatever was read (a dub's cut written to `audio/mix.wav` replaced the original's mix, and so did the
+passage's own sound read from `out/`), and its files go to `out/<video>/shorts/<name>/`. Every file is made new
+and then put in its place, so a hard link at its name or its `.part` name leaves the other file as it was.
 
 Say which shots were cropped where and which were fit, and why. No tracking model joins this: the tools that
 track a subject are unmaintained or heavy, and a choice per shot made by looking is what editors do anyway.

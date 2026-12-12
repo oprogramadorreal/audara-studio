@@ -84,16 +84,19 @@
 // held for two seconds and a steady 61 on a millisecond clock, for four seconds or one, and a steady 60.5, while a
 // steady 60 on one passes, at lengths and a first timestamp that round its ends apart, a steady 41 and
 // a steady 40.5 name X's 40, 30 fps with one stray frame doesn't, frames are counted on the packets, and a copy with
-// no edit lists is the stretch's length with the AAC priming); nothing written in a source video's folder but its
-// shorts/ folder; a variable rate made constant from its first frame, its sound to the edge it picked and silence
-// after, and a cap showing at each slot the frame on screen then; every read of the picture in the stream media()
-// chose; a download cut to one packet short by its frame count; an SRT's < and > as text, a WebVTT's entities too;
-// a cue under a hundredth of a second in ASS refused; snap refusing edges that make no whole frame at the cut's
-// rate. The project sits in a folder whose name has a space
+// no edit lists is the stretch's length with the AAC priming); nothing written in a project's video folder (any with
+// a video.json, whatever is read, by its name or through a junction, a shorts/ junction elsewhere kept too) but
+// inside its own shorts/ folder, a folder without one left free; a hard link at an output's name or its .part name
+// replaced, never written through; a variable rate made constant from its first frame, its sound to the edge it
+// picked and silence after, and a cap showing at each slot the frame on screen then in the source's true time (a
+// regular picture's on its grid), its end kept (500 frames at 30 made 29.97 are 500); every read of the picture in
+// the stream media() chose; a download cut to one packet short by its frame count; an SRT's < and > as text, a
+// WebVTT's entities too; a cue's times in whole milliseconds, one under a hundredth of a second in ASS refused; snap
+// refusing edges that make no whole frame at the cut's rate. The project sits in a folder whose name has a space
 // and an apostrophe, as the ass filter's path escaping has to survive. No paid call; dub.py is a stand-in
 // beside a copy of the script, except one run of the real one (through uv), which finds no job. Needs ffmpeg with libass and drawtext on PATH (or FFMPEG), and uv; the WebM case needs
 // libvpx-vp9 and libopus (skipped, said, without). Run: bun evals/tests/test_shorts.ts
-import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -2011,6 +2014,119 @@ try {
   expect('captions: a cue 1.001 to 1.004 s, no hundredth of a second in ASS, is refused (exit 1), the cue and its ASS times named, nothing written',
     r.code === 1 && /blink\.srt: cue 2 \(00:00:01,001 --> 00:00:01,004\) is 0:00:01\.00 to 0:00:01\.00 in ASS, which times captions to a hundredth of a second: it would never show, so nothing is written\. Make it a hundredth of a second long or more, or fix that cue/.test(r.out)
     && !existsSync(path.join(root, 'out', 'blink.ass')), r.out);
+  // (codex's review of 2bb0ae8. 1: every project video folder is kept, videos/<x>/ with a video.json, whatever is read:
+  // audio from a render of the short in out/ (nothing read in videos/) once replaced the original's mix. 2: by its
+  // name and where a link leads: videos/j a junction to a folder outside videos/, videos/k/shorts a junction to
+  // videos/k/audio, and out/jx a junction into videos/v/audio each let it replace a mix; a shorts/ folder that is
+  // itself still takes a file, through videos/j too)
+  const mixBefore = readFileSync(path.join(root, v, 'audio', 'mix.wav'));
+  mkdirSync(path.join(root, 'out', 'v', 'shorts', 's1'), { recursive: true });
+  copyFileSync(path.join(root, 'flash30.mp4'), path.join(root, 'out', 'v', 'shorts', 's1', 'picture.mp4'));
+  const project = (dir: string) => {
+    write(path.join(dir, 'video.json'), JSON.stringify({ fps: 30, duration: 12, audio: 'audio/mix.wav' }));
+    mkdirSync(path.join(root, dir, 'audio'), { recursive: true });
+    mkdirSync(path.join(root, dir, 'languages', 'es'), { recursive: true });
+    copyFileSync(path.join(root, v, 'audio', 'mix.wav'), path.join(root, dir, 'audio', 'mix.wav'));
+    copyFileSync(path.join(root, v, 'languages', 'es', 'mix.wav'), path.join(root, dir, 'languages', 'es', 'mix.wav'));
+  };
+  project(path.join('elsewhere', 'j'));
+  project(path.join('videos', 'k'));
+  // (junctions on Windows, which need no administrator; folder links elsewhere)
+  symlinkSync(path.join(root, 'elsewhere', 'j'), path.join(root, 'videos', 'j'), 'junction');
+  symlinkSync(path.join(root, 'videos', 'k', 'audio'), path.join(root, 'videos', 'k', 'shorts'), 'junction');
+  symlinkSync(path.join(root, v, 'audio'), path.join(root, 'out', 'jx'), 'junction');
+  const jMix = readFileSync(path.join(root, 'elsewhere', 'j', 'audio', 'mix.wav')), kMix = readFileSync(path.join(root, 'videos', 'k', 'audio', 'mix.wav'));
+  const throughLinks = [
+    { o: 'videos/v/audio/mix.wav', why: 'only its shorts/ folder takes the short\'s record and captions', r: run(['audio', '--media', 'out/v/shorts/s1/picture.mp4', '--from', '0', '--to', '1', '--out', 'videos/v/audio/mix.wav']) },
+    { o: 'videos/j/audio/mix.wav', why: 'only its shorts/ folder takes the short\'s record and captions', r: run(['audio', '--media', 'videos/j/languages/es/mix.wav', '--from', '0', '--to', '1', '--out', 'videos/j/audio/mix.wav']) },
+    { o: 'videos/k/audio/mix.wav', why: 'only its shorts/ folder takes the short\'s record and captions', r: run(['audio', '--media', 'videos/k/languages/es/mix.wav', '--from', '0', '--to', '1', '--out', 'videos/k/audio/mix.wav']) },
+    { o: 'videos/k/shorts/mix.wav', why: 'its shorts/ folder is a link to videos/k/audio, so it is kept as the rest is', r: run(['audio', '--media', 'videos/k/languages/es/mix.wav', '--from', '0', '--to', '1', '--out', 'videos/k/shorts/mix.wav']) },
+    { o: 'out/jx/mix.wav', why: 'only its shorts/ folder takes the short\'s record and captions', r: run(['audio', '--media', 'spiky.wav', '--from', '0', '--to', '1', '--out', 'out/jx/mix.wav']) },
+  ];
+  const refusedAt = (o: string, why: string) => {
+    const x = /^videos\/(\w+)\//.exec(o)?.[1] ?? 'v', via = o.startsWith('out/') ? ` through a link \\(it lands in videos/v/audio/mix\\.wav\\)` : '';
+    return new RegExp(`--out ${o.replace(/\./g, '\\.')} is inside videos/${x}/${via}, the original video's folder, which a short leaves as it was \\(${why.replace(/[.()/]/g, (c) => '\\' + c)}\\): write it to out/${x}/shorts/<name>/`);
+  };
+  const jShort = run(['audio', '--media', 'videos/j/languages/es/mix.wav', '--from', '0', '--to', '1', '--out', 'videos/j/shorts/s1/clip.wav']);
+  const mixesKept = Buffer.compare(readFileSync(path.join(root, v, 'audio', 'mix.wav')), mixBefore) === 0 && Buffer.compare(readFileSync(path.join(root, 'elsewhere', 'j', 'audio', 'mix.wav')), jMix) === 0
+    && Buffer.compare(readFileSync(path.join(root, 'videos', 'k', 'audio', 'mix.wav')), kMix) === 0;
+  expect('audio: every project video folder is kept, whatever is read (a render of the short in out/), by its name and through a link (a junction to a folder outside videos/, a shorts/ junction to the audio folder, a junction in out/ into one): refused (exit 2), every mix as it was; a shorts/ folder that is itself takes a file, through the junction too',
+    throughLinks.every(({ o, why, r }) => r.code === 2 && refusedAt(o, why).test(r.out)) && mixesKept
+    && jShort.code === 0 && existsSync(path.join(root, 'elsewhere', 'j', 'shorts', 's1', 'clip.wav')),
+    `${throughLinks.map(({ o, r }) => `${o}: exit ${r.code}\n${r.out}`).join('\n')}\nmixes kept: ${mixesKept}\n${jShort.out}`);
+  writeFileSync(path.join(root, v, 'audio', 'mix.wav'), mixBefore);
+  for (const l of [path.join('videos', 'j'), path.join('videos', 'k', 'shorts'), path.join('out', 'jx')]) rmSync(path.join(root, l), { force: true });
+  for (const d of ['elsewhere', path.join('videos', 'k'), path.join('out', 'v')]) rmSync(path.join(root, d), { recursive: true, force: true });
+  // (3: a hard link at an output's name, or its .part name, is replaced, never written through: words over a link to
+  // the original's timed words, audio's .part name linked to the original mix, burn's .part name and captions' output
+  // linked to another file each once wrote into that file)
+  const wordsBefore = readFileSync(path.join(root, v, 'data', 'words.json'));
+  mkdirSync(path.join(root, v, 'shorts', 'one'), { recursive: true });
+  linkSync(path.join(root, v, 'data', 'words.json'), path.join(root, v, 'shorts', 'one', 'words.json'));
+  mkdirSync(path.join(root, 'out', 'hl'), { recursive: true });
+  linkSync(path.join(root, v, 'audio', 'mix.wav'), path.join(root, 'out', 'hl', 'clip.part.wav'));
+  write('precious.bin', 'not to be written\n');
+  linkSync(path.join(root, 'precious.bin'), path.join(root, 'out', 'hl', 'b.part.mp4'));
+  write('precious2.bin', 'not to be written either\n');
+  linkSync(path.join(root, 'precious2.bin'), path.join(root, 'out', 'hl', 'c.ass'));
+  const [hw, ha, hb, hc] = [run(['words', 'en.srt', '--out', 'videos/v/shorts/one/words.json']), run(['audio', '--media', 'spiky.wav', '--from', '0', '--to', '1', '--out', 'out/hl/clip.wav']),
+    run(['burn', 'whole60.mp4', '--out', 'out/hl/b.mp4']), run(['captions', 'en.srt', '--out', 'out/hl/c.ass'])];
+  const newWords = existsSync(path.join(root, v, 'shorts', 'one', 'words.json')) ? readFileSync(path.join(root, v, 'shorts', 'one', 'words.json'), 'utf8') : '';
+  const kept4 = [Buffer.compare(readFileSync(path.join(root, v, 'data', 'words.json')), wordsBefore) === 0, Buffer.compare(readFileSync(path.join(root, v, 'audio', 'mix.wav')), mixBefore) === 0,
+    readFileSync(path.join(root, 'precious.bin'), 'utf8') === 'not to be written\n', readFileSync(path.join(root, 'precious2.bin'), 'utf8') === 'not to be written either\n'];
+  const linksKept = kept4.every(Boolean);
+  expect('words, audio, burn and captions: a hard link at the output\'s name or its .part name is replaced, not written through: the original\'s words.json and mix.wav and two other files as they were, each output written, no .part left',
+    hw.code === 0 && /The quick brown fox/.test(newWords) && ha.code === 0 && existsSync(path.join(root, 'out', 'hl', 'clip.wav')) && hb.code === 0 && existsSync(path.join(root, 'out', 'hl', 'b.mp4'))
+    && hc.code === 0 && /^\[Script Info\]/.test(existsSync(path.join(root, 'out', 'hl', 'c.ass')) ? readFileSync(path.join(root, 'out', 'hl', 'c.ass'), 'utf8') : '') && linksKept
+    && !['clip.part.wav', 'b.part.mp4', 'c.part.ass'].some((f) => existsSync(path.join(root, 'out', 'hl', f))) && !existsSync(path.join(root, v, 'shorts', 'one', 'words.part.json')),
+    `${hw.out}\n${ha.out}\n${hb.out}\n${hc.out}\nkept (words.json, mix.wav, burn's, captions'): ${kept4.join(' ')}`);
+  writeFileSync(path.join(root, v, 'data', 'words.json'), wordsBefore);
+  writeFileSync(path.join(root, v, 'audio', 'mix.wav'), mixBefore);
+  // (4: no video.json, nothing kept: in a folder with no project, a talk under videos/day/ is read and its shots
+  // written beside it, as before the rule. 5: a file goes inside shorts/, not in its place: words --out videos/v/shorts
+  // once made a file named shorts; shots, whose --out is a folder, may name it)
+  const bare = mkdtempSync(path.join(os.tmpdir(), 'audara-shorts-bare-'));
+  try {
+    mkdirSync(path.join(bare, 'videos', 'day'), { recursive: true });
+    ff(['-f', 'lavfi', '-i', 'testsrc2=s=64x64:r=30:d=1', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', path.join(bare, 'videos', 'day', 'talk.mp4')]);
+    const p = Bun.spawnSync(['bun', SCRIPT, 'shots', 'videos/day/talk.mp4', '--out', 'videos/day/talk-delivery/shots'], { cwd: bare, stdout: 'pipe', stderr: 'pipe' });
+    const out = p.stdout.toString() + p.stderr.toString();
+    const ws = run(['words', 'en.srt', '--out', 'videos/v/shorts']), ss = run(['shots', 'whole60.mp4', '--out', 'videos/v/shorts']);
+    expect('shots: under videos/day/ with no video.json (no project) nothing is kept, its shots written beside the talk; words --out videos/v/shorts, a file in that folder\'s place, is refused (exit 2), shots --out videos/v/shorts, a folder, isn\'t',
+      p.exitCode === 0 && existsSync(path.join(bare, 'videos', 'day', 'talk-delivery', 'shots', 'shots.json'))
+      && ws.code === 2 && refusedAt('videos/v/shorts', 'a file goes inside its shorts/ folder, not in that folder\'s place').test(ws.out)
+      && ss.code === 0 && existsSync(path.join(root, v, 'shorts', 'shots.json')), `${out}\n${ws.out}\n${ss.out}`);
+  } finally { rmSync(bare, { recursive: true, force: true }); }
+  rmSync(path.join(root, v, 'shorts'), { recursive: true, force: true });
+  // (6 and 7: frames picked by the source's true time, the end kept whatever picks them. 500 frames at 30 fps on a
+  // 1/30 s clock made 29.97, and at 60 on 1/60 s made 59.94, are 500 each: a shift as wide as the clock's slack moved
+  // the stream's end and wrote 499, refused. 50 fps on a 1/50 s clock at 30 is frames 0 1 3 5 6 8 ..., as on 1/1000 s,
+  // where that shift (10.5 ms) pulled frame 2, at 40 ms, into the slot at 33.3 ms. An opening at 0, 1, 67 and 100 ms,
+  // frame 0 white, starts white in cut and burn --fps 30, where a 1 ms shift put the frame at 1 ms on 0)
+  for (const [fps, hz] of [['30', '30'], ['60', '60']]) ff(['-f', 'lavfi', '-i', `color=black:s=64x64:r=${fps}`, '-frames:v', '500', '-c:v', 'libx264', '-preset', 'ultrafast', '-bf', '0', '-pix_fmt', 'yuv420p',
+    '-video_track_timescale', hz, `f500x${fps}.mp4`]);
+  const [b2997, b5994] = [run(['burn', 'f500x30.mp4', '--fps', '29.97', '--out', 'out/f500x30.2997.mp4']), run(['burn', 'f500x60.mp4', '--fps', '59.94', '--out', 'out/f500x60.5994.mp4'])];
+  ff(['-f', 'lavfi', '-i', 'color=c=black:s=64x64:r=50:d=0.5', '-vf', "geq=lum='16+7*N':cb=128:cr=128", '-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '0', '-bf', '0', '-pix_fmt', 'yuv420p',
+    '-video_track_timescale', '50', '-movflags', '+faststart', 'index50t50.mp4']);
+  const r50t50 = run(['burn', 'index50t50.mp4', '--fps', '30', '--out', 'out/index50t50.30.mp4']), r50ms = run(['burn', 'index50.mp4', '--fps', '30', '--out', 'out/index50.30b.mp4']);
+  ff(['-f', 'lavfi', '-i', 'color=c=0x202020:s=64x64:r=1000:d=0.3', '-vf', "drawbox=x=0:y=0:w=iw:h=ih:color=white:t=fill:enable='eq(n,0)',select='eq(n,0)+eq(n,1)+eq(n,67)+gte(n,100)*not(mod(n-100,33))'",
+    '-fps_mode', 'passthrough', '-c:v', 'libx264', '-preset', 'ultrafast', '-bf', '0', '-pix_fmt', 'yuv420p', '-video_track_timescale', '1000', 'open1ms.mp4']);
+  const [oc, ob] = [run(['cut', 'open1ms.mp4', '--from', '0', '--to', '0.3', '--plan', 'held-plan.json', '--size', '64x64', '--out', 'out/open1ms.cut.mp4']), run(['burn', 'open1ms.mp4', '--fps', '30', '--out', 'out/open1ms.30.mp4'])];
+  const [ocf, obf] = [shown('out/open1ms.cut.mp4'), shown('out/open1ms.30.mp4')];
+  const opens = ptsOf('open1ms.mp4').slice(0, 4).join(' ') === '0 1 67 100';
+  const steps50 = '0 1 3 5 6 8 10 11 13 15 16 18 20 21 23';
+  expect('burn and cut: 500 frames at 30 (1/30 s) made 29.97 and at 60 (1/60 s) made 59.94 are 500; 50 fps at 30 is 0 1 3 5 6 8 ... on a 1/50 s and a 1/1000 s clock; an opening at 0, 1, 67, 100 ms starts on its white frame 0',
+    b2997.code === 0 && ptsOf('out/f500x30.2997.mp4').length === 500 && b5994.code === 0 && ptsOf('out/f500x60.5994.mp4').length === 500
+    && r50t50.code === 0 && which('out/index50t50.30.mp4') === steps50 && r50ms.code === 0 && which('out/index50.30b.mp4') === steps50
+    && opens && oc.code === 0 && ocf[0]?.luma > 200 && ocf.slice(1).every((q) => q.luma < 60) && ob.code === 0 && obf[0]?.luma > 200 && obf.slice(1).every((q) => q.luma < 60),
+    `${b2997.out}\n${b5994.out}\n${which('out/index50t50.30.mp4')}\n${which('out/index50.30b.mp4')}\n${ptsOf('open1ms.mp4').join(' ')}\n${oc.out}\n${ob.out}\n${ocf.map((q) => Math.round(q.luma)).join(' ')} / ${obf.map((q) => Math.round(q.luma)).join(' ')}`);
+  // (8: a cue's times in whole milliseconds, then hundredths, half rounded up: 00:00:00,135 --> 00:00:00,145 is 0.14
+  // to 0.15 in ASS, a hundredth long; 0.145 s as a sum of seconds was 14.499999999999998 hundredths, refused)
+  write('half.srt', '1\n00:00:00,135 --> 00:00:00,145\nblink\n\n2\n00:00:00,500 --> 00:00:01,000\nThen.\n');
+  r = run(['captions', 'half.srt', '--out', 'out/half.ass']);
+  const halfAss = existsSync(path.join(root, 'out', 'half.ass')) ? readFileSync(path.join(root, 'out', 'half.ass'), 'utf8') : '';
+  expect('captions: 00:00:00,135 --> 00:00:00,145 is 0:00:00.14 to 0:00:00.15 in ASS (whole milliseconds, half a hundredth rounded up), written, not refused',
+    r.code === 0 && /^Dialogue: 0,0:00:00\.14,0:00:00\.15,Default,,0,0,0,,blink$/m.test(halfAss) && /^Dialogue: 0,0:00:00\.50,0:00:01\.00,/m.test(halfAss), `${r.out}\n${halfAss.split('\n').filter((l) => l.startsWith('Dialogue')).join('\n')}`);
   // an interlaced picture (60 fps motion woven into 30 frames, its top field first) is made progressive before it is
   // scaled or encoded: its fields woven together comb every moving edge, which ffmpeg's idet counts, and Instagram's API
   // and X take progressive scan only (codex's sixth review)

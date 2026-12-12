@@ -507,7 +507,11 @@ sources), shaped the split:
   average rate); a cut on a varying rate starts on the frame nearest `--from`, its sound from that frame's
   time (taking the frame at or after it, with the sound from `--from`, put a flash and its click 23 ms
   apart); each frame of the constant copy is the one on screen at its time, so a burst keeps that first frame
-  (rounding to the nearest frame, ffmpeg's default, opened a 120 fps passage made 24 on a later frame), and the
+  (rounding to the nearest frame, ffmpeg's default, opened a 120 fps passage made 24 on a later frame), in the
+  source's true time: a regular picture's frames on their grid, any other's as stamped (a rounding allowance
+  taken from the rate rule pulled frame 2 of a 50 fps file on a 1/50 s clock into an earlier slot, and let a
+  frame 1 ms after the first take its place); how frames are picked never changes how many (a shift once wrote
+  499 of 500), and the
   sound stops at the source's frame edge nearest `--to`, silence to the copy's end (a click 5 ms past the
   passage was heard). Every step reads the one picture stream `check` reads (with a second, larger one,
   `shots` showed that one and `cut` the other). The loudness goes toward -14 LUFS with its true peak held at -1.5 dBTP before the encode;
@@ -624,8 +628,9 @@ sources), shaped the split:
   a query or a port after it counts as text (`example.com?utm_source=video` is 23 + 17); the link notes
   elsewhere skip a bare country-code name (`main.py`). `cover` takes its frame from the track it measured (an
   MKV with two picture tracks gave one's size and the other's frame), and the frame on screen at `--at`, in
-  seconds from the picture's first frame, as `shorts.ts` counts (a seek to 5.99 s, the last frame shown from
-  5.967, found no frame).
+  seconds from the picture's first frame, as `shorts.ts` counts, and before the picture's end (a seek to
+  5.99 s, the last frame shown from 5.967, found no frame; 1.5 s into a picture of one second, starting 2 s into
+  its file, returned the last frame).
 - **Speech without a script.** A talk filmed elsewhere has no timed words; `align.py transcribe` makes them
   on the machine (faster-whisper, free), and they are read before captions are drawn from them. Transcribe,
   `song` (the corrected transcript aligned) and `check` all decode the file where a player plays it: from its
@@ -641,7 +646,8 @@ sources), shaped the split:
   SRT). Older notes are read only for the same translation. `youtube.ts srt`, the older command, keeps writing the
   video's own subtitles to `youtube/subtitles.<code>.srt` in any project while `languages/<code>/` has none,
   even after a run with nothing heard removed them; one that removes `languages/<code>/`'s copy removes the
-  older one too, which would otherwise be read as current again. The video's language is the one its words declare
+  older one too, which would otherwise be read as current again, whether that copy is its default or its
+  `--out`. The video's language is the one its words declare
   (`source.language`, or `provenance.lang` after `align.py song`: correcting a transcript once let English
   words ship as French subtitles). Japanese, Chinese and Thai translations are split into words before they
   are spread over speech (a stretch once lost its Chinese caption whole), and a dub counts as placed from a
@@ -651,9 +657,13 @@ sources), shaped the split:
 - **Nothing written over what is read.** Every script refuses an output that is one of its inputs, by path
   or by file identity (a hard link), the inputs it finds for itself included (a dub's track, the words); a
   stretch never writes a whole video's subtitles, nor a voice the language's file doesn't follow. Files
-  are written as new ones renamed over the old, so another name for the old (a hard link) keeps its bytes. A
-  short writes nothing in the original video's folder but its `shorts/` (a dub's cut sent to `audio/mix.wav`
-  replaced the original's mix).
+  are written as new ones renamed over the old, so another name for the old (a hard link) keeps its bytes, and
+  the new one is made fresh under its temporary name, a stale one removed first, so a link left there can't
+  carry the write either (a hard-linked `.part` wrote a short's sound into the original's mix; youtube.ts's
+  thumbnails and social.ts's covers wrote through a link at their own name). A
+  short writes nothing in a project video's folder but inside its `shorts/`, whatever it reads and wherever a
+  link leads (a dub's cut sent to `audio/mix.wav` replaced the original's mix; so did the passage's own sound,
+  read from `out/`, and a write through a junction).
 - **Words where they are heard.** One module, soundtrack's `scripts/heard.ts`, decides it for subtitles,
   `snap` and YouTube's check: three copies of the rule differed in every review that read them. First, which
   played file the words were timed on, among all of them, the mix included: by sha256 (the mix's as its record

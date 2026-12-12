@@ -101,7 +101,7 @@
 //
 // The limits and sizes below were checked against YouTube's help pages on 2026-10-12 (references/youtube.md).
 
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -449,7 +449,7 @@ class Page {
       format, ...(format === 'jpeg' ? { quality } : {}), clip: { x: 0, y: 0, width, height, scale: 1 }, captureBeyondViewport: true,
     }, this.sessionId, 120_000);
     mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, Buffer.from(r.data, 'base64'));
+    writeNew(file, Buffer.from(r.data, 'base64'));
   }
 }
 
@@ -516,6 +516,20 @@ function sizeOpt(s: string): [number, number] {
   return [+m[1], +m[2]];
 }
 function readText(file: string): string { return readFileSync(file, 'utf8').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n'); }
+/** A file written whole, as a new file beside it renamed over it (as subtitles.ts writes): another name of the old
+ *  file (a hard link: a thumbnail linked to an image kept elsewhere) keeps its bytes, never the new ones. The name
+ *  beside it is removed first and made new (wx), so one left there, a hard link too, is never written through. */
+function writeNew(file: string, data: string | Uint8Array) {
+  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.tmp`);
+  try {
+    rmSync(tmp, { force: true });
+    writeFileSync(tmp, data, { flag: 'wx' });
+    renameSync(tmp, file);
+  } catch (e) {
+    try { rmSync(tmp, { force: true }); } catch {}
+    throw e;
+  }
+}
 function chars(s: string): number { return [...s].length; }
 function esc(s: string): string { return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!)); }
 function clock(sec: number): string {
@@ -1095,7 +1109,7 @@ async function niche() {
         const buf = Buffer.from(await r.arrayBuffer());
         if (buf.length < 2000) continue; // the small grey stand-in YouTube serves for a size a video lacks
         file = `${id}.jpg`;
-        writeFileSync(path.join(outDir, file), buf);
+        writeNew(path.join(outDir, file), buf);
         break;
       } catch {}
     }
@@ -1105,7 +1119,7 @@ async function niche() {
     list.push(entry);
     added.push(entry);
   }
-  writeFileSync(listFile, JSON.stringify(list, null, 2) + '\n');
+  writeNew(listFile, JSON.stringify(list, null, 2) + '\n');
   console.log(`${path.relative(ROOT, listFile) || listFile}: ${added.length} added, ${updated.length} updated, ${list.length} in all${key ? '' : ' (titles and channels from oEmbed; YOUTUBE_API_KEY adds views, lengths and how each did against its channel)'}`);
   const shown = [...added, ...updated];
   const score = (o: Record<string, unknown>) => (o.vsChannel as number | undefined) ?? (o.vsSubscribers as number | undefined) ?? -1;

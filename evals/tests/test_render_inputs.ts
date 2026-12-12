@@ -18,6 +18,7 @@ const helperSource = [
   declaration('const samePath = ', '\n};'),
   seconds,
   declaration('function planPieces(', '\n}'),
+  declaration('function commentsBlanked(', '\n}'),
   declaration('function importGlobs(', '\n}'),
   declaration('function inputsFingerprint(', '\n}'),
   declaration('function shotManifests(', '\n}'),
@@ -415,6 +416,82 @@ test('a file a glob leaves out (a ! pattern) doesn\'t make its delivery folder a
   edit('videos/one/shorts/teaser/short.json');
   check(fingerprint() !== taken, 'with a file the glob takes in it, shorts/ was excluded');
   for (const f of [timeline, cover]) rmSync(path.join(scratch, f));
+});
+test('a ! pattern leaves out only what it names in its own case, as Vite\'s matcher does (!**/SHORT.json leaves short.json in); one taken matches in any case', () => {
+  const timeline = 'videos/case/timeline.ts', short = 'videos/case/shorts/teaser/short.json';
+  write(short, '{}');
+  write(timeline, "export default import.meta.glob(['./**/*.json', '!**/SHORT.json'], { eager: true });\n");
+  const before = fingerprint();
+  edit(short);
+  check(fingerprint() !== before, 'a short.json a ! pattern in another case doesn\'t leave out was excluded');
+  for (const text of ["export default import.meta.glob(['./**/*.json', '!**/short.json'], { eager: true });\n", "export default import.meta.glob('./**/*.txt', { eager: true });\n"]) {
+    write(timeline, text);
+    const same = fingerprint();
+    edit(short);
+    check(fingerprint() === same, `${text.trim()}: shorts/ was made an input`);
+  }
+  write(timeline, "export default import.meta.glob('./**/SHORT.JSON', { eager: true });\n");
+  const upper = fingerprint();
+  edit(short);
+  check(fingerprint() !== upper, 'a short.json a pattern taken in another case names was excluded');
+  for (const f of [timeline, short]) rmSync(path.join(scratch, f));
+});
+test('a ! pattern leaves out nothing when its folder before any wildcard is above the one its call\'s taken patterns share, as Vite\'s matcher reads it; one inside it does', () => {
+  const timeline = 'videos/one/timeline.ts';
+  write(timeline, "export default import.meta.glob(['./**/*.json', '!/videos/*/*/*/short.json'], { eager: true });\n");
+  const before = fingerprint();
+  edit('videos/one/shorts/teaser/short.json');
+  check(fingerprint() !== before, 'a short.json a ! pattern from above the call\'s folder leaves in was excluded');
+  write(timeline, "export default import.meta.glob(['./**/*.json', '!./*/*/short.json', '!/videos/one/*/*/*/short.json'], { eager: true });\n");
+  const inside = fingerprint();
+  edit('videos/one/shorts/teaser/short.json');
+  check(fingerprint() === inside, 'a short.json a ! pattern from the call\'s folder leaves out invalidated resume');
+  rmSync(path.join(scratch, timeline));
+});
+test('a ! pattern doesn\'t leave out a file below a folder whose name starts with a dot (Vite\'s ** and * don\'t reach it, Bun.Glob\'s do)', () => {
+  const timeline = 'videos/case/timeline.ts', draft = 'videos/case/shorts/.drafts/cut.json';
+  write(draft, '{}');
+  write(timeline, "export default import.meta.glob(['./*/.drafts/*.json', '!**/*.json'], { eager: true });\n");
+  const before = fingerprint();
+  edit(draft);
+  check(fingerprint() !== before, 'a file in a dot folder a ! pattern\'s ** doesn\'t reach in Vite was excluded');
+  for (const f of [timeline, draft]) rmSync(path.join(scratch, f));
+});
+test('a pattern with more than *, **, ?, {a,b} and plain text (a [class], a POSIX class, an escape, a group, ** inside a name, nested braces), taken or left out, makes every delivery folder, in every video, an input', () => {
+  const scene = 'videos/one/timeline.ts';
+  for (const pattern of ["'./**/[[:alpha:]]*.json'", "'./**/[s]hort.json'", "'./**/s\\\\hort.json'", "'./**/(short).json'", "'./**short.json'", "'./**/{short,{cover,x}}.json'",
+    "['./*.ts', '!**/[[:alpha:]]*.json']", "['./*.ts', '!./(a|b)/*.json']"]) {
+    write(scene, `export default import.meta.glob(${pattern}, { eager: true });\n`);
+    const before = fingerprint();
+    edit('videos/two/posts/x/en/text.txt');
+    check(fingerprint() !== before, `${pattern} left another video's posts/ out`);
+  }
+  rmSync(path.join(scratch, scene));
+});
+test('comments are blanked before a glob is read, as Vite does: a call with one before its ( or among its arguments counts; one in a comment or a string doesn\'t; the name in code that isn\'t a call, or a file whose reading loses its way, makes every delivery folder an input', () => {
+  const timeline = 'videos/one/timeline.ts';
+  for (const text of ["export default import.meta.glob /* trace */ ('./**/short.json', { eager: true });\n",
+    "export default import.meta.glob(\n  // the shorts' records\n  './**/short.json', /* every one */ { eager: true },\n);\n"]) {
+    write(timeline, text);
+    const before = fingerprint();
+    edit('videos/one/shorts/teaser/short.json');
+    check(fingerprint() !== before, `${JSON.stringify(text)}: a short.json the glob takes was excluded`);
+    const mid = fingerprint();
+    edit('videos/two/posts/x/en/text.txt');
+    check(fingerprint() === mid, `${JSON.stringify(text)}: another video's posts/ was made an input`);
+  }
+  write(timeline, "// an import.meta.glob(pattern) would tie every file\n/* import.meta.glob(other) */\nexport const note = 'import.meta.glob(pattern)', path = `${'a'}/import.meta.glob(x)`, re = /import.meta.glob(y)/;\n");
+  const quiet = fingerprint();
+  edit('videos/two/posts/x/en/text.txt');
+  check(fingerprint() === quiet, 'a glob named in a comment, a string or a regular expression made the delivery folders inputs');
+  for (const text of ["export const g = typeof import.meta.glob;\n", "function f() {}\n/x/.test('') && import.meta.glob('./a/*.json');\n",
+    "export default import.meta.glob('./a/*.json'); /* left open\n", "export const s = 'left open;\nexport default import.meta.glob('./a/*.json');\n"]) {
+    write(timeline, text);
+    const before = fingerprint();
+    edit('videos/two/posts/x/en/text.txt');
+    check(fingerprint() !== before, `${JSON.stringify(text)} left another video's posts/ out`);
+  }
+  rmSync(path.join(scratch, timeline));
 });
 test('the shipped render.ts, which names every delivery folder in its comments, makes none of them an input', () => {
   const own = path.join(scratch, 'scripts', 'render.ts'), had = existsSync(own) ? readFileSync(own) : null;

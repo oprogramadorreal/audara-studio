@@ -4,7 +4,7 @@
 // own subtitles, an older project's package as it is) and shoot's diagnostics (a font that doesn't load, a
 // character a font lacks, a missing image, the exit codes), and niche's numbers against a local stand-in for the
 // Data API. No network, no paid call; shoot and check start a local Chrome. Run: bun evals/tests/test_youtube.ts
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync, existsSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync, existsSync, linkSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -53,6 +53,16 @@ try {
   expect('shoot: reports the missing image', /404 nope\.png/.test(r.out), r.out);
   r = run(['shoot', 'pages/good.png']);
   expect('shoot: refuses anything but an HTML page (it would overwrite a source)', r.code === 2, r.out);
+  // an image whose name is another name of a file kept elsewhere (a hard link): written as a new file, so the other
+  // keeps its bytes (a shorts review found an output written through such a link)
+  const elsewhere = path.join(root, 'elsewhere', 'kept.png'), shotPng = path.join(root, 'pages', 'good.png');
+  mkdirSync(path.dirname(elsewhere), { recursive: true });
+  writeFileSync(elsewhere, 'an image kept elsewhere');
+  rmSync(shotPng);
+  linkSync(elsewhere, shotPng);
+  r = run(['shoot', 'pages/good.html']);
+  expect('shoot: an image whose name is a hard link to another file is written as a new file, the other keeping its bytes',
+    r.code === 0 && readFileSync(elsewhere, 'utf8') === 'an image kept elsewhere' && readFileSync(shotPng).subarray(1, 4).toString() === 'PNG', r.out);
   // images CSS draws: a broken one loads fine and then draws nothing (codex's review reproduced it)
   const cutOff = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
   writeFileSync(path.join(root, 'pages', 'broken.png'), cutOff);

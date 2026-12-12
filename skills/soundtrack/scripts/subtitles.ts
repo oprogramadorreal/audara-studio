@@ -99,7 +99,7 @@
 // data/audio.json, its one audio file) in the whole frames the render makes of it, round(length x fps) at
 // video.json's fps (4.015 s at 30 fps is 120 frames: it ends at 4.000 s, and a word at 4.005 s is never heard).
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const argv = process.argv.slice(2);
@@ -183,6 +183,13 @@ function videoLength(video: string): { seconds?: number; from: string } {
 // takes the same file by another name, a hard link)
 const CASELESS = process.platform === 'win32' || process.platform === 'darwin';
 const fold = (p: string) => { const r = path.resolve(p); return CASELESS ? r.toLowerCase() : r; };
+/** Whether two paths are one place, where removing or writing either acts on the other: the same path as the file
+ *  system compares them (fold), each folder taken to where it is (a link or junction to a folder, an 8.3 name). Not
+ *  another name of one file, a hard link: removed or written as a new file, that name alone changes. */
+function samePlace(a: string, b: string): boolean {
+  const real = (p: string) => { const r = path.resolve(p); try { return path.join(realpathSync.native(path.dirname(r)), path.basename(r)); } catch { return r; } };
+  return fold(real(a)) === fold(real(b));
+}
 /** Whether a path is where a whole video's subtitles go, by the file's own place, in a project or outside one (the
  *  YouTube package's youtube/ folder beside the video): <dir>/languages/<code>/subtitles.<code>.srt,
  *  <dir>/youtube/subtitles.<code>.srt or <dir>/youtube/<code>/subtitles.<code>.srt (each one a package uploads,
@@ -822,11 +829,15 @@ function main() {
   const olderHad = !!video && existsSync(olderOwn);
   const inPlace = !!video && !opt('out') && !translated && !existsSync(out) && (olderHad || opts.has('own-in-youtube'));
   if (inPlace) out = olderOwn;
+  // (written to the language's own file, languages/<code>/subtitles.<code>.srt, by default or by an --out naming it:
+  // decided by where the file goes, so an --out spelling that path another way is a run without --out. Any other
+  // --out, a hard link to that file too, is a file of its own, and the older copy isn't this run's business)
+  const toOwn = !!video && samePlace(out, path.join(pkg, `subtitles.${code}.srt`));
   // (true of a new project and an old one alike: nothing here says how old the file is)
   const sayOlder = () => {
     if (inPlace && olderHad) console.log(`  (${rel(olderOwn)} holds the video's own subtitles while ${rel(pkg)}/ has none, so it is ${cues.length ? 'rewritten' : 'removed'} there, in place, and what its uploads use stays current; to keep them in ${rel(pkg)}/ instead, move the file there)`);
     else if (inPlace && cues.length) console.log(`  (youtube.ts srt writes the video's own subtitles where it always has, ${rel(olderOwn)}, while ${rel(pkg)}/ has none; subtitles.ts, run directly, rewrites that file in place while it is there)`);
-    else if (video && !translated && !opt('out') && existsSync(olderOwn)) console.log(`  note: ${rel(olderOwn)} is an older copy: the video's own subtitles are written to ${rel(out)} once that is there; delete the other, so only ${rel(out)} is uploaded`);
+    else if (toOwn && !translated && existsSync(olderOwn)) console.log(`  note: ${rel(olderOwn)} is an older copy: the video's own subtitles are written to ${rel(out)} once that is there; delete the other, so only ${rel(out)} is uploaded`);
   };
   // never a file this run reads (its words, its translation, its notes, the dub's placed words, the mix's record...),
   // by its path or as the same file by another name: written over, or removed when nothing is heard, it would be lost
@@ -870,11 +881,12 @@ function main() {
   }
   if (!cues.length) {
     // nothing heard and no note: no file to upload (an empty one is no subtitles at all), and none left from before.
-    // The video's own removed from languages/<code>/ takes the older youtube/subtitles.<code>.srt with it: left
-    // there, it would be the one that counts again (youtube.ts's ownSubtitles), its words never heard
+    // The video's own removed from languages/<code>/ (toOwn: by default or an --out naming it) takes the older
+    // youtube/subtitles.<code>.srt with it: left there, it would be the one that counts again (youtube.ts's
+    // ownSubtitles), its words never heard
     const had = existsSync(out);
     if (had) rmSync(out);
-    const olderGone = had && !!video && !opt('out') && !translated && !inPlace && existsSync(olderOwn) && !reads.some(([f]) => f && sameFile(f, olderOwn));
+    const olderGone = had && toOwn && !translated && existsSync(olderOwn) && !reads.some(([f]) => f && sameFile(f, olderOwn));
     if (olderGone) rmSync(olderOwn);
     console.log(windowed ? `No subtitles between ${wa.toFixed(2)} s and ${Number.isFinite(wb) ? `${wb.toFixed(2)} s` : 'the end'}: none of the narration is heard there, and there is no note there${had ? ` (${rel(out)}, from before, removed)` : ''}.`
       : `No subtitles: none of the narration is heard in the video (no word of it before the video's end), and there is no note, so there is no ${rel(out)} to upload${had ? ` (the one from before was removed${olderGone ? `, and so was the older copy, ${rel(olderOwn)}, which would be uploaded in its place` : ''})` : ''}.`);
