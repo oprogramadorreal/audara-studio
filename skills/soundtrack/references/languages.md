@@ -136,8 +136,10 @@ read each as a native editor when you can, and say whose reading it is.
   A `--lang` other than the language the words declare (words.json's `source.language` or, after `align.py song`, its `provenance.lang`; else the dub job's) is
   refused without a translation, as is text that reads as another language, so a missing translation never
   ships under another language's name; `--own` says the narration really is in `--lang`.
-- With it: each translated sentence shown while its original sentence is spoken (its words spread over that
-  speech, never across a pause of a second or more; Japanese, Chinese, Thai, Khmer, Lao and Burmese split into their
+- With it: each translated sentence shown while its original sentence is spoken, only where the video plays
+  some of its original's words, never over a pause alone (its words spread by length over the parts of that
+  speech the video plays, each part showing the words that fall in it, a part that shows none named;
+  never across a pause of a second or more; Japanese, Chinese, Thai, Khmer, Lao and Burmese split into their
   words first); once the dub is placed from that text (the paragraphs it recorded, word for word, runs of spaces
   as one: "nowhere" isn't "now here"), timed on the
   dubbed voice (made again after placing). `--on original` keeps a translation on the original voice
@@ -146,8 +148,10 @@ read each as a native editor when you can, and say whose reading it is.
 - A stretch of the video (a short): `--from <s> --to <s> --out <file>` writes only what is heard there, timed
   from its start, to its own file (the short's folder: a whole video's `subtitles.<code>.srt`, in
   `languages/<code>/`, `youtube/` or `youtube/<code>/`, in a project or beside media outside one, or that file
-  by another name, is refused); it says when an edge cuts a word or a sentence, and where that sentence starts
-  or ends. A translated sentence shows only if its original is heard inside the stretch; one whose translated
+  by another name, is refused); a word within a microsecond of `--from` or `--to` is outside it (give the
+  edges as snap printed them); it says when an edge cuts a word or a sentence, and where that sentence starts
+  or ends. Where narration is heard but none of it can be shown, nothing is written, a file from before is
+  kept, and the run exits 2 saying why (move an edge). A translated sentence shows only if its original is heard inside the stretch; one whose translated
   words all fall outside it, or a paragraph it cuts whose sentences don't match the original's one for one,
   is left out and named (split it to match).
   `--vertical` makes lines for captions burned into a 9:16 frame (18 characters; Japanese, Chinese and
@@ -174,7 +178,8 @@ read each as a native editor when you can, and say whose reading it is.
   holds none of them when the video plays that file itself; the words' own file; music aside. Then onto the
   video's clock through those segments: `at` plus the time past `from`, edges exact to the microsecond as the
   render cuts them, segments that continue each other as one (the same clock and windows that touch, each to a
-  microsecond), a word cut to its segment, one in no segment
+  half a sample at 48 kHz, 10.4 µs, what the mix places to: a take played raw and then inside its mix carries
+  on), a word cut to its segment, one in no segment
   left out (not heard), a segment played twice heard twice; before a render, the video ends where its render will, in whole frames
   (its length, a last segment's `at + dur` as given, times video.json's fps, 60 when it gives none, rounded:
   4.015 s at 30 fps ends at 4.000, and 49/48 s at 24 fps is 25 frames). None of them: their own times, with a note saying

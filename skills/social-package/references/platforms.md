@@ -59,14 +59,17 @@ first 21 ms held (a click at 2 to 18 ms was gone); a copy with `-c copy -use_edi
 longer, by its B-frames' delay. So through those two APIs `social.ts check` says what the copy will be: its
 length, 1,024 samples longer than what it keeps (burn's copy keeps the picture's length, the encode the longer of
 picture and sound: 4 s of picture with 6 s of sound make 4.021 s and 6.021 s), and its frames' average rate over
-their own time and those samples (29.84 fps from either). A 4 s 23 fps file's copy averages 22.88 fps,
-under the 23 both APIs take: there it names a constant 30 fps copy instead (the encode with `-vf fps=30`). A 5:00
+their own time and those samples (29.84 fps from either). The samples are each copy's own: burn writes its sound
+at 48 kHz (21 ms), the encode keeps the file's rate (64 ms at 16 kHz), so 93 frames in 4 s with 16 kHz sound
+average 23.13 fps from burn and 22.88 from the encode, and check says so for each. A 4 s 23 fps file's copy
+averages 22.88 fps, under the 23 both APIs take: there it names a constant 30 fps copy instead (the encode with
+`-vf fps=30`). A 5:00
 file's runs 5:00.021, over Threads' 5:00: there it says to cut at least that much first, a whole frame at least
 (`-t` before `-i` in the encode keeps the first frames that fit). Then the copy is checked again. A length over a
 limit by under a second is said to the millisecond (5:00.021).
 For the other places a fix's encode is an ordinary MP4 (the same without `-af`,
 `-bf 0` and `-use_editlist 0`), as long as it was and at the same average rate: the copy with no edit lists holds
-a 24 fps file of 30 s at 23.98, under the 24 Facebook's Reels API takes. In a file with none,
+a 24 fps file of 4 s at 23.87, under the 24 Facebook's Reels API takes. In a file with none,
 `ffmpeg -i in.mp4 -c copy -use_editlist 0 -movflags +faststart out.mp4` moves an index at the end to the front; a
 plain `-c copy` writes edit lists again, so for those two APIs a file in another container goes into an MP4 by the
 encode. An
@@ -78,35 +81,36 @@ and leaves it combed, while burn deinterlaces it as stored, then turns it uprigh
 A frame rate is read from the frames a player shows: the video's packets' times on the stream's own clock (no
 decoding), less those an edit list hides and any before the stream's start (a cut copied with `-c copy` from
 inside a GOP keeps the frames before it, flagged discarded, at negative times: 120 at 120 fps before 60 shown at
-30, which pass X's 60). Each time may be off by half a tick of that clock and half a millisecond (half a tick for
-its own clock, half a millisecond for one its times may have been rounded to before: WebM and Matroska keep
-milliseconds, and a copy into an MP4 carries them onto its finer clock). A regular picture is every frame within
-that of one steady grid, one after another, none excepted. Its average is those frames over the time they show,
+30, which pass X's 60). Each time may be off by s, half a tick of that clock and half a millisecond (half a tick
+for its own clock, half a millisecond for one its times may have been rounded to before: WebM and Matroska keep
+milliseconds, and a copy into an MP4 carries them onto its finer clock). A regular picture is every frame within s
+of one steady grid, one after another, none excepted, the grid that fits them best in the worst case (the period
+and start that keep the farthest frame nearest; a least-squares line missed a steady 60.5 fps that fits within
+0.475 ms). Its average is those frames over the time they show,
 from the first to the end of the last (its time plus its packet's duration, in a regular picture a whole frame at
 least: 60 frames on a 30 fps grid whose last lasts 1/120 s show for 2 s, 30 fps, not 30.38 over 1.975 s), or the
 stream's length, if longer (never the file's, whose sound can run longer), not the header's: 73
 frames whose last shows long after the rest, to 4 s, average 18.25 fps, under TikTok's API's 23, where ffprobe
-gives 30 over a stream it says is 2.433 s long. A place's lowest rate is held to that average, the rounding of its
-two ends allowed, never the rate a line says; its highest to the fastest the file holds, beside it. A regular
-picture is read first: it has no stray frame to allow, so it is over a limit when its intervals (2 or more) take
-less time than as many at the limit, less what its first and last times may be off, and its rate is then its
-own, those intervals over their time. So a steady
-61 fps for one second on a millisecond clock (60 intervals in 0.984 s) is over 60, and so is the same copied onto
-a 1/16384 s clock (its steps of 262 to 279 ticks more than a tick apart), as are three frames 10 ms
-apart; a steady 66 fps there is 66, though 3 of its 15 ms intervals in a row would read as 67; and three frames 17
-ticks of 1/1024 s apart (60 fps, rounded) are 60. With fewer than 3 intervals and not regular, it is over a limit
-when one is shorter than the limit's by more than half a tick of the clock. Otherwise it is
-over a limit when 3 frame intervals in a row are all shorter than the limit's by more than half a tick of the
-clock, what rounding each time to it can cost, or when two seconds' worth of intervals at the limit (the whole
-file, if shorter) take less time than one fewer at the limit, less a tick,
-or when the whole file's intervals do: so one frame early, late or extra doesn't count. A variable-rate file can
-average 24 fps with half a second at 120, which X's 40 fps refuses; two seconds at
-61 fps in a file that averages 60 are over 60, and so is a steady 61 fps on a millisecond clock (16 and 17 ms
-apart, every 3 intervals in a row hold a 17 ms one, but 120 of them take 1.967 s, under the 1.983 s 119 take at
-60), while a steady 60 there (2.000 s) is 60; a steady 60.5 fps (242 frames in 4 s) is over 60 too, though no two
-seconds of it are: its 241 intervals take 3.983 s, under the 3.999 s 240 take at 60. A fixed rate (Facebook's
-Reels API) is read from the same frames against one grid, a start and a period fitted to them: every frame within
-half a tick and half a millisecond of the start plus a whole number of periods, one after another, and
+gives 30 over a stream it says is 2.433 s long. A place's lowest rate L is met by an average of L x 1000/1001,
+NTSC's version of it (23.976 for 24, 29.97 for 30), which is how video carries film's 24: its frames over that time
+less what its two ends may be off (twice s), and no other allowance, never the rate a line says. So 72
+frames at 23.976 fps (3.003 s) meet Facebook's 24 on a millisecond clock and copied onto 1/90000 s alike; 23.9 fps
+doesn't. Its highest rate L is held to the fastest the file holds: its frames run ahead of a clock ticking at L
+where frames i to j take less time than j - i intervals at L, and the most any stretch of them gets ahead, one
+stray frame set aside (in a file of five frames or more: four left keep a cadence to stray from), is over L when
+it passes twice s, what both ends of a stretch may be off. The line names that stretch, its frames and their
+rate ("up to"); a regular
+picture over a limit is named by its own rate. So a variable-rate file can average 24 fps with half a second at
+120, which X's 40 fps refuses; two seconds at 61 fps in a file that averages 60 are over 60, and so is a steady
+61 fps on a millisecond clock (16 and 17 ms apart), a steady 60.5 fps (242 frames in 4 s), or a steady 61 for one
+second (60 intervals in 0.984 s), on any clock: copied onto a 1/16384 s clock (its steps of 262 to 279 ticks more
+than a tick apart) or a 1/90000 s one it still is; a steady 66 fps there is 66; three frames 10 ms apart are over
+60, while three frames 17 ticks of 1/1024 s apart (60 fps, rounded) are 60. A steady 60 is 60 on a millisecond
+clock and copied onto another, and one frame early, late or extra doesn't count: a steady 30 with one isn't over
+40, nor is 60 fps of a 120 fps file's even frames with frame 5 kept too over 60, though on a millisecond clock its
+times (0, 17, 33, 42, 50 ms) put three frames 16, 9 and 8 ms apart. A fixed rate (Facebook's
+Reels API) is read from the same frames against one grid, a start and a period fitted to them (the same worst-case
+fit): every frame within s of the start plus a whole number of periods, one after another, and
 one frame at most may disturb it (early, late, extra or missing; a frame on the slot its neighbour has is that
 one), and the picture ends by the grid's next slot (a short last frame too; one held twice as long is that frame).
 Its frames are tried in turn first, so a coarse clock's steps can't mislead it: a steady 60 fps on a 1/100 s clock

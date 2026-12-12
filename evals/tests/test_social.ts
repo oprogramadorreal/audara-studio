@@ -8,24 +8,29 @@
 // MPEG-4 Part 2, VP9 and HEVC video, 4:4:4 colour, the index at the end, a long one, a wide one, a 2.67:1 one, ones
 // over 1920 px wide, a still PNG, Matroska and MOV, one at 30 Mbps, one of non-square pixels, TikTok's 360 to 4096 px,
 // a WebM streamed to a pipe with no length recorded, a raw H.264 stream with none at all, a 120 fps burst in a file
-// averaging 24, 61 then 59 fps and 41 then 39 timed to the microsecond, a steady 60, 61 and 41 timed to the
+// averaging 24 (the stretch named, frames 1 to 61), 61 then 59 fps and 41 then 39 timed to the microsecond, a steady 60, 61 and 41 timed to the
 // millisecond, one frame early or extra, 20 and 8 fps and the constant-rate copy that fixes them, one JPEG frame with
 // 5 s of sound, 10:01 and 5:00 for TikTok, 0.4 s and 20:01 for X, about 31 Mbps for Instagram, ffmpeg's edit lists and
 // the encode without them that keeps a flash and a beep together, sound that starts 1 s into the picture and a click
 // in the first 21 ms through it, an interlaced one, the same stored turned 90 degrees (burn its fix), a steady 60.5
 // and 40.5 fps, a steady 60 with one frame extra, a steady 61 and 60 for one second on a millisecond clock (and 60
-// from 0.6 ms) and the same copied onto 1/16384 s, the frames a player shows (a cut copied from a GOP's middle, the
+// from 0.6 ms) and the same copied onto 1/16384 s (and 60 onto 1/90000 s), 36 frames of a steady 60.5 fps and 65 of
+// a steady 61 on a millisecond clock and copied onto 1/90000 s, a 120 fps file's even frames with frame 5 kept too on
+// 1/15360 s and on milliseconds (one stray frame set aside), the frames a player shows (a cut copied from a GOP's middle, the
 // 120 at 120 fps an edit list hides left out; a last frame shown long after the rest, 18.25 fps on average where
-// ffprobe gives 30; a cut whose last frame lasts 1/120 s, 30 fps), a regular picture read first (a steady 66 fps on a
-// millisecond clock, three frames 10 ms apart, three 17 ticks of 1/1024 s apart; three 10 then 33 ms apart, not
-// regular), ones for Threads' API (edit lists,
+// ffprobe gives 30; a cut whose last frame lasts 1/120 s, 30 fps), a regular picture named by its own rate (a steady 66 fps on a
+// millisecond clock, three frames 10 ms apart, three 17 ticks of 1/1024 s apart, 243 frames of a steady 60.5 copied
+// from milliseconds onto 1/15360 s; three 10 then 33 ms apart, not regular), ones for Threads' API (edit lists,
 // the index at the end, interlaced, 118 Mbps) and Facebook's (360x640, interlaced, 30 then 24 fps, a frame dropped
 // every half second, one dropped, one early, a steady 30 on a 1/16000 clock and on a millisecond one, the same copied
-// onto 1/16384 s, 29.97 on 1/90000 s and on milliseconds, 60 then 57.14 fps, a last frame held a second (and the
+// onto 1/16384 s, 29.97 on 1/90000 s and on milliseconds, 23.976 copied from milliseconds onto 1/600 s, 60 then
+// 57.14 fps, a last frame held a second (and the
 // same hold a frame earlier, a short last frame), 60 fps on a 1/100 s clock, a frame a tick after the one before,
-// 44.1 kHz mono at 80 kbps, 16:9 and 2.39:1, a silent track, a quiet 192 kbps track in an MP4 and a MOV), 15:1 and
+// 44.1 kHz mono at 80 kbps, 16:9 and 2.39:1, a silent track, a quiet 192 kbps track in an MP4 and a MOV, 23.976 fps
+// against its 24 on a millisecond clock and on 1/90000 s, 24 and 23.9), 15:1 and
 // 1:15 for Instagram's and Threads' APIs' 0.01:1 to 10:1, the copy with no edit list of a 4 s 23 fps master, a 5:00
-// one and 4 s of picture with 6 s of sound (its length by route and average rate said, a 30 fps copy or a cut named), AAC signalled as Main, an
+// one, 4 s of picture with 6 s of sound and 93 frames in 4 s with 16 kHz sound (its length and average rate by route
+// said, a 30 fps copy or a cut named), AAC signalled as Main, an
 // MKV for Instagram's API, and the copies the fixes make), each codec, container and shape held where the place sets it, the
 // route (--route app|api: a 320x320 file for TikTok by hand and through its API; the codecs, containers, frame rates,
 // lengths, Instagram's width and bitrate, its edit lists, index and scan only an API gives, Threads' and Facebook's
@@ -348,33 +353,37 @@ try {
   // and the fourth review's: the route a post goes up by, the fastest frame rate a file holds, a query or a port
   // after a bare domain
   expect("platforms.md: the route (--route api): TikTok's 360 to 4096 px a FAIL through its API, a note by hand", /`--route api`/.test(allFile) && /a note by hand and a FAIL through the API:\s+TikTok's 360 to 4096 px a side/.test(allFile) && /the app and Studio Web give no size limit/.test(row('One file for all', 'TikTok')) && !/the only size limit TikTok gives/.test(md), allFile);
-  expect('platforms.md: a frame rate is judged by the fastest the file holds (3 intervals in a row), X\'s 40 fps too', /fastest the file holds/.test(allFile) && /3 frame intervals\s+in a row/.test(allFile) && /40 fps \(its fastest frames, not its average\)/.test(section('X')), `${allFile}\n${section('X')}`);
+  expect('platforms.md: a frame rate is judged by the fastest the file holds (one stray frame set aside), X\'s 40 fps too', /fastest the file holds/.test(allFile) && /one\s+stray frame set\s+aside/.test(allFile) && /40 fps \(its fastest frames, not its average\)/.test(section('X')), `${allFile}\n${section('X')}`);
   expect('platforms.md: for X a query or a port after a bare domain with no path is text', /example\.com\?utm_source=video is 23 \+ 17/.test(row('The words', 'X')), row('The words', 'X'));
   // and the fifth review's: the route of the format checks, the APIs' lengths and Instagram's bitrate, a rate's
   // tolerance and the fix for a slow one
   expect("platforms.md: TikTok's and Instagram's formats and frame rates are their APIs' (a note by hand); TikTok's API 10:00, X's API 0.5 s to 20 min (6 hours)", /TikTok's 360 to 4096 px a side, 23 to 60 fps, codecs and\s+containers, 10:00/.test(allFile) && /Instagram's 1920 px\s+wide, 23 to 60 fps, 25 Mbps of video, codecs and containers/.test(allFile) && /the posting API: 10 min/.test(row('One file for all', 'TikTok')) && /X's API: 0\.5 s to 20 min, 6 hours with Premium or verified/.test(row('One file for all', 'X')), allFile);
-  expect('platforms.md: over a rate only by more than half a tick of its clock (61 fps over 60); a slower file a constant-rate copy, not burn --fps', /half a tick of the\s+clock/.test(allFile) && /61 fps in a file that averages 60 are over 60/.test(allFile) && /-vf fps=30/.test(allFile) && /`shorts\.ts burn --fps`\s+only lowers a rate/.test(allFile), allFile);
+  expect('platforms.md: each time off by half a tick of its clock and half a millisecond (61 fps over 60); a slower file a constant-rate copy, not burn --fps', /off by s, half a tick of that clock and half a millisecond/.test(allFile) && /61 fps in a file that averages 60 are over 60/.test(allFile) && /-vf fps=30/.test(allFile) && /`shorts\.ts burn --fps`\s+only lowers a rate/.test(allFile), allFile);
   // and the sixth review's: a steady rate just over a limit on a coarse clock, Instagram's edit lists, index and scan,
   // X's scan and pixels
-  expect("platforms.md: two seconds' worth of frame intervals count too (a steady 61 fps on a millisecond clock is over 60, a steady 60 isn't)", /two seconds' worth\s+of intervals at the limit/.test(allFile) && /a steady 61 fps\s+on a millisecond clock/.test(allFile) && /a steady 60 there \(2\.000 s\) is 60/.test(allFile), allFile);
+  expect("platforms.md: frames ahead of a clock at the limit by more than both ends' rounding are over it (a steady 61 fps on a millisecond clock is over 60, a steady 60 isn't)", /run ahead of a clock ticking at L/.test(allFile) && /a steady\s+61 fps on a millisecond clock/.test(allFile) && /A steady 60 is 60 on a millisecond\s+clock/.test(allFile), allFile);
   expect("platforms.md: Instagram's publishing API takes no edit lists, the index at the front and progressive scan; X's API page's formats fail on both routes; both quoted", /codecs and containers, no edit lists, the index at the front, progressive\s+scan/.test(allFile) && /\(4:2:0, progressive scan, square\s+pixels, AAC-LC, mono or stereo\) fail on both routes/.test(allFile) && /bwdif=mode=send_frame/.test(allFile) && /"MOV or MP4 \(MPEG-4 Part 14\), no edit lists, moov atom at the front of the file"/.test(md) && /"Pixel aspect ratio: must have 1:1"/.test(md) && /"Must use\s+progressive scan"/.test(md), allFile);
   // and the seventh review's: the whole file's rate, Threads' and Facebook's APIs, AAC's profile, the copy with no edit
   // lists that burn makes for the APIs that take none
-  expect("platforms.md: the whole file's intervals count too (a steady 60.5 fps is over 60)", /or when the whole file's intervals do/.test(allFile) && /a steady 60\.5 fps \(242 frames in 4 s\) is over 60 too/.test(allFile), allFile);
+  expect("platforms.md: a steady 60.5 fps is over 60 (the most any stretch gets ahead, over twice s)", /is over L when\s+it passes twice s/.test(allFile) && /a steady 60\.5 fps \(242 frames in 4 s\)/.test(allFile), allFile);
   expect("platforms.md: Threads' API (no edit lists, the index at the front, progressive, 100 Mbps) and Facebook's (540x960, a fixed 24 to 60 fps, AAC-LC, 9:16 to 16:9 by its error 1363040), quoted", /Threads' no edit lists,\s+the index at the front, progressive scan and 100 Mbps of video/.test(allFile) && /540x960 at least, 24 to 60\s+fps at a fixed rate/.test(allFile) && /error 1363040/.test(allFile) && /"VBR, 100 Mbps maximum"/.test(md) && /"Minimum is 540 x 960 pixels"/.test(md) && /"Codec – AAC Low Complexity"/.test(md) && /"Fixed frame rate"/.test(md), allFile);
   expect('platforms.md: AAC Main or HE-AAC is no AAC-LC; the copy with no edit lists is burn --no-edit-lists, <name>.<version>.api.mp4; Facebook says nothing of edit lists', /AAC of another profile \(Main, HE-AAC/.test(allFile) && /--no-edit-lists --out <name>\.<version>\.api\.mp4/.test(allFile) && /Facebook's Reels page says nothing of them/.test(allFile), allFile);
   // and the eighth's: a regular file's rate, a fixed rate one frame at most disturbs, the APIs' shapes, what the copy
   // with no edit list will be, burn for interlaced footage stored turned
-  expect("platforms.md: a regular file has no stray frame to allow (a steady 61 fps for one second is over 60); a fixed rate is one at most one frame disturbs", /A regular\s+picture is read first:\s+it has no stray frame to allow/.test(allFile) && /61 fps for one second on a millisecond clock/.test(allFile) && /one frame at most may disturb\s+it/.test(allFile) && /drops a frame every half second/.test(allFile), allFile);
+  expect("platforms.md: a regular file over a limit named by its own rate (a steady 61 fps for one second is over 60); a fixed rate is one at most one frame disturbs", /a regular\s+picture over a limit is named by its own rate/.test(allFile) && /a steady 61 for one\s+second \(60 intervals in 0\.984 s\), on any clock/.test(allFile) && /one frame at most may disturb\s+it/.test(allFile) && /drops a frame every half second/.test(allFile), allFile);
   expect("platforms.md: Instagram's and Threads' APIs take shapes from 0.01:1 to 10:1, quoted; the copy with no edit list said (22.88 fps, 5:00.021), burn for turned interlaced footage", /shapes from 0\.01:1 to 10:1/.test(row('One file for all', 'Instagram')) && /shapes from 0\.01:1 to 10:1/.test(row('One file for all', 'Threads')) && /shapes from 0\.01:1 to 10:1 \(width to height/.test(allFile) && (md.match(/"Required aspect ratio is\s+between 0\.01:1 and 10:1 but we recommend 9:16"/g) ?? []).length === 2 && /averages 22\.88 fps/.test(allFile) && /5:00\.021/.test(allFile) && /Stored turned \(a phone's footage, on its side\), only\s+burn does/.test(allFile), allFile);
   expect("platforms.md: the APIs' figures quoted with their pages and the day they were read", /"The longest video a developer can send via the\s+initialize Upload Video endpoint is 10 minutes"/.test(md) && /0\.5 seconds to 20 minutes and 512 MB, 0\.5 seconds to 6 hours and 16 GB for X Premium\s+or verified/.test(md) && /"Video bitrate: VBR,\s+25Mbps maximum"/.test(md) && (md.match(/read\s+2026-12-11/g) ?? []).length >= 3, section('Sources'));
   // and the ninth's: the frames a player shows and their average, a regular file read first, a fixed rate against
   // one grid
-  expect("platforms.md: the frames a player shows (those an edit list hides left out) and their average over the time they show (18.25 fps); a regular file read first, its own rate (66); a fixed rate against one grid (a 1/16384 s copy is one, 60 then 57 isn't)", /read from the frames a player shows/.test(allFile) && /less those an edit list hides/.test(allFile) && /average 18\.25 fps,\s+under TikTok's API's 23/.test(allFile) && /A regular\s+picture is read first/.test(allFile) && /a steady 66 fps there is 66/.test(allFile) && /against one grid/.test(allFile) && /half a tick\s+and half a millisecond/.test(allFile) && /1\/16384 s clock/.test(allFile) && /60 fps then 57/.test(allFile) && !/the intervals more than a tick \(a millisecond at least\) off/.test(allFile), allFile);
+  expect("platforms.md: the frames a player shows (those an edit list hides left out) and their average over the time they show (18.25 fps); a regular file over a limit its own rate (66); a fixed rate against one grid (a 1/16384 s copy is one, 60 then 57 isn't)", /read from the frames a player shows/.test(allFile) && /less those an edit list hides/.test(allFile) && /average 18\.25 fps,\s+under TikTok's API's 23/.test(allFile) && /a regular\s+picture over a limit is named by its own rate/.test(allFile) && /a steady 66 fps there is 66/.test(allFile) && /against one grid/.test(allFile) && /half a tick of that clock and half a millisecond/.test(allFile) && /1\/16384 s clock/.test(allFile) && /60 fps then 57/.test(allFile) && !/the intervals more than a tick \(a millisecond at least\) off/.test(allFile), allFile);
 
   // and the tenth's: a regular picture across a change of clock, a short final sample a whole frame, the end and a
   // coarse clock's steps against the grid, the copy's rate its picture's and its length by route
-  expect("platforms.md: a regular picture is every frame on one grid within half a tick and half a millisecond (the 61 fps copied onto 1/16384 s is over 60, three frames 17 ticks of 1/1024 s are 60), a short final sample a whole frame (30, not 30.38), the end and a 1/100 s clock against the fixed grid, the copy's length by route (4.021 and 6.021 s, 29.84 fps)", /A regular picture is every frame within\s+that of one steady grid, one after another, none excepted/.test(allFile) && /copied onto\s+a 1\/16384 s clock \(its steps of 262 to 279 ticks more than a tick apart\)/.test(allFile) && /17\s+ticks of 1\/1024 s apart \(60 fps, rounded\) are 60/.test(allFile) && /30 fps, not 30\.38 over 1\.975 s/.test(allFile) && /never the rate a line says/.test(allFile) && /the\s+picture ends by the grid's next slot/.test(allFile) && /1\/100 s clock/.test(allFile) && /whose last frame\s+shows a second more/.test(allFile) && /burn's copy keeps the picture's length, the encode the longer of\s+picture and sound/.test(allFile) && /4\.021 s and 6\.021 s/.test(allFile) && /29\.84 fps from either/.test(allFile) && !/every interval within a tick of every other/.test(allFile), allFile);
+  expect("platforms.md: a regular picture is every frame on one grid within half a tick and half a millisecond (the 61 fps copied onto 1/16384 s is over 60, three frames 17 ticks of 1/1024 s are 60), a short final sample a whole frame (30, not 30.38), the end and a 1/100 s clock against the fixed grid, the copy's length by route (4.021 and 6.021 s, 29.84 fps)", /A regular picture is every frame within s\s+of one steady grid, one after another, none excepted/.test(allFile) && /copied onto a 1\/16384 s clock \(its steps of 262 to 279 ticks more\s+than a tick apart\)/.test(allFile) && /17\s+ticks of 1\/1024 s apart \(60 fps, rounded\) are 60/.test(allFile) && /30 fps, not 30\.38 over 1\.975 s/.test(allFile) && /never the rate a line says/.test(allFile) && /the\s+picture ends by the grid's next slot/.test(allFile) && /1\/100 s clock/.test(allFile) && /whose last frame\s+shows a second more/.test(allFile) && /burn's copy keeps the picture's length, the encode the longer of\s+picture and sound/.test(allFile) && /4\.021 s and 6\.021 s/.test(allFile) && /29\.84 fps from either/.test(allFile) && !/every interval within a tick of every other/.test(allFile), allFile);
+  // and the eleventh's: one rule for a rate over a limit (frames ahead of a clock at it, one stray frame set aside,
+  // the stretch named), a regular picture's grid the best fit in the worst case, a lowest rate met as NTSC carries it,
+  // each API copy's delay at its own sound's rate
+  expect("platforms.md: one rule for a rate over a limit, no other (no burst of 3, no two seconds' worth, no whole file less a tick); a regular picture's grid the best in the worst case; a lowest rate L met at L x 1000/1001 (23.976 for 24), no other allowance; each API copy's delay at its own rate (23.13 and 22.88 fps)", /run ahead of a clock ticking at L/.test(allFile) && /one\s+stray frame set\s+aside \(in a file of five frames or more/.test(allFile) && /The line names that stretch, its frames and their\s+rate/.test(allFile) && /a 1\/90000 s one it still is/.test(allFile) && /even frames with frame 5 kept too over 60/.test(allFile) && /fits them best in the worst case/.test(allFile) && /L x 1000\/1001,\s+NTSC's version of it \(23\.976 for 24, 29\.97 for 30\)/.test(allFile) && /and no other allowance/.test(allFile) && /72\s+frames at 23\.976 fps \(3\.003 s\) meet Facebook's 24 on a millisecond clock and copied onto 1\/90000 s alike; 23\.9 fps\s+doesn't/.test(allFile) && /burn writes its sound\s+at 48 kHz \(21 ms\), the encode keeps the file's rate \(64 ms at 16 kHz\)/.test(allFile) && /23\.13 fps from burn and 22\.88 from the encode/.test(allFile) && /a 24 fps file of 4 s at 23\.87/.test(allFile) && !/two seconds' worth|3 frame intervals|whole file's intervals do|picture is read first|30 s at 23\.98/.test(allFile), allFile);
 
   // media, checked per destination
   const ig = post('videos/v/posts/instagram/m', { 'text.txt': 'ok', 'upload.md': 'steps' });
@@ -608,7 +617,7 @@ try {
   r = run(['check', igRate, '--media', fps20, '--route', 'api']);
   const fixedIg = r.out.includes(raiseClean) && Bun.spawnSync(['ffmpeg', '-v', 'error', '-y', '-i', path.join(root, fps20), ...raiseClean.replace(/^ffmpeg -i <in> /, '').replace(/ <out\.mp4> makes.*$/, '').split(' '), path.join(root, 'fps30ig.mp4')], { stdout: 'pipe', stderr: 'pipe' }).exitCode === 0;
   const rIg = fixedIg ? run(['check', igRate, '--media', 'fps30ig.mp4', '--route', 'api']) : r;
-  expect('instagram --route api: 20 fps fails with the constant-rate encode that writes no edit list, and the copy it writes passes', r.code === 1 && fixedIg && rIg.code === 0 && /(ok|note)\s+fps30ig\.mp4\s+720x1280 \(9:16\), (29\.\d\d fps on average, up to )?30 fps, 0:04/.test(rIg.out) && !/edit list|fps:/.test(rIg.out), r.out + rIg.out);
+  expect('instagram --route api: 20 fps fails with the constant-rate encode that writes no edit list, and the copy it writes passes', r.code === 1 && fixedIg && rIg.code === 0 && /(ok|note)\s+fps30ig\.mp4\s+720x1280 \(9:16\), (29\.\d\d fps on average, up to )?30 fps( \(frames [\d,]+ to [\d,]+, [\d.]+ to [\d.]+ s\))?, 0:04/.test(rIg.out) && !/edit list|fps:/.test(rIg.out), r.out + rIg.out);
   r = run(['check', post('videos/v/posts/linkedin/fps', { 'text.txt': 'ok' }), '--media', clip('fps8.mp4', [...picture('720x1280', 8, 4), ...tone(4), ...h264, ...aac, ...front])]);
   expect("linkedin: 8 fps fails its own 10 (not only its API's), with the constant-rate fix", r.code === 1 && /FAIL\s+fps8\.mp4\s+8 fps: LinkedIn takes 10 to 60 fps/.test(r.out) && r.out.includes(raise), r.out);
   const mp4v24 = clip('mpeg4-24.mp4', [...picture('720x1280', 24, 4), ...tone(4), '-c:v', 'mpeg4', '-q:v', '8', ...aac, ...front]);
@@ -649,14 +658,14 @@ try {
   const burstRate = Bun.spawnSync(['ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=avg_frame_rate', '-of', 'csv=p=0', path.join(root, 'burst.mp4')], { stdout: 'pipe' }).stdout.toString().trim();
   expect('(the burst file averages 24 fps)', burst.exitCode === 0 && burstRate === '24/1', `${burstRate}\n${burst.stderr}`);
   r = run(['check', xd, '--media', 'burst.mp4']);
-  expect('x: a 120 fps burst in a file averaging 24 fails the web upload\'s 40 fps, saying both rates', r.code === 1 && /note\s+burst\.mp4\s+720x1280 \(9:16\), 24 fps on average, up to 120 fps, 0:05/.test(r.out) && /FAIL\s+burst\.mp4\s+24 fps on average, up to 120 fps: X's web upload takes at most 1920x1200 \(1200x1900 upright\), 40 fps/.test(r.out) && r.out.includes(xFix), r.out);
+  expect('x: a 120 fps burst in a file averaging 24 fails the web upload\'s 40 fps, saying both rates', r.code === 1 && /note\s+burst\.mp4\s+720x1280 \(9:16\), 24 fps on average, up to 120 fps \(frames 1 to 61, 0\.000 to 0\.500 s\), 0:05/.test(r.out) && /FAIL\s+burst\.mp4\s+24 fps on average, up to 120 fps \(frames 1 to 61, 0\.000 to 0\.500 s\): X's web upload takes at most 1920x1200 \(1200x1900 upright\), 40 fps/.test(r.out) && r.out.includes(xFix), r.out);
   r = run(['check', xd, '--media', 'burst.mp4', '--route', 'api']);
-  expect("x --route api: the same burst fails X's API's 60 fps", r.code === 1 && /FAIL\s+burst\.mp4\s+24 fps on average, up to 120 fps: X's API takes 60 fps at most/.test(r.out), r.out);
+  expect("x --route api: the same burst fails X's API's 60 fps", r.code === 1 && /FAIL\s+burst\.mp4\s+24 fps on average, up to 120 fps \(frames 1 to 61, 0\.000 to 0\.500 s\): X's API takes 60 fps at most/.test(r.out), r.out);
   r = run(['check', ig, '--media', 'burst.mp4', '--route', 'api']);
-  expect("instagram --route api: the same burst fails its publishing API's 60 fps", r.code === 1 && /FAIL\s+burst\.mp4\s+24 fps on average, up to 120 fps: Instagram's publishing API takes 23 to 60 fps/.test(r.out), r.out);
+  expect("instagram --route api: the same burst fails its publishing API's 60 fps", r.code === 1 && /FAIL\s+burst\.mp4\s+24 fps on average, up to 120 fps \(frames 1 to 61, 0\.000 to 0\.500 s\): Instagram's publishing API takes 23 to 60 fps/.test(r.out), r.out);
   // (the 23 to 60 fps is only its publishing API's: by hand a note, as a review found it failing a manual upload)
   r = run(['check', ig, '--media', 'burst.mp4']);
-  expect('instagram by hand: the same burst is a note naming --route api, exit 0', r.code === 0 && /note\s+burst\.mp4\s+24 fps on average, up to 120 fps: Instagram's publishing API takes 23 to 60 fps .*a FAIL on --route api/.test(r.out), r.out);
+  expect('instagram by hand: the same burst is a note naming --route api, exit 0', r.code === 0 && /note\s+burst\.mp4\s+24 fps on average, up to 120 fps \(frames 1 to 61, 0\.000 to 0\.500 s\): Instagram's publishing API takes 23 to 60 fps .*a FAIL on --route api/.test(r.out), r.out);
   // one frame early, or one extra, doesn't count: 30 fps with frame 15 moved 25 ms earlier, and with a frame between
   // 15 and 16
   // (times on a 1/1200 clock, kept to the file: the encoder's own would round them to the 30 fps grid)
@@ -686,15 +695,15 @@ try {
   expect('(the fixtures: 61 then 59 fps and 41 then 39 on a microsecond clock; 60 fps on a millisecond one, 16 and 17 ms apart)', timeBase(r6159) === '1/1000000' && timeBase(r4139) === '1/1000000' && timeBase(ms60) === '1/1000' && tickGaps(ms60).join(' ') === '16 17' && tickGaps(r6159).every((g) => [16393, 16394, 16949, 16950].includes(g)) && tickGaps(r4139).every((g) => [24390, 24391, 25641, 25642].includes(g)), `${timeBase(r6159)} ${timeBase(r4139)} ${timeBase(ms60)}: ${tickGaps(ms60).join(' ')}; ${tickGaps(r6159).join(' ')}`);
   const yd = post('videos/v/posts/youtube-shorts/rate', { 'title.txt': 'A title' });
   r = run(['check', xd, '--media', r6159, '--route', 'api']);
-  expect("x --route api: 61 then 59 fps fails X's API's 60, saying both rates", r.code === 1 && /FAIL\s+r61-59\.mp4\s+60 fps on average, up to 61 fps: X's API takes 60 fps at most/.test(r.out), r.out);
+  expect("x --route api: 61 then 59 fps fails X's API's 60, saying both rates", r.code === 1 && /FAIL\s+r61-59\.mp4\s+60 fps on average, up to 61 fps \(frames 1 to 123, 0\.000 to 2\.000 s\): X's API takes 60 fps at most/.test(r.out), r.out);
   r = run(['check', ig, '--media', r6159, '--route', 'api']);
-  expect("instagram --route api: 61 then 59 fps fails its publishing API's 60", r.code === 1 && /FAIL\s+r61-59\.mp4\s+60 fps on average, up to 61 fps: Instagram's publishing API takes 23 to 60 fps/.test(r.out), r.out);
+  expect("instagram --route api: 61 then 59 fps fails its publishing API's 60", r.code === 1 && /FAIL\s+r61-59\.mp4\s+60 fps on average, up to 61 fps \(frames 1 to 123, 0\.000 to 2\.000 s\): Instagram's publishing API takes 23 to 60 fps/.test(r.out), r.out);
   r = run(['check', tt, '--media', r6159, '--route', 'api']);
-  expect("tiktok --route api: 61 then 59 fps fails its posting API's 60", r.code === 1 && /FAIL\s+r61-59\.mp4\s+60 fps on average, up to 61 fps: TikTok's posting API takes 23 to 60 fps/.test(r.out), r.out);
+  expect("tiktok --route api: 61 then 59 fps fails its posting API's 60", r.code === 1 && /FAIL\s+r61-59\.mp4\s+60 fps on average, up to 61 fps \(frames 1 to 123, 0\.000 to 2\.000 s\): TikTok's posting API takes 23 to 60 fps/.test(r.out), r.out);
   r = run(['check', yd, '--media', r6159]);
-  expect('youtube-shorts: 61 then 59 fps is a note (no rate documented; the places that give one take 60 at most), exit 0', r.code === 0 && /note\s+r61-59\.mp4\s+60 fps on average, up to 61 fps: YouTube Shorts lists no frame rate; the places that give one take 23 to 60 fps/.test(r.out), r.out);
+  expect('youtube-shorts: 61 then 59 fps is a note (no rate documented; the places that give one take 60 at most), exit 0', r.code === 0 && /note\s+r61-59\.mp4\s+60 fps on average, up to 61 fps \(frames 1 to 123, 0\.000 to 2\.000 s\): YouTube Shorts lists no frame rate; the places that give one take 23 to 60 fps/.test(r.out), r.out);
   r = run(['check', xd, '--media', r4139]);
-  expect("x: 41 then 39 fps fails X's web upload's 40", r.code === 1 && /FAIL\s+r41-39\.mp4\s+40 fps on average, up to 41 fps: X's web upload takes at most 1920x1200 \(1200x1900 upright\), 40 fps/.test(r.out), r.out);
+  expect("x: 41 then 39 fps fails X's web upload's 40", r.code === 1 && /FAIL\s+r41-39\.mp4\s+40 fps on average, up to 41 fps \(frames 1 to 83, 0\.000 to 2\.000 s\): X's web upload takes at most 1920x1200 \(1200x1900 upright\), 40 fps/.test(r.out), r.out);
   for (const [dir, label] of [[ig, 'instagram'], [xd, 'x']] as const) {
     r = run(['check', dir, '--media', ms60, '--route', 'api']);
     expect(`${label} --route api: a steady 60 fps on a millisecond clock (16 and 17 ms apart) passes 60, its rate 60`, r.code === 0 && /(ok|note)\s+ms60\.mp4\s+720x1280 \(9:16\), 60 fps, 0:04/.test(r.out) && !/up to/.test(r.out) && !/takes (23 to )?60 fps/.test(r.out), r.out);
@@ -803,7 +812,7 @@ try {
   const header = Bun.spawnSync(['ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=avg_frame_rate,duration,nb_frames,has_b_frames', '-of', 'csv=p=0', path.join(root, lateLast)], { stdout: 'pipe' }).stdout.toString().trim();
   expect('(the fixture: B-frames, and 73 frames in a stream of 2.433 s at 30 fps, as ffprobe gives it)', /^[1-9],30\/1,2\.433\d*,73$/.test(header), header);
   r = run(['check', tt, '--media', lateLast, '--route', 'api']);
-  expect("tiktok --route api: 73 frames shown over 4 s average 18.25 fps, under its posting API's 23, a FAIL", r.code === 1 && /(ok|note)\s+late-last\.mp4\s+360x640 \(9:16\), 18\.25 fps on average, up to 30 fps, 0:04/.test(r.out) && /FAIL\s+late-last\.mp4\s+18\.25 fps on average, up to 30 fps: TikTok's posting API takes 23 to 60 fps/.test(r.out), r.out);
+  expect("tiktok --route api: 73 frames shown over 4 s average 18.25 fps, under its posting API's 23, a FAIL", r.code === 1 && /(ok|note)\s+late-last\.mp4\s+360x640 \(9:16\), 18\.25 fps on average, up to 30 fps \(frames [\d,]+ to [\d,]+, [\d.]+ to [\d.]+ s\), 0:04/.test(r.out) && /FAIL\s+late-last\.mp4\s+18\.25 fps on average, up to 30 fps \(frames [\d,]+ to [\d,]+, [\d.]+ to [\d.]+ s\): TikTok's posting API takes 23 to 60 fps/.test(r.out), r.out);
   // a regular file is read first, and its rate is its own measure, named once (codex's ninth review: a steady 66 fps
   // on a millisecond clock was "66 fps on average, up to 67 fps", 3 of its 15 ms gaps in a row read as a burst)
   const s66 = steady('steady66.mp4', 66);
@@ -833,7 +842,49 @@ try {
   const unevenAt = Bun.spawnSync(['ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries', 'packet=pts', '-of', 'csv=p=0', path.join(root, uneven)], { stdout: 'pipe' }).stdout.toString().split('\n').map((l) => l.trim()).filter(Boolean).join(' ');
   expect('(the fixture: frames at 0, 10 and 43 ms)', unevenAt === '0 10 43', unevenAt);
   r = run(['check', tt, '--media', uneven, '--route', 'api']);
-  expect("tiktok --route api: three frames 10 then 33 ms apart fail its posting API's 60, the 10 ms gap read as 100 fps", r.code === 1 && /FAIL\s+three-uneven\.mp4\s+\d+(\.\d\d)? fps on average, up to 100 fps: TikTok's posting API takes 23 to 60 fps/.test(r.out), r.out);
+  expect("tiktok --route api: three frames 10 then 33 ms apart fail its posting API's 60, the 10 ms gap read as 100 fps", r.code === 1 && /FAIL\s+three-uneven\.mp4\s+\d+(\.\d\d)? fps on average, up to 100 fps \(frames 1 to 2, 0\.000 to 0\.010 s\): TikTok's posting API takes 23 to 60 fps/.test(r.out), r.out);
+  // one rule for a rate over a limit (codex's eleventh review: a steady 60.5 fps, 36 frames on a millisecond clock,
+  // failed X's API's 60 and passed once copied onto 1/90000 s, its least-squares line missing a regular fit by 0.004
+  // ms, and so did a steady 61 begun at frame 11 of a millisecond grid; and 60 fps of a 120 fps file's even frames
+  // with frame 5 kept too failed 60 on a millisecond clock, its times 0, 17, 33, 42, 50 ms read as a burst of 16, 9
+  // and 8 ms, where the Facebook grid allowed the one frame): frames are over a limit when some stretch of them gets
+  // ahead of a clock ticking at it by more than both its ends' rounding, one stray frame set aside
+  const ptsOf = (f: string) => Bun.spawnSync(['ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries', 'packet=pts', '-of', 'csv=p=0', path.join(root, f)], { stdout: 'pipe' }).stdout.toString().split('\n').filter((l) => l.trim()).map(Number).sort((a, b) => a - b);
+  const toClock = (f: string, hz: number) => clip(f.replace('.mp4', `-${hz}.mp4`), ['-i', path.join(root, f), '-c', 'copy', '-video_track_timescale', String(hz), '-movflags', '+faststart']);
+  const s605short = clip('steady60_5-36.mp4', ['-f', 'lavfi', '-i', 'testsrc2=s=360x640:r=121/2:d=1', '-frames:v', '36', ...h264, '-bf', '0', '-video_track_timescale', '1000', '-movflags', '+faststart']);
+  const s61from11 = clip('steady61-from11.mp4', ['-f', 'lavfi', '-i', 'testsrc2=s=360x640:r=61:d=2', '-vf', "settb=1/1000,setpts='round((N+11)*1000/61)-180'", '-frames:v', '65', '-fps_mode', 'passthrough', '-enc_time_base:v', '1/1000', ...h264, '-bf', '0', '-video_track_timescale', '1000', '-movflags', '+faststart']);
+  const [s605k90, s61k90, s60k90] = [toClock(s605short, 90000), toClock(s61from11, 90000), toClock(s60short, 90000)];
+  const ms605 = Array.from({ length: 36 }, (_, k) => Math.round(k * 2000 / 121)), ms61 = Array.from({ length: 65 }, (_, k) => Math.round((k + 11) * 1000 / 61) - 180);
+  expect('(the fixtures: 36 frames of a steady 60.5 fps and 65 of a steady 61 begun at frame 11, on a millisecond clock, each copied onto 1/90000 s, their times kept; the steady 60 for one second copied too)', timeBase(s605short) === '1/1000' && timeBase(s61from11) === '1/1000' && [s605k90, s61k90, s60k90].every((f) => timeBase(f) === '1/90000') && ptsOf(s605short).join(' ') === ms605.join(' ') && ptsOf(s605k90).join(' ') === ms605.map((x) => x * 90).join(' ') && ptsOf(s61from11).join(' ') === ms61.join(' ') && ptsOf(s61k90).join(' ') === ms61.map((x) => x * 90).join(' ') && counted(s60k90) === '60', [s605short, s605k90, s61from11, s61k90, s60k90].map((f) => `${timeBase(f)} ${ptsOf(f).slice(0, 6).join(',')}`).join('; '));
+  for (const [dir, label, says] of [[xd, 'x', "X's API takes 60 fps at most"], [tt, 'tiktok', "TikTok's posting API takes 23 to 60 fps"]] as const) {
+    for (const [f, what] of [[s605short, 'a steady 60.5 fps, 36 frames on a millisecond clock'], [s605k90, 'the same copied onto 1/90000 s'], [s61from11, 'a steady 61 begun at frame 11 of a millisecond grid'], [s61k90, 'the same copied onto 1/90000 s']]) {
+      r = run(['check', dir, '--media', f, '--route', 'api']);
+      expect(`${label} --route api: ${what} fails 60, named by its own rate`, r.code === 1 && new RegExp(`FAIL\\s+${f.replace(/[.]/g, '\\.')}\\s+6[01](\\.\\d\\d)? fps: ${says}`).test(r.out) && !/up to/.test(r.out), r.out);
+    }
+  }
+  // (and the controls: the steady 60 for one second copied onto 1/90000 s passes 60, and so do 60 fps of a 120 fps
+  // file's even frames with frame 5 kept too, on 1/15360 s and on milliseconds: one stray frame set aside)
+  const evenPlus5 = (hz: number) => clip(`even120-5-${hz}.mp4`, ['-f', 'lavfi', '-i', 'testsrc2=s=360x640:r=120:d=4', '-vf', "select='not(mod(n\\,2))+eq(n\\,5)'", '-fps_mode', 'passthrough', ...h264, '-bf', '0', '-video_track_timescale', String(hz), '-movflags', '+faststart']);
+  const [even15k, evenMs] = [evenPlus5(15360), evenPlus5(1000)];
+  expect('(the fixtures: 241 frames, 120 fps footage\'s even ones and frame 5, on 1/15360 s and on milliseconds, the first at 0, 17, 33, 42, 50 and 67 ms)', timeBase(even15k) === '1/15360' && timeBase(evenMs) === '1/1000' && counted(even15k) === '241' && counted(evenMs) === '241' && ptsOf(even15k).slice(0, 6).join(' ') === '0 256 512 640 768 1024' && ptsOf(evenMs).slice(0, 6).join(' ') === '0 17 33 42 50 67', [even15k, evenMs].map((f) => `${timeBase(f)} ${counted(f)} ${ptsOf(f).slice(0, 6).join(',')}`).join('; '));
+  for (const [dir, label] of [[xd, 'x'], [tt, 'tiktok']] as const) {
+    for (const [f, what] of [[s60k90, 'the steady 60 for one second copied onto 1/90000 s'], [even15k, "a 120 fps file's even frames and frame 5 on 1/15360 s"], [evenMs, 'the same on a millisecond clock']]) {
+      r = run(['check', dir, '--media', f, '--route', 'api']);
+      expect(`${label} --route api: ${what} passes 60`, r.code === 0 && !/takes (23 to )?60 fps/.test(r.out) && !/^FAIL/m.test(r.out), r.out);
+    }
+  }
+  // a regular picture is the grid that fits it best in the worst case, by a search no tie can turn the wrong way
+  // (shorts.ts's and this script's copies run side by side on the same frames: a steady 60.5 fps, 243 frames on a
+  // millisecond clock copied onto 1/15360 s, fits one within 0.522 ms, under its 0.533, where least squares missed by
+  // 0.0001 and a bisection over the slopes of the frames' convex hull, an edge slope its two chains share, read 0.577:
+  // "60.49 fps on average, up to 60.53 fps (frames 2 to 119...)" here, a regular 60.49 in shorts.ts)
+  const s605long = clip('steady60_5-243.mp4', ['-f', 'lavfi', '-i', 'testsrc2=s=360x640:r=121/2:d=5', '-frames:v', '243', ...h264, '-bf', '0', '-video_track_timescale', '1000', '-movflags', '+faststart']);
+  const s605k15 = toClock(s605long, 15360), ms605long = Array.from({ length: 243 }, (_, k) => Math.round(k * 2000 / 121));
+  expect('(the fixture: 243 frames of a steady 60.5 fps on a millisecond clock, copied onto 1/15360 s, their times kept)', timeBase(s605long) === '1/1000' && timeBase(s605k15) === '1/15360' && ptsOf(s605long).join(' ') === ms605long.join(' ') && ptsOf(s605k15).join(' ') === ms605long.map((x) => Math.round(x * 15.36)).join(' '), `${timeBase(s605k15)} ${ptsOf(s605k15).slice(0, 8).join(' ')}`);
+  for (const [dir, label, says] of [[xd, 'x', "X's API takes 60 fps at most"], [tt, 'tiktok', "TikTok's posting API takes 23 to 60 fps"]] as const) {
+    r = run(['check', dir, '--media', s605k15, '--route', 'api']);
+    expect(`${label} --route api: 243 frames of a steady 60.5 fps copied onto 1/15360 s fail 60 as a regular picture, named once by its own rate`, r.code === 1 && new RegExp(`FAIL\\s+steady60_5-243-15360\\.mp4\\s+60\\.\\d\\d fps: ${says}`).test(r.out) && /360x640 \(9:16\), 60\.\d\d fps, 0:04/.test(r.out) && !/up to/.test(r.out), r.out);
+  }
   // a frame count is the packets counted, never a length times a nominal rate (one JPEG frame in Matroska, with 5 s
   // of sound, was 125 frames at 25 fps: a video)
   const one = clip('one.mkv', ['-f', 'lavfi', '-i', 'color=c=red:s=320x240:r=25:d=0.04', ...tone(5), '-map', '0:v', '-map', '1:a', '-c:v', 'mjpeg', ...aac]);
@@ -1001,7 +1052,7 @@ try {
   const fbCases: [string, RegExp[]][] = [
     [fb360, [/360x640: Facebook's Reels publishing API takes 540x960 at least/]],
     [fbInter, [/interlaced \(field order tt\): Facebook's Reels publishing API takes progressive scan only/]],
-    [vfr27, [/27 fps on average, up to 30 fps, a variable rate \(its frames 33\.3 ms to 41\.7 ms apart, 33\.3 ms most often\): Facebook's Reels publishing API takes a fixed frame rate/]],
+    [vfr27, [/27 fps on average, up to 30 fps \(frames 1 to 61, 0\.000 to 2\.000 s\), a variable rate \(its frames 33\.3 ms to 41\.7 ms apart, 33\.3 ms most often\): Facebook's Reels publishing API takes a fixed frame rate/]],
     [mono44, [/44\.1 kHz audio: Facebook's Reels publishing API takes 48 kHz/, /mono audio: Facebook's Reels publishing API takes stereo/, /(79|80|81) kbps audio: Facebook's Reels publishing API takes 128 kbps or more/]],
   ];
   for (const [f, lines] of fbCases) {
@@ -1056,7 +1107,7 @@ try {
   const tally = (f: string) => { const t = Bun.spawnSync(['ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries', 'packet=pts', '-of', 'csv=p=0', path.join(root, f)], { stdout: 'pipe' }).stdout.toString().split('\n').filter((l) => l.trim()).map(Number).sort((a, b) => a - b); const n = new Map<number, number>(); t.slice(1).forEach((x, i) => n.set(x - t[i], (n.get(x - t[i]) ?? 0) + 1)); return [...n].sort((a, b) => a[0] - b[0]).map(([g, c]) => `${g}x${c}`).join(' '); };
   expect('(the fixtures: 8 frames dropped, 103 intervals of 1/30 s and 8 of 2/30; one dropped; one 25 ms early; a steady 30 on a 1/16000 clock)', tally(drop8) === '512x103 1024x8' && tally(drop1) === '512x117 1024x1' && /^\d+x1 \d+x117 \d+x1$/.test(tally(early1)) && timeBase(s30fine) === '1/16000' && tally(s30fine) === '533x79 534x40', [drop8, drop1, early1, s30fine].map((f) => `${timeBase(f)} ${tally(f)}`).join('; '));
   const [dropApi, dropHand] = [run(['check', fbm, '--media', drop8, '--route', 'api']), run(['check', fbm, '--media', drop8])];
-  expect("facebook --route api: a frame dropped every half second isn't a fixed rate, the only FAIL; by hand a note naming --route api", dropApi.code === 1 && /FAIL\s+drop8\.mp4\s+28 fps on average, up to 30 fps, a variable rate \(its frames 33\.3 ms to 66\.7 ms apart, 33\.3 ms most often\): Facebook's Reels publishing API takes a fixed frame rate/.test(dropApi.out) && dropApi.out.match(/^FAIL/gm)?.length === 1 && dropHand.code === 0 && /note\s+drop8\.mp4\s+.*a variable rate .*a FAIL on --route api/.test(dropHand.out), `${dropApi.out}\n${dropHand.out}`);
+  expect("facebook --route api: a frame dropped every half second isn't a fixed rate, the only FAIL; by hand a note naming --route api", dropApi.code === 1 && /FAIL\s+drop8\.mp4\s+28 fps on average, up to 30 fps \(frames [\d,]+ to [\d,]+, [\d.]+ to [\d.]+ s\), a variable rate \(its frames 33\.3 ms to 66\.7 ms apart, 33\.3 ms most often\): Facebook's Reels publishing API takes a fixed frame rate/.test(dropApi.out) && dropApi.out.match(/^FAIL/gm)?.length === 1 && dropHand.code === 0 && /note\s+drop8\.mp4\s+.*a variable rate .*a FAIL on --route api/.test(dropHand.out), `${dropApi.out}\n${dropHand.out}`);
   const dropFix = /; (ffmpeg -i <in> -vf fps=30 .*? <out\.mp4>) makes a constant 30 fps copy/.exec(dropApi.out)?.[1] ?? '';
   const dropFixed = runFix(dropFix, drop8, 'drop8.fixed.mp4');
   r = dropFixed ? run(['check', fbm, '--media', 'drop8.fixed.mp4', '--route', 'api']) : dropApi;
@@ -1081,7 +1132,16 @@ try {
     expect(`facebook --route api: ${what} is a fixed rate, no FAIL`, r.code === 0 && !/variable rate/.test(r.out) && /540x960 \(9:16\), (30|29\.97) fps, 0:04/.test(r.out), r.out);
   }
   r = run(['check', fbm, '--media', r6057, '--route', 'api']);
-  expect("facebook --route api: 60 fps then 57.14 (1,000 then 1,050 ticks of 1/60000 s) isn't a fixed rate, the only FAIL", r.code === 1 && /FAIL\s+fb-60-57\.mp4\s+58\.5\d fps on average, up to 60 fps, a variable rate \(its frames 16\.7 ms to 17\.5 ms apart, 16\.7 ms most often\): Facebook's Reels publishing API takes a fixed frame rate/.test(r.out) && r.out.match(/^FAIL/gm)?.length === 1, r.out);
+  expect("facebook --route api: 60 fps then 57.14 (1,000 then 1,050 ticks of 1/60000 s) isn't a fixed rate, the only FAIL", r.code === 1 && /FAIL\s+fb-60-57\.mp4\s+58\.5\d fps on average, up to 60 fps \(frames [\d,]+ to [\d,]+, [\d.]+ to [\d.]+ s\), a variable rate \(its frames 16\.7 ms to 17\.5 ms apart, 16\.7 ms most often\): Facebook's Reels publishing API takes a fixed frame rate/.test(r.out) && r.out.match(/^FAIL/gm)?.length === 1, r.out);
+  // (that grid is the regular picture's fit, the one that keeps the farthest frame nearest, by a search no tie can turn
+  // the wrong way: a steady 23.976 fps, 108 frames on a millisecond clock copied onto QuickTime's 1/600 s, fits one
+  // within 1.12 ms, under its 1.33, where a bisection over the slopes of the frames' convex hull, an edge slope its two
+  // chains share, read 2.5 ms and failed it as a variable rate)
+  const ntscMs45 = clip('fb-2398-ms.mp4', ['-f', 'lavfi', '-i', 'testsrc2=s=540x960:r=24000/1001:d=4.5', ...tone(4.5), ...h264, '-bf', '0', ...aac, '-video_track_timescale', '1000', '-movflags', '+faststart']);
+  const ntscQt = clip('fb-2398-600.mp4', ['-i', path.join(root, ntscMs45), '-c', 'copy', '-video_track_timescale', '600', '-movflags', '+faststart']);
+  expect('(the fixture: 108 frames of a steady 23.976 fps on a millisecond clock copied onto 1/600 s, 24 to 26 ticks apart)', timeBase(ntscQt) === '1/600' && tally(ntscMs45) === '41x31 42x76' && tally(ntscQt) === '24x14 25x76 26x17', `${timeBase(ntscQt)} ${tally(ntscMs45)}; ${tally(ntscQt)}`);
+  r = run(['check', fbm, '--media', ntscQt, '--route', 'api']);
+  expect('facebook --route api: a steady 23.976 fps on a millisecond clock copied onto 1/600 s is a fixed rate, no FAIL', r.code === 0 && !/variable rate/.test(r.out) && /540x960 \(9:16\), 23\.98 fps, 0:05/.test(r.out), r.out);
   // the picture's end keeps the grid too (codex's tenth review: 120 frames at 30 fps on 1/15360 s, the last sample
   // stretched from 512 ticks to 15,872, passed at 24 fps over 5 s, while the same hold one frame earlier failed)
   const fb120 = clip('fb120.mp4', [...picture('540x960', 30, 4), ...tone(5), ...h264, '-bf', '0', '-video_track_timescale', '15360', '-c:a', 'aac', '-ac', '2', '-b:a', '192k', '-movflags', '+faststart']);
@@ -1098,7 +1158,7 @@ try {
   r = holdFixed ? run(['check', fbm, '--media', 'fb-hold.fixed.mp4', '--route', 'api']) : holdApi;
   expect('facebook --route api: the constant 30 fps copy that line gives passes, 5 s at 30 fps', holdFixed && r.code === 0 && /30 fps, 0:05/.test(r.out) && !/variable rate/.test(r.out), `${holdFix}\n${r.out}`);
   r = run(['check', fbm, '--media', fbHold118, '--route', 'api']);
-  expect("facebook --route api: the same hold one frame earlier isn't a fixed rate either", r.code === 1 && /FAIL\s+fb-hold118\.mp4\s+24 fps on average, up to 30 fps, a variable rate \(its frames 33\.3 ms to 1033\.3 ms apart, 33\.3 ms most often\)/.test(r.out), r.out);
+  expect("facebook --route api: the same hold one frame earlier isn't a fixed rate either", r.code === 1 && /FAIL\s+fb-hold118\.mp4\s+24 fps on average, up to 30 fps \(frames [\d,]+ to [\d,]+, [\d.]+ to [\d.]+ s\), a variable rate \(its frames 33\.3 ms to 1033\.3 ms apart, 33\.3 ms most often\)/.test(r.out), r.out);
   for (const [f, what] of [[fb120, 'a last frame of 512 ticks'], [fbShortEnd, 'a last frame of 128 ticks, a short final sample']]) {
     r = run(['check', fbm, '--media', f, '--route', 'api']);
     expect(`facebook --route api: ${what} is a fixed rate, 30 fps, no FAIL`, r.code === 0 && !/variable rate/.test(r.out) && new RegExp(`${f.replace('.', '\\.')}\\s+540x960 \\(9:16\\), 30 fps, 0:05`).test(r.out), r.out);
@@ -1115,6 +1175,21 @@ try {
     r = run(['check', fbm, '--media', f, '--route', 'api']);
     expect(`facebook --route api: ${what} is a fixed rate, no FAIL`, r.code === 0 && !/variable rate/.test(r.out) && new RegExp(`${f.replace('.', '\\.')}\\s+540x960 \\(9:16\\), ${rate} fps, 0:04`).test(r.out), r.out);
   }
+  // a place's lowest rate L is met by an average of L x 1000/1001, as NTSC carries it (codex's eleventh review: 72
+  // frames at 24000/1001, 3.003 s, passed Facebook's API's 24 on a millisecond clock and failed it once copied onto
+  // 1/90000 s, the same times, a 0.01 fps allowance deciding it): 23.976 meets 24 on both clocks, its frames over
+  // their time less both ends' rounding and nothing more; a true 24 does, 23.9 doesn't
+  const film = clip('fb-23976.mp4', ['-f', 'lavfi', '-i', 'testsrc2=s=540x960:r=24000/1001:d=4', ...tone(3.003), '-frames:v', '72', ...h264, '-bf', '0', ...aac, '-video_track_timescale', '1000', '-movflags', '+faststart']);
+  const film90k = clip('fb-23976-90000.mp4', ['-i', path.join(root, film), '-c', 'copy', '-video_track_timescale', '90000', '-movflags', '+faststart']);
+  const [true24, slow239] = [fbClip('fb-24.mp4', picture('540x960', 24, 4), ['-bf', '0', '-video_track_timescale', '90000']), fbClip('fb-239.mp4', ['-f', 'lavfi', '-i', 'testsrc2=s=540x960:r=239/10:d=4'], ['-bf', '0', '-video_track_timescale', '90000'])];
+  const lastEnd = (f: string) => { const p = Bun.spawnSync(['ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries', 'packet=pts,duration', '-of', 'csv=p=0', path.join(root, f)], { stdout: 'pipe' }).stdout.toString().split('\n').map((l) => l.trim().split(',').map(Number)).filter((x) => x.length === 2); return p.reduce((m, [t, d]) => Math.max(m, t + d), 0); };
+  expect('(the fixtures: 72 frames at 24000/1001 ending at 3.003 s, on a millisecond clock and copied onto 1/90000 s; 96 frames at 24 and at 23.9 on 1/90000 s)', timeBase(film) === '1/1000' && timeBase(film90k) === '1/90000' && counted(film) === '72' && counted(film90k) === '72' && lastEnd(film) === 3003 && lastEnd(film90k) === 3003 * 90 && counted(true24) === '96' && counted(slow239) === '96' && timeBase(slow239) === '1/90000', [film, film90k, true24, slow239].map((f) => `${timeBase(f)} ${counted(f)} ${lastEnd(f)}`).join('; '));
+  for (const [f, what] of [[film, '72 frames at 23.976 fps on a millisecond clock'], [film90k, 'the same copied onto 1/90000 s'], [true24, 'a true 24 fps']]) {
+    r = run(['check', fbm, '--media', f, '--route', 'api']);
+    expect(`facebook --route api: ${what} meets its 24 fps, no FAIL`, r.code === 0 && !/fps:/.test(r.out), r.out);
+  }
+  r = run(['check', fbm, '--media', slow239, '--route', 'api']);
+  expect("facebook --route api: 23.9 fps is under its 24, the only FAIL", r.code === 1 && /FAIL\s+fb-239\.mp4\s+23\.90 fps: Facebook's Reels publishing API takes 24 to 60 fps/.test(r.out) && r.out.match(/^FAIL/gm)?.length === 1, r.out);
 
   // AAC's profile: X (both routes) and Facebook's Reels API take AAC-LC only (a review found a stream signalled as Main
   // in its ADTS headers passing both); ffmpeg's encoder writes LC only, so the fixture is LC with its headers set to Main
@@ -1214,7 +1289,21 @@ try {
   const pic4Fix = /for any file: (ffmpeg -i <in> .*? <out\.mp4>) encodes it again with no edit list/.exec(r.out)?.[1] ?? '';
   const pic4Made = runFix(pic4Fix, pic4, 'pic4-sound6.api.mp4');
   r = pic4Made ? run(['check', ig, '--media', 'pic4-sound6.api.mp4', '--route', 'api']) : r;
-  expect("instagram --route api: the encode's copy is 6.021 s long, averages 29.84 fps and passes", pic4Made && r.code === 0 && /(ok|note)\s+pic4-sound6\.api\.mp4\s+360x640 \(9:16\), 29\.84 fps(?: on average, up to 30 fps)?, 0:06 \(6\.02 s\)/.test(r.out) && !layout('pic4-sound6.api.mp4').elst, `${pic4Fix}\n${r.out}`);
+  expect("instagram --route api: the encode's copy is 6.021 s long, averages 29.84 fps and passes", pic4Made && r.code === 0 && /(ok|note)\s+pic4-sound6\.api\.mp4\s+360x640 \(9:16\), 29\.84 fps(?: on average, up to 30 fps \(frames [\d,]+ to [\d,]+, [\d.]+ to [\d.]+ s\))?, 0:06 \(6\.02 s\)/.test(r.out) && !layout('pic4-sound6.api.mp4').elst, `${pic4Fix}\n${r.out}`);
+  // each copy's delay is 1,024 samples of its own sound (codex's eleventh review: 93 frames in 4 s with 16 kHz sound
+  // were said to make a copy of 4.064 s at 22.88 fps by either route; burn writes its sound at 48 kHz, 4.021 s at 23.13
+  // fps, which passes, while the encode keeps 16 kHz and fails): what each makes, and the warning for the encode's alone
+  const k16 = clip('aac16k.mp4', ['-f', 'lavfi', '-i', 'testsrc2=s=360x640:r=93/4:d=4', '-f', 'lavfi', '-i', 'sine=f=440:r=16000:d=4', ...h264, '-c:a', 'aac', '-ac', '2', '-ar', '16000', '-b:a', '64k', ...front]);
+  expect('(the fixture: 93 frames, its sound AAC at 16 kHz)', counted(k16) === '93' && audioOf(k16).startsWith('16000,2,'), `${counted(k16)} ${audioOf(k16)}`);
+  r = run(['check', ig, '--media', k16, '--route', 'api']);
+  const k16Line = r.out.split('\n').find((l) => /the copy with no edit list that a fix above makes/.test(l)) ?? '';
+  const k16Raise = /: (ffmpeg -i <in> -vf fps=30 .*? <out\.mp4>) makes that copy/.exec(k16Line)?.[1] ?? '';
+  expect("instagram --route api: 93 frames in 4 s with 16 kHz sound: burn's copy 4.021 s at 23.13 fps, the encode's 4.064 s at 22.88, each delay at its own rate, the encode's alone under 23, burn's or a constant 30 fps encode named", r.code === 1 && r.out.match(/^FAIL/gm)?.length === 1 && /FAIL\s+aac16k\.mp4\s+edit lists/.test(r.out) && /^warn\s+aac16k\.mp4\s+the copy with no edit list that a fix above makes will be 0:04\.021 long from burn --no-edit-lists \(its picture's length\) and 0:04\.064 from the encode \(its picture's\), and average 23\.13 fps from burn and 22\.88 fps from the encode: ffmpeg starts it 1,024 samples later, AAC's start-up delay \(21 ms at 48 kHz in burn's copy, which writes its sound at that rate, 64 ms at 16 kHz in the encode's, which keeps the file's\)/.test(k16Line) && /; the encode's 22\.88 fps is under the 23 fps Instagram's publishing API takes .*, burn's 23\.13 fps isn't: make it with burn --no-edit-lists, or by the encode at a constant 30 fps/.test(k16Line) && !/burn's 23\.13 fps is under/.test(k16Line) && /-use_editlist 0/.test(k16Raise), r.out);
+  // (the encode the edit-list line gives, as it is, writes what that says: 22.88 fps, under 23)
+  const k16Fix = /for any file: (ffmpeg -i <in> .*? <out\.mp4>) encodes it again with no edit list/.exec(r.out)?.[1] ?? '';
+  const k16Made = runFix(k16Fix, k16, 'aac16k.api.mp4');
+  r = k16Made ? run(['check', ig, '--media', 'aac16k.api.mp4', '--route', 'api']) : r;
+  expect("instagram --route api: the encode's copy keeps 16 kHz and averages 22.88 fps, under 23, a FAIL", k16Made && audioOf('aac16k.api.mp4').startsWith('16000,') && r.code === 1 && /FAIL\s+aac16k\.api\.mp4\s+22\.88 fps.*: Instagram's publishing API takes 23 to 60 fps/.test(r.out) && !layout('aac16k.api.mp4').elst, `${k16Fix}\n${audioOf('aac16k.api.mp4')}\n${r.out}`);
 
   // usage
   d = post('videos/v/posts/mastodon/en', { 'text.txt': 'hi' });

@@ -33,7 +33,7 @@ From the project folder (`social.ts` is `bun <skill>/scripts/social.ts`; `--help
 | Check a post | `social.ts check videos/<video>/shorts/<name>/posts/instagram/en --media <mp4>` |
 | A cover | `social.ts cover <mp4> --at <s> --out <cover.jpg> --preview <png>` |
 | A file for X's web upload | `bun <shorts>/scripts/shorts.ts burn <name>.<version>.mp4 --size 720x1280 --fps 30 --out <name>.<version>.x-web-720p30.mp4` |
-| Caption files | `bun <soundtrack>/scripts/subtitles.ts --video <video> --lang <code> [--from <s> --to <s> --on original\|dub] --out <file.srt or .vtt>` (`--on`: the voice the file plays) |
+| Caption files | `bun <soundtrack>/scripts/subtitles.ts --video <video> --lang <code> [--from <s> --to <s> --on original\|dub] --out <file.srt or .vtt>` (`--on`: the voice the file plays; `--from`/`--to` as snap printed them) |
 
 ## Read when
 - references/platforms.md: each place's limits, words, covers, captions, audio tracks and AI labels, with sources and dates.

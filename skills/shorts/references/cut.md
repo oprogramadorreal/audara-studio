@@ -93,7 +93,7 @@ Footage, a screen recording, a video made elsewhere. One static window per shot,
    frames at 30 fps, the last to 3 s, cut as 90); it lasts to where its stream ends when that is later (with
    B-frames the held sample needn't be the last frame shown), and a short last sample in a steady picture is a
    whole frame (60 frames on a 30 fps grid, the last lasting 1/120 s, cut as 60). A file whose stream says
-   longer than its packets reach (a download cut short) is refused. `cut` and `burn` count the frames they wrote and write
+   longer than its packets reach (a download cut short) is refused before anything is written. `cut` and `burn` count the frames they wrote and write
    nothing (exit 1) on any other count.
 
 Say which shots were cropped where and which were fit, and why. No tracking model joins this: the tools that
@@ -151,8 +151,10 @@ The record, so a language, a destination or a fix later uses the same passage:
 An MP4 outside a project: `"source": { "file": "talk.mp4", "sha256": "..." }`, its path relative to the
 `<stem>-delivery/` folder's parent, and `"frame": "plan.json"` beside the record. `snap --json` gives the
 range: its first frame and its end frame, not included (`range.first`, `range.end`, whole numbers), with the
-frame rate as a fraction (`"30000/1001"` for 29.97), so `frames` and `fps` are copied, never rounded; a steady file ends at its last frame's end (a held last frame counted as the frames it shows for), not at
-its rounded duration. A source
+frame rate as a fraction (`"30000/1001"` for 29.97), so `frames` and `fps` are copied, never rounded, and its
+`from`/`to` exact (`1.3666666666666667`: rounded to 1.3667, the next sentence came into the captions); a steady
+file ends at its last frame's end (a held last frame counted as the frames it shows for), not at its rounded
+duration. With `--media`, words past the picture's end are left out (a note says how many). A source
 whose frame rate varies (a dropped frame in a steady recording too; `snap`'s note names the gap) has no frame
 numbers to give: `snap` says so and gives the edges as the source's own
 timestamps (`range.firstPts`, `range.endPts` in `range.timeBase`), with the constant rate `cut` makes it

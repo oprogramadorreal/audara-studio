@@ -42,14 +42,15 @@
 // None of them played: the words at their own times, and a note says why. Each segment kept maps the part of its
 // file it holds, its edges to the microsecond as render.ts cuts them (a word starting where a segment ends isn't in
 // it): a word partly inside is cut to it, one in none is left out, one a segment repeats is there each time, and
-// segments that carry on one another (the same clock, edge to edge, a mix split in two; both to a microsecond, in
-// whole microseconds, since render.ts rounds each segment's at and from on its own) are one. Nothing past the
-// video's end is heard. The video's length: video.json's duration, else where its last segment ends (each at + dur
-// as video.json gives them, not to the microsecond: the engine's segmentsEnd), else data/audio.json's duration, else
-// its one audio file's length, as the engine resolves it (src/engine/soundtrack.ts: videoLength). Its end before it
-// is rendered: where render.ts will end it, in whole frames, round(length x fps) of them at video.json's fps
-// (renderedLength: 4.015 s at 30 fps is 120 frames, so it ends at 4.000 s; a segment at 0 for 49/48 s at 24 fps is
-// 24.5 frames, so 25).
+// segments that carry on one another (the same clock, edge to edge, a mix split in two, a raw take then the mix
+// that places it; both to half a sample at the mixer's 48 kHz, 10.4 microseconds, in whole microseconds, since
+// render.ts rounds each segment's at and from on its own and the mix places a take to a sample) are one. Nothing
+// past the video's end is heard. The video's length: video.json's duration, else where its last segment ends (each
+// at + dur as video.json gives them, not to the microsecond: the engine's segmentsEnd), else data/audio.json's
+// duration, else its one audio file's length, as the engine resolves it (src/engine/soundtrack.ts: videoLength). Its
+// end before it is rendered: where render.ts will end it, in whole frames, round(length x fps) of them at
+// video.json's fps (renderedLength: 4.015 s at 30 fps is 120 frames, so it ends at 4.000 s; a segment at 0 for
+// 49/48 s at 24 fps is 24.5 frames, so 25).
 //
 // API: wordsTiming(vdir, doc, end?) -> { pieces, mapped, shift, shifts, how, notes, ambiguous? };
 // mapWords(words, pieces); videoLength(vdir, vj?) -> { seconds?, from }; renderedLength(vdir, vj?, fps?) ->
@@ -173,24 +174,32 @@ export function mapWords<T extends { start: number; end: number }>(words: T[], p
 /** A time in whole microseconds, the renderer's grid: times are compared so, never as seconds in floating point
  *  (0.266667 - 0.266666 comes out a little over or under 1e-6 by chance). */
 const us = (x: number) => Math.round(x * 1e6);
-/** Pieces that carry on one another as one: the same clock (offs within a microsecond, in whole microseconds:
- *  render.ts rounds each segment's at and from to one, so one file played at 8/30 s from 0, then at 40/30 s from
- *  32/30 s, has offs of 0.266667 and 0.266666) and windows that touch or overlap, to a microsecond (one mix split at
- *  2.5 s into two segments), taken in order of where they start in the words' own time and joined from the first
- *  one's start to the furthest end, so a word across the seam is heard once; a stretch played again has another
- *  off, and one past a gap another window, and each stays its own. In the order the video plays them. */
+/** The mixer's sample rate (mix.py's SR): it places each block to a sample at it, and an older record's plan times
+ *  are placed so too. */
+const MIX_SR = 48000;
+/** Half a sample at the mixer's rate, 10.4 microseconds: how near two pieces' clocks and edges are to be one. Each
+ *  time on the way is rounded on its own (render.ts each segment's at and from to a microsecond, a row's place in
+ *  samples to one), so a take played raw and then inside its mix, both 3,200 samples later in the video, came out
+ *  at 66,666 and 66,668 microseconds, and a word across the seam was heard twice; a block placed a sample apart,
+ *  20.8, is another placement. */
+const SAME_US = 1e6 * 0.5 / MIX_SR;
+/** Pieces that carry on one another as one: the same clock (offs within half a sample at 48 kHz, in whole
+ *  microseconds: render.ts rounds each segment's at and from to one, so one file played at 8/30 s from 0, then at
+ *  40/30 s from 32/30 s, has offs of 0.266667 and 0.266666, and a take played raw, then the mix that placed it to a
+ *  sample, three roundings apart) and windows that touch or overlap, to as much (one mix split at 2.5 s into two
+ *  segments), taken in order of where they start in the words' own time and joined from the first one's start to
+ *  the furthest end, so a word across the seam is heard once; a stretch played again has another off, and one past
+ *  a gap another window, and each stays its own. In the order the video plays them. */
 function coalesce(ps: Piece[]): Piece[] {
   const out: Piece[] = [];
   for (const p of [...ps].sort((x, y) => x.lo - y.lo || x.hi - y.hi)) {
-    const on = out.findLast((q) => Math.abs(us(q.off) - us(p.off)) <= 1 && us(p.lo) <= us(q.hi) + 1);
+    const on = out.findLast((q) => Math.abs(us(q.off) - us(p.off)) <= SAME_US && us(p.lo) - us(q.hi) <= SAME_US);
     if (on) { on.lo = Math.min(on.lo, p.lo); on.hi = Math.max(on.hi, p.hi); }
     else out.push({ ...p });
   }
   return out.sort((x, y) => x.lo + x.off - (y.lo + y.off));
 }
 
-/** The mixer's sample rate (mix.py's SR): an older record's plan times are placed to a sample at it. */
-const MIX_SR = 48000;
 /** Python's round(), as mix.py places a time in samples: to the nearest whole number, a half to the even one. */
 function pyRound(x: number): number {
   const f = Math.floor(x), d = x - f;

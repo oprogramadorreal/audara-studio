@@ -420,8 +420,10 @@ try {
       s2.code === 0 && span2.length >= 2 && span2.every(([a, z]) => z <= 3 || a >= 9) && cues(whole).flatMap((x) => x.lines).join(' ') === 'Esto viene primero y lo otro viene después.'
       && /spread over its original line's speech by length/.test(s2.out), s2.out + JSON.stringify(span2));
     const s3 = runIn(sp, ['--video', 'v', '--lang', 'es', '--on', 'original', '--from', '0.5', '--to', '10.5', '--out', 'out/cut.srt']);
-    expect('srt --on original: a stretch that cuts such a paragraph leaves it out and says why (which of its words fall inside can\'t be told)',
-      s3.code === 0 && !existsSync(path.join(sp, 'out', 'cut.srt')) && /paragraph 1 of videos\/v\/languages\/es\/narration\.txt left out: the stretch cuts it/.test(s3.out), s3.out);
+    // (nothing else there: nothing written, and exit 2, codex's eleventh review: a file from before isn't removed as
+    // if nothing were heard)
+    expect('srt --on original: a stretch that cuts such a paragraph leaves it out and says why (which of its words fall inside can\'t be told), exit 2 when nothing else is there',
+      s3.code === 2 && !existsSync(path.join(sp, 'out', 'cut.srt')) && /paragraph 1 of videos\/v\/languages\/es\/narration\.txt left out: the stretch cuts it/.test(s3.out), s3.out);
     // a sentence that matches, whose original pauses under a second: a stretch inside the pause shows nothing of it
     const pp = project('fix-pause', 5, {
       'videos/v/data/words.json': JSON.stringify({ lines: [{ text: 'Hello there.', words: [{ w: 'Hello', start: 0, end: 0.3 }, { w: 'there.', start: 0.9, end: 1.2 }] }] }),
@@ -821,8 +823,8 @@ try {
     const np = project('fix-unplaced', 10, { 'videos/v/data/words.json': JSON.stringify({ lines: [{ text: 'So, the snow melts away.', words: [...timed('So,', 0, 0.2), ...timed('the snow melts away.', 2, 4)] }] }),
       'videos/v/languages/zh/narration.txt': '所以积雪慢慢融化了。\n' });
     const u4 = runIn(np, ['--video', 'v', '--lang', 'zh', '--on', 'original', '--from', '0', '--to', '1', '--out', 'out/zh.srt']);
-    expect('srt --on original: a sentence whose original the stretch holds, and none of whose translated words fall in it, is named, not dropped without a word',
-      u4.code === 0 && !existsSync(path.join(np, 'out', 'zh.srt')) && /what is heard there can't be shown/.test(u4.out)
+    expect('srt --on original: a sentence whose original the stretch holds, and none of whose translated words fall in it, is named, not dropped without a word (exit 2, nothing else there)',
+      u4.code === 2 && !existsSync(path.join(np, 'out', 'zh.srt')) && /what is heard there can't be shown/.test(u4.out)
       && /"所以积雪慢慢融化了。" \(paragraph 1\) of videos\/v\/languages\/zh\/narration\.txt left out: the stretch holds part of its original's speech/.test(u4.out) && !/nothing of the narration is heard/.test(u4.out), u4.out);
   }
   {
@@ -1120,6 +1122,103 @@ try {
     const k10f = path.join(lv, 'languages', 'en', 'subtitles.en.srt'), k10b = existsSync(k10f) ? readFileSync(k10f, 'utf8') : '';
     expect('srt: words naming take B, replaced since by a hard link to take A (the mix unchanged): the cue stays at 1.200 s, B\'s in the mix, not A\'s 0.200 s',
       k10.code === 0 && [...k10b.matchAll(/^(\S+) --> /gm)].map((m) => m[1]).join(' ') === '00:00:01,200', k10.out + k10b);
+  }
+  {
+    // codex's eleventh review of df6fe8c (1): a stretch's edges to a microsecond, as snap and heard.ts compare times.
+    // "First." at 0.15-1.05 s, "Second." at 41/30-2 s, at 30 fps: --to 41/30 s as snap writes it, or 1.366667 (a
+    // third of a microsecond past "Second."'s start), holds "First." alone ("First. Second." was over the first
+    // sentence); --from 1.0499996 (within a microsecond of "First."'s end) holds "Second." alone, and cuts no word
+    const ep = path.join(root, 'fix-eleventh-edges');
+    mkdirSync(path.join(ep, 'out'), { recursive: true });
+    writeFileSync(path.join(ep, 'words.json'), JSON.stringify({ lines: [{ text: 'First. Second.', words: [{ w: 'First.', start: 0.15, end: 1.05 }, { w: 'Second.', start: 41 / 30, end: 2 }] }] }));
+    const edge = (from: string, to: string, out: string) => {
+      const x = runIn(ep, ['--words', 'words.json', '--lang', 'en', '--vertical', '--fps', '30', '--from', from, '--to', to, '--out', `out/${out}.srt`]);
+      const f = path.join(ep, 'out', `${out}.srt`), body = existsSync(f) ? readFileSync(f, 'utf8') : '';
+      return { ...x, text: [...body.matchAll(/^\d\d:\S+ --> \S+\n([\s\S]*?)(?:\n\n|\n?$)/gm)].map((m) => m[1].replace(/\n/g, ' ')).join(' | '), body };
+    };
+    const e1 = edge('0', String(41 / 30), 'exact'), e2 = edge('0', '1.366667', 'micro'), e3 = edge('1.0499996', '2', 'from');
+    expect('srt --from/--to: a word starting within a microsecond of --to is outside the stretch (--to 1.3666666666666667 and 1.366667 hold "First." alone, and say no word is cut)',
+      e1.code === 0 && e1.text === 'First.' && e2.code === 0 && e2.text === 'First.' && !/cuts the word/.test(e1.out + e2.out), e1.out + e1.body + e2.out + e2.body);
+    expect('srt --from/--to: a word ending within a microsecond of --from is outside the stretch ("Second." alone, no word cut)',
+      e3.code === 0 && e3.text === 'Second.' && !/cuts the word/.test(e3.out), e3.out + e3.body);
+  }
+  {
+    // codex's eleventh review (2): a translation shown placement by placement, only where that placement plays its
+    // original's words, spread over the parts of them the video plays. One take named in data/words.json, played by
+    // video.json's segments; youtube.ts check --full on the language's folder agrees with what subtitles.ts writes
+    const tp = path.join(root, 'fix-eleventh-placed');
+    const ck11 = (name: string) => { const p = Bun.spawnSync(['bun', SCRIPT, 'check', path.join('videos', name, 'youtube', 'es'), '--full'], { cwd: tp, stdout: 'pipe', stderr: 'pipe', env: { ...process.env, CHROME_PATH: path.join(root, 'no-chrome.exe') } }); return { code: p.exitCode, out: p.stdout.toString() + p.stderr.toString() }; };
+    const placedVideo = (name: string, duration: number, segs: number[][], said: [string, number, number][], es: string, before?: string) => {
+      const vd = path.join(tp, 'videos', name);
+      for (const d of ['data', 'audio', path.join('youtube', 'es'), path.join('languages', 'es')]) mkdirSync(path.join(vd, d), { recursive: true });
+      writeFileSync(path.join(vd, 'video.json'), JSON.stringify({ fps: 30, duration, audio: segs.map(([at, from, dur]) => ({ file: 'audio/take.wav', at, from, dur })) }));
+      writeFileSync(path.join(vd, 'audio', 'take.wav'), `a stand-in take for ${name}`);
+      writeFileSync(path.join(vd, 'data', 'words.json'), JSON.stringify({ audio: 'audio/take.wav', lines: [{ text: said.map((w) => w[0]).join(' '), words: said.map(([w, start, end]) => ({ w, start, end })) }] }));
+      writeFileSync(path.join(vd, 'languages', 'es', 'narration.txt'), es + '\n');
+      writeFileSync(path.join(vd, 'youtube', 'es', 'title.txt'), 'Un vídeo\n');
+      writeFileSync(path.join(vd, 'youtube', 'es', 'description.txt'), 'Una breve introducción.\n');
+      if (before !== undefined) writeFileSync(path.join(vd, 'languages', 'es', 'subtitles.es.srt'), before);
+      return vd;
+    };
+    const cuesOf = (f: string) => existsSync(f) ? [...readFileSync(f, 'utf8').matchAll(/^(\S+) --> (\S+)\n([\s\S]*?)(?:\n\n|\n?$)/gm)].map((m) => `${m[3].replace(/\n/g, ' ')}@${m[1]}`).join(' | ') : '';
+    const okPackage = (x: { code: number | null; out: string }) => x.code === 0 && /ok\s+package\s+es: the title, the description and the subtitles/.test(x.out);
+    // "Hello" 0-0.2 s, "world." 0.8-1 s, in Spanish "Hola mundo.": 0.3-0.5 s of the take (the pause alone) at 0, and
+    // 0-0.2 s of it ("Hello") at 2 s. The Spanish once, at 2 s, as the English; nothing over the silence at 0 s (it
+    // had "Hola mundo." at 0-0.833 s)
+    const hv = placedVideo('pause-then-word', 3, [[0, 0.3, 0.2], [2, 0, 0.2]], [['Hello', 0, 0.2], ['world.', 0.8, 1]], 'Hola mundo.');
+    const h0 = ck11('pause-then-word'), h1 = runIn(tp, ['--video', 'pause-then-word', '--lang', 'es']), h2 = runIn(tp, ['--video', 'pause-then-word', '--lang', 'en']), h3 = ck11('pause-then-word');
+    const hes = cuesOf(path.join(hv, 'languages', 'es', 'subtitles.es.srt')), hen = cuesOf(path.join(hv, 'languages', 'en', 'subtitles.en.srt'));
+    expect('srt: a translated sentence shows only where a placement plays its original\'s words: "Hola mundo." once, at 2 s with "Hello", nothing over the pause played at 0 s; check --full asks for it first, passes after',
+      h1.code === 0 && hes === 'Hola mundo.@00:00:02,000' && h2.code === 0 && hen === 'Hello@00:00:02,000' && h0.code !== 0 && /subtitles\.es\.srt is missing/.test(h0.out) && okPackage(h3),
+      [h0.out, h1.out, hes, h2.out, hen, h3.out].join('\n'));
+    // "Good" 0-0.2 s, "morning." 2-3 s, in Spanish "Hola!": only the first 0.5 s of the take plays, in a 3-second
+    // video. "Hola!" over the audible "Good" (Spanish exited 0, said no narration was heard, removed the SRT from
+    // before, and check --full failed); the explicit stretch 0-3 s says the same
+    const before = '1\n00:00:00,000 --> 00:00:01,000\nAntes\n';
+    const gv = placedVideo('first-word', 3, [[0, 0, 0.5]], [['Good', 0, 0.2], ['morning.', 2, 3]], 'Hola!', before);
+    const g1 = runIn(tp, ['--video', 'first-word', '--lang', 'es']), g2 = ck11('first-word');
+    const g3 = runIn(tp, ['--video', 'first-word', '--lang', 'es', '--on', 'original', '--from', '0', '--to', '3', '--out', 'out/first-word.srt']);
+    expect('srt: a translated sentence whose original the video plays only the start of is spread over what it plays ("Hola!" at 0 s, over "Good"), the stretch 0-3 s too, and check --full passes',
+      g1.code === 0 && cuesOf(path.join(gv, 'languages', 'es', 'subtitles.es.srt')) === 'Hola!@00:00:00,000' && okPackage(g2)
+      && g3.code === 0 && cuesOf(path.join(tp, 'out', 'first-word.srt')) === 'Hola!@00:00:00,000', [g1.out, g2.out, g3.out].join('\n'));
+    // the whole take at 0, and its first 0.5 s again at 4 s: "Hola!", spread over the speech the video plays, falls
+    // on "morning.", so it shows at 2 s, and the replay of "Good" alone at 4 s is named, not left without a word; a
+    // stretch over that replay alone (4-4.5 s) shows nothing, says why, keeps its file from before and exits 2 (it
+    // was removed as if nothing were heard)
+    const rv = placedVideo('replayed', 6, [[0, 0, 3], [4, 0, 0.5]], [['Good', 0, 0.2], ['morning.', 2, 3]], 'Hola!');
+    const r1 = runIn(tp, ['--video', 'replayed', '--lang', 'es']);
+    mkdirSync(path.join(tp, 'out'), { recursive: true });
+    writeFileSync(path.join(tp, 'out', 'replayed.srt'), before);
+    const r2 = runIn(tp, ['--video', 'replayed', '--lang', 'es', '--on', 'original', '--from', '4', '--to', '4.5', '--out', 'out/replayed.srt']);
+    expect('srt: a placement playing only part of a sentence whose translated words fall in another is named; a stretch over it alone keeps its file and exits 2',
+      r1.code === 0 && cuesOf(path.join(rv, 'languages', 'es', 'subtitles.es.srt')) === 'Hola!@00:00:02,000' && /"Hola!" \(paragraph 1\) at 0:04 of videos\/replayed\/languages\/es\/narration\.txt not shown there: the video plays only part of its original's speech there/.test(r1.out)
+      && r2.code === 2 && readFileSync(path.join(tp, 'out', 'replayed.srt'), 'utf8') === before && /out\/replayed\.srt, from before, is kept as it was/.test(r2.out)
+      && /"Hola!" \(paragraph 1\) of videos\/replayed\/languages\/es\/narration\.txt left out: the stretch holds part of its original's speech/.test(r2.out), r1.out + r2.out);
+    // a pause cut out of a sentence (two segments on two clocks, "Hello" 0-0.4 s, then "my dear friend." from 1.3 s):
+    // its Spanish once, spread over the two parts the video plays, none of it lost to the pause it doesn't ("querido"
+    // fell there)
+    const cv = placedVideo('pause-cut', 3, [[0, 0, 0.5], [0.5, 1.3, 0.5]], [['Hello', 0, 0.4], ['my', 1.3, 1.4], ['dear', 1.4, 1.55], ['friend.', 1.55, 1.7]], 'Hola mi querido amigo.');
+    const c1 = runIn(tp, ['--video', 'pause-cut', '--lang', 'es']);
+    const cbody = existsSync(path.join(cv, 'languages', 'es', 'subtitles.es.srt')) ? readFileSync(path.join(cv, 'languages', 'es', 'subtitles.es.srt'), 'utf8') : '';
+    expect('srt: a sentence with a pause cut out shows its translation once, every word of it, across both parts ("Hola mi querido amigo.")',
+      c1.code === 0 && ['Hola', 'mi', 'querido', 'amigo\\.'].every((w) => (cbody.match(new RegExp(`(^|\\s)${w}(?=\\s|$)`, 'gm')) ?? []).length === 1) && /^00:00:00,000 --> /m.test(cbody), c1.out + cbody);
+  }
+  {
+    // codex's eleventh review (10): a take placed in the mix at 6003 samples (48 kHz), played raw at 6400 from 3200
+    // for 42005, then the mix at 48405 from 51208: 3200 samples later in the video both ways, though the offsets come
+    // out at 66,666 and 66,668 microseconds as each time is rounded. "Hello." at 0.8-1.2 s, across the seam: once
+    const S = 48000, mp = path.join(root, 'fix-eleventh-samples'), mv = path.join(mp, 'videos', 'v');
+    mkdirSync(path.join(mv, 'data'), { recursive: true }); mkdirSync(path.join(mv, 'audio'), { recursive: true });
+    writeFileSync(path.join(mv, 'video.json'), JSON.stringify({ fps: 30, duration: 3, audio: [{ file: 'audio/take.wav', at: 6400 / S, from: 3200 / S, dur: 42005 / S }, { file: 'audio/mix.wav', at: 48405 / S, from: 51208 / S, dur: 1 }] }));
+    writeFileSync(path.join(mv, 'data', 'words.json'), JSON.stringify({ audio: 'audio/take.wav', lines: [{ text: 'Hello.', words: [{ w: 'Hello.', start: 0.8, end: 1.2 }] }] }));
+    writeFileSync(path.join(mv, 'audio', 'take.wav'), 'a stand-in take'); writeFileSync(path.join(mv, 'audio', 'mix.wav'), 'a stand-in mix of the take');
+    writeFileSync(path.join(mv, 'audio', 'mix.wav.request.json'), JSON.stringify({ data: { 'videos/v/data/words.json': sha256(path.join(mv, 'data', 'words.json')) },
+      inputs: { 'videos/v/audio/take.wav': sha256(path.join(mv, 'audio', 'take.wav')) }, outputs: { 'mix.wav': sha256(path.join(mv, 'audio', 'mix.wav')) },
+      resolved: { duration: 3, voice: [{ file: 'videos/v/audio/take.wav', at: 6003 / S, from: 0, end: (6003 + 2 * S) / S, at_samples: 6003, from_samples: 0, end_samples: 6003 + 2 * S, sample_rate: S }], music: null, timing_data: { 'words.json': { layer: null, shift_s: 0 } } } }));
+    const m1 = runIn(mp, ['--video', 'v', '--lang', 'en']);
+    const mbody = existsSync(path.join(mv, 'languages', 'en', 'subtitles.en.srt')) ? readFileSync(path.join(mv, 'languages', 'en', 'subtitles.en.srt'), 'utf8') : '';
+    expect('srt: a take played raw, then inside the mix that placed it to a sample (both 3200 samples later), says a word across the seam once, not "Hello. Hello."',
+      m1.code === 0 && (mbody.match(/Hello\./g) ?? []).length === 1 && /^00:00:00,867 --> /m.test(mbody), m1.out + mbody);
   }
 } finally {
   for (let i = 0; i < 20; i++) { try { rmSync(root, { recursive: true, force: true }); break; } catch { await Bun.sleep(200); } }

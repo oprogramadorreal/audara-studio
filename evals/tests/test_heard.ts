@@ -332,6 +332,24 @@ try {
     renderTs && frames48 === 25 && r48.frames === frames48 && r48.length === 49 / 48 && Math.abs(r48.seconds - 25 / 24) < 1e-12 && heardAt(v48, lateDoc, r48.seconds) === 'Late.@1.005',
     JSON.stringify({ renderTs, frames48, r48, at: heardAt(v48, lateDoc, r48.seconds) }));
 
+  // codex's eleventh review (10): in 1/48000 s, a take placed in the mix at 6003 (its row's at_samples), played raw at
+  // (at, from, dur) = (6400, 3200, 42005), then the mix at (48405, 51208, 48000): both 3200 samples later in the video,
+  // edge to edge (45205 in the take), but each time rounded on its own puts the offsets at 66,666 and 66,668
+  // microseconds, and "Hello." (0.8-1.2 s, across the seam) was heard twice. One piece to half a sample at 48 kHz;
+  // the same take placed a sample later (20.8 microseconds) is another placement, heard twice
+  const SR = 48000;
+  const sampled = (name: string, mixAt: number) => {
+    const doc = { audio: 'audio/take.wav', ...one('Hello.', 0.8, 1.2) };
+    const vd = mixed(name, { fps: 30, duration: 3, audio: [{ file: 'audio/take.wav', at: 6400 / SR, from: 3200 / SR, dur: 42005 / SR }, { file: 'audio/mix.wav', at: 48405 / SR, from: 51208 / SR, dur: 1 }] },
+      doc, { 'audio/take.wav': 'a stand-in take' }, { inputs: { [`videos/${name}/audio/take.wav`]: sha('a stand-in take') },
+        resolved: { duration: 3, voice: [{ file: `videos/${name}/audio/take.wav`, at: mixAt / SR, from: 0, end: (mixAt + 2 * SR) / SR, at_samples: mixAt, from_samples: 0, end_samples: mixAt + 2 * SR, sample_rate: SR }], timing_data: { 'words.json': { layer: null, shift_s: 0 } } } });
+    return { vd, doc, t: H.wordsTiming(vd, doc) };
+  };
+  const sa = sampled('samples', 6003), sb = sampled('samples-apart', 6004);
+  expect('wordsTiming: a take played raw, then inside the mix that placed it to a sample, 3200 samples later both ways, is one piece: a word across the seam once; placed a sample later, two',
+    sa.t.pieces.length === 1 && heardAt(sa.vd, sa.doc) === 'Hello.@0.866666' && sb.t.pieces.length === 2 && heardAt(sb.vd, sb.doc).split(' ').length === 2,
+    `${JSON.stringify(sa.t.pieces)} ${heardAt(sa.vd, sa.doc)} | ${JSON.stringify(sb.t.pieces)} ${heardAt(sb.vd, sb.doc)}`);
+
   // (4) videoLength as the engine resolves it: video.json's duration, else the last segment's end, else
   // data/audio.json's duration
   const l1 = H.videoLength(video('len1', { fps: 30, duration: 9, audio: [{ file: 'a.wav', at: 5, dur: 6 }] }, one('x', 0, 1)));
