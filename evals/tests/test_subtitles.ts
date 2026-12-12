@@ -962,6 +962,51 @@ try {
     const l1 = Bun.spawnSync(['bun', path.join(lone, 'subtitles.ts'), '--video', 'twice', '--lang', 'en'], { cwd: sp6, stdout: 'pipe', stderr: 'pipe' });
     const l2 = Bun.spawnSync(['bun', path.join(lone, 'subtitles.ts'), '--help'], { cwd: sp6, stdout: 'pipe', stderr: 'pipe' });
     const lo = l1.stdout.toString() + l1.stderr.toString();
+    // codex's seventh review of ec9d1e6 (4): the recording placed at 10/30 s from 0 for 10/30 s, then at 20/30 s from
+    // 10/30 s (16,000 samples later each at 48 kHz; the record's seconds round to 0.333 and 0.334 s): "First."
+    // across the seam once, at 0.533 s, by the rows' samples, and by the plan's times for a record from before them
+    const seam = (samples: boolean) => (a: string) => ({ inputs: { [`${a}/take.wav`]: takeSha },
+      plan: { voice: [{ file: 'audio/take.wav', at: 10 / 30, from: 0, dur: 10 / 30 }, { file: 'audio/take.wav', at: 20 / 30, from: 10 / 30, dur: 1 }], duration: 3 },
+      resolved: { duration: 3, voice: [{ file: `${a}/take.wav`, at: 0.333, from: 0, end: 0.667, gain_db: 0, ...(samples ? { at_samples: 16000, from_samples: 0, end_samples: 32000, sample_rate: 48000 } : {}) },
+        { file: `${a}/take.wav`, at: 0.667, from: 0.333, end: 1.667, gain_db: 0, ...(samples ? { at_samples: 32000, from_samples: 16000, end_samples: 80000, sample_rate: 48000 } : {}) }],
+        music: null, timing_data: { 'words.json': { layer: 'voice[0]', shift_s: 0.3333 } } } });
+    const w6 = sixth('seam', 'audio/mix.wav', 3, seam(true)), w7 = sixth('seam-old', 'audio/mix.wav', 3, seam(false));
+    expect('srt: one recording in two blocks that carry on one another (10/30 s from 0, then 20/30 s from 10/30 s) has the word across the seam once, by samples or by the plan',
+      w6.code === 0 && w6.cues === 'First.@00:00:00,533' && w7.code === 0 && w7.cues === w6.cues, w6.out + w6.body + w7.out + w7.body);
+    // (5) a music-only audio/mix.wav at 0-2 s and other/mix.wav at 3-5 s, the words naming other/mix.wav (no
+    // audioSha256), a fresh record naming no layer: the words are other/mix.wav's, so the mix holds none (3.2 s only)
+    const sp7 = path.join(root, 'fix-seventh'), ov = path.join(sp7, 'videos', 'om');
+    mkdirSync(path.join(ov, 'data'), { recursive: true }); mkdirSync(path.join(ov, 'audio'), { recursive: true }); mkdirSync(path.join(ov, 'other'), { recursive: true });
+    writeFileSync(path.join(ov, 'video.json'), JSON.stringify({ fps: 30, duration: 6, audio: [{ file: 'audio/mix.wav', at: 0, from: 0, dur: 2 }, { file: 'other/mix.wav', at: 3, from: 0, dur: 2 }] }));
+    writeFileSync(path.join(ov, 'data', 'words.json'), JSON.stringify({ audio: 'other/mix.wav', lines: [{ text: 'Hello.', words: [{ w: 'Hello.', start: 0.2, end: 0.8 }] }] }));
+    writeFileSync(path.join(ov, 'audio', 'music.wav'), music); writeFileSync(path.join(ov, 'other', 'mix.wav'), 'another mix, its words');
+    writeFileSync(path.join(ov, 'audio', 'mix.wav'), 'a music-only mix');
+    writeFileSync(path.join(ov, 'audio', 'mix.wav.request.json'), JSON.stringify({ data: { 'videos/om/data/words.json': sha256(path.join(ov, 'data', 'words.json')) },
+      inputs: { 'videos/om/audio/music.wav': musicSha }, plan: { music: { file: 'audio/music.wav' } },
+      resolved: { duration: 5, voice: [], music: { file: 'videos/om/audio/music.wav', at: 0, from: 0, end: 5 }, timing_data: { 'words.json': { layer: null, shift_s: 0 } } },
+      outputs: { 'mix.wav': sha256(path.join(ov, 'audio', 'mix.wav')), 'music-only.wav': '0'.repeat(64) } }));
+    const w8 = runIn(sp7, ['--video', 'om', '--lang', 'en']);
+    const w8f = path.join(ov, 'languages', 'en', 'subtitles.en.srt'), w8b = existsSync(w8f) ? readFileSync(w8f, 'utf8') : '';
+    expect('srt: words naming other/mix.wav are that file\'s, not the mix of the same name played first: a cue at 3.2 s only',
+      w8.code === 0 && [...w8b.matchAll(/^(\S+) --> /gm)].map((m) => m[1]).join(' ') === '00:00:03,200' && /audio\/mix\.wav holds none/.test(w8.out), w8.out + w8b);
+    // (6) where the video ends before it is rendered, as the render will end it (round(length x fps) frames): 4.015 s
+    // at 30 fps is 120 frames, ending at 4.000 s, so a word at 4.005 s is never heard (no cue); 3.987 s is 120 frames
+    // too, so one at 3.990 s is (its cue); --duration stays as given
+    const fr = (name: string, duration: number, start: number) => {
+      const fd = path.join(sp7, 'videos', name);
+      mkdirSync(path.join(fd, 'data'), { recursive: true });
+      writeFileSync(path.join(fd, 'video.json'), JSON.stringify({ fps: 30, duration, audio: null }));
+      writeFileSync(path.join(fd, 'data', 'words.json'), JSON.stringify({ lines: [{ text: 'End.', words: [{ w: 'End.', start, end: start + 0.3 }] }] }));
+      const p = runIn(sp7, ['--video', name, '--lang', 'en']);
+      const f = path.join(fd, 'languages', 'en', 'subtitles.en.srt');
+      return { ...p, body: existsSync(f) ? readFileSync(f, 'utf8') : '' };
+    };
+    const f1 = fr('frames-late', 4.015, 4.005), f2 = fr('frames-early', 3.987, 3.99);
+    const f3 = runIn(sp7, ['--video', 'frames-late', '--lang', 'en', '--duration', '4.015']);
+    const f3b = existsSync(path.join(sp7, 'videos', 'frames-late', 'languages', 'en', 'subtitles.en.srt')) ? readFileSync(path.join(sp7, 'videos', 'frames-late', 'languages', 'en', 'subtitles.en.srt'), 'utf8') : '';
+    expect('srt: the video ends where its render will (4.015 s at 30 fps: 4.000 s): no cue for a word at 4.005 s; one at 3.990 s of a 3.987 s video has its cue; --duration stays as given',
+      f1.code === 0 && !f1.body && /No subtitles/.test(f1.out) && f2.code === 0 && /End\./.test(f2.body) && /--> 00:00:04,000/.test(f2.body)
+      && f3.code === 0 && /End\./.test(f3b), f1.out + f1.body + f2.out + f2.body + f3.out + f3b);
     expect('srt: without heard.ts beside it, subtitles.ts says where it looked and exits 2 (--help still prints)',
       l1.exitCode === 2 && /^subtitles: [^\n]*scripts\/heard\.ts, beside this script, which isn't at [^\n]*lone-subs[\\/]skills[\\/]soundtrack[\\/]scripts[\\/]heard\.ts/m.test(lo)
       && l2.exitCode === 0 && /^audara-studio soundtrack: timed subtitles/.test(l2.stdout.toString()), lo + l2.stdout.toString() + l2.stderr.toString());

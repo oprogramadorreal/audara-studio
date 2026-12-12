@@ -25,7 +25,7 @@ Keep this checklist in your notes.
 - [ ] **Hand-off**, in the user's language: each file with its language, size and length; the passage's first and last line and why; what the check found; what was cropped or refit and why; anything left to decide. Then, for the places they named, social-package: the post's text, cover, caption action and upload steps. `short.json` and `NOTES.md` keep their choices.
 
 ## Versions
-A version is what is written on screen and what is heard: `en` (English captions, the original voice), `es` (Spanish captions over it), `es-dub` (the Spanish dub, Spanish captions), `clean` (no captions). The file is `<name>.<version>.mp4` at 1080x1920; another encode of the same version (X's web upload takes at most 1200x1900, 40 fps and 25 Mbps) is `<name>.<version>.<profile>.mp4`, never in its place. "On X too" reuses the approved version.
+A version is what is written on screen and what is heard: `en` (English captions, the original voice), `es` (Spanish captions over it), `es-dub` (the Spanish dub, Spanish captions), `clean` (no captions). The file is `<name>.<version>.mp4` at 1080x1920; another encode of the same version (X's web upload takes at most 1200x1900, 40 fps and 25 Mbps; Instagram's and Threads' publishing APIs take no edit lists: `<name>.<version>.api.mp4`, from `burn --no-edit-lists`) is `<name>.<version>.<profile>.mp4`, never in its place. "On X too" reuses the approved version.
 
 ## Commands
 From the project folder (`shorts.ts` is `bun <skill>/scripts/shorts.ts`; `--help` has every option).
@@ -38,6 +38,7 @@ From the project folder (`shorts.ts` is `bun <skill>/scripts/shorts.ts`; `--help
 | Sound | `shorts.ts audio --media <picture.mp4> --out <wav>` (a dub: `--video <video> --lang <code> --from <s> --to <s>`) |
 | Captions | `shorts.ts captions <srt> --lang <code> --out <ass>` |
 | The delivered file | `shorts.ts burn <picture.mp4> --ass <ass> [--audio <wav>] --out <mp4>` |
+| For an API with no edit lists | `shorts.ts burn <name>.<version>.mp4 --no-edit-lists --out <name>.<version>.api.mp4` |
 | Look | `shorts.ts sheet <mp4> --guides --out <png>` |
 | Check | `shorts.ts check <mp4>` |
 

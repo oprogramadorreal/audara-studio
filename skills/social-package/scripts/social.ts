@@ -23,10 +23,17 @@
 //          stream's own clock, no decoding: over a limit when 3 frame intervals in a row are all shorter than the
 //          limit's by more than half a tick of that clock, what rounding each time to it can cost, or when two
 //          seconds' worth of intervals at the limit (the whole file, if shorter) take less time than one fewer at
-//          the limit, less a tick; so one frame early, late or extra doesn't count, and a burst does, and so does a
-//          steady 61 fps on a millisecond clock), video bitrate, shape (as shown: a non-square pixel's file is
-//          measured as it displays), its pixels' shape, interlacing, 4:2:0 colour, an MP4's edit lists, its index at
-//          the front (faststart) and its bytes.
+//          the limit, less a tick, or when the whole file's n intervals take less time than n - 1 at the limit, less
+//          a tick; so one frame early, late or extra doesn't count, and a burst does, and so does a steady 61 fps on
+//          a millisecond clock, or a steady 60.5; and whether the rate is fixed: not when 3 intervals in a row, or
+//          more than a tenth of them, are each more than a tick (a millisecond at least) off the one it keeps
+//          most), video bitrate, shape (as shown: a non-square pixel's file is measured as it displays), its
+//          pixels' shape, interlacing, 4:2:0 colour, an MP4's edit lists, its index at the front (faststart), its
+//          sound's AAC profile, rate, channels and bitrate, and its bytes. A fix that encodes again gives ffmpeg's command for any file, every sample of
+//          its sound kept in step: for Instagram and Threads, whose APIs take no edit list, a copy with none (sound
+//          that starts late padded with silence from the picture's start; the whole copy starts 1,024 samples
+//          later, AAC's start-up delay, 21 ms at 48 kHz), elsewhere an ordinary MP4; and through those two APIs,
+//          shorts.ts burn <file.mp4> --no-edit-lists --out <name>.<version>.api.mp4.
 //          --premium: the X account has Premium (posts up to 25,000 characters, longer and bigger videos; through
 //          X's API, Premium or verified).
 //          --route: how the post goes up. app (the default): by hand, in the place's app or on its website. api:
@@ -35,11 +42,16 @@
 //          containers, 10:00, 4 GB and 2,200 characters (its 3:00, which some accounts pass, warns); Instagram's
 //          1920 px wide, 23 to 60 fps, 25 Mbps of video, codecs, containers, no edit lists, its index at the front,
 //          progressive scan, 4:2:0 colour, sound of 48 kHz at most in mono or stereo, 3 s to 15:00 and 300 MB;
-//          Facebook's 3 to 90 s, 24 to 60 fps and codecs; X's 0.5 s at least. X's web upload's (1920x1200, 40 fps,
-//          25 Mbps, 2.39:1; X Help's 2:20, 4 hours with Premium) is a note on api, where X's API's holds (60 fps,
-//          3:1, 20:00, 6 hours with Premium). The formats X's API page gives (4:2:0 colour, progressive scan, square
-//          pixels, AAC-LC, mono or stereo) FAIL on both routes: X Help gives its web upload none of its own. Other
-//          places give no separate API limits here.
+//          Threads' no edit lists, its index at the front, progressive scan and 100 Mbps of video (the rest its API
+//          page gives, 1920 px wide, 23 to 60 fps, 4:2:0, sound, codecs, containers, 5:00 and 1 GB, FAILs on both
+//          routes, the app taken to match); Facebook's 3 to 90 s, 540x960 at least, 24 to 60 fps at a fixed rate,
+//          shapes from 9:16 to 16:9 (its error 1363040; its table gives 9:16, a note), progressive scan, 4:2:0
+//          colour, codecs, and sound in AAC-LC, stereo, 48 kHz, 128 kbps or more; X's 0.5 s at least. X's web
+//          upload's (1920x1200, 40 fps, 25 Mbps, 2.39:1; X Help's 2:20, 4 hours with Premium) is a note on api,
+//          where X's API's holds (60 fps, 3:1, 20:00, 6 hours with Premium). The formats X's API page gives (4:2:0
+//          colour, progressive scan, square pixels, AAC-LC, so not Main or HE-AAC, mono or stereo) FAIL on both
+//          routes: X Help gives its web upload none of its own. YouTube, LinkedIn and Bluesky give no separate API
+//          limits here.
 //          FAIL is a limit the destination documents for that route (its app, its web upload or its publishing
 //          API, as the line says): it would refuse, cut or ignore the post there. warn and note are advice: an
 //          encoding that suits every place, or what another route to the same place takes, is a note.
@@ -247,7 +259,8 @@ const LIMITS = {
     yuv420: rule(1, SRC.xApi),                     // YUV 4:2:0 only
     progressive: rule(1, SRC.xApi),                // "Must use progressive scan"
     squarePixels: rule(1, SRC.xApi),               // "Pixel aspect ratio: must have 1:1"
-    audioChannels: rule(2, SRC.xApi),              // mono or stereo; AAC-LC only (not HE-AAC)
+    audioChannels: rule(2, SRC.xApi),              // mono or stereo
+    aacLC: rule(1, SRC.xApi),                      // "AAC-LC only (HE-AAC not supported)": Main, HE-AAC... FAIL
     srtBytes: rule(1 * MiB, SRC.xApi),             // SRT only
     // "H.264 High Profile recommended"; "AAC-LC only (HE-AAC not supported)"
     videoCodecs: codecs(['h264'], 'warn', 'X recommends', SRC.xApi),
@@ -256,7 +269,19 @@ const LIMITS = {
   facebook: {
     hashtags: rule(5, SRC.fbCreators),             // advice: "up to five hashtags, no links in captions"
     apiSeconds: rule(90, SRC.fbReelsApi), apiMinSeconds: rule(3, SRC.fbReelsApi), // the app takes any length
+    // the rest is its Reels publishing API's "Video Specifications" too (the app documents none of it): a FAIL on
+    // --route api, a note by hand
     fpsMin: apiRule(24, SRC.fbReelsApi), fpsMax: apiRule(60, SRC.fbReelsApi),     // the API's; the app says none
+    // "1080 x 1920 pixels (recommended). Minimum is 540 x 960 pixels" (the short side 540, the long 960)
+    minShort: apiRule(540, SRC.fbReelsApi), minLong: apiRule(960, SRC.fbReelsApi),
+    // its table says "9 x 16"; its error 1363040 "Aspect ratios for videos need to be between 16x9 and 9x16": the wider
+    // range is what FAILs, the table's 9:16 a note
+    aspect: apiRule(16 / 9, SRC.fbReelsApi),
+    // "Fixed frame rate", "Progressive scan", "Chroma subsampling 4:2:0" (the numbers aren't used)
+    fixedRate: apiRule(1, SRC.fbReelsApi), progressive: apiRule(1, SRC.fbReelsApi), yuv420: apiRule(1, SRC.fbReelsApi),
+    // "Codec – AAC Low Complexity", "Sample rate – 48kHz", "Channels – Stereo", "Audio bitrate – 128kbs+"
+    aacLC: apiRule(1, SRC.fbReelsApi), audioRate: apiRule(48000, SRC.fbReelsApi), stereo: apiRule(2, SRC.fbReelsApi),
+    audioKbps: apiRule(128, SRC.fbReelsApi),
     srtBytes: rule(200 * KiB, SRC.fbCaptions),     // filename.locale.srt
     // "H.264/H.265 (VP9, AV1 also accepted)", "AAC-LC": the Reels publishing API's; the app documents no format
     videoCodecs: apiCodecs(['h264', 'hevc', 'vp9', 'av1'], 'FAIL', "Facebook's Reels publishing API takes", SRC.fbReelsApi),
@@ -281,12 +306,18 @@ const LIMITS = {
     containers: codecs(['mp4', 'mov', 'webm', 'mkv', 'avi', 'wmv', 'mpeg'], 'note', 'LinkedIn names, among others,', SRC.liVideo),
   },
   threads: {
+    // its publishing API's spec (the Threads API overview's video specifications), the app taken to match for these:
     text: rule(500, SRC.thApi),                    // characters
     seconds: rule(5 * 60, SRC.thApi), bytes: rule(1 * GiB, SRC.thApi),
     width: rule(1920, SRC.thApi),
     fpsMin: rule(23, SRC.thApi), fpsMax: rule(60, SRC.thApi),
     yuv420: rule(1, SRC.thApi),
     audioRate: rule(48000, SRC.thApi), audioChannels: rule(2, SRC.thApi),
+    // and the API's alone, as Instagram's same lines are (a FAIL on --route api, a note by hand): "MOV or MP4 (MPEG-4
+    // Part 14), no edit lists, moov atom at the front of the file", "progressive scan", "VBR, 100 Mbps maximum" (the
+    // video's, measured)
+    noEditLists: apiRule(1, SRC.thApi), moovFront: apiRule(1, SRC.thApi), progressive: apiRule(1, SRC.thApi),
+    mbps: apiRule(100, SRC.thApi),
     // "HEVC or H.264", "AAC" (the publishing API's spec; the app is taken to match)
     videoCodecs: codecs(['h264', 'hevc'], 'FAIL', 'Threads takes', SRC.thApi),
     audioCodecs: codecs(['aac'], 'FAIL', 'Threads takes', SRC.thApi),
@@ -313,7 +344,10 @@ const FPS_USUAL = [23, 60];
 // The publishing API whose own limits a line names (LIMITS: api)
 const API_NAME: Partial<Record<Destination, string>> = {
   instagram: "Instagram's publishing API", tiktok: "TikTok's posting API", facebook: "Facebook's Reels publishing API", x: "X's API",
+  threads: "Threads' publishing API",
 };
+/** The places whose publishing API's own limits were read (LIMITS: api); the others are checked as by hand. */
+const API_READ: Destination[] = ['instagram', 'tiktok', 'x', 'facebook', 'threads'];
 /** A limit's level on the route checked: one only the place's API documents (api) is a note by hand. */
 const at = (r: { api?: boolean } | undefined, level: Level = 'FAIL'): Level => r?.api && !API ? 'note' : level;
 /** What a note by hand says of such a limit: where it holds. */
@@ -483,7 +517,10 @@ type Media = {
    *  the shortest time 3 of them in a row all stay within, and tick: its clock's step, all in seconds (topRate);
    *  field: its field order as ffprobe names it (progressive, tt, bb, tb, bt, unknown, or none) */
   video?: { index: number; codec: string; profile: string; w: number; h: number; dw: number; dh: number; sar: string; field: string; frames?: number; pixFmt: string; fps?: number; gaps?: number[]; held?: number; tick?: number; bits: number; space: string; range: string; transfer: string };
-  audio?: { codec: string; profile: string; rate: number; channels: number };
+  /** profile: AAC's as ffprobe names it (LC, Main, HE-AAC, HE-AACv2, LTP...); kbps: its bitrate, the larger of what it
+   *  averages (its stream's, as the file records it) and the most an MP4 declares for it (its esds box: ffmpeg writes the
+   *  rate it was set to there, so a quiet or silent track set to 192k isn't read as the few kbps it averages) */
+  audio?: { codec: string; profile: string; rate: number; channels: number; kbps?: number };
 };
 
 /** A positive number from ffprobe's text, or undefined ("N/A", 0, nothing). */
@@ -549,8 +586,13 @@ function probe(file: string, rates = true): { media?: Media; error?: string } {
       media.videoMbps = { mbps: (media.bytes * 8 / media.duration - sound) / 1e6, from: `the file's${as ? ', less its sound' : ''}` };
     }
   }
-  if (as) media.audio = { codec: String(as.codec_name ?? '?'), profile: String(as.profile ?? ''), rate: +(as.sample_rate ?? 0), channels: +(as.channels ?? 0) };
-  if (/mp4|mov/.test(format)) { const l = mp4Layout(file); media.faststart = l.moovFirst; media.editLists = l.editLists; }
+  const layout = /mp4|mov/.test(format) ? mp4Layout(file) : undefined;
+  if (layout) { media.faststart = layout.moovFirst; media.editLists = layout.editLists; }
+  if (as) {
+    const avg = positive(as.bit_rate) ?? positive(as.tags?.BPS) ?? positive(as.tags?.['BPS-eng']);
+    const most = Math.max(avg ?? 0, layout?.audioMaxBitrate ?? 0);
+    media.audio = { codec: String(as.codec_name ?? '?'), profile: String(as.profile ?? ''), rate: +(as.sample_rate ?? 0), channels: +(as.channels ?? 0), kbps: most > 0 ? most / 1000 : undefined };
+  }
   return { media };
 }
 
@@ -603,20 +645,39 @@ function topRate(file: string, index: number, timeBase: string): { gaps: number[
  *  fewer, and 4 at least), less time than k - 1 gaps at the limit take, less a tick for the rounding of its two
  *  ends: one stray frame a window allowed. It catches a steady rate just over the limit on a coarse clock: 61 fps
  *  on a WebM's or an MP4's milliseconds steps 16 and 17 ms, every 3 gaps in a row hold a 17, and 120 of them take
- *  1.967 s, under the 1.983 s 119 take at 60. A steady 60 there (2.000 s) isn't over 60.
+ *  1.967 s, under the 1.983 s 119 take at 60. A steady 60 there (2.000 s) isn't over 60; or
+ *  the whole file: its n gaps (4 or more) in less time than n - 1 at the limit take, less a tick: one stray frame in
+ *  the whole file allowed. It catches a steady rate a little over the limit that no two seconds show: 60.5 fps, 242
+ *  frames in 4 s, steps 16 and 17 ms, 120 gaps 1.983 s, but its 241 take 3.983 s, under the 3.999 s 240 take at 60.
  *  With no packet times, its average against the limit. */
 function peak(v: NonNullable<Media['video']>, limit: number): { fps: number; text: string } | undefined {
   if (v.gaps === undefined || v.held === undefined || v.tick === undefined) return v.fps !== undefined && v.fps > limit + 0.01 ? { fps: v.fps, text: fpsText(v.fps) } : undefined;
   const { gaps: g, held, tick } = v;
   if (held < 1 / limit - tick / 2 - 1e-6) return rateHeld(1, held, tick / 2);
-  const k = Math.min(Math.round(2 * limit), g.length);
-  if (k < 4) return undefined;
+  const n = g.length;
+  if (n < 4) return undefined;
+  const k = Math.min(Math.round(2 * limit), n);
   // (the shortest span of k gaps in a row, from their running sums)
   const sums = [0];
   for (const x of g) sums.push(sums[sums.length - 1] + x);
   let span = Infinity;
   for (let i = 0; i + k < sums.length; i++) span = Math.min(span, sums[i + k] - sums[i]);
-  return span < (k - 1) / limit - tick - 1e-6 ? rateHeld(k, span, tick) : undefined;
+  if (span < (k - 1) / limit - tick - 1e-6) return rateHeld(k, span, tick);
+  // (the whole file: its first frame to its last)
+  return sums[n] < (n - 1) / limit - tick - 1e-6 ? rateHeld(n, sums[n], tick) : undefined;
+}
+/** Whether a video's frames keep a fixed rate, from the same packet times (topRate): `usual`, the interval it keeps
+ *  (the median of its intervals), and `varies`, when 3 intervals in a row, or more than a tenth of them, are each
+ *  more than a tick of its clock off it, a millisecond at least (rounding each time to the clock makes two intervals
+ *  of one rate differ by a tick at most, and times rounded to milliseconds, as WebM and Matroska keep them, can sit on
+ *  a finer clock after a copy into an MP4; one frame early, late, extra or missing makes one or two such intervals,
+ *  so it doesn't count; 30 fps then 24, or a burst, does). Undefined with no packet times. */
+function rateVaries(v: NonNullable<Media['video']>): { varies: boolean; usual: number; lo: number; hi: number } | undefined {
+  if (v.gaps === undefined || v.tick === undefined || v.gaps.length < 4) return undefined;
+  const g = v.gaps, sorted = [...g].sort((a, b) => a - b), usual = sorted[Math.floor(sorted.length / 2)];
+  const off = g.map((x) => Math.abs(x - usual) > Math.max(v.tick!, 0.001) * (1 + 1e-6) + 1e-9);
+  const row = off.some((o, i) => o && off[i + 1] && off[i + 2]);
+  return { varies: row || off.filter(Boolean).length > g.length / 10, usual, lo: sorted[0], hi: sorted[sorted.length - 1] };
 }
 const over = (v: NonNullable<Media['video']>, limit: number) => peak(v, limit) !== undefined;
 /** The rate of k gaps in `span` seconds, and as a line says it: a whole rate where the clock can't tell them apart
@@ -653,8 +714,10 @@ function ebmlDocType(file: string): string | undefined {
 
 /** An MP4's or MOV's layout, from its boxes, without decoding: `moovFirst`, whether its index (moov) comes before its
  *  data (mdat), so it plays while it downloads (from the top-level boxes); `editLists`, how many of its tracks carry
- *  an edit list (moov > trak > edts > elst), read from the index alone. Each undefined where the boxes don't say. */
-function mp4Layout(file: string): { moovFirst?: boolean; editLists?: number } {
+ *  an edit list (moov > trak > edts > elst), read from the index alone; `audioMaxBitrate`, the most its first sound
+ *  track declares (bits a second: mdia > minf > stbl > stsd > mp4a > esds, its DecoderConfigDescriptor's maxBitrate).
+ *  Each undefined where the boxes don't say. */
+function mp4Layout(file: string): { moovFirst?: boolean; editLists?: number; audioMaxBitrate?: number } {
   const fd = openSync(file, 'r');
   try {
     const size = fstatSync(fd).size, b = Buffer.alloc(16);
@@ -684,17 +747,51 @@ function mp4Layout(file: string): { moovFirst?: boolean; editLists?: number } {
       }
       return out;
     };
-    let editLists = 0;
+    let editLists = 0, audioMaxBitrate: number | undefined, sound = false;
+    const child = (box: { from: number; to: number } | undefined, type: string, skip = 0) => box && children(box.from + skip, box.to).find((c) => c.type === type);
     for (const trak of children(0, m.length).filter((c) => c.type === 'trak')) {
       const edts = children(trak.from, trak.to).filter((c) => c.type === 'edts');
       if (edts.some((e) => children(e.from, e.to).some((c) => c.type === 'elst'))) editLists++;
+      // (the first sound track's declared bitrate: its handler 'soun', its sample entry an mp4a with an esds)
+      const mdia = child(trak, 'mdia'), hdlr = child(mdia, 'hdlr');
+      if (sound || !hdlr || hdlr.to - hdlr.from < 12 || m.toString('latin1', hdlr.from + 8, hdlr.from + 12) !== 'soun') continue;
+      sound = true;
+      try {
+        const stsd = child(child(child(mdia, 'minf'), 'stbl'), 'stsd');
+        const entry = stsd && children(stsd.from + 8, stsd.to)[0]; // (a full box, then its entry count)
+        if (!entry || entry.type !== 'mp4a') continue;
+        // (a sound sample entry: 28 bytes before its boxes, 16 more in QuickTime's version 1, 36 in its version 2)
+        const version = m.readUInt16BE(entry.from + 8);
+        const esds = child(entry, 'esds', 28 + (version === 1 ? 16 : version === 2 ? 36 : 0));
+        if (!esds) continue;
+        // (its descriptors: a tag, a size of up to 4 bytes of 7 bits, then the contents)
+        const descriptor = (o: number) => {
+          let size = 0, i = o + 1;
+          for (let k = 0; k < 4; k++) { const b = m[i++]; size = size * 128 + (b & 0x7f); if (!(b & 0x80)) break; }
+          return { tag: m[o], from: i };
+        };
+        let d = descriptor(esds.from + 4);
+        if (d.tag === 3) { // ES_Descriptor: its id, its flags and what they add, then the DecoderConfigDescriptor
+          let o = d.from + 2;
+          const flags = m[o++];
+          if (flags & 0x80) o += 2;
+          if (flags & 0x40) o += 1 + m[o];
+          if (flags & 0x20) o += 2;
+          d = descriptor(o);
+        }
+        if (d.tag === 4) audioMaxBitrate = positive(m.readUInt32BE(d.from + 5));
+      } catch {} // (boxes cut short: no declared rate)
     }
-    return { moovFirst, editLists };
+    return { moovFirst, editLists, audioMaxBitrate };
   } finally { closeSync(fd); }
 }
 
 const CODEC: Record<string, string> = { h264: 'H.264', hevc: 'HEVC', aac: 'AAC', mp3: 'MP3', mpeg4: 'MPEG-4 Part 2', vp9: 'VP9', vp8: 'VP8', av1: 'AV1', opus: 'Opus', prores: 'ProRes', mjpeg: 'Motion JPEG', pcm_s16le: 'PCM' };
 const codecName = (c: string) => CODEC[c] ?? c.toUpperCase();
+/** An AAC stream of a profile other than LC (Main, HE-AAC, HE-AACv2, LTP...), as ffprobe names it; none or unknown
+ *  isn't one. */
+const notLC = (a?: Media['audio']) => !!a && a.codec === 'aac' && !!a.profile && !/^(LC|unknown)$/i.test(a.profile);
+const aacName = (p: string) => /^HE/i.test(p) ? p : `AAC ${p}`;
 function shapeOf(w: number, h: number): string {
   for (const [a, b] of [[9, 16], [16, 9], [1, 1], [4, 5], [3, 4], [4, 3]]) if (Math.abs(w / h - a / b) < 0.01) return `${a}:${b}`;
   return w >= h ? `${(w / h).toFixed(2)}:1` : `1:${(h / w).toFixed(2)}`;
@@ -712,16 +809,39 @@ const rateText = (v: NonNullable<Media['video']>, limit?: number) => {
   const top = [p, v.gaps !== undefined ? peak(v, v.fps) : undefined].find(faster);
   return top ? `${avg} on average, up to ${top.text}` : avg;
 };
-/** An encode in H.264 and AAC; `vf`, a filter for its picture. Every encode offered is `clean`: with no edit list and
- *  its sound and picture in step and as long as they were: no B-frames, and the sound's first 1,024 samples left out,
- *  the room AAC's start-up delay takes, which an edit list would otherwise hide (Instagram's publishing API takes no
- *  edit list, so a fix for another line mustn't fail that one; burn writes the same). */
-const ffmpegEncode = (vf = '', clean = true) => `ffmpeg -i <in>${vf ? ` -vf ${vf}` : ''}${clean ? ' -af atrim=start_sample=1024,asetpts=PTS-STARTPTS' : ''} -c:v libx264${clean ? ' -bf 0' : ''} -pix_fmt yuv420p -c:a aac -b:a 192k${clean ? ' -use_editlist 0 -avoid_negative_ts disabled' : ''} -movflags +faststart <out.mp4>`;
-const ENCODE_FIX = `shorts.ts burn makes H.264 and AAC (the shorts skill); for any file: ${ffmpegEncode()}`;
-const CLEAN_TAIL = 'with no edit list, its picture and sound in step and as long as they were (the sound\'s first 1,024 samples, 21 ms at 48 kHz, left out: the room AAC\'s start-up delay takes)';
-const EDITLIST_FIX = `shorts.ts burn <file.mp4> --out <copy.mp4> writes none (the shorts skill); for any file: ${ffmpegEncode('', true)} encodes it again ${CLEAN_TAIL}`;
+/** Whether a place's publishing API takes no edit list (LIMITS: noEditLists, Instagram's and Threads'). */
+const refusesEdits = (dest: Destination) => !!(LIMITS[dest] as any).noEditLists;
+/** An encode in H.264 and AAC for a place; `vf`, a filter for its picture. Every sample of its sound kept, in step with
+ *  its picture. Where the place's API takes no edit list (Instagram, Threads; on either route, as a copy made by hand
+ *  may go up through the API later), the copy with none, so a fix for another line doesn't fail that one: no B-frames,
+ *  -use_editlist 0, sound that starts after the picture padded with silence from the picture's start (aresample's
+ *  first_pts=0; left alone, with no edit list to place it, it would play from the start), and ffmpeg starts the whole
+ *  file 1,024 samples later, AAC's start-up delay (21 ms at 48 kHz, which an edit list would otherwise hide; its first
+ *  frame shows that much longer), so the copy is that much longer. (Leaving out those 1,024 samples instead kept the
+ *  length and erased a click in the first 21 ms.) Elsewhere an ordinary MP4, whose edit lists place each track: as
+ *  long as it was, and its average rate the same (the copy with none holds a 24 fps file of 30 s at 23.98, under
+ *  Facebook's API's 24). */
+const ffmpegEncode = (dest: Destination, vf = '') => {
+  const pic = vf ? ` -vf ${vf}` : '';
+  return refusesEdits(dest)
+    ? `ffmpeg -i <in>${pic} -af aresample=async=1:first_pts=0 -c:v libx264 -bf 0 -pix_fmt yuv420p -c:a aac -b:a 192k -use_editlist 0 -movflags +faststart <out.mp4>`
+    : `ffmpeg -i <in>${pic} -c:v libx264 -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart <out.mp4>`;
+};
+/** Whether the route checked goes through a publishing API that takes no edit list: there burn's copy is its
+ *  --no-edit-lists one. */
+const noEditsHere = (dest: Destination) => API && refusesEdits(dest);
+/** shorts.ts burn on the file, with `more` options: on such a route its copy for the API (--no-edit-lists, named
+ *  <name>.<version>.api.mp4, beside the approved version), else an ordinary copy (B-frames and the edit lists ffmpeg
+ *  writes: every place takes it by hand). */
+const burnCopy = (dest: Destination, more = '') => `shorts.ts burn <file.mp4>${more}${noEditsHere(dest) ? ' --no-edit-lists --out <name>.<version>.api.mp4' : ' --out <copy.mp4>'}`;
+const encodeFix = (dest: Destination) => `${burnCopy(dest)} makes H.264 and AAC (the shorts skill); for any file: ${ffmpegEncode(dest)}`;
+const CLEAN_TAIL = "with no edit list, its picture and sound in step and every sample kept (sound that starts late padded with silence from the picture's start; the whole file starts 1,024 samples later, AAC's start-up delay, 21 ms at 48 kHz, and is that much longer)";
+/** What a place's encode keeps, said after it where its copy has no edit list. */
+const encodeTail = (dest: Destination) => refusesEdits(dest) ? `, ${CLEAN_TAIL}` : '';
+// (said only where the place's API takes no edit list, Instagram's and Threads', so its encode is the copy with none)
+const EDITLIST_FIX = `shorts.ts burn <file.mp4> --no-edit-lists --out <name>.<version>.api.mp4 writes a copy with none (the shorts skill); for any file: ${ffmpegEncode('instagram')} encodes it again ${CLEAN_TAIL}`;
 // (burn --fps only lowers a rate: a slower file is made a constant rate by showing each frame as long as it lasts)
-const RAISE_FIX = (fps: number) => `${ffmpegEncode(`fps=${fps}`)} makes a constant ${fps} fps copy, each frame repeated for as long as it shows (shorts.ts burn --fps only lowers a rate); a video made with code-video renders again at ${fps} fps (render.ts video --fps ${fps})`;
+const RAISE_FIX = (dest: Destination, fps: number) => `${ffmpegEncode(dest, `fps=${fps}`)} makes a constant ${fps} fps copy, each frame repeated for as long as it shows (shorts.ts burn --fps only lowers a rate); a video made with code-video renders again at ${fps} fps (render.ts video --fps ${fps})`;
 const FASTSTART_FIX = 'ffmpeg -i <in> -c copy -movflags +faststart <out.mp4> moves it without encoding again';
 // (for a file with no edit list, kept with none: ffmpeg writes them unless told not to)
 const FASTSTART_CLEAN = 'ffmpeg -i <in> -c copy -use_editlist 0 -movflags +faststart <out.mp4> moves it without encoding again, and with no edit list';
@@ -733,19 +853,25 @@ const andList = (xs: string[]) => xs.length > 1 ? `${xs.slice(0, -1).join(', ')}
  *  HEVC, AAC) is a note: audara delivers H.264 with AAC, which every place here takes. */
 function checkCodec(dest: Destination, kind: 'video' | 'audio', c: string, r: Codecs | undefined, P: Add) {
   const what = `${codecName(c)} ${kind}`;
-  if (r && !r.list.includes(c)) { P(at(r, r.level), '', `${what}: ${r.where} ${orList(r.list.map(codecName))}${cite(r)}${handTail(r)}. ${ENCODE_FIX}`); return; }
+  if (r && !r.list.includes(c)) { P(at(r, r.level), '', `${what}: ${r.where} ${orList(r.list.map(codecName))}${cite(r)}${handTail(r)}. ${encodeFix(dest)}`); return; }
   if ((kind === 'video' ? ['h264', 'hevc'] : ['aac']).includes(c)) return;
   P('note', '', `${what}: ${r ? `${r.where} it${cite(r)}` : `${LABEL[dest]} lists no ${kind} codec`}; audara delivers H.264 with AAC (shorts.ts burn), which every place here takes`);
 }
 
 const CONTAINER: Record<string, string> = { mp4: 'MP4', mov: 'MOV', webm: 'WebM', mkv: 'Matroska (MKV)', avi: 'AVI', mpeg: 'MPEG-PS', ts: 'MPEG-TS', wmv: 'WMV', flv: 'FLV', '3gp': '3GP', gif: 'GIF', ogg: 'Ogg' };
 const containerName = (c: string) => CONTAINER[c] ?? c.toUpperCase();
-const REMUX_FIX = `ffmpeg -i <in> -c copy -movflags +faststart <out.mp4> moves H.264 or HEVC with AAC into an MP4 without encoding again; other codecs: ${ENCODE_FIX}`;
+/** The fix for a container: a copy into an MP4 without encoding again; but through a publishing API that takes no edit
+ *  list (Instagram's, Threads'), where that copy writes them (ffmpeg's MP4 does, for AAC's start-up delay and for
+ *  B-frames), the encode with none. */
+const remuxFix = (dest: Destination) => noEditsHere(dest)
+  ? `a copy into an MP4 without encoding again (-c copy) writes edit lists, which ${API_NAME[dest]} refuses: ${encodeFix(dest)} encodes it into one${encodeTail(dest)}`
+  : `ffmpeg -i <in> -c copy -movflags +faststart <out.mp4> moves H.264 or HEVC with AAC into an MP4 without encoding again; other codecs: ${encodeFix(dest)}`;
 
 /** The container against the list the place gives (LIMITS: containers), at its level there (a list only its API
  *  gives, a note by hand); a place that gives none gets a note for anything but MP4, which every place here takes.
  *  TikTok's web upload names MP4 and WebM only, said by hand. */
 function checkContainer(dest: Destination, c: string, L: any, P: Add) {
+  const REMUX_FIX = remuxFix(dest);
   const r: Codecs | undefined = L.containers, web: Codecs | undefined = L.webContainers, what = `${containerName(c)} file`;
   const offWeb = !API && web !== undefined && !web.list.includes(c);
   const webSays = offWeb ? `${web!.where} ${orList(web!.list.map(containerName))}${cite(web!)}` : '';
@@ -789,6 +915,9 @@ function checkMedia(dest: Destination, file: string, add: Add) {
   const shape = shapeOf(dw, dh);
   const secs = m.duration;
   const premium = opts.has('premium');
+  const ENCODE_FIX = encodeFix(dest);
+  // (who documents a limit: the place, or its publishing API where only that gives it)
+  const who = (r: Rule) => r.api ? API_NAME[dest] : LABEL[dest];
   // its length: the file's, else its packets' (a streamed WebM records none); with neither, the length limits go
   // unchecked, a warning
   const LENGTH_FIX = 'ffmpeg -i <in> -c copy <out.webm> (<out.mp4> for H.264 or HEVC) writes the length into a copy without encoding again';
@@ -817,33 +946,34 @@ function checkMedia(dest: Destination, file: string, add: Add) {
       const r: Rule | undefined = L.fpsMax;
       const says = r ? `${r.api ? API_NAME[dest] : LABEL[dest]} takes ${lo} to ${hi} fps${cite(r)}${handTail(r)}` : `${LABEL[dest]} lists no frame rate; the places that give one take ${lo} to ${hi} fps`;
       // (a slower file needs its frames repeated, which burn --fps doesn't do; a constant 30 suits every place)
-      P(r ? at(r) : 'note', '', `${fast ? rateText(v, hi) : fpsText(v.fps)}: ${says}; ${slow ? RAISE_FIX(30) : 'shorts.ts burn --fps 30 makes it 30'}`);
+      P(r ? at(r) : 'note', '', `${fast ? rateText(v, hi) : fpsText(v.fps)}: ${says}; ${slow ? RAISE_FIX(dest, 30) : `${burnCopy(dest, ' --fps 30')} makes it 30`}`);
     }
   }
-  // an MP4's or MOV's layout: Instagram's publishing API takes no edit list (ffmpeg writes one for AAC's start-up delay
-  // and for B-frames) and the index at the front, a FAIL on --route api and a note by hand; elsewhere the index at the
-  // end is advice (Threads asks for it at the front)
-  if (dest === 'instagram' && m.editLists) {
-    const r = LIMITS.instagram.noEditLists;
-    P(at(r), '', `edit lists in ${m.editLists === 1 ? 'one track' : `${m.editLists} tracks`} (they move a track's start: ffmpeg writes them for AAC's start-up delay and for B-frames): Instagram's publishing API takes an MP4 or MOV with none${cite(r)}${handTail(r)}; ${EDITLIST_FIX}`);
+  // a fixed frame rate (Facebook's Reels publishing API: a FAIL on --route api, a note by hand), from the same packet
+  // times: 30 fps then 24 averages 27 and isn't one
+  const fixed: Rule | undefined = L.fixedRate, varied = fixed ? rateVaries(v) : undefined;
+  if (fixed && varied?.varies) {
+    const ms = (s: number) => `${+(s * 1000).toFixed(1)} ms`, cfr = (v.fps ?? 30) > 45 ? 60 : 30;
+    P(at(fixed), '', `${rateText(v)}, a variable rate (its frames ${ms(varied.lo)} to ${ms(varied.hi)} apart, ${ms(varied.usual)} most often): ${who(fixed)} takes a fixed frame rate${cite(fixed)}${handTail(fixed)}; ${ffmpegEncode(dest, `fps=${cfr}`)} makes a constant ${cfr} fps copy${encodeTail(dest)}`);
   }
+  // an MP4's or MOV's layout: Instagram's and Threads' publishing APIs take no edit list (ffmpeg writes one for AAC's
+  // start-up delay and for B-frames) and the index at the front, a FAIL on --route api and a note by hand; elsewhere
+  // the index at the end is advice
+  const noEdits: Rule | undefined = L.noEditLists;
+  if (noEdits && m.editLists) P(at(noEdits), '', `edit lists in ${m.editLists === 1 ? 'one track' : `${m.editLists} tracks`} (they move a track's start: ffmpeg writes them for AAC's start-up delay and for B-frames): ${who(noEdits)} takes an MP4 or MOV with none${cite(noEdits)}${handTail(noEdits)}; ${EDITLIST_FIX}`);
   if (m.faststart === false) {
     const late = "its index (moov) is at the end: it can't start playing until it has all downloaded";
-    if (dest === 'instagram') {
-      const r = LIMITS.instagram.moovFront;
-      P(at(r), '', `${late}, and Instagram's publishing API takes it at the front only${cite(r)}${handTail(r)}; ${!m.editLists ? FASTSTART_CLEAN : API ? 'the copy without edit lists above puts it there too' : FASTSTART_FIX}`);
-    } else P(dest === 'threads' ? 'warn' : 'note', '', `${late}${dest === 'threads' ? `, and Threads' publishing API asks for it at the front${cite(L.yuv420)}` : ''}; ${FASTSTART_FIX}`);
+    const r: Rule | undefined = L.moovFront;
+    if (r) P(at(r), '', `${late}, and ${who(r)} takes it at the front only${cite(r)}${handTail(r)}; ${!m.editLists ? FASTSTART_CLEAN : API ? 'the copy without edit lists above puts it there too' : FASTSTART_FIX}`);
+    else P('note', '', `${late}; ${FASTSTART_FIX}`);
   }
-  // interlaced video (a field order ffprobe knows: tt, bb, tb, bt): Instagram's publishing API and X take progressive
-  // scan only, and X square pixels only (a FAIL on both routes, as X's other format rules are)
+  // interlaced video (a field order ffprobe knows: tt, bb, tb, bt): the publishing APIs of Instagram, Threads and
+  // Facebook (a FAIL on --route api, a note by hand) and X take progressive scan only, and X square pixels only (a FAIL
+  // on both routes, as X's other format rules are)
   const interlaced = /^(tt|bb|tb|bt)$/.test(v.field);
-  const deinterlace = (clean: boolean) => `${ffmpegEncode('bwdif=mode=send_frame', clean)} deinterlaces it, a whole picture a frame at the same rate${clean ? `, ${CLEAN_TAIL}` : ''}; or shorts.ts burn <file.mp4> --out <copy.mp4>, which makes an interlaced picture progressive as it encodes (the shorts skill)`;
-  if (interlaced && dest === 'instagram') {
-    const r = LIMITS.instagram.progressive;
-    P(at(r), '', `interlaced (field order ${v.field}): Instagram's publishing API takes progressive scan only${cite(r)}${handTail(r)}; ${deinterlace(true)}`);
-  }
-  if (interlaced && dest === 'x') P('FAIL', '', `interlaced (field order ${v.field}): X takes progressive scan only${cite(LIMITS.x.progressive)}; ${deinterlace(true)}`);
-  if (v.sar !== '1:1' && dest === 'x') P('FAIL', '', `pixels of ${v.sar}, not square (${w}x${h} stored, shown ${dw}x${dh}): X takes square pixels only, a pixel aspect of 1:1${cite(LIMITS.x.squarePixels)}; shorts.ts burn <file.mp4> --out <copy.mp4> writes it in square pixels at the size it shows; for any file: ${ffmpegEncode(`scale=${Math.round(dw / 2) * 2}:${Math.round(dh / 2) * 2},setsar=1`)}`);
+  const scan: Rule | undefined = L.progressive;
+  if (interlaced && scan) P(at(scan), '', `interlaced (field order ${v.field}): ${who(scan)} takes progressive scan only${cite(scan)}${handTail(scan)}; ${ffmpegEncode(dest, 'bwdif=mode=send_frame')} deinterlaces it, a whole picture a frame at the same rate${encodeTail(dest)}; or ${burnCopy(dest)}, which makes an interlaced picture progressive as it encodes (the shorts skill)`);
+  if (v.sar !== '1:1' && dest === 'x') P('FAIL', '', `pixels of ${v.sar}, not square (${w}x${h} stored, shown ${dw}x${dh}): X takes square pixels only, a pixel aspect of 1:1${cite(LIMITS.x.squarePixels)}; shorts.ts burn <file.mp4> --out <copy.mp4> writes it in square pixels at the size it shows; for any file: ${ffmpegEncode(dest, `scale=${Math.round(dw / 2) * 2}:${Math.round(dh / 2) * 2},setsar=1`)}`);
   if (!m.audio) P('note', '', 'no sound: it plays silent');
   if (v.transfer === 'smpte2084' || v.transfer === 'arib-std-b67') P('note', '', `HDR (${v.transfer}): where it plays in SDR its colours change; look at it on a phone`);
 
@@ -863,9 +993,7 @@ function checkMedia(dest: Destination, file: string, add: Add) {
     if (secs !== undefined && secs > I.apiSeconds.n && secs <= I.seconds.n) P(api, '', `over 15:00: the app takes it, a scheduler using Instagram's publishing API doesn't${cite(I.apiSeconds)}`);
     if (secs !== undefined && secs < I.apiMinSeconds.n) P(api, '', `under 3 s: Instagram's publishing API takes 3 s at least${cite(I.apiMinSeconds)}`);
     if (m.bytes > I.apiBytes.n) P(api, '', `${bytes(m.bytes)}: over 300 MB, a scheduler using Instagram's publishing API refuses it${cite(I.apiBytes)}`);
-    if (w > I.width.n) P(at(I.width), '', `${w} px wide: Instagram's publishing API takes 1920 at most${cite(I.width)}${handTail(I.width)}; shorts.ts burn <file.mp4> --size ${narrower(dw, dh)} --out <copy.mp4> makes a copy of the same shape it takes`);
-    // (its video's bitrate, measured: its stream's, else the file's less its sound's)
-    if (m.videoMbps !== undefined && m.videoMbps.mbps > I.mbps.n) P(at(I.mbps), '', `${m.videoMbps.mbps.toFixed(1)} Mbps of video (${m.videoMbps.from}): Instagram's publishing API takes ${I.mbps.n} Mbps at most${cite(I.mbps)}${handTail(I.mbps)}; shorts.ts burn <file.mp4> --out <copy.mp4> makes a copy held near 20 Mbps`);
+    if (w > I.width.n) P(at(I.width), '', `${w} px wide: Instagram's publishing API takes 1920 at most${cite(I.width)}${handTail(I.width)}; ${burnCopy(dest, ` --size ${narrower(dw, dh)}`)} makes a copy of the same shape it takes`);
     if (Math.abs(dw / dh - I.shape.n) > 0.01) P('warn', '', `${shape}, not 9:16: Instagram recommends vertical 9:16 without borders, and plays other shapes small${cite(I.shape)}`);
   }
   if (dest === 'tiktok') {
@@ -904,7 +1032,7 @@ function checkMedia(dest: Destination, file: string, add: Add) {
       const what = [[!fits ? `${w}x${h}` : '', fast ? rateText(v, W.fps) : ''].filter(Boolean).join(' at '), heavy ? `${m.videoMbps!.mbps.toFixed(1)} Mbps of video (${m.videoMbps!.from})` : ''].filter(Boolean).join(', ');
       P(web, '', `${what}: X's web upload takes at most 1920x1200 (1200x1900 upright), ${W.fps} fps and ${W.mbps} Mbps (${W.src.name}, read ${W.read})${API ? ', not its API' : ''}; shorts.ts burn <name>.<version>.mp4 --size ${size} --fps ${fps} --out <name>.<version>.${profile}.mp4 makes a copy it takes from the approved version (its captions and voice as they are), beside it`);
     }
-    if (API && over(v, X.fpsMax.n)) P('FAIL', '', `${rateText(v, X.fpsMax.n)}: X's API takes ${X.fpsMax.n} fps at most${cite(X.fpsMax)}; shorts.ts burn --fps 30 makes it 30`);
+    if (API && over(v, X.fpsMax.n)) P('FAIL', '', `${rateText(v, X.fpsMax.n)}: X's API takes ${X.fpsMax.n} fps at most${cite(X.fpsMax)}; ${burnCopy(dest, ' --fps 30')} makes it 30`);
     const ratio = Math.max(dw / dh, dh / dw);
     if (ratio > W.aspect + 0.001) {
       const wide = ratio > X.aspect.n + 0.001;
@@ -924,13 +1052,29 @@ function checkMedia(dest: Destination, file: string, add: Add) {
     }
     if (!premium && m.bytes > X.bytes.n) P('FAIL', '', `${bytes(m.bytes)}: an account without Premium uploads 512 MB at most${cite(X.bytes)}`);
     else if (premium && m.bytes > X.bytesPremium.n) P('FAIL', '', `${bytes(m.bytes)}: over 16 GB${cite(X.bytesPremium)}`);
-    if (m.audio?.codec === 'aac' && /HE/i.test(m.audio.profile)) P('FAIL', '', `${m.audio.profile} audio: X takes AAC-LC, not HE-AAC${cite(X.audioChannels)}; ${ENCODE_FIX}`);
+    if (notLC(m.audio)) P('FAIL', '', `${aacName(m.audio!.profile)} audio: X takes AAC-LC only (AAC's low-complexity profile)${cite(X.aacLC)}; ${ENCODE_FIX} (ffmpeg's AAC is LC)`);
     if (m.audio && m.audio.channels > X.audioChannels.n) P('FAIL', '', `${m.audio.channels} audio channels: X takes mono or stereo${cite(X.audioChannels)}; -ac 2 makes stereo`);
   }
   if (dest === 'facebook') {
     const F = LIMITS.facebook;
     // (its Reels publishing API's: a FAIL on --route api, a note by hand)
     if (secs !== undefined && (secs > F.apiSeconds.n || secs < F.apiMinSeconds.n)) P(API ? 'FAIL' : 'note', '', `${clock(secs)}: Facebook takes any length as a Reel; a scheduler using its Reels publishing API takes 3 to 90 s${cite(F.apiSeconds)}`);
+    // its smallest picture, 540x960: a short side of 540 and a long one of 960, either way up (its shapes run from 9:16
+    // to 16:9)
+    if (Math.min(w, h) < F.minShort.n || Math.max(w, h) < F.minLong.n) P(at(F.minShort), '', `${w}x${h}: ${who(F.minShort)} takes 540x960 at least (1080x1920 recommended)${cite(F.minShort)}${handTail(F.minShort)}; a render at 1080x1920, as it recommends (code-video renders at any size)`);
+    // its shapes: its error 1363040 takes 9:16 to 16:9, wider than its table's 9:16, so only outside that range FAILs
+    const ratio = Math.max(dw / dh, dh / dw);
+    if (ratio > F.aspect.n + 0.01) P(at(F.aspect), '', `${shape}: ${who(F.aspect)} takes shapes from 9:16 to 16:9 (its error 1363040)${cite(F.aspect)}${handTail(F.aspect)}. A 9:16 version goes up: code-video renders one at another size; footage is cropped or padded to it`);
+    else if (API && Math.abs(dw / dh - 9 / 16) > 0.01) P('note', '', `${shape}, not 9:16: the table of Facebook's Reels publishing API gives 9:16, its error 1363040 any shape from 9:16 to 16:9${cite(F.aspect)}`);
+    // its sound: AAC-LC, stereo, 48 kHz, 128 kbps or more
+    if (m.audio) {
+      const A = m.audio;
+      const SOUND_FIX = 'ffmpeg -i <in> -c:v copy -c:a aac -ar 48000 -ac 2 -b:a 192k -movflags +faststart <out.mp4> encodes the sound again as AAC-LC, stereo, 48 kHz and 192 kbps (as shorts.ts burn writes it), the picture as it was';
+      if (notLC(A)) P(at(F.aacLC), '', `${aacName(A.profile)} audio: ${who(F.aacLC)} takes AAC-LC (AAC's low-complexity profile)${cite(F.aacLC)}${handTail(F.aacLC)}; ${SOUND_FIX}`);
+      if (A.rate !== F.audioRate.n) P(at(F.audioRate), '', `${A.rate / 1000} kHz audio: ${who(F.audioRate)} takes 48 kHz${cite(F.audioRate)}${handTail(F.audioRate)}; ${SOUND_FIX}`);
+      if (A.channels !== F.stereo.n) P(at(F.stereo), '', `${A.channels === 1 ? 'mono' : `${A.channels}-channel`} audio: ${who(F.stereo)} takes stereo${cite(F.stereo)}${handTail(F.stereo)}; ${SOUND_FIX}`);
+      if (A.kbps !== undefined && A.kbps < F.audioKbps.n) P(at(F.audioKbps), '', `${Math.round(A.kbps)} kbps audio: ${who(F.audioKbps)} takes 128 kbps or more${cite(F.audioKbps)}${handTail(F.audioKbps)}; ${SOUND_FIX}`);
+    }
   }
   if (dest === 'linkedin') {
     const K = LIMITS.linkedin;
@@ -948,8 +1092,12 @@ function checkMedia(dest: Destination, file: string, add: Add) {
     const H = LIMITS.threads;
     if (secs !== undefined && secs > H.seconds.n) P('FAIL', '', `${clock(secs)}: over 5:00, the longest Threads video${cite(H.seconds)}`);
     if (m.bytes > H.bytes.n) P('FAIL', '', `${bytes(m.bytes)}: over 1 GB${cite(H.bytes)}`);
-    if (w > H.width.n) P('FAIL', '', `${w} px wide: Threads takes 1920 at most${cite(H.width)}; shorts.ts burn <file.mp4> --size ${narrower(dw, dh)} --out <copy.mp4> makes a copy of the same shape it takes`);
+    if (w > H.width.n) P('FAIL', '', `${w} px wide: Threads takes 1920 at most${cite(H.width)}; ${burnCopy(dest, ` --size ${narrower(dw, dh)}`)} makes a copy of the same shape it takes`);
   }
+  // the video's bitrate, measured (its stream's, else the file's less its sound's): Instagram's publishing API takes 25
+  // Mbps at most, Threads' 100 (a FAIL on --route api, a note by hand)
+  const vmax: Rule | undefined = dest === 'instagram' || dest === 'threads' ? L.mbps : undefined;
+  if (vmax && m.videoMbps !== undefined && m.videoMbps.mbps > vmax.n) P(at(vmax), '', `${m.videoMbps.mbps.toFixed(1)} Mbps of video (${m.videoMbps.from}): ${who(vmax)} takes ${vmax.n} Mbps at most${cite(vmax)}${handTail(vmax)}; ${burnCopy(dest)} makes a copy held near 20 Mbps`);
   if (dest === 'bluesky') {
     const B = LIMITS.bluesky;
     if (secs !== undefined && secs > B.seconds.n) P('FAIL', '', `${clock(secs)}: over 10:00, the longest Bluesky video${cite(B.seconds)}`);
@@ -958,7 +1106,6 @@ function checkMedia(dest: Destination, file: string, add: Add) {
   if ((dest === 'instagram' || dest === 'threads') && m.audio) {
     // (Instagram's are its publishing API's: a FAIL on --route api, a note by hand)
     const A: { audioRate: Rule; audioChannels: Rule } = LIMITS[dest];
-    const who = (r: Rule) => r.api ? API_NAME[dest] : LABEL[dest];
     if (m.audio.rate > A.audioRate.n) P(at(A.audioRate), '', `${m.audio.rate / 1000} kHz audio: ${who(A.audioRate)} takes 48 kHz at most${cite(A.audioRate)}${handTail(A.audioRate)}; -ar 48000 makes it`);
     if (m.audio.channels > A.audioChannels.n) P(at(A.audioChannels), '', `${m.audio.channels} audio channels: ${who(A.audioChannels)} takes mono or stereo${cite(A.audioChannels)}${handTail(A.audioChannels)}; -ac 2 makes stereo`);
   }
@@ -998,7 +1145,7 @@ function check() {
   const add: Add = (level, what, msg) => out.push({ level, what, msg });
   console.log(`${rel(dir)}/: ${LABEL[dest]}${code ? `, ${code}` : ''}${named && inPath && named !== inPath ? ` (--destination; the path says ${inPath})` : ''}${API ? ', through its publishing API (--route api)' : ''}`);
   if (opts.has('premium') && dest !== 'x') add('note', '--premium', 'is for X: not used here');
-  if (API && !['instagram', 'tiktok', 'x', 'facebook'].includes(dest)) add('note', '--route', `api: no limits of ${LABEL[dest]}'s API apart from its own were read, so it is checked as by hand`);
+  if (API && !API_READ.includes(dest)) add('note', '--route', `api: no limits of ${LABEL[dest]}'s publishing API were read beyond those its pages give every upload, so it is checked as by hand`);
 
   if (dest === 'youtube-shorts') checkShortsText(dir, add);
   else checkPostText(dest, dir, add);

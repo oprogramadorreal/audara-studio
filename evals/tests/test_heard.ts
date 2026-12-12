@@ -147,6 +147,62 @@ try {
   expect('wordsTiming: words timed on the finished mix map through its segments; words no other file plays, with no layer, are in the mix at video time',
     heardAt(om, onMixDoc) === 'Mixed.@5.2' && heardAt(vt2, vtDoc) === 'Hello.@0.2', `${heardAt(om, onMixDoc)} | ${heardAt(vt2, vtDoc)}`);
 
+  // codex's seventh review of ec9d1e6 (4): one recording placed at 10/30 s from 0 for 10/30 s, then at 20/30 s from
+  // 10/30 s, both 16,000 samples later at 48 kHz, though the record's seconds round to 0.333 and 0.334 s: a word
+  // across the seam ("Hello.", 0.2-0.8 s) is heard once, at 0.533 s, by the rows' samples; a record from before them,
+  // by its plan's times to a sample (rows with "from", and rows from before "from" too)
+  const third = 1 / 3, helloDoc = { audio: 'take.wav', audioSha256: takeSha, ...one('Hello.', 0.2, 0.8) };
+  const seam = (name: string, rows: object[]) => mixed(name, { fps: 30, duration: 2, audio: 'audio/mix.wav' }, helloDoc, takeFiles, {
+    inputs: { [`videos/${name}/audio/take.wav`]: takeSha },
+    plan: { voice: [{ file: 'audio/take.wav', at: 10 / 30, from: 0, dur: 10 / 30 }, { file: 'audio/take.wav', at: 20 / 30, from: 10 / 30, dur: 1 }], duration: 2 },
+    resolved: { duration: 2, voice: rows.map((r) => ({ file: `videos/${name}/audio/take.wav`, gain_db: 0, ...r })), music: null, timing_data: { 'words.json': { layer: 'voice[0]', shift_s: 0.3333 } } } });
+  const samples = [{ at_samples: 16000, from_samples: 0, end_samples: 32000, sample_rate: 48000 }, { at_samples: 32000, from_samples: 16000, end_samples: 80000, sample_rate: 48000 }];
+  const s1 = seam('seam', [{ at: 0.333, from: 0, end: 0.667, ...samples[0] }, { at: 0.667, from: 0.333, end: 1.667, ...samples[1] }]);
+  const s2 = seam('seam-from', [{ at: 0.333, from: 0, end: 0.667 }, { at: 0.667, from: 0.333, end: 1.667 }]);
+  const s3 = seam('seam-old', [{ at: 0.333, end: 0.667 }, { at: 0.667, end: 1.667 }]);
+  const s1t = H.wordsTiming(s1, helloDoc);
+  expect('wordsTiming: two blocks that carry on one another by their samples are one piece: a word across the seam once ("Hello." at 0.533 s)',
+    heardAt(s1, helloDoc) === 'Hello.@0.533333' && s1t.pieces.length === 1 && s1t.shifts.length === 1 && Math.abs(s1t.shifts[0] - third) < 1e-6, JSON.stringify({ s1t, at: heardAt(s1, helloDoc) }));
+  expect('wordsTiming: a record from before the samples takes its plan\'s times to a sample at 48 kHz: the word once, rows with "from" or without',
+    heardAt(s2, helloDoc) === 'Hello.@0.533333' && heardAt(s3, helloDoc) === 'Hello.@0.533333', `${heardAt(s2, helloDoc)} | ${heardAt(s3, helloDoc)}`);
+  // ...a plan that doesn't agree with its rows (edited since, by hand) isn't taken: the rows' own seconds
+  const s4 = mixed('seam-edited', { fps: 30, duration: 6, audio: 'audio/mix.wav' }, takeDoc, takeFiles, { inputs: { 'videos/seam-edited/audio/take.wav': takeSha },
+    plan: { voice: [{ file: 'audio/take.wav', at: 2, dur: 1 }] }, resolved: { duration: 6, voice: [{ file: 'videos/seam-edited/audio/take.wav', at: 0, from: 0, end: 1, gain_db: 0 }], music: null, timing_data: { 'words.json': { layer: 'voice', shift_s: 0 } } } });
+  expect('wordsTiming: a plan that disagrees with its record\'s rows is left aside for the rows\' seconds', heardAt(s4, takeDoc) === 'First.@0.2', heardAt(s4, takeDoc));
+
+  // codex's seventh review (5): a music-only audio/mix.wav at 0-2 s and other/mix.wav at 3-5 s, the words naming
+  // other/mix.wav (no audioSha256), a fresh record naming no layer: the path the words name is theirs, so the mix
+  // holds none of them (3.2 s only); a path naming audio/mix.wav is the mix (0.2 s only); "mix.wav" alone names
+  // two files, so neither is taken by its name, and the record, naming no layer, has them as mix.py took them (video
+  // time in the mix: 0.2 s), never in other/mix.wav too
+  const otherDoc = (audio: string) => ({ audio, ...one('Hello.', 0.2, 0.8) });
+  const twoMixes = (name: string, audio: string) => mixed(name, { fps: 30, duration: 6, audio: [{ file: 'audio/mix.wav', at: 0, from: 0, dur: 2 }, { file: 'other/mix.wav', at: 3, from: 0, dur: 2 }] },
+    otherDoc(audio), { 'other/mix.wav': 'another mix', 'audio/music.wav': music }, {
+      inputs: { [`videos/${name}/audio/music.wav`]: sha(music) }, plan: { music: { file: 'audio/music.wav' } },
+      resolved: { duration: 5, voice: [], music: { file: `videos/${name}/audio/music.wav`, at: 0, from: 0, end: 5 }, timing_data: { 'words.json': { layer: null, shift_s: 0 } } } });
+  const om5 = twoMixes('other-mix', 'other/mix.wav'), om5t = H.wordsTiming(om5, otherDoc('other/mix.wav'));
+  const am5 = twoMixes('audio-mix', 'audio/mix.wav'), am5t = H.wordsTiming(am5, otherDoc('audio/mix.wav'));
+  const nm5 = twoMixes('name-mix', 'mix.wav'), nm5t = H.wordsTiming(nm5, otherDoc('mix.wav'));
+  expect('wordsTiming: the path the words name (other/mix.wav) is theirs, and the mix (audio/mix.wav), sharing its name, holds none of them: 3.2 s only',
+    heardAt(om5, otherDoc('other/mix.wav')) === 'Hello.@3.2' && om5t.mapped.map((s: any) => `${s.kind}:${s.name}`).join(' ') === 'own:other/mix.wav'
+    && /audio\/mix\.wav holds none of data\/words\.json's words[^\n]*other\/mix\.wav, itself/.test(om5t.notes.join('\n')), JSON.stringify({ om5t, at: heardAt(om5, otherDoc('other/mix.wav')) }));
+  expect('wordsTiming: a path naming audio/mix.wav is the mix (0.2 s only); "mix.wav" alone, two files\' name, takes neither by it and says so (the mix\'s record has them at 0.2 s)',
+    heardAt(am5, otherDoc('audio/mix.wav')) === 'Hello.@0.2' && am5t.mapped.map((s: any) => s.kind).join(' ') === 'mix' && !am5t.notes.length
+    && heardAt(nm5, otherDoc('mix.wav')) === 'Hello.@0.2' && nm5t.mapped.map((s: any) => s.kind).join(' ') === 'mix' && /2 files video\.json plays have the name[^\n]*audio\/mix\.wav, other\/mix\.wav/.test(nm5t.notes.join('\n')),
+    JSON.stringify({ am5t, nm5t, at: heardAt(am5, otherDoc('audio/mix.wav')) }));
+
+  // codex's seventh review (6): where the render will end before there is one, in whole frames (render.ts makes
+  // round(length x fps) of them): 4.015 s and 3.987 s at 30 fps are both 120 frames, ending at 4.000 s; at
+  // video.json's fps, else 60 (the engine's), else the rate given
+  const r1 = H.renderedLength(video('frames1', { fps: 30, duration: 4.015, audio: null }, one('x', 0, 1)));
+  const r2 = H.renderedLength(video('frames2', { fps: 30, duration: 3.987, audio: null }, one('x', 0, 1)));
+  const r3 = H.renderedLength(video('frames3', { duration: 4.015, audio: null }, one('x', 0, 1)));
+  const r4 = H.renderedLength(path.join(root, 'videos', 'frames1'), undefined, 24);
+  const r5 = H.renderedLength(video('frames5', { fps: 30, audio: null }, one('x', 0, 1)));
+  expect('renderedLength: 4.015 s and 3.987 s at 30 fps end at 4.000 s (120 frames); 60 fps when video.json gives none; another rate when given; unknown stays unknown',
+    r1.seconds === 4 && r1.frames === 120 && r1.length === 4.015 && /video\.json, 4\.015 s: 120 frames at 30 fps/.test(r1.from) && r2.seconds === 4 && r2.frames === 120
+    && r3.frames === 241 && r3.fps === 60 && r4.frames === 96 && r4.seconds === 4 && r5.seconds === undefined && r5.frames === undefined, JSON.stringify([r1, r2, r3, r4, r5]));
+
   // (4) videoLength as the engine resolves it: video.json's duration, else the last segment's end, else
   // data/audio.json's duration
   const l1 = H.videoLength(video('len1', { fps: 30, duration: 9, audio: [{ file: 'a.wav', at: 5, dur: 6 }] }, one('x', 0, 1)));

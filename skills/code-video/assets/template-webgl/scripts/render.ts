@@ -249,7 +249,7 @@ const hist = (h: Record<string, number>) => Object.entries(h).sort((a, b) => +a[
 interface Info {
   video: string; title: string; duration: number; durationSource: string; fps: number;
   width: number; height: number; logicalWidth: number; logicalHeight: number; scale: number;
-  audio: { file: string; at: number; from: number; dur: number; fadeOut?: number }[] | null;
+  audio: { file: string; at: number; from: number; dur: number; fadeOut?: number; trimmed?: boolean }[] | null;
   timeline: { id: string; start: number; end: number }[];
   errors: string[]; warnings: string[];
   /** What the scenes see as ctx.export (false with --as-preview). */
@@ -628,6 +628,9 @@ async function openPage(browser: Browser, server: Server, video: string, preview
       exporting: p.exporting,
     };
   });
+  // (a segment video.json gives its own "dur": the browser measured every other one from its file's header)
+  const spec = readJson(path.join('videos', info.video, 'video.json'))?.audio;
+  if (info.audio && Array.isArray(spec)) info.audio = info.audio.map((s, i) => (spec[i]?.dur !== undefined ? { ...s, trimmed: true } : s));
   if (info.width !== info.logicalWidth * SCALE || info.height !== info.logicalHeight * SCALE)
     fail(`the page renders ${info.width}x${info.height}, expected ${info.logicalWidth * SCALE}x${info.logicalHeight * SCALE} (--scale ${SCALE})`);
   if (SIZE && (info.logicalWidth !== SIZE[0] || info.logicalHeight !== SIZE[1]))
@@ -865,9 +868,11 @@ const x264 = () => ({ preset: opt('preset', DRAFT ? 'veryfast' : 'slow')!, crf: 
 function soundArgs(segs: NonNullable<Info['audio']>, from: number, to: number, frames: number, fps: number) {
   const args: string[] = [];
   const s = segs[0]!;
-  if (segs.length === 1 && s.at === 0 && s.from === 0 && !s.fadeOut && from < s.dur - 1e-3) {
+  if (segs.length === 1 && s.at === 0 && s.from === 0 && !s.fadeOut && !s.trimmed && from < s.dur - 1e-3) {
     // one file from 0: read it straight for the clip's length (a file that ends sooner just ends, and
-    // apad fills the rest with silence; the length the browser read from the file's header isn't trusted)
+    // apad fills the rest with silence; the length the browser read from the file's header isn't trusted).
+    // A segment with its own "dur" is spliced, cut where video.json cuts it (read straight, a one-second
+    // segment of a four-second file once played all four)
     args.push('-ss', String(from), '-t', String(to - from), '-i', path.join(PROJECT, s.file));
     args.push('-map', '0:v', '-map', '1:a', '-af', 'apad');
   } else {

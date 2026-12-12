@@ -22,7 +22,7 @@ Keep this checklist in your notes.
 - [ ] **Captions.** Burned in: turn the app's own off (LinkedIn's "Add auto captions" too). A clean file: the caption files the place takes (YouTube, X on the web, LinkedIn on a computer, Facebook; VTT for Bluesky), named by language, from soundtrack's subtitles.ts on the voice that file plays. A whole video with speech going where no caption file is taken (Instagram, TikTok, Threads): offer a copy with captions burned in (shorts' captions and burn steps over the whole video, at its own size).
 - [ ] **The AI label**, a line per place: needed or not, and why (references/platforms.md, "AI labels").
 - [ ] **upload.md**, per place and language: the file, the words ready to paste, the cover or the frame, what to do with captions, the AI-label answer, the link back to the full video (a Short: Related video in Studio, by hand), and what only they can do.
-- [ ] **Check.** `social.ts check <posts/place/code> --media <file>` for each, with `--route api` when a scheduler or a script posts it (limits only the API documents then FAIL); fix every FAIL. A text-only check says the file wasn't checked.
+- [ ] **Check.** `social.ts check <posts/place/code> --media <file>` for each, with `--route api` when a scheduler or a script posts it (limits only the API documents then FAIL; Instagram and Threads then take the `.api.mp4` copy shorts' `burn --no-edit-lists` makes); fix every FAIL. A text-only check says the file wasn't checked.
 - [ ] **Hand-off**, in the user's language: a line per place (its folder, the file, the first line of its words, what they do by hand), what the check found, what is theirs to decide. More languages: the offer in soundtrack's references/languages.md, once, after the first whole set.
 
 ## Commands

@@ -2701,10 +2701,13 @@ from these words and it is the file the record made (trusting the record alone m
 played its narration directly, and kept a replaced mix's timing), and wherever it played the file they were
 timed on, each voice block and the music with its own placement (a recording placed twice lost its second use, a
 trimmed song kept its cut lyric, a music-only mix put a caption over silence; `mix.py` now records each block's
-`from`); in their own file, found by its digest before its name (a music file of the same name won once);
+place in samples, since seconds rounded to the millisecond split one recording at a seam and said "Hello. Hello.");
+in their own file, found among every played file, the mix included, by its digest, then a path, then a unique
+name (a music file of the same name won once, and a mix.wav beat the path the words named);
 each segment on its own (a mix segment hid the raw voice after it), through video.json's segments onto the
 video's clock (a segment noted instead of mapped left a word heard at 7.2 s at 2.2), segments that continue
-each other as one (a split mix said "Hello. Hello."). Thai's lines are 35, Netflix's Thai guide, and Khmer, Lao and
+each other as one (a split mix said "Hello. Hello."), to the last frame the render will make (only `snap`
+stopped there: 4.015 s at 30 fps ends at 4.000). Thai's lines are 35, Netflix's Thai guide, and Khmer, Lao and
 Burmese, which have none, take Thai's rule (they were treated as spaced, so a stretch of one lost its caption).
 `subtitles.ts` also cuts a stretch of the video for a
 short (`--from`/`--to`, timed from its start, saying when an edge cuts a word or a sentence), writes lines for a
@@ -2720,7 +2723,8 @@ per language (`en`, `es`, `es-dub`, `clean`), its record in `videos/<video>/shor
 Bluesky) with `social.ts check` counting text as each place counts it (X's weights, Bluesky's graphemes) and
 checking the file against each place's own limits (a codec outside a place's documented list fails there, not
 everywhere; a limit only a place's API documents fails only with `--route api`, since TikTok's 360 px minimum,
-Instagram's API width and TikTok's frame-rate list failed files uploaded by hand), and `social.ts cover` for a cover frame. A short's sound and picture share one clock, the first
+Instagram's API width and TikTok's frame-rate list failed files uploaded by hand; Threads' and Facebook's APIs
+have their own, read on 2026-12-11, and AAC Main no longer passes as AAC-LC), and `social.ts cover` for a cover frame. A short's sound and picture share one clock, the first
 displayed frame's: a cut that started the sound at zero once moved a tone that began 0.8 s late to the first
 frame. A dub's track is taken only when `dub.py` finds it current, so one whose freshness can't be told is
 refused too. No script writes over its own input, the ones it finds itself and hard links included (a dub cut
@@ -2729,9 +2733,12 @@ grid (two dropped frames once passed a 1% test and froze edges between real fram
 rate takes its sound from its first frame's time; a top rate is the fastest a file holds, not its average (a
 120 fps burst averaging 26 passed X's 40), allowing half a tick of its clock and no more (a 3% allowance passed
 61 fps held for two seconds, a whole tick a 1/90 s clock's 45 fps as 30), over two seconds too (a steady 61 fps on
-a millisecond clock passed 60), and `burn --fps` holds it. `burn` writes no edit lists, which Instagram's API
-refuses (no B-frames, AAC's start-up delay taken from the sound's first 1,024 samples: some 25 to 30% more bytes on
-rendered graphics), and makes an interlaced source progressive. `burn` measures the true
+a millisecond clock passed 60), and over the whole file (a steady 60.5 passed 60), and `burn --fps` holds it.
+`burn` writes an ordinary MP4, every sample kept; `burn --no-edit-lists` makes the `.api.mp4` copy Instagram's and
+Threads' APIs take (no B-frames, picture and sound moved together by AAC's start-up delay: some 25 to 30% more
+bytes on rendered graphics), since taking the delay from the sound's first 1,024 samples erased an opening click,
+and `social.ts`'s repair, which reset the sound's start, moved late sound 1 s early. Both make an interlaced
+source progressive, deinterlaced as stored (a rotated clip stayed combed). `burn` measures the true
 peak after the AAC encode and encodes the sound again quieter while it is over -1 dBTP (a WAV at -1.5 came out
 at +0.1), and holds the picture near 20 Mb/s (a noisy X copy came out at 128 Mbps), in square pixels. A talk with no script gets its words from `align.py transcribe` (faster-whisper, local, free), and
 `song` aligns the corrected transcript on the same clock, gaps inside the track kept (one put a word 1 s early
@@ -2749,7 +2756,8 @@ over a minute with a copyright claim a Short is blocked; a 3-minute Reel is the 
 non-followers. So captions are burned in everywhere by default, with the SRT kept beside. The caption box (x 120 to
 780, above y 1248) is what the four apps' buttons and text leave clear on 1080x1920.
 
-X's tables of domain endings are twitter-text 3.1.0's, in their own file with its Apache 2.0 license and a NOTICE
+A final render plays a single audio segment only for the length video.json gives it (it read the whole file, so
+sound the subtitles rightly left out was heard). X's tables of domain endings are twitter-text 3.1.0's, in their own file with its Apache 2.0 license and a NOTICE
 entry.
 
 **Left out:** a languages skill (its description would compete with soundtrack's and every delivery skill's); a

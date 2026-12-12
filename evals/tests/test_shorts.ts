@@ -8,7 +8,11 @@
 // own times and a note; each segment on its own, so a mix segment hides no raw voice after it; the mix played at 5 s
 // among them, a trimmed one leaving words out, a repeated one putting them in twice, one split in two hearing a word
 // across the seam once, a segment's end to the microsecond; with no duration, the video's end where its last segment
-// ends; heard.ts missing said, --words read without it), the sentence each edge cuts, frame
+// ends; one recording in two mix blocks that carry on one another, 16,000 samples later each though the record's
+// seconds round apart, a word across their seam once, by samples or an older record's plan; words naming
+// other/mix.wav that file's, not the mix of that name played first; an unrendered video's end in the frames its
+// render will have, as subtitles.ts and youtube.ts check end it, 4.015 s at 30 fps ending at 4.000 s; heard.ts
+// missing said, --words read without it), the sentence each edge cuts, frame
 // boundaries as a half-open range with a rational rate, never into another word, a variable frame rate by the
 // source's own timestamps, two dropped frames in a steady rate found by them while clean 29.97 and 25 fps stay
 // constant, a steady file's last frame counted (and an unrendered video's, as the render will count its frames), a
@@ -25,12 +29,17 @@
 // capped by its closest frames, not its average; a 1/90 s clock's two-tick frames, 45 fps, capped, with half a tick
 // allowed and not a whole one; the written file read on its own clock, refused over the cap, and a 1/75 s clock's
 // frames on the half-tick line encoded again with the fps filter; a 20 fps picture left at 20, with how to raise
-// it), square pixels and bitrate (a noisy picture under 25 Mb/s), no edit lists (no B-frames, the AAC priming in
-// place of the sound's first 1024 samples: a flash and its click together, the length kept), a streamed WebM's length
+// it), square pixels and bitrate (a noisy picture under 25 Mb/s), an ordinary MP4 by default (B-frames, edit lists,
+// every sample kept: an opening click at 2-18 ms and its true peak, a flash and its click together, the length
+// exact) and --no-edit-lists's copy for the publishing APIs (no B-frames, no edit list, the whole file 21 ms later
+// behind the AAC priming: the opening click kept, a flash and its click together, through a sound encoded again for
+// its true peak too), an interlaced picture made progressive (a 90-degree-turned one deinterlaced as stored, in cut
+// and burn, and upright as shown), a streamed WebM's length
 // from its packets, and its true peak held at -1 dBTP after the AAC encode, sheet and its guides, and check's exit
 // codes (silence, black frames and pixels that aren't square warn, a true peak over -1 dBTP fails, and so do 61 fps
-// held for two seconds and a steady 61 on a millisecond clock, while a steady 60 on one passes, a steady 41 names X's
-// 40, 30 fps with one stray frame doesn't, and frames are counted on the packets). The project sits in a folder whose name has
+// held for two seconds and a steady 61 on a millisecond clock, and a steady 60.5 by the whole file, while a steady 60
+// on one passes, a steady 41 and a steady 40.5 name X's 40, 30 fps with one stray frame doesn't, frames are counted
+// on the packets, and a copy with no edit lists is the stretch's length with the AAC priming). The project sits in a folder whose name has
 // a space and an apostrophe, as the ass filter's path escaping has to survive. No paid call; dub.py is a stand-in
 // beside a copy of the script, except one run of the real one (through uv), which finds no job. Needs ffmpeg with libass and drawtext on PATH (or FFMPEG), and uv; the WebM case needs
 // libvpx-vp9 and libopus (skipped, said, without). Run: bun evals/tests/test_shorts.ts
@@ -77,8 +86,10 @@ function rgb(file: string): { w: number; px: Uint8Array } {
   const p = ff(['-i', file, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
   return { w: +vs(probe(file))?.width, px: new Uint8Array(p.stdout.buffer, p.stdout.byteOffset, p.stdout.byteLength) };
 }
-/** A file's sound as ffmpeg decodes it (its edit list applied): 48 kHz mono samples. */
+/** A file's sound as ffmpeg decodes it (its edit list applied): 48 kHz mono samples; none for a file that wasn't
+ *  written (its test fails, the run goes on). */
 function pcm(file: string): Float32Array {
+  if (!existsSync(path.join(root, file))) return new Float32Array(0);
   const p = ff(['-i', file, '-map', '0:a:0', '-ac', '1', '-ar', '48000', '-f', 'f32le', '-']);
   const b = new Uint8Array(p.stdout);
   return new Float32Array(b.buffer, 0, Math.floor(b.byteLength / 4));
@@ -172,12 +183,25 @@ try {
       '-video_track_timescale', '1000', '-movflags', '+faststart', `ms${fps}.mp4`]);
   }
   ff(['-f', 'lavfi', '-i', 'testsrc2=s=180x320:r=60:d=4', '-vf', "select='not(mod(n\\,2))+eq(n\\,61)'", '-fps_mode', 'passthrough', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', 'stray30.mp4']);
+  // a steady 60.5 fps (121/2) and a steady 40.5 (81/2) on a millisecond clock, four seconds of H.264/AAC (codex's
+  // seventh review): two seconds' worth of gaps forgive both, the whole file doesn't
+  for (const [name, r] of [['ms60_5', '121/2'], ['ms40_5', '81/2']]) {
+    ff(['-f', 'lavfi', '-i', `testsrc2=s=180x320:r=${r}:d=4`, '-f', 'lavfi', '-i', 'sine=f=440:d=4:sample_rate=48000', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
+      '-video_track_timescale', '1000', '-movflags', '+faststart', `${name}.mp4`]);
+  }
   // a 1/75 s clock: ten frames two ticks apart (37.5 fps: exactly half a tick under 1/30 s), then seven apart
   ff(['-f', 'lavfi', '-i', 'testsrc2=s=180x320:r=75:d=5', '-vf', "settb=1/75,setpts='if(lt(N\\,11)\\,2*N\\,20+7*(N-10))'", '-fps_mode', 'passthrough', '-enc_time_base', '1:75',
     '-frames:v', '50', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-video_track_timescale', '75', 'tick75.mp4']);
   // a steady 30 fps picture with a white flash on its frame at 1.000 s and an AAC click at 1.000 s
   ff(['-f', 'lavfi', '-i', 'color=c=black:s=180x320:r=30:d=4', '-f', 'lavfi', '-i', "aevalsrc='if(between(t,1,1.004),0.8*sin(2*PI*2000*t),0)':s=48000:d=4",
     '-vf', "drawbox=x=0:y=0:w=iw:h=ih:color=white:t=fill:enable='eq(n,30)'", '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', 'flash30.mp4']);
+  // a sound that opens on its loudest moment, a click at 2-18 ms, then a quiet tone at 1.0-3.7 s (codex's seventh
+  // review: trimming the sound's first 1024 samples for the AAC priming erased the click); and a click at 1.000 s at
+  // 0.99, which the AAC encode takes over -1 dBTP
+  const beepAt = (t0: number, t1: number, a: number) => `if(between(t,${t0},${t1}),${a}*sin(2*PI*1000*t),0)`;
+  const opening = `${beepAt(0.002, 0.018, 0.9)}+if(between(t,1,3.7),0.1*sin(2*PI*440*t),0)`;
+  ff(['-f', 'lavfi', '-i', `aevalsrc='${opening}|${opening}':s=48000:d=4`, '-c:a', 'pcm_s16le', 'opening.wav']);
+  ff(['-f', 'lavfi', '-i', `aevalsrc='${beepAt(1, 1.004, 0.99)}|${beepAt(1, 1.004, 0.99)}':s=48000:d=4`, '-c:a', 'pcm_s16le', 'loudclick.wav']);
   // bursts of white noise over a quiet tone: at -1.5 dBTP as a WAV, ffmpeg's AAC at 192 kb/s takes its true peak over
   // -1 dBTP (to -0.7 with ffmpeg 9.0), and a 6 s picture for it
   ff(['-f', 'lavfi', '-i', 'anoisesrc=d=6:c=white:r=48000:a=0.9:seed=7', '-f', 'lavfi', '-i', "aevalsrc='0.05*sin(2*PI*220*t)|0.05*sin(2*PI*330*t)':s=48000:d=6",
@@ -522,6 +546,58 @@ try {
   expect('snap: a mix that never played the recording holds none of its words when the video plays the recording itself: none in 0-1 s, "First." at 3.2 s, said',
     r.code === 0 && j.words === 0 && j.text === '' && raw6.text === 'First.' && raw6.words === 1 && raw6.from === 3.0333 && raw6.to === 4.1667
     && (raw6.notes ?? []).some((x: string) => /^audio\/mix\.wav holds none of data\/words\.json's words[^\n]*audio\/take\.wav, itself/.test(x)), r.out + JSON.stringify(raw6));
+  // (Codex's seventh review, by soundtrack's heard.ts, on its fixtures. 4: the recording placed at 10/30 s from 0 for
+  // 10/30 s, then at 20/30 s from 10/30 s, both 16,000 samples later at 48 kHz, though the record's seconds round to
+  // 0.333 and 0.334 s: "First." (0.2-0.8 s) across the seam is one word at 0.533 s, by the rows' samples, and by the
+  // plan's times for a record from before them, its rows with "from" or without)
+  const seam7 = (rows: object[]) => (a: string, takeSha: string) => ({ inputs: { [`${a}/take.wav`]: takeSha },
+    plan: { voice: [{ file: 'audio/take.wav', at: 10 / 30, from: 0, dur: 10 / 30 }, { file: 'audio/take.wav', at: 20 / 30, from: 10 / 30, dur: 1 }], duration: 3 },
+    resolved: { duration: 3, voice: rows.map((x) => ({ file: `${a}/take.wav`, gain_db: 0, ...x })), music: null, timing_data: { 'words.json': { layer: 'voice[0]', shift_s: 0.3333 } } } });
+  take6('seam', { duration: 3, audio: 'audio/mix.wav' }, seam7([{ at: 0.333, from: 0, end: 0.667, at_samples: 16000, from_samples: 0, end_samples: 32000, sample_rate: 48000 },
+    { at: 0.667, from: 0.333, end: 1.667, at_samples: 32000, from_samples: 16000, end_samples: 80000, sample_rate: 48000 }]));
+  take6('seam-from', { duration: 3, audio: 'audio/mix.wav' }, seam7([{ at: 0.333, from: 0, end: 0.667 }, { at: 0.667, from: 0.333, end: 1.667 }]));
+  take6('seam-old', { duration: 3, audio: 'audio/mix.wav' }, seam7([{ at: 0.333, end: 0.667 }, { at: 0.667, end: 1.667 }]));
+  const seams = ['seam', 'seam-from', 'seam-old'].map((name) => ({ name, whole: json(snap6(name, 0, 3).out), past: json(snap6(name, 0.7, 1).out) }));
+  expect('snap: one recording in two mix blocks that carry on one another (10/30 s from 0, then 20/30 s from 10/30 s) has "First." across the seam once, at 0.533 s (from 0.3667), one shift said, a stretch past the seam keeping it whole; by samples, or a record\'s plan from before them',
+    seams.every(({ whole, past }) => whole.text === 'First.' && whole.words === 1 && whole.from === 0.3667 && /\(\+0\.333 s, where the video's mix plays them\)/.test(whole.source ?? '')
+      && past.text === 'First.' && past.words === 1 && past.from === 0.3667), JSON.stringify(seams));
+  // (5: a music-only audio/mix.wav at 0-2 s and other/mix.wav at 3-5 s, the words naming other/mix.wav and no
+  // audioSha256, a fresh record naming no layer: the words are other/mix.wav's, so the mix holds none of them, said;
+  // nothing at 0.2 s, in the mix's music, and "Hello." at 3.2 s)
+  const om7 = path.join('videos', 'other-mix');
+  mkdirSync(path.join(root, om7, 'audio'), { recursive: true });
+  mkdirSync(path.join(root, om7, 'other'), { recursive: true });
+  ff(['-f', 'lavfi', '-i', 'sine=f=180:d=5:sample_rate=48000', '-c:a', 'pcm_s16le', path.join(om7, 'audio', 'music.wav')]);
+  ff(['-f', 'lavfi', '-i', 'sine=f=190:d=5:sample_rate=48000', '-c:a', 'pcm_s16le', path.join(om7, 'audio', 'mix.wav')]);
+  ff(['-f', 'lavfi', '-i', 'sine=f=330:d=2:sample_rate=48000', '-c:a', 'pcm_s16le', path.join(om7, 'other', 'mix.wav')]);
+  write(path.join(om7, 'data', 'words.json'), JSON.stringify({ audio: 'other/mix.wav', lines: [{ text: 'Hello.', words: [W('Hello.', 0.2, 0.8)] }] }));
+  write(path.join(om7, 'audio', 'mix.wav.request.json'), JSON.stringify({ data: { 'videos/other-mix/data/words.json': sha(path.join(om7, 'data', 'words.json')) },
+    inputs: { 'videos/other-mix/audio/music.wav': sha(path.join(om7, 'audio', 'music.wav')) }, plan: { music: { file: 'audio/music.wav' } },
+    resolved: { duration: 5, voice: [], music: { file: 'videos/other-mix/audio/music.wav', at: 0, from: 0, end: 5 }, timing_data: { 'words.json': { layer: null, shift_s: 0 } } },
+    outputs: { 'mix.wav': sha(path.join(om7, 'audio', 'mix.wav')), 'music-only.wav': '0'.repeat(64) } }));
+  write(path.join(om7, 'video.json'), JSON.stringify({ fps: 30, duration: 6, audio: [{ file: 'audio/mix.wav', at: 0, from: 0, dur: 2 }, { file: 'other/mix.wav', at: 3, from: 0, dur: 2 }] }));
+  r = snap6('other-mix', 0, 1);
+  j = json(r.out);
+  const other7 = json(snap6('other-mix', 3, 4).out);
+  expect('snap: words naming other/mix.wav are that file\'s, not the mix of the same name played first: none in 0-1 s (the mix\'s music), "Hello." at 3.2 s, the mix said to hold none',
+    r.code === 0 && j.words === 0 && j.text === '' && other7.text === 'Hello.' && other7.words === 1 && other7.from === 3.0333
+    && (other7.notes ?? []).some((x: string) => /^audio\/mix\.wav holds none of data\/words\.json's words/.test(x)), r.out + JSON.stringify(other7));
+  // (6: before a render, the video ends where render.ts will end it, as subtitles.ts and youtube.ts check end it,
+  // round(length x fps) frames: 4.015 s at 30 fps is 120 frames, ending at 4.000 s, so the word at 4.005 s is never
+  // heard; 3.987 s is 120 frames too, so the one at 3.990 s is, to the last frame; the end said as counted)
+  const ends7 = (name: string, duration: number, start: number) => {
+    write(path.join('videos', name, 'video.json'), JSON.stringify({ fps: 30, duration, audio: null }));
+    write(path.join('videos', name, 'data', 'words.json'), JSON.stringify({ lines: [{ text: 'End.', words: [W('End.', start, start + 0.3)] }] }));
+  };
+  ends7('frames-late', 4.015, 4.005);
+  ends7('frames-early', 3.987, 3.99);
+  const late7 = snap6('frames-late', 3.5, 4.3), past7 = snap6('frames-late', 4.005, 4.3), early7 = snap6('frames-early', 3.5, 4.3);
+  j = json(early7.out);
+  expect('snap: a video not yet rendered ends where its render will (4.015 s at 30 fps: 4.000 s): the word at 4.005 s isn\'t heard, --from 4.005 is past the end; the one at 3.990 s of a 3.987 s video is, to frame 120; the end said as counted',
+    late7.code === 2 && /no timed words/.test(late7.out)
+    && past7.code === 2 && /past the source's end \(4\.000 s, video\.json, 4\.015 s: 120 frames at 30 fps, as the render makes it\)/.test(past7.out)
+    && early7.code === 0 && j.text === 'End.' && j.words === 1 && j.range?.end === 120 && j.to === 4
+    && /the end is the video's \(4\.00 s, from video\.json, 3\.987 s: 120 frames at 30 fps, as the render makes it\)/.test(j.notes?.join(' ') ?? ''), late7.out + past7.out + early7.out);
   // (the rule is soundtrack's: a copy of this script with no soundtrack skill beside it says so for --video, and reads
   // --words without it)
   r = run(['snap', '--video', 'v', '--from', '2.6', '--to', '5.0'], KIT);
@@ -862,25 +938,68 @@ try {
     && r.code === 0 && t75.n > 0 && t75.closest >= 1 / 30 - 1e-4 && vs(probe('out/tick75.x.mp4'))?.avg_frame_rate === '30/1'
     && /within --fps 30 only by its own clock's rounding: written on a 1\/\d+ s clock they were 26\.7 ms apart \(37\.5 fps\), so it was encoded again, made a constant 30 fps/.test(r.out) && !/already within --fps/.test(r.out),
     `${r.out}\nwritten closest ${t75.closest} (${t75.n} frames)`);
-  // (no edit list in either track, which Instagram's publishing API refuses: no B-frames, and the AAC encoder's priming
-  // in place of the sound's first 1024 samples, so the flash at 1.000 s and its click stay together and the file is as
-  // long as the picture by its index)
-  r = run(['burn', 'flash30.mp4', '--out', 'out/flash30.burn.mp4']);
-  const fbox = boxPaths('out/flash30.burn.mp4');
-  pj = probe('out/flash30.burn.mp4');
-  const fl = (() => {
-    const p = ff(['-i', 'out/flash30.burn.mp4', '-vf', 'scale=16:16', '-f', 'rawvideo', '-pix_fmt', 'gray', '-']);
+  // (an ordinary MP4 by default, which every place takes by hand: B-frames and the edit lists ffmpeg writes, every
+  // sample of the sound kept. --no-edit-lists, for the publishing APIs that refuse edit lists: no B-frames, no edit list
+  // in any track, the whole file 1024 samples later behind the AAC priming, picture and sound together. Codex's seventh
+  // review: leaving those samples out for the priming instead erased a click at 2-18 ms, its true peak -1.5 dBTP down
+  // to -14.3)
+  /** Where a file's white flash is shown and its click heard, on the file's clock (each frame decoded once, as stored:
+   *  a file with no edit lists holds its first frame longer). */
+  const flashClick = (file: string) => {
+    if (!existsSync(path.join(root, file))) return { flashAt: NaN, clickAt: NaN };
+    const p = ff(['-i', file, '-fps_mode', 'passthrough', '-vf', 'scale=16:16', '-f', 'rawvideo', '-pix_fmt', 'gray', '-']);
     const b = new Uint8Array(p.stdout);
     const k = Array.from({ length: b.length / 256 }, (_, i) => b.subarray(i * 256, (i + 1) * 256).reduce((s2, q) => s2 + q, 0) / 256).findIndex((l) => l > 128);
-    const shown = Bun.spawnSync([FFPROBE, '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'frame=pts_time', '-of', 'csv=p=0', 'out/flash30.burn.mp4'], { cwd: root, stdout: 'pipe' }).stdout.toString()
+    const shown = Bun.spawnSync([FFPROBE, '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'frame=pts_time', '-of', 'csv=p=0', file], { cwd: root, stdout: 'pipe' }).stdout.toString()
       .split(/\r?\n/).filter((l) => /\d/.test(l)).map(Number);
-    return { flashAt: k >= 0 ? shown[k] : NaN, clickAt: onset(pcm('out/flash30.burn.mp4')) / 48000 };
-  })();
-  expect('burn: no edit list in either track (Instagram\'s publishing API refuses them), no B-frames, each track and the file within a frame of the picture\'s 4 s, and the flash at 1.000 s and its click within 2 ms',
+    return { flashAt: k >= 0 ? shown[k] : NaN, clickAt: onset(pcm(file)) / 48000 };
+  };
+  const PRIMING = 1024 / 48000;
+  const elsts = (file: string) => boxPaths(file).filter((b) => /\/elst$/.test(b)).length;
+  r = run(['burn', 'flash30.mp4', '--out', 'out/flash30.burn.mp4']);
+  pj = probe('out/flash30.burn.mp4');
+  let fl = flashClick('out/flash30.burn.mp4');
+  expect('burn: an ordinary MP4 by default (B-frames, the edit lists ffmpeg writes), each track and the file the picture\'s 4.000 s, every sample kept, and the flash at 1.000 s and its click within 2 ms',
+    r.code === 0 && +vs(pj)?.has_b_frames > 0 && elsts('out/flash30.burn.mp4') >= 1 && near(+vs(pj)?.duration, 4, 1e-3) && near(+as(pj)?.duration, 4, 1e-3) && near(+pj.format?.duration, 4, 1e-3)
+    && pcm('out/flash30.burn.mp4').length === 192000 && near(fl.flashAt, 1, 0.001) && Math.abs(fl.flashAt - fl.clickAt) <= 0.002 && !/no edit lists/.test(r.out),
+    `${r.out}\nB-frames ${vs(pj)?.has_b_frames}, ${elsts('out/flash30.burn.mp4')} edit lists; flash at ${fl.flashAt}, click at ${fl.clickAt}; durations ${vs(pj)?.duration} ${as(pj)?.duration} ${pj.format?.duration}`);
+  r = run(['burn', 'flash30.mp4', '--no-edit-lists', '--out', 'out/flash30.api.mp4']);
+  const fbox = boxPaths('out/flash30.api.mp4');
+  pj = probe('out/flash30.api.mp4');
+  fl = flashClick('out/flash30.api.mp4');
+  expect('burn --no-edit-lists: no edit list in either track (the publishing APIs that refuse them), no B-frames, the whole file 1024 samples later behind the AAC priming (each track and the file 4.021 s, every sample kept, said), and the flash and its click within 2 ms',
     r.code === 0 && fbox.filter((b) => b === 'moov/trak').length === 2 && !fbox.some((b) => /\/(edts|elst)$/.test(b)) && +vs(pj)?.has_b_frames === 0
-    && near(+vs(pj)?.duration, 4, 1 / 30) && near(+as(pj)?.duration, 4, 1 / 30) && near(+pj.format?.duration, 4, 1 / 30)
-    && near(fl.flashAt, 1, 0.001) && Math.abs(fl.flashAt - fl.clickAt) <= 0.002,
+    && near(+vs(pj)?.duration, 4 + PRIMING, 1e-3) && near(+as(pj)?.duration, 4 + PRIMING, 1e-3) && near(+pj.format?.duration, 4 + PRIMING, 1e-3) && pcm('out/flash30.api.mp4').length === 192000 + 1024
+    && near(fl.flashAt, 1 + PRIMING, 0.001) && Math.abs(fl.flashAt - fl.clickAt) <= 0.002
+    && /no edit lists, for the publishing APIs that refuse them .*every sample kept: 4\.021 s against the picture's 4\.000/.test(r.out),
     `${r.out}\nboxes: ${fbox.filter((b) => /trak|edts|elst/.test(b)).join(' ')}\nflash at ${fl.flashAt}, click at ${fl.clickAt}; durations ${vs(pj)?.duration} ${as(pj)?.duration} ${pj.format?.duration}`);
+  // (codex's fixture: audio's master of a click at 2-18 ms and a tone at 1.0-3.7 s, burned with --audio: the click and
+  // its true peak kept in both files, at 2 ms in the ordinary one and 21 ms later in the copy, where its picture is too)
+  r = run(['audio', '--media', 'opening.wav', '--out', 'out/opening.wav']);
+  const openTP = loud('out/opening.wav').TP;
+  const ro = run(['burn', 'flash30.mp4', '--audio', 'out/opening.wav', '--out', 'out/opening.mp4']);
+  const ra = run(['burn', 'flash30.mp4', '--audio', 'out/opening.wav', '--no-edit-lists', '--out', 'out/opening.api.mp4']);
+  const xo = pcm('out/opening.mp4'), xa = pcm('out/opening.api.mp4');
+  const tpo = loud('out/opening.mp4').TP, tpa = loud('out/opening.api.mp4').TP;
+  expect('burn: a sound that opens on a click at 2-18 ms keeps it, at 2 ms by default and 1024 samples later with --no-edit-lists (no edit list), its true peak within a dB of the master\'s -1.5 dBTP and at or under -1 in both',
+    r.code === 0 && near(openTP, -1.5, 0.05) && ro.code === 0 && ra.code === 0 && near(onset(xo), 96, 48) && near(onset(xa), 1024 + 96, 48)
+    && rms(xo, 96, 864) > 0.1 && rms(xa, 1024 + 96, 1024 + 864) > 0.1 && tpo <= -1 && tpo >= openTP - 1 && tpa <= -1 && tpa >= openTP - 1 && elsts('out/opening.api.mp4') === 0
+    && xo.length === 192000 && xa.length === 192000 + 1024,
+    `${ro.out}\n${ra.out}\nmaster ${openTP} dBTP; default: onset ${onset(xo)}, ${tpo} dBTP, ${xo.length} samples; --no-edit-lists: onset ${onset(xa)}, ${tpa} dBTP, ${xa.length} samples, ${elsts('out/opening.api.mp4')} edit lists`);
+  // (a click the AAC encode takes over -1 dBTP: the sound encoded again, quieter, stays in step with the picture in the
+  // copy too, which is made without edit lists last: a sound encoded again beside a picture copied from a file with
+  // none would be moved twice, the picture only)
+  r = run(['burn', 'flash30.mp4', '--audio', 'loudclick.wav', '--no-edit-lists', '--out', 'out/loudclick.api.mp4']);
+  fl = flashClick('out/loudclick.api.mp4');
+  const lcTP = loud('out/loudclick.api.mp4').TP;
+  expect('burn --no-edit-lists: a sound encoded again for its true peak stays in step with the picture, no edit list, at or under -1 dBTP',
+    r.code === 0 && /the sound encoded again \(try 1 of 4\)/.test(r.out) && elsts('out/loudclick.api.mp4') === 0 && lcTP <= -1
+    && near(fl.flashAt, 1 + PRIMING, 0.001) && Math.abs(fl.flashAt - fl.clickAt) <= 0.002, `${r.out}\nflash at ${fl.flashAt}, click at ${fl.clickAt}, ${lcTP} dBTP`);
+  // (check: a copy with no edit lists is the stretch's length and the AAC priming's 21 ms, more than a frame at 60 fps)
+  r = run(['burn', 'ms60.mp4', '--audio', 'out/opening.wav', '--no-edit-lists', '--out', 'out/ms60.api.mp4']);
+  const c60 = run(['check', 'out/ms60.api.mp4', '--from', '0', '--to', '2']);
+  expect('check: a 60 fps copy with no edit lists is the stretch\'s 2 s to a frame and the AAC priming\'s 21.3 ms, said, not failed',
+    r.code === 0 && c60.code === 0 && /ok    length 2\.021 s \(120 frames\), the stretch's 2\.000 s to a frame and the AAC encoder's 21\.3 ms of priming/.test(c60.out), `${r.out}\n${c60.out}`);
   // (--fps only caps: a 20 fps picture stays 20, said, with a constant-rate conversion for raising it)
   r = run(['burn', 'f20.mp4', '--fps', '30', '--out', 'out/f20.x.mp4']);
   expect('burn --fps 30: a 20 fps picture stays 20, and burn says --fps only caps and how to raise a rate',
@@ -908,6 +1027,16 @@ try {
   r = run(['check', 'stray30.mp4']);
   expect('check: 30 fps with one stray frame passes, not over X\'s 40 (one stray frame a window allowed), its 121 frames counted, its rate its average',
     r.code === 0 && /ok    frame rate 30\.\d+ fps$/m.test(r.out) && !/X on the web/.test(r.out) && /\(121 frames\)/.test(r.out), r.out);
+  // (a steady 60.5 on a millisecond clock: its 120 gaps in two seconds take 1.983 s, as many as 119 at 60 do, so no
+  // window is over; the whole file's 241 take 3.983 s, under the 4 s 240 take at 60, less a tick (codex's seventh
+  // review). A steady 40.5 likewise over X's 40)
+  r = run(['check', 'ms60_5.mp4']);
+  expect('check: a steady 60.5 fps on a millisecond clock (four seconds, 242 frames) fails over 60 by the whole file, which two-second windows forgive (exit 1)',
+    vs(probe('ms60_5.mp4'))?.time_base === '1/1000' && ptsOf('ms60_5.mp4').length === 242 && r.code === 1
+    && /FAIL  frame rate [\d.]+ fps(, up to 60\.\d+ fps)?: over 60/.test(r.out) && (r.out.match(/^FAIL/gm) ?? []).length === 1, r.out);
+  r = run(['check', 'ms40_5.mp4']);
+  expect('check: a steady 40.5 fps on a millisecond clock (four seconds, 162 frames) passes (60 at most) and names X on the web\'s 40, by the whole file',
+    ptsOf('ms40_5.mp4').length === 162 && r.code === 0 && /ok    frame rate [\d.]+ fps.*\(X on the web takes 40 at most/.test(r.out) && /\(162 frames\)/.test(r.out), r.out);
   // an interlaced picture (60 fps motion woven into 30 frames, its top field first) is made progressive before it is
   // scaled or encoded: its fields woven together comb every moving edge, which ffmpeg's idet counts, and Instagram's API
   // and X take progressive scan only (codex's sixth review)
@@ -922,6 +1051,43 @@ try {
   const ci = combed('interlaced.mp4'), co = combed('out/interlaced.mp4');
   expect('burn: an interlaced picture (top field first) comes out progressive, not its fields woven into combed frames',
     r.code === 0 && vs(probe('interlaced.mp4'))?.field_order === 'tt' && ci !== undefined && ci.woven > 50 && co !== undefined && co.progressive > 50 && co.woven < 8, `${r.out}\nsource ${JSON.stringify(ci)}, burned ${JSON.stringify(co)}`);
+  // the same, turned: a display matrix turns it a quarter counterclockwise (a phone's footage stored on its side), and
+  // a white box at its stored top left shows at the bottom left. ffmpeg turns it upright before any filter, so made
+  // progressive then, its fields are columns and every frame stays combed (codex's seventh review): it is made
+  // progressive as stored, then turned, in cut and burn, and comes out upright as shown. Combing is counted on the
+  // frames turned back as stored (a quarter clockwise), where the fields are rows
+  ff(['-f', 'lavfi', '-i', 'testsrc2=s=720x480:r=60:d=2', '-f', 'lavfi', '-i', 'sine=f=440:d=2:sample_rate=48000', '-vf', 'drawbox=x=0:y=0:w=200:h=120:color=white:t=fill,tinterlace=mode=interleave_top,setfield=tff',
+    '-c:v', 'libx264', '-preset', 'veryfast', '-flags', '+ildct+ilme', '-x264-params', 'tff=1', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', 'boxed-interlaced.mp4']);
+  ff(['-display_rotation', '90', '-i', 'boxed-interlaced.mp4', '-c', 'copy', 'turned-interlaced.mp4']);
+  write('plan-turned.json', JSON.stringify({ shots: [{ at: 0, x: 0.5 }] }));
+  const combedStored = (file: string) => {
+    const e = Bun.spawnSync([FFMPEG, '-nostats', '-i', path.join(root, file), '-vf', 'transpose=clock,idet', '-an', '-f', 'null', '-'], { stderr: 'pipe' }).stderr.toString();
+    const m = [...e.matchAll(/Multi frame detection: TFF:\s*(\d+)\s*BFF:\s*(\d+)\s*Progressive:\s*(\d+)/g)].pop();
+    return m ? { woven: +m[1]! + +m[2]!, progressive: +m[3]! } : undefined;
+  };
+  /** The mean luma of a frame's four corners as shown (each 13% of the width and 21% of the height, in from the edges). */
+  const corners = (file: string) => {
+    const j = vs(probe(file));
+    let w = +j?.width, h = +j?.height;
+    if (Math.abs(+(j?.side_data_list?.find((d: any) => d.rotation !== undefined)?.rotation ?? 0)) % 180 === 90) [w, h] = [h, w];
+    const px = existsSync(path.join(root, file)) ? gray(file, 0.5) : new Uint8Array(0);
+    const mean = (x0: number, y0: number) => {
+      let s = 0, n = 0;
+      for (let y = Math.round(y0 * h); y < Math.round((y0 + 0.21) * h); y++) for (let x = Math.round(x0 * w); x < Math.round((x0 + 0.13) * w); x++) { s += px[y * w + x]; n++; }
+      return Math.round(s / n);
+    };
+    return { w, h, bl: mean(0.02, 0.76), tl: mean(0.02, 0.03), tr: mean(0.85, 0.03), br: mean(0.85, 0.76) };
+  };
+  const upright = (c: ReturnType<typeof corners>) => c.bl >= 240 && c.tl < 200 && c.tr < 200 && c.br < 200;
+  const rtb = run(['burn', 'turned-interlaced.mp4', '--out', 'out/turned.burn.mp4']);
+  const rtc = run(['cut', 'turned-interlaced.mp4', '--from', '0', '--to', '2', '--plan', 'plan-turned.json', '--size', '404x720', '--out', 'out/turned.cut.mp4']);
+  const tsrc = corners('turned-interlaced.mp4'), tb = corners('out/turned.burn.mp4'), tc = corners('out/turned.cut.mp4');
+  const csrc = combedStored('turned-interlaced.mp4'), cb = combedStored('out/turned.burn.mp4'), cc = combedStored('out/turned.cut.mp4');
+  expect('burn and cut: a quarter-turned interlaced picture is made progressive as stored (not left combed down its columns), and comes out upright as shown (480x720, and 404x720 cut)',
+    rtb.code === 0 && rtc.code === 0 && vs(probe('turned-interlaced.mp4'))?.field_order === 'tt' && upright(tsrc) && tsrc.w === 480
+    && csrc !== undefined && csrc.woven > 50 && cb !== undefined && cb.progressive > 50 && cb.woven < 8 && cc !== undefined && cc.progressive > 50 && cc.woven < 8
+    && upright(tb) && tb.w === 480 && tb.h === 720 && upright(tc) && tc.w === 404 && tc.h === 720,
+    `${rtb.out}\n${rtc.out}\nas stored: source ${JSON.stringify(csrc)}, burned ${JSON.stringify(cb)}, cut ${JSON.stringify(cc)}\ncorners: source ${JSON.stringify(tsrc)}, burned ${JSON.stringify(tb)}, cut ${JSON.stringify(tc)}`);
   // a WebM streamed to a pipe records no length (ffprobe: N/A): burn reads it from its packets, not -t 0
   const encs = Bun.spawnSync([FFMPEG, '-hide_banner', '-encoders'], { stdout: 'pipe' }).stdout.toString();
   if (/libvpx-vp9/.test(encs) && /libopus/.test(encs)) {
@@ -944,6 +1110,13 @@ try {
   r = run(['burn', 'delayed.mp4', '--audio', 'out/delayed.wav', '--out', 'out/delayed.burn.mp4']);
   x = pcm('out/delayed.burn.mp4');
   expect('burn: a sound 0.8 s after the first frame is at 0.8 s in the MP4, from the picture or from audio\'s file, as long as the picture', r.code === 0 && near(ownOnset, 38400, 96) && ownLen === 144000 && near(onset(x), 38400, 96) && x.length === 144000, `${r.out}\nown: onset ${ownOnset}, ${ownLen}; --audio: onset ${onset(x)}, ${x.length}`);
+  // (and in the copy with no edit lists, 0.8 s after the picture's first frame still, both 1024 samples later)
+  r = run(['burn', 'delayed.mp4', '--audio', 'out/delayed.wav', '--no-edit-lists', '--out', 'out/delayed.api.mp4']);
+  x = pcm('out/delayed.api.mp4');
+  const dframes = Bun.spawnSync([FFPROBE, '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'frame=pts_time', '-read_intervals', '%+#2', '-of', 'csv=p=0', 'out/delayed.api.mp4'], { cwd: root, stdout: 'pipe' }).stdout.toString().match(/[\d.]+/g)?.map(Number) ?? [];
+  expect('burn --no-edit-lists: a sound 0.8 s after the first frame stays 0.8 s after the picture\'s frames, both 1024 samples later, no edit list, every sample kept',
+    r.code === 0 && near(onset(x), 38400 + 1024, 96) && x.length === 144000 + 1024 && dframes[0] === 0 && near(dframes[1], 1 / 30 + PRIMING, 1e-3) && elsts('out/delayed.api.mp4') === 0,
+    `${r.out}\nonset ${onset(x)}, ${x.length} samples; frames at ${dframes.join(', ')}`);
   r = run(['burn', 'picture.mp4', '--audio', 'out/spiky.wav', '--out', 'out/spiky.mp4']);
   lv = loud('out/spiky.mp4');
   expect('burn: audio\'s -1.5 dBTP leaves the encoded AAC at or under -1 dBTP', r.code === 0 && lv.TP <= -1.0 && !/FAIL\s+sound/.test(run(['check', 'out/spiky.mp4']).out), r.out + JSON.stringify(lv));
@@ -958,9 +1131,9 @@ try {
   expect('burn: noise bursts at -1.5 dBTP the AAC encode takes over: delivered at or under -1 dBTP, every try reported, the picture and the sound\'s length kept', r.code === 0 && near(wavTP, -1.5, 0.05) && lv.TP <= -1.0
     && new RegExp(`true peak ${lv.TP.toFixed(1)} dBTP`).test(r.out) && (/the AAC encode took the true peak to -?\d\.\d dBTP, over -1 dBTP: the sound encoded again \(try 1 of 4\)/.test(r.out) || !/try 1/.test(r.out))
     && +vs(pj)?.nb_frames === 180 && pcm('out/bursts.mp4').length === 288000 && ck.code === 0, `${r.out}\n${JSON.stringify(lv)}\n${ck.out}`);
-  r = run(['burn', 'loud.mp4', '--out', 'out/loud.burn.mp4']);
+  r = run(['burn', 'loud.mp4', '--no-edit-lists', '--out', 'out/loud.burn.mp4']);
   lv = loud('out/loud.burn.mp4');
-  expect('burn: a picture whose own sound peaks over -1 dBTP is delivered at or under it, said, the file encoded again with no edit list either', r.code === 0 && lv.TP <= -1.0 && /the sound encoded again \(try 1 of 4\)/.test(r.out) && run(['check', 'out/loud.burn.mp4']).code === 0
+  expect('burn --no-edit-lists: a picture whose own sound peaks over -1 dBTP is delivered at or under it, said, the file encoded again with no edit list either', r.code === 0 && lv.TP <= -1.0 && /the sound encoded again \(try 1 of 4\)/.test(r.out) && run(['check', 'out/loud.burn.mp4']).code === 0
     && boxPaths('out/loud.burn.mp4').includes('moov/trak') && !boxPaths('out/loud.burn.mp4').some((b) => /\/(edts|elst)$/.test(b)), r.out + JSON.stringify(lv) + boxPaths('out/loud.burn.mp4').join(' '));
 
   // ----------------------------------------------------------------------------------------------------------
@@ -1028,6 +1201,9 @@ try {
   expect('usage: --help prints the header', r.code === 0 && /snap:/.test(r.out) && /check:/.test(r.out) && /half-open/.test(r.out) && /-1\.5 dBTP/.test(r.out) && !/import /.test(r.out), r.out.slice(0, 300));
   expect('usage: --help says --fps only caps (a 20 fps picture stays 20) and names a constant-rate conversion to raise one, and half a tick of a clock',
     /--fps only caps: a 20 fps picture stays 20/.test(r.out) && /-vf fps=30/.test(r.out) && /half a tick of its clock/.test(r.out), r.out.slice(0, 300));
+  expect('usage: --help says burn writes an ordinary MP4, every sample kept, and --no-edit-lists the copy for the publishing APIs, named <name>.<version>.api.mp4, 21 ms longer; and check\'s whole-file rate',
+    /An ordinary MP4, which every place\s+takes by hand/.test(r.out) && /\[--no-edit-lists\]/.test(r.out) && /<name>\.<version>\.api\.mp4/.test(r.out) && /every sample of the sound kept/.test(r.out)
+    && /the file 21 ms longer/.test(r.out) && /or all of the file's/.test(r.out) && !/give way to the AAC encoder's priming/.test(r.out), r.out.slice(0, 300));
 } finally {
   for (const d of [root, kit]) for (let i = 0; i < 20; i++) { try { rmSync(d, { recursive: true, force: true }); break; } catch { await Bun.sleep(200); } }
 }

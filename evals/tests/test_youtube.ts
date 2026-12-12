@@ -534,6 +534,14 @@ try {
       { inputs: { 'videos/v/audio/music.wav': new Bun.CryptoHasher('sha256').update(music6).digest('hex') }, plan: { music: { file: 'audio/music.wav' } } });
     expect('check --full: a mix that never played the recording, beside the recording itself, hears none of its words over the music, so no subtitles are asked for',
       y3.code === 0 && !/no subtitles/.test(y3.out), y3.out);
+    // codex's seventh review of ec9d1e6 (6): before a render, the video ends where render.ts will end it, in whole
+    // frames (round(length x fps)): 4.015 s at 30 fps is 120 frames, ending at 4.000 s, so a word at 4.005 s is never
+    // heard and no subtitles are asked for; 3.987 s is 120 frames too, so one at 3.990 s is heard and they are
+    const endsAt = (name: string, duration: number, start: number) => at(project(name, { 'video.json': JSON.stringify({ fps: 30, duration, audio: null }) },
+      { lines: [{ text: 'End.', words: [{ w: 'End.', start, end: start + 0.3 }] }] }), ['check', '--video', 'v', '--full']);
+    const z1 = endsAt('frames-late', 4.015, 4.005), z2 = endsAt('frames-early', 3.987, 3.99);
+    expect('check --full: the video ends where its render will (4.015 s at 30 fps: 4.000 s): a word at 4.005 s needs no subtitles; one at 3.990 s of a 3.987 s video needs them',
+      z1.code === 0 && !/no subtitles/.test(z1.out) && z2.code === 1 && /FAIL\s+package\s+no subtitles/.test(z2.out), z1.out + z2.out);
 
     // claude's review of 1dacef3: in a brand-new project youtube.ts srt said its file was "as before 0.24.0", and that
     // subtitles.ts writes a new one to languages/en/ (it rewrites youtube/'s in place). Each message is true now

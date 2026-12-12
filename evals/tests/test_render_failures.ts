@@ -17,6 +17,7 @@ const encodeJS = extract('async function encodeFrames(', '\n/** About how long a
 const checkJS = extract('function checkFfmpeg(', '\n/** x264');
 const piecesJS = extract('async function videoInPieces(', '\n/** Browsers a --jobs run');
 const portsJS = extract('function portsTaken(', '\n/** The last lines of a log');
+const soundJS = extract('function spliceAudio(', '\n/**\n * The run\'s progress');
 class Fail extends Error {}
 const fail = (message: string): never => { throw new Fail(message); };
 const makeEncode = new Function('Bun', 'x264', 'soundArgs', 'SAMPLES', 'SHUTTER', 'discard', 'fail', 'Fail', `${encodeJS}\nreturn encodeFrames;`);
@@ -169,6 +170,17 @@ const cases: [string, () => void | Promise<void>][] = [
       throw marker;
     });
     await assert.rejects(render(), (e: unknown) => e === marker);
+  }],
+  ['a single segment video.json trims is spliced to its length; one file from 0 is read straight', () => {
+    const make = new Function('path', 'PROJECT', 'opt', 'DRAFT', `${soundJS}\nreturn soundArgs;`);
+    const soundArgs = make(path, '/p', () => undefined, false) as (segs: unknown[], from: number, to: number, frames: number, fps: number) => { inputs: string[] };
+    // (a four-second project playing one second of its file: read straight, the other three seconds played too)
+    const trimmed = soundArgs([{ file: 'audio/a.wav', at: 0, from: 0, dur: 1, trimmed: true }], 0, 4, 120, 30).inputs;
+    assert.ok(trimmed.includes('-filter_complex') && !trimmed.includes('-ss'), `a trimmed segment is spliced: ${trimmed.join(' ')}`);
+    const graph = trimmed[trimmed.indexOf('-filter_complex') + 1]!;
+    assert.match(graph, /atrim=start=0(\.0+)?:end=1(\.0+)?|atrim=0(\.0+)?:1(\.0+)?|duration=1(\.0+)?/, `cut at its 1 s: ${graph}`);
+    const whole = soundArgs([{ file: 'audio/a.wav', at: 0, from: 0, dur: 4 }], 0, 4, 120, 30).inputs;
+    assert.ok(whole.includes('-ss') && !whole.includes('-filter_complex'), `a whole file from 0 is read straight: ${whole.join(' ')}`);
   }],
   ['preview with every port taken says so, and by what; with one free it has nothing to say', () => {
     const ports = [5173, 5174, 5175];

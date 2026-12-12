@@ -9,10 +9,12 @@ Shorts · Instagram · TikTok · X · Facebook · LinkedIn · Threads · Bluesky
 
 ## One file for all
 
-One 9:16 master plays everywhere: MP4, H.264 High, yuv420p, progressive, a closed GOP, no edit lists, the index at the front
-(faststart), AAC-LC stereo 48 kHz (Instagram's posting API lists 128 kbps; shorts' burn writes 192), square pixels, the picture held near
-20 Mb/s (X's web upload and Instagram's posting API take 25 Mbps at most), 30 or 60 fps (never over 60; Threads needs 23 or more),
-1080x1920. Its length is what differs most:
+One 9:16 master plays everywhere: MP4, H.264 High, yuv420p, progressive, a closed GOP, the index at the front
+(faststart), AAC-LC stereo 48 kHz (Facebook's Reels API asks for 128 kbps or more; shorts' burn writes 192), square pixels, the picture held near
+20 Mb/s (X's web upload and Instagram's posting API take 25 Mbps at most), a fixed 30 or 60 fps (never over 60; Threads needs 23 or more,
+Facebook's Reels API 24), 1080x1920. Through Instagram's and Threads' publishing APIs, which take no edit lists, a copy
+with none goes up instead: `shorts.ts burn <name>.<version>.mp4 --no-edit-lists --out <name>.<version>.api.mp4`.
+Its length is what differs most:
 
 | Place | Longest | Biggest file | Notes |
 |---|---|---|---|
@@ -20,9 +22,9 @@ One 9:16 master plays everywhere: MP4, H.264 High, yuv420p, progressive, a close
 | Instagram | 20 min (app; the publishing API: 3 s to 15 min) | 300 MB (API) | over 3:00: shown only to followers; the publishing API takes 1920 px wide and 25 Mbps of video at most |
 | TikTok | 60 min (the posting API: 10 min) | 30 GB (Studio Web; the posting API: 4 GB) | Creator Rewards pays only over 1:00; the posting API takes 360 to 4096 px a side (the app and Studio Web give no size limit; the web upload asks for 720x1280 or more) |
 | X | 2:20 free, longer with Premium (X's API: 0.5 s to 20 min, 6 hours with Premium or verified) | 512 MB free | web upload: at most 1920x1200 or 1200x1900, 40 fps, 25 Mbps of video, shapes 1:2.39 to 2.39:1 |
-| Facebook | no limit for Reels in the app | | API: 90 s for Reels |
+| Facebook | no limit for Reels in the app (the Reels publishing API: 3 to 90 s) | | the Reels publishing API takes 540x960 at least, a fixed 24 to 60 fps, AAC-LC stereo at 48 kHz and 128 kbps or more |
 | LinkedIn | 15 min | 5 GB | |
-| Threads | 5 min | 1 GB | width at most 1920 |
+| Threads | 5 min | 1 GB | width at most 1920; its publishing API takes 100 Mbps of video at most, no edit lists, the index at the front, progressive scan |
 | Bluesky | 10 min (since August 2026) | 300 MB | |
 
 `social.ts check` holds a file to the way it goes up: by hand, in the place's app or on its website (the
@@ -30,38 +32,57 @@ default), or through its publishing API (`--route api`: a scheduler, or a script
 documents is a note by hand and a FAIL through the API: TikTok's 360 to 4096 px a side, 23 to 60 fps, codecs and
 containers, 10:00, 4 GB and 2,200 characters (its 3:00, which some accounts pass, a warning); Instagram's 1920 px
 wide, 23 to 60 fps, 25 Mbps of video, codecs and containers, no edit lists, the index at the front, progressive
-scan, 4:2:0 colour, sound of 48 kHz at most in mono or stereo, 3 s to 15:00 and 300 MB; Facebook's 3 to 90 s, 24
-to 60 fps and codecs; X's 0.5 s at least. X's web upload limits and X Help's
-lengths (2:20, 4 hours with Premium) are notes through its API, where the API's own (60 fps, 1:3 to 3:1, 20:00,
-6 hours for a Premium or verified account) hold. The formats X's API page gives (4:2:0, progressive scan, square
-pixels, AAC-LC, mono or stereo) fail on both routes, as X Help gives its web upload none of its own. For the
-other places no separate API limits were read.
+scan, 4:2:0 colour, sound of 48 kHz at most in mono or stereo, 3 s to 15:00 and 300 MB; Threads' no edit lists,
+the index at the front, progressive scan and 100 Mbps of video (the rest its API page gives, 1920 px wide, 23 to
+60 fps, 4:2:0, sound, codecs and containers, holds by hand too); Facebook's 3 to 90 s, 540x960 at least, 24 to 60
+fps at a fixed rate, progressive scan, 4:2:0 colour, codecs, shapes from 9:16 to 16:9, and AAC-LC sound in stereo
+at 48 kHz and 128 kbps or more; X's 0.5 s at least. Facebook's table gives 9:16 alone, but its error 1363040 takes
+"between 16x9 and 9x16", so only a shape outside that range fails there (another shape inside it is a note). X's
+web upload limits and X Help's lengths (2:20, 4 hours with Premium) are notes through its API, where the API's
+own (60 fps, 1:3 to 3:1, 20:00, 6 hours for a Premium or verified account) hold. The formats X's API page gives
+(4:2:0, progressive scan, square pixels, AAC-LC, mono or stereo) fail on both routes, as X Help gives its web
+upload none of its own. AAC of another profile (Main, HE-AAC, read from the file) isn't AAC-LC, for X and for
+Facebook's API. For YouTube, LinkedIn and Bluesky no separate API limits were read.
 
 ffmpeg writes an MP4 with edit lists unless told not to (for AAC's start-up delay, and for B-frames), and
-Instagram's publishing API takes none: `shorts.ts burn` writes none; for another file, `ffmpeg -i in.mp4 -af
-atrim=start_sample=1024,asetpts=PTS-STARTPTS -c:v libx264 -bf 0 -pix_fmt yuv420p -c:a aac -b:a 192k
--use_editlist 0 -avoid_negative_ts disabled -movflags +faststart out.mp4` keeps its picture and sound in step and
-as long as they were (it leaves out the sound's first 1,024 samples, the room AAC's start-up delay takes; a copy
-with `-c copy -use_editlist 0` alone came out 0.07 s longer, by its B-frames' delay). In a file with none, `ffmpeg
--i in.mp4 -c copy -use_editlist 0 -movflags +faststart out.mp4` moves an index at the end to the front (a plain
-`-c copy` writes edit lists again). An interlaced file (a field order ffprobe reads as tt, bb, tb or bt) gets `-vf
-bwdif=mode=send_frame` in the same encode; `shorts.ts burn` makes it progressive as it encodes.
+Instagram's and Threads' publishing APIs take none (Facebook's Reels page says nothing of them). `shorts.ts burn`
+writes an ordinary MP4, which every place takes by hand; its `--no-edit-lists` copy, `<name>.<version>.api.mp4`,
+is the one for those two APIs. For another file, `ffmpeg -i in.mp4 -af aresample=async=1:first_pts=0 -c:v libx264
+-bf 0 -pix_fmt yuv420p -c:a aac -b:a 192k -use_editlist 0 -movflags +faststart out.mp4` writes none and keeps
+every sample of its sound in step with its picture: sound that starts after the picture is padded with silence
+from the picture's start (left alone, with no edit list to place it, it would play from the start), and ffmpeg
+starts the whole file 1,024 samples later, AAC's start-up delay (21 ms at 48 kHz; its first frame shows that much
+longer), so the copy is that much longer. Leaving those samples out instead kept the length and erased what the
+first 21 ms held (a click at 2 to 18 ms was gone); a copy with `-c copy -use_editlist 0` alone came out 0.07 s
+longer, by its B-frames' delay. For the other places a fix's encode is an ordinary MP4 (the same without `-af`,
+`-bf 0` and `-use_editlist 0`), as long as it was and at the same average rate: the copy with no edit lists holds
+a 24 fps file of 30 s at 23.98, under the 24 Facebook's Reels API takes. In a file with none,
+`ffmpeg -i in.mp4 -c copy -use_editlist 0 -movflags +faststart out.mp4` moves an index at the end to the front; a
+plain `-c copy` writes edit lists again, so for those two APIs a file in another container goes into an MP4 by the
+encode. An
+interlaced file (a field order ffprobe reads as tt, bb, tb or bt) gets `-vf bwdif=mode=send_frame` in the same
+encode; `shorts.ts burn` makes it progressive as it encodes.
 
 A frame rate is judged by the fastest the file holds, beside its average, from its packets' times on the
 stream's own clock (no decoding). It is over a limit when 3 frame intervals in a row are all shorter than the
 limit's by more than half a tick of the clock, what rounding each time to it can cost, or when two seconds' worth
-of intervals at the limit (the whole file, if shorter) take less time than one fewer at the limit, less a tick: so
-one frame early, late or extra doesn't count. A variable-rate file can average 24 fps with half a second at 120,
-which X's 40 fps refuses; two seconds at 61 fps in a file that averages 60 are over 60, and so is a steady 61 fps
-on a millisecond clock (16 and 17 ms apart, every 3 intervals in a row hold a 17 ms one, but 120 of them take
-1.967 s, under the 1.983 s 119 take at 60), while a steady 60 there (2.000 s) is 60. A place's lowest rate is
-held to the average. A slower file needs a constant-rate copy (the encode above with `-vf fps=30`,
-each frame repeated as long as it shows) or a render again at 30 fps (`render.ts video --fps
-30`); `shorts.ts burn --fps` only lowers a rate.
+of intervals at the limit (the whole file, if shorter) take less time than one fewer at the limit, less a tick,
+or when the whole file's intervals do: so one frame early, late or extra doesn't count. A variable-rate file can
+average 24 fps with half a second at 120, which X's 40 fps refuses; two seconds at
+61 fps in a file that averages 60 are over 60, and so is a steady 61 fps on a millisecond clock (16 and 17 ms
+apart, every 3 intervals in a row hold a 17 ms one, but 120 of them take 1.967 s, under the 1.983 s 119 take at
+60), while a steady 60 there (2.000 s) is 60; a steady 60.5 fps (242 frames in 4 s) is over 60 too, though no two
+seconds of it are: its 241 intervals take 3.983 s, under the 3.999 s 240 take at 60. A place's lowest rate is
+held to the average. A
+fixed rate (Facebook's Reels API) is read from the same times: not when 3 intervals in a row, or more than a tenth
+of them, are each more than a tick (a millisecond at least) off the interval the file keeps most, so 30 fps then
+24, averaging 27, isn't one, and one frame early, late, extra or missing still is. A slower file needs a
+constant-rate copy (the encode above with `-vf fps=30`, each frame repeated as long as it shows) or a render again
+at 30 fps (`render.ts video --fps 30`); `shorts.ts burn --fps` only lowers a rate.
 
 The codecs each place lists: Instagram and Threads, H.264 or HEVC with AAC; TikTok's posting API, H.264, H.265,
 VP8 or VP9 (its only list); Facebook's Reels publishing API, H.264 or H.265 (VP9 and AV1 also), AAC-LC; X
-recommends H.264 and takes AAC-LC only; YouTube, LinkedIn and Bluesky list containers, no codec. H.264 with AAC
+recommends H.264 and takes AAC-LC only (AAC Main or HE-AAC fails); YouTube, LinkedIn and Bluesky list containers, no codec. H.264 with AAC
 goes everywhere, so audara delivers that; `social.ts check` fails a codec only where the place's own list leaves
 it out, and where that list is only its API's (Instagram's, TikTok's, Facebook's), only on `--route api`: a
 note by hand.
@@ -191,7 +212,9 @@ beside it (`shorts.ts burn <name>.<version>.mp4 --size 720x1280 --fps 30 --out
 ## Facebook
 
 A Reel from the Page (or Meta Business Suite for dubbed tracks). Caption files: `name.pt_BR.srt` form. Cross-
-posting from Instagram loses the dubbed tracks.
+posting from Instagram loses the dubbed tracks. Through its Reels publishing API (a scheduler): 3 to 90 s, 540x960
+at least (1080x1920 recommended), a fixed 24 to 60 fps, progressive, 4:2:0, AAC-LC in stereo at 48 kHz and 128
+kbps or more (`shorts.ts burn` writes its sound so: AAC-LC, stereo, 48 kHz, 192 kbps).
 
 ## LinkedIn
 
@@ -204,7 +227,9 @@ review is on the website; a scheduled post's are ready only once it's posted).
 
 ## Threads
 
-No captions of any kind: burned in is the only way. 500 characters.
+No captions of any kind: burned in is the only way. 500 characters. Through its publishing API (a scheduler), the
+copy with no edit lists (`shorts.ts burn <name>.<version>.mp4 --no-edit-lists --out <name>.<version>.api.mp4`),
+its index at the front, progressive, 100 Mbps of video at most.
 
 ## Bluesky
 
@@ -237,7 +262,15 @@ progressive scan", AAC-LC, mono or stereo). X Help: video upload FAQ
 (help.x.com/en/using-x/upload-caption-srt-file), counting characters (developer.x.com, twitter-text v3:
 every domain without a protocol counts as a link, under the endings in its 3.1.0 lists, validGTLD.js and
 validCCTLD.js, which `scripts/twitter-text-tlds.ts` keeps with their Apache License 2.0).
+Facebook's Reels publishing guide (developers.facebook.com/docs/video-api/guides/reels-publishing, read
+2026-12-11: 3 to 90 seconds, "Minimum is 540 x 960 pixels", 24 to 60 fps, "Fixed frame rate", "Progressive scan",
+"Chroma subsampling 4:2:0", H.264 or H.265 (VP9 and AV1 also), "Codec – AAC Low Complexity", "Sample rate –
+48kHz", "Channels – Stereo", "Audio bitrate – 128kbs+"; its table's aspect ratio "9 x 16", its error 1363040's
+"Aspect ratios for videos need to be between 16x9 and 9x16"; nothing on edit lists).
 LinkedIn Help: video specs, captions, automatic captions (linkedin.com/help/linkedin/answer/a1360638). Threads:
-Meta's developer docs (video, alt text). Bluesky: its blog
+its API overview (developers.facebook.com/docs/threads/overview, read 2026-12-11: "MOV or MP4 (MPEG-4 Part 14),
+no edit lists, moov atom at the front of the file", "HEVC or H264, progressive scan, closed GOP, 4:2:0 chroma
+subsampling", 23 to 60 fps, 1920 columns at most, "VBR, 100 Mbps maximum", AAC at 48 kHz at most in mono or
+stereo, 5 minutes, 1 GB; alt text). Bluesky: its blog
 (video formats, 11 September 2024; video length, August 2026) and lexicon (captions, alt text). Hashtag caps and the reported numbers: from the
 research snapshot in this change's pull request.

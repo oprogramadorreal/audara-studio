@@ -45,8 +45,10 @@
 //            something; a warning doesn't fail it. The text files are checked even when Chrome can't start.
 //            --full also holds the package to the whole request: three PNG thumbnails at --size (1280x720 unless
 //            given; JPEG with --jpg), title.txt, description.txt and tags.txt; without it, a missing part is
-//            only a note. The video's length: --duration, else its final render, else as the engine reads it
-//            (video.json's duration, its audio segments, data/audio.json, its one audio file).
+//            only a note. The video's length: --duration, else its final render, else where the render will
+//            end it: the length as the engine reads it (video.json's duration, its audio segments,
+//            data/audio.json, its one audio file) in the whole frames render.ts makes of it, round(length x fps)
+//            at video.json's fps (4.015 s at 30 fps is 120 frames, ending at 4.000 s).
 //            The package's languages are its youtube/<code>/ folders. Each is held to what it uploads: the title,
 //            the description, its thumbnails with words, subtitles.<code>.srt and, when dubbed, mix.wav (as long
 //            as the video, to a frame), the last two taken from the language's one folder only:
@@ -69,8 +71,9 @@
 //            (by its sha256), each only while it plays, or as they are when timed on the mix itself (a mix that
 //            never played their file holds none of them when the video plays that file); and at their own times
 //            on the file they were timed on (by its sha256, audioSha256; else a path the words name; else its name, when
-//            only one file played has it); put on the video's clock by video.json's segments, to the
-//            microsecond, until the video's end. Narration heard nowhere needs no subtitles.
+//            only one file played has it; found among every file played, the mix too); put on the video's clock
+//            by video.json's segments, to the microsecond, until the video's end (where the render ends it, in
+//            whole frames, before it is rendered). Narration heard nowhere needs no subtitles.
 //   srt:     bun <skill>/scripts/youtube.ts srt --video <video> --lang <code> [...]
 //            Moved to the soundtrack skill (scripts/subtitles.ts, 0.24.0): subtitles serve every place a
 //            video goes, not only YouTube. This forwards its options there, for projects that call it here;
@@ -82,7 +85,8 @@
 //            isn't). A run with nothing to show removes the file it would have written.
 // <dir> is the package folder: thumbnail-1.png ... and title.txt, description.txt, tags.txt. In an audara project,
 // --video <video> means videos/<video>/youtube/, previews go to out/<video>/youtube/, and the video's length is
-// read from its render (out/<video>/<video>.mp4), else as the engine resolves it (ffprobe for media).
+// read from its render (out/<video>/<video>.mp4), else as the engine resolves it, in the whole frames the render
+// will make (ffprobe for media).
 // Chrome: CHROME_PATH, else the usual install places, else Microsoft Edge (also Chromium).
 //
 // The limits and sizes below were checked against YouTube's help pages on 2026-10-12 (references/youtube.md).
@@ -580,7 +584,7 @@ function locate(): { dir: string; video?: string; proj?: string; outDir: string 
   return { dir, outDir: path.resolve(opt('out', path.join(dir, 'preview'))!) };
 }
 
-/** The video's length in seconds: --duration, else its final render, else as the engine resolves it. */
+/** The video's length in seconds: --duration, else its final render, else where the render will end it. */
 async function videoLength(dir: string, video?: string, proj?: string): Promise<{ seconds?: number; from: string }> {
   const given = opt('duration');
   if (given) {
@@ -600,10 +604,11 @@ async function videoLength(dir: string, video?: string, proj?: string): Promise<
     // the final render first: it is what gets uploaded
     const render = path.join(proj, 'out', video, `${video}.mp4`);
     if (existsSync(render)) { const s = probe(render); if (s) return { seconds: s, from: `out/${video}/${video}.mp4` }; }
-    // then as the engine resolves it (soundtrack's heard.ts: video.json's duration, the end of its last audio
-    // segment, data/audio.json's duration, the single audio file's own length)
+    // then where the render will end it (soundtrack's heard.ts: the length as the engine resolves it, video.json's
+    // duration, the end of its last audio segment, data/audio.json's duration, the single audio file's own length,
+    // in the whole frames render.ts makes of it at video.json's fps: 4.015 s at 30 fps ends at 4.000 s)
     if (existsSync(path.join(vdir, 'video.json'))) {
-      const e = (await heard()).videoLength(vdir);
+      const e = (await heard()).renderedLength(vdir);
       if (e.seconds) return { seconds: e.seconds, from: `${e.from} (a render, once there, is read instead)` };
     }
   }
@@ -1121,7 +1126,7 @@ async function srt() {
 
 // ---------------------------------------------------------------------------------------------------------------
 // where the narration is heard: soundtrack's scripts/heard.ts, beside this skill, the rule its subtitles.ts and
-// shorts.ts snap read too (and the video's length as the engine resolves it)
+// shorts.ts snap read too (and where the video ends as the render will make it)
 
 const HEARD_TS = path.resolve(import.meta.dir, '..', '..', 'soundtrack', 'scripts', 'heard.ts');
 let heardModule: typeof import('../../soundtrack/scripts/heard.ts') | undefined;

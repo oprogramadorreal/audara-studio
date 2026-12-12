@@ -4,36 +4,42 @@
 // they load it from here, beside them in the plugin. Nothing to install: Bun runs it as it is.
 //
 // data/words.json's times are where each word is in the file it was timed on. The video's audio (video.json) is one
-// file played from 0, or a list of segments (each "at" in the video, from "from" in its file, for "dur"); each
-// segment is taken on its own:
+// file played from 0, or a list of segments (each "at" in the video, from "from" in its file, for "dur"). First, which
+// file played, the mix among them, is the one they were timed on: by its sha256 when the words keep one (audioSha256)
+// and the file is under a gigabyte (the mix, while its record holds, by the record's outputs["mix.wav"]; a file of the
+// same name with another sha256 isn't, and a note says so); else a path the words name (audio, source.audio, from the
+// video's folder) that is that file; else its name, when only one file played has it (two or more: which can't be
+// told, a note, none taken by name). Then each segment is taken on its own:
 //   the mix, audio/mix.wav, when its record (audio/mix.wav.request.json) was made from these words (its sha256 of
 //     data/words.json, under "data" or "inputs", is the file's now) and the mix.wav played is the one it made (its
 //     outputs["mix.wav"] is that file's sha256), and only with something saying the words are in it:
 //     - the mix played the file they were timed on: each voice block and the music whose file's sha256 (the
 //       record's "inputs") is the words' audioSha256, else the layer the record names (timing_data): a word at t is
 //       at t + at - from in the mix, heard only while that block plays its file (from at to its end), each block
-//       on its own (one recording used twice is heard twice; a song trimmed leaves out the lyrics it cut);
-//     - they were timed on the mix itself (their audioSha256 is mix.wav's, or a path they name is it): at their
-//       own times in it;
-//     - the record names no layer for them (as mix.py takes them: video time, moved by its shift_s) and no other
-//       file played is theirs (by sha256, path or name): a mix that read the words but never played their file
-//       holds none of them when the video plays that file itself.
+//       on its own (one recording used twice is heard twice; a song trimmed leaves out the lyrics it cut). Each
+//       block where mix.py placed it, to a sample: its at_samples, from_samples and end_samples at sample_rate;
+//       a record from before them, its plan's times to a sample at 48 kHz, as mix.py read them, while they agree
+//       with the row's seconds (rounded to a millisecond, two blocks that carry on one another would part);
+//     - the file they were timed on is the mix itself: at their own times in it;
+//     - the record names no layer for them (as mix.py takes them: video time, moved by its shift_s) and no file
+//       played is theirs: a mix that read the words but never played their file holds none of them when the video
+//       plays that file itself.
 //     A record not made from these words, or not of the mix.wav played, maps nothing, and a note says which; one
 //     that holds with none of those three maps nothing either, and a note says where the words are heard instead;
-//   the file the words were timed on: by its sha256 when the words keep one (audioSha256) and the file is under a
-//     gigabyte (a file of the same name with another sha256 isn't, and a note says so); else a path the words name
-//     (audio, source.audio, from the video's folder) that is that file; else its name, when only one file played has
-//     it (two or more: which can't be told, a note, none taken by name). At its own times;
+//   the file the words were timed on (the mix too, when its record doesn't hold): at its own times;
 //   any other file (music): left aside.
 // None of them played: the words at their own times, and a note says why. Each segment kept maps the part of its
 // file it holds, its edges to the microsecond as render.ts cuts them (a word starting where a segment ends isn't in
 // it): a word partly inside is cut to it, one in none is left out, one a segment repeats is there each time, and
 // segments that carry on one another (the same clock, edge to edge, a mix split in two) are one. Nothing past the
-// video's end is heard. The video's end: video.json's duration, else where its last segment ends, else
-// data/audio.json's duration, else its one audio file's length, as the engine resolves it (src/engine/soundtrack.ts).
+// video's end is heard. The video's length: video.json's duration, else where its last segment ends, else
+// data/audio.json's duration, else its one audio file's length, as the engine resolves it (src/engine/soundtrack.ts:
+// videoLength). Its end before it is rendered: where render.ts will end it, in whole frames, round(length x fps) of
+// them at video.json's fps (renderedLength: 4.015 s at 30 fps is 120 frames, so it ends at 4.000 s).
 //
 // API: wordsTiming(vdir, doc, end?) -> { pieces, mapped, shift, shifts, how, notes }; mapWords(words, pieces);
-// videoLength(vdir, vj?); playedAudio(vdir, vj?, end?); sameFile(a, b); sha256Of(file). See each one's comment.
+// videoLength(vdir, vj?) -> { seconds?, from }; renderedLength(vdir, vj?, fps?) -> { seconds?, frames?, fps?,
+// length?, from }; playedAudio(vdir, vj?, end?); sameFile(a, b); sha256Of(file). See each one's comment.
 
 import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -115,6 +121,20 @@ export function videoLength(vdir: string, vj: any = readVideo(vdir)): { seconds?
   return { from: 'unknown' };
 }
 
+/** Where a render of the video will end, when nothing is rendered yet: render.ts makes frames 0 to round(length x
+ *  fps) - 1 (video(): n1 = Math.round(to * fps)), so the video ends at frames / fps, not at its length: 4.015 s at
+ *  30 fps is 120 frames, ending at 4.000 s (a word at 4.005 s is never heard), and so is 3.987 s (one at 3.990 s
+ *  is). The length is videoLength's; `fps`, video.json's (60 when it gives none, as the engine takes it), or the
+ *  rate a render is asked for (render.ts --fps). `length`: the length it was counted from. A length given on purpose
+ *  (--duration) and a render already made (its measured length) are the caller's, as they are. */
+export function renderedLength(vdir: string, vj: any = readVideo(vdir), fps?: number): { seconds?: number; frames?: number; fps?: number; length?: number; from: string } {
+  const len = videoLength(vdir, vj);
+  if (len.seconds === undefined) return { from: len.from };
+  const rate = fps !== undefined && fps > 0 ? fps : typeof vj?.fps === 'number' && vj.fps > 0 ? vj.fps : 60;
+  const frames = Math.round(len.seconds * rate);
+  return { seconds: frames / rate, frames, fps: rate, length: len.seconds, from: `${len.from}, ${+len.seconds.toFixed(6)} s: ${frames} frame${frames === 1 ? '' : 's'} at ${+rate.toFixed(3)} fps, as the render makes it` };
+}
+
 /** A stretch of the words' own time the video plays: a word at t, lo <= t < hi, is heard at t + off in the video. */
 export type Piece = { lo: number; hi: number; off: number };
 /** The words at their own times, from 0. */
@@ -142,6 +162,45 @@ function coalesce(ps: Piece[]): Piece[] {
     else out.push({ ...p });
   }
   return out.sort((x, y) => x.lo + x.off - (y.lo + y.off));
+}
+
+/** The mixer's sample rate (mix.py's SR): an older record's plan times are placed to a sample at it. */
+const MIX_SR = 48000;
+/** Python's round(), as mix.py places a time in samples: to the nearest whole number, a half to the even one. */
+function pyRound(x: number): number {
+  const f = Math.floor(x), d = x - f;
+  return d > 0.5 ? f + 1 : d < 0.5 ? f : f % 2 === 0 ? f : f + 1;
+}
+/** A time as mix.py reads one from a plan: seconds, or m:ss; undefined for anything else. */
+function secs(v: any): number | undefined {
+  if (typeof v === 'number') return Number.isFinite(v) ? Math.max(0, v) : undefined;
+  const t = typeof v === 'string' ? /^\s*(?:(\d+):)?(\d+(?:\.\d*)?)\s*$/.exec(v) : null;
+  return t ? +(t[1] ?? 0) * 60 + +t[2] : undefined;
+}
+/** Where a row of the mix's record (a voice block, the music; `planned`, its item in the record's `plan`) plays its
+ *  file: from `at` to `end` in the mix, a word at t in the file heard at t + shift (undefined: where in its file it
+ *  starts isn't known). By its samples when the row has them; else by its plan's times, each to a sample at
+ *  48 kHz as mix.py reads them, while they agree with the row's seconds (to their millisecond); else by those. */
+function rowPlays(r: any, planned: any, plan: any): { at: number; end: number; shift?: number } {
+  const sr = r.sample_rate;
+  if (typeof sr === 'number' && sr > 0 && [r.at_samples, r.from_samples, r.end_samples].every((v) => Number.isInteger(v)))
+    return { at: r6(Math.max(0, r.at_samples) / sr), end: r6(r.end_samples / sr), shift: r6((r.at_samples - r.from_samples) / sr) };
+  const at = r6(Math.max(0, r.at)), end = typeof r.end === 'number' ? r6(r.end) : Infinity;
+  const rowFrom = typeof r.from === 'number' ? r.from : undefined;
+  const near = (a: number | undefined, b: number) => a !== undefined && Math.abs(a - b) <= 0.0005 + EPS;
+  if (plan) {
+    const o = planned && typeof planned === 'object' ? planned : {};
+    const pAt = o.at != null ? secs(o.at) : 0, pFrom = o.from != null ? secs(o.from) : 0;
+    if (near(pAt, r.at) && pFrom !== undefined && (rowFrom === undefined || near(pFrom, rowFrom))) {
+      const toS = (t: number) => pyRound(t * MIX_SR), aS = toS(pAt!), fS = toS(pFrom);
+      // (its end: where its "dur" or the mix's own ends, in samples, when that is the row's end to its millisecond;
+      // else the row's, cut short by its file's end, which the record doesn't keep)
+      const dur = o.dur != null ? secs(o.dur) : undefined, mixDur = plan.duration != null ? secs(plan.duration) : undefined;
+      const eS = [dur !== undefined ? aS + toS(dur) : NaN, mixDur !== undefined ? toS(mixDur) : NaN].find((e) => Number.isFinite(e) && near(e / MIX_SR, end));
+      return { at: r6(aS / MIX_SR), end: eS !== undefined ? r6(eS / MIX_SR) : end, shift: r6((aS - fS) / MIX_SR) };
+    }
+  }
+  return { at, end, shift: rowFrom !== undefined ? r6(at - rowFrom) : undefined };
 }
 
 /** Where a video's words are heard (the rule above). */
@@ -184,29 +243,26 @@ export function wordsTiming(vdir: string, doc: any, end = Infinity): Timing {
   const td = res.timing_data?.['words.json'] ?? {};
   const layer = typeof td.layer === 'string' ? td.layer : '';
   const shift = r6(+(td.shift_s ?? 0) || 0);
-  // (a row's "from" is where in its file it starts: mix.py records it on the music, and on each voice block since
-  // this rule; an older record's voice block takes its plan's, block by block in order. Not known: undefined)
+  // (where each row plays its file, as the mixer placed it: in samples (at_samples, from_samples, end_samples at
+  // sample_rate), as mix.py records them since this rule; an older record's from its plan, block by block in order,
+  // each time to a sample at the mixer's 48 kHz as mix.py reads it, while the plan agrees with the row's seconds;
+  // else the row's seconds. Seconds rounded to a millisecond won't do: one file in two blocks that carry on one
+  // another, at 10/30 s from 0 and at 20/30 s from 10/30 s, is 16,000 samples later in both, though the rounded
+  // fields say 0.333 and 0.334 s, and a word across the seam was heard twice. A from not known: undefined)
   const plan = rec?.plan && typeof rec.plan === 'object' ? rec.plan : undefined;
   const items = (v: any) => (v == null ? [] : Array.isArray(v) ? v : [v]);
-  const secs = (v: any): number | undefined => {
-    if (typeof v === 'number') return Number.isFinite(v) ? Math.max(0, v) : undefined;
-    const t = typeof v === 'string' ? /^\s*(?:(\d+):)?(\d+(?:\.\d*)?)\s*$/.exec(v) : null; // (seconds, or m:ss as a plan has it)
-    return t ? +(t[1] ?? 0) * 60 + +t[2] : undefined;
-  };
-  const fromOf = (row: any, planned: any): number | undefined =>
-    typeof row.from === 'number' ? row.from : !plan ? undefined : planned && typeof planned === 'object' && planned.from != null ? secs(planned.from) : 0;
   const voiceRows: any[] = Array.isArray(res.voice) ? res.voice : [];
-  const rows = [...voiceRows.map((r, i) => ({ r, voice: true, from: r && typeof r === 'object' ? fromOf(r, items(plan?.voice)[i]) : undefined })),
-    ...(res.music && typeof res.music === 'object' ? [{ r: res.music, voice: false, from: fromOf(res.music, plan?.music) }] : [])]
+  const rows = [...voiceRows.map((r, i) => ({ r, voice: true, planned: items(plan?.voice)[i] })),
+    ...(res.music && typeof res.music === 'object' ? [{ r: res.music, voice: false, planned: plan?.music }] : [])]
     .filter((x) => x.r && typeof x.r === 'object' && typeof x.r.at === 'number');
   const lm = /^voice(?:\[(\d+)\])?$/.exec(layer);
   const layerRow = lm ? voiceRows[+(lm[1] ?? 0)] : layer === 'music' ? res.music : undefined;
   /** Where the mix plays their file: from `lo` to `hi` in the mix, a word at t heard at t + shift. */
   type Place = { shift: number; lo: number; hi: number; voice: boolean; row: boolean };
   const place = (x: (typeof rows)[number]): Place => {
-    const at = r6(Math.max(0, x.r.at)), hi = typeof x.r.end === 'number' ? r6(x.r.end) : Infinity;
+    const p = rowPlays(x.r, x.planned, plan);
     // (a block whose from isn't known: the record's shift_s when it is the layer the record names, else from 0)
-    return { shift: x.from !== undefined ? r6(at - x.from) : x.r === layerRow ? shift : at, lo: at, hi, voice: x.voice, row: hi < Infinity };
+    return { shift: p.shift !== undefined ? p.shift : x.r === layerRow ? shift : p.at, lo: p.at, hi: p.end, voice: x.voice, row: p.end < Infinity };
   };
   // every block of their file, by its sha256 in the record's inputs (as mix.py matched it), else the layer the record
   // names (mix.py's first match), else, a layer named without its row, the record's shift_s over the whole mix
@@ -250,42 +306,50 @@ export function wordsTiming(vdir: string, doc: any, end = Infinity): Timing {
   }
   const mixOk = !!rec && mixSegs.length > 0 && !whys.length;
 
-  // the file the words were timed on, among the other files played (each once, by what it is): its sha256, else a
-  // path the words name, else a name only one of them has
+  // the file the words were timed on, among every file played, the mix too (each once, by what it is): its sha256,
+  // else a path the words name, else a name only one of them has. Only then what the mix holds (below): a path
+  // naming other/mix.wav is that file, never audio/mix.wav for sharing its name
   const named = [doc?.audio, doc?.source?.audio].filter((s): s is string => typeof s === 'string' && !!s);
   const base = (s: string) => { const b = path.basename(s.replace(/\\/g, '/')); return CASELESS ? b.toLowerCase() : b; };
   const names = new Set(named.map(base));
-  // (a file of a gigabyte or more isn't hashed here: found by a path or its name only)
+  // (a file of a gigabyte or more isn't hashed here: found by a path or its name only; the mix, when its record
+  // holds, is the file it made, outputs["mix.wav"])
   const hashable = (f: string) => { try { return statSync(f).size < 2 ** 30; } catch { return false; } };
-  const files: { file: string; name: string }[] = [];
-  for (const s of played.segs) if (!(mixOk && mixSegs.includes(s)) && !files.some((f) => sameFile(f.file, s.file))) files.push({ file: s.file, name: s.name });
+  const files: { file: string; name: string; mix: boolean }[] = [];
+  for (const s of played.segs) if (!files.some((f) => sameFile(f.file, s.file))) files.push({ file: s.file, name: s.name, mix: mixSegs.includes(s) });
+  const digestOf = (f: (typeof files)[number]) => (f.mix && mixOk ? made : hashable(f.file) ? sha256Of(f.file) : '');
   const byPath = (f: { file: string }) => named.some((n) => sameFile(path.resolve(vdir, n), f.file));
   const byName = (f: { name: string }) => names.has(base(f.name));
   const notes: string[] = [];
-  let own: typeof files = [];
+  let theirs: typeof files = [];
   const open: typeof files = []; // (not told by a sha256)
   for (const f of files) {
-    if (!(wsha && hashable(f.file))) { open.push(f); continue; }
-    if (sha256Of(f.file) === wsha) own.push(f);
-    else if (byPath(f) || byName(f)) notes.push(`${f.name} has the name data/words.json gives the file it was timed on (${named.join(', ')}), but not its sha256 (audioSha256 ${wsha.slice(0, 12)}...): another recording, left aside`);
+    const d = wsha ? digestOf(f) : '';
+    if (!d) { open.push(f); continue; }
+    if (d === wsha) theirs.push(f);
+    // (the mix its record holds is no recording left aside: what it holds is the record's to say, below)
+    else if (!(f.mix && mixOk) && (byPath(f) || byName(f))) notes.push(`${f.name} has the name data/words.json gives the file it was timed on (${named.join(', ')}), but not its sha256 (audioSha256 ${wsha.slice(0, 12)}...): another recording, left aside`);
   }
-  if (!own.length) own = open.filter(byPath);
-  if (!own.length) {
+  if (!theirs.length) theirs = open.filter(byPath);
+  if (!theirs.length) {
     const same = open.filter(byName);
-    if (same.length === 1) own = same;
+    if (same.length === 1) theirs = same;
     else if (same.length > 1) notes.push(`${same.length} files video.json plays have the name data/words.json gives the file it was timed on (${same.map((f) => f.name).join(', ')}), and nothing in it tells which (an audioSha256, or a path naming one): none is taken for it`);
   }
+  // (the mix its record holds is read through that record; any other file of theirs, the mix too when its record
+  // doesn't hold, at their own times)
+  const own = theirs.filter((f) => !(f.mix && mixOk));
   const ownSegs = played.segs.filter((s) => own.some((f) => sameFile(f.file, s.file)));
   const ownNames = own.map((f) => f.name).join(', ');
 
   // the mix holds the words only when something says so: it played their file (the blocks above); they were timed
-  // on it (its sha256, or a path they name); or, its record naming no layer for them, as mix.py takes them (video
-  // time, moved by its shift_s) while no other file played is theirs. A mix that read data/words.json and never
-  // played their file holds none of them when the video plays that file itself.
-  const onMix = (!!wsha && wsha === made) || named.some((n) => sameFile(path.resolve(vdir, n), mix)) || (!wsha && names.has(base('mix.wav')));
+  // on it (the file found above is the mix); or, its record naming no layer for them, as mix.py takes them (video
+  // time, moved by its shift_s) while no file played is theirs. A mix that read data/words.json and never played
+  // their file holds none of them when the video plays that file itself.
+  const onMix = mixOk && theirs.some((f) => f.mix);
   const mixPlaces: Place[] = !mixOk ? [] : places.length ? places
     : onMix ? [{ shift: 0, lo: 0, hi: Infinity, voice: true, row: false }]
-    : !own.length ? [{ shift, lo: 0, hi: Infinity, voice: true, row: false }] : [];
+    : !theirs.length ? [{ shift, lo: 0, hi: Infinity, voice: true, row: false }] : [];
   if (mixOk && !mixPlaces.length) notes.push(`audio/mix.wav holds none of data/words.json's words: its record (audio/mix.wav.request.json) places no voice or music from the file they were timed on, and video.json plays that file, ${ownNames}, itself: they are heard there`);
   const mixMaps = mixPlaces.length > 0;
 

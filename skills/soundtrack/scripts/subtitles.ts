@@ -44,10 +44,11 @@
 // block and the music that plays that file (by its sha256, as the record has it; else the layer it names), each at
 // its own place and only inside the stretch it plays (a recording used twice is heard twice, a song's cut lyrics
 // not at all); words timed on the mix itself at their own times in it; a mix that never played their file holds
-// none of them when video.json plays that file itself. The file they were timed on: by its sha256 when the words
-// keep one (audioSha256), else a path they name (audio, source.audio), else its name when only one file played has
-// it: at their own times there. Other files, music, are left aside. None of those played: at their own times, and
-// a note says why. Then onto the video's clock: video.json's audio as one file plays it from 0; a list of segments
+// none of them when video.json plays that file itself. The file they were timed on, found first among every file
+// played, the mix too: by its sha256 when the words keep one (audioSha256), else a path they name (audio,
+// source.audio), else its name when only one file played has it (words naming other/mix.wav aren't the mix's for
+// sharing its name): at their own times there. Other files, music, are left aside. None of those played: at their
+// own times, and a note says why. Then onto the video's clock: video.json's audio as one file plays it from 0; a list of segments
 // plays each part of a file a segment holds, at the segment's time ("at", from "from", for "dur"), to the
 // microsecond as the render cuts it: a word partly inside one is cut to it, one in none isn't heard, one a segment
 // repeats is shown each time, and segments that carry on one another (the same clock, edge to edge) are one. With
@@ -73,8 +74,10 @@
 // don't match the original's, which the stretch cuts, is left out and said (which of its words fall inside can't
 // be told).
 //
-// The video's length (where subtitles stop): --duration, else its final render (out/<video>/<video>.mp4), else as
-// the engine resolves it (video.json's duration, its audio segments, data/audio.json, its one audio file).
+// The video's length (where subtitles stop): --duration, else its final render (out/<video>/<video>.mp4), else where
+// the render will end it: the length as the engine resolves it (video.json's duration, its audio segments,
+// data/audio.json, its one audio file) in the whole frames the render makes of it, round(length x fps) at
+// video.json's fps (4.015 s at 30 fps is 120 frames: it ends at 4.000 s, and a word at 4.005 s is never heard).
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -105,11 +108,11 @@ if (opts.has('help')) {
   process.exit(0);
 }
 
-// where the narration is heard, and the video's length as the engine resolves it: heard.ts, beside this script, the
-// rule youtube.ts check and shorts.ts snap read too (loaded here, so a copy without it says so, as they do)
+// where the narration is heard, and where the video ends as the render will make it: heard.ts, beside this script,
+// the rule youtube.ts check and shorts.ts snap read too (loaded here, so a copy without it says so, as they do)
 const HEARD_TS = path.join(import.meta.dir, 'heard.ts');
 if (!existsSync(HEARD_TS)) fail(`where a video's narration is heard and how long the video is are read by scripts/heard.ts, beside this script, which isn't at ${HEARD_TS}: install the whole soundtrack skill (the audara-studio plugin), its scripts side by side`);
-const { AS_THEY_ARE, mapWords, playedAudio, sameFile, videoLength: engineLength, wordsTiming }: typeof import('./heard.ts') = await import(HEARD_TS);
+const { AS_THEY_ARE, mapWords, playedAudio, sameFile, renderedLength, wordsTiming }: typeof import('./heard.ts') = await import(HEARD_TS);
 
 const ROOT = path.resolve(opt('root', '.')!);
 
@@ -128,7 +131,7 @@ function parseClock(s: string): number | undefined {
   return /^\d+(\.\d+)?$/.test(s.trim()) ? +s : undefined;
 }
 
-/** The video's length in seconds: --duration, else its final render, else as the engine resolves it. */
+/** The video's length in seconds: --duration, else its final render, else where the render will end it. */
 function videoLengthGiven(): { seconds?: number; from: string } {
   const given = opt('duration')!;
   const s = parseClock(given);
@@ -145,8 +148,9 @@ function videoLength(video: string): { seconds?: number; from: string } {
       if (r.exitCode === 0 && s > 0) return { seconds: s, from: `out/${video}/${video}.mp4` };
     } catch {} // no ffprobe
   }
-  // as the engine resolves it (heard.ts: video.json's duration, its last segment's end, data/audio.json, its one file)
-  const e = engineLength(path.join(ROOT, 'videos', video));
+  // where the render will end it (heard.ts: the length as the engine resolves it, video.json's duration, its last
+  // segment's end, data/audio.json, its one file, in the whole frames render.ts makes of it at video.json's fps)
+  const e = renderedLength(path.join(ROOT, 'videos', video));
   return e.seconds ? { seconds: e.seconds, from: `${e.from} (a render, once there, is read instead)` } : { from: 'unknown (pass --duration)' };
 }
 

@@ -6,7 +6,7 @@
 // A file's clock starts at its first displayed frame: its frames, its sound (one that starts later stays later) and
 // its words are all counted from there. A range is half-open: its first frame, up to its end frame, not included.
 // A picture is placed as it is shown: upright, progressive and in square pixels (an interlaced one's fields made
-// frames, anamorphic footage's pixels made square, first).
+// frames, as stored, before it is turned upright; anamorphic footage's pixels made square, first).
 // An output never replaces a file the mode reads (one named, or one it finds: a dub's track, video.json), under its
 // own name, a hard link or its .part name (exit 2).
 //
@@ -26,25 +26,28 @@
 //             with the constant rate cut makes it; a steady one ends after its last frame, counted. A --from past the
 //             source's end, or a stretch with no frame left, is refused. --video reads data/words.json where the
 //             words are heard, by soundtrack's scripts/heard.ts (beside this skill: subtitles.ts and youtube-package's
-//             check read them by it too), each file video.json plays taken on its own: the video's mix,
-//             audio/mix.wav, at the words' times (in the file they were timed on) plus each placement the mix gives
-//             that file (audio/mix.wav.request.json: every voice block and the music playing it, by its sha256, each
-//             its own shift and only while it plays, so a recording used twice is heard twice and a trimmed song's cut
-//             lyric not at all), when its record was made from these words and the mix is the one it made (their
-//             sha256 are the files' now), and only with something tying the words to the mix (it played their file,
-//             they were timed on the mix itself, or its record names no layer and no other file played is theirs:
-//             a mix that never played their file holds none of them when the video plays that file itself); the file
-//             they were timed on, at their times: by its sha256 (words.json's audioSha256), else a path the words
-//             name ("audio", source.audio), else a name only one file played has (two: none taken, said); any other
-//             file (music) aside. None of them played: their own times, with a note saying why. On the video's clock:
-//             video.json's audio as one file plays it from 0; each segment of its list puts a word at its "at" plus
-//             the word's time less its "from", cut to the segment (to the microsecond, as the render trims it), so a
-//             word no segment plays is left out, one a segment plays twice is there twice, and segments that carry
-//             on one another (one mix split in two) are one. The video ends where its final render
-//             (out/<video>/<video>.mp4) does, its frames counted, else as the engine resolves it: video.json's
-//             duration, else where its last segment ends, else data/audio.json's duration, else its one audio file's
-//             length, in the frames the render makes of it (that length times the rate, rounded). With --lang
-//             <code>, that language's dub (dub/<code>/data/words-placed.json), refused unless placed from
+//             check read them by it too). First, which file played, the mix among them, is the one they were timed
+//             on: by its sha256 (words.json's audioSha256; the mix's as its record gives it, while that holds), else
+//             a path the words name ("audio", source.audio), else a name only one file played has (two: none taken
+//             by name, said). Then each file video.json plays is taken on its own: the video's mix, audio/mix.wav,
+//             at the words' times (in the file they were timed on) plus each placement the mix gives that file
+//             (audio/mix.wav.request.json: every voice block and the music playing it, by its sha256, each its own
+//             shift, to a sample, and only while it plays, so a recording used twice is heard twice, a word across
+//             two blocks that carry on one another once, and a trimmed song's cut lyric not at all), when its record
+//             was made from these words and the mix is the one it made (their sha256 are the files' now), and only
+//             with something tying the words to the mix (it played their file, the file they were timed on is the
+//             mix itself, or its record names no layer and no file played is theirs: a mix that never played their
+//             file holds none of them when the video plays that file itself); the file they were timed on, at their
+//             times; any other file (music) aside. None of them played: their own times, with a note saying why. On
+//             the video's clock: video.json's audio as one file plays it from 0; each segment of its list puts a word
+//             at its "at" plus the word's time less its "from", cut to the segment (to the microsecond, as the render
+//             trims it), so a word no segment plays is left out, one a segment plays twice is there twice, and
+//             segments that carry on one another (one mix split in two) are one. The video ends where its final
+//             render (out/<video>/<video>.mp4) does, its frames counted, else where the render will end it, as
+//             subtitles.ts and the check end it too: its length as the engine resolves it (video.json's duration,
+//             else where its last segment ends, else data/audio.json's duration, else its one audio file's length)
+//             in the frames the render makes of it, round(length x fps) (4.015 s at 30 fps ends at 4.000 s). With
+//             --lang <code>, that language's dub (dub/<code>/data/words-placed.json), refused unless placed from
 //             languages/<code>/narration.txt as it is now (its paragraphs, each run of whitespace one space): the
 //             edges stay as given (the short's range, one picture for every version), and a dubbed sentence either
 //             edge cuts is reported.
@@ -106,25 +109,29 @@
 //             and, with an ffmpeg that has libass, as libass draws it, outline or box included (a line with no
 //             spaces, as Japanese, Chinese, Thai, Khmer, Lao and Burmese are written, doesn't wrap: break it in the SRT).
 //   burn:     bun <skill>/scripts/shorts.ts burn <picture.mp4> --out <file.mp4> [--ass <file.ass>] [--audio <file.wav>]
-//             [--size 720x1280] [--fps 30] [--fontsdir <dir>]
+//             [--size 720x1280] [--fps 30] [--fontsdir <dir>] [--no-edit-lists]
 //             The file a destination takes: the picture from its first frame with the captions drawn in (--ass), the
 //             sound from --audio (else the picture's own, where it plays it), H.264 High, yuv420p, square pixels, CRF
 //             18 held to 20 Mb/s (a buffer of 4 Mb a second of picture, up to 40, so even a short file's average stays
 //             under 24 Mb/s: X on the web and Instagram's publishing API take 25 at most), a closed GOP every 2 s, its
-//             index at the front (faststart), AAC-LC 48 kHz stereo 192 kb/s, as long as the picture; its bitrate is
-//             measured on the file and reported. No edit lists, which Instagram's publishing API refuses: no B-frames
-//             (at that CRF, a quarter larger on rendered motion graphics, about the same on camera footage), and the
-//             sound's first 1024 samples (21 ms) give way to the AAC encoder's priming, so every later one plays at
-//             its own time, in step with the picture. Its true peak is read after the AAC encode, which raises it
-//             (1.6 dB measured on speech over music): while it is over -1 dBTP, the sound alone is encoded again from
-//             its source, quieter by the excess and 0.5 dB, the picture copied, up to 4 times, each reported; still
-//             over, nothing is written (exit 1). --size scales it (720x1280 for X on the web), --fps caps its frame rate (30
-//             for X on the web, which takes 40 at most) everywhere in the file, not on average: a picture with any two
-//             frames closer than 1/fps (a variable rate's burst too), by more than half a tick of its clock (what
-//             rounding a timestamp to it can cost), is made a constant --fps, and the written file's closest frames
-//             are measured on its own clock, likewise, and reported; a picture within the cap only by its own clock's
-//             rounding, over it on the finer clock it is written on, is encoded again, made a constant --fps (still
-//             over the cap, nothing is written: exit 1).
+//             index at the front (faststart), AAC-LC 48 kHz stereo 192 kb/s, every sample of the sound kept, as long
+//             as the picture; its bitrate is measured on the file and reported. An ordinary MP4, which every place
+//             takes by hand: B-frames, and the edit lists ffmpeg writes (the picture's for their delay, the sound's
+//             for the AAC encoder's 1024 samples of priming). --no-edit-lists: a copy for the publishing APIs that
+//             refuse edit lists (Instagram's and Threads'), named <name>.<version>.api.mp4 (burn
+//             <name>.<version>.mp4 --no-edit-lists --out <name>.<version>.api.mp4): no B-frames (at that CRF, a
+//             quarter larger on rendered motion graphics, about the same on camera footage) and no edit list in any
+//             track, read back from its index, so the whole file plays 1024 samples (21 ms) later, behind the
+//             priming: picture and sound in step, every sample kept, the file 21 ms longer. Its true peak is read
+//             after the AAC encode, which raises it (1.6 dB measured on speech over music): while it is over -1 dBTP,
+//             the sound alone is encoded again from its source, quieter by the excess and 0.5 dB, the picture copied,
+//             up to 4 times, each reported; still over, nothing is written (exit 1). --size scales it (720x1280 for
+//             X on the web), --fps caps its frame rate (30 for X on the web, which takes 40 at most) everywhere in
+//             the file, not on average: a picture with any two frames closer than 1/fps (a variable rate's burst
+//             too), by more than half a tick of its clock (what rounding a timestamp to it can cost), is made a
+//             constant --fps, and the written file's closest frames are measured on its own clock, likewise, and
+//             reported; a picture within the cap only by its own clock's rounding, over it on the finer clock it is
+//             written on, is encoded again, made a constant --fps (still over the cap, nothing is written: exit 1).
 //             --fps only caps: a 20 fps picture stays 20. To raise a rate (some places take 23 or 24 fps at least),
 //             make it constant first, its frames repeated (ffmpeg -i <in> -vf fps=30 <out.mp4>), or render it at 30.
 //             A file that records no length (a streamed WebM) is as long as its packets' times say.
@@ -135,16 +142,17 @@
 //             buttons from x 780 below y 840 filled) and the captions' box in white; on a landscape frame, the 90%
 //             title-safe area. They are ad-overlay guides: the platforms publish no safe area for posts.
 //   check:    bun <skill>/scripts/shorts.ts check <file.mp4> [--from <s> --to <s>]
-//             The delivered file: its length (against --to minus --from, to a frame) and its frames, counted, size
-//             (pixels that aren't square warn: an app that ignores their shape shows the picture stretched), frame
-//             rate (the fastest it holds, not its average: over a limit when three frame gaps in a row are each
-//             shorter than 1/limit by more than half a tick of the file's clock, or when two seconds' worth of gaps in
-//             a row take less than one frame fewer at the limit would, less a tick; over 60 fails, over 40 names X on
-//             the web's limit), codecs, profile, pixel format, its index at the front (faststart), its sound's
-//             loudness and true peak (over -1 dBTP fails), and its first and last frames. Exit 1 when something
-//             fails; a warning doesn't fail it. A silent sound and a black first or last frame are warnings, things
-//             to look at (a passage can be silent on purpose, a fade can start or end on black): the first frame is
-//             what a feed shows before play where no cover is set.
+//             The delivered file: its length (against --to minus --from, to a frame; with no edit lists, the AAC
+//             encoder's 21 ms of priming allowed too) and its frames, counted, size (pixels that aren't square warn:
+//             an app that ignores their shape shows the picture stretched), frame rate (the fastest it holds, not its
+//             average: over a limit when three frame gaps in a row are each shorter than 1/limit by more than half a
+//             tick of the file's clock, or when two seconds' worth of gaps in a row, or all of the file's, take less
+//             than one frame fewer at the limit would, less a tick; over 60 fails, over 40 names X on the web's
+//             limit), codecs, profile, pixel format, its index at the front (faststart), its sound's loudness and true
+//             peak (over -1 dBTP fails), and its first and last frames. Exit 1 when something fails; a warning
+//             doesn't fail it. A silent sound and a black first or last frame are warnings, things to look at (a
+//             passage can be silent on purpose, a fade can start or end on black): the first frame is what a feed
+//             shows before play where no cover is set.
 //
 // ffmpeg: Windows: winget install Gyan.FFmpeg. macOS: brew install ffmpeg-full (Homebrew's plain ffmpeg has had no
 // libass since 2026-01-13; ffmpeg-full isn't put on PATH: FFMPEG="$(brew --prefix ffmpeg-full)/bin/ffmpeg").
@@ -159,7 +167,7 @@ const MODES = ['snap', 'words', 'shots', 'cut', 'audio', 'captions', 'burn', 'sh
 const mode = argv[0] && !argv[0].startsWith('--') ? argv[0] : '';
 const VALUED = new Set(['video', 'lang', 'words', 'media', 'from', 'to', 'fps', 'pre', 'post', 'out', 'threshold', 'plan',
   'size', 'fade-in', 'fade-out', 'target', 'font', 'fontsdir', 'px', 'ass', 'audio', 'n', 'times', 'root']);
-const FLAGS = new Set(['json', 'guides', 'box']);
+const FLAGS = new Set(['json', 'guides', 'box', 'no-edit-lists']);
 const ALLOWED: Record<string, string[]> = {
   snap: ['video', 'lang', 'words', 'media', 'from', 'to', 'fps', 'pre', 'post', 'json'],
   words: ['out'],
@@ -167,7 +175,7 @@ const ALLOWED: Record<string, string[]> = {
   cut: ['from', 'to', 'plan', 'out', 'size'],
   audio: ['video', 'lang', 'media', 'from', 'to', 'out', 'fade-in', 'fade-out', 'target'],
   captions: ['out', 'lang', 'size', 'font', 'fontsdir', 'px', 'box'],
-  burn: ['out', 'ass', 'audio', 'size', 'fps', 'fontsdir'],
+  burn: ['out', 'ass', 'audio', 'size', 'fps', 'fontsdir', 'no-edit-lists'],
   sheet: ['n', 'times', 'guides', 'out'],
   check: ['from', 'to'],
 };
@@ -423,8 +431,11 @@ const fasterThan = (s: number, L: number, tick: number) => s < 1 / L - tick / 2 
  *  microsecond (one stray frame makes two short gaps, not three); or (b) a run, any k = round(2L) gaps in a row
  *  (two seconds' worth; the whole file when it has fewer; no run under 4) that take less than (k - 1)/L by more than
  *  a tick and a microsecond (one stray frame a window allowed, a tick for its two ends' rounding): a steady 61 fps on
- *  a millisecond clock, whose every three gaps hold a 17 ms one rounded up. `fps`: the rate of the window that
- *  decides it (a burst's slowest gap, a run's gaps over its time). Fewer than three gaps: the stream's own, `own`. */
+ *  a millisecond clock, whose every three gaps hold a 17 ms one rounded up; or (c) the whole file, its n gaps (4 or
+ *  more) taking less than (n - 1)/L by more than a tick and a microsecond (one stray frame in the whole file): a
+ *  steady 60.5 fps, which a two-second window forgives (its 120 gaps take 1.983 s, as 119 at 60 do), is over 60 in
+ *  four seconds (241 gaps in 3.983 s, where 240 at 60 take 4). `fps`: the rate of the stretch that decides it (a
+ *  burst's slowest gap, a run's or the file's gaps over their time). Fewer than three gaps: the stream's own, `own`. */
 function rateOver(gaps: number[], tick: number, L: number, own: number): { over: boolean; fps: number } {
   if (gaps.length < 3) return { over: own > L + 0.01, fps: own };
   let held = Infinity;
@@ -439,6 +450,8 @@ function rateOver(gaps: number[], tick: number, L: number, own: number): { over:
     for (let i = k; i < gaps.length; i++) { s += gaps[i] - gaps[i - k]; run = Math.min(run, s); }
   }
   if (run < (k - 1) / L - tick - 1e-6) return { over: true, fps: k / run };
+  const n = gaps.length, all = gaps.reduce((s, g) => s + g, 0);
+  if (n >= 4 && all < (n - 1) / L - tick - 1e-6) return { over: true, fps: n / all };
   return { over: false, fps: Math.max(1 / held, Number.isFinite(run) ? k / run : 0) };
 }
 /** The first frame that leaves a steady rate's grid (frame k at k / rate after the first, within a quarter frame: a
@@ -544,10 +557,36 @@ function media(file: string, needPicture = true, frames = false): Media {
 /** The filter that makes a picture's pixels square, at the size it is shown (m.w x m.h): first in every graph that
  *  places a window or a mark on it. Nothing for square pixels. */
 const squarePixels = (m: Media): string[] => (m.sar !== 1 ? [`scale=${m.w}:${m.h}:flags=lanczos`, 'setsar=1'] : []);
+/** What ffmpeg's autorotate does to a picture its display matrix turns or flips (a phone's footage stored on its
+ *  side), as filters, read from the matrix as ffmpeg reads it (a right-angle turn, then a flip), and the filters that
+ *  undo it: none for a picture shown as stored, null for a turn by another angle. */
+function turnOf(m: Media): { redo: string[]; undo: string[] } | null {
+  const sd = (m.v?.side_data_list ?? []).find((d: any) => d.rotation !== undefined || d.displaymatrix !== undefined);
+  const mx = String(sd?.displaymatrix ?? '').split(/\r?\n/).map((l) => l.replace(/^\s*[0-9a-f]+:/i, '').trim()).filter(Boolean).join(' ').split(/\s+/).map(Number);
+  // (the angle ffmpeg turns it by, clockwise, 0 to 360: ffprobe's rotation is counterclockwise; an older ffprobe's
+  // rotate tag, clockwise)
+  let theta = sd?.rotation !== undefined ? -Math.round(+sd.rotation) : Math.round(+(m.v?.tags?.rotate ?? 0));
+  if (!Number.isFinite(theta)) return null;
+  theta -= 360 * Math.floor(theta / 360 + 0.9 / 360);
+  const full = mx.length === 9 && mx.every(Number.isFinite);
+  const m0 = full ? mx[0] : -1, m3 = full ? mx[3] : Math.abs(theta - 90) < 1 ? -1 : 1, m4 = full ? mx[4] : Math.abs(theta) < 1 ? 1 : -1;
+  const self = (f: string[]) => ({ redo: f, undo: [...f].reverse() });
+  if (Math.abs(theta - 90) < 1) return m3 > 0 ? self(['transpose=cclock_flip']) : { redo: ['transpose=clock'], undo: ['transpose=cclock'] };
+  if (Math.abs(theta - 180) < 1) return self([...(m0 < 0 ? ['hflip'] : []), ...(m4 < 0 ? ['vflip'] : [])]);
+  if (Math.abs(theta - 270) < 1) return m3 < 0 ? self(['transpose=clock_flip']) : { redo: ['transpose=cclock'], undo: ['transpose=clock'] };
+  if (Math.abs(theta) < 1) return self(m4 < 0 ? ['vflip'] : []);
+  return null;
+}
 /** An interlaced picture (its fields in either order) made progressive, a frame for each frame, before anything scales
  *  it: scaled or encoded as frames, its two fields woven together comb every moving edge, and Instagram's API and X
- *  take progressive scan only. */
-const progressive = (m: Media): string[] => (/^(tt|bb|tb|bt)$/.test(String(m.v?.field_order ?? '')) ? ['bwdif=mode=send_frame'] : []);
+ *  take progressive scan only. Its fields are rows as it is stored: one ffmpeg turns upright first (its display
+ *  matrix) is turned back, made progressive, and turned upright again (made progressive turned, its fields are columns
+ *  and every frame stays combed). */
+function progressive(m: Media): string[] {
+  if (!/^(tt|bb|tb|bt)$/.test(String(m.v?.field_order ?? ''))) return [];
+  const t = turnOf(m);
+  return [...(t?.undo ?? []), 'bwdif=mode=send_frame', ...(t?.redo ?? [])];
+}
 const sarText = (m: Media) => String(m.v?.sample_aspect_ratio ?? '').replace(':', '/');
 
 /** Where a file's picture starts: its first displayed frame, in seconds after the point ffmpeg reads the file from
@@ -757,8 +796,9 @@ async function snap() {
     if (!R) R = rational(vj.fps ?? null);
     if (!R) fail(`videos/${video}/video.json has no fps: pass --fps N`);
     const H = await heardRule();
-    // the video's end: its final render, else as the engine resolves it (heard.ts: video.json's duration, else where
-    // its last segment ends, else data/audio.json's duration, else its one audio file's length)
+    // the video's end: its final render, its frames counted, else where the render will end it, as subtitles.ts and
+    // youtube.ts check end it (heard.ts renderedLength: the length as the engine resolves it, in the frames render.ts
+    // makes of it, round(length x fps), so 4.015 s at 30 fps ends at 4.000 s and a word at 4.005 s isn't heard)
     const render = path.join(ROOT, 'out', video, `${video}.mp4`);
     if (existsSync(render)) {
       const rm = media(render, true, true);
@@ -766,13 +806,10 @@ async function snap() {
       if (!rm.vfr && rm.frames && rm.rate?.text === R.text) { counted = rm.frames.pts.length; end = counted * R.den / R.num; }
     } else {
       process.env.FFPROBE ||= FFPROBE; // (its one audio file's length read by the ffprobe this script uses)
-      const length = H.videoLength(vdir, vj);
-      // (in the frames the render will have: render.ts makes round(length x fps) of them, at video.json's fps, so
-      // a 59,200-sample WAV at 30 fps is 37 frames, though ffprobe's 1.233333 s floored would leave the last out)
-      if (length.seconds) {
-        const own = typeof vj.fps === 'number' && vj.fps > 0 && rational(vj.fps)?.text === R.text ? vj.fps : R.fps;
-        counted = Math.round(length.seconds * own); end = counted * R.den / R.num; endFrom = length.from;
-      }
+      // (at video.json's fps as it gives it, or --fps when that's another rate; the end on the range's own rate)
+      const own = typeof vj.fps === 'number' && vj.fps > 0 && rational(vj.fps)?.text === R.text ? vj.fps : R.fps;
+      const rendered = H.renderedLength(vdir, vj, own);
+      if (rendered.frames !== undefined) { counted = rendered.frames; end = counted * R.den / R.num; endFrom = rendered.from; }
     }
     const code = opt('lang');
     if (code) {
@@ -1712,22 +1749,24 @@ function burn() {
   // (192 kb/s and no more: Instagram's publishing API gives AAC at 128 kb/s, which may be a ceiling)
   const AAC = ['-c:a', 'aac', '-profile:a', 'aac_low', '-b:a', '192k', '-ar', String(SR), '-ac', '2'];
   const snd = has ? soundOn(heardIn, 0, length) : undefined;
-  // (no edit lists, which Instagram's publishing API refuses: ffmpeg writes one per track by default, the picture's
-  // to hide B-frames' delay, the sound's to hide the AAC encoder's 1024 samples of priming. So no B-frames (the
-  // picture's frames start at 0 as they are shown), and the sound's first 1024 samples left out for the priming to
-  // take their place (the rest keep their times, so the encoder's first packet, the priming's, is at 0): every sample
-  // after them plays at its own time, and the track is as long as the picture, by its index (-use_editlist 0 alone
-  // made a 4.00 s file 4.07 s and put the sound 21 ms late). No B-frames cost a quarter more bytes on rendered motion
-  // graphics at CRF 18 (8.07 MB against 6.23 for 8 s of 1080p60), about none on camera footage; negative composition
-  // offsets (-movflags +negative_cts_offsets) kept B-frames at no cost, but need readers of the ctts box's version 1)
-  const PRIMING = 1024;
-  const sndFilter = snd ? `${snd.filter}${snd.samples > PRIMING ? `,atrim=start_sample=${PRIMING}` : ''}` : '';
+  // (an ordinary MP4, every sample of the sound kept: ffmpeg writes an edit list per track, the picture's to hide its
+  // B-frames' delay, the sound's to hide the AAC encoder's 1024 samples of priming, and every place takes it by hand.
+  // --no-edit-lists, for the publishing APIs that refuse them: no B-frames, so the picture's frames start at 0 as they
+  // are shown, and the finished file is copied with none, which moves the whole file 1024 samples (21 ms) later behind
+  // the priming, picture and sound together, every sample kept, the file 21 ms longer. The copy comes last: a sound
+  // encoded again for its true peak beside a picture copied from a file with no edit lists would be moved a second
+  // time, the picture only, 21 ms out of step. Leaving out the sound's first 1024 samples for the priming instead kept
+  // the length and erased an opening attack (a click at 2-18 ms gone, its true peak -1.5 dBTP down to -14.3). No
+  // B-frames cost a quarter more bytes on rendered motion graphics at CRF 18 (8.07 MB against 6.23 for 8 s of
+  // 1080p60), about none on camera footage)
+  const noEdits = opts.has('no-edit-lists');
+  const sndFilter = snd ? snd.filter : '';
   const part = partOf(out);
-  const tail = ['-t', length.toFixed(6), '-use_editlist', '0', '-movflags', '+faststart', '-f', 'mp4'];
+  const tail = ['-t', length.toFixed(6), '-movflags', '+faststart', '-f', 'mp4'];
   const encode = (fps: boolean) => {
     const args = ['-i', pic, ...(sound ? ['-i', sound] : []), '-map', '0:v:0', ...(has ? ['-map', sound ? '1:a:0' : '0:a:0'] : []),
       '-vf', vfOf(fps), '-c:v', 'libx264', '-profile:v', 'high', '-preset', 'medium', '-crf', '18', '-maxrate', `${MAX_MBPS}M`, '-bufsize', `${+bufMb.toFixed(2)}M`, '-pix_fmt', 'yuv420p',
-      '-bf', '0', '-g', String(Math.max(1, Math.round(2 * (fps ? cap : m.fps)))), '-flags', '+cgop',
+      ...(noEdits ? ['-bf', '0'] : []), '-g', String(Math.max(1, Math.round(2 * (fps ? cap : m.fps)))), '-flags', '+cgop',
       ...(snd ? ['-af', sndFilter, ...AAC] : []), ...tail, part];
     ffmpeg(args, `burning ${rel(out)}`, part);
   };
@@ -1782,8 +1821,23 @@ function burn() {
       }
     }
   }
+  if (noEdits) {
+    // (the finished file copied with no edit list in any track, each read back from its index)
+    const work = tmp();
+    try {
+      const bare = path.join(work, 'bare.mp4');
+      ffmpeg(['-i', part, '-map', '0', '-c', 'copy', '-use_editlist', '0', '-movflags', '+faststart', '-f', 'mp4', bare], `copying ${rel(out)} with no edit lists`);
+      const left = editLists(bare);
+      if (left) {
+        rmSync(part, { force: true });
+        broke(`this ffmpeg (${FFMPEG}) wrote edit lists in ${left} track${left === 1 ? '' : 's'} though told to write none (-use_editlist 0): ${rel(out)} isn't written`);
+      }
+      copyFileSync(bare, part);
+    } finally { drop(work); }
+  }
   place(part, out);
   const got = media(out);
+  if (noEdits) notes.push(`no edit lists, for the publishing APIs that refuse them (Instagram's and Threads'): no B-frames${snd ? `, and the whole file 1024 samples (${(1024 / SR * 1000).toFixed(1)} ms) later behind the AAC encoder's priming, picture and sound together, every sample kept: ${got.vdur.toFixed(3)} s against the picture's ${length.toFixed(3)}` : ''}`);
   if (has) {
     const span = soundSpan(heardIn);
     if (span.start > 0.01) notes.push(`the sound starts ${span.start.toFixed(3)} s in${sound ? ` (${rel(sound)}'s own clock)` : ', after the picture\'s first frame'}: kept there, silence before it`);
@@ -1894,6 +1948,39 @@ function topBoxes(file: string): string[] {
     return out;
   } finally { closeSync(fd); }
 }
+/** How many of an MP4's tracks carry an edit list (moov > trak > edts > elst), from its index alone. */
+function editLists(file: string): number {
+  const fd = openSync(file, 'r');
+  let b = Buffer.alloc(0);
+  try {
+    // (the moov box, found among the top-level boxes and read whole; the media isn't read)
+    const size = fstatSync(fd).size, head = Buffer.alloc(16);
+    for (let pos = 0; pos + 8 <= size;) {
+      readSync(fd, head, 0, 16, pos);
+      let len = head.readUInt32BE(0);
+      const type = head.toString('latin1', 4, 8);
+      if (len === 1) len = Number(head.readBigUInt64BE(8)); else if (len === 0) len = size - pos;
+      if (len < 8) break;
+      if (type === 'moov') { b = Buffer.alloc(Math.min(len, size - pos)); readSync(fd, b, 0, b.length, pos); break; }
+      pos += len;
+    }
+  } finally { closeSync(fd); }
+  let n = 0;
+  const walk = (s: number, e: number, p: string) => {
+    for (let pos = s; pos + 8 <= e;) {
+      let len = b.readUInt32BE(pos), hdr = 8;
+      const type = b.toString('latin1', pos + 4, pos + 8);
+      if (len === 1) { len = Number(b.readBigUInt64BE(pos + 8)); hdr = 16; } else if (len === 0) len = e - pos;
+      if (len < hdr || pos + len > e) break;
+      const at = p ? `${p}/${type}` : type;
+      if (at === 'moov/trak/edts/elst') n++;
+      else if (at === 'moov' || at === 'moov/trak' || at === 'moov/trak/edts') walk(pos + hdr, pos + len, at);
+      pos += len;
+    }
+  };
+  walk(0, b.length, '');
+  return n;
+}
 /** The luma of a file's first or last frame: its brightest pixel and its mean (signalstats, 8-bit). */
 function frameLuma(file: string, which: 'first' | 'last'): { max: number; avg: number } | null {
   const args = which === 'first' ? ['-i', file, '-frames:v', '1'] : ['-sseof', '-0.5', '-i', file];
@@ -1925,7 +2012,11 @@ function check() {
     const shownFps = m.vfr && m.avgFps > 0 ? m.avgFps : F;
     if (a !== undefined && b !== undefined) {
       const want = b - a, off = m.vdur - want;
+      // (a file with no edit lists, as burn --no-edit-lists writes for the publishing APIs, is longer by the AAC
+      // encoder's 1024 samples of priming, which an edit list would hide: they come ahead of picture and sound alike)
+      const priming = m.a?.codec_name === 'aac' && /mp4/.test(String(m.format.format_name ?? '')) && editLists(file) === 0 ? 1024 / (+m.a.sample_rate || SR) : 0;
       if (Math.abs(off) <= 1 / F + 1e-3) ok(`length ${m.vdur.toFixed(3)} s (${frames} frames), the stretch's ${want.toFixed(3)} s to a frame`);
+      else if (priming && Math.abs(off - priming) <= 1 / F + 1e-3) ok(`length ${m.vdur.toFixed(3)} s (${frames} frames), the stretch's ${want.toFixed(3)} s to a frame and the AAC encoder's ${(priming * 1000).toFixed(1)} ms of priming, which a file with no edit lists carries ahead of picture and sound`);
       else bad(`length ${m.vdur.toFixed(3)} s: the stretch ${a}-${b} s is ${want.toFixed(3)} s, ${Math.abs(off).toFixed(3)} s ${off > 0 ? 'longer' : 'shorter'} (${Math.round(Math.abs(off) * shownFps)} frames)`);
     } else ok(`length ${m.vdur.toFixed(3)} s (${frames} frames)`);
     if (m.vdur > 180) warn(`over 3 minutes: YouTube doesn't count it as a Short, Instagram doesn't recommend a reel that long to new viewers`);
@@ -1938,7 +2029,8 @@ function check() {
     // frame rate: the fastest the file holds, by its frames' timestamps (rateOver, social.ts check's rule): a burst of
     // three gaps in a row (one stray frame doesn't count; a 120 fps burst among 12 fps footage averages under 30), or a
     // run of two seconds' worth (one stray frame a window allowed: a steady 61 fps timed in milliseconds steps 16 and
-    // 17 ms, and every three gaps hold a 17). Over a limit only by more than the file's clock's rounding (a steady 60
+    // 17 ms, and every three gaps hold a 17), or the whole file (one stray frame in all: a steady 60.5 fps, which two
+    // seconds forgive). Over a limit only by more than the file's clock's rounding (a steady 60
     // timed in milliseconds passes), and never the average or the stream's rate in its place
     const real = rate(v.r_frame_rate), avg = rate(v.avg_frame_rate);
     if (real && avg && Math.abs(real - avg) / real > 0.005) warn(`frame rate ${+avg.toFixed(3)} fps on average against ${+real.toFixed(3)} fps: a variable rate, which some apps play unevenly`);

@@ -156,17 +156,21 @@ read each as a native editor when you can, and say whose reading it is.
   (by its path, or the same file by another name, a hard link), so a run with nothing heard never removes one;
   a file is written as a new one renamed over the old, so another name for the old keeps its bytes.
 - The words are taken where they are heard, by `scripts/heard.ts`, which subtitles.ts, youtube.ts's check
-  and shorts.ts's snap share. Each file video.json plays is taken on its own: the video's mix
+  and shorts.ts's snap share. First, which played file they were timed on, among every one the mix included:
+  by its sha256 (the mix's as its record gives it), else a path the words name, else a name only one played
+  file has. Then each file video.json plays is taken on its own: the video's mix
   (`audio/mix.wav`) when its record (`audio/mix.wav.request.json`) was made from these words (it holds this
   words.json's sha256) and the mix is the one it made (its `outputs` sha256): wherever the mix plays the file
   the words were timed on, each voice block and the music by its sha256, a word at its time plus that block's
-  placement while the block plays it (one recording placed twice is heard twice; a song the mix trims loses the
-  lyrics it cut), or as they are when they were timed on the mix itself; a mix that never played their file
+  placement while the block plays it, to the sample (one recording placed twice is heard twice, and a word
+  across two blocks that carry on one another once; a song the mix trims loses the lyrics it cut), or as they
+  are when the file found is the mix itself; a mix that never played their file
   holds none of them when the video plays that file itself; the words' own file, found by its sha256 (`audioSha256`), else a path the words name,
   else a name only one played file has (two or more: a note, neither taken); music aside. Then onto the
   video's clock through those segments: `at` plus the time past `from`, edges exact to the microsecond as the
   render cuts them, segments that continue each other as one, a word cut to its segment, one in no segment
-  left out (not heard), a segment played twice heard twice. None of them: their own times, with a note saying
+  left out (not heard), a segment played twice heard twice; before a render, the video ends where its render will, in whole frames
+  (its length times the rate, rounded: 4.015 s at 30 fps ends at 4.000). None of them: their own times, with a note saying
   which failed (a mix the video doesn't play, words retimed since, a mix replaced since). The engine's scenes
   read words.json's own times, so a video that places its voice elsewhere shows its words early in its scenes;
   the subtitles follow the sound.

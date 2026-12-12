@@ -912,6 +912,41 @@ class WhereTheRecordPlaysEachFileTest(unittest.TestCase):
         self.assertEqual(path.read_bytes(), before)
         self.assertIn(self.cues("twice"), (None, both))
 
+    def test_blocks_that_carry_on_one_another_record_their_samples(self):
+        # codex's seventh review of ec9d1e6 (4): the recording at 10/30 s from 0 for 10/30 s, then at 20/30 s from
+        # 10/30 s for 1 s: both 16,000 samples later at 48 kHz, though their seconds round to 0.333 and 0.334 s. The
+        # rows keep their samples, so "First." (0.2-0.8 s), across the seam, is heard once, at 0.533 s.
+        v, rec, _ = self.build("seam", {"voice": [{"file": "audio/take.wav", "at": 10 / 30, "dur": 10 / 30},
+                                                  {"file": "audio/take.wav", "at": 20 / 30, "from": 10 / 30, "dur": 1}],
+                                        "duration": 3}, "audio/mix.wav", 3)
+        rows = rec["resolved"]["voice"]
+        self.assertEqual([(r["at"], r["from"], r["end"]) for r in rows], [(0.333, 0, 0.667), (0.667, 0.333, 1.667)], rows)
+        self.assertEqual([(r["at_samples"], r["from_samples"], r["end_samples"], r["sample_rate"]) for r in rows],
+                         [(16000, 0, 32000, SR), (32000, 16000, 80000, SR)], rows)
+        once = ["First.@00:00:00,533"]
+        self.assertIn(self.cues("seam"), (None, once))
+        # A record from before the samples stays up to date, byte for byte, and its blocks are placed by its plan's
+        # times to a sample, as mix.py read them: the word once still (rows with "from", and rows from before it).
+        path = v / "audio" / "mix.wav.request.json"
+        for strip in (("at_samples", "from_samples", "end_samples", "sample_rate"), ("from",)):
+            for r in rec["resolved"]["voice"]:
+                for k in strip:
+                    r.pop(k)
+            path.write_text(json.dumps(rec, indent=1), encoding="utf-8")
+            before = path.read_bytes()
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(mix.main(["build", "--video", "seam"]), 0)
+            self.assertIn("is up to date", out.getvalue())
+            self.assertEqual(path.read_bytes(), before)
+            self.assertIn(self.cues("seam"), (None, once))
+        # The music row keeps its samples too.
+        _, rec2, _ = self.build("seam-music", {"music": {"file": "audio/take.wav", "at": 10 / 30, "from": 10 / 30, "gain_db": 0},
+                                               "duration": 3}, "audio/mix.wav", 3)
+        mu = rec2["resolved"]["music"]
+        self.assertEqual((mu["at_samples"], mu["from_samples"], mu["sample_rate"]), (16000, 16000, SR), mu)
+        self.assertEqual(mu["end_samples"], 3 * SR, mu)  # (the mix's end: its file plays on past it)
+
     def test_the_music_row_bounds_words_timed_on_the_music(self):
         # The recording as music, trimmed (at 4 from 3 for 1 s): the lyric the trim cut isn't heard.
         _, rec, _ = self.build("song", {"music": {"file": "audio/take.wav", "at": 4, "from": 3, "dur": 1, "gain_db": 0},
