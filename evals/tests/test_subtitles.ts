@@ -442,6 +442,18 @@ try {
     expect('srt: nothing heard, with --out a hard link to the language\'s own file: that name alone is removed, both copies stay',
       hl.code === 0 && !existsSync(linked) && /New\./.test(readFileSync(now, 'utf8')) && /Old\./.test(readFileSync(before, 'utf8'))
       && /so there is no out\/linked\.srt to upload \(the one from before was removed\)\./.test(hl.out), hl.out);
+    // codex's fifteenth review: only the older youtube/ copy there, and --out naming the language's own file: the older
+    // copy goes, as a run without --out removes it in place (it stayed, and check took it as the one to upload). A
+    // file of its own as --out leaves it
+    rmSync(now);
+    const leg = (o: string) => { writeFileSync(before, '1\n00:00:01,000 --> 00:00:02,000\nOld.\n'); const x = runIn(bp, ['--video', 'v', '--lang', 'en', '--out', o]); return { ...x, left: existsSync(before) }; };
+    const lo = leg('out/own.srt'), ln = leg('videos/v/languages/en/subtitles.en.srt');
+    const lc = Bun.spawnSync(['bun', SCRIPT, 'check', '--video', 'v'], { cwd: bp, stdout: 'pipe', stderr: 'pipe' });
+    const lco = lc.stdout.toString() + lc.stderr.toString();
+    expect('srt: nothing heard, only the older youtube/ copy, and --out naming the language\'s own file: the older copy is removed, and said; check names none. Another --out leaves it',
+      lo.code === 0 && lo.left && ln.code === 0 && !ln.left && !existsSync(now) && !/subtitles\.en\.srt/.test(lco)
+      && /so there is no videos\/v\/languages\/en\/subtitles\.en\.srt to upload \(the older copy, videos\/v\/youtube\/subtitles\.en\.srt, was removed: it would be uploaded in its place\)\./.test(ln.out),
+      lo.out + ln.out + lco);
   }
   {
     // a translated excerpt over the original voice showed words across a silence: two sentences 0-1 s and 10-11 s

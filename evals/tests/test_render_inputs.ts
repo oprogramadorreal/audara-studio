@@ -36,6 +36,7 @@ type Piece = [number, number];
 type Opened = Map<string, Record<string, unknown> | null>;
 type Helpers = {
   inputsFingerprint(browser: string, skip: string[]): string;
+  importGlobs(text: string, file: string): { take: string[]; drop: string[] }[] | null;
   shotManifests(): string;
   draftShots(opened: Opened): { shot: string; dir: string; draft: boolean }[];
   shotOfManifest(url: string, served: string): string | null;
@@ -47,7 +48,7 @@ type Helpers = {
   finalCommand(drafts: string[], scale: number): string;
 };
 const makeHelpers = new Function('path', 'existsSync', 'lstatSync', 'readdirSync', 'readFileSync', 'PROJECT', 'Bun', 'process',
-  `${compiled}\nreturn { inputsFingerprint, planPieces, shotManifests, draftShots, shotOfManifest, otherVersions, finalCommand, shotReads, open: (first) => { OPENED = openedManifests(first); } };`) as (...args: unknown[]) => Helpers;
+  `${compiled}\nreturn { inputsFingerprint, importGlobs, planPieces, shotManifests, draftShots, shotOfManifest, otherVersions, finalCommand, shotReads, open: (first) => { OPENED = openedManifests(first); } };`) as (...args: unknown[]) => Helpers;
 const tempRoot = realpathSync(os.tmpdir());
 const scratch = mkdtempSync(path.join(tempRoot, 'audara-render-inputs-test-'));
 const helpers = makeHelpers(path, existsSync, lstatSync, readdirSync, readFileSync, scratch, Bun,
@@ -446,6 +447,75 @@ test('a ! pattern leaves out nothing when its folder before any wildcard is abov
   const inside = fingerprint();
   edit('videos/one/shorts/teaser/short.json');
   check(fingerprint() === inside, 'a short.json a ! pattern from the call\'s folder leaves out invalidated resume');
+  rmSync(path.join(scratch, timeline));
+});
+test('a pattern is normalized as Vite joins it to its folder (/videos/./one, /videos//one, a ./ or x/.. among its wildcards); one reaching out of the project, or a ** one its normalizing turns into another, makes every delivery folder an input', () => {
+  const timeline = 'videos/one/timeline.ts';
+  for (const pattern of ['/videos/./one/**/short.json', '/videos//one/**/short.json', '/videos/one/**/./short.json', '/videos/x/../one/*//*/short.json', './/*/teaser/../teaser/short.json']) {
+    write(timeline, `export default import.meta.glob('${pattern}', { eager: true });\n`);
+    const before = fingerprint();
+    edit('videos/one/shorts/teaser/short.json');
+    check(fingerprint() !== before, `${pattern}: a short.json the glob takes was excluded`);
+    const mid = fingerprint();
+    edit('videos/two/posts/x/en/text.txt');
+    check(fingerprint() === mid, `${pattern}: another video's posts/ was made an input`);
+  }
+  for (const pattern of ['../../../*/videos/one/**/short.json', '/../*/videos/one/**/short.json', '**/../one/*.json']) {
+    write(timeline, `export default import.meta.glob('${pattern}', { eager: true });\n`);
+    const before = fingerprint();
+    edit('videos/two/posts/x/en/text.txt');
+    check(fingerprint() !== before, `${pattern} left another video's posts/ out`);
+  }
+  rmSync(path.join(scratch, timeline));
+});
+test('a ** pattern left out is read from the folder the taken ones share, as Vite\'s matcher reads it (below shorts/teaser/, **/teaser/* leaves nothing out); with a ** one taken, from anywhere', () => {
+  const file = path.join('videos', 'one', 'timeline.ts');
+  const read = (globs: string[]) => JSON.stringify(helpers.importGlobs(`export default import.meta.glob(${JSON.stringify(globs)});\n`, file));
+  check(read(['./shorts/teaser/*', '!**/teaser/*']) === JSON.stringify([{ take: ['videos/one/shorts/teaser/*'], drop: ['videos/one/shorts/teaser/**/teaser/*'] }]), read(['./shorts/teaser/*', '!**/teaser/*']));
+  check(read(['./**/*.json', '!**/teaser/*']) === JSON.stringify([{ take: ['videos/one/**/*.json'], drop: ['videos/one/**/teaser/*'] }]), read(['./**/*.json', '!**/teaser/*']));
+  check(read(['**/*.json', '!**/teaser/*', '!./a/*']) === JSON.stringify([{ take: ['**/*.json'], drop: ['**/teaser/*'] }]), read(['**/*.json', '!**/teaser/*', '!./a/*']));
+});
+test('a ? in a pattern, taken or left out, makes every delivery folder an input (Vite\'s matcher reads one UTF-16 unit for it, Bun.Glob a character)', () => {
+  const timeline = 'videos/one/timeline.ts', odd = 'videos/one/shorts/teaser/t\u{1F680}o.json';
+  write(odd, '{}');
+  for (const text of ["export default import.meta.glob('./**/t??o.json', { eager: true });\n", "export default import.meta.glob(['./**/*.json', '!**/t?o.json'], { eager: true });\n"]) {
+    write(timeline, text);
+    const before = fingerprint();
+    edit(odd);
+    check(fingerprint() !== before, `${text.trim()}: a file Vite's matcher takes was excluded`);
+    const mid = fingerprint();
+    edit('videos/two/posts/x/en/text.txt');
+    check(fingerprint() !== mid, `${text.trim()} left another video's posts/ out`);
+  }
+  for (const f of [timeline, odd]) rmSync(path.join(scratch, f));
+});
+test('a pattern taken matches as written as well as in any case (a final sigma lowercases by its neighbours)', () => {
+  // (a capital sigma after a letter and before a -, aΣ-1, lowercases to a final sigma; after a *, *Σ-1, it doesn't)
+  const timeline = 'videos/one/timeline.ts', sigma = 'videos/one/shorts/teaser/a\u{3A3}-1.json';
+  write(sigma, '{}');
+  write(timeline, "export default import.meta.glob('./*/*/*\u{3A3}-1.json', { eager: true });\n");
+  const before = fingerprint();
+  edit(sigma);
+  check(fingerprint() !== before, 'a file the pattern takes as written was excluded');
+  for (const f of [timeline, sigma]) rmSync(path.join(scratch, f));
+});
+test('a line comment and a #! line end at any line terminator (LF, CR, U+2028, U+2029), as Vite reads them; a string may hold U+2028 and U+2029, and continue past a CR LF after a backslash', () => {
+  const timeline = 'videos/one/timeline.ts', call = "export default import.meta.glob('./**/short.json', { eager: true });\n";
+  for (const text of [`// trace\u{2028}${call}`, `// trace\u{2029}${call}`, `// trace\r${call}`, `#!/usr/bin/env bun\u{2028}${call}`, `#!/usr/bin/env bun\r${call}`,
+    `export const s = 'a\u{2028}b\u{2029}c';\n${call}`, `export const s = 'a\\\r\nb';\r\n${call}`]) {
+    write(timeline, text);
+    const before = fingerprint();
+    edit('videos/one/shorts/teaser/short.json');
+    check(fingerprint() !== before, `${JSON.stringify(text)}: a short.json the glob takes was excluded`);
+    const mid = fingerprint();
+    edit('videos/two/posts/x/en/text.txt');
+    check(fingerprint() === mid, `${JSON.stringify(text)}: another video's posts/ was made an input`);
+  }
+  // (a regular expression can't hold one: one left open at it loses the reading)
+  write(timeline, `export const r = /a\u{2028}b/;\n${call}`);
+  const before = fingerprint();
+  edit('videos/two/posts/x/en/text.txt');
+  check(fingerprint() !== before, 'a regular expression broken by a U+2028 left another video\'s posts/ out');
   rmSync(path.join(scratch, timeline));
 });
 test('a ! pattern doesn\'t leave out a file below a folder whose name starts with a dot (Vite\'s ** and * don\'t reach it, Bun.Glob\'s do)', () => {

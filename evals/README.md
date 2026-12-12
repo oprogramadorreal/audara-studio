@@ -502,7 +502,8 @@ numbers, which name groups of processes, stop nothing. It needs node.
 `test_render_inputs.ts` checks resume fingerprints (streamed footage
 included; a video's `youtube/`, `shorts/` and `posts/` left out unless a source names one or an
 `import.meta.glob` in one takes a file there, the template's own globs not, every folder when a pattern can't be
-read, comments blanked first, a left-out pattern in its own case, its `languages/` and `dub/` kept in), piece boundaries around stateful scenes' shutter exposures, which values of video.json's
+read, comments blanked first at any line terminator, patterns normalized as Vite joins them, a `?` read as
+uncertain, a left-out pattern in its own case, its `languages/` and `dub/` kept in), piece boundaries around stateful scenes' shutter exposures, which values of video.json's
 `shutter` a render takes or reports, and the shots' manifests a `--jobs` render compares before its join
 (changed by a manifest written, rewritten or removed, not by a version folder written before it, a file in
 `footage/` or a shot's folder before its first manifest), and which of the shots a page opened show a shot's

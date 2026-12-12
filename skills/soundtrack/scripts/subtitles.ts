@@ -881,15 +881,16 @@ function main() {
   }
   if (!cues.length) {
     // nothing heard and no note: no file to upload (an empty one is no subtitles at all), and none left from before.
-    // The video's own removed from languages/<code>/ (toOwn: by default or an --out naming it) takes the older
-    // youtube/subtitles.<code>.srt with it: left there, it would be the one that counts again (youtube.ts's
-    // ownSubtitles), its words never heard
+    // A run for the video's own file in languages/<code>/ (toOwn: by default or an --out naming it) removes the older
+    // youtube/subtitles.<code>.srt too, whether languages/<code>/ had one or not: left there, it would be the one that
+    // counts (youtube.ts's ownSubtitles), its words never heard
     const had = existsSync(out);
     if (had) rmSync(out);
-    const olderGone = had && toOwn && !translated && existsSync(olderOwn) && !reads.some(([f]) => f && sameFile(f, olderOwn));
+    const olderGone = toOwn && !translated && existsSync(olderOwn) && !reads.some(([f]) => f && sameFile(f, olderOwn));
     if (olderGone) rmSync(olderOwn);
+    const older = `the older copy, ${rel(olderOwn)}`;
     console.log(windowed ? `No subtitles between ${wa.toFixed(2)} s and ${Number.isFinite(wb) ? `${wb.toFixed(2)} s` : 'the end'}: none of the narration is heard there, and there is no note there${had ? ` (${rel(out)}, from before, removed)` : ''}.`
-      : `No subtitles: none of the narration is heard in the video (no word of it before the video's end), and there is no note, so there is no ${rel(out)} to upload${had ? ` (the one from before was removed${olderGone ? `, and so was the older copy, ${rel(olderOwn)}, which would be uploaded in its place` : ''})` : ''}.`);
+      : `No subtitles: none of the narration is heard in the video (no word of it before the video's end), and there is no note, so there is no ${rel(out)} to upload${had ? ` (the one from before was removed${olderGone ? `, and so was ${older}, which would be uploaded in its place` : ''})` : olderGone ? ` (${older}, was removed: it would be uploaded in its place)` : ''}.`);
     for (const n of notes) console.log(`  note: ${n}`);
     sayOlder();
     return;

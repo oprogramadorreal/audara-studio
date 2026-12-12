@@ -44,11 +44,12 @@
 // with their license (a query or a port after a bare domain counted as twitter-text 3.1.0's parseTweet counts it),
 // platforms.md agreeing with check, the usage errors, and cover's JPEG and preview (never over the source, a hard link
 // included; a frame of non-square pixels drawn square; of two video streams, the one it reports; the frame on screen at
-// --at, the last shown at or before it, and --at within the picture, from its first frame; never written through an
-// output or a .part that is a hard link to another file, nor with the source as its .part name).
+// --at, the last shown at or before it, and --at within the picture, from its first frame, its end exact in ticks on a
+// millisecond and a microsecond clock; never written through an output that is a hard link to another file, nor over
+// a file beside it at its .part name (one linked, an earlier output, the source); a folder at --out or --preview).
 // Needs ffmpeg and ffprobe (libvpx-vp9 and libx265 for two groups, skipped without); no network, no paid call.
 // Run: bun evals/tests/test_social.ts
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -1516,9 +1517,10 @@ try {
     expect('cover: an --out that is a hard link of the source is refused, the source keeping its bytes (exit 2)', r.code === 2 && /--out names the source/.test(r.out) && Buffer.compare(readFileSync(path.join(root, jpg)), jpgBytes) === 0, r.out);
     r = run(['cover', lpng, '--out', 'out/v/linked.jpg', '--preview', 'out/v/linked-preview.png']);
     expect('cover: a --preview of its own is written as before', r.code === 0 && existsSync(path.join(root, 'out', 'v', 'linked-preview.png')), r.out);
-    // an output, or its .part, that is a hard link to another file (an input of another run): the cover and the
-    // preview are written as files made new and renamed into place, never through the link into that file (a review
-    // found shorts.ts writing through one; here --out and --preview did)
+    // an output, or a file beside it at its .part name, that is a hard link to another file (an input of another run):
+    // the cover and the preview are written as files made new under names of the run's own and renamed into place,
+    // never through the link into that file (a review found shorts.ts writing through one; here --out and --preview
+    // did), and the file at the .part name is left as it is
     const [otherJpg, otherPng, otherPart] = [clip('other.jpg', ['-f', 'lavfi', '-i', 'color=c=green:s=32x32', '-frames:v', '1']), clip('other.png', ['-f', 'lavfi', '-i', 'color=c=green:s=32x32', '-frames:v', '1']), clip('other-part.jpg', ['-f', 'lavfi', '-i', 'color=c=green:s=48x48', '-frames:v', '1'])];
     const otherBytes = [otherJpg, otherPng, otherPart].map((f) => readFileSync(path.join(root, f)));
     linkSync(path.join(root, otherJpg), path.join(root, 'out', 'v', 'hl.jpg'));
@@ -1527,8 +1529,9 @@ try {
     const hl = run(['cover', good, '--at', '1', '--out', 'out/v/hl.jpg', '--preview', 'out/v/hl.png']);
     const stale = run(['cover', good, '--at', '1', '--out', 'out/v/stale.jpg']);
     const kept = [otherJpg, otherPng, otherPart].every((f, i) => Buffer.compare(readFileSync(path.join(root, f)), otherBytes[i]) === 0);
-    const made = (f: string) => imageSize(path.join(root, 'out', 'v', f));
-    expect("cover: an --out and a --preview that are hard links to other files, and a stale .part that is one, leave those files' bytes as they were; the cover (1080x1920), the preview and the second cover are new files, no .part left", hl.code === 0 && stale.code === 0 && kept && made('hl.jpg')?.[0] === 1080 && (made('hl.png')?.[0] ?? 0) > 1080 && made('stale.jpg')?.[0] === 1080 && !['hl.part.jpg', 'hl.part.png', 'stale.part.jpg'].some((f) => existsSync(path.join(root, 'out', 'v', f))), `${[otherJpg, otherPng, otherPart].map((f) => `${f} ${imageSize(path.join(root, f))}`).join('; ')}\n${hl.out}\n${stale.out}`);
+    const made = (f: string) => existsSync(path.join(root, 'out', 'v', f)) ? imageSize(path.join(root, 'out', 'v', f)) : undefined;
+    const temporaries = () => readdirSync(path.join(root, 'out', 'v')).filter((f) => /\.[0-9a-f]{8}\.part\./.test(f));
+    expect("cover: an --out and a --preview that are hard links to other files, and a file at the .part name that is one, leave those files' bytes as they were; the cover (1080x1920), the preview and the second cover are new files, the .part file still there, linked, and no file of the run's own left", hl.code === 0 && stale.code === 0 && kept && made('hl.jpg')?.[0] === 1080 && (made('hl.png')?.[0] ?? 0) > 1080 && made('stale.jpg')?.[0] === 1080 && made('stale.part.jpg')?.[0] === 48 && temporaries().length === 0, `${[otherJpg, otherPng, otherPart].map((f) => `${f} ${imageSize(path.join(root, f))}`).join('; ')}\n${temporaries().join(' ')}\n${hl.out}\n${stale.out}`);
   } else console.log(`skip  hard link cases: this file system refuses hard links (${linked})`);
   // a video of non-square pixels: its cover is drawn as it shows, in square pixels (a review found 720x480 of 2:3
   // pixels, shown square, made a 720x480 cover: a square in it came out 120x80)
@@ -1565,11 +1568,35 @@ try {
   const startsOf = Bun.spawnSync(['ffprobe', '-v', 'error', '-show_entries', 'stream=codec_type,start_time:format=duration', '-of', 'csv=p=0', path.join(root, picLate)], { stdout: 'pipe' }).stdout.toString().trim().split(/\r?\n/).join(' ');
   const [inPic, pastPic] = [run(['cover', picLate, '--at', '0.99', '--out', 'out/v/pic-late.jpg']), run(['cover', picLate, '--at', '1.5', '--out', 'out/v/pic-past.jpg'])];
   expect("cover: 30 frames shown from 2 s of a 3 s file take --at 0.99 (their last, from 0.967 s) and refuse --at 1.5, saying the picture's 1 s from its first frame (exit 2)", /^video,2\.0+ audio,0\.0+ 3\.0+$/.test(startsOf) && inPic.code === 0 && /shown from 0\.967 s/.test(inPic.out) && pastPic.code === 2 && /--at 1\.5: the video lasts 1\.00 s, its picture from its first frame \(at 2\.00 s of the 3\.00 s file\)/.test(pastPic.out) && !existsSync(path.join(root, 'out', 'v', 'pic-past.jpg')), `${startsOf}\n${inPic.out}\n${pastPic.out}`);
-  // an output's .part name never the source: it is cleared before the output is written (so a source named so would
-  // be removed), so that is refused and the source keeps its bytes
+  // --at at the picture's end exactly, compared in ticks (a review found seven frames at 20 fps on a 1/1000 s clock,
+  // 350 ticks, taking --at 0.35: 350 x 0.001 is 0.35000000000000003 as a float): the end and a tick past it refused,
+  // a tick before it the last frame, on a millisecond clock and a microsecond one
+  const edgeClips = ['1000', '1000000'].map((hz) => clip(`end${hz}.mp4`, ['-f', 'lavfi', '-i', 'color=c=red:s=64x64:r=20:d=1', '-frames:v', '7', ...h264, '-bf', '0', '-video_track_timescale', hz]));
+  const endOf = (f: string) => Bun.spawnSync(['ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=time_base,duration,nb_frames', '-of', 'csv=p=0', path.join(root, f)], { stdout: 'pipe' }).stdout.toString().trim();
+  const atEnd = ([[edgeClips[0], '0.349', 0], [edgeClips[0], '0.35', 2], [edgeClips[0], '0.351', 2], [edgeClips[0], '0:00.35', 2], [edgeClips[1], '0.349999', 0], [edgeClips[1], '0.35', 2], [edgeClips[1], '0.350001', 2]] as const).map(([f, at, code]) => {
+    const res = run(['cover', f, '--at', at, '--out', `out/v/edge-${at.replace(':', '-')}.jpg`]);
+    const ok = res.code === code && (code === 0 ? res.out.includes(`the frame at ${at} s of ${f}, shown from 0.300 s`) : /: the video lasts 0\.35 s\n/.test(res.out.replace(/\r/g, '')) && !existsSync(path.join(root, 'out', 'v', `edge-${at.replace(':', '-')}.jpg`)));
+    return { at: `${f} ${at}`, ok, got: res.out };
+  });
+  expect("cover: seven frames at 20 fps end at 0.35 s exactly, on a 1/1000 s clock and on 1/1000000 s: --at 0.35 (and 0:00.35) and a tick past it are refused (exit 2), a tick before it takes the last frame, from 0.300 s, said to the decimals given", endOf(edgeClips[0]) === '1/1000,0.350000,7' && endOf(edgeClips[1]) === '1/1000000,0.350000,7' && atEnd.every((x) => x.ok), `${endOf(edgeClips[0])}; ${endOf(edgeClips[1])}\n${atEnd.filter((x) => !x.ok).map((x) => `${x.at}: ${x.got}`).join('\n')}`);
+  // what is already beside an output is left as it is (a review found shorts.ts removing a finished output named
+  // story.part.json, its intermediate name, when writing story.json; the cover and the preview had the same name):
+  // an earlier cover and preview named x.part.jpg and p.part.png keep their bytes when x.jpg and p.png are written, a
+  // source the user named named.part.jpg is read as any other, and no file of the run's own is left
+  const [earlyCover, earlyPreview] = ['out/v/x.part.jpg', 'out/v/p.part.png'];
+  const first = run(['cover', good, '--at', '1', '--out', earlyCover, '--preview', earlyPreview]);
+  const earlyBytes = [earlyCover, earlyPreview].map((f) => existsSync(path.join(root, f)) ? readFileSync(path.join(root, f)) : Buffer.alloc(0));
+  const second = run(['cover', good, '--at', '2', '--out', 'out/v/x.jpg', '--preview', 'out/v/p.png']);
   const partSrc = clip('named.part.jpg', ['-f', 'lavfi', '-i', 'testsrc2=s=320x240', '-frames:v', '1']), partSrcBytes = readFileSync(path.join(root, partSrc));
-  r = run(['cover', partSrc, '--out', 'named.jpg']);
-  expect("cover: an --out whose .part name is the source (named.jpg, from named.part.jpg) is refused, the source keeping its bytes (exit 2)", r.code === 2 && /--out named\.jpg: its \.part name, named\.part\.jpg, is the source/.test(r.out) && existsSync(path.join(root, partSrc)) && Buffer.compare(readFileSync(path.join(root, partSrc)), partSrcBytes) === 0 && !existsSync(path.join(root, 'named.jpg')), r.out);
+  const fromPart = run(['cover', partSrc, '--out', 'named.jpg']);
+  const leftOver = [...readdirSync(root), ...readdirSync(path.join(root, 'out', 'v'))].filter((f) => /\.[0-9a-f]{8}\.part\./.test(f));
+  expect("cover: an earlier cover and preview named x.part.jpg and p.part.png keep their bytes when x.jpg and p.png are written; a source named named.part.jpg gives named.jpg (320x240), its bytes as they were; no file of the run's own left", first.code === 0 && second.code === 0 && earlyBytes.every((b, i) => b.length > 0 && existsSync(path.join(root, [earlyCover, earlyPreview][i])) && Buffer.compare(readFileSync(path.join(root, [earlyCover, earlyPreview][i])), b) === 0) && existsSync(path.join(root, 'out', 'v', 'x.jpg')) && existsSync(path.join(root, 'out', 'v', 'p.png')) && fromPart.code === 0 && imageSize(path.join(root, 'named.jpg'))?.[0] === 320 && Buffer.compare(readFileSync(path.join(root, partSrc)), partSrcBytes) === 0 && leftOver.length === 0, `${leftOver.join(' ')}\n${first.out}\n${second.out}\n${fromPart.out}`);
+  // a folder where --out or --preview names a file: said before any work (it reached the rename, and said the file
+  // might be open)
+  mkdirSync(path.join(root, 'out', 'v', 'folder.jpg'), { recursive: true });
+  mkdirSync(path.join(root, 'out', 'v', 'folder.png'), { recursive: true });
+  const [toFolder, previewFolder] = [run(['cover', good, '--out', 'out/v/folder.jpg']), run(['cover', good, '--out', 'out/v/beside.jpg', '--preview', 'out/v/folder.png'])];
+  expect('cover: a folder at --out or at --preview is refused before anything is written (exit 2)', toFolder.code === 2 && /--out out\/v\/folder\.jpg is a folder: name a file/.test(toFolder.out) && previewFolder.code === 2 && /--preview out\/v\/folder\.png is a folder: name a file/.test(previewFolder.out) && !existsSync(path.join(root, 'out', 'v', 'beside.jpg')) && readdirSync(path.join(root, 'out', 'v')).every((f) => !/\.[0-9a-f]{8}\.part\./.test(f)), `${toFolder.out}\n${previewFolder.out}`);
   r = run(['cover', good, '--out', 'out/v/cover.png']);
   expect('cover: --out must be a JPEG', r.code === 2 && /a cover is a JPEG/.test(r.out), r.out);
   r = run(['cover', png, '--at', '1', '--out', 'out/v/x.jpg']);

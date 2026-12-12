@@ -26,11 +26,14 @@
 // A picture is placed as it is shown: upright, progressive and in square pixels (an interlaced one's fields made
 // frames, as stored, before it is turned upright; anamorphic footage's pixels made square, first).
 // An output never replaces a file the mode reads (one named, or one it finds: a dub's track, video.json), under its
-// own name, a hard link or its .part name (exit 2). Nor is anything written in a project's video folder (videos/<video>/
-// with a video.json, any of them, by its name or where a link leads), but inside its own shorts/ folder, the short's
-// record and captions: a short leaves the original as it was, its files go in out/<video>/shorts/<name>/ (exit 2).
-// Every file is written new, under a name nothing else holds, then put in place, so a hard link at an output's name
-// or its .part name is replaced, never written through.
+// own name or a hard link (exit 2). Nor is anything written in a project's video folder (videos/<video>/ with a
+// video.json, any of them), by its name or any other way to it (a link, a link to a link, an 8.3 name, a subst drive,
+// \\localhost\c$: the folder itself, by its identity, and every folder it leads to), but inside its own shorts/
+// folder, the short's record and captions; nor over a file its video.json names (its sound), wherever that is: a
+// short leaves the original as it was, its files go in out/<video>/shorts/<name>/ (exit 2). --out naming a folder is
+// refused before anything is touched. Every file is written to a new file the run makes for it alone, beside the
+// output (x.<6 hex>.part.mp4), then put in place: a hard link at the output's name is replaced, never written through,
+// and nothing else is ever removed. cut, burn and audio stop on a frame or sound their input can't decode (exit 1).
 //
 // Usage (from the project folder; paths are relative to it; times are seconds, or m:ss):
 //   snap:     bun <skill>/scripts/shorts.ts snap (--video <video> [--lang <code>] | --words <words.json> [--media <file>])
@@ -247,15 +250,14 @@
 // libass since 2026-01-13; ffmpeg-full isn't put on PATH: FFMPEG="$(brew --prefix ffmpeg-full)/bin/ffmpeg").
 // Debian and Ubuntu: sudo apt install ffmpeg.
 
-import { closeSync, constants as fsConstants, copyFileSync, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-// (the file a mode is writing under its .part name, from its first write until it is placed under its own: removed on
-// any exit before that, a failed probe of it too)
-let PARTIAL: string | undefined;
-process.on('exit', () => { if (PARTIAL) { try { rmSync(PARTIAL, { force: true }); } catch {} } });
-const writing = (part: string) => { PARTIAL = part; };
+// (the files this run made for its writes (claim), each until it is placed under its own name: removed on any exit
+// before that, a failed probe of one too; never a file the run didn't make)
+const OWN = new Set<string>();
+process.on('exit', () => { for (const f of OWN) { try { rmSync(f, { force: true }); } catch {} } });
 const argv = process.argv.slice(2);
 const MODES =['snap', 'words', 'shots', 'cut', 'audio', 'captions', 'burn', 'sheet', 'check'];
 const mode = argv[0] && !argv[0].startsWith('--') ? argv[0] : '';
@@ -422,25 +424,46 @@ function sameFile(a: string, b: string): boolean {
     const x = statSync(a, { bigint: true }), y = statSync(b, { bigint: true });
     if (x.ino !== 0n && x.ino === y.ino && x.dev === y.dev) return true;
   } catch {}
-  const norm = (p: string) => { let r = path.resolve(p); try { r = realpathSync(r); } catch {} return process.platform === 'win32' || process.platform === 'darwin' ? r.toLowerCase() : r; };
+  const norm = (p: string) => { let r = path.resolve(p); try { r = realpathSync.native(r); } catch {} return process.platform === 'win32' || process.platform === 'darwin' ? r.toLowerCase() : r; };
   return norm(a) === norm(b);
 }
-// the name a mode writes its file under until it is complete (x.part.mp4 for x.mp4, x.part.json for words' x.json)
+// the extension a mode's file is written with while it is made (ffmpeg reads the format from it)
 const PART_EXT: Record<string, string> = { cut: '.mp4', audio: '.wav', burn: '.mp4', sheet: '.png', words: '.json', captions: '.ass' };
-function partOf(out: string): string {
-  const ext = PART_EXT[mode];
-  return ext ? out.replace(new RegExp(`(\\${ext})?$`, 'i'), `.part${ext}`) : out;
+/** A NEW FILE FOR EACH WRITE: a name beside `out` that nothing holds (x.<6 hex>.part.mp4 for x.mp4, ending in `ext`,
+ *  the mode's, which ffmpeg reads the format from), made by this run alone (exclusively, wx: where a file or folder
+ *  holds the name, another), open for writing. Every file is written there and then put in place (place), and only
+ *  such a file is removed, on a failure or an exit before it is placed. A predictable name (x.part.json) was taken as
+ *  the run's to clear: words --out story.json deleted the story.part.json an earlier run had written as its output. */
+function claimFd(out: string, ext = PART_EXT[mode] ?? path.extname(out)): { file: string; fd: number } {
+  const stem = ext && out.toLowerCase().endsWith(ext.toLowerCase()) ? out.slice(0, -ext.length) : out;
+  for (let k = 0; ; k++) {
+    const file = `${stem}.${Math.floor(Math.random() * 0x1000000).toString(16).padStart(6, '0')}.part${ext}`;
+    try {
+      const fd = openSync(file, 'wx');
+      OWN.add(file);
+      return { file, fd };
+    } catch (e) {
+      if ((e as any)?.code === 'EEXIST' && k < 100) continue;
+      return broke(`can't make a file beside ${rel(out)} to write it in (${(e as Error).message})`);
+    }
+  }
 }
-/** A name of a file of shots' (shots.json, shots-1.png) while it is written: shots.part.json, shots-1.part.png. */
-const partName = (file: string) => file.replace(/(\.[^./\\]+)?$/, '.part$1');
+/** That file's name, closed, for ffmpeg or a copy to write: a file of the run's own, so writing it writes nothing else. */
+const claim = (out: string, ext?: string) => { const { file, fd } = claimFd(out, ext); closeSync(fd); return file; };
+/** Text written to a new file made for it alone (claimFd), then put in place. */
+function writeNew(out: string, text: string, ext?: string) {
+  const { file, fd } = claimFd(out, ext);
+  try { writeSync(fd, text); } finally { closeSync(fd); }
+  place(file, out);
+}
 const INPUT_KEYS = ['media', 'ass', 'audio', 'plan', 'words'];
-/** Where the file system puts a path: the deepest part of it that exists, through its links (realpath, a junction
- *  followed), and the rest as named. */
+/** Where the file system puts a path: the deepest part of it that exists, through its links (the system's own
+ *  realpath: a junction followed, an 8.3 short name and the case as stored), and the rest as named. */
 function real(p: string): string {
   let head = path.resolve(p);
   const tail: string[] = [];
   for (;;) {
-    try { head = realpathSync(head); break; } catch {}
+    try { head = realpathSync.native(head); break; } catch {}
     const up = path.dirname(head);
     if (up === head) break;
     tail.unshift(path.basename(head)); head = up;
@@ -454,48 +477,132 @@ function inside(p: string, dir: string, strictly = false): boolean {
   const r = path.relative(caseOf(path.resolve(dir)), caseOf(path.resolve(p)));
   return r === '' ? !strictly : r.split(path.sep)[0] !== '..' && !path.isAbsolute(r);
 }
+/** A file or folder's identity: its volume and file number, the same by any name for it (a junction, an 8.3 short
+ *  name, a subst drive, \\localhost\c$: each gave the same), else (a file system that numbers none) its real path. */
+function idOf(p: string): string | undefined {
+  try {
+    const s = statSync(p, { bigint: true });
+    return s.ino !== 0n ? `${s.dev}:${s.ino}` : `@${caseOf(realpathSync.native(p))}`;
+  } catch { return undefined; }
+}
+const isDir = (p: string) => { try { return statSync(p).isDirectory(); } catch { return false; } };
 /** The project's video folders: each folder of videos/ that holds a video.json (a folder of media under ~/Videos, or
  *  a project with none, has none, and keeps nothing). */
 function videoFolders(): string[] {
   const videos = path.join(ROOT, 'videos');
   try { return readdirSync(videos).filter((x) => existsSync(path.join(videos, x, 'video.json'))); } catch { return []; }
 }
+/** EVERY FOLDER A PROJECT'S VIDEO FOLDER REACHES, by identity (idOf), each with its video and the path the walk took
+ *  to it through that folder (videos/v/audio for the folder a junction there leads to): from videos/<x>/, its folders
+ *  and, through each link to a folder (a junction, a symbolic link), the folders it leads to and theirs, each once (a
+ *  link back up ends there), its own shorts/ folder left out wherever it is reached (where shorts/ is that folder
+ *  itself, not a link to another). Only folders are read, never a file's details: a video folder of 2,000 folders
+ *  and 20,000 files added 0.1 s to a run, one of 10,000 folders 0.5 to 0.7 s. Read once a run. videos/v/audio a junction to shared/, and out/j one to
+ *  videos/v/audio, once let out/j/mix.wav replace the mix: its name is in out/, its place in shared/. */
+let KEPT: Map<string, { v: string; at: string }> | undefined;
+function keptFolders(): Map<string, { v: string; at: string }> {
+  if (KEPT) return KEPT;
+  KEPT = new Map();
+  for (const v of videoFolders()) {
+    const F = path.join(ROOT, 'videos', v), S = path.join(F, 'shorts');
+    const own = isDir(S) && caseOf(real(S)) === caseOf(path.join(real(F), 'shorts')) ? idOf(S) : undefined;
+    const queue = [F];
+    for (let i = 0; i < queue.length; i++) {
+      const d = queue[i], id = idOf(d);
+      if (!id || id === own || KEPT.has(id)) continue;
+      KEPT.set(id, { v, at: d });
+      let entries: any[];
+      try { entries = readdirSync(d, { withFileTypes: true }); } catch { continue; }
+      for (const e of entries) {
+        const c = path.join(d, e.name);
+        if (e.isDirectory() || (e.isSymbolicLink() && isDir(c))) queue.push(c);
+      }
+    }
+  }
+  return KEPT;
+}
+/** The files each project's video.json names (its sound, its segments' files, any string in it that names a file,
+ *  relative to its folder), by identity, wherever they are: a mix kept outside the folder is the original's too. */
+let NAMED: Map<string, { v: string; file: string; key: string }> | undefined;
+function namedFiles(): Map<string, { v: string; file: string; key: string }> {
+  if (NAMED) return NAMED;
+  NAMED = new Map();
+  for (const v of videoFolders()) {
+    const F = path.join(ROOT, 'videos', v);
+    let doc: unknown;
+    try { doc = JSON.parse(readText(path.join(F, 'video.json'))); } catch { continue; }
+    const walk = (x: unknown, key: string) => {
+      if (typeof x === 'string') {
+        const f = path.resolve(F, x);
+        try { if (statSync(f).isFile()) { const id = idOf(f); if (id && !NAMED!.has(id)) NAMED!.set(id, { v, file: f, key }); } } catch {}
+      } else if (Array.isArray(x)) x.forEach((y, i) => walk(y, `${key}[${i}]`));
+      else if (x && typeof x === 'object') for (const [k, y] of Object.entries(x)) walk(y, key ? `${key}.${k}` : k);
+    };
+    walk(doc, '');
+  }
+  return NAMED;
+}
 /** A PROJECT'S VIDEO FOLDER STAYS AS IT WAS: an output (a file, or shots' folder: `folder`) is refused (exit 2) in
  *  videos/<x>/, any x with a video.json, whatever the mode reads, but inside its own shorts/ folder, which holds the
  *  short's record and captions. Both where it is named and where the file system puts it (real: a junction followed)
  *  are checked, against each folder as named and where it leads, so a link in or out of one doesn't pass it. Its
  *  shorts/ folder counts only where it is that folder itself (its real path the folder's, then shorts), not a link to
- *  another; and a file goes inside it, not in its place. audio --video v --lang es --out videos/v/audio/mix.wav once
- *  replaced the mix dub.py measures the dub against; so did one from a render of the short, which reads nothing in
- *  videos/, and through videos/v made a junction elsewhere, and through a shorts/ junction to videos/v/audio. */
+ *  another; and a file goes inside it, not in its place. Then by identity: the deepest folder of the output that
+ *  exists (a file's own folder, shots' folder itself) is none the video's folder reaches (keptFolders), whatever way
+ *  it is named, but the video's folder itself where the output goes in its shorts/ folder not made yet; and the
+ *  output is no file its video.json names (namedFiles). audio --video v --lang es --out
+ *  videos/v/audio/mix.wav once replaced the mix dub.py measures the dub against; so did one from a render of the
+ *  short, which reads nothing in videos/, and through videos/v made a junction elsewhere, a shorts/ junction to
+ *  videos/v/audio, and a junction to a junction (out/j to videos/v/audio, itself one to shared/). On Windows a name
+ *  ending in a dot or a space, or holding a colon, is refused: Bun takes it as written and ffmpeg as Windows reads it
+ *  (the dot dropped, the colon a stream inside a file), two places for one name. */
 function keepOriginal(p: string, o: string, folder = false) {
+  if (WIN) {
+    const r = path.resolve(p), names = r.slice(path.parse(r).root.length).split(/[\\/]/).filter(Boolean);
+    if (names.some((x) => /[. ]$/.test(x) || x.includes(':'))) fail(`--out ${o}: a name that ends in a dot or a space, or holds a colon, is read two ways on Windows (the dot or space dropped, the colon a stream inside another file): name it plainly`);
+  }
   const at = [path.resolve(p), real(p)];
   for (const v of videoFolders()) {
     const F = path.join(ROOT, 'videos', v), Fr = real(F), S = path.join(F, 'shorts'), Sr = real(S);
     if (!at.some((x) => inside(x, F) || inside(x, Fr))) continue;
     const own = caseOf(Sr) === caseOf(path.join(Fr, 'shorts'));
     if (own && at.every((x) => !(inside(x, F) || inside(x, Fr)) || inside(x, S, !folder) || inside(x, Sr, !folder))) continue;
-    const via = inside(at[0], F) || inside(at[0], Fr) ? '' : ` through a link (it lands in ${rel(at[1])})`;
+    // (the link said where the name alone would pass: out of the folder, or inside its shorts/)
+    const named = inside(at[0], F) || inside(at[0], Fr), byName = !named || (own && (inside(at[0], S, !folder) || inside(at[0], Sr, !folder)));
+    const via = byName ? ` through a link (it lands in ${rel(at[1])})` : '';
     const why = !own && inside(at[0], S) ? `its shorts/ folder is a link to ${rel(Sr)}, so it is kept as the rest is`
-      : own && !folder && inside(at[0], S) && !inside(at[0], S, true) ? 'a file goes inside its shorts/ folder, not in that folder\'s place'
+      : own && !folder && at.some((x) => (inside(x, S) && !inside(x, S, true)) || (inside(x, Sr) && !inside(x, Sr, true))) ? 'a file goes inside its shorts/ folder, not in that folder\'s place'
       : 'only its shorts/ folder takes the short\'s record and captions';
     fail(`--out ${o} is inside videos/${v}/${via}, the original video's folder, which a short leaves as it was (${why}): write it to out/${v}/shorts/<name>/`);
   }
+  const target = path.resolve(p);
+  let d = folder ? target : path.dirname(target);
+  while (!isDir(d)) { const up = path.dirname(d); if (up === d) break; d = up; }
+  const k = keptFolders().get(idOf(d) ?? ''), rest = path.relative(d, target).split(path.sep);
+  // (the video's folder itself, its shorts/ not made yet: the output goes in that shorts/ folder, which it may)
+  const toShorts = k && k.at === path.join(ROOT, 'videos', k.v) && caseOf(rest[0]) === 'shorts' && (folder || rest.length > 1);
+  if (k && !toShorts) fail(`--out ${o} is inside videos/${k.v}/ by another way to it (it is ${rel(path.join(k.at, path.relative(d, target)))}, through a link or another name for the folder), the original video's folder, which a short leaves as it was (only its shorts/ folder takes the short's record and captions): write it to out/${k.v}/shorts/<name>/`);
+  const n = folder ? undefined : namedFiles().get(idOf(target) ?? '');
+  if (n) fail(`--out ${o} is ${rel(n.file)}, the file videos/${n.v}/video.json names (${n.key}), which a short leaves as it was: write it to out/${n.v}/shorts/<name>/`);
 }
 /** --out, checked against every file the mode reads: those named (positional, --media ...) and `read`, the ones it
- *  finds itself (a dub's track, video.json); and kept out of a project's video folders (keepOriginal). */
+ *  finds itself (a dub's track, video.json); kept out of a project's video folders (keepOriginal); and never a folder
+ *  (a file mode writes a file: a folder there once reached the rename, and was said to be open in a player). */
 function outPath(what: string, read: string[] = []): string {
   const o = opt('out');
   if (!o) fail(`needs --out <${what}>`);
   const p = path.resolve(ROOT, o);
-  // (an output never replaces what it is made from, under its own name, a hard link or its .part name: the original
-  // stays as it was)
+  // (an output never replaces what it is made from, under its own name or a hard link: the original stays as it was)
   const named = [...positional, ...INPUT_KEYS.map((k) => opt(k)).filter((v): v is string => !!v)];
   for (const f of [...named.map((x) => path.resolve(ROOT, x)), ...read]) {
-    if (sameFile(f, p) || sameFile(f, partOf(p))) fail(`--out ${o} is ${rel(f)}${sameFile(f, p) ? '' : ` (its .part name, ${rel(partOf(p))}, is)`}, an input: write to another file, so the input stays as it was`);
+    if (sameFile(f, p)) fail(`--out ${o} is ${rel(f)}, an input: write to another file, so the input stays as it was`);
   }
   keepOriginal(p, o);
-  mkdirSync(path.dirname(p), { recursive: true });
+  const asFile = `--out names the file to write (${o.replace(/[\\/]+$/, '')}/<name>${PART_EXT[mode] ?? ''})`;
+  if (isDir(p)) fail(`--out ${o} is a folder: ${asFile}`);
+  if (/[\\/]$/.test(o)) fail(`--out ${o} names a folder (it ends in a slash): ${asFile}`);
+  try { mkdirSync(path.dirname(p), { recursive: true }); }
+  catch (e) { fail(`--out ${o}: can't make the folder it goes in (${(e as Error).message})`); }
   return p;
 }
 function inputPath(p: string | undefined, what: string): string {
@@ -504,28 +611,14 @@ function inputPath(p: string | undefined, what: string): string {
   if (!existsSync(f)) fail(`${p} doesn't exist (paths are relative to ${ROOT})`);
   return f;
 }
-/** A file written under a temporary name and given its own when complete: a failed run never leaves half a file
- *  under the name a destination takes. The rename replaces the name, so a hard link there to another file (the
+/** A file written under a name of its own (claim) and given its name when complete: a failed run never leaves half a
+ *  file under the name a destination takes. The rename replaces the name, so a hard link there to another file (the
  *  original's words.json) is replaced, the other file left as it was. */
 function place(part: string, out: string) {
-  PARTIAL = undefined;
+  OWN.delete(part);
   try { renameSync(part, out); }
   catch (e) { broke(`can't replace ${rel(out)} (${(e as Error).message}): is it open in a player? Close it and run again; the new file is ${rel(part)}`); }
 }
-/** A name made free for a file this run writes (a .part name, before ffmpeg makes it): whatever is there removed, so
- *  the write makes a file of its own. A hard link there to another file is unlinked (the other file kept as it was),
- *  where writing to it wrote through: a .part name linked to the original mix once took the export. */
-function fresh(p: string): string {
-  let there: ReturnType<typeof lstatSync>;
-  try { there = lstatSync(p); } catch { return p; }
-  if (there.isDirectory()) fail(`${rel(p)} is a folder: --out names a file`);
-  rmSync(p, { force: true });
-  return p;
-}
-/** Text written to a new file made for it alone (exclusively: wx), at a name fresh() freed. */
-const writeNew = (p: string, text: string) => writeFileSync(fresh(p), text, { encoding: 'utf8', flag: 'wx' });
-/** A file copied to a new one made for it alone (COPYFILE_EXCL), at a name fresh() freed. */
-const copyNew = (from: string, p: string) => copyFileSync(from, fresh(p), fsConstants.COPYFILE_EXCL);
 const tmp = () => mkdtempSync(path.join(os.tmpdir(), 'audara-shorts-'));
 const drop = (dir: string) => { try { rmSync(dir, { recursive: true, force: true }); } catch {} };
 
@@ -544,15 +637,22 @@ function run(bin: string, args: string[], cwd?: string) {
   }
   return { code: r.exitCode ?? -1, out: r.stdout?.toString() ?? '', err: r.stderr?.toString() ?? '', bytes: r.stdout as Buffer };
 }
-/** ffmpeg, or a failure that says what it was doing; `partial`, the file it was writing, is removed when it fails. */
+/** ffmpeg, or a failure that says what it was doing; `partial`, the file it was writing, is removed when it fails. A
+ *  failure to decode its input (WHOLE) is said as that, the decoder's own words. */
 function ffmpeg(args: string[], what: string, partial?: string) {
   const r = run(FFMPEG, ['-nostdin', '-hide_banner', '-y', ...args]);
   if (r.code !== 0) {
-    if (partial) rmSync(partial, { force: true });
-    broke(`ffmpeg failed ${what} (exit ${r.code}): ${lastLine(r.err)}`);
+    if (partial) { rmSync(partial, { force: true }); OWN.delete(partial); }
+    const bad = /(Decoding error|Error (while decoding|submitting packet to decoder|processing packet in decoder)|corrupt decoded frame)[^\r\n]*/i.exec(r.err)?.[0].trim();
+    broke(bad ? `ffmpeg failed ${what}: its input doesn't decode whole (${bad}), a damaged file? Nothing is written` : `ffmpeg failed ${what} (exit ${r.code}): ${lastLine(r.err)}`);
   }
   return r;
 }
+/** EVERY FRAME AND SAMPLE DECODED, OR NOTHING WRITTEN: ffmpeg stops on its input's first decoding error (-xerror) in
+ *  what cut, burn and audio deliver. Left to go on, the constant rate's fps filter filled a frame that didn't decode
+ *  with the one before: a 30-frame picture whose last packet was zeroed came out as 30 frames, its white last frame
+ *  black, and passed the count. */
+const WHOLE = ['-xerror'];
 let FILTERS: string | undefined;
 function hasFilter(name: string): boolean {
   FILTERS ??= run(FFMPEG, ['-hide_banner', '-filters']).out;
@@ -577,9 +677,10 @@ const label = (text: string, x: number, y: number, size: number, color = 'white'
  *  and `h` are its picture as it is shown (upright, in square pixels); `stored` is its frame as stored and `sar` the
  *  shape of its pixels (1: square; 2/3: each a third narrower than tall, as anamorphic footage is), so a 720x480 frame
  *  of 2:3 pixels is shown 480x480. `claims`: the length its stream says, when that is half a frame or more past what
- *  its packets reach (a download cut short: shortBy), else 0. */
+ *  its packets reach (a download cut short: shortBy), else 0. `period` and `phase`: a regular picture's grid (cadence,
+ *  phaseOf). */
 type Media = { file: string; w: number; h: number; stored: { w: number; h: number }; sar: number; fps: number; avgFps: number; rate: Rate | null; vfr: boolean;
-  irregular: string; frames?: Frames; period?: number; ticks?: number; hold: number; duration: number; vdur: number; claims: number; adur: number; measured: boolean; v?: any; a?: any; format: any };
+  irregular: string; frames?: Frames; period?: number; phase?: number; ticks?: number; hold: number; duration: number; vdur: number; claims: number; adur: number; measured: boolean; v?: any; a?: any; format: any };
 /** A picture's frames as a player shows them, from its packets (no decoding): each packet's time (its pts, else its
  *  dts) in its time base, leaving out the packets ffprobe flags discard (D: what an edit list hides, as the GOP before
  *  a stream-copied cut) and any before the stream's first shown time (its start_time), one frame per distinct time,
@@ -658,6 +759,14 @@ function cadence(f: Frames): number | undefined {
   }
   const P = (a + b) / 2;
   return P > 0 && width(P) / 2 <= slack(tick) + 1e-9 ? P : undefined;
+}
+/** Where a regular picture's grid lies: the middle of the band its frames' t_k - k x P span (the minimax fit's phase),
+ *  seconds after its first frame. Slot k of the grid is at k x P plus this. */
+function phaseOf(f: Frames, P: number): number {
+  const { t } = timesOf(f);
+  let hi = -Infinity, lo = Infinity;
+  t.forEach((x, k) => { const r = x - k * P; if (r > hi) hi = r; if (r < lo) lo = r; });
+  return (hi + lo) / 2;
 }
 /** Where a picture's last shown frame ends, in ticks of its clock after its first frame: that frame's time plus its
  *  packet's duration (else, in a regular picture, its period P; else `period`, the stream's frame period, in
@@ -992,10 +1101,11 @@ function media(file: string, needPicture = true, frames = false): Media {
   // long the picture lasts past where a decoder ends its last frame (its own packet's end), which a constant copy
   // repeats it through)
   let avgFps = avg?.fps || real?.fps || 0;
-  let period: number | undefined, ticks: number | undefined, hold = 0;
+  let period: number | undefined, phase: number | undefined, ticks: number | undefined, hold = 0;
   if (ft) {
     const [n, d] = ft.tb.split('/').map(Number), tick = n / d;
     period = cadence(ft);
+    if (period !== undefined) phase = phaseOf(ft, period);
     const e = lastEnd(ft, R ? 1 / R.fps : 0, period);
     const says = Math.round(vdur / tick), reach = Math.max(ft.reach - ft.pts[0], e.end);
     ticks = Math.max(e.end, Math.min(says, reach));
@@ -1013,12 +1123,16 @@ function media(file: string, needPicture = true, frames = false): Media {
     if (steady) R = steady;
   }
   if (vfr) {
-    R = real && real.fps <= 60 ? real : standardRate(avgFps || (avg ?? real)!.fps);
+    // (a regular picture at its own period's rate, the common one where that is within a thousandth of it: 30 fps on
+    // a 1/40 s clock was once made 40, the clock's rate ffprobe gives, every third frame repeated)
+    const own = period ? 1 / period : 0, near = own ? standardRate(own) : undefined;
+    R = near ? (Math.abs(near.fps - own) <= own / 1000 ? near : rational(+own.toFixed(3))!)
+      : real && real.fps <= 60 ? real : standardRate(avgFps || (avg ?? real)!.fps);
     const k = ft ? offGrid(ft, R) : -1;
     if (k > 0) irregular = irregularity(ft!, R, k);
   }
   if (needPicture && !R) fail(`${rel(file)}: ffprobe gives no frame rate for its picture`);
-  const m: Media = { file, w, h, stored, sar, fps: R?.fps ?? 0, avgFps, rate: R, vfr, irregular, frames: ft, period, ticks, hold, duration, vdur: vdur || duration,
+  const m: Media = { file, w, h, stored, sar, fps: R?.fps ?? 0, avgFps, rate: R, vfr, irregular, frames: ft, period, phase, ticks, hold, duration, vdur: vdur || duration,
     claims: 0, adur: adur || (a ? duration : 0), measured, v, a, format: j.format ?? {} };
   m.claims = shortBy(m)?.says ?? 0;
   return m;
@@ -1112,11 +1226,11 @@ function soundSpan(m: Media): { start: number; end: number } {
  *  keeps the source's frame shown at `a` first (a frame held from before `a` is that frame: `skip` copies of it left
  *  out once made constant), and `span`, the seconds read from there, half a frame past the stretch's end; `hold`, that
  *  the picture lasts past where a decoder ends its last frame (Media's hold), so it is repeated through explicitly;
- *  `grid`, how the constant clock picks its frames (gridOf, atRate). The sound is taken from `a`, the first frame's own time,
+ *  `grid`, how the constant clock picks its frames (gridOf, atRate: a regular picture's from its frame k). The sound is taken from `a`, the first frame's own time,
  *  so picture and sound start together, up to `end`, where the stretch ends on the source's clock: a variable rate's
  *  edge (a frame's start, or the picture's end), which its frames made constant can end before or after (0.0167 to
  *  0.4167 s is 9.6 frames at 24 fps, written as 10), a steady picture's a + total / R. */
-type Stretch = { a: number; total: number; end: number; seek: number; R: Rate; skip: number; span: number; hold: number; grid: number | null };
+type Stretch = { a: number; total: number; end: number; seek: number; R: Rate; skip: number; span: number; hold: number; grid: Grid };
 function framesOf(m: Media, from: number, to: number): Stretch {
   const R = m.rate!, F = R.fps, off = originOf(m);
   const { times } = frameTimes(m);
@@ -1139,41 +1253,59 @@ function framesOf(m: Media, from: number, to: number): Stretch {
     k = Math.min(Math.max(f0, 0), times.length - 1);
   }
   const skip = Math.max(0, Math.round((a - times[k]) * F));
-  // (the seek halfway back to the frame before, so that frame is first whatever the timestamps' rounding)
-  const seek = off + (k > 0 ? (times[k] + times[k - 1]) / 2 : times[k] - 0.0005);
-  return { a, total, end, seek, R, skip, span: a + total / F - (seek - off) + 0.5 / F, hold: m.hold, grid: gridOf(m, R) };
+  // (the seek a quarter of a tick of its clock before the frame (a microsecond at least), never past halfway back to
+  // the frame before, so that frame is first: ffmpeg puts -ss on the stream's ticks, rounded, and halfway, 17.5 ticks
+  // of 1/75 s, written 0.233333, became 17, the frame before's, which a cut of 60 fps on that clock from its frame 15
+  // then opened on)
+  const tick = m.frames ? timesOf(m.frames).tick : 1e-6;
+  const seek = off + (k > 0 ? times[k] - Math.min((times[k] - times[k - 1]) / 2, Math.max(tick / 4, 1e-6)) : times[k] - 0.0005);
+  return { a, total, end, seek, R, skip, span: a + total / F - (seek - off) + 0.5 / F, hold: m.hold, grid: gridOf(m, R, k) };
 }
 const seekArgs = (s: number) => (s > 0 ? ['-ss', s.toFixed(6)] : []);
 /** How the fps filter picks a picture's frames at a constant rate R (atRate): null for a steady picture at its own
  *  rate, each of its frames in its own slot (round=near: frame k, within a quarter frame of k / R, is frame k, as snap
- *  and steadyFrames count it); else the grid its true times lie on: a regular picture's period P (cadence: every frame
- *  within s of it, its clock's rounding), 0 for any other, whose times are what its timestamps say. */
-function gridOf(m: Media, R: Rate): number | null {
-  return !m.vfr && sameRate(R, m.rate) ? null : m.period ?? 0;
+ *  and steadyFrames count it); 0 for an irregular one, whose times are what its timestamps say; else a regular
+ *  picture's grid, its period P and its phase (phaseOf) from the stretch's first frame, its frame k (the frame its
+ *  times read from: 0 for the whole picture). */
+type Grid = null | 0 | { P: number; phase: number };
+function gridOf(m: Media, R: Rate, k = 0): Grid {
+  if (!m.vfr && sameRate(R, m.rate)) return null;
+  if (m.period === undefined || m.phase === undefined) return 0;
+  const t = frameTimes(m).times;
+  return { P: m.period, phase: m.phase - (t[k] - k * m.period) };
 }
 /** The fps filter at a constant rate R, keeping a last frame that starts on its rate's frame however short its own
  *  sample (eof_action=pass rounds the stream's end up, where the default, to the nearest, dropped a stream copy's last
- *  frame, 1/120 s long on a 30 fps grid), and the last frame repeated past its own end (repeatLast), for the count
- *  that bounds the encode (-frames:v, or trim) to end. Never past where the picture's packets reach: a file whose
- *  stream says longer than its packets (a download cut short) stays short, and is refused.
+ *  frame, 1/120 s long on a 30 fps grid), and a last frame held past its own end repeated through it (repeatLast), for
+ *  the count that bounds the encode (-frames:v, or trim) to end. Never past where the picture's packets reach: a file
+ *  whose stream says longer than its packets (a download cut short) stays short, and is refused; nor past a frame
+ *  that doesn't decode (WHOLE).
  *  `grid` (gridOf): null keeps a steady picture's frames in their slots (round=near). Otherwise slot k shows the frame
- *  on screen at k / R in the picture's true time, its first frame first, where its sound starts: its times on a
- *  microsecond clock, a regular picture's each put on its grid (round(T / P) x P from the first frame: a millisecond
- *  clock's 67 ms is 66.667), less 2 us for that clock's rounding, then rounded up (round=up), so a frame that starts on
- *  a slot's time is on it and one that starts after it isn't. round=near showed the frame on screen half a slot later,
- *  so a 120 fps burst's first frame, 1/120 s before the next, gave its slot to a later one at 24 fps; a shift as wide
- *  as the clock's slack (10.5 ms on a 1/50 s clock) pulled 50 fps's frame 2, at 40 ms, into the slot at 33.3 ms, put an
- *  opening's frame at 1 ms on 0 in place of the white one there, and moved the stream's end, so 500 frames at 30 fps
- *  made 29.97 were 499 and refused. */
-const atRate = (R: Rate, hold = 0, grid: number | null = null) => [
-  ...(grid === null ? [`fps=${R.text}:eof_action=pass`]
-    : ['settb=1/1000000', `setpts=${grid > 0 ? `round(T/${grid.toPrecision(17)})*${grid.toPrecision(17)}/TB` : 'PTS'}-2`, `fps=${R.text}:round=up:eof_action=pass`]),
-  ...repeatLast(R, hold)];
-/** The last frame repeated past the fps filter's end, at a constant rate R: for `hold` seconds and a frame more (a
- *  stream that lasts 2.967 s by a B-frame's sample held in decode order, its last frame shown from 1.967 s, ended at
- *  2.000 s), else a frame more, which the count's bound cuts off; so how the frames are picked never decides how many
- *  there are, and a rounding at the end never leaves the encode a frame short. */
-const repeatLast = (R: Rate, hold: number) => [`tpad=stop_mode=clone:${hold > 1e-6 ? `stop_duration=${(hold + 1 / R.fps).toFixed(6)}` : 'stop=1'}`];
+ *  on screen at k / R in the picture's true time, its first frame first, where its sound starts: rounded up
+ *  (round=up), so a frame that starts on a slot's time is on it and one that starts after it isn't. An irregular
+ *  picture's times as its timestamps give them, which the filter rescales exactly, in whole numbers. A regular one's
+ *  each put on its grid: frame k at (round((T - phase) / P) - round(-phase / P)) x P, on a microsecond clock, less
+ *  2 us for that clock's rounding of the result. round=near showed the frame on screen half a slot later, so a 120 fps
+ *  burst's first frame, 1/120 s before the next, gave its slot to a later one at 24 fps; a shift as wide as the
+ *  clock's slack (10.5 ms on a 1/50 s clock) pulled 50 fps's frame 2, at 40 ms, into the slot at 33.3 ms, and moved
+ *  the stream's end, so 500 frames at 30 fps made 29.97 were 499; 2 us taken off every time put an opening's second
+ *  frame, 2 us in on a microsecond clock, on 0 in place of the white first one; and slots counted from 0, not from
+ *  the grid's phase, put 60 fps on a 1/75 s clock (frames 0 1 2 3 5 6 ... ticks, 5 ms early on average) at 30 as
+ *  frames 0 3 4 7 8, its frames 2 and 3 on one slot. */
+const atRate = (R: Rate, hold = 0, grid: Grid = null) => {
+  const num = (x: number) => x.toPrecision(17);
+  const snap = (g: { P: number; phase: number }) => `(round((T-(${num(g.phase)}))/${num(g.P)})-${Math.round(-g.phase / g.P)})*${num(g.P)}/TB-2`;
+  return [
+    ...(grid === null ? [`fps=${R.text}:eof_action=pass`]
+      : grid === 0 ? [`fps=${R.text}:round=up:eof_action=pass`]
+      : ['settb=1/1000000', `setpts=${snap(grid)}`, `fps=${R.text}:round=up:eof_action=pass`]),
+    ...repeatLast(R, hold)];
+};
+/** A last frame held past where a decoder ends it (`hold` seconds: a stream that lasts 2.967 s by a B-frame's sample
+ *  held in decode order, its last frame shown from 1.967 s, ended at 2.000 s), repeated past the fps filter's end for
+ *  that and a frame more, which the count's bound cuts off; nothing for any other picture. A frame repeated at every
+ *  end once filled a last frame that didn't decode, and the count passed. */
+const repeatLast = (R: Rate, hold: number) => (hold > 1e-6 ? [`tpad=stop_mode=clone:stop_duration=${(hold + 1 / R.fps).toFixed(6)}`] : []);
 /** The filters that put a stretch (framesOf) on its constant clock: its first frame at 0 s, a frame every 1/R s (the
  *  fps filter repeats a frame through its end, a held last one included: atRate, before `skip`, so a stretch inside
  *  the hold has its frames; a variable rate's slot k the frame on screen at k / R, its first frame first), `skip`
@@ -1737,12 +1869,9 @@ function words() {
   });
   // (marked as made from cues, so snap says when an edge rests on a word's estimated time)
   const doc = { source: { kind: 'captions', tool: 'audara-studio shorts/scripts/shorts.ts words', file: rel(srt), note: 'Each cue is a line; its words are spread over its time by their length: a cue\'s start and end are exact, a word\'s times inside it are estimates.' }, lines };
-  // (written new under its .part name, then put in place: a hard link at --out to the original's timed words once
-  // took this file's in place of theirs)
-  const part = partOf(out);
-  writing(part);
-  writeNew(part, JSON.stringify(doc, null, 2) + '\n');
-  place(part, out);
+  // (written to a new file of its own, then put in place: a hard link at --out to the original's timed words once took
+  // this file's in place of theirs)
+  writeNew(out, JSON.stringify(doc, null, 2) + '\n');
   const n = lines.reduce((x, l) => x + l.words.length, 0);
   console.log(`${rel(out)}: ${lines.length} lines (one a cue), ${n} words, ${fix(cues[0].start, 2)} to ${fix(cues[cues.length - 1].end, 2)} s, from ${rel(srt)}`);
   console.log('  each cue\'s words are spread over its time by their length: a cue\'s edges are exact, a word\'s are estimates (align.py song <media> --lyrics <text> times them on the voice)');
@@ -1755,6 +1884,10 @@ function shots() {
   const src = inputPath(positional[0], 'the media: shots <media> --out <dir>');
   const dir = path.resolve(ROOT, opt('out') ?? fail('needs --out <dir> (shots.json and the contact sheets go there)'));
   keepOriginal(dir, opt('out')!, true);
+  // (a file where its folder goes, or a folder where its file goes: refused before anything is read or written)
+  if (existsSync(dir) && !isDir(dir)) fail(`--out ${opt('out')} is a file: shots writes a folder (shots.json and its contact sheets)`);
+  const folderAt = (f: string) => { if (isDir(f)) fail(`--out ${opt('out')}: ${rel(f)} is a folder, where shots writes that file: move it, or another --out`); };
+  folderAt(path.join(dir, 'shots.json'));
   const m = media(src, true, true);
   const from = seconds('from') ?? 0, to = Math.min(seconds('to') ?? m.vdur, m.vdur);
   if (from >= m.vdur) fail(`--from ${from}: past the media's end (${m.vdur.toFixed(2)} s)`);
@@ -1783,16 +1916,17 @@ function shots() {
   const edges = [0, ...cuts.map((c) => c.f), total];
   const list = edges.slice(0, -1).map((f, i) => ({ start: t4(f / F), end: t4(edges[i + 1] / F), f0: f, f1: edges[i + 1] }));
   const ROWS = 6; // (shots on a contact sheet)
-  // (nothing it writes replaces the media it reads)
-  for (const f of ['shots.json', ...Array.from({ length: Math.ceil(list.length / ROWS) }, (_, k) => `shots-${k + 1}.png`)].flatMap((x) => [path.join(dir, x), partName(path.join(dir, x))])) {
+  // (nothing it writes replaces the media it reads, nor is a folder where a file of it goes: both refused before
+  // anything is written)
+  for (const f of ['shots.json', ...Array.from({ length: Math.ceil(list.length / ROWS) }, (_, k) => `shots-${k + 1}.png`)].map((x) => path.join(dir, x))) {
     if (sameFile(src, f)) fail(`--out ${opt('out')}: ${rel(f)} is the media it reads: another folder, so the media stays as it was`);
+    folderAt(f);
   }
-  mkdirSync(dir, { recursive: true });
-  // (each file written new under its .part name, then put in place, as every mode writes)
-  const listFile = path.join(dir, 'shots.json'), listPart = partName(listFile);
-  writing(listPart);
-  writeNew(listPart, JSON.stringify(list.map(({ start, end }) => ({ start, end })), null, 2) + '\n');
-  place(listPart, listFile);
+  try { mkdirSync(dir, { recursive: true }); }
+  catch (e) { fail(`--out ${opt('out')}: can't make that folder (${(e as Error).message})`); }
+  // (each file written to a new file of its own, then put in place, as every mode writes)
+  const listFile = path.join(dir, 'shots.json');
+  writeNew(listFile, JSON.stringify(list.map(({ start, end }) => ({ start, end })), null, 2) + '\n', '.json');
 
   // contact sheets: each shot's first, middle and last frame, the centred 9:16 window outlined
   const tw = m.w >= m.h ? 480 : 270, th2 = even(tw * m.h / m.w), band = 24, pad = 6;
@@ -1829,10 +1963,9 @@ function shots() {
         labels.push(label(`middle ${at[1]} s`, pad + (tw + pad) + 6, y, 15));
         labels.push(label(`last ${at[2]} s`, pad + 2 * (tw + pad) + 6, y, 15));
       });
-      const out = path.join(dir, `shots-${k}.png`), sheetPart = partName(out);
+      const out = path.join(dir, `shots-${k}.png`), sheetPart = claim(out, '.png');
       const tile = `tile=3x${part.length}:padding=${pad}:margin=${pad}:color=0x1c1c1c`;
-      const args = (lab: boolean) => ['-loglevel', 'error', '-framerate', '1', '-i', path.join(seq, '%04d.png'), '-vf', lab && labels.length ? `${tile},${labels.join(',')}` : tile, '-frames:v', '1', '-update', '1', fresh(sheetPart)];
-      writing(sheetPart);
+      const args = (lab: boolean) => ['-loglevel', 'error', '-framerate', '1', '-i', path.join(seq, '%04d.png'), '-vf', lab && labels.length ? `${tile},${labels.join(',')}` : tile, '-frames:v', '1', '-update', '1', sheetPart];
       if (!hasFilter('drawtext') || run(FFMPEG, ['-nostdin', '-hide_banner', '-y', ...args(true)]).code !== 0) ffmpeg(args(false), 'tiling the contact sheet', sheetPart);
       place(sheetPart, out);
       sheets.push(out);
@@ -1933,10 +2066,9 @@ function cut() {
   // 0.4333 s), and silence fills that, never the sound after the edge (a click at 0.425 s was heard)
   const snd = m.a ? soundOn(m, a, dur, st.end) : undefined;
   if (snd) graph += `;[1:${m.a.index}]${snd.filter}[a]`;
-  // (its .part name made free first (fresh): ffmpeg writing over a hard link there wrote through it)
-  const part = fresh(partOf(out));
-  writing(part);
-  ffmpeg([...seekArgs(seek), '-t', st.span.toFixed(6), '-i', src, ...(snd ? snd.input : []), '-filter_complex', graph, '-map', '[v]', ...(snd ? ['-map', '[a]'] : []),
+  // (a new file of its own, which ffmpeg writes: writing over a hard link at a fixed .part name wrote through it)
+  const part = claim(out);
+  ffmpeg([...WHOLE, ...seekArgs(seek), '-t', st.span.toFixed(6), '-i', src, ...(snd ? snd.input : []), '-filter_complex', graph, '-map', '[v]', ...(snd ? ['-map', '[a]'] : []),
     '-frames:v', String(total), '-c:v', 'libx264', '-preset', 'medium', '-crf', '16', '-pix_fmt', 'yuv420p',
     ...(snd ? ['-c:a', 'aac', '-b:a', '320k', '-ar', '48000', '-ac', '2'] : []), '-movflags', '+faststart', part], `cutting ${rel(src)}`, part);
   // (the frames written, counted as a player shows them: a cut that says 90 frames and holds 60 isn't left as one)
@@ -2064,7 +2196,7 @@ function audio() {
     const cutWav = path.join(work, 'cut.wav');
     const s = soundOn(m, a, dur);
     const fades = [fi > 0 ? `afade=t=in:st=0:d=${fi}` : '', fo > 0 ? `afade=t=out:st=${(dur - fo).toFixed(6)}:d=${fo}` : ''].filter(Boolean);
-    ffmpeg([...s.input, '-map', `0:${m.a.index}`, '-af', [s.filter, ...fades].join(','), '-c:a', 'pcm_f32le', cutWav], `cutting ${rel(src)}`);
+    ffmpeg([...WHOLE, ...s.input, '-map', `0:${m.a.index}`, '-af', [s.filter, ...fades].join(','), '-c:a', 'pcm_f32le', cutWav], `cutting ${rel(src)}`);
     const before = loudness(cutWav);
     // 2. one gain: toward the target, no further than the -1.5 dBTP ceiling allows (room for the AAC encode, which
     // moves peaks a little: the delivered file stays at or under -1 dBTP)
@@ -2081,9 +2213,8 @@ function audio() {
     let after = loudness(path.join(work, 'out.wav'));
     // (the gain is linear, so the peak moves with it; a rounding past the ceiling is taken back once)
     if (after.TP > CEIL + 0.01 && Number.isFinite(after.TP)) { gain -= after.TP - CEIL + 0.02; write(gain); after = loudness(path.join(work, 'out.wav')); }
-    const part = partOf(out);
-    writing(part);
-    copyNew(path.join(work, 'out.wav'), part);
+    const part = claim(out);
+    copyFileSync(path.join(work, 'out.wav'), part);
     place(part, out);
     console.log(`audio: ${rel(src)} ${fix(a)}-${fix(b)} s (${dur.toFixed(3)} s, ${s.samples} samples) -> ${rel(out)}: 48 kHz stereo, 24-bit; ${fi || fo ? `fades ${fi} s in, ${fo} s out` : 'no fades'}`);
     console.log(`  measured  ${db(before.I, 'LUFS')} integrated, true peak ${db(before.TP, 'dBTP')}, loudest 3 s ${db(before.S, 'LUFS')}`);
@@ -2273,11 +2404,8 @@ function captions() {
   // show, and is refused before anything is written, as parseSrt refuses one that ends before it starts)
   for (const c of cues) if (!(centis(c.ms[1]) > centis(c.ms[0]))) broke(`${rel(srt)}: ${c.name} is ${assTime(c.ms[0])} to ${assTime(c.ms[1])} in ASS, which times captions to a hundredth of a second: it would never show, so nothing is written. Make it a hundredth of a second long or more, or fix that cue`);
   const events = cues.map((c) => `Dialogue: 0,${assTime(c.ms[0])},${assTime(c.ms[1])},Default,,0,0,0,,${c.lines.map((l) => assText(l, c.vtt)).join('\\N')}`);
-  // (written new under its .part name, then put in place, as every mode writes)
-  const part = partOf(out);
-  writing(part);
-  writeNew(part, [...head, ...events, ''].join('\n'));
-  place(part, out);
+  // (written to a new file of its own, then put in place, as every mode writes)
+  writeNew(out, [...head, ...events, ''].join('\n'));
 
   // the report: the longest line, against the box
   const lines = cues.flatMap((c, i) => c.lines.map((l) => ({ text: plain(l, c.vtt), cue: i })));
@@ -2434,7 +2562,7 @@ function burn() {
   // B-frames cost a quarter more bytes on rendered motion graphics at CRF 18 (8.07 MB against 6.23 for 8 s of
   // 1080p60), about none on camera footage)
   const noEdits = opts.has('no-edit-lists');
-  const part = partOf(out);
+  let part = ''; // (a new file of its own, made at the first encode: claim)
   // (no -t: the picture ends at its frames (-frames:v), the sound at its samples (soundOn). ffmpeg's -t left out a
   // constant rate's last frame: 239 frames at 60 fps written at 30 were 119 of 120 under -t 3.983333)
   const tail = ['-movflags', '+faststart', '-f', 'mp4'];
@@ -2461,11 +2589,11 @@ function burn() {
     if (want < 1) fail(`${rel(pic)} is ${m.frames!.pts.length} frame${m.frames!.pts.length === 1 ? '' : 's'}, ${length.toFixed(3)} s: ${+(length * made!.fps).toFixed(3)} of a frame at ${made!.text} fps, which rounds (half up) to no frame, so nothing is written. Burn it without --fps, or a longer picture`);
     outLen = made ? want * made.den / made.num : length;
     snd = has ? soundOn(heardIn, 0, outLen) : undefined;
-    const args = ['-i', pic, ...(sound ? ['-i', sound] : []), '-map', `0:${m.v.index}`, ...(has ? ['-map', sound ? `1:${aIn!.a.index}` : `0:${m.a.index}`] : []),
+    part ||= claim(out);
+    const args = [...WHOLE, '-i', pic, ...(sound ? ['-i', sound] : []), '-map', `0:${m.v.index}`, ...(has ? ['-map', sound ? `1:${aIn!.a.index}` : `0:${m.a.index}`] : []),
       '-vf', vfOf(made), '-frames:v', String(want), '-c:v', 'libx264', '-profile:v', 'high', '-preset', 'medium', '-crf', '18', '-maxrate', `${MAX_MBPS}M`, '-bufsize', `${+bufMb.toFixed(2)}M`, '-pix_fmt', 'yuv420p',
       ...(noEdits ? ['-bf', '0'] : []), '-g', String(Math.max(1, Math.round(2 * (made ? made.fps : m.fps)))), '-flags', '+cgop',
       ...(snd ? ['-af', snd.filter, ...AAC] : []), ...tail, part];
-    writing(fresh(part));
     ffmpeg(args, `burning ${rel(out)}`, part);
   };
   encode(capped);
@@ -2521,10 +2649,10 @@ function burn() {
           const was = peak;
           gain -= was - TP_MAX + 0.5;
           const again = path.join(work, 'again.mp4');
-          ffmpeg(['-i', part, ...snd.input, '-map', '0:v:0', '-map', `1:${heardIn.a.index}`, '-c:v', 'copy', '-af', `${sndFilter},volume=${gain.toFixed(2)}dB`, ...AAC, ...tail, again],
+          ffmpeg([...WHOLE, '-i', part, ...snd.input, '-map', '0:v:0', '-map', `1:${heardIn.a.index}`, '-c:v', 'copy', '-af', `${sndFilter},volume=${gain.toFixed(2)}dB`, ...AAC, ...tail, again],
             `encoding ${rel(out)}'s sound again`);
           peak = loudness(again).TP;
-          copyNew(again, part);
+          copyFileSync(again, part);
           notes.push(`the AAC encode took the true peak to ${db(was, 'dBTP')}, over ${TP_MAX} dBTP: the sound encoded again (try ${k} of ${TRIES}), ${gain.toFixed(2)} dB from its source, the picture as it was: ${db(peak, 'dBTP')}`);
         }
       } finally { drop(work); }
@@ -2545,7 +2673,7 @@ function burn() {
         rmSync(part, { force: true });
         broke(`this ffmpeg (${FFMPEG}) wrote edit lists in ${left} track${left === 1 ? '' : 's'} though told to write none (-use_editlist 0): ${rel(out)} isn't written`);
       }
-      copyNew(bare, part);
+      copyFileSync(bare, part);
     } finally { drop(work); }
   }
   place(part, out);
@@ -2631,10 +2759,9 @@ function sheet() {
     // (a sheet of one or two frames is widened for its legend's lines)
     const tile = `tile=${cols}x${rows}:padding=${pad}:margin=${pad}:color=0x1c1c1c${legendH ? `,pad=w=${filterValue('max(iw,500)')}:h=ih+${legendH}:x=0:y=0:color=0x1c1c1c` : ''}`;
     const legendLabels = legend.map((l, i) => label(l, pad + 4, sheetH + 6 + i * 24, 16, i === legend.length - 1 ? '0xbbbbbb' : 'white'));
-    const part = partOf(out);
-    writing(part);
+    const part = claim(out);
     const args = (lab: boolean) => ['-loglevel', 'error', '-framerate', '1', '-i', path.join(work, '%03d.png'), '-vf',
-      lab ? [tile, ...labels, ...legendLabels].join(',') : tile, '-frames:v', '1', '-update', '1', fresh(part)];
+      lab ? [tile, ...labels, ...legendLabels].join(',') : tile, '-frames:v', '1', '-update', '1', part];
     let labelled = hasFilter('drawtext') && run(FFMPEG, ['-nostdin', '-hide_banner', '-y', ...args(true)]).code === 0;
     if (!labelled) ffmpeg(args(false), 'tiling the sheet', part);
     place(part, out);

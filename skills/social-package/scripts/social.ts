@@ -78,20 +78,23 @@
 //          Exit 1 on a FAIL, 2 when the command is wrong.
 //   cover: bun <skill>/scripts/social.ts cover <video | image.png> [--at <s | m:ss>] --out <cover.jpg> [--preview <png>]
 //          The frame on screen at --at (the last one shown at or before it, in seconds from its first frame, and
-//          before the picture's end; the first frame without it) of its first video stream (the one it reports),
+//          before the picture's end, both read exactly on the stream's clock; the first frame without it) of its
+//          first video stream (the one it reports),
 //          at the size it shows, in square pixels (a video of non-square pixels, 720x480 of 2:3 shown square,
 //          gives 480x480), or the image given at its own size, as an sRGB JPEG, about quality 93, lowered until
 //          the file is under 8 MB (Instagram's limit for a cover; the others take more). --preview: a PNG of it
 //          at full size, beside the centre 3:4 the Instagram profile grid shows and small (135 px wide, as a feed
 //          shows a cover), labelled. --out and --preview never name the source or each other, by another name or
-//          a hard link either, nor do their .part names (cover.part.jpg). Each is written as its .part, made new
-//          (a stale one removed first), then renamed into place: a hard link at either name leaves the file it
-//          links to as it was.
+//          a hard link either. Each is written whole into a file made new beside it under a name of the run's own
+//          (cover.3f9a2c71.part.jpg, created exclusively), then renamed into place: a hard link at either name
+//          leaves the file it links to as it was, and a file already beside it (cover.part.jpg, the user's or an
+//          earlier output) is never touched.
 //
 // Every limit is in LIMITS below, with where it is documented and the day that page was read. They change
 // often: when a platform's own page says otherwise, the page is right, and LIMITS is what to update.
 
-import { closeSync, constants as fsConstants, copyFileSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { closeSync, copyFileSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { TLD_COUNTRY, TLD_GENERIC } from './twitter-text-tlds';
@@ -418,6 +421,16 @@ function parseClock(s: string): number | undefined {
     return (m[1] ? +m[1] * 3600 : 0) + +m[2] * 60 + +m[3];
   }
   return /^\d+(\.\d+)?$/.test(s.trim()) ? +s : undefined;
+}
+/** The same time exactly, as a fraction of whole numbers (`num`/`den`, den a power of ten), for comparing with a
+ *  stream's clock in its own ticks, where a float can land either side (350 ticks of 1/1000 s are 0.35000000000000003
+ *  s as one); undefined where parseClock gives none. */
+function exactClock(s: string): { num: bigint; den: bigint } | undefined {
+  if (parseClock(s) === undefined) return undefined;
+  const parts = s.trim().split(':'), [whole, frac = ''] = parts.pop()!.split('.');
+  const den = 10n ** BigInt(frac.length);
+  const minutes = parts.reduce((a, p) => a * 60n + BigInt(p), 0n);
+  return { num: (minutes * 60n + BigInt(whole)) * den + BigInt(frac || '0'), den };
 }
 const chars = (s: string) => [...s].length;
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
@@ -1855,20 +1868,23 @@ function sameFile(a: string, b: string): boolean {
     return x.ino !== 0n && x.ino === y.ino && x.dev === y.dev; // (0: a file system that gives no file numbers)
   } catch { return false; } // (one of them doesn't exist yet)
 }
-/** An output's .part name, beside it (cover.jpg's is cover.part.jpg): the file it is written as until it is whole. */
-const partOf = (out: string) => { const ext = path.extname(out); return `${out.slice(0, out.length - ext.length)}.part${ext}`; };
-/** Clears an output's .part name for a file made new there: a stale one, left by a run that stopped, is removed, its
- *  name only (a .part that is a hard link to another file leaves that file as it was, where writing into it would
- *  write into that file). */
-function clearPart(part: string) {
-  try { rmSync(part, { force: true }); }
-  catch (e) { fail(`can't remove ${rel(part)}, left by an earlier run (${(e as Error).message}): remove it and run again`); }
-}
-/** Puts a whole output in place: its .part renamed over it, which replaces the name and never writes into the file
- *  that had it (an --out that is a hard link to another file leaves that file as it was). */
-function putInPlace(part: string, out: string) {
+/** Writes `bytes` as the file `out`, whole: first into a file made new beside it, under a name of the run's own
+ *  (cover.3f9a2c71.part.jpg, its extension kept), created exclusively (another name where one is there), so it is
+ *  never a file already there (the user's, an earlier output named cover.part.jpg) nor a hard link to one; then
+ *  renamed over `out`, which replaces the name and never writes into the file that had it (an --out that is a hard
+ *  link to another file leaves that file as it was). The run removes that file only, and only if it fails. */
+function writeWhole(out: string, bytes: Uint8Array) {
+  const ext = path.extname(out), base = out.slice(0, out.length - ext.length);
+  let part = '', fd = -1;
+  for (let tries = 1; fd < 0; tries++) {
+    part = `${base}.${randomBytes(4).toString('hex')}.part${ext}`;
+    try { fd = openSync(part, 'wx'); }
+    catch (e) { if ((e as NodeJS.ErrnoException).code !== 'EEXIST' || tries >= 20) fail(`can't write beside ${rel(out)} (${(e as Error).message})`); }
+  }
+  try { writeFileSync(fd, bytes); closeSync(fd); }
+  catch (e) { try { closeSync(fd); } catch {} rmSync(part, { force: true }); fail(`can't write ${rel(out)} (${(e as Error).message})`); }
   try { renameSync(part, out); }
-  catch (e) { fail(`can't replace ${rel(out)} (${(e as Error).message}): is it open? Close it and run again; the new file is ${rel(part)}`); }
+  catch (e) { rmSync(part, { force: true }); fail(`can't replace ${rel(out)} (${(e as Error).message}): is it open? Close it and run again`); }
 }
 function cover() {
   if (positional.length !== 1) fail('cover takes one video or image: bun <skill>/scripts/social.ts cover out/<video>/shorts/<name>/<name>.en.mp4 --at 3.2 --out out/<video>/shorts/<name>/cover.jpg');
@@ -1882,40 +1898,49 @@ function cover() {
   const previewArg = opt('preview');
   if (previewArg && !/\.png$/i.test(previewArg)) fail(`--preview ${previewArg}: the preview is a PNG (.png)`);
   if (previewArg && (sameFile(path.resolve(previewArg), src) || sameFile(path.resolve(previewArg), outFile))) fail(`--preview ${previewArg} names the source or the cover: write the preview to another file`);
-  // (nor their .part names, cleared before each is written: the source stays as it was, under its own name or a hard
-  // link)
-  if (sameFile(partOf(outFile), src)) fail(`--out ${outArg}: its .part name, ${rel(partOf(outFile))}, is the source: write the cover to another file`);
-  if (previewArg && sameFile(partOf(path.resolve(previewArg)), src)) fail(`--preview ${previewArg}: its .part name, ${rel(partOf(path.resolve(previewArg)))}, is the source: write the preview to another file`);
+  // (a folder there can't be replaced by a file: said before any work, not at the end)
+  for (const [k, p] of [['out', outFile], ['preview', previewArg && path.resolve(previewArg)]] as const) {
+    if (p && existsSync(p) && statSync(p).isDirectory()) fail(`--${k} ${opt(k)} is a folder: name a file`);
+  }
   const image = /\.(png|jpe?g|webp|bmp|tiff?)$/i.test(src);
   if (image && opts.has('at')) fail('--at picks a frame of a video: an image is its own frame');
-  let at = 0;
+  // (--at as a float for the seek with no frames read, and exactly as typed, a fraction, for the stream's clock)
+  let at = 0, atX = { num: 0n, den: 1n };
   if (opts.has('at')) {
-    const a = parseClock(opt('at')!);
-    if (a === undefined) fail(`--at ${opt('at')}: use seconds (3.2) or m:ss (0:03)`);
-    at = a;
+    const a = parseClock(opt('at')!), x = exactClock(opt('at')!);
+    if (a === undefined || !x) fail(`--at ${opt('at')}: use seconds (3.2) or m:ss (0:03)`);
+    [at, atX] = [a, x];
   }
   // (a video's frames read too, for the one on screen at --at)
   const { media: m, error } = probe(src, !image);
   if (!m?.video) fail(`${positional[0]}: ${error ? `ffprobe can't read it (${error})` : 'no picture in it'}`);
   const v = m.video;
+  // its frames on the stream's own clock (probe's: each frame's time in ticks after the first, a tick n/d s), where
+  // they were read; --at is compared with them in whole numbers, at x d against ticks x n, read exactly as typed (a
+  // float can land either side of an edge: 350 ticks of 1/1000 s are 0.35000000000000003 s as one)
+  const c = !image && v.origin !== undefined && v.span !== undefined ? v.clock : undefined;
+  const [N, D] = c ? [BigInt(c.n), BigInt(c.d)] : [1n, 1n], upTo = atX.num * D;
+  const reaches = (ticks: number) => BigInt(Math.round(ticks)) * N * atX.den <= upTo;
   // --at falls before the picture's end: with its frames read, counted from its first shown frame to the end of its
   // last, the picture's length check reports (its span: 30 frames shown from 2 s of a file whose sound runs 0 to 3 s
-  // last 1 s, and --at 1.5 is past them); with none read, the file's length
-  if (!image && v.clock && v.origin !== undefined && v.span !== undefined) {
-    const whole = m.duration !== undefined && Math.abs(m.duration - v.span) > 5e-4 ? ` of the ${m.duration.toFixed(2)} s file` : '';
-    const from = v.origin > 5e-4 || whole ? `, its picture from its first frame (at ${v.origin.toFixed(2)} s${whole})` : '';
-    if (at >= v.span) fail(`--at ${at}: the video lasts ${v.span.toFixed(2)} s${from}`);
+  // last 1 s, and --at 1.5 is past them; seven frames at 20 fps on a 1/1000 s clock end at 350 ticks, and --at 0.35
+  // is past them, 0.349 not); with none read, the file's length
+  if (c) {
+    const whole = m.duration !== undefined && Math.abs(m.duration - v.span!) > 5e-4 ? ` of the ${m.duration.toFixed(2)} s file` : '';
+    const from = v.origin! > 5e-4 || whole ? `, its picture from its first frame (at ${v.origin!.toFixed(2)} s${whole})` : '';
+    if (reaches(c.span)) fail(`--at ${at}: the video lasts ${v.span!.toFixed(2)} s${from}`);
   } else if (!image && m.duration !== undefined && at >= m.duration) fail(`--at ${at}: the video lasts ${m.duration.toFixed(2)} s`);
   // the frame on screen at --at: the last one shown at or before it, on the stream's own clock from its first shown
   // frame (probe's), taken from where it starts, as shorts.ts's sheet takes its frames: a seek to --at itself passes
   // a frame shown across that time by (the last of a 6 s, 30 fps video, shown from 5.967 s, at 5.99), and takes the
   // next or none. With no frames read, the seek is to --at
-  let seek = at, shownFrom = at;
-  if (!image && v.clock && v.origin !== undefined) {
-    const { ticks, n, d } = v.clock, upTo = (at + 1e-6) * d / n;
+  let seek = at, shownFrom = at, startsAt = true;
+  if (c) {
+    const { ticks, n, d } = c;
     let k = 0;
-    while (k + 1 < ticks.length && ticks[k + 1] <= upTo) k++;
+    while (k + 1 < ticks.length && reaches(ticks[k + 1])) k++;
     shownFrom = ticks[k] * n / d;
+    startsAt = BigInt(ticks[k]) * N * atX.den === upTo;
     // (half a millisecond early: ffmpeg's seek keeps the frames from the time it is given, and its rounding to the
     // stream's clock mustn't pass this one by)
     seek = Math.max(0, v.origin + shownFrom - 0.0005);
@@ -1964,17 +1989,16 @@ function cover() {
       best = under;
     }
     const { q, size: written } = best;
-    // (written as a file made new, its .part, then put in place: never into a file --out names, which can be a hard
-    // link to another)
+    // (written whole as a file made new, then renamed into place: never into a file --out names, which can be a hard
+    // link to another, nor over one beside it)
     mkdirSync(path.dirname(outFile), { recursive: true });
-    const part = partOf(outFile);
-    clearPart(part);
-    copyFileSync(best.f, part, fsConstants.COPYFILE_EXCL);
-    putInPlace(part, outFile);
+    writeWhole(outFile, readFileSync(best.f));
     const quality = jpegQuality(readFileSync(outFile));
-    // (the time the frame taken starts, where that isn't --at)
-    const from = Math.abs(shownFrom - at) > 1e-6 ? `, shown from ${shownFrom.toFixed(3)} s` : '';
-    const what = image ? rel(src) : `the frame at ${at.toFixed(2)} s of ${rel(src)}${from}${opts.has('at') ? '' : ' (the first; --at <s> picks another)'}`;
+    // (the time the frame taken starts, where that isn't --at exactly; with no frames read, --at)
+    const from = !startsAt ? `, shown from ${shownFrom.toFixed(3)} s` : '';
+    // (--at to as many decimals as it was given, two at least: 0.349 isn't said as 0.35)
+    const atText = at.toFixed(Math.max(2, atX.den.toString().length - 1));
+    const what = image ? rel(src) : `the frame at ${atText} s of ${rel(src)}${from}${opts.has('at') ? '' : ' (the first; --at <s> picks another)'}`;
     console.log(`${rel(outFile)}: ${W}x${H} JPEG, ${bytes(written)}, about quality ${quality ?? '?'} (ffmpeg -q:v ${q}), sRGB; ${what}`);
     if (squared) console.log(`  drawn as the video shows it, in square pixels: it stores ${v.w}x${v.h} of ${v.sar} pixels`);
     const shape = shapeOf(W, H);
@@ -2053,14 +2077,13 @@ function previewSheet(jpg: string, W: number, H: number, outPng: string, tmp: st
     const draw = texts.map((_, i) => `drawtext=fontfile=label${path.extname(font!)}:textfile=label${i}.txt:expansion=none:fontsize=${fs}:fontcolor=0xF2F2F2:line_spacing=${Math.round(fs / 4)}:x=${[x1, x2, x3][i]}:y=${pad}`).join(',');
     graph.push(`[o3]${draw}[out]`);
   }
-  // (ffmpeg makes its .part new, the name cleared first, then it is put in place: never written into a file --preview
-  // names, which can be a hard link to another)
+  // (ffmpeg writes it in the run's own folder, then it is written whole beside --preview and renamed into place: never
+  // into a file --preview names, which can be a hard link to another, nor over one beside it)
+  const made = path.join(tmp, 'preview.png');
+  const r = run([FFMPEG, '-v', 'error', '-y', '-i', jpg, '-filter_complex', graph.join(';'), '-map', '[out]', '-frames:v', '1', made], tmp);
+  if (r.code !== 0 || !existsSync(made)) { console.log(`  no preview: ffmpeg said ${r.err.trim().split('\n').pop()}`); process.exit(1); }
   mkdirSync(path.dirname(outPng), { recursive: true });
-  const part = partOf(outPng);
-  clearPart(part);
-  const r = run([FFMPEG, '-v', 'error', '-y', '-i', jpg, '-filter_complex', graph.join(';'), '-map', '[out]', '-frames:v', '1', part], tmp);
-  if (r.code !== 0 || !existsSync(part)) { rmSync(part, { force: true }); console.log(`  no preview: ffmpeg said ${r.err.trim().split('\n').pop()}`); process.exit(1); }
-  putInPlace(part, outPng);
+  writeWhole(outPng, readFileSync(made));
   console.log(`${rel(outPng)}: the cover ${k < 1 ? `drawn at ${dw}x${dh}` : 'at full size'} (yellow: the centre 3:4 the Instagram profile grid shows, ${cw}x${ch} from y ${cy} to ${cy + ch}), that crop, and ${sw} px wide as a feed shows it${labels ? '' : `; unlabelled (${font ? "this ffmpeg can't draw text" : 'no font found'})`}`);
 }
 

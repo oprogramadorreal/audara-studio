@@ -89,8 +89,8 @@ Footage, a screen recording, a video made elsewhere. One static window per shot,
    recording, a screen capture, a steady one with a dropped frame: judged from the frames a player shows,
    those an edit list hides left out) comes out at a constant rate, its own, and `cut` says which, where the
    frames left it, and the first frame's time. Each frame of the constant copy is the source's frame on screen
-   at that frame's time, in the source's true time (a regular picture's frames on their grid: 67 ms on a
-   millisecond clock is 66.667), so the first is the frame nearest A even in a burst (a 120 fps opening made 24
+   at that frame's time, in the source's true time (a regular picture's frames on their grid, its phase
+   included: 67 ms on a millisecond clock is 66.667; any other picture's as stamped), so the first is the frame nearest A even in a burst (a 120 fps opening made 24
    lost its first frame), and how frames are picked never changes how many there are, and the sound stops at the source's frame edge nearest B, silence after it to the copy's last
    frame's end (a click past B was heard). `burn --fps` takes frames the same way. A picture runs to the end of its last frame, even past the
    length its stream records, and a last frame held past its rate's frame is repeated through its end (60
@@ -101,15 +101,20 @@ Footage, a screen recording, a video made elsewhere. One static window per shot,
    its clock: a download cut short; one frame left, when its container states more, and its packet's duration
    leaves half a frame or more of what it says) is refused before anything is written, at any `--fps`, and `check` fails
    it, by the rule social-package's check keeps. `cut` and `burn` count the frames they wrote and write
-   nothing (exit 1) on any other count. Every step reads the picture `check` reads, the file's first video
+   nothing (exit 1) on any other count, and a packet in the range that doesn't decode fails the run (exit 1)
+   rather than being filled by the frame before it. A regular picture on a coarse clock is cut at its own
+   rate, not its clock's (30 fps on a 1/40 s clock was cut at 40, every third frame twice). Every step reads the picture `check` reads, the file's first video
    stream that isn't a cover image, and its sound by stream too: with a second, larger video stream, `shots`
    and `sheet` once showed that one and `cut` the other.
 
 Shorts write nothing in a project video's folder (one with a `video.json`) but inside its `shorts/` (the
-short's record and captions): an `--out` anywhere else in `videos/<video>/`, by its name or where a link leads,
-is refused whatever was read (a dub's cut written to `audio/mix.wav` replaced the original's mix, and so did the
-passage's own sound read from `out/`), and its files go to `out/<video>/shorts/<name>/`. Every file is made new
-and then put in its place, so a hard link at its name or its `.part` name leaves the other file as it was.
+short's record and captions), nor in any folder it reaches through a link, nor over a file its `video.json`
+names: an `--out` there, by any name, is refused whatever was read (a dub's cut written to `audio/mix.wav`
+replaced the original's mix, and so did the passage's own sound read from `out/`, and a write through a chain of
+links), and its files go to `out/<video>/shorts/<name>/`. On Windows a name ending in a dot or a space, or holding
+a colon, is refused too: it names another file there. Every file is written whole into a new file of the run's
+own beside it, created so no other file can be that one, then renamed into place: a hard link at its name, or a
+file already beside it, is left as it was. An existing folder at `--out` is refused before anything is written.
 
 Say which shots were cropped where and which were fit, and why. No tracking model joins this: the tools that
 track a subject are unmaintained or heavy, and a choice per shot made by looking is what editors do anyway.

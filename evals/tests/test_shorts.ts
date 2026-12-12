@@ -85,18 +85,21 @@
 // steady 60 on one passes, at lengths and a first timestamp that round its ends apart, a steady 41 and
 // a steady 40.5 name X's 40, 30 fps with one stray frame doesn't, frames are counted on the packets, and a copy with
 // no edit lists is the stretch's length with the AAC priming); nothing written in a project's video folder (any with
-// a video.json, whatever is read, by its name or through a junction, a shorts/ junction elsewhere kept too) but
-// inside its own shorts/ folder, a folder without one left free; a hard link at an output's name or its .part name
-// replaced, never written through; a variable rate made constant from its first frame, its sound to the edge it
-// picked and silence after, and a cap showing at each slot the frame on screen then in the source's true time (a
-// regular picture's on its grid), its end kept (500 frames at 30 made 29.97 are 500); every read of the picture in
-// the stream media() chose; a download cut to one packet short by its frame count; an SRT's < and > as text, a
-// WebVTT's entities too; a cue's times in whole milliseconds, one under a hundredth of a second in ASS refused; snap
-// refusing edges that make no whole frame at the cut's rate. The project sits in a folder whose name has a space
+// a video.json, whatever is read, by its name, through a junction or a junction to one, an 8.3 name or
+// \\localhost\c$, a shorts/ junction elsewhere kept too) but inside its own shorts/ folder, nor over a file its
+// video.json names, a folder without one left free; every write to a new file of the run's own, a hard link at the
+// output replaced and a file at an old .part name kept; --out naming a folder refused before anything is touched; a
+// packet that doesn't decode stopping cut, burn and audio; a variable rate made constant from its first frame, its
+// sound to the edge it picked and silence after, and a cap showing at each slot the frame on screen then in the
+// source's true time (a regular picture's on its grid from its phase, an irregular one's by its own timestamps), its
+// end kept (500 frames at 30 made 29.97 are 500); a cut from a coarse clock's frame starting on it; every read of
+// the picture in the stream media() chose; a download cut to one packet short by its frame count; an SRT's < and >
+// as text, a WebVTT's entities too; a cue's times in whole milliseconds, one under a hundredth of a second in ASS
+// refused; snap refusing edges that make no whole frame at the cut's rate. The project sits in a folder whose name has a space
 // and an apostrophe, as the ass filter's path escaping has to survive. No paid call; dub.py is a stand-in
 // beside a copy of the script, except one run of the real one (through uv), which finds no job. Needs ffmpeg with libass and drawtext on PATH (or FFMPEG), and uv; the WebM case needs
 // libvpx-vp9 and libopus (skipped, said, without). Run: bun evals/tests/test_shorts.ts
-import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -184,6 +187,9 @@ function boxPaths(file: string): string[] {
   return out;
 }
 const json = (s: string) => { try { return JSON.parse(s); } catch { return {}; } };
+/** Whether a run left a file of its own in `dir` (in the project): one it writes under a name of its own until it is
+ *  placed (x.<6 hex>.part.mp4 for x.mp4), `stem` its output's name without the extension. */
+const leftIn = (dir: string, stem: string) => { try { return readdirSync(path.join(root, dir)).some((f) => f.startsWith(`${stem}.`) && /^\.[0-9a-f]{6}\.part\./.test(f.slice(stem.length))); } catch { return false; } };
 /** An MP4 (its index after its media) copied with its picture's last sample made to last `ticks` of its clock: the
  *  last entry of its stts split off (the index 8 bytes longer, the media where it was), and the track's, its media's
  *  and the file's durations and its edit list lengthened to match, as a muxer writes a held last frame. */
@@ -1222,7 +1228,7 @@ try {
     const out = p.stdout.toString() + p.stderr.toString();
     expect('burn --fps 30: a written file over the cap on its own clock (the fps filter left out) is refused, nothing placed (exit 1)',
       p.exitCode === 1 && /the encoded picture's frames 0 to 10 \(0\.000-0\.222 s\) come at 45 fps on its 1\/\d+ s clock, over --fps 30/.test(out)
-      && !existsSync(path.join(root, 'out', 'tick90.nofps.mp4')) && !existsSync(path.join(root, 'out', 'tick90.nofps.part.mp4')), out);
+      && !existsSync(path.join(root, 'out', 'tick90.nofps.mp4')) && !leftIn('out', 'tick90.nofps'), out);
   } finally { rmSync(capDir, { recursive: true, force: true }); }
   // (on a 1/75 s clock two ticks are 37.5 fps, each gap exactly half a tick under 1/30 s, which the burst rule once
   // let through as rounding, to be encoded again when the finer clock it is written on showed it over. By the rate
@@ -1463,7 +1469,7 @@ try {
   const said60 = /short\.mp4: its stream says 2\.000 s \(60 frames at 30\/1 fps\) and its packets hold [\d.]+ s \(\d+ frames\): the file is short of what it says/;
   expect('cut and burn: a download cut short, whose index says more frames than its packets hold, is refused before anything is written (exit 1), nothing left as the output',
     +vs(probe('short.mp4'))?.nb_frames === 60 && rsc.code === 1 && said60.test(rsc.out) && rsb.code === 1 && said60.test(rsb.out)
-    && !['out/short.cut.mp4', 'out/short.cut.part.mp4', 'out/short.burn.mp4', 'out/short.burn.part.mp4'].some((f) => existsSync(path.join(root, f))), `${rsc.out}\n${rsb.out}`);
+    && !['out/short.cut.mp4', 'out/short.burn.mp4'].some((f) => existsSync(path.join(root, f))) && !leftIn('out', 'short.cut') && !leftIn('out', 'short.burn'), `${rsc.out}\n${rsb.out}`);
   ff(['-f', 'lavfi', '-i', 'testsrc2=s=64x64:r=30:d=8', '-vf', "settb=1/15360,setpts='if(lt(N\\,210)\\,N*512\\,if(lt(N\\,222)\\,107520+(N-210)*128\\,109056+(N-222)*512))'", '-fps_mode', 'passthrough',
     '-enc_time_base', '1:15360', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-video_track_timescale', '15360', 'lateburst.mp4']);
   ff(['-i', 'lateburst.mp4', '-c:v', 'libx264', '-preset', 'ultrafast', 'lateburst.plain.mp4']);
@@ -1471,7 +1477,7 @@ try {
     r = run(['burn', 'lateburst.mp4', '--out', 'out/lateburst.mp4']);
     expect('burn: a variable rate ffmpeg writes on a coarser clock than its burst (240 frames, written with some left out) is refused (exit 1), naming --fps, nothing left',
       vs(probe('lateburst.mp4'))?.r_frame_rate === '30/1' && r.code === 1 && /ffmpeg wrote \d+ frames of the 240 the picture has \(a variable rate/.test(r.out) && /--fps makes it a constant rate/.test(r.out)
-      && !existsSync(path.join(root, 'out', 'lateburst.mp4')) && !existsSync(path.join(root, 'out', 'lateburst.part.mp4')), r.out);
+      && !existsSync(path.join(root, 'out', 'lateburst.mp4')) && !leftIn('out', 'lateburst'), r.out);
   } else console.log('skip  burn: a variable rate written with frames left out (this ffmpeg keeps them all)');
   // (codex's ninth review: the frames a player shows, for every rate. 120 fps for a second, then 30 fps for two, in one
   // GOP, stream-copied from 1 s: ffprobe lists the 120 its edit list hides, flagged discard at negative times, then 60
@@ -1600,7 +1606,7 @@ try {
   ff(['-f', 'lavfi', '-i', 'testsrc2=s=64x64:r=120', '-frames:v', '1', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', 'one120.mp4']);
   r = run(['burn', 'one120.mp4', '--fps', '30', '--out', 'out/one30.mp4']);
   expect('burn --fps 30: one frame at 120 fps (8 ms) rounds to no frame at 30: refused before encoding (exit 2), said, nothing left, no .part',
-    r.code === 2 && /0\.25 of a frame at 30\/1 fps, which rounds \(half up\) to no frame/.test(r.out) && !existsSync(path.join(root, 'out', 'one30.mp4')) && !existsSync(path.join(root, 'out', 'one30.part.mp4')), r.out);
+    r.code === 2 && /0\.25 of a frame at 30\/1 fps, which rounds \(half up\) to no frame/.test(r.out) && !existsSync(path.join(root, 'out', 'one30.mp4')) && !leftIn('out', 'one30'), r.out);
   // (codex's eleventh review. 5 and 8: the rate rule, one for every verdict. A steady 60.5 fps, 36 frames timed in
   // milliseconds, and 65 frames of 61 fps from millisecond ticks round((N + 11) x 1000/61) - 180, each copied onto
   // 1/90000 s, are over 60 on both clocks, the stretch named: the 60.5 once passed after the copy, least squares
@@ -1698,7 +1704,7 @@ try {
   const short60 = /cut60\.mp4: its stream says 1\.000 s \(60 frames at 60\/1 fps\) and its packets hold 0\.98\d s \(59 frames\): the file is short of what it says, its last frame missing/;
   expect('cut and burn: a download cut short before its last packet (60 frames in its index, 59 held) is refused before anything is written (exit 1), the file said to be short; the whole file gives 60 frames, the last white',
     truncFixture && r60c.code === 1 && short60.test(r60c.out) && r60b.code === 1 && short60.test(r60b.out)
-    && !['out/cut60.cut.mp4', 'out/cut60.cut.part.mp4', 'out/cut60.burn.mp4', 'out/cut60.burn.part.mp4'].some((f) => existsSync(path.join(root, f)))
+    && !['out/cut60.cut.mp4', 'out/cut60.burn.mp4'].some((f) => existsSync(path.join(root, f))) && !leftIn('out', 'cut60.cut') && !leftIn('out', 'cut60.burn')
     && rwc.code === 0 && wcf.length === 60 && wcf[59]?.luma > 200 && wcf.slice(0, 59).every((q) => q.luma < 120) && rwb.code === 0 && wbf.length === 60 && wbf[59]?.luma > 200,
     `${c60p.slice(-2).join(' ')} (${c60p.length} packets)\n${r60c.out}\n${r60b.out}\n${rwc.out}\n${rwb.out}\n${wcf.length} and ${wbf.length} frames, the last's luma ${wcf[59]?.luma} and ${wbf[59]?.luma}`);
   // (4: one steady count for an uncapped copy. 60 frames at 30 fps on 1/15360 s, the last (white) lasting 128 ticks,
@@ -1802,7 +1808,7 @@ try {
   expect('burn --fps 30 and check: a download cut short before packet 48 (index 60 frames, packets to 0.800 s) or before packet 59 is refused by burn --fps 30 before anything is written (exit 1), and check fails it; the whole file at --fps 30 writes 30 frames',
     c48p.length === 48 && +vs(probe('cut48.mp4'))?.nb_frames === 60 && c48p[47]?.[0] + c48p[47]?.[1] === 800
     && t48.every(({ f, b, c }) => b.code === 1 && new RegExp(`${f}\\.mp4: its stream says 1\\.000 s \\(60 frames at 60/1 fps\\) and its packets hold`).test(b.out)
-      && !existsSync(path.join(root, 'out', `${f}.30.mp4`)) && !existsSync(path.join(root, 'out', `${f}.30.part.mp4`))
+      && !existsSync(path.join(root, 'out', `${f}.30.mp4`)) && !leftIn('out', `${f}.30`)
       && c.code === 1 && /FAIL  the stream says 1\.000 s, its packets reach 0\.(800|98\d) s: a download cut short\?/.test(c.out))
     && w30.code === 0 && ptsOf('out/whole60.30.mp4').length === 30, `${t48.map(({ b, c }) => `${b.out}\n${c.out}`).join('\n')}\n${w30.out}`);
   // (one rule for a download cut short, social.ts's check's too (shortOfStream): the stream's duration half a frame or
@@ -1912,7 +1918,7 @@ try {
   const shortsWritten = existsSync(path.join(root, v, 'shorts', 's1', 'audio.es.wav'));
   expect('audio, burn and shots: nothing is written in a source video\'s folder but its shorts/ folder (exit 2, out/v/shorts/<name>/ named): the original\'s mix.wav left as it was, no new file there, beside its dub\'s track, beside a render or its frames; videos/v/shorts/s1/ takes the short\'s audio',
     original.every(({ o, r }) => r.code === 2 && inV(o).test(r.out)) && mixKept
-    && !['clip.es.wav', 'languages/es/clip.wav', 'render.short.mp4', 'render.short.part.mp4', 'shots'].some((f) => existsSync(path.join(root, v, f)))
+    && !['clip.es.wav', 'languages/es/clip.wav', 'render.short.mp4', 'shots'].some((f) => existsSync(path.join(root, v, f))) && !leftIn(v, 'render.short')
     && inShorts.code === 0 && shortsWritten, `${original.map(({ o, r }) => `${o}: exit ${r.code}\n${r.out}`).join('\n')}\nmix.wav kept: ${mixKept}\n${inShorts.out}`);
   // (put back, should any have been written, so the tests after these see the project as it was)
   writeFileSync(mixFile, mixBytes);
@@ -1988,7 +1994,7 @@ try {
   const short1 = /cut1\.mp4: its stream says 1\.000 s \(60 frames at 60\/1 fps\) and its packets hold 0\.017 s \(1 frame\): the file is short of what it says, its last frames missing \(a download cut short\?\)/;
   expect('check, burn and cut: a download cut to its first packet (60 frames said, one held) is short by its stream\'s frame count: refused (exit 1), nothing written, and failed by check; a one-frame picture that says one frame passes and burns',
     onePacket && c1c.code === 1 && /FAIL  the stream says 1\.000 s, its packets reach 0\.017 s: a download cut short\? \(60 frames at 60\/1 fps said, 1 held/.test(c1c.out)
-    && c1b.code === 1 && short1.test(c1b.out) && c1k.code === 1 && short1.test(c1k.out) && !['cut1.mp4', 'cut1.part.mp4', 'cut1.cut.mp4', 'cut1.cut.part.mp4'].some((f) => existsSync(path.join(root, 'out', f)))
+    && c1b.code === 1 && short1.test(c1b.out) && c1k.code === 1 && short1.test(c1k.out) && !['cut1.mp4', 'cut1.cut.mp4'].some((f) => existsSync(path.join(root, 'out', f))) && !leftIn('out', 'cut1') && !leftIn('out', 'cut1.cut')
     && !/download cut short|FAIL/.test(o1c.out) && o1b.code === 0 && ptsOf('out/one60.mp4').length === 1,
     `${c1p.join(' ')}\n${c1c.out}\n${c1b.out}\n${c1k.out}\n${o1c.out}\n${o1b.out}`);
   // (6: an SRT's text keeps its < and >: only SubRip's tags (<b> <i> <u> <s>, <font ...>, any case) are tags, <i> and
@@ -2057,9 +2063,9 @@ try {
   writeFileSync(path.join(root, v, 'audio', 'mix.wav'), mixBefore);
   for (const l of [path.join('videos', 'j'), path.join('videos', 'k', 'shorts'), path.join('out', 'jx')]) rmSync(path.join(root, l), { force: true });
   for (const d of ['elsewhere', path.join('videos', 'k'), path.join('out', 'v')]) rmSync(path.join(root, d), { recursive: true, force: true });
-  // (3: a hard link at an output's name, or its .part name, is replaced, never written through: words over a link to
-  // the original's timed words, audio's .part name linked to the original mix, burn's .part name and captions' output
-  // linked to another file each once wrote into that file)
+  // (3: a hard link at an output's name is replaced, and one at an old .part name left alone (no run writes there
+  // now), never written through: words over a link to the original's timed words, audio's .part name linked to the
+  // original mix, burn's .part name and captions' output linked to another file each once wrote into that file)
   const wordsBefore = readFileSync(path.join(root, v, 'data', 'words.json'));
   mkdirSync(path.join(root, v, 'shorts', 'one'), { recursive: true });
   linkSync(path.join(root, v, 'data', 'words.json'), path.join(root, v, 'shorts', 'one', 'words.json'));
@@ -2075,10 +2081,10 @@ try {
   const kept4 = [Buffer.compare(readFileSync(path.join(root, v, 'data', 'words.json')), wordsBefore) === 0, Buffer.compare(readFileSync(path.join(root, v, 'audio', 'mix.wav')), mixBefore) === 0,
     readFileSync(path.join(root, 'precious.bin'), 'utf8') === 'not to be written\n', readFileSync(path.join(root, 'precious2.bin'), 'utf8') === 'not to be written either\n'];
   const linksKept = kept4.every(Boolean);
-  expect('words, audio, burn and captions: a hard link at the output\'s name or its .part name is replaced, not written through: the original\'s words.json and mix.wav and two other files as they were, each output written, no .part left',
+  expect('words, audio, burn and captions: a hard link at the output\'s name is replaced, and one at an old .part name is left alone, neither written through: the original\'s words.json and mix.wav and two other files as they were, each output written, nothing of the run\'s left',
     hw.code === 0 && /The quick brown fox/.test(newWords) && ha.code === 0 && existsSync(path.join(root, 'out', 'hl', 'clip.wav')) && hb.code === 0 && existsSync(path.join(root, 'out', 'hl', 'b.mp4'))
     && hc.code === 0 && /^\[Script Info\]/.test(existsSync(path.join(root, 'out', 'hl', 'c.ass')) ? readFileSync(path.join(root, 'out', 'hl', 'c.ass'), 'utf8') : '') && linksKept
-    && !['clip.part.wav', 'b.part.mp4', 'c.part.ass'].some((f) => existsSync(path.join(root, 'out', 'hl', f))) && !existsSync(path.join(root, v, 'shorts', 'one', 'words.part.json')),
+    && ['clip.part.wav', 'b.part.mp4'].every((f) => existsSync(path.join(root, 'out', 'hl', f))) && !['clip', 'b', 'c'].some((x) => leftIn('out/hl', x)) && !leftIn(`${v}/shorts/one`, 'words'),
     `${hw.out}\n${ha.out}\n${hb.out}\n${hc.out}\nkept (words.json, mix.wav, burn's, captions'): ${kept4.join(' ')}`);
   writeFileSync(path.join(root, v, 'data', 'words.json'), wordsBefore);
   writeFileSync(path.join(root, v, 'audio', 'mix.wav'), mixBefore);
@@ -2127,6 +2133,195 @@ try {
   const halfAss = existsSync(path.join(root, 'out', 'half.ass')) ? readFileSync(path.join(root, 'out', 'half.ass'), 'utf8') : '';
   expect('captions: 00:00:00,135 --> 00:00:00,145 is 0:00:00.14 to 0:00:00.15 in ASS (whole milliseconds, half a hundredth rounded up), written, not refused',
     r.code === 0 && /^Dialogue: 0,0:00:00\.14,0:00:00\.15,Default,,0,0,0,,blink$/m.test(halfAss) && /^Dialogue: 0,0:00:00\.50,0:00:01\.00,/m.test(halfAss), `${r.out}\n${halfAss.split('\n').filter((l) => l.startsWith('Dialogue')).join('\n')}`);
+  {
+    // (codex's review of 0b1d3e6. 1: a project's video folder is kept wherever a link from it leads: videos/chain/audio
+    // a junction to chained/shared/, its mix there, and out/jc a junction to videos/chain/audio once let out/jc/mix.wav
+    // replace the mix, its name in out/ and its place in chained/shared/. Its neighbours, each refused (exit 2), every
+    // file as it was: that folder named itself, a new file there, a junction in a folder another leads to
+    // (videos/chain/assets to chained/lib/, chained/lib/deep to chained/deep/), one inside shorts/ into the tree
+    // (shorts/x to videos/chain/audio), a folder of shorts/ the tree reaches (videos/chain/held to shorts/held), a file
+    // video.json names outside the tree (chained/extern/seg.wav) and a hard link to it, a file through a junction to a
+    // video's folder whose shorts/ isn't made yet (out/jb to videos/bare) or in that shorts/ folder's place; on Windows
+    // an 8.3 name, \\localhost\c$, and names ending in a dot or a space or holding a colon. A junction back up
+    // (videos/chain/loop to videos/chain) ends the walk. Free: its own shorts/, a junction from it out of the tree, another
+    // file beside the one video.json names, out/, and through out/jb a shorts/ folder not made yet)
+    const c = path.join('videos', 'chain'), ch = (x: string) => path.join('chained', x), bare = path.join('videos', 'bare');
+    write(path.join(c, 'video.json'), JSON.stringify({ fps: 30, audio: [{ file: 'audio/mix.wav', at: 0, from: 0, dur: 3 }, { file: '../../chained/extern/seg.wav', at: 3, from: 0, dur: 1 }] }));
+    write(path.join(bare, 'video.json'), JSON.stringify({ fps: 30 }));
+    for (const d of [...['shared', 'extern', 'lib', 'deep', 'outside'].map(ch), path.join(c, 'shorts', 'held'), path.join('out', 'chain')]) mkdirSync(path.join(root, d), { recursive: true });
+    ff(['-f', 'lavfi', '-i', 'sine=f=440:d=3:sample_rate=48000', '-ac', '2', '-c:a', 'pcm_s16le', path.join(ch('shared'), 'mix.wav')]);
+    copyFileSync(path.join(root, ch('shared'), 'mix.wav'), path.join(root, ch('extern'), 'seg.wav'));
+    ff(['-f', 'lavfi', '-i', 'sine=f=880:d=1:sample_rate=48000', '-ac', '2', '-c:a', 'pcm_s16le', 'passage.wav']);
+    const junctions: [string, string][] = [[path.join(c, 'audio'), ch('shared')], [path.join('out', 'jc'), path.join(c, 'audio')], [path.join(c, 'assets'), ch('lib')], [path.join(ch('lib'), 'deep'), ch('deep')],
+      [path.join(c, 'loop'), c], [path.join(c, 'shorts', 'x'), path.join(c, 'audio')], [path.join(c, 'shorts', 'ext'), ch('outside')], [path.join(c, 'held'), path.join(c, 'shorts', 'held')], [path.join('out', 'jb'), bare]];
+    for (const [l, t] of junctions) symlinkSync(path.join(root, t), path.join(root, l), 'junction');
+    linkSync(path.join(root, ch('extern'), 'seg.wav'), path.join(root, 'out', 'hlseg.wav'));
+    const mixSha = sha(path.join(ch('shared'), 'mix.wav')), segSha = sha(path.join(ch('extern'), 'seg.wav'));
+    const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const anotherWay = (o: string, is: string, x = 'chain') => new RegExp(`--out ${esc(o)} is inside videos/${x}/ by another way to it \\(it is ${esc(is)}, through a link or another name for the folder\\), the original video's folder, which a short leaves as it was \\(only its shorts/ folder takes the short's record and captions\\): write it to out/${x}/shorts/<name>/`);
+    const chained = run(['audio', '--media', 'passage.wav', '--out', 'out/jc/mix.wav']);
+    const ways = [['chained/shared/mix.wav', 'videos/chain/audio/mix.wav'], ['chained/shared/new.json', 'videos/chain/audio/new.json'], ['chained/deep/x.json', 'videos/chain/assets/deep/x.json'],
+      ['videos/chain/shorts/x/mix.wav', 'videos/chain/audio/mix.wav'], ['videos/chain/shorts/held/x.json', 'videos/chain/held/x.json']]
+      .map(([o, is, x]) => ({ o, is, x, r: run(['words', 'en.srt', '--out', o]) }));
+    const namedIs = (o: string) => new RegExp(`--out ${esc(o)} is chained/extern/seg\\.wav, the file videos/chain/video\\.json names \\(audio\\[1\\]\\.file\\), which a short leaves as it was: write it to out/chain/shorts/<name>/`);
+    const named = ['chained/extern/seg.wav', 'out/hlseg.wav'].map((o) => ({ o, r: run(['words', 'en.srt', '--out', o]) }));
+    const inPlace = run(['words', 'en.srt', '--out', 'out/jb/shorts']), inBare = run(['words', 'en.srt', '--out', 'out/jb/x.json']);
+    const win: { o: string; re: RegExp; r: { code: number; out: string } }[] = [];
+    let winNote = '';
+    const lv = path.join('videos', 'longvideoname');
+    if (process.platform === 'win32') {
+      write(path.join(lv, 'video.json'), JSON.stringify({ fps: 30, audio: 'audio/mix.wav' }));
+      mkdirSync(path.join(root, lv, 'audio'), { recursive: true });
+      copyFileSync(path.join(root, ch('shared'), 'mix.wav'), path.join(root, lv, 'audio', 'mix.wav'));
+      const long = path.join(root, lv, 'audio');
+      const short = Bun.spawnSync(['powershell', '-NoProfile', '-Command', '(New-Object -ComObject Scripting.FileSystemObject).GetFolder($env:P).ShortPath'], { stdout: 'pipe', env: { ...process.env, P: long } }).stdout.toString().trim();
+      const add = (o: string, re: RegExp) => win.push({ o, re, r: run(['words', 'en.srt', '--out', o]) });
+      if (short && short.toLowerCase() !== long.toLowerCase()) add(path.join(short, 'mix.wav'), /is inside videos\/longvideoname\/ through a link \(it lands in videos\/longvideoname\/audio\/mix\.wav\)/);
+      else winNote += 'no 8.3 names on this volume; ';
+      const unc = `\\\\localhost\\${root[0].toLowerCase()}$${root.slice(2)}`;
+      if (existsSync(unc)) add(path.join(unc, lv, 'audio', 'mix.wav'), anotherWay(path.join(unc, lv, 'audio', 'mix.wav'), 'videos/longvideoname/audio/mix.wav', 'longvideoname'));
+      else winNote += 'no \\\\localhost\\c$ here; ';
+      for (const o of ['videos/longvideoname./audio/mix.wav', 'videos/longvideoname /audio/mix.wav', 'out/x.json:alt']) add(o, new RegExp(`--out ${esc(o)}: a name that ends in a dot or a space, or holds a colon, is read two ways on Windows`));
+    }
+    const free = ['videos/chain/shorts/one/w.json', 'videos/chain/shorts/ext/w.json', 'chained/extern/other.json', 'out/chain/shorts/one/w.json', 'out/jb/shorts/two/w.json'].map((o) => ({ o, r: run(['words', 'en.srt', '--out', o]) }));
+    const keptAll = sha(path.join(ch('shared'), 'mix.wav')) === mixSha && sha(path.join(ch('extern'), 'seg.wav')) === segSha && !existsSync(path.join(root, ch('shared'), 'new.json')) && !existsSync(path.join(root, ch('deep'), 'x.json'))
+      && !existsSync(path.join(root, c, 'shorts', 'held', 'x.json')) && !existsSync(path.join(root, bare, 'x.json')) && (process.platform !== 'win32' || sha(path.join(lv, 'audio', 'mix.wav')) === mixSha);
+    expect(`every way to a project's video folder is kept: out/jc/mix.wav through a junction to a junction to the mix's folder refused (exit 2), as are that folder named itself, a link inside a folder a link leads to, a link inside shorts/ into the tree, a shorts/ folder the tree reaches, a file video.json names outside it and a hard link to that, a file through a link to a video's folder or in the place of its shorts/ folder not made yet${process.platform === 'win32' ? ', an 8.3 name, \\\\localhost\\c$ and names Windows reads two ways' : ''}; every file as it was; its own shorts/ (made, or not yet through a link), a link out of the tree and out/ free${winNote ? ` (${winNote.replace(/; $/, '')})` : ''}`,
+      chained.code === 2 && anotherWay('out/jc/mix.wav', 'videos/chain/audio/mix.wav').test(chained.out) && ways.every(({ o, is, x, r }) => r.code === 2 && anotherWay(o, is, x).test(r.out))
+      && named.every(({ o, r }) => r.code === 2 && namedIs(o).test(r.out)) && win.every(({ re, r }) => r.code === 2 && re.test(r.out))
+      && inBare.code === 2 && /--out out\/jb\/x\.json is inside videos\/bare\/ through a link \(it lands in videos\/bare\/x\.json\)/.test(inBare.out)
+      && inPlace.code === 2 && /--out out\/jb\/shorts is inside videos\/bare\/ through a link \(it lands in videos\/bare\/shorts\), the original video's folder, which a short leaves as it was \(a file goes inside its shorts\/ folder, not in that folder's place\)/.test(inPlace.out)
+      && free.every(({ r }) => r.code === 0) && existsSync(path.join(root, ch('outside'), 'w.json')) && existsSync(path.join(root, bare, 'shorts', 'two', 'w.json')) && keptAll,
+      [`out/jc/mix.wav: exit ${chained.code}\n${chained.out}`, `out/jb/shorts: exit ${inPlace.code}\n${inPlace.out}`, `out/jb/x.json: exit ${inBare.code}\n${inBare.out}`, ...[...ways, ...named, ...win, ...free].map(({ o, r }) => `${o}: exit ${r.code}\n${r.out}`), `kept: ${keptAll}`].join('\n'));
+    for (const [l] of junctions) rmSync(path.join(root, l), { force: true });
+    for (const d of ['chained', c, bare, lv, path.join('out', 'chain'), path.join('out', 'hlseg.wav')]) rmSync(path.join(root, d), { recursive: true, force: true });
+    // (2: each write goes to a new file of the run's own beside its output (x.<6 hex>.part.mp4), made exclusively, and
+    // nothing else is removed: words --out story.json once deleted the story.part.json an earlier run had written as
+    // its output. Its neighbours: a file of the director's at the old .part name of captions, audio, cut, burn, sheet and
+    // shots' two files, each kept; and an input at that name, once refused as the output's .part name, read and kept)
+    const pt = path.join('out', 'pt');
+    mkdirSync(path.join(root, pt, 'sh'), { recursive: true });
+    const st1 = run(['words', 'en.srt', '--out', 'out/pt/story.part.json']), st2 = run(['words', 'en.srt', '--out', 'out/pt/story.json']);
+    const storyBoth = /The quick brown fox/.test(existsSync(path.join(root, pt, 'story.part.json')) ? readFileSync(path.join(root, pt, 'story.part.json'), 'utf8') : '') && existsSync(path.join(root, pt, 'story.json'));
+    const theirs = ['c.part.ass', 'a.part.wav', 'k.part.mp4', 'b.part.mp4', 's.part.png', 'sh/shots.part.json', 'sh/shots-1.part.png'];
+    for (const f of theirs) write(path.join(pt, f), 'the director\'s\n');
+    copyFileSync(path.join(root, 'whole60.mp4'), path.join(root, pt, 'in.part.mp4'));
+    const inSha = sha(path.join(pt, 'in.part.mp4'));
+    const kinds = [
+      { out: 'c.ass', r: run(['captions', 'en.srt', '--out', 'out/pt/c.ass']) },
+      { out: 'a.wav', r: run(['audio', '--media', 'spiky.wav', '--from', '0', '--to', '1', '--out', 'out/pt/a.wav']) },
+      { out: 'k.mp4', r: run(['cut', 'whole60.mp4', '--from', '0', '--to', '0.5', '--plan', 'held-plan.json', '--size', '64x64', '--out', 'out/pt/k.mp4']) },
+      { out: 'b.mp4', r: run(['burn', 'whole60.mp4', '--out', 'out/pt/b.mp4']) },
+      { out: 's.png', r: run(['sheet', 'whole60.mp4', '--n', '2', '--out', 'out/pt/s.png']) },
+      { out: 'sh/shots.json', r: run(['shots', 'whole60.mp4', '--out', 'out/pt/sh']) },
+      { out: 'in.mp4', r: run(['burn', 'out/pt/in.part.mp4', '--out', 'out/pt/in.mp4']) },
+    ];
+    const textAt = (f: string) => (existsSync(path.join(root, f)) ? readFileSync(path.join(root, f), 'utf8') : '');
+    const theirsKept = theirs.every((f) => textAt(path.join(pt, f)) === 'the director\'s\n') && existsSync(path.join(root, pt, 'in.part.mp4')) && sha(path.join(pt, 'in.part.mp4')) === inSha;
+    const ownLeft = ['story', 'story.part', 'c', 'a', 'k', 'b', 's', 'in'].filter((x) => leftIn(pt, x)).concat(['shots', 'shots-1'].filter((x) => leftIn(path.join(pt, 'sh'), x)));
+    expect('every mode writes to a new file of its own and removes nothing else: words --out story.json keeps the story.part.json written before it; a file at the old .part name of captions, audio, cut, burn, sheet and shots kept as it was; an input at it read and kept; each output written, nothing of the runs left',
+      st1.code === 0 && st2.code === 0 && storyBoth && kinds.every(({ out, r }) => r.code === 0 && existsSync(path.join(root, pt, out))) && theirsKept && !ownLeft.length,
+      [`story: ${st1.code} ${st2.code} both: ${storyBoth}`, ...kinds.map(({ out, r }) => `${out}: exit ${r.code}\n${r.out}`), `theirs kept: ${theirsKept}; left: ${ownLeft.join(' ')}`].join('\n'));
+    rmSync(path.join(root, pt), { recursive: true, force: true });
+    // (3: cut, burn and audio stop on a frame or sound their input can't decode (exit 1), said, nothing written: a
+    // 30-frame picture whose last packet was zeroed came out as 30 frames, the frame before repeated in place of its
+    // white last one, and passed the count. Its neighbours: the packet zeroed in the middle or first, at --fps 15, the
+    // last of a picture whose last frame is held, and a packet of sound zeroed; the picture whole still passes)
+    const zeroed = (src: string, dst: string, sel: 'v' | 'a', k: number) => {
+      const rows = Bun.spawnSync([FFPROBE, '-v', 'error', '-select_streams', `${sel}:0`, '-show_entries', 'packet=pos,size', '-of', 'compact=p=0', src], { cwd: root, stdout: 'pipe' }).stdout.toString()
+        .split(/\r?\n/).filter((l) => /pos=\d/.test(l)).map((l) => ({ pos: +/pos=(\d+)/.exec(l)![1], size: +/size=(\d+)/.exec(l)![1] }));
+      const p = rows.at(k)!, b = readFileSync(path.join(root, src));
+      b.fill(0, p.pos, p.pos + p.size);
+      writeFileSync(path.join(root, dst), b);
+    };
+    ff(['-f', 'lavfi', '-i', 'color=black:s=64x64:r=30:d=1', '-vf', "drawbox=x=0:y=0:w=iw:h=ih:color=white:t=fill:enable='eq(n,29)'", '-c:v', 'libx264', '-g', '1', '-bf', '0', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', 'dmg.mp4']);
+    zeroed('dmg.mp4', 'dmg-last.mp4', 'v', -1); zeroed('dmg.mp4', 'dmg-mid.mp4', 'v', 15); zeroed('dmg.mp4', 'dmg-first.mp4', 'v', 0);
+    zeroed('held.mp4', 'dmg-held.mp4', 'v', -1); zeroed('flash30.mp4', 'dmg-sound.mp4', 'a', 20);
+    const cutArgs = (f: string, to: string, size: string, out: string) => ['cut', f, '--from', '0', '--to', to, '--plan', 'held-plan.json', '--size', size, '--out', out];
+    const damaged = [['burn', 'dmg-last.mp4', '--out', 'out/dmg-last.b.mp4'], cutArgs('dmg-last.mp4', '1', '64x64', 'out/dmg-last.c.mp4'), ['burn', 'dmg-mid.mp4', '--out', 'out/dmg-mid.b.mp4'],
+      cutArgs('dmg-mid.mp4', '1', '64x64', 'out/dmg-mid.c.mp4'), ['burn', 'dmg-first.mp4', '--out', 'out/dmg-first.b.mp4'], ['burn', 'dmg-last.mp4', '--fps', '15', '--out', 'out/dmg-last.15.mp4'],
+      ['burn', 'dmg-held.mp4', '--out', 'out/dmg-held.b.mp4'], cutArgs('dmg-held.mp4', '3', '180x320', 'out/dmg-held.c.mp4'), ['burn', 'dmg-sound.mp4', '--out', 'out/dmg-sound.b.mp4'],
+      ['audio', '--media', 'dmg-sound.mp4', '--out', 'out/dmg-sound.wav']].map((a) => ({ a, r: run(a) }));
+    const whole = [run(['burn', 'dmg.mp4', '--out', 'out/dmg.b.mp4']), run(cutArgs('dmg.mp4', '1', '64x64', 'out/dmg.c.mp4'))];
+    const wholeFrames = shown('out/dmg.b.mp4');
+    const undecoded = /its input doesn't decode whole \(.+\), a damaged file\? Nothing is written/;
+    const outOf = (a: string[]) => a[a.length - 1], stemOf = (o: string) => path.basename(o).replace(/\.[^.]+$/, '');
+    expect('cut, burn and audio: a packet that doesn\'t decode (the last, the middle or the first frame\'s, at --fps 15, a held last frame\'s, one of sound) stops them (exit 1), said, nothing written or left; the picture whole is 30 frames, its last white',
+      damaged.every(({ a, r }) => r.code === 1 && undecoded.test(r.out) && !existsSync(path.join(root, outOf(a))) && !leftIn('out', stemOf(outOf(a))))
+      && whole.every((r) => r.code === 0) && wholeFrames.length === 30 && wholeFrames[29]?.luma > 200 && wholeFrames[28]?.luma < 60,
+      [...damaged.map(({ a, r }) => `${a.slice(0, 2).join(' ')}: exit ${r.code}\n${r.out}`), ...whole.map((r) => r.out), `whole: ${wholeFrames.length} frames, ${wholeFrames.map((q) => Math.round(q.luma)).join(' ')}`].join('\n'));
+    // (4: a regular picture's frames on its grid from the grid's own phase: 60 fps on a 1/75 s clock, frames at ticks
+    // 0 1 2 3 5 6 ... (5 ms early on average), at 30 once gave frames 0 3 4 7 8, its frames 2 and 3 on one slot; 0 2 4 ...
+    // now. Its neighbours: the same at 24 and 20, the ticks rounded up instead (5 ms late), 50 fps on that clock at 25
+    // and 30, a cut from its middle at its own rate (its seek, halfway back to the frame before, once fell on that
+    // frame's tick: it opened on it), and 30 fps on a 1/40 s clock and 50 on a 1/60 s one, which ffprobe calls 40 and 60:
+    // cut at 30 and 50, not those, every frame once (40 repeated every third frame), and at --fps 24 its frames on screen)
+    const grid = (name: string, r: number, expr: string, hz = 75) => ff(['-f', 'lavfi', '-i', `color=black:s=64x64:r=${r}:d=0.5`, '-vf', `geq=lum='16+7*N':cb=128:cr=128,settb=1/${hz},setpts='${expr}'`,
+      '-fps_mode', 'passthrough', '-enc_time_base', `1/${hz}`, '-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '0', '-bf', '0', '-pix_fmt', 'yuv420p', '-video_track_timescale', String(hz), name]);
+    grid('grid60.mp4', 60, 'floor(5*N/4)'); grid('grid60up.mp4', 60, 'ceil(5*N/4)'); grid('grid50.mp4', 50, 'floor(3*N/2)');
+    grid('grid30on40.mp4', 30, 'floor(4*N/3)', 40); grid('grid50on60.mp4', 50, 'floor(6*N/5)', 60);
+    const picks = [['grid60.mp4', '30', '0 2 4 6 8 10 12 14 16 18 20 22 24 26 28'], ['grid60.mp4', '24', '0 2 5 7 10 12 15 17 20 22 25 27'], ['grid60.mp4', '20', '0 3 6 9 12 15 18 21 24 27'],
+      ['grid60up.mp4', '30', '0 2 4 6 8 10 12 14 16 18 20 22 24 26 28'], ['grid50.mp4', '25', '0 2 4 6 8 10 12 14 16 18 20 22 24'], ['grid50.mp4', '30', '0 1 3 5 6 8 10 11 13 15 16 18 20 21 23'],
+      ['grid30on40.mp4', '24', '0 1 2 3 5 6 7 8 10 11 12']]
+      .map(([f, fps, want]) => { const o = `out/${stemOf(f)}.${fps}.mp4`; const r = run(['burn', f, '--fps', fps, '--out', o]); return { f, fps, want, got: which(o), r }; });
+    const mid = run(['cut', 'grid60.mp4', '--from', '0.25', '--to', '0.5', '--plan', 'held-plan.json', '--size', '64x64', '--out', 'out/grid60.mid.mp4']);
+    const midGot = which('out/grid60.mid.mp4');
+    const own = [['grid30on40.mp4', '30/1', '6 7 8 9 10 11'], ['grid50on60.mp4', '50/1', '10 11 12 13 14 15 16 17 18 19']].map(([f, rate, want]) => {
+      const o = `out/${stemOf(f)}.cut.mp4`, r = run(['cut', f, '--from', '0.2', '--to', '0.4', '--plan', 'held-plan.json', '--size', '64x64', '--out', o]);
+      return { f, rate, want, got: which(o), r };
+    });
+    expect('burn --fps and cut: a regular picture on a coarse clock takes its frames by its grid\'s phase: 60 fps on a 1/75 s clock at 30 is 0 2 4 ... 28 (its ticks rounded down or up), at 24 0 2 5 7 ..., at 20 0 3 6 ...; 50 fps there at 25 is 0 2 4 ..., at 30 0 1 3 5 6 8 ...; cut from its frame 15 at its own rate is 15 to 29; 30 fps on a 1/40 s clock and 50 on a 1/60 s one cut at 30 and 50, each frame once, the first at 24 0 1 2 3 5 6 ...',
+      picks.every(({ want, got, r }) => r.code === 0 && got === want) && mid.code === 0 && midGot === '15 16 17 18 19 20 21 22 23 24 25 26 27 28 29'
+      && own.every(({ rate, want, got, r }) => r.code === 0 && got === want && r.out.includes(`(64x64, ${rate} fps)`)),
+      [...picks.map(({ f, fps, want, got, r }) => `${f} at ${fps}: ${got} (want ${want})${r.code ? `\n${r.out}` : ''}`), `cut from 0.25: ${midGot}\n${mid.out}`,
+        ...own.map(({ f, want, got, r }) => `${f} cut 0.2-0.4: ${got} (want ${want})\n${r.out}`)].join('\n'));
+    // (5: an irregular picture's frames by its own timestamps, nothing taken off them: frame 0 white, frame 1 2 us later
+    // on a microsecond clock, once put frame 1 on 0, so cut and burn --fps 24 opened on it. Its neighbours: frame 1 500 us
+    // in, and one tick in on a 1/90000 s clock (11 us); each at cut, --fps 24 and --fps 25)
+    const opening = (name: string, hz: number, at1: number) => ff(['-f', 'lavfi', '-i', 'color=c=0x202020:s=64x64:r=30:d=2', '-vf',
+      `drawbox=x=0:y=0:w=iw:h=ih:color=white:t=fill:enable='eq(n,0)',settb=1/${hz},setpts='if(eq(N,1),${at1},PTS)'`, '-fps_mode', 'passthrough', '-enc_time_base', `1/${hz}`,
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-bf', '0', '-pix_fmt', 'yuv420p', '-video_track_timescale', String(hz), name]);
+    opening('open2us.mp4', 1000000, 2); opening('open500us.mp4', 1000000, 500); opening('open1tick.mp4', 90000, 1);
+    const openings = ['open2us', 'open500us', 'open1tick'].flatMap((f) => [
+      { f, how: 'cut', o: `out/${f}.cut.mp4`, r: run(cutArgs(`${f}.mp4`, '1', '64x64', `out/${f}.cut.mp4`)) },
+      { f, how: '--fps 24', o: `out/${f}.24.mp4`, r: run(['burn', `${f}.mp4`, '--fps', '24', '--out', `out/${f}.24.mp4`]) },
+      { f, how: '--fps 25', o: `out/${f}.25.mp4`, r: run(['burn', `${f}.mp4`, '--fps', '25', '--out', `out/${f}.25.mp4`]) },
+    ]).map((x) => ({ ...x, q: shown(x.o) }));
+    expect('cut and burn --fps 24 and 25: an irregular picture whose frame 1 comes 2 us, 500 us or one 1/90000 s tick after its white frame 0 opens on that white frame, the next grey',
+      openings.every(({ r, q }) => r.code === 0 && q[0]?.luma > 200 && q[1]?.luma < 60),
+      openings.map(({ f, how, r, q }) => `${f} ${how}: ${q.slice(0, 4).map((x) => Math.round(x.luma)).join(' ')}${r.code ? `\n${r.out}` : ''}`).join('\n'));
+    // (6: --out naming a folder is refused before anything is touched (exit 2): a folder dir.json beside a file
+    // dir.part.json once had that file replaced, the rename failed, and a player was blamed. Its neighbours: a folder at
+    // each file mode's --out, a junction to a folder, --out ending in a slash, --out under a file, shots with a folder
+    // where shots.json goes or --out naming a file; nothing written anywhere)
+    const fd = path.join('out', 'fd');
+    for (const d of ['dir.json', 'c.ass', 'a.wav', 'k.mp4', 'b.mp4', 's.png', path.join('sh', 'shots.json')]) mkdirSync(path.join(root, fd, d), { recursive: true });
+    write(path.join(fd, 'dir.part.json'), 'kept\n');
+    write(path.join(fd, 'file.txt'), 'a file\n');
+    symlinkSync(path.join(root, fd, 'dir.json'), path.join(root, fd, 'link.json'), 'junction');
+    const isAFolder = (o: string, ext: string) => new RegExp(`--out ${esc(o)} is a folder: --out names the file to write \\(${esc(o)}/<name>${esc(ext)}\\)`);
+    const folders = [
+      { a: ['words', 'en.srt', '--out', 'out/fd/dir.json'], re: isAFolder('out/fd/dir.json', '.json') },
+      { a: ['captions', 'en.srt', '--out', 'out/fd/c.ass'], re: isAFolder('out/fd/c.ass', '.ass') },
+      { a: ['audio', '--media', 'spiky.wav', '--from', '0', '--to', '1', '--out', 'out/fd/a.wav'], re: isAFolder('out/fd/a.wav', '.wav') },
+      { a: cutArgs('whole60.mp4', '0.5', '64x64', 'out/fd/k.mp4'), re: isAFolder('out/fd/k.mp4', '.mp4') },
+      { a: ['burn', 'whole60.mp4', '--out', 'out/fd/b.mp4'], re: isAFolder('out/fd/b.mp4', '.mp4') },
+      { a: ['sheet', 'whole60.mp4', '--n', '2', '--out', 'out/fd/s.png'], re: isAFolder('out/fd/s.png', '.png') },
+      { a: ['words', 'en.srt', '--out', 'out/fd/link.json'], re: isAFolder('out/fd/link.json', '.json') },
+      { a: ['words', 'en.srt', '--out', 'out/fd/new/'], re: /--out out\/fd\/new\/ names a folder \(it ends in a slash\): --out names the file to write \(out\/fd\/new\/<name>\.json\)/ },
+      { a: ['words', 'en.srt', '--out', 'out/fd/file.txt/w.json'], re: /--out out\/fd\/file\.txt\/w\.json: can't make the folder it goes in/ },
+      { a: ['shots', 'whole60.mp4', '--out', 'out/fd/sh'], re: /--out out\/fd\/sh: out\/fd\/sh\/shots\.json is a folder, where shots writes that file: move it, or another --out/ },
+      { a: ['shots', 'whole60.mp4', '--out', 'out/fd/file.txt'], re: /--out out\/fd\/file\.txt is a file: shots writes a folder/ },
+    ].map(({ a, re }) => ({ a, re, r: run(a) }));
+    const untouched = readFileSync(path.join(root, fd, 'dir.part.json'), 'utf8') === 'kept\n' && readFileSync(path.join(root, fd, 'file.txt'), 'utf8') === 'a file\n'
+      && ['dir.json', 'c.ass', 'a.wav', 'k.mp4', 'b.mp4', 's.png', path.join('sh', 'shots.json')].every((d) => readdirSync(path.join(root, fd, d)).length === 0)
+      && readdirSync(path.join(root, fd)).sort().join(' ') === 'a.wav b.mp4 c.ass dir.json dir.part.json file.txt k.mp4 link.json s.png sh' && readdirSync(path.join(root, fd, 'sh')).join(' ') === 'shots.json';
+    expect('--out naming a folder (one there, a junction to one, a trailing slash) or under a file is refused before anything is touched (exit 2), in words, captions, audio, cut, burn and sheet; shots with a folder where shots.json goes, or --out a file, too; dir.part.json beside dir.json kept, nothing written',
+      folders.every(({ r, re }) => r.code === 2 && re.test(r.out)) && untouched,
+      [...folders.map(({ a, r }) => `${a[0]} ${a[a.length - 1]}: exit ${r.code}\n${r.out}`), `untouched: ${untouched}; out/fd: ${readdirSync(path.join(root, fd)).join(' ')}`].join('\n'));
+    rmSync(path.join(root, fd, 'link.json'), { force: true });
+    rmSync(path.join(root, fd), { recursive: true, force: true });
+  }
   // an interlaced picture (60 fps motion woven into 30 frames, its top field first) is made progressive before it is
   // scaled or encoded: its fields woven together comb every moving edge, which ffmpeg's idet counts, and Instagram's API
   // and X take progressive scan only (codex's sixth review)
@@ -2293,8 +2488,8 @@ try {
     const rpb = probeWith(['burn', 'f60x61.mp4', '--out', 'out/badprobe.mp4']);
     const rpc = probeWith(['cut', 'f60x61.mp4', '--from', '0', '--to', '1', '--plan', 'held-plan.json', '--size', '64x64', '--out', 'out/badprobe.cut.mp4']);
     expect('burn and cut: a probe of the file being written that fails stops them (exit 2), said, and leaves no .part behind',
-      rpb.code === 2 && /badprobe\.part\.mp4: ffprobe can't read it/.test(rpb.out) && rpc.code === 2 && /badprobe\.cut\.part\.mp4: ffprobe can't read it/.test(rpc.out)
-      && !['badprobe.mp4', 'badprobe.part.mp4', 'badprobe.cut.mp4', 'badprobe.cut.part.mp4'].some((f) => existsSync(path.join(root, 'out', f))), `${rpb.out}\n${rpc.out}`);
+      rpb.code === 2 && /badprobe\.[0-9a-f]{6}\.part\.mp4: ffprobe can't read it/.test(rpb.out) && rpc.code === 2 && /badprobe\.cut\.[0-9a-f]{6}\.part\.mp4: ffprobe can't read it/.test(rpc.out)
+      && !['badprobe.mp4', 'badprobe.cut.mp4'].some((f) => existsSync(path.join(root, 'out', f))) && !leftIn('out', 'badprobe') && !leftIn('out', 'badprobe.cut'), `${rpb.out}\n${rpc.out}`);
   } finally { rmSync(fakeDir, { recursive: true, force: true }); }
 
   // ----------------------------------------------------------------------------------------------------------
