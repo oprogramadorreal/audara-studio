@@ -536,8 +536,15 @@ sources), shaped the split:
   every three gaps hold a rounded-up 17 ms one, passed 60), and so does the whole file, one stray frame
   allowed (a steady 60.5 passed every two-second window of 60); a regular file, every gap within a tick of
   every other, has no stray frame to allow, and is held to as many gaps at the limit less a tick (a steady 61
-  fps for one second on a millisecond clock passed 60 on the whole file's allowance); frames are counted, not
-  timed by a rate.
+  fps for one second on a millisecond clock passed 60 on the whole file's allowance), and it is read first,
+  from two gaps, naming its own rate (a steady 66 read "up to 67", three frames 10 ms apart passed TikTok's 60).
+  Every rate is read from the frames a player shows, those an edit list hides left out (a stream-copied cut's
+  120 hidden frames failed X at 120 fps and averaged 60.5 for a 30 fps picture); frames are counted, not timed
+  by a rate, and the average is the frames over the picture's length, which minimum rates are held to (73
+  frames over 4 s passed TikTok's 23 as 30). `burn` writes a steady picture at its own constant rate, a held
+  last frame repeated through its end (60 frames at 30 fps, the last held to 3 s, came out 2 s and lost the
+  sound under it), and `cut` and `burn` count the frames they wrote and write nothing on any other count (a
+  variable rate on a coarser clock lost 9 of 240 frames without a word).
   `burn --fps` caps the closest frames, then reads what it wrote on its own clock (encoding again with the cap
   when a picture under it only by its own clock's rounding is over it there); it only lowers a rate, so a
   rate under a place's minimum is raised by a constant-rate copy (`ffmpeg -vf fps=30`) or a render at 30.
@@ -545,8 +552,11 @@ sources), shaped the split:
   `--route api` for a scheduler or a script, where what only an API documents (TikTok's 360 to 4096 px a side,
   its 10:00, its codec and frame-rate lists; Instagram's width, its lists, 25 Mbps, no edit lists, the index at
   the front, progressive scan and shapes from 0.01:1 to 10:1 (a 15:1 file passed); Threads' the same, and 100
-  Mbps; Facebook's 540x960, a fixed 24 to 60 fps (fixed when one frame at most disturbs it: 8 frames dropped
-  in 4 s passed a rule allowing a tenth),
+  Mbps; Facebook's 540x960, a fixed 24 to 60 fps (every frame within half a tick and half a millisecond of
+  one fitted grid, one early, late, extra or missing frame allowed: 8 frames dropped in 4 s passed a rule
+  allowing a tenth, gaps measured against their median failed a steady 30 copied onto a 1/16384 s clock and
+  passed 60 slowing to 57.14; the header's nominal rate is left out of the fit, since a variable file's can be
+  wrong),
   progressive 4:2:0, AAC-LC stereo at 48 kHz and 128 kbps or more, and 9:16 to 16:9, the range its error
   1363040 gives, its table's 9:16 a note; X's 0.5 s to 20:00; X's API page's formats, 4:2:0, progressive,
   square pixels, AAC-LC (Main and HE-AAC refused), mono or stereo, fail both ways, the web upload's page naming
@@ -592,7 +602,8 @@ sources), shaped the split:
 - **Words where they are heard.** One module, soundtrack's `scripts/heard.ts`, decides it for subtitles,
   `snap` and YouTube's check: three copies of the rule differed in every review that read them. First, which
   played file the words were timed on, among all of them, the mix included: by sha256 (the mix's as its record
-  gives it; with none in words.json, that of the file at a path they name), then a path the words name, then a
+  gives it; with none in words.json, for a path they name, the one the mix's record kept there while it holds,
+  else that of the file there now), then a path the words name, then a
   name only one played file has; a name several share, with nothing saying which, is refused, not guessed.
   Then each file video.json
   plays is taken on its own: the video's mix when its record was made from these words (their
@@ -615,7 +626,8 @@ sources), shaped the split:
   (0.333 and 0.334 s) and said "Hello. Hello."; the name mix.wav beat the path the words named; and only `snap`
   stopped at the render's last frame; then a path the words named, with no digest, lost the mix's placement of
   that file (a cue at 0.2 s for a word heard at 0.7, none once the file also played raw); a shared name fell
-  through to a cue over silence; a length rounded to the microsecond before its frames were counted lost one
+  through to a cue over silence; renaming or replacing that take, the mix unchanged, moved its cue from 0.7 to
+  0.2 s, and a mix played from 0.9 s lost the word; a length rounded to the microsecond before its frames were counted lost one
   (49/48 s at 24 fps is 25 frames, not 24); and `snap` asked for an `--fps` the engine doesn't. `mix.py` records each voice block's and the music's place in samples for
   this (an older record's plan is read at 48 kHz, as the mixer read it). The
   engine's scenes still read words.json's own times: a video that places its voice elsewhere shows its words

@@ -19,19 +19,21 @@
 //          codecs (the ones the place lists; audara's H.264 with AAC in MP4 goes everywhere), its length (the
 //          file's, or its packets' where it records none, as a WebM streamed while recording doesn't; with
 //          neither, a warning; over a limit by under a second, to the millisecond: 5:00.021), size (TikTok's
-//          posting API: 360 to 4096 px a side), frame rate (its average, held to a place's lowest rate; and the
-//          fastest it holds, held to its highest, from its packets' times on the stream's own clock, no decoding:
-//          over a limit when 3 frame intervals in a row are all shorter than the limit's by more than half a tick of
-//          that clock, what rounding each time to it can cost, or when two seconds' worth of intervals at the limit
-//          (the whole file, if shorter) take less time than one fewer at the limit, less a tick, or when the whole
-//          file's n intervals take less time than n - 1 at the limit, less a tick; so one frame early, late or extra
-//          doesn't count, and a burst does, and so does a steady 61 fps on a millisecond clock, or a steady 60.5;
-//          and a regular file, every interval within a tick of every other, has no stray frame to allow: over when
-//          its n intervals take less time than n at the limit, less a tick, as a steady 61 fps for one second does;
-//          and whether the rate is fixed: only when at most one frame disturbs it, the intervals more than a tick
-//          (a millisecond at least) off the one it keeps most two at most and side by side, so a frame dropped
-//          every half second isn't), video bitrate, shape (as shown: a non-square pixel's file is measured as it
-//          displays), its pixels' shape, interlacing (stored turned, as a phone's footage is, burn's fix alone:
+//          posting API: 360 to 4096 px a side), frame rate (from the frames it shows: its packets' times on the
+//          stream's own clock, no decoding, less those an edit list hides, as before a cut copied from a GOP's
+//          middle; its average, those frames over the time they show, to the end of the last or the stream's length
+//          if longer, held to a place's lowest rate; and the fastest it holds, held to its highest: first a regular
+//          file, every interval within a tick of every other, over when its n intervals (2 or more) take less time
+//          than n at the limit, less a tick, as a steady 61 fps for one second does, its rate then n intervals over
+//          their time; else over when 3 frame intervals in a row are all shorter than the limit's by more than half a
+//          tick of that clock, what rounding each time to it can cost, or when two seconds' worth of intervals at the
+//          limit (the whole file, if shorter) take less time than one fewer at the limit, less a tick, or when the
+//          whole file's n intervals take less time than n - 1 at the limit, less a tick; so one frame early, late or
+//          extra doesn't count, and a burst does, and so does a steady 61 fps on a millisecond clock, or a steady
+//          60.5; and whether the rate is fixed: every frame within half a tick and half a millisecond of one grid
+//          fitted to them, one isolated frame early, late, extra or missing allowed, so a frame dropped every half
+//          second, or 60 fps then 57, isn't), video bitrate, shape (as shown: a non-square pixel's file is measured
+//          as it displays), its pixels' shape, interlacing (stored turned, as a phone's footage is, burn's fix alone:
 //          it deinterlaces before turning it upright), 4:2:0 colour, an MP4's edit lists, its index at the front
 //          (faststart), its sound's AAC profile, rate, channels and bitrate (the most its MP4's or MOV's esds
 //          declares, if more than it averages), and its bytes. A fix that encodes again gives ffmpeg's command for
@@ -531,12 +533,13 @@ type Media = {
   /** the video's own bitrate (Mbps): its stream's, as the file records it, else the file's less its sound's */
   videoMbps?: { mbps: number; from: string };
   /** index: the stream's in the file (the one read, and the one ffmpeg takes a frame from); w x h: the frame as stored
-   *  (turned as it plays); dw x dh: as it displays (its pixels' shape applied), for shape; frames: its packets, as the
-   *  file records them or as counted; fps: its average rate; gaps: the times between its frames as they show, held:
-   *  the shortest time 3 of them in a row all stay within, and tick: its clock's step, all in seconds (topRate);
-   *  field: its field order as ffprobe names it (progressive, tt, bb, tb, bt, unknown, or none); turned: stored turned
-   *  or upside down, a display matrix (rotation) turning it upright as it plays */
-  video?: { index: number; codec: string; profile: string; w: number; h: number; dw: number; dh: number; sar: string; field: string; turned: boolean; frames?: number; pixFmt: string; fps?: number; gaps?: number[]; held?: number; tick?: number; bits: number; space: string; range: string; transfer: string };
+   *  (turned as it plays); dw x dh: as it displays (its pixels' shape applied), for shape; frames: the frames it shows
+   *  (shownFrames), else its packets, as the file records them or as counted; fps: its average rate, those frames over
+   *  the time they show (frameRates), else its header's; times: when each frame shows, from the first, gaps: the times
+   *  between them, held: the shortest time 3 gaps in a row all stay within (from 3 gaps), and tick: its clock's step,
+   *  all in seconds (frameRates); field: its field order as ffprobe names it (progressive, tt, bb, tb, bt, unknown, or
+   *  none); turned: stored turned or upside down, a display matrix (rotation) turning it upright as it plays */
+  video?: { index: number; codec: string; profile: string; w: number; h: number; dw: number; dh: number; sar: string; field: string; turned: boolean; frames?: number; pixFmt: string; fps?: number; times?: number[]; gaps?: number[]; held?: number; tick?: number; bits: number; space: string; range: string; transfer: string };
   /** profile: AAC's as ffprobe names it (LC, Main, HE-AAC, HE-AACv2, LTP...); kbps: its bitrate, the larger of what it
    *  averages (its stream's, as the file records it) and the most an MP4 or a MOV declares for it (its esds box: ffmpeg
    *  writes the rate it was set to there, so a quiet or silent track set to 192k isn't read as the few kbps it
@@ -548,7 +551,7 @@ type Media = {
 const positive = (x: unknown) => { const n = parseFloat(String(x ?? '')); return Number.isFinite(n) && n > 0 ? n : undefined; };
 
 /** A file as ffprobe reads it: its first video stream (not a cover picture attached to it) and its first audio one.
- *  `rates`: measure the fastest frame rate the video holds (topRate: every video packet's time read). */
+ *  `rates`: read the frames the video shows (shownFrames: every video packet's time) for its rates (frameRates). */
 function probe(file: string, rates = true): { media?: Media; error?: string } {
   const r = run([FFPROBE, '-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', file]);
   if (r.code !== 0) return { error: r.err.trim().split('\n').pop() || `ffprobe exited ${r.code}` };
@@ -590,20 +593,25 @@ function probe(file: string, rates = true): { media?: Media; error?: string } {
     const sar = sm && +sm[1] > 0 && +sm[2] > 0 ? +sm[1] / +sm[2] : 1;
     const [cw, ch, dw] = [+vs.width, +vs.height, Math.round(+vs.width * sar)];
     const index = +vs.index || 0;
-    const fps = rate(vs.avg_frame_rate) ?? rate(vs.r_frame_rate);
-    // the fastest rate it holds, measured from its packets (a variable rate's burst hides in its average: 120 fps
-    // for half a second averages 24 over 4.5 s); not for a cover, or a still picture's codec
+    // its rates, from the frames it shows (a variable rate's burst hides in its average: 120 fps for half a second
+    // averages 24 over 4.5 s; and the header's average counts frames an edit list hides, over a stream's length that
+    // can end before its last frame does); not for a cover, or a still picture's codec
     const still = STILL_CODECS.has(String(vs.codec_name));
-    const top = rates && !still ? topRate(file, index, String(vs.time_base ?? '')) : undefined;
+    const shown = rates && !still ? shownFrames(file, vs) : undefined;
+    const fr = shown ? frameRates(shown, vs) : undefined;
     media.video = {
       index, codec: String(vs.codec_name ?? '?'), profile: String(vs.profile ?? ''),
       w: rot === 90 ? ch : cw, h: rot === 90 ? cw : ch, dw: rot === 90 ? ch : dw, dh: rot === 90 ? dw : ch,
       sar: sar !== 1 ? `${sm![1]}:${sm![2]}` : '1:1', field: String(vs.field_order ?? ''), turned,
-      // (its frames: the packets the file records, else those counted, never its length times a nominal rate)
-      frames: positive(vs.nb_frames) ?? top?.count ?? (still ? packetCount(file, index) : undefined),
-      pixFmt, fps, gaps: top?.gaps, held: top?.held, tick: top?.tick, bits,
+      // (its frames: those it shows, else the packets the file records, else those counted, never its length times a
+      // nominal rate)
+      frames: shown?.times.length ?? positive(vs.nb_frames) ?? (still ? packetCount(file, index) : undefined),
+      pixFmt, fps: fr?.fps ?? rate(vs.avg_frame_rate) ?? rate(vs.r_frame_rate), times: fr?.times, gaps: fr?.gaps, held: fr?.held, tick: fr?.tick, bits,
       space: String(vs.color_space ?? ''), range: String(vs.color_range ?? ''), transfer: String(vs.color_transfer ?? ''),
     };
+    // (a file is as long as its picture plays at least: one whose last frame shows long after the rest can record its
+    // video stream, and so the file, as ending before that frame does)
+    if (fr && media.duration !== undefined && fr.span > media.duration + fr.period + 1e-6) media.duration = fr.span;
     // the video's bitrate: its stream's (MP4 records it; Matroska's muxers often as a BPS tag), else the file's less
     // its sound's
     const own = positive(vs.bit_rate) ?? positive(vs.tags?.BPS) ?? positive(vs.tags?.['BPS-eng']);
@@ -629,100 +637,216 @@ function packetCount(file: string, index: number): number | undefined {
   return r.code === 0 ? positive(r.out.trim()) : undefined;
 }
 
-/** A file's length from its packets' times, read without decoding: from the first packet's start to the last one's
- *  end. Undefined when ffprobe reads no packet with a time. */
+/** A packet's time from ffprobe's csv of pts,dts,...,flags: its pts, else its dts; undefined with neither, or when
+ *  ffprobe flags it discard (D: what an edit list hides, as the frames before a cut copied from inside a GOP). */
+function packetTime(p: string[]): number | undefined {
+  if (p.length < 3 || p[p.length - 1].includes('D')) return undefined;
+  return [p[0], p[1]].map((x) => parseFloat(x)).find(Number.isFinite);
+}
+
+/** A file's length from its packets' times (pts, else dts; those an edit list hides left out), read without decoding:
+ *  from the first packet's start to the last one's end. Undefined when ffprobe reads no packet with a time. */
 function packetSpan(file: string): number | undefined {
-  const r = run([FFPROBE, '-v', 'error', '-show_entries', 'packet=pts_time,duration_time', '-of', 'csv=p=0', file]);
+  const r = run([FFPROBE, '-v', 'error', '-show_entries', 'packet=pts_time,dts_time,duration_time,flags', '-of', 'csv=p=0', file]);
   if (r.code !== 0) return undefined;
   let start = Infinity, end = -Infinity;
   for (const line of r.out.split('\n')) {
-    const [t, d] = line.split(',').map((x) => parseFloat(x));
-    if (!Number.isFinite(t)) continue;
+    const p = line.trim().split(','), t = packetTime(p), d = parseFloat(p[2]);
+    if (t === undefined) continue;
     start = Math.min(start, t);
     end = Math.max(end, t + (Number.isFinite(d) ? d : 0));
   }
   return end > start ? end - start : undefined;
 }
 
-/** A video stream's frames from its packets' times on the stream's own clock (its time base), read without decoding:
- *  `gaps`, the times between frames in the order they show (a microsecond or less apart is one frame shown twice, not
- *  a rate: left out), `held`, the shortest time that 3 gaps in a row all stay within (4 frames), `tick`, the clock's
- *  step, all in seconds, and `count`, the packets with a time. Undefined when fewer than 4 frames carry a time. */
-function topRate(file: string, index: number, timeBase: string): { gaps: number[]; held: number; tick: number; count: number } | undefined {
-  const tb = /^(\d+)\/(\d+)$/.exec(timeBase);
-  const tick = tb && +tb[1] > 0 && +tb[2] > 0 ? +tb[1] / +tb[2] : undefined;
+/** The frames a video stream shows, as a player shows them, from its packets (read without decoding): those with a
+ *  time (pts, else dts), less those ffprobe flags discard (D: what an edit list hides, as the frames before a cut
+ *  copied from inside a GOP, at negative times) and any before the stream's first shown time (its start_time); one per
+ *  distinct time, in the order they show (a file with B-frames stores them out of it). `times` on the stream's own
+ *  clock (its time base; with none, microseconds), `tick` that clock's step in seconds, `last` the last frame's packet
+ *  duration on it (0 when its packet gives none). Undefined when no packet carries a time. (shorts.ts keeps the same
+ *  reading: what the two check is the same picture.) */
+function shownFrames(file: string, vs: any): { times: number[]; tick: number; last: number } | undefined {
+  const tb = /^(\d+)\/(\d+)$/.exec(String(vs.time_base ?? ''));
+  const exact = !!tb && +tb[1] > 0 && +tb[2] > 0;
   // (the times in the clock's own ticks, exact; with no time base, in seconds as ffprobe prints them, to the microsecond)
-  const r = run([FFPROBE, '-v', 'error', '-select_streams', String(index), '-show_entries', `packet=${tick ? 'pts' : 'pts_time'}`, '-of', 'csv=p=0', file]);
+  const tick = exact ? +tb![1] / +tb![2] : 1e-6, scale = exact ? 1 : 1e6;
+  const r = run([FFPROBE, '-v', 'error', '-select_streams', String(+vs.index || 0), '-show_entries', `packet=${exact ? 'pts,dts,duration' : 'pts_time,dts_time,duration_time'},flags`, '-of', 'csv=p=0', file]);
   if (r.code !== 0) return undefined;
-  // (in the order they show: a file with B-frames stores them out of it)
-  const t = r.out.split('\n').map((x) => parseFloat(x)).filter(Number.isFinite).sort((a, b) => a - b);
-  const step = tick ?? 1e-6;
-  const gaps = t.slice(1).map((x, i) => (x - t[i]) * (tick ?? 1)).filter((x) => x > 1e-6);
+  const startPts = exact ? parseFloat(vs.start_pts) : NaN, startTime = parseFloat(vs.start_time);
+  const start = Number.isFinite(startPts) ? startPts : Number.isFinite(startTime) ? Math.round(startTime / tick) : -Infinity;
+  // (each time shown, and the longest packet duration given at it)
+  const at = new Map<number, number>();
+  for (const line of r.out.split('\n')) {
+    const p = line.trim().split(','), t0 = packetTime(p);
+    if (t0 === undefined) continue;
+    const t = Math.round(t0 * scale), d = Math.round((parseFloat(p[2]) || 0) * scale);
+    if (t < start) continue;
+    at.set(t, Math.max(at.get(t) ?? 0, d > 0 ? d : 0));
+  }
+  if (!at.size) return undefined;
+  const times = [...at.keys()].sort((a, b) => a - b);
+  return { times, tick, last: at.get(times[times.length - 1])! };
+}
+
+/** A video's rates from the frames it shows (shownFrames): `times`, when each shows, from the first, `gaps`, the times
+ *  between them (a microsecond or less apart is one frame shown twice, not a rate: left out), `held`, the shortest
+ *  time that 3 gaps in a row all stay within (from 3 gaps), `tick`, the clock's step, all in seconds; `span`, how long
+ *  its picture shows: from its first frame to the end of its last (that frame's time plus its packet's duration, else
+ *  `period`, the stream's frame period: its r_frame_rate, 240 at most, else its average, else its median gap), or the
+ *  stream's duration where that is longer, never the file's (its sound can run longer); and `fps`, its average: its
+ *  frames over that span, the rate the clocks can't tell from it where there is one (`snap`), else as measured. What
+ *  "on average" says and what a place's lowest rate is held to, never the header's avg_frame_rate, which counts the
+ *  frames an edit list hides (120 at 120 fps before a cut copied from a GOP's middle) over the stream's length (a
+ *  last frame shown long after the rest: 73 frames over 4 s, 18.25 fps, which ffprobe gives as 30, its stream 2.433 s
+ *  long). */
+function frameRates(s: { times: number[]; tick: number; last: number }, vs: any): { times: number[]; gaps: number[]; held?: number; tick: number; span: number; period: number; fps?: number } {
+  const { tick } = s, times = s.times.map((x) => (x - s.times[0]) * tick);
+  const gaps = times.slice(1).map((x, i) => x - times[i]).filter((x) => x > 1e-6);
   let held = Infinity;
   for (let i = 0; i + 3 <= gaps.length; i++) held = Math.min(held, Math.max(gaps[i], gaps[i + 1], gaps[i + 2]));
-  return Number.isFinite(held) ? { gaps, held, tick: step, count: t.length } : undefined;
+  const rate = (x?: string) => { const m = /^(\d+)\/(\d+)$/.exec(x ?? ''); return m && +m[1] > 0 && +m[2] > 0 ? +m[1] / +m[2] : undefined; };
+  const nominal = rate(vs.r_frame_rate), header = rate(vs.avg_frame_rate);
+  const median = [...gaps].sort((a, b) => a - b)[Math.floor(gaps.length / 2)];
+  const period = nominal && nominal <= 240 ? 1 / nominal : header ? 1 / header : median ?? 0;
+  const span = Math.max(times[times.length - 1] + (s.last > 0 ? s.last * tick : period), positive(vs.duration) ?? 0);
+  return { times, gaps, held: Number.isFinite(held) ? held : undefined, tick, span, period, fps: span > 0 ? snap(times.length, span, tick) : undefined };
+}
+
+/** What the clocks' rounding can cost a frame's time: half a tick of its own clock, and half a millisecond more for
+ *  the millisecond clock it may have been rounded to before (WebM and Matroska keep times in milliseconds, and a copy
+ *  into an MP4 carries that rounding onto its finer clock: a steady 30 fps from 33 and 34 ms steps, copied onto 1/16384
+ *  s, steps 540, 541, 557 and 558 ticks). */
+const timeSlack = (tick: number) => tick / 2 + 0.0005;
+
+/** k frames over `span` seconds as a rate: the whole rate, or a television one (23.976, 29.97, 59.94...), that the
+ *  clocks can't tell from it (k at that rate within the rounding of the span's two ends, twice timeSlack), the nearer
+ *  of them; else k / span. */
+function snap(k: number, span: number, tick: number): number {
+  const fps = k / span, n = Math.round(fps), tv = Math.round(fps * 1.001);
+  let best = fps, miss = 2 * timeSlack(tick) + 1e-6;
+  for (const c of [n, [24, 30, 48, 60, 120].includes(tv) ? tv * 1000 / 1001 : 0]) if (c > 0 && Math.abs(span - k / c) <= miss) { best = c; miss = Math.abs(span - k / c); }
+  return best;
 }
 
 /** Whether a video's frames come faster than `limit` fps, and if so how fast, from the stretch that decides it (its
- *  rate, and that rate as a line says it); undefined when they don't. Over it is either of:
- *  a burst: 3 gaps in a row all shorter than 1/limit by more than half a tick of its clock, what rounding each time
- *  to it can cost (held, from topRate; one frame early, late or extra makes at most two short gaps in a row, so it
- *  doesn't count, and 4 frames or more do); or
- *  a run: over k gaps in a row, k two seconds' worth at the limit (round(2 x limit); the whole file when it has
+ *  rate, and that rate as a line says it; `regular`, set where the whole file decides it, part (d)); undefined when
+ *  they don't. Its gaps are those of the frames it shows (frameRates). Over it is, read in this order:
+ *  (d) a regular file, every gap within a tick of every other: it has no stray frame to allow, so its n gaps (2 or
+ *  more) in less time than n at the limit take, less a tick (its first and its last time each rounded by up to half
+ *  of one). It catches a steady 61 fps for one second on a millisecond clock: 61 frames, 60 gaps in 0.984 s, which the
+ *  allowance below passes (59 at 60 take 0.983 s), under the 0.999 s 60 take at 60; and three frames 10 ms apart, too
+ *  few for a burst. Its own measure, n gaps over their time, is the rate it gives: a steady 66 fps on a millisecond
+ *  clock is 66, where 3 of its gaps in a row, 15 ms each, would read as 67; then
+ *  (a) a burst: 3 gaps in a row all shorter than 1/limit by more than half a tick of its clock, what rounding each
+ *  time to it can cost (held; one frame early, late or extra makes at most two short gaps in a row, so it doesn't
+ *  count, and 4 frames or more do); or
+ *  (b) a run: over k gaps in a row, k two seconds' worth at the limit (round(2 x limit); the whole file when it has
  *  fewer, and 4 at least), less time than k - 1 gaps at the limit take, less a tick for the rounding of its two
  *  ends: one stray frame a window allowed. It catches a steady rate just over the limit on a coarse clock: 61 fps
  *  on a WebM's or an MP4's milliseconds steps 16 and 17 ms, every 3 gaps in a row hold a 17, and 120 of them take
  *  1.967 s, under the 1.983 s 119 take at 60. A steady 60 there (2.000 s) isn't over 60; or
- *  the whole file: its n gaps (4 or more) in less time than n - 1 at the limit take, less a tick: one stray frame in
- *  the whole file allowed. It catches a steady rate a little over the limit that no two seconds show: 60.5 fps, 242
- *  frames in 4 s, steps 16 and 17 ms, 120 gaps 1.983 s, but its 241 take 3.983 s, under the 3.999 s 240 take at 60; or
- *  a regular file, every gap within a tick of every other: it has no stray frame to allow, so its n gaps (2 or more)
- *  in less time than n at the limit take, less a tick (its first and its last time each rounded by up to half of
- *  one). It catches a steady 61 fps for one second on a millisecond clock: 61 frames, 60 gaps in 0.984 s, which the
- *  allowance above passes (59 at 60 take 0.983 s), under the 0.999 s 60 take at 60.
- *  With no packet times, its average against the limit. */
-function peak(v: NonNullable<Media['video']>, limit: number): { fps: number; text: string } | undefined {
-  if (v.gaps === undefined || v.held === undefined || v.tick === undefined) return v.fps !== undefined && v.fps > limit + 0.01 ? { fps: v.fps, text: fpsText(v.fps) } : undefined;
-  const { gaps: g, held, tick } = v;
-  if (held < 1 / limit - tick / 2 - 1e-6) return rateHeld(1, held, tick / 2);
-  const n = g.length;
+ *  (c) the whole file: its n gaps (4 or more) in less time than n - 1 at the limit take, less a tick: one stray frame
+ *  in the whole file allowed. It catches a steady rate a little over the limit that no two seconds show: 60.5 fps, 242
+ *  frames in 4 s, steps 16 and 17 ms, 120 gaps 1.983 s, but its 241 take 3.983 s, under the 3.999 s 240 take at 60.
+ *  Fewer than 3 gaps and not (d), or no packet times: its average against the limit. */
+function peak(v: NonNullable<Media['video']>, limit: number): { fps: number; text: string; regular?: boolean } | undefined {
+  const average = () => v.fps !== undefined && v.fps > limit + 0.01 ? { fps: v.fps, text: fpsText(v.fps) } : undefined;
+  if (v.gaps === undefined || v.tick === undefined) return average();
+  const { gaps: g, tick } = v, n = g.length;
   // (the running sums of the gaps: sums[i] is the time from the first frame to frame i)
   const sums = [0];
   for (const x of g) sums.push(sums[sums.length - 1] + x);
-  // (a regular file, every gap within a tick of every other, has no stray frame to allow: its first frame to its last
-  // against n gaps at the limit, less a tick for its two ends' rounding)
-  const regular = g.reduce((hi, x) => Math.max(hi, x), 0) - g.reduce((lo, x) => Math.min(lo, x), Infinity) <= tick + 1e-6;
-  if (n >= 2 && regular && sums[n] < n / limit - tick - 1e-6) return rateHeld(n, sums[n], tick);
-  if (n < 4) return undefined;
+  // (d) a regular file: its first frame to its last against n gaps at the limit, less a tick for its two ends' rounding
+  const regular = n >= 2 && g.reduce((hi, x) => Math.max(hi, x), 0) - g.reduce((lo, x) => Math.min(lo, x), Infinity) <= tick + 1e-6;
+  if (regular && sums[n] < n / limit - tick - 1e-6) return { ...rateHeld(n, sums[n], tick, v.fps), regular: true };
+  if (n < 3 || v.held === undefined) return average();
+  // (a) a burst
+  if (v.held < 1 / limit - tick / 2 - 1e-6) return rateHeld(1, v.held, tick / 2, v.fps);
+  // (b) a run: the shortest span of k gaps in a row
   const k = Math.min(Math.round(2 * limit), n);
-  // (the shortest span of k gaps in a row)
-  let span = Infinity;
-  for (let i = 0; i + k < sums.length; i++) span = Math.min(span, sums[i + k] - sums[i]);
-  if (span < (k - 1) / limit - tick - 1e-6) return rateHeld(k, span, tick);
-  // (the whole file: its first frame to its last)
-  return sums[n] < (n - 1) / limit - tick - 1e-6 ? rateHeld(n, sums[n], tick) : undefined;
+  if (k >= 4) {
+    let span = Infinity;
+    for (let i = 0; i + k < sums.length; i++) span = Math.min(span, sums[i + k] - sums[i]);
+    if (span < (k - 1) / limit - tick - 1e-6) return rateHeld(k, span, tick, v.fps);
+  }
+  // (c) the whole file: its first frame to its last
+  return n >= 4 && sums[n] < (n - 1) / limit - tick - 1e-6 ? rateHeld(n, sums[n], tick, v.fps) : undefined;
 }
-/** Whether a video's frames keep a fixed rate, from the same packet times (topRate): `usual`, the interval it keeps
- *  (the median of its intervals), and `varies`, unless at most one frame disturbs it: the intervals more than a tick
- *  of its clock off `usual`, a millisecond at least, are at most two, and next to each other (rounding each time to
- *  the clock makes two intervals of one rate differ by a tick at most, and times rounded to milliseconds, as WebM and
- *  Matroska keep them, can sit on a finer clock after a copy into an MP4). One frame early or late makes a short
- *  interval and a long one, one extra two short ones, one missing a long one: a fixed rate still. A frame dropped
- *  every half second (8 long intervals among 103 in 4 s at 30 fps), 30 fps then 24, or a burst, isn't one. Undefined
- *  with no packet times. */
+/** Whether a video's frames keep a fixed rate, from the frames it shows (frameRates), judged against one grid: a
+ *  period fitted to them (the mean of the gaps near the median one, then a least-squares line through every frame's
+ *  time against its nearest point of that grid, then the period that keeps the farthest frame nearest), and
+ *  a fixed rate is one where every frame shows within timeSlack of start + k x period (the start fitted too), k one
+ *  after another, all but one isolated frame: one early, late or extra (off the grid), or one missing (a step of
+ *  two), or an early or late one, off the grid with the step of two it left beside it. So a steady 30 fps on a millisecond clock is one, and so is the same copied onto a
+ *  1/16384 s clock (its steps of 540 to 558 ticks all within half a millisecond and half a tick of one grid), or
+ *  29.97 on a millisecond clock; and 60 fps then 57.14 (1,000 then 1,050 ticks of 1/60000 s, its steps within a
+ *  millisecond of each other) isn't, its frames 25 ms off any one grid, nor 30 fps then 24, nor a frame dropped every
+ *  half second (8 steps of two). `usual`: its median gap, `lo` and `hi` its shortest and longest, in seconds.
+ *  Undefined with fewer than 4 gaps. */
 function rateVaries(v: NonNullable<Media['video']>): { varies: boolean; usual: number; lo: number; hi: number } | undefined {
-  if (v.gaps === undefined || v.tick === undefined || v.gaps.length < 4) return undefined;
-  const g = v.gaps, sorted = [...g].sort((a, b) => a - b), usual = sorted[Math.floor(sorted.length / 2)];
-  const off = g.flatMap((x, i) => Math.abs(x - usual) > Math.max(v.tick!, 0.001) * (1 + 1e-6) + 1e-9 ? [i] : []);
-  const oneFrame = off.length <= 1 || (off.length === 2 && off[1] === off[0] + 1);
-  return { varies: !oneFrame, usual, lo: sorted[0], hi: sorted[sorted.length - 1] };
+  if (v.times === undefined || v.gaps === undefined || v.tick === undefined || v.gaps.length < 4) return undefined;
+  const sorted = [...v.gaps].sort((a, b) => a - b), usual = sorted[Math.floor(sorted.length / 2)];
+  return { varies: !onOneGrid(v.times, usual, timeSlack(v.tick) + 1e-9), usual, lo: sorted[0], hi: sorted[sorted.length - 1] };
+}
+/** Whether frames shown at `t` (seconds, in order) sit on one fixed-rate grid within `tol`, all but one isolated frame
+ *  (rateVaries); `usual`, their median gap. */
+function onOneGrid(t: number[], usual: number, tol: number): boolean {
+  const n = t.length, all = t.map((_, i) => i);
+  // (a first period: the mean of the gaps within a quarter of the median one, as precise as the clock over that many;
+  // and its phase, the frames' places within one period averaged round the circle, which one frame off it moves
+  // little; each frame's place on the grid, its nearest point of it)
+  const near = t.slice(1).map((x, i) => x - t[i]).filter((g) => Math.abs(g / usual - 1) <= 0.25);
+  const P0 = near.reduce((s, g) => s + g, 0) / near.length;
+  let sin = 0, cos = 0;
+  for (const x of t) { sin += Math.sin(2 * Math.PI * x / P0); cos += Math.cos(2 * Math.PI * x / P0); }
+  const phase = Math.atan2(sin, cos) / (2 * Math.PI) * P0;
+  const k = t.map((x) => Math.round((x - phase) / P0));
+  /** the least-squares line through the frames `idx`: its start and its period */
+  const line = (idx: number[]) => {
+    let sk = 0, st = 0;
+    for (const i of idx) { sk += k[i]; st += t[i]; }
+    const [mk, mt] = [sk / idx.length, st / idx.length];
+    let num = 0, den = 0;
+    for (const i of idx) { num += (k[i] - mk) * (t[i] - mt); den += (k[i] - mk) ** 2; }
+    const P = den > 0 ? num / den : usual;
+    return { a: mt - P * mk, P };
+  };
+  /** how far the farthest of the frames `idx` is from the grid that keeps it nearest (its period searched near P) */
+  const farthest = (idx: number[], P: number) => {
+    const f = (p: number) => { let hi = -Infinity, lo = Infinity; for (const i of idx) { const r = t[i] - k[i] * p; if (r > hi) hi = r; if (r < lo) lo = r; } return (hi - lo) / 2; };
+    let [lo, hi] = [P * 0.99, P * 1.01];
+    for (let it = 0; it < 100; it++) { const [m1, m2] = [lo + (hi - lo) / 3, hi - (hi - lo) / 3]; if (f(m1) <= f(m2)) hi = m2; else lo = m1; }
+    return f((lo + hi) / 2);
+  };
+  // (the line, each frame moved to its nearest point of it, the line again)
+  let { a, P } = line(all);
+  for (let i = 0; i < n; i++) k[i] = Math.round((t[i] - a) / P);
+  ({ a, P } = line(all));
+  let kept = all, off = -1;
+  if (farthest(all, P) > tol) {
+    // (one frame off it at most: the one farthest from the line, left out)
+    for (let i = 0; i < n; i++) if (off < 0 || Math.abs(t[i] - a - k[i] * P) > Math.abs(t[off] - a - k[off] * P)) off = i;
+    kept = all.filter((i) => i !== off);
+    if (farthest(kept, line(kept).P) > tol) return false;
+  }
+  // (k one after another: one step of two at most, a frame missing, or the slot an early or late frame left, beside it)
+  let missing = 0, at = -1;
+  for (let m = 1; m < kept.length; m++) {
+    const step = k[kept[m]] - k[kept[m - 1]];
+    if (step < 1) return false;
+    if (step > 1) { missing += step - 1; at = m; }
+  }
+  return missing === 0 || (missing === 1 && (off < 0 || (kept[at - 1] === off - 1 && kept[at] === off + 1)));
 }
 const over = (v: NonNullable<Media['video']>, limit: number) => peak(v, limit) !== undefined;
 /** The rate of k gaps in `span` seconds, and as a line says it: a whole rate where the clock can't tell them apart
- *  (`slack`, what rounding to it can cost the span), else to two decimals. */
-function rateHeld(k: number, span: number, slack: number): { fps: number; text: string } {
+ *  (`slack`, what rounding to it can cost the span), or `also` (the file's average) where it can't tell those apart,
+ *  else to two decimals. */
+function rateHeld(k: number, span: number, slack: number, also?: number): { fps: number; text: string } {
   const n = Math.round(k / span);
-  return { fps: k / span, text: n > 0 && Math.abs(span - k / n) <= slack + 1e-6 ? `${n} fps` : `${(k / span).toFixed(2)} fps` };
+  const close = (c?: number) => c !== undefined && c > 0 && Math.abs(span - k / c) <= slack + 1e-6;
+  return { fps: k / span, text: close(n) ? `${n} fps` : close(also) ? fpsText(also!) : `${(k / span).toFixed(2)} fps` };
 }
 
 /** The container, by the names LIMITS lists them with: mp4, mov and 3gp told apart by the file's brand, webm and mkv
@@ -838,11 +962,13 @@ function shapeOf(w: number, h: number): string {
 }
 // (a whole rate within 0.02% is that rate: packet times in microseconds put 120 fps at 119.99; 29.97 stays)
 const fpsText = (f: number) => `${Math.abs(f - Math.round(f)) < Math.max(0.005, f * 2e-4) ? Math.round(f) : f.toFixed(2)} fps`;
-/** A video's frame rate as a line says it: its average, and where a stretch of it is faster, that too ("up to"): the
- *  stretch that puts it over `limit` where one is given and it is faster than the average, else the one faster than
- *  its average (as `peak` reads one). A steady file is its average: a steady 61 fps is "61 fps" against 60. */
+/** A video's frame rate as a line says it: its average (its frames over the time they show), and where a stretch of
+ *  it is faster, that too ("up to"): the stretch that puts it over `limit` where one is given and it is faster than
+ *  the average, else the one faster than its average (as `peak` reads one). A regular file over `limit` is its own
+ *  measure alone, named once (peak's part (d)): a steady 61 fps is "61 fps" against 60. */
 const rateText = (v: NonNullable<Media['video']>, limit?: number) => {
   const p = limit !== undefined ? peak(v, limit) : undefined;
+  if (p?.regular) return p.text;
   if (v.fps === undefined) return p?.text ?? (v.held !== undefined ? rateHeld(1, v.held, v.tick! / 2).text : 'frame rate unknown');
   const avg = fpsText(v.fps);
   const faster = (x?: { fps: number; text: string }) => x !== undefined && x.fps > v.fps! && x.text !== avg;
@@ -976,8 +1102,9 @@ function checkMedia(dest: Destination, file: string, add: Add) {
     const msg = `${v.pixFmt || 'unknown'} colour: ${r ? `${r.api ? API_NAME[dest] : LABEL[dest]} takes 4:2:0 only${cite(r)}${handTail(r)}` : `${LABEL[dest]} lists no colour format; phones play 4:2:0 (yuv420p)`}; -pix_fmt yuv420p makes it. ${ENCODE_FIX}`;
     P(r ? at(r) : 'note', '', msg);
   }
-  // the frame rate: a place's lowest against the file's average, its highest against the fastest the file holds
-  // (peak: a burst at 120 fps in a file that averages 24 is over 60, and so is a steady 61 fps, on any clock)
+  // the frame rate: a place's lowest against the file's average (the frames it shows over the time they show), its
+  // highest against the fastest the file holds (peak: a burst at 120 fps in a file that averages 24 is over 60, and so
+  // is a steady 61 fps, on any clock)
   if (v.fps !== undefined && dest !== 'x') {
     const [lo, hi] = [L.fpsMin?.n ?? FPS_USUAL[0], L.fpsMax?.n ?? FPS_USUAL[1]];
     const slow = v.fps < lo - 0.01, fast = over(v, hi);
@@ -986,11 +1113,11 @@ function checkMedia(dest: Destination, file: string, add: Add) {
       const r: Rule | undefined = L.fpsMax;
       const says = r ? `${r.api ? API_NAME[dest] : LABEL[dest]} takes ${lo} to ${hi} fps${cite(r)}${handTail(r)}` : `${LABEL[dest]} lists no frame rate; the places that give one take ${lo} to ${hi} fps`;
       // (a slower file needs its frames repeated, which burn --fps doesn't do; a constant 30 suits every place)
-      P(r ? at(r) : 'note', '', `${fast ? rateText(v, hi) : fpsText(v.fps)}: ${says}; ${slow ? RAISE_FIX(dest, 30) : `${burnCopy(dest, ' --fps 30')} makes it 30`}`);
+      P(r ? at(r) : 'note', '', `${rateText(v, fast ? hi : undefined)}: ${says}; ${slow ? RAISE_FIX(dest, 30) : `${burnCopy(dest, ' --fps 30')} makes it 30`}`);
     }
   }
-  // a fixed frame rate (Facebook's Reels publishing API: a FAIL on --route api, a note by hand), from the same packet
-  // times: 30 fps then 24 averages 27 and isn't one, nor is one dropping a frame every half second
+  // a fixed frame rate (Facebook's Reels publishing API: a FAIL on --route api, a note by hand), from the frames it
+  // shows, against one grid: 30 fps then 24 averages 27 and isn't one, nor is one dropping a frame every half second
   const fixed: Rule | undefined = L.fixedRate, varied = fixed ? rateVaries(v) : undefined;
   if (fixed && varied?.varies) {
     const ms = (s: number) => `${+(s * 1000).toFixed(1)} ms`, cfr = (v.fps ?? 30) > 45 ? 60 : 30;

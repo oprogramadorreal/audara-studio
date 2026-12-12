@@ -26,7 +26,8 @@ segments that "can be watched independently"), and what holds in practice:
   words where they are heard, by soundtrack's `scripts/heard.ts`, the rule its subtitles share (its
   references/languages.md, "Subtitles"): each file video.json plays on its own, the video's mix where its
   record holds and it played their file (each voice block and the music that did, only while it plays them),
-  the words' own file by its sha256 (a file at a path they name, by its own), a path they name or a name only
+  the words' own file by its sha256 (with none, for a path they name, the sha256 the mix's record kept there
+  while it holds, the take renamed or replaced since; else the file's own), a path they name or a name only
   one file has, found first among every file played, the mix too (a name several share, with nothing saying
   which, is refused until words.json gives the path or `audioSha256`); through the segments onto the video's
   clock, which ends at the final render, else in the frames its render will have (its length times video.json's
@@ -84,9 +85,12 @@ Footage, a screen recording, a video made elsewhere. One static window per shot,
 4. `shorts.ts cut <media> --from A --to B --plan <plan> --out picture.mp4`, then `sheet` it and look again.
    It cuts from the frame nearest A up to the one nearest B, its sound from that first frame's time, in
    square pixels (x is a fraction of the width as shown). A source whose frame rate varies (a phone's
-   recording, a screen capture, a steady one with a dropped frame: judged from every frame's timestamp)
-   comes out at a constant rate, its own, and `cut` says which, where the frames left it, and the first
-   frame's time. A picture runs to the end of its last frame, even past the length its stream records.
+   recording, a screen capture, a steady one with a dropped frame: judged from the frames a player shows,
+   those an edit list hides left out) comes out at a constant rate, its own, and `cut` says which, where the
+   frames left it, and the first frame's time. A picture runs to the end of its last frame, even past the
+   length its stream records, and a last frame held past its rate's frame is repeated through its end (60
+   frames at 30 fps, the last to 3 s, cut as 90). `cut` and `burn` count the frames they wrote and write
+   nothing (exit 1) on any other count.
 
 Say which shots were cropped where and which were fit, and why. No tracking model joins this: the tools that
 track a subject are unmaintained or heavy, and a choice per shot made by looking is what editors do anyway.
@@ -143,8 +147,8 @@ The record, so a language, a destination or a fix later uses the same passage:
 An MP4 outside a project: `"source": { "file": "talk.mp4", "sha256": "..." }`, its path relative to the
 `<stem>-delivery/` folder's parent, and `"frame": "plan.json"` beside the record. `snap --json` gives the
 range: its first frame and its end frame, not included (`range.first`, `range.end`, whole numbers), with the
-frame rate as a fraction (`"30000/1001"` for 29.97), so `frames` and `fps` are copied, never rounded; a steady file ends at its last counted frame, not at its
-rounded duration. A source
+frame rate as a fraction (`"30000/1001"` for 29.97), so `frames` and `fps` are copied, never rounded; a steady file ends at its last frame's end (a held last frame counted as the frames it shows for), not at
+its rounded duration. A source
 whose frame rate varies (a dropped frame in a steady recording too; `snap`'s note names the gap) has no frame
 numbers to give: `snap` says so and gives the edges as the source's own
 timestamps (`range.firstPts`, `range.endPts` in `range.timeBase`), with the constant rate `cut` makes it

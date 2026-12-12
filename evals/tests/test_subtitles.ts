@@ -1042,6 +1042,19 @@ try {
     expect('check: where the narration is heard can\'t be told (a name two files share): --full fails for it, the reason the subtitles can\'t be judged; a warning without --full',
       c1.code !== 0 && new RegExp(`FAIL${unsure.source}`).test(c1.out) && !/no subtitles\.<code>\.srt|no subtitles\.en\.srt/.test(c1.out)
       && new RegExp(`warn${unsure.source}`).test(c2.out), c1.out + c2.out);
+    // codex's ninth review of 8f7dec2 (8): the same two files named mix.wav, words naming the bare name but with no
+    // line ("lines": []) and a timed note (--notes, at 0.3 s for 1 s): no words to place, so nothing to refuse: the
+    // note is written at 0.300-1.300 (it once exited 2)
+    const nv = path.join(sp8, 'videos', 'an');
+    mkdirSync(path.join(nv, 'data'), { recursive: true }); mkdirSync(path.join(nv, 'audio'), { recursive: true }); mkdirSync(path.join(nv, 'other'), { recursive: true });
+    writeFileSync(path.join(nv, 'video.json'), JSON.stringify({ fps: 30, duration: 6, audio: [{ file: 'audio/mix.wav', at: 1, from: 0, dur: 1.5 }, { file: 'other/mix.wav', at: 3, from: 0, dur: 2 }] }));
+    writeFileSync(path.join(nv, 'data', 'words.json'), JSON.stringify({ audio: 'mix.wav', lines: [] }));
+    writeFileSync(path.join(nv, 'audio', 'mix.wav'), 'a mix'); writeFileSync(path.join(nv, 'other', 'mix.wav'), 'another mix');
+    writeFileSync(path.join(sp8, 'an-notes.tsv'), '0:00.3\t1\t[On screen]\n');
+    const n8 = runIn(sp8, ['--video', 'an', '--lang', 'en', '--notes', 'an-notes.tsv']);
+    const n8f = path.join(nv, 'languages', 'en', 'subtitles.en.srt'), n8b = existsSync(n8f) ? readFileSync(n8f, 'utf8') : '';
+    expect('srt: no words to place, a name two played files share: not refused, the timed note written at 0.300-1.300',
+      n8.code === 0 && /^00:00:00,300 --> 00:00:01,300\n\[On screen\]$/m.test(n8b), n8.out + n8b);
     // codex's eighth review (4): no duration, one segment at 0 for 49/48 s at 24 fps: 24.5 frames, the render's 25
     // (1.042 s), so "Late." at 1.005 s, inside the segment (it ends at 1.020833 s), has its cue, to the video's end
     // (held 5/6 s, it starts before the word: a cue's shortest)

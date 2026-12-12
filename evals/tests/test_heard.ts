@@ -2,7 +2,7 @@
 // Offline tests of soundtrack's scripts/heard.ts, the one rule for where a video's narration is heard (subtitles.ts,
 // youtube.ts check and shorts.ts snap read it): its pieces, mapWords and videoLength, called directly. No network,
 // no paid call. Run: bun evals/tests/test_heard.ts
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -204,8 +204,9 @@ try {
 
   // codex's eighth review (2): words naming audio/take.wav, the file there, with no audioSha256, and a mix (as mix.py
   // records it: its inputs' sha256, the voice row at 0.5 s from 0 in samples, no layer named, since nothing gave mix.py
-  // a sha256) placing it at 0.5 s: the file's sha256 now stands for theirs, so "Hello." (0.2-0.8 s in take.wav) is at
-  // 0.7 s, the mix alone or beside a raw segment of take.wav trimmed from 1 s (none of the words in it)
+  // a sha256) placing it at 0.5 s: the sha256 the record kept for that path (the file's, unchanged) stands for theirs,
+  // so "Hello." (0.2-0.8 s in take.wav) is at 0.7 s, the mix alone or beside a raw segment of take.wav trimmed from
+  // 1 s (none of the words in it)
   const takeOnly = 'a stand-in for the take, its sound at 0.2-0.8 s';
   const pathDoc = { audio: 'audio/take.wav', ...one('Hello.', 0.2, 0.8) };
   const placedAt = (name: string, audio: unknown, takeSha = sha(takeOnly)) => mixed(name, { fps: 30, duration: 4, audio }, pathDoc, { 'audio/take.wav': takeOnly }, {
@@ -215,16 +216,44 @@ try {
   const p1 = placedAt('path-alone', 'audio/mix.wav');
   const p2 = placedAt('path-raw', [{ file: 'audio/mix.wav', at: 0, from: 0, dur: 2.5 }, { file: 'audio/take.wav', at: 3, from: 1, dur: 0.5 }]);
   const p2t = H.wordsTiming(p2, pathDoc);
-  expect('wordsTiming: a path the words name, with no audioSha256, finds the mix\'s placement of that file by its sha256 now: 0.7 s, the mix alone or beside a raw segment of it from 1 s',
+  expect('wordsTiming: a path the words name, with no audioSha256, finds the mix\'s placement of that file by the sha256 its record kept: 0.7 s, the mix alone or beside a raw segment of it from 1 s',
     heardAt(p1, pathDoc) === 'Hello.@0.7' && heardAt(p2, pathDoc) === 'Hello.@0.7' && p2t.mapped.map((s: any) => s.kind).join(' ') === 'mix own' && p2t.shifts.join(' ') === '0.5' && !p2t.notes.length,
     `${heardAt(p1, pathDoc)} | ${JSON.stringify(p2t)}`);
-  // ...the record's input at that path with another sha256 (take.wav recorded again since): another recording, its
-  // placement not theirs, a note; the words as mix.py took them (video time), as for an audioSha256 matching nothing
+  // codex's ninth review of 8f7dec2 (2): the mix's record holds (made from these words, the mix it made), so the
+  // input it kept at the path the words name is theirs, by the sha256 it recorded, whatever is at that path now: the
+  // take renamed away, or replaced by another recording (the mix unchanged), "Hello." stays at 0.7 s, where the mix
+  // plays it (both once gave 0.2 s, video time); the mix played from 0.9 s holds the word's last 0.4 s (0-0.4 s; it
+  // once held none). Another recording at that path, played raw beside the mix, is left aside with a note (it once
+  // took the words, 3.2 s, and the mix none)
+  const span = (vd: string, doc: any) => H.mapWords(words(doc), H.wordsTiming(vd, doc).pieces).map((w: any) => `${w.w}@${+w.start.toFixed(6)}-${+w.end.toFixed(6)}`).join(' ');
   const p3 = placedAt('path-stale', 'audio/mix.wav', sha('the take as it was when mixed'));
   const p3t = H.wordsTiming(p3, pathDoc);
-  expect('wordsTiming: the record\'s input at the path the words name, with another sha256 than the file\'s now, isn\'t theirs, and a note says so',
-    heardAt(p3, pathDoc) === 'Hello.@0.2' && /has videos\/path-stale\/audio\/take\.wav, the file data\/words\.json names \(audio\/take\.wav\), with another sha256[^\n]*another recording/.test(p3t.notes.join('\n')),
-    JSON.stringify(p3t));
+  const pr = placedAt('path-renamed', 'audio/mix.wav');
+  renameSync(path.join(pr, 'audio', 'take.wav'), path.join(pr, 'audio', 'take-old.wav'));
+  const prt = H.wordsTiming(pr, pathDoc);
+  expect('wordsTiming: with no audioSha256, the input the mix\'s record kept at the path the words name is theirs: the take renamed or replaced since, "Hello." stays at 0.7 s, no note',
+    heardAt(p3, pathDoc) === 'Hello.@0.7' && p3t.shifts.join(' ') === '0.5' && !p3t.notes.length && heardAt(pr, pathDoc) === 'Hello.@0.7' && prt.shifts.join(' ') === '0.5' && !prt.notes.length,
+    `${JSON.stringify(p3t)} | ${JSON.stringify(prt)}`);
+  const pf = placedAt('path-from', [{ file: 'audio/mix.wav', at: 0, from: 0.9, dur: 1.6 }]);
+  renameSync(path.join(pf, 'audio', 'take.wav'), path.join(pf, 'audio', 'take-old.wav'));
+  expect('wordsTiming: the mix played from 0.9 s, the take renamed: the word\'s last 0.4 s is heard (0-0.4 s)', span(pf, pathDoc) === 'Hello.@0-0.4', span(pf, pathDoc));
+  const ps = placedAt('path-stale-raw', [{ file: 'audio/mix.wav', at: 0, from: 0, dur: 2.5 }, { file: 'audio/take.wav', at: 3, from: 0, dur: 1 }], sha('the take as it was when mixed'));
+  const pst = H.wordsTiming(ps, pathDoc);
+  expect('wordsTiming: another recording now at the path the words name, played raw beside the mix, is left aside with a note: "Hello." at 0.7 s only',
+    heardAt(ps, pathDoc) === 'Hello.@0.7' && pst.mapped.map((s: any) => s.kind).join(' ') === 'mix'
+    && /audio\/take\.wav, the file data\/words\.json names, isn't the one its words were timed on[^\n]*audio\/mix\.wav\.request\.json kept for that path[^\n]*another recording, left aside/.test(pst.notes.join('\n')),
+    JSON.stringify(pst));
+  // ...a path the words name with nothing there and nothing the record kept at it: what they were timed on can't be
+  // told, and a note says so (taken as mix.py took them, video time: 0.2 s), never as though it were known
+  const goneDoc = { audio: 'audio/gone.wav', ...one('Hello.', 0.2, 0.8) };
+  const pg = mixed('path-gone', { fps: 30, duration: 4, audio: 'audio/mix.wav' }, goneDoc, { 'audio/take.wav': takeOnly }, {
+    inputs: { 'videos/path-gone/audio/take.wav': sha(takeOnly) }, plan: { voice: [{ file: 'audio/take.wav', at: 0.5 }], duration: 2.5 },
+    resolved: { duration: 2.5, voice: [{ file: 'videos/path-gone/audio/take.wav', at: 0.5, from: 0, end: 2, gain_db: 0, at_samples: 24000, from_samples: 0, end_samples: 96000, sample_rate: 48000 }],
+      music: null, timing_data: { 'words.json': { layer: null, shift_s: 0 } } } });
+  const pgt = H.wordsTiming(pg, goneDoc);
+  expect('wordsTiming: a path the words name with nothing there, which the mix\'s record never kept: a note says what they were timed on can\'t be told',
+    heardAt(pg, goneDoc) === 'Hello.@0.2' && /data\/words\.json names audio\/gone\.wav, which isn't there[^\n]*kept no file at that path, so what they were timed on can't be told/.test(pgt.notes.join('\n')),
+    JSON.stringify(pgt));
 
   // codex's seventh review (6): where the render will end before there is one, in whole frames (render.ts makes
   // round(length x fps) of them): 4.015 s and 3.987 s at 30 fps are both 120 frames, ending at 4.000 s; at

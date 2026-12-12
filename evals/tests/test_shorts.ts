@@ -5,8 +5,9 @@
 // their file in it, so one recording used twice is heard twice, both shifts said, a trimmed song's cut lyric not at
 // all, and a mix that never played their file holds none of them beside that file played itself; the words' own file,
 // by its sha256 before a name another file played shares, a path they name with no sha256 found where the mix placed
-// that file by its sha256 now (alone or beside a raw segment of it), and snap refused when two share their name and
-// nothing tells which (no cue over a mix's silence); else their
+// that file by the sha256 its record kept for that path (alone or beside a raw segment of it; the take renamed away or
+// replaced since, still there; the mix played from 0.9 s holding the word's last 0.4 s), and snap refused when two
+// share their name and nothing tells which (no cue over a mix's silence); else their
 // own times and a note; each segment on its own, so a mix segment hides no raw voice after it; the mix played at 5 s
 // among them, a trimmed one leaving words out, a repeated one putting them in twice, one split in two hearing a word
 // across the seam once, a segment's end to the microsecond; with no duration, the video's end where its last segment
@@ -39,7 +40,14 @@
 // its true peak too), an interlaced picture made progressive (a 90-degree-turned one deinterlaced as stored, in cut
 // and burn, and upright as shown), a streamed WebM's length
 // from its packets, a variable rate's last frame 1.6 s after the rest, past the length ffprobe gives its picture,
-// kept with the sound under it (in check, both burns and cut), and its true peak held at -1 dBTP after the AAC
+// kept with the sound under it (in check, both burns and cut), a steady picture's last frame held from 1.967 to 3 s (an
+// MP4's index patched: snap --media ending it at 3 s, cut repeating it through its end, from 0 and from inside it,
+// burn of that cut and of the file itself keeping the tone under it, check and sheet reading it), cut and burn
+// refusing a file ffmpeg writes frames short of what they say (a download cut short; a variable rate written on a
+// coarser clock than its late burst, skipped, said, where ffmpeg keeps them), the frames a player shows (a
+// stream-copied cut's 60 at 30 fps, the 120 its edit list hides left out, in check, snap and cut; 73 frames in 4 s
+// 18.25 fps on average where ffprobe says 30; a steady 66 on a millisecond clock named once, not ffprobe's 132; three
+// frames 10 ms apart over 60 at 100), and its true peak held at -1 dBTP after the AAC
 // encode, sheet and its guides, and check's exit codes (silence, black frames and pixels that aren't square warn, a
 // true peak over -1 dBTP fails, and so do 61 fps held for two seconds and a steady 61 on a millisecond clock, for
 // four seconds or one, and a steady 60.5 by the whole file, while a steady 60 on one passes, at lengths and a first
@@ -49,7 +57,7 @@
 // a space and an apostrophe, as the ass filter's path escaping has to survive. No paid call; dub.py is a stand-in
 // beside a copy of the script, except one run of the real one (through uv), which finds no job. Needs ffmpeg with libass and drawtext on PATH (or FFMPEG), and uv; the WebM case needs
 // libvpx-vp9 and libopus (skipped, said, without). Run: bun evals/tests/test_shorts.ts
-import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -133,6 +141,46 @@ function boxPaths(file: string): string[] {
   return out;
 }
 const json = (s: string) => { try { return JSON.parse(s); } catch { return {}; } };
+/** An MP4 (its index after its media) copied with its picture's last sample made to last `ticks` of its clock: the
+ *  last entry of its stts split off (the index 8 bytes longer, the media where it was), and the track's, its media's
+ *  and the file's durations and its edit list lengthened to match, as a muxer writes a held last frame. */
+function holdLast(src: string, dst: string, ticks: number) {
+  let b = readFileSync(path.join(root, src));
+  type Box = { type: string; at: number; len: number; kids?: Box[] };
+  const HOLD = new Set(['moov', 'trak', 'mdia', 'minf', 'stbl', 'edts']);
+  const parse = (s: number, e: number): Box[] => {
+    const out: Box[] = [];
+    for (let pos = s; pos + 8 <= e;) {
+      const len = b.readUInt32BE(pos), type = b.toString('latin1', pos + 4, pos + 8);
+      if (len < 8) break;
+      out.push({ type, at: pos, len, kids: HOLD.has(type) ? parse(pos + 8, pos + len) : undefined });
+      pos += len;
+    }
+    return out;
+  };
+  const top = parse(0, b.length), moov = top.find((x) => x.type === 'moov')!;
+  if (moov.at < top.find((x) => x.type === 'mdat')!.at) throw new Error(`${src}: its index is before its media`);
+  const kid = (x: Box, t: string) => x.kids!.find((k) => k.type === t)!;
+  const trak = moov.kids!.filter((k) => k.type === 'trak').find((t) => { const h = kid(kid(t, 'mdia'), 'hdlr'); return b.toString('latin1', h.at + 16, h.at + 20) === 'vide'; })!;
+  const mdia = kid(trak, 'mdia'), minf = kid(mdia, 'minf'), stbl = kid(minf, 'stbl'), stts = kid(stbl, 'stts'), mdhd = kid(mdia, 'mdhd'), tkhd = kid(trak, 'tkhd'), mvhd = kid(moov, 'mvhd');
+  // (version 0 boxes: mdhd's and mvhd's timescale at +20 and duration at +24, tkhd's duration at +28)
+  const entries: [number, number][] = [];
+  for (let i = 0; i < b.readUInt32BE(stts.at + 12); i++) entries.push([b.readUInt32BE(stts.at + 16 + 8 * i), b.readUInt32BE(stts.at + 20 + 8 * i)]);
+  const end = entries[entries.length - 1], extra = ticks - end[1];
+  if (end[0] > 1) { end[0]--; entries.push([1, ticks]); } else end[1] = ticks;
+  const box = Buffer.alloc(16 + 8 * entries.length);
+  box.writeUInt32BE(box.length, 0); box.write('stts', 4, 'latin1'); box.writeUInt32BE(entries.length, 12);
+  entries.forEach(([c, d], i) => { box.writeUInt32BE(c, 16 + 8 * i); box.writeUInt32BE(d, 20 + 8 * i); });
+  const more = Math.round(extra * b.readUInt32BE(mvhd.at + 20) / b.readUInt32BE(mdhd.at + 20));
+  b.writeUInt32BE(b.readUInt32BE(mdhd.at + 24) + extra, mdhd.at + 24);
+  b.writeUInt32BE(b.readUInt32BE(tkhd.at + 28) + more, tkhd.at + 28);
+  b.writeUInt32BE(Math.max(b.readUInt32BE(mvhd.at + 24), b.readUInt32BE(tkhd.at + 28)), mvhd.at + 24);
+  const edts = trak.kids!.find((k) => k.type === 'edts');
+  if (edts) { const elst = kid(edts, 'elst'), at = elst.at + 16 + 12 * (b.readUInt32BE(elst.at + 12) - 1); b.writeUInt32BE(b.readUInt32BE(at) + more, at); }
+  for (const x of [moov, trak, mdia, minf, stbl]) b.writeUInt32BE(x.len + box.length - stts.len, x.at);
+  b = Buffer.concat([b.subarray(0, stts.at), box, b.subarray(stts.at + stts.len)]);
+  writeFileSync(path.join(root, dst), b);
+}
 
 try {
   // ----------------------------------------------------------------------------------------------------------
@@ -628,9 +676,9 @@ try {
     && /the end is the video's \(4\.00 s, from video\.json, 3\.987 s: 120 frames at 30 fps, as the render makes it\)/.test(j.notes?.join(' ') ?? ''), late7.out + past7.out + early7.out);
   // (Codex's eighth review, by soundtrack's heard.ts, on its fixtures. 2: words naming audio/take.wav, the file there,
   // with no audioSha256, and a mix placing it at 0.5 s (as mix.py records it: take.wav's sha256 in its inputs, the
-  // voice row in samples, no layer named): the file's sha256 now stands for theirs, so "Hello." (0.2-0.8 s in
-  // take.wav) is at 0.7 s, with the mix alone and beside a raw segment of take.wav from 1 s at 3 s. It once was at
-  // 0.2 s, and with the raw segment nowhere)
+  // voice row in samples, no layer named): the sha256 the record kept for that path (the file's, unchanged) stands
+  // for theirs, so "Hello." (0.2-0.8 s in take.wav) is at 0.7 s, with the mix alone and beside a raw segment of
+  // take.wav from 1 s at 3 s. It once was at 0.2 s, and with the raw segment nowhere)
   const path8 = (name: string, audio: unknown) => {
     const d = path.join('videos', name), a = `videos/${name}/audio`;
     mkdirSync(path.join(root, d, 'audio'), { recursive: true });
@@ -650,6 +698,26 @@ try {
   const placed8 = (x: { code: number; out: string }) => { const y = json(x.out); return x.code === 0 && y.text === 'Hello.' && y.words === 1 && y.from === 0.5333 && /\(\+0\.500 s, where the video's mix plays them/.test(y.source ?? ''); };
   expect('snap: words naming audio/take.wav with no audioSha256 are where the mix placed that file (+0.5 s): "Hello." at 0.7 s (from 0.5333), the mix alone or beside a raw segment of it from 1 s',
     placed8(alone8) && placed8(raw8), alone8.out + raw8.out);
+  // (Codex's ninth review, by soundtrack's heard.ts, on its fixtures. 2: the same words and mix, its record holding,
+  // the take the words name renamed away (archived) or replaced by another recording since, the mix unchanged: the
+  // input the record kept at that path is theirs, by the sha256 it recorded, so "Hello." stays where the mix plays it,
+  // 0.7 s, with no note. The mix played from 0.9 s, the take renamed, holds the word's last 0.4 s: "Hello." at 0-0.4 s,
+  // snapped 0-0.7667. Each once took them at video time, 0.2 s, and the mix from 0.9 s had no timed words)
+  const take9 = (name: string) => path.join(root, 'videos', name, 'audio', 'take.wav');
+  path8('path-renamed', 'audio/mix.wav');
+  renameSync(take9('path-renamed'), take9('path-renamed').replace(/take\.wav$/, 'take-old.wav'));
+  path8('path-replaced', 'audio/mix.wav');
+  ff(['-f', 'lavfi', '-i', "aevalsrc='if(between(t,1.2,1.8),0.3*sin(2*PI*440*t),0)':s=48000:d=2", '-c:a', 'pcm_s16le', take9('path-replaced')]);
+  path8('path-from9', [{ file: 'audio/mix.wav', at: 0, from: 0.9, dur: 1.6 }]);
+  renameSync(take9('path-from9'), take9('path-from9').replace(/take\.wav$/, 'take-old.wav'));
+  const renamed9 = snap6('path-renamed', 0.5, 1.2), replaced9 = snap6('path-replaced', 0.5, 1.2), from9 = snap6('path-from9', 0, 1);
+  const quiet9 = (x: { out: string }) => !(json(x.out).notes ?? []).length;
+  expect('snap: with no audioSha256, the take the words name renamed away or replaced since, the mix unchanged: "Hello." where the mix placed it (+0.5 s, 0.7 s, from 0.5333), no note',
+    placed8(renamed9) && quiet9(renamed9) && placed8(replaced9) && quiet9(replaced9), renamed9.out + replaced9.out);
+  j = json(from9.out);
+  expect('snap: the mix played from 0.9 s, the take renamed: the word\'s last 0.4 s is heard, "Hello." at 0-0.4 s (snapped 0-0.7667), +0.5 s said',
+    from9.code === 0 && j.text === 'Hello.' && j.words === 1 && j.from === 0 && j.to === 0.7667
+    && /\(\+0\.500 s, where the video's mix plays them\)[^\n]*audio\/mix\.wav: at 0 s from 0\.9 s for 1\.6 s/.test(j.source ?? '') && !(j.notes ?? []).length, from9.out);
   // (3: a fresh music-only mix, its record naming no layer, silent until 2.5 s, played from 0 at 1 s for 1.5 s, then
   // other/mix.wav at 3 s; the words name a bare "mix.wav", "Hello." at 0.2 s, other/mix.wav's. Which file can't be
   // told and nothing places them: refused, both files named, a path or audioSha256 asked for. It once put "Hello." at
@@ -1109,9 +1177,9 @@ try {
   // (check: a sustained 61 fps is over 60, the average and the stream's rate not put in its place; a steady 60 on a
   // millisecond clock isn't)
   r = run(['check', 'r61-59.mp4']);
-  expect('check: 61 fps for two seconds, then 59, on a microsecond clock fails over 60 (exit 1), its peak said',
+  expect('check: 61 fps for two seconds, then 59, on a microsecond clock fails over 60 (exit 1), its peak said, its rate its frames\' average (a variable rate)',
     vs(probe('r61-59.mp4'))?.time_base === '1/1000000' && ptsOf('r61-59.mp4').slice(0, 2).join(' ') === '0 16393'
-    && r.code === 1 && /FAIL  frame rate 60 fps, up to 61(\.0\d)? fps: over 60/.test(r.out) && (r.out.match(/^FAIL/gm) ?? []).length === 1, r.out);
+    && r.code === 1 && /FAIL  frame rate 60(\.\d+)? fps, up to 61(\.0\d)? fps: over 60/.test(r.out) && /WARN  frame rate 60(\.\d+)? fps on average, a variable rate/.test(r.out) && (r.out.match(/^FAIL/gm) ?? []).length === 1, r.out);
   r = run(['check', 'ms60.mp4']);
   const ms60 = ptsOf('ms60.mp4');
   expect('check: a steady 60 fps on a millisecond clock (16 and 17 ms apart) passes, X\'s 40 named',
@@ -1195,6 +1263,111 @@ try {
   k8 = lateKept('out/late.cut.mp4', 240, 3.983333);
   expect('cut over [0, 4): a variable rate whose last frame comes 1.6 s after the rest is cut to 4.000 s, 240 frames at a constant 60, that frame last and the tone kept, its average its 145 frames over 4 s (36.25 fps, not the 60 ffprobe counts over 2.417 s)',
     r.code === 0 && k8.ok && /-> out\/late\.cut\.mp4: 180x320, 4\.000 s, 240 frames/.test(r.out) && !/past the media's end/.test(r.out) && /varies \(36\.25 fps on average;/.test(r.out), `${r.out}\n${k8.why}`);
+  // (codex's ninth review) a steady picture whose last frame is held: 60 frames at 30 fps, no B-frames, on a 1/15360
+  // clock, the last (white) one's sample made to last 15,872 ticks instead of 512 in the MP4's index (its stts), so it
+  // shows from 1.967 to 3 s; three seconds of sound, a tone at 2.1-2.8 s. snap --media ends it at 3 s, cut repeats the
+  // held frame through its end (90 frames), burn of that keeps the tone, burn of the file itself too, and check reads
+  // its last frame where it starts
+  ff(['-f', 'lavfi', '-i', 'color=c=0x404040:s=180x320:r=30:d=2', '-f', 'lavfi', '-i', `aevalsrc='${beepAt(2.1, 2.8, 0.5)}|${beepAt(2.1, 2.8, 0.5)}':s=48000:d=3`,
+    '-vf', "drawbox=x=0:y=0:w=iw:h=ih:color=white:t=fill:enable='eq(n,59)'", '-c:v', 'libx264', '-preset', 'ultrafast', '-bf', '0', '-pix_fmt', 'yuv420p', '-c:a', 'aac', 'held0.mp4']);
+  holdLast('held0.mp4', 'held.mp4', 15872);
+  const hp = Bun.spawnSync([FFPROBE, '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts,duration', '-of', 'csv=p=0', 'held.mp4'], { cwd: root, stdout: 'pipe' }).stdout.toString().trim().split(/\r?\n/).pop();
+  const heldFixture = vs(probe('held.mp4'))?.time_base === '1/15360' && +vs(probe('held.mp4'))?.has_b_frames === 0 && hp === '30208,15872';
+  /** The held frame repeated: `n` frames, the first `grey` grey and the rest white, the last ending at `end`; the tone
+   *  at `tone` s on the file's clock and nothing in the second before it. (A file with no picture or sound: none.) */
+  const heldKept = (file: string, n: number, grey: number, end: number, tone: number) => {
+    const tryOr = <T,>(f: () => T, none: T) => { try { return f(); } catch { return none; } };
+    const f = tryOr(() => shown(file), []), x = tryOr(() => pcm(file), new Float32Array(0)), last = f[f.length - 1], s = (t: number) => Math.round(t * 48000);
+    const ok = f.length === n && f.slice(0, grey).every((q) => q.luma < 100) && f.slice(grey).every((q) => q.luma > 200) && !!last && near(last.at + last.dur, end, 0.002)
+      && x.length === Math.round(end * 48000) && rms(x, s(tone + 0.05), s(tone + 0.65)) > 0.1 && (tone < 1 || rms(x, s(tone - 1), s(tone - 0.05)) < 0.01);
+    return { ok, why: `${f.length} frames (${f.filter((q) => q.luma > 200).length} white), the last at ${last?.at} for ${last?.dur}; ${x.length} samples, tone rms ${rms(x, s(tone + 0.05), s(tone + 0.65))}` };
+  };
+  write('held-words.json', JSON.stringify({ lines: [{ words: [W('Hold', 0.4, 0.8), W('on.', 0.85, 1.2)] }, { words: [W('Tone.', 2.1, 2.8)] }] }));
+  r = run(['snap', '--words', 'held-words.json', '--media', 'held.mp4', '--from', '2', '--to', '3', '--json']);
+  j = json(r.out);
+  expect('snap --media: a steady picture whose last frame shows from 1.967 to 3 s ends at 3 s, so --from 2 --to 3 takes the word there ([58, 90) at 30/1), not past the end',
+    heldFixture && r.code === 0 && j.range?.end === 90 && j.range?.fps === '30/1' && j.to === 3 && j.text === 'Tone.', `${hp}\n${r.out}`);
+  write('held-plan.json', JSON.stringify({ shots: [{ at: 0, x: 0.5 }] }));
+  r = run(['cut', 'held.mp4', '--from', '0', '--to', '3', '--plan', 'held-plan.json', '--size', '180x320', '--out', 'out/held.cut.mp4']);
+  let k9 = heldKept('out/held.cut.mp4', 90, 59, 3, 2.1);
+  expect('cut over [0, 3): the held last frame repeated through its end, 90 frames (59 grey, 31 white), the picture 3.000 s and the tone at 2.1 s kept, said',
+    r.code === 0 && k9.ok && /-> out\/held\.cut\.mp4: 180x320, 3\.000 s, 90 frames/.test(r.out) && /last frame shows 1\.033 s, to its end at 3\.000 s: repeated through it/.test(r.out), `${r.out}\n${k9.why}`);
+  r = run(['burn', 'out/held.cut.mp4', '--out', 'out/held.cut.burn.mp4']);
+  k9 = heldKept('out/held.cut.burn.mp4', 90, 59, 3, 2.1);
+  expect('burn of that cut keeps the tone at 2.1 s: the picture 3.000 s, 90 frames, every sample of the sound',
+    r.code === 0 && k9.ok && /, 3\.000 s, H\.264/.test(r.out) && /, 90 frames$/m.test(r.out), `${r.out}\n${k9.why}`);
+  r = run(['burn', 'held.mp4', '--out', 'out/held.burn.mp4']);
+  k9 = heldKept('out/held.burn.mp4', 90, 59, 3, 2.1);
+  expect('burn of the held file itself: the last frame repeated through its end (90 frames, 3.000 s, not a 2 s picture), the tone kept, said',
+    r.code === 0 && k9.ok && /, 3\.000 s, H\.264/.test(r.out) && /its last frame shows 1\.033 s, to the picture's end at 3\.000 s: repeated through it/.test(r.out), `${r.out}\n${k9.why}`);
+  r = run(['cut', 'held.mp4', '--from', '2', '--to', '3', '--plan', 'held-plan.json', '--size', '180x320', '--out', 'out/held.end.mp4']);
+  k9 = heldKept('out/held.end.mp4', 30, 0, 1, 0.1);
+  expect('cut over [2, 3), inside the held frame: 30 frames of it, white, 1.000 s, the tone 0.1 s in',
+    r.code === 0 && k9.ok && /-> out\/held\.end\.mp4: 180x320, 1\.000 s, 30 frames/.test(r.out), `${r.out}\n${k9.why}`);
+  r = run(['check', 'held.mp4', '--from', '0', '--to', '3']);
+  expect('check: the held file is 3.000 s (60 frames), its last frame read where it starts (white), not "couldn\'t read it"',
+    /ok    length 3\.000 s \(60 frames\), the stretch's 3\.000 s/.test(r.out) && /ok    last frame isn't black \(brightest pixel 2[3-5]\d/.test(r.out), r.out);
+  r = run(['sheet', 'held.mp4', '--times', '0.5,2.5', '--out', 'out/held-sheet.png']);
+  const hs = existsSync(path.join(root, 'out', 'held-sheet.png')) ? rgb('out/held-sheet.png') : { w: 0, px: new Uint8Array(0) };
+  const tileAt = (k: number) => hs.px[((36 + 320) * hs.w + 8 + k * 368 + 180) * 3] ?? -1;
+  expect('sheet: the frame at 2.5 s is the held last one (white), read from where it starts, not passed by',
+    r.code === 0 && tileAt(0) < 100 && tileAt(1) > 200, `${r.out}\ntiles ${tileAt(0)} ${tileAt(1)}`);
+  // a writer that loses frames is refused, nothing left under the name: a download cut short (60 frames in its index,
+  // 36 packets left, fewer decoded) in cut and burn; and a variable rate whose 120 fps burst comes after the first
+  // seconds ffprobe reads its rate from (30 fps), which ffmpeg writes on a 1/30 s clock, leaving the burst out
+  ff(['-f', 'lavfi', '-i', 'testsrc2=s=180x320:r=30:d=2', '-c:v', 'libx264', '-preset', 'ultrafast', '-bf', '0', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', 'whole.mp4']);
+  const wb = readFileSync(path.join(root, 'whole.mp4'));
+  writeFileSync(path.join(root, 'short.mp4'), wb.subarray(0, Math.floor(wb.length * 0.6)));
+  const rsc = run(['cut', 'short.mp4', '--from', '0', '--to', '2', '--plan', 'held-plan.json', '--size', '180x320', '--out', 'out/short.cut.mp4']);
+  const rsb = run(['burn', 'short.mp4', '--out', 'out/short.burn.mp4']);
+  expect('cut and burn: a download cut short, which ffmpeg writes fewer frames of than they say, is refused (exit 1), nothing left as the output',
+    +vs(probe('short.mp4'))?.nb_frames === 60 && rsc.code === 1 && /ffmpeg wrote \d+ frames of the 60 the cut has/.test(rsc.out) && rsb.code === 1 && /ffmpeg wrote \d+ frames of the \d+ the picture/.test(rsb.out)
+    && !['out/short.cut.mp4', 'out/short.cut.part.mp4', 'out/short.burn.mp4', 'out/short.burn.part.mp4'].some((f) => existsSync(path.join(root, f))), `${rsc.out}\n${rsb.out}`);
+  ff(['-f', 'lavfi', '-i', 'testsrc2=s=64x64:r=30:d=8', '-vf', "settb=1/15360,setpts='if(lt(N\\,210)\\,N*512\\,if(lt(N\\,222)\\,107520+(N-210)*128\\,109056+(N-222)*512))'", '-fps_mode', 'passthrough',
+    '-enc_time_base', '1:15360', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-video_track_timescale', '15360', 'lateburst.mp4']);
+  ff(['-i', 'lateburst.mp4', '-c:v', 'libx264', '-preset', 'ultrafast', 'lateburst.plain.mp4']);
+  if (+vs(probe('lateburst.plain.mp4'))?.nb_frames < 240) {
+    r = run(['burn', 'lateburst.mp4', '--out', 'out/lateburst.mp4']);
+    expect('burn: a variable rate ffmpeg writes on a coarser clock than its burst (240 frames, written with some left out) is refused (exit 1), naming --fps, nothing left',
+      vs(probe('lateburst.mp4'))?.r_frame_rate === '30/1' && r.code === 1 && /ffmpeg wrote \d+ frames of the 240 the picture has \(a variable rate/.test(r.out) && /--fps makes it a constant rate/.test(r.out)
+      && !existsSync(path.join(root, 'out', 'lateburst.mp4')) && !existsSync(path.join(root, 'out', 'lateburst.part.mp4')), r.out);
+  } else console.log('skip  burn: a variable rate written with frames left out (this ffmpeg keeps them all)');
+  // (codex's ninth review: the frames a player shows, for every rate. 120 fps for a second, then 30 fps for two, in one
+  // GOP, stream-copied from 1 s: ffprobe lists the 120 its edit list hides, flagged discard at negative times, then 60
+  // shown at 30 fps; ffprobe's rates are 120 and 60. A 30 fps picture with B-frames keeping frames 0-71 and 119, its
+  // last ending at 4 s: 73 frames in 4 s, 18.25 fps on average, which ffprobe calls 30. A steady 66 fps on a
+  // millisecond clock, which ffprobe calls 132. Three frames at 0, 10 and 20 ms, the last shown 33 ms)
+  ff(['-f', 'lavfi', '-i', 'testsrc2=s=180x320:r=120:d=1', '-f', 'lavfi', '-i', 'testsrc2=s=180x320:r=30:d=2', '-filter_complex', '[0][1]concat=n=2:v=1:a=0', '-fps_mode', 'passthrough',
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '9999', '-keyint_min', '9999', '-sc_threshold', '0', '-pix_fmt', 'yuv420p', 'gop120-30.mp4']);
+  ff(['-ss', '1', '-i', 'gop120-30.mp4', '-c', 'copy', 'copycut.mp4']);
+  const ccp = Bun.spawnSync([FFPROBE, '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts,flags', '-of', 'csv=p=0', 'copycut.mp4'], { cwd: root, stdout: 'pipe' }).stdout.toString()
+    .split(/\r?\n/).filter((l) => /\d/.test(l)).map((l) => l.split(','));
+  const hidden = ccp.filter((p) => p[1]?.includes('D')), kept = ccp.filter((p) => !p[1]?.includes('D'));
+  const copyFixture = hidden.length === 120 && hidden.every((p) => +p[0] < 0) && kept.length === 60 && vs(probe('copycut.mp4'))?.r_frame_rate === '120/1';
+  r = run(['check', 'copycut.mp4']);
+  expect('check: a stream-copied cut shows 60 frames at 30 fps, the 120 its edit list hides left out: 30 fps, not variable, nothing at 60 or 120',
+    copyFixture && /ok    length 2\.000 s \(60 frames\)/.test(r.out) && /^ok    frame rate 30 fps$/m.test(r.out) && !/variable rate/.test(r.out) && !/\b(60|60\.5|120) fps/.test(r.out), `${hidden.length} hidden, ${kept.length} shown\n${r.out}`);
+  r = run(['snap', '--words', 'held-words.json', '--media', 'copycut.mp4', '--from', '0.3', '--to', '1', '--json']);
+  j = json(r.out);
+  const rcc = run(['cut', 'copycut.mp4', '--from', '0', '--to', '2', '--plan', 'held-plan.json', '--size', '180x320', '--out', 'out/copycut.mp4']);
+  expect('snap and cut: the stream-copied cut is a steady 30/1, not a variable rate made 60: its range in frames at 30/1, its cut 60 frames',
+    r.code === 0 && j.range?.fps === '30/1' && j.range?.variable === undefined && !(j.notes ?? []).some((x: string) => /varies/.test(x))
+    && rcc.code === 0 && /\(180x320, 30\/1 fps\) -> out\/copycut\.mp4: 180x320, 2\.000 s, 60 frames/.test(rcc.out) && !/varies/.test(rcc.out), `${r.out}\n${rcc.out}`);
+  ff(['-f', 'lavfi', '-i', 'color=c=0x404040:s=180x320:r=30:d=4', '-vf', "select='if(lt(n,72),1,eq(n,119))'", '-fps_mode', 'passthrough',
+    '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', 'late30.mp4']);
+  r = run(['check', 'late30.mp4', '--from', '0', '--to', '4']);
+  expect('check: 73 frames whose last ends at 4 s (B-frames; ffprobe gives 2.433 s and 30 fps) are 18.25 fps on average, a variable rate, the frame rate said as that, up to 30',
+    +vs(probe('late30.mp4'))?.has_b_frames > 0 && vs(probe('late30.mp4'))?.avg_frame_rate === '30/1' && r.code === 0 && /ok    length 4\.000 s \(73 frames\)/.test(r.out)
+    && /WARN  frame rate 18\.25 fps on average, a variable rate/.test(r.out) && /ok    frame rate 18\.25 fps, up to 30 fps/.test(r.out), r.out);
+  ff(['-f', 'lavfi', '-i', 'testsrc2=s=180x320:r=66:d=2', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-video_track_timescale', '1000', '-movflags', '+faststart', 'ms66.mp4']);
+  r = run(['check', 'ms66.mp4']);
+  expect('check: a steady 66 fps on a millisecond clock fails over 60, 66 named once (as the regular file\'s gaps measure it), not 132 or 67',
+    vs(probe('ms66.mp4'))?.r_frame_rate === '132/1' && r.code === 1 && /FAIL  frame rate 66 fps: over 60/.test(r.out) && (r.out.match(/\b66(\.\d+)? fps/g) ?? []).length === 1 && !/\b(132|67) fps/.test(r.out), r.out);
+  ff(['-f', 'lavfi', '-i', 'testsrc2=s=180x320:r=30:d=1', '-vf', 'settb=1/1000,setpts=N*10', '-fps_mode', 'passthrough', '-enc_time_base', '1:1000', '-frames:v', '3',
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-video_track_timescale', '1000', '-movflags', '+faststart', 'three.mp4']);
+  r = run(['check', 'three.mp4']);
+  expect('check: three frames at 0, 10 and 20 ms (the last shown 33 ms) fail over 60 at the 100 fps their two gaps hold',
+    ptsOf('three.mp4').join(' ') === '0 10 20' && r.code === 1 && /FAIL  frame rate [\d.]+ fps, up to 100 fps: over 60/.test(r.out), r.out);
   // an interlaced picture (60 fps motion woven into 30 frames, its top field first) is made progressive before it is
   // scaled or encoded: its fields woven together comb every moving edge, which ffmpeg's idet counts, and Instagram's API
   // and X take progressive scan only (codex's sixth review)

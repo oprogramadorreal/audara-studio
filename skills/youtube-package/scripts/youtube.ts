@@ -70,14 +70,15 @@
 //            made (outputs["mix.wav"]): in every voice block and the music that play the file they were timed on
 //            (by its sha256), each only while it plays, or as they are when timed on the mix itself (a mix that
 //            never played their file holds none of them when the video plays that file); and at their own times
-//            on the file they were timed on (by its sha256, audioSha256, or, with none, the sha256 now of a file a
-//            path the words name, which finds the mix's placements of it too; else a path the words name; else its
-//            name, when only one file played has it; found among every file played, the mix too); put on the
-//            video's clock by video.json's segments, to the microsecond, until the video's end (where the render
-//            ends it, in whole frames, before it is rendered). Narration heard nowhere needs no subtitles. A name
-//            two files played share, nothing saying which: where it is heard can't be told, so the subtitles
-//            can't be judged, which --full fails (a warning without it) until data/words.json gives the file's
-//            path or audioSha256.
+//            on the file they were timed on (by its sha256, audioSha256, or, with none, for a path the words name,
+//            the sha256 the mix's record kept for that path while the record holds, whatever is there now, else
+//            the sha256 now of the file there, which finds the mix's placements of it too; else a path the words
+//            name; else its name, when only one file played has it; found among every file played, the mix too);
+//            put on the video's clock by video.json's segments, to the microsecond, until the video's end (where
+//            the render ends it, in whole frames, before it is rendered). Narration heard nowhere needs no
+//            subtitles. A name two files played share, nothing saying which: where it is heard can't be told, so
+//            the subtitles can't be judged, which --full fails (a warning without it) until data/words.json gives
+//            the file's path or audioSha256.
 //   srt:     bun <skill>/scripts/youtube.ts srt --video <video> --lang <code> [...]
 //            Moved to the soundtrack skill (scripts/subtitles.ts, 0.24.0): subtitles serve every place a
 //            video goes, not only YouTube. This forwards its options there, for projects that call it here;

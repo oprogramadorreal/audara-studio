@@ -565,6 +565,19 @@ try {
     expect('check: words naming a name two played files share: --full fails, saying where the narration is heard can\'t be told (no "no subtitles" besides); a warning without --full; a path naming one asks for subtitles',
       a1.code === 1 && new RegExp(`FAIL${unsure}`).test(a1.out) && !/no subtitles/.test(a1.out) && a2.code === 0 && new RegExp(`warn${unsure}`).test(a2.out)
       && a3.code === 1 && /FAIL\s+package\s+no subtitles/.test(a3.out) && !/can't be told/.test(a3.out), [a1.out, a2.out, a3.out].join('\n'));
+    // codex's ninth review of 8f7dec2 (2): the words name audio/take.wav with no audioSha256, the mix (its record made
+    // from these words) places take.wav at 0.5 s, and take.wav has been renamed since; the video plays the mix from
+    // 0.9 s, which holds the word's last 0.4 s ("Hello.", 0.2-0.8 s in take.wav): narration heard, so --full asks for
+    // subtitles (it once read the words at video time, found none heard, and passed without them)
+    const take9 = Buffer.from('a stand-in for the take, its sound at 0.2-0.8 s');
+    const rp9 = project('ninth-renamed', { 'video.json': JSON.stringify({ fps: 30, duration: 1.6, audio: [{ file: 'audio/mix.wav', at: 0, from: 0.9, dur: 1.6 }] }), 'audio/take-old.wav': take9 },
+      { audio: 'audio/take.wav', lines: [{ text: 'Hello.', words: [{ w: 'Hello.', start: 0.2, end: 0.8 }] }] });
+    mixOf(path.join(rp9, 'videos', 'v'), { duration: 2.5, voice: [{ file: 'videos/v/audio/take.wav', at: 0.5, from: 0, end: 2, gain_db: 0, at_samples: 24000, from_samples: 0, end_samples: 96000, sample_rate: 48000 }],
+      music: null, timing_data: { 'words.json': { layer: null, shift_s: 0 } } },
+    { inputs: { 'videos/v/audio/take.wav': new Bun.CryptoHasher('sha256').update(take9).digest('hex') }, plan: { voice: [{ file: 'audio/take.wav', at: 0.5 }], duration: 2.5 } });
+    const t9 = at(rp9, ['check', '--video', 'v', '--full']);
+    expect('check --full: words naming a take renamed since the mix are where the mix\'s record placed it: the mix from 0.9 s holds the word\'s last 0.4 s, so subtitles are asked for',
+      t9.code === 1 && /FAIL\s+package\s+no subtitles/.test(t9.out), t9.out);
 
     // claude's review of 1dacef3: in a brand-new project youtube.ts srt said its file was "as before 0.24.0", and that
     // subtitles.ts writes a new one to languages/en/ (it rewrites youtube/'s in place). Each message is true now

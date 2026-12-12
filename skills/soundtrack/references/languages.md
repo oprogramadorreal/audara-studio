@@ -157,11 +157,13 @@ read each as a native editor when you can, and say whose reading it is.
   a file is written as a new one renamed over the old, so another name for the old keeps its bytes.
 - The words are taken where they are heard, by `scripts/heard.ts`, which subtitles.ts, youtube.ts's check
   and shorts.ts's snap share. First, which played file they were timed on, among every one the mix included:
-  by its sha256 (the mix's as its record gives it; with no `audioSha256`, the sha256 of the file at a path the
-  words name, so the mix's record finds where it placed that file even when it plays only inside the mix), else
+  by its sha256 (the mix's as its record gives it; with no `audioSha256`, for a path the words name, the sha256
+  the mix's record kept there while it holds, so a take renamed or replaced since is still placed where the mix
+  plays it, else the sha256 of the file there now), else
   a path the words name, else a name only one played file has. A name several played files share, with nothing
-  saying which, is refused, not guessed: subtitles.ts exits 2, youtube.ts's `check --full` fails and `snap`
-  refuses until words.json gives the file's path or `audioSha256`. Then each file video.json plays is taken on
+  saying which, is refused, not guessed: where there are timed words to place, subtitles.ts exits 2 (notes
+  alone are written), youtube.ts's `check --full` fails and `snap` refuses until words.json gives the file's
+  path or `audioSha256`. Then each file video.json plays is taken on
   its own: the video's mix
   (`audio/mix.wav`) when its record (`audio/mix.wav.request.json`) was made from these words (it holds this
   words.json's sha256) and the mix is the one it made (its `outputs` sha256): wherever the mix plays the file
