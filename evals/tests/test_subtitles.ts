@@ -878,12 +878,14 @@ try {
     expect('srt: the file with the words\' sha256 is theirs, not another of the same name played first (music/take.wav, left aside and said)',
       t1.code === 0 && t1.starts.join(' ') === '00:00:03,200' && /music\/take\.wav has the name data\/words\.json gives the file it was timed on \(take\.wav\), but not its sha256/.test(t1.out)
       && t2.code === 0 && t2.starts.join(' ') === '00:00:03,200', t1.out + t1.body + t2.out + t2.body);
-    // ...with no sha256: a path the words name (source.audio) tells which; a name two files share tells nothing
+    // ...with no sha256: a path the words name (source.audio) tells which; a name two files share tells nothing, so
+    // (codex's eighth review, 3) nothing is guessed: refused, exit 2, both named, no file (it once gave 0.2 s, their
+    // own times, over music/take.wav)
     const t3 = heardVideo('take-path', { audio: both({}), files: takeFiles, words: { source: { audio: 'audio/take.wav' }, ...one('Hello.', 0.2, 0.8) } });
     const t4 = heardVideo('take-name', { audio: both({}), files: takeFiles, words: { audio: 'take.wav', ...one('Hello.', 0.2, 0.8) } });
-    expect('srt: a path the words name finds their file among two of one name; the name alone is ambiguous, said, and none is taken for it',
+    expect('srt: a path the words name finds their file among two of one name; the name alone is ambiguous: refused, both named, no subtitles',
       t3.code === 0 && t3.starts.join(' ') === '00:00:03,200' && !/note:/.test(t3.out)
-      && t4.code === 0 && t4.starts.join(' ') === '00:00:00,200' && /2 files video\.json plays have the name data\/words\.json gives the file it was timed on \(music\/take\.wav, audio\/take\.wav\)[^\n]*none is taken for it/.test(t4.out),
+      && t4.code === 2 && !t4.body && /^subtitles: [^\n]*can't be told, so no subtitles were written: 2 files video\.json plays have the name data\/words\.json gives the file it was timed on \(music\/take\.wav, audio\/take\.wav\)[^\n]*"audioSha256"/m.test(t4.out),
       t3.out + t3.body + t4.out + t4.body);
     // (3) the mix's first 2 s (where the +2 s mix has no voice yet), then the raw voice from its start at 2 s: the word
     // at 0.2 s in the voice is heard at 2.2 s, a mix segment hiding nothing another segment plays
@@ -1010,6 +1012,48 @@ try {
     expect('srt: without heard.ts beside it, subtitles.ts says where it looked and exits 2 (--help still prints)',
       l1.exitCode === 2 && /^subtitles: [^\n]*scripts\/heard\.ts, beside this script, which isn't at [^\n]*lone-subs[\\/]skills[\\/]soundtrack[\\/]scripts[\\/]heard\.ts/m.test(lo)
       && l2.exitCode === 0 && /^audara-studio soundtrack: timed subtitles/.test(l2.stdout.toString()), lo + l2.stdout.toString() + l2.stderr.toString());
+
+    // codex's eighth review of 6436061 (3): a fresh music-only mix (layer null) played from 0 at 1 s for 1.5 s, then
+    // other/mix.wav at 3 s; the words name a bare "mix.wav" ("Hello." at 0.2 s, other/mix.wav's). Which file can't be
+    // told: refused (exit 2), naming both files and asking for a path or an audioSha256; no cue at 1.2 s, no file;
+    // with a translation too, and youtube.ts check --full fails for it, as the reason it can't judge the subtitles
+    const sp8 = path.join(root, 'fix-eighth'), av = path.join(sp8, 'videos', 'am');
+    mkdirSync(path.join(av, 'data'), { recursive: true }); mkdirSync(path.join(av, 'audio'), { recursive: true }); mkdirSync(path.join(av, 'other'), { recursive: true });
+    mkdirSync(path.join(av, 'languages', 'es'), { recursive: true });
+    writeFileSync(path.join(av, 'video.json'), JSON.stringify({ fps: 30, duration: 6, audio: [{ file: 'audio/mix.wav', at: 1, from: 0, dur: 1.5 }, { file: 'other/mix.wav', at: 3, from: 0, dur: 2 }] }));
+    writeFileSync(path.join(av, 'data', 'words.json'), JSON.stringify({ audio: 'mix.wav', lines: [{ text: 'Hello.', words: [{ w: 'Hello.', start: 0.2, end: 0.8 }] }] }));
+    writeFileSync(path.join(av, 'languages', 'es', 'narration.txt'), 'Hola.\n');
+    writeFileSync(path.join(av, 'audio', 'music.wav'), music); writeFileSync(path.join(av, 'other', 'mix.wav'), 'another mix, its words');
+    writeFileSync(path.join(av, 'audio', 'mix.wav'), 'a music-only mix, silent until 2.5 s');
+    writeFileSync(path.join(av, 'audio', 'mix.wav.request.json'), JSON.stringify({ data: { 'videos/am/data/words.json': sha256(path.join(av, 'data', 'words.json')) },
+      inputs: { 'videos/am/audio/music.wav': musicSha }, plan: { music: { file: 'audio/music.wav' } },
+      resolved: { duration: 5, voice: [], music: { file: 'videos/am/audio/music.wav', at: 0, from: 0, end: 5 }, timing_data: { 'words.json': { layer: null, shift_s: 0 } } },
+      outputs: { 'mix.wav': sha256(path.join(av, 'audio', 'mix.wav')), 'music-only.wav': '0'.repeat(64) } }));
+    const a1 = runIn(sp8, ['--video', 'am', '--lang', 'en']), a2 = runIn(sp8, ['--video', 'am', '--lang', 'es']);
+    const refused = (x: { code: number | null; out: string }) => x.code === 2
+      && /^subtitles: where videos\/am\/data\/words\.json's words are heard can't be told, so no subtitles were written: 2 files video\.json plays have the name[^\n]*\(audio\/mix\.wav, other\/mix\.wav\)[^\n]*path from the video's folder[^\n]*audioSha256/m.test(x.out);
+    expect('srt: words naming "mix.wav", a name two files played share, are refused (exit 2) with both files named and a path or audioSha256 asked for; no subtitles written, no cue at 1.2 s',
+      refused(a1) && refused(a2) && !existsSync(path.join(av, 'languages', 'en', 'subtitles.en.srt')) && !existsSync(path.join(av, 'languages', 'es', 'subtitles.es.srt')), a1.out + a2.out);
+    mkdirSync(path.join(av, 'youtube'), { recursive: true });
+    for (const [f, b] of Object.entries({ 'title.txt': 'A mix\n', 'description.txt': 'About a mix.\n', 'tags.txt': 'mix\n' })) writeFileSync(path.join(av, 'youtube', f), b);
+    const ck = (args: string[]) => { const p = Bun.spawnSync(['bun', SCRIPT, 'check', '--video', 'am', ...args], { cwd: sp8, stdout: 'pipe', stderr: 'pipe', env: { ...process.env, CHROME_PATH: path.join(root, 'no-chrome.exe') } }); return { code: p.exitCode, out: p.stdout.toString() + p.stderr.toString() }; };
+    const c1 = ck(['--full']), c2 = ck([]);
+    const unsure = /\s+subtitles\s+where the narration \(videos\/am\/data\/words\.json\) is heard can't be told, so the subtitles can't be judged[^\n]*audio\/mix\.wav, other\/mix\.wav/;
+    expect('check: where the narration is heard can\'t be told (a name two files share): --full fails for it, the reason the subtitles can\'t be judged; a warning without --full',
+      c1.code !== 0 && new RegExp(`FAIL${unsure.source}`).test(c1.out) && !/no subtitles\.<code>\.srt|no subtitles\.en\.srt/.test(c1.out)
+      && new RegExp(`warn${unsure.source}`).test(c2.out), c1.out + c2.out);
+    // codex's eighth review (4): no duration, one segment at 0 for 49/48 s at 24 fps: 24.5 frames, the render's 25
+    // (1.042 s), so "Late." at 1.005 s, inside the segment (it ends at 1.020833 s), has its cue, to the video's end
+    // (held 5/6 s, it starts before the word: a cue's shortest)
+    const lv = path.join(sp8, 'videos', 'late');
+    mkdirSync(path.join(lv, 'data'), { recursive: true }); mkdirSync(path.join(lv, 'audio'), { recursive: true });
+    writeFileSync(path.join(lv, 'video.json'), JSON.stringify({ fps: 24, audio: [{ file: 'audio/narration.wav', at: 0, from: 0, dur: 49 / 48 }] }));
+    writeFileSync(path.join(lv, 'audio', 'narration.wav'), 'a stand-in narration');
+    writeFileSync(path.join(lv, 'data', 'words.json'), JSON.stringify({ audio: 'audio/narration.wav', lines: [{ text: 'Late.', words: [{ w: 'Late.', start: 1.005, end: 1.02 }] }] }));
+    const l8 = runIn(sp8, ['--video', 'late', '--lang', 'en']);
+    const l8f = path.join(lv, 'languages', 'en', 'subtitles.en.srt'), l8b = existsSync(l8f) ? readFileSync(l8f, 'utf8') : '';
+    expect('srt: a segment at 0 for 49/48 s at 24 fps (no duration) ends the video at 25 frames, as the render does: "Late." at 1.005 s has its cue',
+      l8.code === 0 && /^00:00:00,\d{3} --> 00:00:01,042\nLate\.$/m.test(l8b), l8.out + l8b);
   }
 } finally {
   for (let i = 0; i < 20; i++) { try { rmSync(root, { recursive: true, force: true }); break; } catch { await Bun.sleep(200); } }

@@ -70,10 +70,14 @@
 //            made (outputs["mix.wav"]): in every voice block and the music that play the file they were timed on
 //            (by its sha256), each only while it plays, or as they are when timed on the mix itself (a mix that
 //            never played their file holds none of them when the video plays that file); and at their own times
-//            on the file they were timed on (by its sha256, audioSha256; else a path the words name; else its name, when
-//            only one file played has it; found among every file played, the mix too); put on the video's clock
-//            by video.json's segments, to the microsecond, until the video's end (where the render ends it, in
-//            whole frames, before it is rendered). Narration heard nowhere needs no subtitles.
+//            on the file they were timed on (by its sha256, audioSha256, or, with none, the sha256 now of a file a
+//            path the words name, which finds the mix's placements of it too; else a path the words name; else its
+//            name, when only one file played has it; found among every file played, the mix too); put on the
+//            video's clock by video.json's segments, to the microsecond, until the video's end (where the render
+//            ends it, in whole frames, before it is rendered). Narration heard nowhere needs no subtitles. A name
+//            two files played share, nothing saying which: where it is heard can't be told, so the subtitles
+//            can't be judged, which --full fails (a warning without it) until data/words.json gives the file's
+//            path or audioSha256.
 //   srt:     bun <skill>/scripts/youtube.ts srt --video <video> --lang <code> [...]
 //            Moved to the soundtrack skill (scripts/subtitles.ts, 0.24.0): subtitles serve every place a
 //            video goes, not only YouTube. This forwards its options there, for projects that call it here;
@@ -1137,16 +1141,19 @@ async function heard(): Promise<typeof import('../../soundtrack/scripts/heard.ts
 
 /** Whether any of the video's narration is heard in it: a word of data/words.json somewhere the video plays it (its
  *  mix, or the file it was timed on, on the video's clock), before the video's end. One that never plays (a voice
- *  block after the end, between the segments that play the mix) has no subtitles to give. */
-async function narrationHeard(vdir: string, video: string, proj: string): Promise<boolean> {
+ *  block after the end, between the segments that play the mix) has no subtitles to give. `unsure`: why that can't
+ *  be told (heard.ts's ambiguous: a name two files played share, nothing saying which the words were timed on). */
+async function narrationHeard(vdir: string, video: string, proj: string): Promise<{ heard: boolean; unsure?: string }> {
   const wordsFile = path.join(vdir, 'data', 'words.json');
-  if (!existsSync(wordsFile)) return false;
+  if (!existsSync(wordsFile)) return { heard: false };
   let doc: any;
-  try { doc = JSON.parse(readText(wordsFile)); } catch { return true; } // (unreadable: subtitles.ts says why)
+  try { doc = JSON.parse(readText(wordsFile)); } catch { return { heard: true }; } // (unreadable: subtitles.ts says why)
   const end = (await videoLength(path.join(vdir, 'youtube'), video, proj)).seconds ?? Infinity;
   const { wordsTiming, mapWords } = await heard();
   const words = (doc?.lines ?? []).flatMap((l: any) => (l?.words ?? []).filter((w: any) => typeof w?.start === 'number' && typeof w?.end === 'number'));
-  return end > 0 && mapWords(words as { start: number; end: number }[], wordsTiming(vdir, doc, end).pieces).some((w) => w.end > 0 && w.start < end);
+  const timing = wordsTiming(vdir, doc, end);
+  if (timing.ambiguous && words.length) return { heard: false, unsure: timing.ambiguous };
+  return { heard: end > 0 && mapWords(words as { start: number; end: number }[], timing.pieces).some((w) => w.end > 0 && w.start < end) };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1442,8 +1449,12 @@ async function checkFolder(dir: string, video?: string, proj?: string): Promise<
   } else add('note', 'tags.txt', 'none');
 
   // the request: the whole package, with --full (a narrower request makes some parts optional)
-  // (subtitles where the video has timed narration it plays: none to give when it never does)
-  const timed = !!(video && proj && await narrationHeard(path.join(proj, 'videos', video), video, proj));
+  // (subtitles where the video has timed narration it plays: none to give when it never does. Where it is heard
+  // can't be told, a name two files played share: whether they are needed, and where their cues go, can't be
+  // judged, and subtitles.ts won't make them until data/words.json says which file. A problem for --full)
+  const narration: { heard: boolean; unsure?: string } = video && proj ? await narrationHeard(path.join(proj, 'videos', video), video, proj) : { heard: false };
+  const timed = narration.heard;
+  if (narration.unsure) add(full ? 'FAIL' : 'warn', 'subtitles', `where the narration (videos/${video}/data/words.json) is heard can't be told, so the subtitles can't be judged (whether the package needs them, and where their cues go): ${narration.unsure}`);
   const wantSrt = !timed ? '' : langCode ? `subtitles.${langCode}.srt` : 'subtitles.<code>.srt';
   if (langCode) {
     // (the subtitles from the language's own folder only: an older copy elsewhere doesn't count)
@@ -1451,7 +1462,7 @@ async function checkFolder(dir: string, video?: string, proj?: string): Promise<
     const named = (f: string) => f === wantSrt && assets !== dir ? relV(path.join(assets!, f)) : f;
     if (full) for (const f of lm) add('FAIL', 'package', `${named(f)} is missing${f === wantSrt ? ` (soundtrack's subtitles.ts --video ${video} --lang ${langCode} writes it)` : ''}`);
     else if (lm.length) add('note', 'package', `no ${lm.map(named).join(', ')} yet`);
-    if (full && !lm.length) add('ok', 'package', `${langCode}: the title, the description${wantSrt ? ' and the subtitles' : ' (no timed narration heard in the video, so no subtitles)'}${thumbs.length ? `, ${thumbs.length} thumbnail(s)` : ''}${wav ? ', the dubbed track' : ''}`);
+    if (full && !lm.length && !narration.unsure) add('ok', 'package', `${langCode}: the title, the description${wantSrt ? ' and the subtitles' : ' (no timed narration heard in the video, so no subtitles)'}${thumbs.length ? `, ${thumbs.length} thumbnail(s)` : ''}${wav ? ', the dubbed track' : ''}`);
     for (const [name, [w, h, kind]] of full ? sizes : new Map()) if (w !== wantW || h !== wantH || kind !== (opts.has('jpg') ? 'JPEG' : 'PNG')) add('FAIL', 'package', `${name} is ${w}x${h} ${kind}, not the ${wantW}x${wantH} asked for`);
     return report(out, full);
   }

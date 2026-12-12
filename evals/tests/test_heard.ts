@@ -172,24 +172,59 @@ try {
 
   // codex's seventh review (5): a music-only audio/mix.wav at 0-2 s and other/mix.wav at 3-5 s, the words naming
   // other/mix.wav (no audioSha256), a fresh record naming no layer: the path the words name is theirs, so the mix
-  // holds none of them (3.2 s only); a path naming audio/mix.wav is the mix (0.2 s only); "mix.wav" alone names
-  // two files, so neither is taken by its name, and the record, naming no layer, has them as mix.py took them (video
-  // time in the mix: 0.2 s), never in other/mix.wav too
+  // holds none of them (3.2 s only); a path naming audio/mix.wav is the mix (0.2 s only)
   const otherDoc = (audio: string) => ({ audio, ...one('Hello.', 0.2, 0.8) });
-  const twoMixes = (name: string, audio: string) => mixed(name, { fps: 30, duration: 6, audio: [{ file: 'audio/mix.wav', at: 0, from: 0, dur: 2 }, { file: 'other/mix.wav', at: 3, from: 0, dur: 2 }] },
-    otherDoc(audio), { 'other/mix.wav': 'another mix', 'audio/music.wav': music }, {
+  const twoMixes = (name: string, audio: string, segs = [{ file: 'audio/mix.wav', at: 0, from: 0, dur: 2 }, { file: 'other/mix.wav', at: 3, from: 0, dur: 2 }], resolved?: object) =>
+    mixed(name, { fps: 30, duration: 6, audio: segs }, otherDoc(audio), { 'other/mix.wav': 'another mix', 'audio/music.wav': music }, {
       inputs: { [`videos/${name}/audio/music.wav`]: sha(music) }, plan: { music: { file: 'audio/music.wav' } },
-      resolved: { duration: 5, voice: [], music: { file: `videos/${name}/audio/music.wav`, at: 0, from: 0, end: 5 }, timing_data: { 'words.json': { layer: null, shift_s: 0 } } } });
+      resolved: resolved ?? { duration: 5, voice: [], music: { file: `videos/${name}/audio/music.wav`, at: 0, from: 0, end: 5 }, timing_data: { 'words.json': { layer: null, shift_s: 0 } } } });
   const om5 = twoMixes('other-mix', 'other/mix.wav'), om5t = H.wordsTiming(om5, otherDoc('other/mix.wav'));
   const am5 = twoMixes('audio-mix', 'audio/mix.wav'), am5t = H.wordsTiming(am5, otherDoc('audio/mix.wav'));
-  const nm5 = twoMixes('name-mix', 'mix.wav'), nm5t = H.wordsTiming(nm5, otherDoc('mix.wav'));
   expect('wordsTiming: the path the words name (other/mix.wav) is theirs, and the mix (audio/mix.wav), sharing its name, holds none of them: 3.2 s only',
     heardAt(om5, otherDoc('other/mix.wav')) === 'Hello.@3.2' && om5t.mapped.map((s: any) => `${s.kind}:${s.name}`).join(' ') === 'own:other/mix.wav'
-    && /audio\/mix\.wav holds none of data\/words\.json's words[^\n]*other\/mix\.wav, itself/.test(om5t.notes.join('\n')), JSON.stringify({ om5t, at: heardAt(om5, otherDoc('other/mix.wav')) }));
-  expect('wordsTiming: a path naming audio/mix.wav is the mix (0.2 s only); "mix.wav" alone, two files\' name, takes neither by it and says so (the mix\'s record has them at 0.2 s)',
-    heardAt(am5, otherDoc('audio/mix.wav')) === 'Hello.@0.2' && am5t.mapped.map((s: any) => s.kind).join(' ') === 'mix' && !am5t.notes.length
-    && heardAt(nm5, otherDoc('mix.wav')) === 'Hello.@0.2' && nm5t.mapped.map((s: any) => s.kind).join(' ') === 'mix' && /2 files video\.json plays have the name[^\n]*audio\/mix\.wav, other\/mix\.wav/.test(nm5t.notes.join('\n')),
-    JSON.stringify({ am5t, nm5t, at: heardAt(am5, otherDoc('audio/mix.wav')) }));
+    && /audio\/mix\.wav holds none of data\/words\.json's words[^\n]*other\/mix\.wav, itself/.test(om5t.notes.join('\n')) && !om5t.ambiguous, JSON.stringify({ om5t, at: heardAt(om5, otherDoc('other/mix.wav')) }));
+  expect('wordsTiming: a path naming audio/mix.wav is the mix (0.2 s only)',
+    heardAt(am5, otherDoc('audio/mix.wav')) === 'Hello.@0.2' && am5t.mapped.map((s: any) => s.kind).join(' ') === 'mix' && !am5t.notes.length && !am5t.ambiguous, JSON.stringify(am5t));
+  // codex's eighth review of 6436061 (3): "mix.wav" alone names two files (a fresh music-only mix played from 0 at
+  // 1 s for 1.5 s, then other/mix.wav at 3 s), and nothing says which. Nothing places them: no cue over the music's
+  // silence at 1.2 s (mix.py's video time) nor anywhere else, and `ambiguous` names both files and asks for a path or
+  // an audioSha256. (The same with the bare name in the earlier fixture, which once gave 0.2 s.) A record placing
+  // them by a sha256 (its layer: voice at 0.5 s) still does, and a note says the name was shared
+  const nm8 = twoMixes('name-mix', 'mix.wav', [{ file: 'audio/mix.wav', at: 1, from: 0, dur: 1.5 }, { file: 'other/mix.wav', at: 3, from: 0, dur: 2 }]);
+  const nm8t = H.wordsTiming(nm8, otherDoc('mix.wav')), nm5 = twoMixes('name-mix-5', 'mix.wav'), nm5t = H.wordsTiming(nm5, otherDoc('mix.wav'));
+  const asks = (t: any) => typeof t.ambiguous === 'string' && /2 files video\.json plays have the name[^\n]*\(audio\/mix\.wav, other\/mix\.wav\)[^\n]*can't be told[^\n]*path from the video's folder[^\n]*audioSha256/.test(t.ambiguous);
+  expect('wordsTiming: a name two files played share, nothing saying which: nothing placed (no "Hello." at 1.2 s or 0.2 s), and `ambiguous` names both and asks for a path or audioSha256',
+    heardAt(nm8, otherDoc('mix.wav')) === '' && !nm8t.pieces.length && !nm8t.mapped.length && asks(nm8t) && heardAt(nm5, otherDoc('mix.wav')) === '' && asks(nm5t),
+    JSON.stringify({ nm8t, nm5t }));
+  const lm8 = twoMixes('name-mix-layer', 'mix.wav', undefined, { duration: 5, voice: [{ file: 'videos/name-mix-layer/audio/narration.wav', at: 0.5, from: 0, end: 2 }], music: null,
+    timing_data: { 'words.json': { layer: 'voice', shift_s: 0.5 } } });
+  const lm8t = H.wordsTiming(lm8, otherDoc('mix.wav'));
+  expect('wordsTiming: the same shared name, with the mix\'s record placing them (its layer, voice at 0.5 s): heard there (0.7 s), a note says the name was shared',
+    heardAt(lm8, otherDoc('mix.wav')) === 'Hello.@0.7' && !lm8t.ambiguous && /2 files video\.json plays have the name[^\n]*none is taken for it; where the mix's record places them stands/.test(lm8t.notes.join('\n')), JSON.stringify(lm8t));
+
+  // codex's eighth review (2): words naming audio/take.wav, the file there, with no audioSha256, and a mix (as mix.py
+  // records it: its inputs' sha256, the voice row at 0.5 s from 0 in samples, no layer named, since nothing gave mix.py
+  // a sha256) placing it at 0.5 s: the file's sha256 now stands for theirs, so "Hello." (0.2-0.8 s in take.wav) is at
+  // 0.7 s, the mix alone or beside a raw segment of take.wav trimmed from 1 s (none of the words in it)
+  const takeOnly = 'a stand-in for the take, its sound at 0.2-0.8 s';
+  const pathDoc = { audio: 'audio/take.wav', ...one('Hello.', 0.2, 0.8) };
+  const placedAt = (name: string, audio: unknown, takeSha = sha(takeOnly)) => mixed(name, { fps: 30, duration: 4, audio }, pathDoc, { 'audio/take.wav': takeOnly }, {
+    inputs: { [`videos/${name}/audio/take.wav`]: takeSha }, plan: { voice: [{ file: 'audio/take.wav', at: 0.5 }], duration: 2.5 },
+    resolved: { duration: 2.5, voice: [{ file: `videos/${name}/audio/take.wav`, at: 0.5, from: 0, end: 2, gain_db: 0, at_samples: 24000, from_samples: 0, end_samples: 96000, sample_rate: 48000 }],
+      music: null, timing_data: { 'words.json': { layer: null, shift_s: 0 } } } });
+  const p1 = placedAt('path-alone', 'audio/mix.wav');
+  const p2 = placedAt('path-raw', [{ file: 'audio/mix.wav', at: 0, from: 0, dur: 2.5 }, { file: 'audio/take.wav', at: 3, from: 1, dur: 0.5 }]);
+  const p2t = H.wordsTiming(p2, pathDoc);
+  expect('wordsTiming: a path the words name, with no audioSha256, finds the mix\'s placement of that file by its sha256 now: 0.7 s, the mix alone or beside a raw segment of it from 1 s',
+    heardAt(p1, pathDoc) === 'Hello.@0.7' && heardAt(p2, pathDoc) === 'Hello.@0.7' && p2t.mapped.map((s: any) => s.kind).join(' ') === 'mix own' && p2t.shifts.join(' ') === '0.5' && !p2t.notes.length,
+    `${heardAt(p1, pathDoc)} | ${JSON.stringify(p2t)}`);
+  // ...the record's input at that path with another sha256 (take.wav recorded again since): another recording, its
+  // placement not theirs, a note; the words as mix.py took them (video time), as for an audioSha256 matching nothing
+  const p3 = placedAt('path-stale', 'audio/mix.wav', sha('the take as it was when mixed'));
+  const p3t = H.wordsTiming(p3, pathDoc);
+  expect('wordsTiming: the record\'s input at the path the words name, with another sha256 than the file\'s now, isn\'t theirs, and a note says so',
+    heardAt(p3, pathDoc) === 'Hello.@0.2' && /has videos\/path-stale\/audio\/take\.wav, the file data\/words\.json names \(audio\/take\.wav\), with another sha256[^\n]*another recording/.test(p3t.notes.join('\n')),
+    JSON.stringify(p3t));
 
   // codex's seventh review (6): where the render will end before there is one, in whole frames (render.ts makes
   // round(length x fps) of them): 4.015 s and 3.987 s at 30 fps are both 120 frames, ending at 4.000 s; at
@@ -202,6 +237,23 @@ try {
   expect('renderedLength: 4.015 s and 3.987 s at 30 fps end at 4.000 s (120 frames); 60 fps when video.json gives none; another rate when given; unknown stays unknown',
     r1.seconds === 4 && r1.frames === 120 && r1.length === 4.015 && /video\.json, 4\.015 s: 120 frames at 30 fps/.test(r1.from) && r2.seconds === 4 && r2.frames === 120
     && r3.frames === 241 && r3.fps === 60 && r4.frames === 96 && r4.seconds === 4 && r5.seconds === undefined && r5.frames === undefined, JSON.stringify([r1, r2, r3, r4, r5]));
+
+  // codex's eighth review (4): no duration, one segment at 0 for 49/48 s (1.0208333333333333 in video.json) at 24 fps:
+  // the engine's length is at + dur as given (its segmentsEnd, imported from the template here), 24.5 frames, which
+  // render.ts rounds to 25 (its n1 = Math.round(to * fps), mirrored: render.ts is a script, not a module, so the line
+  // itself is checked to still read so). The word at 1.005-1.020833 s is heard; rounded to 1.020833 s first, the
+  // length was 24 frames and the video ended at 1.000 s, before it
+  const TEMPLATE = path.join(REPO, 'skills', 'code-video', 'assets', 'template-webgl');
+  const { segmentsEnd } = await import(path.join(TEMPLATE, 'src', 'engine', 'soundtrack.ts'));
+  const renderTs = (await Bun.file(path.join(TEMPLATE, 'scripts', 'render.ts')).text()).includes('n1 = Math.round(to * fps)');
+  const seg48 = [{ file: 'audio/narration.wav', at: 0, from: 0, dur: 49 / 48 }];
+  const frames48 = Math.round(segmentsEnd(seg48) * 24);
+  const lateDoc = { audio: 'audio/narration.wav', ...one('Late.', 1.005, 1.02) };
+  const v48 = video('frames48', { fps: 24, audio: seg48 }, lateDoc, { 'audio/narration.wav': 'a stand-in narration' });
+  const r48 = H.renderedLength(v48);
+  expect('renderedLength: a segment at 0 for 49/48 s at 24 fps is 25 frames, as the engine\'s segmentsEnd and render.ts\'s rounding make it, and a word at 1.005 s is heard',
+    renderTs && frames48 === 25 && r48.frames === frames48 && r48.length === 49 / 48 && Math.abs(r48.seconds - 25 / 24) < 1e-12 && heardAt(v48, lateDoc, r48.seconds) === 'Late.@1.005',
+    JSON.stringify({ renderTs, frames48, r48, at: heardAt(v48, lateDoc, r48.seconds) }));
 
   // (4) videoLength as the engine resolves it: video.json's duration, else the last segment's end, else
   // data/audio.json's duration

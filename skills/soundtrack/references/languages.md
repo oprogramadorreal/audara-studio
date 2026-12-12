@@ -157,20 +157,24 @@ read each as a native editor when you can, and say whose reading it is.
   a file is written as a new one renamed over the old, so another name for the old keeps its bytes.
 - The words are taken where they are heard, by `scripts/heard.ts`, which subtitles.ts, youtube.ts's check
   and shorts.ts's snap share. First, which played file they were timed on, among every one the mix included:
-  by its sha256 (the mix's as its record gives it), else a path the words name, else a name only one played
-  file has. Then each file video.json plays is taken on its own: the video's mix
+  by its sha256 (the mix's as its record gives it; with no `audioSha256`, the sha256 of the file at a path the
+  words name, so the mix's record finds where it placed that file even when it plays only inside the mix), else
+  a path the words name, else a name only one played file has. A name several played files share, with nothing
+  saying which, is refused, not guessed: subtitles.ts exits 2, youtube.ts's `check --full` fails and `snap`
+  refuses until words.json gives the file's path or `audioSha256`. Then each file video.json plays is taken on
+  its own: the video's mix
   (`audio/mix.wav`) when its record (`audio/mix.wav.request.json`) was made from these words (it holds this
   words.json's sha256) and the mix is the one it made (its `outputs` sha256): wherever the mix plays the file
   the words were timed on, each voice block and the music by its sha256, a word at its time plus that block's
   placement while the block plays it, to the sample (one recording placed twice is heard twice, and a word
   across two blocks that carry on one another once; a song the mix trims loses the lyrics it cut), or as they
   are when the file found is the mix itself; a mix that never played their file
-  holds none of them when the video plays that file itself; the words' own file, found by its sha256 (`audioSha256`), else a path the words name,
-  else a name only one played file has (two or more: a note, neither taken); music aside. Then onto the
+  holds none of them when the video plays that file itself; the words' own file; music aside. Then onto the
   video's clock through those segments: `at` plus the time past `from`, edges exact to the microsecond as the
   render cuts them, segments that continue each other as one, a word cut to its segment, one in no segment
   left out (not heard), a segment played twice heard twice; before a render, the video ends where its render will, in whole frames
-  (its length times the rate, rounded: 4.015 s at 30 fps ends at 4.000). None of them: their own times, with a note saying
+  (its length, a last segment's `at + dur` as given, times video.json's fps, 60 when it gives none, rounded:
+  4.015 s at 30 fps ends at 4.000, and 49/48 s at 24 fps is 25 frames). None of them: their own times, with a note saying
   which failed (a mix the video doesn't play, words retimed since, a mix replaced since). The engine's scenes
   read words.json's own times, so a video that places its voice elsewhere shows its words early in its scenes;
   the subtitles follow the sound.

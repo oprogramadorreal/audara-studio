@@ -45,9 +45,12 @@
 // its own place and only inside the stretch it plays (a recording used twice is heard twice, a song's cut lyrics
 // not at all); words timed on the mix itself at their own times in it; a mix that never played their file holds
 // none of them when video.json plays that file itself. The file they were timed on, found first among every file
-// played, the mix too: by its sha256 when the words keep one (audioSha256), else a path they name (audio,
-// source.audio), else its name when only one file played has it (words naming other/mix.wav aren't the mix's for
-// sharing its name): at their own times there. Other files, music, are left aside. None of those played: at their
+// played, the mix too: by its sha256 when the words keep one (audioSha256; with none, a path they name that is a
+// file: its sha256 now, which finds the mix's placements of it too), else a path they name (audio, source.audio),
+// else its name when only one file played has it (words naming other/mix.wav aren't the mix's for sharing its
+// name): at their own times there. A name two or more files played share, nothing saying which and no placement
+// in the mix's record by a sha256: refused (exit 2), nothing guessed or written, until data/words.json gives the
+// file's path or its audioSha256. Other files, music, are left aside. None of those played: at their
 // own times, and a note says why. Then onto the video's clock: video.json's audio as one file plays it from 0; a list of segments
 // plays each part of a file a segment holds, at the segment's time ("at", from "from", for "dur"), to the
 // microsecond as the render cuts it: a word partly inside one is cut to it, one in none isn't heard, one a segment
@@ -627,7 +630,14 @@ function main() {
   // (a stretch of a translation says which voice it plays over: a short in Spanish over the original voice, or over
   // the Spanish dub)
   if (translated && windowed && !on) fail(`a stretch of a translation needs --on original (captions over the original voice) or --on dub (over the ${code} dub)`);
+  // (which file the narration was timed on can't be told, a name two files played share: where its words are heard
+  // isn't guessed, and nothing is written. A dub placed in video time needs none of it)
+  const told = () => {
+    const why = (timing as { ambiguous?: string }).ambiguous;
+    if (why) fail(`where ${wordsLabel}'s words are heard can't be told, so no subtitles were written: ${why}`);
+  };
   if (!translated) {
+    told();
     words = full.flat();
     from = `${video ? 'the video\'s own narration, ' : ''}${wordsLabel}${timing.how}`;
   } else {
@@ -664,6 +674,7 @@ function main() {
       pieces = AS_THEY_ARE; // (placed in video time)
       from = `${rel(narration)}, timed on its dubbed voice (videos/${video}/dub/${code}/data/words-placed.json)`;
     } else {
+      told();
       // each translated sentence shown while its original sentence is spoken (the paragraph's, when they don't match)
       let whole = 0, trimmedOut = 0;
       paras.forEach((p, i) => {

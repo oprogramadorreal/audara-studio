@@ -956,6 +956,47 @@ class WhereTheRecordPlaysEachFileTest(unittest.TestCase):
         self.assertEqual((mu["file"], mu["at"], mu["from"], mu["end"]), ("videos/song/audio/take.wav", 4, 3, 5))
         self.assertIn(self.cues("song"), (None, ["Second.@00:00:04,200"]))
 
+    def test_a_path_the_words_name_finds_where_the_mix_placed_that_file(self):
+        # codex's eighth review of 6436061 (2): the words name audio/take.wav, the file there, with no audioSha256 (so
+        # mix.py names no layer for them), and the mix places take.wav at 0.5 s: "Hello." (0.2-0.8 s in take.wav)
+        # sounds at 0.7 s. Its sha256 now stands for theirs, so subtitles.ts has the cue at 0.700, the mix alone and
+        # beside a later raw segment of take.wav trimmed from 1 s (none of the words in it), and youtube.ts check --full
+        # asks for subtitles for that video (it once put the cue at 0.200, then none, and passed without them).
+        v = self.root / "videos" / "path"
+        t = np.arange(int(1.5 * SR)) / SR
+        x = np.zeros(len(t))
+        i0, i1 = int(0.2 * SR), int(0.8 * SR)
+        x[i0:i1] = 0.3 * np.sin(2 * np.pi * 220 * t[i0:i1]) * np.sin(np.pi * np.arange(i1 - i0) / (i1 - i0))
+        write(v / "audio" / "take.wav", x)
+        (v / "data").mkdir(parents=True, exist_ok=True)
+        (v / "data" / "words.json").write_text(json.dumps({"audio": "audio/take.wav", "lines": [
+            {"text": "Hello.", "start": 0.2, "end": 0.8, "words": [{"w": "Hello.", "start": 0.2, "end": 0.8}]}]}), encoding="utf-8")
+        (v / "mix.json").write_text(json.dumps({"voice": [{"file": "audio/take.wav", "at": 0.5}], "duration": 2.5}), encoding="utf-8")
+        (v / "video.json").write_text(json.dumps({"fps": 30, "duration": 2.5, "audio": "audio/mix.wav"}), encoding="utf-8")
+        os.chdir(self.root)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = mix.main(["build", "--video", "path"])
+        self.assertEqual(code, 0, err.getvalue() + out.getvalue())
+        rec = json.loads((v / "audio" / "mix.wav.request.json").read_text(encoding="utf-8"))
+        self.assertIsNone(rec["resolved"]["timing_data"]["words.json"]["layer"])
+        self.assertEqual(rec["inputs"].get("videos/path/audio/take.wav"), sha(v / "audio" / "take.wav"))
+        self.assertEqual(rec["resolved"]["voice"][0]["at_samples"], SR // 2)
+        self.assertIn(self.cues("path"), (None, ["Hello.@00:00:00,700"]))
+        (v / "video.json").write_text(json.dumps({"fps": 30, "duration": 3.5, "audio": [
+            {"file": "audio/mix.wav", "at": 0, "from": 0, "dur": 2.5}, {"file": "audio/take.wav", "at": 3, "from": 1, "dur": 0.5}]}), encoding="utf-8")
+        self.assertIn(self.cues("path"), (None, ["Hello.@00:00:00,700"]))
+        if shutil.which("bun"):
+            (v / "languages" / "en" / "subtitles.en.srt").unlink()
+            (v / "youtube").mkdir(exist_ok=True)
+            for f, body in (("title.txt", "A take\n"), ("description.txt", "About a take.\n"), ("tags.txt", "take\n")):
+                (v / "youtube" / f).write_text(body, encoding="utf-8")
+            yt = SCRIPT.parents[2] / "youtube-package" / "scripts" / "youtube.ts"
+            r = subprocess.run(["bun", str(yt), "check", "--video", "path", "--full"], cwd=self.root, capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", env={**os.environ, "CHROME_PATH": str(self.root / "no-chrome.exe")})
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+            self.assertRegex(r.stdout, r"FAIL\s+package\s+no subtitles", r.stdout + r.stderr)
+
     def test_a_mix_that_never_played_the_words_file_holds_none_of_them(self):
         # A music-only mix reads data/words.json (its record hashes it, layer null); the video plays its first 2 s,
         # then the recording itself at 3 s: the words are heard there only.

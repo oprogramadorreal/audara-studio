@@ -542,6 +542,29 @@ try {
     const z1 = endsAt('frames-late', 4.015, 4.005), z2 = endsAt('frames-early', 3.987, 3.99);
     expect('check --full: the video ends where its render will (4.015 s at 30 fps: 4.000 s): a word at 4.005 s needs no subtitles; one at 3.990 s of a 3.987 s video needs them',
       z1.code === 0 && !/no subtitles/.test(z1.out) && z2.code === 1 && /FAIL\s+package\s+no subtitles/.test(z2.out), z1.out + z2.out);
+    // codex's eighth review of 6436061 (4): no duration, one segment at 0 for 49/48 s at 24 fps: the engine's length
+    // is 1.0208333333333333 s, 24.5 frames, the render's 25 (ending at 1.042 s), so a word at 1.005 s, inside the
+    // segment (to 1.020833 s), is heard and subtitles are asked for (rounded to 1.020833 s first: 24 frames, none)
+    const z3 = at(project('frames-48', { 'video.json': JSON.stringify({ fps: 24, audio: [{ file: 'audio/narration.wav', at: 0, from: 0, dur: 49 / 48 }] }), 'audio/narration.wav': 'a stand-in narration' },
+      { audio: 'audio/narration.wav', lines: [{ text: 'Late.', words: [{ w: 'Late.', start: 1.005, end: 1.02 }] }] }), ['check', '--video', 'v', '--full']);
+    expect('check --full: a segment at 0 for 49/48 s at 24 fps ends the video at 25 frames, as the render does: a word at 1.005 s needs subtitles',
+      z3.code === 1 && /FAIL\s+package\s+no subtitles/.test(z3.out), z3.out);
+    // codex's eighth review (3): a fresh music-only mix (layer null) played from 0 at 1 s for 1.5 s, then other/mix.wav
+    // at 3 s, the words naming a bare "mix.wav": where they are heard can't be told, so --full fails for it (the
+    // reason the subtitles can't be judged, not a missing file), a warning without --full; a path naming one passes
+    const amb = (name: string, audio: string) => {
+      const p = project(name, { 'video.json': JSON.stringify({ fps: 30, duration: 6, audio: [{ file: 'audio/mix.wav', at: 1, from: 0, dur: 1.5 }, { file: 'other/mix.wav', at: 3, from: 0, dur: 2 }] }),
+        'audio/music.wav': music6, 'other/mix.wav': 'another mix, its words' }, { audio, lines: [{ text: 'Hello.', words: [{ w: 'Hello.', start: 0.2, end: 0.8 }] }] });
+      mixOf(path.join(p, 'videos', 'v'), { duration: 5, voice: [], music: { file: 'videos/v/audio/music.wav', at: 0, from: 0, end: 5 }, timing_data: { 'words.json': { layer: null, shift_s: 0 } } },
+        { inputs: { 'videos/v/audio/music.wav': new Bun.CryptoHasher('sha256').update(music6).digest('hex') }, plan: { music: { file: 'audio/music.wav' } } });
+      return p;
+    };
+    const ap = amb('ambiguous', 'mix.wav'), a1 = at(ap, ['check', '--video', 'v', '--full']), a2 = at(ap, ['check', '--video', 'v']);
+    const a3 = at(amb('ambiguous-path', 'other/mix.wav'), ['check', '--video', 'v', '--full']);
+    const unsure = String.raw`\s+subtitles\s+where the narration \(videos\/v\/data\/words\.json\) is heard can't be told, so the subtitles can't be judged[^\n]*\(audio\/mix\.wav, other\/mix\.wav\)[^\n]*audioSha256`;
+    expect('check: words naming a name two played files share: --full fails, saying where the narration is heard can\'t be told (no "no subtitles" besides); a warning without --full; a path naming one asks for subtitles',
+      a1.code === 1 && new RegExp(`FAIL${unsure}`).test(a1.out) && !/no subtitles/.test(a1.out) && a2.code === 0 && new RegExp(`warn${unsure}`).test(a2.out)
+      && a3.code === 1 && /FAIL\s+package\s+no subtitles/.test(a3.out) && !/can't be told/.test(a3.out), [a1.out, a2.out, a3.out].join('\n'));
 
     // claude's review of 1dacef3: in a brand-new project youtube.ts srt said its file was "as before 0.24.0", and that
     // subtitles.ts writes a new one to languages/en/ (it rewrites youtube/'s in place). Each message is true now

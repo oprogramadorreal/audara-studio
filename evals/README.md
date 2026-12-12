@@ -412,8 +412,9 @@ video plays, made from these words and not replaced since; then through video.js
 repeated, a mix split in two heard once, an edge at 0.1 + 0.2 s, the words' file by its digest over a file
 of the same name, a mix segment beside the raw voice, the end of a video with no duration, a recording the
 mix places twice, a song it trims, a music-only mix beside the raw voice, a word across two blocks that carry
-on one another heard once, a path the words name over another file called mix.wav, the video's end at the last
-frame its render will make), the script without `heard.ts` beside
+on one another heard once, a path the words name over another file called mix.wav, a path with no digest
+placed through the mix, a name two played files share refused, the video's end at the last frame its render
+will make, 49/48 s at 24 fps 25 frames), the script without `heard.ts` beside
 it (exit 2), Thai's 35-a-line
 lines, a note's spaces and Khmer, Lao and Burmese stretches with their captions; the test of `youtube.ts` keeps that a Korean web
 face drawing its characters a square wide isn't called a fallback (with Windows' Malgun Gothic Semilight; skipped
@@ -421,7 +422,9 @@ without it: 0.13.2's width test called it one). `test_heard.ts` calls soundtrack
 subtitles.ts, youtube.ts's check and shorts.ts's snap share, directly: its pieces (every placement of the
 words' file in the mix, bounded where it plays and placed to the sample, from the record's samples or an
 older record's plan; none from a mix that never played it; the words' file found among every played file
-before the mix is read), `mapWords`, `videoLength` and `renderedLength`.
+before the mix is read, by the digest of a file at a path they name when they keep none; a shared name left
+unplaced, with its message), `mapWords`, `videoLength` (the engine's own sum of a segment list, unrounded) and
+`renderedLength`.
 `test_dub.py` checks `dub.py` against the ElevenLabs mock, served in-process, on a small project (music, two effects
 on a word 0.1 s apart and one at a time its record rounds, one set by hand at -79 dB that its cut and the plan's
 gain take past what a plan may set, one set to -3.00501 dB, all 3 dB down by `effects_gain_db`, a three-paragraph
@@ -679,8 +682,9 @@ listed and the file named), builds with no line over a bed (voice only, music on
 mistakes as usage errors, and `measure` saying it needs the plan. The record keeps each voice block's `from`
 and its place in samples, the music's too (one recording placed twice: both blocks, keyed as its inputs), an
 older record without them stays up to date to the byte, and, with bun, subtitles.ts reads the real records of a
-recording placed twice, a trimmed song, a music-only mix and one recording in two blocks that carry on one
-another (a word at their seam once, with and without the samples).
+recording placed twice, a trimmed song, a music-only mix, one recording in two blocks that carry on one
+another (a word at their seam once, with and without the samples) and a recording the words name by path only
+(placed where the mix plays it, alone and beside a raw segment of it, and asked for by youtube.ts's check).
 
 `test_qc_seam.py` checks `qc.py --loop`, how a loop's last frame leads into frame 0, on loops drawn at the
 analysis size: a closed loop and a still picture smooth; a last frame equal to frame 0 a repeat, a slow one too;
