@@ -71,7 +71,8 @@
 //            (by its sha256), each only while it plays, or as they are when timed on the mix itself (a mix that
 //            never played their file holds none of them when the video plays that file); and at their own times
 //            on the file they were timed on (by its sha256, audioSha256, or, with none, for a path the words name,
-//            the sha256 the mix's record kept for that path while the record holds, whatever is there now, else
+//            the sha256 the mix's record kept for that path while the record holds (that path before another
+//            name for the same file now, a hard link made since), whatever is there now, else
 //            the sha256 now of the file there, which finds the mix's placements of it too; else a path the words
 //            name; else its name, when only one file played has it; found among every file played, the mix too);
 //            put on the video's clock by video.json's segments, to the microsecond, until the video's end (where

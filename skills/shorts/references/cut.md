@@ -26,8 +26,9 @@ segments that "can be watched independently"), and what holds in practice:
   words where they are heard, by soundtrack's `scripts/heard.ts`, the rule its subtitles share (its
   references/languages.md, "Subtitles"): each file video.json plays on its own, the video's mix where its
   record holds and it played their file (each voice block and the music that did, only while it plays them),
-  the words' own file by its sha256 (with none, for a path they name, the sha256 the mix's record kept there
-  while it holds, the take renamed or replaced since; else the file's own), a path they name or a name only
+  the words' own file by its sha256 (with none, for a path they name, the sha256 the mix's record kept at that
+  path while it holds, the take renamed or replaced since, before another name for the same file now; else the
+  file's own), a path they name or a name only
   one file has, found first among every file played, the mix too (a name several share, with nothing saying
   which, is refused until words.json gives the path or `audioSha256`); through the segments onto the video's
   clock, which ends at the final render, else in the frames its render will have (its length times video.json's
@@ -89,7 +90,10 @@ Footage, a screen recording, a video made elsewhere. One static window per shot,
    those an edit list hides left out) comes out at a constant rate, its own, and `cut` says which, where the
    frames left it, and the first frame's time. A picture runs to the end of its last frame, even past the
    length its stream records, and a last frame held past its rate's frame is repeated through its end (60
-   frames at 30 fps, the last to 3 s, cut as 90). `cut` and `burn` count the frames they wrote and write
+   frames at 30 fps, the last to 3 s, cut as 90); it lasts to where its stream ends when that is later (with
+   B-frames the held sample needn't be the last frame shown), and a short last sample in a steady picture is a
+   whole frame (60 frames on a 30 fps grid, the last lasting 1/120 s, cut as 60). A file whose stream says
+   longer than its packets reach (a download cut short) is refused. `cut` and `burn` count the frames they wrote and write
    nothing (exit 1) on any other count.
 
 Say which shots were cropped where and which were fit, and why. No tracking model joins this: the tools that

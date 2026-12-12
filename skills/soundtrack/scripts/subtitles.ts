@@ -46,7 +46,8 @@
 // not at all); words timed on the mix itself at their own times in it; a mix that never played their file holds
 // none of them when video.json plays that file itself. The file they were timed on, found first among every file
 // played, the mix too: by its sha256 when the words keep one (audioSha256; with none, a path they name: the sha256
-// the mix's record kept for that path while it holds, whatever is there now, renamed or recorded again, else the
+// the mix's record kept for that path while it holds (that path before another name for the same file now, a hard
+// link made since), whatever is there now, renamed or recorded again, else the
 // file there now, its sha256, which finds the mix's placements of it too), else a path they name (audio,
 // source.audio), else its name when only one file played has it (words naming other/mix.wav aren't the mix's for
 // sharing its name): at their own times there. A name two or more files played share, nothing saying which and no
@@ -55,7 +56,8 @@
 // Other files, music, are left aside. None of those played: at their own times, and a note says why. Then onto the
 // video's clock: video.json's audio as one file plays it from 0; a list of segments plays each part of a file a
 // segment holds, at the segment's time ("at", from "from", for "dur"), to the microsecond as the render cuts it: a word partly inside one is cut to it, one in none isn't heard, one a segment
-// repeats is shown each time, and segments that carry on one another (the same clock, edge to edge) are one. With
+// repeats is shown each time, and segments that carry on one another (the same clock, edge to edge, each to a
+// microsecond) are one. With
 // a narration.txt (a translation, one paragraph per narration line), from it: timed on the language's dubbed voice
 // when dub.py placed it from that text (the paragraphs it recorded, word for word), else each translated sentence
 // shown while its original sentence is spoken, spread over that speech by length (Japanese, Chinese, Thai, Khmer, Lao and Burmese

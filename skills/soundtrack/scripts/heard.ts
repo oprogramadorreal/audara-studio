@@ -8,8 +8,9 @@
 // file played, the mix among them, is the one they were timed on: by its sha256 when the words keep one (audioSha256)
 // and the file is under a gigabyte (the mix, while its record holds, by the record's outputs["mix.wav"]; a file of the
 // same name with another sha256 isn't, and a note says so); with none kept, a path the words name (audio,
-// source.audio, from the video's folder): while the mix's record holds (below), the input it kept at that path is
-// theirs, by the sha256 it recorded, whatever is at that path now (renamed, recorded again, gone), so the mix's
+// source.audio, from the video's folder): while the mix's record holds (below), the input it kept at that path (the
+// path itself first; a hard link or link to the same file now only when it kept none there) is theirs, by the
+// sha256 it recorded, whatever is at that path now (renamed, recorded again, gone), so the mix's
 // placements of it count though the video plays it only inside the mix, and a file played at that path now with
 // another sha256 is another recording, left aside with a note; where the record kept nothing at that path (or
 // doesn't hold), the file there now is theirs, and its sha256 now stands for theirs (in the mix's record too); a path
@@ -41,7 +42,8 @@
 // None of them played: the words at their own times, and a note says why. Each segment kept maps the part of its
 // file it holds, its edges to the microsecond as render.ts cuts them (a word starting where a segment ends isn't in
 // it): a word partly inside is cut to it, one in none is left out, one a segment repeats is there each time, and
-// segments that carry on one another (the same clock, edge to edge, a mix split in two) are one. Nothing past the
+// segments that carry on one another (the same clock, edge to edge, a mix split in two; both to a microsecond, in
+// whole microseconds, since render.ts rounds each segment's at and from on its own) are one. Nothing past the
 // video's end is heard. The video's length: video.json's duration, else where its last segment ends (each at + dur
 // as video.json gives them, not to the microsecond: the engine's segmentsEnd), else data/audio.json's duration, else
 // its one audio file's length, as the engine resolves it (src/engine/soundtrack.ts: videoLength). Its end before it
@@ -168,14 +170,20 @@ export function mapWords<T extends { start: number; end: number }>(words: T[], p
   return pieces.length > 1 ? out.sort((a, b) => a.start - b.start) : out;
 }
 
-/** Pieces that carry on one another as one: the same clock (the same off, to a microsecond) and windows that touch
- *  or overlap (one mix split at 2.5 s into two segments), so a word across the seam is heard once; a stretch played
- *  again has another off and stays its own. In the order the video plays them. */
+/** A time in whole microseconds, the renderer's grid: times are compared so, never as seconds in floating point
+ *  (0.266667 - 0.266666 comes out a little over or under 1e-6 by chance). */
+const us = (x: number) => Math.round(x * 1e6);
+/** Pieces that carry on one another as one: the same clock (offs within a microsecond, in whole microseconds:
+ *  render.ts rounds each segment's at and from to one, so one file played at 8/30 s from 0, then at 40/30 s from
+ *  32/30 s, has offs of 0.266667 and 0.266666) and windows that touch or overlap, to a microsecond (one mix split at
+ *  2.5 s into two segments), taken in order of where they start in the words' own time and joined from the first
+ *  one's start to the furthest end, so a word across the seam is heard once; a stretch played again has another
+ *  off, and one past a gap another window, and each stays its own. In the order the video plays them. */
 function coalesce(ps: Piece[]): Piece[] {
   const out: Piece[] = [];
-  for (const p of [...ps].sort((x, y) => x.off - y.off || x.lo - y.lo)) {
-    const last = out[out.length - 1];
-    if (last && Math.abs(last.off - p.off) <= EPS && p.lo <= last.hi + EPS) last.hi = Math.max(last.hi, p.hi);
+  for (const p of [...ps].sort((x, y) => x.lo - y.lo || x.hi - y.hi)) {
+    const on = out.findLast((q) => Math.abs(us(q.off) - us(p.off)) <= 1 && us(p.lo) <= us(q.hi) + 1);
+    if (on) { on.lo = Math.min(on.lo, p.lo); on.hi = Math.max(on.hi, p.hi); }
     else out.push({ ...p });
   }
   return out.sort((x, y) => x.lo + x.off - (y.lo + y.off));
@@ -299,17 +307,27 @@ export function wordsTiming(vdir: string, doc: any, end = Infinity): Timing {
   // when the video plays it only inside the mix, and a raw segment of it by its path too
   const named = [doc?.audio, doc?.source?.audio].filter((s): s is string => typeof s === 'string' && !!s);
   const namedPaths = named.map((n) => path.resolve(vdir, n));
-  const atNamed = (k: string) => namedPaths.some((p) => sameFile(path.resolve(root, k), p));
   const hashable = (f: string) => { try { return statSync(f).size < 2 ** 30; } catch { return false; } };
   const pathFile = namedPaths.find((f) => { try { return statSync(f).isFile(); } catch { return false; } });
   const inputs: [string, string][] = rec?.inputs && typeof rec.inputs === 'object' ? Object.entries(rec.inputs)
     .filter(([, h]) => typeof h === 'string').map(([k, h]) => [k, (h as string).trim().toLowerCase()]) : [];
   const docSha = typeof doc?.audioSha256 === 'string' ? doc.audioSha256.trim().toLowerCase() : '';
-  // (the first path named, audio before source.audio, that the record kept)
-  const kept = docSha || !mixOk ? undefined : namedPaths.map((p) => inputs.find(([k]) => sameFile(path.resolve(root, k), p))).find(Boolean);
+  // (the record's input at a path: by the path itself first (from the project, as the file system compares paths),
+  // across every path given and every input; only when none is, another name for the same file now (a hard link, a
+  // link to it). A link made since never outranks the path the record kept: B replaced by a hard link to A, both
+  // mixed, is still B's input, by B's sha256)
+  const samePath = (a: string, b: string) => fold(a) === fold(b);
+  const keptAt = (ps: string[]): [string, string] | undefined => {
+    for (const same of [samePath, sameFile]) for (const p of ps) { const i = inputs.find(([k]) => same(path.resolve(root, k), p)); if (i) return i; }
+    return undefined;
+  };
+  // (an input at a path the words name: so too, by its path when the record kept one there, else another name)
+  const byPathKept = inputs.some(([k]) => namedPaths.some((p) => samePath(path.resolve(root, k), p)));
+  const atNamed = (k: string) => namedPaths.some((p) => (byPathKept ? samePath : sameFile)(path.resolve(root, k), p));
+  // (the first path named, audio before source.audio, that the record kept by that path; else, by another name)
+  const kept = docSha || !mixOk ? undefined : keptAt(namedPaths);
   const keptSha = kept?.[1] ?? '';
-  const pathSha = docSha || keptSha || !pathFile ? '' : hashable(pathFile) ? sha256Of(pathFile)
-    : inputs.find(([k]) => sameFile(path.resolve(root, k), pathFile))?.[1] ?? '';
+  const pathSha = docSha || keptSha || !pathFile ? '' : hashable(pathFile) ? sha256Of(pathFile) : keptAt([pathFile])?.[1] ?? '';
   const wsha = docSha || keptSha || pathSha;
   const res = rec?.resolved && typeof rec.resolved === 'object' ? rec.resolved : {};
   const td = res.timing_data?.['words.json'] ?? {};

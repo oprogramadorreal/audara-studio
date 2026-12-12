@@ -2,7 +2,7 @@
 // Offline tests of soundtrack's scripts/heard.ts, the one rule for where a video's narration is heard (subtitles.ts,
 // youtube.ts check and shorts.ts snap read it): its pieces, mapWords and videoLength, called directly. No network,
 // no paid call. Run: bun evals/tests/test_heard.ts
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -254,6 +254,54 @@ try {
   expect('wordsTiming: a path the words name with nothing there, which the mix\'s record never kept: a note says what they were timed on can\'t be told',
     heardAt(pg, goneDoc) === 'Hello.@0.2' && /data\/words\.json names audio\/gone\.wav, which isn't there[^\n]*kept no file at that path, so what they were timed on can't be told/.test(pgt.notes.join('\n')),
     JSON.stringify(pgt));
+  // codex's tenth review of 422f58d (10): take A mixed at 0 s and take B at 1 s (as mix.py records them: inputs by
+  // path with their sha256, rows in samples, no layer), the words naming audio/b.wav with no audioSha256 ("Hello.",
+  // 0.2-0.8 s): 1.2 s. Raw B replaced since by a hard link to A, the mix unchanged: still 1.2 s, the path the record
+  // kept before any other name for the same file now (A, the first input that was, once won: 0.2 s). Words naming a
+  // hard link to B, a path the record never kept, still find B's input through it
+  const aBody = 'a stand-in for take A', bBody = 'a stand-in for take B';
+  const linkDoc = (audio: string) => ({ audio, ...one('Hello.', 0.2, 0.8) });
+  const ab = (name: string, audio = 'audio/b.wav') => mixed(name, { fps: 30, duration: 4, audio: 'audio/mix.wav' }, linkDoc(audio), { 'audio/a.wav': aBody, 'audio/b.wav': bBody }, {
+    inputs: { [`videos/${name}/audio/a.wav`]: sha(aBody), [`videos/${name}/audio/b.wav`]: sha(bBody) },
+    plan: { voice: [{ file: 'audio/a.wav', at: 0, dur: 1 }, { file: 'audio/b.wav', at: 1 }], duration: 3 },
+    resolved: { duration: 3, voice: [
+      { file: `videos/${name}/audio/a.wav`, at: 0, from: 0, end: 1, gain_db: 0, at_samples: 0, from_samples: 0, end_samples: 48000, sample_rate: 48000 },
+      { file: `videos/${name}/audio/b.wav`, at: 1, from: 0, end: 3, gain_db: 0, at_samples: 48000, from_samples: 0, end_samples: 144000, sample_rate: 48000 }],
+      music: null, timing_data: { 'words.json': { layer: null, shift_s: 0 } } } });
+  const lk0 = ab('link-control'), lk1 = ab('link-replaced'), lk2 = ab('link-alias', 'audio/b-link.wav');
+  rmSync(path.join(lk1, 'audio', 'b.wav'));
+  linkSync(path.join(lk1, 'audio', 'a.wav'), path.join(lk1, 'audio', 'b.wav'));
+  linkSync(path.join(lk2, 'audio', 'b.wav'), path.join(lk2, 'audio', 'b-link.wav'));
+  expect('wordsTiming: the input the record kept at the path the words name comes before a hard link made since: B replaced by a link to A, "Hello." stays at 1.2 s; a link to B the record never kept still finds B',
+    heardAt(lk0, linkDoc('audio/b.wav')) === 'Hello.@1.2' && heardAt(lk1, linkDoc('audio/b.wav')) === 'Hello.@1.2' && heardAt(lk2, linkDoc('audio/b-link.wav')) === 'Hello.@1.2'
+    && !H.wordsTiming(lk1, linkDoc('audio/b.wav')).notes.length,
+    `${heardAt(lk0, linkDoc('audio/b.wav'))} | ${JSON.stringify(H.wordsTiming(lk1, linkDoc('audio/b.wav')))} | ${heardAt(lk2, linkDoc('audio/b-link.wav'))}`);
+
+  // codex's tenth review (1): one file played in two segments that carry on one another, their times evaluated before
+  // writing JSON. At 8/30 s from 0 for 32/30 s, then at 40/30 s from 32/30 s for 1 s: the render's microseconds give
+  // offsets of 0.266667 and 0.266666 s (sorted by offset, the second came first and the first's start was lost, so
+  // "Hello." at 0.2-0.8 s was heard nowhere). At 1/30 s from 0 for 31/30 s, then at 32/30 s from 31/30 s: offsets a
+  // little over a microsecond apart in floating point (a word across the seam, 0.8-1.2 s, was heard twice). One piece
+  // each: "Hello." at 0.467 s, as the file played whole has it; the word across the seam once
+  const splitAt = (name: string, segs: number[][], w: [number, number]) => {
+    const doc = { audio: 'audio/narration.wav', ...one('Hello.', ...w) };
+    return { vd: video(name, { fps: 30, duration: 3, audio: segs.map(([at, from, dur]) => ({ file: 'audio/narration.wav', at, from, dur })) }, doc, { 'audio/narration.wav': 'a stand-in narration' }), doc };
+  };
+  const u1 = splitAt('split-whole', [[8 / 30, 0, 64 / 30]], [0.2, 0.8]);
+  const k1 = splitAt('split-thirds', [[8 / 30, 0, 32 / 30], [40 / 30, 32 / 30, 1]], [0.2, 0.8]);
+  const k2 = splitAt('split-seam', [[1 / 30, 0, 31 / 30], [32 / 30, 31 / 30, 1]], [0.8, 1.2]);
+  const k1t = H.wordsTiming(k1.vd, k1.doc, 3), k2t = H.wordsTiming(k2.vd, k2.doc, 3);
+  expect('wordsTiming: one file in two segments on one clock, their offsets a microsecond apart as the render rounds them, is one piece from the first one\'s start: "Hello." at 0.467 s as unsplit; a word across the seam once',
+    heardAt(u1.vd, u1.doc, 3) === 'Hello.@0.466667' && heardAt(k1.vd, k1.doc, 3) === 'Hello.@0.466667' && k1t.pieces.length === 1 && k1t.pieces[0].lo === 0
+    && span(k2.vd, k2.doc) === 'Hello.@0.833333-1.233333' && k2t.pieces.length === 1 && k2t.pieces[0].lo === 0,
+    `${heardAt(k1.vd, k1.doc, 3)} ${JSON.stringify(k1t.pieces)} | ${span(k2.vd, k2.doc)} ${JSON.stringify(k2t.pieces)}`);
+  // ...and on one clock, a gap is no seam: 0-1 s and 2-3 s of the file at their own times stay two pieces (a word in
+  // the gap, 1.2-1.8 s, unheard), and overlapping windows join from the earlier start to the later end
+  const g1 = splitAt('split-gap', [[0, 0, 1], [2, 2, 1]], [1.2, 1.8]), g2 = splitAt('split-overlap', [[0.5, 0.5, 1.5], [0, 0, 1]], [0.2, 0.8]);
+  const g1t = H.wordsTiming(g1.vd, g1.doc, 3), g2t = H.wordsTiming(g2.vd, g2.doc, 3);
+  expect('wordsTiming: on one clock, windows past a gap stay apart (a word in the gap unheard); overlapping ones join from the earlier start to the later end',
+    g1t.pieces.length === 2 && heardAt(g1.vd, g1.doc, 3) === '' && JSON.stringify(g2t.pieces) === JSON.stringify([{ lo: 0, hi: 2, off: 0 }]) && heardAt(g2.vd, g2.doc, 3) === 'Hello.@0.2',
+    `${JSON.stringify(g1t.pieces)} | ${JSON.stringify(g2t.pieces)}`);
 
   // codex's seventh review (6): where the render will end before there is one, in whole frames (render.ts makes
   // round(length x fps) of them): 4.015 s and 3.987 s at 30 fps are both 120 frames, ending at 4.000 s; at

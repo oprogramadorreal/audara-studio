@@ -57,7 +57,9 @@ starts the whole file 1,024 samples later, AAC's start-up delay (21 ms at 48 kHz
 longer), so the copy is that much longer. Leaving those samples out instead kept the length and erased what the
 first 21 ms held (a click at 2 to 18 ms was gone); a copy with `-c copy -use_editlist 0` alone came out 0.07 s
 longer, by its B-frames' delay. So through those two APIs `social.ts check` says what the copy will be: its
-length, 1,024 samples longer, and its frames' average rate over it. A 4 s 23 fps file's copy averages 22.88 fps,
+length, 1,024 samples longer than what it keeps (burn's copy keeps the picture's length, the encode the longer of
+picture and sound: 4 s of picture with 6 s of sound make 4.021 s and 6.021 s), and its frames' average rate over
+their own time and those samples (29.84 fps from either). A 4 s 23 fps file's copy averages 22.88 fps,
 under the 23 both APIs take: there it names a constant 30 fps copy instead (the encode with `-vf fps=30`). A 5:00
 file's runs 5:00.021, over Threads' 5:00: there it says to cut at least that much first, a whole frame at least
 (`-t` before `-i` in the encode keeps the first frames that fit). Then the copy is checked again. A length over a
@@ -76,16 +78,24 @@ and leaves it combed, while burn deinterlaces it as stored, then turns it uprigh
 A frame rate is read from the frames a player shows: the video's packets' times on the stream's own clock (no
 decoding), less those an edit list hides and any before the stream's start (a cut copied with `-c copy` from
 inside a GOP keeps the frames before it, flagged discarded, at negative times: 120 at 120 fps before 60 shown at
-30, which pass X's 60). Its average is those frames over the time they show, from the first to the end of the
-last (or the stream's length, if longer; never the file's, whose sound can run longer), not the header's: 73
+30, which pass X's 60). Each time may be off by half a tick of that clock and half a millisecond (half a tick for
+its own clock, half a millisecond for one its times may have been rounded to before: WebM and Matroska keep
+milliseconds, and a copy into an MP4 carries them onto its finer clock). A regular picture is every frame within
+that of one steady grid, one after another, none excepted. Its average is those frames over the time they show,
+from the first to the end of the last (its time plus its packet's duration, in a regular picture a whole frame at
+least: 60 frames on a 30 fps grid whose last lasts 1/120 s show for 2 s, 30 fps, not 30.38 over 1.975 s), or the
+stream's length, if longer (never the file's, whose sound can run longer), not the header's: 73
 frames whose last shows long after the rest, to 4 s, average 18.25 fps, under TikTok's API's 23, where ffprobe
-gives 30 over a stream it says is 2.433 s long. A place's lowest rate is held to that average, its highest to the
-fastest the file holds, beside it. A regular file, every interval within a tick of every other, is read first:
-it has no stray frame to allow, so it is over a limit when its intervals (2 or more) take less time than as many
-at the limit, less a tick (its first and last times each rounded by up to half of one), and its rate is then its
+gives 30 over a stream it says is 2.433 s long. A place's lowest rate is held to that average, the rounding of its
+two ends allowed, never the rate a line says; its highest to the fastest the file holds, beside it. A regular
+picture is read first: it has no stray frame to allow, so it is over a limit when its intervals (2 or more) take
+less time than as many at the limit, less what its first and last times may be off, and its rate is then its
 own, those intervals over their time. So a steady
-61 fps for one second on a millisecond clock (60 intervals in 0.984 s) is over 60, as are three frames 10 ms
-apart, and a steady 66 fps there is 66, though 3 of its 15 ms intervals in a row would read as 67. Otherwise it is
+61 fps for one second on a millisecond clock (60 intervals in 0.984 s) is over 60, and so is the same copied onto
+a 1/16384 s clock (its steps of 262 to 279 ticks more than a tick apart), as are three frames 10 ms
+apart; a steady 66 fps there is 66, though 3 of its 15 ms intervals in a row would read as 67; and three frames 17
+ticks of 1/1024 s apart (60 fps, rounded) are 60. With fewer than 3 intervals and not regular, it is over a limit
+when one is shorter than the limit's by more than half a tick of the clock. Otherwise it is
 over a limit when 3 frame intervals in a row are all shorter than the limit's by more than half a tick of the
 clock, what rounding each time to it can cost, or when two seconds' worth of intervals at the limit (the whole
 file, if shorter) take less time than one fewer at the limit, less a tick,
@@ -96,13 +106,15 @@ apart, every 3 intervals in a row hold a 17 ms one, but 120 of them take 1.967 s
 60), while a steady 60 there (2.000 s) is 60; a steady 60.5 fps (242 frames in 4 s) is over 60 too, though no two
 seconds of it are: its 241 intervals take 3.983 s, under the 3.999 s 240 take at 60. A fixed rate (Facebook's
 Reels API) is read from the same frames against one grid, a start and a period fitted to them: every frame within
-half a tick and half a millisecond of the start plus a whole number of periods, one after another (half a tick for the
-file's own clock, half a millisecond for one its times may have been rounded to before: WebM and Matroska keep
-milliseconds, and a copy into an MP4 carries them onto its finer clock), and one frame at most may disturb
-it (early, late, extra or missing). So a steady 30 or 29.97 fps on a millisecond clock is one, and so is the same
-30 copied onto a 1/16384 s clock (intervals of 540 to 558 ticks); 30 fps then 24, averaging 27, isn't one, nor is
-60 fps then 57 (its intervals within a millisecond of each other, but its frames 25 ms off any one grid), nor is
-30 fps that drops a frame every half second, and one frame early, late, extra or missing still is.
+half a tick and half a millisecond of the start plus a whole number of periods, one after another, and
+one frame at most may disturb it (early, late, extra or missing; a frame on the slot its neighbour has is that
+one), and the picture ends by the grid's next slot (a short last frame too; one held twice as long is that frame).
+Its frames are tried in turn first, so a coarse clock's steps can't mislead it: a steady 60 fps on a 1/100 s clock
+steps 10 and 20 ms, every frame within 3.4 ms of its slot. So a steady 30 or 29.97 fps on a millisecond clock is
+one, and so is the same 30 copied onto a 1/16384 s clock (intervals of 540 to 558 ticks); 30 fps then 24,
+averaging 27, isn't one, nor is 60 fps then 57 (its intervals within a millisecond of each other, but its frames
+25 ms off any one grid), nor is 30 fps that drops a frame every half second, nor 4 s at 30 fps whose last frame
+shows a second more (24 fps over 5 s), and one frame early, late, extra or missing still is.
 A slower file needs a constant-rate copy (the encode above with `-vf fps=30`, each frame repeated as long as it shows) or a render again
 at 30 fps (`render.ts video --fps 30`); `shorts.ts burn --fps` only lowers a rate.
 

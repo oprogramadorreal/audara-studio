@@ -415,7 +415,9 @@ mix places twice, a song it trims, a music-only mix beside the raw voice, a word
 on one another heard once, a path the words name over another file called mix.wav, a path with no digest
 placed through the mix, a name two played files share refused (and words with no lines under it, their notes
 written), the video's end at the last frame its render
-will make, 49/48 s at 24 fps 25 frames), the script without `heard.ts` beside
+will make, 49/48 s at 24 fps 25 frames, one narration split in two whose offsets round a microsecond apart
+placed once, a hard link made since to another take not outranking the path the record kept), the script
+without `heard.ts` beside
 it (exit 2), Thai's 35-a-line
 lines, a note's spaces and Khmer, Lao and Burmese stretches with their captions; the test of `youtube.ts` keeps that a Korean web
 face drawing its characters a square wide isn't called a fallback (with Windows' Malgun Gothic Semilight; skipped

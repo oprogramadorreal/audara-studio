@@ -1068,6 +1068,59 @@ try {
     expect('srt: a segment at 0 for 49/48 s at 24 fps (no duration) ends the video at 25 frames, as the render does: "Late." at 1.005 s has its cue',
       l8.code === 0 && /^00:00:00,\d{3} --> 00:00:01,042\nLate\.$/m.test(l8b), l8.out + l8b);
   }
+  {
+    // codex's tenth review of 422f58d (1): one narration played in two segments that carry on one another, their
+    // times evaluated before writing JSON: at 8/30 s from 0 for 32/30 s, then at 40/30 s from 32/30 s for 1 s
+    // ("Hello." at 0.2-0.8 s: its cue at 0.467 s, as the file played whole has it; no file was written), and at 1/30 s
+    // from 0 for 31/30 s, then at 32/30 s from 31/30 s (a word across the seam, 0.8-1.2 s: one cue; it was "Hello.
+    // Hello."). youtube.ts check --full on the language's folder asks for the subtitles before they are written (it
+    // passed without them) and passes after
+    const sp10 = path.join(root, 'fix-tenth');
+    const ck10 = (name: string) => { const p = Bun.spawnSync(['bun', SCRIPT, 'check', path.join('videos', name, 'youtube', 'en'), '--full'], { cwd: sp10, stdout: 'pipe', stderr: 'pipe', env: { ...process.env, CHROME_PATH: path.join(root, 'no-chrome.exe') } }); return { code: p.exitCode, out: p.stdout.toString() + p.stderr.toString() }; };
+    const tenth = (name: string, segs: number[][], w: [number, number]) => {
+      const vd = path.join(sp10, 'videos', name);
+      for (const d of ['data', 'audio', path.join('youtube', 'en')]) mkdirSync(path.join(vd, d), { recursive: true });
+      writeFileSync(path.join(vd, 'video.json'), JSON.stringify({ fps: 30, duration: 3, audio: segs.map(([at, from, dur]) => ({ file: 'audio/narration.wav', at, from, dur })) }));
+      writeFileSync(path.join(vd, 'audio', 'narration.wav'), 'a stand-in narration');
+      writeFileSync(path.join(vd, 'data', 'words.json'), JSON.stringify({ audio: 'audio/narration.wav', lines: [{ text: 'Hello.', words: [{ w: 'Hello.', start: w[0], end: w[1] }] }] }));
+      writeFileSync(path.join(vd, 'youtube', 'en', 'title.txt'), 'A video\n');
+      writeFileSync(path.join(vd, 'youtube', 'en', 'description.txt'), 'A short description.\n');
+      const before = ck10(name), made = runIn(sp10, ['--video', name, '--lang', 'en']), after = ck10(name);
+      const f = path.join(vd, 'languages', 'en', 'subtitles.en.srt'), body = existsSync(f) ? readFileSync(f, 'utf8') : '';
+      return { before, made, after, body, cues: [...body.matchAll(/^(\S+) --> (\S+)\n(.+)$/gm)].map((m) => `${m[3]}@${m[1]}-${m[2]}`).join(' '), all: [before.out, made.out, body, after.out].join('\n') };
+    };
+    const asks = (x: { code: number | null; out: string }) => x.code !== 0 && /FAIL\s+package\s+languages\/en\/subtitles\.en\.srt is missing/.test(x.out);
+    const passes = (x: { code: number | null; out: string }) => x.code === 0 && /ok\s+package\s+en: the title, the description and the subtitles/.test(x.out);
+    const v1 = tenth('thirds', [[8 / 30, 0, 32 / 30], [40 / 30, 32 / 30, 1]], [0.2, 0.8]);
+    const v2 = tenth('seam', [[1 / 30, 0, 31 / 30], [32 / 30, 31 / 30, 1]], [0.8, 1.2]);
+    expect('srt: one narration split into two segments on one clock (offsets a microsecond apart as the render rounds them) has one cue, "Hello." at 0.467 s; check --full asks for it first, passes after',
+      v1.made.code === 0 && /^Hello\.@00:00:00,467-/.test(v1.cues) && v1.cues.split(' ').length === 1 && asks(v1.before) && passes(v1.after), v1.all);
+    expect('srt: a word across the seam of such a split (0.8-1.2 s, the segments\' offsets just over a microsecond apart in floating point) is one cue, not "Hello. Hello."; check --full asks for it first, passes after',
+      v2.made.code === 0 && /^Hello\.@00:00:00,833-\S+$/.test(v2.cues) && (v2.body.match(/Hello\./g) ?? []).length === 1 && asks(v2.before) && passes(v2.after), v2.all);
+    // codex's tenth review (10): take A mixed at 0 s and take B at 1 s, the words naming audio/b.wav with no
+    // audioSha256 ("Hello.", 0.2-0.8 s), raw B replaced since by a hard link to A, the mix unchanged: the cue stays at
+    // 1.200 s, where the record's input at that path, B, is placed (it moved to 0.200 s, A's)
+    const lv = path.join(sp10, 'videos', 'link');
+    mkdirSync(path.join(lv, 'data'), { recursive: true }); mkdirSync(path.join(lv, 'audio'), { recursive: true });
+    writeFileSync(path.join(lv, 'video.json'), JSON.stringify({ fps: 30, duration: 4, audio: 'audio/mix.wav' }));
+    writeFileSync(path.join(lv, 'data', 'words.json'), JSON.stringify({ audio: 'audio/b.wav', lines: [{ text: 'Hello.', words: [{ w: 'Hello.', start: 0.2, end: 0.8 }] }] }));
+    writeFileSync(path.join(lv, 'audio', 'a.wav'), 'a stand-in for take A'); writeFileSync(path.join(lv, 'audio', 'b.wav'), 'a stand-in for take B');
+    writeFileSync(path.join(lv, 'audio', 'mix.wav'), 'a stand-in for the mix of A and B');
+    writeFileSync(path.join(lv, 'audio', 'mix.wav.request.json'), JSON.stringify({ data: { 'videos/link/data/words.json': sha256(path.join(lv, 'data', 'words.json')) },
+      inputs: { 'videos/link/audio/a.wav': sha256(path.join(lv, 'audio', 'a.wav')), 'videos/link/audio/b.wav': sha256(path.join(lv, 'audio', 'b.wav')) },
+      plan: { voice: [{ file: 'audio/a.wav', at: 0, dur: 1 }, { file: 'audio/b.wav', at: 1 }], duration: 3 },
+      resolved: { duration: 3, voice: [
+        { file: 'videos/link/audio/a.wav', at: 0, from: 0, end: 1, gain_db: 0, at_samples: 0, from_samples: 0, end_samples: 48000, sample_rate: 48000 },
+        { file: 'videos/link/audio/b.wav', at: 1, from: 0, end: 3, gain_db: 0, at_samples: 48000, from_samples: 0, end_samples: 144000, sample_rate: 48000 }],
+        music: null, timing_data: { 'words.json': { layer: null, shift_s: 0 } } },
+      outputs: { 'mix.wav': sha256(path.join(lv, 'audio', 'mix.wav')), 'music-only.wav': '0'.repeat(64) } }));
+    rmSync(path.join(lv, 'audio', 'b.wav'));
+    linkSync(path.join(lv, 'audio', 'a.wav'), path.join(lv, 'audio', 'b.wav'));
+    const k10 = runIn(sp10, ['--video', 'link', '--lang', 'en']);
+    const k10f = path.join(lv, 'languages', 'en', 'subtitles.en.srt'), k10b = existsSync(k10f) ? readFileSync(k10f, 'utf8') : '';
+    expect('srt: words naming take B, replaced since by a hard link to take A (the mix unchanged): the cue stays at 1.200 s, B\'s in the mix, not A\'s 0.200 s',
+      k10.code === 0 && [...k10b.matchAll(/^(\S+) --> /gm)].map((m) => m[1]).join(' ') === '00:00:01,200', k10.out + k10b);
+  }
 } finally {
   for (let i = 0; i < 20; i++) { try { rmSync(root, { recursive: true, force: true }); break; } catch { await Bun.sleep(200); } }
 }
