@@ -3,7 +3,7 @@
 // translations, for a whole video or a stretch of it), with youtube-package's check reading what it writes, and the
 // layout from before 0.24.0 (a language in youtube/<code>/) read in place. No network, no paid call; check starts a
 // local Chrome only for thumbnails (none here). Run: bun evals/tests/test_subtitles.ts
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, existsSync, linkSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, existsSync, linkSync, symlinkSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -454,6 +454,32 @@ try {
       lo.code === 0 && lo.left && ln.code === 0 && !ln.left && !existsSync(now) && !/subtitles\.en\.srt/.test(lco)
       && /so there is no videos\/v\/languages\/en\/subtitles\.en\.srt to upload \(the older copy, videos\/v\/youtube\/subtitles\.en\.srt, was removed: it would be uploaded in its place\)\./.test(ln.out),
       lo.out + ln.out + lco);
+  }
+  {
+    // codex's sixteenth review: a destination through a linked folder, there or not yet (junctions on Windows, which
+    // need no administrator; folder links elsewhere). (1) out/ a junction to the empty languages/en/: a stretch with
+    // nothing heard, --out out/subtitles.en.srt, removed the video's only subtitles, youtube/subtitles.en.srt. It is
+    // the whole video's file there, so the stretch is refused, and the file stays
+    const old = '1\n00:00:01,000 --> 00:00:02,000\nHello there.\n';
+    const sp = project('fix-stretch-link', 5, { 'videos/v/data/words.json': wordsOf(['Hello there.', 1, 1]), 'videos/v/youtube/subtitles.en.srt': old });
+    mkdirSync(path.join(sp, 'videos', 'v', 'languages', 'en'), { recursive: true });
+    symlinkSync(path.join(sp, 'videos', 'v', 'languages', 'en'), path.join(sp, 'out'), 'junction');
+    const s1 = runIn(sp, ['--video', 'v', '--lang', 'en', '--from', '3', '--to', '4', '--out', 'out/subtitles.en.srt']);
+    expect('srt --from/--to: --out through a linked folder to where the whole video\'s subtitles go, there or not, is refused, and the older youtube/ copy stays',
+      s1.code === 2 && /--out out\/subtitles\.en\.srt: that is where a whole video's subtitles go \([^)]*; through a linked folder, it is videos\/v\/languages\/en\/subtitles\.en\.srt\)/.test(s1.out)
+      && readFileSync(path.join(sp, 'videos', 'v', 'youtube', 'subtitles.en.srt'), 'utf8') === old && !existsSync(path.join(sp, 'videos', 'v', 'languages', 'en', 'subtitles.en.srt')), s1.out);
+    // (2) only the older youtube/ copy, no languages/ folder, out/ a junction to videos/v: nothing heard, --out
+    // out/languages/en/subtitles.en.srt is the language's own file, its folder not there yet, so the older copy goes,
+    // as with that path spelled under videos/v (it stayed, and check took it as the one to upload)
+    const mp = project('fix-missing-parent', 5, { 'videos/v/data/words.json': wordsOf(['Too late.', 6, 1]), 'videos/v/youtube/subtitles.en.srt': old });
+    symlinkSync(path.join(mp, 'videos', 'v'), path.join(mp, 'out'), 'junction');
+    const m1 = runIn(mp, ['--video', 'v', '--lang', 'en', '--out', 'out/languages/en/subtitles.en.srt']);
+    const mc = Bun.spawnSync(['bun', SCRIPT, 'check', '--video', 'v'], { cwd: mp, stdout: 'pipe', stderr: 'pipe' });
+    const mco = mc.stdout.toString() + mc.stderr.toString();
+    expect('srt: nothing heard, --out through a linked folder to the language\'s own file whose folder isn\'t there yet: the older youtube/ copy is removed, and said; check names none',
+      m1.code === 0 && !existsSync(path.join(mp, 'videos', 'v', 'youtube', 'subtitles.en.srt')) && !/subtitles\.en\.srt/.test(mco)
+      && /so there is no out\/languages\/en\/subtitles\.en\.srt to upload \(the older copy, videos\/v\/youtube\/subtitles\.en\.srt, was removed: it would be uploaded in its place\)\./.test(m1.out),
+      m1.out + mco);
   }
   {
     // a translated excerpt over the original voice showed words across a silence: two sentences 0-1 s and 10-11 s

@@ -1122,11 +1122,13 @@ function commentsBlanked(text: string) {
  * What a source's `import.meta.glob` calls take, as Vite reads them, for inputsFingerprint: per call, the patterns
  * it takes and those it leaves out (a leading `!`), from the project's root with / between, normalized as Vite
  * joins them to their folder (a `/` pattern from the root, a `./` or `../` one from the folder of `file`, the
- * source's own path, one starting with `**` anywhere; `//`, `./` and `x/..` gone, among the wildcards too).
- * Its comments are blanked first, as Vite blanks them, so a call in one is none and one can stand before a call's
- * `(`. null when a call's patterns aren't all in its text, so any file could be one it takes: a variable or an
- * expression, a template's `${}`, an alias (`@/`), a `base` option, which moves them, the name in code with no
- * call after it (`typeof`), a text whose reading loses its way (commentsBlanked), or a pattern beyond what
+ * source's own path, one starting with `**` anywhere; `//`, `./` and `x/..` gone, among the wildcards too, and
+ * a trailing / as Vite's matcher drops it). Its comments are blanked first, as Vite blanks them, so a call in one
+ * is none and one can stand before a call's `(`. null when a call's patterns aren't all in its text, so any file
+ * could be one it takes: a variable or an expression, a template's `${}`, an alias (`@/`), options other than an
+ * object literal of eager, import, query and as (`base` moves the patterns, `caseSensitive` and `exhaustive`
+ * change what they match), the name in code with no call after it (`typeof`), a text whose reading loses its way
+ * (commentsBlanked), or a pattern beyond what
  * Bun.Glob and Vite's matcher read alike: `*`, `**` as a whole folder's name, flat `{a,b}` and plain text (not a
  * `?`, which Vite's matcher reads as one UTF-16 unit and Bun.Glob as one character, a `[`, an escape, a group,
  * braces in braces, a `..` left after normalizing, so one reaching out of the project, or a `**` one its
@@ -1168,15 +1170,35 @@ function importGlobs(text: string, file: string) {
       i++;
     } else patterns.push(literal());
     space();
-    // (the call's end or its options next: a + after the patterns, or a base among the options, makes them others)
-    let end = i, open = 1;
-    for (; end < bare.length && open; end++) open += bare[end] === '(' ? 1 : bare[end] === ')' ? -1 : 0;
-    if ((code[i] !== ',' && code[i] !== ')') || open || /\bbase\b/.test(code.slice(i, end))) return null;
+    // (the call's end or its options next, an object literal whose keys are only those that leave which files match
+    // as it is: eager, import, query and as. A + after the patterns, caseSensitive, exhaustive, base, another key,
+    // a spread, a computed key or options of another kind make the patterns others)
+    if (code[i] === ',') {
+      i++;
+      space();
+      if (bare[i] === '{') {
+        for (i++, space(); bare[i] !== '}'; space()) {
+          const quote = code[i] === "'" || code[i] === '"' ? code.indexOf(code[i]!, i + 1) : -1, key = quote > 0 ? code.slice(i + 1, quote) : /^[A-Za-z_$][\w$]*/.exec(code.slice(i))?.[0];
+          if (!key || !['eager', 'import', 'query', 'as'].includes(key)) return null;
+          i = quote > 0 ? quote + 1 : i + key.length;
+          space();
+          if (code[i] !== ':') return null;
+          // (its value, to the , or } that ends it at its own depth)
+          for (let depth = 0, c = bare[++i]; i < bare.length && (depth || (c !== ',' && c !== '}')); c = bare[++i]) depth += '([{'.includes(c!) ? 1 : ')]}'.includes(c!) ? -1 : 0;
+          if (bare[i] === ',') i++; else if (bare[i] !== '}') return null;
+        }
+        i++;
+        space();
+        if (code[i] === ',') { i++; space(); }
+      }
+    }
+    if (code[i] !== ')') return null;
     const take: string[] = [], drop: string[] = [];
     for (const p of patterns) {
       if (p === null) return null;
       const not = p.startsWith('!'), q = not ? p.slice(1) : p;
-      const r = q.startsWith('/') ? path.posix.join('.', q.slice(1)) : q.startsWith('./') || q.startsWith('../') ? path.posix.join(dir, q) : q.startsWith('**') ? path.posix.normalize(q) : null;
+      // (normalized, then one trailing / dropped, as Vite's matcher drops it)
+      const r = (q.startsWith('/') ? path.posix.join('.', q.slice(1)) : q.startsWith('./') || q.startsWith('../') ? path.posix.join(dir, q) : q.startsWith('**') ? path.posix.normalize(q) : null)?.replace(/(.)\/$/, '$1') ?? null;
       if (r === null || (q.startsWith('**') && !r.startsWith('**')) || !plain(r)) return null;
       (not ? drop : take).push(r);
     }
@@ -1206,8 +1228,9 @@ function importGlobs(text: string, file: string) {
  * folder), read as Vite reads it: its comments blanked first, its patterns joined to the project (`/`) or the
  * source's folder (`./`, `../`) and normalized, `!` leaving out. Where it can't be sure what Vite's matcher takes,
  * it takes more: every one is an input when a call's patterns aren't plainly in its text (a variable, a `${}`, an
- * alias, a `?`, a `[` or other syntax Bun.Glob reads otherwise, a pattern reaching out of the project, a text
- * whose reading loses its way: see importGlobs), and a pattern taken matches as written or in any case, one left
+ * alias, a `?`, a `[` or other syntax Bun.Glob reads otherwise, a pattern reaching out of the project, an option
+ * that changes what they match, such as caseSensitive, a text whose reading loses its way: see importGlobs), and
+ * a pattern taken matches as written or in any case, one left
  * out only as written. And so on through what those folders' own files name and take. The project's
  * own scripts and configs aren't read for it (this file names all three). languages/ and dub/ stay inputs: a scene or video.json can
  * read a dub's track or its placed words. A folder of one of those names

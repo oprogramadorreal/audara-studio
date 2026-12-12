@@ -468,6 +468,44 @@ test('a pattern is normalized as Vite joins it to its folder (/videos/./one, /vi
   }
   rmSync(path.join(scratch, timeline));
 });
+test('a pattern\'s trailing / is dropped, as Vite\'s matcher drops it (./**/*.json/, /videos/one/tmp/../**/*.json/, ./**/short.json//)', () => {
+  const timeline = 'videos/one/timeline.ts';
+  for (const pattern of ['./**/*.json/', '/videos/one/tmp/../**/*.json/', './**/short.json//', '/videos/one/shorts/teaser/short.json/']) {
+    write(timeline, `export default import.meta.glob('${pattern}', { eager: true });\n`);
+    const before = fingerprint();
+    edit('videos/one/shorts/teaser/short.json');
+    check(fingerprint() !== before, `${pattern}: a short.json the glob takes was excluded`);
+    const mid = fingerprint();
+    edit('videos/two/posts/x/en/text.txt');
+    check(fingerprint() === mid, `${pattern}: another video's posts/ was made an input`);
+  }
+  rmSync(path.join(scratch, timeline));
+});
+test('a call\'s options are read: eager, import, query and as leave its patterns as they are; caseSensitive, exhaustive, base, another key, a spread, a computed key or options that aren\'t an object literal make every delivery folder an input', () => {
+  // (aΣ-1 lowercases to aς-1: a case-insensitive *σ-1 takes it in Vite, and neither its exact nor its lowercase match does here)
+  const timeline = 'videos/one/timeline.ts', sigma = 'videos/one/shorts/teaser/a\u{3A3}-1.json';
+  write(sigma, '{}');
+  for (const options of ["{ eager: true, caseSensitive: false }", "{ 'caseSensitive': false }", "{ exhaustive: true }", "{ eager: true, base: './shorts' }", "{ eager: true, ...more }",
+    "{ ['eager']: true }", "options", "{ eager: true }, more", "{ eager }", "{ weird: 1 }"]) {
+    write(timeline, `const options = {}, more = {};\nexport default import.meta.glob('./**/*\u{3C3}-1.json', ${options});\n`);
+    const before = fingerprint();
+    edit(sigma);
+    check(fingerprint() !== before, `${options}: a file the glob may take was excluded`);
+    const mid = fingerprint();
+    edit('videos/two/posts/x/en/text.txt');
+    check(fingerprint() !== mid, `${options} left another video's posts/ out`);
+  }
+  for (const options of ["{ eager: true, import: 'default', query: { caseSensitive: 'no', size: [1, 2] } }", "{ 'eager': true, as: 'raw', }", "{ query: `?raw${''}` }", "{}"]) {
+    write(timeline, `export default import.meta.glob('./**/short.json', ${options});\n`);
+    const before = fingerprint();
+    edit('videos/one/shorts/teaser/short.json');
+    check(fingerprint() !== before, `${options}: a short.json the glob takes was excluded`);
+    const mid = fingerprint();
+    edit('videos/two/posts/x/en/text.txt');
+    check(fingerprint() === mid, `${options}: another video's posts/ was made an input`);
+  }
+  for (const f of [timeline, sigma]) rmSync(path.join(scratch, f));
+});
 test('a ** pattern left out is read from the folder the taken ones share, as Vite\'s matcher reads it (below shorts/teaser/, **/teaser/* leaves nothing out); with a ** one taken, from anywhere', () => {
   const file = path.join('videos', 'one', 'timeline.ts');
   const read = (globs: string[]) => JSON.stringify(helpers.importGlobs(`export default import.meta.glob(${JSON.stringify(globs)});\n`, file));

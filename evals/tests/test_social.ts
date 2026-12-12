@@ -44,9 +44,11 @@
 // with their license (a query or a port after a bare domain counted as twitter-text 3.1.0's parseTweet counts it),
 // platforms.md agreeing with check, the usage errors, and cover's JPEG and preview (never over the source, a hard link
 // included; a frame of non-square pixels drawn square; of two video streams, the one it reports; the frame on screen at
-// --at, the last shown at or before it, and --at within the picture, from its first frame, its end exact in ticks on a
-// millisecond and a microsecond clock; never written through an output that is a hard link to another file, nor over
-// a file beside it at its .part name (one linked, an earlier output, the source); a folder at --out or --preview).
+// --at, the last shown at or before it, taken by its own time (frames 0.5 ms apart on a 1 MHz clock, a frame a tick
+// after the one before on 1/90000 s, a transparent video's, an open GOP's leading frames), and --at within the
+// picture, from its first frame, its end exact in ticks on a millisecond and a microsecond clock, --at said as typed
+// (17 decimals, 101); never written through an output that is a hard link to another file, nor over a file beside it
+// at its .part name (one linked, an earlier output, the source); a folder at --out or --preview; names of 240 letters).
 // Needs ffmpeg and ffprobe (libvpx-vp9 and libx265 for two groups, skipped without); no network, no paid call.
 // Run: bun evals/tests/test_social.ts
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -1579,6 +1581,53 @@ try {
     return { at: `${f} ${at}`, ok, got: res.out };
   });
   expect("cover: seven frames at 20 fps end at 0.35 s exactly, on a 1/1000 s clock and on 1/1000000 s: --at 0.35 (and 0:00.35) and a tick past it are refused (exit 2), a tick before it takes the last frame, from 0.300 s, said to the decimals given", endOf(edgeClips[0]) === '1/1000,0.350000,7' && endOf(edgeClips[1]) === '1/1000000,0.350000,7' && atEnd.every((x) => x.ok), `${endOf(edgeClips[0])}; ${endOf(edgeClips[1])}\n${atEnd.filter((x) => !x.ok).map((x) => `${x.at}: ${x.got}`).join('\n')}`);
+  // the frame taken by its own time, never by an offset from it (a review found a seek half a millisecond before the
+  // frame reaching the frame before it: frames at 0, 0.5 and 1 ms on a 1 MHz clock, white, black and gray, and --at
+  // 0.0009995 took the white one), and a frame a tick after the one before, on 1/90000 s: each the one on screen
+  const closeClip = clip('close.mp4', ['-f', 'lavfi', '-i', 'color=c=gray:s=64x64:r=30:d=2', '-vf', "drawbox=c=white:t=fill:enable='eq(n,0)',drawbox=c=black:t=fill:enable='eq(n,1)',settb=1/1000000,setpts='if(lt(N,3),N*500,PTS)'", '-fps_mode', 'passthrough', '-enc_time_base', '1/1000000', '-video_track_timescale', '1000000', ...h264, '-bf', '0']);
+  const oneTick = clip('tick.mp4', ['-f', 'lavfi', '-i', 'color=c=gray:s=64x64:r=30:d=2', '-vf', "drawbox=c=white:t=fill:enable='eq(n,0)',drawbox=c=black:t=fill:enable='eq(n,1)',settb=1/90000,setpts='if(lt(N,2),N,PTS)'", '-fps_mode', 'passthrough', '-enc_time_base', '1/90000', '-video_track_timescale', '90000', ...h264, '-bf', '0']);
+  const shade = { white: (px: number[]) => px.every((x) => x > 200), black: (px: number[]) => px.every((x) => x < 60), gray: (px: number[]) => px.every((x) => x > 90 && x < 170) };
+  const closeCases = ([[closeClip, '0.0009995', 'black', 'the frame at 0.0009995 s of close.mp4, shown from 0.0005 s\n'], [closeClip, '0.0005', 'black', 'the frame at 0.0005 s of close.mp4\n'], [closeClip, '0.0004995', 'white', 'the frame at 0.0004995 s of close.mp4, shown from 0.000 s\n'], [closeClip, '0.001', 'gray', 'the frame at 0.001 s of close.mp4\n'], [oneTick, '0.0000112', 'black', 'the frame at 0.0000112 s of tick.mp4, shown from 0.0000111 s\n'], [oneTick, '0.0000111', 'white', 'the frame at 0.0000111 s of tick.mp4, shown from 0.000 s\n']] as const).map(([f, at, want, says]) => {
+    const out = `out/v/${f.replace('.mp4', '')}-${at}.jpg`, res = run(['cover', f, '--at', at, '--out', out]);
+    const px = existsSync(path.join(root, out)) ? centre(out) : [];
+    return { at: `${f} ${at}`, ok: res.code === 0 && px.length === 3 && shade[want](px) && res.out.replace(/\r/g, '').includes(says), got: `${px.join(',')}: ${res.out}` };
+  });
+  expect('cover: frames 0.5 ms apart on a 1 MHz clock (white, black, gray): --at 0.0009995 takes the black one, from 0.0005 s, as 0.0005 does, 0.0004995 the white and 0.001 the gray; a frame a tick after the one before on 1/90000 s is taken from its own tick', ptsOf(closeClip).slice(0, 3).join(' ') === '0 500 1000' && ptsOf(oneTick).slice(0, 3).join(' ') === '0 1 6000' && closeCases.every((x) => x.ok), `${ptsOf(closeClip).slice(0, 3)}; ${ptsOf(oneTick).slice(0, 3)}\n${closeCases.filter((x) => !x.ok).map((x) => `${x.at}: ${x.got}`).join('\n')}`);
+  // --at said from its exact fraction, never through a float (a review found 0.34999999999999999 said as
+  // 0.34999999999999998, and 101 decimals writing the cover, then failing, a float's toFixed taking 100 at most):
+  // taken and said as given, and a time past the end refused, said as given, nothing written
+  const manyOnes = `0.${'1'.repeat(101)}`;
+  const typedAt = ([['0.34999999999999999', 0, `the frame at 0.34999999999999999 s of ${edgeClips[0]}, shown from 0.300 s\n`], [manyOnes, 0, `the frame at ${manyOnes} s of ${edgeClips[0]}, shown from 0.100 s\n`], ['0.35000000000000001', 2, '--at 0.35000000000000001: the video lasts 0.35 s\n']] as const).map(([at, code, says], i) => {
+    const out = `out/v/typed-${i}.jpg`, res = run(['cover', edgeClips[0], '--at', at, '--out', out]);
+    return { at, ok: res.code === code && res.out.replace(/\r/g, '').includes(says) && existsSync(path.join(root, out)) === (code === 0), got: `${res.code}: ${res.out}` };
+  });
+  expect('cover: --at 0.34999999999999999 and 0. with 101 ones are taken and said as typed, the frame from 0.300 and 0.100 s; --at 0.35000000000000001 is refused, said as typed, nothing written (exit 2)', typedAt.every((x) => x.ok), typedAt.filter((x) => !x.ok).map((x) => `${x.at}: ${x.got}`).join('\n'));
+  // a transparent video's frame at --at, on black (a neighbour found it black: the seek, half a millisecond early,
+  // started the video after the black it is laid on, and the first frame out was the black alone)
+  const seeThrough = clip('see-through.mov', ['-f', 'lavfi', '-i', 'color=c=red@0.0:s=64x64:r=30:d=1,format=rgba', '-vf', "drawbox=c=lime@1.0:t=fill:replace=1:enable='eq(n,14)'", '-c:v', 'png']);
+  const seeCases = ([['0.49', (px: number[]) => px[0] < 60 && px[1] > 200 && px[2] < 60, 'shown from 0.467 s'], ['0.5', shade.black, 'the frame at 0.50 s of see-through.mov\n']] as const).map(([at, looks, says]) => {
+    const out = `out/v/see-${at}.jpg`, res = run(['cover', seeThrough, '--at', at, '--out', out]);
+    const px = existsSync(path.join(root, out)) ? centre(out) : [];
+    return { at, ok: res.code === 0 && px.length === 3 && looks(px) && res.out.replace(/\r/g, '').includes(says) && /on black/.test(res.out), got: `${px.join(',')}: ${res.out}` };
+  });
+  expect('cover: a transparent video\'s frame 14, opaque green, is the cover at --at 0.49; at 0.5 its transparent frame 15 is black', seeCases.every((x) => x.ok), seeCases.filter((x) => !x.ok).map((x) => `${x.at}: ${x.got}`).join('\n'));
+  // an open GOP's leading frames (shown before their keyframe, decoded after it, from frames before it, so a seek to
+  // that keyframe can't give them; a neighbour found the keyframe taken instead), each the frame taken: each frame's
+  // top left corner is a gray by its number (40 + 40 x (n mod 5)), so the frame taken is told from its neighbours
+  const openGop = clip('open-gop.mp4', ['-f', 'lavfi', '-i', 'testsrc2=s=64x64:r=30:d=3', '-vf', "geq=lum='if(lt(X,16)*lt(Y,16),40+40*mod(N,5),lum(X,Y))':cb='if(lt(X,16)*lt(Y,16),128,cb(X,Y))':cr='if(lt(X,16)*lt(Y,16),128,cr(X,Y))'", '-c:v', 'libx264', '-preset', 'medium', '-bf', '3', '-x264-params', 'keyint=10:min-keyint=10:open_gop=1:scenecut=0', '-pix_fmt', 'yuv420p']);
+  const leading: number[] = [];
+  let keyAt = -1;
+  for (const line of Bun.spawnSync(['ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries', 'packet=pts,flags', '-of', 'csv=p=0', path.join(root, openGop)], { stdout: 'pipe' }).stdout.toString().trim().split(/\r?\n/)) {
+    const [pts, flags] = line.split(',');
+    if (flags?.includes('K')) keyAt = +pts;
+    else if (keyAt >= 0 && +pts < keyAt) leading.push(+pts / 512);
+  }
+  const leadCases = leading.map((n) => {
+    const out = `out/v/lead-${n}.jpg`, res = run(['cover', openGop, '--at', (n / 30 + 0.01).toFixed(3), '--out', out]);
+    const grey = existsSync(path.join(root, out)) ? Bun.spawnSync(['ffmpeg', '-v', 'error', '-i', path.join(root, out), '-vf', 'format=gray,crop=2:2:7:7', '-frames:v', '1', '-f', 'rawvideo', '-'], { stdout: 'pipe' }).stdout[0] : -1;
+    return { n, ok: res.code === 0 && Math.abs(grey - (40 + 40 * (n % 5) - 16) * 255 / 219) <= 12, got: `${grey}: ${res.out}` };
+  });
+  expect('cover: an open GOP\'s leading frames, decoded after their keyframe from frames before it, are each the frame taken', timeBase(openGop) === '1/15360' && leading.length > 0 && leadCases.every((x) => x.ok), `${timeBase(openGop)} leading ${leading.join(' ')}\n${leadCases.filter((x) => !x.ok).map((x) => `${x.n}: ${x.got}`).join('\n')}`);
   // what is already beside an output is left as it is (a review found shorts.ts removing a finished output named
   // story.part.json, its intermediate name, when writing story.json; the cover and the preview had the same name):
   // an earlier cover and preview named x.part.jpg and p.part.png keep their bytes when x.jpg and p.png are written, a
@@ -1597,6 +1646,11 @@ try {
   mkdirSync(path.join(root, 'out', 'v', 'folder.png'), { recursive: true });
   const [toFolder, previewFolder] = [run(['cover', good, '--out', 'out/v/folder.jpg']), run(['cover', good, '--out', 'out/v/beside.jpg', '--preview', 'out/v/folder.png'])];
   expect('cover: a folder at --out or at --preview is refused before anything is written (exit 2)', toFolder.code === 2 && /--out out\/v\/folder\.jpg is a folder: name a file/.test(toFolder.out) && previewFolder.code === 2 && /--preview out\/v\/folder\.png is a folder: name a file/.test(previewFolder.out) && !existsSync(path.join(root, 'out', 'v', 'beside.jpg')) && readdirSync(path.join(root, 'out', 'v')).every((f) => !/\.[0-9a-f]{8}\.part\./.test(f)), `${toFolder.out}\n${previewFolder.out}`);
+  // a name of 240 letters (a review found the run's own name for the file being written built on it, 258 characters,
+  // past the 255 a file system allows a name, where the name itself, 244, is within it): written, nothing left
+  const longStem = 'a'.repeat(240);
+  const longRun = run(['cover', good, '--out', `out/v/${longStem}.jpg`, '--preview', `out/v/${longStem}.png`]);
+  expect('cover: a cover and a preview named with 240 letters (244 characters with .jpg, within the 255 a name can have) are written, nothing of the run\'s own left', longRun.code === 0 && existsSync(path.join(root, 'out', 'v', `${longStem}.jpg`)) && existsSync(path.join(root, 'out', 'v', `${longStem}.png`)) && readdirSync(path.join(root, 'out', 'v')).every((f) => !/\.[0-9a-f]{8}\.part\./.test(f)), longRun.out);
   r = run(['cover', good, '--out', 'out/v/cover.png']);
   expect('cover: --out must be a JPEG', r.code === 2 && /a cover is a JPEG/.test(r.out), r.out);
   r = run(['cover', png, '--at', '1', '--out', 'out/v/x.jpg']);

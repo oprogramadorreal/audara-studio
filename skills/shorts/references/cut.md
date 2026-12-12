@@ -91,7 +91,9 @@ Footage, a screen recording, a video made elsewhere. One static window per shot,
    frames left it, and the first frame's time. Each frame of the constant copy is the source's frame on screen
    at that frame's time, in the source's true time (a regular picture's frames on their grid, its phase
    included: 67 ms on a millisecond clock is 66.667; any other picture's as stamped), so the first is the frame nearest A even in a burst (a 120 fps opening made 24
-   lost its first frame), and how frames are picked never changes how many there are, and the sound stops at the source's frame edge nearest B, silence after it to the copy's last
+   lost its first frame), no frame from the one at B on is shown (it once took B's place in the last slot,
+   a flash of the next shot), how frames are picked never changes how many there are, a span's frames are
+   counted in its clock's ticks (two spans of six ticks at 40 Hz made 5 and 4 frames), and the sound stops at the source's frame edge nearest B, silence after it to the copy's last
    frame's end (a click past B was heard). `burn --fps` takes frames the same way. A picture runs to the end of its last frame, even past the
    length its stream records, and a last frame held past its rate's frame is repeated through its end (60
    frames at 30 fps, the last to 3 s, cut as 90); it lasts to where its stream ends when that is later (with
@@ -109,11 +111,13 @@ Footage, a screen recording, a video made elsewhere. One static window per shot,
 
 Shorts write nothing in a project video's folder (one with a `video.json`) but inside its `shorts/` (the
 short's record and captions), nor in any folder it reaches through a link, nor over a file its `video.json`
-names: an `--out` there, by any name, is refused whatever was read (a dub's cut written to `audio/mix.wav`
+names, made yet or not: a run that would write any of its files there, by any name, writes none of them (`shots`
+checks its list and its sheets first), whatever was read (a dub's cut written to `audio/mix.wav`
 replaced the original's mix, and so did the passage's own sound read from `out/`, and a write through a chain of
 links), and its files go to `out/<video>/shorts/<name>/`. On Windows a name ending in a dot or a space, or holding
 a colon, is refused too: it names another file there. Every file is written whole into a new file of the run's
-own beside it, created so no other file can be that one, then renamed into place: a hard link at its name, or a
+own beside it, under a short name (`.<8 hex>.part.<ext>`, so a long name still fits), created so no other file
+can be that one, then renamed into place: a hard link at its name, or a
 file already beside it, is left as it was. An existing folder at `--out` is refused before anything is written.
 
 Say which shots were cropped where and which were fit, and why. No tracking model joins this: the tools that

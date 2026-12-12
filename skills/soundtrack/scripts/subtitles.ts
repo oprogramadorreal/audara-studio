@@ -183,13 +183,27 @@ function videoLength(video: string): { seconds?: number; from: string } {
 // takes the same file by another name, a hard link)
 const CASELESS = process.platform === 'win32' || process.platform === 'darwin';
 const fold = (p: string) => { const r = path.resolve(p); return CASELESS ? r.toLowerCase() : r; };
-/** Whether two paths are one place, where removing or writing either acts on the other: the same path as the file
- *  system compares them (fold), each folder taken to where it is (a link or junction to a folder, an 8.3 name). Not
- *  another name of one file, a hard link: removed or written as a new file, that name alone changes. */
-function samePlace(a: string, b: string): boolean {
-  const real = (p: string) => { const r = path.resolve(p); try { return path.join(realpathSync.native(path.dirname(r)), path.basename(r)); } catch { return r; } };
-  return fold(real(a)) === fold(real(b));
+/** Where a path really is, there or not yet: the deepest of its folders that is there taken to where it is (a link or
+ *  junction to a folder, an 8.3 name), the parts not there yet after it as given. Its own last part isn't followed:
+ *  a file there by another name (a hard link, a link to a file) is a name of its own, removed or written alone. */
+function placeOf(p: string): string {
+  const r = path.resolve(p), rest = [path.basename(r)];
+  for (let dir = path.dirname(r); ; ) {
+    try { return path.join(realpathSync.native(dir), ...rest); } catch {}
+    const up = path.dirname(dir);
+    if (up === dir) return r;
+    rest.unshift(path.basename(dir));
+    dir = up;
+  }
 }
+/** Whether two paths are one place, where removing or writing either acts on the other (placeOf, compared as the file
+ *  system compares paths: fold). Not another name of one file, a hard link: that name alone changes. */
+function samePlace(a: string, b: string): boolean {
+  return fold(placeOf(a)) === fold(placeOf(b));
+}
+/** Whether two paths are one file to keep apart: one place (samePlace), or, both there, one file by two names
+ *  (heard.ts's sameFile: a hard link). Every check that keeps a destination off another file asks this. */
+const oneFile = (a: string, b: string) => samePlace(a, b) || sameFile(a, b);
 /** Whether a path is where a whole video's subtitles go, by the file's own place, in a project or outside one (the
  *  YouTube package's youtube/ folder beside the video): <dir>/languages/<code>/subtitles.<code>.srt,
  *  <dir>/youtube/subtitles.<code>.srt or <dir>/youtube/<code>/subtitles.<code>.srt (each one a package uploads,
@@ -555,7 +569,12 @@ function main() {
   if (windowed && !(wb > wa)) fail(`--from ${opt('from')} --to ${opt('to')}: the stretch ends before it starts`);
   if (windowed && !opt('out')) fail('a stretch\'s subtitles need --out <file.srt> (its own file: the whole video\'s stays as it is)');
   const stretchOwn = 'A stretch goes to its own file, in the short\'s folder, say: videos/<video>/shorts/<name>/<version>.srt';
-  if (windowed && wholeVideoFile(path.resolve(ROOT, opt('out')!))) fail(`--out ${opt('out')}: that is where a whole video's subtitles go (a subtitles.<code>.srt in languages/<code>/, youtube/ or youtube/<code>/), and --from/--to make a stretch's, which would replace them. ${stretchOwn}`);
+  // (by the path given, or by where it really goes, there or not yet: out/ a junction to languages/en/ made
+  // out/subtitles.en.srt that file, and a stretch with nothing heard removed the video's older youtube/ copy)
+  if (windowed) {
+    const given = path.resolve(ROOT, opt('out')!), real = placeOf(given);
+    if (wholeVideoFile(given) || wholeVideoFile(real)) fail(`--out ${opt('out')}: that is where a whole video's subtitles go (a subtitles.<code>.srt in languages/<code>/, youtube/ or youtube/<code>/${fold(real) === fold(given) ? '' : `; through a linked folder, it is ${path.relative(ROOT, real).replace(/\\/g, '/')}`}), and --from/--to make a stretch's, which would replace them. ${stretchOwn}`);
+  }
   const lang = code.split('-')[0].toLowerCase();
   const rule = subRule(code);
   let fps = 30;
@@ -570,8 +589,8 @@ function main() {
     const target = path.resolve(ROOT, opt('out')!);
     const bases = [ROOT, path.dirname(wordsFile), path.dirname(path.dirname(wordsFile))];
     try { for (const e of readdirSync(path.join(ROOT, 'videos'), { withFileTypes: true })) if (e.isDirectory()) bases.push(path.join(ROOT, 'videos', e.name)); } catch {}
-    const twin = wholeVideoFiles(bases).find((f) => sameFile(f, target));
-    if (twin) fail(`--out ${opt('out')}: that is ${rel(twin)}${fold(twin) === fold(target) ? '' : ', the same file by another name (a hard link)'}, a whole video's subtitles, and --from/--to make a stretch's, which would replace them. ${stretchOwn}`);
+    const twin = wholeVideoFiles(bases).find((f) => oneFile(f, target));
+    if (twin) fail(`--out ${opt('out')}: that is ${rel(twin)}${fold(twin) === fold(target) ? '' : samePlace(twin, target) ? ', through a linked folder' : ', the same file by another name (a hard link)'}, a whole video's subtitles, and --from/--to make a stretch's, which would replace them. ${stretchOwn}`);
   }
   const orig: WordsDoc = readJson(wordsFile);
   // (a words file outside a project is in its media's time already: no mix record or segment moves it)
@@ -654,7 +673,7 @@ function main() {
     // (nor --out naming that file, in either of the language's places: the other voice's would replace it)
     if (on && on !== auto && video && opt('out')) {
       const target = path.resolve(ROOT, opt('out')!);
-      const whole = [pkg, path.join(vdir, 'languages', code), path.join(vdir, 'youtube', code)].map((d) => path.join(d, `subtitles.${code}.srt`)).find((f) => sameFile(f, target));
+      const whole = [pkg, path.join(vdir, 'languages', code), path.join(vdir, 'youtube', code)].map((d) => path.join(d, `subtitles.${code}.srt`)).find((f) => oneFile(f, target));
       if (whole) fail(`--on ${on} --out ${opt('out')}: that would replace ${rel(whole)}, the whole video's ${code} subtitles, which follow the ${auto === 'dub' ? `dubbed voice (the dub placed from ${rel(narration)})` : 'original voice'}. The ${on === 'original' ? 'original' : 'dubbed'} voice's go to a file of their own`);
     }
     const placed = (on ?? auto) === 'dub' ? dubbed : undefined;
@@ -829,10 +848,11 @@ function main() {
   const olderHad = !!video && existsSync(olderOwn);
   const inPlace = !!video && !opt('out') && !translated && !existsSync(out) && (olderHad || opts.has('own-in-youtube'));
   if (inPlace) out = olderOwn;
-  // (written to the language's own file, languages/<code>/subtitles.<code>.srt, by default or by an --out naming it:
-  // decided by where the file goes, so an --out spelling that path another way is a run without --out. Any other
-  // --out, a hard link to that file too, is a file of its own, and the older copy isn't this run's business)
-  const toOwn = !!video && samePlace(out, path.join(pkg, `subtitles.${code}.srt`));
+  // (the whole video's subtitles written to the language's own file, languages/<code>/subtitles.<code>.srt, by default
+  // or by an --out naming it: decided by where the file goes (placeOf), so an --out spelling that path another way,
+  // through a linked folder too, is a run without --out. Any other --out, a hard link to that file too, is a file of
+  // its own, and a stretch never is one: for those the older copy isn't this run's business)
+  const toOwn = !!video && !windowed && samePlace(out, path.join(pkg, `subtitles.${code}.srt`));
   // (true of a new project and an old one alike: nothing here says how old the file is)
   const sayOlder = () => {
     if (inPlace && olderHad) console.log(`  (${rel(olderOwn)} holds the video's own subtitles while ${rel(pkg)}/ has none, so it is ${cues.length ? 'rewritten' : 'removed'} there, in place, and what its uploads use stays current; to keep them in ${rel(pkg)}/ instead, move the file there)`);
@@ -846,8 +866,8 @@ function main() {
       [path.join(vdir, 'data', 'audio.json'), 'data/audio.json'], [path.join(vdir, 'dub', 'job.json'), 'the dub\'s job'], [path.join(ROOT, 'out', video, `${video}.mp4`), 'the final render'],
       [path.join(vdir, 'youtube', `notes.${code}.tsv`), 'the older notes'], [olderNotes, 'the older notes'], [olderText, 'the older translation'],
       ...playedAudio(vdir).segs.map((s) => [s.file, 'the audio video.json plays'] as [string, string])] as [string, string][] : [])];
-  const clash = reads.find(([f]) => f && sameFile(f, out));
-  if (clash) fail(`${opt('out') ? `--out ${opt('out')}` : rel(out)}: that is ${clash[1]} (${rel(clash[0])}${fold(clash[0]) === fold(out) ? '' : ', the same file by another name'}), which this run reads; ${opt('out') ? 'subtitles go to a file of their own' : 'pass --out <file.srt> for the subtitles'}`);
+  const clash = reads.find(([f]) => f && oneFile(f, out));
+  if (clash) fail(`${opt('out') ? `--out ${opt('out')}` : rel(out)}: that is ${clash[1]} (${rel(clash[0])}${fold(clash[0]) === fold(out) ? '' : samePlace(clash[0], out) ? ', through a linked folder' : ', the same file by another name'}), which this run reads; ${opt('out') ? 'subtitles go to a file of their own' : 'pass --out <file.srt> for the subtitles'}`);
   // every subtitle a time of its own, as written (whole milliseconds, from --from): ending after it starts, starting no
   // earlier than the one before ends. Spacing, the video's or the stretch's end and rounding can leave one without (a
   // clipped translation wrote 00:00:00,217 --> 00:00:00,150, and a burn dropped it without a word): one starting
@@ -881,12 +901,12 @@ function main() {
   }
   if (!cues.length) {
     // nothing heard and no note: no file to upload (an empty one is no subtitles at all), and none left from before.
-    // A run for the video's own file in languages/<code>/ (toOwn: by default or an --out naming it) removes the older
-    // youtube/subtitles.<code>.srt too, whether languages/<code>/ had one or not: left there, it would be the one that
-    // counts (youtube.ts's ownSubtitles), its words never heard
+    // A whole-video run for the video's own file in languages/<code>/ (toOwn: by default or an --out naming it, never a
+    // stretch) removes the older youtube/subtitles.<code>.srt too, whether languages/<code>/ had one or not: left
+    // there, it would be the one that counts (youtube.ts's ownSubtitles), its words never heard
     const had = existsSync(out);
     if (had) rmSync(out);
-    const olderGone = toOwn && !translated && existsSync(olderOwn) && !reads.some(([f]) => f && sameFile(f, olderOwn));
+    const olderGone = toOwn && !windowed && !translated && existsSync(olderOwn) && !reads.some(([f]) => f && oneFile(f, olderOwn));
     if (olderGone) rmSync(olderOwn);
     const older = `the older copy, ${rel(olderOwn)}`;
     console.log(windowed ? `No subtitles between ${wa.toFixed(2)} s and ${Number.isFinite(wb) ? `${wb.toFixed(2)} s` : 'the end'}: none of the narration is heard there, and there is no note there${had ? ` (${rel(out)}, from before, removed)` : ''}.`

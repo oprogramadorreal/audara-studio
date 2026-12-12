@@ -511,7 +511,9 @@ sources), shaped the split:
   source's true time: a regular picture's frames on their grid, its fitted phase included, any other's as
   stamped (a rounding allowance taken from the rate rule pulled frame 2 of a 50 fps file on a 1/50 s clock into an
   earlier slot and let a frame 1 ms after the first take its place, and a grid counted from zero took 60 fps on a
-  1/75 s clock as 0 3 4 7); how frames are picked never changes how many (a shift once wrote 499 of 500), and a
+  1/75 s clock as 0 3 4 7); no frame from the one at `--to` on is shown (a phase snap moved it into the last
+  slot); how frames are picked never changes how many (a shift once wrote 499 of 500), a span's frames counted in
+  its clock's ticks (two equal spans made 5 and 4 frames by float rounding), and a
   packet that doesn't decode fails the run (a last frame padded to keep the count hid one, written black), and the
   sound stops at the source's frame edge nearest `--to`, silence to the copy's end (a click 5 ms past the
   passage was heard). Every step reads the one picture stream `check` reads (with a second, larger one,
@@ -632,7 +634,10 @@ sources), shaped the split:
   seconds from the picture's first frame, as `shorts.ts` counts, and before the picture's end, both edges
   read exactly on the stream's clock (a seek to 5.99 s, the last frame shown from 5.967, found no frame; 1.5 s
   into a picture of one second, starting 2 s into its file, returned the last frame; 0.35 s on a 0.35 s picture
-  passed as 350 ticks times 0.001).
+  passed as 350 ticks times 0.001), and that frame taken by its own time, the seek only saying where decoding
+  starts (a fixed half-millisecond step back took a frame 0.5 ms earlier, and laid a transparent video's
+  cover on black alone). Cover and preview are both made before either is written, so a run that fails writes
+  neither.
 - **Speech without a script.** A talk filmed elsewhere has no timed words; `align.py transcribe` makes them
   on the machine (faster-whisper, free), and they are read before captions are drawn from them. Transcribe,
   `song` (the corrected transcript aligned) and `check` all decode the file where a player plays it: from its
@@ -647,9 +652,10 @@ sources), shaped the split:
   check asks only for the languages its own package has; a package staged in another folder holds its own
   SRT). Older notes are read only for the same translation. `youtube.ts srt`, the older command, keeps writing the
   video's own subtitles to `youtube/subtitles.<code>.srt` in any project while `languages/<code>/` has none,
-  even after a run with nothing heard removed them; one that writes `languages/<code>/`'s copy, its default or
-  its `--out`, removes the older one too, held there or not, since it would otherwise be read as current
-  again. The video's language is the one its words declare
+  even after a run with nothing heard removed them; one for the whole video that writes `languages/<code>/`'s copy,
+  its default or its `--out` by any path, removes the older one too, held there or not, since it would
+  otherwise be read as current again; a stretch never removes it (an empty stretch written through a linked
+  folder deleted a video's only subtitles). The video's language is the one its words declare
   (`source.language`, or `provenance.lang` after `align.py song`: correcting a transcript once let English
   words ship as French subtitles). Japanese, Chinese and Thai translations are split into words before they
   are spread over speech (a stretch once lost its Chinese caption whole), and a dub counts as placed from a
@@ -658,17 +664,20 @@ sources), shaped the split:
   spaces where the timed words say nothing of them.
 - **Nothing written over what is read.** Every script refuses an output that is one of its inputs, by path
   or by file identity (a hard link), the inputs it finds for itself included (a dub's track, the words); a
-  stretch never writes a whole video's subtitles, nor a voice the language's file doesn't follow. Files
+  stretch never writes a whole video's subtitles, by any name or through any linked folder, existing or not,
+  nor a voice the language's file doesn't follow. Files
   are written as new ones renamed over the old, so another name for the old (a hard link) keeps its bytes, and
   the new one is a file of the run's own, created where no file was, so nothing left beside it is touched or
   written through (a hard-linked `.part` wrote a short's sound into the original's mix, a fixed `.part` name
   deleted a file the user had named so, and youtube.ts's thumbnails and social.ts's covers wrote through a link
   at their own name). A
   short writes nothing in a project video's folder but inside its `shorts/`, nor in any folder that folder
-  reaches through a link, nor over a file its `video.json` names, whatever it reads and by whatever name (a dub's
+  reaches through a link, nor over a file its `video.json` names, made yet or not, whatever it reads and by
+  whatever name, and a run that would write one of its files there writes none (a dub's
   cut sent to `audio/mix.wav` replaced the original's mix; so did the passage's own sound read from `out/`, a write
-  through a junction, and one through a chain of them): the folders are known by their identity on disk, not
-  their names.
+  through a junction, one through a chain of them, and `shots` over a storyboard and poster `video.json` named
+  outside its folder): every write passes one check, the folders known by their identity on disk, not their
+  names.
 - **Words where they are heard.** One module, soundtrack's `scripts/heard.ts`, decides it for subtitles,
   `snap` and YouTube's check: three copies of the rule differed in every review that read them. First, which
   played file the words were timed on, among all of them, the mix included: by sha256 (the mix's as its record

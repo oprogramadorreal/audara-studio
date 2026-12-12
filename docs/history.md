@@ -2693,10 +2693,12 @@ different texts is gone. The video's own subtitles stay at `youtube/subtitles.<c
 language's subtitles and track only from its one folder, and asks only for the languages its YouTube package
 has: a check that pooled both folders once passed a superseded translation's subtitles, and one that counted
 every translation failed a YouTube package over Spanish made for TikTok; `youtube.ts srt` keeps the video's
-own subtitles there across a run that removed them (a run with nothing heard that writes `languages/`'s copy, by
-default or as its `--out`, removes that one too, whether `languages/` held one or not: it was read as current
-again), older notes are read only for the same translation (old
-notes once entered a new Spanish text), and a stretch never writes a whole video's subtitles, under any name.
+own subtitles there across a run that removed them (a whole-video run with nothing heard that writes `languages/`'s
+copy, by default or as its `--out` through any path, removes that one too, whether `languages/` held one or not:
+it was read as current again; a stretch never does, since an empty one written through a linked folder deleted a
+video's only subtitles), older notes are read only for the same translation (old
+notes once entered a new Spanish text), and a stretch never writes a whole video's subtitles, under any name or through any linked folder, the
+destination resolved from its deepest existing folder.
 Subtitles, `snap` and YouTube's check take the words where they are heard, by one module, soundtrack's
 `heard.ts` (three copies differed in every review): in the mix, only when the video plays that mix, it was made
 from these words and it is the file the record made (trusting the record alone moved an SRT 4 s for a video that
@@ -2755,15 +2757,18 @@ the file needs, since one kept 96 kHz sound; a lowest rate is met with no allowa
 since meeting it at 1000/1001 passed 22.98 fps under TikTok's 23, and a regular 23.976 against Facebook's 24 is a
 warning, which Facebook's documents don't settle), and `social.ts cover` for a cover frame, the one on screen at `--at`, before the picture's end, read exactly in
 ticks (a seek to 5.99 s in a 6 s file, its last frame shown from 5.967, found none; 1.5 s into a one-second
-picture that starts 2 s into its file returned its last frame; 0.35 s passed a 0.35 s picture by a float). A short's sound and picture share one clock, the first
+picture that starts 2 s into its file returned its last frame; 0.35 s passed a 0.35 s picture by a float), taken by its own time (a fixed seek step back took the frame
+before, 0.5 ms earlier, and turned a transparent video's cover black), cover and preview made before either is
+written. A short's sound and picture share one clock, the first
 displayed frame's: a cut that started the sound at zero once moved a tone that began 0.8 s late to the first
 frame. A dub's track is taken only when `dub.py` finds it current, so one whose freshness can't be told is
 refused too. No script writes over its own input, the ones it finds itself and hard links included (a dub cut
 once replaced its language's 12 s track with 1 s), and a short writes nothing in a project video's folder but inside
-its `shorts/`, nor in a folder it reaches through a link, nor over a file its `video.json` names, the folders known
-by their identity on disk (a dub's cut sent to `audio/mix.wav` replaced the original's mix, as did the passage's
-own sound read from `out/`, a write through a junction, and one through a chain of them). Every output is written into a new file of
-the run's own and renamed into place (a hard-linked `.part` carried a write into the original's mix, a fixed `.part`
+its `shorts/`, nor in a folder it reaches through a link, nor over a file its `video.json` names, made yet or not,
+every write passing one check, the folders known by their identity on disk (a dub's cut sent to `audio/mix.wav`
+replaced the original's mix, as did the passage's own sound read from `out/`, a write through a junction, one
+through a chain of them, and `shots` over a storyboard and poster named outside the folder). Every output is written into a new file of
+the run's own, under a short name so a long one still fits, and renamed into place (a hard-linked `.part` carried a write into the original's mix, a fixed `.part`
 name deleted a file the user had named so, and youtube.ts's thumbnails and social.ts's covers wrote through a link
 at their own name). A frame rate is constant only when every timestamp is on its
 grid (two dropped frames once passed a 1% test and froze edges between real frames), and a cut on a varying
@@ -2773,7 +2778,8 @@ picture's frames on their grid, its phase included, any other's as stamped (an a
 rule moved a 50 fps file's frames on a 1/50 s clock and lost a frame 1 ms after the first, its shift wrote 499
 frames of 500, and a grid counted from zero took 60 fps on a 1/75 s clock as 0 3 4 7), a packet that doesn't decode
 a failure (padding the last frame hid one, written black), a regular picture on a coarse clock cut at its own rate
-(30 fps on 1/40 s was cut at 40), its sound ending at the frame
+(30 fps on 1/40 s was cut at 40) and running to its grid's end (it lost its last frame), no frame from `--to`'s on
+(a phase snap put it in the last slot), a span's frames counted in ticks (two six-tick spans made 5 and 4), its sound ending at the frame
 edge nearest `--to` (a click past it was heard), every step on the one picture stream `check` reads (with a second,
 larger stream, `shots` showed it and `cut` the other); a file is over a top rate when its frames run ahead of a clock ticking at it by more than their
 timestamps' rounding, one stray frame set aside in a picture that isn't regular, from five frames up (a steady
@@ -2816,12 +2822,13 @@ settings tried, at high confidence on the rest. `render.ts`'s resume fingerprint
 while a render waits costs it no pieces, unless a source names one (a scene importing a short's record reused
 stale frames when the version changed) or an `import.meta.glob` in one takes a file there, its patterns read as
 Vite reads them, comments blanked first (a line comment ends at any line terminator), patterns joined and
-normalized as Vite joins them, every folder when one can't be read alike (a `?`, a `[`, a path out of the
-project), a pattern taken as written or in any case and one left out only as written (a glob of every
-short.json below a timeline named none; `!**/SHORT.json`, a POSIX class, a comment before the call's `(`,
-`/videos/./v/**`, a `?` over a two-unit character and a comment ended by U+2028 each let an edited short.json
-through; checked against Vite's own matcher on 3,126 calls, 391 missed before, none now, and its scanner on 918
-texts); `languages/` and `dub/` stay in, since a scene can import a dub's placed
+normalized as Vite joins them, a trailing `/` dropped as its matcher drops it, every folder when one can't be
+read alike (a `?`, a `[`, a path out of the project, an option such as `caseSensitive` that changes what they
+match), a pattern taken as written or in any case and one left out only as written (a glob of every short.json
+below a timeline named none; `!**/SHORT.json`, a POSIX class, a comment before the call's `(`, `/videos/./v/**`,
+a `?` over a two-unit character, a comment ended by U+2028, `./**/*.json/` and `caseSensitive: false` each let
+an edited short.json through; checked against Vite's own matcher on 10,830 calls, 496 missed before, none now,
+and its scanner on 918 texts); `languages/` and `dub/` stay in, since a scene can import a dub's placed
 words and video.json can play its track (leaving them out let a changed placement reuse stale frames).
 
 **The evidence that decided it.** Research read on 2026-12-11 (sources in `social-package/references/platforms.md`
