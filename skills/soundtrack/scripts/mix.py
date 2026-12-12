@@ -1856,6 +1856,13 @@ def fade(x: np.ndarray, a: int, b: int, fin: float, fout: float, cut_in: bool, c
         x[b - fo:b] *= ramp[:, None]
 
 
+def samples_of(at: int, a0: int, end: int) -> dict:
+    """A placed row's record in samples, beside its rounded seconds: where it starts in the mix (at), where in its
+    file (from) and where it ends in the mix (end), at sample_rate. Added to the record without changing its
+    fingerprint, so a mix recorded before them stays up to date."""
+    return {"at_samples": int(at), "from_samples": int(a0), "end_samples": int(end), "sample_rate": SR}
+
+
 def place(dst: np.ndarray, src: np.ndarray, start: int, gain: float = 1.0) -> tuple[int, int]:
     """Add gain * src into dst starting at sample `start` (negative = src starts before 0). Returns the dst span."""
     a, b = max(0, start), min(len(dst), start + len(src))
@@ -2822,8 +2829,12 @@ def cmd_build(args) -> dict:
         if len(cut) and peak_abs(cut) > 10 ** (DEAD_DBFS / 20):  # only a cut that removes sound
             notes.append(f"voice{'' if len(plan['voice']) == 1 else f'[{i}]'} is still sounding at the end of the mix: "
                          f"{len(cut) / SR:.2f} s of it are cut")
-        vrows.append({"file": relpath(b["file"], root), "at": round(b["at"], 3), "end": round(pb / SR, 3),
-                      "gain_db": b["gain_db"]})
+        # ("from" with "at" and "end": where the block plays its file, so a reader of the record (heard.ts) puts the
+        # words timed on that file in every block of it, each at its own at - from, as the music row has them; and
+        # the same in samples at sample_rate, as placed: two blocks that carry on one another (at 10/30 s from 0,
+        # then at 20/30 s from 10/30 s) are 16,000 samples apart each, though their seconds round to 0.333 and 0.334)
+        vrows.append({"file": relpath(b["file"], root), "at": round(b["at"], 3), "from": round(b["from"], 3),
+                      "end": round(pb / SR, 3), "gain_db": b["gain_db"], **samples_of(at, a0, pb)})
     for b in plan["voice"]:
         forget(b["file"])
     has_voice = bool(plan["voice"]) and peak_abs(V) > 0
@@ -2855,7 +2866,7 @@ def cmd_build(args) -> dict:
         if mend < dur - 0.05:
             notes.append(f"the music ends at {mend:.2f} s, {dur - mend:.2f} s before the end of the mix")
         mrow = {"file": relpath(mu["file"], root), "at": round(mu["at"], 3), "from": round(mu["from"], 3),
-                "end": round(mend, 3)}
+                "end": round(mend, 3), **samples_of(at, a0, pb)}
         if has_voice and mu["duck"]:
             dk = mu["duck"]
             duck_db = duck_curve(active, dk["depth_db"], dk["attack"], dk["hold"], dk["release"], gaps)

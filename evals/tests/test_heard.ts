@@ -1,0 +1,403 @@
+#!/usr/bin/env bun
+// Offline tests of soundtrack's scripts/heard.ts, the one rule for where a video's narration is heard (subtitles.ts,
+// youtube.ts check and shorts.ts snap read it): its pieces, mapWords and videoLength, and the translation's sentences
+// over the original's (sentencePairs, playsOf, heardOf), called directly. No network, no paid call. Run:
+// bun evals/tests/test_heard.ts
+import { linkSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const REPO = path.resolve(import.meta.dir, '..', '..');
+const H = await import(path.join(REPO, 'skills', 'soundtrack', 'scripts', 'heard.ts'));
+const root = mkdtempSync(path.join(os.tmpdir(), 'audara-heard-test-'));
+let passed = 0, failed = 0;
+function expect(name: string, ok: boolean, detail = '') {
+  if (ok) { passed++; console.log(`ok    ${name}`); }
+  else { failed++; console.log(`FAIL  ${name}${detail ? `\n      ${detail.split('\n').join('\n      ')}` : ''}`); }
+}
+const sha = (s: string | Buffer) => new Bun.CryptoHasher('sha256').update(s).digest('hex');
+/** videos/<name>/ with video.json, data/words.json, the files given, and with `shift` the mix as mix.py leaves it. */
+function video(name: string, vj: object, words: object, files: Record<string, string> = {}, shift?: number, row?: { at: number; end: number }): string {
+  const vd = path.join(root, 'videos', name);
+  for (const [f, body] of Object.entries({ 'video.json': JSON.stringify(vj), 'data/words.json': JSON.stringify(words), ...files })) {
+    mkdirSync(path.dirname(path.join(vd, f)), { recursive: true });
+    writeFileSync(path.join(vd, f), body);
+  }
+  if (shift !== undefined) {
+    const mix = `the ${name} mix`, wordsBody = JSON.stringify(words);
+    mkdirSync(path.join(vd, 'audio'), { recursive: true });
+    writeFileSync(path.join(vd, 'audio', 'mix.wav'), mix);
+    writeFileSync(path.join(vd, 'audio', 'mix.wav.request.json'), JSON.stringify({ data: { [`videos/${name}/data/words.json`]: sha(wordsBody) }, outputs: { 'mix.wav': sha(mix) },
+      resolved: { voice: [{ file: `videos/${name}/audio/narration.wav`, ...(row ?? { at: shift, end: shift + 5 }) }], timing_data: { 'words.json': { layer: 'voice', shift_s: shift } } } }));
+  }
+  return vd;
+}
+const one = (w: string, start: number, end: number) => ({ lines: [{ text: w, words: [{ w, start, end }] }] });
+const words = (doc: any) => doc.lines.flatMap((l: any) => l.words);
+/** videos/<name>/ with its mix as mix.py leaves it, `rec` the rest of the record (inputs, plan, resolved): made from
+ *  data/words.json as it is (under "data") and naming the stand-in mix.wav it made (outputs). */
+function mixed(name: string, vj: object, doc: object, files: Record<string, string>, rec: object): string {
+  const vd = video(name, vj, doc, files);
+  const mix = `the ${name} mix`;
+  mkdirSync(path.join(vd, 'audio'), { recursive: true });
+  writeFileSync(path.join(vd, 'audio', 'mix.wav'), mix);
+  writeFileSync(path.join(vd, 'audio', 'mix.wav.request.json'), JSON.stringify({ data: { [`videos/${name}/data/words.json`]: sha(JSON.stringify(doc)) }, outputs: { 'mix.wav': sha(mix) }, ...rec }));
+  return vd;
+}
+/** The words' starts on the video's clock, "word@start" each. */
+const heardAt = (vd: string, doc: any, end?: number) => H.mapWords(words(doc), H.wordsTiming(vd, doc, end).pieces).map((w: any) => `${w.w}@${+w.start.toFixed(6)}`).join(' ');
+
+try {
+  // mapWords: a word partly inside a piece cut to it, one in none left out, one in two there twice, in order
+  const ws = [{ w: 'a', start: 0, end: 1 }, { w: 'b', start: 2, end: 3 }, { w: 'c', start: 5, end: 6 }];
+  const got = H.mapWords(ws, [{ lo: 2.5, hi: 6, off: 10 }, { lo: 0.5, hi: 2.5, off: 0 }]);
+  expect('mapWords: cuts, leaves out, repeats, sorts by start',
+    JSON.stringify(got.map((w: any) => [w.w, w.start, w.end])) === JSON.stringify([['a', 0.5, 1], ['b', 2, 2.5], ['b', 12.5, 13], ['c', 15, 16]]), JSON.stringify(got));
+
+  // (codex's fifth review, 1) one mix split at 2.5 s into two segments that carry on one another: one piece
+  const sd = video('split', { fps: 30, duration: 12, audio: [{ file: 'audio/mix.wav', at: 0, from: 0, dur: 2.5 }, { file: 'audio/mix.wav', at: 2.5, from: 2.5, dur: 5 }] }, one('Hello.', 0.2, 0.8), {}, 2);
+  const st = H.wordsTiming(sd, one('Hello.', 0.2, 0.8));
+  const sw = H.mapWords(words(one('Hello.', 0.2, 0.8)), st.pieces);
+  expect('wordsTiming: segments that carry on one another are one piece, a word across the seam once',
+    st.pieces.length === 1 && st.mapped.length === 2 && st.mapped.every((s: any) => s.kind === 'mix') && st.shift === 2 && sw.length === 1 && sw[0].start === 2.2 && sw[0].end === 2.8, JSON.stringify({ st, sw }));
+  // ...and a segment played again (another clock) stays its own
+  const rd = video('again', { fps: 30, duration: 12, audio: [{ file: 'audio/mix.wav', at: 0, from: 2, dur: 2 }, { file: 'audio/mix.wav', at: 6, from: 2, dur: 2 }] }, one('Hello.', 0.2, 0.8), {}, 2);
+  const rw = H.mapWords(words(one('Hello.', 0.2, 0.8)), H.wordsTiming(rd, one('Hello.', 0.2, 0.8)).pieces);
+  expect('wordsTiming: a stretch played twice is heard twice', rw.map((w: any) => w.start).join(' ') === '0.2 6.2', JSON.stringify(rw));
+  // ...a segment's edges to the microsecond: from 0.1 s for 0.2 s ends at 0.3 s
+  const ed = video('edge', { fps: 30, duration: 12, audio: [{ file: 'audio/narration.wav', at: 0, from: 0.1, dur: 0.2 }] }, { audio: 'narration.wav', ...one('Edge.', 0.3, 0.5) });
+  const et = H.wordsTiming(ed, { audio: 'narration.wav', ...one('Edge.', 0.3, 0.5) });
+  expect('wordsTiming: a segment from 0.1 s for 0.2 s ends at 0.300 s, and a word starting there isn\'t in it',
+    et.pieces.length === 1 && et.pieces[0].hi === 0.3 && H.mapWords(words(one('Edge.', 0.3, 0.5)), et.pieces).length === 0, JSON.stringify(et));
+  // ...cut at the video's end, its one file played from 0 to it
+  const fd = video('one', { fps: 30, duration: 4, audio: 'audio/narration.wav' }, { audio: 'narration.wav', ...one('Hi.', 3, 5) });
+  const ft = H.wordsTiming(fd, { audio: 'narration.wav', ...one('Hi.', 3, 5) }, 4);
+  expect('wordsTiming: one file plays from 0, cut at the video\'s end',
+    JSON.stringify(ft.pieces) === JSON.stringify([{ lo: 0, hi: 4, off: 0 }]) && ft.mapped[0]?.kind === 'own' && ft.how === '' && !ft.notes.length, JSON.stringify(ft));
+
+  // (2) the words' sha256 beats a name: music/take.wav first, audio/take.wav (theirs) at 3 s
+  const take = 'the recorded take';
+  const td = video('take', { fps: 30, duration: 12, audio: [{ file: 'music/take.wav', at: 0, dur: 3 }, { file: 'audio/take.wav', at: 3, dur: 5 }] },
+    { audio: 'take.wav', audioSha256: sha(take), ...one('Hello.', 0.2, 0.8) }, { 'music/take.wav': 'the music', 'audio/take.wav': take });
+  const tt = H.wordsTiming(td, { audio: 'take.wav', audioSha256: sha(take), ...one('Hello.', 0.2, 0.8) });
+  expect('wordsTiming: the file with the words\' sha256 is theirs, the same-named one left aside with a note',
+    tt.mapped.length === 1 && tt.mapped[0].name === 'audio/take.wav' && JSON.stringify(tt.pieces) === JSON.stringify([{ lo: 0, hi: 5, off: 3 }]) && /music\/take\.wav has the name/.test(tt.notes.join('\n')), JSON.stringify(tt));
+
+  // (3) a mix segment and a raw-voice segment, each on its own
+  const vd = video('raw', { fps: 30, duration: 12, audio: [{ file: 'audio/mix.wav', at: 0, from: 0, dur: 2 }, { file: 'audio/narration.wav', at: 2, from: 0, dur: 5 }] },
+    { audio: 'narration.wav', ...one('Hello.', 0.2, 0.8) }, {}, 2);
+  const vt = H.wordsTiming(vd, { audio: 'narration.wav', ...one('Hello.', 0.2, 0.8) });
+  const vw = H.mapWords(words(one('Hello.', 0.2, 0.8)), vt.pieces);
+  expect('wordsTiming: a mix segment doesn\'t hide the raw voice another plays (heard at 2.2 s)',
+    vt.mapped.map((s: any) => s.kind).join(' ') === 'mix own' && vw.length === 1 && vw[0].start === 2.2, JSON.stringify({ vt, vw }));
+
+  // nothing played that the words are on: their own times, and why
+  const nd = video('none', { fps: 30, duration: 12, audio: 'audio/music.wav' }, { audio: 'narration.wav', ...one('Hello.', 0.2, 0.8) });
+  const nt = H.wordsTiming(nd, { audio: 'narration.wav', ...one('Hello.', 0.2, 0.8) }, 12);
+  expect('wordsTiming: no file of theirs played: their own times (cut at the end), and a note says why',
+    !nt.mapped.length && JSON.stringify(nt.pieces) === JSON.stringify([{ lo: 0, hi: 12, off: 0 }]) && /timed on narration\.wav, which video\.json doesn't play \(it plays audio\/music\.wav\)/.test(nt.notes.join('\n')), JSON.stringify(nt));
+
+  // codex's sixth review of a998689: the words of a recording sound at 0.2-0.8 ("First.") and 3.2-3.8 s ("Second.")
+  const rec6 = 'a stand-in for the recorded take', takeSha = sha(rec6);
+  const takeDoc = { audio: 'take.wav', audioSha256: takeSha, lines: [{ text: 'First.', words: [{ w: 'First.', start: 0.2, end: 0.8 }] }, { text: 'Second.', words: [{ w: 'Second.', start: 3.2, end: 3.8 }] }] };
+  const takeFiles = { 'audio/take.wav': rec6 };
+  // (1) one recording used twice: a block at 0 from 0, one at 4 from 3, each a second (mix.py's first match is the
+  // record's layer, voice[0]); every block of the file is heard, each at its own at - from
+  const twice = (name: string, rows: object[], plan: object) => mixed(name, { fps: 30, duration: 5, audio: 'audio/mix.wav' }, takeDoc, takeFiles, {
+    inputs: { [`videos/${name}/audio/take.wav`]: takeSha }, plan,
+    resolved: { duration: 5, voice: rows.map((r) => ({ file: `videos/${name}/audio/take.wav`, gain_db: 0, ...r })), music: null, timing_data: { 'words.json': { layer: 'voice[0]', shift_s: 0 } } } });
+  const blocks = { voice: [{ file: 'audio/take.wav', at: 0, from: 0, dur: 1 }, { file: 'audio/take.wav', at: 4, from: 3, dur: 1 }] };
+  const tw = twice('twice', [{ at: 0, from: 0, end: 1 }, { at: 4, from: 3, end: 5 }], blocks);
+  const twt = H.wordsTiming(tw, takeDoc);
+  expect('wordsTiming: one recording in two voice blocks is heard in both ("First." at 0.2 s, "Second." at 4.2 s), each block its shift',
+    heardAt(tw, takeDoc) === 'First.@0.2 Second.@4.2' && twt.shift === 0 && twt.shifts.join(' ') === '0 1' && / \(0\.000 and \+1\.000 s, where the video's mix places them\)/.test(twt.how)
+    && !twt.notes.length, JSON.stringify({ twt, at: heardAt(tw, takeDoc) }));
+  // ...the mix's 4-5 s alone, played at 0 s: "Second." at 0.2 s
+  writeFileSync(path.join(tw, 'video.json'), JSON.stringify({ fps: 30, duration: 1, audio: [{ file: 'audio/mix.wav', at: 0, from: 4, dur: 1 }] }));
+  expect('wordsTiming: the second block\'s stretch of the mix, played alone at 0 s, has "Second." at 0.2 s', heardAt(tw, takeDoc) === 'Second.@0.2', heardAt(tw, takeDoc));
+  // ...a record from before voice rows kept "from": each block's from is its plan's, in order (m:ss as a plan has it)
+  const old = twice('twice-old', [{ at: 0, end: 1 }, { at: 4, end: 5 }], { voice: [{ file: 'audio/take.wav', at: 0, dur: 1 }, { file: 'audio/take.wav', at: 4, from: '0:03', dur: 1 }] });
+  expect('wordsTiming: an older record (no "from" on its voice rows) takes each block\'s from from its plan', heardAt(old, takeDoc) === 'First.@0.2 Second.@4.2', heardAt(old, takeDoc));
+  // (2) the recording as music, trimmed: at 4 from 3 for 1 s (the record's music row: file, at, from, end). The lyric
+  // the trim cut ("First.") isn't heard; with no inputs to match, the layer the record names (music) still bounds it
+  const song = (name: string, inputs: boolean) => mixed(name, { fps: 30, duration: 5, audio: 'audio/mix.wav' }, takeDoc, takeFiles, {
+    ...(inputs ? { inputs: { [`videos/${name}/audio/take.wav`]: takeSha } } : {}), plan: { music: { file: 'audio/take.wav', at: 4, from: 3, dur: 1 } },
+    resolved: { duration: 5, voice: [], music: { file: `videos/${name}/audio/take.wav`, at: 4, from: 3, end: 5 }, timing_data: { 'words.json': { layer: 'music', shift_s: 1 } } } });
+  const sg = song('song', true), sg2 = song('song-layer', false);
+  expect('wordsTiming: words timed on the music are heard only where the mix plays it: a trimmed song\'s cut lyric isn\'t ("Second." at 4.2 s alone)',
+    heardAt(sg, takeDoc) === 'Second.@4.2' && heardAt(sg2, takeDoc) === 'Second.@4.2', `${heardAt(sg, takeDoc)} | ${heardAt(sg2, takeDoc)}`);
+  // (3) a mix that never played the recording (music only: its record read data/words.json, layer null), its first
+  // 2 s, then the recording itself at 3 s: the words are heard where the recording plays (3.2 s), none in the mix
+  const music = 'a stand-in for the music';
+  const mo = mixed('music-only', { fps: 30, duration: 4, audio: [{ file: 'audio/mix.wav', at: 0, from: 0, dur: 2 }, { file: 'audio/take.wav', at: 3, from: 0, dur: 1 }] }, takeDoc, { ...takeFiles, 'audio/music.wav': music }, {
+    inputs: { 'videos/music-only/audio/music.wav': sha(music) }, plan: { music: { file: 'audio/music.wav' } },
+    resolved: { duration: 5, voice: [], music: { file: 'videos/music-only/audio/music.wav', at: 0, from: 0, end: 5 }, timing_data: { 'words.json': { layer: null, shift_s: 0 } } } });
+  const mot = H.wordsTiming(mo, takeDoc);
+  expect('wordsTiming: a mix that never played the words\' file holds none of them when the video plays that file itself (3.2 s only), and says so',
+    heardAt(mo, takeDoc) === 'First.@3.2' && mot.mapped.map((s: any) => s.kind).join(' ') === 'own' && /audio\/mix\.wav holds none of data\/words\.json's words[^\n]*audio\/take\.wav, itself/.test(mot.notes.join('\n')),
+    JSON.stringify({ mot, at: heardAt(mo, takeDoc) }));
+  // ...kept: words timed on the finished mix (their audioSha256 is its) map through its segments: 1.2 s in it, from
+  // 1 s at 5 s, is 5.2 s
+  const onMixDoc = { audio: 'mix.wav', audioSha256: sha('the on-mix mix'), ...one('Mixed.', 1.2, 1.6) };
+  const om = mixed('on-mix', { fps: 30, duration: 9, audio: [{ file: 'audio/mix.wav', at: 5, from: 1, dur: 3 }] }, onMixDoc, {}, {
+    inputs: {}, resolved: { duration: 5, voice: [], music: null, timing_data: { 'words.json': { layer: null, shift_s: 0 } } } });
+  // ...and words of a file nothing else plays, a record naming no layer: as mix.py takes them, video time in the mix
+  const vtDoc = { audio: 'narration.wav', ...one('Hello.', 2.2, 2.6) };
+  const vt2 = mixed('video-time', { fps: 30, duration: 3, audio: [{ file: 'audio/mix.wav', at: 0, from: 2, dur: 3 }] }, vtDoc, {}, {
+    resolved: { duration: 5, voice: [{ file: 'videos/video-time/audio/narration.wav', at: 0, from: 0, end: 5 }], timing_data: { 'words.json': { layer: null, shift_s: 0 } } } });
+  expect('wordsTiming: words timed on the finished mix map through its segments; words no other file plays, with no layer, are in the mix at video time',
+    heardAt(om, onMixDoc) === 'Mixed.@5.2' && heardAt(vt2, vtDoc) === 'Hello.@0.2', `${heardAt(om, onMixDoc)} | ${heardAt(vt2, vtDoc)}`);
+
+  // codex's seventh review of ec9d1e6 (4): one recording placed at 10/30 s from 0 for 10/30 s, then at 20/30 s from
+  // 10/30 s, both 16,000 samples later at 48 kHz, though the record's seconds round to 0.333 and 0.334 s: a word
+  // across the seam ("Hello.", 0.2-0.8 s) is heard once, at 0.533 s, by the rows' samples; a record from before them,
+  // by its plan's times to a sample (rows with "from", and rows from before "from" too)
+  const third = 1 / 3, helloDoc = { audio: 'take.wav', audioSha256: takeSha, ...one('Hello.', 0.2, 0.8) };
+  const seam = (name: string, rows: object[]) => mixed(name, { fps: 30, duration: 2, audio: 'audio/mix.wav' }, helloDoc, takeFiles, {
+    inputs: { [`videos/${name}/audio/take.wav`]: takeSha },
+    plan: { voice: [{ file: 'audio/take.wav', at: 10 / 30, from: 0, dur: 10 / 30 }, { file: 'audio/take.wav', at: 20 / 30, from: 10 / 30, dur: 1 }], duration: 2 },
+    resolved: { duration: 2, voice: rows.map((r) => ({ file: `videos/${name}/audio/take.wav`, gain_db: 0, ...r })), music: null, timing_data: { 'words.json': { layer: 'voice[0]', shift_s: 0.3333 } } } });
+  const samples = [{ at_samples: 16000, from_samples: 0, end_samples: 32000, sample_rate: 48000 }, { at_samples: 32000, from_samples: 16000, end_samples: 80000, sample_rate: 48000 }];
+  const s1 = seam('seam', [{ at: 0.333, from: 0, end: 0.667, ...samples[0] }, { at: 0.667, from: 0.333, end: 1.667, ...samples[1] }]);
+  const s2 = seam('seam-from', [{ at: 0.333, from: 0, end: 0.667 }, { at: 0.667, from: 0.333, end: 1.667 }]);
+  const s3 = seam('seam-old', [{ at: 0.333, end: 0.667 }, { at: 0.667, end: 1.667 }]);
+  const s1t = H.wordsTiming(s1, helloDoc);
+  expect('wordsTiming: two blocks that carry on one another by their samples are one piece: a word across the seam once ("Hello." at 0.533 s)',
+    heardAt(s1, helloDoc) === 'Hello.@0.533333' && s1t.pieces.length === 1 && s1t.shifts.length === 1 && Math.abs(s1t.shifts[0] - third) < 1e-6, JSON.stringify({ s1t, at: heardAt(s1, helloDoc) }));
+  expect('wordsTiming: a record from before the samples takes its plan\'s times to a sample at 48 kHz: the word once, rows with "from" or without',
+    heardAt(s2, helloDoc) === 'Hello.@0.533333' && heardAt(s3, helloDoc) === 'Hello.@0.533333', `${heardAt(s2, helloDoc)} | ${heardAt(s3, helloDoc)}`);
+  // ...a plan that doesn't agree with its rows (edited since, by hand) isn't taken: the rows' own seconds
+  const s4 = mixed('seam-edited', { fps: 30, duration: 6, audio: 'audio/mix.wav' }, takeDoc, takeFiles, { inputs: { 'videos/seam-edited/audio/take.wav': takeSha },
+    plan: { voice: [{ file: 'audio/take.wav', at: 2, dur: 1 }] }, resolved: { duration: 6, voice: [{ file: 'videos/seam-edited/audio/take.wav', at: 0, from: 0, end: 1, gain_db: 0 }], music: null, timing_data: { 'words.json': { layer: 'voice', shift_s: 0 } } } });
+  expect('wordsTiming: a plan that disagrees with its record\'s rows is left aside for the rows\' seconds', heardAt(s4, takeDoc) === 'First.@0.2', heardAt(s4, takeDoc));
+
+  // codex's seventh review (5): a music-only audio/mix.wav at 0-2 s and other/mix.wav at 3-5 s, the words naming
+  // other/mix.wav (no audioSha256), a fresh record naming no layer: the path the words name is theirs, so the mix
+  // holds none of them (3.2 s only); a path naming audio/mix.wav is the mix (0.2 s only)
+  const otherDoc = (audio: string) => ({ audio, ...one('Hello.', 0.2, 0.8) });
+  const twoMixes = (name: string, audio: string, segs = [{ file: 'audio/mix.wav', at: 0, from: 0, dur: 2 }, { file: 'other/mix.wav', at: 3, from: 0, dur: 2 }], resolved?: object) =>
+    mixed(name, { fps: 30, duration: 6, audio: segs }, otherDoc(audio), { 'other/mix.wav': 'another mix', 'audio/music.wav': music }, {
+      inputs: { [`videos/${name}/audio/music.wav`]: sha(music) }, plan: { music: { file: 'audio/music.wav' } },
+      resolved: resolved ?? { duration: 5, voice: [], music: { file: `videos/${name}/audio/music.wav`, at: 0, from: 0, end: 5 }, timing_data: { 'words.json': { layer: null, shift_s: 0 } } } });
+  const om5 = twoMixes('other-mix', 'other/mix.wav'), om5t = H.wordsTiming(om5, otherDoc('other/mix.wav'));
+  const am5 = twoMixes('audio-mix', 'audio/mix.wav'), am5t = H.wordsTiming(am5, otherDoc('audio/mix.wav'));
+  expect('wordsTiming: the path the words name (other/mix.wav) is theirs, and the mix (audio/mix.wav), sharing its name, holds none of them: 3.2 s only',
+    heardAt(om5, otherDoc('other/mix.wav')) === 'Hello.@3.2' && om5t.mapped.map((s: any) => `${s.kind}:${s.name}`).join(' ') === 'own:other/mix.wav'
+    && /audio\/mix\.wav holds none of data\/words\.json's words[^\n]*other\/mix\.wav, itself/.test(om5t.notes.join('\n')) && !om5t.ambiguous, JSON.stringify({ om5t, at: heardAt(om5, otherDoc('other/mix.wav')) }));
+  expect('wordsTiming: a path naming audio/mix.wav is the mix (0.2 s only)',
+    heardAt(am5, otherDoc('audio/mix.wav')) === 'Hello.@0.2' && am5t.mapped.map((s: any) => s.kind).join(' ') === 'mix' && !am5t.notes.length && !am5t.ambiguous, JSON.stringify(am5t));
+  // codex's eighth review of 6436061 (3): "mix.wav" alone names two files (a fresh music-only mix played from 0 at
+  // 1 s for 1.5 s, then other/mix.wav at 3 s), and nothing says which. Nothing places them: no cue over the music's
+  // silence at 1.2 s (mix.py's video time) nor anywhere else, and `ambiguous` names both files and asks for a path or
+  // an audioSha256. (The same with the bare name in the earlier fixture, which once gave 0.2 s.) A record placing
+  // them by a sha256 (its layer: voice at 0.5 s) still does, and a note says the name was shared
+  const nm8 = twoMixes('name-mix', 'mix.wav', [{ file: 'audio/mix.wav', at: 1, from: 0, dur: 1.5 }, { file: 'other/mix.wav', at: 3, from: 0, dur: 2 }]);
+  const nm8t = H.wordsTiming(nm8, otherDoc('mix.wav')), nm5 = twoMixes('name-mix-5', 'mix.wav'), nm5t = H.wordsTiming(nm5, otherDoc('mix.wav'));
+  const asks = (t: any) => typeof t.ambiguous === 'string' && /2 files video\.json plays have the name[^\n]*\(audio\/mix\.wav, other\/mix\.wav\)[^\n]*can't be told[^\n]*path from the video's folder[^\n]*audioSha256/.test(t.ambiguous);
+  expect('wordsTiming: a name two files played share, nothing saying which: nothing placed (no "Hello." at 1.2 s or 0.2 s), and `ambiguous` names both and asks for a path or audioSha256',
+    heardAt(nm8, otherDoc('mix.wav')) === '' && !nm8t.pieces.length && !nm8t.mapped.length && asks(nm8t) && heardAt(nm5, otherDoc('mix.wav')) === '' && asks(nm5t),
+    JSON.stringify({ nm8t, nm5t }));
+  const lm8 = twoMixes('name-mix-layer', 'mix.wav', undefined, { duration: 5, voice: [{ file: 'videos/name-mix-layer/audio/narration.wav', at: 0.5, from: 0, end: 2 }], music: null,
+    timing_data: { 'words.json': { layer: 'voice', shift_s: 0.5 } } });
+  const lm8t = H.wordsTiming(lm8, otherDoc('mix.wav'));
+  expect('wordsTiming: the same shared name, with the mix\'s record placing them (its layer, voice at 0.5 s): heard there (0.7 s), a note says the name was shared',
+    heardAt(lm8, otherDoc('mix.wav')) === 'Hello.@0.7' && !lm8t.ambiguous && /2 files video\.json plays have the name[^\n]*none is taken for it; where the mix's record places them stands/.test(lm8t.notes.join('\n')), JSON.stringify(lm8t));
+
+  // codex's eighth review (2): words naming audio/take.wav, the file there, with no audioSha256, and a mix (as mix.py
+  // records it: its inputs' sha256, the voice row at 0.5 s from 0 in samples, no layer named, since nothing gave mix.py
+  // a sha256) placing it at 0.5 s: the sha256 the record kept for that path (the file's, unchanged) stands for theirs,
+  // so "Hello." (0.2-0.8 s in take.wav) is at 0.7 s, the mix alone or beside a raw segment of take.wav trimmed from
+  // 1 s (none of the words in it)
+  const takeOnly = 'a stand-in for the take, its sound at 0.2-0.8 s';
+  const pathDoc = { audio: 'audio/take.wav', ...one('Hello.', 0.2, 0.8) };
+  const placedAt = (name: string, audio: unknown, takeSha = sha(takeOnly)) => mixed(name, { fps: 30, duration: 4, audio }, pathDoc, { 'audio/take.wav': takeOnly }, {
+    inputs: { [`videos/${name}/audio/take.wav`]: takeSha }, plan: { voice: [{ file: 'audio/take.wav', at: 0.5 }], duration: 2.5 },
+    resolved: { duration: 2.5, voice: [{ file: `videos/${name}/audio/take.wav`, at: 0.5, from: 0, end: 2, gain_db: 0, at_samples: 24000, from_samples: 0, end_samples: 96000, sample_rate: 48000 }],
+      music: null, timing_data: { 'words.json': { layer: null, shift_s: 0 } } } });
+  const p1 = placedAt('path-alone', 'audio/mix.wav');
+  const p2 = placedAt('path-raw', [{ file: 'audio/mix.wav', at: 0, from: 0, dur: 2.5 }, { file: 'audio/take.wav', at: 3, from: 1, dur: 0.5 }]);
+  const p2t = H.wordsTiming(p2, pathDoc);
+  expect('wordsTiming: a path the words name, with no audioSha256, finds the mix\'s placement of that file by the sha256 its record kept: 0.7 s, the mix alone or beside a raw segment of it from 1 s',
+    heardAt(p1, pathDoc) === 'Hello.@0.7' && heardAt(p2, pathDoc) === 'Hello.@0.7' && p2t.mapped.map((s: any) => s.kind).join(' ') === 'mix own' && p2t.shifts.join(' ') === '0.5' && !p2t.notes.length,
+    `${heardAt(p1, pathDoc)} | ${JSON.stringify(p2t)}`);
+  // codex's ninth review of 8f7dec2 (2): the mix's record holds (made from these words, the mix it made), so the
+  // input it kept at the path the words name is theirs, by the sha256 it recorded, whatever is at that path now: the
+  // take renamed away, or replaced by another recording (the mix unchanged), "Hello." stays at 0.7 s, where the mix
+  // plays it (both once gave 0.2 s, video time); the mix played from 0.9 s holds the word's last 0.4 s (0-0.4 s; it
+  // once held none). Another recording at that path, played raw beside the mix, is left aside with a note (it once
+  // took the words, 3.2 s, and the mix none)
+  const span = (vd: string, doc: any) => H.mapWords(words(doc), H.wordsTiming(vd, doc).pieces).map((w: any) => `${w.w}@${+w.start.toFixed(6)}-${+w.end.toFixed(6)}`).join(' ');
+  const p3 = placedAt('path-stale', 'audio/mix.wav', sha('the take as it was when mixed'));
+  const p3t = H.wordsTiming(p3, pathDoc);
+  const pr = placedAt('path-renamed', 'audio/mix.wav');
+  renameSync(path.join(pr, 'audio', 'take.wav'), path.join(pr, 'audio', 'take-old.wav'));
+  const prt = H.wordsTiming(pr, pathDoc);
+  expect('wordsTiming: with no audioSha256, the input the mix\'s record kept at the path the words name is theirs: the take renamed or replaced since, "Hello." stays at 0.7 s, no note',
+    heardAt(p3, pathDoc) === 'Hello.@0.7' && p3t.shifts.join(' ') === '0.5' && !p3t.notes.length && heardAt(pr, pathDoc) === 'Hello.@0.7' && prt.shifts.join(' ') === '0.5' && !prt.notes.length,
+    `${JSON.stringify(p3t)} | ${JSON.stringify(prt)}`);
+  const pf = placedAt('path-from', [{ file: 'audio/mix.wav', at: 0, from: 0.9, dur: 1.6 }]);
+  renameSync(path.join(pf, 'audio', 'take.wav'), path.join(pf, 'audio', 'take-old.wav'));
+  expect('wordsTiming: the mix played from 0.9 s, the take renamed: the word\'s last 0.4 s is heard (0-0.4 s)', span(pf, pathDoc) === 'Hello.@0-0.4', span(pf, pathDoc));
+  const ps = placedAt('path-stale-raw', [{ file: 'audio/mix.wav', at: 0, from: 0, dur: 2.5 }, { file: 'audio/take.wav', at: 3, from: 0, dur: 1 }], sha('the take as it was when mixed'));
+  const pst = H.wordsTiming(ps, pathDoc);
+  expect('wordsTiming: another recording now at the path the words name, played raw beside the mix, is left aside with a note: "Hello." at 0.7 s only',
+    heardAt(ps, pathDoc) === 'Hello.@0.7' && pst.mapped.map((s: any) => s.kind).join(' ') === 'mix'
+    && /audio\/take\.wav, the file data\/words\.json names, isn't the one its words were timed on[^\n]*audio\/mix\.wav\.request\.json kept for that path[^\n]*another recording, left aside/.test(pst.notes.join('\n')),
+    JSON.stringify(pst));
+  // ...a path the words name with nothing there and nothing the record kept at it: what they were timed on can't be
+  // told, and a note says so (taken as mix.py took them, video time: 0.2 s), never as though it were known
+  const goneDoc = { audio: 'audio/gone.wav', ...one('Hello.', 0.2, 0.8) };
+  const pg = mixed('path-gone', { fps: 30, duration: 4, audio: 'audio/mix.wav' }, goneDoc, { 'audio/take.wav': takeOnly }, {
+    inputs: { 'videos/path-gone/audio/take.wav': sha(takeOnly) }, plan: { voice: [{ file: 'audio/take.wav', at: 0.5 }], duration: 2.5 },
+    resolved: { duration: 2.5, voice: [{ file: 'videos/path-gone/audio/take.wav', at: 0.5, from: 0, end: 2, gain_db: 0, at_samples: 24000, from_samples: 0, end_samples: 96000, sample_rate: 48000 }],
+      music: null, timing_data: { 'words.json': { layer: null, shift_s: 0 } } } });
+  const pgt = H.wordsTiming(pg, goneDoc);
+  expect('wordsTiming: a path the words name with nothing there, which the mix\'s record never kept: a note says what they were timed on can\'t be told',
+    heardAt(pg, goneDoc) === 'Hello.@0.2' && /data\/words\.json names audio\/gone\.wav, which isn't there[^\n]*kept no file at that path, so what they were timed on can't be told/.test(pgt.notes.join('\n')),
+    JSON.stringify(pgt));
+  // codex's tenth review of 422f58d (10): take A mixed at 0 s and take B at 1 s (as mix.py records them: inputs by
+  // path with their sha256, rows in samples, no layer), the words naming audio/b.wav with no audioSha256 ("Hello.",
+  // 0.2-0.8 s): 1.2 s. Raw B replaced since by a hard link to A, the mix unchanged: still 1.2 s, the path the record
+  // kept before any other name for the same file now (A, the first input that was, once won: 0.2 s). Words naming a
+  // hard link to B, a path the record never kept, still find B's input through it
+  const aBody = 'a stand-in for take A', bBody = 'a stand-in for take B';
+  const linkDoc = (audio: string) => ({ audio, ...one('Hello.', 0.2, 0.8) });
+  const ab = (name: string, audio = 'audio/b.wav') => mixed(name, { fps: 30, duration: 4, audio: 'audio/mix.wav' }, linkDoc(audio), { 'audio/a.wav': aBody, 'audio/b.wav': bBody }, {
+    inputs: { [`videos/${name}/audio/a.wav`]: sha(aBody), [`videos/${name}/audio/b.wav`]: sha(bBody) },
+    plan: { voice: [{ file: 'audio/a.wav', at: 0, dur: 1 }, { file: 'audio/b.wav', at: 1 }], duration: 3 },
+    resolved: { duration: 3, voice: [
+      { file: `videos/${name}/audio/a.wav`, at: 0, from: 0, end: 1, gain_db: 0, at_samples: 0, from_samples: 0, end_samples: 48000, sample_rate: 48000 },
+      { file: `videos/${name}/audio/b.wav`, at: 1, from: 0, end: 3, gain_db: 0, at_samples: 48000, from_samples: 0, end_samples: 144000, sample_rate: 48000 }],
+      music: null, timing_data: { 'words.json': { layer: null, shift_s: 0 } } } });
+  const lk0 = ab('link-control'), lk1 = ab('link-replaced'), lk2 = ab('link-alias', 'audio/b-link.wav');
+  rmSync(path.join(lk1, 'audio', 'b.wav'));
+  linkSync(path.join(lk1, 'audio', 'a.wav'), path.join(lk1, 'audio', 'b.wav'));
+  linkSync(path.join(lk2, 'audio', 'b.wav'), path.join(lk2, 'audio', 'b-link.wav'));
+  expect('wordsTiming: the input the record kept at the path the words name comes before a hard link made since: B replaced by a link to A, "Hello." stays at 1.2 s; a link to B the record never kept still finds B',
+    heardAt(lk0, linkDoc('audio/b.wav')) === 'Hello.@1.2' && heardAt(lk1, linkDoc('audio/b.wav')) === 'Hello.@1.2' && heardAt(lk2, linkDoc('audio/b-link.wav')) === 'Hello.@1.2'
+    && !H.wordsTiming(lk1, linkDoc('audio/b.wav')).notes.length,
+    `${heardAt(lk0, linkDoc('audio/b.wav'))} | ${JSON.stringify(H.wordsTiming(lk1, linkDoc('audio/b.wav')))} | ${heardAt(lk2, linkDoc('audio/b-link.wav'))}`);
+
+  // codex's tenth review (1): one file played in two segments that carry on one another, their times evaluated before
+  // writing JSON. At 8/30 s from 0 for 32/30 s, then at 40/30 s from 32/30 s for 1 s: the render's microseconds give
+  // offsets of 0.266667 and 0.266666 s (sorted by offset, the second came first and the first's start was lost, so
+  // "Hello." at 0.2-0.8 s was heard nowhere). At 1/30 s from 0 for 31/30 s, then at 32/30 s from 31/30 s: offsets a
+  // little over a microsecond apart in floating point (a word across the seam, 0.8-1.2 s, was heard twice). One piece
+  // each: "Hello." at 0.467 s, as the file played whole has it; the word across the seam once
+  const splitAt = (name: string, segs: number[][], w: [number, number]) => {
+    const doc = { audio: 'audio/narration.wav', ...one('Hello.', ...w) };
+    return { vd: video(name, { fps: 30, duration: 3, audio: segs.map(([at, from, dur]) => ({ file: 'audio/narration.wav', at, from, dur })) }, doc, { 'audio/narration.wav': 'a stand-in narration' }), doc };
+  };
+  const u1 = splitAt('split-whole', [[8 / 30, 0, 64 / 30]], [0.2, 0.8]);
+  const k1 = splitAt('split-thirds', [[8 / 30, 0, 32 / 30], [40 / 30, 32 / 30, 1]], [0.2, 0.8]);
+  const k2 = splitAt('split-seam', [[1 / 30, 0, 31 / 30], [32 / 30, 31 / 30, 1]], [0.8, 1.2]);
+  const k1t = H.wordsTiming(k1.vd, k1.doc, 3), k2t = H.wordsTiming(k2.vd, k2.doc, 3);
+  expect('wordsTiming: one file in two segments on one clock, their offsets a microsecond apart as the render rounds them, is one piece from the first one\'s start: "Hello." at 0.467 s as unsplit; a word across the seam once',
+    heardAt(u1.vd, u1.doc, 3) === 'Hello.@0.466667' && heardAt(k1.vd, k1.doc, 3) === 'Hello.@0.466667' && k1t.pieces.length === 1 && k1t.pieces[0].lo === 0
+    && span(k2.vd, k2.doc) === 'Hello.@0.833333-1.233333' && k2t.pieces.length === 1 && k2t.pieces[0].lo === 0,
+    `${heardAt(k1.vd, k1.doc, 3)} ${JSON.stringify(k1t.pieces)} | ${span(k2.vd, k2.doc)} ${JSON.stringify(k2t.pieces)}`);
+  // ...and on one clock, a gap is no seam: 0-1 s and 2-3 s of the file at their own times stay two pieces (a word in
+  // the gap, 1.2-1.8 s, unheard), and overlapping windows join from the earlier start to the later end
+  const g1 = splitAt('split-gap', [[0, 0, 1], [2, 2, 1]], [1.2, 1.8]), g2 = splitAt('split-overlap', [[0.5, 0.5, 1.5], [0, 0, 1]], [0.2, 0.8]);
+  const g1t = H.wordsTiming(g1.vd, g1.doc, 3), g2t = H.wordsTiming(g2.vd, g2.doc, 3);
+  expect('wordsTiming: on one clock, windows past a gap stay apart (a word in the gap unheard); overlapping ones join from the earlier start to the later end',
+    g1t.pieces.length === 2 && heardAt(g1.vd, g1.doc, 3) === '' && JSON.stringify(g2t.pieces) === JSON.stringify([{ lo: 0, hi: 2, off: 0 }]) && heardAt(g2.vd, g2.doc, 3) === 'Hello.@0.2',
+    `${JSON.stringify(g1t.pieces)} | ${JSON.stringify(g2t.pieces)}`);
+
+  // codex's seventh review (6): where the render will end before there is one, in whole frames (render.ts makes
+  // round(length x fps) of them): 4.015 s and 3.987 s at 30 fps are both 120 frames, ending at 4.000 s; at
+  // video.json's fps, else 60 (the engine's), else the rate given
+  const r1 = H.renderedLength(video('frames1', { fps: 30, duration: 4.015, audio: null }, one('x', 0, 1)));
+  const r2 = H.renderedLength(video('frames2', { fps: 30, duration: 3.987, audio: null }, one('x', 0, 1)));
+  const r3 = H.renderedLength(video('frames3', { duration: 4.015, audio: null }, one('x', 0, 1)));
+  const r4 = H.renderedLength(path.join(root, 'videos', 'frames1'), undefined, 24);
+  const r5 = H.renderedLength(video('frames5', { fps: 30, audio: null }, one('x', 0, 1)));
+  expect('renderedLength: 4.015 s and 3.987 s at 30 fps end at 4.000 s (120 frames); 60 fps when video.json gives none; another rate when given; unknown stays unknown',
+    r1.seconds === 4 && r1.frames === 120 && r1.length === 4.015 && /video\.json, 4\.015 s: 120 frames at 30 fps/.test(r1.from) && r2.seconds === 4 && r2.frames === 120
+    && r3.frames === 241 && r3.fps === 60 && r4.frames === 96 && r4.seconds === 4 && r5.seconds === undefined && r5.frames === undefined, JSON.stringify([r1, r2, r3, r4, r5]));
+
+  // codex's eighth review (4): no duration, one segment at 0 for 49/48 s (1.0208333333333333 in video.json) at 24 fps:
+  // the engine's length is at + dur as given (its segmentsEnd, imported from the template here), 24.5 frames, which
+  // render.ts rounds to 25 (its n1 = Math.round(to * fps), mirrored: render.ts is a script, not a module, so the line
+  // itself is checked to still read so). The word at 1.005-1.020833 s is heard; rounded to 1.020833 s first, the
+  // length was 24 frames and the video ended at 1.000 s, before it
+  const TEMPLATE = path.join(REPO, 'skills', 'code-video', 'assets', 'template-webgl');
+  const { segmentsEnd } = await import(path.join(TEMPLATE, 'src', 'engine', 'soundtrack.ts'));
+  const renderTs = (await Bun.file(path.join(TEMPLATE, 'scripts', 'render.ts')).text()).includes('n1 = Math.round(to * fps)');
+  const seg48 = [{ file: 'audio/narration.wav', at: 0, from: 0, dur: 49 / 48 }];
+  const frames48 = Math.round(segmentsEnd(seg48) * 24);
+  const lateDoc = { audio: 'audio/narration.wav', ...one('Late.', 1.005, 1.02) };
+  const v48 = video('frames48', { fps: 24, audio: seg48 }, lateDoc, { 'audio/narration.wav': 'a stand-in narration' });
+  const r48 = H.renderedLength(v48);
+  expect('renderedLength: a segment at 0 for 49/48 s at 24 fps is 25 frames, as the engine\'s segmentsEnd and render.ts\'s rounding make it, and a word at 1.005 s is heard',
+    renderTs && frames48 === 25 && r48.frames === frames48 && r48.length === 49 / 48 && Math.abs(r48.seconds - 25 / 24) < 1e-12 && heardAt(v48, lateDoc, r48.seconds) === 'Late.@1.005',
+    JSON.stringify({ renderTs, frames48, r48, at: heardAt(v48, lateDoc, r48.seconds) }));
+
+  // codex's eleventh review (10): in 1/48000 s, a take placed in the mix at 6003 (its row's at_samples), played raw at
+  // (at, from, dur) = (6400, 3200, 42005), then the mix at (48405, 51208, 48000): both 3200 samples later in the video,
+  // edge to edge (45205 in the take), but each time rounded on its own puts the offsets at 66,666 and 66,668
+  // microseconds, and "Hello." (0.8-1.2 s, across the seam) was heard twice. One piece to half a sample at 48 kHz;
+  // the same take placed a sample later (20.8 microseconds) is another placement, heard twice
+  const SR = 48000;
+  const sampled = (name: string, mixAt: number) => {
+    const doc = { audio: 'audio/take.wav', ...one('Hello.', 0.8, 1.2) };
+    const vd = mixed(name, { fps: 30, duration: 3, audio: [{ file: 'audio/take.wav', at: 6400 / SR, from: 3200 / SR, dur: 42005 / SR }, { file: 'audio/mix.wav', at: 48405 / SR, from: 51208 / SR, dur: 1 }] },
+      doc, { 'audio/take.wav': 'a stand-in take' }, { inputs: { [`videos/${name}/audio/take.wav`]: sha('a stand-in take') },
+        resolved: { duration: 3, voice: [{ file: `videos/${name}/audio/take.wav`, at: mixAt / SR, from: 0, end: (mixAt + 2 * SR) / SR, at_samples: mixAt, from_samples: 0, end_samples: mixAt + 2 * SR, sample_rate: SR }], timing_data: { 'words.json': { layer: null, shift_s: 0 } } } });
+    return { vd, doc, t: H.wordsTiming(vd, doc) };
+  };
+  const sa = sampled('samples', 6003), sb = sampled('samples-apart', 6004);
+  expect('wordsTiming: a take played raw, then inside the mix that placed it to a sample, 3200 samples later both ways, is one piece: a word across the seam once; placed a sample later, two',
+    sa.t.pieces.length === 1 && heardAt(sa.vd, sa.doc) === 'Hello.@0.866666' && sb.t.pieces.length === 2 && heardAt(sb.vd, sb.doc).split(' ').length === 2,
+    `${JSON.stringify(sa.t.pieces)} ${heardAt(sa.vd, sa.doc)} | ${JSON.stringify(sb.t.pieces)} ${heardAt(sb.vd, sb.doc)}`);
+
+  // codex's twelfth review (7, 8): a translation's sentences over the original's, and where the video plays each.
+  // "Good" 0-0.5 s, "morning." 0.5-1 s: two placements apart (0 and 0.7 s) are one play, both words; the whole take
+  // twice two plays; a replay split in two (each half again at 2 and 2.7 s) two plays, each whole. "Do not enter."
+  // (0-0.3, 0.5-0.8, 1-1.5 s) with its first and third words back to back: one play, "not" missing ("Do ... enter.");
+  // a stretch's edge (to 0.2 s) leaves "morning." out of the play
+  const gm = [{ w: 'Good', start: 0, end: 0.5 }, { w: 'morning.', start: 0.5, end: 1 }];
+  const dn = [{ w: 'Do', start: 0, end: 0.3 }, { w: 'not', start: 0.5, end: 0.8 }, { w: 'enter.', start: 1, end: 1.5 }];
+  const summary = (ps: any[]) => ps.map((p) => `${p.placed.length}:${p.missing.join(',') || '-'}`).join(' ');
+  const pA = H.playsOf(gm, [{ lo: 0, hi: 0.5, off: 0 }, { lo: 0.5, hi: 1, off: 0.2 }], 0, Infinity);
+  const pB = H.playsOf(gm, [{ lo: 0, hi: 1, off: 0 }, { lo: 0, hi: 1, off: 2 }], 0, Infinity);
+  const pC = H.playsOf(gm, [{ lo: 0, hi: 0.5, off: 0 }, { lo: 0.5, hi: 1, off: 0.2 }, { lo: 0, hi: 0.5, off: 2 }, { lo: 0.5, hi: 1, off: 2.2 }], 0, Infinity);
+  const pD = H.playsOf(dn, [{ lo: 0, hi: 0.3, off: 0 }, { lo: 1, hi: 1.5, off: -0.7 }], 0, Infinity);
+  const pE = H.playsOf(gm, [{ lo: 0, hi: 1, off: 0 }], 0, 0.2);
+  expect('playsOf: placements apart are one play, a replay another, a replay split in two two whole plays; a word cut out, or past a stretch\'s edge, is missing',
+    summary(pA) === '2:-' && summary(pB) === '1:- 1:-' && summary(pC) === '2:- 2:-' && summary(pD) === '2:1' && summary(pE) === '1:1'
+    && pE[0].placed[0].words[0].end === 0.2, [pA, pB, pC, pD, pE].map(summary).join(' | '));
+  // the halves of "Good morning." played back to front, "morning." at 0 s and "Good" at 1 s, are no "Good morning."
+  // (a review found them one whole play, and "Coche rojo." shown as "rojo. Coche"): two plays, each in part; what
+  // carries on forward after the jump back joins it ("morning." again at 2 s), and a play only moves forward
+  const pF = H.playsOf(gm, [{ lo: 0, hi: 0.5, off: 1 }, { lo: 0.5, hi: 1, off: -0.5 }], 0, Infinity);
+  const pG = H.playsOf(gm, [{ lo: 0.5, hi: 1, off: -0.5 }, { lo: 0, hi: 0.5, off: 1 }, { lo: 0.5, hi: 1, off: 1.5 }], 0, Infinity);
+  const pH = H.playsOf(dn, [{ lo: 1, hi: 1.5, off: -1 }, { lo: 0, hi: 0.3, off: 1 }, { lo: 0.5, hi: 0.8, off: 1 }], 0, Infinity);
+  expect('playsOf: placements that jump back through the sentence start another play, each in part; one forward after the jump joins it',
+    summary(pF) === '1:0 1:1' && summary(pG) === '1:0 2:-' && summary(pH) === '1:0,1 2:2'
+    && pF[0].placed[0].words[0].w === 'morning.' && pF[1].placed[0].words[0].w === 'Good', [pF, pG, pH].map(summary).join(' | '));
+  expect('heardOf: the words heard, each run of missing ones "..."; with none missing, the sentence',
+    H.heardOf(dn, [1]) === 'Do ... enter.' && H.heardOf(gm, [1]) === 'Good ...' && H.heardOf(dn, [0, 1]) === '... enter.' && H.heardOf(dn, []) === 'Do not enter.'
+    && H.heardOf([{ w: '雪が' }, { w: '溶ける。' }], []) === '雪が溶ける。', [H.heardOf(dn, [1]), H.heardOf(gm, [1]), H.heardOf(dn, [0, 1])].join(' | '));
+  // (sentences paired one for one when a paragraph has as many as its line, else the paragraph with the line; a
+  // Japanese paragraph with no spaces split into its words first, so its two sentences pair with two)
+  const pairs = H.sentencePairs(['No entres. Hola.', 'Todo junto.', '雪が降る。雪が溶ける。'], [dn.concat([{ w: 'Hi.', start: 2, end: 2.2 }]), [...gm, { w: 'Bye.', start: 1.2, end: 1.4 }], [{ w: 'It', start: 0, end: 0.1 }, { w: 'snows.', start: 0.1, end: 0.2 }, { w: 'It', start: 0.3, end: 0.4 }, { w: 'melts.', start: 0.4, end: 0.5 }]], 'es');
+  const jaPairs = H.sentencePairs(['雪が降る。雪が溶ける。'], [[{ w: 'It', start: 0, end: 0.1 }, { w: 'snows.', start: 0.1, end: 0.2 }, { w: 'It', start: 0.3, end: 0.4 }, { w: 'melts.', start: 0.4, end: 0.5 }]], 'ja');
+  expect('sentencePairs: one for one where the counts match, else the paragraph with its whole line; a Japanese paragraph split into words first',
+    pairs.map((p: any) => `${p.para}${p.matched ? 'm' : 'w'}:${H.joinTimed(p.tw)}=${p.ows.length}`).join(' ') === '1m:No entres.=3 1m:Hola.=1 2w:Todo junto.=3 3w:雪が降る。雪が溶ける。=4'
+    && jaPairs.length === 2 && jaPairs.every((p: any) => p.matched), JSON.stringify(pairs.map((p: any) => [p.para, p.matched, H.joinTimed(p.tw)])) + JSON.stringify(jaPairs.map((p: any) => H.joinTimed(p.tw))));
+
+  // (4) videoLength as the engine resolves it: video.json's duration, else the last segment's end, else
+  // data/audio.json's duration
+  const l1 = H.videoLength(video('len1', { fps: 30, duration: 9, audio: [{ file: 'a.wav', at: 5, dur: 6 }] }, one('x', 0, 1)));
+  const l2 = H.videoLength(video('len2', { fps: 30, audio: [{ file: 'm.wav', at: 0, dur: 5 }, { file: 'audio/mix.wav', at: 5, dur: 6 }] }, one('x', 0, 1)));
+  const l3 = H.videoLength(video('len3', { fps: 30, audio: null }, one('x', 0, 1), { 'data/audio.json': JSON.stringify({ duration: 7.5 }) }));
+  const l4 = H.videoLength(video('len4', { fps: 30, audio: null }, one('x', 0, 1)));
+  expect('videoLength: video.json\'s duration, else the last segment\'s end, else data/audio.json, else unknown',
+    l1.seconds === 9 && l2.seconds === 11 && /segments/.test(l2.from) && l3.seconds === 7.5 && l4.seconds === undefined, JSON.stringify([l1, l2, l3, l4]));
+} finally {
+  for (let i = 0; i < 20; i++) { try { rmSync(root, { recursive: true, force: true }); break; } catch { await Bun.sleep(200); } }
+}
+
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

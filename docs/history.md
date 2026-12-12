@@ -2670,3 +2670,181 @@ second window. ElevenLabs lowered batch speech-to-text to $0.20 an hour (2026-11
 says $0.22. No SKILL.md changed. **Not run:** the taste gate (no text leans a new way: the levels and the lists
 are measured, and the one Nutlight line is a check), the task evals, verify on another GPU or on macOS or Linux,
 and a paid `--recheck`.
+
+## Free of any one platform: shorts, posts, and languages for every place (0.24.0, 2026-12-11)
+
+The user asked for audara to leave a director free of any one platform: make the video, then say where it goes,
+in words like "now I want to create a short from this video to post on instagram and youtube shorts", and get what
+each place needs, the original left as it was. The languages (the 16-language preset, translations, subtitles,
+dubbed tracks) lived in youtube-package, though only a title and thumbnails are YouTube's. `docs/design.md`
+("Delivering it anywhere") holds the design.
+
+**Languages moved to soundtrack.** `youtube.ts srt` became soundtrack's `subtitles.ts` (`youtube.ts srt` hands
+its arguments on, so an older note still works), and the offer, the preset and the translation rules became
+soundtrack's `references/languages.md`; youtube-package keeps a page of what is YouTube's (a language's title,
+description, thumbnails, Studio's steps). A language's translation, subtitles and dubbed track now live in
+`videos/<video>/languages/<code>/`, its YouTube text and thumbnails still in `youtube/<code>/`. A project from
+before reads and writes where its translation is (`youtube/<code>/` holding a narration.txt and
+`languages/<code>/` none), in `subtitles.ts`, `dub.py` and youtube.ts's `check` alike, so a job and its ledger
+resume where they were and nothing paid is bought again; when both hold a narration.txt, `languages/` wins and
+the older copy is named, with whether its text differs, and `dub.py speak` pays for nothing until one of two
+different texts is gone. The video's own subtitles stay at `youtube/subtitles.<code>.srt` while
+`languages/<code>/` has none, so an upload that read that file gets the new words. youtube.ts's `check` takes a
+language's subtitles and track only from its one folder, and asks only for the languages its YouTube package
+has: a check that pooled both folders once passed a superseded translation's subtitles, and one that counted
+every translation failed a YouTube package over Spanish made for TikTok; `youtube.ts srt` keeps the video's
+own subtitles there across a run that removed them (a whole-video run with nothing heard that writes `languages/`'s
+copy, by default or as its `--out` through any path, removes that one too, whether `languages/` held one or not:
+it was read as current again; a stretch never does, since an empty one written through a linked folder deleted a
+video's only subtitles), older notes are read only for the same translation (old
+notes once entered a new Spanish text), and a stretch never writes a whole video's subtitles, under any name or through any linked folder, the
+destination resolved from its deepest existing folder.
+Subtitles, `snap` and YouTube's check take the words where they are heard, by one module, soundtrack's
+`heard.ts` (three copies differed in every review): in the mix, only when the video plays that mix, it was made
+from these words and it is the file the record made (trusting the record alone moved an SRT 4 s for a video that
+played its narration directly, and kept a replaced mix's timing), and wherever it played the file they were
+timed on, each voice block and the music with its own placement (a recording placed twice lost its second use, a
+trimmed song kept its cut lyric, a music-only mix put a caption over silence; `mix.py` now records each block's
+place in samples, since seconds rounded to the millisecond split one recording at a seam and said "Hello. Hello.");
+in their own file, found among every played file, the mix included, by its digest (with none, the one the mix's
+record kept for a path the words name, else that of the file there now: without it the mix's placement of that
+file was lost, and renaming the take moved its cue from 0.7 to 0.2 s), then a path, then a unique
+name (a music file of the same name won once, and a mix.wav beat the path the words named, and a hard link
+made since outranked the path the record kept; a name two played files share is refused, since guessing put a
+caption over silence);
+each segment on its own (a mix segment hid the raw voice after it), through video.json's segments onto the
+video's clock (a segment noted instead of mapped left a word heard at 7.2 s at 2.2), segments that continue
+each other as one, compared to half a sample at 48 kHz (a split mix said "Hello. Hello.", a split whose two
+offsets rounded a microsecond apart lost its first piece, and a take played raw then in its mix composed its
+offsets 2 µs apart and said it twice), to the last frame the render will make (only `snap`
+stopped there: 4.015 s at 30 fps ends at 4.000; a length rounded to the microsecond first lost a frame, and
+`snap` takes 60 fps when video.json gives none, as the engine does). Thai's lines are 35, Netflix's Thai guide, and Khmer, Lao and
+Burmese, which have none, take Thai's rule (they were treated as spaced, so a stretch of one lost its caption).
+A translated sentence shows once each time the video plays it, each word where most of its share is heard
+(asked of any placement, it was spread into every one, and "Hola mundo." showed over a pause; a pause put
+inside a sentence said "Hola! Hola!"; parts played out of order are plays of their own, since "Red car." played
+back to front showed "rojo. Coche"), and only where all of it is heard: a sentence played in part stops the
+run and keeps the earlier file, unless `--as-heard` says the translation follows what is heard (spread over the
+words heard, "Do not enter." with "not" cut read "Do enter." under "No entres."; YouTube's check warns about
+one). Every cue is an ordered interval after clipping, joined to the one before or refused (a clipped
+translation wrote one ending before it started, and `shorts.ts captions`, which dropped it, now refuses it, and
+one ASS's hundredths leave with no time, read from whole milliseconds, since 0.145 s read as 14.4999 hundredths); captions are drawn as written, an SRT's formatting tags the only tags
+(`x < 3 and y > 0` lost its middle). `subtitles.ts` also cuts a stretch of the video for a
+short (`--from`/`--to`, timed from its start, an edge to a microsecond and `snap`'s edges printed exact, since
+1.3667 brought the next sentence in, a project's rate as declared, since 29.97 taken as 30000/1001 did too,
+and an edge in a pause rounded inward, since a selection between two words took in both, never to no whole frame
+at the cut's rate; saying when an edge cuts a word or a sentence), writes lines for a
+vertical frame (`--vertical`), follows the voice it is told (`--on original|dub`), writes WebVTT, and refuses a
+"translation" that reads as another language or a `--lang` other than the one the words declare, since a
+missing translation would otherwise ship as subtitles (English words once came out as `subtitles.fr.srt`).
+
+**Two skills.** `shorts` cuts a short: the passage (offered with its first and last lines when not named, its
+edges snapped to sentences and frames), recomposed at 1080x1920 for an audara video through `render.ts
+--size --from --to`, or reframed shot by shot from a contact sheet for any MP4, with captions burned in, a file
+per language (`en`, `es`, `es-dub`, `clean`), its record in `videos/<video>/shorts/<name>/short.json`.
+`social-package` writes each place's post (YouTube Shorts, Instagram, TikTok, X, Facebook, LinkedIn, Threads,
+Bluesky) with `social.ts check` counting text as each place counts it (X's weights, Bluesky's graphemes) and
+checking the file against each place's own limits (a codec outside a place's documented list fails there, not
+everywhere; a limit only a place's API documents fails only with `--route api`, since TikTok's 360 px minimum,
+Instagram's API width and TikTok's frame-rate list failed files uploaded by hand; Threads' and Facebook's APIs
+have their own, read on 2026-12-11 (Facebook's fixed rate is one fitted grid with one disturbed frame allowed, its end
+on the grid too: 8 dropped in 4 s had passed, a steady 30 copied onto a finer clock had failed, and a last frame
+held a second had passed; Instagram's and Threads' shapes run from 0.01:1 to 10:1), AAC Main no longer passes as AAC-LC, a MOV's
+declared AAC rate is read from its `wave` box, and through those APIs `check` says what the `.api.mp4` copy will
+be, 1,024 samples of its own sound longer, 21 ms at burn's 48 kHz and 64 ms for an encode at 16 kHz, since a 23
+fps master's averaged 22.88 and a 5:00 one's ran 5:00.021, read from the command offered, which carries every fix
+the file needs, since one kept 96 kHz sound; a lowest rate is met with no allowance but the timestamps' rounding,
+since meeting it at 1000/1001 passed 22.98 fps under TikTok's 23, and a regular 23.976 against Facebook's 24 is a
+warning, which Facebook's documents don't settle), and `social.ts cover` for a cover frame, the one on screen at `--at`, before the picture's end, read exactly in
+ticks (a seek to 5.99 s in a 6 s file, its last frame shown from 5.967, found none; 1.5 s into a one-second
+picture that starts 2 s into its file returned its last frame; 0.35 s passed a 0.35 s picture by a float), taken by its own time (a fixed seek step back took the frame
+before, 0.5 ms earlier, and turned a transparent video's cover black), cover and preview made before either is
+written. A short's sound and picture share one clock, the first
+displayed frame's: a cut that started the sound at zero once moved a tone that began 0.8 s late to the first
+frame. A dub's track is taken only when `dub.py` finds it current, so one whose freshness can't be told is
+refused too. No script writes over its own input, the ones it finds itself and hard links included (a dub cut
+once replaced its language's 12 s track with 1 s), and a short writes nothing in a project video's folder but inside
+its `shorts/`, nor in a folder it reaches through a link, nor over a file its `video.json` names, made yet or not,
+every write passing one check, the folders known by their identity on disk (a dub's cut sent to `audio/mix.wav`
+replaced the original's mix, as did the passage's own sound read from `out/`, a write through a junction, one
+through a chain of them, and `shots` over a storyboard and poster named outside the folder). Every output is written into a new file of
+the run's own, under a short name so a long one still fits, and renamed into place (a hard-linked `.part` carried a write into the original's mix, a fixed `.part`
+name deleted a file the user had named so, and youtube.ts's thumbnails and social.ts's covers wrote through a link
+at their own name). A frame rate is constant only when every timestamp is on its
+grid (two dropped frames once passed a 1% test and froze edges between real frames), and a cut on a varying
+rate takes its sound from its first frame's time, each constant frame the one on screen at its time (rounding to
+the nearest, ffmpeg's default, opened a 120 fps passage made 24 on a later frame), in true time, a regular
+picture's frames on their grid, its phase included, any other's as stamped (an allowance borrowed from the rate
+rule moved a 50 fps file's frames on a 1/50 s clock and lost a frame 1 ms after the first, its shift wrote 499
+frames of 500, and a grid counted from zero took 60 fps on a 1/75 s clock as 0 3 4 7), a packet that doesn't decode
+a failure (padding the last frame hid one, written black), a regular picture on a coarse clock cut at its own rate
+(30 fps on 1/40 s was cut at 40) and running to its grid's end (it lost its last frame), no frame from `--to`'s on
+(a phase snap put it in the last slot), a span's frames counted in ticks (two six-tick spans made 5 and 4), its sound ending at the frame
+edge nearest `--to` (a click past it was heard), every step on the one picture stream `check` reads (with a second,
+larger stream, `shots` showed it and `cut` the other); a file is over a top rate when its frames run ahead of a clock ticking at it by more than their
+timestamps' rounding, one stray frame set aside in a picture that isn't regular, from five frames up (a steady
+60.3 passed 60 with a middle frame set aside), in whole numbers on the file's clock, equality within (two
+scripts computing in seconds parted at a lead of exactly the allowance), a frame a microsecond after another
+the same frame counted in ticks (one tick read as 1,000,000 fps): one rule in both scripts: it replaced five
+parts with allowances of their own (a burst, two seconds, the whole file, a regular file, a few gaps), which
+disagreed at their edges, a 120 fps burst averaging 26 having passed X's 40, 61 fps held for two seconds 60, a
+steady 60.5 and 61 passed 60 after a copy onto a finer clock, and one extra frame on a millisecond clock read as a
+burst; both copies and a direct reading of the rule agreed on 1,663 synthetic timings over nine seeds once two
+differences were fixed, and in whole numbers on 9,088 timings over twelve seeds. A regular picture is the one grid that fits it best in the worst case (least squares
+missed a steady 60.5 by 0.004 ms). `burn --fps` holds it, its frame count rounded once and bounding the encode (an ordinary 60 to 30 fps
+conversion lost a frame to `-t` and was refused). Rates and
+averages come from the frames a player shows (a stream-copied cut's hidden 120 fps failed X; 73 frames over 4 s
+passed TikTok's 23 as 30), a Motion JPEG or PNG-coded video's too (one cut short, and one with a 120 fps burst,
+passed unread as stills; only a file read as an image is a still). A picture lasts to the end of its last frame (a variable-rate recording's stream said
+2.417 s for 4, and `burn` dropped its last frame and the tone under it; a steady one's last frame held to 3 s came
+out at 2 s; a short last sample is a whole frame; a held sample that isn't the last shown is repeated through
+the stream's end, where `burn` once wrote 2 s of picture under 3 s of sound), and `cut` and `burn` refuse a file
+with fewer frames than they said (9 of 240 were lost silently), and leave no partial file; a download cut short
+is refused before anything is written, at any `--fps` (its missing last frame was filled with the one before,
+and a cap of 30 wrote 24 frames), and fails both checks by one rule, a stream saying half a frame (the median
+gap) past what its packets reach (counted in slots at each script's own rate, 59 of 24,963 synthetic cuts parted
+them, a jittered 120 fps picture missing its last frame passing one and a steady 61 on a 1/90 s clock the
+other; the one rule and an exact reading agreed on 50,040 cuts over 24 seeds), a file down to one frame
+included when its container states more (a download cut to its first packet, 600 frames said, passed both); `burn` counts a steady picture as `snap` and `cut` do,
+capped at its own rate too (a frame shifted 2.6 ms lost the last one). With `--media`, `snap` leaves out words
+past the picture's end and cuts one across it.
+`burn` writes an ordinary MP4, every sample kept; `burn --no-edit-lists` makes the `.api.mp4` copy Instagram's and
+Threads' APIs take (no B-frames, picture and sound moved together by AAC's start-up delay: some 25 to 30% more
+bytes on rendered graphics), since taking the delay from the sound's first 1,024 samples erased an opening click,
+and `social.ts`'s repair, which reset the sound's start, moved late sound 1 s early. Both make an interlaced
+source progressive, deinterlaced as stored (a rotated clip stayed combed). `burn` measures the true
+peak after the AAC encode and encodes the sound again quieter while it is over -1 dBTP (a WAV at -1.5 came out
+at +0.1), and holds the picture near 20 Mb/s (a noisy X copy came out at 128 Mbps), in square pixels. A talk with no script gets its words from `align.py transcribe` (faster-whisper, local, free), and
+`song` aligns the corrected transcript on the same clock, gaps inside the track kept (one put a word 1 s early
+before), its first frame looked for to the stream's end or the run stopped (eight packets read missed a stream
+copy's first frame behind 25 hidden ones, and the words were timed from the sound, a second off), which also lists stretches with sound and no word: in a test clip Whisper dropped the closing sentence in all five
+settings tried, at high confidence on the rest. `render.ts`'s resume fingerprint leaves a video's `youtube/`, `shorts/` and `posts/` out, so a post written
+while a render waits costs it no pieces, unless a source names one (a scene importing a short's record reused
+stale frames when the version changed) or an `import.meta.glob` in one takes a file there, its patterns read as
+Vite reads them, comments blanked first (a line comment ends at any line terminator), patterns joined and
+normalized as Vite joins them, a trailing `/` dropped as its matcher drops it, every folder when one can't be
+read alike (a `?`, a `[`, a path out of the project, an option such as `caseSensitive` that changes what they
+match), a pattern taken as written or in any case and one left out only as written (a glob of every short.json
+below a timeline named none; `!**/SHORT.json`, a POSIX class, a comment before the call's `(`, `/videos/./v/**`,
+a `?` over a two-unit character, a comment ended by U+2028, `./**/*.json/` and `caseSensitive: false` each let
+an edited short.json through; checked against Vite's own matcher on 10,830 calls, 496 missed before, none now,
+and its scanner on 918 texts); `languages/` and `dub/` stay in, since a scene can import a dub's placed
+words and video.json can play its track (leaving them out let a changed placement reuse stale frames).
+
+**The evidence that decided it.** Research read on 2026-12-11 (sources in `social-package/references/platforms.md`
+and `shorts/references/captions.md`): Instagram, TikTok and Threads take no caption file; YouTube takes one for a
+Short but nothing documents it in the Shorts player, and it publishes its own automatic captions; X takes an SRT
+only in its web composer, and refuses over 1920x1200 or 1200x1900 and 40 fps there, hence the 720x1280 30 fps copy;
+over a minute with a copyright claim a Short is blocked; a 3-minute Reel is the most Instagram recommends to
+non-followers. So captions are burned in everywhere by default, with the SRT kept beside. The caption box (x 120 to
+780, above y 1248) is what the four apps' buttons and text leave clear on 1080x1920.
+
+A final render plays a single audio segment only for the length video.json gives it (it read the whole file, so
+sound the subtitles rightly left out was heard). X's tables of domain endings are twitter-text 3.1.0's, in their own file with its Apache 2.0 license and a NOTICE
+entry.
+
+**Left out:** a languages skill (its description would compete with soundtrack's and every delivery skill's); a
+skill per platform; shorts inside code-video; posting through the places' APIs; AI reframing models. **Not run:**
+the task evals (`sh-short-and-posts` and `sh-talk-mp4` need a narrated project and a filmed talk), the
+taste gate (no text about the look of a video changed: the captions' look is the short's own, measured against the
+apps' buttons), and anything on macOS or Linux.

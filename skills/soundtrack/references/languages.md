@@ -1,0 +1,241 @@
+# More languages
+
+A video's narration in other languages: its translation, timed subtitles, and dubbed audio tracks. Wherever
+the video goes, it's the same work: a YouTube package, a short with captions burned in, a post. This page is
+what the user sees, chooses and gets. The skill that delivers it adds its own parts and its upload steps:
+youtube-package (a title, description and thumbnails per language, Studio's Languages tab), shorts (captions
+burned in a short, one file per language), social-package (a post's text per language). The dub's method is
+references/dub.md.
+
+Contents: What the user gets · The preset · Before offering · The offer · After the answer · The translation
+· Subtitles · The dubbed tracks · Where the files are · Sources
+
+## What the user gets
+
+- **By default** (no question): subtitles in the video's own language when it has timed narration
+  (`data/words.json`), as the delivery needs them: an upload file for a whole video, captions for a short.
+  A narrow request (one title, one caption) gets that part and no offer.
+- **More languages** (one question, after a whole delivery: a YouTube package, a short, a post): the same
+  delivery in the preset's other languages. Each gets the narration's translation and its timed subtitles,
+  plus what the delivery adds for it. Nothing is generated, so no credits: say "no generation credits", not
+  "free" (it takes their time and yours).
+- **Dubbed audio** (a separate choice in the same question, only when the narration was made with an
+  ElevenLabs voice the account owns or one of ElevenLabs' premade voices): a complete audio track per
+  language, `languages/<code>/mix.wav`, their voice speaking that language over the video's own music and
+  effects, as long as the video. A short in that language takes its stretch. It spends credits: one yes covers
+  the whole batch, up to a cap they agree.
+
+## The preset
+
+The 15 languages with the most native-speaking YouTube users, by one estimate (BeMultilingual, "The Top 21
+Viewed Languages On YouTube", 2025 figures): YouTube users per country times the share of each country that
+speaks the language natively. It counts speakers, not views or watch time, and its Indonesian entry counts
+Javanese speakers. Then Chinese, which the ranking leaves out (YouTube is blocked in mainland China) and which
+directors asked for in every package anyway. Call it "a 16-language preset", never "the most-watched
+languages". It is YouTube's ranking. No other platform publishes one, and these languages cover the largest
+audiences on the others too, so it is the default for every destination. The user's own list comes first.
+
+| # | Language | Code | Default variant (say it; the user can change it) |
+|---|---|---|---|
+| 1 | Spanish | es | neutral Latin American (Studio: "Spanish (Latin America)" if the channel lists it) |
+| 2 | English | en | American |
+| 3 | Hindi | hi | standard Hindi, everyday words over Sanskritised ones |
+| 4 | Portuguese | pt-BR | Brazilian |
+| 5 | Arabic | ar | Modern Standard Arabic |
+| 6 | Russian | ru | |
+| 7 | Japanese | ja | |
+| 8 | German | de | "du", as German social video speaks to its viewers |
+| 9 | Bengali | bn | Bangla as written in Bangladesh and West Bengal |
+| 10 | French | fr | France |
+| 11 | Vietnamese | vi | |
+| 12 | Turkish | tr | |
+| 13 | Indonesian | id | |
+| 14 | Korean | ko | |
+| 15 | Italian | it | |
+| 16 | Chinese | zh-Hans | Simplified, Mandarin voice; Traditional (zh-Hant, Noto Sans TC) for Taiwan and Hong Kong if asked |
+
+The video's own language counts once: a Portuguese video is offered the other 15; a video in a language
+outside the preset (Dutch, Polish) is offered all 16. Name every language that would be added, in the user's
+language, by its name: a code alone ("bn") left a director asking which language it was. The user can name a
+subset, or another language: follow them.
+
+## Before offering
+
+Free, and quick; the offer needs these:
+
+- **Timed narration.** Subtitles and dubs are timed on `data/words.json`. A video without narration still
+  gets its translated text (titles, descriptions, a post's text, thumbnail words): the offer says so. Media
+  with speech and no script gets its words from `align.py transcribe` (SKILL.md).
+- **Whether a dub is possible:** the video's mix built by `mix.py` (`audio/mix.wav` and its record: a dub
+  keeps its music and effects), and a narration made by `eleven.py` with a voice the account owns or one of
+  ElevenLabs' premade voices (a Voice Library voice can carry a credit multiplier no cap can hold; `dub.py
+  plan` says so). Without these, offer the translations only, and say in a line what a dub would need.
+- **The estimate:** `uv run <soundtrack>/scripts/dub.py plan --video <video> --from <code> --langs <codes>`
+  (`<soundtrack>` is this skill's folder): credits per language, the models (a language the original model
+  doesn't speak gets one that does), the account's credits left, a cap that covers it. It spends nothing.
+  With no ElevenLabs key it says so: offer the translations, and the dub once a key is set.
+
+## The offer
+
+One message, in the user's language, at the end of the delivery's hand-off, then one question. The delivering
+skill says what each language adds there (references/languages.md in youtube-package has its wording). Its
+shape, with the real values (adapt the words; keep every part):
+
+> **More languages.** A 16-language preset adds 15: Spanish, English, Hindi, Arabic, Russian, Japanese,
+> German, Bengali, French, Vietnamese, Turkish, Indonesian, Korean, Italian, Chinese (Simplified).
+> 1. **Translations only, no generation credits:** each language gets <what the delivery adds: its title,
+>    description and thumbnails with words; its short with captions burned in; its post's text> and timed
+>    subtitles.
+> 2. **With dubbed audio:** everything in 1, plus a full-length audio track per language in your voice
+>    "<name>", over the video's own music and effects. At most about N ElevenLabs credits at the list rate
+>    (each language's voice test checked before the rest is made, a check of every track, retries); likely
+>    about L, at the rate your account was billed for this narration. I won't spend more than C (you have M).
+>    It takes hours: one yes covers all 15, and I'll finish without asking again unless finishing would need
+>    more than C or something you'd decide. The checks are measurements: nobody will have listened to the
+>    accent or the delivery until you do.
+>
+> Text inside the video stays in Portuguese.
+
+Options: translations only / with dubbed audio, up to C credits / neither. In Claude Code ask with the
+question tool; in Codex, as a plain question. Their answer, in their words, goes in `NOTES.md`; a partial
+yes ("only Spanish and English", "no dub for Hindi") is the scope. A request for subtitles in a language is a
+yes to its translation, never to a dub.
+
+## After the answer
+
+Translations only: make them, check them, hand off. With the dub: right after the yes, write the job
+(`dub.py plan ... --approve "<their words>" --cap C`, references/dub.md), then the translations and what the
+delivery adds, then the dubs, language by language, the most viewers first. From the yes on, they can leave:
+
+- **No routine questions.** A line of progress per language finished (files, measured numbers, credits so
+  far), never ending in a question. A choice you'd normally offer (a title's alternative, a variant) is made,
+  noted in `NOTES.md` with the alternative, and goes on.
+- **Ask only** when finishing needs something outside the yes: more credits than the cap, another voice or
+  a model the job doesn't list, a change of what the video says. A language that hits one stops; the others
+  go on, and the hand-off says what each stopped one needs.
+- **Interrupted** (a closed session, a full context): `dub.py status --video <video>` says where each
+  language stands and what was spent; go on from there. Paid audio already made is never bought again.
+
+## The translation
+
+`dub.py source --video <video>` writes the narration's lines as paragraphs; translate them into
+`languages/<code>/narration.txt`, one paragraph per line and sentence for sentence where the language allows.
+It is the subtitles' text, the dub's script and the source of every caption in that language, so they all say
+the same thing. Keep the meaning, the facts and the promises; make it sound spoken in that language (a
+narrator, not a document), numbers as that language writes them. The director's script is locked; its
+translation is yours, faithful to it. With a dub, each line is also written to fit the time its original
+takes to say: spoken, Hindi, Arabic, Japanese and Bengali ran 14 to 21% longer than Portuguese (Japanese with
+fewer characters), and about 180 lines were shortened and made again after placement. Ask a fresh subagent to
+read each as a native editor when you can, and say whose reading it is.
+
+## Subtitles
+
+`bun <soundtrack>/scripts/subtitles.ts --video <video> --lang <code>` (`--help` for the rest):
+
+- No `languages/<code>/narration.txt`: the video's own narration, to `languages/<code>/subtitles.<code>.srt`.
+  A `--lang` other than the language the words declare (words.json's `source.language` or, after `align.py song`, its `provenance.lang`; else the dub job's) is
+  refused without a translation, as is text that reads as another language, so a missing translation never
+  ships under another language's name; `--own` says the narration really is in `--lang`.
+- With it: each translated sentence shown while its original sentence is spoken, once each time the video
+  plays it, never over a pause alone (its words spread by length over that speech, each word in the part of it
+  the video plays that holds most of its share; pauses cut or added are fine; never across a pause of a
+  second or more; Japanese, Chinese, Thai, Khmer, Lao and Burmese split into their
+  words first); once the dub is placed from that text (the paragraphs it recorded, word for word, runs of spaces
+  as one: "nowhere" isn't "now here"), timed on the
+  dubbed voice (made again after placing). `--on original` keeps a translation on the original voice
+  (subtitles over the original speech), `--on dub` insists on the dub; a file on the voice the language's
+  `subtitles.<code>.srt` doesn't follow goes to its own `--out`, never that file (refused, naming it).
+- A translated sentence the video plays only in part (a word cut from inside, or by the video's end or a
+  stretch's edge, or its parts played out of order: "car." before "Red") stops the run: its translation may no longer say what is heard ("Do not enter." with "not"
+  cut reads "Do enter.", and "No entres." would still show). Nothing is written, a file from before is kept,
+  and the run exits 2 naming each such sentence and what is heard of it ("Do ... enter."), with the ways on:
+  play the whole sentence, move the stretch's edge, or translate the line as heard and run again with
+  `--as-heard` (the translation then spread over the words heard). In a project the translation is the
+  language's own narration.txt, so for a short the way on is the edge. YouTube's check warns about such a
+  sentence; it can't tell whether its subtitles say what is heard.
+- A stretch of the video (a short): `--from <s> --to <s> --out <file>` writes only what is heard there, timed
+  from its start, to its own file (the short's folder: a whole video's `subtitles.<code>.srt`, in
+  `languages/<code>/`, `youtube/` or `youtube/<code>/`, in a project or beside media outside one, or that file
+  by another name, is refused); a word within a microsecond of `--from` or `--to` is outside it (give the
+  edges as snap printed them); it says when an edge cuts a word or a sentence, and where that sentence starts
+  or ends; a translated sentence it cuts stops the run, as above, saying where all of it runs.
+- Every cue ends after it starts and starts no earlier than the one before ends, after spacing, clipping and
+  rounding: one left with no time joins the cue before when both are narration and fit two lines together
+  (said in a note); else nothing is written, a file from before is kept, and the run exits 2 naming it (end
+  later, or a shorter translation).
+  `--vertical` makes lines for captions burned into a 9:16 frame (18 characters; Japanese, Chinese and
+  Korean 10, Thai, Khmer, Lao and Burmese 16).
+- `--out <file.vtt>` writes WebVTT, for Bluesky. `--out` ends in .srt or .vtt and is never a file the run reads
+  (by its path, or the same file by another name, a hard link), so a run with nothing heard never removes one;
+  a file is written as a new one renamed over the old, so another name for the old keeps its bytes.
+- The words are taken where they are heard, by `scripts/heard.ts`, which subtitles.ts, youtube.ts's check
+  and shorts.ts's snap share. First, which played file they were timed on, among every one the mix included:
+  by its sha256 (the mix's as its record gives it; with no `audioSha256`, for a path the words name, the sha256
+  the mix's record kept at that path while it holds, before another name for the same file now, so a take
+  renamed or replaced since is still placed where the mix plays it, else the sha256 of the file there now), else
+  a path the words name, else a name only one played file has. A name several played files share, with nothing
+  saying which, is refused, not guessed: where there are timed words to place, subtitles.ts exits 2 (notes
+  alone are written), youtube.ts's `check --full` fails and `snap` refuses until words.json gives the file's
+  path or `audioSha256`. Then each file video.json plays is taken on
+  its own: the video's mix
+  (`audio/mix.wav`) when its record (`audio/mix.wav.request.json`) was made from these words (it holds this
+  words.json's sha256) and the mix is the one it made (its `outputs` sha256): wherever the mix plays the file
+  the words were timed on, each voice block and the music by its sha256, a word at its time plus that block's
+  placement while the block plays it, to the sample (one recording placed twice is heard twice, and a word
+  across two blocks that carry on one another once; a song the mix trims loses the lyrics it cut), or as they
+  are when the file found is the mix itself; a mix that never played their file
+  holds none of them when the video plays that file itself; the words' own file; music aside. Then onto the
+  video's clock through those segments: `at` plus the time past `from`, edges exact to the microsecond as the
+  render cuts them, segments that continue each other as one (the same clock and windows that touch, each to a
+  half a sample at 48 kHz, 10.4 µs, what the mix places to: a take played raw and then inside its mix carries
+  on), a word cut to its segment, one in no segment
+  left out (not heard), a segment played twice heard twice; before a render, the video ends where its render will, in whole frames
+  (its length, a last segment's `at + dur` as given, times video.json's fps, 60 when it gives none, rounded:
+  4.015 s at 30 fps ends at 4.000, and 49/48 s at 24 fps is 25 frames). None of them: their own times, with a note saying
+  which failed (a mix the video doesn't play, words retimed since, a mix replaced since). The engine's scenes
+  read words.json's own times, so a video that places its voice elsewhere shows its words early in its scenes;
+  the subtitles follow the sound.
+- Media outside a project: `--words <words.json> [--translation <narration.txt>] --out <file>`.
+- Lines and speeds follow Netflix's guides (42 characters a line, Japanese 13, Korean and Chinese 16; two
+  lines; 5/6 s to 7 s on screen). They carry the narration word for word, so a fast voice reads fast: the
+  report gives the speed against the language's guide, to mention, not to fix by cutting words.
+- Japanese and Chinese have no spaces: a space after each sentence's last mark in `narration.txt` lets the
+  dub time each sentence (the voice doesn't read spaces); the subtitles leave the spaces out. Thai has none
+  between words either, only between phrases: its lines break between words (35 a line, Netflix's Thai guide),
+  and words timed one by one are joined with none. Khmer, Lao and Burmese, with no Netflix guide, take Thai's.
+- Words the picture shows in the video's language while nobody speaks (a count, a label) can get timed notes,
+  their spaces kept as written (Thai "สวัสดี ครับ"):
+  `languages/<code>/notes.tsv`, `time<TAB>seconds<TAB>[the words]`, placed where no narration subtitle is (an
+  older project's `youtube/<code>/notes.tsv` is read when the new folder has none and it was written for the
+  text used: the same narration.txt there, or none for the video's own language; else it is left out, and
+  said).
+
+## The dubbed tracks
+
+references/dub.md is the method (the job, its cap and ledger, placing, mixing, checks). What matters to the
+user: the track replaces the narration, keeps the music and effects as the video has them, and is as long
+as the video, so it plays in sync with it; the picture isn't changed (its words stay in the original
+language). Each language's track is checked against the video and the original mix by `dub.py verify`.
+Where a dubbed track can be uploaded beside the video (YouTube, a Facebook Page) it is one file among the
+video's tracks; everywhere else a language with a dub is its own upload, its own short or post.
+
+## Where the files are
+
+`videos/<video>/languages/<code>/`: `narration.txt` (a translation; none for the video's own language),
+`subtitles.<code>.srt`, `notes.tsv`, and with a dub `mix.wav` and its record (the dub's working files stay
+in `dub/<code>/`). The delivery's own files go where its skill puts them (`youtube/<code>/`,
+`shorts/<name>/`, `posts/`). A project from before 0.24.0 has its translations in `youtube/<code>/` (and
+the video's own subtitles in `youtube/`): subtitles.ts, dub.py, shorts.ts and youtube.ts read and write a
+translation there while that folder holds its `narration.txt` and `languages/<code>/` doesn't, and the video's
+own subtitles at `youtube/subtitles.<code>.srt` while `languages/<code>/` has none, so an upload that used
+that file gets the new words. `youtube.ts srt`, the older command, writes them there in any project while
+`languages/<code>/` has none, even after a run with nothing heard removed the file; a run with nothing heard
+that removes `languages/<code>/`'s copy removes the older one too, so it isn't read as current again. Nothing is moved, so no paid file is made again; a new language goes in
+`languages/`, and where both places hold one, `languages/` is read and the other named as an older copy.
+
+## Sources
+
+Ranking: bemultilingual.ca/blog/youtube-languages (read 2026-11-17). Subtitle lines and speeds: Netflix's
+timed-text style guides (partnerhelp.netflixstudios.com: general requirements, article 215758617; timing,
+360051554394; the guides for each language, read 2026-11-17). Where each platform takes subtitle files and
+extra audio tracks: social-package's references/platforms.md (read 2026-12-11).

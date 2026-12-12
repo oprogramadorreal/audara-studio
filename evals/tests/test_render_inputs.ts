@@ -18,6 +18,8 @@ const helperSource = [
   declaration('const samePath = ', '\n};'),
   seconds,
   declaration('function planPieces(', '\n}'),
+  declaration('function commentsBlanked(', '\n}'),
+  declaration('function importGlobs(', '\n}'),
   declaration('function inputsFingerprint(', '\n}'),
   declaration('function shotManifests(', '\n}'),
   declaration('function draftShots(', '\n}'),
@@ -34,6 +36,7 @@ type Piece = [number, number];
 type Opened = Map<string, Record<string, unknown> | null>;
 type Helpers = {
   inputsFingerprint(browser: string, skip: string[]): string;
+  importGlobs(text: string, file: string): { take: string[]; drop: string[] }[] | null;
   shotManifests(): string;
   draftShots(opened: Opened): { shot: string; dir: string; draft: boolean }[];
   shotOfManifest(url: string, served: string): string | null;
@@ -45,7 +48,7 @@ type Helpers = {
   finalCommand(drafts: string[], scale: number): string;
 };
 const makeHelpers = new Function('path', 'existsSync', 'lstatSync', 'readdirSync', 'readFileSync', 'PROJECT', 'Bun', 'process',
-  `${compiled}\nreturn { inputsFingerprint, planPieces, shotManifests, draftShots, shotOfManifest, otherVersions, finalCommand, shotReads, open: (first) => { OPENED = openedManifests(first); } };`) as (...args: unknown[]) => Helpers;
+  `${compiled}\nreturn { inputsFingerprint, importGlobs, planPieces, shotManifests, draftShots, shotOfManifest, otherVersions, finalCommand, shotReads, open: (first) => { OPENED = openedManifests(first); } };`) as (...args: unknown[]) => Helpers;
 const tempRoot = realpathSync(os.tmpdir());
 const scratch = mkdtempSync(path.join(tempRoot, 'audara-render-inputs-test-'));
 const helpers = makeHelpers(path, existsSync, lstatSync, readdirSync, readFileSync, scratch, Bun,
@@ -53,7 +56,7 @@ const helpers = makeHelpers(path, existsSync, lstatSync, readdirSync, readFileSy
 const out = path.join(scratch, 'videos', 'one', 'final.mp4');
 const skipped = [out, `${out}.part`, `${out}.pieces`];
 const fingerprint = () => helpers.inputsFingerprint('fixture-chrome', skipped);
-function write(name: string, text: string) {
+function write(name: string, text: string | Uint8Array) {
   const file = path.join(scratch, name);
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, text);
@@ -256,6 +259,384 @@ test('source Markdown and a nested youtube folder remain inputs', () => {
     check(fingerprint() !== before, `${name} was incorrectly excluded`);
   }
 });
+// (what shorts, social-package, subtitles.ts and dub.py write beside a video: none of it is read by a render)
+const DELIVERED = [
+  'videos/one/shorts/teaser/posts/x/en/text.txt', 'videos/one/shorts/teaser/short.json', 'videos/one/shorts/teaser/es-dub.ass',
+  'videos/one/posts/linkedin/en/text.txt', 'videos/two/posts/x/en/text.txt', 'videos/one/youtube/title.txt',
+];
+// (a scene or video.json can read these: a dub's track, its placed words)
+const READABLE = [
+  'videos/one/languages/es/subtitles.es.srt', 'videos/one/languages/es/narration.txt', 'videos/one/languages/es/mix.wav',
+  'videos/one/dub/es/audio/voice.wav', 'videos/one/dub/es/data/words-placed.json', 'videos/one/dub/job.json',
+];
+test('a video\'s delivery folders (its YouTube package, shorts and posts), edited or new, stay excluded', () => {
+  const before = fingerprint();
+  for (const name of DELIVERED) edit(name);
+  check(fingerprint() === before, 'an edit in a delivery folder invalidated resume');
+  for (const name of ['videos/one/shorts/second/short.json', 'videos/one/shorts/second/posts/tiktok/es/text.txt', 'videos/one/posts/bluesky/en/text.txt',
+    'videos/one/youtube/es/title.txt']) write(name, 'new');
+  check(fingerprint() === before, 'a new file in a delivery folder invalidated resume');
+});
+test('a video\'s languages/ and dub/ stay inputs (a scene can import a dub\'s placed words; video.json can play its track)', () => {
+  for (const name of READABLE) {
+    const before = fingerprint();
+    edit(name);
+    check(fingerprint() !== before, `${name} was excluded, but a render can read it`);
+  }
+  const before = fingerprint();
+  write('videos/one/dub/fr/data/words-placed.json', '{}');
+  check(fingerprint() !== before, 'a new dub placement was excluded');
+});
+test('a delivery folder a source names (a scene importing a short\'s record) is an input again, in every video', () => {
+  const scene = 'videos/one/scenes/badge.ts';
+  write(scene, "import short from '../shorts/teaser/short.json';\nexport default short;\n");
+  const before = fingerprint();
+  edit('videos/one/shorts/teaser/short.json');
+  check(fingerprint() !== before, 'a short.json a scene imports was excluded');
+  const mid = fingerprint();
+  write('videos/two/shorts/other/short.json', '{}');
+  check(fingerprint() !== mid, 'another video\'s shorts/ was excluded while a source names shorts/');
+  const posts = fingerprint();
+  edit('videos/one/posts/linkedin/en/text.txt');
+  check(fingerprint() === posts, 'posts/, which no source names, invalidated resume');
+  rmSync(path.join(scratch, scene));
+  const gone = fingerprint();
+  edit('videos/one/shorts/teaser/short.json');
+  check(fingerprint() === gone, 'shorts/ stayed an input once no source named it');
+});
+test('a delivery folder named only by another one a scene imports is an input too (shorts/ re-exporting posts/)', () => {
+  const scene = 'videos/one/scenes/title.ts', relay = 'videos/one/shorts/title/index.ts', data = 'videos/one/posts/launch/title.json';
+  write(scene, "export { default } from '../shorts/title';\n");
+  write(relay, "export { default } from '../../posts/launch/title.json';\n");
+  write(data, '{"text": "Launch day"}');
+  const before = fingerprint();
+  write(data, '{"text": "New launch day"}');
+  check(fingerprint() !== before, 'a posts/ file reached through shorts/ was excluded');
+  for (const f of [scene, relay, data]) rmSync(path.join(scratch, f));
+  const after = fingerprint();
+  edit('videos/one/posts/linkedin/en/text.txt');
+  check(fingerprint() === after, 'posts/ stayed an input once nothing reached it');
+});
+test('a directory import (../shorts, its index re-exporting posts/) makes both inputs', () => {
+  const scene = 'videos/one/scenes/title.ts', relay = 'videos/one/shorts/index.ts', data = 'videos/one/posts/launch/title.json';
+  write(scene, "export { default } from '../shorts';\n");
+  write(relay, 'export { default } from "../posts/launch/title.json";\n');
+  write(data, '{"text": "Launch day"}');
+  const before = fingerprint();
+  write(data, '{"text": "New launch day"}');
+  check(fingerprint() !== before, 'a posts/ file reached through a directory import of shorts was excluded');
+  for (const f of [scene, relay, data]) rmSync(path.join(scratch, f));
+  // (a word alone, "shorts" in a sentence or a label, isn't a path)
+  write(scene, "export const label = 'Make shorts from posts';\n");
+  const quiet = fingerprint();
+  edit('videos/one/posts/linkedin/en/text.txt');
+  check(fingerprint() === quiet, 'a sentence naming shorts and posts made them inputs');
+  rmSync(path.join(scratch, scene));
+});
+test('a .mts module re-exporting ../shorts/ and a path in another case (../Shorts/) make shorts an input', () => {
+  const data = 'videos/one/shorts/label.json';
+  write(data, '{"text": "Label"}');
+  for (const [file, text] of [['videos/one/scenes/title.mts', "export { default } from '../shorts/label.json';\n"],
+    ['videos/one/scenes/title.ts', "export { default } from '../Shorts/label.json';\n"]] as const) {
+    write(file, text);
+    const before = fingerprint();
+    write(data, '{"text": "New label"}');
+    check(fingerprint() !== before, `${file} (${text.trim()}) left shorts/ out`);
+    write(data, '{"text": "Label"}');
+    rmSync(path.join(scratch, file));
+  }
+  rmSync(path.join(scratch, data));
+});
+test('a delivery folder holding a file a source\'s import.meta.glob takes (a timeline\'s ./**/short.json, no folder named) is an input again, that folder alone', () => {
+  const timeline = 'videos/one/timeline.ts', other = 'videos/two/shorts/other/short.json';
+  write(timeline, "const shorts = import.meta.glob('./**/short.json', { eager: true });\nexport default shorts;\n");
+  write(other, '{}');
+  const before = fingerprint();
+  edit('videos/one/shorts/teaser/short.json');
+  check(fingerprint() !== before, 'a short.json the timeline\'s glob takes was excluded');
+  const mid = fingerprint();
+  edit('videos/one/posts/linkedin/en/text.txt');
+  edit(other);
+  check(fingerprint() === mid, 'a folder the glob takes nothing from (posts/, another video\'s shorts/) invalidated resume');
+  rmSync(path.join(scratch, timeline));
+  const gone = fingerprint();
+  edit('videos/one/shorts/teaser/short.json');
+  check(fingerprint() === gone, 'shorts/ stayed an input once no glob took from it');
+});
+test('a delivery folder a glob in another one takes is an input too (a scene\'s glob taking a short\'s index.ts, whose glob takes a post\'s data)', () => {
+  const scene = 'videos/one/scenes/cards.ts', relay = 'videos/one/shorts/cards/index.ts', data = 'videos/one/posts/launch/title.json';
+  write(scene, "export default import.meta.glob('../*/*/index.ts', { eager: true });\n");
+  write(relay, "export default import.meta.glob('../../*/launch/*.json', { eager: true });\n");
+  write(data, '{"text": "Launch day"}');
+  const before = fingerprint();
+  write(data, '{"text": "New launch day"}');
+  check(fingerprint() !== before, 'a posts/ file reached through a glob in shorts/ was excluded');
+  for (const f of [scene, relay, data]) rmSync(path.join(scratch, f));
+});
+test('the template\'s own globs (/videos/*/video.json, /videos/*/timeline.ts, /videos/*/data/*.json) and its comments leave every delivery folder out', () => {
+  // (its src/, index.html and example video as shipped, beside the fixtures; a file one of those has kept)
+  const template = path.dirname(path.dirname(renderer));
+  const copied = ['index.html', ...['src', 'videos/example'].flatMap((d) => readdirSync(path.join(template, d), { recursive: true }).map((f) => path.join(d, String(f))))]
+    .filter((f) => lstatSync(path.join(template, f)).isFile() && !existsSync(path.join(scratch, f)));
+  // (files a segment deeper than the template's patterns: a * doesn't take a folder's /)
+  const near = ['videos/one/shorts/teaser/video.json', 'videos/one/posts/data/words.json', 'videos/one/youtube/timeline.ts'];
+  try {
+    for (const f of copied) write(f, readFileSync(path.join(template, f)));
+    check(copied.some((f) => readFileSync(path.join(template, f), 'utf8').includes('import.meta.glob(')), `no glob among the template's files copied: ${copied.join(', ')}`);
+    for (const f of near) write(f, '{}');
+    const before = fingerprint();
+    for (const name of [...DELIVERED, ...near]) edit(name);
+    check(fingerprint() === before, 'with the template\'s globs, an edit in a delivery folder invalidated resume');
+  } finally {
+    for (const f of [...copied, ...near]) rmSync(path.join(scratch, f), { force: true });
+  }
+});
+test('a glob whose patterns its text doesn\'t give (a variable, a ${}, an alias, a base) makes every delivery folder, in every video, an input', () => {
+  const scene = 'videos/one/scenes/any.ts';
+  for (const text of [
+    "const pattern = './**/*.txt';\nexport default import.meta.glob(pattern);\n",
+    "const kind = 'text';\nexport default import.meta.glob(`./**/${kind}.txt`);\n",
+    "export default import.meta.glob(['./*.ts', '@/**/*.txt']);\n",
+    "export default import.meta.glob('./*.txt', { base: '../..' });\n",
+  ]) {
+    write(scene, text);
+    const before = fingerprint();
+    edit('videos/two/posts/x/en/text.txt');
+    check(fingerprint() !== before, `${text.trim()} left another video's posts/ out`);
+  }
+  rmSync(path.join(scratch, scene));
+});
+test('a file a glob leaves out (a ! pattern) doesn\'t make its delivery folder an input; another the glob takes there does', () => {
+  const timeline = 'videos/one/timeline.ts', cover = 'videos/one/shorts/teaser/cover.json';
+  write(timeline, "export default import.meta.glob(['./**/*.json', '!**/short.json'], { eager: true });\n");
+  const before = fingerprint();
+  edit('videos/one/shorts/teaser/short.json');
+  check(fingerprint() === before, 'a short.json the glob leaves out invalidated resume');
+  write(cover, '{}');
+  const taken = fingerprint();
+  edit('videos/one/shorts/teaser/short.json');
+  check(fingerprint() !== taken, 'with a file the glob takes in it, shorts/ was excluded');
+  for (const f of [timeline, cover]) rmSync(path.join(scratch, f));
+});
+test('a ! pattern leaves out only what it names in its own case, as Vite\'s matcher does (!**/SHORT.json leaves short.json in); one taken matches in any case', () => {
+  const timeline = 'videos/case/timeline.ts', short = 'videos/case/shorts/teaser/short.json';
+  write(short, '{}');
+  write(timeline, "export default import.meta.glob(['./**/*.json', '!**/SHORT.json'], { eager: true });\n");
+  const before = fingerprint();
+  edit(short);
+  check(fingerprint() !== before, 'a short.json a ! pattern in another case doesn\'t leave out was excluded');
+  for (const text of ["export default import.meta.glob(['./**/*.json', '!**/short.json'], { eager: true });\n", "export default import.meta.glob('./**/*.txt', { eager: true });\n"]) {
+    write(timeline, text);
+    const same = fingerprint();
+    edit(short);
+    check(fingerprint() === same, `${text.trim()}: shorts/ was made an input`);
+  }
+  write(timeline, "export default import.meta.glob('./**/SHORT.JSON', { eager: true });\n");
+  const upper = fingerprint();
+  edit(short);
+  check(fingerprint() !== upper, 'a short.json a pattern taken in another case names was excluded');
+  for (const f of [timeline, short]) rmSync(path.join(scratch, f));
+});
+test('a ! pattern leaves out nothing when its folder before any wildcard is above the one its call\'s taken patterns share, as Vite\'s matcher reads it; one inside it does', () => {
+  const timeline = 'videos/one/timeline.ts';
+  write(timeline, "export default import.meta.glob(['./**/*.json', '!/videos/*/*/*/short.json'], { eager: true });\n");
+  const before = fingerprint();
+  edit('videos/one/shorts/teaser/short.json');
+  check(fingerprint() !== before, 'a short.json a ! pattern from above the call\'s folder leaves in was excluded');
+  write(timeline, "export default import.meta.glob(['./**/*.json', '!./*/*/short.json', '!/videos/one/*/*/*/short.json'], { eager: true });\n");
+  const inside = fingerprint();
+  edit('videos/one/shorts/teaser/short.json');
+  check(fingerprint() === inside, 'a short.json a ! pattern from the call\'s folder leaves out invalidated resume');
+  rmSync(path.join(scratch, timeline));
+});
+test('a pattern is normalized as Vite joins it to its folder (/videos/./one, /videos//one, a ./ or x/.. among its wildcards); one reaching out of the project, or a ** one its normalizing turns into another, makes every delivery folder an input', () => {
+  const timeline = 'videos/one/timeline.ts';
+  for (const pattern of ['/videos/./one/**/short.json', '/videos//one/**/short.json', '/videos/one/**/./short.json', '/videos/x/../one/*//*/short.json', './/*/teaser/../teaser/short.json']) {
+    write(timeline, `export default import.meta.glob('${pattern}', { eager: true });\n`);
+    const before = fingerprint();
+    edit('videos/one/shorts/teaser/short.json');
+    check(fingerprint() !== before, `${pattern}: a short.json the glob takes was excluded`);
+    const mid = fingerprint();
+    edit('videos/two/posts/x/en/text.txt');
+    check(fingerprint() === mid, `${pattern}: another video's posts/ was made an input`);
+  }
+  for (const pattern of ['../../../*/videos/one/**/short.json', '/../*/videos/one/**/short.json', '**/../one/*.json']) {
+    write(timeline, `export default import.meta.glob('${pattern}', { eager: true });\n`);
+    const before = fingerprint();
+    edit('videos/two/posts/x/en/text.txt');
+    check(fingerprint() !== before, `${pattern} left another video's posts/ out`);
+  }
+  rmSync(path.join(scratch, timeline));
+});
+test('a pattern\'s trailing / is dropped, as Vite\'s matcher drops it (./**/*.json/, /videos/one/tmp/../**/*.json/, ./**/short.json//)', () => {
+  const timeline = 'videos/one/timeline.ts';
+  for (const pattern of ['./**/*.json/', '/videos/one/tmp/../**/*.json/', './**/short.json//', '/videos/one/shorts/teaser/short.json/']) {
+    write(timeline, `export default import.meta.glob('${pattern}', { eager: true });\n`);
+    const before = fingerprint();
+    edit('videos/one/shorts/teaser/short.json');
+    check(fingerprint() !== before, `${pattern}: a short.json the glob takes was excluded`);
+    const mid = fingerprint();
+    edit('videos/two/posts/x/en/text.txt');
+    check(fingerprint() === mid, `${pattern}: another video's posts/ was made an input`);
+  }
+  rmSync(path.join(scratch, timeline));
+});
+test('a call\'s options are read: eager, import, query and as leave its patterns as they are; caseSensitive, exhaustive, base, another key, a spread, a computed key or options that aren\'t an object literal make every delivery folder an input', () => {
+  // (aΣ-1 lowercases to aς-1: a case-insensitive *σ-1 takes it in Vite, and neither its exact nor its lowercase match does here)
+  const timeline = 'videos/one/timeline.ts', sigma = 'videos/one/shorts/teaser/a\u{3A3}-1.json';
+  write(sigma, '{}');
+  for (const options of ["{ eager: true, caseSensitive: false }", "{ 'caseSensitive': false }", "{ exhaustive: true }", "{ eager: true, base: './shorts' }", "{ eager: true, ...more }",
+    "{ ['eager']: true }", "options", "{ eager: true }, more", "{ eager }", "{ weird: 1 }"]) {
+    write(timeline, `const options = {}, more = {};\nexport default import.meta.glob('./**/*\u{3C3}-1.json', ${options});\n`);
+    const before = fingerprint();
+    edit(sigma);
+    check(fingerprint() !== before, `${options}: a file the glob may take was excluded`);
+    const mid = fingerprint();
+    edit('videos/two/posts/x/en/text.txt');
+    check(fingerprint() !== mid, `${options} left another video's posts/ out`);
+  }
+  for (const options of ["{ eager: true, import: 'default', query: { caseSensitive: 'no', size: [1, 2] } }", "{ 'eager': true, as: 'raw', }", "{ query: `?raw${''}` }", "{}"]) {
+    write(timeline, `export default import.meta.glob('./**/short.json', ${options});\n`);
+    const before = fingerprint();
+    edit('videos/one/shorts/teaser/short.json');
+    check(fingerprint() !== before, `${options}: a short.json the glob takes was excluded`);
+    const mid = fingerprint();
+    edit('videos/two/posts/x/en/text.txt');
+    check(fingerprint() === mid, `${options}: another video's posts/ was made an input`);
+  }
+  for (const f of [timeline, sigma]) rmSync(path.join(scratch, f));
+});
+test('a ** pattern left out is read from the folder the taken ones share, as Vite\'s matcher reads it (below shorts/teaser/, **/teaser/* leaves nothing out); with a ** one taken, from anywhere', () => {
+  const file = path.join('videos', 'one', 'timeline.ts');
+  const read = (globs: string[]) => JSON.stringify(helpers.importGlobs(`export default import.meta.glob(${JSON.stringify(globs)});\n`, file));
+  check(read(['./shorts/teaser/*', '!**/teaser/*']) === JSON.stringify([{ take: ['videos/one/shorts/teaser/*'], drop: ['videos/one/shorts/teaser/**/teaser/*'] }]), read(['./shorts/teaser/*', '!**/teaser/*']));
+  check(read(['./**/*.json', '!**/teaser/*']) === JSON.stringify([{ take: ['videos/one/**/*.json'], drop: ['videos/one/**/teaser/*'] }]), read(['./**/*.json', '!**/teaser/*']));
+  check(read(['**/*.json', '!**/teaser/*', '!./a/*']) === JSON.stringify([{ take: ['**/*.json'], drop: ['**/teaser/*'] }]), read(['**/*.json', '!**/teaser/*', '!./a/*']));
+});
+test('a ? in a pattern, taken or left out, makes every delivery folder an input (Vite\'s matcher reads one UTF-16 unit for it, Bun.Glob a character)', () => {
+  const timeline = 'videos/one/timeline.ts', odd = 'videos/one/shorts/teaser/t\u{1F680}o.json';
+  write(odd, '{}');
+  for (const text of ["export default import.meta.glob('./**/t??o.json', { eager: true });\n", "export default import.meta.glob(['./**/*.json', '!**/t?o.json'], { eager: true });\n"]) {
+    write(timeline, text);
+    const before = fingerprint();
+    edit(odd);
+    check(fingerprint() !== before, `${text.trim()}: a file Vite's matcher takes was excluded`);
+    const mid = fingerprint();
+    edit('videos/two/posts/x/en/text.txt');
+    check(fingerprint() !== mid, `${text.trim()} left another video's posts/ out`);
+  }
+  for (const f of [timeline, odd]) rmSync(path.join(scratch, f));
+});
+test('a pattern taken matches as written as well as in any case (a final sigma lowercases by its neighbours)', () => {
+  // (a capital sigma after a letter and before a -, aΣ-1, lowercases to a final sigma; after a *, *Σ-1, it doesn't)
+  const timeline = 'videos/one/timeline.ts', sigma = 'videos/one/shorts/teaser/a\u{3A3}-1.json';
+  write(sigma, '{}');
+  write(timeline, "export default import.meta.glob('./*/*/*\u{3A3}-1.json', { eager: true });\n");
+  const before = fingerprint();
+  edit(sigma);
+  check(fingerprint() !== before, 'a file the pattern takes as written was excluded');
+  for (const f of [timeline, sigma]) rmSync(path.join(scratch, f));
+});
+test('a line comment and a #! line end at any line terminator (LF, CR, U+2028, U+2029), as Vite reads them; a string may hold U+2028 and U+2029, and continue past a CR LF after a backslash', () => {
+  const timeline = 'videos/one/timeline.ts', call = "export default import.meta.glob('./**/short.json', { eager: true });\n";
+  for (const text of [`// trace\u{2028}${call}`, `// trace\u{2029}${call}`, `// trace\r${call}`, `#!/usr/bin/env bun\u{2028}${call}`, `#!/usr/bin/env bun\r${call}`,
+    `export const s = 'a\u{2028}b\u{2029}c';\n${call}`, `export const s = 'a\\\r\nb';\r\n${call}`]) {
+    write(timeline, text);
+    const before = fingerprint();
+    edit('videos/one/shorts/teaser/short.json');
+    check(fingerprint() !== before, `${JSON.stringify(text)}: a short.json the glob takes was excluded`);
+    const mid = fingerprint();
+    edit('videos/two/posts/x/en/text.txt');
+    check(fingerprint() === mid, `${JSON.stringify(text)}: another video's posts/ was made an input`);
+  }
+  // (a regular expression can't hold one: one left open at it loses the reading)
+  write(timeline, `export const r = /a\u{2028}b/;\n${call}`);
+  const before = fingerprint();
+  edit('videos/two/posts/x/en/text.txt');
+  check(fingerprint() !== before, 'a regular expression broken by a U+2028 left another video\'s posts/ out');
+  rmSync(path.join(scratch, timeline));
+});
+test('a ! pattern doesn\'t leave out a file below a folder whose name starts with a dot (Vite\'s ** and * don\'t reach it, Bun.Glob\'s do)', () => {
+  const timeline = 'videos/case/timeline.ts', draft = 'videos/case/shorts/.drafts/cut.json';
+  write(draft, '{}');
+  write(timeline, "export default import.meta.glob(['./*/.drafts/*.json', '!**/*.json'], { eager: true });\n");
+  const before = fingerprint();
+  edit(draft);
+  check(fingerprint() !== before, 'a file in a dot folder a ! pattern\'s ** doesn\'t reach in Vite was excluded');
+  for (const f of [timeline, draft]) rmSync(path.join(scratch, f));
+});
+test('a pattern with more than *, **, ?, {a,b} and plain text (a [class], a POSIX class, an escape, a group, ** inside a name, nested braces), taken or left out, makes every delivery folder, in every video, an input', () => {
+  const scene = 'videos/one/timeline.ts';
+  for (const pattern of ["'./**/[[:alpha:]]*.json'", "'./**/[s]hort.json'", "'./**/s\\\\hort.json'", "'./**/(short).json'", "'./**short.json'", "'./**/{short,{cover,x}}.json'",
+    "['./*.ts', '!**/[[:alpha:]]*.json']", "['./*.ts', '!./(a|b)/*.json']"]) {
+    write(scene, `export default import.meta.glob(${pattern}, { eager: true });\n`);
+    const before = fingerprint();
+    edit('videos/two/posts/x/en/text.txt');
+    check(fingerprint() !== before, `${pattern} left another video's posts/ out`);
+  }
+  rmSync(path.join(scratch, scene));
+});
+test('comments are blanked before a glob is read, as Vite does: a call with one before its ( or among its arguments counts; one in a comment or a string doesn\'t; the name in code that isn\'t a call, or a file whose reading loses its way, makes every delivery folder an input', () => {
+  const timeline = 'videos/one/timeline.ts';
+  for (const text of ["export default import.meta.glob /* trace */ ('./**/short.json', { eager: true });\n",
+    "export default import.meta.glob(\n  // the shorts' records\n  './**/short.json', /* every one */ { eager: true },\n);\n"]) {
+    write(timeline, text);
+    const before = fingerprint();
+    edit('videos/one/shorts/teaser/short.json');
+    check(fingerprint() !== before, `${JSON.stringify(text)}: a short.json the glob takes was excluded`);
+    const mid = fingerprint();
+    edit('videos/two/posts/x/en/text.txt');
+    check(fingerprint() === mid, `${JSON.stringify(text)}: another video's posts/ was made an input`);
+  }
+  write(timeline, "// an import.meta.glob(pattern) would tie every file\n/* import.meta.glob(other) */\nexport const note = 'import.meta.glob(pattern)', path = `${'a'}/import.meta.glob(x)`, re = /import.meta.glob(y)/;\n");
+  const quiet = fingerprint();
+  edit('videos/two/posts/x/en/text.txt');
+  check(fingerprint() === quiet, 'a glob named in a comment, a string or a regular expression made the delivery folders inputs');
+  for (const text of ["export const g = typeof import.meta.glob;\n", "function f() {}\n/x/.test('') && import.meta.glob('./a/*.json');\n",
+    "export default import.meta.glob('./a/*.json'); /* left open\n", "export const s = 'left open;\nexport default import.meta.glob('./a/*.json');\n"]) {
+    write(timeline, text);
+    const before = fingerprint();
+    edit('videos/two/posts/x/en/text.txt');
+    check(fingerprint() !== before, `${JSON.stringify(text)} left another video's posts/ out`);
+  }
+  rmSync(path.join(scratch, timeline));
+});
+test('the shipped render.ts, which names every delivery folder in its comments, makes none of them an input', () => {
+  const own = path.join(scratch, 'scripts', 'render.ts'), had = existsSync(own) ? readFileSync(own) : null;
+  mkdirSync(path.dirname(own), { recursive: true });
+  writeFileSync(own, readFileSync(renderer));
+  try {
+    for (const name of ['videos/one/posts/linkedin/en/text.txt', 'videos/one/shorts/teaser/short.json', 'videos/one/youtube/title.txt']) {
+      const before = fingerprint();
+      edit(name);
+      check(fingerprint() === before, `${name} invalidated resume with the shipped render.ts in the project`);
+    }
+    write('vite.config.ts', "// builds to dist/ (not posts/)\nexport default {};\n");
+    const before = fingerprint();
+    edit('videos/one/posts/linkedin/en/text.txt');
+    check(fingerprint() === before, 'a config naming posts/ made it an input');
+    const scene = 'videos/one/scenes/badge.ts';
+    write(scene, "import short from '../shorts/teaser/short.json';\nexport default short;\n");
+    const mid = fingerprint();
+    edit('videos/one/shorts/teaser/short.json');
+    check(fingerprint() !== mid, 'with the shipped render.ts, a short.json a scene imports was excluded');
+    rmSync(path.join(scratch, scene));
+  } finally {
+    if (had) writeFileSync(own, had); else rmSync(own);
+  }
+});
+test('a folder named like a delivery folder deeper in, or a video of that name, remains an input, as do the video\'s data and soundtrack', () => {
+  for (const name of ['videos/one/assets/posts/a.png', 'videos/one/assets/shorts/b.png', 'videos/one/scenes/languages/es.ts', 'videos/one/data/dub/es.json',
+    'src/scenes/shorts/x.ts', 'src/posts/card.ts', 'public/languages/es.png', 'footage/shorts/full/000001.jpg', 'videos/shorts/scenes/a.ts', 'videos/posts/video.json',
+    'videos/one/data/words.json', 'videos/one/data/audio.json', 'videos/one/audio/mix.wav']) {
+    const before = fingerprint();
+    edit(name);
+    check(fingerprint() !== before, `${name} was incorrectly excluded`);
+  }
+  const before = fingerprint();
+  write('videos/one/assets/posts/new.png', 'new');
+  check(fingerprint() !== before, 'a new file in videos/one/assets/posts/ was incorrectly excluded');
+});
 test('actual output, partial file and pieces inside a video stay excluded', () => {
   const before = fingerprint();
   write('videos/one/final.mp4', 'delivery');
@@ -318,7 +699,10 @@ try {
   for (const name of [
     'src/look.ts', 'src/plate.md', 'videos/one/video.json', 'videos/one/TREATMENT.md', 'videos/one/CRITIQUE.md',
     'videos/one/youtube/thumbnail.png', 'videos/one/assets/youtube/plate.png', 'videos/two/scenes/shared.ts',
-    'tsconfig.json', 'tsconfig.scripts.json', 'tsconfig.base.json', 'bun.lockb', 'footage/shot/full/000001.jpg',
+    'tsconfig.json', 'tsconfig.scripts.json', 'tsconfig.base.json', 'bun.lockb', 'footage/shot/full/000001.jpg', ...DELIVERED, ...READABLE,
+    'videos/one/assets/posts/a.png', 'videos/one/assets/shorts/b.png', 'videos/one/scenes/languages/es.ts', 'videos/one/data/dub/es.json',
+    'src/scenes/shorts/x.ts', 'src/posts/card.ts', 'public/languages/es.png', 'footage/shorts/full/000001.jpg', 'videos/shorts/scenes/a.ts', 'videos/posts/video.json',
+    'videos/one/data/words.json', 'videos/one/data/audio.json', 'videos/one/audio/mix.wav',
   ]) write(name, 'fixture');
   for (const [name, run] of cases) {
     try { await run(); passed++; console.log('PASS ' + name); }

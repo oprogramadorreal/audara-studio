@@ -87,7 +87,8 @@ viewers a place to leave. A stop the director asks for is made as asked, and its
 piece depends on is promised as a question, not given away. A video a feed plays on its own (Shorts, Reels)
 has no click to answer, so its first seconds make the promise themselves. A loop, a sting, a slot ad or a
 stream background needs no promise; a song's opening is the song's. A later cut that takes out what was promised says so and offers the version that keeps it. It stays a working promise: the
-youtube-package skill makes the final title and thumbnails from the finished video.
+youtube-package skill makes the final title and thumbnails from the finished video (social-package a post's
+words and cover elsewhere).
 
 ## Decide what's open, ask only what isn't yours
 
