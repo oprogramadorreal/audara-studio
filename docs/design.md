@@ -682,7 +682,12 @@ sources), shaped the split:
   a chain of links out of the project and back), so removal asks for proof instead of ruling out cases. The walk
   covers every video's whole folder and every folder its links reach, complete by construction rather than by
   known caption places (a short's caption folder linked between videos was missed), about 0.1 s for 20,000
-  files. Turned down: resolving only the known upload places beside a walk that stops at links, and walking the
+  files and 0.2 ms a link. Two places are the same only by the file system's identity (device and file number),
+  never by names folded alike (Windows keeps `k` and the Kelvin sign `K` apart, and a walk taking them for one
+  missed a link); a name not there yet is compared widely, so a match refuses. Every comparison of two paths
+  in a run or a check is told that way, and where it can't be told it takes the side that keeps a stale copy
+  noticed or refuses: an `--out` that only reads like the video's own file is refused (a look-alike folder left
+  a stale upload). Turned down: resolving only the known upload places beside a walk that stops at links, and walking the
   project outside its videos and their links (node_modules included); a stretch never removes it (an empty stretch written through a linked
   folder deleted a video's only subtitles). The video's language is the one its words declare
   (`source.language`, or `provenance.lang` after `align.py song`: correcting a transcript once let English

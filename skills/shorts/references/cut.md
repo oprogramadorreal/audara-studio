@@ -198,13 +198,15 @@ timestamps (`range.firstPts`, `range.endPts` in `range.timeBase`), with the cons
 delivers, from its first frame for its frames at the constant rate (`sound` in `--json`), which can end before the
 stretch's last stamped time: `snap` widens the range by whole frames until that sound carries every word asked
 for, and names a word it can't (`clipped`: at the picture's end, before the next word, or played only in part by
-the video's audio edit, with its length as spoken). The captions' edges, for
+the video's audio edit, its time as spoken beside the part heard). The captions' edges, for
 subtitles.ts, run from the first frame to where that sound ends (`captions` in `--json`, and a line of their own
 when they differ from the picture's: captions to the picture's end once showed the next word), and a range inside
 the given stretch is offered only for sentences judged on the words as spoken, before the picture's end or an
-audio edit cuts any: each word whole, played whole and inside the stretch, the sentences one run with no other
-word in their span or their cut's sound (ranges offered had begun inside the sentence before, taken in a
-sentence an edge cut, or ended on a word half played). With `--media`, snap reads the file at the rate `cut` uses: another `--fps`
+audio edit cuts any: each word whole, played whole and inside the stretch, played in the order spoken with
+nothing between, the sentences one run with no other word in their span or their cut's sound (ranges offered
+had begun inside the sentence before, taken in a sentence an edge cut, ended on a word half played, or read
+"go. Don't" where an edit swapped two words). Each edge's line gives the air the fitted cut has and the word
+that bounds it, saying so where `--pre` or `--post` got less than asked. With `--media`, snap reads the file at the rate `cut` uses: another `--fps`
 is refused (a 24 fps reading of a 30 fps file captioned a word its cut didn't play). `cut` prints a note
 when its sound ends early (a one-frame range once lost the only word in it, silently). A `--from` past the source's end, a stretch with no
 frame in it, or one that makes no whole frame at the constant rate (a single 120 fps frame made 24), is

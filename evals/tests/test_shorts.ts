@@ -99,9 +99,10 @@
 // frame on, its sound to the edge it picked and silence after (the words a range holds those in the sound its cut
 // delivers, a word it can't carry, the picture's end or an audio edit cut, said clipped; the captions' edges that
 // sound's, said apart from the picture's; the range inside the stretch the sentences as spoken wholly inside --from
-// and --to, each word heard whole, one run with no other word in its time (words that overlap, a sentence's end past
-// the picture's), offered only when its sound holds them and nothing else; with --media, the rate cut uses, another
-// --fps refused), and a cap
+// and --to, each word heard whole, one run with no other word in its time, played in the order spoken (words that
+// overlap, a sentence's end past the picture's, an edit that reverses or interleaves words), offered only when its
+// sound holds them and nothing else; a word heard in part, what is lost at each end; each edge's air the cut's; with
+// --media, the rate cut uses, another --fps refused), and a cap
 // showing at each slot the frame on screen then in the source's true time (a regular picture's on its grid from its
 // phase, an irregular one's by its own timestamps), its end kept (500 frames at 30 made 29.97 are 500; 30 on a
 // 1/40 s clock are 30; 26 at 50 fps on a 1/60 s clock, their times rounded up, down or to the nearest, 26, none
@@ -2729,8 +2730,9 @@ try {
     // before it by its start, whose end once let the cut start inside "Aa", none offered). 2: the
     // picture's end: "Next" 0.7-0.8 with its "end." at 1.1 s past a 1 s picture made "Middle. Next" whole; "Middle."
     // alone now. 3: an audio edit: a segment playing 0.1 s of "Final." (0.7-1.0) offered "Middle. Final." with
-    // nothing clipped; "Middle." alone now, "Final." in "clipped" with its length as spoken, and said; a segment from
-    // 0.55 s, halfway into "Middle.", offered it; none now)
+    // nothing clipped; "Middle." alone now, "Final." in "clipped" by its time as spoken, with the part heard, and said
+    // (codex's review of ad9174c: what is lost at each end); a segment from 0.55 s, halfway into "Middle.", offered
+    // it; none now)
     const Wt = (w: string, start: number, end: number) => ({ w, start, end });
     const one = (ws: ReturnType<typeof Wt>[]) => JSON.stringify({ lines: [{ words: ws }] });
     write('over1.json', one([Wt('Start.', 0.1, 0.4), Wt('Middle.', 0.5, 0.6), Wt('Long.', 0.7, 1.0), Wt('Short.', 0.75, 0.8)]));
@@ -2754,15 +2756,53 @@ try {
     };
     const e1 = edited({ file: 'audio/voice.wav', at: 0, from: 0, dur: 0.8 }, '0.25'), e2 = edited({ file: 'audio/voice.wav', at: 0.55, from: 0.55, dur: 0.7 }, '0.55');
     rmSync(path.join(root, v10), { recursive: true, force: true });
-    expect('snap: the range inside the stretch is judged on the words as spoken: overlapping words (a sentence --to cuts between two inside, a sentence\'s last word ending first) offer none, two inside that overlap are offered, --pre stopping at the end of the word before that ends last; a sentence the picture\'s end cuts, and one an audio edit plays in part, at its end or its start, left out, that word in "clipped" with its length as spoken, and said',
+    expect('snap: the range inside the stretch is judged on the words as spoken: overlapping words (a sentence --to cuts between two inside, a sentence\'s last word ending first) offer none, two inside that overlap are offered, --pre stopping at the end of the word before that ends last; a sentence the picture\'s end cuts, and one an audio edit plays in part, at its end or its start, left out, that word in "clipped" by its time as spoken, with the part heard, and said',
       o1.inward === null && o2.inward === null && o3.inward?.from === 0.5 && o3.inward?.to === 0.8 && o3.inward?.text === 'Middle. Long end.'
         && o4.inward?.from === 0.6 && o4.inward?.text === 'Cc. Dd.'
         && pe.inward?.from === 0.5 && pe.inward?.to === 0.6 && pe.inward?.text === 'Middle.'
-        && e1.inward?.from === 0.5 && e1.inward?.to === 0.6 && e1.inward?.text === 'Middle.' && JSON.stringify(e1.clipped) === JSON.stringify([{ w: 'Final.', start: 0.7, end: 0.8, spoken: 0.3 }])
-        && e1.notes?.some((x: string) => /^"Final\." is heard in part, 0\.100 s of its 0\.300 s \(0\.700-0\.800 s\): the video's audio plays only that much of it$/.test(x))
-        && e2.inward === null && JSON.stringify(e2.clipped) === JSON.stringify([{ w: 'Middle.', start: 0.55, end: 0.6, spoken: 0.1 }]),
+        && e1.inward?.from === 0.5 && e1.inward?.to === 0.6 && e1.inward?.text === 'Middle.' && JSON.stringify(e1.clipped) === JSON.stringify([{ w: 'Final.', start: 0.7, end: 1, heard: { from: 0.7, to: 0.8 } }])
+        && e1.notes?.some((x: string) => /^"Final\." is heard in part, 0\.100 s of its 0\.300 s \(0\.700-1\.000 s as spoken, 0\.700-0\.800 s heard\): its last 0\.200 s after the video's audio stops playing it$/.test(x))
+        && e2.inward === null && JSON.stringify(e2.clipped) === JSON.stringify([{ w: 'Middle.', start: 0.5, end: 0.6, heard: { from: 0.55, to: 0.6 } }]),
       [`overlap: ${JSON.stringify(o1.inward)}`, `in a sentence: ${JSON.stringify(o2.inward)}`, `both inside: ${JSON.stringify(o3.inward)}`, `air: ${JSON.stringify(o4.inward)}`, `picture end: ${JSON.stringify(pe.inward)} ${JSON.stringify(pe.notes)}`,
         `edit end: ${JSON.stringify(e1.inward)} ${JSON.stringify(e1.clipped)} ${JSON.stringify(e1.notes)}`, `edit start: ${JSON.stringify(e2.inward)} ${JSON.stringify(e2.clipped)}`].join('\n'));
+  }
+  {
+    // (codex's review of ad9174c. 1: the order played: an edit playing "go." before "Don't" offered "go. Don't" as the
+    // whole sentence "Don't go."; another putting "Wait." between them, "Don't Wait. go."; none now, and "Don't go."
+    // played in order still offered. 2: "Example." at -0.2-1.1 s on a 1 s picture, said heard 1.1 s of 1.3, all its
+    // loss at its start; 1.0 s now (the sound is 0-1 s), 0.2 s lost at its start and 0.1 s at its end, in "clipped"
+    // at -0.2-1.1 s, heard 0-1 s. 3: --pre 0.3 before "Cc." at 0.7 s, "Aa" ending at 0.6 s, said 0.3 s and the word
+    // before at 0.40 s ("bb."); 0.1 s now, "Aa" named, at 0.6 s in edges.from.lastBefore; --post 0.5 after it, "Dd." at
+    // 1.2 s, 0.3 s)
+    const Wo = (w: string, start: number, end: number) => ({ w, start, end });
+    const v11 = path.join('videos', 'v11');
+    const order = (segs: [number, number, number][], ws: ReturnType<typeof Wo>[]) => {
+      rmSync(path.join(root, v11), { recursive: true, force: true });
+      write(path.join(v11, 'video.json'), JSON.stringify({ fps: 30, duration: 2, audio: segs.map(([at, from, dur]) => ({ file: 'audio/voice.wav', at, from, dur })) }));
+      write(path.join(v11, 'data', 'words.json'), JSON.stringify({ audio: 'audio/voice.wav', lines: [{ words: ws }] }));
+      mkdirSync(path.join(root, v11, 'audio'), { recursive: true });
+      copyFileSync(path.join(root, 'tone2.wav'), path.join(root, v11, 'audio', 'voice.wav'));
+      return json(run(['snap', '--video', 'v11', '--from', '0.25', '--to', '0.95', '--pre', '0', '--post', '0', '--json']).out);
+    };
+    const go = [Wo('Start', 0.1, 0.4), Wo('here.', 0.42, 0.46), Wo("Don't", 0.5, 0.6), Wo('go.', 0.7, 0.8), Wo('Last.', 0.9, 1.2)];
+    const rev = order([[0, 0, 0.4], [0.5, 0.7, 0.1], [0.7, 0.5, 0.1], [0.9, 0.9, 0.5]], go), inOrder = order([[0, 0, 0.4], [0.5, 0.5, 0.1], [0.7, 0.7, 0.1], [0.9, 0.9, 0.5]], go);
+    const between = order([[0, 0, 0.4], [0.5, 0.5, 0.1], [0.65, 1.5, 0.1], [0.8, 0.7, 0.1], [1.0, 1.7, 0.3]], [...go.slice(0, 4), Wo('Wait.', 1.5, 1.6), Wo('Last.', 1.7, 1.9)]);
+    rmSync(path.join(root, v11), { recursive: true, force: true });
+    write('both-ends.json', JSON.stringify({ lines: [{ words: [Wo('Example.', -0.2, 1.1)] }] }));
+    const both = json(run(['snap', '--words', 'both-ends.json', '--media', 'beep30.mov', '--from', '0.25', '--to', '0.85', '--pre', '0', '--post', '0', '--json']).out);
+    const leadT = run(['snap', '--words', 'over4.json', '--fps', '30', '--from', '0.65', '--to', '0.93', '--pre', '0.3', '--post', '0']);
+    const leadJ = json(run(['snap', '--words', 'over4.json', '--fps', '30', '--from', '0.65', '--to', '0.93', '--pre', '0.3', '--post', '0', '--json']).out);
+    const tailT = run(['snap', '--words', 'over4.json', '--fps', '30', '--from', '0.65', '--to', '0.93', '--pre', '0', '--post', '0.5']);
+    const tailJ = json(run(['snap', '--words', 'over4.json', '--fps', '30', '--from', '0.65', '--to', '0.93', '--pre', '0', '--post', '0.5', '--json']).out);
+    expect('snap: the range inside the stretch only where each sentence\'s words play in the order spoken, one after another, and the sentences too: "go. Don\'t" and "Don\'t Wait. go." offer none, "Don\'t go." in order is offered; a word across both ends heard for the part inside the cut\'s sound, each end\'s loss said, "clipped" by its time as spoken; each edge\'s air the cut\'s, the word that bounds it named, in text and JSON',
+      rev.inward === null && between.inward === null && between.text === "Start Don't Wait. go." && inOrder.inward?.from === 0.5 && inOrder.inward?.to === 0.8 && inOrder.inward?.text === "Don't go."
+        && both.sound?.from === 0 && both.sound?.to === 1 && JSON.stringify(both.clipped) === JSON.stringify([{ w: 'Example.', start: -0.2, end: 1.1, heard: { from: 0, to: 1 } }])
+        && both.notes?.some((x: string) => x === '"Example." is heard in part, 1.000 s of its 1.300 s (-0.200-1.100 s as spoken, 0.000-1.000 s heard): its first 0.200 s before 0 s, where the source starts; its last 0.100 s past the picture\'s end (1.000 s, beep30.mov)')
+        && both.notes?.some((x: string) => /^"Example\." \(-0\.200-1\.100 s\) runs past the picture's end/.test(x))
+        && /from 0\.6: .*; 0\.1 s before its first word \(the word before, "Aa", ends at 0\.60 s: not the 0\.3 s --pre asks\)/.test(leadT.out) && leadJ.edges?.from?.lastBefore === 0.6 && leadJ.edges?.from?.air === 0.1
+        && /to   1\.2: .*; 0\.3 s after its last word \(the next word, "Dd\.", starts at 1\.20 s: not the 0\.5 s --post asks\)/.test(tailT.out) && tailJ.edges?.to?.air === 0.3 && tailJ.edges?.to?.firstAfter === 1.2,
+      [`reversed: ${JSON.stringify(rev.inward)}`, `in order: ${JSON.stringify(inOrder.inward)}`, `between: ${between.text} ${JSON.stringify(between.inward)}`, `both ends: ${JSON.stringify(both.sound)} ${JSON.stringify(both.clipped)} ${JSON.stringify(both.notes)}`,
+        leadT.out, JSON.stringify(leadJ.edges?.from), tailT.out, JSON.stringify(tailJ.edges?.to)].join('\n'));
   }
   // an interlaced picture (60 fps motion woven into 30 frames, its top field first) is made progressive before it is
   // scaled or encoded: its fields woven together comb every moving edge, which ffmpeg's idet counts, and Instagram's API
