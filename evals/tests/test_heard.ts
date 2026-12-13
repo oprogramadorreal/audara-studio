@@ -3,7 +3,7 @@
 // youtube.ts check and shorts.ts snap read it): its pieces, mapWords and videoLength, and the translation's sentences
 // over the original's (sentencePairs, playsOf, heardOf), called directly. No network, no paid call. Run:
 // bun evals/tests/test_heard.ts
-import { existsSync, linkSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -399,11 +399,14 @@ try {
   // (5) codex's twenty-fifth review: two paths whose names differ only in case were taken for one file, as Windows
   // and macOS read names; but a folder may mind case (a case-sensitive Mac volume, or a Windows folder set so, as this
   // one is, with fsutil), and there audio/Mix.wav and audio/mix.wav are two takes. video.json plays Mix.wav at 0 s
-  // and mix.wav at 3 s: words naming either were heard where both play (and the two were hashed as one). A file is
-  // told by its path as written, or by what it is, now: the words are heard where theirs plays, only there. A name
-  // that only reads like theirs (MIX.WAV, no such file; Take.wav, with only take.wav played) is never taken for it:
-  // which is meant can't be told, those files named, nothing placed. (Where the folder can't be made to mind case,
-  // skipped; in one that ignores case, a name in another case is the file it opens, as before: above)
+  // and mix.wav at 3 s: words naming either were heard where both play (and the two were hashed as one). A file there
+  // is told by its path as written, or by what it is, now: the words are heard where theirs plays, only there. A name
+  // read as Windows and macOS read it (a letter's case aside) that only one file played has is that file: Take.wav,
+  // with only take.wav played, is take.wav (3.2 s; for a while it was refused); one two files have, neither spelled so
+  // (MIX.WAV, no such file), can't be told: those files named, nothing placed. Where names are read as written (Linux),
+  // MIX.WAV and Take.wav name nothing played: the words at their own times. (Where the folder can't be made to mind
+  // case, skipped; in one that ignores case, a name in another case is the file it opens: above)
+  const folds = process.platform === 'win32' || process.platform === 'darwin'; // (names read as Windows and macOS read them)
   const cased = path.join(root, 'cased');
   mkdirSync(cased, { recursive: true });
   if (process.platform === 'win32') Bun.spawnSync(['fsutil.exe', 'file', 'setCaseSensitiveInfo', cased, 'enable'], { stdout: 'pipe', stderr: 'pipe' });
@@ -419,12 +422,114 @@ try {
       return { at: heardAt(vd, doc), t: H.wordsTiming(vd, doc) };
     };
     const [upper, lower, alike, take] = [timed(cv, 'audio/Mix.wav'), timed(cv, 'audio/mix.wav'), timed(cv, 'audio/MIX.WAV'), timed(tv, 'audio/Take.wav')];
-    expect('wordsTiming: where a folder minds case, audio/Mix.wav and audio/mix.wav are two takes: words naming either are heard where it plays, only there (0.2 s, 3.2 s); a name that only reads like one is taken for none: which can\'t be told, those named, nothing placed',
+    expect('wordsTiming: where a folder minds case, audio/Mix.wav and audio/mix.wav are two takes: words naming either are heard where it plays, only there (0.2 s, 3.2 s); Take.wav, only take.wav played, is take.wav (3.2 s); MIX.WAV, alike to both, can\'t be told, those named, nothing placed',
       upper.at === 'Hello.@0.2' && !upper.t.ambiguous && lower.at === 'Hello.@3.2' && !lower.t.ambiguous
-      && alike.at === '' && !alike.t.pieces.length && /2 files video\.json plays \(audio\/Mix\.wav, audio\/mix\.wav\) have the name, or one that only reads like,[^\n]*can't be told/.test(alike.t.ambiguous ?? '')
-      && take.at === '' && /a file video\.json plays \(audio\/take\.wav\) has a name that only reads like the one[^\n]*can't be told/.test(take.t.ambiguous ?? ''),
+      && (folds ? alike.at === '' && !alike.t.pieces.length && /2 files video\.json plays have the name data\/words\.json gives the file it was timed on \(audio\/Mix\.wav, audio\/mix\.wav\)[^\n]*can't be told/.test(alike.t.ambiguous ?? '')
+        && take.at === 'Hello.@3.2' && !take.t.ambiguous
+        : alike.at === 'Hello.@0.2' && !alike.t.ambiguous && take.at === 'Hello.@0.2' && !take.t.ambiguous),
       JSON.stringify({ upper: upper.at, lower: lower.at, alike: [alike.at, alike.t.ambiguous], take: [take.at, take.t.ambiguous] }));
   } else console.log('skip  wordsTiming: two takes whose names differ only in case (no folder here can be made to mind case)');
+
+  // (6) codex's twenty-sixth review: where a folder ignores case, the input the mix's record kept at the path the
+  // words name is found however that path is spelled: the video given as V for v, or the words naming audio/B.wav
+  // for audio/b.wav. Take A mixed at 0 s and take B at 1 s (a real mix.py build where uv runs here, else its record as
+  // mix.py writes it), the video playing the mix from 1 s, the words naming B with no audioSha256 ("Hello.", 0.2-0.8
+  // s). B renamed since, or replaced by a hard link to A, the mix unchanged: the record's B stands, "Hello." at 0.2 s,
+  // and subtitles.ts writes it there, the older YouTube copy kept. (Matched only as spelled, B's input was missed:
+  // renamed, the words were taken at their own times, the trim left none, and subtitles.ts removed both subtitle
+  // files; linked, A, the first input that is the same file now, put them at 0.2 s in the mix, before the part the
+  // video plays, and so too. Where the folder minds case, skipped: V is no folder there)
+  const caseless = path.join(root, 'caseless');
+  mkdirSync(caseless, { recursive: true });
+  writeFileSync(path.join(caseless, 'probe'), '');
+  if (existsSync(path.join(caseless, 'PROBE'))) {
+    const SUBS = path.join(REPO, 'skills', 'soundtrack', 'scripts', 'subtitles.ts'), MIX = path.join(REPO, 'skills', 'soundtrack', 'scripts', 'mix.py');
+    /** A mono 16-bit WAV at 48 kHz, a sine at `hz` for `s` seconds. */
+    const sine = (hz: number, s: number) => {
+      const n = Math.round(48000 * s), b = Buffer.alloc(44 + 2 * n);
+      b.write('RIFF', 0); b.writeUInt32LE(36 + 2 * n, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+      b.writeUInt32LE(48000, 24); b.writeUInt32LE(96000, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(2 * n, 40);
+      for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(8000 * Math.sin((2 * Math.PI * hz * i) / 48000)), 44 + 2 * i);
+      return b;
+    };
+    const takeA = sine(440, 1), takeB = sine(880, 2);
+    const plan = { duration: 3, voice: [{ file: 'audio/a.wav', at: 0, dur: 1 }, { file: 'audio/b.wav', at: 1 }] };
+    const OLD_EN = '1\n00:00:01,000 --> 00:00:01,500\nThe subtitles from before.\n', OLD_YT = '1\n00:00:01,000 --> 00:00:01,500\nThe older copy.\n';
+    let built = 0;
+    /** A project whose words name `audio`, mixed: by mix.py where it runs, else its record written as mix.py writes it. */
+    const project = (name: string, audio: string) => {
+      const pd = path.join(caseless, name), vd = path.join(pd, 'videos', 'v');
+      const doc = { language: 'en', audio, ...one('Hello.', 0.2, 0.8) };
+      const files: Record<string, string | Buffer> = { 'video.json': JSON.stringify({ fps: 30, duration: 2, audio: [{ file: 'audio/mix.wav', at: 0, from: 1, dur: 2 }] }),
+        'mix.json': JSON.stringify(plan), 'data/words.json': JSON.stringify(doc), 'audio/a.wav': takeA, 'audio/b.wav': takeB };
+      for (const [f, body] of Object.entries(files)) { mkdirSync(path.dirname(path.join(vd, f)), { recursive: true }); writeFileSync(path.join(vd, f), body); }
+      let ok = false;
+      try { ok = Bun.spawnSync(['uv', 'run', '--quiet', MIX, 'build', '--video', 'v'], { cwd: pd, stdout: 'pipe', stderr: 'pipe' }).exitCode === 0 && existsSync(path.join(vd, 'audio', 'mix.wav.request.json')); } catch {}
+      if (ok) built++;
+      else {
+        const mix = sine(220, 3), row = (f: string, at: number, end: number) => ({ file: `videos/v/audio/${f}`, at, from: 0, end, gain_db: 0, at_samples: at * 48000, from_samples: 0, end_samples: end * 48000, sample_rate: 48000 });
+        writeFileSync(path.join(vd, 'audio', 'mix.wav'), mix);
+        writeFileSync(path.join(vd, 'audio', 'mix.wav.request.json'), JSON.stringify({ tool: 'mix.py', plan_file: 'videos/v/mix.json', plan,
+          inputs: { 'videos/v/audio/a.wav': sha(takeA), 'videos/v/audio/b.wav': sha(takeB) }, data: { 'videos/v/data/words.json': sha(JSON.stringify(doc)) },
+          resolved: { duration: 3, voice: [row('a.wav', 0, 1), row('b.wav', 1, 3)], music: null, timing_data: { 'audio.json': { layer: null, shift_s: 0 }, 'words.json': { layer: null, shift_s: 0 }, block_gaps: 0 } },
+          outputs: { 'mix.wav': sha(mix) } }));
+      }
+      return { pd, doc };
+    };
+    const lower = project('words-b', 'audio/b.wav'), upper = project('words-B', 'audio/B.wav');
+    const runs = [['renamed', lower, 'V'], ['renamed', upper, 'v'], ['linked', lower, 'V'], ['linked', upper, 'v']].map(([change, p, given]: any) => {
+      const pd = `${p.pd}-${change}-${given}`, vd = path.join(pd, 'videos', 'v');
+      cpSync(p.pd, pd, { recursive: true });
+      if (change === 'renamed') renameSync(path.join(vd, 'audio', 'b.wav'), path.join(vd, 'audio', 'b.wav.saved'));
+      else { rmSync(path.join(vd, 'audio', 'b.wav')); linkSync(path.join(vd, 'audio', 'a.wav'), path.join(vd, 'audio', 'b.wav')); }
+      for (const [f, body] of [['languages/en/subtitles.en.srt', OLD_EN], ['youtube/subtitles.en.srt', OLD_YT]]) { mkdirSync(path.dirname(path.join(vd, f)), { recursive: true }); writeFileSync(path.join(vd, f), body); }
+      const t = H.wordsTiming(path.join(pd, 'videos', given), p.doc), at = heardAt(path.join(pd, 'videos', given), p.doc);
+      const s = Bun.spawnSync(['bun', SUBS, '--video', given, '--lang', 'en'], { cwd: pd, stdout: 'pipe', stderr: 'pipe' });
+      const read = (f: string) => (existsSync(path.join(vd, f)) ? readFileSync(path.join(vd, f), 'utf8') : '(gone)');
+      const en = read('languages/en/subtitles.en.srt'), yt = read('youtube/subtitles.en.srt');
+      return { what: `${p.doc.audio} ${change}, --video ${given}`, ok: at === 'Hello.@0.2' && !t.ambiguous && s.exitCode === 0 && /^1\r?\n00:00:00,200 --> [^\n]*\r?\nHello\.\r?\n/.test(en) && yt === OLD_YT,
+        detail: { at, ambiguous: t.ambiguous, notes: t.notes, code: s.exitCode, out: (s.stdout.toString() + s.stderr.toString()).slice(0, 400), en, yt } };
+    });
+    expect(`wordsTiming and subtitles.ts: where a folder ignores case, the record's take B is found as the video or the words spell it (${built === 2 ? 'mixed by mix.py' : 'its record as mix.py writes it'}): B renamed, or a hard link to A, "Hello." at 0.2 s, both subtitle files kept`,
+      runs.every((r) => r.ok), JSON.stringify(runs.filter((r) => !r.ok)));
+  } else console.log('skip  wordsTiming: the record\'s take spelled another way (this folder minds case)');
+
+  // (7) ...and where the record kept two takes at one path but for a letter's case (videos/x/audio/Take.wav at 0 s and
+  // take.wav at 2 s, as mix.py keeps them where a folder minds case; both gone since), the one spelled as the words
+  // spell it is theirs (0.2 s, 2.2 s); spelled as neither (TAKE.WAV), which can't be told: both named, nothing placed,
+  // and subtitles.ts writes nothing and removes nothing (where names are read as written, Linux, TAKE.WAV names
+  // nothing the record kept). Words naming a path the record never kept, the same file now as two inputs with two
+  // sha256s (B replaced by a hard link to A, and audio/c.wav one too): the one whose sha256 it has now (A: 0.2 s);
+  // with A recorded again first, neither, so which can't be told (any one of them was once taken: the first, A)
+  const twoCases = (name: string, audio: string) => mixed(name, { fps: 30, duration: 4, audio: 'audio/mix.wav' }, { language: 'en', audio, ...one('Hello.', 0.2, 0.8) }, {}, {
+    inputs: { [`videos/${name}/audio/Take.wav`]: sha('take one'), [`videos/${name}/audio/take.wav`]: sha('take two') },
+    plan: { voice: [{ file: 'audio/Take.wav', at: 0, dur: 1 }, { file: 'audio/take.wav', at: 2 }], duration: 3 },
+    resolved: { duration: 3, voice: [
+      { file: `videos/${name}/audio/Take.wav`, at: 0, from: 0, end: 1, gain_db: 0, at_samples: 0, from_samples: 0, end_samples: 48000, sample_rate: 48000 },
+      { file: `videos/${name}/audio/take.wav`, at: 2, from: 0, end: 3, gain_db: 0, at_samples: 96000, from_samples: 0, end_samples: 144000, sample_rate: 48000 }],
+      music: null, timing_data: { 'words.json': { layer: null, shift_s: 0 } } } });
+  const caseDoc = (audio: string) => ({ language: 'en', audio, ...one('Hello.', 0.2, 0.8) });
+  const [kt, kl, ku] = [['kept-Take', 'audio/Take.wav'], ['kept-take', 'audio/take.wav'], ['kept-TAKE', 'audio/TAKE.WAV']].map(([n, a]) => {
+    const vd = twoCases(n, a);
+    return { vd, at: heardAt(vd, caseDoc(a)), t: H.wordsTiming(vd, caseDoc(a)) };
+  });
+  const OLD = '1\n00:00:01,000 --> 00:00:01,500\nThe subtitles from before.\n';
+  for (const f of ['languages/en/subtitles.en.srt', 'youtube/subtitles.en.srt']) { mkdirSync(path.dirname(path.join(ku.vd, f)), { recursive: true }); writeFileSync(path.join(ku.vd, f), OLD); }
+  const kus = Bun.spawnSync(['bun', path.join(REPO, 'skills', 'soundtrack', 'scripts', 'subtitles.ts'), '--video', 'kept-TAKE', '--lang', 'en'], { cwd: root, stdout: 'pipe', stderr: 'pipe' });
+  const kuOut = kus.stdout.toString() + kus.stderr.toString();
+  const kept = ['languages/en/subtitles.en.srt', 'youtube/subtitles.en.srt'].every((f) => existsSync(path.join(ku.vd, f)) && readFileSync(path.join(ku.vd, f), 'utf8') === OLD);
+  const ln = ab('kept-linked', 'audio/c.wav'), lu = ab('kept-linked-again', 'audio/c.wav');
+  writeFileSync(path.join(lu, 'audio', 'a.wav'), 'take A recorded again');
+  for (const vd of [ln, lu]) { rmSync(path.join(vd, 'audio', 'b.wav')); linkSync(path.join(vd, 'audio', 'a.wav'), path.join(vd, 'audio', 'b.wav')); linkSync(path.join(vd, 'audio', 'a.wav'), path.join(vd, 'audio', 'c.wav')); }
+  const lnt = H.wordsTiming(ln, linkDoc('audio/c.wav')), lut = H.wordsTiming(lu, linkDoc('audio/c.wav'));
+  expect('wordsTiming: two takes the record kept at one path but for a letter\'s case: the one spelled as the words spell it (0.2 s, 2.2 s), else which can\'t be told and subtitles.ts leaves both files; a path the same file now as two inputs: the one it is now (0.2 s), else which can\'t be told',
+    kt.at === 'Hello.@0.2' && !kt.t.ambiguous && kl.at === 'Hello.@2.2' && !kl.t.ambiguous
+    && (folds ? ku.at === '' && /kept 2 files with 2 sha256s at the path data\/words\.json gives[^\n]*videos\/kept-TAKE\/audio\/Take\.wav, videos\/kept-TAKE\/audio\/take\.wav[^\n]*can't be told/.test(ku.t.ambiguous ?? '')
+      && kus.exitCode !== 0 && /can't be told, so no subtitles were written/.test(kuOut) && kept
+      : !ku.t.ambiguous)
+    && heardAt(ln, linkDoc('audio/c.wav')) === 'Hello.@0.2' && !lnt.ambiguous
+    && !lut.pieces.length && /kept 2 files with 2 sha256s[^\n]*videos\/kept-linked-again\/audio\/a\.wav, videos\/kept-linked-again\/audio\/b\.wav[^\n]*can't be told/.test(lut.ambiguous ?? ''),
+    JSON.stringify({ Take: kt.at, take: kl.at, TAKE: [ku.at, ku.t.ambiguous, kus.exitCode, kuOut.slice(0, 300), kept], linked: [heardAt(ln, linkDoc('audio/c.wav')), lnt.ambiguous], again: [lut.pieces, lut.ambiguous] }));
 } finally {
   for (let i = 0; i < 20; i++) { try { rmSync(root, { recursive: true, force: true }); break; } catch { await Bun.sleep(200); } }
 }

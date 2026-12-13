@@ -9,16 +9,18 @@
 // and the file is under a gigabyte (the mix, while its record holds, by the record's outputs["mix.wav"]; a file of the
 // same name with another sha256 isn't, and a note says so); with none kept, a path the words name (audio,
 // source.audio, from the video's folder): while the mix's record holds (below), the input it kept at that path (the
-// path itself first; a hard link or link to the same file now only when it kept none there) is theirs, by the
-// sha256 it recorded, whatever is at that path now (renamed, recorded again, gone), so the mix's
-// placements of it count though the video plays it only inside the mix, and a file played at that path now with
-// another sha256 is another recording, left aside with a note; where the record kept nothing at that path (or
-// doesn't hold), the file there now is theirs, and its sha256 now stands for theirs (in the mix's record too); a path
-// naming neither: what they were timed on can't be told, and a note says so; else (not hashed) a path the words name
-// that is that file; else, naming no file that is there, its name, when only one file played has it. Two or more
-// with it, and nothing saying which: which can't be told, so, unless the mix's record places them by a sha256,
-// nothing is placed, and `ambiguous` says why (subtitles.ts, youtube.ts check and shorts.ts snap won't guess). Then
-// each segment is taken on its own:
+// path itself first, as the file system may read it, a letter's case aside where it ignores case, of two kept there
+// but for a letter's case the one spelled so, else which can't be told; a hard link or link to the same file now
+// only when it kept none there, of two inputs so the one whose sha256 it has now) is theirs, by the sha256 it
+// recorded, whatever is at that path now (renamed, recorded again, gone), so the mix's placements of it count
+// though the video plays it only inside the mix, and a file played at that path now with another sha256 is another
+// recording, left aside with a note; where the record kept nothing at that path (or doesn't hold), the file there
+// now is theirs, and its sha256 now stands for theirs (in the mix's record too); a path naming neither: what they
+// were timed on can't be told, and a note says so; else (not hashed) a path the words name that is that file; else,
+// naming no file that is there, its name, when only one file played has it (of two at one path but for a letter's
+// case, the one spelled so). Two or more with it, and nothing saying which, or a record unsure which input it kept:
+// which can't be told, so, unless the mix's record places them by a sha256, nothing is placed, and `ambiguous` says
+// why (subtitles.ts, youtube.ts check and shorts.ts snap won't guess). Then each segment is taken on its own:
 //   the mix, audio/mix.wav, when its record (audio/mix.wav.request.json) was made from these words (its sha256 of
 //     data/words.json, under "data" or "inputs", is the file's now) and the mix.wav played is the one it made (its
 //     outputs["mix.wav"] is that file's sha256), and only with something saying the words are in it:
@@ -85,17 +87,22 @@ export function readVideo(vdir: string): any {
   try { return JSON.parse(readText(path.join(vdir, 'video.json'))); } catch { return undefined; }
 }
 
-/** Whether two paths name one file: the same path as written (its . and .. aside), or, both there, the same file by
- *  what it is, its device and file number (another name for it: a hard link, a link to it, or another case where a
- *  folder ignores case). Never by how two names read: where a folder minds case (a case-sensitive Mac volume, a
- *  Windows folder set so), audio/Mix.wav and audio/mix.wav are two files, and taken for one, words timed on one were
- *  heard where the other plays. */
+// (paths as the file system may read them: Windows and macOS ignore a letter's case, unless a folder is set to mind
+// it; so a path spelled another way, a video given as V for v, finds what a record kept)
+const CASELESS = process.platform === 'win32' || process.platform === 'darwin';
+const fold = (p: string) => { const r = path.resolve(p); return CASELESS ? r.toLowerCase() : r; };
+/** Whether two paths name one file: the same path as written (its . and .. aside); both there, the same file by what
+ *  it is, its device and file number (another name for it: a hard link, a link to it, another case where a folder
+ *  ignores case), never by how the names read (where a folder minds case, audio/Mix.wav and audio/mix.wav are two
+ *  files, and taken for one, words timed on one were heard where the other plays); with no file number to tell, or
+ *  neither there, alike as the file system may read them (fold). One there and the other not: two. */
 export function sameFile(a: string, b: string): boolean {
   if (path.resolve(a) === path.resolve(b)) return true;
-  try {
-    const x = statSync(a, { bigint: true }), y = statSync(b, { bigint: true });
-    return x.ino !== 0n && x.dev === y.dev && x.ino === y.ino;
-  } catch { return false; } // (one isn't there)
+  let x, y;
+  try { x = statSync(a, { bigint: true }); } catch {}
+  try { y = statSync(b, { bigint: true }); } catch {}
+  if (x && y && x.ino !== 0n && y.ino !== 0n) return x.dev === y.dev && x.ino === y.ino;
+  return !x === !y && fold(a) === fold(b);
 }
 /** A file's sha256, read in pieces (an hour's mix is some 700 MB), '' when it can't be read; once a run for each
  *  path as written. */
@@ -461,22 +468,40 @@ export function wordsTiming(vdir: string, doc: any, end = Infinity): Timing {
   const inputs: [string, string][] = rec?.inputs && typeof rec.inputs === 'object' ? Object.entries(rec.inputs)
     .filter(([, h]) => typeof h === 'string').map(([k, h]) => [k, (h as string).trim().toLowerCase()]) : [];
   const docSha = typeof doc?.audioSha256 === 'string' ? doc.audioSha256.trim().toLowerCase() : '';
-  // (the record's input at a path: by the path itself first (from the project, as written), across every path given
-  // and every input; only when none is, another name for the same file now (a hard link, a link to it, another case
-  // where a folder ignores case: sameFile, by what it is). A link made since never outranks the path the record kept:
-  // B replaced by a hard link to A, both mixed, is still B's input, by B's sha256)
-  const samePath = (a: string, b: string) => path.resolve(a) === path.resolve(b);
-  const keptAt = (ps: string[]): [string, string] | undefined => {
-    for (const same of [samePath, sameFile]) for (const p of ps) { const i = inputs.find(([k]) => same(path.resolve(root, k), p)); if (i) return i; }
-    return undefined;
+  // (the record's input at a path the words name: the record first, by the path it kept, as the file system may read
+  // it (fold: a video given as V for v, audio/B.wav for audio/b.wav), across every path given; inputs alike only so
+  // (audio/Mix.wav and audio/mix.wav, two takes where a folder minds case) by the one spelled as the words spell it
+  // below the video's folder, and with none so spelled, which can't be told (unsure). Only when the record kept none
+  // at those paths, another name for the same file now (a hard link, a link to it: sameFile, by what it is); when that
+  // is two inputs with two sha256s, the one whose sha256 the file has now, else unsure. Today's file never outranks
+  // the path the record kept: B renamed since, or replaced by a hard link to A, both mixed, is still B's input, by B's
+  // sha256)
+  const samePath = (a: string, b: string) => fold(a) === fold(b);
+  const below = (abs: string) => { const r = path.relative(root, abs).split(/[\\/]/); return (r[0] === 'videos' && r.length > 2 ? r.slice(2) : r).join('/'); };
+  const oneTake = (ks: [string, string][]) => new Set(ks.map(([, h]) => h)).size === 1;
+  const keptAt = (ps: string[]): { at?: [string, string]; unsure?: [string, string][] } => {
+    for (const p of ps) {
+      const found = inputs.filter(([k]) => samePath(path.resolve(root, k), p)), spelled = found.filter(([k]) => below(path.resolve(root, k)) === below(p));
+      if (found.length) return oneTake(found) ? { at: spelled[0] ?? found[0] } : spelled.length && oneTake(spelled) ? { at: spelled[0] } : { unsure: found };
+    }
+    for (const p of ps) {
+      const found = inputs.filter(([k]) => sameFile(path.resolve(root, k), p));
+      if (!found.length) continue;
+      const now = oneTake(found) || !hashable(p) ? '' : sha256Of(p), it = oneTake(found) ? found[0] : found.find(([, h]) => h === now);
+      return it ? { at: it } : { unsure: found };
+    }
+    return {};
   };
   // (an input at a path the words name: so too, by its path when the record kept one there, else another name)
   const byPathKept = inputs.some(([k]) => namedPaths.some((p) => samePath(path.resolve(root, k), p)));
   const atNamed = (k: string) => namedPaths.some((p) => (byPathKept ? samePath : sameFile)(path.resolve(root, k), p));
-  // (the first path named, audio before source.audio, that the record kept by that path; else, by another name)
-  const kept = docSha || !mixOk ? undefined : keptAt(namedPaths);
-  const keptSha = kept?.[1] ?? '';
-  const pathSha = docSha || keptSha || !pathFile ? '' : hashable(pathFile) ? sha256Of(pathFile) : keptAt([pathFile])?.[1] ?? '';
+  // (the first path named, audio before source.audio, that the record kept by that path; else, by another name.
+  // Unsure which input is theirs, it is left untold: the file at that path now never stands in for it)
+  const kept = docSha || !mixOk ? {} : keptAt(namedPaths);
+  const keptSha = kept.at?.[1] ?? '';
+  const bigKept = docSha || keptSha || kept.unsure || !pathFile || hashable(pathFile) ? {} : keptAt([pathFile]);
+  const pathSha = docSha || keptSha || kept.unsure || !pathFile ? '' : hashable(pathFile) ? sha256Of(pathFile) : bigKept.at?.[1] ?? '';
+  const unsure = kept.unsure ?? bigKept.unsure;
   const wsha = docSha || keptSha || pathSha;
   const res = rec?.resolved && typeof rec.resolved === 'object' ? rec.resolved : {};
   const td = res.timing_data?.['words.json'] ?? {};
@@ -525,10 +550,10 @@ export function wordsTiming(vdir: string, doc: any, end = Infinity): Timing {
   // the file the words were timed on, among every file played, the mix too (each once, by what it is): its sha256
   // (above), else a path the words name, else, naming no file that is there, a name only one of them has. Only then
   // what the mix holds (below): a path naming other/mix.wav is that file, never audio/mix.wav for sharing its name.
-  // A name as written; one that only reads like it (a letter in another case) may be another file where a folder
-  // minds case, so it is never taken for it: with one, which is meant can't be told (below)
+  // A name as the file system may read it (a letter in another case where it ignores case); of two at one path but
+  // for a letter's case (Mix.wav and mix.wav, two takes where a folder minds case), the one spelled as named (below)
   const base = (s: string) => path.basename(s.replace(/\\/g, '/'));
-  const loose = (s: string) => base(s).normalize('NFC').toLowerCase().toUpperCase().toLowerCase();
+  const loose = (s: string) => (CASELESS ? base(s).toLowerCase() : base(s));
   const names = new Set(named.map(base)), looseNames = new Set(named.map(loose));
   // (a file of a gigabyte or more isn't hashed here: found by a path or its name only; the mix, when its record
   // holds, is the file it made, outputs["mix.wav"])
@@ -536,8 +561,8 @@ export function wordsTiming(vdir: string, doc: any, end = Infinity): Timing {
   for (const s of played.segs) if (!files.some((f) => sameFile(f.file, s.file))) files.push({ file: s.file, name: s.name, mix: mixSegs.includes(s) });
   const digestOf = (f: (typeof files)[number]) => (f.mix && mixOk ? made : hashable(f.file) ? sha256Of(f.file) : '');
   const byPath = (f: { file: string }) => namedPaths.some((p) => sameFile(p, f.file));
-  const byName = (f: { name: string }) => names.has(base(f.name));
-  const alikeName = (f: { name: string }) => !byName(f) && looseNames.has(loose(f.name));
+  const byName = (f: { name: string }) => looseNames.has(loose(f.name));
+  const spelledName = (f: { name: string }) => names.has(base(f.name));
   let theirs: typeof files = [];
   const open: typeof files = []; // (not told by a sha256)
   for (const f of files) {
@@ -550,19 +575,23 @@ export function wordsTiming(vdir: string, doc: any, end = Infinity): Timing {
     // (at the path the words name, played raw, not what the mix's record kept there: recorded again or replaced since)
     else if (keptSha && byPath(f)) notes.push(`${f.name}, the file data/words.json names, isn't the one its words were timed on: its sha256 (${short(d)}) isn't the one audio/mix.wav.request.json kept for that path when the mix was made from these words (${short(keptSha)}), so it was recorded again or replaced since: another recording, left aside (the mix still plays the take they were timed on; for this one, time its words again, soundtrack's align.py, and mix again)`);
   }
-  if (!theirs.length) theirs = open.filter(byPath);
-  // (a name two or more files played share, or one with a name that only reads like it, nothing saying which: no
-  // file is taken for theirs, and unless the mix's record places them by a sha256 (below), nothing places them at
-  // all. A path the record kept is no name to match)
+  if (!theirs.length && !unsure) theirs = open.filter(byPath);
+  // (a name two or more files played share, nothing saying which: no file is taken for theirs, and unless the mix's
+  // record places them by a sha256 (below), nothing places them at all; of two at one path but for a letter's case
+  // (Mix.wav and mix.wav where a folder minds case), the one spelled as the words spell it. A path the record kept is
+  // no name to match; and with the record unsure which input it kept at the path the words name, which file they
+  // were timed on can't be told either, so no file played is taken for it)
   let ambiguous = '', shared = '';
-  if (!theirs.length && !pathFile && !keptSha) {
-    const same = open.filter(byName), alike = open.filter(alikeName), which = [...same, ...alike], listed = which.map((f) => f.name).join(', ');
-    if (same.length === 1 && !alike.length) theirs = same;
-    else if (which.length) {
-      shared = alike.length
-        ? `${which.length === 1 ? `a file video.json plays (${listed}) has a name that only reads like` : `${which.length} files video.json plays (${listed}) have the name, or one that only reads like,`} the one data/words.json gives the file it was timed on (${named.join(', ')}: a letter in another case, which a folder may mind), and nothing in it tells ${which.length === 1 ? 'whether that is the one' : 'which'} (an audioSha256, or a path naming one)`
-        : `${same.length} files video.json plays have the name data/words.json gives the file it was timed on (${listed}), and nothing in it tells which (an audioSha256, or a path naming one)`;
-      ambiguous = `${shared}: which one its words were timed on can't be told, so where they are heard can't either, and none is placed. Say which in data/words.json: the file's path from the video's folder ("audio": "${which[which.length - 1].name}", say) or its sha256 ("audioSha256")`;
+  if (unsure) {
+    shared = `audio/mix.wav.request.json kept ${unsure.length} files with ${new Set(unsure.map(([, h]) => h)).size} sha256s at the path data/words.json gives the file it was timed on (${named.join(', ')}), or at another name for it (${unsure.map(([k]) => k).join(', ')}), and nothing tells which (an audioSha256, or a path spelled as one of them is)`;
+    ambiguous = `${shared}: which one its words were timed on can't be told, so where they are heard can't either, and none is placed. Say which in data/words.json: its sha256 ("audioSha256"), or its path spelled as the record keeps it`;
+  } else if (!theirs.length && !pathFile && !keptSha) {
+    const same = open.filter(byName), spelled = same.filter(spelledName), oneSpot = new Set(same.map((f) => fold(f.file))).size === 1;
+    if (same.length === 1) theirs = same;
+    else if (oneSpot && spelled.length === 1) theirs = spelled;
+    else if (same.length > 1) {
+      shared = `${same.length} files video.json plays have the name data/words.json gives the file it was timed on (${same.map((f) => f.name).join(', ')}), and nothing in it tells which (an audioSha256, or a path naming one)`;
+      ambiguous = `${shared}: which one its words were timed on can't be told, so where they are heard can't either, and none is placed. Say which in data/words.json: the file's path from the video's folder ("audio": "${same[same.length - 1].name}", say) or its sha256 ("audioSha256")`;
     }
   }
   // (the mix its record holds is read through that record; any other file of theirs, the mix too when its record

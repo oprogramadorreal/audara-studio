@@ -727,9 +727,12 @@ sources), shaped the split:
   holds, before another name for the same file now, else that of the file there now), then a path the words
   name, then a
   name only one played file has; a name several share, with nothing saying which, is refused, not guessed.
-  Two paths are one file only as spelled or by the file system's identity, and a name that only reads like the
-  one named (another case) is refused rather than taken (in a folder that tells case apart, `Mix.wav` and
-  `mix.wav` were taken for one and words landed at the other take's time). Then each file video.json
+  The record's paths are matched first, by name as the volume compares names, and a file's identity today only
+  where the record kept nothing at the path the words name (a take renamed or replaced since by a link to
+  another was found by today's file and the words lost their place); several that differ only in case go to the
+  one spelled exactly, else are refused (in a folder that tells case apart, `Mix.wav` and `mix.wav` were taken
+  for one and words landed at the other take's time), and when the take can't be told the run refuses before
+  any cleanup rather than read it as nothing heard. Then each file video.json
   plays is taken on its own: the video's mix when its record was made from these words (their
   sha256) and it is the mix that record made (its own sha256), wherever it played the file they were timed on
   (each voice block and the music, by its sha256, each with its own placement, to the sample, and only while

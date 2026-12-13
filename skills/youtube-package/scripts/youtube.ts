@@ -1295,35 +1295,45 @@ function oneFile(a: string, b: string): boolean {
   if (samePlace(a, b)) return true;
   try { return samePlaceAs(realPlace(a), realPlace(b)) === true; } catch (e) { if (e instanceof Unread) return false; throw e; }
 }
-/** The group of paths that may be one file with a path (samePlace or oneFile): the entry where it really is, a link
- *  to the file followed (realPlace, which reads a name in another case or an 8.3 name as the entry it opens), its
- *  folder by keyOf and its name there loose (foldName). So one file by two paths shares a group (a linked folder, a
- *  link to the file, another spelling of its name), and a file's two names (a hard link), two entries and so never
- *  one file here, are two. Asked once a path, for a check (which changes nothing). A path whose place can't be read,
- *  or with no file number, is in '*', which may be any. So a path is compared with the few that may be it, never
- *  with every other: 150 subtitle files in youtube/ were compared in pairs, each pair read again, and so were 150
- *  names of one file (hard links), grouped by the file they share. */
-function groupOf(): (f: string) => string {
-  const seen = new Map<string, string>();
+/** The group of paths that may be one file with a path (samePlace or oneFile): where it really is, a link to the file
+ *  followed (realPlace), its folder by keyOf; there, the entry it is (entryOf: a name in another case or an 8.3 name
+ *  read as the entry it opens), and its name loose (foldName). So one file by two paths shares an entry (a linked
+ *  folder, a link to the file, another spelling of its name), and two entries are two groups, never one file here: a
+ *  file's two names (a hard link), or two whose names differ only in case where a folder minds it. A path whose entry
+ *  can't be told (not there, or a link by another name) is found by its loose name, among all with it. Asked once a
+ *  path, for a check (which changes nothing). A path whose place can't be read, or with no file number, is '*', which
+ *  may be any. So a path is compared with the few that may be it, never with every other: 150 subtitle files in
+ *  youtube/ were compared in pairs, each pair read again, and so were 150 names of one file (hard links), and 150
+ *  whose names differ only in case in a folder that minds it, grouped by their loose name. */
+type Group = '*' | { entry: string; loose: string };
+function groupOf(): (f: string) => Group {
+  const seen = new Map<string, Group>();
   return (f) => {
     let g = seen.get(f);
     if (g === undefined) {
-      try { const r = realPlace(f); g = `${keyOf(path.dirname(r), true)}/${foldName(path.basename(r))}`; } catch (e) { if (!(e instanceof Unread)) throw e; g = '*'; }
-      if (/^[=?]/.test(g)) g = '*';
+      try {
+        const r = realPlace(f), dir = path.dirname(r), k = keyOf(dir, true);
+        const e = /^[=?]/.test(k) ? null : entryOf(dir, path.basename(r));
+        g = /^[=?]/.test(k) ? '*' : typeof e === 'string' ? { entry: `${k}/${e}`, loose: `${k}/${foldName(e)}` } : { entry: '', loose: `${k}/${foldName(path.basename(r))}` };
+      } catch (e) { if (!(e instanceof Unread)) throw e; g = '*'; }
       seen.set(f, g);
     }
     return g;
   };
 }
-/** Paths by their group (groupOf), added to a map given, or a new one. */
-function grouped(fs: string[], group: (f: string) => string, m = new Map<string, string[]>()): Map<string, string[]> {
-  for (const f of fs) { const l = m.get(group(f)); if (l) l.push(f); else m.set(group(f), [f]); }
+/** Paths by their group (groupOf), added to a map given, or a new one: each under its entry, or, that not told, its
+ *  loose name alone; and under its loose name among all with it. */
+function grouped(fs: string[], group: (f: string) => Group, m = new Map<string, string[]>()): Map<string, string[]> {
+  const put = (k: string, f: string) => { const l = m.get(k); if (l) l.push(f); else m.set(k, [f]); };
+  for (const f of fs) { const g = group(f); if (g === '*') put('*', f); else { put(g.entry ? `=${g.entry}` : `?${g.loose}`, f); put(`~${g.loose}`, f); } }
   return m;
 }
-/** Those of grouped paths that may be one file with a path: its group's, and '*' (or, its own '*', all). */
-function mayBe(m: Map<string, string[]>, f: string, group: (f: string) => string): string[] {
-  const g = group(f);
-  return g === '*' ? [...m.values()].flat() : [...(m.get(g) ?? []), ...(m.get('*') ?? [])];
+/** Those of grouped paths that may be one file with a path: its entry's, and those with its loose name whose entry
+ *  can't be told; its entry not told, all with its loose name; and '*' (or, its own '*', all). */
+function mayBe(m: Map<string, string[]>, f: string, group: (f: string) => Group): string[] {
+  const g = group(f), at = (k: string) => m.get(k) ?? [];
+  if (g === '*') return [...m].filter(([k]) => !k.startsWith('~')).flatMap(([, l]) => l);
+  return [...(g.entry ? [...at(`=${g.entry}`), ...at(`?${g.loose}`)] : at(`~${g.loose}`)), ...at('*')];
 }
 
 /** A folder or an entry that couldn't be read while proving a file is a video's own, or a walk past its bound: no
