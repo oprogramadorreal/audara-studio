@@ -67,7 +67,8 @@ what each language adds, like this (adapt the words; keep every part):
   folders): their text and thumbnails, with the subtitles and dubbed track from that language's one folder
   (`languages/<code>/`, or an older project's `youtube/<code>/`), a dub as long as the video, to a frame. An
   older copy is named, never counted, and called one to delete only when it is plainly the video's own (no
-  link to it or on its path, no other video reading it), else check says to leave it and names what reads it;
+  link to it or on its path, no other video reading it, every folder read), else check says to leave it and
+  names what reads it or what it couldn't read;
   one file reached two ways is one, a hard link a file of its own; a language made only for another place (a `languages/<code>/` with no
   `youtube/<code>/`) is noted, not required.
 

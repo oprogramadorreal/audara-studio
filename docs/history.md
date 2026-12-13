@@ -2705,8 +2705,11 @@ by another path is no second copy, and a file another video's subtitles are read
 way, is never written, rewritten or removed by a run for this one (the run stops instead), nor called deletable
 by YouTube's check, which counts a hard link as a file of its own (layouts linking one video's folders into
 another's deleted or replaced that video's only subtitles 898 times in 1,656 runs, and none now); then an existing
-file is replaced or removed only when plainly the video's own, with no link on its path or leading to it (over
-1,866 layouts, 72 runs changed a file a link leads to before, and none in a project now; two file-symlink cases
+file is replaced or removed only when plainly the video's own, with no link on its path or leading to it from
+anywhere in the videos' folders, a folder that can't be read stopping the run, and `--words` writes nothing in a
+project video's folder (a shorts caption folder linked between videos, an unreadable folder and words nested in a
+video's folder each let a run delete or misplace subtitles; over 1,962 layouts, 32 runs changed a file a link
+leads to before, and none in a project now; two file-symlink cases
 were reviewed through a simulated file system and are skipped here, where Windows makes no file links without
 developer mode).
 Subtitles, `snap` and YouTube's check take the words where they are heard, by one module, soundtrack's
@@ -2799,7 +2802,8 @@ phase snap put it in the last slot, and a seek past an open GOP's leading frame 
 packets with no presentation time read from the decoded frames (an AVI's cuts opened a frame early),
 `snap`'s words those in the sound a cut delivers, widened to carry them or named (a one-frame range lost its only
 word), the captions' edges that sound's (32 of 384 sweeps captioned a word the cut doesn't play), an inner range
-offered only where its sound holds its sentences whole and nothing else (238 of 455 offered were wrong), `--fps`
+of the sentences wholly inside the stretch, offered only where its sound holds them whole and nothing else (238
+of 455 offered were wrong, then 594 of 726 took in a sentence an edge cut), `--fps`
 refused with `--media` where it differs from the rate `cut` uses (a 24 fps reading of a 30 fps file captioned a
 word its cut didn't play), a span's frames counted in ticks (two six-tick spans made 5 and 4), its sound ending at the frame
 edge nearest `--to` (a click past it was heard), every step on the one picture stream `check` reads (with a second,

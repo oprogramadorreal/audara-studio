@@ -46,10 +46,11 @@
 //             seconds of air, never into the word before or after, on the video's frames (every edge, a frame's or a
 //             word's, to the microsecond: a word that starts within one of a frame starts on it). Prints the
 //             passage's text and length, each edge with the words around it, and the edges that stay inside the
-//             stretch instead (its first whole sentence's start, its last one's end). No word between --from and
-//             --to: each edge rounds inward to a frame inside the pause they lie in, when it holds a whole frame
-//             (else the frames nearest outward). The words it reports are always those its frames hold, to the
-//             microsecond. Each edge is the frame's own
+//             stretch instead, when the passage holds more (the sentences wholly inside --from and --to, the first's
+//             start to the last's end; a sentence either edge cuts, none of it; none inside, none). No word between
+//             --from and --to: each edge rounds inward to a frame inside the pause they lie in, when it holds a
+//             whole frame (else the frames nearest outward). The words it reports are always those its frames hold,
+//             to the microsecond. Each edge is the frame's own
 //             time, exact, in text and JSON (the shortest decimal that reads back as it: 1.3666666666666667 for frame
 //             41 at 30 fps), so --from and --to passed on (to snap, cut or subtitles.ts) keep its frame and words.
 //             The range: its first frame and its end frame (whole
@@ -2001,14 +2002,20 @@ async function snap() {
     while (k < n - 1 && !words[k].last) k++;
     notes.push(`the end is inside a caption cue (it ends at ${fix(words[k].end, 2)} s, in ${cues}): a word's time there is the cue's time shared by length, so this edge is an estimate. Look at the frames there (sheet), or time the words on the voice (soundtrack's align.py)`);
   }
-  // the edges inside the given stretch instead: its first whole sentence's start, its last whole one's end
+  // the edges inside the given stretch instead: the sentences wholly inside it, each from its first word's start at or
+  // after --from to its last word's end at or before --to, chosen before they are fitted to frames (a sentence either
+  // edge cuts left out, in a word or between two: --from 0.25 cutting "Start." at 0.1-0.4 s, its first word and its
+  // last, once kept it in one offered as "its whole sentences only"), offered when the passage holds more; none, none
   let inward: { from: number; to: number; captions: { from: number; to: number }; text: string } | null = null;
-  if (fromInside || toInside) {
-    let i0 = first;
-    if (fromInside) { i0 = first; while (i0 <= last && !(i0 === 0 || words[i0 - 1].sent)) i0++; }
-    let i1 = last;
-    if (toInside) { i1 = last; while (i1 >= i0 && !words[i1].sent) i1--; }
-    if (i0 <= i1 && i0 <= last && i1 >= first) {
+  const within: { i0: number; i1: number }[] = [];
+  for (let i = 0, s = 0; i < n; i++) {
+    if (!(words[i].sent || i === n - 1)) continue;
+    if (words[s].start >= given.from - TOL && (words[i].was ?? words[i].end) <= given.to + TOL) within.push({ i0: s, i1: i });
+    s = i + 1;
+  }
+  if (within.length) {
+    const i0 = within[0].i0, i1 = within[within.length - 1].i1;
+    if (i0 > startWord || i1 < endWord) {
       const ia = startEdge(i0), ib = { f: fitEnd(ia.f, endEdge(i1).f, i0, i1) };
       // (only a range that holds a whole frame at the cut's rate, one snap would refuse isn't offered; and only one
       // whose cut's sound, its first frame to where that sound ends, holds its sentences and nothing else, each word

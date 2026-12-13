@@ -4,7 +4,7 @@
 // own subtitles, an older project's package as it is) and shoot's diagnostics (a font that doesn't load, a
 // character a font lacks, a missing image, the exit codes), and niche's numbers against a local stand-in for the
 // Data API. No network, no paid call; shoot and check start a local Chrome. Run: bun evals/tests/test_youtube.ts
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync, copyFileSync, existsSync, linkSync, symlinkSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync, copyFileSync, existsSync, linkSync, symlinkSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -638,15 +638,16 @@ try {
 
     // codex's nineteenth review (3): videos/w/youtube/ a junction to videos/v/youtube/, which holds w's only SRT. Once
     // v has languages/en/, check for v said "delete the other": the file w uploads. A file another video's subtitles
-    // are read from is never one to delete: the upload named, and whose the other is
+    // are read from is never one to delete: the upload named, and w's link it is read through (the file is in v's
+    // folder; a link under the videos leads to the folder it is in)
     const cp = project('claimed-incoming', { 'languages/en/subtitles.en.srt': srt('Our garden blooms.'), 'youtube/subtitles.en.srt': srt('W speaks.') });
     const cw = path.join(cp, 'videos', 'w');
     mkdirSync(cw, { recursive: true });
     writeFileSync(path.join(cw, 'video.json'), JSON.stringify({ fps: 30, duration: 10, audio: null }));
     symlinkSync(path.join(cp, 'videos', 'v', 'youtube'), path.join(cw, 'youtube'), 'junction');
     const cv1 = at(cp, ['check', '--video', 'v', '--full']);
-    expect('check: the older copy is the file another video uploads (its youtube/ linked to this one): upload the current one, the other left as w\'s, never "delete"',
-      /two copies[^\n]*upload languages\/en\/subtitles\.en\.srt and leave the other: it is videos\/w's too, videos\/w\/youtube\/subtitles\.en\.srt, where its subtitles are read from/.test(cv1.out)
+    expect('check: the older copy is the file another video uploads (its youtube/ linked to this one): upload the current one, the other left and w\'s link named, never "delete"',
+      /two copies[^\n]*upload languages\/en\/subtitles\.en\.srt and leave the other: videos\/w\/youtube is a link to videos\/v\/youtube, a folder it is in, so it is read there too/.test(cv1.out)
       && !/delete/.test(cv1.out), cv1.out);
     // (4) an older youtube/subtitles.en.srt ("invalid") hard-linked to languages/en-US/subtitles.en-US.srt, that
     // language's upload: the filter of older copies by file identity passed the en-US file over, and check passed.
@@ -681,6 +682,37 @@ try {
       expect('check: the language\'s file a link to the older youtube/ copy: one file, checked once, never "two copies" or "delete"',
         !/two copies|delete/.test(fp1.out) && (fp1.out.match(/ok\s+subtitles\.en\.srt/g) ?? []).length === 1, fp1.out);
     } else console.log('skip  check: a file link to the older copy (this system makes no links to files: on Windows, developer mode)');
+
+    // codex's twenty-first review: the proof walks every entry under each video, at any depth, not only the subtitle
+    // places; a short's folder in another video (videos/w/shorts/teaser/ a junction to videos/v/youtube/) was missed,
+    // and the older copy w reads through it called one to delete
+    const sl = project('walk-shorts', { 'languages/en/subtitles.en.srt': srt('Our garden blooms.'), 'youtube/subtitles.en.srt': srt('Old words.') });
+    mkdirSync(path.join(sl, 'videos', 'w', 'shorts'), { recursive: true });
+    writeFileSync(path.join(sl, 'videos', 'w', 'video.json'), JSON.stringify({ fps: 30, duration: 10, audio: null }));
+    symlinkSync(path.join(sl, 'videos', 'v', 'youtube'), path.join(sl, 'videos', 'w', 'shorts', 'teaser'), 'junction');
+    const sl1 = at(sl, ['check', '--video', 'v', '--full']);
+    expect('check: another video\'s short folder a junction to youtube/: two copies, the other left and the link named, never "delete"',
+      /two copies[^\n]*leave the other: videos\/w\/shorts\/teaser is a link to videos\/v\/youtube, a folder it is in/.test(sl1.out) && !/delete/.test(sl1.out), sl1.out);
+    // (and a folder there that can't be read, videos/w/languages/ holding a junction to youtube/: taken for empty, the
+    // link was missed. No proof now: the deletion advice withheld, the folder and the error named. A folder made
+    // unreadable to this user: its listing denied on Windows, mode 000 elsewhere; where that doesn't stop this user,
+    // root, skipped)
+    const readable = (d: string) => { if (process.platform === 'win32') Bun.spawnSync(['icacls', d, '/remove:d', process.env.USERNAME ?? '']); else chmodSync(d, 0o755); };
+    const unreadable = (d: string) => {
+      if (process.platform === 'win32') Bun.spawnSync(['icacls', d, '/deny', `${process.env.USERNAME}:(RD)`]);
+      else chmodSync(d, 0);
+      try { readdirSync(d); readable(d); return false; } catch { return true; }
+    };
+    const ur = project('walk-unread', { 'languages/en/subtitles.en.srt': srt('Our garden blooms.'), 'youtube/subtitles.en.srt': srt('Old words.') }), ul = path.join(ur, 'videos', 'w', 'languages');
+    mkdirSync(ul, { recursive: true });
+    writeFileSync(path.join(ur, 'videos', 'w', 'video.json'), JSON.stringify({ fps: 30, duration: 10, audio: null }));
+    symlinkSync(path.join(ur, 'videos', 'v', 'youtube'), path.join(ul, 'en'), 'junction');
+    if (unreadable(ul)) {
+      let ur1 = { code: -1 as number | null, out: '' };
+      try { ur1 = at(ur, ['check', '--video', 'v', '--full']); } finally { readable(ul); }
+      expect('check: a folder under the videos that can\'t be read: two copies, the other left, the folder and the error named, never "delete"',
+        /two copies[^\n]*leave the other: whether it is the video's own can't be told, since videos\/w\/languages couldn't be read \(E[A-Z]+: [^)]*\)/.test(ur1.out) && !/delete/.test(ur1.out), ur1.out);
+    } else console.log('skip  check: a folder the proof can\'t read (this user reads every folder: root)');
   }
 
   // shoot: a Korean face draws its characters a square wide, as the fallback does; it is still the face that draws

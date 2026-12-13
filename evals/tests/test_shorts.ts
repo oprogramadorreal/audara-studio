@@ -98,11 +98,12 @@
 // variable rate made constant from its first frame, counted on its clock's ticks, none of its frames from the end
 // frame on, its sound to the edge it picked and silence after (the words a range holds those in the sound its cut
 // delivers, a word it can't carry, or the picture's end cut, said clipped; the captions' edges that sound's, said
-// apart from the picture's; the range inside the stretch offered only when its sound holds its whole sentences and
-// nothing else; with --media, the rate cut uses, another --fps refused), and a cap showing at each slot the frame
-// on screen then in the source's true time (a regular picture's on its grid from its phase, an irregular one's by
-// its own timestamps), its end kept (500 frames at 30 made 29.97 are 500; 30 on a 1/40 s clock are 30; 26 at 50 fps on a
-// 1/60 s clock, their times rounded up, down or to the nearest, 26, none held, nor a last frame that lasts a step
+// apart from the picture's; the range inside the stretch the sentences wholly inside --from and --to, offered only
+// when its sound holds them and nothing else; with --media, the rate cut uses, another --fps refused), and a cap
+// showing at each slot the frame on screen then in the source's true time (a regular picture's on its grid from its
+// phase, an irregular one's by its own timestamps), its end kept (500 frames at 30 made 29.97 are 500; 30 on a
+// 1/40 s clock are 30; 26 at 50 fps on a 1/60 s clock, their times rounded up, down or to the nearest, 26, none
+// held, nor a last frame that lasts a step
 // its clock rounded); a cut from a coarse
 // clock's frame starting on it; every read of
 // the picture in the stream media() chose; a download cut to one packet short by its frame count; an SRT's < and >
@@ -394,7 +395,9 @@ try {
   expect('snap: reports the passage\'s text and what each edge cut', j.text === 'This is a test of the snap. Another sentence here.' && /starts inside a sentence; it starts at 2\.10/.test(j.edges?.from?.why ?? '') && /cuts the word "sentence"/.test(j.edges?.to?.why ?? ''), r.out);
   r = run(['snap', '--video', 'v', '--from', '1.2', '--to', '6.5', '--json']);
   j = json(r.out);
-  expect('snap: a cut first word moves to its start; the inward choice ends at the last whole sentence', r.code === 0 && r4(j.from) === 0.8333 && r4(j.to) === 7.7667 && r4(j.inward?.to) === 5.8 && r4(j.inward?.from) === 0.8333, r.out);
+  // (the inward choice is the sentences wholly inside --from and --to: "Hello there." starts at 1.0 s, before 1.2, so
+  // it starts at "This" (2.1 s, its air to 1.9333); it once took in "Hello there." too, 0.8333)
+  expect('snap: a cut first word moves to its start; the inward choice is the whole sentences inside, from "This" (1.9333) to the last whole one (5.8)', r.code === 0 && r4(j.from) === 0.8333 && r4(j.to) === 7.7667 && r4(j.inward?.to) === 5.8 && r4(j.inward?.from) === 1.9333 && j.inward?.text === 'This is a test of the snap. Another sentence here.', r.out);
   r = run(['snap', '--video', 'v', '--from', '5.83', '--to', '7']);
   expect('snap: the air before a sentence stops at the word before it (5.80, not 5.67)', r.code === 0 && /proposed\s+5\.8 s to 7\.766666666666667 s/.test(r.out) && /\| And the last one ends/.test(r.out), r.out);
   r = run(['snap', '--video', 'v', '--lang', 'de', '--from', '1', '--to', '3']);
@@ -2696,6 +2699,22 @@ try {
       fsMedia.text === 'Say hello. Beep.' && fsMedia.inward === null && !/or inside the given stretch/.test(fsText.out) && fs30.inward === null && fe30.inward === null
         && fn30.inward?.from === 0.5 / 3 && fn30.inward?.to === 0.2 && fn30.inward?.text === 'Beep.',
       [`beep40: ${JSON.stringify(fsMedia.inward)}`, `start 30: ${JSON.stringify(fs30.inward)}`, `end 30: ${JSON.stringify(fe30.inward)}`, `none 30: ${JSON.stringify(fn30.inward)}`].join('\n'));
+  }
+  {
+    // (codex's review of 4388ff4: the range inside the stretch is the sentences wholly inside --from and --to, chosen
+    // before they are fitted to frames. "Start." 0.1-0.4, "Middle." 0.5-0.6, "Next end." 0.7-1, --from 0.25 --to 0.85
+    // at 30 fps: it offered 0.1-0.6 s, "Start. Middle.", while saying 0.25 cuts "Start."; the other way round, "Say
+    // hello." 0.1-0.4, "Middle.", "Last." 0.7-1, it offered 0.5-1 s. Each is "Middle." alone, 0.5-0.6 s; with --to
+    // 0.55 no sentence is wholly inside, and none is offered)
+    const Wd = (w: string, start: number, end: number) => ({ w, start, end });
+    write('cut-first.json', JSON.stringify({ lines: [{ words: [Wd('Start.', 0.1, 0.4), Wd('Middle.', 0.5, 0.6), Wd('Next', 0.7, 0.8), Wd('end.', 0.9, 1)] }] }));
+    write('cut-last.json', JSON.stringify({ lines: [{ words: [Wd('Say', 0.1, 0.2), Wd('hello.', 0.3, 0.4), Wd('Middle.', 0.5, 0.6), Wd('Last.', 0.7, 1)] }] }));
+    const snap9 = (f: string, to = '0.85', more: string[] = ['--json']) => run(['snap', '--words', f, '--fps', '30', '--from', '0.25', '--to', to, '--pre', '0', '--post', '0', ...more]);
+    const cf = json(snap9('cut-first.json').out), cl = json(snap9('cut-last.json').out), none9 = json(snap9('cut-first.json', '0.55').out), cfT = snap9('cut-first.json', '0.85', []);
+    expect('snap: the range inside the stretch is the sentences wholly inside --from and --to: "Start." 0.1-0.4 cut by --from 0.25, and "Last." 0.7-1 or "Next end." cut by --to 0.85, left out: "Middle." alone, 0.5-0.6 s, each way; --to 0.55, none wholly inside, none offered',
+      cf.from === 0.1 && cf.to === 1 && cf.inward?.from === 0.5 && cf.inward?.to === 0.6 && cf.inward?.text === 'Middle.' && cl.inward?.from === 0.5 && cl.inward?.to === 0.6 && cl.inward?.text === 'Middle.'
+        && none9.inward === null && /or inside the given stretch: 0\.5 s to 0\.6 s \(0\.10 s\), its whole sentences only, the captions' edges too/.test(cfT.out),
+      [`cut first: ${JSON.stringify(cf.inward)}`, `cut last: ${JSON.stringify(cl.inward)}`, `none: ${JSON.stringify(none9.inward)}`, cfT.out].join('\n'));
   }
   // an interlaced picture (60 fps motion woven into 30 frames, its top field first) is made progressive before it is
   // scaled or encoded: its fields woven together comb every moving edge, which ffmpeg's idet counts, and Instagram's API

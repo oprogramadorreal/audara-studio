@@ -21,8 +21,9 @@ segments that "can be watched independently"), and what holds in practice:
 - **Its words on sentence boundaries.** `shorts.ts snap` widens the passage to whole sentences: an edge that
   cuts a sentence moves out to that sentence's start (or end), never to the nearer boundary inside, with a
   little air before the first word and after the last, never into another word, on a frame. It also prints
-  the inward choice, for a tighter cut: the first whole sentence's start and the last one's end inside the
-  stretch, when its cut's sound holds those sentences whole and nothing else (none is offered otherwise). Take one, or say why neither. It prints the passage's text: read it as a stranger would. It takes the
+  the inward choice, for a tighter cut: the sentences wholly inside the stretch, none an edge cuts, when its
+  cut's sound holds them whole and nothing else (none is offered otherwise: one once took in the sentence an
+  edge cut). Take one, or say why neither. It prints the passage's text: read it as a stranger would. It takes the
   words where they are heard, by soundtrack's `scripts/heard.ts`, the rule its subtitles share (its
   references/languages.md, "Subtitles"): each file video.json plays on its own, the video's mix where its
   record holds and it played their file (each voice block and the music that did, only while it plays them),
