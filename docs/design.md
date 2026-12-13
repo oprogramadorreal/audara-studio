@@ -727,13 +727,15 @@ sources), shaped the split:
   holds, before another name for the same file now, else that of the file there now), then a path the words
   name, then a
   name only one played file has; a name several share, with nothing saying which, is refused, not guessed.
-  Whether two spellings name one take is one rule: the same path; else, both there, the same folder and the
-  same entry each name opens (a hard link is an entry of its own); else, in one folder, the name as that folder
-  compares names, asked of the folder itself (it ignores case or tells it apart), never by a fold alone; and
-  where that can't be told, the run refuses before any cleanup rather than read it as nothing heard. The record's
-  exact paths come first (a take renamed, replaced since by a link to another, or found under another spelling
-  lost its place; in a folder that tells case apart `B.wav` beside the recorded `b.wav` was taken for it and both
-  uploads were deleted). Then each file video.json
+  A played file is told by its sound first: one there is the mix, or a recorded take, when its sha256 is the
+  one the record kept, whatever its name (a hard link to the mix lost its timing when names decided), and the
+  words file is the record's when its sha256 is. Names decide only for a file that isn't there, by one rule: the
+  same path; else, in one folder, the name as that folder compares names, asked of the folder itself, never by a
+  fold alone; the record's exact paths come first (in a folder that tells case apart `B.wav` beside the
+  recorded `b.wav` was taken for it). What can't be told is never taken for a no: each way is tried, and if one
+  hears other words or other times the run refuses; and a run that hears nothing removes subtitles only when
+  every played file was told (a moved take, a hard-linked mix and look-alike names each once let it take the
+  video for silent and delete both uploads). Then each file video.json
   plays is taken on its own: the video's mix when its record was made from these words (their
   sha256) and it is the mix that record made (its own sha256), wherever it played the file they were timed on
   (each voice block and the music, by its sha256, each with its own placement, to the sample, and only while

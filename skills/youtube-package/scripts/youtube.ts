@@ -1169,7 +1169,8 @@ async function heard(): Promise<typeof import('../../soundtrack/scripts/heard.ts
 /** Whether any of the video's narration is heard in it: a word of data/words.json somewhere the video plays it (its
  *  mix, or the file it was timed on, on the video's clock), before the video's end. One that never plays (a voice
  *  block after the end, between the segments that play the mix) has no subtitles to give. `unsure`: why that can't
- *  be told (heard.ts's ambiguous: a name two files played share, nothing saying which the words were timed on). */
+ *  be told (heard.ts's ambiguous: a name two files played share, nothing saying which the words were timed on; or,
+ *  none heard, its unresolved: a file played that may or may not be theirs). */
 async function narrationHeard(vdir: string, video: string, proj: string): Promise<{ heard: boolean; unsure?: string }> {
   const wordsFile = path.join(vdir, 'data', 'words.json');
   if (!existsSync(wordsFile)) return { heard: false };
@@ -1180,7 +1181,11 @@ async function narrationHeard(vdir: string, video: string, proj: string): Promis
   const words = (doc?.lines ?? []).flatMap((l: any) => (l?.words ?? []).filter((w: any) => typeof w?.start === 'number' && typeof w?.end === 'number'));
   const timing = wordsTiming(vdir, doc, end);
   if (timing.ambiguous && words.length) return { heard: false, unsure: timing.ambiguous };
-  return { heard: end > 0 && mapWords(words as { start: number; end: number }[], timing.pieces).some((w) => w.end > 0 && w.start < end) };
+  const heardHere = end > 0 && mapWords(words as { start: number; end: number }[], timing.pieces).some((w) => w.end > 0 && w.start < end);
+  // (none heard where that can be told, but something heard.ts couldn't tell (not settled): whether none are needed
+  // can't be told either, as subtitles.ts won't remove them then)
+  if (!heardHere && timing.unresolved && words.length) return { heard: false, unsure: timing.unresolved };
+  return { heard: heardHere };
 }
 
 /** The translated sentences of a language's narration.txt the video plays only part of (some of their original's

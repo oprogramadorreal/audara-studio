@@ -1048,10 +1048,13 @@ function main() {
   if (translated && windowed && !on) fail(`a stretch of a translation needs --on original (captions over the original voice) or --on dub (over the ${code} dub)`);
   // (which file the narration was timed on can't be told, a name two files played share: where its words are heard
   // isn't guessed, and nothing is written. Words with no time to place need none of it (notes alone are written, as
-  // youtube.ts check asks), nor does a dub placed in video time)
+  // youtube.ts check asks), nor does a dub placed in video time. Placed where heard.ts tells, `placedByTiming`: a run
+  // that finds none of them heard removes files only when heard.ts told every file played (settled), below)
+  let placedByTiming = false;
   const told = () => {
     const why = (timing as { ambiguous?: string }).ambiguous;
     if (why && full.some((l) => l.length)) fail(`where ${wordsLabel}'s words are heard can't be told, so no subtitles were written: ${why}`);
+    placedByTiming = true;
   };
   if (!translated) {
     told();
@@ -1395,6 +1398,11 @@ function main() {
     // it is done while a stale file stays the upload
     // (apart from the file written unless plainly one place with it: where that can't be told, it stays, so it is
     // still removed, or the run refused)
+    // None heard, while heard.ts left something it couldn't tell (a file played, not there now, that may or may not be
+    // the one the words were timed on; taken either way, the same words heard): that is no proof there are none to
+    // give, so nothing is removed. Refused, nothing changed, naming what can't be told
+    const unsettled = placedByTiming ? (timing as { unresolved?: string }).unresolved : undefined;
+    if (unsettled && full.some((l) => l.length)) fail(`none of ${wordsLabel}'s words is heard ${windowed ? 'in that stretch ' : ''}where that can be told, but ${unsettled}; so whether there are none can't be told either, and nothing was written or removed${existsSync(out) ? ` (${rel(out)} stays as it was)` : ''}. Say which (in data/words.json, the path of the file its words were timed on, spelled as video.json spells it, or its sha256, "audioSha256"; in video.json, a file's name spelled the same in each segment that plays it), or put the file back where video.json plays it, then run again`);
     const stays = toOwn && !translated && existsSync(olderOwn) && samePlaceAs(olderOwn, out) !== true;
     const stale = `no subtitles: none of the narration is heard in the video, so ${rel(olderOwn)}, the one uploaded while ${rel(pkg)}/ has none, would stay with words never heard`;
     const left = stays ? olderOf() : undefined;

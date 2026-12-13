@@ -106,7 +106,8 @@
 // that holds it; the words around a passage limits no edge passes, every word of it that runs past one clipped, said
 // in one note, a passage they leave no frame refused, and one whose free frames hold none of the stretch asked for,
 // words that only touch (never overlap), no frame between, the frame after; what is heard of a word both an edit and
-// the cut's edge cut, none null, each loss said; with
+// the cut's edge cut, none null, each loss said, every clipped word's heard part; a silence-only stretch with no whole
+// frame inside it the frames that hold it; with
 // --media, the rate cut uses, another --fps refused), and a cap
 // showing at each slot the frame on screen then in the source's true time (a regular picture's on its grid from its
 // phase, an irregular one's by its own timestamps), its end kept (500 frames at 30 made 29.97 are 500; 30 on a
@@ -2651,8 +2652,8 @@ try {
         && /or inside the given stretch: 0\.16666666666666666 s to 0\.2 s \(0\.03 s\), its whole sentences only, the captions' edges too/.test(in30T.out),
       [`beep40: ${inT.out}`, `inward ${JSON.stringify(inJ.inward)}`, `steady: ${in30T.out}`].join('\n'));
     const byeJ = json(run(['snap', '--media', 'beep40.mov', '--words', 'bye-words.json', '--from', '0.9', '--to', '1', ...tight, '--json']).out);
-    expect('snap: a word the picture\'s end cuts is clipped, by its own end: Bye. at 0.9-1.15 s on a 1 s picture, "clipped" [Bye. 0.9-1.15], the sound to 1 s, its note (cut to the end) said once',
-      byeJ.to === 1 && byeJ.sound?.to === 1 && JSON.stringify(byeJ.clipped) === JSON.stringify([{ w: 'Bye.', start: 0.9, end: 1.15 }])
+    expect('snap: a word the picture\'s end cuts is clipped, by its own end: Bye. at 0.9-1.15 s on a 1 s picture, "clipped" [Bye. 0.9-1.15, heard 0.9-1], the sound to 1 s, its note (cut to the end) said once',
+      byeJ.to === 1 && byeJ.sound?.to === 1 && JSON.stringify(byeJ.clipped) === JSON.stringify([{ w: 'Bye.', start: 0.9, end: 1.15, heard: { from: 0.9, to: 1 } }])
         && byeJ.notes?.filter((x: string) => /"Bye\."/.test(x)).length === 1 && byeJ.notes?.some((x: string) => /"Bye\." \(0\.900-1\.150 s\) runs past the picture's end \(1\.000 s, beep40\.mov\): cut to it/.test(x)),
       JSON.stringify(byeJ, null, 2));
     // (3: a file where a folder goes above a place not made yet: videos/v7/audio a junction to shared7/session, neither
@@ -2948,12 +2949,34 @@ try {
       endR.code === 2 && /no frame holds "Long end\." \(0\.20-0\.90 s\) without part of the words around it: "Pre\." ends at 0\.51 s, "Oh\." starts at 0\.52 s/.test(endR.out)
         && startR.code === 2 && /no frame holds "Bb cc\." \(0\.30-1\.00 s\) without part of the words around it: "Pre\." ends at 0\.62 s, "Next\." starts at 0\.63 s/.test(startR.out)
         && freeR.code === 2 && /the frames that hold "Bb cc\." free of the words around it, 0\.6333333333333333 s to 1 s, hold none of that stretch/.test(freeR.out)
-        && freeOk.from === 0.6333333333333333 && freeOk.to === 1 && freeOk.text === 'cc.' && (freeOk.clipped ?? []).map((x: any) => x.w).join(' ') === 'Bb cc.'
+        && freeOk.from === 0.6333333333333333 && freeOk.to === 1 && freeOk.text === 'cc.'
+        && JSON.stringify(freeOk.clipped) === JSON.stringify([{ w: 'Bb', start: 0.3, end: 0.4, heard: null }, { w: 'cc.', start: 0.5, end: 1, heard: { from: 0.633333, to: 1 } }])
         && hv15.from === 0.6333333333333333 && hv15.text === 'Bb' && cc15?.heard === null && JSON.stringify(bb15?.heard) === JSON.stringify({ from: 0.633333, to: 0.9 })
         && hv15.notes?.some((x: string) => x === '"cc." isn\'t heard, none of its 0.300 s (0.300-0.600 s as spoken): its first 0.300 s: 0.100 s before the video\'s audio plays it, 0.200 s before the cut starts (0.6333333333333333 s)')
         && hv15.notes?.some((x: string) => /^"Bb" is heard in part, 0\.267 s of its 0\.700 s \(0\.200-0\.900 s as spoken, 0\.633-0\.900 s heard\): its first 0\.433 s: 0\.200 s before the video's audio plays it, 0\.233 s before the cut starts/.test(x)),
       [`end: ${endR.code} ${endR.out.slice(0, 300)}`, `start: ${startR.code} ${startR.out.slice(0, 300)}`, `free: ${freeR.code} ${freeR.out.slice(0, 300)}`, `free ok: ${freeOk.from}-${freeOk.to} ${freeOk.text} ${JSON.stringify(freeOk.clipped)}`,
         `heard: ${hv15.from} ${hv15.text} ${JSON.stringify(hv15.clipped)} ${JSON.stringify(hv15.notes)}`].join('\n'));
+  }
+  {
+    // (codex's review of df0ec9d. 1: every clipped word has its heard part, null where none: "Bb", left out wholly by
+    // the cut's edge, had no "heard" (above, free15.json). 2: a silence-only stretch with no whole frame inside it,
+    // 0.412-0.418 s at 30 fps between words at 0.1-0.2 and 0.8-0.9 s, rounded inward past it, to 0.4333-0.4667 s; the
+    // frame that holds it now, 0.4-0.4333 s; a word ending in that frame, at 0.405 s, in it and said. One across a
+    // frame's edge, 0.43-0.436 s, keeps the frame inside the pause that holds part of it, 0.4333-0.4667 s, as before)
+    const We = (w: string, start: number, end: number) => ({ w, start, end });
+    write('gap16.json', JSON.stringify({ lines: [{ words: [We('Aa.', 0.1, 0.2)] }, { words: [We('Bb.', 0.8, 0.9)] }] }));
+    const gap = (from: string, to: string) => json(run(['snap', '--words', 'gap16.json', '--fps', '30', '--from', from, '--to', to, '--json']).out);
+    const g1 = gap('0.412', '0.418'), g2 = gap('0.43', '0.436'), g3 = gap('0.41', '0.48');
+    const gt = run(['snap', '--words', 'gap16.json', '--fps', '30', '--from', '0.412', '--to', '0.418']);
+    write('gap16b.json', JSON.stringify({ lines: [{ words: [We('Cc.', 0.3, 0.405)] }, { words: [We('Dd.', 0.8, 0.9)] }] }));
+    const g4 = run(['snap', '--words', 'gap16b.json', '--fps', '30', '--from', '0.412', '--to', '0.418']);
+    const g4j = json(run(['snap', '--words', 'gap16b.json', '--fps', '30', '--from', '0.412', '--to', '0.418', '--json']).out);
+    expect('snap: a silence-only stretch with no whole frame inside it gets the frames that hold it, never frames past it: 0.412-0.418 s, 0.4-0.4333 s, a word ending in that frame said; inside the pause where those frames hold part of it, 0.43-0.436 s and 0.41-0.48 s to 0.4333-0.4667 s',
+      g1.from === 0.4 && g1.to === 0.43333333333333335 && g1.range?.first === 12 && g1.range?.end === 13 && g1.text === ''
+        && g2.from === 0.43333333333333335 && g2.to === 0.4666666666666667 && g2.text === '' && g3.from === 0.43333333333333335 && g3.to === 0.4666666666666667
+        && /no word is heard between 0\.412 s and 0\.418 s, and no whole frame lies between them: the edges are on the frame that holds it \(0\.4 to 0\.43333333333333335 s\), no word in it/.test(gt.out)
+        && g4j.from === 0.4 && g4j.to === 0.43333333333333335 && g4j.text === 'Cc.' && /the edges are on the frame that holds it \(0\.4 to 0\.43333333333333335 s\), with "Cc\."/.test(g4.out),
+      [JSON.stringify(g1), JSON.stringify(g2), JSON.stringify(g3), gt.out, g4.out].join('\n'));
   }
   // an interlaced picture (60 fps motion woven into 30 frames, its top field first) is made progressive before it is
   // scaled or encoded: its fields woven together comb every moving edge, which ffmpeg's idet counts, and Instagram's API

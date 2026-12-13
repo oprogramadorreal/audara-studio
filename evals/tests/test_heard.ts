@@ -433,9 +433,11 @@ try {
   };
   let built = 0, builds = 0;
   /** videos/v/ of project `pd`, its `files`, words and plan, mixed: by mix.py where uv runs it here, else its record
-   *  written as mix.py writes it (each voice row to the sample, the files read by their sha256). */
-  const mixedProject = (pd: string, files: Record<string, string | Buffer>, plan: { duration: number; voice: { file: string; at: number; dur?: number }[] }, doc: object) => {
+   *  written as mix.py writes it (each voice row to the sample, the files read by their sha256). `before`: a change
+   *  made to the folder before it is mixed. */
+  const mixedProject = (pd: string, files: Record<string, string | Buffer>, plan: { duration: number; voice: { file: string; at: number; dur?: number }[] }, doc: object, before?: (vd: string) => void) => {
     const vd = put(path.join(pd, 'videos', 'v'), { ...files, 'mix.json': JSON.stringify(plan), 'data/words.json': JSON.stringify(doc) });
+    before?.(vd);
     builds++;
     let ok = false;
     try { ok = Bun.spawnSync(['uv', 'run', '--quiet', MIX, 'build', '--video', 'v'], { cwd: pd, stdout: 'pipe', stderr: 'pipe' }).exitCode === 0 && existsSync(path.join(vd, 'audio', 'mix.wav.request.json')); } catch {}
@@ -609,6 +611,81 @@ try {
     expect('wordsTiming and subtitles.ts: two videos, V and v, each with audio/b.wav in v\'s mix: v\'s words take the record\'s path exactly as v\'s own, 1.2 s, written so',
       at === 'Hello.@1.2' && !t.ambiguous && s.code === 0 && cueAt(s.en, 1.2), JSON.stringify({ at, ambiguous: t.ambiguous, s }));
   } else console.log('skip  wordsTiming: two videos whose names differ only in case (no folder here can be made to mind case)');
+
+  // (11) codex's twenty-eighth review: what a file holds decides first, names only what can't be read, and what can't
+  // be told is never taken for a no. Take A mixed at 0 s and take B at 1 s (a real mix where uv runs here)
+  const takeB = sine(880, 2), abPlan = (dir: string) => ({ duration: 3, voice: [{ file: 'audio/a.wav', at: 0, dur: 1 }, { file: `${dir}/b.wav`, at: 1 }] });
+  const trimmed = { fps: 30, duration: 1, audio: [{ file: 'audio/mix.wav', at: 0, from: 2, dur: 1 }] };
+  // (1) takes/b.wav mixed, played raw as takes/B.wav after the mix's first second, the words naming takes/b.wav (and
+  // so with B's audioSha256): "Hello." at 1.2 s, written so. b.wav moved away since, leaving takes/ empty (a folder
+  // that can't be asked how it compares names): whether B.wav is theirs can't be told, and taken as theirs it is heard
+  // at 1.2 s, so nothing is placed, and subtitles.ts writes and removes nothing (the record's B in the mix, past the
+  // second the video plays, was taken alone, and both files were removed). B.wav played from 1 s, none of the words
+  // in it: heard either way the same (none), so it stands, said, but unsettled, and subtitles.ts, finding no word
+  // heard, removes nothing (with b.wav there, nothing to tell: both removed)
+  if (ignores) {
+    const rawB = (name: string, from: number, extra: object = {}) => {
+      const pd = path.join(caseless, name), doc = { language: 'en', audio: 'takes/b.wav', ...extra, ...one('Hello.', 0.2, 0.8) };
+      const vd = mixedProject(pd, { 'video.json': JSON.stringify({ fps: 30, duration: 2, audio: [{ file: 'audio/mix.wav', at: 0, from: 0, dur: 1 }, { file: 'takes/B.wav', at: 1, from, dur: 1 }] }),
+        'audio/a.wav': sine(440, 1), 'takes/b.wav': takeB }, abPlan('takes'), doc);
+      const before = { at: heardAt(vd, doc), ...subtitled(pd, 'v') };
+      renameSync(path.join(vd, 'takes', 'b.wav'), path.join(vd, 'b.wav.moved'));
+      const t = H.wordsTiming(vd, doc);
+      return { before, at: heardAt(vd, doc), t, after: subtitled(pd, 'v') };
+    };
+    const runs = [rawB('r28-raw-moved', 0), rawB('r28-raw-moved-sha', 0, { audioSha256: sha(takeB) })];
+    const none = rawB('r28-raw-moved-none', 1);
+    const refused = (r: ReturnType<typeof rawB>) => r.before.at === 'Hello.@1.2' && r.before.code === 0 && cueAt(r.before.en, 1.2) && r.before.yt === OLD_YT
+      && r.at === '' && /whether takes\/B\.wav, which video\.json plays, is the file data\/words\.json names[^\n]*can't be told/.test(r.t.ambiguous ?? '')
+      && r.after.code === 2 && r.after.en === OLD_EN && r.after.yt === OLD_YT;
+    const noneOk = none.before.code === 0 && none.before.en === '(gone)' && none.before.yt === '(gone)'
+      && none.at === '' && !none.t.ambiguous && none.t.settled === false && /whether takes\/B\.wav[^\n]*can't be told/.test(none.t.unresolved ?? '')
+      && /taken either way, the same words are heard at the same times/.test(none.t.notes.join('\n'))
+      && none.after.code === 2 && /none of videos\/v\/data\/words\.json's words is heard where that can be told, but whether takes\/B\.wav/.test(none.after.out) && none.after.en === OLD_EN && none.after.yt === OLD_YT;
+    expect(`wordsTiming and subtitles.ts: a raw take that may be theirs, not there now (B.wav for the b.wav mixed, moved away), is never taken for another file beside the mix's placement (${howMixed()}): "Hello." at 1.2 s before, after which can't be told and nothing is written or removed; one holding none of the words stands, unsettled, and subtitles.ts removes nothing`,
+      runs.every(refused) && noneOk, JSON.stringify({ runs: runs.filter((r) => !refused(r)).map((r) => ({ ...r, t: [r.t.ambiguous, r.t.notes] })), none: noneOk ? 'ok' : { ...none, t: [none.t.ambiguous, none.t.settled, none.t.unresolved, none.t.notes] } }));
+  } else console.log('skip  wordsTiming: a raw take named like the mixed one, moved away (this folder minds case)');
+  // (2) the mix played as audio/upload.wav, a hard link to it, its sha256 the record's outputs["mix.wav"]: from 2 s,
+  // "Hello." (1.2-1.8 s in B) at 0.2 s; the mix's first second, then upload.wav's third, at 1.2 s (an entry of its
+  // own, it wasn't the mix: the words were taken at their own times, past the video's end, and both files removed)
+  const linkedMix = (name: string, vj: object) => {
+    const pd = path.join(root, name), doc = { language: 'en', audio: 'audio/b.wav', ...one('Hello.', 1.2, 1.8) };
+    const vd = mixedProject(pd, { 'video.json': JSON.stringify(trimmed), 'audio/a.wav': sine(440, 1), 'audio/b.wav': takeB }, abPlan('audio'), doc);
+    linkSync(path.join(vd, 'audio', 'mix.wav'), path.join(vd, 'audio', 'upload.wav'));
+    writeFileSync(path.join(vd, 'video.json'), JSON.stringify(vj));
+    return { at: heardAt(vd, doc), ambiguous: H.wordsTiming(vd, doc).ambiguous, ...subtitled(pd, 'v') };
+  };
+  const upload = linkedMix('r28-linked-mix', { ...trimmed, audio: [{ ...trimmed.audio[0], file: 'audio/upload.wav' }] });
+  const upEdit = linkedMix('r28-linked-mix-edit', { fps: 30, duration: 2, audio: [{ file: 'audio/mix.wav', at: 0, from: 0, dur: 1 }, { file: 'audio/upload.wav', at: 1, from: 2, dur: 1 }] });
+  const linkedOk = (r: ReturnType<typeof linkedMix>, t: number) => r.at === `Hello.@${t}` && !r.ambiguous && r.code === 0 && cueAt(r.en, t) && r.yt === OLD_YT;
+  expect(`wordsTiming and subtitles.ts: the mix played as a hard link to it, audio/upload.wav, is the mix by its sha256 (${howMixed()}): "Hello." at 0.2 s from its third second, at 1.2 s after the mix's first, written so`,
+    linkedOk(upload, 0.2) && linkedOk(upEdit, 1.2), JSON.stringify({ upload, upEdit }));
+  // (3) data/words.json read as data/WORDS.JSON, the name mix.py recorded, a long-s hard link WORDſ.JSON beside it; and
+  // audio/MIX.wav played, a dotless-i hard link mıx.wav beside the mix: the record's words and its mix by their
+  // sha256, "Hello." at 0.2 s, written so (whether the names were one entry couldn't be told, which was taken for a
+  // no: the record didn't hold, and both files were removed)
+  if (ignores) {
+    const folded = (name: string, before: ((vd: string) => void) | undefined, after: (vd: string) => void) => {
+      const pd = path.join(caseless, name), doc = { language: 'en', audio: 'audio/b.wav', ...one('Hello.', 1.2, 1.8) };
+      const vd = mixedProject(pd, { 'video.json': JSON.stringify(trimmed), 'audio/a.wav': sine(440, 1), 'audio/b.wav': takeB }, abPlan('audio'), doc, before);
+      const recFile = path.join(vd, 'audio', 'mix.wav.request.json'), rec = JSON.parse(readFileSync(recFile, 'utf8'));
+      after(vd);
+      return { keys: Object.keys(rec.data ?? {}), at: heardAt(vd, doc), ambiguous: H.wordsTiming(vd, doc).ambiguous, ...subtitled(pd, 'v') };
+    };
+    const upperWords = folded('r28-words-upper', (vd) => renameSync(path.join(vd, 'data', 'words.json'), path.join(vd, 'data', 'WORDS.JSON')), (vd) => {
+      // (a record written here keeps the name as mix.py does: the one it read)
+      const recFile = path.join(vd, 'audio', 'mix.wav.request.json'), rec = JSON.parse(readFileSync(recFile, 'utf8'));
+      if (!rec.data?.['videos/v/data/WORDS.JSON']) writeFileSync(recFile, JSON.stringify({ ...rec, data: { 'videos/v/data/WORDS.JSON': sha(readFileSync(path.join(vd, 'data', 'WORDS.JSON'))) } }));
+      linkSync(path.join(vd, 'data', 'WORDS.JSON'), path.join(vd, 'data', 'WORDſ.JSON'));
+    });
+    const upperMix = folded('r28-mix-upper', undefined, (vd) => {
+      linkSync(path.join(vd, 'audio', 'mix.wav'), path.join(vd, 'audio', 'mıx.wav'));
+      writeFileSync(path.join(vd, 'video.json'), JSON.stringify({ ...trimmed, audio: [{ ...trimmed.audio[0], file: 'audio/MIX.wav' }] }));
+    });
+    const foldOk = (r: ReturnType<typeof folded>) => r.at === 'Hello.@0.2' && !r.ambiguous && r.code === 0 && cueAt(r.en, 0.2) && r.yt === OLD_YT;
+    expect(`wordsTiming and subtitles.ts: the record's words read as data/WORDS.JSON beside a long-s link, and the mix played as audio/MIX.wav beside a dotless-i link, are found by their sha256 (${howMixed()}): "Hello." at 0.2 s, written so`,
+      foldOk(upperWords) && foldOk(upperMix), JSON.stringify({ upperWords, upperMix }));
+  } else console.log('skip  wordsTiming: the words and the mix read by another case (this folder minds case)');
 } finally {
   for (let i = 0; i < 20; i++) { try { rmSync(root, { recursive: true, force: true }); break; } catch { await Bun.sleep(200); } }
 }

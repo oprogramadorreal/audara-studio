@@ -189,8 +189,9 @@ for 29.97, where the engine puts its frames), so `frames` and `fps` are copied, 
 `from`/`to` exact (`1.3666666666666667`: rounded to 1.3667, the next sentence came into the captions); a steady
 file ends at its last frame's end (a held last frame counted as the frames it shows for), not at its rounded
 duration. With `--media`, words past the picture's end are left out and a word across it is cut to it (a note
-says so). An edge in a pause rounds inward, inside the pause, when it holds a frame's edge; the words `snap`
-reports are always the words its frames hold. A source
+says so). An edge in a pause rounds inward, inside the pause, when it holds a frame's edge and those frames hold
+part of the stretch, else outward to the frames that hold it (a stretch in a pause once got frames after it);
+the words `snap` reports are always the words its frames hold. A source
 whose frame rate varies (a dropped frame in a steady recording too; `snap`'s note names the gap) has no frame
 numbers to give: `snap` says so and gives the edges as the source's own
 timestamps (`range.firstPts`, `range.endPts` in `range.timeBase`), with the constant rate `cut` makes it
@@ -212,8 +213,8 @@ the word-free sound it delivers (`edges.*.air`), and what bounds it, naming only
 end of the word before, and a word of the passage that runs past them is clipped, each named in one note (one
 cut ran into the next two sentences); words that only touch, one ending at or before the other starts with no frame between them,
 keep the frame that holds both, said, never words that overlap; a passage they leave no frame for, or frames
-that hold none of the stretch asked for, is refused (two cuts once landed wholly outside it). A word the cut
-doesn't hear at all is `heard: null`, its note saying what the audio edit and the cut's edge each leave out. With `--media`, snap reads the file at the rate `cut` uses: another `--fps`
+that hold none of the stretch asked for, is refused (two cuts once landed wholly outside it). Every clipped word carries `heard`, the part heard, or
+`null` for a word the cut doesn't hear at all, its note saying what the audio edit and the cut's edge each leave out. With `--media`, snap reads the file at the rate `cut` uses: another `--fps`
 is refused (a 24 fps reading of a 30 fps file captioned a word its cut didn't play). `cut` prints a note
 when its sound ends early (a one-frame range once lost the only word in it, silently). A `--from` past the source's end, a stretch with no
 frame in it, or one that makes no whole frame at the constant rate (a single 120 fps frame made 24), is
