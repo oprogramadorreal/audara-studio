@@ -44,10 +44,11 @@
 //             either edge cuts, and both edges moved out to that sentence's start and end (never to the nearer
 //             boundary inside; in words with no sentence marks, as lyrics often are, a line's), with --pre and --post
 //             seconds of air, never into the word before or after (a word of it that starts before the word before
-//             ends, or ends after the next starts, is clipped there, every one said; words that only touch, no frame
-//             between them, the frame before the first or after the last, said; a passage they leave no frame
-//             refused), on the video's frames (every edge, a frame's or a word's, to the microsecond: a word that
-//             starts within one of a frame starts on it). Prints the
+//             ends, or ends after the next starts, is clipped there, every one said; words that only touch, one
+//             ending at or before the other starts with no frame between them, never words that overlap, the frame
+//             before the first or after the last, said; a passage they leave no frame, or frames that hold none of
+//             --from to --to, refused), on the video's frames (every edge, a frame's or a word's, to the
+//             microsecond: a word that starts within one of a frame starts on it). Prints the
 //             passage's text and length, each edge with the words around it and its air, the word-free sound its cut
 //             delivers there (before the first word from the later of its first frame and the word before that ends
 //             last, after the word that ends last to the earlier of where its sound ends and the next word, 0 before a
@@ -1973,15 +1974,16 @@ async function snap() {
   /** The first frame of a passage that starts at word i: --pre before it, never before the end of the word before (or
    *  0), the one before it that ends last (words that overlap: the one just before can end first, and --pre once
    *  reached into another's end). Where that word ends after word i starts, word i is clipped there, said, as the end
-   *  mirrors (endEdge). Only where the two have no frame between them, word i ending in the frame that word ends in, or
-   *  starting in it after it ends, the frame at or before word i, said. The first word has none before it: only the
-   *  frame at or before it, never a note about another. */
+   *  mirrors (endEdge). Only where the two touch, that word ending at or before word i starts with no frame boundary
+   *  between them, the frame at or before word i, said (word i inside the one before once took that frame too: a cut
+   *  wholly inside "Pre.", none of the stretch asked for). The first word has none before it: only the frame at or
+   *  before it, never a note about another. */
   const startEdge = (i: number) => {
     const p = endsLastBefore(i);
     const w = words[i], lo = i > 0 ? words[p].end : 0;
     let f = Math.max(down(Math.max(w.start - pre, lo, 0)), up(lo));
     let touch = '';
-    if (f > down(w.start) && (lo <= w.start + TOL || T(up(lo)) >= w.end - TOL)) {
+    if (f > down(w.start) && lo <= w.start + TOL) {
       f = down(w.start);
       if (i > 0) touch = `"${words[p].w}" runs into "${w.w}" with no frame between them: the cut falls on the frame before "${w.w}", which may clip the end of "${words[p].w}"`;
     }
@@ -1994,19 +1996,17 @@ async function snap() {
    *  word that ends later are carried to it, never past it (fitEnd likewise), and each word that ends later is
    *  clipped there, said ("Long" with "Oh." at 0.5 s and "Later." at 0.7-0.9 s after it once took the end to 0.8 s,
    *  all of "Oh." and half of "Later." in its captions; "end." at 0.2-0.52 s, word i, then to 0.5333 s and "Oh."
-   *  in them). Only where word i and the next have no frame between them, word i ending in the frame the next
-   *  starts in, or starting in it, the frame after word i, said. */
+   *  in them). Only where the passage's words touch the next, the latest end at or before its start with no frame
+   *  boundary between them, the frame after that end, said (a word that merely started in the frame the next starts
+   *  in once took it too, running on to 0.8 s: "Oh." and "Later." in a cut of a stretch they lie after). */
   const endEdge = (i: number) => {
     const wi = words[i], w = words[endsLastTo(i)], nx = i < n - 1 ? words[i + 1] : null, hi = Math.min(nx ? nx.start : Infinity, end);
-    const touches = !!nx && up(wi.end) > down(nx.start) && (wi.end <= nx.start + TOL || T(down(nx.start)) <= wi.start + TOL);
-    const limit = !nx ? Infinity : touches ? up(wi.end) : down(nx.start);
+    const touches = !!nx && w.end <= nx.start + TOL && up(w.end) > down(nx.start);
+    const limit = !nx ? Infinity : touches ? up(w.end) : down(nx.start);
     let f = Math.min(up(Math.min(w.end + post, hi)), down(hi));
-    let touch = '';
-    if (f < up(wi.end)) {
-      f = Math.max(f, Math.min(up(wi.end), limit));
-      if (touches && f > down(nx!.start)) touch = `"${wi.w}" runs into "${nx!.w}" with no frame between them: the cut falls on the frame after "${wi.w}", which may clip the start of "${nx!.w}"`;
-    }
+    if (f < up(wi.end)) f = Math.max(f, Math.min(up(wi.end), limit));
     if (f < up(w.end)) f = Math.max(f, Math.min(up(w.end), limit));
+    const touch = touches && f > down(nx!.start) ? `"${w.w}" runs into "${nx!.w}" with no frame between them: the cut falls on the frame after "${w.w}", which may clip the start of "${nx!.w}"` : '';
     return { f: Math.min(f, nFrames), touch };
   };
 
@@ -2046,6 +2046,12 @@ async function snap() {
     fail(`--from ${fix(given.from)} --to ${fix(given.to)}: no frame holds "${say(words.slice(startWord, endWord + 1))}" (${fix(words[startWord].start, 2)}-${fix(Math.max(...words.slice(startWord, endWord + 1).map((w) => w.end)), 2)} s) without part of the words around it${pw >= 0 ? `: "${words[pw].w}" ends at ${fix(words[pw].end, 2)} s` : ''}${nw ? `${pw >= 0 ? ',' : ':'} "${nw.w}" starts at ${fix(nw.start, 2)} s` : ''}. A wider --from and --to takes their sentences in`);
   }
   if (!(b.f > a.f)) fail(`--from ${fix(given.from)} --to ${fix(given.to)}: the passage's words lie past the source's end (${fix(end)} s, ${endFrom}): no frame holds them`);
+  // (a cut that holds none of the stretch asked for, its frames all before or after it, is refused, never offered: the
+  // words around a passage that overlap it can leave it frames only outside a stretch that falls between them)
+  if (!(T(a.f) < given.to - TOL && T(b.f) > given.from + TOL)) {
+    const pw = endsLastBefore(startWord), nw = endWord < n - 1 ? words[endWord + 1] : null;
+    fail(`--from ${fix(given.from)} --to ${fix(given.to)}: the frames that hold "${say(words.slice(startWord, endWord + 1))}" free of the words around it, ${at(a.f)} s to ${at(b.f)} s, hold none of that stretch${pw >= 0 ? `: "${words[pw].w}" ends at ${fix(words[pw].end, 2)} s` : ''}${nw ? `${pw >= 0 ? ',' : ':'} "${nw.w}" starts at ${fix(nw.start, 2)} s` : ''}. A wider --from and --to takes their sentences in`);
+  }
   whole(a.f, b.f);
   if (a.touch) notes.push(a.touch);
   if (b.touch) notes.push(b.touch);
@@ -2062,16 +2068,24 @@ async function snap() {
   // end), or it starts before 0 s; said, what is heard of it (the part inside the sound the cut delivers) and what is
   // lost at each end, and in "clipped" by its time as spoken, with the part heard. A segment playing 0.1 s of
   // "Final." once passed for all of it; "Example." at -0.2-1.1 s on a 1 s picture was said heard for 1.1 s, all its
-  // loss at its start, though the sound is 0-1 s)
-  const heardOf = (w: Word) => ({ from: Math.max(w.start, T(a.f)), to: Math.min(w.end, heardTo) });
+  // loss at its start, though the sound is 0-1 s. Each loss said apart, what the source never plays and what the
+  // cut's own edges leave out; none heard, null: "cc." at 0.3-0.6 s, played from 0.4 s, in a cut from 0.6333 s, was
+  // said heard from 0.6333 to 0.6 s, its first 0.333 s before the video's audio plays it)
+  const heardOf = (w: Word) => { const from = Math.max(w.start, T(a.f)), to = Math.min(w.end, heardTo); return to > from + TOL ? { from, to } : null; };
   const inPart = words.slice(startWord, endWord + 1).filter((w) => w.start > w.os + TOL || (w.was === undefined && w.end < w.oe - TOL));
   for (const w of inPart) {
-    const h = heardOf(w), lost = { start: h.from - w.os, end: w.oe - h.to };
-    const ends = [
-      lost.start > TOL ? `its first ${fix(lost.start)} s ${video ? 'before the video\'s audio plays it' : 'before 0 s, where the source starts'}` : '',
-      lost.end > TOL ? `its last ${fix(lost.end)} s ${h.to < w.end - TOL ? `after the sound the cut delivers ends (${fix(heardTo, 4)} s)` : w.was !== undefined ? `past the picture's end (${fix(end)} s, ${endFrom})` : 'after the video\'s audio stops playing it'}` : '',
-    ].filter(Boolean);
-    notes.push(`"${w.w}" is heard in part, ${fix(Math.max(0, h.to - h.from))} s of its ${fix(w.oe - w.os)} s (${fix(w.os)}-${fix(w.oe)} s as spoken, ${fix(h.from)}-${fix(h.to)} s heard): ${ends.join('; ')}`);
+    const h = heardOf(w);
+    const src = { start: w.start - w.os, end: w.oe - w.end };
+    const cutOff = { start: Math.max(0, Math.min(T(a.f), w.end) - w.start), end: Math.max(0, w.end - Math.max(heardTo, w.start, T(a.f))) };
+    const srcSays = { start: video ? 'before the video\'s audio plays it' : 'before 0 s, where the source starts', end: w.was !== undefined ? `past the picture's end (${fix(end)} s, ${endFrom})` : 'after the video\'s audio stops playing it' };
+    const cutSays = { start: `before the cut starts (${at(a.f)} s)`, end: `after the sound the cut delivers ends (${fix(heardTo, 4)} s)` };
+    const side = (which: 'first' | 'last', parts: [number, string][]) => {
+      const p = parts.filter(([x]) => x > TOL);
+      return !p.length ? '' : p.length === 1 ? `its ${which} ${fix(p[0][0])} s ${p[0][1]}` : `its ${which} ${fix(p[0][0] + p[1][0])} s: ${p.map(([x, why]) => `${fix(x)} s ${why}`).join(', ')}`;
+    };
+    const ends = [side('first', [[src.start, srcSays.start], [cutOff.start, cutSays.start]]), side('last', [[cutOff.end, cutSays.end], [src.end, srcSays.end]])].filter(Boolean);
+    notes.push(h ? `"${w.w}" is heard in part, ${fix(h.to - h.from)} s of its ${fix(w.oe - w.os)} s (${fix(w.os)}-${fix(w.oe)} s as spoken, ${fix(h.from)}-${fix(h.to)} s heard): ${ends.join('; ')}`
+      : `"${w.w}" isn't heard, none of its ${fix(w.oe - w.os)} s (${fix(w.os)}-${fix(w.oe)} s as spoken): ${ends.join('; ')}`);
   }
   // (each edge's clipped words in one note, with what holds that edge: the word before, that ends after the first
   // starts; the next word's start; the picture's end. "Long" and "end." both past "Oh." once had a note for "Long"
@@ -2157,7 +2171,7 @@ async function snap() {
     range: range(a.f, b.f), from: at(a.f), to: at(b.f), frames, seconds: t4(secs),
     sound: { from: at(a.f), to: heardTo }, captions: captionsOf(a.f, b.f),
     clipped: [...new Set([...startCut, ...unheard, ...inPart])].sort((x, y) => x.start - y.start)
-      .map((w) => ({ w: w.w, start: w.os, end: w.oe, ...(inPart.includes(w) ? { heard: { from: t6(heardOf(w).from), to: t6(heardOf(w).to) } } : {}) })),
+      .map((w) => ({ w: w.w, start: w.os, end: w.oe, ...(inPart.includes(w) ? { heard: ((h) => (h ? { from: t6(h.from), to: t6(h.to) } : null))(heardOf(w)) } : {}) })),
     text: say(passage), words: passage.length, sentences,
     edges: {
       from: { moved: Math.abs(at(a.f) - given.from) > 0.5 / F, estimate: estimate.from, why: why('from'), ...edgeWords(startWord, 'from') },

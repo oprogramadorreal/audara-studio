@@ -104,7 +104,9 @@
 // sound holds them and nothing else; a word heard in part, what is lost at each end; each edge's air the word-free
 // sound its cut delivers, 0 before a word it never reaches, what held it back named, the word an edge falls in the one
 // that holds it; the words around a passage limits no edge passes, every word of it that runs past one clipped, said
-// in one note, a passage they leave no frame refused, words that only touch, no frame between, the frame after; with
+// in one note, a passage they leave no frame refused, and one whose free frames hold none of the stretch asked for,
+// words that only touch (never overlap), no frame between, the frame after; what is heard of a word both an edit and
+// the cut's edge cut, none null, each loss said; with
 // --media, the rate cut uses, another --fps refused), and a cap
 // showing at each slot the frame on screen then in the source's true time (a regular picture's on its grid from its
 // phase, an irregular one's by its own timestamps), its end kept (500 frames at 30 made 29.97 are 500; 30 on a
@@ -2914,6 +2916,44 @@ try {
         && none.code === 2 && /no frame holds "Mid\." \(0\.30-0\.60 s\) without part of the words around it: "Pre\." ends at 0\.41 s, "Post\." starts at 0\.43 s/.test(none.out),
       [`both: ${both.j.to} ${both.j.text} ${names(both.j)} ${JSON.stringify(both.j.notes)}`, `later: ${later.j.to} ${later.j.text} ${names(later.j)}`, `three: ${three.j.to} ${three.j.text} ${names(three.j)} ${JSON.stringify(three.j.notes)}`,
         `pre: ${pre14.j.from} ${pre14.j.text} ${names(pre14.j)} ${JSON.stringify(pre14.j.notes)}`, `touch: ${touch.j.to} ${JSON.stringify(touch.j.notes)}`, `none: ${none.code} ${none.out}`].join('\n'));
+  }
+  {
+    // (codex's review of 17d015c. 1: the frame shared with a neighbour is only for words that touch, not overlap.
+    // "end." at 0.501-0.8 s merely started in the frame "Oh." starts in (0.52 s): the frame after it was taken, a
+    // cut of 0.511-0.519 s ran 0.5333-0.8 s, after "Oh." began, "Long end. Oh. Later." its captions. "Bb" at 0.3-0.4
+    // s lies wholly inside "Pre." (0.1-0.62 s): the frame before it was taken, a cut of 0.621-0.629 s was 0.3-0.6 s,
+    // wholly inside "Pre.". Neither 10 ms holds a frame: both refused now; and a cut whose free frames hold none of
+    // the stretch asked for is refused too. 2: "cc." at 0.3-0.6 s, played from 0.4 s, in a cut that starts at
+    // 0.6333 s after "Pre." ends: said heard from 0.6333 to 0.6 s, its first 0.333 s before playback; heard null now,
+    // 0.1 s before playback and 0.2 s before the cut starts)
+    const Wd = (w: string, start: number, end: number) => ({ w, start, end });
+    const one15 = (ws: ReturnType<typeof Wd>[]) => JSON.stringify({ lines: [{ words: ws }] });
+    write('end15.json', one15([Wd('Pre.', 0.1, 0.51), Wd('Long', 0.2, 0.9), Wd('end.', 0.501, 0.8), Wd('Oh.', 0.52, 0.6), Wd('Later.', 0.7, 1.1)]));
+    write('start15.json', one15([Wd('Pre.', 0.1, 0.62), Wd('Bb', 0.3, 0.4), Wd('cc.', 0.5, 1.0), Wd('Next.', 0.63, 0.95)]));
+    write('free15.json', one15([Wd('Pre.', 0.1, 0.62), Wd('Bb', 0.3, 0.4), Wd('cc.', 0.5, 1.0), Wd('Next.', 1.3, 1.5)]));
+    const tight15 = ['--fps', '30', '--pre', '0', '--post', '0'];
+    const endR = run(['snap', '--words', 'end15.json', '--from', '0.511', '--to', '0.519', ...tight15, '--json']);
+    const startR = run(['snap', '--words', 'start15.json', '--from', '0.621', '--to', '0.629', ...tight15, '--json']);
+    const freeR = run(['snap', '--words', 'free15.json', '--from', '0.621', '--to', '0.629', ...tight15, '--json']);
+    const freeOk = json(run(['snap', '--words', 'free15.json', '--from', '0.65', '--to', '0.7', ...tight15, '--json']).out);
+    const v15 = path.join('videos', 'v15');
+    rmSync(path.join(root, v15), { recursive: true, force: true });
+    write(path.join(v15, 'video.json'), JSON.stringify({ fps: 30, duration: 2, audio: [{ file: 'audio/voice.wav', at: 0.4, from: 0.4, dur: 1 }] }));
+    write(path.join(v15, 'data', 'words.json'), JSON.stringify({ audio: 'audio/voice.wav', lines: [{ text: 'Pre. Bb cc.', words: [Wd('Pre.', 0.1, 0.62), Wd('Bb', 0.2, 0.9), Wd('cc.', 0.3, 0.6)] }] }));
+    mkdirSync(path.join(root, v15, 'audio'), { recursive: true });
+    copyFileSync(path.join(root, 'tone2.wav'), path.join(root, v15, 'audio', 'voice.wav'));
+    const hv15 = json(run(['snap', '--video', 'v15', '--from', '0.68', '--to', '0.73', '--pre', '0', '--post', '0', '--json']).out);
+    const cc15 = (hv15.clipped ?? []).find((x: any) => x.w === 'cc.'), bb15 = (hv15.clipped ?? []).find((x: any) => x.w === 'Bb');
+    expect('snap: the frame shared with a neighbour only where the words touch: a last word that starts in the next one\'s frame, a first one wholly inside the one before, refused where no frame is free of them, and a cut whose free frames hold none of the stretch; a word the cut and an edit both cut: heard null, each loss said',
+      endR.code === 2 && /no frame holds "Long end\." \(0\.20-0\.90 s\) without part of the words around it: "Pre\." ends at 0\.51 s, "Oh\." starts at 0\.52 s/.test(endR.out)
+        && startR.code === 2 && /no frame holds "Bb cc\." \(0\.30-1\.00 s\) without part of the words around it: "Pre\." ends at 0\.62 s, "Next\." starts at 0\.63 s/.test(startR.out)
+        && freeR.code === 2 && /the frames that hold "Bb cc\." free of the words around it, 0\.6333333333333333 s to 1 s, hold none of that stretch/.test(freeR.out)
+        && freeOk.from === 0.6333333333333333 && freeOk.to === 1 && freeOk.text === 'cc.' && (freeOk.clipped ?? []).map((x: any) => x.w).join(' ') === 'Bb cc.'
+        && hv15.from === 0.6333333333333333 && hv15.text === 'Bb' && cc15?.heard === null && JSON.stringify(bb15?.heard) === JSON.stringify({ from: 0.633333, to: 0.9 })
+        && hv15.notes?.some((x: string) => x === '"cc." isn\'t heard, none of its 0.300 s (0.300-0.600 s as spoken): its first 0.300 s: 0.100 s before the video\'s audio plays it, 0.200 s before the cut starts (0.6333333333333333 s)')
+        && hv15.notes?.some((x: string) => /^"Bb" is heard in part, 0\.267 s of its 0\.700 s \(0\.200-0\.900 s as spoken, 0\.633-0\.900 s heard\): its first 0\.433 s: 0\.200 s before the video's audio plays it, 0\.233 s before the cut starts/.test(x)),
+      [`end: ${endR.code} ${endR.out.slice(0, 300)}`, `start: ${startR.code} ${startR.out.slice(0, 300)}`, `free: ${freeR.code} ${freeR.out.slice(0, 300)}`, `free ok: ${freeOk.from}-${freeOk.to} ${freeOk.text} ${JSON.stringify(freeOk.clipped)}`,
+        `heard: ${hv15.from} ${hv15.text} ${JSON.stringify(hv15.clipped)} ${JSON.stringify(hv15.notes)}`].join('\n'));
   }
   // an interlaced picture (60 fps motion woven into 30 frames, its top field first) is made progressive before it is
   // scaled or encoded: its fields woven together comb every moving edge, which ffmpeg's idet counts, and Instagram's API

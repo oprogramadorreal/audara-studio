@@ -2718,9 +2718,10 @@ looks a target up by its folders rather than against every earlier one (1,600 li
 one folder are told apart by the entry each names, not by file number (a hard-linked backup named in another
 case, and a long-s name, each deleted the only upload), then only exactly as spelled, case included, since a folder that tells case
 apart keeps a `Subtitles.en.srt` of its own (tests now probe the folder rather than assume Windows ignores case,
-checked on Windows folders set to tell case apart), and heard.ts keeps two takes whose names differ only in case apart, the record's paths still deciding
-first (a stricter match than that missed a renamed take under another spelling, and a run took the video for
-silent and deleted both uploads); two file-symlink cases
+checked on Windows folders set to tell case apart), and heard.ts decides whether two spellings name one take by one rule, the record's exact paths first, then
+the entry each opens, then the folder asked how it compares names, refusing where it can't be told (a stricter
+match missed a renamed take under another spelling, and a looser one took `B.wav` for the recorded `b.wav` in a
+folder that tells case apart; each time a run took the video for silent and deleted both uploads); two file-symlink cases
 were reviewed through a simulated file system and are skipped here, where Windows makes no file links without
 developer mode).
 Subtitles, `snap` and YouTube's check take the words where they are heard, by one module, soundtrack's
