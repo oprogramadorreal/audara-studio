@@ -2729,8 +2729,12 @@ byte, after a removal only when every played file was told, a rewrite guarded by
 copy of the writer's rules each had a hole (a note replaced spoken cues; a subtitle missing its "No" passed);
 a dub placement that can't be read stops the run; the guard holds too where only notes would be written,
 and a blank word isn't speech; check takes each language's verdict from `--print`'s exit and bytes; and
-heard.ts tries a missing or unread played file in each role it could have, checked by a sweep that restores
-it in each role and times every version (864 disagreements in 1,600 small projects before, none after); two file-symlink cases
+heard.ts knows the recording the words were timed on by its sha256 or refuses, tells every played file there
+by its sha256 alone, and refuses where a missing or unread one could hold a word: trying each missing file in
+each role first found 864 disagreements in 1,600 small projects and fixed them, but that model of the file
+system drifted again (a path spelled another way, a digest a restored mix revealed, 1.1 s a call), so it was
+replaced by the rule, which a 4,000-world sweep finds no case against, refusing in about 9% of them where every
+restored version agreed; two file-symlink cases
 were reviewed through a simulated file system and are skipped here, where Windows makes no file links without
 developer mode).
 Subtitles, `snap` and YouTube's check take the words where they are heard, by one module, soundtrack's

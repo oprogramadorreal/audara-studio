@@ -526,7 +526,10 @@ try {
   // (at + time - from, cut to the segment: a word no segment plays is left out)
   const wv = path.join('videos', 'w');
   write(path.join(wv, 'video.json'), JSON.stringify({ fps: 30, duration: 12, audio: [{ file: 'audio/intro.wav', at: 0, from: 0, dur: 2 }, { file: 'audio/song.wav', at: 2, from: 0.5, dur: 10 }] }));
-  write(path.join(wv, 'data', 'words.json'), JSON.stringify({ audio: 'song.wav', lines: [{ text: 'One two. Three four.', words: [W('One', 3, 3.3), W('two.', 3.4, 3.8), W('Three', 4.5, 4.8), W('four.', 4.9, 5.3)] }] }));
+  mkdirSync(path.join(root, wv, 'audio'), { recursive: true });
+  ff(['-f', 'lavfi', '-i', 'sine=f=220:d=2:sample_rate=48000', '-c:a', 'pcm_s16le', path.join(wv, 'audio', 'intro.wav')]);
+  ff(['-f', 'lavfi', '-i', 'sine=f=330:d=12:sample_rate=48000', '-c:a', 'pcm_s16le', path.join(wv, 'audio', 'song.wav')]);
+  write(path.join(wv, 'data', 'words.json'), JSON.stringify({ audio: 'song.wav', audioSha256: sha(path.join(wv, 'audio', 'song.wav')), lines: [{ text: 'One two. Three four.', words: [W('One', 3, 3.3), W('two.', 3.4, 3.8), W('Three', 4.5, 4.8), W('four.', 4.9, 5.3)] }] }));
   r = run(['snap', '--video', 'w', '--from', '4.6', '--to', '5.0', '--json']);
   j = json(r.out);
   expect('snap: video.json playing words.json\'s file from 2 s (0.5 s into it) puts its words there: "One" at 4.5 s, not 3', r.code === 0 && j.text === 'One two.' && r4(j.from) === 4.3333 && r4(j.to) === 5.6667
@@ -610,8 +613,9 @@ try {
   /** A video `name` whose mix (`secs` long) was made from its words, its record placing the voice 2 s in. */
   const mixed = (name: string, lines: object[], secs: number, video: object) => {
     const d = path.join('videos', name);
-    write(path.join(d, 'data', 'words.json'), JSON.stringify({ audio: 'audio/narration.wav', lines }));
     mkdirSync(path.join(root, d, 'audio'), { recursive: true });
+    ff(['-f', 'lavfi', '-i', 'sine=f=300:d=12:sample_rate=48000', '-c:a', 'pcm_s16le', path.join(d, 'audio', 'narration.wav')]);
+    write(path.join(d, 'data', 'words.json'), JSON.stringify({ audio: 'audio/narration.wav', lines }));
     ff(['-f', 'lavfi', '-i', `sine=f=250:d=${secs}:sample_rate=48000`, '-c:a', 'pcm_s16le', path.join(d, 'audio', 'mix.wav')]);
     write(path.join(d, 'audio', 'mix.wav.request.json'), JSON.stringify({ data: { [`videos/${name}/data/words.json`]: sha(path.join(d, 'data', 'words.json')) }, outputs: { 'mix.wav': sha(path.join(d, 'audio', 'mix.wav')) },
       resolved: { voice: [{ file: `videos/${name}/audio/narration.wav`, at: 2, end: 14 }], timing_data: { 'words.json': { layer: 'voice', shift_s: 2 } } } }));
@@ -626,6 +630,8 @@ try {
     j.text === 'Hello.' && j.words === 1 && r4(j.from) === 2.0333 && half.text === 'Hello.' && half.words === 1 && r4(half.from) === 2.0333, JSON.stringify(j) + JSON.stringify(half));
   // (a segment from 0.1 s for 0.2 s ends at 0.300 s, to the microsecond, as the render trims it: the word starting
   // there isn't in it)
+  mkdirSync(path.join(root, 'videos', 'edge', 'audio'), { recursive: true });
+  ff(['-f', 'lavfi', '-i', 'sine=f=300:d=3:sample_rate=48000', '-c:a', 'pcm_s16le', path.join('videos', 'edge', 'audio', 'narration.wav')]);
   write(path.join('videos', 'edge', 'data', 'words.json'), JSON.stringify({ audio: 'audio/narration.wav', lines: [{ text: 'Hi. Yes.', words: [W('Hi.', 0.3, 0.5), W('Yes.', 1.2, 1.5)] }] }));
   write(path.join('videos', 'edge', 'video.json'), JSON.stringify({ fps: 30, duration: 3, audio: [{ file: 'audio/narration.wav', at: 0.1, from: 0.1, dur: 0.2 }, { file: 'audio/narration.wav', at: 1, from: 1, dur: 1 }] }));
   r = run(['snap', '--video', 'edge', '--from', '0', '--to', '0.9', '--json']);
@@ -649,7 +655,7 @@ try {
   takeWords({});
   r = run(['snap', '--video', 'h', '--from', '0', '--to', '1', '--json']);
   expect('snap: two files played with the name the words give and nothing telling which: refused (exit 2), both named, a path or audioSha256 asked for, no passage',
-    r.code === 2 && !json(r.out).range && /^shorts: where videos\/h\/data\/words\.json's words are heard can't be told, so no passage was snapped: 2 files video\.json plays have the name[^\n]*\(music\/take\.wav, audio\/take\.wav\)[^\n]*"audioSha256"/m.test(r.out), r.out);
+    r.code === 2 && !json(r.out).range && /^shorts: where videos\/h\/data\/words\.json's words are heard can't be told, so no passage was snapped: the recording the words were timed on \(take\.wav\) isn't there and no sha256 says what it was: restore it, or give its audioSha256/m.test(r.out), r.out);
   // (no duration in video.json: the six-second mix played at 5 s ends the video at 11 s, where its last segment ends,
   // not at the mix's 6 s)
   mixed('late', [{ text: 'Hello there. Bye now.', words: [W('Hello', 0.2, 0.5), W('there.', 0.55, 0.9), W('Bye', 2.0, 2.3), W('now.', 2.35, 2.7)] }], 6,
@@ -832,7 +838,7 @@ try {
   r = snap6('am8', 1, 2);
   expect('snap: words naming "mix.wav", a name two files played share, nothing telling which: refused (exit 2), both files named, a path or audioSha256 asked for; no "Hello." at 1.2 s',
     r.code === 2 && !json(r.out).range && !/1\.2\d*\s*s/.test(r.out)
-    && /^shorts: where videos\/am8\/data\/words\.json's words are heard can't be told, so no passage was snapped: 2 files video\.json plays have the name[^\n]*\(audio\/mix\.wav, other\/mix\.wav\)[^\n]*path from the video's folder[^\n]*"audioSha256"/m.test(r.out), r.out);
+    && /^shorts: where videos\/am8\/data\/words\.json's words are heard can't be told, so no passage was snapped: the recording the words were timed on \(mix\.wav\) isn't there and no sha256 says what it was: restore it, or give its audioSha256/m.test(r.out), r.out);
   // (4: no duration, one segment at 0 for 49/48 s at 24 fps: the engine's length is at + dur as given, 24.5 frames,
   // which the render rounds to 25, ending at 1.042 s; "Late." at 1.005 s is heard. Rounded to the microsecond first,
   // it was 24 frames, ending at 1.000 s, before it)

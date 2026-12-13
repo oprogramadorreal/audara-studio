@@ -4,37 +4,29 @@
 // they load it from here, beside them in the plugin. Nothing to install: Bun runs it as it is.
 //
 // data/words.json's times are where each word is in the file it was timed on. The video's audio (video.json) is one
-// file played from 0, or a list of segments (each "at" in the video, from "from" in its file, for "dur"). First, which
-// file played, the mix among them, is the one they were timed on: by its sha256 when the words keep one (audioSha256)
-// and the file is under a gigabyte (the mix, while its record holds, by the record's outputs["mix.wav"]; a file of the
-// same name with another sha256 isn't, and a note says so); with none kept, a path the words name (audio,
-// source.audio, from the video's folder): while the mix's record holds (below), the input it kept at that path (the
-// path exactly as it kept it; else the same path below the video's folder, the video given another way, one folder;
-// else a path that names the same entry, sameEntry) is theirs, by the sha256 it recorded, whatever is at that path
-// now (renamed, recorded again, gone), so the mix's placements of it count though the video plays it only inside the
-// mix, and a file played at that path now with another sha256 is another recording, left aside with a note; where the
-// record kept nothing at that path (or doesn't hold), the file there now is theirs, and its sha256 now stands for
-// theirs (in the mix's record too); a path naming neither: what they were timed on can't be told, and a note says so;
-// else (not hashed) a path the words name that is that file; else, naming no file that is there and with no sha256 to
-// tell theirs by, its name, when only one file played has it (with a sha256, a file of that name not there or not read
-// may be theirs or not: taken both ways, below). What a file holds comes first: a file played that is there, under a
-// gigabyte, is the mix or the recording the words were timed on by its sha256, whatever its name or entry (a copy, a
-// hard link, a name in another case or form); data/words.json is the one the mix's record was made from by its sha256
-// too; and two paths there play one file by its number (device and inode), every path kept (a name the words give is
-// looked for in each). Names decide only what can't be read: a file played that isn't there (sameEntry: one entry in
-// one folder, true or false), and the path the words name against the paths the record kept. A file there that can't be
-// read (locked, say) is neither: never the mix, theirs or another by its path. What can't be told is never taken for a
-// no: a file played that may be theirs (or one file with theirs, or the mix, whether or not another segment is sure to
-// be it) is taken both ways, each alone and all together, and where any way hears other words or at other times before
-// the video's end, which can't be told. So too, every file played that isn't there, or couldn't be read, whatever its
-// name: weighed as each it could hold, the recording they were timed on, the mix the record made, or another file (with
-// no sha256 for theirs, a copy of another file played, too), every way, each file on its own; where any way places a
-// word elsewhere, which can't be told (a missing audio/mix.wav taken for neither lost its segment's second). Two or
-// more with their name, nothing saying which, or the record unsure which input it kept for them: no file is theirs, and
-// unless the mix's record places them, nothing is placed. Where nothing is placed, `ambiguous` says why (subtitles.ts,
-// youtube.ts check and shorts.ts snap won't guess); anything left that couldn't be told, the words landing the same
-// either way, leaves `settled` false, and `unresolved` says what (youtube.ts check, finding no word heard, can't judge
-// the subtitles then). Then each segment is taken on its own:
+// file played from 0, or a list of segments (each "at" in the video, from "from" in its file, for "dur"). Which file
+// played holds the words is told by what each holds, never by its name or path. First, the recording they were timed
+// on, the take, is known by its sha256: the one they keep (audioSha256); else, while the mix's record holds (below),
+// the input it kept at the path they name (audio, source.audio, from the video's folder: the path exactly as it kept
+// it; else the same path below the video's folder, the video given another way; else a path that names the same entry,
+// sameEntry), whatever is at that path now (renamed, recorded again, gone); else what the file at that path holds now
+// (audio's, when they give it). Naming a file none of those gives a sha256 for (not there, or not read), or one the
+// record kept two of, which files played hold the words can't be told: nothing is placed (where files are played and a
+// word could be heard), and the message asks for that file back or its audioSha256. Words that name no file and keep no
+// sha256 are no take's: no file played is theirs. Then a file played that is there and read is the take (their sha256),
+// the mix (its record holding, the record's outputs["mix.wav"]), or neither, whatever its name (a copy, a hard link, a
+// name in another case or form). A file played that isn't there, or couldn't be read (locked, say), may hold anything,
+// the take or the mix among them: nothing is placed where the part the video plays (from its from, to its end or the
+// video's) could hold a word heard before the video's end. As the take, that part overlaps the stretch from their first
+// spoken word to their last; as the mix, the stretch its record places them in, or any part while a record there
+// doesn't hold; or, as either, it would be the one file placing them (none does now, the words at their own times; or
+// none played is theirs, the mix taking them as mix.py does, below). Else it can add no word, nor move one: left aside,
+// and said (`settled` false, `unresolved` naming it, for a caller to say; no caller weighs it again). Weighed as each
+// thing it could hold, every way, the rule run again each time, was a second model of the disk: a spelling, a lock, a
+// link, a record that held only once its mix was back, each made it miss a word. data/words.json is read whole first: a
+// word whose text isn't a string (null, a number) makes it unreadable, its line named; a blank one (a timed space, ""
+// or a line break) says nothing, heard nowhere (spoken). Where nothing is placed, `ambiguous` says why (subtitles.ts,
+// youtube.ts check and shorts.ts snap won't guess). Then each segment is taken on its own:
 //   the mix, audio/mix.wav, when its record (audio/mix.wav.request.json) was made from these words (one of the
 //     sha256s it kept, under "data" or "inputs", is data/words.json's now) and the file played is the one it made
 //     (its outputs["mix.wav"] is that file's sha256), and only with something saying the words are in it:
@@ -47,10 +39,8 @@
 //       with the row's seconds (rounded to a millisecond, two blocks that carry on one another would part);
 //     - the file they were timed on is the mix itself: at their own times in it;
 //     - the record names no layer for them (as mix.py takes them: video time, moved by its shift_s) and no file
-//       played is theirs, nor could be (a name files share is none of this; words naming a path with nothing there
-//       and nothing the record kept are taken so too, with the note that what they were timed on can't be told):
-//       a mix that read the words but never played their file holds none of them when the video plays that file
-//       itself.
+//       played is theirs (one not read that could be stops the run, above): a mix that read the words but never
+//       played their file holds none of them when the video plays that file itself.
 //     A record not made from these words, or not of the mix.wav played, maps nothing, and a note says which; one
 //     that holds with none of those three maps nothing either, and a note says where the words are heard instead;
 //   the file the words were timed on (the mix too, when its record doesn't hold): at its own times;
@@ -80,7 +70,8 @@
 // enter."); heardOf says what is ("Do ... enter.").
 //
 // API: wordsTiming(vdir, doc, end?, videoEnd?) -> { pieces, mapped, shift, shifts, how, notes, ambiguous?, settled,
-// unresolved? }; mapWords(words, pieces); spoken(w), a word whose text isn't blank; videoLength(vdir, vj?) -> {
+// unresolved? }; wordsFlaw(doc), why data/words.json can't be read as timed words; mapWords(words, pieces); spoken(w),
+// a word whose text is a string, not blank; videoLength(vdir, vj?) -> {
 // seconds?, from }; renderedLength(vdir, vj?, fps?) -> { seconds?, frames?, fps?, length?, from }; playedAudio(vdir,
 // vj?, end?); sameEntry(p, q); sha256Of(file); paragraphsOf(text); sentencePairs(paras, lines, code, spaced?) -> [{ tw,
 // ows, matched, para }]; playsOf(ows, pieces, from, to) -> [{ placed, missing }]; heardOf(ows, missing); and the
@@ -99,10 +90,12 @@ export const EPS = 1e-6;
  *  window that ends before it starts holds nothing. subtitles.ts's rule for a word in the video or a stretch, and
  *  youtube.ts check's for a dub's word in the video. */
 export const heardIn = (t: { start: number; end: number }, a: number, b: number) => b > a && t.end > a + EPS && t.start < b - EPS;
-/** Whether a timed word says anything: its text, trimmed, isn't blank. A timed space, "" or a line break is no speech:
- *  never a subtitle (subtitles.ts drops it), nor narration heard, for subtitles.ts's rule that keeps a file's spoken
- *  cues or for youtube.ts check (a timed " " counted as heard let a note replace "Late."). */
-export const spoken = (w: { w?: unknown }) => String(w?.w ?? '').trim() !== '';
+/** Whether a timed word says anything: its text is a string, and, trimmed, isn't blank. A timed space, "" or a line
+ *  break is no speech: never a subtitle, nor a word a translated sentence is paired with or shown over (subtitles.ts
+ *  and youtube.ts check drop it first, each line kept in its place: a " " line took "Falso." over another's time),
+ *  nor narration heard, for subtitles.ts's rule that keeps a file's spoken cues or for youtube.ts check (a timed " "
+ *  counted as heard let a note replace "Late."). A text that isn't a string makes the file unreadable: wordsFlaw. */
+export const spoken = (w: { w?: unknown }) => typeof w?.w === 'string' && w.w.trim() !== '';
 const r6 = (x: number) => (Number.isFinite(x) ? Math.round(x * 1e6) / 1e6 : x);
 
 function readText(file: string): string { return readFileSync(file, 'utf8').replace(/^﻿/, '').replace(/\r\n?/g, '\n'); }
@@ -560,57 +553,68 @@ export type Timing = {
   /** For a report, after the words file's name: '' or ' (+2.000 s, where the video's mix places them; ...)'. */
   how: string;
   /** What a reader should know: a record that doesn't hold, a file of the same name that isn't the words', one at
-   *  the path they name that isn't what the mix's record kept there, a path naming nothing there or kept (what they
-   *  were timed on can't be told), a name two files share, the words at their own times and why. */
+   *  the path they name that isn't what the mix's record kept there, a file played that wasn't read and could hold
+   *  none of them, the words at their own times and why. */
   notes: string[];
-  /** Set when which file the words were timed on can't be told (a name two or more files played share, nothing in
-   *  data/words.json saying which, no placement in the mix's record found by a sha256), or where they are heard
-   *  (a file played that may or may not be theirs, taken both ways, heard otherwise): pieces and mapped are then
-   *  empty, nothing is placed, and this says why and what to add (a caller refuses with it). */
+  /** Set when where the words are heard can't be told (data/words.json not read, or a word in it with no text; the
+   *  recording they were timed on not known; a file played, not there or not read, that could hold some of them):
+   *  pieces and mapped are then empty, nothing is placed, and this says why and what to do (a caller refuses with
+   *  it). */
   ambiguous?: string;
-  /** Whether every file played was told for what it is (by its sha256, its number, or sameEntry's yes or no), nothing
-   *  left that can't be told. Not settled, the words may still land the same either way (and are placed so), and
-   *  `unresolved` says what can't be told, naming the files: a caller that finds none of them heard says so
-   *  (youtube.ts check: whether the subtitles are needed can't be judged). */
+  /** Whether every file played was read. Not settled, the words are still placed (no file left unread could hold one
+   *  of them, nor move one), and `unresolved` names those files: information, for a caller to say. */
   settled: boolean;
   unresolved?: string;
 };
 
-/** What wordsTiming's first look found that it can't read: each file played that isn't there, or is there but
- *  couldn't be read (`gone` false), with every path that plays it and whether it is at a path the words name; the
- *  sha256 that tells theirs (`base`: their audioSha256, the take the mix's record kept, or the file at the path they
- *  name), the mix's record's outputs["mix.wav"] (`made`), and the sha256s of the other files played that are there. */
-type Unread = { unknown: { name: string; paths: string[]; gone: boolean; named: boolean }[]; base: string; made: string; present: string[] };
+/** Why data/words.json (`doc`, parsed) can't be read as timed words: a word that isn't an object, or whose text ("w")
+ *  isn't a string (null, a number: a null was shown as "null" and counted as heard, where snap left it out).
+ *  undefined: it can. A line, or its words, that isn't a list holds no words. */
+export function wordsFlaw(doc: any): string | undefined {
+  const lines: any[] = Array.isArray(doc?.lines) ? doc.lines : [];
+  for (const [i, l] of lines.entries()) for (const [j, w] of (Array.isArray(l?.words) ? (l.words as any[]) : []).entries()) {
+    if (!w || typeof w !== 'object' || Array.isArray(w)) return `line ${i + 1}, word ${j + 1} isn't a word (${JSON.stringify(w)})`;
+    if (typeof w.w !== 'string') return `line ${i + 1}, word ${j + 1} has no text: its "w" is ${w.w === undefined ? 'missing' : JSON.stringify(w.w)}, not a string`;
+  }
+  return undefined;
+}
 
-/** wordsTiming's rule, once: `ovr` gives a sha256 for files that aren't there or weren't read (taken as there, under a
- *  gigabyte, holding that); `found`, filled on the first look, what couldn't be read. */
-function timingWith(vdir: string, doc: any, end: number, videoEnd: number, ovr?: Map<string, string>, found?: Unread): Timing {
+/** Where data/words.json's words (`doc`, that file parsed) are heard in the video in `vdir` (<project>/videos/<video>;
+ *  the mix's record names files by their path from the project). `end`: the video's end, where pieces are cut
+ *  (Infinity: not cut, for a caller that cuts at the end itself); `videoEnd`, that end for such a caller: a file not
+ *  read counts for what it could hold before it. */
+export function wordsTiming(vdir: string, doc: any, end = Infinity, videoEnd = end): Timing {
+  const refuse = (why: string, notes: string[] = []): Timing => ({ pieces: [], mapped: [], shift: 0, shifts: [], how: '', notes, ambiguous: why, settled: false, unresolved: why });
+  const flaw = wordsFlaw(doc);
+  if (flaw) return refuse(`data/words.json can't be read as timed words: ${flaw}. Give it its text, or take it out, then run again`);
   const root = path.resolve(vdir, '..', '..'), wordsFile = path.join(vdir, 'data', 'words.json');
   const played = playedAudio(vdir, readVideo(vdir), end);
   const plays = played.segs.length ? [...new Set(played.segs.map((s) => s.name))].join(', ') : 'no audio';
   const n3 = (x: number) => `${+x.toFixed(3)}`, signed = (x: number) => `${x > 0 ? '+' : ''}${n3(x)}`;
   const asThey = 'the words are taken at their own times, as they are';
   const short = (h: string) => `${h.slice(0, 12)}...`;
-  const names = (fs: { name: string }[]) => [...new Set(fs.map((f) => f.name))].join(', ');
+  const names = (ss: Seg[]) => [...new Set(ss.map((s) => s.name))].join(', ');
   const cantAsk = 'the names differ only in a letter\'s case, or as a folder may fold them, and how that folder compares names can\'t be asked here (not there, or no name in it with a letter)';
-  // what is at a path now, each path read once: a file's number (device and inode; '' where the disk gives none) and
-  // its size (a file of a gigabyte or more isn't hashed here). Two paths play one file when they are one path, or both
-  // are there with one number (a hard link, a name in another case or form, a link to it); both there with two
-  // numbers, two files; else (one not there, or no number) as sameEntry tells it
+  // (the words that can be heard: timed, their text not blank; each with its place among them, in their own time)
+  const ws = (Array.isArray(doc?.lines) ? doc.lines : []).flatMap((l: any) => (Array.isArray(l?.words) ? l.words : []))
+    .filter((w: any) => typeof w?.start === 'number' && typeof w?.end === 'number' && spoken(w)).map((w: any, i: number) => ({ i, start: w.start as number, end: w.end as number }));
+  // what is at a path, each path read once: a file's number (device and inode; '' where the disk gives none), none for
+  // what isn't there or isn't a file (a folder); and what a file holds, its sha256, '' when it isn't there or couldn't
+  // be read (locked, say). Two paths play one file when they are one path, or both are there with one number (a hard
+  // link, a name in another case or form, a link to it); else as sameEntry tells it. Paths only say what a note says,
+  // and which input the mix's record kept at the path the words name: what a file is comes from what it holds
   const same = entryRule();
-  const infos = new Map<string, { id: string; size: number } | null>();
+  const infos = new Map<string, { id: string } | null>();
   const info = (f: string) => {
     const k = path.resolve(f);
-    if (ovr?.has(k)) return { id: '', size: 1 };
     if (!infos.has(k)) {
-      let i: { id: string; size: number } | null = null;
-      try { const s = statSync(k, { bigint: true }); if (s.isFile()) i = { id: s.ino !== 0n ? `${s.dev}:${s.ino}` : '', size: Number(s.size) }; } catch {}
+      let i: { id: string } | null = null;
+      try { const s = statSync(k, { bigint: true }); if (s.isFile()) i = { id: s.ino !== 0n ? `${s.dev}:${s.ino}` : '' }; } catch {}
       infos.set(k, i);
     }
     return infos.get(k) ?? undefined;
   };
-  const hashable = (f: string) => (info(f)?.size ?? Infinity) < 2 ** 30;
-  const shaOf = (f: string) => ovr?.get(path.resolve(f)) ?? sha256Of(f);
+  const shaOf = (f: string) => (info(f) ? sha256Of(f) : '');
   const oneFile = (a: string, b: string): boolean | undefined => {
     const A = path.resolve(a), B = path.resolve(b);
     if (A === B) return true;
@@ -618,80 +622,38 @@ function timingWith(vdir: string, doc: any, end: number, videoEnd: number, ovr?:
     return x?.id && y?.id ? x.id === y.id : same(A, B);
   };
   // the mix's record: where the mix plays the file the words were timed on (each voice block and the music: its
-  // stretch of the mix, and the shift at - from), and its shift_s
+  // stretch of the mix, and the shift at - from), and its shift_s. It holds when it was made from these words (one of
+  // the sha256s mix.py kept, of each file it read by its path from the project: the timing data under "data", the
+  // audio under "inputs"; is data/words.json's now, whatever path it was read by: a path that is, or may be,
+  // data/words.json says only which way to tell it isn't) and says which mix.wav it made (outputs["mix.wav"]). Asked
+  // whatever the video plays: the take it kept (below) is theirs by that alone. data/words.json not read: whether it
+  // holds can't be told
   const recFile = path.join(vdir, 'audio', 'mix.wav.request.json');
   let rec: any;
   if (existsSync(recFile)) try { rec = JSON.parse(readText(recFile)); } catch {}
   if (!rec || typeof rec !== 'object' || Array.isArray(rec)) rec = undefined;
-  // the mix: made from these words, and the mix.wav it made. A segment plays that mix by what its file holds: its
-  // sha256 is the record's outputs["mix.wav"], whatever its name (a copy, a hard link, a name in another case or form),
-  // for a file there under a gigabyte, or audio/mix.wav itself (one file, above) at any size; another file a gigabyte
-  // or more isn't it. A file not there, or not read (locked, say), is never a yes or a no: undefined, whether it is
-  // can't be told, for audio/mix.wav or one that may be it (a copy there that is the mix still places the words where
-  // it plays it; the missing one is weighed both ways, below). With no outputs["mix.wav"], audio/mix.wav by its path
-  // (the record holds nothing then)
   const mix = path.join(vdir, 'audio', 'mix.wav');
   const made = typeof rec?.outputs?.['mix.wav'] === 'string' ? rec.outputs['mix.wav'].trim().toLowerCase() : '';
-  const mixes = new Map<string, boolean | undefined>();
-  const mixOf = (f: string): boolean | undefined => {
-    if (!rec) return false;
-    if (!mixes.has(f)) {
-      let v: boolean | undefined;
-      if (!made) v = oneFile(f, mix);
-      else if (!info(f)) v = oneFile(f, mix) === false ? false : undefined;
-      else if (hashable(f) || oneFile(f, mix) === true) { const h = shaOf(f); v = h ? h === made : undefined; }
-      else v = oneFile(f, mix) === false ? false : undefined;
-      mixes.set(f, v);
-    }
-    return mixes.get(f);
-  };
-  const mixSegs = played.segs.filter((s) => mixOf(s.file) === true), mixMaybe = played.segs.filter((s) => mixOf(s.file) === undefined);
-  const whys: string[] = [];
-  let again = '', wordsOk = false, wordsUnread = false;
+  let wordsOk = false, otherWords = '';
   if (rec) {
-    // (audio/mix.wav played, holding another sound than the one the record made: replaced since)
-    const atMix = mixSegs.length || mixMaybe.length ? [] : played.segs.filter((s) => oneFile(s.file, mix) === true);
-    if (!mixSegs.length && !mixMaybe.length && !atMix.length) whys.push(`video.json plays ${plays}, not audio/mix.wav`);
-    else {
-      // (mix.py records each file it read by its path from the project, with its sha256: the timing data under
-      // "data", the audio under "inputs"; and what it wrote under "outputs". Made from these words when one of them
-      // is data/words.json's sha256 now, whatever path it was read by: a path that is, or may be, data/words.json
-      // says only which way to tell it. data/words.json not read: whether the record holds can't be told)
-      const recorded = [rec.data, rec.inputs].flatMap((o) => (o && typeof o === 'object' ? Object.entries(o) : [])).filter((e): e is [string, string] => typeof e[1] === 'string');
-      const sha = shaOf(wordsFile);
-      if (!sha) wordsUnread = true;
-      else if (recorded.some(([, h]) => h.trim().toLowerCase() === sha)) wordsOk = true;
-      else {
-        whys.push(recorded.some(([k]) => same(path.resolve(root, k), wordsFile) !== false) ? 'it was made from another data/words.json than this one (the words changed since: retimed on the finished mix, say)'
-          : 'it doesn\'t say which data/words.json it was made from');
-        again = ' (if they are still the voice file\'s own, mix again: soundtrack\'s mix.py)';
-      }
-      if (!made || !mixSegs.length) {
-        whys.push(!made ? 'it doesn\'t say which audio/mix.wav it made (no outputs["mix.wav"])'
-          : mixMaybe.length ? `whether ${names(mixMaybe)}, which video.json plays, ${mixMaybe.length > 1 ? 'are' : 'is'} the audio/mix.wav it made can't be told (${mixMaybe.every((s) => info(s.file)) ? 'there, but not read: locked, say' : 'not there'})`
-          : 'audio/mix.wav isn\'t the file it made (its sha256 isn\'t the record\'s outputs["mix.wav"]: replaced since), so where it has the voice can\'t be told');
-        again ||= mixMaybe.length ? ' (put the file back where video.json plays it, or mix again: soundtrack\'s mix.py)' : ' (mix again, soundtrack\'s mix.py, for a record of the mix the video plays)';
-      }
-    }
+    const recorded = [rec.data, rec.inputs].flatMap((o) => (o && typeof o === 'object' ? Object.entries(o) : [])).filter((e): e is [string, string] => typeof e[1] === 'string');
+    const sha = sha256Of(wordsFile);
+    if (!sha) return refuse('data/words.json couldn\'t be read (locked, say) to tell whether audio/mix.wav.request.json was made from it, so where its words are heard can\'t be told, and none is placed. Close what holds it, then run again');
+    wordsOk = recorded.some(([, h]) => h.trim().toLowerCase() === sha);
+    if (!wordsOk) otherWords = recorded.some(([k]) => same(path.resolve(root, k), wordsFile) !== false) ? 'it was made from another data/words.json than this one (the words changed since: retimed on the finished mix, say)'
+      : 'it doesn\'t say which data/words.json it was made from';
   }
-  if (wordsUnread) {
-    const ambiguous = 'data/words.json couldn\'t be read (locked, say) to tell whether audio/mix.wav.request.json was made from it, so where its words are heard can\'t be told, and none is placed. Close what holds it, then run again';
-    return { pieces: [], mapped: [], shift: 0, shifts: [], how: '', notes: [], ambiguous, settled: false, unresolved: ambiguous };
-  }
-  // (the record holds: made from these words, and saying which mix it made; the mix places them where a segment
-  // plays that mix)
   const recordOk = !!rec && !!made && wordsOk;
-  const mixOk = recordOk && mixSegs.length > 0;
 
-  // the file the words were timed on, by its sha256: the one they keep (audioSha256); else, for a path they name
-  // (audio, source.audio, from the video's folder), the input the mix's record kept at that path, while the record
-  // holds (made from these words, so they named that path when it was mixed): its sha256 then, whatever is there now
-  // (renamed, recorded again, gone); else, that path being a file, that file's now (a file of a gigabyte or more isn't
-  // hashed: what the record's inputs give for its path). As a digest, it finds where the mix plays that file even
-  // when the video plays it only inside the mix, and a raw segment of it by its path too
+  // the recording the words were timed on (the take), by its sha256: the one they keep (audioSha256); else, for a path
+  // they name (audio, source.audio, from the video's folder), the input the mix's record kept at that path, while the
+  // record holds (made from these words, so they named that path when it was mixed): its sha256 then, whatever is there
+  // now (renamed, recorded again, gone); else what the file at the path they name holds now: audio's, when they give
+  // one (source.audio's stood in while audio's was away, and put back, audio's was theirs again). As a digest, it finds
+  // where the mix plays that file even when the video plays it only inside the mix, and a raw segment of it by what
+  // that file holds too
   const named = [doc?.audio, doc?.source?.audio].filter((s): s is string => typeof s === 'string' && !!s);
   const namedPaths = named.map((n) => path.resolve(vdir, n));
-  const pathFile = namedPaths.find((f) => !!info(f));
   const inputs: [string, string][] = rec?.inputs && typeof rec.inputs === 'object' ? Object.entries(rec.inputs)
     .filter(([, h]) => typeof h === 'string').map(([k, h]) => [k, (h as string).trim().toLowerCase()]) : [];
   const docSha = typeof doc?.audioSha256 === 'string' ? doc.audioSha256.trim().toLowerCase() : '';
@@ -712,26 +674,31 @@ function timingWith(vdir: string, doc: any, end: number, videoEnd: number, ovr?:
       const yes = inputs.filter(([k]) => same(path.resolve(root, k), p) === true), maybe = inputs.filter(([k]) => same(path.resolve(root, k), p) === undefined);
       if (!yes.length && !maybe.length) continue;
       if (!maybe.length) return oneTake(yes) ? { at: yes[0] } : { unsure: yes };
-      const now = hashable(p) ? shaOf(p) : '', held = [...yes, ...maybe].filter(([, h]) => now && h === now);
+      const now = shaOf(p), held = [...yes, ...maybe].filter(([, h]) => now && h === now);
       return held.length ? { at: held[0] } : { unsure: [...yes, ...maybe], untold: true };
     }
     return {};
   };
   // (an input at a path the words name)
   const atNamed = (k: string) => namedPaths.some((p) => same(path.resolve(root, k), p) === true);
-  // (the first path named, audio before source.audio, that the record kept. Unsure which input is theirs, it is left
-  // untold: the file at that path now never stands in for it. Asked while the record holds, whether or not a segment
-  // is sure to play its mix: the take, and where the mix places it, are the same whichever way a segment that may be
-  // the mix is taken (looked up only once a segment was sure, a mix that couldn't be read, taken for the mix, placed
-  // a take moved since at its own time, +0 s, not where the record put it)
   const kept = docSha || !recordOk ? {} : keptAt(namedPaths);
   const keptSha = kept.at?.[1] ?? '';
-  const bigKept = docSha || keptSha || kept.unsure || !pathFile || hashable(pathFile) ? {} : keptAt([pathFile]);
-  const pathSha = docSha || keptSha || kept.unsure || !pathFile ? '' : hashable(pathFile) ? shaOf(pathFile) : bigKept.at?.[1] ?? '';
-  const unsure = kept.unsure ?? bigKept.unsure, untold = kept.untold ?? bigKept.untold;
-  // (the file at that path, there but not read (locked, say): its sha256 can't stand for theirs, said below)
-  const pathUnread = !docSha && !keptSha && !kept.unsure && !!pathFile && hashable(pathFile) && !pathSha;
+  const pathSha = docSha || keptSha || kept.unsure || !namedPaths.length ? '' : shaOf(namedPaths[0]);
   const wsha = docSha || keptSha || pathSha;
+  // (naming a file whose sha256 none of those gives: which files played carry the words can't be told, so nothing is
+  // placed, wherever they would be: a file played that isn't theirs by its name may be a copy of it, and one by
+  // its name not; Take.wav for take.wav, a locked file, a linked folder, source.audio standing in, each changed
+  // the words heard once that file was back. With nothing played, or no word to hear, none is needed)
+  if (played.segs.length && ws.length && !wsha && (named.length || kept.unsure)) {
+    if (kept.unsure) {
+      const unsure = kept.unsure, shas = new Set(unsure.map(([, h]) => h)).size;
+      return refuse(`audio/mix.wav.request.json kept ${unsure.map(([k]) => k).join(', ')} (${shas} sha256${shas > 1 ? 's' : ''}), and ${kept.untold
+        ? `whether the path data/words.json gives the file it was timed on (${named.join(', ')}) names ${unsure.length > 1 ? 'one of them, and which,' : 'it'} can't be told: ${cantAsk}`
+        : `the path data/words.json gives the file it was timed on (${named.join(', ')}) may name each, and nothing tells which (an audioSha256, or that path spelled exactly as one of them is)`}: which one its words were timed on can't be told, so where they are heard can't either, and none is placed. Say which in data/words.json: its sha256 ("audioSha256"), or its path spelled exactly as the record keeps it`);
+    }
+    const there = !!info(namedPaths[0]);
+    return refuse(`the recording the words were timed on (${named[0]}) ${there ? 'couldn\'t be read (locked, say)' : 'isn\'t there'} and no sha256 says what it was: ${there ? 'close what holds it' : 'restore it'}, or give its audioSha256 in data/words.json`);
+  }
   const res = rec?.resolved && typeof rec.resolved === 'object' ? rec.resolved : {};
   const td = res.timing_data?.['words.json'] ?? {};
   const layer = typeof td.layer === 'string' ? td.layer : '';
@@ -770,197 +737,122 @@ function timingWith(vdir: string, doc: any, end: number, videoEnd: number, ovr?:
   // (a record that leaves the words where they are: nothing to say when the video plays the words' own file)
   const placesNothing = (places.length ? places : [{ shift, lo: 0, hi: Infinity }]).every((p) => Math.abs(p.shift) < 0.0005 && !p.lo && p.hi === Infinity);
 
+  // each segment by what its file holds, whatever its name or path: the take (their sha256), the mix its record made
+  // while that record holds (its outputs["mix.wav"]; the take too, when they were timed on the mix), or neither, left
+  // aside; or not known (not there, or not read), weighed below
+  const looks = played.segs.map((s) => ({ s, h: shaOf(s.file) }));
+  const mixSegs = looks.filter((l) => l.h && recordOk && l.h === made).map((l) => l.s);
+  const takeSegs = looks.filter((l) => l.h && wsha && l.h === wsha).map((l) => l.s);
+  const unread = looks.filter((l) => !l.h).map((l) => l.s);
+  const mixOk = mixSegs.length > 0;
+  // (why the record places nothing: said with the words at their own times)
+  const whys: string[] = [];
+  let again = '';
+  if (rec) {
+    const maybe = unread.filter((s) => oneFile(s.file, mix) !== false), atMix = played.segs.filter((s) => !unread.includes(s) && oneFile(s.file, mix) === true);
+    const anyMix = !!made && looks.some((l) => l.h === made);
+    if (!anyMix && !maybe.length && !atMix.length) whys.push(`video.json plays ${plays}, not audio/mix.wav`);
+    else {
+      if (!wordsOk) { whys.push(otherWords); again = ' (if they are still the voice file\'s own, mix again: soundtrack\'s mix.py)'; }
+      if (!made || !anyMix) {
+        whys.push(!made ? 'it doesn\'t say which audio/mix.wav it made (no outputs["mix.wav"])'
+          : maybe.length ? `whether ${names(maybe)}, which video.json plays, ${new Set(maybe.map((s) => s.name)).size > 1 ? 'are' : 'is'} the audio/mix.wav it made can't be told (${maybe.every((s) => info(s.file)) ? 'there, but not read: locked, say' : 'not there'})`
+          : 'audio/mix.wav isn\'t the file it made (its sha256 isn\'t the record\'s outputs["mix.wav"]: replaced since), so where it has the voice can\'t be told');
+        again ||= maybe.length ? ' (put the file back where video.json plays it, or mix again: soundtrack\'s mix.py)' : ' (mix again, soundtrack\'s mix.py, for a record of the mix the video plays)';
+      }
+    }
+  }
+
   const notes: string[] = [];
   // (the record's input at a path the words name, with another sha256 than their audioSha256: the mix played another
   // recording there, none of whose placements are theirs. With no audioSha256, that input is theirs: above)
   if (mixOk && docSha) for (const [k, h] of inputs) if (h !== docSha && atNamed(k))
     notes.push(`audio/mix.wav.request.json has ${k}, the file data/words.json names (${named.join(', ')}), with another sha256 (${short(h)}) than the one its words were timed on (audioSha256 ${short(docSha)}): another recording there when it was mixed, so where the mix placed it isn't theirs (if they are the same words, mix again: soundtrack's mix.py)`);
-
-  // the file the words were timed on, among every file played, the mix too (each once, one file: oneFile above, a path
-  // seen before found at once): its sha256 (above), else a path the words name, else, naming no file that is there and
-  // with no sha256 to tell theirs by, a name only one of them has (as given, or one its own folder opens as that file:
-  // a letter in another case where that folder ignores case). Only then what the mix holds (below): a path naming
-  // other/mix.wav is that file, never audio/mix.wav for sharing its name. One file played by two paths (a hard link in
-  // another folder) keeps both: a path or a name the words give is looked for in each. Two segments that may be one
-  // file or two (Take.wav and take.wav, both moved since, in a folder that can't be asked how it compares names) are
-  // kept apart, and taken both ways (below)
+  // (a file played that is neither, at a path the words name or with the name they give: another recording, said;
+  // each file once, by its number where it has one)
   const base = (s: string) => path.basename(s.replace(/\\/g, '/'));
-  const files: { file: string; name: string; mix: boolean; paths: { file: string; name: string }[] }[] = [], fileOf = new Map<Seg, number>(), doubts: [number, number][] = [];
-  const indexOf = new Map<string, number>();
-  for (const s of played.segs) {
-    let i = indexOf.get(s.file);
-    if (i === undefined) {
-      const v = files.map((f) => oneFile(f.file, s.file));
-      i = v.indexOf(true);
-      if (i < 0) { v.forEach((x, j) => { if (x === undefined) doubts.push([j, files.length]); }); i = files.push({ file: s.file, name: s.name, mix: mixOf(s.file) === true, paths: [] }) - 1; }
-      files[i].paths.push({ file: s.file, name: s.name });
-      indexOf.set(s.file, i);
-    }
-    fileOf.set(s, i);
-  }
-  // (on the first look: each file played that isn't there, or there and under a gigabyte but not read; and, nothing
-  // else telling theirs by a sha256, those of the files there, any of which the file at the path the words name may
-  // hold)
-  if (found) {
-    found.base = docSha || keptSha || pathSha;
-    found.made = made;
-    for (const f of files) {
-      const gone = !info(f.file), unread = !gone && hashable(f.file) && !shaOf(f.file);
-      if (gone || unread) found.unknown.push({ name: f.name, paths: f.paths.map((m) => m.file), gone, named: namedPaths.some((p) => f.paths.some((m) => oneFile(p, m.file) === true)) });
-      else if (!found.base && hashable(f.file)) found.present.push(shaOf(f.file));
-    }
-  }
-  // (the mix, when its record holds, is the file it made, outputs["mix.wav"])
-  const digestOf = (f: (typeof files)[number]) => (f.mix && mixOk ? made : hashable(f.file) ? shaOf(f.file) : '');
-  // (a file played at a path the words name, or with the name they give: true, false, or undefined, can't be told)
-  const told = (vs: (boolean | undefined)[]) => (vs.includes(true) ? true : vs.includes(undefined) ? undefined : false);
-  const byPath = (f: (typeof files)[number]) => told(namedPaths.flatMap((p) => f.paths.map((m) => oneFile(p, m.file))));
-  const byName = (f: (typeof files)[number]) => told(named.flatMap((n) => f.paths.map((m) => base(m.name) === base(n) || oneFile(path.join(path.dirname(m.file), base(n)), m.file))));
-  let theirs: typeof files = [];
-  // (not told by a sha256: not there, a gigabyte or more, or every file with none to tell them by; and there but not
-  // read, locked say, a candidate below, never a yes or a no)
-  const open: typeof files = [], unreadable: typeof files = [];
-  for (const f of files) {
-    const d = wsha ? digestOf(f) : '';
-    if (!d) { (wsha && info(f.file) && hashable(f.file) ? unreadable : open).push(f); continue; }
-    if (d === wsha) theirs.push(f);
-    // (the mix its record holds is no recording left aside: what it holds is the record's to say, below)
-    else if (f.mix && mixOk) continue;
-    else if (docSha && (byPath(f) || byName(f))) notes.push(`${f.name} has the name data/words.json gives the file it was timed on (${named.join(', ')}), but not its sha256 (audioSha256 ${short(docSha)}): another recording, left aside`);
+  const byPath = (s: Seg) => namedPaths.some((p) => oneFile(p, s.file) === true);
+  const byName = (s: Seg) => named.some((n) => base(s.name) === base(n) || oneFile(path.join(path.dirname(s.file), base(n)), s.file) === true);
+  const seen = new Set<string>();
+  for (const { s, h } of looks) {
+    const k = info(s.file)?.id || s.file;
+    if (!h || seen.has(k)) continue;
+    seen.add(k);
+    if (h === wsha || (mixOk && h === made)) continue;
+    if (docSha && (byPath(s) || byName(s))) notes.push(`${s.name} has the name data/words.json gives the file it was timed on (${named.join(', ')}), but not its sha256 (audioSha256 ${short(docSha)}): another recording, left aside`);
     // (at the path the words name, played raw, not what the mix's record kept there: recorded again or replaced since)
-    else if (keptSha && byPath(f)) notes.push(`${f.name}, the file data/words.json names, isn't the one its words were timed on: its sha256 (${short(d)}) isn't the one audio/mix.wav.request.json kept for that path when the mix was made from these words (${short(keptSha)}), so it was recorded again or replaced since: another recording, left aside (the mix still plays the take they were timed on; for this one, time its words again, soundtrack's align.py, and mix again)`);
+    else if (keptSha && byPath(s)) notes.push(`${s.name}, the file data/words.json names, isn't the one its words were timed on: its sha256 (${short(h)}) isn't the one audio/mix.wav.request.json kept for that path when the mix was made from these words (${short(keptSha)}), so it was recorded again or replaced since: another recording, left aside (the mix still plays the take they were timed on; for this one, time its words again, soundtrack's align.py, and mix again)`);
   }
-  // (a file not told by a sha256, not there or a gigabyte or more (each one, with no sha256 to tell them by), at a
-  // path the words name: theirs too, beside any told by it. One that may or may not be at that path is a candidate,
-  // below. With the record unsure which input it kept at that path, no file played is taken for it)
-  if (!unsure) for (const f of open) if (byPath(f) === true && !theirs.includes(f)) theirs.push(f);
-  // (a name two or more files played share, nothing saying which: no file is taken for theirs, and unless the mix's
-  // record places them (below), nothing places them at all. A path the record kept is no name to match; with the
-  // record unsure which input it kept at the path the words name, which file they were timed on can't be told
-  // either, so no file played is taken for it)
-  let ambiguous = '', shared = '';
-  // (candidates: a file played that may be theirs, with why that can't be told and what to add to say which)
-  const may = new Map<number, { why: string; ask: string }>();
-  const maybeAt = unsure ? [] : open.filter((f) => byPath(f) === undefined);
-  if (unsure) {
-    const shas = new Set(unsure.map(([, h]) => h)).size;
-    shared = `audio/mix.wav.request.json kept ${unsure.map(([k]) => k).join(', ')} (${shas} sha256${shas > 1 ? 's' : ''}), and ${untold
-      ? `whether the path data/words.json gives the file it was timed on (${named.join(', ')}) names ${unsure.length > 1 ? 'one of them, and which,' : 'it'} can't be told: ${cantAsk}`
-      : `the path data/words.json gives the file it was timed on (${named.join(', ')}) may name each, and nothing tells which (an audioSha256, or that path spelled exactly as one of them is)`}`;
-    ambiguous = `${shared}: which one its words were timed on can't be told, so where they are heard can't either, and none is placed. Say which in data/words.json: its sha256 ("audioSha256"), or its path spelled exactly as the record keeps it`;
-  } else if (maybeAt.length) {
-    const why = `whether ${names(maybeAt)}, which video.json plays, ${maybeAt.length > 1 ? 'are' : 'is'} the file data/words.json names as the one it was timed on (${named.join(', ')}) can't be told: ${cantAsk}`;
-    const ask = `${why}; so where its words are heard can't be told either, and none is placed. Say which in data/words.json: the file's path spelled exactly as video.json spells it, or its sha256 ("audioSha256")`;
-    for (const f of maybeAt) may.set(files.indexOf(f), { why, ask });
-  } else if (!theirs.length && !pathFile && !wsha) {
-    const yes = open.filter((f) => byName(f) === true), maybe = open.filter((f) => byName(f) === undefined);
-    if (yes.length === 1 && !maybe.length) theirs = yes;
-    else if (yes.length > 1 && !maybe.length) {
-      shared = `${yes.length} files video.json plays have the name data/words.json gives the file it was timed on (${names(yes)}), and nothing in it tells which (an audioSha256, or a path naming one)`;
-      ambiguous = `${shared}: which one its words were timed on can't be told, so where they are heard can't either, and none is placed. Say which in data/words.json: the file's path from the video's folder ("audio": "${yes[yes.length - 1].name}", say) or its sha256 ("audioSha256")`;
-    } else if (maybe.length) {
-      shared = `whether ${names(maybe)}, which video.json plays, ${maybe.length > 1 ? 'have' : 'has'} the name data/words.json gives the file it was timed on (${named.join(', ')})${yes.length ? `, as ${names(yes)} ${yes.length > 1 ? 'have' : 'has'}` : ''}, can't be told: ${cantAsk}`;
-      ambiguous = `${shared}; so which one its words were timed on can't be told, nor where they are heard, and none is placed. Say which in data/words.json: the file's path from the video's folder, spelled exactly as video.json spells it, or its sha256 ("audioSha256")`;
-    }
-  }
-  if (!unsure) for (const f of unreadable) {
-    const why = `whether ${f.name}, which video.json plays, is the file data/words.json was timed on can't be told: it is there but couldn't be read (locked, say)`;
-    may.set(files.indexOf(f), { why, ask: `${why}; so where its words are heard can't be told either, and none is placed. Close what holds it, then run again` });
-  }
-  // (a file played with the name the words give theirs, while a sha256 tells theirs (their audioSha256, the take the
-  // mix's record kept, or the file at the path they name), but not there, or a gigabyte or more: what it holds can't
-  // be compared with it, so nothing rules it out, nor makes it theirs. Only a file there and read is told by its
-  // sound; this one is a candidate, taken both ways (below), never theirs for its name alone (above). The record kept
-  // audio/b.wav, moved to other/b.wav since and played raw there: it was dropped for the sha256 alone, and with the
-  // mix not there either, only a note was heard; with an audioSha256 and both files gone, it was taken for theirs by
-  // its name, "Hello." at 1.2 s, and heard twice beside the mix that still played the take)
-  if (!unsure && wsha) for (const f of open) {
-    const i = files.indexOf(f);
-    if (theirs.includes(f) || may.has(i) || f.mix || mixMaybe.some((s) => fileOf.get(s) === i) || byName(f) === false) continue;
-    const why = `whether ${f.name}, which video.json plays, is the file data/words.json was timed on can't be told: it has the name data/words.json gives that file (${named.join(', ')}), but ${info(f.file) ? 'is a gigabyte or more, not read' : 'isn\'t there'}, so what it holds can't be compared with the sha256 ${docSha ? 'they keep (audioSha256)' : keptSha ? 'audio/mix.wav.request.json kept for that file' : 'of the file at that path'}`;
-    may.set(i, { why, ask: `${why}; so where its words are heard can't be told either, and none is placed. ${info(f.file) ? 'Say which' : 'Put the file back where video.json plays it, or say which'} in data/words.json: the file's path spelled exactly as video.json spells it, or its sha256 ("audioSha256")` });
-  }
-  // (two segments that may be one file or two, one of them theirs or a candidate: the other a candidate too)
-  const mine = new Set(theirs.map((f) => files.indexOf(f)));
-  const doubtWhy = ([a, b]: [number, number]) => `whether ${files[a].name} and ${files[b].name}, which video.json plays, are one file or two can't be told: ${cantAsk}`;
-  const first = new Set(may.keys());
-  for (const d of doubts) for (const [x, y] of [d, [d[1], d[0]] as [number, number]]) if ((mine.has(x) || first.has(x)) && !mine.has(y))
-    may.set(y, { why: doubtWhy(d), ask: `${doubtWhy(d)}; so where data/words.json's words are heard can't be told either, and none is placed. Say which in video.json: spell the file's name the same in each segment that plays it, and another file's otherwise` });
-  // (a file played that may or may not be the mix its record made, not there or not read: a candidate too, each file
-  // once with every segment that plays it, whether or not another segment is sure to be the mix. Where the record
-  // doesn't hold, which it is places nothing either way)
-  const mayMix = new Map<number, Seg[]>();
-  for (const s of mixMaybe) { const i = fileOf.get(s)!, l = mayMix.get(i); if (l) l.push(s); else mayMix.set(i, [s]); }
-  const mixWhy = (i: number) => `whether ${files[i].name}, which video.json plays, is the mix audio/mix.wav.request.json made can't be told: ${info(files[i].file) ? 'it is there but couldn\'t be read (locked, say)' : oneFile(files[i].file, mix) === true ? 'it isn\'t there' : `it isn't there, and ${cantAsk}`}`;
-  const mixAsk = (i: number) => `${mixWhy(i)}; so where data/words.json's words are heard can't be told either, and none is placed. ${info(files[i].file) ? 'Close what holds it' : 'Put the file back where video.json plays it, or play another file there (mix again: soundtrack\'s mix.py)'}, then run again`;
 
-  // where the words are heard, taking `mine` (indexes in files) as theirs and `mixAt` as the segments playing the mix:
-  // the mix its record holds read through that record; any other file of theirs, the mix too when its record doesn't
-  // hold, at their own times. The mix holds the words only when something says so: it played their file (the blocks
-  // above); they were timed on it (a file of theirs is the mix); or, its record naming no layer for them, as mix.py
-  // takes them (video time, moved by its shift_s) while no file played is theirs. A mix that read data/words.json and
-  // never played their file holds none of them when the video plays that file itself. Each segment the part of its
-  // file it holds, as render.ts trims it (to the microsecond), cut at the video's end; a mix segment, each block of
-  // their file inside it, at that block's shift
+  // where the words are heard: the mix its record holds read through that record; the take, the mix too when its
+  // record doesn't hold, at their own times. The mix holds the words only when something says so: it played their
+  // file (the blocks above); they were timed on it (the take is the mix); or, its record naming no layer for them, as
+  // mix.py takes them (video time, moved by its shift_s) while no file played is theirs. A mix that read
+  // data/words.json and never played their file holds none of them when the video plays that file itself. Each
+  // segment the part of its file it holds, as render.ts trims it (to the microsecond), cut at the video's end; a mix
+  // segment, each block of their file inside it, at that block's shift
+  const onTake: Place[] = [{ shift: 0, lo: 0, hi: Infinity, voice: true, row: false }];
+  const mixPlacesFor = (theirsPlayed: boolean): Place[] => (places.length ? places : wsha && wsha === made ? onTake
+    : !theirsPlayed ? [{ shift, lo: 0, hi: Infinity, voice: true, row: false }] : []);
+  const mixPlaces = mixOk ? mixPlacesFor(takeSegs.length > 0) : [];
+  const ownSegs = takeSegs.filter((s) => !(mixOk && mixSegs.includes(s)));
+  const mixOn = mixPlaces.length ? mixSegs : [];
   const cut = (ps: Piece[]) => coalesce(ps.map((p) => ({ ...p, hi: Math.min(p.hi, r6(end - p.off)) })).filter((p) => p.hi > p.lo + EPS));
-  const heardWith = (mine: Set<number>, mixAt: Seg[]) => {
-    const ok = recordOk && mixAt.length > 0, onMix = ok && [...mine].some((i) => files[i].mix);
-    // (as mix.py takes them, video time in the mix, only for words that name no file played: a name two files share
-    // names one of them, so never that)
-    const mixPlaces: Place[] = !ok ? [] : places.length ? places
-      : onMix ? [{ shift: 0, lo: 0, hi: Infinity, voice: true, row: false }]
-      : !mine.size && !ambiguous ? [{ shift, lo: 0, hi: Infinity, voice: true, row: false }] : [];
-    const own = files.filter((f, i) => mine.has(i) && !(f.mix && ok)), ownAt = new Set(own.map((f) => files.indexOf(f)));
-    const ownSegs = played.segs.filter((s) => ownAt.has(fileOf.get(s)!));
-    const mixOn = mixPlaces.length ? mixAt : [];
-    const raw: Piece[] = [];
-    for (const s of mixOn) for (const p of mixPlaces) {
-      const a = Math.max(s.from, p.lo), b = Math.min(r6(s.from + s.dur), p.hi);
-      raw.push({ lo: r6(a - p.shift), hi: r6(b - p.shift), off: r6(p.shift + s.at - s.from) });
-    }
-    for (const s of ownSegs) raw.push({ lo: s.from, hi: r6(s.from + s.dur), off: r6(s.at - s.from) });
-    const mapped = [...mixOn.map((s) => ({ ...s, kind: 'mix' as const })), ...ownSegs.map((s) => ({ ...s, kind: 'own' as const }))];
-    return { onMix, mixPlaces, own, ownSegs, mapped, pieces: mapped.length ? cut(raw) : cut(AS_THEY_ARE) };
-  };
-  const heard = heardWith(mine, mixSegs);
-  // (a path the words name with nothing there and nothing the record kept at it: what they were timed on can't be
-  // told; taken as mix.py took them, and said, never as though a file had placed them)
-  if (mixOk && !places.length && !heard.onMix && !theirs.length && !ambiguous && named.length && !wsha && !pathFile)
-    notes.push(`data/words.json names ${named.join(', ')}, which isn't there, and audio/mix.wav.request.json, made from these words, kept no file at that path, so what they were timed on can't be told: they are taken as mix.py took them, at video time in audio/mix.wav${Math.abs(shift) >= 0.0005 ? ` moved ${signed(shift)} s` : ''} (give data/words.json the path of the file they were timed on, or its audioSha256)`);
-  // which file can't be told and nothing places them: none mapped, and why (a caller refuses)
-  if (ambiguous && !heard.mixPlaces.length) return { pieces: [], mapped: [], shift: 0, shifts: [], how: '', notes, ambiguous, settled: false, unresolved: ambiguous };
-  // each candidate taken both ways, each alone and all together: where any way hears other words, or at other times,
-  // before the video's end, which can't be told, and none is placed (nothing that can't be told is taken for a no);
-  // where none does, it stands, and a note says what couldn't be told
-  const unresolved: string[] = shared ? [shared] : [];
-  if (pathUnread) {
-    const why = `${named.join(', ')}, the file data/words.json names, is there but couldn't be read (locked, say), so its sha256 can't stand for theirs`;
-    unresolved.push(why);
-    notes.push(`${why}: the files played are told by their paths and names alone`);
+  const raw: Piece[] = [];
+  for (const s of mixOn) for (const p of mixPlaces) {
+    const a = Math.max(s.from, p.lo), b = Math.min(r6(s.from + s.dur), p.hi);
+    raw.push({ lo: r6(a - p.shift), hi: r6(b - p.shift), off: r6(p.shift + s.at - s.from) });
   }
-  const ways = [...[...may].map(([i, w]) => ({ ...w, mine: new Set([...mine, i]), mixAt: mixSegs })),
-    ...(recordOk ? [...mayMix].map(([i, segs]) => ({ why: mixWhy(i), ask: mixAsk(i), mine, mixAt: [...mixSegs, ...segs] })) : [])];
-  if (ways.length) {
-    const words = (Array.isArray(doc?.lines) ? doc.lines : []).flatMap((l: any) => (Array.isArray(l?.words) ? l.words : []))
-      .filter((w: any) => typeof w?.start === 'number' && typeof w?.end === 'number' && spoken(w)).map((w: any, i: number) => ({ i, start: w.start as number, end: w.end as number }));
+  for (const s of ownSegs) raw.push({ lo: s.from, hi: r6(s.from + s.dur), off: r6(s.at - s.from) });
+  const mapped = [...mixOn.map((s) => ({ ...s, kind: 'mix' as const })), ...ownSegs.map((s) => ({ ...s, kind: 'own' as const }))];
+  const pieces = mapped.length ? cut(raw) : cut(AS_THEY_ARE);
+
+  // a file played that isn't there, or couldn't be read, may hold anything: the take, or the mix among them. It stops
+  // the run, nothing placed, where the part the video plays (from its from, to its end or the video's) could hold a
+  // word heard before the video's end: as the take, that part overlaps the stretch from their first spoken word to
+  // their last; as the mix (a record there), the stretch its record places them in, or any part while the record
+  // doesn't hold; or, as either, it would be the one file placing them, so the words heard now at their own times
+  // (no file places them), or where the mix takes them as mix.py does (no file played theirs), would be heard only
+  // where it plays. Else it can add no word, nor move one: left aside, and said. Each file was once weighed as each
+  // thing it could hold, every way, the rule run again on each: a second model of the disk, and a spelling, a lock, a
+  // link, a mix's record holding only once its mix was back, each made it miss one
+  const unresolved: string[] = [];
+  if (unread.length && ws.length) {
     const before = (ps: Piece[]) => ps.map((p) => ({ ...p, hi: Math.min(p.hi, r6(videoEnd - p.off)) })).filter((p) => p.hi > p.lo + EPS);
-    const as = (ps: Piece[]) => JSON.stringify(mapWords(words, before(ps)).map((w) => [w.i, r6(w.start), r6(w.end)]));
-    const was = as(heard.pieces);
-    const moved = ways.find((w) => as(heardWith(w.mine, w.mixAt).pieces) !== was)
-      ?? (as(heardWith(new Set([...mine, ...may.keys()]), [...mixSegs, ...(recordOk ? mixMaybe : [])]).pieces) !== was ? ways[0] : undefined);
-    if (moved) return { pieces: [], mapped: [], shift: 0, shifts: [], how: '', notes, ambiguous: moved.ask, settled: false, unresolved: moved.ask };
-    for (const why of new Set(ways.map((w) => w.why))) {
-      unresolved.push(why);
-      notes.push(`${why}: taken either way, the same words are heard at the same times, so where they are heard stands`);
+    const heardNow = mapWords(ws, before(pieces)).length > 0;
+    const lo = Math.min(...ws.map((w: { start: number }) => w.start)), hi = Math.max(...ws.map((w: { end: number }) => w.end));
+    const nothing = !mapped.length, fallback = mixOk && !places.length && !(wsha && wsha === made) && !takeSegs.length;
+    const ifMix = recordOk ? mixPlacesFor(takeSegs.length > 0) : [];
+    // (a stretch of a file, a to b, against one of its words', x to y: inside by a microsecond, as heardIn takes them)
+    const hits = (a: number, b: number, x: number, y: number) => b > a + EPS && y > x + EPS && b > x + EPS && a < y - EPS;
+    // (each file weighed, those whose part could hold a word named first, before one that would only place them)
+    const weighed = unread.map((s) => {
+      const there = !!info(s.file), a = s.from, b = r6(s.from + Math.min(s.dur, videoEnd - s.at));
+      const asTake = !!wsha && hits(a, b, lo, hi);
+      const asMix = !!rec && (recordOk ? ifMix.some((p) => hits(a, b, Math.max(p.lo, lo + p.shift), Math.min(p.hi, hi + p.shift))) : b > a + EPS);
+      const alone = heardNow && ((!!wsha && (nothing || fallback)) || (recordOk && nothing && ifMix.length > 0));
+      return { s, there, a, b, asTake, asMix, alone, state: there ? 'couldn\'t be read (locked, say)' : 'isn\'t there' };
+    });
+    const stop = weighed.find((x) => x.asTake || x.asMix) ?? weighed.find((x) => x.alone);
+    if (stop) {
+      const { s, there, a, b, asTake, asMix, state } = stop;
+      const part = `the part the video plays (${n3(a)} to ${Number.isFinite(b) ? `${n3(b)} s` : 'its end'})`;
+      const why = asTake ? `as the recording they were timed on, ${part} holds some of its words`
+        : asMix && recordOk ? `as the mix audio/mix.wav.request.json made, ${part} holds some of the words it places there`
+        : asMix ? `audio/mix.wav.request.json ${!wordsOk ? 'was made from other words than these' : 'doesn\'t say which mix it made'}, so as a mix of it, any part could hold them`
+        : `as the recording they were timed on${recordOk ? ', or the mix' : ''}, it would be the file that places them, heard then only where it plays, not ${nothing ? 'at their own times' : 'where the mix takes them as mix.py does'}`;
+      return refuse(`${s.name}, which video.json plays${played.list ? ` at ${n3(s.at)} s` : ''}, ${state}, so what it holds can't be told: ${why}. ${there ? 'Close what holds it' : 'Restore it'}${played.list ? ', or, if it plays no speech, drop that segment from video.json' : ''}, then run again`, notes);
     }
   }
-  for (const d of doubts) if (!unresolved.includes(doubtWhy(d))) unresolved.push(doubtWhy(d));
-  if (shared) notes.push(`${shared}: none is taken for it; where the mix's record places them stands`);
-  const { mixPlaces, own, ownSegs, mapped } = heard;
-  const ownNames = own.map((f) => f.name).join(', ');
+  for (const s of unread) {
+    const aside = `${s.name}, which video.json plays, ${info(s.file) ? 'couldn\'t be read (locked, say)' : 'isn\'t there'}, but no part of it the video plays could hold one of data/words.json's words`;
+    if (!unresolved.includes(aside)) unresolved.push(aside);
+  }
+  for (const u of unresolved) notes.push(`${u}: left aside`);
+  const ownNames = names(ownSegs), own = [...new Set(ownSegs.map((s) => s.name))];
   if (mixOk && !mixPlaces.length) notes.push(`audio/mix.wav holds none of data/words.json's words: its record (audio/mix.wav.request.json) places no voice or music from the file they were timed on, and video.json plays that file, ${ownNames}, itself: they are heard there`);
   const mixMaps = mixPlaces.length > 0;
-  // (settled: nothing left that couldn't be told; else what, for a caller that finds no words heard to say)
+  // (settled: every file played read; else which wasn't, for a caller that finds no words heard to say)
   const left = unresolved.length ? { settled: false, unresolved: unresolved.join('; and ') } : { settled: true };
 
   const shifts = [...new Set(mixPlaces.map((p) => p.shift))];
@@ -976,7 +868,7 @@ function timingWith(vdir: string, doc: any, end: number, videoEnd: number, ovr?:
       if (said) parts.push(said);
     }
     if (ownSegs.length && played.list) parts.push(`on ${ownNames}, the file${own.length > 1 ? 's' : ''} they were timed on${where}`);
-    return { pieces: heard.pieces, mapped, shift: mixMaps ? (layer ? shift : mixPlaces[0].shift) : 0, shifts, how: parts.length ? ` (${parts.join('; and ')})` : '', notes, ...left };
+    return { pieces, mapped, shift: mixMaps ? (layer ? shift : mixPlaces[0].shift) : 0, shifts, how: parts.length ? ` (${parts.join('; and ')})` : '', notes, ...left };
   }
   // their own times, and why
   const ownFile = named[0] ?? (wsha ? `the file whose sha256 is ${wsha.slice(0, 12)}...` : '');
@@ -985,60 +877,7 @@ function timingWith(vdir: string, doc: any, end: number, videoEnd: number, ovr?:
     : played.list ? `nothing says which file data/words.json was timed on (no audio or audioSha256 in it, and no mix record, audio/mix.wav.request.json), so where video.json's segments play its words can't be told: ${asThey}`
     : '';
   if (note) notes.push(note);
-  return { pieces: heard.pieces, mapped: [], shift: 0, shifts: [], how: '', notes, ...left };
-}
-
-/** Where data/words.json's words (`doc`, that file parsed) are heard in the video in `vdir` (<project>/videos/<video>;
- *  the mix's record names files by their path from the project). `end`: the video's end, where pieces are cut
- *  (Infinity: not cut, for a caller that cuts at the end itself); `videoEnd`, that end for such a caller, where what
- *  can't be told is weighed (only words heard before it count). */
-export function wordsTiming(vdir: string, doc: any, end = Infinity, videoEnd = end): Timing {
-  const found: Unread = { unknown: [], base: '', made: '', present: [] };
-  const first = timingWith(vdir, doc, end, videoEnd, undefined, found);
-  if (first.ambiguous || !found.unknown.length) return first;
-  // a file played that isn't there, or isn't read, may hold anything: put back, each way it could be, as the recording
-  // the words were timed on (by the sha256 that tells theirs), the mix the record made (its outputs["mix.wav"]), or
-  // another file, each file every way and every one with every other, the rule run again on each. With no sha256 to
-  // tell theirs by, the file at the path the words name, not read, may hold what any other file played holds (a copy of
-  // it, theirs too then), the mix, or its own; another file then may be its copy. Where any way hears other words, or
-  // at other times, before the video's end, none is placed: a mix the words were retimed on after it was built, moved
-  // away, was read as no mix and no take, and the words lost its segment's offset (0.2 s for 1.2 s). Where every way
-  // hears the same, the first look stands, and what wasn't read is said. With nothing to tell a file by what it holds
-  // (no sha256 for theirs, no mix record's), what it holds changes nothing: the first look stands, as it is
-  const ws = (Array.isArray(doc?.lines) ? doc.lines : []).flatMap((l: any) => (Array.isArray(l?.words) ? l.words : []))
-    .filter((w: any) => typeof w?.start === 'number' && typeof w?.end === 'number' && spoken(w)).map((w: any, i: number) => ({ i, start: w.start as number, end: w.end as number }));
-  const key = (t: Timing) => t.ambiguous ? 'none placed' : JSON.stringify(mapWords(ws, t.pieces.map((p) => ({ ...p, hi: Math.min(p.hi, r6(videoEnd - p.off)) })).filter((p) => p.hi > p.lo + EPS))
-    .map((w) => [w.i, r6(w.start), r6(w.end)]));
-  const was = key(first);
-  const lead = found.base ? undefined : found.unknown.find((u) => u.named);
-  const own = (u: Unread['unknown'][number]) => `not read: ${u.paths[0]}`;
-  const ways = (u: Unread['unknown'][number], leadAs?: string) => [...new Set((u === lead ? [found.made, ...found.present, own(u)] : [found.base || leadAs, found.made, own(u)]).filter((x): x is string => !!x))];
-  const order = lead ? [lead, ...found.unknown.filter((u) => u !== lead)] : found.unknown;
-  const many = order.reduce((n, u) => n * ways(u, lead ? 'as the take' : undefined).length, 1);
-  // (nothing tells a file by what it holds, no sha256 for theirs and no record of a mix: one way only, as it is)
-  if (many === 1) return first;
-  const names = [...new Set(order.map((u) => u.name))], one = names.length === 1;
-  const state = order.every((u) => u.gone) ? (one ? 'it isn\'t there' : 'they aren\'t there') : order.every((u) => !u.gone) ? `${one ? 'it is' : 'they are'} there but couldn't be read (locked, say)` : 'some aren\'t there, and some couldn\'t be read (locked, say)';
-  const why = `whether ${names.join(', ')}, which video.json plays, ${one ? 'is' : 'are'} the file data/words.json was timed on${found.made ? ', the mix audio/mix.wav.request.json made' : ''} or another can't be told: ${state}`;
-  const fix = `${order.some((u) => u.gone) ? 'Put the file back where video.json plays it' : 'Close what holds it'}${order.some((u) => u.gone) && order.some((u) => !u.gone) ? ', and close what holds the other' : ''}, then run again`;
-  let moved = many > 729;
-  const tryAll = (i: number, ovr: Map<string, string>, leadAs?: string): boolean => {
-    if (i === order.length) return key(timingWith(vdir, doc, end, videoEnd, ovr)) !== was;
-    const u = order[i];
-    for (const tok of ways(u, leadAs)) {
-      const next = new Map(ovr);
-      for (const p of u.paths) next.set(path.resolve(p), tok);
-      if (tryAll(i + 1, next, u === lead ? tok : leadAs)) return true;
-    }
-    return false;
-  };
-  if (!moved) moved = tryAll(0, new Map());
-  if (moved) {
-    const ask = `${why}, and taken each way ${one ? 'it' : 'they'} could be, its words are heard ${many > 729 ? 'in more ways than are weighed here' : 'at other times, or not at all'}; so where they are heard can't be told, and none is placed. ${fix}`;
-    return { pieces: [], mapped: [], shift: 0, shifts: [], how: '', notes: first.notes, ambiguous: ask, settled: false, unresolved: ask };
-  }
-  const said = `${why}: taken each way ${one ? 'it' : 'they'} could be, the same words are heard at the same times`;
-  return { ...first, notes: [...first.notes, `${said}, so where they are heard stands`], settled: false, unresolved: [first.unresolved, said].filter(Boolean).join('; and ') };
+  return { pieces, mapped: [], shift: 0, shifts: [], how: '', notes, ...left };
 }
 
 if (import.meta.main) {

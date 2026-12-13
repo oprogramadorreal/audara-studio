@@ -171,14 +171,16 @@ read each as a native editor when you can, and say whose reading it is.
   (by its path, or the same file by another name, a hard link);
   a file is written as a new one renamed over the old, so another name for the old keeps its bytes.
 - The words are taken where they are heard, by `scripts/heard.ts`, which subtitles.ts, youtube.ts's check
-  and shorts.ts's snap share. First, which played file they were timed on, among every one the mix included:
-  by its sha256 (the mix's as its record gives it; with no `audioSha256`, for a path the words name, the sha256
-  the mix's record kept at that path while it holds, before another name for the same file now, so a take
-  renamed or replaced since is still placed where the mix plays it, else the sha256 of the file there now), else
-  a path the words name, else a name only one played file has. A name several played files share, with nothing
-  saying which, is refused, not guessed: where there are timed words to place, subtitles.ts exits 2 (notes
-  alone are written), youtube.ts's `check --full` fails and `snap` refuses until words.json gives the file's
-  path or `audioSha256`. Then each file video.json plays is taken on
+  and shorts.ts's snap share. First, what the recording they were timed on was, by its sha256: `audioSha256`,
+  else the take the mix's record kept at the path they name while it holds (a take renamed or replaced since
+  is still placed where the mix plays it), else the file at that path, there and read; with none of those the
+  run refuses (restore it, or give its `audioSha256`). Every played file that is there is told by its sha256
+  alone, never its name: a copy of that recording, the mix its record made, or neither. One that isn't there, or
+  can't be read, could be either, so where the part the video plays could hold a word (as the recording, or
+  where the record places the words) the run refuses and names it (restore it, or drop that segment if it plays
+  no speech); otherwise it is left aside, with a note. A word whose text isn't a string stops the run, naming
+  its line; a blank one isn't spoken. Where it refuses, subtitles.ts exits 2, youtube.ts's `check --full` fails
+  and `snap` refuses. Then each file video.json plays is taken on
   its own: the video's mix
   (`audio/mix.wav`) when its record (`audio/mix.wav.request.json`) was made from these words (it holds this
   words.json's sha256) and the mix is the one it made (its `outputs` sha256): wherever the mix plays the file

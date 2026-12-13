@@ -503,15 +503,16 @@ try {
       k1.code === 1 && /FAIL\s+package\s+no subtitles/.test(k1.out), k1.out);
     // (3) the +2 s mix's first 2 s (no voice in it yet), then the raw voice from its start at 2 s: heard at 2.2 s
     const rp2 = project('rawvoice', { 'audio/narration.wav': 'the raw voice', 'video.json': JSON.stringify({ fps: 30, duration: 10, audio: [{ file: 'audio/mix.wav', at: 0, from: 0, dur: 2 }, { file: 'audio/narration.wav', at: 2, from: 0, dur: 5 }] }) },
-      { audio: 'narration.wav', lines: [{ text: 'Our garden blooms.', words: said('Our garden blooms.', 0.2) }] });
+      { audio: 'narration.wav', audioSha256: new Bun.CryptoHasher('sha256').update('the raw voice').digest('hex'), lines: [{ text: 'Our garden blooms.', words: said('Our garden blooms.', 0.2) }] });
     mixOf(path.join(rp2, 'videos', 'v'), { duration: 12, voice: [{ file: 'videos/v/audio/narration.wav', at: 2, end: 7 }], timing_data: { 'words.json': { layer: 'voice', shift_s: 2 } } });
     const k2 = at(rp2, ['check', '--video', 'v', '--full']);
     expect('check --full: a mix segment hides nothing another segment plays: the raw voice after it is heard, so subtitles are asked for',
       k2.code === 1 && /FAIL\s+package\s+no subtitles/.test(k2.out), k2.out);
     // (1) a segment's edges to the microsecond, as the render cuts them: from 0.1 s for 0.2 s plays none of a word at
     // 0.300 s, so a package whose only word that is needs no subtitles
-    const ep2 = project('edge', { 'video.json': JSON.stringify({ fps: 30, duration: 10, audio: [{ file: 'audio/narration.wav', at: 0, from: 0.1, dur: 0.2 }] }) },
-      { audio: 'narration.wav', lines: [{ text: 'Edge.', words: [{ w: 'Edge.', start: 0.3, end: 0.5 }] }] });
+    // (the take written, its sha256 in the words)
+    const ep2 = project('edge', { 'video.json': JSON.stringify({ fps: 30, duration: 10, audio: [{ file: 'audio/narration.wav', at: 0, from: 0.1, dur: 0.2 }] }), 'audio/narration.wav': 'the edge voice' },
+      { audio: 'narration.wav', audioSha256: new Bun.CryptoHasher('sha256').update('the edge voice').digest('hex'), lines: [{ text: 'Edge.', words: [{ w: 'Edge.', start: 0.3, end: 0.5 }] }] });
     const k3 = at(ep2, ['check', '--video', 'v', '--full']);
     expect('check --full: a word starting where a segment ends (0.1 + 0.2 s) isn\'t heard, so no subtitles are asked for',
       k3.code === 0 && !/no subtitles/.test(k3.out), k3.out);
@@ -568,8 +569,9 @@ try {
     expect('check --full: a segment at 0 for 49/48 s at 24 fps ends the video at 25 frames, as the render does: a word at 1.005 s needs subtitles',
       z3.code === 1 && /FAIL\s+package\s+no subtitles/.test(z3.out), z3.out);
     // codex's eighth review (3): a fresh music-only mix (layer null) played from 0 at 1 s for 1.5 s, then other/mix.wav
-    // at 3 s, the words naming a bare "mix.wav": where they are heard can't be told, so --full fails for it (the
-    // reason the subtitles can't be judged, not a missing file), a warning without --full; a path naming one passes
+    // at 3 s, the words naming a bare "mix.wav" (no file there, no sha256): where they are heard can't be told, so
+    // --full fails for it (the reason the subtitles can't be judged, not a missing file), a warning without --full; a
+    // path naming one asks for subtitles
     const amb = (name: string, audio: string) => {
       const p = project(name, { 'video.json': JSON.stringify({ fps: 30, duration: 6, audio: [{ file: 'audio/mix.wav', at: 1, from: 0, dur: 1.5 }, { file: 'other/mix.wav', at: 3, from: 0, dur: 2 }] }),
         'audio/music.wav': music6, 'other/mix.wav': 'another mix, its words' }, { audio, lines: [{ text: 'Hello.', words: [{ w: 'Hello.', start: 0.2, end: 0.8 }] }] });
@@ -579,7 +581,7 @@ try {
     };
     const ap = amb('ambiguous', 'mix.wav'), a1 = at(ap, ['check', '--video', 'v', '--full']), a2 = at(ap, ['check', '--video', 'v']);
     const a3 = at(amb('ambiguous-path', 'other/mix.wav'), ['check', '--video', 'v', '--full']);
-    const unsure = String.raw`\s+subtitles\s+where the narration \(videos\/v\/data\/words\.json\) is heard can't be told, so the subtitles can't be judged[^\n]*\(audio\/mix\.wav, other\/mix\.wav\)[^\n]*audioSha256`;
+    const unsure = String.raw`\s+subtitles\s+where the narration \(videos\/v\/data\/words\.json\) is heard can't be told, so the subtitles can't be judged[^\n]*the recording the words were timed on \(mix\.wav\) isn't there and no sha256 says what it was[^\n]*audioSha256`;
     expect('check: words naming a name two played files share: --full fails, saying where the narration is heard can\'t be told (no "no subtitles" besides); a warning without --full; a path naming one asks for subtitles',
       a1.code === 1 && new RegExp(`FAIL${unsure}`).test(a1.out) && !/no subtitles/.test(a1.out) && a2.code === 0 && new RegExp(`warn${unsure}`).test(a2.out)
       && a3.code === 1 && /FAIL\s+package\s+no subtitles/.test(a3.out) && !/can't be told/.test(a3.out), [a1.out, a2.out, a3.out].join('\n'));
@@ -1111,6 +1113,45 @@ try {
       const qt0 = subs(qt, ['--video', 'v', '--lang', 'es']), qt1 = at(qt, ['check', 'videos/v/youtube/es', '--full', '--duration', '1.5']);
       expect('check --duration: the stale finding names the command with it (soundtrack\'s subtitles.ts --video v --lang es --duration 1.5)',
         qt0.code === 0 && qt1.code === 1 && /FAIL +languages\/es\/subtitles\.es\.srt +stale: [^\n]*soundtrack's subtitles\.ts --video v --lang es --duration 1\.5\b/.test(qt1.out), qt0.out + qt1.out);
+      // codex's thirty-fourth review. (1) check run from project B on project A (--root): the command it names to write
+      // A's subtitles again keeps A, --root and its folder (run from B as it was named, it wrote B's, "Keep." lost,
+      // and left A's missing); run from A, as above, none is needed
+      const ra = fresh(2, { ...es, 'languages/es/notes.tsv': '0.2\t1.8\tMapa\n' }, late(3));
+      const rb = fresh(2, { 'languages/es/narration.txt': 'Otro.\n', 'youtube/es/title.txt': 'Otro jardín\n', 'youtube/es/description.txt': 'Sobre otro jardín.\n', 'languages/es/subtitles.es.srt': inside('Keep.') }, late(0.2));
+      const ra0 = subs(ra, ['--video', 'v', '--lang', 'es']), ra1 = at(rb, ['check', '--root', ra, '--video', 'v', '--duration', '1.5']);
+      const named = /soundtrack's subtitles\.ts --video v --lang es --duration 1\.5 --root ("[^"]+"|\S+)/.exec(ra1.out), given = named?.[1].replace(/^"|"$/g, '') ?? '';
+      rmSync(esFile(ra));
+      const ra2 = named ? subs(rb, ['--video', 'v', '--lang', 'es', '--duration', '1.5', '--root', given]) : undefined;
+      expect('check --root, run from another project: the command it names keeps --root and the project checked; run so from there, it writes that project\'s ("Mapa" to 1.5 s), the other\'s "Keep." kept',
+        ra0.code === 0 && !!named && path.resolve(given) === path.resolve(ra) && ra2?.code === 0 && /00:00:00,200 --> 00:00:01,500\nMapa/.test(readFileSync(esFile(ra), 'utf8'))
+        && readFileSync(esFile(rb), 'utf8') === inside('Keep.'), ra1.out + JSON.stringify(ra2));
+      // (2) where the narration is heard can't be told (the words naming takes/b.wav, not there, no sha256; audio/b.wav
+      // and other/b.wav played), the Spanish dub's placement printing what languages/es/ holds, an older "Old." copy
+      // in youtube/es/: no copy is called one to upload or to delete (it said "upload languages/es/subtitles.es.srt
+      // and delete this one" beside "the subtitles can't be judged")
+      const un = fresh(2, { ...es, 'video.json': JSON.stringify({ fps: 30, duration: 2, audio: [{ file: 'audio/b.wav', at: 0, from: 0, dur: 1 }, { file: 'other/b.wav', at: 1, from: 0, dur: 1 }] }),
+        'audio/b.wav': 'a stand-in for a 440 Hz take', 'other/b.wav': 'a stand-in for an 880 Hz take', 'dub/es/data/words-placed.json': placement('Tarde.', 0.2, 1) }, { ...late(0.2), audio: 'takes/b.wav' });
+      const un0 = subs(un, ['--video', 'v', '--lang', 'es']);
+      write(path.join(un, 'videos', 'v'), { 'youtube/es/subtitles.es.srt': inside('Old.') });
+      const un1 = at(un, ['check', 'videos/v/youtube/es', '--full']);
+      expect('check: where the narration is heard can\'t be told, a dub\'s print matching the language\'s subtitles: no copy called one to upload or to delete, both kept',
+        un0.code === 0 && un1.code === 1 && /FAIL +subtitles +where the narration \(videos\/v\/data\/words\.json\) is heard can't be told, so the subtitles can't be judged/.test(un1.out)
+        && /whether languages\/es\/subtitles\.es\.srt is can't be told yet \(the subtitles can't be judged while where the narration is heard can't be told\), so keep both until it can/.test(un1.out)
+        && !/upload languages|delete this one/.test(un1.out), un0.out + un1.out);
+      // (3) a folder (Keep.txt in it) where an older copy would be, the language's own subtitles current: the English
+      // in youtube/, the Spanish in youtube/es/; and languages/es/alternate.srt a folder beside a readable older
+      // youtube/es/alternate.srt. Never called one to upload or to delete (each folder was called one to delete, and
+      // alternate.srt's one to upload, the readable export one to delete)
+      const fe = fresh(2, {}, late(0.2)), fe0 = subs(fe, ['--video', 'v', '--lang', 'en']);
+      write(path.join(fe, 'videos', 'v'), { 'youtube/subtitles.en.srt/Keep.txt': 'keep' });
+      const fes = fresh(2, { ...es, 'youtube/es/subtitles.es.srt/Keep.txt': 'keep' }, late(0.2)), fes0 = subs(fes, ['--video', 'v', '--lang', 'es']);
+      const fa = fresh(2, { ...es, 'languages/es/alternate.srt/Keep.txt': 'keep', 'youtube/es/alternate.srt': inside('Older.') }, late(0.2)), fa0 = subs(fa, ['--video', 'v', '--lang', 'es']);
+      const fr = [at(fe, ['check', '--video', 'v']), at(fes, ['check', 'videos/v/youtube/es', '--full']), at(fa, ['check', 'videos/v/youtube/es', '--full'])];
+      expect('check: a folder where an older copy would be (youtube/subtitles.en.srt, youtube/es/subtitles.es.srt), or an export\'s own (alternate.srt), is never called one to upload or to delete',
+        [fe0, fes0, fa0].every((r) => r.code === 0) && /two copies: youtube\/subtitles\.en\.srt is the older one[^\n]*but it is a folder, not a subtitle file, so it isn't one to delete: keep both until you have seen what it holds/.test(fr[0].out)
+        && /youtube\/es\/subtitles\.es\.srt +an older copy[^\n]*it is a folder, not a subtitle file, so it isn't one to delete either: keep both until you have seen what it holds/.test(fr[1].out)
+        && /youtube\/es\/alternate\.srt +an older copy[^\n]*whether languages\/es\/alternate\.srt is can't be told yet \(languages\/es\/alternate\.srt is a folder, not a subtitle file\), so keep both until it can/.test(fr[2].out)
+        && fr.every((r) => !/upload languages|delete (this|the other)/.test(r.out)), fr.map((r) => r.out).join('\n'));
     }
   }
 
