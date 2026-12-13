@@ -2723,7 +2723,8 @@ file isn't there, the folder asked how it compares names (a stricter match misse
 took `B.wav` for the recorded `b.wav`, and by name a hard-linked mix and look-alike names lost their timing);
 each time a run took the video for silent and deleted both uploads, and after a locked file and a hard link
 under two names did the same, a run that hears nothing removes nothing at all: it stops and names the files
-for the user to delete, and YouTube's check calls them stale; two file-symlink cases
+for the user to delete (only those plainly the video's), and YouTube's check calls them stale on the same proof
+and by the writer's own decision; a short's stretch removes its own file only when every played file was told; two file-symlink cases
 were reviewed through a simulated file system and are skipped here, where Windows makes no file links without
 developer mode).
 Subtitles, `snap` and YouTube's check take the words where they are heard, by one module, soundtrack's

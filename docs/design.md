@@ -672,14 +672,17 @@ sources), shaped the split:
   SRT). Older notes are read only for the same translation. `youtube.ts srt`, the older command, keeps writing the
   video's own subtitles to `youtube/subtitles.<code>.srt` in any project while `languages/<code>/` has none. A
   run for the whole video that hears none of the narration removes nothing: it stops and names the subtitle
-  files the upload would read, for the user to delete if the video has no speech now, and YouTube's check calls
-  them stale. It once removed them itself, and every way the reading could wrongly find nothing (a moved take,
+  files the upload would read, for the user to delete if the video has no speech now (only those plainly this
+  video's; any other is named with its owner or link, to leave), and YouTube's check calls them stale, on the
+  same proof and by the writer's own decision (timed notes or a dub placed from this text still give cues). A
+  stretch's run, a short's captions, removes its own file only when every played file was told, else it stops:
+  a stale caption file would be burned in. It once removed them itself, and every way the reading could wrongly find nothing (a moved take,
   a hard-linked mix, look-alike names, a locked file, a link between folders) became a way to delete both
   uploads of a video that still spoke; a stale file reported costs the user one deletion, a lost one costs the
   subtitles. Turned down: removing them when every played file was told, which each review found another way
-  around. One for the whole video that writes `languages/<code>/`'s copy,
-  its default or its `--out` by any path, removes the older one too, held there or not, since it would
-  otherwise be read as current again; an existing subtitle file is replaced or removed only on proof that it is
+  around. One for the whole video that writes `languages/<code>/`'s copy
+  leaves the older one and names it for the user to delete, since it would be read as current again if that
+  copy moved; an existing subtitle file is replaced or removed only on proof that it is
   plainly the video's own (no link on its path or at it, no other video reaching it: its folder, anywhere its links
   lead and on through the links there, each followed to its end), the proof failing closed where a folder can't
   be read or the links reach past 200,000 entries, else the run stops and names the link, `--words` writes nothing in a project video's folder, and YouTube's check calls a copy

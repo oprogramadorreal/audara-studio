@@ -108,7 +108,8 @@
 // words that only touch (never overlap), no frame between, the frame after, the next word's start in it clipped;
 // what is heard of a word both an edit and the cut's edge cut, none null, each loss said, every clipped word's heard
 // part; a silence-only stretch with no whole frame inside it the frames that hold it, a word they catch clipped and
-// said, every field a passage's result has; with --media, the rate cut uses, another --fps refused), and a cap
+// said, every field a passage's result has, its sides as known (no later timed word, never "Infinity s"); with
+// --media, the rate cut uses, another --fps refused), and a cap
 // showing at each slot the frame on screen then in the source's true time (a regular picture's on its grid from its
 // phase, an irregular one's by its own timestamps), its end kept (500 frames at 30 made 29.97 are 500; 30 on a
 // 1/40 s clock are 30; 26 at 50 fps on a 1/60 s clock, their times rounded up, down or to the nearest, 26, none
@@ -2991,6 +2992,23 @@ try {
         && g4j.sound?.from === 0.4 && g4j.sound?.to === 0.43333333333333335 && g4j.edges?.from?.inside?.w === 'Cc.' && g4j.edges?.to?.inside === null
         && keys(g1) === keys(g4main) && JSON.stringify(g1.clipped) === '[]',
       [`pause: ${keys(g4j)}; ${edgeKeys(g4j)}`, `passage: ${keys(g4main)}; ${edgeKeys(g4main)}`, JSON.stringify(g4j, null, 2)].join('\n'));
+  }
+  {
+    // (codex's review of f24ad81: words alone have no end, and a pause after the last word said "to Infinity s (the
+    // source ends)" in both edges' "why"; no later timed word said instead, no earlier one at the start, and a
+    // refusal with no frame between --from and --to "the source ends at Infinity s, )": no end said. No Infinity or
+    // NaN anywhere, text or JSON)
+    write('late17.json', JSON.stringify({ lines: [{ words: [{ w: 'Late.', start: 0.1, end: 0.2 }] }] }));
+    const late = (from: string, to: string, j = true) => run(['snap', '--words', 'late17.json', '--fps', '30', '--from', from, '--to', to, ...(j ? ['--json'] : [])]);
+    const after = late('0.412', '0.418'), afterT = late('0.412', '0.418', false), before = late('0.012', '0.018'), thin = late('0.4', '0.4000005', false);
+    const aj = json(after.out), bj = json(before.out);
+    const bad = (s: string) => /Infinity|NaN/.test(s);
+    expect('snap: a pause with no later timed word and no end known says so, never "Infinity s": "a pause from 0.200 s ("Late." ends), with no later timed word"; before the first word, "the source starts, no earlier timed word"; no frame between --from and --to refused with no end said; no Infinity or NaN in text or JSON',
+      aj.edges?.from?.why === 'no word is heard between --from 0.412 and --to 0.418: they lie in a pause from 0.200 s ("Late." ends), with no later timed word' && aj.edges?.to?.why === aj.edges?.from?.why
+        && bj.edges?.from?.why === 'no word is heard between --from 0.012 and --to 0.018: they lie in a pause from 0.000 s (the source starts, no earlier timed word) to 0.100 s ("Late." starts)'
+        && thin.code === 2 && /--from 0\.400 --to 0\.400: no frame between them$/.test(thin.out.trim())
+        && after.code === 0 && afterT.code === 0 && before.code === 0 && ![after.out, afterT.out, before.out, thin.out].some(bad),
+      [after.out, afterT.out, before.out, thin.out].join('\n'));
   }
   // an interlaced picture (60 fps motion woven into 30 frames, its top field first) is made progressive before it is
   // scaled or encoded: its fields woven together comb every moving edge, which ffmpeg's idet counts, and Instagram's API

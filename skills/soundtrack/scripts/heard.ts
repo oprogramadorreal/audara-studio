@@ -80,8 +80,10 @@
 // fps?) -> { seconds?, frames?, fps?, length?, from }; playedAudio(vdir, vj?, end?); sameEntry(p, q); sha256Of(file);
 // paragraphsOf(text); sentencePairs(paras, lines, code, spaced?) -> [{ tw, ows, matched, para }];
 // playsOf(ows, pieces, from, to) -> [{ placed, missing }]; heardOf(ows, missing); and the sentence rule they share
-// with subtitles.ts (SENT_END, NOT_END, sentencesOf, glue, translatedWords, joinTimed, spacedLanguage). See each
-// one's comment.
+// with subtitles.ts (SENT_END, NOT_END, sentencesOf, glue, translatedWords, joinTimed, spacedLanguage); and what
+// subtitles.ts writes for a language where none of the narration is heard, which youtube.ts check asks too:
+// placedFromText(doc, paras), noteTime(t), notesFileOf(vdir, code) -> { file, older?, skipped? },
+// notesGiveCue(file, end). See each one's comment.
 
 import { type BigIntStats, closeSync, existsSync, lstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -336,6 +338,65 @@ export const joinTimed = (ws: Timed[]) => ws.reduce((s, w, k) => s + (k && w.spa
 /** A narration.txt's paragraphs (blank lines between them), each with its runs of spaces and line breaks as one. */
 export function paragraphsOf(text: string): string[] {
   return text.replace(/^﻿/, '').replace(/\r\n?/g, '\n').split(/\n\s*\n/).map((p) => p.split(/\s+/).filter(Boolean).join(' ')).filter(Boolean);
+}
+
+/** Whether a dub dub.py placed (its words-placed.json, parsed) was placed from `paras`, a translation's paragraphs
+ *  (its narration.txt): the text it records, word for word (a run of spaces as one, so "now here" is never
+ *  "nowhere"); an older placement by its words, spaces aside (they needn't split where the text's spaces are: a
+ *  Japanese sentence timed whole, or in pieces). Only then are the translation's subtitles timed on that dub
+ *  (subtitles.ts), and so only then are they that voice's (youtube.ts check). */
+export function placedFromText(doc: any, paras: string[]): boolean {
+  const recorded = Array.isArray(doc?.source?.paragraphs);
+  const said: string[] = recorded ? doc.source.paragraphs.map((p: unknown) => String(p).split(/\s+/).filter(Boolean).join(' '))
+    : (Array.isArray(doc?.lines) ? doc.lines : []).map((l: any) => (Array.isArray(l?.words) ? l.words : []).map((w: any) => w?.w).join(' '));
+  const same = (s: string, p: string) => (recorded ? s === p : s.replace(/\s+/g, '') === p.replace(/\s+/g, ''));
+  return said.length === paras.length && said.every((s, i) => same(s, paras[i]));
+}
+
+/** A note's time in a notes.tsv: seconds (12.5), m:ss with or without a fraction (1:02.5), or h:mm:ss; undefined for
+ *  anything else ("0:99" included). */
+export function noteTime(t: string): number | undefined {
+  const m = /^(\d+):(\d{2}(?:\.\d+)?)$/.exec(t);
+  if (m && +m[2] < 60) return +m[1] * 60 + +m[2];
+  const c = /^(?:(\d+):)?(\d{1,2}):(\d{2})$/.exec(t.trim());
+  if (c) return +c[3] > 59 || (c[1] !== undefined && +c[2] > 59) ? undefined : (c[1] ? +c[1] * 3600 : 0) + +c[2] * 60 + +c[3];
+  return /^\d+(\.\d+)?$/.test(t.trim()) ? +t : undefined;
+}
+
+/** The notes.tsv a whole video's run of subtitles.ts reads for language `code` (no --notes), as it picks one: its
+ *  folder's (languages/<code>/, or an older project's youtube/<code>/ holding its translation); for the video's own
+ *  language with none there, an older project's youtube/notes.<code>.tsv; else the older youtube/<code>/notes.tsv,
+ *  when written for the text used (the same translation there; for the video's own language, no translation there):
+ *  `older`, that file, read. One there not read: `skipped`. `file` is where they are looked for, there or not. */
+export function notesFileOf(vdir: string, code: string): { file: string; older?: string; skipped?: string } {
+  const neutral = path.join(vdir, 'languages', code), old = path.join(vdir, 'youtube', code);
+  const legacy = !existsSync(path.join(neutral, 'narration.txt')) && existsSync(path.join(old, 'narration.txt'));
+  const pkg = legacy ? old : neutral, narration = path.join(pkg, 'narration.txt'), translated = existsSync(narration);
+  let file = path.join(pkg, 'notes.tsv');
+  const own = path.join(vdir, 'youtube', `notes.${code}.tsv`);
+  if (!translated && !existsSync(file) && existsSync(own)) file = own;
+  const olderNotes = path.join(old, 'notes.tsv'), olderText = path.join(old, 'narration.txt');
+  if (legacy || existsSync(file) || !existsSync(olderNotes)) return { file };
+  const sameText = translated && existsSync(olderText) && paragraphsOf(readText(olderText)).join('\n') === paragraphsOf(readText(narration)).join('\n');
+  return sameText || (!translated && !existsSync(olderText)) ? { file: olderNotes, older: olderNotes } : { file, skipped: olderNotes };
+}
+
+/** Whether the notes in `file` give a subtitle in a video ending at `end` where none of its narration is heard, as
+ *  subtitles.ts places them then: a note a second or more long, from 0 s or later, before the end and a second
+ *  before it at least. undefined: a line it can't read (it stops there), or the file couldn't be read. */
+export function notesGiveCue(file: string, end: number): boolean | undefined {
+  let text: string;
+  try { text = readText(file); } catch { return undefined; }
+  let gives = false;
+  for (const raw of text.split('\n')) {
+    if (!raw.trim() || raw.trim().startsWith('#')) continue;
+    const [t, d, ...txt] = raw.split('\t');
+    const a = noteTime(t?.trim() ?? ''), n = +(d ?? '');
+    if (a === undefined || !(n > 0) || !txt.join('\t').trim()) return undefined;
+    const s = Math.max(a, 0), e = a + n;
+    if (e > 0 && e - s >= 1 && s < end && Math.min(e, end) - s >= 1) gives = true;
+  }
+  return gives;
 }
 /** A translated sentence (`tw`, untimed) and the original's words it is shown over (`ows`): its sentence when the
  *  paragraph has as many as its line (`matched`), else the paragraph and the whole line. `para`: from 1. */
@@ -636,8 +697,11 @@ export function wordsTiming(vdir: string, doc: any, end = Infinity, videoEnd = e
   // (an input at a path the words name)
   const atNamed = (k: string) => namedPaths.some((p) => same(path.resolve(root, k), p) === true);
   // (the first path named, audio before source.audio, that the record kept. Unsure which input is theirs, it is left
-  // untold: the file at that path now never stands in for it)
-  const kept = docSha || !mixOk ? {} : keptAt(namedPaths);
+  // untold: the file at that path now never stands in for it. Asked while the record holds, whether or not a segment
+  // is sure to play its mix: the take, and where the mix places it, are the same whichever way a segment that may be
+  // the mix is taken (looked up only once a segment was sure, a mix that couldn't be read, taken for the mix, placed
+  // a take moved since at its own time, +0 s, not where the record put it)
+  const kept = docSha || !recordOk ? {} : keptAt(namedPaths);
   const keptSha = kept.at?.[1] ?? '';
   const bigKept = docSha || keptSha || kept.unsure || !pathFile || hashable(pathFile) ? {} : keptAt([pathFile]);
   const pathSha = docSha || keptSha || kept.unsure || !pathFile ? '' : hashable(pathFile) ? sha256Of(pathFile) : bigKept.at?.[1] ?? '';

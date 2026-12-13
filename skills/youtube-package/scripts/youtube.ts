@@ -1861,6 +1861,37 @@ async function checkFolder(dir: string, video?: string, proj?: string): Promise<
   // language as ownSubtitles tells it, are the package's)
   const staged = !langCode && !top && vdir && existsSync(path.join(vdir, 'video.json')) ? ownSubtitles(vdir) : undefined;
   const stagedOwn = staged ? srtsIn(dir).filter((f) => { const m = /^subtitles\.(.+)\.srt$/i.exec(path.basename(f)); return !!m && staged.isOwn(m[1]); }) : [];
+  // (whether the video's timed narration is heard, as subtitles.ts and snap read it (heard.ts): a language's
+  // subtitles while none is are stale, unless what subtitles.ts writes then gives them: a dub placed from the
+  // language's translation, the voice they follow then, or its notes (heard.ts's placedFromText, notesFileOf and
+  // notesGiveCue, the rules subtitles.ts reads). Asked before any file is called one to upload)
+  const narration: { heard: boolean; unsure?: string; words: number } = video && proj ? await narrationHeard(path.join(proj, 'videos', video), video, proj) : { heard: false, words: 0 };
+  const timed = narration.heard;
+  const H = vdir && !timed && !narration.unsure && narration.words ? await heard() : undefined;
+  const videoEnd = H ? (await videoLength(path.join(vdir!, 'youtube'), video, proj)).seconds ?? Infinity : Infinity;
+  const codeOf = (f: string) => /^subtitles\.(.+)\.srt$/i.exec(path.basename(f))?.[1] ?? '';
+  /** A language's subtitles: true, stale (none of the narration heard, nothing else to give them); false, not; a
+   *  string, why that can't be told. */
+  const stales = new Map<string, boolean | string>();
+  const staleOf = (c: string): boolean | string => {
+    if (!H || !vdir) return false;
+    if (!stales.has(c)) stales.set(c, (() => {
+      const pkg = langAssets(path.join(vdir, 'youtube', c)), text = path.join(pkg, 'narration.txt'), placed = path.join(vdir, 'dub', c, 'data', 'words-placed.json');
+      if (existsSync(text) && existsSync(placed)) {
+        let doc: unknown;
+        try { doc = JSON.parse(readText(placed)); } catch { return `${relV(placed)}, the dub placed for ${c}, couldn't be read`; }
+        // (placed in video time: theirs only when a word of it starts before the video's end, as subtitles.ts
+        // cuts them)
+        const starts = ((doc as { lines?: { words?: { start?: unknown }[] }[] }).lines ?? []).flatMap((l) => l?.words ?? []).map((w) => Number(w?.start));
+        if (H.placedFromText(doc, H.paragraphsOf(readText(text))) && starts.some((t) => t < videoEnd)) return false;
+      }
+      const n = H.notesFileOf(vdir, c);
+      if (!existsSync(n.file)) return true;
+      const gives = H.notesGiveCue(n.file, videoEnd);
+      return gives === undefined ? `${relV(n.file)}, its notes, has a line subtitles.ts can't read` : !gives;
+    })());
+    return stales.get(c)!;
+  };
   let srts: string[];
   if (langCode) {
     srts = srtsIn(assets!);
@@ -1870,7 +1901,10 @@ async function checkFolder(dir: string, video?: string, proj?: string): Promise<
       for (const f of srtsIn(dir)) {
         const now = path.join(assets!, path.basename(f));
         if (existsSync(now) && oneFile(f, now)) continue;
-        add('warn', relV(f), `an older copy: this language's subtitles are in ${relV(assets!)}/ now${why}, so this file isn't the one to upload; ${existsSync(now) ? `upload ${relV(now)} and ${leave(f, 'this one') ?? 'delete this one'}` : `soundtrack's subtitles.ts --video ${video} --lang ${langCode} writes ${relV(path.join(assets!, `subtitles.${langCode}.srt`))}`}`);
+        // (the file there called one to upload only when it isn't stale itself, below)
+        const st = staleOf(langCode), del = leave(f, 'this one') ?? 'delete this one';
+        add('warn', relV(f), `an older copy: this language's subtitles are in ${relV(assets!)}/ now${why}, so this file isn't the one to upload; ${!existsSync(now) ? `soundtrack's subtitles.ts --video ${video} --lang ${langCode} writes ${relV(path.join(assets!, `subtitles.${langCode}.srt`))}`
+          : st === false ? `upload ${relV(now)} and ${del}` : st === true ? `nor is ${relV(now)}, while none of the narration is heard (below); ${del}` : `whether ${relV(now)} is can't be told yet (below); ${del}`}`);
       }
       if (existsSync(path.join(dir, 'mix.wav')) && !(existsSync(path.join(assets!, 'mix.wav')) && oneFile(path.join(dir, 'mix.wav'), path.join(assets!, 'mix.wav')))) add('warn', relV(path.join(dir, 'mix.wav')), `an older copy: this language's dubbed track is ${relV(path.join(assets!, 'mix.wav'))} now${why}, so this one isn't the track to upload; dub.py mix writes it there`);
     } else if (vdir) {
@@ -1891,7 +1925,10 @@ async function checkFolder(dir: string, video?: string, proj?: string): Promise<
     srts = all.filter((f) => { const one = may(seen, f).some((g) => oneFile(f, g)); grouped([f], group, seen); return !one; });
     for (const f of own.older) {
       const c = /^subtitles\.(.+)\.srt$/i.exec(path.basename(f))![1];
-      add('warn', `subtitles.${c}.srt`, `two copies: youtube/subtitles.${c}.srt is the older one, no longer written once languages/${c}/subtitles.${c}.srt is there (subtitles.ts and youtube.ts srt both write that one); upload languages/${c}/subtitles.${c}.srt and ${leave(f, 'the other') ?? 'delete the other'}`);
+      // (the current one called one to upload only when it isn't stale itself, below)
+      const st = staleOf(c), del = leave(f, 'the other') ?? 'delete the other';
+      add('warn', `subtitles.${c}.srt`, `two copies: youtube/subtitles.${c}.srt is the older one, no longer written once languages/${c}/subtitles.${c}.srt is there (subtitles.ts and youtube.ts srt both write that one); ${st === false ? `upload languages/${c}/subtitles.${c}.srt and ${del}`
+        : st === true ? `neither is one to upload while none of the narration is heard (below); ${del}` : `whether languages/${c}/subtitles.${c}.srt is one to upload can't be told yet (below); ${del}`}`);
     }
   }
   for (const f of srts) checkSrt(f, len, add);
@@ -1928,15 +1965,22 @@ async function checkFolder(dir: string, video?: string, proj?: string): Promise<
   // (subtitles where the video has timed narration it plays: none to give when it never does. Where it is heard
   // can't be told, a name two files played share: whether they are needed, and where their cues go, can't be
   // judged, and subtitles.ts won't make them until data/words.json says which file. A problem for --full)
-  const narration: { heard: boolean; unsure?: string; words: number } = video && proj ? await narrationHeard(path.join(proj, 'videos', video), video, proj) : { heard: false, words: 0 };
-  const timed = narration.heard;
   if (narration.unsure) add(full ? 'FAIL' : 'warn', 'subtitles', `where the narration (videos/${video}/data/words.json) is heard can't be told, so the subtitles can't be judged (whether the package needs them, and where their cues go): ${narration.unsure}`);
   // (subtitles of the video's narration while none of it is heard: stale, their words never played. subtitles.ts
-  // writes none then and removes nothing, so they stay until deleted: never called fine. A language's subtitles over
-  // its dubbed voice, placed in video time, are that voice's, not these)
-  const placedDub = !!langCode && !!vdir && existsSync(path.join(vdir, 'dub', langCode, 'data', 'words-placed.json'));
-  const stale = timed || narration.unsure || !narration.words ? [] : langCode ? (placedDub ? [] : srtsIn(assets!).filter((f) => path.basename(f).toLowerCase() === `subtitles.${langCode.toLowerCase()}.srt`)) : [...own.srts, ...stagedOwn];
-  for (const f of stale) add(full ? 'FAIL' : 'warn', relV(f), `stale: none of the narration (videos/${video}/data/words.json) is heard in the video, so these subtitles show words it never plays (subtitles.ts writes none then, and removes nothing). If the video has no speech now, delete this file; if it has, soundtrack's subtitles.ts --video ${video} --lang ${path.basename(f).replace(/^subtitles\.|\.srt$/gi, '')} says why its words aren't heard`);
+  // writes none then and removes nothing, so they stay until deleted: never called fine. One to delete only when it
+  // is plainly the video's own, as an older copy is (leave): one another video reaches is named with it, and left.
+  // Where whether they are stale can't be told (notes or a dub subtitles.ts can't read), never one to delete: run it,
+  // then check again)
+  const current = langCode ? srtsIn(assets!).filter((f) => path.basename(f).toLowerCase() === `subtitles.${langCode.toLowerCase()}.srt`) : [...own.srts, ...stagedOwn];
+  const stale = current.filter((f) => staleOf(langCode ?? codeOf(f)) !== false);
+  for (const f of stale) {
+    const c = langCode ?? codeOf(f), st = staleOf(c);
+    if (st !== true) { add('warn', relV(f), `none of the narration (videos/${video}/data/words.json) is heard in the video, and whether these subtitles hold anything it shows can't be told: ${st}. Run soundtrack's subtitles.ts --video ${video} --lang ${c}, then check again`); continue; }
+    const it = leave(f, 'this file');
+    add(full ? 'FAIL' : 'warn', relV(f), `stale: none of the narration (videos/${video}/data/words.json) is heard in the video, so these subtitles show words it never plays (subtitles.ts writes none then, and removes nothing). ${it ? `${it[0].toUpperCase()}${it.slice(1)}` : `If the video has no speech now, delete this file; if it has, soundtrack's subtitles.ts --video ${video} --lang ${c} says why its words aren't heard`}`);
+  }
+  // (subtitles kept while none of the narration is heard: a dub's, or its notes)
+  const given = !!H && current.length > 0 && !stale.length;
   const wantSrt = !timed ? '' : langCode ? `subtitles.${langCode}.srt` : 'subtitles.<code>.srt';
   if (langCode) {
     // (the subtitles from the language's own folder only: an older copy elsewhere doesn't count)
@@ -1944,7 +1988,7 @@ async function checkFolder(dir: string, video?: string, proj?: string): Promise<
     const named = (f: string) => f === wantSrt && assets !== dir ? relV(path.join(assets!, f)) : f;
     if (full) for (const f of lm) add('FAIL', 'package', `${named(f)} is missing${f === wantSrt ? ` (soundtrack's subtitles.ts --video ${video} --lang ${langCode} writes it)` : ''}`);
     else if (lm.length) add('note', 'package', `no ${lm.map(named).join(', ')} yet`);
-    if (full && !lm.length && !narration.unsure && !stale.length) add('ok', 'package', `${langCode}: the title, the description${wantSrt ? ' and the subtitles' : ' (no timed narration heard in the video, so no subtitles)'}${thumbs.length ? `, ${thumbs.length} thumbnail(s)` : ''}${wav ? ', the dubbed track' : ''}`);
+    if (full && !lm.length && !narration.unsure && !stale.length) add('ok', 'package', `${langCode}: the title, the description${wantSrt ? ' and the subtitles' : given ? ' and the subtitles (none of the narration is heard: they are its dub\'s, or its notes)' : ' (no timed narration heard in the video, so no subtitles)'}${thumbs.length ? `, ${thumbs.length} thumbnail(s)` : ''}${wav ? ', the dubbed track' : ''}`);
     // (a translated sentence the video plays only part of: the subtitles may carry the whole sentence's translation
     // over what is heard of it, "No entres." over "Do ... enter.". subtitles.ts stops there unless --as-heard says
     // the translation is of what is heard, which a file can't show: a warning, never a failure)

@@ -798,6 +798,78 @@ try {
       expect('check: a link\'s second name in another folder leading to the older copy (a hard link to a relative link) is seen: the other left, that name said, never "delete"',
         /two copies[^\n]*leave the other: videos\/v\/z\/alias\.srt is a link to videos\/v\/youtube\/subtitles\.en\.srt, so it is read there too/.test(hl1.out) && !/delete/.test(hl1.out), hl1.out);
     } else console.log('skip  check: two names of one link in two folders (this system makes no link to a file, or no hard link to one: on Windows, developer mode)');
+
+    {
+      // codex's thirtieth review: check's stale subtitles, decided as subtitles.ts decides what it writes. Video v,
+      // 2 s, its one word at 3 s, never heard (w, beside it, its word at 0.2 s)
+      const SUBS = path.join(REPO, 'skills', 'soundtrack', 'scripts', 'subtitles.ts');
+      const late = (t0: number) => ({ language: 'en', source: { language: 'en' }, lines: [{ text: 'Late.', words: [{ w: 'Late.', start: t0, end: t0 + 0.8 }] }] });
+      const silent = (name: string, files: Record<string, string | Buffer>) => project(name, { 'video.json': JSON.stringify({ fps: 30, duration: 2, audio: null }), ...files }, late(3));
+      const write = (dir: string, files: Record<string, string | Buffer>) => { for (const [f, body] of Object.entries(files)) { mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); writeFileSync(path.join(dir, f), body); } };
+      const subs = (p: string, args: string[]) => { const r = Bun.spawnSync(['bun', SUBS, ...args], { cwd: p, stdout: 'pipe', stderr: 'pipe' }); return { code: r.exitCode ?? -1, out: r.stdout.toString() + r.stderr.toString() }; };
+      const inside = (text: string) => `1\n00:00:00,200 --> 00:00:01,200\n${text}\n`, early = inside('Late.');
+      const wFiles = { 'video.json': JSON.stringify({ fps: 30, duration: 2, audio: null }), 'data/words.json': JSON.stringify(late(0.2)), 'youtube/title.txt': 'W\n' };
+      // (4) a stale file another video reaches: videos/v/languages/en/ a junction to w's, its file w's subtitles; and
+      // videos/v/youtube/ a junction to w's youtube/, holding the only SRT. check called it stale, "delete this file":
+      // named now with w's link, to leave, never one to delete
+      const jl = silent('r30-check-linked-language', {});
+      write(path.join(jl, 'videos', 'w'), { ...wFiles, 'languages/en/subtitles.en.srt': early });
+      mkdirSync(path.join(jl, 'videos', 'v', 'languages'), { recursive: true });
+      symlinkSync(path.join(jl, 'videos', 'w', 'languages', 'en'), path.join(jl, 'videos', 'v', 'languages', 'en'), 'junction');
+      const jy = silent('r30-check-linked-youtube', {});
+      renameSync(path.join(jy, 'videos', 'v', 'youtube'), path.join(jy, 'w-youtube'));
+      write(path.join(jy, 'videos', 'w'), wFiles);
+      rmSync(path.join(jy, 'videos', 'w', 'youtube'), { recursive: true });
+      renameSync(path.join(jy, 'w-youtube'), path.join(jy, 'videos', 'w', 'youtube'));
+      writeFileSync(path.join(jy, 'videos', 'w', 'youtube', 'subtitles.en.srt'), early);
+      symlinkSync(path.join(jy, 'videos', 'w', 'youtube'), path.join(jy, 'videos', 'v', 'youtube'), 'junction');
+      const linkedRuns = [jl, jy].flatMap((p) => [at(p, ['check', '--video', 'v']), at(p, ['check', '--video', 'v', '--full'])]);
+      const jw = subs(jy, ['--video', 'v', '--lang', 'en']);
+      expect('check and subtitles.ts: stale subtitles another video reaches (v\'s languages/en/ or youtube/ a junction to w\'s) are named with w, to leave, never one to delete; the writer says the same',
+        linkedRuns.every((r) => /stale: none of the narration[^\n]*\. Leave this file: [^\n]*videos\/w/.test(r.out) && !/delete/.test(r.out))
+        && existsSync(path.join(jl, 'videos', 'w', 'languages', 'en', 'subtitles.en.srt')) && existsSync(path.join(jy, 'videos', 'w', 'youtube', 'subtitles.en.srt'))
+        && jw.code === 2 && /\n  Leave videos\/v\/youtube\/subtitles\.en\.srt as it is: it is videos\/w's too/.test(jw.out) && !/yourself/.test(jw.out),
+        [...linkedRuns, jw].map((r) => r.out).join('\n'));
+      // (5) notes before the video's end, in the video's own language and a translation: subtitles.ts writes them (a
+      // cue each), so they aren't stale (check called both stale, and failed --full). A notes line subtitles.ts can't
+      // read: whether they are can't be told, so run it, then check again, never "delete"
+      const np = silent('r30-check-notes', { 'languages/en/notes.tsv': '0.2\t1\tMap label\n', 'languages/es/narration.txt': 'Tarde.\n', 'languages/es/notes.tsv': '0.2\t1\tMapa\n',
+        'youtube/es/title.txt': 'Un jardín\n', 'youtube/es/description.txt': 'Sobre un jardín.\n' });
+      const nw = [subs(np, ['--video', 'v', '--lang', 'en']), subs(np, ['--video', 'v', '--lang', 'es'])];
+      const n1 = at(np, ['check', '--video', 'v']), n2 = at(np, ['check', 'videos/v/youtube/es', '--full']);
+      writeFileSync(path.join(np, 'videos', 'v', 'languages', 'es', 'notes.tsv'), '0:99\t1\tMapa\n');
+      const n3 = at(np, ['check', 'videos/v/youtube/es', '--full']);
+      expect('check: a language\'s notes before the video\'s end give its subtitles when none of the narration is heard: not stale (the video\'s own and a translation, --full passes); a line subtitles.ts can\'t read: run it, then check again',
+        nw.every((r) => r.code === 0) && /Map label/.test(readFileSync(path.join(np, 'videos', 'v', 'languages', 'en', 'subtitles.en.srt'), 'utf8'))
+        && !/stale/.test(n1.out) && n2.code === 0 && !/stale/.test(n2.out)
+        && /warn +languages\/es\/subtitles\.es\.srt +none of the narration[^\n]*can't be told: languages\/es\/notes\.tsv, its notes, has a line subtitles\.ts can't read\. Run soundtrack's subtitles\.ts --video v --lang es, then check again/.test(n3.out)
+        && !/delete/.test(n3.out), [...nw, n1, n2, n3].map((r) => r.out).join('\n'));
+      // (6) a dub placed from an earlier translation ("Antes.", the text now "Tarde."): subtitles.ts times the
+      // translation on the original then, hears nothing, writes nothing; so its file is stale (check passed it). Placed
+      // from this text, the dub gives them, and check passes them
+      const dp = silent('r30-check-old-dub', { 'languages/es/narration.txt': 'Tarde.\n', 'languages/es/subtitles.es.srt': inside('Previous.'),
+        'youtube/es/title.txt': 'Un jardín\n', 'youtube/es/description.txt': 'Sobre un jardín.\n',
+        'dub/es/data/words-placed.json': JSON.stringify({ lines: [{ text: 'Antes.', words: [{ w: 'Antes.', start: 0.1, end: 0.9 }] }] }) });
+      const d1 = subs(dp, ['--video', 'v', '--lang', 'es']), d2 = at(dp, ['check', 'videos/v/youtube/es', '--full']);
+      const dKept = readFileSync(path.join(dp, 'videos', 'v', 'languages', 'es', 'subtitles.es.srt'), 'utf8') === inside('Previous.');
+      writeFileSync(path.join(dp, 'videos', 'v', 'dub', 'es', 'data', 'words-placed.json'), JSON.stringify({ lines: [{ text: 'Tarde.', words: [{ w: 'Tarde.', start: 0.2, end: 1 }] }] }));
+      const d3 = subs(dp, ['--video', 'v', '--lang', 'es']), d4 = at(dp, ['check', 'videos/v/youtube/es', '--full']);
+      expect('check: a dub placed from an earlier translation exempts nothing: the translation\'s file, kept by a run that hears nothing, is stale (--full fails); placed from the text, it is the dub\'s, and passes',
+        d1.code === 2 && dKept && d2.code === 1 && /FAIL +languages\/es\/subtitles\.es\.srt +stale: none of the narration/.test(d2.out)
+        && d3.code === 0 && /Tarde\./.test(readFileSync(path.join(dp, 'videos', 'v', 'languages', 'es', 'subtitles.es.srt'), 'utf8')) && d4.code === 0 && !/stale/.test(d4.out),
+        [d1, d2, d3, d4].map((r) => r.out).join('\n'));
+      // (8) two copies, both stale: check said "upload languages/en/subtitles.en.srt" and, below, called that file
+      // stale. Whether the current one is stale is decided first now: neither is called one to upload. And a
+      // translation's older youtube/es/ copy beside languages/es/'s, the same
+      const tp = silent('r30-check-two-stale', { 'languages/en/subtitles.en.srt': inside('New words.'), 'youtube/subtitles.en.srt': inside('Old words.'),
+        'languages/es/narration.txt': 'Tarde.\n', 'languages/es/subtitles.es.srt': inside('Nuevo.'), 'youtube/es/subtitles.es.srt': inside('Viejo.'),
+        'youtube/es/title.txt': 'Un jardín\n', 'youtube/es/description.txt': 'Sobre un jardín.\n' });
+      const t1 = at(tp, ['check', '--video', 'v']), t2 = at(tp, ['check', 'videos/v/youtube/es']);
+      expect('check: two copies of subtitles while none of the narration is heard: neither called one to upload, both stale (the video\'s own, and a translation\'s older copy)',
+        /two copies[^\n]*neither is one to upload while none of the narration is heard/.test(t1.out) && !/upload languages\/en\/subtitles\.en\.srt/.test(t1.out)
+        && /warn +languages\/en\/subtitles\.en\.srt +stale: /.test(t1.out) && /an older copy[^\n]*nor is languages\/es\/subtitles\.es\.srt, while none of the narration is heard/.test(t2.out)
+        && !/upload languages\/es\/subtitles\.es\.srt/.test(t2.out) && /warn +languages\/es\/subtitles\.es\.srt +stale: /.test(t2.out), t1.out + t2.out);
+    }
   }
 
   // shoot: a Korean face draws its characters a square wide, as the fallback does; it is still the face that draws

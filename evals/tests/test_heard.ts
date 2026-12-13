@@ -746,13 +746,15 @@ try {
 
   // (3) and (4): take A mixed at 0 s and B at 1 s, "Hello." at 1.2-1.8 s in B (2.2 s in the mix), the video playing
   // the mix from 2 s. (3) only audio/mıx.wav played (a dotless i), a copy of the mix: its sha256 is the record's mix,
-  // "Hello." at 0.2 s. Both WAVs moved away since: whether mıx.wav is the mix can't be told (the folder can't be asked
-  // how it compares the names), and taken for it the words are heard at 0.2 s, so nothing is placed, and subtitles.ts
-  // writes and removes nothing (with no segment sure to be the mix, the one that may be was dropped: settled, nothing
-  // heard, and both files removed). (4) audio/mix.wav's first half second, then 2-3 s of audio/archive.wav, a copy:
-  // mix.wav moved away, archive.wav is still the mix by its sha256, and places "Hello." at 0.7 s; mix.wav, not there,
-  // holds none of the words either way, so that stands, said, unsettled (mix.wav not there undid the record, and the
-  // words were taken at their own times: past the end, and both files removed)
+  // "Hello." at 0.2 s. Both WAVs moved away since: where the folder can't be asked how it compares the two names,
+  // whether mıx.wav is the mix can't be told, and taken for it the words are heard at 0.2 s, so nothing is placed, and
+  // subtitles.ts writes and removes nothing (with no segment sure to be the mix, the one that may be was dropped:
+  // settled, nothing heard, and both files removed). Where it says they are two names (a folder that minds case, its
+  // own answer), mıx.wav isn't the mix: nothing heard, settled, and still nothing removed. (4) audio/mix.wav's first
+  // half second, then 2-3 s of audio/archive.wav, a copy: mix.wav moved away, archive.wav is still the mix by its
+  // sha256, and places "Hello." at 0.7 s; mix.wav, not there, holds none of the words either way, so that stands,
+  // said, unsettled (mix.wav not there undid the record, and the words were taken at their own times: past the end,
+  // and both files removed)
   const twoTone = (name: string, vj: object, after: (vd: string, pd: string) => void) => {
     const pd = path.join(root, name), doc = { language: 'en', audio: 'audio/b.wav', ...one('Hello.', 1.2, 1.8) };
     const vd = mixedProject(pd, { 'video.json': JSON.stringify(trimmed), 'audio/a.wav': sine(440, 1), 'audio/b.wav': takeB }, abPlan('audio'), doc);
@@ -766,9 +768,10 @@ try {
   const dBefore = { at: heardAt(dotless.vd, dotless.doc), ...subtitled(dotless.pd, 'v') };
   dotless.after();
   const dT = H.wordsTiming(dotless.vd, dotless.doc), dAfter = subtitled(dotless.pd, 'v');
-  const dotlessOk = dBefore.at === 'Hello.@0.2' && dBefore.code === 0 && cueAt(dBefore.en, 0.2) && dBefore.yt === OLD_YT && !dT.pieces.length && dT.settled === false
-    && /whether audio\/mıx\.wav, which video\.json plays, is the mix audio\/mix\.wav\.request\.json made can't be told: it isn't there/.test(dT.ambiguous ?? '')
-    && dAfter.code === 2 && dAfter.en === OLD_EN && dAfter.yt === OLD_YT;
+  const apart = H.sameEntry(path.join(dotless.vd, 'audio', 'mıx.wav'), path.join(dotless.vd, 'audio', 'mix.wav')) === false;
+  const dotlessOk = dBefore.at === 'Hello.@0.2' && dBefore.code === 0 && cueAt(dBefore.en, 0.2) && dBefore.yt === OLD_YT && dAfter.code === 2 && dAfter.en === OLD_EN && dAfter.yt === OLD_YT
+    && (apart ? !dT.ambiguous && dT.settled === true && /none of the narration[^\n]*is heard in the video/.test(dAfter.out)
+      : !dT.pieces.length && dT.settled === false && /whether audio\/mıx\.wav, which video\.json plays, is the mix audio\/mix\.wav\.request\.json made can't be told: it isn't there/.test(dT.ambiguous ?? ''));
   const archive = twoTone('r29-archive-copy', { fps: 30, duration: 2, audio: [{ file: 'audio/mix.wav', at: 0, from: 0, dur: 0.5 }, { file: 'audio/archive.wav', at: 0.5, from: 2, dur: 1 }] }, (vd, pd) => {
     renameSync(path.join(vd, 'audio', 'mix.wav'), path.join(pd, 'moved-mix.wav'));
   });
@@ -777,15 +780,15 @@ try {
   const aT = H.wordsTiming(archive.vd, archive.doc), aAt = heardAt(archive.vd, archive.doc), aS = subtitled(archive.pd, 'v');
   const archiveOk = aAt === 'Hello.@0.7' && !aT.ambiguous && aT.settled === false && /whether audio\/mix\.wav[^\n]*can't be told: it isn't there/.test(aT.unresolved ?? '')
     && /taken either way, the same words are heard at the same times/.test(aT.notes.join('\n')) && aS.code === 0 && cueAt(aS.en, 0.7) && aS.yt === OLD_YT;
-  expect(`wordsTiming and subtitles.ts: a file that may be the mix, not there now, is weighed whether or not another segment is sure to be it (${howMixed()}): mıx.wav alone, which can't be told, nothing written or removed; beside archive.wav, a copy of the mix, "Hello." at 0.7 s stands, unsettled`,
+  expect(`wordsTiming and subtitles.ts: a file that may be the mix, not there now, is weighed whether or not another segment is sure to be it (${howMixed()}): mıx.wav alone, ${apart ? 'two names in this folder, not the mix: nothing heard' : 'which can\'t be told'}, nothing written or removed; beside archive.wav, a copy of the mix, "Hello." at 0.7 s stands, unsettled`,
     dotlessOk && archiveOk, JSON.stringify({ dotless: dotlessOk ? 'ok' : { dBefore, dT: [dT.ambiguous, dT.settled, dT.notes], dAfter }, archive: archiveOk ? 'ok' : { aAt, aT: [aT.ambiguous, aT.settled, aT.unresolved, aT.notes], aS } }));
 
-  // (5) the same, 1,536 times each: archive.wav and mıx.wav, 0.1 s from 2 s in turn, none of the words in them. Each
-  // file that may be the mix is taken both ways once, with every segment that plays it (once a segment, the whole list
-  // copied each time: 5.4 s); under a second here
+  // (5) the same, 1,536 times each: archive.wav and audio/mix.wav (not there: whether it is the mix can't be told, in
+  // any folder), 0.1 s from 2 s in turn, none of the words in them. Each file that may be the mix is taken both ways
+  // once, with every segment that plays it (once a segment, the whole list copied each time: 5.4 s); under a second
   const many = path.join(root, 'r29-many'), manyVd = put(path.join(many, 'videos', 'v'), {});
   cpSync(archive.vd, manyVd, { recursive: true });
-  writeFileSync(path.join(manyVd, 'video.json'), JSON.stringify({ fps: 30, duration: 1536 / 5, audio: Array.from({ length: 3072 }, (_, i) => ({ file: i % 2 ? 'audio/mıx.wav' : 'audio/archive.wav', at: i / 10, from: 2, dur: 0.1 })) }));
+  writeFileSync(path.join(manyVd, 'video.json'), JSON.stringify({ fps: 30, duration: 1536 / 5, audio: Array.from({ length: 3072 }, (_, i) => ({ file: i % 2 ? 'audio/mix.wav' : 'audio/archive.wav', at: i / 10, from: 2, dur: 0.1 })) }));
   H.wordsTiming(manyVd, archive.doc, 1536 / 5);
   const t0 = performance.now(), manyT = H.wordsTiming(manyVd, archive.doc, 1536 / 5), took = performance.now() - t0;
   expect(`wordsTiming: 3,072 segments, half of them a file that may be the mix, weighed in under a second (${Math.round(took)} ms)`,
@@ -806,6 +809,54 @@ try {
       before.code === 0 && cueAt(before.en, 0.2) && after.code === 0 && cueAt(after.en, 0.2) && after.yt === OLD_YT && !t.ambiguous && t.pieces.length === 1 && /whether takes\/B\.wav/.test(endless.ambiguous ?? ''),
       JSON.stringify({ before, after, t: [t.ambiguous, t.pieces], endless: endless.ambiguous }));
   } else console.log('skip  subtitles.ts: a take that may be theirs, past the end (this folder minds case)');
+
+  // (13) codex's thirtieth review. (1) take A mixed at 0 s and B at 1 s, the video playing the whole mix (2 s), the
+  // words naming audio/b.wav ("Hello." at 0.2 s in B, 1.2 s in the mix); B moved away since, and the mix held open, so
+  // it can't be read. Taken for the mix, the record puts "Hello." at 1.2 s; taken for another file, at its own time,
+  // 0.2 s: which can't be told, so nothing is placed, and subtitles.ts writes and removes nothing, the stretch from 1 s
+  // too, clip.srt kept (the record's take was looked up only once a segment was sure to be the mix: both ways put
+  // "Hello." at 0.2 s, the whole video's file was rewritten so, and the stretch, hearing nothing, removed clip.srt).
+  // Let go, "Hello." at 1.2 s, and 0.2 s in the stretch
+  const CLIP = '1\n00:00:00,500 --> 00:00:01,000\nThe clip from before.\n';
+  const clipped = (pd: string, from: string, to: string) => {
+    const s = Bun.spawnSync(['bun', SUBS, '--video', 'v', '--lang', 'en', '--from', from, '--to', to, '--out', 'clip.srt'], { cwd: pd, stdout: 'pipe', stderr: 'pipe' });
+    return { code: s.exitCode, out: (s.stdout.toString() + s.stderr.toString()).slice(0, 1500), clip: existsSync(path.join(pd, 'clip.srt')) ? readFileSync(path.join(pd, 'clip.srt'), 'utf8') : '(gone)' };
+  };
+  const movedDoc = { language: 'en', audio: 'audio/b.wav', ...one('Hello.', 0.2, 0.8) };
+  const movedPd = path.join(root, 'r30-locked-moved-take');
+  const movedVd = mixedProject(movedPd, { 'video.json': JSON.stringify({ fps: 30, duration: 2, audio: [{ file: 'audio/mix.wav', at: 0, from: 0, dur: 2 }] }), 'audio/a.wav': sine(440, 1), 'audio/b.wav': takeB }, abPlan('audio'), movedDoc);
+  renameSync(path.join(movedVd, 'audio', 'b.wav'), path.join(movedPd, 'moved-b.wav'));
+  writeFileSync(path.join(movedPd, 'clip.srt'), CLIP);
+  const letGoMoved = await hold(path.join(movedVd, 'audio', 'mix.wav'));
+  if (letGoMoved) {
+    let heldT: any, heldS: ReturnType<typeof subtitled> | undefined, heldC: ReturnType<typeof clipped> | undefined;
+    try { heldT = H.wordsTiming(movedVd, movedDoc); heldS = subtitled(movedPd, 'v'); heldC = clipped(movedPd, '1', '2'); } finally { await letGoMoved(); }
+    const free = { at: heardAt(movedVd, movedDoc), ...subtitled(movedPd, 'v') }, freeC = clipped(movedPd, '1', '2');
+    expect(`wordsTiming and subtitles.ts: the mix held open, the take it placed moved away since (${howMixed()}): taken for the mix, "Hello." at 1.2 s, else at 0.2 s, which can't be told: nothing written or removed, the stretch's clip.srt kept; let go, 1.2 s, and 0.2 s in the stretch`,
+      !heldT.pieces.length && /couldn't be read \(locked, say\)/.test(heldT.ambiguous ?? '') && heldS!.code === 2 && heldS!.en === OLD_EN && heldS!.yt === OLD_YT
+      && heldC!.code === 2 && heldC!.clip === CLIP && free.at === 'Hello.@1.2' && free.code === 0 && cueAt(free.en, 1.2) && freeC.code === 0 && cueAt(freeC.clip, 0.2),
+      JSON.stringify({ held: [heldT.ambiguous, heldT.notes, heldS, heldC], free, freeC }));
+  } else console.log('skip  wordsTiming: a mix that can\'t be read, its take moved (nothing here keeps this user from reading a file: root)');
+
+  // (2) no mix: the words naming takes/b.wav, takes/ empty, takes/B.wav played from 0 s in a 2 s video. Where the
+  // folder can't be asked how it compares the names, whether B.wav is theirs can't be told: a stretch from 1 s, with
+  // "Hello." outside it either way, hears nothing where that can be told, and is refused, clip.srt kept (it was
+  // removed). Where the folder answers (B.wav, another name), nothing is left untold, and clip.srt goes, as it does
+  // once takes/b.wav is back: a short's captions left stale would be burned in
+  const up = path.join(root, 'r30-stretch-untold'), takesDoc = { language: 'en', audio: 'takes/b.wav', ...one('Hello.', 0.2, 0.8) };
+  const svd = put(path.join(up, 'videos', 'v'), { 'video.json': JSON.stringify({ fps: 30, duration: 2, audio: [{ file: 'takes/B.wav', at: 0, from: 0, dur: 1 }] }), 'data/words.json': JSON.stringify(takesDoc) });
+  mkdirSync(path.join(svd, 'takes'), { recursive: true });
+  writeFileSync(path.join(up, 'clip.srt'), CLIP);
+  const asked = H.sameEntry(path.join(svd, 'takes', 'B.wav'), path.join(svd, 'takes', 'b.wav'));
+  const ut = H.wordsTiming(svd, takesDoc), un1 = clipped(up, '1', '2');
+  writeFileSync(path.join(svd, 'takes', 'b.wav'), takeB);
+  writeFileSync(path.join(up, 'clip.srt'), CLIP);
+  const un2 = clipped(up, '1', '2');
+  const untoldOk = asked === undefined ? ut.settled === false && un1.code === 2 && un1.clip === CLIP
+      && /none of videos\/v\/data\/words\.json's words is heard in that stretch where that can be told, but whether takes\/B\.wav[^\n]*\(clip\.srt stays as it was\)/.test(un1.out)
+    : ut.settled === true && un1.code === 0 && un1.clip === '(gone)';
+  expect(`subtitles.ts: a stretch hearing none of the words removes its file only when where they are heard was told (${asked === undefined ? 'B.wav, which may be theirs: refused, clip.srt kept' : 'this folder tells B.wav apart: removed'}); takes/b.wav back, nothing untold, removed`,
+    untoldOk && un2.code === 0 && un2.clip === '(gone)' && /No subtitles between 1\.00 s and 2\.00 s/.test(un2.out), JSON.stringify({ asked, settled: ut.settled, unresolved: ut.unresolved, un1, un2 }));
 } finally {
   for (let i = 0; i < 20; i++) { try { rmSync(root, { recursive: true, force: true }); break; } catch { await Bun.sleep(200); } }
 }

@@ -1969,6 +1969,8 @@ async function snap() {
       : `"${w.w}" isn't heard, none of its ${fix(w.oe - w.os)} s (${fix(w.os)}-${fix(w.oe)} s as spoken): ${ends.join('; ')}`;
   };
   const listed = (ws: Word[]) => { const s = ws.map((w) => `"${w.w}" (${fix(w.start)}-${fix(w.was ?? w.end)} s)`); return `${s.length > 1 ? `${s.slice(0, -1).join(', ')} and ${s[s.length - 1]}` : s[0]} ${s.length === 1 ? 'is' : 'are'} clipped`; };
+  // (where the source ends, said only where known: words alone at a rate have no end, and "Infinity s" was said)
+  const endsAt = Number.isFinite(end) ? `the source ends at ${fix(end)} s, ${endFrom}` : '';
   const lengthSaid = (secs: number) => (secs > 180 ? `${secs.toFixed(1)} s: over 3 minutes, YouTube doesn't count it as a Short and Instagram doesn't recommend it to new viewers`
     : secs > 60 ? `${secs.toFixed(1)} s: over a minute, a YouTube Short with any copyright claim (library or licensed music) is blocked everywhere` : '');
 
@@ -1990,8 +1992,8 @@ async function snap() {
     let fa = 0, fb = 0, inPause = pb - pa >= 1;
     if (inPause) { fa = clamp(up(given.from), pa, pb - 1); fb = clamp(down(given.to), fa + 1, pb); inPause = holds(fa, fb); }
     if (!inPause) { fa = down(given.from); fb = Math.min(up(given.to), nFrames); }
-    if (!(fb > fa)) fail(`--from ${fix(given.from)} --to ${fix(given.to)}: no frame between them (the source ends at ${fix(end)} s, ${endFrom})`);
-    if (!holds(fa, fb)) fail(`--from ${fix(given.from)} --to ${fix(given.to)}: no frame holds any of that stretch (the frames nearest are ${at(fa)} to ${at(fb)} s; the source ends at ${fix(end)} s, ${endFrom})`);
+    if (!(fb > fa)) fail(`--from ${fix(given.from)} --to ${fix(given.to)}: no frame between them${endsAt ? ` (${endsAt})` : ''}`);
+    if (!holds(fa, fb)) fail(`--from ${fix(given.from)} --to ${fix(given.to)}: no frame holds any of that stretch (the frames nearest are ${at(fa)} to ${at(fb)} s${endsAt ? `; ${endsAt}` : ''})`);
     whole(fa, fb);
     const got = held(fa, fb), S = soundEnd(fa, fb), k = words.findIndex((w) => w.start >= given.to - TOL), nk = k < 0 ? n : k;
     // (a word its frames catch, rounding outward, is clipped, with the part heard, and said, as a passage's is: "Cc."
@@ -2012,7 +2014,9 @@ async function snap() {
     const holding = (x: number) => words.filter((w) => w.start < x - TOL && w.end > x + TOL).sort((x2, y) => y.end - x2.end)[0] ?? null;
     const said = (w: Word | null) => (w ? { w: w.w, start: t6(w.start), end: t6(w.end) } : null);
     const ctx = { before: say(words.slice(Math.max(0, nk - 4), nk)), after: say(words.slice(nk, Math.min(n, nk + 5))), lastBefore: pw ? t4(pw.end) : null, firstAfter: nw ? t4(nw.start) : null, air };
-    const pauseWhy = `no word is heard between --from ${fix(given.from)} and --to ${fix(given.to)}: they lie in a pause from ${fix(lo)} s (${pw ? `"${pw.w}" ends` : 'the source starts'}) to ${fix(hi)} s (${nw ? `"${nw.w}" starts` : 'the source ends'})`;
+    // (each side as known: the word there, else the source's start or end, else, with no end known (words alone), no
+    // later timed word; "to Infinity s (the source ends)" was said)
+    const pauseWhy = `no word is heard between --from ${fix(given.from)} and --to ${fix(given.to)}: they lie in a pause from ${fix(lo)} s (${pw ? `"${pw.w}" ends` : 'the source starts, no earlier timed word'})${nw ? ` to ${fix(hi)} s ("${nw.w}" starts)` : Number.isFinite(hi) ? ` to ${fix(hi)} s (the source ends, no later timed word)` : ', with no later timed word'}`;
     const edges = {
       from: { moved: Math.abs(at(fa) - given.from) > 0.5 / F, estimate: false, why: pauseWhy, ...ctx, inside: said(holding(T(fa))) },
       to: { moved: Math.abs(at(fb) - given.to) > 0.5 / F, estimate: false, why: pauseWhy, ...ctx, inside: said(holding(S)) },

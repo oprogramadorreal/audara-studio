@@ -234,9 +234,13 @@ that file gets the new words. `youtube.ts srt`, the older command, writes them t
 `languages/<code>/` has none. A run for the whole video that hears none of the narration removes nothing: it
 stops (exit 2), says why nothing is heard, and names each subtitle file the upload would read, for the user to
 delete if the video has no speech now (deciding that by itself, a run once deleted both uploads of a video that
-still spoke); YouTube's check calls such a file stale. A run that writes `languages/<code>/`'s copy removes the
-older one too, so it isn't read as current again; that holds with no `--out`, or one spelling that file
-exactly, and any other `--out` that reaches it, differs from it only in case, or only reads like it, stops the
+still spoke); a file not plainly this video's is named to leave as it is. YouTube's check calls such a file
+stale, unless timed notes or a dub placed from this text still give it cues. A stretch's run (`--from`/`--to`)
+that hears nothing removes its own file, so a short burns no stale captions, but only when where every
+played file is heard was told; otherwise it stops and keeps it. A run that writes `languages/<code>/`'s copy leaves the
+older one as it is and names it for the user to delete: `languages/` is read first, but the older copy would be
+read as current again if that one moved. It is named so only with no `--out`, or one spelling that file
+exactly; any other `--out` that reaches it, differs from it only in case, or only reads like it, stops the
 run. A run
 replaces or removes an existing subtitle file only when it is plainly the video's own: no link on its path or at
 it, and no other video reaching it: not in another video's folder, nor anywhere that folder's links lead, on
