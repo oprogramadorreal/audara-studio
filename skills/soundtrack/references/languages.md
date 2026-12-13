@@ -232,9 +232,11 @@ translation there while that folder holds its `narration.txt` and `languages/<co
 own subtitles at `youtube/subtitles.<code>.srt` while `languages/<code>/` has none, so an upload that used
 that file gets the new words. `youtube.ts srt`, the older command, writes them there in any project while
 `languages/<code>/` has none, even after a run with nothing heard removed the file; a run with nothing heard
-that removes `languages/<code>/`'s copy removes the older one too, so it isn't read as current again. A run for
-one video never writes, rewrites or removes a file another video's subtitles are read from (one folder linked
-into another's): it stops (exit 2) and names it, and the link is the user's to undo. Nothing is moved, so no paid file is made again; a new language goes in
+that removes `languages/<code>/`'s copy removes the older one too, so it isn't read as current again. A run
+replaces or removes an existing subtitle file only when it is plainly the video's own: no link on its path, no
+link in the project's videos leading to it or to a folder above it, and not a file another video's subtitles
+are read from. Otherwise it stops (exit 2) and names the link, which is the user's to undo, and it never ends
+with a stale copy still the one uploaded. Nothing is moved, so no paid file is made again; a new language goes in
 `languages/`, and where both places hold one, `languages/` is read and the other named as an older copy.
 
 ## Sources

@@ -22,7 +22,7 @@ segments that "can be watched independently"), and what holds in practice:
   cuts a sentence moves out to that sentence's start (or end), never to the nearer boundary inside, with a
   little air before the first word and after the last, never into another word, on a frame. It also prints
   the inward choice, for a tighter cut: the first whole sentence's start and the last one's end inside the
-  stretch. Take one, or say why neither. It prints the passage's text: read it as a stranger would. It takes the
+  stretch, when its cut's sound holds those sentences whole and nothing else (none is offered otherwise). Take one, or say why neither. It prints the passage's text: read it as a stranger would. It takes the
   words where they are heard, by soundtrack's `scripts/heard.ts`, the rule its subtitles share (its
   references/languages.md, "Subtitles"): each file video.json plays on its own, the video's mix where its
   record holds and it played their file (each voice block and the music that did, only while it plays them),
@@ -199,7 +199,9 @@ stretch's last stamped time: `snap` widens the range by whole frames until that 
 for, and names a word it can't (`clipped`: at the picture's end, or before the next word). The captions' edges, for
 subtitles.ts, run from the first frame to where that sound ends (`captions` in `--json`, and a line of their own
 when they differ from the picture's: captions to the picture's end once showed the next word), and a range inside
-the given stretch is offered only where its own sound carries its words. `cut` prints a note
+the given stretch is offered only where its own sound holds its sentences whole and no other word (one offered
+began inside the sentence before). With `--media`, snap reads the file at the rate `cut` uses: another `--fps`
+is refused (a 24 fps reading of a 30 fps file captioned a word its cut didn't play). `cut` prints a note
 when its sound ends early (a one-frame range once lost the only word in it, silently). A `--from` past the source's end, a stretch with no
 frame in it, or one that makes no whole frame at the constant rate (a single 120 fps frame made 24), is
 refused. Captions timed from a caption file's cues (`shorts.ts words`) know only where each

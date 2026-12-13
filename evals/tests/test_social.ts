@@ -48,13 +48,14 @@
 // after the one before on 1/90000 s, a transparent video's, an open GOP's leading frames, an AVI's with B-frames and
 // packets without a pts; a stream copy that starts on a leading frame refused, as shorts.ts refuses it), and --at
 // within the picture, from its first frame, its end exact in ticks on a millisecond and a microsecond clock and where
-// pictureEnd puts it between ticks (N frames at their rate, 26/30 s), --at said as typed (17 decimals, 101); never
-// written through an output that is a hard link to another file, nor over a file beside it at its .part name (one
-// linked, an earlier output, the source); a folder at --out or --preview; names of 240 letters; a preview name it
-// can't hold refused before the cover is written, and one named as a folder of the other, through a junction too,
-// refused before any folder is made; a run that fails in a junction to no folder taking away the folders it made
-// and none that were there; on Windows the cover put back where the preview, open elsewhere, can't be put in place,
-// and the folders the run made taken away, those that were there left, past 260 characters too).
+// pictureEnd puts it between ticks (N frames at their rate, 26/30 s, 2.08 s at 12.5 fps on 1/60 s), --at said as typed
+// (17 decimals, 101); never written through an output that is a hard link to another file, nor over a file beside
+// it at its .part name (one linked, an earlier output, the source); a folder at --out or --preview; names of 240
+// letters; a preview name it can't hold refused before the cover is written, and one named as a folder of the
+// other, through a junction too, refused before any folder is made; a run that fails in a junction to no folder
+// taking away the folders it made and none that were there; on Windows the cover put back where the preview, open
+// elsewhere, can't be put in place, and the folders the run made taken away, those that were there left, past 260
+// characters too).
 // Needs ffmpeg and ffprobe (libvpx-vp9 and libx265 for two groups, skipped without); no network, no paid call.
 // Run: bun evals/tests/test_social.ts
 import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -1677,6 +1678,17 @@ try {
     return { at: `${f} ${at}`, ok: res.code === code && existsSync(path.join(root, out)) === (code === 0) && (code === 0 || /the video lasts 0\.8[37] s/.test(res.out)), got: `${res.code}: ${res.out}` };
   });
   expect('cover: 25 and 26 frames at 30 fps on 1/40 s end at 25/30 and 26/30 s exactly: 0.83333333 and 0.8666666 are taken, 0.83333334 and 0.86666667 refused (exit 2)', thirds.every((x) => x.ok), thirds.filter((x) => !x.ok).map((x) => `${x.at}: ${x.got}`).join('\n'));
+  // the same at a rate no stream field, whole rate or television rate gives, its period read from its frames (a review
+  // found 26 frames at 12.5 fps on 1/60 s, their stream's rates 60/1 and 312/25, ending a hair past 2.08 s, and --at
+  // 2.08 taken): 26 frames at 12.5 fps on 1/60 s end at 2.08 s, at 7.5 on 1/40 s at 26/7.5, at 23.976 on 1/90000 s
+  // at 26 x 1001/24000, each time rounded down; a ten-billionth of a second before each is taken, each end refused
+  const rateOf = (name: string, rate: string, hz: number, per: string) => clip(name, ['-f', 'lavfi', '-i', `color=black:s=64x64:r=${rate}`, '-frames:v', '26', '-vf', `geq=lum='16+7*N':cb=128:cr=128,settb=1/${hz},setpts='floor(N*${per})'`, '-fps_mode', 'passthrough', '-enc_time_base', `1/${hz}`, '-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '0', '-bf', '0', '-pix_fmt', 'yuv420p', '-video_track_timescale', String(hz)]);
+  const [r125, r75, r23] = [rateOf('r12.5.mp4', '12.5', 60, '60/12.5'), rateOf('r7.5.mp4', '7.5', 40, '40/7.5'), rateOf('r23.976.mp4', '24000/1001', 90000, '90000*1001/24000')];
+  const offGrid = ([[r125, '2.0799999999', 0], [r125, '2.08', 2], [r75, '3.4666666666', 0], [r75, '3.4666666667', 2], [r23, '1.0844166666', 0], [r23, '1.0844166667', 2]] as const).map(([f, at, code]) => {
+    const out = `out/v/${f.replace('.mp4', '')}-${at}.jpg`, res = run(['cover', f, '--at', at, '--out', out]);
+    return { at: `${f} ${at}`, ok: res.code === code && existsSync(path.join(root, out)) === (code === 0) && (code === 0 || /the video lasts \d\.\d\d s/.test(res.out)), got: `${res.code}: ${res.out}` };
+  });
+  expect('cover: 26 frames at 12.5 fps on 1/60 s, 7.5 on 1/40 s and 23.976 on 1/90000 s end at 2.08 s, 26/7.5 and 26 x 1001/24000 s exactly: 2.0799999999, 3.4666666666 and 1.0844166666 are taken, 2.08, 3.4666666667 and 1.0844166667 refused (exit 2)', offGrid.every((x) => x.ok), offGrid.filter((x) => !x.ok).map((x) => `${x.at}: ${x.got}`).join('\n'));
   // what is already beside an output is left as it is (a review found shorts.ts removing a finished output named
   // story.part.json, its intermediate name, when writing story.json; the cover and the preview had the same name):
   // an earlier cover and preview named x.part.jpg and p.part.png keep their bytes when x.jpg and p.png are written, a

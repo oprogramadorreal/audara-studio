@@ -54,7 +54,8 @@
 //             41 at 30 fps), so --from and --to passed on (to snap, cut or subtitles.ts) keep its frame and words.
 //             The range: its first frame and its end frame (whole
 //             numbers) and the frame rate as a fraction (30000/1001): --fps, else video.json's fps (60 when it gives
-//             none, as the engine takes it) or the media's. A project's fps, and --fps with --video, is the decimal
+//             none, as the engine takes it) or the media's (the rate cut uses: --fps with --media is refused unless it
+//             is that rate). A project's fps, and --fps with --video, is the decimal
 //             as written (29.97 is 2997/100: the engine's frame k at k / 29.97); with --words, 29.97 is NTSC's
 //             30000/1001. A --media's frames are read by their timestamps, as a
 //             player shows them (those an edit list hides left out): one whose frames don't all sit on a steady rate
@@ -64,7 +65,8 @@
 //             delivers (from its first frame for its frames at that rate, which can end before the source's frames
 //             were timed to), the end moved later by whole frames until it carries every word asked for, else each
 //             it can't carry said, clipped (in text, and in JSON's "clipped"; "sound" is that span); the edges inside
-//             the stretch offered only where their cut's sound carries their words; the captions' edges (subtitles.ts
+//             the stretch offered only where their cut's sound holds their sentences and nothing else, each word
+//             whole; the captions' edges (subtitles.ts
 //             --from and --to) that sound's, printed on their own line ("captions") where they differ from the
 //             picture's, which are cut's, else said to be the same ("the captions' edges too"; JSON's "captions",
 //             always); a steady one ends at its last frame's end, counted (one held past its rate's frame, as many
@@ -1773,10 +1775,13 @@ async function snap() {
     if (doc?.source?.kind === 'captions') cues = String(doc.source.file ?? 'a caption file');
     if (opt('media')) {
       const m = media(inputPath(opt('media'), '--media <file>'), true, true);
+      // (the rate cut uses for it, its own: an --fps other than that put the edges, words and captions on frames cut
+      // doesn't make. --fps 24 over a steady 30 fps file captioned a word at 0.201-0.207 s that cut, on 30, ended
+      // before, silent. --fps is for --video, and --words alone)
+      if (R && m.rate && !sameRate(R, m.rate)) fail(`--fps ${opt('fps')}: ${rel(m.file)} is ${m.rate.text} fps, the rate cut uses for it, so snap reads it at that rate too: leave --fps out with --media (it is for --video, and --words alone)`);
       if (m.vfr) {
         // (a variable frame rate: the source's own frames, by their timestamps; cut makes the picture constant)
         vfr = frameTimes(m); vm = m;
-        if (R && R.text !== m.rate!.text) notes.push(`--fps ${opt('fps')} is left aside: the frame rate varies, so the edges are the source's own frames`);
         R = m.rate;
         notes.push(`the frame rate varies (${+m.avgFps.toFixed(3)} fps on average, up to ${+fastestOf(m).toFixed(3)}; ${m.irregular}): the edges are the source's own frames, given as their timestamps in its time base (${vfr.tb} s); cut makes the picture a constant ${m.rate!.text} fps`);
       }
@@ -2006,11 +2011,13 @@ async function snap() {
     if (i0 <= i1 && i0 <= last && i1 >= first) {
       const ia = startEdge(i0), ib = { f: fitEnd(ia.f, endEdge(i1).f, i0, i1) };
       // (only a range that holds a whole frame at the cut's rate, one snap would refuse isn't offered; and only one
-      // whose cut's sound carries each of its words whole: the next word kept its end from moving, and the frame
-      // offered for "Beep." at 0.187-0.197 s, 0.15-0.2 s, played to 0.1833 s, silent, its text empty)
-      const text = ib.f > ia.f && count(ia.f, ib.f) >= 1 ? say(held(ia.f, ib.f)) : '';
-      const carried = words.slice(i0, i1 + 1).every((w) => (w.was ?? w.end) <= soundEnd(ia.f, ib.f) + TOL);
-      if (text && carried) inward = { from: at(ia.f), to: at(ib.f), captions: captionsOf(ia.f, ib.f), text };
+      // whose cut's sound, its first frame to where that sound ends, holds its sentences and nothing else, each word
+      // wholly inside: the next word kept its end from moving, and the frame offered for "Beep." at 0.187-0.197 s,
+      // 0.15-0.2 s, played to 0.1833 s, silent, its text empty; "hello." ending at 0.170 s, no frame between it and
+      // "Beep.", put its last 20 ms first in a range offered as "its whole sentences only")
+      const heard = ib.f > ia.f && count(ia.f, ib.f) >= 1 ? held(ia.f, ib.f) : [], want = words.slice(i0, i1 + 1);
+      const only = heard.length === want.length && want.every((w) => heard.includes(w) && w.start >= T(ia.f) - TOL && (w.was ?? w.end) <= soundEnd(ia.f, ib.f) + TOL);
+      if (only) inward = { from: at(ia.f), to: at(ib.f), captions: captionsOf(ia.f, ib.f), text: say(heard) };
     }
   }
   // (the words reported are the words its frames hold, always: a cut that falls inside the word before or after, no

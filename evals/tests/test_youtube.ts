@@ -623,15 +623,18 @@ try {
     symlinkSync(path.join(lop, 'shared-yt'), path.join(lov, 'youtube'), 'junction');
     const lo1 = at(lop, ['check', '--video', 'v', '--full']);
     expect('check: an older copy through a linked folder out of the video\'s: two copies, upload the current one, the other left as it may be another\'s',
-      /two copies[^\n]*upload languages\/en\/subtitles\.en\.srt and leave the other: it is outside the video's folder/.test(lo1.out) && !/delete/.test(lo1.out)
+      /two copies[^\n]*upload languages\/en\/subtitles\.en\.srt and leave the other: its path goes through videos\/v\/youtube, a link to shared-yt, so it may be another's/.test(lo1.out) && !/delete/.test(lo1.out)
       && (lo1.out.match(/ok\s+subtitles\.en\.srt/g) ?? []).length === 1, lo1.out);
     // (languages/es/ a junction to youtube/: the older youtube/subtitles.en.srt, reached as languages/es/'s too, was
-    // checked as a second English file to upload. An older copy by any path is never one)
+    // checked as a second English file to upload. An older copy by any path is never one. And since codex's
+    // twentieth review it is called one to delete only when plainly the video's own: a link leads to its folder, so
+    // it is left, the link named)
     const lep = project('linked-es-older', { 'languages/en/subtitles.en.srt': srt('Our garden blooms.'), 'youtube/subtitles.en.srt': srt('Old words.') }), lev = path.join(lep, 'videos', 'v');
     symlinkSync(path.join(lev, 'youtube'), path.join(lev, 'languages', 'es'), 'junction');
     const le1 = at(lep, ['check', '--video', 'v', '--full']);
-    expect('check: an older copy reached through another language\'s linked folder is still the older copy, never checked as one to upload',
-      /two copies[^\n]*delete the other/.test(le1.out) && (le1.out.match(/ok\s+subtitles\.en\.srt/g) ?? []).length === 1, le1.out);
+    expect('check: an older copy reached through another language\'s linked folder is still the older copy, never checked as one to upload, and left, the link named',
+      /two copies[^\n]*leave the other: videos\/v\/languages\/es is a link to videos\/v\/youtube, a folder it is in/.test(le1.out) && !/delete/.test(le1.out)
+      && (le1.out.match(/ok\s+subtitles\.en\.srt/g) ?? []).length === 1, le1.out);
 
     // codex's nineteenth review (3): videos/w/youtube/ a junction to videos/v/youtube/, which holds w's only SRT. Once
     // v has languages/en/, check for v said "delete the other": the file w uploads. A file another video's subtitles
@@ -654,6 +657,30 @@ try {
     const hc = at(hp, ['check', '--video', 'v']);
     expect('check: a hard link to the older copy that is another code\'s upload (en-US) is checked as its own file, and fails',
       hc.code === 1 && /FAIL\s+subtitles\.en-US\.srt/.test(hc.out) && /two copies/.test(hc.out), hc.out);
+
+    // codex's twentieth review: an older copy is called one to delete only when it is plainly the video's own (as
+    // subtitles.ts asks before it replaces or removes one). A link elsewhere among the videos to a folder it is in
+    // (videos/w/languages/xx/ a junction to videos/v/) leaves it, the link named
+    const pa = project('plain-above', { 'languages/en/subtitles.en.srt': srt('Our garden blooms.'), 'youtube/subtitles.en.srt': srt('Old words.') });
+    mkdirSync(path.join(pa, 'videos', 'w', 'languages'), { recursive: true });
+    writeFileSync(path.join(pa, 'videos', 'w', 'video.json'), JSON.stringify({ fps: 30, duration: 10, audio: null }));
+    symlinkSync(path.join(pa, 'videos', 'v'), path.join(pa, 'videos', 'w', 'languages', 'xx'), 'junction');
+    const pa1 = at(pa, ['check', '--video', 'v', '--full']);
+    expect('check: a link among the videos to a folder the older copy is in: two copies, the other left and the link named, never "delete"',
+      /two copies[^\n]*leave the other: videos\/w\/languages\/xx is a link to videos\/v, a folder it is in/.test(pa1.out) && !/delete/.test(pa1.out), pa1.out);
+    // (languages/en/subtitles.en.srt a file link to youtube/subtitles.en.srt: one file by two paths, never "two
+    // copies" with the other to delete, which would break the link. Where links to files can be made: Windows makes
+    // them only in developer mode)
+    const fp = project('file-link-own', { 'youtube/subtitles.en.srt': srt('Our garden blooms.') }), fv = path.join(fp, 'videos', 'v');
+    mkdirSync(path.join(fv, 'languages', 'en'), { recursive: true });
+    let made = true;
+    try { symlinkSync(path.join(fv, 'youtube', 'subtitles.en.srt'), path.join(fv, 'languages', 'en', 'subtitles.en.srt'), 'file'); }
+    catch (e) { if ((e as { code?: string }).code === 'EPERM') made = false; else throw e; }
+    if (made) {
+      const fp1 = at(fp, ['check', '--video', 'v', '--full']);
+      expect('check: the language\'s file a link to the older youtube/ copy: one file, checked once, never "two copies" or "delete"',
+        !/two copies|delete/.test(fp1.out) && (fp1.out.match(/ok\s+subtitles\.en\.srt/g) ?? []).length === 1, fp1.out);
+    } else console.log('skip  check: a file link to the older copy (this system makes no links to files: on Windows, developer mode)');
   }
 
   // shoot: a Korean face draws its characters a square wide, as the fallback does; it is still the face that draws

@@ -98,9 +98,10 @@
 // variable rate made constant from its first frame, counted on its clock's ticks, none of its frames from the end
 // frame on, its sound to the edge it picked and silence after (the words a range holds those in the sound its cut
 // delivers, a word it can't carry, or the picture's end cut, said clipped; the captions' edges that sound's, said
-// apart from the picture's; the range inside the stretch offered only when it carries its words), and a cap
-// showing at each slot the frame on screen then in the source's true time (a regular picture's on its grid from its phase, an irregular one's by its own
-// timestamps), its end kept (500 frames at 30 made 29.97 are 500; 30 on a 1/40 s clock are 30; 26 at 50 fps on a
+// apart from the picture's; the range inside the stretch offered only when its sound holds its whole sentences and
+// nothing else; with --media, the rate cut uses, another --fps refused), and a cap showing at each slot the frame
+// on screen then in the source's true time (a regular picture's on its grid from its phase, an irregular one's by
+// its own timestamps), its end kept (500 frames at 30 made 29.97 are 500; 30 on a 1/40 s clock are 30; 26 at 50 fps on a
 // 1/60 s clock, their times rounded up, down or to the nearest, 26, none held, nor a last frame that lasts a step
 // its clock rounded); a cut from a coarse
 // clock's frame starting on it; every read of
@@ -2661,6 +2662,40 @@ try {
       [...above7.map(({ a, r }) => `${a.join(' ')}: exit ${r.code}\n${r.out}`), `made: ${made7.join(' ')}`, ...beside7.map(({ a, r }) => `${a.join(' ')}: exit ${r.code}\n${r.out}`), `shots: exit ${shots7.code}\n${shots7.out}`].join('\n'));
     rmSync(path.join(root, 'videos', 'v7', 'audio'), { force: true });
     for (const d of [path.join('videos', 'v7'), path.join('videos', 'u7'), 'shared7', 'ext7']) rmSync(path.join(root, d), { recursive: true, force: true });
+  }
+  {
+    // (codex's review of bc0f4f8. 1: with --media, snap reads it at the rate cut uses, its own: --fps 24 over a steady
+    // 30 fps file, a beep at 0.201-0.207 s, gave 0.1667-0.2083 s and captions "Beep.", and cut, on 30, ended at 0.2,
+    // silent. Another --fps is refused, on a steady file and a varying one (beep40.mov, once "left aside"); its own
+    // rate, written either way, taken. 2: the range inside the stretch only when its cut's sound holds its sentences
+    // and nothing else: "hello." ending at 0.170 s, no frame between it and "Beep.", put part of it first in one
+    // offered as "its whole sentences only"; likewise a word starting 2 ms after "Beep." at its end, on a steady 30 fps)
+    ff(['-f', 'lavfi', '-i', 'color=black:s=64x64:r=30:d=1', '-f', 'lavfi', '-i', "aevalsrc='if(between(t,0.201,0.207),0.8*sin(2*PI*1000*t),0)':s=48000:d=1", '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'pcm_s16le', 'beep30.mov']);
+    write('beep30-words.json', JSON.stringify({ lines: [{ words: [{ w: 'Beep.', start: 0.201, end: 0.207 }] }] }));
+    const tight = ['--pre', '0', '--post', '0', '--json'];
+    const over = (file: string, words: string, fps: string, from: string, to: string) => run(['snap', '--media', file, '--words', words, '--fps', fps, '--from', from, '--to', to, ...tight]);
+    const o24 = over('beep30.mov', 'beep30-words.json', '24', '0.201', '0.207'), o30 = over('beep30.mov', 'beep30-words.json', '30', '0.201', '0.207'), o301 = over('beep30.mov', 'beep30-words.json', '30/1', '0.201', '0.207');
+    const v24 = over('beep40.mov', 'beep-words.json', '24', '0.187', '0.197'), v30 = over('beep40.mov', 'beep-words.json', '30', '0.187', '0.197');
+    const j30 = json(o30.out);
+    const cut30 = o30.code === 0 ? run(['cut', 'beep30.mov', '--from', String(j30.from), '--to', String(j30.to), '--plan', 'held-plan.json', '--size', '64x64', '--out', 'out/beep30.mp4']) : { code: -1, out: '' };
+    const loud30 = cut30.code === 0 ? pcm('out/beep30.mp4').filter((v) => Math.abs(v) > 0.1).length : 0;
+    const refused = (r: { code: number; out: string }, file: string) => r.code === 2 && new RegExp(`--fps 24: ${file.replace('.', '\\.')} is 30/1 fps, the rate cut uses for it, so snap reads it at that rate too: leave --fps out with --media \\(it is for --video, and --words alone\\)`).test(r.out);
+    expect('snap --media: another --fps than the rate cut uses is refused (exit 2), on a steady 30 fps file and a varying one; its own, as 30 or 30/1, taken: a beep at 0.201-0.207 s snaps to 0.2-0.2333 s and its cut carries it',
+      refused(o24, 'beep30.mov') && refused(v24, 'beep40.mov') && o301.code === 0 && json(o301.out).to === j30.to && v30.code === 0 && json(v30.out).to === 0.225
+        && o30.code === 0 && j30.from === 0.2 && j30.to === 7 / 30 && j30.text === 'Beep.' && cut30.code === 0 && loud30 >= 200,
+      [`24: ${o24.out}`, `30: ${o30.out}`, `30/1: ${o301.out}`, `varying 24: ${v24.out}`, `varying 30: ${v30.out}`, `cut: loud ${loud30}\n${cut30.out}`].join('\n'));
+    const W = (w: string, start: number, end: number) => ({ w, start, end });
+    write('frag-start.json', JSON.stringify({ lines: [{ words: [W('Say', 0.001, 0.02), W('hello.', 0.031, 0.17), W('Beep.', 0.187, 0.197), W('Boop.', 0.25, 0.3)] }] }));
+    write('frag-end.json', JSON.stringify({ lines: [{ words: [W('Say', 0.001, 0.02), W('hello.', 0.031, 0.05), W('Beep.', 0.187, 0.197), W('Boop.', 0.199, 0.3)] }] }));
+    write('frag-none.json', JSON.stringify({ lines: [{ words: [W('Say', 0.001, 0.02), W('hello.', 0.031, 0.05), W('Beep.', 0.187, 0.197), W('Boop.', 0.25, 0.3)] }] }));
+    const inward = (args: string[]) => json(run(['snap', ...args, '--from', '0.031', '--to', '0.197', ...tight]).out);
+    const fsMedia = inward(['--media', 'beep40.mov', '--words', 'frag-start.json']), fs30 = inward(['--words', 'frag-start.json', '--fps', '30']);
+    const fe30 = inward(['--words', 'frag-end.json', '--fps', '30']), fn30 = inward(['--words', 'frag-none.json', '--fps', '30']);
+    const fsText = run(['snap', '--media', 'beep40.mov', '--words', 'frag-start.json', '--from', '0.031', '--to', '0.197', '--pre', '0', '--post', '0']);
+    expect('snap: the range inside the stretch is offered only when its cut\'s sound holds its sentences and nothing else: "hello." ending 17 ms before "Beep." (beep40.mov, and a steady 30 fps), and "Boop." starting 2 ms after it (30 fps), part of either in its frames, offer none; "Boop." at 0.25 s, "Beep." alone, 0.16666666666666666-0.2 s',
+      fsMedia.text === 'Say hello. Beep.' && fsMedia.inward === null && !/or inside the given stretch/.test(fsText.out) && fs30.inward === null && fe30.inward === null
+        && fn30.inward?.from === 0.5 / 3 && fn30.inward?.to === 0.2 && fn30.inward?.text === 'Beep.',
+      [`beep40: ${JSON.stringify(fsMedia.inward)}`, `start 30: ${JSON.stringify(fs30.inward)}`, `end 30: ${JSON.stringify(fe30.inward)}`, `none 30: ${JSON.stringify(fn30.inward)}`].join('\n'));
   }
   // an interlaced picture (60 fps motion woven into 30 frames, its top field first) is made progressive before it is
   // scaled or encoded: its fields woven together comb every moving edge, which ffmpeg's idet counts, and Instagram's API

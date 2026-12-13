@@ -2704,7 +2704,11 @@ folder reached through one), nor under a whole video's name or beside one; an ol
 by another path is no second copy, and a file another video's subtitles are read from, through a link either
 way, is never written, rewritten or removed by a run for this one (the run stops instead), nor called deletable
 by YouTube's check, which counts a hard link as a file of its own (layouts linking one video's folders into
-another's deleted or replaced that video's only subtitles 898 times in 1,656 runs, and none now).
+another's deleted or replaced that video's only subtitles 898 times in 1,656 runs, and none now); then an existing
+file is replaced or removed only when plainly the video's own, with no link on its path or leading to it (over
+1,866 layouts, 72 runs changed a file a link leads to before, and none in a project now; two file-symlink cases
+were reviewed through a simulated file system and are skipped here, where Windows makes no file links without
+developer mode).
 Subtitles, `snap` and YouTube's check take the words where they are heard, by one module, soundtrack's
 `heard.ts` (three copies differed in every review): in the mix, only when the video plays that mix, it was made
 from these words and it is the file the record made (trusting the record alone moved an SRT 4 s for a video that
@@ -2795,7 +2799,9 @@ phase snap put it in the last slot, and a seek past an open GOP's leading frame 
 packets with no presentation time read from the decoded frames (an AVI's cuts opened a frame early),
 `snap`'s words those in the sound a cut delivers, widened to carry them or named (a one-frame range lost its only
 word), the captions' edges that sound's (32 of 384 sweeps captioned a word the cut doesn't play), an inner range
-offered only where its sound carries its words (47 of 336 were wrong), a span's frames counted in ticks (two six-tick spans made 5 and 4), its sound ending at the frame
+offered only where its sound holds its sentences whole and nothing else (238 of 455 offered were wrong), `--fps`
+refused with `--media` where it differs from the rate `cut` uses (a 24 fps reading of a 30 fps file captioned a
+word its cut didn't play), a span's frames counted in ticks (two six-tick spans made 5 and 4), its sound ending at the frame
 edge nearest `--to` (a click past it was heard), every step on the one picture stream `check` reads (with a second,
 larger stream, `shots` showed it and `cut` the other); a file is over a top rate when its frames run ahead of a clock ticking at it by more than their
 timestamps' rounding, one stray frame set aside in a picture that isn't regular, from five frames up (a steady

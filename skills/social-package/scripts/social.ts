@@ -596,7 +596,7 @@ type Media = {
 /** A picture's frames on its stream's own clock (frameRates): `ticks`, each frame's time after the first, one per
  *  time shown, whole numbers; a tick is `n`/`d` seconds; `span`, the time they show, in ticks, the whole tick at or
  *  after where they end; `end`, where they end, as pictureEnd gives it, an exact fraction of ticks, end[0] / end[1]
- *  (frameRates: 31.2 ticks for 26 frames at 50 fps on 1/60 s, 26/50 s); `first`, the first frame's own time on that
+ *  (frameRates: 31.2 ticks for 26 frames at 50 fps on 1/60 s, 26/50 s; where none is exact, rounded down); `first`, the first frame's own time on that
  *  clock, as its packet gives it (frame k's is first + ticks[k]); `decoded`, read from its frames as the decoder gives
  *  them (shownFrames: its packets give no pts). */
 type Clock = { ticks: number[]; n: number; d: number; span: number; end: [bigint, bigint]; first: number; decoded: boolean };
@@ -814,17 +814,21 @@ function frameRates(s: Shown, vs: any): { times: number[]; gaps: number[]; tick:
   const pic = pictureEnd(ticks, lastAt, s.last, s.reach - s.times[0], Math.round(period / tick), grid ? grid.P / tick : undefined, says ?? 0, tick);
   const spanT = Math.ceil(pic.end), span = pic.end * tick;
   // (that end as an exact fraction of ticks, for --at to be compared with exactly (cover): a whole number of ticks as
-  // it is; a regular picture's N periods, where they are within a millionth of a tick of N frames at a rate the stream
-  // gives (r_frame_rate, avg_frame_rate) or a whole or television one, N x b/a s at a/b fps (26 frames at 30 fps on
-  // 1/40 s end at 34 2/3 ticks, 26/30 s: read to a millionth of a tick, 0.86666667 was taken, past it); else the float
-  // pictureEnd gives, exactly as it is, never rounded either way)
-  const frac = (x?: string) => { const m = /^(\d+)\/(\d+)$/.exec(x ?? ''); return m && +m[1] > 0 && +m[2] > 0 ? [BigInt(m[1]), BigInt(m[2])] : undefined; };
+  // it is; a regular picture's N periods, where N times a period read exactly lands within a millionth of a tick of
+  // it: its frames' own, their last tick over N - 1, or the fraction nearest its fitted period with N or less below
+  // (26 frames at 30 fps on 1/40 s, 4/3 ticks each, end at 26/30 s: read to a millionth of a tick, 0.86666667 was
+  // taken, past it), else a rate the stream gives (r_frame_rate, avg_frame_rate) or a whole or television one; else
+  // the float pictureEnd gives, rounded down to a millionth of a tick, so a time at its very edge is refused and none
+  // past it taken (26 frames at 12.5 fps on 1/60 s, before their 24/5 ticks were read, ended a hair past 2.08 s, and
+  // --at 2.08 was taken))
+  const F = ticks.length, frac = (x?: string) => { const m = /^(\d+)\/(\d+)$/.exec(x ?? ''); return m && +m[1] > 0 && +m[2] > 0 ? [BigInt(m[1]), BigInt(m[2])] : undefined; };
   let end: [bigint, bigint] | undefined = Number.isInteger(pic.end) ? [BigInt(pic.end), 1n] : undefined;
-  if (!end && grid) for (const r of [frac(vs.r_frame_rate), frac(vs.avg_frame_rate), [BigInt(Math.round(1 / grid.P)), 1n], [BigInt(Math.round(1.001 / grid.P) * 1000), 1001n]]) {
-    const q: [bigint, bigint] | undefined = r && r[0] > 0n ? [BigInt(ticks.length) * r[1] * D, r[0] * N] : undefined;
-    if (q && Math.abs(Number(q[0]) / Number(q[1]) - pic.end) <= 1e-6) { end = q; break; }
+  if (!end && grid) {
+    const periods = [F > 1 ? [BigInt(ticks[F - 1]), BigInt(F - 1)] : undefined, nearestFraction(grid.P / tick, F)];
+    for (const r of [frac(vs.r_frame_rate), frac(vs.avg_frame_rate), [BigInt(Math.round(1 / grid.P)), 1n], [BigInt(Math.round(1.001 / grid.P) * 1000), 1001n]]) if (r && r[0] > 0n) periods.push([r[1] * D, r[0] * N]);
+    for (const p of periods) if (p && p[1] > 0n && Math.abs(F * Number(p[0]) / Number(p[1]) - pic.end) <= 1e-6) { end = [BigInt(F) * p[0], p[1]]; break; }
   }
-  if (!end) { let x = Number.isFinite(pic.end) ? pic.end : 0, b = 1n; while (!Number.isInteger(x)) { x *= 2; b *= 2n; } end = [BigInt(x), b]; }
+  end ??= [BigInt(Math.floor((Number.isFinite(pic.end) ? pic.end : 0) * 1e6)), 1_000_000n];
   // (a download cut short, by the rule shorts.ts keeps word for word: its claim, the stream's duration as ffprobe gives
   // it, none for a file that records none; and the frames its container states, for one frame left of many)
   const cut = says !== undefined ? shortOfStream(ticks, s.reach - s.times[0], s.last, grid ? grid.P / tick : undefined, says, positive(vs.nb_frames) ?? 0) : null;
@@ -935,6 +939,21 @@ function minimax(k: number[], t: number[]): { a: number; P: number; far: number 
   return at((a + b) / 2);
 }
 
+/** The fraction nearest `x` (> 0) with `most` or less below, as [above, below]: the last of its continued fraction's
+ *  convergents within that, or the semiconvergent past it where that is nearer (a fitted period of 4.8 ticks, 24/5). */
+function nearestFraction(x: number, most: number): [bigint, bigint] | undefined {
+  if (!(x > 0) || !Number.isFinite(x) || most < 1) return undefined;
+  let [p0, q0, p1, q1] = [0, 1, 1, 0], y = x;
+  for (let i = 0; i < 64; i++) {
+    const a = Math.floor(y), q2 = q0 + a * q1;
+    if (q2 > most) break;
+    [p0, q0, p1, q1] = [p1, q1, p0 + a * p1, q2];
+    if (y - a < 1e-12) break;
+    y = 1 / (y - a);
+  }
+  const k = Math.floor((most - q0) / q1), [p, q] = [p0 + k * p1, q0 + k * q1];
+  return q > 0 && Math.abs(p / q - x) < Math.abs(p1 / q1 - x) ? [BigInt(p), BigInt(q)] : [BigInt(p1), BigInt(q1)];
+}
 /** Whether frames shown at `t` (seconds from the first, in order) make a regular picture: every one within timeSlack
  *  of a + k x P for k = 0, 1, 2... in turn, none excepted, a and P the grid that fits them best in the worst case
  *  (minimax); from 3 frames (2 gaps). It holds across a change of clock: a steady 61 fps on a millisecond clock
@@ -2081,8 +2100,8 @@ function cover() {
   // last, the picture's length check reports (its span: 30 frames shown from 2 s of a file whose sound runs 0 to 3 s
   // last 1 s, and --at 1.5 is past them; seven frames at 20 fps on a 1/1000 s clock end at 350 ticks, and --at 0.35
   // is past them, 0.349 not); its end where pictureEnd puts it, as an exact fraction of ticks (Clock's end), never
-  // rounded either way, so cover takes the times shorts.ts's length holds (26 frames at 50 fps on 1/60 s end at 31.2
-  // ticks, 0.520 s: 0.530 was taken as the end was rounded up to 32; 26 at 30 fps on 1/40 s at 26/30 s, and
+  // rounded up, so cover takes the times shorts.ts's length holds and none past it (26 frames at 50 fps on 1/60 s end
+  // at 31.2 ticks, 0.520 s: 0.530 was taken as the end was rounded up to 32; 26 at 30 fps on 1/40 s at 26/30 s, and
   // 0.86666667 was taken as 34 2/3 ticks were read to a millionth); with none read, the file's length
   if (c) {
     const whole = m.duration !== undefined && Math.abs(m.duration - v.span!) > 5e-4 ? ` of the ${m.duration.toFixed(2)} s file` : '';
