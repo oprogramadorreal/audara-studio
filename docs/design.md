@@ -686,11 +686,13 @@ sources), shaped the split:
   never by names folded alike (Windows keeps `k` and the Kelvin sign `K` apart, and a walk taking them for one
   missed a link); two names in one folder by the entry each names, never by file number (a hard link's two
   names are two files; a case variant or a short 8.3 name is the entry it opens), and links by their folder and
-  name; a name not there yet is compared widely, so a match refuses. Every comparison of two paths in a run or a
+  name; a name not there yet is compared widely, on every system, so a match refuses. Every comparison of two paths in a run or a
   check is told that way, and where it can't be told it takes the side that keeps a stale copy noticed or
-  refuses. An `--out` is the video's own file, whose run clears the older copy, only as that path is spelled (A-Z
-  case aside); one that reaches it another way, or only reads like it, is refused (a hard-linked backup named in
-  another case, and a name with a long s, each deleted the only upload). Turned down: file numbers as the
+  refuses. An `--out` is the video's own file, whose run clears the older copy, only as that path is spelled, every
+  letter as it is; one that reaches it another way, differs only in case, or only reads like it, is refused (a
+  hard-linked backup named in another case, a name with a long s, and on a folder that tells case apart a
+  `Subtitles.en.srt` of its own, each deleted the only upload). Check compares a file's names by the entry each
+  is, not the file they share (150 hard links took 14 s, now 0.2 s), and reads each folder once a run. Turned down: file numbers as the
   identity of names, and taking another path to the video's own file as a file of its own. Turned down: resolving only the known upload places beside a walk that stops at links, and walking the
   project outside its videos and their links (node_modules included); a stretch never removes it (an empty stretch written through a linked
   folder deleted a video's only subtitles). The video's language is the one its words declare
@@ -725,7 +727,9 @@ sources), shaped the split:
   holds, before another name for the same file now, else that of the file there now), then a path the words
   name, then a
   name only one played file has; a name several share, with nothing saying which, is refused, not guessed.
-  Then each file video.json
+  Two paths are one file only as spelled or by the file system's identity, and a name that only reads like the
+  one named (another case) is refused rather than taken (in a folder that tells case apart, `Mix.wav` and
+  `mix.wav` were taken for one and words landed at the other take's time). Then each file video.json
   plays is taken on its own: the video's mix when its record was made from these words (their
   sha256) and it is the mix that record made (its own sha256), wherever it played the file they were timed on
   (each voice block and the music, by its sha256, each with its own placement, to the sample, and only while

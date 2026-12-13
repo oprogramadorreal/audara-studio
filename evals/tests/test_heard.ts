@@ -3,7 +3,7 @@
 // youtube.ts check and shorts.ts snap read it): its pieces, mapWords and videoLength, and the translation's sentences
 // over the original's (sentencePairs, playsOf, heardOf), called directly. No network, no paid call. Run:
 // bun evals/tests/test_heard.ts
-import { linkSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -395,6 +395,36 @@ try {
   const l4 = H.videoLength(video('len4', { fps: 30, audio: null }, one('x', 0, 1)));
   expect('videoLength: video.json\'s duration, else the last segment\'s end, else data/audio.json, else unknown',
     l1.seconds === 9 && l2.seconds === 11 && /segments/.test(l2.from) && l3.seconds === 7.5 && l4.seconds === undefined, JSON.stringify([l1, l2, l3, l4]));
+
+  // (5) codex's twenty-fifth review: two paths whose names differ only in case were taken for one file, as Windows
+  // and macOS read names; but a folder may mind case (a case-sensitive Mac volume, or a Windows folder set so, as this
+  // one is, with fsutil), and there audio/Mix.wav and audio/mix.wav are two takes. video.json plays Mix.wav at 0 s
+  // and mix.wav at 3 s: words naming either were heard where both play (and the two were hashed as one). A file is
+  // told by its path as written, or by what it is, now: the words are heard where theirs plays, only there. A name
+  // that only reads like theirs (MIX.WAV, no such file; Take.wav, with only take.wav played) is never taken for it:
+  // which is meant can't be told, those files named, nothing placed. (Where the folder can't be made to mind case,
+  // skipped; in one that ignores case, a name in another case is the file it opens, as before: above)
+  const cased = path.join(root, 'cased');
+  mkdirSync(cased, { recursive: true });
+  if (process.platform === 'win32') Bun.spawnSync(['fsutil.exe', 'file', 'setCaseSensitiveInfo', cased, 'enable'], { stdout: 'pipe', stderr: 'pipe' });
+  writeFileSync(path.join(cased, 'probe'), '');
+  if (!existsSync(path.join(cased, 'PROBE'))) {
+    const put = (vd: string, files: Record<string, string>) => { for (const [f, body] of Object.entries(files)) { mkdirSync(path.dirname(path.join(vd, f)), { recursive: true }); writeFileSync(path.join(vd, f), body); } return vd; };
+    const cv = put(path.join(cased, 'videos', 'two-takes'), { 'audio/Mix.wav': 'the take in Mix.wav', 'audio/mix.wav': 'the take in mix.wav',
+      'video.json': JSON.stringify({ fps: 30, duration: 6, audio: [{ file: 'audio/Mix.wav', at: 0, from: 0, dur: 2 }, { file: 'audio/mix.wav', at: 3, from: 0, dur: 2 }] }) });
+    const tv = put(path.join(cased, 'videos', 'one-take'), { 'audio/take.wav': 'the take', 'video.json': JSON.stringify({ fps: 30, duration: 6, audio: [{ file: 'audio/take.wav', at: 3, from: 0, dur: 2 }] }) });
+    const timed = (vd: string, audio: string) => {
+      const doc = { audio, ...one('Hello.', 0.2, 0.8) };
+      put(vd, { 'data/words.json': JSON.stringify(doc) });
+      return { at: heardAt(vd, doc), t: H.wordsTiming(vd, doc) };
+    };
+    const [upper, lower, alike, take] = [timed(cv, 'audio/Mix.wav'), timed(cv, 'audio/mix.wav'), timed(cv, 'audio/MIX.WAV'), timed(tv, 'audio/Take.wav')];
+    expect('wordsTiming: where a folder minds case, audio/Mix.wav and audio/mix.wav are two takes: words naming either are heard where it plays, only there (0.2 s, 3.2 s); a name that only reads like one is taken for none: which can\'t be told, those named, nothing placed',
+      upper.at === 'Hello.@0.2' && !upper.t.ambiguous && lower.at === 'Hello.@3.2' && !lower.t.ambiguous
+      && alike.at === '' && !alike.t.pieces.length && /2 files video\.json plays \(audio\/Mix\.wav, audio\/mix\.wav\) have the name, or one that only reads like,[^\n]*can't be told/.test(alike.t.ambiguous ?? '')
+      && take.at === '' && /a file video\.json plays \(audio\/take\.wav\) has a name that only reads like the one[^\n]*can't be told/.test(take.t.ambiguous ?? ''),
+      JSON.stringify({ upper: upper.at, lower: lower.at, alike: [alike.at, alike.t.ambiguous], take: [take.at, take.t.ambiguous] }));
+  } else console.log('skip  wordsTiming: two takes whose names differ only in case (no folder here can be made to mind case)');
 } finally {
   for (let i = 0; i < 20; i++) { try { rmSync(root, { recursive: true, force: true }); break; } catch { await Bun.sleep(200); } }
 }

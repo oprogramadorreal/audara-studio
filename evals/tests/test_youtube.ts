@@ -763,12 +763,15 @@ try {
     // codex's twenty-fourth review: a file's two names in one folder are told by name, never by what the file is. The
     // older copy, youtube/Subtitles.en.srt on disk, and youtube/backup.srt, a hard link to it: asked as
     // youtube/subtitles.en.srt, as check spells the older copy, the folder listed neither spelling, so the two names
-    // were called one entry, and backup.srt, a file of its own, was passed over as that copy and never checked
+    // were called one entry, and backup.srt, a file of its own, was passed over as that copy and never checked. (Where
+    // the folder minds case, a case-sensitive Mac volume or a Windows folder set so, Subtitles.en.srt is no older copy
+    // either, just a file of its own: asked of the folder here, and there each name is checked, and no copy is older)
     const hb = project('dedupe-hard-link', { 'languages/en/subtitles.en.srt': srt('Our garden blooms.'), 'youtube/Subtitles.en.srt': srt('Old words.') });
-    linkSync(path.join(hb, 'videos', 'v', 'youtube', 'Subtitles.en.srt'), path.join(hb, 'videos', 'v', 'youtube', 'backup.srt'));
-    const hb1 = at(hb, ['check', '--video', 'v', '--full']);
-    expect('check: a hard link beside the older copy, by a name of its own (backup.srt), is checked, not passed over as that copy',
-      /ok\s+backup\.srt/.test(hb1.out) && /two copies: youtube\/subtitles\.en\.srt is the older one/.test(hb1.out), hb1.out);
+    const hy = path.join(hb, 'videos', 'v', 'youtube');
+    linkSync(path.join(hy, 'Subtitles.en.srt'), path.join(hy, 'backup.srt'));
+    const hbOne = existsSync(path.join(hy, 'subtitles.en.srt')), hb1 = at(hb, ['check', '--video', 'v', '--full']);
+    expect('check: a hard link beside the older copy, by a name of its own (backup.srt), is checked, not passed over as that copy (where the folder minds case, each name its own file, none older)',
+      /ok\s+backup\.srt/.test(hb1.out) && (hbOne ? /two copies: youtube\/subtitles\.en\.srt is the older one/.test(hb1.out) : /ok\s+Subtitles\.en\.srt/.test(hb1.out) && !/two copies/.test(hb1.out)), hb1.out);
     // and two names of one link in two folders (a hard link to a link), its text relative, lead where each folder
     // takes them: videos/v/a/b/alias.srt to a/youtube/'s file, videos/v/z/alias.srt to the older copy. Told apart by
     // the link's own file number, the second was never met, and check said "delete the other". Each link is told by

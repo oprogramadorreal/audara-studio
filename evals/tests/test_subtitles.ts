@@ -446,23 +446,52 @@ try {
     // (Backup.srt for backup.srt), was taken for the language's own file: the two names were one file, and the folder
     // didn't list "Backup.srt", so they were called one entry. Nothing heard, the run removed the older youtube/ copy;
     // heard, it called that copy one to delete. Which file an --out is, is told by its path now, never by what a name
-    // there is: that name alone is removed or written, and both copies stay, neither named
+    // there is: that name alone is removed or written, and both copies stay, neither named. (Codex's twenty-fifth: a
+    // folder that minds case, a case-sensitive Mac volume or a Windows folder set so, holds Backup.srt apart from
+    // backup.srt: asked of the folder here, and there the run writes or removes Backup.srt alone, backup.srt kept)
     const words = path.join(bp, 'videos', 'v', 'data', 'words.json'), backup = path.join(path.dirname(now), 'backup.srt');
+    const Backup = path.join(path.dirname(now), 'Backup.srt'), read = (f: string) => existsSync(f) ? readFileSync(f, 'utf8') : null;
     const bk = (w: string) => {
       both();
       writeFileSync(words, w);
-      rmSync(backup, { force: true });
+      for (const f of [backup, Backup]) rmSync(f, { force: true });
       linkSync(now, backup);
+      const aliased = existsSync(Backup);
       const x = runIn(bp, ['--video', 'v', '--lang', 'en', '--out', 'videos/v/languages/en/Backup.srt']);
-      const [n, b, w2] = [now, before, backup].map((f) => existsSync(f) ? readFileSync(f, 'utf8') : null);
-      return { ...x, kept: /New\./.test(n ?? '') && /Old\./.test(b ?? ''), wrote: w2 };
+      const [n, b, lower, upper] = [now, before, backup, Backup].map(read);
+      return { ...x, aliased, kept: /New\./.test(n ?? '') && /Old\./.test(b ?? ''), lower, upper };
     };
     const bk0 = bk(wordsOf(['Too late.', 6, 1])), bk1 = bk(wordsOf(['Hello there.', 1, 1]));
     writeFileSync(words, wordsOf(['Too late.', 6, 1]));
-    rmSync(backup, { force: true });
-    expect('srt: --out a hard link beside the language\'s own file, a letter in another case (Backup.srt for backup.srt), is a file of its own: nothing heard, that name alone is removed; heard, it is written; both copies stay, neither named',
-      bk0.code === 0 && bk0.kept && bk0.wrote === null && bk1.code === 0 && bk1.kept && /Hello there\./.test(bk1.wrote ?? '')
-      && ![bk0, bk1].some((x) => /older copy|delete the other/.test(x.out)), bk0.out + bk1.out);
+    for (const f of [backup, Backup]) rmSync(f, { force: true });
+    expect('srt: --out a hard link beside the language\'s own file, a letter in another case (Backup.srt for backup.srt), is a file of its own: nothing heard, that name alone is removed; heard, it is written; both copies stay, neither named (where the folder minds case, Backup.srt alone, backup.srt kept)',
+      [bk0, bk1].every((x) => x.code === 0 && x.kept && !/older copy|delete the other/.test(x.out))
+      && (bk0.aliased ? bk0.lower === null : /New\./.test(bk0.lower ?? '') && bk0.upper === null)
+      && (bk1.aliased ? /Hello there\./.test(bk1.lower ?? '') : /New\./.test(bk1.lower ?? '') && /Hello there\./.test(bk1.upper ?? '')), bk0.out + bk1.out);
+    // codex's twenty-fifth review: --out the language's own file with a letter in another case was taken for that
+    // file, as Windows and macOS read case; but a folder may mind case (a case-sensitive Mac volume, a Windows folder
+    // set so), and there videos/v/languages/en/Subtitles.en.srt is a file of its own: nothing heard, the run removed it
+    // and the older youtube/ copy; heard, it called that copy one to delete. An --out is the video's own file only as
+    // that is spelled now, every letter as it is, and one spelled otherwise only in case, a file there or not, a folder
+    // too, is refused on either kind of folder, nothing changed
+    const Own = path.join(path.dirname(now), 'Subtitles.en.srt'), EN = path.join(bp, 'videos', 'v', 'languages', 'EN');
+    both();
+    const apart = !existsSync(Own);
+    const cs = (w: string, o: string) => {
+      both();
+      if (apart) writeFileSync(Own, '1\n00:00:01,000 --> 00:00:02,000\nOther.\n');
+      writeFileSync(words, w);
+      const x = runIn(bp, ['--video', 'v', '--lang', 'en', '--out', o]);
+      return { ...x, kept: /New\./.test(read(now) ?? '') && /Old\./.test(read(before) ?? '') && (!apart || /Other\./.test(read(Own) ?? '') && !existsSync(EN)) };
+    };
+    const cases = [cs(wordsOf(['Too late.', 6, 1]), 'videos/v/languages/en/Subtitles.en.srt'), cs(wordsOf(['Hello there.', 1, 1]), 'videos/v/languages/en/Subtitles.en.srt'),
+      cs(wordsOf(['Too late.', 6, 1]), 'videos/v/languages/EN/subtitles.en.srt'), cs(wordsOf(['Hello there.', 1, 1]), 'videos/v/languages/EN/subtitles.en.srt')];
+    if (apart) for (const f of [Own, EN]) rmSync(f, { recursive: true, force: true }); // (where a run wrote there, the next starts clean)
+    writeFileSync(words, wordsOf(['Too late.', 6, 1]));
+    both();
+    expect('srt: --out the language\'s own file spelled otherwise only in case (Subtitles.en.srt, languages/EN/), heard or not, is refused, a file there by that name or not: every file stays as it was',
+      cases.every((x) => x.code === 2 && x.kept && /that reads like videos\/v\/languages\/en\/subtitles\.en\.srt, the video's own subtitles, but isn't spelled as it is: a letter in its path is in another case[^\n]*Nothing was changed: give --out exactly as videos\/v\/languages\/en\/subtitles\.en\.srt is spelled, or leave --out out/.test(x.out)),
+      cases.map((x) => x.out).join('\n'));
     // codex's fifteenth review: only the older youtube/ copy there, and --out naming the language's own file: the older
     // copy goes, as a run without --out removes it in place (it stayed, and check took it as the one to upload). A
     // file of its own as --out leaves it
@@ -502,7 +531,7 @@ try {
     const mco = mc.stdout.toString() + mc.stderr.toString();
     expect('srt: nothing heard, --out through a linked folder to the language\'s own file whose folder isn\'t there yet: refused, the older youtube/ copy stays, nothing written',
       m1.code === 2 && existsSync(path.join(mp, 'videos', 'v', 'youtube', 'subtitles.en.srt')) && readFileSync(path.join(mp, 'videos', 'v', 'youtube', 'subtitles.en.srt'), 'utf8') === old && !existsSync(path.join(mp, 'videos', 'v', 'languages'))
-      && /--out out\/languages\/en\/subtitles\.en\.srt: that is videos\/v\/languages\/en\/subtitles\.en\.srt, the video's own subtitles, by another path \(a linked folder, or an 8\.3 name, say\)\. Nothing was changed: give --out as videos\/v\/languages\/en\/subtitles\.en\.srt is spelled/.test(m1.out),
+      && /--out out\/languages\/en\/subtitles\.en\.srt: that is videos\/v\/languages\/en\/subtitles\.en\.srt, the video's own subtitles, by another path \(a linked folder, or an 8\.3 name, say\)\. Nothing was changed: give --out exactly as videos\/v\/languages\/en\/subtitles\.en\.srt is spelled/.test(m1.out),
       m1.out + mco);
   }
   {
@@ -1203,12 +1232,13 @@ try {
     const f2 = runIn(fp, ['--words', 'words.json', '--lang', 'en', '--out', 'out/x.txt']);
     expect('srt: --out names a .srt or .vtt file (a silent stretch with --out words.json removed the words)',
       f1.code === 2 && f2.code === 2 && /ends in \.srt \(SubRip\) or \.vtt/.test(f1.out + f2.out) && readFileSync(path.join(fp, 'words.json'), 'utf8') === wordsBody && !existsSync(path.join(fp, 'out', 'x.txt')), f1.out + f2.out);
-    // (the same file by another name: a hard link, and on Windows and macOS another case)
+    // (the same file by another name: a hard link, and another case where the folder takes it as one, as Windows and
+    // macOS do unless a folder is set to mind case: asked of the folder)
     writeFileSync(path.join(fp, 'words.json'), wordsBody); // (back, where a run removed it)
     linkSync(path.join(fp, 'words.json'), path.join(fp, 'linked.srt'));
     const f3 = runIn(fp, ['--words', 'words.json', '--lang', 'en', '--out', 'linked.srt']);
     const f4 = runIn(fp, ['--words', 'words.json', '--lang', 'en', '--from', '2', '--to', '4', '--out', 'linked.srt']);
-    const f5 = runIn(fp, ['--words', 'words.json', '--lang', 'en', '--notes', 'notes.srt', '--out', process.platform === 'linux' ? 'notes.srt' : 'NOTES.srt']);
+    const f5 = runIn(fp, ['--words', 'words.json', '--lang', 'en', '--notes', 'notes.srt', '--out', existsSync(path.join(fp, 'NOTES.srt')) ? 'NOTES.srt' : 'notes.srt']);
     expect('srt: --out is never a file the run reads, by its path or as the same file by another name (a hard link, another case)',
       f3.code === 2 && /that is the timed words \(words\.json, the same file by another name\), which this run reads/.test(f3.out) && f4.code === 2 && existsSync(path.join(fp, 'linked.srt'))
       && readFileSync(path.join(fp, 'words.json'), 'utf8') === wordsBody && f5.code === 2 && /that is the notes/.test(f5.out) && readFileSync(path.join(fp, 'notes.srt'), 'utf8') === '0:01\t2\t[Title]\n', [f3, f4, f5].map((x) => x.out).join('\n'));

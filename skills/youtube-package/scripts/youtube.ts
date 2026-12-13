@@ -1280,9 +1280,8 @@ function isFolder(p: string): boolean {
   try { return statSync(p).isDirectory(); } catch { return false; }
 }
 
-// (Windows and macOS ignore a letter's case: names not there yet are read so, foldName below; whether two paths are
-// one place is told by where each is, samePlaceAs: its folder by what it is, its entry there by name)
-const CASELESS = process.platform === 'win32' || process.platform === 'darwin';
+// (whether two paths are one place is told by where each is, samePlaceAs: its folder by what it is, its entry there
+// by name; names not there yet are read as a folder that ignores case may read them, foldName below)
 /** Whether two paths are one place, one file by two paths (a linked folder): never two copies, since deleting "the
  *  other" would delete the one there is. Two names of one file (a hard link) are two files here, as everywhere in
  *  these scripts: a file written whole is renamed over one name, and the other keeps its bytes. Told by where each
@@ -1296,17 +1295,20 @@ function oneFile(a: string, b: string): boolean {
   if (samePlace(a, b)) return true;
   try { return samePlaceAs(realPlace(a), realPlace(b)) === true; } catch (e) { if (e instanceof Unread) return false; throw e; }
 }
-/** The group of paths that may be one file with a path (samePlace or oneFile): where it really is, a link to the file
- *  followed (realPlace), by keyOf, loose, so one file by two paths shares a group, and so do a file's two names (a
- *  hard link), which oneFile tells apart. Asked once a path, for a check (which changes nothing). A path whose place
- *  can't be read, or with no file number, is in '*', which may be any. So a path is compared with the few that may
- *  be it, never with every other: 150 subtitle files in youtube/ were compared in pairs, each pair read again. */
+/** The group of paths that may be one file with a path (samePlace or oneFile): the entry where it really is, a link
+ *  to the file followed (realPlace, which reads a name in another case or an 8.3 name as the entry it opens), its
+ *  folder by keyOf and its name there loose (foldName). So one file by two paths shares a group (a linked folder, a
+ *  link to the file, another spelling of its name), and a file's two names (a hard link), two entries and so never
+ *  one file here, are two. Asked once a path, for a check (which changes nothing). A path whose place can't be read,
+ *  or with no file number, is in '*', which may be any. So a path is compared with the few that may be it, never
+ *  with every other: 150 subtitle files in youtube/ were compared in pairs, each pair read again, and so were 150
+ *  names of one file (hard links), grouped by the file they share. */
 function groupOf(): (f: string) => string {
   const seen = new Map<string, string>();
   return (f) => {
     let g = seen.get(f);
     if (g === undefined) {
-      try { g = keyOf(realPlace(f), true); } catch (e) { if (!(e instanceof Unread)) throw e; g = '*'; }
+      try { const r = realPlace(f); g = `${keyOf(path.dirname(r), true)}/${foldName(path.basename(r))}`; } catch (e) { if (!(e instanceof Unread)) throw e; g = '*'; }
       if (/^[=?]/.test(g)) g = '*';
       seen.set(f, g);
     }
@@ -1358,36 +1360,42 @@ function nearest(p: string): { at: string; id: string; names: string[] } {
   while (!id && path.dirname(at) !== at) { names.unshift(path.basename(at)); at = path.dirname(at); id = idOf(at); }
   return { at, id: id ?? '?', names };
 }
-/** A name not there yet as the file system may take it, where it ignores case: composed, then in lower, upper and
- *  lower case again (the Kelvin sign as k, dotless i as i, ß as ss), and on Windows without the dots and spaces it
- *  drops from a name's end. Wider than any file system's own, so a name it may take for another counts as that one.
- *  The name itself where case counts. For names, never to tell two paths there apart: idOf does that. */
+/** A name not there yet as a file system that ignores case may take it: composed, then in lower, upper and lower
+ *  case again (the Kelvin sign as k, dotless i as i, ß as ss), and on Windows without the dots and spaces it drops
+ *  from a name's end. Wider than any file system's own, so a name it may take for another counts as that one; and so
+ *  on every system, since whether a folder minds case can't be told from the system (a Mac's volume, a Windows
+ *  folder, may or may not). For names, never to tell two paths there apart: idOf does that. */
 const foldName = (n: string) => {
-  if (!CASELESS) return n;
   const f = n.normalize('NFC').toLowerCase().toUpperCase().toLowerCase();
   return process.platform === 'win32' ? f.replace(/[. ]+$/, '') : f;
 };
-/** A name as a file system that ignores case surely takes it: its letters A to Z in lower case, nothing else changed
- *  (the Kelvin sign, the long s and dotless i stay as they are: NTFS keeps each apart from k, s and i). The name
- *  itself where case counts. */
-const plainCase = (n: string) => (CASELESS ? n.replace(/[A-Z]/g, (c) => c.toLowerCase()) : n);
-/** Which entry of a folder there a name is, told by name: the name, listed; else the one listed a letter's case
- *  apart (plainCase); else, for another name the file system gives an entry (an 8.3 name), the entry it opens by
- *  that name. null when the folder has no entry by that name; undefined when it has, but which can't be told (a link
- *  by another name). Never by what the entry holds: a file's two names (a hard link) are two entries. What can't be
- *  read throws Unread. */
+/** A folder's names, read once a run by what the folder is (idOf): asked of a folder again (another name in it, one
+ *  more link to it), the same list, never read again (a run writes only once it has asked). What can't be read
+ *  throws Unread. */
+const LISTS = new Map<string, Set<string>>();
+function listOf(dir: string): Set<string> {
+  const id = idOf(dir) ?? `=${dir}`;
+  let l = LISTS.get(id);
+  if (!l) { try { l = new Set(readdirSync(dir)); } catch (e) { throw new Unread(dir, e); } LISTS.set(id, l); }
+  return l;
+}
+/** Which entry of a folder there a name is, told by name: the name, listed; else the one listed in another case
+ *  that the name opens (both one entry, by idOf: a folder that ignores case); else, for another name the file system
+ *  gives an entry (an 8.3 name), the entry it opens by that name. null when the folder has no entry by that name;
+ *  undefined when it has, but which can't be told (a link by another name). Never by what the entry holds alone: a
+ *  file's two names (a hard link) are two entries. What can't be read throws Unread. */
 function entryOf(dir: string, n: string): string | null | undefined {
   const p = path.join(dir, n);
-  let link: boolean, listed: string[];
+  let link: boolean;
   try { link = lstatSync(p).isSymbolicLink(); } catch (e) { if (absent(e)) return null; throw new Unread(p, e); }
-  try { listed = readdirSync(dir); } catch (e) { throw new Unread(dir, e); }
-  if (listed.includes(n)) return n;
-  const cased = listed.filter((x) => plainCase(x) === plainCase(n));
+  const listed = listOf(dir);
+  if (listed.has(n)) return n;
+  const me = idOf(p, true), cased = [...listed].filter((x) => x.toLowerCase() === n.toLowerCase() && idOf(path.join(dir, x), true) === me);
   if (cased.length === 1) return cased[0];
   if (link || cased.length) return undefined;
   let r: string;
   try { r = path.basename(realpathSync.native(p)); } catch (e) { throw new Unread(p, e); }
-  return listed.includes(r) ? r : undefined;
+  return listed.has(r) ? r : undefined;
 }
 /** Where a place is, as a key: its nearest place there by idOf, and the names below that as written; or, loose, those
  *  names by foldName (a name not there yet that may become another's is counted the same, so the run refuses rather
@@ -1407,11 +1415,11 @@ function keysAbove(p: string, loose = false): [string, string][] {
  *  them followed (realPlace), told by what they are (keyOf), and their own last names, not followed, told by name (a
  *  file there by another name, a hard link or a link to the file, is a name of its own). In a folder there, by each
  *  name's entry (entryOf): one entry is one place, two are two, and a name not there is another than one that is,
- *  since the file system's own look-up missed it. Names not there yet, below one folder: one when alike but for a
- *  letter's case (plainCase), two when they differ. true, false, or undefined when it can't be told: names that differ but
- *  that the file system may take as one (foldName: the long s for s, the Kelvin sign for K), an entry whose name
- *  can't be told, or a place that can't be read. Each place that asks says which way an untold answer goes, and none
- *  takes it for one place to write or remove as its own. */
+ *  since the file system's own look-up missed it. Names not there yet, below one folder: one when alike, two when
+ *  they read differently. true, false, or undefined when it can't be told: names not there yet that differ but that
+ *  the file system may take as one (foldName: a letter in another case, which a folder may or may not mind, the long
+ *  s for s, the Kelvin sign for K), an entry whose name can't be told, or a place that can't be read. Each place
+ *  that asks says which way an untold answer goes, and none takes it for one place to write or remove as its own. */
 function samePlaceAs(a: string, b: string): boolean | undefined {
   try {
     const ra = path.resolve(a), rb = path.resolve(b);
@@ -1423,7 +1431,6 @@ function samePlaceAs(a: string, b: string): boolean | undefined {
     const ea = da.names.length ? null : entryOf(da.at, na[0]), eb = da.names.length ? null : entryOf(da.at, nb[0]);
     if (ea === undefined || eb === undefined) return undefined;
     if (ea !== null || eb !== null) return ea === eb;
-    if (na.every((n, i) => plainCase(n) === plainCase(nb[i]))) return true;
     return nameKey(na, true) === nameKey(nb, true) ? undefined : false;
   } catch (e) {
     if (e instanceof Unread) return undefined;
@@ -1495,9 +1502,10 @@ function surveyOf(root: string): Survey {
     return l;
   };
   // (one video's reach, from its folder or folders: each place by the path the video reaches it by; walked without
-  // following a link, each link's place added, unless it is in one added already, and walked in turn)
-  const reach = (owner: string, starts: string[]) => {
-    for (const s of starts) if (top(s)?.isSymbolicLink()) meet(s, entryOf(path.dirname(s), path.basename(s)) ?? path.basename(s));
+  // following a link, each link's place added, unless it is in one added already, and walked in turn. A start that
+  // is a link is met by its name as listed: met already, an entry of videos/; else asked of its folder, entryOf)
+  const reach = (owner: string, starts: string[], met = false) => {
+    if (!met) for (const s of starts) if (top(s)?.isSymbolicLink()) meet(s, entryOf(path.dirname(s), path.basename(s)) ?? path.basename(s));
     const id = keyOf(realPlace(owner));
     if (reaches.some((r) => r.id === id)) return;
     const r: Reach = { owner, id, members: [], strict: new Map(), loose: new Map() }, walked = new Set<string>();
@@ -1538,7 +1546,7 @@ function surveyOf(root: string): Survey {
     const v = path.join(vs, n);
     if (top(v)?.isSymbolicLink()) meet(v);
     try { statSync(path.join(v, 'video.json')); } catch (e) { if (absent(e)) continue; throw new Unread(path.join(v, 'video.json'), e); }
-    reach(v, [v]);
+    reach(v, [v], true);
   }
   return { reaches, links };
 }

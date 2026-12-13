@@ -295,36 +295,42 @@ function nearest(p: string): { at: string; id: string; names: string[] } {
   while (!id && path.dirname(at) !== at) { names.unshift(path.basename(at)); at = path.dirname(at); id = idOf(at); }
   return { at, id: id ?? '?', names };
 }
-/** A name not there yet as the file system may take it, where it ignores case: composed, then in lower, upper and
- *  lower case again (the Kelvin sign as k, dotless i as i, ß as ss), and on Windows without the dots and spaces it
- *  drops from a name's end. Wider than any file system's own, so a name it may take for another counts as that one.
- *  The name itself where case counts. For names, never to tell two paths there apart: idOf does that. */
+/** A name not there yet as a file system that ignores case may take it: composed, then in lower, upper and lower
+ *  case again (the Kelvin sign as k, dotless i as i, ß as ss), and on Windows without the dots and spaces it drops
+ *  from a name's end. Wider than any file system's own, so a name it may take for another counts as that one; and so
+ *  on every system, since whether a folder minds case can't be told from the system (a Mac's volume, a Windows
+ *  folder, may or may not). For names, never to tell two paths there apart: idOf does that. */
 const foldName = (n: string) => {
-  if (!CASELESS) return n;
   const f = n.normalize('NFC').toLowerCase().toUpperCase().toLowerCase();
   return process.platform === 'win32' ? f.replace(/[. ]+$/, '') : f;
 };
-/** A name as a file system that ignores case surely takes it: its letters A to Z in lower case, nothing else changed
- *  (the Kelvin sign, the long s and dotless i stay as they are: NTFS keeps each apart from k, s and i). The name
- *  itself where case counts. */
-const plainCase = (n: string) => (CASELESS ? n.replace(/[A-Z]/g, (c) => c.toLowerCase()) : n);
-/** Which entry of a folder there a name is, told by name: the name, listed; else the one listed a letter's case
- *  apart (plainCase); else, for another name the file system gives an entry (an 8.3 name), the entry it opens by
- *  that name. null when the folder has no entry by that name; undefined when it has, but which can't be told (a link
- *  by another name). Never by what the entry holds: a file's two names (a hard link) are two entries. What can't be
- *  read throws Unread. */
+/** A folder's names, read once a run by what the folder is (idOf): asked of a folder again (another name in it, one
+ *  more link to it), the same list, never read again (a run writes only once it has asked). What can't be read
+ *  throws Unread. */
+const LISTS = new Map<string, Set<string>>();
+function listOf(dir: string): Set<string> {
+  const id = idOf(dir) ?? `=${dir}`;
+  let l = LISTS.get(id);
+  if (!l) { try { l = new Set(readdirSync(dir)); } catch (e) { throw new Unread(dir, e); } LISTS.set(id, l); }
+  return l;
+}
+/** Which entry of a folder there a name is, told by name: the name, listed; else the one listed in another case
+ *  that the name opens (both one entry, by idOf: a folder that ignores case); else, for another name the file system
+ *  gives an entry (an 8.3 name), the entry it opens by that name. null when the folder has no entry by that name;
+ *  undefined when it has, but which can't be told (a link by another name). Never by what the entry holds alone: a
+ *  file's two names (a hard link) are two entries. What can't be read throws Unread. */
 function entryOf(dir: string, n: string): string | null | undefined {
   const p = path.join(dir, n);
-  let link: boolean, listed: string[];
+  let link: boolean;
   try { link = lstatSync(p).isSymbolicLink(); } catch (e) { if (absent(e)) return null; throw new Unread(p, e); }
-  try { listed = readdirSync(dir); } catch (e) { throw new Unread(dir, e); }
-  if (listed.includes(n)) return n;
-  const cased = listed.filter((x) => plainCase(x) === plainCase(n));
+  const listed = listOf(dir);
+  if (listed.has(n)) return n;
+  const me = idOf(p, true), cased = [...listed].filter((x) => x.toLowerCase() === n.toLowerCase() && idOf(path.join(dir, x), true) === me);
   if (cased.length === 1) return cased[0];
   if (link || cased.length) return undefined;
   let r: string;
   try { r = path.basename(realpathSync.native(p)); } catch (e) { throw new Unread(p, e); }
-  return listed.includes(r) ? r : undefined;
+  return listed.has(r) ? r : undefined;
 }
 /** Where a place is, as a key: its nearest place there by idOf, and the names below that as written; or, loose, those
  *  names by foldName (a name not there yet that may become another's is counted the same, so the run refuses rather
@@ -344,11 +350,11 @@ function keysAbove(p: string, loose = false): [string, string][] {
  *  them followed (realPlace), told by what they are (keyOf), and their own last names, not followed, told by name (a
  *  file there by another name, a hard link or a link to the file, is a name of its own). In a folder there, by each
  *  name's entry (entryOf): one entry is one place, two are two, and a name not there is another than one that is,
- *  since the file system's own look-up missed it. Names not there yet, below one folder: one when alike but for a
- *  letter's case (plainCase), two when they differ. true, false, or undefined when it can't be told: names that differ but
- *  that the file system may take as one (foldName: the long s for s, the Kelvin sign for K), an entry whose name
- *  can't be told, or a place that can't be read. Each place that asks says which way an untold answer goes, and none
- *  takes it for one place to write or remove as its own. */
+ *  since the file system's own look-up missed it. Names not there yet, below one folder: one when alike, two when
+ *  they read differently. true, false, or undefined when it can't be told: names not there yet that differ but that
+ *  the file system may take as one (foldName: a letter in another case, which a folder may or may not mind, the long
+ *  s for s, the Kelvin sign for K), an entry whose name can't be told, or a place that can't be read. Each place
+ *  that asks says which way an untold answer goes, and none takes it for one place to write or remove as its own. */
 function samePlaceAs(a: string, b: string): boolean | undefined {
   try {
     const ra = path.resolve(a), rb = path.resolve(b);
@@ -360,7 +366,6 @@ function samePlaceAs(a: string, b: string): boolean | undefined {
     const ea = da.names.length ? null : entryOf(da.at, na[0]), eb = da.names.length ? null : entryOf(da.at, nb[0]);
     if (ea === undefined || eb === undefined) return undefined;
     if (ea !== null || eb !== null) return ea === eb;
-    if (na.every((n, i) => plainCase(n) === plainCase(nb[i]))) return true;
     return nameKey(na, true) === nameKey(nb, true) ? undefined : false;
   } catch (e) {
     if (e instanceof Unread) return undefined;
@@ -432,9 +437,10 @@ function surveyOf(root: string): Survey {
     return l;
   };
   // (one video's reach, from its folder or folders: each place by the path the video reaches it by; walked without
-  // following a link, each link's place added, unless it is in one added already, and walked in turn)
-  const reach = (owner: string, starts: string[]) => {
-    for (const s of starts) if (top(s)?.isSymbolicLink()) meet(s, entryOf(path.dirname(s), path.basename(s)) ?? path.basename(s));
+  // following a link, each link's place added, unless it is in one added already, and walked in turn. A start that
+  // is a link is met by its name as listed: met already, an entry of videos/; else asked of its folder, entryOf)
+  const reach = (owner: string, starts: string[], met = false) => {
+    if (!met) for (const s of starts) if (top(s)?.isSymbolicLink()) meet(s, entryOf(path.dirname(s), path.basename(s)) ?? path.basename(s));
     const id = keyOf(realPlace(owner));
     if (reaches.some((r) => r.id === id)) return;
     const r: Reach = { owner, id, members: [], strict: new Map(), loose: new Map() }, walked = new Set<string>();
@@ -475,7 +481,7 @@ function surveyOf(root: string): Survey {
     const v = path.join(vs, n);
     if (top(v)?.isSymbolicLink()) meet(v);
     try { statSync(path.join(v, 'video.json')); } catch (e) { if (absent(e)) continue; throw new Unread(path.join(v, 'video.json'), e); }
-    reach(v, [v]);
+    reach(v, [v], true);
   }
   return { reaches, links };
 }
@@ -1287,16 +1293,19 @@ function main() {
   const inPlace = !!video && !opt('out') && !translated && !taken(out) && (olderHad || opts.has('own-in-youtube')) && olderApart();
   if (inPlace) out = olderOwn;
   // (the whole video's subtitles written to the language's own file, languages/<code>/subtitles.<code>.srt, by default
-  // or by an --out spelling that path: as written, its . and .. aside, and where the file system ignores case, its
-  // letters A to Z in either case (plainCase). Only then is the older copy this run's to remove or call one to
-  // delete: proof by the path given, never by what a name there is (Backup.srt, a hard link's other name, took the
-  // older copy with it). Any other --out is a file of its own, a hard link to that file too, and a stretch is never
-  // that file. But an --out that is that file by another path (a linked folder, an 8.3 name), or may be (where that
-  // can't be told), or only reads like it (a letter that looks alike: the long s for s, the Kelvin sign for K), would
-  // write or remove the video's own file while the older copy stayed the one uploaded: refused, before anything
-  // changes (below, once a file another video reaches is refused, named as that))
+  // or by an --out spelling that path exactly: its . and .. aside (and on Windows the drive's letter, which names no
+  // folder), every letter as it is. Only then is the older copy this run's to remove or call one to delete: proof by
+  // the path given, never by what a name there is (Backup.srt, a hard link's other name, took the older copy with
+  // it), nor by how a folder takes a letter's case (Subtitles.en.srt, a file of its own where a folder minds case,
+  // took it too). Any other --out is a file of its own, a hard link to that file too, and a stretch is never that
+  // file. But an --out that is that file by another path (a linked folder, an 8.3 name), or may be (where that can't
+  // be told), or only reads like it (a letter in another case, or one that looks alike: the long s for s, the Kelvin
+  // sign for K), would write or remove the video's own file while the older copy stayed the one uploaded, or a file of
+  // its own while the run took it for that one: refused, before anything changes (below, once a file another video
+  // reaches is refused, named as that))
+  const spelled = (p: string) => { const r = path.resolve(p); return process.platform === 'win32' ? r.replace(/^[a-z]:/, (d) => d.toUpperCase()) : r; };
   const ownFile = path.join(pkg, `subtitles.${code}.srt`);
-  const toOwn = !!video && !windowed && plainCase(path.resolve(out)) === plainCase(path.resolve(ownFile));
+  const toOwn = !!video && !windowed && spelled(out) === spelled(ownFile);
   // (true of a new project and an old one alike: nothing here says how old the file is)
   const sayOlder = () => {
     if (inPlace && olderHad) console.log(`  (${rel(olderOwn)} holds the video's own subtitles while ${rel(pkg)}/ has none, so it is ${cues.length ? 'rewritten' : 'removed'} there, in place, and what its uploads use stays current; to keep them in ${rel(pkg)}/ instead, move the file there)`);
@@ -1334,11 +1343,11 @@ function main() {
   if (outWhy) fail(`${outLabel}: ${taken(out) ? `${rel(out)} is there from before, and a run replaces or removes a file` : `${rel(out)} isn't there yet, and a run writes a file`} only when it is plainly this video's own; but ${linked(out, outWhy)}. Nothing was changed: ${undo(outWhy)}${opt('out') && !outWhy.unread ? ', or give --out a file of this video\'s' : ''}, then run again`);
   // (an --out that is the video's own file by another path, may be, or only reads like it: toOwn, above)
   if (!!video && !windowed && opt('out') && !toOwn) {
-    // (alike: as given, or where each really is, read the same but not spelled the same)
+    // (alike: as given, or where each really is, read the same (foldName) but not spelled the same)
     const looks = (p: string) => p.split(/[\\/]/).map(foldName).join('/');
-    const alike = [[path.resolve(out), path.resolve(ownFile)], [placeOf(out), placeOf(ownFile)]].some(([p, q]) => looks(p) === looks(q) && plainCase(p) !== plainCase(q));
+    const alike = [[out, ownFile], [placeOf(out), placeOf(ownFile)]].some(([p, q]) => looks(spelled(p)) === looks(spelled(q)) && spelled(p) !== spelled(q));
     const one = alike ? undefined : samePlaceAs(out, ownFile), mine = `${rel(ownFile)}, the video's own subtitles`;
-    if (alike || one !== false) fail(`--out ${opt('out')}: ${alike ? `that reads like ${mine}, but isn't spelled as it is: a letter in its path only looks like the other's (the long s for s, the Kelvin sign for K, say), so which is meant can't be told` : one ? `that is ${mine}, by another path (a linked folder, or an 8.3 name, say)` : `whether that is ${mine} can't be told`}. Nothing was changed: give --out as ${rel(ownFile)} is spelled, or a file whose name is its own, then run again`);
+    if (alike || one !== false) fail(`--out ${opt('out')}: ${alike ? `that reads like ${mine}, but isn't spelled as it is: a letter in its path is in another case, or only looks like the other's (the long s for s, the Kelvin sign for K, say), so which is meant can't be told` : one ? `that is ${mine}, by another path (a linked folder, or an 8.3 name, say)` : `whether that is ${mine} can't be told`}. Nothing was changed: give --out exactly as ${rel(ownFile)} is spelled, or leave --out out for the video's own subtitles, or give a file whose name is its own, then run again`);
   }
   // (and the older copy, which this run rewrites, removes or calls one to delete: no proof of whose it is, a folder
   // that couldn't be read, and the run stops)

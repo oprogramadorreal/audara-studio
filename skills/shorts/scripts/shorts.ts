@@ -43,13 +43,15 @@
 //             Where a passage starts and ends, on its words: the words between --from and --to, a word or a sentence
 //             either edge cuts, and both edges moved out to that sentence's start and end (never to the nearer
 //             boundary inside; in words with no sentence marks, as lyrics often are, a line's), with --pre and --post
-//             seconds of air, never into the word before or after, on the video's frames (every edge, a frame's or a
-//             word's, to the microsecond: a word that starts within one of a frame starts on it). Prints the
+//             seconds of air, never into the word before or after (a word of it that ends after the next starts is
+//             clipped there, said), on the video's frames (every edge, a frame's or a word's, to the microsecond: a
+//             word that starts within one of a frame starts on it). Prints the
 //             passage's text and length, each edge with the words around it and its air, the word-free sound its cut
 //             delivers there (before the first word from the later of its first frame and the word before that ends
-//             last, after the word that ends last to the earlier of where its sound ends and the next word; an edge of
-//             that sound inside a word said instead, JSON's "inside"; what held --pre or --post back, only that,
-//             named; JSON's "air", "lastBefore", and "air" for the range inside the stretch too), and the edges that
+//             last, after the word that ends last to the earlier of where its sound ends and the next word, 0 before a
+//             word that sound never reaches; an edge of that sound inside a word, the one that holds it, said instead,
+//             JSON's "inside"; what held --pre or --post back, only that, named; JSON's "air", "lastBefore", and
+//             "air" for the range inside the stretch too), and the edges that
 //             stay inside the stretch instead, when the passage holds more: the sentences as spoken wholly inside
 //             --from and --to, every word heard once and whole (none the picture's end or the video's audio cuts or
 //             leaves out), from their earliest start to their latest end, when they follow one another with no other
@@ -1983,29 +1985,40 @@ async function snap() {
   /** The end frame (the first one after it) of a passage that ends with word i: --post after the word up to it that
    *  ends last (words that overlap: "Long" at 0.1-0.8 s over "end." at 0.2-0.4 s, --post 0.15 once counted from
    *  "end." and stopped at 0.8 s), not into the word after (or past the end). The last word has none after it: only
-   *  the frame at or after it. */
+   *  the frame at or after it. Word i, the last by its start, has the frame at or after its own end, as the first
+   *  word has the one at or before its start (said where it runs into the next); an earlier word that ends later is
+   *  carried only as far as the next word's start, never past it, and is clipped where it ends later, said ("Long"
+   *  with "Oh." at 0.5 s and "Later." at 0.7-0.9 s after it once took the end to 0.8 s, all of "Oh." and half of
+   *  "Later." in its captions). */
   const endEdge = (i: number) => {
-    const w = words[endsLastTo(i)], hi = Math.min(i < n - 1 ? words[i + 1].start : Infinity, end);
+    const wi = words[i], w = words[endsLastTo(i)], nx = i < n - 1 ? words[i + 1] : null, hi = Math.min(nx ? nx.start : Infinity, end);
     let f = Math.min(up(Math.min(w.end + post, hi)), down(hi));
     let touch = '';
-    if (f < up(w.end)) {
-      f = up(w.end);
-      if (i < n - 1 && f > down(words[i + 1].start)) touch = `"${w.w}" runs into "${words[i + 1].w}" with no frame between them: the cut falls on the frame after "${w.w}", which may clip the start of "${words[i + 1].w}"`;
+    if (f < up(wi.end)) {
+      f = up(wi.end);
+      if (nx && f > down(nx.start)) touch = `"${wi.w}" runs into "${nx.w}" with no frame between them: the cut falls on the frame after "${wi.w}", which may clip the start of "${nx.w}"`;
     }
+    if (f < up(w.end)) f = Math.max(f, Math.min(up(w.end), nx ? down(nx.start) : Infinity));
     return { f: Math.min(f, nFrames), touch };
   };
 
   // (each edge's air: the word-free sound a cut of the range delivers there, never below 0. Before the first word,
   // from the later of its first frame and the end of the word before that ends last; after the word up to the last
-  // that ends last, to the earlier of where its sound ends (heardTo) and the next word's start. Where that edge of the
-  // sound falls inside a word, a word before or after caught by the frames, or the last one clipped, said instead.
+  // that ends last, to the earlier of where its sound ends (heardTo) and the next word's start. Where an edge of the
+  // sound falls inside a word, that word said instead.
   // --pre 0.3 before "Cc." at 0.7 s, "Aa" ending at 0.6 s over "bb." at 0.2-0.4 s, the word just before, once said
   // 0.3 s and 0.40 s; the cut has 0.1 s. A cut whose sound ends at 0.1833 s, before "Beep." at 0.187-0.197 s ends, was
-  // said to leave 0.003 s after it, its picture's end; "Early." running into the frame a cut starts on, 0.021 s)
+  // said to leave 0.003 s after it, its picture's end; "Early." running into the frame a cut starts on, 0.021 s.
+  // Only inside the sound, [T(fa), S]: a first word it never reaches has no air before it, 0 (37 ms once, of a cut
+  // whose sound ends before "Beep." starts). The word an edge of the sound falls in is the one whose span holds it,
+  // strictly, of all of them, else none; at the end one of the passage's own first, clipped (the word before the
+  // first or after the last once stood for it, named where the edge lay in another word or in silence))
   const airOf = (fa: number, fb: number, i0: number, i1: number) => {
-    const p = endsLastBefore(i0), q = endsLastTo(i1), S = soundEnd(fa, fb), nx = i1 < n - 1 ? words[i1 + 1] : null;
-    const free = { from: Math.max(0, words[i0].start - Math.max(T(fa), p >= 0 ? words[p].end : -Infinity)), to: Math.max(0, Math.min(S, nx ? nx.start : Infinity) - words[q].end) };
-    const inside = { from: p >= 0 && words[p].end > T(fa) + TOL ? words[p] : null, to: S < words[q].end - TOL ? words[q] : nx && S > nx.start + TOL ? nx : null };
+    const p = endsLastBefore(i0), q = endsLastTo(i1), S = soundEnd(fa, fb), nx = i1 < n - 1 ? words[i1 + 1] : null, Ws = words[i0].start;
+    const free = { from: Ws < S - TOL ? Math.max(0, Ws - Math.max(T(fa), p >= 0 ? words[p].end : -Infinity)) : 0, to: Math.max(0, Math.min(S, nx ? nx.start : Infinity) - words[q].end) };
+    const holding = (x: number) => words.map((w, k) => ({ w, k })).filter(({ w }) => w.start < x - TOL && w.end > x + TOL);
+    const atEnd = holding(S), own = atEnd.filter(({ k }) => k <= i1).sort((x, y) => y.w.end - x.w.end);
+    const inside = { from: holding(T(fa)).sort((x, y) => y.w.end - x.w.end)[0]?.w ?? null, to: (own[0] ?? atEnd[0])?.w ?? null };
     return { p, q, S, nx, free, inside };
   };
 
@@ -2144,21 +2157,23 @@ async function snap() {
   const lessThan = (x: number, asked: number) => x < asked - TOL;
   const secs4 = (x: number) => +x.toFixed(4);
   const span = (w: Word) => `"${w.w}" (${fix(w.start, 2)}-${fix(w.end, 2)} s)`;
-  const leadIn = A.inside.from ? `it starts inside ${span(A.inside.from)}${A.free.from > TOL ? `, then ${secs4(A.free.from)} s before its first word` : ''}`
+  const reached = words[startWord].start < A.S - TOL;
+  const leadIn = !reached ? `its sound ends at ${fix(A.S, 4)} s, before its first word starts`
+    : A.inside.from ? `it starts inside ${span(A.inside.from)}${A.free.from > TOL ? `, then ${secs4(A.free.from)} s before its first word` : ''}`
     : A.free.from > TOL ? `${secs4(A.free.from)} s before its first word` : 'at its first word';
-  const leadWhy = A.inside.from ? ''
+  const leadWhy = !reached || A.inside.from ? ''
     : pB >= 0 ? ` (the word before, "${words[pB].w}", ends at ${fix(words[pB].end, 2)} s${lessThan(A.free.from, pre) ? `${T(a.f) > words[pB].end + TOL ? `, the first frame after it at ${at(a.f)} s` : ''}: not the ${pre} s --pre asks` : ''})`
     : lessThan(A.free.from, pre) ? ` (the source starts at 0 s: not the ${pre} s --pre asks)` : '';
   console.log(`  from ${result.from}: ${ef.why}; ${leadIn}${leadWhy}${ef.estimate ? ' (an estimate: inside a cue)' : ''}`);
   console.log(`      ${startWord > 4 ? "… " : ""}${quote(ef.before, 50)} | ${quote(ef.after, 50)}${startWord + 5 < n ? " …" : ""}`);
-  const We = words[qB].end, nx = A.nx;
-  const tail = A.inside.to === words[qB] ? `the cut's sound ends ${secs4(We - A.S)} s before its last word ends`
+  const We = words[qB].end, nx = A.nx, endShort = We > A.S + TOL, theirs = !!A.inside.to && A.inside.to !== words[qB];
+  const tail = endShort ? `the cut's sound ends ${secs4(We - A.S)} s before its last word ends${theirs ? `, inside ${span(A.inside.to!)}` : ''}`
     : A.inside.to ? `${A.free.to > TOL ? `${secs4(A.free.to)} s after its last word, then ` : ''}it ends inside ${span(A.inside.to)}`
     : A.free.to > TOL ? `${secs4(A.free.to)} s after its last word` : 'at its last word';
   // (what held the tail back, only what did: the picture's end frame short of --post after the last word, held by the
   // next word or the source's end, or by the frames there; the sound the cut delivers ending before that frame does)
   const bounds: string[] = [];
-  if (!A.inside.to && lessThan(A.free.to, post)) {
+  if (!A.inside.to && !endShort && lessThan(A.free.to, post)) {
     if (T(b.f) < We + post - TOL) {
       // (the frame after it would take in part of the next word, or pass the source's end)
       const byEnd = b.f >= nFrames || T(b.f + 1) > end + TOL, byNext = !!nx && T(b.f + 1) > nx.start + TOL && nx.start <= end;
@@ -2166,7 +2181,7 @@ async function snap() {
     }
     if (A.S < T(b.f) - TOL) bounds.push(`the sound the cut delivers ends at ${fix(A.S, 4)} s, before its last frame does at ${at(b.f)} s`);
   }
-  const tailWhy = bounds.length ? ` (${bounds.join('; ')}: not the ${post} s --post asks)` : !A.inside.to && nx ? ` (the next word, "${nx.w}", starts at ${fix(nx.start, 2)} s)` : '';
+  const tailWhy = bounds.length ? ` (${bounds.join('; ')}: not the ${post} s --post asks)` : !A.inside.to && !endShort && nx ? ` (the next word, "${nx.w}", starts at ${fix(nx.start, 2)} s)` : '';
   console.log(`  to   ${result.to}: ${et.why}; ${tail}${tailWhy}${et.estimate ? ' (an estimate: inside a cue)' : ''}`);
   console.log(`      ${endWord + 1 > 4 ? "… " : ""}${quote(et.before, 50)} | ${et.after ? quote(et.after, 50) : "(the end of the words)"}${endWord + 6 < n ? " …" : ""}`);
   if (inward) console.log(`  or inside the given stretch: ${inward.from} s to ${inward.to} s (${(inward.to - inward.from).toFixed(2)} s), its whole sentences only${inward.captions.to === inward.to ? ', the captions\' edges too' : `; the captions' edges ${inward.captions.from} s to ${inward.captions.to} s`}`);
