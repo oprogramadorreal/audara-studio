@@ -671,12 +671,16 @@ sources), shaped the split:
   check asks only for the languages its own package has; a package staged in another folder holds its own
   SRT). Older notes are read only for the same translation. `youtube.ts srt`, the older command, keeps writing the
   video's own subtitles to `youtube/subtitles.<code>.srt` in any project while `languages/<code>/` has none. No
-  run that hears nothing removes a file, and a run for the whole video that hears none of the narration
-  changes no existing file unless it would write the same bytes: it stops and names the files the upload would
-  read (a short's stretch, its own file), for the user to delete if there is no speech now (only those plainly
-  this video's; any other is named with its owner or link, to leave). YouTube's check, in that state, runs the
-  writer with `--print`, which writes nothing and prints what a run would write, and compares bytes: the same
-  is current, different is stale, a writer that stops is unknown and neither copy is recommended. Each step on
+  run that hears nothing removes a file, and a run for the whole video that hears none of the narration, or
+  would write no spoken cue (only notes: a dub moved past the end), changes no existing file unless it would
+  write the same bytes; a word is spoken only when its text isn't blank (a timed space once counted). It stops
+  and names the files the upload would read (a short's stretch, its own file), for the user to delete if there
+  is no speech now (only regular files plainly this video's; any other is named with its owner or link, to
+  leave, and a folder where the file goes stops the run). YouTube's check takes each language's verdict from the
+  writer: `--print` writes nothing, prints what a run would write and says by its exit whether that guard holds;
+  under it the file is compared byte for byte, the same current and different stale, nothing to write is stale,
+  a writer that stops is unknown, and the command it shows carries the check's own arguments. A file that
+  can't be read is never recommended. Each step on
   the way failed: removing the files itself, then only when every played file was told, then guarding a
   rewrite by its cue texts while the check worked out what the writer would write. Every way the reading could
   wrongly find nothing (a moved take, a hard-linked mix, look-alike names, a locked file) deleted or overwrote
@@ -746,8 +750,12 @@ sources), shaped the split:
   same path; else, in one folder, the name as that folder compares names, asked of the folder itself, never by a
   fold alone; the record's exact paths come first (in a folder that tells case apart `B.wav` beside the
   recorded `b.wav` was taken for it). What can't be told is never taken for a no (a file that can't be read
-  included): each way is tried, and if one hears other words or other times, up to the video's end, the run
-  refuses; a file played under two names is found by either. Then each file video.json
+  included): a played file that isn't there, or can't be read, is tried in each role it could have (the
+  timed take, the mix its record made, other bytes, and with no sha256 a copy of another played file), and if
+  any two versions hear other words or other times, up to the video's end, the run refuses (a missing mix
+  taken for neither lost its segment's 1 s; a sweep puts each missing file back in each role and times every
+  version, so the rule is checked whole rather than case by case); a file played under two names
+  is found by either. Then each file video.json
   plays is taken on its own: the video's mix when its record was made from these words (their
   sha256) and it is the mix that record made (its own sha256), wherever it played the file they were timed on
   (each voice block and the music, by its sha256, each with its own placement, to the sample, and only while

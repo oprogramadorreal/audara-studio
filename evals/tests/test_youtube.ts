@@ -374,7 +374,7 @@ try {
     expect('srt: a run with nothing heard removes nothing (exit 2) and names that file, to delete if the video has no speech now; check calls it stale',
       i2.code === 2 && /Nothing was removed: videos\/v\/youtube\/subtitles\.en\.srt \(the one its upload reads while videos\/v\/languages\/en\/ has none\) is still there\. If the video has no speech now, delete it yourself/.test(i2.out)
       && /Our garden blooms\./.test(readFileSync(path.join(iv, 'youtube', 'subtitles.en.srt'), 'utf8')) && !existsSync(path.join(iv, 'languages', 'en', 'subtitles.en.srt'))
-      && /warn +youtube\/subtitles\.en\.srt +stale: none of the narration \(videos\/v\/data\/words\.json\) is heard in the video/.test(i2c.out), i2.out + i2c.out);
+      && /warn +youtube\/subtitles\.en\.srt +stale: subtitles\.ts writes no subtitles for en now \(nothing it would show is heard in the video, and there is no note\)/.test(i2c.out), i2.out + i2c.out);
     // codex's review of 67f81dd (5): after that removal, the next youtube.ts srt wrote languages/en/ only, and the
     // package's file was gone; the forwarder keeps youtube/subtitles.en.srt (first word at 5 s: --duration 2, then 9).
     // A run with nothing heard keeps it now (exit 2); deleted, as it says to, the next run writes it there again
@@ -462,8 +462,9 @@ try {
 
     // codex's review of 1dacef3 (2): whether the narration is heard follows subtitles.ts: a video that plays
     // narration.wav directly hears its words at their own times, whatever an old mix record (placing the voice after
-    // the video's end) says, so its package needs subtitles
-    const dp = project('direct', {}), dv = path.join(dp, 'videos', 'v');
+    // the video's end) says, so its package needs subtitles (the file there: one played that isn't may hold the mix,
+    // and where the words are heard then can't be told)
+    const dp = project('direct', { 'audio/narration.wav': 'the raw voice' }), dv = path.join(dp, 'videos', 'v');
     writeFileSync(path.join(dv, 'video.json'), JSON.stringify({ fps: 30, duration: 10, audio: 'audio/narration.wav' }));
     mixOf(dv, { duration: 12, voice: [{ file: 'videos/v/audio/narration.wav', at: 10.5, end: 12 }], timing_data: { 'words.json': { layer: 'voice', shift_s: 9.5 } } });
     const d1 = at(dp, ['check', '--video', 'v', '--full']);
@@ -481,7 +482,7 @@ try {
     // codex's fourth review (1): where video.json's segments play the mix. A fresh +2 s record has "Our garden blooms."
     // at 3-4.4 s of the mix; a segment playing 0-2 s of it plays none of the narration (no subtitles asked for), one
     // playing 3-5 s of it at 5 s plays all of it
-    const gp2 = project('segments', {}), gv = path.join(gp2, 'videos', 'v');
+    const gp2 = project('segments', { 'audio/music.wav': 'the music' }), gv = path.join(gp2, 'videos', 'v');
     mixOf(gv, { duration: 12, voice: [{ file: 'videos/v/audio/narration.wav', at: 2, end: 8 }], timing_data: { 'words.json': { layer: 'voice', shift_s: 2 } } });
     writeFileSync(path.join(gv, 'video.json'), JSON.stringify({ fps: 30, duration: 10, audio: [{ file: 'audio/music.wav', at: 0, dur: 5 }, { file: 'audio/mix.wav', from: 0, at: 5, dur: 2 }] }));
     const m1 = at(gp2, ['check', '--video', 'v', '--full']);
@@ -501,7 +502,7 @@ try {
     expect('check --full: the file with the words\' sha256 plays them (at 3.2 s), not another of the same name played first, so subtitles are asked for',
       k1.code === 1 && /FAIL\s+package\s+no subtitles/.test(k1.out), k1.out);
     // (3) the +2 s mix's first 2 s (no voice in it yet), then the raw voice from its start at 2 s: heard at 2.2 s
-    const rp2 = project('rawvoice', { 'video.json': JSON.stringify({ fps: 30, duration: 10, audio: [{ file: 'audio/mix.wav', at: 0, from: 0, dur: 2 }, { file: 'audio/narration.wav', at: 2, from: 0, dur: 5 }] }) },
+    const rp2 = project('rawvoice', { 'audio/narration.wav': 'the raw voice', 'video.json': JSON.stringify({ fps: 30, duration: 10, audio: [{ file: 'audio/mix.wav', at: 0, from: 0, dur: 2 }, { file: 'audio/narration.wav', at: 2, from: 0, dur: 5 }] }) },
       { audio: 'narration.wav', lines: [{ text: 'Our garden blooms.', words: said('Our garden blooms.', 0.2) }] });
     mixOf(path.join(rp2, 'videos', 'v'), { duration: 12, voice: [{ file: 'videos/v/audio/narration.wav', at: 2, end: 7 }], timing_data: { 'words.json': { layer: 'voice', shift_s: 2 } } });
     const k2 = at(rp2, ['check', '--video', 'v', '--full']);
@@ -826,7 +827,7 @@ try {
       const linkedRuns = [jl, jy].flatMap((p) => [at(p, ['check', '--video', 'v']), at(p, ['check', '--video', 'v', '--full'])]);
       const jw = subs(jy, ['--video', 'v', '--lang', 'en']);
       expect('check and subtitles.ts: stale subtitles another video reaches (v\'s languages/en/ or youtube/ a junction to w\'s) are named with w, to leave, never one to delete; the writer says the same',
-        linkedRuns.every((r) => /stale: none of the narration[^\n]*\. Leave this file: [^\n]*videos\/w/.test(r.out) && !/delete/.test(r.out))
+        linkedRuns.every((r) => /stale: subtitles\.ts writes no subtitles for en now[^\n]*\. Leave this file: [^\n]*videos\/w/.test(r.out) && !/delete/.test(r.out))
         && existsSync(path.join(jl, 'videos', 'w', 'languages', 'en', 'subtitles.en.srt')) && existsSync(path.join(jy, 'videos', 'w', 'youtube', 'subtitles.en.srt'))
         && jw.code === 2 && /\n  Leave videos\/v\/youtube\/subtitles\.en\.srt as it is: it is videos\/w's too/.test(jw.out) && !/yourself/.test(jw.out),
         [...linkedRuns, jw].map((r) => r.out).join('\n'));
@@ -843,7 +844,7 @@ try {
       expect('check: a language\'s notes before the video\'s end give its subtitles when none of the narration is heard: not stale (the video\'s own and a translation, --full passes); a line subtitles.ts can\'t read: run it, then check again',
         nw.every((r) => r.code === 0) && /Map label/.test(readFileSync(path.join(np, 'videos', 'v', 'languages', 'en', 'subtitles.en.srt'), 'utf8'))
         && !/stale/.test(n1.out) && n2.code === 0 && !/stale/.test(n2.out)
-        && /warn +languages\/es\/subtitles\.es\.srt +none of the narration[^\n]*can't be told: soundtrack's subtitles\.ts --video v --lang es stops \(notes\.tsv line 1: time<TAB>seconds<TAB>text\)\. Run soundtrack's subtitles\.ts --video v --lang es to see why, then check again/.test(n3.out)
+        && /warn +languages\/es\/subtitles\.es\.srt +whether these subtitles are what subtitles\.ts writes now can't be told: soundtrack's subtitles\.ts --video v --lang es stops \(notes\.tsv line 1: time<TAB>seconds<TAB>text\)\. Run soundtrack's subtitles\.ts --video v --lang es to see why, then check again/.test(n3.out)
         && !/delete/.test(n3.out), [...nw, n1, n2, n3].map((r) => r.out).join('\n'));
       // (6) a dub placed from an earlier translation ("Antes.", the text now "Tarde."): subtitles.ts times the
       // translation on the original then, hears nothing, writes nothing; so its file is stale (check passed it). Placed
@@ -861,8 +862,8 @@ try {
       rmSync(path.join(dp, 'videos', 'v', 'languages', 'es', 'subtitles.es.srt'));
       const d5 = subs(dp, ['--video', 'v', '--lang', 'es']), d6 = at(dp, ['check', 'videos/v/youtube/es', '--full']);
       expect('check: a dub placed from an earlier translation exempts nothing: the translation\'s file, kept by a run that hears nothing, is stale (--full fails); placed from the text, the file there isn\'t the dub\'s: still stale, kept by the writer; deleted, the dub\'s are written, and pass',
-        d1.code === 2 && dKept && d2.code === 1 && /FAIL +languages\/es\/subtitles\.es\.srt +stale: none of the narration/.test(d2.out)
-        && d3.code === 2 && dStill && d4.code === 1 && /FAIL +languages\/es\/subtitles\.es\.srt +stale: [^\n]*aren't what subtitles\.ts writes then/.test(d4.out)
+        d1.code === 2 && dKept && d2.code === 1 && /FAIL +languages\/es\/subtitles\.es\.srt +stale: subtitles\.ts writes no subtitles for es now/.test(d2.out)
+        && d3.code === 2 && dStill && d4.code === 1 && /FAIL +languages\/es\/subtitles\.es\.srt +stale: these aren't what subtitles\.ts writes for es now/.test(d4.out)
         && d5.code === 0 && /Tarde\./.test(readFileSync(path.join(dp, 'videos', 'v', 'languages', 'es', 'subtitles.es.srt'), 'utf8')) && d6.code === 0 && !/stale/.test(d6.out),
         [d1, d2, d3, d4, d5, d6].map((r) => r.out).join('\n'));
       // (8) two copies, both stale: check said "upload languages/en/subtitles.en.srt" and, below, called that file
@@ -894,7 +895,7 @@ try {
       rmSync(mes);
       const m3 = subs(mp, ['--video', 'v', '--lang', 'es']), m4 = at(mp, ['check', 'videos/v/youtube/es', '--full']);
       expect('check and subtitles.ts: notes that give a subtitle don\'t vouch for a file holding others: "Tarde.", no longer heard, is stale (--full fails), never one to upload; the writer stops while it is there; deleted, it writes "Mapa", which passes',
-        m0.code === 0 && m1.code === 1 && /FAIL +languages\/es\/subtitles\.es\.srt +stale: [^\n]*these subtitles aren't what subtitles\.ts writes then \(its notes, or a dub's words, as it places them now\): they hold others, or the same at other times \(that run stops while they are there\)/.test(m1.out)
+        m0.code === 0 && m1.code === 1 && /FAIL +languages\/es\/subtitles\.es\.srt +stale: these aren't what subtitles\.ts writes for es now, and it stops while they are there: where none of the narration \(videos\/v\/data\/words\.json\) is heard, or only notes would be shown, it writes its notes, or a dub's words as it places them now, only where no file holds others/.test(m1.out)
         && !/upload languages\/es\/subtitles\.es\.srt/.test(m1.out) && /nor is languages\/es\/subtitles\.es\.srt, stale \(below\)/.test(m1.out)
         && m2.code === 2 && mHeld && m3.code === 0 && /Mapa/.test(readFileSync(mes, 'utf8')) && m4.code === 0 && !/stale/.test(m4.out)
         && /upload languages\/es\/subtitles\.es\.srt and delete this one/.test(m4.out), [m0, m1, m2, m3, m4].map((r) => r.out).join('\n'));
@@ -906,7 +907,7 @@ try {
       const shapes = ['{"lines":{}}', 'null', '{"lines":[{"words":[null]}]}'].map((body) => { writeFileSync(bPlaced, body); return at(bp, ['check', 'videos/v/youtube/es', '--full']); });
       expect('check: a dub placement it can\'t read as one is said for its language, the package checked on, never "delete": no TypeError',
         shapes.every((r) => r.code === 0 && /ok +title\.txt/.test(r.out) && !/is not a function|TypeError/.test(r.out) && !/delete/.test(r.out)
-          && /warn +languages\/es\/subtitles\.es\.srt +none of the narration[^\n]*can't be told: soundtrack's subtitles\.ts --video v --lang es stops \(the dub placed for es, videos\/v\/dub\/es\/data\/words-placed\.json, can't be read as a placement \(/.test(r.out)),
+          && /warn +languages\/es\/subtitles\.es\.srt +whether these subtitles are what subtitles\.ts writes now can't be told: soundtrack's subtitles\.ts --video v --lang es stops \(the dub placed for es, videos\/v\/dub\/es\/data\/words-placed\.json, can't be read as a placement \(/.test(r.out)),
         shapes.map((r) => r.out).join('\n'));
       /** `f` made unreadable to this process and its children: a function that lets it go, or undefined where it
        *  can't be. */
@@ -935,7 +936,7 @@ try {
         try { l2 = at(op, ['check', 'videos/v/youtube/es', '--full']); } finally { await letGo2?.(); }
         expect('check: a file it reads to judge a language\'s subtitles held open (its narration.txt, or the older youtube/es/ translation notesFileOf compares) is said for that language, the package checked on',
           [l1!, l2!].every((r) => r.code !== 2 && !/youtube: E[A-Z]+/.test(r.out) && /ok +description\.txt/.test(r.out) && !/delete/.test(r.out)
-            && /warn +languages\/es\/subtitles\.es\.srt +none of the narration[^\n]*can't be told: [^\n]*narration\.txt couldn't be read \(E[A-Z]+\)/.test(r.out)),
+            && /warn +languages\/es\/subtitles\.es\.srt +whether these subtitles are what subtitles\.ts writes now can't be told: [^\n]*narration\.txt couldn't be read \(E[A-Z]+\)/.test(r.out)),
           [l1!, l2!].map((r) => r.out).join('\n'));
       } else console.log('skip  check: a file it reads held open (nothing here keeps this user from reading a file: root)');
       // (5) a dub's word in the video by subtitles.ts's rule (heard.ts's heardIn: a microsecond inside, its end too):
@@ -975,7 +976,7 @@ try {
       // (a cue's text in a set, a substring of the dub's words, any "-->" for a time line). Each file below passed, or
       // was called one to upload; each is stale now, and the writer stops while it is there
       const esFile = (p: string) => path.join(p, 'videos', 'v', 'languages', 'es', 'subtitles.es.srt'), enFile = (p: string) => path.join(p, 'videos', 'v', 'languages', 'en', 'subtitles.en.srt');
-      const staleNow = /FAIL +languages\/es\/subtitles\.es\.srt +stale: none of the narration[^\n]*these subtitles aren't what subtitles\.ts writes then/;
+      const staleNow = /FAIL +languages\/es\/subtitles\.es\.srt +stale: these aren't what subtitles\.ts writes for es now/;
       // (1) the dub placed from the text ("Tarde." at 0.4-1.5 s) over "Antes.": check said the writer stops, and it
       // replaced it (exit 0), and check passed it then. Stale, kept; deleted, written, and it passes
       const dubP = silent('r32-check-dub', { ...es, 'languages/es/subtitles.es.srt': inside('Antes.'), 'dub/es/data/words-placed.json': placement('Tarde.', 0.4, 1.5) });
@@ -1005,9 +1006,9 @@ try {
       expect('check and subtitles.ts: notes alone don\'t vouch for spoken cues saying the same ("Go." twice, one note), the same letters ("Now here.", a note "Nowhere."), or any, the transcript emptied: stale, never one to upload, the writer keeps them',
         go.w.code === 0 && (go.body.match(/Go\./g) ?? []).length === 2 && /two copies[^\n]*neither is one to upload while languages\/en\/subtitles\.en\.srt is stale \(below\)/.test(gc.out)
         && !/upload languages\/en\/subtitles\.en\.srt/.test(gc.out) && gw.code === 2 && readFileSync(enFile(go.p), 'utf8') === go.body
-        && nh.w.code === 0 && /Now here\./.test(nh.body) && nc.code === 1 && /FAIL +languages\/en\/subtitles\.en\.srt +stale: [^\n]*aren't what subtitles\.ts writes then/.test(nc.out)
+        && nh.w.code === 0 && /Now here\./.test(nh.body) && nc.code === 1 && /FAIL +languages\/en\/subtitles\.en\.srt +stale: these aren't what subtitles\.ts writes for en now/.test(nc.out)
         && nhW.code === 2 && readFileSync(enFile(nh.p), 'utf8') === nh.body
-        && em.w.code === 0 && /Different\./.test(em.body) && ec.code === 1 && /FAIL +languages\/en\/subtitles\.en\.srt +stale: [^\n]*aren't what subtitles\.ts writes then/.test(ec.out)
+        && em.w.code === 0 && /Different\./.test(em.body) && ec.code === 1 && /FAIL +languages\/en\/subtitles\.en\.srt +stale: these aren't what subtitles\.ts writes for en now/.test(ec.out)
         && ew.code === 2 && readFileSync(enFile(em.p), 'utf8') === em.body, [go.w, gc, gw, nh.w, nc, nhW, em.w, ec, ew].map((r) => r.out).join('\n'));
       // (4) a dub "No entre." placed from the text: "entre." (and "entre." then "No", in two cues) passed, and was
       // called the one to upload over the older youtube/es/ copy, "No entre."; stale now. The writer gives "No entre."
@@ -1038,18 +1039,78 @@ try {
         && mf.code === 0 && /Mapa/.test(readFileSync(path.join(roomP, 'fresh.srt'), 'utf8')) && !/Madrid/.test(readFileSync(path.join(roomP, 'fresh.srt'), 'utf8'))
         && lines.every((x) => x.c.code === 1 && staleNow.test(x.c.out) && !/upload languages\/es\/subtitles\.es\.srt/.test(x.c.out) && x.w.code === 2 && x.kept),
         [mc, mw, mf, ...lines.flatMap((x) => [x.c, x.w])].map((r) => r.out).join('\n'));
-      // (G) the language's subtitles held open: check stopped, exit 2, EBUSY. Said for that language now, the rest
-      // checked, never one to delete
+      // (G) the language's subtitles held open: check stopped, exit 2, EBUSY. Said for that language now (a failure
+      // with --full: what it holds can't be checked, codex's thirty-third review), the rest checked, never one to
+      // delete
       const lp = silent('r32-check-locked-srt', { ...es, 'languages/es/notes.tsv': '0.2\t1\tMapa\n' });
       subs(lp, ['--video', 'v', '--lang', 'es']);
       const letSrtGo = await hold(esFile(lp));
       if (letSrtGo) {
         let lc: { code: number; out: string } | undefined;
         try { lc = at(lp, ['check', 'videos/v/youtube/es', '--full']); } finally { await letSrtGo(); }
-        expect('check: the language\'s subtitles held open are said for that language (couldn\'t be read), the rest checked, never one to delete: no EBUSY exit',
-          lc!.code !== 2 && !/youtube: E[A-Z]+/.test(lc!.out) && /ok +description\.txt/.test(lc!.out) && /warn +subtitles\.es\.srt +couldn't be read \(E[A-Z]+\)/.test(lc!.out)
-          && /warn +languages\/es\/subtitles\.es\.srt +none of the narration[^\n]*can't be told: [^\n]*subtitles\.es\.srt couldn't be read \(E[A-Z]+\)/.test(lc!.out) && !/delete/.test(lc!.out), lc!.out);
+        expect('check: the language\'s subtitles held open are said for that language (couldn\'t be read: a failure with --full), the rest checked, never one to delete: no EBUSY exit',
+          lc!.code === 1 && !/youtube: E[A-Z]+/.test(lc!.out) && /ok +description\.txt/.test(lc!.out) && /FAIL +subtitles\.es\.srt +couldn't be read \(E[A-Z]+\)/.test(lc!.out)
+          && !/ok +package/.test(lc!.out) && !/delete/.test(lc!.out), lc!.out);
       } else console.log('skip  check: the language\'s subtitles held open (nothing here keeps this user from reading a file: root)');
+
+      // codex's thirty-third review. Check decides from subtitles.ts --print alone: 0, current; 4 (its run keeps a file
+      // unless it holds the same bytes), current only so; 3, stale; 2, can't be told
+      let made = 0;
+      const fresh = (dur: number, files: Record<string, string | Buffer>, words: object) => project(`r33-check-${++made}`, { 'video.json': JSON.stringify({ fps: 30, duration: dur, audio: null }), ...files }, words);
+      // (1) the original heard ("Late." at 0.2 s in a 5 s video), the dub placed ("Tarde." at 3 s), a note "Mapa":
+      // written. The dub moved past the end, and an older youtube/es/ copy, "Backup.": --print gave the note alone,
+      // exit 0, and check called the file there, the dub's words, the one to upload, the backup to delete (the writer
+      // replaced it). Stale now, neither called one to upload
+      const qd = fresh(5, { ...es, 'languages/es/notes.tsv': '0.2\t1\tMapa\n', 'dub/es/data/words-placed.json': placement('Tarde.', 3, 3.8) }, late(0.2));
+      const qd0 = subs(qd, ['--video', 'v', '--lang', 'es']);
+      writeFileSync(path.join(qd, 'videos', 'v', 'dub', 'es', 'data', 'words-placed.json'), placement('Tarde.', 6, 6.8));
+      writeFileSync(path.join(qd, 'videos', 'v', 'youtube', 'es', 'subtitles.es.srt'), inside('Backup.'));
+      const qd1 = at(qd, ['check', 'videos/v/youtube/es', '--full']);
+      const notWrittenNow = /FAIL +languages\/es\/subtitles\.es\.srt +stale: these aren't what subtitles\.ts writes for es now, and it stops while they are there/;
+      expect('check: the original heard, the dub it follows moved past the end: the file holding the dub\'s words is stale (--full fails), never one to upload over the older copy',
+        qd0.code === 0 && /Tarde\./.test(readFileSync(esFile(qd), 'utf8')) && qd1.code === 1 && notWrittenNow.test(qd1.out)
+        && /nor is languages\/es\/subtitles\.es\.srt, stale \(below\)/.test(qd1.out) && !/upload languages\/es\/subtitles\.es\.srt/.test(qd1.out), qd0.out + qd1.out);
+      // (2) "Late." at 0.2 s in a 2 s video, written; then a note "Map", the words a blank one at 0.2 s (" ", "", a
+      // line break) and "Late." at 3 s, and youtube/subtitles.en.srt, "Backup.": the blank word counted as heard, and
+      // check said to upload the old "Late." and delete the backup. Stale now, neither called one to upload (the
+      // backup, no longer written once languages/en/'s is there, still one to delete)
+      const qb = [' ', '', '\n'].map((blank) => {
+        const p = fresh(2, {}, late(0.2));
+        subs(p, ['--video', 'v', '--lang', 'en']);
+        write(path.join(p, 'videos', 'v'), { 'languages/en/notes.tsv': '0.2\t1\tMap\n', 'youtube/subtitles.en.srt': inside('Backup.'),
+          'data/words.json': JSON.stringify({ language: 'en', source: { language: 'en' }, lines: [{ text: 'Late.', words: [{ w: blank, start: 0.2, end: 0.5 }, { w: 'Late.', start: 3, end: 3.8 }] }] }) });
+        return at(p, ['check', '--video', 'v']);
+      });
+      expect('check: a blank word (" ", "", a line break) is no speech: the old "Late." is stale, never one to upload over the backup',
+        qb.every((r) => /two copies[^\n]*neither is one to upload while languages\/en\/subtitles\.en\.srt is stale \(below\)/.test(r.out) && !/upload languages\/en\/subtitles\.en\.srt/.test(r.out)
+          && /warn +languages\/en\/subtitles\.en\.srt +stale: these aren't what subtitles\.ts writes for en now/.test(r.out)), qb.map((r) => r.out).join('\n'));
+      // (3) the language's subtitles a folder (or held open, above), speech heard and the dub placed to match, a valid
+      // older copy: "upload languages/es/subtitles.es.srt and delete this one", "ok package", a warning beside them.
+      // The word at 3 s, no placement: "delete" both. Never called one to upload or delete now, and --full fails
+      const qf = fresh(2, { ...es, 'dub/es/data/words-placed.json': placement('Tarde.', 0.2, 1), 'youtube/es/subtitles.es.srt': inside('Tarde.'), 'languages/es/subtitles.es.srt/Keep.txt': 'keep' }, late(0.2));
+      const qn = fresh(2, { ...es, 'youtube/es/subtitles.es.srt': inside('Tarde.'), 'languages/es/subtitles.es.srt/Keep.txt': 'keep' }, late(3));
+      const qfr = [at(qf, ['check', 'videos/v/youtube/es', '--full']), at(qn, ['check', 'videos/v/youtube/es', '--full'])];
+      const qbroken = fresh(2, { ...es, 'dub/es/data/words-placed.json': placement('Tarde.', 0.2, 1), 'youtube/es/subtitles.es.srt': inside('Tarde.'), 'languages/es/subtitles.es.srt': 'broken' }, late(0.2));
+      const qLet = await hold(esFile(qbroken));
+      if (qLet) { try { qfr.push(at(qbroken, ['check', 'videos/v/youtube/es', '--full'])); } finally { await qLet(); } }
+      else console.log('skip  check: the language\'s subtitles held open beside an older copy (nothing here keeps this user from reading a file: root)');
+      expect('check: the language\'s subtitles a folder, or held open, beside a valid older copy: never called one to upload, nor the other one to delete, no "ok package"; --full fails',
+        qfr.every((r) => r.code === 1 && /FAIL +subtitles\.es\.srt +(is a folder, not a subtitle file|couldn't be read \(E[A-Z]+\))/.test(r.out)
+          && /whether languages\/es\/subtitles\.es\.srt is can't be told yet \([^\n]*(is a folder, not a subtitle file|couldn't be read \(E[A-Z]+\))\), so keep both until it can/.test(r.out)
+          && !/upload languages|delete|ok +package/.test(r.out)) && existsSync(path.join(qf, 'videos', 'v', 'languages', 'es', 'subtitles.es.srt', 'Keep.txt')), qfr.map((r) => r.out).join('\n'));
+      // (4) youtube.ts srt --print: its notice went to stdout with the bytes (213 bytes for 38); on stderr now, stdout
+      // byte for byte subtitles.ts's, nothing to print too (exit 3)
+      const qw = fresh(2, {}, late(0.2)), qw3 = fresh(2, {}, late(3));
+      const outOf = (p: string, cmd: string[]) => { const x = Bun.spawnSync(['bun', ...cmd], { cwd: p, stdout: 'pipe', stderr: 'pipe', env: noChrome }); return { code: x.exitCode, out: x.stdout.toString(), err: x.stderr.toString() }; };
+      const qwr = [qw, qw3].map((p) => [outOf(p, [SCRIPT, 'srt', '--video', 'v', '--lang', 'en', '--print']), outOf(p, [SUBS, '--video', 'v', '--lang', 'en', '--print'])]);
+      expect('youtube.ts srt --print: stdout is subtitles.ts\'s, byte for byte (the notice on stderr); nothing to print, exit 3, stdout empty, both',
+        qwr[0][0].code === 0 && qwr[0][0].out === qwr[0][1].out && /Late\./.test(qwr[0][0].out) && /youtube\.ts srt is soundtrack's subtitles\.ts now/.test(qwr[0][0].err)
+        && qwr[1].every((x) => x.code === 3 && x.out === ''), JSON.stringify(qwr));
+      // (5) check --duration 1.5: the command it names to write them again was given without it
+      const qt = fresh(2, { ...es, 'languages/es/notes.tsv': '0.2\t1.8\tMapa\n' }, late(3));
+      const qt0 = subs(qt, ['--video', 'v', '--lang', 'es']), qt1 = at(qt, ['check', 'videos/v/youtube/es', '--full', '--duration', '1.5']);
+      expect('check --duration: the stale finding names the command with it (soundtrack\'s subtitles.ts --video v --lang es --duration 1.5)',
+        qt0.code === 0 && qt1.code === 1 && /FAIL +languages\/es\/subtitles\.es\.srt +stale: [^\n]*soundtrack's subtitles\.ts --video v --lang es --duration 1\.5\b/.test(qt1.out), qt0.out + qt1.out);
     }
   }
 

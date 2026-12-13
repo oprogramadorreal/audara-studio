@@ -539,8 +539,11 @@ try {
   mkdirSync(path.join(root, ev, 'audio'), { recursive: true });
   ff(['-f', 'lavfi', '-i', 'sine=f=300:d=3:sample_rate=48000', '-c:a', 'pcm_s16le', path.join(ev, 'audio', 'voice.wav')]);
   const elevenWords = (src: object) => JSON.stringify({ lines: [{ text: 'One two. Three four.', words: [W('One', 0.3, 0.6), W('two.', 0.7, 1.0), W('Three', 1.5, 1.8), W('four.', 1.9, 2.3)] }], ...src });
+  // (every file a fixture's video.json plays is written, and a sha256 the words or a record give for it is its own:
+  // heard.ts tries a missing file in each part it could play, and refuses where they disagree)
+  ff(['-f', 'lavfi', '-i', 'sine=f=440:d=3:sample_rate=48000', '-c:a', 'pcm_s16le', path.join(ev, 'audio', 'narration.wav')]);
   write(path.join(ev, 'video.json'), JSON.stringify({ fps: 30, duration: 12, audio: [{ file: 'audio/narration.wav', at: 2, from: 0, dur: 10 }] }));
-  write(path.join(ev, 'data', 'words.json'), elevenWords({ audioSha256: 'ab'.repeat(32), source: { kind: 'narration', tool: 'audara-studio soundtrack/scripts/eleven.py', audio: 'audio/narration.wav', duration: 2.3 } }));
+  write(path.join(ev, 'data', 'words.json'), elevenWords({ audioSha256: sha(path.join(ev, 'audio', 'narration.wav')), source: { kind: 'narration', tool: 'audara-studio soundtrack/scripts/eleven.py', audio: 'audio/narration.wav', duration: 2.3 } }));
   r = run(['snap', '--video', 'e', '--from', '2.4', '--to', '2.8', '--json']);
   j = json(r.out);
   expect('snap: an eleven.py words.json (source.audio) played from 2 s is heard 2 s later: "One" at 2.3 s', r.code === 0 && j.text === 'One two.' && r4(j.from) === 2.1333 && r4(j.to) === 3.3667 && !(j.notes ?? []).length, r.out);
@@ -560,7 +563,10 @@ try {
   write(path.join(cv, 'data', 'words.json'), JSON.stringify({ audio: 'audio/narration.wav', lines: [{ text: 'Hello there. Bye now.', words: [W('Hello', 0.2, 0.5), W('there.', 0.55, 0.9), W('Bye', 2.0, 2.3), W('now.', 2.35, 2.7)] }] }));
   mkdirSync(path.join(root, cv, 'audio'), { recursive: true });
   ff(['-f', 'lavfi', '-i', 'sine=f=250:d=20:sample_rate=48000', '-c:a', 'pcm_s16le', cmix]);
-  const receipt = (wordsSha: string, shift = 4, mixSha = sha(cmix)) => write(path.join(cv, 'audio', 'mix.wav.request.json'), JSON.stringify({ inputs: { 'videos/c/audio/narration.wav': 'cd'.repeat(32) }, data: { 'videos/c/data/words.json': wordsSha },
+  ff(['-f', 'lavfi', '-i', 'sine=f=300:d=12:sample_rate=48000', '-c:a', 'pcm_s16le', path.join(cv, 'audio', 'narration.wav')]);
+  ff(['-f', 'lavfi', '-i', 'sine=f=150:d=5:sample_rate=48000', '-c:a', 'pcm_s16le', path.join(cv, 'audio', 'music.wav')]);
+  const narrationSha = sha(path.join(cv, 'audio', 'narration.wav'));
+  const receipt = (wordsSha: string, shift = 4, mixSha = sha(cmix)) => write(path.join(cv, 'audio', 'mix.wav.request.json'), JSON.stringify({ inputs: { 'videos/c/audio/narration.wav': narrationSha }, data: { 'videos/c/data/words.json': wordsSha },
     outputs: { 'mix.wav': mixSha, 'music-only.wav': 'ef'.repeat(32) }, resolved: { voice: [{ file: 'videos/c/audio/narration.wav', at: shift, end: shift + 12 }], timing_data: { 'words.json': { layer: 'voice', shift_s: shift } } } }));
   const clock = (audio: unknown, from: number, to: number) => { write(path.join(cv, 'video.json'), JSON.stringify({ fps: 30, duration: 20, audio })); return json(run(['snap', '--video', 'c', '--from', String(from), '--to', String(to), '--json']).out); };
   receipt(sha(path.join(cv, 'data', 'words.json')));
@@ -648,6 +654,7 @@ try {
   // not at the mix's 6 s)
   mixed('late', [{ text: 'Hello there. Bye now.', words: [W('Hello', 0.2, 0.5), W('there.', 0.55, 0.9), W('Bye', 2.0, 2.3), W('now.', 2.35, 2.7)] }], 6,
     { audio: [{ file: 'audio/music.wav', at: 0, from: 0, dur: 5 }, { file: 'audio/mix.wav', at: 5, from: 0, dur: 6 }] });
+  ff(['-f', 'lavfi', '-i', 'sine=f=150:d=5:sample_rate=48000', '-c:a', 'pcm_s16le', path.join('videos', 'late', 'audio', 'music.wav')]);
   r = run(['snap', '--video', 'late', '--from', '7', '--to', '8', '--json']);
   j = json(r.out);
   expect('snap: with no duration in video.json, the video ends where its last segment does (11 s, not the mix\'s 6 s): 7-8 s finds "Hello there." at 7.2 s',

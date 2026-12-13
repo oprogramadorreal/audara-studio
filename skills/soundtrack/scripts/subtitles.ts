@@ -10,10 +10,11 @@
 //       outside a project: its words from align.py transcribe or align.py song, in the media's own time)
 //
 // --print: nothing is written, made or removed anywhere (no file, no folder, no older copy); what the run would write
-// goes to stdout, byte for byte (SubRip, or WebVTT for a .vtt --out): exit 0 with it; 3 with nothing to write (no
-// subtitle); 2 where a run would stop for anything else (where the words are heard can't be told, a file that can't be
-// read...), said on stderr. It changes nothing, so the rule that keeps a file a run hearing none of the narration
-// would change (below) isn't asked, nor whether the file is plainly this video's own (it writes nowhere): youtube.ts
+// goes to stdout, byte for byte (SubRip, or WebVTT for a .vtt --out): exit 0 with it; 4 with it, where a run keeps a
+// file that holds anything else (the rule below: it writes them only where there is no file, or one holding them
+// already); 3 with nothing to write (no subtitle); 2 where a run would stop for anything else (where the words are
+// heard can't be told, a file that can't be read...), said on stderr. It changes nothing, so that rule isn't asked
+// of a file there, nor whether the file is plainly this video's own, nor what it is (it writes nowhere): youtube.ts
 // check compares a language's subtitles with it, and says itself whose a file is.
 //
 // --out <file.vtt> writes WebVTT in place of SubRip (&, < and > in the text written as &amp;, &lt; and &gt;). --out
@@ -97,20 +98,23 @@
 // each time such a run removed both uploads); a stretch's, or one for words given by path, with its file there from
 // before, stops too (exit 2), naming it, to delete if the stretch has no speech (a reading wrongly settled once
 // deleted a short's captions), and with none there says so (exit 0). Nor does a whole video's run that hears none of
-// the original narration (none timed is none heard) change a file there unless what it would write is what the file
-// holds, byte for byte (a line's end CRLF or LF alike), whatever would replace it: notes, a placed dub, or both. It
-// stops so too, naming that file (by what each cue said, a note stood for any number of spoken cues, "Nowhere." for
-// "Now here.", and a dub placed before replaced "Antes."). A run writes or replaces a file only on proof that it is
-// plainly this video's own: no other video reaches it (videos/<name>/ with a video.json, and this folder's languages/
-// and youtube/: by the path given, or where the file really is, in that folder or anywhere a link there leads, at any
-// depth, and on through the links found there, each followed to the end, to a place there or not); no link or junction
-// at it, to a place there or not; there from before, no part of its path a link, from the project folder down; and no
-// link met in any of that leading to it or a folder it is in. A folder or an entry there that can't be read is no
-// proof, nor is a walk past 200,000 entries. Else the run stops (exit 2), nothing changed, the video, the link or what
-// couldn't be read named; and a run never says it is done while a file it knows is stale stays the one uploaded.
-// --words writes nothing in a project video's folder, or anywhere one reaches (its subtitles, and a short's, are made
-// with --video, which checks the older copy, the placed dub and the voice); words given by a path in one video's folder
-// that are really in another's are refused: whose they are can't be told.
+// the original narration (a word is speech when its text isn't blank: none timed, or only a timed space, is none
+// heard), or that would write no spoken subtitle (its notes alone: a dub moved past the end, say), change a file there
+// unless what it would write is what the file holds, byte for byte (a line's end CRLF or LF alike), whatever would
+// replace it: notes, a placed dub, or both. It stops so too, naming that file (by what each cue said, a note stood for
+// any number of spoken cues, "Nowhere." for "Now here."; a dub placed before replaced "Antes."; a timed space counted
+// as speech, or a dub no longer heard, let a note replace them). A folder, or anything but a file, where the subtitles
+// go is never written over nor called one to delete: the run stops, naming it. A run writes or replaces a file only on
+// proof that it is plainly this video's own: no other video reaches it (videos/<name>/ with a video.json, and this
+// folder's languages/ and youtube/: by the path given, or where the file really is, in that folder or anywhere a link
+// there leads, at any depth, and on through the links found there, each followed to the end, to a place there or not);
+// no link or junction at it, to a place there or not; there from before, no part of its path a link, from the project
+// folder down; and no link met in any of that leading to it or a folder it is in. A folder or an entry there that can't
+// be read is no proof, nor is a walk past 200,000 entries. Else the run stops (exit 2), nothing changed, the video, the
+// link or what couldn't be read named; and a run never says it is done while a file it knows is stale stays the one
+// uploaded. --words writes nothing in a project video's folder, or anywhere one reaches (its subtitles, and a short's,
+// are made with --video, which checks the older copy, the placed dub and the voice); words given by a path in one
+// video's folder that are really in another's are refused: whose they are can't be told.
 //
 // --from/--to: only what is heard in that stretch of the video, timed from its start (0 s at --from), as a cut of
 // it plays (render.ts video --from --to); needs --out, its own file, never in a folder of a whole video's subtitles
@@ -162,7 +166,7 @@ if (opts.has('help')) {
 const HEARD_TS = path.join(import.meta.dir, 'heard.ts');
 if (!existsSync(HEARD_TS)) fail(`where a video's narration is heard and how long the video is are read by scripts/heard.ts, beside this script, which isn't at ${HEARD_TS}: install the whole soundtrack skill (the audara-studio plugin), its scripts side by side`);
 const { AS_THEY_ARE, EPS, mapWords, playedAudio, renderedLength, wordsTiming, SENT_END, NOT_END, glue, joinTimed, paragraphsOf: paragraphsIn,
-  sentencePairs, playsOf, heardOf, spacedLanguage, placedFromText, placementFlaw, noteTime, notesFileOf, heardIn }: typeof import('./heard.ts') = await import(HEARD_TS);
+  sentencePairs, playsOf, heardOf, spacedLanguage, placedFromText, placementFlaw, noteTime, notesFileOf, heardIn, spoken }: typeof import('./heard.ts') = await import(HEARD_TS);
 type Timed = import('./heard.ts').Timed;
 type Pair = import('./heard.ts').Pair;
 type Play = import('./heard.ts').Play;
@@ -693,8 +697,9 @@ function toks(words: Timed[], lang: string, spaced: boolean): Tok[] {
   const out: Tok[] = [];
   const seg = new Intl.Segmenter(lang, { granularity: 'word' });
   for (const w of words) {
-    const text = String(w.w ?? '').trim();
-    if (!text) continue;
+    // (a word whose text is blank says nothing: heard.ts's spoken)
+    if (!spoken(w)) continue;
+    const text = String(w.w).trim();
     const sent = SENT_END.test(text) && !NOT_END.test(text), clause = CLAUSE_END.test(text);
     // a word with no spaces in it for a whole phrase (Japanese, Chinese): cut at its words, the time shared by length
     const parts = !spaced && graphemes(text, lang) > 4 ? glue([...seg.segment(text)].map((s) => s.segment))
@@ -1027,9 +1032,10 @@ function main() {
   const full = (orig.lines ?? []).map((l) => (l.words ?? []).filter((w) => typeof w.start === 'number').map((w) => ({ w: String(w.w), start: w.start, end: w.end })));
   let pieces = timing.pieces; // (where the words are heard: the video's mix or their own file, or a dub's whole track)
   // (whether any of the original narration is heard in the video, whatever voice the subtitles follow: a whole video's
-  // run that hears none changes no file there but to the same bytes, below. None timed, or where they are heard can't
-  // be told (no piece), is none heard)
-  const origHeard = !!video && mapWords(full.flat(), timing.pieces).some((t) => heardIn(t, 0, videoEnd));
+  // run that hears none changes no file there but to the same bytes, below. None timed, only blank words (a timed
+  // space, "" or a line break: heard.ts's spoken), or where they are heard can't be told (no piece), is none heard)
+  const said = full.some((l) => l.some(spoken));
+  const origHeard = !!video && mapWords(full.flat().filter(spoken), timing.pieces).some((t) => heardIn(t, 0, videoEnd));
   const end = Math.min(videoEnd, wb); // (where subtitles stop: the video's end, or the stretch's)
   // (a word heard between a and b; a window that ends before it starts, a voice block placed after the video's end,
   // holds no word at all. Inside by a microsecond or more, as heard.ts and snap compare times (EPS, the render's
@@ -1070,7 +1076,7 @@ function main() {
   let byTiming = false, onDub = false;
   const told = () => {
     const why = (timing as { ambiguous?: string }).ambiguous;
-    if (why && full.some((l) => l.length)) fail(`where ${wordsLabel}'s words are heard can't be told, so no subtitles were written: ${why}`);
+    if (why && said) fail(`where ${wordsLabel}'s words are heard can't be told, so no subtitles were written: ${why}`);
     byTiming = true;
   };
   if (!translated) {
@@ -1366,6 +1372,11 @@ function main() {
     fail(`${outLabel}: that is in ${rel(c.video)}/, a project video's folder (${subs ? 'its subtitles' : 'a file of its'}: ${rel(path.join(c.folder, c.name ?? path.basename(out)))}), and --words never writes or removes a project video's files. Nothing was changed: run it with --video ${path.basename(c.video)} in place of --words${opt('translation') ? ' and --translation' : ''}, which checks what the project holds (the older copy, the placed dub, the voice)`);
   }
   if (outWhy?.claim && !outWhy.link) fail(`${outLabel}: that is ${theirs(out, outWhy.claim)}, and a run for videos/${video} never writes or removes another video's subtitles. Nothing was changed: ${opt('out') ? 'subtitles go to a file of this video\'s' : 'unlink that folder, so each video\'s subtitles are its own'}, then run again`);
+  // (a folder, or anything but a file, where the subtitles go: never written over, nor called one to delete, on any
+  // branch (a stretch's, words given by path, a whole video's): a folder clip.srt holding Keep.txt was called captions
+  // from before, to delete. --print writes nowhere, so what is there is no matter to it)
+  const outKind = (() => { try { const st = lstatSync(out); return st.isFile() || st.isSymbolicLink() ? '' : st.isDirectory() ? 'a folder' : 'not a file (a device or a pipe, say)'; } catch { return ''; } })();
+  if (outKind && !opts.has('print')) fail(`${opt('out') ? `--out ${opt('out')}: ` : ''}${rel(out)} is ${outKind}, not a subtitle file: nothing written; choose another --out or move it, then run again`);
   if (outWhy) fail(`${outLabel}: ${taken(out) ? `${rel(out)} is there from before, and a run replaces or removes a file` : `${rel(out)} isn't there yet, and a run writes a file`} only when it is plainly this video's own; but ${linked(out, outWhy)}. Nothing was changed: ${undo(outWhy)}${opt('out') && !outWhy.unread ? ', or give --out a file of this video\'s' : ''}, then run again`);
   // (an --out that is the video's own file by another path, may be, or only reads like it: toOwn, above)
   if (!!video && !windowed && opt('out') && !toOwn) {
@@ -1418,10 +1429,16 @@ function main() {
   const body = cues.length ? (vtt ? 'WEBVTT\n\n' : '') + cues.map((c, i) => `${i + 1}\n${stamp(c.start - wa)} --> ${stamp(c.end - wa)}\n${c.lines.map(text).join('\n')}\n`).join('\n') : '';
   // (where the narration's words are heard was told with something heard.ts couldn't tell, a file played that may be
   // theirs, not there or not read: a run that finds none of them heard can't tell there are none either)
-  const untold = byTiming && full.some((l) => l.length) ? (timing as { unresolved?: string }).unresolved : undefined;
-  // --print: those bytes on stdout, nothing written, made or removed (exit 3: nothing to write; 2: whether there is
-  // can't be told, or the run stops for anything else, above). It changes nothing, so the rule below, a file a run
-  // hearing none of the narration would change, isn't asked: youtube.ts check compares a file with these bytes
+  const untold = byTiming && said ? (timing as { unresolved?: string }).unresolved : undefined;
+  // (the rule below, `guarded`: a whole video's run that hears none of the original narration, or would write no
+  // spoken subtitle, only notes or nothing (the dub it follows past the end, say: a note replaced "Tarde." while the
+  // original was heard), changes no file there but to the same bytes)
+  const spokenCue = cues.some((c) => !c.note);
+  const guarded = !!video && !windowed && (!origHeard || !spokenCue);
+  // --print: those bytes on stdout, nothing written, made or removed (exit 0; 4 where `guarded`, so a run writes them
+  // only where there is no file or one holding them; 3: nothing to write; 2: whether there is can't be told, or the run
+  // stops for anything else, above). It changes nothing, so that rule isn't asked of a file there: youtube.ts check
+  // compares the file with these bytes
   if (opts.has('print')) {
     if (!cues.length && untold) fail(`nothing heard to print where that can be told, but ${untold}; so whether there is nothing to write can't be told either`);
     if (!cues.length) {
@@ -1431,17 +1448,20 @@ function main() {
       return;
     }
     process.stdout.write(body);
+    if (guarded) process.exitCode = 4;
     return;
   }
-  // (a whole video's run that hears none of the original narration, none timed included, changes no file there but to
-  // the same bytes, a line's end CRLF or LF alike, whatever would replace it: notes, a placed dub, or both. Judged by
-  // what each cue said, a note stood for any number of spoken cues, at any time ("Go." at 2.5 s for "Go." at 0.2 s
-  // too), "Nowhere." for "Now here.", a time line that was none for one; a dub placed before replaced "Antes." with
-  // "Tarde."; and an empty transcript let notes through. Else stopped, as when nothing is heard at all (below), the
+  // (guarded, above: a whole video's run that hears none of the original narration, none timed or only blank words
+  // included, or writes no spoken subtitle, changes no file there but to the same bytes, a line's end CRLF or LF alike,
+  // whatever would replace it: notes, a placed dub, or both. Judged by what each cue said, a note stood for any number
+  // of spoken cues, at any time ("Go." at 2.5 s for "Go." at 0.2 s too), "Nowhere." for "Now here.", a time line that
+  // was none for one; a dub placed before replaced "Antes." with "Tarde."; an empty transcript let notes through; and,
+  // asked only whether the original was heard, a timed space counted as speech, or the original heard while the dub
+  // it follows wasn't, let a note replace the spoken cues. Else stopped, as when nothing is heard at all (below), the
   // file named, to delete if the video has no speech now. The same bytes: left as they are)
   const lf = (b: Buffer) => b.toString('latin1').replace(/\r\n/g, '\n');
   let held = '', unchanged = false;
-  if (!!video && !windowed && !origHeard && cues.length && taken(out)) {
+  if (guarded && cues.length && taken(out)) {
     try {
       unchanged = lf(readFileSync(out)) === lf(Buffer.from(body, 'utf8'));
       if (!unchanged) held = 'holds other subtitles than these (spoken ones from before, say)';
@@ -1466,7 +1486,7 @@ function main() {
       const asOwn = !opt('out') || toOwn;
       const listed = (asOwn ? [[ownFile, 'the one its upload reads'], ...(!translated && samePlaceAs(ownFile, olderOwn) !== true
         ? [[olderOwn, existsSync(ownFile) ? 'an older copy' : `the one its upload reads while ${rel(pkg)}/ has none`]] : [])]
-        : [[out, 'the file --out names']]).filter(([f]) => existsSync(f)) as [string, string][];
+        : [[out, 'the file --out names']]).filter(([f]) => { try { return statSync(f).isFile(); } catch { return false; } }) as [string, string][];
       const leaveWhy = (f: string) => {
         const w = notOwn(f);
         if (w) return w.claim && !w.link ? `it is ${theirs(f, w.claim)}, not this video's to delete`
@@ -1479,9 +1499,13 @@ function main() {
       const unsure = (timing as { unresolved?: string }).unresolved;
       const why = unsure || notes.length ? 'what follows says why its words aren\'t heard where it plays them' : `see where video.json plays them against ${wordsLabel}'s times`;
       const and = (xs: typeof each) => xs.map((x) => rel(x.f)).join(' and ');
-      const amb = (timing as { ambiguous?: string }).ambiguous && full.some((l) => l.length);
+      const amb = (timing as { ambiguous?: string }).ambiguous && said;
       const src = [cues.some((c) => c.note) && 'its notes', cues.some((c) => !c.note) && (onDub ? 'the dub\'s words' : 'its words')].filter(Boolean).join(' and ');
-      console.error(`subtitles: no subtitles written: ${amb ? `where the narration (${wordsLabel}) is heard can't be told (below)` : `none of the narration (${wordsLabel}) is heard in the video${Number.isFinite(videoEnd) ? ` before its end (${clock(videoEnd)}, from ${len.from})` : ''}`}, ${held ? `and only ${src} would be written, over ${rel(out)}, which ${held}.` : 'and there is no note.'}`);
+      // (the original heard, the voice the subtitles follow not: the dub's words, all past the end, say)
+      const byEnd = Number.isFinite(videoEnd) ? ` before its end (${clock(videoEnd)}, from ${len.from})` : '';
+      const none = amb ? `where the narration (${wordsLabel}) is heard can't be told (below)` : !origHeard ? `none of the narration (${wordsLabel}) is heard in the video${byEnd}`
+        : `none of ${onDub ? `the dub's words (videos/${video}/dub/${code}/data/words-placed.json)` : 'the words its subtitles follow'} is heard in the video${byEnd}, though the narration (${wordsLabel}) is`;
+      console.error(`subtitles: no subtitles written: ${none}, ${held ? `and only ${src} would be written, over ${rel(out)}, which ${held}.` : 'and there is no note.'}`);
       if (!each.length) console.error('  There is no subtitle file for it from before either.');
       else console.error(`  Nothing was ${held ? 'changed' : 'removed'}: ${each.map((x) => `${rel(x.f)} (${x.what})`).join(' and ')} ${each.length > 1 ? 'are' : 'is'} still there. ${mine.length
         ? `If the video has no speech now, delete ${mine.length === each.length ? (mine.length > 1 ? 'them' : 'it') : and(mine)} yourself${held ? `, then run this again (${src} are written then)` : ''}; if it has, ${why}.` : `If the video has speech, ${why}.`}`);
@@ -1529,9 +1553,11 @@ function main() {
   if (legacy) console.log(`  (${rel(pkg)}/ is this project's older place for a language, read and written where it is; new languages go in videos/${video}/languages/<code>/)`);
   // a translation in both places (one made again by hand in languages/): languages/ is the one used
   const older = video ? path.join(vdir, 'youtube', code, 'narration.txt') : '';
+  // (read only to say this: one that can't be read, held open say, is said, never a stop after the file is written)
   if (video && !legacy && translated && existsSync(older)) {
-    const same = paragraphsOf(older).join('\n') === paragraphsOf(narration).join('\n');
-    console.log(`  note: videos/${video}/youtube/${code}/narration.txt is an older copy (${same ? 'the same text' : 'a different text'}); ${rel(narration)} is the one used`);
+    let same: boolean | string;
+    try { same = paragraphsOf(older).join('\n') === paragraphsOf(narration).join('\n'); } catch (e) { same = (e as { code?: string }).code ?? (e as Error).message; }
+    console.log(`  note: videos/${video}/youtube/${code}/narration.txt is an older copy (${typeof same === 'string' ? `it couldn't be read (${same}), so whether it is the same text wasn't told` : same ? 'the same text' : 'a different text'}); ${rel(narration)} is the one used`);
   }
   // the video's own language, in a project that kept its subtitles in youtube/ before: rewritten there while it is
   // the only one, an older copy to delete once languages/<code>/ has its own
