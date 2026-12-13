@@ -83,16 +83,17 @@
 // youtube.ts srt, the older command, passes --own-in-youtube, which writes it there while languages/<code>/ has
 // none, even when it isn't there yet); reports the reading speed. A run with nothing heard and no note writes no
 // file, and removes the one it would have written, and the video's older youtube/ copy, which would be uploaded in
-// its place. A run writes, replaces or removes a file only on proof that it is plainly this video's own: in no other
-// video's folder (videos/<name>/, at any depth, where the file really is or by the path given); no link or junction
-// at it, to a place there or not; there from before, no part of its path a link, from the project folder down; and
-// no link anywhere under the videos (each videos/<name>/ with a video.json, at any depth, and this folder's
-// languages/ and youtube/) leading to it or a folder it is in, one to a place not there by the path it names. A
-// folder or an entry there that can't be read is no proof. Else the run stops (exit 2), nothing changed, the video,
-// the link or what couldn't be read named; and a run never says it is done while a file it knows is stale stays the
-// one uploaded. --words writes nothing in a project video's folder (its subtitles, and a short's, are made with
-// --video, which checks the older copy, the placed dub and the voice); words given by a path in one video's folder
-// that are really in another's are refused: whose they are can't be told.
+// its place. A run writes, replaces or removes a file only on proof that it is plainly this video's own: no other
+// video reaches it (videos/<name>/ with a video.json, and this folder's languages/ and youtube/: by the path given,
+// or where the file really is, in that folder or anywhere a link there leads, at any depth, and on through the links
+// found there, each followed to the end, to a place there or not); no link or junction at it, to a place there or
+// not; there from before, no part of its path a link, from the project folder down; and no link met in any of that
+// leading to it or a folder it is in. A folder or an entry there that can't be read is no proof, nor is a walk past
+// 200,000 entries. Else the run stops (exit 2), nothing changed, the video, the link or what couldn't be read
+// named; and a run never says it is done while a file it knows is stale stays the one uploaded. --words writes
+// nothing in a project video's folder, or anywhere one reaches (its subtitles, and a short's, are made with --video,
+// which checks the older copy, the placed dub and the voice); words given by a path in one video's folder that are
+// really in another's are refused: whose they are can't be told.
 //
 // --from/--to: only what is heard in that stretch of the video, timed from its start (0 s at --from), as a cut of
 // it plays (render.ts video --from --to); needs --out, its own file, never in a folder of a whole video's subtitles
@@ -259,23 +260,32 @@ function videoFolders(root: string): string[] {
   try { names = readdirSync(vs); } catch {}
   return [root, ...names.map((n) => path.join(vs, n)).filter((d) => existsSync(path.join(d, 'video.json')))];
 }
-/** A folder or an entry that couldn't be read while proving a file is a video's own: no proof, so nothing is
- *  replaced, removed or called one to delete. Where, and the error. */
+/** A folder or an entry that couldn't be read while proving a file is a video's own, or a walk past its bound: no
+ *  proof, so nothing is replaced, removed or called one to delete. Where (past the bound, what led there), and the
+ *  error. */
 class Unread extends Error {
-  constructor(readonly at: string, why: unknown) { super(String((why as Error)?.message ?? why).replace(/, \w+ '[^']*'$/, '')); }
+  constructor(readonly at: string, why: unknown, readonly bound = false) { super(String((why as Error)?.message ?? why).replace(/, \w+ '[^']*'$/, '')); }
 }
 /** Whether an error says a path isn't there (nor can be: a file where a folder would be), the one error read as
  *  absence, and only where a thing may be missing by design. */
 const absent = (e: unknown) => ['ENOENT', 'ENOTDIR'].includes((e as { code?: string })?.code ?? '');
-type Survey = { videos: string[]; links: { link: string; to: string; places: string[] }[] };
+/** Whether a place is a folder or in it, at any depth, compared as the file system compares names. */
+const within = (p: string, d: string) => fold(p) === fold(d) || fold(p).startsWith(fold(d).replace(/[\\/]+$/, '') + path.sep);
+/** The most entries the walk reads, every video's reach together: past it, no proof. */
+const WALK_BOUND = 200_000;
+type Reach = { owner: string; names: string[]; id: string; members: { real: string; via: string }[] };
+type Survey = { reaches: Reach[]; links: { link: string; to: string }[] };
 const SURVEYS = new Map<string, Survey | Unread>();
-/** The project's videos (videos/<name>/ with a video.json, by the entry's own path, a linked one too) and every link
- *  or junction under them, at any depth, to a folder or a file, there or not, and under the folder's own languages/
- *  and youtube/ (and those two, and each entry in videos/, themselves), with where each leads: where it really is,
- *  or, not there, the path it names, and where that would be. No link is followed, so nothing is read twice (a video
- *  reached by two names is walked once, a folder met again by its identity skipped) and nothing is skipped. Read once
- *  a run: about 0.15 s for 2,000 folders and 20,000 files. A folder or an entry that can't be read throws Unread: only
- *  videos/, languages/ and youtube/ may be missing, and a folder's video.json, which makes it no video. */
+/** What each video can reach: its folder (videos/<name>/ with a video.json, a linked one too, two names for one
+ *  folder one video), where it really is, and every place a link or junction in it leads to, followed to the end
+ *  (realPlace), and every place a link there leads to in turn, until none is new: a link to a folder outside, and a
+ *  link there back into another video's folder, make both of them this video's reach. And the folder's own package
+ *  (its languages/ and youtube/), likewise. With every link met (in a reach, or an entry of videos/) and where it
+ *  leads. Nothing a reader can get to by a link is skipped: a place already in the reach isn't added again, and a
+ *  folder already read isn't read again, so a loop of links ends. Read once a run: about 0.1 s for 2,000 folders and
+ *  20,000 files. A folder or an entry that can't be read throws Unread (only videos/, languages/ and youtube/ may be
+ *  missing, a folder's video.json, which makes it no video, and a place a link leads to, not there yet), and so does
+ *  a walk past WALK_BOUND entries, with the link (or the folder) that led there. */
 function survey(root: string): Survey {
   const key = fold(root);
   if (!SURVEYS.has(key)) {
@@ -286,50 +296,79 @@ function survey(root: string): Survey {
   return s;
 }
 function surveyOf(root: string): Survey {
-  const videos: string[] = [], links: Survey['links'] = [], seen = new Set<string>();
-  const link = (p: string) => {
-    try { const to = realpathSync.native(p); links.push({ link: p, to, places: [to] }); return; } catch (e) { if (!absent(e)) throw new Unread(p, e); }
-    let named: string;
-    try { named = path.resolve(path.dirname(p), readlinkSync(p)); } catch (e) { throw new Unread(p, e); }
-    links.push({ link: p, to: named, places: [named, placeOf(named)] });
-  };
-  const walk = (d: string) => {
-    let id: string;
-    try { const st = statSync(d, { bigint: true }); id = `${st.dev}:${st.ino}`; } catch (e) { throw new Unread(d, e); }
-    if (seen.has(id)) return;
-    seen.add(id);
-    let entries: import('node:fs').Dirent[];
-    try { entries = readdirSync(d, { withFileTypes: true }); } catch (e) { throw new Unread(d, e); }
-    for (const e of entries) {
-      const c = path.join(d, e.name);
-      let isLink = e.isSymbolicLink(), isDir = e.isDirectory();
-      // (a type the folder's listing doesn't give: asked of the entry itself)
-      if (!isLink && !isDir && !e.isFile()) try { const st = lstatSync(c); isLink = st.isSymbolicLink(); isDir = st.isDirectory(); } catch (er) { throw new Unread(c, er); }
-      if (isLink) link(c);
-      else if (isDir) walk(c);
-    }
-  };
+  const reaches: Reach[] = [], links: Survey['links'] = [], met = new Set<string>();
+  const listed = new Map<string, { name: string; link: boolean; dir: boolean }[]>();
+  let read = 0;
   const top = (p: string) => { try { return lstatSync(p); } catch (e) { if (absent(e)) return undefined; throw new Unread(p, e); } };
-  for (const p of [path.join(root, 'languages'), path.join(root, 'youtube')]) {
-    const st = top(p);
-    if (st?.isSymbolicLink()) link(p);
-    else if (st?.isDirectory()) walk(p);
-  }
+  // (a link met, and where it leads, followed to the end)
+  const meet = (l: string) => {
+    const to = realPlace(l);
+    if (!met.has(fold(l))) { met.add(fold(l)); links.push({ link: l, to }); }
+    return to;
+  };
+  // (a folder's entries, read once by whichever path reaches it, each counted once toward the bound)
+  const list = (spelled: string, real: string, from: string) => {
+    let l = listed.get(fold(real));
+    if (l) return l;
+    let entries: import('node:fs').Dirent[];
+    try { entries = readdirSync(spelled, { withFileTypes: true }); } catch (e) { throw new Unread(spelled, e); }
+    read += entries.length;
+    if (read > WALK_BOUND) throw new Unread(from, `the walk passed ${WALK_BOUND.toLocaleString('en')} entries, its bound`, true);
+    l = entries.map((e) => {
+      let link = e.isSymbolicLink(), dir = e.isDirectory();
+      // (a type the folder's listing doesn't give: asked of the entry itself)
+      if (!link && !dir && !e.isFile()) try { const st = lstatSync(path.join(spelled, e.name)); link = st.isSymbolicLink(); dir = st.isDirectory(); } catch (er) { throw new Unread(path.join(spelled, e.name), er); }
+      return { name: e.name, link, dir };
+    });
+    listed.set(fold(real), l);
+    return l;
+  };
+  // (one video's reach, from its folder or folders: each place by the path the video reaches it by; walked without
+  // following a link, each link's place added and walked in turn)
+  const reach = (owner: string, starts: string[]) => {
+    for (const s of starts) if (top(s)?.isSymbolicLink()) meet(s);
+    const id = fold(folderPlace(owner)), same = reaches.find((r) => r.id === id);
+    if (same) { same.names.push(...starts); return; }
+    const members: Reach['members'] = [], walked = new Set<string>(), queue: { via: string; real: string; from: string }[] = [];
+    const add = (via: string, real: string, from: string) => {
+      if (members.some((m) => within(real, m.real))) return;
+      members.push({ real, via });
+      queue.push({ via, real, from });
+    };
+    const walk = (spelled: string, real: string, from: string) => {
+      if (walked.has(fold(real))) return;
+      walked.add(fold(real));
+      for (const e of list(spelled, real, from)) {
+        const c = path.join(spelled, e.name);
+        if (e.link) add(c, meet(c), c);
+        else if (e.dir) walk(c, path.join(real, e.name), from);
+      }
+    };
+    for (const s of starts) add(s, realPlace(s), s);
+    for (let m = queue.shift(); m; m = queue.shift()) {
+      let dir = false;
+      try { dir = statSync(m.via).isDirectory(); } catch (e) { if (!absent(e)) throw new Unread(m.via, e); }
+      if (dir) walk(m.via, m.real, m.from);
+    }
+    reaches.push({ owner, names: starts, id, members });
+  };
+  reach(root, [path.join(root, 'languages'), path.join(root, 'youtube')]);
   const vs = path.join(root, 'videos');
   let names: string[] = [];
   if (top(vs)) try { names = readdirSync(vs); } catch (e) { if (!absent(e)) throw new Unread(vs, e); }
   for (const n of names) {
     const v = path.join(vs, n);
-    if (top(v)?.isSymbolicLink()) link(v);
+    if (top(v)?.isSymbolicLink()) meet(v);
     try { statSync(path.join(v, 'video.json')); } catch (e) { if (absent(e)) continue; throw new Unread(path.join(v, 'video.json'), e); }
-    videos.push(v);
-    walk(v);
+    reach(v, [v]);
   }
-  return { videos, links };
+  return { reaches, links };
 }
-/** Where a path really is, there or not yet, as survey and claimedBy read it: the path itself, a link at its end
- *  followed, or its deepest part there with the rest as given, a link to a place not there taken to where it leads.
- *  What can't be read throws Unread. */
+/** Where a path really is, there or not yet, every link on it followed to the end: the path itself, a link at its end
+ *  too; or, not there, its deepest part there with the rest as given. A link to a place not there is followed by the
+ *  path it names (a relative one from where the link really is), and so is that one, until a path that is no link: a
+ *  place there, or a name not there in a folder that is. What can't be read throws Unread, and so do more than 40
+ *  links one after another. */
 function realPlace(p: string, hops = 0): string {
   const r = path.resolve(p);
   let isLink: boolean;
@@ -338,27 +377,30 @@ function realPlace(p: string, hops = 0): string {
     const up = path.dirname(r);
     return up === r ? r : path.join(realPlace(up, hops), path.basename(r));
   }
-  try { return realpathSync.native(r); } catch (e) {
-    if (!isLink || !absent(e) || hops >= 32) throw new Unread(r, e);
-    let named: string;
-    try { named = readlinkSync(r); } catch (e2) { throw new Unread(r, e2); }
-    return realPlace(path.resolve(path.dirname(r), named), hops + 1);
-  }
+  try { return realpathSync.native(r); } catch (e) { if (!isLink || !absent(e)) throw new Unread(r, e); }
+  if (hops >= 40) throw new Unread(r, 'more than 40 links one after another');
+  let named: string;
+  try { named = readlinkSync(r); } catch (e) { throw new Unread(r, e); }
+  return realPlace(path.resolve(realPlace(path.dirname(r), hops), named), hops + 1);
 }
-/** The other video a file is in: of the project's videos, one that isn't own whose folder holds it, at any depth,
- *  whatever folder it is in, by the path given or where it really is (real); and, for a video's run, the folder's own
- *  package (its languages/ and youtube/). With the folder it is in there, by that video's path. A run or a check for
- *  another never writes, rewrites or removes it, or calls it one to delete. undefined when it is none's. */
-function claimedBy(file: string, real: string, root: string, videos: string[], own: string[]): { video: string; folder: string } | undefined {
-  const mine = new Set(own.map((d) => fold(folderPlace(d)))), given = path.resolve(file);
-  const inside = (p: string, d: string) => fold(p).startsWith(fold(d).replace(/[\\/]+$/, '') + path.sep);
-  for (const v of [root, ...videos]) {
-    if (mine.has(fold(folderPlace(v)))) continue;
-    for (const d of v === root ? [path.join(root, 'languages'), path.join(root, 'youtube')] : [v]) {
-      const at = realPlace(d);
-      if (inside(real, at)) return { video: v, folder: path.join(d, path.relative(at, path.dirname(real))) };
-      if (inside(given, d)) return { video: v, folder: path.dirname(given) };
-    }
+/** The other video a file is (c): of the reaches but the run's own, one with a place where the file really is, or a
+ *  folder it is in (a link there to a folder outside, and one in that back into this video's, make that folder the
+ *  other video's too); or, by the path given, one in that video's folder or the folder's package. The video whose
+ *  own folder holds it first, then one a link takes there. With the folder it is in by that video's path (and its
+ *  name there, when the place is the file itself). A run or a check for another never writes, rewrites or removes
+ *  it, or calls it one to delete. undefined when it is none's. */
+function claimedBy(file: string, real: string, reaches: Reach[], own: string[]): { video: string; folder: string; name?: string } | undefined {
+  const mine = new Set(own.map((d) => fold(folderPlace(d)))), given = path.resolve(file), others = reaches.filter((r) => !mine.has(r.id));
+  const at = (r: Reach, m: Reach['members'][number]) => fold(real) === fold(m.real) ? { video: r.owner, folder: path.dirname(m.via), name: path.basename(m.via) }
+    : { video: r.owner, folder: path.join(m.via, path.relative(m.real, path.dirname(real))) };
+  for (const r of others) {
+    const m = r.members.find((x) => r.names.some((d) => fold(d) === fold(x.via)) && within(real, x.real));
+    if (m) return at(r, m);
+    if (r.names.some((d) => within(given, d) && fold(given) !== fold(d))) return { video: r.owner, folder: path.dirname(given) };
+  }
+  for (const r of others) {
+    const m = r.members.find((x) => within(real, x.real));
+    if (m) return at(r, m);
   }
   return undefined;
 }
@@ -383,28 +425,29 @@ function linkOn(p: string, root: string): { link: string; to: string } | undefin
   }
   return undefined;
 }
-type NotOwn = { claim?: { video: string; folder: string }; link?: string; to?: string; onPath?: boolean; entry?: boolean; unread?: { at: string; why: string } };
+type NotOwn = { claim?: { video: string; folder: string; name?: string }; link?: string; to?: string; onPath?: boolean; entry?: boolean; unread?: { at: string; why: string; bound: boolean } };
 /** Why a file, there or not yet, isn't plainly a video's own, the only kind a run writes, replaces or removes and check
  *  calls one to delete; undefined when it is. Proof that it is, rather than every way a link could reach it found
  *  (each round of review found one more): its entry is no link (a link there, to a place there or not, would have
- *  the run write where it leads); (c) it is in no other video's folder (claimedBy); (a) there, no part of its path is
- *  a link (linkOn); (b) no link under the videos (survey) leads to it or to a folder it is in, but for one on the path
- *  given, how a new file there is reached (there from before, (a) refuses it). Anything read for that
- *  failing is no proof either (unread: where, and the error). */
+ *  the run write where it leads); (c) no other video reaches where it really is (claimedBy: each video's reach,
+ *  every place its links lead to, and theirs, in survey); (a) there, no part of its path is a link (linkOn); (b) no
+ *  link met leads to it or to a folder it is in, each followed to the end, but for one on the path given, how a new
+ *  file there is reached (there from before, (a) refuses it). Anything read for that failing, or a walk past its
+ *  bound, is no proof either (unread: where, and the error). */
 function notPlainlyOwn(file: string, root: string, own: string[]): NotOwn | undefined {
   try {
-    const f = path.resolve(file), { videos, links } = survey(root);
+    const f = path.resolve(file), { reaches, links } = survey(root);
     let there = false;
     try { if (lstatSync(f).isSymbolicLink()) return { link: f, to: linkTarget(f), entry: true }; there = true; } catch (e) { if (!absent(e)) throw new Unread(f, e); }
     const real = realPlace(f);
-    const claim = claimedBy(f, real, root, videos, own);
+    const claim = claimedBy(f, real, reaches, own);
     if (claim) return { claim };
     const on = there ? linkOn(f, root) : undefined;
     if (on) return { ...on, onPath: true };
-    const hit = links.filter((l) => !fold(f).startsWith(fold(l.link) + path.sep)).find((l) => l.places.some((t) => fold(real) === fold(t) || fold(real).startsWith(fold(t).replace(/[\\/]+$/, '') + path.sep)));
+    const hit = links.filter((l) => !fold(f).startsWith(fold(l.link) + path.sep)).find((l) => within(real, l.to));
     return hit ? { link: hit.link, to: hit.to } : undefined;
   } catch (e) {
-    if (e instanceof Unread) return { unread: { at: e.at, why: e.message } };
+    if (e instanceof Unread) return { unread: { at: e.at, why: e.message, bound: e.bound } };
     throw e;
   }
 }
@@ -1060,7 +1103,7 @@ function main() {
     cues.sort((x, y) => x.start - y.start);
   }
   let out = opt('out') ? path.resolve(ROOT, opt('out')!) : path.join(pkg, `subtitles.${code}.srt`);
-  // (whose a file is: a video's run owns its own folder, and nothing in another video's (claimedBy); words given by
+  // (whose a file is: a video's run owns its own folder, and nothing another video reaches (claimedBy); words given by
   // path own no project video's files at all, only this folder's package, where one goes beside media outside a
   // project)
   const own = video ? [vdir] : [ROOT];
@@ -1069,27 +1112,28 @@ function main() {
   // (whether a name is taken: a file, or a link, to a place there or not)
   const taken = (f: string) => { try { lstatSync(f); return true; } catch (e) { return !absent(e); } };
   // (named as that video has it, and how it is reached: one folder by two paths, or more)
-  const theirs = (f: string, c: { video: string; folder: string }) => {
+  const theirs = (f: string, c: { video: string; folder: string; name?: string }) => {
     const ways = [...new Map([path.dirname(path.resolve(f)), c.folder, path.dirname(placeOf(f))].map((d) => [fold(d), d] as [string, string])).values()].map((d) => `${rel(d) || '.'}/`);
-    const subs = /^(languages|youtube)([\\/]|$)/.test(path.relative(c.video, c.folder));
-    return `${rel(c.video) || 'this folder'}'s too: ${rel(path.join(c.folder, path.basename(f)))}, ${subs ? 'where its subtitles are read from' : 'in its folder'}${ways.length > 1 ? ` (${ways.slice(0, -1).join(', ')} and ${ways[ways.length - 1]} are one folder, through a link)` : ''}`;
+    const subs = /^(youtube([\\/][^\\/]+)?|languages[\\/][^\\/]+)$/.test(path.relative(c.video, c.folder));
+    return `${rel(c.video) || 'this folder'}'s too: ${rel(path.join(c.folder, c.name ?? path.basename(f)))}, ${subs ? 'where its subtitles are read from' : 'in its folder'}${ways.length > 1 ? ` (${ways.slice(0, -1).join(', ')} and ${ways[ways.length - 1]} are one folder, through a link)` : ''}`;
   };
   // (what keeps a file from being plainly this video's: a link at it, on its path or leading to it, and where it
-  // leads; or a folder or entry that couldn't be read. And what to do about it)
+  // leads; or a folder or entry that couldn't be read, or a walk past its bound. And what to do about it)
   const realOf = (f: string) => { try { return realpathSync.native(f); } catch { return placeOf(f); } };
-  const linked = (f: string, w: NotOwn) => w.unread ? `whether it is can't be told: ${rel(w.unread.at) || '.'} couldn't be read (${w.unread.why}), and a link there could lead to it`
+  const unreadSaid = (u: NonNullable<NotOwn['unread']>) => u.bound ? `past ${rel(u.at) || '.'}, ${u.why}, and a link beyond could lead to it` : `${rel(u.at) || '.'} couldn't be read (${u.why}), and a link there could lead to it`;
+  const linked = (f: string, w: NotOwn) => w.unread ? `whether it is can't be told: ${unreadSaid(w.unread)}`
     : w.entry ? `it is itself a link, to ${rel(w.to!) || '.'}${existsSync(f) ? '' : ' (not there)'}, so the run would write where that leads`
     : w.onPath ? `its path goes through ${rel(w.link!)}, a link to ${rel(w.to!) || '.'}`
     : `${rel(w.link!)} is a link to ${fold(w.to!) === fold(realOf(f)) ? rel(w.to!) : `${rel(w.to!) || '.'}, a folder it is in`}, so it is read there too`;
-  const undo = (w: NotOwn) => w.unread ? 'make that readable' : w.entry ? 'remove that link' : 'undo that link';
+  const undo = (w: NotOwn) => w.unread ? (w.unread.bound ? 'undo that link, or keep fewer entries behind it' : 'make that readable') : w.entry ? 'remove that link' : 'undo that link';
   // the video's own language, with youtube/subtitles.<code>.srt there (youtube.ts srt writes them there, and any
   // project from before 0.24.0 kept them there) and none in languages/<code>/: that file is rewritten where it is, so
   // what its uploads pick up never goes stale. youtube.ts srt, the older command, keeps it there (--own-in-youtube)
   // even when it isn't there yet, or a run before removed it
   const olderOwn = video ? path.join(vdir, 'youtube', `subtitles.${code}.srt`) : '';
   // (that file is the video's own older copy, the run's to write, rewrite, remove or call one to delete, only while
-  // it is plainly the video's own (notPlainlyOwn: in no other video's folder, no link at it, on its path or leading to
-  // it or a folder it is in from anywhere under the videos, even one of this video's: languages/es/ or youtube/en/ a
+  // it is plainly the video's own (notPlainlyOwn: no other video reaches it, no link at it, on its path or leading to
+  // it or a folder it is in from anywhere a video reaches, even one of this video's: languages/es/ or youtube/en/ a
   // junction to youtube/), there or not yet, and isn't the language's own file by another path)
   let olderWhy: NotOwn | undefined | null = null;
   const olderOf = () => olderWhy === null ? (olderWhy = video ? notOwn(olderOwn) : undefined) : olderWhy;
@@ -1120,18 +1164,20 @@ function main() {
       ...playedAudio(vdir).segs.map((s) => [s.file, 'the audio video.json plays'] as [string, string])] as [string, string][] : [])];
   const clash = reads.find(([f]) => f && oneFile(f, out));
   if (clash) fail(`${opt('out') ? `--out ${opt('out')}` : rel(out)}: that is ${clash[1]} (${rel(clash[0])}${fold(clash[0]) === fold(out) ? '' : samePlace(clash[0], out) ? ', through a linked folder' : ', the same file by another name'}), which this run reads; ${opt('out') ? 'subtitles go to a file of their own' : 'pass --out <file.srt> for the subtitles'}`);
-  // nor a file in another video's folder (claimedBy), written or, with nothing heard, removed: refused before anything
-  // changes (videos/v/languages/en/ a junction to videos/w/youtube/ had w's file replaced by v's). Words given by
+  // nor a file another video reaches (claimedBy: its folder, and anywhere its links lead, on through the links there),
+  // written or, with nothing heard, removed: refused before anything changes (videos/v/languages/en/ a junction to
+  // videos/w/youtube/ had w's file replaced by v's; videos/w/languages/ one to shared/, and shared/en/ one to
+  // videos/v/youtube/, had a run for v remove the file w uploads). Words given by
   // path write nothing in any project video's folder: its subtitles, under languages/ or youtube/, or a short's, are
   // made with --video, which checks what the project holds (the older copy, the placed dub, the voice). And a file
   // is written, replaced or removed only when it is plainly this video's own (notPlainlyOwn), there or not yet: a
-  // link at it (to a place there or not), on its path, or anywhere under the videos leading to it or a folder it is
+  // link at it (to a place there or not), on its path, or anywhere a video reaches leading to it or a folder it is
   // in, a dangling file link in another video's youtube/ too, and it is refused, the link named; a folder there that
-  // couldn't be read, too, since a link in it could lead there
+  // couldn't be read, or a walk past its bound, too, since a link in it could lead there
   const outWhy = notOwn(out);
   const outLabel = opt('out') ? `--out ${opt('out')}` : rel(out);
   if (outWhy?.claim && !video) {
-    const c = outWhy.claim, subs = /^(languages|youtube)([\\/]|$)/.test(path.relative(c.video, c.folder));
+    const c = outWhy.claim, subs = /^(youtube([\\/][^\\/]+)?|languages[\\/][^\\/]+)$/.test(path.relative(c.video, c.folder));
     fail(`${outLabel}: that is in ${rel(c.video)}/, a project video's folder (${subs ? 'its subtitles' : 'a file of its'}: ${rel(path.join(c.folder, path.basename(out)))}), and --words never writes or removes a project video's files. Nothing was changed: run it with --video ${path.basename(c.video)} in place of --words${opt('translation') ? ' and --translation' : ''}, which checks what the project holds (the older copy, the placed dub, the voice)`);
   }
   if (outWhy?.claim) fail(`${outLabel}: that is ${theirs(out, outWhy.claim)}, and a run for videos/${video} never writes or removes another video's subtitles. Nothing was changed: ${opt('out') ? 'subtitles go to a file of this video\'s' : 'unlink that folder, so each video\'s subtitles are its own'}, then run again`);
@@ -1139,7 +1185,7 @@ function main() {
   // (and the older copy, which this run rewrites, removes or calls one to delete: no proof of whose it is, a folder
   // that couldn't be read, and the run stops)
   const olderUnread = toOwn && !translated ? olderOf()?.unread : undefined;
-  if (olderUnread) fail(`${rel(olderOwn)}, the video's older copy of its subtitles: whether it is plainly this video's own can't be told: ${rel(olderUnread.at) || '.'} couldn't be read (${olderUnread.why}), and a link there could lead to it. Nothing was changed: make that readable, then run again`);
+  if (olderUnread) fail(`${rel(olderOwn)}, the video's older copy of its subtitles: whether it is plainly this video's own can't be told: ${unreadSaid(olderUnread)}. Nothing was changed: ${undo({ unread: olderUnread })}, then run again`);
   // every subtitle a time of its own, as written (whole milliseconds, from --from): ending after it starts, starting no
   // earlier than the one before ends. Spacing, the video's or the stretch's end and rounding can leave one without (a
   // clipped translation wrote 00:00:00,217 --> 00:00:00,150, and a burn dropped it without a word): one starting
@@ -1177,7 +1223,7 @@ function main() {
     // stretch) removes the older youtube/subtitles.<code>.srt too, whether languages/<code>/ had one or not: left
     // there, it would be the one that counts (youtube.ts's ownSubtitles), its words never heard. Only that file, where
     // it really is, and only while it is plainly the video's own (olderOf). When it isn't (another video's, a link at
-    // it, on its path or leading to it from under the videos), or that can't be told, or it is a file this run reads,
+    // it, on its path or leading to it from anywhere a video reaches), or that can't be told, or it is a file this run reads,
     // it isn't this run's to remove, and left it would still be uploaded: refused, nothing changed. A run never says
     // it is done while a stale file stays the upload
     const stays = toOwn && !translated && existsSync(olderOwn) && !samePlace(olderOwn, out);

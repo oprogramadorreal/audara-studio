@@ -2709,7 +2709,10 @@ file is replaced or removed only when plainly the video's own, with no link on i
 anywhere in the videos' folders, a folder that can't be read stopping the run, and `--words` writes nothing in a
 project video's folder (a shorts caption folder linked between videos, an unreadable folder and words nested in a
 video's folder each let a run delete or misplace subtitles; over 1,962 layouts, 32 runs changed a file a link
-leads to before, and none in a project now; two file-symlink cases
+leads to before, and none in a project now; then each video's walk follows its links to every folder they
+reach, since a chain of links out of the project and back had let a run delete another video's only subtitles
+(over 2,152 layouts, cc5c205 changed another video's files in 28 runs and advised a linked delete in 22, and
+none now, for about 40 ms a run); two file-symlink cases
 were reviewed through a simulated file system and are skipped here, where Windows makes no file links without
 developer mode).
 Subtitles, `snap` and YouTube's check take the words where they are heard, by one module, soundtrack's
@@ -2803,7 +2806,8 @@ packets with no presentation time read from the decoded frames (an AVI's cuts op
 `snap`'s words those in the sound a cut delivers, widened to carry them or named (a one-frame range lost its only
 word), the captions' edges that sound's (32 of 384 sweeps captioned a word the cut doesn't play), an inner range
 of the sentences wholly inside the stretch, offered only where its sound holds them whole and nothing else (238
-of 455 offered were wrong, then 594 of 726 took in a sentence an edge cut), `--fps`
+of 455 offered were wrong, then 594 of 726 took in a sentence an edge cut, and words overlapping, past the picture's end or half played by
+an audio edit still let one in; it is now judged on the words as spoken), `--fps`
 refused with `--media` where it differs from the rate `cut` uses (a 24 fps reading of a 30 fps file captioned a
 word its cut didn't play), a span's frames counted in ticks (two six-tick spans made 5 and 4), its sound ending at the frame
 edge nearest `--to` (a click past it was heard), every step on the one picture stream `check` reads (with a second,

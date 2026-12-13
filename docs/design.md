@@ -674,14 +674,16 @@ sources), shaped the split:
   even after a run with nothing heard removed them; one for the whole video that writes `languages/<code>/`'s copy,
   its default or its `--out` by any path, removes the older one too, held there or not, since it would
   otherwise be read as current again; an existing subtitle file is replaced or removed only on proof that it is
-  plainly the video's own (no link on its path or at it, no link anywhere in the project's videos leading to it
-  or a folder above it, not inside another video's folder), the proof failing closed where a folder can't be
-  read, else the run stops and names the link, `--words` writes nothing in a project video's folder, and YouTube's check calls a copy
+  plainly the video's own (no link on its path or at it, no other video reaching it: its folder, anywhere its links
+  lead and on through the links there, each followed to its end), the proof failing closed where a folder can't
+  be read or the links reach past 200,000 entries, else the run stops and names the link, `--words` writes nothing in a project video's folder, and YouTube's check calls a copy
   deletable only on the same proof: layout after layout of links reached a file a rule had meant to protect (one
-  video's `youtube/` linked into another's language folder, a words folder through a junction, a file symlink),
-  so removal asks for proof instead of ruling out cases. The walk covers every video's whole folder, not known
-  caption places (a short's caption folder linked between videos was missed), about 0.1 s for 20,000 files.
-  Turned down: following links in the walk, and walking the project outside its videos (node_modules included); a stretch never removes it (an empty stretch written through a linked
+  video's `youtube/` linked into another's language folder, a words folder through a junction, a file symlink,
+  a chain of links out of the project and back), so removal asks for proof instead of ruling out cases. The walk
+  covers every video's whole folder and every folder its links reach, complete by construction rather than by
+  known caption places (a short's caption folder linked between videos was missed), about 0.1 s for 20,000
+  files. Turned down: resolving only the known upload places beside a walk that stops at links, and walking the
+  project outside its videos and their links (node_modules included); a stretch never removes it (an empty stretch written through a linked
   folder deleted a video's only subtitles). The video's language is the one its words declare
   (`source.language`, or `provenance.lang` after `align.py song`: correcting a transcript once let English
   words ship as French subtitles). Japanese, Chinese and Thai translations are split into words before they

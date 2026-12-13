@@ -97,9 +97,11 @@
 // frame); packets without a pts (an AVI with B-frames, MPEG-PS) read from the frames as decoded; a
 // variable rate made constant from its first frame, counted on its clock's ticks, none of its frames from the end
 // frame on, its sound to the edge it picked and silence after (the words a range holds those in the sound its cut
-// delivers, a word it can't carry, or the picture's end cut, said clipped; the captions' edges that sound's, said
-// apart from the picture's; the range inside the stretch the sentences wholly inside --from and --to, offered only
-// when its sound holds them and nothing else; with --media, the rate cut uses, another --fps refused), and a cap
+// delivers, a word it can't carry, the picture's end or an audio edit cut, said clipped; the captions' edges that
+// sound's, said apart from the picture's; the range inside the stretch the sentences as spoken wholly inside --from
+// and --to, each word heard whole, one run with no other word in its time (words that overlap, a sentence's end past
+// the picture's), offered only when its sound holds them and nothing else; with --media, the rate cut uses, another
+// --fps refused), and a cap
 // showing at each slot the frame on screen then in the source's true time (a regular picture's on its grid from its
 // phase, an irregular one's by its own timestamps), its end kept (500 frames at 30 made 29.97 are 500; 30 on a
 // 1/40 s clock are 30; 26 at 50 fps on a 1/60 s clock, their times rounded up, down or to the nearest, 26, none
@@ -778,7 +780,8 @@ try {
   // the take the words name renamed away (archived) or replaced by another recording since, the mix unchanged: the
   // input the record kept at that path is theirs, by the sha256 it recorded, so "Hello." stays where the mix plays it,
   // 0.7 s, with no note. The mix played from 0.9 s, the take renamed, holds the word's last 0.4 s: "Hello." at 0-0.4 s,
-  // snapped 0-0.7667. Each once took them at video time, 0.2 s, and the mix from 0.9 s had no timed words)
+  // snapped 0-0.7667, its one note saying so (0.400 s of its 0.600 s heard). Each once took them at video time,
+  // 0.2 s, and the mix from 0.9 s had no timed words)
   const take9 = (name: string) => path.join(root, 'videos', name, 'audio', 'take.wav');
   path8('path-renamed', 'audio/mix.wav');
   renameSync(take9('path-renamed'), take9('path-renamed').replace(/take\.wav$/, 'take-old.wav'));
@@ -791,9 +794,10 @@ try {
   expect('snap: with no audioSha256, the take the words name renamed away or replaced since, the mix unchanged: "Hello." where the mix placed it (+0.5 s, 0.7 s, from 0.5333), no note',
     placed8(renamed9) && quiet9(renamed9) && placed8(replaced9) && quiet9(replaced9), renamed9.out + replaced9.out);
   j = json(from9.out);
-  expect('snap: the mix played from 0.9 s, the take renamed: the word\'s last 0.4 s is heard, "Hello." at 0-0.4 s (snapped 0-0.7667), +0.5 s said',
+  expect('snap: the mix played from 0.9 s, the take renamed: the word\'s last 0.4 s is heard, "Hello." at 0-0.4 s (snapped 0-0.7667), +0.5 s said, one note: heard in part',
     from9.code === 0 && j.text === 'Hello.' && j.words === 1 && j.from === 0 && r4(j.to) === 0.7667
-    && /\(\+0\.500 s, where the video's mix plays them\)[^\n]*audio\/mix\.wav: at 0 s from 0\.9 s for 1\.6 s/.test(j.source ?? '') && !(j.notes ?? []).length, from9.out);
+    && /\(\+0\.500 s, where the video's mix plays them\)[^\n]*audio\/mix\.wav: at 0 s from 0\.9 s for 1\.6 s/.test(j.source ?? '')
+    && (j.notes ?? []).length === 1 && /^"Hello\." is heard in part, 0\.400 s of its 0\.600 s/.test(j.notes[0]), from9.out);
   // (3: a fresh music-only mix, its record naming no layer, silent until 2.5 s, played from 0 at 1 s for 1.5 s, then
   // other/mix.wav at 3 s; the words name a bare "mix.wav", "Hello." at 0.2 s, other/mix.wav's. Which file can't be
   // told and nothing places them: refused, both files named, a path or audioSha256 asked for. It once put "Hello." at
@@ -2715,6 +2719,50 @@ try {
       cf.from === 0.1 && cf.to === 1 && cf.inward?.from === 0.5 && cf.inward?.to === 0.6 && cf.inward?.text === 'Middle.' && cl.inward?.from === 0.5 && cl.inward?.to === 0.6 && cl.inward?.text === 'Middle.'
         && none9.inward === null && /or inside the given stretch: 0\.5 s to 0\.6 s \(0\.10 s\), its whole sentences only, the captions' edges too/.test(cfT.out),
       [`cut first: ${JSON.stringify(cf.inward)}`, `cut last: ${JSON.stringify(cl.inward)}`, `none: ${JSON.stringify(none9.inward)}`, cfT.out].join('\n'));
+  }
+  {
+    // (codex's review of cc5c205: the range inside the stretch is judged on the words as spoken. 1: words that overlap:
+    // "Long." 0.7-1.0 and "Short." 0.75-0.8, --from 0.25 --to 0.85, offered 0.5-1.0 "Middle. Long. Short.", the
+    // sentence --to cuts put back between two that qualified; and "Long end." (Long 0.5-1.0, end. 0.7-0.8) for its
+    // last word ending first. Neither now; "Middle." then "Long end." wholly inside, overlapping, is offered, and its
+    // --pre stops at the end of the word before that ends last ("Aa" 0.1-0.6 s, not "bb." 0.2-0.4 s, the word just
+    // before it by its start, whose end once let the cut start inside "Aa", none offered). 2: the
+    // picture's end: "Next" 0.7-0.8 with its "end." at 1.1 s past a 1 s picture made "Middle. Next" whole; "Middle."
+    // alone now. 3: an audio edit: a segment playing 0.1 s of "Final." (0.7-1.0) offered "Middle. Final." with
+    // nothing clipped; "Middle." alone now, "Final." in "clipped" with its length as spoken, and said; a segment from
+    // 0.55 s, halfway into "Middle.", offered it; none now)
+    const Wt = (w: string, start: number, end: number) => ({ w, start, end });
+    const one = (ws: ReturnType<typeof Wt>[]) => JSON.stringify({ lines: [{ words: ws }] });
+    write('over1.json', one([Wt('Start.', 0.1, 0.4), Wt('Middle.', 0.5, 0.6), Wt('Long.', 0.7, 1.0), Wt('Short.', 0.75, 0.8)]));
+    write('over2.json', one([Wt('Start.', 0.1, 0.4), Wt('Long', 0.5, 1.0), Wt('end.', 0.7, 0.8)]));
+    write('over3.json', one([Wt('Start.', 0.1, 0.4), Wt('Middle.', 0.5, 0.6), Wt('Long', 0.65, 0.8), Wt('end.', 0.7, 0.75)]));
+    write('over4.json', one([Wt('Aa', 0.1, 0.6), Wt('bb.', 0.2, 0.4), Wt('Cc.', 0.7, 0.9), Wt('Dd.', 1.2, 1.4)]));
+    write('past-end.json', one([Wt('Start.', 0.1, 0.4), Wt('Middle.', 0.5, 0.6), Wt('Next', 0.7, 0.8), Wt('end.', 1.1, 1.2)]));
+    const tight10 = ['--from', '0.25', '--to', '0.85', '--pre', '0', '--post', '0', '--json'];
+    const o1 = json(run(['snap', '--words', 'over1.json', '--fps', '30', ...tight10]).out), o2 = json(run(['snap', '--words', 'over2.json', '--fps', '30', ...tight10]).out);
+    const o3 = json(run(['snap', '--words', 'over3.json', '--fps', '30', ...tight10]).out), pe = json(run(['snap', '--words', 'past-end.json', '--media', 'beep30.mov', ...tight10]).out);
+    const o4 = json(run(['snap', '--words', 'over4.json', '--fps', '30', '--from', '0.5', '--to', '1.5', '--json']).out);
+    const v10 = path.join('videos', 'v10');
+    ff(['-f', 'lavfi', '-i', 'sine=f=440:d=2:sample_rate=48000', '-c:a', 'pcm_s16le', 'tone2.wav']);
+    const edited = (seg: object, from: string) => {
+      rmSync(path.join(root, v10), { recursive: true, force: true });
+      write(path.join(v10, 'video.json'), JSON.stringify({ fps: 30, duration: 2, audio: [seg] }));
+      write(path.join(v10, 'data', 'words.json'), JSON.stringify({ audio: 'audio/voice.wav', lines: [{ text: 'Start. Middle. Final.', words: [Wt('Start.', 0.1, 0.4), Wt('Middle.', 0.5, 0.6), Wt('Final.', 0.7, 1)] }] }));
+      mkdirSync(path.join(root, v10, 'audio'), { recursive: true });
+      copyFileSync(path.join(root, 'tone2.wav'), path.join(root, v10, 'audio', 'voice.wav'));
+      return json(run(['snap', '--video', 'v10', '--from', from, '--to', '0.85', '--pre', '0', '--post', '0', '--json']).out);
+    };
+    const e1 = edited({ file: 'audio/voice.wav', at: 0, from: 0, dur: 0.8 }, '0.25'), e2 = edited({ file: 'audio/voice.wav', at: 0.55, from: 0.55, dur: 0.7 }, '0.55');
+    rmSync(path.join(root, v10), { recursive: true, force: true });
+    expect('snap: the range inside the stretch is judged on the words as spoken: overlapping words (a sentence --to cuts between two inside, a sentence\'s last word ending first) offer none, two inside that overlap are offered, --pre stopping at the end of the word before that ends last; a sentence the picture\'s end cuts, and one an audio edit plays in part, at its end or its start, left out, that word in "clipped" with its length as spoken, and said',
+      o1.inward === null && o2.inward === null && o3.inward?.from === 0.5 && o3.inward?.to === 0.8 && o3.inward?.text === 'Middle. Long end.'
+        && o4.inward?.from === 0.6 && o4.inward?.text === 'Cc. Dd.'
+        && pe.inward?.from === 0.5 && pe.inward?.to === 0.6 && pe.inward?.text === 'Middle.'
+        && e1.inward?.from === 0.5 && e1.inward?.to === 0.6 && e1.inward?.text === 'Middle.' && JSON.stringify(e1.clipped) === JSON.stringify([{ w: 'Final.', start: 0.7, end: 0.8, spoken: 0.3 }])
+        && e1.notes?.some((x: string) => /^"Final\." is heard in part, 0\.100 s of its 0\.300 s \(0\.700-0\.800 s\): the video's audio plays only that much of it$/.test(x))
+        && e2.inward === null && JSON.stringify(e2.clipped) === JSON.stringify([{ w: 'Middle.', start: 0.55, end: 0.6, spoken: 0.1 }]),
+      [`overlap: ${JSON.stringify(o1.inward)}`, `in a sentence: ${JSON.stringify(o2.inward)}`, `both inside: ${JSON.stringify(o3.inward)}`, `air: ${JSON.stringify(o4.inward)}`, `picture end: ${JSON.stringify(pe.inward)} ${JSON.stringify(pe.notes)}`,
+        `edit end: ${JSON.stringify(e1.inward)} ${JSON.stringify(e1.clipped)} ${JSON.stringify(e1.notes)}`, `edit start: ${JSON.stringify(e2.inward)} ${JSON.stringify(e2.clipped)}`].join('\n'));
   }
   // an interlaced picture (60 fps motion woven into 30 frames, its top field first) is made progressive before it is
   // scaled or encoded: its fields woven together comb every moving edge, which ffmpeg's idet counts, and Instagram's API

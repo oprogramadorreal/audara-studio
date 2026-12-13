@@ -661,15 +661,15 @@ try {
       && d5.code === 0 && /Hello\./.test(readFileSync(path.join(dp, 'youtube', 'subtitles.en.srt'), 'utf8')),
       [d1, d2, d3, d4, d5].map((x) => x.out).join('\n'));
     // (3) the other way: videos/w/youtube/ a junction to videos/v/languages/en/, so w uploads v's file as its own. v's
-    // run with a word heard rewrote it, and w's subtitles with it: refused, w's link named (the file is in v's folder,
-    // and a link under the videos leads to a folder it is in)
+    // run with a word heard rewrote it, and w's subtitles with it: refused, w and its path named (the file is in v's
+    // folder, and w reaches it through its link: what w reaches is w's)
     const ip = project('fix-claimed-incoming', 5, { 'videos/v/data/words.json': heard, 'videos/v/languages/en/subtitles.en.srt': theirs, 'videos/w/video.json': wjson });
     const iw = path.join(ip, 'videos', 'v', 'languages', 'en', 'subtitles.en.srt');
     symlinkSync(path.dirname(iw), path.join(ip, 'videos', 'w', 'youtube'), 'junction');
     const i1 = runIn(ip, ['--video', 'v', '--lang', 'en']);
     expect('srt: another video\'s youtube/ linked to this video\'s languages/en/: the file w uploads is not rewritten, w and the link named',
       i1.code === 2 && readFileSync(iw, 'utf8') === theirs
-      && /is there from before[^\n]*but videos\/w\/youtube is a link to videos\/v\/languages\/en, a folder it is in, so it is read there too\. Nothing was changed: undo that link/.test(i1.out), i1.out);
+      && /videos\/v\/languages\/en\/subtitles\.en\.srt: that is videos\/w's too: videos\/w\/youtube\/subtitles\.en\.srt, where its subtitles are read from \(videos\/v\/languages\/en\/ and videos\/w\/youtube\/ are one folder, through a link\), and a run for videos\/v never writes or removes another video's subtitles\. Nothing was changed: unlink that folder/.test(i1.out), i1.out);
   }
   {
     // codex's twentieth review: one more spelling of a link reached a file each round, so a run now replaces or
@@ -702,7 +702,8 @@ try {
       [a1, a2, a3, o1].map((x) => x.out).join('\n'));
     // (2) another video's link to a folder above the file (here videos/w/languages/xx/ a junction to videos/v/, and
     // videos/v2 a junction to videos/v, the same video by another name): no other video's subtitle folder is where the
-    // file is, so it wasn't counted theirs, and a run with nothing heard removed it. A file link in w's youtube/ to it
+    // file is, so it wasn't counted theirs, and a run with nothing heard removed it. (What w reaches through its link
+    // is w's now: the run is refused before it writes, w and its path named.) A file link in w's youtube/ to it
     // (codex's case: videos/w/youtube/subtitles.en.srt a file symlink to v's) is the same rule: run where links to
     // files can be made (Windows makes them only in developer mode)
     const above = (name: string, link: (p: string) => boolean | void) => {
@@ -714,7 +715,7 @@ try {
     const b1 = above('fix-own-link-above', (p) => { mkdirSync(path.join(p, 'videos', 'w', 'languages'), { recursive: true }); symlinkSync(path.join(p, 'videos', 'v'), path.join(p, 'videos', 'w', 'languages', 'xx'), 'junction'); })!;
     const b2 = above('fix-own-video-alias', (p) => symlinkSync(path.join(p, 'videos', 'v'), path.join(p, 'videos', 'v2'), 'junction'))!;
     expect('srt: nothing heard, a link elsewhere among the videos leading to a folder the older copy is in: refused, the link named, the file kept',
-      b1.code === 2 && b1.kept && /but videos\/w\/languages\/xx is a link to videos\/v, a folder it is in[^\n]*Nothing was changed: undo that link/.test(b1.out)
+      b1.code === 2 && b1.kept && /videos\/v\/languages\/en\/subtitles\.en\.srt: that is videos\/w's too: videos\/w\/languages\/xx\/languages\/en\/subtitles\.en\.srt, in its folder \(videos\/v\/languages\/en\/ and videos\/w\/languages\/xx\/languages\/en\/ are one folder, through a link\)[^\n]*Nothing was changed: unlink that folder/.test(b1.out)
       && b2.code === 2 && b2.kept && /but videos\/v2 is a link to videos\/v, a folder it is in/.test(b2.out), b1.out + b2.out);
     const b3 = above('fix-own-file-link', (p) => {
       mkdirSync(path.join(p, 'videos', 'w', 'youtube'), { recursive: true });
@@ -753,8 +754,8 @@ try {
     const stretch = (from: string, to: string) => runIn(sp, ['--video', 'v', '--lang', 'en', '--from', from, '--to', to, '--vertical', '--out', 'videos/v/shorts/teaser/en.srt']);
     const s1 = stretch('3', '5'), s1kept = existsSync(sf) && readFileSync(sf, 'utf8') === orig;
     const s2 = stretch('0', '3'), s2kept = existsSync(sf) && readFileSync(sf, 'utf8') === orig;
-    expect('srt --from/--to: another video\'s shorts/teaser/ a junction to this video\'s: the only SRT both read is neither removed (nothing heard) nor replaced (heard), the link named',
-      [s1, s2].every((x) => x.code === 2 && /but videos\/w\/shorts\/teaser is a link to videos\/v\/shorts\/teaser, a folder it is in, so it is read there too\. Nothing was changed: undo that link/.test(x.out)) && s1kept && s2kept,
+    expect('srt --from/--to: another video\'s shorts/teaser/ a junction to this video\'s: the only SRT both read is neither removed (nothing heard) nor replaced (heard), w named',
+      [s1, s2].every((x) => x.code === 2 && /--out videos\/v\/shorts\/teaser\/en\.srt: that is videos\/w's too: videos\/w\/shorts\/teaser\/en\.srt, in its folder \(videos\/v\/shorts\/teaser\/ and videos\/w\/shorts\/teaser\/ are one folder, through a link\)[^\n]*Nothing was changed/.test(x.out)) && s1kept && s2kept,
       s1.out + s2.out);
     // (2) a folder the proof can't read: videos/w/languages/en a junction to videos/v/youtube/, which holds the only
     // SRT, and videos/w/languages/ unreadable. Taken for empty, the link was missed, and a run with nothing heard
@@ -829,6 +830,62 @@ try {
         f1.code === 2 && !existsSync(path.join(fp, 'videos', 'v', 'languages', 'en', 'subtitles.en.srt'))
         && /isn't there yet[^\n]*but videos\/w\/youtube\/subtitles\.en\.srt is a link to videos\/v\/languages\/en\/subtitles\.en\.srt, so it is read there too/.test(f1.out), f1.out);
     } else console.log('skip  srt: a file link elsewhere to a destination not made yet (this system makes no links to files: on Windows, developer mode)');
+    // codex's twenty-second review: chains of links that leave a video and come back. The walk took where a link led
+    // and stopped there, so a link in that place went unseen: videos/w/languages/ a junction to shared/, and shared/en/
+    // one to videos/v/youtube/, and a run for v with nothing heard removed both files, w's only upload with them;
+    // shared/en/ to videos/v/languages/en/ had v's text replace w's; to outside/english/, words given by path removed
+    // the file w uploads; and videos/w/languages/en/ a junction to elsewhere/alias, itself one to a v folder not made
+    // yet, had a run for v write w's upload. Now a video's reach is every place its links lead to, and on through the
+    // links there, each followed to the end: what w reaches is w's. And a loop of links ends, and a folder there that
+    // can't be read is no proof
+    const chain = (name: string, files: Record<string, string>, links: [string, string][]) => {
+      const p = project(name, 5, { 'videos/w/video.json': wjson, ...files });
+      mkdirSync(path.join(p, 'videos', 'w', 'youtube'), { recursive: true });
+      for (const [l, to] of links) { mkdirSync(path.dirname(path.join(p, l)), { recursive: true }); symlinkSync(path.join(p, to), path.join(p, l), 'junction'); }
+      return p;
+    };
+    const has = (p: string, f: string, body: string) => existsSync(path.join(p, f)) && readFileSync(path.join(p, f), 'utf8') === body;
+    const cb = chain('fix-chain-back', { 'videos/v/data/words.json': late, 'videos/v/languages/en/subtitles.en.srt': recent, 'videos/v/youtube/subtitles.en.srt': orig },
+      [['videos/w/languages', 'shared'], ['shared/en', 'videos/v/youtube']]);
+    const cb1 = runIn(cb, ['--video', 'v', '--lang', 'en']);
+    const cr = chain('fix-chain-replace', { 'videos/v/data/words.json': heard, 'videos/v/languages/en/subtitles.en.srt': recent },
+      [['videos/w/languages', 'shared'], ['shared/en', 'videos/v/languages/en']]);
+    const cr1 = runIn(cr, ['--video', 'v', '--lang', 'en']);
+    const co = chain('fix-chain-outside', { 'media/data/words.json': late, 'outside/english/subtitles.en.srt': orig },
+      [['videos/w/languages', 'shared'], ['shared/en', 'outside/english']]);
+    const co1 = runIn(co, ['--words', 'media/data/words.json', '--duration', '5', '--lang', 'en', '--out', 'outside/english/subtitles.en.srt']);
+    const cd = chain('fix-chain-dangling', { 'videos/v/data/words.json': heard }, [['elsewhere/alias', 'videos/v/languages/en'], ['videos/w/languages/en', 'elsewhere/alias']]);
+    const cd1 = runIn(cd, ['--video', 'v', '--lang', 'en']);
+    expect('srt: a chain of links out of another video and back (w\'s languages/ to shared/, shared/en/ to this video\'s youtube/ or languages/en/, or outside, or to a folder not made yet): nothing removed, replaced or written, w named',
+      cb1.code === 2 && has(cb, 'videos/v/languages/en/subtitles.en.srt', recent) && has(cb, 'videos/v/youtube/subtitles.en.srt', orig)
+      && /videos\/v\/youtube\/subtitles\.en\.srt, the one uploaded while videos\/v\/languages\/en\/ has none, would stay[^\n]*but it is videos\/w's too: videos\/w\/languages\/en\/subtitles\.en\.srt, where its subtitles are read from \(videos\/v\/youtube\/ and videos\/w\/languages\/en\/ are one folder, through a link\)[^\n]*Nothing was changed/.test(cb1.out)
+      && cr1.code === 2 && has(cr, 'videos/v/languages/en/subtitles.en.srt', recent)
+      && /videos\/v\/languages\/en\/subtitles\.en\.srt: that is videos\/w's too: videos\/w\/languages\/en\/subtitles\.en\.srt, where its subtitles are read from[^\n]*Nothing was changed/.test(cr1.out)
+      && co1.code === 2 && has(co, 'outside/english/subtitles.en.srt', orig)
+      && /--out outside\/english\/subtitles\.en\.srt: that is in videos\/w\/, a project video's folder \(its subtitles: videos\/w\/languages\/en\/subtitles\.en\.srt\), and --words never writes or removes a project video's files/.test(co1.out)
+      && cd1.code === 2 && !existsSync(path.join(cd, 'videos', 'v', 'languages', 'en', 'subtitles.en.srt'))
+      && /videos\/v\/languages\/en\/subtitles\.en\.srt: that is videos\/w's too: videos\/w\/languages\/en\/subtitles\.en\.srt, where its subtitles are read from[^\n]*Nothing was changed/.test(cd1.out),
+      [cb1, cr1, co1, cd1].map((x) => x.out).join('\n'));
+    // (three links on, and a loop: videos/w/languages/ to ring/a/, ring/a/next/ to ring/b/, ring/b/next/ back to
+    // ring/a/, and ring/b/en/ to this video's youtube/)
+    const cl = chain('fix-chain-ring', { 'videos/v/data/words.json': late, 'videos/v/youtube/subtitles.en.srt': orig },
+      [['videos/w/languages', 'ring/a'], ['ring/a/next', 'ring/b'], ['ring/b/next', 'ring/a'], ['ring/b/en', 'videos/v/youtube']]);
+    const cl1 = runIn(cl, ['--video', 'v', '--lang', 'en']);
+    expect('srt: three links on from another video, through a loop of links, to the older copy\'s folder: the walk ends, nothing heard, refused, w named, the file kept',
+      cl1.code === 2 && has(cl, 'videos/v/youtube/subtitles.en.srt', orig)
+      && /but it is videos\/w's too: videos\/w\/languages\/next\/en\/subtitles\.en\.srt, in its folder[^\n]*Nothing was changed/.test(cl1.out), cl1.out);
+    // (a folder that can't be read in a place a link leads to: videos/w/languages/ to shared/, and shared/locked/,
+    // unreadable, holding a junction to the older copy's folder)
+    const cu = chain('fix-chain-unread', { 'videos/v/data/words.json': late, 'videos/v/youtube/subtitles.en.srt': orig },
+      [['videos/w/languages', 'shared'], ['shared/locked/en', 'videos/v/youtube']]);
+    const cuLocked = path.join(cu, 'shared', 'locked');
+    if (unreadable(cuLocked)) {
+      let cu1 = { code: -1 as number | null, out: '' };
+      try { cu1 = runIn(cu, ['--video', 'v', '--lang', 'en']); } finally { readable(cuLocked); }
+      expect('srt: a folder that can\'t be read where another video\'s link leads: nothing heard, refused, the folder by that video\'s path and the error named, the file kept',
+        cu1.code === 2 && has(cu, 'videos/v/youtube/subtitles.en.srt', orig)
+        && /whether it is can't be told: videos\/w\/languages\/locked couldn't be read \(E[A-Z]+: [^)]*\), and a link there could lead to it\. Nothing was changed: make that readable/.test(cu1.out), cu1.out);
+    } else console.log('skip  srt: a folder the proof can\'t read where a link leads (this user reads every folder: root)');
   }
   {
     // a translated excerpt over the original voice showed words across a silence: two sentences 0-1 s and 10-11 s

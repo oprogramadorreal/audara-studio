@@ -234,10 +234,10 @@ that file gets the new words. `youtube.ts srt`, the older command, writes them t
 `languages/<code>/` has none, even after a run with nothing heard removed the file; a run with nothing heard
 that removes `languages/<code>/`'s copy removes the older one too, so it isn't read as current again. A run
 replaces or removes an existing subtitle file only when it is plainly the video's own: no link on its path or at
-it, no link anywhere in the project's videos leading to it or to a folder above it, and not inside another
-video's folder. Otherwise it stops (exit 2) and names the link, which is the user's to undo, and it never ends
-with a stale copy still the one uploaded; a folder it can't read stops it too, since a link there could lead to
-the file. `--words` writes nothing in a project video's folder: `--video` does, with the project's checks. Nothing is moved, so no paid file is made again; a new language goes in
+it, and no other video reaching it: not in another video's folder, nor anywhere that folder's links lead, on
+through the links there, each followed to its end. Otherwise it stops (exit 2) and names the video or the link,
+which is the user's to undo, and it never ends with a stale copy still the one uploaded; a folder it can't read
+stops it too, since a link there could lead to the file, and so do links reaching past 200,000 entries. `--words` writes nothing in a project video's folder: `--video` does, with the project's checks. Nothing is moved, so no paid file is made again; a new language goes in
 `languages/`, and where both places hold one, `languages/` is read and the other named as an older copy.
 
 ## Sources
