@@ -841,8 +841,9 @@ try {
   // (2) no mix: the words naming takes/b.wav, takes/ empty, takes/B.wav played from 0 s in a 2 s video. Where the
   // folder can't be asked how it compares the names, whether B.wav is theirs can't be told: a stretch from 1 s, with
   // "Hello." outside it either way, hears nothing where that can be told, and is refused, clip.srt kept (it was
-  // removed). Where the folder answers (B.wav, another name), nothing is left untold, and clip.srt goes, as it does
-  // once takes/b.wav is back: a short's captions left stale would be burned in
+  // removed). Where the folder answers (B.wav, another name), nothing is left untold, as once takes/b.wav is back:
+  // clip.srt is kept then too, named, to delete if the stretch has no speech (codex's thirty-second review: no run
+  // that hears nothing removes a file; one wrongly settled removed a short's captions). Deleted, none, exit 0
   const up = path.join(root, 'r30-stretch-untold'), takesDoc = { language: 'en', audio: 'takes/b.wav', ...one('Hello.', 0.2, 0.8) };
   const svd = put(path.join(up, 'videos', 'v'), { 'video.json': JSON.stringify({ fps: 30, duration: 2, audio: [{ file: 'takes/B.wav', at: 0, from: 0, dur: 1 }] }), 'data/words.json': JSON.stringify(takesDoc) });
   mkdirSync(path.join(svd, 'takes'), { recursive: true });
@@ -852,11 +853,14 @@ try {
   writeFileSync(path.join(svd, 'takes', 'b.wav'), takeB);
   writeFileSync(path.join(up, 'clip.srt'), CLIP);
   const un2 = clipped(up, '1', '2');
+  rmSync(path.join(up, 'clip.srt'), { force: true });
+  const un3 = clipped(up, '1', '2');
+  const kept = (x: typeof un1) => x.code === 2 && x.clip === CLIP && /nothing is heard in this stretch \(between 1\.00 s and 2\.00 s\), and there is no note there; clip\.srt holds captions from before, and nothing was removed: delete it yourself if this stretch has no speech, then run again/.test(x.out);
   const untoldOk = asked === undefined ? ut.settled === false && un1.code === 2 && un1.clip === CLIP
       && /none of videos\/v\/data\/words\.json's words is heard in that stretch where that can be told, but whether takes\/B\.wav[^\n]*\(clip\.srt stays as it was\)/.test(un1.out)
-    : ut.settled === true && un1.code === 0 && un1.clip === '(gone)';
-  expect(`subtitles.ts: a stretch hearing none of the words removes its file only when where they are heard was told (${asked === undefined ? 'B.wav, which may be theirs: refused, clip.srt kept' : 'this folder tells B.wav apart: removed'}); takes/b.wav back, nothing untold, removed`,
-    untoldOk && un2.code === 0 && un2.clip === '(gone)' && /No subtitles between 1\.00 s and 2\.00 s/.test(un2.out), JSON.stringify({ asked, settled: ut.settled, unresolved: ut.unresolved, un1, un2 }));
+    : ut.settled === true && kept(un1);
+  expect(`subtitles.ts: a stretch hearing none of the words never removes its file (${asked === undefined ? 'B.wav, which may be theirs: refused, clip.srt kept' : 'this folder tells B.wav apart: kept, named'}); takes/b.wav back, nothing untold, kept and named; deleted, none (exit 0)`,
+    untoldOk && kept(un2) && un3.code === 0 && un3.clip === '(gone)' && /No subtitles between 1\.00 s and 2\.00 s/.test(un3.out), JSON.stringify({ asked, settled: ut.settled, unresolved: ut.unresolved, un1, un2, un3 }));
 
   // (14) codex's thirty-first review (1): take A mixed at 0 s and B at 1 s, the words naming audio/b.wav ("Hello." at
   // 1.6 s in B), B moved to other/b.wav since; the video (1.5 s) plays the mix's first half second, then other/b.wav
@@ -886,6 +890,41 @@ try {
     && a2.at === 'Hello.@1.1' && a2.code === 0, JSON.stringify({ a0, ambiguous: movedT.ambiguous, notes: movedT.notes, a2 }));
   expect('subtitles.ts: with the take and the mix moved away, the file holding "Hello." is kept, nothing written (exit 2), never replaced by the note alone',
     a1.code === 2 && a1.srt === a0.srt, JSON.stringify({ a0, a1 }));
+
+  // (15) codex's thirty-second review, from before it: the words naming audio/b.wav with its audioSha256 (a 440 Hz
+  // take), "Hello." at 0.2-0.8 s; the video (2 s) plays only other/b.wav, another recording (880 Hz), at 1 s. Heard at
+  // their own times, a stretch from 0 to 1 s writes "Hello." to clip.srt; other/b.wav moved away, refused, kept. Then
+  // audio/b.wav moved away too: other/b.wav, the one file played with that name, was taken for theirs by its name
+  // alone, "Hello." at 1.2 s, settled, and clip.srt was removed. Not there, it may be theirs or not (no sha256 can be
+  // compared): taken both ways, which can't be told, and nothing is placed; the stretch is refused, clip.srt kept
+  const dp = path.join(root, 'r32-digest-both-gone'), dDoc = { language: 'en', audio: 'audio/b.wav', audioSha256: sha(sine(440, 2)), ...one('Hello.', 0.2, 0.8) };
+  const dvd = put(path.join(dp, 'videos', 'v'), { 'video.json': JSON.stringify({ fps: 30, duration: 2, audio: [{ file: 'other/b.wav', at: 1, from: 0, dur: 1 }] }),
+    'data/words.json': JSON.stringify(dDoc), 'audio/b.wav': sine(440, 2), 'other/b.wav': sine(880, 2) });
+  const d0 = { at: heardAt(dvd, dDoc), ...clipped(dp, '0', '1') };
+  renameSync(path.join(dvd, 'other', 'b.wav'), path.join(dp, 'moved-other.wav'));
+  const d1 = clipped(dp, '0', '1');
+  renameSync(path.join(dvd, 'audio', 'b.wav'), path.join(dp, 'moved-audio.wav'));
+  const digestT = H.wordsTiming(dvd, dDoc), d2 = clipped(dp, '0', '1');
+  expect('wordsTiming and subtitles.ts: with an audioSha256, a file played with the name of theirs, not there, is never theirs for its name alone: the named take gone too, "Hello." at 1.2 s or at 0.2 s, which can\'t be told, nothing placed, the stretch refused and clip.srt kept (it was removed)',
+    d0.at === 'Hello.@0.2' && d0.code === 0 && /Hello\./.test(d0.clip) && d1.code === 2 && d1.clip === d0.clip
+    && !digestT.pieces.length && digestT.settled === false && /whether other\/b\.wav, which video\.json plays, is the file data\/words\.json was timed on can't be told: it has the name data\/words\.json gives that file \(audio\/b\.wav\), but isn't there, so what it holds can't be compared with the sha256 they keep \(audioSha256\)/.test(digestT.ambiguous ?? '')
+    && d2.code === 2 && d2.clip === d0.clip, JSON.stringify({ d0, d1, ambiguous: digestT.ambiguous, notes: digestT.notes, d2 }));
+  // (and the mix its record holds, still playing the take once (B at 1 s, "Hello." at 1.2 s), with other/b.wav, the
+  // same take, played raw at 2 s: "Hello." twice, at 1.2 and 2.2 s. Both raw files moved away, other/b.wav was taken
+  // for theirs by its name, "Hello. Hello." for sure; it may be the take or not, so once or twice can't be told, and
+  // nothing is placed; back, twice again)
+  const tp = path.join(root, 'r32-mix-and-raw'), tDoc = { language: 'en', audio: 'audio/b.wav', audioSha256: sha(takeB), ...one('Hello.', 0.2, 0.8) };
+  const tvd = mixedProject(tp, { 'video.json': JSON.stringify({ fps: 30, duration: 3, audio: [{ file: 'audio/mix.wav', at: 0, from: 0, dur: 2 }, { file: 'other/b.wav', at: 2, from: 0, dur: 1 }] }),
+    'audio/a.wav': sine(440, 1), 'audio/b.wav': takeB, 'other/b.wav': takeB }, abPlan('audio'), tDoc);
+  const mt0 = heardAt(tvd, tDoc);
+  renameSync(path.join(tvd, 'audio', 'b.wav'), path.join(tp, 'moved-audio.wav'));
+  renameSync(path.join(tvd, 'other', 'b.wav'), path.join(tp, 'moved-other.wav'));
+  const mtT = H.wordsTiming(tvd, tDoc);
+  renameSync(path.join(tp, 'moved-other.wav'), path.join(tvd, 'other', 'b.wav'));
+  const mt2 = heardAt(tvd, tDoc);
+  expect(`wordsTiming: the mix playing the take once and other/b.wav, the take too, raw: "Hello." twice; both raw files moved away, other/b.wav may be the take or not, so once or twice can't be told, nothing placed (it said "Hello. Hello." for sure); back, twice (${howMixed()})`,
+    mt0 === 'Hello.@1.2 Hello.@2.2' && !mtT.pieces.length && mtT.settled === false && /whether other\/b\.wav, which video\.json plays, is the file data\/words\.json was timed on can't be told/.test(mtT.ambiguous ?? '')
+    && mt2 === 'Hello.@1.2 Hello.@2.2', JSON.stringify({ mt0, ambiguous: mtT.ambiguous, notes: mtT.notes, mt2 }));
 } finally {
   for (let i = 0; i < 20; i++) { try { rmSync(root, { recursive: true, force: true }); break; } catch { await Bun.sleep(200); } }
 }

@@ -81,11 +81,14 @@
 //            the sha256 the mix's record kept for that path while the record holds (that path before another
 //            name for the same file now, a hard link made since), whatever is there now, else
 //            the sha256 now of the file there, which finds the mix's placements of it too; else a path the words
-//            name; else its name, when only one file played has it; found among every file played, the mix too);
+//            name; else its name, when only one file played has it and no sha256 tells theirs; found among every
+//            file played, the mix too);
 //            put on the video's clock by video.json's segments, to the microsecond, until the video's end (where
 //            the render ends it, in whole frames, before it is rendered). Narration heard nowhere needs no
-//            subtitles, and a language's file then is stale unless it holds only what subtitles.ts writes then
-//            (its notes, a dub placed from its translation: heard.ts's rules). A name two files played share,
+//            subtitles, and a language's subtitles.<code>.srt then is stale unless it is what subtitles.ts writes
+//            then, byte for byte (a line's end CRLF or LF alike: its --print, run beside heard.ts, for each language
+//            with such a file; where that run stops, whether it is stale can't be told, and neither of two copies is
+//            called one to upload). A file it can't read is said for its language. A name two files played share,
 //            nothing saying which: where it is heard can't be told, so the subtitles can't be judged (nor is either
 //            of two copies called one to upload), which --full fails (a warning without it) until data/words.json
 //            gives the file's path or audioSha256. With --full, a language's translated sentence (its narration.txt,
@@ -1168,6 +1171,31 @@ async function heard(): Promise<typeof import('../../soundtrack/scripts/heard.ts
   return heardModule ??= await import(HEARD_TS);
 }
 
+// what soundtrack's subtitles.ts, beside heard.ts, writes now for a language of a video (--print: nothing written),
+// each asked once. check compares a language's subtitles with it where none of the narration is heard, rather than
+// say again what that run writes: its own copy of those rules let spoken cues through, review after review
+const SUBTITLES_TS = path.join(path.dirname(HEARD_TS), 'subtitles.ts');
+const prints = new Map<string, { out?: Buffer; none?: boolean; why?: string }>();
+/** subtitles.ts --video `video` --lang `code` --print in project `proj` (--duration as check was given it): the
+ *  bytes it would write; `none`, nothing to write (exit 3); `why`, why it stops (exit 2), or can't be run. */
+function printedFor(proj: string, video: string, code: string): { out?: Buffer; none?: boolean; why?: string } {
+  const k = `${proj}\n${video}\n${code}`;
+  if (!prints.has(k)) prints.set(k, (() => {
+    const run = `soundtrack's subtitles.ts --video ${video} --lang ${code}`;
+    if (!existsSync(SUBTITLES_TS)) return { why: `${run} says what it writes, and it isn't at ${SUBTITLES_TS}` };
+    const args = ['--video', video, '--lang', code, '--print', '--root', proj, ...(opt('duration') ? ['--duration', opt('duration')!] : [])];
+    let r: ReturnType<typeof Bun.spawnSync>;
+    try { r = Bun.spawnSync([process.execPath, SUBTITLES_TS, ...args], { cwd: proj, stdout: 'pipe', stderr: 'pipe' }); }
+    catch (e) { return { why: `${run} couldn't be run (${(e as Error).message})` }; }
+    if (r.exitCode === 0) return { out: Buffer.from(r.stdout as Uint8Array) };
+    if (r.exitCode === 3) return { none: true };
+    const lines = (r.stderr?.toString() ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const said = (lines.find((l) => l.startsWith('subtitles: ')) ?? lines.find((l) => /^(error|\w*Error)\b/.test(l)) ?? '').replace(/^subtitles: /, '');
+    return { why: `${run} stops${said ? ` (${said.length > 400 ? `${said.slice(0, 400)}...` : said})` : ` (exit ${r.exitCode})`}` };
+  })());
+  return prints.get(k)!;
+}
+
 /** Whether any of the video's narration is heard in it: a word of data/words.json somewhere the video plays it (its
  *  mix, or the file it was timed on, on the video's clock), before the video's end. One that never plays (a voice
  *  block after the end, between the segments that play the mix) has no subtitles to give. `unsure`: why that can't
@@ -1864,64 +1892,32 @@ async function checkFolder(dir: string, video?: string, proj?: string): Promise<
   const staged = !langCode && !top && vdir && existsSync(path.join(vdir, 'video.json')) ? ownSubtitles(vdir) : undefined;
   const stagedOwn = staged ? srtsIn(dir).filter((f) => { const m = /^subtitles\.(.+)\.srt$/i.exec(path.basename(f)); return !!m && staged.isOwn(m[1]); }) : [];
   // (whether the video's timed narration is heard, as subtitles.ts and snap read it (heard.ts): a language's
-  // subtitles while none is are stale, unless they hold only what subtitles.ts writes then: its notes, and a dub
-  // placed from the language's translation, the voice they follow then (heard.ts's placementFlaw, placedFromText,
-  // heardIn, notesFileOf and notesCues, the rules subtitles.ts reads; cueTexts, what the file holds). Asked before any
-  // file is called one to upload)
+  // subtitles while none is are stale unless they are what subtitles.ts writes then, byte for byte (a line's end CRLF
+  // or LF alike): its notes, a dub's words, as it places them; its --print says, and nothing is written. Asked before
+  // any file is called one to upload)
   const narration: { heard: boolean; unsure?: string; words: number } = video && proj ? await narrationHeard(path.join(proj, 'videos', video), video, proj) : { heard: false, words: 0 };
   const timed = narration.heard;
-  const H = vdir && !timed && !narration.unsure && narration.words ? await heard() : undefined;
-  const videoEnd = H ? (await videoLength(path.join(vdir!, 'youtube'), video, proj)).seconds ?? Infinity : Infinity;
   const codeOf = (f: string) => /^subtitles\.(.+)\.srt$/i.exec(path.basename(f))?.[1] ?? '';
+  // (judged by what subtitles.ts writes: none of the narration heard, as that can be told, in a video with its
+  // data/words.json, the words that run times them on. Without it, no run writes them)
+  const judged = !!vdir && !!video && !!proj && !timed && !narration.unsure && existsSync(path.join(vdir, 'data', 'words.json'));
   // (a file that couldn't be read, locked say: what it would tell can't be told, for this language alone)
   const unreadWhy = (e: unknown, f: string) => `${relV((e as { path?: string }).path ?? f)} couldn't be read (${(e as { code?: string }).code ?? (e as Error).message})`;
-  /** What subtitles.ts writes for language c while none of the narration is heard (each subtitle's text, bare): the
-   *  notes it places, and the words of a dub placed from its translation, those in the video. A string: why that
-   *  can't be told (a placement or notes it can't read, a file that couldn't be read). */
-  const givens = new Map<string, { notes: Set<string>; dub: string } | string>();
-  const givenOf = (c: string) => {
-    if (!givens.has(c)) givens.set(c, (() => {
-      const pkg = langAssets(path.join(vdir!, 'youtube', c)), text = path.join(pkg, 'narration.txt'), placed = path.join(vdir!, 'dub', c, 'data', 'words-placed.json');
-      let reading = placed;
-      try {
-        let dub = '';
-        if (existsSync(text) && existsSync(placed)) {
-          let doc: any;
-          try { doc = JSON.parse(readText(placed)); } catch (e) { if ((e as { code?: string }).code) throw e; return `${relV(placed)}, the dub placed for ${c}, isn't JSON that can be read`; }
-          const flaw = H!.placementFlaw(doc);
-          if (flaw) return `${relV(placed)}, the dub placed for ${c}, can't be read as a placement (${flaw})`;
-          reading = text;
-          if (H!.placedFromText(doc, H!.paragraphsOf(readText(text)))) dub = doc.lines.flatMap((l: any) => l.words).filter((w: any) => H!.heardIn(w, 0, videoEnd)).map((w: any) => H!.bare(w.w)).join('');
-        }
-        reading = pkg;
-        const n = H!.notesFileOf(vdir!, c);
-        reading = n.file;
-        const notes = existsSync(n.file) ? H!.notesCues(n.file, videoEnd) : [];
-        if (!notes) return `${relV(n.file)}, its notes, has a line subtitles.ts can't read`;
-        return { notes: new Set(notes), dub };
-      } catch (e) { return unreadWhy(e, reading); }
-    })());
-    return givens.get(c)!;
-  };
+  const lf = (b: Buffer) => b.toString('latin1').replace(/\r\n/g, '\n');
   /** Whether `f`, language c's own subtitles (subtitles.<code>.srt: another file, an export of its own, is the run
-   *  that made it's to say), is stale: true, none of the narration heard and it holds a subtitle subtitles.ts
-   *  wouldn't write then; false, not (the narration heard, or none timed); a string, why that can't be told (where
-   *  the narration is heard, too). */
-  const verdicts = new Map<string, boolean | string>();
-  const staleOf = (f: string, c: string): boolean | string => {
-    if (narration.unsure) return `where the narration (videos/${video}/data/words.json) is heard can't be told`;
-    if (!H || !vdir) return false;
-    const k = path.resolve(f);
-    if (!verdicts.has(k)) verdicts.set(k, (() => {
-      const g = givenOf(c);
-      if (typeof g === 'string') return g;
-      if (!g.notes.size && !g.dub) return true;
-      let had: string[] | undefined;
-      try { had = H.cueTexts(f); } catch (e) { return unreadWhy(e, f); }
-      if (!had) return `${relV(f)} can't be read as SubRip`;
-      return had.some((t) => !g.notes.has(t) && !(g.dub && g.dub.includes(t)));
-    })());
-    return verdicts.get(k)!;
+   *  that made it's to say), is current, stale or can't be told: none of the narration heard, current only when it
+   *  is what subtitles.ts --print gives (stale: other bytes, or `none`, nothing to give); where it is heard, current;
+   *  `why`, what can't be told (where it is heard, a run that stops, a file that couldn't be read). */
+  type Verdict = { st: 'current' } | { st: 'stale'; none: boolean } | { st: 'unknown'; why: string };
+  const staleOf = (f: string, c: string): Verdict => {
+    if (narration.unsure) return { st: 'unknown', why: `where the narration (videos/${video}/data/words.json) is heard can't be told` };
+    if (!judged) return { st: 'current' };
+    const p = printedFor(proj!, video!, c);
+    if (p.why) return { st: 'unknown', why: p.why };
+    if (p.none) return { st: 'stale', none: true };
+    let had: Buffer;
+    try { had = readFileSync(f); } catch (e) { return { st: 'unknown', why: unreadWhy(e, f) }; }
+    return lf(had) === lf(p.out!) ? { st: 'current' } : { st: 'stale', none: false };
   };
   let srts: string[];
   if (langCode) {
@@ -1935,9 +1931,9 @@ async function checkFolder(dir: string, video?: string, proj?: string): Promise<
         // (the file there called one to upload only when it isn't stale itself: judged for the language's own,
         // subtitles.<code>.srt, alone. Where that can't be told, neither is called one to delete)
         const managed = path.basename(f).toLowerCase() === `subtitles.${langCode.toLowerCase()}.srt`;
-        const st = managed && existsSync(now) ? staleOf(now, langCode) : false, del = leave(f, 'this one') ?? 'delete this one';
+        const st: Verdict = managed && existsSync(now) ? staleOf(now, langCode) : { st: 'current' }, del = leave(f, 'this one') ?? 'delete this one';
         add('warn', relV(f), `an older copy: this language's subtitles are in ${relV(assets!)}/ now${why}, so this file isn't the one to upload; ${!existsSync(now) ? `soundtrack's subtitles.ts --video ${video} --lang ${langCode} writes ${relV(path.join(assets!, `subtitles.${langCode}.srt`))}`
-          : st === false ? `upload ${relV(now)} and ${del}` : st === true ? `nor is ${relV(now)}, stale (below); ${del}` : `whether ${relV(now)} is can't be told yet (${st}), so keep both until it can`}`);
+          : st.st === 'current' ? `upload ${relV(now)} and ${del}` : st.st === 'stale' ? `nor is ${relV(now)}, stale (below); ${del}` : `whether ${relV(now)} is can't be told yet (${st.why}), so keep both until it can`}`);
       }
       if (existsSync(path.join(dir, 'mix.wav')) && !(existsSync(path.join(assets!, 'mix.wav')) && oneFile(path.join(dir, 'mix.wav'), path.join(assets!, 'mix.wav')))) add('warn', relV(path.join(dir, 'mix.wav')), `an older copy: this language's dubbed track is ${relV(path.join(assets!, 'mix.wav'))} now${why}, so this one isn't the track to upload; dub.py mix writes it there`);
     } else if (vdir) {
@@ -1961,8 +1957,8 @@ async function checkFolder(dir: string, video?: string, proj?: string): Promise<
       // (the current one called one to upload only when it isn't stale itself. Where that can't be told, neither is
       // called one to delete)
       const st = staleOf(path.join(vdir!, 'languages', c, `subtitles.${c}.srt`), c), del = leave(f, 'the other') ?? 'delete the other';
-      add('warn', `subtitles.${c}.srt`, `two copies: youtube/subtitles.${c}.srt is the older one, no longer written once languages/${c}/subtitles.${c}.srt is there (subtitles.ts and youtube.ts srt both write that one); ${st === false ? `upload languages/${c}/subtitles.${c}.srt and ${del}`
-        : st === true ? `neither is one to upload while languages/${c}/subtitles.${c}.srt is stale (below); ${del}` : `whether languages/${c}/subtitles.${c}.srt is one to upload can't be told yet (${st}), so keep both until it can`}`);
+      add('warn', `subtitles.${c}.srt`, `two copies: youtube/subtitles.${c}.srt is the older one, no longer written once languages/${c}/subtitles.${c}.srt is there (subtitles.ts and youtube.ts srt both write that one); ${st.st === 'current' ? `upload languages/${c}/subtitles.${c}.srt and ${del}`
+        : st.st === 'stale' ? `neither is one to upload while languages/${c}/subtitles.${c}.srt is stale (below); ${del}` : `whether languages/${c}/subtitles.${c}.srt is one to upload can't be told yet (${st.why}), so keep both until it can`}`);
     }
   }
   for (const f of srts) checkSrt(f, len, add);
@@ -2000,24 +1996,25 @@ async function checkFolder(dir: string, video?: string, proj?: string): Promise<
   // can't be told, a name two files played share: whether they are needed, and where their cues go, can't be
   // judged, and subtitles.ts won't make them until data/words.json says which file. A problem for --full)
   if (narration.unsure) add(full ? 'FAIL' : 'warn', 'subtitles', `where the narration (videos/${video}/data/words.json) is heard can't be told, so the subtitles can't be judged (whether the package needs them, and where their cues go): ${narration.unsure}`);
-  // (subtitles of the video's narration while none of it is heard: stale, their words never played. subtitles.ts
-  // writes none then and removes nothing, so they stay until deleted: never called fine. Nor are they when they hold
-  // a subtitle other than what it writes then, its notes or a dub's (a note left beside words it no longer plays):
-  // that run stops too while they are there. One to delete only when it is plainly the video's own, as an older copy
-  // is (leave): one another video reaches is named with it, and left. Where whether they are stale can't be told
-  // (notes or a dub subtitles.ts can't read, a file that couldn't be read), never one to delete: run it, then check
-  // again. Where the narration is heard can't be told, the finding above says so for them all)
+  // (subtitles of the video's narration while none of it is heard: stale unless they are what subtitles.ts writes then,
+  // byte for byte, its notes or a dub's words (a note left beside words it no longer plays, a dub's placement from
+  // before, an empty transcript: other bytes). That run removes nothing, and stops while they are there, so they stay
+  // until deleted: never called fine. One to delete only when it is plainly the video's own, as an older copy is
+  // (leave): one another video reaches is named with it, and left. Where whether they are stale can't be told (that
+  // run stops, a file that couldn't be read), never one to delete: run it to see why, then check again. Where the
+  // narration is heard can't be told, the finding above says so for them all)
   const current = langCode ? srtsIn(assets!).filter((f) => path.basename(f).toLowerCase() === `subtitles.${langCode.toLowerCase()}.srt`) : [...own.srts, ...stagedOwn];
-  const stale = narration.unsure ? [] : current.filter((f) => staleOf(f, langCode ?? codeOf(f)) !== false);
+  const stale = narration.unsure ? [] : current.filter((f) => staleOf(f, langCode ?? codeOf(f)).st !== 'current');
   for (const f of stale) {
-    const c = langCode ?? codeOf(f), st = staleOf(f, c);
-    if (st !== true) { add('warn', relV(f), `none of the narration (videos/${video}/data/words.json) is heard in the video, and whether these subtitles hold only what subtitles.ts writes then (its notes, a dub's words) can't be told: ${st}. Run soundtrack's subtitles.ts --video ${video} --lang ${c}, then check again`); continue; }
-    const g = givenOf(c), gives = typeof g !== 'string' && (g.notes.size > 0 || !!g.dub), it = leave(f, 'this file');
-    add(full ? 'FAIL' : 'warn', relV(f), `stale: none of the narration (videos/${video}/data/words.json) is heard in the video, so ${gives ? 'subtitles.ts writes only its notes or its dub\'s words then, and these subtitles hold others, words it never plays (that run stops while they are there)' : 'these subtitles show words it never plays (subtitles.ts writes none then, and removes nothing)'}. ${it ? `${it[0].toUpperCase()}${it.slice(1)}`
-      : `If the video has no speech now, delete this file${gives ? `, then run soundtrack's subtitles.ts --video ${video} --lang ${c} again; if it has, subtitles.ts` : `; if it has, soundtrack's subtitles.ts --video ${video} --lang ${c}`} says why its words aren't heard`}`);
+    const c = langCode ?? codeOf(f), st = staleOf(f, c), run = `soundtrack's subtitles.ts --video ${video} --lang ${c}`;
+    if (st.st === 'unknown') { add('warn', relV(f), `none of the narration (videos/${video}/data/words.json) is heard in the video, and whether these subtitles are what subtitles.ts writes then (its notes, a dub's words) can't be told: ${st.why}. Run ${run} to see why, then check again`); continue; }
+    if (st.st !== 'stale') continue;
+    const it = leave(f, 'this file');
+    add(full ? 'FAIL' : 'warn', relV(f), `stale: none of the narration (videos/${video}/data/words.json) is heard in the video, so ${st.none ? 'these subtitles show words it never plays (subtitles.ts writes none then, and removes nothing)' : 'these subtitles aren\'t what subtitles.ts writes then (its notes, or a dub\'s words, as it places them now): they hold others, or the same at other times (that run stops while they are there)'}. ${it ? `${it[0].toUpperCase()}${it.slice(1)}`
+      : `If the video has no speech now, delete this file${st.none ? `; if it has, ${run}` : `, then run ${run} again; if it has, subtitles.ts`} says why its words aren't heard`}`);
   }
-  // (subtitles kept while none of the narration is heard: a dub's, or its notes)
-  const given = !!H && current.length > 0 && !stale.length;
+  // (subtitles kept while none of the narration is heard: what subtitles.ts writes then, a dub's, or its notes)
+  const given = judged && current.length > 0 && !stale.length;
   const wantSrt = !timed ? '' : langCode ? `subtitles.${langCode}.srt` : 'subtitles.<code>.srt';
   if (langCode) {
     // (the subtitles from the language's own folder only: an older copy elsewhere doesn't count)
@@ -2075,7 +2072,9 @@ function report(out: Finding[], full: boolean, undecoded = false): number {
 /** A SubRip file as YouTube reads it: plain UTF-8, numbered blocks, times in order and inside the video. */
 function checkSrt(file: string, len: { seconds?: number; from: string }, add: (l: Finding['level'], w: string, m: string) => void) {
   const name = path.basename(file);
-  const buf = readFileSync(file);
+  // (one that can't be read, held open say, is said for its language, and the rest is checked)
+  let buf: Buffer;
+  try { buf = readFileSync(file); } catch (e) { add('warn', name, `couldn't be read (${(e as { code?: string }).code ?? (e as Error).message}), so it wasn't checked: close what holds it, then check again`); return; }
   let text: string;
   try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { add('FAIL', name, 'not UTF-8: YouTube asks for plain UTF-8'); return; }
   if (text.startsWith('\uFEFF')) { add('warn', name, 'starts with a byte-order mark: YouTube asks for plain UTF-8 without one'); text = text.slice(1); }

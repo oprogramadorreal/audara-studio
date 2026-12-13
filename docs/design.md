@@ -670,21 +670,21 @@ sources), shaped the split:
   named and never satisfies a check, and a language made for one place isn't demanded by another's (YouTube's
   check asks only for the languages its own package has; a package staged in another folder holds its own
   SRT). Older notes are read only for the same translation. `youtube.ts srt`, the older command, keeps writing the
-  video's own subtitles to `youtube/subtitles.<code>.srt` in any project while `languages/<code>/` has none. A
-  run for the whole video that hears none of the narration removes nothing, and never rewrites a file without
-  the spoken cues it holds (a note once replaced them, and a reading that wrongly found nothing went through):
-  it stops and names the subtitle files the upload would read, for the user to delete if the video has no speech now (only those plainly this
-  video's; any other is named with its owner or link, to leave), and YouTube's check calls them stale, on the
-  same proof and by the writer's own decision, rules shared through heard.ts: a file holding any cue beyond the
-  notes and a dub placed from this text is stale, and where that can't be told the check says so and
-  recommends neither copy. A dub placement that can't be read is unknown, never another text, so the run stops
-  rather than fall back to the original's timing. A
-  stretch's run, a short's captions, removes its own file only when every played file was told, else it stops:
-  a stale caption file would be burned in. It once removed them itself, and every way the reading could wrongly find nothing (a moved take,
-  a hard-linked mix, look-alike names, a locked file, a link between folders) became a way to delete both
-  uploads of a video that still spoke; a stale file reported costs the user one deletion, a lost one costs the
-  subtitles. Turned down: removing them when every played file was told, which each review found another way
-  around. One for the whole video that writes `languages/<code>/`'s copy
+  video's own subtitles to `youtube/subtitles.<code>.srt` in any project while `languages/<code>/` has none. No
+  run that hears nothing removes a file, and a run for the whole video that hears none of the narration
+  changes no existing file unless it would write the same bytes: it stops and names the files the upload would
+  read (a short's stretch, its own file), for the user to delete if there is no speech now (only those plainly
+  this video's; any other is named with its owner or link, to leave). YouTube's check, in that state, runs the
+  writer with `--print`, which writes nothing and prints what a run would write, and compares bytes: the same
+  is current, different is stale, a writer that stops is unknown and neither copy is recommended. Each step on
+  the way failed: removing the files itself, then only when every played file was told, then guarding a
+  rewrite by its cue texts while the check worked out what the writer would write. Every way the reading could
+  wrongly find nothing (a moved take, a hard-linked mix, look-alike names, a locked file) deleted or overwrote
+  the uploads of a video that still spoke, and every second copy of the writer's rules had a hole of its own (a
+  substring passed a subtitle missing its "No", dropped spaces made "Now here." "Nowhere."). A stale file
+  reported costs the user one deletion, a lost one the subtitles, and one decision compared byte for byte has
+  no second copy to drift. A dub placement that can't be read is unknown, never another text, so the run stops
+  rather than fall back to the original's timing. One for the whole video that writes `languages/<code>/`'s copy
   leaves the older one and names it for the user to delete, since it would be read as current again if that
   copy moved; an existing subtitle file is replaced or removed only on proof that it is
   plainly the video's own (no link on its path or at it, no other video reaching it: its folder, anywhere its links

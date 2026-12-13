@@ -399,11 +399,16 @@ try {
   const wordsOf = (...said: [string, number, number][]) => JSON.stringify({ lines: said.map(([text, t0, dur]) => ({ text, words: timed(text, t0, dur) })) });
   {
     // a stretch over before the narration starts (a short from a cold open) threw a TypeError; it has no subtitles,
-    // says so, removes a file left from before, and still takes a note for words on screen there
+    // and says so, and still takes a note for words on screen there. A file left from before is kept, named, to
+    // delete if the stretch has no speech (codex's thirty-second review: no run that hears nothing removes a file, a
+    // stretch's included; it was removed); deleted, the run says there are none (exit 0)
     const xp = project('fix-early', 12, { 'videos/v/data/words.json': wordsOf(['It starts late.', 5, 1.5]), 'out/early.srt': '1\n00:00:00,000 --> 00:00:01,000\nStale.\n' });
-    const e1 = runIn(xp, ['--video', 'v', '--lang', 'en', '--from', '0', '--to', '2', '--out', 'out/early.srt']);
-    expect('srt --from/--to: a stretch over before the first word has no subtitles, says so, and leaves no file from before (it threw)',
-      e1.code === 0 && /No subtitles between 0\.00 s and 2\.00 s: none of the narration is heard there/.test(e1.out) && !existsSync(path.join(xp, 'out', 'early.srt')), e1.out);
+    const e1 = runIn(xp, ['--video', 'v', '--lang', 'en', '--from', '0', '--to', '2', '--out', 'out/early.srt']), e1kept = existsSync(path.join(xp, 'out', 'early.srt'));
+    rmSync(path.join(xp, 'out', 'early.srt'), { force: true });
+    const e1b = runIn(xp, ['--video', 'v', '--lang', 'en', '--from', '0', '--to', '2', '--out', 'out/early.srt']);
+    expect('srt --from/--to: a stretch over before the first word has no subtitles and says so (it threw); a file from before is kept and named, to delete, nothing removed (exit 2); deleted, none (exit 0)',
+      e1.code === 2 && e1kept && /nothing is heard in this stretch \(between 0\.00 s and 2\.00 s\), and there is no note there; out\/early\.srt holds captions from before, and nothing was removed: delete it yourself if this stretch has no speech, then run again/.test(e1.out)
+      && e1b.code === 0 && /No subtitles between 0\.00 s and 2\.00 s: none of the narration is heard there/.test(e1b.out) && !existsSync(path.join(xp, 'out', 'early.srt')), e1.out + e1b.out);
     mkdirSync(path.join(xp, 'videos', 'v', 'languages', 'en'), { recursive: true });
     writeFileSync(path.join(xp, 'videos', 'v', 'languages', 'en', 'notes.tsv'), '0:00.5\t1.2\t[Title]\n');
     const e2 = runIn(xp, ['--video', 'v', '--lang', 'en', '--from', '0', '--to', '2', '--out', 'out/early.srt']);
@@ -2036,7 +2041,7 @@ try {
     const g2 = runIn(gp, ['--video', 'v', '--lang', 'en']), g2body = existsSync(path.join(gp, en)) ? readFileSync(path.join(gp, en), 'utf8') : '';
     const g3 = runIn(gp, ['--video', 'v', '--lang', 'en']);
     expect('srt: none of the narration heard, only a note to write over a file holding "Hello.": nothing written (exit 2), the file kept and named, to delete, then run again; deleted, the note is written, and again over itself',
-      g1.code === 2 && g1kept && /none of the narration \(videos\/v\/data\/words\.json\) is heard in the video[^\n]*, and only its notes would be written, over videos\/v\/languages\/en\/subtitles\.en\.srt, which holds other subtitles \(spoken ones, from before\)\./.test(g1.out)
+      g1.code === 2 && g1kept && /none of the narration \(videos\/v\/data\/words\.json\) is heard in the video[^\n]*, and only its notes would be written, over videos\/v\/languages\/en\/subtitles\.en\.srt, which holds other subtitles than these \(spoken ones from before, say\)\./.test(g1.out)
       && /\n  Nothing was changed: videos\/v\/languages\/en\/subtitles\.en\.srt \(the one its upload reads\) is still there\. If the video has no speech now, delete it yourself, then run this again \(its notes are written then\)/.test(g1.out)
       && g2.code === 0 && /Map label/.test(g2body) && !/Hello/.test(g2body) && g3.code === 0 && has(gp, en, g2body), [g1, g2, g3].map((x) => x.out).join('\n'));
     // (2) a dub's placement that can't be read as one (a word null, lines not a list, null) is no proof the
@@ -2055,6 +2060,106 @@ try {
       && damaged.every((x) => x.code === 2 && x.kept && /the dub placed for es, videos\/v\/dub\/es\/data\/words-placed\.json, can't be read as a placement \([^)]+\)[^\n]*nothing was written or removed/.test(x.out))
       && d4.code === 0 && /placed from another text than narration\.txt: timed on the original instead/.test(d4.out) && /^1\n00:00:00,200 --> [^\n]*\nTarde\./.test(d4body),
       [d0, ...damaged, d4].map((x) => x.out).join('\n') + d0body + d4body);
+  }
+  {
+    // codex's thirty-second review. (A) a whole video's run that hears none of the original narration changes no file
+    // there but to the same bytes, whatever would replace it. Each project's English word is past its end, or gone
+    const keep = (p: string, f: string) => existsSync(path.join(p, f)) ? readFileSync(path.join(p, f), 'utf8') : '(gone)';
+    const said = (text: string, t: number) => JSON.stringify({ language: 'en', source: { language: 'en' }, lines: [{ text, words: [{ w: text, start: t, end: t + 0.7 }] }] });
+    const ES = 'videos/v/languages/es/subtitles.es.srt', EN = 'videos/v/languages/en/subtitles.en.srt', antes = '1\n00:00:00,200 --> 00:00:01,200\nAntes.\n';
+    const placement = (w: string, start: number, end: number) => JSON.stringify({ lines: [{ text: w, words: [{ w, start, end }] }] });
+    // (1) the Spanish dub placed ("Tarde." at 0.4-1.5 s) over "Antes.", the English word at 3 s in a 2 s video: the
+    // dub's cues aren't notes, so nothing guarded them, and "Antes." was replaced, exit 0. Kept now, exit 2, named;
+    // deleted, the dub's words are written; again, the same bytes, left as they are
+    const ap = project('r32-dub-over-speech', 2, { 'videos/v/data/words.json': said('Late.', 3), 'videos/v/languages/es/narration.txt': 'Tarde.\n', [ES]: antes,
+      'videos/v/dub/es/data/words-placed.json': placement('Tarde.', 0.4, 1.5) });
+    const a1 = runIn(ap, ['--video', 'v', '--lang', 'es']), a1kept = keep(ap, ES) === antes;
+    rmSync(path.join(ap, ES));
+    const a2 = runIn(ap, ['--video', 'v', '--lang', 'es']), a2body = keep(ap, ES);
+    const a3 = runIn(ap, ['--video', 'v', '--lang', 'es']);
+    expect('srt: none of the original narration heard, a placed dub over a file holding other subtitles ("Antes."): nothing changed (exit 2), the file named; deleted, the dub\'s words written; again, the same bytes, left as they are',
+      a1.code === 2 && a1kept && /none of the narration \(videos\/v\/data\/words\.json\) is heard in the video[^\n]*, and only the dub's words would be written, over videos\/v\/languages\/es\/subtitles\.es\.srt, which holds other subtitles than these/.test(a1.out)
+      && a2.code === 0 && /^1\n00:00:00,400 --> [^\n]*\nTarde\.\n$/.test(a2body) && a3.code === 0 && keep(ap, ES) === a2body && /holds these subtitles already: left as it is/.test(a3.out),
+      [a1, a2, a3].map((x) => x.out).join('\n') + a2body);
+    // (2) "Go." at 0.2 s and a note "Go." at 2.5 s in a 4 s video: two cues. The word moved to 6 s, the note alone,
+    // "Go." at 2.5 s, replaced both (one note's text stood for every cue saying it). (3) "Now here." at 0.2 s, a note
+    // "Nowhere." there: "Now here.". Moved, the note replaced it (spaces aside, the same text). (4) "Different.", a
+    // note "Start" there: with no word timed now (no line, or a line with no word), the note replaced it. Each kept now
+    const cases = [['r32-go-twice', 'Go.', '2.5\t1\tGo.\n'], ['r32-now-here', 'Now here.', '0.2\t1\tNowhere.\n'], ['r32-empty-words', 'Different.', '0.2\t1\tStart\n']].map(([name, text, note]) => {
+      const p = project(name, 4, { 'videos/v/data/words.json': said(text, 0.2), 'videos/v/languages/en/notes.tsv': note });
+      const first = runIn(p, ['--video', 'v', '--lang', 'en']), body = keep(p, EN);
+      const after = (name === 'r32-empty-words' ? [JSON.stringify({ language: 'en', source: { language: 'en' }, lines: [] }), JSON.stringify({ language: 'en', source: { language: 'en' }, lines: [{ text, words: [] }] })] : [said(text, 6)])
+        .map((words) => { writeFileSync(path.join(p, 'videos', 'v', 'data', 'words.json'), words); return { ...runIn(p, ['--video', 'v', '--lang', 'en']), kept: keep(p, EN) === body }; });
+      return { name, first, body, after };
+    });
+    expect('srt: none of the narration heard (moved past the end, or no word timed), notes alone over a file holding speech ("Go." twice, "Now here.", "Different."): nothing changed (exit 2), the file named',
+      cases.every((c) => c.first.code === 0 && c.body.includes(cases.indexOf(c) === 1 ? 'Now here.' : cases.indexOf(c) === 2 ? 'Different.' : 'Go.') && c.after.every((x) => x.code === 2 && x.kept
+        && /and only its notes would be written, over videos\/v\/languages\/en\/subtitles\.en\.srt, which holds other subtitles than these/.test(x.out)))
+      && (cases[0].body.match(/Go\./g) ?? []).length === 2, JSON.stringify(cases.map((c) => ({ name: c.name, first: c.first.code, body: c.body, after: c.after.map((x) => [x.code, x.kept, x.out.slice(0, 400)]) }))));
+    // (E) a placement whose word ends before it starts (1.2 to 0.5 s: shown from 1.167 s over "Keep."), or whose
+    // "source" is a list (a fallback to the original's timing, exit 0): can't be read as one, so nothing is written
+    const ep = project('r32-placement-shapes', 2, { 'videos/v/data/words.json': said('Late.', 0.2), 'videos/v/languages/es/narration.txt': 'Tarde.\n', [ES]: '1\n00:00:00,200 --> 00:00:01,000\nKeep.\n' });
+    const ePlaced = path.join(ep, 'videos', 'v', 'dub', 'es', 'data', 'words-placed.json');
+    mkdirSync(path.dirname(ePlaced), { recursive: true });
+    const shapes = [['{"source":{"paragraphs":["Tarde."]},"lines":[{"words":[{"w":"Tarde.","start":1.2,"end":0.5}]}]}', /line 1, word 1 \("Tarde\."\) ends before it starts \(1\.2 to 0\.5 s\)/],
+      ['{"source":[],"lines":[{"words":[{"w":"Antes.","start":1,"end":1.5}]}]}', /its "source" isn't an object/]].map(([body, why]) => {
+      writeFileSync(ePlaced, body as string);
+      return { ...runIn(ep, ['--video', 'v', '--lang', 'es']), kept: /Keep\./.test(keep(ep, ES)), why: why as RegExp };
+    });
+    expect('srt: a placement whose word ends before it starts, or whose "source" is a list, can\'t be read as one: nothing written (exit 2), the file kept',
+      shapes.every((x) => x.code === 2 && x.kept && /can't be read as a placement/.test(x.out) && x.why.test(x.out)), shapes.map((x) => x.out).join('\n'));
+    // (H) the original voice's subtitles in a file of their own (--on original --out separate.srt) never read the dub's
+    // placement: "{" stopped them (exit 2), while a placement with a null word didn't. The whole video's still stop
+    writeFileSync(ePlaced, '{');
+    const h1 = runIn(ep, ['--video', 'v', '--lang', 'es', '--on', 'original', '--out', 'separate.srt']), h2 = runIn(ep, ['--video', 'v', '--lang', 'es']);
+    expect('srt: --on original with a file of its own never reads the dub\'s placement ("{" written there): its subtitles, on the original\'s timing (exit 0); the whole video\'s stop',
+      h1.code === 0 && /^1\n00:00:00,200 --> [^\n]*\nTarde\./.test(keep(ep, 'separate.srt')) && h2.code === 2 && /Keep\./.test(keep(ep, ES)), h1.out + h2.out);
+    // (P3) notes alone, none of the narration heard, written to a WebVTT file of its own (--out now.vtt): written; run
+    // again, the same bytes, left as they are (it stopped: the file was read as SubRip, and called unreadable)
+    const vp = project('r32-vtt-again', 2, { 'videos/v/data/words.json': said('Late.', 3), 'videos/v/languages/es/narration.txt': 'Tarde.\n', 'videos/v/languages/es/notes.tsv': '0.2\t1\tMap & <label>\n' });
+    const v1 = runIn(vp, ['--video', 'v', '--lang', 'es', '--out', 'now.vtt']), v1body = keep(vp, 'now.vtt');
+    const v2 = runIn(vp, ['--video', 'v', '--lang', 'es', '--out', 'now.vtt']);
+    expect('srt: notes alone in a WebVTT file, written again: the same bytes, left as they are (exit 0; it stopped, the file read as SubRip)',
+      v1.code === 0 && /^WEBVTT\n\n1\n[^\n]*\nMap &amp; &lt;label&gt;\n$/.test(v1body) && v2.code === 0 && keep(vp, 'now.vtt') === v1body && /left as it is/.test(v2.out), v1.out + v2.out + v1body);
+    // (B) no run that hears nothing removes a file: words given by path (--words), none before the end, over a file
+    // from before: kept, named, exit 2 (it was removed); a stretch's: the fix-early case above
+    const wp = path.join(root, 'r32-words-nothing');
+    mkdirSync(wp, { recursive: true });
+    writeFileSync(path.join(wp, 'w.json'), said('Late.', 5));
+    writeFileSync(path.join(wp, 'x.srt'), antes);
+    const w1 = runIn(wp, ['--words', 'w.json', '--lang', 'en', '--out', 'x.srt', '--duration', '2']);
+    expect('srt: --words with nothing heard and no note keeps its file from before: named, nothing removed (exit 2)',
+      w1.code === 2 && keep(wp, 'x.srt') === antes && /none of the narration is heard \(no word of it before the end\), and there is no note; x\.srt holds subtitles from before, and nothing was removed: delete it yourself if there is no speech, then run again/.test(w1.out), w1.out);
+    // (C) --print: what a run would write on stdout, byte for byte; nothing written, made or removed anywhere (the
+    // tree before and after, every file's bytes and time, every folder's time): the video's own subtitles where the
+    // run writes them (the older youtube/ copy, rewritten in place while languages/en/ has none), a WebVTT file in a
+    // folder not made yet, a stretch, a dub over other subtitles while none of the original is heard (the run stops
+    // there: --print changes nothing, so prints them), nothing to write (exit 3), a placement it can't read (exit 2)
+    const printOf = (dir: string, args: string[]) => { const x = Bun.spawnSync(['bun', SUBS, ...args, '--print'], { cwd: dir, stdout: 'pipe', stderr: 'pipe' }); return { code: x.exitCode, out: x.stdout.toString(), err: x.stderr.toString() }; };
+    const tree = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => {
+      const f = path.join(d, e.name), st = lstatSync(f);
+      return e.isDirectory() ? [`${f}/ ${st.mtimeMs}`, ...tree(f)] : [`${f} ${st.size} ${st.mtimeMs} ${sha256(f)}`];
+    }).sort();
+    const pp = project('r32-print', 2, { 'videos/v/data/words.json': said('Hello.', 0.2), 'videos/v/youtube/subtitles.en.srt': antes,
+      'videos/v/languages/es/narration.txt': 'Hola.\n', 'videos/v/dub/es/data/words-placed.json': '{"lines":{}}' });
+    const gp2 = project('r32-print-guard', 2, { 'videos/v/data/words.json': said('Late.', 3), 'videos/v/languages/es/narration.txt': 'Tarde.\n', [ES]: antes,
+      'videos/v/dub/es/data/words-placed.json': placement('Tarde.', 0.4, 1.5) });
+    const np = project('r32-print-none', 2, { 'videos/v/data/words.json': said('Late.', 3), [EN]: antes });
+    const before = [pp, gp2, np].flatMap(tree);
+    const pr = { own: printOf(pp, ['--video', 'v', '--lang', 'en']), vtt: printOf(pp, ['--video', 'v', '--lang', 'en', '--out', 'new/dir/x.vtt']),
+      stretch: printOf(pp, ['--video', 'v', '--lang', 'en', '--from', '0.1', '--to', '1', '--out', 'videos/v/shorts/s/en.srt']), broken: printOf(pp, ['--video', 'v', '--lang', 'es']),
+      guard: printOf(gp2, ['--video', 'v', '--lang', 'es']), none: printOf(np, ['--video', 'v', '--lang', 'en']) };
+    const after = [pp, gp2, np].flatMap(tree), same = before.join('\n') === after.join('\n');
+    const real = runIn(pp, ['--video', 'v', '--lang', 'en']), written = keep(pp, 'videos/v/youtube/subtitles.en.srt');
+    const guarded = runIn(gp2, ['--video', 'v', '--lang', 'es']);
+    expect('srt --print: on stdout what a run writes, byte for byte (SubRip, WebVTT, a stretch\'s; a dub the run keeps out); nothing written, made or removed anywhere; 3 with nothing to write, 2 where a run stops, said on stderr',
+      same && !existsSync(path.join(pp, 'new')) && !existsSync(path.join(pp, 'videos', 'v', 'shorts')) && !existsSync(path.join(pp, 'videos', 'v', 'languages', 'en'))
+      && pr.own.code === 0 && pr.own.err === '' && real.code === 0 && written === pr.own.out && /Hello\./.test(written)
+      && pr.vtt.code === 0 && /^WEBVTT\n\n1\n00:00:00\.200 --> /.test(pr.vtt.out) && pr.stretch.code === 0 && /^1\n00:00:00,0\d\d --> [^\n]*\nHello\.\n$/.test(pr.stretch.out)
+      && pr.guard.code === 0 && /^1\n00:00:00,400 --> [^\n]*\nTarde\.\n$/.test(pr.guard.out) && guarded.code === 2 && keep(gp2, ES) === antes
+      && pr.none.code === 3 && pr.none.out === '' && /nothing to print: none of the narration is heard in the video, and there is no note/.test(pr.none.err)
+      && pr.broken.code === 2 && pr.broken.out === '' && /can't be read as a placement/.test(pr.broken.err),
+      `${same ? '' : `tree changed:\n${after.filter((x) => !before.includes(x)).join('\n')}\n--\n${before.filter((x) => !after.includes(x)).join('\n')}\n`}${JSON.stringify(pr)}\n${real.out}`);
   }
 } finally {
   for (let i = 0; i < 20; i++) { try { rmSync(root, { recursive: true, force: true }); break; } catch { await Bun.sleep(200); } }

@@ -231,16 +231,15 @@ the video's own subtitles in `youtube/`): subtitles.ts, dub.py, shorts.ts and yo
 translation there while that folder holds its `narration.txt` and `languages/<code>/` doesn't, and the video's
 own subtitles at `youtube/subtitles.<code>.srt` while `languages/<code>/` has none, so an upload that used
 that file gets the new words. `youtube.ts srt`, the older command, writes them there in any project while
-`languages/<code>/` has none. A run for the whole video that hears none of the narration removes nothing: it
-stops (exit 2), says why nothing is heard, and names each subtitle file the upload would read, for the user to
-delete if the video has no speech now (deciding that by itself, a run once deleted both uploads of a video that
-still spoke); a file not plainly this video's is named to leave as it is. Nor does it rewrite a file without the spoken
-cues it holds when only notes would be written: it stops the same way. A dub placement that can't be read
-stops the run too (place the dub again), rather than fall back to the original's timing. YouTube's check calls such a file
-stale when it holds any cue beyond the notes and a dub placed from this text, and says when that can't be
-told. A stretch's run (`--from`/`--to`)
-that hears nothing removes its own file, so a short burns no stale captions, but only when where every
-played file is heard was told; otherwise it stops and keeps it. A run that writes `languages/<code>/`'s copy leaves the
+`languages/<code>/` has none. No run that hears nothing removes a file, and a run for the whole video
+that hears none of the narration changes no existing file unless it would write the same bytes: it stops
+(exit 2), says why nothing is heard, and names each subtitle file the upload would read (a stretch's run, its
+own file), for the user to delete if the video, or the stretch, has no speech now, then run again; a file not
+plainly this video's is named to leave as it is. Deciding that by itself, a run once deleted both uploads of a
+video that still spoke, and a note once replaced its spoken cues. A dub placement that can't be read stops
+the run too (place the dub again), rather than fall back to the original's timing. `--print` writes nothing
+and prints exactly what a run would write (exit 3: nothing to write); YouTube's check compares the file with
+it when none of the narration is heard, and calls the file stale when they differ. A run that writes `languages/<code>/`'s copy leaves the
 older one as it is and names it for the user to delete: `languages/` is read first, but the older copy would be
 read as current again if that one moved. It is named so only with no `--out`, or one spelling that file
 exactly; any other `--out` that reaches it, differs from it only in case, or only reads like it, stops the

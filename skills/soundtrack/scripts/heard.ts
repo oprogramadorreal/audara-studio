@@ -14,23 +14,23 @@
 // now (renamed, recorded again, gone), so the mix's placements of it count though the video plays it only inside the
 // mix, and a file played at that path now with another sha256 is another recording, left aside with a note; where the
 // record kept nothing at that path (or doesn't hold), the file there now is theirs, and its sha256 now stands for
-// theirs (in the mix's record too); a path naming neither: what they were timed on can't be told, and a note says
-// so; else (not hashed) a path the words name that is that file; else, naming no file that is there, its name, when
-// only one file played has it. What a file holds comes first: a file played that is there, under a gigabyte, is the
-// mix or the recording the words were timed on by its sha256, whatever its name or entry (a copy, a hard link, a name
-// in another case or form); data/words.json is the one the mix's record was made from by its sha256 too; and two
-// paths there play one file by its number (device and inode), every path kept (a name the words give is looked for in
-// each). Names decide only what can't be read: a file played that isn't there (sameEntry: one entry in one folder,
-// true or false), and the path the words name against the paths the record kept. A file there that can't be read
-// (locked, say) is neither: never the mix, theirs or another by its path. What can't be told is never taken for a
-// no: a file played that may be theirs (or one file with theirs, or the mix, whether or not another segment is sure
-// to be it) is taken both ways, each alone and all together, and where any way hears other words or at other times
-// before the video's end, which can't be told. Two or more with their name, nothing saying which, or the record
-// unsure which input it kept for them: no file is theirs, and unless the mix's record places them, nothing is
-// placed. Where nothing is placed, `ambiguous` says why (subtitles.ts, youtube.ts check and shorts.ts snap won't
-// guess); anything left that couldn't be told, the words landing the same either way, leaves `settled` false, and
-// `unresolved` says what (youtube.ts check, finding no word heard, can't judge the subtitles then). Then each
-// segment is taken on its own:
+// theirs (in the mix's record too); a path naming neither: what they were timed on can't be told, and a note says so;
+// else (not hashed) a path the words name that is that file; else, naming no file that is there and with no sha256 to
+// tell theirs by, its name, when only one file played has it (with a sha256, a file of that name not there or not read
+// may be theirs or not: taken both ways, below). What a file holds comes first: a file played that is there, under a
+// gigabyte, is the mix or the recording the words were timed on by its sha256, whatever its name or entry (a copy, a
+// hard link, a name in another case or form); data/words.json is the one the mix's record was made from by its sha256
+// too; and two paths there play one file by its number (device and inode), every path kept (a name the words give is
+// looked for in each). Names decide only what can't be read: a file played that isn't there (sameEntry: one entry in
+// one folder, true or false), and the path the words name against the paths the record kept. A file there that can't be
+// read (locked, say) is neither: never the mix, theirs or another by its path. What can't be told is never taken for a
+// no: a file played that may be theirs (or one file with theirs, or the mix, whether or not another segment is sure to
+// be it) is taken both ways, each alone and all together, and where any way hears other words or at other times before
+// the video's end, which can't be told. Two or more with their name, nothing saying which, or the record unsure which
+// input it kept for them: no file is theirs, and unless the mix's record places them, nothing is placed. Where nothing
+// is placed, `ambiguous` says why (subtitles.ts, youtube.ts check and shorts.ts snap won't guess); anything left that
+// couldn't be told, the words landing the same either way, leaves `settled` false, and `unresolved` says what
+// (youtube.ts check, finding no word heard, can't judge the subtitles then). Then each segment is taken on its own:
 //   the mix, audio/mix.wav, when its record (audio/mix.wav.request.json) was made from these words (one of the
 //     sha256s it kept, under "data" or "inputs", is data/words.json's now) and the file played is the one it made
 //     (its outputs["mix.wav"] is that file's sha256), and only with something saying the words are in it:
@@ -81,9 +81,8 @@
 // paragraphsOf(text); sentencePairs(paras, lines, code, spaced?) -> [{ tw, ows, matched, para }];
 // playsOf(ows, pieces, from, to) -> [{ placed, missing }]; heardOf(ows, missing); and the sentence rule they share
 // with subtitles.ts (SENT_END, NOT_END, sentencesOf, glue, translatedWords, joinTimed, spacedLanguage, heardIn); and
-// what subtitles.ts writes for a language where none of the narration is heard, which youtube.ts check asks too:
-// placementFlaw(doc), placedFromText(doc, paras), noteTime(t), notesFileOf(vdir, code) -> { file, older?, skipped? },
-// notesCues(file, end), bare(text), cueTexts(srt). See each one's comment.
+// what subtitles.ts reads for a language: placementFlaw(doc), placedFromText(doc, paras), noteTime(t),
+// notesFileOf(vdir, code) -> { file, older?, skipped? }. See each one's comment.
 
 import { type BigIntStats, closeSync, existsSync, lstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -346,8 +345,9 @@ export function paragraphsOf(text: string): string[] {
 }
 
 /** Why a dub's placement (its words-placed.json, parsed) can't be read as one: a list of lines, each a list of timed
- *  words (w, start, end), and the text it was placed from, when it records it, a list of paragraphs. undefined: it
- *  can. */
+ *  words (w, start, end, ending no earlier than it starts: one ending before, 1.2 to 0.5 s, was shown from 1.167 s),
+ *  and the text it was placed from, when it records it ("source", an object, not a list), a list of paragraphs.
+ *  undefined: it can. */
 export function placementFlaw(doc: any): string | undefined {
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return 'it isn\'t an object';
   if (!Array.isArray(doc.lines)) return 'its "lines" isn\'t a list';
@@ -355,9 +355,10 @@ export function placementFlaw(doc: any): string | undefined {
     if (!l || typeof l !== 'object' || !Array.isArray(l.words)) return `line ${i + 1} has no list of words`;
     for (const [j, w] of l.words.entries()) {
       if (!w || typeof w !== 'object' || typeof w.w !== 'string' || !Number.isFinite(w.start) || !Number.isFinite(w.end)) return `line ${i + 1}, word ${j + 1} isn't a timed word (w, start, end)`;
+      if (w.end < w.start) return `line ${i + 1}, word ${j + 1} ("${w.w}") ends before it starts (${w.start} to ${w.end} s)`;
     }
   }
-  if (doc.source !== undefined && (!doc.source || typeof doc.source !== 'object')) return 'its "source" isn\'t an object';
+  if (doc.source !== undefined && (!doc.source || typeof doc.source !== 'object' || Array.isArray(doc.source))) return 'its "source" isn\'t an object';
   const p = doc.source?.paragraphs;
   if (p !== undefined && !(Array.isArray(p) && p.every((x: unknown) => typeof x === 'string'))) return 'its "source.paragraphs" isn\'t a list of texts';
   return undefined;
@@ -376,22 +377,6 @@ export function placedFromText(doc: any, paras: string[]): boolean | undefined {
     : doc.lines.map((l: any) => l.words.map((w: any) => w.w).join(' '));
   const same = (s: string, p: string) => (recorded ? s === p : s.replace(/\s+/g, '') === p.replace(/\s+/g, ''));
   return said.length === paras.length && said.every((s, i) => same(s, paras[i]));
-}
-
-/** A subtitle's text with its whitespace taken out: how what subtitles.ts would write is compared with what a file
- *  holds (its lines broken another way, or none, is the same text). */
-export const bare = (t: string) => t.replace(/\s+/g, '');
-
-/** The text of each subtitle in a SubRip file (bare). undefined: a block that isn't one (no time line). Throws
- *  when the file can't be read. */
-export function cueTexts(file: string): string[] | undefined {
-  const out: string[] = [];
-  for (const b of readText(file).trim().split(/\n\s*\n/).filter((x) => x.trim())) {
-    const ls = b.split('\n'), n = /^\d+$/.test(ls[0].trim()) ? 1 : 0;
-    if (!/-->/.test(ls[n] ?? '')) return undefined;
-    out.push(bare(ls.slice(n + 1).join(' ')));
-  }
-  return out;
 }
 
 /** A note's time in a notes.tsv: seconds (12.5), m:ss with or without a fraction (1:02.5), or h:mm:ss; undefined for
@@ -422,22 +407,6 @@ export function notesFileOf(vdir: string, code: string): { file: string; older?:
   return sameText || (!translated && !existsSync(olderText)) ? { file: olderNotes, older: olderNotes } : { file, skipped: olderNotes };
 }
 
-/** The subtitles the notes in `file` give in a video ending at `end` where none of its narration is heard, as
- *  subtitles.ts places them then (each one's text, bare): a note a second or more long, from 0 s or later, before
- *  the end and a second before it at least. undefined: a line it can't read (it stops there). Throws when the file
- *  can't be read. */
-export function notesCues(file: string, end: number): string[] | undefined {
-  const given: string[] = [];
-  for (const raw of readText(file).split('\n')) {
-    if (!raw.trim() || raw.trim().startsWith('#')) continue;
-    const [t, d, ...txt] = raw.split('\t');
-    const a = noteTime(t?.trim() ?? ''), n = +(d ?? '');
-    if (a === undefined || !(n > 0) || !txt.join('\t').trim()) return undefined;
-    const s = Math.max(a, 0), e = a + n;
-    if (e > 0 && e - s >= 1 && s < end && Math.min(e, end) - s >= 1) given.push(bare(txt.join(' ')));
-  }
-  return given;
-}
 /** A translated sentence (`tw`, untimed) and the original's words it is shown over (`ows`): its sentence when the
  *  paragraph has as many as its line (`matched`), else the paragraph and the whole line. `para`: from 1. */
 export type Pair = { tw: Timed[]; ows: Timed[]; matched: boolean; para: number };
@@ -793,14 +762,14 @@ export function wordsTiming(vdir: string, doc: any, end = Infinity, videoEnd = e
   if (mixOk && docSha) for (const [k, h] of inputs) if (h !== docSha && atNamed(k))
     notes.push(`audio/mix.wav.request.json has ${k}, the file data/words.json names (${named.join(', ')}), with another sha256 (${short(h)}) than the one its words were timed on (audioSha256 ${short(docSha)}): another recording there when it was mixed, so where the mix placed it isn't theirs (if they are the same words, mix again: soundtrack's mix.py)`);
 
-  // the file the words were timed on, among every file played, the mix too (each once, one file: oneFile above, a
-  // path seen before found at once): its sha256 (above), else a path the words name, else, naming no file that is
-  // there, a name only one of them has (as given, or one its own folder opens as that file: a letter in another case
-  // where that folder ignores case). Only then what the mix holds (below): a path naming other/mix.wav is that file,
-  // never audio/mix.wav for sharing its name. One file played by two paths (a hard link in another folder) keeps
-  // both: a path or a name the words give is looked for in each. Two segments that may be one file or two (Take.wav
-  // and take.wav, both moved since, in a folder that can't be asked how it compares names) are kept apart, and taken
-  // both ways (below)
+  // the file the words were timed on, among every file played, the mix too (each once, one file: oneFile above, a path
+  // seen before found at once): its sha256 (above), else a path the words name, else, naming no file that is there and
+  // with no sha256 to tell theirs by, a name only one of them has (as given, or one its own folder opens as that file:
+  // a letter in another case where that folder ignores case). Only then what the mix holds (below): a path naming
+  // other/mix.wav is that file, never audio/mix.wav for sharing its name. One file played by two paths (a hard link in
+  // another folder) keeps both: a path or a name the words give is looked for in each. Two segments that may be one
+  // file or two (Take.wav and take.wav, both moved since, in a folder that can't be asked how it compares names) are
+  // kept apart, and taken both ways (below)
   const base = (s: string) => path.basename(s.replace(/\\/g, '/'));
   const files: { file: string; name: string; mix: boolean; paths: { file: string; name: string }[] }[] = [], fileOf = new Map<Seg, number>(), doubts: [number, number][] = [];
   const indexOf = new Map<string, number>();
@@ -857,7 +826,7 @@ export function wordsTiming(vdir: string, doc: any, end = Infinity, videoEnd = e
     const why = `whether ${names(maybeAt)}, which video.json plays, ${maybeAt.length > 1 ? 'are' : 'is'} the file data/words.json names as the one it was timed on (${named.join(', ')}) can't be told: ${cantAsk}`;
     const ask = `${why}; so where its words are heard can't be told either, and none is placed. Say which in data/words.json: the file's path spelled exactly as video.json spells it, or its sha256 ("audioSha256")`;
     for (const f of maybeAt) may.set(files.indexOf(f), { why, ask });
-  } else if (!theirs.length && !pathFile && !keptSha) {
+  } else if (!theirs.length && !pathFile && !wsha) {
     const yes = open.filter((f) => byName(f) === true), maybe = open.filter((f) => byName(f) === undefined);
     if (yes.length === 1 && !maybe.length) theirs = yes;
     else if (yes.length > 1 && !maybe.length) {
@@ -874,9 +843,11 @@ export function wordsTiming(vdir: string, doc: any, end = Infinity, videoEnd = e
   }
   // (a file played with the name the words give theirs, while a sha256 tells theirs (their audioSha256, the take the
   // mix's record kept, or the file at the path they name), but not there, or a gigabyte or more: what it holds can't
-  // be compared with it, so nothing rules it out. Only a file there and read is told not to be theirs by its sound;
-  // this one is a candidate, taken both ways (below). The record kept audio/b.wav, moved to other/b.wav since and
-  // played raw there: it was dropped for the sha256 alone, and with the mix not there either, only a note was heard)
+  // be compared with it, so nothing rules it out, nor makes it theirs. Only a file there and read is told by its
+  // sound; this one is a candidate, taken both ways (below), never theirs for its name alone (above). The record kept
+  // audio/b.wav, moved to other/b.wav since and played raw there: it was dropped for the sha256 alone, and with the
+  // mix not there either, only a note was heard; with an audioSha256 and both files gone, it was taken for theirs by
+  // its name, "Hello." at 1.2 s, and heard twice beside the mix that still played the take)
   if (!unsure && wsha) for (const f of open) {
     const i = files.indexOf(f);
     if (theirs.includes(f) || may.has(i) || f.mix || mixMaybe.some((s) => fileOf.get(s) === i) || byName(f) === false) continue;

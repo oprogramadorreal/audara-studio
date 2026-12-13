@@ -2722,11 +2722,12 @@ checked on Windows folders set to tell case apart), and heard.ts tells a played 
 file isn't there, the folder asked how it compares names (a stricter match missed a renamed take, a looser one
 took `B.wav` for the recorded `b.wav`, and by name a hard-linked mix and look-alike names lost their timing);
 each time a run took the video for silent and deleted both uploads, and after a locked file and a hard link
-under two names did the same, a run that hears nothing removes nothing at all: it stops and names the files
-for the user to delete (only those plainly the video's), and YouTube's check calls them stale on the same proof
-and by the writer's own decision; a short's stretch removes its own file only when every played file was told; nor does a run that hears
-nothing rewrite a file without its spoken cues (a note once replaced them), and a dub placement that can't be
-read stops the run; two file-symlink cases
+under two names did the same, no run that hears nothing removes a file, and a whole-video run that hears none of
+the narration changes an existing file only to the same bytes: it stops and names the files for the user to
+delete (only those plainly the video's); YouTube's check compares the file with `subtitles.ts --print`, byte for
+byte, after a removal only when every played file was told, a rewrite guarded by cue texts and the check's own
+copy of the writer's rules each had a hole (a note replaced spoken cues; a subtitle missing its "No" passed);
+a dub placement that can't be read stops the run; two file-symlink cases
 were reviewed through a simulated file system and are skipped here, where Windows makes no file links without
 developer mode).
 Subtitles, `snap` and YouTube's check take the words where they are heard, by one module, soundtrack's
