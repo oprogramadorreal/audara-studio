@@ -2714,7 +2714,9 @@ reach, since a chain of links out of the project and back had let a run delete a
 (over 2,152 layouts, cc5c205 changed another video's files in 28 runs and advised a linked delete in 22, and
 none now, for about 40 ms a run); then places are told apart by the file system's identity, not by names folded
 alike (two folders `k` and `K`, the Kelvin sign, hid a link and a shared caption file was deleted), and the walk
-looks a target up by its folders rather than against every earlier one (1,600 links took 6.6 s, now 0.44 s); two file-symlink cases
+looks a target up by its folders rather than against every earlier one (1,600 links took 6.6 s, now 0.44 s); then an `--out` is the video's own file only as spelled, and names in
+one folder are told apart by the entry each names, not by file number (a hard-linked backup named in another
+case, and a long-s name, each deleted the only upload); two file-symlink cases
 were reviewed through a simulated file system and are skipped here, where Windows makes no file links without
 developer mode).
 Subtitles, `snap` and YouTube's check take the words where they are heard, by one module, soundtrack's

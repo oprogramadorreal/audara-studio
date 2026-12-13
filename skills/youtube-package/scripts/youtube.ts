@@ -1281,11 +1281,11 @@ function isFolder(p: string): boolean {
 }
 
 // (Windows and macOS ignore a letter's case: names not there yet are read so, foldName below; whether two paths are
-// one place is told by what each is, samePlaceAs)
+// one place is told by where each is, samePlaceAs: its folder by what it is, its entry there by name)
 const CASELESS = process.platform === 'win32' || process.platform === 'darwin';
 /** Whether two paths are one place, one file by two paths (a linked folder): never two copies, since deleting "the
  *  other" would delete the one there is. Two names of one file (a hard link) are two files here, as everywhere in
- *  these scripts: a file written whole is renamed over one name, and the other keeps its bytes. Told by what each
+ *  these scripts: a file written whole is renamed over one name, and the other keeps its bytes. Told by where each
  *  is (samePlaceAs), never by how the names read; where that can't be told, two: each is checked, and an older copy
  *  among them still named. */
 const samePlace = (a: string, b: string) => samePlaceAs(a, b) === true;
@@ -1295,6 +1295,33 @@ const samePlace = (a: string, b: string) => samePlaceAs(a, b) === true;
 function oneFile(a: string, b: string): boolean {
   if (samePlace(a, b)) return true;
   try { return samePlaceAs(realPlace(a), realPlace(b)) === true; } catch (e) { if (e instanceof Unread) return false; throw e; }
+}
+/** The group of paths that may be one file with a path (samePlace or oneFile): where it really is, a link to the file
+ *  followed (realPlace), by keyOf, loose, so one file by two paths shares a group, and so do a file's two names (a
+ *  hard link), which oneFile tells apart. Asked once a path, for a check (which changes nothing). A path whose place
+ *  can't be read, or with no file number, is in '*', which may be any. So a path is compared with the few that may
+ *  be it, never with every other: 150 subtitle files in youtube/ were compared in pairs, each pair read again. */
+function groupOf(): (f: string) => string {
+  const seen = new Map<string, string>();
+  return (f) => {
+    let g = seen.get(f);
+    if (g === undefined) {
+      try { g = keyOf(realPlace(f), true); } catch (e) { if (!(e instanceof Unread)) throw e; g = '*'; }
+      if (/^[=?]/.test(g)) g = '*';
+      seen.set(f, g);
+    }
+    return g;
+  };
+}
+/** Paths by their group (groupOf), added to a map given, or a new one. */
+function grouped(fs: string[], group: (f: string) => string, m = new Map<string, string[]>()): Map<string, string[]> {
+  for (const f of fs) { const l = m.get(group(f)); if (l) l.push(f); else m.set(group(f), [f]); }
+  return m;
+}
+/** Those of grouped paths that may be one file with a path: its group's, and '*' (or, its own '*', all). */
+function mayBe(m: Map<string, string[]>, f: string, group: (f: string) => string): string[] {
+  const g = group(f);
+  return g === '*' ? [...m.values()].flat() : [...(m.get(g) ?? []), ...(m.get('*') ?? [])];
 }
 
 /** A folder or an entry that couldn't be read while proving a file is a video's own, or a walk past its bound: no
@@ -1311,7 +1338,7 @@ const absent = (e: unknown) => ['ENOENT', 'ENOTDIR'].includes((e as { code?: str
  *  Windows, one name to toLowerCase) are two. Where the file system gives no number, its exact path, so two are kept
  *  apart unless spelled alike. Where a link leads (stat), or, for its entry, the link itself (lstat). undefined when
  *  it isn't there; what can't be read throws Unread. Asked once a path, a run. Names compared as text, folded or not,
- *  prove nothing the same here. */
+ *  prove no two folders one. (A file's two names in one folder are told by name, entryOf: a hard link's are two.) */
 const IDS = new Map<string, string | null>();
 function idOf(p: string, entry = false): string | undefined {
   const k = `${entry ? 'l' : 's'}${p}`;
@@ -1340,6 +1367,28 @@ const foldName = (n: string) => {
   const f = n.normalize('NFC').toLowerCase().toUpperCase().toLowerCase();
   return process.platform === 'win32' ? f.replace(/[. ]+$/, '') : f;
 };
+/** A name as a file system that ignores case surely takes it: its letters A to Z in lower case, nothing else changed
+ *  (the Kelvin sign, the long s and dotless i stay as they are: NTFS keeps each apart from k, s and i). The name
+ *  itself where case counts. */
+const plainCase = (n: string) => (CASELESS ? n.replace(/[A-Z]/g, (c) => c.toLowerCase()) : n);
+/** Which entry of a folder there a name is, told by name: the name, listed; else the one listed a letter's case
+ *  apart (plainCase); else, for another name the file system gives an entry (an 8.3 name), the entry it opens by
+ *  that name. null when the folder has no entry by that name; undefined when it has, but which can't be told (a link
+ *  by another name). Never by what the entry holds: a file's two names (a hard link) are two entries. What can't be
+ *  read throws Unread. */
+function entryOf(dir: string, n: string): string | null | undefined {
+  const p = path.join(dir, n);
+  let link: boolean, listed: string[];
+  try { link = lstatSync(p).isSymbolicLink(); } catch (e) { if (absent(e)) return null; throw new Unread(p, e); }
+  try { listed = readdirSync(dir); } catch (e) { throw new Unread(dir, e); }
+  if (listed.includes(n)) return n;
+  const cased = listed.filter((x) => plainCase(x) === plainCase(n));
+  if (cased.length === 1) return cased[0];
+  if (link || cased.length) return undefined;
+  let r: string;
+  try { r = path.basename(realpathSync.native(p)); } catch (e) { throw new Unread(p, e); }
+  return listed.includes(r) ? r : undefined;
+}
 /** Where a place is, as a key: its nearest place there by idOf, and the names below that as written; or, loose, those
  *  names by foldName (a name not there yet that may become another's is counted the same, so the run refuses rather
  *  than guess). */
@@ -1355,11 +1404,14 @@ function keysAbove(p: string, loose = false): [string, string][] {
   return out;
 }
 /** Whether two paths are one place, where writing or removing either acts on the other: their folders, every link on
- *  them followed (realPlace), told by what they are (keyOf), and their own last names, not followed (a file there by
- *  another name, a hard link or a link to the file, is a name of its own). A name not there beside one that is, or
- *  below a folder the other's path goes on through, is another: the file system's own look-up missed it. true, false,
- *  or undefined when it can't be told: names not there yet, below one folder, that the file system may take as one
- *  (foldName), or a place that can't be read. Each place that asks says which way an untold answer goes. */
+ *  them followed (realPlace), told by what they are (keyOf), and their own last names, not followed, told by name (a
+ *  file there by another name, a hard link or a link to the file, is a name of its own). In a folder there, by each
+ *  name's entry (entryOf): one entry is one place, two are two, and a name not there is another than one that is,
+ *  since the file system's own look-up missed it. Names not there yet, below one folder: one when alike but for a
+ *  letter's case (plainCase), two when they differ. true, false, or undefined when it can't be told: names that differ but
+ *  that the file system may take as one (foldName: the long s for s, the Kelvin sign for K), an entry whose name
+ *  can't be told, or a place that can't be read. Each place that asks says which way an untold answer goes, and none
+ *  takes it for one place to write or remove as its own. */
 function samePlaceAs(a: string, b: string): boolean | undefined {
   try {
     const ra = path.resolve(a), rb = path.resolve(b);
@@ -1367,16 +1419,11 @@ function samePlaceAs(a: string, b: string): boolean | undefined {
     const na = [...da.names, path.basename(ra)], nb = [...db.names, path.basename(rb)];
     if (da.id !== db.id || na.length !== nb.length) return false;
     if (na.every((n, i) => n === nb[i])) return true;
-    if (!da.names.length) {
-      // (two names in one folder there: one entry spelled two ways, or two entries, a hard link's two names too)
-      const ea = idOf(path.join(da.at, na[0]), true), eb = idOf(path.join(da.at, nb[0]), true);
-      if (ea || eb) {
-        if (ea !== eb) return false;
-        let listed: string[];
-        try { listed = readdirSync(da.at); } catch (e) { throw new Unread(da.at, e); }
-        return !(listed.includes(na[0]) && listed.includes(nb[0]));
-      }
-    }
+    // (two names in one folder there: each its entry, by name; none there, they are told as names not there yet)
+    const ea = da.names.length ? null : entryOf(da.at, na[0]), eb = da.names.length ? null : entryOf(da.at, nb[0]);
+    if (ea === undefined || eb === undefined) return undefined;
+    if (ea !== null || eb !== null) return ea === eb;
+    if (na.every((n, i) => plainCase(n) === plainCase(nb[i]))) return true;
     return nameKey(na, true) === nameKey(nb, true) ? undefined : false;
   } catch (e) {
     if (e instanceof Unread) return undefined;
@@ -1395,11 +1442,12 @@ const SURVEYS = new Map<string, Survey | Unread>();
  *  (realPlace), and every place a link there leads to in turn, until none is new: a link to a folder outside, and a
  *  link there back into another video's folder, make both of them this video's reach. And the folder's own package
  *  (its languages/ and youtube/), likewise. Each place by the path the video reaches it by, and found by where it
- *  is (keyOf, loose). With every link met (in a reach, or an entry of videos/), by its entry, and where it leads (by
- *  keyOf, loose). Nothing a reader can get to by a link is skipped: a place in one already in the reach isn't added
- *  again (keysAbove: a look-up for each folder it is in, not a comparison with each place), and a folder already read
- *  isn't read again, each told by what it is (idOf), never by its name, so a loop of links ends and two folders named
- *  alike are both read. Read once a run: about 0.1 s for 2,000 folders and 20,000 files, and 0.2 ms more a link.
+ *  is (keyOf, loose). With every link met (in a reach, or an entry of videos/), by its entry (the folder it is in and
+ *  its name there), and where it leads (by keyOf, loose). Nothing a reader can get to by a link is skipped: a place
+ *  in one already in the reach isn't added again (keysAbove: a look-up for each folder it is in, not a comparison
+ *  with each place), and a folder already read isn't read again, each told by what it is (idOf), never by its name,
+ *  so a loop of links ends and two folders named alike are both read. Read once a run: about 0.1 s for 2,000
+ *  folders and 20,000 files, and 0.2 ms more a link.
  *  A folder or an entry that can't be read throws Unread (only videos/, languages/ and youtube/ may be missing, a
  *  folder's video.json, which makes it no video, and a place a link leads to, not there yet), and so does a walk
  *  past WALK_BOUND entries, with the link (or the folder) that led there. */
@@ -1417,13 +1465,15 @@ function surveyOf(root: string): Survey {
   const listed = new Map<string, { name: string; link: boolean; dir: boolean }[]>();
   let read = 0;
   const top = (p: string) => { try { return lstatSync(p); } catch (e) { if (absent(e)) return undefined; throw new Unread(p, e); } };
-  // (a link met, told by its entry, and where it leads, followed to the end)
-  const meet = (l: string) => {
-    const to = realPlace(l), entry = idOf(l, true) ?? `=${l}`;
+  // (a link met, told by its entry: the folder it is in, by what that is, and its name there as listed; never by what
+  // the link itself is, since one link by two names in two folders, a hard link's, leads where each folder takes it.
+  // And where it leads, followed to the end, kept with the others that lead there)
+  const meet = (l: string, named = path.basename(l)) => {
+    const to = realPlace(l), up = path.dirname(l), entry = `${idOf(up) ?? `=${up}`}|${named}`;
     if (!met.has(entry)) {
       met.add(entry);
-      const k = keyOf(to, true);
-      links.set(k, [...(links.get(k) ?? []), { link: l, to, entry }]);
+      const k = keyOf(to, true), x = { link: l, to, entry }, there = links.get(k);
+      if (there) there.push(x); else links.set(k, [x]);
     }
     return to;
   };
@@ -1447,7 +1497,7 @@ function surveyOf(root: string): Survey {
   // (one video's reach, from its folder or folders: each place by the path the video reaches it by; walked without
   // following a link, each link's place added, unless it is in one added already, and walked in turn)
   const reach = (owner: string, starts: string[]) => {
-    for (const s of starts) if (top(s)?.isSymbolicLink()) meet(s);
+    for (const s of starts) if (top(s)?.isSymbolicLink()) meet(s, entryOf(path.dirname(s), path.basename(s)) ?? path.basename(s));
     const id = keyOf(realPlace(owner));
     if (reaches.some((r) => r.id === id)) return;
     const r: Reach = { owner, id, members: [], strict: new Map(), loose: new Map() }, walked = new Set<string>();
@@ -1568,8 +1618,14 @@ function notPlainlyOwn(file: string, root: string, own: string[]): NotOwn | unde
     if (claim) return claim;
     const on = there ? linkOn(f, root) : undefined;
     if (on) return { ...on, onPath: true };
+    // (each link on the path given, by its entry as the survey tells one: the folder it is in, and its name there)
     const onPath = new Set<string>();
-    for (let d = path.dirname(f); ; d = path.dirname(d)) { const e = idOf(d, true); if (e) onPath.add(e); if (path.dirname(d) === d) break; }
+    for (let d = path.dirname(f), up = path.dirname(d); up !== d; d = up, up = path.dirname(d)) {
+      let link = false;
+      try { link = lstatSync(d).isSymbolicLink(); } catch (e) { if (!absent(e)) throw new Unread(d, e); }
+      const id = link ? idOf(up) : undefined, name = id ? entryOf(up, path.basename(d)) : undefined;
+      if (name) onPath.add(`${id}|${name}`);
+    }
     for (const [k, at] of above) {
       const l = links.get(k)?.find((x) => !onPath.has(x.entry));
       if (l) return { link: l.link, to: l.to, file: at === real };
@@ -1804,10 +1860,12 @@ async function checkFolder(dir: string, video?: string, proj?: string): Promise<
     // (an older copy by any path is never one to upload: only its own entry, the same place, is passed over, never a
     // file of its own that shares its bytes, a hard link (one for en-US hid that language's upload). The current
     // ones come first, then each file once: one reached by two paths, a linked folder or a link to the file, is
-    // checked as one)
+    // checked as one. Each path is compared only with those in its group, the few that may be it (groupOf))
+    const group = groupOf(), may = (m: Map<string, string[]>, f: string) => mayBe(m, f, group);
+    const current = grouped(own.srts, group), older = grouped(own.older, group), seen = new Map<string, string[]>();
     const all = [...srtsIn(dir), ...own.srts, ...own.folders.flatMap(srtsIn)]
-      .filter((f) => own.srts.some((s) => samePlace(s, f)) || !own.older.some((o) => samePlace(o, f)));
-    srts = all.filter((f, i) => all.findIndex((g) => oneFile(f, g)) === i);
+      .filter((f) => may(current, f).some((s) => samePlace(s, f)) || !may(older, f).some((o) => samePlace(o, f)));
+    srts = all.filter((f) => { const one = may(seen, f).some((g) => oneFile(f, g)); grouped([f], group, seen); return !one; });
     for (const f of own.older) {
       const c = /^subtitles\.(.+)\.srt$/i.exec(path.basename(f))![1];
       add('warn', `subtitles.${c}.srt`, `two copies: youtube/subtitles.${c}.srt is the older one, no longer written once languages/${c}/subtitles.${c}.srt is there (subtitles.ts and youtube.ts srt both write that one); upload languages/${c}/subtitles.${c}.srt and ${leave(f, 'the other') ?? 'delete the other'}`);

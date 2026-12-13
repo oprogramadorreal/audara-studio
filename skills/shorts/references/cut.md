@@ -205,8 +205,10 @@ the given stretch is offered only for sentences judged on the words as spoken, b
 audio edit cuts any: each word whole, played whole and inside the stretch, played in the order spoken with
 nothing between, the sentences one run with no other word in their span or their cut's sound (ranges offered
 had begun inside the sentence before, taken in a sentence an edge cut, ended on a word half played, or read
-"go. Don't" where an edit swapped two words). Each edge's line gives the air the fitted cut has and the word
-that bounds it, saying so where `--pre` or `--post` got less than asked. With `--media`, snap reads the file at the rate `cut` uses: another `--fps`
+"go. Don't" where an edit swapped two words). Each edge's line gives the air the fitted cut has, measured in
+the word-free sound it delivers (`edges.*.air`), and what bounds it, naming only the limit that held it where
+`--pre` or `--post` got less than asked, and saying so where the sound starts or ends inside a word
+(`edges.*.inside`). With `--media`, snap reads the file at the rate `cut` uses: another `--fps`
 is refused (a 24 fps reading of a 30 fps file captioned a word its cut didn't play). `cut` prints a note
 when its sound ends early (a one-frame range once lost the only word in it, silently). A `--from` past the source's end, a stretch with no
 frame in it, or one that makes no whole frame at the constant rate (a single 120 fps frame made 24), is

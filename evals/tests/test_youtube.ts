@@ -4,7 +4,7 @@
 // own subtitles, an older project's package as it is) and shoot's diagnostics (a font that doesn't load, a
 // character a font lacks, a missing image, the exit codes), and niche's numbers against a local stand-in for the
 // Data API. No network, no paid call; shoot and check start a local Chrome. Run: bun evals/tests/test_youtube.ts
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync, copyFileSync, existsSync, linkSync, symlinkSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync, copyFileSync, existsSync, linkSync, lstatSync, symlinkSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -760,6 +760,34 @@ try {
       expect('check: two subtitle files whose names only read alike (k and the Kelvin sign) are two, each checked: the invalid one fails',
         kd1.code === 1 && /FAIL\s+subtitles\.s\u212A\.srt/.test(kd1.out) && /ok\s+subtitles\.sk\.srt/.test(kd1.out), kd1.out);
     } else console.log('skip  check: two subtitle files whose names only read alike (this file system makes k and the Kelvin sign one name)');
+    // codex's twenty-fourth review: a file's two names in one folder are told by name, never by what the file is. The
+    // older copy, youtube/Subtitles.en.srt on disk, and youtube/backup.srt, a hard link to it: asked as
+    // youtube/subtitles.en.srt, as check spells the older copy, the folder listed neither spelling, so the two names
+    // were called one entry, and backup.srt, a file of its own, was passed over as that copy and never checked
+    const hb = project('dedupe-hard-link', { 'languages/en/subtitles.en.srt': srt('Our garden blooms.'), 'youtube/Subtitles.en.srt': srt('Old words.') });
+    linkSync(path.join(hb, 'videos', 'v', 'youtube', 'Subtitles.en.srt'), path.join(hb, 'videos', 'v', 'youtube', 'backup.srt'));
+    const hb1 = at(hb, ['check', '--video', 'v', '--full']);
+    expect('check: a hard link beside the older copy, by a name of its own (backup.srt), is checked, not passed over as that copy',
+      /ok\s+backup\.srt/.test(hb1.out) && /two copies: youtube\/subtitles\.en\.srt is the older one/.test(hb1.out), hb1.out);
+    // and two names of one link in two folders (a hard link to a link), its text relative, lead where each folder
+    // takes them: videos/v/a/b/alias.srt to a/youtube/'s file, videos/v/z/alias.srt to the older copy. Told apart by
+    // the link's own file number, the second was never met, and check said "delete the other". Each link is told by
+    // its folder and its name there now. (Where no link to a file, or no hard link to one, can be made, skipped: on
+    // Windows, through an adapter that reports placeholders as links, it failed before and passes)
+    const hl = project('walk-hard-linked-link', { 'languages/en/subtitles.en.srt': srt('Our garden blooms.'), 'youtube/subtitles.en.srt': srt('Old words.'), 'a/youtube/subtitles.en.srt': srt('Third.') });
+    const [ha, hz] = ['a/b', 'z'].map((d) => path.join(hl, 'videos', 'v', d, 'alias.srt'));
+    let twins = false;
+    try {
+      for (const f of [ha, hz]) mkdirSync(path.dirname(f), { recursive: true });
+      symlinkSync(path.join('..', 'youtube', 'subtitles.en.srt'), ha, 'file');
+      linkSync(ha, hz);
+      twins = lstatSync(hz).isSymbolicLink() && lstatSync(ha).ino === lstatSync(hz).ino && readFileSync(hz, 'utf8') === srt('Old words.');
+    } catch {}
+    if (twins) {
+      const hl1 = at(hl, ['check', '--video', 'v', '--full']);
+      expect('check: a link\'s second name in another folder leading to the older copy (a hard link to a relative link) is seen: the other left, that name said, never "delete"',
+        /two copies[^\n]*leave the other: videos\/v\/z\/alias\.srt is a link to videos\/v\/youtube\/subtitles\.en\.srt, so it is read there too/.test(hl1.out) && !/delete/.test(hl1.out), hl1.out);
+    } else console.log('skip  check: two names of one link in two folders (this system makes no link to a file, or no hard link to one: on Windows, developer mode)');
   }
 
   // shoot: a Korean face draws its characters a square wide, as the fallback does; it is still the face that draws

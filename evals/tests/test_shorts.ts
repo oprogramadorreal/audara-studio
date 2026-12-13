@@ -101,7 +101,8 @@
 // sound's, said apart from the picture's; the range inside the stretch the sentences as spoken wholly inside --from
 // and --to, each word heard whole, one run with no other word in its time, played in the order spoken (words that
 // overlap, a sentence's end past the picture's, an edit that reverses or interleaves words), offered only when its
-// sound holds them and nothing else; a word heard in part, what is lost at each end; each edge's air the cut's; with
+// sound holds them and nothing else; a word heard in part, what is lost at each end; each edge's air the word-free
+// sound its cut delivers, what held it back named; with
 // --media, the rate cut uses, another --fps refused), and a cap
 // showing at each slot the frame on screen then in the source's true time (a regular picture's on its grid from its
 // phase, an irregular one's by its own timestamps), its end kept (500 frames at 30 made 29.97 are 500; 30 on a
@@ -2803,6 +2804,45 @@ try {
         && /to   1\.2: .*; 0\.3 s after its last word \(the next word, "Dd\.", starts at 1\.20 s: not the 0\.5 s --post asks\)/.test(tailT.out) && tailJ.edges?.to?.air === 0.3 && tailJ.edges?.to?.firstAfter === 1.2,
       [`reversed: ${JSON.stringify(rev.inward)}`, `in order: ${JSON.stringify(inOrder.inward)}`, `between: ${between.text} ${JSON.stringify(between.inward)}`, `both ends: ${JSON.stringify(both.sound)} ${JSON.stringify(both.clipped)} ${JSON.stringify(both.notes)}`,
         leadT.out, JSON.stringify(leadJ.edges?.from), tailT.out, JSON.stringify(tailJ.edges?.to)].join('\n'));
+  }
+  {
+    // (codex's review of 463d739: each edge's air is the word-free sound the cut delivers there. 1: beep40.mov, whose
+    // cut of 0.15-0.2 s plays to 0.1833 s, said "0.003 s after its last word" for "Beep." at 0.187-0.197 s, the picture's
+    // end; its sound ends 0.0137 s before the word does, said so, air 0. The cut of 0.15-0.225 s, its sound to 0.2167 s,
+    // said 0.028 s; 0.0197 now, and with --post 0.02 the sound named as what held it back. "Early." at 0.1-0.54 s
+    // running into the frame a cut before "Now." starts on, said 0.021 s; it starts inside "Early." now, air 0; "Late."
+    // starting inside the cut's end, likewise. 2: "Long" at 0.1-0.8 s over "end." at 0.2-0.4 s, --post 0.15 counted
+    // from "end.", stopped at 0.8 s and blamed the source's end at 1 s (--media), said nothing (--fps alone); 0.9667 s
+    // now, 0.1667 s after it, and --post 0.5 on a 1 s picture names the source's end. The range inside the stretch has
+    // its air in JSON too)
+    const Wa = (w: string, start: number, end: number) => ({ w, start, end });
+    const one12 = (ws: ReturnType<typeof Wa>[]) => JSON.stringify({ lines: [{ words: ws }] });
+    write('early12.json', one12([Wa('Early.', 0.1, 0.54), Wa('Now.', 0.521, 0.6)]));
+    write('late12.json', one12([Wa('Now.', 0.1, 0.538), Wa('Late.', 0.532, 0.8)]));
+    write('long12.json', one12([Wa('Long', 0.1, 0.8), Wa('end.', 0.2, 0.4)]));
+    const both12 = (a: string[]) => ({ t: run(a), j: json(run([...a, '--json']).out) });
+    const beepAt = ['snap', '--media', 'beep40.mov', '--from', '0.187', '--to', '0.197', '--pre', '0'];
+    const blk = both12([...beepAt, '--words', 'beep-blocked.json', '--post', '0']), bp = both12([...beepAt, '--words', 'beep-words.json', '--post', '0']);
+    const bp2 = run([...beepAt, '--words', 'beep-words.json', '--post', '0.02']);
+    const ea = both12(['snap', '--words', 'early12.json', '--fps', '30', '--from', '0.56', '--to', '0.58', '--pre', '0.01', '--post', '0']);
+    const la = both12(['snap', '--words', 'late12.json', '--fps', '30', '--from', '0.11', '--to', '0.5', '--pre', '0', '--post', '0.01']);
+    const lm = both12(['snap', '--words', 'long12.json', '--media', 'beep30.mov', '--from', '0.15', '--to', '0.31', '--pre', '0', '--post', '0.15']);
+    const lf = both12(['snap', '--words', 'long12.json', '--fps', '30', '--from', '0.15', '--to', '0.31', '--pre', '0', '--post', '0.15']);
+    const l5 = run(['snap', '--words', 'long12.json', '--media', 'beep30.mov', '--from', '0.15', '--to', '0.31', '--pre', '0', '--post', '0.5']);
+    const inw = json(run(['snap', '--words', 'over4.json', '--fps', '30', '--from', '0.5', '--to', '1.5', '--json']).out).inward;
+    const toLine = (r: { out: string }) => r.out.split('\n').find((l) => /^\s+to\s/.test(l)) ?? '', fromLine = (r: { out: string }) => r.out.split('\n').find((l) => /^\s+from\s/.test(l)) ?? '';
+    expect('snap: each edge\'s air is the word-free sound its cut delivers, never the picture\'s past it nor a word the frames catch: a sound ending before "Beep." ends said so, air 0; 0.0197 s where the sound ends at 0.2167 s, the sound named where it held --post back; a cut starting inside "Early." or ending inside "Late." said so, air 0; --post from the word that ends last, "Long" (0.9667 s), the source\'s end named only where it binds; the range inside the stretch\'s air in JSON',
+      blk.j.edges?.to?.air === 0 && blk.j.edges?.to?.inside?.w === 'Beep.' && /; the cut's sound ends 0\.0137 s before its last word ends$/.test(toLine(blk.t))
+        && bp.j.edges?.to?.air === 0.019667 && /; 0\.0197 s after its last word$/.test(toLine(bp.t))
+        && /0\.0197 s after its last word \(the sound the cut delivers ends at 0\.2167 s, before its last frame does at 0\.225 s: not the 0\.02 s --post asks\)$/.test(toLine(bp2))
+        && ea.j.edges?.from?.air === 0 && ea.j.edges?.from?.inside?.w === 'Early.' && /; it starts inside "Early\." \(0\.10-0\.54 s\)$/.test(fromLine(ea.t))
+        && la.j.edges?.to?.air === 0 && la.j.edges?.to?.inside?.w === 'Late.' && /; it ends inside "Late\." \(0\.53-0\.80 s\)$/.test(toLine(la.t))
+        && lm.j.to === 0.9666666666666667 && lm.j.edges?.to?.air === 0.166667 && /; 0\.1667 s after its last word$/.test(toLine(lm.t))
+        && lf.j.to === 0.9666666666666667 && lf.j.edges?.to?.air === 0.166667 && /; 0\.1667 s after its last word$/.test(toLine(lf.t))
+        && /; 0\.2 s after its last word \(the source ends at 1\.00 s: not the 0\.5 s --post asks\)$/.test(toLine(l5))
+        && inw?.air?.from === 0.1 && inw?.air?.to === 0.366667,
+      [toLine(blk.t), JSON.stringify(blk.j.edges?.to), toLine(bp.t), JSON.stringify(bp.j.edges?.to), toLine(bp2), fromLine(ea.t), JSON.stringify(ea.j.edges?.from), toLine(la.t), JSON.stringify(la.j.edges?.to),
+        `${lm.j.to} ${toLine(lm.t)}`, `${lf.j.to} ${toLine(lf.t)}`, toLine(l5), JSON.stringify(inw)].join('\n'));
   }
   // an interlaced picture (60 fps motion woven into 30 frames, its top field first) is made progressive before it is
   // scaled or encoded: its fields woven together comb every moving edge, which ffmpeg's idet counts, and Instagram's API
