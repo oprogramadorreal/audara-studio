@@ -846,7 +846,7 @@ try {
       expect('check: a language\'s notes before the video\'s end give its subtitles when none of the narration is heard: not stale (the video\'s own and a translation, --full passes); a line subtitles.ts can\'t read: run it, then check again',
         nw.every((r) => r.code === 0) && /Map label/.test(readFileSync(path.join(np, 'videos', 'v', 'languages', 'en', 'subtitles.en.srt'), 'utf8'))
         && !/stale/.test(n1.out) && n2.code === 0 && !/stale/.test(n2.out)
-        && /warn +languages\/es\/subtitles\.es\.srt +whether these subtitles are what subtitles\.ts writes now can't be told: soundtrack's subtitles\.ts --video v --lang es stops \(notes\.tsv line 1: time<TAB>seconds<TAB>text\)\. Run soundtrack's subtitles\.ts --video v --lang es to see why, then check again/.test(n3.out)
+        && /warn +languages\/es\/subtitles\.es\.srt +whether these subtitles are what subtitles\.ts writes now can't be told: soundtrack's subtitles\.ts --video v --lang es --root ('[^'\n]+'|\S+) stops \(notes\.tsv line 1: time<TAB>seconds<TAB>text\)\. Run soundtrack's subtitles\.ts --video v --lang es --root ('[^'\n]+'|\S+) to see why, then check again/.test(n3.out)
         && !/delete/.test(n3.out), [...nw, n1, n2, n3].map((r) => r.out).join('\n'));
       // (6) a dub placed from an earlier translation ("Antes.", the text now "Tarde."): subtitles.ts times the
       // translation on the original then, hears nothing, writes nothing; so its file is stale (check passed it). Placed
@@ -909,7 +909,7 @@ try {
       const shapes = ['{"lines":{}}', 'null', '{"lines":[{"words":[null]}]}'].map((body) => { writeFileSync(bPlaced, body); return at(bp, ['check', 'videos/v/youtube/es', '--full']); });
       expect('check: a dub placement it can\'t read as one is said for its language, the package checked on, never "delete": no TypeError',
         shapes.every((r) => r.code === 0 && /ok +title\.txt/.test(r.out) && !/is not a function|TypeError/.test(r.out) && !/delete/.test(r.out)
-          && /warn +languages\/es\/subtitles\.es\.srt +whether these subtitles are what subtitles\.ts writes now can't be told: soundtrack's subtitles\.ts --video v --lang es stops \(the dub placed for es, videos\/v\/dub\/es\/data\/words-placed\.json, can't be read as a placement \(/.test(r.out)),
+          && /warn +languages\/es\/subtitles\.es\.srt +whether these subtitles are what subtitles\.ts writes now can't be told: soundtrack's subtitles\.ts --video v --lang es --root ('[^'\n]+'|\S+) stops \(the dub placed for es, videos\/v\/dub\/es\/data\/words-placed\.json, can't be read as a placement \(/.test(r.out)),
         shapes.map((r) => r.out).join('\n'));
       /** `f` made unreadable to this process and its children: a function that lets it go, or undefined where it
        *  can't be. */
@@ -1113,18 +1113,7 @@ try {
       const qt0 = subs(qt, ['--video', 'v', '--lang', 'es']), qt1 = at(qt, ['check', 'videos/v/youtube/es', '--full', '--duration', '1.5']);
       expect('check --duration: the stale finding names the command with it (soundtrack\'s subtitles.ts --video v --lang es --duration 1.5)',
         qt0.code === 0 && qt1.code === 1 && /FAIL +languages\/es\/subtitles\.es\.srt +stale: [^\n]*soundtrack's subtitles\.ts --video v --lang es --duration 1\.5\b/.test(qt1.out), qt0.out + qt1.out);
-      // codex's thirty-fourth review. (1) check run from project B on project A (--root): the command it names to write
-      // A's subtitles again keeps A, --root and its folder (run from B as it was named, it wrote B's, "Keep." lost,
-      // and left A's missing); run from A, as above, none is needed
-      const ra = fresh(2, { ...es, 'languages/es/notes.tsv': '0.2\t1.8\tMapa\n' }, late(3));
-      const rb = fresh(2, { 'languages/es/narration.txt': 'Otro.\n', 'youtube/es/title.txt': 'Otro jardín\n', 'youtube/es/description.txt': 'Sobre otro jardín.\n', 'languages/es/subtitles.es.srt': inside('Keep.') }, late(0.2));
-      const ra0 = subs(ra, ['--video', 'v', '--lang', 'es']), ra1 = at(rb, ['check', '--root', ra, '--video', 'v', '--duration', '1.5']);
-      const named = /soundtrack's subtitles\.ts --video v --lang es --duration 1\.5 --root ("[^"]+"|\S+)/.exec(ra1.out), given = named?.[1].replace(/^"|"$/g, '') ?? '';
-      rmSync(esFile(ra));
-      const ra2 = named ? subs(rb, ['--video', 'v', '--lang', 'es', '--duration', '1.5', '--root', given]) : undefined;
-      expect('check --root, run from another project: the command it names keeps --root and the project checked; run so from there, it writes that project\'s ("Mapa" to 1.5 s), the other\'s "Keep." kept',
-        ra0.code === 0 && !!named && path.resolve(given) === path.resolve(ra) && ra2?.code === 0 && /00:00:00,200 --> 00:00:01,500\nMapa/.test(readFileSync(esFile(ra), 'utf8'))
-        && readFileSync(esFile(rb), 'utf8') === inside('Keep.'), ra1.out + JSON.stringify(ra2));
+      // codex's thirty-fourth review. (1) check --root, run from another project: run through the shells, below
       // (2) where the narration is heard can't be told (the words naming takes/b.wav, not there, no sha256; audio/b.wav
       // and other/b.wav played), the Spanish dub's placement printing what languages/es/ holds, an older "Old." copy
       // in youtube/es/: no copy is called one to upload or to delete (it said "upload languages/es/subtitles.es.srt
@@ -1148,10 +1137,93 @@ try {
       const fa = fresh(2, { ...es, 'languages/es/alternate.srt/Keep.txt': 'keep', 'youtube/es/alternate.srt': inside('Older.') }, late(0.2)), fa0 = subs(fa, ['--video', 'v', '--lang', 'es']);
       const fr = [at(fe, ['check', '--video', 'v']), at(fes, ['check', 'videos/v/youtube/es', '--full']), at(fa, ['check', 'videos/v/youtube/es', '--full'])];
       expect('check: a folder where an older copy would be (youtube/subtitles.en.srt, youtube/es/subtitles.es.srt), or an export\'s own (alternate.srt), is never called one to upload or to delete',
-        [fe0, fes0, fa0].every((r) => r.code === 0) && /two copies: youtube\/subtitles\.en\.srt is the older one[^\n]*but it is a folder, not a subtitle file, so it isn't one to delete: keep both until you have seen what it holds/.test(fr[0].out)
-        && /youtube\/es\/subtitles\.es\.srt +an older copy[^\n]*it is a folder, not a subtitle file, so it isn't one to delete either: keep both until you have seen what it holds/.test(fr[1].out)
+        [fe0, fes0, fa0].every((r) => r.code === 0) && /two copies: youtube\/subtitles\.en\.srt is the older one[^\n]*; it is a folder, not a subtitle file: leave it as it is/.test(fr[0].out)
+        && /youtube\/es\/subtitles\.es\.srt +an older copy[^\n]*; it is a folder, not a subtitle file: leave it as it is/.test(fr[1].out)
         && /youtube\/es\/alternate\.srt +an older copy[^\n]*whether languages\/es\/alternate\.srt is can't be told yet \(languages\/es\/alternate\.srt is a folder, not a subtitle file\), so keep both until it can/.test(fr[2].out)
         && fr.every((r) => !/upload languages|delete (this|the other)/.test(r.out)), fr.map((r) => r.out).join('\n'));
+      // codex's thirty-fifth review. (1) the command check names, run as it is shown: through bash and PowerShell,
+      // soundtrack's subtitles.ts standing for bun and its path (parsed and given to Bun whole, as this test once
+      // did, a $ that PowerShell expands went unseen). Each run starts with the checked project's file moved aside
+      const gitBash = process.platform !== 'win32' ? Bun.which('bash') ?? '' : (() => {
+        const exec = Bun.spawnSync(['git', '--exec-path'], { stdout: 'pipe', stderr: 'pipe' }).stdout.toString().trim();
+        return [exec && path.resolve(exec, '..', '..', '..', 'bin', 'bash.exe'), Bun.which('bash') ?? ''].find((b) => !!b && existsSync(b) && !/[\\/](System32|WindowsApps)[\\/]/i.test(b)) ?? '';
+      })();
+      const pwsh = Bun.which(process.platform === 'win32' ? 'powershell' : 'pwsh') ?? '';
+      let pastes = 0;
+      const pasted = (said: string, cwd: string, aside: string) => {
+        const m = /\brun soundtrack's subtitles\.ts (.*?) again; if it has/.exec(said);
+        if (!m) return [];
+        const line = `'${process.execPath}' '${SUBS}' ${m[1]}`, runs: { shell: string; code: number; out: string; after: string }[] = [];
+        const after = () => (existsSync(aside) ? readFileSync(aside, 'utf8') : '(none)');
+        if (gitBash) {
+          rmSync(aside, { force: true });
+          const f = path.join(root, `pasted-${++pastes}.sh`);
+          writeFileSync(f, `${line}\n`);
+          const x = Bun.spawnSync([gitBash, f], { cwd, stdout: 'pipe', stderr: 'pipe' });
+          runs.push({ shell: 'bash', code: x.exitCode ?? -1, out: x.stdout.toString() + x.stderr.toString(), after: after() });
+        }
+        if (pwsh) {
+          rmSync(aside, { force: true });
+          const x = Bun.spawnSync([pwsh, '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(`& ${line}; exit $LASTEXITCODE`, 'utf16le').toString('base64')], { cwd, stdout: 'pipe', stderr: 'pipe' });
+          runs.push({ shell: path.basename(pwsh), code: x.exitCode ?? -1, out: x.stdout.toString() + x.stderr.toString(), after: after() });
+        }
+        return runs;
+      };
+      if (!gitBash || !pwsh) console.log(`skip  check: the command it names, run through ${!gitBash ? 'bash' : 'PowerShell'} (not found here)`);
+      // (the project checked: its notes ("Mapa", 0.2-1.8 s), "Late." at 3 s, a stale "Keep."; the other: "Otro.", its
+      // word heard, "Keep." too)
+      const target = { ...es, 'languages/es/notes.tsv': '0.2\t1.8\tMapa\n', 'languages/es/subtitles.es.srt': inside('Keep.') };
+      const other = { 'languages/es/narration.txt': 'Otro.\n', 'youtube/es/title.txt': 'Otro jardín\n', 'youtube/es/description.txt': 'Sobre otro jardín.\n', 'languages/es/subtitles.es.srt': inside('Keep.') };
+      const wrote = (runs: ReturnType<typeof pasted>, theirs: string) => runs.length > 0 && runs.every((x) => x.code === 0 && /^1\r?\n00:00:00,200 --> 00:00:01,500\r?\nMapa\r?\n/.test(x.after)) && readFileSync(esFile(theirs), 'utf8') === inside('Keep.');
+      // (a) run from another project (codex's thirty-fourth review): the command keeps --root and the project checked
+      const ra = fresh(2, target, late(3)), rb = fresh(2, other, late(0.2));
+      const ra1 = at(rb, ['check', '--root', ra, '--video', 'v', '--duration', '1.5']), raRuns = pasted(ra1.out, rb, esFile(ra));
+      expect('check --root, run from another project: the command it names, pasted into each shell from there, writes the project checked ("Mapa" to 1.5 s), the other\'s "Keep." kept',
+        wrote(raRuns, rb), ra1.out + JSON.stringify(raRuns));
+      // (b) Test$Cut checked beside Test, from their folder: the root in single quotes, so no shell reads $Cut (in
+      // double quotes, PowerShell wrote Test's, "Keep." lost, and left Test$Cut's missing)
+      const dollar = path.join(root, 'r35-dollar');
+      const dc = project('r35-dollar/Test$Cut', { 'video.json': JSON.stringify({ fps: 30, duration: 2, audio: null }), ...target }, late(3));
+      const dt = project('r35-dollar/Test', { 'video.json': JSON.stringify({ fps: 30, duration: 2, audio: null }), ...other }, late(0.2));
+      const dcCheck = at(dollar, ['check', '--root', dc, '--video', 'v', '--duration', '1.5']), dcRuns = pasted(dcCheck.out, dollar, esFile(dc));
+      expect('check --root Test$Cut, from its folder beside Test: the command it names, pasted into each shell, writes Test$Cut\'s ("Mapa" to 1.5 s), Test\'s "Keep." kept',
+        wrote(dcRuns, dt) && /--root '[^'\n]*Test\$Cut'/.test(dcCheck.out), dcCheck.out + JSON.stringify(dcRuns));
+      // (c) Test checked from test, in a folder that minds case: --root always, never compared with where check runs
+      // (Windows' path.relative took the two for one, the command named without it wrote test's)
+      const cs = path.join(root, 'r35-cased');
+      mkdirSync(cs, { recursive: true });
+      if (process.platform === 'win32') Bun.spawnSync(['fsutil.exe', 'file', 'setCaseSensitiveInfo', cs, 'enable'], { stdout: 'pipe', stderr: 'pipe' });
+      mkdirSync(path.join(cs, 'Test')); writeFileSync(path.join(cs, 'Test', 'mark'), 'Test');
+      let minds = false;
+      try { mkdirSync(path.join(cs, 'test')); minds = !existsSync(path.join(cs, 'test', 'mark')); } catch {}
+      if (minds) {
+        const cT = project('r35-cased/Test', { 'video.json': JSON.stringify({ fps: 30, duration: 2, audio: null }), ...target }, late(3));
+        const ct = project('r35-cased/test', { 'video.json': JSON.stringify({ fps: 30, duration: 2, audio: null }), ...other }, late(0.2));
+        const cs1 = at(ct, ['check', '--root', cT, '--video', 'v', '--duration', '1.5']), csRuns = pasted(cs1.out, ct, esFile(cT));
+        expect('check --root Test, run from test in a folder that minds case: the command it names keeps --root; pasted into each shell from test, it writes Test\'s ("Mapa" to 1.5 s), test\'s "Keep." kept',
+          wrote(csRuns, ct), cs1.out + JSON.stringify(csRuns));
+      } else console.log('skip  check --root in a folder that minds case (none can be made here)');
+      // (2) one instruction beside an older entry that isn't a file check can read (a folder, or held open), the
+      // language's own subtitles stale, the video silent ("Late." at 3 s, no notes, "Keep."): that entry only to be
+      // left as it is, the current file's own finding speaking for it (it said "keep both until you have seen what it
+      // holds" beside "delete this file"). In youtube/es/ and, the video's own language, in youtube/
+      const oe = fresh(2, { ...es, 'languages/es/subtitles.es.srt': inside('Keep.'), 'youtube/es/subtitles.es.srt/Keep.txt': 'keep' }, late(3));
+      const oen = fresh(2, { 'languages/en/subtitles.en.srt': inside('Keep.'), 'youtube/subtitles.en.srt/Keep.txt': 'keep' }, late(3));
+      const oel = fresh(2, { ...es, 'languages/es/subtitles.es.srt': inside('Keep.'), 'youtube/es/subtitles.es.srt': inside('Older.') }, late(3));
+      const oenl = fresh(2, { 'languages/en/subtitles.en.srt': inside('Keep.'), 'youtube/subtitles.en.srt': inside('Older.') }, late(3));
+      const oRuns = [{ what: 'folder', es: true, r: at(oe, ['check', 'videos/v/youtube/es', '--full']) }, { what: 'folder', es: false, r: at(oen, ['check', '--video', 'v']) }];
+      for (const [p, isEs] of [[oel, true], [oenl, false]] as [string, boolean][]) {
+        const older = path.join(p, 'videos', 'v', 'youtube', ...(isEs ? ['es', 'subtitles.es.srt'] : ['subtitles.en.srt']));
+        const letGo = await hold(older);
+        if (letGo) { try { oRuns.push({ what: 'lock', es: isEs, r: at(p, isEs ? ['check', 'videos/v/youtube/es', '--full'] : ['check', '--video', 'v']) }); } finally { await letGo(); } }
+        else console.log('skip  check: an older copy held open (nothing here keeps this user from reading a file: root)');
+      }
+      const gone = (w: string) => (w === 'folder' ? 'is a folder, not a subtitle file' : 'couldn\'t be read \\(E[A-Z]+\\)');
+      expect('check: an older entry that is a folder, or held open, beside stale subtitles in a silent video: only "leave it as it is" for it, never "keep both", the current file called stale, to delete if there is no speech',
+        oRuns.length >= 2 && oRuns.every(({ what, es: isEs, r }) => new RegExp(isEs ? `youtube/es/subtitles\\.es\\.srt +an older copy[^\\n]*; it ${gone(what)}: leave it as it is\\n` : `two copies: youtube/subtitles\\.en\\.srt is the older one[^\\n]*; it ${gone(what)}: leave it as it is\\n`).test(r.out)
+          && /subtitles\.e[sn]\.srt +stale: [^\n]*If the video has no speech now, delete this file/.test(r.out) && !/keep both/.test(r.out))
+          && existsSync(path.join(oe, 'videos', 'v', 'youtube', 'es', 'subtitles.es.srt', 'Keep.txt')) && readFileSync(path.join(oel, 'videos', 'v', 'youtube', 'es', 'subtitles.es.srt'), 'utf8') === inside('Older.'),
+        oRuns.map((x) => x.r.out).join('\n'));
     }
   }
 

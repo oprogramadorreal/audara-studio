@@ -67,7 +67,7 @@ what each language adds, like this (adapt the words; keep every part):
   files the upload would read. Check asks subtitles.ts (`--print`, which writes nothing) for each language: a
   file it wouldn't write is stale, one it can't judge or can't read, or a folder, is recommended for nothing
   (`--full` fails an unreadable one), nor is any copy while the timing can't be told, and the command it shows
-  is the one to run, from anywhere (it carries `--root`); delete those it names to delete if the
+  is the one to run, from anywhere (it carries `--root`, quoted where needed); delete those it names to delete if the
   video has no speech now, and leave any it says is another video's.
 - **Check:** `check --video <video>` checks the package and each of its languages (the `youtube/<code>/`
   folders): their text and thumbnails, with the subtitles and dubbed track from that language's one folder

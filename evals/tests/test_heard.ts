@@ -1085,6 +1085,75 @@ try {
     && !nulled.pieces.length && nulled.ambiguous === 'data/words.json can\'t be read as timed words: line 1, word 1 has no text: its "w" is null, not a string. Give it its text, or take it out, then run again'
     && /line 1, word 1 has no text: its "w" is 5, not a string/.test(numbered.ambiguous ?? '') && !H.spoken({ w: null }) && !H.spoken({ w: 5 }) && !H.spoken({ w: ' \n' }) && H.spoken({ w: 'Real.' }),
     JSON.stringify({ bt, nulled: nulled.ambiguous, numbered: numbered.ambiguous }));
+  // (19) codex's thirty-fifth review. (1) a file not there that holds no word can still join parts that do: coalesce
+  // keeps one clock for parts within half a sample, so audio/x.wav, a copy of the take played at 8 microseconds (0 to
+  // 0.1 s), joins the take's parts at 0 and 16 (0.1 to 0.5 s, 0.5 to 1 s): "Late." (0.2-0.8 s) once, at 0.200008 s.
+  // Moved away, the two parts stayed apart, "Late." twice (0.2 and 0.500016 s). So too x at 0 s for 0.2 s, the take
+  // at 8 microseconds from 0.2 s: "Late." at 0.2 s, at 0.200008 s without x (snap's end a frame later). Nothing is
+  // placed, written or removed now while x is away; back, as before
+  const r35Take = sine(440, 2), r35Doc = (end: number) => ({ language: 'en', audio: 'audio/b.wav', audioSha256: sha(r35Take), ...one('Late.', 0.2, end) });
+  const r35Near = (vd: string, doc: any) => H.mapWords(words(doc), H.wordsTiming(vd, doc, Infinity, 2).pieces).map((w: any) => `${w.w}@${+w.start.toFixed(6)}-${+w.end.toFixed(6)}`).join(' ');
+  const r35Away = (name: string, audio: object[], doc: any) => {
+    const pd = path.join(root, name), vd = put(path.join(pd, 'videos', 'v'), { 'video.json': JSON.stringify({ fps: 30, duration: 2, audio }), 'audio/b.wav': r35Take, 'audio/x.wav': r35Take, 'data/words.json': JSON.stringify(doc) });
+    const there = r35Near(vd, doc);
+    renameSync(path.join(vd, 'audio', 'x.wav'), path.join(pd, 'moved-x.wav'));
+    const away = H.wordsTiming(vd, doc, Infinity, 2), s = subtitled(pd, 'v');
+    renameSync(path.join(pd, 'moved-x.wav'), path.join(vd, 'audio', 'x.wav'));
+    return { there, away: away.ambiguous ?? `placed: ${H.mapWords(words(doc), away.pieces).length} word(s)`, placed: away.pieces.length, s, back: r35Near(vd, doc) };
+  };
+  const j3 = r35Away('r35-join-three', [{ file: 'audio/x.wav', at: 0.000008, from: 0, dur: 0.099992 }, { file: 'audio/b.wav', at: 0.1, from: 0.1, dur: 0.4 }, { file: 'audio/b.wav', at: 0.500016, from: 0.5, dur: 0.5 }], r35Doc(0.8));
+  const j2 = r35Away('r35-join-two', [{ file: 'audio/x.wav', at: 0, from: 0, dur: 0.2 }, { file: 'audio/b.wav', at: 0.200008, from: 0.2, dur: 0.8 }], r35Doc(0.8));
+  const joined = (r: typeof j3, part: string, at: string) => !r.placed && r.s.code === 2 && r.s.en === OLD_EN && r.s.yt === OLD_YT && r.back === r.there
+    && r.away.startsWith(`audio/x.wav, which video.json plays at 0 s, isn't there, so what it holds can't be told: as the recording they were timed on, the part the video plays (${part}) carries on, to within half a sample, the part of audio/b.wav that holds some of their words, so where they are heard, or how often, would change with it. Restore it, or, if it plays no speech, drop that segment from video.json, then run again`)
+    && r.there === `Late.@${at}-${+(+at + 0.6).toFixed(6)}`;
+  expect('wordsTiming and subtitles.ts: a file not there that holds no word but would join the parts that do (a copy of the take 8 microseconds off theirs): "Late." once; moved away, nothing placed, written or removed (it was twice, or a frame later); back, once',
+    joined(j3, '0 to 0.1 s', '0.200008') && joined(j2, '0 to 0.2 s', '0.2'), JSON.stringify({ j3, j2 }));
+  // (2) a word that spans a microsecond, or none (0.2 to 0.200001 s, 0.2 to 0.2 s): mapWords places it, so a file
+  // not there whose part played could hold it is weighed by the same test (a test of its own left it out, and,
+  // x.wav away, one of its two cues was lost)
+  const shortRuns = [0.200001, 0.2].map((e) => r35Away(`r35-short-${e}`, [{ file: 'audio/b.wav', at: 0, from: 0, dur: 1 }, { file: 'audio/x.wav', at: 1, from: 0, dur: 1 }], r35Doc(e)));
+  expect('wordsTiming and subtitles.ts: a word spanning a microsecond, or none, heard twice (the take and a copy): the copy moved away, nothing placed, written or removed (one cue was lost); back, twice',
+    shortRuns.every((r, i) => r.there === `Late.@0.2-${['0.200001', '0.2'][i]} Late.@1.2-${['1.200001', '1.2'][i]}` && !r.placed && r.s.code === 2 && r.s.en === OLD_EN && r.s.yt === OLD_YT && r.back === r.there
+      && r.away.startsWith('audio/x.wav, which video.json plays at 1 s, isn\'t there, so what it holds can\'t be told: as the recording they were timed on, the part the video plays (0 to 1 s) holds some of its words')),
+    JSON.stringify(shortRuns));
+  // (3) the mix's record held open (take A mixed at 0 s and B at 1 s, "Hello." at 0.2-0.8 s in B; audio/b.wav played
+  // from 0 for 1 s and the mix from 1 s for 1 s: "Hello." twice): taken for no record, "Hello." was written once.
+  // Where the mix places the words can't be told now, so nothing is placed, written or removed; nor where the record
+  // isn't JSON. Let go, twice again
+  const rkDoc = { language: 'en', audio: 'audio/b.wav', ...one('Hello.', 0.2, 0.8) }, rkPd = path.join(root, 'r35-record-held');
+  const rkVd = mixedProject(rkPd, { 'video.json': JSON.stringify({ fps: 30, duration: 2, audio: [{ file: 'audio/b.wav', at: 0, from: 0, dur: 1 }, { file: 'audio/mix.wav', at: 1, from: 1, dur: 1 }] }), 'audio/a.wav': sine(440, 1), 'audio/b.wav': takeB }, abPlan('audio'), rkDoc);
+  const rkFile = path.join(rkVd, 'audio', 'mix.wav.request.json'), rkBody = readFileSync(rkFile);
+  const rk0 = heardAt(rkVd, rkDoc), letGoR = await hold(rkFile);
+  let rk1: any, rk1s: ReturnType<typeof subtitled> | undefined;
+  if (letGoR) { try { rk1 = H.wordsTiming(rkVd, rkDoc); rk1s = subtitled(rkPd, 'v'); } finally { await letGoR(); } }
+  writeFileSync(rkFile, '{"outputs": ');
+  const rk2 = H.wordsTiming(rkVd, rkDoc);
+  writeFileSync(rkFile, rkBody);
+  const rk3 = heardAt(rkVd, rkDoc);
+  expect(`wordsTiming and subtitles.ts: the mix's record${letGoR ? ' held open, or' : ''} not JSON (${howMixed()}): never taken for none, nothing placed, written or removed ("Hello." was written once); read again, twice`,
+    rk0 === 'Hello.@0.2 Hello.@1.2' && rk3 === rk0 && !rk2.pieces.length && rk2.ambiguous === 'audio/mix.wav.request.json, the mix\'s record, isn\'t JSON, so where the mix places data/words.json\'s words can\'t be told, and none is placed. Mix again (soundtrack\'s mix.py), or move the file aside if the video plays no mix, then run again'
+    && (!letGoR || !rk1.pieces.length && /^audio\/mix\.wav\.request\.json, the mix's record, couldn't be read \(E[A-Z]+\), so where the mix places data\/words\.json's words can't be told, and none is placed\. Close what holds it, then run again$/.test(rk1.ambiguous ?? '')
+      && rk1s!.code === 2 && rk1s!.en === OLD_EN && rk1s!.yt === OLD_YT),
+    JSON.stringify({ rk0, rk1: rk1?.ambiguous, rk1s, rk2: rk2.ambiguous, rk3 }));
+  if (!letGoR) console.log('skip  wordsTiming: the mix\'s record held open (nothing here keeps this user from reading a file: root)');
+  // (4) a word's time that isn't a number of seconds: "0.8" (a string), null, NaN, Infinity, or none where another
+  // word has one, makes data/words.json unreadable, its line named (the string end was left out of where the words
+  // are heard, and the word shown anyway: a cue lost). Words none of which is timed are no flaw: heard nowhere
+  const r35Words = (...ws: object[]) => ({ language: 'en', audio: 'audio/b.wav', lines: [{ text: 'Late. Now.', words: ws }] });
+  const tVd = put(path.join(root, 'r35-times', 'videos', 'v'), { 'video.json': JSON.stringify({ fps: 30, duration: 2, audio: [{ file: 'audio/b.wav', at: 0, from: 0, dur: 1 }, { file: 'audio/x.wav', at: 1, from: 0, dur: 1 }] }), 'audio/b.wav': r35Take });
+  const tCases: [object[], string][] = [
+    [[{ w: 'Late.', start: 0.2, end: '0.8' }], 'line 1, word 1 has no time: its "end" is "0.8", not a number of seconds'],
+    [[{ w: 'Late.', start: null, end: 0.8 }], 'line 1, word 1 has no time: its "start" is null, not a number of seconds'],
+    [[{ w: 'Late.', start: NaN, end: 0.8 }], 'line 1, word 1 has no time: its "start" is NaN, not a number of seconds'],
+    [[{ w: 'Late.', start: 0.2, end: Infinity }], 'line 1, word 1 has no time: its "end" is Infinity, not a number of seconds'],
+    [[{ w: 'Late.', start: 0.2, end: 0.8 }, { w: 'Now.', end: 1.2 }], 'line 1, word 2 has no time: its "start" is missing, where other words have one'],
+  ];
+  const tGot = tCases.map(([ws]) => H.wordsTiming(tVd, r35Words(...ws)));
+  const untimed = H.wordsTiming(tVd, r35Words({ w: 'Late.' }, { w: 'Now.' }));
+  expect('wordsTiming: a word\'s time a string, null, NaN, Infinity, or missing where another word has one, makes data/words.json unreadable, its line named, nothing placed; words none of which is timed are no flaw',
+    tGot.every((t, i) => !t.pieces.length && t.ambiguous === `data/words.json can't be read as timed words: ${tCases[i][1]}. Give it its time, in seconds, or take it out, then run again`)
+    && !untimed.ambiguous && H.wordsFlaw(r35Words({ w: 'Late.' }, { w: 'Now.' })) === undefined,
+    JSON.stringify({ got: tGot.map((t) => t.ambiguous), untimed }));
 } finally {
   for (let i = 0; i < 20; i++) { try { rmSync(root, { recursive: true, force: true }); break; } catch { await Bun.sleep(200); } }
 }

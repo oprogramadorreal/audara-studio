@@ -28,9 +28,10 @@ segments that "can be watched independently"), and what holds in practice:
   references/languages.md, "Subtitles"): each file video.json plays on its own, the video's mix where its
   record holds and it played their file (each voice block and the music that did, only while it plays them),
   the recording the words were timed on known by its sha256 (`audioSha256`, else the take the mix's record
-  kept at the path they name while it holds, else the file there; with none, `snap` refuses), every played
+  kept at the path they name while it holds, else the file there; with none, `snap` refuses; words naming no
+  recording and giving no sha256 are at their own times, unless the mix made from them places them), every played
   file told by its sha256 alone, the mix too, and one that isn't there, or can't be read, refused where the
-  part played could hold a word, else left aside; through the segments onto the video's
+  part played could hold a word or join one within half a sample, else left aside; through the segments onto the video's
   clock, which ends at the final render, else in the frames its render will have (its length times video.json's
   fps, 60 when it gives none, rounded), as subtitles.ts and the YouTube check end it (else their own times, with
   a note). `snap --video` needs soundtrack beside shorts, and says so without it.

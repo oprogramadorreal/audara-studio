@@ -174,12 +174,16 @@ read each as a native editor when you can, and say whose reading it is.
   and shorts.ts's snap share. First, what the recording they were timed on was, by its sha256: `audioSha256`,
   else the take the mix's record kept at the path they name while it holds (a take renamed or replaced since
   is still placed where the mix plays it), else the file at that path, there and read; with none of those the
-  run refuses (restore it, or give its `audioSha256`). Every played file that is there is told by its sha256
+  run refuses (restore it, or give its `audioSha256`). Words that name no recording and give no sha256 are
+  taken at their own times, no played file theirs, unless the video plays the mix whose record was made from
+  them, which places them as mix.py did. Every played file that is there is told by its sha256
   alone, never its name: a copy of that recording, the mix its record made, or neither. One that isn't there, or
   can't be read, could be either, so where the part the video plays could hold a word (as the recording, or
-  where the record places the words) the run refuses and names it (restore it, or drop that segment if it plays
-  no speech); otherwise it is left aside, with a note. A word whose text isn't a string stops the run, naming
-  its line; a blank one isn't spoken. Where it refuses, subtitles.ts exits 2, youtube.ts's `check --full` fails
+  where the record places the words), or could join, within half a sample, a part that holds one, the run
+  refuses and names it (restore it, or drop that segment if it plays
+  no speech); otherwise it is left aside, with a note. A word whose text isn't a string, or whose time isn't a number of
+  seconds (or is missing where others have one), stops the run, naming its line, and so does a mix record there
+  that can't be read; a blank word isn't spoken. Where it refuses, subtitles.ts exits 2, youtube.ts's `check --full` fails
   and `snap` refuses. Then each file video.json plays is taken on
   its own: the video's mix
   (`audio/mix.wav`) when its record (`audio/mix.wav.request.json`) was made from these words (it holds this
@@ -238,7 +242,8 @@ that hears none of the narration (a blank word isn't speech), or would write no 
 changes no existing file unless it would write the same bytes: it stops
 (exit 2), says why nothing is heard, and names each subtitle file the upload would read (a stretch's run, its
 own file), for the user to delete if the video, or the stretch, has no speech now, then run again; a file not
-plainly this video's is named to leave as it is, and a folder where the file goes stops the run. Deciding that by itself, a run once deleted both uploads of a
+plainly this video's is named to leave as it is, one that can't be read (held open) to leave until it can
+be, and a folder where the file goes stops the run. Deciding that by itself, a run once deleted both uploads of a
 video that still spoke, and a note once replaced its spoken cues. A dub placement that can't be read stops
 the run too (place the dub again), rather than fall back to the original's timing. `--print` writes nothing
 and prints exactly what a run would write: exit 0, or 4 when that guard holds (a run writes it only where

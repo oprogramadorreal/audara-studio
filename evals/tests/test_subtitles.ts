@@ -2283,6 +2283,63 @@ try {
       f1.code === 0 && /Hello\./.test(keep(fp, EN)) && /videos\/v\/youtube\/subtitles\.en\.srt, where an older copy would be, is a folder, not a subtitle file: left as it is, and no file to delete/.test(f1.out) && !/delete the other/.test(f1.out)
       && keep(fp, 'videos/v/youtube/subtitles.en.srt/Keep.txt') === 'keep', f1.out);
   }
+  {
+    // codex's thirty-fifth review. (1) a subtitle file that can't be read (held open) is never named one to delete.
+    // The video silent ("Late." at 3 s, 2 s long), its English in languages/en/ and youtube/, one held open at a time:
+    // the other named to delete if the video has no speech, the held one to leave until it can be read (it said
+    // "delete them yourself"). The Spanish note ("Mapa") over a languages/es/ file held open, and a stretch's own
+    // file held open (--from 0 --to 2 --out clip.srt): said, never one to delete. Nothing is changed
+    const keep = (p: string, f: string) => existsSync(path.join(p, f)) ? readFileSync(path.join(p, f), 'utf8') : '(gone)';
+    const EN = 'videos/v/languages/en/subtitles.en.srt', YT = 'videos/v/youtube/subtitles.en.srt', ES = 'videos/v/languages/es/subtitles.es.srt';
+    const cue = (text: string) => `1\n00:00:00,200 --> 00:00:01,000\n${text}\n`;
+    const hp = project('r35-held', 2, { 'videos/v/data/words.json': JSON.stringify({ language: 'en', lines: [{ text: 'Late.', words: [{ w: 'Late.', start: 3, end: 3.8 }] }] }),
+      [EN]: cue('Old.'), [YT]: cue('Older.'), 'videos/v/languages/es/narration.txt': 'Tarde.\n', 'videos/v/languages/es/notes.tsv': '0.2\t1\tMapa\n', [ES]: cue('Antes.'), 'clip.srt': cue('Clip.') });
+    /** `f` made unreadable to this process and its children: a function that lets it go, or undefined where it
+     *  can't be. */
+    const holdOpen = async (f: string): Promise<(() => Promise<void>) | undefined> => {
+      let release: () => Promise<void>;
+      if (process.platform === 'win32') {
+        const ps = Bun.spawn(['powershell', '-NoProfile', '-Command', `$h = [System.IO.File]::Open('${f.replace(/'/g, "''")}', 'Open', 'Read', 'None'); 'ready'; [Console]::In.ReadLine() | Out-Null; $h.Dispose()`], { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' });
+        const rd = ps.stdout.getReader();
+        let said = '';
+        while (!said.includes('ready')) { const { value, done } = await rd.read(); if (done) break; said += new TextDecoder().decode(value); }
+        rd.releaseLock();
+        release = async () => { ps.stdin.end(); await ps.exited; };
+      } else { chmodSync(f, 0); release = async () => chmodSync(f, 0o644); }
+      try { readFileSync(f); } catch { return release; }
+      await release();
+      return undefined;
+    };
+    const heldRuns: { f: string; r: { code: number | null; out: string } }[] = [];
+    for (const [f, args] of [[EN, ['--video', 'v', '--lang', 'en']], [YT, ['--video', 'v', '--lang', 'en']], [ES, ['--video', 'v', '--lang', 'es']], ['clip.srt', ['--video', 'v', '--lang', 'en', '--from', '0', '--to', '2', '--out', 'clip.srt']]] as [string, string[]][]) {
+      const letGo = await holdOpen(path.join(hp, f));
+      if (!letGo) { console.log('skip  srt: a subtitle file held open (nothing here keeps this user from reading a file: root)'); break; }
+      try { heldRuns.push({ f, r: runIn(hp, args) }); } finally { await letGo(); }
+    }
+    const leaveIt = (f: string) => new RegExp(`\\n  ${f.replace(/[./]/g, '\\$&')} couldn't be read \\(E[A-Z]+\\): leave it until it can be, then run again\\.\\n`);
+    if (heldRuns.length === 4) {
+      const [en, yt, es, clip] = heldRuns.map((x) => x.r);
+      expect('srt: a subtitle file held open, nothing heard: never named one to delete, only to leave until it can be read; the other, plainly the video\'s, to delete if there is no speech; nothing changed',
+        heldRuns.every((x) => x.r.code === 2) && [[EN, cue('Old.')], [YT, cue('Older.')], [ES, cue('Antes.')], ['clip.srt', cue('Clip.')]].every(([f, body]) => keep(hp, f) === body)
+        && /If the video has no speech now, delete videos\/v\/youtube\/subtitles\.en\.srt yourself; if it has/.test(en.out) && leaveIt(EN).test(en.out) && !/delete (them|videos\/v\/languages)/.test(en.out)
+        && /If the video has no speech now, delete videos\/v\/languages\/en\/subtitles\.en\.srt yourself; if it has/.test(yt.out) && leaveIt(YT).test(yt.out) && !/delete (them|videos\/v\/youtube)/.test(yt.out)
+        && /over videos\/v\/languages\/es\/subtitles\.es\.srt, which couldn't be read \(E[A-Z]+\) to tell whether it holds these\.\n  Nothing was changed: [^\n]*\. If the video has speech, /.test(es.out) && leaveIt(ES).test(es.out) && !/delete/.test(es.out)
+        && /nothing is heard in this stretch \(between 0\.00 s and 2\.00 s\), and there is no note there; clip\.srt is there from before, and nothing was removed, but it couldn't be read \(E[A-Z]+\): leave it until it can be, then run again\./.test(clip.out) && !/delete/.test(clip.out),
+        heldRuns.map((x) => `${x.f}: ${x.r.out}`).join('\n'));
+    }
+    // (2) a word's time that isn't a number of seconds (an end "0.8"): data/words.json can't be read as timed words,
+    // its line named, nothing written (the string end was left out of where the words are heard, and the word shown
+    // anyway: a copy of the take away, one of two cues was lost)
+    const b = 'a stand-in for b.wav, two seconds of a tone';
+    const tp = project('r35-string-end', 2, { 'videos/v/video.json': JSON.stringify({ fps: 30, duration: 2, audio: [{ file: 'audio/b.wav', at: 0, from: 0, dur: 1 }, { file: 'audio/x.wav', at: 1, from: 0, dur: 1 }] }),
+      'videos/v/audio/b.wav': b, 'videos/v/audio/x.wav': b, [EN]: cue('Keep.'),
+      'videos/v/data/words.json': JSON.stringify({ language: 'en', source: { language: 'en' }, audio: 'audio/b.wav', lines: [{ text: 'Late.', words: [{ w: 'Late.', start: 0.2, end: '0.8' }] }] }) });
+    const t1 = runIn(tp, ['--video', 'v', '--lang', 'en']), t2 = runIn(tp, ['--video', 'v', '--lang', 'en', '--print']);
+    const timeSaid = (x: { code: number | null; out: string }) => x.code === 2
+      && /^subtitles: videos\/v\/data\/words\.json can't be read as timed words: line 1, word 1 has no time: its "end" is "0\.8", not a number of seconds\. Give it its time, in seconds, or take it out, then run again/m.test(x.out);
+    expect('srt: a word whose end is a string ("0.8") makes data/words.json unreadable, its line named (exit 2): nothing written, nor printed',
+      timeSaid(t1) && timeSaid(t2) && keep(tp, EN) === cue('Keep.'), t1.out + t2.out);
+  }
 } finally {
   for (let i = 0; i < 20; i++) { try { rmSync(root, { recursive: true, force: true }); break; } catch { await Bun.sleep(200); } }
 }

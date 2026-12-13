@@ -1025,10 +1025,11 @@ function main() {
   // end, as snap and youtube.ts check weigh it: a difference after the last frame is none)
   const timing = video ? wordsTiming(vdir, orig, Infinity, videoEnd) : { pieces: AS_THEY_ARE, how: '', notes: [] as string[] };
   const wordsLabel = video ? `videos/${video}/data/words.json` : rel(wordsFile);
-  // (a word whose text isn't a string, null or a number, makes the file unreadable, its line named: heard.ts's
-  // wordsFlaw. A null was shown as "null", and counted as heard)
+  // (a word whose text isn't a string, null or a number, or whose time isn't a number of seconds, makes the file
+  // unreadable, its line named: heard.ts's wordsFlaw. A null was shown as "null", and counted as heard; an end "0.8"
+  // was shown, and left out of where the words are heard)
   const flaw = wordsFlaw(orig);
-  if (flaw) fail(`${wordsLabel} can't be read as timed words: ${flaw}. Give it its text, or take it out, then run again`);
+  if (flaw) fail(`${wordsLabel} can't be read as timed words: ${flaw}. Give it its ${/has no time/.test(flaw) ? 'time, in seconds' : 'text'}, or take it out, then run again`);
   // (in their own time, as spoken; put on the video's clock where it plays them (timing.pieces) once split into
   // words, after a translation's sentences are matched to these: words it doesn't play, before 0 s, outside the
   // narration's block or a segment, aren't in the video, and are left out. A blank word (a timed space, "" or a line
@@ -1292,6 +1293,8 @@ function main() {
   const notOwn = (f: string) => notPlainlyOwn(f, ROOT, own);
   // (whether a name is taken: a file, or a link, to a place there or not)
   const taken = (f: string) => { try { lstatSync(f); return true; } catch (e) { return !absent(e); } };
+  // (why a file there can't be read, held open say: never called one to delete, unread. '': it can)
+  const unreadable = (f: string) => { try { readFileSync(f); return ''; } catch (e) { return `couldn't be read (${(e as { code?: string }).code ?? (e as Error).message})`; } };
   // (named as that video has it, and how it is reached: one folder by two paths, or more. A file another video
   // reaches by a link of its own is said by that link instead: linkSaid)
   const theirs = (f: string, c: { video: string; folder: string; name?: string }) => {
@@ -1486,17 +1489,18 @@ function main() {
       // languages/<code>/, or the older youtube/ copy it rewrites in place while that has none, and the video's own
       // language's older copy beside it, unless one place with it. Each is one to delete only as the run's own
       // destination is one to write: plainly this video's (notPlainlyOwn), and no file this run reads; else it is
-      // named with whose it is, or the link, and left)
+      // named with whose it is, or the link, and left. And only a file it could read: one held open is named as
+      // that, to leave until it can be read (a locked file was called one to delete, unread)
       const asOwn = !opt('out') || toOwn;
       const listed = (asOwn ? [[ownFile, 'the one its upload reads'], ...(!translated && samePlaceAs(ownFile, olderOwn) !== true
         ? [[olderOwn, existsSync(ownFile) ? 'an older copy' : `the one its upload reads while ${rel(pkg)}/ has none`]] : [])]
         : [[out, 'the file --out names']]).filter(([f]) => { try { return statSync(f).isFile(); } catch { return false; } }) as [string, string][];
       const leaveWhy = (f: string) => {
-        const w = notOwn(f);
+        const w = notOwn(f), locked = unreadable(f);
         if (w) return w.claim && !w.link ? `it is ${theirs(f, w.claim)}, not this video's to delete`
           : w.unread ? `whether it is this video's alone can't be told: ${unreadSaid(w.unread)} (${undo(w)}, then run again)` : `${linked(f, w)} (${undo(w)}, so it is this video's alone)`;
         const r = reads.find(([x]) => x && oneFile(x, f));
-        return r ? `it is ${r[1]} (${rel(r[0])}), which this run reads` : '';
+        return r ? `it is ${r[1]} (${rel(r[0])}), which this run reads` : locked ? `${locked}: leave it until it can be, then run again` : '';
       };
       // (something to write over a file holding other subtitles: that file alone, the one this run would change)
       const each = listed.filter(([f]) => !held || oneFile(f, out)).map(([f, what]) => ({ f, what, leave: leaveWhy(f) })), mine = each.filter((x) => !x.leave);
@@ -1512,16 +1516,17 @@ function main() {
       if (!each.length) console.error('  There is no subtitle file for it from before either.');
       else console.error(`  Nothing was ${held ? 'changed' : 'removed'}: ${each.map((x) => `${rel(x.f)} (${x.what})`).join(' and ')} ${each.length > 1 ? 'are' : 'is'} still there. ${mine.length
         ? `If the video has no speech now, delete ${mine.length === each.length ? (mine.length > 1 ? 'them' : 'it') : and(mine)} yourself${held ? `, then run this again (${src} are written then)` : ''}; if it has, ${why}.` : `If the video has speech, ${why}.`}`);
-      for (const x of each) if (x.leave) console.error(`  Leave ${rel(x.f)} as it is: ${x.leave}.`);
+      for (const x of each) if (x.leave) console.error(/^couldn't/.test(x.leave) ? `  ${rel(x.f)} ${x.leave}.` : `  Leave ${rel(x.f)} as it is: ${x.leave}.`);
       for (const n of notes) console.error(`  note: ${n}`);
       process.exit(2);
     }
     // (its file there from before: kept, named, the director's to delete if there is no speech there. Removed once
     // where heard.ts said everything was told, a moved take with its digest given read as no speech, and a short's
-    // captions went with it)
+    // captions went with it. One that can't be read, to leave until it can)
     const where = windowed ? `between ${wa.toFixed(2)} s and ${Number.isFinite(wb) ? `${wb.toFixed(2)} s` : 'the end'}` : '';
     if (taken(out)) {
-      console.error(`subtitles: no subtitles written: ${windowed ? `nothing is heard in this stretch (${where}), and there is no note there` : 'none of the narration is heard (no word of it before the end), and there is no note'}; ${rel(out)} holds ${windowed ? 'captions' : 'subtitles'} from before, and nothing was removed: delete it yourself if ${windowed ? 'this stretch has' : 'there is'} no speech, then run again.`);
+      const locked = unreadable(out);
+      console.error(`subtitles: no subtitles written: ${windowed ? `nothing is heard in this stretch (${where}), and there is no note there` : 'none of the narration is heard (no word of it before the end), and there is no note'}; ${rel(out)} ${locked ? `is there from before, and nothing was removed, but it ${locked}: leave it until it can be, then run again` : `holds ${windowed ? 'captions' : 'subtitles'} from before, and nothing was removed: delete it yourself if ${windowed ? 'this stretch has' : 'there is'} no speech, then run again`}.`);
       for (const n of notes) console.error(`  note: ${n}`);
       process.exit(2);
     }

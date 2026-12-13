@@ -675,13 +675,16 @@ sources), shaped the split:
   would write no spoken cue (only notes: a dub moved past the end), changes no existing file unless it would
   write the same bytes; a word is spoken only when its text isn't blank (a timed space once counted). It stops
   and names the files the upload would read (a short's stretch, its own file), for the user to delete if there
-  is no speech now (only regular files plainly this video's; any other is named with its owner or link, to
-  leave, and a folder where the file goes stops the run). YouTube's check takes each language's verdict from the
+  is no speech now (only regular files plainly this video's that it can read; any other is named with its owner or link,
+  or as held open, to leave, and a folder where the file goes stops the run). YouTube's check takes each language's verdict from the
   writer (none while where the narration is heard can't be told): `--print` writes nothing, prints what a run would write and says by its exit whether that guard holds;
   under it the file is compared byte for byte, the same current and different stale, nothing to write is stale,
   a writer that stops is unknown, and the command it shows carries the check's own arguments, the project
-  root included when check runs outside it (a command run from another project rewrote that one's subtitles).
-  A file that can't be read, or a folder, by any name, is never recommended for upload nor named for deletion. Each step on
+  root always (a command run from another project rewrote that one's subtitles, and comparing where check ran
+  took `Test` and `test` for one), each argument that needs it in single quotes, literal in bash, zsh and
+  PowerShell (in double quotes PowerShell expanded `$Cut`), one holding a single quote given as a list of
+  arguments, not a shell line.
+  A file that can't be read, or a folder, by any name, is never recommended for upload nor named for deletion, and beside one the advice is only to leave it. Each step on
   the way failed: removing the files itself, then only when every played file was told, then guarding a
   rewrite by its cue texts while the check worked out what the writer would write. Every way the reading could
   wrongly find nothing (a moved take, a hard-linked mix, look-alike names, a locked file) deleted or overwrote
@@ -742,18 +745,21 @@ sources), shaped the split:
   `snap` and YouTube's check: three copies of the rule differed in every review that read them. First, what the
   recording the words were timed on was, by its sha256: `audioSha256`, else the take the mix's record kept at
   the path they name while it holds (a take renamed or replaced since), else the file there, read; with none,
-  the run refuses. Every played file that is there is told by its sha256 alone, never its name: a copy of that
+  the run refuses (words that name no recording and give no sha256 are taken at their own times, the
+  convention from before any file was placed, unless the video plays the mix made from them). Every played file that is there is told by its sha256 alone, never its name: a copy of that
   recording, the mix its record made (a hard link to the mix lost its timing when names decided), or neither.
   One that isn't there, or can't be read, could hold anything, a copy of the recording or of the mix included,
-  so where the part the video plays could hold a word before the video's end the run refuses and names it, and
-  otherwise leaves it aside with a note. Names once decided for missing files, by folder rules and look-alike
+  so where the part the video plays could hold a word before the video's end, or could join, within half a
+  sample, a part that does (a copy 8 µs off turned one "Late." into two when it went missing), the run refuses
+  and names it, and otherwise leaves it aside with a note. A mix record there that can't be read is never no
+  record. Names once decided for missing files, by folder rules and look-alike
   spellings, and every rule had a case it took wrongly (a moved take, `B.wav` beside the recorded `b.wav`, a
   missing mix that lost its segment's 1 s); then each missing file was tried in each role it could have, and that
   second model of the file system drifted from the real one (a path spelled another way, a digest a restored
   mix revealed). Turned down: both. The rule now needs no model: an unknown file is unknown, and a sweep that
   puts each missing file back in each role and times every version finds no case where the run commits to
-  timing a restored file would change. A word whose text isn't a string stops the run; a blank one isn't
-  spoken, nor paired into a translated sentence (a timed space once counted as speech, and null became "null"). Then each file video.json
+  timing a restored file would change. A word whose text isn't a string, or whose time isn't a number, stops the
+  run; a blank one isn't spoken, nor paired into a translated sentence (a timed space once counted as speech, and null became "null"). Then each file video.json
   plays is taken on its own: the video's mix when its record was made from these words (their
   sha256) and it is the mix that record made (its own sha256), wherever it played the file they were timed on
   (each voice block and the music, by its sha256, each with its own placement, to the sample, and only while

@@ -19,14 +19,18 @@
 // the take or the mix among them: nothing is placed where the part the video plays (from its from, to its end or the
 // video's) could hold a word heard before the video's end. As the take, that part overlaps the stretch from their first
 // spoken word to their last; as the mix, the stretch its record places them in, or any part while a record there
-// doesn't hold; or, as either, it would be the one file placing them (none does now, the words at their own times; or
-// none played is theirs, the mix taking them as mix.py does, below). Else it can add no word, nor move one: left aside,
-// and said (`settled` false, `unresolved` naming it, for a caller to say; no caller weighs it again). Weighed as each
-// thing it could hold, every way, the rule run again each time, was a second model of the disk: a spelling, a lock, a
-// link, a record that held only once its mix was back, each made it miss a word. data/words.json is read whole first: a
-// word whose text isn't a string (null, a number) makes it unreadable, its line named; a blank one (a timed space, ""
-// or a line break) says nothing, heard nowhere (spoken). Where nothing is placed, `ambiguous` says why (subtitles.ts,
-// youtube.ts check and shorts.ts snap won't guess). Then each segment is taken on its own:
+// doesn't hold (both by mapWords' own test of a word in a part); or, holding none, that part could join a part that
+// holds one, as coalesce joins parts on clocks within half a sample (below), moving their words or bridging two parts,
+// a word heard once or twice; or, as either, it would be the one file placing them (none does now, the words at their
+// own times; or none played is theirs, the mix taking them as mix.py does, below). Else it can add no word, nor move
+// one: left aside, and said (`settled` false, `unresolved` naming it, for a caller to say; no caller weighs it again).
+// Weighed as each thing it could hold, every way, the rule run again each time, was a second model of the disk: a
+// spelling, a lock, a link, a record that held only once its mix was back, each made it miss a word. data/words.json is
+// read whole first: a word whose text isn't a string (null, a number), or whose time isn't a number of seconds (a
+// string, null, NaN, or none where other words have one), makes it unreadable, its line named; a mix's record there
+// that can't be read (locked, say) or isn't JSON stops the run too, never taken for none; a blank word (a timed space,
+// "" or a line break) says nothing, heard nowhere (spoken). Where nothing is placed, `ambiguous` says why
+// (subtitles.ts, youtube.ts check and shorts.ts snap won't guess). Then each segment is taken on its own:
 //   the mix, audio/mix.wav, when its record (audio/mix.wav.request.json) was made from these words (one of the
 //     sha256s it kept, under "data" or "inputs", is data/words.json's now) and the file played is the one it made
 //     (its outputs["mix.wav"] is that file's sha256), and only with something saying the words are in it:
@@ -270,13 +274,17 @@ export type Piece = { lo: number; hi: number; off: number };
 /** The words at their own times, from 0. */
 export const AS_THEY_ARE: Piece[] = [{ lo: 0, hi: Infinity, off: 0 }];
 
+/** Whether a piece of the words' own time, lo to hi, places a word (its start and end): inside by more than a
+ *  microsecond. mapWords' test, and the one wordsTiming asks of what a file not read could hold, so a word that
+ *  spans a microsecond or none counts there as it does here (a test of its own left one out, and a cue with it). */
+const inPiece = (w: { start: number; end: number }, lo: number, hi: number) => w.end > lo + EPS && w.start < hi - EPS;
 /** Words on the video's clock: each piece's, a word partly inside a piece cut to it, one in none left out, one in two
  *  (a stretch the video plays twice) there twice, in order of their start when more than one piece places them. A
- *  word inside by less than a microsecond isn't in it. */
+ *  word inside by less than a microsecond isn't in it (inPiece). */
 export function mapWords<T extends { start: number; end: number }>(words: T[], pieces: Piece[]): T[] {
   const out: T[] = [];
   for (const p of pieces) for (const w of words) {
-    if (w.end > p.lo + EPS && w.start < p.hi - EPS) out.push({ ...w, start: Math.max(w.start, p.lo) + p.off, end: Math.min(w.end, p.hi) + p.off });
+    if (inPiece(w, p.lo, p.hi)) out.push({ ...w, start: Math.max(w.start, p.lo) + p.off, end: Math.min(w.end, p.hi) + p.off });
   }
   return pieces.length > 1 ? out.sort((a, b) => a.start - b.start) : out;
 }
@@ -568,13 +576,22 @@ export type Timing = {
 };
 
 /** Why data/words.json (`doc`, parsed) can't be read as timed words: a word that isn't an object, or whose text ("w")
- *  isn't a string (null, a number: a null was shown as "null" and counted as heard, where snap left it out).
- *  undefined: it can. A line, or its words, that isn't a list holds no words. */
+ *  isn't a string (null, a number: a null was shown as "null" and counted as heard, where snap left it out); or a
+ *  time ("start", "end") that isn't a finite number (a string "0.8", null, NaN, Infinity), or is missing where
+ *  another word has one (a string end was left out of the timing and still shown, and a word was lost). Words with
+ *  no time at all, none of them timed, are no flaw: they are heard nowhere. undefined: it can. A line, or its
+ *  words, that isn't a list holds no words. */
 export function wordsFlaw(doc: any): string | undefined {
   const lines: any[] = Array.isArray(doc?.lines) ? doc.lines : [];
-  for (const [i, l] of lines.entries()) for (const [j, w] of (Array.isArray(l?.words) ? (l.words as any[]) : []).entries()) {
-    if (!w || typeof w !== 'object' || Array.isArray(w)) return `line ${i + 1}, word ${j + 1} isn't a word (${JSON.stringify(w)})`;
-    if (typeof w.w !== 'string') return `line ${i + 1}, word ${j + 1} has no text: its "w" is ${w.w === undefined ? 'missing' : JSON.stringify(w.w)}, not a string`;
+  const each = lines.flatMap((l, i) => (Array.isArray(l?.words) ? (l.words as any[]) : []).map((w, j) => ({ w, at: `line ${i + 1}, word ${j + 1}` })));
+  const timed = each.some(({ w }) => w && typeof w === 'object' && ('start' in w || 'end' in w));
+  const said = (v: unknown) => (typeof v === 'number' ? String(v) : JSON.stringify(v) ?? String(v));
+  for (const { w, at } of each) {
+    if (!w || typeof w !== 'object' || Array.isArray(w)) return `${at} isn't a word (${JSON.stringify(w)})`;
+    if (typeof w.w !== 'string') return `${at} has no text: its "w" is ${w.w === undefined ? 'missing' : JSON.stringify(w.w)}, not a string`;
+    for (const k of ['start', 'end']) {
+      if (k in w ? typeof w[k] !== 'number' || !Number.isFinite(w[k]) : timed) return `${at} has no time: its "${k}" is ${k in w ? `${said(w[k])}, not a number of seconds` : 'missing, where other words have one'}`;
+    }
   }
   return undefined;
 }
@@ -586,7 +603,7 @@ export function wordsFlaw(doc: any): string | undefined {
 export function wordsTiming(vdir: string, doc: any, end = Infinity, videoEnd = end): Timing {
   const refuse = (why: string, notes: string[] = []): Timing => ({ pieces: [], mapped: [], shift: 0, shifts: [], how: '', notes, ambiguous: why, settled: false, unresolved: why });
   const flaw = wordsFlaw(doc);
-  if (flaw) return refuse(`data/words.json can't be read as timed words: ${flaw}. Give it its text, or take it out, then run again`);
+  if (flaw) return refuse(`data/words.json can't be read as timed words: ${flaw}. Give it its ${/has no time/.test(flaw) ? 'time, in seconds' : 'text'}, or take it out, then run again`);
   const root = path.resolve(vdir, '..', '..'), wordsFile = path.join(vdir, 'data', 'words.json');
   const played = playedAudio(vdir, readVideo(vdir), end);
   const plays = played.segs.length ? [...new Set(played.segs.map((s) => s.name))].join(', ') : 'no audio';
@@ -627,11 +644,19 @@ export function wordsTiming(vdir: string, doc: any, end = Infinity, videoEnd = e
   // audio under "inputs"; is data/words.json's now, whatever path it was read by: a path that is, or may be,
   // data/words.json says only which way to tell it isn't) and says which mix.wav it made (outputs["mix.wav"]). Asked
   // whatever the video plays: the take it kept (below) is theirs by that alone. data/words.json not read: whether it
-  // holds can't be told
+  // holds can't be told. A record there that can't be read (locked, say), or isn't one (not a JSON object), is never
+  // taken for none: where it places the words can't be told, so nothing is placed (where files are played and a
+  // word could be heard). Taken for none, a locked record turned "Hello. Hello." into "Hello."
   const recFile = path.join(vdir, 'audio', 'mix.wav.request.json');
   let rec: any;
-  if (existsSync(recFile)) try { rec = JSON.parse(readText(recFile)); } catch {}
-  if (!rec || typeof rec !== 'object' || Array.isArray(rec)) rec = undefined;
+  if (existsSync(recFile)) {
+    let text = '', why = '';
+    try { text = readText(recFile); } catch (e) { why = `couldn't be read (${(e as { code?: string }).code ?? (e as Error).message})`; }
+    if (!why) try { rec = JSON.parse(text); } catch { why = 'isn\'t JSON'; }
+    if (!why && (!rec || typeof rec !== 'object' || Array.isArray(rec))) why = 'isn\'t a record mix.py writes (not a JSON object)';
+    if (why && played.segs.length && ws.length) return refuse(`audio/mix.wav.request.json, the mix's record, ${why}, so where the mix places data/words.json's words can't be told, and none is placed. ${/^couldn't/.test(why) ? 'Close what holds it' : 'Mix again (soundtrack\'s mix.py), or move the file aside if the video plays no mix'}, then run again`);
+    if (why) rec = undefined;
+  }
   const mix = path.join(vdir, 'audio', 'mix.wav');
   const made = typeof rec?.outputs?.['mix.wav'] === 'string' ? rec.outputs['mix.wav'].trim().toLowerCase() : '';
   let wordsOk = false, otherWords = '';
@@ -798,20 +823,22 @@ export function wordsTiming(vdir: string, doc: any, end = Infinity, videoEnd = e
   const ownSegs = takeSegs.filter((s) => !(mixOk && mixSegs.includes(s)));
   const mixOn = mixPlaces.length ? mixSegs : [];
   const cut = (ps: Piece[]) => coalesce(ps.map((p) => ({ ...p, hi: Math.min(p.hi, r6(end - p.off)) })).filter((p) => p.hi > p.lo + EPS));
-  const raw: Piece[] = [];
-  for (const s of mixOn) for (const p of mixPlaces) {
+  // (a segment's pieces: as the take, the part of its file it plays; as the mix, each block of their file in it)
+  const asTakeOf = (s: Seg): Piece[] => [{ lo: s.from, hi: r6(s.from + s.dur), off: r6(s.at - s.from) }];
+  const asMixOf = (s: Seg, ps: Place[]): Piece[] => ps.map((p) => {
     const a = Math.max(s.from, p.lo), b = Math.min(r6(s.from + s.dur), p.hi);
-    raw.push({ lo: r6(a - p.shift), hi: r6(b - p.shift), off: r6(p.shift + s.at - s.from) });
-  }
-  for (const s of ownSegs) raw.push({ lo: s.from, hi: r6(s.from + s.dur), off: r6(s.at - s.from) });
+    return { lo: r6(a - p.shift), hi: r6(b - p.shift), off: r6(p.shift + s.at - s.from) };
+  });
+  const raw = [...mixOn.flatMap((s) => asMixOf(s, mixPlaces).map((p) => ({ p, s }))), ...ownSegs.flatMap((s) => asTakeOf(s).map((p) => ({ p, s })))];
   const mapped = [...mixOn.map((s) => ({ ...s, kind: 'mix' as const })), ...ownSegs.map((s) => ({ ...s, kind: 'own' as const }))];
-  const pieces = mapped.length ? cut(raw) : cut(AS_THEY_ARE);
+  const pieces = mapped.length ? cut(raw.map((x) => x.p)) : cut(AS_THEY_ARE);
 
   // a file played that isn't there, or couldn't be read, may hold anything: the take, or the mix among them. It stops
   // the run, nothing placed, where the part the video plays (from its from, to its end or the video's) could hold a
-  // word heard before the video's end: as the take, that part overlaps the stretch from their first spoken word to
-  // their last; as the mix (a record there), the stretch its record places them in, or any part while the record
-  // doesn't hold; or, as either, it would be the one file placing them, so the words heard now at their own times
+  // word heard before the video's end (by mapWords' own test, inPiece): as the take, that part overlaps the stretch
+  // from their first spoken word to their last; as the mix (a record there), the stretch its record places them in,
+  // or any part while the record doesn't hold. Or where that part, holding none, could join a part that holds one
+  // (below). Or, as either, where it would be the one file placing them, so the words heard now at their own times
   // (no file places them), or where the mix takes them as mix.py does (no file played theirs), would be heard only
   // where it plays. Else it can add no word, nor move one: left aside, and said. Each file was once weighed as each
   // thing it could hold, every way, the rule run again on each: a second model of the disk, and a spelling, a lock, a
@@ -820,26 +847,57 @@ export function wordsTiming(vdir: string, doc: any, end = Infinity, videoEnd = e
   if (unread.length && ws.length) {
     const before = (ps: Piece[]) => ps.map((p) => ({ ...p, hi: Math.min(p.hi, r6(videoEnd - p.off)) })).filter((p) => p.hi > p.lo + EPS);
     const heardNow = mapWords(ws, before(pieces)).length > 0;
-    const lo = Math.min(...ws.map((w: { start: number }) => w.start)), hi = Math.max(...ws.map((w: { end: number }) => w.end));
+    const span = { start: Math.min(...ws.map((w: { start: number }) => w.start)), end: Math.max(...ws.map((w: { end: number }) => w.end)) };
     const nothing = !mapped.length, fallback = mixOk && !places.length && !(wsha && wsha === made) && !takeSegs.length;
     const ifMix = recordOk ? mixPlacesFor(takeSegs.length > 0) : [];
-    // (a stretch of a file, a to b, against one of its words', x to y: inside by a microsecond, as heardIn takes them)
-    const hits = (a: number, b: number, x: number, y: number) => b > a + EPS && y > x + EPS && b > x + EPS && a < y - EPS;
-    // (each file weighed, those whose part could hold a word named first, before one that would only place them)
+    // (joins: coalesce takes pieces on clocks within half a sample (SAME_US) whose stretches of the words' own time
+    // touch or overlap, to as much, as one, on the first one's clock, to the furthest end. A part that holds no word
+    // can still join parts that do, moving their words to its clock, or bridge two that stay apart without it, a
+    // word across them heard once, not twice: a copy of the take at 8 microseconds, between parts at 0 and 16, moved
+    // aside, made one "Late." two. So a file not read stops the run too where a part it could play is in one run with
+    // a part that holds a word: parts linked two by two, their clocks within twice that, their stretches of the
+    // video touching or overlapping to three times it, as any part coalesce joins to another is to one already in
+    // it; every file not read, in each part it could play, at once; a word held by a part widened by twice that, as
+    // far as a joined part reaches past its own)
+    const W = (2 * SAME_US) / 1e6;
+    const could = (s: Seg) => [...(wsha ? asTakeOf(s).map((p) => ({ p, as: 'take' })) : []), ...asMixOf(s, ifMix).map((p) => ({ p, as: 'mix' }))];
+    const atEnd = (p: Piece) => ({ ...p, hi: Math.min(p.hi, r6(end - p.off)) });
+    const nodes = [...raw.map((x) => ({ p: atEnd(x.p), s: x.s, read: true, as: '' })), ...unread.flatMap((s) => could(s).map((x) => ({ p: atEnd(x.p), s, read: false, as: x.as })))]
+      .filter((n) => n.p.hi > n.p.lo + EPS).map((n) => {
+        const till = Math.min(n.p.hi, r6(videoEnd - n.p.off)) + W;
+        return { ...n, off: us(n.p.off), a: us(n.p.lo) + us(n.p.off), b: us(n.p.hi) + us(n.p.off), holds: till > n.p.lo - W && ws.some((w) => inPiece(w, n.p.lo - W, till)) };
+      });
+    const runOf = nodes.map((_, i) => i), find = (i: number): number => (runOf[i] === i ? i : (runOf[i] = find(runOf[i])));
+    for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
+      const x = nodes[i], y = nodes[j];
+      if (Math.abs(x.off - y.off) <= 2 * SAME_US && Math.max(x.a - y.b, y.a - x.b) <= 3 * SAME_US) runOf[find(i)] = find(j);
+    }
+    const joins = (s: Seg) => {
+      for (const [i, n] of nodes.entries()) {
+        if (n.read || n.s !== s) continue;
+        const by = nodes.filter((m, j) => m !== n && m.holds && find(j) === find(i)), read = by.find((m) => m.read);
+        if (by.length) return { as: n.as, to: read ? `carries on, to within half a sample, the part of ${read.s.name} that holds some of their words` : 'carries on, to within half a sample, a part of another file not read that could hold some of their words' };
+        if (n.holds) return { as: n.as, to: 'comes to within a sample of some of their words' };
+      }
+      return undefined;
+    };
+    // (each file weighed, those whose part could hold a word named first, then one that could join one that does,
+    // before one that would only place them)
     const weighed = unread.map((s) => {
       const there = !!info(s.file), a = s.from, b = r6(s.from + Math.min(s.dur, videoEnd - s.at));
-      const asTake = !!wsha && hits(a, b, lo, hi);
-      const asMix = !!rec && (recordOk ? ifMix.some((p) => hits(a, b, Math.max(p.lo, lo + p.shift), Math.min(p.hi, hi + p.shift))) : b > a + EPS);
+      const asTake = !!wsha && before(asTakeOf(s)).some((p) => inPiece(span, p.lo, p.hi));
+      const asMix = !!rec && (recordOk ? before(asMixOf(s, ifMix)).some((p) => inPiece(span, p.lo, p.hi)) : b > a + EPS);
       const alone = heardNow && ((!!wsha && (nothing || fallback)) || (recordOk && nothing && ifMix.length > 0));
-      return { s, there, a, b, asTake, asMix, alone, state: there ? 'couldn\'t be read (locked, say)' : 'isn\'t there' };
+      return { s, there, a, b, asTake, asMix, join: joins(s), alone, state: there ? 'couldn\'t be read (locked, say)' : 'isn\'t there' };
     });
-    const stop = weighed.find((x) => x.asTake || x.asMix) ?? weighed.find((x) => x.alone);
+    const stop = weighed.find((x) => x.asTake || x.asMix) ?? weighed.find((x) => x.join) ?? weighed.find((x) => x.alone);
     if (stop) {
-      const { s, there, a, b, asTake, asMix, state } = stop;
+      const { s, there, a, b, asTake, asMix, join, state } = stop;
       const part = `the part the video plays (${n3(a)} to ${Number.isFinite(b) ? `${n3(b)} s` : 'its end'})`;
       const why = asTake ? `as the recording they were timed on, ${part} holds some of its words`
         : asMix && recordOk ? `as the mix audio/mix.wav.request.json made, ${part} holds some of the words it places there`
         : asMix ? `audio/mix.wav.request.json ${!wordsOk ? 'was made from other words than these' : 'doesn\'t say which mix it made'}, so as a mix of it, any part could hold them`
+        : join ? `as ${join.as === 'take' ? 'the recording they were timed on' : 'the mix audio/mix.wav.request.json made'}, ${part} ${join.to}, so where they are heard, or how often, would change with it`
         : `as the recording they were timed on${recordOk ? ', or the mix' : ''}, it would be the file that places them, heard then only where it plays, not ${nothing ? 'at their own times' : 'where the mix takes them as mix.py does'}`;
       return refuse(`${s.name}, which video.json plays${played.list ? ` at ${n3(s.at)} s` : ''}, ${state}, so what it holds can't be told: ${why}. ${there ? 'Close what holds it' : 'Restore it'}${played.list ? ', or, if it plays no speech, drop that segment from video.json' : ''}, then run again`, notes);
     }

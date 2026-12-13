@@ -2734,7 +2734,8 @@ by its sha256 alone, and refuses where a missing or unread one could hold a word
 each role first found 864 disagreements in 1,600 small projects and fixed them, but that model of the file
 system drifted again (a path spelled another way, a digest a restored mix revealed, 1.1 s a call), so it was
 replaced by the rule, which a 4,000-world sweep finds no case against, refusing in about 9% of them where every
-restored version agreed; two file-symlink cases
+restored version agreed; a missing piece that could join a word's piece refuses too, a mix record that can't
+be read is never no record, word times must be numbers, and check's command always carries a quoted `--root`; two file-symlink cases
 were reviewed through a simulated file system and are skipped here, where Windows makes no file links without
 developer mode).
 Subtitles, `snap` and YouTube's check take the words where they are heard, by one module, soundtrack's

@@ -91,17 +91,19 @@
 //            nothing to write (exit 3), stale; where that run stops (exit 2), whether it is stale can't be told,
 //            and neither of two copies is called one to upload (stopped only for a translated sentence the video
 //            plays in part, it is asked again with --as-heard, which made such a file); else current. The command
-//            it names to write them again is the one it ran, --duration too. A file it can't read (held open, a
-//            folder) is said for its language, a failure with --full, and is never called one to upload, nor
-//            another copy one to delete; nor is any copy that isn't a file it can read, an export by another name
-//            (alternate.srt) too. Where the narration is heard can't be told (heard.ts places nothing), the subtitles
-//            can't be judged, nor is any copy called one to upload or delete, whatever a print says (a dub's matched
-//            one), which --full fails (a warning without it) until that is put right. Run from outside the project, a
-//            command it names carries --root and the project's folder. With --full, a language's translated sentence
-//            (its narration.txt, paired with the original's as subtitles.ts pairs them, through heard.ts) that the
-//            video plays only part of, some of the original's words not at all, is a warning naming it and what is
-//            heard of it ("Do ... enter."): check its subtitles say what is heard (subtitles.ts stops there unless
-//            --as-heard says the translation is of what is heard, which the file can't show).
+//            it names to write them again is the one it ran, --duration too. A file it can't read (held open, a folder)
+//            is said for its language, a failure with --full, and is never called one to upload, nor another copy one
+//            to delete; nor is any copy that isn't a file it can read, an export by another name (alternate.srt) too:
+//            such an older copy is only to be left as it is. Where the narration is heard can't be told (heard.ts
+//            places nothing), the subtitles can't be judged, nor is any copy called one to upload or delete, whatever a
+//            print says (a dub's matched one), which --full fails (a warning without it) until that is put right. A
+//            command it names always carries --root and the project's folder, resolved, an argument in single quotes
+//            where it needs any (bash, zsh and PowerShell take it as it is), or, one holding a single quote, the
+//            arguments as a list. With --full, a language's translated sentence (its narration.txt, paired with the
+//            original's as subtitles.ts pairs them, through heard.ts) that the video plays only part of, some of the
+//            original's words not at all, is a warning naming it and what is heard of it ("Do ... enter."): check its
+//            subtitles say what is heard (subtitles.ts stops there unless --as-heard says the translation is of what is
+//            heard, which the file can't show).
 //   srt:     bun <skill>/scripts/youtube.ts srt --video <video> --lang <code> [...]
 //            Moved to the soundtrack skill (scripts/subtitles.ts, 0.24.0): subtitles serve every place a
 //            video goes, not only YouTube. This forwards its options there, for projects that call it here;
@@ -1193,12 +1195,17 @@ async function inTurn<T>(job: () => Promise<T>): Promise<T> {
   running++;
   try { return await job(); } finally { running--; waiting.shift()?.(); }
 }
-/** soundtrack's subtitles.ts with `args`, as a command to run from where check runs: with --root and the project's
- *  folder (`proj`) unless check runs in that folder, since the run writes in the folder it runs in (one run from
- *  another project replaced that one's subtitles, and left this one's missing). */
+/** soundtrack's subtitles.ts with `args`, as a command to run from anywhere: always with --root and the project's
+ *  folder (`proj`), resolved, since the run writes in the folder it runs in, and where check runs can't be compared
+ *  with it safely (run from another project, it replaced that one's subtitles; in a folder that minds case, Test and
+ *  test compared as one). An argument with anything but plain letters, digits and - _ . / is in single quotes,
+ *  which bash, zsh and PowerShell all take as they are ($ never expanded: a project named Test$Cut was read as
+ *  Test). One holding a single quote can't be quoted so in all three: the arguments are given as a list then, and
+ *  said to be one, not a line to paste. */
 function subsCommand(proj: string | undefined, args: string[]): string {
-  const all = [...args, ...(proj && path.relative(process.cwd(), proj) !== '' ? ['--root', proj] : [])];
-  return `soundtrack's subtitles.ts ${all.map((a) => !/[\s"'$`]/.test(a) ? a : /\\/.test(a) && !/["$`]/.test(a) ? `"${a}"` : JSON.stringify(a)).join(' ')}`;
+  const all = [...args, ...(proj ? ['--root', path.resolve(proj)] : [])];
+  if (all.some((a) => a.includes('\''))) return `soundtrack's subtitles.ts with the arguments ${JSON.stringify(all)} (a list of its arguments, not a line for a shell: one holds a single quote)`;
+  return `soundtrack's subtitles.ts ${all.map((a) => (/^[A-Za-z0-9_\-./]+$/.test(a) ? a : `'${a}'`)).join(' ')}`;
 }
 /** subtitles.ts --video `video` --lang `code` --print in project `proj` (--duration as check was given it): `run`,
  *  the command that writes them, from the same arguments; the bytes it would write (`kept`: exit 4, where its run
@@ -1249,7 +1256,8 @@ async function narrationHeard(vdir: string, video: string, proj: string): Promis
   // (a word whose text is blank, a timed space, says nothing: heard.ts's spoken)
   const words = (doc?.lines ?? []).flatMap((l: any) => (l?.words ?? []).filter((w: any) => typeof w?.start === 'number' && typeof w?.end === 'number' && spoken(w)));
   const timing = wordsTiming(vdir, doc, end);
-  // (a word whose text isn't a string makes the file unreadable, whatever else it holds: heard.ts's wordsFlaw)
+  // (a word whose text isn't a string, or whose time isn't a number of seconds, makes the file unreadable, whatever
+  // else it holds: heard.ts's wordsFlaw)
   if (timing.ambiguous && (words.length || wordsFlaw(doc))) return { heard: false, unsure: timing.ambiguous, words: words.length };
   const heardHere = end > 0 && mapWords(words as { start: number; end: number }[], timing.pieces).some((w) => w.end > 0 && w.start < end);
   return { heard: heardHere, words: words.length };
@@ -2001,14 +2009,16 @@ async function checkFolder(dir: string, video?: string, proj?: string): Promise<
         const now = path.join(assets!, path.basename(f));
         if (existsSync(now) && oneFile(f, now)) continue;
         // (the file there called one to upload only when it isn't stale itself: judged for the language's own,
-        // subtitles.<code>.srt, alone. Where that can't be told, neither is called one to delete)
+        // subtitles.<code>.srt, alone. Where that can't be told, neither is called one to delete. An older entry that
+        // isn't a file it can read is only to be left as it is: the file there has a finding of its own, and "keep
+        // both" beside its "delete this file" said two things)
         const managed = path.basename(f).toLowerCase() === `subtitles.${langCode.toLowerCase()}.srt`;
         const there = existsSync(now), not = there ? unfit(now) : undefined, gone = unfit(f);
         const st: Verdict = !there ? { st: 'current' } : not ? { st: 'unknown', why: `${relV(now)} ${not}` }
           : narration.unsure ? { st: 'unknown', why: 'the subtitles can\'t be judged while where the narration is heard can\'t be told' }
           : managed ? await staleOf(now, langCode) : { st: 'current' }, del = leave(f, 'this one') ?? 'delete this one';
         add('warn', relV(f), `an older copy: this language's subtitles are in ${relV(assets!)}/ now${why}, so this file isn't the one to upload; ${!there ? `${subsCommand(proj, ['--video', `${video}`, '--lang', langCode, ...(opt('duration') ? ['--duration', opt('duration')!] : [])])} writes ${relV(path.join(assets!, `subtitles.${langCode}.srt`))}`
-          : gone ? `it ${gone}, so it isn't one to delete either: keep both until you have seen what it holds`
+          : gone ? `it ${gone}: leave it as it is`
           : st.st === 'current' ? `upload ${relV(now)} and ${del}` : st.st === 'stale' ? `nor is ${relV(now)}, stale (below); ${del}` : `whether ${relV(now)} is can't be told yet (${st.why}), so keep both until it can`}`);
       }
       if (existsSync(path.join(dir, 'mix.wav')) && !(existsSync(path.join(assets!, 'mix.wav')) && oneFile(path.join(dir, 'mix.wav'), path.join(assets!, 'mix.wav')))) add('warn', relV(path.join(dir, 'mix.wav')), `an older copy: this language's dubbed track is ${relV(path.join(assets!, 'mix.wav'))} now${why}, so this one isn't the track to upload; dub.py mix writes it there`);
@@ -2031,9 +2041,10 @@ async function checkFolder(dir: string, video?: string, proj?: string): Promise<
     for (const f of own.older) {
       const c = /^subtitles\.(.+)\.srt$/i.exec(path.basename(f))![1];
       // (the current one called one to upload only when it isn't stale itself. Where that can't be told, neither is
-      // called one to delete)
+      // called one to delete. An older one that isn't a file it can read is only to be left as it is: the current
+      // one's own finding speaks for it)
       const st = await staleOf(path.join(vdir!, 'languages', c, `subtitles.${c}.srt`), c), del = leave(f, 'the other') ?? 'delete the other', gone = unfit(f);
-      add('warn', `subtitles.${c}.srt`, `two copies: youtube/subtitles.${c}.srt is the older one, no longer written once languages/${c}/subtitles.${c}.srt is there (subtitles.ts and youtube.ts srt both write that one); ${gone ? `but it ${gone}, so it isn't one to delete: keep both until you have seen what it holds`
+      add('warn', `subtitles.${c}.srt`, `two copies: youtube/subtitles.${c}.srt is the older one, no longer written once languages/${c}/subtitles.${c}.srt is there (subtitles.ts and youtube.ts srt both write that one); ${gone ? `it ${gone}: leave it as it is`
         : st.st === 'current' ? `upload languages/${c}/subtitles.${c}.srt and ${del}`
         : st.st === 'stale' ? `neither is one to upload while languages/${c}/subtitles.${c}.srt is stale (below); ${del}` : `whether languages/${c}/subtitles.${c}.srt is one to upload can't be told yet (${st.why}), so keep both until it can`}`);
     }
