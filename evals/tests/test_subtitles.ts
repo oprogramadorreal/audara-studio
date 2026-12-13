@@ -155,19 +155,25 @@ try {
     writeFileSync(path.join(lv, 'data', 'words.json'), JSON.stringify({ lines: [{ text: 'Hello.', words: [{ w: 'Hello.', start: 0, end: 1 }] }] }));
     playsMix(lv, { duration: 10, voice: [{ file: 'videos/late/audio/narration.wav', at: 5.1, end: 7.1 }], timing_data: { 'words.json': { layer: 'voice', shift_s: 4.6 } } });
     writeFileSync(path.join(lv, 'languages', 'es', 'narration.txt'), 'Hola.\n');
-    // (an empty file left from before goes: it would be uploaded as subtitles with nothing in them)
+    // (an empty file left from before stays, named: a run that hears nothing removes nothing, exit 2, and says to
+    // delete it if the video has no speech now; check calls it stale)
     writeFileSync(path.join(lv, 'languages', 'es', 'subtitles.es.srt'), '');
     const late = (args: string[]) => { const p = Bun.spawnSync(['bun', ...pick(args)], { cwd: kp, stdout: 'pipe', stderr: 'pipe' }); return { code: p.exitCode, out: p.stdout.toString() + p.stderr.toString() }; };
     const l1 = late(['srt', '--video', 'late', '--lang', 'en']), l2 = late(['srt', '--video', 'late', '--lang', 'es']);
-    expect('srt: a voice block after the video\'s end has no subtitle, not even a word crossing its start, and no empty file',
-      l1.code === 0 && l2.code === 0 && /No subtitles: none of the narration is heard/.test(l1.out + l2.out)
-      && !existsSync(path.join(lv, 'languages', 'en', 'subtitles.en.srt')) && !existsSync(path.join(lv, 'languages', 'es', 'subtitles.es.srt')), l1.out + l2.out);
-    // and its language's package is whole without them (codex's tenth review: check --full asked for them either way)
+    expect('srt: a voice block after the video\'s end has no subtitle, not even a word crossing its start: nothing written, exit 2, the empty file from before kept and named',
+      l1.code === 2 && l2.code === 2 && /no subtitles written: none of the narration \(videos\/late\/data\/words\.json\) is heard in the video/.test(l1.out + l2.out)
+      && /There is no subtitle file for it from before either/.test(l1.out) && /Nothing was removed: videos\/late\/languages\/es\/subtitles\.es\.srt \(the one its upload reads\) is still there\. If the video has no speech now, delete it yourself/.test(l2.out)
+      && !existsSync(path.join(lv, 'languages', 'en', 'subtitles.en.srt')) && readFileSync(path.join(lv, 'languages', 'es', 'subtitles.es.srt'), 'utf8') === '', l1.out + l2.out);
+    // and its language's package is whole without them (codex's tenth review: check --full asked for them either way),
+    // once that file is deleted: there, check calls it stale
     writeFileSync(path.join(lv, 'youtube', 'es', 'title.txt'), 'Un vídeo\n');
     writeFileSync(path.join(lv, 'youtube', 'es', 'description.txt'), 'Una breve introducción.\n');
+    const l4 = late(['check', path.join('videos', 'late', 'youtube', 'es'), '--full']);
+    rmSync(path.join(lv, 'languages', 'es', 'subtitles.es.srt'));
     const l3 = late(['check', path.join('videos', 'late', 'youtube', 'es'), '--full']);
-    expect('check --full: a language\'s folder for a video whose narration is never heard needs no subtitles',
-      l3.code === 0 && /no timed narration heard in the video, so no subtitles/.test(l3.out), l3.out);
+    expect('check --full: a language\'s folder for a video whose narration is never heard needs no subtitles; one left there is stale, a FAIL',
+      l3.code === 0 && /no timed narration heard in the video, so no subtitles/.test(l3.out)
+      && l4.code !== 0 && /FAIL +languages\/es\/subtitles\.es\.srt +stale: none of the narration/.test(l4.out) && !/no timed narration heard in the video, so no subtitles/.test(l4.out), l4.out + l3.out);
     // where the original is heard, so is its translation, even in a sliver of it: the last tenth of a sentence (a block
     // "from": 0.9 "dur": 0.1), or the moment between two translated words (codex's eleventh review: no Spanish file,
     // and check --full failed)
@@ -204,8 +210,8 @@ try {
     writeFileSync(path.join(pv, 'youtube', 'es', 'description.txt'), 'Una breve introducción.\n');
     const q1 = late(['srt', '--video', 'pause', '--lang', 'es']);
     const q2 = late(['check', path.join('videos', 'pause', 'youtube', 'es'), '--full']);
-    expect('srt: a translation isn\'t shown where only a pause inside its original is heard, and its package passes check --full',
-      q1.code === 0 && !existsSync(path.join(pv, 'languages', 'es', 'subtitles.es.srt')) && q2.code === 0, q1.out + q2.out);
+    expect('srt: a translation isn\'t shown where only a pause inside its original is heard (nothing written, exit 2), and its package passes check --full',
+      q1.code === 2 && /There is no subtitle file for it from before either/.test(q1.out) && !existsSync(path.join(pv, 'languages', 'es', 'subtitles.es.srt')) && q2.code === 0, q1.out + q2.out);
   }
 
   // check: a language's folder, its subtitles and its dubbed track
@@ -405,8 +411,11 @@ try {
     expect('srt --from/--to: a note inside a stretch with no narration is still placed', e2.code === 0 && /^1\n00:00:00,500 --> 00:00:01,700\n\[Title\]\n/.test(early), e2.out + early);
   }
   {
-    // nothing heard, the video's own subtitles in languages/en/ and an older copy in youtube/: both go (codex's
-    // twelfth review: only languages/'s went, and check then took youtube/'s, from before, as the one to upload)
+    // nothing heard, the video's own subtitles in languages/en/ and an older copy in youtube/: both stay, named, exit 2
+    // (codex's twelfth review: only languages/'s went, and check then took youtube/'s, from before, as the one to
+    // upload; then both went, until a run that heard nothing for a wrong reason removed both uploads, review after
+    // review: a whole-video run removes nothing now). check calls the one the upload reads stale; deleted, as the run
+    // says to if the video has no speech now, check names neither
     const bp = project('fix-both-gone', 5, { 'videos/v/data/words.json': wordsOf(['Too late.', 6, 1]),
       'videos/v/languages/en/subtitles.en.srt': '1\n00:00:01,000 --> 00:00:02,000\nNew.\n', 'videos/v/youtube/subtitles.en.srt': '1\n00:00:01,000 --> 00:00:02,000\nOld.\n' });
     const now = path.join(bp, 'videos', 'v', 'languages', 'en', 'subtitles.en.srt'), before = path.join(bp, 'videos', 'v', 'youtube', 'subtitles.en.srt');
@@ -414,41 +423,43 @@ try {
     const b0 = runIn(bp, ['--video', 'v', '--lang', 'en', '--out', 'out/own.srt']);
     const kept = existsSync(now) && existsSync(before);
     const b1 = runIn(bp, ['--video', 'v', '--lang', 'en']);
-    const ck = Bun.spawnSync(['bun', SCRIPT, 'check', '--video', 'v'], { cwd: bp, stdout: 'pipe', stderr: 'pipe' });
-    const cko = ck.stdout.toString() + ck.stderr.toString();
-    expect('srt: nothing heard removes the video\'s own subtitles in languages/<code>/ and the older youtube/ copy with them, and says so; check names neither',
-      b0.code === 0 && kept && b1.code === 0 && !existsSync(now) && !existsSync(before)
-      && /so there is no videos\/v\/languages\/en\/subtitles\.en\.srt to upload \(the one from before was removed, and so was the older copy, videos\/v\/youtube\/subtitles\.en\.srt, which would be uploaded in its place\)/.test(b1.out)
-      && !/subtitles\.en\.srt/.test(cko), b0.out + b1.out + cko);
-    // codex's thirteenth review: an --out naming that file (its command, and the path spelled another way) is that
-    // file, so both go, as without --out (it removed languages/'s alone, and check took youtube/'s as the one to
-    // upload). A hard link to it as --out is a file of its own: that name alone goes, both copies stay
+    const checked = () => { const c = Bun.spawnSync(['bun', SCRIPT, 'check', '--video', 'v'], { cwd: bp, stdout: 'pipe', stderr: 'pipe' }); return c.stdout.toString() + c.stderr.toString(); };
+    const cko = checked(), bothKept = existsSync(now) && existsSync(before);
     const both = () => { writeFileSync(now, '1\n00:00:01,000 --> 00:00:02,000\nNew.\n'); writeFileSync(before, '1\n00:00:01,000 --> 00:00:02,000\nOld.\n'); };
+    rmSync(now); rmSync(before);
+    const gone = checked();
+    both();
+    const bothNamed = /no subtitles written: none of the narration \(videos\/v\/data\/words\.json\) is heard in the video before its end[^\n]*\n  Nothing was removed: videos\/v\/languages\/en\/subtitles\.en\.srt \(the one its upload reads\) and videos\/v\/youtube\/subtitles\.en\.srt \(an older copy\) are still there\. If the video has no speech now, delete them yourself/;
+    expect('srt: nothing heard removes nothing, exit 2: the video\'s own subtitles in languages/<code>/ and the older youtube/ copy both stay, named, to delete if the video has no speech now; check calls the first stale, and once both are deleted names neither',
+      b0.code === 2 && /There is no subtitle file for it from before either/.test(b0.out) && kept && b1.code === 2 && bothKept && bothNamed.test(b1.out)
+      && /warn +languages\/en\/subtitles\.en\.srt +stale: none of the narration/.test(cko) && !/subtitles\.en\.srt/.test(gone), b0.out + b1.out + cko + gone);
+    // codex's thirteenth review: an --out naming that file (its command, and the path spelled another way) is that
+    // file, so the run is the one without --out: both stay, both named. A hard link to it as --out is a file of its
+    // own: that name alone is named, both copies stay
     const named = ['videos/v/languages/en/subtitles.en.srt', path.join(bp, 'videos', 'v', 'youtube', '..', 'languages', 'en', 'subtitles.en.srt')].map((o) => {
       both();
       const x = runIn(bp, ['--video', 'v', '--lang', 'en', '--out', o]);
-      const c = Bun.spawnSync(['bun', SCRIPT, 'check', '--video', 'v'], { cwd: bp, stdout: 'pipe', stderr: 'pipe' });
-      return { ...x, gone: !existsSync(now) && !existsSync(before), ck: c.stdout.toString() + c.stderr.toString() };
+      return { ...x, kept: existsSync(now) && existsSync(before) };
     });
-    expect('srt: nothing heard, with --out naming the language\'s own file (as given, or spelled another way), removes it and the older youtube/ copy, as without --out; check names neither',
-      named.every((x) => x.code === 0 && x.gone && !/subtitles\.en\.srt/.test(x.ck)
-        && /so there is no videos\/v\/languages\/en\/subtitles\.en\.srt to upload \(the one from before was removed, and so was the older copy, videos\/v\/youtube\/subtitles\.en\.srt, which would be uploaded in its place\)/.test(x.out)),
-      named.map((x) => x.out + x.ck).join('\n'));
+    expect('srt: nothing heard, with --out naming the language\'s own file (as given, or spelled another way), removes nothing and names it and the older youtube/ copy, as without --out',
+      named.every((x) => x.code === 2 && x.kept && bothNamed.test(x.out)), named.map((x) => x.out).join('\n'));
     both();
     const linked = path.join(bp, 'out', 'linked.srt');
     mkdirSync(path.dirname(linked), { recursive: true });
     linkSync(now, linked);
     const hl = runIn(bp, ['--video', 'v', '--lang', 'en', '--out', 'out/linked.srt']);
-    expect('srt: nothing heard, with --out a hard link to the language\'s own file: that name alone is removed, both copies stay',
-      hl.code === 0 && !existsSync(linked) && /New\./.test(readFileSync(now, 'utf8')) && /Old\./.test(readFileSync(before, 'utf8'))
-      && /so there is no out\/linked\.srt to upload \(the one from before was removed\)\./.test(hl.out), hl.out);
+    expect('srt: nothing heard, with --out a hard link to the language\'s own file: nothing removed, that name alone named, both copies stay',
+      hl.code === 2 && existsSync(linked) && /New\./.test(readFileSync(now, 'utf8')) && /Old\./.test(readFileSync(before, 'utf8'))
+      && /Nothing was removed: out\/linked\.srt \(the file --out names\) is still there\./.test(hl.out) && !/older copy/.test(hl.out), hl.out);
+    rmSync(linked);
     // codex's twenty-fourth review: a hard link beside it in languages/en/, as --out with a letter in another case
     // (Backup.srt for backup.srt), was taken for the language's own file: the two names were one file, and the folder
     // didn't list "Backup.srt", so they were called one entry. Nothing heard, the run removed the older youtube/ copy;
     // heard, it called that copy one to delete. Which file an --out is, is told by its path now, never by what a name
-    // there is: that name alone is removed or written, and both copies stay, neither named. (Codex's twenty-fifth: a
-    // folder that minds case, a case-sensitive Mac volume or a Windows folder set so, holds Backup.srt apart from
-    // backup.srt: asked of the folder here, and there the run writes or removes Backup.srt alone, backup.srt kept)
+    // there is: nothing heard, nothing is removed, that name alone named; heard, it alone is written; both copies stay,
+    // neither named. (Codex's twenty-fifth: a folder that minds case, a case-sensitive Mac volume or a Windows folder
+    // set so, holds Backup.srt apart from backup.srt: asked of the folder here, and there the run writes Backup.srt
+    // alone, backup.srt kept)
     const words = path.join(bp, 'videos', 'v', 'data', 'words.json'), backup = path.join(path.dirname(now), 'backup.srt');
     const Backup = path.join(path.dirname(now), 'Backup.srt'), read = (f: string) => existsSync(f) ? readFileSync(f, 'utf8') : null;
     const bk = (w: string) => {
@@ -464,9 +475,10 @@ try {
     const bk0 = bk(wordsOf(['Too late.', 6, 1])), bk1 = bk(wordsOf(['Hello there.', 1, 1]));
     writeFileSync(words, wordsOf(['Too late.', 6, 1]));
     for (const f of [backup, Backup]) rmSync(f, { force: true });
-    expect('srt: --out a hard link beside the language\'s own file, a letter in another case (Backup.srt for backup.srt), is a file of its own: nothing heard, that name alone is removed; heard, it is written; both copies stay, neither named (where the folder minds case, Backup.srt alone, backup.srt kept)',
-      [bk0, bk1].every((x) => x.code === 0 && x.kept && !/older copy|delete the other/.test(x.out))
-      && (bk0.aliased ? bk0.lower === null : /New\./.test(bk0.lower ?? '') && bk0.upper === null)
+    expect('srt: --out a hard link beside the language\'s own file, a letter in another case (Backup.srt for backup.srt), is a file of its own: nothing heard, nothing removed (exit 2), that name alone named; heard, it is written; both copies stay, neither named (where the folder minds case, Backup.srt alone, backup.srt kept)',
+      bk0.code === 2 && bk1.code === 0 && [bk0, bk1].every((x) => x.kept && !/older copy|delete the other/.test(x.out))
+      && (bk0.aliased ? /New\./.test(bk0.lower ?? '') && /Nothing was removed: videos\/v\/languages\/en\/Backup\.srt \(the file --out names\) is still there/.test(bk0.out)
+        : /New\./.test(bk0.lower ?? '') && bk0.upper === null && /There is no subtitle file for it from before either/.test(bk0.out))
       && (bk1.aliased ? /Hello there\./.test(bk1.lower ?? '') : /New\./.test(bk1.lower ?? '') && /Hello there\./.test(bk1.upper ?? '')), bk0.out + bk1.out);
     // codex's twenty-fifth review: --out the language's own file with a letter in another case was taken for that
     // file, as Windows and macOS read case; but a folder may mind case (a case-sensitive Mac volume, a Windows folder
@@ -493,16 +505,16 @@ try {
       cases.every((x) => x.code === 2 && x.kept && /that reads like videos\/v\/languages\/en\/subtitles\.en\.srt, the video's own subtitles, but isn't spelled as it is: a letter in its path is in another case[^\n]*Nothing was changed: give --out exactly as videos\/v\/languages\/en\/subtitles\.en\.srt is spelled, or leave --out out/.test(x.out)),
       cases.map((x) => x.out).join('\n'));
     // codex's fifteenth review: only the older youtube/ copy there, and --out naming the language's own file: the older
-    // copy goes, as a run without --out removes it in place (it stayed, and check took it as the one to upload). A
-    // file of its own as --out leaves it
+    // copy, the one the upload reads then, is named as without --out (it stayed unnamed, and check took it as the one
+    // to upload; then it went, as without --out; now nothing heard removes nothing), and check calls it stale. A file
+    // of its own as --out leaves it unnamed
     rmSync(now);
     const leg = (o: string) => { writeFileSync(before, '1\n00:00:01,000 --> 00:00:02,000\nOld.\n'); const x = runIn(bp, ['--video', 'v', '--lang', 'en', '--out', o]); return { ...x, left: existsSync(before) }; };
     const lo = leg('out/own.srt'), ln = leg('videos/v/languages/en/subtitles.en.srt');
-    const lc = Bun.spawnSync(['bun', SCRIPT, 'check', '--video', 'v'], { cwd: bp, stdout: 'pipe', stderr: 'pipe' });
-    const lco = lc.stdout.toString() + lc.stderr.toString();
-    expect('srt: nothing heard, only the older youtube/ copy, and --out naming the language\'s own file: the older copy is removed, and said; check names none. Another --out leaves it',
-      lo.code === 0 && lo.left && ln.code === 0 && !ln.left && !existsSync(now) && !/subtitles\.en\.srt/.test(lco)
-      && /so there is no videos\/v\/languages\/en\/subtitles\.en\.srt to upload \(the older copy, videos\/v\/youtube\/subtitles\.en\.srt, was removed: it would be uploaded in its place\)\./.test(ln.out),
+    const lco = checked();
+    expect('srt: nothing heard, only the older youtube/ copy, and --out naming the language\'s own file: the older copy stays, named as the one the upload reads, exit 2; check calls it stale. Another --out leaves it unnamed',
+      lo.code === 2 && lo.left && !/youtube\/subtitles/.test(lo.out) && ln.code === 2 && ln.left && !existsSync(now) && /warn +youtube\/subtitles\.en\.srt +stale: none of the narration/.test(lco)
+      && /Nothing was removed: videos\/v\/youtube\/subtitles\.en\.srt \(the one its upload reads while videos\/v\/languages\/en\/ has none\) is still there\. If the video has no speech now, delete it yourself/.test(ln.out),
       lo.out + ln.out + lco);
   }
   {
@@ -569,7 +581,8 @@ try {
     // has none: a stretch there by the outside path, the file not there yet, is refused, as when it is there. The
     // whole video's run with nothing heard removed that older copy, the one that would be uploaded; since codex's
     // twentieth review a file is removed only when it is plainly the video's own, no link on its path: refused, the
-    // link named, the file kept)
+    // link named, the file kept. Now a run that hears nothing removes nothing: exit 2, the file named with that link,
+    // to undo before deleting it)
     const yp = project('fix-linked-youtube', 5, { 'videos/v/data/words.json': one }), ext = path.join(root, 'fix-linked-youtube-ext');
     mkdirSync(ext, { recursive: true });
     symlinkSync(ext, path.join(yp, 'videos', 'v', 'youtube'), 'junction');
@@ -580,10 +593,10 @@ try {
     const y2 = runIn(yp, ['--video', 'v', '--lang', 'en', '--from', '0.5', '--to', '2.5', '--out', path.join(ext, 'subtitles.en.srt')]);
     writeFileSync(path.join(yp, 'videos', 'v', 'data', 'words.json'), wordsOf(['Too late.', 6, 1]));
     const y3 = runIn(yp, ['--video', 'v', '--lang', 'en']);
-    expect('srt: youtube/ a junction to a folder outside the project: a stretch to its subtitles.en.srt by that path, there or not, is refused; nothing heard, the whole video\'s run is refused too, the link named and the file kept',
+    expect('srt: youtube/ a junction to a folder outside the project: a stretch to its subtitles.en.srt by that path, there or not, is refused; nothing heard, the whole video\'s run removes nothing (exit 2), the file named with the link',
       y1.code === 2 && /that is in videos\/v\/youtube\/ \(\.\.\/fix-linked-youtube-ext\/ is that folder, linked\)/.test(y1.out) && !y1had
       && y2.code === 2 && /a stretch goes to its own file/i.test(y2.out) && y3.code === 2 && readFileSync(path.join(ext, 'subtitles.en.srt'), 'utf8') === old
-      && /but its path goes through videos\/v\/youtube, a link to \.\.\/fix-linked-youtube-ext, and a run removes a file only when it is plainly this video's own\. Nothing was changed: undo that link/.test(y3.out),
+      && /Nothing was removed: videos\/v\/youtube\/subtitles\.en\.srt \(the one its upload reads while videos\/v\/languages\/en\/ has none; but its path goes through videos\/v\/youtube, a link to \.\.\/fix-linked-youtube-ext: undo that link before deleting it\) is still there/.test(y3.out),
       [y1, y2, y3].map((x) => x.out).join('\n'));
     // (languages/en/ a junction to youtube/, so the older copy and the language's own file are one: a run writes it,
     // and never calls it an older copy to delete)
@@ -647,26 +660,27 @@ try {
     // upload and left that file, which check took as the video's (the linked Spanish folder turned the cleanup off).
     // It was removed in place then; since codex's twentieth review a file is removed only when it is plainly the
     // video's own, and a link leading to a folder it is in, even the same video's, says it isn't: refused, the link
-    // named, nothing changed (never a success with the stale file still the upload)
+    // named, nothing changed (never a success with the stale file still the upload). Now no run that hears nothing
+    // removes anything: exit 2, the file named with the link, to undo before deleting it
     const late = wordsOf(['Too late.', 6, 1]), stale = '1\n00:00:01,000 --> 00:00:02,000\nStale.\n';
     const sp = project('fix-stale-linked-es', 5, { 'videos/v/data/words.json': late, 'videos/v/youtube/subtitles.en.srt': stale, 'videos/v/youtube/title.txt': 'A title' });
     mkdirSync(path.join(sp, 'videos', 'v', 'languages'), { recursive: true });
     symlinkSync(path.join(sp, 'videos', 'v', 'youtube'), path.join(sp, 'videos', 'v', 'languages', 'es'), 'junction');
     const s1 = runIn(sp, ['--video', 'v', '--lang', 'en']);
-    expect('srt: nothing heard, the older youtube/ copy with a linked Spanish folder leading to its folder: refused, the link named, the file kept',
+    expect('srt: nothing heard, the older youtube/ copy with a linked Spanish folder leading to its folder: exit 2, the file kept, named with the link',
       s1.code === 2 && readFileSync(path.join(sp, 'videos', 'v', 'youtube', 'subtitles.en.srt'), 'utf8') === stale
-      && /would stay with words never heard; but videos\/v\/languages\/es is a link to videos\/v\/youtube, a folder it is in[^\n]*Nothing was changed: undo that link/.test(s1.out), s1.out);
+      && /Nothing was removed: videos\/v\/youtube\/subtitles\.en\.srt \(the one its upload reads while videos\/v\/languages\/en\/ has none; but videos\/v\/languages\/es is a link to videos\/v\/youtube, a folder it is in, so it is read there too: undo that link before deleting it\)/.test(s1.out), s1.out);
     // (where it really is another video's file, videos/v/youtube/ a junction to videos/w/youtube/: not this run's to
-    // remove, and left it would be uploaded as v's: refused, nothing changed, the file and the link named. A run with
-    // its words heard writes languages/en/, which counts, and leaves w's file as it was)
+    // remove, and left it would be uploaded as v's: exit 2, nothing changed, the file named as w's too, not v's to
+    // delete. A run with its words heard writes languages/en/, which counts, and leaves w's file as it was)
     const xp = project('fix-stale-other-video', 5, { 'videos/v/data/words.json': late, 'videos/w/video.json': JSON.stringify({ fps: 30, duration: 5, audio: null }),
       'videos/w/youtube/subtitles.en.srt': stale });
     symlinkSync(path.join(xp, 'videos', 'w', 'youtube'), path.join(xp, 'videos', 'v', 'youtube'), 'junction');
     const x1 = runIn(xp, ['--video', 'v', '--lang', 'en']);
     writeFileSync(path.join(xp, 'videos', 'v', 'data', 'words.json'), wordsOf(['Hello.', 1, 1]));
     const x2 = runIn(xp, ['--video', 'v', '--lang', 'en']);
-    expect('srt: nothing heard, the older youtube/ copy really another video\'s file: refused, nothing changed, both named; heard, languages/en/ is written and that file kept',
-      x1.code === 2 && /videos\/v\/youtube\/subtitles\.en\.srt, the one uploaded while videos\/v\/languages\/en\/ has none, would stay[^\n]*it is videos\/w's too: videos\/w\/youtube\/subtitles\.en\.srt, where its subtitles are read from \(videos\/v\/youtube\/ and videos\/w\/youtube\/ are one folder, through a link\)/.test(x1.out)
+    expect('srt: nothing heard, the older youtube/ copy really another video\'s file: exit 2, nothing changed, both named, not this video\'s to delete; heard, languages/en/ is written and that file kept',
+      x1.code === 2 && /videos\/v\/youtube\/subtitles\.en\.srt \(the one its upload reads while videos\/v\/languages\/en\/ has none; but it is videos\/w's too: videos\/w\/youtube\/subtitles\.en\.srt, where its subtitles are read from \(videos\/v\/youtube\/ and videos\/w\/youtube\/ are one folder, through a link\), not this video's to delete/.test(x1.out)
       && x2.code === 0 && existsSync(path.join(xp, 'videos', 'v', 'languages', 'en', 'subtitles.en.srt')) && readFileSync(path.join(xp, 'videos', 'w', 'youtube', 'subtitles.en.srt'), 'utf8') === stale
       && !/older copy/.test(x2.out), x1.out + x2.out);
   }
@@ -685,8 +699,8 @@ try {
     const r1 = runIn(rp, ['--video', 'v', '--lang', 'en']), r1kept = existsSync(rw) && readFileSync(rw, 'utf8') === theirs;
     writeFileSync(path.join(rp, 'videos', 'v', 'data', 'words.json'), heard);
     const r2 = runIn(rp, ['--video', 'v', '--lang', 'en']);
-    expect('srt: the older youtube/ copy is another video\'s file in a regional folder (languages/en-US/): nothing heard, refused with w and the link named; heard, languages/en/ is written and w\'s file left, said',
-      r1.code === 2 && r1kept && /it is videos\/w's too: videos\/w\/languages\/en-US\/subtitles\.en\.srt, where its subtitles are read from \(videos\/v\/youtube\/ and videos\/w\/languages\/en-US\/ are one folder, through a link\)[^\n]*Nothing was changed/.test(r1.out)
+    expect('srt: the older youtube/ copy is another video\'s file in a regional folder (languages/en-US/): nothing heard, exit 2, kept, w and the link named, not this video\'s to delete; heard, languages/en/ is written and w\'s file left, said',
+      r1.code === 2 && r1kept && /it is videos\/w's too: videos\/w\/languages\/en-US\/subtitles\.en\.srt, where its subtitles are read from \(videos\/v\/youtube\/ and videos\/w\/languages\/en-US\/ are one folder, through a link\), not this video's to delete/.test(r1.out)
       && r2.code === 0 && /Hello\./.test(readFileSync(path.join(rp, 'videos', 'v', 'languages', 'en', 'subtitles.en.srt'), 'utf8')) && readFileSync(rw, 'utf8') === theirs
       && /note: videos\/v\/youtube\/subtitles\.en\.srt was left as it is: it is videos\/w's too/.test(r2.out) && !/delete/.test(r2.out), r1.out + r2.out);
     // (2) both videos/v/youtube/ and videos/v/languages/en/ junctions to videos/w/youtube/: the destination itself is
@@ -780,14 +794,15 @@ try {
     else console.log('skip  srt: another video\'s file link to the older copy (this system makes no links to files: on Windows, developer mode)');
     // (3) the same video's own alias: youtube/en/ a junction to youtube/, the older copy the only one. A run with
     // nothing heard said there was nothing to upload, and the stale file stayed the upload. It is no plain file of the
-    // video's to remove: refused, the link named. With its word heard, languages/en/ is written, and the older copy left
+    // video's to remove: exit 2, the file named with the link. With its word heard, languages/en/ is written, and the
+    // older copy left
     const yp = project('fix-own-alias-youtube-en', 5, { 'videos/v/data/words.json': late, 'videos/v/youtube/subtitles.en.srt': shared });
     symlinkSync(path.join(yp, 'videos', 'v', 'youtube'), path.join(yp, 'videos', 'v', 'youtube', 'en'), 'junction');
     const y1 = runIn(yp, ['--video', 'v', '--lang', 'en']), y1kept = readFileSync(path.join(yp, 'videos', 'v', 'youtube', 'subtitles.en.srt'), 'utf8') === shared;
     writeFileSync(path.join(yp, 'videos', 'v', 'data', 'words.json'), heard);
     const y2 = runIn(yp, ['--video', 'v', '--lang', 'en']);
-    expect('srt: youtube/en/ a junction to youtube/ in the same video: nothing heard, refused with the link named, never a success with the stale file the upload; heard, languages/en/ written and the older copy left, said',
-      y1.code === 2 && y1kept && /but videos\/v\/youtube\/en is a link to videos\/v\/youtube, a folder it is in[^\n]*Nothing was changed: undo that link/.test(y1.out)
+    expect('srt: youtube/en/ a junction to youtube/ in the same video: nothing heard, exit 2, the file named with the link, never a success with the stale file the upload; heard, languages/en/ written and the older copy left, said',
+      y1.code === 2 && y1kept && /but videos\/v\/youtube\/en is a link to videos\/v\/youtube, a folder it is in, so it is read there too: undo that link before deleting it\) is still there/.test(y1.out)
       && y2.code === 0 && /Hello\./.test(readFileSync(path.join(yp, 'videos', 'v', 'languages', 'en', 'subtitles.en.srt'), 'utf8')) && readFileSync(path.join(yp, 'videos', 'v', 'youtube', 'subtitles.en.srt'), 'utf8') === shared
       && /note: videos\/v\/youtube\/subtitles\.en\.srt was left as it is: videos\/v\/youtube\/en is a link to videos\/v\/youtube, a folder it is in/.test(y2.out), y1.out + y2.out);
   }
@@ -911,7 +926,7 @@ try {
     const cd1 = runIn(cd, ['--video', 'v', '--lang', 'en']);
     expect('srt: a chain of links out of another video and back (w\'s languages/ to shared/, shared/en/ to this video\'s youtube/ or languages/en/, or outside, or to a folder not made yet): nothing removed, replaced or written, w named',
       cb1.code === 2 && has(cb, 'videos/v/languages/en/subtitles.en.srt', recent) && has(cb, 'videos/v/youtube/subtitles.en.srt', orig)
-      && /videos\/v\/youtube\/subtitles\.en\.srt, the one uploaded while videos\/v\/languages\/en\/ has none, would stay[^\n]*but videos\/w\/languages\/en is a link to videos\/v\/youtube, a folder it is in, so it is read there too, as videos\/w's[^\n]*Nothing was changed: undo that link/.test(cb1.out)
+      && /videos\/v\/youtube\/subtitles\.en\.srt \(an older copy; but videos\/w\/languages\/en is a link to videos\/v\/youtube, a folder it is in, so it is read there too, as videos\/w's: undo that link before deleting it\)/.test(cb1.out)
       && cr1.code === 2 && has(cr, 'videos/v/languages/en/subtitles.en.srt', recent)
       && /videos\/v\/languages\/en\/subtitles\.en\.srt is there from before[^\n]*but videos\/w\/languages\/en is a link to videos\/v\/languages\/en, a folder it is in, so it is read there too, as videos\/w's\. Nothing was changed: undo that link/.test(cr1.out)
       && co1.code === 2 && has(co, 'outside/english/subtitles.en.srt', orig)
@@ -924,9 +939,9 @@ try {
     const cl = chain('fix-chain-ring', { 'videos/v/data/words.json': late, 'videos/v/youtube/subtitles.en.srt': orig },
       [['videos/w/languages', 'ring/a'], ['ring/a/next', 'ring/b'], ['ring/b/next', 'ring/a'], ['ring/b/en', 'videos/v/youtube']]);
     const cl1 = runIn(cl, ['--video', 'v', '--lang', 'en']);
-    expect('srt: three links on from another video, through a loop of links, to the older copy\'s folder: the walk ends, nothing heard, refused, w\'s link named, the file kept',
+    expect('srt: three links on from another video, through a loop of links, to the older copy\'s folder: the walk ends, nothing heard, exit 2, w\'s link named, the file kept',
       cl1.code === 2 && has(cl, 'videos/v/youtube/subtitles.en.srt', orig)
-      && /but videos\/w\/languages\/next\/en is a link to videos\/v\/youtube, a folder it is in, so it is read there too, as videos\/w's[^\n]*Nothing was changed: undo that link/.test(cl1.out), cl1.out);
+      && /but videos\/w\/languages\/next\/en is a link to videos\/v\/youtube, a folder it is in, so it is read there too, as videos\/w's: undo that link before deleting it\)/.test(cl1.out), cl1.out);
     // (a folder that can't be read in a place a link leads to: videos/w/languages/ to shared/, and shared/locked/,
     // unreadable, holding a junction to the older copy's folder)
     const cu = chain('fix-chain-unread', { 'videos/v/data/words.json': late, 'videos/v/youtube/subtitles.en.srt': orig },
@@ -1659,7 +1674,7 @@ try {
     const f3 = runIn(sp7, ['--video', 'frames-late', '--lang', 'en', '--duration', '4.015']);
     const f3b = existsSync(path.join(sp7, 'videos', 'frames-late', 'languages', 'en', 'subtitles.en.srt')) ? readFileSync(path.join(sp7, 'videos', 'frames-late', 'languages', 'en', 'subtitles.en.srt'), 'utf8') : '';
     expect('srt: the video ends where its render will (4.015 s at 30 fps: 4.000 s): no cue for a word at 4.005 s; one at 3.990 s of a 3.987 s video has its cue; --duration stays as given',
-      f1.code === 0 && !f1.body && /No subtitles/.test(f1.out) && f2.code === 0 && /End\./.test(f2.body) && /--> 00:00:04,000/.test(f2.body)
+      f1.code === 2 && !f1.body && /no subtitles written: none of the narration \(videos\/frames-late\/data\/words\.json\) is heard in the video before its end \(0:04/.test(f1.out) && f2.code === 0 && /End\./.test(f2.body) && /--> 00:00:04,000/.test(f2.body)
       && f3.code === 0 && /End\./.test(f3b), f1.out + f1.body + f2.out + f2.body + f3.out + f3b);
     expect('srt: without heard.ts beside it, subtitles.ts says where it looked and exits 2 (--help still prints)',
       l1.exitCode === 2 && /^subtitles: [^\n]*scripts\/heard\.ts, beside this script, which isn't at [^\n]*lone-subs[\\/]skills[\\/]soundtrack[\\/]scripts[\\/]heard\.ts/m.test(lo)

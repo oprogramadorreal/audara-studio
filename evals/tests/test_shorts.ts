@@ -105,10 +105,10 @@
 // sound its cut delivers, 0 before a word it never reaches, what held it back named, the word an edge falls in the one
 // that holds it; the words around a passage limits no edge passes, every word of it that runs past one clipped, said
 // in one note, a passage they leave no frame refused, and one whose free frames hold none of the stretch asked for,
-// words that only touch (never overlap), no frame between, the frame after; what is heard of a word both an edit and
-// the cut's edge cut, none null, each loss said, every clipped word's heard part; a silence-only stretch with no whole
-// frame inside it the frames that hold it; with
-// --media, the rate cut uses, another --fps refused), and a cap
+// words that only touch (never overlap), no frame between, the frame after, the next word's start in it clipped;
+// what is heard of a word both an edit and the cut's edge cut, none null, each loss said, every clipped word's heard
+// part; a silence-only stretch with no whole frame inside it the frames that hold it, a word they catch clipped and
+// said, every field a passage's result has; with --media, the rate cut uses, another --fps refused), and a cap
 // showing at each slot the frame on screen then in the source's true time (a regular picture's on its grid from its
 // phase, an irregular one's by its own timestamps), its end kept (500 frames at 30 made 29.97 are 500; 30 on a
 // 1/40 s clock are 30; 26 at 50 fps on a 1/60 s clock, their times rounded up, down or to the nearest, 26, none
@@ -2889,8 +2889,9 @@ try {
     // 0.7-1.1 s: to 0.8 s, all of "Oh." and part of "Later.". Both end at 0.5 s now, "Long end." the captions, both
     // clipped in one note; three words past it likewise. At the start, "Pre." at 0.1-0.62 s over "Bb" and "cc.":
     // the cut started on "Bb" at 0.3 s, "Pre." in the captions; at 0.6333 s now, both clipped. Words that only touch,
-    // no frame between them, keep the frame after the last word, said; a passage the words around it leave no frame
-    // is refused, said why)
+    // no frame between them, keep the frame after the last word, said, and since codex's review of db4e9fe the next
+    // word's start it takes in clipped, its 13 ms heard; a passage the words around it leave no frame is refused,
+    // said why)
     const Wc = (w: string, start: number, end: number) => ({ w, start, end });
     const one14 = (ws: ReturnType<typeof Wc>[]) => JSON.stringify({ lines: [{ words: ws }] });
     write('both14.json', one14([Wc('Long', 0.1, 0.8), Wc('end.', 0.2, 0.52), Wc('Oh.', 0.5, 0.6), Wc('Later.', 0.7, 0.9)]));
@@ -2905,7 +2906,7 @@ try {
     const three = go14('three14.json', ['--from', '0.15', '--to', '0.35', ...tight]), pre14 = go14('pre14.json', ['--from', '0.95', '--to', '0.97', ...tight]);
     const touch = go14('touch14.json', ['--from', '0.2', '--to', '0.3', ...tight]), none = run(['snap', '--words', 'none14.json', '--fps', '30', '--from', '0.415', '--to', '0.425', ...tight]);
     const names = (j: any) => (j.clipped ?? []).map((x: any) => x.w).join(' ');
-    expect('snap: no edge passes the words around it: "Long" and "end." both past "Oh." end at 0.5 s, "Long end." the captions, both clipped in one note; three words likewise; "Bb" and "cc." under "Pre." start after it, at 0.6333 s, both clipped; words that only touch keep the frame after, said; a passage left no frame refused',
+    expect('snap: no edge passes the words around it: "Long" and "end." both past "Oh." end at 0.5 s, "Long end." the captions, both clipped in one note; three words likewise; "Bb" and "cc." under "Pre." start after it, at 0.6333 s, both clipped; words that only touch keep the frame after, said, the next word\'s start in it clipped; a passage left no frame refused',
       both.j.to === 0.5 && both.j.captions?.to === 0.5 && both.j.text === 'Long end.' && names(both.j) === 'Long end.'
         && both.j.notes?.some((x: string) => /^"Long" \(0\.100-0\.800 s\) and "end\." \(0\.200-0\.520 s\) are clipped: the sound a cut of this range delivers ends at 0\.5000 s .*without taking in part of "Oh\."$/.test(x))
         && !both.j.notes?.some((x: string) => /runs into|also hold/.test(x))
@@ -2913,10 +2914,11 @@ try {
         && three.j.to === 0.5 && three.j.text === 'Aa bb cc.' && names(three.j) === 'Aa bb cc.' && three.j.notes?.some((x: string) => /^"Aa" \(0\.100-0\.900 s\), "bb" \(0\.200-0\.700 s\) and "cc\." \(0\.300-0\.600 s\) are clipped: /.test(x))
         && pre14.j.from === 0.6333333333333333 && pre14.j.text === 'Bb cc.' && names(pre14.j) === 'Bb cc.'
         && pre14.j.notes?.some((x: string) => /^"Bb" \(0\.300-0\.900 s\) and "cc\." \(0\.500-1\.000 s\) are clipped: the cut starts at 0\.6333333333333333 s, and it can't start earlier without taking in part of "Pre\." \(it ends at 0\.6200 s\)$/.test(x))
-        && touch.j.to === 0.5333333333333333 && touch.j.notes?.some((x: string) => /^"Hi\." runs into "There\." with no frame between them/.test(x)) && names(touch.j) === ''
+        && touch.j.to === 0.5333333333333333 && touch.j.notes?.some((x: string) => /^"Hi\." runs into "There\." with no frame between them/.test(x))
+        && JSON.stringify(touch.j.clipped) === JSON.stringify([{ w: 'There.', start: 0.52, end: 0.8, heard: { from: 0.52, to: 0.533333 } }])
         && none.code === 2 && /no frame holds "Mid\." \(0\.30-0\.60 s\) without part of the words around it: "Pre\." ends at 0\.41 s, "Post\." starts at 0\.43 s/.test(none.out),
       [`both: ${both.j.to} ${both.j.text} ${names(both.j)} ${JSON.stringify(both.j.notes)}`, `later: ${later.j.to} ${later.j.text} ${names(later.j)}`, `three: ${three.j.to} ${three.j.text} ${names(three.j)} ${JSON.stringify(three.j.notes)}`,
-        `pre: ${pre14.j.from} ${pre14.j.text} ${names(pre14.j)} ${JSON.stringify(pre14.j.notes)}`, `touch: ${touch.j.to} ${JSON.stringify(touch.j.notes)}`, `none: ${none.code} ${none.out}`].join('\n'));
+        `pre: ${pre14.j.from} ${pre14.j.text} ${names(pre14.j)} ${JSON.stringify(pre14.j.notes)}`, `touch: ${touch.j.to} ${JSON.stringify(touch.j.notes)} ${JSON.stringify(touch.j.clipped)}`, `none: ${none.code} ${none.out}`].join('\n'));
   }
   {
     // (codex's review of 17d015c. 1: the frame shared with a neighbour is only for words that touch, not overlap.
@@ -2962,7 +2964,9 @@ try {
     // the cut's edge, had no "heard" (above, free15.json). 2: a silence-only stretch with no whole frame inside it,
     // 0.412-0.418 s at 30 fps between words at 0.1-0.2 and 0.8-0.9 s, rounded inward past it, to 0.4333-0.4667 s; the
     // frame that holds it now, 0.4-0.4333 s; a word ending in that frame, at 0.405 s, in it and said. One across a
-    // frame's edge, 0.43-0.436 s, keeps the frame inside the pause that holds part of it, 0.4333-0.4667 s, as before)
+    // frame's edge, 0.43-0.436 s, keeps the frame inside the pause that holds part of it, 0.4333-0.4667 s, as before.
+    // Codex's review of db4e9fe: that word's 5 ms in "clipped", heard 0.4-0.405 s, and its note, as a passage's
+    // clipped word has; the pause's JSON with every field a passage's has, "edges" too)
     const We = (w: string, start: number, end: number) => ({ w, start, end });
     write('gap16.json', JSON.stringify({ lines: [{ words: [We('Aa.', 0.1, 0.2)] }, { words: [We('Bb.', 0.8, 0.9)] }] }));
     const gap = (from: string, to: string) => json(run(['snap', '--words', 'gap16.json', '--fps', '30', '--from', from, '--to', to, '--json']).out);
@@ -2971,12 +2975,22 @@ try {
     write('gap16b.json', JSON.stringify({ lines: [{ words: [We('Cc.', 0.3, 0.405)] }, { words: [We('Dd.', 0.8, 0.9)] }] }));
     const g4 = run(['snap', '--words', 'gap16b.json', '--fps', '30', '--from', '0.412', '--to', '0.418']);
     const g4j = json(run(['snap', '--words', 'gap16b.json', '--fps', '30', '--from', '0.412', '--to', '0.418', '--json']).out);
+    const g4main = json(run(['snap', '--words', 'gap16b.json', '--fps', '30', '--from', '0.31', '--to', '0.39', '--json']).out);
+    const keys = (x: any) => Object.keys(x ?? {}).join(' '), edgeKeys = (x: any) => `${keys(x?.edges?.from)} | ${keys(x?.edges?.to)}`;
     expect('snap: a silence-only stretch with no whole frame inside it gets the frames that hold it, never frames past it: 0.412-0.418 s, 0.4-0.4333 s, a word ending in that frame said; inside the pause where those frames hold part of it, 0.43-0.436 s and 0.41-0.48 s to 0.4333-0.4667 s',
       g1.from === 0.4 && g1.to === 0.43333333333333335 && g1.range?.first === 12 && g1.range?.end === 13 && g1.text === ''
         && g2.from === 0.43333333333333335 && g2.to === 0.4666666666666667 && g2.text === '' && g3.from === 0.43333333333333335 && g3.to === 0.4666666666666667
         && /no word is heard between 0\.412 s and 0\.418 s, and no whole frame lies between them: the edges are on the frame that holds it \(0\.4 to 0\.43333333333333335 s\), no word in it/.test(gt.out)
         && g4j.from === 0.4 && g4j.to === 0.43333333333333335 && g4j.text === 'Cc.' && /the edges are on the frame that holds it \(0\.4 to 0\.43333333333333335 s\), with "Cc\."/.test(g4.out),
       [JSON.stringify(g1), JSON.stringify(g2), JSON.stringify(g3), gt.out, g4.out].join('\n'));
+    expect('snap: a word a silence-only stretch\'s frame catches is clipped, as a passage\'s word is: "Cc." 0.3-0.405 s in the frame 0.4-0.4333 s, "clipped" [Cc. 0.3-0.405, heard 0.4-0.405], its note said; the JSON has every field a passage\'s has, "edges" too; a pause frame with no word, "clipped" []',
+      JSON.stringify(g4j.clipped) === JSON.stringify([{ w: 'Cc.', start: 0.3, end: 0.405, heard: { from: 0.4, to: 0.405 } }])
+        && g4j.notes?.some((x: string) => x === '"Cc." (0.300-0.405 s) is clipped: the cut starts at 0.4 s, where the frame that holds --from 0.412 starts, and it ends inside that frame, before the stretch asked for')
+        && /\n  note: "Cc\." \(0\.300-0\.405 s\) is clipped: the cut starts at 0\.4 s/.test(g4.out)
+        && g4main.text === 'Cc.' && !!g4main.edges && keys(g4j) === keys(g4main) && edgeKeys(g4j) === edgeKeys(g4main) && g4j.inward === null
+        && g4j.sound?.from === 0.4 && g4j.sound?.to === 0.43333333333333335 && g4j.edges?.from?.inside?.w === 'Cc.' && g4j.edges?.to?.inside === null
+        && keys(g1) === keys(g4main) && JSON.stringify(g1.clipped) === '[]',
+      [`pause: ${keys(g4j)}; ${edgeKeys(g4j)}`, `passage: ${keys(g4main)}; ${edgeKeys(g4main)}`, JSON.stringify(g4j, null, 2)].join('\n'));
   }
   // an interlaced picture (60 fps motion woven into 30 frames, its top field first) is made progressive before it is
   // scaled or encoded: its fields woven together comb every moving edge, which ffmpeg's idet counts, and Instagram's API

@@ -168,7 +168,7 @@ read each as a native editor when you can, and say whose reading it is.
   `--vertical` makes lines for captions burned into a 9:16 frame (18 characters; Japanese, Chinese and
   Korean 10, Thai, Khmer, Lao and Burmese 16).
 - `--out <file.vtt>` writes WebVTT, for Bluesky. `--out` ends in .srt or .vtt and is never a file the run reads
-  (by its path, or the same file by another name, a hard link), so a run with nothing heard never removes one;
+  (by its path, or the same file by another name, a hard link);
   a file is written as a new one renamed over the old, so another name for the old keeps its bytes.
 - The words are taken where they are heard, by `scripts/heard.ts`, which subtitles.ts, youtube.ts's check
   and shorts.ts's snap share. First, which played file they were timed on, among every one the mix included:
@@ -231,10 +231,13 @@ the video's own subtitles in `youtube/`): subtitles.ts, dub.py, shorts.ts and yo
 translation there while that folder holds its `narration.txt` and `languages/<code>/` doesn't, and the video's
 own subtitles at `youtube/subtitles.<code>.srt` while `languages/<code>/` has none, so an upload that used
 that file gets the new words. `youtube.ts srt`, the older command, writes them there in any project while
-`languages/<code>/` has none, even after a run with nothing heard removed the file; a run with nothing heard
-that removes `languages/<code>/`'s copy removes the older one too, so it isn't read as current again; that
-holds with no `--out`, or one spelling that file exactly, and any other `--out` that reaches it, differs from it
-only in case, or only reads like it, stops the run. A run
+`languages/<code>/` has none. A run for the whole video that hears none of the narration removes nothing: it
+stops (exit 2), says why nothing is heard, and names each subtitle file the upload would read, for the user to
+delete if the video has no speech now (deciding that by itself, a run once deleted both uploads of a video that
+still spoke); YouTube's check calls such a file stale. A run that writes `languages/<code>/`'s copy removes the
+older one too, so it isn't read as current again; that holds with no `--out`, or one spelling that file
+exactly, and any other `--out` that reaches it, differs from it only in case, or only reads like it, stops the
+run. A run
 replaces or removes an existing subtitle file only when it is plainly the video's own: no link on its path or at
 it, and no other video reaching it: not in another video's folder, nor anywhere that folder's links lead, on
 through the links there, each followed to its end. Otherwise it stops (exit 2) and names the video or the link,

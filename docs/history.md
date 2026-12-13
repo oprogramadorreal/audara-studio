@@ -2719,10 +2719,11 @@ one folder are told apart by the entry each names, not by file number (a hard-li
 case, and a long-s name, each deleted the only upload), then only exactly as spelled, case included, since a folder that tells case
 apart keeps a `Subtitles.en.srt` of its own (tests now probe the folder rather than assume Windows ignores case,
 checked on Windows folders set to tell case apart), and heard.ts tells a played file by its sound first (its sha256 against the record's), by name only where the
-file isn't there, the folder asked how it compares names, and a run that hears nothing removes subtitles only
-when every played file was told (a stricter match missed a renamed take, a looser one took `B.wav` for the
-recorded `b.wav`, and by name a hard-linked mix and look-alike names lost their timing; each time a run took
-the video for silent and deleted both uploads); two file-symlink cases
+file isn't there, the folder asked how it compares names (a stricter match missed a renamed take, a looser one
+took `B.wav` for the recorded `b.wav`, and by name a hard-linked mix and look-alike names lost their timing);
+each time a run took the video for silent and deleted both uploads, and after a locked file and a hard link
+under two names did the same, a run that hears nothing removes nothing at all: it stops and names the files
+for the user to delete, and YouTube's check calls them stale; two file-symlink cases
 were reviewed through a simulated file system and are skipped here, where Windows makes no file links without
 developer mode).
 Subtitles, `snap` and YouTube's check take the words where they are heard, by one module, soundtrack's

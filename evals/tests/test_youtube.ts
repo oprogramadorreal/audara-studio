@@ -358,8 +358,9 @@ try {
     };
 
     // codex's review (4): youtube.ts srt wrote the video's own subtitles to languages/en/ and left an older project's
-    // upload file, youtube/subtitles.en.srt, as it was ("Old text."); rewritten there now, and removed when a run has
-    // nothing to show
+    // upload file, youtube/subtitles.en.srt, as it was ("Old text."); rewritten there now. A run with nothing to show
+    // removed it, until runs that heard nothing for a wrong reason removed uploads: now it stays, named, exit 2, and
+    // check calls it stale
     const ip = project('inplace', { 'youtube/subtitles.en.srt': srt('Old text.') }), iv = path.join(ip, 'videos', 'v');
     const i1 = at(ip, ['srt', '--video', 'v', '--lang', 'en']);
     const kept = existsSync(path.join(iv, 'youtube', 'subtitles.en.srt')) ? readFileSync(path.join(iv, 'youtube', 'subtitles.en.srt'), 'utf8') : '';
@@ -369,23 +370,29 @@ try {
     // (the video plays its mix, made from these words, which places the voice after the video's end)
     writeFileSync(path.join(iv, 'video.json'), JSON.stringify({ fps: 30, duration: 10, audio: 'audio/mix.wav' }));
     mixOf(iv, { duration: 10, voice: [{ file: 'videos/v/audio/narration.wav', at: 10.5, end: 12 }], timing_data: { 'words.json': { layer: 'voice', shift_s: 9.5 } } });
-    const i2 = at(ip, ['srt', '--video', 'v', '--lang', 'en']);
-    expect('srt: a run with nothing heard removes that file, as youtube.ts srt did', i2.code === 0 && /No subtitles/.test(i2.out)
-      && !existsSync(path.join(iv, 'youtube', 'subtitles.en.srt')) && !existsSync(path.join(iv, 'languages', 'en', 'subtitles.en.srt')), i2.out);
+    const i2 = at(ip, ['srt', '--video', 'v', '--lang', 'en']), i2c = at(ip, ['check', '--video', 'v']);
+    expect('srt: a run with nothing heard removes nothing (exit 2) and names that file, to delete if the video has no speech now; check calls it stale',
+      i2.code === 2 && /Nothing was removed: videos\/v\/youtube\/subtitles\.en\.srt \(the one its upload reads while videos\/v\/languages\/en\/ has none\) is still there\. If the video has no speech now, delete it yourself/.test(i2.out)
+      && /Our garden blooms\./.test(readFileSync(path.join(iv, 'youtube', 'subtitles.en.srt'), 'utf8')) && !existsSync(path.join(iv, 'languages', 'en', 'subtitles.en.srt'))
+      && /warn +youtube\/subtitles\.en\.srt +stale: none of the narration \(videos\/v\/data\/words\.json\) is heard in the video/.test(i2c.out), i2.out + i2c.out);
     // codex's review of 67f81dd (5): after that removal, the next youtube.ts srt wrote languages/en/ only, and the
-    // package's file was gone; the forwarder keeps youtube/subtitles.en.srt (first word at 5 s: --duration 2, then 9)
+    // package's file was gone; the forwarder keeps youtube/subtitles.en.srt (first word at 5 s: --duration 2, then 9).
+    // A run with nothing heard keeps it now (exit 2); deleted, as it says to, the next run writes it there again
     const rp = project('recreate', { 'youtube/subtitles.en.srt': srt('Old text.') }, { lines: [{ text: 'Our garden blooms.', words: said('Our garden blooms.', 5) }] });
-    const rv = path.join(rp, 'videos', 'v');
-    const q1 = at(rp, ['srt', '--video', 'v', '--lang', 'en', '--duration', '2']), q1gone = !existsSync(path.join(rv, 'youtube', 'subtitles.en.srt'));
+    const rv = path.join(rp, 'videos', 'v'), ryt = path.join(rv, 'youtube', 'subtitles.en.srt');
+    const q1 = at(rp, ['srt', '--video', 'v', '--lang', 'en', '--duration', '2']), q1kept = existsSync(ryt) && /Old text\./.test(readFileSync(ryt, 'utf8'));
+    rmSync(ryt);
     const q2 = at(rp, ['srt', '--video', 'v', '--lang', 'en', '--duration', '9']);
-    const back = existsSync(path.join(rv, 'youtube', 'subtitles.en.srt')) ? readFileSync(path.join(rv, 'youtube', 'subtitles.en.srt'), 'utf8') : '';
+    const back = existsSync(ryt) ? readFileSync(ryt, 'utf8') : '';
     const q2lang = existsSync(path.join(rv, 'languages', 'en', 'subtitles.en.srt'));
     // (subtitles.ts run directly keeps its rule: a new file goes to languages/en/)
     const q3 = Bun.spawnSync(['bun', path.join(REPO, 'skills', 'soundtrack', 'scripts', 'subtitles.ts'), '--video', 'v', '--lang', 'en', '--duration', '2'], { cwd: rp });
+    const q3kept = existsSync(ryt);
+    rmSync(ryt, { force: true });
     const q4 = Bun.spawnSync(['bun', path.join(REPO, 'skills', 'soundtrack', 'scripts', 'subtitles.ts'), '--video', 'v', '--lang', 'en', '--duration', '9'], { cwd: rp });
-    expect('srt: youtube.ts srt removes the video\'s own youtube/subtitles.<code>.srt when nothing is heard, and writes it there again (not to languages/) once something is',
-      q1.code === 0 && q1gone && q2.code === 0 && /Our garden blooms\./.test(back) && !q2lang
-      && q3.exitCode === 0 && q4.exitCode === 0 && existsSync(path.join(rv, 'languages', 'en', 'subtitles.en.srt')) && !existsSync(path.join(rv, 'youtube', 'subtitles.en.srt')), q1.out + q2.out + back);
+    expect('srt: youtube.ts srt keeps the video\'s own youtube/subtitles.<code>.srt when nothing is heard (exit 2); deleted, it writes it there again (not to languages/) once something is',
+      q1.code === 2 && q1kept && /Nothing was removed: videos\/v\/youtube\/subtitles\.en\.srt/.test(q1.out) && q2.code === 0 && /Our garden blooms\./.test(back) && !q2lang
+      && q3.exitCode === 2 && q3kept && q4.exitCode === 0 && existsSync(path.join(rv, 'languages', 'en', 'subtitles.en.srt')) && !existsSync(ryt), q1.out + q2.out + back);
 
     // codex's review of 67f81dd (4): a package staged in another folder for the video (three 1280x720 PNGs, its text
     // and an English SRT there) failed check --full for want of subtitles, which it has

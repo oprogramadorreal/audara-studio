@@ -1170,22 +1170,22 @@ async function heard(): Promise<typeof import('../../soundtrack/scripts/heard.ts
  *  mix, or the file it was timed on, on the video's clock), before the video's end. One that never plays (a voice
  *  block after the end, between the segments that play the mix) has no subtitles to give. `unsure`: why that can't
  *  be told (heard.ts's ambiguous: a name two files played share, nothing saying which the words were timed on; or,
- *  none heard, its unresolved: a file played that may or may not be theirs). */
-async function narrationHeard(vdir: string, video: string, proj: string): Promise<{ heard: boolean; unsure?: string }> {
+ *  none heard, its unresolved: a file played that may or may not be theirs). `words`: how many timed words it has. */
+async function narrationHeard(vdir: string, video: string, proj: string): Promise<{ heard: boolean; unsure?: string; words: number }> {
   const wordsFile = path.join(vdir, 'data', 'words.json');
-  if (!existsSync(wordsFile)) return { heard: false };
+  if (!existsSync(wordsFile)) return { heard: false, words: 0 };
   let doc: any;
-  try { doc = JSON.parse(readText(wordsFile)); } catch { return { heard: true }; } // (unreadable: subtitles.ts says why)
+  try { doc = JSON.parse(readText(wordsFile)); } catch { return { heard: true, words: 0 }; } // (unreadable: subtitles.ts says why)
   const end = (await videoLength(path.join(vdir, 'youtube'), video, proj)).seconds ?? Infinity;
   const { wordsTiming, mapWords } = await heard();
   const words = (doc?.lines ?? []).flatMap((l: any) => (l?.words ?? []).filter((w: any) => typeof w?.start === 'number' && typeof w?.end === 'number'));
   const timing = wordsTiming(vdir, doc, end);
-  if (timing.ambiguous && words.length) return { heard: false, unsure: timing.ambiguous };
+  if (timing.ambiguous && words.length) return { heard: false, unsure: timing.ambiguous, words: words.length };
   const heardHere = end > 0 && mapWords(words as { start: number; end: number }[], timing.pieces).some((w) => w.end > 0 && w.start < end);
   // (none heard where that can be told, but something heard.ts couldn't tell (not settled): whether none are needed
-  // can't be told either, as subtitles.ts won't remove them then)
-  if (!heardHere && timing.unresolved && words.length) return { heard: false, unsure: timing.unresolved };
-  return { heard: heardHere };
+  // can't be told either, nor whether subtitles there are stale)
+  if (!heardHere && timing.unresolved && words.length) return { heard: false, unsure: timing.unresolved, words: words.length };
+  return { heard: heardHere, words: words.length };
 }
 
 /** The translated sentences of a language's narration.txt the video plays only part of (some of their original's
@@ -1928,9 +1928,15 @@ async function checkFolder(dir: string, video?: string, proj?: string): Promise<
   // (subtitles where the video has timed narration it plays: none to give when it never does. Where it is heard
   // can't be told, a name two files played share: whether they are needed, and where their cues go, can't be
   // judged, and subtitles.ts won't make them until data/words.json says which file. A problem for --full)
-  const narration: { heard: boolean; unsure?: string } = video && proj ? await narrationHeard(path.join(proj, 'videos', video), video, proj) : { heard: false };
+  const narration: { heard: boolean; unsure?: string; words: number } = video && proj ? await narrationHeard(path.join(proj, 'videos', video), video, proj) : { heard: false, words: 0 };
   const timed = narration.heard;
   if (narration.unsure) add(full ? 'FAIL' : 'warn', 'subtitles', `where the narration (videos/${video}/data/words.json) is heard can't be told, so the subtitles can't be judged (whether the package needs them, and where their cues go): ${narration.unsure}`);
+  // (subtitles of the video's narration while none of it is heard: stale, their words never played. subtitles.ts
+  // writes none then and removes nothing, so they stay until deleted: never called fine. A language's subtitles over
+  // its dubbed voice, placed in video time, are that voice's, not these)
+  const placedDub = !!langCode && !!vdir && existsSync(path.join(vdir, 'dub', langCode, 'data', 'words-placed.json'));
+  const stale = timed || narration.unsure || !narration.words ? [] : langCode ? (placedDub ? [] : srtsIn(assets!).filter((f) => path.basename(f).toLowerCase() === `subtitles.${langCode.toLowerCase()}.srt`)) : [...own.srts, ...stagedOwn];
+  for (const f of stale) add(full ? 'FAIL' : 'warn', relV(f), `stale: none of the narration (videos/${video}/data/words.json) is heard in the video, so these subtitles show words it never plays (subtitles.ts writes none then, and removes nothing). If the video has no speech now, delete this file; if it has, soundtrack's subtitles.ts --video ${video} --lang ${path.basename(f).replace(/^subtitles\.|\.srt$/gi, '')} says why its words aren't heard`);
   const wantSrt = !timed ? '' : langCode ? `subtitles.${langCode}.srt` : 'subtitles.<code>.srt';
   if (langCode) {
     // (the subtitles from the language's own folder only: an older copy elsewhere doesn't count)
@@ -1938,7 +1944,7 @@ async function checkFolder(dir: string, video?: string, proj?: string): Promise<
     const named = (f: string) => f === wantSrt && assets !== dir ? relV(path.join(assets!, f)) : f;
     if (full) for (const f of lm) add('FAIL', 'package', `${named(f)} is missing${f === wantSrt ? ` (soundtrack's subtitles.ts --video ${video} --lang ${langCode} writes it)` : ''}`);
     else if (lm.length) add('note', 'package', `no ${lm.map(named).join(', ')} yet`);
-    if (full && !lm.length && !narration.unsure) add('ok', 'package', `${langCode}: the title, the description${wantSrt ? ' and the subtitles' : ' (no timed narration heard in the video, so no subtitles)'}${thumbs.length ? `, ${thumbs.length} thumbnail(s)` : ''}${wav ? ', the dubbed track' : ''}`);
+    if (full && !lm.length && !narration.unsure && !stale.length) add('ok', 'package', `${langCode}: the title, the description${wantSrt ? ' and the subtitles' : ' (no timed narration heard in the video, so no subtitles)'}${thumbs.length ? `, ${thumbs.length} thumbnail(s)` : ''}${wav ? ', the dubbed track' : ''}`);
     // (a translated sentence the video plays only part of: the subtitles may carry the whole sentence's translation
     // over what is heard of it, "No entres." over "Do ... enter.". subtitles.ts stops there unless --as-heard says
     // the translation is of what is heard, which a file can't show: a warning, never a failure)

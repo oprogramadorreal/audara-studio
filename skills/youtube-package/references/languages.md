@@ -62,7 +62,9 @@ what each language adds, like this (adapt the words; keep every part):
   Arabic is `dir="rtl"` on the words' element (on `<html>` it made `shoot` capture a blank frame). `shoot`
   each (it names a face that didn't draw), and look at each at 168 px.
 - **Subtitles:** `bun <soundtrack>/scripts/subtitles.ts --video <video> --lang <code>` (`<soundtrack>` is the
-  soundtrack skill's folder, beside this one), after the translation, and again after a dub is placed.
+  soundtrack skill's folder, beside this one), after the translation, and again after a dub is placed. If
+  none of the narration is heard in the video it writes and removes nothing and names the subtitle files the
+  upload would read; check calls them stale; delete them if the video has no speech now.
 - **Check:** `check --video <video>` checks the package and each of its languages (the `youtube/<code>/`
   folders): their text and thumbnails, with the subtitles and dubbed track from that language's one folder
   (`languages/<code>/`, or an older project's `youtube/<code>/`), a dub as long as the video, to a frame. An

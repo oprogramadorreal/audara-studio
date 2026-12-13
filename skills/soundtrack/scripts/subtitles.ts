@@ -82,8 +82,10 @@
 // subtitles.<code>.srt is there: that file, rewritten where it is, so the file its uploads use stays current;
 // youtube.ts srt, the older command, passes --own-in-youtube, which writes it there while languages/<code>/ has
 // none, even when it isn't there yet); reports the reading speed. A run with nothing heard and no note writes no
-// file, and removes the one it would have written, and the video's older youtube/ copy, which would be uploaded in
-// its place. A run writes, replaces or removes a file only on proof that it is plainly this video's own: no other
+// file: a stretch's run removes the one it would have written; a whole video's removes nothing, stops (exit 2) and
+// names the subtitle files its upload would read, the director's to delete if the video has no speech now (where the
+// narration is heard was read wrong, review after review, and each time such a run removed both uploads). A run
+// writes, replaces or removes a file only on proof that it is plainly this video's own: no other
 // video reaches it (videos/<name>/ with a video.json, and this folder's languages/ and youtube/: by the path given,
 // or where the file really is, in that folder or anywhere a link there leads, at any depth, and on through the links
 // found there, each followed to the end, to a place there or not); no link or junction at it, to a place there or
@@ -1002,18 +1004,19 @@ function main() {
     if (named) fail(`--out ${opt('out')}: its folder${fold(at) === fold(path.dirname(target)) ? '' : ` (${rel(at) || '.'}/, where it really is)`} holds ${named}, a whole video's subtitles by their name, so it is taken for one of their folders, and --from/--to make a stretch's, which would pass for them. ${stretchOwn}`);
   }
   const orig: WordsDoc = readJson(wordsFile);
+  const len = video ? videoLength(video) : opt('duration') ? videoLengthGiven() : { seconds: undefined, from: 'unknown' };
+  const videoEnd = len.seconds ?? Infinity;
   // (a words file outside a project is in its media's time already: no mix record or segment moves it)
   // (heard.ts: the mix where its record holds, the file they were timed on, each segment on its own; not cut at the
-  // video's end there, since a word past it is cut below, and counted)
-  const timing = video ? wordsTiming(vdir, orig) : { pieces: AS_THEY_ARE, how: '', notes: [] as string[] };
+  // video's end there, since a word past it is cut below, and counted. What it can't tell is weighed only up to that
+  // end, as snap and youtube.ts check weigh it: a difference after the last frame is none)
+  const timing = video ? wordsTiming(vdir, orig, Infinity, videoEnd) : { pieces: AS_THEY_ARE, how: '', notes: [] as string[] };
   const wordsLabel = video ? `videos/${video}/data/words.json` : rel(wordsFile);
   // (in their own time, as spoken; put on the video's clock where it plays them (timing.pieces) once split into
   // words, after a translation's sentences are matched to these: words it doesn't play, before 0 s, outside the
   // narration's block or a segment, aren't in the video, and are left out)
   const full = (orig.lines ?? []).map((l) => (l.words ?? []).filter((w) => typeof w.start === 'number').map((w) => ({ w: String(w.w), start: w.start, end: w.end })));
   let pieces = timing.pieces; // (where the words are heard: the video's mix or their own file, or a dub's whole track)
-  const len = video ? videoLength(video) : opt('duration') ? videoLengthGiven() : { seconds: undefined, from: 'unknown' };
-  const videoEnd = len.seconds ?? Infinity;
   const end = Math.min(videoEnd, wb); // (where subtitles stop: the video's end, or the stretch's)
   // (a word heard between a and b; a window that ends before it starts, a voice block placed after the video's end,
   // holds no word at all. Inside by a microsecond or more, as heard.ts and snap compare times (EPS, the render's
@@ -1048,13 +1051,10 @@ function main() {
   if (translated && windowed && !on) fail(`a stretch of a translation needs --on original (captions over the original voice) or --on dub (over the ${code} dub)`);
   // (which file the narration was timed on can't be told, a name two files played share: where its words are heard
   // isn't guessed, and nothing is written. Words with no time to place need none of it (notes alone are written, as
-  // youtube.ts check asks), nor does a dub placed in video time. Placed where heard.ts tells, `placedByTiming`: a run
-  // that finds none of them heard removes files only when heard.ts told every file played (settled), below)
-  let placedByTiming = false;
+  // youtube.ts check asks), nor does a dub placed in video time)
   const told = () => {
     const why = (timing as { ambiguous?: string }).ambiguous;
     if (why && full.some((l) => l.length)) fail(`where ${wordsLabel}'s words are heard can't be told, so no subtitles were written: ${why}`);
-    placedByTiming = true;
   };
   if (!translated) {
     told();
@@ -1281,7 +1281,7 @@ function main() {
   // what its uploads pick up never goes stale. youtube.ts srt, the older command, keeps it there (--own-in-youtube)
   // even when it isn't there yet, or a run before removed it
   const olderOwn = video ? path.join(vdir, 'youtube', `subtitles.${code}.srt`) : '';
-  // (that file is the video's own older copy, the run's to write, rewrite, remove or call one to delete, only while
+  // (that file is the video's own older copy, the run's to write, rewrite or call one to delete, only while
   // it is plainly the video's own (notPlainlyOwn: no other video reaches it, no link at it, on its path or leading to
   // it or a folder it is in from anywhere a video reaches, even one of this video's: languages/es/ or youtube/en/ a
   // junction to youtube/), there or not yet, and isn't the language's own file by another path)
@@ -1297,7 +1297,7 @@ function main() {
   if (inPlace) out = olderOwn;
   // (the whole video's subtitles written to the language's own file, languages/<code>/subtitles.<code>.srt, by default
   // or by an --out spelling that path exactly: its . and .. aside (and on Windows the drive's letter, which names no
-  // folder), every letter as it is. Only then is the older copy this run's to remove or call one to delete: proof by
+  // folder), every letter as it is. Only then is the older copy this run's to call one to delete: proof by
   // the path given, never by what a name there is (Backup.srt, a hard link's other name, took the older copy with
   // it), nor by how a folder takes a letter's case (Subtitles.en.srt, a file of its own where a folder minds case,
   // took it too). Any other --out is a file of its own, a hard link to that file too, and a stretch is never that
@@ -1311,7 +1311,7 @@ function main() {
   const toOwn = !!video && !windowed && spelled(out) === spelled(ownFile);
   // (true of a new project and an old one alike: nothing here says how old the file is)
   const sayOlder = () => {
-    if (inPlace && olderHad) console.log(`  (${rel(olderOwn)} holds the video's own subtitles while ${rel(pkg)}/ has none, so it is ${cues.length ? 'rewritten' : 'removed'} there, in place, and what its uploads use stays current; to keep them in ${rel(pkg)}/ instead, move the file there)`);
+    if (inPlace && olderHad) console.log(`  (${rel(olderOwn)} holds the video's own subtitles while ${rel(pkg)}/ has none, so it is rewritten there, in place, and what its uploads use stays current; to keep them in ${rel(pkg)}/ instead, move the file there)`);
     else if (inPlace && cues.length) console.log(`  (youtube.ts srt writes the video's own subtitles where it always has, ${rel(olderOwn)}, while ${rel(pkg)}/ has none; subtitles.ts, run directly, rewrites that file in place while it is there)`);
     else if (toOwn && existsSync(olderOwn) && olderApart()) console.log(`  note: ${rel(olderOwn)} is an older copy: the video's own subtitles are written to ${rel(out)} once that is there; delete the other, so only ${rel(out)} is uploaded`);
     else if (toOwn && cues.length && existsSync(olderOwn) && olderOf()) console.log(`  note: ${rel(olderOwn)} was left as it is: ${olderStays(olderOf()!)}; ${rel(out)} is this video's, the one its package uploads`);
@@ -1352,7 +1352,7 @@ function main() {
     const one = alike ? undefined : samePlaceAs(out, ownFile), mine = `${rel(ownFile)}, the video's own subtitles`;
     if (alike || one !== false) fail(`--out ${opt('out')}: ${alike ? `that reads like ${mine}, but isn't spelled as it is: a letter in its path is in another case, or only looks like the other's (the long s for s, the Kelvin sign for K, say), so which is meant can't be told` : one ? `that is ${mine}, by another path (a linked folder, or an 8.3 name, say)` : `whether that is ${mine} can't be told`}. Nothing was changed: give --out exactly as ${rel(ownFile)} is spelled, or leave --out out for the video's own subtitles, or give a file whose name is its own, then run again`);
   }
-  // (and the older copy, which this run rewrites, removes or calls one to delete: no proof of whose it is, a folder
+  // (and the older copy, which this run rewrites or calls one to delete: no proof of whose it is, a folder
   // that couldn't be read, and the run stops)
   const olderUnread = toOwn && !translated ? olderOf()?.unread : undefined;
   if (olderUnread) fail(`${rel(olderOwn)}, the video's older copy of its subtitles: whether it is plainly this video's own can't be told: ${unreadSaid(olderUnread)}. Nothing was changed: ${undo({ unread: olderUnread })}, then run again`);
@@ -1388,35 +1388,37 @@ function main() {
     cues.splice(0, cues.length, ...kept);
   }
   if (!cues.length) {
-    // nothing heard and no note: no file to upload (an empty one is no subtitles at all), and none left from before.
-    // A whole-video run for the video's own file in languages/<code>/ (toOwn: by default or an --out spelling it, never
-    // a stretch) removes the older youtube/subtitles.<code>.srt too, whether languages/<code>/ had one or not: left
-    // there, it would be the one that counts (youtube.ts's ownSubtitles), its words never heard. Only that file, where
-    // it really is, and only while it is plainly the video's own (olderOf). When it isn't (another video's, a link at
-    // it, on its path or leading to it from anywhere a video reaches), or that can't be told, or it is a file this run reads,
-    // it isn't this run's to remove, and left it would still be uploaded: refused, nothing changed. A run never says
-    // it is done while a stale file stays the upload
-    // (apart from the file written unless plainly one place with it: where that can't be told, it stays, so it is
-    // still removed, or the run refused)
-    // None heard, while heard.ts left something it couldn't tell (a file played, not there now, that may or may not be
-    // the one the words were timed on; taken either way, the same words heard): that is no proof there are none to
-    // give, so nothing is removed. Refused, nothing changed, naming what can't be told
-    const unsettled = placedByTiming ? (timing as { unresolved?: string }).unresolved : undefined;
-    if (unsettled && full.some((l) => l.length)) fail(`none of ${wordsLabel}'s words is heard ${windowed ? 'in that stretch ' : ''}where that can be told, but ${unsettled}; so whether there are none can't be told either, and nothing was written or removed${existsSync(out) ? ` (${rel(out)} stays as it was)` : ''}. Say which (in data/words.json, the path of the file its words were timed on, spelled as video.json spells it, or its sha256, "audioSha256"; in video.json, a file's name spelled the same in each segment that plays it), or put the file back where video.json plays it, then run again`);
-    const stays = toOwn && !translated && existsSync(olderOwn) && samePlaceAs(olderOwn, out) !== true;
-    const stale = `no subtitles: none of the narration is heard in the video, so ${rel(olderOwn)}, the one uploaded while ${rel(pkg)}/ has none, would stay with words never heard`;
-    const left = stays ? olderOf() : undefined;
-    if (left?.claim && !left.link) fail(`${stale}; but it is ${theirs(olderOwn, left.claim)}, and a run for videos/${video} never removes or rewrites another video's subtitles. Nothing was changed: unlink that folder, so each video's subtitles are its own, then run again`);
-    if (left) fail(`${stale}; but ${linked(olderOwn, left)}, and a run removes a file only when it is plainly this video's own. Nothing was changed: ${undo(left)}, then run again`);
-    const read = stays ? reads.find(([f]) => f && oneFile(f, olderOwn)) : undefined;
-    if (read) fail(`${stale}; but it is ${read[1]} (${rel(read[0])}), which this run reads. Nothing was changed: give it a file of its own, then run again`);
+    // nothing heard and no note: nothing to write (an empty file is no subtitles at all). A whole-video run (--video,
+    // no stretch) removes nothing for it: in review after review, where the narration is heard was read wrong some new
+    // way (a hard link, a file moved or locked, a name in another case), and each time a run that heard nothing
+    // removed the video's uploads, languages/<code>/'s file and the older youtube/ copy. So it stops, exit 2, says why
+    // none is heard (the notes), and names each subtitle file the video's upload would read, left as it is: if the
+    // video has no speech now, they are the director's to delete. A stretch's own file (--from/--to: a short's), and
+    // one for words given by path, is still removed when nothing is heard in it
+    if (video && !windowed) {
+      // (the files its upload reads: languages/<code>/'s, and the video's own language's older youtube/ copy, unless
+      // one place with it; or, for --out naming another file, that file. The older copy not plainly this video's
+      // (another video's, a link at it, on its path or leading to it): said, so deleting it never deletes theirs)
+      const upload = path.join(pkg, `subtitles.${code}.srt`), other = !!opt('out') && fold(out) !== fold(upload) && fold(out) !== fold(olderOwn);
+      const w = !other && !translated ? olderOf() : undefined;
+      const olderSaid = !w ? '' : w.claim && !w.link ? `; but it is ${theirs(olderOwn, w.claim)}, not this video's to delete: unlink that folder, so each video's subtitles are its own`
+        : `; but ${linked(olderOwn, w)}: ${undo(w)} before deleting it`;
+      const left = (other ? [[out, 'the file --out names']]
+        : [[upload, 'the one its upload reads'], ...(!translated && samePlaceAs(upload, olderOwn) !== true ? [[olderOwn, `${existsSync(upload) ? 'an older copy' : `the one its upload reads while ${rel(pkg)}/ has none`}${olderSaid}`]] : [])])
+        .filter(([f]) => existsSync(f)) as [string, string][];
+      const unsure = (timing as { unresolved?: string }).unresolved;
+      console.error(`subtitles: no subtitles written: none of the narration (${wordsLabel}) is heard in the video${Number.isFinite(videoEnd) ? ` before its end (${clock(videoEnd)}, from ${len.from})` : ''}, and there is no note.`);
+      const why = unsure || notes.length ? 'what follows says why its words aren\'t heard where it plays them' : `see where video.json plays them against ${wordsLabel}'s times`;
+      console.error(left.length ? `  Nothing was removed: ${left.map(([f, what]) => `${rel(f)} (${what})`).join(' and ')} ${left.length > 1 ? 'are' : 'is'} still there. If the video has no speech now, delete ${left.length > 1 ? 'them' : 'it'} yourself; if it has, ${why}.`
+        : '  There is no subtitle file for it from before either.');
+      if (unsure) console.error(`  not told: ${unsure}`);
+      for (const n of notes) console.error(`  note: ${n}`);
+      process.exit(2);
+    }
     const had = existsSync(out);
     if (had) rmSync(out);
-    const olderGone = stays;
-    if (olderGone) rmSync(olderOwn);
-    const older = `the older copy, ${rel(olderOwn)}`;
     console.log(windowed ? `No subtitles between ${wa.toFixed(2)} s and ${Number.isFinite(wb) ? `${wb.toFixed(2)} s` : 'the end'}: none of the narration is heard there, and there is no note there${had ? ` (${rel(out)}, from before, removed)` : ''}.`
-      : `No subtitles: none of the narration is heard in the video (no word of it before the video's end), and there is no note, so there is no ${rel(out)} to upload${had ? ` (the one from before was removed${olderGone ? `, and so was ${older}, which would be uploaded in its place` : ''})` : olderGone ? ` (${older}, was removed: it would be uploaded in its place)` : ''}.`);
+      : `No subtitles: none of the narration is heard in the video (no word of it before the video's end), and there is no note, so there is no ${rel(out)} to upload${had ? ' (the one from before was removed)' : ''}.`);
     for (const n of notes) console.log(`  note: ${n}`);
     sayOlder();
     return;

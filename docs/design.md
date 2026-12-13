@@ -670,8 +670,14 @@ sources), shaped the split:
   named and never satisfies a check, and a language made for one place isn't demanded by another's (YouTube's
   check asks only for the languages its own package has; a package staged in another folder holds its own
   SRT). Older notes are read only for the same translation. `youtube.ts srt`, the older command, keeps writing the
-  video's own subtitles to `youtube/subtitles.<code>.srt` in any project while `languages/<code>/` has none,
-  even after a run with nothing heard removed them; one for the whole video that writes `languages/<code>/`'s copy,
+  video's own subtitles to `youtube/subtitles.<code>.srt` in any project while `languages/<code>/` has none. A
+  run for the whole video that hears none of the narration removes nothing: it stops and names the subtitle
+  files the upload would read, for the user to delete if the video has no speech now, and YouTube's check calls
+  them stale. It once removed them itself, and every way the reading could wrongly find nothing (a moved take,
+  a hard-linked mix, look-alike names, a locked file, a link between folders) became a way to delete both
+  uploads of a video that still spoke; a stale file reported costs the user one deletion, a lost one costs the
+  subtitles. Turned down: removing them when every played file was told, which each review found another way
+  around. One for the whole video that writes `languages/<code>/`'s copy,
   its default or its `--out` by any path, removes the older one too, held there or not, since it would
   otherwise be read as current again; an existing subtitle file is replaced or removed only on proof that it is
   plainly the video's own (no link on its path or at it, no other video reaching it: its folder, anywhere its links
@@ -732,10 +738,9 @@ sources), shaped the split:
   words file is the record's when its sha256 is. Names decide only for a file that isn't there, by one rule: the
   same path; else, in one folder, the name as that folder compares names, asked of the folder itself, never by a
   fold alone; the record's exact paths come first (in a folder that tells case apart `B.wav` beside the
-  recorded `b.wav` was taken for it). What can't be told is never taken for a no: each way is tried, and if one
-  hears other words or other times the run refuses; and a run that hears nothing removes subtitles only when
-  every played file was told (a moved take, a hard-linked mix and look-alike names each once let it take the
-  video for silent and delete both uploads). Then each file video.json
+  recorded `b.wav` was taken for it). What can't be told is never taken for a no (a file that can't be read
+  included): each way is tried, and if one hears other words or other times, up to the video's end, the run
+  refuses; a file played under two names is found by either. Then each file video.json
   plays is taken on its own: the video's mix when its record was made from these words (their
   sha256) and it is the mix that record made (its own sha256), wherever it played the file they were timed on
   (each voice block and the music, by its sha256, each with its own placement, to the sample, and only while

@@ -214,7 +214,8 @@ end of the word before, and a word of the passage that runs past them is clipped
 cut ran into the next two sentences); words that only touch, one ending at or before the other starts with no frame between them,
 keep the frame that holds both, said, never words that overlap; a passage they leave no frame for, or frames
 that hold none of the stretch asked for, is refused (two cuts once landed wholly outside it). Every clipped word carries `heard`, the part heard, or
-`null` for a word the cut doesn't hear at all, its note saying what the audio edit and the cut's edge each leave out. With `--media`, snap reads the file at the rate `cut` uses: another `--fps`
+`null` for a word the cut doesn't hear at all; a neighbour a touching edge catches the start or end of is
+listed too, and a stretch in a pause gets the same fields, with any word its frame catches, its note saying what the audio edit and the cut's edge each leave out. With `--media`, snap reads the file at the rate `cut` uses: another `--fps`
 is refused (a 24 fps reading of a 30 fps file captioned a word its cut didn't play). `cut` prints a note
 when its sound ends early (a one-frame range once lost the only word in it, silently). A `--from` past the source's end, a stretch with no
 frame in it, or one that makes no whole frame at the constant rate (a single 120 fps frame made 24), is
