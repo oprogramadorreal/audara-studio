@@ -671,10 +671,14 @@ sources), shaped the split:
   check asks only for the languages its own package has; a package staged in another folder holds its own
   SRT). Older notes are read only for the same translation. `youtube.ts srt`, the older command, keeps writing the
   video's own subtitles to `youtube/subtitles.<code>.srt` in any project while `languages/<code>/` has none. A
-  run for the whole video that hears none of the narration removes nothing: it stops and names the subtitle
-  files the upload would read, for the user to delete if the video has no speech now (only those plainly this
+  run for the whole video that hears none of the narration removes nothing, and never rewrites a file without
+  the spoken cues it holds (a note once replaced them, and a reading that wrongly found nothing went through):
+  it stops and names the subtitle files the upload would read, for the user to delete if the video has no speech now (only those plainly this
   video's; any other is named with its owner or link, to leave), and YouTube's check calls them stale, on the
-  same proof and by the writer's own decision (timed notes or a dub placed from this text still give cues). A
+  same proof and by the writer's own decision, rules shared through heard.ts: a file holding any cue beyond the
+  notes and a dub placed from this text is stale, and where that can't be told the check says so and
+  recommends neither copy. A dub placement that can't be read is unknown, never another text, so the run stops
+  rather than fall back to the original's timing. A
   stretch's run, a short's captions, removes its own file only when every played file was told, else it stops:
   a stale caption file would be burned in. It once removed them itself, and every way the reading could wrongly find nothing (a moved take,
   a hard-linked mix, look-alike names, a locked file, a link between folders) became a way to delete both

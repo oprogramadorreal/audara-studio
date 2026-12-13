@@ -64,7 +64,8 @@ what each language adds, like this (adapt the words; keep every part):
 - **Subtitles:** `bun <soundtrack>/scripts/subtitles.ts --video <video> --lang <code>` (`<soundtrack>` is the
   soundtrack skill's folder, beside this one), after the translation, and again after a dub is placed. If
   none of the narration is heard in the video it writes and removes nothing and names the subtitle files the
-  upload would read; check calls them stale (unless timed notes or a placed dub still give cues); delete those
+  upload would read; check calls them stale when they hold more than the notes or a placed dub give, and recommends neither copy
+where that can't be told; delete those
   it names to delete if the video has no speech now, and leave any it says is another video's.
 - **Check:** `check --video <video>` checks the package and each of its languages (the `youtube/<code>/`
   folders): their text and thumbnails, with the subtitles and dubbed track from that language's one folder

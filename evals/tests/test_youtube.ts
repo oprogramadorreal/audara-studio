@@ -866,9 +866,102 @@ try {
         'youtube/es/title.txt': 'Un jardín\n', 'youtube/es/description.txt': 'Sobre un jardín.\n' });
       const t1 = at(tp, ['check', '--video', 'v']), t2 = at(tp, ['check', 'videos/v/youtube/es']);
       expect('check: two copies of subtitles while none of the narration is heard: neither called one to upload, both stale (the video\'s own, and a translation\'s older copy)',
-        /two copies[^\n]*neither is one to upload while none of the narration is heard/.test(t1.out) && !/upload languages\/en\/subtitles\.en\.srt/.test(t1.out)
-        && /warn +languages\/en\/subtitles\.en\.srt +stale: /.test(t1.out) && /an older copy[^\n]*nor is languages\/es\/subtitles\.es\.srt, while none of the narration is heard/.test(t2.out)
+        /two copies[^\n]*neither is one to upload while languages\/en\/subtitles\.en\.srt is stale \(below\)/.test(t1.out) && !/upload languages\/en\/subtitles\.en\.srt/.test(t1.out)
+        && /warn +languages\/en\/subtitles\.en\.srt +stale: /.test(t1.out) && /an older copy[^\n]*nor is languages\/es\/subtitles\.es\.srt, stale \(below\)/.test(t2.out)
         && !/upload languages\/es\/subtitles\.es\.srt/.test(t2.out) && /warn +languages\/es\/subtitles\.es\.srt +stale: /.test(t2.out), t1.out + t2.out);
+
+      // codex's thirty-first review. (3) notes give a subtitle, but the file holds others: the Spanish written while
+      // the English word was at 0.2 s ("Tarde.", the note "Mapa" dropped beside it), the word moved to 3 s since,
+      // and an older youtube/es/ copy holding "Mapa". check took "Tarde." for the notes' and said to upload it and
+      // delete the "Mapa" copy: it is stale now, never one to upload, and the writer stops while it is there;
+      // deleted, it writes "Mapa", which passes
+      const es = { 'languages/es/narration.txt': 'Tarde.\n', 'youtube/es/title.txt': 'Un jardín\n', 'youtube/es/description.txt': 'Sobre un jardín.\n' };
+      const placement = (w: string, start: number, end: number) => JSON.stringify({ lines: [{ text: w, words: [{ w, start, end }] }] });
+      const mp = project('r31-check-notes-held', { 'video.json': JSON.stringify({ fps: 30, duration: 2, audio: null }), ...es, 'languages/es/notes.tsv': '0.2\t1\tMapa\n' }, late(0.2));
+      const mv = path.join(mp, 'videos', 'v'), mes = path.join(mv, 'languages', 'es', 'subtitles.es.srt');
+      const m0 = subs(mp, ['--video', 'v', '--lang', 'es']);
+      writeFileSync(path.join(mv, 'data', 'words.json'), JSON.stringify(late(3)));
+      writeFileSync(path.join(mv, 'youtube', 'es', 'subtitles.es.srt'), inside('Mapa'));
+      const m1 = at(mp, ['check', 'videos/v/youtube/es', '--full']), m2 = subs(mp, ['--video', 'v', '--lang', 'es']);
+      const mHeld = existsSync(mes) && /Tarde\./.test(readFileSync(mes, 'utf8')) && !/Mapa/.test(readFileSync(mes, 'utf8'));
+      rmSync(mes);
+      const m3 = subs(mp, ['--video', 'v', '--lang', 'es']), m4 = at(mp, ['check', 'videos/v/youtube/es', '--full']);
+      expect('check and subtitles.ts: notes that give a subtitle don\'t vouch for a file holding others: "Tarde.", no longer heard, is stale (--full fails), never one to upload; the writer stops while it is there; deleted, it writes "Mapa", which passes',
+        m0.code === 0 && m1.code === 1 && /FAIL +languages\/es\/subtitles\.es\.srt +stale: [^\n]*subtitles\.ts writes only its notes or its dub's words then, and these subtitles hold others/.test(m1.out)
+        && !/upload languages\/es\/subtitles\.es\.srt/.test(m1.out) && /nor is languages\/es\/subtitles\.es\.srt, stale \(below\)/.test(m1.out)
+        && m2.code === 2 && mHeld && m3.code === 0 && /Mapa/.test(readFileSync(mes, 'utf8')) && m4.code === 0 && !/stale/.test(m4.out)
+        && /upload languages\/es\/subtitles\.es\.srt and delete this one/.test(m4.out), [m0, m1, m2, m3, m4].map((r) => r.out).join('\n'));
+      // (4) a dub's placement check can't read (lines not a list, null, a word null), or a file it reads held open
+      // (narration.txt, or the older youtube/es/ translation notesFileOf compares): said for that language, the rest of
+      // the package checked (it stopped: "flatMap is not a function", or EBUSY), never one to delete
+      const bp = silent('r31-check-unreadable', { ...es, 'languages/es/subtitles.es.srt': inside('Tarde.'), 'dub/es/data/words-placed.json': '{"lines":{}}' });
+      const bPlaced = path.join(bp, 'videos', 'v', 'dub', 'es', 'data', 'words-placed.json');
+      const shapes = ['{"lines":{}}', 'null', '{"lines":[{"words":[null]}]}'].map((body) => { writeFileSync(bPlaced, body); return at(bp, ['check', 'videos/v/youtube/es', '--full']); });
+      expect('check: a dub placement it can\'t read as one is said for its language, the package checked on, never "delete": no TypeError',
+        shapes.every((r) => r.code === 0 && /ok +title\.txt/.test(r.out) && !/is not a function|TypeError/.test(r.out) && !/delete/.test(r.out)
+          && /warn +languages\/es\/subtitles\.es\.srt +none of the narration[^\n]*can't be told: dub\/es\/data\/words-placed\.json, the dub placed for es, can't be read as a placement \(/.test(r.out)),
+        shapes.map((r) => r.out).join('\n'));
+      /** `f` made unreadable to this process and its children: a function that lets it go, or undefined where it
+       *  can't be. */
+      const hold = async (f: string): Promise<(() => Promise<void>) | undefined> => {
+        let release: () => Promise<void>;
+        if (process.platform === 'win32') {
+          const ps = Bun.spawn(['powershell', '-NoProfile', '-Command', `$h = [System.IO.File]::Open('${f.replace(/'/g, "''")}', 'Open', 'Read', 'None'); 'ready'; [Console]::In.ReadLine() | Out-Null; $h.Dispose()`], { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' });
+          const r = ps.stdout.getReader();
+          let said = '';
+          while (!said.includes('ready')) { const { value, done } = await r.read(); if (done) break; said += new TextDecoder().decode(value); }
+          r.releaseLock();
+          release = async () => { ps.stdin.end(); await ps.exited; };
+        } else { chmodSync(f, 0); release = async () => chmodSync(f, 0o644); }
+        try { readFileSync(f); } catch { return release; }
+        await release();
+        return undefined;
+      };
+      writeFileSync(bPlaced, placement('Tarde.', 0.2, 1));
+      const lockedText = path.join(bp, 'videos', 'v', 'languages', 'es', 'narration.txt'), letGo = await hold(lockedText);
+      const op = silent('r31-check-locked-older', { 'youtube/es/narration.txt': 'Tarde.\n', 'youtube/es/notes.tsv': '0.2\t1\tMapa\n', 'youtube/es/title.txt': 'Un jardín\n', 'youtube/es/description.txt': 'Sobre un jardín.\n',
+        'languages/es/narration.txt': 'Tarde.\n', 'languages/es/subtitles.es.srt': inside('Mapa') });
+      if (letGo) {
+        let l1: { code: number; out: string } | undefined, l2: typeof l1;
+        try { l1 = at(bp, ['check', 'videos/v/youtube/es', '--full']); } finally { await letGo(); }
+        const letGo2 = await hold(path.join(op, 'videos', 'v', 'youtube', 'es', 'narration.txt'));
+        try { l2 = at(op, ['check', 'videos/v/youtube/es', '--full']); } finally { await letGo2?.(); }
+        expect('check: a file it reads to judge a language\'s subtitles held open (its narration.txt, or the older youtube/es/ translation notesFileOf compares) is said for that language, the package checked on',
+          [l1!, l2!].every((r) => r.code !== 2 && !/youtube: E[A-Z]+/.test(r.out) && /ok +description\.txt/.test(r.out) && !/delete/.test(r.out)
+            && /warn +languages\/es\/subtitles\.es\.srt +none of the narration[^\n]*can't be told: [^\n]*narration\.txt couldn't be read \(E[A-Z]+\)/.test(r.out)),
+          [l1!, l2!].map((r) => r.out).join('\n'));
+      } else console.log('skip  check: a file it reads held open (nothing here keeps this user from reading a file: root)');
+      // (5) a dub's word in the video by subtitles.ts's rule (heard.ts's heardIn: a microsecond inside, its end too):
+      // "Tarde." placed at 1.5 s in a video of 1.5000005 s, or ending at 0 s, gives no subtitle, so a file holding
+      // "Tarde." is stale (check passed it, its start before the end)
+      const ip = silent('r31-check-dub-edge', { ...es, 'languages/es/subtitles.es.srt': inside('Tarde.'), 'dub/es/data/words-placed.json': placement('Tarde.', 1.5, 1.9) });
+      const i1 = subs(ip, ['--video', 'v', '--lang', 'es', '--duration', '1.5000005']);
+      const i2 = at(ip, ['check', 'videos/v/youtube/es', '--full', '--duration', '1.5000005']), i3 = at(ip, ['check', 'videos/v/youtube/es', '--full', '--duration', '1.5']);
+      writeFileSync(path.join(ip, 'videos', 'v', 'dub', 'es', 'data', 'words-placed.json'), placement('Tarde.', -0.4, 0));
+      const i4 = subs(ip, ['--video', 'v', '--lang', 'es']), i5 = at(ip, ['check', 'videos/v/youtube/es', '--full']);
+      const staleEs = /FAIL +languages\/es\/subtitles\.es\.srt +stale: /;
+      expect('check: a placed dub word a microsecond inside the end, or ending at 0 s, gives no subtitle, as subtitles.ts has it: the file holding it is stale',
+        i1.code === 2 && i4.code === 2 && [i2, i3, i5].every((r) => r.code === 1 && staleEs.test(r.out)), [i1, i2, i3, i4, i5].map((r) => r.out).join('\n'));
+      // (6) an export of its own (alternate.srt, written from notes given with --notes), and an older copy of it in
+      // youtube/es/: judged by nothing of the language's own inputs, so called the one to upload, no finding "below"
+      const xp = silent('r31-check-custom', { ...es });
+      writeFileSync(path.join(xp, 'labels.tsv'), '0.2\t1\tMapa\n');
+      const x1 = subs(xp, ['--video', 'v', '--lang', 'es', '--notes', 'labels.tsv', '--out', 'videos/v/languages/es/alternate.srt']);
+      writeFileSync(path.join(xp, 'videos', 'v', 'youtube', 'es', 'alternate.srt'), inside('Older.'));
+      const x2 = at(xp, ['check', 'videos/v/youtube/es', '--full']);
+      expect('check: an export of its own (alternate.srt) beside an older copy is not judged by the language\'s own notes: upload it, delete the other, no finding "below"',
+        x1.code === 0 && /Mapa/.test(readFileSync(path.join(xp, 'videos', 'v', 'languages', 'es', 'alternate.srt'), 'utf8')) && x2.code === 0
+        && /an older copy[^\n]*upload languages\/es\/alternate\.srt and delete this one/.test(x2.out) && !/below|nor is/.test(x2.out), x1.out + x2.out);
+      // (7) where the narration is heard can't be told (takes/B.wav played, takes/ empty, the words naming
+      // takes/b.wav): check said to upload languages/en/'s copy and that the timing can't be judged. Three states now:
+      // whether it is stale can't be told, so neither copy is called one to upload or to delete
+      const up = project('r31-check-unsure', { 'video.json': JSON.stringify({ fps: 30, duration: 2, audio: [{ file: 'takes/B.wav', at: 1, from: 0, dur: 1 }] }),
+        'languages/en/subtitles.en.srt': inside('New words.'), 'youtube/subtitles.en.srt': inside('Old words.') }, { ...late(0.2), audio: 'takes/b.wav' });
+      mkdirSync(path.join(up, 'videos', 'v', 'takes'), { recursive: true });
+      const u1 = at(up, ['check', '--video', 'v']);
+      expect('check: where the narration is heard can\'t be told, two copies: neither is called one to upload or to delete, keep both',
+        /where the narration \(videos\/v\/data\/words\.json\) is heard can't be told/.test(u1.out) && /two copies[^\n]*can't be told yet[^\n]*keep both until it can/.test(u1.out)
+        && !/upload languages\/en\/subtitles\.en\.srt|delete the other/.test(u1.out), u1.out);
     }
   }
 

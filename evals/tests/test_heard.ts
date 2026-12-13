@@ -857,6 +857,35 @@ try {
     : ut.settled === true && un1.code === 0 && un1.clip === '(gone)';
   expect(`subtitles.ts: a stretch hearing none of the words removes its file only when where they are heard was told (${asked === undefined ? 'B.wav, which may be theirs: refused, clip.srt kept' : 'this folder tells B.wav apart: removed'}); takes/b.wav back, nothing untold, removed`,
     untoldOk && un2.code === 0 && un2.clip === '(gone)' && /No subtitles between 1\.00 s and 2\.00 s/.test(un2.out), JSON.stringify({ asked, settled: ut.settled, unresolved: ut.unresolved, un1, un2 }));
+
+  // (14) codex's thirty-first review (1): take A mixed at 0 s and B at 1 s, the words naming audio/b.wav ("Hello." at
+  // 1.6 s in B), B moved to other/b.wav since; the video (1.5 s) plays the mix's first half second, then other/b.wav
+  // from 1 s at 0.5 s, "Hello." heard at 1.1 s, and a note, "Map label", at 0 s. Written so. Then the mix and
+  // other/b.wav moved away: other/b.wav, not there, has the name the words give their file, and nothing it holds
+  // can be compared with the take the record kept, so it may be theirs: taken both ways, "Hello." at 1.1 s or not
+  // at all, which can't be told, and nothing is placed (it was dropped for the record's sha256 alone, nothing was
+  // heard, and the note replaced "Hello.", exit 0). And subtitles.ts, with only notes to write over a file holding
+  // "Hello.", writes nothing either way (exit 2, the file kept). other/b.wav back: "Hello." at 1.1 s
+  const ap = path.join(root, 'r31-moved-take-named'), aDoc = { language: 'en', audio: 'audio/b.wav', ...one('Hello.', 1.6, 1.9) };
+  const avd = mixedProject(ap, { 'video.json': JSON.stringify({ fps: 30, duration: 2, audio: [{ file: 'audio/mix.wav', at: 0, from: 0, dur: 2 }] }), 'audio/a.wav': sine(440, 1), 'audio/b.wav': takeB }, abPlan('audio'), aDoc);
+  mkdirSync(path.join(avd, 'other'), { recursive: true });
+  renameSync(path.join(avd, 'audio', 'b.wav'), path.join(avd, 'other', 'b.wav'));
+  put(avd, { 'video.json': JSON.stringify({ fps: 30, duration: 1.5, audio: [{ file: 'audio/mix.wav', at: 0, from: 0, dur: 0.5 }, { file: 'other/b.wav', at: 0.5, from: 1, dur: 1 }] }),
+    'languages/en/notes.tsv': '0\t1\tMap label\n' });
+  const aSrt = path.join(avd, 'languages', 'en', 'subtitles.en.srt'), aRead = () => (existsSync(aSrt) ? readFileSync(aSrt, 'utf8') : '(gone)');
+  const aRun = () => { const r = Bun.spawnSync(['bun', SUBS, '--video', 'v', '--lang', 'en'], { cwd: ap, stdout: 'pipe', stderr: 'pipe' }); return { code: r.exitCode, out: (r.stdout.toString() + r.stderr.toString()).slice(0, 1500), srt: aRead() }; };
+  const a0 = { at: heardAt(avd, aDoc), ...aRun() };
+  renameSync(path.join(avd, 'audio', 'mix.wav'), path.join(ap, 'moved0.wav'));
+  renameSync(path.join(avd, 'other', 'b.wav'), path.join(ap, 'moved1.wav'));
+  const movedT = H.wordsTiming(avd, aDoc), a1 = aRun();
+  renameSync(path.join(ap, 'moved1.wav'), path.join(avd, 'other', 'b.wav'));
+  const a2 = { at: heardAt(avd, aDoc), ...aRun() };
+  expect(`wordsTiming: a file played with the name the words give theirs, not there, may be theirs though the mix's record keeps their take's sha256 (${howMixed()}): "Hello." at 1.1 s or nowhere, which can't be told, so nothing is placed; back, 1.1 s`,
+    a0.at === 'Hello.@1.1' && a0.code === 0 && /Hello\./.test(a0.srt) && !movedT.pieces.length && movedT.settled === false
+    && /whether other\/b\.wav, which video\.json plays, is the file data\/words\.json was timed on can't be told: it has the name data\/words\.json gives that file \(audio\/b\.wav\), but isn't there/.test(movedT.ambiguous ?? '')
+    && a2.at === 'Hello.@1.1' && a2.code === 0, JSON.stringify({ a0, ambiguous: movedT.ambiguous, notes: movedT.notes, a2 }));
+  expect('subtitles.ts: with the take and the mix moved away, the file holding "Hello." is kept, nothing written (exit 2), never replaced by the note alone',
+    a1.code === 2 && a1.srt === a0.srt, JSON.stringify({ a0, a1 }));
 } finally {
   for (let i = 0; i < 20; i++) { try { rmSync(root, { recursive: true, force: true }); break; } catch { await Bun.sleep(200); } }
 }

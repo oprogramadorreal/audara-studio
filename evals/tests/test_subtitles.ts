@@ -2022,6 +2022,40 @@ try {
         && has(cp, 'videos/v/languages/en/subtitles.en.srt', cue), c1.out);
     } else console.log('skip  srt: --out by a name another file has in another case (no folder here can be made to mind case)');
   }
+  {
+    // codex's thirty-first review (1): none of the narration heard (a 2 s video, its words at 3 s), a note at 0.2 s,
+    // and languages/en/subtitles.en.srt holding "Hello." from before. The note alone replaced it, exit 0; a whole
+    // video's run with only notes to write never rewrites a file holding other subtitles now: exit 2, the file kept
+    // and named, to delete if the video has no speech now, then run again. Deleted, the note is written; run again
+    // over a file holding only that note, it is written again
+    const has = (p: string, f: string, body: string) => existsSync(path.join(p, f)) && readFileSync(path.join(p, f), 'utf8') === body;
+    const hello = '1\n00:00:01,000 --> 00:00:02,000\nHello.\n', en = 'videos/v/languages/en/subtitles.en.srt';
+    const gp = project('r31-notes-over-speech', 2, { 'videos/v/data/words.json': wordsOf(['Too late.', 3, 1]), 'videos/v/languages/en/notes.tsv': '0.2\t1\tMap label\n', [en]: hello });
+    const g1 = runIn(gp, ['--video', 'v', '--lang', 'en']), g1kept = has(gp, en, hello);
+    rmSync(path.join(gp, en));
+    const g2 = runIn(gp, ['--video', 'v', '--lang', 'en']), g2body = existsSync(path.join(gp, en)) ? readFileSync(path.join(gp, en), 'utf8') : '';
+    const g3 = runIn(gp, ['--video', 'v', '--lang', 'en']);
+    expect('srt: none of the narration heard, only a note to write over a file holding "Hello.": nothing written (exit 2), the file kept and named, to delete, then run again; deleted, the note is written, and again over itself',
+      g1.code === 2 && g1kept && /none of the narration \(videos\/v\/data\/words\.json\) is heard in the video[^\n]*, and only its notes would be written, over videos\/v\/languages\/en\/subtitles\.en\.srt, which holds other subtitles \(spoken ones, from before\)\./.test(g1.out)
+      && /\n  Nothing was changed: videos\/v\/languages\/en\/subtitles\.en\.srt \(the one its upload reads\) is still there\. If the video has no speech now, delete it yourself, then run this again \(its notes are written then\)/.test(g1.out)
+      && g2.code === 0 && /Map label/.test(g2body) && !/Hello/.test(g2body) && g3.code === 0 && has(gp, en, g2body), [g1, g2, g3].map((x) => x.out).join('\n'));
+    // (2) a dub's placement that can't be read as one (a word null, lines not a list, null) is no proof the
+    // translation changed: it was taken for a placement from another text, and the Spanish file, timed on the dub
+    // ("Tarde." at 1 s), was rewritten on the original's timing (0.2 s), exit 0. Now nothing is written (exit 2), the
+    // placement named. One placed from another text still falls back to the original's timing, said
+    const dp = project('r31-damaged-placement', 2, { 'videos/v/data/words.json': JSON.stringify({ language: 'en', source: { language: 'en' }, lines: [{ text: 'Late.', words: [{ w: 'Late.', start: 0.2, end: 0.7 }] }] }),
+      'videos/v/languages/es/narration.txt': 'Tarde.\n', 'videos/v/dub/es/data/words-placed.json': JSON.stringify({ lines: [{ text: 'Tarde.', words: [{ w: 'Tarde.', start: 1, end: 1.7 }] }] }) });
+    const placed = path.join(dp, 'videos', 'v', 'dub', 'es', 'data', 'words-placed.json'), es = path.join(dp, 'videos', 'v', 'languages', 'es', 'subtitles.es.srt');
+    const d0 = runIn(dp, ['--video', 'v', '--lang', 'es']), d0body = existsSync(es) ? readFileSync(es, 'utf8') : '';
+    const damaged = ['{"lines":[{"words":[null]}]}', '{"lines":{}}', 'null'].map((body) => { writeFileSync(placed, body); return { body, ...runIn(dp, ['--video', 'v', '--lang', 'es']), kept: readFileSync(es, 'utf8') === d0body }; });
+    writeFileSync(placed, JSON.stringify({ lines: [{ text: 'Antes.', words: [{ w: 'Antes.', start: 1, end: 1.7 }] }] }));
+    const d4 = runIn(dp, ['--video', 'v', '--lang', 'es']), d4body = readFileSync(es, 'utf8');
+    expect('srt: a dub placement that can\'t be read as one (a word null, lines not a list, null) writes nothing (exit 2), the dub\'s file kept, the placement named; one from another text still falls back to the original\'s timing',
+      d0.code === 0 && /^1\n00:00:01,000 --> [^\n]*\nTarde\./.test(d0body)
+      && damaged.every((x) => x.code === 2 && x.kept && /the dub placed for es, videos\/v\/dub\/es\/data\/words-placed\.json, can't be read as a placement \([^)]+\)[^\n]*nothing was written or removed/.test(x.out))
+      && d4.code === 0 && /placed from another text than narration\.txt: timed on the original instead/.test(d4.out) && /^1\n00:00:00,200 --> [^\n]*\nTarde\./.test(d4body),
+      [d0, ...damaged, d4].map((x) => x.out).join('\n') + d0body + d4body);
+  }
 } finally {
   for (let i = 0; i < 20; i++) { try { rmSync(root, { recursive: true, force: true }); break; } catch { await Bun.sleep(200); } }
 }

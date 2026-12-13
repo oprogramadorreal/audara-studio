@@ -80,10 +80,10 @@
 // fps?) -> { seconds?, frames?, fps?, length?, from }; playedAudio(vdir, vj?, end?); sameEntry(p, q); sha256Of(file);
 // paragraphsOf(text); sentencePairs(paras, lines, code, spaced?) -> [{ tw, ows, matched, para }];
 // playsOf(ows, pieces, from, to) -> [{ placed, missing }]; heardOf(ows, missing); and the sentence rule they share
-// with subtitles.ts (SENT_END, NOT_END, sentencesOf, glue, translatedWords, joinTimed, spacedLanguage); and what
-// subtitles.ts writes for a language where none of the narration is heard, which youtube.ts check asks too:
-// placedFromText(doc, paras), noteTime(t), notesFileOf(vdir, code) -> { file, older?, skipped? },
-// notesGiveCue(file, end). See each one's comment.
+// with subtitles.ts (SENT_END, NOT_END, sentencesOf, glue, translatedWords, joinTimed, spacedLanguage, heardIn); and
+// what subtitles.ts writes for a language where none of the narration is heard, which youtube.ts check asks too:
+// placementFlaw(doc), placedFromText(doc, paras), noteTime(t), notesFileOf(vdir, code) -> { file, older?, skipped? },
+// notesCues(file, end), bare(text), cueTexts(srt). See each one's comment.
 
 import { type BigIntStats, closeSync, existsSync, lstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -91,6 +91,11 @@ import path from 'node:path';
 /** A microsecond: the renderer's precision (render.ts writes every trim to six decimals), and the tolerance two
  *  times are compared with. */
 export const EPS = 1e-6;
+/** Whether something timed (a word: its start and end) is heard between a and b: inside by a microsecond or more, as
+ *  snap compares times (EPS), so a word starting within a microsecond of b, or ending within one of a, is outside; a
+ *  window that ends before it starts holds nothing. subtitles.ts's rule for a word in the video or a stretch, and
+ *  youtube.ts check's for a dub's word in the video. */
+export const heardIn = (t: { start: number; end: number }, a: number, b: number) => b > a && t.end > a + EPS && t.start < b - EPS;
 const r6 = (x: number) => (Number.isFinite(x) ? Math.round(x * 1e6) / 1e6 : x);
 
 function readText(file: string): string { return readFileSync(file, 'utf8').replace(/^﻿/, '').replace(/\r\n?/g, '\n'); }
@@ -340,17 +345,53 @@ export function paragraphsOf(text: string): string[] {
   return text.replace(/^﻿/, '').replace(/\r\n?/g, '\n').split(/\n\s*\n/).map((p) => p.split(/\s+/).filter(Boolean).join(' ')).filter(Boolean);
 }
 
+/** Why a dub's placement (its words-placed.json, parsed) can't be read as one: a list of lines, each a list of timed
+ *  words (w, start, end), and the text it was placed from, when it records it, a list of paragraphs. undefined: it
+ *  can. */
+export function placementFlaw(doc: any): string | undefined {
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return 'it isn\'t an object';
+  if (!Array.isArray(doc.lines)) return 'its "lines" isn\'t a list';
+  for (const [i, l] of doc.lines.entries()) {
+    if (!l || typeof l !== 'object' || !Array.isArray(l.words)) return `line ${i + 1} has no list of words`;
+    for (const [j, w] of l.words.entries()) {
+      if (!w || typeof w !== 'object' || typeof w.w !== 'string' || !Number.isFinite(w.start) || !Number.isFinite(w.end)) return `line ${i + 1}, word ${j + 1} isn't a timed word (w, start, end)`;
+    }
+  }
+  if (doc.source !== undefined && (!doc.source || typeof doc.source !== 'object')) return 'its "source" isn\'t an object';
+  const p = doc.source?.paragraphs;
+  if (p !== undefined && !(Array.isArray(p) && p.every((x: unknown) => typeof x === 'string'))) return 'its "source.paragraphs" isn\'t a list of texts';
+  return undefined;
+}
+
 /** Whether a dub dub.py placed (its words-placed.json, parsed) was placed from `paras`, a translation's paragraphs
  *  (its narration.txt): the text it records, word for word (a run of spaces as one, so "now here" is never
  *  "nowhere"); an older placement by its words, spaces aside (they needn't split where the text's spaces are: a
  *  Japanese sentence timed whole, or in pieces). Only then are the translation's subtitles timed on that dub
- *  (subtitles.ts), and so only then are they that voice's (youtube.ts check). */
-export function placedFromText(doc: any, paras: string[]): boolean {
-  const recorded = Array.isArray(doc?.source?.paragraphs);
-  const said: string[] = recorded ? doc.source.paragraphs.map((p: unknown) => String(p).split(/\s+/).filter(Boolean).join(' '))
-    : (Array.isArray(doc?.lines) ? doc.lines : []).map((l: any) => (Array.isArray(l?.words) ? l.words : []).map((w: any) => w?.w).join(' '));
+ *  (subtitles.ts), and so only then are they that voice's (youtube.ts check). undefined: a placement that can't be
+ *  read as one (placementFlaw), never taken for one from another text: which it is can't be told. */
+export function placedFromText(doc: any, paras: string[]): boolean | undefined {
+  if (placementFlaw(doc)) return undefined;
+  const recorded = Array.isArray(doc.source?.paragraphs);
+  const said: string[] = recorded ? doc.source.paragraphs.map((p: string) => p.split(/\s+/).filter(Boolean).join(' '))
+    : doc.lines.map((l: any) => l.words.map((w: any) => w.w).join(' '));
   const same = (s: string, p: string) => (recorded ? s === p : s.replace(/\s+/g, '') === p.replace(/\s+/g, ''));
   return said.length === paras.length && said.every((s, i) => same(s, paras[i]));
+}
+
+/** A subtitle's text with its whitespace taken out: how what subtitles.ts would write is compared with what a file
+ *  holds (its lines broken another way, or none, is the same text). */
+export const bare = (t: string) => t.replace(/\s+/g, '');
+
+/** The text of each subtitle in a SubRip file (bare). undefined: a block that isn't one (no time line). Throws
+ *  when the file can't be read. */
+export function cueTexts(file: string): string[] | undefined {
+  const out: string[] = [];
+  for (const b of readText(file).trim().split(/\n\s*\n/).filter((x) => x.trim())) {
+    const ls = b.split('\n'), n = /^\d+$/.test(ls[0].trim()) ? 1 : 0;
+    if (!/-->/.test(ls[n] ?? '')) return undefined;
+    out.push(bare(ls.slice(n + 1).join(' ')));
+  }
+  return out;
 }
 
 /** A note's time in a notes.tsv: seconds (12.5), m:ss with or without a fraction (1:02.5), or h:mm:ss; undefined for
@@ -381,22 +422,21 @@ export function notesFileOf(vdir: string, code: string): { file: string; older?:
   return sameText || (!translated && !existsSync(olderText)) ? { file: olderNotes, older: olderNotes } : { file, skipped: olderNotes };
 }
 
-/** Whether the notes in `file` give a subtitle in a video ending at `end` where none of its narration is heard, as
- *  subtitles.ts places them then: a note a second or more long, from 0 s or later, before the end and a second
- *  before it at least. undefined: a line it can't read (it stops there), or the file couldn't be read. */
-export function notesGiveCue(file: string, end: number): boolean | undefined {
-  let text: string;
-  try { text = readText(file); } catch { return undefined; }
-  let gives = false;
-  for (const raw of text.split('\n')) {
+/** The subtitles the notes in `file` give in a video ending at `end` where none of its narration is heard, as
+ *  subtitles.ts places them then (each one's text, bare): a note a second or more long, from 0 s or later, before
+ *  the end and a second before it at least. undefined: a line it can't read (it stops there). Throws when the file
+ *  can't be read. */
+export function notesCues(file: string, end: number): string[] | undefined {
+  const given: string[] = [];
+  for (const raw of readText(file).split('\n')) {
     if (!raw.trim() || raw.trim().startsWith('#')) continue;
     const [t, d, ...txt] = raw.split('\t');
     const a = noteTime(t?.trim() ?? ''), n = +(d ?? '');
     if (a === undefined || !(n > 0) || !txt.join('\t').trim()) return undefined;
     const s = Math.max(a, 0), e = a + n;
-    if (e > 0 && e - s >= 1 && s < end && Math.min(e, end) - s >= 1) gives = true;
+    if (e > 0 && e - s >= 1 && s < end && Math.min(e, end) - s >= 1) given.push(bare(txt.join(' ')));
   }
-  return gives;
+  return given;
 }
 /** A translated sentence (`tw`, untimed) and the original's words it is shown over (`ows`): its sentence when the
  *  paragraph has as many as its line (`matched`), else the paragraph and the whole line. `para`: from 1. */
@@ -831,6 +871,17 @@ export function wordsTiming(vdir: string, doc: any, end = Infinity, videoEnd = e
   if (!unsure) for (const f of unreadable) {
     const why = `whether ${f.name}, which video.json plays, is the file data/words.json was timed on can't be told: it is there but couldn't be read (locked, say)`;
     may.set(files.indexOf(f), { why, ask: `${why}; so where its words are heard can't be told either, and none is placed. Close what holds it, then run again` });
+  }
+  // (a file played with the name the words give theirs, while a sha256 tells theirs (their audioSha256, the take the
+  // mix's record kept, or the file at the path they name), but not there, or a gigabyte or more: what it holds can't
+  // be compared with it, so nothing rules it out. Only a file there and read is told not to be theirs by its sound;
+  // this one is a candidate, taken both ways (below). The record kept audio/b.wav, moved to other/b.wav since and
+  // played raw there: it was dropped for the sha256 alone, and with the mix not there either, only a note was heard)
+  if (!unsure && wsha) for (const f of open) {
+    const i = files.indexOf(f);
+    if (theirs.includes(f) || may.has(i) || f.mix || mixMaybe.some((s) => fileOf.get(s) === i) || byName(f) === false) continue;
+    const why = `whether ${f.name}, which video.json plays, is the file data/words.json was timed on can't be told: it has the name data/words.json gives that file (${named.join(', ')}), but ${info(f.file) ? 'is a gigabyte or more, not read' : 'isn\'t there'}, so what it holds can't be compared with the sha256 ${docSha ? 'they keep (audioSha256)' : keptSha ? 'audio/mix.wav.request.json kept for that file' : 'of the file at that path'}`;
+    may.set(i, { why, ask: `${why}; so where its words are heard can't be told either, and none is placed. ${info(f.file) ? 'Say which' : 'Put the file back where video.json plays it, or say which'} in data/words.json: the file's path spelled exactly as video.json spells it, or its sha256 ("audioSha256")` });
   }
   // (two segments that may be one file or two, one of them theirs or a candidate: the other a candidate too)
   const mine = new Set(theirs.map((f) => files.indexOf(f)));
