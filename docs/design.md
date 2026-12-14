@@ -18,7 +18,7 @@ timelines and spliced soundtracks to upstream commit `bdbad53`.
   (MIT, © 2026 echris6), where its text or algorithms are adapted; golden-temple (MIT, © 2026 Leon Lin),
   whose rendering code the realism kit adapts (a project that copies the kit keeps its notice in
   `src/realism/LICENSE`); and each font under its own license (the SIL Open Font License for Archivo, IBM
-  Plex Mono, Cormorant Garamond and the EMS stroke fonts; the Hershey fonts' liberal license, inside their
+  Plex Mono, Cormorant Garamond, GNU Unifont and the EMS stroke fonts; the Hershey fonts' liberal license, inside their
   SVG files).
 - **Several videos per project.** The engine, the look (`docs/STYLE.md`) and the fonts are shared; each
   video has its own folder (treatment, timeline, scenes, audio, timing data), and the preview picks it
@@ -377,6 +377,11 @@ description with chapters, and tags (history.md, 0.7.0). `youtube-package` holds
   the user early.
 - **Their words.** A title or text the user decided is used exactly, a stronger version offered beside it.
   A request for a thumbnail gets the description and tags too; a request for one other part gets that part.
+- **Yellow Pixel on request.** The director wanted to reuse a specific thumbnail by changing only the
+  words. Naming it or describing the whole design fixes the artwork for those options. With phrases
+  supplied, each gets one picture and the rest of the package comes on request. The words beside each
+  PNG let a later session change one independently. A colour or a font alone leaves the usual process
+  intact. A different count can be checked without giving up the checks on a full package.
 - **Honest packaging.** The pair promises what the video's first seconds deliver. An opening that doesn't
   pay the best promise is reported, with a change offered through code-video; the skill never changes the
   video.
@@ -384,8 +389,11 @@ description with chapters, and tags (history.md, 0.7.0). `youtube-package` holds
 `youtube.ts` has no dependencies (Bun serves, headless Chrome renders over the DevTools protocol), so it runs
 the same in both tools, with modes to shoot a page at an exact size, make the feed sheets, check YouTube's
 limits (subtitles are soundtrack's `subtitles.ts` since 0.24.0), and gather the niche through YouTube's own endpoints, since its terms forbid
-scraping. Words are set in Chrome, which kerns them (Pillow on Windows doesn't). It is a camera, not a
-compositor: the pages are the model's, so no layout ships. The package's decisions stay in its `NOTES.md`,
+scraping. Words are normally set in Chrome, which kerns them (Pillow on Windows doesn't). The pages
+are the model's. Yellow Pixel has a separate renderer because the exact letter shapes depend on the
+original font, its fixed cells and the way their pixels grow. Bundling the compressed font keeps that
+repeatable offline. A screenshot alone left the shapes of other letters to guesswork.
+The package's decisions stay in its `NOTES.md`,
 not the treatment's Decisions, which are the video's; video-repo keeps the folder, since a rebuild isn't
 guaranteed to match.
 
@@ -1634,7 +1642,7 @@ audara-studio/
     ├── video-ideas/                 # text only: directions, the prompt's three parts, where it stops
     ├── devlog/                      # text only: SKILL.md, references/rerun.md and log-template.md
     ├── video-repo/                  # SKILL.md, references/repository-files.md, scripts/audit.ts
-    ├── youtube-package/             # SKILL.md, references (art, youtube, languages), scripts/youtube.ts
+    ├── youtube-package/             # SKILL.md, references, scripts (youtube.ts, yellow_pixel.py), assets/yellow-pixel/
     ├── shorts/                      # SKILL.md, references (cut, captions), scripts/shorts.ts
     ├── social-package/              # SKILL.md, references/platforms.md, scripts/social.ts
     └── nutlight-style/              # SKILL.md, references (look, motion, music, 16-bit), assets: reference

@@ -5,6 +5,7 @@
 # Binary assets
 *.ttf binary
 *.otf binary
+*.xz binary
 *.woff binary
 *.woff2 binary
 *.png binary

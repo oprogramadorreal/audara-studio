@@ -195,7 +195,7 @@ const useRe: Record<string, RegExp | undefined> = {
   'shorts': /shorts[/\\]+scripts[/\\]+shorts\.ts/i,
   'social-package': /social-package[/\\]+scripts[/\\]+social\.ts/i,
   'video-repo': /video-repo[/\\]+scripts[/\\]+audit\.ts/i,
-  'youtube-package': /youtube-package[/\\]+scripts[/\\]+youtube\.ts/i,
+  'youtube-package': /youtube-package[/\\]+scripts[/\\]+(youtube\.ts|yellow_pixel\.py)/i,
 };
 // (a command uses a skill when it runs one of its scripts. The project's render.ts making a short's picture is
 // the shorts skill's documented step, not code-video's use: a passage at another size (--size with --from) or

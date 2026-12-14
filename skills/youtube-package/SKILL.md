@@ -5,7 +5,9 @@ description: "Makes a video's YouTube package: three thumbnail options (1280x720
 
 # youtube-package
 
-The user is about to publish a video. Make what decides whether people click and stay: three thumbnail options and one title made as a pair, then the description (with chapters), the tags and subtitles, in `videos/<video>/youtube/` (outside an audara project, a `youtube/` folder beside the video). "A thumbnail" or "get it ready for YouTube" gets the whole package, its words and subtitles too, even when only the pictures are named; one other part alone gets that part (a title, the description, one option changed). Their words outrank this skill. `<skill>` is this skill's folder, `<soundtrack>` soundtrack's; other paths are the project's.
+The user is about to publish a video. Make what decides whether people click and stay. "A thumbnail" or "get it ready for YouTube" gets the whole package, even when only pictures are named. Three options paired with one title, then description with chapters, tags and subtitles. One other part alone gets that part (a title, description, one option changed). Use `videos/<video>/youtube/` or `youtube/` beside a standalone video. `<skill>` is this skill's folder, `<soundtrack>` soundtrack's. Their words outrank this skill.
+
+**Only on request**, Yellow Pixel (just yellow pixel letters on black) follows references/art.md § Yellow Pixel first. With supplied phrases, make one PNG each, the rest of the package if asked.
 
 ## Fixed
 - **The pair promises what the video delivers, early.** The first seconds keep the viewers who clicked, and play in the thumbnail's place on hover and in phone feeds. Metaphor and new art are fine; an invented result, quote or endorsement isn't. When the opening doesn't pay off the best promise, say so and offer the change (code-video makes it); never change the video here.
@@ -31,7 +33,7 @@ Keep this checklist in your notes. Explore once (about six ideas, three finished
 - [ ] **More languages**, after a whole package: the offer in references/languages.md (no credits for the packages; dubbed tracks a separate, paid choice).
 
 ## Commands
-From the project folder (`youtube.ts` is `bun <skill>/scripts/youtube.ts`; `--help` has every option); outside an audara project, the package folder in place of `--video`.
+From the project (`youtube.ts` is `bun <skill>/scripts/youtube.ts`). Outside it, pass the package folder in place of `--video`.
 
 | Step | Command |
 |---|---|
@@ -42,7 +44,7 @@ From the project folder (`youtube.ts` is `bun <skill>/scripts/youtube.ts`; `--he
 | Subtitles | `bun <soundtrack>/scripts/subtitles.ts --video <video> --lang <code>` |
 
 ## Read when
-- references/art.md: the pictures (ideas, plates and stills, photos, `imagegen.py`, type, the niche, the critic).
+- references/art.md: the pictures, type, `imagegen.py`, niche and critic.
 - references/youtube.md: the words (title, description, chapters, tags) and YouTube's limits, testing and policy, with sources.
 - references/languages.md: more languages and their Studio steps.
 

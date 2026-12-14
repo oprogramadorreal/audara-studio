@@ -140,6 +140,18 @@ try {
   expect('check: more than 15 hashtags warn, without failing below 60', /20: a list that long reads as spam/.test(r.out) && r.code === 0, r.out);
 
   // check --full: the whole package, three thumbnails at the size asked for
+  r = run(['check', 'good', '--duration', '4:26', '--full']);
+  expect('check --full: one thumbnail alone falls short by default', r.code === 1 && /the full package has three/.test(r.out), r.out);
+  r = run(['check', 'good', '--duration', '4:26', '--full', '--min-thumbnails', '1']);
+  expect('check --full --min-thumbnails 1: one thumbnail and the three text files pass', r.code === 0 && /complete: 1 1280x720 PNG thumbnail,/.test(r.out), r.out);
+  r = run(['check', 'good', '--duration', '4:26', '--full', '--min-thumbnails', '2']);
+  expect('check --full --min-thumbnails 2: one falls short', r.code === 1 && /asked for at least 2/.test(r.out) && !/complete:/.test(r.out), r.out);
+  for (const n of ['0', '-1', '1.5', 'x', '9007199254740992']) {
+    r = run(['check', 'good', '--full', '--min-thumbnails', n]);
+    expect(`check --full: --min-thumbnails ${n} is a usage error`, r.code === 2 && /positive integer/.test(r.out), r.out);
+  }
+  r = run(['check', 'good', '--min-thumbnails', '1']);
+  expect('check: --min-thumbnails needs --full', r.code === 2 && /needs check --full/.test(r.out), r.out);
   for (const i of [2, 3]) copyFileSync(path.join(good, 'thumbnail-1.png'), path.join(good, `thumbnail-${i}.png`));
   r = run(['check', 'good', '--duration', '4:26', '--full']);
   expect('check --full: three 1280x720 thumbnails and the three text files pass', r.code === 0 && /complete: three 1280x720 PNG thumbnails/.test(r.out), r.out);
@@ -147,6 +159,8 @@ try {
   copyFileSync(path.join(good, 'thumbnail-1.png'), path.join(good, 'thumbnail-4.png'));
   r = run(['check', 'good', '--duration', '4:26', '--full']);
   expect('check --full: a fourth thumbnail passes, with a note', r.code === 0 && /complete: 4 1280x720 PNG thumbnails/.test(r.out) && /4 thumbnails: Test & Compare takes three/.test(r.out), r.out);
+  r = run(['check', 'good', '--duration', '4:26', '--full', '--min-thumbnails', '5']);
+  expect('check --full: the Test & Compare note is independent of the requested minimum', r.code === 1 && /asked for at least 5/.test(r.out) && /4 thumbnails: Test & Compare takes three/.test(r.out), r.out);
   rmSync(path.join(good, 'thumbnail-4.png'));
   // a Short's thumbnail: 9:16 at the size asked for passes, and fails the default 16:9
   const short = pkg('short', { 'title.txt': 'Tchau, mundo!\n', 'description.txt': 'Um curta.\n', 'tags.txt': 'curta\n' });
@@ -163,6 +177,9 @@ try {
   expect('check --size 540x960: a Short\'s thumbnail 540 wide passes (its minimum is a height of 640)', r.code === 0 && !/minimum/.test(r.out), r.out);
   r = run(['check', 'odd', '--full']);
   expect('check --full: missing thumbnails and files fail', r.code === 1 && /0 thumbnails: the full package has three/.test(r.out) && /title\.txt is missing/.test(r.out), r.out);
+  copyFileSync(shotPng, path.join(odd, 'thumbnail-1.png'));
+  r = run(['check', 'odd', '--full', '--min-thumbnails', '1', '--size', '1920x1080']);
+  expect('check --full --min-thumbnails 1: the size and text files are still required', r.code === 1 && /not the 1920x1080 asked for/.test(r.out) && /title\.txt is missing/.test(r.out) && /tags\.txt is missing/.test(r.out), r.out);
 
   // check: limits at their edges, and what codex's review reproduced
   const edges = pkg('edges', {

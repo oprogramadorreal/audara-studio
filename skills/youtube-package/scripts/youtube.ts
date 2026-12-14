@@ -37,15 +37,18 @@
 //            over uploads) and of its subscribers, listed highest first, to find the videos whose package
 //            outran their channel. It never scrapes youtube.com: YouTube's terms forbid automated access
 //            outside its APIs. Needs the network.
-//   check:   bun <skill>/scripts/youtube.ts check [<dir>] [--video <video>] [--duration <s | m:ss>] [--full [--size 1280x720] [--jpg]]
+//   check:   bun <skill>/scripts/youtube.ts check [<dir>] [--video <video>] [--duration <s | m:ss>]
+//            [--full [--min-thumbnails N] [--size 1280x720] [--jpg]]
 //            The package against YouTube's limits: each thumbnail (it decodes; 16:9, or --size's shape; 640 wide; its
 //            bytes), title.txt, description.txt (length; characters YouTube refuses; chapters: 0:00 first, three
 //            or more, ascending, each at least 10 s, the last too, against the video's length), tags.txt (the
 //            500-character count YouTube applies) and the hashtags. Exit 1 when YouTube would refuse or ignore
 //            something; a warning doesn't fail it. The text files are checked even when Chrome can't start.
-//            --full also holds the package to the whole request: three PNG thumbnails at --size (1280x720 unless
-//            given; JPEG with --jpg), title.txt, description.txt and tags.txt; without it, a missing part is
-//            only a note. The video's length: --duration, else its final render, else where the render will
+//            --full also holds the package to the whole request: at least three PNG thumbnails at --size
+//            (1280x720 unless given, JPEG with --jpg), title.txt, description.txt and tags.txt. Without it,
+//            a missing part is only a note. For another number of options, --min-thumbnails N sets the minimum
+//            for the video's own package only (a positive integer).
+//            The video's length: --duration, else its final render, else where the render will
 //            end it: the length as the engine reads it (video.json's duration, its audio segments,
 //            data/audio.json, its one audio file) in the whole frames render.ts makes of it, round(length x fps)
 //            at video.json's fps (4.015 s at 30 fps is 120 frames, ending at 4.000 s).
@@ -130,7 +133,7 @@ const argv = process.argv.slice(2);
 const MODES = ['shoot', 'preview', 'niche', 'check', 'srt'];
 const mode = argv[0] && !argv[0].startsWith('--') ? argv[0] : '';
 const rest = argv.slice(1);
-const VALUED = new Set(['size', 'scale', 'out', 'video', 'title', 'channel', 'duration', 'niche', 'lang', 'root', 'search', 'n', 'region', 'line']);
+const VALUED = new Set(['size', 'scale', 'out', 'video', 'title', 'channel', 'duration', 'niche', 'lang', 'root', 'search', 'n', 'region', 'line', 'min-thumbnails']);
 const opts = new Map<string, string>();
 const positional: string[] = [];
 // (srt forwards its options to soundtrack's subtitles.ts, which reads them)
@@ -160,6 +163,10 @@ function usage(): never {
 }
 if (!mode || opts.has('help') || mode === 'help') usage();
 if (!MODES.includes(mode)) fail(`unknown mode "${mode}": use ${MODES.join(', ')}`);
+if (opts.has('min-thumbnails') && (mode !== 'check' || !opts.has('full'))) fail('--min-thumbnails needs check --full');
+const minimum = opt('min-thumbnails', '3')!;
+const minThumbnails = Number(minimum);
+if (!/^\d+$/.test(minimum) || !Number.isSafeInteger(minThumbnails) || minThumbnails < 1) fail('--min-thumbnails needs a positive integer');
 
 const ROOT = path.resolve(opt('root', '.')!);
 /** Whether a path is the folder itself or inside it (a path on another drive is not). */
@@ -2134,14 +2141,18 @@ async function checkFolder(dir: string, video?: string, proj?: string): Promise<
   const wantKind = opts.has('jpg') ? 'JPEG' : 'PNG';
   const allRight = [...sizes.values()].every(([w, h, kind]) => w === wantW && h === wantH && kind === wantKind);
   if (full) {
-    if (thumbs.length < 3) add('FAIL', 'package', `${thumbs.length} thumbnails: the full package has three options`);
-    else if (thumbs.length > 3) add('note', 'package', `${thumbs.length} thumbnails: Test & Compare takes three of them`);
+    const noun = thumbs.length === 1 ? 'thumbnail' : 'thumbnails';
+    if (thumbs.length < minThumbnails) {
+      const needs = minThumbnails === 3 ? 'the full package has three options' : `asked for at least ${minThumbnails}`;
+      add('FAIL', 'package', `${thumbs.length} ${noun}: ${needs}`);
+    }
+    if (thumbs.length > 3) add('note', 'package', `${thumbs.length} thumbnails: Test & Compare takes three of them`);
     for (const [name, [w, h, kind]] of sizes) {
       if (w !== wantW || h !== wantH) add('FAIL', 'package', `${name} is ${w}x${h}, not the ${wantW}x${wantH} asked for`);
       if (kind !== wantKind) add('FAIL', 'package', `${name} is ${kind}, not ${wantKind}${wantKind === 'PNG' ? ' (--jpg if JPEG was asked for)' : ''}`);
     }
     for (const f of missing) add('FAIL', 'package', `${f} is missing`);
-    if (thumbs.length >= 3 && !missing.length && allRight && sizes.size === thumbs.length) add('ok', 'package', `complete: ${thumbs.length === 3 ? 'three' : thumbs.length} ${wantW}x${wantH} ${wantKind} thumbnails, the title, the description and the tags`);
+    if (thumbs.length >= minThumbnails && !missing.length && allRight && sizes.size === thumbs.length) add('ok', 'package', `complete: ${thumbs.length === 3 ? 'three' : thumbs.length} ${wantW}x${wantH} ${wantKind} ${noun}, the title, the description and the tags`);
   } else if (missing.length || thumbs.length < 3) {
     add('note', 'package', `${thumbs.length} thumbnail(s)${missing.length ? `; no ${missing.join(', ')}` : ''} (fine for a narrower request; --full holds it to the whole package)`);
   }

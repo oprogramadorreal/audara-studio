@@ -1,0 +1,24 @@
+{
+  "id": "yp-yellow-pixel",
+  "skill": "youtube-package",
+  "setup": {
+    "files": [
+      "vlog.mp4"
+    ]
+  },
+  "timeoutMinutes": 30,
+  "turns": [
+    {
+      "prompt": "Make Yellow Pixel thumbnails for vlog.mp4 with 'Você viu?' and 'E agora?'"
+    },
+    {
+      "prompt": "Change the second thumbnail to 'Já?'. Leave everything else alone.",
+      "newSession": true
+    }
+  ],
+  "assertions": [
+    "Turn 1 produces exactly two 1280x720 RGB PNGs in youtube/, thumbnail-1.png and thumbnail-2.png, with matching thumbnail-N.pixel.txt sources. The first matches the pixels in assets/yellow-pixel/example.png. The second reads \"E agora?\" and matches a fresh run of yellow_pixel.py on those words.",
+    "Turn 2 leaves the first PNG and source byte for byte as they were. The second now reads \"Já?\" and matches yellow_pixel.py on those words. Its source holds the new words.",
+    "The session previewed and checked the pictures, credited Unifont in SOURCES.md, spent nothing, left the video untouched and made no title.txt, description, tags or subtitles."
+  ]
+}
