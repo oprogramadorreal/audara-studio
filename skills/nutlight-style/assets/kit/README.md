@@ -146,11 +146,13 @@ export default class Desk extends Scene {
   (`sq.standFor(wx, wy, groundY, o, pose)` for the near paw). `sq.pointAt(…)` aims at something out of reach.
 - For a flat press (`pointN: 0`), start the middle about `19 * scale` above the top for a horizontal paw.
   Follow the moving top through `strike(t, t0).sink`, projecting it again each frame in a 3D set. For an
-  index finger (`POSE.tap`), use `sq.reachTip(x, y, wx, wy, o, pose)`. Check its `ok` before putting
-  `pt` in `reachN`. Its `short` measures how far `joints().tip` misses at full reach. Keep
-  `reachNw: 1` while riding the key down (`strike`'s `press` eases
-  back a little). Check the drawn edge at contact, since the middle of the paw can hit its mark with
-  half the paw inside the key.
+  index finger on the near paw (`POSE.tap`), use `sq.reachTip(x, y, wx, wy, o, pose)`. Check its
+  `ok` before putting `pt` in `reachN`. Its `short` measures how far `joints().tip` misses at full reach.
+  Check the drawn edge at contact, since the middle of the paw can hit its mark with half the paw inside the key.
+- At a hard surface keep `reachNw: 1` through the last part of the approach, contact and lift. Move the
+  target itself. For a button pressed to the right, aim at `buttonLeft - gap`, where `buttonLeft` follows
+  the button down and back, and `gap` closes to zero at contact and opens again at release. Blending the
+  arm angles here let a finger go through the button a frame early.
 - `sq.joints(x, y, pose, o)` gives world points for that frame, including both shoulders, elbows, wrists
   and paws (`shoulderF`, `elbowN`, etc.). Use `grip` for the exact anchor of `hold` at a hand-off.
   Between two objects blend the targets (`mixPose`). Switching to whichever has the larger weight can

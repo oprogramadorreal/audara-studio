@@ -42,9 +42,12 @@ for (const view of ['front', 'side', 'back'] as const) for (const face of [-1, 1
   assert.ok(dist(sq.joints(50, 400, { ...both, reachF: far.pt }, o).pawF, [x, y]) < 1e-6);
   const tap = { ...POSE.tap, reachNw: 0.4 };
   const [sx, sy] = sq.joints(50, 400, tap, o).shoulderN;
-  // Stay on a moving button through its downstroke, including between output frames.
-  for (let frame = 0; frame <= 15; frame += 0.5) {
-    const tx = sx + face * (165 + 10 * strike(1 + frame / 60, 1).sink) * o.scale;
+  // Approach a moving button, stay on it through the downstroke and lift clear.
+  for (let frame = -10; frame <= 25; frame += 0.5) {
+    const hit = strike(1 + frame / 60, 1);
+    const edge = sx + face * (165 + 10 * hit.sink) * o.scale;
+    const gap = frame < 0 ? 40 * (1 - hit.press) : Math.max(0, frame - 15) ** 2 / 4;
+    const tx = edge - face * gap * o.scale;
     const ty = sy + 76 * o.scale;
     const r = sq.reachTip(50, 400, tx, ty, o, tap);
     const j = sq.joints(50, 400, { ...tap, reachN: r.pt, reachNw: 1 }, o);
