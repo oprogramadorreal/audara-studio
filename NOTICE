@@ -126,6 +126,14 @@ Hershey single-stroke fonts: stroke/Hershey*.svg, unmodified
           Billerica, MA 01821
           (mit-eddie!ci-dandelion!hurt)
 
+GNU Unifont 18.0.01 in skills/youtube-package/assets/yellow-pixel/
+  Copyright © 1998-2026 Roman Czyborra, Paul Hardy, Qianqian Fang, Andrew
+  Miller, Johnnie Weaver, David Corbett, Ælla Chiana Moskopp, Rebecca
+  Bettencourt, Ho-Seok Ee, et al.
+  Unmodified compiled font (compressed with xz), distributed here under
+  the SIL Open Font License 1.1 (LICENSE-Unifont.txt in that folder).
+  https://unifoundry.com/pub/unifont/unifont-18.0.01/font-builds/unifont-18.0.01.otf
+
 Trademarks: Archivo is a trademark of Omnibus-Type. IBM Plex(r) is a
 trademark of IBM Corp, registered in many jurisdictions worldwide. Allura is a
 trademark of TypeSETit, LLC. Felipa is a trademark of Fontstage. Source is a
