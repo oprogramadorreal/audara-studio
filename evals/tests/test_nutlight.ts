@@ -18,6 +18,7 @@ await Bun.write(path.join(dir, 'kit/art.ts'), 'export const Atlas = null, smooth
 await Bun.write(path.join(dir, 'kit/stage.ts'), 'export const SOURCE = {}');
 const { Squirrel, POSE, withPose, mixPose, poseKeys } = await import(path.join(dir, 'kit/squirrel.ts'));
 const { lightBank } = await import(path.join(dir, 'kit/light.ts'));
+const { strike } = await import(path.join(dir, 'kit/motion.ts'));
 const sq = Object.assign(Object.create(Squirrel.prototype), { slim: 1.04, headK: 1.1 });
 const stretch = withPose(POSE.stand, { reachK: 1.6 });
 const dist = ([x, y]: number[], [u, v]: number[]) => Math.hypot(x - u, y - v);
@@ -41,6 +42,14 @@ for (const view of ['front', 'side', 'back'] as const) for (const face of [-1, 1
   assert.ok(dist(sq.joints(50, 400, { ...both, reachF: far.pt }, o).pawF, [x, y]) < 1e-6);
   const tap = { ...POSE.tap, reachNw: 0.4 };
   const [sx, sy] = sq.joints(50, 400, tap, o).shoulderN;
+  // Stay on a moving button through its downstroke, including between output frames.
+  for (let frame = 0; frame <= 15; frame += 0.5) {
+    const tx = sx + face * (165 + 10 * strike(1 + frame / 60, 1).sink) * o.scale;
+    const ty = sy + 76 * o.scale;
+    const r = sq.reachTip(50, 400, tx, ty, o, tap);
+    const j = sq.joints(50, 400, { ...tap, reachN: r.pt, reachNw: 1 }, o);
+    assert.ok(r.ok && dist(j.tip, [tx, ty]) < 1e-6);
+  }
   for (const span of [0, 65, 95, 125, 165, 180, 210, 260]) {
     const tx = sx + face * span * o.scale, ty = sy + Math.sin(span) * 10 * o.scale;
     const r = sq.reachTip(50, 400, tx, ty, o, tap);
@@ -54,5 +63,7 @@ for (const view of ['front', 'side', 'back'] as const) for (const face of [-1, 1
 const a = Object.freeze({ x: 20, y: 30, r: 60, color: '#ff0000', k: 0.25 });
 const b = { x: 40, y: 50, r: 80, color: '#0000ff', k: 0.75 };
 assert.deepEqual(lightBank(a, b), { x: 35, y: 45, r: 75, color: [0.25, 0, 0.75], k: 1 });
+assert.equal(lightBank(a, b, a).k, 1);
+assert.equal(lightBank({ ...a, k: 0 }, b).x, b.x);
 assert.equal(lightBank({ ...a, k: 0 }, { ...b, k: 0 }).k, 0);
 console.log('Nutlight arm and light checks passed');

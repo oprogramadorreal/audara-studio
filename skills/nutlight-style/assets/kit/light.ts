@@ -11,7 +11,8 @@ import { clamp, lerp } from '../engine/util';
 import { hex, lin, mixc, mixLook, mixs, type Col, type Look, type RGB } from './color';
 
 /** One broad reflection from nearby lights at the same depth. Weight their position, reach and linear
- * colour by strength. The first sets the depth and rim/wash controls, even while off. */
+ * colour by strength. The bank's summed strength is capped at 1. The first sets the depth and
+ * rim/wash controls, even while off. */
 export function lightBank(first: Source, ...others: Source[]): Source {
   const out = { ...first };
   let total = 0;
