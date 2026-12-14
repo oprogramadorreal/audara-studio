@@ -125,13 +125,13 @@ BLK = SR // 1000
 MIX_VERSION = 2
 # Bump when a change in this file changes the audio a plan produces: every up-to-date mix then rebuilds once.
 # (2: a mono file plays on both channels at full level; the music rises between a narration's paragraphs.)
-STEM_CHECKS = 3
+STEM_CHECKS = 4
 # The version of the moments-to-listen-to checks (voice over the bed, effects against the music, music joins) in a
 # build's record, apart from
 # MIX_VERSION: a change to them changes the report, not the audio, so an up-to-date mix isn't rebuilt for it, and
 # its summary says the record's checks are older (--force measures them again, to the same audio).
 # (2: the median bar follows a plan's under_voice under 12 LU. 3: effects against the music; what covers a line's
-# loudest 100 ms.)
+# loudest 100 ms. 4: the music's level and quietest stretch in each line.)
 
 TIME_ORIGIN = ("Time: t = 0 is the first sample of mix.wav and music-only.wav, as browsers and ffmpeg play them (PCM: "
                "no encoder delay): never shift these times; no offset is needed. Each input went in through ffmpeg's "
@@ -1594,7 +1594,10 @@ time for a ?v=<video>&t= link: measurements, not a judgement of how it sounds, a
   paragraphs as lines, many lines get one loud moment each (on a finished 14-minute explainer its director had
   approved by ear, the worst-window rule listed 10 of its 23 paragraphs): a list for the ear, not defects to fix by
   measurement. A listed line names what plays in its worst window (the music, each effect), loudest first, in LU
-  against the line's voice.
+  against the line's voice. With music, each measured line also gives music-only.wav's median loudness
+  (music_median_lufs, 400 ms windows or the whole line if shorter) and, where it fits, its quietest 3 s
+  (music_quiet_at in seconds from the beginning of the mix, music_quiet_lufs). Both step by 100 ms from the
+  line's start and include rests (-120 LUFS for silence). These measurements don't flag a line.
   Effects against the music: each effect's momentary loudness as mixed (K-weighted, 400 ms windows every 10 ms)
   against music-only.wav's at the same moments. An effect that comes over the music is listed, with how long it
   stays over, except over a rest in the music (20 LU or more under its own loudness) and an effect at one of "hits"
@@ -2335,6 +2338,23 @@ def voice_lines(doc: dict | None, shift: float, active: np.ndarray, dur: float, 
     return regions, [], f"voice regions ({why})", by_region(regions, layers)
 
 
+def music_in_line(km: KEnergy, start: float, end: float) -> dict:
+    """The score alone across a measured voice line, including its pauses. Keep each window inside the line."""
+    E, C = km.cs("full")
+    a, b = km.blk(start), km.blk(end)
+
+    def windows(ms: int):
+        s = np.arange(a, b - ms + 1, 100)
+        return lufs_arr((E[s + ms] - E[s]) / (C[s + ms] - C[s]))
+
+    row = {"music_median_lufs": r(np.median(windows(min(400, b - a))))}
+    if b - a >= 3000:
+        levels = windows(3000)
+        i = int(np.argmin(levels))
+        row.update(music_quiet_at=(a + i * 100) / 1000, music_quiet_lufs=r(levels[i]))
+    return row
+
+
 def voice_over_bed(kv: KEnergy, kb: KEnergy, act_b: np.ndarray, lines: list[dict], words: list[dict],
                    by: str, target_lu: float, regions_by_file: list[dict] | None = None) -> dict:
     """Per line: the voice's level (its active speech, a power mean, K-weighted) against the bed (everything else in
@@ -3048,6 +3068,11 @@ def cmd_build(args) -> dict:
         # (the plan's under_voice target; with music.gain_db set by hand, or no music, the default's 12 LU)
         target_lu = (mrow or {}).get("under_voice_target", UNDER_VOICE_LU)
         vob = voice_over_bed(kv, KEnergy(mix_r, phone=True), act_b, vlines, vwords, by, target_lu, regs)
+        if has_music:
+            vob["measured_on"] += (". Music alone on music-only.wav, including rests, every 100 ms within the line"
+                                   " (median of 400 ms windows or the shorter line, start and level of the quietest 3 s)")
+            for line in vob["lines"]:
+                line.update(music_in_line(km_r, line["start"], line["end"]))
     if has_music:
         mu = plan["music"]
         fo = f", fading out over {mu['fade_out']:g} s" if mu["fade_out"] > 0 else ""

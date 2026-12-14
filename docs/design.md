@@ -1480,6 +1480,11 @@ verdict and never a failure. `soundtrack/references/score.md` and `mix.py` have 
   word), or when it sits 4 LU or more under the video's median line while under the plan's `under_voice`. A
   listed line names what plays in its worst window (the music, each effect), loudest first, against the line's
   voice as the window's own figure is, so the fix goes to the layer that masks the word.
+- **Music under a clear line.** The same report gives the music alone across each measured line, including
+  rests. A director lost the score several times in a passage where the voice came through. An effect can
+  keep the bed loud while the music fades. The median momentary level shows how one paragraph compares
+  with the next, and the quietest three seconds give a place to listen for a dip inside a long paragraph.
+  Only the cue sheet and a listen can tell a lost passage from a deliberate rest, so there is no new alarm.
 - **Effects against the music:** each effect as mixed against `music-only.wav` at the same moments, momentary
   loudness (K-weighted, 400 ms windows): listed when it comes over the music, with how long it stays over
   (a held tone stays, a hit passes), except over a rest in the music and an effect at one of the plan's `hits`

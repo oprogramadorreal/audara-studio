@@ -77,6 +77,12 @@ under the words from the arrangement (holding the dips through short breaths, so
 sentences), or lower or move the effect. A track the director says is a little loud everywhere it plays comes
 down everywhere it plays.
 
+Check the other direction too. A clear voice can hide a score that has dropped out. In `mix-report.json`,
+`voice_over_bed.lines` gives the music alone for each measured line. Compare `music_median_lufs` across
+neighbouring lines and listen in the mix at `music_quiet_at`, the start of the quietest three seconds
+where the line is long enough. Compare with the cue sheet for intended rests. If the dip is accidental,
+adjust that passage and recheck the words over it.
+
 ## What to report
 
 The cue sheet, the measured levels and joins, a `?t=` link to every entrance, join and stop so the director can

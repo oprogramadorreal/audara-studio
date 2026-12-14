@@ -2914,3 +2914,11 @@ and `youtube.ts` can check a full package with the number of options requested.
 
 No new skill or default art direction. The preset renders the specified design directly, so the check
 compared pixels. The taste gate and the long task evals were not run.
+
+## Contacts, lights and the score in a narrated explainer (2026-12-14)
+
+The director lost the music in parts of an eight-minute explainer. A later mix brought one paragraph's
+median music level up from −35.6 to −31.1 LUFS. The voice check alone could miss the whole difference.
+Soundtrack's `mix.py` now reports the music alone by line and locates the quietest three seconds within
+it. Its score reference and Nutlight's music checks say how to compare those passages with the planned
+rests. No gain, warning threshold or listening preference changed.
