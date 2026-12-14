@@ -227,7 +227,7 @@ In the packaging sessions this skill was built from (audara-studio's docs/histor
 
 Only when the user names this style or describes the whole [example](../assets/yellow-pixel/example.png)
 (just yellow pixel letters on pure black). Yellow type over a scene, pixel art, "minimal" or fixed words
-alone leave the usual workflow below in place. A one-off choice stays with that option, even on edits.
+alone leave the usual workflow in place. A one-off choice stays with that option, even on edits.
 
 - "Yellow Pixel thumbnails for 'Você viu?' and 'E agora?'" gets two PNGs in that order. Use the next free
   numbers for additions. "Change the second to 'Já?'" rebuilds only that one. Keep case, punctuation, accents
