@@ -5,7 +5,7 @@ description: "Makes a video's YouTube package: three thumbnail options (1280x720
 
 # youtube-package
 
-"A thumbnail" or "get it ready for YouTube" gets the whole package, even when only pictures are named. Three options paired with one title, then description with chapters, tags and subtitles. One other part alone gets that part (a title, description, one option changed). Use `videos/<video>/youtube/` or `youtube/` beside a standalone video. `<skill>` is this skill's folder, `<soundtrack>` soundtrack's. Their words outrank this skill.
+The user is about to publish a video. Make what decides whether people click and stay. "A thumbnail" or "get it ready for YouTube" gets the whole package, even when only pictures are named. Three options paired with one title, then description with chapters, tags and subtitles. One other part alone gets that part (a title, description, one option changed). Use `videos/<video>/youtube/` or `youtube/` beside a standalone video. `<skill>` is this skill's folder, `<soundtrack>` soundtrack's. Their words outrank this skill.
 
 **Only on request**, Yellow Pixel (just yellow pixel letters on black) follows references/art.md § Yellow Pixel first. With supplied phrases, make one PNG each, the rest of the package if asked.
 

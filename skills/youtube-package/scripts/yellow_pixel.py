@@ -61,7 +61,7 @@ def render(text: str) -> tuple[Image.Image, int]:
         # The duration badge (art.md, youtube.ts). Test the ink so a short last line keeps its size.
         if not image.crop((1024, 554, 1280, 720)).getbbox():
             return image, scale
-    raise ValueError("text will not fit clear of the duration badge at 1280x720, try different line breaks")
+    raise ValueError("text will not fit the available space at 1280x720, try different line breaks")
 
 
 def main():

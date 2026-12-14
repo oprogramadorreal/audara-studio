@@ -15,8 +15,9 @@ alone leave the usual workflow below in place. A one-off choice stays with that 
 
 - "Yellow Pixel thumbnails for 'Você viu?' and 'E agora?'" gets two PNGs in that order. Use the next free
   numbers for additions. "Change the second to 'Já?'" rebuilds only that one. Keep case, punctuation, accents
-  and requested line breaks. With no words given, use the usual package and three different phrases unless
-  they set a count. For a mixed set, use this renderer only for the options they named.
+  and requested line breaks. With no words given, make the full package with three Yellow Pixel options
+  unless they set a count. Write a different phrase for each. For a mixed set, use this renderer only
+  for the options they named.
 - This fixes the art for those options. Skip the niche format, picture roughs, channel type and finishing
   steps for them. When they ask for the package too, keep the title, words, subtitles and language offer
   as usual. For a full package with a different count use `check --full --min-thumbnails N` with the number
@@ -29,7 +30,8 @@ alone leave the usual workflow below in place. A one-off choice stays with that 
   ```
 
   It writes `thumbnail-1.png` beside the text at 1280×720. The script draws GNU Unifont 18.0.01 in #FFDE40,
-  thickens the pixels and scales in whole steps. Credit the bundled font (SIL OFL 1.1,
+  thickens the pixels and scales in whole steps clear of the duration badge. These fixed cells need
+  no kerning, so Pillow works here. Credit the bundled font (SIL OFL 1.1,
   `<skill>/assets/yellow-pixel/LICENSE-Unifont.txt`) in `youtube/SOURCES.md`. No image credits spent.
 - Keep the preview, critic and full-size look. Without a title, pass a working one to `preview --title`.
   Check readability at 168 px and the duration badge. If needed, break at a space unless they fixed the
