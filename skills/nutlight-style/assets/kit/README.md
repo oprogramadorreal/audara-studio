@@ -66,6 +66,11 @@ export default class Desk extends Scene {
   and its counter rim gives way where a source is strong. `SOURCE` holds the defaults (`wash`, `near`, `rim`,
   `width`); none on a silhouette or with `light: false`, a flat fill or a pure light (`add`) taking them in proportion.
   For a draw in screen px, the source is in screen px too.
+  If three lights trade strength, a face can switch colour in one frame. For nearby lights that make one
+  reflection, pass e.g. `sources: [key, lightBank(screen, lamp)]` throughout the shot. The bank averages
+  position, reach and linear colour by strength and caps their summed strength at 1. Give it lights at the
+  same depth. The first sets the depth, rim and wash. Keep the key being pressed separate so its light
+  stays on it.
 - A new setting: a palette in `palette.ts` spread from the nearest (`{ ...NIGHT, … }`, or `HUB` for a hall of
   machines) and an entry in `LIGHTS`, sampled from the reference that guides it. Its planes step back in value: at
   night each plane of leaves is a step lighter and bluer than the one in front (`leafNear`, `leafMid`, `leafFar`;
@@ -132,10 +137,23 @@ export default class Desk extends Scene {
   skeptical thinking sad determined`. Most moments need 0.4-0.8 of one, held, changing on a beat of the story.
   `aimed(p, k)` narrows the eyes a little on top of the expression a pose has and draws the body back over feet that
   stay where they stand (strike's `aim`): call it before `hop` and `alive`.
-- Cause and effect: `sq.reach(x, y, wx, wy, o, 'N' | 'F', pose)` puts a paw on a target or says by how much it
-  misses (too far, or too close to the shoulder); `sq.standFor(wx, wy, groundY, o, pose)` places the character so the paw arrives; `sq.pointAt(…)` aims an
-  arm at something out of reach; `sq.joints(…)` gives the head, eye, nose, paws, tail top; `hold` carries a prop.
 - Background characters: `silhouette: { color, rim, tailRim, k }`.
+
+### Paws on things
+
+- `sq.reach(x, y, wx, wy, o, 'N' | 'F', pose)` targets the **middle** of the paw. Put its `pt` in
+  `reachN` or `reachF`. If it misses (too far or too close to the shoulder), move the character
+  (`sq.standFor(wx, wy, groundY, o, pose)` for the near paw). `sq.pointAt(…)` aims at something out of reach.
+- For a flat press (`pointN: 0`), start the middle about `19 * scale` above the top for a horizontal paw.
+  Follow the moving top through `strike().sink`, projecting it again each frame in a 3D set. For an index
+  finger (`POSE.tap`), subtract the vector from `pawN` to `tip` from the target and solve again as the
+  wrist turns. Check the drawn edge at contact. A reach can report zero miss with half the paw inside the key.
+- `sq.joints(x, y, pose, o)` gives world points for that frame, including both shoulders, elbows, wrists
+  and paws (`shoulderF`, `elbowN`, etc.). Use `grip` for the exact anchor of `hold` at a hand-off.
+  Between two objects blend the targets (`mixPose`). Switching to whichever has the larger weight can
+  turn a wrist halfway round in a frame. If the path crosses the shoulder or furniture, add a pose clear of it.
+- `reachK` stretches the near arm alone. `reachKF` sets the far arm (default 1). When updating an older kit,
+  set both where a custom pose counted on one value stretching both. Typing and cheering already set both.
 
 ## Props and structures (`props.ts`, `structures.ts`)
 

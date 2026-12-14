@@ -745,6 +745,7 @@ bun evals/tests/test_judge_pick.ts
 bun evals/tests/test_footage.ts
 bun evals/tests/test_shot.ts
 bun evals/tests/test_soundtrack.ts
+bun evals/tests/test_nutlight.ts
 ```
 
 ## Spec checks

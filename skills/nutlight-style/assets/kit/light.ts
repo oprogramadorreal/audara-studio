@@ -6,8 +6,28 @@
 // by themselves: the key's colour, a counter rim, a contact shadow).
 import { LIGHTS, FUR, GEAR, type LightKey, type SettingPalette, type FurPalette, type MaterialKey } from './palette';
 import type { PostParams } from '../engine/post';
+import type { Source } from './stage';
 import { clamp, lerp } from '../engine/util';
 import { hex, lin, mixc, mixLook, mixs, type Col, type Look, type RGB } from './color';
+
+/** One broad reflection from nearby lights at the same depth. Weight their position, reach and linear
+ * colour by strength. The first sets the depth and rim/wash controls, even while off. */
+export function lightBank(first: Source, ...others: Source[]): Source {
+  const out = { ...first };
+  let total = 0;
+  for (const light of [first, ...others]) {
+    const k = light.k ?? 1;
+    if (!(k > 0 && light.r > 0)) continue;
+    total += k;
+    const a = k / total;
+    out.x = lerp(out.x, light.x, a);
+    out.y = lerp(out.y, light.y, a);
+    out.r = lerp(out.r, light.r, a);
+    out.color = mixc(out.color, light.color, a);
+  }
+  out.k = Math.min(1, total);
+  return out;
+}
 
 export type PalKey = keyof SettingPalette;
 export interface Rig extends Look {

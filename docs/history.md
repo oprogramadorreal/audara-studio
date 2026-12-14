@@ -2922,3 +2922,16 @@ median music level up from −35.6 to −31.1 LUFS. The voice check alone could 
 Soundtrack's `mix.py` now reports the music alone by line and locates the quietest three seconds within
 it. Its score reference and Nutlight's music checks say how to compare those passages with the planned
 rests. No gain, warning threshold or listening preference changed.
+
+Repeated notes on hands inside props and arms through benches led back to three different things.
+A reach put the paw's middle on the surface, the resting arm stretched with the other one, and a flat
+character in a 3D set could have no room for its swing. The Nutlight kit now stretches each arm separately
+and gives both arms' joints and the grip used by `hold`. Its README and motion checks cover the moving
+surface and the other paw. Code-video's scene contract covers clearance, haze behind a card and a crowd
+that flickered as a pan changed the facing and draw order of stationary figures.
+
+The face also changed colour in a frame when a third light displaced the second. The scene fixed it by
+grouping nearby sources. The kit's optional `lightBank` does that before the Stage picks two lights. In
+a three-light test, the largest channel step on the face fell from 225 to 6 out of 255 across five frames.
+The cast sheet matched at both sampled times. The project's costumes and 3D sets stayed out. No change
+to art direction, pacing or the critic's bar. The taste gate and long task evals were not run.

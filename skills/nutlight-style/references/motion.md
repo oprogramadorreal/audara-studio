@@ -24,7 +24,8 @@ own words on motion are in `assets/references/README.md`.
   passes through its in-between view, revealing the face's volume.
 - Gestures are clear and economical: one point, one touch, one shrug, each meaning something.
 - Contact lands on its frame: the paw arrives as the light changes. A prop rides in the paw and is handed to
-  the world in the same place and rotation, without a pop.
+  the world in the same place and rotation, without a pop. See “Paws on things” in the kit's README for
+  the pad, fingertip and grip.
 - Expressions change on beats of the story, not continuously.
 
 ## Camera
@@ -68,5 +69,7 @@ picture at the same moment (references/music.md).
 In clips and stills through each transition and camera move:
 - nothing pops in or out during a move, and nothing moves by itself;
 - lights stay on their sources as things move; the layers' order stays plausible;
-- every reach arrives, and no character freezes or pops between poses;
+- every reach arrives, and no character freezes or pops between poses. Step through approach, contact,
+  full press and release at full size. Check both paws and the swing of both arms against the prop and
+  furniture, including while the camera moves;
 - each transition carries something from one scene to the next, with no hard cut and no fade to black.
