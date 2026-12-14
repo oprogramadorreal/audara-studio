@@ -626,6 +626,10 @@ lease keeping a version; a project's own `"tier"` read as no tier; make naming a
 refusal; and init's AGENTS.md speaking of drafts only when the project's shot.ts makes them and a recipe has
 one (a recipe with a byte-order mark too), of the finals at the render's `--scale`, and of render.ts's refusal
 only when it has it. `ONLY=<regex>` runs the checks whose names match.
+`test_nutlight.ts` checks a resting arm through a one-handed reach, a two-handed stretch, the grip
+and fingertip across views and facings, and nearby lights sharing a reflection. It runs the kit's
+math without starting a browser or baking sprites.
+
 `test_soundtrack.ts` checks how the preview reads its soundtrack, with the browser's `Audio` and `fetch`
 stubbed: why a file isn't read (missing: a 404 or a page in its place; not audio, an empty file's 416
 included; not read yet: no answer, the read broken off, or a probe that fails) and the problem each gives;
@@ -671,7 +675,8 @@ naming `preview --stop`, the file as it was, and the next run pays for nothing. 
 seconds.
 
 `test_mix_measure.py` checks `mix.py build`'s three lists of moments to listen to, on synthetic stems built
-through a small mix.json (it needs ffmpeg). With a planned hole, a surge, a stop under the voice and its hard
+through a small mix.json (it needs ffmpeg). It also checks a dip in the music within a line, short lines
+and silence. With a planned hole, a surge, a stop under the voice and its hard
 return, an intended silence, the music ending under the last line on purpose, a loud effect over one line and a
 loud section under another, each is listed or listed as intended, the crash named as what plays in its line's
 loudest 100 ms. A clean variant lists nothing, with and without words.json: drums whose 100 ms windows swing

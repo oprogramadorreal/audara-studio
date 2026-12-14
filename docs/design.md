@@ -866,8 +866,9 @@ the user's own library. They wanted it repeatable without a session reading the 
   where intended. Leave room for the whole motion. A pan can also reverse the facing or order of stationary
   figures if those depend on screen position or camera aim. Code-video's scene contract covers both cases.
 - **What a reach means.** The rig aims the middle of the paw. Moving that point to the fingertip for all
-  reaches would break grips. Instead the kit distinguishes the contact points in its guide and exposes both
-  arms' joints and the anchor it uses to draw a held prop. The arms stretch independently so that a longer
+  reaches would break grips. For a fingertip tap the kit solves the arm all the way to the finger, then
+  gives the usual rig the paw's middle on that same forearm. It also exposes both arms' joints and the
+  anchor it uses to draw a held prop. The arms stretch independently so that a longer
   reach leaves a tucked paw alone. Two-handed poses set both lengths.
 - **A default, not a fence.** The kit keeps what defines the style the same across videos and limits nothing
   else: a shot it doesn't draw is made with code-video's full range, a video in another look doesn't use it,

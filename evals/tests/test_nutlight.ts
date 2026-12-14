@@ -39,6 +39,16 @@ for (const view of ['front', 'side', 'back'] as const) for (const face of [-1, 1
   const far = sq.reach(50, 400, x, y, o, 'F', both);
   assert.ok(far.ok);
   assert.ok(dist(sq.joints(50, 400, { ...both, reachF: far.pt }, o).pawF, [x, y]) < 1e-6);
+  const tap = { ...POSE.tap, reachNw: 0.4 };
+  const [sx, sy] = sq.joints(50, 400, tap, o).shoulderN;
+  for (const span of [0, 65, 95, 125, 165, 180, 210, 260]) {
+    const tx = sx + face * span * o.scale, ty = sy + Math.sin(span) * 10 * o.scale;
+    const r = sq.reachTip(50, 400, tx, ty, o, tap);
+    const j = sq.joints(50, 400, { ...tap, reachN: r.pt, reachNw: 1 }, o);
+    assert.equal(r.ok, span >= 65 && span <= 210);
+    assert.equal(dist(j.tip, [tx, ty]), r.short);
+    if (r.ok) assert.ok(r.short < 1e-6);
+  }
 }
 
 const a = Object.freeze({ x: 20, y: 30, r: 60, color: '#ff0000', k: 0.25 });

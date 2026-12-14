@@ -1195,6 +1195,7 @@ const rotP = (p: Pt, a: number): Pt => { const c = Math.cos(a), s = Math.sin(a);
 const addP = (a: Pt, b: Pt): Pt => [a[0] + b[0], a[1] + b[1]];
 const lerpP = (a: Pt, b: Pt, k: number): Pt => [lerp(a[0], b[0], k), lerp(a[1], b[1], k)];
 const dirA = (a: number): Pt => [Math.sin(a), Math.cos(a)]; // 0 down, + forward (toward +x)
+const tipLength = (p: SqPose) => p.pointN > 0.5 ? 56 : 38;
 const angOf = (d: Pt) => Math.atan2(d[1], d[0]);
 
 /** Two-bone reach: the shoulder angles that put the wrist at `to` (from the shoulder), the elbow bending down/out. */
@@ -3109,6 +3110,20 @@ export class Squirrel {
     const short = Math.max(0, d - (L1 + L2p), Math.abs(L2p - L1) - d) * (o.scale ?? 1);
     return { pt, ok: short <= 0.5, short };
   }
+  /** Put joints().tip on a world point with the near paw. Use a pointing pose for fingertip contact.
+   * Solve to the tip, then give reachN the middle of that same paw. Subtracting a finger length from
+   * the target before solving misses because the forearm turns as the elbow bends. */
+  reachTip(x: number, y: number, wx: number, wy: number, o: SqDrawOpts = {}, p: SqPose = POSE.tap): Reach {
+    const target = this.local(x, y, wx, wy, o), sh = this.solve(p, o.view ?? 'side').armN.sh;
+    const k = armK(p, 'N'), upper = SK.upper * k, fore = SK.fore * k;
+    const r = reach2([target[0] - sh[0], target[1] - sh[1]], upper, fore + tipLength(p));
+    const u = dirA(r.sh), v = dirA(r.sh + r.el);
+    const pt: Pt = [sh[0] + upper * u[0] + (fore + SK.paw) * v[0], sh[1] + upper * u[1] + (fore + SK.paw) * v[1]];
+    // Measure the full reach as drawn, including the slight bend the rig keeps at full extension.
+    const { tip } = this.joints(x, y, { ...p, reachN: pt, reachNw: 1 }, o);
+    const short = Math.hypot(tip[0] - wx, tip[1] - wy);
+    return { pt, short, ok: short <= 0.5 };
+  }
   /**
    * Point AT a world point from where the character stands (a gesture, not a touch): the point for reachN. The paw
    * goes out from the shoulder toward the target, `ext` of the arm's length (0.9: the elbow bent, the arm one curve),
@@ -3150,8 +3165,8 @@ export class Squirrel {
     // (the paws as drawn: from the front a resting paw hangs from its wrist; in profile a paw that holds something
     // continues the forearm, as draw() places it and what it holds)
     const aN = o.hold && view !== 'front' ? R.armN.a2 : R.armN.aPaw;
-    // (the tip ends where the paw drawn ends, so it swaps with the art at pointN 0.5; the paw's angle doesn't jump)
-    const tipLen = p.pointN > 0.5 ? 56 : 38, d = [Math.cos(aN), Math.sin(aN)], df = [Math.cos(R.armF.aPaw), Math.sin(R.armF.aPaw)];
+    // (the tip marker swaps with the art at pointN 0.5; the paw's angle doesn't jump)
+    const tipLen = tipLength(p), d = [Math.cos(aN), Math.sin(aN)], df = [Math.cos(R.armF.aPaw), Math.sin(R.armF.aPaw)];
     const F = this.facePts(p, view, R), tv = view === 'back' ? 'back' : 'side';
     return {
       head: W2(R.onHead([20 * (view === 'front' ? 0 : 1), -100])), eye: W2(F.eye), nose: W2(F.nose), mouth: W2(F.mouth), neck: W2(R.neck),

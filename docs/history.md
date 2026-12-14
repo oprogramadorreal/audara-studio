@@ -2926,7 +2926,9 @@ rests. No gain, warning threshold or listening preference changed.
 Repeated notes on hands inside props and arms through benches led back to three different things.
 A reach put the paw's middle on the surface, the resting arm stretched with the other one, and a flat
 character in a 3D set could have no room for its swing. The Nutlight kit now stretches each arm separately
-and gives both arms' joints and the grip used by `hold`. Its README and motion checks cover the moving
+and gives both arms' joints and the grip used by `hold`. Correcting a palm target once by the length and
+direction of the finger still missed by up to 20 rig units in a tap test as the wrist turned. `reachTip`
+solves directly to the fingertip. Its README and motion checks cover the moving
 surface and the other paw. Code-video's scene contract covers clearance, haze behind a card and a crowd
 that flickered as a pan changed the facing and draw order of stationary figures.
 
