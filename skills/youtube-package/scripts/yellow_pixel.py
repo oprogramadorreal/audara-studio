@@ -49,17 +49,19 @@ def render(text: str) -> tuple[Image.Image, int]:
     font = ImageFont.truetype(BytesIO(data), 16, layout_engine=ImageFont.Layout.BASIC)
     rows = [raster(line, font) for line in lines]
     height = sum(row.height for row in rows) + GAP * (len(rows) - 1)
-    scale = min(12, 1120 // max(row.width for row in rows), 520 // height)
-    if scale < 1:
-        raise ValueError("text will not fit at 1280x720, try different line breaks")
-    image = Image.new("RGB", (1280, 720), "black")
-    y = (image.height - height * scale) // 2
-    for row in rows:
-        mask = row.resize((row.width * scale, row.height * scale), Image.Resampling.NEAREST)
-        x = (image.width - mask.width) // 2
-        image.paste(YELLOW, (x, y, x + mask.width, y + mask.height), mask)
-        y += mask.height + GAP * scale
-    return image, scale
+    max_scale = min(12, 1120 // max(row.width for row in rows), 520 // height)
+    for scale in range(max_scale, 0, -1):
+        image = Image.new("RGB", (1280, 720), "black")
+        y = (image.height - height * scale) // 2
+        for row in rows:
+            mask = row.resize((row.width * scale, row.height * scale), Image.Resampling.NEAREST)
+            x = (image.width - mask.width) // 2
+            image.paste(YELLOW, (x, y, x + mask.width, y + mask.height), mask)
+            y += mask.height + GAP * scale
+        # The duration badge (art.md, youtube.ts). Test the ink so a short last line keeps its size.
+        if not image.crop((1024, 554, 1280, 720)).getbbox():
+            return image, scale
+    raise ValueError("text will not fit clear of the duration badge at 1280x720, try different line breaks")
 
 
 def main():

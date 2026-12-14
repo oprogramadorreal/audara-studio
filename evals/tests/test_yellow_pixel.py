@@ -55,6 +55,14 @@ class YellowPixel(unittest.TestCase):
             self.assertEqual(rows.count(0), 48)
         self.assertEqual(set(self.root.iterdir()), {first, self.png, self.source})
 
+    def test_duration_badge(self):
+        for text, scale in [("ABC\nDEF\n1234567890", 10), ("1234567890\nDEF\nABC", 12)]:
+            self.draw(text)
+            with Image.open(self.png) as image:
+                self.assertIsNone(image.crop((1024, 554, 1280, 720)).getbbox())
+                left, _, right, _ = image.getbbox()
+                self.assertEqual(right - left, 78 * scale)
+
     def test_bad_input_leaves_previous_png(self):
         self.png.write_bytes(b"previous")
         for text, error in [("", "visible"), ("a\n \nb", "visible"), ("🙂", "U+1F642"),
