@@ -3243,7 +3243,7 @@ def write_song_words(w: Where, main: Path, chunks: list[dict], wt: list[dict]) -
             lines.append({"i": len(lines), "text": " ".join(x["w"] for x in ws), "start": ws[0]["start"],
                           "end": ws[-1]["end"], "words": ws})
     existing = read_json(w.data_dir / "words.json")
-    narrated = isinstance(existing, dict) and (existing.get("source") or {}).get("kind") == "narration"
+    narrated = isinstance(existing, dict) and (existing.get("source") or {}).get("kind") in ("narration", "transcript")
     path = w.data_dir / ("song-words.json" if narrated else "words.json")
     write_json(path, {"lines": lines, "audioSha256": sha256_file(main),
                       "notes": f"Sung words of {main.name}, from ElevenLabs music word timestamps placed on the plan's "

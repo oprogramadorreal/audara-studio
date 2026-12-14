@@ -26,3 +26,8 @@ SOFTWARE.
 The fonts in skills/code-video/assets/template-webgl/public/fonts/ are not
 covered by this license: each keeps its own license, next to the font files
 (see NOTICE).
+
+The twitter-text tables in skills/social-package/scripts/twitter-text-tlds.ts
+(Copyright 2018 Twitter, Inc.) are not covered by this license either: they
+keep the Apache License 2.0, its text next to them in LICENSE-twitter-text.txt
+(see NOTICE).

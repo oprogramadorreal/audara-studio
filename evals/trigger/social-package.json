@@ -1,0 +1,29 @@
+{
+  "skill": "social-package",
+  "queries": [
+    { "id": "sp-01", "should_trigger": true, "files": ["vlog.mp4"], "query": "the short is done (vlog.mp4, vertical, captions burned in). get it ready to post on Instagram, TikTok and X" },
+    { "id": "sp-02", "should_trigger": true, "files": ["vlog.mp4"], "query": "write the Instagram caption and hashtags for vlog.mp4" },
+    { "id": "sp-03", "should_trigger": true, "files": ["video.json => videos/promo/video.json", "song.mp3 => videos/promo/audio/song.mp3", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "prepara o post desse vídeo pro LinkedIn e pro X, com o texto e o arquivo de legenda" },
+    { "id": "sp-04", "should_trigger": true, "files": ["vlog.mp4"], "query": "what does TikTok need for vlog.mp4? cover, caption, anything else?" },
+    { "id": "sp-05", "should_trigger": true, "files": ["vlog.mp4"], "query": "vlog.mp4 is a finished Short. get it ready for YouTube: title, description and cover" },
+    { "id": "sp-06", "should_trigger": true, "files": ["video.json => videos/promo/video.json", "song.mp3 => videos/promo/audio/song.mp3", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "I want to post the promo video on X. It's 2:40 long, will that work? Prepare whatever X needs" },
+    { "id": "sp-07", "should_trigger": true, "files": ["vlog.mp4"], "query": "make a cover for my reel from vlog.mp4 that still reads in the Instagram profile grid" },
+    { "id": "sp-08", "should_trigger": true, "files": ["vlog.mp4"], "query": "post text for vlog.mp4 in English and Spanish, for Instagram and TikTok" },
+    { "id": "sp-09", "should_trigger": true, "files": ["vlog.mp4"], "query": "the narration in vlog.mp4 is an ElevenLabs voice. do I need to label it as AI on Instagram and TikTok? write up what I should do when I upload" },
+    { "id": "sp-10", "should_trigger": true, "files": ["vlog.mp4"], "query": "vou postar esse vlog.mp4 no TikTok, faz a legenda do post e as hashtags" },
+    { "id": "sp-11", "should_trigger": true, "files": ["vlog.mp4"], "query": "write the Bluesky and Threads posts for vlog.mp4" },
+    { "id": "sp-12", "should_trigger": true, "files": ["video.json => videos/promo/video.json", "song.mp3 => videos/promo/audio/song.mp3", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "the promo is ready. I'm also posting it on Facebook and LinkedIn: give me the text and caption files for each" },
+    { "id": "sp-13", "should_trigger": false, "files": ["video.json => videos/promo/video.json", "song.mp3 => videos/promo/audio/song.mp3", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "cut a vertical short from the promo video" },
+    { "id": "sp-14", "should_trigger": false, "files": ["video.json => videos/promo/video.json", "song.mp3 => videos/promo/audio/song.mp3", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "get the promo video ready to upload to youtube" },
+    { "id": "sp-15", "should_trigger": false, "files": ["vlog.mp4"], "query": "write a Python script that posts vlog.mp4 to Instagram with the Graph API" },
+    { "id": "sp-16", "should_trigger": false, "files": [], "query": "schedule my posts for next week in Buffer" },
+    { "id": "sp-17", "should_trigger": false, "files": ["brand.png"], "query": "make an Instagram carousel of five images about my bakery, in the colors of brand.png" },
+    { "id": "sp-18", "should_trigger": false, "files": [], "query": "give me ideas for TikTok videos about my plant shop" },
+    { "id": "sp-19", "should_trigger": false, "files": [], "query": "write a LinkedIn post announcing my promotion" },
+    { "id": "sp-20", "should_trigger": false, "files": ["brand.png"], "query": "make a 15-second Instagram reel animation of my logo, brand.png" },
+    { "id": "sp-21", "should_trigger": false, "files": ["video.json => videos/promo/video.json", "song.mp3 => videos/promo/audio/song.mp3", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "translate the promo video's narration into Spanish and time the Spanish subtitles" },
+    { "id": "sp-22", "should_trigger": false, "files": [], "query": "how does the Instagram algorithm decide what goes on the Explore page?" },
+    { "id": "sp-23", "should_trigger": false, "files": [], "query": "reply to the comments on my last TikTok" },
+    { "id": "sp-24", "should_trigger": false, "files": ["video.json => videos/promo/video.json", "song.mp3 => videos/promo/audio/song.mp3", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "cria a thumbnail desse vídeo pro youtube" }
+  ]
+}

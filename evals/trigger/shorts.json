@@ -1,0 +1,29 @@
+{
+  "skill": "shorts",
+  "queries": [
+    { "id": "sh-01", "should_trigger": true, "files": ["video.json => videos/promo/video.json", "song.mp3 => videos/promo/audio/song.mp3", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "now I want to create a short from this video to post on instagram and youtube shorts" },
+    { "id": "sh-02", "should_trigger": true, "files": ["video.json => videos/promo/video.json", "song.mp3 => videos/promo/audio/song.mp3", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "cut a 30-second vertical clip from the promo video for TikTok, with the subtitles burned in" },
+    { "id": "sh-03", "should_trigger": true, "files": ["interview.mp4"], "query": "find the best minute of interview.mp4 and turn it into a Reel" },
+    { "id": "sh-04", "should_trigger": true, "files": ["video.json => videos/promo/video.json", "song.mp3 => videos/promo/audio/song.mp3", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "faz um corte vertical desse vídeo pro Reels, com legenda em espanhol" },
+    { "id": "sh-05", "should_trigger": true, "files": ["video.json => videos/promo/video.json", "song.mp3 => videos/promo/audio/song.mp3", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "pull the three strongest moments out of the promo video as separate shorts" },
+    { "id": "sh-06", "should_trigger": true, "files": ["wedding.mp4"], "query": "turn wedding.mp4 into a 9:16 highlight, about 45 seconds, without changing the original" },
+    { "id": "sh-07", "should_trigger": true, "files": ["video.json => videos/promo/video.json", "song.mp3 => videos/promo/audio/song.mp3", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "make a YouTube Shorts version of the promo, just the part from 0:20 to 0:50" },
+    { "id": "sh-08", "should_trigger": true, "files": ["video.json => videos/promo/video.json", "song.mp3 => videos/promo/audio/song.mp3", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "quero um teaser de 15 segundos desse vídeo pra postar no TikTok e no X" },
+    { "id": "sh-09", "should_trigger": true, "files": ["video.json => videos/promo/video.json", "song.mp3 => videos/promo/audio/song.mp3", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "make a square clip of the best 40 seconds of this video for LinkedIn" },
+    { "id": "sh-10", "should_trigger": true, "files": ["interview.mp4"], "query": "clip the part of interview.mp4 where she talks about the budget, vertical, for Shorts and Instagram, with captions in Portuguese" },
+    { "id": "sh-11", "should_trigger": true, "files": ["video.json => videos/promo/video.json", "song.mp3 => videos/promo/audio/song.mp3", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "I need this video as a TikTok too: vertical, under a minute, captions on screen since people watch muted" },
+    { "id": "sh-12", "should_trigger": true, "files": ["vlog.mp4", "vlog.srt"], "query": "make a vertical short from vlog.mp4 for Instagram Reels, with its subtitles from vlog.srt burned in" },
+    { "id": "sh-13", "should_trigger": false, "files": ["video.json => videos/promo/video.json", "song.mp3 => videos/promo/audio/song.mp3", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "Make a 20-second vertical explainer animation for YouTube Shorts showing how a hash map stores and finds a key." },
+    { "id": "sh-14", "should_trigger": false, "files": ["vlog.mp4"], "query": "vlog.mp4 is already vertical and captioned. write its Instagram caption and hashtags" },
+    { "id": "sh-15", "should_trigger": false, "files": ["video.json => videos/promo/video.json", "song.mp3 => videos/promo/audio/song.mp3", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "make the YouTube thumbnail, title and description for the promo video" },
+    { "id": "sh-16", "should_trigger": false, "files": ["vlog.mp4", "vlog.srt"], "query": "burn the subtitles from vlog.srt into vlog.mp4" },
+    { "id": "sh-17", "should_trigger": false, "files": ["video.json => videos/promo/video.json", "song.mp3 => videos/promo/audio/song.mp3", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "dub the promo video's narration into German with the same voice" },
+    { "id": "sh-18", "should_trigger": false, "files": [], "query": "give me ideas for a TikTok series about my bakery, don't make anything yet" },
+    { "id": "sh-19", "should_trigger": false, "files": [], "query": "I have twelve clips from my trip. edit them together into a Reel with music and transitions" },
+    { "id": "sh-20", "should_trigger": false, "files": [], "query": "write a Python script that crops any video to 9:16 with ffmpeg" },
+    { "id": "sh-21", "should_trigger": false, "files": [], "query": "how long can a YouTube Short be these days?" },
+    { "id": "sh-22", "should_trigger": false, "files": ["video.json => videos/promo/video.json", "song.mp3 => videos/promo/audio/song.mp3", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "make the promo video's English subtitles as an SRT file" },
+    { "id": "sh-23", "should_trigger": false, "files": ["video.json => videos/promo/video.json", "song.mp3 => videos/promo/audio/song.mp3", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "renderiza o vídeo promo em 4K" },
+    { "id": "sh-24", "should_trigger": false, "files": ["brand.png"], "query": "make a 15-second vertical Instagram ad for my bakery from scratch, using the colors in brand.png" }
+  ]
+}

@@ -45,30 +45,84 @@
 //            something; a warning doesn't fail it. The text files are checked even when Chrome can't start.
 //            --full also holds the package to the whole request: three PNG thumbnails at --size (1280x720 unless
 //            given; JPEG with --jpg), title.txt, description.txt and tags.txt; without it, a missing part is
-//            only a note. The video's length: --duration, else its final render, else as the engine reads it
-//            (video.json's duration, its audio segments, data/audio.json, its one audio file).
-//            A language's folder (videos/<video>/youtube/<code>/) is held to what it uploads: the title, the
-//            description, its thumbnails with words, subtitles.<code>.srt and, when dubbed, mix.wav (as long as the
-//            video, to a frame); tags stay one list for the video. Every subtitles.*.srt is read as YouTube reads
-//            SubRip (plain UTF-8, numbered, times in order, inside the video). With --video and no folder, the
-//            video's package and then each language's are checked; --full also asks the package for its subtitles.
-//   srt:     bun <skill>/scripts/youtube.ts srt --video <video> --lang <code> [--line N]
-//            Timed subtitles (SubRip), in lines of the language's length (Netflix's guides: 42 characters, Japanese
-//            13, Korean and Chinese 16; --line sets another), two a subtitle, at a sentence's end or a clause's,
-//            on screen 5/6 s to 7 s. With no youtube/<code>/narration.txt, from the video's own narration
-//            (data/words.json) to youtube/subtitles.<code>.srt. With one (a translation, one paragraph per narration
-//            line), to youtube/<code>/subtitles.<code>.srt: timed on the language's dubbed voice when dub.py placed
-//            it from that text, else each translated sentence while its original sentence is spoken. Timed notes
-//            for words the picture shows (youtube/<code>/notes.tsv, or youtube/notes.<code>.tsv for the video's
-//            language: time, seconds, text) fill gaps in the narration. Reports the reading speed.
+//            only a note. The video's length: --duration, else its final render, else where the render will
+//            end it: the length as the engine reads it (video.json's duration, its audio segments,
+//            data/audio.json, its one audio file) in the whole frames render.ts makes of it, round(length x fps)
+//            at video.json's fps (4.015 s at 30 fps is 120 frames, ending at 4.000 s).
+//            The package's languages are its youtube/<code>/ folders. Each is held to what it uploads: the title,
+//            the description, its thumbnails with words, subtitles.<code>.srt and, when dubbed, mix.wav (as long
+//            as the video, to a frame), the last two taken from the language's one folder only:
+//            videos/<video>/languages/<code>/, or, in a project from before 0.24.0, youtube/<code>/ itself while
+//            it holds the translation (narration.txt) and languages/<code>/ doesn't. A file in the other folder is
+//            an older copy, named, and never what passes; one file by two paths (a linked folder, a link to the
+//            file) is one file, never two copies (two names of a file, a hard link, are two files). An older copy
+//            is called one to delete only when it is plainly the video's own, as subtitles.ts asks before it
+//            writes, replaces or removes one: no other video reaches it (its folder, anywhere a link there leads,
+//            and on through the links found there), no link or junction at it or on its path, and no link met in
+//            any of that leading to it or a folder it is in, every folder there read (one that can't be, or a walk
+//            past 200,000 entries, is no proof); else it is left, and what reads it, or what couldn't be read,
+//            named. Tags stay one list for the video. The video's own
+//            subtitles: languages/<code>/subtitles.<code>.srt, or youtube/subtitles.<code>.srt (where youtube.ts
+//            srt writes them) while that is the only one, for its own language (the one data/words.json's
+//            source.language or provenance.lang, from align.py transcribe or song, or dub/job.json's "from"
+//            declares; else a language that is no translation anywhere); a package staged in another folder
+//            for --video <video> has them there, as subtitles.<code>.srt in that language. A language in
+//            languages/<code>/ with no youtube/<code>/ (made for another place) is named, never asked
+//            for. Every subtitles.*.srt is read as YouTube reads SubRip (plain UTF-8, numbered, times in order,
+//            inside the video). With --video and no folder, the video's package and then each language's are
+//            checked; --full also asks the package for its subtitles when the narration is heard, as
+//            soundtrack's subtitles.ts takes its words (its scripts/heard.ts, read from beside this skill): each
+//            file video.json plays on its own, data/words.json in the video's mix (audio/mix.wav.request.json)
+//            when that mix was made from these words (its record's sha256 of data/words.json) and is the one it
+//            made (outputs["mix.wav"]): in every voice block and the music that play the file they were timed on
+//            (by its sha256), each only while it plays, or as they are when timed on the mix itself (a mix that
+//            never played their file holds none of them when the video plays that file); and at their own times
+//            on the file they were timed on (by its sha256, audioSha256, or, with none, for the path the words
+//            name, the sha256 the mix's record kept for that path while the record holds, whatever is there now,
+//            else the sha256 now of the file there; each file played told by what it holds, never its name; the
+//            file they name with no sha256 to tell it by, or a file played that isn't there or wasn't read and
+//            could hold a word before the video's end, as that file or the mix, and nothing is placed);
+//            put on the video's clock by video.json's segments, to the microsecond, until the video's end (where
+//            the render ends it, in whole frames, before it is rendered). Narration heard nowhere needs no
+//            subtitles. Whether a language's subtitles.<code>.srt is current is what subtitles.ts says, beside
+//            heard.ts: its --print, run for each language with such a file, with check's --duration. Where its run
+//            keeps a file there unless it holds the same bytes (none of the narration heard, or only notes to
+//            write: exit 4), the file is current only when it holds them, a line's end CRLF or LF alike; with
+//            nothing to write (exit 3), stale; where that run stops (exit 2), whether it is stale can't be told,
+//            and neither of two copies is called one to upload (stopped only for a translated sentence the video
+//            plays in part, it is asked again with --as-heard, which made such a file); else current. The command
+//            it names to write them again is the one it ran, --duration too. A file it can't read (held open, a folder)
+//            is said for its language, a failure with --full, and is never called one to upload, nor another copy one
+//            to delete; nor is any copy that isn't a file it can read, an export by another name (alternate.srt) too:
+//            such an older copy is only to be left as it is. Where the narration is heard can't be told (heard.ts
+//            places nothing), the subtitles can't be judged, nor is any copy called one to upload or delete, whatever a
+//            print says (a dub's matched one), which --full fails (a warning without it) until that is put right. A
+//            command it names always carries --root and the project's folder, resolved, an argument in single quotes
+//            where it needs any (bash, zsh and PowerShell take it as it is), or, one holding a single quote, the
+//            arguments as a list. With --full, a language's translated sentence (its narration.txt, paired with the
+//            original's as subtitles.ts pairs them, through heard.ts) that the video plays only part of, some of the
+//            original's words not at all, is a warning naming it and what is heard of it ("Do ... enter."): check its
+//            subtitles say what is heard (subtitles.ts stops there unless --as-heard says the translation is of what is
+//            heard, which the file can't show).
+//   srt:     bun <skill>/scripts/youtube.ts srt --video <video> --lang <code> [...]
+//            Moved to the soundtrack skill (scripts/subtitles.ts, 0.24.0): subtitles serve every place a
+//            video goes, not only YouTube. This forwards its options there, for projects that call it here;
+//            an older project's files are rewritten where they are (a translation's in youtube/<code>/ while
+//            languages/<code>/ has no narration.txt), and the video's own subtitles go where this command
+//            always wrote them, youtube/subtitles.<code>.srt, in a new project as in an old one, while
+//            languages/<code>/ has no subtitles.<code>.srt (subtitles.ts --own-in-youtube; subtitles.ts run
+//            directly rewrites that file in place while it is there, and writes languages/<code>/ when it
+//            isn't). A run with nothing to show writes and removes nothing (exit 2), naming the files left.
+//            What it forwards to is said on stderr, so stdout holds only what subtitles.ts prints (--print).
 // <dir> is the package folder: thumbnail-1.png ... and title.txt, description.txt, tags.txt. In an audara project,
 // --video <video> means videos/<video>/youtube/, previews go to out/<video>/youtube/, and the video's length is
-// read from its render (out/<video>/<video>.mp4), else as the engine resolves it (ffprobe for media).
+// read from its render (out/<video>/<video>.mp4), else as the engine resolves it, in the whole frames the render
+// will make (ffprobe for media).
 // Chrome: CHROME_PATH, else the usual install places, else Microsoft Edge (also Chromium).
 //
 // The limits and sizes below were checked against YouTube's help pages on 2026-10-12 (references/youtube.md).
 
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -79,7 +133,8 @@ const rest = argv.slice(1);
 const VALUED = new Set(['size', 'scale', 'out', 'video', 'title', 'channel', 'duration', 'niche', 'lang', 'root', 'search', 'n', 'region', 'line']);
 const opts = new Map<string, string>();
 const positional: string[] = [];
-for (let i = 0; i < rest.length; i++) {
+// (srt forwards its options to soundtrack's subtitles.ts, which reads them)
+for (let i = 0; i < rest.length && mode !== 'srt'; i++) {
   const a = rest[i];
   if (!a.startsWith('--')) { positional.push(a); continue; }
   const k = a.slice(2);
@@ -98,8 +153,9 @@ const opt = (k: string, d?: string) => opts.get(k) ?? d;
 
 function fail(msg: string): never { console.error(`youtube: ${msg}`); process.exit(2); }
 function usage(): never {
-  const head = readFileSync(import.meta.path, 'utf8').split('\n').slice(1).filter((l) => l.startsWith('//')).map((l) => l.slice(3));
-  console.log(head.join('\n'));
+  const lines = readFileSync(import.meta.path, 'utf8').split(/\r?\n/).slice(1);
+  const end = lines.findIndex((l) => !l.startsWith('//'));
+  console.log(lines.slice(0, end < 0 ? lines.length : end).map((l) => l.slice(3)).join('\n'));
   process.exit(0);
 }
 if (!mode || opts.has('help') || mode === 'help') usage();
@@ -414,7 +470,7 @@ class Page {
       format, ...(format === 'jpeg' ? { quality } : {}), clip: { x: 0, y: 0, width, height, scale: 1 }, captureBeyondViewport: true,
     }, this.sessionId, 120_000);
     mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, Buffer.from(r.data, 'base64'));
+    writeNew(file, Buffer.from(r.data, 'base64'));
   }
 }
 
@@ -481,6 +537,20 @@ function sizeOpt(s: string): [number, number] {
   return [+m[1], +m[2]];
 }
 function readText(file: string): string { return readFileSync(file, 'utf8').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n'); }
+/** A file written whole, as a new file beside it renamed over it (as subtitles.ts writes): another name of the old
+ *  file (a hard link: a thumbnail linked to an image kept elsewhere) keeps its bytes, never the new ones. The name
+ *  beside it is removed first and made new (wx), so one left there, a hard link too, is never written through. */
+function writeNew(file: string, data: string | Uint8Array) {
+  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.tmp`);
+  try {
+    rmSync(tmp, { force: true });
+    writeFileSync(tmp, data, { flag: 'wx' });
+    renameSync(tmp, file);
+  } catch (e) {
+    try { rmSync(tmp, { force: true }); } catch {}
+    throw e;
+  }
+}
 function chars(s: string): number { return [...s].length; }
 function esc(s: string): string { return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!)); }
 function clock(sec: number): string {
@@ -559,8 +629,8 @@ function locate(): { dir: string; video?: string; proj?: string; outDir: string 
   return { dir, outDir: path.resolve(opt('out', path.join(dir, 'preview'))!) };
 }
 
-/** The video's length in seconds: --duration, else its final render, else as the engine resolves it. */
-function videoLength(dir: string, video?: string, proj?: string): { seconds?: number; from: string } {
+/** The video's length in seconds: --duration, else its final render, else where the render will end it. */
+async function videoLength(dir: string, video?: string, proj?: string): Promise<{ seconds?: number; from: string }> {
   const given = opt('duration');
   if (given) {
     const s = parseClock(given);
@@ -579,25 +649,13 @@ function videoLength(dir: string, video?: string, proj?: string): { seconds?: nu
     // the final render first: it is what gets uploaded
     const render = path.join(proj, 'out', video, `${video}.mp4`);
     if (existsSync(render)) { const s = probe(render); if (s) return { seconds: s, from: `out/${video}/${video}.mp4` }; }
-    // then as the engine resolves it (src/engine/soundtrack.ts, resolveDuration): video.json's duration, the end
-    // of a list of audio segments, data/audio.json's duration, the single audio file's own length
-    const later = '(a render, once there, is read instead)';
-    try {
-      const vj = JSON.parse(readText(path.join(vdir, 'video.json')));
-      if (typeof vj.duration === 'number' && vj.duration > 0) return { seconds: vj.duration, from: `video.json ${later}` };
-      if (Array.isArray(vj.audio) && vj.audio.length) {
-        const end = Math.max(...vj.audio.map((s: { at?: number; dur?: number }) => (+(s?.at ?? 0) || 0) + (+(s?.dur ?? 0) || 0)));
-        if (end > 0) return { seconds: end, from: `video.json's audio segments ${later}` };
-      }
-      const data = path.join(vdir, 'data', 'audio.json');
-      if (existsSync(data)) {
-        try { const d = JSON.parse(readText(data)); if (typeof d.duration === 'number' && d.duration > 0) return { seconds: d.duration, from: `data/audio.json ${later}` }; } catch {}
-      }
-      if (typeof vj.audio === 'string') {
-        const a = path.resolve(vdir, vj.audio);
-        if (existsSync(a)) { const s = probe(a); if (s) return { seconds: s, from: `its audio, ${vj.audio} ${later}` }; }
-      }
-    } catch {}
+    // then where the render will end it (soundtrack's heard.ts: the length as the engine resolves it, video.json's
+    // duration, the end of its last audio segment, data/audio.json's duration, the single audio file's own length,
+    // in the whole frames render.ts makes of it at video.json's fps: 4.015 s at 30 fps ends at 4.000 s)
+    if (existsSync(path.join(vdir, 'video.json'))) {
+      const e = (await heard()).renderedLength(vdir);
+      if (e.seconds) return { seconds: e.seconds, from: `${e.from} (a render, once there, is read instead)` };
+    }
   }
   const media = existsSync(dir) ? readdirSync(dir).find((f) => /\.(mp4|mov|mkv|webm)$/i.test(f)) : undefined;
   if (media) { const s = probe(path.join(dir, media)); if (s) return { seconds: s, from: media }; }
@@ -681,9 +739,9 @@ async function shoot() {
   if (outIsFile && sources.length > 1) fail('--out names one file, but there are several pages: give a folder');
   if (outIsFile && /\.jpe?g$/i.test(out!) !== Boolean(jpg)) fail(`--out ${out}: its extension doesn't match the format (${jpg ? 'JPEG with --jpg' : 'PNG without --jpg'})`);
   const dests = sources.map((src) => out ? (outIsFile ? path.resolve(out) : path.join(path.resolve(out), path.basename(src).replace(/\.html?$/i, ext))) : src.replace(/\.html?$/i, ext));
-  // (two pages with one name, into one folder, would overwrite each other: refused before anything is drawn;
-  // Windows and macOS don't tell A.png from a.png, Linux does)
-  const same = (a: string, b: string) => process.platform === 'linux' ? a === b : a.toLowerCase() === b.toLowerCase();
+  // (two pages with one name, into one folder, would overwrite each other: refused before anything is drawn. Told by
+  // what each place is; where that can't be told, one: Windows and macOS don't tell A.png from a.png, Linux does)
+  const same = (a: string, b: string) => samePlaceAs(a, b) !== false;
   const clash = dests.filter((d, i) => dests.findIndex((e) => same(e, d)) !== i);
   if (clash.length) fail(`two pages would write the same image (${[...new Set(clash)].map((d) => path.relative(ROOT, d)).join(', ')}): rename one, or shoot them into separate folders`);
   // errors: the image isn't what the page asked for (a file missing, a face not drawing); notes: advice
@@ -812,7 +870,7 @@ async function preview() {
   const lang = opt('lang', /[ãõçáéíóúâêô]/i.test(title + description.slice(0, 300)) ? 'pt' : 'en') as Lang;
   if (!WORDS[lang]) fail(`--lang ${lang}: use ${Object.keys(WORDS).join(', ')}`);
   const w = WORDS[lang];
-  const len = videoLength(dir, video, proj);
+  const len = await videoLength(dir, video, proj);
   const duration = len.seconds ? clock(len.seconds) : '';
   const { others, note } = nicheFolder(opt('niche'));
   const ours = thumbs.map((t) => fileUrl(t));
@@ -1072,7 +1130,7 @@ async function niche() {
         const buf = Buffer.from(await r.arrayBuffer());
         if (buf.length < 2000) continue; // the small grey stand-in YouTube serves for a size a video lacks
         file = `${id}.jpg`;
-        writeFileSync(path.join(outDir, file), buf);
+        writeNew(path.join(outDir, file), buf);
         break;
       } catch {}
     }
@@ -1082,7 +1140,7 @@ async function niche() {
     list.push(entry);
     added.push(entry);
   }
-  writeFileSync(listFile, JSON.stringify(list, null, 2) + '\n');
+  writeNew(listFile, JSON.stringify(list, null, 2) + '\n');
   console.log(`${path.relative(ROOT, listFile) || listFile}: ${added.length} added, ${updated.length} updated, ${list.length} in all${key ? '' : ' (titles and channels from oEmbed; YOUTUBE_API_KEY adds views, lengths and how each did against its channel)'}`);
   const shown = [...added, ...updated];
   const score = (o: Record<string, unknown>) => (o.vsChannel as number | undefined) ?? (o.vsSubscribers as number | undefined) ?? -1;
@@ -1096,373 +1154,142 @@ async function niche() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// srt: timed subtitles (SubRip) from the narration's timed words
-
-// Subtitle lines and reading speeds, adult programs, from Netflix's timed-text style guides (partnerhelp.netflixstudios
-// .com, read 2026-11-17; references/languages.md has the links): 42 characters a line for most languages, Japanese 13
-// full-width, Korean and Chinese 16; 17 characters a second for most, English and Arabic 20, Hindi and Bengali 22,
-// Korean 12, Chinese 9, Japanese 4. On screen 5/6 s to 7 s, two frames apart. The speeds are reported, not enforced:
-// these subtitles carry the narration word for word.
-type SubRule = { line: number; cps: number; spaced: boolean };
-const SUB_RULES: Record<string, SubRule> = {
-  en: { line: 42, cps: 20, spaced: true }, ar: { line: 42, cps: 20, spaced: true },
-  hi: { line: 42, cps: 22, spaced: true }, bn: { line: 42, cps: 22, spaced: true },
-  ja: { line: 13, cps: 4, spaced: false }, ko: { line: 16, cps: 12, spaced: true }, zh: { line: 16, cps: 9, spaced: false },
-};
-const SUB_DEFAULT: SubRule = { line: 42, cps: 17, spaced: true };
-const SUB_MIN = 5 / 6, SUB_MAX = 7, SUB_LINGER = 0.25, SUB_PAUSE = 1.0;
-const subRule = (code: string): SubRule => {
-  const r = SUB_RULES[code.split('-')[0].toLowerCase()] ?? SUB_DEFAULT;
-  const line = opt('line') ? +opt('line')! : r.line;
-  if (!(line >= 8 && line <= 80)) fail(`--line ${opt('line')}: characters a line, 8 to 80`);
-  return { ...r, line };
-};
-const graphemes = (s: string, lang: string) => [...new Intl.Segmenter(lang, { granularity: 'grapheme' }).segment(s)].length;
-// (the sentence and clause ends dub.py splits on: ., !, ?, ... and their CJK, Arabic and Devanagari forms)
-const SENT_END = /[.!?…。！？؟।॥]+["'”’»」』)\]]*$/;
-const CLAUSE_END = /[,;:—–、，；：،]["'”’»)\]]*$/;
-const NOT_END = /^(\d{1,2}\.|mr\.|mrs\.|ms\.|dr\.|st\.|sr\.|sra\.|jr\.|vs\.|e\.g\.|i\.e\.|z\.b\.|bzw\.|ca\.|nr\.|prof\.)$/i;
-type Tok = { text: string; start: number; end: number; sent: boolean; clause: boolean; space?: boolean };
-// (a Japanese line or subtitle doesn't open on a particle or an ending: は, を, から, ます)
-const noStart = (t: Tok, lang: string) => lang === 'ja' && /^(は|が|を|に|で|と|も|へ|の|から|まで|より|って|ます|です|た|て)/.test(t.text);
-type Cue = { start: number; end: number; lines: string[]; toks: Tok[]; note?: boolean };
-// (a language written without spaces keeps a space the text has between two words in another script: "Claude Code"
-// and "C++ Builder", not "ClaudeCode", which two Chinese and Japanese packages had to fix by hand; a space beside its
-// own characters or marks, as after a sentence's last mark for the dub's timing, is left out)
-// (fullwidth punctuation is theirs; fullwidth letters and digits, as in ＮＨＫ ＢＳ, are another script's, and Korean
-// keeps its spaces: 오징어 게임)
-const CJK = '(?:[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\u3000-\\u303f]|(?![\\uff10-\\uff19\\uff21-\\uff3a\\uff41-\\uff5a])[\\uff00-\\uffef])';
-const CJK_END = new RegExp(`${CJK}$`, 'u'), CJK_START = new RegExp(`^${CJK}`, 'u');
-const joinWords = (ts: Tok[], spaced: boolean) => spaced ? ts.map((t) => t.text).join(' ')
-  : ts.reduce((s, t) => s + (s && t.space && !CJK_END.test(s) && !CJK_START.test(t.text) ? ' ' : '') + t.text, '');
-
-function toks(words: { w: string; start: number; end: number }[], lang: string, spaced: boolean): Tok[] {
-  const out: Tok[] = [];
-  const seg = new Intl.Segmenter(lang, { granularity: 'word' });
-  for (const w of words) {
-    const text = String(w.w ?? '').trim();
-    if (!text) continue;
-    const sent = SENT_END.test(text) && !NOT_END.test(text), clause = CLAUSE_END.test(text);
-    // a word with no spaces in it for a whole phrase (Japanese, Chinese): cut at its words, the time shared by length
-    const parts = !spaced && graphemes(text, lang) > 4 ? glue([...seg.segment(text)].map((s) => s.segment))
-      : [{ text, space: false }];
-    const total = parts.reduce((n, p) => n + graphemes(p.text, lang), 0) || 1;
-    let acc = 0;
-    parts.forEach((p, k) => {
-      const a = w.start + (w.end - w.start) * acc / total;
-      acc += graphemes(p.text, lang);
-      const b = w.start + (w.end - w.start) * acc / total;
-      const last = k === parts.length - 1;
-      out.push({ text: p.text, start: a, end: b, sent: last ? sent : SENT_END.test(p.text),
-        clause: last ? clause : CLAUSE_END.test(p.text), space: k === 0 || p.space });
-    });
-  }
-  return out;
-}
-
-/** Word segments with their punctuation kept on the word before (a line never starts with 、 or 。) or, for an
- *  opening bracket or quote, on the word after, each saying whether the text had a space before it: a space stays
- *  on the side it was on ("MIT (USA)", "a / b"). */
-function glue(parts: string[]): { text: string; space: boolean }[] {
-  const out: { text: string; space: boolean }[] = [];
-  let space = false, open = '', openSpace = false;
-  for (const p of parts) {
-    const t = p.trim();
-    if (!t) { space = true; continue; }
-    const punct = /^[\p{P}\s]+$/u.test(p);
-    if (punct && /^[\p{Ps}\p{Pi}]/u.test(t)) { if (!open) openSpace = space; open += t; space = false; continue; }
-    if (open && space) { out.push({ text: open, space: openSpace }); open = ''; }  // (« Bonjour »: its space kept)
-    if (punct && out.length && !space && !open) { out[out.length - 1].text += t; continue; }
-    out.push({ text: open + t, space: open ? openSpace : space });
-    open = '';
-    space = false;
-  }
-  if (open) out.push({ text: open, space: openSpace });
-  return out;
-}
-
-/** The best two lines for a cue (or one), within `line` graphemes each: a break after punctuation when there is one,
- *  the lines as even as can be, the bottom one the longer. null when the words don't fit in two. */
-function breakLines(ts: Tok[], lang: string, rule: SubRule): string[] | null {
-  const join = (a: Tok[]) => joinWords(a, rule.spaced);
-  const whole = join(ts);
-  if (graphemes(whole, lang) <= rule.line) return [whole];
-  let best: { cost: number; lines: string[] } | null = null;
-  for (let k = 1; k < ts.length; k++) {
-    const a = join(ts.slice(0, k)), b = join(ts.slice(k));
-    const la = graphemes(a, lang), lb = graphemes(b, lang);
-    if (la > rule.line || lb > rule.line) continue;
-    // (a break after punctuation is best; in Japanese, after a particle: a line doesn't start with は, を or から)
-    const after = ts[k - 1].clause || ts[k - 1].sent ? rule.line / 3
-      : lang === 'ja' && /(は|が|を|に|で|と|も|へ|から|まで|より|って)$/.test(ts[k - 1].text) ? rule.line / 4 : 0;
-    const before = noStart(ts[k], lang) ? rule.line / 2 : 0;
-    const cost = Math.abs(la - lb) + (la > lb ? 2 : 0) - after + before;
-    if (!best || cost < best.cost) best = { cost, lines: [a, b] };
-  }
-  return best?.lines ?? null;
-}
-
-function buildCues(all: Tok[], lang: string, rule: SubRule, gap: number): { cues: Cue[]; long: string[] } {
-  const cues: Cue[] = [];
-  const long: string[] = [];
-  let cur: Tok[] = [];
-  const close = (n = cur.length) => {
-    const part = cur.slice(0, n);
-    cur = cur.slice(n);
-    if (!part.length) return;
-    let lines = breakLines(part, lang, rule);
-    if (!lines) { // one word longer than two lines: kept whole, reported
-      lines = [joinWords(part, rule.spaced)];
-      long.push(lines[0]);
-    }
-    cues.push({ start: part[0].start, end: part[part.length - 1].end, lines, toks: part });
-  };
-  for (const t of all) {
-    if (cur.length && t.start - cur[cur.length - 1].end > SUB_PAUSE) close();
-    // too long with the next word: end the cue at its last clause when that leaves it at least a third full, else
-    // where it overflows, and again until what is left fits with the word (a part of a cue that fit always fits)
-    while (cur.length && (!breakLines([...cur, t], lang, rule) || t.end - cur[0].start > SUB_MAX)) {
-      let k = -1;
-      for (let i = cur.length - 1; i >= 1; i--) if (cur[i - 1].clause) { k = i; break; }
-      const used = k > 0 ? graphemes(joinWords(cur.slice(0, k), rule.spaced), lang) : 0;
-      let at = k > 0 && used >= rule.line * 2 / 3 ? k : cur.length;
-      // the next subtitle would open on a particle: end this one a word earlier
-      while (at > 1 && noStart(at < cur.length ? cur[at] : t, lang)) at--;
-      close(at);
-    }
-    cur.push(t);
-    if (t.sent) close();
-  }
-  close();
-  // a cue too short to read joins its neighbour when the two fit and nearly touch
-  for (let i = 0; i < cues.length; i++) {
-    const c = cues[i];
-    if (c.end - c.start >= SUB_MIN) continue;
-    for (const j of [i + 1, i - 1]) {
-      const d = cues[j];
-      if (!d || Math.abs((j > i ? d.start - c.end : c.start - d.end)) > 0.5) continue;
-      const ts = j > i ? [...c.toks, ...d.toks] : [...d.toks, ...c.toks];
-      const lines = breakLines(ts, lang, rule);
-      if (!lines || ts[ts.length - 1].end - ts[0].start > SUB_MAX) continue;
-      const merged = { start: ts[0].start, end: ts[ts.length - 1].end, lines, toks: ts };
-      cues.splice(Math.min(i, j), 2, merged);
-      i = Math.min(i, j) - 1;
-      break;
-    }
-  }
-  // timing: shown from the first word, a little past the last, long enough to read where the next leaves room,
-  // at least 5/6 s where it can be, two frames before the next
-  for (let i = 0; i < cues.length; i++) {
-    const c = cues[i], next = cues[i + 1], prev = cues[i - 1];
-    const room = next ? next.start - gap : Infinity;
-    const n = graphemes(c.lines.join(''), lang);
-    const want = Math.max(c.end + SUB_LINGER, c.start + Math.max(SUB_MIN, n / rule.cps));
-    c.end = Math.min(want, c.end + 1.5, room, c.start + SUB_MAX);
-    if (c.end - c.start < SUB_MIN && prev) c.start = Math.max(prev.end + gap, Math.min(c.start, c.end - SUB_MIN));
-    c.end = Math.max(c.end, c.start + 0.2);
-  }
-  return { cues, long };
-}
-
-/** A note's time: seconds (12.5), m:ss or m:ss.s (0:08.5), or h:mm:ss. */
-function noteTime(t: string): number | undefined {
-  const m = /^(\d+):(\d{2}(?:\.\d+)?)$/.exec(t);
-  return m && +m[2] < 60 ? +m[1] * 60 + +m[2] : parseClock(t);
-}
-
-function stampSrt(t: number): string {
-  const ms = Math.max(0, Math.round(t * 1000));
-  const h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60;
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')},${String(ms % 1000).padStart(3, '0')}`;
-}
-
-type WordsDoc = { lines?: { text?: string; words?: { w: string; start: number; end: number; spoken?: string }[] }[]; source?: any };
-
-function readJson(file: string): any {
-  try { return JSON.parse(readText(file)); } catch (e) { fail(`${file}: not readable JSON (${(e as Error).message})`); }
-}
-
-/** Where data/words.json's times sit in the video, as the video's mix recorded them: their shift (a voice placed
- *  later), and the stretch where the mix plays the voice block they were timed to (from its start, 0 s at the
- *  earliest, to its end: its "from" and "dur" and the mix's end cut it). Else no shift, and the whole video. */
-function wordsTiming(vdir: string): { shift: number; from: number; to: number } {
-  const rec = path.join(vdir, 'audio', 'mix.wav.request.json');
-  const whole = { shift: 0, from: 0, to: Infinity };
-  if (!existsSync(rec)) return whole;
-  try {
-    const res = JSON.parse(readText(rec))?.resolved ?? {};
-    const td = res.timing_data?.['words.json'] ?? {};
-    const m = /^voice(?:\[(\d+)\])?$/.exec(String(td.layer ?? ''));
-    const row = m ? res.voice?.[+(m[1] ?? 0)] : undefined;
-    const ok = row && typeof row.end === 'number';
-    return { shift: +(td.shift_s ?? 0) || 0, from: ok ? Math.max(0, +row.at || 0) : 0, to: ok ? row.end : Infinity };
-  } catch { return whole; }
-}
-
-/** Whether any of the video's narration is heard in it: a word of data/words.json inside the stretch its mix plays
- *  it, before the video's end. One that never plays (a voice block after the end) has no subtitles to give. */
-function narrationHeard(vdir: string, video: string, proj: string): boolean {
-  const wordsFile = path.join(vdir, 'data', 'words.json');
-  if (!existsSync(wordsFile)) return false;
-  let doc: WordsDoc;
-  try { doc = JSON.parse(readText(wordsFile)); } catch { return true; } // (unreadable: srt says why)
-  const { shift, from, to } = wordsTiming(vdir);
-  const hi = Math.min(to, videoLength(path.join(vdir, 'youtube'), video, proj).seconds ?? Infinity);
-  return hi > from && (doc.lines ?? []).some((l) => (l.words ?? []).some((w) => typeof w.start === 'number' && w.end + shift > from && w.start + shift < hi));
-}
-
-function paragraphsOf(file: string): string[] {
-  return readText(file).split(/\n\s*\n/).map((p) => p.split(/\s+/).filter(Boolean).join(' ')).filter(Boolean);
-}
-
-function sentencesOf<T extends { w: string }>(ws: T[]): T[][] {
-  const out: T[][] = []; let cur: T[] = [];
-  for (const w of ws) { cur.push(w); if (SENT_END.test(w.w) && !NOT_END.test(w.w)) { out.push(cur); cur = []; } }
-  if (cur.length) out.push(cur);
-  return out;
-}
+// srt: moved to the soundtrack skill's scripts/subtitles.ts (0.24.0), since subtitles serve every place a video goes.
+// This forwards to it, for projects and notes that call it here.
 
 async function srt() {
-  const video = opt('video'), code = opt('lang');
-  if (!video || !code) fail('srt needs --video <video> --lang <code>: the video\'s own language (from data/words.json) or a translation in youtube/<code>/narration.txt');
-  if (!/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(code)) fail(`--lang ${code}: a language code such as pt-BR, es, ja or zh-Hans`);
-  const vdir = path.join(ROOT, 'videos', video);
-  if (!existsSync(path.join(vdir, 'video.json'))) fail(`--video ${video}: no videos/${video}/video.json in ${ROOT}`);
-  const lang = code.split('-')[0].toLowerCase();
-  const rule = subRule(code);
-  let fps = 30;
-  try { fps = +JSON.parse(readText(path.join(vdir, 'video.json'))).fps || 30; } catch {}
-  const gap = 2 / fps;
-  const wordsFile = path.join(vdir, 'data', 'words.json');
-  if (!existsSync(wordsFile)) fail(`videos/${video}/data/words.json doesn't exist: subtitles are timed on the narration's words (the soundtrack skill's eleven.py tts or align.py writes them)`);
-  const { shift, from: plays, to: stops } = wordsTiming(vdir);
-  const orig: WordsDoc = readJson(wordsFile);
-  // (in video time, as spoken; words the mix doesn't play, before 0 s or outside the narration's block, aren't in
-  // the video, and are left out once split into words, after a translation's sentences are matched to these)
-  const full = (orig.lines ?? []).map((l) => (l.words ?? []).filter((w) => typeof w.start === 'number').map((w) => ({ w: String(w.w), start: w.start + shift, end: w.end + shift })));
-  let heardFrom = plays, heardTo = stops; // (where the words are heard: the narration's block, or a dub's whole track)
-  const len = videoLength(path.join(vdir, 'youtube'), video, ROOT);
-  const end = len.seconds ?? Infinity;
-  // (a word heard between a and b; a window that ends before it starts, a voice block placed after the video's end,
-  // holds no word at all)
-  const at = (t: { start: number; end: number }, a: number, b: number) => b > a && t.end > a && t.start < b;
-  const pkg = path.join(vdir, 'youtube', code);
-  const narration = path.join(pkg, 'narration.txt');
-  const placedFile = path.join(vdir, 'dub', code, 'data', 'words-placed.json');
-  let words: { w: string; start: number; end: number }[] = [];
-  let from = '';
-  let out = '';
-  const notes: string[] = [];
-  if (!existsSync(narration)) {
-    words = full.flat();
-    from = `the video's own narration, videos/${video}/data/words.json${shift ? ` (+${shift.toFixed(3)} s, as the mix places it)` : ''}`;
-    out = path.join(vdir, 'youtube', `subtitles.${code}.srt`);
-  } else {
-    const paras = paragraphsOf(narration);
-    if (paras.length !== full.length) fail(`youtube/${code}/narration.txt has ${paras.length} paragraphs and the narration ${full.length} lines: one paragraph per line, in order`);
-    out = path.join(pkg, `subtitles.${code}.srt`);
-    let placed: WordsDoc | undefined;
-    if (existsSync(placedFile)) {
-      placed = readJson(placedFile);
-      // (the text it was placed from: dub.py records it, since words its mix trims are left out on purpose; an older
-      // placement is checked by its words)
-      const said: string[] = Array.isArray(placed!.source?.paragraphs) ? placed!.source.paragraphs.map(String)
-        : (placed!.lines ?? []).map((l) => (l.words ?? []).map((w) => w.w).join(' '));
-      const fresh = said.length === paras.length && said.every((s, i) => s.replace(/\s+/g, '') === paras[i].replace(/\s+/g, ''));
-      if (!fresh) { notes.push(`the dub in videos/${video}/dub/${code}/ was placed from another text than narration.txt: timed on the original instead (place the dub again to time them on its voice)`); placed = undefined; }
-    }
-    if (placed) {
-      words = (placed.lines ?? []).flatMap((l) => (l.words ?? []).map((w) => ({ w: String(w.w), start: w.start, end: w.end })));
-      heardFrom = 0; heardTo = Infinity;
-      from = `youtube/${code}/narration.txt, timed on its dubbed voice (videos/${video}/dub/${code}/data/words-placed.json)`;
-    } else {
-      // each translated sentence shown while its original sentence is spoken (the paragraph's, when they don't match)
-      let whole = 0, trimmedOut = 0;
-      paras.forEach((p, i) => {
-        const tw = p.split(' ').map((w) => ({ w, start: 0, end: 0 }));
-        const os = sentencesOf(full[i]), ts = sentencesOf(tw);
-        const pairs: [typeof tw, number, number, typeof full[number]][] = [];
-        if (os.length && os.length === ts.length) ts.forEach((s, k) => pairs.push([s, os[k][0].start, os[k][os[k].length - 1].end, os[k]]));
-        else if (full[i].length) { pairs.push([tw, full[i][0].start, full[i][full[i].length - 1].end, full[i]]); whole++; }
-        for (const [s, a, b, ows] of pairs) {
-          const n = s.reduce((x, w) => x + graphemes(w.w, lang) + 1, 0);
-          let acc = 0;
-          // (the sentence's time shared by length, each word up to the next, with no gap between them: wherever the
-          // original is heard, so is its translation)
-          for (const w of s) { w.start = a + (b - a) * acc / n; acc += graphemes(w.w, lang) + 1; w.end = a + (b - a) * acc / n; }
-          // (a sentence none of whose words the video plays isn't shown, though its span may reach into what it
-          // plays, through a pause; one it cuts in part, where it plays)
-          if (ows.some((w) => at(w, plays, Math.min(stops, end)))) words.push(...s);
-          else trimmedOut++;
-        }
+  const script = path.resolve(import.meta.dir, '..', '..', 'soundtrack', 'scripts', 'subtitles.ts');
+  if (!existsSync(script)) fail(`srt moved to the soundtrack skill's scripts/subtitles.ts, which isn't at ${script}: run it from there`);
+  // (the video's own subtitles where this command always wrote them, youtube/subtitles.<code>.srt, while
+  // languages/<code>/ has none: the same place every run, also after one that removed the file)
+  const own = !['--out', '--words', '--help', '-h'].some((a) => rest.includes(a)) ? ['--own-in-youtube'] : [];
+  const args = [...rest, ...own, ...(rest.includes('--root') ? [] : ['--root', ROOT])];
+  // (said on stderr: stdout is subtitles.ts's alone, the bytes --print gives)
+  console.error(`(youtube.ts srt is soundtrack's subtitles.ts now: bun ${path.relative(ROOT, script).replace(/\\/g, '/')} ${[...rest, ...own].join(' ')})`);
+  const r = Bun.spawnSync([process.execPath, script, ...args], { stdout: 'inherit', stderr: 'inherit' });
+  process.exit(r.exitCode ?? 1);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// where the narration is heard: soundtrack's scripts/heard.ts, beside this skill, the rule its subtitles.ts and
+// shorts.ts snap read too (and where the video ends as the render will make it)
+
+const HEARD_TS = path.resolve(import.meta.dir, '..', '..', 'soundtrack', 'scripts', 'heard.ts');
+let heardModule: typeof import('../../soundtrack/scripts/heard.ts') | undefined;
+async function heard(): Promise<typeof import('../../soundtrack/scripts/heard.ts')> {
+  if (!existsSync(HEARD_TS)) fail(`where a video's narration is heard and how long the video is are read by the soundtrack skill's scripts/heard.ts, which isn't at ${HEARD_TS}: install the whole audara-studio plugin, its skills side by side`);
+  return heardModule ??= await import(HEARD_TS);
+}
+
+// what soundtrack's subtitles.ts, beside heard.ts, writes now for a language of a video (--print: nothing written),
+// each asked once. check decides from it alone whether a language's subtitles are current, rather than say again
+// what that run writes: its own copy of those rules let spoken cues through, review after review
+const SUBTITLES_TS = path.join(path.dirname(HEARD_TS), 'subtitles.ts');
+type Printed = { run: string; out?: Buffer; kept?: boolean; none?: boolean; why?: string };
+const prints = new Map<string, Promise<Printed>>();
+// (as many runs at once as the machine has cores, the rest waiting their turn)
+let running = 0;
+const waiting: (() => void)[] = [];
+async function inTurn<T>(job: () => Promise<T>): Promise<T> {
+  if (running >= Math.max(2, os.availableParallelism?.() ?? os.cpus().length)) await new Promise<void>((go) => waiting.push(go));
+  running++;
+  try { return await job(); } finally { running--; waiting.shift()?.(); }
+}
+/** soundtrack's subtitles.ts with `args`, as a command to run from anywhere: always with --root and the project's
+ *  folder (`proj`), resolved, since the run writes in the folder it runs in, and where check runs can't be compared
+ *  with it safely (run from another project, it replaced that one's subtitles; in a folder that minds case, Test and
+ *  test compared as one). An argument with anything but plain letters, digits and - _ . / is in single quotes,
+ *  which bash, zsh and PowerShell all take as they are ($ never expanded: a project named Test$Cut was read as
+ *  Test). One holding a single quote can't be quoted so in all three: the arguments are given as a list then, and
+ *  said to be one, not a line to paste. */
+function subsCommand(proj: string | undefined, args: string[]): string {
+  const all = [...args, ...(proj ? ['--root', path.resolve(proj)] : [])];
+  if (all.some((a) => a.includes('\''))) return `soundtrack's subtitles.ts with the arguments ${JSON.stringify(all)} (a list of its arguments, not a line for a shell: one holds a single quote)`;
+  return `soundtrack's subtitles.ts ${all.map((a) => (/^[A-Za-z0-9_\-./]+$/.test(a) ? a : `'${a}'`)).join(' ')}`;
+}
+/** subtitles.ts --video `video` --lang `code` --print in project `proj` (--duration as check was given it): `run`,
+ *  the command that writes them, from the same arguments; the bytes it would write (`kept`: exit 4, where its run
+ *  keeps a file there unless it holds those bytes); `none`, nothing to write (exit 3); `why`, why it stops (exit 2),
+ *  or can't be run. Each asked once, all at the same time (a package of 16 languages waits for one run, not 16).
+ *  Stopped only for a translated sentence the video plays in part, asked again with --as-heard: that file was made
+ *  so (the run writes none without it), and whether its words say what is heard is a finding of its own with --full
+ *  (playedInPart); taken as stopped, no such package passed whole. */
+function printedFor(proj: string, video: string, code: string, asHeard = false): Promise<Printed> {
+  const k = `${proj}\n${video}\n${code}${asHeard ? '\n--as-heard' : ''}`;
+  if (!prints.has(k)) prints.set(k, (async (): Promise<Printed> => {
+    const given = ['--video', video, '--lang', code, ...(opt('duration') ? ['--duration', opt('duration')!] : []), ...(asHeard ? ['--as-heard'] : [])];
+    const run = subsCommand(proj, given);
+    if (!existsSync(SUBTITLES_TS)) return { run, why: `${run} says what it writes, and it isn't at ${SUBTITLES_TS}` };
+    let exit: number | null, stdout: Buffer, stderr: string;
+    try {
+      [exit, stdout, stderr] = await inTurn(async () => {
+        const r = Bun.spawn([process.execPath, SUBTITLES_TS, ...given, '--print', '--root', proj], { cwd: proj, stdout: 'pipe', stderr: 'pipe' });
+        const [o, e] = await Promise.all([new Response(r.stdout).arrayBuffer().then((b) => Buffer.from(b)), new Response(r.stderr).text()]);
+        return [await r.exited, o, e] as const;
       });
-      if (trimmedOut) notes.push(`${trimmedOut} translated sentence(s) left out: the video doesn't play their original (its mix or its end cuts the narration there)`);
-      from = `youtube/${code}/narration.txt, each sentence shown while its original is spoken (videos/${video}/data/words.json)`;
-      if (whole) notes.push(`${whole} paragraph(s) whose sentences don't match the original's one for one: shown across the original line`);
+    } catch (e) { return { run, why: `${run} couldn't be run (${(e as Error).message})` }; }
+    if (exit === 0 || exit === 4) return { run, out: stdout, kept: exit === 4 };
+    if (exit === 3) return { run, none: true };
+    if (exit === 2 && !asHeard && /--as-heard \(the translation then says what the video plays/.test(stderr)) {
+      const again = await printedFor(proj, video, code, true);
+      if (!again.why) return again;
     }
+    const lines = stderr.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const said = (lines.find((l) => l.startsWith('subtitles: ')) ?? lines.find((l) => /^(error|\w*Error)\b/.test(l)) ?? '').replace(/^subtitles: /, '');
+    return { run, why: `${run} stops${said ? ` (${said.length > 400 ? `${said.slice(0, 400)}...` : said})` : ` (exit ${exit})`}` };
+  })());
+  return prints.get(k)!;
+}
+
+/** Whether any of the video's narration is heard in it: a word of data/words.json somewhere the video plays it (its
+ *  mix, or the file it was timed on, on the video's clock), before the video's end. One that never plays (a voice
+ *  block after the end, between the segments that play the mix) has no subtitles to give. `unsure`: why that can't
+ *  be told (heard.ts's ambiguous: the file the words name with no sha256 to tell it by, a file played not there or
+ *  not read that could hold one of them, a word with no text). `words`: how many spoken words it has. */
+async function narrationHeard(vdir: string, video: string, proj: string): Promise<{ heard: boolean; unsure?: string; words: number }> {
+  const wordsFile = path.join(vdir, 'data', 'words.json');
+  if (!existsSync(wordsFile)) return { heard: false, words: 0 };
+  let doc: any;
+  try { doc = JSON.parse(readText(wordsFile)); } catch { return { heard: true, words: 0 }; } // (unreadable: subtitles.ts says why)
+  const end = (await videoLength(path.join(vdir, 'youtube'), video, proj)).seconds ?? Infinity;
+  const { wordsTiming, mapWords, spoken, wordsFlaw } = await heard();
+  // (a word whose text is blank, a timed space, says nothing: heard.ts's spoken)
+  const words = (doc?.lines ?? []).flatMap((l: any) => (l?.words ?? []).filter((w: any) => typeof w?.start === 'number' && typeof w?.end === 'number' && spoken(w)));
+  const timing = wordsTiming(vdir, doc, end);
+  // (a word whose text isn't a string, or whose time isn't a number of seconds, makes the file unreadable, whatever
+  // else it holds: heard.ts's wordsFlaw)
+  if (timing.ambiguous && (words.length || wordsFlaw(doc))) return { heard: false, unsure: timing.ambiguous, words: words.length };
+  const heardHere = end > 0 && mapWords(words as { start: number; end: number }[], timing.pieces).some((w) => w.end > 0 && w.start < end);
+  return { heard: heardHere, words: words.length };
+}
+
+/** The translated sentences of a language's narration.txt the video plays only part of (some of their original's
+ *  words not at all), each time it does, named with what is heard of it: soundtrack's heard.ts pairs them with the
+ *  original's and finds where the video plays them, as its subtitles.ts does (which stops there unless --as-heard
+ *  says the translation is of what is heard). None when where the narration is heard can't be told, or the
+ *  paragraphs aren't one a line (subtitles.ts says why). */
+async function playedInPart(vdir: string, video: string, proj: string, narration: string, code: string): Promise<string[]> {
+  const wordsFile = path.join(vdir, 'data', 'words.json');
+  if (!existsSync(wordsFile) || !existsSync(narration)) return [];
+  let doc: any;
+  try { doc = JSON.parse(readText(wordsFile)); } catch { return []; }
+  const end = (await videoLength(path.join(vdir, 'youtube'), video, proj)).seconds ?? Infinity;
+  const H = await heard();
+  const timing = H.wordsTiming(vdir, doc, end);
+  if (timing.ambiguous) return [];
+  // (each line's timed words, as subtitles.ts takes them: a blank one, saying nothing, dropped first, each line kept
+  // in its place)
+  const lines = (Array.isArray(doc?.lines) ? doc.lines : []).map((l: any) => (Array.isArray(l?.words) ? l.words : [])
+    .filter((w: any) => typeof w?.start === 'number' && H.spoken(w)).map((w: any) => ({ w: w.w as string, start: w.start, end: w.end })));
+  const paras = H.paragraphsOf(readText(narration));
+  if (paras.length !== lines.length) return [];
+  const out: string[] = [];
+  for (const p of H.sentencePairs(paras, lines, code)) for (const play of H.playsOf(p.ows, timing.pieces, 0, end)) {
+    if (!play.missing.length) continue;
+    const t0 = Math.min(...play.placed.flatMap((x) => x.words.map((w) => w.start + x.pc.off)));
+    out.push(`"${H.joinTimed(p.tw)}" (paragraph ${p.para}) at ${t0.toFixed(2)} s: the video plays "${H.heardOf(p.ows, play.missing)}" of "${H.heardOf(p.ows, [])}"`);
   }
-  // only what is heard, inside the video: words outside where they play and after the video's end go into no
-  // subtitle. Cut once a timed run with no spaces (a Japanese sentence) is split into its words, so its time isn't
-  // squeezed into what is left, and before they are grouped, so none joins a subtitle that starts in time; a word
-  // an edge cuts is cut there. (A subtitle doesn't stay past the end either: the reading time a last line would want.)
-  const all = toks(words, lang, rule.spaced);
-  const inside = all.filter((t) => at(t, heardFrom, heardTo));
-  const heard = all.filter((t) => at(t, heardFrom, Math.min(heardTo, end)))
-    .map((t) => ({ ...t, start: Math.max(heardFrom, t.start), end: Math.min(heardTo, end, t.end) }));
-  if (heard.length < inside.length) notes.push(`${inside.length - heard.length} word(s) after the video's end (${clock(end)}, from ${len.from}): left out`);
-  const built = buildCues(heard, lang, rule, gap);
-  const long = built.long;
-  const cues = built.cues;
-  // a subtitle near the end ends with the video, and starts earlier when that leaves it too short to read
-  cues.forEach((c, i) => {
-    c.end = Math.min(c.end, end);
-    if (c.end - c.start < SUB_MIN) c.start = Math.max(i ? cues[i - 1].end + gap : 0, Math.min(c.start, c.end - SUB_MIN));
-  });
-  // timed notes for words the picture shows (youtube/<code>/notes.tsv: time, seconds, text), where no subtitle is
-  const notesFile = existsSync(narration) ? path.join(pkg, 'notes.tsv') : path.join(vdir, 'youtube', `notes.${code}.tsv`);
-  let placedNotes = 0;
-  if (existsSync(notesFile)) {
-    for (const [k, raw] of readText(notesFile).split('\n').entries()) {
-      if (!raw.trim() || raw.trim().startsWith('#')) continue;
-      const [t, d, ...txt] = raw.split('\t');
-      const a = noteTime(t?.trim() ?? ''), len = +(d ?? '');
-      if (a === undefined || !(len > 0) || !txt.join('\t').trim()) fail(`${path.basename(notesFile)} line ${k + 1}: time<TAB>seconds<TAB>text`);
-      // (what is already there, narration and the notes placed so far, in order)
-      const prev = [...cues].reverse().find((c) => c.start <= a), next = cues.find((c) => c.start > a);
-      const s = Math.max(a, prev ? prev.end + gap : 0), e = Math.min(a + len, next ? next.start - gap : Infinity);
-      if (e - s < 1) { notes.push(`note at ${clock(a)} dropped: under a second free of narration there`); continue; }
-      const text = txt.join(' ').trim();
-      const lines = breakLines(toks(text.split(/\s+/).map((w) => ({ w, start: s, end: e })), lang, rule.spaced), lang, rule) ?? [text];
-      if (s >= end || Math.min(e, end) - s < 1) { notes.push(`note at ${clock(a)} dropped: under a second free of narration before the video's end`); continue; }
-      cues.push({ start: s, end: Math.min(e, end), lines, toks: [], note: true });
-      cues.sort((x, y) => x.start - y.start);
-      placedNotes++;
-    }
-    cues.sort((x, y) => x.start - y.start);
-  }
-  const rel = path.relative(ROOT, out).replace(/\\/g, '/');
-  if (!cues.length) {
-    // nothing heard in the video and no note: no file to upload (an empty one is no subtitles at all), and none left
-    // from before
-    if (existsSync(out)) rmSync(out);
-    console.log(`No subtitles: none of the narration is heard in the video (its mix doesn't play it before the video's end), and there is no note, so there is no ${rel} to upload.`);
-    for (const n of notes) console.log(`  note: ${n}`);
-    return;
-  }
-  const body = cues.map((c, i) => `${i + 1}\n${stampSrt(c.start)} --> ${stampSrt(c.end)}\n${c.lines.join('\n')}\n`).join('\n');
-  mkdirSync(path.dirname(out), { recursive: true });
-  writeFileSync(out, body, 'utf8');
-  // the report: what was read, and how fast it reads
-  const speeds = cues.filter((c) => !c.note).map((c) => ({ c, cps: graphemes(c.lines.join(''), lang) / Math.max(0.1, c.end - c.start) }));
-  const sorted = speeds.map((x) => x.cps).sort((a, b) => a - b);
-  const median = sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0;
-  const fast = speeds.filter((x) => x.cps > rule.cps).sort((a, b) => b.cps - a.cps);
-  console.log(`${rel}: ${cues.length} subtitles${placedNotes ? ` (${placedNotes} of them notes for words on screen)` : ''}, ${cues.length ? `${clock(cues[0].start)} to ${clock(cues[cues.length - 1].end)}` : 'none'}; from ${from}.`);
-  console.log(`  lines of ${rule.line} characters at most, two a subtitle${opt('line') ? ' (--line)' : ''}; plain UTF-8 SubRip, as YouTube reads it.`);
-  console.log(`  reading speed: ${median.toFixed(1)} characters a second on median; ${fast.length} over ${rule.cps} (the ${lang} guide's adult speed)${fast.length ? `, the fastest ${fast[0].cps.toFixed(1)} at ${clock(fast[0].c.start)}` : ''}. They carry the narration word for word, so a fast voice reads fast.`);
-  if (long.length) console.log(`  ${long.length} subtitle(s) with a word too long for two lines, kept whole: ${long.slice(0, 3).join(' | ')}`);
-  for (const n of notes) console.log(`  note: ${n}`);
-  console.log(`  In Studio: Subtitles (or Languages), the video, ${existsSync(narration) ? `Add language: ${code}` : `the video's language`}, Subtitles: Add, Upload file, With timing.`);
+  return out;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1501,31 +1328,490 @@ async function check() {
   if (!existsSync(dir)) fail(`${dir}: no such folder`);
   // with --video and no folder named: the video's package, then each language's
   const folders = [dir];
-  if (video && !positional.length && path.basename(dir) === 'youtube')
-    for (const f of readdirSync(dir).sort()) {
-      const d = path.join(dir, f);
-      if (statSync(d).isDirectory() && ['title.txt', 'description.txt', 'narration.txt'].some((x) => existsSync(path.join(d, x)))) folders.push(d);
+  if (video && !positional.length && path.basename(dir) === 'youtube') {
+    // each language of the YouTube package (youtube/<code>/: its title, description and thumbnails with words),
+    // checked with its subtitles and dub from the language's own folder. A language in languages/<code>/ alone was
+    // made for another place, or not offered on YouTube yet: the package's check names it, and never asks for it
+    for (const c of youtubeLanguages(dir)) folders.push(path.join(dir, c));
+  }
+  // (what subtitles.ts --print says for each language with its subtitles there, asked of all at once before any
+  // folder is checked: one after another, 16 languages took 16 runs' time)
+  if (video && proj) {
+    const codes = new Set<string>(), vdir = path.join(proj, 'videos', video);
+    for (const d of folders) {
+      // (as checkFolder tells them: a language's folder, youtube/<code>/; the package's, youtube/ itself)
+      if (path.basename(path.dirname(d)) === 'youtube') { if (existsSync(path.join(langAssets(d), `subtitles.${path.basename(d)}.srt`))) codes.add(path.basename(d)); }
+      else if (path.basename(d) === 'youtube' && path.dirname(d) === vdir) {
+        for (const f of ownSubtitles(vdir).srts) { const m = /^subtitles\.(.+)\.srt$/i.exec(path.basename(f)); if (m) codes.add(m[1]); }
+      }
     }
+    for (const c of codes) void printedFor(proj, video, c);
+  }
   let fails = 0;
   for (const d of folders) {
-    if (folders.length > 1) console.log(`\n${path.relative(ROOT, d).replace(/\\/g, '/') || d}/`);
+    if (folders.length > 1) {
+      const lang = d === dir ? undefined : langAssets(d);
+      console.log(`\n${path.relative(ROOT, d).replace(/\\/g, '/') || d}/${lang && lang !== d ? ` (and ${path.relative(ROOT, lang).replace(/\\/g, '/')}/)` : ''}`);
+    }
     fails += await checkFolder(d, video, proj);
   }
   if (folders.length > 1) console.log(fails ? `\n${fails} problem(s) in all.` : `\nNothing YouTube would refuse in the ${folders.length - 1} language folder(s) or the package.`);
   if (fails) process.exit(1);
 }
 
+/** A language's own folder, beside its YouTube text in youtube/<code>/: videos/<video>/languages/<code>/, or the
+ *  youtube/<code>/ folder itself in a project from before 0.24.0 that keeps its translation there (and none in
+ *  languages/<code>/), as soundtrack's subtitles.ts and dub.py resolve it. */
+function langAssets(ytLangDir: string): string {
+  const code = path.basename(ytLangDir), vdir = path.dirname(path.dirname(ytLangDir));
+  const neutral = path.join(vdir, 'languages', code);
+  return !existsSync(path.join(neutral, 'narration.txt')) && existsSync(path.join(ytLangDir, 'narration.txt')) ? ytLangDir : neutral;
+}
+
+/** Whether a folder's entry is a folder there: a link or junction to one too, followed; one to a folder not there
+ *  (moved, or on a drive not plugged in) isn't, and is passed over, not a stop. */
+function isFolder(p: string): boolean {
+  try { return statSync(p).isDirectory(); } catch { return false; }
+}
+
+// (whether two paths are one place is told by where each is, samePlaceAs: its folder by what it is, its entry there
+// by name; names not there yet are read as a folder that ignores case may read them, foldName below)
+/** Whether two paths are one place, one file by two paths (a linked folder): never two copies, since deleting "the
+ *  other" would delete the one there is. Two names of one file (a hard link) are two files here, as everywhere in
+ *  these scripts: a file written whole is renamed over one name, and the other keeps its bytes. Told by where each
+ *  is (samePlaceAs), never by how the names read; where that can't be told, two: each is checked, and an older copy
+ *  among them still named. */
+const samePlace = (a: string, b: string) => samePlaceAs(a, b) === true;
+/** Whether two paths there are one file read by two paths: one place, or where each really is the same place, a link
+ *  to the file followed too (languages/en/subtitles.en.srt a file link to youtube/subtitles.en.srt is one file, never
+ *  two copies). Two names of one file (a hard link) stay two, and so do two that can't be told one. */
+function oneFile(a: string, b: string): boolean {
+  if (samePlace(a, b)) return true;
+  try { return samePlaceAs(realPlace(a), realPlace(b)) === true; } catch (e) { if (e instanceof Unread) return false; throw e; }
+}
+/** The group of paths that may be one file with a path (samePlace or oneFile): where it really is, a link to the file
+ *  followed (realPlace), its folder by keyOf; there, the entry it is (entryOf: a name in another case or an 8.3 name
+ *  read as the entry it opens), and its name loose (foldName). So one file by two paths shares an entry (a linked
+ *  folder, a link to the file, another spelling of its name), and two entries are two groups, never one file here: a
+ *  file's two names (a hard link), or two whose names differ only in case where a folder minds it. A path whose entry
+ *  can't be told (not there, or a link by another name) is found by its loose name, among all with it. Asked once a
+ *  path, for a check (which changes nothing). A path whose place can't be read, or with no file number, is '*', which
+ *  may be any. So a path is compared with the few that may be it, never with every other: 150 subtitle files in
+ *  youtube/ were compared in pairs, each pair read again, and so were 150 names of one file (hard links), and 150
+ *  whose names differ only in case in a folder that minds it, grouped by their loose name. */
+type Group = '*' | { entry: string; loose: string };
+function groupOf(): (f: string) => Group {
+  const seen = new Map<string, Group>();
+  return (f) => {
+    let g = seen.get(f);
+    if (g === undefined) {
+      try {
+        const r = realPlace(f), dir = path.dirname(r), k = keyOf(dir, true);
+        const e = /^[=?]/.test(k) ? null : entryOf(dir, path.basename(r));
+        g = /^[=?]/.test(k) ? '*' : typeof e === 'string' ? { entry: `${k}/${e}`, loose: `${k}/${foldName(e)}` } : { entry: '', loose: `${k}/${foldName(path.basename(r))}` };
+      } catch (e) { if (!(e instanceof Unread)) throw e; g = '*'; }
+      seen.set(f, g);
+    }
+    return g;
+  };
+}
+/** Paths by their group (groupOf), added to a map given, or a new one: each under its entry, or, that not told, its
+ *  loose name alone; and under its loose name among all with it. */
+function grouped(fs: string[], group: (f: string) => Group, m = new Map<string, string[]>()): Map<string, string[]> {
+  const put = (k: string, f: string) => { const l = m.get(k); if (l) l.push(f); else m.set(k, [f]); };
+  for (const f of fs) { const g = group(f); if (g === '*') put('*', f); else { put(g.entry ? `=${g.entry}` : `?${g.loose}`, f); put(`~${g.loose}`, f); } }
+  return m;
+}
+/** Those of grouped paths that may be one file with a path: its entry's, and those with its loose name whose entry
+ *  can't be told; its entry not told, all with its loose name; and '*' (or, its own '*', all). */
+function mayBe(m: Map<string, string[]>, f: string, group: (f: string) => Group): string[] {
+  const g = group(f), at = (k: string) => m.get(k) ?? [];
+  if (g === '*') return [...m].filter(([k]) => !k.startsWith('~')).flatMap(([, l]) => l);
+  return [...(g.entry ? [...at(`=${g.entry}`), ...at(`?${g.loose}`)] : at(`~${g.loose}`)), ...at('*')];
+}
+
+/** A folder or an entry that couldn't be read while proving a file is a video's own, or a walk past its bound: no
+ *  proof, so nothing is replaced, removed or called one to delete. Where (past the bound, what led there), and the
+ *  error. */
+class Unread extends Error {
+  constructor(readonly at: string, why: unknown, readonly bound = false) { super(String((why as Error)?.message ?? why).replace(/, \w+ '[^']*'$/, '')); }
+}
+/** Whether an error says a path isn't there (nor can be: a file where a folder would be), the one error read as
+ *  absence, and only where a thing may be missing by design. */
+const absent = (e: unknown) => ['ENOENT', 'ENOTDIR'].includes((e as { code?: string })?.code ?? '');
+/** What a place there is, to tell two apart: its device and file number, so one folder by two names (a link's, an 8.3
+ *  name, another case) is one, and two whose names only fold alike (k and the Kelvin sign K are two folders on
+ *  Windows, one name to toLowerCase) are two. Where the file system gives no number, its exact path, so two are kept
+ *  apart unless spelled alike. Where a link leads (stat), or, for its entry, the link itself (lstat). undefined when
+ *  it isn't there; what can't be read throws Unread. Asked once a path, a run. Names compared as text, folded or not,
+ *  prove no two folders one. (A file's two names in one folder are told by name, entryOf: a hard link's are two.) */
+const IDS = new Map<string, string | null>();
+function idOf(p: string, entry = false): string | undefined {
+  const k = `${entry ? 'l' : 's'}${p}`;
+  if (!IDS.has(k)) {
+    try {
+      const st = entry ? lstatSync(p, { bigint: true }) : statSync(p, { bigint: true });
+      IDS.set(k, st.ino ? `${st.dev}:${st.ino}` : `=${p}`);
+    } catch (e) { if (!absent(e)) throw new Unread(p, e); IDS.set(k, null); }
+  }
+  return IDS.get(k) ?? undefined;
+}
+/** The place there nearest to a path (the path, or the deepest folder above it that is there), its idOf, and the
+ *  names below it, not there yet. */
+function nearest(p: string): { at: string; id: string; names: string[] } {
+  let at = path.resolve(p), id = idOf(at);
+  const names: string[] = [];
+  while (!id && path.dirname(at) !== at) { names.unshift(path.basename(at)); at = path.dirname(at); id = idOf(at); }
+  return { at, id: id ?? '?', names };
+}
+/** A name not there yet as a file system that ignores case may take it: composed, then in lower, upper and lower
+ *  case again (the Kelvin sign as k, dotless i as i, ß as ss), and on Windows without the dots and spaces it drops
+ *  from a name's end. Wider than any file system's own, so a name it may take for another counts as that one; and so
+ *  on every system, since whether a folder minds case can't be told from the system (a Mac's volume, a Windows
+ *  folder, may or may not). For names, never to tell two paths there apart: idOf does that. */
+const foldName = (n: string) => {
+  const f = n.normalize('NFC').toLowerCase().toUpperCase().toLowerCase();
+  return process.platform === 'win32' ? f.replace(/[. ]+$/, '') : f;
+};
+/** A folder's names, read once a run by what the folder is (idOf): asked of a folder again (another name in it, one
+ *  more link to it), the same list, never read again (a run writes only once it has asked). What can't be read
+ *  throws Unread. */
+const LISTS = new Map<string, Set<string>>();
+function listOf(dir: string): Set<string> {
+  const id = idOf(dir) ?? `=${dir}`;
+  let l = LISTS.get(id);
+  if (!l) { try { l = new Set(readdirSync(dir)); } catch (e) { throw new Unread(dir, e); } LISTS.set(id, l); }
+  return l;
+}
+/** Which entry of a folder there a name is, told by name: the name, listed; else the one listed in another case
+ *  that the name opens (both one entry, by idOf: a folder that ignores case); else, for another name the file system
+ *  gives an entry (an 8.3 name), the entry it opens by that name. null when the folder has no entry by that name;
+ *  undefined when it has, but which can't be told (a link by another name). Never by what the entry holds alone: a
+ *  file's two names (a hard link) are two entries. What can't be read throws Unread. */
+function entryOf(dir: string, n: string): string | null | undefined {
+  const p = path.join(dir, n);
+  let link: boolean;
+  try { link = lstatSync(p).isSymbolicLink(); } catch (e) { if (absent(e)) return null; throw new Unread(p, e); }
+  const listed = listOf(dir);
+  if (listed.has(n)) return n;
+  const me = idOf(p, true), cased = [...listed].filter((x) => x.toLowerCase() === n.toLowerCase() && idOf(path.join(dir, x), true) === me);
+  if (cased.length === 1) return cased[0];
+  if (link || cased.length) return undefined;
+  let r: string;
+  try { r = path.basename(realpathSync.native(p)); } catch (e) { throw new Unread(p, e); }
+  return listed.has(r) ? r : undefined;
+}
+/** Where a place is, as a key: its nearest place there by idOf, and the names below that as written; or, loose, those
+ *  names by foldName (a name not there yet that may become another's is counted the same, so the run refuses rather
+ *  than guess). */
+const nameKey = (names: string[], loose: boolean) => names.map((n) => (loose ? foldName(n) : n)).join('/');
+const keyOf = (p: string, loose = false) => { const n = nearest(p); return `${n.id}|${nameKey(n.names, loose)}`; };
+/** The keys a place is found by among others (keyOf): its own, then one for each folder it is in, each with that
+ *  folder's path (a prefix of the place's own, as written). A place is in another when one of these is the other's
+ *  key: a look-up a folder deep, never a comparison with every other place. */
+function keysAbove(p: string, loose = false): [string, string][] {
+  const { at, id, names } = nearest(p), out: [string, string][] = [];
+  for (let j = names.length; j >= 0; j--) out.push([`${id}|${nameKey(names.slice(0, j), loose)}`, path.join(at, ...names.slice(0, j))]);
+  for (let d = at, up = path.dirname(d); up !== d; d = up, up = path.dirname(d)) { const u = idOf(up); if (u) out.push([`${u}|`, up]); }
+  return out;
+}
+/** Whether two paths are one place, where writing or removing either acts on the other: their folders, every link on
+ *  them followed (realPlace), told by what they are (keyOf), and their own last names, not followed, told by name (a
+ *  file there by another name, a hard link or a link to the file, is a name of its own). In a folder there, by each
+ *  name's entry (entryOf): one entry is one place, two are two, and a name not there is another than one that is,
+ *  since the file system's own look-up missed it. Names not there yet, below one folder: one when alike, two when
+ *  they read differently. true, false, or undefined when it can't be told: names not there yet that differ but that
+ *  the file system may take as one (foldName: a letter in another case, which a folder may or may not mind, the long
+ *  s for s, the Kelvin sign for K), an entry whose name can't be told, or a place that can't be read. Each place
+ *  that asks says which way an untold answer goes, and none takes it for one place to write or remove as its own. */
+function samePlaceAs(a: string, b: string): boolean | undefined {
+  try {
+    const ra = path.resolve(a), rb = path.resolve(b);
+    const da = nearest(realPlace(path.dirname(ra))), db = nearest(realPlace(path.dirname(rb)));
+    const na = [...da.names, path.basename(ra)], nb = [...db.names, path.basename(rb)];
+    if (da.id !== db.id || na.length !== nb.length) return false;
+    if (na.every((n, i) => n === nb[i])) return true;
+    // (two names in one folder there: each its entry, by name; none there, they are told as names not there yet)
+    const ea = da.names.length ? null : entryOf(da.at, na[0]), eb = da.names.length ? null : entryOf(da.at, nb[0]);
+    if (ea === undefined || eb === undefined) return undefined;
+    if (ea !== null || eb !== null) return ea === eb;
+    return nameKey(na, true) === nameKey(nb, true) ? undefined : false;
+  } catch (e) {
+    if (e instanceof Unread) return undefined;
+    throw e;
+  }
+}
+/** The most entries the walk reads, every video's reach together: past it, no proof. */
+const WALK_BOUND = 200_000;
+type Member = { real: string; via: string; start: boolean };
+type Reach = { owner: string; id: string; members: Member[]; strict: Map<string, Member>; loose: Map<string, Member> };
+type Link = { link: string; to: string; entry: string };
+type Survey = { reaches: Reach[]; links: Map<string, Link[]> };
+const SURVEYS = new Map<string, Survey | Unread>();
+/** What each video can reach: its folder (videos/<name>/ with a video.json, a linked one too, two names for one
+ *  folder one video), where it really is, and every place a link or junction in it leads to, followed to the end
+ *  (realPlace), and every place a link there leads to in turn, until none is new: a link to a folder outside, and a
+ *  link there back into another video's folder, make both of them this video's reach. And the folder's own package
+ *  (its languages/ and youtube/), likewise. Each place by the path the video reaches it by, and found by where it
+ *  is (keyOf, loose). With every link met (in a reach, or an entry of videos/), by its entry (the folder it is in and
+ *  its name there), and where it leads (by keyOf, loose). Nothing a reader can get to by a link is skipped: a place
+ *  in one already in the reach isn't added again (keysAbove: a look-up for each folder it is in, not a comparison
+ *  with each place), and a folder already read isn't read again, each told by what it is (idOf), never by its name,
+ *  so a loop of links ends and two folders named alike are both read. Read once a run: about 0.1 s for 2,000
+ *  folders and 20,000 files, and 0.2 ms more a link.
+ *  A folder or an entry that can't be read throws Unread (only videos/, languages/ and youtube/ may be missing, a
+ *  folder's video.json, which makes it no video, and a place a link leads to, not there yet), and so does a walk
+ *  past WALK_BOUND entries, with the link (or the folder) that led there. */
+function survey(root: string): Survey {
+  const key = path.resolve(root);
+  if (!SURVEYS.has(key)) {
+    try { SURVEYS.set(key, surveyOf(key)); } catch (e) { if (!(e instanceof Unread)) throw e; SURVEYS.set(key, e); }
+  }
+  const s = SURVEYS.get(key)!;
+  if (s instanceof Unread) throw s;
+  return s;
+}
+function surveyOf(root: string): Survey {
+  const reaches: Reach[] = [], links: Survey['links'] = new Map(), met = new Set<string>();
+  const listed = new Map<string, { name: string; link: boolean; dir: boolean }[]>();
+  let read = 0;
+  const top = (p: string) => { try { return lstatSync(p); } catch (e) { if (absent(e)) return undefined; throw new Unread(p, e); } };
+  // (a link met, told by its entry: the folder it is in, by what that is, and its name there as listed; never by what
+  // the link itself is, since one link by two names in two folders, a hard link's, leads where each folder takes it.
+  // And where it leads, followed to the end, kept with the others that lead there)
+  const meet = (l: string, named = path.basename(l)) => {
+    const to = realPlace(l), up = path.dirname(l), entry = `${idOf(up) ?? `=${up}`}|${named}`;
+    if (!met.has(entry)) {
+      met.add(entry);
+      const k = keyOf(to, true), x = { link: l, to, entry }, there = links.get(k);
+      if (there) there.push(x); else links.set(k, [x]);
+    }
+    return to;
+  };
+  // (a folder's entries, read once by whichever path reaches it, each counted once toward the bound)
+  const list = (spelled: string, id: string, from: string) => {
+    let l = listed.get(id);
+    if (l) return l;
+    let entries: import('node:fs').Dirent[];
+    try { entries = readdirSync(spelled, { withFileTypes: true }); } catch (e) { throw new Unread(spelled, e); }
+    read += entries.length;
+    if (read > WALK_BOUND) throw new Unread(from, `the walk passed ${WALK_BOUND.toLocaleString('en')} entries, its bound`, true);
+    l = entries.map((e) => {
+      let link = e.isSymbolicLink(), dir = e.isDirectory();
+      // (a type the folder's listing doesn't give: asked of the entry itself)
+      if (!link && !dir && !e.isFile()) try { const st = lstatSync(path.join(spelled, e.name)); link = st.isSymbolicLink(); dir = st.isDirectory(); } catch (er) { throw new Unread(path.join(spelled, e.name), er); }
+      return { name: e.name, link, dir };
+    });
+    listed.set(id, l);
+    return l;
+  };
+  // (one video's reach, from its folder or folders: each place by the path the video reaches it by; walked without
+  // following a link, each link's place added, unless it is in one added already, and walked in turn. A start that
+  // is a link is met by its name as listed: met already, an entry of videos/; else asked of its folder, entryOf)
+  const reach = (owner: string, starts: string[], met = false) => {
+    if (!met) for (const s of starts) if (top(s)?.isSymbolicLink()) meet(s, entryOf(path.dirname(s), path.basename(s)) ?? path.basename(s));
+    const id = keyOf(realPlace(owner));
+    if (reaches.some((r) => r.id === id)) return;
+    const r: Reach = { owner, id, members: [], strict: new Map(), loose: new Map() }, walked = new Set<string>();
+    const queue: { via: string; real: string; from: string }[] = [];
+    const add = (via: string, real: string, from: string, start: boolean) => {
+      if (keysAbove(real).some(([k]) => r.strict.has(k))) return;
+      const m = { real, via, start }, loose = keyOf(real, true);
+      r.members.push(m);
+      r.strict.set(keyOf(real), m);
+      if (!r.loose.has(loose)) r.loose.set(loose, m);
+      queue.push({ via, real, from });
+    };
+    const walk = (spelled: string, real: string, from: string) => {
+      const id = idOf(real);
+      if (!id) throw new Unread(spelled, 'it was gone when read');
+      if (walked.has(id)) return;
+      walked.add(id);
+      for (const e of list(spelled, id, from)) {
+        const c = path.join(spelled, e.name);
+        if (e.link) add(c, meet(c), c, false);
+        else if (e.dir) walk(c, path.join(real, e.name), from);
+      }
+    };
+    for (const s of starts) add(s, realPlace(s), s, true);
+    for (let i = 0; i < queue.length; i++) {
+      const m = queue[i];
+      let dir = false;
+      try { dir = statSync(m.via).isDirectory(); } catch (e) { if (!absent(e)) throw new Unread(m.via, e); }
+      if (dir) walk(m.via, m.real, m.from);
+    }
+    reaches.push(r);
+  };
+  reach(root, [path.join(root, 'languages'), path.join(root, 'youtube')]);
+  const vs = path.join(root, 'videos');
+  let names: string[] = [];
+  if (top(vs)) try { names = readdirSync(vs); } catch (e) { if (!absent(e)) throw new Unread(vs, e); }
+  for (const n of names) {
+    const v = path.join(vs, n);
+    if (top(v)?.isSymbolicLink()) meet(v);
+    try { statSync(path.join(v, 'video.json')); } catch (e) { if (absent(e)) continue; throw new Unread(path.join(v, 'video.json'), e); }
+    reach(v, [v], true);
+  }
+  return { reaches, links };
+}
+/** Where a path really is, there or not yet, every link on it followed to the end: the path itself, a link at its end
+ *  too; or, not there, its deepest part there with the rest as given. A link to a place not there is followed by the
+ *  path it names (a relative one from where the link really is), and so is that one, until a path that is no link: a
+ *  place there, or a name not there in a folder that is. What can't be read throws Unread, and so do more than 40
+ *  links one after another. */
+function realPlace(p: string, hops = 0): string {
+  const r = path.resolve(p);
+  let isLink: boolean;
+  try { isLink = lstatSync(r).isSymbolicLink(); } catch (e) {
+    if (!absent(e)) throw new Unread(r, e);
+    const up = path.dirname(r);
+    return up === r ? r : path.join(realPlace(up, hops), path.basename(r));
+  }
+  try { return realpathSync.native(r); } catch (e) { if (!isLink || !absent(e)) throw new Unread(r, e); }
+  if (hops >= 40) throw new Unread(r, 'more than 40 links one after another');
+  let named: string;
+  try { named = readlinkSync(r); } catch (e) { throw new Unread(r, e); }
+  return realPlace(path.resolve(realPlace(path.dirname(r), hops), named), hops + 1);
+}
+/** The other video a file is (c): of the reaches but the run's own (told by keyOf), one with a place where the file
+ *  really is, or a folder it is in (keysAbove, loose: a link there to a folder outside, and one in that back into this
+ *  video's, make that folder the other video's too). The video whose own folder holds it first, then one a link takes
+ *  there. With the folder it is in by that video's path (and its name there, when the place is the file itself), and,
+ *  reached by a link, that link, by the video's path, and where it leads: the file itself, or a folder it is in. A run
+ *  or a check for another never writes, rewrites or removes it, or calls it one to delete. undefined when it is
+ *  none's. */
+function claimedBy(real: string, above: [string, string][], reaches: Reach[], own: string[]): NotOwn | undefined {
+  const mine = new Set(own.map((d) => keyOf(realPlace(d)))), others = reaches.filter((r) => !mine.has(r.id));
+  for (const starts of [true, false]) for (const r of others) for (const [k, at] of above) {
+    const m = r.loose.get(k);
+    if (!m || (starts && !m.start)) continue;
+    const file = at === real, folder = file ? path.dirname(m.via) : path.join(m.via, path.dirname(real).slice(at.length));
+    const claim = { video: r.owner, folder, ...(file ? { name: path.basename(m.via) } : {}) };
+    return m.start ? { claim } : { claim, link: m.via, to: m.real, file };
+  }
+  return undefined;
+}
+/** Where a link leads: where it really is, or, its target not there, the path it names. */
+function linkTarget(l: string): string {
+  try { return realpathSync.native(l); } catch { try { return path.resolve(path.dirname(l), readlinkSync(l)); } catch { return ''; } }
+}
+/** The first part of a path that is a link or a junction, a folder's or the file's own, from the project folder down
+ *  (or, for a path outside it, from where the two part: the parts both have, as written, the drive's letter in
+ *  either case; a part written otherwise is checked too), and where it leads; undefined when none is. A part that
+ *  can't be read throws Unread. */
+function linkOn(p: string, root: string): { link: string; to: string } | undefined {
+  const ps = path.resolve(p).split(path.sep), rs = path.resolve(root).split(path.sep);
+  let i = 0;
+  while (i < ps.length && i < rs.length && (ps[i] === rs[i] || (i === 0 && ps[i].toLowerCase() === rs[i].toLowerCase()))) i++;
+  for (let j = Math.max(i, 1); j < ps.length; j++) {
+    const at = ps.slice(0, j + 1).join(path.sep);
+    let isLink: boolean;
+    try { isLink = lstatSync(at).isSymbolicLink(); } catch (e) { if (absent(e)) return undefined; throw new Unread(at, e); }
+    if (isLink) return { link: at, to: linkTarget(at) };
+  }
+  return undefined;
+}
+type NotOwn = { claim?: { video: string; folder: string; name?: string }; link?: string; to?: string; file?: boolean; onPath?: boolean; entry?: boolean; unread?: { at: string; why: string; bound: boolean } };
+/** Why a file, there or not yet, isn't plainly a video's own, the only kind a run writes, replaces or removes and check
+ *  calls one to delete; undefined when it is. Proof that it is, rather than every way a link could reach it found
+ *  (each round of review found one more): its entry is no link (a link there, to a place there or not, would have
+ *  the run write where it leads); (c) no other video reaches where it really is (claimedBy: each video's reach,
+ *  every place its links lead to, and theirs, in survey); (a) there, no part of its path is a link (linkOn); (b) no
+ *  link met leads to it or to a folder it is in, each followed to the end, but for one on the path given (told by
+ *  its entry), how a new file there is reached (there from before, (a) refuses it). Anything read for that failing,
+ *  or a walk past its bound, is no proof either (unread: where, and the error). */
+function notPlainlyOwn(file: string, root: string, own: string[]): NotOwn | undefined {
+  try {
+    const f = path.resolve(file), { reaches, links } = survey(root);
+    let there = false;
+    try { if (lstatSync(f).isSymbolicLink()) return { link: f, to: linkTarget(f), entry: true }; there = true; } catch (e) { if (!absent(e)) throw new Unread(f, e); }
+    const real = path.resolve(realPlace(f)), above = keysAbove(real, true);
+    const claim = claimedBy(real, above, reaches, own);
+    if (claim) return claim;
+    const on = there ? linkOn(f, root) : undefined;
+    if (on) return { ...on, onPath: true };
+    // (each link on the path given, by its entry as the survey tells one: the folder it is in, and its name there)
+    const onPath = new Set<string>();
+    for (let d = path.dirname(f), up = path.dirname(d); up !== d; d = up, up = path.dirname(d)) {
+      let link = false;
+      try { link = lstatSync(d).isSymbolicLink(); } catch (e) { if (!absent(e)) throw new Unread(d, e); }
+      const id = link ? idOf(up) : undefined, name = id ? entryOf(up, path.basename(d)) : undefined;
+      if (name) onPath.add(`${id}|${name}`);
+    }
+    for (const [k, at] of above) {
+      const l = links.get(k)?.find((x) => !onPath.has(x.entry));
+      if (l) return { link: l.link, to: l.to, file: at === real };
+    }
+    return undefined;
+  } catch (e) {
+    if (e instanceof Unread) return { unread: { at: e.at, why: e.message, bound: e.bound } };
+    throw e;
+  }
+}
+/** A link that has a file read elsewhere, said in a refusal or in check's reason to leave one: the link, by the path
+ *  it is reached by, and what it leads to, this file itself or a folder it is in; and, a link another video reaches
+ *  it by, whose. rel names a path for the reader. */
+export function linkSaid(w: NotOwn, rel: (p: string) => string): string {
+  const who = w.claim ? rel(w.claim.video) : '';
+  return `${rel(w.link!)} is a link to ${w.file ? rel(w.to!) : `${rel(w.to!) || '.'}, a folder it is in`}, so it is read there too${w.claim ? `, as ${who && who !== '.' ? who : 'this folder'}'s` : ''}`;
+}
+
+/** The YouTube package's languages: its youtube/<code>/ folders with a title, a description or (a project from before
+ *  0.24.0) a translation. */
+function youtubeLanguages(yt: string): string[] {
+  if (!existsSync(yt)) return [];
+  return readdirSync(yt).sort().filter((f) => isFolder(path.join(yt, f))
+    && ['title.txt', 'description.txt', 'narration.txt'].some((x) => existsSync(path.join(yt, f, x))));
+}
+
+/** The narration's language where something says it: data/words.json's source.language (align.py transcribe), else
+ *  its provenance.lang (align.py song, which a corrected transcript goes through), else the dub's approved job
+ *  (dub/job.json "from"), as soundtrack's subtitles.ts reads it. */
+function declaredLanguage(vdir: string): string | undefined {
+  const ok = (c: unknown): c is string => typeof c === 'string' && /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/i.test(c.trim());
+  const read = (file: string) => { try { return JSON.parse(readText(path.join(vdir, file))); } catch { return undefined; } };
+  const words = read('data/words.json');
+  for (const c of [words?.source?.language, words?.provenance?.lang, read('dub/job.json')?.from]) if (ok(c)) return c.trim();
+  return undefined;
+}
+
+/** The video's own subtitles: languages/<code>/subtitles.<code>.srt, or, while that isn't there, youtube/
+ *  subtitles.<code>.srt (where youtube.ts srt writes them, and subtitles.ts rewrites them in place, in a new project
+ *  as in one from before 0.24.0). The own language is the one the words
+ *  or the dub's job declare; else any language that is no translation, in languages/<code>/ or youtube/<code>/ (an
+ *  older project's Spanish in youtube/es/ is never the video's own, whatever languages/es/ holds). */
+function ownSubtitles(vdir: string): { code?: string; srts: string[]; older: string[]; folders: string[]; isOwn: (c: string) => boolean } {
+  const yt = path.join(vdir, 'youtube'), langs = path.join(vdir, 'languages');
+  const declared = declaredLanguage(vdir);
+  const base = (c: string) => c.split('-')[0].toLowerCase();
+  const translation = (c: string) => [path.join(langs, c), path.join(yt, c)].some((d) => ['narration.txt', 'mix.wav'].some((f) => existsSync(path.join(d, f))));
+  const isOwn = (c: string) => !translation(c) && (!declared || base(c) === base(declared));
+  const codes = new Set<string>();
+  if (existsSync(langs)) for (const c of readdirSync(langs)) if (isFolder(path.join(langs, c))) codes.add(c);
+  if (existsSync(yt)) for (const f of readdirSync(yt)) { const m = /^subtitles\.(.+)\.srt$/i.exec(f); if (m) codes.add(m[1]); }
+  const own = [...codes].sort().filter(isOwn);
+  const srts: string[] = [], older: string[] = [];
+  for (const c of own) {
+    const now = path.join(langs, c, `subtitles.${c}.srt`), before = path.join(yt, `subtitles.${c}.srt`);
+    if (existsSync(now)) { srts.push(now); if (existsSync(before) && !oneFile(now, before)) older.push(before); }
+    else if (existsSync(before)) srts.push(before);
+  }
+  return { code: declared, srts, older, folders: own.map((c) => path.join(langs, c)).filter((d) => existsSync(d)), isOwn };
+}
+
 async function checkFolder(dir: string, video?: string, proj?: string): Promise<number> {
   const out: Finding[] = [];
   const add = (level: Finding['level'], what: string, msg: string) => out.push({ level, what, msg });
-  // a language's folder (videos/<video>/youtube/<code>/): what is uploaded for that language
+  // a language's folder (videos/<video>/youtube/<code>/): what is uploaded for that language, its subtitles and dub
+  // from its own folder (languages/<code>/, or an older project's youtube/<code>/ itself)
   const langCode = path.basename(path.dirname(dir)) === 'youtube' && video ? path.basename(dir) : undefined;
+  const assets = langCode ? langAssets(dir) : undefined;
   let fps = 30;
   if (video && proj) try { fps = +JSON.parse(readText(path.join(proj, 'videos', video, 'video.json'))).fps || 30; } catch {}
 
   // thumbnails: decoded by Chrome when it starts (what it can't decode, YouTube won't either), else read from
   // their headers, so a browser problem never stops the rest of the check
-  const thumbs = thumbnailsIn(dir);
+  const thumbs = existsSync(dir) ? thumbnailsIn(dir) : [];
   const full = opts.has('full');
   const [wantW, wantH] = sizeOpt(opt('size', '1280x720')!);
   let decoded = false;
@@ -1590,7 +1876,7 @@ async function checkFolder(dir: string, video?: string, proj?: string): Promise<
   } else add('note', 'title.txt', 'none');
 
   // description: length, refused characters, chapters, hashtags
-  const len = videoLength(dir, video, proj);
+  const len = await videoLength(dir, video, proj);
   const descFile = path.join(dir, 'description.txt');
   if (existsSync(descFile)) {
     const desc = readText(descFile).trim();
@@ -1633,11 +1919,150 @@ async function checkFolder(dir: string, video?: string, proj?: string): Promise<
     else if (tags.size) add('ok', 'hashtags', `${tags.size}: ${[...tags].join(' ')} (YouTube shows up to three it finds most engaging by the title)`);
   } else add('note', 'description.txt', 'none');
 
-  // subtitles, and a language's dubbed track
-  const srts = readdirSync(dir).filter((f) => /\.srt$/i.test(f)).sort();
-  for (const f of srts) checkSrt(path.join(dir, f), len, add);
-  const wav = path.join(dir, 'mix.wav');
-  if (existsSync(wav)) checkTrack(wav, len, fps, langCode, add);
+  // subtitles, and a language's dubbed track: each from the one folder the language resolves to (languages/<code>/,
+  // or an older project's youtube/<code>/ that holds its translation while languages/<code>/ doesn't); a file in the
+  // other is an older copy, named, and never the one that counts. The video's own: languages/<code>/'s, or an older
+  // project's youtube/subtitles.<code>.srt while languages/<code>/ has none
+  const srtsIn = (d: string) => existsSync(d) ? readdirSync(d).filter((f) => /\.srt$/i.test(f)).sort().map((f) => path.join(d, f)) : [];
+  const vdir = video && proj ? path.join(proj, 'videos', video) : undefined;
+  const relV = (f: string) => vdir ? path.relative(vdir, f).replace(/\\/g, '/') : path.basename(f);
+  const top = !langCode && !!vdir && path.basename(dir) === 'youtube' && path.dirname(dir) === vdir;
+  const own: ReturnType<typeof ownSubtitles> = top ? ownSubtitles(vdir!) : { srts: [], older: [], folders: [], isOwn: () => true };
+  // (an older copy is called one to delete only when it is plainly the video's own (notPlainlyOwn, as subtitles.ts
+  // asks before it replaces or removes one): else left, and what reads it named, another video, the link at it, on
+  // its path or leading to it from anywhere a video reaches, a file link too; or, a folder or entry there that
+  // couldn't be read, or a walk past its bound, no proof, said)
+  const leave = (f: string, it: string) => {
+    const base = proj ?? path.dirname(path.dirname(dir)), relP = (p: string) => path.relative(base, p).replace(/\\/g, '/') || '.';
+    const w = notPlainlyOwn(f, base, [vdir ?? base]);
+    if (!w) return undefined;
+    if (w.unread) return w.unread.bound ? `leave ${it}: whether it is the video's own can't be told, since past ${relP(w.unread.at)}, ${w.unread.why}, and a link beyond could lead to it (undo that link, or keep fewer entries behind it, then check again)`
+      : `leave ${it}: whether it is the video's own can't be told, since ${relP(w.unread.at)} couldn't be read (${w.unread.why}), and a link there could lead to it (make that readable, then check again)`;
+    if (w.claim && !w.link) {
+      const subs = /^(youtube([\\/][^\\/]+)?|languages[\\/][^\\/]+)$/.test(path.relative(w.claim.video, w.claim.folder));
+      return `leave ${it}: it is ${relP(w.claim.video) === '.' ? 'this folder' : relP(w.claim.video)}'s too, ${relP(path.join(w.claim.folder, w.claim.name ?? path.basename(f)))}, ${subs ? 'where its subtitles are read from' : 'in its folder'} (unlink that folder to keep each video's files its own)`;
+    }
+    if (w.entry) return `leave ${it}: it is a link to ${relP(w.to!)}, so deleting it changes what is read there (undo that link to keep the video's files its own)`;
+    if (w.onPath) return `leave ${it}: its path goes through ${relP(w.link!)}, a link to ${relP(w.to!)}, so it may be another's (undo that link to keep the video's files its own)`;
+    return `leave ${it}: ${linkSaid(w, relP)} (undo that link, so each file is read from one place)`;
+  };
+  // (a package staged in another folder for the video: its own subtitles.<code>.srt there, in the video's own
+  // language as ownSubtitles tells it, are the package's)
+  const staged = !langCode && !top && vdir && existsSync(path.join(vdir, 'video.json')) ? ownSubtitles(vdir) : undefined;
+  const stagedOwn = staged ? srtsIn(dir).filter((f) => { const m = /^subtitles\.(.+)\.srt$/i.exec(path.basename(f)); return !!m && staged.isOwn(m[1]); }) : [];
+  // (whether the video's timed narration is heard, as subtitles.ts and snap read it (heard.ts): whether the package
+  // needs subtitles, and where it can't be told, a finding of its own. Whether a language's subtitles are current is
+  // subtitles.ts --print's to say, below)
+  const narration: { heard: boolean; unsure?: string; words: number } = video && proj ? await narrationHeard(path.join(proj, 'videos', video), video, proj) : { heard: false, words: 0 };
+  const timed = narration.heard;
+  const codeOf = (f: string) => /^subtitles\.(.+)\.srt$/i.exec(path.basename(f))?.[1] ?? '';
+  // (a file that couldn't be read, locked say: what it would tell can't be told, for this language alone)
+  const unreadWhy = (e: unknown, f: string) => `${relV((e as { path?: string }).path ?? f)} couldn't be read (${(e as { code?: string }).code ?? (e as Error).message})`;
+  const lf = (b: Buffer) => b.toString('latin1').replace(/\r\n/g, '\n');
+  /** Whether `f`, language c's own subtitles (subtitles.<code>.srt: another file, an export of its own, is the run
+   *  that made it's to say), is current, stale or can't be told, as subtitles.ts --print alone says (with check's
+   *  --duration): its bytes, where a run keeps a file unless it holds them (exit 4: `kept`), current only when the
+   *  file holds them, a line's end CRLF or LF alike, else stale; nothing to write (exit 3), stale (`none`); a run that
+   *  stops (exit 2), `why`; else (exit 0) current. First, the file read: one that can't be (held open, a folder) is
+   *  `unread`, said for its language by checkSrt, and never called current (it was "upload this one, delete the
+   *  other", "ok package", the warning beside them). Where the narration is heard can't be told, no file is
+   *  judged (`unsure`, said once, below): a dub's print, placed in video time, matched a file, and check called the
+   *  other copy one to delete beside "the subtitles can't be judged". */
+  type Verdict = { st: 'current'; kept?: boolean } | { st: 'stale'; none: boolean } | { st: 'unknown'; why: string; unread?: boolean; unsure?: boolean };
+  const verdicts = new Map<string, Promise<Verdict>>();
+  const staleOf = (f: string, c: string): Promise<Verdict> => {
+    const k = `${f}\n${c}`;
+    if (!verdicts.has(k)) verdicts.set(k, (async (): Promise<Verdict> => {
+      let had: Buffer;
+      try {
+        const at = statSync(f);
+        if (!at.isFile()) return { st: 'unknown', why: `${relV(f)} ${at.isDirectory() ? 'is a folder' : 'isn\'t a file'}, not a subtitle file`, unread: true };
+        had = readFileSync(f);
+      } catch (e) { return { st: 'unknown', why: unreadWhy(e, f), unread: true }; }
+      if (narration.unsure) return { st: 'unknown', why: 'the subtitles can\'t be judged while where the narration is heard can\'t be told', unsure: true };
+      if (!video || !proj) return { st: 'current' };
+      const p = await printedFor(proj, video, c);
+      if (p.why) return { st: 'unknown', why: p.why };
+      if (p.none) return { st: 'stale', none: true };
+      if (!p.kept) return { st: 'current' };
+      return lf(had) === lf(p.out!) ? { st: 'current', kept: true } : { st: 'stale', none: false };
+    })());
+    return verdicts.get(k)!;
+  };
+  // (why a file isn't one to call one to upload or to delete: a folder, not a file, or not read, held open say. Asked
+  // of every copy named so, the language's own and an export by another name, alternate.srt, alike: a folder was
+  // called one to upload, and a folder one to delete)
+  const unfit = (f: string): string | undefined => {
+    try { const at = statSync(f); if (!at.isFile()) return `${at.isDirectory() ? 'is a folder' : 'isn\'t a file'}, not a subtitle file`; readFileSync(f); return undefined; }
+    catch (e) { return `couldn't be read (${(e as { code?: string }).code ?? (e as Error).message})`; }
+  };
+  // (the language's own subtitles, or, in the package's folder, each language's: all asked at once)
+  const current = langCode ? srtsIn(assets!).filter((f) => path.basename(f).toLowerCase() === `subtitles.${langCode.toLowerCase()}.srt`) : [...own.srts, ...stagedOwn];
+  const byPrint = Promise.all(current.map(async (f) => ({ f, c: langCode ?? codeOf(f), st: await staleOf(f, langCode ?? codeOf(f)) })));
+  let srts: string[];
+  if (langCode) {
+    srts = srtsIn(assets!);
+    if (assets !== dir) {
+      const why = existsSync(path.join(assets!, 'narration.txt')) ? ` (its translation, narration.txt, is there)` : '';
+      // (a file here that is the one there, through a linked folder or a link to the file, is no older copy)
+      for (const f of srtsIn(dir)) {
+        const now = path.join(assets!, path.basename(f));
+        if (existsSync(now) && oneFile(f, now)) continue;
+        // (the file there called one to upload only when it isn't stale itself: judged for the language's own,
+        // subtitles.<code>.srt, alone. Where that can't be told, neither is called one to delete. An older entry that
+        // isn't a file it can read is only to be left as it is: the file there has a finding of its own, and "keep
+        // both" beside its "delete this file" said two things)
+        const managed = path.basename(f).toLowerCase() === `subtitles.${langCode.toLowerCase()}.srt`;
+        const there = existsSync(now), not = there ? unfit(now) : undefined, gone = unfit(f);
+        const st: Verdict = !there ? { st: 'current' } : not ? { st: 'unknown', why: `${relV(now)} ${not}` }
+          : narration.unsure ? { st: 'unknown', why: 'the subtitles can\'t be judged while where the narration is heard can\'t be told' }
+          : managed ? await staleOf(now, langCode) : { st: 'current' }, del = leave(f, 'this one') ?? 'delete this one';
+        add('warn', relV(f), `an older copy: this language's subtitles are in ${relV(assets!)}/ now${why}, so this file isn't the one to upload; ${!there ? `${subsCommand(proj, ['--video', `${video}`, '--lang', langCode, ...(opt('duration') ? ['--duration', opt('duration')!] : [])])} writes ${relV(path.join(assets!, `subtitles.${langCode}.srt`))}`
+          : gone ? `it ${gone}: leave it as it is`
+          : st.st === 'current' ? `upload ${relV(now)} and ${del}` : st.st === 'stale' ? `nor is ${relV(now)}, stale (below); ${del}` : `whether ${relV(now)} is can't be told yet (${st.why}), so keep both until it can`}`);
+      }
+      if (existsSync(path.join(dir, 'mix.wav')) && !(existsSync(path.join(assets!, 'mix.wav')) && oneFile(path.join(dir, 'mix.wav'), path.join(assets!, 'mix.wav')))) add('warn', relV(path.join(dir, 'mix.wav')), `an older copy: this language's dubbed track is ${relV(path.join(assets!, 'mix.wav'))} now${why}, so this one isn't the track to upload; dub.py mix writes it there`);
+    } else if (vdir) {
+      // (an older project's language read in youtube/<code>/: what languages/<code>/ holds isn't this language's)
+      const other = path.join(vdir, 'languages', langCode);
+      const stray = [...srtsIn(other), path.join(other, 'mix.wav')].filter((f) => existsSync(f) && !oneFile(f, path.join(dir, path.basename(f)))).map(relV);
+      if (stray.length) add('note', `languages/${langCode}/`, `${stray.join(', ')} not read: this language's translation is in ${relV(dir)}/ (this project's older place), so its subtitles and dub are taken from there`);
+    }
+  } else {
+    // (an older copy by any path is never one to upload: only its own entry, the same place, is passed over, never a
+    // file of its own that shares its bytes, a hard link (one for en-US hid that language's upload). The current
+    // ones come first, then each file once: one reached by two paths, a linked folder or a link to the file, is
+    // checked as one. Each path is compared only with those in its group, the few that may be it (groupOf))
+    const group = groupOf(), may = (m: Map<string, string[]>, f: string) => mayBe(m, f, group);
+    const current = grouped(own.srts, group), older = grouped(own.older, group), seen = new Map<string, string[]>();
+    const all = [...srtsIn(dir), ...own.srts, ...own.folders.flatMap(srtsIn)]
+      .filter((f) => may(current, f).some((s) => samePlace(s, f)) || !may(older, f).some((o) => samePlace(o, f)));
+    srts = all.filter((f) => { const one = may(seen, f).some((g) => oneFile(f, g)); grouped([f], group, seen); return !one; });
+    for (const f of own.older) {
+      const c = /^subtitles\.(.+)\.srt$/i.exec(path.basename(f))![1];
+      // (the current one called one to upload only when it isn't stale itself. Where that can't be told, neither is
+      // called one to delete. An older one that isn't a file it can read is only to be left as it is: the current
+      // one's own finding speaks for it)
+      const st = await staleOf(path.join(vdir!, 'languages', c, `subtitles.${c}.srt`), c), del = leave(f, 'the other') ?? 'delete the other', gone = unfit(f);
+      add('warn', `subtitles.${c}.srt`, `two copies: youtube/subtitles.${c}.srt is the older one, no longer written once languages/${c}/subtitles.${c}.srt is there (subtitles.ts and youtube.ts srt both write that one); ${gone ? `it ${gone}: leave it as it is`
+        : st.st === 'current' ? `upload languages/${c}/subtitles.${c}.srt and ${del}`
+        : st.st === 'stale' ? `neither is one to upload while languages/${c}/subtitles.${c}.srt is stale (below); ${del}` : `whether languages/${c}/subtitles.${c}.srt is one to upload can't be told yet (${st.why}), so keep both until it can`}`);
+    }
+  }
+  for (const f of srts) checkSrt(f, len, add, full);
+  const wav = assets && existsSync(path.join(assets, 'mix.wav')) ? path.join(assets, 'mix.wav') : undefined;
+  if (wav) checkTrack(wav, len, fps, langCode, add);
+  // (a language made for another place, or not on YouTube yet: never asked for here, only named)
+  if (top) {
+    const inPackage = new Set(youtubeLanguages(dir)), langs = path.join(vdir!, 'languages');
+    const others = existsSync(langs) ? readdirSync(langs).sort().filter((c) => !inPackage.has(c) && isFolder(path.join(langs, c))
+      && ['narration.txt', 'mix.wav'].some((f) => existsSync(path.join(langs, c, f)))) : [];
+    for (const c of others) {
+      const has = [existsSync(path.join(langs, c, 'narration.txt')) && 'a translation', existsSync(path.join(langs, c, `subtitles.${c}.srt`)) && 'subtitles', existsSync(path.join(langs, c, 'mix.wav')) && 'a dubbed track'].filter((x): x is string => !!x);
+      const list = has.length > 1 ? `${has.slice(0, -1).join(', ')} and ${has[has.length - 1]}` : has[0];
+      add('note', `languages/${c}/`, `${list}; ${c} isn't in this YouTube package (no youtube/${c}/ with a title or description): add one if ${c} is wanted on YouTube`);
+    }
+  }
 
   // tags
   const tagsFile = path.join(dir, 'tags.txt');
@@ -1655,18 +2080,55 @@ async function checkFolder(dir: string, video?: string, proj?: string): Promise<
   } else add('note', 'tags.txt', 'none');
 
   // the request: the whole package, with --full (a narrower request makes some parts optional)
-  // (subtitles where the video has timed narration it plays: none to give when it never does)
-  const timed = !!(video && proj && narrationHeard(path.join(proj, 'videos', video), video, proj));
+  // (subtitles where the video has timed narration it plays: none to give when it never does. Where it is heard
+  // can't be told: whether they are needed, and where their cues go, can't be judged, and subtitles.ts won't make
+  // them until that is put right. A problem for --full)
+  if (narration.unsure) add(full ? 'FAIL' : 'warn', 'subtitles', `where the narration (videos/${video}/data/words.json) is heard can't be told, so the subtitles can't be judged (whether the package needs them, and where their cues go): ${narration.unsure}`);
+  // (a language's own subtitles that aren't what subtitles.ts writes now, as its --print says: with nothing to write
+  // (none of the narration heard, no note), or where its run keeps a file unless it holds the same bytes (none of the
+  // narration heard, or only notes to write: a note left beside words no longer played, a dub's placement from
+  // before or one moved past the end, an empty transcript, a timed space). That run removes nothing, and stops while
+  // they are there, so they stay until deleted: never called fine. One to delete only when it is plainly the video's
+  // own, as an older copy is (leave): one another video reaches is named with it, and left. Where whether they are
+  // stale can't be told (that run stops), never one to delete: run it to see why, then check again. One that can't be
+  // read is said by checkSrt, above)
+  const judged = await byPrint, stale = judged.filter((j) => j.st.st !== 'current');
+  for (const { f, c, st } of stale) {
+    if (st.st === 'unknown' && (st.unread || st.unsure)) continue;
+    const run = (await printedFor(proj!, video!, c)).run;
+    if (st.st === 'unknown') { add('warn', relV(f), `whether these subtitles are what subtitles.ts writes now can't be told: ${st.why}. Run ${run} to see why, then check again`); continue; }
+    if (st.st !== 'stale') continue;
+    const it = leave(f, 'this file');
+    add(full ? 'FAIL' : 'warn', relV(f), `stale: ${st.none ? `subtitles.ts writes no subtitles for ${c} now (nothing it would show is heard in the video, and there is no note), so these show words it never plays, and it removes nothing`
+      : `these aren't what subtitles.ts writes for ${c} now, and it stops while they are there: where none of the narration (videos/${video}/data/words.json) is heard, or only notes would be shown, it writes its notes, or a dub's words as it places them now, only where no file holds others`}. ${it ? `${it[0].toUpperCase()}${it.slice(1)}`
+      : `If the video has no speech now, delete this file${st.none ? `; if it has, ${run}` : `, then run ${run} again; if it has, subtitles.ts`} says why its words aren't heard`}`);
+  }
+  // (subtitles kept where subtitles.ts writes only the same bytes: its notes, or a dub's words, none of the narration
+  // heard)
+  const given = judged.some((j) => j.st.st === 'current' && j.st.kept) && !stale.length;
   const wantSrt = !timed ? '' : langCode ? `subtitles.${langCode}.srt` : 'subtitles.<code>.srt';
   if (langCode) {
-    const lm = ['title.txt', 'description.txt', wantSrt].filter((f) => f && !existsSync(path.join(dir, f)));
-    if (full) for (const f of lm) add('FAIL', 'package', `${f} is missing`);
-    else if (lm.length) add('note', 'package', `no ${lm.join(', ')} yet`);
-    if (full && !lm.length) add('ok', 'package', `${langCode}: the title, the description${wantSrt ? ' and the subtitles' : ' (no timed narration heard in the video, so no subtitles)'}${thumbs.length ? `, ${thumbs.length} thumbnail(s)` : ''}${existsSync(wav) ? ', the dubbed track' : ''}`);
+    // (the subtitles from the language's own folder only: an older copy elsewhere doesn't count)
+    const lm = ['title.txt', 'description.txt', wantSrt].filter((f) => f && !existsSync(path.join(f === wantSrt ? assets! : dir, f)));
+    const named = (f: string) => f === wantSrt && assets !== dir ? relV(path.join(assets!, f)) : f;
+    if (full) for (const f of lm) add('FAIL', 'package', `${named(f)} is missing${f === wantSrt ? ` (${subsCommand(proj, ['--video', `${video}`, '--lang', langCode, ...(opt('duration') ? ['--duration', opt('duration')!] : [])])} writes it)` : ''}`);
+    else if (lm.length) add('note', 'package', `no ${lm.map(named).join(', ')} yet`);
+    if (full && !lm.length && !narration.unsure && !stale.length) add('ok', 'package', `${langCode}: the title, the description${wantSrt ? ' and the subtitles' : given ? ' and the subtitles (none of the narration is heard: they are its dub\'s, or its notes)' : ' (no timed narration heard in the video, so no subtitles)'}${thumbs.length ? `, ${thumbs.length} thumbnail(s)` : ''}${wav ? ', the dubbed track' : ''}`);
+    // (a translated sentence the video plays only part of: the subtitles may carry the whole sentence's translation
+    // over what is heard of it, "No entres." over "Do ... enter.". subtitles.ts stops there unless --as-heard says
+    // the translation is of what is heard, which a file can't show: a warning, never a failure)
+    const srtHere = path.join(assets!, `subtitles.${langCode}.srt`);
+    if (full && wantSrt && existsSync(srtHere) && proj && video) {
+      for (const s of await playedInPart(path.join(proj, 'videos', video), video, proj, path.join(assets!, 'narration.txt'), langCode))
+        add('warn', `subtitles.${langCode}.srt`, `${s}: check the subtitles say what is heard (a translation of the whole sentence may not: "Do not enter." with "not" cut reads "Do enter.")`);
+    }
     for (const [name, [w, h, kind]] of full ? sizes : new Map()) if (w !== wantW || h !== wantH || kind !== (opts.has('jpg') ? 'JPEG' : 'PNG')) add('FAIL', 'package', `${name} is ${w}x${h} ${kind}, not the ${wantW}x${wantH} asked for`);
     return report(out, full);
   }
-  if (full && wantSrt && !srts.length) add('FAIL', 'package', `no ${wantSrt}: the package has the narration's subtitles (youtube.ts srt --video ${video} --lang <code>)`);
+  if (full && wantSrt && !own.srts.length && !stagedOwn.length) {
+    const c = (staged ?? own).code ?? '<code>';
+    add('FAIL', 'package', `no subtitles.${c}.srt${staged ? ' in this folder' : ''}: the package has the narration's subtitles in the video's own language (${subsCommand(proj, ['--video', `${video}`, '--lang', c, ...(opt('duration') ? ['--duration', opt('duration')!] : [])])}, to languages/${c}/${staged ? ', then a copy here' : ''})`);
+  }
   const missing = ['title.txt', 'description.txt', 'tags.txt'].filter((f) => !existsSync(path.join(dir, f)));
   // (the package's thumbnails are PNG, as the skill makes them; --jpg when JPEG was asked for)
   const wantKind = opts.has('jpg') ? 'JPEG' : 'PNG';
@@ -1699,9 +2161,16 @@ function report(out: Finding[], full: boolean, undecoded = false): number {
 }
 
 /** A SubRip file as YouTube reads it: plain UTF-8, numbered blocks, times in order and inside the video. */
-function checkSrt(file: string, len: { seconds?: number; from: string }, add: (l: Finding['level'], w: string, m: string) => void) {
+function checkSrt(file: string, len: { seconds?: number; from: string }, add: (l: Finding['level'], w: string, m: string) => void, full = false) {
   const name = path.basename(file);
-  const buf = readFileSync(file);
+  // (one that can't be read, held open say, or a folder, is said for its language, a failure with --full, and the
+  // rest is checked: never called one to upload, nor another copy one to delete, above)
+  let buf: Buffer;
+  try {
+    const at = statSync(file);
+    if (!at.isFile()) { add(full ? 'FAIL' : 'warn', name, `${at.isDirectory() ? 'is a folder' : 'isn\'t a file'}, not a subtitle file, so it wasn't checked: move it, then write the subtitles there`); return; }
+    buf = readFileSync(file);
+  } catch (e) { add(full ? 'FAIL' : 'warn', name, `couldn't be read (${(e as { code?: string }).code ?? (e as Error).message}), so it wasn't checked: close what holds it, then check again`); return; }
   let text: string;
   try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { add('FAIL', name, 'not UTF-8: YouTube asks for plain UTF-8'); return; }
   if (text.startsWith('\uFEFF')) { add('warn', name, 'starts with a byte-order mark: YouTube asks for plain UTF-8 without one'); text = text.slice(1); }

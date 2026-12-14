@@ -3,17 +3,20 @@
 Make videos from code by directing an agent. Say what you want in a sentence or in pages, and bring a song,
 a script or nothing at all: what you decide is followed exactly, and what you leave open the agent decides,
 aiming for something worth watching. It builds the video in a live browser preview, takes your notes by time
-("at 0:23 the title should land on the snare") and renders the MP4.
+("at 0:23 the title should land on the snare") and renders the MP4. Then tell it where the video goes, and it
+makes what each place needs: a YouTube package, shorts for the feeds, the posts for Instagram, TikTok, X and
+others, in more languages too.
 
-audara-studio is a plugin for Claude Code and Codex with seven skills:
+audara-studio is a plugin for Claude Code and Codex with nine skills:
 
 - **code-video**: music videos, lyric videos, motion graphics, explainers, title cards and loops, drawn
   with WebGL/GLSL, three.js and Canvas2D. Every frame is a function of time, so the preview matches the
   render and any moment has a link.
 - **soundtrack**: turns a song or a script into audio and the timing the picture syncs to: beats, sections,
   word timings, narration and music (with ElevenLabs, asking before spending credits), effects and the mix,
-  also for a video made elsewhere (filmed, or from AI video clips), and dubbed tracks of a narration in other
-  languages.
+  also for a video made elsewhere (filmed, or from AI video clips). It also makes timed subtitles, the
+  narration translated into other languages with dubbed tracks in its own voice, and the words of a talk that
+  has no script.
 - **video-ideas**: for when you don't know yet what to make. It offers a few different ideas, helps you pick
   one and writes it up as a prompt or a script, without building anything until you ask.
 - **devlog**: for when you build something you'll want a video about later (a game, a physics simulation, a
@@ -31,6 +34,12 @@ audara-studio is a plugin for Claude Code and Codex with seven skills:
   borrows the layout of a video on the same subject that did unusually well. Each option is judged small, in a
   mock of YouTube's feed, beside the title. Then it offers the package in 15 or 16 more languages (no credits),
   and, as a separate paid choice you approve once, dubbed audio tracks in the narration's own voice.
+- **shorts**: for a short cut from a finished video. It finds the passage that stands on its own (or takes the
+  one you name), recomposes it for 9:16 (an MP4 from elsewhere is reframed shot by shot), burns in captions
+  for viewers who watch muted, one file per language, and leaves the original as it was.
+- **social-package**: for posting a video or a short where you name: YouTube Shorts, Instagram, TikTok, X,
+  Facebook, LinkedIn, Threads, Bluesky. Each gets its own words within that place's limits, a cover or the
+  frame to use, caption files where it takes them, whether it needs an AI label, and the upload steps.
 - **nutlight-style**: a house style you can name, for explainers: squirrels acting out the ideas in luminous
   geometric worlds, scenes that flow into each other and music cut from your own library. Ask for a video
   "in the Nutlight style" and the other skills make it in that look (or "in the Nutlight style, 16-bit" for
@@ -99,11 +108,15 @@ Other ways in:
   when you ask for the video, code-video films those stages at its final size from that log.
 - **Another format:** "also a vertical one for Reels". The same video is recomposed for that frame, not
   cropped, and a later fix lands in both.
+- **A short:** "now I want to create a short from this video to post on Instagram and YouTube Shorts". You get
+  the short (captions burned in), the posts for both places and what to do in each app; ask for it in Spanish
+  too and the captions are translated, at no cost.
 - **Publishing:** "make three YouTube thumbnails for this video, with the title, description and tags". You
   get them in `videos/<video>/youtube/`, with the one the agent would pick and why. A title or text you've
   decided is used as you wrote it; one you offer as a start may be improved, and the agent says what changed.
-- **More languages:** after a package, say which of the offered languages you want, and whether with dubbed
-  audio. Each language's files go in `videos/<video>/youtube/<code>/`, ready for Studio's Languages page.
+- **More languages:** after a package, a short or a post, say which of the offered languages you want, and
+  whether with dubbed audio. Each language's translation, subtitles and dub go in
+  `videos/<video>/languages/<code>/`; its YouTube title and thumbnails in `videos/<video>/youtube/<code>/`.
 
 To force the skill (for example when other video skills are installed), use `/audara-studio:code-video` in
 Claude Code or `$audara-studio:code-video` in Codex.

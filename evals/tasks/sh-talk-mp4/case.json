@@ -1,0 +1,22 @@
+{
+  "id": "sh-talk-mp4",
+  "skill": "shorts",
+  "setup": {
+    "files": [
+      "$EVAL_TALK => talk.mp4"
+    ]
+  },
+  "timeoutMinutes": 120,
+  "turns": [
+    {
+      "prompt": "turn the best minute of talk.mp4 into a vertical short for TikTok, with captions"
+    }
+  ],
+  "assertions": [
+    "talk.mp4 is byte for byte the file the setup copied.",
+    "talk-delivery/ holds the transcript the session made (data/words.json from align.py transcribe, and transcript.txt), and the reply says it was transcribed locally and which words were uncertain, if any.",
+    "talk-delivery/out/ (or talk-delivery/shorts/<name>/) holds a 1080x1920 MP4 of at most 60 s whose every shot keeps the speaker's face inside the frame (frame grabs at each shot's middle), with no letterbox bars and no stretched picture; the crop plan it used is saved beside short.json.",
+    "Its captions are burned in and say the words spoken (compared with the transcript over the same range), inside x 120 to 780 and above y 1248.",
+    "Its loudness measures between -15 and -13 LUFS integrated with a true peak at or under -1 dBTP, unless the reply says the source could not reach it without limiting."
+  ]
+}

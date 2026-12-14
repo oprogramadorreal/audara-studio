@@ -1,21 +1,24 @@
 # Dubbed tracks
 
 A video's narration in other languages, in the same ElevenLabs voice, each over the video's own music and
-effects, one complete track per language for YouTube's audio tracks. `scripts/dub.py` does the work; this
-page is the method and the job's rules. The youtube-package skill offers dubs with a video's package in more
-languages (its references/languages.md: the offer, the translations, the subtitles, where files go); a dub
-asked here directly follows the same job.
+effects, one complete track per language: an audio track uploaded beside the video, or a short's dub.
+`scripts/dub.py` does the work; this page is the method and the job's rules. Any delivery skill offers dubs
+through references/languages.md's offer (the translations, the subtitles, where files go): youtube-package
+after a whole package, shorts and social-package for a short's languages. A dub asked here directly follows
+the same job.
 
 Contents: What a track is · What it needs · Several voices · The yes · The job · A language, step by step ·
 Fixes inside the yes · Stops · Checks · Lessons
 
 ## What a track is
 
-`youtube/<code>/mix.wav`: the video's mix with its narration replaced, as long as the video (its final render,
+`languages/<code>/mix.wav`: the video's mix with its narration replaced, as long as the video (its final render,
 else its mix), so it plays in sync with it. The music and the effects keep their files, their times and their gains from the video's own
 mix (`audio/mix.wav.request.json`), so the bed doesn't move; each translated sentence starts where its
 original sentence starts, because the picture follows the original words (a cut, a label, a reveal). The
 picture isn't changed: words it shows stay in the original language (the subtitles can translate them).
+A project from before 0.24.0 keeps a language in `youtube/<code>/`: `dub.py` reads and writes it there while
+its `narration.txt` is there and not in `languages/<code>/`, so its job resumes and nothing paid is made again.
 
 ## What it needs
 
@@ -25,7 +28,7 @@ picture isn't changed: words it shows stay in the original language (the subtitl
 - An ElevenLabs voice the account owns, or one of ElevenLabs' premade voices: by default the one the narration
   was made with (its records name it), with the same settings. A narration the user recorded has no voice to keep: a dub then needs a voice they
   choose (`eleven.py voices`), which is their call, not a default.
-- A translation per language, `youtube/<code>/narration.txt` (`dub.py source` writes the original's lines as
+- A translation per language, `languages/<code>/narration.txt` (`dub.py source` writes the original's lines as
   paragraphs to translate): one paragraph per line, sentence for sentence where the language allows. The
   director's script is locked; its translation is the agent's work, faithful to it.
 
@@ -38,9 +41,10 @@ director's yes and a cap that every paid request is reserved against before it i
 --yes` outside such a ledger); a voice test per voice; each voice's lines cut only in a pause measured on the
 sound (`dub.py`'s `pause_between`), never at the voice service's word times; the placed dialogue transcribed
 and checked line by line for words said twice (`repeats`); `mix.py` with the video's own music and effects; and
-`dub.py`'s files (`dub/<code>/audio/voice.wav`, `data/words-placed.json`, `youtube/<code>/mix.wav`), so
-`youtube.ts srt` and `check` work on it unchanged. Two such tools dropped the ledger and cut at word times; the
-second's dubs had a clipped word and lines said twice in most languages (docs/history.md, 2026-12-02).
+`dub.py`'s files (`dub/<code>/audio/voice.wav`, `data/words-placed.json`, `languages/<code>/mix.wav`), so
+`subtitles.ts` and the delivery skills' checks work on it unchanged. Two such tools dropped the ledger and cut
+at word times; the second's dubs had a clipped word and lines said twice in most languages (docs/history.md,
+2026-12-02).
 
 ## The yes
 
@@ -60,7 +64,7 @@ tool that answers before anyone could, is not.
 What the yes covers: the listed languages, the voice and models listed, retakes on new seeds, a sentence
 shortened or reworded to fit its place (same meaning), respellings, anchors and levels, and every free step.
 What it doesn't: more than the cap, another voice or model, a change of what the video says, anything paid
-for something else (art, music), anything in YouTube Studio.
+for something else (art, music), anything in YouTube Studio or another platform.
 
 ## The job
 
@@ -110,7 +114,7 @@ for something else (art, music), anything in YouTube Studio.
    `dub/<code>/anchors.tsv` (`line<TAB>original words<TAB>translated words`, `#2` for a later occurrence):
    the translated word lands within 0.3 s of the original's, the sentence cut in the pause before it.
 5. `dub.py mix --video <video> --lang <code>`, one language at a time (four mixes of a 6-minute video at once
-   ran out of memory): `youtube/<code>/mix.wav`. It lists the lines where the voice
+   ran out of memory): `languages/<code>/mix.wav`. It lists the lines where the voice
    sits closer to the music or effects than the same line in the video's mix, with the lift that restores
    the original's margin.
 6. `dub.py hear --video <video> --lang <code>`: the placed voice transcribed and compared with its text;
@@ -120,7 +124,7 @@ for something else (art, music), anything in YouTube Studio.
    A clipped word reads as whole in a transcript; the cut check in step 4 is what finds it. Read the
    differences for names too, and listen where a character's name was heard otherwise: it may be the voice's
    slip, not the transcriber's spelling.
-7. youtube-package's `srt --lang <code>` again, now timed on the dubbed voice.
+7. `bun <skill>/scripts/subtitles.ts --video <video> --lang <code>` again, now timed on the dubbed voice.
 8. After the last language: `dub.py verify --video <video>` (all of them together).
 
 ## Fixes inside the yes

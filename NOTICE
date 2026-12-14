@@ -52,6 +52,18 @@ and its sub-frame sampling rules, from commit 97fd9ec. Each project that copies
 the kit keeps its MIT notice in src/realism/LICENSE.
 skills/code-video/references/realism.md describes its method.
 
+twitter-text
+------------
+https://github.com/twitter/twitter-text
+Copyright 2018 Twitter, Inc. Apache License 2.0.
+
+skills/social-package/scripts/twitter-text-tlds.ts holds twitter-text 3.1.0's
+lists of the domain endings it finds links under (js/src/regexp/validGTLD.js
+and validCCTLD.js), reformatted from regular expressions into lists of the
+same endings; social.ts counts a post's links for X with them. The file is not
+covered by the MIT License: it keeps its Apache License 2.0 notice, and the
+license's full text is beside it in LICENSE-twitter-text.txt.
+
 Fonts
 -----
 

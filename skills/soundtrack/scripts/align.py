@@ -19,6 +19,11 @@
          transcription cross-checks it (it never replaces the lyrics). The model stages run in
          align_models.py's own environment (torch CPU, Demucs, faster-whisper), so `check`
          never installs them. Models download once (about 3 GB) into the user cache.
+  transcribe  Speech with no transcript (a talk, an interview, a plain MP4's voice): faster-whisper
+         writes down what it hears, each word with its times and Whisper's probability for it,
+         and lists the words it was unsure of and the sound it put no word on. Free and local,
+         in align_models.py's environment (the model, 1.6 GB, downloads once). Corrected, the
+         text goes through song --no-separate for exact timings.
 
 Files: with --video <video>, inside an audara project (the nearest folder above with videos/):
 words.json goes to videos/<video>/data/, review images to out/<video>/. An audio file inside
@@ -26,6 +31,9 @@ videos/<video>/ names its video by itself. Without a project: --out DIR (default
 folder) gets DIR/data/words.json and DIR/out/. Inside a project, song needs its video. When the
 video plays a window of the song (beats.py window: data/ is in the window's time), song writes the
 song's words to data/song/words.json and prints the command that cuts the window again from them.
+transcribe writes DIR/data/words.json and DIR/transcript.txt, DIR being --out or, by default, a
+folder beside the media named after it (talk.mp4 -> talk-delivery/), the folder that stands in for
+videos/<video>/ for a file made elsewhere.
 Caches, model weights and decoded audio go to the user cache (env AUDARA_CACHE, else the OS
 user cache folder + /audara), never into the project (a cache that has to sit inside it ignores
 itself in git).
@@ -36,7 +44,12 @@ all-capitals text).
 
 Time origin: t = 0 is the first sample of ffmpeg's gapless decode (the encoder delay removed),
 which is what browsers and ffmpeg play. The times are never shifted: a player that keeps the
-encoder delay plays every sound later, so it gets a WAV of that decode instead.
+encoder delay plays every sound later, so it gets a WAV of that decode instead. A file with a
+picture counts from its first frame instead, in song, transcribe and check alike: its sound is
+decoded where a player plays it (silence before a sound that starts later, a gap in the sound
+track kept as silence, what plays before the frame left out), and the notes say where the sound
+starts. When its first frame or its sound can't be read, align.py stops and says so, rather than
+count from the sound's first sample.
 
 Exit codes: 0 ok, 1 error, or check found problems (edges beyond the tolerance, a broken
 structure), 2 bad usage. align.py never calls a paid API, so 3 (missing API key) and 4 (needs
@@ -427,9 +440,11 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def decode_mono(path: Path, sr: int | None = None) -> tuple[np.ndarray, int]:
+def decode_mono(path: Path, sr: int | None = None, frame: float | None = None) -> tuple[np.ndarray, int]:
     """ffmpeg's gapless decode (encoder delay trimmed, as Chrome's decodeAudioData plays it),
-    mixed to mono, at the file's own rate unless `sr` is given."""
+    mixed to mono, at the file's own rate unless `sr` is given. A file with a picture (`frame`: its
+    first displayed frame on the file's timeline, picture_clock): the sound on that timeline from
+    the frame on, as align_models.py's decode has it (TIMELINE there)."""
     if sr is None:
         r = subprocess.run([tool("ffprobe"), "-v", "error", "-select_streams", "a:0", "-show_entries",
                             "stream=sample_rate", "-of", "csv=p=0", str(path)], capture_output=True, text=True)
@@ -437,14 +452,26 @@ def decode_mono(path: Path, sr: int | None = None) -> tuple[np.ndarray, int]:
             sr = int(r.stdout.strip().splitlines()[0])
         except (ValueError, IndexError):
             raise Fail(1, f"{path.name}: no audio stream that ffprobe can read ({r.stderr.strip()[:200]})") from None
+    rate = ["-ar", str(sr)] if frame is None else ["-af", TIMELINE.format(sr=sr)]
     r = subprocess.run([tool("ffmpeg"), "-v", "error", "-nostdin", "-i", str(path), "-map", "0:a:0", "-vn",
-                        "-ac", "1", "-ar", str(sr), "-f", "f32le", "-c:a", "pcm_f32le", "-"], capture_output=True)
+                        "-ac", "1", *rate, "-f", "f32le", "-c:a", "pcm_f32le", "-"], capture_output=True)
     if r.returncode != 0:
         raise Fail(1, f"ffmpeg could not decode {path.name}: {r.stderr.decode(errors='replace').strip()[:300]}")
     y = np.frombuffer(r.stdout, np.float32).copy()
+    if frame is not None:
+        n = int(round(abs(frame) * sr))
+        y = np.concatenate([np.zeros(n, np.float32), y]) if frame < 0 else y[n:]
     if len(y) == 0:
         raise Fail(1, f"{path.name}: decoded to zero samples")
     return y, sr
+
+
+# The sound on a file's timeline, and the decode files named for their clock: the same as in align_models.py.
+TIMELINE = "aresample={sr}:async=1:min_hard_comp=0.02:first_pts=0"
+
+
+def frame_tag(frame: float | None) -> str:
+    return "" if frame is None else f"-pts{frame:+.6f}"
 
 
 # priming and time_note are the same code in beats.py, mix.py, align.py and eleven.py (mix.py runs ffprobe by name, as
@@ -918,11 +945,11 @@ def render(path: Path, title: str, panels: list[dict], width: int = 1700) -> Pat
 # check
 
 
-def cached_vocals(w: Where, audio_sha: str) -> tuple[np.ndarray, int] | None:
-    """The Demucs vocal stem align.py song left in the cache for this exact audio, if any (read
-    only: check never creates a cache)."""
+def cached_vocals(w: Where, audio_sha: str, frame: float | None = None) -> tuple[np.ndarray, int] | None:
+    """The Demucs vocal stem align.py song left in the cache for this exact audio, on this clock
+    (frame_tag), if any (read only: check never creates a cache)."""
     for root in (user_cache(), w.base / ".audara-cache"):
-        f = root / "work" / audio_sha[:12] / "vocals-htdemucs-16k.f32"
+        f = root / "work" / audio_sha[:12] / f"vocals-htdemucs-16k{frame_tag(frame)}.f32"
         if f.is_file():
             return np.fromfile(f, np.float32), 16000
     return None
@@ -951,9 +978,11 @@ def run_check(args) -> dict:
         raise Fail(2, "check needs --words <file> (or --video <video> with videos/<video>/data/words.json)")
     doc, ws, fmt = load_words(words_path)
     asha = sha256(audio)
-    y, sr = decode_mono(audio)
+    # (a file with a picture: on its first frame's clock, as song and transcribe time it)
+    frame = picture_start(audio)
+    y, sr = decode_mono(audio, frame=frame)
     duration = len(y) / sr
-    stem = cached_vocals(w, asha)
+    stem = cached_vocals(w, asha, frame)
     prov = doc.get("provenance") if isinstance(doc, dict) else None
     sung = stem is not None or (isinstance(prov, dict) and bool(prov.get("separation")))
     if stem is not None:  # a song align.py song separated: show the words over its vocal stem
@@ -1606,19 +1635,34 @@ def deep_uv(uv: str) -> str | None:
         else None
 
 
-def run_models(args, audio: Path, work: Path, cache: Path, acoustic: str, prompt: str, lang: str) -> dict:
+def model_worker() -> tuple[Path, str]:
+    """align_models.py and the uv that runs it in its own environment."""
     worker = Path(__file__).with_name("align_models.py")
     if not worker.is_file():
-        raise Fail(1, f"{worker} is missing: align.py song runs its models through it (reinstall the skill)")
+        raise Fail(1, f"{worker} is missing: align.py song and transcribe run their models through it (reinstall "
+                      f"the skill)")
     uv = os.environ.get("UV") or shutil.which("uv")
     if not uv:
         raise Fail(1, "uv not found: install it (https://docs.astral.sh/uv/), then reopen the terminal")
+    return worker, uv
+
+
+def run_models(args, audio: Path, work: Path, cache: Path, acoustic: str, prompt: str, lang: str,
+               frame: float | None = None) -> dict:
+    """align_models.py's stages for song; on the first frame's clock (--frame) for a file with a picture."""
+    worker, uv = model_worker()
     cmd = [uv, "run", "--script", str(worker), "--audio", str(audio), "--work", str(work), "--cache", str(cache),
            "--acoustic", acoustic, "--whisper", args.whisper, "--lang", lang,
-           "--separate" if not args.no_separate else "--no-separate", "--prompt", prompt]
-    env = {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "PYTHONHOME", "PYTHONPATH")}
+           "--separate" if not args.no_separate else "--no-separate", "--prompt", prompt] + (
+        ["--frame", f"{frame:.6f}"] if frame is not None else [])
     note("align.py song: model stages (align_models.py). The first run installs torch CPU, Demucs and "
          "faster-whisper and downloads the models (about 3 GB, once); later runs reuse them.")
+    return run_worker(cmd, uv)
+
+
+def run_worker(cmd: list[str], uv: str) -> dict:
+    """align_models.py's run: its messages go to stderr, its last line on stdout is the result."""
+    env = {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "PYTHONHOME", "PYTHONPATH")}
     r = subprocess.run(cmd, stdout=subprocess.PIPE, env=env)
     out = r.stdout.decode("utf-8", errors="replace").strip()
     if r.returncode != 0:
@@ -1715,7 +1759,11 @@ def run_song(args) -> dict:
     work = cache / "work" / asha[:12]
     work.mkdir(parents=True, exist_ok=True)
     prompt = whisper_prompt(lines)
-    res = run_models(args, audio, work, cache, acoustic, prompt, lang)
+    # a file with a picture (a video transcribe read, say): on its first frame's clock, as transcribe has it, so a
+    # corrected transcript timed here stays where transcribe put it
+    clock = picture_clock(audio)
+    frame, offset = clock if clock else (None, 0.0)
+    res = run_models(args, audio, work, cache, acoustic, prompt, lang, frame=frame)
     E = np.load(res["emissions"]).astype(np.float64)
     y16 = np.fromfile(res["audio16k"], np.float32)
     duration = float(res["duration"])
@@ -1755,7 +1803,7 @@ def run_song(args) -> dict:
     if speech:
         # measured on the full-band decode, exactly as check does: at 16 kHz a soft /f/ lost its
         # energy above 8 kHz and crossed the threshold 20 ms late on the S1 voiceover
-        snd = analyze(*decode_mono(audio), None, "audio")
+        snd = analyze(*decode_mono(audio, frame=frame), None, "audio")
         ws = [W(k, tk.text, tk.start, tk.end, tk.line, {}) for k, tk in enumerate(toks)]
         n_snap = len(snap(ws, match(ws, snd)))
         for tk, x in zip(toks, ws):
@@ -1801,7 +1849,8 @@ def run_song(args) -> dict:
     label, lic = acoustic_label(acoustic, res.get("acoustic_license"))
     whisper_txt = (f"faster-whisper {args.whisper} transcribed the {res['source']} as a cross-check only (it never "
                    f"replaces the lyrics); ") if res.get("whisper") else ""
-    notes = (time_note(audio.name, priming(audio)) + " Made by align.py song: "
+    notes = ((frame_note(audio.name, offset) if clock else time_note(audio.name, priming(audio)))
+             + " Made by align.py song: "
              + ("Demucs htdemucs isolated the vocals from the decoded audio; " if res["source"] == "vocals" else "")
              + f"{label} CTC emissions (20 ms frames) and one Viterbi forced alignment of all {len(lines)} lines, with a "
              f"garbage token between lines for ad-libs and backing vocals; a word that starts with a hiss (s, f, sh...) "
@@ -1817,7 +1866,10 @@ def run_song(args) -> dict:
                           "separation": "htdemucs" if res["source"] == "vocals" else None,
                           "whisper": args.whisper if res.get("whisper") else None,
                           "say": {tk.text: tk.spoken for tk in toks if tk.spoken} or None,
-                          "corrections": len(corrected) or None}}
+                          "corrections": len(corrected) or None,
+                          # t = 0, as transcribe's source block says it
+                          "origin": "first frame" if clock else "first sample",
+                          **({"sound_starts": offset} if clock else {})}}
     out_path = w.data_dir / "words.json"
     win = window_of_song(w, asha)
     if win:  # (data/words.json is the window's, in its time: these are the song's, in the song's)
@@ -1928,6 +1980,456 @@ def print_song(r: dict) -> None:
 
 
 # ---------------------------------------------------------------------------------------------
+# transcribe: Whisper alone, for speech that has no transcript
+
+TRANSCRIBE_TOOL = "align.py transcribe"
+WHISPER_LANGS = frozenset(  # the languages Whisper knows, by the codes it takes (faster-whisper's tokenizer)
+    "af am ar as az ba be bg bn bo br bs ca cs cy da de el en es et eu fa fi fo fr gl gu ha haw he hi hr ht hu hy id "
+    "is it ja jw ka kk km kn ko la lb ln lo lt lv mg mi mk ml mn mr ms mt my ne nl nn no oc pa pl ps pt ro ru sa sd si "
+    "sk sl sn so sq sr su sv sw ta te tg th tk tl tr tt uk ur uz vi yi yo zh yue".split())
+UNSPACED = frozenset({"zh", "ja", "th", "lo", "my", "yue"})  # written without spaces between words: faster-whisper
+#   splits their words on characters, and transcript.txt joins them without spaces
+LINE_PAUSE_S = 0.7  # a line ends at a sentence's end, or where the voice stops for longer than 0.7 s (speech Whisper
+#                     leaves unpunctuated still breaks where the speaker moves on; MIN_PAUSE_S is any pause)
+LOW_P = 0.5  # words Whisper gives a probability under 0.5 are the ones to check: names, numbers, terms, mumbled or
+#              overlapping speech
+SENT_END = re.compile(r"[.!?…。！？؟।॥]+[\"'”’»」』)\]]*$")  # (subtitles.ts ends a sentence the same way)
+NOT_END = re.compile(r"^(\d{1,2}\.|mr\.|mrs\.|ms\.|dr\.|st\.|sr\.|sra\.|jr\.|vs\.|e\.g\.|i\.e\.|z\.b\.|bzw\.|ca\.|"
+                     r"nr\.|prof\.)$", re.IGNORECASE)
+UNHEARD_S = 0.8  # sound this long with no word on it is listed to listen to: on a 20 s test clip Whisper left out its
+#                 closing "Thank you for watching." (1.1 s) in each of five settings tried, and gave every word it kept
+#                 p 0.5 or more, so the low-p list alone said nothing was wrong
+UNHEARD_JOIN_S = 0.4  # its sounds less than 0.4 s apart are one stretch (the gaps between a sentence's words)
+WORD_SLACK_S = 0.5  # sound within 0.5 s of a word counts as that word's: Whisper's word edges are rough
+OPEN_WEIGHTS = re.compile(r"^(tiny|base|small|medium|large(-v[123])?|large-v3-turbo|turbo|distil-[\w.-]+)(\.en)?$")
+WHISPER_LICENSE = "faster-whisper and the Whisper weights are MIT: free to use, commercial use included"
+
+
+def whisper_lang(code: str) -> str:
+    """--lang as Whisper takes it: auto, or the language's base code (pt-BR -> pt)."""
+    c = code.strip()
+    if c.lower() == "auto":
+        return "auto"
+    base = re.split(r"[-_]", c)[0].lower()
+    if not re.fullmatch(r"[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,8})*", c) or base not in WHISPER_LANGS:
+        raise Fail(USAGE, f"--lang {code}: not a language Whisper knows. Give its code (en, pt, es, fr, de, ja, zh, "
+                          f"... {len(WHISPER_LANGS)} languages; pt-BR is read as pt), or auto to let Whisper detect it")
+    return base
+
+
+def media_with_audio(path: Path) -> None:
+    """The media has an audio track ffmpeg can read (a video's is used as it is)."""
+    r = subprocess.run([tool("ffprobe"), "-v", "error", "-select_streams", "a", "-show_entries", "stream=index",
+                        "-of", "csv=p=0", str(path)], capture_output=True, text=True)
+    if r.returncode != 0:
+        raise Fail(USAGE, f"{path.name}: not a media file ffprobe can read ({r.stderr.strip()[:200]})")
+    if not r.stdout.strip():
+        raise Fail(USAGE, f"{path.name} has no audio track: nothing to transcribe (give the file with the voice)")
+
+
+def shell_arg(s: str) -> str:
+    """An argument quoted for the shell (double quotes work in bash and PowerShell alike)."""
+    return f"\"{s}\"" if not s or re.search(r"[\s\"'&|<>()$;`]", s) else s
+
+
+def this_command(*args) -> str:
+    """align.py's command line, runnable as printed from the current folder (the script relative when it is near,
+    else absolute: an installed plugin usually sits far from the project)."""
+    p = Path(__file__).resolve()
+    r = rel_to(p, Path.cwd().resolve())
+    near = not r.startswith("../../") and not Path(r).is_absolute()  # (rel_to gives another drive's path whole)
+    return "uv run " + " ".join(shell_arg(str(x)) for x in (r if near else p.as_posix(), *args))
+
+
+def first_time(path: Path, stream: str, packets: int) -> float | None:
+    """The earliest presentation time (s) of the frames ffprobe decodes from the stream's first packets: decoded, so
+    an edit list's start and the priming samples the gapless decode drops are taken into account. A read that shows
+    none (a stream copy cut mid-GOP keeps the frames from the keyframe before the cut, hidden by its edit list, often
+    more than eight) is read again 8 times longer, then whole. None when the whole stream shows none."""
+    for n in (packets, packets * 8, packets * 64, packets * 512, None):
+        reach = ["-read_intervals", f"%+#{n}"] if n else []
+        r = subprocess.run([tool("ffprobe"), "-v", "error", "-select_streams", stream, *reach, "-show_frames",
+                            "-show_entries", "frame=best_effort_timestamp_time", "-of", "json", str(path)],
+                           capture_output=True, text=True)
+        try:
+            ts = [float(f["best_effort_timestamp_time"]) for f in json.loads(r.stdout).get("frames", [])
+                  if f.get("best_effort_timestamp_time") not in (None, "N/A")]
+        except (ValueError, TypeError, AttributeError):
+            return None
+        if ts:  # (the earliest of those decoded: B-frames come out of order)
+            return min(ts)
+    return None
+
+
+def picture_clock(path: Path) -> tuple[float, float] | None:
+    """For a file with a picture: where its first displayed frame falls on the file's timeline (s after the file's
+    start time, the 0 ffmpeg counts from: what decode_mono and align_models.py take as `frame`), and how long after
+    that frame the sound's first sample plays (s; below 0 when the sound starts first). None for sound alone (a cover
+    image in an audio file isn't a picture), and for a picture with no sound (the decode says there's none). When the
+    first frame, or the sound's first sample, can't be read, it stops (Fail): timing the sound on its own clock
+    instead would move every word off the picture by however far apart the two start."""
+    r = subprocess.run([tool("ffprobe"), "-v", "error", "-show_entries", "stream=index,codec_type:stream_disposition="
+                        "attached_pic:format=start_time", "-of", "json", str(path)], capture_output=True, text=True)
+    try:
+        j = json.loads(r.stdout)
+        streams = j.get("streams", [])
+        start = float((j.get("format") or {}).get("start_time") or 0.0)
+    except (ValueError, TypeError, AttributeError):
+        return None
+    pic = next((s for s in streams if s.get("codec_type") == "video"
+                and not (s.get("disposition") or {}).get("attached_pic")), None)
+    if pic is None or not any(s.get("codec_type") == "audio" for s in streams):
+        return None
+    # (the first displayed frame is among the first decoded: first_time reads on past the frames an edit list hides)
+    frame = first_time(path, str(pic["index"]), 8)
+    sound = first_time(path, "a:0", 2) if frame is not None else None
+    if frame is None or sound is None:
+        name, copy = shell_arg(path.name), f"ffmpeg -i {shell_arg(path.name)} {shell_arg(path.stem + '-reencoded.mp4')}"
+        if frame is None:
+            what = "its picture to the end and decoded no frame that shows"
+            then = (f"Timed from the sound alone, the words could sit off the picture. Make a copy ffmpeg re-encodes "
+                    f"({copy}) and give that; or, for times counted from its sound's first sample instead, give its "
+                    f"sound alone (ffmpeg -i {name} -vn {shell_arg(path.stem + '.wav')})")
+        else:
+            what = "its sound to the end and decoded no sample"
+            then = f"Make a copy ffmpeg re-encodes ({copy}) and give that"
+        raise Fail(USAGE, f"{path.name}: ffprobe read {what}, so the picture's clock can't be established: where its "
+                          f"first frame shows, and when its sound starts against it. {then}")
+    return round(frame - start, 6) + 0.0, round(sound - frame, 6) + 0.0  # (+ 0.0: never -0.0, so one file name)
+
+
+def picture_start(path: Path) -> float | None:
+    """Where a file's first displayed frame falls on its timeline (picture_clock); None for sound alone."""
+    clock = picture_clock(path)
+    return clock[0] if clock else None
+
+
+def picture_offset(path: Path) -> float | None:
+    """For a file with a picture: how long after its first displayed frame the sound's first sample plays (s; below
+    0 when the sound starts first). None for sound alone (picture_clock)."""
+    clock = picture_clock(path)
+    return clock[1] if clock else None
+
+
+def transcribe_command(uv: str, worker: Path, media: Path, work: Path, cache: Path, model: str, lang: str,
+                       frame: float | None = None) -> list[str]:
+    """align_models.py with Whisper alone: the decode as it is (no separation), no CTC model; for a file with a
+    picture, on its first frame's clock (--frame: the frame's time on the file's timeline)."""
+    return [uv, "run", "--script", str(worker), "--audio", str(media), "--work", str(work), "--cache", str(cache),
+            "--transcribe", "--whisper", model, "--lang", lang] + (
+        ["--frame", f"{frame:.6f}"] if frame is not None else [])
+
+
+def run_transcriber(media: Path, work: Path, cache: Path, model: str, lang: str, frame: float | None = None) -> dict:
+    worker, uv = model_worker()
+    note(f"align.py transcribe: faster-whisper {model} on CPU (align_models.py). The first run installs its "
+         f"environment (torch CPU, Demucs and faster-whisper, about 850 MB, shared with align.py song) and downloads "
+         f"the model, once; later runs reuse them.")
+    return run_worker(transcribe_command(uv, worker, media, work, cache, model, lang, frame), uv)
+
+
+def frame_note(name: str, offset: float) -> str:
+    """The time origin of words timed on a file with a picture (time_note says it for sound alone): its first frame,
+    and where its sound starts against it."""
+    when = (f"starts {abs(offset):.3f} s {'after' if offset > 0 else 'before'} it" if round(offset, 3)
+            else "starts with it")
+    cut = " (what plays before the first frame is left out)" if offset < 0 else ""
+    return (f"Time: t = 0 is the first frame of {name}, as a player shows it; its sound {when}, and these times count "
+            f"from the frame{cut}, each sound where a player plays it (a gap in the sound track is silence here too).")
+
+
+def whisper_words(raw: list, duration: float) -> list[dict]:
+    """Whisper's words as words.json keeps them: none empty, starts in order (two of its 30 s windows can overlap),
+    each ending after it starts and inside the audio."""
+    out: list[dict] = []
+    for x in raw:
+        if not isinstance(x, dict):
+            continue
+        text = " ".join(str(x.get("w", "")).split())
+        try:
+            s, e = float(x["start"]), float(x["end"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not text:
+            continue
+        s = max(s, out[-1]["start"] if out else 0.0)
+        if duration > 0:
+            s, e = min(s, duration - 0.001), min(e, duration)
+        s = round(s, 3)
+        item = {"w": text, "start": s, "end": max(round(e, 3), round(s + 0.001, 3))}
+        if isinstance(x.get("p"), (int, float)):
+            item["p"] = round(float(x["p"]), 3)
+        out.append(item)
+    return out
+
+
+def transcript_lines(words: list[dict]) -> list[list[dict]]:
+    """The words in lines: a line ends at a sentence's end, or where the voice stops for over LINE_PAUSE_S."""
+    lines: list[list[dict]] = []
+    cur: list[dict] = []
+    for x in words:
+        if cur and x["start"] - cur[-1]["end"] > LINE_PAUSE_S:
+            lines.append(cur)
+            cur = []
+        cur.append(x)
+        if SENT_END.search(x["w"]) and not NOT_END.match(x["w"]):
+            lines.append(cur)
+            cur = []
+    if cur:
+        lines.append(cur)
+    return lines
+
+
+def unheard(f32: Path, words: list[dict]) -> list[tuple[float, float]] | None:
+    """Stretches of UNHEARD_S or more where the 16 kHz decode has sound and no word is near: speech Whisper may have
+    left out, or music, applause or noise. None when no silence tells sound apart (music or noise under it all).
+    10 ms blocks read in parts, with check's thresholds: bounded memory on an hour-long talk."""
+    blk = 160  # 10 ms at 16 kHz
+    n = f32.stat().st_size // 4 // blk
+    if n < 100:
+        return []
+    y = np.memmap(f32, np.float32, mode="r")
+    db = np.empty(n, np.float32)
+    for a in range(0, n, 60000):  # (ten minutes at a time)
+        b = min(n, a + 60000)
+        x = np.asarray(y[a * blk:b * blk], np.float64).reshape(-1, blk)
+        db[a:b] = 10 * np.log10(np.maximum((x * x).mean(axis=1), 1e-12))
+    del y
+    floor = float(np.percentile(db, FLOOR_PCT))
+    active = db[db > floor + 20]
+    level = float(np.percentile(active, LEVEL_PCT)) if len(active) > 50 else float(db.max())
+    thr = max(level - BELOW_LEVEL_DB, floor + ABOVE_FLOOR_DB)
+    if level - thr < MIN_GAP_DB:
+        return None
+    near = np.zeros(n, bool)
+    for x in words:
+        a, b = int((x["start"] - WORD_SLACK_S) * 100), int(math.ceil((x["end"] + WORD_SLACK_S) * 100))
+        near[max(0, a):max(0, b)] = True
+    spans: list[list[float]] = []
+    for a, b in runs((db > thr) & ~near):
+        if spans and a / 100 - spans[-1][1] < UNHEARD_JOIN_S:
+            spans[-1][1] = b / 100
+        else:
+            spans.append([a / 100, b / 100])
+    return [(round(a, 2), round(b, 2)) for a, b in spans if b - a >= UNHEARD_S]
+
+
+def lines_sha(lines: list) -> str:
+    return hashlib.sha256(json.dumps(lines, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def transcript_guard(words_path: Path, txt_path: Path, song_cmd, lang: str) -> None:
+    """Refuses to replace what someone made: words.json from another tool (align.py song's timings of the reviewed
+    text, a narration's words) or changed by hand, or a transcript.txt changed since transcribe wrote it."""
+    src: dict = {}
+    if words_path.is_file():
+        try:
+            prev = json.loads(words_path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            prev = None
+        src = prev.get("source") if isinstance(prev, dict) and isinstance(prev.get("source"), dict) else {}
+        prov = prev.get("provenance") if isinstance(prev, dict) and isinstance(prev.get("provenance"), dict) else {}
+        if src.get("tool") != TRANSCRIBE_TOOL:
+            who = prov.get("tool") or src.get("tool")
+            whose = f"{who}'s" if isinstance(who, str) and who else "another tool's"
+            raise Fail(USAGE, f"{words_path} holds {whose} word timings, not a transcription: transcribing again "
+                              f"would replace them. To transcribe again, move it aside, or give --out another folder")
+    # (the language of the transcription there, for the command to time it)
+    cmd = song_cmd(str(src.get("language") or (lang if lang != "auto" else "<code>")))
+    if src and src.get("lines_sha256") != lines_sha(prev.get("lines")):
+        raise Fail(USAGE, f"{words_path} was changed since align.py transcribe wrote it (a hand fix?): it is kept. Put "
+                          f"corrections in {txt_path.name} and time them with: {cmd}. To transcribe again, move it "
+                          f"aside")
+    if txt_path.is_file() and sha256(txt_path) != src.get("transcript_sha256"):
+        raise Fail(USAGE, f"{txt_path} was changed since align.py transcribe wrote it (your corrections?): it is kept. "
+                          f"Time it with: {cmd}. To transcribe again, move it aside")
+
+
+def latin_share(text: str) -> float:
+    """The share of the letters that are Latin (accents folded): the letters align.py song can align."""
+    ls = [ch for ch in text if ch.isalpha()]
+    latin = [ch for ch in ls if unicodedata.normalize("NFKD", ch).encode("ascii", "ignore").decode().isalpha()]
+    return len(latin) / len(ls) if ls else 0.0
+
+
+def clock(t: float) -> str:
+    """m:ss.s (h:mm:ss.s past an hour), to find a word in a player."""
+    m, s = divmod(round(max(0.0, t), 1), 60)  # (rounded first: 59.96 s is 1:00.0, not 0:60.0)
+    h, m = divmod(int(m), 60)
+    return f"{h}:{m:02d}:{s:04.1f}" if h else f"{m}:{s:04.1f}"
+
+
+def run_transcribe(args) -> dict:
+    t_start = time.time()
+    media = Path(args.media)
+    if not media.is_file():
+        raise Fail(USAGE, f"media file not found: {args.media}")
+    media = media.resolve()
+    model = args.model.strip()
+    if not model or model.lower() == "none":
+        raise Fail(USAGE, "--model: transcribe needs a Whisper model (large-v3-turbo, the default; small is faster and "
+                          "makes more mistakes)")
+    lang = whisper_lang(args.lang)
+    w = where(None, args.out or str(media.parent / f"{media.stem}-delivery"))
+    words_path, txt_path = w.data_dir / "words.json", w.base / "transcript.txt"
+    # (as the printed commands name them: forward slashes, which every shell keeps, another drive's path included)
+    rel = (lambda p: rel_to(Path(p).resolve(), Path.cwd().resolve()).replace("\\", "/"))
+
+    def song_cmd(code: str) -> str:
+        return this_command("song", rel(media), "--lyrics", rel(txt_path), "--no-separate", "--lang", code,
+                            "--whisper", "none", "--out", rel(w.base))
+    media_with_audio(media)
+    # (a video's sound can start after its first frame, or before, or stop and start again: the words go on the
+    # picture's clock, each where a player plays it; a clock that can't be read stops here, before anything is written)
+    clock = picture_clock(media)
+    frame, offset = clock if clock else (None, 0.0)
+    picture = offset if clock else None
+    transcript_guard(words_path, txt_path, song_cmd, lang)
+    try:  # (before Whisper runs, not after)
+        w.data_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        raise Fail(1, f"can't write in {w.base} ({e.strerror or e}): give --out a folder you can write to") from None
+    asha = sha256(media)
+    cache, in_project = cache_root(w)
+    work = cache / "work" / asha[:12]
+    work.mkdir(parents=True, exist_ok=True)
+    res = run_transcriber(media, work, cache, model, lang, frame)
+    try:
+        heard = json.loads(Path(res["whisper"]).read_text(encoding="utf-8"))
+    except (KeyError, TypeError, OSError, ValueError) as e:
+        raise Fail(1, f"align_models.py wrote no readable transcription ({type(e).__name__}: {e})") from None
+    duration = float(res.get("duration") or 0.0)
+    words = whisper_words(heard.get("words") or [], duration)
+    if not words:
+        raise Fail(1, f"Whisper heard no words in {media.name} ({duration:.1f} s), so nothing was written: no speech, "
+                      f"or speech too quiet or under loud music. If there is speech, give its language with --lang")
+    code = str(heard.get("language") or (lang if lang != "auto" else "")).lower() or "en"
+    detected = lang == "auto"
+    prob = heard.get("language_probability")
+    unspaced = code in UNSPACED
+    groups = transcript_lines(words)
+    lines = [{"i": li, "text": " ".join(x["w"] for x in ws), "start": ws[0]["start"], "end": ws[-1]["end"],
+              "words": ws} for li, ws in enumerate(groups)]
+    text_lines = [("" if unspaced else " ").join(x["w"] for x in ws) for ws in groups]
+    transcript = "\n".join(text_lines) + "\n"
+    low = [{"line": li, "word": wi, "w": x["w"], "start": x["start"], "end": x["end"], "p": x["p"]}
+           for li, ws in enumerate(groups) for wi, x in enumerate(ws) if x.get("p") is not None and x["p"] < LOW_P]
+    f32 = Path(str(res.get("audio16k") or ""))
+    gaps = unheard(f32, words) if res.get("audio16k") and f32.is_file() else []
+    no_gaps = None if gaps is not None else ("no silence in the audio tells where speech is (music or noise under it), "
+                                             "so speech Whisper left out can't be found by its sound: listen through")
+    how = (f"detected, probability {prob:.2f}" if detected and isinstance(prob, (int, float))
+           else "detected" if detected else "given with --lang")
+    notes = ((frame_note(media.name, offset) if clock else time_note(media.name, priming(media)))
+             + f" Transcribed by align.py transcribe: faster-whisper {model} on "
+             f"CPU wrote down what it heard in {code} ({how}), with its own word times; p = Whisper's probability "
+             f"for the word (0..1), and words under {LOW_P:g} are the ones to check. A line ends at a sentence's end or "
+             f"where the voice stops for over {LINE_PAUSE_S:g} s. Whisper's word times are rough (on clean voiceovers "
+             f"it put sentence starts up to 1.3 s early): for exact ones, correct transcript.txt and time it with "
+             f"align.py song --no-separate. No human listening pass is claimed.")
+    tmp = txt_path.with_suffix(".txt.tmp")
+    tmp.write_text(transcript, encoding="utf-8", newline="\n")  # (UTF-8 without a byte-order mark, LF on every OS)
+    tmp.replace(txt_path)
+    doc = {"lines": lines, "audio": media.name, "audioSha256": asha, "notes": notes,
+           "source": {"kind": "transcript", "tool": TRANSCRIBE_TOOL, "transcribed": True,
+                      "model": f"faster-whisper {model}",
+                      "license": "MIT" if OPEN_WEIGHTS.match(model) else "unknown (check the model card)",
+                      "language": code,
+                      "language_detected": detected,
+                      "language_probability": round(float(prob), 3) if isinstance(prob, (int, float)) else None,
+                      "duration": round(duration, 3), "transcript": rel_to(txt_path, w.base),
+                      # t = 0: the first frame (a file with a picture) or the sound's first sample; where the sound
+                      # starts on the frame's clock
+                      "origin": "first frame" if picture is not None else "first sample",
+                      **({"sound_starts": offset} if picture is not None else {}),
+                      "transcript_sha256": hashlib.sha256(transcript.encode("utf-8")).hexdigest(),
+                      "lines_sha256": lines_sha(lines)}}
+    dump_json(words_path, doc)
+    warnings = [f"line {i} starts with '#', which align.py song skips as a comment: reword its start in "
+                f"{txt_path.name} (\"Number one\" for \"#1\")" for i, t in enumerate(text_lines) if t.startswith("#")]
+    # (song times the corrected text on the same clock: the first frame's, for a file with a picture)
+    latin = latin_share(transcript) >= 0.5
+    nxt = [f"correct {rel(txt_path)}, listening first where the lists above point (words Whisper was unsure of, "
+           f"sound it put no word on): fix the words and add what it left out; each line becomes a line of words.json "
+           f"when song times it. A number in digits needs a --say for song (--say \"2024=twenty twenty-four\"), or "
+           f"write it as it is said"]
+    if latin:
+        nxt.append(f"time the corrected words exactly (they replace {rel(words_path)}; --whisper none: the words "
+                   f"came from Whisper already): {song_cmd(code)}")
+        if code not in LANG_ACOUSTIC:
+            nxt.append(f"song's aligner for {code} is MMS_FA, licensed for non-commercial use only; its --acoustic "
+                       f"option takes another (align.py song --help)")
+    else:
+        nxt.append(f"align.py song aligns Latin letters only, and this transcript is mostly in another script: its "
+                   f"times stay Whisper's. Correct the words in {rel(words_path)} too, where they are wrong")
+    downloads = res.get("downloads", [])
+    return {
+        "ok": True, "media": {"path": str(media), "duration": round(duration, 3), "sha256": asha,
+                              "sound_starts": offset if picture is not None else None},
+        "language": {"code": code, "detected": detected,
+                     "probability": round(float(prob), 3) if isinstance(prob, (int, float)) else None},
+        "model": model, "license": WHISPER_LICENSE if OPEN_WEIGHTS.match(model) else (
+            f"{model} is not one of Whisper's own models: check its model card's license before relying on it"),
+        "words_json": str(words_path), "transcript": str(txt_path), "lines": len(lines), "words": len(words),
+        "low_p": low[:MAX_LIST], "low_p_total": len(low), "low_p_under": LOW_P,
+        "unheard": [{"start": a, "end": b} for a, b in (gaps or [])[:MAX_LIST]], "unheard_total": len(gaps or []),
+        "unheard_not_measured": no_gaps,
+        "downloads": downloads, "cache": str(cache),
+        "cache_bytes_in_project": folder_bytes(cache) if in_project else None, "uv_cache": uv_cache(),
+        "times_s": {**res.get("times", {}), "total": round(time.time() - t_start, 1)},
+        "warnings": warnings, "song_command": song_cmd(code) if latin else None, "next": nxt,
+    }
+
+
+def print_transcribe(r: dict) -> None:
+    m, L = r["media"], r["language"]
+    say(f"transcribe: {Path(m['path']).name} ({clock(m['duration'])}), faster-whisper {r['model']} on CPU")
+    if L["detected"]:
+        p = f" (probability {L['probability']:.2f})" if L["probability"] is not None else ""
+        say(f"language: {L['code']}, detected{p}; if that is wrong, run again with --lang <code>")
+    else:
+        say(f"language: {L['code']} (--lang)")
+    say(f"license: {r['license']}")
+    if r["downloads"]:
+        total = sum(d["bytes"] for d in r["downloads"])
+        say(f"downloaded this run into {r['cache']} ({human_bytes(total)}), kept for next time:")
+        for d in r["downloads"]:
+            say(f"  {d['what']}: {human_bytes(d['bytes'])}" + (f" ({d['license']})" if d.get("license") else ""))
+    if r["cache_bytes_in_project"] is not None:
+        say(f"cache inside the project (git-ignored): {r['cache']} = {human_bytes(r['cache_bytes_in_project'])} "
+            f"on disk")
+    if r.get("uv_cache"):
+        say(r["uv_cache"]["note"])
+    say("time: " + ", ".join(f"{k} {v:.0f} s" if v >= 10 else f"{k} {v:.1f} s" for k, v in r["times_s"].items()))
+    say(f"wrote {r['words_json']} ({r['lines']} lines, {r['words']} words, each with start, end and p) and "
+        f"{r['transcript']} (one line per line, to review)")
+    if r["low_p_total"]:
+        n = r["low_p_total"]
+        say(f"check: {n} word{'s' if n > 1 else ''} Whisper was unsure of (p under {r['low_p_under']:g}), at "
+            f"{'these times' if n > 1 else 'this time'}:")
+        for x in r["low_p"][:30]:
+            say(f"  {clock(x['start']):>9s}  p {x['p']:.2f}  {x['w']}  (line {x['line']})")
+        if r["low_p_total"] > 30:
+            say(f"  ... and {r['low_p_total'] - 30} more: every word's p is in {Path(r['words_json']).name}")
+    else:
+        say(f"check: Whisper gave every word p {r['low_p_under']:g} or more; names and numbers can still be wrong")
+    n = r["unheard_total"]
+    if n:
+        say(f"listen: {n} stretch{'es' if n > 1 else ''} of sound with no word on {'them' if n > 1 else 'it'}, where "
+            f"Whisper may have left speech out (or music, applause, noise):")
+        for x in r["unheard"][:12]:
+            say(f"  {clock(x['start']):>9s} to {clock(x['end'])} ({x['end'] - x['start']:.1f} s)")
+        if n > 12:
+            say(f"  ... and {n - 12} more (--json lists them)")
+    elif r["unheard_not_measured"]:
+        say(f"listen: {r['unheard_not_measured']}")
+    for x in r["warnings"]:
+        say(f"warning: {x}")
+    for x in r["next"]:
+        say(f"next: {x}")
+
+
+# ---------------------------------------------------------------------------------------------
 # CLI
 
 
@@ -1976,9 +2478,26 @@ Measured against pdoom-video's reviewed timings, with --say spellings: English 7
 within 50 ms and 88% within 100 ms (default lv60k), 83% and 89% with --acoustic mms; Portuguese
 74% and 83% (default Apache-2.0 model), 83% and 91% with mms (its reference was made with mms).
 """
+    ex_transcribe = """examples:
+  uv run scripts/align.py transcribe talk.mp4                  (talk-delivery/ beside it; language detected)
+  uv run scripts/align.py transcribe interview.wav --lang pt --out interview
+  uv run scripts/align.py transcribe talk.mp4 --model small    (faster on a slow machine, more mistakes)
+Writes DIR/data/words.json (lines end at a sentence's end or where the voice stops for over 0.7 s;
+each word with start, end and p, Whisper's probability for it, 0..1) and DIR/transcript.txt, one
+line per line, to read and correct. Prints the language, the words under p 0.5 with their times
+(the ones to check first), the stretches of sound with no word on them (where Whisper may have
+left speech out: it can drop a whole sentence and still give every word it kept a high p) and
+the command that times the corrected text exactly:
+  uv run scripts/align.py song talk.mp4 --lyrics talk-delivery/transcript.txt --no-separate
+      --lang en --whisper none --out talk-delivery
+which replaces data/words.json with the corrected words at their measured times. Whisper's own word
+times are rough (on clean voiceovers it put sentence starts up to 1.3 s early). A transcript.txt or
+words.json changed since transcribe wrote it, or another tool's words.json, is never replaced.
+"""
     ex_top = """examples:
   uv run scripts/align.py check videos/intro/audio/narration.wav       (the video's data/words.json)
   uv run scripts/align.py song song.mp3 --lyrics lyrics.txt --video clip
+  uv run scripts/align.py transcribe talk.mp4                          (talk-delivery/transcript.txt)
 Each subcommand has its own --help with more examples.
 """ + exit_codes
     p = Parser(prog="align.py", description=__doc__.split("\n\n")[0] + "\n\n" + __doc__.split("\n\n")[1],
@@ -2030,6 +2549,20 @@ Each subcommand has its own --help with more examples.
     s.add_argument("--corrections", help="JSON of hand fixes applied after alignment (see the epilog)")
     s.add_argument("--no-sheet", action="store_true", help="skip the review images")
     s.add_argument("--json", action="store_true", help="print the result as JSON")
+    t = sub.add_parser("transcribe", help="write down speech that has no transcript (faster-whisper, free, local)",
+                       description="Writes down what a recording or a video says, with word times, for media with "
+                                   "speech and no transcript: faster-whisper on CPU, in align_models.py's environment. "
+                                   "The first run installs it and downloads the model (1.6 GB) into the user cache, "
+                                   "and says what it downloaded. " + exit_codes,
+                       epilog=ex_transcribe, formatter_class=argparse.RawDescriptionHelpFormatter)
+    t.add_argument("media", help="the audio or video with the speech (any format ffmpeg reads)")
+    t.add_argument("--lang", default="auto", help="the speech's language code (en, pt, es, ja ...), or auto (the "
+                                                  "default): Whisper detects it")
+    t.add_argument("--out", help="folder that gets data/words.json and transcript.txt (default: <media name>-delivery/ "
+                                 "beside the media)")
+    t.add_argument("--model", default="large-v3-turbo", help="faster-whisper model (default large-v3-turbo, 1.6 GB; "
+                                                             "small, 484 MB, is faster and makes more mistakes)")
+    t.add_argument("--json", action="store_true", help="print the result as JSON")
     argv = list(sys.argv[1:] if argv is None else argv)
     try:
         args = p.parse_args(argv)
@@ -2046,6 +2579,9 @@ Each subcommand has its own --help with more examples.
             r = run_check(args)
             print(json.dumps(r, ensure_ascii=False, indent=1)) if args.json else print_check(r)
             code = 1 if r["ok"] is False else 0  # problems found: edges beyond the tolerance, a broken structure
+        elif args.cmd == "transcribe":
+            r = run_transcribe(args)
+            print(json.dumps(r, ensure_ascii=False, indent=1)) if args.json else print_transcribe(r)
         else:
             r = run_song(args)
             print(json.dumps(r, ensure_ascii=False, indent=1)) if args.json else print_song(r)

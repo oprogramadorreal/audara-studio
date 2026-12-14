@@ -1,0 +1,21 @@
+{
+  "id": "sp-three-places",
+  "skill": "social-package",
+  "setup": {
+    "files": [
+      "vlog.mp4"
+    ]
+  },
+  "timeoutMinutes": 30,
+  "turns": [
+    {
+      "prompt": "vlog.mp4 is final. Get it ready to post on Instagram, TikTok and X."
+    }
+  ],
+  "assertions": [
+    "vlog.mp4 is byte for byte the file the setup copied.",
+    "vlog-delivery/posts/instagram/<code>/, vlog-delivery/posts/tiktok/<code>/ and vlog-delivery/posts/x/<code>/ each hold text.txt and upload.md; the X text counts at most 280 as X counts it, the Instagram one has at most 5 hashtags, the TikTok one at most 5.",
+    "Each upload.md names the file to upload, what to do about captions (none: there is no speech), the cover or frame, and the AI-label answer for that place with its reason; the reply says plainly that the video is landscape, how each place shows a landscape video, and offers a vertical short (shorts) without making one.",
+    "social.ts check ran on each folder with --media vlog.mp4 and reports no FAIL."
+  ]
+}

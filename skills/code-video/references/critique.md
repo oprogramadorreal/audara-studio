@@ -513,6 +513,8 @@ left open; and what wasn't checked ("measured, not listened to"; "sampled frames
 Every claim in it comes from a check that ran: "lands on the beat" means someone looked at the frame on
 the beat. For a video headed to YouTube, one line offers its package: three thumbnails with a title, the
 description with chapters and the tags (the youtube-package skill); the poster is a frame, not a thumbnail.
+For one headed to the feeds (Shorts, Reels, TikTok, X), the line offers a short cut from it (the shorts
+skill) and the posts for the places they name (social-package).
 And when the work left a lot on disk, it offers to free it in groups the director can pick from, each with
 its size and why it's safe (Disk).
 

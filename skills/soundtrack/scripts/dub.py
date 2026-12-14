@@ -8,8 +8,8 @@
 # ]
 # ///
 """Dubbed audio tracks for an audara video: its narration in another language, in the same ElevenLabs voice, put
-where the original narration sits, over the video's own music and effects, one complete track per language for
-YouTube's audio tracks (YouTube Studio: Languages, the language, Dub: Add).
+where the original narration sits, over the video's own music and effects, one complete track per language: an
+audio track to upload beside the video (YouTube Studio: Languages, the language, Dub: Add), or a short's dub.
 
   source     the original narration's lines as paragraphs: the text a translation follows, one paragraph per line
   plan       what a batch of languages would cost (free); --approve writes the job, the one yes for the batch
@@ -21,7 +21,7 @@ YouTube's audio tracks (YouTube Studio: Languages, the language, Dub: Add).
   status     where the job stands, what's next and what was spent against the cap: the point to resume from
 
 Files, in an audara project (the nearest folder above with videos/):
-  videos/<video>/youtube/<code>/narration.txt     the translation (yours): one paragraph per original line
+  videos/<video>/languages/<code>/narration.txt   the translation (yours): one paragraph per original line
   videos/<video>/dub/<code>/say.tsv               respellings for the voice (optional, as eleven.py reads them)
   videos/<video>/dub/<code>/anchors.tsv           words the picture follows (optional): line, original, translation
   videos/<video>/dub/<code>/levels.tsv            a line's level changed by hand (optional): line, dB, why
@@ -29,9 +29,11 @@ Files, in an audara project (the nearest folder above with videos/):
   videos/<video>/dub/<code>/audio/voice.wav       the voice placed in the video's time, as long as the video
   videos/<video>/dub/<code>/data/words-placed.json  its words at their times in the video (for subtitles and checks)
   videos/<video>/dub/<code>/placement.json        where each piece went and why, the open issues
-  videos/<video>/youtube/<code>/mix.wav           the track to upload (and mix.wav.request.json, mix.py's record)
+  videos/<video>/languages/<code>/mix.wav         the track to upload (and mix.wav.request.json, mix.py's record)
   videos/<video>/dub/job.json                     the approved scope: languages, voice, models, cap, ledger
   out/<video>/dub/                                review files (verify.json, mixes muxed on the render with --mp4)
+A project from before 0.24.0 keeps a language in videos/<video>/youtube/<code>/: one whose narration.txt is there
+and not in languages/<code>/ is read and written where it is (nothing moves; nothing paid is made again for it).
 
 The reference is the video's own mix (audio/mix.wav and its record, from mix.py build): the dubs copy its music and
 effects, their times and gains, and are measured against it. Its data/words.json says where each original sentence
@@ -207,7 +209,8 @@ class Video:
             raise usage(f"there is no videos/{name}/ (videos here: {', '.join(names) or 'none'})")
         self.root, self.name, self.dir = root, name, v
         self.dub = v / "dub"
-        self.youtube = v / "youtube"
+        self.languages = v / "languages"
+        self.youtube = v / "youtube"  # (where a project from before 0.24.0 kept its languages)
         self.job_path = self.dub / "job.json"
         self.review = root / "out" / name / "dub"
 
@@ -218,13 +221,55 @@ class Video:
             return str(p)
 
 
+OLDER_SAID: set[Path] = set()  # (older copies already named in this run)
+
+
+def lang_dir(v: Video, code: str) -> tuple[Path, bool]:
+    """A language's folder and whether it is the older one: languages/<code>/, or youtube/<code>/ in a project from
+    before 0.24.0 when that holds the translation and languages/<code>/ doesn't, read and written where it is (a dub's
+    paid audio is reused by what was asked, not where the text sits, so nothing is bought again). When both hold one,
+    languages/ is read, and the other is named once as an older copy."""
+    new, old = v.languages / code, v.youtube / code
+    has_new, has_old = (new / "narration.txt").is_file(), (old / "narration.txt").is_file()
+    if has_old and not has_new:
+        return old, True
+    if has_old and old not in OLDER_SAID:
+        OLDER_SAID.add(old)
+        same = paragraphs(old / "narration.txt") == paragraphs(new / "narration.txt")
+        msg = (f"{v.rel(old / 'narration.txt')} is an older copy of {v.rel(new / 'narration.txt')}, " +
+               ("the same text" if same else "and its text differs") +
+               f": languages/{code}/ is the one read and written now; " +
+               ("the older copy can go, so only one is edited" if same else
+                "if the older text is the one meant, copy it there; then the older copy can go"))
+        if (old / "mix.wav").is_file():
+            msg += (f". {v.rel(old / 'mix.wav')} is from before: dub.py mix writes languages/{code}/mix.wav (free" +
+                    (")" if same else "; speak first makes the paragraphs that differ, paid inside the job)"))
+        note(msg)
+    return new, False
+
+
+def two_texts(v: Video, code: str) -> None:
+    """Refuses paid narration while a language has two different translations (languages/<code>/ and an older
+    youtube/<code>/): which one is meant is the director's to say, and speaking the wrong one is paid for."""
+    new, old = v.languages / code / "narration.txt", v.youtube / code / "narration.txt"
+    if new.is_file() and old.is_file() and paragraphs(new) != paragraphs(old):
+        raise usage(f"{v.rel(new)} and {v.rel(old)} hold different translations; nothing is spoken (paid) until "
+                    f"one is left: keep the one meant in languages/{code}/ and delete the other")
+
+
+def dubbed(v: Video) -> set[str]:
+    """The languages with a track, in languages/<code>/ or an older project's youtube/<code>/ (each read where
+    lang_dir says)."""
+    return {p.parent.name for d in (v.languages, v.youtube) for p in d.glob("*/mix.wav")}
+
+
 class Lang:
     def __init__(self, v: Video, code: str):
         if not re.fullmatch(r"[a-z]{2,3}(-[A-Za-z0-9]{2,8})?", code):
             raise usage(f"{code!r}: a language code such as es, pt-BR or zh-Hans")
         self.v, self.code, self.base = v, code, base_lang(code)
         self.dir = v.dub / code
-        self.pkg = v.youtube / code
+        self.pkg, self.legacy = lang_dir(v, code)  # (the translation, its subtitles and the track to upload)
         self.narration_txt = self.pkg / "narration.txt"
         self.say = self.dir / "say.tsv"
         self.anchors = self.dir / "anchors.tsv"
@@ -1178,8 +1223,8 @@ def cmd_source(a) -> dict:
     out.write_text(text, encoding="utf-8", newline="\n")
     counts = [len(sentences(l["words"])) for l in lines]
     say(f"Wrote {v.rel(out)}: the narration's {len(lines)} lines as paragraphs, {sum(counts)} sentences.",
-        "A translation (youtube/<code>/narration.txt) keeps them one for one: paragraph for paragraph, sentence for "
-        "sentence where the language allows, so each sentence lands where its original sits.")
+        f"A translation (videos/{v.name}/languages/<code>/narration.txt) keeps them one for one: paragraph for "
+        "paragraph, sentence for sentence where the language allows, so each sentence lands where its original sits.")
     return {"file": v.rel(out), "lines": len(lines), "sentences": counts}
 
 
@@ -1216,8 +1261,8 @@ def cmd_plan(a) -> dict:
                     ("" if len(who) > 1 else "; if only one of those voices speaks this narration, name it: --voice ID"))
     langs = [x.strip() for x in (a.langs or "").split(",") if x.strip()] or list((job or {}).get("scope") or (job or {}).get("languages") or [])
     if not langs:
-        raise usage("name the languages: --langs es,en,hi (codes; the youtube-package skill's references/languages.md "
-                    "has the preset)")
+        raise usage("name the languages: --langs es,en,hi (codes; the soundtrack skill's references/languages.md has "
+                    "the preset)")
     voice_id = a.voice or (job or {}).get("voice", {}).get("id") or (cfg or {}).get("voice_id")
     voice_name = (cfg or {}).get("voice_name") if voice_id == (cfg or {}).get("voice_id") else None
     voice_name = voice_name or (job or {}).get("voice", {}).get("name")
@@ -1236,7 +1281,7 @@ def cmd_plan(a) -> dict:
     for code in langs:
         lang = Lang(v, code)
         if base_lang(code) == base_lang(src):
-            raise usage(f"{lang_name(code)} is the video's own language: its package is the default one")
+            raise usage(f"{lang_name(code)} is the video's own language: its track is the video's own mix")
         model = ((job or {}).get("languages") or {}).get(code, {}).get("model") or model_for(code, orig_model)
         exact, notes = None, []
         if lang.narration_txt.is_file():
@@ -1406,6 +1451,7 @@ def cmd_speak(a) -> dict:
             raise Fail(rc, msg_of(j))
         say(f"{lang_name(lang.code)}: take {a.pick} of block {a.block} kept (free).")
         return assemble(v, lang, job)
+    two_texts(v, lang.code)
     made = []
     with JobLock(v):
         job = load_job(v)
@@ -1677,7 +1723,7 @@ def hear_pilot(v: Video, lang: Lang, n: int) -> dict:
     """The voice test checked before the rest is bought: block n transcribed, in its language, against its text."""
     paras = paragraphs(lang.narration_txt) if lang.narration_txt.is_file() else []
     if not 1 <= n <= len(paras):
-        raise usage(f"block {n}: youtube/{lang.code}/narration.txt has {len(paras)} paragraphs")
+        raise usage(f"block {n}: {v.rel(lang.narration_txt)} has {len(paras)} paragraphs")
     want = paras[n - 1]
     # the block's take of the paragraph as it reads now (a paragraph rewritten leaves its old take beside the new one
     # until the whole narration is assembled); the newest when there are several
@@ -1759,8 +1805,8 @@ def take_stale(lang: Lang, job: dict | None = None) -> str | None:
     text = ["".join(p.split()) for p in paragraphs(lang.narration_txt)]
     if [re.sub(r"\s", "", x) for x in said] != text:
         k = next((i for i, (a_, b_) in enumerate(zip(said, text)) if re.sub(r"\s", "", a_) != b_), min(len(said), len(text)))
-        return (f"the narration made in this language doesn't say youtube/{lang.code}/narration.txt any more (from paragraph "
-                f"{k + 1}): speak again (only what changed is made)")
+        return (f"the narration made in this language doesn't say {lang.v.rel(lang.narration_txt)} any more (from "
+                f"paragraph {k + 1}): speak again (only what changed is made)")
     return None
 
 
@@ -2325,9 +2371,10 @@ def cmd_verify(a) -> dict:
     o = Original(v)
     job = load_job(v, need=False) or {}
     codes = [x.strip() for x in (a.langs or "").split(",") if x.strip()] or sorted(
-        set(job.get("languages") or {}) | {p.parent.name for p in v.youtube.glob("*/mix.wav")})
+        set(job.get("languages") or {}) | dubbed(v))
     if not codes:
-        raise usage("no dubbed track to verify: youtube/<code>/mix.wav (dub.py mix) for at least one language")
+        raise usage(f"no dubbed track to verify: videos/{v.name}/languages/<code>/mix.wav (dub.py mix) for at least "
+                    "one language")
     vdur, vsrc = o.video_duration()
     frame = 1.0 / (o.fps or 30.0)
     orig_mix = decode(v.dir / "audio" / "mix.wav", channels=2)
@@ -2342,7 +2389,8 @@ def cmd_verify(a) -> dict:
         issues += [f"stopped: {x}" for x in stopped]
         if not lang.mix_wav.is_file():
             rows.append({"lang": code, "name": lang_name(code), "status": "incomplete" if not stopped else "stopped",
-                         "fails": [], "issues": issues + ["no mix.wav yet"], "diagnostics": [], "checked": []})
+                         "fails": [], "issues": issues + [f"no {v.rel(lang.mix_wav)} yet (dub.py mix)"],
+                         "diagnostics": [], "checked": []})
             continue
         drec = read_json(lang.mix_rec) or {}
         if (drec.get("outputs") or {}).get("mix.wav") != sha256(lang.mix_wav):
@@ -2528,7 +2576,7 @@ def cmd_status(a) -> dict:
         st = [f"translation {'yes' if n_par else 'no'}", f"blocks {made}/{n_par or '?'}",
               f"voice test {'passed' if pilot_ok else ('failed' if pilot else 'not yet')}"]
         if not n_par:
-            nxt = "translate (youtube/<code>/narration.txt, from dub.py source)"
+            nxt = f"translate ({v.rel(lang.narration_txt)}, from dub.py source)"
         elif made == 0:
             nxt = "the voice test: speak --test N on the hardest paragraph, then hear --test N"
         elif not pilot_ok:
@@ -2593,11 +2641,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--lang", required=True)
     p.add_argument("--test", type=int, metavar="N", help="the voice test instead: block N transcribed against its text "
                                                         "and its language, before the rest is made")
-    p = P("mix", "the language's complete track, youtube/<code>/mix.wav (free)")
+    p = P("mix", "the language's complete track, languages/<code>/mix.wav (free; in an older project, youtube/<code>/ "
+                 "when its translation is there)")
     p.add_argument("--lang", required=True)
     p.add_argument("--force", action="store_true", help="mix again even when nothing changed")
     p = P("verify", "check every track against the video and the original mix (free)")
-    p.add_argument("--langs", help="language codes (default: the job's and every youtube/<code>/mix.wav)")
+    p.add_argument("--langs", help="language codes (default: the job's and every languages/<code>/mix.wav, and an older "
+                                   "project's youtube/<code>/mix.wav)")
     p.add_argument("--mp4", action="store_true", help="also mux each track on the final render in out/<video>/dub/")
     P("status", "the job: done, next, spent against the cap (free)")
 
