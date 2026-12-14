@@ -4,8 +4,37 @@ How the three thumbnails get made: the ideas, where each picture comes from, how
 type, and how it is judged. Read it before making or changing a thumbnail. `<skill>` is this skill's folder;
 code-video is the skill beside it; other paths are the project's.
 
-Contents: What a thumbnail has to do · The niche, and a format that worked · Ideas · Where the picture comes
+Contents: Yellow Pixel · What a thumbnail has to do · The niche, and a format that worked · Ideas · Where the picture comes
 from · Finishing · Type · Looking as viewers do · The critic · What went wrong before
+
+## Yellow Pixel
+
+Only when the user names this style or describes the whole [example](../assets/yellow-pixel/example.png)
+(just yellow pixel letters on pure black). Yellow type over a scene, pixel art, "minimal" or fixed words
+alone leave the usual workflow below in place. A one-off choice stays with that option, even on edits.
+
+- "Yellow Pixel thumbnails for 'Você viu?' and 'E agora?'" gets two PNGs in that order. Use the next free
+  numbers for additions. "Change the second to 'Já?'" rebuilds only that one. Keep case, punctuation, accents
+  and requested line breaks. With no words given, use the usual package and three different phrases unless
+  they set a count. For a mixed set, use this renderer only for the options they named.
+- This fixes the art for those options. Skip the niche format, picture roughs, channel type and finishing
+  steps for them. When they ask for the package too, keep the title, words, subtitles and language offer
+  as usual. For a full package with a different count use `check --full --min-thumbnails N` with the number
+  requested. For pictures alone use plain `check`.
+- Write each phrase in UTF-8 in `youtube/thumbnail-N.pixel.txt`, its editable source. Each line prints as
+  one line. Run from the project, replacing the example path as needed:
+
+  ```sh
+  uv run <skill>/scripts/yellow_pixel.py videos/<video>/youtube/thumbnail-1.pixel.txt
+  ```
+
+  It writes `thumbnail-1.png` beside the text at 1280×720. The script draws GNU Unifont 18.0.01 in #FFDE40,
+  thickens the pixels and scales in whole steps. Credit the bundled font (SIL OFL 1.1,
+  `<skill>/assets/yellow-pixel/LICENSE-Unifont.txt`) in `youtube/SOURCES.md`. No image credits spent.
+- Keep the preview, critic and full-size look. Without a title, pass a working one to `preview --title`.
+  Check readability at 168 px and the duration badge. If needed, break at a space unless they fixed the
+  lines. If the text still won't fit or needs unsupported characters or shaping, say which and ask before
+  changing the type or words.
 
 ## What a thumbnail has to do
 

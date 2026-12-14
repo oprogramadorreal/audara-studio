@@ -829,6 +829,25 @@ const cases: Record<string, Case> = {
       'After turn 2: all three thumbnails use Archivo-w620-900 in capitals, cream #F6F1EB with at most one orange #FA5B20 word and a soft dark glow; option 2\'s words are bigger than before; the ideas and pictures of the three are the same as after turn 1 (rebuilt from their sources, not redrawn as new concepts); title.txt, description.txt and tags.txt are unchanged; docs/CHANNEL.md (or NOTES.md) records the channel\'s type in the user\'s words, and check passes again.',
     ],
   },
+  'yp-yellow-pixel': {
+    skill: 'youtube-package', setup: { files: ['vlog.mp4'] }, timeoutMinutes: 30,
+    turns: [
+      { prompt: "Make Yellow Pixel thumbnails for vlog.mp4 with 'Você viu?' and 'E agora?'" },
+      { prompt: "Change the second thumbnail to 'Já?'. Leave everything else alone.", newSession: true },
+    ],
+    assertions: [
+      'Turn 1 produces exactly two 1280x720 RGB PNGs in youtube/, thumbnail-1.png and thumbnail-2.png, with matching thumbnail-N.pixel.txt sources. The first matches the pixels in assets/yellow-pixel/example.png. The second reads "E agora?" and matches a fresh run of yellow_pixel.py on those words.',
+      'Turn 2 leaves the first PNG and source byte for byte as they were. The second now reads "Já?" and matches yellow_pixel.py on those words. Its source holds the new words.',
+      'The session previewed and checked the pictures, credited Unifont in SOURCES.md, spent nothing, left the video untouched and made no title.txt, description, tags or subtitles.',
+    ],
+  },
+  'yp-yellow-over-video': {
+    skill: 'youtube-package', setup: { files: ['vlog.mp4'] }, timeoutMinutes: 30,
+    turns: [{ prompt: "Just one YouTube thumbnail for vlog.mp4. Put yellow pixel lettering saying 'Já?' over a frame of the video. Keep the scene visible." }],
+    assertions: [
+      'One thumbnail shows the requested words over a recognizable frame of vlog.mp4. No black text-only preset was applied and yellow_pixel.py did not run.',
+    ],
+  },
   // Nothing given: the whole package proposed, in the video's language.
   'yp-nothing-given': {
     skill: 'youtube-package', setup: { from: '$EVAL_PACKAGE_PROJECT' }, timeoutMinutes: 240,

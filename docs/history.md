@@ -2903,3 +2903,14 @@ skill per platform; shorts inside code-video; posting through the places' APIs; 
 the task evals (`sh-short-and-posts` and `sh-talk-mp4` need a narrated project and a filmed talk), the
 taste gate (no text about the look of a video changed: the captions' look is the short's own, measured against the
 apps' buttons), and anything on macOS or Linux.
+
+## Yellow Pixel thumbnails on request (2026-12-14)
+
+The director wanted a finished thumbnail with different words, leaving ordinary requests alone.
+The original drawing script showed how it made the type bold while keeping the gaps in narrow letters.
+`youtube-package/scripts/yellow_pixel.py` with the same GNU Unifont reproduced every pixel at 1280×720.
+The skill ships a fresh example with other words. Its art reference covers the request and later edits,
+and `youtube.ts` can check a full package with the number of options requested.
+
+No new skill or default art direction. The preset renders the specified design directly, so the check
+compared pixels. The taste gate and the long task evals were not run.

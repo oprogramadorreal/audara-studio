@@ -28,6 +28,7 @@
     { "id": "yp-25", "should_trigger": true, "files": ["video.json => videos/promo/video.json", "song.mp3 => videos/promo/audio/song.mp3", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "The promo video is done. Get it ready for YouTube, and I want it in English and Spanish as well: translated titles, descriptions and timed subtitles for each." },
     { "id": "yp-26", "should_trigger": true, "files": ["video.json => videos/promo/video.json", "song.mp3 => videos/promo/audio/song.mp3", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "gera o arquivo de legendas .srt com os tempos certinhos do vídeo promo pra eu subir no YouTube" },
     { "id": "yp-27", "should_trigger": false, "files": ["video.json => videos/promo/video.json", "song.mp3 => videos/promo/audio/song.mp3", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "now I want to create a short from this video to post on instagram and youtube shorts" },
-    { "id": "yp-28", "should_trigger": false, "files": ["video.json => videos/promo/video.json", "song.mp3 => videos/promo/audio/song.mp3", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "escreve a legenda do post e as hashtags pro Instagram e pro TikTok desse vídeo" }
+    { "id": "yp-28", "should_trigger": false, "files": ["video.json => videos/promo/video.json", "song.mp3 => videos/promo/audio/song.mp3", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "escreve a legenda do post e as hashtags pro Instagram e pro TikTok desse vídeo" },
+    { "id": "yp-29", "should_trigger": true, "files": ["vlog.mp4"], "query": "Make Yellow Pixel thumbnails for vlog.mp4 with 'Você viu?' and 'E agora?'" }
   ]
 }

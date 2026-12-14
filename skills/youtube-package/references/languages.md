@@ -54,7 +54,9 @@ what each language adds, like this (adapt the words; keep every part):
 - **Tags:** YouTube keeps one tag list per video, not one per language: `youtube/tags.txt` stays the only
   one. Add a few of the biggest languages' words only while the 500 characters allow it; the language
   folders have none.
-- **Thumbnails:** every option with words gets `youtube/<code>/thumbnail-N.html` and `.png`, the same
+- **Thumbnails:** for Yellow Pixel use `youtube/<code>/thumbnail-N.pixel.txt` and the renderer in
+  references/art.md where the script fits. Flag any needed font change first. Otherwise every option
+  with words gets `youtube/<code>/thumbnail-N.html` and `.png`, the same
   picture with the words translated, as short and as large as the original's (a longer phrase gets a smaller
   size or fewer words, never a cut). Options without words aren't copied. Type in a face that has the script:
   the channel's typeface where it covers it (Archivo has no Cyrillic), else a Noto face of the same weight

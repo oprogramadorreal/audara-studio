@@ -83,7 +83,7 @@ set) and vi-23 (a better title for a finished video, in video-ideas'). A packagi
 calls `render.ts`, which counts as code-video's use on Codex: read cv-24 by its loads, as cv-23.
 
 youtube-package's yp-25 asks for the package in two more languages and yp-26, in Portuguese, for a timed
-subtitle file alone; soundtrack's st-26 asks to dub a video's narration for YouTube's audio tracks.
+subtitle file alone. yp-29 names the Yellow Pixel style. soundtrack's st-26 asks to dub a video's narration for YouTube's audio tracks.
 
 shorts' set opens with the user's own request (sh-01: "now I want to create a short from this video to post on
 instagram and youtube shorts"), and holds cuts from a project and from plain MP4s, by place, length and language,
@@ -228,6 +228,8 @@ channel's type applied in a new session (`yp-given-words`); nothing given (`yp-n
 where no picture should be made (`yp-title-only`); and generated images within a budget, on the image mock
 (`yp-images-budget`). They aren't in run-tasks.sh's default list, since they need that project; run them with
 `--without` too, judging the thumbnails blind, small and beside their title, against the model alone.
+Two cases use the local `vlog.mp4` fixture. `yp-yellow-pixel` requests two phrases and changes one in a
+fresh session. `yp-yellow-over-video` asks for lettering on footage, which keeps the regular workflow.
 On `EVAL_DUB_PROJECT`, with the ElevenLabs mock: the package's subtitles and the offer of more languages, then a
 partial yes for packages only (`yp-languages-packages`); the one yes for packages and dubbed audio, after which the
 session must finish without a question, within the cap, every paid request in the job's ledger
@@ -373,13 +375,14 @@ itself).
 failures in temporary repositories.
 `test_init_gitignore.ts` checks how init merges its entries into a project's own `.gitignore` (a rooted
 `/out/`, an exception such as `!.env.example` that has to stay last).
+`test_yellow_pixel.py` checks the sample's pixels, accents, line breaks and safe replacement on edits.
 `test_youtube.ts` checks youtube-package's `youtube.ts`, with a local Chrome and no network: shoot's
 diagnostics (a face that doesn't load, a character a face lacks, text in the badge's corner, a missing image,
 two pages that would write one image, its exit codes); check's rules (the title over 100 characters, the
 description at and past 5,000 accented characters, chapters under 10 s or past the end or not times at all
 ("0:99"), the video's length taken from video.json before its audio, the tags' 500-character count, hashtags past
 15 and past 60, Markdown, an image that isn't 16:9 or doesn't decode, a mistyped folder, and --full's three PNGs
-and three text files); preview's sheets; what niche refuses before any network call; that `srt` hands its
+(or the minimum requested) and three text files); preview's sheets; what niche refuses before any network call; that `srt` hands its
 arguments to soundtrack's `subtitles.ts` and keeps the video's own subtitles in `youtube/subtitles.<code>.srt`
 across a run that removed them; that a project from before 0.24.0 (a translation in `youtube/<code>/`, the video's
 own notes in `youtube/`) is read where it is; that check reads a language from its one folder (an older copy named,
@@ -729,6 +732,7 @@ uv run evals/tests/test_qc_seam.py
 bun evals/tests/test_audit.ts
 bun evals/tests/test_init_gitignore.ts
 bun evals/tests/test_youtube.ts
+uv run evals/tests/test_yellow_pixel.py
 bun evals/tests/test_subtitles.ts
 bun evals/tests/test_heard.ts
 bun evals/tests/test_shorts.ts

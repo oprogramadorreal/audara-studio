@@ -114,6 +114,9 @@ Other ways in:
 - **Publishing:** "make three YouTube thumbnails for this video, with the title, description and tags". You
   get them in `videos/<video>/youtube/`, with the one the agent would pick and why. A title or text you've
   decided is used as you wrote it; one you offer as a start may be improved, and the agent says what changed.
+- **[Yellow Pixel](skills/youtube-package/assets/yellow-pixel/example.png)** is optional. "Make Yellow Pixel
+  thumbnails for 'Você viu?' and 'E agora?'" gives you one PNG per phrase, just yellow pixel letters on
+  black. "Change the second to 'Já?'" updates that one. Ask for the full package too if you want it.
 - **More languages:** after a package, a short or a post, say which of the offered languages you want, and
   whether with dubbed audio. Each language's translation, subtitles and dub go in
   `videos/<video>/languages/<code>/`; its YouTube title and thumbnails in `videos/<video>/youtube/<code>/`.
