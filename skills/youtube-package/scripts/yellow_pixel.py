@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["pillow", "fonttools"]
+# dependencies = ["pillow==13.0.0", "fonttools==4.69.1"]
 # ///
 """Draw a yellow pixel thumbnail from thumbnail-N.pixel.txt beside it. Each line stays a line."""
 import argparse
@@ -36,7 +36,7 @@ def raster(line: str, font: ImageFont.FreeTypeFont) -> Image.Image:
 
 
 def render(text: str) -> tuple[Image.Image, int]:
-    lines = unicodedata.normalize("NFC", text).splitlines()
+    lines = unicodedata.normalize("NFC", text.rstrip("\r\n")).splitlines()
     if not lines or any(not line.strip() for line in lines):
         raise ValueError("each line needs visible text")
     data = lzma.decompress(FONT.read_bytes())

@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["pillow", "fonttools"]
+# dependencies = ["pillow==13.0.0", "fonttools==4.69.1"]
 # ///
 """Offline thumbnail regressions. Run with uv run evals/tests/test_yellow_pixel.py."""
 from pathlib import Path
@@ -36,7 +36,7 @@ class YellowPixel(unittest.TestCase):
             self.assertEqual(expected.size, (1280, 720))
             self.assertEqual(expected.mode, "RGB")
             self.assertEqual({rgb for _, rgb in expected.getcolors()}, {(0, 0, 0), (255, 222, 64)})
-            for text in (EXAMPLE.with_suffix(".pixel.txt").read_text(encoding="utf-8"), "Voce\u0302 viu?"):
+            for text in (EXAMPLE.with_suffix(".pixel.txt").read_text(encoding="utf-8"), "Voce\u0302 viu?\n\n"):
                 self.draw(text)
                 with Image.open(self.png) as image:
                     self.assertEqual(image.tobytes(), expected.tobytes())
