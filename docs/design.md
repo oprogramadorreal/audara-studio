@@ -862,7 +862,14 @@ the user's own library. They wanted it repeatable without a session reading the 
   code. A project's kit is its own copy, so a newer skill never changes how a finished video looks.
 - **The Stage paints in call order.** `depth` doesn't sort draws, since the kit can't know a scene's route or which
   parts belong together, so Nutlight's critic checks every crossing on stills (history.md, 0.11.0, "crossings and
-  the brows").
+  the brows"). In a 3D set, a flat character can still pass through furniture while its paw lands exactly
+  where intended. Leave room for the whole motion. A pan can also reverse the facing or order of stationary
+  figures if those depend on screen position or camera aim. Code-video's scene contract covers both cases.
+- **What a reach means.** The rig aims the middle of the paw. Moving that point to the fingertip for all
+  reaches would break grips. For a fingertip tap the kit solves the arm all the way to the finger, then
+  gives the usual rig the paw's middle on that same forearm. It also exposes both arms' joints and the
+  anchor it uses to draw a held prop. The arms stretch independently so that a longer
+  reach leaves a tucked paw alone. Two-handed poses set both lengths.
 - **A default, not a fence.** The kit keeps what defines the style the same across videos and limits nothing
   else: a shot it doesn't draw is made with code-video's full range, a video in another look doesn't use it,
   and a change for one video stays in its files. The user asked for exactly this once the kit existed.
@@ -871,7 +878,10 @@ the user's own library. They wanted it repeatable without a session reading the 
   asked for light that ties a character to what it does (history.md, 0.19.0). The kit draws it, so every reader gets
   it the same: a `Source` (a lit key, a screen, a lamp, a lantern) paints the edge facing it in its colour and turns
   the surface close round it to that colour at about its own value, shaded inside each sprite's own composite (the two
-  that show most on a part at once), and the squirrel's eyes catch a small glint of it, a sprite of their own; `drawShaft` lays a pool in the light's own hue with a shaft above it. No skill text asks for
+  that show most on a part at once), and the squirrel's eyes catch a small glint of it, a sprite of their own.
+  A third light can replace one abruptly. A scene can group nearby lights into one broad reflection with
+  `lightBank`. Only the scene knows which belong together. Averaging opposite ends of a panel would light its
+  middle, and dimming competing lights at a tie would lose steady light. `drawShaft` lays a pool in the light's own hue with a shaft above it. No skill text asks for
   it: the kit's README names it (history.md, 0.19.0). `poseKeys` stages a change part by part by default (the gaze, the head, the body, then the paws;
   the tail and the ears following through), since the text already asked for overlap and no code did it; `plain`
   keeps the old blend. Turned down: characters washed in the room's colour (that studio's monochrome blue figure),
@@ -1480,6 +1490,11 @@ verdict and never a failure. `soundtrack/references/score.md` and `mix.py` have 
   word), or when it sits 4 LU or more under the video's median line while under the plan's `under_voice`. A
   listed line names what plays in its worst window (the music, each effect), loudest first, against the line's
   voice as the window's own figure is, so the fix goes to the layer that masks the word.
+- **Music under a clear line.** The same report gives the music alone across each measured line, including
+  rests. A director lost the score several times in a passage where the voice came through. An effect can
+  keep the bed loud while the music fades. The median momentary level shows how one paragraph compares
+  with the next, and the quietest three seconds give a place to listen for a dip inside a long paragraph.
+  Only the cue sheet and a listen can tell a lost passage from a deliberate rest, so there is no new alarm.
 - **Effects against the music:** each effect as mixed against `music-only.wav` at the same moments, momentary
   loudness (K-weighted, 400 ms windows): listed when it comes over the music, with how long it stays over
   (a held tone stays, a hit passes), except over a rest in the music and an effect at one of the plan's `hits`

@@ -226,6 +226,18 @@ class JoinsTest(unittest.TestCase):
 
 
 class VoiceOverBedTest(unittest.TestCase):
+    def test_music_in_a_clear_line_can_fall_away(self):
+        # The dip is quieter than the rest of the line, louder than the silence outside it.
+        m = 0.1 * np.sin(2 * np.pi * 440 * np.arange(12 * SR) / SR)
+        m[:SR] = m[11 * SR:] = 0
+        m[4 * SR:7 * SR] *= db(-12)
+        km = mix.KEnergy(stereo(m), phone=False)
+        row = mix.music_in_line(km, 1, 11)
+        self.assertEqual(row["music_quiet_at"], 4)
+        self.assertAlmostEqual(row["music_median_lufs"] - row["music_quiet_lufs"], 12, delta=0.1)
+        self.assertEqual(mix.music_in_line(km, 0.8, 1), {"music_median_lufs": mix.SILENT})
+        self.assertEqual(mix.music_in_line(km, 5, 5.2), {"music_median_lufs": row["music_quiet_lufs"]})
+
     def test_lines_over_silence_leave_the_video_median_to_the_others(self):
         # Six lines, music under the first two only, 12 LU under the voice: nothing is listed (a median over all six
         # would be the 40 LU of silence, and the two with music would read 28 LU closer than it).
@@ -417,6 +429,12 @@ class MixMeasureTest(unittest.TestCase):
         self.assertEqual(vob["by"], "data/words.json lines")
         listed = {x["i"]: x for x in vob["lines"] if x["findings"]}
         self.assertEqual(sorted(listed), [2, 4], json.dumps(vob["lines"], indent=1))
+        # The crash covers a word, but leaves the music measurement alone.
+        stem, _ = sf.read(d / "audio" / "music-only.wav")
+        km = mix.KEnergy(stem, phone=False)
+        levels = [km.lufs(13.6 + t, 14 + t) for t in np.arange(0, 1.8, 0.1)]
+        self.assertEqual(listed[4]["music_median_lufs"], mix.r(np.median(levels)))
+        self.assertNotIn("music_quiet_at", listed[4])
         self.assertLess(listed[2]["median_lu"], mix.VOB_MEDIAN_LU)  # the loud section under line 2
         self.assertLess(listed[4]["worst_lu"], mix.VOB_WORST_LU)  # the crash over one word of line 4
         self.assertGreaterEqual(listed[4]["median_lu"], mix.VOB_MEDIAN_LU)  # ...not averaged into the line
@@ -733,6 +751,11 @@ class MixMeasureTest(unittest.TestCase):
                 vob = rep["voice_over_bed"]
                 self.assertEqual(len(vob["lines"]), len(LINES))
                 self.assertIsNone(vob["video_median_lu"])
+                for line in vob["lines"]:
+                    if music is None:
+                        self.assertNotIn("music_median_lufs", line)
+                    else:
+                        self.assertEqual(line["music_median_lufs"], mix.SILENT)
                 self.assertEqual(vob["listed"], 0, json.dumps(vob["lines"], indent=1))
                 self.assertIn("no line has music or effects within 15 LU of the voice", printed)
                 _, again = self.build(d)

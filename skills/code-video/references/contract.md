@@ -255,6 +255,11 @@ The rule, applied to three.js:
   depth at a slant: a railing in front of a character went through the mug in its paws, its muzzle and an eye.
   Its depth offset trades feet clipped by the floor (it needs more) against such crossings (it needs less):
   pick it per shot, changing over time if it must, or stand the card clear of slanted pieces in front of it.
+  Check the whole swing of a limb against the set. If the elbow goes through a bench, make room beside it.
+  Haze behind the card belongs in the set or a layer drawn before the card. A final overlay covers both.
+- When a pan makes a stationary crowd flicker, check what depends on the camera. Facing left or right by
+  screen position flips each figure as it passes centre. Face it toward its mark in the world. Where neighbours
+  stay in the same order, keep their transparent cards in that order through the pan, with a stable tie-break.
 - Light worked out along each line of sight (a beam or cone marched as a see-through volume) stops at what is
   opaque: a beam stopped only by the ground showed through a sign standing in front of it ("it's going through
   the sign from behind it", the director said). End each march at the nearest opaque surface on its pixel,

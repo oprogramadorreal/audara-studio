@@ -38,7 +38,7 @@
 //   const p = alive(typing(POSE.sitType, t), t, 1);                   // a pose + breathing, blinks, tail, ears
 //   pip.draw(st, 640, 760, p, { scale: 0.62, view: 'back' });         // (x, y): the seat / ground point
 //   const j = pip.joints(640, 760, p, { scale: 0.62, view: 'back' }); // where the paw, eye, nose are
-//   // reaching: the paw lands ON the target, or the rig tells you it can't
+//   // reaching: the middle of the paw lands on the target (README, "Paws on things")
 //   const r = pip.reach(640, 760, kb.x, kb.y, o);                     // { pt, ok, short }: pt goes in reachN
 //   const x = pip.standFor(panel.x, panel.y, groundY, o);             // where to stand so the paw gets there
 //   // acting: an expression blended in by an amount (restraint: most of the time 0.4-0.8 reads)
@@ -265,10 +265,10 @@ export interface SqPose {
    * a soft arc, so the tail trails a move and settles after it instead of turning as a board. alive(), walk(), hop() and
    * poseKeys() set it; a scene adds its own for a gust or a flick */
   tailBend?: number;
-  /** the arms' length (1 rest; a raised, pointing or reaching arm stretches, cartoon-style: the references' raised
+  /** the near arm's length (1 rest; a raised, pointing or reaching arm stretches, cartoon-style: the references' raised
    * arms are half again as long as their resting ones) */
   reachK: number;
-  /** the far arm's stretch (default reachK): 1 keeps a tucked far arm its resting length while the near one reaches */
+  /** the far arm's stretch (1 at rest), independent of the near arm */
   reachKF?: number;
   /** sideways body shift (u), a hop or a step */
   dx: number; dy: number;
@@ -306,7 +306,7 @@ export const POSE = {
   /** sitting upright (on a chair, a ledge, the floor) */
   sit: P({ lift: 0, thighN: 1.35, thighF: 1.25, footN: 0.1, footF: 0.1, armN: { sh: 0.55, el: 0.8 }, armF: { sh: 0.45, el: 0.9 } }),
   /** at the keyboard: hunched in (the shoulders forward, the head dropped toward the screen), both paws forward (give reachN / reachF from sq.reach(); typing() moves them) */
-  sitType: P({ lift: 0, lean: 0.34, head: 0.04, ears: 0.2, thighN: 1.35, thighF: 1.25, footN: 0.1, footF: 0.1, armN: { sh: 0.62, el: 0.62 }, armF: { sh: 0.52, el: 0.72 }, tail: -0.1, tailBend: 0.08, reachK: 1.2 }),
+  sitType: P({ lift: 0, lean: 0.34, head: 0.04, ears: 0.2, thighN: 1.35, thighF: 1.25, footN: 0.1, footF: 0.1, armN: { sh: 0.62, el: 0.62 }, armF: { sh: 0.52, el: 0.72 }, tail: -0.1, tailBend: 0.08, reachK: 1.2, reachKF: 1.2 }),
   /** pointing up and forward (reference 03's squirrel at the warning panel): ONE BENT CURVE, the upper arm forward and a little
    * up from under the cheek, the forearm rising, the paw at eye level a paw's width ahead of the snout (never across
    * the muzzle); the far arm tucked at the chest at its resting length (only two feet touch the floor). In a scene,
@@ -316,7 +316,7 @@ export const POSE = {
   tap: P({ lean: 0.15, sy: 0.985, lift: 17, head: 0.06, armN: { sh: 1.5, el: 0.1, rot: 0.6, ab: 0.4 }, armF: { sh: 0.7, el: 1.5 }, pointN: 1, tail: -0.07, tailBend: -0.06, ears: 0.25, reachK: 1.3, reachKF: 1 }),
   /** joy: both paws up in front (the near one at the chin, the far one at the chest: both read), mouth open, ears
    * up, tail curled tight (add hop() for a jump); from the front, both paws up and out */
-  cheer: P({ lean: -0.12, sy: 1.06, lift: 20.5, head: -0.2, armN: { sh: 1.55, el: 1.12, rot: 0.55, ab: 0.45 }, armF: { sh: 1.14, el: 0.94, rot: 0.55, ab: 0.45 }, mouth: 1, ears: 0.8, tail: -0.06, tailBend: 0.02, tailCurl: 1.12, eye: 1.05, reachK: 1.25 }),
+  cheer: P({ lean: -0.12, sy: 1.06, lift: 20.5, head: -0.2, armN: { sh: 1.55, el: 1.12, rot: 0.55, ab: 0.45 }, armF: { sh: 1.14, el: 0.94, rot: 0.55, ab: 0.45 }, mouth: 1, ears: 0.8, tail: -0.06, tailBend: 0.02, tailCurl: 1.12, eye: 1.05, reachK: 1.25, reachKF: 1.25 }),
   /** forearms out, palms up, head tilted toward us, ears drooped */
   shrug: P({ lean: -0.04, sy: 0.96, lift: 17, head: 0.16, turn: 1, armN: { sh: 0.5, el: 1.55, rot: 1.25, ab: 0.3 }, armF: { sh: 0.4, el: 1.65, rot: 1.25, ab: 0.3 }, ears: -0.8, tail: -0.1, tailBend: -0.14, tailCurl: 0.94 }),
   /** looking up (the question, the stars) */
@@ -381,8 +381,8 @@ const lerpArm = (a: ArmAngles, b: ArmAngles, k: number): ArmAngles => {
   if (r !== undefined && (ia > 0 || ib > 0)) o.idle = lerp(ia, ib, k);
   return o;
 };
-/** An arm's stretch in pose p: the near arm's reachK, the far arm's reachKF (default reachK). */
-const armK = (p: SqPose, arm: 'N' | 'F') => (arm === 'N' ? p.reachK ?? 1 : p.reachKF ?? p.reachK ?? 1);
+/** An arm's stretch in pose p: the near arm's reachK, the far arm's reachKF (each defaults to 1). */
+const armK = (p: SqPose, arm: 'N' | 'F') => (arm === 'N' ? p.reachK : p.reachKF) ?? 1;
 /** One arm's reach between two poses: a target both have moves between them, on a path that bows a tenth of its
  * length (up; forward when the two are one above the other), since a paw swings on an arm and does not slide on a
  * ruler: it still starts on one target and ends on the other, and never passes it (`straight`: the ruler, as the kit
@@ -487,7 +487,7 @@ function mixBy(a: SqPose, b: SqPose, k: number, turnDwell: number, plain: boolea
     if (typeof x === 'number' && typeof y === 'number') (o as unknown as Record<string, number>)[key] = lerp(x, y, k);
   }
   o.armN = lerpArm(a.armN, b.armN, k); o.armF = lerpArm(a.armF, b.armF, k);
-  o.reachKF = lerp(a.reachKF ?? a.reachK, b.reachKF ?? b.reachK, k);
+  o.reachKF = lerp(armK(a, 'F'), armK(b, 'F'), k);
   if (a.tailBend !== undefined || b.tailBend !== undefined) o.tailBend = lerp(a.tailBend ?? 0, b.tailBend ?? 0, k);
   [o.reachN, o.reachNw] = mixReach(a.reachN, b.reachN, a.reachNw, b.reachNw, k, plain);
   [o.reachF, o.reachFw] = mixReach(a.reachF, b.reachF, a.reachFw, b.reachFw, k, plain);
@@ -643,7 +643,7 @@ function keysAt(t: number, ks: [number, SqPose][], blend: number, o: { plain?: b
         return [{ ...lerpArm(x, y, kS), sh: lerp(x.sh, y.sh, kS + 0.4 * past), el: lerp(x.el, y.el, kE + past) }, kE];
       };
       if (!a.reachN && !pi.reachN) { let kE: number; [m.armN, kE] = gesture(a.armN, pi.armN, ti, b); m.pointN = lerp(a.pointN, pi.pointN, kE); m.reachK = lerp(a.reachK, pi.reachK, kE); }
-      if (!a.reachF && !pi.reachF) { let kE: number; [m.armF, kE] = gesture(a.armF, pi.armF, tf, bf); m.reachKF = lerp(a.reachKF ?? a.reachK, pi.reachKF ?? pi.reachK, kE); }
+      if (!a.reachF && !pi.reachF) { let kE: number; [m.armF, kE] = gesture(a.armF, pi.armF, tf, bf); m.reachKF = lerp(armK(a, 'F'), armK(pi, 'F'), kE); }
       // the face: the gaze on its own clock (even when one end has no expression at all), the eyes on the head's, the
       // mouth after them; eyes that open wide lower their lids a hair first and then open fast
       const wide = Math.max(smootherstep(0.06, 0.12, pi.eye - a.eye), smootherstep(0.25, 0.5, (pi.expr?.wide ?? 0) - (a.expr?.wide ?? 0)));
@@ -1195,6 +1195,7 @@ const rotP = (p: Pt, a: number): Pt => { const c = Math.cos(a), s = Math.sin(a);
 const addP = (a: Pt, b: Pt): Pt => [a[0] + b[0], a[1] + b[1]];
 const lerpP = (a: Pt, b: Pt, k: number): Pt => [lerp(a[0], b[0], k), lerp(a[1], b[1], k)];
 const dirA = (a: number): Pt => [Math.sin(a), Math.cos(a)]; // 0 down, + forward (toward +x)
+const tipLength = (p: SqPose) => p.pointN > 0.5 ? 56 : 38;
 const angOf = (d: Pt) => Math.atan2(d[1], d[0]);
 
 /** Two-bone reach: the shoulder angles that put the wrist at `to` (from the shoulder), the elbow bending down/out. */
@@ -1206,6 +1207,8 @@ function reach2(to: Pt, l1: number, l2: number): { sh: number; el: number; d: nu
 }
 /** An arm solved (rig units): its joints, the upper arm's and forearm's angles, the paw's, and what a reach misses by. */
 type ArmSolved = { sh: Pt; elbow: Pt; wrist: Pt; a1: number; a2: number; aPaw: number; hang: number; short: number };
+/** Where draw() places a held prop's anchor, along the forearm even when the paw hangs. */
+const grip = (a: ArmSolved): Pt => addP(a.wrist, [Math.cos(a.a2) * SK.paw * 0.6, Math.sin(a.a2) * SK.paw * 0.6]);
 /** The front view's arm (reference 01), from the same angles: a small 3D arm (out, down, toward us) projected on the picture.
  * The upper arm swings forward by sh and opens out by ab; the elbow bends by el about a hinge that `rot` turns: −
  * brings the forearm in across the chest, + out to the side (a shrug). `out` is +1 for the arm on the +x side. */
@@ -2759,7 +2762,7 @@ export interface SqDrawOpts extends DrawOpts {
    * contact 0 where the scene draws its own shadow or nothing is under the character (a jump off a ledge, a flight) */
   light?: false | { tint?: number; rim?: number; contact?: number };
   /** lights in the scene that reach the character (stage.ts's Source: a key it presses, the screen it faces, a lamp
-   * over it; up to two reach each part): the fur within about a paw's length of one turned to its colour, a rim on
+   * over it; up to two reach each part, see lightBank for nearby lights): the fur within about a paw's length of one turned to its colour, a rim on
    * the head's and body's edges toward it (none on the limbs and ears, where inner edges and joints would show, nor
    * on the tail, which the body stands between), the eyes catching each, the counter rim giving way to them. None on a
    * silhouette or with `light: false`; a flat fill takes them in proportion. */
@@ -2767,7 +2770,9 @@ export interface SqDrawOpts extends DrawOpts {
 }
 export interface Joints {
   /** world points (eye: the near eye; mouth: the middle of the lips) */
-  head: Pt; eye: Pt; nose: Pt; mouth: Pt; pawN: Pt; pawF: Pt; tip: Pt; neck: Pt; chest: Pt; tailTop: Pt; shoulderN: Pt;
+  head: Pt; eye: Pt; nose: Pt; mouth: Pt; pawN: Pt; pawF: Pt; tip: Pt; neck: Pt; chest: Pt; tailTop: Pt;
+  shoulderN: Pt; shoulderF: Pt; elbowN: Pt; elbowF: Pt; wristN: Pt; wristF: Pt;
+  grip: Pt;
   /** the scale in use */
   s: number;
 }
@@ -2975,7 +2980,7 @@ export class Squirrel {
     // turns one into the other)
     const shFront = (q: Pt, a: ArmAngles, out: 1 | -1): Pt => onBody([q[0] + out * SKF.shoulderOut * (1 - idleOf(a)), q[1]]);
     const shN = front ? shFront(SKF.shoulderN, p.armN, 1) : onBody(back ? SK.shoulderBack : SK.shoulderN), shF = front ? shFront(SKF.shoulderF, p.armF, -1) : onBody(back ? SK.shoulderBackF : SK.shoulderF);
-    const rk = p.reachK ?? 1, rkF = p.reachKF ?? rk;
+    const rk = armK(p, 'N'), rkF = armK(p, 'F');
     const arm = (sh: Pt, a: ArmAngles, reach: Pt | null | undefined, k: number, out: 1 | -1, rw = 1, pk = 0): ArmSolved => {
       const L1 = SK.upper * k, L2 = SK.fore * k;
       let elbow: Pt, wrist: Pt, short = 0, hang = 0.55;
@@ -3093,7 +3098,8 @@ export class Squirrel {
   /** A world point as rig units from the character's (x, y), for `reachN` / `reachF` (facing and scale undone). */
   local(x: number, y: number, wx: number, wy: number, o: SqDrawOpts = {}): Pt { const s = o.scale ?? 1, face = o.face ?? 1; return [(face * (wx - x)) / s, (wy - y) / s]; }
   /**
-   * Reach a world point with a paw (arm 'N' near, 'F' far), for the character drawn at (x, y) in pose p: the point
+   * Reach a world point with the middle of a paw (arm 'N' near, 'F' far). Allow for the pad against a surface.
+   * For the character drawn at (x, y) in pose p: the point
    * for reachN / reachF, and whether the paw gets there (short: world px it misses by, too far or too near the
    * shoulder). When it doesn't, move the character (standFor) or the target: a reach that misses is a broken cause
    * and effect.
@@ -3103,6 +3109,20 @@ export class Squirrel {
     const k = armK(p, arm), d = Math.hypot(pt[0] - sh[0], pt[1] - sh[1]), L1 = SK.upper * k, L2p = SK.fore * k + SK.paw;
     const short = Math.max(0, d - (L1 + L2p), Math.abs(L2p - L1) - d) * (o.scale ?? 1);
     return { pt, ok: short <= 0.5, short };
+  }
+  /** Put joints().tip on a world point with the near paw. Use a pointing pose for fingertip contact.
+   * Solve to the tip, then give reachN the middle of that same paw. Subtracting a finger length from
+   * the target before solving misses because the forearm turns as the elbow bends. */
+  reachTip(x: number, y: number, wx: number, wy: number, o: SqDrawOpts = {}, p: SqPose = POSE.tap): Reach {
+    const target = this.local(x, y, wx, wy, o), sh = this.solve(p, o.view ?? 'side').armN.sh;
+    const k = armK(p, 'N'), upper = SK.upper * k, fore = SK.fore * k;
+    const r = reach2([target[0] - sh[0], target[1] - sh[1]], upper, fore + tipLength(p));
+    const u = dirA(r.sh), v = dirA(r.sh + r.el);
+    const pt: Pt = [sh[0] + upper * u[0] + (fore + SK.paw) * v[0], sh[1] + upper * u[1] + (fore + SK.paw) * v[1]];
+    // Measure the full reach as drawn, including the slight bend the rig keeps at full extension.
+    const { tip } = this.joints(x, y, { ...p, reachN: pt, reachNw: 1 }, o);
+    const short = Math.hypot(tip[0] - wx, tip[1] - wy);
+    return { pt, short, ok: short <= 0.5 };
   }
   /**
    * Point AT a world point from where the character stands (a gesture, not a touch): the point for reachN. The paw
@@ -3145,13 +3165,15 @@ export class Squirrel {
     // (the paws as drawn: from the front a resting paw hangs from its wrist; in profile a paw that holds something
     // continues the forearm, as draw() places it and what it holds)
     const aN = o.hold && view !== 'front' ? R.armN.a2 : R.armN.aPaw;
-    // (the tip ends where the paw drawn ends, so it swaps with the art at pointN 0.5; the paw's angle doesn't jump)
-    const tipLen = p.pointN > 0.5 ? 56 : 38, d = [Math.cos(aN), Math.sin(aN)], df = [Math.cos(R.armF.aPaw), Math.sin(R.armF.aPaw)];
+    // (the tip marker swaps with the art at pointN 0.5; the paw's angle doesn't jump)
+    const tipLen = tipLength(p), d = [Math.cos(aN), Math.sin(aN)], df = [Math.cos(R.armF.aPaw), Math.sin(R.armF.aPaw)];
     const F = this.facePts(p, view, R), tv = view === 'back' ? 'back' : 'side';
     return {
       head: W2(R.onHead([20 * (view === 'front' ? 0 : 1), -100])), eye: W2(F.eye), nose: W2(F.nose), mouth: W2(F.mouth), neck: W2(R.neck),
       pawN: W2(addP(R.armN.wrist, [d[0]! * SK.paw, d[1]! * SK.paw])), pawF: W2(addP(R.armF.wrist, [df[0]! * SK.paw, df[1]! * SK.paw])), tip: W2(addP(R.armN.wrist, [d[0]! * tipLen, d[1]! * tipLen])),
-      chest: W2(addP(R.root, rotP([(view === 'front' ? 0 : 40) * this.slim, -150 * TORSO], R.lean))), tailTop: W2(addP(R.tailBase, rotP(tailTop(tv), this.tailRot(p, R.lean, view === 'back', 0.5)))), shoulderN: W2(R.armN.sh), s,
+      chest: W2(addP(R.root, rotP([(view === 'front' ? 0 : 40) * this.slim, -150 * TORSO], R.lean))), tailTop: W2(addP(R.tailBase, rotP(tailTop(tv), this.tailRot(p, R.lean, view === 'back', 0.5)))),
+      shoulderN: W2(R.armN.sh), shoulderF: W2(R.armF.sh), elbowN: W2(R.armN.elbow), elbowF: W2(R.armF.elbow),
+      wristN: W2(R.armN.wrist), wristF: W2(R.armF.wrist), grip: W2(grip(R.armN)), s,
     };
   }
 
@@ -3163,7 +3185,7 @@ export class Squirrel {
   /** Draw the squirrel at (x, y) (the ground point under the hip, or the seat point) in pose p. */
   draw(st: Stage, x: number, y: number, p: SqPose, o: SqDrawOpts = {}) {
     const s = o.scale ?? 1, face = o.face ?? 1, view = o.view ?? 'side', back = view === 'back', front = view === 'front', P2 = this.parts;
-    const R = this.solve(p, view), rk = p.reachK ?? 1, rkF = p.reachKF ?? rk;
+    const R = this.solve(p, view), rk = armK(p, 'N'), rkF = armK(p, 'F');
     // (only a reach the pose has taken whole: while a pose blends into or out of one, reachNw / reachFw under 1, the
     // arm is part-way there at a part-way stretch, and a target placed for its full stretch reads short of it; the paw
     // lands when the blend ends. Read then, the one warning a character gets went to a reach that arrives)
@@ -3393,7 +3415,7 @@ export class Squirrel {
       if (kN > 0.02) put(P2.upper, addP(R.root, rotP([NAPE.at[0] * this.slim, NAPE.at[1] * R.sy], R.lean)), 0, { scale: (NAPE.r * kN) / DISC_R, counter: false });
     }
     put(P2.tail, R.tailBase, this.tailRot(p, R.lean, back), { sx: tk / Math.sqrt(curl), sy: tk * curl, rimColor: sil?.tailRim, counter: 'outer', srcRim: 0, bend: p.tailBend }); // (no source rim: a light the character acts on is in front of it, the body between)
-    if (front) for (const A of [R.armF, R.armN]) armCastTail(A, A === R.armN ? p.reachK ?? 1 : p.reachKF ?? p.reachK ?? 1, this.tailRot(p, R.lean, back), tk / Math.sqrt(curl), tk * curl);
+    if (front) for (const A of [R.armF, R.armN]) armCastTail(A, A === R.armN ? rk : rkF, this.tailRot(p, R.lean, back), tk / Math.sqrt(curl), tk * curl);
     const hk = this.headK, ex = exprOf(p);
     // an eye catching a source in the scene: a small round glint of its colour on the iris, on the side toward it,
     // under the lids (q: the iris on the head; vis: how much of the eye shows; sxk: its width in this view)
@@ -3433,8 +3455,7 @@ export class Squirrel {
       tube(R.armF, rkF, undefined, P2.paw, -1, ovF >= 1 ? 1 : 0);
       tube(R.armN, rk, undefined, pawN, 1, ovN >= 1 ? 1 : 0);
       if (o.hold) {
-        const d = [Math.cos(R.armN.a2), Math.sin(R.armN.a2)];
-        put(o.hold, addP(R.armN.wrist, [d[0]! * SK.paw * 0.6, d[1]! * SK.paw * 0.6]), o.holdRot ?? 0, { scale: o.holdScale ?? 1, sx: face, anchor: o.holdAnchor, tint: undefined, rimColor: undefined, counter: false });
+        put(o.hold, grip(R.armN), o.holdRot ?? 0, { scale: o.holdScale ?? 1, sx: face, anchor: o.holdAnchor, tint: undefined, rimColor: undefined, counter: false });
       }
       this.drawHead(put, R, p, ex, true, hk, catchlight);
       if (ovF > 0) tube(R.armF, rkF, undefined, P2.paw, -1, 2, ovF);
@@ -3486,9 +3507,8 @@ export class Squirrel {
     // (a stretched arm thickens with it, √reachK, so it stays one limb as thick as the references' raised arm)
     if (o.hold) {
       tube(R.armN, rk, undefined, null);
-      const d = [Math.cos(R.armN.a2), Math.sin(R.armN.a2)];
       // never mirrored (a held sheet's writing must read): sx = face undoes the facing's flip
-      put(o.hold, addP(R.armN.wrist, [d[0]! * SK.paw * 0.6, d[1]! * SK.paw * 0.6]), o.holdRot ?? 0, { scale: o.holdScale ?? 1, sx: face, anchor: o.holdAnchor, tint: undefined, rimColor: undefined, counter: false });
+      put(o.hold, grip(R.armN), o.holdRot ?? 0, { scale: o.holdScale ?? 1, sx: face, anchor: o.holdAnchor, tint: undefined, rimColor: undefined, counter: false });
       put(p.pointN > 0.5 ? P2.pawPoint : P2.paw, R.armN.wrist, R.armN.a2);
     } else tube(R.armN, rk, undefined, p.pointN > 0.5 ? P2.pawPoint : P2.paw);
   }

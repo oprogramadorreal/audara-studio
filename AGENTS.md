@@ -45,7 +45,10 @@ of its run; no skill reads it.
   code) and `docs/history.md` (a short dated entry at the end: what prompted it, what changed and where that
   now lives, the evidence that decided it, and what was left out or not run, as each applies). Review rounds,
   test tallies and session narration go in the pull request, not the docs.
-- A release bumps `version` in both `plugin.json` and `.claude-plugin/plugin.json`.
+- Include the version bump in the same PR as changes to the shipped plugin, including skill text,
+  references, scripts and assets. Before calling the PR ready to merge, compare with the base branch and
+  verify that `plugin.json` and `.claude-plugin/plugin.json` both have the same higher `version` and that
+  the matching `docs/history.md` heading includes it. One bump per PR covers follow-up commits.
 - A task eval takes an hour or more per case and tool, and anything that spends (ElevenLabs, image generation) waits
   for the user's yes; the evals mock both (`evals/README.md`).
 - Eval runs work inside `evals/results/`, below this file. The harness keeps this file and CLAUDE.md out of

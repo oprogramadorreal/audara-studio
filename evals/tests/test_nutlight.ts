@@ -1,0 +1,72 @@
+// bun evals/tests/test_nutlight.ts — run the rig without baking its sprites or starting WebGL.
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+const kit = path.resolve(import.meta.dir, '../../skills/nutlight-style/assets/kit');
+const src = path.resolve(import.meta.dir, '../../skills/code-video/assets/template-webgl/src');
+const dir = mkdtempSync(path.join(tmpdir(), 'nutlight-test-'));
+process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
+for (const file of ['squirrel', 'motion', 'light', 'color', 'palette'])
+  await Bun.write(path.join(dir, 'kit', file + '.ts'), Bun.file(path.join(kit, file + '.ts')));
+await Bun.write(path.join(dir, 'engine/util.ts'), Bun.file(path.join(src, 'engine/util.ts')));
+await Bun.write(path.join(dir, 'video.ts'), 'export const VIDEO = { fps: 60 }');
+await Bun.write(path.join(dir, 'engine/gl.ts'), 'export const W = 1920, H = 1080');
+await Bun.write(path.join(dir, 'engine/post.ts'), 'export const DEFAULT_POST = {}');
+await Bun.write(path.join(dir, 'kit/art.ts'), 'export const Atlas = null, smooth = null');
+await Bun.write(path.join(dir, 'kit/stage.ts'), 'export const SOURCE = {}');
+const { Squirrel, POSE, withPose, mixPose, poseKeys } = await import(path.join(dir, 'kit/squirrel.ts'));
+const { lightBank } = await import(path.join(dir, 'kit/light.ts'));
+const { strike } = await import(path.join(dir, 'kit/motion.ts'));
+const sq = Object.assign(Object.create(Squirrel.prototype), { slim: 1.04, headK: 1.1 });
+const stretch = withPose(POSE.stand, { reachK: 1.6 });
+const dist = ([x, y]: number[], [u, v]: number[]) => Math.hypot(x - u, y - v);
+for (const view of ['front', 'side', 'back'] as const) for (const face of [-1, 1]) {
+  const o = { scale: 0.64, face, view };
+  const rest = sq.joints(50, 400, POSE.stand, o);
+  for (let i = 0; i <= 60; i++) {
+    const t = i / 60;
+    for (const pose of [mixPose(POSE.stand, stretch, t), poseKeys(t, [[0, POSE.stand], [1, stretch]], 1)]) {
+      const j = sq.joints(50, 400, pose, o);
+      assert.ok(Math.abs(dist(j.shoulderF, j.elbowF) - dist(rest.shoulderF, rest.elbowF)) < 1e-6);
+      assert.ok(Math.abs(dist(j.grip, j.wristN) - 12 * o.scale) < 1e-6);
+    }
+  }
+  const x = rest.shoulderF[0] + face * (view === 'front' ? -1 : 1) * 170 * o.scale;
+  const y = rest.shoulderF[1];
+  assert.equal(sq.reach(50, 400, x, y, o, 'F', stretch).ok, false);
+  const both = { ...stretch, reachKF: 1.4 };
+  const far = sq.reach(50, 400, x, y, o, 'F', both);
+  assert.ok(far.ok);
+  assert.ok(dist(sq.joints(50, 400, { ...both, reachF: far.pt }, o).pawF, [x, y]) < 1e-6);
+  const tap = { ...POSE.tap, reachNw: 0.4 };
+  const [sx, sy] = sq.joints(50, 400, tap, o).shoulderN;
+  // Approach a moving button, stay on it through the downstroke and lift clear.
+  for (let frame = -10; frame <= 25; frame += 0.5) {
+    const hit = strike(1 + frame / 60, 1);
+    const edge = sx + face * (165 + 10 * hit.sink) * o.scale;
+    const gap = frame < 0 ? 40 * (1 - hit.press) : Math.max(0, frame - 15) ** 2 / 4;
+    const tx = edge - face * gap * o.scale;
+    const ty = sy + 76 * o.scale;
+    const r = sq.reachTip(50, 400, tx, ty, o, tap);
+    const j = sq.joints(50, 400, { ...tap, reachN: r.pt, reachNw: 1 }, o);
+    assert.ok(r.ok && dist(j.tip, [tx, ty]) < 1e-6);
+  }
+  for (const span of [0, 65, 95, 125, 165, 180, 210, 260]) {
+    const tx = sx + face * span * o.scale, ty = sy + Math.sin(span) * 10 * o.scale;
+    const r = sq.reachTip(50, 400, tx, ty, o, tap);
+    const j = sq.joints(50, 400, { ...tap, reachN: r.pt, reachNw: 1 }, o);
+    assert.equal(r.ok, span >= 65 && span <= 210);
+    assert.equal(dist(j.tip, [tx, ty]), r.short);
+    if (r.ok) assert.ok(r.short < 1e-6);
+  }
+}
+
+const a = Object.freeze({ x: 20, y: 30, r: 60, color: '#ff0000', k: 0.25 });
+const b = { x: 40, y: 50, r: 80, color: '#0000ff', k: 0.75 };
+assert.deepEqual(lightBank(a, b), { x: 35, y: 45, r: 75, color: [0.25, 0, 0.75], k: 1 });
+assert.equal(lightBank(a, b, a).k, 1);
+assert.equal(lightBank({ ...a, k: 0 }, b).x, b.x);
+assert.equal(lightBank({ ...a, k: 0 }, { ...b, k: 0 }).k, 0);
+console.log('Nutlight arm and light checks passed');

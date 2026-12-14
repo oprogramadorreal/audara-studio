@@ -2914,3 +2914,28 @@ and `youtube.ts` can check a full package with the number of options requested.
 
 No new skill or default art direction. The preset renders the specified design directly, so the check
 compared pixels. The taste gate and the long task evals were not run.
+
+## Contacts, lights and the score in a narrated explainer (0.26.0, 2026-12-14)
+
+The director lost the music in parts of an eight-minute explainer. A later mix brought one paragraph's
+median music level up from −35.6 to −31.1 LUFS. The voice check alone could miss the whole difference.
+Soundtrack's `mix.py` now reports the music alone by line and locates the quietest three seconds within
+it. Its score reference and Nutlight's music checks say how to compare those passages with the planned
+rests. No gain, warning threshold or listening preference changed.
+
+Repeated notes on hands inside props and arms through benches led back to three different things.
+A reach put the paw's middle on the surface, the resting arm stretched with the other one, and a flat
+character in a 3D set could have no room for its swing. The Nutlight kit now stretches each arm separately
+and gives both arms' joints and the grip used by `hold`. Correcting a palm target once by the length and
+direction of the finger still missed by up to 20 rig units in a tap test as the wrist turned. `reachTip`
+solves directly to the fingertip. The kit's README and the motion check now spell out how to check
+both arms against the moving surface from approach through release. Code-video's scene contract covers
+clearance, haze behind a card and a crowd
+that flickered as a pan changed the facing and draw order of stationary figures.
+
+The face also changed colour in a frame when a third light displaced the second. The scene fixed it by
+grouping nearby sources. The kit's optional `lightBank` does that before the Stage picks two lights. In
+a three-light test, the largest channel step on the face fell from 225 to 6 out of 255 across five frames.
+The cast sheet matched at both sampled times. The project's costumes and 3D sets stayed out. No change
+to art direction or pacing. The checks measure the existing contact and overlap requirements.
+The taste gate and long task evals were not run.
