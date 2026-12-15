@@ -1373,9 +1373,13 @@ function crownBlades(x: number, y: number, w = 1): Path2D[] {
  * one place, pointing back and down), on the cheek's ellipse; `side` −1 its −x edge, 1 its +x edge; `n` how many (a
  * turned head's near cheek shows two). */
 function cheekBlades(L: Lobe, side: 1 | -1, amount: number): Path2D[] {
+  if (amount <= 0) return [];
+  // Reduce the bow too. A bent blade folded inside its base can wind
+  // backwards and punch a pinhole in the muzzle as the head turns.
+  const bow = side * .19 * smootherstep(0, .56, amount);
   const [cx, cy, rx, ry] = L;
   const at = (a: number, k: number, out = 0): Pt => [cx + side * (rx * k + out) * Math.cos(a), cy + (ry * k + out) * Math.sin(a)];
-  return ([[-0.19, 6], [0.09, 5.5], [0.35, 3]] as const).map(([a, len]) => blade(at(a - 0.25, 0.94), at(a + 0.12, 0.94), at(a + 0.2, 0.94 + 0.06 * amount, len * amount), side * 0.22));
+  return ([[-0.19, 6], [0.09, 5.5], [0.35, 3]] as const).map(([a, len]) => blade(at(a - 0.25, 0.94), at(a + 0.12, 0.94), at(a + 0.2, 0.94 + 0.06 * amount, len * amount), bow));
 }
 /** A copy of a path moved by (dx, dy). */
 const moved = (p: Path2D, dx: number, dy: number) => { const q = new Path2D(); q.addPath(p, new DOMMatrix([1, 0, 0, 1, dx, dy])); return q; };
