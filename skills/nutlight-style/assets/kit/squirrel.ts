@@ -1229,7 +1229,7 @@ function faceGeo(yawDeg: number): FaceGeo {
       const th = sd * FM.ear.phi * D2R + psi;
       const back = smootherstep(52, 90, yawDeg), p = sd < 0 ? SK.earN : SK.earF;
       return { x: lerp(cx + FM.ear.r * Math.sin(th), p[0], back), y: lerp(FM.ear.y + 4 * ps, p[1], back),
-        rot: lerp(0.07 * Math.sin(th) - 0.27 * ps, sd < 0 ? -0.22 : 0.045, back), sx: lerp(1 - 0.25 * ps, 1, back) };
+        rot: lerp(0.085 * Math.sin(th) - 0.33 * ps, sd < 0 ? -0.22 : 0.045, back), sx: lerp(1 - 0.25 * ps, 1, back) };
     }),
     tuft: [at(0, FM.tuft.r), FM.tuft.y],
   };
@@ -1367,10 +1367,10 @@ function crownBlades(x: number, y: number, w = 1): Path2D[] {
 /** The soft points of fur at a cheek's widest place (reference 01, 02: two or three small blades of unequal size at
  * one place, pointing back and down), on the cheek's ellipse; `side` −1 its −x edge, 1 its +x edge; `n` how many (a
  * turned head's near cheek shows two). */
-function cheekBlades(L: Lobe, side: 1 | -1, n = 3): Path2D[] {
+function cheekBlades(L: Lobe, side: 1 | -1, amount: number): Path2D[] {
   const [cx, cy, rx, ry] = L;
   const at = (a: number, k: number, out = 0): Pt => [cx + side * (rx * k + out) * Math.cos(a), cy + (ry * k + out) * Math.sin(a)];
-  return ([[0.1, 9], [0.4, 7.5], [0.68, 5]] as const).slice(0, n).map(([a, len]) => blade(at(a - 0.17, 0.96), at(a + 0.15, 0.96), at(a + 0.2, 1, len), side * 0.22));
+  return ([[-0.19, 6], [0.09, 5.5], [0.35, 3]] as const).map(([a, len]) => blade(at(a - 0.25, 0.94), at(a + 0.12, 0.94), at(a + 0.2, 0.94 + 0.06 * amount, len * amount), side * 0.22));
 }
 /** A copy of a path moved by (dx, dy). */
 const moved = (p: Path2D, dx: number, dy: number) => { const q = new Path2D(); q.addPath(p, new DOMMatrix([1, 0, 0, 1, dx, dy])); return q; };
@@ -1390,7 +1390,7 @@ function headOutline(G: FaceGeo, crown = true): Path2D[] {
   const L = headLobes(G), sk = L.skull;
   const pts = hullPts(sk[0], -70, [sk, L.cheekN, L.cheekF, L.jaw, L.muzzle], lerp(16, 10, G.ps));
   const tx = G.cx + FM.tuft.r * G.ps, ty = sk[1] - sk[3] * Math.sqrt(Math.max(0, 1 - ((tx - sk[0]) / sk[2]) ** 2)) + 4;
-  return [smooth(pts, true, 0.5), ...cheekBlades(L.cheekN, -1, G.ps < 0.3 ? 3 : 2), ...(G.ps < 0.3 ? cheekBlades(L.cheekF, 1) : []), ...(crown ? crownBlades(tx, ty, lerp(1, 0.8, G.ps)) : [])];
+  return [smooth(pts, true, 0.5), ...cheekBlades(L.cheekN, -1, 0.58 + 0.42 * G.ps), ...cheekBlades(L.cheekF, 1, 0.58 * (1 - smootherstep(0, 0.38, G.ps))), ...(crown ? crownBlades(tx, ty, lerp(1, 0.8, G.ps)) : [])];
 }
 /** What the head's painter needs of an eye: its place, its half-size as drawn there, how much of it shows. */
 interface EyeSpot { x: number; y: number; rx: number; ry: number; vis: number }
@@ -1430,8 +1430,8 @@ function nosePath(G: FaceGeo): Path2D {
  * meets the cheek under the eye: LID_SEAM). */
 function lowerFace(G: FaceGeo) {
   const ps = G.ps, pc = G.pc, kF = smootherstep(0.75, 1, pc);
-  const bun: Lobe = [G.cx + (HM.muzzle.Z + G.fwd - 12) * ps, lerp(-34, -31, kF), Math.hypot(lerp(66, 75, kF) * pc, 58 * ps), lerp(29, 39, kF)];
-  const chin: Lobe = [G.cx + 34 * ps, -14, Math.hypot(58 * pc, 44 * ps), 24];
+  const bun: Lobe = [G.cx + (HM.muzzle.Z + G.fwd - 12) * ps, lerp(-34, -31, kF), Math.hypot(lerp(78, 75, kF) * pc, 61 * ps), lerp(33, 39, kF)];
+  const chin: Lobe = [G.cx + 32 * ps, -18, Math.hypot(64 * pc, 50 * ps), 27];
   return { bun, pts: hullPts((bun[0] + chin[0]) / 2, -22, [bun, chin], 16) };
 }
 /** how far the shadow plane reaches in from the back of a profile's skull (head units; none on the full front), and
@@ -1457,7 +1457,7 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
   // light: a band over the top of the skull, thicker toward the way the face looks; the cheeks
   fillLeft(c, head, headAt(-7 * ps, 12), T.lit);
   c.fillStyle = T.lit;
-  c.save(); c.globalAlpha = 1 - smootherstep(0.12, 0.68, ps);
+  c.save(); c.globalAlpha = 1 - 0.82 * smootherstep(0.12, 0.68, ps);
   c.fill(E(L.cheekN, 4, 0, -9, -12)); c.fill(E(L.cheekF, -4, 0, -9, -12));
   // (and on the full front the top of each cheek, under and outside its eye: reference 01. A raised lower lid is the
   // cheek come up over the eye, in the cheek's own tone: this light on the full front, the fur's mid tone on a turned
@@ -1466,8 +1466,9 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
   c.restore();
   if (crown) {
     const tx = G.cx + FM.tuft.r * ps, ty = ky - kry * Math.sqrt(Math.max(0, 1 - ((tx - kx) / krx) ** 2)) + 4, B = crownBlades(tx, ty, lerp(1, 0.8, ps));
-    c.fillStyle = T.lit; c.fill(B[0]!); c.fill(B[2]!);
-    c.fillStyle = mixs(T.lit, T.rim, 0.32); c.fill(B[1]!);
+    c.save(); c.clip(union(...B));
+    gradL(c, tx, ty - 10, tx + 2, ty + 13, [[0, T.rim], [.66, css(T.lit, .9)], [1, css(T.lit, 0)]]);
+    c.restore();
   }
   // shadow: one broad plane round the back of the skull (a turned head's side away from the light), running thin
   // along the underside of the cheeks and the jaw
@@ -1502,13 +1503,15 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
     if (e.vis < 0.02) continue;
     const d = j ? -1 : 1;
     const inner = e.x + d * e.rx * 0.88;
-    const outer = e.x - d * e.rx * (0.18 + 0.62 * ps);
+    const outer = e.x - d * e.rx * (0.62 + 0.14 * ps);
     const q = new Path2D();
     q.moveTo(inner, e.y - 1);
     q.quadraticCurveTo(inner, -75, G.nose.x, G.nose.y + 4);
     q.lineTo(bun[0], -28);
-    q.lineTo(bun[0] - d * bun[2] * 0.88, -30);
-    q.quadraticCurveTo(outer + d * 13, -58, outer, e.y + e.ry * 0.55);
+    // Round out the cream over the pad. Both ends disappear under a lobe.
+    const pad = bun[0] - d * bun[2] * 0.95;
+    q.lineTo(pad, bun[1] + 3);
+    q.bezierCurveTo(pad, -62, outer - d * 18, -62, outer, e.y + e.ry * .65);
     q.closePath();
     c.fill(q);
   }
@@ -1577,8 +1580,8 @@ function paintFeatures(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, gl
     if (shut < 0.998 && top < bottom) {
       c.save(); c.clip(socket);
       gradL(c, 0, top, 0, bottom, [[0, f.scleraShade], [0.42, f.sclera], [1, f.sclera]]);
-      const dx = lerp(5 * inner - (j ? 0 : 11 * meet) + 13 * clamp(ex.lookX, -1, 1), inner * 15, clamp(ex.converge ?? 0));
-      const dy = 2 + 10 * clamp(ex.lookY, -1, 1);
+      const dx = lerp((2.5 + 2.5 * meet) * inner - (j ? 0 : 11 * meet) + 14 * clamp(ex.lookX, -1, 1), inner * 15, clamp(ex.converge ?? 0));
+      const dy = 2 + 12 * clamp(ex.lookY, -1, 1);
       c.save(); c.clip(ell(dx, dy, 22.5, 24.5));
       gradL(c, dx, dy - 24, dx, dy + 26, [[0, f.eye], [0.57, f.iris], [1, f.irisRing]]);
       c.fillStyle = f.eye; c.fill(ell(dx, dy - 4, 18.6, 19.6));
@@ -1602,7 +1605,7 @@ function paintFeatures(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, gl
       c.rotate(-0.33 * inner * ex.slant);
       c.scale(inner, 1);
       c.fillStyle = css(mixs(f.earFold, f.lid, 0.62), brow);
-      c.fill(new Path2D('M-23 3 Q-9 -11 14 -4 Q22 -2 20 2 Q19 5 12 3 Q-5 -2 -23 3Z'));
+      c.fill(new Path2D('M-25 5 Q-8 -13 15 -6 C23 -3 21 4 16 3 Q-5 -3 -25 5Z'));
       c.restore();
     }
     c.restore();
@@ -1618,19 +1621,19 @@ function paintFeatures(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, gl
   const open = clamp(Math.max(p.mouth, ex.open)), round = clamp(Math.max(ex.round, p.mouth * smootherstep(1, 1.2, p.eye)));
   const smile = clamp(ex.smile, -1, 1), flat = clamp(ex.flat);
   const M = G.mouth, N = G.nose;
-  const x = M.x + 3 * ex.asym - (5 * round + 4 * open) * G.ps;
+  const x = M.x + 3 * G.ps + 3 * ex.asym - (5 * round + 4 * open) * G.ps;
   const y = M.y - 4 * side + 2 * round - 2 * open;
   const span = lerp(lerp(26 + 4 * smile, 15, flat), 9.5, round);
-  const near = span * M.sx * (1 + 0.86 * G.ps), far = span * M.sx * (1 - 0.52 * G.ps);
+  const near = span * M.sx * (1 + 0.86 * G.ps), far = span * M.sx * (1 - 0.76 * G.ps);
   const turn = smootherstep(0, 72, G.yaw);
   const rise = (4 + 4 * smile - 4 * flat - 6 * Math.max(0, -smile) - 10 * ex.wavy) * (1 - round);
-  const centre = lerp(0, 3.5, turn) * (1 - round) - round * (1 + 12 * open);
-  const arc = (7 - 6.75 * turn - 12 * Math.max(0, -smile)) * (1 - flat) * (1 - ex.wavy) * (1 - round) * (1 - open);
+  const centre = lerp(0, 5.9, turn) * (1 - round) - round * (1 + 12 * open);
+  const arc = (7 - 6.8 * smootherstep(0, 50, G.yaw) - 12 * Math.max(0, -smile)) * (1 - flat) * (1 - ex.wavy) * (1 - round) * (1 - open);
   const endN = -rise + 1.8 * ex.asym, endF = -rise * (1 - turn) - 1.8 * ex.asym;
   const rx = lerp(far, near, round) + 2 * side * (1 - round);
   const stem = new Path2D();
   stem.moveTo(N.x + 2 * G.ps, N.y + 5);
-  stem.quadraticCurveTo(N.x + 2 * G.ps, y - 2, x + turn * rx * .55, y + centre + 1 * turn);
+  stem.quadraticCurveTo(N.x + 2 * G.ps, y - 2, x, y + centre);
   c.save(); c.lineCap = 'round'; c.lineWidth = 2.35; c.strokeStyle = f.nose;
   c.globalAlpha *= (1 - round) * (1 - side) * (1 - open); c.stroke(stem); c.restore();
 
@@ -1679,7 +1682,7 @@ function leaf(b: number, w: number, h: number, len: number, tx = 0, dx = 0, dy =
 const EAR = { b: 29, w: 35, h: 34, len: 101, tip: -4 };
 /** How far the ear's hollow goes from the palette's `ear` toward its `inner` (reference 01, 02: a warm hollow lighter
  * than the fold's shadow in it, where the rust alone made the hollow and its fold one dark field at a viewer's size). */
-const EAR_HOLLOW = 0.18;
+const EAR_HOLLOW = 0.25;
 function paintEar(c: C2, f: FurPalette, far: boolean) {
   const T = furTones(f), L = EAR.len, tx = EAR.tip, outer = leaf(EAR.b, EAR.w, EAR.h, L, tx);
   c.fillStyle = T.mid; c.fill(outer);
@@ -1986,16 +1989,20 @@ function paintFoot(c: C2, f: FurPalette) {
 /** A hind foot from the front (reference 01), origin the middle of its sole: a broad flat-soled paw toward us, a
  * step darker than the lit fur, three toes told by two curved lines from its top to notches in the sole, a thin deep
  * wedge along its top where it tucks under the haunch. */
-function paintFootFront(c: C2, f: FurPalette) {
+function paintFootFront(c: C2, f: FurPalette, turn = 0) {
   const T = furTones(f);
-  const foot = smooth([[-37, -1], [-40, -12], [-31.5, -24], [-13, -29], [13, -29], [31.5, -24], [40, -12], [37, -1], [28, 0], [14.6, 0], [12.4, -1.5], [10.2, 0], [-10.2, 0], [-12.4, -1.5], [-14.6, 0], [-28, 0]], true, 0.45);
+  // Roll the toes toward the nose while keeping the heel and sole planted.
+  const a = 12 * turn, b = 9 * turn;
+  const foot = smooth([[-38, -1], [-40, -12], [-31.5, -24], [-13, -29], [13, -29], [31.5 + .25 * a, -24],
+    [40 + .32 * a, -12], [37 + .4 * a, -1], [28 + .5 * a, 0],
+    [14.6 + b, 0], [12.4 + b, -1.5], [10.2 + b, 0], [-10.2 + a, 0], [-12.4 + a, -1.5], [-14.6 + a, 0], [-28, 0]], true, .45);
   c.fillStyle = T.crease; c.fill(smooth([[-33.5, -19], [-19.5, -31], [0, -34.5], [19.5, -31], [33.5, -19], [17, -24], [0, -26], [-17, -24]], true, 0.5));
   c.save(); c.clip(foot);
   gradL(c, -10, -30, 5, 0, [[0, T.lit], [0.42, pawTone(f)], [1, T.crease]]);
   c.fillStyle = T.plane; c.fill(smooth([[-42, -4], [-18, -6.5], [0, -7], [18, -6.5], [42, -4], [44, 10], [-44, 10]], true, 0.5));
   c.fillStyle = digitTone(f);
-  c.fill(wedge([-7, -26], [-14.6, -13], [-12.4, -0.6], 2.6, 0.6));
-  c.fill(wedge([7, -26], [14.6, -13], [12.4, -0.6], 2.6, 0.6));
+  c.fill(wedge([-7 + .27 * a, -26], [-14.6 + .55 * a, -13], [-12.4 + a, -0.6], 2.6, 0.6));
+  c.fill(wedge([7 + .25 * b, -26], [14.6 + .66 * b, -13], [12.4 + b, -0.6], 2.6, 0.6));
   c.restore();
 }
 
@@ -2575,17 +2582,19 @@ export class Squirrel {
     // after the face. The feet stay planted as the weight moves across them.
     const clothed = this.spec.gear?.suit || this.spec.gear?.vest;
     const quarter = front ? smootherstep(0.08, 1, p.turn) * (clothed ? 0.58 : 1) : 0;
-    const root: Pt = [p.dx, p.dy - p.lift];
-    // from the front a lean (toward us) only settles the body a little; a nod tilts the head to the side
-    const lean = front ? 0 : p.lean, sy0 = p.sy * (front ? 1 - 0.06 * Math.max(0, p.lean) : 1), sy = sy0 * TORSO;
+    // Only the side stride unfolds a shin. From the front the rise is a
+    // smaller weight shift, so a planted sole always meets its haunch.
+    const lift = p.lift - (front ? .69 * clamp(p.gait ?? 0) * Math.max(0, p.lift - BASE_POSE.lift) : 0);
+    const root: Pt = [p.dx, p.dy - lift];
+    const lean = front ? clamp(.65 * p.lean * quarter, -.16, .16) : p.lean, sy0 = p.sy * (front ? 1 - 0.06 * Math.max(0, p.lean) : 1), sy = sy0 * TORSO;
     // (the torso's length stretches the body from the line of the feet up, so its base stays on the ground: the body's
     // art and every point on it are placed from `rootT`, the seat point moved by what that takes)
     const rootT = addP(root, rotP([0, SKF.footN[1] * sy0 * (1 - TORSO)], lean));
     const onBody = (q: Pt): Pt => { const r = rotP([q[0] * this.slim, q[1] * sy], lean); return addP(rootT, r); };
     // (the hips and the tail's root: where they are at any length of the torso)
-    const onSeat = (q: Pt): Pt => addP(root, rotP([q[0] * this.slim, q[1] * sy0], lean));
+    const onSeat = (q: Pt): Pt => addP(root, rotP([q[0] * this.slim, q[1] * sy0], front ? 0 : lean));
     const neck = onBody(front ? [32 * quarter, SKF.neck[1]] : back ? SK.neckBack : SK.neck);
-    const headA = front ? 0.35 * p.head : lean + p.head;
+    const headA = front ? lerp(.35, .8, quarter) * p.head : lean + p.head;
     const hk = this.headK;
     const onHead = (q: Pt): Pt => addP(neck, rotP([q[0] * hk, q[1] * hk], headA));
     // (from the front a posed arm leaves from the shoulder's outer corner, so a raised paw comes up beside the cheek;
@@ -2700,7 +2709,7 @@ export class Squirrel {
       // a pose that stretches up or sinks: from about standing height the hips' height is the body's alone, as far as
       // the legs give, and the feet lift only by the step. Under that the feet come down with the seat, as a sitting
       // pose has them)
-      const up = p.lift - BASE_POSE.lift, fl = up >= 0 ? p.lift - softLimit(up, (LEG_GIVE[1] - 1) * SK.heel[1], 0.8) : BASE_POSE.lift * smootherstep(0, 0.75 * BASE_POSE.lift, p.lift);
+      const up = lift - BASE_POSE.lift, fl = up >= 0 ? lift - softLimit(up, (LEG_GIVE[1] - 1) * SK.heel[1], 0.8) : BASE_POSE.lift * smootherstep(0, 0.75 * BASE_POSE.lift, p.lift);
       const ground: Pt = [root[0], p.dy - fl];
       legN.heel = addP(addP(ground, [SKF.footN[0] * this.slim, SKF.footN[1]]), [0, -p.stepN]); legF.heel = addP(addP(ground, [SKF.footF[0] * this.slim, SKF.footF[1]]), [0, -p.stepF]);
     }
@@ -2845,7 +2854,7 @@ export class Squirrel {
     // a small squirrel's paw turns, its body stays warm; a source that draws nothing is no source)
     const sources = !sil && lo && o.sources && o.sources.length ? o.sources.filter((S) => S.r > 0 && ((S.wash ?? SOURCE.wash) > 0 || ((S.rim ?? SOURCE.rim) > 0 && (S.width ?? 1) > 0))).map((S) => {
       const ls = P(S.x, S.y, S.depth ?? d1).s;
-      return { ...S, width: S.width ?? clamp(7 * s * sp, 2, 14), near: Math.min(S.near ?? SOURCE.near, (55 * s * sp) / Math.max(1e-6, S.r * ls)) };
+      return { ...S, width: S.width ?? clamp(7 * s * sp, 2, 14), near: S.near ?? Math.min(SOURCE.near, (55 * s * sp) / Math.max(1e-6, S.r * ls)) };
     }) : null;
     const unflat1 = 1 - clamp(flat ?? 0);
     /** the two sources that reach a world point most, as the Stage finds them (both projected at their depths, a flat
@@ -2932,6 +2941,15 @@ export class Squirrel {
         const arm = st.redraw(208, 208, 104, 104, this.res, c => {
           c.scale(1 / scale, 1 / scale); c.translate(-x, -y);
           paintSleeve(c, this.spec.fur, !!g.suit, A, K, front, out, part);
+          // At three quarters the outward arm leaves from behind the chest.
+          // Only tuck it back while it reaches clear, never on a folded pose.
+          const hide = R.quarter * smootherstep(42, 96, A.wrist[0] - A.sh[0]);
+          if (out > 0 && hide && part !== 2 && P2.front) {
+            c.globalCompositeOperation = 'destination-out';
+            c.globalAlpha = hide;
+            c.translate(...R.root); c.rotate(R.lean); c.scale(.985, R.sy);
+            c.fillStyle = '#000'; c.fill(frontShape(this.slim));
+          }
         });
         put(arm, [x,y], 0, { scale, tint: tn, alpha });
       }
@@ -3058,15 +3076,19 @@ export class Squirrel {
     };
     if (front) {
       // FROM THE FRONT (reference 01): the body, the haunches and feet over it, both arms in front, then the head
-      put(g.suit ? P2.suitFront ?? breast : breast, R.root, 0, { sy: R.sy, counter: false });
-      if (g.vest) put(P2.vestFront, R.root, 0, { sy: R.sy, counter: false });
-      if (g.backpack) put(P2.straps, R.root, 0, { sy: R.sy, counter: false });
+      put(g.suit ? P2.suitFront ?? breast : breast, R.root, R.lean, { sy: R.sy, counter: false });
+      if (g.vest) put(P2.vestFront, R.root, R.lean, { sy: R.sy, counter: false });
+      if (g.backpack) put(P2.straps, R.root, R.lean, { sy: R.sy, counter: false });
       for (const A of [R.armF, R.armN]) armCast([g.suit ? P2.suitFront ?? breast : breast, g.vest ? P2.vestFront : undefined, g.backpack ? P2.straps : undefined], A, A === R.armN ? rk : rkF);
       if (!o.noLegs) {
         // (one art, drawn for the +x side: mirrored on the other)
         for (const L of [R.legF, R.legN]) put(g.suit ? P2.suitThighFront ?? P2.thighFront : P2.thighFront, L.hip, 0, { sx: L === R.legF ? -(1 + R.quarter * 0.16) : 1 - 0.16 * R.quarter });
         // (flat on their soles: the sole is the art's lower edge)
-        put(P2.footFront, R.legF.heel, 0); put(P2.footFront, R.legN.heel, 0);
+        const turn = R.quarter;
+        const feet = !turn || !P2.footFront ? P2.footFront : st.redraw(92, 40, 46, 38, this.res,
+          c => paintFootFront(c, this.spec.fur, turn));
+        put(feet, R.legF.heel, 0, { sx: 1 + .07 * turn, sy: 1 + .08 * turn });
+        put(feet, R.legN.heel, 0, { sx: 1 - .08 * turn });
       }
       // (a raised forearm and its paw come toward us, in front of the head: startled's paws at the cheeks. They are
       // drawn again over the head, fading in while the wrist is still too low for the paw to reach the chin, so
@@ -3149,8 +3171,8 @@ export class Squirrel {
       // (three-quarter and from the full front both ears show their hollows, the far one a step smaller behind the
       // skull: reference 02; nearer the profile the far ear shows its back)
       // (under a hard hat or a cap the far ear is shorter again: its tuft stays behind the crown)
-      const far = j * smootherstep(0, 42, G.yaw), rear = j * smootherstep(48, 80, G.yaw);
-      const kR = 1 - 0.11 * far, kG = g.hat || g.cap ? 1 - 0.22 * far : 1;
+      const far = j * smootherstep(0, 42, G.yaw), rear = j * smootherstep(57, 92, G.yaw);
+      const kR = 1 - 0.08 * far, kG = g.hat || g.cap ? 1 - 0.22 * far : 1;
       const place = (a: Art, opacity: number) => put(a, R.onHead([e.x, e.y]), R.headA + e.rot + sd * 0.16 * earUp * (1 - G.ps) - 0.18 * earUp * G.ps + (j === 0 ? 0.25 * p.earTwitch : 0) + earDroop * (0.6 * G.ps - sd * 0.45 * (1 - G.ps)), { sy: (1 + 0.1 * earUp) * hk * earK * kR * kG * (1 - 0.22 * earDroop), sx: -sd * hk * e.sx * kR, alpha: opacity, srcRim: 0 });
       if (rear) place(P2.earF, 1);
       if (rear < 1) place(P2.earN, 1 - rear);
@@ -3163,7 +3185,7 @@ export class Squirrel {
       c.clip(contour);
       paintFeatures(c, f, G, ex, p, !!g.glasses);
     });
-    face.rim = 0.55;
+    face.rim = 0.45;
     put(face, R.neck, R.headA, { scale: hk });
     const lid = clamp(open - ex.lidU - ex.lidL - LIDS.cheek * ex.cheek);
     for (const e of G.eyes) catchlight(R.onHead([e.x, e.y]), e.vis * lid, e.sx, lid, R.headA);

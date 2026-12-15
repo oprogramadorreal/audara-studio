@@ -17,7 +17,7 @@ await Bun.write(path.join(dir, 'engine/post.ts'), 'export const DEFAULT_POST = {
 await Bun.write(path.join(dir, 'kit/art.ts'), 'export const Atlas = null, smooth = null');
 await Bun.write(path.join(dir, 'kit/stage.ts'), 'export const SOURCE = {}');
 const { Squirrel, CAST, POSE, withPose, mixPose, poseKeys, headTurn, heldTurn, walkTo } = await import(path.join(dir, 'kit/squirrel.ts'));
-const { lightBank } = await import(path.join(dir, 'kit/light.ts'));
+const { lightBank, charLight, rig, mixRig } = await import(path.join(dir, 'kit/light.ts'));
 const { strike } = await import(path.join(dir, 'kit/motion.ts'));
 const sq = Object.assign(Object.create(Squirrel.prototype), { spec: CAST.amber, slim: 1.04, headK: 1.1 });
 const stretch = withPose(POSE.stand, { reachK: 1.6 });
@@ -105,6 +105,38 @@ for (const [duration, distance] of [[4, 500], [3, -410], [2, 1080], [.4, 120], [
   }
   assert.ok(planted > 35);
   if (Math.abs(distance / duration) > 480) assert.ok(bothUp > 10);
+}
+
+// Lean into a touch without losing the soles. Also test the separate,
+// shorter rise that keeps the front haunches on the walking feet.
+const front = { view: 'front' };
+const planted = sq.joints(0, 0, POSE.stand, front);
+for (let i = 0; i <= 360; i++) {
+  const t = i / 360;
+  const p = { ...POSE.stand, turn: t, lean: .24 * t, head: .25 * t };
+  const j = sq.joints(0, 0, p, front);
+  for (const heel of ['heelN', 'heelF']) assert.deepEqual(j[heel], planted[heel]);
+  if (i === 360) assert.ok(j.neck[0] - planted.neck[0] > 50);
+  for (const distance of [300, 1050]) {
+    const { pose } = walkTo(t * 1.5, 0, 1.5, 0, distance);
+    const z = sq.joints(0, 0, pose, front);
+    for (const leg of ['N', 'F']) {
+      const floor = planted['heel' + leg][1];
+      assert.ok(Math.abs(z['heel' + leg][1] + pose['step' + leg] - floor) < .01);
+    }
+  }
+}
+
+// A setting sun draws an edge on its own side, the indoor counter on
+// the opposite side. Move one into the other without a lighting cut.
+const gold = rig('golden'), hub = rig('hub');
+assert.ok(charLight(gold).dir[0] * gold.L[0] > 0);
+assert.ok(charLight(hub).dir[0] * hub.L[0] < 0);
+let lastDir = charLight(hub).dir;
+for (let i = 1; i <= 240; i++) {
+  const dir = charLight(mixRig(hub, gold, i / 240)).dir;
+  assert.ok(dist(lastDir, dir) < .15);
+  lastDir = dir;
 }
 
 const a = Object.freeze({ x: 20, y: 30, r: 60, color: '#ff0000', k: 0.25 });

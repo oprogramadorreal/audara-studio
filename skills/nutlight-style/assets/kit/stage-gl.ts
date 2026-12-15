@@ -173,6 +173,9 @@ vec3 lit(vec3 c, float a, vec4 L, vec4 LC, vec4 LR, vec2 gx, vec2 gy, float bias
   vec3 toward = min(max(c * lc * 1.6, lc * (0.25 + 0.6 * lum) * 1.6), vec3(1.15));
   float wr = L.w * R * sqrt(sat(k)), mw = 1.0 - smoothstep(0.35 * wr, max(wr, 1e-3), d);
   float Aw = sat(LR.w * mw * mix(1.0, 0.55, smoothstep(0.35, 0.8, lum)));
+  // Dark markings keep their value under a broad lamp. The iris gets
+  // its catchlight separately, so the rest of the pupil stays dark.
+  Aw *= mix(0.025, 1.0, smoothstep(0.012, 0.18, lum));
   c = mix(c, toward, Aw);
   if (LR.z > 0.0) {
     float e1 = exp2(bias), e2 = exp2(bias + 2.5);

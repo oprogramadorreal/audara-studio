@@ -287,7 +287,7 @@ export const GOLDEN: SettingPalette = {
   lampLight: '#FFEAB0', warmLight: '#FFB45A', lampShade: '#2A1A2A', frame: '#4A2A22', pot: '#6A3A3A', plant: '#4E5A2A', plantLit: '#C8B04A',
   asphalt: '#4A3248', asphaltLit: '#C08470', lane: '#FFE2B0', kerb: '#6A4256', kerbTop: '#F0B890',
   field: '#CC9030', fieldLit: '#FAC050', fieldShade: '#7E4A38', meadow: '#A88C34', meadowLit: '#E2BA48',
-  hill: '#8E5A90', hillLit: '#F2906A', hillFar: '#B6779A', water: '#8468A4', waterLit: '#FFC86E',
+  hill: '#8E5A90', hillLit: '#F2906A', hillFar: '#B6779A', water: '#514E83', waterLit: '#FFC86E',
   // (reference 07: a saturated gold disc, drawn over the bloom's knee, on an orange glow; sunEdge its gold
   // corona and lower rim)
   sun: '#FFB868', sunEdge: '#FFA63C', sunGlow: '#FF9234',
