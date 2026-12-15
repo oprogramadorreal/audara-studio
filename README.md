@@ -119,7 +119,8 @@ Other ways in:
   black. "Change the second to 'Já?'" updates that one. Ask for the full package too if you want it.
 - **More languages:** after a package, a short or a post, say which of the offered languages you want, and
   whether with dubbed audio. Each language's translation, subtitles and dub go in
-  `videos/<video>/languages/<code>/`; its YouTube title and thumbnails in `videos/<video>/youtube/<code>/`.
+  `videos/<video>/languages/<code>/`, its YouTube title and thumbnails in `videos/<video>/youtube/<code>/`.
+  If two sentences have to stay together, the dub report flags timing shifts to check against the picture.
 
 To force the skill (for example when other video skills are installed), use `/audara-studio:code-video` in
 Claude Code or `$audara-studio:code-video` in Codex.

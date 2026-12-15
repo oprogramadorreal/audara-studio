@@ -439,7 +439,11 @@ How a track is made, and why:
   saying how much shorter it must be.
 - **Cuts where the sound is quiet, not where the word times say.** Word times drift where a sound has no
   letters: a scoff a tag asked for moved them 0.4 s and a cut clipped "Computer", which its transcript still
-  heard whole (history.md, 2026-12-02).
+  heard whole (history.md, 2026-12-02). But silence alone can be a stop inside a word. A short dip away
+  from the timed gap no longer justifies moving a sentence. Look for quiet in the gap itself or keep the
+  words together. Check any resulting drift against the picture. Only an explicit anchor tells us that
+  a particular word has to land at a particular time, so drift alone doesn't warrant a paid retake.
+  Changing gain partway through one continuous recording leaves it one narration for placement.
 - **The bed is the original's, exactly,** with the dub's voice in place of the narration, and a dub never
   writes the video's own `mix.wav`. Voice-over-bed losses against the approved original are listed, not
   lifted, since an approved mix once drew flags on 14 of its 30 lines.

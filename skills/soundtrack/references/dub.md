@@ -23,7 +23,8 @@ its `narration.txt` is there and not in `languages/<code>/`, so its job resumes 
 ## What it needs
 
 - The video's mix built by `mix.py` and up to date (`dub.py` refuses an older one), with the voice apart
-  from the music and effects in `mix.json`: a finished file with everything mixed in can't be dubbed here.
+  from the music and effects in `mix.json`. Adjacent blocks of the same recording on the same clock can
+  have different gains. A finished file with everything mixed in can't be dubbed here.
 - Timed narration, `data/words.json`.
 - An ElevenLabs voice the account owns, or one of ElevenLabs' premade voices: by default the one the narration
   was made with (its records name it), with the same settings. A narration the user recorded has no voice to keep: a dub then needs a voice they
@@ -102,17 +103,21 @@ for something else (art, music), anything in YouTube Studio or another platform.
    loudness).
 3. `dub.py speak --video <video> --lang <code>`: the other paragraphs, then the narration assembled.
 4. `dub.py place --video <video> --lang <code>`: each sentence where its original sentence starts, cut out in
-   the pause measured on the sound that the word times' gap overlaps, or the nearest one (the word times drift
-   where a sound has no letters: a scoff moved them 0.4 s and a cut at them clipped a word); two lines meet in
-   the silence between their recordings. Each piece keeps what sounds around its words up to there (a breath, a scoff); a
-   line whose voice doesn't pause between two sentences stays whole, and speech running across that point, or
-   cut because it would overlap the next piece or start before the video, is an open issue. A sentence that runs long may start
+   a pause measured on the sound. A pause that meets the gap between the timed words is preferred. A pause of
+   at least 0.25 s nearby can reveal drift in those times (a scoff moved them 0.4 s). A short dip outside the gap
+   could be inside a word, so the script looks for two quiet 10 ms frames together inside the gap instead.
+   Without a safe cut the sentences stay together. Two lines meet in the silence between their recordings.
+   Each piece keeps what sounds around its words up to there (a breath, a scoff). Speech across a cut or
+   lost to an overlap or the video's start is an open issue. A sentence that runs long may start
    up to 0.25 s early, be sped up to 8% (pitch kept), or push the next one up to 0.4 s late; past that it is
    an open issue saying how much shorter it must be, and nothing may run past the video's end. A line whose
    sentences don't match the original's one for one goes as one piece from the line's start. Each line is
    matched to the original line's level. Words the picture follows go in
    `dub/<code>/anchors.tsv` (`line<TAB>original words<TAB>translated words`, `#2` for a later occurrence):
-   the translated word lands within 0.3 s of the original's, the sentence cut in the pause before it.
+   the translated word lands within 0.3 s of the original's or the miss stays open.
+   Check each sync warning against the picture before mixing. For joined sentences, `place` and `verify`
+   report starts more than 0.25 s early or 0.4 s late. If a cut or reveal needs that word, anchor it
+   and place again. Don't buy a retake on a warning alone. Include remaining offsets in the hand-off.
 5. `dub.py mix --video <video> --lang <code>`, one language at a time (four mixes of a 6-minute video at once
    ran out of memory): `languages/<code>/mix.wav`. It lists the lines where the voice
    sits closer to the music or effects than the same line in the video's mix, with the lift that restores
@@ -129,6 +134,9 @@ for something else (art, music), anything in YouTube Studio or another platform.
 
 ## Fixes inside the yes
 
+- **A word sounds split:** compare the placed voice with the take around the cut in `placement.json`.
+  A transcript can hear both halves as one word. Check the other languages too. With a clean take,
+  check placement and anchors before buying any new audio.
 - **A sentence too long for its place:** shorten it in `narration.txt` (same meaning; the subtitles follow),
   `speak` makes that paragraph again, `place`.
 - **A line the music covers** (mix's list): listen there if you can; lift it in `dub/<code>/levels.tsv`
@@ -154,8 +162,9 @@ frame), 48 kHz stereo, no clipped sample, the true peak under the ceiling, the m
 video's mix (files, times, gains), the original voice absent, every placed word inside the track, that it is
 made from what is there now (the translation, the respellings, the voice and its settings, the narration, the
 anchors and levels, the placement, the video's words and mix: a track made before any of them changed fails),
-the placement's open issues, the transcription and its words said twice; and, as things to listen to rather than failures, the loudness against the original
-(integrated, and 3-second stretches more than 3 LU apart) and the spread across languages. `--mp4` muxes each
+the placement's open issues, the transcription and its words said twice. It flags joined sentences to check against the picture,
+the loudness against the original (integrated, and 3-second stretches more than 3 LU apart) and the spread
+across languages for review. These warnings alone don't hold a track back. `--mp4` muxes each
 track on the final render in `out/<video>/dub/` to watch. Not checked by anything: the accent, the delivery,
 the translation's meaning. Say so in every hand-off: nobody has listened unless the director has.
 

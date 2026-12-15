@@ -795,6 +795,28 @@ class DubTest(unittest.TestCase):
         self.assertNotIn("Antes", tr)
         self.assertNotIn("Después", tr)
 
+    def test_17_gain_changes_in_one_narration(self):
+        # A single recording split into gain regions, 16,000 samples late throughout despite the rounded seconds.
+        a = {"file": "voice.wav", "sample_rate": 48000, "at": 0.333, "from": 0, "end": 0.667,
+             "at_samples": 16000, "from_samples": 0, "end_samples": 32000}
+        b = {**a, "at": 0.667, "from": 0.333, "end": 1, "gain_db": 1,
+             "at_samples": 32000, "from_samples": 16000, "end_samples": 48000}
+        c = {**a, "at": 1, "from": 0.667, "end": 2, "gain_db": -1,
+             "at_samples": 48000, "from_samples": 32000, "end_samples": 96000}
+        window = lambda rows: dub.voice_window({"voice": rows}, "voice[0]")
+        self.assertEqual(window([a, b, c]), (1 / 3, 2))
+        self.assertEqual(window([b, c, a]), (1 / 3, 2))
+        # Independent rounding in the mixer can shift a seam and a block's clock by one sample.
+        self.assertEqual(window([a, {**b, "at_samples": 32001}, c]), (1 / 3, 2))
+        self.assertEqual(window([a, {**b, "end_samples": 47999}, c]), (1 / 3, 2))
+        self.assertEqual(window([c, {**a, "end_samples": 32480}, b]), (1 / 3, 2))
+        self.assertEqual(window([c, a]), (1, 2))
+        # A replay, a 10 ms gap and an old record lacking sample positions all stop the window.
+        for change in ({"file": "other.wav"}, {"from_samples": 0}, {"sample_rate": 44100},
+                       {"at_samples": 32480, "from_samples": 16480}, {"at_samples": None}):
+            self.assertEqual(window([a, {**b, **change}, c]), (1 / 3, 2 / 3), change)
+        self.assertEqual(window([{"at": 0.333, "end": 0.667}, b]), (0.333, 0.667))
+
     def test_17_nothing_after_a_shorter_renders_end(self):
         """A 10 s mix and a 5 s final render: a sentence at 6 s, which the video never plays, isn't dubbed (codex's
         sixth review). In-process, on a synthetic project."""
@@ -890,6 +912,10 @@ class DubTest(unittest.TestCase):
         # word times 0.4 s late: no pause overlaps their gap, so the nearest
         x = sound([(0.0, 2.0), (2.4, 3.6)], 4.0)
         self.assertEqual(dub.pause_between(x, 1.8, 3.4, (2.4, 2.8)), (2.0, 2.4))
+        # A long pause still corrects drift when it misses the gap entirely. A short stop cannot.
+        for length, expected in [(0.25, (2.0, 2.25)), (0.24, None)]:
+            x = sound([(0.8, 2.0), (2.0 + length, 3.6)], 3.6)
+            self.assertEqual(dub.pause_between(x, 1.8, 3.4, (2.4, 2.8), ends=(0.8, 3.6)), expected)
         self.assertIsNone(dub.pause_between(tone(3.0), 1.8, 2.6, (2.0, 2.2)))
         # a window cut by rounding still measures a frame
         self.assertGreater(dub.sounds_db(tone(3.0), 2.02, 2.03), -40)
@@ -946,6 +972,29 @@ class DubTest(unittest.TestCase):
         self.assertGreaterEqual(rec["pieces"][0]["src"][3], 2.0, rec)
         self.assertLessEqual(rec["pieces"][1]["src"][0], 2.1, rec)
         self.assertEqual(rec["issues"], [], rec)
+        # A short sentence break beside a longer stop inside a word on either side. The word must play
+        # whole on its own side of the edit, even though a cut in that stop would pass the edge check.
+        times = [(0.8, 1.3), (1.35, 2.0), (2.046, 2.75), (2.8, 3.3)]
+        for spans in ([(0.8, 2.012), (2.044, 2.5), (2.57, 3.3)],
+                      [(0.8, 1.77), (1.85, 2.012), (2.044, 3.3)]):
+            rec = place(spans, times)
+            first, second = rec["pieces"]
+            self.assertEqual(rec["issues"], [], rec)
+            self.assertTrue(2.012 <= first["src"][3] <= second["src"][0] <= 2.044, rec)
+            vo, _ = sf.read(str(d / "audio" / "voice.wav"), dtype="float32")
+            self.assertLess(dub.sounds_db(vo, 2.3, 2.95), -70)
+            self.assertGreater(dub.sounds_db(vo, 3.01, 3.05), -40)
+            self.assertEqual(second["start"], 3.0)
+        # No quiet at the boundary. Joining avoids splitting the word, but loses the picture cue.
+        rec = place([(0.8, 2.23), (2.3, 3.3)], times)
+        self.assertEqual([p["text"] for p in rec["pieces"]], [en], rec)
+        self.assertEqual(rec["issues"], [], rec)
+        self.assertTrue(any("Computer" in s and "0.75 s early" in s for s in rec["sync_review"]), rec)
+        # An explicit picture anchor still blocks a miss, even when there's nowhere safe to cut.
+        (d / "anchors.tsv").write_text("1\tCiência\tComputer\n", encoding="utf-8")
+        rec = place([(0.8, 2.23), (2.3, 3.3)], times)
+        self.assertTrue(any("anchor" in s and "Computer" in s for s in rec["issues"]), rec)
+        (d / "anchors.tsv").unlink()
         # word times right, a comma-like pause inside the first sentence: the cut stays in the sentences' pause
         rec = place([(0.8, 1.55), (1.7, 2.0), (2.4, 3.6)], [(0.8, 1.55), (1.7, 2.0), (2.4, 3.0), (3.05, 3.6)])
         self.assertEqual(rec["pieces"][0]["src"][2], 2.0, rec)
@@ -971,7 +1020,8 @@ class DubTest(unittest.TestCase):
         # no pause between the sentences: placed whole, from the line's start, with a note
         rec = place([(0.4, 3.6)], [(1.2, 1.7), (1.75, 2.4), (2.8, 3.3), (3.45, 4.0)])
         self.assertEqual([p["text"] for p in rec["pieces"]], [en], rec)
-        self.assertTrue(any("doesn't pause" in n_ for n_ in rec["notes"]), rec["notes"])
+        self.assertTrue(any("no safe pause" in n_ for n_ in rec["notes"]), rec["notes"])
+        self.assertIn("0.40 s early", rec["sync_review"][0])
         self.assertEqual(rec["issues"], [], rec)
         # the same, run together, with the only pause between two words of the first sentence (its own word times say
         # so): kept together, not cut there with "engineering" moved to the second (codex's review of the PR)
