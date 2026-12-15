@@ -61,6 +61,19 @@ for (const view of ['front', 'side', 'back'] as const) for (const face of [-1, 1
   const far = sq.reach(50, 400, x, y, o, 'F', both);
   assert.ok(far.ok);
   assert.ok(dist(sq.joints(50, 400, { ...both, reachF: far.pt }, o).pawF, [x, y]) < 1e-6);
+  // Pointing across the chest at the model in 08 uses the other paw.
+  // In front view the elbow's hinge is mirrored, independently of face.
+  const show = { ...both, pointF: 1, reachFw: .32 };
+  const tx = rest.shoulderF[0] + face * 158 * o.scale;
+  for (let i = 0; i <= 60; i++) {
+    const k = i / 60, ty = y + 61 * k * o.scale;
+    const p = mixPose(both, show, k);
+    assert.ok(Math.abs((p.pointF ?? 0) - k) < 1e-7);
+    const r = sq.reachTip(50, 400, tx, ty, o, p, 'F');
+    const j = sq.joints(50, 400, { ...p, reachF: r.pt, reachFw: 1 }, o);
+    assert.ok(r.ok && dist(j.tipF, [tx, ty]) < 1e-6);
+  }
+  assert.equal(sq.reachTip(50, 400, tx + face * 500, y, o, show, 'F').ok, false);
   const tap = { ...POSE.tap, reachNw: 0.4 };
   const [sx, sy] = sq.joints(50, 400, tap, o).shoulderN;
   // Approach a moving button, stay on it through the downstroke and lift clear.
