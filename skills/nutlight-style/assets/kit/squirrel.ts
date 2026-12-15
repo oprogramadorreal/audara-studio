@@ -95,6 +95,7 @@ export type CastKey = keyof typeof CAST;
  *   wide   the eyes opened wider (0 … 1)
  *   lookX  the gaze: + toward the way the squirrel faces, − away (−1 … 1)
  *   lookY  the gaze: + down, − up (−1 … 1)
+ *   converge  bring both eyes toward a target near the nose (0 … 1)
  *   smile  the closed mouth: + the bigger 'w' smile, − a frown (−1 … 1; 0 the neutral 'w' / the profile's curve)
  *   flat   a small flat line (0 … 1)       wavy  the worried wavy mouth (0 … 1)
  *   open   the mouth open (0 … 1; with the pose's `mouth`, the larger wins)   round  0 a wide open grin … 1 a round 'o'
@@ -451,7 +452,7 @@ export const withPose = (p: SqPose, o: Partial<SqPose>): SqPose => ({ ...p, ...o
  * mass, stops on its mark. Before a big change of the body (from a third of 0.15 rad of lean or 10 u of lift, in full
  * from there) the lean first gives `dip` of it the other way, slowly; a small gesture has no wind-up. The mouth answers the
  * eyes (it takes the last two thirds of the blend). The turn, the reaches, the lift and the mouth stay monotone (a
- * reach never passes its target, a turn never flickers across its swap band). Then the tail and the ears follow
+ * reach never passes its target, a turn stays on course). Then the tail and the ears follow
  * through: they trail the body's lean and the head's tilt and swing past them once before settling (a damped spring
  * that starts from rest: `tail`, `ears` how much of the change; `lag` s after the body; the tail never more than `max`
  * rad, the ears never more than 0.35, both limits soft). The tail's plume trails its root (`flex` times the root's
@@ -473,11 +474,11 @@ const follow = (x: number, freq: number, damping: number) => (x >= 2 ? 1 : 1 + (
  * Pose keys over time: [[t, pose], …] → the pose at t, each change eased over `blend` s and arriving on the key's time.
  * A key's pose holds on its time: the next change starts after it (its leads and blends shortened when the next key is
  * near). By default a change arrives part by part as ACT says (the gaze, the head, the body, then the paws; the tail
- * and the ears following through), and where it turns the head across its swap band, or moves the gaze far (half its
+ * and the ears following through), and where the head crosses TURN_BAND, or moves the gaze far (half its
  * range or more), the eyes blink once on the way, as eyes do (not when the pose before arrived under half a second
  * earlier: a key that repeats the pose before it, the same object, is a hold, and counts from when that pose arrived;
  * and a far look not within 1.3 s of the blink before it: a face that blinks at every change is restless. A turn's
- * blink, which is over the head's swap, is left out only within half a second of the blink before it, so a look
+ * blink, timed to the middle of the turn, is left out only within half a second of the blink before it, so a look
  * over and back blinks both ways; the pose says when in blinkIn and blinkAlso, which a scene that switches to
  * another pose within a second of such a blink passes on: see SqPose);
  * eyes that open wide lower their lids a hair first. `{ plain: true }` moves every part together on one smootherstep,
@@ -515,7 +516,7 @@ function keysAt(t: number, ks: [number, SqPose][], blend: number, o: { plain?: b
     const win = (lead: number) => { const te = ti - Math.min(lead * lk, gap / 2); return [te, Math.min(b, te - tp)] as const; };
     const [tg, bg] = win(ACT.gaze), [th, bh] = win(ACT.head), [tb, bb] = win(ACT.body), [tf, bf] = win(ACT.far);
     const from = Math.min(tg - bg, th - bh, tb - bb, tf - bf, ti - b);
-    // a blink on the way: shut as the head crosses its swap band, or a moment after the gaze has left. When it is shut
+    // a blink on the way: shut as the head crosses TURN_BAND, or a moment after the gaze has left. When it is shut
     // follows from the keys alone (the pose before is the key before's by the time this change begins), so the pose
     // can say a blink is coming before the change has begun
     let held = i - 1, shut = NaN, len: number = BLINK;
@@ -2425,8 +2426,8 @@ function paintToolbox(c: C2) {
 // The arm's tube: a spine from the shoulder through a ROUNDED elbow to the wrist, sampled for the discs
 // ------------------------------------------------------------------------------------------------------------
 interface Knot { x: number; y: number; r: number; nx: number; ny: number }
-/** The tube's knots (rig units): the elbow is a fillet (a quadratic from the upper arm into the forearm, its tangent
- * length about the elbow's radius × tan(bend/2), never past 40 % of either segment), the radius tapers shoulder →
+/** The tube's knots (rig units): the elbow is a quadratic fillet whose tangent
+ * length grows with the bend, limited by the length of each segment, the radius tapers shoulder →
  * elbow → wrist, a knot every fifth of the local radius (close enough that the discs' edge is one smooth line); n is
  * the spine's normal (the upper side of a forward arm, the inside of the bend). */
 function armKnots(S: Pt, E: Pt, W: Pt, r0: number, r1: number, r2: number): Knot[] {
@@ -2630,19 +2631,19 @@ export interface SqDrawOpts extends DrawOpts {
   /** what to skip (a chair hides the legs) */
   noLegs?: boolean;
   /** the scene's light on the character, from the stage's look (default on): the key light's colour on the fur, a thin
-   * counter rim on the side away from the key, a soft contact shadow (profile and front; none seated from behind, with
+   * rim toward a low sun or away from the key indoors, a soft contact shadow (profile and front; none seated from behind, with
    * noLegs or as a silhouette). false: the flat cel character alone; or each one's strength (1 the default, 0 off):
    * contact 0 where the scene draws its own shadow or nothing is under the character (a jump off a ledge, a flight) */
   light?: false | { tint?: number; rim?: number; contact?: number };
   /** lights in the scene that reach the character (stage.ts's Source: a key it presses, the screen it faces, a lamp
    * over it; up to two reach each part, see lightBank for nearby lights): the fur within about a paw's length of one turned to its colour, a rim on
-   * the head's and body's edges toward it (none on the limbs and ears, where inner edges and joints would show, nor
-   * on the tail, which the body stands between), the eyes catching each, the counter rim giving way to them. None on a
+   * the head and body facing it (and a little on the dark suit's sleeves and legs), the eyes catching each,
+   * the counter rim giving way to them. None on a
    * silhouette or with `light: false`; a flat fill takes them in proportion. */
   sources?: readonly Source[] | null;
 }
 export interface Joints {
-  /** world points (eye: the near eye; mouth: the middle of the lips) */
+  /** World points. The eye is the near eye, the mouth the middle of the lips. tip is near, tipF far. */
   head: Pt; eye: Pt; nose: Pt; mouth: Pt; pawN: Pt; pawF: Pt; tip: Pt; tipF: Pt; neck: Pt; chest: Pt; tailTop: Pt;
   shoulderN: Pt; shoulderF: Pt; elbowN: Pt; elbowF: Pt; wristN: Pt; wristF: Pt;
   heelN: Pt; heelF: Pt;
@@ -2912,7 +2913,7 @@ export class Squirrel {
       const a1 = Math.atan2(elbow[1] - sh[1], elbow[0] - sh[0]);
       const a2 = Math.hypot(wrist[0] - elbow[0], wrist[1] - elbow[1]) > 4 * k ? Math.atan2(wrist[1] - elbow[1], wrist[0] - elbow[0]) : a1;
       // from the front a resting paw hangs from the wrist toward the ground (reference 01's paws at the chest): its angle
-      // (a pointing paw, pk, continues the forearm: it turns there as pointN rises, instead of snapping at the swap)
+      // (a pointing paw, pk, continues the forearm: it rolls into place as the finger uncurls)
       // in profile a resting paw droops from the wrist (pawDroop); a reaching or a pointing one continues the forearm
       const aPaw = front ? pawFront(a2, hang * (1 - pk), Math.hypot(wrist[0] - elbow[0], wrist[1] - elbow[1]) / L2) : a2 + pawDroop(a2) * (hang / 0.55) * (1 - pk);
       return { sh, elbow, wrist, a1, a2, aPaw, hang, short };

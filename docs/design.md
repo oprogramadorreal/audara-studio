@@ -873,7 +873,10 @@ the user's own library. They wanted it repeatable without a session reading the 
   reaches would break grips. For a fingertip tap the kit solves the arm all the way to the finger, then
   gives the usual rig the paw's middle on that same forearm. It also exposes both arms' joints and the
   anchor it uses to draw a held prop. The arms stretch independently so that a longer
-  reach leaves a tucked paw alone. Two-handed poses set both lengths.
+  reach leaves a tucked paw alone. Two-handed poses set both lengths. Either paw can point, since the
+  gesture in 08 goes across the chest. Several actors can share one object. The rig can leave the selected
+  forearms or paws until after the scene draws it. Painting the panel last hid the fingers. Painting the
+  whole squirrel again over the panel hid the glass and doubled the opacity of a fading actor.
 - **A default, not a fence.** The kit keeps what defines the style the same across videos and limits nothing
   else: a shot it doesn't draw is made with code-video's full range, a video in another look doesn't use it,
   and a change for one video stays in its files. The user asked for exactly this once the kit existed.
@@ -882,7 +885,8 @@ the user's own library. They wanted it repeatable without a session reading the 
   asked for light that ties a character to what it does (history.md, 0.19.0). The kit draws it, so every reader gets
   it the same: a `Source` (a lit key, a screen, a lamp, a lantern) paints the edge facing it in its colour and turns
   the surface close round it to that colour at about its own value, shaded inside each sprite's own composite (the two
-  that show most on a part at once), and the squirrel's eyes catch a small glint of it, a sprite of their own.
+  that show most on a part at once). Each eye catches the light inside the iris so that the eyelid covers
+  it on a blink. Under a broad lamp the dark pupil keeps its value.
   A third light can replace one abruptly. A scene can group nearby lights into one broad reflection with
   `lightBank`. Only the scene knows which belong together. Averaging opposite ends of a panel would light its
   middle, and dimming competing lights at a tie would lose steady light. `drawShaft` lays a pool in the light's own hue with a shaft above it. No skill text asks for
@@ -905,8 +909,8 @@ the user's own library. They wanted it repeatable without a session reading the 
   afloat, a strip of meadow, steam, glints on water. The tail's bands are painted crisper, nearer references 02
   and 07. No skill text changed: motion.md already asks for shifts of gaze, stirring leaves and shimmering water,
   and the kit's README names the new parts. Turned down: cutting a sprite into turned strips on the CPU (seams,
-  and many times the sprites); a mirror pass for polished floors (every draw of a character twice, through a
-  flipped projection; a pool and glints give a floor its life); a squash that widens the body as it shortens (the
+  and many times the sprites); drawing the character twice through a flipped projection
+  for polished floors (the later reflection uses pixels already drawn); a squash that widens the body as it shortens (the
   head, the shoulders and the arms hang from its height alone); glances over a gaze the scene directs. The
   squirrels' faces and bodies were left alone that round, as the channel's characters; the next one redrew them at
   the director's word (below).
@@ -928,10 +932,9 @@ the user's own library. They wanted it repeatable without a session reading the 
   walk-in and hop, for reasons that could be drawn. So the face from the front is reference 01's (cream that rises
   over each eye and runs into a wide muzzle, fur in a V between, tall tufted ears) where the redraw had ringed each
   eye; each pose has a line of its own where they had shared one torso; a quick walk changes its silhouette where
-  it had slid a seated figure along; a hop crouches longer and deeper and stretches as it leaves; and a head turn
-  changes drawings by a cut that falls between two frames when the turn is timed on them, never a fade, because a
-  fade inside one frame's shutter shows two heads. Scenes written before it run unchanged and the kit's README
-  says what moved (a longer body, so the head's joints sit higher). No skill text changed: look.md and motion.md
+  it had slid a seated figure along. A hop crouches longer and deeper and stretches as it leaves. That version
+  cut from one head drawing to the next between frames because a fade inside the shutter showed two heads.
+  The kit now projects a single face through the turn (below). No change to art direction. The look and motion guides
   already ask for all of it (look.md's soft gradient inside each mass is here a gentle drift under flat planes;
   the judges asked for more, and it was left as it is). Turned down: a grade in post (the palette is the
   grade), a darker sky, more vignette or grain; lights kept through the air by day (far bars went white-hot) and
@@ -943,7 +946,23 @@ the user's own library. They wanted it repeatable without a session reading the 
   pale rim on the back to part it from the tail (a pale rim read as an outline on the old ears); feet that follow
   a change made to a pose after `alive` or `aimed` (those two are the last layers instead); one batch for every
   far light that lands on another (it changed the picture, so overlapping bright ones still cost two draws each);
-  character reflections, a perspective ground, mountains and round-crowned trees (left for later).
+  a general perspective ground.
+- **The poses between the references.** A held view matched more closely than the move into it.
+  In 0.27.0 the rig projects one skull, cheeks, eyes, muzzle, ears and headgear for each angle, including
+  the instants sampled within a frame. The chest takes some of the turn. The heels keep their marks.
+  A single contour runs from shoulder to wrist, with the same light on both sides of a bend, even when a
+  prop comes between them. Uncurling fingers and follow-through on the tail keep the gesture moving
+  between its extremes. Snapping to the nearest drawing would leave a visible step at slow speeds.
+  Storing a texture per angle would keep growing. The Stage reuses a small surface per changing part
+  visible at once. Sharing one canvas across a pending batch changed earlier characters as well.
+- **A scene with the cast in it.** Studying 01–08 together exposed gaps that a row of isolated props hid.
+  The kit now draws layered ridges, islands and round crowns for the lake, a glazed dome and clothed
+  cast for the moonbase, shelves and chairs for the cabin, and glass instruments, processors and several
+  roof shapes at both city and tabletop scale. A low sun lights the edge facing it. The room light still
+  separates a character from the background on the opposite edge. For a glossy floor or water, the Stage
+  reflects a strip of the finished scene. This keeps the feet, moving lights and reflections together.
+  It also reflects the background in that strip, so the scene chooses the bounds and adds foreground
+  pieces afterwards. The reference images stay guides. The kit builds the forms from geometry and colour.
 - **16-bit is a version you name, not another skill.** A 10-second test showed the kit drew every scene
   unchanged, and all that was 16-bit was one module that turns what the Stage draws into pixel art layer by
   layer (`pixel.ts`), plus the craft of staging for it (`references/16-bit.md`) (history.md, 0.16.0). The

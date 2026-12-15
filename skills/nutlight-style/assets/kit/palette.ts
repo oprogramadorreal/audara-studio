@@ -442,8 +442,8 @@ export type LightKey = keyof typeof LIGHTS;
  *                 tailDeep 0.47. So the tail is one material with the body and a step darker than it (reference 02,
  *                 08: the body is the lit form in front, the tail the darker mass behind): a tail as light as the body
  *                 ran into the back and the head in front of it, most on the tan and the grey, from behind and at a
- *                 16-bit sprite's size. The pale crest over them is the fur's rim tone, which tailStrand lightens
- *                 (squirrel.ts, furTones). tailOuter and tailBand (older callers): the tail's art reads neither
+ *                 16-bit sprite's size. The pale crest runs from tailOuter to tailStrand.
+ *                 tailBand remains for older callers.
  *   the eyes (FUR_EYES, the same dark brown eyes on every squirrel: reference 01, 02, 08): eye the iris's dark heart,
  *                 iris its dark brown, irisRing the lighter brown lower ring, sclera / scleraShade the white (a step
  *                 greyer under the upper lid), lid the thick dark upper lid line (and the lash, the brows), glint the

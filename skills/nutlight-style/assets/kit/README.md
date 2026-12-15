@@ -52,9 +52,8 @@ export default class Desk extends Scene {
   character) says `matte: true` on its sprite, or `st.withMatte(() => …)` round several, and fades as a surface; the
   squirrels draw matte. Added light (`glow`, `beam`, `rect` with `add`) takes `lands` (0..1): how much of it lies on
   what is behind it instead of hanging in the air in front (a wash on a far wall: `lands: 1`).
-- `furIn(R, fur)`: a fur under a rig's light; `charLight` is how a character takes it (the squirrels do it
-  themselves): the rim on the edge away from the key is the fur's own pale tone with a little of the rig's colour
-  (`CHAR_LIGHT.rimFur`), so warm fur never takes a cyan line; `tintK`, `lerp3`.
+- `furIn(R, fur)` and `charLight` set the cast's light. The pale edge follows a low, warm sunset.
+  Indoors it falls away from the key. `CHAR_LIGHT.rimFur` is the share of the fur's own pale tone.
 - A light in the scene (`Source`, stage.ts): `{ x, y, color, r, k }`, a world point, a rig colour, its reach and
   strength, passed as `sources: [...]` to `st.sprite` or `sq.draw`, and lit in the draw's own composite (its coverage,
   haze and clip stay the draw's). The two that show most on a part both light it, pixel by pixel, in the sources' own
@@ -62,9 +61,12 @@ export default class Desk extends Scene {
   (`near` of the reach; on a squirrel, never more than about a paw's length) the surface turns to its colour at about
   its own value, the patch drawing in as the light weakens; the edge facing it is painted in it, strongest where the
   edge looks straight at it and gone with the cube of the reach (none on a part the source sits inside); the
-  squirrel's eyes catch a small glint of each while it is on. The squirrel's limbs, ears and tail take no rim from it,
-  and its counter rim gives way where a source is strong. `SOURCE` holds the defaults (`wash`, `near`, `rim`,
-  `width`); none on a silhouette or with `light: false`, a flat fill or a pure light (`add`) taking them in proportion.
+  catchlight moves with the iris and disappears under the lid. Fur on the limbs, ears and tail takes no
+  source rim. The dark suit catches a little on its sleeve and thigh. A narrow `width` (3 px at scale 1)
+  keeps that edge thin. A strong source takes over from the counter light. `SOURCE` holds the defaults
+  for `wash`, `near`, `rim` and `width`. Silhouettes and `light: false` skip the effect.
+  For a lamp changing from cyan to gold, fade two sources at the same point. Mixing the colours of
+  a single source turned the fur grey partway through the change.
   For a draw in screen px, the source is in screen px too.
   If three lights trade strength, a face can switch colour in one frame. For nearby lights that make one
   reflection, pass e.g. `sources: [key, lightBank(screen, lamp)]` throughout the shot. The bank averages
@@ -91,9 +93,10 @@ export default class Desk extends Scene {
   it.
 - `sq.draw(st, x, y, pose, { scale, face: 1 | -1, view: 'side' | 'back' | 'front', depth, tint, rimColor,
   silhouette, hold, holdRot, holdScale, holdAnchor, light, sources })`: (x, y) is the ground point under the hip, or the seat.
-  `view: 'front'` is the whole body toward us (reference 01); a pose's `turn` turns the head (0 to 0.46 profile,
-  0.54 to 1.5 three-quarter, as reference 02; 2 full front). Turned three-quarter, the eyes meet the viewer unless
-  the expression looks aside (`lookX` from about 0.24).
+  With `view: 'front'`, `turn: 0` faces us (01) and `1` turns three quarters (02). The shoulders and
+  chest follow the head over planted feet. With `'side'` and `'back'`, use 0 for profile, 1 for three
+  quarters, 2 facing us. Every value between is a pose you can hold. `expr.lookX` and `lookY` aim the eyes.
+  `expr.converge` (0–1) brings them in toward a small object close to the nose.
 - `POSE`: `stand sit sitType point tap cheer shrug lookUp hold startled`; `walk(phase)`, `walkTo(…)`,
   `hop(p, t, t0)`, `typing(p, t, k)`. Each pose has its own line (a lean, a stretch or a squash, the head, the ears,
   the tail). A standing pose's feet stay on the ground: its `lift`, `lean` and `sy` move the body over them; a
@@ -106,9 +109,10 @@ export default class Desk extends Scene {
   run (from about 200 units a second, a full run at 480: leaning in, riding higher, its tail with it and the plume
   bent back, off the ground between steps), so the time given is also the choice of gait. On arrival the body carries on a little over its stopped feet and settles back: `x` passes
   `x1` by up to 12 units × scale in the last 0.4 s and is `x1` from `t1`, so a thing that stops at the mark uses
-  `x1`.
+  `x1`. In the side view, `sq.joints(…)` gives `heelN` and `heelF` for the feet as they land and roll.
 - `hop` starts its crouch about 0.3 s before `t0` and is home about 0.6 s after landing: leave it that room on
-  either side of the beat. The top of the jump is at half its `dur`, at `height`.
+  either side of the beat. The top is at half its `dur`, at `height`. Height also scales the crouch. The default
+  is 40 rig units. In a small hop, check that the crouch is visible at the size the character plays.
 - `alive(p, t, seed)`: breathing, blinks (about 0.28 s, lids that close and open), the tail's sway with its plume a
   beat behind its root, ear twitches and, where the pose doesn't direct the eyes (no `lookX` or `lookY` in its
   expression), a glance now and then (`glance(t, seed)`). The feet stay planted under it, so it is the last thing done
@@ -117,10 +121,10 @@ export default class Desk extends Scene {
   `walk`, `hop` and `poseKeys` set it (the tail trails a step, a jump and a change of pose, and settles after
   them); add to it for a gust or a flick. 0 gives the tail that turns only about its root, as before 0.20.0.
 - `withPose(p, {...})`, `mixPose(a, b, k)`, `poseKeys(t, [[t, pose], …], blend)`: a pose change starts and ends at
-  rest; `headTurn()` passes the head through its 62° in-between, one drawing a frame (the change of drawing is a cut
-  that falls between two frames, never a fade: `poseKeys` places it from `f.t`, or from a scene's own clock `f.lt`
-  with `{ start: f.start }`; `mixPose` and `headTurn` take the frame's own progress as their last argument, and
-  `heldTurn` does it for a turn of your own); a paw moves into and out of a reach along the way,
+  rest. `headTurn(k, to, from, dwell)` eases through the middle of a continuous turn. The eyes, muzzle,
+  ears and hat move together at the time of each shutter sample. Both local and absolute times work.
+  Older calls that pass a frame centre still work, and `heldTurn` returns the angle unchanged.
+  A paw moves into and out of a reach along the way,
   the arm turning and bending as an arm does. Two targets can flip an arm mid-blend, since a blend has to cut its
   angles somewhere: one inside the body (behind and below the shoulder, in profile or from behind) and one over the
   head on the far side (from the front). Neither is a place a paw goes. In `poseKeys` a change arrives part by part
@@ -149,6 +153,20 @@ export default class Desk extends Scene {
   index finger on the near paw (`POSE.tap`), use `sq.reachTip(x, y, wx, wy, o, pose)`. Check its
   `ok` before putting `pt` in `reachN`. Its `short` measures how far `joints().tip` misses at full reach.
   Check the drawn edge at contact, since the middle of the paw can hit its mark with half the paw inside the key.
+  For the other paw (reaching across the chest in 08), use `pointF: 1`, `pointN: 0`,
+  `sq.reachTip(x, y, wx, wy, o, pose, 'F')`, `reachF` and `joints(…).tipF`. Both fingers uncurl from 0 to 1.
+- A table or a panel can cover the body while the hands come over it. Draw the actors first, draw the
+  shared prop once, then call each returned function in the same frame with the camera unchanged.
+
+  ```ts
+  const point = sq.drawBehind(st, x, y, pose, o, 'elbow', 'F')
+  st.sprite(table, cx, cy)
+  point()
+  ```
+
+  `'elbow'` brings the forearm and paw forward. `'wrist'` brings just the paw, for fingers around the
+  edge of glass. Omit the last argument for both arms. The scene draws the prop in place of `hold`.
+  The kit's toolbox has its anchor on the handle, so `hold: sq.toolbox` seats it in the paw.
 - At a hard surface keep `reachNw: 1` through the last part of the approach, contact and lift. Move the
   target itself. For a button pressed to the right, aim at `buttonLeft - gap`, where `buttonLeft` follows
   the button down and back, and `gap` closes to zero at contact and opens again at release. Blending the
@@ -160,9 +178,13 @@ export default class Desk extends Scene {
 - `reachK` stretches the near arm alone. `reachKF` sets the far arm (default 1). When updating an older kit,
   set both where a custom pose counted on one value stretching both. Typing and cheering already set both.
 
-## Props and structures (`props.ts`, `structures.ts`)
+## Props and structures (`props.ts`, `structures.ts`, `instruments.ts`)
 
 Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live draws run every frame on the Stage.
+- For a valley like 07, `paintRidge` takes ridge points (`knots`) in shares of the rectangle.
+  `paintLake` lights a path on the water under `sun` (null hides it). `paintIsland` includes its reflection.
+  `paintCrown` puts the base of a clump of leaves at the origin. `paintRock`, `paintDaisy` and `paintPetal`
+  work separately, so a petal missing from the flower can move with the wind.
 - Nature: `paintBushes` (`blades`: a share of its near clumps as fans of long blades), `paintPines`, `paintLeaf` (`bow` curves it, `tip` rounds
   its point, `edge` a lit edge; a vein with `rib`), `paintPottedPlant`, `paintSmallPlant`, `paintCloudBank` (a bank standing
   behind a horizon), `paintCloud` (a cloud afloat: a lopsided pile in three ranks of lobes, its base dissolving into
@@ -174,6 +196,13 @@ Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live d
 - Anything that grows or hangs can stir: `st.sprite(art, x, y, { bend: sway(t, 0.05, 3.7, seed), bendFrom: 0.74 })`
   flexes the art from its anchor (or from `bendFrom`, the rim of a pot) instead of turning it as a board. Give
   neighbours different periods and seeds.
+- For the halls in 01–04, 06 and 08, `paintPlatform(c,R,rx,ry,th)` centres the elliptical top on the
+  origin. `paintGlass(c,R,w,h,draw)` puts the origin at the upper left for the readout. `paintConsole`
+  takes a draw function for its sloping screen (`{ draw }`, 490 × 275). `paintGripper` takes elbow and
+  wrist points from its mounting. `paintDome` sits on its baseline.
+- `paintChip(c,R,size,{yaw,pitch,core})` turns a board by `yaw` radians. Use negative `pitch` to see the
+  underside, positive for the top and `core: true` for the block between them. To spin suspended glass
+  cubes live, use `drawCube(st,R,x,y,size,angle)`.
 - Technology: `codePage` + `drawCode` (illuminated code that types), `paintMonitor` (an idle screen's strips and
   its light on the stand and the surface: `chrome: 0` for a plain glass a scene draws on, `glow: 0` for a screen that
   is off, `side` a panel down its right), `paintKeyboard`, `paintRouter`, `drawTube` and `drawPacket` (glowing
@@ -185,6 +214,7 @@ Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live d
   above), `paintPendant` (`crown`: the deep bell of reference 05, with that much more room baked above),
   `drawLampLight` (the bulb, a halo out of the shade's mouth along `dir`, a faint cone, a pool; `wall`: a patch of
   the wall right behind it), `drawMotes`, `paintMug`, `drawSteam` (wisps over a cup),
+  `paintBooks` (stack), `paintBookRow` (upright from the shelf's left end), `paintReadingChair`,
   `paintChairBack`, `paintHighChair`, `paintLowChair` (a seated worker whose action reads), `paintArmchair`,
   `drawWindowGlow` (the light stays on the box, no veil in the air; over a tower of racks in a dark air it wakes the
   tower's own bays instead, brighter and more of them as `k` rises; `panes`: windows of a grid the scene knows).
@@ -197,7 +227,7 @@ Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live d
   for its distance (`farTone`: faces toward `towerFar`, lights dimmer and never out). A few of a tower's lights are
   the bright ones and the rest sit a step under them, fewer bright ones with `far`, so a tower beside the action does
   not outshine it; `mist` lays the air at a far thing's foot. `paintBalcony`,
-  `paintArches` (`style`), `paintArchWall` (`slots`), `paintSpire`, `hazeOf`;
+  `paintArches` (`style`), `paintArchWall` (`slots`), `paintSpire` (choose a `roof` of `'needle'`, `'terrace'` or `'lantern'`), `hazeOf`;
   `paintInterior` (a lit cut-open room) and `paintSlabEdge`; machines: `paintCrate`, `paintConveyor` +
   `conveyorDashes`, `paintPress` + `paintPressRam`, `paintMoldShelf`, `paintGear`.
 - Live things (`live.ts`): `StarField` (every star twinkles, a few sparkle; fine dust between them), `Counter` (a rolling counter),
@@ -239,7 +269,11 @@ rimColor, add, blur, flat, crop, bend, bendFrom, screen, clip, haze, matte, sour
 their own depth) · `poly` · `planet` · `project` · `unproject` · `withClip` · `withMagnify` · `withMatte` · `flush` ·
 `end()` (the rig's post). Depth: 1 the subject, above 1 farther (parallax, the air: "Distance", above), below 1 the
 foreground. `bake(w, h, paint,
-{ res, anchor, rim })` and `Atlas` paint once, never in `render()`.
+{ res, anchor, rim })` and `Atlas` paint once, before `render()`.
+
+For a polished floor, call `st.reflect(x, y, w, h, { alpha: .45, blur: 2, stretch: .85 })` after the subject
+and before nearer objects. It reflects the finished pixels above the line at the feet, including the set.
+The rectangle is centred on x and extends down from y by h. The reflection fades toward its lower edge.
 
 The order of the calls is what covers what: `depth` scales, shifts and hazes a draw but never sorts it. A
 character passing behind something is drawn before all of it (its stand, its clothes, what it holds), and one
@@ -312,7 +346,9 @@ export default class Pixel16 extends Scene {
 
 ## Budget and rules
 
-About 12 megatexels baked per scene (the Stage warns), about 10 ms a frame in the live preview, no Canvas2D in
-`render()`, times from the words and the beat grid, no `Math.random`, `Date` or `performance.now`, no state between
-frames. `cast-sheet.ts`, in the skill's `assets/`, is a scene that renders the cast in its views and poses: copy it
+Allow about 12 megatexels per scene (the Stage warns) and 10 ms a frame in the live preview.
+Bake the set once. The rig uses `Stage.redraw` internally for small shapes that change with the pose.
+Their canvases are reused, and count toward the budget. Let the Stage dispose of them with the scene.
+Take times from the words and beat grid. Keep frames independent of one another and of `Math.random`,
+`Date` and `performance.now`. `cast-sheet.ts`, in the skill's `assets/`, is a scene that renders the cast in its views and poses: copy it
 into a video's `scenes/` to check a new character against references 01 and 02.

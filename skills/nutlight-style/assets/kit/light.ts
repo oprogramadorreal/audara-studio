@@ -132,9 +132,8 @@ export function furIn(r: Rig, f: FurPalette, k = 1): FurPalette {
  *   counter  the counter light (linear): the palette's `charRim`, the night world's cyan (the moon, the city, the
  *            screens), the sunset's gold (reference 07: golden light traces the ears and the tails), whatever the
  *            key: the warm side is the key's (a lamp, a window; the rim each scene passes on the key's side)
- *   dir      toward it on screen (unit, y down): from the side away from the key and from above (a back light: it
- *            catches the top and back of the head, the ears and the tail's plume, the edges against the sky), turning
- *            continuously as a mixed rig's key turns
+ *   dir      toward it on screen (unit, y down). A low warm sun lights its own side. Indoors the rim
+ *            catches the top and back of the head, ears and plume, turning smoothly as rigs mix.
  *   look     the look the counter rim is drawn under (its L is `dir`)
  */
 export interface CharLight { tint: RGB; counter: RGB; dir: [number, number]; look: Look }

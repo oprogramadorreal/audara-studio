@@ -40,10 +40,10 @@ audara-studio is a plugin for Claude Code and Codex with nine skills:
 - **social-package**: for posting a video or a short where you name: YouTube Shorts, Instagram, TikTok, X,
   Facebook, LinkedIn, Threads, Bluesky. Each gets its own words within that place's limits, a cover or the
   frame to use, caption files where it takes them, whether it needs an AI label, and the upload steps.
-- **nutlight-style**: a house style you can name, for explainers: squirrels acting out the ideas in luminous
-  geometric worlds, scenes that flow into each other and music cut from your own library. Ask for a video
-  "in the Nutlight style" and the other skills make it in that look (or "in the Nutlight style, 16-bit" for
-  pixel art); it stays out of everything else.
+- **nutlight-style** brings [a cast of squirrels and a stage](skills/nutlight-style/assets/kit/README.md)
+  to explainers. The squirrels act out ideas in luminous geometric worlds, scenes flow into each other
+  and music comes from your library. The style applies only when you name it. Ask for a video
+  "in the Nutlight style" or "in the Nutlight style, 16-bit" for pixel art.
 
 ## Install
 
