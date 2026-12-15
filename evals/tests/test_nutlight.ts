@@ -187,11 +187,12 @@ for (const suit of [false, true]) {
   const actor = new Squirrel({ ...CAST.amber, gear: { suit } });
   const chest = suit ? actor.parts.suitFront : actor.parts.front;
   assert.ok(chest.rim > 0);
-  const rims: number[] = [];
+  const rims: number[] = [], sprites: object[] = [];
   const stage = {
     redraw: (w: number, h: number, x: number, y: number, _res: number, _paint: unknown, rim?: number) =>
       ({ w, h, ax: x / w, ay: y / h, pad: 0, rim }),
     sprite(art: { w: number; h: number }, _x: number, _y: number, o: { sourceRim: number }) {
+      sprites.push(art);
       if (art.w === chest.w && art.h === chest.h) rims.push(o.sourceRim);
     },
   };
@@ -199,6 +200,25 @@ for (const suit of [false, true]) {
   for (const turn of turns)
     actor.draw(stage, 0, 0, { ...POSE.stand, turn }, { view: 'front', light: false, screen: true, flat: 1 });
   assert.deepEqual(rims, turns.map(() => chest.rim));
+
+  // A table shared by several characters. The far hand can already
+  // be above the chin. Queue each selected hand exactly once.
+  for (const view of ['side', 'front', 'back']) for (const from of ['elbow', 'wrist']) {
+    for (const arm of [undefined, 'F', 'N']) {
+      const pose = { ...POSE.cheer, pointN: 1, turn: .92 };
+      const o = { view, light: false, screen: true, flat: 1, alpha: .46 };
+      const delayed = [arm !== 'N' && actor.parts.paw, arm !== 'F' && actor.parts.pawPoint].filter(Boolean);
+      const waiting = () => sprites.filter(a => delayed.includes(a));
+      sprites.length = 0;
+      const inFront = actor.drawBehind(stage, 0, 0, pose, o, from, arm);
+      assert.equal(waiting().length, 0);
+      const before = sprites.length;
+      inFront();
+      assert.deepEqual(waiting(), delayed);
+      const layers = (from === 'elbow' ? (suit ? 3 : 2) : 1) * (arm ? 1 : 2);
+      assert.equal(sprites.length - before, layers);
+    }
+  }
 }
 
 const a = Object.freeze({ x: 20, y: 30, r: 60, color: '#ff0000', k: 0.25 });

@@ -3012,6 +3012,22 @@ export class Squirrel {
   private tailRot(p: SqPose, lean: number, back: boolean, flexK = 0) { return lean * (back ? 0.75 : 0.3) + (back ? TAIL_BACK_TURN : 0) + p.tail + flexK * (p.tailBend ?? 0); }
   /** Draw the squirrel at (x, y) (the ground point under the hip, or the seat point) in pose p. */
   draw(st: Stage, x: number, y: number, p: SqPose, o: SqDrawOpts = {}) {
+    this.paint(st, x, y, p, o);
+  }
+
+  /** Put a table between a character and its forearms, or a tablet between
+   * its wrists and paws. Draw the prop after drawBehind, then call the
+   * returned function once in the same frame, with the same camera. Leave
+   * arm out for both. The scene supplies the prop in place of hold. */
+  drawBehind(st: Stage, x: number, y: number, p: SqPose, o: SqDrawOpts,
+      from: 'elbow' | 'wrist', arm?: 'N' | 'F') {
+    const after: (() => void)[] = [];
+    this.paint(st, x, y, p, { ...o, hold: null }, { after, from, arm });
+    return () => { for (const draw of after) draw(); };
+  }
+
+  private paint(st: Stage, x: number, y: number, p: SqPose, o: SqDrawOpts,
+      split?: { after: (() => void)[]; from: 'elbow' | 'wrist'; arm?: 'N' | 'F' }) {
     const s = o.scale ?? 1, face = o.face ?? 1, view = o.view ?? 'side', back = view === 'back', front = view === 'front', P2 = this.parts;
     const R = this.solve(p, view), rk = armK(p, 'N'), rkF = armK(p, 'F');
     // (only a reach the pose has taken whole: while a pose blends into or out of one, reachNw / reachFw under 1, the
@@ -3132,7 +3148,10 @@ export class Squirrel {
     // Keep the upper arm behind the face. A raised forearm can then come
     // forward over the cheek, driven by the very same elbow and wrist.
     const tuck = R.quarter * smootherstep(6, 88, R.armN.wrist[0] - R.armN.sh[0]);
-    const tube = (A: ArmSolved, k: number, tn: Col | undefined, paw: Art | null, out: 1 | -1 = 1, part: 0 | 1 | 2 = 0, alpha = 1) => {
+    const fingers = (A: ArmSolved, paw: Art | null, tint?: Col, alpha = 1) => {
+      if (paw) put(paw, A.wrist, A.aPaw, { tint, alpha, sy: A === R.armF ? 1 + .13 * R.quarter : 1 });
+    };
+    const paintArm = (A: ArmSolved, k: number, tn: Col | undefined, paw: Art | null, out: 1 | -1, part: 0 | 1 | 2, alpha: number) => {
       const th = Math.sqrt(k) * (front ? .98 : 1);
       const K = spine(A, k);
       const m = K.length - 1;
@@ -3167,7 +3186,21 @@ export class Squirrel {
           { sy: (K[m]!.r + 2.5) / 26, tint: tn, alpha });
       }
       // from the front a resting paw hangs from the wrist toward the ground (reference 01's paws at the chest)
-      if (paw) put(paw, A.wrist, A.aPaw, { tint: tn, alpha, sy: A === R.armF ? 1 + .13 * R.quarter : 1 });
+      fingers(A, paw, tn, alpha);
+    };
+    const tube = (A: ArmSolved, k: number, tn: Col | undefined, paw: Art | null, out: 1 | -1 = 1, part: 0 | 1 | 2 = 0, alpha = 1) => {
+      if (split && (!split.arm || split.arm === (A === R.armN ? 'N' : 'F'))) {
+        // A raised arm can have a second pass over the face. Queue its hand
+        // only once, and leave it out of both passes behind the object.
+        if (split.from === 'elbow') {
+          if (part === 2) return;
+          split.after.push(() => paintArm(A, k, tn, paw, out, 2, 1));
+          return paintArm(A, k, tn, paw, out, 1, 1);
+        }
+        if (part !== 2) split.after.push(() => fingers(A, paw, tn));
+        return paintArm(A, k, tn, null, out, part, alpha);
+      }
+      paintArm(A, k, tn, paw, out, part, alpha);
     };
     // the shadow an arm throws on the body under it (reference 01, 02: a crisp darker shape under each forearm and paw,
     // on the fur and on the cream alike): the body's own art drawn again a step darker, each time kept to a circle a
