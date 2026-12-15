@@ -2483,3 +2483,82 @@ export function paintBooks(c: C2, R: Rig, w = 120) {
   c.fill(polyPath([[-41,-37], [-33,-37], [-34,-19], [-38,-24], [-42,-19]]));
   c.restore();
 }
+
+/** An upright row of books. Left end of the shelf at the origin, with room
+ * above shorter spines. Leave the gap beside it for a pot or a lamp. */
+export function paintBookRow(c: C2, R: Rig, w: number, h: number, seed = 1) {
+  if (!(w > 0 && h > 0)) return;
+  const rnd = mulberry32(seed), k = R.c;
+  const colors = [k.rack, k.struct, k.wood, k.beamLit, k.wallShade, k.plant, k.metal, k.woodDark];
+  c.save(); c.scale(h, h);
+  const limit = w / h;
+  let x = 0;
+  while (x < limit - .085) {
+    const v = .62 + .36 * rnd(), gap = Math.min(limit - x, .105 + .2 * rnd());
+    const lean = rnd() > .76 && limit - x > gap + .24 ? .21 : 0;
+    const ink = colors[Math.floor(rnd() * colors.length)]!;
+    const dark = mixs(ink, k.rackGroove, .68), light = mixs(ink, k.lampLight, .34);
+    c.save();
+    c.translate(x, 0); c.transform(1, 0, -lean, 1, 0, 0);
+    c.fillStyle = lgrad(c, 0, 0, gap, 0, [[0, dark], [.4, ink], [.79, light], [.93, ink], [1, dark]]);
+    c.fill(rr(0, -v, gap, v, .014));
+    c.fillStyle = css(k.lampLight, .59);
+    c.fillRect(0, -.12, gap, .022);
+    if (rnd() > .37) {
+      c.fillRect(0, -v + .079, gap, .017);
+      c.fillRect(.18 * gap, -v + .15, .65 * gap, .04 + rnd() * .035);
+    } else c.fillRect(.4 * gap, -v + .089, .023, .36);
+    c.restore();
+    x += gap + .004 + lean * v;
+  }
+  c.fillStyle = lgrad(c, 0, -.13, 0, 0, [[0, css(k.ink, 0)], [1, css(k.ink, .45)]]);
+  c.fillRect(0, -.13, limit, .13);
+  c.restore();
+}
+
+/** A reading chair, with its feet centred on the origin (05). Width 260,
+ * height 198. A warm throw runs from the back down over the seat. */
+export function paintReadingChair(c: C2, R: Rig, s = 1) {
+  const k = R.c, fabric = mixs(k.chair, k.woodDark, .21);
+  const dark = mixs(fabric, k.rackGroove, .58), edge = mixs(k.chairLit, k.wallLit, .33);
+  c.save(); c.scale(s, s);
+  footShadow(c, R, 0, 125, { y: 0, ry: 12 });
+  for (const x of [-95, 92]) {
+    c.fillStyle = k.woodDark; c.fill(rr(x - 7, -29, 16, 29, 2));
+    c.fillStyle = k.wood; c.fillRect(x + 5, -25, 4, 21);
+  }
+  const pillow = (x: number, y: number, w: number, h: number, radius: number) => {
+    const p = rr(x, y, w, h, radius);
+    c.fillStyle = lgrad(c, x, y, x, y + h, [[0, edge], [.09, fabric], [.72, dark], [1, k.rackGroove]]);
+    c.fill(p);
+    c.save(); c.clip(p);
+    c.fillStyle = lgrad(c, x, y, x + w, y, [[0, css(edge, .3)], [.13, css(edge, 0)],
+      [.8, css(k.wallLit, 0)], [1, css(k.wallLit, .3)]]);
+    c.fillRect(x, y, w, h);
+    c.strokeStyle = css(edge, .55); c.lineWidth = 1.7;
+    c.stroke(rr(x + 5, y + 4, w - 10, h, radius * .89));
+    c.restore();
+  };
+  pillow(-111, -198, 223, 146, 32);
+  pillow(-122, -78, 245, 59, 14);
+  pillow(-105, -95, 210, 36, 14);
+  const cloth = smooth([[6,-198],[80,-198],[72,-155],[86,-103],[76,-92],[94,-64],[86,-39],
+    [47,-35],[47,-64],[27,-95],[32,-107]], true, .24);
+  c.save(); c.clip(cloth);
+  c.fillStyle = lgrad(c, 0, -198, 0, -29, [[0,k.wallLit],[.3,k.wood],[.53,k.woodDark],[.69,k.wallLit],[.79,k.wall],[1,k.beam]]);
+  c.fillRect(0, -200, 107, 176);
+  c.strokeStyle = css(k.windowWarm,.62); c.lineWidth = 3;
+  for (const dx of [0,5]) { c.translate(dx,0); c.stroke(cloth); }
+  c.restore();
+  c.save(); c.translate(-36, -127); c.rotate(-.18);
+  const cushion = smooth([[-49,-49],[0,-44],[47,-48],[40,-2],[46,39],[4,33],[-46,41],[-39,-5]],true,.23);
+  c.fillStyle = lgrad(c,-13,-44,17,45,[[0,k.beamLit],[.35,k.wood],[1,k.woodDark]]); c.fill(cushion);
+  c.strokeStyle = css(k.lampLight,.46); c.lineWidth = 2.2; c.stroke(cushion);
+  c.fillStyle = css(k.beamLit,.42);
+  for(const a of [-1,1]) {
+    c.save(); c.scale(a,1); c.fill(polyPath([[46,-48],[34,-24],[9,-6]])); c.restore();
+  }
+  c.restore();
+  for (const x of [-130, 83]) pillow(x, -114, 47, 99, 15);
+  c.restore();
+}
