@@ -26,11 +26,10 @@
 // shadow lies under the feet, the haunch and the tail's root. Opt out per draw with `light: false`, or scale a part:
 // `light: { contact: 0 }` where the scene draws its own shadow or there is no ground under the character.
 //
-// HOW IT WORKS: an atlas holds the three main head angles, ears, body, haunches, feet, arm discs, paws, tail
-// and gear. The rig redraws the features and any in-between contours on reusable surfaces (Stage.redraw).
-// An ARM is a chain of discs along a spine (shoulder, a rounded elbow, wrist) placed per frame:
-// first the shade discs, then the lit discs shifted toward the lit side, so the arm is one tube whose shadow runs
-// unbroken through the elbow at any bend.
+// The atlas holds the fixed shapes like ears, haunches and tail. Parts that move between held
+// drawings keep those drawings on the same pixel grid as the in-betweens. Stage.redraw reuses
+// small surfaces for each changing contour, including the face at its current angle and the
+// continuous sleeve drawn round the shoulder, elbow and wrist.
 //
 //   const pip = new Squirrel({ name: 'Pip', fur: FUR.amber, gear: { cap: true } }); // a field of the scene (after its Stage)
 //   const p = alive(typing(POSE.sitType, t), t, 1);                   // a pose + breathing, blinks, tail, ears
@@ -45,7 +44,7 @@
 //
 // Units: rig units (u); a standing squirrel is about 520 u from ear tip to toes, the head 200 u across; scale turns
 // them into world px. (x, y) is the ground point under the hip (standing) or the seat point (sitting).
-import { Atlas, smooth, type Art, type Pt } from './art';
+import { Atlas, bake, smooth, type Art, type Pt } from './art';
 import { css, lin, mixs, type Col, type RGB } from './color';
 import { SOURCE, type Stage, type DrawOpts, type Clip, type Source } from './stage';
 import { charLight, CHAR_LIGHT } from './light';
@@ -1325,12 +1324,14 @@ function cel(c: C2, shape: Path2D, base: string, shade: string, lit: Path2D) {
 }
 type Stops = [number, string][];
 /** Fill the current clip with an elliptical radial gradient about (x, y), radii rx × ry, turned by rot. */
-function gradE(c: C2, x: number, y: number, rx: number, ry: number, stops: Stops, rot = 0) {
+function gradE(c: C2, x: number, y: number, rx: number, ry: number, stops: Stops, rot = 0, extend = false) {
   c.save(); c.translate(x, y); c.rotate(rot); c.scale(1, ry / rx);
   const g = c.createRadialGradient(0, 0, 0, 0, 0, rx);
   for (const [k, col] of stops) g.addColorStop(clamp(k), col);
-  const R = 900 * Math.max(1, rx / ry);
-  c.fillStyle = g; c.fillRect(-900, -R, 1800, 2 * R);
+  // Outside the ellipse the last stop is transparent, except where
+  // the suit's base colour fills the rest of the clipped panel.
+  const R = extend ? 900 * Math.max(1, rx / ry) : rx + 2;
+  c.fillStyle = g; c.fillRect(-R, -R, 2 * R, 2 * R);
   c.restore();
 }
 /** Fill the current clip with a linear gradient from (x0, y0) to (x1, y1). */
@@ -1398,14 +1399,12 @@ function cheekBlades(L: Lobe, side: 1 | -1, amount: number): Path2D[] {
 }
 /** A copy of a path moved by (dx, dy). */
 const moved = (p: Path2D, dx: number, dy: number) => { const q = new Path2D(); q.addPath(p, new DOMMatrix([1, 0, 0, 1, dx, dy])); return q; };
-/** Fill, in `col`, what of shape `a` shape `b` leaves uncovered, inside the current clip: with `b` a copy of `a`
- * shifted to one side, a crisp crescent along the other (a shadow plane, a light band). */
-function fillLeft(c: C2, a: Path2D, b: Path2D | Path2D[], col: string) {
-  c.save(); c.clip(a);
-  // (one simple shape at a time: several in one path would uncover each other where they overlap)
-  for (const s of Array.isArray(b) ? b : [b]) { const not = new Path2D(); not.rect(-900, -900, 1800, 1800); not.addPath(s); c.clip(not, 'evenodd'); }
-  c.fillStyle = col; c.fillRect(-900, -900, 1800, 1800);
-  c.restore();
+/** Colour the part of the current clip outside one smooth contour.
+ * Moving that contour a little leaves a crisp crescent of light or shadow. */
+function crescent(c: C2, contour: Path2D, col: string) {
+  const outside = new Path2D();
+  outside.rect(-300, -300, 600, 600); outside.addPath(contour);
+  c.fillStyle = col; c.fill(outside, 'evenodd');
 }
 /** The head's silhouette at G's yaw, its origin the neck: the skull, the cheeks low at the sides (the head's widest
  * place), the jaw's shallow curve, the muzzle (it leaves the skull's contour as the head turns), one smooth outline;
@@ -1473,13 +1472,15 @@ const SHADE_BACK = 16, SHADE_NAPE = 6;
  */
 function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = true) {
   const T = furTones(f), ps = G.ps, pc = G.pc, L = headLobes(G), parts = headOutline(G, crown), head = union(...parts);
-  const headAt = (dx: number, dy: number) => parts.map((p) => moved(p, dx, dy));
+  // The fur tips belong to the silhouette. Repeating each of them on the
+  // inside left a row of little moving triangles in the cheek shadow.
+  const headAt = (dx: number, dy: number) => moved(parts[0]!, dx, dy);
   const [kx, ky, krx, kry] = L.skull;
   const E = (l: Lobe, dx = 0, dy = 0, drx = 0, dry = 0) => ell(l[0] + dx, l[1] + dy, l[2] + drx, l[3] + dry);
   furMass(c, f, head, -180, 4);
   c.save(); c.clip(head);
   // light: a band over the top of the skull, thicker toward the way the face looks; the cheeks
-  fillLeft(c, head, headAt(-7 * ps, 12), T.lit);
+  crescent(c, headAt(-7 * ps, 12), T.lit);
   c.fillStyle = T.lit;
   c.save(); c.globalAlpha = 1 - 0.82 * smootherstep(0.12, 0.68, ps);
   c.fill(E(L.cheekN, 4, 0, -9, -12)); c.fill(E(L.cheekF, -4, 0, -9, -12));
@@ -1500,7 +1501,7 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
   // shadow: one broad plane round the back of the skull (a turned head's side away from the light), running thin
   // along the underside of the cheeks and the jaw
   const shade = headAt(SHADE_BACK * ps, -7 - SHADE_NAPE * ps);
-  fillLeft(c, head, shade, T.plane);
+  crescent(c, shade, T.plane);
   // A warm forehead and temples, soft within the contour, tapering down to the cheek.
   gradE(c, kx + 18 * ps, -170, 107, 128, [[0, css(f.light, 0.31)], [1, css(f.light, 0)]]);
   for (const side of [-1, 1]) {
@@ -1509,7 +1510,7 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
   }
   // the cream. The far eye's patch lies beyond the bridge of the nose: cut along it
   gradE(c, -65, -51, 73, 78, [[0, css(T.lit,.32)], [1, css(T.lit,0)]]);
-    // A bright sweep runs out from under each eye into the points of
+  // A bright sweep runs out from under each eye into the points of
   // the cheek. It wraps out of sight sooner on the far side.
   for (const sign of [-1, 1]) {
     const near = sign < 0, cheek = near ? L.cheekN : L.cheekF;
@@ -1557,14 +1558,13 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
   c.save(); c.clip(lower);
   gradE(c, bun[0] - 8 * ps, -22, bun[2] * 1.1, 37,
     [[0, css(T.creamLit, .75)], [1, css(T.creamLit, 0)]]);
-  c.restore();
   // the planes, crisp: the chin's underside (the fur's shadow plane carried across the cream, thinner), a light band
   // along the top of the bun about the nose (not out along the cheek: there the cream is one field). The band thins
   // to a point at each end (cut by a round a little taller than the bun and narrower): cut square, its ends stood
   // out in the cream beside the nose once a raised cheek's lid had taken the fur away from them
-  fillLeft(c, lower, headAt(SHADE_BACK * ps, -5), T.creamPlane);
-  c.save(); c.clip(lower); c.clip(ell(G.nose.x - 6 * ps, bun[1], bun[2] * 0.72, bun[3] + 1.5));
-  fillLeft(c, bunP, E(bun, -4 * ps, 6), T.creamLit);
+  crescent(c, headAt(SHADE_BACK * ps, -5), T.creamPlane);
+  c.clip(bunP); c.clip(ell(G.nose.x - 6 * ps, bun[1], bun[2] * 0.72, bun[3] + 1.5));
+  crescent(c, E(bun, -4 * ps, 6), T.creamLit);
   c.restore();
   c.restore();
   c.restore();
@@ -1729,9 +1729,10 @@ function paintEar(c: C2, f: FurPalette, far: boolean) {
   c.fillStyle = T.mid; c.fill(outer);
   c.save(); c.clip(outer);
   gradL(c, -24, -L, 20, 0, [[0, T.rim], [0.42, T.mid], [1, T.plane]]);
+  if (far) crescent(c, leaf(EAR.b, EAR.w, EAR.h, L, tx, 9, -9), T.plane);
+  else crescent(c, leaf(EAR.b, EAR.w, EAR.h, L, tx, 4.5, 3), T.lit);
   c.restore();
-  if (far) { fillLeft(c, outer, leaf(EAR.b, EAR.w, EAR.h, L, tx, 9, -9), T.plane); return; }
-  fillLeft(c, outer, leaf(EAR.b, EAR.w, EAR.h, L, tx, 4.5, 3), T.lit);
+  if (far) return;
   const inner = leaf(16, 24, 30, L - 14, tx, -2, -1);
   const fold = (dx: number) => { const p = new Path2D(); p.moveTo(dx + tx - 1, -L + 6); p.bezierCurveTo(dx + 11, -0.65 * L, dx + 13, -0.3 * L, dx + 3, 12); p.lineTo(60, 12); p.lineTo(60, -L + 6); p.closePath(); return p; };
   // the hollow, painted only where it shows (the fold over it is the ear's own fur, already there: painted over a
@@ -2034,7 +2035,7 @@ function paintThighFront(c: C2, f: FurPalette, slim: number) {
 function paintSuitThighFront(c: C2, slim: number) {
   inFrontThigh(c, slim, H => {
     c.clip(H.shape);
-    gradE(c, 90 * slim, -77, 70, 86, [[0,mixs(GEAR.suitLit,GEAR.suitTrim,.13)], [.6,GEAR.suitLit], [1,GEAR.suit]]);
+    gradE(c, 90 * slim, -77, 70, 86, [[0,mixs(GEAR.suitLit,GEAR.suitTrim,.13)], [.6,GEAR.suitLit], [1,GEAR.suit]], 0, true);
     c.fillStyle = GEAR.suit; c.fill(H.plane);
   });
 }
@@ -2345,7 +2346,7 @@ function suitFabric(c: C2, panel: Path2D) {
   const g = GEAR;
   gradL(c, 0, -220, 40, 0, [[0, g.suit], [.61, mixs(g.suitLit, g.suit, .55)], [1, g.suit]]);
   c.save(); c.clip(panel);
-  gradE(c, 38, -135, 142, 158, [[0, mixs(g.suitLit, g.suitTrim, .14)], [.62, g.suitLit], [1, g.suit]]);
+  gradE(c, 38, -135, 142, 158, [[0, mixs(g.suitLit, g.suitTrim, .14)], [.62, g.suitLit], [1, g.suit]], 0, true);
   c.restore();
   c.lineWidth = 2.4; c.strokeStyle = css(g.suit, .6); c.stroke(panel);
 }
@@ -2391,7 +2392,7 @@ function paintSuitBody(c: C2, slim: number, back: boolean) {
     const thigh = seatedThigh(1);
     c.lineWidth = 5; c.strokeStyle = g.suit; c.stroke(thigh);
     c.clip(thigh);
-    gradE(c, 83, -88, 112, 106, [[0, mixs(g.suitLit, g.suitTrim, .19)], [.44, g.suitLit], [1, g.suit]]);
+    gradE(c, 83, -88, 112, 106, [[0, mixs(g.suitLit, g.suitTrim, .19)], [.44, g.suitLit], [1, g.suit]], 0, true);
     c.fillStyle = css(g.suit, .76);
     c.fill(ell(88, 8, 84, 25, -.08));
     c.fillStyle = css(g.suitTrim, .36);
@@ -2732,7 +2733,7 @@ export class Squirrel {
   /** the fur's pale crest tone as light (linear, its brightest channel 1): the counter rim's own colour on this fur */
   private readonly rimFur: RGB;
   /**
-   * Bake the character (call it as a scene field, after the scene's Stage, so the Stage owns the texture).
+   * Bake the character (call it as a scene field, after the scene's Stage, so the Stage owns the textures).
    * res: texels per rig unit (default 0.9: crisp up to ~1 world px per unit at --scale 1).
    */
   constructor(spec: SquirrelSpec, o: { res?: number } = {}) {
@@ -2747,7 +2748,7 @@ export class Squirrel {
     const FW = Math.ceil(262 * slim) + 12, FX = Math.ceil(131 * slim) + 6;
     // (the haunch from the side: an egg behind and under its hip)
     const TW = Math.ceil(124 * slim) + 8, TX = Math.ceil(98 * slim) + 4;
-    // every part: [key, w, h, px, py, paint, rim]; packed tallest first (below), the atlas sized to hold them
+    // every part: [key, w, h, px, py, paint, rim]
     type Spec = [string, number, number, number, number, (c: C2) => void, number?];
     const L: Spec[] = [
       ['tail', TB.x1 - TB.x0, TB.y1 - TB.y0, -TB.x0, -TB.y0, (c) => paintTail(c, f), 0.7],
@@ -2772,7 +2773,7 @@ export class Squirrel {
       ['footFront', 92, 40, 46, 38, (c) => paintFootFront(c, f, 0, g.suit)],
       ['upper', 36, 36, 18, 18, c => { c.fillStyle = furTones(f).plane; c.fill(ell(0, 0, 16, 16)); }],
       ['fore', 36, 36, 18, 18, c => { c.fillStyle = f.base; c.fill(ell(0, 0, 16, 16)); }],
-      ['paw', 66, 48, 18, 24, (c) => paintPaw(c, f, 0)],
+      ['paw', 84, 48, 18, 24, (c) => paintPaw(c, f, 0)],
       ['pawPoint', 84, 48, 18, 24, (c) => paintPaw(c, f, 1)],
     ];
     if (spec.tuft) L.push(['tuft', 48, 66, 24, 58, (c) => paintTuft(c, f), 0.4]);
@@ -2790,17 +2791,24 @@ export class Squirrel {
       );
     }
     L.push(['toolbox', 124, 88, 62, 44, (c) => paintToolbox(c), 0.3]);
-    // packed tallest first (Atlas.add fills rows left to right, each row as tall as its tallest part: in the list's own
-    // order a tall part of the gear landed in a row of eyes and lids and made that row as tall as a body, and some
-    // gear sets no longer fitted the atlas). Nothing reads where a part sits: the parts are found by name
+    // Tallest first so a late item of gear can't stretch a row of small parts.
     L.sort((a, b) => b[2] - a[2]);
+    // Sample a held pose and its first movement at the same texel centres.
+    // A shelf can start a fraction of a pixel away from the origin of redraw()
+    // and has a different mip chain. Bake those endpoints on their own.
+    const separate = new Set(['front', 'quarter', 'vestFront', 'suitFront', 'straps', 'footFront', 'paw', 'pawPoint']);
+    const shelves = L.filter(([name]) => !separate.has(name));
     const PAD = 5, AW = 1280;
-    const AH = Math.min(2048, Math.ceil(packHeight(AW, L.map(([, w, h]): [number, number, number] => [w, h, PAD])) / 16) * 16 + 16);
+    const AH = Math.min(2048, Math.ceil(packHeight(AW, shelves.map(([, w, h]): [number, number, number] => [w, h, PAD])) / 16) * 16 + 16);
     this.res = o.res ?? 0.9;
     const A = (this.atlas = new Atlas(AW, AH, this.res));
     const arts: Record<string, Art> = {};
-    // rim: the outer masses only (0 on the limbs: no seams at the joints)
-    for (const [key, w, h, px, py, paint, rim] of L) arts[key] = A.add(w, h, (c) => { c.save(); c.translate(px, py); paint(c); c.restore(); }, { anchor: [px / w, py / h], pad: PAD, rim: rim ?? 0 });
+    for (const [key, w, h, px, py, paint, rim = 0] of L) {
+      const draw = (c: C2) => { c.save(); c.translate(px, py); paint(c); c.restore(); };
+      const anchor: Pt = [px / w, py / h];
+      arts[key] = separate.has(key) ? bake(w, h, draw, { anchor, res: this.res, rim }) :
+        A.add(w, h, draw, { anchor, pad: PAD, rim });
+    }
     arts.tailBack = arts.tail!; // (the seated tail is the same art, drawn a step smaller: TAIL_BACK_K)
     const opt = (k: string) => arts[k];
     this.parts = {

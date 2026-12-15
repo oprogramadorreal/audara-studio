@@ -17,6 +17,7 @@ await Bun.write(path.join(dir, 'engine/post.ts'), 'export const DEFAULT_POST = {
 await Bun.write(path.join(dir, 'kit/art.ts'), `
 // Record how a drawing will be lit without touching canvas or WebGL.
 export const smooth = null;
+export function bake(w, h, _, { anchor: [ax, ay], rim }) { return { w, h, ax, ay, pad: 6, rim }; }
 export class Atlas {
   add(w, h, _, { anchor: [ax, ay], pad, rim }) { return { w, h, ax, ay, pad, rim }; }
 }
@@ -222,10 +223,10 @@ for (const suit of [false, true]) {
   const actor = new Squirrel({ ...CAST.amber, gear: { suit } });
   const chest = suit ? actor.parts.suitFront : actor.parts.front;
   assert.ok(chest.rim > 0);
-  const rims: number[] = [], sprites: object[] = [];
+  const rims: number[] = [], sprites: { w: number; h: number }[] = [];
   const stage = {
     redraw: (w: number, h: number, x: number, y: number, _res: number, _paint: unknown, rim?: number) =>
-      ({ w, h, ax: x / w, ay: y / h, pad: 0, rim }),
+      ({ w, h, ax: x / w, ay: y / h, pad: 6, rim: rim ?? 0 }),
     sprite(art: { w: number; h: number }, _x: number, _y: number, o: { sourceRim: number }) {
       sprites.push(art);
       if (art.w === chest.w && art.h === chest.h) rims.push(o.sourceRim);
@@ -235,6 +236,19 @@ for (const suit of [false, true]) {
   for (const turn of turns)
     actor.draw(stage, 0, 0, { ...POSE.stand, turn }, { view: 'front', light: false, screen: true, flat: 1 });
   assert.deepEqual(rims, turns.map(() => chest.rim));
+
+  // Even a tiny movement revealed the change of pixel grid at close range.
+  // Match the size, anchor, padding and rim on both sides of the change.
+  const rest = actor.parts.paw;
+  assert.deepEqual(rest, actor.parts.pawPoint);
+  if (!suit) assert.deepEqual(chest, actor.parts.quarter);
+  sprites.length = 0;
+  actor.draw(stage, 0, 0, { ...POSE.stand, turn: .5, armN: { ...POSE.stand.armN, curl: 1e-5 } },
+    { view: 'front', light: false, screen: true, flat: 1 });
+  for (const held of [chest, rest, actor.parts.footFront]) {
+    const moving = sprites.find(a => a !== held && a.w === held.w && a.h === held.h);
+    assert.deepEqual(moving, held);
+  }
 
   // A table shared by several characters. The far hand can already
   // be above the chin. Queue each selected hand exactly once.

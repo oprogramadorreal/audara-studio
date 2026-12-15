@@ -2973,6 +2973,8 @@ finished picture underfoot. The kit's README maps the new scenery and instrument
 The checks follow joints between frames. In a lab shot a fingertip landed on the frame the light
 changed. In a lakeside shot the low sun lit the wrong side of the cast until the rim followed it.
 After releasing textures, a first upload changed a few pixels by one level. It now happens before
-painting. The model city showed why a second paw and a choice of which side of the glass to draw it on matter.
+painting. At close range the shift from a held drawing to a moving one still showed on the fingers
+and chest until they shared a pixel grid. The model city showed why either paw may need to come
+in front of the glass.
 Existing projects keep their own copy. The direction in the skill and its look and motion guides
 stayed the same. The taste comparison and long task evals stayed out.

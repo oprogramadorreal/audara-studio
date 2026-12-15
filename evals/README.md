@@ -631,7 +631,8 @@ only when it has it. `ONLY=<regex>` runs the checks whose names match.
 `test_nutlight.ts` follows the face and fingers through a turn, the heels and belly through a stride
 and the grip and both fingertips through a reach in each view and facing. It checks the curl of the
 fingers on the keys, how paws layer over a shared object, the rim through a turn and a change of
-light, and nearby lights sharing a reflection. A small recording stage checks drawing order without baking sprites or starting a browser.
+light, and nearby lights sharing a reflection. A small recording stage checks drawing order and that
+held and moving parts line up on the same pixel grid without starting a browser.
 
 `test_soundtrack.ts` checks how the preview reads its soundtrack, with the browser's `Audio` and `fetch`
 stubbed: why a file isn't read (missing: a 404 or a page in its place; not audio, an empty file's 416

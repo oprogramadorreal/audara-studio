@@ -278,7 +278,8 @@ foreground. `bake(w, h, paint,
 
 `st.begin(out)` selects the target and leaves its pixels in place. Start a full frame with `st.sky(…)`
 or `st.clear(R.c.skyTop)`. Even a backdrop the size of the frame can let the last frame through at
-a soft edge, so the same time looks different after a seek.
+a soft edge, so the same time looks different after a seek. Extend a blurred backdrop a few pixels
+past the frame throughout the shot to hide the line where its edge lets the clear colour through.
 
 For a polished floor, call `st.reflect(x, y, w, h, { alpha: .45, blur: 2, stretch: .85 })` after the subject
 and before nearer objects. It reflects the finished pixels above the line at the feet, including the set.
@@ -357,7 +358,9 @@ export default class Pixel16 extends Scene {
 
 Allow about 12 megatexels per scene (the Stage warns) and 10 ms a frame in the live preview.
 Bake the set once. The rig uses `Stage.redraw` internally for small shapes that change with the pose.
-Their canvases are reused, and count toward the budget. Let the Stage dispose of them with the scene.
+Their canvases are reused and count toward the budget. Let the Stage dispose of them with the scene.
+For a close-up, spend the extra resolution on export. For example, try
+`new Squirrel(CAST.amber, { res: this.ctx.export ? 1.9 : 1 })` and check the shot with `render.ts perf`.
 Take times from the words and beat grid. Keep frames independent of one another and of `Math.random`,
 `Date` and `performance.now`. `cast-sheet.ts`, in the skill's `assets/`, is a scene that renders the cast in its views and poses: copy it
 into a video's `scenes/` to check a new character against references 01 and 02.

@@ -955,6 +955,8 @@ the user's own library. They wanted it repeatable without a session reading the 
   The tip still meets its target as the finger opens. Snapping to the nearest drawing would leave a visible step at slow speeds.
   Storing a texture per angle would keep growing. The Stage reuses a small surface per changing part
   visible at once. Sharing one canvas across a pending batch changed earlier characters as well.
+  A resting hand, foot or chest uses the same pixel grid as its moving version. Packing those drawings
+  into a larger image shifted the outlines slightly at the first hint of motion.
   The first upload of a surface can round its edges differently. It happens before drawing, including
   after revisiting a scene whose textures were released.
 - **A scene with the cast in it.** Studying 01–08 together exposed gaps that a row of isolated props hid.
