@@ -1548,7 +1548,7 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
 }
 /** Eye whites stay in their sockets. Only the irises track a target. The top and bottom
  * edges meet at the same curve when shut, so a blink works even over a raised cheek. */
-function paintFeatures(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, glasses: boolean) {
+function paintFeatures(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, glasses: boolean, catchlight: EyeLight) {
   const lift = clamp(ex.lidL + LIDS.cheek * ex.cheek);
   const blink = clamp((1 - p.eye) / LIDS.shut);
   const wide = 1 + 0.1 * clamp(ex.wide) + 0.6 * Math.max(0, p.eye - 1);
@@ -1594,6 +1594,7 @@ function paintFeatures(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, gl
       c.save(); c.clip(ell(dx, dy, 22.5, 24.5));
       gradL(c, dx, dy - 24, dx, dy + 26, [[0, f.eye], [0.57, f.iris], [1, f.irisRing]]);
       c.fillStyle = f.eye; c.fill(ell(dx, dy - 4, 18.6, 19.6));
+      catchlight(c, [e.x + dx * rx / 29, e.y + dy * ry / 32], dx, dy);
       c.fillStyle = f.glint; c.fill(ell(dx + 7, dy - 11.5, 4.4, 4.9, 0.25));
       c.restore(); c.restore();
     }
@@ -1838,8 +1839,8 @@ function paintFront(c: C2, f: FurPalette, slim: number, quarter = 0) {
   furMass(c, f, body, BODY_Y[0], BODY_Y[1], { planes: [S(flank), S(mir(flank))], drift: BODY_DRIFT });
   c.save(); c.clip(body);
   // the cream: a teardrop from the throat, about 0.6 of the shoulders at the chest and near half the haunches at the
-  // belly, down to the floor between the hind paws; two soft points of fur on each side of the chest
-  const edge: Pt[] = [[30, -240], [41, -214], [44, -202], [49, -190], [46, -193], [50, -175], [45, -181], [48, -136], [58, -98], [61, -68], [59, -38], [52, -12], [41, 8], [36, 30]];
+  // belly, down to the floor between the hind paws. Keep the side smooth where a lifted shoulder reveals it.
+  const edge: Pt[] = [[30, -240], [41, -214], [44, -202], [46, -180], [48, -136], [58, -98], [61, -68], [59, -38], [52, -12], [41, 8], [36, 30]];
   c.translate(quarter * 19 * slim, 0);
   const belly = S([...edge, ...mir(edge).reverse()]);
   c.fillStyle = T.cream; c.fill(belly);
@@ -2442,7 +2443,6 @@ export interface Reach { pt: Pt; ok: boolean; short: number }
 interface Parts {
   earN: Art; earF: Art; tuft?: Art; body: Art; back: Art; thigh: Art; foot: Art; ankle: Art;
   upper: Art; fore: Art; paw: Art; pawPoint: Art; tail: Art; tailBack: Art;
-  glintT?: Art;
   front: Art; quarter: Art; thighFront: Art; footFront: Art;
   vest?: Art; vestBack?: Art; vestFront?: Art; lensT?: Art; bar?: Art; backpack?: Art; straps?: Art;
   suit?: Art; suitBack?: Art; suitFront?: Art; suitThigh?: Art; suitThighFront?: Art; cuff?: Art;
@@ -2556,7 +2556,6 @@ export class Squirrel {
       );
     }
     L.push(['toolbox', 124, 88, 62, 44, (c) => paintToolbox(c), 0.3]);
-    L.push(['glintT', 14, 14, 7, 7, c => { c.fillStyle = f.glint; c.fill(ell(0, 0, 4.6, 4.6)); }]);
     // packed tallest first (Atlas.add fills rows left to right, each row as tall as its tallest part: in the list's own
     // order a tall part of the gear landed in a row of eyes and lids and made that row as tall as a body, and some
     // gear sets no longer fitted the atlas). Nothing reads where a part sits: the parts are found by name
@@ -2574,7 +2573,6 @@ export class Squirrel {
       earN: arts.earN!, earF: arts.earF!, tuft: opt('tuft'),
       body: arts.body!, back: arts.back!, thigh: arts.thigh!, foot: arts.foot!, ankle: arts.ankle!,
       upper: arts.upper!, fore: arts.fore!, paw: arts.paw!, pawPoint: arts.pawPoint!, tail: arts.tail!, tailBack: arts.tailBack!,
-      glintT: opt('glintT'),
       front: arts.front!, quarter: arts.quarter!, thighFront: arts.thighFront!, footFront: arts.footFront!,
       vest: opt('vest'), vestBack: opt('vestBack'), vestFront: opt('vestFront'),
       lensT: opt('lensT'), bar: opt('bar'), backpack: opt('backpack'), straps: opt('straps'),
@@ -2938,6 +2936,7 @@ export class Squirrel {
     };
     // Keep the upper arm behind the face. A raised forearm can then come
     // forward over the cheek, driven by the very same elbow and wrist.
+    const tuck = R.quarter * smootherstep(6, 88, R.armN.wrist[0] - R.armN.sh[0]);
     const tube = (A: ArmSolved, k: number, tn: Col | undefined, paw: Art | null, out: 1 | -1 = 1, part: 0 | 1 | 2 = 0, alpha = 1) => {
       const th = Math.sqrt(k) * (front ? .98 : 1);
       const K = spine(A, k);
@@ -2952,11 +2951,13 @@ export class Squirrel {
           paintSleeve(c, this.spec.fur, !!g.suit, A, K, front, out, part);
           // At three quarters the outward arm leaves from behind the chest.
           // Only tuck it back while it reaches clear, never on a folded pose.
-          const hide = R.quarter * smootherstep(42, 96, A.wrist[0] - A.sh[0]);
-          if (out > 0 && hide && part !== 2 && P2.front) {
+          // A far shoulder rolls behind the chest on an outward reach.
+          // Slide the occluding contour across its root. A dissolving
+          // sleeve showed a pale disc through the fur for several frames.
+          if (out > 0 && tuck && part !== 2 && P2.front) {
             c.globalCompositeOperation = 'destination-out';
-            c.globalAlpha = hide;
             c.translate(...R.root); c.rotate(R.lean); c.scale(.985, R.sy);
+            c.translate(-74 * (1 - tuck), 0);
             c.fillStyle = '#000'; c.fill(frontShape(this.slim));
           }
         });
@@ -2994,7 +2995,7 @@ export class Squirrel {
       (R.quarter === 1 ? P2.quarter : st.redraw(P2.front.w, P2.front.h, P2.front.ax * P2.front.w, P2.front.ay * P2.front.h, this.res,
         c => paintFront(c, this.spec.fur, this.slim, R.quarter))) : P2.front;
     const armCast = (arts: (Art | undefined)[], A: ReturnType<Squirrel['solve']>['armN'], k: number) => {
-      const kS = unflat * smootherstep(0.6, 1, o.alpha ?? 1);
+      const kS = unflat * smootherstep(0.6, 1, o.alpha ?? 1) * (A === R.armN ? 1 - tuck : 1);
       if (sceneClip || sil || kS <= 0.01) return;
       const cs = castRounds(A, k);
       for (const a of arts) {
@@ -3065,22 +3066,18 @@ export class Squirrel {
     const finger = smootherstep(.1, .9, p.pointN);
     const pawN = !finger ? P2.paw : finger === 1 || !P2.paw ? P2.pawPoint :
       st.redraw(84, 48, 18, 24, this.res, c => paintPaw(c, this.spec.fur, finger));
-    // an eye catching a source in the scene: a small round glint of its colour on the iris, on the side toward it,
-    // under the lids (q: the iris on the head; vis: how much of the eye shows; sxk: its width in this view)
-    const catchlight = (q: Pt, vis: number, sxk: number, open: number, rot: number) => {
-      if (!sources || !P2.glintT || vis <= 0.002 || open <= 0.02) return;
-      const X = x + face * q[0] * s, Y = y + q[1] * s;
-      // (its own glint art, one for each of the two sources that reach it most, tinted and turned with the face: at most
-      // about half the eye's white glint, growing with its light, none while it is off; toward it on screen, turned back
-      // into the world through the camera's roll, and drawn in toward the iris's centre as the lids close, so a blink
-      // never leaves it on the cheek)
-      const w = Math.max(0.6, Math.abs(sxk)), u = 9 * hk * s * w * open * open, cr = Math.cos(st.cam.rot), sr = Math.sin(st.cam.rot);
-      for (const n of srcNear(X, Y)) {
-        const k = n.w * vis;
-        if (k <= 0.01) continue;
+    // Reflections ride the iris. Paint them inside its clip and the socket
+    // so both the glance and the closing lid carry them out of sight.
+    const catchlight: EyeLight = (c, iris, dx, dy) => {
+      if (!sources) return;
+      const q = R.onHead(iris);
+      const cr = Math.cos(st.cam.rot), sr = Math.sin(st.cam.rot);
+      for (const n of srcNear(x + face * q[0] * s, y + q[1] * s)) {
         const wx = o.screen ? n.ux : n.ux * cr + n.uy * sr, wy = o.screen ? n.uy : -n.ux * sr + n.uy * cr;
-        const g = 0.5 * hk * s * w * Math.sqrt(Math.min(1, k));
-        st.sprite(P2.glintT, X + wx * u, Y + wy * u, { ...base, sources: null, rimWidth: undefined, rim: 0, rot: face * rot, sx: face * g, sy: g * open, tint: n.S.color, gain: 1.05, alpha: (o.alpha ?? 1) * Math.min(1, 1.2 * k) });
+        const theta = Math.atan2(wy, face * wx) - R.headA;
+        const light = n.S.color;
+        gradE(c, dx + 16 * Math.cos(theta), dy + 16 * Math.sin(theta), 8, 14,
+          [[0, css(light, .58 * n.w)], [.48, css(light, .24 * n.w)], [1, css(light, 0)]], theta);
       }
     };
     if (front) {
@@ -3173,7 +3170,6 @@ export class Squirrel {
     // swings and shortens them less: drooped all the way, they lay along the crown's sides as a rim of fur with their
     // tufts over it
     const earK = g.hat || g.cap ? 0.74 : 1, earDroop = ex.droop * (g.hat || g.cap ? 0.4 : 1);
-    const open = clamp(p.eye);
     [1, 0].forEach(j => {
       const e = G.ears[j]!;
       const sd = j === 0 ? -1 : 1;
@@ -3192,12 +3188,10 @@ export class Squirrel {
     const face = st.redraw(292, 244, 140, 222, this.res, c => {
       const contour = paintHeadAt(c, f, G, eyeSpots(G), !this.spec.tuft);
       c.clip(contour);
-      paintFeatures(c, f, G, ex, p, !!g.glasses);
+      paintFeatures(c, f, G, ex, p, !!g.glasses, catchlight);
     });
     face.rim = 0.45;
     put(face, R.neck, R.headA, { scale: hk });
-    const lid = clamp(open - ex.lidU - ex.lidL - LIDS.cheek * ex.cheek);
-    for (const e of G.eyes) catchlight(R.onHead([e.x, e.y]), e.vis * lid, e.sx, lid, R.headA);
     if (g.glasses && P2.lensT && P2.bar) {
       const [eN, eF] = G.eyes as [FeatT, FeatT], rL = LENS_T;
       for (const e of [eF, eN]) if (e.vis > 0.02) put(P2.lensT, R.onHead([e.x, e.y]), R.headA, { scale: hk, sx: e.sx, alpha: e.vis });
@@ -3217,9 +3211,7 @@ export class Squirrel {
   }
 }
 type PutFn = (a: Art | undefined, q: Pt, rot: number, o2?: { sx?: number; sy?: number; tint?: Col; scale?: number; alpha?: number; rimColor?: Col; anchor?: readonly [number, number]; counter?: boolean | 'outer'; srcRim?: number; crop?: readonly [number, number, number, number] }) => void;
-/** an eye catching the scene's sources (Squirrel.draw): the iris on the head, how much of the eye shows, its width, how
- * open it is, the head's angle */
-type EyeLight = (q: Pt, vis: number, sxk: number, open: number, rot: number) => void;
+type EyeLight = (c: C2, iris: Pt, dx: number, dy: number) => void;
 const BLACK: RGB = [0, 0, 0];
 /** a colour (hex or linear) times a linear multiply */
 const mulCol = (c: Col, t: RGB): RGB => (Array.isArray(c) ? [c[0] * t[0], c[1] * t[1], c[2] * t[2]] : mulHex(c, t));

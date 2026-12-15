@@ -410,7 +410,7 @@ export const LIGHTS = {
    * grazing (long shadows to the left), gold rims on everything, violet shadows; the time-lapse mixes cabin → dusk →
    * golden (reference 07: the golden rim tracing ears, cheeks and tails on the sun's side
    * stronger and warmer; the frame's corners a step darker) */
-  golden: { palette: GOLDEN, key: '#FFC070', fill: '#8A5AA0', rim: '#FFC25A', shadow: '#3A1A40', angle: -10, elevation: 0.18, rimK: 1.25, hazeK: 0.32, night: 0.66, post: { bloom: 0.64, bloomThreshold: 0.98, bloomRadius: 0.8, bloomKnee: 0.32, grain: 0.016, vignette: 0.22, ca: 0.35, halation: 0, shoulder: 1 } },
+  golden: { palette: GOLDEN, key: '#FFC070', fill: '#8A5AA0', rim: '#FFC25A', shadow: '#3A1A40', angle: -10, elevation: 0.18, rimK: 2.4, hazeK: 0.32, night: 0.66, post: { bloom: 0.64, bloomThreshold: 0.98, bloomRadius: 0.8, bloomKnee: 0.32, grain: 0.016, vignette: 0.22, ca: 0.35, halation: 0, shoulder: 1 } },
   /** the afterglow: the sun under the horizon, its glow still low and warm, violet fill, the first stars */
   afterglow: { palette: AFTERGLOW, key: '#FF9E78', fill: '#423E88', rim: '#FFB48E', shadow: '#100C28', angle: -12, elevation: 0.08, rimK: 0.65, hazeK: 0.3, night: 0.88, post: { ...POST_NIGHT, bloom: 0.6, bloomThreshold: 1.0, bloomKnee: 0.28, bloomRadius: 0.8, vignette: 0.28 } },
   /** a golden hall (reference 06's golden laboratory): warm light from the ceiling and the spotlights, a little

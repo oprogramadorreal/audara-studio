@@ -207,7 +207,9 @@ void main() {
   vec3 c = srcMode == 0 ? toLinear(s.rgb / a) : s.rgb;
   c *= vCol.rgb;
   if (vRimC.r + vRimC.g + vRimC.b > 0.0) {
-    float rim = sat((a - a2) / max(a, 1e-3));
+    // Nearly tangent light grazes the antialiased edge. Reject the
+    // subpixel coverage differences that turn into a dotted rim in motion.
+    float rim = sat((a - a2) / max(a, 1e-3)) * smoothstep(0.06, 0.36, a - a2);
     c += vRimC * rim * (1.0 - min(c, vec3(1.0)) * 0.6);
   }
   c = mix(c, vCol.rgb, vFx.w);
