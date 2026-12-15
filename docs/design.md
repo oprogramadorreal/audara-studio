@@ -951,8 +951,8 @@ the user's own library. They wanted it repeatable without a session reading the 
   In 0.27.0 the rig projects one skull, cheeks, eyes, muzzle, ears and headgear for each angle, including
   the instants sampled within a frame. The chest takes some of the turn. The heels keep their marks.
   A single contour runs from shoulder to wrist, with the same light on both sides of a bend, even when a
-  prop comes between them. Uncurling fingers and follow-through on the tail keep the gesture moving
-  between its extremes. Snapping to the nearest drawing would leave a visible step at slow speeds.
+  prop comes between them. Fingers curve onto the keys one hand at a time and straighten to point.
+  The tip still meets its target as the finger opens. Snapping to the nearest drawing would leave a visible step at slow speeds.
   Storing a texture per angle would keep growing. The Stage reuses a small surface per changing part
   visible at once. Sharing one canvas across a pending batch changed earlier characters as well.
   The first upload of a surface can round its edges differently. It happens before drawing, including

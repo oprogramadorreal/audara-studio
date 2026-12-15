@@ -212,6 +212,8 @@ const exprOf = (p: SqPose): Expr => (p.expr ? { ...EXPR0, ...p.expr } : EXPR0);
  * under the chest. */
 export interface ArmAngles {
   sh: number; el: number; rot?: number; ab?: number;
+  /** Fingers curved over keys (0..1). typing() sets it for each stroke. */
+  curl?: number;
   /** from the front, how much of the side pose's idle (no `rot`) is left while a blend turns it into a posed arm:
    * set by mixPose, 0..1 (absent: 1 without `rot`, 0 with it) */
   idle?: number;
@@ -372,6 +374,7 @@ const lerpArm = (a: ArmAngles, b: ArmAngles, k: number): ArmAngles => {
   const abOf = (x: ArmAngles) => x.ab ?? (x.rot === undefined ? 0.1 : 0.16);
   const r = lerpU(a.rot, b.rot, k), ab = a.ab === undefined && b.ab === undefined && ia === ib ? undefined : lerp(abOf(a), abOf(b), k);
   if (r !== undefined) o.rot = r;
+  if (a.curl !== undefined || b.curl !== undefined) o.curl = lerp(a.curl ?? 0, b.curl ?? 0, k);
   if (ab !== undefined) o.ab = ab;
   // (a blend between an idle arm and a posed one fades the front view's idle out, instead of jumping at k > 0)
   if (r !== undefined && (ia > 0 || ib > 0)) o.idle = lerp(ia, ib, k);
@@ -736,12 +739,15 @@ export function typing(p: SqPose, t: number, k = 1, seed = 0): SqPose {
   const [uN, xN] = paw(c, 22), [uF, xF] = paw(c + 0.5, 27), sN = uN * hard, sF = uF * hard;
   const rN = p.reachN ? [p.reachN[0] + k * xN, p.reachN[1] - 8 * sN] as Pt : p.reachN;
   const rF = p.reachF ? [p.reachF[0] + k * xF, p.reachF[1] - 8 * sF] as Pt : p.reachF;
+  // Spread the fingers a little on the way up, close them on the keys.
+  const curl = (a: ArmAngles, lift: number) => lerp(a.curl ?? 0, 1 - .35 * lift, clamp(k));
   // (an arm the pose gives no reach types with its angles: the forearm comes up at the elbow, the shoulder a hair with
   // it, which lifts the paw about as far as a reaching one, 8 u. Opening the elbow instead took the paw down as it
   // should come up, by 3 u: it tapped upward)
   return {
     ...p, reachN: rN, reachF: rF,
-    armN: { ...p.armN, sh: p.armN.sh + 0.02 * sN, el: p.armN.el + 0.07 * sN }, armF: { ...p.armF, sh: p.armF.sh + 0.02 * sF, el: p.armF.el + 0.07 * sF },
+    armN: { ...p.armN, sh: p.armN.sh + 0.02 * sN, el: p.armN.el + 0.07 * sN, curl: curl(p.armN, sN) },
+    armF: { ...p.armF, sh: p.armF.sh + 0.02 * sF, el: p.armF.el + 0.07 * sF, curl: curl(p.armF, sF) },
     head: p.head + 0.009 * (sN - sF) + 0.006 * hard * drift1(t * 0.8, seed + 6), lean: p.lean + 0.004 * (sF + sN) * 0.5,
   };
 }
@@ -1910,30 +1916,42 @@ function armCastTint(f: FurPalette): [number, number, number] {
 }
 /** The contact shadow's core (rig units): its half height, its soft edge, its strength, how much darker than the look's shadow. */
 const CONTACT_CORE = { ry: 7.5, feather: 5, alpha: 1, dark: 0.3 };
-/** A paw with the index unfolding along the wrist axis. The three digits
- * keep their own contours as the lower two curl under the palm. */
-function paintPaw(c: C2, f: FurPalette, point: number) {
-  const T = furTones(f), d = clamp(point), x = (a: number, b: number) => lerp(a, b, d);
+/** The exposed edge always goes through (tipLength, 0). The same three
+ * fingers can hang loose, reach for a switch or curl onto keys like 03. */
+function paintPaw(c: C2, f: FurPalette, point: number, curl = 0) {
+  const T = furTones(f), d = clamp(point), k = clamp(curl) * (1 - d);
+  const v = (rest: number, tap: number, keys = rest) => lerp(rest, tap, d) + (keys - rest) * k;
   const paw = new Path2D();
   paw.moveTo(-16, 0);
-  paw.bezierCurveTo(-16, -13, -7, -19, 5, -19);
-  paw.bezierCurveTo(x(23, 16), -19, x(33, 21), x(-17, -14), x(35, 27), x(-13, -12));
-  paw.bezierCurveTo(x(37, 31), x(-10, -11), x(36, 32), x(-7, -11), x(33, 34), x(-6, -10));
-  paw.bezierCurveTo(x(36, 43), x(-6, -9), x(38, 56), x(-3, -6), x(38, 56), 0);
-  paw.bezierCurveTo(x(38, 56), x(4, 8), x(36, 38), x(6, 4.5), x(33, 31), x(6.6, 4));
-  paw.bezierCurveTo(x(34, 35), x(10, 7), x(33, 34), x(12, 12), x(31, 28), x(14, 13));
-  paw.bezierCurveTo(x(29, 29), x(17, 16), x(26, 24), x(18, 20), x(24, 18), x(18, 20));
+  paw.bezierCurveTo(-16, -13, -7, -19, 5, v(-19, -19, -21));
+  paw.bezierCurveTo(v(23, 16, 21), v(-19, -19, -24), v(33, 21, 30), v(-17, -14, -16), v(35, 27, 34), -12);
+  paw.bezierCurveTo(v(37, 31, 37), v(-10, -11, -9), v(36, 32), v(-7, -11), v(33, 34, 35), v(-6, -10));
+  paw.bezierCurveTo(v(36, 43, 37), v(-6, -9, -5), v(38, 56), v(-3, -6), v(38, 56), 0);
+  paw.bezierCurveTo(v(38, 56), v(5, 8, 4), v(36, 38, 35), v(7, 4.5, 8), v(33, 31, 31), v(6.6, 4, 5));
+  paw.bezierCurveTo(v(35, 35, 33), v(11, 7, 15), v(32, 34, 26), v(14, 12, 18), v(30, 28, 22), v(15, 13, 12));
+  paw.bezierCurveTo(v(29, 29, 17), v(17, 16, 7), v(26, 24, 12), v(18, 20, 7), v(23, 18, 9), v(18, 20, 11));
   paw.bezierCurveTo(1, 20, -16, 18, -16, 0);
-  const tone = c.createLinearGradient(-6, -2, x(40, 56), 6);
-  tone.addColorStop(0, T.mid); tone.addColorStop(.62, mixs(T.plane, T.mid, .56));
-  tone.addColorStop(1, mixs(T.plane, T.crease, .38));
+  const tone = c.createLinearGradient(-7, -3, v(39, 56), 6);
+  tone.addColorStop(0, T.mid); tone.addColorStop(.48, mixs(T.mid, T.plane, .38));
+  tone.addColorStop(1, mixs(T.plane, T.crease, .39));
   c.save();
   c.fillStyle = tone; c.fill(paw); c.clip(paw);
   c.fillStyle = css(T.crease, .38 * d);
   c.fill(new Path2D('M12 5 Q22 2 39 5 L38 21 L11 21 Q21 16 12 5Z'));
-  c.fillStyle = digitTone(f);
-  c.fill(wedge([x(19, 15), x(-9, 6)], [x(28, 21), x(-8, 3)], [x(34, 34), x(-5, 4)], 1.85, .78));
-  c.fill(wedge([x(18, 14), x(8.5, 13)], [x(28, 23), x(8.5, 14)], [x(34, 30), x(6.3, 12)], 1.8, .74));
+  const line = digitTone(f);
+  // Taper the contour out at the wrist where the sleeve meets it.
+  const edge = c.createLinearGradient(-3, -1, 24, 1);
+  edge.addColorStop(0, css(line, 0)); edge.addColorStop(1, css(line, .78));
+  c.lineWidth = 2.3; c.strokeStyle = edge; c.stroke(paw);
+  c.fillStyle = line;
+  c.fill(wedge([v(15, 15, 10), v(-9, 6, -17)], [v(26, 21, 26), v(-6, 3, -17)], [v(35, 34, 37), v(-6, 4, -5)], 1.8, .78));
+  c.fill(wedge([v(16, 14, 12), v(9, 13, -10)], [v(27, 23, 26), v(10, 14, -9)], [v(35, 30, 32), v(6, 12, 7)], 1.8, .74));
+  if (k) {
+    c.fillStyle = css(line, k);
+    c.fill(wedge([10, -2], [21, -1], [24, 15], 1.8, .77));
+    c.fillStyle = css(T.lit, .74 * k);
+    c.fill(wedge([-7, -17], [15, -28], [31, -13], 3.4));
+  }
   c.restore();
 }
 /** The haunch from the side: a tall egg at the rear of the pear (rig units on the body at rest, before its width),
@@ -3333,9 +3351,9 @@ export class Squirrel {
     put(P2.tail, R.tailBase, this.tailRot(p, R.lean, back), { sx: tk / Math.sqrt(curl), sy: tk * curl, rimColor: sil?.tailRim, counter: 'outer', srcRim: 0, bend: p.tailBend }); // (no source rim: a light the character acts on is in front of it, the body between)
     if (front) for (const A of [R.armF, R.armN]) armCastTail(A, A === R.armN ? rk : rkF, this.tailRot(p, R.lean, back), tk / Math.sqrt(curl), tk * curl);
     const hk = this.headK, ex = exprOf(p);
-    const hand = (finger: number) => !finger ? P2.paw : finger === 1 || !P2.paw ? P2.pawPoint :
-      st.redraw(84, 48, 18, 24, this.res, c => paintPaw(c, this.spec.fur, finger));
-    const pawN = hand(fingerOut(p.pointN)), pawF = hand(fingerOut(p.pointF));
+    const hand = (finger: number, curl = 0) => !finger && !curl ? P2.paw : finger === 1 || !P2.paw ? P2.pawPoint :
+      st.redraw(84, 48, 18, 24, this.res, c => paintPaw(c, this.spec.fur, finger, curl));
+    const pawN = hand(fingerOut(p.pointN), p.armN.curl), pawF = hand(fingerOut(p.pointF), p.armF.curl);
     // Reflections ride the iris. Paint them inside its clip and the socket
     // so both the glance and the closing lid carry them out of sight.
     const catchlight: EyeLight = (c, iris, dx, dy) => {

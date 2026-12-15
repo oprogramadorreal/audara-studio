@@ -22,10 +22,32 @@ export class Atlas {
 }
 `);
 await Bun.write(path.join(dir, 'kit/stage.ts'), 'export const SOURCE = {}');
-const { Squirrel, CAST, POSE, withPose, mixPose, poseKeys, headTurn, heldTurn, walkTo } = await import(path.join(dir, 'kit/squirrel.ts'));
+const { Squirrel, CAST, POSE, withPose, mixPose, poseKeys, headTurn, heldTurn, typing, walkTo } = await import(path.join(dir, 'kit/squirrel.ts'));
 const { lightBank, charLight, rig, mixRig } = await import(path.join(dir, 'kit/light.ts'));
 const { strike } = await import(path.join(dir, 'kit/motion.ts'));
 const sq = Object.assign(Object.create(Squirrel.prototype), { spec: CAST.amber, slim: 1.04, headK: 1.1 });
+// Each paw uncurls as it rises and returns to the same contact shape.
+// The keys are targets for the paw centres, so curling leaves their path alone.
+{
+  const rest = { ...POSE.sitType, lean: .18, turn: 1, reachN: [221, -87], reachF: [198, -87] };
+  const seen = new Set<string>();
+  let prev = typing(rest, 0);
+  for (let i = 0; i < 1440; i++) {
+    const p = typing(rest, i / 240);
+    for (const key of ['armN', 'armF'] as const) {
+      const other = key === 'armN' ? 'armF' : 'armN', r = key === 'armN' ? 'reachN' : 'reachF';
+      const a = p[key].curl;
+      assert.ok(a >= 0 && a <= 1 && Math.abs(prev[key].curl - a) < .04);
+      assert.equal(a === 1, p[r][1] === rest[r][1]);
+      if (a < .9 && p[other].curl === 1) seen.add(key);
+      if (a === 1 && p[other].curl === 1) seen.add('rest');
+      const q = mixPose(p, rest, .5);
+      assert.equal(q[key].curl, a / 2);
+    }
+    prev = p;
+  }
+  assert.equal(seen.size, 3);
+}
 const stretch = withPose(POSE.stand, { reachK: 1.6 });
 const dist = ([x, y]: number[], [u, v]: number[]) => Math.hypot(x - u, y - v);
 for (const view of ['front', 'side', 'back'] as const) for (const face of [-1, 1]) {

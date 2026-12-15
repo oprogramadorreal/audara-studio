@@ -155,6 +155,9 @@ export default class Desk extends Scene {
   Check the drawn edge at contact, since the middle of the paw can hit its mark with half the paw inside the key.
   For the other paw (reaching across the chest in 08), use `pointF: 1`, `pointN: 0`,
   `sq.reachTip(x, y, wx, wy, o, pose, 'F')`, `reachF` and `joints(…).tipF`. Both fingers uncurl from 0 to 1.
+- For a keyboard (03), `typing(pose, t, k)` lifts each paw off the keys and curls its fingers
+  back down on contact. Give the arms separate resting targets in `reachN` and `reachF`.
+  `k` fades the whole gesture from 0 to 1, including each arm's `curl`.
 - A table or a panel can cover the body while the hands come over it. Draw the actors first, draw the
   shared prop once, then call each returned function in the same frame with the camera unchanged.
 

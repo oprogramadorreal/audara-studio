@@ -616,8 +616,8 @@ export function planetPass() {
           float h = fbm(q * surfScale + seed, 5) + hotLand * exp(-dot(dq, dq) * hotR2inv * 0.02);
           // Project a pixel onto the coast. A fixed height threshold
           // turned into steps on small globes, especially near the limb.
-          float coastPx = abs(surfScale) / (max(invAA, 1.0) * (0.26 + 0.74 * n.z));
-          float shore = clamp(2.5 * coastPx, 0.012, 0.15);
+          float footprint = 1.0 / (max(invAA, 1.0) * (0.26 + 0.74 * n.z));
+          float shore = clamp(2.5 * abs(surfScale) * footprint, 0.012, 0.15);
           float land = smoothstep(landLevel - shore, landLevel + shore, h);
           float h2 = fbm(q * surfScale * 3.3 + 7.0 + seed, 3);
           vec3 ground = mix(cLand, cLand2, sat(0.5 + h2 * 1.4));
@@ -639,7 +639,10 @@ export function planetPass() {
             surf = mix(surf, cOcean * 1.1, riverK * land * (1.0 - smoothstep(riverW, riverW * 1.6, rv)));
           }
           float cl = fbm(vec3(q.x * 1.1, q.y * 3.0, q.z * 1.1) * cloudScale + 31.0 + seed, 4);
-          float cloud = smoothstep(0.16, 0.26, cl) * cloudK;
+          // Clouds use a higher vertical frequency. Keep their soft edge
+          // on close views and widen it where a pixel spans more of the globe.
+          float edge = clamp(4.6 * abs(cloudScale) * footprint, 0.05, 0.18);
+          float cloud = smoothstep(0.21 - edge, 0.21 + edge, cl) * cloudK;
           vec3 cloudC = mix(cCloudSh, cCloud, sat(lam * 1.6 + 0.2));
           dc = mix(surf * (0.8 + 0.32 * sat(lam)), cloudC, cloud);
           nightC = mix(cNight * (0.8 + 0.3 * land), cNight * 1.5 + cCloudSh * 0.06, cloud * 0.6);

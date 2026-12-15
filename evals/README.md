@@ -629,9 +629,9 @@ refusal; and init's AGENTS.md speaking of drafts only when the project's shot.ts
 one (a recipe with a byte-order mark too), of the finals at the render's `--scale`, and of render.ts's refusal
 only when it has it. `ONLY=<regex>` runs the checks whose names match.
 `test_nutlight.ts` follows the face and fingers through a turn, the heels and belly through a stride
-and the grip and both fingertips through a reach in each view and facing. It checks how paws layer
-over a shared object, the rim through a turn and a change of light, and nearby lights sharing a
-reflection. A small recording stage checks drawing order without baking sprites or starting a browser.
+and the grip and both fingertips through a reach in each view and facing. It checks the curl of the
+fingers on the keys, how paws layer over a shared object, the rim through a turn and a change of
+light, and nearby lights sharing a reflection. A small recording stage checks drawing order without baking sprites or starting a browser.
 
 `test_soundtrack.ts` checks how the preview reads its soundtrack, with the browser's `Audio` and `fetch`
 stubbed: why a file isn't read (missing: a 404 or a page in its place; not audio, an empty file's 416
