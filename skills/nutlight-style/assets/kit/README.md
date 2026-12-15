@@ -271,6 +271,10 @@ their own depth) · `poly` · `planet` · `project` · `unproject` · `withClip`
 foreground. `bake(w, h, paint,
 { res, anchor, rim })` and `Atlas` paint once, before `render()`.
 
+`st.begin(out)` selects the target and leaves its pixels in place. Start a full frame with `st.sky(…)`
+or `st.clear(R.c.skyTop)`. Even a backdrop the size of the frame can let the last frame through at
+a soft edge, so the same time looks different after a seek.
+
 For a polished floor, call `st.reflect(x, y, w, h, { alpha: .45, blur: 2, stretch: .85 })` after the subject
 and before nearer objects. It reflects the finished pixels above the line at the feet, including the set.
 The rectangle is centred on x and extends down from y by h. The reflection fades toward its lower edge.
