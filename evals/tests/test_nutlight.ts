@@ -16,10 +16,10 @@ await Bun.write(path.join(dir, 'engine/gl.ts'), 'export const W = 1920, H = 1080
 await Bun.write(path.join(dir, 'engine/post.ts'), 'export const DEFAULT_POST = {}');
 await Bun.write(path.join(dir, 'kit/art.ts'), 'export const Atlas = null, smooth = null');
 await Bun.write(path.join(dir, 'kit/stage.ts'), 'export const SOURCE = {}');
-const { Squirrel, POSE, withPose, mixPose, poseKeys } = await import(path.join(dir, 'kit/squirrel.ts'));
+const { Squirrel, CAST, POSE, withPose, mixPose, poseKeys, headTurn, heldTurn } = await import(path.join(dir, 'kit/squirrel.ts'));
 const { lightBank } = await import(path.join(dir, 'kit/light.ts'));
 const { strike } = await import(path.join(dir, 'kit/motion.ts'));
-const sq = Object.assign(Object.create(Squirrel.prototype), { slim: 1.04, headK: 1.1 });
+const sq = Object.assign(Object.create(Squirrel.prototype), { spec: CAST.amber, slim: 1.04, headK: 1.1 });
 const stretch = withPose(POSE.stand, { reachK: 1.6 });
 const dist = ([x, y]: number[], [u, v]: number[]) => Math.hypot(x - u, y - v);
 for (const view of ['front', 'side', 'back'] as const) for (const face of [-1, 1]) {
@@ -33,6 +33,21 @@ for (const view of ['front', 'side', 'back'] as const) for (const face of [-1, 1
       assert.ok(Math.abs(dist(j.grip, j.wristN) - 12 * o.scale) < 1e-6);
     }
   }
+  // The nose and the visible eye move through the old drawing boundaries.
+  // Sample off-frame too, as a shutter can straddle the middle of a turn.
+  const limit = view === 'front' ? 1 : 2;
+  let previous = rest;
+  for (let step = 1; step <= 480; step++) {
+    const t = step / 480, turn = headTurn(t, limit, 0, .75, Math.round(t * 30) / 30);
+    assert.equal(heldTurn(turn, .5), turn);
+    const p = { ...POSE.stand, turn, pointN: t };
+    const j = sq.joints(50, 400, p, o);
+    assert.ok(dist(previous.eye, j.eye) < .75);
+    assert.ok(dist(previous.nose, j.nose) < .85);
+    assert.ok(dist(previous.tip, j.tip) < .5);
+    previous = j;
+  }
+  assert.ok(Math.abs(dist(previous.tip, previous.wristN) - 56 * o.scale) < 1e-6);
   const x = rest.shoulderF[0] + face * (view === 'front' ? -1 : 1) * 170 * o.scale;
   const y = rest.shoulderF[1];
   assert.equal(sq.reach(50, 400, x, y, o, 'F', stretch).ok, false);
