@@ -250,19 +250,19 @@ export function drawSun(st: Stage, x: number, y: number, r: number, o: DrawOpts 
   st.glow(x, y, r * 1.9, core, { ...o, gain: 0.5 * g, k: 2 });
   st.disc(x, y, r, core, { ...o, haze: o.haze ?? 0, gain: (0.98 + 1.1 * hot) * Math.max(1, g * 0.8) });
 }
-// The moon's seas, in radii from its centre (x, y, rx, ry, turn): two masses, upper left and lower right, joined by
-// a neck, and a smaller one lower left, each a few crisp ovals that run into one another, so its outline is a shape
-// of its own and not a row of round spots (about a third of the disc); then two small craters.
+// Clusters of maria in silhouette. Leave a pale lane between the two
+// largest seas. Small outliers keep the coast uneven on a closer view.
 const MOON_SEAS: readonly (readonly [number, number, number, number, number])[] = [
-  [-0.34, -0.3, 0.34, 0.26, -0.5], [-0.08, -0.5, 0.26, 0.17, 0.3], [-0.52, -0.02, 0.2, 0.26, 0.2], [-0.2, -0.1, 0.2, 0.16, 0.8],
-  [0.05, 0.08, 0.16, 0.12, 0.6],
-  [0.3, 0.28, 0.27, 0.2, 0.5], [0.48, 0.05, 0.16, 0.22, -0.3], [0.2, 0.5, 0.18, 0.12, 0.2],
-  [-0.36, 0.5, 0.2, 0.13, -0.3],
-  [0.52, -0.42, 0.035, 0.035, 0], [-0.05, 0.74, 0.03, 0.03, 0],
+  [-.44, -.33, .31, .19, -.92], [-.36, -.09, .23, .31, .58], [-.6, .09, .18, .27, -.51],
+  [-.36, .29, .18, .08, -.37], [-.23, -.51, .26, .2, .1], [-.18, -.28, .16, .2, -.51],
+  [-.07, .09, .12, .082, -.25], [.03, .06, .058, .12, -.53],
+  [.24, -.39, .22, .2, .69], [.42, -.16, .24, .14, .65], [.26, .04, .12, .13, -.09],
+  [.41, .22, .14, .12, .35], [.69, -.31, .071, .094, -.18], [-.45, .59, .14, .068, .46],
+  [.6, .45, .071, .04, -.7], [-.12, .63, .037, .047, .36], [-.67, -.18, .11, .039, -.7],
 ];
-/** The seas of a full moon of radius r at (x, y), in the colour `sea`, at the disc's own gain (eleven marks). */
+/** The seas of a full moon of radius r, in its own hue and gain. */
 export function moonSeas(st: Stage, x: number, y: number, r: number, sea: Col, g: number, o: DrawOpts = {}) {
-  for (const [dx, dy, rx, ry, rot] of MOON_SEAS) st.disc(x + dx * r, y + dy * r, rx * r, sea, { ...o, ry: ry * r, rot, gain: g, feather: r * 0.012 });
+  for (const [dx, dy, rx, ry, rot] of MOON_SEAS) st.disc(x + dx * r, y + dy * r, rx * r, sea, { ...o, ry: ry * r, rot, gain: g, feather: r * .012 });
 }
 /**
  * A full moon in marks: a thin halo of `halo` that is gone by a radius and a half from the limb, the disc in `disc`
@@ -278,7 +278,7 @@ function moonMarks(st: Stage, x: number, y: number, r: number, disc: Col, sea: C
  * source in the sky: the night's key light). `gain` 1 keeps it just under the bloom, so it holds its colour. */
 export function drawMoon(st: Stage, x: number, y: number, r: number, o: DrawOpts & { color?: Col; gain?: number; phase?: number } = {}) {
   const c = o.color ?? st.look.mat.moon, g = o.gain ?? 1;
-  moonMarks(st, x, y, r, c, mixc(c, st.look.mat.wood, 0.1), mixc(st.look.fill, st.look.horizon, 0.5), 0.95 * g, o);
+  moonMarks(st, x, y, r, c, mixc(c, st.look.mat.wood, .13), mixc(st.look.fill, st.look.horizon, 0.5), 0.95 * g, o);
 }
 /** A hanging cable from a to b (sag px at the middle), as a Path. */
 export function cablePath(a: V2, b: V2, sag: number, n = 40): Path {

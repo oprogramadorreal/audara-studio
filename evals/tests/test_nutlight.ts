@@ -14,12 +14,41 @@ await Bun.write(path.join(dir, 'engine/util.ts'), Bun.file(path.join(src, 'engin
 await Bun.write(path.join(dir, 'video.ts'), 'export const VIDEO = { fps: 60 }');
 await Bun.write(path.join(dir, 'engine/gl.ts'), 'export const W = 1920, H = 1080');
 await Bun.write(path.join(dir, 'engine/post.ts'), 'export const DEFAULT_POST = {}');
-await Bun.write(path.join(dir, 'kit/art.ts'), 'export const Atlas = null, smooth = null');
+await Bun.write(path.join(dir, 'kit/art.ts'), `
+// Record how a drawing will be lit without touching canvas or WebGL.
+export const smooth = null;
+export function bake(w, h, _, { anchor: [ax, ay], rim }) { return { w, h, ax, ay, pad: 6, rim }; }
+export class Atlas {
+  add(w, h, _, { anchor: [ax, ay], pad, rim }) { return { w, h, ax, ay, pad, rim }; }
+}
+`);
 await Bun.write(path.join(dir, 'kit/stage.ts'), 'export const SOURCE = {}');
-const { Squirrel, POSE, withPose, mixPose, poseKeys } = await import(path.join(dir, 'kit/squirrel.ts'));
-const { lightBank } = await import(path.join(dir, 'kit/light.ts'));
+const { Squirrel, CAST, POSE, withPose, mixPose, poseKeys, headTurn, heldTurn, typing, walkTo } = await import(path.join(dir, 'kit/squirrel.ts'));
+const { lightBank, charLight, rig, mixRig } = await import(path.join(dir, 'kit/light.ts'));
 const { strike } = await import(path.join(dir, 'kit/motion.ts'));
-const sq = Object.assign(Object.create(Squirrel.prototype), { slim: 1.04, headK: 1.1 });
+const sq = Object.assign(Object.create(Squirrel.prototype), { spec: CAST.amber, slim: 1.04, headK: 1.1 });
+// Each paw uncurls as it rises and returns to the same contact shape.
+// The keys are targets for the paw centres, so curling leaves their path alone.
+{
+  const rest = { ...POSE.sitType, lean: .18, turn: 1, reachN: [221, -87], reachF: [198, -87] };
+  const seen = new Set<string>();
+  let prev = typing(rest, 0);
+  for (let i = 0; i < 1440; i++) {
+    const p = typing(rest, i / 240);
+    for (const key of ['armN', 'armF'] as const) {
+      const other = key === 'armN' ? 'armF' : 'armN', r = key === 'armN' ? 'reachN' : 'reachF';
+      const a = p[key].curl;
+      assert.ok(a >= 0 && a <= 1 && Math.abs(prev[key].curl - a) < .04);
+      assert.equal(a === 1, p[r][1] === rest[r][1]);
+      if (a < .9 && p[other].curl === 1) seen.add(key);
+      if (a === 1 && p[other].curl === 1) seen.add('rest');
+      const q = mixPose(p, rest, .5);
+      assert.equal(q[key].curl, a / 2);
+    }
+    prev = p;
+  }
+  assert.equal(seen.size, 3);
+}
 const stretch = withPose(POSE.stand, { reachK: 1.6 });
 const dist = ([x, y]: number[], [u, v]: number[]) => Math.hypot(x - u, y - v);
 for (const view of ['front', 'side', 'back'] as const) for (const face of [-1, 1]) {
@@ -33,6 +62,21 @@ for (const view of ['front', 'side', 'back'] as const) for (const face of [-1, 1
       assert.ok(Math.abs(dist(j.grip, j.wristN) - 12 * o.scale) < 1e-6);
     }
   }
+  // The nose and the visible eye move through the old drawing boundaries.
+  // Sample off-frame too, as a shutter can straddle the middle of a turn.
+  const limit = view === 'front' ? 1 : 2;
+  let previous = rest;
+  for (let step = 1; step <= 480; step++) {
+    const t = step / 480, turn = headTurn(t, limit, 0, .75, Math.round(t * 30) / 30);
+    assert.equal(heldTurn(turn, .5), turn);
+    const p = { ...POSE.stand, turn, pointN: t };
+    const j = sq.joints(50, 400, p, o);
+    assert.ok(dist(previous.eye, j.eye) < .75);
+    assert.ok(dist(previous.nose, j.nose) < .85);
+    assert.ok(dist(previous.tip, j.tip) < .5);
+    previous = j;
+  }
+  assert.ok(Math.abs(dist(previous.tip, previous.wristN) - 56 * o.scale) < 1e-6);
   const x = rest.shoulderF[0] + face * (view === 'front' ? -1 : 1) * 170 * o.scale;
   const y = rest.shoulderF[1];
   assert.equal(sq.reach(50, 400, x, y, o, 'F', stretch).ok, false);
@@ -40,6 +84,19 @@ for (const view of ['front', 'side', 'back'] as const) for (const face of [-1, 1
   const far = sq.reach(50, 400, x, y, o, 'F', both);
   assert.ok(far.ok);
   assert.ok(dist(sq.joints(50, 400, { ...both, reachF: far.pt }, o).pawF, [x, y]) < 1e-6);
+  // Pointing across the chest at the model in 08 uses the other paw.
+  // In front view the elbow's hinge is mirrored, independently of face.
+  const show = { ...both, pointF: 1, reachFw: .32 };
+  const tx = rest.shoulderF[0] + face * 158 * o.scale;
+  for (let i = 0; i <= 60; i++) {
+    const k = i / 60, ty = y + 61 * k * o.scale;
+    const p = mixPose(both, show, k);
+    assert.ok(Math.abs((p.pointF ?? 0) - k) < 1e-7);
+    const r = sq.reachTip(50, 400, tx, ty, o, p, 'F');
+    const j = sq.joints(50, 400, { ...p, reachF: r.pt, reachFw: 1 }, o);
+    assert.ok(r.ok && dist(j.tipF, [tx, ty]) < 1e-6);
+  }
+  assert.equal(sq.reachTip(50, 400, tx + face * 500, y, o, show, 'F').ok, false);
   const tap = { ...POSE.tap, reachNw: 0.4 };
   const [sx, sy] = sq.joints(50, 400, tap, o).shoulderN;
   // Approach a moving button, stay on it through the downstroke and lift clear.
@@ -63,10 +120,174 @@ for (const view of ['front', 'side', 'back'] as const) for (const face of [-1, 1
   }
 }
 
+// The legs can swing well clear of the floor, but a planted foot keeps its
+// world mark. Cover a first step, a long walk, a run and the closing half step.
+for (const [duration, distance] of [[4, 500], [3, -410], [2, 1080], [.4, 120], [1.3, -1550]] as const) {
+  const o = { face: Math.sign(distance), view: 'side' };
+  const rest = sq.joints(0, 0, POSE.stand, o);
+  let planted = 0, bothUp = 0;
+  let last = [NaN, NaN];
+  for (let f = 0; f <= 600; f++) {
+    const { x, pose } = walkTo(duration * f / 600, 0, duration, 0, distance);
+    const j = sq.joints(x, 0, pose, o);
+    if (!f || f === 600) assert.equal(x, f ? distance : 0);
+    const marks = [NaN, NaN];
+    for (const [i, side] of ['N', 'F'].entries()) {
+      const plant = pose['plant' + side], heel = j['heel' + side];
+      if (!plant || Math.abs(plant[1]) > 1e-6) continue;
+      assert.ok(Math.abs(heel[1] - rest['heel' + side][1]) < .001);
+      if (Number.isFinite(last[i])) {
+        assert.ok(Math.abs(heel[0] - last[i]!) < .001);
+        planted++;
+      }
+      marks[i] = heel[0];
+    }
+    if (j.heelN[1] < rest.heelN[1] - 9 && j.heelF[1] < rest.heelF[1] - 9) bothUp++;
+    last = marks;
+  }
+  assert.ok(planted > 35);
+  if (Math.abs(distance / duration) > 480) assert.ok(bothUp > 10);
+}
+
+// Lean into a touch without losing the soles. Also test the separate,
+// shorter rise that keeps the front haunches on the walking feet.
+const front = { view: 'front' };
+const planted = sq.joints(0, 0, POSE.stand, front);
+for (let i = 0; i <= 360; i++) {
+  const t = i / 360;
+  const p = { ...POSE.stand, turn: t, lean: .24 * t, head: .25 * t };
+  const j = sq.joints(0, 0, p, front);
+  for (const heel of ['heelN', 'heelF']) assert.deepEqual(j[heel], planted[heel]);
+  if (i === 360) assert.ok(j.neck[0] - planted.neck[0] > 50);
+  for (const distance of [300, 1050]) {
+    const { pose } = walkTo(t * 1.5, 0, 1.5, 0, distance);
+    const z = sq.joints(0, 0, pose, front);
+    for (const leg of ['N', 'F']) {
+      const floor = planted['heel' + leg][1];
+      assert.ok(Math.abs(z['heel' + leg][1] + pose['step' + leg] - floor) < .01);
+    }
+  }
+}
+
+// A weight shift should leave room for the contact shadow under the
+// belly. Project the lower corners of frontShape through the draw transform.
+for (const slim of [.86, 1.04, 1.22]) {
+  const actor = new Squirrel({ ...CAST.amber, slim: slim / 1.04 });
+  for (const lean of [-.3, -.16, 0, .16, .3]) {
+    const p = { ...POSE.stand, turn: 1, lean };
+    const { root, lean: rot, sy } = actor.solve(p, 'front');
+    const floor = actor.joints(0, 0, p, front).heelN[1];
+    for (const [x, y] of [[0, 11], [54, 5], [76, 2], [97, -4]] as const) {
+      assert.ok(root[1] + x * slim * Math.abs(Math.sin(rot)) + y * sy * Math.cos(rot) <= floor);
+    }
+  }
+}
+
+// The wrist turns outward as the tucked paw uncurls, then comes back
+// along the same arc. Sample the curve, including the instant it points up.
+for (const face of [-1, 1]) {
+  const view = { face, view: 'front' };
+  const p = { ...POSE.stand, turn: 1, lean: .12, reachK: 1.3 };
+  const target = sq.reachTip(0, 0, 236 * face, -235, view, { ...p, pointN: 1 });
+  assert.ok(target.ok);
+  let last: number[] | undefined, delta: number[] | undefined;
+  for (let i = 0; i <= 120; i++) {
+    const t = .5 - .5 * Math.cos(Math.PI * i / 60);
+    const q = { ...p, pointN: Math.max(0, 2 * t - 1), reachN: target.pt, reachNw: t };
+    const { wristN, elbowN, tip } = sq.joints(0, 0, q, view);
+    assert.ok(dist(wristN, elbowN) > 14);
+    if (last) {
+      const d = [tip[0] - last[0], tip[1] - last[1]];
+      if (delta) assert.ok(dist(d, delta) < 1.5);
+      delta = d;
+    }
+    last = tip;
+  }
+}
+
+// A setting sun draws an edge on its own side, the indoor counter on
+// the opposite side. Move one into the other without a lighting cut.
+const gold = rig('golden'), hub = rig('hub');
+assert.ok(charLight(gold).dir[0] * gold.L[0] > 0);
+assert.ok(charLight(hub).dir[0] * hub.L[0] < 0);
+let lastDir = charLight(hub).dir;
+for (let i = 1; i <= 240; i++) {
+  const dir = charLight(mixRig(hub, gold, i / 240)).dir;
+  assert.ok(dist(lastDir, dir) < .15);
+  lastDir = dir;
+}
+
+// The in-betweens use a reusable drawing instead of either baked torso.
+// Losing the rim on it makes the whole flank flash at the end of a turn.
+for (const suit of [false, true]) {
+  const actor = new Squirrel({ ...CAST.amber, gear: { suit } });
+  const chest = suit ? actor.parts.suitFront : actor.parts.front;
+  assert.ok(chest.rim > 0);
+  const rims: number[] = [], sprites: { w: number; h: number }[] = [];
+  const stage = {
+    redraw: (w: number, h: number, x: number, y: number, _res: number, _paint: unknown, rim?: number) =>
+      ({ w, h, ax: x / w, ay: y / h, pad: 6, rim: rim ?? 0 }),
+    sprite(art: { w: number; h: number }, _x: number, _y: number, o: { sourceRim: number }) {
+      sprites.push(art);
+      if (art.w === chest.w && art.h === chest.h) rims.push(o.sourceRim);
+    },
+  };
+  const turns = [0, .004, .5, .996, 1];
+  for (const turn of turns)
+    actor.draw(stage, 0, 0, { ...POSE.stand, turn }, { view: 'front', light: false, screen: true, flat: 1 });
+  assert.deepEqual(rims, turns.map(() => chest.rim));
+
+  // Even a tiny movement revealed the change of pixel grid at close range.
+  // Match the size, anchor, padding and rim on both sides of the change.
+  const rest = actor.parts.paw;
+  assert.deepEqual(rest, actor.parts.pawPoint);
+  if (!suit) assert.deepEqual(chest, actor.parts.quarter);
+  sprites.length = 0;
+  actor.draw(stage, 0, 0, { ...POSE.stand, turn: .5, armN: { ...POSE.stand.armN, curl: 1e-5 } },
+    { view: 'front', light: false, screen: true, flat: 1 });
+  for (const held of [chest, rest, actor.parts.footFront]) {
+    const moving = sprites.find(a => a !== held && a.w === held.w && a.h === held.h);
+    assert.deepEqual(moving, held);
+  }
+
+  if (!suit) {
+    // Chest, vest and backpack straps have the same bounds. Check them
+    // in drawing order so a matching chest cannot stand in for the gear.
+    const dressed = new Squirrel({ ...CAST.amber, gear: { vest: true, backpack: true } });
+    const layers = [dressed.parts.front, dressed.parts.vestFront, dressed.parts.straps];
+    for (const turn of [0, .081, .9]) {
+      sprites.length = 0;
+      dressed.draw(stage, 0, 0, { ...POSE.stand, turn }, { view: 'front', light: false, screen: true, flat: 1 });
+      const group = sprites.filter(a => a.w === chest.w && a.h === chest.h);
+      assert.deepEqual(group, layers);
+      group.forEach((a, i) => assert.equal(a === layers[i], turn === 0));
+    }
+  }
+
+  // A table shared by several characters. The far hand can already
+  // be above the chin. Queue each selected hand exactly once.
+  for (const view of ['side', 'front', 'back']) for (const from of ['elbow', 'wrist']) {
+    for (const arm of [undefined, 'F', 'N']) {
+      const pose = { ...POSE.cheer, pointN: 1, turn: .92 };
+      const o = { view, light: false, screen: true, flat: 1, alpha: .46 };
+      const delayed = [arm !== 'N' && actor.parts.paw, arm !== 'F' && actor.parts.pawPoint].filter(Boolean);
+      const waiting = () => sprites.filter(a => delayed.includes(a));
+      sprites.length = 0;
+      const inFront = actor.drawBehind(stage, 0, 0, pose, o, from, arm);
+      assert.equal(waiting().length, 0);
+      const before = sprites.length;
+      inFront();
+      assert.deepEqual(waiting(), delayed);
+      const layers = (from === 'elbow' ? (suit ? 3 : 2) : 1) * (arm ? 1 : 2);
+      assert.equal(sprites.length - before, layers);
+    }
+  }
+}
+
 const a = Object.freeze({ x: 20, y: 30, r: 60, color: '#ff0000', k: 0.25 });
 const b = { x: 40, y: 50, r: 80, color: '#0000ff', k: 0.75 };
 assert.deepEqual(lightBank(a, b), { x: 35, y: 45, r: 75, color: [0.25, 0, 0.75], k: 1 });
 assert.equal(lightBank(a, b, a).k, 1);
 assert.equal(lightBank({ ...a, k: 0 }, b).x, b.x);
 assert.equal(lightBank({ ...a, k: 0 }, { ...b, k: 0 }).k, 0);
-console.log('Nutlight arm and light checks passed');
+console.log('Nutlight turn, reach, gait and light checks passed');

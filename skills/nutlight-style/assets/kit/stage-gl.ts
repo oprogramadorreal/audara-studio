@@ -173,6 +173,9 @@ vec3 lit(vec3 c, float a, vec4 L, vec4 LC, vec4 LR, vec2 gx, vec2 gy, float bias
   vec3 toward = min(max(c * lc * 1.6, lc * (0.25 + 0.6 * lum) * 1.6), vec3(1.15));
   float wr = L.w * R * sqrt(sat(k)), mw = 1.0 - smoothstep(0.35 * wr, max(wr, 1e-3), d);
   float Aw = sat(LR.w * mw * mix(1.0, 0.55, smoothstep(0.35, 0.8, lum)));
+  // Dark markings keep their value under a broad lamp. The iris gets
+  // its catchlight separately, so the rest of the pupil stays dark.
+  Aw *= mix(0.025, 1.0, smoothstep(0.012, 0.18, lum));
   c = mix(c, toward, Aw);
   if (LR.z > 0.0) {
     float e1 = exp2(bias), e2 = exp2(bias + 2.5);
@@ -204,7 +207,9 @@ void main() {
   vec3 c = srcMode == 0 ? toLinear(s.rgb / a) : s.rgb;
   c *= vCol.rgb;
   if (vRimC.r + vRimC.g + vRimC.b > 0.0) {
-    float rim = sat((a - a2) / max(a, 1e-3));
+    // Nearly tangent light grazes the antialiased edge. Reject the
+    // subpixel coverage differences that turn into a dotted rim in motion.
+    float rim = sat((a - a2) / max(a, 1e-3)) * smoothstep(0.06, 0.36, a - a2);
     c += vRimC * rim * (1.0 - min(c, vec3(1.0)) * 0.6);
   }
   c = mix(c, vCol.rgb, vFx.w);
@@ -609,7 +614,11 @@ export function planetPass() {
           vec3 q = rotM * n;
           vec3 dq = q - hotDir;
           float h = fbm(q * surfScale + seed, 5) + hotLand * exp(-dot(dq, dq) * hotR2inv * 0.02);
-          float land = smoothstep(landLevel - 0.012, landLevel + 0.012, h);
+          // Project a pixel onto the coast. A fixed height threshold
+          // turned into steps on small globes, especially near the limb.
+          float footprint = 1.0 / (max(invAA, 1.0) * (0.26 + 0.74 * n.z));
+          float shore = clamp(2.5 * abs(surfScale) * footprint, 0.012, 0.15);
+          float land = smoothstep(landLevel - shore, landLevel + shore, h);
           float h2 = fbm(q * surfScale * 3.3 + 7.0 + seed, 3);
           vec3 ground = mix(cLand, cLand2, sat(0.5 + h2 * 1.4));
           ground = mix(ground, cField, smoothstep(landLevel + 0.24, landLevel + 0.42, h) * 0.4); // high inland: ochre
@@ -630,7 +639,10 @@ export function planetPass() {
             surf = mix(surf, cOcean * 1.1, riverK * land * (1.0 - smoothstep(riverW, riverW * 1.6, rv)));
           }
           float cl = fbm(vec3(q.x * 1.1, q.y * 3.0, q.z * 1.1) * cloudScale + 31.0 + seed, 4);
-          float cloud = smoothstep(0.16, 0.26, cl) * cloudK;
+          // Clouds use a higher vertical frequency. Keep their soft edge
+          // on close views and widen it where a pixel spans more of the globe.
+          float edge = clamp(4.6 * abs(cloudScale) * footprint, 0.05, 0.18);
+          float cloud = smoothstep(0.21 - edge, 0.21 + edge, cl) * cloudK;
           vec3 cloudC = mix(cCloudSh, cCloud, sat(lam * 1.6 + 0.2));
           dc = mix(surf * (0.8 + 0.32 * sat(lam)), cloudC, cloud);
           nightC = mix(cNight * (0.8 + 0.3 * land), cNight * 1.5 + cCloudSh * 0.06, cloud * 0.6);
@@ -734,4 +746,39 @@ export function underPass() {
       if (inside > 0.5) k = 1.0 - k;
       fragColor = vec4(c.rgb * k, k);
     }`, { under: { value: null }, m: { value: new THREE.Vector4() }, nrm: v2(), kind: f1(), inside: f1(), invW: f1(1 / W), invHh: f1(1 / H), feather: f1(1) });
+}
+
+/** Copy only the reflected strip from the active frame before blending it back.
+ * The two half axes follow the camera, so the mirror line rolls with the floor. */
+export function reflectionPasses() {
+  const grab = new QuadPass(/* glsl */ `
+    in vec2 vQ;
+    uniform sampler2D source;
+    uniform vec2 foot, across, down, size;
+    out vec4 fragColor;
+    void main() {
+      vec2 p = foot + across * vQ.x - down * (0.5 + 0.5 * vQ.y);
+      vec2 uv = p / size;
+      float edge = min(min(p.x, size.x - p.x), min(p.y, size.y - p.y));
+      fragColor = vec4(texture(source, vec2(uv.x, 1.0 - uv.y)).rgb, smoothstep(0., 4., edge));
+    }`, { source: { value: null }, foot: v2(), across: v2(), down: v2(), size: v2() }, true);
+  const glaze = new QuadPass(/* glsl */ `
+    in vec2 vPx; in vec2 vQ;
+    uniform sampler2D strip;
+    uniform float strength, blur;
+    ${CLIP_GLSL}
+    uniform vec4 clip;
+    out vec4 fragColor;
+    void main() {
+      float d = 0.5 + 0.5 * vQ.y;
+      vec2 uv = vec2(0.5 + 0.5 * vQ.x, 1.0 - d);
+      vec2 r = blur * d / vec2(textureSize(strip, 0));
+      vec4 s = texture(strip, uv) * 0.32;
+      s += (texture(strip, uv + r) + texture(strip, uv - r)
+          + texture(strip, uv + vec2(r.x, -r.y)) + texture(strip, uv + vec2(-r.x, r.y))) * 0.17;
+      float a = strength * s.a * (1.0 - smoothstep(0.0, 1.0, d)) *
+                (1.0 - smoothstep(0.68, 1.0, abs(vQ.x))) * clipMask(vPx, clip);
+      fragColor = vec4(s.rgb * a, a);
+    }`, { strip: { value: null }, strength: f1(), blur: f1(), clip: { value: new THREE.Vector4() } });
+  return { grab, glaze };
 }

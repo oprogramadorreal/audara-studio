@@ -7,7 +7,7 @@
 import { LIGHTS, FUR, GEAR, type LightKey, type SettingPalette, type FurPalette, type MaterialKey } from './palette';
 import type { PostParams } from '../engine/post';
 import type { Source } from './stage';
-import { clamp, lerp } from '../engine/util';
+import { clamp, lerp, smootherstep } from '../engine/util';
 import { hex, lin, mixc, mixLook, mixs, type Col, type Look, type RGB } from './color';
 
 /** One broad reflection from nearby lights at the same depth. Weight their position, reach and linear
@@ -132,9 +132,8 @@ export function furIn(r: Rig, f: FurPalette, k = 1): FurPalette {
  *   counter  the counter light (linear): the palette's `charRim`, the night world's cyan (the moon, the city, the
  *            screens), the sunset's gold (reference 07: golden light traces the ears and the tails), whatever the
  *            key: the warm side is the key's (a lamp, a window; the rim each scene passes on the key's side)
- *   dir      toward it on screen (unit, y down): from the side away from the key and from above (a back light: it
- *            catches the top and back of the head, the ears and the tail's plume, the edges against the sky), turning
- *            continuously as a mixed rig's key turns
+ *   dir      toward it on screen (unit, y down). A low warm sun lights its own side. Indoors the rim
+ *            catches the top and back of the head, ears and plume, turning smoothly as rigs mix.
  *   look     the look the counter rim is drawn under (its L is `dir`)
  */
 export interface CharLight { tint: RGB; counter: RGB; dir: [number, number]; look: Look }
@@ -154,10 +153,11 @@ export function charLight(l: Look): CharLight {
   const tint: RGB = [lerp(1, k[0] / mx, w), lerp(1, k[1] / mx, w), lerp(1, k[2] / mx, w)];
   const pal = (l as Partial<Rig>).cl;
   const counter: RGB = pal ? pal.charRim : mixc(l.fill, l.rim, 0.6);
-  // across from the key (saturating, so it turns smoothly when a mixed key passes overhead), from above: about 40°
-  // up, so it runs along the tops (the crown, the ears, the tail's dome and its far side) and leaves the edges that
-  // face down, the back of the head where it lies on the shoulders
-  const x = -l.L[0], sx = x / Math.max(Math.abs(x), 0.35), m = Math.hypot(sx, 0.85);
+  // A low, warm key is the visible sunset. Keep the rim on its side,
+  // easing through overhead as a mixed look becomes an indoor light.
+  const sun = warm * smootherstep(.55, .19, Math.abs(l.L[1]));
+  const x = l.L[0] * (2 * sun - 1);
+  const sx = x / Math.max(Math.abs(x), .35), m = Math.hypot(sx, .85);
   const dir: [number, number] = [sx / m, -0.85 / m];
   const c: CharLight = { tint, counter, dir, look: { ...l, L: dir, rim: counter, rimK: 1 } };
   CHAR.set(l, c);

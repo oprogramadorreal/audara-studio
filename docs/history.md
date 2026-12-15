@@ -2958,3 +2958,23 @@ move, so `place` and `verify` report the offsets for review (references/dub.md).
 still holds. Placement also follows one continuous recording across gain changes, allowing a sample for
 rounding. The mix had 22 such regions and needed a project workaround to reach the second.
 The replay used existing takes without paid transcription. No change of taste. Long task evals stayed out.
+
+## Nutlight between the poses (0.27.0, 2026-12-15)
+
+The director wanted the whole kit closer to the eight reference pictures and movement as fluid as an
+animated explainer. In slow turns a timed cut still changed the face in a frame. A bent arm showed
+its joins, a stride barely lifted the haunch and a lit panel could cover the hands that held it.
+
+The kit in `skills/nutlight-style/assets/kit` projects the face and clothing through each turn, draws
+a continuous arm and carries the weight over planted feet. Either fingertip can land on a target.
+Hands can come forward of a shared prop. The Stage reuses drawings as poses change and reflects the
+finished picture underfoot. The kit's README maps the new scenery and instruments to the references.
+
+The checks follow joints between frames. In a lab shot a fingertip landed on the frame the light
+changed. In a lakeside shot the low sun lit the wrong side of the cast until the rim followed it.
+After releasing textures, a first upload changed a few pixels by one level. It now happens before
+painting. At close range the shift from a held drawing to a moving one still showed on the fingers
+and chest until they shared a pixel grid. The model city showed why either paw may need to come
+in front of the glass.
+Existing projects keep their own copy. The direction in the skill and its look and motion guides
+stayed the same. The taste comparison and long task evals stayed out.

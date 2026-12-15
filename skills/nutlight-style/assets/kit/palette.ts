@@ -287,7 +287,7 @@ export const GOLDEN: SettingPalette = {
   lampLight: '#FFEAB0', warmLight: '#FFB45A', lampShade: '#2A1A2A', frame: '#4A2A22', pot: '#6A3A3A', plant: '#4E5A2A', plantLit: '#C8B04A',
   asphalt: '#4A3248', asphaltLit: '#C08470', lane: '#FFE2B0', kerb: '#6A4256', kerbTop: '#F0B890',
   field: '#CC9030', fieldLit: '#FAC050', fieldShade: '#7E4A38', meadow: '#A88C34', meadowLit: '#E2BA48',
-  hill: '#8E5A90', hillLit: '#F2906A', hillFar: '#B6779A', water: '#8468A4', waterLit: '#FFC86E',
+  hill: '#8E5A90', hillLit: '#F2906A', hillFar: '#B6779A', water: '#514E83', waterLit: '#FFC86E',
   // (reference 07: a saturated gold disc, drawn over the bloom's knee, on an orange glow; sunEdge its gold
   // corona and lower rim)
   sun: '#FFB868', sunEdge: '#FFA63C', sunGlow: '#FF9234',
@@ -410,7 +410,7 @@ export const LIGHTS = {
    * grazing (long shadows to the left), gold rims on everything, violet shadows; the time-lapse mixes cabin → dusk →
    * golden (reference 07: the golden rim tracing ears, cheeks and tails on the sun's side
    * stronger and warmer; the frame's corners a step darker) */
-  golden: { palette: GOLDEN, key: '#FFC070', fill: '#8A5AA0', rim: '#FFC25A', shadow: '#3A1A40', angle: -10, elevation: 0.18, rimK: 1.25, hazeK: 0.32, night: 0.66, post: { bloom: 0.64, bloomThreshold: 0.98, bloomRadius: 0.8, bloomKnee: 0.32, grain: 0.016, vignette: 0.22, ca: 0.35, halation: 0, shoulder: 1 } },
+  golden: { palette: GOLDEN, key: '#FFC070', fill: '#8A5AA0', rim: '#FFC25A', shadow: '#3A1A40', angle: -10, elevation: 0.18, rimK: 2.4, hazeK: 0.32, night: 0.66, post: { bloom: 0.64, bloomThreshold: 0.98, bloomRadius: 0.8, bloomKnee: 0.32, grain: 0.016, vignette: 0.22, ca: 0.35, halation: 0, shoulder: 1 } },
   /** the afterglow: the sun under the horizon, its glow still low and warm, violet fill, the first stars */
   afterglow: { palette: AFTERGLOW, key: '#FF9E78', fill: '#423E88', rim: '#FFB48E', shadow: '#100C28', angle: -12, elevation: 0.08, rimK: 0.65, hazeK: 0.3, night: 0.88, post: { ...POST_NIGHT, bloom: 0.6, bloomThreshold: 1.0, bloomKnee: 0.28, bloomRadius: 0.8, vignette: 0.28 } },
   /** a golden hall (reference 06's golden laboratory): warm light from the ceiling and the spotlights, a little
@@ -442,8 +442,8 @@ export type LightKey = keyof typeof LIGHTS;
  *                 tailDeep 0.47. So the tail is one material with the body and a step darker than it (reference 02,
  *                 08: the body is the lit form in front, the tail the darker mass behind): a tail as light as the body
  *                 ran into the back and the head in front of it, most on the tan and the grey, from behind and at a
- *                 16-bit sprite's size. The pale crest over them is the fur's rim tone, which tailStrand lightens
- *                 (squirrel.ts, furTones). tailOuter and tailBand (older callers): the tail's art reads neither
+ *                 16-bit sprite's size. The pale crest runs from tailOuter to tailStrand.
+ *                 tailBand remains for older callers.
  *   the eyes (FUR_EYES, the same dark brown eyes on every squirrel: reference 01, 02, 08): eye the iris's dark heart,
  *                 iris its dark brown, irisRing the lighter brown lower ring, sclera / scleraShade the white (a step
  *                 greyer under the upper lid), lid the thick dark upper lid line (and the lash, the brows), glint the
@@ -465,7 +465,7 @@ export const FUR = {
 } as const satisfies Record<string, FurPalette>;
 /** The cast's gear (sRGB hex). */
 export const GEAR = {
-  hardhat: '#FFC21E', hardhatShade: '#D89A10', vest: '#FF7E1A', vestShade: '#D85E10', stripe: '#E8F2F2',
+  hardhat: '#FFC21E', hardhatShade: '#D89A10', vest: '#FFC52E', vestShade: '#C36410', stripe: '#E8F2F2',
   suit: '#0E1830', suitLit: '#22345A', suitTrim: '#3FB8EE', glasses: '#1A1C26', lens: '#BFE6FF',
   toolbox: '#C8463A', toolboxLit: '#E86A50', backpack: '#2A7A8A', backpackLit: '#46A6B0', strap: '#1A3A4A',
 } as const;

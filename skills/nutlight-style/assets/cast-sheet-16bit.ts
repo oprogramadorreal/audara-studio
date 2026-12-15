@@ -3,7 +3,7 @@
 // swatches between the rows. `params: { px }` sets the grid's pixel in logical px (default 5: a 384×216 picture).
 import type * as THREE from 'three';
 import { Scene, type Frame } from '../../../src/engine/scene';
-import { Stage, Squirrel, CAST, POSE, typing, walk, withPose, express, rig, cam, PixelStage, type Palette, type SqPose } from '../../../src/nutlight';
+import { bakeAt, paintKeyboard, paintLowChair, Stage, Squirrel, CAST, POSE, typing, walk, withPose, express, rig, cam, PixelStage, type Palette, type SqPose } from '../../../src/nutlight';
 
 const R = rig('hub');
 const COLS = 6, X0 = 230, DX = (1920 - 2 * X0) / (COLS - 1);
@@ -11,6 +11,14 @@ const COLS = 6, X0 = 230, DX = (1920 - 2 * X0) / (COLS - 1);
 export default class Cast16 extends Scene {
   st = new Stage(this.ctx, R);
   P = new PixelStage(this.ctx, this.st, { px: this.ctx.params.px ?? 5 });
+  // Set the chair on the floor and put the keys under the paws.
+  seat = bakeAt(220, 148, 72, 128, c => {
+    paintLowChair(c, R, .32);
+    c.translate(91, -91);
+    c.fillStyle = R.c.structLit; c.fillRect(-38, 2, 77, 4);
+    c.fillRect(30, 6, 4, 85);
+    paintKeyboard(c, R, 69);
+  });
   a = new Squirrel(CAST.amber, { res: 0.9 });
   b = new Squirrel(CAST.coral, { res: 0.9 });
   pal: Palette[] = [];
@@ -40,7 +48,7 @@ export default class Cast16 extends Scene {
     ];
     const poses: { p: SqPose; view?: 'back' }[] = [
       { p: live(POSE.stand, 5) },
-      { p: live(typing(withPose(POSE.sitType, { reachN: [150, -150], reachF: [110, -146] }), ta, 1, 6), 6), view: 'back' },
+      { p: live(typing(withPose(POSE.sitType, { lean: .17, turn: .31, reachN: [225, -89], reachF: [189, -92] }), ta, 1, 6), 6), view: 'back' },
       { p: live(POSE.point, 7) },
       { p: live(POSE.cheer, 8) },
       { p: live(walk(ta * 0.9), 9) },
@@ -50,12 +58,13 @@ export default class Cast16 extends Scene {
     P.layer({ kind: 'sky' }, () => {
       st.sky({ top: R.c.hubBg, bottom: R.c.struct });
       for (const y of [470, 1010]) st.rect(960, y + 6, 1800, 4, R.c.structLit, { alpha: 0.6 });
+      st.sprite(this.seat, X0 + DX, 1010, { rim: 0 });
     });
     // row 1: the full front and the head turned three-quarter (references 01 and 02), large; row 2: the side poses
     [this.a, this.b].forEach((sq, k) => P.layer({ kind: 'sprites', palette: this.pal[k]!, outline: R.c.frame, selout: 0.3, bias: -0.25 }, () => {
       for (const q of row1) if (q.sq === sq) sq.draw(st, P.snap(q.x), P.snap(470), q.p, { scale: 0.62, view: 'front', face: q.face, ...o });
       poses.forEach((q, i) => {
-        if (i % 2 === k) sq.draw(st, P.snap(X0 + i * DX), P.snap(q.view === 'back' ? 970 : 1010), q.p, { scale: 0.36, face: 1, view: q.view ?? 'side', ...o });
+        if (i % 2 === k) sq.draw(st, P.snap(X0 + i * DX), P.snap(q.view === 'back' ? 946 : 1010), q.p, { scale: 0.36, face: 1, view: q.view ?? 'side', ...o });
       });
     }));
     // the palettes as swatches, in their own colours (tone: false keeps them as chosen)
