@@ -81,6 +81,56 @@ export function paintGlass(c: C2, R: Rig, w: number, h: number, draw: (c: C2) =>
   c.restore();
 }
 
+/** Sloping desktop console (01, 02, 04). Centre the screen at the origin.
+ * The default display is an orbital instrument. A custom display paints
+ * inside a 490 by 275 window with its origin at the glass's upper left. */
+export function paintConsole(c: C2, R: Rig, w: number, o: {
+  slant?: number; tilt?: number; draw?: (c: C2) => void;
+} = {}) {
+  if (!(w > 0)) return;
+  const k = R.c, light = k.slot;
+  c.save(); c.scale(w / 582, w / 582);
+  c.transform(1, o.tilt ?? .076, o.slant ?? .32, 1, 0, 0);
+  c.translate(-245, -137.5);
+  c.fillStyle = lgrad(c, 0, 0, 533, 0, [[0,k.metal], [.43,k.device], [.93,k.structDeep], [1,k.metalLit]]);
+  c.fill(rr(-15, -34, 548, 378, 33));
+  c.fillStyle = k.device; c.fill(rr(-26, -34, 548, 361, 33));
+  c.fillStyle = k.structDeep; c.fill(rr(-15, -22, 522, 322, 23));
+  paintGlass(c, R, 490, 275, g => {
+    g.fillStyle = lgrad(g, 0, 0, 0, 275, [[0,mixs(k.screen,k.holo,.15)], [1,k.screen]]);
+    g.fillRect(0, 0, 490, 275);
+    if (o.draw) { o.draw(g); return; }
+    const cx = 142, cy = 140;
+    g.lineWidth = 1.6;
+    for (let i = 0; i < 3; i++) {
+      g.strokeStyle = css(k.holo, .45 + .23 * (i % 2));
+      g.stroke(ell(cx, cy, 61 + i * 26, 61 + i * 26));
+    }
+    g.strokeStyle = light; g.lineWidth = 9; g.lineCap = 'round';
+    g.beginPath(); g.arc(cx, cy, 86, .71, 4.7); g.stroke();
+    g.fillStyle = k.led; g.fill(ell(cx, cy, 9, 9));
+    for (let i = 0; i < 16; i++) {
+      const a = i * TAU / 16, r = i % 7 ? 3 : 11;
+      g.fillStyle = i % 7 ? light : k.led;
+      g.fill(ell(cx + 86 * Math.cos(a), cy + 86 * Math.sin(a), r, r));
+    }
+    [23, 68, 51, 89, 74, 119, 84].forEach((h, i) => {
+      const x = 282 + i * 24;
+      g.fillStyle = i % 5 ? k.structLit : k.led;
+      g.fill(rr(x, 237 - h, 15, h, 2));
+      g.fillStyle = i % 5 ? light : k.led;
+      g.fillRect(x, 237 - h, 15, 5);
+    });
+    [78, 156, 121, 48].forEach((dx, i) => {
+      g.fillStyle = i ? k.holo : k.led; g.fill(rr(282, 39 + i * 15, dx, 5, 2));
+    });
+  });
+  c.fillStyle = k.metal; c.fill(rr(-34, 303, 582, 26, 9));
+  c.fillStyle = light; c.fillRect(-20, 307, 495, 4);
+  c.fillStyle = k.led; c.fill(rr(470, 286, 19, 4, 2));
+  c.restore();
+}
+
 /** A processor package centred at its top face (01, 06). Rotate the package
  * in its plane with yaw. The legs, ceramic carrier and die share that projection. */
 export function paintChip(c: C2, R: Rig, size: number, o: { yaw?: number; pitch?: number; light?: string } = {}) {
@@ -129,19 +179,23 @@ export function drawCube(st: Stage, R: Rig, x: number, y: number, size: number, 
     [x + size * .5 * (i! * a - j! * b), y + size * .5 * pitch * (i! * b + j! * a) - dy / 2]);
   const bottom: Pt[] = top.map(([x,y]) => [x,y + dy]);
   const alpha = o.alpha ?? 1, edge = mixs(col,R.c.paper,.58);
-  st.glow(x,y,size * 1.8,col,{ ...o, gain: power * .48 });
+  st.glow(x,y,size * 1.68,col,{ ...o, gain: power * .38 });
   const line = (p: Pt, q: Pt) => st.line([p,q], Math.max(1.2,size * .016), edge, { ...o, gain: 1 + power * 1.35, add: .42 });
   for (let i = 0; i < 4; i++) {
     const j = (i + 1) % 4, u = top[i]!, v = top[j]!;
     if (u[0] <= v[0]) continue;
-    st.poly([u,v,bottom[j]!,bottom[i]!],col,{ ...o, alpha: alpha * lerp(.16,.68,power) * (.72 + .28 * Math.abs((u[0] - v[0]) / size)), add: .37 });
+    // The projected slope is the face normal's horizontal component.
+    // Turn a side into shade without switching colours at a corner.
+    const toward = .5 + .5 * Math.sign(R.L[0]) * (v[1] - u[1]) / (size * pitch);
+    const side = mixs(col, R.c.rackGroove, .41 * (1 - toward));
+    st.poly([u,v,bottom[j]!,bottom[i]!],side,{ ...o, alpha: alpha * lerp(.28,.83,power), add: .17 });
     line(bottom[i]!,bottom[j]!);
   }
-  st.poly(top,col,{ ...o, alpha: alpha * lerp(.3,.82,power), add: .4 });
+  st.poly(top,mixs(col, R.c.paper, .13),{ ...o, alpha: alpha * lerp(.34,.87,power), add: .23 });
   for (let i = 0; i < 4; i++) {
     const u = top[i]!, v = top[(i + 1) % 4]!;
     line(u,v);
     if (u[0] >= v[0] || top[(i + 3) % 4]![0] >= u[0]) line(u,bottom[i]!);
   }
-  st.glow(x,y,size * .74,col,{ ...o, gain: power * .54 });
+  st.glow(x,y,size * .74,col,{ ...o, gain: power * .24 });
 }

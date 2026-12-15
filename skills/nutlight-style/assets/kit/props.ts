@@ -1023,6 +1023,17 @@ export function drawCode(st: Stage, R: Rig, page: CodeLine[], x: number, y: numb
 // from inside (a bulb, a screen, an antenna) is drawn lit, and lights the parts of the thing that face it.
 /** The one colour here that is not the rig's: the core of a light source is white under every rig. Only ever mixed
  * into the rig's own light colour (a bulb, the foot of a lit antenna), never used alone. */
+// Light leaks through the small vents stamped into the metal shade.
+function shadeVents(c: C2, R: Rig, y: number, step: number) {
+  for (let i = -3; i <= 3; i++) {
+    const x = step * i, w = step * (.39 - .013 * i * i);
+    c.fillStyle = css(R.c.rackGroove, .76);
+    c.fill(rr(x, y, w, 3.86, w / 2));
+    c.fillStyle = css(R.c.warmLight, .77);
+    c.fill(rr(x, y + 1.25, w, 2.15, w / 2));
+  }
+}
+
 const HOT = '#FFFFFF';
 /** Which side the rig's key light is on: 1 right, -1 left. */
 const litSide = (R: Rig) => (R.L[0] >= 0 ? 1 : -1);
@@ -1102,6 +1113,13 @@ export function paintMonitor(c: C2, R: Rig, w: number, h: number, o: { light?: b
     c.fillStyle = mixs(fr, frDark, 0.55); c.fill(ell(0, (sy + h + 4 + bot) / 2, 3.2, 3.2));
     c.fillStyle = mixs(fr, frDark, 0.25); c.fillRect(sx - b + 6, bot - 1.6, w + 2 * b - 12, 1.6);
   }
+  if (w > 96 && !light) {
+    const y = sy + h + b * .61;
+    c.fillStyle = mixs(frDark, k.metalLit, .38);
+    for (let i = 0; i < 3; i++) c.fill(rr(sx + w - 37 + i * 7, y - .69, 4.5, 1.37, .65));
+    c.fillStyle = mixs(frDark, k.slot, on);
+    c.fill(ell(sx + w - 10, y, 1.18, 1.18));
+  }
   // the glass, set into the frame: lighter toward its top, a shade deeper into its lower corners
   const glass = rr(sx, sy, w, h, 3);
   c.fillStyle = k.rackGroove; c.fill(rr(sx - 1.5, sy - 1.5, w + 3, h + 3, 4));
@@ -1176,8 +1194,16 @@ export function paintKeyboard(c: C2, R: Rig, w = 150) {
   for (let r = 0; r < rows; r++) {
     const rh = span * hs[r]!, v = (y + rh / 2 - top) / (lip - top), rw = w - 2 * inset * (1 - v) - 9, kw = rw / (n + 0.5), x0 = -rw / 2 + (r % 2) * kw * 0.5, yy = y, gap = Math.max(1.2, rh * 0.26);
     const key = (x: number, ww: number) => {
-      c.fillStyle = keyC; c.fill(rr(x, yy, ww - 1.6, rh - gap, 1.1));
-      c.fillStyle = keyLit; c.fill(rr(x, yy, ww - 1.6, Math.max(1.1, (rh - gap) * 0.42), [1.1, 1.1, 0, 0]));
+      const width = Math.max(.5, ww - 1.45), h = Math.max(.52, rh - gap);
+      const cap = r === 0 && x < -rw * .39 ? mixs(keyLit, k.led, .74) : keyLit;
+      c.fillStyle = mixs(keyC, front, .23);
+      c.fill(rr(x, yy, width, h + .59, .81));
+      c.fillStyle = lgrad(c, x, yy, x + width * .038, yy + h,
+        [[0, cap], [.5, mixs(cap, keyC, .33)], [1, keyC]]);
+      c.fill(rr(x + .31, yy, Math.max(.37, width - .62), h, .79));
+      if (h >= 2.6 && width > 6) {
+        c.fillStyle = css(k.code4, .49); c.fillRect(x + 1.7, yy + .53, Math.min(4.4, .3 * width), .74);
+      }
     };
     for (let i = 0; i < n; i++) {
       if (r === rows - 1 && i >= 4 && i <= 7) { if (i === 4) key(x0 + i * kw, kw * 4); continue; }
@@ -1202,6 +1228,10 @@ export function paintRouter(c: C2, R: Rig, w = 96): Pt[] {
   c.fillStyle = lgrad(c, 0, -h, 0, 0, [[0, mixs(front, k.metal, 0.22)], [0.3, front], [1, mixs(front, k.rackGroove, 0.5)]]); c.fill(rr(-w / 2, -h + 3, w - e, h - 3, [0, 0, 3, 5]));
   const endP = new Path2D(); endP.moveTo(w / 2 - e, -h + 3); endP.lineTo(w / 2 - 1.5, -h); endP.quadraticCurveTo(w / 2, -h, w / 2, -h + 2); endP.lineTo(w / 2, -6); endP.quadraticCurveTo(w / 2, -3.4, w / 2 - 2, -2.8); endP.lineTo(w / 2 - e, 0); endP.closePath();
   c.fillStyle = end; c.fill(endP);
+  c.save(); c.clip(endP);
+  c.fillStyle = mixs(front, k.rackGroove, .82);
+  for (let i = 0; i < 5; i++) c.fill(rr(w * .5 - e + 1.7, -h + 6 + i * 3, e * .68, 1.48, .65));
+  c.restore();
   const topP = new Path2D(); topP.moveTo(-w / 2, -h + 3); topP.lineTo(-w / 2 + e * 0.7, -h); topP.lineTo(w / 2 - 1.5, -h); topP.lineTo(w / 2 - e, -h + 3); topP.closePath();
   c.fillStyle = mixs(k.slotDim, k.metalLit, 0.3); c.fill(topP);
   c.fillStyle = css(mixs(k.slot, k.code4, 0.5), 0.75); c.fillRect(-w / 2 + 2, -h + 2.2, w - e - 3, 0.9);
@@ -1215,6 +1245,8 @@ export function paintRouter(c: C2, R: Rig, w = 96): Pt[] {
     const rod = (half0: number, half1: number, yb: number, yt: number) => { const p = new Path2D(); p.moveTo(ax - half0, yb); p.lineTo(ax - half1, yt + half1); p.quadraticCurveTo(ax - half1, yt, ax, yt); p.quadraticCurveTo(ax + half1, yt, ax + half1, yt + half1); p.lineTo(ax + half0, yb); p.closePath(); return p; };
     c.fillStyle = lgrad(c, 0, y0, 0, y1, [[0, mixs(k.slot, k.slotDim, 0.25)], [1, mixs(k.slotDim, k.metal, 0.3)]]); c.fill(rod(rw / 2, rw * 0.36, y0, y1));
     c.fillStyle = lgrad(c, 0, y0, 0, y1, [[0, mixs(k.slot, HOT, 0.75)], [0.5, mixs(k.slot, k.code4, 0.55)], [1, mixs(k.slot, k.code4, 0.2)]]); c.fill(rod(rw * 0.27, rw * 0.17, y0 - 1, y1 + 2.4));
+    c.fillStyle = css(front, .59);
+    for (const y of [y0 - 11, y0 - 8]) c.fillRect(ax - .5 * rw, y, rw, 1.07);
     c.fillStyle = mixs(front, k.rackGroove, 0.3); c.fill(rr(ax - rw * 0.8, y0 - 3.4, rw * 1.6, 5, 1.6));
     c.fillStyle = css(mixs(k.slot, k.code4, 0.5), 0.8); c.fillRect(ax - rw * 0.62, y0 - 3.4, rw * 1.24, 0.9);
   }
@@ -1289,6 +1321,7 @@ export function paintDeskLamp(c: C2, R: Rig, s = 1, o: { pool?: number } = {}): 
   c.fillStyle = lgrad(c, 0, 0, 0, DEPTH + RY, [[0, sh], [0.5, sh], [1, mixs(sh, k.wallLit, 0.34)]]); c.fill(dome);
   c.save(); c.clip(dome);
   const hs = lx * Math.cos(TILT) > 0 ? 1 : -1; // which side of the shade's own frame the rig's light is on
+  shadeVents(c, R, 4.8, 4.2);
   c.fillStyle = css(shDark, 0.75); c.fill(ell(-hs * HALF * 1.05, DEPTH * 0.55, HALF * 0.5, DEPTH * 0.8));
   c.strokeStyle = css(sky, 0.9); c.lineWidth = 2.6; c.beginPath(); c.moveTo(hs * 15, 6.5); c.bezierCurveTo(hs * HALF * 0.74, 9, hs * (HALF - 5), DEPTH * 0.42, hs * (HALF - 4.6), DEPTH * 0.7); c.stroke();
   c.restore();
@@ -1329,6 +1362,7 @@ export function paintPendant(c: C2, R: Rig, s = 1, o: { crown?: number } = {}) {
   c.fillStyle = lgrad(c, 0, top, 0, LIP + RY, [[0, shDark], [0.3, sh], [0.72, mixs(sh, k.warmLight, 0.3)], [1, mixs(sh, k.warmLight, 0.56)]]); c.fill(dome);
   // the narrow highlight on the dome's shoulder, on the side of the rig's light
   c.save(); c.clip(dome);
+  shadeVents(c, R, top + 5, 5.5);
   c.strokeStyle = css(mixs(sh, rimOf(R), 0.36), 0.9); c.lineWidth = 2.8; c.lineCap = 'round';
   c.beginPath(); c.moveTo(lx * 22, top + 4.6); c.bezierCurveTo(lx * W * 0.6, top + 6, lx * (W - 9), LIP - (LIP - top) * 0.62, lx * (W - 6.5), LIP - (LIP - top) * 0.34); c.stroke();
   c.restore();
@@ -1364,9 +1398,13 @@ export function paintMug(c: C2, R: Rig, s = 1) {
   c.strokeStyle = css(lit, lx > 0 ? 0.9 : 0.4); c.lineWidth = 1; c.stroke(loop(1.6));
   // the body: its face, the shadow plane, the highlight stripe
   const bodyP = rr(-18, -40, 36, 40, [0, 0, 6, 6]);
-  c.fillStyle = body; c.fill(bodyP);
+  c.fillStyle = lgrad(c, lx * 18, -24, -lx * 18, -12,
+    [[0, mixs(body, lit, .43)], [.26, mixs(body, lit, .16)], [.46, body], [1, dark]]);
+  c.fill(bodyP);
   c.save(); c.clip(bodyP);
-  c.fillStyle = dark; c.fillRect(lx > 0 ? -18 : 18 - 10, -40, 10, 40);
+  c.fillStyle = css(dark, .75); c.fillRect(lx > 0 ? -18 : 18 - 9, -40, 9, 40);
+  c.fillStyle = css(lit, .24); c.fill(rr(lx > 0 ? 9 : -12, -33, 2.7, 15, .92));
+  c.fillStyle = css(k.rackGroove, .36); c.fill(ell(0, -.84, 17, 1.4));
   c.fillStyle = css(lit, 0.9); c.fill(rr(lx > 0 ? 18 - 2.2 - 1.7 : -18 + 2.2, -35, 1.7, 30, 0.85));
   c.restore();
   // the ringed planet: the far half of its ring, the disc in two tones (a crisp terminator), the near half over it
@@ -1409,7 +1447,11 @@ function slab(c: C2, R: Rig, shape: Path2D, box: [number, number, number, number
     c.lineWidth = 2 * rim; c.stroke(shape);
   }
   c.save(); c.translate(-lx * band, band); c.clip(shape);
-  c.fillStyle = T.face; c.fillRect(x0 - 4, y0 - 4, W + 8, H + 8);
+  const faceLight = mixs(T.face, T.rim, .25);
+  c.fillStyle = lgrad(c, lx > 0 ? x1 : x0, y0, lx > 0 ? x0 : x1, y1,
+    [[0, faceLight], [.38, mixs(faceLight, T.face, .72)], [.72, T.face], [1, T.shade]]);
+  c.fillRect(x0 - 4, y0 - 4, W + 8, H + 8);
+  c.lineWidth = clamp(.019 * W, 1.1, 3); c.strokeStyle = css(T.rim, .28); c.stroke(shape);
   if (sw > 0) { c.fillStyle = T.shade; c.fillRect((lx > 0 ? x0 - 4 : x1 - sw) + lx * band, y0 - 4, sw + 4, H + 8); }
   c.restore();
   c.restore();
@@ -1419,7 +1461,9 @@ function slab(c: C2, R: Rig, shape: Path2D, box: [number, number, number, number
 function gasPost(c: C2, R: Rig, x: number, yTop: number, yBot: number, w: number, T: ChairTones) {
   const lx = litSide(R), ys = yTop + (yBot - yTop) * 0.42;
   c.fillStyle = T.mDark; c.fillRect(x - w * 0.3, yTop, w * 0.6, ys - yTop + 2);
-  c.fillStyle = T.metal; c.fill(rr(x - w / 2, ys, w, yBot - ys, [2, 2, 0, 0]));
+  c.fillStyle = lgrad(c, x - lx * w * .5, 0, x + lx * w * .5, 0,
+    [[0, T.mDark], [.48, T.metal], [.78, T.mLit], [1, T.mDark]]);
+  c.fill(rr(x - w / 2, ys, w, yBot - ys, [2, 2, 0, 0]));
   c.fillStyle = T.mDark; c.fillRect(lx > 0 ? x - w / 2 : x + w * 0.14, ys + 1, w * 0.36, yBot - ys - 1);
   c.fillStyle = css(T.mLit, 0.85); c.fillRect(lx > 0 ? x + w * 0.3 : x - w * 0.44, ys + 1, w * 0.14, yBot - ys - 1);
   c.fillStyle = T.mLit; c.fill(rr(x - w * 0.62, ys - 2.5, w * 1.24, 5, 2.2));
@@ -1490,6 +1534,14 @@ export function paintHighChair(c: C2, R: Rig) {
   slab(c, R, back, [-134, -460, 110, -108], { face: T.shade, bevel: T.face, shade: T.deep, rim: T.rim }, { band: 12, shadeW: 30 });
   const panel = smooth([[-92, -130], [-104, -326], [-82, -410], [16, -426], [74, -394], [84, -130]], true, 0.3);
   slab(c, R, panel, [-106, -428, 86, -128], T, { band: 20, shadeW: 36, rim: 0 });
+  c.save(); c.clip(panel);
+  for (const x of [-55, -21, 13, 47]) {
+    const pad = rr(x, -353, 17, 174, 8.5);
+    c.fillStyle = lgrad(c, x, -287, x + 17, -287,
+      [[0, css(T.shade, .09)], [.57, css(T.shade, .64)], [.79, css(T.deep, .8)], [1, css(T.bevel, .48)]]);
+    c.fill(pad);
+  }
+  c.restore();
 }
 /** Which part of a seated character's chair to paint: the SEAT goes BEFORE her (she sits on it: its top plane shows
  * where her body doesn't), the BACK after her (it hides her lower back); 'all' both, for a chair with nobody in it. */
@@ -2328,5 +2380,42 @@ export function paintDaisy(c: C2, R: Rig, height: number, radius: number, missin
   c.fillStyle = k.fieldShade; c.fill(ell(0, radius * .05, radius * .29, radius * .26));
   c.fillStyle = k.fieldLit; c.fill(ell(0, 0, radius * .27, radius * .25));
   c.fillStyle = k.lampLight; c.fill(ell(.08 * radius, -.1 * radius, .12 * radius, .07 * radius));
+  c.restore();
+}
+
+/** Three cloth-bound volumes (01, 03, 04). Origin under the middle one.
+ * Keep 0.65w clear either side for the stepped covers and the shadow. */
+export function paintBooks(c: C2, R: Rig, w = 120) {
+  if (!(w > 0)) return;
+  const k = R.c, gold = mixs(k.led, k.warmLight, .37);
+  c.save(); c.scale(w / 120, w / 120);
+  footShadow(c, R, 2, 72, { ry: 5.5 });
+  const volume = (x: number, y: number, width: number, h: number, dx: number, ink: string) => {
+    const u = x - width / 2, v = x + width / 2;
+    const shadow = mixs(ink, k.rackGroove, .61), lit = mixs(ink, k.metalLit, .43);
+    const cream = mixs(k.paper, k.wood, .24);
+    c.fillStyle = css(k.structDeep, .63);
+    c.fill(rr(u + 1, y - 3.5, width, 5, 2));
+    c.fillStyle = ink;
+    c.fill(rr(u, y - h, width, h, [1.2, 4.6, 4.6, 1.6]));
+    c.fillStyle = lgrad(c, u, 0, v, 0, [[0, lit], [.55, ink], [1, shadow]]);
+    c.fill(polyPath([[u, y - h], [u + dx, y - h - 7], [v + dx - 3, y - h - 7], [v - 3, y - h]]));
+    // The page block sits just inside the cover and curves into the spine.
+    c.fillStyle = lgrad(c, 0, y - h, 0, y,
+      [[0, shadow], [.32, mixs(cream, shadow, .4)], [.59, cream], [1, mixs(cream, shadow, .45)]]);
+    c.fill(rr(u + 1.5, y - h + 2.4, width - 23, h - 4.7, [0, 3.2, 3.2, 0]));
+    c.fillStyle = css(shadow, .52);
+    for (let i = 0; i < 3; i++) c.fillRect(u + 2, y - 4 - i * (h - 7) * .4, (width - 37) * (.7 + i * .08), .55);
+    c.fillStyle = lgrad(c, v - 22, 0, v, 0, [[0, shadow], [.19, ink], [.76, lit], [1, shadow]]);
+    c.fill(rr(v - 21, y - h, 21, h, [1.7, 4.5, 4.5, 1.7]));
+    c.fillStyle = gold; c.fillRect(v - 15, y - h + 1, 1.38, h - 2);
+    c.fillRect(v - 11, y - h + 1, .69, h - 2);
+    c.fillStyle = css(lit, .79); c.fillRect(u, y - h, width - 21, 1.2);
+  };
+  volume(0, 0, 120, 18, 5, mixs(k.wood, k.led, .31));
+  volume(6, -18, 108, 13, -5, k.struct);
+  volume(-5, -31, 114, 17, 8, k.chair);
+  c.fillStyle = mixs(k.code3, k.led, .38);
+  c.fill(polyPath([[-41,-37], [-33,-37], [-34,-19], [-38,-24], [-42,-19]]));
   c.restore();
 }
