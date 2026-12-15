@@ -40,7 +40,7 @@
 //   paintHangModule(c, R, w, h, o)   a module hung by rods, its glow under it
 //   paintHallRing(c, R, o)     a ring overhead seen from below, a strip of light round its inner lip, a smaller one
 //                              hung under it
-import { rr, type Pt } from './art';
+import { polyPath, rr, type Pt } from './art';
 import { css, hex, lin, mixs } from './color';
 import type { Stage, DrawOpts } from './stage';
 import type { Rig } from './light';
@@ -889,11 +889,14 @@ export function paintArchWall(c: C2, R: Rig, o: ArchWallOpts) {
  * light in dark frames (one long strip on the upper step, a few of unequal lengths on the lower) with a small lamp
  * under some, a lit edge on every step, a light at its tip. `o.mist`: its foot fades into the rig's pale mist, by
  * `far` (default false). */
-export function paintSpire(c: C2, R: Rig, x: number, base: number, w: number, h: number, far = 0.5, o: { mist?: boolean } = {}) {
+export function paintSpire(c: C2, R: Rig, x: number, base: number, w: number, h: number, far = 0.5,
+    o: { mist?: boolean; roof?: 'needle' | 'lantern' | 'terrace' } = {}) {
+  if (!(w > 0 && h > 0)) return;
   far = clamp(far);
   const T = tonesOf(R, far), rnd = mulberry32(Math.round(x * 13 + w * 7 + h)), sil = new Path2D(), lights: (() => void)[] = [];
   const mist = o.mist ? far : 0, la = (y: number) => 1 - 0.5 * mist * clamp((y - (base - h * 0.2)) / (h * 0.2));
-  const steps: [number, number, number][] = [[w, 0, 0.45], [w * 0.64, 0.45, 0.7]];
+  const shoulder = o.roof === 'lantern' ? .78 : o.roof === 'terrace' ? .84 : .64;
+  const steps: [number, number, number][] = [[w, 0, .45], [w * shoulder, .45, .7]];
   c.save();
   steps.forEach(([bw, f0, f1], si) => {
     const x0 = x - bw / 2, y1 = base - h * f0, y0 = base - h * f1, sw = bw * 0.3, fw = bw - sw, hB = y1 - y0;
@@ -926,13 +929,42 @@ export function paintSpire(c: C2, R: Rig, x: number, base: number, w: number, h:
       if (lamp && ly < y1 - 6) lights.push(() => litMark(c, sx + lw / 2 - 1.2, ly, 2.4, 2.4, T.amber, la(ly), 0.8));
     }
   });
-  // the needle: two planes, a light at its tip (the needle ends a little under base − h, so the light's halo stays
-  // in the spire's box)
-  { const y0 = base - h * 0.7, nw = w * 0.18, ya = base - h + 4.5;
-    const tri = new Path2D(); tri.moveTo(x - nw, y0); tri.lineTo(x, ya); tri.lineTo(x + nw, y0); tri.closePath(); sil.addPath(tri);
-    c.fillStyle = T.body; c.fill(tri);
-    c.fillStyle = mixs(T.lit, T.steel, 0.3); c.beginPath(); c.moveTo(x + nw * 0.15, y0); c.lineTo(x, ya); c.lineTo(x + nw, y0); c.closePath(); c.fill();
-    lights.push(() => litMark(c, x - 1.3, ya - 1.3, 2.6, 2.6, T.amber, 1, 1.2)); }
+  // Vary the silhouette and the window rhythm, not just the height.
+  // Keep the beacon inside the same box on all three roofs.
+  const foot = base - h * .7, top = base - h + Math.min(4.5, .055 * h);
+  const cap = foot - top;
+  if (o.roof === 'lantern') {
+    const r = w * .39, y = top + cap * .08, cy = y + Math.min(cap * .6, r);
+    const roof = new Path2D();
+    roof.moveTo(x - r, foot); roof.lineTo(x - r, cy);
+    roof.bezierCurveTo(x - r, (4 * y - cy) / 3, x + r, (4 * y - cy) / 3, x + r, cy);
+    roof.lineTo(x + r, foot); roof.closePath();
+    c.save(); c.clip(roof);
+    c.fillStyle = lgrad(c, x - r, 0, x + r, 0, [[0,T.steel], [.12,T.shade], [.58,T.body], [.79,T.lit], [.87,T.steelLit], [1,T.lit]]);
+    c.fill(roof);
+    c.fillStyle = css(T.cyan, .32); c.fillRect(x - r * .39, y, r * .56, cap);
+    c.strokeStyle = T.steelLit; c.lineWidth = 2; c.stroke(roof);
+    c.restore();
+    lights.push(() => litMark(c, x - r * .3, cy, r * .32, (foot - cy) * .86, T.cyan, .94));
+  } else if (o.roof === 'terrace') {
+    const a = top + cap * .55;
+    c.fillStyle = T.shade; c.fillRect(x - 1, top, 2, a - top);
+    c.fillStyle = T.body; c.fillRect(x - .3 * w, a, .6 * w, foot - a);
+    c.fillStyle = T.lit; c.fillRect(x + .09 * w, a, .21 * w, foot - a);
+    for (let j = 0; j < 2; j++) {
+      const y = a + j * .27 * cap, r = w * (.39 + .07 * j);
+      c.fillStyle = T.deep; c.fillRect(x - r, y, 2 * r, cap * .14);
+      c.fillStyle = T.steel; c.fillRect(x - r, y, 2 * r, cap * .046);
+      lights.push(() => litMark(c, x - r * .87, y + cap * .059, r * 1.74, Math.max(.7, cap * .043), T.amber, .9));
+    }
+  } else {
+    const r = w * .16, shoulder = foot - .35 * cap;
+    const left = polyPath([[x - r, foot], [x - r * .71, shoulder], [x, top], [x + .21 * r, foot]]);
+    const right = polyPath([[x + .13 * r, foot], [x, top], [x + r, shoulder], [x + r, foot]]);
+    c.fillStyle = T.body; c.fill(left); c.fillStyle = T.steel; c.fill(right);
+    c.fillStyle = css(T.steelLit, .7); c.fillRect(x + .72 * r, shoulder, .27 * r, foot - shoulder);
+  }
+  lights.push(() => litMark(c, x - 1.3, top - 1.3, 2.6, 2.6, T.amber, 1, 1.2));
   if (mist > 0.04) { c.save(); c.clip(sil); c.fillStyle = lgrad(c, 0, base - h * 0.22, 0, base, [[0, css(T.mist, 0)], [1, css(T.mist, 0.78 * mist)]]); c.fillRect(x - w / 2, base - h * 0.22, w, h * 0.22 + 1); c.restore(); }
   for (const fn of lights) fn();
   c.restore();
