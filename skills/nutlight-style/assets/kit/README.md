@@ -166,6 +166,8 @@ export default class Desk extends Scene {
 
   `'elbow'` brings the forearm and paw forward. `'wrist'` brings just the paw, for fingers around the
   edge of glass. Omit the last argument for both arms. The scene draws the prop in place of `hold`.
+  On transparent glass, check both wrists. Bring forward only the hand whose wrist clears the glass
+  or the change of colour from forearm to paw can look like a gap.
   The kit's toolbox has its anchor on the handle, so `hold: sq.toolbox` seats it in the paw.
 - At a hard surface keep `reachNw: 1` through the last part of the approach, contact and lift. Move the
   target itself. For a button pressed to the right, aim at `buttonLeft - gap`, where `buttonLeft` follows

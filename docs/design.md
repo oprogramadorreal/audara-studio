@@ -955,6 +955,8 @@ the user's own library. They wanted it repeatable without a session reading the 
   between its extremes. Snapping to the nearest drawing would leave a visible step at slow speeds.
   Storing a texture per angle would keep growing. The Stage reuses a small surface per changing part
   visible at once. Sharing one canvas across a pending batch changed earlier characters as well.
+  The first upload of a surface can round its edges differently. It happens before drawing, including
+  after revisiting a scene whose textures were released.
 - **A scene with the cast in it.** Studying 01–08 together exposed gaps that a row of isolated props hid.
   The kit now draws layered ridges, islands and round crowns for the lake, a glazed dome and clothed
   cast for the moonbase, shelves and chairs for the cabin, and glass instruments, processors and several

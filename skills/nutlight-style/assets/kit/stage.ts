@@ -284,13 +284,20 @@ export class Stage implements ArtOwner {
   // A turned face changes its silhouette at each sample. A fresh texture per
   // angle grows without bound, and repainting one canvas under a pending batch
   // changes earlier draws. Reuse one surface per simultaneous drawing instead.
-  private drawings = new Map<string, { next: number; slots: Art[] }>();
+  private drawings = new Map<string, { next: number; ready: number; slots: Art[] }>();
   redraw(w: number, h: number, x: number, y: number, res: number, paint: (c: CanvasRenderingContext2D) => void, rim?: number): Art {
     const key = [w, h, res].join('/');
     let pool = this.drawings.get(key);
-    if (!pool) this.drawings.set(key, pool = { next: 0, slots: [] });
+    if (!pool) this.drawings.set(key, pool = { next: 0, ready: 0, slots: [] });
     const idx = pool.next++;
     const a = pool.slots[idx] ??= bake(w, h, () => {}, { res });
+    // Upload before painting, also on the first use after eviction. On some
+    // GPUs the first upload rounds a few edge pixels differently from later
+    // updates. Keep that step out of the frame the viewer sees.
+    if (idx === pool.ready) {
+      this.renderer.initTexture(a.tex);
+      pool.ready++;
+    }
     a.ax = x / w; a.ay = y / h; a.rim = rim;
     const cv = a.tex.image as HTMLCanvasElement, c = cv.getContext('2d')!;
     c.clearRect(0, 0, w + 2 * a.pad + 1, h + 2 * a.pad + 1);
@@ -330,6 +337,7 @@ export class Stage implements ArtOwner {
     while (sum > cap && LRU.length > 2) {
       const old = LRU.shift()!;
       for (const o of old.owned) o.tex.dispose();
+      for (const pool of old.drawings.values()) pool.ready = 0;
       sum -= old.texels;
     }
   }
