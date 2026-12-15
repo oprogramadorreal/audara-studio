@@ -403,7 +403,7 @@ export function paintMeadow(c0: C2, w: number, h: number, R: Rig, o: { seed?: nu
   // (a day palette that names no meadow of its own inherits the night's near-black one: there the plants' greens)
   const own = R.night > 0.5 || luma(k.meadow) > 0.3, base = o.base ?? (own ? k.meadow : mixs(k.plant, k.leafNear, 0.3)), lit = o.lit ?? (own ? k.meadowLit : k.plantLit);
   const [lx, ly] = skyLight(R, o.light), side = lx >= 0 ? 1 : -1, bodyK = clamp(o.body ?? 0.56, 0.1, 0.8);
-  const cool = mixs(base, mixs(k.plant, k.leafNear, .39), .93);
+  const cool = mixs(base, mixs(k.plant, k.leafNear, .26), o.base ? .62 : .97);
   const deep = deepen(cool, 0.31), shade = mixs(base, lit, 0.13), dim = mixs(base, lit, 0.25), mid = mixs(base, lit, 0.4), tipC = mixs(base, lit, 0.74);
   const ends = (x: number) => smootherstep(0, 1, clamp(Math.min(x, w - x) / (w * 0.11)));
   // the mounds: a round crown each, lower and narrower toward the strip's two ends
@@ -483,7 +483,7 @@ export function paintMeadow(c0: C2, w: number, h: number, R: Rig, o: { seed?: nu
         const u = nb > 1 ? j / (nb - 1) - 0.5 : 0, x = cx + u * sp + (rnd() - 0.5) * 3, len = tl * (0.55 + 0.45 * rnd()) * (1 - 0.3 * Math.abs(u));
         const lean = len * (sway + u * 0.7 + (rnd() - 0.5) * 0.16), wid = .86 + len * .032 + 1.48 * rnd() ** 2, pick = rnd(), hook = rnd() < 0.3 ? 0.15 : 0.6 + 0.4 * rnd();
         if (x + lean < 3 || x + lean > w - 3 || x - wid < 1 || x + wid > w - 1) continue; // a blade the art's edge would cut
-        const depth = smootherstep(.02, .65, tf.depth + .14 * Math.sin(12 * cx / h));
+        const depth = smootherstep(.01, .44, tf.depth + .19 * Math.sin(12 * cx / h));
         const green = mixs(pick < .16 ? shade : pick < .5 ? dim : mid, pick < .5 ? deep : cool, depth);
         const light = mixs(pick > .87 ? lit : tipC, mixs(cool, lit, .21), depth);
         blade(x, y0, len, lean, wid, green, pick > .44 + .35 * depth ? light : null, hook);
@@ -491,6 +491,27 @@ export function paintMeadow(c0: C2, w: number, h: number, R: Rig, o: { seed?: nu
     }
     // the flowers: round overlapping petals, those turned from the light a step deeper and under the others; an oval
     // warm heart with a deeper underside. By night they take the night's own light and sink toward the grass.
+    // The near face of each clump falls into its own shade. Keep the
+    // sunniest row above it and pick out just a few leaf edges below.
+    c.save(); c.globalCompositeOperation = 'source-atop';
+    c.fillStyle = lgrad(c, 0, h * (1 - bodyK), 0, h, [[0, css(cool,0)], [.39,css(cool,.43)], [1,css(deep,.91)]]);
+    c.fillRect(0, 0, w, h);
+    c.restore();
+    const nearRow = mulberry32(371 + (o.seed ?? 4));
+    for (let i = 0; i < n / 3; i++) {
+      const x = (i + nearRow()) * 3 * w / n;
+      if (x < w * .07 || x > w * .93) continue;
+      const y = lerp(top(x), h, .55 + .29 * nearRow());
+      const r = (.062 + .135 * nearRow()) * h;
+      const lean = side * r * (.21 + .74 * nearRow());
+      const hue = mixs(deep, cool, nearRow());
+      for (let j = 0; j < 4; j++) {
+        const px = x + (j - 2) * r * .15, len = r * (.66 + .44 * nearRow());
+        const dx = lean + (j - 2) * .24 * r;
+        if (px < r * .18 || px + dx < 2 || px > w - r * .18 || px + dx > w - 2) continue;
+        blade(px, y, len, dx, .13 * len, hue, nearRow() < .18 ? mixs(cool, lit, .31) : null);
+      }
+    }
     const nt = R.night, petal = mixs(mixs(o.petal ?? k.paper, R.hex.fill, 0.34 * nt), base, 0.2 * nt), pShade = mixs(petal, base, 0.34), heart = mixs(o.heart ?? k.led, base, 0.22 * nt);
     for (const [i, f] of flowers.entries()) {
       const pr = f.r * .46, pd = f.r * .54;
@@ -750,11 +771,11 @@ function paintRank(g: C2, ls: Lobe[], by: number, yb: number, c0: string, c1: st
     const dir = Math.atan2(ly - .44, lx), r = l.r, da = .59 + .78 * wide;
     const tip = new Path2D();
     tip.ellipse(l.x, l.y, r * LOBE_W, r, 0, dir - da, dir + da);
-    const inner = r * (1 - (.27 + .32 * wide) * capK);
+    const inner = r * (1 - (.4 + .3 * wide) * capK);
     const point = (a: number, d: number): Pt => [l.x + d * Math.cos(a) * LOBE_W, l.y + d * Math.sin(a)];
     tip.quadraticCurveTo(...point(dir, 2 * inner - r * Math.cos(da)), ...point(dir - da, r));
     g.save(); g.clip(ell(l.x, l.y, r * LOBE_W, r));
-    g.fillStyle = lgrad(g, l.x, l.y - r, l.x, l.y + .5 * r, [[0, mixs(cap,c0,.37)], [.29, mixs(c0,cap,.24)], [.64,c0], [1,c1]]);
+    g.fillStyle = lgrad(g, l.x, l.y - r, l.x, l.y + .5 * r, [[0, mixs(cap,c0,.5)], [.29, mixs(c0,cap,.19)], [.64,c0], [1,c1]]);
     g.fill(tip);
     // Break the inner edge with smaller billows in the same bank.
     const scallops = new Path2D();
@@ -903,7 +924,7 @@ export function paintCloud(c: C2, w: number, h: number, R: Rig, o: { seed?: numb
   });
 }
 /** The moon: a cream disc in the rig's moon colour with a soft halo, its seas a few large connected shapes a step
- * darker in the same hue (live: under twenty marks). */
+ * darker in the same hue (twenty marks including the halo). */
 export function drawMoonR3(st: Stage, R: Rig, x: number, y: number, r: number, o0: DrawOpts & { k?: number } = {}) {
   // the moon keeps its own colour (reference 05's pale cream disc): a light source is never sunk into the haze its
   // depth would give it (that turned it the sky's blue)
@@ -913,7 +934,7 @@ export function drawMoonR3(st: Stage, R: Rig, x: number, y: number, r: number, o
   // the disc just under the bloom and flat, so it holds its cream; the seas crisp on it
   const g = Math.min(1, 0.7 + 0.25 * k);
   st.disc(x, y, r, R.c.moon, { ...o, gain: g });
-  moonSeas(st, x, y, r, mixs(R.c.moon, R.c.wood, 0.1), g, o);
+  moonSeas(st, x, y, r, mixs(R.c.moon, R.c.wood, .13), g, o);
 }
 
 // ------------------------------------------------------------------------------------------------------------
@@ -2033,8 +2054,8 @@ export function paintWipeTree(c: C2, R: Rig, w: number, h: number, seed = 5) {
   for (const p of [...W, ...lowParts]) wood.addPath(p);
   // the core behind the leaves, darkest (it shows only in the gaps), closed over the trunk line
   c.fillStyle = deepen(dark, 0.4);
-  c.fill(ell(ccx, ccy, rx * 0.8, ry * 0.84));
-  for (let i = 0; i < 7; i++) { const a = (i / 7) * TAU + rnd(), r = rx * (0.26 + 0.14 * rnd()); c.fill(ell(ccx + Math.cos(a) * rx * 0.62, ccy + Math.sin(a) * ry * 0.62, r, r * 0.9)); }
+  c.fill(ell(ccx, ccy, rx * .76, ry * .72));
+  for (let i = 0; i < 7; i++) { const a = (i / 7) * TAU + rnd(), r = rx * (.22 + .13 * rnd()); c.fill(ell(ccx + Math.cos(a) * rx * .55, ccy + Math.sin(a) * ry * .45, r, Math.min(r * .85, ry * .31))); }
   // thin branches out to the sprigs at the edge, from the nearest limb's end
   c.fillStyle = bark;
   for (const s of sprigs) if (s.ring === 2) {
@@ -2085,10 +2106,40 @@ export function paintWipeTree(c: C2, R: Rig, w: number, h: number, seed = 5) {
     return { fill: col, base: col, deep: deepen(col, 0.42), mid: mixs(col, litC, 0.22), lit, edge: mixs(mixs(litC, R.hex.key, 0.3 * (1 - 0.8 * d)), lit, 0.6 * d) };
   };
   const far = tones(mixs(dark, k.leafMid, 0.3), 0.85), nearT = tones(dark, 1);
+  // Cover the forks with short twigs at different heights.
+  for (const [i, e] of low.entries()) {
+    const sign = i ? 1 : -1;
+    put((e[0] - ccx + sign * ll * .34) / rx, (e[1] - ccy - ll * .18) / ry, 3, 1.5 - sign, 2.8);
+    put((e[0] - ccx - sign * ll * .26) / rx, (e[1] - ccy - ll * .34) / ry, 3, 1.5 + sign, 3);
+  }
+  for (let i = 0; i < 10; i++) {
+    const a = i * TAU / 10;
+    put(Math.cos(a) * .65, Math.sin(a) * .69, 1, a, 3.6);
+  }
   for (const ring of [2, 3, 1, 0]) for (const s of sprigs) if (s.ring === ring) {
     // the light reaches the sprigs on the canopy's side toward it and on its top; little of it under the canopy
     const u = (s.x - ccx) / rx, v = (s.y - ccy) / ry, face = clamp(0.2 + 0.85 * (u * lx + v * ly)) * (ring === 3 ? 0.4 : 1) * lerp(1, 0.7, d);
-    paintSprig(c, rnd, s.x, s.y, s.len, s.dir, s.arc, 5 + Math.floor(rnd() * 3), ring === 2 ? far : nearT, lx, ly, face);
+    // Split into short, overlapping shoots along a stem. Leaves near
+    // the tip trail off to one side, the longer ones hang under the twig.
+    const T = ring === 2 ? far : nearT, a = s.dir + .64 * (rnd() - .5);
+    const dx = Math.cos(a) * s.len, dy = Math.sin(a) * s.len;
+    c.fillStyle = T.deep;
+    limb(c, s.x - .44 * dx, s.y - .44 * dy, s.x, s.y, s.x + .63 * dx, s.y + .63 * dy, .072 * ll, .016 * ll);
+    const n = (ring === 3 ? 11 : 8) + Math.floor(rnd() * 4);
+    for (let j = 0; j < n; j++) {
+      const u = rnd() * .78 - .26, sign = j % 2 ? -1 : 1;
+      const dir = a + sign * (.14 + s.arc * .27 * rnd());
+      const len = s.len * (.42 + .45 * rnd() - .32 * Math.max(0, u));
+      const rot = dir + Math.PI / 2 + .38 * Math.cos(dir);
+      const px = s.x + u * dx, py = s.y + u * dy;
+      const reach = Math.cos(dir) * lx + Math.sin(dir) * ly;
+      const exposure = clamp(face * (.75 + .41 * reach) + .24 * rnd());
+      const lit = exposure > .38 && rnd() > .26;
+      const col = mixs(T.deep, lit ? T.mid : T.base, .39 + .58 * rnd());
+      paintLeaf(c, px, py, len, len * (.19 + .15 * rnd()), rot, col,
+        { bow: (rnd() - .5) * 1.19, tip: .08, lit: lit ? T.lit : T.mid, light: [lx, ly],
+          litA: lit ? exposure : .56 * exposure, edge: lit && exposure > .57 ? T.edge : undefined, edgeW: .09 });
+    }
   }
 }
 
