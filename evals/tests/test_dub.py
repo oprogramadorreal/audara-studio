@@ -963,6 +963,29 @@ class DubTest(unittest.TestCase):
         self.assertGreaterEqual(rec["pieces"][0]["src"][3], 2.0, rec)
         self.assertLessEqual(rec["pieces"][1]["src"][0], 2.1, rec)
         self.assertEqual(rec["issues"], [], rec)
+        # A short sentence break beside a longer stop inside a word on either side. The word must play
+        # whole on its own side of the edit, even though a cut in that stop would pass the edge check.
+        times = [(0.8, 1.3), (1.35, 2.0), (2.046, 2.75), (2.8, 3.3)]
+        for spans in ([(0.8, 2.012), (2.044, 2.5), (2.57, 3.3)],
+                      [(0.8, 1.77), (1.85, 2.012), (2.044, 3.3)]):
+            rec = place(spans, times)
+            first, second = rec["pieces"]
+            self.assertEqual(rec["issues"], [], rec)
+            self.assertTrue(2.012 <= first["src"][3] <= second["src"][0] <= 2.044, rec)
+            vo, _ = sf.read(str(d / "audio" / "voice.wav"), dtype="float32")
+            self.assertLess(dub.sounds_db(vo, 2.3, 2.95), -70)
+            self.assertGreater(dub.sounds_db(vo, 3.01, 3.05), -40)
+            self.assertEqual(second["start"], 3.0)
+        # No quiet at the boundary. Joining avoids splitting the word, but loses the picture cue.
+        rec = place([(0.8, 2.23), (2.3, 3.3)], times)
+        self.assertEqual([p["text"] for p in rec["pieces"]], [en], rec)
+        self.assertEqual(rec["issues"], [], rec)
+        self.assertTrue(any("Computer" in s and "0.75 s early" in s for s in rec["sync_review"]), rec)
+        # An explicit picture anchor still blocks a miss, even when there's nowhere safe to cut.
+        (d / "anchors.tsv").write_text("1\tCiência\tComputer\n", encoding="utf-8")
+        rec = place([(0.8, 2.23), (2.3, 3.3)], times)
+        self.assertTrue(any("anchor" in s and "Computer" in s for s in rec["issues"]), rec)
+        (d / "anchors.tsv").unlink()
         # word times right, a comma-like pause inside the first sentence: the cut stays in the sentences' pause
         rec = place([(0.8, 1.55), (1.7, 2.0), (2.4, 3.6)], [(0.8, 1.55), (1.7, 2.0), (2.4, 3.0), (3.05, 3.6)])
         self.assertEqual(rec["pieces"][0]["src"][2], 2.0, rec)
@@ -988,7 +1011,8 @@ class DubTest(unittest.TestCase):
         # no pause between the sentences: placed whole, from the line's start, with a note
         rec = place([(0.4, 3.6)], [(1.2, 1.7), (1.75, 2.4), (2.8, 3.3), (3.45, 4.0)])
         self.assertEqual([p["text"] for p in rec["pieces"]], [en], rec)
-        self.assertTrue(any("doesn't pause" in n_ for n_ in rec["notes"]), rec["notes"])
+        self.assertTrue(any("no safe pause" in n_ for n_ in rec["notes"]), rec["notes"])
+        self.assertIn("0.40 s early", rec["sync_review"][0])
         self.assertEqual(rec["issues"], [], rec)
         # the same, run together, with the only pause between two words of the first sentence (its own word times say
         # so): kept together, not cut there with "engineering" moved to the second (codex's review of the PR)

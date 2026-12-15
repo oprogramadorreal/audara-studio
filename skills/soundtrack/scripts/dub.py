@@ -396,8 +396,8 @@ def pause_between(x: np.ndarray, lo: float, hi: float, gap: tuple[float, float],
                   inner: list[tuple[float, float]] = (), ends: tuple[float, float] | None = None) -> tuple[float, float] | None:
     """The pause two sentences of a line are cut apart in, measured on the sound between lo and hi (seconds): of the
     quiet stretches there (every 10 ms frame SPEAKS_DB or more under the stretch's loud ones, MIN_PAUSE or longer,
-    speech on both sides), the one that overlaps the word times' own gap the most, else the nearest to it: the word
-    times are right more often than not, and a comma's pause or a stop consonant is quiet too. With `first`, between two
+    speech on both sides), the one that overlaps the word times' own gap the most. Away from that gap only a long
+    pause supports moving the words. Otherwise try a shorter break inside the gap itself. With `first`, between two
     lines (two recordings), the first one that reaches past the earlier line's last word time: a line can open on a
     sound with a longer quiet after it (a scoff, a sigh); 0.25 s or longer, as the silence between two recordings is
     and a stop consonant isn't. A stretch on a pause between two words of one sentence (`inner`, their word times'
@@ -447,8 +447,19 @@ def pause_between(x: np.ndarray, lo: float, hi: float, gap: tuple[float, float],
     after = [r for r in runs if r[1] > g0 and r[1] - r[0] >= 0.25] if first else []  # (not a stop consonant)
     if after:
         return after[0]
-    return max(runs, key=lambda r: ov(r, gap) if g1 <= g0 and ov(r, gap) > 0 else
+    best = max(runs, key=lambda r: ov(r, gap) if g1 <= g0 and ov(r, gap) > 0 else
                min(r[1], g1) - max(r[0], g0))  # (overlap; apart, minus the distance)
+    if first or (best[0] <= g1 and best[1] >= g0) or best[1] - best[0] >= 0.25:
+        return best
+    # A short dip away from the gap can be inside a word. Look ONLY inside the gap for room for the
+    # two fades: one quiet 10 ms frame on each side of the cut, measured as at the placed edges.
+    begin, finish = math.ceil(g0 * 1000), math.floor(g1 * 1000)
+    if ends is None or finish - begin < 20:
+        return None
+    ceiling = min(loud_db(x, ends[0], g0), loud_db(x, g1, ends[1])) - SPEAKS_DB
+    quiet, t = min((sounds_db(x, ms / 1000, (ms + 20) / 1000), ms)
+                   for ms in range(begin, finish - 19))
+    return (t / 1000, (t + 20) / 1000) if quiet <= ceiling else None
 
 
 def sound_edges(x: np.ndarray, lo: float, s0: float, s1: float, hi: float, floor: float) -> tuple[float, float]:
@@ -1996,8 +2007,10 @@ def cmd_place(a) -> dict:
             j += 1
             continue
         if got is None:
-            notes.append(f"line {A['line'] + 1}: the voice doesn't pause between \"{short(A['words'][-1]['w'], 20)}\" "
+            notes.append(f"line {A['line'] + 1}: the voice has no safe pause between \"{short(A['words'][-1]['w'], 20)}\" "
                          f"and \"{short(B['words'][0]['w'], 20)}\", so they are placed together, as one piece")
+            if B["why"] == "sentence":
+                A.setdefault("joined", []).append((B["words"][0], B["target"]))
             A["words"] = A["words"] + B["words"]
             A["orig_end"] = B["orig_end"]
             del pieces[j + 1]
@@ -2031,6 +2044,7 @@ def cmd_place(a) -> dict:
                      "for any missing), and each line then keeps to its own recording")
 
     # place, in order
+    sync_review = []
     cursor = 0.0
     placed = []
     for j, p in enumerate(pieces):
@@ -2067,6 +2081,13 @@ def cmd_place(a) -> dict:
             if start + sound > limit and limit > start:
                 tempo = min(TEMPO_MAX, sound / (limit - start))
         end = start + sound / tempo
+        for word, target in p.get("joined", []):
+            actual = start + (word["start"] - s0) / tempo
+            off = round(actual - target, 3)
+            if not -LEAD_MAX <= off <= SLIP_MAX:
+                sync_review.append(f"line {p['line'] + 1}: no safe pause before \"{short(word['w'], 30)}\". "
+                                   f"Joined at {actual:.2f} s, {abs(off):.2f} s {'early' if off < 0 else 'late'} "
+                                   f"for the cue at {target:.2f} s. Check the picture there.")
         # (the next sentence may start a little late; the video's end may not move at all)
         slip_next = (end + gap - nxt["target"]) if nxt is not None else max(0.0, end - (dur - END_ROOM))
         allowed = SLIP_MAX if nxt is not None else 0.0
@@ -2224,7 +2245,7 @@ def cmd_place(a) -> dict:
            "duration": round(dur, 4), "voice_sha256": vsha, "words_sha256": sha256(lang.placed),
            "bounds": {"lead_max": LEAD_MAX, "tempo_max": TEMPO_MAX, "slip_max": SLIP_MAX, "anchor_tol": ANCHOR_TOL},
            "pieces": placed, "anchors": [{k: x[k] for k in x if k != "word"} for x in anchors],
-           "levels": {str(i + 1): g for i, g in gains.items()}, "issues": issues, "notes": notes}
+           "levels": {str(i + 1): g for i, g in gains.items()}, "issues": issues, "notes": notes, "sync_review": sync_review}
     write_json(lang.placement, rec)
     report_place(v, lang, rec)
     return rec
@@ -2246,6 +2267,8 @@ def report_place(v: Video, lang: Lang, rec: dict, up_to_date: bool = False) -> N
     for x in rec.get("anchors") or []:
         if "off" in x:
             say(f"  anchor line {x['line']}: \"{x['translated']}\" {x['off']:+.2f} s from \"{x['original']}\"")
+    for msg in rec.get("sync_review") or []:
+        say(f"  check sync: {msg}")
     for n_ in rec.get("notes") or []:
         say(f"  note: {n_}")
     if rec.get("issues"):
@@ -2253,7 +2276,7 @@ def report_place(v: Video, lang: Lang, rec: dict, up_to_date: bool = False) -> N
         for x in rec["issues"]:
             say(f"    - {x}")
     else:
-        say("  No open issues: every sentence fits its place.")
+        say("  No open placement issues.")
 
 
 # ------------------------------------------------------------------------------------------------ mix
@@ -2467,6 +2490,7 @@ def cmd_verify(a) -> dict:
         stale = freshness(o, lang)
         fails += [f"not current: {x}" for x in stale]
         issues += pl.get("issues") or []
+        diags += pl.get("sync_review") or []
         late = [w for l in (read_json(lang.placed) or {}).get("lines") or [] for w in l.get("words") or []
                 if float(w.get("end", 0)) > d + 1e-3]
         if late:
