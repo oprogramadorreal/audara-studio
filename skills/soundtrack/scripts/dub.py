@@ -795,16 +795,20 @@ def voice_window(res: dict, layer) -> tuple[float, float]:
                 and r["at_samples"] < r["end_samples"])
 
     if block.get("file") and sampled(block):
-        lo, hi = block["at_samples"], block["end_samples"]
-        shift = lo - block["from_samples"]
+        # mix.py rounds at, from and duration separately. Allow one sample at a seam and against
+        # the named block's clock (comparing neighbours' clocks would let drift accumulate).
+        at = block["at_samples"]
+        shift = at - block["from_samples"]
         spans = sorted((r["at_samples"], r["end_samples"]) for r in rows
-                       if sampled(r) and r["at_samples"] - r["from_samples"] == shift)
-        for a, b in reversed(spans):
-            if b == lo:
-                lo = a
-        for a, b in spans:
-            if a == hi:
-                hi = b
+                       if sampled(r) and abs(r["at_samples"] - r["from_samples"] - shift) <= 1)
+        lo, hi = spans[0]
+        for a, b in spans[1:]:
+            if a <= hi + 1:
+                hi = max(hi, b)
+            elif hi <= at:
+                lo, hi = a, b
+            else:
+                break  # the continuous stretch containing the named block ends here
         return max(0, lo) / SR, hi / SR
     try:
         return max(0.0, float(block.get("at") or 0.0)), float(block["end"])

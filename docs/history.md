@@ -2950,7 +2950,11 @@ there too.
 `soundtrack/scripts/dub.py` now rejects those short dips away from the gap. On the same takes it found
 shorter breaks inside the gap in English, French and Japanese, within 6 ms of the reviewed edits. In
 German the consonant ran into the next vowel. The two sentences stay together, the second 2.31 s early.
-`place` and `verify` show the offset to check against the picture (references/dub.md). Automatically
-cutting through speech or ordering retakes on timing alone stayed out. One narration across 22 gain
-regions also needed a project workaround. Placement now follows the continuous recording across them.
+Trying the shorter cut everywhere would have split 15 other pairs that already played together, changing
+more voices and potentially costing another transcription for each.
+
+Thirty joined sentences in nine languages already started early. Only the picture tells which need to
+move, so `place` and `verify` report the offsets for review (references/dub.md). An explicit word anchor
+still holds. Placement also follows one continuous recording across gain changes, allowing a sample for
+rounding. The mix had 22 such regions and needed a project workaround to reach the second.
 The replay used existing takes without paid transcription. No change of taste. Long task evals stayed out.

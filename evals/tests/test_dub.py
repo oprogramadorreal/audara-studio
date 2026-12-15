@@ -806,9 +806,14 @@ class DubTest(unittest.TestCase):
         window = lambda rows: dub.voice_window({"voice": rows}, "voice[0]")
         self.assertEqual(window([a, b, c]), (1 / 3, 2))
         self.assertEqual(window([b, c, a]), (1 / 3, 2))
-        # A replay, a one-sample gap and an old record lacking sample positions all stop the window.
+        # Independent rounding in the mixer can shift a seam and a block's clock by one sample.
+        self.assertEqual(window([a, {**b, "at_samples": 32001}, c]), (1 / 3, 2))
+        self.assertEqual(window([a, {**b, "end_samples": 47999}, c]), (1 / 3, 2))
+        self.assertEqual(window([c, {**a, "end_samples": 32480}, b]), (1 / 3, 2))
+        self.assertEqual(window([c, a]), (1, 2))
+        # A replay, a 10 ms gap and an old record lacking sample positions all stop the window.
         for change in ({"file": "other.wav"}, {"from_samples": 0}, {"sample_rate": 44100},
-                       {"at_samples": 32001, "from_samples": 16001}, {"at_samples": None}):
+                       {"at_samples": 32480, "from_samples": 16480}, {"at_samples": None}):
             self.assertEqual(window([a, {**b, **change}, c]), (1 / 3, 2 / 3), change)
         self.assertEqual(window([{"at": 0.333, "end": 0.667}, b]), (0.333, 0.667))
 
@@ -907,6 +912,10 @@ class DubTest(unittest.TestCase):
         # word times 0.4 s late: no pause overlaps their gap, so the nearest
         x = sound([(0.0, 2.0), (2.4, 3.6)], 4.0)
         self.assertEqual(dub.pause_between(x, 1.8, 3.4, (2.4, 2.8)), (2.0, 2.4))
+        # A long pause still corrects drift when it misses the gap entirely. A short stop cannot.
+        for length, expected in [(0.25, (2.0, 2.25)), (0.24, None)]:
+            x = sound([(0.8, 2.0), (2.0 + length, 3.6)], 3.6)
+            self.assertEqual(dub.pause_between(x, 1.8, 3.4, (2.4, 2.8), ends=(0.8, 3.6)), expected)
         self.assertIsNone(dub.pause_between(tone(3.0), 1.8, 2.6, (2.0, 2.2)))
         # a window cut by rounding still measures a frame
         self.assertGreater(dub.sounds_db(tone(3.0), 2.02, 2.03), -40)

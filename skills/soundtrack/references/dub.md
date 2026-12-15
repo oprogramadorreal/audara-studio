@@ -162,8 +162,9 @@ frame), 48 kHz stereo, no clipped sample, the true peak under the ceiling, the m
 video's mix (files, times, gains), the original voice absent, every placed word inside the track, that it is
 made from what is there now (the translation, the respellings, the voice and its settings, the narration, the
 anchors and levels, the placement, the video's words and mix: a track made before any of them changed fails),
-the placement's open issues, the transcription and its words said twice; and, as things to listen to rather than failures, the loudness against the original
-(integrated, and 3-second stretches more than 3 LU apart) and the spread across languages. `--mp4` muxes each
+the placement's open issues, the transcription and its words said twice. It flags joined sentences to check against the picture,
+the loudness against the original (integrated, and 3-second stretches more than 3 LU apart) and the spread
+across languages for review. These warnings alone don't hold a track back. `--mp4` muxes each
 track on the final render in `out/<video>/dub/` to watch. Not checked by anything: the accent, the delivery,
 the translation's meaning. Say so in every hand-off: nobody has listened unless the director has.
 
