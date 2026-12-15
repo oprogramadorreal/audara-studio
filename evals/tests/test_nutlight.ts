@@ -250,6 +250,20 @@ for (const suit of [false, true]) {
     assert.deepEqual(moving, held);
   }
 
+  if (!suit) {
+    // Chest, vest and backpack straps have the same bounds. Check them
+    // in drawing order so a matching chest cannot stand in for the gear.
+    const dressed = new Squirrel({ ...CAST.amber, gear: { vest: true, backpack: true } });
+    const layers = [dressed.parts.front, dressed.parts.vestFront, dressed.parts.straps];
+    for (const turn of [0, .081, .9]) {
+      sprites.length = 0;
+      dressed.draw(stage, 0, 0, { ...POSE.stand, turn }, { view: 'front', light: false, screen: true, flat: 1 });
+      const group = sprites.filter(a => a.w === chest.w && a.h === chest.h);
+      assert.deepEqual(group, layers);
+      group.forEach((a, i) => assert.equal(a === layers[i], turn === 0));
+    }
+  }
+
   // A table shared by several characters. The far hand can already
   // be above the chin. Queue each selected hand exactly once.
   for (const view of ['side', 'front', 'back']) for (const from of ['elbow', 'wrist']) {
