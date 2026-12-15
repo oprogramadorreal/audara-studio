@@ -795,6 +795,23 @@ class DubTest(unittest.TestCase):
         self.assertNotIn("Antes", tr)
         self.assertNotIn("Después", tr)
 
+    def test_17_gain_changes_in_one_narration(self):
+        # A single recording split into gain regions, 16,000 samples late throughout despite the rounded seconds.
+        a = {"file": "voice.wav", "sample_rate": 48000, "at": 0.333, "from": 0, "end": 0.667,
+             "at_samples": 16000, "from_samples": 0, "end_samples": 32000}
+        b = {**a, "at": 0.667, "from": 0.333, "end": 1, "gain_db": 1,
+             "at_samples": 32000, "from_samples": 16000, "end_samples": 48000}
+        c = {**a, "at": 1, "from": 0.667, "end": 2, "gain_db": -1,
+             "at_samples": 48000, "from_samples": 32000, "end_samples": 96000}
+        window = lambda rows: dub.voice_window({"voice": rows}, "voice[0]")
+        self.assertEqual(window([a, b, c]), (1 / 3, 2))
+        self.assertEqual(window([b, c, a]), (1 / 3, 2))
+        # A replay, a one-sample gap and an old record lacking sample positions all stop the window.
+        for change in ({"file": "other.wav"}, {"from_samples": 0}, {"sample_rate": 44100},
+                       {"at_samples": 32001, "from_samples": 16001}, {"at_samples": None}):
+            self.assertEqual(window([a, {**b, **change}, c]), (1 / 3, 2 / 3), change)
+        self.assertEqual(window([{"at": 0.333, "end": 0.667}, b]), (0.333, 0.667))
+
     def test_17_nothing_after_a_shorter_renders_end(self):
         """A 10 s mix and a 5 s final render: a sentence at 6 s, which the video never plays, isn't dubbed (codex's
         sixth review). In-process, on a synthetic project."""

@@ -774,8 +774,29 @@ def voice_window(res: dict, layer) -> tuple[float, float]:
     i = int(m.group(1) or 0) if m else -1
     if not 0 <= i < len(rows) or not isinstance(rows[i], dict):
         return 0.0, math.inf
+    # The mixer names the first block timed to these words. A gain change can split one recording into many
+    # blocks, in any order. Join only continuations on the same clock, before rounding to milliseconds.
+    block = rows[i]
+
+    def sampled(r):
+        return (isinstance(r, dict) and r.get("file") == block.get("file") and r.get("sample_rate") == SR
+                and all(type(r.get(k)) is int for k in ("at_samples", "from_samples", "end_samples"))
+                and r["at_samples"] < r["end_samples"])
+
+    if block.get("file") and sampled(block):
+        lo, hi = block["at_samples"], block["end_samples"]
+        shift = lo - block["from_samples"]
+        spans = sorted((r["at_samples"], r["end_samples"]) for r in rows
+                       if sampled(r) and r["at_samples"] - r["from_samples"] == shift)
+        for a, b in reversed(spans):
+            if b == lo:
+                lo = a
+        for a, b in spans:
+            if a == hi:
+                hi = b
+        return max(0, lo) / SR, hi / SR
     try:
-        return max(0.0, float(rows[i].get("at") or 0.0)), float(rows[i]["end"])
+        return max(0.0, float(block.get("at") or 0.0)), float(block["end"])
     except (KeyError, TypeError, ValueError):
         return 0.0, math.inf
 
