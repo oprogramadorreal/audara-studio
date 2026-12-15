@@ -614,7 +614,11 @@ export function planetPass() {
           vec3 q = rotM * n;
           vec3 dq = q - hotDir;
           float h = fbm(q * surfScale + seed, 5) + hotLand * exp(-dot(dq, dq) * hotR2inv * 0.02);
-          float land = smoothstep(landLevel - 0.012, landLevel + 0.012, h);
+          // Project a pixel onto the coast. A fixed height threshold
+          // turned into steps on small globes, especially near the limb.
+          float coastPx = abs(surfScale) / (max(invAA, 1.0) * (0.26 + 0.74 * n.z));
+          float shore = clamp(2.5 * coastPx, 0.012, 0.15);
+          float land = smoothstep(landLevel - shore, landLevel + shore, h);
           float h2 = fbm(q * surfScale * 3.3 + 7.0 + seed, 3);
           vec3 ground = mix(cLand, cLand2, sat(0.5 + h2 * 1.4));
           ground = mix(ground, cField, smoothstep(landLevel + 0.24, landLevel + 0.42, h) * 0.4); // high inland: ochre

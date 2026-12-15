@@ -2388,9 +2388,10 @@ function paintSuitFront(c: C2, slim: number, turn = 0) {
 }
 function paintCuff(c: C2) {
   const g = GEAR;
-  c.save(); c.clip(smooth([[-4,-26],[4,-26],[4,26],[-4,26]], true, .16));
-  gradL(c, 0, -26, 0, 26, [[0,g.suitLit],[.19,g.suitTrim],[.35,mixs(g.suitTrim,g.stripe,.8)],[.5,g.suitTrim],[1,g.suitLit]]);
-  c.fillStyle = g.suit; c.fillRect(-5, -28, 2, 56); c.restore();
+  const band = new Path2D('M-9 -26 Q-1 0 -9 26 L2 26 Q11 0 2 -26Z');
+  c.save(); c.clip(band);
+  gradL(c, 0, -26, 0, 26, [[0,g.suitLit],[.18,g.suitTrim],[.32,mixs(g.suitTrim,g.stripe,.82)],[.52,g.suitTrim],[1,g.suitLit]]);
+  c.lineWidth = 2.5; c.strokeStyle = g.suit; c.stroke(band); c.restore();
 }
 function paintToolbox(c: C2) {
   const g = GEAR;
@@ -2504,6 +2505,15 @@ function paintSleeve(c: C2, f: FurPalette, suit: boolean, arm: ArmSolved, knots:
     const on = smootherstep(.04, .33, u) * (1 - smootherstep(.74, .98, u));
     return .37 * on * clamp((n.nx * lx - n.ny) / .55, -1, 1);
   });
+  if (suit) {
+    // Reflected light travels along the outer sleeve. Keep it off the
+    // shoulder seam and the wrist, where the separate cuff takes over.
+    const gleam = c.createLinearGradient(x, y, wx, wy);
+    gleam.addColorStop(0, css(GEAR.suitTrim, 0));
+    gleam.addColorStop(.63, css(GEAR.suitTrim, .43));
+    gleam.addColorStop(1, css(GEAR.suitTrim, 0));
+    c.save(); c.translate(lx, -2.6); c.fillStyle = gleam; c.fill(hull); c.restore();
+  }
   c.save(); c.clip(hull);
   c.fillStyle = suit ? GEAR.suit : T.plane;
   c.fill(hull);
@@ -2729,7 +2739,7 @@ export class Squirrel {
         ['suitFront', FW, 262, FX, 250, (c) => paintSuitFront(c, slim), 0.45],
         ['suitThigh', TW, 136, TX, 62, (c) => paintSuitThigh(c, slim)],
         ['suitThighFront', 128, 146, 64, 73, (c) => paintSuitThighFront(c, slim)],
-        ['cuff', 10, 54, 5, 27, (c) => paintCuff(c)],
+        ['cuff', 18, 56, 10, 28, (c) => paintCuff(c)],
       );
     }
     L.push(['toolbox', 124, 88, 62, 44, (c) => paintToolbox(c), 0.3]);
@@ -3146,13 +3156,15 @@ export class Squirrel {
             c.fillStyle = '#000'; c.fill(frontShape(this.slim));
           }
         });
-        put(arm, [x,y], 0, { scale, tint: tn, alpha });
+        put(arm, [x,y], 0, { scale, tint: tn, alpha, srcRim: g.suit ? .46 : 0 });
       }
       if (part === 1) return;
-      // the suit's cuff, across the forearm a little above the wrist (its tangent: the spine's normal turned back)
-      if (g.suit && P2.cuff && K.length > 3) {
-        let j = m; while (j > 1 && Math.hypot(K[j]!.x - K[m]!.x, K[j]!.y - K[m]!.y) < 12) j--;
-        const n = K[j]!; put(P2.cuff, [n.x, n.y], Math.atan2(n.nx, -n.ny), { sy: n.r / 26, tint: tn, alpha });
+      if (g.suit && P2.cuff) {
+        // Ride the forearm itself. Snapping to the first knot a fixed
+        // distance from the wrist slid the band back a step on each bend.
+        const [x, y] = A.wrist, d = Math.min(15, .45 * Math.hypot(x - A.elbow[0], y - A.elbow[1]));
+        put(P2.cuff, [x - d * Math.cos(A.a2), y - d * Math.sin(A.a2)], A.a2,
+          { sy: (K[m]!.r + 2.5) / 26, tint: tn, alpha });
       }
       // from the front a resting paw hangs from the wrist toward the ground (reference 01's paws at the chest)
       if (paw) put(paw, A.wrist, A.aPaw, { tint: tn, alpha, sy: A === R.armF ? 1 + .13 * R.quarter : 1 });
@@ -3280,7 +3292,7 @@ export class Squirrel {
       for (const A of [R.armF, R.armN]) armCast(layers, A, A === R.armN ? rk : rkF);
       if (!o.noLegs) {
         // (one art, drawn for the +x side: mirrored on the other)
-        for (const L of [R.legF, R.legN]) put(g.suit ? P2.suitThighFront ?? P2.thighFront : P2.thighFront, L.hip, 0, { sx: L === R.legF ? -(1 + R.quarter * .34) : 1 - .34 * R.quarter, sy: 1 + R.quarter * (L === R.legF ? .105 : .04) });
+        for (const L of [R.legF, R.legN]) put(g.suit ? P2.suitThighFront ?? P2.thighFront : P2.thighFront, L.hip, 0, { sx: L === R.legF ? -(1 + R.quarter * .34) : 1 - .34 * R.quarter, sy: 1 + R.quarter * (L === R.legF ? .105 : .04), srcRim: g.suit ? .28 : undefined });
         // (flat on their soles: the sole is the art's lower edge)
         const turn = R.quarter;
         const feet = !turn || !P2.footFront ? P2.footFront : st.redraw(92, 40, 46, 38, this.res,
