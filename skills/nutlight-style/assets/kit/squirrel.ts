@@ -243,12 +243,14 @@ export interface SqPose {
   pointN: number;
   thighN: number; thighF: number;   // thigh swing (+ forward)
   footN: number; footF: number;     // foot pitch (absolute; 0 flat)
+  /** The weight up on the feet, exposing the ankle. Set by walk and walkTo. */
+  gait?: number;
   /** foot lift off the ground (u), walking */
   stepN: number; stepF: number;
   /** a foot held where it stands while the body moves over it (absent or null: the leg hangs from its thigh's angle,
    * as above): where its heel is, in rig units from where it rests in POSE.stand ([0, 0] is the standing foot; + x
    * forward, + y down, so a lifted foot is − y). From the side the leg turns to that point and its haunch gives along
-   * its length (the knee nobody sees: 0.6 to 1.6 of its length; past that the foot follows the leg), and the thigh's
+   * its length (0.6 to 1.6 at rest, up to 2.46 on the ankle in a stride), and the thigh's
    * angle and the step are not read; from the front the step still is. walk(), walkTo() and hop() set it, and aimed()
    * and alive() plant a foot that has none where the pose's own leg puts it: a change to dx, dy, lift, lean or a step
    * made after them leaves that foot where it was (the leg gives toward it), so aimed() comes after the pose is made
@@ -324,10 +326,8 @@ export const POSE = {
 export type PoseKey = keyof typeof POSE;
 
 // ---- a planted foot (the pose's plantN / plantF): the leg that reaches it ------------------------------------------
-/** how far a planted leg's haunch gives along its length (the knee nobody sees): exactly what its plant asks from 0.68
- * to 1.48, which is all a walk's and a run's steps ask of it (a run folds its leg as the heel comes up behind, and
- * its body rides high over the foot that pushes it off: the haunch stays down on that foot and the body is seen to
- * lift off it, which is the leg at work), and softly from there toward these limits */
+/** The haunch can give a little way. Rising into a step uncovers the
+ * ankle too, adding its own length to the reach of a planted leg. */
 const LEG_GIVE = [0.6, 1.6] as const;
 /** a heel from its hip, for a leg at angle a (the lean less 0.6 of the thigh) whose haunch is k of its length */
 const heelFrom = (a: number, k = 1): Pt => { const c = Math.cos(a), s = Math.sin(a), y = SK.heel[1] * k; return [SK.heel[0] * c - y * s, SK.heel[0] * s + y * c]; };
@@ -337,11 +337,11 @@ const restHeel = (near: boolean, slim: number): Pt => {
   return [h[0] * slim + r[0], h[1] - BASE_POSE.lift + r[1]];
 };
 /** the leg from `hip` whose heel is at `plant` (from the standing heel), as near as its give allows: its angle, its give */
-const legTo = (near: boolean, slim: number, plant: Pt, hip: Pt): [number, number] => {
+const legTo = (near: boolean, slim: number, plant: Pt, hip: Pt, stride = 0): [number, number] => {
   const r = restHeel(near, slim), hx = r[0] + plant[0] - hip[0], hy = r[1] + plant[1] - hip[1];
   // (a leg asked for more than its give comes up to the limit without a jolt, and its foot leaves the plant by the rest)
   const need = Math.sqrt(Math.max(0, hx * hx + hy * hy - SK.heel[0] * SK.heel[0])) / SK.heel[1];
-  const k = need >= 1 ? 1 + softLimit(need - 1, LEG_GIVE[1] - 1, 0.8) : 1 - softLimit(1 - need, 1 - LEG_GIVE[0], 0.8);
+  const k = need >= 1 ? 1 + softLimit(need - 1, LEG_GIVE[1] - 1 + .86 * stride, 0.87) : 1 - softLimit(1 - need, 1 - LEG_GIVE[0], 0.8);
   return [Math.atan2(hy, hx) - Math.atan2(SK.heel[1] * k, SK.heel[0]), k];
 };
 /** how near the ground (u, above or under it) a standing leg's own heel is put on it; from twice that it is left where
@@ -425,6 +425,7 @@ function mixBy(a: SqPose, b: SqPose, k: number, turnDwell: number, plain: boolea
   }
   o.armN = lerpArm(a.armN, b.armN, k); o.armF = lerpArm(a.armF, b.armF, k);
   o.reachKF = lerp(armK(a, 'F'), armK(b, 'F'), k);
+  if (a.gait !== undefined || b.gait !== undefined) o.gait = lerp(a.gait ?? 0, b.gait ?? 0, k);
   if (a.tailBend !== undefined || b.tailBend !== undefined) o.tailBend = lerp(a.tailBend ?? 0, b.tailBend ?? 0, k);
   [o.reachN, o.reachNw] = mixReach(a.reachN, b.reachN, a.reachNw, b.reachNw, k, plain);
   [o.reachF, o.reachFw] = mixReach(a.reachF, b.reachF, a.reachFw, b.reachFw, k, plain);
@@ -493,7 +494,7 @@ function keysAt(t: number, ks: [number, SqPose][], blend: number, o: { plain?: b
     for (let i = 1; i < ks.length; i++) {
       const [ti, pi] = ks[i]!, b = Math.min(blend, Math.max(0.05, ti - ks[i - 1]![0]));
       if (t <= ti - b) break;
-      // (the turn's dwell from the blend's length: about 0.1 s of the 62° head)
+      // Linger longer in the middle of a quick turn.
       p = mixBy(p, pi, smootherstep(ti - b, ti, t), clamp(0.32 / b, 0.2, 0.85), true);
     }
     return p;
@@ -546,6 +547,7 @@ function keysAt(t: number, ks: [number, SqPose][], blend: number, o: { plain?: b
       const wH = bh > 1e-6 ? weighty(t - (th - bh), bh, 0, ACT.over) : kH, wB = bb > 1e-6 ? weighty(t - (tb - bb), bb, big, 0) : kB;
       m = { ...mixPose(a, pi, kA, dwell) };
       for (const f of BODY_F) m[f] = lerp(a[f], pi[f], kB);
+      if (a.gait !== undefined || pi.gait !== undefined) m.gait = lerp(a.gait ?? 0, pi.gait ?? 0, kB);
       if (a.tailBend !== undefined || pi.tailBend !== undefined) m.tailBend = lerp(a.tailBend ?? 0, pi.tailBend ?? 0, kB);
       m.ears = lerp(a.ears, pi.ears, kH); m.earTwitch = lerp(a.earTwitch, pi.earTwitch, kH); m.mouth = lerp(a.mouth, pi.mouth, kM);
       m.lean = lerp(a.lean, pi.lean, wB);
@@ -758,8 +760,8 @@ export function typing(p: SqPose, t: number, k = 1, seed = 0): SqPose {
  * dash takes quicker steps again). From the front a foot shows a step only by its lift (the pose's stepN /
  * stepF, which the side view does not read from a planted foot): `front` times the heel's, to `frontMax` u. */
 const GAIT = {
-  stance: [56, 66], duty: 0.56, peel: 0.38, ahead: [14, 26], aheadK: 0.27, toe: [75, 18] as Pt, pitch: [0.2, 0.34], clear: [10, 17], toes: [0.24, 0.34], trail: [0.2, 1],
-  lean: [0.15, 0.4], rock: [0.02, 0.07], ride: [6, 21], bob: [5.5, 8.5], squash: [0.016, 0.05],
+  stance: [65, 75], duty: 0.56, peel: 0.38, ahead: [32, 42], aheadK: 0.48, toe: [64, 18] as Pt, pitch: [0.2, 0.34], clear: [23, 35], toes: [0.24, 0.34], trail: [0.2, 1],
+  lean: [0.15, 0.4], rock: [0.02, 0.07], ride: [42, 53], bob: [9.5, 13], squash: [0.016, 0.05],
   pace: [200, 480], cad: 4, long: 150, front: 1.5, frontMax: 24,
 } as const;
 /** a pair of GAIT at `run` (0 a walk … 1 a run) */
@@ -831,10 +833,12 @@ function walkBody(c: number, w: number, m: number, q = 1, duty: number = GAIT.du
     ({ sh: lerp(a.sh, sh, w) - swing * sw * Math.cos(A - lag), el: lerp(a.el, el, w) + 0.35 * swing * sw * Math.cos(A - lag - 0.4) });
   return {
     ...s,
+    gait: w,
     lean: G(GAIT.lean) * w + G(GAIT.rock) * mq * Math.cos(2 * A - at - 2.5),
     lift: s.lift + w * (G(GAIT.ride) - G(GAIT.bob) * m * Math.pow(q, 1.5) * Math.cos(2 * A - at) - 0.5 * mq * Math.cos(A - 0.3)),
     sy: 1 - G(GAIT.squash) * mq * Math.cos(2 * A - at - 0.55),
-    armN: arm(s.armN, 0.3 - 0.75 * run, 0.75 + 0.95 * run, 0.34 + 0.26 * run, 0.35), armF: arm(s.armF, 0.24 - 0.7 * run, 0.8 + 0.9 * run, -0.3 - 0.24 * run, 0.5),
+    armN: arm(s.armN, -.13 - .43 * run, 1.22 + .42 * run, .55 + .16 * run, .39),
+    armF: arm(s.armF, -.12 - .38 * run, 1.3 + .38 * run, -.5 - .19 * run, .49),
     head: -(0.03 + 0.25 * run) * w + (0.014 + 0.026 * run) * mq * Math.cos(2 * A - at - 1.1) + 0.008 * m * Math.cos(A - 1.3),
     ears: -(0.12 + 0.3 * run) * w + (0.07 + 0.11 * run) * mq * Math.cos(2 * A - at - 1.3),
     tail: (0.2 * run - 0.03) * w + 0.045 * m * Math.cos(A - 0.9) + (0.012 + 0.03 * run) * mq * Math.cos(2 * A - at - 1.2),
@@ -1056,8 +1060,8 @@ const SK = {
   hipN: [-4, -58] as Pt, hipF: [-16, -62] as Pt,
   tailBase: [-72, -4] as Pt, tailBaseBack: [-88, -24] as Pt,
   upper: 64, fore: 58, paw: 20,
-  // the arm's tube: its radius at the shoulder, the elbow and the wrist (× √reachK), the elbow's rounding
-  rSh: 23, rEl: 26, rWr: 20,
+  // arm radii for the shoulder, elbow and wrist
+  rSh: 26, rEl: 26, rWr: 18,
   // on the head (origin: the neck), profile
   head: [4, -94] as Pt, eye: [52, -94] as Pt, nose: [114, -54] as Pt, mouth: [102, -30] as Pt, lip: [110, -42] as Pt,
   earN: [-34, -159] as Pt, earF: [24, -157] as Pt, tuft: [34, -176] as Pt,
@@ -1973,7 +1977,7 @@ function paintFoot(c: C2, f: FurPalette) {
   c.fillStyle = pawTone(f); c.fill(foot);
   c.save(); c.clip(foot);
   c.fillStyle = T.plane; c.fill(smooth([[-20, 12], [10, 11], [40, 12], [70, 10], [74, 30], [-22, 30]], true, 0.5));
-  c.fillStyle = T.crease; c.fill(smooth([[11, -24], [12.5, -6], [10, 5], [4, 12], [-3, 16.5], [-12, 26], [-26, 26], [-26, -24]], true, 0.5));
+  gradL(c, 0, -18, 4, 3, [[0, css(T.crease, .52)], [1, css(T.crease, 0)]]);
   c.fillStyle = digitTone(f);
   c.fill(wedge([33, -7], [42, 3], [40.6, 17.3], 2.6, 0.6));
   c.fill(wedge([46, -2], [54, 6], [52.6, 17.3], 2.6, 0.6));
@@ -2409,6 +2413,7 @@ export interface Joints {
   /** world points (eye: the near eye; mouth: the middle of the lips) */
   head: Pt; eye: Pt; nose: Pt; mouth: Pt; pawN: Pt; pawF: Pt; tip: Pt; neck: Pt; chest: Pt; tailTop: Pt;
   shoulderN: Pt; shoulderF: Pt; elbowN: Pt; elbowF: Pt; wristN: Pt; wristF: Pt;
+  heelN: Pt; heelF: Pt;
   grip: Pt;
   /** the scale in use */
   s: number;
@@ -2419,7 +2424,7 @@ export interface Reach { pt: Pt; ok: boolean; short: number }
 /** The baked parts. A scene's second pass over a prop can keep just
  * upper, fore and pawPoint for an arm. The arm itself is drawn in motion. */
 interface Parts {
-  earN: Art; earF: Art; tuft?: Art; body: Art; back: Art; thigh: Art; foot: Art;
+  earN: Art; earF: Art; tuft?: Art; body: Art; back: Art; thigh: Art; foot: Art; ankle: Art;
   upper: Art; fore: Art; paw: Art; pawPoint: Art; tail: Art; tailBack: Art;
   glintT?: Art;
   front: Art; quarter: Art; thighFront: Art; footFront: Art;
@@ -2504,6 +2509,15 @@ export class Squirrel {
       ['thighFront', 104, 128, 52, 64, (c) => paintThighFront(c, f, slim)],
       ['earN', 90, 136, 45, 126, (c) => paintEar(c, f, false), 0.55],
       ['earF', 90, 136, 45, 126, (c) => paintEar(c, f, true), 0.3],
+      ['ankle', 66, 90, 33, 74, c => {
+        const T = furTones(f);
+        const shin = new Path2D('M-9 -1 C-21 -19 -36 -47 -20 -65 C4 -84 32 -67 27 -43 Q19 -21 20 -2 Q3 13 -9 -1Z');
+        c.save(); c.clip(shin);
+        gradL(c, -12, -52, 0, 6, g.suit
+          ? [[0, GEAR.suitLit], [1, GEAR.suit]]
+          : [[0, T.crease], [.55, T.plane], [.85, pawTone(f)], [1, pawTone(f)]]);
+        c.restore();
+      }],
       ['foot', 92, 42, 20, 21, (c) => paintFoot(c, f)],
       ['footFront', 92, 40, 46, 38, (c) => paintFootFront(c, f)],
       ['upper', 36, 36, 18, 18, c => { c.fillStyle = furTones(f).plane; c.fill(ell(0, 0, 16, 16)); }],
@@ -2542,7 +2556,7 @@ export class Squirrel {
     const opt = (k: string) => arts[k];
     this.parts = {
       earN: arts.earN!, earF: arts.earF!, tuft: opt('tuft'),
-      body: arts.body!, back: arts.back!, thigh: arts.thigh!, foot: arts.foot!,
+      body: arts.body!, back: arts.back!, thigh: arts.thigh!, foot: arts.foot!, ankle: arts.ankle!,
       upper: arts.upper!, fore: arts.fore!, paw: arts.paw!, pawPoint: arts.pawPoint!, tail: arts.tail!, tailBack: arts.tailBack!,
       glintT: opt('glintT'),
       front: arts.front!, quarter: arts.quarter!, thighFront: arts.thighFront!, footFront: arts.footFront!,
@@ -2669,7 +2683,7 @@ export class Squirrel {
     const hipN = onSeat(front ? SKF.hipN : SK.hipN), hipF = onSeat(front ? SKF.hipF : SK.hipF);
     const leg = (hip: Pt, th: number, foot: number, step: number, near: boolean, plant?: Pt | null) => {
       // (a planted foot, the pose's plantN / plantF: the leg turns to it and gives along its length, k)
-      const to = plant && !front ? legTo(near, this.slim, plant, hip) : null;
+      const to = plant && !front ? legTo(near, this.slim, plant, hip, clamp(p.gait ?? 0)) : null;
       let a = to ? to[0] : lean - th * 0.6, k = to ? to[1] : 1;
       if (!to && !front) {
         // (a leg that hangs from its thigh's angle, near the ground: it stands on it, standOn(), giving as a planted
@@ -2776,7 +2790,7 @@ export class Squirrel {
       pawN: W2(addP(R.armN.wrist, [d[0]! * SK.paw, d[1]! * SK.paw])), pawF: W2(addP(R.armF.wrist, [df[0]! * SK.paw, df[1]! * SK.paw])), tip: W2(addP(R.armN.wrist, [d[0]! * tipLen, d[1]! * tipLen])),
       chest: W2(addP(R.root, rotP([(view === 'front' ? 0 : 40) * this.slim, -150 * TORSO], R.lean))), tailTop: W2(addP(R.tailBase, rotP(onTail(PLUME_TOP, view, p), this.tailRot(p, R.lean, view === 'back')))),
       shoulderN: W2(R.armN.sh), shoulderF: W2(R.armF.sh), elbowN: W2(R.armN.elbow), elbowF: W2(R.armF.elbow),
-      wristN: W2(R.armN.wrist), wristF: W2(R.armF.wrist), grip: W2(grip(R.armN)), s,
+      wristN: W2(R.armN.wrist), wristF: W2(R.armF.wrist), grip: W2(grip(R.armN)), heelN: W2(R.legN.heel), heelF: W2(R.legF.heel), s,
     };
   }
 
@@ -2892,11 +2906,23 @@ export class Squirrel {
       }
     };
     const g = this.spec.gear ?? {};
+    // The arm, the shadow on the chest and the shadow on the tail use the
+    // same outline. Each spine only needs solving once in a sample.
+    const limbs = new Map<ArmSolved, Knot[]>();
+    const spine = (A: ArmSolved, k: number) => {
+      let knots = limbs.get(A);
+      if (!knots) {
+        const th = Math.sqrt(k) * (front ? .98 : 1);
+        knots = armKnots(A.sh, A.elbow, A.wrist, (front ? 23 : SK.rSh) * th, SK.rEl * th, SK.rWr * Math.sqrt(th));
+        limbs.set(A, knots);
+      }
+      return knots;
+    };
     // Keep the upper arm behind the face. A raised forearm can then come
     // forward over the cheek, driven by the very same elbow and wrist.
     const tube = (A: ArmSolved, k: number, tn: Col | undefined, paw: Art | null, out: 1 | -1 = 1, part: 0 | 1 | 2 = 0, alpha = 1) => {
       const th = Math.sqrt(k) * (front ? .98 : 1);
-      const K = armKnots(A.sh, A.elbow, A.wrist, (front ? 23 : 26) * th, SK.rEl * th, 18 * Math.sqrt(th));
+      const K = spine(A, k);
       const m = K.length - 1;
       if (P2.upper && P2.fore) {
         const xs = [A.sh[0], A.elbow[0], A.wrist[0]], ys = [A.sh[1], A.elbow[1], A.wrist[1]];
@@ -2927,13 +2953,13 @@ export class Squirrel {
     // its alpha down), so it never comes or goes in one frame.
     // (the arm's shape as rounds a little under its knots and its paw; `far`: how much further down they fall)
     const castRounds = (A: ReturnType<Squirrel['solve']>['armN'], k: number, far = 1) => {
-      const th = Math.sqrt(k) * (front ? .98 : 1), K = armKnots(A.sh, A.elbow, A.wrist, (front ? 23 : 26) * th, SK.rEl * th, 18 * Math.sqrt(th)), m = K.length - 1;
+      const K = spine(A, k), m = K.length - 1;
       const cs: { x: number; y: number; r: number }[] = [];
       for (let i = 0; i <= m; i += 2) {
         const n = K[i]!, e = smootherstep(ARM_CAST.from[0], ARM_CAST.from[1], i / Math.max(1, m));
         if (e > 0.02) cs.push({ x: n.x + (front ? 0 : ARM_CAST.dx) * e * n.r, y: n.y + ARM_CAST.dy * far * e * n.r, r: n.r });
       }
-      const aP = o.hold && !front && A === R.armN ? A.a2 : A.aPaw, d = [Math.cos(aP), Math.sin(aP)], rw = SK.rWr * th;
+      const aP = o.hold && !front && A === R.armN ? A.a2 : A.aPaw, d = [Math.cos(aP), Math.sin(aP)], rw = K[m]!.r;
       for (const [t, r] of ARM_CAST.paw) cs.push({ x: A.wrist[0] + d[0]! * t + (front ? 0 : ARM_CAST.dx) * rw, y: A.wrist[1] + d[1]! * t + ARM_CAST.dy * far * rw, r });
       return cs;
     };
@@ -3057,23 +3083,29 @@ export class Squirrel {
       if (ovN > 0) tube(R.armN, rk, undefined, pawN, 1, 2, ovN);
       return;
     }
-    // 2 far ear, far arm, far leg (behind the body)
-    // the haunch from the side: a big mass of the body, so it turns with its leg only part of the way (THIGH_TURN) and
-    // stays ON its foot (its ankle on the heel): standing it is the pear's rear, in a stride it slides along the body
-    // with the foot and opens behind it as the leg trails, sitting it lies forward into the lap, and it never swings
-    // down through the seat
-    const haunch = (L: { a: number; heel: Pt }, o2: { tint?: Col; sx?: number } = {}) => {
-      const sw = L.a - R.lean - THIGH_REST.a, th = R.lean + THIGH_REST.a + lerp(THIGH_TURN[0], THIGH_TURN[1], smootherstep(-0.2, 0.2, sw)) * sw, q = rotP(SK.heel, th);
-      put(g.suit ? P2.suitThigh : P2.thigh, [L.heel[0] - q[0], L.heel[1] - q[1]], th, o2);
+    // In a stride the haunch rolls over the planted foot. The ankle spans
+    // what opens up between them, so its sole stays on the same ground mark.
+    const gait = clamp(p.gait ?? 0);
+    const leg = (L: typeof R.legN, near: boolean) => {
+      const tint = near ? undefined : mul(FAR_TINT);
+      const sw = L.a - R.lean - THIGH_REST.a;
+      const th = R.lean + THIGH_REST.a + lerp(THIGH_TURN[0], THIGH_TURN[1], smootherstep(-.2, .2, sw)) * sw;
+      const q = rotP(SK.heel, th);
+      const rest: Pt = [L.heel[0] - q[0], L.heel[1] - q[1]];
+      const high: Pt = [lerp(L.hip[0], rest[0], .74) + 6, lerp(L.hip[1], rest[1], .32) - 1];
+      const hip = lerpP(rest, high, gait), dx = L.heel[0] - hip[0], dy = L.heel[1] - hip[1];
+      if (gait > 0 && P2.thigh) put(P2.ankle, L.heel, -Math.atan2(dx, dy), {
+        tint, sx: .95 * gait, sy: Math.hypot(dx, dy) / 70,
+      });
+      put(P2.foot, L.heel, L.footA, { tint });
+      put(g.suit ? P2.suitThigh : P2.thigh, hip, th, {
+        tint, sx: (near ? 1 : .82) * (1 - .16 * gait), sy: 1 - .15 * gait,
+      });
     };
     const farUp = !back && R.armF.wrist[1] < R.neck[1] - 10 && R.armF.wrist[0] < R.neck[0]; // a far paw raised behind the crown (cheer)
     const farArm = () => tube(R.armF, rkF, mul(FAR_TINT), P2.paw);
     if (!back) {
-      if (!o.noLegs) {
-        // (the far haunch a little narrower, so at rest all of it hides behind the body, whose back the near one's is)
-        put(P2.foot, R.legF.heel, R.legF.footA, { tint: mul(FAR_TINT) });
-        haunch(R.legF, { tint: mul(FAR_TINT), sx: 0.82 });
-      }
+      if (!o.noLegs) leg(R.legF, false);
       if (!farUp) farArm();
     } else farArm();
     // 3 the body (and what it wears)
@@ -3085,16 +3117,12 @@ export class Squirrel {
     // (the pack over the body's shadow, then its own: a paw reaching back casts on the pack, never the fur's tone on it)
     if (g.backpack && !back) { put(P2.backpack, R.root, R.lean, { sy: R.sy, counter: false }); armCast([P2.backpack], R.armN, rk); }
     // 4 near leg
-    if (!back && !o.noLegs) {
-      put(P2.foot, R.legN.heel, R.legN.footA);
-      haunch(R.legN);
-    }
+    if (!back && !o.noLegs) leg(R.legN, true);
     // 5 the head: profile or turned, eyes, lids, mouth, ears, gear
     this.drawHead(st, put, R, p, ex, false, hk, catchlight);
     // a far paw raised up behind the crown (cheer) shows over the back of the head
     if (farUp) farArm();
     // 6 the near arm (in front of the body) and what it holds
-    // (a stretched arm thickens with it, √reachK, so it stays one limb as thick as the references' raised arm)
     if (o.hold) {
       tube(R.armN, rk, undefined, null);
       // never mirrored (a held sheet's writing must read): sx = face undoes the facing's flip

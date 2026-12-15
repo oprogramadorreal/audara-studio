@@ -16,7 +16,7 @@ await Bun.write(path.join(dir, 'engine/gl.ts'), 'export const W = 1920, H = 1080
 await Bun.write(path.join(dir, 'engine/post.ts'), 'export const DEFAULT_POST = {}');
 await Bun.write(path.join(dir, 'kit/art.ts'), 'export const Atlas = null, smooth = null');
 await Bun.write(path.join(dir, 'kit/stage.ts'), 'export const SOURCE = {}');
-const { Squirrel, CAST, POSE, withPose, mixPose, poseKeys, headTurn, heldTurn } = await import(path.join(dir, 'kit/squirrel.ts'));
+const { Squirrel, CAST, POSE, withPose, mixPose, poseKeys, headTurn, heldTurn, walkTo } = await import(path.join(dir, 'kit/squirrel.ts'));
 const { lightBank } = await import(path.join(dir, 'kit/light.ts'));
 const { strike } = await import(path.join(dir, 'kit/motion.ts'));
 const sq = Object.assign(Object.create(Squirrel.prototype), { spec: CAST.amber, slim: 1.04, headK: 1.1 });
@@ -78,10 +78,39 @@ for (const view of ['front', 'side', 'back'] as const) for (const face of [-1, 1
   }
 }
 
+// The legs can swing well clear of the floor, but a planted foot keeps its
+// world mark. Cover a first step, a long walk, a run and the closing half step.
+for (const [duration, distance] of [[4, 500], [3, -410], [2, 1080], [.4, 120], [1.3, -1550]] as const) {
+  const o = { face: Math.sign(distance), view: 'side' };
+  const rest = sq.joints(0, 0, POSE.stand, o);
+  let planted = 0, bothUp = 0;
+  let last = [NaN, NaN];
+  for (let f = 0; f <= 600; f++) {
+    const { x, pose } = walkTo(duration * f / 600, 0, duration, 0, distance);
+    const j = sq.joints(x, 0, pose, o);
+    if (!f || f === 600) assert.equal(x, f ? distance : 0);
+    const marks = [NaN, NaN];
+    for (const [i, side] of ['N', 'F'].entries()) {
+      const plant = pose['plant' + side], heel = j['heel' + side];
+      if (!plant || Math.abs(plant[1]) > 1e-6) continue;
+      assert.ok(Math.abs(heel[1] - rest['heel' + side][1]) < .001);
+      if (Number.isFinite(last[i])) {
+        assert.ok(Math.abs(heel[0] - last[i]!) < .001);
+        planted++;
+      }
+      marks[i] = heel[0];
+    }
+    if (j.heelN[1] < rest.heelN[1] - 9 && j.heelF[1] < rest.heelF[1] - 9) bothUp++;
+    last = marks;
+  }
+  assert.ok(planted > 35);
+  if (Math.abs(distance / duration) > 480) assert.ok(bothUp > 10);
+}
+
 const a = Object.freeze({ x: 20, y: 30, r: 60, color: '#ff0000', k: 0.25 });
 const b = { x: 40, y: 50, r: 80, color: '#0000ff', k: 0.75 };
 assert.deepEqual(lightBank(a, b), { x: 35, y: 45, r: 75, color: [0.25, 0, 0.75], k: 1 });
 assert.equal(lightBank(a, b, a).k, 1);
 assert.equal(lightBank({ ...a, k: 0 }, b).x, b.x);
 assert.equal(lightBank({ ...a, k: 0 }, { ...b, k: 0 }).k, 0);
-console.log('Nutlight arm and light checks passed');
+console.log('Nutlight turn, reach, gait and light checks passed');
