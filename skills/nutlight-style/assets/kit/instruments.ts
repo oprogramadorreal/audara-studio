@@ -1,0 +1,147 @@
+// Round machinery and transparent instruments. Painters use a local origin
+// at the centre of the working surface. Live geometry stays in stage units.
+import { polyPath, rr, type Pt } from './art';
+import { css, mixs } from './color';
+import type { Rig } from './light';
+import { ell, lgrad, rgrad } from './props';
+import type { Stage, DrawOpts } from './stage';
+import { clamp, lerp, TAU } from '../engine/util';
+
+type C2 = CanvasRenderingContext2D;
+
+/** Machined drum seen from above (01, 02, 04, 08). The top runs from -ry to
+ * ry, with the skirt another th below. Leave room for the aura around it. */
+export function paintPlatform(c: C2, R: Rig, rx: number, ry: number, th: number, o: {
+  light?: string; base?: string; ticks?: number; ring?: number;
+} = {}) {
+  const k = R.c, light = o.light ?? k.slot, dark = k.structDeep, base = o.base ?? k.metal;
+  const glint = mixs(k.paper, light, .5), rim = o.ring ?? .89;
+  const chrome = lgrad(c, -rx, 0, rx, 0, [[0, k.metalLit], [.035, dark], [.09, base], [.145, k.structLit],
+    [.16, k.metalLit], [.18, base], [.33, dark], [.6, k.rack], [.72, base], [.76, k.metalLit],
+    [.79, k.structLit], [.84, base], [.96, dark], [1, k.metalLit]]);
+  c.save();
+  const skirt = new Path2D();
+  skirt.ellipse(0, 0, rx, ry, 0, 0, Math.PI);
+  skirt.lineTo(-rx, th);
+  skirt.ellipse(0, th, rx, ry, 0, Math.PI, 0, true); skirt.closePath();
+  c.fillStyle = chrome; c.fill(skirt);
+  c.save(); c.clip(skirt);
+  for (let i = 1; i < 18; i++) {
+    const a = i * Math.PI / 18, x = rx * Math.cos(a), y = ry * Math.sin(a);
+    c.fillStyle = css(dark, .7); c.fillRect(x, y, 2, th);
+    c.fillStyle = css(k.metalLit, .36); c.fillRect(x + 2, y, 1, th);
+  }
+  for (const [dy, col, width] of [[.08, dark, .12], [.18, glint, .02], [.82, dark, .09], [.9, light, .035]] as const) {
+    c.strokeStyle = col; c.lineWidth = Math.max(1, th * width);
+    c.stroke(ell(0, dy * th, rx, ry));
+  }
+  c.restore();
+  const face = ell(0, 0, rx, ry);
+  c.fillStyle = lgrad(c, 0, -ry, 0, ry, [[0, base], [.36, k.struct], [.67, dark], [1, base]]);
+  c.fill(face); c.save(); c.clip(face);
+  // Narrow bands are reflected columns, with softer light beside each one.
+  for (const [x, w, col] of [[-.72,.12,light],[-.49,.03,k.windowWarm],[-.26,.06,light],[.32,.13,k.metalLit],[.69,.045,k.windowWarm],[.79,.08,light]] as const) {
+    c.fillStyle = lgrad(c, (x - w) * rx, 0, (x + w) * rx, 0, [[0, css(col, 0)], [.43, css(col, .19)], [.56, css(col, .34)], [1, css(col, 0)]]);
+    c.fillRect((x - w) * rx, -ry, 2 * w * rx, 2 * ry);
+  }
+  const count = o.ticks ?? 48;
+  for (let i = 0; i < count; i++) {
+    const a = i * TAU / count, x = Math.cos(a) * rx, y = Math.sin(a) * ry;
+    c.strokeStyle = css(k.metalLit, .68); c.lineWidth = i % 4 ? 1 : 3;
+    c.beginPath(); c.moveTo(x * .978, y * .978); c.lineTo(x * .947, y * .947); c.stroke();
+  }
+  for (const [width, alpha, col] of [[.046,.13,light],[.022,.34,light],[.011,1,light],[.004,1,glint]] as const) {
+    c.strokeStyle = css(col, alpha); c.lineWidth = Math.max(.7, width * rx);
+    c.stroke(ell(0, 0, rx * rim, ry * rim));
+  }
+  c.restore();
+  c.strokeStyle = chrome; c.lineWidth = Math.max(1.3, rx * .009); c.stroke(face);
+  c.strokeStyle = css(glint, .78); c.lineWidth = 1.3; c.stroke(face);
+  c.restore();
+}
+
+/** A glass panel in 0..w, 0..h. Supply the instrument drawing in local
+ * coordinates. The reflection crosses both glass and readout. */
+export function paintGlass(c: C2, R: Rig, w: number, h: number, draw: (c: C2) => void,
+    o: { light?: string; tint?: string; radius?: number } = {}) {
+  const k = R.c, col = o.light ?? k.holo, border = rr(0, 0, w, h, o.radius ?? .08 * Math.min(w, h));
+  c.save();
+  c.fillStyle = lgrad(c, 0, 0, w, h, [[0, css(col,.38)], [.52, css(o.tint ?? k.screen,.53)], [1, css(col,.29)]]);
+  c.fill(border);
+  c.save(); c.clip(border);
+  c.fillStyle = rgrad(c, .75 * w, h, w * .7, [[0, css(col,.22)], [1, css(col,0)]]); c.fillRect(0, 0, w, h);
+  c.save(); draw(c); c.restore();
+  c.fillStyle = css(k.paper,.09); c.fill(polyPath([[w * .24,0],[w * .5,0],[w * .2,h],[-.06 * w,h]]));
+  c.restore();
+  for (const [width, alpha] of [[12,.09],[5,.18],[2,.9]] as const) {
+    c.lineWidth = width; c.strokeStyle = css(col,alpha); c.stroke(border);
+  }
+  c.lineWidth = 1.2; c.strokeStyle = css(k.paper,.72);
+  c.beginPath(); c.moveTo(w * .04,0); c.lineTo(w * .37,0); c.moveTo(w * .81,h); c.lineTo(w * .97,h); c.stroke();
+  c.restore();
+}
+
+/** A processor package centred at its top face (01, 06). Rotate the package
+ * in its plane with yaw. The legs, ceramic carrier and die share that projection. */
+export function paintChip(c: C2, R: Rig, size: number, o: { yaw?: number; pitch?: number; light?: string } = {}) {
+  const k = R.c, light = o.light ?? k.led;
+  const a = o.yaw ?? .61, cs = Math.cos(a), sn = Math.sin(a), pitch = o.pitch ?? .31;
+  const p = (x: number, z: number, y = 0): Pt => [(cs * x - sn * z) * size, ((sn * x + cs * z) * pitch + y) * size];
+  c.save();
+  const slab = (r: number, y: number, depth: number, col: string) => {
+    const v = [[-r,-r],[r,-r],[r,r],[-r,r]] as Pt[];
+    for (let i = 0; i < 4; i++) {
+      const b = v[i]!, e = v[(i + 1) % 4]!;
+      if (p(...b)[0] <= p(...e)[0]) continue;
+      c.fillStyle = i % 2 ? k.rack : k.structDeep;
+      c.fill(polyPath([p(...b,y),p(...e,y),p(...e,y+depth),p(...b,y+depth)]));
+    }
+    const q = polyPath(v.map(v => p(...v, y)));
+    c.fillStyle = col; c.fill(q); c.strokeStyle = light; c.lineWidth = Math.max(.7, size * .006); c.stroke(q);
+  };
+  c.lineWidth = size * .009;
+  for (let j = 0; j < 4; j++) for (let i = 0; i < 20; i++) {
+    const d = (i - 9.5) / 22, q: Pt = j % 2 ? [d,j === 1 ? .48 : -.48] : [j ? .48 : -.48,d];
+    c.strokeStyle = i % 3 ? k.windowWarm : k.paper;
+    c.beginPath(); c.moveTo(...p(...q,.04)); c.lineTo(...p(...q,.1)); c.stroke();
+  }
+  slab(.5, 0, .057, k.metal);
+  c.strokeStyle = css(light,.75); c.lineWidth = size * .004;
+  for (let j = 0; j < 4; j++) for (let i = -7; i <= 7; i++) {
+    const track = (v: number, u: number) => j % 2 ? p(v, j === 1 ? u : -u) : p(j ? u : -u, v);
+    c.beginPath(); c.moveTo(...track(i * .025,.18)); c.lineTo(...track(i * .025,.28));
+    c.lineTo(...track(i * .057,.39)); c.lineTo(...track(i * .057,.47)); c.stroke();
+  }
+  slab(.216,-.045,.045,k.device);
+  slab(.15,-.06,.015,mixs(light,k.paper,.44));
+  c.restore();
+}
+
+/** Turning, translucent cube. Draw the three visible facets, then the silhouette
+ * and shared edges once so the light stays even as a face turns edge on. */
+export function drawCube(st: Stage, R: Rig, x: number, y: number, size: number, angle: number,
+    o: DrawOpts & { light?: string; power?: number; pitch?: number } = {}) {
+  if (!(size > 0)) return;
+  const power = clamp(o.power ?? 1), col = o.light ?? R.c.holo;
+  const a = Math.cos(angle), b = Math.sin(angle), pitch = clamp(o.pitch ?? .38, .01, .95);
+  const dy = Math.sqrt(1 - pitch * pitch) * size;
+  const top: Pt[] = [[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j]) =>
+    [x + size * .5 * (i! * a - j! * b), y + size * .5 * pitch * (i! * b + j! * a) - dy / 2]);
+  const bottom: Pt[] = top.map(([x,y]) => [x,y + dy]);
+  const alpha = o.alpha ?? 1, edge = mixs(col,R.c.paper,.58);
+  st.glow(x,y,size * 1.8,col,{ ...o, gain: power * .48 });
+  const line = (p: Pt, q: Pt) => st.line([p,q], Math.max(1.2,size * .016), edge, { ...o, gain: 1 + power * 1.35, add: .42 });
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4, u = top[i]!, v = top[j]!;
+    if (u[0] <= v[0]) continue;
+    st.poly([u,v,bottom[j]!,bottom[i]!],col,{ ...o, alpha: alpha * lerp(.16,.68,power) * (.72 + .28 * Math.abs((u[0] - v[0]) / size)), add: .37 });
+    line(bottom[i]!,bottom[j]!);
+  }
+  st.poly(top,col,{ ...o, alpha: alpha * lerp(.3,.82,power), add: .4 });
+  for (let i = 0; i < 4; i++) {
+    const u = top[i]!, v = top[(i + 1) % 4]!;
+    line(u,v);
+    if (u[0] >= v[0] || top[(i + 3) % 4]![0] >= u[0]) line(u,bottom[i]!);
+  }
+  st.glow(x,y,size * .74,col,{ ...o, gain: power * .54 });
+}

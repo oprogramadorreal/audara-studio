@@ -105,11 +105,11 @@ export type CastKey = keyof typeof CAST;
  *          little shorter, dejected (0 … 1)
  */
 export interface Expr {
-  lidU: number; lidL: number; slant: number; wide: number; lookX: number; lookY: number;
+  lidU: number; lidL: number; slant: number; wide: number; lookX: number; lookY: number; converge?: number;
   smile: number; flat: number; wavy: number; open: number; round: number; cheek: number; asym: number; ears: number;
   droop: number;
 }
-const EXPR0: Expr = { lidU: 0, lidL: 0, slant: 0, wide: 0, lookX: 0, lookY: 0, smile: 0, flat: 0, wavy: 0, open: 0, round: 0, cheek: 0, asym: 0, ears: 0, droop: 0 };
+const EXPR0: Expr = { lidU: 0, lidL: 0, slant: 0, wide: 0, lookX: 0, lookY: 0, converge: 0, smile: 0, flat: 0, wavy: 0, open: 0, round: 0, cheek: 0, asym: 0, ears: 0, droop: 0 };
 const EXPR_KEYS = Object.keys(EXPR0) as (keyof Expr)[];
 /** Named expressions (use them at an amount: express(p, 'worried', 0.7)). Restrained by design: none is a take. */
 export const EXPR = {
@@ -180,7 +180,7 @@ function mixExprBy(a: Partial<Expr> | undefined, b: Partial<Expr> | undefined, k
   const o: Partial<Expr> = {};
   for (const key of EXPR_KEYS) {
     const x = a?.[key] ?? 0, y = b?.[key] ?? 0;
-    if (x !== 0 || y !== 0) o[key] = lerp(x, y, key === 'lookX' || key === 'lookY' ? kG : MOUTH_E.has(key) ? kM : kE);
+    if (x !== 0 || y !== 0) o[key] = lerp(x, y, key === 'lookX' || key === 'lookY' || key === 'converge' ? kG : MOUTH_E.has(key) ? kM : kE);
   }
   return o;
 }
@@ -605,7 +605,7 @@ const lid = (u: number) => (u <= 0 || u >= 1 ? 0 : Math.pow(Math.min(1, (Math.mi
  * smile's blink shuts as a neutral one's; stopped short, it left a slit between two lids for the shut frames).
  * `none`: how far up the lower lids are (lidL + `cheek` of the cheeks) where the eyes are crescents with nothing left
  * to blink: no blink from its second value, all of it up to its first (a narrow step, so a held face is on one side). */
-const LIDS = { shut: 0.94, rise: 0, from: 0.1, cheek: 0.35, none: [0.65, 0.8] } as const;
+const LIDS = { shut: 0.94, rise: 0, from: 0.1, cheek: 0.35, none: [0.53, 0.67] } as const;
 /** How near a blink of the pose's own (SqPose.blinkIn, blinkAlso) a blink of the schedule is left out (s between
  * their shuts: nearer, the two run into one long blink or a flutter; further apart they read as the double that eyes
  * do now and then), which is also the least time between a turn's blink and the pose's own blink before it. And the
@@ -669,7 +669,7 @@ function blinkDepth(e: Partial<Expr> | undefined) {
 export function alive(p: SqPose, t: number, seed = 0, k = 1): SqPose {
   if (!(k > 0)) return p;
   const b = breathe(t, seed, k), bA = breathe(t - 0.22, seed, k), bH = breathe(t - 0.38, seed, k), bT = breathe(t - 0.6, seed, k);
-  const free = p.expr?.lookX === undefined && p.expr?.lookY === undefined, G = free ? glanceAt(t, seed) : null, g = G ? G.g : [0, 0];
+  const free = p.expr?.lookX === undefined && p.expr?.lookY === undefined && !p.expr?.converge, G = free ? glanceAt(t, seed) : null, g = G ? G.g : [0, 0];
   // (the lids: the schedule's blinks and the one that hides a glance's way back. `k` leaves them alone: a blink is
   // whole at any k, since half a blink is a squint)
   // (a blink of the pose's own, poseKeys' on a turn or a far look, stands alone: the schedule's beside it is left out)
@@ -1211,10 +1211,10 @@ function faceGeo(yawDeg: number): FaceGeo {
     // (three-quarter, the far eye sits a few units in from where its longitude puts it: there it lay on the skull's
     // contour with its lid line over the edge; now a hair of its patch's cream shows between it and the contour)
     const profile = eye && phi < 0 ? smootherstep(48, 90, yawDeg) : 0;
-    const reveal = eye && phi > 0 ? 1 - smootherstep(42, 62, yawDeg) : 1;
+    const reveal = eye && phi > 0 ? 1 - smootherstep(43, 75, yawDeg) : 1;
     const x = eye && phi < 0 ? at(phi, r) - 7.5 * profile
       : lerp(102, at(phi, r) - (eye ? 8 * ps * pc : 0), reveal);
-    const sx = lerp(fs(phi), 0.9, profile) * reveal;
+    const sx = lerp(eye && phi > 0 ? Math.max(.39, fs(phi)) : fs(phi), 0.9, profile) * reveal;
     return { x, y, sx, sy: 0.84 + 0.16 * smootherstep(0.4, 0.68, sx) + 0.08 * profile, vis: eye ? reveal : vis(phi), inner: eye ? (phi < 0 ? 1 : -1) : noseX >= x ? 1 : -1 };
   };
   return {
@@ -1225,7 +1225,7 @@ function faceGeo(yawDeg: number): FaceGeo {
     mouth: { x: lerp(at(0, FM.mouth.r + fwd), SK.mouth[0], smootherstep(62, 90, yawDeg)), y: FM.mouth.y + low, sx: 0.58 + 0.42 * pc },
     ears: [-1, 1].map((sd) => {
       const th = sd * FM.ear.phi * D2R + psi;
-      const back = smootherstep(39, 90, yawDeg), p = sd < 0 ? SK.earN : SK.earF;
+      const back = smootherstep(52, 90, yawDeg), p = sd < 0 ? SK.earN : SK.earF;
       return { x: lerp(cx + FM.ear.r * Math.sin(th), p[0], back), y: lerp(FM.ear.y + 4 * ps, p[1], back),
         rot: lerp(0.07 * Math.sin(th) - 0.27 * ps, sd < 0 ? -0.36 : -0.62, back), sx: lerp(1 - 0.25 * ps, 1, back) };
     }),
@@ -1482,7 +1482,7 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
   gradE(c, kx + 18 * ps, -170, 107, 128, [[0, css(f.light, 0.54)], [1, css(f.light, 0)]]);
   for (const side of [-1, 1]) {
     const lobe = side < 0 ? L.cheekN : L.cheekF;
-    gradE(c, lobe[0], -54, 55, 50, [[0, css(f.inner, 0.33)], [1, css(f.inner, 0)]]);
+    gradE(c, lobe[0], -54, 55, 50, [[0, css(f.inner, 0.13)], [1, css(f.inner, 0)]]);
   }
   // the cream. The far eye's patch lies beyond the bridge of the nose: cut along it
   const far = eyes[1];
@@ -1547,7 +1547,7 @@ function paintFeatures(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, gl
     const inner = e.inner, asym = inner * ex.asym;
     const heavy = clamp(ex.lidU + 0.29 * asym);
     const rx = FM.eye.rx * e.sx * wide, ry = FM.eye.ry * e.sy * wide;
-    const shut = Math.max(blink, smootherstep(0.48, 0.83, lift));
+    const shut = Math.max(blink, smootherstep(0.45, 0.67, lift));
     const smile = smootherstep(0.12, 0.8, lift);
     // Foreshorten the whole eye as it comes around the turn, including its lash.
     c.save(); c.translate(e.x, e.y);
@@ -1556,12 +1556,12 @@ function paintFeatures(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, gl
       c.fill(patchPath({ x: 0, y: 0, rx, ry, vis: 1 }, inner, G.ps));
     }
     c.scale(rx / 29, ry / 32);
-    const slant = -inner * ex.slant * 9 * (1 - shut);
+    const slant = inner * ex.slant * 9 * (1 - shut);
     const y = lerp(11, -2, smile);
     const apex = lerp(5, -11, smile);
     const top = lerp(-28 + 38 * heavy, y + apex, shut);
-    const bottom = lerp(29 - 25 * lift, y + apex, shut);
-    const corner = lerp(4 - 12 * lift + 8 * heavy, y, shut);
+    const bottom = lerp(29 - 25 * lift - 17 * smootherstep(.24, .64, lift), y + apex, shut);
+    const corner = lerp(4 + 7 * lift + 8 * heavy, y, shut);
     const w = lerp(29, 23, shut);
     // Cubics meet at the corners. A narrow highlight in the brown iris rolls
     // out of sight under the lid, without moving the whole eye across the face.
@@ -1576,7 +1576,7 @@ function paintFeatures(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, gl
     if (shut < 0.998 && top < bottom) {
       c.save(); c.clip(socket);
       gradL(c, 0, top, 0, bottom, [[0, f.scleraShade], [0.42, f.sclera], [1, f.sclera]]);
-      const dx = 5 * inner - (j ? 0 : 11 * meet) + 13 * clamp(ex.lookX, -1, 1);
+      const dx = lerp(5 * inner - (j ? 0 : 11 * meet) + 13 * clamp(ex.lookX, -1, 1), inner * 15, clamp(ex.converge ?? 0));
       const dy = 2 + 10 * clamp(ex.lookY, -1, 1);
       c.save(); c.clip(ell(dx, dy, 22.5, 24.5));
       gradL(c, dx, dy - 24, dx, dy + 26, [[0, f.eye], [0.57, f.iris], [1, f.irisRing]]);
@@ -1618,18 +1618,25 @@ function paintFeatures(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, gl
   const M = G.mouth, x = M.x + 4 * ex.asym;
   const half = lerp(lerp(26 + 5 * smile, 16, flat), 10, round);
   const near = half * M.sx * (1 + 0.34 * G.ps), far = half * M.sx * (1 - 0.48 * G.ps) * (1 - side);
-  const rise = 3 + 5 * smile - 4 * flat - 10 * Math.max(0, -smile) - 7 * side;
-  const arch = 7 * (1 - flat) * (1 - round) * (1 - side) * (1 - open);
+  const rise = 3 + 5 * smile - 4 * flat - 10 * Math.max(0, -smile) - 6 * side - 11 * ex.wavy;
+  const arch = 7 * (1 - flat) * (1 - ex.wavy) * (1 - round) * (1 - side) * (1 - open);
   c.save(); c.translate(x, M.y); c.rotate(-0.13 * ex.asym);
   c.strokeStyle = f.nose; c.lineCap = 'round'; c.lineWidth = 2.45;
   const line = new Path2D();
   line.moveTo(G.nose.x - x, G.nose.y + 6 - M.y);
   line.lineTo(0, 0);
-  c.globalAlpha = 1 - side; c.stroke(line); c.globalAlpha = 1;
+  c.globalAlpha = 1 - .86 * side; c.stroke(line); c.globalAlpha = 1;
   const depth = open * (30 + 10 * round);
   const mouth = new Path2D();
+  if (round > 0) {
+    const oval = ell(-3 * G.ps, 6, (10 - 2 * G.ps) * round, 13 * open + 2);
+    c.fillStyle = f.mouthIn; c.fill(oval);
+    c.save(); c.clip(oval); c.fillStyle = f.inner;
+    c.fill(ell(-3 * G.ps, 8 + 13 * open, 7, 4)); c.restore();
+  }
+  c.globalAlpha = 1 - round;
   mouth.moveTo(-near, -rise);
-  mouth.bezierCurveTo(-near * 0.8, arch + 10 * ex.wavy + 4 * side, -near * 0.22, arch - 9 * ex.wavy + 11 * side, 0, 0);
+  mouth.bezierCurveTo(-near * 0.8, arch + 7 * ex.wavy + 5 * side, -near * 0.22, arch - 6 * ex.wavy + 12 * side * (1 - ex.wavy), 0, 0);
   mouth.bezierCurveTo(far * 0.3, arch, far * 0.8, arch, far, -rise * (1 - side));
   c.stroke(mouth);
   if (open > 0) {
@@ -2462,7 +2469,7 @@ function packHeight(width: number, sizes: [number, number, number][]): number {
 /** Art at the principal views lives in the atlas. Between them paint just the
  * changing silhouette and keep eyes, mouth, ears and joints on the same meridians. */
 function faceAt(turn: number, front: boolean) {
-  const yaw = front ? 42 * clamp(turn) : turn < 1 ? 90 - 48 * clamp(turn) : 42 * clamp(2 - turn);
+  const yaw = front ? 42 * clamp(turn) : turn < 1 ? 90 - 48 * (1 - (1 - clamp(turn)) ** 1.52) : 42 * clamp(2 - turn);
   const i = yaw > 66 ? 0 : yaw > 21 ? 1 : 2;
   return { i, G: yaw === YAWS[i] ? GEO[i]! : faceGeo(yaw) };
 }

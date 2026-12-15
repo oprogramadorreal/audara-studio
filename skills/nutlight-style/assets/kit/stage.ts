@@ -5,9 +5,9 @@ import * as THREE from 'three';
 import type { SceneCtx } from '../engine/scene';
 import type { PostParams } from '../engine/post';
 import type { ActKey } from './palette';
-import { W, H, SCALE, clearRT } from '../engine/gl';
+import { W, H, SCALE, clearRT, makeRT } from '../engine/gl';
 import { clamp, lerp, smoothstep, smootherstep } from '../engine/util';
-import { hazePack, MarkBatch, MK, MAX_POLY, QuadPass, RibbonBatch, RIB_STRIDE, SpriteBatch, planetPass, polyPass, skyPass, underPass } from './stage-gl';
+import { hazePack, MarkBatch, MK, MAX_POLY, QuadPass, RibbonBatch, RIB_STRIDE, SpriteBatch, planetPass, polyPass, reflectionPasses, skyPass, targetSize, underPass } from './stage-gl';
 import { bake, BUDGET, setArtOwner, type Art, type ArtOwner } from './art';
 import { AIR_FAR, AIR_KEEPS, airKeeps, airNight, airOf, airTop, gain as gainc, hazeMix, lightIn, lin, look as lookOf, mixc, threadColor, type Col, type Look, type RGB, type ThreadRole } from './color';
 import { cam as mkCam, type Cam, type Path } from './motion';
@@ -191,7 +191,7 @@ export interface SkyOpts {
 }
 
 // Shared GPU pools: one scene renders at a time (a crossfade renders its scenes one after the other).
-type Pools = { sprites: SpriteBatch[]; marks: MarkBatch[]; lands: MarkBatch[]; few: MarkBatch[]; fewLands: MarkBatch[]; ribs: RibbonBatch[]; sky?: QuadPass; skyClip?: QuadPass; planet?: QuadPass; poly?: QuadPass; under?: QuadPass };
+type Pools = { sprites: SpriteBatch[]; marks: MarkBatch[]; lands: MarkBatch[]; few: MarkBatch[]; fewLands: MarkBatch[]; ribs: RibbonBatch[]; sky?: QuadPass; skyClip?: QuadPass; planet?: QuadPass; poly?: QuadPass; under?: QuadPass; mirror?: ReturnType<typeof reflectionPasses> };
 const POOLS: Pools = { sprites: [], marks: [], lands: [], few: [], fewLands: [], ribs: [] };
 
 /** The stage of each timeline entry (by id): a stage made for an entry frees the textures of the one before it (a
@@ -294,9 +294,8 @@ export class Stage implements ArtOwner {
     a.ax = x / w; a.ay = y / h;
     const cv = a.tex.image as HTMLCanvasElement, c = cv.getContext('2d')!;
     c.clearRect(0, 0, w + 2 * a.pad + 1, h + 2 * a.pad + 1);
-    c.save(); c.translate(x + a.pad, y + a.pad);
-    paint(c);
-    c.restore();
+    c.save(); c.beginPath(); c.translate(x + a.pad, y + a.pad);
+    try { paint(c); } finally { c.restore(); }
     a.tex.needsUpdate = true;
     return a;
   }
@@ -314,6 +313,7 @@ export class Stage implements ArtOwner {
   dispose() {
     for (const o of this.owned) o.tex.dispose();
     if (!this.disposed) BUDGET.texels -= this.texels;
+    this.strip?.dispose();
     this.drawings.clear();
     this.disposed = true;
     const i = LRU.indexOf(this); if (i >= 0) LRU.splice(i, 1);
@@ -370,6 +370,35 @@ export class Stage implements ArtOwner {
   clear(col: Col) {
     if (this.clip) { this.sky({ top: col, bottom: col }); return; }
     this.flush(); clearRT(this.renderer, this.out, lin(col));
+  }
+
+  private strip?: THREE.WebGLRenderTarget;
+  /** A glossy floor under an actor or a machine. After drawing it, reflect the
+   * pixels already there, from (x,y) at the feet down h, across w centred on x.
+   * Includes the backdrop in that rectangle. Draw foreground objects afterwards. */
+  reflect(x: number, y: number, w: number, h: number, o: DrawOpts & { blur?: number; stretch?: number } = {}) {
+    if (!this.out || !(w > 0 && h > 0) || o.alpha === 0) return;
+    this.flush();
+    const [cx, cy, s] = this.proj(x, y, o.depth ?? 1, o.screen);
+    const a = o.screen ? 0 : this.cam.rot, co = Math.cos(a), si = Math.sin(a);
+    const dx = w * s / 2, dy = h * s, stretch = Math.max(0.05, o.stretch ?? 1);
+    const strip = this.strip ??= makeRT(768, 192, { depthBuffer: false });
+    const { grab, glaze } = POOLS.mirror ??= reflectionPasses();
+    grab.place(384, 96, [384, 0], [0, 96]);
+    grab.u.source!.value = this.out.texture;
+    grab.u.foot!.value.set(cx, cy);
+    grab.u.across!.value.set(co * dx, si * dx);
+    grab.u.down!.value.set(-si * dy / stretch, co * dy / stretch);
+    grab.u.size!.value.set(...targetSize(this.out));
+    grab.render(this.renderer, strip);
+    grab.u.source!.value = null;
+    glaze.place(cx - si * dy / 2, cy + co * dy / 2, [co * dx, si * dx], [-si * dy / 2, co * dy / 2]);
+    glaze.u.strip!.value = strip.texture;
+    glaze.u.strength!.value = clamp(o.alpha ?? 0.36);
+    glaze.u.blur!.value = (o.blur ?? 3) * SCALE;
+    glaze.u.clip!.value.set(...this.clipOf(o));
+    glaze.render(this.renderer, this.out);
+    glaze.u.strip!.value = null;
   }
 
   // ---- the camera ---------------------------------------------------------------------------------------------

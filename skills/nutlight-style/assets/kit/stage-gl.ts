@@ -735,3 +735,38 @@ export function underPass() {
       fragColor = vec4(c.rgb * k, k);
     }`, { under: { value: null }, m: { value: new THREE.Vector4() }, nrm: v2(), kind: f1(), inside: f1(), invW: f1(1 / W), invHh: f1(1 / H), feather: f1(1) });
 }
+
+/** Copy only the reflected strip from the active frame before blending it back.
+ * The two half axes follow the camera, so the mirror line rolls with the floor. */
+export function reflectionPasses() {
+  const grab = new QuadPass(/* glsl */ `
+    in vec2 vQ;
+    uniform sampler2D source;
+    uniform vec2 foot, across, down, size;
+    out vec4 fragColor;
+    void main() {
+      vec2 p = foot + across * vQ.x - down * (0.5 + 0.5 * vQ.y);
+      vec2 uv = p / size;
+      float edge = min(min(p.x, size.x - p.x), min(p.y, size.y - p.y));
+      fragColor = vec4(texture(source, vec2(uv.x, 1.0 - uv.y)).rgb, smoothstep(0., 4., edge));
+    }`, { source: { value: null }, foot: v2(), across: v2(), down: v2(), size: v2() }, true);
+  const glaze = new QuadPass(/* glsl */ `
+    in vec2 vPx; in vec2 vQ;
+    uniform sampler2D strip;
+    uniform float strength, blur;
+    ${CLIP_GLSL}
+    uniform vec4 clip;
+    out vec4 fragColor;
+    void main() {
+      float d = 0.5 + 0.5 * vQ.y;
+      vec2 uv = vec2(0.5 + 0.5 * vQ.x, 1.0 - d);
+      vec2 r = blur * d / vec2(textureSize(strip, 0));
+      vec4 s = texture(strip, uv) * 0.32;
+      s += (texture(strip, uv + r) + texture(strip, uv - r)
+          + texture(strip, uv + vec2(r.x, -r.y)) + texture(strip, uv + vec2(-r.x, r.y))) * 0.17;
+      float a = strength * s.a * (1.0 - smoothstep(0.0, 1.0, d)) *
+                (1.0 - smoothstep(0.68, 1.0, abs(vQ.x))) * clipMask(vPx, clip);
+      fragColor = vec4(s.rgb * a, a);
+    }`, { strip: { value: null }, strength: f1(), blur: f1(), clip: { value: new THREE.Vector4() } });
+  return { grab, glaze };
+}

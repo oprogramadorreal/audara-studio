@@ -2106,3 +2106,33 @@ export function paintIsland(c: C2, w: number, h: number, R: Rig, o: { seed?: num
   }
   c.fillStyle = css(k.waterLit, .58); c.fill(ell(0, 0, w * .49, h * .009));
 }
+
+/** A single petal from its base at the origin, pointing up. */
+export function paintPetal(c: C2, R: Rig, len: number) {
+  const k = R.c;
+  c.save(); c.scale(len, len);
+  c.fillStyle = lgrad(c, 0, 0, .26, -1, [[0, k.windowWarm], [.55, k.paper], [1, k.lampLight]]);
+  c.fill(new Path2D('M0 0 C-.17 -.12 -.51 -.67 -.25 -.92 C-.15 -1.02 -.04 -.99 .02 -.93 C.37 -1.1 .49 -.38 0 0Z'));
+  c.fillStyle = css(k.leafWarm,.31);
+  c.fill(new Path2D('M0 0 Q-.1 -.25 .02 -.87 Q.03 -.38 .14 -.22Z'));
+  c.restore();
+}
+
+/** At the foot of the stalk, bloom at (0,-height). Petals 0..7 clockwise
+ * from the top, each radius long. Pass the one carried off by the breeze. */
+export function paintDaisy(c: C2, R: Rig, height: number, radius: number, missingPetalIndex = -1) {
+  const k = R.c;
+  c.save(); c.strokeStyle = k.plantLit; c.lineWidth = radius * .13;
+  c.beginPath(); c.moveTo(0,0); c.quadraticCurveTo(-height * .12, -height * .55, 0,-height); c.stroke();
+  for (const d of [-1,1]) paintLeaf(c,-.05 * height,-height * (.36 + .07 * d), .38 * height, .18 * height, d * 1.1, k.plant,
+    { lit: k.plantLit, edge: k.leafLit, edgeW: .06 * radius });
+  c.translate(0, -height);
+  for (let i = 0; i < 8; i++) {
+    if (i !== missingPetalIndex) paintPetal(c, R, radius);
+    c.rotate(TAU / 8);
+  }
+  c.fillStyle = k.fieldShade; c.fill(ell(0, radius * .05, radius * .29, radius * .26));
+  c.fillStyle = k.fieldLit; c.fill(ell(0, 0, radius * .27, radius * .25));
+  c.fillStyle = k.lampLight; c.fill(ell(.08 * radius, -.1 * radius, .12 * radius, .07 * radius));
+  c.restore();
+}
