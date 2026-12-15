@@ -1084,7 +1084,7 @@ const lerpAng = (a: number, b: number, k: number) => { let d = (b - a) % TAU; if
 /** From the front, how much a paw can hang from a forearm at angle a2: none with the forearm straight up, all of it
  * from about 34° off the vertical. (Up is where hanging toward the ground switches sides, so a paw fading into the
  * forearm's line there never flips from one side to the other as the forearm passes it.) */
-const hangRoom = (a2: number) => smootherstep(0, 0.6, Math.abs(lerpAng(0, a2 + Math.PI / 2, 1)));
+const hangRoom = (a2: number) => smootherstep(0, 1.51, Math.abs(lerpAng(0, a2 + Math.PI / 2, 1)));
 /**
  * From the front, an arm between two placements of it (elbow, wrist) at t (0 → p0, 1 → p1): the upper arm turns and
  * changes length, the forearm bends at the elbow and changes length, so the forearm never shrinks to a point between
@@ -1102,7 +1102,12 @@ function armBetween(sh: Pt, p0: [Pt, Pt], p1: [Pt, Pt], t: number, m: number, u1
   const ba = from(ang(p0[0], p0[1]) - ua, -0.52), bb = from(ang(p1[0], p1[1]) - ub, -0.52);
   const u = lerp(ua, ub, t), v = u + lerp(ba, bb, t), l1 = lerp(len(sh, p0[0]), len(sh, p1[0]), t), l2 = lerp(len(p0[0], p0[1]), len(p1[0], p1[1]), t);
   const e = addP(sh, [m * Math.sin(u) * l1, Math.cos(u) * l1]);
-  return [e, addP(e, [m * Math.sin(v) * l2, Math.cos(v) * l2])];
+  // When a tucked paw opens toward a target the forearm turns through
+  // the picture plane. Show it foreshortened on that arc, keeping a
+  // finite length so its direction never flips at the elbow.
+  const curl = u1 == null ? 0 : smootherstep(1, 2.6, Math.abs(ua + ba - ub - bb));
+  const projected = l2 * (1 - .49 * curl * Math.sin(Math.PI * t) ** 2);
+  return [e, addP(e, [m * Math.sin(v) * projected, Math.cos(v) * projected])];
 }
 /** From the front, the paw's angle on a forearm at angle a2 whose projection is `len` of its length: it hangs by `hang`,
  * and on a forearm pointing at us (under 0.3 of its length on screen, where its direction swings and means nothing;
@@ -2306,34 +2311,34 @@ function armKnots(S: Pt, E: Pt, W: Pt, r0: number, r1: number, r2: number): Knot
 /** A continuous sleeve from the spine's offsets. The outer contour and the
  * terminator on the lower edge follow the same bend, even on a folded arm. */
 function sleeve(knots: Knot[], start: number, end: number, offset: (n: Knot, u: number) => number) {
-  const path = new Path2D(), side: Pt[] = [], other: Pt[] = [];
-  const cap = (n: Knot, reverse: boolean) => {
-    const a = Math.atan2(n.ny, n.nx) + (reverse ? Math.PI : 0);
-    path.arc(n.x, n.y, n.r, a, a + Math.PI);
+  const path = new Path2D();
+  // Join consecutive sections along their outer tangents. Each span winds
+  // the same way, so when the wrist folds over the elbow the outlines unite.
+  // Tracing both edges from shoulder to wrist would leave a corner or a hole.
+  const at = (i: number) => {
+    const n = knots[i]!;
+    const dx = i === start || i === end ? 0 : .5 * n.r * offset(n, i / (knots.length - 1));
+    return { x: n.x + n.nx * dx, y: n.y + n.ny * dx, r: n.r - Math.abs(dx) };
   };
-  for (let i = start; i <= end; i++) {
-    const n = knots[i]!, e = i === start || i === end ? 0 : offset(n, i / (knots.length - 1));
-    const r = n.r * (1 + Math.min(e, 0)), r2 = n.r * (1 - Math.max(e, 0));
-    side.push([n.x + r * n.nx, n.y + r * n.ny]);
-    other.push([n.x - r2 * n.nx, n.y - r2 * n.ny]);
-  }
-  // Average the tangent over a few spans at the crook. Tight bends can put
-  // consecutive samples on opposite sides of the inside radius.
-  const trace = (points: Pt[]) => {
-    path.lineTo(...points[0]!);
-    for (let i = 2; i + 2 < points.length; i += 2) {
-      path.quadraticCurveTo(...points[i]!, ...lerpP(points[i]!, points[i + 2]!, .5));
-    }
-    path.lineTo(...points[points.length - 1]!);
-  };
-  trace(side);
-  cap(knots[end]!, false);
-  trace(other.reverse());
-  cap(knots[start]!, true);
+  let a = at(start);
+  path.arc(a.x, a.y, a.r, 0, TAU);
   path.closePath();
+  for (let i = start + 1; i <= end; i++) {
+    const b = at(i);
+    const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+    if (d > Math.abs(a.r - b.r)) {
+      const angle = Math.atan2(dy, dx), arc = Math.acos((a.r - b.r) / d);
+      path.moveTo(a.x + a.r * Math.cos(angle - arc), a.y + a.r * Math.sin(angle - arc));
+      path.arc(b.x, b.y, b.r, angle - arc, angle + arc);
+      path.arc(a.x, a.y, a.r, angle + arc, angle - arc + TAU);
+      path.closePath();
+    } else if (b.r > a.r) {
+      path.moveTo(b.x + b.r, b.y); path.arc(b.x, b.y, b.r, 0, TAU); path.closePath();
+    }
+    a = b;
+  }
   return path;
 }
-
 function paintSleeve(c: C2, f: FurPalette, suit: boolean, arm: ArmSolved, knots: Knot[], front: boolean, out: number, part: number) {
   const T = furTones(f), mid = suit ? GEAR.suitLit : T.mid;
   const [x, y] = arm.sh, [ex, ey] = arm.elbow, [wx, wy] = arm.wrist;

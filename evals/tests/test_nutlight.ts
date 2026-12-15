@@ -127,6 +127,28 @@ for (let i = 0; i <= 360; i++) {
   }
 }
 
+// The wrist turns outward as the tucked paw uncurls, then comes back
+// along the same arc. Sample the curve, including the instant it points up.
+for (const face of [-1, 1]) {
+  const view = { face, view: 'front' };
+  const p = { ...POSE.stand, turn: 1, lean: .12, reachK: 1.3 };
+  const target = sq.reachTip(0, 0, 236 * face, -235, view, { ...p, pointN: 1 });
+  assert.ok(target.ok);
+  let last: number[] | undefined, delta: number[] | undefined;
+  for (let i = 0; i <= 120; i++) {
+    const t = .5 - .5 * Math.cos(Math.PI * i / 60);
+    const q = { ...p, pointN: Math.max(0, 2 * t - 1), reachN: target.pt, reachNw: t };
+    const { wristN, elbowN, tip } = sq.joints(0, 0, q, view);
+    assert.ok(dist(wristN, elbowN) > 14);
+    if (last) {
+      const d = [tip[0] - last[0], tip[1] - last[1]];
+      if (delta) assert.ok(dist(d, delta) < 1.5);
+      delta = d;
+    }
+    last = tip;
+  }
+}
+
 // A setting sun draws an edge on its own side, the indoor counter on
 // the opposite side. Move one into the other without a lighting cut.
 const gold = rig('golden'), hub = rig('hub');
