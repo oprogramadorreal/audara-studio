@@ -1479,7 +1479,7 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
     const tx = G.cx + FM.tuft.r * ps, ty = ky - kry * Math.sqrt(Math.max(0, 1 - ((tx - kx) / krx) ** 2)) + 4, B = crownBlades(tx, ty, lerp(1, 0.8, ps));
     c.save(); c.clip(union(...B));
     gradL(c, tx, ty - 14, tx + 2, ty + 23, [[0, T.rim], [.28, T.lit], [.8, css(T.mid, .94)], [1, css(T.mid, 0)]]);
-    c.fillStyle = css(T.plane, .51);
+    c.fillStyle = css(T.plane, .22);
     c.fill(blade([tx - 19, ty + 3],[tx - 8, ty + 5],[tx + 1, ty + 26], -.17));
     c.fill(blade([tx - 5, ty + 9],[tx + 11, ty + 3],[tx + 7, ty + 21], .14));
     c.restore();

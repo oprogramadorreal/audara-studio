@@ -33,7 +33,7 @@ export function paintPlatform(c: C2, R: Rig, rx: number, ry: number, th: number,
   }
   for (const [dy, col, width] of [[.08, dark, .12], [.18, glint, .02], [.82, dark, .09], [.9, light, .035]] as const) {
     c.strokeStyle = col; c.lineWidth = Math.max(1, th * width);
-    c.stroke(ell(0, dy * th, rx, ry));
+    c.beginPath(); c.ellipse(0, dy * th, rx, ry, 0, 0, Math.PI); c.stroke();
   }
   c.restore();
   const face = ell(0, 0, rx, ry);
@@ -181,39 +181,128 @@ export function paintDome(c: C2, R: Rig, w: number, h: number, o: {
   c.restore();
 }
 
-/** A processor package centred at its top face (01, 06). Rotate the package
- * in its plane with yaw. The legs, ceramic carrier and die share that projection. */
-export function paintChip(c: C2, R: Rig, size: number, o: { yaw?: number; pitch?: number; light?: string } = {}) {
-  const k = R.c, light = o.light ?? k.led;
+/** An articulated bench arm (06), base at the origin. Joints are positions
+ * in the same space. The fingers part about the vertical through the wrist. */
+export function paintGripper(c: C2, R: Rig, elbow: Pt, wrist: Pt, open = 1, width = 45) {
+  if (!(width > 0)) return;
+  const k = R.c, ivory = mixs(k.paper, k.deckLit, .61), seam = mixs(k.metalLit, k.device, .55);
+  const link = (from: Pt, to: Pt, w: number, col: string) => {
+    const x = to[0] - from[0], y = to[1] - from[1], length = Math.hypot(x, y) / w;
+    if (!length) return;
+    c.save(); c.translate(...from); c.rotate(Math.atan2(y, x)); c.scale(w, w);
+    c.fillStyle = seam;
+    c.fill(rr(0, -.53, length, 1.06, .16));
+    c.fillStyle = lgrad(c, 0, -.5, 0, .5, [[0, seam], [.14, col], [.75, col], [1, mixs(col, k.metal, .47)]]);
+    c.fill(rr(0, -.5, length, 1, .19));
+    c.fillStyle = css(k.metal, .53);
+    c.fillRect(.52, .24, Math.max(0, length - 1.1), .044);
+    c.fillStyle = k.metal;
+    c.fillRect(.27 * length, -.39, .067, .77);
+    c.restore();
+  };
+  const hub = (pos: Pt, r: number, fx: number) => {
+    c.save(); c.translate(...pos); c.scale(r, r);
+    c.fillStyle = lgrad(c, 0, -1, 0, 1, [[0, ivory], [.52, k.metalLit], [1, k.device]]);
+    c.fill(rr(-1.09, -.94, 2.14, 1.94, .89));
+    for (const [rad, color] of [[1, seam], [.91, ivory], [.8, k.metal], [.66, k.led], [.58, k.device], [.32, seam]] as const) {
+      c.fillStyle = color; c.fill(ell(.11 * fx, 0, rad * .91, rad));
+    }
+    c.restore();
+  };
+  c.save(); c.lineJoin = 'round';
+  const foot: Pt = [0, 0], w = width;
+  link(foot, elbow, w, ivory);
+  link(elbow, wrist, w * .79, ivory);
+  hub(foot, .71 * w, -1); hub(elbow, .69 * w, 1);
+  c.save(); c.translate(...wrist);
+  link([0, 0], [0, .89 * w], w * .47, k.metalLit);
+  for (const sign of [-1, 1]) {
+    const x = sign * w, s = .25 + clamp(open) * .56;
+    const knuckle: Pt = [x * s, 1.36 * w], end: Pt = [x * (s - .18), 1.86 * w];
+    link([x * .13, .68 * w], knuckle, w * .28, k.metalLit);
+    link(knuckle, end, w * .21, k.device);
+    hub(knuckle, w * .164, sign);
+  }
+  hub(foot, w * .43, 1);
+  c.restore(); c.restore();
+}
+
+/** Processor centred at its working face (01, 06). Yaw is the rotation
+ * in radians. Pitch foreshortens depth, negative to see the underside.
+ * Use a stack of boards around one tall, socketed core. */
+export function paintChip(c: C2, R: Rig, size: number,
+    o: { yaw?: number; pitch?: number; light?: string; core?: boolean } = {}) {
+  if (!(size > 0)) return;
+  const k = R.c, light = o.light ?? k.led, glint = mixs(k.paper, light, .27);
   const a = o.yaw ?? .61, cs = Math.cos(a), sn = Math.sin(a), pitch = o.pitch ?? .31;
-  const p = (x: number, z: number, y = 0): Pt => [(cs * x - sn * z) * size, ((sn * x + cs * z) * pitch + y) * size];
+  const p = (x: number, z: number, y = 0): Pt =>
+    [(cs * x - sn * z) * size, ((sn * x + cs * z) * Math.abs(pitch) + y) * size];
+  const edge = (i: number, u: number, r: number): Pt =>
+    i % 2 ? [u, i === 1 ? r : -r] : [i ? r : -r, u];
   c.save();
-  const slab = (r: number, y: number, depth: number, col: string) => {
-    const v = [[-r,-r],[r,-r],[r,r],[-r,r]] as Pt[];
+  if (pitch < 0) c.scale(1, -1);
+  const slab = (r: number, y: number, depth: number, col: string, core = false) => {
+    const v: Pt[] = [[-r, -r], [r, -r], [r, r], [-r, r]];
     for (let i = 0; i < 4; i++) {
-      const b = v[i]!, e = v[(i + 1) % 4]!;
-      if (p(...b)[0] <= p(...e)[0]) continue;
-      c.fillStyle = i % 2 ? k.rack : k.structDeep;
-      c.fill(polyPath([p(...b,y),p(...e,y),p(...e,y+depth),p(...b,y+depth)]));
+      const b = p(...v[i]!, y), e = p(...v[(i + 1) % 4]!, y);
+      if (b[0] <= e[0]) continue;
+      // Lay out the frame, pins and socket on a unit square and project
+      // them together. There is no change of drawing at a quarter turn.
+      c.save();
+      c.transform(b[0] - e[0], b[1] - e[1], 0, size * depth, e[0], e[1]);
+      const front = i % 2 ? k.device : k.rack, edge = mixs(k.metal, light, .38);
+      c.fillStyle = lgrad(c, 0, 0, 1, 0, [[0, edge], [.028, front], [.66, mixs(front, k.metalLit, .19)],
+        [.88, front], [.973, k.rackGroove], [1, edge]]);
+      c.fillRect(0, 0, 1, 1);
+      c.fillStyle = edge;
+      c.fillRect(0, .94, 1, .06);
+      if (core) {
+        const inlay = (s: number, fill: string) => {
+          c.fillStyle = fill; c.fillRect((1 - s) * .5, (1 - s) * .5, s, s);
+        };
+        inlay(.49, edge); inlay(.456, k.rackGroove); inlay(.342, k.metalLit); inlay(.313, front);
+        inlay(.267, light); inlay(.219, glint);
+        c.fillStyle = rgrad(c, .5, .5, .37, [[0, css(glint, .36)], [1, css(light, 0)]]);
+        c.fillRect(.1, .1, .8, .8);
+      }
+      if (core || depth > .05) {
+        const n = core ? 10 : 23, h = core ? .024 : .31, w = core ? .024 : .017;
+        for (let j = 0; j < n; j++) {
+          const u = .06 + (j + .5) * .88 / n;
+          c.fillStyle = j % 3 ? light : glint;
+          c.fillRect(u, core ? .07 : .38, w, h);
+          if (core) {
+            c.fillRect(u, .9, w, h);
+            c.fillRect(.073, u, w, h);
+            c.fillRect(.9, u, w, h);
+          }
+        }
+      }
+      c.restore();
     }
     const q = polyPath(v.map(v => p(...v, y)));
-    c.fillStyle = col; c.fill(q); c.strokeStyle = light; c.lineWidth = Math.max(.7, size * .006); c.stroke(q);
+    c.fillStyle = col; c.fill(q);
+    c.strokeStyle = light; c.lineWidth = Math.max(.7, size * .006); c.stroke(q);
   };
+  const depth = o.core ? .866 : .067;
   c.lineWidth = size * .009;
   for (let j = 0; j < 4; j++) for (let i = 0; i < 20; i++) {
-    const d = (i - 9.5) / 22, q: Pt = j % 2 ? [d,j === 1 ? .48 : -.48] : [j ? .48 : -.48,d];
-    c.strokeStyle = i % 3 ? k.windowWarm : k.paper;
-    c.beginPath(); c.moveTo(...p(...q,.04)); c.lineTo(...p(...q,.1)); c.stroke();
+    const q = edge(j, (i - 9.5) / 22, .48);
+    c.strokeStyle = i % 3 ? light : glint;
+    c.beginPath(); c.moveTo(...p(...q, depth - .033)); c.lineTo(...p(...q, depth + .042)); c.stroke();
   }
-  slab(.5, 0, .057, k.metal);
-  c.strokeStyle = css(light,.75); c.lineWidth = size * .004;
+  slab(.5, 0, depth, k.metal, o.core);
+  c.lineWidth = size * .004;
   for (let j = 0; j < 4; j++) for (let i = -7; i <= 7; i++) {
-    const track = (v: number, u: number) => j % 2 ? p(v, j === 1 ? u : -u) : p(j ? u : -u, v);
-    c.beginPath(); c.moveTo(...track(i * .025,.18)); c.lineTo(...track(i * .025,.28));
-    c.lineTo(...track(i * .057,.39)); c.lineTo(...track(i * .057,.47)); c.stroke();
+    const track = (v: number, u: number) => p(...edge(j, v, u));
+    c.strokeStyle = css(light, .78);
+    c.beginPath(); c.moveTo(...track(i * .025, .18)); c.lineTo(...track(i * .025, .28));
+    c.lineTo(...track(i * .057, .39)); c.lineTo(...track(i * .057, .47)); c.stroke();
+    c.fillStyle = glint;
+    c.fill(ell(...track(i * .057, .469), size * .008, size * .005));
   }
-  slab(.216,-.045,.045,k.device);
-  slab(.15,-.06,.015,mixs(light,k.paper,.44));
+  slab(.216, -.045, .045, k.device);
+  slab(.15, -.06, .015, mixs(light, k.paper, .44));
   c.restore();
 }
 
