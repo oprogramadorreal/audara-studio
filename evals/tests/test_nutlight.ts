@@ -133,6 +133,20 @@ for (let i = 0; i <= 360; i++) {
   }
 }
 
+// A weight shift should leave room for the contact shadow under the
+// belly. Project the lower corners of frontShape through the draw transform.
+for (const slim of [.86, 1.04, 1.22]) {
+  const actor = new Squirrel({ ...CAST.amber, slim: slim / 1.04 });
+  for (const lean of [-.3, -.16, 0, .16, .3]) {
+    const p = { ...POSE.stand, turn: 1, lean };
+    const { root, lean: rot, sy } = actor.solve(p, 'front');
+    const floor = actor.joints(0, 0, p, front).heelN[1];
+    for (const [x, y] of [[0, 11], [54, 5], [76, 2], [97, -4]] as const) {
+      assert.ok(root[1] + x * slim * Math.abs(Math.sin(rot)) + y * sy * Math.cos(rot) <= floor);
+    }
+  }
+}
+
 // The wrist turns outward as the tucked paw uncurls, then comes back
 // along the same arc. Sample the curve, including the instant it points up.
 for (const face of [-1, 1]) {

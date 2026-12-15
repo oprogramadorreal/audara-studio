@@ -2545,6 +2545,18 @@ function paintSleeve(c: C2, f: FurPalette, suit: boolean, arm: ArmSolved, knots:
       c.restore();
     }
     c.restore();
+    // In a very tight fold the elbow crease turns away and the paw
+    // crosses the upper arm. Keep a sliver of shade under the wrist.
+    const folded = -((ex - x) * (wx - ex) + (ey - y) * (wy - ey)) / Math.max(1, l1 * l2);
+    if (part !== 1 && folded > .58) {
+      c.save(); c.translate(wx, wy); c.rotate(arm.aPaw);
+      c.globalAlpha *= smootherstep(.58, .91, folded);
+      c.fillStyle = css(T.crease, .48);
+      c.fill(ell(-2.6, 1.6, 17.5, 19.4));
+      c.fillStyle = css(T.plane, .91);
+      c.fill(ell(-2.6, 1.6, 16, 18));
+      c.restore();
+    }
   } else {
     gradE(c, ex, ey, l2 + 13, knots[joint]!.r, [[0,css(GEAR.suitTrim,.1)], [1,css(GEAR.suitTrim,0)]], Math.atan2(wy - ey, wx - ex));
     if (part !== 2 && (front ? out < 0 : out > 0)) {
@@ -2763,6 +2775,9 @@ export class Squirrel {
     // (the torso's length stretches the body from the line of the feet up, so its base stays on the ground: the body's
     // art and every point on it are placed from `rootT`, the seat point moved by what that takes)
     const rootT = addP(root, rotP([0, SKF.footN[1] * sy0 * (1 - TORSO)], lean));
+    // Tip the weight onto the planted foot. Rolling the pear about its
+    // centre alone would put the downhill edge of the belly below the sole.
+    if (front) rootT[1] -= 130 * (this.slim * Math.sin(lean)) ** 2;
     const onBody = (q: Pt): Pt => { const r = rotP([q[0] * this.slim, q[1] * sy], lean); return addP(rootT, r); };
     // (the hips and the tail's root: where they are at any length of the torso)
     const onSeat = (q: Pt): Pt => addP(root, rotP([q[0] * this.slim, q[1] * sy0], front ? 0 : lean));
