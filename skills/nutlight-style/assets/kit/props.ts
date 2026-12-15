@@ -2,7 +2,7 @@
 // scene's fields or init()) and live draws (every frame, on the Stage) that every location uses — foliage and clouds,
 // screens with illuminated code that types, a router, the glowing cable and conduits with their data packets, lamps
 // with cones of light, plants, frames, a chair, a mug. Colours come from the rig (R.c.*), never typed here.
-import { bake, smooth, rr, type Art, type Pt } from './art';
+import { bake, polyPath, smooth, rr, type Art, type Pt } from './art';
 import { airNight, css, gain, lin, mixs, type Col } from './color';
 import { Path } from './motion';
 import type { Stage, DrawOpts } from './stage';
@@ -1979,3 +1979,130 @@ export function bakeAt<T = unknown>(w: number, h: number, ox: number, oy: number
   return a;
 }
 export { lin };
+
+/** A single mountain plane. The two sides of a summit share the same broken
+ * ridgeline, with the lit face falling away on the side toward the sun. Pass
+ * normalized [x,y] knots (including both ends) to leave a valley for the sun. */
+export function paintRidge(c: C2, w: number, h: number, R: Rig, o: {
+  seed?: number; knots?: Pt[]; base?: string; lit?: string; sun?: number; forest?: number;
+} = {}) {
+  const k = R.c, rnd = mulberry32(o.seed ?? 11);
+  const base = o.base ?? k.hill, lit = o.lit ?? k.hillLit;
+  const path: Pt[] = [], knots = o.knots ?? [[0,.48],[.12,.32],[.18,.45],[.33,.1],[.42,.42],[.47,.35],[.61,.69],[.68,.53],[.81,.83],[1,.54]];
+  const split = (a: Pt, b: Pt, n: number) => {
+    if (!n) { path.push(a); return; }
+    const x = lerp(a[0], b[0], .35 + rnd() * .3);
+    const y = lerp(a[1], b[1], (x - a[0]) / (b[0] - a[0])) + (rnd() - .5) * (b[0] - a[0]) * .2;
+    const m: Pt = [x, y];
+    split(a, m, n - 1); split(m, b, n - 1);
+  };
+  const px = ([x, y]: Pt): Pt => [x * w, y * h];
+  for (let i = 1; i < knots.length; i++) split(px(knots[i - 1]!), px(knots[i]!), 5);
+  path.push(px(knots[knots.length - 1]!));
+  c.save(); c.beginPath(); c.rect(0, 0, w, h); c.clip();
+  const mountain = polyPath([...path, [w, h], [0, h]]);
+  c.fillStyle = lgrad(c, 0, 0, 0, h, [[0, base], [1, mixs(base, k.haze, .44)]]);
+  c.fill(mountain);
+  c.save(); c.clip(mountain);
+  for (let i = 1; i < path.length; i++) {
+    const [x, y] = path[i - 1]!, [u, v] = path[i]!, side = (o.sun ?? .8) * w > x ? 1 : -1;
+    if ((v - y) * side <= 0) continue;
+    const d = (h - y) * (.07 + .51 * rnd());
+    const drift = .12 + .68 * rnd();
+    c.fillStyle = lgrad(c, x, y, x, y + d, [[0, css(lit, .055 + .20 * rnd())], [1, css(lit, 0)]]);
+    c.fill(polyPath([[x, y - 1], [u, v - 1], [u + side * d * drift * .43, v + d * .42], [x + d * side * drift, y + d], [x + d * side * drift * .29, y + d * .4]]));
+  }
+  c.restore();
+  const forest = o.forest ?? 0;
+  if (forest > 0) for (let i = 1; i < path.length; i++) {
+    const [x, y] = path[i - 1]!, [u, v] = path[i]!;
+    for (let j = x; j < u; j += Math.max(1, forest * .15)) {
+      const ht = forest * (.3 + rnd() * .7), foot = lerp(y, v, (j - x) / (u - x)) + ht * .22;
+      c.fillStyle = mixs(base, k.haze, .27 * foot / h);
+      c.fill(pinePath(rnd, j, foot, ht, ht * .38, 0, 1).p);
+    }
+  }
+  c.restore();
+}
+
+/** Lake in a w by h box. sun is the fraction across the horizon under the
+ * light, or null for open shade. The distance between ripples grows toward us. */
+export function paintLake(c: C2, w: number, h: number, R: Rig, o: { seed?: number; sun?: number | null; base?: string; lit?: string } = {}) {
+  const k = R.c, rnd = mulberry32(o.seed ?? 24), base = o.base ?? k.water, lit = o.lit ?? k.waterLit;
+  const sun = (o.sun ?? .8) * w, shine = o.sun !== null;
+  c.save(); c.beginPath(); c.rect(0, 0, w, h); c.clip();
+  c.fillStyle = lgrad(c, 0, 0, 0, h, [[0, mixs(base, k.skyLow, .73)], [.32, mixs(base, k.skyMid, .28)], [1, mixs(base, k.leafMid, .52)]]);
+  c.fillRect(0, 0, w, h);
+  if (shine) {
+    c.save(); c.translate(sun, 0); c.scale(1, 3 * h / w);
+    c.fillStyle = rgrad(c, 0, 0, w * .47, [[0, lit], [.12, css(lit, .66)], [.58, css(k.skyLow, .21)], [1, css(lit, 0)]]);
+    c.fillRect(-w, 0, 2 * w, w); c.restore();
+    // Break the edge of the path into rows of ripples, thinner near the horizon.
+    for (let i = 0; i < 200; i++) {
+      const t = i / 200, x = sun + (rnd() - .5) * (.012 + t * .07) * w;
+      const dx = (.016 + t * .049) * w * (.48 + rnd());
+      c.fillStyle = css(k.lampLight, (1 - t) ** 2 * (.18 + rnd() * .38));
+      c.fill(ell(x, h * t, dx, h * .006));
+    }
+  }
+  for (let i = 0; i < 850; i++) {
+    const t = rnd() ** 1.55, bright = shine && i % 3 === 0;
+    const x = bright ? sun + (rnd() + rnd() - 1) * w * (.039 + .105 * t) : rnd() * w;
+    c.fillStyle = bright ? css(k.lampLight, (.24 + rnd() * .55) * (1 - t)) : css(i % 2 ? k.skyLow : k.hill, rnd() * .27);
+    c.fill(ell(x, t * h, (.002 + rnd() ** 2 * .04) * w * (.6 + t), (.0008 + .003 * t) * h));
+  }
+  c.restore();
+}
+
+/** A pine island, centred on (0, 0) at the waterline. The same firs reflected
+ * below it in broken strips, which shorten into the colour of the lake. */
+export function paintIsland(c: C2, w: number, h: number, R: Rig, o: { seed?: number; base?: string; lit?: string; reflection?: number } = {}) {
+  const k = R.c, rnd = mulberry32(o.seed ?? 28);
+  const base = o.base ?? k.leafMid, lit = o.lit ?? k.leafMoon;
+  const skew = (rnd() - .5) * .32;
+  const shore = new Path2D();
+  shore.moveTo(-w / 2, 0);
+  shore.bezierCurveTo(-w * .26, -h * .1, -w * .28, -h * .56, 0, -h * .44);
+  shore.bezierCurveTo(w * .25, -h * .37, w * .32, -h * .08, w / 2, 0);
+  shore.closePath();
+  const firs = new Path2D();
+  for (let i = 0; i < 100; i++) {
+    const u = rnd() - .5, y = Math.max(0, 1 - 2 * Math.abs(u));
+    const ht = h * Math.sqrt(y) * (.24 + rnd() * .36 + .19 * Math.cos((u - skew) * 14));
+    const tree = pinePath(rnd, u * w * .93, -h * y * .19, ht, Math.min(w * .065, ht * .42), 0, 1).p;
+    firs.addPath(tree);
+  }
+  // A closer stand breaks the outline and hides the trunks along the bank.
+  const stand = new Path2D();
+  for (let i = 0; i < 63; i++) {
+    const u = rnd() - .5, ht = h * (.13 + rnd() * .43) * (1 - 1.98 * Math.abs(u)) ** .6;
+    stand.addPath(pinePath(rnd, u * w * .94, -h * .036, ht, Math.min(w * .05, ht * .41), 0, 1).p);
+  }
+  const reflection = o.reflection ?? .72;
+  if (reflection > 0) {
+    c.save(); c.scale(1, -reflection);
+    c.fillStyle = lgrad(c, 0, 0, 0, -h, [[0, css(base, .76)], [1, css(base, 0)]]);
+    const silhouette = new Path2D(shore); silhouette.addPath(firs); silhouette.addPath(stand);
+    c.fill(silhouette);
+    for (let i = 0; i < 65; i++) {
+      c.fillStyle = css(i % 2 ? k.waterLit : k.water, .08 + .26 * rnd());
+      c.fill(ell((rnd() - .5) * .9 * w, -h * rnd() * .66, .05 * w * rnd(), .009 * h));
+    }
+    c.restore();
+  }
+  c.fillStyle = mixs(base, lit, .12); c.fill(firs);
+  c.fillStyle = lgrad(c, 0, -h * .45, 0, 0, [[0, base], [1, mixs(base, k.leafNear, .35)]]);
+  c.fill(shore);
+  c.fillStyle = mixs(base, k.leafNear, .32); c.fill(stand);
+  for (let i = 0; i < 70; i++) {
+    const u = rnd() - .5, y = Math.max(0, 1 - 2 * Math.abs(u)), r = (.04 + rnd() * .14) * h * y;
+    c.fillStyle = mixs(base, lit, (.2 + u * .4) * rnd());
+    const x = w * u * .88;
+    c.fill(polyPath([[x - r, 0], [x - r * .6, -r], [x + r * .16, -r * 1.2], [x + r, 0]]));
+    if (rnd() < .5) {
+      c.fillStyle = css(lit, .52);
+      c.fill(polyPath([[x + r * .16, -r * 1.2], [x + r * .6, 0], [x + r, 0]]));
+    }
+  }
+  c.fillStyle = css(k.waterLit, .58); c.fill(ell(0, 0, w * .49, h * .009));
+}
