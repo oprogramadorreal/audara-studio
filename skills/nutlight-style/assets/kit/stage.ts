@@ -8,7 +8,7 @@ import type { ActKey } from './palette';
 import { W, H, SCALE, clearRT } from '../engine/gl';
 import { clamp, lerp, smoothstep, smootherstep } from '../engine/util';
 import { hazePack, MarkBatch, MK, MAX_POLY, QuadPass, RibbonBatch, RIB_STRIDE, SpriteBatch, planetPass, polyPass, skyPass, underPass } from './stage-gl';
-import { BUDGET, setArtOwner, type Art, type ArtOwner } from './art';
+import { bake, BUDGET, setArtOwner, type Art, type ArtOwner } from './art';
 import { AIR_FAR, AIR_KEEPS, airKeeps, airNight, airOf, airTop, gain as gainc, hazeMix, lightIn, lin, look as lookOf, mixc, threadColor, type Col, type Look, type RGB, type ThreadRole } from './color';
 import { cam as mkCam, type Cam, type Path } from './motion';
 
@@ -281,6 +281,25 @@ export class Stage implements ArtOwner {
   }
 
   // ---- what the scene baked ------------------------------------------------------------------------------------
+  // A turned face changes its silhouette at each sample. A fresh texture per
+  // angle grows without bound, and repainting one canvas under a pending batch
+  // changes earlier draws. Reuse one surface per simultaneous drawing instead.
+  private drawings = new Map<string, { next: number; slots: Art[] }>();
+  redraw(w: number, h: number, x: number, y: number, res: number, paint: (c: CanvasRenderingContext2D) => void): Art {
+    const key = [w, h, res].join('/');
+    let pool = this.drawings.get(key);
+    if (!pool) this.drawings.set(key, pool = { next: 0, slots: [] });
+    const idx = pool.next++;
+    const a = pool.slots[idx] ??= bake(w, h, () => {}, { res });
+    a.ax = x / w; a.ay = y / h;
+    const cv = a.tex.image as HTMLCanvasElement, c = cv.getContext('2d')!;
+    c.clearRect(0, 0, w + 2 * a.pad + 1, h + 2 * a.pad + 1);
+    c.save(); c.translate(x + a.pad, y + a.pad);
+    paint(c);
+    c.restore();
+    a.tex.needsUpdate = true;
+    return a;
+  }
   /** (called by bake / Atlas) a texture this stage's scene made */
   own(tex: THREE.Texture, texels: number) {
     this.owned.push({ tex, texels });
@@ -295,6 +314,7 @@ export class Stage implements ArtOwner {
   dispose() {
     for (const o of this.owned) o.tex.dispose();
     if (!this.disposed) BUDGET.texels -= this.texels;
+    this.drawings.clear();
     this.disposed = true;
     const i = LRU.indexOf(this); if (i >= 0) LRU.splice(i, 1);
     if (LIVE.get(this.ctx.id) === this) LIVE.delete(this.ctx.id);
@@ -323,6 +343,7 @@ export class Stage implements ArtOwner {
     this.touch();
     this.si = 0; this.mi = 0; this.ri = 0; this.li = 0; this.fi = 0; this.fli = 0; this.cur = null;
     this.rn = 0; this.rfull = false;
+    for (const pool of this.drawings.values()) pool.next = 0;
     this.lit.length = 0;
     this.prepare();
     return this;
