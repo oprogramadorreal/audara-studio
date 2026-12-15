@@ -14,7 +14,13 @@ await Bun.write(path.join(dir, 'engine/util.ts'), Bun.file(path.join(src, 'engin
 await Bun.write(path.join(dir, 'video.ts'), 'export const VIDEO = { fps: 60 }');
 await Bun.write(path.join(dir, 'engine/gl.ts'), 'export const W = 1920, H = 1080');
 await Bun.write(path.join(dir, 'engine/post.ts'), 'export const DEFAULT_POST = {}');
-await Bun.write(path.join(dir, 'kit/art.ts'), 'export const Atlas = null, smooth = null');
+await Bun.write(path.join(dir, 'kit/art.ts'), `
+// Record how a drawing will be lit without touching canvas or WebGL.
+export const smooth = null;
+export class Atlas {
+  add(w, h, _, { anchor: [ax, ay], pad, rim }) { return { w, h, ax, ay, pad, rim }; }
+}
+`);
 await Bun.write(path.join(dir, 'kit/stage.ts'), 'export const SOURCE = {}');
 const { Squirrel, CAST, POSE, withPose, mixPose, poseKeys, headTurn, heldTurn, walkTo } = await import(path.join(dir, 'kit/squirrel.ts'));
 const { lightBank, charLight, rig, mixRig } = await import(path.join(dir, 'kit/light.ts'));
@@ -159,6 +165,26 @@ for (let i = 1; i <= 240; i++) {
   const dir = charLight(mixRig(hub, gold, i / 240)).dir;
   assert.ok(dist(lastDir, dir) < .15);
   lastDir = dir;
+}
+
+// The in-betweens use a reusable drawing instead of either baked torso.
+// Losing the rim on it makes the whole flank flash at the end of a turn.
+for (const suit of [false, true]) {
+  const actor = new Squirrel({ ...CAST.amber, gear: { suit } });
+  const chest = suit ? actor.parts.suitFront : actor.parts.front;
+  assert.ok(chest.rim > 0);
+  const rims: number[] = [];
+  const stage = {
+    redraw: (w: number, h: number, x: number, y: number, _res: number, _paint: unknown, rim?: number) =>
+      ({ w, h, ax: x / w, ay: y / h, pad: 0, rim }),
+    sprite(art: { w: number; h: number }, _x: number, _y: number, o: { sourceRim: number }) {
+      if (art.w === chest.w && art.h === chest.h) rims.push(o.sourceRim);
+    },
+  };
+  const turns = [0, .004, .5, .996, 1];
+  for (const turn of turns)
+    actor.draw(stage, 0, 0, { ...POSE.stand, turn }, { view: 'front', light: false, screen: true, flat: 1 });
+  assert.deepEqual(rims, turns.map(() => chest.rim));
 }
 
 const a = Object.freeze({ x: 20, y: 30, r: 60, color: '#ff0000', k: 0.25 });

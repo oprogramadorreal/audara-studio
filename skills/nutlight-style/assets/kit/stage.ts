@@ -285,13 +285,13 @@ export class Stage implements ArtOwner {
   // angle grows without bound, and repainting one canvas under a pending batch
   // changes earlier draws. Reuse one surface per simultaneous drawing instead.
   private drawings = new Map<string, { next: number; slots: Art[] }>();
-  redraw(w: number, h: number, x: number, y: number, res: number, paint: (c: CanvasRenderingContext2D) => void): Art {
+  redraw(w: number, h: number, x: number, y: number, res: number, paint: (c: CanvasRenderingContext2D) => void, rim?: number): Art {
     const key = [w, h, res].join('/');
     let pool = this.drawings.get(key);
     if (!pool) this.drawings.set(key, pool = { next: 0, slots: [] });
     const idx = pool.next++;
     const a = pool.slots[idx] ??= bake(w, h, () => {}, { res });
-    a.ax = x / w; a.ay = y / h; a.rim = undefined;
+    a.ax = x / w; a.ay = y / h; a.rim = rim;
     const cv = a.tex.image as HTMLCanvasElement, c = cv.getContext('2d')!;
     c.clearRect(0, 0, w + 2 * a.pad + 1, h + 2 * a.pad + 1);
     c.save(); c.beginPath(); c.translate(x + a.pad, y + a.pad);
