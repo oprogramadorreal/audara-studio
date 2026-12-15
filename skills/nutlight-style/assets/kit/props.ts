@@ -2057,6 +2057,12 @@ export function paintWipeTree(c: C2, R: Rig, w: number, h: number, seed = 5) {
   c.fill(ell(ccx, ccy, rx * .76, ry * .72));
   for (let i = 0; i < 7; i++) { const a = (i / 7) * TAU + rnd(), r = rx * (.22 + .13 * rnd()); c.fill(ell(ccx + Math.cos(a) * rx * .55, ccy + Math.sin(a) * ry * .45, r, Math.min(r * .85, ry * .31))); }
   // thin branches out to the sprigs at the edge, from the nearest limb's end
+  // Break up the underside where the fork is seen against the sky.
+  for (let i = 0; i < 24; i++) {
+    const a = (.04 + i * .039) * Math.PI, r = ll * (.17 + .31 * hash(seed, i, 52));
+    const x = ccx + Math.cos(a) * rx * .75, y = ccy + Math.sin(a) * ry * .66;
+    c.fill(ell(x, y, r * .77, r, Math.cos(a)));
+  }
   c.fillStyle = bark;
   for (const s of sprigs) if (s.ring === 2) {
     const e = ends.reduce((p, q) => (Math.hypot(q[0] - s.x, q[1] - s.y) < Math.hypot(p[0] - s.x, p[1] - s.y) ? q : p));
@@ -2085,6 +2091,13 @@ export function paintWipeTree(c: C2, R: Rig, w: number, h: number, seed = 5) {
   c.fillStyle = bark;
   for (const p of lowParts) c.fill(p);
   c.save(); c.clip(wood);
+  for (const [i, p] of low.entries()) {
+    const dir = i ? ln : -ln;
+    const x = mid(yf) + dir * hw(yf) * .65;
+    c.fillStyle = css(dir === sx ? woodLit : bounce, dir === sx ? .5 : .35);
+    c.fill(polyPath([p, [lerp(x, p[0], .6) + dir * ll * .16, h * .475],
+      [x, h * .578], [lerp(x, p[0], .56), h * .474]]));
+  }
   // Long facets along the turn of the trunk. A break in the canopy picks
   // out a few planes, leaving the underside of the fork cool.
   const grain = mulberry32(seed + 713);
@@ -2234,11 +2247,11 @@ export function paintLake(c: C2, w: number, h: number, R: Rig, o: { seed?: numbe
   const k = R.c, rnd = mulberry32(o.seed ?? 24), base = o.base ?? k.water, lit = o.lit ?? k.waterLit;
   const sun = (o.sun ?? .8) * w, shine = o.sun !== null;
   c.save(); c.beginPath(); c.rect(0, 0, w, h); c.clip();
-  c.fillStyle = lgrad(c, 0, 0, 0, h, [[0, mixs(base, k.skyLow, .47)], [.25, mixs(base, k.leafMid, .24)], [.58, base], [1, mixs(base, k.leafMid, .68)]]);
+  c.fillStyle = lgrad(c, 0, 0, 0, h, [[0, mixs(base, k.skyLow, .38)], [.19, mixs(base, k.leafMid, .18)], [.58, base], [1, mixs(base, k.leafMid, .58)]]);
   c.fillRect(0, 0, w, h);
   if (shine) {
-    c.save(); c.translate(sun, 0); c.scale(1, 3.6 * h / w);
-    c.fillStyle = rgrad(c, 0, 0, w * .47, [[0, lit], [.16, css(lit, .75)], [.58, css(k.skyLow, .28)], [1, css(lit, 0)]]);
+    c.save(); c.translate(sun, 0); c.scale(1, 4.7 * h / w);
+    c.fillStyle = rgrad(c, 0, 0, w * .38, [[0, lit], [.13, css(lit, .68)], [.58, css(k.skyMid, .38)], [1, css(lit, 0)]]);
     c.fillRect(-w, 0, 2 * w, w); c.restore();
     // Break the edge of the path into rows of ripples, thinner near the horizon.
     for (let i = 0; i < 200; i++) {

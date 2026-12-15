@@ -5,7 +5,7 @@ import { css, mixs } from './color';
 import type { Rig } from './light';
 import { ell, lgrad, rgrad } from './props';
 import type { Stage, DrawOpts } from './stage';
-import { clamp, lerp, TAU } from '../engine/util';
+import { clamp, hash, lerp, TAU } from '../engine/util';
 
 type C2 = CanvasRenderingContext2D;
 
@@ -128,6 +128,56 @@ export function paintConsole(c: C2, R: Rig, w: number, o: {
   c.fillStyle = k.metal; c.fill(rr(-34, 303, 582, 26, 9));
   c.fillStyle = light; c.fillRect(-20, 307, 495, 4);
   c.fillStyle = k.led; c.fill(rr(470, 286, 19, 4, 2));
+  c.restore();
+}
+
+/** A glazed dome on a circular sill (04, 08). Origin at the foot. The
+ * panes narrow around the sides, with the reflection crossing several panes. */
+export function paintDome(c: C2, R: Rig, w: number, h: number, o: {
+  light?: string; frame?: string; seed?: number;
+} = {}) {
+  if (!(w > 0 && h > 0)) return;
+  const k = R.c, hot = o.light ?? k.windowWarm, steel = o.frame ?? k.metalLit, dark = k.structDeep;
+  const side = mixs(steel, dark, .57), line = mixs(side, dark, .34);
+  const pane = (i: number, j: number): Pt => {
+    const a = Math.PI * i / 10, b = Math.PI * j / 10;
+    return [-Math.cos(b) * Math.cos(a), -.12 - Math.sin(b) + .092 * Math.sin(a) * Math.cos(b)];
+  };
+  c.save(); c.scale(w / 2, h / 1.12);
+  const shell = ell(0, -.12, 1, 1);
+  c.fillStyle = dark; c.fill(ell(0, -.115, 1, .115));
+  c.save(); c.clip(shell); c.beginPath(); c.rect(-1, -1.12, 2, 1.05); c.clip();
+  c.fillStyle = lgrad(c, -.8, -.48, .96, -.65, [[0,line], [.36,side], [.7,steel], [1,side]]);
+  c.fillRect(-1, -1.12, 2, 1.1);
+  c.lineJoin = 'round';
+  for (let i = 0; i < 10; i++) for (let j = 0; j < 5; j++) {
+    const a = pane(i,j), b = pane(i+1,j), d = pane(i,j+1), e = pane(i+1,j+1);
+    const panel = polyPath([a,b,e,d]), u = (a[0] + e[0]) / 2;
+    const lit = i >= 3 && i <= 6 || (j === 1 || j === 2) && i !== 2 && i !== 7;
+    const t = hash(o.seed ?? 7,i,j);
+    c.fillStyle = lit ? mixs(hot,k.lampLight,.14 + .62*t)
+      : mixs(side, steel, clamp(.28 + .31*u + .19*t + .048*j));
+    c.fill(panel);
+    if (lit) {
+      const left = (i+j)%2;
+      c.fillStyle = css(hot, .34); c.fill(polyPath(left ? [a,d,b] : [a,e,b]));
+      c.beginPath(); c.moveTo(...(left ? d : a)); c.lineTo(...(left ? b : e));
+      c.strokeStyle = css(line,.58); c.lineWidth = .009; c.stroke();
+    }
+    c.strokeStyle = css(line,.76); c.lineWidth = .018; c.stroke(panel);
+  }
+  c.fillStyle = rgrad(c, -.19, -.37, .66, [[0, css(k.lampLight,.74)], [1, css(hot,0)]]);
+  c.fillRect(-1,-1.12,2,1.1);
+  c.lineWidth = .037; c.strokeStyle = steel; c.stroke(shell);
+  c.fillStyle = css(k.paper,.36);
+  c.fill(polyPath([[.42,-1.07],[.57,-1],[.32,-.41],[.27,-.65]]));
+  c.restore();
+  const sill = new Path2D();
+  sill.ellipse(0,-.144,1,.078,0,Math.PI,0,true);
+  sill.lineTo(1,-.08); sill.ellipse(0,-.08,1,.078,0,0,Math.PI); sill.closePath();
+  c.fillStyle = lgrad(c, -1,0,1,0,[[0,line],[.44,side],[.8,steel],[1,dark]]); c.fill(sill);
+  c.fillStyle = side; c.fill(ell(0,-1.094,.193,.027));
+  c.fillStyle = steel; c.fill(ell(0,-1.105,.174,.015));
   c.restore();
 }
 

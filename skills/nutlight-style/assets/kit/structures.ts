@@ -740,7 +740,9 @@ export function paintArches(c: C2, R: Rig, o: ArchesOpts) {
   c.save();
   c.lineCap = 'butt';
   // the arcade: a band from the deck down to the base, lighter under the deck and sinking toward the ground
-  c.save(); c.clip(band);
+  // Clip the stonework to the piers. Erasing the openings afterwards
+  // also erases a skyline already painted on this canvas.
+  c.save(); c.clip(band); c.clip(solid, 'evenodd');
   c.fillStyle = lgrad(c, 0, o.y - rise, 0, o.base, [[0, mixs(T.body, T.lit, 0.3)], [0.5, T.body], [1, mixs(T.body, T.shade, 0.7)]]); c.fill(band);
   // each pier a buttress turning to the light: its far side in shadow by a soft ramp, an edge of light on the other
   for (let i = 0; i <= o.n; i++) {
@@ -759,7 +761,6 @@ export function paintArches(c: C2, R: Rig, o: ArchesOpts) {
   for (let x = o.x0; x < o.x1; x += 8) { const y = yAt(x + 4) + deck, hS = Math.max(6, deck * 0.7); c.fillStyle = lgrad(c, 0, y, 0, y + hS, [[0, css(T.deep, 0.5)], [1, css(T.deep, 0)]]); c.fillRect(x, y, 8.5, hS); }
   c.fillStyle = lgrad(c, 0, o.base - Math.min(40, (o.base - o.y) * 0.2), 0, o.base, [[0, css(T.deep, 0)], [1, css(T.deep, far > 0.3 ? 0 : 0.4)]]); c.fillRect(o.x0, o.base - 40, o.x1 - o.x0, 40);
   if (o.mist && far > 0.04) { const hM = (o.base - o.y) * 0.3; c.fillStyle = lgrad(c, 0, o.base - hM, 0, o.base, [[0, css(T.mist, 0)], [1, css(T.mist, 0.7 * far)]]); c.fillRect(o.x0, o.base - hM, o.x1 - o.x0, hM); }
-  c.globalCompositeOperation = 'destination-out'; c.fillStyle = '#000'; c.fill(holes);
   c.restore();
   // inside each opening, the pier's thickness on the right-hand side: nothing at the crown, full at the springing
   // (the opening, less itself moved left by that thickness), with a thin edge of light all round the opening
@@ -815,9 +816,10 @@ export function paintArchWall(c: C2, R: Rig, o: ArchWallOpts) {
   const w = o.ox1 - o.ox0, r = w / 2, cx = (o.ox0 + o.ox1) / 2, rv = o.reveal ?? 18;
   const holeAt = (dx: number) => { const p = new Path2D(); p.moveTo(o.ox0 + dx, o.obottom + 2); p.lineTo(o.ox0 + dx, o.spring); p.arc(cx + dx, o.spring, r, Math.PI, TAU); p.lineTo(o.ox1 + dx, o.obottom + 2); p.closePath(); return p; };
   const hole = holeAt(0), wall = new Path2D(); wall.rect(o.x, o.y, o.w, o.h);
+  const solid = new Path2D(wall); solid.addPath(hole);
   const face = mixs(T.shade, T.body, 0.7), lights: (() => void)[] = [];
   c.save();
-  c.save(); c.clip(wall);
+  c.save(); c.clip(wall); c.clip(solid, 'evenodd');
   // the face: lighter toward the upper right, sinking to the ground
   c.fillStyle = lgrad(c, o.x, o.y + o.h, o.x + o.w, o.y, [[0, mixs(face, T.shade, 0.6)], [0.55, face], [1, mixs(face, T.lit, 0.42)]]); c.fillRect(o.x, o.y, o.w, o.h);
   c.fillStyle = lgrad(c, 0, o.y + o.h * 0.78, 0, o.y + o.h, [[0, css(T.deep, 0)], [1, css(T.deep, 0.42)]]); c.fillRect(o.x, o.y + o.h * 0.78, o.w, o.h * 0.22);
@@ -870,7 +872,6 @@ export function paintArchWall(c: C2, R: Rig, o: ArchWallOpts) {
     c.fillStyle = lgrad(c, o.x, 0, o.x + o.w, 0, [[0, mixs(T.body, T.steel, 0.5)], [1, mixs(T.steel, T.steelLit, 0.4)]]); c.fillRect(o.x, o.y, o.w, ch);
     c.fillStyle = css(T.steelLit, 0.9); c.fillRect(o.x, o.y, o.w, 1.8); }
   if (o.mist && far > 0.04) { c.fillStyle = lgrad(c, 0, o.y + o.h * 0.72, 0, o.y + o.h, [[0, css(T.mist, 0)], [1, css(T.mist, 0.7 * far)]]); c.fillRect(o.x, o.y + o.h * 0.72, o.w, o.h * 0.28); }
-  c.globalCompositeOperation = 'destination-out'; c.fillStyle = '#000'; c.fill(hole);
   c.restore();
   // the reveal: the wall's thickness inside the opening on the right, one band from the ground round to the crown
   // (the opening, less itself moved left by the thickness), lit; a thin edge of light all round the opening
