@@ -83,7 +83,7 @@ export function leafPath(len: number, wid: number, bow = 0, tip = 0): Path2D {
  * fold (the references' two-tone leaves; in a bowed leaf the fold lies off the middle, so one half is the broader).
  * No vein is drawn unless `rib` names its colour (then a hairline). `edge` lays a crescent of that colour along the
  * contour facing the light, widest at the leaf's shoulder (a leaf catching a lamp or the moon on its edge; a leaf
- * too small to carry one three px wide gets none; `edgeW` its width as a share of the leaf's, default 0.26: a clump's
+ * too small to carry an edge 1.2 px wide gets none; `edgeW` its width as a share of the leaf's, default 0.26: a clump's
  * big leaves take less, so the light stays an edge and never a band). `bow`: see leafPath; left out, the leaf bows a little, away from
  * the side it leans to (no leaf in the references is a symmetric almond). `tip`: see leafPath.
  */
@@ -102,7 +102,7 @@ export function paintLeaf(c: C2, x: number, y: number, len: number, wid: number,
     c.restore();
   }
   const ew = wid * (o.edgeW ?? 0.26);
-  if (o.edge && ew >= 3) {
+  if (o.edge && ew >= 1.2) {
     // the leaf less itself moved off the light: what is left is a crescent, widest where the edge faces the light
     const less = new Path2D();
     leafInto(less, len * 0.97, wid, bow, -sd * ew, -len * 0.01, tip);
@@ -403,7 +403,8 @@ export function paintMeadow(c0: C2, w: number, h: number, R: Rig, o: { seed?: nu
   // (a day palette that names no meadow of its own inherits the night's near-black one: there the plants' greens)
   const own = R.night > 0.5 || luma(k.meadow) > 0.3, base = o.base ?? (own ? k.meadow : mixs(k.plant, k.leafNear, 0.3)), lit = o.lit ?? (own ? k.meadowLit : k.plantLit);
   const [lx, ly] = skyLight(R, o.light), side = lx >= 0 ? 1 : -1, bodyK = clamp(o.body ?? 0.56, 0.1, 0.8);
-  const deep = deepen(base, 0.42), shade = mixs(base, lit, 0.13), dim = mixs(base, lit, 0.25), mid = mixs(base, lit, 0.4), tipC = mixs(base, lit, 0.74);
+  const cool = mixs(base, mixs(k.plant, k.leafNear, .39), .93);
+  const deep = deepen(cool, 0.31), shade = mixs(base, lit, 0.13), dim = mixs(base, lit, 0.25), mid = mixs(base, lit, 0.4), tipC = mixs(base, lit, 0.74);
   const ends = (x: number) => smootherstep(0, 1, clamp(Math.min(x, w - x) / (w * 0.11)));
   // the mounds: a round crown each, lower and narrower toward the strip's two ends
   const nm = Math.max(3, Math.round(n / 6)), mounds: { x: number; r: number; a: number }[] = [];
@@ -470,7 +471,7 @@ export function paintMeadow(c0: C2, w: number, h: number, R: Rig, o: { seed?: nu
       }
       if (!foot && tf.depth > 0.5) { foot = true; fade(); }
       const cx = tf.x, t = top(cx), e = ends(cx), y0 = Math.min(h - 3, t + tf.depth * (h - t) + (tf.depth ? 0 : 2));
-      const tl = h * (.085 + .26 * rnd() ** 2 + .085 * rnd()) * (0.4 + 0.6 * e) * (tf.depth ? 0.9 : 1.1), sp = tl * (0.5 + 0.7 * rnd()), sway = side * (.07 + .54 * rnd());
+      const tl = h * (.074 + .21 * rnd() ** 2 + .073 * rnd()) * (0.4 + 0.6 * e) * (tf.depth ? 0.9 : 1.1), sp = tl * (0.5 + 0.7 * rnd()), sway = side * (.07 + .54 * rnd());
       if (h - t < h * 0.06) continue; // (no tuft where the body has run out)
       if (tf.depth > 0 && rnd() < 0.6 && cx - tl > w * 0.06 && cx + tl < w * 0.94) {
         c.fillStyle = deep;
@@ -482,7 +483,10 @@ export function paintMeadow(c0: C2, w: number, h: number, R: Rig, o: { seed?: nu
         const u = nb > 1 ? j / (nb - 1) - 0.5 : 0, x = cx + u * sp + (rnd() - 0.5) * 3, len = tl * (0.55 + 0.45 * rnd()) * (1 - 0.3 * Math.abs(u));
         const lean = len * (sway + u * 0.7 + (rnd() - 0.5) * 0.16), wid = .86 + len * .032 + 1.48 * rnd() ** 2, pick = rnd(), hook = rnd() < 0.3 ? 0.15 : 0.6 + 0.4 * rnd();
         if (x + lean < 3 || x + lean > w - 3 || x - wid < 1 || x + wid > w - 1) continue; // a blade the art's edge would cut
-        blade(x, y0, len, lean, wid, pick < .16 ? shade : pick < .5 ? dim : mid, pick > (tf.depth ? .77 : .48) ? (pick > .87 ? lit : tipC) : null, hook);
+        const depth = smootherstep(.02, .65, tf.depth + .14 * Math.sin(12 * cx / h));
+        const green = mixs(pick < .16 ? shade : pick < .5 ? dim : mid, pick < .5 ? deep : cool, depth);
+        const light = mixs(pick > .87 ? lit : tipC, mixs(cool, lit, .21), depth);
+        blade(x, y0, len, lean, wid, green, pick > .44 + .35 * depth ? light : null, hook);
       }
     }
     // the flowers: round overlapping petals, those turned from the light a step deeper and under the others; an oval
@@ -500,8 +504,8 @@ export function paintMeadow(c0: C2, w: number, h: number, R: Rig, o: { seed?: nu
       const hc = ell(f.x, f.y, f.r * .28, f.r * .23);
       c.fillStyle = heart; c.fill(hc);
       fillLess(c, hc, ell(f.x + lx * f.r * 0.13, f.y + ly * f.r * 0.13, f.r * .28, f.r * .23), mixs(heart, base, 0.4));
-      // one in three stands half behind a blade
-      if (i % 3 === 1) blade(f.x - side * f.r * 0.6, f.y + f.r * 2.3, f.r * 2.9, side * f.r * 0.9, 1.4 + f.r * 0.12, mid, tipC);
+      // One blade across the stem, leaving a clean flower silhouette.
+      if (i % 3 === 1) blade(f.x - side * f.r, f.y + f.r * 2.3, f.r * 1.74, side * f.r * .59, 1.4 + f.r * .12, mid, tipC);
     }
     if (!foot) fade();
   });
@@ -710,9 +714,7 @@ function rankOver(ls: Lobe[], px: number, py: number, mass = true) {
 /**
  * Paint one rank: its mass (the lobes and all that is under them) in one fill that runs from `c0` at the rank's top
  * to `c1` at the base line, so no lobe shows an edge inside it; then the light, as a broad plane of `cap` on the
- * side toward (lx, ly) of the lobes that stand clear there: the lobe less a round of nearly its own size moved off
- * the light, so the plane fills a third to nearly half of the dome, crisp along its inner edge and never outside the
- * lobe. Only the big lobes carry one, at most `capN` of them, the biggest first (a plane on every lobe is a
+ * lit side of the lobes that stand clear there, fading to the body of each lobe. Only the big lobes carry one, at most `capN` of them, the biggest first (a plane on every lobe is a
  * pattern), and none whose plane a nearer lobe or one of the nearer ranks (`front`) would mostly hide: what is left
  * of it would be a sliver. `capK` scales its depth.
  */
@@ -743,10 +745,27 @@ function paintRank(g: C2, ls: Lobe[], by: number, yb: number, c0: string, c1: st
     g.fill(ell(l.x, l.y, l.r * LOBE_W, l.r)); // (covers the planes of the lobes behind it)
     const wide = rnd();
     if (!may.has(l)) continue;
-    const R2 = l.r * 1.06, d = l.r * (.05 + .19 * wide) * capK + (R2 - l.r), cut = new Path2D();
-    cut.rect(l.x - l.r * 3, l.y - l.r * 3, l.r * 6, l.r * 6); cut.ellipse(l.x - lx * d * LOBE_W, l.y - ly * d, R2 * LOBE_W, R2, 0, 0, TAU);
-    g.save(); g.clip(ell(l.x, l.y, l.r * LOBE_W, l.r)); g.clip(cut, 'evenodd');
-    g.fillStyle = lgrad(g, l.x, l.y - l.r, l.x, l.y + .6 * l.r, [[0, cap], [.72, mixs(c0, cap, .4)], [1, c1]]); g.fillRect(l.x - l.r * 2, l.y - l.r * 2, l.r * 4, l.r * 4);
+    // A single plane that follows the lobe and tapers to a point at
+    // either end. The thick part sits above the light, even at sunset.
+    const dir = Math.atan2(ly - .44, lx), r = l.r, da = .59 + .78 * wide;
+    const tip = new Path2D();
+    tip.ellipse(l.x, l.y, r * LOBE_W, r, 0, dir - da, dir + da);
+    const inner = r * (1 - (.27 + .32 * wide) * capK);
+    const point = (a: number, d: number): Pt => [l.x + d * Math.cos(a) * LOBE_W, l.y + d * Math.sin(a)];
+    tip.quadraticCurveTo(...point(dir, 2 * inner - r * Math.cos(da)), ...point(dir - da, r));
+    g.save(); g.clip(ell(l.x, l.y, r * LOBE_W, r));
+    g.fillStyle = lgrad(g, l.x, l.y - r, l.x, l.y + .5 * r, [[0, mixs(cap,c0,.37)], [.29, mixs(c0,cap,.24)], [.64,c0], [1,c1]]);
+    g.fill(tip);
+    // Break the inner edge with smaller billows in the same bank.
+    const scallops = new Path2D();
+    for (let i = 0; i < 4; i++) {
+      const a = dir + da * (-.55 + i * .41);
+      const [x, y] = point(a, inner - .18 * r * Math.sin(i + wide));
+      const s = r * (.28 + .073 * Math.sin(34 * wide + i * 2));
+      scallops.addPath(ell(x, y, s * LOBE_W, s));
+    }
+    g.fillStyle = lgrad(g, 0, y0, 0, by, [[0, css(c0,.71)], [1, css(c1,.84)]]);
+    g.fill(scallops);
     g.restore();
   }
   g.restore();
@@ -802,7 +821,8 @@ const luma = (col: Col) => { const [r, g, b] = lin(col); return Math.pow(0.2126 
 function cloudTones(R: Rig, base0: string, lit: string) {
   const sky = R.c.skyMid, night = smootherstep(0.9, 0.96, R.night), dl = luma(lit) - luma(base0), flat = clamp(1 - dl / 0.16), day = (1 - night) * flat, sun = (1 - night) * (1 - flat);
   // (by day the shade is the lit colour a step toward the sky's blue: a cream mixed with that blue would be a grey)
-  const base = mixs(base0, mixs(mixs(lit, base0, 0.4), R.c.skyTop, 0.24), day), m = (kn: number, ks: number, kd: number) => mixs(base, lit, night * kn + sun * ks + day * kd);
+  const body = mixs(base0, mixs(mixs(lit, base0, 0.4), R.c.skyTop, 0.24), day);
+  const base = mixs(body, R.c.hill, .47 * sun), m = (kn: number, ks: number, kd: number) => mixs(base, lit, night * kn + sun * ks + day * kd);
   // (a cloud far darker than its light, a blue one under a peach sun: its back rank stands in that light, or the
   // lit planes would be bright pieces apart from it)
   const far = 0.5 * clamp((dl - 0.22) / 0.16);
@@ -1923,16 +1943,20 @@ export function paintWipeTree(c: C2, R: Rig, w: number, h: number, seed = 5) {
   // of the same bark toward the rig's wood in the key's light, not that wood itself: a stripe of another colour)
   const bark = mixs(dark, k.woodDark, lerp(0.7, 0.3, d)), woodLit = mixs(mixs(bark, mixs(R.hex.rim, R.hex.fill, 0.55), 0.2), mixs(bark, mixs(k.wood, R.hex.key, 0.3), 0.62), 1 - d), hot = mixs(woodLit, R.hex.key, 0.28), bounce = mixs(bark, R.hex.fill, 0.24);
   // the trunk: centre line and half-width down its height, and the fork
-  const yf = h * 0.45, mid = (y: number) => cx + ln * h * 0.032 * Math.pow(clamp((h * 0.62 - y) / (h * 0.17)), 2), hw = (y: number) => h * (0.047 + 0.017 * Math.pow(clamp((y - h * 0.84) / (h * 0.16)), 2));
+  const yf = h * .45;
+  const mid = (y: number) => cx + ln * h * (.032 * clamp((.67 - y / h) / .22) ** 2 - .014 * Math.sin(8 * (1 - y / h)));
+  const hw = (y: number) => h * (.044 + .009 * ((y / h - .7) * 4) ** 2 + .009 * smootherstep(.87, 1, y / h));
   const tr = new Path2D(), xf = mid(yf);
   tr.moveTo(cx - hw(h), h);
-  for (let y = h; y >= yf - 1; y -= h * 0.02) tr.lineTo(mid(y) - hw(y), y);
-  for (let y = yf; y <= h; y += h * 0.02) tr.lineTo(mid(y) + hw(y), y);
-  tr.lineTo(cx + hw(h), h); tr.closePath();
+  for (const s of [-1, 1]) for (let i = 0; i <= 52; i++) {
+    const y = lerp(yf, h, s < 0 ? 1 - i / 52 : i / 52);
+    tr.lineTo(mid(y) + s * hw(y), y);
+  }
+  tr.closePath();
   const ends: Pt[] = [[cx + ln * w * 0.25, h * 0.2], [cx - ln * w * 0.29, h * 0.25], [cx + ln * w * 0.01, h * 0.12]];
-  const W: Path2D[] = [tr, ell(xf, yf, hw(yf), h * 0.03),
-    ...limbParts(xf + ln * h * 0.012, yf + h * 0.03, xf + ln * w * 0.04, h * 0.3, ends[0]![0], ends[0]![1], h * 0.066, h * 0.022),
-    ...limbParts(xf - ln * h * 0.014, yf + h * 0.03, xf - ln * w * 0.1, h * 0.37, ends[1]![0], ends[1]![1], h * 0.056, h * 0.019),
+  const W: Path2D[] = [tr, ell(xf, yf, hw(yf), h * 0.058),
+    ...limbParts(xf, yf + h * .013, xf + ln * w * 0.04, h * 0.3, ends[0]![0], ends[0]![1], h * 0.078, h * 0.022),
+    ...limbParts(xf, yf + h * .012, xf - ln * w * 0.1, h * 0.37, ends[1]![0], ends[1]![1], h * 0.064, h * 0.019),
     ...limbParts(xf, yf + h * 0.02, xf + ln * w * 0.03, h * 0.3, ends[2]![0], ends[2]![1], h * 0.044, h * 0.014)];
   // where the sprigs sit: one over the fork, a ring round it, an open ring at the canopy's edge, and one at the end
   // of each lower limb, in the canopy's underside
@@ -1980,7 +2004,7 @@ export function paintWipeTree(c: C2, R: Rig, w: number, h: number, seed = 5) {
   };
   const litW = (y: number) => lw * (0.82 + 0.14 * Math.sin((y / h) * 10 + ph) + 0.5 * Math.pow(clamp((y - h * 0.84) / (h * 0.16)), 2)) * out(y, sx);
   c.save(); c.clip(tr);
-  c.fillStyle = css(bounce, 0.85); c.fill(band(-sx, (y) => tw * 0.12 * out(y, -sx)));
+  c.fillStyle = css(bounce, .38); c.fill(band(-sx, (y) => tw * (.081 + .043 * Math.cos(y / h * 29)) * out(y, -sx)));
   c.fillStyle = woodLit; c.fill(band(sx, litW));
   if (d < 0.9) { c.fillStyle = css(hot, 1 - d); c.fill(band(sx, (y) => litW(y) * 0.3)); }
   c.restore();
@@ -2037,7 +2061,8 @@ export function paintRidge(c: C2, w: number, h: number, R: Rig, o: {
   const split = (a: Pt, b: Pt, n: number) => {
     if (!n || b[0] - a[0] < 1) { path.push(a); return; }
     const x = lerp(a[0], b[0], .35 + rnd() * .3);
-    const y = lerp(a[1], b[1], (x - a[0]) / (b[0] - a[0])) + (rnd() - .5) * (b[0] - a[0]) * .2;
+    const offset = (rnd() - .5) * (b[0] - a[0]) * .2;
+    const y = Math.min(a[1], b[1]) >= h ? h : lerp(a[1], b[1], (x - a[0]) / (b[0] - a[0])) + offset;
     const m: Pt = [x, y];
     split(a, m, n - 1); split(m, b, n - 1);
   };
@@ -2056,7 +2081,7 @@ export function paintRidge(c: C2, w: number, h: number, R: Rig, o: {
     if (y >= h * Math.min(knots[i - 1]![1], knots[i + 1]![1])) continue;
     const side = (o.sun ?? .8) * w > x ? 1 : -1;
     const d = h - y, shoulder = px(knots[i + side]!);
-    const q = polyPath([[x, y - 4], [shoulder[0], y - 4], [shoulder[0], h], [x - side * d * .22, h],
+    const q = polyPath([[x, y - 4], [shoulder[0], y - 4], [shoulder[0], shoulder[1] - 3], [shoulder[0] + side * d * .36, h], [x - side * d * .22, h],
       [x + side * d * .18, y + d * .61], [x + side * d * .13, y + d * .35], [x + side * d * .17, y + d * .28]]);
     c.fillStyle = lgrad(c, x, y, x, h, [[0, css(lit,.27)], [.8, css(lit,0)]]);
     c.fill(q);
@@ -2071,13 +2096,30 @@ export function paintRidge(c: C2, w: number, h: number, R: Rig, o: {
   }
   c.restore();
   const forest = o.forest ?? 0;
+  // Join the skyline into a hillside in the same shade. Let the foot
+  // disappear in mist, including where the headland runs out to a point.
+  const shade = mixs(base, k.leafNear, .43);
+  if (forest > 0) {
+    c.save(); c.clip(mountain);
+    c.fillStyle = lgrad(c, 0, h * .25, 0, h, [[0, css(shade, .75)], [.72, css(shade, .45)], [1, css(shade, 0)]]);
+    c.fill(mountain);
+    c.restore();
+  }
   if (forest > 0) for (let i = 1; i < path.length; i++) {
     const [x, y] = path[i - 1]!, [u, v] = path[i]!;
     if (Math.min(y, v) >= h - .1) continue;
     for (let j = x; j < u; j += Math.max(1, forest * .15)) {
-      const ht = forest * (.3 + rnd() * .7), foot = lerp(y, v, (j - x) / (u - x)) + ht * .22;
-      c.fillStyle = mixs(base, k.haze, .19 * foot / h);
-      c.fill(pinePath(rnd, j, foot, ht, ht * .38, 0, 1).p);
+      const ground = lerp(y, v, (j - x) / (u - x));
+      const ht = forest * (.34 + rnd() * .66) * smootherstep(h, h - forest * 1.8, ground);
+      if (ht < .75) continue;
+      const foot = ground + ht * (.21 + .71 * rnd());
+      c.fillStyle = css(shade, .76 + .24 * rnd());
+      c.fill(pinePath(rnd, j, foot, ht, ht * .45, 0, 1).p);
+      for (let z = 1; z <= 5; z++) {
+        const d = clamp(.104 * z + .18 * rnd());
+        c.fillStyle = css(shade, .59 * (1 - d));
+        c.fill(pinePath(rnd, j + forest * (rnd() - .5) * .43, lerp(foot, h, d), ht, ht * .44, 0, 1).p);
+      }
     }
   }
   c.restore();
@@ -2112,10 +2154,47 @@ export function paintLake(c: C2, w: number, h: number, R: Rig, o: { seed?: numbe
   c.restore();
 }
 
+/** A rounded patch of deciduous leaves, its foot at the origin (07, 08).
+ * The sun touches only the outer clusters, even in a large tree. */
+export function paintCrown(c: C2, R: Rig, radius: number, o: {
+  seed?: number; base?: string; lit?: string; light?: Pt;
+} = {}) {
+  if (!(radius > 0)) return;
+  const rnd = mulberry32(o.seed ?? 29), [lx, ly] = skyLight(R, o.light);
+  const base = o.base ?? R.c.plant, lit = o.lit ?? R.c.plantLit;
+  const shade = mixs(base, R.c.leafNear, .39), mid = mixs(base, lit, .26);
+  const parts = [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
+  const dot = (i: number, x: number, y: number, r: number) => {
+    const p = parts[i]!;
+    p.moveTo(x + r, y); p.arc(x, y, r, 0, TAU);
+  };
+  // Keep a continuous silhouette, then group smaller sunlit leaves.
+  parts[0]!.addPath(ell(0, -.41, .84, .41));
+  for (let i = 0; i < 15; i++) {
+    const a = -Math.PI * (i + .7 * rnd()) / 14.7;
+    const d = i % 3 ? .74 : .42;
+    const x = d * Math.cos(a), y = -.27 + .8 * d * Math.sin(a);
+    const r = .2 + .15 * rnd(), face = lx * x + ly * (y + .46) + .36 * rnd();
+    dot(0, x, y, r);
+    if (face > -.3) dot(1, x + lx * .16 * r, y + ly * .1 * r, r * .86);
+    if (face < .31) continue;
+    const u = x + lx * r * .39, v = y + ly * r * .4;
+    dot(2, u, v, r * .63);
+    if (face > .58) for (let j = 0; j < 4; j++) {
+      const t = Math.atan2(ly, lx) + j * .58 - .87;
+      dot(3, u + .47 * r * Math.cos(t), v + .48 * r * Math.sin(t), r * (.13 + .19 * rnd()));
+    }
+  }
+  c.save(); c.scale(radius, radius);
+  [shade, base, mid, lit].forEach((color, i) => { c.fillStyle = color; c.fill(parts[i]!); });
+  c.restore();
+}
+
 /** A pine island, centred on (0, 0) at the waterline. The same firs reflected
  * below it in broken strips, which shorten into the colour of the lake. */
 export function paintIsland(c: C2, w: number, h: number, R: Rig, o: { seed?: number; base?: string; lit?: string; reflection?: number } = {}) {
-  const k = R.c, rnd = mulberry32(o.seed ?? 28);
+  if (!(w > 0 && h > 0)) return;
+  const seed = o.seed ?? 28, k = R.c, rnd = mulberry32(seed);
   const base = o.base ?? k.leafMid, lit = o.lit ?? k.leafMoon;
   const skew = (rnd() - .5) * .5, wind = rnd() < .5 ? -1 : 1;
   const crown = .29 + .2 * rnd(), phase = rnd() * TAU;
@@ -2134,7 +2213,7 @@ export function paintIsland(c: C2, w: number, h: number, R: Rig, o: { seed?: num
   const firs = new Path2D(), stand = new Path2D();
   for (let i = 0; i < 120; i++) {
     const u = rnd() - .5, y = ridge(u);
-    const ht = y * (.47 + .53 * rnd() + .28 * Math.cos(29 * u + phase));
+    const ht = y * (.46 + .63 * rnd() + .17 * Math.cos(29 * u + phase));
     const foot = i < 85 ? -.68 * y : -.18 * y;
     (i < 85 ? firs : stand).addPath(pinePath(rnd, u * w, foot, Math.max(1, Math.min(ht, h + foot)), Math.min(w * .064, ht * .41), 0, wind).p);
   }
@@ -2143,7 +2222,12 @@ export function paintIsland(c: C2, w: number, h: number, R: Rig, o: { seed?: num
     c.save(); c.scale(1, -reflection);
     c.fillStyle = lgrad(c, 0, 0, 0, -h, [[0, css(base, .76)], [1, css(base, 0)]]);
     const silhouette = new Path2D(shore); silhouette.addPath(firs); silhouette.addPath(stand);
-    c.fill(silhouette);
+    for (let i = 0; i < 36; i++) {
+      const v = i / 36;
+      c.save(); c.beginPath(); c.rect(-w / 2, -h * (i + 1) / 36, w, h / 36 + .5); c.clip();
+      c.translate(w * (rnd() - .5) * v * .064, 0);
+      c.fill(silhouette); c.restore();
+    }
     for (let i = 0; i < 65; i++) {
       c.fillStyle = css(i % 2 ? k.waterLit : k.water, .08 + .26 * rnd());
       c.fill(ell((rnd() - .5) * .9 * w, -h * rnd() * .66, .05 * w * rnd(), .009 * h));
@@ -2154,11 +2238,40 @@ export function paintIsland(c: C2, w: number, h: number, R: Rig, o: { seed?: num
   c.fillStyle = lgrad(c, 0, -h * .45, 0, 0, [[0, base], [1, mixs(base, k.leafNear, .35)]]);
   c.fill(shore);
   c.fillStyle = mixs(base, k.leafNear, .32); c.fill(stand);
-  for (let i = 0; i < 5; i++) {
-    const u = (rnd() - .5) * .74, x = u * w, size = ridge(u) * (.23 + .56 * rnd());
-    c.save(); c.translate(x, 0); c.scale(wind, 1);
-    paintRock(c, R, Math.min(w * .23, 1.57 * size), size, { base: mixs(base, k.leafNear, .21), lit: mixs(base, lit, .5), seed: i });
-    c.restore();
+  const forest = mulberry32(seed * 117 + 29);
+  const cliff = (forest() - .5) * .67, span = .04 + .108 * forest();
+  c.save(); c.clip(shore);
+  // The exposed face is continuous, with a single lighter shelf.
+  for (let u = cliff - span; u < cliff + span;) {
+    const step = .024 + .069 * forest(), x = u * w, dx = step * w;
+    const y = -ridge(u) * (.47 + .52 * forest()), pitch = y * wind * .34;
+    const top = lerp(x, x + dx, .32 + .36 * forest());
+    c.fillStyle = mixs(base, k.hill, forest() * .4);
+    c.fill(polyPath([[x, y * .78], [top, y], [x + dx, y * .62], [x + dx - pitch, 2], [x - pitch, 2]]));
+    c.fillStyle = mixs(base, lit, .15 + .52 * forest());
+    c.fill(polyPath([[top, y], [x + dx, y * .62], [x + dx - pitch, 2], [top - pitch * .91, 2]]));
+    u += step * .91;
+  }
+  c.restore();
+  // Thicken the woods down to the water, leaving the cliff open.
+  const green = mixs(base, k.plant, .14);
+  for (let j = 0; j < 6; j++) {
+    const v = j / 6;
+    for (let u = -.46; u < .46; u += .009 + forest() * .027) {
+      const y = ridge(u), x = w * u;
+      if (y < h * .026 || (Math.abs(u - cliff) < span && j > 0 && j < 5 && forest() < .93)) continue;
+      const r = Math.min(y * (.10 + .17 * forest()), w * (.016 + .007 * forest()));
+      const tone = clamp(.27 + .42 * Math.sin(u * 23 + phase + v * 2) - v * .29 + forest() * .39);
+      c.save(); c.translate(x, -y * (1 - v) + .38 * r);
+      paintCrown(c, R, r, { seed: Math.floor(forest() * 98527),
+        base: mixs(base, green, tone), lit: mixs(green, lit, .09 + .59 * tone) });
+      if (forest() < .23) {
+        const height = Math.min(h - y * (1 - v), y * (.32 + forest() * .85));
+        c.fillStyle = mixs(base, k.leafNear, .25 + .38 * forest());
+        c.fill(pinePath(forest, 0, 0, height, height * .31, 0, wind).p);
+      }
+      c.restore();
+    }
   }
   c.fillStyle = css(k.waterLit, .58); c.fill(ell(0, 0, w * .49, h * .009));
 }
