@@ -291,7 +291,7 @@ export class Stage implements ArtOwner {
     if (!pool) this.drawings.set(key, pool = { next: 0, slots: [] });
     const idx = pool.next++;
     const a = pool.slots[idx] ??= bake(w, h, () => {}, { res });
-    a.ax = x / w; a.ay = y / h;
+    a.ax = x / w; a.ay = y / h; a.rim = undefined;
     const cv = a.tex.image as HTMLCanvasElement, c = cv.getContext('2d')!;
     c.clearRect(0, 0, w + 2 * a.pad + 1, h + 2 * a.pad + 1);
     c.save(); c.beginPath(); c.translate(x + a.pad, y + a.pad);

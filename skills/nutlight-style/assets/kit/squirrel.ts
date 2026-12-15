@@ -1711,13 +1711,16 @@ function paintEar(c: C2, f: FurPalette, far: boolean) {
   c.fillStyle = f.earFold; c.fill(fold(-7)); c.fill(ell(-1, 0, 17, 34, 0.27));
   c.restore();
 }
-/** The crown tuft (a character's own mark: a spec with `tuft`): three filled blades on the crown, origin their root,
- * pointing up, the back one in the shadow tone, the front one in the light. */
+/** A longer forelock for characters with a tuft. Broad overlapping locks
+ * follow the contour of the crown, their tips swept to the same side. */
 function paintTuft(c: C2, f: FurPalette) {
   const T = furTones(f);
-  c.fillStyle = T.plane; c.fill(blade([-18, 6], [-3, 6], [-16, -34], -0.16));
-  c.fillStyle = T.lit; c.fill(blade([3, 6], [18, 6], [18, -38], 0.2));
-  c.fillStyle = T.mid; c.fill(blade([-9, 6], [9, 6], [1, -54], 0.1));
+  const lock = new Path2D('M-22 6 Q-22 -8 -12 -18 Q-13 -13 -10 -10 Q-5 -25 16 -35 Q9 -25 9 -15 Q15 -20 22 -20 Q15 -10 19 6 Z');
+  c.save(); c.clip(lock);
+  gradL(c, 0, -32, -3, 7, [[0, T.rim], [.42, T.lit], [.9, T.mid], [1, css(T.mid, 0)]]);
+  c.fillStyle = css(T.lit, .8);
+  c.fill(blade([6,-1],[13,-4],[22,-20], -.2));
+  c.restore();
 }
 /** Points scaled across by the body's width. */
 const slimX = (pts: Pt[], slim: number): Pt[] => pts.map(([x, y]) => [x * slim, y] as Pt);
@@ -1938,7 +1941,9 @@ function paintSuitThigh(c: C2, slim: number) {
   c.fillStyle = GEAR.suitLit; c.fill(H.shape);
   // (the suit is one colour all over, so here the haunch's front is told from the belly by a fold: a tapered wedge)
   const M = onThigh(slim);
-  c.save(); c.clip(H.shape); c.fillStyle = GEAR.suit; c.fill(H.plane); c.fill(wedge(M([10, -74]), M([24, -34]), M([21, 5]), 6, 0.6)); c.restore();
+  c.save(); c.clip(H.shape);
+  gradL(c, ...M([0, -85]), ...M([6, 26]), [[0,mixs(GEAR.suitLit,GEAR.suitTrim,.14)], [.51,GEAR.suitLit], [1,GEAR.suit]]);
+  c.fillStyle = GEAR.suit; c.fill(H.plane); c.fill(wedge(M([10, -74]), M([24, -34]), M([21, 5]), 6, 0.6)); c.restore();
 }
 /** A haunch from the front (reference 01): an egg inside the body's outline (rig units on the body, the +x side,
  * before its width): drawn a little past the outline and cut by it, so its outer edge is the outline itself; its
@@ -1977,16 +1982,29 @@ function paintThighFront(c: C2, f: FurPalette, slim: number) {
 }
 /** The suit's haunch from the front: the same shapes in the suit's two tones. */
 function paintSuitThighFront(c: C2, slim: number) {
-  inFrontThigh(c, slim, (H) => { c.fillStyle = GEAR.suitLit; c.fill(H.shape); c.save(); c.clip(H.shape); c.fillStyle = GEAR.suit; c.fill(H.plane); c.restore(); });
+  inFrontThigh(c, slim, H => {
+    c.clip(H.shape);
+    gradE(c, 90 * slim, -77, 70, 86, [[0,mixs(GEAR.suitLit,GEAR.suitTrim,.13)], [.6,GEAR.suitLit], [1,GEAR.suit]]);
+    c.fillStyle = GEAR.suit; c.fill(H.plane);
+  });
 }
 /** A hind foot from the side (origin the heel; the foot along +x, its sole at y = +18): a short rounded wedge, higher
  * at the ankle, flat on its sole, a step darker than the lit fur; three toes, told by two curved lines from its top
  * to notches in the sole's front. Its heel end is a round about the heel, which the haunch (drawn after it, its
  * lower front low over the heel) covers at every angle of the two; ahead of the haunch's edge a thin deep wedge, the
  * shadow where the foot tucks under it. */
-function paintFoot(c: C2, f: FurPalette) {
+function paintBoot(c: C2, foot: Path2D, bottom: number) {
+  const g = GEAR;
+  c.save(); c.clip(foot);
+  gradL(c, -18, bottom - 15, 50, bottom - 23, [[0,g.suit],[.45,g.suitLit],[.9,g.suit]]);
+  c.fillStyle = g.suit; c.fillRect(-60, bottom - 8, 136, 14);
+  c.fillStyle = css(g.suitTrim, .47); c.fillRect(-60, bottom - 8, 136, 1.6);
+  c.restore();
+}
+function paintFoot(c: C2, f: FurPalette, suit = false) {
   const T = furTones(f);
   const foot = smooth([[-9, 8], [-7, -6], [6, -14.5], [26, -14], [44, -9], [57, -2], [65, 8], [64, 15], [58, 18], [52.6, 16.5], [48, 18], [40.6, 16.5], [35.5, 18], [12, 18], [-5, 18]], true, 0.5);
+  if (suit) return paintBoot(c, foot, 18);
   c.fillStyle = pawTone(f); c.fill(foot);
   c.save(); c.clip(foot);
   c.fillStyle = T.plane; c.fill(smooth([[-20, 12], [10, 11], [40, 12], [70, 10], [74, 30], [-22, 30]], true, 0.5));
@@ -1999,13 +2017,14 @@ function paintFoot(c: C2, f: FurPalette) {
 /** A hind foot from the front (reference 01), origin the middle of its sole: a broad flat-soled paw toward us, a
  * step darker than the lit fur, three toes told by two curved lines from its top to notches in the sole, a thin deep
  * wedge along its top where it tucks under the haunch. */
-function paintFootFront(c: C2, f: FurPalette, turn = 0) {
+function paintFootFront(c: C2, f: FurPalette, turn = 0, suit = false) {
   const T = furTones(f);
   // Roll the toes toward the nose while keeping the heel and sole planted.
   const a = 12 * turn, b = 9 * turn;
   const foot = smooth([[-38, -1], [-40, -12], [-31.5, -24], [-13, -29], [13, -29], [31.5 + .25 * a, -24],
     [40 + .32 * a, -12], [37 + .4 * a, -1], [28 + .5 * a, 0],
     [14.6 + b, 0], [12.4 + b, -1.5], [10.2 + b, 0], [-10.2 + a, 0], [-12.4 + a, -1.5], [-14.6 + a, 0], [-28, 0]], true, .45);
+  if (suit) return paintBoot(c, foot, 0);
   c.fillStyle = T.crease; c.fill(smooth([[-33.5, -19], [-19.5, -31], [0, -34.5], [19.5, -31], [33.5, -19], [17, -24], [0, -26], [-17, -24]], true, 0.5));
   c.save(); c.clip(foot);
   gradL(c, -10, -30, 5, 0, [[0, T.lit], [0.42, pawTone(f)], [1, T.crease]]);
@@ -2086,12 +2105,23 @@ function paintHatT(c: C2, G: FaceGeo) {
   const dome = new Path2D(); dome.ellipse(cx + 4 * ps, -160, 102, 80, -0.08 * ps, Math.PI * 1.02, Math.PI * 1.98); dome.closePath();
   cel(c, dome, g.hardhat, g.hardhatShade, ell(cx + 14 + 16 * ps, -236, 110, 76, -0.08 * ps));
   c.save(); c.clip(dome);
-  c.fillStyle = css(g.hardhatShade, 0.9);
+  gradE(c, cx + 36, -216, 114, 76, [[0, css(g.stripe,.42)],[1,css(g.hardhat,0)]]);
+  c.fillStyle = mixs(g.hardhat, g.hardhatShade, .9);
   const rx = cx + 58 * ps * Math.sin(G.yaw * D2R), rw = 8 + 6 * Math.cos(G.yaw * D2R);
   c.fill(smooth([[rx - rw, -170], [rx - rw * 0.8, -236], [rx + rw * 0.8, -236], [rx + rw, -170]], true, 0.2));
+  c.lineWidth = 3; c.strokeStyle = css(g.stripe,.6);
+  c.beginPath(); c.moveTo(rx + rw * .65, -235); c.quadraticCurveTo(rx + rw, -224, rx + rw, -180); c.stroke();
+  c.fillStyle = css(g.stripe,.4); c.fill(ell(cx - 38 + rx * .08, -220, 19, 4, -.4));
+  for (let i = 0; i < 3; i++) {
+    const x = cx - 78 + i * 13;
+    c.fillStyle = mixs(g.hardhatShade, g.strap, .55); c.fill(ell(x, -182 - i, 3.7, 7, .25));
+    c.fillStyle = g.hardhat; c.fill(ell(x, -177 - i, 4, 3));
+  }
   c.restore();
-  c.fillStyle = g.hardhatShade;
-  c.fill(union(ell(cx + 8 * ps, -159, 118 + 4 * ps, 9.5), ell(cx + 72 * ps, -156, 58 + 6 * ps, 9)));
+  const lip = union(ell(cx + 8 * ps, -159, 118 + 4 * ps, 9.5), ell(cx + 72 * ps, -156, 58 + 6 * ps, 9));
+  c.save(); c.clip(lip);
+  gradL(c, cx, -170, cx, -149, [[0,mixs(g.stripe,g.hardhat,.5)], [.45,g.hardhat], [.53,g.hardhatShade], [1,mixs(g.hardhatShade,g.vestShade,.6)]]);
+  c.restore();
 }
 /** The cap's shade and its visor's underside (from the cast's own reds). */
 const capShade = () => mixs(FUR.coral.deep, GEAR.toolbox, 0.3), capUnder = () => mixs(FUR.coral.deep, FUR.coral.nose, 0.4);
@@ -2103,43 +2133,76 @@ function paintCapT(c: C2, G: FaceGeo) {
   const dome = new Path2D(); dome.ellipse(cx + 4 * ps, -147, 102, 86, -0.06 * ps, Math.PI, Math.PI * 2); dome.closePath();
   cel(c, dome, g.toolbox, sh, ell(cx + 34 + 14 * ps, -172, 116, 92, -0.1 * ps));
   c.save(); c.clip(dome);
-  c.fillStyle = g.toolboxLit; c.fill(ell(cx + 30 + 12 * ps, -234, 62, 17, -0.1 * ps));
+  gradE(c, cx + 23, -212, 92, 66, [[0,css(g.toolboxLit,.98)], [1,css(g.toolboxLit,0)]]);
+  c.fillStyle = css(g.toolboxLit,.65); c.fill(ell(cx + 27 + 12 * ps, -234, 61, 14, .11 * ps));
+  const seam = cx + ps * 72;
+  c.beginPath(); c.moveTo(cx + 6 * ps,-233); c.quadraticCurveTo(seam, -219, seam, -146);
+  c.lineWidth = 2.3; c.strokeStyle = css(sh, .64); c.stroke();
+  c.translate(2, 0); c.strokeStyle = css(g.toolboxLit, .8); c.lineWidth = .96; c.stroke();
+  c.fillStyle = sh; c.fill(ell(cx - 48 + 21 * ps, -194, 4.4, 5.4));
+  c.fillStyle = css(g.toolboxLit, .9); c.fill(ell(cx - 48 + 21 * ps, -191, 3.85, 2.7));
   c.restore();
   c.fillStyle = sh; c.fill(ell(cx + 4 * ps, -147, 103, 6));
   // the visor: centred on the face's longitude, wider toward the full front
   const vx = cx + 70 * ps, vw = 96 - 22 * ps, vh = 20 + 8 * (1 - ps);
   const lower = (dy: number, w: number, h: number) => { const p = new Path2D(); p.ellipse(vx, -147 + dy, w, h, 0, 0, Math.PI); p.closePath(); return p; };
   c.fillStyle = capUnder(); c.fill(lower(2, vw, vh));
-  c.fillStyle = g.toolbox; c.fill(lower(0, vw - 3, vh - 5));
+  c.save(); c.clip(lower(0, vw - 3, vh - 5));
+  gradL(c, vx - vw, 0, vx + vw, 0, [[0, sh], [.6,g.toolbox], [1,g.toolboxLit]]);
+  c.strokeStyle = css(g.toolboxLit,.82); c.lineWidth = 1.6; c.stroke(lower(2,vw - 10,vh - 12));
+  c.restore();
   c.fillStyle = g.toolboxLit; c.beginPath(); c.arc(cx + 6 * ps, -232, 10, 0, TAU); c.fill();
+}
+function vestTape(c: C2, y: number) {
+  const g = GEAR, path = new Path2D();
+  path.moveTo(-190, y - 26); path.quadraticCurveTo(10, y + 26, 190, y - 26);
+  c.strokeStyle = g.vestShade; c.lineWidth = 22; c.stroke(path);
+  const tape = c.createLinearGradient(-91, 0, 102, 0);
+  tape.addColorStop(0, mixs(g.stripe, g.vestShade, .53)); tape.addColorStop(.59, g.stripe);
+  tape.addColorStop(1, mixs(g.stripe, g.hardhat, .36));
+  c.strokeStyle = tape; c.lineWidth = 16; c.stroke(path);
 }
 function paintVest(c: C2, slim: number, back: boolean) {
   const g = GEAR, sh = back ? backShape(slim) : bodyShape(slim);
   c.save(); c.clip(sh);
   const vest = new Path2D();
   if (back) vest.rect(-140, -230, 280, 168);
-  else vest.addPath(smooth(([[-90, -200], [-40, -240], [20, -240], [42, -204], [36, -160], [44, -122], [110, -112], [112, -62], [-110, -62]] as Pt[]).map(([x, y]) => [x * slim, y] as Pt), true, 0.3));
+  else vest.addPath(smooth(([[-90, -200], [-40, -240], [22, -240], [55, -200], [86, -163], [102, -140], [110, -112], [112, -62], [-110, -62]] as Pt[]).map(([x, y]) => [x * slim, y] as Pt), true, 0.3));
   if (back) cel(c, vest, g.vest, g.vestShade, ell(30 * slim, -150, 96 * slim, 110));
   else { c.fillStyle = g.vest; c.fill(vest); c.save(); c.clip(vest); c.fillStyle = g.vestShade; c.fill(bodyBackPlane(slim)); c.restore(); }
+  c.save(); c.clip(vest);
+  gradE(c, 13, -154, 76, 132, [[0,css(g.hardhat,.53)], [1,css(g.hardhat,0)]]);
+  vestTape(c, -138); vestTape(c, -91);
+  c.restore();
   c.fillStyle = g.stripe;
-  c.fillRect(-140, -150, 280, 13); c.fillRect(-140, -104, 280, 13);
   if (back) { c.save(); c.translate(0, -175); c.rotate(0.6); c.fillRect(-120, -6, 240, 12); c.rotate(-1.2); c.fillRect(-120, -6, 240, 12); c.restore(); }
   c.restore();
 }
 /** The hi-vis vest from the front: two panels over the chest with a V between them, the reflective stripes. */
-function paintVestFront(c: C2, slim: number) {
+function paintVestFront(c: C2, slim: number, turn = 0) {
   const g = GEAR, sh = frontShape(slim);
   c.save(); c.clip(sh);
   // (wider than the pear all the way down: the outline cuts it, so it wraps the flanks; its hem between the haunches)
-  const vest = smooth(([[-110, -214], [-30, -228], [0, -166], [30, -228], [110, -214], [140, -66], [-140, -66]] as Pt[]).map(([x, y]) => [x * slim, y] as Pt), true, 0.15);
+  c.translate(23 * turn * slim, 0);
+  const vest = smooth(([[-133, -214], [-30, -228], [0, -166], [30, -228], [110, -214], [140, -66], [-181, -66]] as Pt[]).map(([x, y]) => [x * slim, y] as Pt), true, 0.15);
   cel(c, vest, g.vest, g.vestShade, ell(0, -150, 84 * slim, 120));
-  c.save(); c.clip(vest); c.fillStyle = g.stripe; c.fillRect(-150, -156, 300, 12); c.fillRect(-150, -112, 300, 12); c.restore();
+  c.save(); c.clip(vest);
+  gradL(c, 0, -207, 0, -68, [[0,css(g.hardhat,.48)], [1,css(g.hardhat,0)]]);
+  vestTape(c, -142); vestTape(c, -95);
+  c.fillStyle = g.vestShade; c.fillRect(-3, -194, 7, 129);
+  c.fillStyle = g.hardhat; c.fillRect(2, -194, 2, 129);
+  c.fillStyle = g.strap; c.fillRect(-5, -163, 10, 11);
+  c.restore();
   c.restore();
 }
 /** the lenses' radii (head units: the profile's, the turned head's), round the eyes as draws them */
 const LENS_T = 36.5;
 function paintLensT(c: C2) {
-  c.fillStyle = css(GEAR.lens, 0.16); c.fill(ell(0, 0, LENS_T, LENS_T, 0));
+  c.save(); c.clip(ell(0, 0, LENS_T, LENS_T));
+  gradL(c, -3, -37, 0, 36, [[0,css(GEAR.lens,.29)],[.48,css(GEAR.lens,.04)],[1,css(GEAR.lens,.15)]]);
+  c.fillStyle = css(GEAR.stripe, .2);
+  c.fill(new Path2D('M-53 20L-11 -41H-1L-43 20Z'));
+  c.restore();
   c.strokeStyle = GEAR.glasses; c.lineWidth = 6.5;
   c.beginPath(); c.arc(0, 0, LENS_T, 0, TAU); c.stroke();
   c.strokeStyle = css(GEAR.lens, 0.7); c.lineWidth = 3.2;
@@ -2199,71 +2262,114 @@ function paintBackpack(c: C2) {
   c.beginPath(); c.moveTo(-62, -168); c.bezierCurveTo(-56, -184, -46, -199, -34, -211); c.stroke();
 }
 /** The backpack from the front: its straps over the shoulders. */
-function paintStrapsFront(c: C2, slim: number) {
+function paintStrapsFront(c: C2, slim: number, turn = 0) {
   c.save(); c.clip(frontShape(slim));
-  c.fillStyle = GEAR.strap;
+  c.translate(19 * turn * slim, 0);
+  const light = c.createLinearGradient(-52, 0, 52, 0);
+  for (const t of [0, .25, .5, .75, 1]) light.addColorStop(t, t === .25 || t === .75 ? GEAR.backpack : GEAR.strap);
+  c.fillStyle = light;
   // (from under the cheeks out over each shoulder's top, where a sliver shows between the cheek and the arm's root,
   // then down the chest beside the arm's inner edge and out under the arm: all of it shows when the arm is raised)
   for (const s of [-1, 1]) c.fill(smooth(([[28, -242], [52, -240], [72, -206], [78, -184], [66, -180], [58, -200], [44, -214], [36, -178], [48, -132], [37, -128], [23, -176], [22, -214]] as Pt[]).map(([x, y]) => [s * x * slim, y] as Pt), true, 0.3));
   c.restore();
 }
+/** A lamplit seam wrapped round a pressure suit. The belt and the neck
+ * seal each have a dark welt, blue piping and a narrow reflected edge. */
+function suitBand(c: C2, y: number, dip: number, width: number, mid: number) {
+  const g = GEAR, line = new Path2D();
+  line.moveTo(-156, y - dip); line.quadraticCurveTo(mid, y + dip, 156, y - dip);
+  c.strokeStyle = g.suit; c.lineWidth = width + 8; c.stroke(line);
+  const light = c.createLinearGradient(-115, 0, 115, 0);
+  for (const [u, col] of [[0, g.suitLit], [.21, g.suitTrim], [.4, mixs(g.suitTrim, g.stripe, .72)],
+    [.55, g.suitTrim], [.84, mixs(g.suitTrim, g.suitLit, .3)], [1, g.suitLit]] as const) light.addColorStop(u, col);
+  c.strokeStyle = light; c.lineWidth = width; c.stroke(line);
+  c.save(); c.translate(0, -width * .33); c.lineWidth = 1.2; c.strokeStyle = css(g.stripe, .65); c.stroke(line); c.restore();
+}
+function suitFabric(c: C2, panel: Path2D) {
+  const g = GEAR;
+  gradL(c, 0, -220, 40, 0, [[0, g.suit], [.61, mixs(g.suitLit, g.suit, .55)], [1, g.suit]]);
+  c.save(); c.clip(panel);
+  gradE(c, 38, -135, 142, 158, [[0, mixs(g.suitLit, g.suitTrim, .14)], [.62, g.suitLit], [1, g.suit]]);
+  c.restore();
+  c.lineWidth = 2.4; c.strokeStyle = css(g.suit, .6); c.stroke(panel);
+}
+/** A small patch sewn to the shoulder, a planet crossing its orbit. */
+function suitPatch(c: C2, x: number, y: number, r: number, tilt: number) {
+  const g = GEAR;
+  c.save(); c.translate(x, y); c.rotate(tilt); c.scale(r / 18, r / 18);
+  c.fillStyle = g.suit; c.fill(ell(0, 0, 20, 22));
+  c.strokeStyle = g.suitTrim; c.lineWidth = 2.7; c.stroke(ell(0, 0, 16, 18));
+  c.fillStyle = g.suitLit; c.fill(ell(0, 0, 12, 14));
+  c.fillStyle = mixs(g.toolboxLit, g.hardhat, .58); c.fill(ell(-.5, -1, 5.6, 6.1));
+  c.strokeStyle = g.stripe; c.lineWidth = 1.5; c.stroke(ell(-.5, -.7, 10, 2.3, -.42));
+  c.restore();
+}
+function suitZip(c: C2, x: number, tilt: number) {
+  const g = GEAR;
+  c.save(); c.translate(x, -190);
+  const seam = new Path2D('M0 -30 Q' + tilt + ' 35 ' + tilt + ' 110');
+  c.lineWidth = 6; c.strokeStyle = g.suit; c.stroke(seam);
+  c.translate(-2, 0); c.lineWidth = 1.2; c.strokeStyle = css(g.suitTrim, .65); c.stroke(seam);
+  c.fillStyle = g.suitTrim; c.fill(ell(4, 13, 4, 6));
+  c.restore();
+}
 function paintSuitBody(c: C2, slim: number, back: boolean) {
   const g = GEAR, sh = back ? backShape(slim) : bodyShape(slim);
-  c.save(); c.clip(sh);
-  const all = new Path2D(); all.rect(-150, -256, 300, 290);
-  // (from the side its shade is the fur's own: the crescent down the back and over the haunch)
-  if (back) cel(c, all, g.suitLit, g.suit, ell(40 * slim, -150, 92 * slim, 116, -0.2));
-  else { c.fillStyle = g.suitLit; c.fill(all); c.fillStyle = g.suit; c.fill(bodyBackPlane(slim)); }
-  c.strokeStyle = g.suitTrim; c.lineWidth = 7; c.lineCap = 'round';
-  c.beginPath(); c.moveTo(-140, -70); c.lineTo(140, -70); c.stroke(); // the belt line
-  c.lineWidth = 5;
-  if (!back) {
-    // the badge, on the flank behind the arm's root (the chest's is under the arm in profile); the zip down the front,
-    // ahead of the arm, to the belt
-    c.beginPath(); c.arc(-6 * slim, -160, 14, 0, TAU); c.stroke();
-    c.fillStyle = css(g.suitTrim, 0.35); c.fill(ell(-6 * slim, -160, 10, 10));
-    c.beginPath(); c.moveTo(64 * slim, -226); c.bezierCurveTo(72 * slim, -190, 86 * slim, -130, 88 * slim, -73); c.stroke();
-  } else {
+  c.save(); c.clip(sh); c.scale(slim, 1);
+  suitFabric(c, back ? ell(56, -139, 104, 119, -.22) :
+    smooth([[21,-230],[32,-172],[15,-107],[28,-39],[96,25],[127,-215]], true, .5));
+  if (back) {
+    const pack = smooth([[-80,-188],[-68,-202],[8,-215],[26,-207],[36,-128],[30,-109],[-53,-97],[-71,-106]], true, .28);
+    c.save(); c.clip(pack); gradL(c, -70, -161, 32, -175, [[0,g.suit],[.18,g.suitLit],[.26,g.suit],[1,g.suitLit]]);
+    c.translate(-30,-155); c.rotate(-.145);
+    c.fillStyle = g.suitTrim; c.fillRect(-37, -23, 100, 5);
     c.fillStyle = g.suit;
-    c.fill(smooth([[-70, -200], [10, -214], [30, -110], [-60, -96]], true, 0.3)); // the back pack
-    c.strokeStyle = g.suitTrim; c.lineWidth = 4;
-    c.beginPath(); c.moveTo(-50, -170); c.lineTo(10, -176); c.stroke();
-  }
+    for (let i = 0; i < 4; i++) c.fillRect(-23, 4 + 7 * i, 58, 3);
+    c.restore();
+    c.strokeStyle = mixs(g.suit, g.suitTrim, .2); c.lineWidth = 2; c.stroke(pack);
+  } else suitZip(c, 61, 20);
+  suitBand(c, -198, 52, 14, 34);
+  suitBand(c, -82, 26, 9, 47);
   c.restore();
-  // the collar ring
-  c.fillStyle = g.suit;
-  c.fill(ell(back ? 40 : 30 * slim, back ? -236 : -230, 48, 13, -0.15));
-  c.strokeStyle = g.suitTrim; c.lineWidth = 4;
-  c.beginPath(); c.ellipse(back ? 40 : 30 * slim, back ? -236 : -230, 48, 13, -0.15, 0, TAU); c.stroke();
 }
-/** The space suit from the front: the belt, the zip, the chest badge, the collar ring. Its lit panel is a teardrop
- * down the middle, narrow at the chest and wide at the belly: the shoulders and the flanks stay in the suit's dark
- * tone, so the sleeves (the lit tone, a dark band down their outer side) are told from the torso by tone. */
-function paintSuitFront(c: C2, slim: number) {
-  const g = GEAR, sh = frontShape(slim);
-  c.save(); c.clip(sh);
-  c.fillStyle = g.suit; c.fillRect(-140, -240, 280, 260);
-  const edge: Pt[] = [[13, -244], [15, -200], [20, -166], [31, -136], [48, -109], [60, -80], [63, -50], [58, -22], [50, 0], [46, 30]];
-  c.fillStyle = g.suitLit; c.fill(smooth(slimX([...edge, ...edge.map(([x, y]) => [-x, y] as Pt).reverse()], slim), true, 0.5));
-  c.strokeStyle = g.suitTrim; c.lineCap = 'round';
-  c.lineWidth = 7; c.beginPath(); c.moveTo(-140, -70); c.lineTo(140, -70); c.stroke();
-  c.lineWidth = 5; c.beginPath(); c.moveTo(0, -228); c.lineTo(0, -76); c.stroke();
-  // (the badge high on the chest, between the zip and the arm)
-  c.lineWidth = 3.5; c.beginPath(); c.arc(12.5 * slim, -186, 6, 0, TAU); c.stroke();
-  c.fillStyle = css(g.suitTrim, 0.35); c.fill(ell(12.5 * slim, -186, 4, 4));
+function paintSuitFront(c: C2, slim: number, turn = 0) {
+  const g = GEAR, sh = frontShape(slim), mid = 28 * turn;
+  c.save(); c.clip(sh); c.scale(slim, 1);
+  const edge: Pt[] = [[32,-248],[45,-205],[39,-176],[30,-151],[48,-119],[72,-79],[74,-56],[61,-12],[32,30]];
+  suitFabric(c, smooth([...edge, ...edge.map(([x, y]): Pt => [-x, y]).reverse()].map(([x, y]) => [x + mid, y]), true, .5));
+  suitZip(c, mid, 5 * turn);
+  suitBand(c, -197, 54, 15, mid);
+  suitBand(c, -79, 30, 9, mid);
+  c.fillStyle = g.suit; c.fillRect(mid - 9, -86, 18, 14);
+  c.fillStyle = g.suitTrim; c.fillRect(mid - 6, -83, 12, 7);
   c.restore();
-  c.fillStyle = g.suit; c.fill(ell(0, -232, 54, 13));
-  c.strokeStyle = g.suitTrim; c.lineWidth = 4; c.beginPath(); c.ellipse(0, -232, 54, 13, 0, 0, TAU); c.stroke();
 }
-/** The suit's cuff (origin its centre, across the arm: 8 along it, 2 × 26 across, scaled to the wrist). */
-function paintCuff(c: C2) { c.fillStyle = GEAR.suitTrim; c.fill(smooth([[-4, -26], [4, -26], [4, 26], [-4, 26]], true, 0.3)); }
+function paintCuff(c: C2) {
+  const g = GEAR;
+  c.save(); c.clip(smooth([[-4,-26],[4,-26],[4,26],[-4,26]], true, .16));
+  gradL(c, 0, -26, 0, 26, [[0,g.suitLit],[.19,g.suitTrim],[.35,mixs(g.suitTrim,g.stripe,.8)],[.5,g.suitTrim],[1,g.suitLit]]);
+  c.fillStyle = g.suit; c.fillRect(-5, -28, 2, 56); c.restore();
+}
 function paintToolbox(c: C2) {
   const g = GEAR;
   const box = smooth([[-56, -18], [56, -18], [58, 40], [-58, 40]], true, 0.12);
-  cel(c, box, g.toolboxLit, g.toolbox, ell(-10, -10, 80, 30));
-  c.strokeStyle = g.toolbox; c.lineWidth = 8; c.lineCap = 'round';
-  c.beginPath(); c.moveTo(-24, -18); c.lineTo(-20, -40); c.lineTo(20, -40); c.lineTo(24, -18); c.stroke();
-  c.fillStyle = GEAR.stripe; c.fillRect(-8, -2, 16, 12);
+  const deep = mixs(g.toolbox, g.suit, .48);
+  c.save(); c.clip(box);
+  gradL(c, -58, -18, 56, 40, [[0,deep], [.38,g.toolbox], [.73,g.toolboxLit], [1,g.toolbox]]);
+  c.strokeStyle = css(deep,.77); c.lineWidth = 5; c.stroke(box);
+  c.fillStyle = deep; c.fillRect(-59, 3, 118, 4);
+  c.fillStyle = css(g.stripe,.54); c.fillRect(-59, 1, 118, 2);
+  for (const x of [-34,34]) {
+    c.fillStyle = deep; c.fillRect(x-7, -4, 14, 19);
+    c.fillStyle = g.stripe; c.fillRect(x-5, -4, 10, 14);
+    c.fillStyle = g.strap; c.fillRect(x-3, 2, 6, 3);
+  }
+  c.restore();
+  c.strokeStyle = deep; c.lineWidth = 8; c.lineJoin = 'round';
+  c.beginPath(); c.moveTo(-24, -18); c.lineTo(-20, -39); c.lineTo(20, -39); c.lineTo(24, -18); c.stroke();
+  c.fillStyle = g.toolboxLit; c.fillRect(-18,-42,36,2);
+  c.fillStyle = deep; c.fillRect(-14, 18, 28, 12);
+  c.fillStyle = g.hardhat; c.fillRect(-11, 21, 22, 5);
 }
 
 // ------------------------------------------------------------------------------------------------------------
@@ -2386,6 +2492,12 @@ function paintSleeve(c: C2, f: FurPalette, suit: boolean, arm: ArmSolved, knots:
       c.fill(wedge(on(.68), on(.63), tip, 1.8));
     }
     c.restore();
+  } else {
+    gradE(c, ex, ey, l2 + 13, knots[joint]!.r, [[0,css(GEAR.suitTrim,.1)], [1,css(GEAR.suitTrim,0)]], Math.atan2(wy - ey, wx - ex));
+    if (part !== 2 && (front ? out < 0 : out > 0)) {
+      const r = knots[0]!.r;
+      suitPatch(c, lerp(x, ex, .13), lerp(y, ey, .13), r * .54, Math.atan2(x - ex, ey - y));
+    }
   }
   c.restore();
 }
@@ -2534,8 +2646,8 @@ export class Squirrel {
           : [[0, T.crease], [.55, T.plane], [.85, pawTone(f)], [1, pawTone(f)]]);
         c.restore();
       }],
-      ['foot', 92, 42, 20, 21, (c) => paintFoot(c, f)],
-      ['footFront', 92, 40, 46, 38, (c) => paintFootFront(c, f)],
+      ['foot', 92, 42, 20, 21, (c) => paintFoot(c, f, g.suit)],
+      ['footFront', 92, 40, 46, 38, (c) => paintFootFront(c, f, 0, g.suit)],
       ['upper', 36, 36, 18, 18, c => { c.fillStyle = furTones(f).plane; c.fill(ell(0, 0, 16, 16)); }],
       ['fore', 36, 36, 18, 18, c => { c.fillStyle = f.base; c.fill(ell(0, 0, 16, 16)); }],
       ['paw', 66, 48, 18, 24, (c) => paintPaw(c, f, 0)],
@@ -3082,17 +3194,25 @@ export class Squirrel {
     };
     if (front) {
       // FROM THE FRONT (reference 01): the body, the haunches and feet over it, both arms in front, then the head
-      put(g.suit ? P2.suitFront ?? breast : breast, R.root, R.lean, { sy: R.sy, counter: false });
-      if (g.vest) put(P2.vestFront, R.root, R.lean, { sy: R.sy, counter: false });
-      if (g.backpack) put(P2.straps, R.root, R.lean, { sy: R.sy, counter: false });
-      for (const A of [R.armF, R.armN]) armCast([g.suit ? P2.suitFront ?? breast : breast, g.vest ? P2.vestFront : undefined, g.backpack ? P2.straps : undefined], A, A === R.armN ? rk : rkF);
+      const turned = (a: Art | undefined, paint: (c: C2, slim: number, turn: number) => void) => {
+        if (!a || !R.quarter) return a;
+        const piece = st.redraw(a.w, a.h, a.ax * a.w, a.ay * a.h, this.res, c => paint(c, this.slim, R.quarter));
+        piece.rim = a.rim;
+        return piece;
+      };
+      const torso = turned(P2.suitFront, paintSuitFront) ?? breast;
+      const vest = turned(P2.vestFront, paintVestFront), straps = turned(P2.straps, paintStrapsFront);
+      if (g.backpack && R.quarter) put(P2.backpack, R.root, R.lean, { sx: this.slim * R.quarter, sy: R.sy, counter: false });
+      const layers = [torso, vest, straps];
+      for (const a of layers) put(a, R.root, R.lean, { sy: R.sy, counter: false });
+      for (const A of [R.armF, R.armN]) armCast(layers, A, A === R.armN ? rk : rkF);
       if (!o.noLegs) {
         // (one art, drawn for the +x side: mirrored on the other)
         for (const L of [R.legF, R.legN]) put(g.suit ? P2.suitThighFront ?? P2.thighFront : P2.thighFront, L.hip, 0, { sx: L === R.legF ? -(1 + R.quarter * 0.16) : 1 - 0.16 * R.quarter });
         // (flat on their soles: the sole is the art's lower edge)
         const turn = R.quarter;
         const feet = !turn || !P2.footFront ? P2.footFront : st.redraw(92, 40, 46, 38, this.res,
-          c => paintFootFront(c, this.spec.fur, turn));
+          c => paintFootFront(c, this.spec.fur, turn, g.suit));
         put(feet, R.legF.heel, 0, { sx: 1 + .07 * turn, sy: 1 + .08 * turn });
         put(feet, R.legN.heel, 0, { sx: 1 - .08 * turn });
       }
@@ -3131,7 +3251,7 @@ export class Squirrel {
       });
     };
     const farUp = !back && R.armF.wrist[1] < R.neck[1] - 10 && R.armF.wrist[0] < R.neck[0]; // a far paw raised behind the crown (cheer)
-    const farArm = () => tube(R.armF, rkF, mul(FAR_TINT), P2.paw);
+    const farArm = () => tube(R.armF, rkF, mul(FAR_TINT), P2.paw, -1);
     if (!back) {
       if (!o.noLegs) leg(R.legF, false);
       if (!farUp) farArm();
