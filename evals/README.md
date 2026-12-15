@@ -460,7 +460,9 @@ past the list rate stopping the job at its cap, a crash counted as possibly char
 added after the mix failing verify until it is taken back; a final render longer, then shorter, than the mix
 setting the track's length; a sentence the mix trims before 0 s left out of the dub and of the subtitles timed on
 it, and a trimmed line whose sentences don't match left open (on a synthetic project, in-process); with a voice
-block that plays 2 s of its file, the sentences before and after them in neither the dub nor the subtitles; a
+block that plays 2 s of its file, the sentences before and after them in neither the dub nor the subtitles;
+one continuous voice across gain changes, a short break beside a stop inside a word, and the sync warning
+when sentences stay together (an explicit anchor still holds); a
 sentence after a 5-second render's end (its mix 10) not dubbed, and still counted in the estimate; a voice block
 placed after that end, or one playing only a pause inside a sentence, dubbing nothing; the text to
 translate written before any mix is built; the voice test of a rewritten paragraph being its new take; a transcriber's language codes in their

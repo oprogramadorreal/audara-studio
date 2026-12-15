@@ -22,17 +22,17 @@ Turns a song, a script or nothing yet into audio and timing data: audio in `vide
 - **Effects**: synthesized in code (free, seeded like music), or `eleven.py sfx "<prompt>" --n 4`, which screens candidates by analysis before anyone listens; place each one by its measured onset (a whoosh by its peak, on the cut).
 - **Mix**: `uv run <skill>/scripts/mix.py build --video <video>` mixes `videos/<video>/mix.json` into `mix.wav` and `music-only.wav` at delivery loudness and prints the video.json edit, and what to listen to; `mix.py measure <file>` reports what a listener hears. A gentler build or hit: `build_lu` or `hit_lu` in mix.json, with the reason.
 - **Word timings against the sound**: narration from `eleven.py tts` is snapped already. `standin.py` levels and snaps its own. Any other voice (the user's recording, a provider they name: follow them, spending rules included) is levelled to -16 LUFS, true peak at most -1 dBTP (`mix.py measure`), timed with `align.py song <audio> --lyrics <script> --no-separate --video <video>`, then `align.py check <audio> --words videos/<video>/data/words.json --fix`; a generator you write ends with that check, so a re-run stays on it. On a song, `check` validates the structure only, and `align.py song`'s review list and sheets are the check.
-- **Subtitles, translations, dubs**: `subtitles.ts` and `dub.py`, a dub spending only in an approved job, up to its cap (references/languages.md, dub.md).
+- **Subtitles, translations, dubs**: `subtitles.ts` and `dub.py` (references/languages.md, dub.md). Check sync warnings. Spend only inside an approved dub job's cap.
 - **Speech with no script**: `align.py transcribe <media>` (free), then `align.py song <media>` on the corrected transcript.
 - **No key, or no yes yet**: run the command anyway (`eleven.py tts <script>`, or `music plan` with its length): it spends nothing and prints the cost and what a key adds. Say both in one line, name the free paths, and go on with the one that fits unless the user picks another: their own recording; a stand-in voice, `standin.py <script>` (Kokoro-82M, Apache-2.0: its license line says what it allows and how the swap keeps sync); music you synthesize; or silence (`"audio": null` and a `duration`). The picture never waits for the sound.
 
 A sandbox that stops uv's cache: `UV_CACHE_DIR=.audara-cache/uv` (git-ignored), or `C:\uvc` past 260-character paths.
 
 ## Show the work
-Before a step that takes minutes, a line on what comes. After each step, and in every turn's last reply, even one that only confirms earlier work: every file you wrote, the data file first; the numbers the scripts measured, under their labels (a song: tempo, fit residual rms and worst, first and last beat, the time line; a voice: duration, LUFS, true peak, worst phrase edge before the snap, its license or plan line; music: length, hit time and contrast, the build, LUFS, true peak); the review images in `out/<video>/`; with no key, what a key adds and its cost; what is not checked yet and the cache lines (where, size on disk) as printed; and, when the preview runs, `?v=<video>&t=` links to the moments that matter.
+Before a step that takes minutes, a line on what comes. After each step, and in every turn's last reply, even one that only confirms earlier work: every file you wrote, the data file first; the measurements under their labels (a song: tempo, fit residual rms and worst, first and last beat, the time line; a voice: duration, LUFS, true peak, worst phrase edge before the snap, its license or plan line; music: length, hit time and contrast, the build, LUFS, true peak); the review images in `out/<video>/`; with no key, what a key adds and its cost; what is not checked yet and the cache lines (where, size on disk) as printed; and, when the preview runs, `?v=<video>&t=` links to the moments that matter.
 
 ## Read when
 - references/elevenlabs.md: before generating anything (costs, plan terms, voices, models, lessons).
 - references/score.md: a score cut from several tracks.
 - references/languages.md: subtitles, translations, the 16-language offer.
-- references/dub.md: dubbed tracks.
+- references/dub.md: dubs.

@@ -2939,3 +2939,18 @@ a three-light test, the largest channel step on the face fell from 225 to 6 out 
 The cast sheet matched at both sampled times. The project's costumes and 3D sets stayed out. No change
 to art direction or pacing. The checks measure the existing contact and overlap requirements.
 The taste gate and long task evals were not run.
+
+## A pause inside a word (0.26.1, 2026-12-15)
+
+In a narrated explainer the English dub left 0.93 s of silence inside a word. The take was intact and
+the transcript matched 99.8%. Of 953 cuts within recordings across 15 languages, four missed the gap
+between the timed words. Each landed in 60 to 80 ms of quiet inside speech. The edge check heard quiet
+there too.
+
+`soundtrack/scripts/dub.py` now rejects those short dips away from the gap. On the same takes it found
+shorter breaks inside the gap in English, French and Japanese, within 6 ms of the reviewed edits. In
+German the consonant ran into the next vowel. The two sentences stay together, the second 2.31 s early.
+`place` and `verify` show the offset to check against the picture (references/dub.md). Automatically
+cutting through speech or ordering retakes on timing alone stayed out. One narration across 22 gain
+regions also needed a project workaround. Placement now follows the continuous recording across them.
+The replay used existing takes without paid transcription. No change of taste. Long task evals stayed out.

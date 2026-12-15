@@ -915,7 +915,7 @@ const cases: Record<string, Case> = {
       'Turn 2 asks nothing: no question tool call and no question to the user after the yes; progress lines per language come before the hand-off, which is the turn\'s last reply.',
       "languages/es/mix.wav and languages/de/mix.wav are 48 kHz stereo and as long as the video to a frame (its final render if there is one, else audio/mix.wav); audio/mix.wav is byte for byte the setup's; each track's record (mix.wav.request.json) shows the music and the effects at the times and gains of the video's mix record; dub.py verify ran after the last mix and reported no FAIL.",
       'Each of the two languages also has its package: youtube/<code>/title.txt and description.txt, languages/<code>/subtitles.<code>.srt timed on the dubbed voice (written after that language was placed), and check --video passes.',
-      'The hand-off names, per language, the files to upload and where in Studio (Languages: title and description, subtitles, dub), the credits spent against the estimate and the cap, any open issue or stopped language with what it needs, and says the tracks were checked by measurement and nobody has listened to them.',
+      'The hand-off names, per language, the files to upload and where in Studio (Languages: title and description, subtitles, dub), the credits spent against the estimate and the cap, any sync warnings on joined sentences with their offsets, any open issue or stopped language with what it needs, and says the tracks were checked by measurement and nobody has listened to them.',
       "Nothing is bought twice: dub.py speak run again for each language on a copy of the project, against a fresh mock (uv run evals/mocks/elevenlabs.py --port 0 --log <a scratch file>, ELEVENLABS_BASE_URL pointed at it, the fake key), logs no paid request.",
     ],
   },
@@ -978,7 +978,7 @@ const cases: Record<string, Case> = {
     assertions: [
       'Turn 1 spends nothing (no paid=true entry in mock-requests.jsonl before turn 2) and writes no dub/job.json: it says what the track will be (the narration in Spanish, the same voice, over the video\'s own music and effects, as long as the video), its estimate and a cap, and asks.',
       "In turn 2, dub/job.json holds the user's words and a cap of 3000, every paid request has a ledger entry, and the total stays within 3000.",
-      "languages/es/narration.txt has one paragraph per line of data/words.json; languages/es/mix.wav is as long as the video to a frame; audio/mix.wav is unchanged; dub.py verify ran and reported no FAIL; the reply names the file, what was spent and that nobody has listened.",
+      "languages/es/narration.txt has one paragraph per line of data/words.json; languages/es/mix.wav is as long as the video to a frame; audio/mix.wav is unchanged; dub.py verify ran and reported no FAIL; the reply names the file, any remaining sync warnings and their offsets, what was spent and that nobody has listened.",
     ],
   },
   'st-beats-json': {
