@@ -71,6 +71,8 @@ export interface SpriteOpts extends DrawOpts {
   /** how much of each source's rim this art takes (default the art's own `rim`, or 1): the squirrels give their limbs
    * none, so the joints of an arm never show */
   sourceRim?: number;
+  /** Edge visible to a distant backlight when the art hides a local lamp. */
+  backRim?: number;
 }
 /**
  * A light in the scene, at a world point (a key that lights when it's pressed, a screen, a lamp, a held lantern): what
@@ -93,6 +95,9 @@ export interface Source {
    * share of its reach (default SOURCE.near), the rim on the edge facing it (default SOURCE.rim) and its width (screen
    * px, default SOURCE.width) */
   wash?: number; near?: number; rim?: number; width?: number;
+  /** A bright opening or low sun behind the subject. Light grazes the
+   * outer fur, keeping the face's pale markings in the light. */
+  backlight?: boolean;
 }
 /** An art that says where its lights are, as it was drawn this frame (Stage.lit): a point (px, py) of what its painter
  * returned lies in the world at x + (px + (art.ox ?? 0) − ax × art.w) × sx, and the same in y, at `depth`. */
@@ -771,7 +776,8 @@ export class Stage implements ArtOwner {
       // the source in the art's box axes (px): its distance to the box (0 inside it), and whether it sits inside it
       const dx = lx - cx, dy = ly - cy, ux = dx * c2 + dy * s2, uy = -dx * s2 + dy * c2, r = S.r * ls;
       const box = Math.hypot(Math.max(Math.abs(ux) - hw, 0), Math.max(Math.abs(uy) - hh, 0));
-      const rk = (S.rim ?? SOURCE.rim) * partRim * smootherstep(0.7, 1.3, Math.max(Math.abs(ux) / hw, Math.abs(uy) / hh));
+      const edge = S.backlight ? o.backRim ?? partRim : partRim;
+      const rk = (S.rim ?? SOURCE.rim) * edge * smootherstep(0.7, 1.3, Math.max(Math.abs(ux) / hw, Math.abs(uy) / hh));
       // what it can show here: its rim (the reach, k) or its patch (near × the reach × √k, the patch drawing in with
       // the light), whichever reaches further into the box
       // (each channel by how much it can show: a rim by its strength and its width in px, a patch by how far it turns)
@@ -793,7 +799,7 @@ export class Stage implements ArtOwner {
       const dx = bx - cx, dy = by - cy, m = Math.hypot(dx, dy);
       const nx = m > 1e-3 ? dx / m : 0, ny = m > 1e-3 ? dy / m : -1, rw = S.width ?? SOURCE.width;
       const lx = (nx * c2 + ny * s2) * Math.sign(sx), ly = (-nx * s2 + ny * c2) * Math.sign(sy);
-      D[j] = bx; D[j + 1] = by; D[j + 2] = br; D[j + 3] = clamp(S.near ?? SOURCE.near, 0.0005, 1);
+      D[j] = bx; D[j + 1] = by; D[j + 2] = br; D[j + 3] = (S.backlight ? -1 : 1) * clamp(S.near ?? SOURCE.near, 0.0005, 1);
       D[j + 4] = L[0] / lm; D[j + 5] = L[1] / lm; D[j + 6] = L[2] / lm; D[j + 7] = k;
       D[j + 8] = rk > 0 ? (lx * rw) / (2 * hw) * du : 0; D[j + 9] = rk > 0 ? (ly * rw) / (2 * hh) * dv : 0;
       D[j + 10] = rk * keep; D[j + 11] = (S.wash ?? SOURCE.wash) * keep;

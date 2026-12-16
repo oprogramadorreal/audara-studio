@@ -58,11 +58,14 @@ export default class Desk extends Scene {
   strength, passed as `sources: [...]` to `st.sprite` or `sq.draw`, and lit in the draw's own composite (its coverage,
   haze and clip stay the draw's). The two that show most on a part both light it, pixel by pixel, in the sources' own
   order (on a tie the earlier source; a third that overtakes one takes its place at once): close round each
-  (`near` of the reach; on a squirrel, never more than about a paw's length) the surface turns to its colour at about
+  (`near` of the reach, about a paw's length by default on a squirrel) the surface turns to its colour at about
   its own value, the patch drawing in as the light weakens; the edge facing it is painted in it, strongest where the
   edge looks straight at it and gone with the cube of the reach (none on a part the source sits inside); the
-  catchlight moves with the iris and disappears under the lid. Fur on the limbs, ears and tail takes no
-  source rim. The dark suit catches a little on its sleeve and thigh. A narrow `width` (3 px at scale 1)
+  catchlight moves with the iris and disappears under the lid. A local light leaves the ears, tail and fur on
+  the limbs free of a rim. A window or low sun can reach the ears and tail from behind. Give that
+  source `backlight: true` and a broad `near` such as `0.8`. The lit side of the fur brightens and
+  the pale markings keep their colour. `backRim` on a sprite sets its response at the edge.
+  The dark suit catches a little on its sleeve and thigh. A narrow `width` (3 px at scale 1)
   keeps that edge thin. A strong source takes over from the counter light. `SOURCE` holds the defaults
   for `wash`, `near`, `rim` and `width`. Silhouettes and `light: false` skip the effect.
   For a lamp changing from cyan to gold, fade two sources at the same point. Mixing the colours of
@@ -221,10 +224,20 @@ export default class Desk extends Scene {
 ## Props and structures (`props.ts`, `structures.ts`, `instruments.ts`)
 
 Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live draws run every frame on the Stage.
-- For a valley like 07, `paintRidge` takes ridge points (`knots`) in shares of the rectangle.
+- For a hillside like 07, make `const hill = new N.Hillside(R)` once. Draw each frame in this order with `hill.back(st,t)`, `hill.stand(st,actor,x,pose,{ scale, face })` per front
+  actor, then `hill.front(st,t)`. `hill.floor(x)` is the ground y. The golden rig picks up the sun
+  drawn over the lake. Set `view: false` for your own view behind the bank, `forest: false` for
+  a clear horizon or `tree: 'right'` to change sides. The slope and seed are independent.
+- `paintValley(c,w,h,R,{sun,horizon,radius,relief,islands,seed})` also works alone in a window.
+  `sun` and `horizon` are fractions of the width and height. `sun: null` leaves the lake in shade.
+  The return value gives the disc centre, radius and horizon in pixels.
+  For individual parts, `paintRidge` takes ridge points (`knots`) in shares of the rectangle.
   `paintLake` lights a path on the water under `sun` (null hides it). `paintIsland` includes its reflection.
   `paintCrown` puts the base of a clump of leaves at the origin. `paintRock`, `paintDaisy` and `paintPetal`
   work separately, so a petal missing from the flower can move with the wind.
+  `paintWildflowers(c,R,w,h,{n,seed,petal,heart,shade})`, `paintBoulder` and `paintSpray` grow
+  from the bottom centre. Try `broad: true` for large leaves. `paintBough` fills a top corner.
+  In `paintCloud` and `paintCloudBank`, `edge` from 0 to 1 sharpens the light on high lobes.
 - Nature: `paintBushes` (`blades`: a share of its near clumps as fans of long blades), `paintPines`, `paintLeaf` (`bow` curves it, `tip` rounds
   its point, `edge` a lit edge; a vein with `rib`), `paintPottedPlant`, `paintSmallPlant`, `paintCloudBank` (a bank standing
   behind a horizon), `paintCloud` (a cloud afloat: a lopsided pile in three ranks of lobes, its base dissolving into
@@ -304,7 +317,7 @@ Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live d
 ## The Stage (`stage.ts`, `stage-gl.ts`, `art.ts`, `color.ts`)
 
 `st.cam = cam(…)` · `begin(out)` · `sky` · `sprite(art, x, y, { depth, scale, sx, sy, rot, anchor, tint, gain, rim,
-rimColor, add, blur, flat, crop, bend, bendFrom, screen, clip, haze, matte, sources, sourceRim })` · `disc` · `rect` · `capsule` · `ring` · `tri` · `glow` ·
+rimColor, add, blur, flat, crop, bend, bendFrom, screen, clip, haze, matte, sources, sourceRim, backRim })` · `disc` · `rect` · `capsule` · `ring` · `tri` · `glow` ·
 `sparkle` · `beam` · `puffs` · `contact` · `line(pts, w, col, { feather, add, dash, closed })` (points may carry `d`,
 their own depth) · `poly` · `planet` · `project` · `unproject` · `withClip` · `withMagnify` · `withMatte` · `flush` ·
 `end()` (the rig's post). Depth: 1 the subject, above 1 farther (parallax, the air: "Distance", above), below 1 the

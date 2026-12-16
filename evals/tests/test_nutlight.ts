@@ -575,8 +575,12 @@ for (const suit of [false, true]) {
   const stage = {
     redraw: (w: number, h: number, x: number, y: number, _res: number, _paint: unknown, rim?: number) =>
       ({ w, h, ax: x / w, ay: y / h, pad: 6, rim: rim ?? 0 }),
-    sprite(art: { w: number; h: number }, _x: number, _y: number, o: { sourceRim: number }) {
+    sprite(art: { w: number; h: number }, _x: number, _y: number, o: { sourceRim: number; backRim?: number }) {
       sprites.push(art);
+      if (art === actor.parts.earN || art === actor.parts.earF || art === actor.parts.tail) {
+        assert.equal(o.sourceRim, 0, 'a local key traces the rear of the animal');
+        assert.ok((o.backRim ?? 0) > 0, 'sun misses the ears or tail');
+      }
       if (art.w === chest.w && art.h === chest.h) rims.push(o.sourceRim);
     },
   };

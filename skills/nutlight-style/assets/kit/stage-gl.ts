@@ -107,7 +107,7 @@ abstract class InstBatch {
 // iFx haze (as hazePack writes it), add, mip bias, flat · iRim rim tap offset (uv), then the bend: its curvature (rad per screen px, 0 none)
 // and its pivot's x on the quad (−1..1) · iRimC rim colour×strength, then the pivot's y · iClip circle clip ·
 // up to two lights in the scene on this art (Stage's sources; a light is off when its iLitC.a is 0): iLit its centre
-// (screen px), reach (screen px), the share of the reach the surface turns to its colour in · iLitC its colour
+// (screen px), reach (screen px), the share of the reach the surface turns to its colour in (negative for backlight) · iLitC its colour
 // (brightest channel 1), strength · iLitR its rim's tap offset (uv), the rim's strength, how far the surface turns to
 // its colour; iMit, iMitC, iMitR the second light the same way
 // (16 vertex attributes, WebGL2's guaranteed minimum, and 14 of its 15 varying vectors: no room for another per-sprite
@@ -171,12 +171,17 @@ vec3 lit(vec3 c, float a, vec4 L, vec4 LC, vec4 LR, vec2 gx, vec2 gy, float bias
   // (lit by it, c × its colour, or its colour near the surface's value (its spread halved, so the discs of an arm
   // turn one teal), whichever is brighter per channel)
   vec3 toward = min(max(c * lc * 1.6, lc * (0.25 + 0.6 * lum) * 1.6), vec3(1.15));
-  float wr = L.w * R * sqrt(sat(k)), mw = 1.0 - smoothstep(0.35 * wr, max(wr, 1e-3), d);
+  float wr = abs(L.w) * R * sqrt(sat(k)), mw = 1.0 - smoothstep(0.35 * wr, max(wr, 1e-3), d);
   float Aw = sat(LR.w * mw * mix(1.0, 0.55, smoothstep(0.35, 0.8, lum)));
   // Dark markings keep their value under a broad lamp. The iris gets
   // its catchlight separately, so the rest of the pupil stays dark.
   Aw *= mix(0.025, 1.0, smoothstep(0.012, 0.18, lum));
-  c = mix(c, toward, Aw);
+  if (L.w < 0.0) {
+    // Reflected light from the sky. Keep the dark markings in shade,
+    // recovering the paper and the pale fur along with the back edge.
+    float pale = smoothstep(.22,.63,lum);
+    c *= vec3(1.0) + sat(LR.w * mw) * (lc * .49 + pale * vec3(.72,.86,1.39));
+  } else c = mix(c, toward, Aw);
   if (LR.z > 0.0) {
     float e1 = exp2(bias), e2 = exp2(bias + 2.5);
     float a3 = textureGrad(tex, clamp(vUV + LR.xy, vBox.xy, vBox.zw), gx * e1, gy * e1).a;
@@ -191,7 +196,7 @@ vec3 lit(vec3 c, float a, vec4 L, vec4 LC, vec4 LR, vec2 gx, vec2 gy, float bias
     float Ar = max(sat(edge * F), skirt * skirt * 0.5 * sat(F)) * mix(0.5, 1.0, smoothstep(0.02, 0.12, lum));
     // (its colour a step paler and brighter than the light's own: a lamp's edge on warm fur is pale gold, not the fur's
     // orange again)
-    c = mix(c, (lc + (1.0 - lc) * 0.3) * 1.15, Ar);
+    c = mix(c, (lc + (1.0 - lc) * (L.w < 0.0 ? .09 : .3)) * 1.15, Ar);
   }
   return c;
 }
