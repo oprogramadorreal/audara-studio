@@ -12,7 +12,7 @@ const project = process.argv[2] && path.resolve(process.argv[2]);
 if (project) assert.ok(await Bun.file(path.join(project, 'node_modules/three/package.json')).exists(), 'Pass an initialized code-video project');
 const dir = mkdtempSync(path.join(project || tmpdir(), 'nutlight-test-'));
 process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
-for (const file of ['squirrel', 'motion', 'light', 'color', 'palette', 'props', 'worktop', 'readout', 'instruments', 'finish', 'exhibit'])
+for (const file of ['squirrel', 'motion', 'light', 'color', 'palette', 'props', 'worktop', 'readout', 'instruments', 'finish', 'exhibit', 'diorama'])
   await Bun.write(path.join(dir, 'kit', file + '.ts'), Bun.file(path.join(kit, file + '.ts')));
 await Bun.write(path.join(dir, 'engine/util.ts'), Bun.file(path.join(src, 'engine/util.ts')));
 await Bun.write(path.join(dir, 'video.ts'), 'export const VIDEO = { fps: 60 }');
@@ -36,12 +36,13 @@ export class Atlas {
   }
 }
 `);
+await Bun.write(path.join(dir, 'kit/vista.ts'), 'export const paintHighrise = null, paintTerrace = null');
 await Bun.write(path.join(dir, 'kit/live.ts'), 'export const moonSeas = null');
 await Bun.write(path.join(dir, 'kit/stage.ts'), 'export const SOURCE = {}; export class Stage { constructor(ctx) {this.ctx = ctx;} own() {} flush() {} dispose() {} }');
 const { Squirrel, CAST, POSE, withPose, mixPose, poseKeys, headTurn, heldTurn, typing, walkTo } = await import(path.join(dir, 'kit/squirrel.ts'));
-const { lightBank, charLight, rig, mixRig } = await import(path.join(dir, 'kit/light.ts'));
+const { lightBank, charLight, rig, relight, mixRig } = await import(path.join(dir, 'kit/light.ts'));
 const { strike, sweep, compareAt, Flight, Path, follow, cam, wave } = await import(path.join(dir, 'kit/motion.ts'));
-const { mixPost } = await import(path.join(dir, 'kit/color.ts'));
+const { mixPost, lin } = await import(path.join(dir, 'kit/color.ts'));
 const close = (actual: number, expected: number, tol = 1e-6) =>
   assert.ok(Math.abs(actual - expected) < tol, `${actual} != ${expected}`);
 
@@ -68,10 +69,34 @@ const close = (actual: number, expected: number, tol = 1e-6) =>
   }
 }
 
+// The walkable disc fits inside the overlap of the lip and its
+// recessed floor. The model can be staged at any scale.
+{
+  const {Diorama} = await import(path.join(dir, 'kit/diorama.ts'));
+  const R=rig('dusk');
+  assert.throws(()=>new Diorama(R,{rx:-1}),/positive/);
+  assert.throws(()=>new Diorama(R,{headroom:-1}),/headroom/);
+  assert.throws(()=>new Diorama(R,{thickness:Infinity}),/thickness/);
+  const model=new Diorama(R,{rx:397,ry:81,thickness:65});
+  assert.throws(()=>model.point(5,30,'launch'),/landmark/);
+  model.marks.set('launch',model.local([.3,.2,20]));
+  assert.deepEqual(model.point(5,30,'launch',.63),model.point(5,30,[.3,.2,20],.63));
+  for(let i=0;i<=360;i++){
+    const a=i*Math.PI/180,u=Math.cos(a),v=Math.sin(a);
+    const [x,y]=model.local([u,v]);
+    for(const offset of [0,.311]) assert.ok((x/(.93*397))**2+((y/81-offset)/.92)**2<1);
+    const scale=.37+i/263;
+    const [X,Y]=model.point(107,802,[u,v,51],scale);
+    close(X,107+x*scale); close(Y,802+(y-51)*scale);
+    const [rx,ry]=model.rim(101,688,u,v>=0,scale);
+    close(rx,101+397*scale*u); close(ry,688+81*scale*v);
+  }
+}
+
 // A projection can carry an arbitrary custom drawing. The source,
 // face and readout stay together through the whole extension.
 {
-  const {drawProjection} = await import(path.join(dir, 'kit/readout.ts'));
+  const {drawProjection,projectionAt} = await import(path.join(dir, 'kit/readout.ts'));
   const R=rig('dusk');
   let calls=0,planet;
   const mark=()=>{calls++};
@@ -80,6 +105,7 @@ const close = (actual: number, expected: number, tol = 1e-6) =>
     const u=j/60;
     let p=null;
     const source=drawProjection(st,R,31,201,75,u,{open:u,height:125,depth:2,alpha:.81,draw:(x,y,r,layer)=>{p=[x,y,r,layer]}});
+    assert.deepEqual(source,projectionAt(R,31,201,75,{open:u,height:125,depth:2,alpha:.81}));
     close(source.x,31); close(source.y,201-u*125);
     close(source.k,u*.81); close(source.depth,2);
     if(u>0) {
@@ -397,6 +423,27 @@ for (const face of [-1, 1]) {
   }
 }
 
+// A custom setting changes both painter and shader colours coherently,
+// without editing a shared location or dropping its finishing pass.
+{
+  const base=rig('dusk');
+  const palette={skyLow:base.c.book1,slot:base.c.brainLight,earthOcean:base.c.book2};
+  const v=relight('dusk',{palette,angle:90,elevation:0,post:{ca:1.5}});
+  assert.notEqual(v.c,base.c);
+  assert.notEqual(v.post,base.post);
+  assert.equal(v.c.slot,palette.slot);
+  assert.deepEqual(v.cl.slot,lin(palette.slot));
+  assert.deepEqual(v.accents[0],v.cl.slot);
+  assert.deepEqual(v.mat.water,v.cl.earthOcean);
+  assert.equal(v.hex.horizon,palette.skyLow);
+  assert.deepEqual(v.skyBottom,v.cl.skyLow);
+  close(v.L[0],0);close(v.L[1],1);close(v.L3[2],0);
+  assert.equal(v.post.ca,1.5);
+  assert.equal(v.post.grain,base.post.grain);
+  assert.notEqual(rig('dusk').c.slot,v.c.slot);
+  assert.equal(rig('dusk'),base);
+}
+
 // A setting sun draws an edge on its own side, the indoor counter on
 // the opposite side. Move one into the other without a lighting cut.
 const gold = rig('golden'), hub = rig('hub');
@@ -685,6 +732,11 @@ if (project) {
       previous=tip;
     }
     const from=actor.joints(0,0,base,o)['shoulder'+arm];
+    const low=[from[0]+face*side*346,from[1]+154];
+    const level=actor.indicate(0,0,...low,o,base,1,{arm,maxDrop:0});
+    const held=actor.joints(0,0,level,o),wrist=held['wrist'+arm],tip=arm==='N'?held.tip:held.tipF;
+    assert.ok(tip[1]>wrist[1]);
+    close(dist(wrist,tip)+dist(tip,low),dist(wrist,low));
     const target=[from[0]+face*side*164,from[1]+76];
     for(const joint of (arm==='N'?['grip','tip']:['gripF','tipF'])){
       const pose=pin(actor,[0,0],{...base,reachK:1.48,reachKF:1.48},target,o,{joint});

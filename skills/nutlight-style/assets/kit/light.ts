@@ -4,7 +4,7 @@
 // `R.fur.amber.base`, `R.gear.hardhat`. Rigs mix (mixRig) for a light that changes inside a scene (night falling,
 // morning arriving) and across a transition. charLight(look): how a character takes that light (the squirrels do it
 // by themselves: the key's colour, a counter rim, a contact shadow).
-import { LIGHTS, FUR, GEAR, type LightKey, type SettingPalette, type FurPalette, type MaterialKey } from './palette';
+import { LIGHTS, FUR, GEAR, type Light, type LightKey, type SettingPalette, type FurPalette, type MaterialKey } from './palette';
 import type { PostParams } from '../engine/post';
 import type { Source } from './stage';
 import { clamp, lerp, smootherstep } from '../engine/util';
@@ -42,8 +42,8 @@ export interface Rig extends Look {
   gear: typeof GEAR;
 }
 
-function toLook(k: LightKey): Look {
-  const t = LIGHTS[k], p = t.palette;
+function toLook(k: LightKey, t: Light): Look {
+  const p = t.palette;
   const a = (t.angle * Math.PI) / 180, e = clamp(t.elevation, 0, 1);
   const L: [number, number] = [Math.cos(a), Math.sin(a)];
   const z = Math.sin(e * Math.PI * 0.5), r = Math.cos(e * Math.PI * 0.5);
@@ -59,12 +59,12 @@ function toLook(k: LightKey): Look {
   };
   const matL = {} as Record<MaterialKey, RGB>;
   for (const m of Object.keys(mat) as MaterialKey[]) matL[m] = lin(mat[m]);
-  const sky = lin(p.skyTop), lum = 0.2126 * sky[0] + 0.7152 * sky[1] + 0.0722 * sky[2], air = (t as { air?: string }).air;
+  const sky = lin(p.skyTop), lum = 0.2126 * sky[0] + 0.7152 * sky[1] + 0.0722 * sky[2], air = t.air;
   return {
     key: 'mix', name: k, hex: hx,
     skyTop: lin(hx.skyTop), skyBottom: lin(hx.skyBottom), horizon: lin(hx.horizon), ground: lin(hx.ground), keyc: lin(t.key),
     fill: lin(t.fill), rim: lin(t.rim), shadow: lin(t.shadow), haze: lin(hx.haze), ink: lin(hx.ink), paper: lin(hx.paper),
-    accents: accents.map((c) => lin(c)), mat: matL, night: (t as { night?: number }).night ?? clamp(1 - lum / 0.12),
+    accents: accents.map((c) => lin(c)), mat: matL, night: t.night ?? clamp(1 - lum / 0.12),
     L, L3: [L[0] * r, L[1] * r, z], rimK: t.rimK, hazeK: t.hazeK, post: { ...(t.post as Partial<PostParams>) },
     ...(air ? { hazeTop: lin(air) } : {}),
   };
@@ -81,11 +81,23 @@ const RIGS = new Map<LightKey, Rig>();
 export function rig(k: LightKey): Rig {
   let r = RIGS.get(k);
   if (!r) {
-    const p = LIGHTS[k].palette;
-    r = { ...toLook(k), c: { ...p }, cl: linPal(p), rig: k, fur: FUR, gear: GEAR };
+    r = relight(k, {});
     RIGS.set(k, r);
   }
   return r;
+}
+
+/** A new setting from any light, for the whole scene or one object.
+ * Change only what differs. Hex paints, linear shader inputs, material
+ * roles, the direction of light and the post grade stay in step.
+ * Build once beside the artwork. The shared rig stays untouched. */
+export function relight(k: LightKey, changes: Partial<Omit<Light, 'palette'>> & {
+  palette?: Partial<SettingPalette>;
+}): Rig {
+  const base = LIGHTS[k];
+  const c = { ...base.palette, ...changes.palette };
+  const t: Light = { ...base, ...changes, palette: c, post: { ...base.post, ...changes.post } };
+  return { ...toLook(k, t), c, cl: linPal(c), rig: k, fur: FUR, gear: GEAR };
 }
 /** Between two rigs (k 0 → a, 1 → b): the Look's light by angle, the colours in linear light. Bake with a pure
  * rig; mix only for live draws (glows, skies, tints) or for the Stage's look during a change of light. */

@@ -631,7 +631,7 @@ export function planetPass() {
             vec2 hair = 1.0 - smoothstep(vec2(0.001),vec2(0.009 + 1.23 * aa),gap);
             float line = max(hair.y,hair.x * smoothstep(aa,aa*4.0,stepRad*belt));
             dc = mix(cOcean,cLand,land) * (0.83 + 0.34 * sat(lam));
-            dc += gridInk * line * (0.69 + 0.23 * n.z);
+            dc += gridInk * line * (0.37 + 0.14 * n.z);
             nightC = dc * 0.83;
           } else {
             float h2 = fbm(q * surfScale * 3.3 + 7.0 + seed, 3);

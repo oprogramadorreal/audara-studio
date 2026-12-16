@@ -10,6 +10,7 @@ export * from './gallery';
 export * from './readout';
 export * from './worktop';
 export * from './exhibit';
+export * from './diorama';
 export * from './vista';
 export * from './valley';
 export { sweep, compareAt, type Comparison, Flight, follow, wave } from './motion';
@@ -22,7 +23,8 @@ export { Stage, SOURCE, HAZE_FAR, HAZE_FAR_SUN, LANDS, hazeAt, planetFrame, surf
 export { bake, Atlas, label, layerArt, smooth, rr, polyPath, type Art, type Pt } from './art';
 export { lin, hex, css, mixc, mixh, mixs, gain, airOf, airNight, airKeeps, AIR_KEEPS, type Col, type RGB, type Look } from './color';
 export { Path, cam, camKeys, camLerp, frameRect, zoomThrough, glide, lead, pop, spring, springRest, strike, stagger, bob, sway, drift1, softLimit, trail, ballistic, shake, resample, morph, type Cam, type Strike } from './motion';
-export { StarField, Counter, Flame, drawSun, drawMoon, flare, fadeIn, corner } from './live';
+export { StarField, Counter, Flame, drawSun, drawMoon, flare, fadeIn, corner, cablePath, drawCable,
+  traffic, drawTraffic, drawPlume, type TrailPt } from './live';
 export { FUR, GEAR, type FurPalette } from './palette';
 export { ease, smoothKeys, smootherstep, smoothstep, clamp, lerp, invLerp, remap, prog, hash, mulberry32, frameIdx, frameTime, noise1, noise2, fbm1, window01, pulse, mod, TAU, type V2 } from '../engine/util';
 export { PixelStage, PIXEL_POST, paletteOf, joinPalettes, choosePalette, type Palette, type LayerOpts, type FrameFx } from './pixel';

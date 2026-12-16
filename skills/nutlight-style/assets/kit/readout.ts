@@ -9,126 +9,214 @@ import { bakeAt, ell } from './props';
 import type { Rig } from './light';
 import type { Stage, DrawOpts } from './stage';
 
-export type Diagram = 'orbit' | 'network' | 'wire' | 'warning' | 'code';
+export type Diagram = 'orbit' | 'network' | 'wire' | 'warning' | 'code' | 'bars';
 export interface ReadoutOptions {
   diagram?: Diagram;
   light?: string;
-  /** Samples in the small bar chart, from 0 to 1. */
+  /** Reserve the whole glass for the main image. */
+  focus?: boolean;
+  /** Samples in the bar chart, from 0 to 1. */
   values?: readonly number[];
   seed?: number;
 }
 
-function layout(w: number, h: number) {
+function layout(w: number, h: number, focus = false) {
+  if (focus) return { x: w * 0.5, y: h * 0.5, r: Math.min(w, h) * 0.397, tall: h > w };
   const tall = h > w;
-  const r = Math.min(w,h)*.306;
-  return { x:tall ? w*.5 : w*.291, y:tall ? .265*h : .48*h, r, tall };
+  const r = Math.min(w, h) * 0.306;
+  return { x: tall ? w * 0.5 : w * 0.291, y: tall ? 0.265 * h : 0.48 * h, r, tall };
 }
 
 /** 0..w, 0..h. A plain display for a console's draw callback or glass. */
 export function paintReadout(c: C2, R: Rig, w: number, h: number, o: ReadoutOptions = {}) {
-  if (!(w>0 && h>0)) return;
-  const k = R.c, col = o.light ?? k.holo, hot = mixs(col,k.paper,.72);
-  const alt = R.night > .5 ? k.windowWarm : k.slot;
-  const {x,y,r,tall} = layout(w,h), seed = o.seed ?? 41, diagram = o.diagram ?? 'orbit';
-  const line = (a: Pt,b: Pt,width: number,color: string) => {
-    c.strokeStyle = color; c.lineWidth = width;
-    c.beginPath(); c.moveTo(...a); c.lineTo(...b); c.stroke();
+  if (!(w > 0 && h > 0)) return;
+  const k = R.c,
+    col = o.light ?? k.holo,
+    hot = mixs(col, k.paper, 0.72);
+  const alt = R.night > 0.5 ? k.windowWarm : k.slot;
+  const { x, y, r, tall } = layout(w, h, o.focus),
+    seed = o.seed ?? 41,
+    diagram = o.diagram ?? 'orbit';
+  const line = (a: Pt, b: Pt, width: number, color: string) => {
+    c.strokeStyle = color;
+    c.lineWidth = width;
+    c.beginPath();
+    c.moveTo(...a);
+    c.lineTo(...b);
+    c.stroke();
   };
-  const dot = (p: Pt,d: number,color: string) => { c.fillStyle = color; c.fill(ell(...p,d,d)); };
-  c.save(); c.clip(rr(0,0,w,h,0)); c.lineJoin = 'round';
+  const dot = (p: Pt, d: number, color: string) => {
+    c.fillStyle = color;
+    c.fill(ell(...p, d, d));
+  };
+  c.save();
+  c.clip(rr(0, 0, w, h, 0));
+  c.lineJoin = 'round';
   // A frame broken at its corners and three telltales on the upper rail.
-  const margin = Math.min(w,h)*.062;
-  c.fillStyle = css(col,.58); c.fillRect(margin,margin,w*.31,1.6);
-  c.fillStyle = css(hot,.44); c.fillRect(margin+ w*.32,margin,w*.11,1.6);
-  for (let i=0;i<3;i++) dot([w-margin-r*i*.122,margin],r*.028,i===0 ? alt : col);
-  for (const [u,v] of [[margin,h-margin],[w-margin,h-margin]] as Pt[]) {
-    line([u,v],[u,v-r*.14],2,col); line([u,v],[u+Math.sign(w/2-u)*r*.14,v],2,col);
+  const margin = Math.min(w, h) * 0.062;
+  c.fillStyle = css(col, 0.58);
+  c.fillRect(margin, margin, w * 0.31, 1.6);
+  c.fillStyle = css(hot, 0.44);
+  c.fillRect(margin + w * 0.32, margin, w * 0.11, 1.6);
+  for (let i = 0; i < 3; i++) dot([w - margin - r * i * 0.122, margin], r * 0.028, i === 0 ? alt : col);
+  for (const [u, v] of [
+    [margin, h - margin],
+    [w - margin, h - margin],
+  ] as Pt[]) {
+    line([u, v], [u, v - r * 0.14], 2, col);
+    line([u, v], [u + Math.sign(w / 2 - u) * r * 0.14, v], 2, col);
   }
   if (diagram === 'code') {
-    const dx = w/42, dy = h/17;
-    for (let i=0; i<13; i++) {
-      const yy = dy*(i+2);
-      c.fillStyle = css(col,.36); c.fillRect(3*dx,yy,dx*.78,.38*dy);
-      if (i===6 || i===10) continue;
-      let u = 5+(i%5<2?0:2);
-      for (let j=0; j<2+hash(seed,i)*3; j++) {
-        const n = Math.min(38-u,1+Math.floor(hash(i+seed,j)*11));
-        if (n<=0) break;
-        c.fillStyle = [col,css(col,.54),alt,hot][(i+j*3)%4]!;
-        c.fill(rr(u*dx,yy,n*dx,.46*dy,.09*dy)); u+=n+.66;
+    const dx = w / 42,
+      dy = h / 17;
+    for (let i = 0; i < 13; i++) {
+      const yy = dy * (i + 2);
+      c.fillStyle = css(col, 0.36);
+      c.fillRect(3 * dx, yy, dx * 0.78, 0.38 * dy);
+      if (i === 6 || i === 10) continue;
+      let u = 5 + (i % 5 < 2 ? 0 : 2);
+      for (let j = 0; j < 2 + hash(seed, i) * 3; j++) {
+        const n = Math.min(38 - u, 1 + Math.floor(hash(i + seed, j) * 11));
+        if (n <= 0) break;
+        c.fillStyle = [col, css(col, 0.54), alt, hot][(i + j * 3) % 4]!;
+        c.fill(rr(u * dx, yy, n * dx, 0.46 * dy, 0.09 * dy));
+        u += n + 0.66;
       }
     }
-    c.restore(); return;
+    c.restore();
+    return;
   }
-  c.save(); c.translate(x,y); c.scale(r,r);
-  const polar = (a: number, d: number): Pt => [Math.cos(a)*d,Math.sin(a)*d];
+  if (diagram === 'bars') {
+    const left = 0.14 * w,
+      top = 0.21 * h,
+      ww = 0.74 * w,
+      hh = 0.62 * h;
+    const points = o.values ?? [0.22, 0.62, 0.47, 0.78, 0.97];
+    const dx = ww / Math.max(1, points.length);
+    for (let i = 0; i <= 5; i++) {
+      const y = top + hh * (1 - i / 5);
+      line([left, y], [left + ww, y], 0.011 * h, css(col, i ? 0.37 : 0.76));
+      if (i) line([left - 0.06 * w, y], [left - 0.017 * w, y], 0.019 * h, hot);
+    }
+    points.forEach((v, i) => {
+      const x = left + (i + 0.16) * dx,
+        d = clamp(v) * hh;
+      c.fillStyle = i % 2 ? col : hot;
+      c.fillRect(x, top + hh - d, dx * 0.68, d);
+      pool(c, x + 0.34 * dx, top + hh - d, dx, 0.34 * h, col, 0.45);
+    });
+    c.restore();
+    return;
+  }
+  c.save();
+  c.translate(x, y);
+  c.scale(r, r);
+  const polar = (a: number, d: number): Pt => [Math.cos(a) * d, Math.sin(a) * d];
   const arc = (d: number, a: number, b: number, width: number, color: string) => {
-    c.strokeStyle = color; c.lineWidth = width;
-    c.beginPath(); c.arc(0,0,d,a,b); c.stroke();
+    c.strokeStyle = color;
+    c.lineWidth = width;
+    c.beginPath();
+    c.arc(0, 0, d, a, b);
+    c.stroke();
   };
   if (diagram === 'orbit') {
-    for (const d of [.35,.68,.97]) arc(d,0,TAU,.012,css(col,.73));
-    for (let i=0; i<64; i++) line(polar(i*TAU/64,1.04),polar(i*TAU/64,i%4 ? 1.065 : 1.12),.014,col);
-    arc(.68,1.8,5.87,.1,col); arc(.68,-.33,1.59,.1,alt);
-    dot([0,0],.27,css(col,.46)); dot([0,0],.108,hot);
-    for (let i=0; i<7; i++) {
-      const p = polar(.23+i*TAU/7,.97);
-      line([0,0],p,.012,css(col,.63)); dot(p,i%2 ? .052 : .077,i%3 ? hot : alt);
+    for (const d of [0.35, 0.68, 0.97]) arc(d, 0, TAU, 0.012, css(col, 0.73));
+    for (let i = 0; i < 64; i++) line(polar((i * TAU) / 64, 1.04), polar((i * TAU) / 64, i % 4 ? 1.065 : 1.12), 0.014, col);
+    arc(0.68, 1.8, 5.87, 0.1, col);
+    arc(0.68, -0.33, 1.59, 0.1, alt);
+    dot([0, 0], 0.27, css(col, 0.46));
+    dot([0, 0], 0.108, hot);
+    for (let i = 0; i < 7; i++) {
+      const p = polar(0.23 + (i * TAU) / 7, 0.97);
+      line([0, 0], p, 0.012, css(col, 0.63));
+      dot(p, i % 2 ? 0.052 : 0.077, i % 3 ? hot : alt);
     }
   } else if (diagram === 'network') {
-    const pts: Pt[] = [[.06,.04],[-.93,-.48],[-.18,-.85],[.91,-.6],[1.05,.18],[.21,.88],[-.81,.61]];
-    for (let i=1;i<pts.length;i++) {
-      line(pts[i]!,pts[i%6+1]!,.016,css(hot,.83)); line(pts[i]!,pts[0]!,.019,col);
+    const pts: Pt[] = [
+      [0.06, 0.04],
+      [-0.93, -0.48],
+      [-0.18, -0.85],
+      [0.91, -0.6],
+      [1.05, 0.18],
+      [0.21, 0.88],
+      [-0.81, 0.61],
+    ];
+    for (let i = 1; i < pts.length; i++) {
+      line(pts[i]!, pts[(i % 6) + 1]!, 0.016, css(hot, 0.83));
+      line(pts[i]!, pts[0]!, 0.019, col);
     }
-    pts.forEach((p,i)=>{
-      dot(p,i ? .115 : .16,i%3 ? col : alt);
-      dot([p[0]-.023,p[1]-.04],.046,hot);
+    pts.forEach((p, i) => {
+      dot(p, i ? 0.115 : 0.16, i % 3 ? col : alt);
+      dot([p[0] - 0.023, p[1] - 0.04], 0.046, hot);
     });
   } else if (diagram === 'warning') {
-    const alert = mixs(k.warn,k.led,.63);
-    pool(c,0,.08,1.63,1.4,alert,.47);
-    const p = polyPath([[0,-1.02],[.98,.77],[-.98,.77]]);
-    for (const [color,size] of [[css(alert,.43),.23],[alert,.108],[k.lampLight,.05]] as const) {
-      c.lineWidth = size; c.strokeStyle = color; c.stroke(p);
+    const alert = mixs(k.warn, k.led, 0.63);
+    pool(c, 0, 0.08, 1.63, 1.4, alert, 0.47);
+    const p = polyPath([
+      [0, -1.02],
+      [0.98, 0.77],
+      [-0.98, 0.77],
+    ]);
+    for (const [color, size] of [
+      [css(alert, 0.43), 0.23],
+      [alert, 0.108],
+      [k.lampLight, 0.05],
+    ] as const) {
+      c.lineWidth = size;
+      c.strokeStyle = color;
+      c.stroke(p);
     }
-    c.lineCap = 'round'; line([0,-.4],[0,.13],.14,k.lampLight);
-    dot([0,.46],.09,k.lampLight);
+    c.lineCap = 'round';
+    line([0, -0.4], [0, 0.13], 0.14, k.lampLight);
+    dot([0, 0.46], 0.09, k.lampLight);
   } else {
     // A wireframe cube with an inner cell.
-    for (const size of [1,.47]) {
-      const p = (i:number,j:number,l:number): Pt => [size*(i-j)*.48,size*((i+j)*.25+l*.56)];
-      for (const i of [-1,1]) for (const j of [-1,1]) {
-        line(p(i,j,-1),p(i,j,1),.021,hot); line(p(-1,i,j),p(1,i,j),.017,col);
-        line(p(i,-1,j),p(i,1,j),.017,hot);
-      }
+    for (const size of [1, 0.47]) {
+      const p = (i: number, j: number, l: number): Pt => [size * (i - j) * 0.48, size * ((i + j) * 0.25 + l * 0.56)];
+      for (const i of [-1, 1])
+        for (const j of [-1, 1]) {
+          line(p(i, j, -1), p(i, j, 1), 0.021, hot);
+          line(p(-1, i, j), p(1, i, j), 0.017, col);
+          line(p(i, -1, j), p(i, 1, j), 0.017, hot);
+        }
     }
   }
   c.restore();
-  const left = w*(tall?.11:.56), top = h*(tall?.51:.18);
-  const cw = w*(tall?.76:.36), ch = h*(tall?.21:.31);
-  const bars = o.values ?? [.58,.38,.79,.46,.94,.78];
-  const dx = cw/Math.max(1,bars.length);
-  for (let j=0;j<4;j++) {
-    c.fillStyle = css(col,.26); c.fillRect(left,top+j*ch/3,cw,1.3);
+  if (o.focus) {
+    c.restore();
+    return;
   }
-  bars.forEach((v,i)=>{
-    const d = clamp(v)*ch;
-    c.fillStyle = i%4===0 ? alt : i%3 ? col : hot;
-    c.fillRect(left+i*dx,top+ch-d,dx*.62,d);
+  const left = w * (tall ? 0.11 : 0.56),
+    top = h * (tall ? 0.51 : 0.18);
+  const cw = w * (tall ? 0.76 : 0.36),
+    ch = h * (tall ? 0.21 : 0.31);
+  const bars = o.values ?? [0.58, 0.38, 0.79, 0.46, 0.94, 0.78];
+  const dx = cw / Math.max(1, bars.length);
+  for (let j = 0; j < 4; j++) {
+    c.fillStyle = css(col, 0.26);
+    c.fillRect(left, top + (j * ch) / 3, cw, 1.3);
+  }
+  bars.forEach((v, i) => {
+    const d = clamp(v) * ch;
+    c.fillStyle = i % 4 === 0 ? alt : i % 3 ? col : hot;
+    c.fillRect(left + i * dx, top + ch - d, dx * 0.62, d);
   });
-  for (let i=0;i<4;i++) {
-    const yy = top+ch+h*(tall?.047:.087)*(1+i);
-    c.fillStyle = i===2 ? alt : col; c.fillRect(left,yy,cw*.077,r*.069);
-    c.fillStyle = css(i%3 ? col : hot,.7);
-    c.fillRect(left+cw*.12,yy,cw*(.4+.43*hash(seed,i)),r*.055);
+  for (let i = 0; i < 4; i++) {
+    const yy = top + ch + h * (tall ? 0.047 : 0.087) * (1 + i);
+    c.fillStyle = i === 2 ? alt : col;
+    c.fillRect(left, yy, cw * 0.077, r * 0.069);
+    c.fillStyle = css(i % 3 ? col : hot, 0.7);
+    c.fillRect(left + cw * 0.12, yy, cw * (0.4 + 0.43 * hash(seed, i)), r * 0.055);
   }
   c.restore();
 }
 
 export interface PanelOptions extends ReadoutOptions {
-  slant?: number; tilt?: number; res?: number;
+  slant?: number;
+  tilt?: number;
+  res?: number;
   /** Paint a custom display in place of the diagram. */
-  draw?: (c:C2) => void;
+  draw?: (c: C2) => void;
 }
 
 /** Centre the glass at (x,y). Slant and tilt are slopes. point maps
@@ -136,65 +224,88 @@ export interface PanelOptions extends ReadoutOptions {
 export class Panel {
   private art: Art;
   private col: string;
-  constructor(R: Rig, readonly w: number, readonly h: number, private o: PanelOptions = {}) {
-    const dx = Math.abs(o.slant ?? 0)*h, dy = Math.abs(o.tilt ?? 0)*w;
+  constructor(
+    R: Rig,
+    readonly w: number,
+    readonly h: number,
+    private o: PanelOptions = {}
+  ) {
+    const dx = Math.abs(o.slant ?? 0) * h,
+      dy = Math.abs(o.tilt ?? 0) * w;
     this.col = o.light ?? R.c.holo;
-    this.art = bakeAt(w+dx+30,h+dy+30,(w+dx)/2+15,(h+dy)/2+15,c=>{
-      c.transform(1,o.tilt ?? 0,o.slant ?? 0,1,0,0); c.translate(-w/2,-h/2);
-      paintGlass(c,R,w,h,o.draw ?? (ctx=>paintReadout(ctx,R,w,h,o)),{light:this.col});
-    },{res:o.res ?? 1.2});
+    this.art = bakeAt(
+      w + dx + 30,
+      h + dy + 30,
+      (w + dx) / 2 + 15,
+      (h + dy) / 2 + 15,
+      (c) => {
+        c.transform(1, o.tilt ?? 0, o.slant ?? 0, 1, 0, 0);
+        c.translate(-w / 2, -h / 2);
+        paintGlass(c, R, w, h, o.draw ?? ((ctx) => paintReadout(ctx, R, w, h, o)), { light: this.col });
+      },
+      { res: o.res ?? 1.2 }
+    );
   }
   point(x: number, y: number, u: number, v: number): Pt {
-    const a = (u-.5)*this.w, b = (v-.5)*this.h;
-    return [x+a+(this.o.slant ?? 0)*b,y+b+(this.o.tilt ?? 0)*a];
+    const a = (u - 0.5) * this.w,
+      b = (v - 0.5) * this.h;
+    return [x + a + (this.o.slant ?? 0) * b, y + b + (this.o.tilt ?? 0) * a];
   }
   draw(st: Stage, x: number, y: number, t: number, o: DrawOpts & { power?: number } = {}) {
-    st.sprite(this.art,x,y,o);
-    const a = (o.alpha ?? 1)*clamp(o.power ?? 1);
+    st.sprite(this.art, x, y, o);
+    const a = (o.alpha ?? 1) * clamp(o.power ?? 1);
     if (!a || this.o.draw) return;
-    const p = (u:number,v:number) => this.point(x,y,u,v);
+    const p = (u: number, v: number) => this.point(x, y, u, v);
     if (!this.o.diagram || this.o.diagram === 'orbit') {
-      const {x:u,y:v,r} = layout(this.w,this.h), angle = t*1.31;
-      const lamp = p((u+r*.68*Math.cos(angle))/this.w,(v+r*.68*Math.sin(angle))/this.h);
-      st.glow(...lamp,r*.36,this.col,{...o,alpha:a*.89});
-      st.disc(...lamp,r*.068,this.col,{...o,add:.82,gain:2.4,alpha:a});
+      const { x: u, y: v, r } = layout(this.w, this.h, this.o.focus),
+        angle = t * 1.31;
+      const lamp = p((u + r * 0.68 * Math.cos(angle)) / this.w, (v + r * 0.68 * Math.sin(angle)) / this.h);
+      st.glow(...lamp, r * 0.36, this.col, { ...o, alpha: a * 0.89 });
+      st.disc(...lamp, r * 0.068, this.col, { ...o, add: 0.82, gain: 2.4, alpha: a });
     }
-    st.glow(...p(.05,.94),this.h*.4,this.col,{...o,alpha:a*.27});
+    st.glow(...p(0.05, 0.94), this.h * 0.4, this.col, { ...o, alpha: a * 0.27 });
     if (this.o.diagram === 'warning') {
-      const q = layout(this.w,this.h);
-      st.glow(...p(q.x/this.w,q.y/this.h),q.r*1.7,this.col,{...o,alpha:a*(.19+.14*Math.sin(5*t))});
+      const q = layout(this.w, this.h, this.o.focus);
+      st.glow(...p(q.x / this.w, q.y / this.h), q.r * 1.7, this.col, { ...o, alpha: a * (0.19 + 0.14 * Math.sin(5 * t)) });
     }
   }
+}
+
+export interface ProjectionOptions extends DrawOpts {
+  /** 0 off, 1 fully extended. Height is from the lamp to the centre. */
+  open?: number;
+  height?: number;
+  spin?: number;
+  light?: string;
+  seed?: number;
+  draw?: (x: number, y: number, r: number, layer: DrawOpts) => void;
+}
+
+/** Position of the image and light before it draws, for actors
+ * behind the display to watch it or take its light in their eyes. */
+export function projectionAt(R: Rig, x: number, y: number, r: number, o: ProjectionOptions = {}) {
+  const u = clamp(o.open ?? 1);
+  return {
+    x,
+    y: y - (o.height ?? r * 1.52) * u,
+    r: 4.32 * r,
+    color: o.light ?? R.c.holo,
+    k: u * (o.alpha ?? 1),
+    depth: o.depth,
+  };
 }
 
 /** A live tabletop projection. Origin at the lamp. Raise a map,
  * an Art, or a custom drawing on the beam. Return the light at the
  * centre for the eyes and for nearby surfaces. */
-export function drawProjection(
-  st: Stage,
-  R: Rig,
-  x: number,
-  y: number,
-  r: number,
-  t: number,
-  o: DrawOpts & {
-    /** 0 off, 1 fully extended. Height is from the lamp to the centre. */
-    open?: number;
-    height?: number;
-    spin?: number;
-    light?: string;
-    seed?: number;
-    draw?: (x: number, y: number, r: number, layer: DrawOpts) => void;
-  } = {}
-) {
+export function drawProjection(st: Stage, R: Rig, x: number, y: number, r: number, t: number, o: ProjectionOptions = {}) {
   const { depth, haze, screen, clip } = o,
     k = R.c,
     a = o.alpha ?? 1;
+  const source = projectionAt(R, x, y, r, o);
   const u = clamp(o.open ?? 1),
-    color = o.light ?? k.holo;
-  const h = (o.height ?? r * 1.52) * u,
-    cy = y - h;
-  const source = { x, y: cy, r: 4.32 * r, color, k: u * a, depth };
+    { color, y: cy } = source,
+    h = y - cy;
   if (!(r > 0 && u > 0 && a > 0)) return source;
   const layer = { depth, haze, screen, clip, alpha: a };
   const light = { ...layer, add: 0.82, gain: 1.64 };
@@ -229,22 +340,23 @@ export function drawProjection(
   else
     st.planet(x, cy, radius, {
       ...layer,
-      atm: 0.146,
-      rimFloor: 0.87,
-      glowFloor: 0.51,
-      rimK: 1.26,
-      glowK: 0.74,
+      atm: 0.114,
+      rimFloor: 0.76,
+      glowFloor: 0.42,
+      rimK: 0.92,
+      glowK: 0.58,
       warm: k.paper,
       atmosphere: color,
       surface: {
-        ocean: mixs(k.hubBg, color, 0.19),
-        land: color,
+        ocean: mixs(k.moduleTop, color, 0.27),
+        land: mixs(k.paper, color, 0.66),
         grid: k.paper,
         spin: o.spin ?? t * 0.32,
         tilt: 0.15,
         roll: 0.13,
         meridians: 18,
-        level: 0.064,
+        scale: 0.92,
+        level: 0.022,
       },
       light: [-0.45, -0.49, 0.51],
       seed: o.seed ?? 3,

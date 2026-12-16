@@ -695,3 +695,87 @@ export class Gallery {
     st.glow(904, this.floor - 32, 890, k.holo, { ry: 174, depth, alpha: 0.13 });
   }
 }
+
+/** Glass guard between two posts, with more posts at equal intervals.
+ * Starts at the left foot and runs to (w,drop). The leading edge,
+ * reflected lights and rails all follow the same slope. */
+export function paintRail(
+  c: C2,
+  R: Rig,
+  w: number,
+  h: number,
+  o: {
+    drop?: number;
+    panes?: number;
+    light?: string;
+    seed?: number;
+    base?: number;
+  } = {}
+) {
+  if (!(w > 0 && h > 0)) return;
+  const k = R.c,
+    drop = o.drop ?? 0,
+    n = Math.max(1, Math.round(o.panes ?? (w / h) * 0.61));
+  const rnd = mulberry32(o.seed ?? 13),
+    dx = w / n;
+  const light = o.light ?? k.metalLit,
+    s = Math.min(0.054 * h, 0.033 * dx),
+    foot = o.base ?? s * 3;
+  c.save();
+  c.transform(1, drop / w, 0, 1, 0, 0);
+  c.fillStyle = lgrad(c, 0, -h, 0, 0, [
+    [0, css(light, 0.19)],
+    [0.46, css(k.paper, 0.067)],
+    [0.82, css(k.tower, 0.17)],
+    [1, css(light, 0.31)],
+  ]);
+  c.fillRect(0, -h, w, h);
+  for (let j = 0; j < n; j++) {
+    const x = dx * (j + 0.19 + 0.42 * rnd()),
+      r = dx * (0.025 + 0.13 * rnd());
+    c.fillStyle = css(k.paper, 0.056);
+    c.fill(
+      polyPath([
+        [x, -h],
+        [x + r, -h],
+        [x + r - 0.17 * dx, 0],
+        [x - 0.17 * dx, 0],
+      ])
+    );
+    c.fillStyle = css(k.paper, 0.091);
+    c.fill(
+      polyPath([
+        [x + r * 1.12, -h],
+        [x + r * 1.27, -h],
+        [x + r * 1.27 - 0.17 * dx, 0],
+        [x + r * 1.12 - 0.17 * dx, 0],
+      ])
+    );
+    c.fillStyle = css(k.paper, 0.48);
+    c.fillRect(j * dx, -0.46 * h, dx, 1.21);
+  }
+  for (let j = 0; j <= n; j++) {
+    const x = dx * j;
+    c.fillStyle = metal(c, R, x - s * 0.5, x + s * 0.5);
+    c.fillRect(x - s * 0.5, -h, s, h);
+    c.fillStyle = k.metalLit;
+    c.fillRect(x - s, -foot - s, s * 2, s);
+  }
+  c.fillStyle = lgrad(c, 0, -h, 0, -h + s, [
+    [0, k.paper],
+    [0.24, light],
+    [0.66, k.tower],
+    [1, k.towerSide],
+  ]);
+  c.fillRect(-s * 0.5, -h, w + s, s);
+  c.fillStyle = lgrad(c, 0, -foot, 0, 0, [
+    [0, light],
+    [0.24, k.deck],
+    [1, k.towerSide],
+  ]);
+  c.fillRect(-s, -foot, w + 2 * s, foot);
+  c.fillStyle = light;
+  c.fillRect(-s, -0.22 * foot, w + 2 * s, 0.22 * foot);
+  pool(c, w * 0.48, 0, w * 0.53, foot * 0.81, light, 0.26);
+  c.restore();
+}

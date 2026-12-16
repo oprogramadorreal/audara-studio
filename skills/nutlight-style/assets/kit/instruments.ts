@@ -19,6 +19,8 @@ export function paintPlatform(c: C2, R: Rig, rx: number, ry: number, th: number,
    * position (-1 to 1), half width, colour. */
   reflections?: readonly (readonly [number, number, string])[];
   polish?: number;
+  /** Amount of the surroundings reflected by the side, from 0 to 1. */
+  chrome?: number;
 } = {}) {
   if (!(rx > 0 && ry > 0 && th >= 0)) return;
   const k = R.c, light = o.light ?? k.slot, dark = k.structDeep, base = o.base ?? k.metal;
@@ -42,6 +44,13 @@ export function paintPlatform(c: C2, R: Rig, rx: number, ry: number, th: number,
   for (const [dy, col, width] of [[.08, dark, .12], [.18, glint, .02], [.82, dark, .09], [.9, light, .035]] as const) {
     c.strokeStyle = col; c.lineWidth = Math.max(1, th * width);
     c.beginPath(); c.ellipse(0, dy * th, rx, ry, 0, 0, Math.PI); c.stroke();
+  }
+  if (o.chrome !== undefined) {
+    c.globalAlpha *= 1 - clamp(o.chrome);
+    c.fillStyle = lgrad(c, -rx, 0, rx, 0, [
+      [0,base], [.11,dark], [.58,k.tower], [.8,k.struct], [.95,base], [1,k.towerSide],
+    ]);
+    c.fillRect(-rx,0,2*rx,ry+th);
   }
   c.restore();
   const face = ell(0, 0, rx, ry);
