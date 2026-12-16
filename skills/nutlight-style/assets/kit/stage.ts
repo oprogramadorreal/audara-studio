@@ -258,6 +258,7 @@ export class Stage implements ArtOwner {
   out: THREE.WebGLRenderTarget | null = null;
   /** begin()'s target, which target(null) returns to */
   private frameOut: THREE.WebGLRenderTarget | null = null;
+  private bounds: [number, number] = [W, H];
   private renderer: THREE.WebGLRenderer;
   private si = 0; private mi = 0; private ri = 0; private li = 0; private fi = 0; private fli = 0;
   private cur: { kind: 'sprite'; b: SpriteBatch; tex: THREE.Texture } | { kind: 'mark'; b: MarkBatch | null; lb: MarkBatch | null; L: [number, number] } | { kind: 'ribbon'; b: RibbonBatch } | null = null;
@@ -366,6 +367,7 @@ export class Stage implements ArtOwner {
     if (l) this.look = l;
     this.transitionPost = undefined;
     this.out = out; this.frameOut = out;
+    this.bounds[0] = W; this.bounds[1] = H;
     setArtOwner(this); // art baked lazily in render() is this scene's too
     this.touch();
     this.si = 0; this.mi = 0; this.ri = 0; this.li = 0; this.fi = 0; this.fli = 0; this.cur = null;
@@ -385,6 +387,9 @@ export class Stage implements ArtOwner {
     this.flush();
     if (rt && !keep) clearRT(this.renderer, rt, [0, 0, 0], 0);
     this.out = rt ?? this.frameOut;
+    // An offscreen drawing (e.g. a cutout in a portrait project) can
+    // extend beyond the frame. Cull at its own edges.
+    this.bounds = targetSize(this.out);
   }
   private prepare() {
     const r = this.cam.rot, L = this.look.L;
@@ -687,7 +692,7 @@ export class Stage implements ArtOwner {
     const hx = (a.w / 2 + a.pad) * sx * s, hy = (a.h / 2 + a.pad) * sy * s;
     const tr = rot + (o.screen ? 0 : this.cam.rot), c2 = Math.cos(tr), s2 = Math.sin(tr);
     const bend = o.bend ?? 0, R = (Math.abs(hx) + Math.abs(hy)) * (1 + Math.min(1.5, Math.abs(bend)));
-    if (px + R < -2 || px - R > W + 2 || py + R < -2 || py - R > H + 2) return; // off screen
+    if (px + R < -2 || px - R > this.bounds[0] + 2 || py + R < -2 || py - R > this.bounds[1] + 2) return; // off screen
     if (this.culledByClip(px, py, R, o)) return;
     if (a.data && a.data.bays && rot === 0 && bend === 0 && !o.screen && !o.crop && this.lit.length < 64) this.lit.push({ art: a, x, y, sx, sy, ax: axn, ay: ayn, depth: d });
     let u0 = a.u0, v0 = a.v0, u1 = a.u1, v1 = a.v1;
@@ -787,7 +792,7 @@ export class Stage implements ArtOwner {
     if (alpha <= 0) return;
     const [px, py, s] = this.proj(x, y, o.depth ?? 1, o.screen);
     const sx = hx * s, sy = hy * s, R = Math.abs(sx) + Math.abs(sy) + (o.feather ?? 0) * s + 2;
-    if (px + R < 0 || px - R > W || py + R < 0 || py - R > H) return;
+    if (px + R < 0 || px - R > this.bounds[0] || py + R < 0 || py - R > this.bounds[1]) return;
     if (this.culledByClip(px, py, R, o)) return;
     const tr = (o.rot ?? 0) + (o.screen ? 0 : this.cam.rot);
     const g = o.gain ?? 1, add = o.add ?? defAdd, hz = this.hazeOf(o, add), l = this.look, kp = airKeeps(o.depth ?? 1);
@@ -985,7 +990,7 @@ export class Stage implements ArtOwner {
     const p = POOLS.planet ?? (POOLS.planet = planetPass()), u = p.u, l = this.look;
     const [px, py, s] = this.proj(x, y, o.depth ?? 1, o.screen);
     const R = r * s, atm = o.atm ?? 0.08, ext = R * Math.max(1 + atm * 5, o.ring ? o.ring.outer * 1.05 : 0);
-    if (px + ext < 0 || px - ext > W || py + ext < 0 || py - ext > H || this.culledByClip(px, py, ext, o)) return;
+    if (px + ext < 0 || px - ext > this.bounds[0] || py + ext < 0 || py - ext > this.bounds[1] || this.culledByClip(px, py, ext, o)) return;
     const set3 = (k: string, c: RGB) => (u[k]!.value as THREE.Vector3).set(c[0], c[1], c[2]);
     (u.pc!.value as THREE.Vector2).set(px, py); u.invR!.value = 1 / R; u.r!.value = R;
     const cl = this.clipOf(o); (u.clip!.value as THREE.Vector4).set(cl[0], cl[1], cl[2], cl[3]);
@@ -1047,7 +1052,7 @@ export class Stage implements ArtOwner {
       arr[i]!.set(r[0], r[1]);
       x0 = Math.min(x0, r[0]); y0 = Math.min(y0, r[1]); x1 = Math.max(x1, r[0]); y1 = Math.max(y1, r[1]); sMax = Math.max(sMax, r[2]);
     });
-    if (x1 < 0 || x0 > W || y1 < 0 || y0 > H) return;
+    if (x1 < 0 || x0 > this.bounds[0] || y1 < 0 || y0 > this.bounds[1]) return;
     u.n!.value = pts.length;
     const hz = this.hazeOf(o), g = o.gain ?? 1, yc = (y0 + y1) / 2;
     const c0 = lin(col), c = this.inAir([c0[0] * g, c0[1] * g, c0[2] * g], hz, yc, 0, g, airKeeps(o.depth ?? 1));

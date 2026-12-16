@@ -1,0 +1,130 @@
+// Put the existing 2D drawings in a three.js set. They stay flat.
+// The set, lens, motion through space and lights belong to the scene.
+import * as THREE from 'three';
+import { makeRT, SCALE } from '../engine/gl';
+import type { Pt } from './art';
+import { cam } from './motion';
+import type { Squirrel, SqDrawOpts, SqPose } from './squirrel';
+import type { Stage } from './stage';
+
+export interface CutoutOptions {
+  /** Drawing area in rig units. Leave room for the whole action. */
+  size?: Pt;
+  /** The foot or other pivot, from the top left of the drawing. */
+  origin?: Pt;
+  /** Texture pixels per drawing unit at 1x. E.g. .5 for a small figure. */
+  res?: number;
+  /** A fixed layer for neighbours that stay in the same order. */
+  order?: number;
+  castShadow?: boolean;
+}
+type Dressing = Omit<SqDrawOpts, 'scale' | 'depth' | 'screen' | 'clip'>;
+
+export class Cutout {
+  readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  private image: THREE.WebGLRenderTarget;
+  private x: number;
+  private y: number;
+  private lens = cam();
+  private v = new THREE.Vector3();
+  private u = new THREE.Vector3();
+  private inv = new THREE.Matrix4();
+
+  /** height is the standing squirrel's height in world units. The
+   * default rectangle includes the tail on either side and a hop. */
+  constructor(height: number, o: CutoutOptions = {}) {
+    const [w, h] = o.size ?? [1080, 768];
+    [this.x, this.y] = o.origin ?? [w / 2, h - 65];
+    this.image = makeRT(w, h, { depthBuffer: false, pxScale: SCALE * (o.res ?? 1) });
+    // The Stage has already shaded and premultiplied the drawing in
+    // linear HDR. Preserve it through the engine's single post pass.
+    const material = new THREE.MeshBasicMaterial({
+      map: this.image.texture,
+      side: THREE.DoubleSide,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneMinusSrcAlphaFactor,
+      toneMapped: false,
+      fog: false,
+      alphaTest: 0.01,
+    });
+    material.forceSinglePass = true;
+    const plane = new THREE.PlaneGeometry(w, h).translate(w / 2 - this.x, this.y - h / 2, 0);
+    this.mesh = new THREE.Mesh(plane, material);
+    this.mesh.scale.setScalar(height / 520);
+    this.mesh.castShadow = o.castShadow ?? true;
+    this.mesh.renderOrder = o.order ?? 0;
+  }
+
+  /** Optional. Follow the camera's yaw only. A tilted camera cannot
+   * tip the feet into the floor. Choose face and view in the pose. */
+  upright(camera: THREE.Camera) {
+    const d = camera.getWorldDirection(this.v).negate();
+    const parent = this.mesh.parent;
+    if (parent) {
+      parent.updateWorldMatrix(true, false);
+      d.transformDirection(this.inv.copy(parent.matrixWorld).invert());
+    }
+    this.mesh.rotation.y = d.x * d.x + d.z * d.z < 1e-12 ? 0 : Math.atan2(d.x, d.z);
+    return this;
+  }
+
+  /** Ray through a world target, expressed on the drawing relative to
+   * the foot. Use with actor.reachTip(0,0,...xy,opts,pose) in a tap.
+   * This matches the picture. Check physical clearance separately. */
+  project(camera: THREE.PerspectiveCamera | THREE.OrthographicCamera, target: THREE.Vector3): Pt {
+    const { mesh, v, u } = this;
+    mesh.updateWorldMatrix(true, false);
+    const inv = this.inv.copy(mesh.matrixWorld).invert();
+    v.copy(target).applyMatrix4(inv);
+    if ('isPerspectiveCamera' in camera) {
+      camera.getWorldPosition(u).applyMatrix4(inv).sub(v);
+    } else camera.getWorldDirection(u).transformDirection(inv);
+    if (Math.abs(u.z) < 1e-9) throw new Error('The viewing ray is parallel to the cutout');
+    v.addScaledVector(u, -v.z / u.z);
+    return [v.x, -v.y];
+  }
+
+  /** The other direction, e.g. a world-space line from joints(0,0,...).grip. */
+  point([x, y]: Pt, out = new THREE.Vector3()) {
+    return this.mesh.localToWorld(out.set(x, -y, 0));
+  }
+
+  /** Draw any flat character or prop. The callback receives the pivot
+   * in the drawing. The texture stays on the GPU between frames. */
+  paint(st: Stage, draw: (x: number, y: number) => void) {
+    const out = st.out,
+      n = st.lit.length;
+    if (!out) throw new Error('Call Stage.begin before painting a cutout');
+    st.target(this.image);
+    try {
+      st.withCam(this.lens, () => st.withClip(null, () => draw(this.x, this.y)));
+    } finally {
+      st.target(out, true);
+      st.lit.length = n;
+    }
+  }
+
+  /** Draw a member of the ordinary cast. Give lights in drawing units
+   * from the foot. The set supplies the shadow on the ground. */
+  draw(st: Stage, actor: Squirrel, pose: SqPose, o: Dressing = {}) {
+    this.paint(st, (x, y) =>
+      actor.draw(st, x, y, pose, {
+        ...o,
+        screen: true,
+        scale: 1,
+        light: o.light === false ? false : { ...o.light, contact: 0 },
+        sources: o.sources?.map((s) => ({ ...s, x: x + s.x, y: y + s.y })),
+      })
+    );
+  }
+
+  dispose() {
+    this.mesh.removeFromParent();
+    this.mesh.geometry.dispose();
+    this.mesh.material.dispose();
+    this.image.dispose();
+  }
+}

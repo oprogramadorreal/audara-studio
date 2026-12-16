@@ -6,13 +6,20 @@ import path from 'node:path';
 
 const kit = path.resolve(import.meta.dir, '../../skills/nutlight-style/assets/kit');
 const src = path.resolve(import.meta.dir, '../../skills/code-video/assets/template-webgl/src');
-const dir = mkdtempSync(path.join(tmpdir(), 'nutlight-test-'));
+// Optionally run the cutout checks with the three.js in a local
+// code-video project. The ordinary rig checks have no dependencies.
+const project = process.argv[2] && path.resolve(process.argv[2]);
+if (project) assert.ok(await Bun.file(path.join(project, 'node_modules/three/package.json')).exists(), 'Pass an initialized code-video project');
+const dir = mkdtempSync(path.join(project || tmpdir(), 'nutlight-test-'));
 process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
 for (const file of ['squirrel', 'motion', 'light', 'color', 'palette'])
   await Bun.write(path.join(dir, 'kit', file + '.ts'), Bun.file(path.join(kit, file + '.ts')));
 await Bun.write(path.join(dir, 'engine/util.ts'), Bun.file(path.join(src, 'engine/util.ts')));
 await Bun.write(path.join(dir, 'video.ts'), 'export const VIDEO = { fps: 60 }');
-await Bun.write(path.join(dir, 'engine/gl.ts'), 'export const W = 1920, H = 1080');
+await Bun.write(path.join(dir, 'engine/gl.ts'), `
+export const W = 1920, H = 1080, SCALE = 2;
+export const makeRT = (w, h, { pxScale }) => ({ texture: {}, width: w * pxScale, height: h * pxScale, dispose() {} });
+`);
 await Bun.write(path.join(dir, 'engine/post.ts'), 'export const DEFAULT_POST = {}');
 await Bun.write(path.join(dir, 'kit/art.ts'), `
 // Record how a drawing will be lit without touching canvas or WebGL.
@@ -363,3 +370,40 @@ assert.equal(lightBank(a, b, a).k, 1);
 assert.equal(lightBank({ ...a, k: 0 }, b).x, b.x);
 assert.equal(lightBank({ ...a, k: 0 }, { ...b, k: 0 }).k, 0);
 console.log('Nutlight turn, reach, gait and light checks passed');
+
+if (project) {
+  const file = path.join(dir, 'kit/cutout.ts');
+  await Bun.write(file, Bun.file(path.join(kit, 'cutout.ts')));
+  const { Cutout } = await import(file);
+  const T = await import(Bun.resolveSync('three', project));
+  const card = new Cutout(1.8, { res: .5 });
+  const parent = new T.Group();
+  parent.position.set(.19, -.32, 1.07);
+  parent.rotation.y = .64;
+  parent.scale.setScalar(1.11);
+  parent.add(card.mesh);
+  card.mesh.position.set(.43, -.06, -.93);
+  const button = new T.Vector3(.5, .78, -.31);
+  for (const lens of [new T.PerspectiveCamera(36, 16/9, .01, 80), new T.OrthographicCamera(-4, 4, 2, -2)]) {
+    for (const x of [1, -3, 0, 2, -1, 1]) {
+      lens.position.set(x, 2, 5);
+      lens.lookAt(0, 1, -2);
+      card.upright(lens);
+      const flat = card.project(lens, button);
+      const b = card.point(flat).project(lens), p = button.clone().project(lens);
+      close(b.x, p.x); close(b.y, p.y);
+      close(card.point([0, 0]).distanceTo(card.mesh.getWorldPosition(new T.Vector3())), 0);
+      close(card.point([120, 0]).y, card.point([-120, 0]).y);
+      close(card.point([0, 0]).distanceTo(card.point([0, -520])), 1.8 * 1.11);
+    }
+  }
+  const out = {}, st = {
+    out, lit: [], target(next: unknown) { this.out = next; },
+    withCam(_: unknown, fn: Function) { fn(); }, withClip(_: unknown, fn: Function) { fn(); },
+  };
+  assert.throws(() => card.paint(st, () => { throw Error('paint test'); }), /paint test/);
+  assert.equal(st.out, out);
+  card.dispose();
+  assert.equal(parent.children.length, 0);
+  console.log('Nutlight 2D cutout projections and ground anchors passed');
+}
