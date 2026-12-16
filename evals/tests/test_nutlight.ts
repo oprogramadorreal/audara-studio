@@ -452,7 +452,13 @@ if (project) {
   const T = await import(Bun.resolveSync('three', project));
   const contacts = path.join(dir, 'kit/contact.ts');
   await Bun.write(contacts, Bun.file(path.join(kit, 'contact.ts')));
-  const { Solid, pin, grasp, Attachment } = await import(contacts);
+  const { Solid, pin, grasp, Attachment, rehearse } = await import(contacts);
+  assert.equal(rehearse(0,10,()=>{}),2401);
+  assert.equal(rehearse(.73,.73,t=>close(t,.73)),1);
+  assert.throws(()=>rehearse(1,0,()=>{}),/interval/);
+  // Both neighbouring 60 Hz frames are clear. Test the crossing, too.
+  assert.throws(()=>rehearse(0,.25,t=>Math.abs(t-1/120)<.001?['paw','door']:[]),/0.00833 s: paw, door/);
+  assert.throws(()=>rehearse(.72,.73,t=>{if(t===.73)throw Error('end');}),/0.73000 s: end/);
   const wall = new Solid([4,-3], [7,3]);
   assert.ok(wall.hits([5,0]));
   assert.ok(!wall.hits([4,1]));

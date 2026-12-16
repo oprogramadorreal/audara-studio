@@ -269,3 +269,22 @@ export function grasp(
   const solved = pin(actor, origin, hand, prop.pivot, opts, { joint: 'grip', weight: k, normal, clearance });
   return { pose: solved, opts, prop };
 }
+
+/** Check both ends and the poses between. Run during setup or a test,
+ * with the very same pose function as render. Return names (or throw)
+ * on a failure. Use Solid.blocks as well for fast travel between samples. */
+export function rehearse(start: number, end: number, check: (t: number) => void | string | readonly string[], hz = 240) {
+  if (!(end >= start && hz > 0 && [start, end, hz].every(Number.isFinite)))
+    throw Error('Give a finite rehearsal interval and a positive sample rate');
+  const count = Math.ceil((end - start) * hz);
+  for (let i = 0; i <= count; i++) {
+    const t = i === count ? end : start + i / hz;
+    try {
+      const failed = check(t);
+      if (failed && failed.length) throw Error(typeof failed === 'string' ? failed : failed.join(', '));
+    } catch (e) {
+      throw Error('Rehearsal at ' + t.toFixed(5) + ' s: ' + (e instanceof Error ? e.message : String(e)), { cause: e });
+    }
+  }
+  return count + 1;
+}
