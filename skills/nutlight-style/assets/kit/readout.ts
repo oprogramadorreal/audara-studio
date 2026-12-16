@@ -166,3 +166,88 @@ export class Panel {
     }
   }
 }
+
+/** A live tabletop projection. Origin at the lamp. Raise a map,
+ * an Art, or a custom drawing on the beam. Return the light at the
+ * centre for the eyes and for nearby surfaces. */
+export function drawProjection(
+  st: Stage,
+  R: Rig,
+  x: number,
+  y: number,
+  r: number,
+  t: number,
+  o: DrawOpts & {
+    /** 0 off, 1 fully extended. Height is from the lamp to the centre. */
+    open?: number;
+    height?: number;
+    spin?: number;
+    light?: string;
+    seed?: number;
+    draw?: (x: number, y: number, r: number, layer: DrawOpts) => void;
+  } = {}
+) {
+  const { depth, haze, screen, clip } = o,
+    k = R.c,
+    a = o.alpha ?? 1;
+  const u = clamp(o.open ?? 1),
+    color = o.light ?? k.holo;
+  const h = (o.height ?? r * 1.52) * u,
+    cy = y - h;
+  const source = { x, y: cy, r: 4.32 * r, color, k: u * a, depth };
+  if (!(r > 0 && u > 0 && a > 0)) return source;
+  const layer = { depth, haze, screen, clip, alpha: a };
+  const light = { ...layer, add: 0.82, gain: 1.64 };
+  const power = Math.min(1, u * 4) * a;
+  const width = Math.max(1, r * 0.018);
+  // Three low rings and a pulse travelling away from the lamp.
+  st.glow(x, y, 1.32 * r, color, { ...layer, ry: r * 0.46, alpha: power * 0.78 });
+  for (const q of [0.33, 0.62, 1.13]) st.ring(x, y, r * q, width, color, { ...light, ry: r * q * 0.196, alpha: power });
+  const cycle = t * 0.8 - Math.floor(t * 0.8);
+  st.ring(x, y, r * (0.17 + cycle), width * 1.9, k.paper, {
+    ...light,
+    ry: r * (0.17 + cycle) * 0.196,
+    alpha: Math.sin(Math.PI * cycle) ** 2 * power * 0.67,
+  });
+  const radius = r * u;
+  const stem = { ...light, alpha: power * 0.62 };
+  st.rect(x, cy + h * 0.5, width, h, k.paper, stem);
+  st.glow(x, cy + h * 0.5, r * 0.54, color, { ...layer, ry: h, alpha: power * 0.34 });
+  for (let i = 0; i < 19; i++) {
+    const q = i * 4.311,
+      v = t * (0.48 + 0.32 * Math.sin(q)) + i * 0.17;
+    const p = v - Math.floor(v),
+      size = Math.sin(p * Math.PI);
+    const shift = Math.cos(q + t * 0.75) * (0.32 + p * 0.97) * radius;
+    st.rect(x + shift, y - h * p, width * 0.84, Math.max(1, 0.09 * radius * size), i % 5 ? color : k.windowWarm, {
+      ...light,
+      alpha: power * size * 0.73,
+    });
+  }
+  st.glow(x, cy, 2.1 * radius, color, { ...layer, alpha: power * 0.31 });
+  if (o.draw) o.draw(x, cy, radius, layer);
+  else
+    st.planet(x, cy, radius, {
+      ...layer,
+      atm: 0.146,
+      rimFloor: 0.87,
+      glowFloor: 0.51,
+      rimK: 1.26,
+      glowK: 0.74,
+      warm: k.paper,
+      atmosphere: color,
+      surface: {
+        ocean: mixs(k.hubBg, color, 0.19),
+        land: color,
+        grid: k.paper,
+        spin: o.spin ?? t * 0.32,
+        tilt: 0.15,
+        roll: 0.13,
+        meridians: 18,
+        level: 0.064,
+      },
+      light: [-0.45, -0.49, 0.51],
+      seed: o.seed ?? 3,
+    });
+  return source;
+}

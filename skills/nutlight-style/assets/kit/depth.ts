@@ -118,6 +118,33 @@ export class DepthStage extends Stage {
     return piece.localToWorld(out.set(dx / w, -dy / w, 0));
   }
 
+  /** Any live 2D drawing measured by its width in the world, e.g.
+   * a sign, a puppet or an animated view through a window. Repaint
+   * with .paint(thisStage, (x,y)=>...). The default surface covers
+   * the stage and has its centre at the anchor. For a background
+   * set backdrop:true to keep it fixed, behind the floor. */
+  drawing(
+    width: number,
+    at: XYZ,
+    o: CutoutOptions & {
+      facing?: PlaceOptions['facing'];
+      backdrop?: boolean;
+    } = {}
+  ) {
+    const size: Pt = o.size ?? [this.ctx.W, this.ctx.H];
+    const origin: Pt = o.origin ?? [size[0] / 2, size[1] / 2];
+    const far = !!o.backdrop;
+    return this.cutout((width * 520) / size[0], at, {
+      contact: 0,
+      facing: far ? 'fixed' : 'upright',
+      order: far ? -30 : 0,
+      occlude: !far,
+      castShadow: !far,
+      ...o,
+      size,
+      origin,
+    });
+  }
   /** A live drawing. Repaint it each frame with draw or paint.
    * For walk(), steps casts a small shadow at each world footfall. */
   cutout(

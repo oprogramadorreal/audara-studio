@@ -559,6 +559,7 @@ export function planetPass() {
     // lights on the night side, a hot cluster, the sun's glint on the oceans (glintH: the half vector, from the CPU)
     uniform float surfK, landLevel, surfScale, cloudK, cloudScale, cityK, cityScale, hotK, hotR2inv, glintK, pxCell;
     uniform vec3 cLand, cLand2, cOcean, cCloud, cCloudSh, cCity, hotDir, glintH; uniform mat3 rotM;
+    uniform float meridians; uniform vec3 gridInk;
     // close to the ground: fields (a patchwork on a fine lattice), roads on some of their borders, a river; the land
     // raised around the hot point (the launch site is on land), the town as pale specks by day. Fades from the CPU.
     uniform float fieldK, fieldScale, roadW, riverK, riverW, hotLand, speckK; uniform vec3 cField, cRoad, cSpeck;
@@ -619,49 +620,64 @@ export function planetPass() {
           float footprint = 1.0 / (max(invAA, 1.0) * (0.26 + 0.74 * n.z));
           float shore = clamp(2.5 * abs(surfScale) * footprint, 0.012, 0.15);
           float land = smoothstep(landLevel - shore, landLevel + shore, h);
-          float h2 = fbm(q * surfScale * 3.3 + 7.0 + seed, 3);
-          vec3 ground = mix(cLand, cLand2, sat(0.5 + h2 * 1.4));
-          ground = mix(ground, cField, smoothstep(landLevel + 0.24, landLevel + 0.42, h) * 0.4); // high inland: ochre
-          if (fieldK > 0.0) {
-            vec3 gf = q * fieldScale, cf = floor(gf), ff = fract(gf);
-            float hv = hash13(cf + 2.3);
-            vec3 fc = hv < 0.34 ? cLand : hv < 0.62 ? cLand2 : hv < 0.86 ? cField : mix(cLand, cField, 0.5);
-            ground = mix(ground, fc * (0.9 + 0.2 * hash13(cf + 8.1)), fieldK * 0.8);
-            vec3 e3 = min(ff, 1.0 - ff);
-            float ed = min(min(e3.x, e3.y), e3.z);
-            float isRoad = step(0.55, hash13(cf + 4.4));
-            ground = mix(ground, cRoad, fieldK * isRoad * (1.0 - smoothstep(roadW * 0.5, roadW, ed)));
+          if (meridians > 0.0) {
+            // A graticule fixed to the rotating drawing. Foreshorten
+            // longitude and filter lines as they converge at a pole.
+            float stepRad = 6.28318530718 / meridians;
+            float belt = length(q.xz);
+            vec2 angles = vec2(atan(q.x, q.z + 1e-8), asin(clamp(q.y,-1.0,1.0)));
+            vec2 gap = abs(fract(angles / stepRad + 0.5) - 0.5) * stepRad * vec2(belt,1.0);
+            float aa = min(0.12, footprint);
+            vec2 hair = 1.0 - smoothstep(vec2(0.001),vec2(0.009 + 1.23 * aa),gap);
+            float line = max(hair.y,hair.x * smoothstep(aa,aa*4.0,stepRad*belt));
+            dc = mix(cOcean,cLand,land) * (0.83 + 0.34 * sat(lam));
+            dc += gridInk * line * (0.69 + 0.23 * n.z);
+            nightC = dc * 0.83;
+          } else {
+            float h2 = fbm(q * surfScale * 3.3 + 7.0 + seed, 3);
+            vec3 ground = mix(cLand, cLand2, sat(0.5 + h2 * 1.4));
+            ground = mix(ground, cField, smoothstep(landLevel + 0.24, landLevel + 0.42, h) * 0.4); // high inland: ochre
+            if (fieldK > 0.0) {
+              vec3 gf = q * fieldScale, cf = floor(gf), ff = fract(gf);
+              float hv = hash13(cf + 2.3);
+              vec3 fc = hv < 0.34 ? cLand : hv < 0.62 ? cLand2 : hv < 0.86 ? cField : mix(cLand, cField, 0.5);
+              ground = mix(ground, fc * (0.9 + 0.2 * hash13(cf + 8.1)), fieldK * 0.8);
+              vec3 e3 = min(ff, 1.0 - ff);
+              float ed = min(min(e3.x, e3.y), e3.z);
+              float isRoad = step(0.55, hash13(cf + 4.4));
+              ground = mix(ground, cRoad, fieldK * isRoad * (1.0 - smoothstep(roadW * 0.5, roadW, ed)));
+            }
+            vec3 sea = cOcean * (0.8 + 0.5 * smoothstep(landLevel - 0.25, landLevel, h));
+            vec3 surf = mix(sea, ground, land);
+            if (riverK > 0.0) {
+              float rv = abs(snoise(q * 38.0 + snoise(q * 11.0 + 5.0 + seed) * 0.7 + seed));
+              surf = mix(surf, cOcean * 1.1, riverK * land * (1.0 - smoothstep(riverW, riverW * 1.6, rv)));
+            }
+            float cl = fbm(vec3(q.x * 1.1, q.y * 3.0, q.z * 1.1) * cloudScale + 31.0 + seed, 4);
+            // Clouds use a higher vertical frequency. Keep their soft edge
+            // on close views and widen it where a pixel spans more of the globe.
+            float edge = clamp(4.6 * abs(cloudScale) * footprint, 0.05, 0.18);
+            float cloud = smoothstep(0.21 - edge, 0.21 + edge, cl) * cloudK;
+            vec3 cloudC = mix(cCloudSh, cCloud, sat(lam * 1.6 + 0.2));
+            dc = mix(surf * (0.8 + 0.32 * sat(lam)), cloudC, cloud);
+            nightC = mix(cNight * (0.8 + 0.3 * land), cNight * 1.5 + cCloudSh * 0.06, cloud * 0.6);
+            spec = pow(sat(dot(n, glintH)), 70.0) * (1.0 - land) * (1.0 - cloud) * glintK;
+            // cities: one candidate point per cell of a 3D lattice on the sphere, kept on land near the coast
+            float coast = land * (1.0 - smoothstep(landLevel + 0.01, landLevel + 0.16, h));
+            float hot = exp(-dot(q - hotDir, q - hotDir) * hotR2inv) * hotK;
+            vec3 g = q * cityScale, cc = floor(g), f = fract(g);
+            vec3 o = hash33(cc) * 0.6 + 0.2;
+            float keep = step(hash13(cc + 5.1), coast * 0.85 + hot * 1.4);
+            float d = length(f - o) * pxCell;   // px from the point (pxCell: px per cell, from the CPU)
+            float b = 0.45 + 0.9 * hash13(cc + 9.7) + hot * 1.6;
+            lights = keep * b * sat(1.6 - d) * (1.0 - cloud * 0.7);
+            // a finer grid of fainter lights in the hot cluster: the town seen from orbit
+            vec3 g2 = q * cityScale * 3.0, c2 = floor(g2), f2 = fract(g2);
+            float d2 = length(f2 - (hash33(c2 + 3.3) * 0.6 + 0.2)) * pxCell * 3.0;
+            float fine = step(hash13(c2 + 1.7), hot * 0.9) * (0.6 + 0.8 * hash13(c2 + 4.2)) * sat(1.3 - d2);
+            lights += fine;
+            dc = mix(dc, cSpeck, speckK * sat(fine + keep * hot * sat(1.6 - d)));
           }
-          vec3 sea = cOcean * (0.8 + 0.5 * smoothstep(landLevel - 0.25, landLevel, h));
-          vec3 surf = mix(sea, ground, land);
-          if (riverK > 0.0) {
-            float rv = abs(snoise(q * 38.0 + snoise(q * 11.0 + 5.0 + seed) * 0.7 + seed));
-            surf = mix(surf, cOcean * 1.1, riverK * land * (1.0 - smoothstep(riverW, riverW * 1.6, rv)));
-          }
-          float cl = fbm(vec3(q.x * 1.1, q.y * 3.0, q.z * 1.1) * cloudScale + 31.0 + seed, 4);
-          // Clouds use a higher vertical frequency. Keep their soft edge
-          // on close views and widen it where a pixel spans more of the globe.
-          float edge = clamp(4.6 * abs(cloudScale) * footprint, 0.05, 0.18);
-          float cloud = smoothstep(0.21 - edge, 0.21 + edge, cl) * cloudK;
-          vec3 cloudC = mix(cCloudSh, cCloud, sat(lam * 1.6 + 0.2));
-          dc = mix(surf * (0.8 + 0.32 * sat(lam)), cloudC, cloud);
-          nightC = mix(cNight * (0.8 + 0.3 * land), cNight * 1.5 + cCloudSh * 0.06, cloud * 0.6);
-          spec = pow(sat(dot(n, glintH)), 70.0) * (1.0 - land) * (1.0 - cloud) * glintK;
-          // cities: one candidate point per cell of a 3D lattice on the sphere, kept on land near the coast
-          float coast = land * (1.0 - smoothstep(landLevel + 0.01, landLevel + 0.16, h));
-          float hot = exp(-dot(q - hotDir, q - hotDir) * hotR2inv) * hotK;
-          vec3 g = q * cityScale, cc = floor(g), f = fract(g);
-          vec3 o = hash33(cc) * 0.6 + 0.2;
-          float keep = step(hash13(cc + 5.1), coast * 0.85 + hot * 1.4);
-          float d = length(f - o) * pxCell;   // px from the point (pxCell: px per cell, from the CPU)
-          float b = 0.45 + 0.9 * hash13(cc + 9.7) + hot * 1.6;
-          lights = keep * b * sat(1.6 - d) * (1.0 - cloud * 0.7);
-          // a finer grid of fainter lights in the hot cluster: the town seen from orbit
-          vec3 g2 = q * cityScale * 3.0, c2 = floor(g2), f2 = fract(g2);
-          float d2 = length(f2 - (hash33(c2 + 3.3) * 0.6 + 0.2)) * pxCell * 3.0;
-          float fine = step(hash13(c2 + 1.7), hot * 0.9) * (0.6 + 0.8 * hash13(c2 + 4.2)) * sat(1.3 - d2);
-          lights += fine;
-          dc = mix(dc, cSpeck, speckK * sat(fine + keep * hot * sat(1.6 - d)));
         }
         vec3 col = mix(nightC, dc, day);
         col += cCity * lights * cityK * (1.0 - day);
@@ -681,7 +697,7 @@ export function planetPass() {
     rimFloor: f1(0.03), glowFloor: f1(0.05), nightAtm: f1(0.12),
     fieldK: f1(), fieldScale: f1(300), roadW: f1(0.02), riverK: f1(), riverW: f1(0.01), hotLand: f1(), speckK: f1(), cField: v3(), cRoad: v3(), cSpeck: v3(),
     surfK: f1(), landLevel: f1(0.05), surfScale: f1(1.6), cloudK: f1(), cloudScale: f1(2.2), cityK: f1(), cityScale: f1(60), hotK: f1(), hotR2inv: f1(400), glintK: f1(), pxCell: f1(10),
-    cLand: v3(), cLand2: v3(), cOcean: v3(), cCloud: v3(), cCloudSh: v3(), cCity: v3(), hotDir: v3(), glintH: v3(), rotM: { value: new THREE.Matrix3() },
+    meridians: f1(), gridInk: v3(), cLand: v3(), cLand2: v3(), cOcean: v3(), cCloud: v3(), cCloudSh: v3(), cCity: v3(), hotDir: v3(), glintH: v3(), rotM: { value: new THREE.Matrix3() },
     pc: v2(), invR: f1(), r: f1(), atm: f1(0.08), invAtm: f1(12.5), soft: f1(0.12), invSoft2: f1(4), invAA: f1(1), invAAr: f1(1), Lxy: { value: new THREE.Vector2(0, -1) }, bandK: f1(0.3), craterK: f1(), seed: f1(), ringIn: f1(1.4), ringOut: f1(2.1), ringInvTilt: f1(4), ringK: f1(), alpha: f1(1), rimK: f1(1), glowK: f1(1),
     L3: v3(), cDay: v3(), cDay2: v3(), cNight: v3(), cAtm: v3(), cWarm: v3(), cRing: v3(), ringCS: { value: new THREE.Vector2(1, 0) },
   });

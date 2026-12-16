@@ -68,6 +68,30 @@ const close = (actual: number, expected: number, tol = 1e-6) =>
   }
 }
 
+// A projection can carry an arbitrary custom drawing. The source,
+// face and readout stay together through the whole extension.
+{
+  const {drawProjection} = await import(path.join(dir, 'kit/readout.ts'));
+  const R=rig('dusk');
+  let calls=0,planet;
+  const mark=()=>{calls++};
+  const st={glow:mark, ring:mark, rect:mark, planet(x,y,r,o){planet=[x,y,r,o.surface.grid]}};
+  for(let j=0;j<=60;j++){
+    const u=j/60;
+    let p=null;
+    const source=drawProjection(st,R,31,201,75,u,{open:u,height:125,depth:2,alpha:.81,draw:(x,y,r,layer)=>{p=[x,y,r,layer]}});
+    close(source.x,31); close(source.y,201-u*125);
+    close(source.k,u*.81); close(source.depth,2);
+    if(u>0) {
+      assert.deepEqual(p,[source.x,source.y,75*u,{depth:2,haze:undefined,screen:undefined,clip:undefined,alpha:.81}]);
+      assert.ok(calls>0);
+    } else {assert.equal(p,null);assert.equal(calls,0)}
+    assert.equal(planet,undefined);
+  }
+  const light=drawProjection(st,R,31,201,75,2);
+  assert.deepEqual(planet,[light.x,light.y,75,R.c.paper]);
+}
+
 // A move can spend most of its time slowing down and still join at
 // equal speed. The four sides all need coverage between the key poses.
 for (const p of [.19, .4, .83]) {
@@ -835,6 +859,15 @@ if (project) {
   await Bun.write(depth,Bun.file(path.join(kit,'depth.ts')));
   const { DepthStage }=await import(depth);
   const stage=new DepthStage({W:1920,H:1080});
+  const backdrop=stage.drawing(72,[0,.37,-42],{backdrop:true,res:.75});
+  const custom=stage.drawing(2.75,[1,0,-3],{size:[330,426], origin:[78,395]});
+  assert.equal(backdrop.mesh.renderOrder,-30);
+  assert.equal(backdrop.mesh.castShadow,false);
+  assert.equal(backdrop.mesh.children.length,0);
+  assert.equal(custom.mesh.children.length,1);
+  close(backdrop.point([0,0]).distanceTo(new T.Vector3(0,.37,-42)),0);
+  close(backdrop.point([960,0]).distanceTo(backdrop.point([-960,0])),72);
+  close(custom.point([-78,0]).distanceTo(custom.point([252,0])),2.75);
   const art={w:200,h:150,ax:.37,ay:1,pad:6,u0:0,u1:1,v0:0,v1:1,srcMode:0,tex:new T.Texture()};
   const tower=stage.place(art,4,[1,0,3]);
   const flag=stage.place(art,1,[1,2,3],{facing:'camera'});
@@ -849,6 +882,10 @@ if (project) {
     close(stage.socket(tower,[100,-150]).distanceTo(stage.socket(tower,[0,0])),Math.hypot(2,3)*1.11);
     const f=stage.eye.getWorldDirection(new T.Vector3()).negate();
     close(flag.getWorldDirection(new T.Vector3()).distanceTo(f),0);
+    // The panorama belongs to the set. Turning the camera changes
+    // what is visible through the opening without turning the view.
+    close(backdrop.mesh.rotation.y,0);
+    close(custom.mesh.getWorldDirection(new T.Vector3()).distanceTo(f.clone().setY(0).normalize()),0);
     close(tower.getWorldDirection(new T.Vector3()).distanceTo(f.setY(0).normalize()),0);
   }
   stage.dispose();

@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import type { SceneCtx } from '../engine/scene';
 import type { PostParams } from '../engine/post';
 import type { ActKey } from './palette';
-import { W, H, SCALE, clearRT, makeRT } from '../engine/gl';
+import { W, H, SCALE, clearRT, makeRT, rtScale } from '../engine/gl';
 import { clamp, lerp, smoothstep, smootherstep } from '../engine/util';
 import { hazePack, MarkBatch, MK, MAX_POLY, QuadPass, RibbonBatch, RIB_STRIDE, SpriteBatch, planetPass, polyPass, reflectionPasses, skyPass, targetSize, underPass } from './stage-gl';
 import { bake, BUDGET, setArtOwner, type Art, type ArtOwner } from './art';
@@ -173,6 +173,10 @@ export interface PlanetSurface {
   spin?: number; tilt?: number; roll?: number;
   /** a bright cluster of lights at this point of the surface (unit vector in the planet's frame; see surfacePoint) */
   hot?: readonly [number, number, number]; hotK?: number; hotR?: number;
+  /** A chart like the projection in 08. The ink of the grid and
+   * the number of meridians (default 20). Land and ocean replace
+   * the terrain, city and cloud passes at this size. */
+  grid?: Col; meridians?: number;
   /** the sun's glint on the oceans (default 1) */
   glint?: number;
   /** close to the ground (they fade out by themselves as the planet shrinks on screen): fields on a lattice of
@@ -996,7 +1000,8 @@ export class Stage implements ArtOwner {
     const cl = this.clipOf(o); (u.clip!.value as THREE.Vector4).set(cl[0], cl[1], cl[2], cl[3]);
     const soft = Math.max(1e-3, o.soft ?? 0.14);
     u.atm!.value = atm; u.invAtm!.value = 1 / Math.max(atm, 1e-4); u.soft!.value = soft; u.invSoft2!.value = 1 / (2 * soft);
-    u.invAA!.value = R * SCALE; u.invAAr!.value = (R * SCALE) / 3; // one physical px (and 1.5 for the rings' two edges)
+    const pxRadius = R * rtScale(this.out);
+    u.invAA!.value = pxRadius; u.invAAr!.value = pxRadius / 3; // one physical px (and 1.5 for the rings' two edges)
     u.bandK!.value = o.bands ?? 0.3; u.craterK!.value = o.craters ?? 0; u.seed!.value = o.seed ?? 0;
     u.rimFloor!.value = o.rimFloor ?? 0.03; u.glowFloor!.value = o.glowFloor ?? 0.05;
     let L3 = o.light ? [...o.light] : [...l.L3];
@@ -1010,6 +1015,8 @@ export class Stage implements ArtOwner {
     set3('cAtm', lin(o.atmosphere ?? l.horizon)); set3('cWarm', lin(o.warm ?? l.keyc));
     u.alpha!.value = o.alpha ?? 1; u.rimK!.value = o.rimK ?? 1; u.glowK!.value = o.glowK ?? 1;
     const sf = o.surface;
+    u.meridians!.value = sf?.grid ? clamp(Math.round(sf.meridians ?? 20), 4, 96) : 0;
+    if (sf?.grid) set3('gridInk', lin(sf.grid));
     if (sf) {
       const mt = l.mat, cs = sf.cityScale ?? 60;
       u.surfK!.value = 1; u.landLevel!.value = sf.level ?? 0.05; u.surfScale!.value = sf.scale ?? 1.6;
@@ -1028,7 +1035,7 @@ export class Stage implements ArtOwner {
       // the half vector between the light and the viewer (0, 0, 1), from the CPU
       const hx = L3[0]! / m3, hy = L3[1]! / m3, hz2 = L3[2]! / m3 + 1, hm = Math.hypot(hx, hy, hz2) || 1;
       set3('glintH', [hx / hm, hy / hm, hz2 / hm]);
-      (u.rotM!.value as THREE.Matrix3).copy(planetFrame(sf.spin ?? 0, sf.tilt ?? 0.35, sf.roll ?? 0));
+      planetFrame(sf.spin ?? 0, sf.tilt ?? 0.35, sf.roll ?? 0, u.rotM!.value as THREE.Matrix3);
     } else u.surfK!.value = 0;
     if (o.ring) {
       u.ringIn!.value = o.ring.inner; u.ringOut!.value = o.ring.outer; u.ringInvTilt!.value = 1 / Math.max(0.02, o.ring.tilt); u.ringK!.value = o.ring.k ?? 0.8;
@@ -1093,12 +1100,14 @@ export class Stage implements ArtOwner {
 
 /** The rotation from the view's frame (x right, y down, z toward you) to a planet's own: its turn about its axis
  * (spin), the axis's tilt toward the viewer, a roll in the picture plane. */
-export function planetFrame(spin: number, tilt: number, roll: number): THREE.Matrix3 {
+export function planetFrame(spin: number, tilt: number, roll: number, out = new THREE.Matrix3()): THREE.Matrix3 {
   const cr = Math.cos(roll), sr = Math.sin(roll), ct = Math.cos(tilt), st = Math.sin(tilt), cs = Math.cos(spin), ss = Math.sin(spin);
-  const Rr = new THREE.Matrix3().set(cr, sr, 0, -sr, cr, 0, 0, 0, 1);
-  const Rt = new THREE.Matrix3().set(1, 0, 0, 0, ct, -st, 0, st, ct);
-  const Rs = new THREE.Matrix3().set(cs, 0, ss, 0, 1, 0, -ss, 0, cs);
-  return Rs.multiply(Rt).multiply(Rr);
+  // Spin × tilt × roll, written directly into the uniform.
+  return out.set(
+    cs * cr - ss * st * sr, cs * sr + ss * st * cr, ss * ct,
+    -ct * sr, ct * cr, -st,
+    -ss * cr - cs * st * sr, -ss * sr + cs * st * cr, cs * ct
+  );
 }
 /** A point on a planet's visible face (u, v in −1..1 across its disc, as seen) in the planet's own frame: where a
  * surface's `hot` cluster goes so it shows there, for the same spin, tilt and roll. */
