@@ -82,7 +82,9 @@ export default class Desk extends Scene {
 ## The squirrels (`squirrel.ts`)
 
 - `CAST`: starting points, one per fur (`amber`, `coral`, `tan`, `chestnut`, `grey`, `golden`). A character is
-  `new Squirrel({ ...CAST.coral, name: 'Rue', gear: { glasses: true } })`. Fields: `fur` (`FUR.*`), `slim`,
+  `new Squirrel({ ...CAST.coral, name: 'Rue', gear: { glasses: true } }, { height: 580 })`.
+  Give `height` in logical pixels at the largest standing size in the shot, including zoom.
+  The sheet fits the costume. Reuse the actor as many times as needed. The cast fields include `fur` (`FUR.*`), `slim`,
   `head` (a young one's bigger head), `tuft` (a crown tuft), `gear` (`hat`, `vest`, `glasses`, `backpack`,
   `suit`, `cap`). Add a fur to `FUR` for a new character; keep the design: a fur's tail tones are steps of its own
   base, a step under the body (`palette.ts` says the ladder), and `furTones(f)` and `furMass(…)` shade a new fur art
@@ -97,6 +99,26 @@ export default class Desk extends Scene {
   chest follow the head over planted feet. With `'side'` and `'back'`, use 0 for profile, 1 for three
   quarters, 2 facing us. Every value between is a pose you can hold. `expr.lookX` and `lookY` aim the eyes.
   `expr.converge` (0–1) brings them in toward a small object close to the nose.
+  `yaw` adds a head turn in radians, positive toward profile, negative toward us. The resulting
+  direction stops at front or profile. It moves the eyes, nose, ears, glasses, hat and joint
+  guides together without moving a hand on a prop. `head` tilts. To look down at a partner
+  without turning the body back, and let both resting forearms drop toward the belly, use
+  the same pose with either a Stage or a card in space.
+
+  ```ts
+  const p = POSE.stand
+  const listening = {
+    ...p, turn: 1, yaw: .09, head: .4, lean: .17,
+    armN: { ...p.armN, relax: 1 }, armF: { ...p.armF, relax: .85 },
+  }
+  const o = { view: 'front' as const, scale: 1.1 }
+  const next = alive(poseKeys(t, [[0, p], [1.4, listening]], .73), t, 17)
+  const pose = actor.watch(x, y, other.eye[0], other.eye[1], o, next)
+  ```
+
+  Here `other` is the other actor's `joints(…)` at this time. For an exchange of glances
+  solve both bodies first. `watch` aims the irises in the turned, tilted face. For a moving
+  target in space project its position into the actor's own drawing first.
 - `POSE`: `stand sit sitType point tap cheer shrug lookUp hold startled`; `walk(phase)`, `walkTo(…)`,
   `hop(p, t, t0)`, `typing(p, t, k)`. Each pose has its own line (a lean, a stretch or a squash, the head, the ears,
   the tail). A standing pose's feet stay on the ground: its `lift`, `lean` and `sy` move the body over them; a
@@ -115,8 +137,9 @@ export default class Desk extends Scene {
   is 40 rig units. In a small hop, check that the crouch is visible at the size the character plays.
 - `alive(p, t, seed)`: breathing, blinks (about 0.28 s, lids that close and open), the tail's sway with its plume a
   beat behind its root, ear twitches and, where the pose doesn't direct the eyes (no `lookX` or `lookY` in its
-  expression), a glance now and then (`glance(t, seed)`). The feet stay planted under it, so it is the last thing done
-  to a pose (`aimed`, then `hop`, then `alive`). Always: nothing on screen is frozen.
+  expression), a glance now and then (`glance(t, seed)`). `aimed`, then `hop`, then `alive`
+  give the body its movement over planted feet. Solve `pin`, `grasp`, `indicate` and `watch`
+  on that result, so even a breath at full reach leaves the grip and gaze on their marks.
 - The tail flexes: a pose's `tailBend` (rad) turns the plume further than the root along a soft arc. `alive`,
   `walk`, `hop` and `poseKeys` set it (the tail trails a step, a jump and a change of pose, and settles after
   them); add to it for a gust or a flick. 0 gives the tail that turns only about its root, as before 0.20.0.
@@ -144,6 +167,18 @@ export default class Desk extends Scene {
 - Background characters: `silhouette: { color, rim, tailRim, k }`.
 
 ### Paws on things
+
+- The same continuous contour runs from shoulder to wrist in every view. `armN` and `armF`
+  animate in radians. `sh` swings the upper arm from hanging down, `el` bends at the elbow.
+  In front view `ab` opens the upper arm away from the ribs and `rot` turns the bend around it.
+  Without `rot` the resting forearm can lower with `relax` (0–1). For a target on the other side
+  of the chest use `across: true` from the start of the reach. `upper` foreshortens the upper
+  arm toward the viewer (0.45–1). `slide: [dx,dy]` moves the shoulder on the chest.
+- `actor.indicate(x, y, wx, wy, o, pose, amount, {arm: 'F'})` points toward a distant mark.
+  `amount` takes the gesture out and back, including the opening finger. `maxDrop` and `maxRise`
+  bound the angle. To actually touch the mark use `pin`. `checkArms(joints, previous)` during a
+  rehearsal flags sudden changes, a folded wrist or a fully closed elbow. The painter also works on
+  a new character through `paintLimb` in `squirrel.ts` and `limbKnots` and `limbShape` in `limb.ts`.
 
 - `sq.reach(x, y, wx, wy, o, 'N' | 'F', pose)` targets the **middle** of the paw. Put its `pt` in
   `reachN` or `reachF`. If it misses (too far or too close to the shoulder), move the character

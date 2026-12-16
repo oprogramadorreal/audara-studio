@@ -220,6 +220,26 @@ for (const view of ['front', 'side', 'back'] as const) for (const face of [-1, 1
       assert.ok(Math.abs(dist(j.grip, j.wristN) - 12 * o.scale) < 1e-6);
     }
   }
+  // The face and ear guides can turn to a co-star while a tray or a
+  // grip stays fixed. Small extra turns use the head's own timing.
+  {
+    const base = { ...POSE.stand, turn: 1 };
+    const toward = { ...base, yaw: .36 };
+    assert.equal(mixPose(base, toward, .5).yaw, .18);
+    assert.equal(mixPose(toward, base, .5).yaw, .18);
+    const anchor = sq.joints(50, 400, base, o);
+    let last = anchor, travel = 0;
+    for (let step = 0; step <= 240; step++) {
+      const t = step / 240;
+      const p = poseKeys(t, [[0, base], [.82, toward]], .63);
+      const j = sq.joints(50, 400, p, o);
+      assert.ok(dist(anchor.tip, j.tip) < 1e-5 && dist(anchor.gripF, j.gripF) < 1e-5);
+      assert.ok(dist(last.eye, j.eye) < 1.2 && dist(last.nose, j.nose) < 1.2);
+      travel = Math.max(travel, dist(anchor.eye, j.eye));
+      last = j;
+    }
+    assert.ok(travel > 12);
+  }
   // The nose and the visible eye move through the old drawing boundaries.
   // Sample off-frame too, as a shutter can straddle the middle of a turn.
   const limit = view === 'front' ? 1 : 2;
@@ -404,6 +424,16 @@ for (const slim of [.86, .96, 1.04, 1.22]) {
     const gap = j.tip[0] - j.tipF[0];
     assert.ok(gap > 23 && gap < 35, `resting paws at ${slim}/${lean}/${i}: ${gap}`);
     assert.ok(dist(j.pawN, j.pawF) > 37);
+    const relaxed = {
+      ...POSE.stand, lean, turn: i / 60,
+      armN: { ...POSE.stand.armN, relax: 1 }, armF: { ...POSE.stand.armF, relax: 1 },
+    };
+    const lower = actor.joints(0, 0, relaxed, { view: 'front' });
+    assert.deepEqual(j.shoulderN, lower.shoulderN);
+    assert.deepEqual(j.shoulderF, lower.shoulderF);
+    assert.ok(lower.tip[1] > j.tip[1] + 10 && lower.tipF[1] > j.tipF[1] + 10);
+    assert.ok(dist(lower.pawN, lower.pawF) > 36);
+    assert.deepEqual(checkArms(lower), []);
   }
 }
 

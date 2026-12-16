@@ -214,6 +214,8 @@ const exprOf = (p: SqPose): Expr => (p.expr ? { ...EXPR0, ...p.expr } : EXPR0);
  * under the chest. */
 export interface ArmAngles {
   sh: number; el: number; rot?: number; ab?: number;
+  /** Lower a resting forearm from the chest toward the belly (0..1). */
+  relax?: number;
   /** Fingers curved over keys (0..1). typing() sets it for each stroke. */
   curl?: number;
   /** From the front, bend the elbow for a reach across the chest.
@@ -247,6 +249,9 @@ export interface SqPose {
   head: number;          // head tilt relative to the body (+ nods down/forward, − looks up)
   /** Side/back: 0 profile, 1 three-quarter, 2 facing us. Front: 0 facing us, 1 three-quarter. */
   turn: number;
+  /** Turn the head independently, in radians, toward profile (+) or the
+   * viewer (−) while leaving the torso, shoulders and holds in place. */
+  yaw?: number;
   ears: number;          // 0 relaxed … 1 pricked up (startled); −1 drooped (a shrug)
   earTwitch: number;     // −1..1 a quick flick of the near ear
   eye: number;           // 0 closed … 1 open (blinks), >1 wide (startled)
@@ -402,6 +407,7 @@ const lerpArm = (a: ArmAngles, b: ArmAngles, k: number): ArmAngles => {
   if (r !== undefined) o.rot = r;
   if (a.curl !== undefined || b.curl !== undefined) o.curl = lerp(a.curl ?? 0, b.curl ?? 0, k);
   if (a.across || b.across) o.across = true;
+  if (a.relax !== undefined || b.relax !== undefined) o.relax = lerp(a.relax ?? 0, b.relax ?? 0, k);
   if (a.slide || b.slide) o.slide = lerpP(a.slide ?? [0,0], b.slide ?? [0,0], k);
   if (a.upper !== undefined || b.upper !== undefined) o.upper = lerp(a.upper ?? 1, b.upper ?? 1, k);
   if (ab !== undefined) o.ab = ab;
@@ -490,6 +496,7 @@ function mixBy(a: SqPose, b: SqPose, k: number, turnDwell: number, plain: boolea
   if (a.plantN || b.plantN) { const x = a.plantN ?? heelOff(a, true), y = b.plantN ?? heelOff(b, true); o.plantN = [lerp(x[0], y[0], k), lerp(x[1], y[1], k)]; }
   if (a.plantF || b.plantF) { const x = a.plantF ?? heelOff(a, false), y = b.plantF ?? heelOff(b, false); o.plantF = [lerp(x[0], y[0], k), lerp(x[1], y[1], k)]; }
   o.turn = turnBy(k, b.turn, a.turn, turnDwell, plain);
+  if (a.yaw !== undefined || b.yaw !== undefined) o.yaw = lerp(a.yaw ?? 0, b.yaw ?? 0, k);
   const ex = mixExpr(a.expr, b.expr, k);
   if (ex) o.expr = ex; else delete o.expr;
   return o;
@@ -579,7 +586,7 @@ function keysAt(t: number, ks: [number, SqPose][], blend: number, o: { plain?: b
     while (held > 0 && ks[held - 1]![1] === ks[held]![1]) held--;
     if (ti - ks[held]![0] >= 0.5) {
       const q = ks[i - 1]![1], [lo, hi] = TURN_BAND, cross = (q.turn <= lo && pi.turn >= hi) || (q.turn >= hi && pi.turn <= lo);
-      const far = Math.abs((pi.expr?.lookX ?? 0) - (q.expr?.lookX ?? 0)) + Math.abs((pi.expr?.lookY ?? 0) - (q.expr?.lookY ?? 0)) >= 0.5;
+      const far = Math.abs((pi.yaw ?? 0) - (q.yaw ?? 0)) > .42 || Math.abs((pi.expr?.lookX ?? 0) - (q.expr?.lookX ?? 0)) + Math.abs((pi.expr?.lookY ?? 0) - (q.expr?.lookY ?? 0)) >= 0.5;
       // Close just before the turn's fastest part. Meet the new direction with open eyes.
       if (cross) len = clamp(0.8 * bh, 0.17, BLINK);
       const cut = th - 0.56 * bh;
@@ -609,6 +616,7 @@ function keysAt(t: number, ks: [number, SqPose][], blend: number, o: { plain?: b
       m.ears = lerp(a.ears, pi.ears, kH); m.earTwitch = lerp(a.earTwitch, pi.earTwitch, kH); m.mouth = lerp(a.mouth, pi.mouth, kM);
       m.lean = lerp(a.lean, pi.lean, wB);
       m.head = lerp(a.head, pi.head, wH);
+      if (a.yaw !== undefined || pi.yaw !== undefined) m.yaw = lerp(a.yaw ?? 0, pi.yaw ?? 0, wH);
       m.turn = headTurn(kH, pi.turn, a.turn, dwell);
       // an arm that makes a gesture: fast out and slow in, the upper arm ahead of the forearm, once past its mark.
       // An arm let down a long way makes none: it is let go, slow to leave and soft to arrive, all through its window
@@ -1274,8 +1282,8 @@ const FM = {
   // profile] (the side of the skull that faces us shows more of it: the inner side from the front, the temple on a
   // turned head); `lean`: how far its top leans toward the nose on the full front
   patch: { up: 20, down: 2, in: [9, 10], out: [5, 14], lean: 6 },
-  nose: { r: 100, y: -62, w: 32, low: 5 },
-  mouth: { r: 96, y: -42 },
+  nose: { r: 100, y: -65, w: 32.5, low: 7.8 },
+  mouth: { r: 96, y: -45 },
   ear: { phi: 100, r: 70, y: -146 },
   tuft: { r: 24, y: -176 },
   // (on the cheek under the eye's patch and outside it: half on the patch's edge it read as a smudge of the lid)
@@ -1542,13 +1550,13 @@ function nosePath(G: FaceGeo): Path2D {
  * A union of a chin and three separate ovals left little corners here. */
 function lowerFace(G: FaceGeo) {
   const p = G.ps, e = G.eyes[0]!, turn = smootherstep(.02, .78, p);
-  const left = lerp(-72, e.x - 12, turn), right = 74 + p * (41 + G.fwd);
+  const left = lerp(-71, e.x - 14, turn), right = 73 + p * (40 + G.fwd);
   const x = G.nose.x - 11 * p, y = G.nose.y - 6;
   const path = new Path2D();
   path.moveTo(x, y);
   path.bezierCurveTo(lerp(x, left, .56), y - 1 + 2 * turn, left, -58 + 5 * turn, left, -31 + 2 * turn);
-  path.bezierCurveTo(left, -10, lerp(left, 28 * p, .47), 7, 28 * p, 7 - 2 * turn);
-  path.bezierCurveTo(right - 24, 7 - 2 * turn, right, -16, right, -33);
+  path.bezierCurveTo(left, -10, lerp(left, 28 * p, .47), 5, 28 * p, 5 - 1.2 * turn);
+  path.bezierCurveTo(right - 24, 5 - 1.2 * turn, right, -16, right, -33);
   path.bezierCurveTo(right, -54, lerp(x, right, .57), y - 3, x, y);
   return path;
 }
@@ -1644,12 +1652,16 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
   if (sweep) {
     const cheek = new Path2D(), cx = L.cheekN[0] - 16;
     cheek.moveTo(G.nose.x, -39);
-    cheek.bezierCurveTo(eyes[0]!.x+19, -70, cx + 52, -87, cx + 21, -82);
-    cheek.bezierCurveTo(cx - 17, -77, cx - 12, -11, 19, -6);
+    cheek.bezierCurveTo(eyes[0]!.x + 19, -72, cx + 46, -86, cx + 16, -79);
+    cheek.quadraticCurveTo(cx + 3, -76, cx - 1, -69);
+    cheek.quadraticCurveTo(cx + 4, -70, cx + 9, -69);
+    cheek.quadraticCurveTo(cx - 2, -68, cx - 5, -56);
+    cheek.quadraticCurveTo(cx - 1, -60, cx + 1, -58);
+    cheek.bezierCurveTo(cx - 3, -30, cx + 25, -8, 19, -6);
     cheek.quadraticCurveTo(G.nose.x, -6, G.nose.x, -39);
-    c.save(); c.clip(cheek); c.globalAlpha *= sweep * .86;
+    c.save(); c.clip(cheek); c.globalAlpha *= sweep * .954;
     gradL(c, cx, -70, cx + 15, 0, [
-      [0, mixs(T.creamPlane, T.cream, .45)], [.39, mixs(T.creamPlane, T.cream, .33)], [1, T.creamPlane],
+      [0, mixs(T.creamPlane, T.cream, .26)], [.52, mixs(T.creamPlane, T.cream, .52)], [1, mixs(T.creamPlane,T.cream,.82)],
     ]);
     c.restore();
   }
@@ -1734,10 +1746,10 @@ function paintFeatures(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, gl
     const slant = inner * ex.slant * 9 * (1 - shut);
     const y = lerp(11, -2, smile);
     const apex = lerp(5, -11, smile);
-    const top = lerp(-28 + 38 * heavy, y + apex, shut);
-    const bottom = lerp(30 - 2.7 * turnEye - 24 * lift - 17 * smootherstep(.24, .64, lift), y + apex, shut);
+    const top = lerp(-28.9 + turnEye + 38 * heavy, y + apex, shut);
+    const bottom = lerp(26.68 + .23 * turnEye - 23 * lift - 17 * smootherstep(.24, .64, lift), y + apex, shut);
     const corner = lerp(6 + 7 * lift + 8 * heavy, y, shut);
-    const w = lerp(29, 23, shut);
+    const w = lerp(29.91 - .91 * turnEye, 23, shut);
     const tucked = (1 - shut) * (1 - lift) * (j ? 0 : turnEye);
     // Cubics meet at the corners. A narrow highlight in the brown iris rolls
     // out of sight under the lid, without moving the whole eye across the face.
@@ -1759,15 +1771,15 @@ function paintFeatures(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, gl
       // Both eyes turn towards the same destination. On the full front
       // they meet just inside centre. At 42 degrees the white shows at
       // the temple, with the far iris still clear of the bridge.
-      const forward = lerp(6.4 * inner, j ? 6 : 12.04, turnEye);
+      const forward = lerp(6.94 * inner, j ? 5.64 : 12.82, turnEye);
       const gaze = clamp(ex.lookX, -1, 1);
       const dx = lerp(forward + gaze * (16 - .42 * forward * gaze), inner * 15, clamp(ex.converge ?? 0));
-      const dy = 2.1 + 1.3 * turnEye + (13 - 3.2 * down) * clamp(ex.lookY, -1, 1);
-      c.save(); c.clip(ell(dx, dy, 23.6 + .68 * turnEye, 26.3));
+      const dy = 1.65 + 1.86 * turnEye + (13 - 3.2 * down) * clamp(ex.lookY, -1, 1);
+      c.save(); c.clip(ell(dx, dy, 23.6 + .68 * turnEye, 26.47));
       gradL(c, dx, dy - 24, dx, dy + 26, [[0, f.eye], [.45, f.iris], [.89, mixs(f.irisRing, f.shade, .33)], [1, f.irisRing]]);
-      c.fillStyle = mixs(f.eye, '#000000', .86); c.fill(ell(dx + (1.1 + 1.86 * tucked) * inner, dy - 2.6 + 4.27 * down, 19.45 - 1.3 * turnEye, 20.39 - .89 * turnEye));
+      c.fillStyle = mixs(f.eye, '#000000', .86); c.fill(ell(dx + (1.1 + 1.86 * tucked) * inner, dy - 2.17 + 4.27 * down, 19.26 - 1.15 * turnEye, 20.92 - 1.01 * turnEye));
       catchlight?.(c, [e.x + dx * rx / 29, e.y + dy * ry / 32], dx, dy);
-      c.fillStyle = f.glint; c.fill(ell(dx + 7.7 - turnEye * (1.8 + .11 * dx), dy - 14.8 + 5.5 * smootherstep(5, -10, dy), 4.36 - 1.25 * down, 4.41 - 1.25 * down, .6));
+      c.fillStyle = f.glint; c.fill(ell(dx + 8.17 - turnEye * (2.7 + .16 * dx), dy - 14.15 + 6.19 * smootherstep(5, -10, dy), 4.77 - 1.36 * down, 4.85 - 1.47 * down, .6));
       c.fillStyle = css(f.glint, .51 * turnEye * (1 - down));
       c.fill(ell(dx - 10, dy - 10, 4.04, 1.58, .59));
       c.restore(); c.restore();
@@ -1791,7 +1803,7 @@ function paintFeatures(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, gl
       c.scale(inner, 1);
       c.fillStyle = mixs(mixs(f.light, f.tailStrand, .21), mixs(f.earFold, f.lid, .59), brow);
       c.translate(0, (brow - 1) * 6 + .73 * turnEye + 5.91 * down);
-      c.scale(1 + .309 * turnEye - .37 * down, .89 + .23 * clamp(Math.abs(ex.slant) + Math.abs(ex.asym)) - .27 * down);
+      c.scale(1 + .268 * turnEye - .35 * down, .89 + .23 * clamp(Math.abs(ex.slant) + Math.abs(ex.asym)) - .27 * down);
       const arch = new Path2D();
       arch.moveTo(-24, 12); arch.bezierCurveTo(-18, -10, 5, -21, 23, 6);
       arch.quadraticCurveTo(-4, -8.1 - 11 * down, -24, 12);
@@ -2031,9 +2043,9 @@ function paintBack(c: C2, f: FurPalette, slim: number) {
 /** The body from the front (reference 01), its origin the seat point: ONE pear, the shoulders about half as wide as
  * the haunches and starting under the cheeks, widest two thirds of the way down, a tuck to a flat base. The haunches
  * are shapes inside it (paintThighFront), their outer edge this outline. */
-const FRONT_R: Pt[] = [[38, -236], [63, -219], [72, -196], [81, -170], [89, -146], [104, -122], [119, -100], [128, -80], [130, -62], [126, -40], [116, -19], [97, -4], [76, 2], [54, 5]];
+const FRONT_R: Pt[] = [[33, -244], [62, -224], [72, -196], [81, -170], [89, -146], [104, -122], [119, -100], [128, -80], [130, -62], [126, -40], [116, -19], [97, -4], [76, 2], [54, 5]];
 function frontShape(slim: number): Path2D {
-  return smooth(slimX([[0, -238], ...FRONT_R, [0, 11], ...FRONT_R.map(([x, y]) => [-x, y] as Pt).reverse()], slim), true, 0.5);
+  return smooth(slimX([[0, -247], ...FRONT_R, [0, 11], ...FRONT_R.map(([x, y]) => [-x, y] as Pt).reverse()], slim), true, 0.5);
 }
 function paintFront(c: C2, f: FurPalette, slim: number, quarter = 0) {
   const T = furTones(f), S = (pts: Pt[], t = 0.5) => smooth(slimX(pts, slim), true, t);
@@ -2043,22 +2055,22 @@ function paintFront(c: C2, f: FurPalette, slim: number, quarter = 0) {
   const flank: Pt[] = [[66, -150], [76, -124], [92, -104], [112, -88], [140, -80], [140, -150]];
   furMass(c, f, body, BODY_Y[0], BODY_Y[1], { planes: [S(flank), S(mir(flank))], drift: BODY_DRIFT });
   c.save(); c.clip(body);
-  gradL(c, 0, -221, 0, -95, [[0, css(T.crease, .76)], [.56, css(T.crease, .06)], [1, css(T.crease, .35)]]);
+  gradL(c, 0, -233, 0, -96, [[0, css(T.crease, .42)], [.19, css(T.crease,.35)], [.61, css(T.crease, .115)], [1, css(T.crease, .31)]]);
   // the cream: a teardrop from the throat, about 0.6 of the shoulders at the chest and near half the haunches at the
   // belly, down to the floor between the hind paws. Keep the side smooth where a lifted shoulder reveals it.
-  const edge: Pt[] = [[39, -240], [45, -216], [49, -205], [54, -188], [51, -189], [53, -171], [51, -173], [54, -136], [60, -100], [65, -72], [61, -37], [45, -12], [39, 9], [36, 30]];
+  const edge: Pt[] = [[39, -240], [45, -216], [49, -205], [53, -188], [50, -191], [55, -174], [51, -177], [57, -136], [60, -100], [65, -72], [61, -37], [45, -12], [39, 9], [36, 30]];
   c.translate(quarter * 29 * slim, 0);
   // The belly rolls across the hidden leg. It is broad beneath the
   // chin and at the forepaws, then curves under toward the near foot.
   const belly = S([...edge, ...mir(edge).reverse()].map(([x, y]) => {
     const k = smootherstep(-146,-77,y), r = smootherstep(-85,19,y);
-    const q = x < 0 ? 1 - 25 * k - 16 * r : 8 + 14 * k - 14 * r;
+    const q = x < 0 ? 9 - 29 * k - 16 * r : 4 + 17 * k - 14 * r;
     return [x + q * quarter, y];
   }));
   c.fillStyle = T.cream; c.fill(belly);
   c.save(); c.clip(belly);
   // its lit lobe (the middle, toward the light), its underside a crisp step down where it turns under to the floor
-  gradL(c, -13, -166, 0, 13, [[0, T.cream], [.47, mixs(T.cream, T.creamLit, .42)], [.75, mixs(T.cream, T.creamPlane, .35)], [1, T.creamPlane]]);
+  gradL(c, -13, -166, 0, 13, [[0, T.cream], [.47, mixs(T.cream, T.creamLit, .42)], [.75, mixs(T.cream, T.creamPlane, .38)], [1, mixs(T.creamPlane,f.deep,.085)]]);
   c.save();
   c.clip(S([[-72,-255], [82,-256], [61,-207-14*quarter], [27,-192-13*quarter], [0,-180-11*quarter], [-59,-207-11*quarter]], .13));
   gradL(c, 0, -231, 0, -178, [[0, T.creamPlane], [1, mixs(T.creamPlane, T.cream, .48)]]);
@@ -2067,7 +2079,7 @@ function paintFront(c: C2, f: FurPalette, slim: number, quarter = 0) {
   c.fill(S([[-98, -133], [-60, -62], [-37, -35], [0,-21], [37,-35], [59,-65], [93,-101], [98,48], [-99,48]], .85));
   c.fillStyle = css(T.creamLit, .42);
   c.fill(S([[52, -213], [39, -155], [42, -165], [36, -133], [49, -151], [49, -141], [64, -177], [70, -215]], .35));
-  c.fillStyle = css(T.creamLit, .39 * quarter); c.fill(ell(9 * quarter, -86, 42 * slim, 52));
+  c.fillStyle = css(T.creamLit, .295 * quarter); c.fill(ell(7 * quarter, -94, 52 * slim, 54));
   gradL(c, -57, -86, 8, -55, [[0, css(T.creamPlane,.33)], [1, css(T.creamPlane,0)]]);
   c.restore();
   c.restore();
@@ -2076,7 +2088,7 @@ function paintFront(c: C2, f: FurPalette, slim: number, quarter = 0) {
  * along the arm it comes in (none at the shoulder), the paw's rounds (along the paw, radius) and how much darker what
  * the character wears is in it (a multiply, a plain darker step: the fur's own warm one turned a white stripe pink);
  * `tail`: how much further down it falls on the tail, which is further behind the arm than the body is. */
-const ARM_CAST = { dx: -0.1, dy: 0.35, from: [0.12, 0.55] as const, paw: [[12, 18], [25, 17.5], [34, 11]] as const, gear: [0.7, 0.62, 0.64] as [number, number, number], tail: 1.5 };
+const ARM_CAST = { dx: -0.1, dy: 0.295, from: [0.12, 0.55] as const, paw: [[12, 18], [25, 17.5], [34, 11]] as const, gear: [0.7, 0.62, 0.64] as [number, number, number], tail: 1.5 };
 /** How much darker the body is in an arm's shadow (a multiply on its baked art, per channel): between the fur's step
  * down to its shadow plane and the cream's to its own, nearer the cream's with a little bounce, so the one shadow sits right on
  * both, in every fur (a warm step on amber, a cool one on grey): on the pale cream the shadow's hue is what shows, and
@@ -2277,14 +2289,14 @@ function frontThigh(slim: number, c: C2, away: number, paint: (shape: Path2D) =>
   c.clip(frontShape(slim));
   c.scale(slim, 1);
   const p = new Path2D();
-  const x = 88 + 7 * away, y = -111 + 4 * away;
+  const x = 91 + 4 * away, y = -109 + 3 * away;
   p.moveTo(x,y);
   p.bezierCurveTo(120,y,136,-84,136,-57);
   p.bezierCurveTo(136,-17,115,3,84 - 49 * away,3);
   // At the far heel the same line turns *under* the belly. Both
   // adjacent controls travel with the join through the turn.
   p.bezierCurveTo(69 - 50 * away,3,66 - 34 * away,-7 + 6 * away,61 - 5 * away,-23);
-  p.bezierCurveTo(51 + 53 * away,-55 + 2 * away,46 + 36 * away,y,x,y);
+  p.bezierCurveTo(55 + 37 * away,-46 - 9 * away,62 + 21 * away,y,x,y);
   p.closePath();
   paint(p);
   c.restore();
@@ -2296,15 +2308,15 @@ function paintThighFront(c: C2, f: FurPalette, slim: number, away = 0) {
     gradL(c, 78, -114, 102, 9, [
       [0,T.lit],[.33,T.mid],[.61,mixs(T.mid,T.plane,.35)],[1,T.crease],
     ]);
-    c.save(); c.clip(ell(111,-46,30,48,.254));
-    gradL(c, 114,-98,89,-9,[[0,css(T.plane,.3)],[.47,css(T.crease,.45)],[1,css(f.deep,.65)]]);
+    c.save(); c.clip(ell(104,-49,30,47,.229));
+    gradL(c, 101,-91,95,-7,[[0,css(T.plane,.51)],[.49,css(T.crease,.51)],[1,css(T.crease,.48)]]);
     c.restore();
-    c.fillStyle = css(f.deep,.49);
-    c.fill(new Path2D('M46 -47 Q56 -27 86 -26 Q113 -28 137 -58 L147 19H38Z'));
+    c.fillStyle = css(f.deep,.34);
+    c.fill(new Path2D('M37 -58 Q57 -25 83 -23 Q131 -19 137 -77 L147 19H38Z'));
     if (away) gradL(c,51,-14,109,-46,[[0,css(T.crease,.8*away)],[1,css(f.deep,.19*away)]]);
     gradE(c, 120,-100,40,49,[[0,css(T.rim,.69)], [1,css(T.rim,0)]]);
-    crescent(c, moved(frontShape(1), -5, 3), mixs(f.light,f.tailStrand,.35));
-    c.strokeStyle = css(digitTone(f), .36 + .41 * away); c.lineWidth = 2; c.stroke(shape);
+    crescent(c, moved(frontShape(1), -3, 3), mixs(f.light,f.tailStrand,.19));
+    c.strokeStyle = css(digitTone(f), .47 + .28 * away); c.lineWidth = 1.8; c.stroke(shape);
   });
 }
 function paintSuitThighFront(c: C2, slim: number) {
@@ -2371,14 +2383,16 @@ function paintFootFront(c: C2, f: FurPalette, turn = 0, suit = false, behind = 0
     gradL(c,-19,-20,27,-6,[[0,css(T.crease,turn)],[1,css(T.lit,.35*turn)]]);
     c.fillStyle = css(pawTone(f),turn);
     c.fill(new Path2D('M-8 -39 H48 V2 H2 Q6 -26 -13 -28Z'));
-    c.fillStyle = css(T.crease,.84 * turn);
-    c.fill(new Path2D('M-43 -30 Q-2 -24 2 3 H-43Z'));
+    c.fillStyle = css(T.crease,.716 * turn);
+    c.fill(new Path2D('M-43 -30 Q1 -20 -3 3 H-43Z'));
   }
   // Three rounds, each one catching the light above its crease. The
   // shadow of the sole tapers into the same notches as the toes.
   c.fillStyle = css(T.plane, .42 * (1 - Math.max(0,turn)));
   for (const x of [-27, 0, 27]) c.fill(ell(x + b, -5, 11, 15, .35));
-  c.fillStyle = css(T.rim, .74 * (1-.69*Math.max(0,turn)));
+  gradE(c,23 + .44 * b,-27,24,27,[[0,css(T.lit,.86)],[1,css(T.lit,0)]]);
+  gradE(c,-35,-9,16,18,[[0,css(T.crease,.5)],[1,css(T.crease,0)]]);
+  c.fillStyle = css(T.rim, .67 * (1-.4*Math.max(0,turn)));
   c.fill(wedge([-40 + a, -10], [-33 + a, -30], [-9 + a, -29], 2.8));
   c.fill(wedge([11 + b, -22], [19 + b, -30], [30 + b, -22], 1.96));
   c.fillStyle = digitTone(f);
@@ -2426,7 +2440,7 @@ function paintTail(c: C2, f: FurPalette) {
   // inside the shape so no ray of sky cuts the roll in two in a bend.
   const shape = new Path2D(`M-35 185 C-35 70 48 5 128 3 L117 8 Q133 1 161 0
     C254 -1 308 72 308 145 C308 216 238 267 197 227
-    C210 255 219 282 215 305 L221 292 C220 376 158 454 62 442
+    C210 255 219 282 215 305 L221 291 C221 320 214 338 206 355 L215 343 C192 408 142 452 62 442
     C-33 430 -48 300 -35 185Z`);
   const band = (path: string, top: string, low: string, y0 = 0, y1 = 437) => {
     const g = c.createLinearGradient(0, y0, 0, y1);
@@ -2437,7 +2451,7 @@ function paintTail(c: C2, f: FurPalette) {
   c.fillStyle = dark; c.fill(shape); c.clip(shape);
   gradL(c, 0, 52, 50, 424, [[0, mid], [.38, dark], [.84, deep], [1, dark]]);
   // Long soft changes of value between the distinct ribbons.
-  const warm = mixs(mid, gold, .18);
+  const warm = mixs(mid, gold, .26);
   band('M186 -14 C40 -8 15 104 64 212 S145 375 8 437 L41 460 H350 V-13Z', gold, deep, -4, 382);
   band('M275 47 C156 -43 40 53 107 207 C138 277 163 366 39 445 L103 455 H330 V-32Z',
     mixs(sun,gold,.62), mixs(dark,deep,.29), 6, 343);
@@ -2445,28 +2459,30 @@ function paintTail(c: C2, f: FurPalette) {
     warm, mixs(dark,deep,.17), 46, 356);
   // The roll faces out of the light, except for its lower lip.
   band('M149 231 C107 116 201 70 256 114 C324 166 260 278 201 238 L148 272Z',
-    mixs(warm,dark,.61), mixs(mid,dark,.73), 101, 236);
+    mixs(warm,dark,.31), mixs(mid,dark,.45), 101, 236);
   band('M173 194 C172 140 242 115 256 170 C264 217 213 249 175 200Z',
-    deep, mixs(dark, deep, .79), 140, 235);
+    mixs(dark, deep, .58), mixs(dark, mid, .1), 140, 235);
   band('M177 232 C178 179 220 146 243 176 Q263 207 203 245Z',
-    mixs(deep,dark,.72), mixs(mid,dark,.75), 166, 238);
-  band('M208 248 Q267 211 244 154 Q286 220 215 251Z', dark, warm, 147, 244);
+    mixs(deep,dark,.89), mixs(mid,dark,.51), 166, 238);
+  band('M208 248 Q267 211 244 154 Q286 220 215 251Z', dark, mixs(warm,gold,.34), 147, 244);
   // A narrow band of reflected light climbs back up the lock and
   // rounds over the hollow of the curl.
   band('M52 447 C195 365 106 229 182 161 C160 216 237 248 223 332 Q187 469 52 447Z',
-    mixs(mid,dark,.58), mixs(dark,deep,.35), 162, 438);
+    mixs(mid,dark,.48), mixs(mid,dark,.71), 162, 438);
   band('M180 167 C157 239 214 267 199 337 Q218 307 211 265 Q250 403 51 446 C188 410 157 288 160 250 Q161 187 180 167Z',
-    mixs(mid,gold,.22), mixs(dark,deep,.21), 168, 429);
-  band('M184 219 C213 267 229 289 205 363 L213 350 Q185 407 107 432 Q186 380 199 307 L183 335 Q207 280 184 219Z',
-    mixs(gold,sun,.36), mixs(mid,dark,.74), 223, 395);
-  band('M85 444 Q201 415 221 297 Q209 430 85 444Z', mixs(sun, mid, .42), dark, 343, 440);
+    mixs(mid,gold,.81), mixs(mid,dark,.65), 168, 429);
+  band('M185 192 C189 258 208 276 175 335 Q201 314 209 278 Q209 332 167 384 L186 375 Q154 416 71 444 Q160 442 214 369 L238 327 Q222 280 199 234 Q188 208 185 192Z',
+    mixs(sun, gold,.37), mixs(mid,dark,.3), 201, 415);
+  band('M206 240 C225 332 182 364 169 383 L198 363 Q161 430 90 442 Q213 434 228 315Z',
+    rim, mixs(mid,gold,.21), 242, 437);
+  band('M82 445 Q195 424 214 338 Q201 434 82 445Z', sun, mixs(dark, mid,.4), 360, 442);
   // Clear one sweep across the crest. Shorter locks follow its curve.
   band('M-8 110 Q32 7 142 -4 Q77 26 62 106 C85 37 186 4 231 37 Q210 33 187 48 C272 29 324 127 291 200 L345 183 V-20 H0Z',
     rim, gold, -2, 171);
   band('M69 87 Q106 -11 211 3 C313 9 348 149 287 196 C332 99 226 41 175 88 Q224 59 249 81 Q204 61 159 101 Q215 28 285 95 C224 4 123 11 69 87Z',
-    sun, mid, 14, 213);
+    sun, mixs(mid,gold,.56), 14, 213);
   band('M126 154 C126 76 222 36 284 100 C224 38 131 78 126 154Z',
-    mixs(sun, warm, .58), warm, 66, 143);
+    mixs(sun, warm, .36), warm, 66, 143);
   band('M161 0 Q300 13 306 147 Q303 116 276 89 C313 140 311 194 250 239 L317 218 V-11 H140Z',
     mixs(rim,sun,.63), gold, 12, 151);
   band('M-8 121 Q38 9 131 5 L119 14 Q208 -15 273 47 L252 -13 H-8Z', mixs(f.glint,rim,.67), sun, -4, 57);
@@ -2840,16 +2856,16 @@ function paintSleeve(
     const ink = digitTone(f);
     border.addColorStop(0,mixs(T.mid,T.crease,.42));
     border.addColorStop(.39,T.plane);
-    border.addColorStop(.61,mixs(T.crease,ink,.38));
+    border.addColorStop(.61,mixs(T.crease,ink,front ? .74 : .38));
     border.addColorStop(.84,mixs(T.crease,ink,.27));
     border.addColorStop(.97,T.plane);
     border.addColorStop(1,T.mid);
     flood(border);
     c.save();
-    c.clip(limbShape(knots,0,m,1.14));
+    c.clip(limbShape(knots,0,m,front ? 1.43 : 1.14));
     const shade = c.createRadialGradient(wx, wy, 6, wx, wy, 1.73 * r);
     shade.addColorStop(0, T.mid);
-    shade.addColorStop(1, mixs(T.plane, T.mid, 0.18));
+    shade.addColorStop(1, mixs(T.plane, T.mid, front ? .315 : .18));
     flood(shade);
     c.save();
     c.translate(lx * r, ly * r);
@@ -2868,8 +2884,8 @@ function paintSleeve(
     c.save();
     const rim = c.createLinearGradient(x, y, wx, wy);
     rim.addColorStop(0, css(T.rim, 0));
-    rim.addColorStop(0.39, css(T.rim, 0.57 + 0.26 * turn));
-    rim.addColorStop(0.65, css(T.rim, 0.21 + 0.42 * turn));
+    rim.addColorStop(0.39, css(T.rim, (front ? .36 : .57) + 0.26 * turn));
+    rim.addColorStop(0.65, css(T.rim, (front ? .14 : .21) + 0.42 * turn));
     rim.addColorStop(0.85, css(T.rim, 0));
     rim.addColorStop(1, css(T.rim, 0));
     flood(rim);
@@ -2919,7 +2935,7 @@ function paintSleeve(
     // on the inside turn. Taper it along the forearm and let it die
     // away as the arm opens, without a line across the hinge.
     const cross = ((ex - x) * (wy - ey) - (ey - y) * (wx - ex)) / Math.max(1, l1 * l2);
-    const crest = smootherstep(-0.5, 0.19, folded) * smootherstep(0.14, 0.68, Math.abs(cross)) * (1 - 0.69 * across);
+    const crest = smootherstep(-0.5, 0.19, folded) * smootherstep(0.14, 0.68, Math.abs(cross)) * (front ? .67 : 1);
     if (crest > 0) {
       c.save();
       c.translate(ex, ey);
@@ -2978,7 +2994,15 @@ function paintSleeve(
       }
     }
   }
-  if (shoulder) {
+  if (shoulder && front) {
+    // Keep the colour opaque over the cream. The top of the
+    // shoulder sits in the same length of shade as the flank.
+    const fur = mixs(T.mid,T.crease,.226);
+    gradE(c,x,y-13,76,77,[
+      [0, mixs(T.mid,T.crease,.253)],
+      [.46,fur], [.72,css(T.mid,.59)], [1,css(T.mid,0)],
+    ]);
+  } else if (shoulder) {
     // Continue the torso's colour over the upper arm, including
     // the edge that crosses the cream. The arm stays opaque.
     const fur = mixs(T.mid,f.light,.258);
@@ -3100,9 +3124,10 @@ function packHeight(width: number, sizes: [number, number, number][]): number {
 
 /** The side turn meets the front turn at 42 degrees with the same speed
  * on either side. The three common views can reuse the projected anchors. */
-function faceAt(turn: number, front: boolean) {
+function faceAt({ turn, yaw: extra = 0 }: SqPose, front: boolean) {
   const t = clamp(turn);
-  const yaw = front ? 42 * t : turn < 1 ? 90 - t * (60 - t * (18 - 6 * t)) : 42 * clamp(2 - turn);
+  const base = front ? 42 * t : turn < 1 ? 90 - t * (60 - t * (18 - 6 * t)) : 42 * clamp(2 - turn);
+  const yaw = clamp(base + extra / D2R, 0, 90);
   const i = yaw === 90 ? 0 : yaw === 42 ? 1 : yaw === 0 ? 2 : -1;
   return GEO[i] ?? faceGeo(yaw);
 }
@@ -3345,8 +3370,11 @@ export class Squirrel {
         // A narrow chest turns the resting forearms a little more toward
         // us. Otherwise the fingers of a slimmer actor cross in a lean.
         const fore = 1.16 + 1.36 * clamp(this.slim - 1.04, -.24, .22);
+        // A relaxed paw lowers from the elbow. Dropping the whole
+        // sleeve instead would expose its cap halfway down the chest.
+        const relax = clamp(a.relax ?? 0);
         const I = w > 0 ? place(armFront({
-          sh: .06 + .25 * shI, el: lerp(1.485, 2.14, fold), rot: lerp(-.86, -.68, fold),
+          sh: .06 + .25 * shI, el: lerp(1.485, 2.14, fold) - .405 * relax, rot: lerp(-.86, -.68, fold) - .148 * relax,
           ab: (a.ab ?? .1) + .17 - .04 * quarter,
         }, out, true), lerp(1.21, .99, fold), fore * (1 - .243 * out * quarter)) : null;
         if (I) {
@@ -3354,9 +3382,9 @@ export class Squirrel {
           // moves behind the chest. The two wrists travel together.
           const wrap = quarter * (1 - .7 * fold);
           I[0][0] += out * (4 + 7 * this.slim + (out < 0 ? 11 : -5) * wrap);
-          I[0][1] -= 9 - 1.5 * fold + 7 * wrap;
-          I[1][0] += out * (5.9 + 1.9 * quarter) * this.slim;
-          I[1][1] -= 8.5 - 4.5 * fold + 10 * wrap;
+          I[0][1] -= 9 - 1.5 * fold + 7 * wrap - 6.5 * relax;
+          I[1][0] += out * ((5.9 + 1.9 * quarter) * this.slim - 8.5 * relax);
+          I[1][1] -= 8.5 - 4.5 * fold + 10 * wrap - 6.5 * relax;
         }
         const Q = w < 1 ? place(armFront(a, out), 1, 1) : null;
         [elbow, wrist] = I && Q ? armBetween(sh, Q, I, w, out) : (I ?? Q)!;
@@ -3594,7 +3622,7 @@ export class Squirrel {
    * for a glance. The head still follows the performance in p. */
   watch(x: number, y: number, wx: number, wy: number, o: SqDrawOpts = {}, p: SqPose = POSE.stand, weight = 1): SqPose {
     if (weight <= 0) return p;
-    const view = o.view ?? 'side', R = this.solve(p, view), G = faceAt(p.turn, view === 'front');
+    const view = o.view ?? 'side', R = this.solve(p, view), G = faceAt(p, view === 'front');
     const eye = R.onHead([lerp(G.eyes[0]!.x,G.eyes[1]!.x,.5 * G.eyes[1]!.vis), G.eyes[0]!.y]);
     const target = this.local(x, y, wx, wy, o);
     const [a,b] = rotP([target[0] - eye[0], target[1] - eye[1]], -R.headA);
@@ -3652,7 +3680,7 @@ export class Squirrel {
 
   /** The face's points for the head showing (rig units): the near eye, the nose, the lips. */
   private facePts(p: SqPose, view: SqView, R: ReturnType<Squirrel['solve']>): { eye: Pt; nose: Pt; mouth: Pt } {
-    const G = faceAt(p.turn, view === 'front');
+    const G = faceAt(p, view === 'front');
     return { eye: R.onHead([G.eyes[0]!.x, G.eyes[0]!.y]), nose: R.onHead([G.nose.x, G.nose.y]), mouth: R.onHead([G.mouth.x, G.mouth.y]) };
   }
   /** The two sole offsets along the ground at rest. In rig units
@@ -3720,7 +3748,7 @@ export class Squirrel {
     arm('F', j.shoulderF, j.elbowF, j.wristF, j.pawF, j.tipF);
     add('head', 99 * this.headK, j.head);
     add('muzzle', 0, j.head, j.nose);
-    const G = faceAt(p.turn, view === 'front'), ex = exprOf(p);
+    const G = faceAt(p, view === 'front'), ex = exprOf(p);
     for (const i of [0, 1]) {
       const { base, angle, sx, sy } = this.earPose(G, p, ex, i);
       const root = R.onHead(base), tip = rotP([sx * EAR.tip, -sy * EAR.len], angle + R.headA);
@@ -3919,7 +3947,7 @@ export class Squirrel {
         const arm = st.redraw(208, 208, 104, 104, this.res, c => {
           c.scale(1 / scale, 1 / scale); c.translate(-x, -y);
           paintSleeve(c, this.spec.fur, !!g.suit, A, K, front, out, part,
-            !front && !back && out > 0 && !g.suit && !g.vest && !!P2.body && part !== 2);
+            !back && (front || out > 0) && !g.suit && !g.vest && !!P2.body && part !== 2);
           // At three quarters the outward arm leaves from behind the chest.
           // Only tuck it back while it reaches clear, never on a folded pose.
           // A far shoulder rolls behind the chest on an outward reach.
@@ -4236,7 +4264,7 @@ export class Squirrel {
   private drawHead(st: Stage, put: PutFn, R: ReturnType<Squirrel['solve']>, p: SqPose, ex: Expr, front: boolean, hk: number, catchlight?: EyeLight) {
     // (a bake whose head parts were dropped, a scene's arm-only second pass, draws no head)
     if (!this.parts.earN) return;
-    const G = faceAt(p.turn, front);
+    const G = faceAt(p, front);
     const P2 = this.parts, g = this.spec.gear ?? {};
     [1, 0].forEach(j => {
       const { base, angle, sx, sy } = this.earPose(G, p, ex, j);
