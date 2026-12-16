@@ -60,7 +60,7 @@ export class Horizon {
         size: [0.62, 1.86],
       });
     const res = (o.res ?? 1) * 0.67;
-    const air = { ...R, c: { ...k, hill: k.skyLow } };
+    const air = { ...R, c: { ...k, hill: day ? k.skyLow : mixs(k.skyMid, k.cloud, 0.56) } };
     for (const i of [0, 1]) {
       const w = i ? 1190 : 1430,
         h = i ? 288 : 198;
@@ -74,10 +74,11 @@ export class Horizon {
             c.translate(0, -h);
             paintCloudBank(c, w, h, air, {
               seed: seed + i * 5,
-              n: i ? 16 : 22,
-              light: [i ? -0.91 : 0.86, -0.3],
-              base: mixs(k.cloud, k.cloudLit, i ? 0.31 : 0.18),
-              lit: mixs(k.cloudLit, k.lampLight, i ? 0.32 : 0.06),
+              n: i ? 26 : 23,
+              edge: day ? 0.23 : 0.83,
+              light: [i ? -0.79 : 0.82, -0.49],
+              base: i ? mixs(k.cloud, k.cloudLit, 0.56) : mixs(k.cloud, k.skyMid, day ? 0 : 0.15),
+              lit: i ? mixs(k.cloudLit, k.lampLight, 0.69) : mixs(k.cloudLit, k.skyMid, day ? 0 : 0.21),
             });
           },
           { res }
@@ -95,7 +96,7 @@ export class Horizon {
           for (let i = 0; i < 17; i++) {
             c.save();
             c.translate(1750 * rnd(), -207 + 125 * rnd());
-            paintCloud(c, 80 + rnd() * 326, 5 + rnd() * 16, R, { streak: true, seed: i + seed });
+            paintCloud(c, 80 + rnd() * 326, 5 + rnd() * 16, R, { streak: true, seed: i + seed, edge: 0.58 });
             c.restore();
           }
         },
@@ -110,11 +111,11 @@ export class Horizon {
       day = this.R.night < 0.45;
     const b = st.project(960, y, 12).y;
     st.sky({
-      top: day ? mixs(k.towerFar, k.atmosphere, 0.27) : mixs(k.skyTop, k.structLit, 0.47),
-      bottom: day ? mixs(k.skyLow, k.sunEdge, 0.23) : mixs(k.skyMid, k.metalLit, 0.72),
+      top: day ? mixs(k.towerFar, k.atmosphere, 0.27) : mixs(k.towerSide, k.towerEdge, 0.49),
+      bottom: day ? mixs(k.skyLow, k.sunEdge, 0.23) : mixs(k.metalLit, k.towerEdge, 0.54),
       yTop: b - Math.max(313, y),
-      yBottom: b - 68,
-      horizon: { y: b - 56, width: 102, color: day ? k.lampLight : k.skyLow, k: day ? 0.15 : 0.41 },
+      yBottom: b - 57,
+      horizon: { y: b - 56, width: 105, color: day ? k.lampLight : k.skyLow, k: day ? 0.15 : 0.58 },
     });
     this.stars?.draw(st, t, { alpha: 0.93, gain: 1.52 });
     if (this.sun) {
@@ -123,10 +124,11 @@ export class Horizon {
     }
     for (let i = 0; i < this.clouds.length; i++) {
       const shift = 124 * Math.sin(t * (0.019 + 0.007 * i) + i * 2.5);
-      st.sprite(this.clouds[i]!, [-270, 1020, 0][i]! + shift, y - [75, 60, 44][i]!, {
+      st.sprite(this.clouds[i]!, [-128, 934, 0][i]! + shift, y - [95, 78, 58][i]!, {
         depth: 11 - i,
         haze: 0,
-        alpha: day ? 0.58 : i === 2 ? 0.36 : 0.85,
+        alpha: day ? 0.58 : i === 2 ? 0.42 : i ? 0.91 : 0.77,
+        sy: day ? 1 : i === 0 ? 0.771 : i === 1 ? 0.805 : 0.68,
       });
     }
   }
@@ -141,7 +143,7 @@ export function paintHighrise(
   y: number,
   w: number,
   h: number,
-  o: { seed?: number; far?: number; crown?: boolean } = {}
+  o: { seed?: number; far?: number; crown?: boolean; lantern?: boolean } = {}
 ) {
   if (!(w > 0 && h > 0)) return;
   const k = R.c,
@@ -239,6 +241,32 @@ export function paintHighrise(
     [1, css(edge, 0.36)],
   ]);
   c.fillRect(-r, -h, w, h);
+  if (o.lantern) {
+    // A glazed spine that tapers with the roof. A wide slot of
+    // reflected sky beside it breaks up the grid of lit floors.
+    const u = r * 0.18;
+    c.beginPath();
+    c.moveTo(-u, -h + w * 0.26);
+    c.lineTo(u, shoulder + w * 0.24);
+    c.lineTo(r * 0.34, 1);
+    c.lineTo(-r * 0.52, 1);
+    c.lineTo(-r * 0.39, shoulder + w * 0.31);
+    c.closePath();
+    c.fillStyle = lgrad(c, -r * 0.52, 0, r * 0.34, 0, [
+      [0, shade],
+      [0.12, edge],
+      [0.23, k.paper],
+      [0.29, glass],
+      [0.73, edge],
+      [0.81, glass],
+      [1, shade],
+    ]);
+    c.fill();
+    c.fillStyle = css(k.paper, 0.89);
+    for (let v = shoulder + w * 0.32; v < 0; v += dy) c.fillRect(-r * 0.19, v, r * 0.24, dy * 0.62);
+    pool(c, 0.09 * w, shoulder + w * 0.33, w * 0.77, w * 0.38, glass, 0.72);
+    pool(c, -w * 0.13, 0, w * 0.79, h * 0.33, k.lampLight, 0.94);
+  }
   c.restore();
   c.strokeStyle = css(edge, 0.7);
   c.lineWidth = Math.max(0.75, w * 0.012);
@@ -330,21 +358,25 @@ export function paintTerrace(
   const garden = (y: number, a: number, ry: number, j: number) => {
     if (a <= 40) return;
     const rng = mulberry32(seed + 27 * j);
-    const p = Math.min(0.27 * dy, 0.18 * a);
-    const count = Math.min(21, Math.ceil((a / p) * 1.62));
+    const p = Math.min(0.262 * dy, 0.225 * a);
+    const count = Math.min(45, Math.ceil((a / p) * 2.81));
     for (let i = 0; i < count; i++) {
       const q = ((i + 0.2 + rng() * 0.6) / count) * 2 - 1;
-      const x = a * q * 0.958,
+      const x = a * q * 0.985,
         d = ry * Math.sqrt(1 - q * q);
       c.save();
       c.translate(x, y + d - 0.24 * p);
-      const b = mixs(k.leafTeal, k.plant, 0.24 * rng());
-      paintCrown(c, R, p * (0.45 + 0.61 * rng()), {
+      const b = mixs(k.leafTeal, k.plant, 0.39 * rng());
+      paintCrown(c, R, p * (0.47 + 0.72 * rng()), {
         seed: seed + 21 * j + i,
         base: b,
-        lit: i % 3 === 0 ? k.plantLit : k.leafMoon,
+        lit: i % 3 ? k.leafTealLit : k.plantLit,
       });
-      if (i % 4 === 2) pool(c, 0, 0, p * 1.13, p * 0.41, k.windowWarm, 0.71);
+      if (i % 3 === 1) {
+        pool(c, 0, -p * 0.09, p * 0.83, p * 0.61, k.windowWarm, 0.62);
+        c.fillStyle = k.lampLight;
+        c.fill(ell(-p * 0.21, -p * 0.16, p * 0.048, p * 0.062));
+      }
       c.restore();
     }
   };
@@ -354,7 +386,7 @@ export function paintTerrace(
       ry = Math.min(dy * 0.39, a * pitch);
     const warm = rnd() > 0.55,
       tint = warm ? k.windowWarm : k.deckLit;
-    const thick = Math.min(0.21 * dy, 0.22 * a);
+    const thick = Math.min(0.146 * dy, 0.207 * a);
     c.fillStyle = lgrad(c, -a, 0, a, 0, [
       [0, k.towerSide],
       [0.24, k.tower],
@@ -410,6 +442,13 @@ export function paintTerrace(
       [1, k.towerSide],
     ]);
     c.fill(p);
+    c.save();
+    c.clip(p);
+    for (const q of [-0.74, -0.52, -0.42, 0.14, 0.4, 0.41, 0.69, 0.738, 0.92]) {
+      c.fillStyle = css(q > 0.4 ? k.paper : k.deckLit, q < 0 ? 0.23 : 0.33);
+      c.fillRect(q * a, y, 0.037 * a, ry + thick);
+    }
+    c.restore();
     c.beginPath();
     c.ellipse(0, y + thick, a * 1.09, ry, 0, 0, Math.PI);
     c.strokeStyle = warm ? k.lampLight : k.atmosphere;
@@ -622,7 +661,7 @@ export class Vista {
       480,
       438 - y,
       (c) => {
-        const color = k.towerFar;
+        const color = mixs(k.towerFar, k.hill, 0.58);
         c.save();
         c.translate(-480, y - 298);
         const v = clamp((x + 480) / 2880, 0.34, 0.72);
@@ -632,19 +671,22 @@ export class Vista {
             [0, 0.7],
             [v - 0.26, 0.74],
             [v - 0.18, 0.72],
-            [v - 0.072, 0.21],
-            [v - 0.048, 0.374],
-            [v, 0.529],
-            [v + 0.043, 0.51],
-            [v + 0.12, 0.66],
+            [v - 0.051, 0.232],
+            [v - 0.034, 0.36],
+            [v, 0.471],
+            [v + 0.023, 0.531],
+            [v + 0.04, 0.509],
+            [v + 0.084, 0.552],
+            [v + 0.116, 0.47],
+            [v + 0.129, 0.543],
             [v + 0.24, 0.28],
             [1, 0.37],
           ],
-          base: mixs(color, k.towerHaze, 0.58),
-          lit: mixs(color, k.metalLit, 0.56),
+          base: mixs(color, k.towerHaze, 0.22),
+          lit: mixs(color, k.metalLit, 0.91),
           sun: 0.88,
         });
-        c.translate(0, 107);
+        c.translate(0, 85);
         paintRidge(c, 2880, 239, R, {
           seed: seed + 11,
           knots: [
@@ -652,14 +694,17 @@ export class Vista {
             [v - 0.22, 0.21],
             [v - 0.114, 0.48],
             [v - 0.08, 0.36],
-            [v - 0.02, 0.67],
+            [v - 0.049, 0.51],
+            [v - 0.032, 0.46],
+            [v - 0.02, 0.553],
+            [v + 0.02, 0.51],
             [v + 0.08, 0.45],
             [v + 0.14, 0.61],
             [v + 0.21, 0.24],
             [1, 0.38],
           ],
-          base: mixs(color, k.hill, 0.41),
-          lit: mixs(color, k.towerEdge, 0.45),
+          base: mixs(color, k.hill, 0.63),
+          lit: mixs(color, k.towerEdge, 0.77),
           sun: 0.78,
         });
         c.restore();
@@ -693,32 +738,71 @@ export class Vista {
         const block = (a: number, b: number, d: number) => {
           for (let u = a; u < b; ) {
             const w = (14 + 32 * rnd()) * d;
-            const h = w * (1.57 + 4.6 * rnd() ** 2),
-              far = clamp(0.94 - d * 0.518);
+            const h = w * (1.69 + 5.19 * rnd() ** 2),
+              far = clamp(0.97 - d * 0.62);
             paintHighrise(c, R, u, y, w, h, { far, seed: seed + Math.floor(u) });
             if (rnd() < 0.43) this.streaks.push({ x: u, y: h * 0.67 });
             u += w * (0.64 + rnd() * 0.67);
           }
         };
         block(-400, 2310, 0.53);
-        block(-400, x - 119, 1.046);
-        block(x + 122, 2300, 1.041);
+        block(-400, x - 146, 1.06);
+        block(x + 163, 2300, 1.056);
         for (const side of [-1, 1]) {
           for (let i = 0; i < 20; i++) {
-            const u = x + side * (194 + i * 64 + 36 * rnd()),
+            const u = x + side * (128 + i * 64 + 36 * rnd()),
               w = 21 + 54 * rnd();
-            const h = Math.min(575, (Math.abs(u - x) / 457 + 0.07) * (132 + 194 * rnd()));
+            const h = Math.min(575, (Math.abs(u - x) / 437 + 0.33) * (132 + 194 * rnd()));
             if (i % 4 === 2) paintSpire(c, R, u, y, w, h, 0.23, { roof: i % 8 === 2 ? 'needle' : 'lantern' });
-            else paintHighrise(c, R, u, y, w, h, { seed: seed + (side < 0 ? 16 : 0) + i, far: 0.054 + 0.135 * rnd() });
+            else
+              paintHighrise(c, R, u, y, w, h, {
+                seed: seed + (side < 0 ? 16 : 0) + i,
+                far: 0.04 + 0.124 * rnd(),
+                lantern: i % 6 === 0 || i % 6 === 1,
+              });
           }
         }
-        if (!day)
-          for (let i = 0; i < 36; i++) {
-            const u = x + (rnd() - 0.5) * 1507;
-            const light = i % 3 ? k.slot : k.lampLight;
-            pool(c, u, y - 8, rnd() * 19 + 7, 36 + rnd() * 141, light, 0.45);
-            pool(c, u, y - 13, rnd() * 62 + 31, 9 + rnd() * 31, light, 0.42);
+        if (!day) {
+          // A few spires at either side of the gap in the skyline.
+          for (const side of [-1, 1]) {
+            for (let i = 0; i < 6; i++) {
+              const dx = [162, 248, 372, 426, 502, 644][i]!;
+              const u = x + side * dx;
+              const w = 22 + dx * 0.067;
+              const h = dx * (0.54 + 0.24 * Math.sin(4.73 * i + side) ** 2) + (i % 3 === 1 ? 41 : 0);
+              paintHighrise(c, R, u, y, w, h, {
+                seed: 3 * i + side + seed,
+                far: 0.28 - 0.039 * i,
+                crown: i % 3 !== 0,
+                lantern: i % 4 === 3,
+              });
+              pool(c, u - w * 0.13, y, w * 0.65, 0.23 * h, k.lampLight, 0.66);
+            }
           }
+          // The waterfront bends into the distance. Street lamps
+          // follow the two banks, with short cross streets between.
+          for (let j = 0; j < 9; j++) {
+            const n = 56 - j * 4;
+            const a = x - 121 + j * 21,
+              b = x + 137 - j * 5;
+            const v = y - 10 - 8.2 * j;
+            const lamp = mixs(k.lampLight, k.paper, 0.43);
+            pool(c, (a + b) / 2, v, (b - a) * 0.62, 19, k.windowWarm, 0.1);
+            for (let i = 0; i < n; i++) {
+              const u = lerp(a, b, (i + rnd() * 0.74) / n);
+              const d = v - 3.1 * rnd() + Math.sin(u * 0.024 - j * 0.77) * 3;
+              c.fillStyle = css(i % 7 ? k.lampLight : k.slot, 0.31 + 0.66 * rnd());
+              c.fillRect(u, d, 1.2 + 4.3 * rnd(), 1.87);
+              if (i % 6 === 0) pool(c, u, d, 11, 7, lamp, 0.39);
+            }
+          }
+          for (let i = 0; i < 51; i++) {
+            const u = x + (rnd() - 0.5) * 1636;
+            const light = i % 2 ? k.slot : k.lampLight;
+            pool(c, u, y - 8, rnd() * 8 + 5, 25 + rnd() * 117, light, 0.46);
+            pool(c, u, y - 13, rnd() * 44 + 31, 9 + rnd() * 26, light, 0.51);
+          }
+        }
         // Strips of light from the lit windows at the far shore, broken
         // by rows of increasingly long ripples toward the viewer.
         for (const p of this.streaks) {
@@ -740,7 +824,7 @@ export class Vista {
         c.fillRect(-420, y - 6, 2760, 6);
         for (let i = -420; i < 2340; i += 3 + 18 * rnd())
           strip(c, i, y - 5, 2 + 12 * rnd(), 2 + rnd(), k.lampLight, k.windowWarm);
-        pool(c, x, y - 10, 812, 103, k.metalLit, 0.33);
+        pool(c, x, y - 7, 812, 79, k.metalLit, 0.14);
       },
       { res: res * 0.81 }
     );
@@ -759,7 +843,7 @@ export class Vista {
         false,
         32
       );
-      this.rail = new Skyrail(R, route, { ground: y, res, piers: 14, scale: (u) => 0.16 + 2.57 * (u - 0.31) ** 2 });
+      this.rail = new Skyrail(R, route, { ground: y, res, piers: 16, scale: (u) => 0.24 + 2.38 * (u - 0.31) ** 2 });
     }
     this.banks = bakeAt(
       2760,
@@ -769,8 +853,8 @@ export class Vista {
       (c) => {
         for (const side of [-1, 1]) {
           for (let i = 0; i < 4; i++) {
-            const w = 291 + 128 * i,
-              u = x + side * (131 + 94 * i + w / 2 + rnd() * 103);
+            const w = 272 + 126 * i,
+              u = x + side * (96 + 103 * i + w / 2 + rnd() * 64);
             const v = y + 27 + i * 49 + 31 * rnd();
             c.save();
             c.translate(u, v);
@@ -787,17 +871,17 @@ export class Vista {
               }
               pool(c, p, 42, 11, 82, col, 0.19);
             }
-            const count = i === 0 ? 0 : Math.floor(rnd() * 3 + 1);
+            const count = i === 0 ? 1 : Math.floor(rnd() * 2 + 1);
             for (let j = 0; j < count; j++) {
               const tx = side * ((j + 0.23 + rnd() * 0.52) / count - 0.5) * w * 0.75,
-                r = 32 + rnd() * 69;
-              const h = 45 + rnd() * i * 75;
+                r = 31 + rnd() * (i ? 69 : 29);
+              const h = 56 + rnd() * i * 75;
               c.save();
               c.translate(tx, -14);
               paintTerrace(c, R, r, h, { floors: Math.ceil(h / (28 + r * 0.49)), seed: seed + side * i * 11 + j });
               c.restore();
             }
-            paintQuay(c, R, w, 27 + 11 * i, seed + side * 14 + i);
+            paintQuay(c, R, w, 39 + 14 * i, seed + side * 14 + i);
             c.restore();
           }
         }

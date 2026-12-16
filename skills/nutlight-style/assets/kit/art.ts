@@ -97,14 +97,25 @@ export function livePair(w: number, h: number, density: number): [Art, Art] {
 }
 
 /** Paint one piece of art into its own texture. `draw` paints in art px, 0..w × 0..h. */
-export function bake<T = unknown>(w: number, h: number, draw: (c: CanvasRenderingContext2D) => T, o: BakeOpts = {}): Art {
-  const res = (o.res ?? 1) * SCALE, pad = o.pad ?? 6;
+export function bake<T = unknown>(w: number, h: number, draw: (c: CanvasRenderingContext2D) => T,
+    o: BakeOpts & { defocus?: number } = {}): Art {
+  // For a fixed soft plane (e.g. nearby leaves). The drawing and
+  // filter both scale with the output. One upload, no per-frame pass.
+  const blur = o.live ? 0 : Math.max(0, o.defocus ?? 0);
+  const res = (o.res ?? 1) * SCALE, pad = Math.max(o.pad ?? 6, Math.ceil(3 * blur));
   const cv = makeCanvas((w + 2 * pad) * res, (h + 2 * pad) * res);
   const c = scaleContext2D(cv.getContext('2d', { willReadFrequently: !o.live })!, res);
   c.save();
   c.translate(pad, pad);
   const data = draw(c);
   c.restore();
+  if (blur > 0) {
+    c.save();
+    c.globalCompositeOperation = 'copy';
+    c.filter = `blur(${blur}px)`;
+    c.drawImage(cv, 0, 0, cv.width / res, cv.height / res);
+    c.restore();
+  }
   const [ax, ay] = o.anchor ?? [0.5, 0.5];
   return { tex: texOf(cv), u0: 0, v0: 0, u1: ((w + 2 * pad) * res) / cv.width, v1: ((h + 2 * pad) * res) / cv.height, w, h, pad, ax, ay, srcMode: 0, data, rim: o.rim };
 }

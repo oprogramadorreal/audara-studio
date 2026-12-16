@@ -1018,8 +1018,9 @@ export function paintCloudBank(c: C2, w: number, h: number, R: Rig, o: { seed?: 
   sheet(c, w, h, (g) => {
     const m = w * 0.012 + 2;
     const A = lobeRank(rnd, m + w * 0.03 * rnd(), w - m - w * 0.03 * rnd(), by, top(1, p0, 0), () => big, h * 0.07), B = lobeRank(rnd, m, w - m, by, top(.39, p1, .09), () => big * 1.5, h * 0.1, 1.1), C = lobeRank(rnd, m, w - m, by, top(.16, p0 + 2, .03), () => big * 2, h * 0.14, 2.4);
-    paintRank(g, A, by, yb, T.a0, T.a1, T.cap, lx, ly, rnd, 1, T.caps + 1, [B, C], clamp(o.edge ?? 0));
-    paintRank(g, B, by, yb, T.b0, T.b1, T.capB, lx, ly, rnd, 0.7, T.caps > 3 ? 99 : 1, [C]);
+    const edge = clamp(o.edge ?? 0);
+    paintRank(g, A, by, yb, T.a0, T.a1, T.cap, lx, ly, rnd, 1, T.caps + 1 + Math.round(n * edge * .36), [B, C], edge);
+    paintRank(g, B, by, yb, T.b0, T.b1, T.capB, lx, ly, rnd, 0.7, T.caps > 3 ? 99 : 1 + Math.round(edge * 5), [C], edge);
     paintRank(g, C, by, yb, T.c0, T.c1, null, lx, ly, rnd);
     wisps(g, w, h, rnd, T.c0, T.a1, Math.sign(lx));
     // (the foot goes over a short step, so the bank keeps its level base as a shape)
@@ -2327,8 +2328,8 @@ export function paintWipeTree(c: C2, R: Rig, w: number, h: number, seed = 5) {
 }
 
 /** Bake helper: an art whose origin (0, 0) is placed at (ox, oy) of a w × h canvas. */
-export function bakeAt<T = unknown>(w: number, h: number, ox: number, oy: number, paint: (c: C2) => T, o: { res?: number; rim?: number; pad?: number } = {}): Art {
-  const a = bake(w, h, (c) => { c.save(); c.translate(ox, oy); const d = paint(c); c.restore(); return d; }, { anchor: [ox / w, oy / h], res: o.res, rim: o.rim ?? 0, pad: o.pad ?? 4 });
+export function bakeAt<T = unknown>(w: number, h: number, ox: number, oy: number, paint: (c: C2) => T, o: { res?: number; rim?: number; pad?: number; defocus?: number } = {}): Art {
+  const a = bake(w, h, (c) => { c.save(); c.translate(ox, oy); const d = paint(c); c.restore(); return d; }, { anchor: [ox / w, oy / h], res: o.res, rim: o.rim ?? 0, pad: o.pad ?? 4, defocus: o.defocus });
   a.ox = ox; a.oy = oy;
   return a;
 }

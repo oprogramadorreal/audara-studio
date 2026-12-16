@@ -37,6 +37,7 @@ export class Atlas {
 }
 `);
 await Bun.write(path.join(dir, 'kit/vista.ts'), 'export const paintHighrise = null, paintTerrace = null');
+await Bun.write(path.join(dir, 'kit/structures.ts'), 'export const paintSpire = null');
 await Bun.write(path.join(dir, 'kit/live.ts'), 'export const moonSeas = null');
 await Bun.write(path.join(dir, 'kit/stage.ts'), 'export const SOURCE = {}; export class Stage { constructor(ctx) {this.ctx = ctx;} own() {} flush() {} dispose() {} }');
 const { Squirrel, CAST, POSE, withPose, mixPose, poseKeys, headTurn, heldTurn, typing, walkTo } = await import(path.join(dir, 'kit/squirrel.ts'));
@@ -78,6 +79,7 @@ const close = (actual: number, expected: number, tol = 1e-6) =>
   assert.throws(()=>new Diorama(R,{rx:-1}),/positive/);
   assert.throws(()=>new Diorama(R,{headroom:-1}),/headroom/);
   assert.throws(()=>new Diorama(R,{thickness:Infinity}),/thickness/);
+  assert.throws(()=>new Diorama(R,{reflection:Infinity}),/headroom/);
   const model=new Diorama(R,{rx:397,ry:81,thickness:65});
   assert.throws(()=>model.point(5,30,'launch'),/landmark/);
   model.marks.set('launch',model.local([.3,.2,20]));
@@ -85,7 +87,7 @@ const close = (actual: number, expected: number, tol = 1e-6) =>
   for(let i=0;i<=360;i++){
     const a=i*Math.PI/180,u=Math.cos(a),v=Math.sin(a);
     const [x,y]=model.local([u,v]);
-    for(const offset of [0,.311]) assert.ok((x/(.93*397))**2+((y/81-offset)/.92)**2<1);
+    for(const offset of [0,.311]) assert.ok((x/(.911*397))**2+((y/81-offset)/.868)**2<1);
     const scale=.37+i/263;
     const [X,Y]=model.point(107,802,[u,v,51],scale);
     close(X,107+x*scale); close(Y,802+(y-51)*scale);
