@@ -94,7 +94,7 @@ export function limbKnots(S: Pt, E: Pt, W: Pt, r0: number, r1: number, r2: numbe
 
 /** One non-zero winding. A tight fold adds to the existing silhouette.
  * A range on either side of a prop uses the same tangents as the whole. */
-export function limbShape(knots: readonly Knot[], start = 0, end = knots.length - 1) {
+export function limbShape(knots: readonly Knot[], start = 0, end = knots.length - 1, inset = 0) {
   const path = new Path2D();
   let x = 0,
     y = 0,
@@ -103,7 +103,7 @@ export function limbShape(knots: readonly Knot[], start = 0, end = knots.length 
     const p = knots[i]!;
     const u = p.x,
       v = p.y,
-      w = p.r;
+      w = Math.max(1e-4, p.r - inset);
     const dx = u - x,
       dy = v - y,
       d = Math.hypot(dx, dy);

@@ -1980,7 +1980,7 @@ function paintBody(c: C2, f: FurPalette, slim: number) {
   // the cream: the body's front from the throat to the floor, itself the front contour; its rear edge an S (two soft
   // points of fur on the chest, then back over the belly to the front of the haunch), so it still shows past a resting arm
   const belly = S([
-    [48, -250], [44, -214], [43, -202], [33, -189], [40, -182], [30, -167], [36, -160], [31, -130], [22, -98], [15, -66], [11, -36], [12, -8], [28, 16],
+    [61, -250], [64, -214], [66, -202], [58, -186], [64, -191], [56, -167], [59, -172], [41, -128], [22, -98], [15, -66], [11, -36], [12, -8], [28, 16],
     [60, 34], [140, 34], [140, -250],
   ]);
   c.fillStyle = T.cream; c.fill(belly);
@@ -2155,18 +2155,24 @@ function paintPaw(c: C2, f: FurPalette, point: number, curl = 0, pad = 0) {
         },
       };
   shape.moveTo(-16, 0);
-  shape.bezierCurveTo(-16, -13, -7, v(-18.5, -15, -21), 5, v(-18, -17, -21));
+  shape.bezierCurveTo(-16, -10.5, -6, v(-16.9, -15, -21), 5, v(-18.3, -17, -21));
   shape.bezierCurveTo(v(18, 16, 21), v(-17.2, -18, -24), v(28, 21, 30), v(-16, -13, -16), v(34, 27, 34), -12);
   shape.bezierCurveTo(v(36, 31, 37), v(-10, -11, -9), v(36, 32), v(-7.4, -11), v(34, 34, 35), v(-6, -10));
   shape.bezierCurveTo(v(36.2, 43, 37), v(-5, -9, -5), v(38, 56), v(-2.7, -6), v(38, 56), 0);
   shape.bezierCurveTo(v(38, 56), v(5, 8, 4), v(36, 38, 35), v(7, 4.5, 8), v(32, 31, 31), v(6.3, 4, 5));
   shape.bezierCurveTo(v(32.5, 37, 33), v(10, 9, 15), v(30, 31, 26), v(12.5, 16, 18), v(27, 27, 22), v(14, 15, 12));
   shape.bezierCurveTo(v(24, 28, 17), v(15.5, 21, 7), v(20, 21, 12), v(17, 22, 7), v(14, 17, 9), v(18, 22, 11));
-  shape.bezierCurveTo(0, v(20, 22), -16, 18, -16, 0);
-  const tone = c.createLinearGradient(1, -3, v(39, 56), 5);
-  tone.addColorStop(0, T.mid);
-  tone.addColorStop(0.38, mixs(T.mid, T.plane, 0.31));
-  tone.addColorStop(1, mixs(T.plane, T.crease, 0.68));
+  shape.bezierCurveTo(0, v(19, 22), -16, 13, -16, 0);
+  // Feather the hidden overlap inside the wrist, where the palm
+  // takes over from the sleeve. Keep the full grip and all three
+  // fingers solid even over the nearer edge of a carried object.
+  const end = v(39, 56);
+  const tone = c.createLinearGradient(-16, 0, end, 0);
+  tone.addColorStop(0, css(T.mid, 0));
+  tone.addColorStop(10/(16+end), css(T.mid,.62));
+  tone.addColorStop(16/(16+end), mixs(T.mid,T.plane,.11));
+  tone.addColorStop(.58, mixs(T.mid, T.plane, .42));
+  tone.addColorStop(1, mixs(T.plane, T.crease, 0.86));
   c.save();
   c.fillStyle = tone;
   c.fill(paw);
@@ -2180,7 +2186,8 @@ function paintPaw(c: C2, f: FurPalette, point: number, curl = 0, pad = 0) {
   // Taper the contour out at the wrist where the sleeve meets it.
   const edge = c.createLinearGradient(4, -1, 32, 1);
   edge.addColorStop(0, css(line, 0));
-  edge.addColorStop(1, css(line, .39 + .39 * d));
+  edge.addColorStop(.5, css(line,.38));
+  edge.addColorStop(1, css(line, .78));
   c.lineWidth = 2.3;
   c.strokeStyle = edge;
   c.stroke(paw);
@@ -2270,12 +2277,15 @@ function frontThigh(slim: number, c: C2, away: number, paint: (shape: Path2D) =>
   c.clip(frontShape(slim));
   c.scale(slim, 1);
   const p = new Path2D();
-  const x = 88 + 13 * away, y = -111 + 4 * away;
+  const x = 88 + 7 * away, y = -111 + 4 * away;
   p.moveTo(x,y);
   p.bezierCurveTo(120,y,136,-84,136,-57);
-  p.bezierCurveTo(136,-17,115,3,84,3);
-  p.bezierCurveTo(69,3,66,-7,61 + 2 * away,-23);
-  p.bezierCurveTo(51 + 56 * away,-48,46 + 23 * away,y,x,y);
+  p.bezierCurveTo(136,-17,115,3,84 - 49 * away,3);
+  // At the far heel the same line turns *under* the belly. Both
+  // adjacent controls travel with the join through the turn.
+  p.bezierCurveTo(69 - 50 * away,3,66 - 34 * away,-7 + 6 * away,61 - 5 * away,-23);
+  p.bezierCurveTo(51 + 53 * away,-55 + 2 * away,46 + 36 * away,y,x,y);
+  p.closePath();
   paint(p);
   c.restore();
 }
@@ -2291,6 +2301,7 @@ function paintThighFront(c: C2, f: FurPalette, slim: number, away = 0) {
     c.restore();
     c.fillStyle = css(f.deep,.49);
     c.fill(new Path2D('M46 -47 Q56 -27 86 -26 Q113 -28 137 -58 L147 19H38Z'));
+    if (away) gradL(c,51,-14,109,-46,[[0,css(T.crease,.8*away)],[1,css(f.deep,.19*away)]]);
     gradE(c, 120,-100,40,49,[[0,css(T.rim,.69)], [1,css(T.rim,0)]]);
     crescent(c, moved(frontShape(1), -5, 3), mixs(f.light,f.tailStrand,.35));
     c.strokeStyle = css(digitTone(f), .36 + .41 * away); c.lineWidth = 2; c.stroke(shape);
@@ -2333,29 +2344,48 @@ function paintFoot(c: C2, f: FurPalette, suit = false) {
 /** A hind foot from the front (reference 01), origin the middle of its sole: a broad flat-soled paw toward us, a
  * step darker than the lit fur, three toes told by two curved lines from its top to notches in the sole, a thin deep
  * wedge along its top where it tucks under the haunch. */
-function paintFootFront(c: C2, f: FurPalette, turn = 0, suit = false) {
+function paintFootFront(c: C2, f: FurPalette, turn = 0, suit = false, behind = 0) {
   const T = furTones(f);
   // Roll the toes toward the nose while keeping the heel and sole planted.
   const a = 17.2 * turn, b = 13.5 * turn;
-  const foot = smooth([[-38 - .24 * a, -1], [-40, -12 + .36 * a], [-31.5, -24 + .58 * a], [-13, -29 + .23 * a], [13, -29], [31.5 + .25 * a, -24],
+  const foot = smooth([[-38 - .1 * a, -1 - .09 * a], [-40, -12 - .09 * a], [-31.5 - .13*a, -24 + .12 * a], [-13, -29 + .2 * a], [13, -29], [31.5 + .25 * a, -24],
     [40 + .32 * a, -12], [37 + .4 * a, -1], [28 + .5 * a, 0],
     [14.6 + b, 0], [12.4 + b, -1.5], [10.2 + b, 0], [-10.2 + a, 0], [-12.4 + a, -1.5], [-14.6 + a, 0], [-28, 0]], true, .45);
-  if (suit) return paintBoot(c, foot, 0);
+  c.save();
+  if (turn > 0) {
+    // Where the receding foot rises behind the belly only the
+    // outer toes are visible. Carry the same arc into the heel.
+    const m = -54 + turn * (11 + 32 * behind), clip = new Path2D();
+    clip.moveTo(50,-40);
+    clip.lineTo(50,4);
+    clip.lineTo(m+4,4);
+    clip.bezierCurveTo(m+4,-4,m+21*turn,-18,m+26*turn,-40);
+    clip.closePath();
+    c.clip(clip);
+  }
+  if (suit) { paintBoot(c, foot, 0); c.restore(); return; }
   c.fillStyle = css(T.crease,.79 * (1 - Math.max(0,turn))); c.fill(smooth([[-34, -18], [-19.5, -30], [0, -32], [19.5, -30], [34, -18], [17, -24], [0, -26], [-17, -24]], true, 0.5));
   c.save(); c.clip(foot);
   gradL(c, -10, -30, 5, 0, [[0, mixs(T.mid,T.lit,.75)], [.57, pawTone(f)], [1, T.crease]]);
-  if (a > 0) gradL(c, -36, 0, 36, 0, [[0, css(f.deep,.97*turn)], [.58,css(f.deep,.21*turn)], [1,css(T.lit,.47*turn)]]);
+  if (a > 0) {
+    gradL(c,-19,-20,27,-6,[[0,css(T.crease,turn)],[1,css(T.lit,.35*turn)]]);
+    c.fillStyle = css(pawTone(f),turn);
+    c.fill(new Path2D('M-8 -39 H48 V2 H2 Q6 -26 -13 -28Z'));
+    c.fillStyle = css(T.crease,.84 * turn);
+    c.fill(new Path2D('M-43 -30 Q-2 -24 2 3 H-43Z'));
+  }
   // Three rounds, each one catching the light above its crease. The
   // shadow of the sole tapers into the same notches as the toes.
   c.fillStyle = css(T.plane, .42 * (1 - Math.max(0,turn)));
   for (const x of [-27, 0, 27]) c.fill(ell(x + b, -5, 11, 15, .35));
-  c.fillStyle = css(T.rim, .7);
+  c.fillStyle = css(T.rim, .74 * (1-.69*Math.max(0,turn)));
   c.fill(wedge([-40 + a, -10], [-33 + a, -30], [-9 + a, -29], 2.8));
   c.fill(wedge([11 + b, -22], [19 + b, -30], [30 + b, -22], 1.96));
   c.fillStyle = digitTone(f);
-  c.fill(wedge([-22 + 1.57*a, -26 + .21 * a], [-11 + .67*a, -21], [-12.4 + a, .4], 2.25, .73));
-  c.fill(wedge([4 + 2.14*b, -29], [13 + .54*b, -24], [12.4 + b, .4], 2.38, .67));
-  c.strokeStyle = css(digitTone(f), .86); c.lineWidth = 1.65; c.stroke(foot);
+  c.fill(wedge([-22 + .91*a, -29 + .035 * a], [-11 + .99*a, -22], [-12.4 + a, .4], 2.25, .73));
+  c.fill(wedge([4 + .67*b, -29], [13 + 1.05*b, -21], [12.4 + b, .4], 2.38, .67));
+  c.strokeStyle = css(digitTone(f), .95); c.lineWidth = 1.72; c.stroke(foot);
+  c.restore();
   c.restore();
 }
 
@@ -2770,7 +2800,8 @@ function paintSleeve(
   knots: Knot[],
   front: boolean,
   out: number,
-  part: number
+  part: number,
+  shoulder = false
 ) {
   const T = furTones(f),
     mid = suit ? GEAR.suitLit : T.mid;
@@ -2787,7 +2818,7 @@ function paintSleeve(
   const across = front ? smootherstep(40, 112, -out * (wx - x)) : 0;
   const full = part ? limbShape(knots) : hull;
   const lx = front ? lerp(0.251 * out, -0.38 * out, across) : 0.16;
-  const ly = -0.319 - 0.166 * across;
+  const ly = -0.396 - 0.109 * across;
   let pad = 0;
   for (const k of knots) pad = Math.max(pad, k.r + 1);
   const left = Math.min(x, ex, wx) - pad,
@@ -2802,6 +2833,20 @@ function paintSleeve(
   if (!suit) {
     // A single plane under the limb, and one uninterrupted lighter
     // mass above it. Let the tones meet at the wrist and at the root.
+    // A fine dark return under the fur. Narrow the entire union
+    // before painting the light. Stroking the individual tangent
+    // arcs would leave a line at every bend, and on a split sleeve.
+    const border = c.createLinearGradient(x,y,wx,wy);
+    const ink = digitTone(f);
+    border.addColorStop(0,mixs(T.mid,T.crease,.42));
+    border.addColorStop(.39,T.plane);
+    border.addColorStop(.61,mixs(T.crease,ink,.38));
+    border.addColorStop(.84,mixs(T.crease,ink,.27));
+    border.addColorStop(.97,T.plane);
+    border.addColorStop(1,T.mid);
+    flood(border);
+    c.save();
+    c.clip(limbShape(knots,0,m,1.14));
     const shade = c.createRadialGradient(wx, wy, 6, wx, wy, 1.73 * r);
     shade.addColorStop(0, T.mid);
     shade.addColorStop(1, mixs(T.plane, T.mid, 0.18));
@@ -2814,17 +2859,17 @@ function paintSleeve(
     const band = c.createLinearGradient(x, y, wx, wy);
     band.addColorStop(0, mixs(T.mid, T.crease, .43 + .071 * across));
     band.addColorStop(0.4, mixs(T.mid, T.plane, 0.114 * across));
-    band.addColorStop(0.62, mixs(T.mid, T.lit, .36));
-    band.addColorStop(0.84, T.mid);
-    band.addColorStop(1, T.mid);
+    band.addColorStop(0.62, mixs(T.mid, T.lit, .17));
+    band.addColorStop(0.84, mixs(T.mid,T.plane,.24));
+    band.addColorStop(1, mixs(T.mid,T.plane,.12));
     flood(band);
     const turn = smootherstep(0.46, 1.12, q / Math.max(1e-6, l1 + l2));
     // The bright edge rides along the outside of the same outline.
     c.save();
     const rim = c.createLinearGradient(x, y, wx, wy);
     rim.addColorStop(0, css(T.rim, 0));
-    rim.addColorStop(0.39, css(T.rim, 0.73 + 0.18 * turn));
-    rim.addColorStop(0.65, css(T.rim, 0.36 + 0.36 * turn));
+    rim.addColorStop(0.39, css(T.rim, 0.57 + 0.26 * turn));
+    rim.addColorStop(0.65, css(T.rim, 0.21 + 0.42 * turn));
     rim.addColorStop(0.85, css(T.rim, 0));
     rim.addColorStop(1, css(T.rim, 0));
     flood(rim);
@@ -2886,12 +2931,13 @@ function paintSleeve(
       curl.moveTo(-0.36, -0.48);
       curl.bezierCurveTo(-0.04, -1.02, 0.43, -1.18, n, -0.54);
       curl.bezierCurveTo(0.58, -0.89, 0.16, -0.88, -0.36, -0.48);
-      c.fillStyle = css(T.rim, 0.48);
+      c.fillStyle = css(T.rim, 0.35);
       c.fill(curl);
       c.fillStyle = css(T.rim, 0.22);
       c.fill(wedge([-0.26, -0.89], [0.12, -1.04], [0.63, -0.87], 0.033, 0.5));
       c.restore();
     }
+    c.restore();
     c.restore();
   } else {
     // Reflected light travels along the outer sleeve. The cuff sits
@@ -2931,6 +2977,14 @@ function paintSleeve(
         cloth();
       }
     }
+  }
+  if (shoulder) {
+    // Continue the torso's colour over the upper arm, including
+    // the edge that crosses the cream. The arm stays opaque.
+    const fur = mixs(T.mid,f.light,.258);
+    gradE(c,x - 11,y - 9,63,58,[
+      [0,fur], [.53,css(fur,.999)], [.8,css(T.mid,.4)], [1,css(T.mid,0)],
+    ]);
   }
   c.restore();
 }
@@ -3300,9 +3354,9 @@ export class Squirrel {
           // moves behind the chest. The two wrists travel together.
           const wrap = quarter * (1 - .7 * fold);
           I[0][0] += out * (4 + 7 * this.slim + (out < 0 ? 11 : -5) * wrap);
-          I[0][1] += 2 - 7 * wrap;
-          I[1][0] += out * 7 * this.slim;
-          I[1][1] += 2 - 5 * wrap;
+          I[0][1] -= 9 - 1.5 * fold + 7 * wrap;
+          I[1][0] += out * (5.9 + 1.9 * quarter) * this.slim;
+          I[1][1] -= 8.5 - 4.5 * fold + 10 * wrap;
         }
         const Q = w < 1 ? place(armFront(a, out), 1, 1) : null;
         [elbow, wrist] = I && Q ? armBetween(sh, Q, I, w, out) : (I ?? Q)!;
@@ -3834,8 +3888,8 @@ export class Squirrel {
             const u = i / (knots.length - 1);
             // u³(1−u) has its maximum 27/256 at u = 3/4.
             const weight = tuck * u * u * u * (1 - u) * (256 / 27);
-            K.y -= 2.35 * weight;
-            K.r += 2.51 * weight;
+            K.y -= 8.59 * weight;
+            K.r += 5.26 * weight;
           }
         }
         limbs.set(A, knots);
@@ -3845,7 +3899,7 @@ export class Squirrel {
     // Keep the upper arm behind the face. A raised forearm can then come
     // forward over the cheek, driven by the very same elbow and wrist.
     const reach = R.armN.wrist[0] - R.armN.sh[0];
-    const hanging = smootherstep(52, 94, R.armN.wrist[1] - R.armN.sh[1]) * smootherstep(-15, 12, reach);
+    const hanging = smootherstep(33, 80, R.armN.wrist[1] - R.armN.sh[1]) * smootherstep(-15, 12, reach);
     // The back shoulder can disappear behind the chest. As the elbow
     // wraps around a prop the forearm comes in front of the chest again.
     // Cutting that wrist away left the fingers floating on the glass.
@@ -3865,7 +3919,8 @@ export class Squirrel {
         const scale = size / 208;
         const arm = st.redraw(208, 208, 104, 104, this.res, c => {
           c.scale(1 / scale, 1 / scale); c.translate(-x, -y);
-          paintSleeve(c, this.spec.fur, !!g.suit, A, K, front, out, part);
+          paintSleeve(c, this.spec.fur, !!g.suit, A, K, front, out, part,
+            !front && !back && out > 0 && !g.suit && !g.vest && !!P2.body && part !== 2);
           // At three quarters the outward arm leaves from behind the chest.
           // Only tuck it back while it reaches clear, never on a folded pose.
           // A far shoulder rolls behind the chest on an outward reach.
@@ -3878,7 +3933,7 @@ export class Squirrel {
             c.fillStyle = '#000'; c.fill(frontShape(this.slim));
           }
         }, undefined, [this, front, out, part, k, ...A.sh, ...A.elbow, ...A.wrist, A.aPaw, A.hang,
-          tuck, ...R.root, R.lean, R.sy, !!P2.front]);
+          tuck, ...R.root, R.lean, R.sy, !!P2.front, !!P2.body, back]);
         put(arm, [x,y], 0, { scale, tint: tn, alpha, srcRim: g.suit ? .46 : 0 });
       }
       if (part === 1) return;
@@ -4059,8 +4114,9 @@ export class Squirrel {
         }
         // (flat on their soles: the sole is the art's lower edge)
         const turn = R.quarter;
+        const behind = smootherstep(0,-15,R.legN.heel[1] - (p.grade ?? 0) * R.legN.heel[0] - p.dy);
         const feet = !turn || !P2.footFront ? P2.footFront : st.redraw(92, 40, 46, 38, this.res,
-          c => paintFootFront(c, this.spec.fur, turn, g.suit), 0, [this, turn, g.suit]);
+          c => paintFootFront(c, this.spec.fur, turn, g.suit, behind), 0, [this, turn, g.suit, behind]);
         const otherFoot = !turn || !feet ? feet : st.redraw(92, 40, 46, 38, this.res,
           c => paintFootFront(c, this.spec.fur, -.32 * turn, g.suit), 0, [this, -.32 * turn, g.suit]);
         put(otherFoot, R.legF.heel, R.legF.footA, { sx: -(1 - .06 * turn), sy: 1 + .15 * turn });
