@@ -406,8 +406,8 @@ export class Vista {
     this.sky.draw(st,t);
     st.sprite(this.ridge,0,0,{depth:depth*1.68,blur:blur+.23,haze:.09});
     st.sprite(this.city,0,0,{depth,haze:.04,blur});
-    st.reflect(960,y+1,2640,398,{depth,alpha:.46,blur:2.1,stretch:1.37});
-    this.rail?.draw(st,t,{depth:depth*.89,blur,speed:o.train});
+    this.rail?.draw(st,t,{depth,blur,speed:o.train});
+    st.reflect(960,y+1,2640,363,{depth,alpha:.41,blur:1.46,stretch:1.3,waterTime:t});
     st.sprite(this.banks,0,0,{depth:depth*.74,haze:.05,blur:blur*.71});
     for(let i=0;i<4;i++)drawGlints(st,this.R,this.centre,y+79+i*112,288+176*i,139,t,{
       n:40,seed:79+i,depth,k:.41,streak:0,color:i%2?k.waterLit:k.lampLight,len:11+i*4});

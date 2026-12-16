@@ -290,24 +290,36 @@ export class Stage implements ArtOwner {
   // angle grows without bound, and repainting one canvas under a pending batch
   // changes earlier draws. Reuse one surface per simultaneous drawing instead.
   private drawings = new Map<string, { next: number; ready: number; slots: Art[] }>();
-  redraw(w: number, h: number, x: number, y: number, res: number, paint: (c: CanvasRenderingContext2D) => void, rim?: number): Art {
+  private inputs = new WeakMap<Art, readonly unknown[]>();
+  /** An optional list of all the painter's inputs skips an identical
+   * repaint. Only compare the last use of this slot. No rounding a turn
+   * or sharing a pending drawing between two actors. */
+  redraw(w: number, h: number, x: number, y: number, res: number, paint: (c: CanvasRenderingContext2D) => void, rim?: number, inputs?: readonly unknown[]): Art {
     const key = [w, h, res].join('/');
     let pool = this.drawings.get(key);
     if (!pool) this.drawings.set(key, pool = { next: 0, ready: 0, slots: [] });
     const idx = pool.next++;
-    const a = pool.slots[idx] ??= bake(w, h, () => {}, { res });
+    const a = pool.slots[idx] ??= bake(w, h, () => {}, { res, live: true });
     // Upload before painting, also on the first use after eviction. On some
     // GPUs the first upload rounds a few edge pixels differently from later
     // updates. Keep that step out of the frame the viewer sees.
     if (idx === pool.ready) {
       this.renderer.initTexture(a.tex);
       pool.ready++;
+    } else if (inputs && a.ax === x / w && a.ay === y / h) {
+      const prev = this.inputs.get(a);
+      if (prev && inputs.length === prev.length && inputs.every((v,i) => v === prev[i])) {
+        a.rim = rim;
+        return a;
+      }
     }
+    this.inputs.delete(a);
     a.ax = x / w; a.ay = y / h; a.rim = rim;
     const cv = a.tex.image as HTMLCanvasElement, c = cv.getContext('2d')!;
     c.clearRect(0, 0, w + 2 * a.pad + 1, h + 2 * a.pad + 1);
     c.save(); c.beginPath(); c.translate(x + a.pad, y + a.pad);
     try { paint(c); } finally { c.restore(); }
+    if (inputs) this.inputs.set(a, inputs.slice());
     a.tex.needsUpdate = true;
     return a;
   }
@@ -408,8 +420,9 @@ export class Stage implements ArtOwner {
   private strip?: THREE.WebGLRenderTarget;
   /** A glossy floor under an actor or a machine. After drawing it, reflect the
    * pixels already there, from (x,y) at the feet down h, across w centred on x.
-   * Includes the backdrop in that rectangle. Draw foreground objects afterwards. */
-  reflect(x: number, y: number, w: number, h: number, o: DrawOpts & { blur?: number; stretch?: number } = {}) {
+   * Includes the backdrop in that rectangle. Draw foreground objects afterwards.
+   * Pass waterTime in seconds for a broken reflection on a rippling surface. */
+  reflect(x: number, y: number, w: number, h: number, o: DrawOpts & { blur?: number; stretch?: number; waterTime?: number } = {}) {
     if (!this.out || !(w > 0 && h > 0) || o.alpha === 0) return;
     this.flush();
     const [cx, cy, s] = this.proj(x, y, o.depth ?? 1, o.screen);
@@ -429,6 +442,7 @@ export class Stage implements ArtOwner {
     glaze.u.strip!.value = strip.texture;
     glaze.u.strength!.value = clamp(o.alpha ?? 0.36);
     glaze.u.blur!.value = (o.blur ?? 3) * SCALE;
+    glaze.u.water!.value.set(o.waterTime ?? 0, o.waterTime === undefined ? 0 : w, h, 1 / w);
     glaze.u.clip!.value.set(...this.clipOf(o));
     glaze.render(this.renderer, this.out);
     glaze.u.strip!.value = null;

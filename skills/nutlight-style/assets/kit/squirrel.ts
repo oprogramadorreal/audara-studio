@@ -1585,7 +1585,7 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
 }
 /** Eye whites stay in their sockets. Only the irises track a target. The top and bottom
  * edges meet at the same curve when shut, so a blink works even over a raised cheek. */
-function paintFeatures(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, glasses: boolean, catchlight: EyeLight) {
+function paintFeatures(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, glasses: boolean, catchlight?: EyeLight) {
   const lift = clamp(ex.lidL + LIDS.cheek * ex.cheek);
   const blink = clamp((1 - p.eye) / LIDS.shut);
   const wide = 1 + 0.1 * clamp(ex.wide) + 0.6 * Math.max(0, p.eye - 1);
@@ -1640,7 +1640,7 @@ function paintFeatures(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, gl
       c.save(); c.clip(ell(dx, dy, 22.4 + 1.6 * turnEye, 25.8));
       gradL(c, dx, dy - 24, dx, dy + 26, [[0, f.eye], [.45, f.iris], [.89, mixs(f.irisRing, f.shade, .33)], [1, f.irisRing]]);
       c.fillStyle = f.eye; c.fill(ell(dx + (.7 + 1.3 * tucked) * inner, dy - 2.8, 18.4, 20.9));
-      catchlight(c, [e.x + dx * rx / 29, e.y + dy * ry / 32], dx, dy);
+      catchlight?.(c, [e.x + dx * rx / 29, e.y + dy * ry / 32], dx, dy);
       c.fillStyle = f.glint; c.fill(ell(dx + 7 - 2.5 * turnEye, dy - 13, 4.7, 5.5, .6));
       c.fillStyle = css(f.glint, .8 * turnEye);
       c.fill(ell(dx - 13, dy - 10, 3.3, 1.65, .5));
@@ -2860,7 +2860,7 @@ export class Squirrel {
     for (const [key, w, h, px, py, paint, rim = 0] of L) {
       const draw = (c: C2) => { c.save(); c.translate(px, py); paint(c); c.restore(); };
       const anchor: Pt = [px / w, py / h];
-      arts[key] = separate.has(key) ? bake(w, h, draw, { anchor, res: this.res, rim }) :
+      arts[key] = separate.has(key) ? bake(w, h, draw, { anchor, res: this.res, rim, live: true }) :
         A.add(w, h, draw, { anchor, pad: PAD, rim });
     }
     arts.tailBack = arts.tail!; // (the seated tail is the same art, drawn a step smaller: TAIL_BACK_K)
@@ -3339,7 +3339,7 @@ export class Squirrel {
     // Keep the baked drawing's light and anchor on every in-between.
     const turned = (a: Art | undefined, paint: (c: C2, slim: number, turn: number) => void) => {
       if (!a || !R.quarter) return a;
-      return st.redraw(a.w, a.h, a.ax * a.w, a.ay * a.h, this.res, c => paint(c, this.slim, R.quarter), a.rim);
+      return st.redraw(a.w, a.h, a.ax * a.w, a.ay * a.h, this.res, c => paint(c, this.slim, R.quarter), a.rim, [a, R.quarter]);
     };
     const breast = front && !g.suit ? (R.quarter === 1 ? P2.quarter :
       turned(P2.front, (c, slim, turn) => paintFront(c, this.spec.fur, slim, turn))) : undefined;
@@ -3414,12 +3414,11 @@ export class Squirrel {
     if (front) for (const A of [R.armF, R.armN]) armCastTail(A, A === R.armN ? rk : rkF, this.tailRot(p, R.lean, back), tk / Math.sqrt(curl), tk * curl);
     const hk = this.headK, ex = exprOf(p);
     const hand = (finger: number, curl = 0) => !finger && !curl ? P2.paw : finger === 1 || !P2.paw ? P2.pawPoint :
-      st.redraw(84, 48, 18, 24, this.res, c => paintPaw(c, this.spec.fur, finger, curl));
+      st.redraw(84, 48, 18, 24, this.res, c => paintPaw(c, this.spec.fur, finger, curl), 0, [this, finger, curl]);
     const pawN = hand(fingerOut(p.pointN), p.armN.curl), pawF = hand(fingerOut(p.pointF), p.armF.curl);
     // Reflections ride the iris. Paint them inside its clip and the socket
     // so both the glance and the closing lid carry them out of sight.
-    const catchlight: EyeLight = (c, iris, dx, dy) => {
-      if (!sources) return;
+    const catchlight: EyeLight | undefined = !sources ? undefined : (c, iris, dx, dy) => {
       const q = R.onHead(iris);
       const cr = Math.cos(st.cam.rot), sr = Math.sin(st.cam.rot);
       for (const n of srcNear(x + face * q[0] * s, y + q[1] * s)) {
@@ -3453,9 +3452,9 @@ export class Squirrel {
         // (flat on their soles: the sole is the art's lower edge)
         const turn = R.quarter;
         const feet = !turn || !P2.footFront ? P2.footFront : st.redraw(92, 40, 46, 38, this.res,
-          c => paintFootFront(c, this.spec.fur, turn, g.suit));
+          c => paintFootFront(c, this.spec.fur, turn, g.suit), 0, [this, turn, g.suit]);
         const otherFoot = !turn || !feet ? feet : st.redraw(92, 40, 46, 38, this.res,
-          c => paintFootFront(c, this.spec.fur, -.32 * turn, g.suit));
+          c => paintFootFront(c, this.spec.fur, -.32 * turn, g.suit), 0, [this, -.32 * turn, g.suit]);
         put(otherFoot, R.legF.heel, 0, { sx: -(1 - .06 * turn), sy: 1 + .14 * turn });
         put(feet, R.legN.heel, 0, { sx: 1 + .28 * turn });
       }
@@ -3524,7 +3523,7 @@ export class Squirrel {
   }
 
   /** The head showing at the pose's turn, with its face and headgear projected together. */
-  private drawHead(st: Stage, put: PutFn, R: ReturnType<Squirrel['solve']>, p: SqPose, ex: Expr, front: boolean, hk: number, catchlight: EyeLight) {
+  private drawHead(st: Stage, put: PutFn, R: ReturnType<Squirrel['solve']>, p: SqPose, ex: Expr, front: boolean, hk: number, catchlight?: EyeLight) {
     // (a bake whose head parts were dropped, a scene's arm-only second pass, draws no head)
     if (!this.parts.earN) return;
     const G = faceAt(p.turn, front);
@@ -3553,7 +3552,7 @@ export class Squirrel {
       const contour = paintHeadAt(c, f, G, eyeSpots(G), !this.spec.tuft);
       c.clip(contour);
       paintFeatures(c, f, G, ex, p, !!g.glasses, catchlight);
-    }, 0.45);
+    }, .45, catchlight ? undefined : [this, G.yaw, p.eye, p.mouth, ...EXPR_KEYS.map(key => ex[key])]);
     put(face, R.neck, R.headA, { scale: hk });
     if (g.glasses && P2.lensT && P2.bar) {
       const [eN, eF] = G.eyes as [FeatT, FeatT], rL = LENS_T;
@@ -3567,7 +3566,7 @@ export class Squirrel {
     }
     if (P2.tuft && !g.hat && !g.cap) put(P2.tuft, R.onHead(G.tuft), R.headA - 0.12 * G.ps, { scale: hk });
     if (g.hat || g.cap) {
-      const hat = st.redraw(314, 152, 140, 248, this.res, c => g.hat ? paintHatT(c, G) : paintCapT(c, G), 0.4);
+      const hat = st.redraw(314, 152, 140, 248, this.res, c => g.hat ? paintHatT(c, G) : paintCapT(c, G), 0.4, [this, G.yaw, g.hat]);
       put(hat, R.neck, R.headA, { scale: hk });
     }
   }

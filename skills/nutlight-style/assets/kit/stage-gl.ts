@@ -766,12 +766,23 @@ export function reflectionPasses() {
     in vec2 vPx; in vec2 vQ;
     uniform sampler2D strip;
     uniform float strength, blur;
+    uniform vec4 water;
     ${CLIP_GLSL}
     uniform vec4 clip;
     out vec4 fragColor;
     void main() {
       float d = 0.5 + 0.5 * vQ.y;
       vec2 uv = vec2(0.5 + 0.5 * vQ.x, 1.0 - d);
+      if (water.y > 0.0) {
+        // Local coordinates follow the water when the camera moves. Close
+        // to shore the same waves are tighter and the displacement dies out.
+        float t = water.x;
+        vec2 p = vec2(uv.x * water.y * 0.024, water.z * log(1.0+d) * 0.25);
+        float a = snoise(p + vec2(0.33, 0.71)*t);
+        float b = snoise(p*vec2(0.52,0.63) - vec2(0.59, 0.29)*t);
+        float k = smoothstep(0.0,0.14,d) * (0.4 + d);
+        uv += k * vec2((a+0.48*b)*water.w*12.0, b*0.094+a*0.05);
+      }
       vec2 r = blur * d / vec2(textureSize(strip, 0));
       vec4 s = texture(strip, uv) * 0.32;
       s += (texture(strip, uv + r) + texture(strip, uv - r)
@@ -779,6 +790,6 @@ export function reflectionPasses() {
       float a = strength * s.a * (1.0 - smoothstep(0.0, 1.0, d)) *
                 (1.0 - smoothstep(0.68, 1.0, abs(vQ.x))) * clipMask(vPx, clip);
       fragColor = vec4(s.rgb * a, a);
-    }`, { strip: { value: null }, strength: f1(), blur: f1(), clip: { value: new THREE.Vector4() } });
+    }`, { strip: { value: null }, strength: f1(), blur: f1(), clip: { value: new THREE.Vector4() }, water: { value: new THREE.Vector4() } });
   return { grab, glaze };
 }

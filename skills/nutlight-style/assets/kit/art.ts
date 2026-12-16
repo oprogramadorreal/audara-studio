@@ -36,6 +36,9 @@ export interface Art {
   ox?: number; oy?: number;
 }
 export interface BakeOpts {
+  /** This painting is uploaded often and never read back on the CPU.
+   * Let the browser keep its canvas on the GPU. */
+  live?: boolean;
   /** texels per art px over the output scale (default 1; 2 for art the camera pushes into, 0.5 for soft far layers) */
   res?: number;
   /** transparent margin (art px, default 6): room for the rim tap, soft edges and blur */
@@ -81,7 +84,7 @@ function texOf(cv: HTMLCanvasElement) {
 export function bake<T = unknown>(w: number, h: number, draw: (c: CanvasRenderingContext2D) => T, o: BakeOpts = {}): Art {
   const res = (o.res ?? 1) * SCALE, pad = o.pad ?? 6;
   const cv = makeCanvas((w + 2 * pad) * res, (h + 2 * pad) * res);
-  const c = scaleContext2D(cv.getContext('2d', { willReadFrequently: true })!, res);
+  const c = scaleContext2D(cv.getContext('2d', { willReadFrequently: !o.live })!, res);
   c.save();
   c.translate(pad, pad);
   const data = draw(c);
