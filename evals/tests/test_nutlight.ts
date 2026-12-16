@@ -748,6 +748,34 @@ if (project) {
       }
     }
   }
+  // A near mark can put the wrist almost on the shoulder. The tip
+  // lands even then, while both elbow and head run through the block.
+  // Ask the body to take up the motion before pinning the hand.
+  for (const face of [-1,1]) {
+    const o={face,scale:1.035};
+    const original={...POSE.stand,turn:1,pointN:1};
+    const rest=actor.joints(0,0,original,o);
+    let previous, caught=0;
+    rehearse(0,9,t=>{
+      const k=smootherstep(.3,1.17,t)*(1-smootherstep(7.66,8.6,t));
+      const x=face*(132+19*Math.sin(t*3.1)), y=-180+46*Math.sin(t*1.78);
+      const box=new Solid([x+36*(face-1),y-68.5],[x+36*(face+1),y+68.5]);
+      const target=box.surface([face>0?0:1,.5]);
+      const p=alive(original,t,12);
+      const lock=pin(actor,[0,0],p,target,o,{brace:true,weight:k});
+      const j=actor.joints(0,0,lock,o);
+      for (const heel of ['heelN','heelF']) close(dist(j[heel],rest[heel]),0);
+      assert.deepEqual(box.crossings(actor.bounds(0,0,lock,o)),[], 'press at '+t);
+      assert.deepEqual(checkArms(j,previous,{wrist:1.27,elbow:2.39,step:.12}),[]);
+      if (k===1) {
+        close(dist(j.tip,[x,y]),0);
+        const rigid=pin(actor,[0,0],p,target,o);
+        if (box.crossings(actor.bounds(0,0,rigid,o)).includes('armN')) caught++;
+      }
+      previous=j;
+    });
+    assert.ok(caught>0);
+  }
   let step = 0, prev, elbow=0, pe;
   for(let i=0;i<=720;i++){
     const t=i/120;
@@ -981,6 +1009,35 @@ if (project) {
       const q=card.point(j['heel'+id]).project(eye);
       close(q.x,at.x);close(q.y,at.y);
     }
+  }
+  // In profile the leg joint sits above the floor. Its two different
+  // ankle heights put both actual soles on the same support line.
+  for(const face of [1,-1]){
+    const route=Path.line({x:-face*.8,y:-2},{x:face*.8,y:-1.2});
+    for(let i=0;i<=360;i++){
+      const t=i/120;
+      parent.position.y=.14*Math.sin(t);
+      parent.rotation.y=.24*Math.cos(t);
+      eye.position.set(.86*Math.sin(t),1.92+.18*t,6.582-t*.18);
+      eye.lookAt(.7,.87,-1);eye.updateMatrixWorld();
+      card.upright(eye);
+      const o={view:'side',face,ground:ramp};
+      const p=card.walk(actor,route,eye,t,0,3,o);
+      const j=actor.joints(0,0,alive(p,t),o);
+      for(const id of ['N','F']){
+        const mark=card.soles[id==='N'?0:1];
+        if(mark.lift>1e-7)continue;
+        const xy=card.project(eye,mark.ground);
+        const end=parent.worldToLocal(mark.ground.clone());
+        end.x+=face*54*s; end.y=ramp(end.x,end.z);
+        const v=card.project(eye,parent.localToWorld(end));
+        close(j['sole'+id][0],xy[0],.01);
+        close(j['sole'+id][1],xy[1],.01);
+        close(p['foot'+id],Math.atan2(v[1]-xy[1],face*(v[0]-xy[0])),.0001);
+      }
+    }
+    assert.equal(POSE.stand.footN,0);
+    assert.equal(POSE.stand.footF,0);
   }
   parent.position.y=-.32;
   parent.rotation.y=.64;

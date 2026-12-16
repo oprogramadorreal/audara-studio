@@ -276,6 +276,7 @@ export function pin(
   {
     joint = 'tip',
     toward,
+    brace,
     wristLimit,
     weight = 1,
     tolerance = 0.5,
@@ -283,6 +284,10 @@ export function pin(
     clearance = 35 * Math.abs(o.scale ?? 1),
   }: {
     joint?: 'tip' | 'tipF' | 'grip' | 'gripF';
+    /** In profile, let the shoulders make room for a close touch or
+     * lean into a distant one. True follows the approach, or give
+     * a separate 0..1 anticipation. Apply on the first hand only. */
+    brace?: boolean | number;
     /** Optional direction for the fingers, e.g. across a grip. */
     toward?: Pt;
     /** Radians to either side of the forearm for an aimed grip. */
@@ -311,6 +316,10 @@ export function pin(
     if (!Math.hypot(...toward)) throw Error('Give distinct points for the two grips');
     const aim = { angle: Math.atan2(toward[1], face * toward[0]), weight: 1 };
     p = far ? { ...p, touchF: aim } : { ...p, touchN: aim };
+  }
+  if (brace) {
+    const effort = brace === true ? 1 - (1 - weight) ** 2 : brace;
+    p = actor.brace(...origin, ...at, o, p, far ? 'F' : 'N', effort, handle);
   }
   const h = handle
     ? actor.reachGrip(...origin, ...at, o, p, far ? 'F' : 'N', wristLimit)

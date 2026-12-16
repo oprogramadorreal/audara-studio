@@ -2887,6 +2887,8 @@ export interface Joints {
   head: Pt; eye: Pt; nose: Pt; mouth: Pt; pawN: Pt; pawF: Pt; tip: Pt; tipF: Pt; neck: Pt; chest: Pt; tailTop: Pt;
   shoulderN: Pt; shoulderF: Pt; elbowN: Pt; elbowF: Pt; wristN: Pt; wristF: Pt;
   heelN: Pt; heelF: Pt;
+  /** Bottom of each foot. Profile and back heels are inside the leg. */
+  soleN: Pt; soleF: Pt;
   grip: Pt; gripF: Pt;
   /** the scale in use */
   s: number;
@@ -2925,6 +2927,15 @@ const BODY_W = 1.04, HEAD_K = 1.074;
  * above the haunch moves (at 1.08 the neck and the head with it 17 rig units, the shoulders 15, joints().chest 13).
  * Past 1.1 the crown passes the tail's dome, which the references keep above the skull. */
 const TORSO: number = 1.08;
+
+// A standing pear rocks onto a different part of bodyShape as it
+// leans. Support it at sampled tangents, blending into a seated pose.
+function floorRise(p: SqPose, slim: number, lean: number) {
+  const sn = Math.sin(lean)*slim, cs = Math.cos(lean)*p.sy;
+  const bottom = Math.max(-78*sn+6*cs*TORSO, -62*sn+11*cs*TORSO, -40*sn+14*cs*TORSO,
+    22*sn+13*cs*TORSO, 64*sn+6*cs*TORSO, 83*sn-6*cs*TORSO) + SKF.footN[1]*(1-TORSO)*cs;
+  return smootherstep(6,14,p.lift) * roundedFloor(bottom+1.5-p.lift,0,1.1);
+}
 /** The shelf packing of Atlas.add (the same rule), to size the atlas to the parts a character bakes. */
 function packHeight(width: number, sizes: [number, number, number][]): number {
   let x = 0, y = 0, rowH = 0;
@@ -3083,6 +3094,7 @@ export class Squirrel {
     // centre alone would put the downhill edge of the belly below the sole.
     const grade = front ? p.grade ?? 0 : 0;
     if (front) rootT[1] += grade * rootT[0] - 130 * (this.slim * (Math.sin(lean) - grade * Math.cos(lean))) ** 2;
+    else if (!back) rootT[1] -= floorRise(p,this.slim,lean);
     const onBody = (q: Pt): Pt => { const r = rotP([q[0] * this.slim, q[1] * sy], lean); return addP(rootT, r); };
     // (the hips and the tail's root: where they are at any length of the torso)
     const onSeat = (q: Pt): Pt => addP(root, rotP([q[0] * this.slim, q[1] * sy0], front ? 0 : lean));
@@ -3218,7 +3230,9 @@ export class Squirrel {
         if (on !== d) [a, k] = legTo(near, this.slim, [own[0] - r0[0], on + p.dy], hip);
       }
       const heel = addP(hip, heelFrom(a, k));
-      return { hip, a, k, heel: [heel[0], heel[1] - (to ? 0 : step)] as Pt, footA: foot };
+      if (!to) heel[1] -= step;
+      const sole: Pt = [heel[0], heel[1] - restHeel(near,this.slim)[1]];
+      return { hip, a, k, heel, sole, footA: foot };
     };
     const legN = leg(hipN, p.thighN, p.footN, p.stepN, true, p.plantN), legF = leg(hipF, p.thighF, p.footF, p.stepF, false, p.plantF);
     if (front) {
@@ -3234,6 +3248,7 @@ export class Squirrel {
         leg.hip[1] += grade * leg.hip[0];
         const q = p.frontSoles?.[i], w = p.frontSolesWeight ?? 1;
         leg.heel = q ? [lerp(u, q[0], w), lerp(v, q[1], w)] : [u,v];
+        leg.sole = leg.heel;
         leg.footA = Math.atan(grade);
       };
       sole(0, legN, SKF.footN, p.stepN);
@@ -3268,6 +3283,65 @@ export class Squirrel {
     const k = armK(p, arm), d = Math.hypot(pt[0] - sh[0], pt[1] - sh[1]), L1 = upperOf(arm === 'N' ? p.armN : p.armF) * k, L2p = SK.fore * k + SK.paw;
     const short = Math.max(0, d - (L1 + L2p), Math.abs(L2p - L1) - d) * (o.scale ?? 1);
     return { pt, ok: short <= 0.5, short };
+  }
+  /** Make room for a hand in profile, before pinning the arm. Keep
+   * the heels and aim the shoulder, then counter the lean at the neck.
+   * Use the same weight and point throughout a touch. A second hand
+   * can pin to this pose. Leave the lean to the author in other views. */
+  brace(
+    x: number,
+    y: number,
+    wx: number,
+    wy: number,
+    o: SqDrawOpts,
+    p: SqPose,
+    arm: 'N' | 'F' = 'N',
+    weight = 1,
+    grip = false
+  ): SqPose {
+    if ((o.view ?? 'side') !== 'side' || weight <= 0) return p;
+    const near = arm === 'N',
+      a = near ? p.armN : p.armF;
+    const touch = near ? p.touchN : p.touchF;
+    const goal = this.local(x, y, wx, wy, o);
+    const hand = grip ? GRIP : tipLength(near ? p.pointN : p.pointF);
+    if (touch) {
+      goal[0] -= hand * Math.cos(touch.angle);
+      goal[1] -= hand * Math.sin(touch.angle);
+    }
+    const k = armK(p, arm),
+      upper = k * upperOf(a),
+      fore = k * SK.fore + (touch ? 0 : hand);
+    const span = upper + fore;
+    const pivot: Pt = [p.dx, p.dy - p.lift];
+    const sh = near ? SK.shoulderN : SK.shoulderF;
+    const offset: Pt = [sh[0] * this.slim, p.sy * (sh[1] * TORSO + SKF.footN[1] * (1 - TORSO))];
+    const radius = Math.hypot(...offset),
+      rest = Math.atan2(offset[0], -offset[1]);
+    // The shoulder travels on an arc above the seat. Leave a little
+    // bend at full extension, and space for the forearm when the mark
+    // comes close or rises above the shoulder. Re-evaluate the height
+    // at that tilt, always from the authored pose, never the last tick.
+    let delta = 0;
+    for (let pass = 0; pass < 3; pass++) {
+      const dy = goal[1] - pivot[1] + floorRise(p, this.slim, p.lean + delta) + radius * Math.cos(rest + p.lean + delta);
+      const max = Math.sqrt(roundedFloor((span * 0.941) ** 2 - dy * dy, (span * 0.26) ** 2, (span * 0.23) ** 2));
+      const room = 0.513 * span + 0.55 * softLimit(roundedFloor(-dy, 0, 12), span * 0.44);
+      const min = Math.min(room, max);
+      const dx = goal[0] - pivot[0] - radius * Math.sin(rest + p.lean);
+      const margin = Math.min(13, (max - min) * 0.5);
+      const aim = -roundedFloor(-roundedFloor(dx, min, margin), -max, margin);
+      const tilt = Math.asin(clamp((goal[0] - pivot[0] - aim) / radius, -0.98, 0.98)) - rest;
+      delta = softLimit(tilt - p.lean, 0.33, 0.75);
+    }
+    delta *= clamp(weight);
+    return {
+      ...p,
+      lean: p.lean + delta,
+      head: p.head - 0.66 * delta,
+      plantN: p.plantN ?? (p.stepN ? null : heelOff(p, true)),
+      plantF: p.plantF ?? (p.stepF ? null : heelOff(p, false)),
+    };
   }
   /** Put joints().tip (or tipF) on a world point with a pointing pose.
    * Solve to the tip, then return the middle of that paw for reachN or
@@ -3413,6 +3487,7 @@ export class Squirrel {
       chest: W2(addP(R.root, rotP([(view === 'front' ? 0 : 40) * this.slim, -150 * TORSO], R.lean))), tailTop: W2(addP(R.tailBase, rotP(onTail(PLUME_TOP, view, p), this.tailRot(p, R.lean, view === 'back')))),
       shoulderN: W2(R.armN.sh), shoulderF: W2(R.armF.sh), elbowN: W2(R.armN.elbow), elbowF: W2(R.armF.elbow),
       wristN: W2(R.armN.wrist), wristF: W2(R.armF.wrist), grip: W2(grip(R.armN, !!p.touchN)), gripF: W2(grip(R.armF, !!p.touchF)),
+      soleN: W2(R.legN.sole), soleF: W2(R.legF.sole),
       heelN: W2(R.legN.heel), heelF: W2(R.legF.heel), s,
     };
   }
@@ -3449,11 +3524,14 @@ export class Squirrel {
       const u = 1 - r / Math.max(.01, Math.hypot(...tip));
       add(i ? 'earF' : 'earN', r, world(root), world(addP(root, [tip[0] * u, tip[1] * u])));
     }
-    add('body', 87 * this.slim, j.chest, world(addP(R.root, [0, -78])));
+    // The chest mark sits near the *front* surface. Centre the body
+    // guide on the pear itself and turn both ends with its lean.
+    const trunk = (v:number) => world(addP(R.root,rotP([0, v * R.sy],R.lean)));
+    add('body', 89 * this.slim, trunk(-147),trunk(-74));
     if (!o.noLegs) for (const [name, leg] of [['N', R.legN], ['F', R.legF]] as const) {
       add('leg' + name, 44, world(leg.hip));
       const front = view === 'front';
-      const pt = (u: number) => world(addP(leg.heel, rotP([u, front ? -10 : 7], leg.footA)));
+      const pt = (u: number) => world(addP(leg.sole, rotP([u, -10], leg.footA)));
       add('foot' + name, 10, pt(front ? -30 : 1), pt(front ? 30 : 54));
     }
     add('plume', 150 * tailK(view) / Math.sqrt(p.tailCurl), tail([-151, -288]));
@@ -3834,7 +3912,11 @@ export class Squirrel {
     const leg = (L: typeof R.legN, near: boolean) => {
       const tint = near ? undefined : mul(FAR_TINT);
       const sw = L.a - R.lean - THIGH_REST.a;
-      const th = R.lean + THIGH_REST.a + lerp(THIGH_TURN[0], THIGH_TURN[1], smootherstep(-.2, .2, sw)) * sw;
+      const angle = R.lean + THIGH_REST.a + lerp(THIGH_TURN[0], THIGH_TURN[1], smootherstep(-.2, .2, sw)) * sw;
+      // The broad rear of the leg settles on the same floor as the
+      // sole. Let it roll through on a step or a hanging leg.
+      const plant = smootherstep(6,14,p.lift) * smootherstep(-42,-18,L.heel[1]-p.dy);
+      const th = lerp(angle, roundedFloor(angle, THIGH_REST.a, .035), plant);
       const q = rotP(SK.heel, th);
       const rest: Pt = [L.heel[0] - q[0], L.heel[1] - q[1]];
       const high: Pt = [lerp(L.hip[0], rest[0], .74) + 6, lerp(L.hip[1], rest[1], .32) - 1];
@@ -3842,7 +3924,9 @@ export class Squirrel {
       if (gait > 0 && P2.thigh) put(P2.ankle, L.heel, -Math.atan2(dx, dy), {
         tint, sx: .95 * gait, sy: Math.hypot(dx, dy) / 70,
       });
-      put(P2.foot, L.heel, L.footA, { tint });
+      // The sole is level even though the far hip sits higher. Rotate
+      // the drawing about the plant, allowing for the curve under the pad.
+      put(P2.foot, addP(L.sole, rotP([0, -18.45], L.footA)), L.footA, { tint });
       put(g.suit ? P2.suitThigh : P2.thigh, hip, th, {
         tint, sx: (near ? 1 : .82) * (1 - .16 * gait), sy: 1 - .15 * gait,
       });

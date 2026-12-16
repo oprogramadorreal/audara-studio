@@ -24,6 +24,7 @@ try {
   browser = await chromium.launch({ ...opts, headless: true });
   const page = await browser.newPage();
   const url = new URL('_ink.html', vite.resolvedUrls.local[0]);
+  url.searchParams.set('scale', '2');
   await page.route(url.href, (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
   await page.goto(url.href);
   const scores = await page.evaluate(async () => {
@@ -101,6 +102,57 @@ try {
     assert.equal(s.dim, 0, 'hole inside the sleeve');
     assert.ok(s.covered > 1e6 && s.meanColor < 0.25 && s.meanAlpha < 1.5, 'split sleeve changes the drawing');
   }
+  // Now use the engine's actual alpha at the floor and contact.
+  const probe = await page.evaluate(async () => {
+    const { WebGLRenderer } = await import('/@id/three');
+    const { makeRT, SCALE } = await import('/src/engine/gl.ts');
+    const N = await import('/src/nutlight/index.ts');
+    const renderer = new WebGLRenderer();
+    renderer.autoClear = false;
+    const st = new N.Stage({ renderer, params: {}, W: 1920, H: 1080, id: 'check' }, N.rig('city'));
+    const card = new N.Cutout(1.5, { size: [810, 636], origin: [486, 596] });
+    const actor = card.actor(N.CAST.amber);
+    const out = makeRT(8, 8);
+    const inside = new N.Solid([-55, -145], [12, -92]);
+    let high = -Infinity,
+      gap = 0,
+      contacts = 0,
+      samples = 0;
+    try {
+      for (let i = 0; i <= 120; i++) {
+        const t = i / 120,
+          x = 140 + 26 * Math.cos(t * 2 * Math.PI),
+          y = -185 - 40 * Math.sin(t * 3 * Math.PI);
+        const wall = new N.Solid([x, y - 69], [x + 72, y + 69]);
+        const base = N.alive({ ...N.POSE.stand, pointN: 1, turn: 1 }, t, 12);
+        const p = N.pin(actor, [0, 0], base, wall.surface([0, 0.5]), {}, { brace: true });
+        st.begin(out);
+        card.draw(st, actor, p);
+        if (!inside.ink(renderer, card)) throw Error('Expected opaque belly');
+        if (wall.ink(renderer, card)) contacts++;
+        card.inspect(renderer, [-240, -2], [148, 40], (x, y) => {
+          high = Math.max(high, y);
+        });
+        let d = Infinity;
+        card.inspect(renderer, [x - 10, y - 8], [x + 3, y + 8], (u, v) => {
+          d = Math.min(d, Math.hypot(u - x, v - y));
+        });
+        gap = Math.max(d, gap);
+        st.end();
+        samples++;
+      }
+    } finally {
+      card.dispose();
+      out.dispose();
+      st.dispose();
+      renderer.dispose();
+    }
+    return { SCALE, gap, high, contacts, samples };
+  });
+  console.log(probe);
+  assert.equal(probe.contacts, 0, 'penetration');
+  assert.ok(probe.gap < 2 / probe.SCALE, 'missed the moving face');
+  assert.ok(Math.abs(probe.high) < 1.6 / probe.SCALE, 'missed the floor');
 } finally {
   await browser?.close();
   await vite.close();

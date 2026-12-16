@@ -216,6 +216,7 @@ export class Cutout {
     this.mesh.position.set(here.x, floor(here.x, here.y), here.y);
     const rest = actor.joints(0, 0, POSE.stand, { view, face });
     const front = view === 'front';
+    let { footN, footF } = pose;
     const foot = (i: 0 | 1, heel: Pt, plant: Pt | null | undefined, lift: number): Pt => {
       const at = path.at(x + (plant?.[0] ?? 0) * scale);
       const u0 = at.x + heel[0] * scale * across[0],
@@ -228,11 +229,25 @@ export class Cutout {
       this.step.set(u0, y + scale * mark.lift, z0);
       this.mesh.parent?.localToWorld(this.step);
       const [u, v] = this.project(camera, this.step);
-      return front ? [face * u, v] : [face * (u - heel[0]), v];
+      if (front) return [face * u, v];
+      // The sole turns on the plant. On a ramp the toe needs the
+      // slope as seen on the drawing, including camera perspective.
+      if (typeof ground === 'function') {
+        const tx = u0 + face * 54 * scale * across[0],
+          tz = z0 + face * 54 * scale * across[1];
+        this.step.set(tx, floor(tx, tz) + scale * mark.lift, tz);
+        this.mesh.parent?.localToWorld(this.step);
+        const [a, b] = this.project(camera, this.step);
+        const angle = Math.atan2(b - v, Math.max(16, face * (a - u)));
+        const tilt = Math.max(-0.48, Math.min(0.48, angle));
+        if (i) footF += tilt;
+        else footN += tilt;
+      }
+      return [face * (u - heel[0]), v];
     };
     const n = foot(0, rest.heelN, pose.plantN, pose.stepN),
       f = foot(1, rest.heelF, pose.plantF, pose.stepF);
-    return front ? { ...pose, frontSoles: [n, f] as [Pt, Pt] } : { ...pose, plantN: n, plantF: f };
+    return front ? { ...pose, frontSoles: [n, f] as [Pt, Pt] } : { ...pose, plantN: n, plantF: f, footN, footF };
   }
 
   /** Draw any flat character or prop. The callback receives the pivot

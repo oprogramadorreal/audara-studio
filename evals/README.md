@@ -642,7 +642,9 @@ including a folded elbow, a two-handed carry and a wrist turning through the cam
 For the actual sleeve drawing, copy the kit to the project's `src/nutlight/` and run
 `bun evals/tests/test_nutlight_ink.ts <project>`. Headless Chrome folds and extends each
 sleeve in both directions. It checks coverage inside the arm and compares its color and
-edge pixels with the same arm drawn in two passes around an object.
+edge pixels with the same arm drawn in two passes around an object. It then uses the
+WebGL renderer to check actual pixels under the haunch and where a moving block
+meets a fingertip at double resolution.
 
 For playback, `bun evals/tests/bench_preview.ts <project> <video> <from> <to> [ids] [runs]` opens the
 actual preview in headless Chrome at 1920×1080. Give times in seconds and optionally comma-separated
