@@ -1,0 +1,162 @@
+// Rehearsal tools. No simulation or state from the preceding frame.
+// A 2D rectangle, a world box and a moving furniture mesh use the
+// same local test. Tangency is contact. Only the open interior blocks.
+import * as THREE from 'three';
+import type { Pt } from './art';
+import type { Cutout } from './cutout';
+import type { XYZ } from './depth';
+import type { SqDrawOpts, SqPose, Squirrel, BodyPart } from './squirrel';
+
+export type Anchor = readonly [number, number] | XYZ | THREE.Vector3;
+
+function read(p: Anchor, v: THREE.Vector3) {
+  return p instanceof THREE.Vector3 ? v.copy(p) : v.set(p[0], p[1], p[2] ?? 0);
+}
+
+export class Solid {
+  private lo = new THREE.Vector3();
+  private hi = new THREE.Vector3();
+  private inv = new THREE.Matrix4();
+  private frame = new THREE.Matrix4();
+  private reach = new THREE.Vector3(1, 1, 1);
+  private a = new THREE.Vector3();
+  private b = new THREE.Vector3();
+  private toBox = new THREE.Matrix4();
+  private flat = new THREE.Vector3();
+  private sheet: boolean;
+
+  constructor(min: Anchor, max: Anchor) {
+    read(min, this.lo);
+    read(max, this.hi);
+    this.sheet = !(min instanceof THREE.Vector3) && min.length === 2;
+    if (this.lo.x >= this.hi.x || this.lo.y >= this.hi.y || (!this.sheet && this.lo.z >= this.hi.z))
+      throw Error('Give the lower and upper corners of a non-empty box');
+  }
+  /** The local bounds of a rigid mesh, including its current transform.
+   * Use a smaller authored box for a handle or a gap under a table. */
+  static of(mesh: THREE.Mesh) {
+    const g = mesh.geometry;
+    if (!g.boundingBox) g.computeBoundingBox();
+    const b = g.boundingBox!;
+    return new Solid(b.min, b.max).follow(mesh);
+  }
+  /** Update once after moving the prop. Use the local axes even when
+   * the object is turned, so its contact surface turns with it. */
+  follow(obj: THREE.Object3D) {
+    obj.updateWorldMatrix(true, false);
+    this.frame.copy(obj.matrixWorld);
+    if (this.frame.determinant() === 0) throw Error('A solid needs nonzero scale');
+    const m = this.inv.copy(this.frame).invert().elements;
+    this.reach.set(Math.hypot(m[0], m[4], m[8]), Math.hypot(m[1], m[5], m[9]), Math.hypot(m[2], m[6], m[10]));
+    return this;
+  }
+  /** Normalized socket. E.g. at(0,.5,.5) on the left face. */
+  at(u: number, v: number, w = 0.5, out = new THREE.Vector3()) {
+    const { lo, hi } = this;
+    return out.set(lo.x + (hi.x - lo.x) * u, lo.y + (hi.y - lo.y) * v, lo.z + (hi.z - lo.z) * w).applyMatrix4(this.frame);
+  }
+  /** Safe fraction of a straight move from a to b. 1 = clear all the
+   * way. Pass the half-width of a traveller to leave room on each side.
+   * Square corners are conservative. Starts inside return zero. */
+  limit(from: Anchor, to: Anchor, radius = 0) {
+    return this.clip(
+      read(from, this.a).applyMatrix4(this.inv),
+      read(to, this.b).applyMatrix4(this.inv),
+      radius,
+      this.reach
+    );
+  }
+  hits(a: Anchor, b: Anchor = a, radius = 0) {
+    return this.limit(a, b, radius) < 1;
+  }
+  private clip(a: THREE.Vector3, b: THREE.Vector3, r: number, k: THREE.Vector3) {
+    let enter = 0,
+      exit = 1;
+    for (let i = 0; i < (this.sheet ? 2 : 3); i++) {
+      const x = a.getComponent(i),
+        d = b.getComponent(i) - x;
+      const eps = 1e-7 * this.reach.getComponent(i);
+      const p = k.getComponent(i) * r;
+      const min = this.lo.getComponent(i) - p,
+        max = this.hi.getComponent(i) + p;
+      if (Math.max(x, x + d) <= min + eps || Math.min(x, x + d) >= max - eps) return 1;
+      if (Math.abs(d) < eps) continue;
+      const e = (min - x) / d,
+        l = (max - x) / d;
+      enter = Math.max(enter, Math.min(e, l));
+      exit = Math.min(exit, Math.max(e, l));
+      if (enter >= exit) return 1;
+    }
+    return enter;
+  }
+  /** Check a set of named strokes in stage coordinates, or the local
+   * drawing of a cutout. The widths lie in the drawing plane. Thus a
+   * broad tail can pass in front of a prop without touching it. These
+   * are broad checks, not pixel masks. Review anything reported. */
+  crossings(parts: readonly BodyPart[], card?: Cutout) {
+    const { a, b, toBox, flat } = this;
+    if (card) {
+      card.mesh.updateWorldMatrix(true, false);
+      toBox.multiplyMatrices(this.inv, card.mesh.matrixWorld);
+    } else toBox.copy(this.inv);
+    const m = toBox.elements;
+    flat.set(Math.hypot(m[0], m[4]), Math.hypot(m[1], m[5]), Math.hypot(m[2], m[6]));
+    const reports: string[] = [];
+    const sign = card ? -1 : 1;
+    for (const part of parts) {
+      const [x, y] = part.a,
+        [u, v] = part.b ?? part.a;
+      a.set(x, y * sign, 0).applyMatrix4(toBox);
+      b.set(u, v * sign, 0).applyMatrix4(toBox);
+      if (this.clip(a, b, part.r, flat) < 1) reports.push(part.name);
+    }
+    return reports;
+  }
+}
+
+/** Solve after the motion and breathing, before joints or draw.
+ * At full weight an unreachable target reports the miss. Choose a
+ * closer mark or a longer arm. For a card use [0,0], card.local(pt).
+ * The grip is the near arm's hold anchor. For a flat surface, supply
+ * its outward normal in the drawing. Otherwise the arc of the elbow
+ * can swing a hand past the mark during approach or withdrawal. */
+export function pin(
+  actor: Squirrel,
+  origin: Pt,
+  p: SqPose,
+  at: Pt,
+  o: SqDrawOpts = {},
+  {
+    joint = 'tip',
+    weight = 1,
+    tolerance = 0.5,
+    normal,
+    clearance = 35 * Math.abs(o.scale ?? 1),
+  }: { joint?: 'tip' | 'tipF' | 'grip'; weight?: number; tolerance?: number; normal?: Pt; clearance?: number } = {}
+): SqPose {
+  if (weight <= 0 && !normal) return p;
+  weight = Math.max(0, Math.min(1, weight));
+  const far = joint === 'tipF';
+  const h =
+    joint === 'grip' ? actor.reachGrip(...origin, ...at, o, p) : actor.reachTip(...origin, ...at, o, p, far ? 'F' : 'N');
+  if (weight >= 1 && h.short > tolerance) throw Error(joint + ' missed its mark by ' + h.short.toFixed(3));
+  const result = !weight ? p : far ? { ...p, reachF: h.pt, reachFw: weight } : { ...p, reachN: h.pt, reachNw: weight };
+  if (normal && weight < 1) {
+    const len = Math.hypot(...normal);
+    if (!(len > 0)) throw Error('Give the direction away from the surface');
+    const nx = normal[0] / len,
+      ny = normal[1] / len;
+    const [x, y] = actor.joints(...origin, result, o)[joint];
+    const gap = (x - at[0]) * nx + (y - at[1]) * ny;
+    const stop = (1 - weight) * clearance;
+    // Smoothly turn the arc onto the approach, shrinking the round-off
+    // as the finger lands. Retain its free motion along the surface.
+    const d = stop - gap,
+      w = stop * 0.5;
+    if (d > -w) {
+      const lift = d >= w ? d : ((d + w) * (d + w)) / (4 * w);
+      return pin(actor, origin, p, [x + nx * lift, y + ny * lift], o, { joint, tolerance });
+    }
+  }
+  return result;
+}

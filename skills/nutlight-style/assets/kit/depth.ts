@@ -1,0 +1,224 @@
+// A perspective camera looking at ordinary Nutlight illustrations.
+// Scene coordinates are Y up, +Z towards the default camera. Art is
+// still Y down, measured in its own drawing units from its own anchor.
+import * as THREE from 'three';
+import { SCALE } from '../engine/gl';
+import { bake, type Art } from './art';
+import { Cutout, type CutoutOptions } from './cutout';
+import { Stage } from './stage';
+import { walkTo } from './squirrel';
+
+export type XYZ = readonly [number, number, number];
+export interface PlaceOptions {
+  /** upright follows the yaw. camera also follows pitch (floating things).
+   * fixed leaves rotation to you. ground lays the art on the XZ plane. */
+  facing?: 'upright' | 'camera' | 'fixed' | 'ground';
+  order?: number;
+  castShadow?: boolean;
+  /** Glass, mist or a feathered light. Don't block what's behind the veil. */
+  soft?: boolean;
+}
+
+type Piece = THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+
+// Reuse both a bake and a single atlas region without copying either.
+// A unit of local X is one art width. Z=0 contains the art's anchor.
+function planeOf(a: Art) {
+  const { pad, w, h, ax, ay, u0, u1, v0, v1 } = a;
+  const plane = new THREE.PlaneGeometry(1 + (2 * pad) / w, (h + 2 * pad) / w).translate(0.5 - ax, ((ay - 0.5) * h) / w, 0);
+  const uv = plane.getAttribute('uv');
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) ? u1 : u0, uv.getY(i) ? v0 : v1);
+  return plane;
+}
+
+function paper(a: Art, soft: boolean) {
+  const m = new THREE.MeshBasicMaterial({
+    map: a.tex,
+    side: THREE.DoubleSide,
+    transparent: true,
+    depthWrite: !soft,
+    alphaTest: soft ? 0.002 : 0.02,
+    premultipliedAlpha: true,
+    toneMapped: false,
+  });
+  m.forceSinglePass = true;
+  // Baked art contains premultiplied sRGB bytes. Unmultiply BEFORE
+  // decoding (like stage-gl). Otherwise thin lines go dark in motion.
+  // Keep Three's normal map and alpha test for the shadow pass.
+  if (a.srcMode === 0)
+    m.onBeforeCompile = (s) => {
+      s.fragmentShader = s.fragmentShader.replace(
+        '#include <map_fragment>',
+        `
+      vec4 ink = texture2D(map, vMapUv);
+      diffuseColor *= sRGBTransferEOTF(vec4(ink.rgb / max(ink.a,0.001),ink.a));`
+      );
+    };
+  return m;
+}
+
+export class DepthStage extends Stage {
+  readonly world = new THREE.Scene();
+  readonly eye = new THREE.PerspectiveCamera(34, this.ctx.W / this.ctx.H, 0.03, 300);
+  private upright: THREE.Object3D[] = [];
+  private facing: THREE.Object3D[] = [];
+  private pieces = new Map<Art, THREE.PlaneGeometry>();
+  private paints = new Map<THREE.Texture, Map<number, THREE.MeshBasicMaterial>>();
+  private cards: Cutout[] = [];
+  private softSpot?: Art;
+  private footprints: { piece: Piece; owner: THREE.Object3D }[] = [];
+  private light?: THREE.DirectionalLight;
+  private receiver?: THREE.Mesh<THREE.PlaneGeometry, THREE.ShadowMaterial>;
+  private lookDir = new THREE.Vector3();
+
+  private add(piece: Piece, at: XYZ, o: PlaceOptions) {
+    const face = o.facing ?? 'upright';
+    if (face === 'ground') piece.rotation.x = -Math.PI / 2;
+    else if (face === 'camera') this.facing.push(piece);
+    else if (face === 'upright') this.upright.push(piece);
+    piece.position.set(...at);
+    piece.renderOrder = o.order ?? (face === 'ground' ? -20 : 0);
+    piece.castShadow = o.castShadow ?? (face !== 'ground' && !o.soft);
+    this.world.add(piece);
+    return piece;
+  }
+  /** Static or moving Art. Repeating an Art shares its geometry, paint
+   * and texture. Width excludes transparent padding, includes the drawing. */
+  place(art: Art, width: number, at: XYZ, o: PlaceOptions = {}) {
+    let g = this.pieces.get(art);
+    if (!g) this.pieces.set(art, (g = planeOf(art)));
+    let group = this.paints.get(art.tex);
+    if (!group) this.paints.set(art.tex, (group = new Map()));
+    const key = art.srcMode + (o.soft ? 2 : 0);
+    let m = group.get(key);
+    if (!m) group.set(key, (m = paper(art, !!o.soft)));
+    const piece = this.add(new THREE.Mesh(g, m), at, o);
+    piece.scale.setScalar(width);
+    return piece;
+  }
+  /** A live drawing. Repaint it each frame with draw or paint. */
+  cutout(height: number, at: XYZ, o: CutoutOptions & { facing?: PlaceOptions['facing']; contact?: number } = {}) {
+    const card = new Cutout(height, o);
+    this.add(card.mesh, at, o);
+    this.cards.push(card);
+    const w = o.contact ?? height * 0.79;
+    if (w > 0) this.footprint(card.mesh, w);
+    return card;
+  }
+  /** Horizontal contact shadow. Follows the object's pivot on level ground. */
+  footprint(owner: THREE.Object3D, width: number, depth = width * 0.49) {
+    const art = (this.softSpot ??= bake(
+      128,
+      128,
+      (c) => {
+        const g = c.createRadialGradient(64, 64, 0, 64, 64, 64);
+        const col = this.look.hex.shadow;
+        g.addColorStop(0, col + 'b0');
+        g.addColorStop(0.55, col + '63');
+        g.addColorStop(1, col + '00');
+        c.fillStyle = g;
+        c.fillRect(0, 0, 128, 128);
+      },
+      { pad: 0, res: 0.5 }
+    ));
+    const piece = this.place(art, width, [0, 0, 0], { facing: 'ground', order: -10, soft: true });
+    piece.scale.y = depth;
+    this.footprints.push({ piece, owner });
+    return piece;
+  }
+  /** Optional shadow catcher over a painted floor. Centre the shadow
+   * window on the action, not the entire landscape. Set up once. */
+  shadows(
+    center: XYZ,
+    span: number,
+    { direction, opacity = 0.34, res = 1024 * Math.min(SCALE, 2) }: { direction?: XYZ; opacity?: number; res?: number } = {}
+  ) {
+    if (this.light) throw Error('Call shadows once, at setup');
+    const [x, y, z] = this.look.L3;
+    const sun = (this.light = new THREE.DirectionalLight());
+    sun.target.position.set(...center);
+    sun.position
+      .set(...(direction ?? [x, Math.max(0.45, -y), Math.max(0.38, z)]))
+      .normalize()
+      .multiplyScalar(span * 2)
+      .add(sun.target.position);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(res, res);
+    const p = sun.shadow.camera,
+      d = span / 2;
+    Object.assign(p, { left: -d, right: d, bottom: -d, top: d, near: 0.01, far: span * 4 });
+    p.updateProjectionMatrix();
+    sun.shadow.bias = -0.00008;
+    const receiver = (this.receiver = new THREE.Mesh(
+      new THREE.PlaneGeometry(span, span),
+      new THREE.ShadowMaterial({ opacity, color: this.look.hex.shadow, depthWrite: false })
+    ));
+    receiver.position.set(...center);
+    receiver.rotation.x = -Math.PI / 2;
+    receiver.receiveShadow = true;
+    receiver.renderOrder = -15;
+    this.world.add(receiver, sun, sun.target);
+    return sun;
+  }
+  /** Set each frame before projecting any reaches or anchors. */
+  view(from: XYZ, at: XYZ, fov = 34) {
+    const eye = this.eye;
+    if (eye.fov !== fov) {
+      eye.fov = fov;
+      eye.updateProjectionMatrix();
+    }
+    eye.position.set(...from);
+    eye.lookAt(...at);
+    eye.updateMatrixWorld();
+    const d = eye.getWorldDirection(this.lookDir);
+    const yaw = d.x * d.x + d.z * d.z < 1e-12 ? 0 : Math.atan2(-d.x, -d.z);
+    for (const obj of this.upright) obj.rotation.y = yaw;
+    for (const obj of this.facing) obj.quaternion.copy(eye.quaternion);
+    return this;
+  }
+  /** Draw the set over the 2D sky. Additional screen art can follow. */
+  show() {
+    this.flush();
+    if (!this.out) throw Error('Call begin before show');
+    const r = this.ctx.renderer,
+      shadows = r.shadowMap.enabled;
+    for (const { piece, owner } of this.footprints) {
+      piece.visible = owner.visible;
+      piece.position.copy(owner.position);
+      piece.rotation.order = 'YXZ';
+      piece.rotation.y = owner.rotation.y;
+    }
+    try {
+      r.shadowMap.enabled = !!this.light;
+      r.setRenderTarget(this.out);
+      r.clearDepth();
+      r.render(this.world, this.eye);
+    } finally {
+      r.shadowMap.enabled = shadows;
+    }
+  }
+  override dispose() {
+    for (const card of this.cards) card.dispose();
+    for (const g of this.pieces.values()) g.dispose();
+    for (const group of this.paints.values()) for (const m of group.values()) m.dispose();
+    this.light?.shadow.dispose();
+    this.receiver?.geometry.dispose();
+    this.receiver?.material.dispose();
+    this.world.clear();
+    super.dispose();
+  }
+}
+
+/** Apply the original walk cycle to a straight route on the ground.
+ * Choose front, side or back in draw. Position includes the small
+ * follow-through past the last planted step. */
+export function walkIn(t: number, start: number, end: number, from: XYZ, to: XYZ, height: number) {
+  const dx = to[0] - from[0],
+    dy = to[1] - from[1],
+    dz = to[2] - from[2],
+    d = Math.hypot(dx, dy, dz);
+  const { x, k, pose } = walkTo(t, start, end, 0, d, height / 520);
+  const u = d ? x / d : 0;
+  const at: XYZ = [from[0] + u * dx, from[1] + u * dy, from[2] + u * dz];
+  return { at, k, pose };
+}

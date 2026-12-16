@@ -1149,7 +1149,8 @@ function reach2(to: Pt, l1: number, l2: number): { sh: number; el: number; d: nu
 /** An arm solved (rig units): its joints, the upper arm's and forearm's angles, the paw's, and what a reach misses by. */
 type ArmSolved = { sh: Pt; elbow: Pt; wrist: Pt; a1: number; a2: number; aPaw: number; hang: number; short: number };
 /** Where draw() places a held prop's anchor, along the forearm even when the paw hangs. */
-const grip = (a: ArmSolved): Pt => addP(a.wrist, [Math.cos(a.a2) * SK.paw * 0.6, Math.sin(a.a2) * SK.paw * 0.6]);
+const GRIP = SK.paw * 0.6;
+const grip = (a: ArmSolved): Pt => addP(a.wrist, [Math.cos(a.a2) * GRIP, Math.sin(a.a2) * GRIP]);
 /** The front view's arm (reference 01), from the same angles: a small 3D arm (out, down, toward us) projected on the picture.
  * The upper arm swings forward by sh and opens out by ab; the elbow bends by el about a hinge that `rot` turns: −
  * brings the forearm in across the chest, + out to the side (a shrug). `out` is +1 for the arm on the +x side. */
@@ -2713,6 +2714,8 @@ export interface SqDrawOpts extends DrawOpts {
    * silhouette or with `light: false`; a flat fill takes them in proportion. */
   sources?: readonly Source[] | null;
 }
+/** A named stroke for a clearance check. Omit the other end for a disc. */
+export interface BodyPart { name: string; a: Pt; b?: Pt; r: number }
 export interface Joints {
   /** World points. The eye is the near eye, the mouth the middle of the lips. tip is near, tipF far. */
   head: Pt; eye: Pt; nose: Pt; mouth: Pt; pawN: Pt; pawF: Pt; tip: Pt; tipF: Pt; neck: Pt; chest: Pt; tailTop: Pt;
@@ -3056,17 +3059,24 @@ export class Squirrel {
    * Solve to the tip, then return the middle of that paw for reachN or
    * reachF. The forearm turns as the elbow bends, so a fixed offset misses. */
   reachTip(x: number, y: number, wx: number, wy: number, o: SqDrawOpts = {}, p: SqPose = POSE.tap, arm: 'N' | 'F' = 'N'): Reach {
+    return this.reachAlong(x, y, wx, wy, o, p, arm, false);
+  }
+  /** Land the same anchor that draw(..., { hold }) uses on a handle. */
+  reachGrip(x: number, y: number, wx: number, wy: number, o: SqDrawOpts = {}, p: SqPose = POSE.stand): Reach {
+    return this.reachAlong(x, y, wx, wy, o, p, 'N', true);
+  }
+  private reachAlong(x: number, y: number, wx: number, wy: number, o: SqDrawOpts, p: SqPose, arm: 'N' | 'F', held: boolean): Reach {
     const target = this.local(x, y, wx, wy, o), rig = this.solve(p, o.view ?? 'side');
     const near = arm === 'N', sh = near ? rig.armN.sh : rig.armF.sh;
     const k = armK(p, arm), upper = SK.upper * k, fore = SK.fore * k;
     const sign = !near && o.view === 'front' ? -1 : 1;
-    const len = tipLength(near ? p.pointN : p.pointF);
+    const len = held ? GRIP : tipLength(near ? p.pointN : p.pointF);
     const r = reach2([sign * (target[0] - sh[0]), target[1] - sh[1]], upper, fore + len);
     const u = dirA(r.sh), v = dirA(r.sh + r.el);
     const pt: Pt = [sh[0] + sign * (upper * u[0] + (fore + SK.paw) * v[0]), sh[1] + upper * u[1] + (fore + SK.paw) * v[1]];
     // Measure the full reach as drawn, including the slight bend at full extension.
     const j = this.joints(x, y, near ? { ...p, reachN: pt, reachNw: 1 } : { ...p, reachF: pt, reachFw: 1 }, o);
-    const tip = near ? j.tip : j.tipF;
+    const tip = held ? j.grip : near ? j.tip : j.tipF;
     const short = Math.hypot(tip[0] - wx, tip[1] - wy);
     return { pt, short, ok: short <= 0.5 };
   }
@@ -3118,6 +3128,39 @@ export class Squirrel {
       shoulderN: W2(R.armN.sh), shoulderF: W2(R.armF.sh), elbowN: W2(R.armN.elbow), elbowF: W2(R.armF.elbow),
       wristN: W2(R.armN.wrist), wristF: W2(R.armF.wrist), grip: W2(grip(R.armN)), heelN: W2(R.legN.heel), heelF: W2(R.legF.heel), s,
     };
+  }
+
+  /** Coarse clearance guides for Solid.crossings, sampled only on request.
+   * The finger ends at the actual tip. The tail follows its bend. Add
+   * guides for headgear or a held object, or replace any of these. */
+  bounds(x: number, y: number, p: SqPose, o: SqDrawOpts = {}): BodyPart[] {
+    const j = this.joints(x, y, p, o), view = o.view ?? 'side', R = this.solve(p, view);
+    const size = Math.abs(j.s), out: BodyPart[] = [];
+    const add = (name: string, r: number, a: Pt, b?: Pt) => out.push({ name, a, b, r: r * size });
+    const world = (v: Pt): Pt => [x + (o.face ?? 1) * v[0] * j.s, y + v[1] * j.s];
+    const turn = this.tailRot(p, R.lean, view === 'back');
+    const tail = (v: Pt) => world(addP(R.tailBase, rotP(onTail(v, view, p), turn)));
+    const arm = (id: string, shoulder: Pt, elbow: Pt, wrist: Pt, palm: Pt, tip: Pt) => {
+      add('arm' + id, SK.rEl, shoulder, elbow);
+      add('forearm' + id, SK.rWr, elbow, wrist);
+      add('paw' + id, 16, wrist, palm);
+      add('finger' + id, 0, palm, tip);
+    };
+    arm('N', j.shoulderN, j.elbowN, j.wristN, j.pawN, j.tip);
+    arm('F', j.shoulderF, j.elbowF, j.wristF, j.pawF, j.tipF);
+    add('head', 99 * this.headK, j.head);
+    add('muzzle', 0, j.head, j.nose);
+    add('ears', 30 * this.headK, world(R.onHead(SK.earN)), world(R.onHead(SK.earF)));
+    add('body', 87 * this.slim, j.chest, world(addP(R.root, [0, -78])));
+    if (!o.noLegs) for (const [name, leg] of [['N', R.legN], ['F', R.legF]] as const) {
+      add('leg' + name, 44, world(leg.hip));
+      const front = view === 'front';
+      const pt = (u: number) => world(addP(leg.heel, rotP([u, front ? -10 : 7], front ? 0 : leg.footA)));
+      add('foot' + name, 10, pt(front ? -30 : 1), pt(front ? 30 : 54));
+    }
+    add('plume', 150 * tailK(view) / Math.sqrt(p.tailCurl), tail([-151, -288]));
+    add('tail', 81 * tailK(view), tail([-94, -235]), tail([-94, -88]));
+    return out;
   }
 
   /** The tail's angle about its root: it follows a third of the body's lean in profile; seated from behind, the plume

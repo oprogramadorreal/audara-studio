@@ -71,6 +71,27 @@ export class Cutout {
     return this;
   }
 
+  /** For a real touch, turn the drawing around its foot so it contains
+   * the target. Its +X (or -X for face -1) runs toward that point.
+   * Works in a parent transform too. Keep the lens clear of edge-on. */
+  align(target: THREE.Vector3, face: 1 | -1 = 1) {
+    const { mesh, v } = this;
+    v.copy(target);
+    mesh.parent?.worldToLocal(v);
+    v.sub(mesh.position);
+    if (v.x * v.x + v.z * v.z < 1e-12) throw Error('Choose a point away from the foot to set the heading');
+    mesh.rotation.set(0, Math.atan2(-face * v.z, face * v.x), 0);
+    return this;
+  }
+
+  /** Exact world contact only. A point that just lines up on screen
+   * can miss the surface or penetrate it when seen from another view. */
+  local(target: THREE.Vector3, tolerance = 0.01): Pt {
+    const v = this.mesh.worldToLocal(this.v.copy(target));
+    if (Math.abs(v.z) > tolerance) throw Error('Target off the drawing plane. Move the foot or align the cutout first.');
+    return [v.x, -v.y];
+  }
+
   /** Ray through a world target, expressed on the drawing relative to
    * the foot. Use with actor.reachTip(0,0,...xy,opts,pose) in a tap.
    * This matches the picture. Check physical clearance separately. */

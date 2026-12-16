@@ -12,6 +12,8 @@ export * from './vista';
 export { sweep, compareAt, type Comparison, Flight, follow, wave } from './motion';
 export * from './camera';
 export { Cutout, type CutoutOptions } from './cutout';
+export { Solid, pin, type Anchor } from './contact';
+export { DepthStage, walkIn, type XYZ, type PlaceOptions } from './depth';
 export { Stage, SOURCE, HAZE_FAR, HAZE_FAR_SUN, LANDS, hazeAt, planetFrame, surfacePoint, type P, type Clip, type DrawOpts, type SpriteOpts, type MarkOpts, type LineOpts, type Source, type LitArt } from './stage';
 export { bake, Atlas, label, layerArt, smooth, rr, polyPath, type Art, type Pt } from './art';
 export { lin, hex, css, mixc, mixh, mixs, gain, airOf, airNight, airKeeps, AIR_KEEPS, type Col, type RGB, type Look } from './color';

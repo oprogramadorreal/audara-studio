@@ -376,6 +376,53 @@ if (project) {
   await Bun.write(file, Bun.file(path.join(kit, 'cutout.ts')));
   const { Cutout } = await import(file);
   const T = await import(Bun.resolveSync('three', project));
+  const contacts = path.join(dir, 'kit/contact.ts');
+  await Bun.write(contacts, Bun.file(path.join(kit, 'contact.ts')));
+  const { Solid, pin } = await import(contacts);
+  const wall = new Solid([4,-3], [7,3]);
+  assert.ok(wall.hits([5,0]));
+  assert.ok(!wall.hits([4,1]));
+  assert.ok(!wall.hits([0,3],[10,3]));
+  close(wall.limit([0,0],[10,0]), .4);
+  close(wall.limit([0,0],[10,0],1), .3);
+  close(wall.limit([4,0],[0,0]), 1);
+  close(wall.limit([4,0],[6,0]), 0);
+  close(wall.limit([12,0],[-5,0]), 5/17);
+  assert.deepEqual(wall.crossings([{name:'tip',a:[1,2],b:[4,2],r:0},{name:'arm',a:[3,0],r:1.2}]),['arm']);
+  const actor = new Squirrel(CAST.amber);
+  assert.throws(() => pin(actor,[0,0], POSE.stand, [950,-240]), /missed/);
+  // The angle blend in this push crosses the surface before the held
+  // frame arrives. Keep the approach, hold and release outside it.
+  const { alive } = await import(path.join(dir,'kit/squirrel.ts'));
+  const { smootherstep } = await import(path.join(dir,'engine/util.ts'));
+  let step = 0, prev, elbow=0, pe;
+  for(let i=0;i<=720;i++){
+    const t=i/120;
+    const k=smootherstep(1.17,2.05,t)*(1-smootherstep(4.05,4.88,t));
+    const p=alive(poseKeys(t,[[0,POSE.stand],[1.11,POSE.stand],[1.971,POSE.tap],[4.05,POSE.tap],[5.29,POSE.lookUp]]),t,87);
+    p.reachK+=k*.365;
+    const x=(.914+.182*smootherstep(2.1,3.86,t))*250;
+    const target=[x,-1.242*.793*250];
+    const exact=pin(actor,[0,0],p,target,{}, {weight:k,normal:[-1,0]});
+    const j=actor.joints(0,0,exact);
+    if(k===1){close(j.tip[0],x); close(j.tip[1],target[1]);}
+    const block=new Solid([x,-1.242*250],[x+225,0]);
+    assert.deepEqual(block.crossings(actor.bounds(0,0,exact)),[], 'intrusion at '+t);
+    if(prev)step=Math.max(step,Math.hypot(j.tip[0]-prev[0],j.tip[1]-prev[1]));
+    if(pe) elbow=Math.max(elbow,Math.hypot(j.elbowN[0]-pe[0],j.elbowN[1]-pe[1]));
+    prev=j.tip; pe=j.elbowN;
+  }
+  assert.ok(step<11 && elbow<7,'the stop should not pop a joint to the mark');
+  for (const view of ['side','front']) for (const face of [-1,1]) {
+    const o = {view,face,scale:1.46};
+    for (const joint of ['grip','tip','tipF']) {
+      const p = {...POSE.tap, pointF:1, reachK:1.16, reachKF:1.16};
+      const x = 50 + (joint==='tipF' && view==='front' ? -1:1)*155*o.scale*face;
+      const q = pin(actor,[50,370],p,[x,47],o,{joint});
+      const at = actor.joints(50,370,q,o)[joint];
+      close(at[0],x); close(at[1],47);
+    }
+  }
   const card = new Cutout(1.8, { res: .5 });
   const parent = new T.Group();
   parent.position.set(.19, -.32, 1.07);
@@ -397,6 +444,41 @@ if (project) {
       close(card.point([0, 0]).distanceTo(card.point([0, -520])), 1.8 * 1.11);
     }
   }
+  // A carried mark that merely lines up through the lens can penetrate
+  // the surface. Turn the actor about its foot, and check in world space.
+  const box = new T.Mesh(new T.BoxGeometry(.8,1.4,.64));
+  const solid = Solid.of(box);
+  for (let i=0;i<=120;i++) {
+    const a = i/120;
+    const base = card.point([0,0]);
+    const d = .97+.035*Math.sin(a*3), angle = -.33+.53*a;
+    box.rotation.y = angle;
+    box.scale.x = 1+a*.5;
+    box.position.copy(base).add(new T.Vector3(d+.4*box.scale.x,0,0).applyQuaternion(box.quaternion));
+    box.position.y += .72;
+    solid.follow(box);
+    const mark = solid.at(0,.57);
+    card.align(mark);
+    const p = pin(actor,[0,0],{...POSE.tap,reachK:1.33},card.local(mark));
+    const j = actor.joints(0,0,p);
+    close(card.point(j.tip).distanceTo(mark),0);
+    assert.deepEqual(solid.crossings(actor.bounds(0,0,p),card),[]);
+    if (i === 0) {
+      // A successful IK solve alone is insufficient. Move the prop too
+      // close and the raised block crosses the actor's head.
+      box.position.lerp(base,.16);
+      box.position.y = base.y + .72;
+      solid.follow(box);
+      const q = pin(actor,[0,0],p,card.local(solid.at(0,.57)));
+      assert.ok(solid.crossings(actor.bounds(0,0,q),card).includes('head'));
+      box.position.copy(base).add(new T.Vector3(d+.4*box.scale.x,.72,0).applyQuaternion(box.quaternion));
+      solid.follow(box);
+    }
+    assert.ok(!solid.hits(mark));
+    assert.ok(solid.hits(solid.at(.0001,.57)));
+    assert.throws(() => card.local(solid.at(0,.57,.35)),/off the drawing plane/);
+  }
+  box.geometry.dispose(); box.material.dispose();
   const out = {}, st = {
     out, lit: [], target(next: unknown) { this.out = next; },
     withCam(_: unknown, fn: Function) { fn(); }, withClip(_: unknown, fn: Function) { fn(); },
