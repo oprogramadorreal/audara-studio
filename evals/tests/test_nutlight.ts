@@ -262,6 +262,18 @@ for (const slim of [.86, 1.04, 1.22]) {
   }
 }
 
+// Resting hands meet at the chest with daylight between the fingers
+// through the turn, even on a smaller character leaning into the shot.
+for (const slim of [.86, .96, 1.04, 1.22]) {
+  const actor = new Squirrel({ ...CAST.amber, slim: slim / 1.04 });
+  for (const lean of [-.32, 0, .32]) for (let i = 0; i <= 60; ++i) {
+    const j = actor.joints(0, 0, { ...POSE.stand, lean, turn: i / 60 }, { view: 'front' });
+    const gap = j.tip[0] - j.tipF[0];
+    assert.ok(gap > 23 && gap < 35, `resting paws at ${slim}/${lean}/${i}: ${gap}`);
+    assert.ok(dist(j.pawN, j.pawF) > 37);
+  }
+}
+
 // The wrist turns outward as the tucked paw uncurls, then comes back
 // along the same arc. Sample the curve, including the instant it points up.
 for (const face of [-1, 1]) {

@@ -454,7 +454,7 @@ export interface FurPalette {
   tailOuter: string; tailAmber: string; tailOrange: string; tailCore: string; tailStrand: string; tailDeep?: string;
   iris: string; irisRing: string; sclera: string; scleraShade: string; lid: string; glint: string;
 }
-const FUR_EYES = { eye: '#140605', iris: '#38130A', irisRing: '#A24516', sclera: '#FFFCF7', scleraShade: '#E6CCBA', lid: '#240C07', glint: '#FFFFFF' } as const;
+const FUR_EYES = { eye: '#0B0304', iris: '#38130A', irisRing: '#A24516', sclera: '#FFFCF7', scleraShade: '#E6CCBA', lid: '#190803', glint: '#FFFFFF' } as const;
 export const FUR = {
   amber: { ...FUR_EYES, base: '#FF8622', light: '#FFB43E', shade: '#E45C14', deep: '#A83912', cream: '#FFD592', creamShade: '#EFA973', inner: '#FF8D6A', tailBand: '#FFA63A', nose: '#3C120B', ear: '#BF5122', earFold: '#812712', blush: '#F99A70', mouthIn: '#5C2014', tailOuter: '#FFC64C', tailAmber: '#FFA333', tailOrange: '#ED6B1E', tailCore: '#AD3813', tailStrand: '#FFDD7A', tailDeep: '#792311' },
   coral: { ...FUR_EYES, base: '#EA5E3E', light: '#FF8A5E', shade: '#C94530', deep: '#93302A', cream: '#FBCDAC', creamShade: '#EEA383', inner: '#F58A86', tailBand: '#FF8064', nose: '#3E1412', ear: '#9A3428', earFold: '#6C2020', blush: '#FF9A84', mouthIn: '#5A1616', tailOuter: '#FF7E56', tailAmber: '#F27650', tailOrange: '#D24C34', tailCore: '#9B3328', tailStrand: '#FFA884', tailDeep: '#75241F' },
