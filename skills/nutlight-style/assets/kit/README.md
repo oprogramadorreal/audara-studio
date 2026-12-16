@@ -107,7 +107,8 @@ c.restore()
   Give `height` in logical pixels at the largest standing size in the shot, including zoom.
   The sheet fits the costume. Reuse the actor as many times as needed. The cast fields include `fur` (`FUR.*`), `slim`,
   `head` (a young one's bigger head), `tuft` (a crown tuft), `creamCheeks` (0 for the fur colour
-  at the temple as in 02, 1 for cream under the eye as in 08), `gear` (`hat`, `vest`, `glasses`, `backpack`,
+  at the temple as in 02, 1 for cream under the eye as in 08), `plume` (tail size, 1 for an adult),
+  `darkTip` (shaded face of the curl as in 03, 06 and 08), `gear` (`hat`, `vest`, `glasses`, `backpack`,
   `suit`, `cap`). Add a fur to `FUR` for a new character; keep the design: a fur's tail tones are steps of its own
   base, a step under the body (`palette.ts` says the ladder), and `furTones(f)` and `furMass(…)` shade a new fur art
   by the recipe every part of the squirrel uses (flat fills told apart by a few crisp planes).
@@ -165,7 +166,8 @@ c.restore()
   expression), a glance now and then (`glance(t, seed)`). `aimed`, then `hop`, then `alive`
   give the body its movement over planted feet. Solve `pin`, `grasp`, `indicate` and `watch`
   on that result, so even a breath at full reach leaves the grip and gaze on their marks.
-- The tail flexes: a pose's `tailBend` (rad) turns the plume further than the root along a soft arc. `alive`,
+- `tailLift` raises the root from the seat toward the hip (0–52 units). The floor, silhouette and
+  contact guides use the same position, including on slopes. A pose's `tailBend` (rad) turns the plume further than the root along a soft arc. `alive`,
   `walk`, `hop` and `poseKeys` set it (the tail trails a step, a jump and a change of pose, and settles after
   them); add to it for a gust or a flick. 0 gives the tail that turns only about its root, as before 0.20.0.
 - `withPose(p, {...})`, `mixPose(a, b, k)`, `poseKeys(t, [[t, pose], …], blend)`: a pose change starts and ends at

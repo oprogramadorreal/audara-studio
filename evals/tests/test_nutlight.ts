@@ -746,6 +746,23 @@ if (project) {
   }
   assert.deepEqual(wall.crossings([{name:'tip',a:[1,2],b:[4,2],r:0},{name:'arm',a:[3,0],r:1.2}]),['arm']);
   const actor = new Squirrel(CAST.amber);
+  // A small plume shares the turn, bend, ground clearance and
+  // shadow with the default one. Both broad and fine guides follow.
+  const kid = new Squirrel({...CAST.amber,darkTip:true,plume:.82});
+  for(const view of ['front','back','side']) for(const face of [-1,1]) {
+    const o={view,face,scale:1.3};
+    const a={...POSE.stand,tailBend:.17,tailLift:28};
+    const b={...a,tailLift:46};
+    const middle=mixPose(a,b,.5);
+    close(middle.tailLift,37);
+    const j=kid.joints(0,0,middle,o), grown=actor.joints(0,0,middle,o);
+    const body=kid.bounds(0,0,middle,o), normal=actor.bounds(0,0,middle,o);
+    const pl=parts=>parts.find(part=>part.name==='plume');
+    close(pl(body).r,.82*pl(normal).r);
+    close(dist(j.tailTop,pl(body).a),.82*dist(grown.tailTop,pl(normal).a));
+    close(dist(j.nose,grown.nose),0);
+    assert.ok(kid.joints(0,0,a,o).tailTop[1]>kid.joints(0,0,b,o).tailTop[1]);
+  }
   assert.throws(() => pin(actor,[0,0], POSE.stand, [950,-240]), /missed/);
   // The angle blend in this push crosses the surface before the held
   // frame arrives. Keep the approach, hold and release outside it.

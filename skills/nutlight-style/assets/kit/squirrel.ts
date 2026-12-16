@@ -74,6 +74,10 @@ export interface SquirrelSpec {
   /** Marking behind the muzzle on a turned face. 0 keeps the
    * cheek in the fur, 1 carries the warm cream back past the eye. */
   creamCheeks?: number;
+  /** Show the shaded face of the tail curl (03, 06, 08). */
+  darkTip?: boolean;
+  /** Plume size relative to the body. 1 is the usual adult. */
+  plume?: number;
   gear?: Gear;
 }
 /** Starting points for a cast, one per fur (a video gives each character its own name, role and gear:
@@ -303,6 +307,8 @@ export interface SqPose {
    * a soft arc, so the tail trails a move and settles after it instead of turning as a board. alive(), walk(), hop() and
    * poseKeys() set it; a scene adds its own for a gust or a flick */
   tailBend?: number;
+  /** Raise the root from the seat toward the hip (0–52 rig units). */
+  tailLift?: number;
   /** the near arm's length (1 rest; a raised, pointing or reaching arm stretches, cartoon-style: the references' raised
    * arms are half again as long as their resting ones) */
   reachK: number;
@@ -496,6 +502,7 @@ function mixBy(a: SqPose, b: SqPose, k: number, turnDwell: number, plain: boolea
     o.frontSoles = a.frontSoles && b.frontSoles ? [foot(0), foot(1)] : a.frontSoles ?? b.frontSoles;
   }
   if (a.gait !== undefined || b.gait !== undefined) o.gait = lerp(a.gait ?? 0, b.gait ?? 0, k);
+  if (a.tailLift !== undefined || b.tailLift !== undefined) o.tailLift = lerp(a.tailLift ?? 0, b.tailLift ?? 0, k);
   if (a.tailBend !== undefined || b.tailBend !== undefined) o.tailBend = lerp(a.tailBend ?? 0, b.tailBend ?? 0, k);
   [o.reachN, o.reachNw] = mixReach(a.reachN, b.reachN, a.reachNw, b.reachNw, k, plain);
   [o.reachF, o.reachFw] = mixReach(a.reachF, b.reachF, a.reachFw, b.reachFw, k, plain);
@@ -620,6 +627,7 @@ function keysAt(t: number, ks: [number, SqPose][], blend: number, o: { plain?: b
       m = { ...mixPose(a, pi, kA, dwell) };
       for (const f of BODY_F) m[f] = lerp(a[f], pi[f], kB);
       if (a.gait !== undefined || pi.gait !== undefined) m.gait = lerp(a.gait ?? 0, pi.gait ?? 0, kB);
+      if (a.tailLift !== undefined || pi.tailLift !== undefined) m.tailLift = lerp(a.tailLift ?? 0, pi.tailLift ?? 0, kB);
       if (a.tailBend !== undefined || pi.tailBend !== undefined) m.tailBend = lerp(a.tailBend ?? 0, pi.tailBend ?? 0, kB);
       m.ears = lerp(a.ears, pi.ears, kH); m.earTwitch = lerp(a.earTwitch, pi.earTwitch, kH); m.mouth = lerp(a.mouth, pi.mouth, kM);
       m.lean = lerp(a.lean, pi.lean, wB);
@@ -2131,7 +2139,7 @@ function paintFront(c: C2, f: FurPalette, slim: number, quarter = 0) {
   const mir = (pts: Pt[]): Pt[] => pts.map(([x, y]) => [-x, y] as Pt);
   const body = frontShape(slim);
   // the form shadow: each flank where it turns under between the elbow and the haunch's top
-  const flank: Pt[] = [[66, -150], [76, -124], [92, -104], [112, -88], [140, -80], [140, -150]];
+  const flank: Pt[] = [[94, -189], [74, -146], [77, -123], [91, -105], [110, -88], [140, -66], [144, -158]];
   furMass(c, f, body, BODY_Y[0], BODY_Y[1], { planes: [S(flank), S(mir(flank))], drift: BODY_DRIFT });
   c.save(); c.clip(body);
   gradL(c, 0, -233, 0, -96, [[0, css(T.crease, .42)], [.19, css(T.crease,.35)], [.61, css(T.crease, .115)], [1, css(T.crease, .31)]]);
@@ -2493,7 +2501,7 @@ const PLUME_TOP: Pt = [-150, -438];
 const TAIL_BOX = { x0: -320, x1: 56, y0: -444, y1: 18 };
 /** The plume is a little taller from the front, smaller behind a chair. */
 const TAIL_BACK_K = 0.9, TAIL_FRONT_K = 1.026;
-const tailK = (v: SqView) => (v === 'back' ? TAIL_BACK_K : v === 'front' ? TAIL_FRONT_K : 1);
+const tailK = (v: SqView, scale = 1) => scale * (v === 'back' ? TAIL_BACK_K : v === 'front' ? TAIL_FRONT_K : 1);
 /** The seated tail's own turn toward the body (radians), over what it follows of the body's lean: its dome tucks behind
  * the head as it does on the standing figure (the head over the upper end of the body's shadow), and the tail reaches less far
  * behind the seat. */
@@ -2506,15 +2514,15 @@ const PLUME_R = 197;
 const PLUME_NAPE = 12;
 /** Position on the bent tail. Same arc and normal as the Stage sprite shader.
  * The anchor is at the root, with five units of atlas padding beyond the top. */
-function onTail([x, y]: Pt, view: SqView, p: SqPose): Pt {
-  const scale = tailK(view), u = x * scale / Math.sqrt(p.tailCurl);
+function onTail([x, y]: Pt, scale: number, p: SqPose): Pt {
+  const u = x * scale / Math.sqrt(p.tailCurl);
   const rise = -y * scale * p.tailCurl, a = -(p.tailBend ?? 0) * Math.min(0, y) / (5 - TAIL_BOX.y0);
   if (Math.abs(a) < 1e-5) return [u, -rise];
   const c = Math.cos(a), s = Math.sin(a);
   return [u * c + rise * (1 - c) / a, u * s - rise * s / a];
 }
 
-function paintTail(c: C2, f: FurPalette) {
+function paintTail(c: C2, f: FurPalette, darkTip = false) {
   const { tailOuter: sun, tailAmber: gold, tailOrange: mid, tailCore: dark } = f;
   const rim = mixs(sun, f.tailStrand, .61), deep = f.tailDeep ?? mixs(dark, f.lid, 0.3);
   // Coordinates here run out from the body and down from the crown.
@@ -2533,6 +2541,32 @@ function paintTail(c: C2, f: FurPalette) {
   c.save(); c.scale(-1, 1); c.translate(0, PLUME_TOP[1]);
   c.fillStyle = dark; c.fill(shape); c.clip(shape);
   gradL(c, 0, 52, 50, 424, [[0, mid], [.38, dark], [.84, deep], [1, dark]]);
+  if (darkTip) {
+    // The other face of the same plume. A shaded roll curls across
+    // the lit side of the trunk and hides its final lock (03, 06, 08).
+    band('M-54 -9 H340 V487 H-58Z', sun, dark, 6, 354);
+    band('M182 0 C116 4 41 67 53 174 Q34 153 32 126 Q23 221 41 243 L26 229 Q60 328 -27 377 L-49 473 H358 V-14Z',
+      mixs(gold,mid,.53), dark, 15, 336);
+    band('M234 -13 C150 10 125 36 118 55 Q151 41 193 48 C97 52 71 128 86 197 L67 177 Q83 278 61 319 L79 305 Q66 386 7 405 L-9 453 H336 V-29Z',
+      mid, mixs(dark,deep,.18), 38, 362);
+    band('M346 167 C301 0 118 31 111 165 C105 262 161 331 61 417 L86 460 H352Z',
+      mixs(mid,dark,.34), mixs(dark,deep,.38), 37, 348);
+    band('M341 112 C269 22 145 54 145 142 C145 220 208 360 85 421 C154 419 213 371 215 300 Q238 354 179 427 L288 351 L345 225Z',
+      mixs(mid,dark,.21), mixs(dark,mid,.25), 56, 398);
+    band('M331 131 C258 12 131 76 133 161 C137 241 213 342 94 418 Q143 426 238 346 L273 287 L342 236Z',
+      mixs(dark,mid,.49), dark, 102, 375);
+    band('M51 373 C149 345 99 214 142 148 C207 42 337 101 315 208 Q243 206 195 226 C220 322 187 424 51 373Z',
+      mixs(dark,mid,.17), mixs(dark,deep,.26), 102, 359);
+    band('M245 257 Q179 245 186 177 C186 116 276 90 288 168 Q321 238 245 257Z',
+      mixs(dark,mid,.15), mixs(dark,deep,.14), 127, 239);
+    band('M213 144 C170 163 181 243 243 240 C194 230 189 170 213 144Z', deep, mixs(f.lid, deep,.76), 163, 241);
+    band('M56 413 Q184 472 216 337 Q203 456 36 462Z', mid, dark, 369, 444);
+    band('M-66 193 C-12 70 44 2 169 -7 Q116 -11 87 22 C50 37 13 92 29 167 L13 143 Q1 179 19 243 L-8 211 Q-24 270 -53 298Z', rim, mid, -14, 279);
+    band('M82 196 Q77 145 96 113 C90 222 156 289 75 361 Q97 314 89 256 Q69 284 54 293 Q91 242 82 196Z', mixs(mid,gold,.14), mixs(mid,dark,.81), 142, 370);
+    band('M33 73 Q67 12 124 8 L100 19 Q165 -3 217 10 L205 -11 H33Z', rim, gold, 4, 96);
+    c.restore();
+    return;
+  }
   // Long soft changes of value between the distinct ribbons.
   const warm = mixs(mid, gold, .26);
   band('M186 -14 C40 -8 15 104 64 212 S145 375 8 437 L41 460 H350 V-13Z', gold, deep, -4, 382);
@@ -3316,7 +3350,7 @@ export class Squirrel {
     // every part: [key, w, h, px, py, paint, rim]
     type Spec = [string, number, number, number, number, (c: C2) => void, number?];
     const L: Spec[] = [
-      ['tail', TB.x1 - TB.x0, TB.y1 - TB.y0, -TB.x0, -TB.y0, (c) => paintTail(c, f), 0.7],
+      ['tail', TB.x1 - TB.x0, TB.y1 - TB.y0, -TB.x0, -TB.y0, (c) => paintTail(c, f, spec.darkTip), 0.7],
       ['body', BW, 262, BX, 250, (c) => paintBody(c, f, slim), 0.45],
       ['back', KW, 280, KX, 262, (c) => paintBack(c, f, slim), 0.45],
       ['quarter', FW, 262, FX, 250, (c) => paintFront(c, f, slim, 1), 0.45],
@@ -3598,10 +3632,11 @@ export class Squirrel {
       sole(1, legF, SKF.footF, p.stepF);
     }
     const tailBase = onSeat(front ? SKF.tailBase : back ? SK.tailBaseBack : SK.tailBase);
+    tailBase[1] -= clamp(p.tailLift ?? 0, 0, 52);
     // The lowest part of the curve under the plume rolls as the tail swings.
     // Ease it off the floor instead of letting it cut through the feet.
     if (!back) {
-      const a = this.tailRot(p, lean, false), k = tailK(view);
+      const a = this.tailRot(p, lean, false), k = tailK(view, this.spec.plume);
       // Signed distance to the ground in the tail's own frame.
       const sn = Math.sin(a), cs = Math.cos(a);
       const dx = (sn - grade * cs) * k / Math.sqrt(p.tailCurl), dy = (cs + grade * sn) * k * p.tailCurl;
@@ -3896,7 +3931,7 @@ export class Squirrel {
       head: W2(R.onHead([20 * (view === 'front' ? 0 : 1), -100])), eye: W2(F.eye), nose: W2(F.nose), mouth: W2(F.mouth), neck: W2(R.neck),
       pawN: along(R.armN.wrist, aN, SK.paw), pawF: along(R.armF.wrist, R.armF.aPaw, SK.paw),
       tip: along(R.armN.wrist, aN, tipLength(p.pointN,p.touchN)), tipF: along(R.armF.wrist, R.armF.aPaw, tipLength(p.pointF,p.touchF)),
-      chest: W2(addP(R.root, rotP([(view === 'front' ? 0 : 40) * this.slim, -150 * TORSO], R.lean))), tailTop: W2(addP(R.tailBase, rotP(onTail(PLUME_TOP, view, p), this.tailRot(p, R.lean, view === 'back')))),
+      chest: W2(addP(R.root, rotP([(view === 'front' ? 0 : 40) * this.slim, -150 * TORSO], R.lean))), tailTop: W2(addP(R.tailBase, rotP(onTail(PLUME_TOP, tailK(view, this.spec.plume), p), this.tailRot(p, R.lean, view === 'back')))),
       shoulderN: W2(R.armN.sh), shoulderF: W2(R.armF.sh), elbowN: W2(R.armN.elbow), elbowF: W2(R.armF.elbow),
       wristN: W2(R.armN.wrist), wristF: W2(R.armF.wrist), grip: W2(grip(R.armN, !!p.touchN)), gripF: W2(grip(R.armF, !!p.touchF)),
       soleN: W2(R.legN.sole), soleF: W2(R.legF.sole),
@@ -3937,7 +3972,7 @@ export class Squirrel {
     const add = (name: string, r: number, a: Pt, b?: Pt) => out.push({ name, a, b, r: r * size });
     const world = (v: Pt): Pt => [x + (o.face ?? 1) * v[0] * j.s, y + v[1] * j.s];
     const turn = this.tailRot(p, R.lean, view === 'back');
-    const tail = (v: Pt) => world(addP(R.tailBase, rotP(onTail(v, view, p), turn)));
+    const tail = (v: Pt) => world(addP(R.tailBase, rotP(onTail(v, tailK(view, this.spec.plume), p), turn)));
     const arm = (id: string, shoulder: Pt, elbow: Pt, wrist: Pt, palm: Pt, tip: Pt) => {
       add('arm' + id, SK.rEl, shoulder, elbow);
       add('forearm' + id, SK.rWr, elbow, wrist);
@@ -3982,8 +4017,8 @@ export class Squirrel {
       const pt = (u: number) => world(addP(leg.sole, rotP([u, -10], leg.footA)));
       add('foot' + name, 10, pt(front ? -30 : 1), pt(front ? 30 : 54));
     }
-    add('plume', 150 * tailK(view) / Math.sqrt(p.tailCurl), tail([-151, -288]));
-    add('tail', 81 * tailK(view), tail([-94, -235]), tail([-94, -88]));
+    add('plume', 150 * tailK(view, this.spec.plume) / Math.sqrt(p.tailCurl), tail([-151, -288]));
+    add('tail', 81 * tailK(view, this.spec.plume), tail([-94, -235]), tail([-94, -88]));
     return out;
   }
 
@@ -4086,8 +4121,8 @@ export class Squirrel {
     let plume: Clip | null | undefined;
     const plumeClip = (): Clip | null => {
       if (plume !== undefined) return plume;
-      const k = tailK(view), cu = p.tailCurl, sxT = 1 / Math.sqrt(cu);
-      const pc = addP(R.tailBase, rotP(onTail(PLUME_CENTER, view, p), this.tailRot(p, R.lean, back)));
+      const k = tailK(view, this.spec.plume), cu = p.tailCurl, sxT = 1 / Math.sqrt(cu);
+      const pc = addP(R.tailBase, rotP(onTail(PLUME_CENTER, k, p), this.tailRot(p, R.lean, back)));
       const q = st.project(x + face * pc[0] * s, y + pc[1] * s, o.depth ?? 1);
       plume = { x: q.x, y: q.y, r: (PLUME_R + PLUME_NAPE) * k * 0.5 * (sxT + cu) * s * q.s, feather: 4, outside: true };
       return plume;
@@ -4318,7 +4353,7 @@ export class Squirrel {
       }
     }
     // 1 the tail (behind everything): it sways about its root and flexes along its length (the pose's tailBend)
-    const curl = p.tailCurl, tk = tailK(view);
+    const curl = p.tailCurl, tk = tailK(view, this.spec.plume);
     // (and behind it, in profile, the back of the neck: NAPE. How far the tail's edge has left the nape: its turn
     // against the body's lean at the nape's height, and what a tighter curl narrows it by. The round goes with a
     // fading figure too, all of it from 0.6 of its alpha down, where it would show through the head)
