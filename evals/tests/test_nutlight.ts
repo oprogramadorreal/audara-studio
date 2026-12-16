@@ -485,6 +485,8 @@ if (project) {
   const T = await import(Bun.resolveSync('three', project));
   const contacts = path.join(dir, 'kit/contact.ts');
   await Bun.write(contacts, Bun.file(path.join(kit, 'contact.ts')));
+  const guides=path.join(dir,'kit/overlap.ts');
+  await Bun.write(guides,Bun.file(path.join(kit,'overlap.ts')));
   const { Solid, pin, grasp, Attachment, rehearse } = await import(contacts);
   assert.equal(rehearse(0,10,()=>{}),2401);
   assert.equal(rehearse(.73,.73,t=>close(t,.73)),1);
@@ -494,6 +496,13 @@ if (project) {
   assert.throws(()=>rehearse(.72,.73,t=>{if(t===.73)throw Error('end');}),/0.73000 s: end/);
   const wall = new Solid([4,-3], [7,3]);
   assert.ok(wall.hits([5,0]));
+  assert.throws(()=>new Solid([0,1],[1,2,3]),/corners/);
+  assert.throws(()=>wall.surface([1,1]),/corner/);
+  assert.throws(()=>wall.surface([.9,.1]),/one face/);
+  assert.throws(()=>wall.surface([1,-.1]),/from 0 to 1/);
+  const top=wall.surface([.5,0]);
+  close(top.point[0],5.5); close(top.point[1],-3);
+  close(top.normal[0],0); close(top.normal[1],-1);
   assert.ok(!wall.hits([4,1]));
   assert.ok(!wall.hits([0,3],[10,3]));
   close(wall.limit([0,0],[10,0]), .4);
@@ -501,6 +510,16 @@ if (project) {
   close(wall.limit([4,0],[0,0]), 1);
   close(wall.limit([4,0],[6,0]), 0);
   close(wall.limit([12,0],[-5,0]), 5/17);
+  for(let i=1;i<=89;i++){
+    const a=i*Math.PI/180,h=Math.cos(a),v=Math.sin(a);
+    const pole={name:'paw',a:[4-h,3+v],r:1};
+    assert.deepEqual(wall.crossings([pole]),[]);
+    assert.deepEqual(wall.crossings([{...pole,r:1.003}]),['paw']);
+    // The nearest point can be in the middle of a moving forearm.
+    const arm={name:'arm',a:[4-h-6*v,3+v-6*h],b:[4-h+6*v,3+v+6*h],r:1};
+    assert.deepEqual(wall.crossings([arm]),[]);
+    assert.deepEqual(wall.crossings([{...arm,r:1.003}]),['arm']);
+  }
   assert.deepEqual(wall.crossings([{name:'tip',a:[1,2],b:[4,2],r:0},{name:'arm',a:[3,0],r:1.2}]),['arm']);
   const actor = new Squirrel(CAST.amber);
   assert.throws(() => pin(actor,[0,0], POSE.stand, [950,-240]), /missed/);
@@ -600,9 +619,7 @@ if (project) {
   assert.ok(dist(ear(POSE.stand).b,ear({...POSE.stand,earTwitch:1}).b)>10);
   assert.ok(dist(ear(POSE.stand).b,ear({...POSE.stand,turn:1}).b)>10);
   const card = new Cutout(1.8, { res: .5 });
-  const overlapFile=path.join(dir,'kit/overlap.ts');
-  await Bun.write(overlapFile,Bun.file(path.join(kit,'overlap.ts')));
-  const {overlaps}=await import(overlapFile);
+  const {overlaps}=await import(guides);
   const sleeve=[{name:'sleeve',a:[-90,4],b:[50,4],r:20}];
   const fringe=[{name:'ear',a:[0,-64],b:[0,58],r:16}];
   const pair=[['sleeve','ear']];
@@ -734,8 +751,10 @@ if (project) {
     box.position.y += .72;
     solid.follow(box);
     const mark = solid.at(0,.57);
-    card.align(mark);
-    const p = pin(actor,[0,0],{...POSE.tap,reachK:1.33},card.local(mark));
+    const face=solid.surface([0,.57,.5],card,1);
+    close(face.world.distanceTo(mark),0);
+    close(face.normal[0],-1);close(face.normal[1],0);
+    const p = pin(actor,[0,0],{...POSE.tap,reachK:1.33},face);
     const j = actor.joints(0,0,p);
     close(card.point(j.tip).distanceTo(mark),0);
     assert.deepEqual(solid.crossings(actor.bounds(0,0,p),card),[]);
@@ -753,6 +772,24 @@ if (project) {
     assert.ok(!solid.hits(mark));
     assert.ok(solid.hits(solid.at(.0001,.57)));
     assert.throws(() => card.local(solid.at(0,.57,.35)),/off the drawing plane/);
+  }
+  // A world box tilts toward and away from a hand that is drawn
+  // on a plane. The in-plane pad must turn with the face's trace.
+  const start=card.point([0,0]);
+  for(let i=0;i<=96;i++){
+    const angle=i/96*1.84-.92;
+    box.rotation.set(.21,.173,angle);
+    box.scale.set(1.2,.81,.97);
+    box.position.copy(start).add(new T.Vector3(1.32,.73,.13));
+    const surface=solid.follow(box).surface([0,.5,.37],card,1);
+    const {point:[x,y], normal:[nx,ny]}=surface;
+    close(nx*nx+ny*ny,1);
+    close(card.point([x,y]).distanceTo(surface.world),0);
+    assert.ok(!solid.hits(card.point([x+nx,y+ny])));
+    assert.ok(solid.hits(card.point([x-nx,y-ny])));
+    assert.ok(!solid.hits(card.point([x-ny,y+nx])));
+    assert.deepEqual(solid.crossings([{name:'pad',a:[x+9*nx,y+9*ny],r:9}],card),[]);
+    assert.deepEqual(solid.crossings([{name:'pad',a:[x+8.7*nx,y+8.7*ny],r:9}],card),['pad']);
   }
   box.geometry.dispose(); box.material.dispose();
   const out = {}, st = {

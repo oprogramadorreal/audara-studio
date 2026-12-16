@@ -6,9 +6,19 @@ import type { Art, Pt } from './art';
 import type { Cutout } from './cutout';
 import type { XYZ } from './depth';
 import type { Path } from './motion';
+import { cross } from './overlap';
 import type { SqDrawOpts, SqPose, Squirrel, BodyPart } from './squirrel';
 
 export type Anchor = readonly [number, number] | XYZ | THREE.Vector3;
+
+export interface Surface {
+  /** For pin and for a light or mark in the drawing. */
+  point: Pt;
+  /** Direction out of the solid, expressed on the drawing. */
+  normal: Pt;
+  /** Same point, for measuring the contact in world coordinates. */
+  world: THREE.Vector3;
+}
 
 function read(p: Anchor, v: THREE.Vector3) {
   return p instanceof THREE.Vector3 ? v.copy(p) : v.set(p[0], p[1], p[2] ?? 0);
@@ -30,6 +40,8 @@ export class Solid {
     read(min, this.lo);
     read(max, this.hi);
     this.sheet = !(min instanceof THREE.Vector3) && min.length === 2;
+    if (this.sheet !== (!(max instanceof THREE.Vector3) && max.length === 2))
+      throw Error('Use two 2D corners or two world corners');
     if (this.lo.x >= this.hi.x || this.lo.y >= this.hi.y || (!this.sheet && this.lo.z >= this.hi.z))
       throw Error('Give the lower and upper corners of a non-empty box');
   }
@@ -55,6 +67,41 @@ export class Solid {
   at(u: number, v: number, w = 0.5, out = new THREE.Vector3()) {
     const { lo, hi } = this;
     return out.set(lo.x + (hi.x - lo.x) * u, lo.y + (hi.y - lo.y) * v, lo.z + (hi.z - lo.z) * w).applyMatrix4(this.frame);
+  }
+  /** One normalized point on a face, e.g. [0,.45] on a drawing or
+   * [0,.45,.5] on the left of a moving box. Pass face=1 or -1 to
+   * align the actor about its feet, or omit to keep a fixed heading.
+   * A face parallel to the drawing has no in-plane approach. */
+  surface(uv: readonly [number, number] | XYZ, card?: Cutout, face?: 1 | -1): Surface {
+    if (this.sheet === !!card || uv.length !== (this.sheet ? 2 : 3))
+      throw Error('Use XY for a flat prop or XYZ and a cutout for a world box');
+    let axis = -1;
+    for (let i = 0; i < uv.length; i++) {
+      const v = uv[i]!;
+      if (!(v >= 0 && v <= 1)) throw Error('A surface mark runs from 0 to 1');
+      if (v === 0 || v === 1) {
+        if (axis !== -1) throw Error('Choose one face, away from the corner');
+        axis = i;
+      }
+    }
+    if (axis < 0) throw Error('Choose one face of the solid (0 or 1 on that axis)');
+    const world = this.at(uv[0], uv[1], uv[2]);
+    if (card && face) card.align(world, face);
+    const point: Pt = card ? card.local(world) : [world.x, world.y];
+    // The selected coordinate of boxFromDrawing is constant on
+    // the face. Its gradient is the normal even for a scaled prop.
+    const m = this.boxFromDrawing(card).elements;
+    const x = m[axis]!,
+      y = (card ? -1 : 1) * m[axis + 4]!;
+    const d = Math.hypot(x, y);
+    if (d < 1e-10) throw Error('Turn the drawing across the face for a touch');
+    const k = (uv[axis] === 0 ? -1 : 1) / d;
+    return { point, normal: [k * x, k * y], world };
+  }
+  private boxFromDrawing(card?: Cutout) {
+    if (!card) return this.toBox.copy(this.inv);
+    card.mesh.updateWorldMatrix(true, false);
+    return this.toBox.multiplyMatrices(this.inv, card.mesh.matrixWorld);
   }
   /** Safe fraction of a straight move from a to b. 1 = clear all the
    * way. Pass the half-width of a traveller to leave room on each side.
@@ -102,26 +149,68 @@ export class Solid {
     }
     return enter;
   }
+  // Edges of the box where it cuts the drawing, in drawing units.
+  // Each row limits x*A+y*B between two offsets. For each boundary
+  // line, the other rows trim its length. At most six short segments.
+  private outline(sign: number) {
+    const edges: [Pt, Pt][] = [];
+    const m = this.toBox.elements;
+    const lines: [number, number, number][] = [];
+    for (let i = 0; i < (this.sheet ? 2 : 3); i++) {
+      const a = m[i]!,
+        b = m[i + 4]! * sign,
+        w = m[i + 12]!,
+        d = Math.hypot(a, b);
+      if (d < 1e-12) continue; // Parallel. The broad test checked this slab.
+      lines.push([a / d, b / d, (this.hi.getComponent(i) - w) / d], [-a / d, -b / d, (w - this.lo.getComponent(i)) / d]);
+    }
+    for (const [a, b, c] of lines) {
+      // (x,y) = (ac,bc) + t*(-b,a)
+      let lo = -Infinity,
+        hi = Infinity;
+      for (const [u, v, w] of lines) {
+        const d = a * v - b * u,
+          gap = w - c * (a * u + b * v);
+        if (d > 1e-10) hi = Math.min(hi, gap / d);
+        else if (d < -1e-10) lo = Math.max(lo, gap / d);
+        else if (gap < -1e-7) {
+          hi = -Infinity;
+          break;
+        }
+      }
+      if (hi > lo + 1e-7)
+        edges.push([
+          [a * c - b * lo, b * c + a * lo],
+          [a * c - b * hi, b * c + a * hi],
+        ]);
+    }
+    return edges;
+  }
   /** Check a set of named strokes in stage coordinates, or the local
    * drawing of a cutout. The widths lie in the drawing plane. Thus a
    * broad tail can pass in front of a prop without touching it. These
    * are broad checks, not pixel masks. Review anything reported. */
   crossings(parts: readonly BodyPart[], card?: Cutout) {
-    const { a, b, toBox, flat } = this;
-    if (card) {
-      card.mesh.updateWorldMatrix(true, false);
-      toBox.multiplyMatrices(this.inv, card.mesh.matrixWorld);
-    } else toBox.copy(this.inv);
+    const { a, b, flat } = this,
+      toBox = this.boxFromDrawing(card);
     const m = toBox.elements;
     flat.set(Math.hypot(m[0], m[4]), Math.hypot(m[1], m[5]), Math.hypot(m[2], m[6]));
     const reports: string[] = [];
     const sign = card ? -1 : 1;
+    let edges: [Pt, Pt][] | undefined;
     for (const part of parts) {
       const [x, y] = part.a,
         [u, v] = part.b ?? part.a;
       a.set(x, y * sign, 0).applyMatrix4(toBox);
       b.set(u, v * sign, 0).applyMatrix4(toBox);
-      if (this.clip(a, b, part.r, flat) < 1) reports.push(part.name);
+      if (this.clip(a, b, part.r, flat) >= 1) continue;
+      // An expanded box has square corners. Only pay for the exact
+      // outline on a near miss and share it across this whole pose.
+      if (part.r > 0 && this.clip(a, b, 0, flat) >= 1) {
+        edges ??= this.outline(sign);
+        if (!edges.some(([p, q]) => cross(part.a, part.b ?? part.a, p, q, part.r))) continue;
+      }
+      reports.push(part.name);
     }
     return reports;
   }
@@ -131,13 +220,14 @@ export class Solid {
  * At full weight an unreachable target reports the miss. Choose a
  * closer mark or a longer arm. For a card use [0,0], card.local(pt).
  * The grip is the near arm's hold anchor. For a flat surface, supply
- * its outward normal in the drawing. Otherwise the arc of the elbow
+ * Solid.surface(...) or a point and outward normal in the drawing.
+ * Otherwise the arc of the elbow
  * can swing a hand past the mark during approach or withdrawal. */
 export function pin(
   actor: Squirrel,
   origin: Pt,
   p: SqPose,
-  at: Pt,
+  target: Pt | Surface,
   o: SqDrawOpts = {},
   {
     joint = 'tip',
@@ -147,6 +237,8 @@ export function pin(
     clearance = 35 * Math.abs(o.scale ?? 1),
   }: { joint?: 'tip' | 'tipF' | 'grip'; weight?: number; tolerance?: number; normal?: Pt; clearance?: number } = {}
 ): SqPose {
+  const at = 'normal' in target ? target.point : target;
+  if ('normal' in target) normal ??= target.normal;
   if (weight <= 0 && !normal) return p;
   weight = Math.max(0, Math.min(1, weight));
   const far = joint === 'tipF';

@@ -19,7 +19,7 @@ function distance2(p: Pt, a: Pt, b: Pt) {
 
 const side = (p: Pt, a: Pt, b: Pt) => (p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0]);
 
-function cross(a: Pt, b: Pt, c: Pt, d: Pt, r: number) {
+export function cross(a: Pt, b: Pt, c: Pt, d: Pt, r: number) {
   if (side(a, c, d) * side(b, c, d) < 0 && side(c, a, b) * side(d, a, b) < 0) return true;
   const rr = Math.max(0, r - eps) ** 2;
   return distance2(a, c, d) < rr || distance2(b, c, d) < rr || distance2(c, a, b) < rr || distance2(d, a, b) < rr;
