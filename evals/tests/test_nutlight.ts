@@ -864,6 +864,16 @@ if (project) {
       previous=tip;
     }
     const from=actor.joints(0,0,base,o)['shoulder'+arm];
+    // A high mark on the far side of the chest. Turn the wrist
+    // toward it without lifting the whole forearm through the chin.
+    const high=[from[0]+face*side*288,from[1]-268];
+    const sa=actor.indicate(0,0,...high,o,base,1,{arm});
+    const up=actor.joints(0,0,sa,o);
+    assert.ok(up['wrist'+arm][1]>from[1]);
+    assert.ok((arm==='N'?up.tip:up.tipF)[1]<up['wrist'+arm][1]);
+    assert.ok(Math.abs(armOf(up,arm).wrist)<1.25);
+    const free=actor.indicate(0,0,...high,o,base,1,{arm,maxRise:.42});
+    assert.ok(actor.joints(0,0,free,o)['wrist'+arm][1]<from[1]);
     const low=[from[0]+face*side*346,from[1]+154];
     const level=actor.indicate(0,0,...low,o,base,1,{arm,maxDrop:0});
     const held=actor.joints(0,0,level,o),wrist=held['wrist'+arm],tip=arm==='N'?held.tip:held.tipF;

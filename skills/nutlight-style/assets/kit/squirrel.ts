@@ -3428,7 +3428,9 @@ export class Squirrel {
    * cheek before raising the finger. The other arm is free to act.
    * For an actual touch use pin, which also measures the miss. */
   indicate(x: number, y: number, wx: number, wy: number, o: SqDrawOpts = {}, p: SqPose = POSE.stand,
-      weight = 1, { arm = 'N', stretch = 1.48, extent = .91, maxDrop = .43 }: { arm?: 'N'|'F'; stretch?: number; extent?: number; maxDrop?: number } = {}): SqPose {
+      weight = 1, { arm = 'N', stretch = 1.48, extent = .91, maxRise, maxDrop = .43 }: {
+        arm?: 'N'|'F'; stretch?: number; extent?: number; maxRise?: number; maxDrop?: number
+      } = {}): SqPose {
     if (weight <= 0) return p;
     const k = clamp(weight), near = arm === 'N', length = lerp(armK(p,arm), stretch, k);
     const q = near ? { ...p, reachK:length } : { ...p, reachKF:length };
@@ -3440,7 +3442,11 @@ export class Squirrel {
       q[axis] = { ...a, upper: 1 - .43 * smootherstep(.23, 1, p.turn) * k };
     }
     const raise = smootherstep(.34, 1, k), open = smootherstep(.16,.88,k);
-    const point = this.pointAt(x,y,wx,wy,o,q,extent,arm,.62*raise,maxDrop,48);
+    // When this arm crosses the body it passes under the muzzle.
+    // Let the wrist finish pointing up instead of hiding the chin.
+    const over = o.view === 'front' && a.across ? smootherstep(.12,.82,p.turn) : 0;
+    const lift = maxRise ?? lerp(.62,-.13,over);
+    const point = this.pointAt(x,y,wx,wy,o,q,extent,arm,Math.max(-maxDrop,lift*raise),maxDrop,48);
     const w = smoothstep(0, .95, k);
     const aimed = near ? { ...q, reachN:point, reachNw:w, pointN:lerp(p.pointN,1,open) }
       : { ...q, reachF:point, reachFw:w, pointF:lerp(p.pointF ?? 0,1,open) };
@@ -3449,9 +3455,10 @@ export class Squirrel {
     // the fingers as they open, along the ray from wrist to target.
     if (!raise) return aimed;
     const r = this.solve(aimed, o.view ?? 'side');
-    const [u,v] = (near ? r.armN : r.armF).wrist;
+    const { wrist:[u,v], a2 } = near ? r.armN : r.armF;
     const goal = this.local(x,y,wx,wy,o), dx = goal[0]-u, dy = goal[1]-v;
-    const direction = { angle: Math.atan2(dy,dx), weight: raise * smootherstep(12,42,Math.hypot(dx,dy)) };
+    const turn = lerpAng(a2,Math.atan2(dy,dx),1)-a2;
+    const direction = { angle: a2 + softLimit(turn,1.24,.84), weight: raise * smootherstep(12,42,Math.hypot(dx,dy)) };
     return near ? { ...aimed, touchN: direction } : { ...aimed, touchF: direction };
   }
 
@@ -3686,7 +3693,7 @@ export class Squirrel {
     // The back shoulder can disappear behind the chest. As the elbow
     // wraps around a prop the forearm comes in front of the chest again.
     // Cutting that wrist away left the fingers floating on the glass.
-    const wrap = p.armN.across && p.reachN ? smootherstep(0, .72, p.reachNw ?? 1) : 0;
+    const wrap = p.reachN ? smootherstep(0, .72, p.reachNw ?? 1) : 0;
     const tuck = R.quarter * Math.max(hanging, smootherstep(6, 88, reach)) * (1 - wrap);
     const fingers = (A: ArmSolved, paw: Art | null, tint?: Col, alpha = 1) => {
       if (paw) put(paw, A.wrist, A.aPaw, { tint, alpha, sy: A === R.armF ? (front && !p.armF.across ? -1 : 1) * (1 + .13 * R.quarter) : 1 });
