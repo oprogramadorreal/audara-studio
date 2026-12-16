@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import type { Pt } from './art';
 import type { Cutout } from './cutout';
 import type { XYZ } from './depth';
+import type { Path } from './motion';
 import type { SqDrawOpts, SqPose, Squirrel, BodyPart } from './squirrel';
 
 export type Anchor = readonly [number, number] | XYZ | THREE.Vector3;
@@ -68,6 +69,18 @@ export class Solid {
   }
   hits(a: Anchor, b: Anchor = a, radius = 0) {
     return this.limit(a, b, radius) < 1;
+  }
+  /** Check every segment at setup, even between widely spaced keys.
+   * A rectangle uses path X/Y. A world box uses X/Z at the given Y. */
+  blocks(path: Path, radius = 0, level = 0) {
+    const pts = path.pts;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i]!,
+        b = pts[i + 1] ?? a;
+      if (this.sheet ? this.hits([a.x, a.y], [b.x, b.y], radius) : this.hits([a.x, level, a.y], [b.x, level, b.y], radius))
+        return true;
+    }
+    return false;
   }
   private clip(a: THREE.Vector3, b: THREE.Vector3, r: number, k: THREE.Vector3) {
     let enter = 0,

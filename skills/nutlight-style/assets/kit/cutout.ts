@@ -3,8 +3,8 @@
 import * as THREE from 'three';
 import { makeRT, SCALE } from '../engine/gl';
 import type { Pt } from './art';
-import { cam } from './motion';
-import type { Squirrel, SqDrawOpts, SqPose } from './squirrel';
+import { cam, type Path } from './motion';
+import { POSE, walkTo, type Squirrel, type SqDrawOpts, type SqPose } from './squirrel';
 import type { Stage } from './stage';
 
 export interface CutoutOptions {
@@ -29,6 +29,7 @@ export class Cutout {
   private v = new THREE.Vector3();
   private u = new THREE.Vector3();
   private inv = new THREE.Matrix4();
+  private step = new THREE.Vector3();
 
   /** height is the standing squirrel's height in world units. The
    * default rectangle includes the tail on either side and a hop. */
@@ -111,6 +112,47 @@ export class Cutout {
   /** The other direction, e.g. a world-space line from joints(0,0,...).grip. */
   point([x, y]: Pt, out = new THREE.Vector3()) {
     return this.mesh.localToWorld(out.set(x, -y, 0));
+  }
+
+  /** A level ground route. Path x/y are world X/Z. Use the same view
+   * and face when drawing. A planted step stays at one path distance,
+   * even during a dolly. Project each sole back onto the illustration.
+   * The card is a direct child of the world. across is the unit XZ
+   * direction of picture-right at the stance, fixed through the shot. */
+  walk(
+    actor: Squirrel,
+    path: Path,
+    camera: THREE.PerspectiveCamera,
+    t: number,
+    start: number,
+    end: number,
+    {
+      view = 'side',
+      face = 1,
+      ground = 0,
+      across = [1, 0],
+      stride = 140,
+    }: { view?: 'side' | 'front'; face?: 1 | -1; ground?: number; across?: Pt; stride?: number } = {}
+  ) {
+    const scale = this.mesh.scale.x;
+    const { pose, x } = walkTo(t, start, end, 0, path.len, scale, stride);
+    const here = path.at(x);
+    this.mesh.position.set(here.x, ground, here.y);
+    const rest = actor.joints(0, 0, POSE.stand, { view, face });
+    const front = view === 'front';
+    const foot = (heel: Pt, plant: Pt | null | undefined, lift: number): Pt => {
+      const at = path.at(x + (plant?.[0] ?? 0) * scale);
+      this.step.set(
+        at.x + heel[0] * scale * across[0],
+        ground + scale * (front ? lift : -(plant?.[1] ?? 0)),
+        at.y + heel[0] * scale * across[1]
+      );
+      const [u, v] = this.project(camera, this.step);
+      return front ? [face * u, v] : [face * (u - heel[0]), v];
+    };
+    const n = foot(rest.heelN, pose.plantN, pose.stepN),
+      f = foot(rest.heelF, pose.plantF, pose.stepF);
+    return front ? { ...pose, frontSoles: [n, f] as [Pt, Pt] } : { ...pose, plantN: n, plantF: f };
   }
 
   /** Draw any flat character or prop. The callback receives the pivot

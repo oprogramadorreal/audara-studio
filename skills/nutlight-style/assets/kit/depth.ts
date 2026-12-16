@@ -89,9 +89,12 @@ export class DepthStage extends Stage {
     if (!g) this.pieces.set(art, (g = planeOf(art)));
     let group = this.paints.get(art.tex);
     if (!group) this.paints.set(art.tex, (group = new Map()));
-    const key = art.srcMode + (o.soft ? 2 : 0);
+    // Draw the floor first. A projected toe on the near side of a step
+    // can land below the body's pivot in the picture.
+    const soft = o.soft ?? o.facing === 'ground';
+    const key = art.srcMode + (soft ? 2 : 0);
     let m = group.get(key);
-    if (!m) group.set(key, (m = paper(art, !!o.soft)));
+    if (!m) group.set(key, (m = paper(art, soft)));
     const piece = this.add(new THREE.Mesh(g, m), at, o);
     piece.scale.setScalar(width);
     return piece;

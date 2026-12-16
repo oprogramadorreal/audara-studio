@@ -343,6 +343,15 @@ for (const suit of [false, true]) {
     }
   }
 
+  // The near fingers wrap the handle, including in front view.
+  for (const view of ['side', 'front', 'back']) {
+    sprites.length = 0;
+    const handle = { ...actor.parts.paw };
+    actor.draw(stage, 0, 0, POSE.tap, {view, hold: handle, light: false, screen: true, flat: 1});
+    assert.ok(sprites.indexOf(handle) >= 0);
+    assert.ok(sprites.indexOf(handle) < sprites.indexOf(actor.parts.pawPoint));
+    assert.equal(sprites.filter(a => a === actor.parts.pawPoint).length, 1);
+  }
   // A table shared by several characters. The far hand can already
   // be above the chin. Queue each selected hand exactly once.
   for (const view of ['side', 'front', 'back']) for (const from of ['elbow', 'wrist']) {
@@ -424,6 +433,35 @@ if (project) {
     }
   }
   const card = new Cutout(1.8, { res: .5 });
+  // The route skirts a post. Compare every planted foot to its own
+  // mark in world space with a moving perspective camera.
+  const post = new Solid([-.34,0,-1.7],[.34,3,-1.3]);
+  const route = Path.through([{x:0,y:-4},{x:1.4,y:-1.53},{x:1.1,y:0},{x:.74,y:1.2}]);
+  assert.ok(post.blocks(Path.line({x:0,y:-4},{x:0,y:1.2}),.55));
+  assert.ok(!post.blocks(route,.55));
+  const eye = new T.PerspectiveCamera(34,16/9,.02,60);
+  const s=card.mesh.scale.x;
+  let plants=0;
+  const stance=actor.joints(0,0,POSE.stand,{view:'front'});
+  for(let i=0;i<=480;i++){
+    const t=i/120;
+    eye.position.set(1.74*Math.sin(t),1.92+.18*t,6.582-t*.18);
+    eye.lookAt(.7,.87,-1);eye.updateMatrixWorld();
+    card.upright(eye);
+    const p=card.walk(actor,route,eye,t,0,4,{view:'front'});
+    const j=actor.joints(0,0,alive(p,t),{view:'front'});
+    const run=walkTo(t,0,4,0,route.len,s);
+    for(const id of ['N','F']){
+      const plant=run.pose['plant'+id];
+      const step=route.at(run.x+(plant?.[0]??0)*s);
+      const lift=run.pose['step'+id];
+      const pos=new T.Vector3(step.x+s*stance['heel'+id][0],lift*s,step.y).project(eye);
+      const shown=card.point(j['heel'+id]).project(eye);
+      close(pos.x,shown.x);close(pos.y,shown.y);
+      if(!lift) plants++;
+    }
+  }
+  assert.ok(plants>200, 'check a mix of planted and lifted feet');
   const parent = new T.Group();
   parent.position.set(.19, -.32, 1.07);
   parent.rotation.y = .64;

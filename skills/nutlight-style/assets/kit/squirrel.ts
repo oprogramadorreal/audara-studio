@@ -260,6 +260,9 @@ export interface SqPose {
    * made after them leaves that foot where it was (the leg gives toward it), so aimed() comes after the pose is made
    * and before hop(), and alive() is the last thing done to a pose. */
   plantN?: Pt | null; plantF?: Pt | null;
+  /** Front-view soles projected from a path in depth. Each pair is an
+   * absolute rig point from the foot, including that step's rise. */
+  frontSoles?: [Pt, Pt];
   tail: number;          // tail sway (rad; + toward the head, − back)
   tailCurl: number;      // 1 normal; >1 curls tighter (a happy squirrel), <1 relaxes
   /** the tail's flex (rad; absent: 0): its plume turned this much further than its root, the way `tail` swings it, along
@@ -3025,7 +3028,8 @@ export class Squirrel {
       // pose has them)
       const up = lift - BASE_POSE.lift, fl = up >= 0 ? lift - softLimit(up, (LEG_GIVE[1] - 1) * SK.heel[1], 0.8) : BASE_POSE.lift * smootherstep(0, 0.75 * BASE_POSE.lift, p.lift);
       const ground: Pt = [root[0], p.dy - fl];
-      legN.heel = addP(addP(ground, [SKF.footN[0] * this.slim, SKF.footN[1]]), [0, -p.stepN]); legF.heel = addP(addP(ground, [SKF.footF[0] * this.slim, SKF.footF[1]]), [0, -p.stepF]);
+      legN.heel = p.frontSoles?.[0] ?? addP(addP(ground, [SKF.footN[0] * this.slim, SKF.footN[1]]), [0, -p.stepN]);
+      legF.heel = p.frontSoles?.[1] ?? addP(addP(ground, [SKF.footF[0] * this.slim, SKF.footF[1]]), [0, -p.stepF]);
     }
     const tailBase = onSeat(front ? SKF.tailBase : back ? SK.tailBaseBack : SK.tailBase);
     // The lowest part of the curve under the plume rolls as the tail swings.
@@ -3507,9 +3511,10 @@ export class Squirrel {
       const over = (A: ReturnType<Squirrel['solve']>['armN']) => (o.hold ? 0 : smootherstep(R.neck[1] + 44, R.neck[1] + 24, A.wrist[1]));
       const ovF = over(R.armF), ovN = over(R.armN);
       tube(R.armF, rkF, undefined, pawF, -1, ovF >= 1 ? 1 : 0);
-      tube(R.armN, rk, undefined, pawN, 1, ovN >= 1 ? 1 : 0);
+      tube(R.armN, rk, undefined, o.hold ? null : pawN, 1, ovN >= 1 ? 1 : 0);
       if (o.hold) {
         put(o.hold, grip(R.armN), o.holdRot ?? 0, { scale: o.holdScale ?? 1, sx: face, anchor: o.holdAnchor, tint: undefined, rimColor: undefined, counter: false });
+        fingers(R.armN, pawN);
       }
       this.drawHead(st, put, R, p, ex, true, hk, catchlight);
       if (ovF > 0) tube(R.armF, rkF, undefined, pawF, -1, 2, ovF);
