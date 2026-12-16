@@ -15,7 +15,6 @@ import {
   ell,
   lgrad,
   paintCloud,
-  paintCloudBank,
   paintDaisy,
   paintIsland,
   paintLake,
@@ -24,7 +23,7 @@ import {
 } from './props';
 
 export interface ValleyOptions {
-  /** Fractions across and down the painting. null for a shaded inlet. */
+  /** Fractions across and down the painting. null for a shaded inlet. Sun radius in art units. */
   sun?: number | null;
   horizon?: number;
   radius?: number;
@@ -35,60 +34,62 @@ export interface ValleyOptions {
   relief?: number;
 }
 
+function lakePlan(w: number, h: number, R: Rig, o: ValleyOptions) {
+  const y = h * (o.horizon ?? 0.42),
+    water = h - y;
+  const d = o.sun ?? (R.L[0] > 0 ? 0.83 : 0.17);
+  const r = o.radius ?? Math.min(w * 0.05, y * 0.26);
+  const m = o.relief ?? y * 0.68;
+  if (!(w > 0 && y > 0 && water > 0 && m > 0 && r > 0 && Number.isFinite(w + h + m + r + d)))
+    throw Error('Keep the horizon inside the painting and sizes positive');
+  return { y, water, d, x: w * d, r, sy: y - r * 0.66, m, sun: o.sun !== null };
+}
+
 /** One bake. Extend the rectangle beyond the shot for a camera pan.
  * Returns the horizon and the light's centre and radius in art units. */
 export function paintValley(c: C2, w: number, h: number, R: Rig, o: ValleyOptions = {}) {
   const k = R.c,
     seed = o.seed ?? 7,
     rnd = mulberry32(seed);
-  const y = h * (o.horizon ?? 0.42),
-    water = h - y,
-    sun = o.sun !== null;
-  const d = o.sun ?? (R.L[0] > 0 ? 0.83 : 0.17),
-    x = w * d;
-  const r = o.radius ?? Math.min(w * 0.05, y * 0.26),
-    sy = y - r * 0.68;
-  const m = o.relief ?? y * 0.68;
-  if (!(w > 0 && y > 0 && water > 0 && m > 0 && r > 0))
-    throw Error('Keep the horizon inside the painting and sizes positive');
+  const { y, water, d, x, r, sy, m, sun } = lakePlan(w, h, R, o);
   c.save();
   c.beginPath();
   c.rect(0, 0, w, h);
   c.clip();
   c.fillStyle = lgrad(c, 0, 0, 0, y, [
     [0, k.skyTop],
-    [0.48, mixs(k.skyMid, k.sunGlow, 0.18)],
+    [0.28, mixs(k.skyTop, k.skyMid, 0.42)],
+    [0.61, mixs(k.skyMid, k.cloudLit, 0.29)],
     [0.76, mixs(k.skyLow, k.lampLight, 0.19)],
     [1, k.skyLow],
   ]);
   c.fillRect(0, 0, w, y + 1);
   if (sun) {
-    pool(c, x, sy, r * 9, r * 5, k.sunGlow, 0.91);
-    pool(c, x, sy, r * 4.24, r * 2.61, k.waterLit, 0.82);
+    pool(c, x, sy, r * 7.3, r * 4.7, k.sunGlow, 0.72);
+    pool(c, x, sy, r * 4.24, r * 2.61, k.waterLit, 0.63);
   }
-  for (let i = 0; i < clamp((w / m) * 1.05, 3, 24); i++) {
-    const px = rnd() * w,
-      py = y - m * (0.62 + 0.36 * rnd());
+  for (let i = 0; i < clamp((w / m) * 0.83, 3, 18); i++) {
+    const px = i === 0 ? x + Math.sign(0.5 - d) * m * 1.38 : (i + rnd()) * Math.min(w / 3, m * 1.21),
+      py = y - m * (0.62 + 0.44 * rnd());
     const alpha = clamp((Math.abs(px - x) - r * 1.6) / (r * 3), 0.08, 0.82);
     c.save();
     c.translate(px - m * 1.04, py);
     c.globalAlpha *= alpha;
-    paintCloudBank(c, 2.1 * m, m * (0.28 + 0.17 * rnd()), R, {
-      n: 8,
+    paintCloud(c, 2.21 * m, m * (0.29 + 0.28 * rnd()), R, {
       light: [px < x ? 1 : -1, -0.28],
       seed: seed + i,
-      base: mixs(k.cloud, k.skyMid, 0.42),
-      lit: mixs(k.cloudLit, k.windowWarm, 0.43),
+      base: mixs(k.cloud, k.skyMid, 0.68),
+      lit: mixs(k.cloudLit, k.windowWarm, 0.48),
     });
     c.restore();
   }
-  for (let i = 0; i < 44; i++) {
+  for (let i = 0; i < 67; i++) {
     const px = w * rnd(),
       py = y - (0.1 + 1.13 * rnd()) * m;
     c.save();
     c.translate(px, py);
     c.globalAlpha *= 0.29 + 0.53 * rnd();
-    paintCloud(c, m * (0.18 + rnd()), (0.014 + 0.053 * rnd()) * m, R, {
+    paintCloud(c, m * (0.18 + rnd()), (0.009 + 0.035 * rnd()) * m, R, {
       seed: i * 31 + seed,
       streak: true,
       base: mixs(k.skyMid, k.cloud, 0.41),
@@ -109,20 +110,25 @@ export function paintValley(c: C2, w: number, h: number, R: Rig, o: ValleyOption
   // A valley tapers to the horizon below the light. Change the span
   // and grade of each range so successive peaks don't trace one another.
   for (let i = 0; i < 4; i++) {
-    const high = m * [0.92, 0.74, 0.49, 0.38][i]!;
+    const high = m * [0.62, 0.81, 0.51, 0.39][i]!;
     const knots: Pt[] = [];
     let u = 0;
     while (true) {
       const distance = Math.abs(u - d) * w;
-      const size = clamp((distance - r * (i * 0.78 + 0.44)) / (m * (1.68 + 0.49 * i)), 0, 1);
-      const peak = (0.36 + 0.64 * rnd()) * (knots.length % 2 ? 0.99 : 0.57);
+      const size = clamp((distance - r * (i * 0.88 - 0.23)) / (m * (1.41 + 0.47 * i)), 0, 1);
+      const peak = (0.71 + 0.27 * rnd()) * (knots.length % 2 ? 1 : 0.76);
       const hh = peak * size + [0.085, 0.037, 0, 0][i]! * (1 - size);
       knots.push([u, 1 - hh]);
       if (u === 1) break;
-      const step = (m * (0.17 + rnd() * 0.395)) / w;
+      const step = (m * (0.368 + rnd() * 0.245)) / w;
       u = Math.min(1, u + Math.max(0.01, distance < 2 * r ? Math.min((r * 0.58) / w, step) : step));
     }
-    const base = [mixs(k.hillFar, k.haze, 0.12), k.hill, mixs(k.hill, k.leafMid, 0.55), mixs(k.leafMid, k.hill, 0.17)][i]!;
+    const base = [
+      mixs(k.hillFar, k.haze, 0.29),
+      mixs(k.hill, k.leafMid, 0.22),
+      mixs(k.hill, k.leafMid, 0.55),
+      mixs(k.leafMid, k.hill, 0.17),
+    ][i]!;
     c.save();
     c.translate(0, y - high);
     paintRidge(c, w, high, R, {
@@ -133,54 +139,59 @@ export function paintValley(c: C2, w: number, h: number, R: Rig, o: ValleyOption
       knots,
       forest: i === 3 ? Math.max(4, m * 0.042) : 0,
     });
-    pool(c, x, high, r * 5.1, high * 0.55, sun ? k.sunGlow : k.haze, sun ? 0.105 : 0.18);
+    pool(c, x, high, r * (6.2 - i * 0.53), high * 0.44, sun ? k.haze : k.hillLit, sun ? 0.24 : 0.15);
     c.restore();
   }
-  pool(c, x, y, r * 4, r * 1.08, sun ? k.sunGlow : k.haze, sun ? 0.19 : 0.2);
+  pool(c, x, y, r * 4, r * 1.03, sun ? k.sunGlow : k.haze, sun ? 0.19 : 0.2);
   c.save();
   c.translate(0, y);
-  paintLake(c, w, water, R, { seed: seed + 82, sun: sun ? d : null });
+  paintLake(c, w, water, R, { seed: seed + 82, sun: sun ? d : null, glare: 0.57 });
+  // The broad path of sky colour narrows to a much thinner strip
+  // of direct sun. A warm wash over the entire lake hid its depth.
   if (sun) {
     c.save();
     c.beginPath();
     c.rect(0, 0, w, water);
     c.clip();
-    pool(c, x, 0, r * 4.6, water * 1.21, k.sunEdge, 0.65);
-    pool(c, x, 0, r * 0.74, water * 1.16, k.lampLight, 0.76);
-    for (let i = 0; i < 276; i++) {
+    pool(c, x, 0, r * 4.83, water * 1.12, k.haze, 0.53);
+    pool(c, x, 0, r * 1.54, water * 1.02, k.sunEdge, 0.95);
+    pool(c, x, 0, r * 0.65, water * 0.944, k.lampLight, 0.68);
+    for (let i = 0; i < 342; i++) {
       const t = rnd() ** 1.4;
       const px = x + (rnd() + rnd() - 1) * r * (0.48 + 1.29 * t);
-      c.fillStyle = css(rnd() < 0.5 ? k.lampLight : k.sunEdge, (0.62 + 0.38 * rnd()) * (1 - t) ** 0.54);
-      c.fill(ell(px, t * water, r * (0.05 + 0.41 * rnd()), (0.0009 + 0.0035 * t) * water));
+      c.fillStyle = css(rnd() < 0.32 - t * 0.23 ? k.lampLight : k.waterLit, (0.73 + 0.27 * rnd()) * (1 - t) ** 0.27);
+      c.fill(ell(px, t * water, r * (0.064 + 0.51 * rnd()), (0.0015 + 0.0031 * t) * water));
     }
     c.restore();
   }
   // Keep the glint open. Stagger long wooded points, a low skerry,
   // then the two near banks. Change shore with the sun, including an
   // off-centre view, so a panning camera never uncovers an empty join.
-  const n = o.islands ?? 9;
+  const n = Math.round(o.islands ?? 9);
+  if (!Number.isFinite(n) || n < 0) throw Error('Give a nonnegative number of islands');
   const span = Math.max(x, w - x);
   for (let i = 0; i < n; i++) {
     const t = (i + 0.62) / n,
       far = (1 - t) ** 1.8;
     const side = (i % 2 === 0) === x > w / 2 ? -1 : 1;
-    const reach = side < 0 ? x : w - x;
-    const small = i % 4 === 0;
-    const h0 = water * (0.057 + 0.26 * t + 0.025 * rnd());
+    const reach = Math.max(0, side < 0 ? x : w - x);
+    const small = i % 4 === 0,
+      point = i % 4 === 2 && i < n - 2;
+    const h0 = water * (0.078 + 0.241 * t + 0.012 * rnd()) * (point ? 1.51 : 1);
     const height = (small ? 0.39 + rnd() * 0.46 : 1) * h0;
-    const width = height * (small ? 1.56 + 2.7 * rnd() : 3.5 + 4.61 * rnd());
-    const inset = small ? 0.025 + 0.085 * rnd() : 0.018 + (i % 4 === 2 ? 0.53 : 0.26) * rnd();
-    const gap = r * (0.85 + 0.38 * rnd()) + reach * inset;
+    const width = height * (small ? 1.61 + 3.1 * rnd() : 3.06 + 5.27 * rnd()) * (point ? 1.62 : 1);
+    const inset = small ? 0.007 + 0.024 * rnd() : 0.012 + (i % 4 === 2 ? 0.24 : 0.13) * rnd();
+    const gap = r * (0.88 + 0.29 * rnd()) + reach * inset;
     const center =
       i >= n - 2
         ? x + side * Math.max(width * 0.52 + 0.88 * r, reach - width * (0.08 + 0.24 * rnd()))
         : x + side * (gap + width * 0.5 + (i === 0 ? 0.056 * span : 0));
     c.save();
-    c.translate(center, (0.026 + 0.64 * t ** 1.55) * water);
+    c.translate(center, (0.03 + 0.79 * t ** 1.34) * water);
     paintIsland(c, width, height, R, {
       seed: seed + 31 + i,
-      base: mixs(mixs(k.leafMid, k.water, 0.31), k.hill, far * 0.64),
-      lit: mixs(mixs(k.leafMid, k.leafMoon, 0.63), k.hillLit, far * 0.58),
+      base: mixs(mixs(k.leafTeal, k.water, 0.38), k.hill, far * 0.81),
+      lit: mixs(mixs(k.leafMid, k.leafWarm, 0.49), k.hillLit, far * 0.39),
       reflection: 0.37 + 0.35 * t,
     });
     c.restore();
@@ -243,7 +254,7 @@ export function paintSpray(
         c.translate(w * f * 0.19, -h * 0.09);
         c.rotate(f * 0.7);
         c.scale(1, 0.68 + 0.32 * rnd());
-        paintDaisy(c, R, h * (0.51 + 0.41 * rnd()), h * (0.05 + 0.067 * rnd()));
+        paintDaisy(c, R, h * (0.5 + 0.34 * rnd()), h * (0.045 + 0.034 * rnd()));
         c.restore();
       }
   }
@@ -263,11 +274,11 @@ export function paintBough(
   const k = R.c,
     L = o.light ?? R.L,
     rnd = mulberry32(o.seed ?? 39);
-  const green = o.foliage ?? mixs(k.leafTeal, k.water, 0.16);
+  const green = o.foliage ?? mixs(k.leafTeal, k.water, 0.21);
   const bark = o.bark ?? mixs(k.woodDark, k.leafNear, 0.58),
-    warm = mixs(k.wood, k.leafWarm, 0.66);
+    warm = mixs(k.wood, k.leafWarm, 0.41);
   const limb = new Path2D(
-    'M-12 667 Q-13 467 99 276 Q132 173 123 -9 H213 Q212 87 192 183 Q285 114 328 -7 H459 Q405 92 374 112 Q584 101 677 -14 H750 Q631 147 330 161 Q128 350 42 623 L28 560 Z'
+    'M-80 656 Q-25 386 78 218 Q102 159 132 -19 H225 Q211 82 178 175 Q276 109 357 -21 H489 Q420 86 391 111 Q586 104 722 -24 H768 Q606 160 366 149 Q95 364 41 662 L14 601 Z'
   );
   c.save();
   c.scale(w / 1080, h / 690);
@@ -275,7 +286,7 @@ export function paintBough(
   c.rect(0, 0, 1080, 690);
   c.clip();
   c.fillStyle = green;
-  c.fill(new Path2D('M0 294 Q102 212 144 148 Q627 81 843 96 L970 -10 H-1Z'));
+  c.fill(new Path2D('M0 263 Q79 199 104 125 Q352 38 583 35 Q852 109 890 37 L970 -10 H-1Z'));
   c.fillStyle = bark;
   c.fill(limb);
   c.save();
@@ -283,8 +294,8 @@ export function paintBough(
   c.fillStyle = lgrad(c, 125, 139, 303, 269, [
     [0, bark],
     [0.41, mixs(bark, k.woodDark, 0.13)],
-    [0.68, mixs(bark, k.wood, 0.62)],
-    [0.9, warm],
+    [0.76, mixs(bark, k.wood, 0.46)],
+    [1, warm],
   ]);
   c.fillRect(0, 0, 763, 654);
   c.fillStyle = mixs(bark, k.leafMid, 0.47);
@@ -303,16 +314,28 @@ export function paintBough(
       'M77 439 Q264 204 273 158 L258 206 Q276 185 312 114 L296 155 L359 101 Q319 149 336 145 Q447 164 699 62 L667 124 L370 234 L101 558Z'
     )
   );
-  c.lineWidth = 8;
+  const streaks = mulberry32(131 + (o.seed ?? 39));
+  for (let i = 0; i < 42; i++) {
+    const y = 167 + streaks() * 195,
+      x = 320 - 0.81 * (y - 142) - streaks() * 58;
+    c.save();
+    c.translate(x, y);
+    c.rotate(0.52 + 0.22 * streaks());
+    c.scale(0.4 + 0.75 * streaks(), 0.4 + 0.46 * streaks());
+    c.fillStyle = i % 3 === 1 ? css(warm, 0.79) : css(bark, 0.72);
+    c.fill(new Path2D('M-7 1Q-8 -23 -2 -68 Q -2 -13 7 0 L1 -11 Q6 9 1 69Z'));
+    c.restore();
+  }
+  c.lineWidth = 2;
   c.strokeStyle = k.leafWarm;
   c.stroke(limb);
   c.restore();
   // A few lit clusters break the long dark shape. Smaller strokes turn
   // along the branch instead of lining up in a row along the frame.
   for (let j = 0; j < 22; j++) {
-    const x = j < 5 ? rnd() * 132 : 323 + rnd() * 618;
-    const y = x < 168 ? 96 + rnd() * 148 : 42 + rnd() * 78 + (j % 4 === 0 ? 35 : 0);
-    const r = 50 + 63 * rnd();
+    const x = j < 5 ? rnd() * 131 : 463 + rnd() * 519;
+    const y = x < 168 ? 51 + rnd() * 121 : 8 + rnd() * 61 + (j % 4 === 0 ? 86 : 0);
+    const r = 36 + 55 * rnd();
     c.save();
     c.translate(x, y);
     paintCrown(c, R, r, { base: green, lit: mixs(green, warm, 0.23), seed: Math.floor(rnd() * 1e5), light: L });
@@ -328,7 +351,7 @@ export function paintBough(
         (u - 0.5) * r * 1.03,
         r * (-0.36 + 0.55 * rnd()),
         len,
-        0.52 * len,
+        0.46 * len,
         d,
         mixs(leaf, warm, clamp(lit * 0.68)),
         {
@@ -437,6 +460,10 @@ export interface HillsideOptions {
 export class Hillside {
   readonly tree?: Art;
   readonly lake?: Art;
+  /** In stage units. Also the origin for particles crossing the sun. */
+  readonly sun?: { x: number; y: number; r: number; horizon: number };
+  private glints: { x: number; y: number; w: number; phase: number }[] = [];
+  private gleam: string;
   readonly ridge?: Art;
   readonly turf: Art;
   readonly flowers: Art;
@@ -456,30 +483,30 @@ export class Hillside {
       res = o.res ?? 1;
     // Bright indoor and morning rigs inherit the night field colours.
     this.dusk = R.rig === 'golden';
+    this.gleam = mixs(k.waterLit, k.sun, 0.49);
     const day = R.night < 0.48;
-    const straw = day ? mixs(k.plantLit, k.leafWarm, 0.29) : k.fieldLit;
-    const green = day ? k.plant : k.field;
-    const greenLow = day ? k.leafTeal : k.meadow;
+    const straw = day ? mixs(k.plantLit, k.leafWarm, 0.29) : mixs(k.fieldLit, k.leafLit, 0.65);
+    const green = day ? k.plant : mixs(k.field, k.fieldShade, 0.29);
+    const greenLow = day ? k.leafTeal : mixs(k.meadow, k.plant, 0.85);
     const greenLit = day ? k.plantLit : k.meadowLit;
     this.y = o.y ?? 895;
-    this.slope = o.slope ?? 0.14;
+    this.slope = o.slope ?? 0.153;
     this.angle = Math.atan(this.slope);
     this.side = o.tree === 'right' ? -1 : 1;
-    if (o.view !== false)
-      this.lake = bake(
-        2240,
-        1180,
-        (c) =>
-          paintValley(c, 2240, 1180, R, {
-            sun: this.side === 1 ? 0.82 : 0.18,
-            horizon: 0.38,
-            radius: 95,
-            seed,
-            relief: 342,
-            ...o.view,
-          }),
-        { rim: 0, res: 0.86 * res }
-      );
+    if (o.view !== false) {
+      const view = { sun: this.side === 1 ? 0.82 : 0.18, horizon: 0.38, radius: 95, seed, relief: 342, ...o.view };
+      const plan = lakePlan(2240, 1180, R, view);
+      this.lake = bake(2240, 1180, (c) => paintValley(c, 2240, 1180, R, view), { rim: 0, res: 0.86 * res });
+      if (plan.sun) {
+        this.sun = { x: plan.x - 160, y: plan.sy - 50, r: plan.r, horizon: plan.y - 50 };
+        // Keep the live glints inside the open water beneath the sun.
+        const random = mulberry32(seed + 831);
+        for (let i = 0; i < 46; i++) {
+          const v = random() ** 1.18;
+          this.glints.push({ x: random() - 0.5, y: v, w: 0.041 + 0.29 * random(), phase: random() * 6.283 });
+        }
+      }
+    }
     if (o.tree !== false)
       this.tree = bake(
         1130,
@@ -522,7 +549,7 @@ export class Hillside {
           c.restore();
           for (let j = 0; j < 7; j++) {
             c.save();
-            const size = 116 + 211 * rnd();
+            const size = 119 + 216 * rnd();
             c.translate(1831 + 100 * j, 631 - 27 * j + 99 * rnd());
             c.scale(1.21, 1.02);
             paintBoulder(c, R, size, 0.6 * size, { base: a, lit: b, seed: j + seed });
@@ -533,7 +560,7 @@ export class Hillside {
               const u = i / 80,
                 r = 18 + 29 * rnd();
               c.save();
-              c.translate(24 + u * 2310, 321 + 352 * u + 39 * j + 43 * Math.sin(u * 11));
+              c.translate(24 + u * 2310, 128 + 597 * u + 49 * j + 74 * Math.sin(u * 11));
               paintCrown(c, R, r, {
                 seed: i + seed + j * 83,
                 base: mixs(k.fieldShade, k.leafMid, rnd()),
@@ -605,7 +632,7 @@ export class Hillside {
       },
       { res: 0.94 * res, rim: 0 }
     );
-    const teal = mixs(k.leafTeal, k.plant, 0.17);
+    const teal = mixs(k.leafTeal, k.plant, 0.08);
     this.spray = bakeAt(
       670,
       388,
@@ -614,9 +641,9 @@ export class Hillside {
       (c) =>
         paintSpray(c, R, 519, 345, {
           seed: seed + 16,
-          flowers: Math.round(6 * nf),
+          flowers: Math.round(8 * nf),
           base: teal,
-          lit: mixs(k.plant, k.plantLit, 0.31),
+          lit: mixs(k.water, k.plantLit, 0.26),
         }),
       { res: 0.91 * res, rim: 0.14 }
     );
@@ -630,7 +657,7 @@ export class Hillside {
           seed: seed + 147,
           density: 18,
           base: mixs(teal, k.leafNear, 0.16),
-          lit: mixs(k.plant, k.leafLit, 0.53),
+          lit: mixs(k.plant, k.plantLit, 0.51),
         }),
       { res: 0.89 * res, rim: 0.1 }
     );
@@ -640,9 +667,9 @@ export class Hillside {
       const x = -102 + i * 211 + 79 * rnd();
       this.blades.push({
         x,
-        y: Math.max(1232, this.floor(x) + 296 + 117 * rnd()),
-        rot: 0.63 * rnd() - 0.3,
-        scale: 0.7 + 0.42 * rnd(),
+        y: this.floor(x) + 328 + 74 * rnd(),
+        rot: 0.62 * rnd() - 0.27,
+        scale: 0.64 + 0.38 * rnd(),
         phase: rnd() * 6.28,
       });
     }
@@ -660,7 +687,7 @@ export class Hillside {
       this.floor(x),
       { ...pose, grade: this.slope * (o.face ?? 1) },
       {
-        tint: this.dusk ? [0.86, 0.83, 0.96] : undefined,
+        tint: this.dusk ? [0.85, 0.774, 0.76] : undefined,
         light: this.dusk ? { rim: 1.35 } : undefined,
         ...o,
         view: 'front',
@@ -668,29 +695,64 @@ export class Hillside {
     );
   }
   back(st: Stage, t: number) {
-    if (this.lake) st.sprite(this.lake, 960, 540, { depth: 5.28, haze: 0 });
-    if (this.ridge) st.sprite(this.ridge, 960, this.y - 115, { depth: 1.79, haze: 0.006 });
+    if (this.lake)
+      st.sprite(this.lake, 960, 540, { depth: 5.28, haze: 0, tint: this.dusk ? [1.233, 1.01, 1.057] : undefined });
+    if (this.sun) {
+      const { x, y, r, horizon } = this.sun,
+        depth = 5.28;
+      if (this.dusk) st.glow(x, y, r * 4.19, this.gleam, { depth, haze: 0, alpha: 0.18 });
+      const length = (1130 - horizon) * 0.72;
+      for (const mark of this.glints) {
+        const { x: u, y: v, w, phase } = mark,
+          q = phase + t * (1.3 + v * 1.44);
+        const k = Math.max(0, Math.sin(q)) ** 2;
+        if (k < 0.01) continue;
+        const px = x + r * (u * (0.57 + v * 0.23) + Math.cos(q) * 0.093);
+        const py = horizon + 5 + v * length;
+        st.rect(px, py, r * w * (0.49 + k * 1.27), 0.79 + v * 3.62, this.gleam, {
+          depth,
+          haze: 0,
+          alpha: k * (0.52 - v * 0.31),
+          add: 0.88,
+          gain: 1.34,
+        });
+      }
+    }
+    if (this.ridge) st.sprite(this.ridge, 960, this.y - 75, { depth: 1.79, haze: 0.006 });
     if (this.tree)
       st.sprite(this.tree, 960 - 1010 * this.side, -24, {
-        depth: 1.19,
+        depth: 1.22,
         haze: 0,
         sx: 1.07 * this.side,
         sy: 1.13,
         bend: 0.009 * Math.sin(t * 1.48),
       });
-    st.sprite(this.turf, 960, this.y, { rot: this.angle });
+    st.sprite(this.turf, 960, this.y, { rot: this.angle, tint: this.dusk ? [1.2, 0.99, 0.62] : undefined });
   }
   front(st: Stage, t: number) {
-    st.sprite(this.flowers, 960, this.y - 24, { rot: this.angle });
+    st.sprite(this.flowers, 960, this.y - 24, { rot: this.angle, tint: this.dusk ? [1.09, 0.96, 0.49] : undefined });
+    const xNear = 960 - this.side * 949;
+    st.sprite(this.spray, xNear, this.floor(xNear) + 95, {
+      depth: 0.884,
+      scale: 0.769,
+      rot: this.angle + 0.11 * this.side,
+      bend: 0.037 * Math.cos(t * 1.15),
+    });
+    st.sprite(this.spray, xNear + 124 * this.side, this.floor(xNear) + 208, {
+      depth: 0.86,
+      scale: 0.82,
+      rot: this.angle + 0.48 * this.side,
+      bend: 0.065 * Math.sin(t * 0.83),
+    });
     if (this.stone)
       for (const x of [374, 1172])
-        st.sprite(this.stone, x, this.floor(x) + 285, { depth: 0.85, sx: x > 960 ? 1 : -1, rot: this.angle });
+        st.sprite(this.stone, x, this.floor(x) + 294, { depth: 0.85, sx: x > 960 ? 1 : -1, rot: this.angle });
     for (const [j, b] of this.blades.entries())
       st.sprite(j % 4 ? this.leaves : this.spray, b.x, b.y, {
         scale: b.scale,
         rot: b.rot,
         bend: 0.071 * Math.cos(t * 1.72 + b.phase),
-        gain: 0.78,
+        gain: 0.86,
         depth: 0.76,
       });
   }

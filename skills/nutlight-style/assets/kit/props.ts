@@ -2266,28 +2266,28 @@ export function paintRidge(c: C2, w: number, h: number, R: Rig, o: {
 
 /** Lake in a w by h box. sun is the fraction across the horizon under the
  * light, or null for open shade. The distance between ripples grows toward us. */
-export function paintLake(c: C2, w: number, h: number, R: Rig, o: { seed?: number; sun?: number | null; base?: string; lit?: string } = {}) {
+export function paintLake(c: C2, w: number, h: number, R: Rig, o: { seed?: number; sun?: number | null; base?: string; lit?: string; glare?:number } = {}) {
   const k = R.c, rnd = mulberry32(o.seed ?? 24), base = o.base ?? k.water, lit = o.lit ?? k.waterLit;
-  const sun = (o.sun ?? .8) * w, shine = o.sun !== null;
+  const sun = (o.sun ?? .8) * w, shine = o.sun !== null, glare=clamp(o.glare??1);
   c.save(); c.beginPath(); c.rect(0, 0, w, h); c.clip();
   c.fillStyle = lgrad(c, 0, 0, 0, h, [[0, mixs(base, k.skyLow, .38)], [.19, mixs(base, k.leafMid, .18)], [.58, base], [1, mixs(base, k.leafMid, .58)]]);
   c.fillRect(0, 0, w, h);
   if (shine) {
-    c.save(); c.translate(sun, 0); c.scale(1, 4.7 * h / w);
+    c.save(); c.globalAlpha *= glare; c.translate(sun, 0); c.scale(1, 4.7 * h / w);
     c.fillStyle = rgrad(c, 0, 0, w * .38, [[0, lit], [.13, css(lit, .68)], [.58, css(k.skyMid, .38)], [1, css(lit, 0)]]);
     c.fillRect(-w, 0, 2 * w, w); c.restore();
     // Break the edge of the path into rows of ripples, thinner near the horizon.
     for (let i = 0; i < 200; i++) {
       const t = i / 200, x = sun + (rnd() - .5) * (.019 + t * .06) * w;
       const dx = (.019 + t * .043) * w * (.42 + rnd());
-      c.fillStyle = css(k.lampLight, (1 - t) ** 1.65 * (.09 + rnd() * .16));
+      c.fillStyle = css(k.lampLight, glare * (1 - t) ** 1.65 * (.09 + rnd() * .16));
       c.fill(ell(x, h * t, dx, h * .006));
     }
   }
   for (let i = 0; i < 850; i++) {
     const t = rnd() ** 1.55, bright = shine && i % 3 === 0;
     const x = bright ? sun + (rnd() + rnd() - 1) * w * (.039 + .105 * t) : rnd() * w;
-    c.fillStyle = bright ? css(k.lampLight, (.14 + rnd() * .48) * (1 - t)) : css(i % 2 ? k.skyLow : k.hill, rnd() * .27);
+    c.fillStyle = bright ? css(k.lampLight, (.14 + rnd() * .48) * (1 - t) * glare) : css(i % 2 ? k.skyLow : k.hill, rnd() * .27);
     c.fill(ell(x, t * h, (.002 + rnd() ** 2 * .04) * w * (.6 + t), (.0008 + .003 * t) * h));
   }
   c.restore();
@@ -2350,13 +2350,14 @@ export function paintIsland(c: C2, w: number, h: number, R: Rig, o: { seed?: num
   }
   shore.closePath();
   const firs = new Path2D(), stand = new Path2D();
-  for (let i = 0; i < 120; i++) {
+  const count = clamp(Math.round(294*w / Math.max(280,5*h)), 84, 472);
+  for (let i = 0; i < count; i++) {
     const u = rnd() - .5, y = ridge(u);
-    const ht = y * (.46 + .63 * rnd() + .17 * Math.cos(29 * u + phase));
-    const foot = i < 85 ? -.68 * y : -.18 * y;
-    const needles = i < 85 ? firs : stand;
+    const ht = y * (.36 + .49 * rnd() + .12 * Math.cos(29 * u + phase));
+    const foot = i < count*.74 ? -.82 * y : -.18 * y;
+    const needles = i < count*.74 ? firs : stand;
     const tall = Math.max(1, Math.min(ht, h + foot)), wide = Math.min(w * .064, ht * .41);
-    if (tall < 36) pineMark(needles, u * w, foot, tall, wide, wind);
+    if (tall < 64) pineMark(needles, u * w, foot, tall, wide, wind);
     else needles.addPath(pinePath(rnd, u * w, foot, tall, wide, 0, wind).p);
   }
   const reflection = o.reflection ?? .72;
@@ -2405,7 +2406,7 @@ export function paintIsland(c: C2, w: number, h: number, R: Rig, o: { seed?: num
   }
   c.restore();
   // Thicken the woods down to the water, leaving the cliff open.
-  const green = mixs(base, k.plant, .14);
+  const green = mixs(base, k.plant, .087);
   for (let j = 0; j < 6; j++) {
     const v = j / 6;
     for (let u = -.46; u < .46; u += .009 + forest() * .027) {
@@ -2414,21 +2415,28 @@ export function paintIsland(c: C2, w: number, h: number, R: Rig, o: { seed?: num
       const r = Math.min(y * (.10 + .17 * forest()), w * (.016 + .007 * forest()));
       const tone = clamp(.27 + .42 * Math.sin(u * 23 + phase + v * 2) - v * .29 + forest() * .39);
       c.save(); c.translate(x, -y * (1 - v) + .38 * r);
-      const mid = mixs(base, green, tone), light = mixs(green, lit, .09 + .59 * tone);
+      const mid = mixs(base, green, tone), light = mixs(green, lit, .063 + .47 * tone);
       if (r < 13) {
-        c.fillStyle = mid; c.fill(ell(0, -.36 * r, r, r * .55));
-        c.fillStyle = light; c.fill(ell(.27 * r, -.72 * r, .62 * r, .34 * r));
-        c.fill(ell(-.54 * r, -.52 * r, .38 * r, .21 * r));
+        c.fillStyle = mid; c.fill(ell(0, -.46 * r, r, r * .92));
+        c.fillStyle = light; c.fill(ell(.29 * r, -.87 * r, .33 * r, .48 * r));
+        c.fill(ell(-.41 * r, -.94 * r, .36 * r, .59 * r));
       } else paintCrown(c, R, r, { seed: Math.floor(forest() * 98527), base: mid, lit: light });
-      if (forest() < .23) {
-        const height = Math.min(h - y * (1 - v), y * (.32 + forest() * .85));
-        c.fillStyle = mixs(base, k.leafNear, .25 + .38 * forest());
-        c.fill(pinePath(forest, 0, 0, height, height * .31, 0, wind).p);
+      if (forest() < .53) {
+        const height = Math.min(h - y * (1 - v), y * (.23 + forest() * .69));
+        const fir=new Path2D();
+        pineMark(fir,0,0,height,height*(.27+.31*forest()),wind);
+        c.fillStyle = mixs(base, k.leafNear, .12 + .36 * forest());
+        c.fill(fir);
       }
       c.restore();
     }
   }
-  c.fillStyle = css(k.waterLit, .58); c.fill(ell(0, 0, w * .49, h * .009));
+  c.fillStyle = css(base,.62); c.fill(ell(0, .003*h, w * .46, h * .014));
+  for(let i=0;i<29;i++){
+    const x=(forest()-.5)*.91*w;
+    c.fillStyle=css(i%2 ? k.waterLit : base,.31+forest()*.4);
+    c.fill(ell(x, h*forest()*.037, w*(.004+.041*forest()), h*.0041));
+  }
 }
 
 /** A fractured slab at the waterline, in a meadow or among the craters
@@ -2474,7 +2482,7 @@ export function paintDaisy(c: C2, R: Rig, height: number, radius: number, missin
   c.save(); c.strokeStyle = k.plantLit; c.lineWidth = radius * .13;
   c.beginPath(); c.moveTo(0,0); c.quadraticCurveTo(-height * .12, -height * .55, 0,-height); c.stroke();
   for (const d of [-1,1]) paintLeaf(c,-.05 * height,-height * (.36 + .07 * d), .38 * height, .18 * height, d * 1.1, k.plant,
-    { lit: k.plantLit, edge: k.leafLit, edgeW: .06 * radius });
+    { lit: k.plantLit, edge: k.leafLit, edgeW: .096 });
   c.translate(0, -height);
   for (let i = 0; i < 8; i++) {
     if (i !== missingPetalIndex) paintPetal(c, R, radius);
