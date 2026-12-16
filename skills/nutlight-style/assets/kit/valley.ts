@@ -214,6 +214,8 @@ export function paintSpray(
     seed?: number;
     flowers?: number;
     light?: Pt;
+    /** Broad leaves with open arcs for a sill or near corner. */
+    broad?: boolean;
     density?: number;
   } = {}
 ) {
@@ -222,7 +224,8 @@ export function paintSpray(
     L = o.light ?? R.L;
   const body = o.base ?? mixs(k.leafTeal, k.plant, 0.11),
     lit = o.lit ?? mixs(k.leafTealLit, k.plantLit, 0.66);
-  const n = o.density ?? 26;
+  const broad = o.broad ?? false;
+  const n = o.density ?? (broad ? 7 : 26);
   c.save();
   c.fillStyle = body;
   c.fill(ell(0, -0.16 * h, 0.32 * w, 0.158 * h));
@@ -231,12 +234,27 @@ export function paintSpray(
     for (let i = 0; i < n; i++) {
       const u = (2 * (i + rnd())) / n - 1,
         aa = u * (1.16 + 0.39 * depth) + 0.46 * (rnd() - 0.5);
-      const size = (0.48 + 0.48 * rnd()) * (1 - 0.54 * depth);
+      const size = (broad ? 0.74 + 0.24 * rnd() : 0.48 + 0.48 * rnd()) * (1 - 0.54 * depth);
       const len = size * Math.min(h, (w * 0.41) / Math.max(0.001, Math.abs(Math.sin(aa))));
       const bx = u * w * (0.086 + 0.122 * depth),
         by = -h * (0.022 + 0.066 * rnd() + 0.031 * depth);
       const edge = (Math.sin(aa) * L[0] - Math.cos(aa) * L[1]) * 0.5 + 0.5;
       const face = clamp(edge * (0.3 + 0.7 * rnd()) * (0.85 - 0.49 * depth));
+      if (broad) {
+        const tilt = aa + 0.11 * (rnd() - 0.5);
+        const catchLight = face * (0.6 + 0.7 * rnd());
+        const tone = mixs(body, k.leafNear, 0.08 + 0.57 * depth);
+        paintLeaf(c, bx, by, len, len * (0.275 + 0.17 * rnd()), tilt, mixs(tone, lit, 0.13 * face), {
+          light: L,
+          tip: rnd() * 0.18,
+          bow: -Math.sign(tilt) * (0.34 + 1.09 * rnd()),
+          lit: mixs(tone, lit, catchLight),
+          litA: 0.55 + 0.3 * rnd(),
+          edge: catchLight > 0.38 && rnd() < 0.5 ? mixs(lit, k.leafWarm, 0.48) : undefined,
+          edgeW: 0.05,
+        });
+        continue;
+      }
       const base = mixs(body, lit, face * 0.49);
       paintLeaf(c, bx, by, len, len * (0.095 + 0.185 * rnd()), aa, base, {
         light: L,

@@ -77,7 +77,7 @@ function linPal(p: SettingPalette): Record<PalKey, RGB> {
 
 const RIGS = new Map<LightKey, Rig>();
 /** The rig of a location, any key of palette.ts's LIGHTS: by night 'cabin' | 'city' | 'hub' | 'office' | 'space' |
- * 'moonbase'; toward evening 'dusk' | 'ember' | 'golden' | 'afterglow'; by day 'morning'; the halls 'prize' | 'atrium'. */
+ * 'moonbase'; toward evening 'blueHour' | 'dusk' | 'ember' | 'golden' | 'afterglow'; by day 'morning'; the halls 'prize' | 'atrium'. */
 export function rig(k: LightKey): Rig {
   let r = RIGS.get(k);
   if (!r) {

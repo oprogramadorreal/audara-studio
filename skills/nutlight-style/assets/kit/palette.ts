@@ -388,6 +388,21 @@ const POST_NIGHT: Partial<PostParams> = { bloom: 1.0, bloomThreshold: 1.2, bloom
 export const LIGHTS = {
   /** the cabin at night (reference 05): the pendant lamp is the key, warm from above; the moon rims the outside */
   cabin: { palette: NIGHT, key: '#FFC870', fill: '#2E5290', rim: '#FFD08A', shadow: '#1A0C14', angle: -100, elevation: 0.5, rimK: 0.5, hazeK: 0.17, night: 0.97, post: POST_NIGHT },
+  // Blue hour over open water (08). The last sun still catches warm
+  // windows, clouds and ears, while the city throws cold light upward.
+  blueHour: {
+    palette: {
+      ...DUSK,
+      skyTop: '#06148E', skyMid: '#3561EA', skyLow: '#FFB195', cloud: '#704CAD', cloudLit: '#FFA387',
+      hill: '#142677', tower: '#0B2588', towerSide: '#070F47', towerEdge: '#357EF6', towerHaze: '#284EE2',
+      towerFar: '#203DB7', struct: '#081549', structLit: '#205AED', metal: '#102970', metalLit: '#628EFF',
+      slot: '#26CCFF', holo: '#40DEFF', deck: '#173EA8', deckLit: '#4989FF', rack: '#142468',
+      leafNear: '#030C1D', leafMid: '#102961', leafTeal: '#081539', leafTealLit: '#185967', plant: '#21482F', plantLit: '#86A138',
+      water: '#071A9A', waterLit: '#35A1FF', lampLight: '#FFE1BB', screenGlow: '#2B89FF', paper: '#F1F9FF'
+    },
+    key: '#FFD3A1', fill: '#1C369B', rim: '#FFAD75', shadow: '#130D37', angle: -128, elevation: .35,
+    rimK: .66, hazeK: .14, night: .86, post: { ...POST_NIGHT, vignette: .21, ca: .19, bloom: .8, bloomThreshold: 1.36, bloomKnee: .19 }
+  },
   /** the server city at night: moonlight from the upper right, cyan rims */
   city: { palette: NIGHT, key: '#A8D8FF', fill: '#1E4C8E', rim: '#86E0FF', shadow: '#03102A', angle: -60, elevation: 0.45, rimK: 0.45, hazeK: 0.17, night: 0.97, post: POST_NIGHT },
   /** the hub (reference 03): cool screens and the core light everything; warm desk lamps; its air is lit all the way
@@ -456,7 +471,7 @@ export interface FurPalette {
 }
 const FUR_EYES = { eye: '#0B0304', iris: '#38130A', irisRing: '#A24516', sclera: '#FFFCF7', scleraShade: '#E6CCBA', lid: '#190803', glint: '#FFFFFF' } as const;
 export const FUR = {
-  amber: { ...FUR_EYES, base: '#FF8622', light: '#FFB43E', shade: '#E45C14', deep: '#A83912', cream: '#FFD592', creamShade: '#EFA973', inner: '#FF8D6A', tailBand: '#FFA63A', nose: '#3C120B', ear: '#BF5122', earFold: '#812712', blush: '#F99A70', mouthIn: '#5C2014', tailOuter: '#FFC64C', tailAmber: '#FFA333', tailOrange: '#ED6B1E', tailCore: '#AD3813', tailStrand: '#FFDD7A', tailDeep: '#792311' },
+  amber: { ...FUR_EYES, base: '#FF8622', light: '#FFB43E', shade: '#E45C14', deep: '#A83912', cream: '#FFD7A1', creamShade: '#F0AA76', inner: '#FF8D6A', tailBand: '#FFA63A', nose: '#3C120B', ear: '#BF5122', earFold: '#812712', blush: '#F99A70', mouthIn: '#5C2014', tailOuter: '#FFC64C', tailAmber: '#FFA333', tailOrange: '#ED6B1E', tailCore: '#AD3813', tailStrand: '#FFDD7A', tailDeep: '#792311' },
   coral: { ...FUR_EYES, base: '#EA5E3E', light: '#FF8A5E', shade: '#C94530', deep: '#93302A', cream: '#FBCDAC', creamShade: '#EEA383', inner: '#F58A86', tailBand: '#FF8064', nose: '#3E1412', ear: '#9A3428', earFold: '#6C2020', blush: '#FF9A84', mouthIn: '#5A1616', tailOuter: '#FF7E56', tailAmber: '#F27650', tailOrange: '#D24C34', tailCore: '#9B3328', tailStrand: '#FFA884', tailDeep: '#75241F' },
   tan: { ...FUR_EYES, base: '#D59258', light: '#F3BC7E', shade: '#B97846', deep: '#84502C', cream: '#FBDEC4', creamShade: '#E6BD9B', inner: '#EE9682', tailBand: '#DCA068', nose: '#2C1610', ear: '#A44A2C', earFold: '#702E1A', blush: '#F2B49C', mouthIn: '#4E1C12', tailOuter: '#E8AE76', tailAmber: '#E1A76C', tailOrange: '#BE7D4A', tailCore: '#7C4B29', tailStrand: '#F2C496', tailDeep: '#693F22' },
   chestnut: { ...FUR_EYES, base: '#8E5236', light: '#AE6E4A', shade: '#723E28', deep: '#4E2A1C', cream: '#E9C7A2', creamShade: '#CCA181', inner: '#E08A7E', tailBand: '#A2664A', nose: '#24120C', ear: '#7C3A26', earFold: '#52241A', blush: '#E2A08C', mouthIn: '#401610', tailOuter: '#B87C56', tailAmber: '#985D3E', tailOrange: '#7F472E', tailCore: '#5E3322', tailStrand: '#C8926A', tailDeep: '#482619' },
