@@ -415,6 +415,42 @@ for (const face of [-1, 1] as const) for (const slope of [-.19, -.07, .13, .19])
   }
 }
 
+// In the front view the forearm changes sides as the elbow opens.
+// Every pair of poses, including a raised wrist crossing the lens.
+{
+  const poses = Object.values(POSE);
+  for(let i=0;i<poses.length;i++)for(const goal of poses.slice(i+1)){
+    for(const turn of [0,.6,1]){
+      let prev;
+      for(let n=0;n<=120;n++){
+        const pose={...mixPose(poses[i],goal,n/120),turn};
+        const j=sq.joints(0,0,pose,front);
+        assert.deepEqual(checkArms(j,prev),[],'transition from '+i+' at '+n);
+        for(const id of ['N','F']){
+          const m=armOf(j,id);
+          assert.ok(m.upper>14 && m.fore>14);
+        }
+        prev=j;
+      }
+    }
+  }
+  // In an authored arm the upper and lower bones can each be aimed
+  // directly at the viewer, even during a turn about the long axis.
+  for(const rot of [-1.45,-.18,.04,.49,1.32])for(const el of [.025,.55,1.5,2.1,2.68]){
+    for(const ab of [0,.11,.39]){
+      let prev;
+      for(let n=0;n<=120;n++){
+        const armN={sh:-.6+2.8*n/120,rot,el,ab};
+        const j=sq.joints(0,0,{...POSE.stand,armN},front);
+        const m=armOf(j);
+        assert.ok(m.upper>24 && m.fore>18);
+        assert.deepEqual(checkArms(j,prev,{step:.18}),[]);
+        prev=j;
+      }
+    }
+  }
+}
+
 // The wrist turns outward as the tucked paw uncurls, then comes back
 // along the same arc. Sample the curve, including the instant it points up.
 for (const face of [-1, 1]) {

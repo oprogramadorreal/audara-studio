@@ -1140,8 +1140,9 @@ const hangRoom = (a2: number) => smootherstep(0, 1.51, Math.abs(lerpAng(0, a2 + 
  * changes length, the forearm bends at the elbow and changes length, so the forearm never shrinks to a point between
  * two opposed ones (lerping the joints' positions did, and its direction then spun). Angles from hanging down, + to the
  * arm's own side (m mirrors the −x arm), each cut on its circle where no arm goes, so it never wraps mid-blend: the
- * upper arm over the head to the other side (−2.36; arms from the front stay within 0..120°), the bend at −30° (no
- * pose bends between −60° and 0°: forearms change sides through the fold instead). `u1` replaces p1's upper arm (a
+ * upper arm over the head to the other side (−2.36), the bend at a complete fold. When the forearm
+ * changes sides it swings toward the lens and opens out with the elbow. Passing straight back across the
+ * shoulder made a raised paw turn inside out. `u1` replaces p1's upper arm (a
  * reach's, taken through its target's direction).
  */
 function armBetween(sh: Pt, p0: [Pt, Pt], p1: [Pt, Pt], t: number, m: number, u1?: number): [Pt, Pt] {
@@ -1149,22 +1150,31 @@ function armBetween(sh: Pt, p0: [Pt, Pt], p1: [Pt, Pt], t: number, m: number, u1
   const from = (x: number, lo: number) => lo + ((((x - lo) % TAU) + TAU) % TAU);
   const len = (p: Pt, q: Pt) => Math.hypot(q[0] - p[0], q[1] - p[1]);
   const ua = from(ang(sh, p0[0]), -2.36), ub = u1 ?? from(ang(sh, p1[0]), -2.36);
-  const ba = from(ang(p0[0], p0[1]) - ua, -0.52), bb = from(ang(p1[0], p1[1]) - ub, -0.52);
-  const u = lerp(ua, ub, t), v = u + lerp(ba, bb, t), l1 = lerp(len(sh, p0[0]), len(sh, p1[0]), t), l2 = lerp(len(p0[0], p0[1]), len(p1[0], p1[1]), t);
+  const ba = from(ang(p0[0], p0[1]) - ua, -Math.PI), bb = from(ang(p1[0], p1[1]) - ub, -Math.PI);
+  const curl = smootherstep(1, 2.6, Math.abs(ua + ba - ub - bb)) * Math.sin(Math.PI * t) ** 2;
+  const lift = smootherstep(.65, 2.26, Math.abs(ba - bb)) * curl;
+  const u = lerp(ua, ub, t) + (u1 === undefined ? .3 : .11) * lift;
+  const v = u + lerp(ba, bb, t);
+  const l1 = lerp(len(sh, p0[0]), len(sh, p1[0]), t) * (1 - .18 * lift);
+  const l2 = lerp(len(p0[0], p0[1]), len(p1[0], p1[1]), t);
   const e = addP(sh, [m * Math.sin(u) * l1, Math.cos(u) * l1]);
   // When a tucked paw opens toward a target the forearm turns through
   // the picture plane. Show it foreshortened on that arc, keeping a
   // finite length so its direction never flips at the elbow.
-  const curl = u1 == null ? 0 : smootherstep(1, 2.6, Math.abs(ua + ba - ub - bb));
-  const projected = l2 * (1 - .49 * curl * Math.sin(Math.PI * t) ** 2);
+  const projected = l2 * (1 - .54 * curl);
   return [e, addP(e, [m * Math.sin(v) * projected, Math.cos(v) * projected])];
 }
 /** From the front, the paw's angle on a forearm at angle a2 whose projection is `len` of its length: it hangs by `hang`,
  * and on a forearm pointing at us (under 0.3 of its length on screen, where its direction swings and means nothing;
  * every pose held is over 0.4) it hangs straight down, both short of the vertical (hangRoom). */
-const pawFront = (a2: number, hang: number, len: number) => {
-  const h = lerpAng(a2, Math.PI / 2, hang * hangRoom(a2));
-  return lerpAng(h, Math.PI / 2, (1 - smootherstep(0.1, 0.3, len)) * hangRoom(h));
+const pawFront = (a2: number, hang: number, len: number, open: number) => {
+  // Keep the tucked paws of the resting pose. In a broad gesture
+  // gravity acts across the paw in proportion to its horizontal
+  // projection. This carries the same hand smoothly through vertical.
+  const rest = lerpAng(a2, Math.PI / 2, hang * hangRoom(a2));
+  const h = lerp(a2 + 1.12 * hang * Math.cos(a2), rest, smootherstep(.55, .7, hang));
+  const q = lerpAng(h, Math.PI / 2, (1 - smootherstep(0.1, 0.3, len)) * hangRoom(h));
+  return lerpAng(a2, q, 1 - open);
 };
 /** In profile, how far a resting paw droops from its forearm at angle a2 (rad, toward straight down, half a radian
  * at most): all of it on a forearm level or lower, none on a raised one (reference 02: the paws hang from the wrists). */
@@ -1194,20 +1204,37 @@ const grip = (a: ArmSolved, turned = false): Pt => {
 /** The front view's arm (reference 01), from the same angles: a small 3D arm (out, down, toward us) projected on the picture.
  * The upper arm swings forward by sh and opens out by ab; the elbow bends by el about a hinge that `rot` turns: −
  * brings the forearm in across the chest, + out to the side (a shrug). `out` is +1 for the arm on the +x side. */
-function armFront(a: ArmAngles, out: 1 | -1): { d1: Pt; d2: Pt } {
-  const ab = a.ab ?? 0.16, rot = a.rot ?? -1.05;
-  const u = [Math.sin(ab), Math.cos(ab) * Math.cos(a.sh), Math.cos(ab) * Math.sin(a.sh)];
-  // the bend's direction with no rotation (the profile's: forward and up, square to the upper arm)
-  let b0 = [0, -Math.sin(a.sh), Math.cos(a.sh)];
-  const du = b0[0]! * u[0]! + b0[1]! * u[1]! + b0[2]! * u[2]!;
-  b0 = [b0[0]! - du * u[0]!, b0[1]! - du * u[1]!, b0[2]! - du * u[2]!];
-  const m0 = Math.hypot(b0[0]!, b0[1]!, b0[2]!) || 1; b0 = b0.map((v) => v / m0);
-  // the outward direction square to both (the hinge turns toward it)
-  let l = [u[1]! * b0[2]! - u[2]! * b0[1]!, u[2]! * b0[0]! - u[0]! * b0[2]!, u[0]! * b0[1]! - u[1]! * b0[0]!];
-  if (l[0]! < 0) l = l.map((v) => -v);
-  const b = [0, 1, 2].map((i) => Math.cos(rot) * b0[i]! + Math.sin(rot) * l[i]!);
-  const f = [0, 1, 2].map((i) => Math.cos(a.el) * u[i]! + Math.sin(a.el) * b[i]!);
-  return { d1: [out * u[0]!, u[1]!], d2: [out * f[0]!, f[1]!] };
+function armFront(a: ArmAngles, out: 1 | -1, resting = false): { d1: Pt; d2: Pt } {
+  const ab = a.ab ?? .16, rot = a.rot ?? -1.05;
+  const sh = Math.sin(a.sh), ch = Math.cos(a.sh), sr = Math.sin(rot), inward = Math.max(0, -sr);
+  // Open the elbow out from the ribs as the upper arm points into
+  // the lens. Apply the correction to both bones in the same frame.
+  const room = (.44 + .17 * inward) * sh * sh - .4 * ch ** 4;
+  const spread = resting ? ab : roundedFloor(ab, room, .081);
+  // Turn a unit perpendicular about the upper arm, then bend the
+  // elbow. Only x and y reach the drawing.
+  const x = Math.sin(spread), ca = Math.cos(spread), y = ca * ch;
+  const ce = Math.cos(a.el), se = Math.sin(a.el);
+  const fx = ce * x + se * sr * ca;
+  const fy = ce * y - se * (Math.cos(rot) * sh + sr * x * ch);
+  if (resting) return { d1: [out * x, y], d2: [out * fx, fy] };
+  const upper = Math.hypot(x, y);
+  const ux = x / upper, uy = y / upper;
+  const along = ux * fx + uy * fy, across = uy * fx - ux * fy;
+  // A half angle in the upper arm's frame. Its denominator tends to
+  // zero both at the lens and in a fold straight back over the shoulder.
+  // Round it off there. Keep some length even at full foreshortening.
+  const d = Math.hypot(fx, fy), h = roundedFloor(d + along, .42 + .56 * inward, .091);
+  const length = roundedFloor(d, .314, .14);
+  const s = 2 * across * h, c = h * h - across * across;
+  const k = length / (h * h + across * across);
+  return { d1: [out * x, y], d2: [out * k * (ux * c + uy * s), k * (uy * c - ux * s)] };
+}
+
+function roundedFloor(v: number, floor: number, half: number) {
+  if (v >= floor + half) return v;
+  if (v <= floor - half) return floor;
+  return floor + (v - floor + half) ** 2 / (4 * half);
 }
 
 // ------------------------------------------------------------------------------------------------------------
@@ -3142,7 +3169,7 @@ export class Squirrel {
         const I = w > 0 ? place(armFront({
           sh: .06 + .25 * shI, el: lerp(1.485, 2.14, fold), rot: lerp(-.86, -.68, fold),
           ab: (a.ab ?? .1) + .17 - .04 * quarter,
-        }, out), lerp(1.21, .99, fold), fore * (1 - .243 * out * quarter)) : null;
+        }, out, true), lerp(1.21, .99, fold), fore * (1 - .243 * out * quarter)) : null;
         if (I) {
           // Wrap the near elbow around the ribs while the far one
           // moves behind the chest. The two wrists travel together.
@@ -3163,7 +3190,7 @@ export class Squirrel {
       // from the front a resting paw hangs from the wrist toward the ground (reference 01's paws at the chest): its angle
       // (a pointing paw, pk, continues the forearm: it rolls into place as the finger uncurls)
       // in profile a resting paw droops from the wrist (pawDroop); a reaching or a pointing one continues the forearm
-      const aPaw = front ? pawFront(a2, hang * (1 - pk), Math.hypot(wrist[0] - elbow[0], wrist[1] - elbow[1]) / L2) : a2 + pawDroop(a2) * (hang / 0.55) * (1 - pk);
+      const aPaw = front ? pawFront(a2, hang, Math.hypot(wrist[0] - elbow[0], wrist[1] - elbow[1]) / L2, pk) : a2 + pawDroop(a2) * (hang / 0.55) * (1 - pk);
       return { sh, elbow, wrist, a1, a2, aPaw, hang, short };
     };
     const armN = arm(shN, p.armN, p.reachN, rk, 1, p.reachNw, smootherstep(0.25, 0.75, p.pointN));
