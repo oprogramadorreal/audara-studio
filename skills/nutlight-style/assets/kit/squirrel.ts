@@ -2050,6 +2050,18 @@ const FRONT_R: Pt[] = [[33, -244], [62, -224], [76, -196], [87, -170], [99, -146
 function frontShape(slim: number): Path2D {
   return smooth(slimX([[0, -247], ...FRONT_R, [0, 11], ...FRONT_R.map(([x, y]) => [-x, y] as Pt).reverse()], slim), true, 0.5);
 }
+function frontCream(slim: number, quarter: number) {
+  // the cream: a teardrop from the throat, about 0.6 of the shoulders at the chest and near half the haunches at the
+  // belly, down to the floor between the hind paws. Keep the side smooth where a lifted shoulder reveals it.
+  const edge: Pt[] = [[44, -240], [52, -216], [53, -205], [57, -188], [54, -191], [58, -174], [56, -177], [59, -136], [64, -100], [64, -72], [57, -37], [48, -12], [41, 9], [38, 30]];
+  // The belly rolls across the hidden leg. It is broad beneath the
+  // chin and at the forepaws, then curves under toward the near foot.
+  return smooth(slimX([...edge, ...edge.map(([x, y]) => [-x, y] as Pt).reverse()].map(([x, y]) => {
+    const k = smootherstep(-146,-77,y), r = smootherstep(-85,19,y);
+    const q = x < 0 ? 6 - 26 * k - 15 * r : 6 + 16 * k - 14 * r;
+    return [x + q * quarter, y];
+  }), slim), true, .5);
+}
 function paintFront(c: C2, f: FurPalette, slim: number, quarter = 0) {
   const T = furTones(f), S = (pts: Pt[], t = 0.5) => smooth(slimX(pts, slim), true, t);
   const mir = (pts: Pt[]): Pt[] => pts.map(([x, y]) => [-x, y] as Pt);
@@ -2059,17 +2071,8 @@ function paintFront(c: C2, f: FurPalette, slim: number, quarter = 0) {
   furMass(c, f, body, BODY_Y[0], BODY_Y[1], { planes: [S(flank), S(mir(flank))], drift: BODY_DRIFT });
   c.save(); c.clip(body);
   gradL(c, 0, -233, 0, -96, [[0, css(T.crease, .42)], [.19, css(T.crease,.35)], [.61, css(T.crease, .115)], [1, css(T.crease, .31)]]);
-  // the cream: a teardrop from the throat, about 0.6 of the shoulders at the chest and near half the haunches at the
-  // belly, down to the floor between the hind paws. Keep the side smooth where a lifted shoulder reveals it.
-  const edge: Pt[] = [[44, -240], [52, -216], [53, -205], [57, -188], [54, -191], [58, -174], [56, -177], [59, -136], [64, -100], [64, -72], [57, -37], [48, -12], [41, 9], [38, 30]];
   c.translate(quarter * 29 * slim, 0);
-  // The belly rolls across the hidden leg. It is broad beneath the
-  // chin and at the forepaws, then curves under toward the near foot.
-  const belly = S([...edge, ...mir(edge).reverse()].map(([x, y]) => {
-    const k = smootherstep(-146,-77,y), r = smootherstep(-85,19,y);
-    const q = x < 0 ? 6 - 26 * k - 15 * r : 6 + 16 * k - 14 * r;
-    return [x + q * quarter, y];
-  }));
+  const belly = frontCream(slim,quarter);
   c.fillStyle = T.cream; c.fill(belly);
   c.save(); c.clip(belly);
   // its lit lobe (the middle, toward the light), its underside a crisp step down where it turns under to the floor
@@ -3013,10 +3016,10 @@ function paintSleeve(
   if (shoulder && front) {
     // Keep the colour opaque over the cream. The top of the
     // shoulder sits in the same length of shade as the flank.
-    const fur = mixs(T.mid,T.crease,.226);
-    gradE(c,x,y-13,76,77,[
-      [0, mixs(T.mid,T.crease,.253)],
-      [.46,fur], [.72,css(T.mid,.59)], [1,css(T.mid,0)],
+    const fur = mixs(T.mid,T.crease,.141);
+    gradE(c,x,y-26,78,88,[
+      [0, mixs(T.mid,T.crease,.294)],
+      [.43,fur], [.64,css(T.mid,.92)], [1,css(T.mid,0)],
     ]);
   } else if (shoulder) {
     // Continue the torso's colour over the upper arm, including
@@ -3627,8 +3630,12 @@ export class Squirrel {
    */
   pointAt(x: number, y: number, wx: number, wy: number, o: SqDrawOpts = {}, p: SqPose = POSE.point, ext = 0.9, arm: 'N' | 'F' = 'N', maxRise = 0.62, maxDrop = .1, gap = 0): Pt {
     const pt = this.local(x, y, wx, wy, o), R = this.solve(p, o.view ?? 'side'), sh = arm === 'N' ? R.armN.sh : R.armF.sh;
-    // (from the side the paw always goes forward, as before; from the front toward the target's side)
-    const side = (o.view ?? 'side') === 'front' && pt[0] < sh[0] ? -1 : 1;
+    return this.pointFrom(sh, pt, p, ext, arm, maxRise, maxDrop, gap, (o.view ?? 'side') === 'front');
+  }
+  private pointFrom(sh: Pt, pt: Pt, p: SqPose, ext: number, arm:'N'|'F',
+      maxRise:number, maxDrop:number, gap:number, front:boolean):Pt {
+    // In profile the drawing always points forward.
+    const side = front && pt[0] < sh[0] ? -1 : 1;
     const rise = clamp(Math.atan2(sh[1] - pt[1], Math.max(1, side * (pt[0] - sh[0]))), -maxDrop, maxRise);
     const L = ((upperOf(arm === 'N' ? p.armN : p.armF) + SK.fore) * armK(p, arm) + SK.paw) * ext, d = Math.min(L, Math.max(0, Math.hypot(pt[0] - sh[0], pt[1] - sh[1]) - gap));
     return [sh[0] + side * Math.cos(rise) * d, sh[1] - Math.sin(rise) * d];
@@ -3648,19 +3655,39 @@ export class Squirrel {
   }
 
   /** Point with the whole arm. Feed 0..1 out and back. Clear the
-   * cheek before raising the finger. The other arm is free to act.
+   * cheek before raising the finger. In front view the free hand
+   * on the target's side takes over as it crosses the chest.
+   * Pick a hand explicitly to override, including a held prop.
    * For an actual touch use pin, which also measures the miss. */
   indicate(x: number, y: number, wx: number, wy: number, o: SqDrawOpts = {}, p: SqPose = POSE.stand,
-      weight = 1, { arm = 'N', stretch = 1.48, extent = .91, maxRise, maxDrop }: {
-        arm?: 'N'|'F'; stretch?: number; extent?: number; maxRise?: number; maxDrop?: number
+      weight = 1, { arm = 'auto', stretch = 1.48, extent = .91, maxRise, maxDrop }: {
+        arm?: 'N'|'F'|'auto'; stretch?: number; extent?: number; maxRise?: number; maxDrop?: number
       } = {}): SqPose {
     if (weight <= 0) return p;
-    const k = clamp(weight), near = arm === 'N', length = lerp(armK(p,arm), stretch, k);
+    const view = o.view ?? 'side', front = view === 'front';
+    const goal = this.local(x,y,wx,wy,o), restPose = this.solve(p, view);
+    // Ease the arm down before the target passes its shoulder.
+    // The automatic hand-off takes place with both hands at rest.
+    if (arm === 'auto') {
+      const middle = .5 * (restPose.armN.sh[0] + restPose.armF.sh[0]);
+      const busyN = o.hold || p.reachN, busyF = (o.hold && o.holdBoth) || p.reachF;
+      if (busyN && busyF) return p;
+      if (busyN) arm = 'F';
+      else if (busyF || !front || p.armN.across) arm = 'N';
+      else arm = p.armF.across || goal[0] < middle ? 'F' : 'N';
+    }
+    const near = arm === 'N', sh = near ? restPose.armN.sh : restPose.armF.sh;
+    const a = near ? p.armN : p.armF, across = front && a.across;
+    const lane = bendSide(front, a, near ? 1 : -1) * (goal[0] - sh[0]);
+    const distance = Math.hypot(goal[0] - sh[0], goal[1] - sh[1]);
+    const zone = Math.min(smoothstep(4, 215, lane), smoothstep(76, 187, distance));
+    const k = clamp(weight) * zone;
+    if (!k) return p;
+    const length = lerp(armK(p,arm), stretch, k);
     const q = near ? { ...p, reachK:length } : { ...p, reachKF:length };
     // The moving elbow projects toward us before the forearm
     // crosses the chest. Fold up and let a resting hand drop to
     // make room. Leaning forward brings the chin down into the arc.
-    const a = near ? p.armN : p.armF, across = o.view === 'front' && a.across;
     if (across) {
       const axis = near ? 'armN' : 'armF', rest = near ? 'armF' : 'armN';
       const quarter = smootherstep(.23, 1, p.turn), tuck = smoothstep(0, .273, k);
@@ -3679,8 +3706,15 @@ export class Squirrel {
     const dip = maxDrop ?? (across ? .226 : .43);
     const drop = across ? lerp(Math.min(.082, dip), dip, raise) : dip;
     const lift = maxRise ?? (across ? -.215 : .62);
-    const point = this.pointAt(x,y,wx,wy,o,q,extent,arm,Math.max(-drop,lift*raise),drop,48);
-    const w = smoothstep(0, .95, k);
+    let origin = sh;
+    if (front && !across && !a.slide) {
+      const axis = near ? 'armN' : 'armF';
+      const slide: Pt = [(near ? 18 : -18) * k * idleOf(a), 3 * k];
+      q[axis] = { ...q[axis], slide };
+      origin = addP(sh, slide);
+    }
+    const point = this.pointFrom(origin,goal,q,extent,arm,Math.max(-drop,lift*raise),drop,48,front);
+    const w = across ? smoothstep(0, .95, k) : smoothstep(0, .95, weight) * zone;
     const aimed = near ? { ...q, reachN:point, reachNw:w, pointN:lerp(p.pointN,1,open) }
       : { ...q, reachF:point, reachFw:w, pointF:lerp(p.pointF ?? 0,1,open) };
     // The elbow bends below a nearby target. Continuing the forearm
@@ -3689,7 +3723,7 @@ export class Squirrel {
     if (!raise) return aimed;
     const r = this.solve(aimed, o.view ?? 'side');
     const { wrist:[u,v], a2 } = near ? r.armN : r.armF;
-    const goal = this.local(x,y,wx,wy,o), dx = goal[0]-u, dy = goal[1]-v;
+    const dx = goal[0]-u, dy = goal[1]-v;
     const turn = lerpAng(a2,Math.atan2(dy,dx),1)-a2;
     const direction = { angle: a2 + softLimit(turn,1.24,.84), weight: raise * smootherstep(12,42,Math.hypot(dx,dy)) };
     return near ? { ...aimed, touchN: direction } : { ...aimed, touchF: direction };
@@ -3975,8 +4009,21 @@ export class Squirrel {
           c.scale(1 / scale, 1 / scale); c.translate(-x, -y);
           paintSleeve(c, this.spec.fur, !!g.suit, A, K, front, out, part,
             !back && (front || out > 0) && !g.suit && !g.vest && !!P2.body && part !== 2);
-          // At three quarters the outward arm leaves from behind the chest.
-          // Only tuck it back while it reaches clear, never on a folded pose.
+          // An outward shoulder rolls out from under the cream. Follow
+          // the actual edge so the shoulder doesn't draw a disc on the bib.
+          if (front && !g.suit && !g.vest && part !== 2 && P2.front && P2.body) {
+            const lift = smootherstep(32,94,out*(A.wrist[0]-A.sh[0])) *
+              smootherstep(6,34,out*(A.elbow[0]-A.sh[0]));
+            if (lift > 0) {
+              c.save();
+              c.globalCompositeOperation = 'destination-out';
+              c.translate(...R.root); c.rotate(R.lean); c.scale(1, R.sy);
+              c.clip(frontShape(this.slim));
+              c.translate(R.quarter * 29 * this.slim - out * (1-lift) * 64, 0);
+              c.fillStyle = '#000'; c.fill(frontCream(this.slim,R.quarter));
+              c.restore();
+            }
+          }
           // A far shoulder rolls behind the chest on an outward reach.
           // Slide the occluding contour across its root. A dissolving
           // sleeve showed a pale disc through the fur for several frames.
@@ -3987,7 +4034,7 @@ export class Squirrel {
             c.fillStyle = '#000'; c.fill(frontShape(this.slim));
           }
         }, undefined, [this, front, out, part, k, ...A.sh, ...A.elbow, ...A.wrist, A.aPaw, A.hang,
-          tuck, ...R.root, R.lean, R.sy, !!P2.front, !!P2.body, back], part !== 2);
+          tuck, R.quarter, ...R.root, R.lean, R.sy, !!P2.front, !!P2.body, back], part !== 2);
         return { arm, x, y, scale };
       }
       return null;

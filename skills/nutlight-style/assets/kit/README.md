@@ -177,7 +177,10 @@ export default class Desk extends Scene {
   Without `rot` the resting forearm can lower with `relax` (0–1). For a target on the other side
   of the chest use `across: true` from the start of the reach. `upper` foreshortens the upper
   arm toward the viewer (0.45–1). `slide: [dx,dy]` moves the shoulder on the chest.
-- `actor.indicate(x, y, wx, wy, o, pose, amount, {arm: 'F'})` points toward a distant mark.
+- `actor.indicate(x, y, wx, wy, o, pose, amount)` points toward a moving mark. In front view
+  the arm lowers as the mark comes close. The other takes over on its side. It leaves a held
+  prop or pinned paw in place. An `across` pose keeps the crossing arm. Pass `{arm:'F'}` or
+  `{arm:'N'}` last to pick one hand explicitly and keep it on that side of the shoulder.
   `amount` takes the gesture out and back, including the opening finger. `maxDrop` and `maxRise`
   bound the angle. With `across`, a resting paw makes room before the other crosses the chest.
   An explicit `relax` (even 0), a posed rotation or a pinned paw keeps your placement.
@@ -188,7 +191,8 @@ export default class Desk extends Scene {
 
 - `sq.reach(x, y, wx, wy, o, 'N' | 'F', pose)` targets the **middle** of the paw. Put its `pt` in
   `reachN` or `reachF`. If it misses (too far or too close to the shoulder), move the character
-  (`sq.standFor(wx, wy, groundY, o, pose)` for the near paw). `sq.pointAt(…)` aims at something out of reach.
+  (`sq.standFor(wx, wy, groundY, o, pose)` for the near paw). `sq.pointAt(…)` returns a raw target for one pose.
+  Use `indicate` when a mark travels past the shoulder.
 - For a flat press (`pointN: 0`), start the middle about `19 * scale` above the top for a horizontal paw.
   Follow the moving top through `strike(t, t0).sink`, projecting it again each frame in a 3D set. For an
   index finger on the near paw (`POSE.tap`), use `sq.reachTip(x, y, wx, wy, o, pose)`. Check its

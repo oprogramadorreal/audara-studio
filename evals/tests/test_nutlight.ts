@@ -1042,6 +1042,35 @@ if (project) {
       }
     }
   }
+  // A star crosses both shoulders in two seconds. Explicit gestures
+  // withdraw on the same arm. In auto the other paw takes over.
+  for (const face of [-1,1]) for (const turn of [0,1]) {
+    const opt={view:'front',face};
+    const rest={...POSE.stand,turn};
+    for (const arm of ['auto','N','F']) for(const y of [-567,-209,10]) {
+      let prev;
+      for (let i=0;i<=480;i++) {
+        const x=face*(2*i-480);
+        const q=actor.indicate(0,0,x,y,opt,rest,1,{arm});
+        const j=actor.joints(0,0,q,opt);
+        const at=[face,turn,arm,i,y].join(' ');
+        assert.deepEqual(checkHands(actor.bounds(0,0,q,opt)),[],at);
+        assert.deepEqual(checkArms(j,prev,{step:.18}),[],at);
+        if(prev)assert.ok(Math.max(dist(j.tip,prev.tip), dist(j.tipF,prev.tipF))<18,at);
+        if(i===0)assert.equal(q.pointF??0,arm==='N'?0:1);
+        if(i===480)assert.equal(q.pointN,arm==='F'?0:1);
+        prev=j;
+      }
+    }
+    const crossed={...rest,armF:{...rest.armF,across:true}};
+    assert.equal(actor.indicate(0,0,face*548,-198,opt,crossed).pointF,1);
+    const held={...rest,reachN:[140,-167]};
+    const free=actor.indicate(0,0,-face*578,-279,opt,held);
+    assert.equal(free.reachN,held.reachN);
+    assert.equal(free.pointF,1);
+    const both={...held,reachF:[-140,-167]};
+    assert.equal(actor.indicate(0,0,-face*480,-275,opt,both),both);
+  }
   const sleeve=[{name:'sleeve',a:[-90,4],b:[50,4],r:20}];
   const fringe=[{name:'ear',a:[0,-64],b:[0,58],r:16}];
   const pair=[['sleeve','ear']];
