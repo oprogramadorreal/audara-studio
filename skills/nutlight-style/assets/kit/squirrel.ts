@@ -3908,10 +3908,9 @@ export class Squirrel {
     const fingers = (A: ArmSolved, paw: Art | null, tint?: Col, alpha = 1) => {
       if (paw) put(paw, A.wrist, A.aPaw, { tint, alpha, sy: A === R.armF ? (front && !p.armF.across ? -1 : 1) * (1 + .13 * R.quarter * (1-Math.abs(p.touchF?.pad ?? 0))) : 1 });
     };
-    const paintArm = (A: ArmSolved, k: number, tn: Col | undefined, paw: Art | null, out: 1 | -1, part: 0 | 1 | 2, alpha: number) => {
+    const sleeve = (A: ArmSolved, k: number, out: 1 | -1, part: 0 | 1 | 2) => {
       const th = Math.sqrt(k) * (front ? .98 : 1);
       const K = spine(A, k);
-      const m = K.length - 1;
       if (P2.upper && P2.fore) {
         const xs = [A.sh[0], A.elbow[0], A.wrist[0]], ys = [A.sh[1], A.elbow[1], A.wrist[1]];
         const x = (Math.min(...xs) + Math.max(...xs)) / 2, y = (Math.min(...ys) + Math.max(...ys)) / 2;
@@ -3933,11 +3932,26 @@ export class Squirrel {
             c.fillStyle = '#000'; c.fill(frontShape(this.slim));
           }
         }, undefined, [this, front, out, part, k, ...A.sh, ...A.elbow, ...A.wrist, A.aPaw, A.hang,
-          tuck, ...R.root, R.lean, R.sy, !!P2.front, !!P2.body, back]);
-        put(arm, [x,y], 0, { scale, tint: tn, alpha, srcRim: g.suit ? .46 : 0 });
+          tuck, ...R.root, R.lean, R.sy, !!P2.front, !!P2.body, back], part !== 2);
+        return { arm, x, y, scale };
       }
+      return null;
+    };
+    // A raised forearm crosses the face only after its wrist rises past
+    // the chin. A prop can split the drawing at the same elbow instead.
+    const over = (A: ArmSolved) => (!front || o.hold ? 0 : smootherstep(R.neck[1] + 44, R.neck[1] + 24, A.wrist[1]));
+    const ovF = over(R.armF), ovN = over(R.armN);
+    const cut = (id: 'F' | 'N') => split?.from === 'elbow' && (!split.arm || split.arm === id);
+    // Fill both cells before submitting either. Drawing the first sleeve
+    // early would flush the page, uploading the whole pair twice.
+    const far = sleeve(R.armF, rkF, -1, cut('F') || ovF >= 1 ? 1 : 0);
+    const near = sleeve(R.armN, rk, 1, cut('N') || ovN >= 1 ? 1 : 0);
+    const paintArm = (A: ArmSolved, k: number, tn: Col | undefined, paw: Art | null, out: 1 | -1, part: 0 | 1 | 2, alpha: number) => {
+      const page = part === 2 ? sleeve(A, k, out, part) : A === R.armF ? far : near;
+      if (page) put(page.arm, [page.x, page.y], 0, { scale: page.scale, tint: tn, alpha, srcRim: g.suit ? .46 : 0 });
       if (part === 1) return;
       if (g.suit && P2.cuff) {
+        const K = spine(A, k), m = K.length - 1;
         // Ride the forearm itself. Snapping to the first knot a fixed
         // distance from the wrist slid the band back a step on each bend.
         const [x, y] = A.wrist, d = Math.min(15, .45 * Math.hypot(x - A.elbow[0], y - A.elbow[1]));
@@ -4116,17 +4130,12 @@ export class Squirrel {
         const turn = R.quarter;
         const behind = smootherstep(0,-15,R.legN.heel[1] - (p.grade ?? 0) * R.legN.heel[0] - p.dy);
         const feet = !turn || !P2.footFront ? P2.footFront : st.redraw(92, 40, 46, 38, this.res,
-          c => paintFootFront(c, this.spec.fur, turn, g.suit, behind), 0, [this, turn, g.suit, behind]);
+          c => paintFootFront(c, this.spec.fur, turn, g.suit, behind), 0, [this, turn, g.suit, behind], true);
         const otherFoot = !turn || !feet ? feet : st.redraw(92, 40, 46, 38, this.res,
-          c => paintFootFront(c, this.spec.fur, -.32 * turn, g.suit), 0, [this, -.32 * turn, g.suit]);
+          c => paintFootFront(c, this.spec.fur, -.32 * turn, g.suit), 0, [this, -.32 * turn, g.suit], true);
         put(otherFoot, R.legF.heel, R.legF.footA, { sx: -(1 - .06 * turn), sy: 1 + .15 * turn });
         put(feet, R.legN.heel, R.legN.footA, { sx: 1 + .35 * turn, sy: 1 + .11 * turn });
       }
-      // (a raised forearm and its paw come toward us, in front of the head: startled's paws at the cheeks. They are
-      // drawn again over the head, fading in while the wrist is still too low for the paw to reach the chin, so
-      // nothing jumps; an arm that holds something stays under what it holds)
-      const over = (A: ReturnType<Squirrel['solve']>['armN']) => (o.hold ? 0 : smootherstep(R.neck[1] + 44, R.neck[1] + 24, A.wrist[1]));
-      const ovF = over(R.armF), ovN = over(R.armN);
       tube(R.armF, rkF, undefined, o.hold && o.holdBoth ? null : pawF, -1, ovF >= 1 ? 1 : 0);
       tube(R.armN, rk, undefined, o.hold ? null : pawN, 1, ovN >= 1 ? 1 : 0);
       if (o.hold) {

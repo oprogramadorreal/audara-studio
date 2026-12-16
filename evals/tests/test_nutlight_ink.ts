@@ -138,6 +138,28 @@ try {
       contacts = 0,
       samples = 0;
     try {
+      // At fractional density the second actor used to move the first
+      // when they shared a surface. Paint outside each cell on purpose.
+      let paints = 0;
+      const cell = (v: number) =>
+        st.redraw(92, 40, 46, 38, 0.913, (c: CanvasRenderingContext2D) => {
+          paints++;
+          c.fillStyle = `rgb(${v},0,0)`;
+          c.fillRect(-500, -500, 1100, 1100);
+        }, 0, [v], true);
+      for (const sequence of [[50, 100, 150, 200], [50, 250], [50, 100, 150, 200]]) {
+        st.begin(out);
+        const tiles = sequence.map(cell);
+        if (tiles[0].tex !== tiles[1].tex || (tiles[2] && tiles[2].tex === tiles[0].tex))
+          throw Error('expected two sleeves per page');
+        for (const [i, tile] of tiles.entries()) {
+          const cv = tile.tex.image, g = cv.getContext('2d');
+          const x = Math.floor((tile.u0 + tile.u1) * cv.width / 2);
+          if (g.getImageData(x, 5, 1, 1).data[0] !== sequence[i]) throw Error('redraw crossed cells');
+        }
+        st.end();
+      }
+      if (paints !== 6) throw Error('repainted a held sleeve');
       for (const pad of [false, true])
         for (let i = 0; i <= 120; i++) {
           const t = i / 120,

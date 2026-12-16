@@ -80,6 +80,22 @@ function texOf(cv: HTMLCanvasElement) {
   return tex;
 }
 
+/** Two changing pieces in the same upload. Align both origins through
+ * three mip levels. Stage.redraw clips each painter to its cell. */
+export function livePair(w: number, h: number, density: number): [Art, Art] {
+  const res = density * SCALE, pad = 6;
+  const pw = (w + 2 * pad) * res, ph = (h + 2 * pad) * res;
+  const stride = 8 * Math.ceil(pw / 8);
+  const cv = makeCanvas(2 * stride, ph);
+  scaleContext2D(cv.getContext('2d')!, res);
+  const tex = texOf(cv);
+  const cell = (u0: number): Art => ({
+    tex, w, h, pad, u0, v0: 0, u1: u0 + pw / cv.width, v1: ph / cv.height,
+    ax: .5, ay: .5, srcMode: 0,
+  });
+  return [cell(0), cell(.5)];
+}
+
 /** Paint one piece of art into its own texture. `draw` paints in art px, 0..w × 0..h. */
 export function bake<T = unknown>(w: number, h: number, draw: (c: CanvasRenderingContext2D) => T, o: BakeOpts = {}): Art {
   const res = (o.res ?? 1) * SCALE, pad = o.pad ?? 6;

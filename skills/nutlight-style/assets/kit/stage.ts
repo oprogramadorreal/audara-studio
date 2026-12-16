@@ -10,7 +10,7 @@ import type { ActKey } from './palette';
 import { W, H, SCALE, clearRT, makeRT, rtScale } from '../engine/gl';
 import { clamp, lerp, smoothstep, smootherstep } from '../engine/util';
 import { hazePack, MarkBatch, MK, MAX_POLY, QuadPass, RibbonBatch, RIB_STRIDE, SpriteBatch, planetPass, polyPass, reflectionPasses, skyPass, targetSize, underPass } from './stage-gl';
-import { bake, BUDGET, setArtOwner, type Art, type ArtOwner } from './art';
+import { bake, livePair, BUDGET, setArtOwner, type Art, type ArtOwner } from './art';
 import { AIR_FAR, AIR_KEEPS, airKeeps, airNight, airOf, airTop, gain as gainc, hazeMix, lightIn, lin, look as lookOf, mixc, threadColor, type Col, type Look, type RGB, type ThreadRole } from './color';
 import { cam as mkCam, type Cam, type Path } from './motion';
 
@@ -300,18 +300,20 @@ export class Stage implements ArtOwner {
   private inputs = new WeakMap<Art, readonly unknown[]>();
   /** An optional list of all the painter's inputs skips an identical
    * repaint. Only compare the last use of this slot. No rounding a turn
-   * or sharing a pending drawing between two actors. */
-  redraw(w: number, h: number, x: number, y: number, res: number, paint: (c: CanvasRenderingContext2D) => void, rim?: number, inputs?: readonly unknown[]): Art {
-    const key = [w, h, res].join('/');
+   * or sharing a pending drawing between two actors. Pair parts
+   * used twice, such as sleeves, to share the canvas and upload. */
+  redraw(w: number, h: number, x: number, y: number, res: number, paint: (c: CanvasRenderingContext2D) => void, rim?: number, inputs?: readonly unknown[], pair = false): Art {
+    const key = [w, h, res, pair].join('/');
     let pool = this.drawings.get(key);
     if (!pool) this.drawings.set(key, pool = { next: 0, ready: 0, slots: [] });
     const idx = pool.next++;
+    if (pair && !pool.slots[idx]) pool.slots.push(...livePair(w, h, res));
     const a = pool.slots[idx] ??= bake(w, h, () => {}, { res, live: true });
     // Upload before painting, also on the first use after eviction. On some
     // GPUs the first upload rounds a few edge pixels differently from later
     // updates. Keep that step out of the frame the viewer sees.
     if (idx === pool.ready) {
-      this.renderer.initTexture(a.tex);
+      if (!pair || !(idx & 1)) this.renderer.initTexture(a.tex);
       pool.ready++;
     } else if (inputs && a.ax === x / w && a.ay === y / h) {
       const prev = this.inputs.get(a);
@@ -323,8 +325,14 @@ export class Stage implements ArtOwner {
     this.inputs.delete(a);
     a.ax = x / w; a.ay = y / h; a.rim = rim;
     const cv = a.tex.image as HTMLCanvasElement, c = cv.getContext('2d')!;
-    c.clearRect(0, 0, w + 2 * a.pad + 1, h + 2 * a.pad + 1);
-    c.save(); c.beginPath(); c.translate(x + a.pad, y + a.pad);
+    const stride = cv.width / ((pair ? 2 : 1) * res * SCALE);
+    c.save();
+    if (pair) {
+      if (idx & 1) c.translate(stride, 0);
+      c.beginPath(); c.rect(0, 0, stride, h + 2 * a.pad + 1); c.clip();
+    }
+    c.clearRect(-1, -1, stride + 2, h + 2 * a.pad + 2);
+    c.beginPath(); c.translate(x + a.pad, y + a.pad);
     try { paint(c); } finally { c.restore(); }
     if (inputs) this.inputs.set(a, inputs.slice());
     a.tex.needsUpdate = true;
