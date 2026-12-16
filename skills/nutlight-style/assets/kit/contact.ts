@@ -263,10 +263,10 @@ export class Solid {
 /** Solve after the motion and breathing, before joints or draw.
  * At full weight an unreachable target reports the miss. Choose a
  * closer mark or a longer arm. For a card use [0,0], card.local(pt).
- * The grip is the near arm's hold anchor. For a flat surface, supply
+ * The grips are the two handle anchors. For a flat surface, supply
  * Solid.surface(...) or a point and outward normal in the drawing.
- * Otherwise the arc of the elbow
- * can swing a hand past the mark during approach or withdrawal. */
+ * Otherwise the arc of the elbow can swing a hand past the mark
+ * during approach or withdrawal. */
 export function pin(
   actor: Squirrel,
   origin: Pt,
@@ -275,30 +275,45 @@ export function pin(
   o: SqDrawOpts = {},
   {
     joint = 'tip',
+    toward,
     weight = 1,
     tolerance = 0.5,
     normal,
     clearance = 35 * Math.abs(o.scale ?? 1),
-  }: { joint?: 'tip' | 'tipF' | 'grip'; weight?: number; tolerance?: number; normal?: Pt; clearance?: number } = {}
+  }: {
+    joint?: 'tip' | 'tipF' | 'grip' | 'gripF';
+    /** Optional direction for the fingers, e.g. across a grip. */
+    toward?: Pt;
+    weight?: number;
+    tolerance?: number;
+    normal?: Pt;
+    clearance?: number;
+  } = {}
 ): SqPose {
   const at = 'normal' in target ? target.point : target;
   if ('normal' in target) normal ??= target.normal;
   if (weight <= 0 && !normal) return p;
   weight = Math.max(0, Math.min(1, weight));
-  const far = joint === 'tipF';
+  const far = joint === 'tipF' || joint === 'gripF';
+  const handle = joint === 'grip' || joint === 'gripF';
   const len = normal ? Math.hypot(...normal) : 1;
   if (!(len > 0)) throw Error('Give the direction away from the surface');
   const face = o.face ?? 1;
-  if (normal && joint !== 'grip') {
-    // Meeting a wall obliquely, the pad can pass through it even
-    // when the nominal tip lands exactly. Square the wrist to the mark.
-    const aim = { angle: Math.atan2(-normal[1], -face * normal[0]), weight: 1 };
+  if (normal && !handle) {
+    // At a wall the pad can pass through even when the nominal tip
+    // lands exactly. Square the wrist to the surface.
+    toward = [-normal[0], -normal[1]];
+  }
+  if (toward) {
+    if (!Math.hypot(...toward)) throw Error('Give distinct points for the two grips');
+    const aim = { angle: Math.atan2(toward[1], face * toward[0]), weight: 1 };
     p = far ? { ...p, touchF: aim } : { ...p, touchN: aim };
   }
-  const h =
-    joint === 'grip' ? actor.reachGrip(...origin, ...at, o, p) : actor.reachTip(...origin, ...at, o, p, far ? 'F' : 'N');
+  const h = handle
+    ? actor.reachGrip(...origin, ...at, o, p, far ? 'F' : 'N')
+    : actor.reachTip(...origin, ...at, o, p, far ? 'F' : 'N');
   if (weight >= 1 && h.short > tolerance) throw Error(joint + ' missed its mark by ' + h.short.toFixed(3));
-  if (normal && joint !== 'grip' && weight < 1) {
+  if (toward && weight < 1) {
     const aim = far ? p.touchF! : p.touchN!;
     aim.weight = weight;
   }
@@ -316,12 +331,8 @@ export function pin(
       w = stop * 0.5;
     if (d > -w) {
       const lift = d >= w ? d : ((d + w) * (d + w)) / (4 * w);
-      if (joint !== 'grip') {
-        const [wx, wy] = far ? j.wristF : j.wristN;
-        const aim = { angle: Math.atan2(y - wy, face * (x - wx)), weight: 1 };
-        p = far ? { ...p, touchF: aim } : { ...p, touchN: aim };
-      }
-      return pin(actor, origin, p, [x + nx * lift, y + ny * lift], o, { joint, tolerance });
+      const [wx, wy] = far ? j.wristF : j.wristN;
+      return pin(actor, origin, p, [x + nx * lift, y + ny * lift], o, { joint, tolerance, toward: [x - wx, y - wy] });
     }
   }
   return result;
@@ -367,6 +378,8 @@ export interface GraspOptions {
   /** The point of the prop placed at the target, from the handle in
    * the art's own pixels. Absent puts the handle itself there. */
   socket?: Pt;
+  /** Optional second handle, from the first in unrotated art pixels. */
+  other?: Pt;
   angle?: number;
   /** Art scale relative to the actor. */
   scale?: number;
@@ -389,12 +402,13 @@ export function grasp(
   art: Art,
   at: Pt,
   o: SqDrawOpts = {},
-  { socket, angle = 0, scale = 1, weight = 1, normal, clearance, curl = 0.8 }: GraspOptions = {}
+  { socket, other, angle = 0, scale = 1, weight = 1, normal, clearance, curl = 0.8 }: GraspOptions = {}
 ) {
   const prop = new Attachment(at, angle, scale * (o.scale ?? 1), socket);
   const opts: SqDrawOpts = {
     ...o,
     hold: art,
+    holdBoth: !!other,
     holdScale: scale,
     holdRot: angle * (o.face ?? 1),
     holdAt: actor.local(...origin, ...prop.pivot, o),
@@ -402,7 +416,26 @@ export function grasp(
   const k = Math.max(0, Math.min(1, weight));
   const from = pose.armN.curl ?? 0;
   const hand = { ...pose, pointN: pose.pointN * (1 - k), armN: { ...pose.armN, curl: from + (curl - from) * k } };
-  const solved = pin(actor, origin, hand, prop.pivot, opts, { joint: 'grip', weight: k, normal, clearance });
+  // On opposite edges of a tablet the two sets of fingers curl
+  // toward each other, even when a wrist folds across the forearm.
+  const edge = other && prop.point(other);
+  const toward: Pt | undefined = edge && [edge[0] - prop.pivot[0], edge[1] - prop.pivot[1]];
+  let solved = pin(actor, origin, hand, prop.pivot, opts, { joint: 'grip', weight: k, toward, normal, clearance });
+  if (edge && toward) {
+    const rest = hand.armF.curl ?? 0;
+    const both = {
+      ...solved,
+      pointF: (pose.pointF ?? 0) * (1 - k),
+      armF: { ...pose.armF, curl: rest + (curl - rest) * k },
+    };
+    solved = pin(actor, origin, both, edge, opts, {
+      joint: 'gripF',
+      weight: k,
+      toward: [-toward[0], -toward[1]],
+      normal,
+      clearance,
+    });
+  }
   return { pose: solved, opts, prop };
 }
 

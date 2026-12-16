@@ -573,6 +573,30 @@ if (project) {
       if(weight===1)close(dist(actor.joints(...origin,q.pose,q.opts).grip,at),0);
     }
   }
+  // Two hands, one rigid prop. The handle in the art is on the near
+  // edge, the socket is a moving centre. Body, wrists and panel rotate.
+  for(const face of [-1,1]) {
+    const origin=[812,679], o={view:'front',face,scale:.929};
+    const other=[-168*face,19], socket=[-84*face,9];
+    for(let i=0; i<=480; i++) {
+      const t=i/120, a=t*.31-.62;
+      const p=alive({...POSE.stand,turn:.56+.27*Math.cos(t),reachK:1.34,reachKF:1.31},t,3);
+      const middle=[812+face*(34+9*Math.cos(1.3*t)),510-6*Math.sin(t)];
+      const w=smootherstep(0,.71,t)*(1-smootherstep(3.6,4,t));
+      const {pose,opts,prop}=grasp(actor,origin,p,actor.toolbox,middle,o,{other,socket,angle:a,weight:w});
+      const j=actor.joints(...origin,pose,opts);
+      assert.ok(opts.holdBoth);
+      close(dist(prop.point(socket),middle),0);
+      if(w===1){
+        close(dist(prop.pivot,j.grip),0);
+        close(dist(prop.point(other),j.gripF),0);
+        // On the raised glass a far wrist continuing the forearm
+        // aimed its digits out into space. They wrap inward instead.
+        close(dist(j.gripF,j.tip)+26*o.scale,dist(j.gripF,j.grip));
+        close(dist(j.grip,j.tipF)+26*o.scale,dist(j.gripF,j.grip));
+      }
+    }
+  }
   let step = 0, prev, elbow=0, pe;
   for(let i=0;i<=720;i++){
     const t=i/120;
@@ -597,9 +621,9 @@ if (project) {
   assert.ok(step<11 && elbow<7,'the stop should not pop a joint to the mark');
   for (const view of ['side','front']) for (const face of [-1,1]) {
     const o = {view,face,scale:1.46};
-    for (const joint of ['grip','tip','tipF']) {
+    for (const joint of ['grip','gripF','tip','tipF']) {
       const p = {...POSE.tap, pointF:1, reachK:1.16, reachKF:1.16};
-      const x = 50 + (joint==='tipF' && view==='front' ? -1:1)*155*o.scale*face;
+      const x = 50 + (joint.endsWith('F') && view==='front' ? -1:1)*155*o.scale*face;
       const q = pin(actor,[50,370],p,[x,47],o,{joint});
       const at = actor.joints(50,370,q,o)[joint];
       close(at[0],x); close(at[1],47);

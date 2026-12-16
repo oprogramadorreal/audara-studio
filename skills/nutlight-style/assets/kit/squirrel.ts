@@ -1178,9 +1178,12 @@ function reach2(to: Pt, l1: number, l2: number): { sh: number; el: number; d: nu
 }
 /** An arm solved (rig units): its joints, the upper arm's and forearm's angles, the paw's, and what a reach misses by. */
 type ArmSolved = { sh: Pt; elbow: Pt; wrist: Pt; a1: number; a2: number; aPaw: number; hang: number; short: number };
-/** Where draw() places a held prop's anchor, along the forearm even when the paw hangs. */
+/** The palm sits along the forearm unless a contact has turned the wrist. */
 const GRIP = SK.paw * 0.6;
-const grip = (a: ArmSolved): Pt => addP(a.wrist, [Math.cos(a.a2) * GRIP, Math.sin(a.a2) * GRIP]);
+const grip = (a: ArmSolved, turned = false): Pt => {
+  const angle = turned ? a.aPaw : a.a2;
+  return addP(a.wrist, [Math.cos(angle) * GRIP, Math.sin(angle) * GRIP]);
+};
 /** The front view's arm (reference 01), from the same angles: a small 3D arm (out, down, toward us) projected on the picture.
  * The upper arm swings forward by sh and opens out by ab; the elbow bends by el about a hinge that `rot` turns: −
  * brings the forearm in across the chest, + out to the side (a shrug). `out` is +1 for the arm on the +x side. */
@@ -2788,6 +2791,8 @@ export interface SqDrawOpts extends DrawOpts {
   /** Keep the handle here (rig coordinates) while grasp() brings the
    * fingers towards it or lets go. Absent follows the moving paw. */
   holdAt?: Pt;
+  /** Draw both sets of fingers in front of a shared prop. */
+  holdBoth?: boolean;
   /** what to skip (a chair hides the legs) */
   noLegs?: boolean;
   /** the scene's light on the character, from the stage's look (default on): the key light's colour on the fur, a thin
@@ -2809,7 +2814,7 @@ export interface Joints {
   head: Pt; eye: Pt; nose: Pt; mouth: Pt; pawN: Pt; pawF: Pt; tip: Pt; tipF: Pt; neck: Pt; chest: Pt; tailTop: Pt;
   shoulderN: Pt; shoulderF: Pt; elbowN: Pt; elbowF: Pt; wristN: Pt; wristF: Pt;
   heelN: Pt; heelF: Pt;
-  grip: Pt;
+  grip: Pt; gripF: Pt;
   /** the scale in use */
   s: number;
 }
@@ -3192,9 +3197,10 @@ export class Squirrel {
   reachTip(x: number, y: number, wx: number, wy: number, o: SqDrawOpts = {}, p: SqPose = POSE.tap, arm: 'N' | 'F' = 'N'): Reach {
     return this.reachAlong(x, y, wx, wy, o, p, arm, false);
   }
-  /** Land the same anchor that draw(..., { hold }) uses on a handle. */
-  reachGrip(x: number, y: number, wx: number, wy: number, o: SqDrawOpts = {}, p: SqPose = POSE.stand): Reach {
-    return this.reachAlong(x, y, wx, wy, o, p, 'N', true);
+  /** Land the same anchor that draw(..., { hold }) uses on a handle.
+   * The second grip can hold the far edge of the same moving object. */
+  reachGrip(x: number, y: number, wx: number, wy: number, o: SqDrawOpts = {}, p: SqPose = POSE.stand, arm: 'N' | 'F' = 'N'): Reach {
+    return this.reachAlong(x, y, wx, wy, o, p, arm, true);
   }
   private reachAlong(x: number, y: number, wx: number, wy: number, o: SqDrawOpts, p: SqPose, arm: 'N' | 'F', held: boolean): Reach {
     const target = this.local(x, y, wx, wy, o), rig = this.solve(p, o.view ?? 'side');
@@ -3205,7 +3211,7 @@ export class Squirrel {
     // For a surface touch, first locate the wrist one finger back
     // along the normal. Solve to that joint, then keep the same
     // forearm bearing when converting to the rig's reach target.
-    const touch = !held && (near ? p.touchN : p.touchF);
+    const touch = near ? p.touchN : p.touchF;
     if (touch) {
       target[0] -= len * Math.cos(touch.angle);
       target[1] -= len * Math.sin(touch.angle);
@@ -3215,7 +3221,7 @@ export class Squirrel {
     const pt: Pt = [sh[0] + sign * (upper * u[0] + (fore + SK.paw) * v[0]), sh[1] + upper * u[1] + (fore + SK.paw) * v[1]];
     // Measure the full reach as drawn, including the slight bend at full extension.
     const j = this.joints(x, y, near ? { ...p, reachN: pt, reachNw: 1 } : { ...p, reachF: pt, reachFw: 1 }, o);
-    const tip = held ? j.grip : near ? j.tip : j.tipF;
+    const tip = held ? (near ? j.grip : j.gripF) : near ? j.tip : j.tipF;
     const short = Math.hypot(tip[0] - wx, tip[1] - wy);
     return { pt, short, ok: short <= 0.5 };
   }
@@ -3283,7 +3289,7 @@ export class Squirrel {
     const W2 = (q: Pt): Pt => [x + face * q[0] * s, y + q[1] * s];
     // (the paws as drawn: from the front a resting paw hangs from its wrist; in profile a paw that holds something
     // continues the forearm, as draw() places it and what it holds)
-    const aN = o.hold && view !== 'front' ? R.armN.a2 : R.armN.aPaw;
+    const aN = o.hold && view !== 'front' && !p.touchN ? R.armN.a2 : R.armN.aPaw;
     // The fingertip extends with the hand, along the same axis as the art.
     const along = (q: Pt, angle: number, len: number) =>
       W2(addP(q, [Math.cos(angle) * len, Math.sin(angle) * len]));
@@ -3294,7 +3300,8 @@ export class Squirrel {
       tip: along(R.armN.wrist, aN, tipLength(p.pointN)), tipF: along(R.armF.wrist, R.armF.aPaw, tipLength(p.pointF)),
       chest: W2(addP(R.root, rotP([(view === 'front' ? 0 : 40) * this.slim, -150 * TORSO], R.lean))), tailTop: W2(addP(R.tailBase, rotP(onTail(PLUME_TOP, view, p), this.tailRot(p, R.lean, view === 'back')))),
       shoulderN: W2(R.armN.sh), shoulderF: W2(R.armF.sh), elbowN: W2(R.armN.elbow), elbowF: W2(R.armF.elbow),
-      wristN: W2(R.armN.wrist), wristF: W2(R.armF.wrist), grip: W2(grip(R.armN)), heelN: W2(R.legN.heel), heelF: W2(R.legF.heel), s,
+      wristN: W2(R.armN.wrist), wristF: W2(R.armF.wrist), grip: W2(grip(R.armN, !!p.touchN)), gripF: W2(grip(R.armF, !!p.touchF)),
+      heelN: W2(R.legN.heel), heelF: W2(R.legF.heel), s,
     };
   }
 
@@ -3691,10 +3698,11 @@ export class Squirrel {
       // nothing jumps; an arm that holds something stays under what it holds)
       const over = (A: ReturnType<Squirrel['solve']>['armN']) => (o.hold ? 0 : smootherstep(R.neck[1] + 44, R.neck[1] + 24, A.wrist[1]));
       const ovF = over(R.armF), ovN = over(R.armN);
-      tube(R.armF, rkF, undefined, pawF, -1, ovF >= 1 ? 1 : 0);
+      tube(R.armF, rkF, undefined, o.hold && o.holdBoth ? null : pawF, -1, ovF >= 1 ? 1 : 0);
       tube(R.armN, rk, undefined, o.hold ? null : pawN, 1, ovN >= 1 ? 1 : 0);
       if (o.hold) {
-        put(o.hold, o.holdAt ?? grip(R.armN), o.holdRot ?? 0, { scale: o.holdScale ?? 1, sx: face, anchor: o.holdAnchor, tint: undefined, rimColor: undefined, counter: false });
+        put(o.hold, o.holdAt ?? grip(R.armN, !!p.touchN), o.holdRot ?? 0, { scale: o.holdScale ?? 1, sx: face, anchor: o.holdAnchor, tint: undefined, rimColor: undefined, counter: false });
+        if (o.holdBoth) fingers(R.armF, pawF);
         fingers(R.armN, pawN);
       }
       this.drawHead(st, put, R, p, ex, true, hk, catchlight);
@@ -3722,7 +3730,7 @@ export class Squirrel {
       });
     };
     const farUp = !back && R.armF.wrist[1] < R.neck[1] - 10 && R.armF.wrist[0] < R.neck[0]; // a far paw raised behind the crown (cheer)
-    const farArm = () => tube(R.armF, rkF, mul(FAR_TINT), pawF, -1);
+    const farArm = () => tube(R.armF, rkF, mul(FAR_TINT), o.hold && o.holdBoth ? null : pawF, -1);
     if (!back) {
       if (!o.noLegs) leg(R.legF, false);
       if (!farUp) farArm();
@@ -3746,8 +3754,9 @@ export class Squirrel {
     if (o.hold) {
       tube(R.armN, rk, undefined, null);
       // never mirrored (a held sheet's writing must read): sx = face undoes the facing's flip
-      put(o.hold, o.holdAt ?? grip(R.armN), o.holdRot ?? 0, { scale: o.holdScale ?? 1, sx: face, anchor: o.holdAnchor, tint: undefined, rimColor: undefined, counter: false });
-      put(pawN, R.armN.wrist, R.armN.a2);
+      put(o.hold, o.holdAt ?? grip(R.armN, !!p.touchN), o.holdRot ?? 0, { scale: o.holdScale ?? 1, sx: face, anchor: o.holdAnchor, tint: undefined, rimColor: undefined, counter: false });
+      if (o.holdBoth) fingers(R.armF, pawF, mul(FAR_TINT));
+      put(pawN, R.armN.wrist, p.touchN ? R.armN.aPaw : R.armN.a2);
     } else tube(R.armN, rk, undefined, pawN);
   }
 
