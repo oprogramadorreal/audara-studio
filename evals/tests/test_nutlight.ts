@@ -436,7 +436,7 @@ if (project) {
   const T = await import(Bun.resolveSync('three', project));
   const contacts = path.join(dir, 'kit/contact.ts');
   await Bun.write(contacts, Bun.file(path.join(kit, 'contact.ts')));
-  const { Solid, pin } = await import(contacts);
+  const { Solid, pin, grasp, Attachment } = await import(contacts);
   const wall = new Solid([4,-3], [7,3]);
   assert.ok(wall.hits([5,0]));
   assert.ok(!wall.hits([4,1]));
@@ -453,6 +453,28 @@ if (project) {
   // frame arrives. Keep the approach, hold and release outside it.
   const { alive } = await import(path.join(dir,'kit/squirrel.ts'));
   const { smootherstep } = await import(path.join(dir,'engine/util.ts'));
+  // A prop can be driven by the position of its tip. The same handle
+  // then locates a light and a narrow collider, including when mirrored.
+  for (const face of [-1,1]) for (const view of ['side','front']) {
+    const scale = 1.27, origin = [517,802], socket = [14,-94];
+    const o = {view, face, scale};
+    for (let i=0; i<=360; i++) {
+      const t=i/60, weight=smootherstep(.27,1.4,t)*(1-smootherstep(4.6,5.72,t));
+      const k=smootherstep(1.4,4.6,t), angle=(k-.5)*1.4;
+      const at=[517+face*scale*(182+11*k),802+scale*(-177-57*Math.sin(k*Math.PI))];
+      const tip=new Attachment(at,angle,.87*scale).point(socket);
+      const q=grasp(actor,origin,alive({...POSE.stand,reachK:1.37},t,23),actor.toolbox,tip,o,{socket,angle,scale:.87,weight});
+      close(dist(q.prop.pivot,at),0);
+      close(dist(q.prop.point(socket),tip),0);
+      close(q.opts.holdRot*face,angle);
+      close(q.opts.holdAt[0]*face*scale+517,at[0]);
+      close(q.opts.holdAt[1]*scale+802,at[1]);
+      const part=q.prop.part('handle',5,[0,0],socket);
+      close(dist(part.b,tip),0);
+      close(part.r,5*.87*scale);
+      if(weight===1)close(dist(actor.joints(...origin,q.pose,q.opts).grip,at),0);
+    }
+  }
   let step = 0, prev, elbow=0, pe;
   for(let i=0;i<=720;i++){
     const t=i/120;

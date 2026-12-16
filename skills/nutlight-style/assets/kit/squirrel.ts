@@ -2737,6 +2737,9 @@ export interface SqDrawOpts extends DrawOpts {
   /** the point of the held art that sits in the paw (0..1 of the art, never mirrored; default its own anchor): facing
    * left, [1, 0.8] holds a sheet by its right edge so it reaches ahead of the character */
   holdAnchor?: readonly [number, number];
+  /** Keep the handle here (rig coordinates) while grasp() brings the
+   * fingers towards it or lets go. Absent follows the moving paw. */
+  holdAt?: Pt;
   /** what to skip (a chair hides the legs) */
   noLegs?: boolean;
   /** the scene's light on the character, from the stage's look (default on): the key light's colour on the fur, a thin
@@ -3565,7 +3568,7 @@ export class Squirrel {
       tube(R.armF, rkF, undefined, pawF, -1, ovF >= 1 ? 1 : 0);
       tube(R.armN, rk, undefined, o.hold ? null : pawN, 1, ovN >= 1 ? 1 : 0);
       if (o.hold) {
-        put(o.hold, grip(R.armN), o.holdRot ?? 0, { scale: o.holdScale ?? 1, sx: face, anchor: o.holdAnchor, tint: undefined, rimColor: undefined, counter: false });
+        put(o.hold, o.holdAt ?? grip(R.armN), o.holdRot ?? 0, { scale: o.holdScale ?? 1, sx: face, anchor: o.holdAnchor, tint: undefined, rimColor: undefined, counter: false });
         fingers(R.armN, pawN);
       }
       this.drawHead(st, put, R, p, ex, true, hk, catchlight);
@@ -3617,7 +3620,7 @@ export class Squirrel {
     if (o.hold) {
       tube(R.armN, rk, undefined, null);
       // never mirrored (a held sheet's writing must read): sx = face undoes the facing's flip
-      put(o.hold, grip(R.armN), o.holdRot ?? 0, { scale: o.holdScale ?? 1, sx: face, anchor: o.holdAnchor, tint: undefined, rimColor: undefined, counter: false });
+      put(o.hold, o.holdAt ?? grip(R.armN), o.holdRot ?? 0, { scale: o.holdScale ?? 1, sx: face, anchor: o.holdAnchor, tint: undefined, rimColor: undefined, counter: false });
       put(pawN, R.armN.wrist, R.armN.a2);
     } else tube(R.armN, rk, undefined, pawN);
   }

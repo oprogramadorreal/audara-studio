@@ -2,7 +2,7 @@
 // A 2D rectangle, a world box and a moving furniture mesh use the
 // same local test. Tangency is contact. Only the open interior blocks.
 import * as THREE from 'three';
-import type { Pt } from './art';
+import type { Art, Pt } from './art';
 import type { Cutout } from './cutout';
 import type { XYZ } from './depth';
 import type { Path } from './motion';
@@ -172,4 +172,83 @@ export function pin(
     }
   }
   return result;
+}
+
+/** One pivot for a drawn prop, its light, its tip and its collision
+ * guides. Art coordinates run from the handle (+Y down). Angles in
+ * the picture are clockwise, including on a left-facing character. */
+export class Attachment {
+  private c: number;
+  private s: number;
+  readonly pivot: Pt;
+  constructor(
+    at: Pt,
+    readonly angle = 0,
+    readonly scale = 1,
+    socket: Pt = [0, 0]
+  ) {
+    if (!(scale > 0)) throw Error('An attachment needs a positive scale');
+    this.c = Math.cos(angle) * scale;
+    this.s = Math.sin(angle) * scale;
+    const [x, y] = socket;
+    this.pivot = [at[0] - this.c * x + this.s * y, at[1] - this.s * x - this.c * y];
+  }
+
+  point([x, y]: Pt): Pt {
+    return [this.pivot[0] + this.c * x - this.s * y, this.pivot[1] + this.s * x + this.c * y];
+  }
+
+  /** A named circle, or a thick line from a to b. */
+  part(name: string, r: number, a: Pt, b?: Pt): BodyPart {
+    return { name, r: r * this.scale, a: this.point(a), b: b && this.point(b) };
+  }
+
+  /** For arbitrary props or a second performer. Use the same anchor
+   * on the bake or sprite that the character holds. */
+  sprite() {
+    return { rot: this.angle, scale: this.scale };
+  }
+}
+
+export interface GraspOptions {
+  /** The point of the prop placed at the target, from the handle in
+   * the art's own pixels. Absent puts the handle itself there. */
+  socket?: Pt;
+  angle?: number;
+  /** Art scale relative to the actor. */
+  scale?: number;
+  /** 0 free, 1 closed. The prop stays at the target even at release. */
+  weight?: number;
+  normal?: Pt;
+  clearance?: number;
+  /** 0..1 curl at full contact. */
+  curl?: number;
+}
+
+/** Give the hand a prop and one mark. Solve after the actor's other
+ * motion. Use the returned pose and opts for both joints and drawing.
+ * An unmoving mark locks a handle for pickup. Move the mark to carry it
+ * or rest the prop's base on a shelf, then ease the weight back to zero. */
+export function grasp(
+  actor: Squirrel,
+  origin: Pt,
+  pose: SqPose,
+  art: Art,
+  at: Pt,
+  o: SqDrawOpts = {},
+  { socket, angle = 0, scale = 1, weight = 1, normal, clearance, curl = 0.8 }: GraspOptions = {}
+) {
+  const prop = new Attachment(at, angle, scale * (o.scale ?? 1), socket);
+  const opts: SqDrawOpts = {
+    ...o,
+    hold: art,
+    holdScale: scale,
+    holdRot: angle * (o.face ?? 1),
+    holdAt: actor.local(...origin, ...prop.pivot, o),
+  };
+  const k = Math.max(0, Math.min(1, weight));
+  const from = pose.armN.curl ?? 0;
+  const hand = { ...pose, pointN: pose.pointN * (1 - k), armN: { ...pose.armN, curl: from + (curl - from) * k } };
+  const solved = pin(actor, origin, hand, prop.pivot, opts, { joint: 'grip', weight: k, normal, clearance });
+  return { pose: solved, opts, prop };
 }
