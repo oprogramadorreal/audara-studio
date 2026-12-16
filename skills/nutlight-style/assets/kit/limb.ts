@@ -1,4 +1,5 @@
 import type { Pt } from './art';
+import { smoothstep, TAU } from '../engine/util';
 import type { Joints } from './squirrel';
 
 const direction = (a: Pt, b: Pt) => Math.atan2(b[1] - a[1], b[0] - a[0]);
@@ -55,4 +56,76 @@ export function checkArms(
     }
   }
   return issues;
+}
+
+/** A tapered stroke with a rounded joint. The sample parameters are
+ * fixed so a fold can travel continuously through a moving arm. */
+export interface Knot {
+  x: number;
+  y: number;
+  r: number;
+}
+export function limbKnots(S: Pt, E: Pt, W: Pt, r0: number, r1: number, r2: number): Knot[] {
+  if (!(r0 > 0 && r1 > 0 && r2 > 0 && Number.isFinite(r0 + r1 + r2))) throw Error('Use positive radii for the limb');
+  const dx = E[0] - S[0],
+    dy = E[1] - S[1],
+    ux = W[0] - E[0],
+    uy = W[1] - E[1];
+  const a = Math.max(0.0001, Math.hypot(dx, dy)),
+    b = Math.max(0.0001, Math.hypot(ux, uy));
+  const cos = Math.max(-0.04, Math.min(1, (dx * ux + dy * uy) / (a * b)));
+  const run = Math.min(0.66 * a, 0.68 * b, 1.65 * r1 * Math.sqrt((1 - cos) / (1 + cos)));
+  const peak = (0.86 * a) / (a + b);
+  const knots: Knot[] = [];
+  for (let i = 0; i <= 24; i++) {
+    const t = i / 24,
+      d = (a + b) * t - a;
+    // A quadratic fillet between the two tangents. On a straight
+    // arm run vanishes and these reduce to the two linear pieces.
+    const middle = Math.abs(d) < run;
+    const u = middle ? (d + run) / (2 * run) : 0;
+    const left = (middle ? run * (1 - u) ** 2 : Math.max(0, -d)) / a;
+    const right = (middle ? run * u * u : Math.max(0, d)) / b;
+    const r = t < peak ? r0 + (r1 - r0) * smoothstep(0, peak, t) : r1 + (r2 - r1) * smoothstep(peak, 1, t);
+    knots.push({ x: E[0] - dx * left + ux * right, y: E[1] - dy * left + uy * right, r });
+  }
+  return knots;
+}
+
+/** One non-zero winding. A tight fold adds to the existing silhouette.
+ * A range on either side of a prop uses the same tangents as the whole. */
+export function limbShape(knots: readonly Knot[], start = 0, end = knots.length - 1) {
+  const path = new Path2D();
+  let x = 0,
+    y = 0,
+    r = 0;
+  for (let i = start; i <= end; i++) {
+    const p = knots[i]!;
+    const u = p.x,
+      v = p.y,
+      w = p.r;
+    const dx = u - x,
+      dy = v - y,
+      d = Math.hypot(dx, dy);
+    if (i === start || d <= Math.abs(w - r)) {
+      if (i === start || w > r) {
+        path.moveTo(u + w, v);
+        path.arc(u, v, w, 0, TAU);
+        path.closePath();
+      }
+    } else {
+      const angle = Math.atan2(dy, dx),
+        arc = Math.acos((r - w) / d);
+      const lo = angle - arc,
+        hi = angle + arc;
+      path.moveTo(x + r * Math.cos(lo), y + r * Math.sin(lo));
+      path.arc(u, v, w, lo, hi);
+      path.arc(x, y, r, hi, lo + TAU);
+      path.closePath();
+    }
+    x = u;
+    y = v;
+    r = w;
+  }
+  return path;
 }

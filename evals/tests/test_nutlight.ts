@@ -40,7 +40,7 @@ await Bun.write(path.join(dir, 'kit/vista.ts'), 'export const paintHighrise = nu
 await Bun.write(path.join(dir, 'kit/live.ts'), 'export const moonSeas = null');
 await Bun.write(path.join(dir, 'kit/stage.ts'), 'export const SOURCE = {}; export class Stage { constructor(ctx) {this.ctx = ctx;} own() {} flush() {} dispose() {} }');
 const { Squirrel, CAST, POSE, withPose, mixPose, poseKeys, headTurn, heldTurn, typing, walkTo } = await import(path.join(dir, 'kit/squirrel.ts'));
-const { armOf, measureArm, checkArms } = await import(path.join(dir, 'kit/limb.ts'));
+const { armOf, measureArm, checkArms, limbKnots } = await import(path.join(dir, 'kit/limb.ts'));
 const { lightBank, charLight, rig, relight, mixRig } = await import(path.join(dir, 'kit/light.ts'));
 const { strike, sweep, compareAt, Flight, Path, follow, cam, wave } = await import(path.join(dir, 'kit/motion.ts'));
 const { mixPost, lin } = await import(path.join(dir, 'kit/color.ts'));
@@ -310,6 +310,35 @@ for (const [duration, distance] of [[4, 500], [3, -410], [2, 1080], [.4, 120], [
 // Lean into a touch without losing the soles. Also test the separate,
 // shorter rise that keeps the front haunches on the walking feet.
 const front = { view: 'front' };
+// One silhouette through a complete fold. No cursor or last frame is
+// needed, even for a straight, reversed or end-on forearm.
+{
+  assert.throws(() => limbKnots([0,0], [1,2], [1,2], 9, 0, 7), /positive/);
+  let prev;
+  for (let i = -180; i <= 180; i++) {
+    const a = i*Math.PI/180;
+    const hand = [64+58*Math.cos(a), 58*Math.sin(a)];
+    const k = limbKnots([0,0],[64,0],hand,26,29,18);
+    const at = ({x,y}) => [x,y];
+    assert.ok(dist(at(k[0]), [0,0]) < 1e-6 && dist(at(k.at(-1)), hand) < 1e-6);
+    close(k[0].r,26); close(k.at(-1).r,18);
+    for (let n = 0; n < k.length; n++) {
+      assert.ok(k[n].r>=18 && k[n].r<=29);
+      if (n) assert.ok(dist(at(k[n]), at(k[n-1])) < 6);
+      if (prev) assert.ok(dist(at(k[n]), at(prev[n])) < 1.02);
+    }
+    prev=k;
+  }
+  for (const view of ['side','front']) for (const face of [-1,1]) for (const upper of [0,.57,.75,1,1.6]) {
+    const o={view,face,scale:1.26}, p={...POSE.stand,armF:{...POSE.stand.armF,upper,across:true},pointF:1};
+    const [x,y] = sq.joints(0,0,p,o).shoulderF;
+    const r = sq.reachTip(0,0,x+face*108*o.scale,y,o,p,'F');
+    const j = sq.joints(0,0,{...p,reachF:r.pt},o);
+    assert.ok(r.ok && dist(j.tipF,[x+face*108*o.scale,y])<1e-6);
+    close(armOf(j,'F').upper,64*Math.max(.45, Math.min(1,upper))*o.scale);
+    close(armOf(j,'F').fore,58*o.scale);
+  }
+}
 {
   // A roller, a puppet and the cast can share the same angle check.
   const fold = measureArm([0,0], [20,0], [20,10], [10,10]);

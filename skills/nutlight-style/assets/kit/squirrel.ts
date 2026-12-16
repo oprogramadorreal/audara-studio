@@ -47,6 +47,7 @@
 import { Atlas, bake, smooth, type Art, type Pt } from './art';
 import { css, lin, mixs, type Col, type RGB } from './color';
 import { SOURCE, type Stage, type DrawOpts, type Clip, type Source } from './stage';
+import { limbKnots, limbShape, type Knot } from './limb';
 import { charLight, CHAR_LIGHT } from './light';
 import { FUR, GEAR, type FurPalette } from './palette';
 import { clamp, hash, lerp, smoothstep, smootherstep, TAU } from '../engine/util';
@@ -218,6 +219,8 @@ export interface ArmAngles {
   /** From the front, bend the elbow for a reach across the chest.
    * Keep the same bend for the whole gesture. Free poses ignore it. */
   across?: boolean;
+  /** Projected fraction of the upper arm (1 in the picture plane). */
+  upper?: number;
   /** from the front, how much of the side pose's idle (no `rot`) is left while a blend turns it into a posed arm:
    * set by mixPose, 0..1 (absent: 1 without `rot`, 0 with it) */
   idle?: number;
@@ -392,6 +395,7 @@ const lerpArm = (a: ArmAngles, b: ArmAngles, k: number): ArmAngles => {
   if (r !== undefined) o.rot = r;
   if (a.curl !== undefined || b.curl !== undefined) o.curl = lerp(a.curl ?? 0, b.curl ?? 0, k);
   if (a.across || b.across) o.across = true;
+  if (a.upper !== undefined || b.upper !== undefined) o.upper = lerp(a.upper ?? 1, b.upper ?? 1, k);
   if (ab !== undefined) o.ab = ab;
   // (a blend between an idle arm and a posed one fades the front view's idle out, instead of jumping at k > 0)
   if (r !== undefined && (ia > 0 || ib > 0)) o.idle = lerp(ia, ib, k);
@@ -399,6 +403,7 @@ const lerpArm = (a: ArmAngles, b: ArmAngles, k: number): ArmAngles => {
 };
 /** An arm's stretch in pose p: the near arm's reachK, the far arm's reachKF (each defaults to 1). */
 const armK = (p: SqPose, arm: 'N' | 'F') => (arm === 'N' ? p.reachK : p.reachKF) ?? 1;
+const upperOf = (a: ArmAngles) => SK.upper * clamp(a.upper ?? 1, .45, 1);
 // Pick the elbow's side once for the gesture. Switching at the
 // centre of the chest would pop when the mark passes the shoulder.
 const bendSide = (front: boolean, arm: ArmAngles, side: 1 | -1) => front ? (arm.across ? -side : side) : 1;
@@ -2069,14 +2074,14 @@ function paintPaw(c: C2, f: FurPalette, point: number, curl = 0) {
   const v = (rest: number, tap: number, keys = rest) => lerp(rest, tap, d) + (keys - rest) * k;
   const paw = new Path2D();
   paw.moveTo(-16, 0);
-  paw.bezierCurveTo(-16, -13, -7, -19, 5, v(-19, -19, -21));
-  paw.bezierCurveTo(v(23, 16, 21), v(-19, -19, -24), v(33, 21, 30), v(-17, -14, -16), v(35, 27, 34), -12);
+  paw.bezierCurveTo(-16, -13, -7, v(-19, -15, -21), 5, v(-19, -17, -21));
+  paw.bezierCurveTo(v(23, 16, 21), v(-19, -18, -24), v(33, 21, 30), v(-17, -13, -16), v(35, 27, 34), -12);
   paw.bezierCurveTo(v(37, 31, 37), v(-10, -11, -9), v(36, 32), v(-7, -11), v(33, 34, 35), v(-6, -10));
   paw.bezierCurveTo(v(36, 43, 37), v(-6, -9, -5), v(38, 56), v(-3, -6), v(38, 56), 0);
   paw.bezierCurveTo(v(38, 56), v(5, 8, 4), v(36, 38, 35), v(7, 4.5, 8), v(33, 31, 31), v(6.6, 4, 5));
-  paw.bezierCurveTo(v(35, 35, 33), v(11, 7, 15), v(32, 34, 26), v(14, 12, 18), v(30, 28, 22), v(15, 13, 12));
-  paw.bezierCurveTo(v(29, 29, 17), v(17, 16, 7), v(26, 24, 12), v(18, 20, 7), v(23, 18, 9), v(18, 20, 11));
-  paw.bezierCurveTo(1, 20, -16, 18, -16, 0);
+  paw.bezierCurveTo(v(35, 37, 33), v(11, 9, 15), v(32, 31, 26), v(14, 16, 18), v(30, 27, 22), v(15, 15, 12));
+  paw.bezierCurveTo(v(29, 28, 17), v(17, 21, 7), v(26, 21, 12), v(18, 22, 7), v(23, 17, 9), v(18, 22, 11));
+  paw.bezierCurveTo(1, v(20,22), -16, 18, -16, 0);
   const tone = c.createLinearGradient(-7, -3, v(39, 56), 6);
   tone.addColorStop(0, T.mid); tone.addColorStop(.48, mixs(T.mid, T.plane, .38));
   tone.addColorStop(1, mixs(T.plane, T.crease, .39));
@@ -2089,9 +2094,17 @@ function paintPaw(c: C2, f: FurPalette, point: number, curl = 0) {
   const edge = c.createLinearGradient(-3, -1, 24, 1);
   edge.addColorStop(0, css(line, 0)); edge.addColorStop(1, css(line, .78));
   c.lineWidth = 2.3; c.strokeStyle = edge; c.stroke(paw);
+  if (d>0) {
+    const shine=c.createLinearGradient(-9,0,38,0);
+    shine.addColorStop(0,css(T.rim,0));
+    shine.addColorStop(.37,css(T.rim,.51*d));
+    shine.addColorStop(1,css(T.rim,0));
+    c.strokeStyle=shine;c.lineWidth=5;
+    c.save();c.clip(new Path2D('M-8 -23H42V-8H-8Z'));c.stroke(paw);c.restore();
+  }
   c.fillStyle = line;
   c.fill(wedge([v(15, 15, 10), v(-9, 6, -17)], [v(26, 21, 26), v(-6, 3, -17)], [v(35, 34, 37), v(-6, 4, -5)], 1.8, .78));
-  c.fill(wedge([v(16, 14, 12), v(9, 13, -10)], [v(27, 23, 26), v(10, 14, -9)], [v(35, 30, 32), v(6, 12, 7)], 1.8, .74));
+  c.fill(wedge([v(16, 18, 12), v(9, 10, -10)], [v(27, 25, 26), v(10, 15, -9)], [v(35, 28, 32), v(6, 15, 7)], 1.8, .74));
   if (k) {
     c.fillStyle = css(line, k);
     c.fill(wedge([10, -2], [21, -1], [24, 15], 1.8, .77));
@@ -2627,204 +2640,200 @@ function paintToolbox(c: C2) {
 }
 
 // ------------------------------------------------------------------------------------------------------------
-// The arm's tube: a spine from the shoulder through a ROUNDED elbow to the wrist, sampled for the discs
-// ------------------------------------------------------------------------------------------------------------
-interface Knot { x: number; y: number; r: number; nx: number; ny: number }
-/** The tube's knots (rig units): the elbow is a quadratic fillet whose tangent
- * length grows with the bend, limited by the length of each segment, the radius tapers shoulder →
- * elbow → wrist, a knot every fifth of the local radius (close enough that the discs' edge is one smooth line); n is
- * the spine's normal (the upper side of a forward arm, the inside of the bend). */
-function armKnots(S: Pt, E: Pt, W: Pt, r0: number, r1: number, r2: number): Knot[] {
-  const L1 = Math.hypot(E[0] - S[0], E[1] - S[1]) || 1e-3, L2 = Math.hypot(W[0] - E[0], W[1] - E[1]) || 1e-3;
-  const d1: Pt = [(E[0] - S[0]) / L1, (E[1] - S[1]) / L1], d2: Pt = [(W[0] - E[0]) / L2, (W[1] - E[1]) / L2];
-  const bend = Math.acos(clamp(d1[0] * d2[0] + d1[1] * d2[1], -1, 1));
-  const tl = Math.min(0.49 * L1, 0.55 * L2, 1.55 * r1 * Math.tan(Math.min(1.35, bend) / 2));
-  const A: Pt = [E[0] - d1[0] * tl, E[1] - d1[1] * tl], B: Pt = [E[0] + d2[0] * tl, E[1] + d2[1] * tl];
-  // a dense polyline along the spine with each point's share of the way (0 shoulder, 1 wrist; the elbow's middle at
-  // L1 ÷ (L1 + L2))
-  const pts: { p: Pt; t: Pt }[] = [];
-  const line = (a: Pt, b: Pt, d: Pt, n: number) => { for (let i = 0; i < n; i++) { const u = i / n; pts.push({ p: [lerp(a[0], b[0], u), lerp(a[1], b[1], u)], t: d }); } };
-  line(S, A, d1, 10);
-  for (let i = 0; i < 12; i++) {
-    const u = i / 12, v = 1 - u;
-    const p: Pt = [v * v * A[0] + 2 * u * v * E[0] + u * u * B[0], v * v * A[1] + 2 * u * v * E[1] + u * u * B[1]];
-    const tx = 2 * v * (E[0] - A[0]) + 2 * u * (B[0] - E[0]), ty = 2 * v * (E[1] - A[1]) + 2 * u * (B[1] - E[1]), m = Math.hypot(tx, ty) || 1;
-    pts.push({ p, t: tl > 1e-3 ? [tx / m, ty / m] : d1 });
-  }
-  line(B, W, d2, 10);
-  pts.push({ p: W, t: d2 });
-  const cum = [0];
-  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1]! + Math.hypot(pts[i]!.p[0] - pts[i - 1]!.p[0], pts[i]!.p[1] - pts[i - 1]!.p[1]));
-  const total = cum[cum.length - 1]!, mid = L1 / (L1 + L2);
-  const rAt = (s: number) => { const u = s / Math.max(1e-6, total); return u < mid ? lerp(r0, r1, smootherstep(0, mid, u) * 0.85 + 0.15 * (u / mid)) : lerp(r1, r2, (u - mid) / Math.max(1e-6, 1 - mid)); };
-  const out: Knot[] = [];
-  let s = 0, j = 0;
-  for (let guard = 0; guard < 120; guard++) {
-    while (j < pts.length - 2 && cum[j + 1]! < s) j++;
-    const k = clamp((s - cum[j]!) / Math.max(1e-6, cum[j + 1]! - cum[j]!), 0, 1), a = pts[j]!, b = pts[j + 1]!;
-    const tx = lerp(a.t[0], b.t[0], k), ty = lerp(a.t[1], b.t[1], k), m = Math.hypot(tx, ty) || 1, r = rAt(s);
-    out.push({ x: lerp(a.p[0], b.p[0], k), y: lerp(a.p[1], b.p[1], k), r, nx: ty / m, ny: -tx / m });
-    if (s >= total) break;
-    s = Math.min(total, s + Math.max(1, 0.2 * r));
-  }
-  return out;
+/** Draw the same tapered limb on a custom character. The three points
+ * are the root, joint and end. Supply their radii in drawing units.
+ * For an illustration crossing an object, draw the upper part first,
+ * then the object, then the lower part using the same points. */
+export function paintLimb(
+  c: C2,
+  f: FurPalette,
+  root: Pt,
+  joint: Pt,
+  end: Pt,
+  radii: readonly [number, number, number],
+  o: { part?: 'upper' | 'lower'; side?: 1 | -1; suit?: boolean } = {}
+) {
+  const arm = { sh: root, elbow: joint, wrist: end, a2: Math.atan2(end[1] - joint[1], end[0] - joint[0]) };
+  paintSleeve(
+    c,
+    f,
+    !!o.suit,
+    arm,
+    limbKnots(root, joint, end, ...radii),
+    o.side !== undefined,
+    o.side ?? 1,
+    o.part === 'upper' ? 1 : o.part === 'lower' ? 2 : 0
+  );
 }
 
-// ------------------------------------------------------------------------------------------------------------
-// The character
-// ------------------------------------------------------------------------------------------------------------
-/** A continuous sleeve from the spine's offsets. The outer contour and the
- * terminator on the lower edge follow the same bend, even on a folded arm. */
-function sleeve(knots: Knot[], start: number, end: number, offset: (n: Knot, u: number) => number) {
-  const path = new Path2D();
-  // Join consecutive sections along their outer tangents. Each span winds
-  // the same way, so when the wrist folds over the elbow the outlines unite.
-  // Tracing both edges from shoulder to wrist would leave a corner or a hole.
-  const at = (i: number) => {
-    const n = knots[i]!;
-    const dx = i === start || i === end ? 0 : .5 * n.r * offset(n, i / (knots.length - 1));
-    return { x: n.x + n.nx * dx, y: n.y + n.ny * dx, r: n.r - Math.abs(dx) };
+// A single drawing even when a desk hides the elbow. Select only the
+// visible part as a mask. Light and shadows follow the whole curve.
+function paintSleeve(
+  c: C2,
+  f: FurPalette,
+  suit: boolean,
+  arm: Pick<ArmSolved, 'sh' | 'elbow' | 'wrist' | 'a2'>,
+  knots: Knot[],
+  front: boolean,
+  out: number,
+  part: number
+) {
+  const T = furTones(f),
+    mid = suit ? GEAR.suitLit : T.mid;
+  const [x, y] = arm.sh,
+    [ex, ey] = arm.elbow,
+    [wx, wy] = arm.wrist;
+  const l1 = Math.hypot(ex - x, ey - y),
+    l2 = Math.hypot(wx - ex, wy - ey);
+  const m = knots.length - 1,
+    joint = Math.round((m * l1) / Math.max(1e-6, l1 + l2));
+  const start = part === 2 ? Math.max(joint - 2, 0) : 0,
+    end = part === 1 ? joint : m;
+  const hull = limbShape(knots, start, end);
+  const across = front ? smootherstep(40, 112, -out * (wx - x)) : 0;
+  const full = part ? limbShape(knots) : hull;
+  const lx = front ? lerp(0.21 * out, -0.38 * out, across) : 0.16;
+  const ly = -0.353 - 0.124 * across;
+  let pad = 0;
+  for (const k of knots) pad = Math.max(pad, k.r + 1);
+  const left = Math.min(x, ex, wx) - pad,
+    top = Math.min(y, ey, wy) - pad;
+  const flood = (tone: string | CanvasGradient) => {
+    c.fillStyle = tone;
+    c.fillRect(left, top, Math.max(x, ex, wx) + pad - left, Math.max(y, ey, wy) + pad - top);
   };
-  let a = at(start);
-  path.arc(a.x, a.y, a.r, 0, TAU);
-  path.closePath();
-  for (let i = start + 1; i <= end; i++) {
-    const b = at(i);
-    const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
-    if (d > Math.abs(a.r - b.r)) {
-      const angle = Math.atan2(dy, dx), arc = Math.acos((a.r - b.r) / d);
-      path.moveTo(a.x + a.r * Math.cos(angle - arc), a.y + a.r * Math.sin(angle - arc));
-      path.arc(b.x, b.y, b.r, angle - arc, angle + arc);
-      path.arc(a.x, a.y, a.r, angle + arc, angle - arc + TAU);
-      path.closePath();
-    } else if (b.r > a.r) {
-      path.moveTo(b.x + b.r, b.y); path.arc(b.x, b.y, b.r, 0, TAU); path.closePath();
-    }
-    a = b;
-  }
-  return path;
-}
-function paintSleeve(c: C2, f: FurPalette, suit: boolean, arm: ArmSolved, knots: Knot[], front: boolean, out: number, part: number) {
-  const T = furTones(f), mid = suit ? GEAR.suitLit : T.mid;
-  const [x, y] = arm.sh, [ex, ey] = arm.elbow, [wx, wy] = arm.wrist;
-  const l1 = Math.hypot(ex - x, ey - y), l2 = Math.hypot(wx - ex, wy - ey);
-  const m = knots.length - 1, joint = Math.round(m * l1 / Math.max(1e-6, l1 + l2));
-  const start = part === 2 ? Math.max(joint - 2, 0) : 0, end = part === 1 ? joint : m;
-  const hull = sleeve(knots, start, end, () => 0);
-  const lx = front ? -.53 * out : .38;
-  // The highlight follows the full arm across a prop or under the chin.
-  // Restarting it at the elbow drew a round seam.
-  const light = sleeve(knots, 0, m, (n, u) => {
-    const on = smootherstep(.04, .33, u) * (1 - smootherstep(.74, .98, u));
-    return .37 * on * clamp((n.nx * lx - n.ny) / .55, -1, 1);
-  });
-  if (suit) {
-    // Reflected light travels along the outer sleeve. Keep it off the
-    // shoulder seam and the wrist, where the separate cuff takes over.
-    const gleam = c.createLinearGradient(x, y, wx, wy);
-    gleam.addColorStop(0, css(GEAR.suitTrim, 0));
-    gleam.addColorStop(.63, css(GEAR.suitTrim, .43));
-    gleam.addColorStop(1, css(GEAR.suitTrim, 0));
-    c.save(); c.translate(lx, -2.6); c.fillStyle = gleam; c.fill(hull); c.restore();
-  }
-  if (front && !suit && part === 0) {
-    // All the little tangents overlap inside a bent arm. Ink the outside
-    // turn of the elbow first, then cover the interior with opaque fur.
-    const r = knots[joint]!.r;
-    const ink = c.createRadialGradient(ex, ey, r * .3, ex, ey, r * 1.8);
-    ink.addColorStop(0, css(digitTone(f), .91));
-    ink.addColorStop(1, css(digitTone(f), 0));
-    c.save(); c.lineWidth = 2.1; c.strokeStyle = ink; c.stroke(hull); c.restore();
-  }
-  c.save(); c.clip(hull);
-  c.fillStyle = suit ? GEAR.suit : T.plane;
-  c.fill(hull);
-  // Shoulder in the shadow of the head, light on the high point of the
-  // elbow, then a warm reflected edge along the underside of the forearm.
-  const g = c.createLinearGradient(x, y, ex, ey);
-  g.addColorStop(0, suit ? GEAR.suitLit : mixs(T.mid, T.crease, front ? .21 : .32));
-  g.addColorStop(.5, mid);
-  g.addColorStop(1, suit ? GEAR.suit : mixs(T.mid, T.lit, .32));
-  c.fillStyle = g; c.fill(light);
+  const r = knots[joint]!.r;
+  c.save();
+  c.clip(hull);
   if (!suit) {
-    if (front && part !== 2) {
-      // A broad warm edge runs down the outer turn of the shoulder,
-      // tapering out before the crease inside the elbow.
-      c.save(); c.translate(x, y); c.rotate(Math.atan2(ey - y, ex - x));
-      c.scale(Math.max(1,l1), -out * knots[0]!.r);
-      c.clip(new Path2D('M-.1 .09 C.12 .91 .61 .44 .92 .85 L1.4 1.5 H-.7Z'));
-      gradL(c, -.2, 0, 1, 0, [[0, css(T.rim, 0)], [.58, css(T.rim,.89)], [1, css(T.rim,.29)]]);
-      c.restore();
+    // A single plane under the limb, and one uninterrupted lighter
+    // mass above it. Let the tones meet at the wrist and at the root.
+    const shade = c.createRadialGradient(wx, wy, 6, wx, wy, 1.73 * r);
+    shade.addColorStop(0, T.mid);
+    shade.addColorStop(1, mixs(T.plane, T.mid, 0.23));
+    flood(shade);
+    c.save();
+    c.translate(lx * r, ly * r);
+    c.clip(full);
+    c.translate(-lx * r, -ly * r);
+    const q = Math.hypot(wx - x, wy - y);
+    const band = c.createLinearGradient(x, y, wx, wy);
+    band.addColorStop(0, mixs(T.mid, T.plane, 0.21 + 0.21 * across));
+    band.addColorStop(0.4, mixs(T.mid, T.plane, 0.114 * across));
+    band.addColorStop(0.73, T.mid);
+    band.addColorStop(1, T.mid);
+    flood(band);
+    const turn = smootherstep(0.46, 1.12, q / Math.max(1e-6, l1 + l2));
+    // The bright edge rides along the outside of the same outline.
+    c.save();
+    const rim = c.createLinearGradient(x, y, wx, wy);
+    rim.addColorStop(0, css(T.rim, 0));
+    rim.addColorStop(0.39, css(T.rim, 0.47 + 0.34 * turn));
+    rim.addColorStop(0.65, css(T.rim, 0.16 + 0.51 * turn));
+    rim.addColorStop(1, css(T.rim, 0));
+    flood(rim);
+    c.translate(-lx * r * (1.19 - 0.56 * across), 4.3 + 2.44 * turn);
+    c.fillStyle = band;
+    c.fill(full);
+    c.restore();
+    const folded = -((ex - x) * (wx - ex) + (ey - y) * (wy - ey)) / Math.max(1, l1 * l2);
+    const press = smootherstep(-0.25, 0.81, folded);
+    if (press > 0) {
+      // A soft pool of occlusion where the forearm turns over the
+      // upper arm. No line through the elbow.
+      const u = (x - ex) / Math.max(1, l1),
+        v = (y - ey) / Math.max(1, l1);
+      const a = (wx - ex) / Math.max(1, l2),
+        b = (wy - ey) / Math.max(1, l2);
+      const dx = ex + r * (u * 0.89 + a * 0.63),
+        dy = ey + r * (v * 0.89 + b * 0.63);
+      gradE(
+        c,
+        dx,
+        dy,
+        r * 1.45,
+        r * 0.64,
+        [
+          [0, css(T.crease, 0.48 * press)],
+          [1, css(T.crease, 0)],
+        ],
+        arm.a2,
+        true
+      );
     }
-    const crease = Math.max(0, Math.min(1, (l1 + l2 - Math.hypot(wx - x, wy - y)) / 28));
-    const r = knots[joint]!.r;
-    gradE(c, ex, ey - r * .94, r * 1.6, r * .75, [[0, css(T.crease, .42 * crease)], [1, css(T.crease, 0)]]);
-    c.save(); c.clip(light);
-    const theta = Math.atan2(wy - ey, wx - ex);
-    // Cover the current clip. A tight rotated rectangle just grazing the
-    // split sleeve triggered a first-play GPU stall as the arm straightened.
-    gradE(c, lerp(ex, wx, .42), lerp(ey, wy, .42) - .15 * r, .82 * l2 + .86 * r, r * 1.23,
-      [[0, T.lit], [.54, T.mid], [1, css(T.mid, 0)]], theta, true);
-    // On a long reach across the chest (08), turn the deltoid into
-    // shadow and carry a narrow sweep of light along the top of the arm.
-    const across = front ? smootherstep(70, 144, -out * (wx - x)) : 0;
-    if (across > 0) {
-      c.save(); c.translate(x, y); c.rotate(Math.atan2(ey - y, ex - x));
-      c.scale(r, -out * r); c.globalAlpha *= across;
-      const len = l1 / r;
-      const roll = new Path2D();
-      roll.moveTo(-1, -.28);
-      roll.bezierCurveTo(-.38, -.79, -.75, .81, len + .57, .18);
-      roll.bezierCurveTo(len + .34, .68, len - .15, 1.09, .3, 1.2);
-      roll.lineTo(-1.2, 1.15); roll.closePath();
-      c.fillStyle = css(T.plane, .73); c.fill(roll);
-      const edge = new Path2D();
-      edge.moveTo(.13, -.71);
-      edge.bezierCurveTo(.43, -1.1, len - .2, -1.23, len + .63, -.72);
-      edge.bezierCurveTo(len - .47, -.97, .72, -.62, .13, -.71);
-      c.fillStyle = css(T.rim, .69); c.fill(edge);
-      c.restore();
-    }
-    // A narrow crescent of contact at the inside of the elbow.
-    // The fur over a folded elbow turns toward us. Wrap a lighter plane
-    // across it and run the crease out as the arm straightens.
-    const cross = (ex - x) * (wy - ey) - (ey - y) * (wx - ex);
-    const fold = smootherstep(.24, .89, Math.abs(cross) / Math.max(1, l1 * l2));
-    if (part !== 1 && fold > 0) {
-      const len = l2 / r;
-      c.save(); c.translate(ex, ey); c.rotate(theta); c.scale(r, cross > 0 ? -r : r);
-      c.globalAlpha *= fold;
-      const fore = new Path2D();
-      fore.moveTo(-.84, .09);
-      fore.bezierCurveTo(-.72, -1.03, .25, -1.29, len + .35, -.46);
-      fore.bezierCurveTo(len + .68, -.26, len + .57, .64, len, .66);
-      fore.bezierCurveTo(len * .64, .58, -.67, 1.25, -.84, .09);
-      c.fillStyle = css(digitTone(f), .58);
-      c.fill(wedge([-.65, -.46], [.04, -1.52], [len + .22, -.39], .086, .57));
-      c.clip(fore);
-      gradL(c, 0, -.88, .39, .82, [[0, T.lit], [.52, T.mid], [1, mixs(T.plane, T.mid, .32)]]);
-      c.fillStyle = css(T.rim, .24);
-      c.fill(wedge([-.65, -.32], [-.3, -.96], [.46, -.8], .12, .56));
+    gradE(
+      c,
+      ex,
+      ey - 0.22 * r,
+      1.4 * r,
+      0.82 * r,
+      [
+        [0, css(T.lit, 0.31 * (1 - across))],
+        [1, css(T.lit, 0)],
+      ],
+      arm.a2,
+      true
+    );
+    // Where a paw folds over the breast, the light catches the tuft
+    // on the inside turn. Taper it along the forearm and let it die
+    // away as the arm opens, without a line across the hinge.
+    const cross = ((ex - x) * (wy - ey) - (ey - y) * (wx - ex)) / Math.max(1, l1 * l2);
+    const crest = smootherstep(-0.5, 0.19, folded) * smootherstep(0.14, 0.68, Math.abs(cross)) * (1 - 0.69 * across);
+    if (crest > 0) {
+      c.save();
+      c.translate(ex, ey);
+      c.rotate(arm.a2);
+      c.scale(r, cross > 0 ? -r : r);
+      c.globalAlpha *= crest;
+      const n = Math.min(1.22, l2 / r);
+      const curl = new Path2D();
+      curl.moveTo(-0.15, -0.54);
+      curl.bezierCurveTo(0.03, -0.85, 0.32, -1.06, n, -0.64);
+      curl.bezierCurveTo(0.43, -0.85, 0.18, -0.71, -0.15, -0.54);
+      c.fillStyle = css(T.rim, 0.51);
+      c.fill(curl);
+      c.fillStyle = css(T.rim, 0.22);
+      c.fill(wedge([-0.21, -0.63], [0.01, -0.96], [0.58, -0.82], 0.046, 0.47));
       c.restore();
     }
     c.restore();
-    // In a very tight fold the elbow crease turns away and the paw
-    // crosses the upper arm. Keep a sliver of shade under the wrist.
-    const folded = -((ex - x) * (wx - ex) + (ey - y) * (wy - ey)) / Math.max(1, l1 * l2);
-    if (part !== 1 && folded > .58) {
-      c.save(); c.translate(wx, wy); c.rotate(arm.aPaw);
-      c.globalAlpha *= smootherstep(.58, .91, folded);
-      c.fillStyle = css(T.crease, .48);
-      c.fill(ell(-2.6, 1.6, 17.5, 19.4));
-      c.fillStyle = css(T.plane, .91);
-      c.fill(ell(-2.6, 1.6, 16, 18));
-      c.restore();
-    }
   } else {
-    gradE(c, ex, ey, l2 + 13, knots[joint]!.r, [[0,css(GEAR.suitTrim,.1)], [1,css(GEAR.suitTrim,0)]], Math.atan2(wy - ey, wx - ex));
+    // Reflected light travels along the outer sleeve. The cuff sits
+    // on the wrist and the patch stays behind a folded forearm.
+    const g = c.createLinearGradient(x, y, ex, ey);
+    g.addColorStop(0, mid);
+    g.addColorStop(1, GEAR.suit);
+    const cloth = () => {
+      flood(GEAR.suit);
+      c.save();
+      c.translate(lx * r, ly * r);
+      c.fillStyle = g;
+      c.fill(full);
+      c.restore();
+      gradE(
+        c,
+        ex,
+        ey,
+        l2 + 13,
+        r,
+        [
+          [0, css(GEAR.suitTrim, 0.1)],
+          [1, css(GEAR.suitTrim, 0)],
+        ],
+        arm.a2
+      );
+    };
+    cloth();
     if (part !== 2 && (front ? out < 0 : out > 0)) {
-      const r = knots[0]!.r;
-      suitPatch(c, lerp(x, ex, .13), lerp(y, ey, .13), r * .54, Math.atan2(x - ex, ey - y));
+      const radius = knots[0]!.r * 0.54;
+      const px = lerp(x, ex, 0.13),
+        py = lerp(y, ey, 0.13);
+      suitPatch(c, px, py, radius, Math.atan2(x - ex, ey - y));
+      const cut = Math.max(joint - 2, 0);
+      if (!part && knots.some((k, i) => i >= cut && Math.hypot(k.x - px, k.y - py) < k.r + radius * 1.35)) {
+        c.clip(limbShape(knots, cut));
+        cloth();
+      }
     }
   }
   c.restore();
@@ -3088,7 +3097,7 @@ export class Squirrel {
     const shN = front ? shFront(SKF.shoulderN, p.armN, 1) : onBody(back ? SK.shoulderBack : SK.shoulderN), shF = front ? shFront(SKF.shoulderF, p.armF, -1) : onBody(back ? SK.shoulderBackF : SK.shoulderF);
     const rk = armK(p, 'N'), rkF = armK(p, 'F');
     const arm = (sh: Pt, a: ArmAngles, reach: Pt | null | undefined, k: number, out: 1 | -1, rw = 1, pk = 0): ArmSolved => {
-      const L1 = SK.upper * k, L2 = SK.fore * k;
+      const L1 = upperOf(a) * k, L2 = SK.fore * k;
       const m = bendSide(front, a, out);
       let elbow: Pt, wrist: Pt, short = 0, hang = 0.55;
       // the reach: the paw (not the wrist) lands on the target and continues the forearm, so the forearm and the paw
@@ -3256,7 +3265,7 @@ export class Squirrel {
    */
   reach(x: number, y: number, wx: number, wy: number, o: SqDrawOpts = {}, arm: 'N' | 'F' = 'N', p: SqPose = POSE.stand): Reach {
     const pt = this.local(x, y, wx, wy, o), R = this.solve(p, o.view ?? 'side'), sh = arm === 'N' ? R.armN.sh : R.armF.sh;
-    const k = armK(p, arm), d = Math.hypot(pt[0] - sh[0], pt[1] - sh[1]), L1 = SK.upper * k, L2p = SK.fore * k + SK.paw;
+    const k = armK(p, arm), d = Math.hypot(pt[0] - sh[0], pt[1] - sh[1]), L1 = upperOf(arm === 'N' ? p.armN : p.armF) * k, L2p = SK.fore * k + SK.paw;
     const short = Math.max(0, d - (L1 + L2p), Math.abs(L2p - L1) - d) * (o.scale ?? 1);
     return { pt, ok: short <= 0.5, short };
   }
@@ -3274,7 +3283,7 @@ export class Squirrel {
   private reachAlong(x: number, y: number, wx: number, wy: number, o: SqDrawOpts, p: SqPose, arm: 'N' | 'F', held: boolean, wristLimit = Math.PI): Reach {
     const target = this.local(x, y, wx, wy, o), rig = this.solve(p, o.view ?? 'side');
     const near = arm === 'N', sh = near ? rig.armN.sh : rig.armF.sh;
-    const k = armK(p, arm), upper = SK.upper * k, fore = SK.fore * k;
+    const k = armK(p, arm), upper = upperOf(near ? p.armN : p.armF) * k, fore = SK.fore * k;
     const sign = bendSide(o.view === 'front', near ? p.armN : p.armF, near ? 1 : -1);
     const len = held ? GRIP : tipLength(near ? p.pointN : p.pointF);
     // For a surface touch, first locate the wrist one finger back
@@ -3324,7 +3333,7 @@ export class Squirrel {
     // (from the side the paw always goes forward, as before; from the front toward the target's side)
     const side = (o.view ?? 'side') === 'front' && pt[0] < sh[0] ? -1 : 1;
     const rise = clamp(Math.atan2(sh[1] - pt[1], Math.max(1, side * (pt[0] - sh[0]))), -maxDrop, maxRise);
-    const L = ((SK.upper + SK.fore) * armK(p, arm) + SK.paw) * ext, d = Math.min(L, Math.max(0, Math.hypot(pt[0] - sh[0], pt[1] - sh[1]) - gap));
+    const L = ((upperOf(arm === 'N' ? p.armN : p.armF) + SK.fore) * armK(p, arm) + SK.paw) * ext, d = Math.min(L, Math.max(0, Math.hypot(pt[0] - sh[0], pt[1] - sh[1]) - gap));
     return [sh[0] + side * Math.cos(rise) * d, sh[1] - Math.sin(rise) * d];
   }
   /** Let the eyes track the same mark as a moving prop. Supply a
@@ -3349,6 +3358,13 @@ export class Squirrel {
     if (weight <= 0) return p;
     const k = clamp(weight), near = arm === 'N', length = lerp(armK(p,arm), stretch, k);
     const q = near ? { ...p, reachK:length } : { ...p, reachKF:length };
+    // In a three-quarter view the elbow comes toward us before
+    // the forearm crosses the chest. Shorten only that projection.
+    const a = near ? p.armN : p.armF;
+    if (o.view === 'front' && a.across && a.upper === undefined) {
+      const axis = near ? 'armN' : 'armF';
+      q[axis] = { ...a, upper: 1 - .43 * smootherstep(.23, 1, p.turn) * k };
+    }
     const raise = smootherstep(.34, 1, k), open = smootherstep(.16,.88,k);
     const point = this.pointAt(x,y,wx,wy,o,q,extent,arm,.62*raise,maxDrop,48);
     const w = smoothstep(0, .95, k);
@@ -3369,7 +3385,7 @@ export class Squirrel {
    * `ext` of its full length (0.8: a comfortable reach, the elbow bent), in pose p. */
   standFor(wx: number, wy: number, groundY: number, o: SqDrawOpts = {}, p: SqPose = POSE.tap, ext = 0.8): number {
     const s = o.scale ?? 1, face = o.face ?? 1, R = this.solve(p, o.view ?? 'side');
-    const sh = R.armN.sh, L = ((SK.upper + SK.fore) * (p.reachK ?? 1) + SK.paw) * ext * s;
+    const sh = R.armN.sh, L = ((upperOf(p.armN) + SK.fore) * (p.reachK ?? 1) + SK.paw) * ext * s;
     const dy = wy - (groundY + sh[1] * s), dx = Math.sqrt(Math.max(0, L * L - dy * dy));
     return wx - face * (sh[0] * s + dx);
   }
@@ -3580,7 +3596,7 @@ export class Squirrel {
       let knots = limbs.get(A);
       if (!knots) {
         const th = Math.sqrt(k) * (front ? .98 : 1);
-        knots = armKnots(A.sh, A.elbow, A.wrist, (front ? 25 : SK.rSh) * th, (front ? 29 : SK.rEl) * th, SK.rWr * Math.sqrt(th));
+        knots = limbKnots(A.sh, A.elbow, A.wrist, (front ? 25 : SK.rSh) * th, (front ? 29 : SK.rEl) * th, SK.rWr * Math.sqrt(th));
         limbs.set(A, knots);
       }
       return knots;
@@ -3589,7 +3605,11 @@ export class Squirrel {
     // forward over the cheek, driven by the very same elbow and wrist.
     const reach = R.armN.wrist[0] - R.armN.sh[0];
     const hanging = smootherstep(52, 94, R.armN.wrist[1] - R.armN.sh[1]) * smootherstep(-35, 2, reach);
-    const tuck = R.quarter * Math.max(hanging, smootherstep(6, 88, reach));
+    // The back shoulder can disappear behind the chest. As the elbow
+    // wraps around a prop the forearm comes in front of the chest again.
+    // Cutting that wrist away left the fingers floating on the glass.
+    const wrap = p.armN.across && p.reachN ? smootherstep(0, .72, p.reachNw ?? 1) : 0;
+    const tuck = R.quarter * Math.max(hanging, smootherstep(6, 88, reach)) * (1 - wrap);
     const fingers = (A: ArmSolved, paw: Art | null, tint?: Col, alpha = 1) => {
       if (paw) put(paw, A.wrist, A.aPaw, { tint, alpha, sy: A === R.armF ? (front && !p.armF.across ? -1 : 1) * (1 + .13 * R.quarter) : 1 });
     };

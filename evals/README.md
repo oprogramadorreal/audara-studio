@@ -636,7 +636,13 @@ pixel grid of held and moving parts, including the vest and backpack straps, wit
 It also tests motion timing, sloping ground, hand sockets and clearance along the way. Pass the folder
 of an initialized code-video project with its dependencies installed as the first argument to include
 the perspective camera, moving supports, cutout intersections and fingertip against a moving solid.
-The tests use the project's copy of three.js.
+The tests use the project's copy of three.js. They check both arms through pose changes,
+including a folded elbow, a two-handed carry and a wrist turning through the camera.
+
+For the actual sleeve drawing, copy the kit to the project's `src/nutlight/` and run
+`bun evals/tests/test_nutlight_ink.ts <project>`. Headless Chrome folds and extends each
+sleeve in both directions. It checks coverage inside the arm and compares its color and
+edge pixels with the same arm drawn in two passes around an object.
 
 For playback, `bun evals/tests/bench_preview.ts <project> <video> <from> <to> [ids] [runs]` opens the
 actual preview in headless Chrome at 1920×1080. Give times in seconds and optionally comma-separated
