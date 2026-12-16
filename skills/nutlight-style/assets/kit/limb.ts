@@ -92,40 +92,61 @@ export function limbKnots(S: Pt, E: Pt, W: Pt, r0: number, r1: number, r2: numbe
   return knots;
 }
 
+// Reuse the tangent angles. Nothing references them after the path
+// is built. Unwrap the direction so it can cross ±π during a turn.
+const low: number[] = [],
+  high: number[] = [];
+
+function join(path: Path2D, p: Knot, inset: number, from: number, to: number) {
+  const r = Math.max(1e-4, p.r - inset);
+  const d = (to - from) * 0.5;
+  // Intersect adjacent tangents if the arc would differ by less
+  // than 1/40 of a drawing unit (a tenth pixel at 4×).
+  if (Math.abs(d) < 0.18 && r * d * d < 0.048) {
+    const f = r / Math.cos(d);
+    path.lineTo(p.x + f * Math.cos(from + d), p.y + f * Math.sin(from + d));
+  } else path.arc(p.x, p.y, r, from, to, to < from);
+}
+
 /** One non-zero winding. A tight fold adds to the existing silhouette.
  * A range on either side of a prop uses the same tangents as the whole. */
 export function limbShape(knots: readonly Knot[], start = 0, end = knots.length - 1, inset = 0) {
   const path = new Path2D();
-  let x = 0,
-    y = 0,
-    r = 0;
-  for (let i = start; i <= end; i++) {
-    const p = knots[i]!;
-    const u = p.x,
-      v = p.y,
-      w = Math.max(1e-4, p.r - inset);
-    const dx = u - x,
-      dy = v - y,
-      d = Math.hypot(dx, dy);
-    if (i === start || d <= Math.abs(w - r)) {
-      if (i === start || w > r) {
-        path.moveTo(u + w, v);
-        path.arc(u, v, w, 0, TAU);
-        path.closePath();
-      }
-    } else {
-      const angle = Math.atan2(dy, dx),
-        arc = Math.acos((r - w) / d);
-      const lo = angle - arc,
-        hi = angle + arc;
-      path.moveTo(x + r * Math.cos(lo), y + r * Math.sin(lo));
-      path.arc(u, v, w, lo, hi);
-      path.arc(x, y, r, hi, lo + TAU);
-      path.closePath();
+  // Trace both sides of a chain at once instead of painting two half
+  // circles per segment. At each shared disc the two caps cancel one
+  // turn, leaving a short arc on each side (reversed on the inside of
+  // a bend). The swept disc stays filled even in a hairpin.
+  for (let a = start; a <= end; ) {
+    let b = a,
+      angle = 0;
+    for (; b < end; b++) {
+      const p = knots[b]!,
+        q = knots[b + 1]!;
+      const dx = q.x - p.x,
+        dy = q.y - p.y,
+        d = Math.sqrt(dx * dx + dy * dy);
+      const dr = Math.max(1e-4, p.r - inset) - Math.max(1e-4, q.r - inset);
+      if (d <= Math.abs(dr)) break; // One disc contains the other. Cap both.
+      const delta = Math.atan2(dy, dx) - angle;
+      angle += delta - TAU * Math.round(delta / TAU);
+      const half = Math.acos(dr / d);
+      low[b] = angle - half;
+      high[b] = angle + half;
     }
-    x = u;
-    y = v;
-    r = w;
+    const p = knots[a]!,
+      r = Math.max(1e-4, p.r - inset);
+    if (a === b) {
+      path.moveTo(p.x + r, p.y);
+      path.arc(p.x, p.y, r, 0, TAU);
+    } else {
+      path.moveTo(p.x + r * Math.cos(low[a]!), p.y + r * Math.sin(low[a]!));
+      for (let i = a + 1; i < b; i++) join(path, knots[i]!, inset, low[i - 1]!, low[i]!);
+      join(path, knots[b]!, inset, low[b - 1]!, high[b - 1]!);
+      for (let i = b - 1; i > a; i--) join(path, knots[i]!, inset, high[i]!, high[i - 1]!);
+      join(path, p, inset, high[a]!, low[a]! + TAU);
+    }
+    path.closePath();
+    a = b + 1;
   }
   return path;
 }

@@ -28,7 +28,7 @@ try {
   await page.route(url.href, (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
   await page.goto(url.href);
   const scores = await page.evaluate(async () => {
-    const { paintLimb, limbKnots, FUR } = await import('/src/nutlight/index.ts');
+    const { paintLimb, limbKnots, limbShape, FUR } = await import('/src/nutlight/index.ts');
     const c = document.createElement('canvas');
     const size = 366,
       half = 183,
@@ -36,6 +36,25 @@ try {
       y = -1032;
     c.width = c.height = size;
     const g = c.getContext('2d', { willReadFrequently: true })!;
+    // An end folds all the way back, two knots coincide, and the
+    // little one disappears into the large one. Both directions
+    // leave the same winding even at the cusp.
+    const chain = [
+      { x: 110, y: 180, r: 11 },
+      { x: 195, y: 179.99, r: 21 },
+      { x: 195, y: 179.99, r: 21 },
+      { x: 200, y: 180, r: 8 },
+      { x: 250, y: 180, r: 16 },
+      { x: 212, y: 180, r: 11 },
+      { x: 184, y: 180.04, r: 25 },
+    ];
+    for (const points of [chain, [...chain].reverse()]) {
+      const shape = limbShape(points);
+      for (let i = 100; i <= 264; i++) {
+        if (!g.isPointInPath(shape, i, 180) || g.isPointInPath(shape, i, 210))
+          throw Error('pinch or spill at the folded limb');
+      }
+    }
     const scores = [];
     for (const suit of [false, true]) {
       let checked = 0,
