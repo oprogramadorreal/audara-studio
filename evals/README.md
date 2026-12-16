@@ -633,6 +633,20 @@ and the grip and both fingertips through a reach in each view and facing. It che
 fingers on the keys, how paws layer over a shared object, the rim through a turn and a change of
 light, and nearby lights sharing a reflection. A small recording stage checks drawing order and the
 pixel grid of held and moving parts, including the vest and backpack straps, without starting a browser.
+It also tests motion timing, sloping ground, hand sockets and clearance along the way. Pass the folder
+of an initialized code-video project with its dependencies installed as the first argument to include
+the perspective camera, moving supports, cutout intersections and fingertip against a moving solid.
+The tests use the project's copy of three.js.
+
+For playback, `bun evals/tests/bench_preview.ts <project> <video> <from> <to> [ids] [runs]` opens the
+actual preview in headless Chrome at 1920×1080. Give times in seconds and optionally comma-separated
+timeline IDs (or `""` for all) and a run count (default two). It plays on the player's clock, after
+startup and a short warm-up. Use a silent fixture for repeatable comparisons. The JSON reports render
+calls per second and distinct frame numbers submitted, not frames presented by the monitor. Compare
+the intervals, CPU submission times, draw calls, triangles, live renderer counts and JS heap between
+runs on the same machine. Where the browser allows GPU timing it samples every fifth draw of the scene.
+A missing or disjoint timer gives `null`. Measure readback separately with the project's `render.ts perf`
+and time an entire `render.ts video` encode with the intended scale, samples and codec settings.
 
 `test_soundtrack.ts` checks how the preview reads its soundtrack, with the browser's `Audio` and `fetch`
 stubbed: why a file isn't read (missing: a 404 or a page in its place; not audio, an empty file's 416

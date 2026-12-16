@@ -1,0 +1,163 @@
+// bun evals/tests/bench_preview.ts <initialized project> <video> <from> <to> [ids] [runs]
+// Warm, wall-clock playback in the unmodified browser player. No export,
+// readback or forced sync. The renderer's own "perf" times those separately.
+import path from 'node:path';
+const [folder, video, a, b, only, count = '2'] = Bun.argv.slice(2);
+const from = Number(a),
+  to = Number(b),
+  runs = Number(count);
+if (!folder || !video || !(from >= 0 && to > from && Number.isFinite(to)) || !Number.isInteger(runs) || runs < 1)
+  throw Error(
+    'Give a code-video project, video, from and to in seconds, optionally comma-separated entry IDs and run count'
+  );
+const project = path.resolve(folder);
+const { fps } = await Bun.file(path.join(project, 'videos', video, 'video.json')).json();
+process.env.AUDARA_NO_HMR = '1';
+const { createServer } = await import(Bun.resolveSync('vite', project));
+const { chromium } = await import(Bun.resolveSync('playwright-core', project));
+const vite = await createServer({
+  root: project,
+  cacheDir: path.join(project, 'node_modules', '.vite-render'),
+  server: { host: '127.0.0.1', port: 0, strictPort: true, open: false, watch: null },
+  clearScreen: false,
+  logLevel: 'error',
+});
+let browser;
+try {
+  await vite.listen();
+  const opts = process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' };
+  browser = await chromium.launch({
+    ...opts,
+    headless: true,
+    args: [
+      '--force_high_performance_gpu',
+      '--enable-gpu-rasterization',
+      '--ignore-gpu-blocklist',
+      '--enable-precise-memory-info',
+    ],
+  });
+  const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+  page.on('console', (m: any) => {
+    if (['warning', 'error'].includes(m.type())) console.error(m.text());
+  });
+  page.on('pageerror', (e: Error) => console.error(e.message));
+  const url = new URL(vite.resolvedUrls.local[0]);
+  url.searchParams.set('v', video);
+  url.searchParams.set('t', String(from));
+  if (only) url.searchParams.set('only', only);
+  const boot = performance.now();
+  await page.goto(url.href);
+  await page.waitForFunction(() => (window as any).__audara?.preview, null, { timeout: 120000 });
+  console.log(
+    JSON.stringify({
+      video,
+      from,
+      to,
+      only,
+      fps,
+      chrome: browser.version(),
+      startupMs: Math.round(performance.now() - boot),
+    })
+  );
+  for (let run = 0; run < runs; run++) {
+    const report = await page.evaluate(
+      async ({ from, to, fps }: { from: number; to: number; fps: number }) => {
+        const { engine, track } = (window as any).__audara;
+        if (engine.errors.length) throw Error(engine.errors.join('\n'));
+        if (to > engine.duration + 1e-6) throw Error('End after the last frame');
+        const r = engine.renderer,
+          gl: WebGL2RenderingContext = r.getContext(),
+          info = r.info;
+        const gpu = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+        const debug = gl.getExtension('WEBGL_debug_renderer_info');
+        const mem = () => Math.round(((performance as any).memory?.usedJSHeapSize || 0) / 10485.76) / 100;
+        const raf = () => new Promise<number>((done) => requestAnimationFrame(done));
+        track.pause();
+        track.seek(from);
+        for (let i = 0; i < 15; i++) await raf();
+        const heap = mem();
+        const cpu: number[] = [],
+          times: number[] = [],
+          stamps: number[] = [],
+          calls: number[] = [],
+          triangles: number[] = [],
+          queries: WebGLQuery[] = [];
+        const render = engine.render,
+          reset = info.autoReset;
+        info.autoReset = false;
+        const start = performance.now();
+        engine.render = function (t: number, ...args: unknown[]) {
+          if (!track.playing || t >= to) return render.call(this, t, ...args);
+          const q = gpu && !((times.length + 1) % 5) ? gl.createQuery() : null;
+          if (q) gl.beginQuery(gpu.TIME_ELAPSED_EXT, q);
+          info.reset();
+          const a = performance.now();
+          const result = render.call(this, t, ...args);
+          cpu.push(performance.now() - a);
+          times.push(a);
+          stamps.push(Math.round(t * fps));
+          calls.push(info.render.calls);
+          triangles.push(info.render.triangles);
+          if (q) {
+            gl.endQuery(gpu.TIME_ELAPSED_EXT);
+            queries.push(q);
+          }
+          return result;
+        };
+        track.play();
+        while (track.playing && track.now() < to) {
+          await raf();
+          if (performance.now() - start > 1000 * (to - from) + 30000) throw Error('Playback stalled');
+        }
+        track.pause();
+        const seconds = (performance.now() - start) * 0.001;
+        engine.render = render;
+        info.autoReset = reset;
+        if (gl.isContextLost() || !times.length || engine.errors.length)
+          throw Error(engine.errors.join('\n') || 'No output or lost GL context');
+        for (let i = 0; i < 4; i++) await raf();
+        const elapsed: number[] = [];
+        for (const q of queries) {
+          if (gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE))
+            elapsed.push(gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6);
+          gl.deleteQuery(q);
+        }
+        if (gpu && gl.getParameter(gpu.GPU_DISJOINT_EXT)) elapsed.length = 0;
+        const round = (x: number) => Math.round(x * 100) / 100;
+        const stats = (xs: number[]) => {
+          if (!xs.length) return null;
+          const v = xs.slice().sort((a, b) => a - b);
+          return {
+            n: v.length,
+            mean: round(v.reduce((a, b) => a + b, 0) / v.length),
+            median: round(v[Math.floor(v.length / 2)]!),
+            p95: round(v[Math.ceil(v.length * 0.95) - 1]!),
+            max: round(v[v.length - 1]!),
+          };
+        };
+        const intervals = times.slice(1).map((x, i) => x - times[i]!);
+        return {
+          size: [gl.drawingBufferWidth, gl.drawingBufferHeight],
+          renderer: debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : null,
+          seconds: round(seconds),
+          fps: round(times.length / seconds),
+          unique: new Set(stamps).size,
+          frames: times.length,
+          tickMs: stats(intervals),
+          gapsOver33ms: intervals.filter((x) => x > 33.5).length,
+          submitMs: stats(cpu),
+          gpuMs: stats(elapsed),
+          calls: stats(calls),
+          triangles: stats(triangles),
+          memory: info.memory,
+          heapMiB: [heap, mem()],
+        };
+      },
+      { from, to, fps }
+    );
+    console.log(JSON.stringify({ run: run + 1, ...report }));
+  }
+} finally {
+  await browser?.close();
+  await vite.close();
+}
