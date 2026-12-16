@@ -3,6 +3,7 @@
 export * from './light';
 export { band, metal, pool, strip, relief, paving, type ReliefOptions, type C2 } from './finish';
 export * from './squirrel';
+export { measureArm, armOf, checkArms } from './limb';
 export * from './props';
 export * from './structures';
 export * from './instruments';

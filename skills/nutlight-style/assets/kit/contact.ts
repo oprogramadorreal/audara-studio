@@ -276,6 +276,7 @@ export function pin(
   {
     joint = 'tip',
     toward,
+    wristLimit,
     weight = 1,
     tolerance = 0.5,
     normal,
@@ -284,6 +285,8 @@ export function pin(
     joint?: 'tip' | 'tipF' | 'grip' | 'gripF';
     /** Optional direction for the fingers, e.g. across a grip. */
     toward?: Pt;
+    /** Radians to either side of the forearm for an aimed grip. */
+    wristLimit?: number;
     weight?: number;
     tolerance?: number;
     normal?: Pt;
@@ -310,11 +313,12 @@ export function pin(
     p = far ? { ...p, touchF: aim } : { ...p, touchN: aim };
   }
   const h = handle
-    ? actor.reachGrip(...origin, ...at, o, p, far ? 'F' : 'N')
+    ? actor.reachGrip(...origin, ...at, o, p, far ? 'F' : 'N', wristLimit)
     : actor.reachTip(...origin, ...at, o, p, far ? 'F' : 'N');
   if (weight >= 1 && h.short > tolerance) throw Error(joint + ' missed its mark by ' + h.short.toFixed(3));
-  if (toward && weight < 1) {
+  if (toward) {
     const aim = far ? p.touchF! : p.touchN!;
+    if (h.angle !== undefined) aim.angle = h.angle;
     aim.weight = weight;
   }
   const result = !weight ? p : far ? { ...p, reachF: h.pt, reachFw: weight } : { ...p, reachN: h.pt, reachNw: weight };
@@ -380,6 +384,8 @@ export interface GraspOptions {
   socket?: Pt;
   /** Optional second handle, from the first in unrotated art pixels. */
   other?: Pt;
+  /** Allow this much wrist turn around a handle (radians). */
+  wristLimit?: number;
   angle?: number;
   /** Art scale relative to the actor. */
   scale?: number;
@@ -402,7 +408,7 @@ export function grasp(
   art: Art,
   at: Pt,
   o: SqDrawOpts = {},
-  { socket, other, angle = 0, scale = 1, weight = 1, normal, clearance, curl = 0.8 }: GraspOptions = {}
+  { socket, other, wristLimit = 1.17, angle = 0, scale = 1, weight = 1, normal, clearance, curl = 0.8 }: GraspOptions = {}
 ) {
   const prop = new Attachment(at, angle, scale * (o.scale ?? 1), socket);
   const opts: SqDrawOpts = {
@@ -414,13 +420,27 @@ export function grasp(
     holdAt: actor.local(...origin, ...prop.pivot, o),
   };
   const k = Math.max(0, Math.min(1, weight));
+  // A grip on each side of a panel leaves both elbows outside the
+  // wrists. Use the handles at rest, so tilting it past vertical
+  // never flips the hinges in the middle of a carry.
+  if (other && o.view === 'front') {
+    const across = other[0] * (o.face ?? 1) < 0;
+    pose = { ...pose, armN: { across, ...pose.armN }, armF: { across, ...pose.armF } };
+  }
   const from = pose.armN.curl ?? 0;
   const hand = { ...pose, pointN: pose.pointN * (1 - k), armN: { ...pose.armN, curl: from + (curl - from) * k } };
   // On opposite edges of a tablet the two sets of fingers curl
   // toward each other, even when a wrist folds across the forearm.
   const edge = other && prop.point(other);
   const toward: Pt | undefined = edge && [edge[0] - prop.pivot[0], edge[1] - prop.pivot[1]];
-  let solved = pin(actor, origin, hand, prop.pivot, opts, { joint: 'grip', weight: k, toward, normal, clearance });
+  let solved = pin(actor, origin, hand, prop.pivot, opts, {
+    joint: 'grip',
+    weight: k,
+    toward,
+    wristLimit,
+    normal,
+    clearance,
+  });
   if (edge && toward) {
     const rest = hand.armF.curl ?? 0;
     const both = {
@@ -432,6 +452,7 @@ export function grasp(
       joint: 'gripF',
       weight: k,
       toward: [-toward[0], -toward[1]],
+      wristLimit,
       normal,
       clearance,
     });

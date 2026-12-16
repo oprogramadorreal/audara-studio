@@ -12,7 +12,7 @@ const project = process.argv[2] && path.resolve(process.argv[2]);
 if (project) assert.ok(await Bun.file(path.join(project, 'node_modules/three/package.json')).exists(), 'Pass an initialized code-video project');
 const dir = mkdtempSync(path.join(project || tmpdir(), 'nutlight-test-'));
 process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
-for (const file of ['squirrel', 'motion', 'light', 'color', 'palette', 'props', 'worktop', 'readout', 'instruments', 'finish', 'exhibit', 'diorama'])
+for (const file of ['squirrel', 'limb', 'motion', 'light', 'color', 'palette', 'props', 'worktop', 'readout', 'instruments', 'finish', 'exhibit', 'diorama'])
   await Bun.write(path.join(dir, 'kit', file + '.ts'), Bun.file(path.join(kit, file + '.ts')));
 await Bun.write(path.join(dir, 'engine/util.ts'), Bun.file(path.join(src, 'engine/util.ts')));
 await Bun.write(path.join(dir, 'video.ts'), 'export const VIDEO = { fps: 60 }');
@@ -40,6 +40,7 @@ await Bun.write(path.join(dir, 'kit/vista.ts'), 'export const paintHighrise = nu
 await Bun.write(path.join(dir, 'kit/live.ts'), 'export const moonSeas = null');
 await Bun.write(path.join(dir, 'kit/stage.ts'), 'export const SOURCE = {}; export class Stage { constructor(ctx) {this.ctx = ctx;} own() {} flush() {} dispose() {} }');
 const { Squirrel, CAST, POSE, withPose, mixPose, poseKeys, headTurn, heldTurn, typing, walkTo } = await import(path.join(dir, 'kit/squirrel.ts'));
+const { armOf, measureArm, checkArms } = await import(path.join(dir, 'kit/limb.ts'));
 const { lightBank, charLight, rig, relight, mixRig } = await import(path.join(dir, 'kit/light.ts'));
 const { strike, sweep, compareAt, Flight, Path, follow, cam, wave } = await import(path.join(dir, 'kit/motion.ts'));
 const { mixPost, lin } = await import(path.join(dir, 'kit/color.ts'));
@@ -309,6 +310,19 @@ for (const [duration, distance] of [[4, 500], [3, -410], [2, 1080], [.4, 120], [
 // Lean into a touch without losing the soles. Also test the separate,
 // shorter rise that keeps the front haunches on the walking feet.
 const front = { view: 'front' };
+{
+  // A roller, a puppet and the cast can share the same angle check.
+  const fold = measureArm([0,0], [20,0], [20,10], [10,10]);
+  close(fold.elbow,Math.PI/2); close(fold.wrist,Math.PI/2);
+  close(fold.upper,20); close(fold.fore,10); close(fold.palm,10);
+  const idle = sq.joints(0,0,POSE.stand,front);
+  const arm = (dy:number)=>({...idle,shoulderN:[30,0],elbowN:[20,0],wristN:[10,dy],tip:[0,0]});
+  assert.deepEqual(checkArms(arm(.02),arm(-.02)),[]); // through the angle cut
+  const broken={...arm(0),tip:[21,0],elbowF:idle.wristF};
+  const notes=checkArms(broken,arm(0));
+  for(const issue of ['pawN jumped','wristN folded back','armF collapsed'])assert.ok(notes.includes(issue));
+  assert.ok(checkArms({...arm(0),wristN:[29,0]}).includes('elbowN fully folded'));
+}
 const planted = sq.joints(0, 0, POSE.stand, front);
 // The front feet pivot on the sole. The reflected toes should touch it.
 assert.equal(planted.heelN[1], 0);
@@ -639,6 +653,7 @@ if (project) {
   for(const face of [-1,1]) {
     const origin=[812,679], o={view:'front',face,scale:.929};
     const other=[-168*face,19], socket=[-84*face,9];
+    let previous;
     for(let i=0; i<=480; i++) {
       const t=i/120, a=t*.31-.62;
       const p=alive({...POSE.stand,turn:.56+.27*Math.cos(t),reachK:1.34,reachKF:1.31},t,3);
@@ -648,13 +663,23 @@ if (project) {
       const j=actor.joints(...origin,pose,opts);
       assert.ok(opts.holdBoth);
       close(dist(prop.point(socket),middle),0);
+      assert.ok(!checkArms(j,previous).some((s:string)=>s.includes('jumped')), 'joint at '+t);
+      previous=j;
       if(w===1){
         close(dist(prop.pivot,j.grip),0);
         close(dist(prop.point(other),j.gripF),0);
-        // On the raised glass a far wrist continuing the forearm
-        // aimed its digits out into space. They wrap inward instead.
-        close(dist(j.gripF,j.tip)+26*o.scale,dist(j.gripF,j.grip));
-        close(dist(j.grip,j.tipF)+26*o.scale,dist(j.gripF,j.grip));
+        // The fingers curve in over the prop. They can roll slightly
+        // around a handle rather than reverse along the forearm.
+        for (const arm of ['N','F']) {
+          assert.ok(Math.abs(armOf(j,arm).wrist)<=1.171, arm+' wrist at '+t);
+        }
+        assert.ok(dist(j.gripF,j.tip)<dist(j.gripF,j.grip));
+        assert.ok(dist(j.grip,j.tipF)<dist(j.gripF,j.grip));
+        // An explicitly directed finger line is still available.
+        const exact=grasp(actor,origin,p,actor.toolbox,middle,o,{other,socket,angle:a,wristLimit:Math.PI});
+        const locked=actor.joints(...origin,exact.pose,exact.opts);
+        close(dist(locked.gripF,locked.tip)+26*o.scale,dist(locked.gripF,locked.grip));
+        close(dist(locked.grip,locked.tipF)+26*o.scale,dist(locked.gripF,locked.grip));
       }
     }
   }

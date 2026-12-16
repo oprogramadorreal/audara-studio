@@ -2857,7 +2857,11 @@ export interface Joints {
 }
 /** A reach solved: the point for pose.reachN / reachF (rig units), whether the paw gets there, and by how much it
  * misses (world px; 0 when it reaches): beyond the whole arm, or nearer the shoulder than the folded arm's paw. */
-export interface Reach { pt: Pt; ok: boolean; short: number }
+export interface Reach {
+  pt: Pt; ok: boolean; short: number;
+  /** Wrist direction in rig radians when the grip needed to turn. */
+  angle?: number;
+}
 /** The baked parts. A scene's second pass over a prop can keep just
  * upper, fore and pawPoint for an arm. The arm itself is drawn in motion. */
 interface Parts {
@@ -3237,10 +3241,10 @@ export class Squirrel {
   }
   /** Land the same anchor that draw(..., { hold }) uses on a handle.
    * The second grip can hold the far edge of the same moving object. */
-  reachGrip(x: number, y: number, wx: number, wy: number, o: SqDrawOpts = {}, p: SqPose = POSE.stand, arm: 'N' | 'F' = 'N'): Reach {
-    return this.reachAlong(x, y, wx, wy, o, p, arm, true);
+  reachGrip(x: number, y: number, wx: number, wy: number, o: SqDrawOpts = {}, p: SqPose = POSE.stand, arm: 'N' | 'F' = 'N', wristLimit = Math.PI): Reach {
+    return this.reachAlong(x, y, wx, wy, o, p, arm, true, wristLimit);
   }
-  private reachAlong(x: number, y: number, wx: number, wy: number, o: SqDrawOpts, p: SqPose, arm: 'N' | 'F', held: boolean): Reach {
+  private reachAlong(x: number, y: number, wx: number, wy: number, o: SqDrawOpts, p: SqPose, arm: 'N' | 'F', held: boolean, wristLimit = Math.PI): Reach {
     const target = this.local(x, y, wx, wy, o), rig = this.solve(p, o.view ?? 'side');
     const near = arm === 'N', sh = near ? rig.armN.sh : rig.armF.sh;
     const k = armK(p, arm), upper = SK.upper * k, fore = SK.fore * k;
@@ -3249,7 +3253,25 @@ export class Squirrel {
     // For a surface touch, first locate the wrist one finger back
     // along the normal. Solve to that joint, then keep the same
     // forearm bearing when converting to the rig's reach target.
-    const touch = near ? p.touchN : p.touchF;
+    let touch = near ? p.touchN : p.touchF;
+    if (held && touch && wristLimit < Math.PI) {
+      // At either extreme of the wrist's turn the forearm and palm
+      // form the same triangle, mirrored. Solve to the handle using
+      // its long side, then unfold that triangle to find the whole
+      // interval of finger directions. No angle search or history.
+      const dx = target[0] - sh[0], dy = target[1] - sh[1];
+      const d = Math.max(0, Math.hypot(dx, dy) - upper + .5);
+      const available = Math.acos(clamp((d*d - fore*fore - len*len) / (2*fore*len), -1, 1));
+      const limit = clamp(wristLimit, 0, available);
+      const ax = fore + len * Math.cos(limit), ay = len * Math.sin(limit);
+      const q = reach2([sign * dx, dy], upper, Math.hypot(ax, ay));
+      const middle = Math.PI/2 - sign * (q.sh + q.el);
+      const half = limit - Math.atan2(ay, ax);
+      const turn = lerpAng(middle,touch.angle,1) - middle;
+      const angle = middle + softLimit(turn, half, .87);
+      touch = { ...touch, angle };
+      p = near ? { ...p, touchN:touch } : { ...p, touchF:touch };
+    }
     if (touch) {
       target[0] -= len * Math.cos(touch.angle);
       target[1] -= len * Math.sin(touch.angle);
@@ -3261,7 +3283,7 @@ export class Squirrel {
     const j = this.joints(x, y, near ? { ...p, reachN: pt, reachNw: 1 } : { ...p, reachF: pt, reachFw: 1 }, o);
     const tip = held ? (near ? j.grip : j.gripF) : near ? j.tip : j.tipF;
     const short = Math.hypot(tip[0] - wx, tip[1] - wy);
-    return { pt, short, ok: short <= 0.5 };
+    return { pt, short, ok: short <= 0.5, ...(touch && held && wristLimit < Math.PI ? {angle:touch.angle} : {}) };
   }
   /**
    * Point AT a world point from where the character stands (a gesture, not a touch): the point for reachN. The paw
