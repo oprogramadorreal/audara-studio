@@ -23,13 +23,13 @@ export const makeRT = (w, h, { pxScale }) => ({ texture: {}, width: w * pxScale,
 await Bun.write(path.join(dir, 'engine/post.ts'), 'export const DEFAULT_POST = {}');
 await Bun.write(path.join(dir, 'kit/art.ts'), `
 // Record how a drawing will be lit without touching canvas or WebGL.
-export const smooth = null;
+export const smooth = null, BUDGET = { texels: 0 };
 export function bake(w, h, _, { anchor: [ax, ay], rim }) { return { w, h, ax, ay, pad: 6, rim }; }
 export class Atlas {
   add(w, h, _, { anchor: [ax, ay], pad, rim }) { return { w, h, ax, ay, pad, rim }; }
 }
 `);
-await Bun.write(path.join(dir, 'kit/stage.ts'), 'export const SOURCE = {}');
+await Bun.write(path.join(dir, 'kit/stage.ts'), 'export const SOURCE = {}; export class Stage { constructor(ctx) {this.ctx = ctx;} own() {} flush() {} dispose() {} }');
 const { Squirrel, CAST, POSE, withPose, mixPose, poseKeys, headTurn, heldTurn, typing, walkTo } = await import(path.join(dir, 'kit/squirrel.ts'));
 const { lightBank, charLight, rig, mixRig } = await import(path.join(dir, 'kit/light.ts'));
 const { strike, sweep, compareAt, Flight, Path, follow, cam, wave } = await import(path.join(dir, 'kit/motion.ts'));
@@ -504,6 +504,18 @@ if (project) {
     }
   }
   const card = new Cutout(1.8, { res: .5 });
+  const ink = card.mesh.children[0];
+  assert.equal(ink.material.colorWrite,false);
+  assert.equal(ink.material.transparent,false);
+  assert.equal(ink.geometry,card.mesh.geometry);
+  assert.equal(ink.material.map,card.image.texture);
+  let freed=0;
+  ink.material.addEventListener('dispose',()=>freed++);
+  const glow=new Cutout(.5,{ occlude:false, size:[210,100], origin:[30,40] });
+  assert.equal(glow.mesh.children.length,0);
+  assert.deepEqual(glow.clipped([{name:'rim',a:[-21,30],r:9},{name:'out',a:[-10,0],b:[180,32],r:2}]),['out']);
+  assert.deepEqual(glow.clipped([{name:'rim',a:[-21,30],r:9}],1),['rim']);
+  glow.dispose();
   // The route skirts a post. Compare every planted foot to its own
   // mark in world space with a moving perspective camera.
   const post = new Solid([-.34,0,-1.7],[.34,3,-1.3]);
@@ -538,6 +550,28 @@ if (project) {
   parent.rotation.y = .64;
   parent.scale.setScalar(1.11);
   parent.add(card.mesh);
+  // The same marks on a moving, inclined platform. Sample the support
+  // height at each planted sole, not just at the centre of the body.
+  const ramp = (x:number,z:number) => .15*x - .075*z;
+  for (let i=0;i<=240;i++){
+    const t = i/60;
+    parent.position.y=.42*Math.sin(t);
+    parent.rotation.y=.43*Math.cos(t);
+    card.upright(eye);
+    const p=card.walk(actor,route,eye,t,0,4,{view:'front',ground:ramp});
+    const j=actor.joints(0,0,alive(p,t),{view:'front'});
+    const run=walkTo(t,0,4,0,route.len,s);
+    for(const id of ['N','F']){
+      const plant=run.pose['plant'+id];
+      const step=route.at(run.x+(plant?.[0]??0)*s);
+      const x=step.x+s*stance['heel'+id][0];
+      const at=parent.localToWorld(new T.Vector3(x,ramp(x,step.y)+s*run.pose['step'+id],step.y)).project(eye);
+      const q=card.point(j['heel'+id]).project(eye);
+      close(q.x,at.x);close(q.y,at.y);
+    }
+  }
+  parent.position.y=-.32;
+  parent.rotation.y=.64;
   card.mesh.position.set(.43, -.06, -.93);
   const button = new T.Vector3(.5, .78, -.31);
   for (const lens of [new T.PerspectiveCamera(36, 16/9, .01, 80), new T.OrthographicCamera(-4, 4, 2, -2)]) {
@@ -596,5 +630,28 @@ if (project) {
   assert.equal(st.out, out);
   card.dispose();
   assert.equal(parent.children.length, 0);
+  assert.equal(freed,1);
+  const depth=path.join(dir,'kit/depth.ts');
+  await Bun.write(depth,Bun.file(path.join(kit,'depth.ts')));
+  const { DepthStage }=await import(depth);
+  const stage=new DepthStage({W:1920,H:1080});
+  const art={w:200,h:150,ax:.37,ay:1,pad:6,u0:0,u1:1,v0:0,v1:1,srcMode:0,tex:new T.Texture()};
+  const tower=stage.place(art,4,[1,0,3]);
+  const flag=stage.place(art,1,[1,2,3],{facing:'camera'});
+  assert.equal(tower.geometry,flag.geometry);
+  assert.equal(tower.material,flag.material);
+  stage.world.add(parent);
+  parent.add(tower,flag);
+  for(let i=0;i<=120;i++){
+    parent.rotation.y=2*Math.sin(i/30);
+    stage.view([3*Math.cos(i/30),3,5],[1,1,0]);
+    close(stage.socket(tower,[0,0]).distanceTo(tower.getWorldPosition(new T.Vector3())),0);
+    close(stage.socket(tower,[100,-150]).distanceTo(stage.socket(tower,[0,0])),Math.hypot(2,3)*1.11);
+    const f=stage.eye.getWorldDirection(new T.Vector3()).negate();
+    close(flag.getWorldDirection(new T.Vector3()).distanceTo(f),0);
+    close(tower.getWorldDirection(new T.Vector3()).distanceTo(f.setY(0).normalize()),0);
+  }
+  stage.dispose();
+  art.tex.dispose();
   console.log('Nutlight 2D cutout projections and ground anchors passed');
 }

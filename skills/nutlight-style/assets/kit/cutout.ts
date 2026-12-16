@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { makeRT, SCALE } from '../engine/gl';
 import type { Pt } from './art';
 import { cam, type Path } from './motion';
-import { POSE, walkTo, type Squirrel, type SqDrawOpts, type SqPose } from './squirrel';
+import { POSE, walkTo, type BodyPart, type Squirrel, type SqDrawOpts, type SqPose } from './squirrel';
 import type { Stage } from './stage';
 
 export interface CutoutOptions {
@@ -16,6 +16,9 @@ export interface CutoutOptions {
   res?: number;
   /** A fixed layer for neighbours that stay in the same order. */
   order?: number;
+  /** Occlude other artwork with solid ink. Use false for lights, veils
+   * and distant decorations that never cross another moving drawing. */
+  occlude?: boolean;
   castShadow?: boolean;
 }
 type Dressing = Omit<SqDrawOpts, 'scale' | 'depth' | 'screen' | 'clip'>;
@@ -25,6 +28,9 @@ export class Cutout {
   readonly image: THREE.WebGLRenderTarget;
   private x: number;
   private y: number;
+  private w: number;
+  private h: number;
+  private depthInk?: THREE.MeshBasicMaterial;
   private lens = cam();
   private v = new THREE.Vector3();
   private u = new THREE.Vector3();
@@ -35,7 +41,11 @@ export class Cutout {
    * default rectangle includes the tail on either side and a hop. */
   constructor(height: number, o: CutoutOptions = {}) {
     const [w, h] = o.size ?? [1080, 768];
+    this.w = w;
+    this.h = h;
     [this.x, this.y] = o.origin ?? [w / 2, h - 65];
+    if (!(height > 0 && w > 0 && h > 0 && (o.res ?? 1) > 0))
+      throw Error('A cutout needs positive dimensions and resolution');
     this.image = makeRT(w, h, { depthBuffer: false, pxScale: SCALE * (o.res ?? 1) });
     // The Stage has already shaded and premultiplied the drawing in
     // linear HDR. Preserve it through the engine's single post pass.
@@ -55,15 +65,32 @@ export class Cutout {
     // Stage lights can have zero alpha and positive RGB. Keep these
     // additive pixels visible, but let the ordinary alpha test omit
     // them in the shadow pass.
-    material.onBeforeCompile = s => {
-      s.fragmentShader = s.fragmentShader.replace('#include <alphatest_fragment>',
-        'if (diffuseColor.a < alphaTest && max(max(diffuseColor.r, diffuseColor.g), diffuseColor.b) < .0001) discard;');
+    material.onBeforeCompile = (s) => {
+      s.fragmentShader = s.fragmentShader.replace(
+        '#include <alphatest_fragment>',
+        'if (diffuseColor.a < alphaTest && max(max(diffuseColor.r, diffuseColor.g), diffuseColor.b) < .0001) discard;'
+      );
     };
     const plane = new THREE.PlaneGeometry(w, h).translate(w / 2 - this.x, this.y - h / 2, 0);
     this.mesh = new THREE.Mesh(plane, material);
     this.mesh.scale.setScalar(height / 520);
     this.mesh.castShadow = o.castShadow ?? true;
     this.mesh.renderOrder = o.order ?? 0;
+    // A transparent queue sorts whole rectangles. Two turning drawings
+    // can switch sides halfway across their pictures. Stamp solid ink
+    // into the opaque pass first, sharing geometry and texture. The
+    // colour pass still blends subpixel edges, holes and additive light.
+    if (o.occlude !== false) {
+      this.depthInk = new THREE.MeshBasicMaterial({
+        map: this.image.texture,
+        side: THREE.DoubleSide,
+        alphaTest: 0.998,
+        colorWrite: false,
+        toneMapped: false,
+        fog: false,
+      });
+      this.mesh.add(new THREE.Mesh(plane, this.depthInk));
+    }
   }
 
   /** Optional. Follow the camera's yaw only. A tilted camera cannot
@@ -121,11 +148,29 @@ export class Cutout {
     return this.mesh.localToWorld(out.set(x, -y, 0));
   }
 
-  /** A level ground route. Path x/y are world X/Z. Use the same view
+  /** Check for a limb or carried prop leaving its texture. Pass local
+   * drawing guides (actor.bounds at [0,0]). Include the full action. */
+  clipped(parts: readonly BodyPart[], margin = 0) {
+    const reports: string[] = [];
+    for (const { name, a, b = a, r } of parts) {
+      const pad = margin + r;
+      if (
+        Math.min(a[0], b[0]) + this.x < pad ||
+        Math.min(a[1], b[1]) + this.y < pad ||
+        Math.max(a[0], b[0]) + this.x > this.w - pad ||
+        Math.max(a[1], b[1]) + this.y > this.h - pad
+      )
+        reports.push(name);
+    }
+    return reports;
+  }
+
+  /** A ground route. Path x/y are parent X/Z. Use the same view
    * and face when drawing. A planted step stays at one path distance,
    * even during a dolly. Project each sole back onto the illustration.
-   * The card is a direct child of the world. across is the unit XZ
-   * direction of picture-right at the stance, fixed through the shot. */
+   * across is the unit XZ direction of picture-right at the stance.
+   * Give a constant floor or a height function for a ramp. The route,
+   * ground and marks can all ride in a moving parent (e.g. a deck). */
   walk(
     actor: Squirrel,
     path: Path,
@@ -139,21 +184,27 @@ export class Cutout {
       ground = 0,
       across = [1, 0],
       stride = 140,
-    }: { view?: 'side' | 'front'; face?: 1 | -1; ground?: number; across?: Pt; stride?: number } = {}
+    }: {
+      view?: 'side' | 'front';
+      face?: 1 | -1;
+      ground?: number | ((x: number, z: number) => number);
+      across?: Pt;
+      stride?: number;
+    } = {}
   ) {
     const scale = this.mesh.scale.x;
     const { pose, x } = walkTo(t, start, end, 0, path.len, scale, stride);
     const here = path.at(x);
-    this.mesh.position.set(here.x, ground, here.y);
+    const floor = (x: number, z: number) => (typeof ground === 'number' ? ground : ground(x, z));
+    this.mesh.position.set(here.x, floor(here.x, here.y), here.y);
     const rest = actor.joints(0, 0, POSE.stand, { view, face });
     const front = view === 'front';
     const foot = (heel: Pt, plant: Pt | null | undefined, lift: number): Pt => {
       const at = path.at(x + (plant?.[0] ?? 0) * scale);
-      this.step.set(
-        at.x + heel[0] * scale * across[0],
-        ground + scale * (front ? lift : -(plant?.[1] ?? 0)),
-        at.y + heel[0] * scale * across[1]
-      );
+      const u0 = at.x + heel[0] * scale * across[0],
+        z0 = at.y + heel[0] * scale * across[1];
+      this.step.set(u0, floor(u0, z0) + scale * (front ? lift : -(plant?.[1] ?? 0)), z0);
+      this.mesh.parent?.localToWorld(this.step);
       const [u, v] = this.project(camera, this.step);
       return front ? [face * u, v] : [face * (u - heel[0]), v];
     };
@@ -195,6 +246,7 @@ export class Cutout {
     this.mesh.removeFromParent();
     this.mesh.geometry.dispose();
     this.mesh.material.dispose();
+    this.depthInk?.dispose();
     if (releaseImage) this.image.dispose();
   }
 }

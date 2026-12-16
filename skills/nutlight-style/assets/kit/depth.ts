@@ -3,7 +3,7 @@
 // still Y down, measured in its own drawing units from its own anchor.
 import * as THREE from 'three';
 import { SCALE } from '../engine/gl';
-import { bake, BUDGET, type Art } from './art';
+import { bake, BUDGET, type Art, type Pt } from './art';
 import { Cutout, type CutoutOptions } from './cutout';
 import { Stage } from './stage';
 import { walkTo } from './squirrel';
@@ -67,6 +67,9 @@ export class DepthStage extends Stage {
   private pieces = new Map<Art, THREE.PlaneGeometry>();
   private paints = new Map<THREE.Texture, Map<number, THREE.MeshBasicMaterial>>();
   private cards: Cutout[] = [];
+  private widths = new WeakMap<THREE.BufferGeometry, number>();
+  private parentQ = new THREE.Quaternion();
+  private upDir = new THREE.Vector3();
   private softSpot?: Art;
   private footprints: { piece: Piece; owner: THREE.Object3D }[] = [];
   private light?: THREE.DirectionalLight;
@@ -88,7 +91,11 @@ export class DepthStage extends Stage {
    * and texture. Width excludes transparent padding, includes the drawing. */
   place(art: Art, width: number, at: XYZ, o: PlaceOptions = {}) {
     let g = this.pieces.get(art);
-    if (!g) this.pieces.set(art, (g = planeOf(art)));
+    if (!(width > 0)) throw Error('Place art at a positive width');
+    if (!g) {
+      this.pieces.set(art, (g = planeOf(art)));
+      this.widths.set(g, art.w);
+    }
     let group = this.paints.get(art.tex);
     if (!group) this.paints.set(art.tex, (group = new Map()));
     // A solid floor hides the lower edges of distant art. For a flat
@@ -102,6 +109,15 @@ export class DepthStage extends Stage {
     piece.scale.setScalar(width);
     return piece;
   }
+  /** A named detail on placed art, in world coordinates. Give the
+   * offset from its anchor in drawing units. E.g. a door handle or
+   * a perch on a moving branch. Call after view and moving the art. */
+  socket(piece: Piece, [dx, dy]: Pt, out = new THREE.Vector3()) {
+    const w = this.widths.get(piece.geometry);
+    if (!w) throw Error('Use a drawing from this stage’s place()');
+    return piece.localToWorld(out.set(dx / w, -dy / w, 0));
+  }
+
   /** A live drawing. Repaint it each frame with draw or paint. */
   cutout(height: number, at: XYZ, o: CutoutOptions & { facing?: PlaceOptions['facing']; contact?: number } = {}) {
     const card = new Cutout(height, o);
@@ -183,8 +199,19 @@ export class DepthStage extends Stage {
     eye.updateMatrixWorld();
     const d = eye.getWorldDirection(this.lookDir);
     const yaw = d.x * d.x + d.z * d.z < 1e-12 ? 0 : Math.atan2(-d.x, -d.z);
-    for (const obj of this.upright) obj.rotation.y = yaw;
-    for (const obj of this.facing) obj.quaternion.copy(eye.quaternion);
+    for (const obj of this.upright) {
+      const p = obj.parent;
+      if (!p || p === this.world) obj.rotation.y = yaw;
+      else {
+        const a = this.upDir.copy(d).applyQuaternion(p.getWorldQuaternion(this.parentQ).invert());
+        obj.rotation.y = a.x * a.x + a.z * a.z < 1e-12 ? 0 : Math.atan2(-a.x, -a.z);
+      }
+    }
+    for (const obj of this.facing) {
+      obj.quaternion.copy(eye.quaternion);
+      const p = obj.parent;
+      if (p && p !== this.world) obj.quaternion.premultiply(p.getWorldQuaternion(this.parentQ).invert());
+    }
     return this;
   }
   /** Draw the set over the 2D sky. Additional screen art can follow. */
@@ -194,10 +221,13 @@ export class DepthStage extends Stage {
     const r = this.ctx.renderer,
       shadows = r.shadowMap.enabled;
     for (const { piece, owner } of this.footprints) {
-      piece.visible = owner.visible;
-      piece.position.copy(owner.position);
+      let p: THREE.Object3D | null = owner;
+      while (p && p.visible && p !== this.world) p = p.parent;
+      if (!(piece.visible = p === this.world)) continue;
+      owner.getWorldPosition(piece.position);
+      const m = owner.matrixWorld.elements;
       piece.rotation.order = 'YXZ';
-      piece.rotation.y = owner.rotation.y;
+      piece.rotation.y = Math.atan2(-m[2], m[0]);
     }
     try {
       r.shadowMap.enabled = !!this.light;
