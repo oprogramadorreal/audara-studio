@@ -49,7 +49,7 @@ import { css, lin, mixs, type Col, type RGB } from './color';
 import { SOURCE, type Stage, type DrawOpts, type Clip, type Source } from './stage';
 import { charLight, CHAR_LIGHT } from './light';
 import { FUR, GEAR, type FurPalette } from './palette';
-import { clamp, hash, lerp, smootherstep, TAU } from '../engine/util';
+import { clamp, hash, lerp, smoothstep, smootherstep, TAU } from '../engine/util';
 import { drift1, lead, softLimit, springRest } from './motion';
 
 // ------------------------------------------------------------------------------------------------------------
@@ -3174,6 +3174,35 @@ export class Squirrel {
     const L = ((SK.upper + SK.fore) * armK(p, arm) + SK.paw) * ext, d = Math.min(L, Math.hypot(pt[0] - sh[0], pt[1] - sh[1]));
     return [sh[0] + side * Math.cos(rise) * d, sh[1] - Math.sin(rise) * d];
   }
+  /** Let the eyes track the same mark as a moving prop. Supply a
+   * drawing point (card.project for a distant object) and a weight
+   * for a glance. The head still follows the performance in p. */
+  watch(x: number, y: number, wx: number, wy: number, o: SqDrawOpts = {}, p: SqPose = POSE.stand, weight = 1): SqPose {
+    if (weight <= 0) return p;
+    const view = o.view ?? 'side', R = this.solve(p, view), G = faceAt(p.turn, view === 'front');
+    const eye = R.onHead([lerp(G.eyes[0]!.x,G.eyes[1]!.x,.5 * G.eyes[1]!.vis), G.eyes[0]!.y]);
+    const target = this.local(x, y, wx, wy, o);
+    const [a,b] = rotP([target[0] - eye[0], target[1] - eye[1]], -R.headA);
+    const d = Math.hypot(a,b,72 * this.headK);
+    return express(p, { ...p.expr, lookX: clamp(1.08 * a / d - .74 * G.ps, -1, 1),
+      lookY: clamp(1.08 * b / d, -1, 1), converge: .36 * smootherstep(345, 57, d / this.headK) }, weight);
+  }
+
+  /** Point with the whole arm. Feed 0..1 out and back. Clear the
+   * cheek before raising the finger. The other arm is free to act.
+   * For an actual touch use pin, which also measures the miss. */
+  indicate(x: number, y: number, wx: number, wy: number, o: SqDrawOpts = {}, p: SqPose = POSE.stand,
+      weight = 1, { arm = 'N', stretch = 1.48, extent = .91 }: { arm?: 'N'|'F'; stretch?: number; extent?: number } = {}): SqPose {
+    if (weight <= 0) return p;
+    const k = clamp(weight), near = arm === 'N', length = lerp(armK(p,arm), stretch, k);
+    const q = near ? { ...p, reachK:length } : { ...p, reachKF:length };
+    const raise = smootherstep(.34, 1, k), open = smootherstep(.16,.88,k);
+    const point = this.pointAt(x,y,wx,wy,o,q,extent,arm,.62*raise);
+    const w = smoothstep(0, .95, k);
+    return near ? { ...q, reachN:point, reachNw:w, pointN:lerp(p.pointN,1,open) }
+      : { ...q, reachF:point, reachFw:w, pointF:lerp(p.pointF ?? 0,1,open) };
+  }
+
   /** Where to stand (the x of the ground point, facing `o.face`) so the near paw reaches (wx, wy) with the arm
    * `ext` of its full length (0.8: a comfortable reach, the elbow bent), in pose p. */
   standFor(wx: number, wy: number, groundY: number, o: SqDrawOpts = {}, p: SqPose = POSE.tap, ext = 0.8): number {

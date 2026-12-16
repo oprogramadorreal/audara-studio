@@ -518,6 +518,29 @@ if (project) {
       close(pos[0]-w[0],56*dx);close(pos[1]-w[1],56*dy);
     }
   }
+  // The reaching finger takes the outside arc past the cheek. Watch
+  // a shared point in either facing while the smile stays in place.
+  for(const face of [-1,1])for(const arm of ['N','F']){
+    const sign=face*(arm==='N'?1:-1);
+    const o={view:'front',face};
+    const base={...POSE.stand,expr:{smile:.7}};
+    const watched=actor.watch(0,0,sign*720,-810,o,base);
+    assert.equal(watched.expr.smile,.7);
+    assert.ok(watched.expr.lookX*sign*face>.45 && watched.expr.lookY<0);
+    let prev;
+    for(let i=0;i<=180;i++){
+      const p=actor.indicate(0,0,sign*720,-810,o,watched,smootherstep(0,180,i),{arm});
+      const j=actor.joints(0,0,p,o);
+      const tip=arm==='N'?j.tip:j.tipF;
+      if(prev) assert.ok(dist(prev,tip)<12,'pointing arc travels smoothly');
+      if(i===180) {
+        assert.ok(tip[0]*sign>210 && tip[1]<j['shoulder'+arm][1]-100);
+        assert.ok(dist(tip,j['shoulder'+arm])>200);
+      }
+      assert.ok(dist(tip,j.head)>102,'clear the cheek while lifting the finger');
+      prev=tip;
+    }
+  }
   const ear=(p:any)=>actor.bounds(0,0,p,{view:'front'}).find((b:any)=>b.name==='earN');
   assert.ok(dist(ear(POSE.stand).b,ear({...POSE.stand,earTwitch:1}).b)>10);
   assert.ok(dist(ear(POSE.stand).b,ear({...POSE.stand,turn:1}).b)>10);
