@@ -485,7 +485,11 @@ if (project) {
     const target=[x,-1.242*.793*250];
     const exact=pin(actor,[0,0],p,target,{}, {weight:k,normal:[-1,0]});
     const j=actor.joints(0,0,exact);
-    if(k===1){close(j.tip[0],x); close(j.tip[1],target[1]);}
+    if(k===1){
+      close(j.tip[0],x); close(j.tip[1],target[1]);
+      // The painted finger pad, not just its centre line, stays outside.
+      close(j.wristN[1],j.tip[1]); assert.ok(j.wristN[0]<x);
+    }
     const block=new Solid([x,-1.242*250],[x+225,0]);
     assert.deepEqual(block.crossings(actor.bounds(0,0,exact)),[], 'intrusion at '+t);
     if(prev)step=Math.max(step,Math.hypot(j.tip[0]-prev[0],j.tip[1]-prev[1]));
@@ -503,7 +507,53 @@ if (project) {
       close(at[0],x); close(at[1],47);
     }
   }
+  for(const face of [-1,1])for(const view of ['side','front'])for(const joint of ['tip','tipF']){
+    const side = face * (view === 'front' && joint==='tipF' ? -1 : 1);
+    for(let i=-12;i<=12;i++){
+      const a=i*.031,dx=side*Math.cos(a),dy=Math.sin(a);
+      const pos=[30+side*214,-187],o={face,view};
+      const p=pin(actor,[30,0],{...POSE.tap,pointF:1,reachK:1.64,reachKF:1.64},pos,o,{joint,normal:[-dx,-dy]});
+      const j=actor.joints(30,0,p,o),w=joint==='tip'?j.wristN:j.wristF;
+      close(dist(j[joint],pos),0);
+      close(pos[0]-w[0],56*dx);close(pos[1]-w[1],56*dy);
+    }
+  }
+  const ear=(p:any)=>actor.bounds(0,0,p,{view:'front'}).find((b:any)=>b.name==='earN');
+  assert.ok(dist(ear(POSE.stand).b,ear({...POSE.stand,earTwitch:1}).b)>10);
+  assert.ok(dist(ear(POSE.stand).b,ear({...POSE.stand,turn:1}).b)>10);
   const card = new Cutout(1.8, { res: .5 });
+  const overlapFile=path.join(dir,'kit/overlap.ts');
+  await Bun.write(overlapFile,Bun.file(path.join(kit,'overlap.ts')));
+  const {overlaps}=await import(overlapFile);
+  const sleeve=[{name:'sleeve',a:[-90,4],b:[50,4],r:20}];
+  const fringe=[{name:'ear',a:[0,-64],b:[0,58],r:16}];
+  const pair=[['sleeve','ear']];
+  assert.deepEqual(overlaps(sleeve,fringe),pair);
+  assert.deepEqual(overlaps(sleeve,[{...fringe[0],a:[86,-64],b:[86,58]}]),[]);
+  assert.deepEqual(overlaps(sleeve,[{...fringe[0],a:[85,-64],b:[85,58]}]),pair);
+  const friend = new Cutout(1.2);
+  assert.deepEqual(overlaps(sleeve,fringe,card,friend),pair);
+  friend.mesh.position.z = .0001;
+  assert.deepEqual(overlaps(sleeve,fringe,card,friend),[]);
+  for(let i=1;i<=48;i++) {
+    // Two circles on different tilted drawings. The intersection of
+    // the planes cuts a chord on each. Check both directions against
+    // the chord lengths, including near-parallel and grazing cases.
+    const k=friend.mesh.scale.x/card.mesh.scale.x;
+    const a=[{name:'sleeve',a:[12,0],r:15}];
+    const b=[{name:'ear',a:[5,0],r:13}];
+    friend.mesh.rotation.y=Math.PI*i/49;
+    for(const gap of [-.01,0,.01]){
+      friend.mesh.position.set(0,(9+12*k+gap)*card.mesh.scale.x,0);
+      assert.deepEqual(overlaps(a,b,card,friend),gap<0?pair:[]);
+      assert.deepEqual(overlaps(b,a,friend,card),gap<0?[['ear','sleeve']]:[]);
+      assert.deepEqual(overlaps(sleeve,fringe,card,friend),pair);
+    }
+  }
+  friend.mesh.position.set(.31,0,0);
+  friend.mesh.rotation.y=Math.PI/2;
+  assert.deepEqual(overlaps(sleeve,fringe,card,friend),[]);
+  friend.dispose();
   const ink = card.mesh.children[0];
   assert.equal(ink.material.colorWrite,false);
   assert.equal(ink.material.transparent,false);

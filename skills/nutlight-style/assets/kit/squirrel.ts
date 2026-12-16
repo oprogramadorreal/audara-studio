@@ -243,6 +243,10 @@ export interface SqPose {
   /** how much of each arm its reach takes, 0..1 (absent: all of it). mixPose sets it when only one of two poses
    * reaches, so the paw travels from where the arm's angles put it to the target, instead of jumping halfway */
   reachNw?: number; reachFw?: number;
+  /** Optional wrist direction at a touch, in local radians from +X.
+   * pin sets it from the contact surface. Without one the finger
+   * continues the forearm. */
+  touchN?: {angle: number; weight: number}; touchF?: {angle: number; weight: number};
   /** paws: 0 relaxed, 1 a pointing paw (index out) */
   pointN: number; pointF?: number;
   thighN: number; thighF: number;   // thigh swing (+ forward)
@@ -440,6 +444,13 @@ function mixBy(a: SqPose, b: SqPose, k: number, turnDwell: number, plain: boolea
   if (a.pointF !== undefined || b.pointF !== undefined) o.pointF = lerp(a.pointF ?? 0, b.pointF ?? 0, k);
   o.reachKF = lerp(armK(a, 'F'), armK(b, 'F'), k);
   if (a.grade !== undefined || b.grade !== undefined) o.grade = lerp(a.grade ?? 0, b.grade ?? 0, k);
+  for (const key of ['touchN', 'touchF'] as const) {
+    const u = a[key], v = b[key];
+    if (u || v) o[key] = {
+      angle: u && v ? lerpAng(u.angle, v.angle, k) : (u ?? v)!.angle,
+      weight: lerp(u?.weight ?? 0, v?.weight ?? 0, k),
+    };
+  }
   if (a.frontSoles || b.frontSoles) {
     const wa = a.frontSoles ? (a.frontSolesWeight ?? 1) * (1 - k) : 0;
     const wb = b.frontSoles ? (b.frontSolesWeight ?? 1) * k : 0;
@@ -3050,6 +3061,8 @@ export class Squirrel {
     };
     const armN = arm(shN, p.armN, p.reachN, rk, 1, p.reachNw, smootherstep(0.25, 0.75, p.pointN));
     const armF = arm(shF, p.armF, p.reachF, rkF, -1, p.reachFw, smootherstep(.25, .75, p.pointF ?? 0));
+    if (p.touchN) armN.aPaw = lerpAng(armN.aPaw, p.touchN.angle, p.touchN.weight);
+    if (p.touchF) armF.aPaw = lerpAng(armF.aPaw, p.touchF.angle, p.touchF.weight);
     const hipN = onSeat(front ? SKF.hipN : SK.hipN), hipF = onSeat(front ? SKF.hipF : SK.hipF);
     const leg = (hip: Pt, th: number, foot: number, step: number, near: boolean, plant?: Pt | null) => {
       // (a planted foot, the pose's plantN / plantF: the leg turns to it and gives along its length, k)
@@ -3129,7 +3142,15 @@ export class Squirrel {
     const k = armK(p, arm), upper = SK.upper * k, fore = SK.fore * k;
     const sign = !near && o.view === 'front' ? -1 : 1;
     const len = held ? GRIP : tipLength(near ? p.pointN : p.pointF);
-    const r = reach2([sign * (target[0] - sh[0]), target[1] - sh[1]], upper, fore + len);
+    // For a surface touch, first locate the wrist one finger back
+    // along the normal. Solve to that joint, then keep the same
+    // forearm bearing when converting to the rig's reach target.
+    const touch = !held && (near ? p.touchN : p.touchF);
+    if (touch) {
+      target[0] -= len * Math.cos(touch.angle);
+      target[1] -= len * Math.sin(touch.angle);
+    }
+    const r = reach2([sign * (target[0] - sh[0]), target[1] - sh[1]], upper, fore + (touch ? 0 : len));
     const u = dirA(r.sh), v = dirA(r.sh + r.el);
     const pt: Pt = [sh[0] + sign * (upper * u[0] + (fore + SK.paw) * v[0]), sh[1] + upper * u[1] + (fore + SK.paw) * v[1]];
     // Measure the full reach as drawn, including the slight bend at full extension.
@@ -3202,13 +3223,24 @@ export class Squirrel {
       add('arm' + id, SK.rEl, shoulder, elbow);
       add('forearm' + id, SK.rWr, elbow, wrist);
       add('paw' + id, 16, wrist, palm);
-      add('finger' + id, 0, palm, tip);
+      const dx = tip[0] - palm[0], dy = tip[1] - palm[1];
+      const u = Math.min(.75, 7 * size / Math.max(.01, Math.hypot(dx, dy)));
+      const end: Pt = [tip[0] - u * dx, tip[1] - u * dy];
+      add('finger' + id, 5, palm, end);
+      add('tip' + id, 0, end, tip);
     };
     arm('N', j.shoulderN, j.elbowN, j.wristN, j.pawN, j.tip);
     arm('F', j.shoulderF, j.elbowF, j.wristF, j.pawF, j.tipF);
     add('head', 99 * this.headK, j.head);
     add('muzzle', 0, j.head, j.nose);
-    add('ears', 30 * this.headK, world(R.onHead(SK.earN)), world(R.onHead(SK.earF)));
+    const G = faceAt(p.turn, view === 'front'), ex = exprOf(p);
+    for (const i of [0, 1]) {
+      const { base, angle, sx, sy } = this.earPose(G, p, ex, i);
+      const root = R.onHead(base), tip = rotP([sx * EAR.tip, -sy * EAR.len], angle + R.headA);
+      const r = Math.min(19 * this.headK, .4 * Math.hypot(...tip));
+      const u = 1 - r / Math.max(.01, Math.hypot(...tip));
+      add(i ? 'earF' : 'earN', r, world(root), world(addP(root, [tip[0] * u, tip[1] * u])));
+    }
     add('body', 87 * this.slim, j.chest, world(addP(R.root, [0, -78])));
     if (!o.noLegs) for (const [name, leg] of [['N', R.legN], ['F', R.legF]] as const) {
       add('leg' + name, 44, world(leg.hip));
@@ -3625,25 +3657,33 @@ export class Squirrel {
     } else tube(R.armN, rk, undefined, pawN);
   }
 
+  // Both the drawing and the rehearsal guides use the actual bend of
+  // the ear. A hard hat shortens it and softens its droop.
+  private earPose(G: ReturnType<typeof faceAt>, p: SqPose, ex: Expr, j: number) {
+    const e = G.ears[j]!, sd = j === 0 ? -1 : 1;
+    const g = this.spec.gear, hat = g?.hat || g?.cap;
+    const up = p.ears + ex.ears, droop = ex.droop * (hat ? 0.4 : 1);
+    const far = j * smootherstep(0, 42, G.yaw), k = 1 - .08 * far;
+    const angle = e.rot + sd * .16 * up * (1 - G.ps) - .18 * up * G.ps
+      + (j === 0 ? .25 * p.earTwitch : 0) + droop * (.6 * G.ps - sd * .45 * (1 - G.ps));
+    return {
+      base: [e.x, e.y] as Pt, angle,
+      sy: (1 + .1 * up) * this.headK * (hat ? .74 : 1) * k * (hat ? 1 - .22 * far : 1) * (1 - .22 * droop),
+      sx: -sd * this.headK * e.sx * k * (1 - .12 * far),
+    };
+  }
+
   /** The head showing at the pose's turn, with its face and headgear projected together. */
   private drawHead(st: Stage, put: PutFn, R: ReturnType<Squirrel['solve']>, p: SqPose, ex: Expr, front: boolean, hk: number, catchlight?: EyeLight) {
     // (a bake whose head parts were dropped, a scene's arm-only second pass, draws no head)
     if (!this.parts.earN) return;
     const G = faceAt(p.turn, front);
     const P2 = this.parts, g = this.spec.gear ?? {};
-    const earUp = p.ears + ex.ears;
-    // under a hard hat or a cap the ears are shorter (about three quarters: they come out of it as ears), and a droop
-    // swings and shortens them less: drooped all the way, they lay along the crown's sides as a rim of fur with their
-    // tufts over it
-    const earK = g.hat || g.cap ? 0.74 : 1, earDroop = ex.droop * (g.hat || g.cap ? 0.4 : 1);
     [1, 0].forEach(j => {
-      const e = G.ears[j]!;
-      const sd = j === 0 ? -1 : 1;
+      const { base, angle, sx, sy } = this.earPose(G, p, ex, j);
       // The far hollow rotates out of sight as the face reaches three-quarter.
-      // (under a hard hat or a cap the far ear is shorter again: its tuft stays behind the crown)
-      const far = j * smootherstep(0, 42, G.yaw), rear = j * smootherstep(10, 41, G.yaw);
-      const kR = 1 - 0.08 * far, kG = g.hat || g.cap ? 1 - 0.22 * far : 1;
-      const place = (a: Art, opacity: number) => put(a, R.onHead([e.x, e.y]), R.headA + e.rot + sd * 0.16 * earUp * (1 - G.ps) - 0.18 * earUp * G.ps + (j === 0 ? 0.25 * p.earTwitch : 0) + earDroop * (0.6 * G.ps - sd * 0.45 * (1 - G.ps)), { sy: (1 + 0.1 * earUp) * hk * earK * kR * kG * (1 - 0.22 * earDroop), sx: -sd * hk * e.sx * kR * (1 - .12 * far), alpha: opacity, srcRim: 0 });
+      const rear = j * smootherstep(10, 41, G.yaw);
+      const place = (a: Art, opacity: number) => put(a, R.onHead(base), R.headA + angle, { sy, sx, alpha: opacity, srcRim: 0 });
       if (rear) place(P2.earF, Math.min(1, 4 * rear));
       if (rear < 1) place(P2.earN, 1 - rear);
     });

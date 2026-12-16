@@ -150,16 +150,28 @@ export function pin(
   if (weight <= 0 && !normal) return p;
   weight = Math.max(0, Math.min(1, weight));
   const far = joint === 'tipF';
+  const len = normal ? Math.hypot(...normal) : 1;
+  if (!(len > 0)) throw Error('Give the direction away from the surface');
+  const face = o.face ?? 1;
+  if (normal && joint !== 'grip') {
+    // Meeting a wall obliquely, the pad can pass through it even
+    // when the nominal tip lands exactly. Square the wrist to the mark.
+    const aim = { angle: Math.atan2(-normal[1], -face * normal[0]), weight: 1 };
+    p = far ? { ...p, touchF: aim } : { ...p, touchN: aim };
+  }
   const h =
     joint === 'grip' ? actor.reachGrip(...origin, ...at, o, p) : actor.reachTip(...origin, ...at, o, p, far ? 'F' : 'N');
   if (weight >= 1 && h.short > tolerance) throw Error(joint + ' missed its mark by ' + h.short.toFixed(3));
+  if (normal && joint !== 'grip' && weight < 1) {
+    const aim = far ? p.touchF! : p.touchN!;
+    aim.weight = weight;
+  }
   const result = !weight ? p : far ? { ...p, reachF: h.pt, reachFw: weight } : { ...p, reachN: h.pt, reachNw: weight };
   if (normal && weight < 1) {
-    const len = Math.hypot(...normal);
-    if (!(len > 0)) throw Error('Give the direction away from the surface');
     const nx = normal[0] / len,
       ny = normal[1] / len;
-    const [x, y] = actor.joints(...origin, result, o)[joint];
+    const j = actor.joints(...origin, result, o);
+    const [x, y] = j[joint];
     const gap = (x - at[0]) * nx + (y - at[1]) * ny;
     const stop = (1 - weight) * clearance;
     // Smoothly turn the arc onto the approach, shrinking the round-off
@@ -168,6 +180,11 @@ export function pin(
       w = stop * 0.5;
     if (d > -w) {
       const lift = d >= w ? d : ((d + w) * (d + w)) / (4 * w);
+      if (joint !== 'grip') {
+        const [wx, wy] = far ? j.wristF : j.wristN;
+        const aim = { angle: Math.atan2(y - wy, face * (x - wx)), weight: 1 };
+        p = far ? { ...p, touchF: aim } : { ...p, touchN: aim };
+      }
       return pin(actor, origin, p, [x + nx * lift, y + ny * lift], o, { joint, tolerance });
     }
   }
