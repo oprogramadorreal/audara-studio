@@ -2657,8 +2657,8 @@ function paintSleeve(c: C2, f: FurPalette, suit: boolean, arm: ArmSolved, knots:
   const start = part === 2 ? Math.max(joint - 2, 0) : 0, end = part === 1 ? joint : m;
   const hull = sleeve(knots, start, end, () => 0);
   const lx = front ? -.53 * out : .38;
-  // Shade the entire bent arm even when the prop or the chin splits it
-  // into two layers. Restarting the highlight at the split drew a round seam.
+  // The highlight follows the full arm across a prop or under the chin.
+  // Restarting it at the elbow drew a round seam.
   const light = sleeve(knots, 0, m, (n, u) => {
     const on = smootherstep(.04, .33, u) * (1 - smootherstep(.74, .98, u));
     return .37 * on * clamp((n.nx * lx - n.ny) / .55, -1, 1);
@@ -2706,8 +2706,10 @@ function paintSleeve(c: C2, f: FurPalette, suit: boolean, arm: ArmSolved, knots:
     gradE(c, ex, ey - r * .94, r * 1.6, r * .75, [[0, css(T.crease, .42 * crease)], [1, css(T.crease, 0)]]);
     c.save(); c.clip(light);
     const theta = Math.atan2(wy - ey, wx - ex);
+    // Cover the current clip. A tight rotated rectangle just grazing the
+    // split sleeve triggered a first-play GPU stall as the arm straightened.
     gradE(c, lerp(ex, wx, .42), lerp(ey, wy, .42) - .15 * r, .82 * l2 + .86 * r, r * 1.23,
-      [[0, T.lit], [.54, T.mid], [1, css(T.mid, 0)]], theta);
+      [[0, T.lit], [.54, T.mid], [1, css(T.mid, 0)]], theta, true);
     // On a long reach across the chest (08), turn the deltoid into
     // shadow and carry a narrow sweep of light along the top of the arm.
     const across = front ? smootherstep(70, 144, -out * (wx - x)) : 0;
@@ -3579,7 +3581,7 @@ export class Squirrel {
         const n = K[i]!, e = smootherstep(ARM_CAST.from[0], ARM_CAST.from[1], i / Math.max(1, m));
         if (e > 0.02) cs.push({ x: n.x + (front ? 0 : ARM_CAST.dx) * e * n.r, y: n.y + ARM_CAST.dy * far * e * n.r, r: n.r });
       }
-      const aP = o.hold && !front && A === R.armN ? A.a2 : A.aPaw, d = [Math.cos(aP), Math.sin(aP)], rw = K[m]!.r;
+      const aP = o.hold && !front && A === R.armN && !p.touchN ? A.a2 : A.aPaw, d = [Math.cos(aP), Math.sin(aP)], rw = K[m]!.r;
       for (const [t, r] of ARM_CAST.paw) cs.push({ x: A.wrist[0] + d[0]! * t + (front ? 0 : ARM_CAST.dx) * rw, y: A.wrist[1] + d[1]! * t + ARM_CAST.dy * far * rw, r });
       return cs;
     };

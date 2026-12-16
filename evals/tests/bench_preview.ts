@@ -136,6 +136,9 @@ try {
           };
         };
         const intervals = times.slice(1).map((x, i) => x - times[i]!);
+        const longFrames = intervals.flatMap((ms, i) =>
+          ms > 33.5 ? [{ frame: stamps[i], gapMs: round(ms), submitMs: round(cpu[i]!) }] : []
+        );
         return {
           size: [gl.drawingBufferWidth, gl.drawingBufferHeight],
           renderer: debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : null,
@@ -144,7 +147,8 @@ try {
           unique: new Set(stamps).size,
           frames: times.length,
           tickMs: stats(intervals),
-          gapsOver33ms: intervals.filter((x) => x > 33.5).length,
+          gapsOver33ms: longFrames.length,
+          worstGaps: longFrames.sort((a, b) => b.gapMs - a.gapMs).slice(0, 5),
           submitMs: stats(cpu),
           gpuMs: stats(elapsed),
           calls: stats(calls),
