@@ -6,18 +6,25 @@ import path from 'node:path';
 
 const kit = path.resolve(import.meta.dir, '../../skills/nutlight-style/assets/kit');
 const src = path.resolve(import.meta.dir, '../../skills/code-video/assets/template-webgl/src');
-const dir = mkdtempSync(path.join(tmpdir(), 'nutlight-test-'));
+// Under an initialized project the optional mesh test can resolve
+// Three.js from its node_modules. There is no install or network step.
+const project = process.argv[2] && path.resolve(process.argv[2]);
+if (project) assert.ok(await Bun.file(path.join(project, 'node_modules/three/package.json')).exists(), 'Pass an initialized project with three installed');
+const dir = mkdtempSync(path.join(project || tmpdir(), 'nutlight-test-'));
 process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
-for (const file of ['squirrel', 'motion', 'light', 'color', 'palette'])
+for (const file of ['squirrel', 'motion', 'spatial', 'light', 'color', 'palette'])
   await Bun.write(path.join(dir, 'kit', file + '.ts'), Bun.file(path.join(kit, file + '.ts')));
 await Bun.write(path.join(dir, 'engine/util.ts'), Bun.file(path.join(src, 'engine/util.ts')));
 await Bun.write(path.join(dir, 'video.ts'), 'export const VIDEO = { fps: 60 }');
-await Bun.write(path.join(dir, 'engine/gl.ts'), 'export const W = 1920, H = 1080');
+await Bun.write(path.join(dir, 'engine/gl.ts'), 'export const W = 1920, H = 1080, PW = W, PH = H, SCALE = 1, SS_TAP = {value:-1}');
 await Bun.write(path.join(dir, 'engine/post.ts'), 'export const DEFAULT_POST = {}');
 await Bun.write(path.join(dir, 'kit/art.ts'), `
 // Record how a drawing will be lit without touching canvas or WebGL.
 export const smooth = null;
-export function bake(w, h, _, { anchor: [ax, ay], rim }) { return { w, h, ax, ay, pad: 6, rim }; }
+export function bake(w, h, _, { anchor: [ax, ay] = [.5, .5], rim, pad = 6 }) {
+  if (pad) return { w, h, ax, ay, pad, rim };
+  return { w, h, ax, ay, pad, rim, tex: { image: { width:w, height:h } }, u0:0, v0:0, u1:1, v1:1 };
+}
 export class Atlas {
   add(w, h, _, { anchor: [ax, ay], pad, rim }) { return { w, h, ax, ay, pad, rim }; }
 }
@@ -26,9 +33,54 @@ await Bun.write(path.join(dir, 'kit/stage.ts'), 'export const SOURCE = {}');
 const { Squirrel, CAST, POSE, withPose, mixPose, poseKeys, headTurn, heldTurn, typing, walkTo } = await import(path.join(dir, 'kit/squirrel.ts'));
 const { lightBank, charLight, rig, mixRig } = await import(path.join(dir, 'kit/light.ts'));
 const { strike, sweep, compareAt, Flight, Path, follow, cam, wave } = await import(path.join(dir, 'kit/motion.ts'));
+const { orbit, viewKeys, reach3, walk3 } = await import(path.join(dir, 'kit/spatial.ts'));
 const { mixPost } = await import(path.join(dir, 'kit/color.ts'));
 const close = (actual: number, expected: number, tol = 1e-6) =>
   assert.ok(Math.abs(actual - expected) < tol, `${actual} != ${expected}`);
+
+// The same planted heel used in profile, now on a diagonal at a
+// different scale. At rest in the set it should not follow the root.
+{
+  const scale = .74;
+  let last: number | undefined, held = 0;
+  for (let i = 0; i <= 360; i++) {
+    const { position: [x, y, z], yaw, pose } = walk3(i / 120, 0, 3, [3, 2, -1], [-1, 2, 2], scale);
+    close(y, 2);
+    close(Math.sin(yaw), -.8);
+    close(Math.cos(yaw), .6);
+    const [dx, dy] = pose.plantN ?? [0, 0];
+    const dist = Math.hypot(x - 3, z + 1) + dx * scale / 100;
+    if (dy === 0 && pose.footN === 0) {
+      if (last !== undefined) { close(dist, last); held++; }
+      last = dist;
+    } else last = undefined;
+  }
+  assert.ok(held > 80);
+}
+{
+  const d = (a: number[], b = [0, 0, 0]) => Math.hypot(...a.map((x, i) => x - b[i]!));
+  for (const [upper, lower] of [[1, 1], [1, .5], [.6, 1.3]]) {
+    for (const target of [[0, 0, 0], [.1, 0, 0], [0, 1.2, 0], [-1, .1, .2], [2, 3, 4]]) {
+      const { hand, elbow, short } = reach3([0, 0, 0], target, [0, -1, 0], upper, lower);
+      close(d(elbow), upper);
+      close(d(hand, elbow), lower);
+      close(short, d(hand, target));
+      close(short, Math.max(0, d(target) - upper - lower, Math.abs(upper - lower) - d(target)));
+    }
+  }
+  const a = orbit([2, 0, 3], 7, Math.PI / 2, 0, 27), b = orbit([7, 0, 4], 5, 0, .4, 32);
+  close(a.eye[0], 9);
+  const marks = [[.5, a], [2, b]];
+  const read = (t: number) => viewKeys(t, marks);
+  close(d(read(0).eye, a.eye), 0);
+  close(d(read(3).at, b.at), 0);
+  close(read(3).fov, 32);
+  close(d(read(.5001).eye, a.eye), 0);
+  const mid = read(1.25);
+  assert.ok(mid.fov > 27 && mid.fov < 32);
+  read(.67);
+  assert.deepEqual(read(1.25), mid);
+}
 
 // A move can spend most of its time slowing down and still join at
 // equal speed. The four sides all need coverage between the key poses.
@@ -363,3 +415,70 @@ assert.equal(lightBank(a, b, a).k, 1);
 assert.equal(lightBank({ ...a, k: 0 }, b).x, b.x);
 assert.equal(lightBank({ ...a, k: 0 }, { ...b, k: 0 }).k, 0);
 console.log('Nutlight turn, reach, gait and light checks passed');
+
+// Pass an initialized code-video project to exercise the real meshes,
+// camera and hierarchy with that project's installed version of three.
+if (project) {
+  for (const file of ['forms', 'world', 'squirrel3d'])
+    await Bun.write(path.join(dir, 'kit', file + '.ts'), Bun.file(path.join(kit, file + '.ts')));
+  await Bun.write(path.join(dir, 'kit/props.ts'), 'export const lgrad = null');
+  const { World3D } = await import(path.join(dir, 'kit/world.ts'));
+  const { Squirrel3D } = await import(path.join(dir, 'kit/squirrel3d.ts'));
+  const { Loft, Ribbon3D, Stroke3D } = await import(path.join(dir, 'kit/forms.ts'));
+  const world = new World3D({}, rig('hub'));
+  const parent = world.group();
+  parent.position.set(5, .6, -3);
+  parent.rotation.y = .32;
+  parent.scale.setScalar(1.6);
+  const sq = new Squirrel3D(world, { ...CAST.coral, gear: { glasses: true, hat: true, vest: true } });
+  parent.add(sq.root);
+  sq.root.position.set(-4, 1, 2);
+  sq.root.rotation.y = .98;
+  sq.root.scale.setScalar(.61);
+  const d = (a: number[], b: number[]) => Math.hypot(...a.map((x, i) => x - b[i]!));
+  for (const j of [0, .001, .4, .99, 1]) {
+    const a = sq.point(sq.root, [-.79, 2.3, 1.54]), b = sq.point(sq.root, [.5, 1.92, 1.06]);
+    const p = { ...POSE.stand, pointN: j, pointF: 1 - j };
+    sq.pose(p, { tipN: a, tipF: b, watch: a });
+    close(d(sq.point(sq.near.tip), a), 0);
+    close(d(sq.point(sq.far.tip), b), 0);
+    sq.pose(p, { pawN: a, pawF: b });
+    close(d(sq.point(sq.near.palm), a), 0);
+    close(d(sq.point(sq.far.palm), b), 0);
+  }
+  sq.pose(POSE.stand, { pawN: [30, -50, 88] });
+  assert.ok(sq.near.short > 1);
+  const shape = (p: unknown) => {
+    sq.pose(p);
+    return [sq.point(sq.head), sq.point(sq.near.tip), ...[sq.tail.children[0].geometry, sq.near.arm].map(g =>
+      [g.attributes.position.array.slice(), g.attributes.normal.array.slice()])];
+  };
+  const before = shape(POSE.shrug);
+  for (const p of Object.values(POSE)) shape(p);
+  assert.deepEqual(shape(POSE.shrug), before);
+  const a = new Loft([[0, 0], [1, .5], [2, 0]]);
+  const b = new Ribbon3D([[[0, 0, -1], [0, 0, 1], .1], [[0, 1, -1], [0, 1, 1], .5]]);
+  const c = new Stroke3D([[0, 0, 0, 0], [0, 1, 0, .3], [0, 1.1, 1, .1]]);
+  for (const g of [a, b, c]) {
+    const { position, normal } = g.attributes;
+    for (let i = 0; i < position.count; i++) {
+      const v = [position.getX(i), position.getY(i), position.getZ(i)];
+      assert.ok(d(v, g.boundingSphere.center.toArray()) <= g.boundingSphere.radius + 1e-6);
+      close(Math.hypot(normal.getX(i), normal.getY(i), normal.getZ(i)), 1);
+    }
+  }
+  world.view(orbit([0, 2, 0], 9, 0));
+  const centre = world.screen([0, 2, 0]);
+  close(centre.x, 960); close(centre.y, 540); close(centre.depth, 9);
+  assert.equal(centre.visible, true);
+  assert.equal(world.screen([0, 2, 20]).visible, false);
+  const copies = world.repeat(world.ball([0, 0, 0], .5, '#574267'), 30, (o: any, i: number) => o.position.x = i);
+  assert.equal(copies.count, 30);
+  assert.equal(copies.instanceMatrix.array[29 * 16 + 12], 29);
+  let freed = 0;
+  for (const resource of [copies, copies.material, copies.geometry, sq.near.eye.mesh.material])
+    resource.addEventListener('dispose', () => freed++);
+  world.dispose();
+  assert.equal(freed, 4);
+  console.log('Nutlight mesh, camera, transformed contact, seek and resource checks passed');
+}
