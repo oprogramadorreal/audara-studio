@@ -257,10 +257,10 @@ export function paintDistrict(
     ...R,
     c: {
       ...k,
-      tower: mixs(k.tower, k.deckLit, 0.23),
+      tower: mixs(k.tower, k.slot, 0.39),
       towerEdge: mixs(k.slot, k.paper, 0.78),
       towerHaze: mixs(k.metalLit, k.paper, 0.31),
-      towerSide: mixs(k.towerSide, k.deckLit, 0.08),
+      towerSide: mixs(k.towerSide, k.deckLit, 0.22),
       slot: mixs(k.slot, k.paper, 0.28),
     },
   };
@@ -268,10 +268,10 @@ export function paintDistrict(
   const far = o.far ?? 0.13;
   for (let j = 0; j < n; j++) {
     const x = ((2 * j + 1) / n - 1) * r + (rnd() - 0.5) * 0.4 * bw;
-    const bw1 = bw * (0.62 + rnd() * 0.6);
+    const bw1 = bw * (0.73 + rnd() * 0.58);
     if (Math.abs(x - centre) < bw * 0.86) continue;
     // A narrow spire rises above its neighbours.
-    const height = Math.min(h, 1.1 * w) * (0.22 + 0.6 * rnd());
+    const height = Math.min(h, 1.33 * w) * (0.39 + 0.49 * rnd());
     if ((j + seed) % 8 === 1) {
       c.save();
       c.translate(x, base);
@@ -279,7 +279,12 @@ export function paintDistrict(
       c.restore();
     } else if ((j + 2 * seed) % 4 === 1) {
       paintSpire(c, R, x, base, bw1, height, far, { roof: 'needle' });
-    } else paintHighrise(c, j % 3 === 0 ? R : glass, x, base, bw1, height, { seed: seed + j * 5, far });
+    } else
+      paintHighrise(c, j % 3 === 0 ? R : glass, x, base, bw1, height, {
+        seed: seed + j * 5,
+        far,
+        uplight: j % 2 ? k.lampLight : k.slot,
+      });
   }
   const tower = Math.min(w * 0.32, bw * 1.26, h * 0.33);
   const panelled = seed % 3 === 0;
@@ -288,6 +293,7 @@ export function paintDistrict(
     crown: true,
     seed: 6 * seed + (panelled ? 4 : 2),
     lantern: seed % 4 !== 0,
+    uplight: seed % 3 === 1 ? k.lampLight : k.slot,
   });
   for (let i = 0; i < 1.84 * n; i++) {
     const x = (1.79 * rnd() - 0.89) * r;
@@ -475,9 +481,9 @@ export class Diorama {
         if (o.ground) o.ground(c, this);
         else {
           c.translate(-a, -b);
-          paintLake(c, 2 * a, 2 * b, R, { seed, sun: null, base: mixs(k.tower, k.screenGlow, 0.27), lit: k.waterLit });
+          paintLake(c, 2 * a, 2 * b, R, { seed, sun: null, base: mixs(k.tower, k.waterLit, 0.68), lit: k.slot });
           const random = mulberry32(seed);
-          pool(c, a * 1.23, b * 0.93, a * 1.32, b * 1.34, k.slot, 0.34);
+          pool(c, a * 1.23, b * 0.93, a * 1.32, b * 1.74, k.slot, 0.56);
           for (let i = 0; i < 134; i++) {
             const x = random() * 2 * a,
               y = random() * b * 0.8;
@@ -578,7 +584,7 @@ export class Diorama {
         c.strokeStyle = col;
         c.stroke(footprint);
       }
-      relief(c, R, footprint, [-this.rx, -this.ry, 2 * this.rx, 2 * this.ry], mixs(k.leafTeal, k.plantLit, 0.59), {
+      relief(c, R, footprint, [-this.rx, -this.ry, 2 * this.rx, 2 * this.ry], mixs(k.leafTealLit, k.plantLit, 0.72), {
         edge: 4 * s,
         lit: k.fieldLit,
         detail: () => {
@@ -640,8 +646,8 @@ export class Diorama {
       39,
       29
     );
-    block('north', -0.083, -0.26, 159, 86, 5, 5);
-    block('bay', 0.517, -0.19, 161, 182, 4, 5);
+    block('north', -0.083, -0.26, 169, 122, 5, 3);
+    block('bay', 0.517, -0.19, 161, 182, 4, 4);
     block('west', -0.59, 0.09, 244, 157, 7, 5);
     road(
       [
@@ -659,7 +665,7 @@ export class Diorama {
     );
     block('spire', -0.24, 0.084, 152, 229, 4, 6);
     block('east', 0.65, 0.077, 166, 157, 3, 7);
-    block('port', -0.774, 0.468, 164, 85, 4, 31);
+    block('port', -0.774, 0.468, 164, 118, 4, 31);
     road(
       [
         [-0.46, 0.19],

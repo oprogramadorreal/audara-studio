@@ -143,7 +143,7 @@ export function paintHighrise(
   y: number,
   w: number,
   h: number,
-  o: { seed?: number; far?: number; crown?: boolean; lantern?: boolean } = {}
+  o: { seed?: number; far?: number; crown?: boolean; lantern?: boolean; uplight?: string } = {}
 ) {
   if (!(w > 0 && h > 0)) return;
   const k = R.c,
@@ -241,6 +241,24 @@ export function paintHighrise(
     [1, css(edge, 0.36)],
   ]);
   c.fillRect(-r, -h, w, h);
+  if (o.uplight) {
+    // Spill from the doors and a narrow reflection up the glass.
+    c.fillStyle = lgrad(c, 0, -0.71 * h, 0, 0, [
+      [0, css(o.uplight, 0)],
+      [0.58, css(o.uplight, 0.22)],
+      [0.88, css(o.uplight, 0.81)],
+      [1, k.paper],
+    ]);
+    c.fillRect(-r, -0.71 * h, w, 0.71 * h);
+    c.fillStyle = lgrad(c, 0, -h, 0, 0, [
+      [0, css(k.paper, 0)],
+      [0.28, css(k.paper, 0.83)],
+      [0.72, css(k.paper, 0.37)],
+      [1, k.paper],
+    ]);
+    c.fillRect(-r, -h, w * 0.086, h);
+    c.fillRect(r * 0.31, -h, w * 0.044, h);
+  }
   if (o.lantern) {
     // A glazed spine that tapers with the roof. A wide slot of
     // reflected sky beside it breaks up the grid of lit floors.

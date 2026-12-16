@@ -710,6 +710,10 @@ export function paintRail(
     light?: string;
     seed?: number;
     base?: number;
+    /** Paint along the base, behind its lip and in front of the
+     * glass. Local x runs from 0 to w and y=0 is the top of the lip. */
+    sill?: (c: C2, w: number) => void;
+    lamp?: string;
   } = {}
 ) {
   if (!(w > 0 && h > 0)) return;
@@ -768,6 +772,12 @@ export function paintRail(
     [1, k.towerSide],
   ]);
   c.fillRect(-s * 0.5, -h, w + s, s);
+  if (o.sill) {
+    c.save();
+    c.translate(0, -foot);
+    o.sill(c, w);
+    c.restore();
+  }
   c.fillStyle = lgrad(c, 0, -foot, 0, 0, [
     [0, light],
     [0.24, k.deck],
@@ -777,5 +787,25 @@ export function paintRail(
   c.fillStyle = light;
   c.fillRect(-s, -0.22 * foot, w + 2 * s, 0.22 * foot);
   pool(c, w * 0.48, 0, w * 0.53, foot * 0.81, light, 0.26);
+  if (o.lamp && foot > 0) {
+    c.fillStyle = lgrad(c, 0, -foot, 0, 0, [
+      [0, k.paper],
+      [0.04, k.metalLit],
+      [0.4, k.metal],
+      [0.49, k.structDeep],
+      [0.68, o.lamp],
+      [0.82, k.struct],
+      [1, k.towerSide],
+    ]);
+    c.fillRect(-s, -foot, w + 2 * s, foot);
+    for (let i = 0; i < n; i++) {
+      const x = i * dx;
+      c.fillStyle = css(k.towerSide, 0.21);
+      c.fillRect(x, -foot * 0.94, s * 0.64, foot * 0.89);
+      c.fillStyle = css(k.paper, 0.39);
+      c.fillRect(x + s * 0.61, -foot * 0.96, s * 0.23, foot * 0.89);
+      strip(c, x + dx * 0.018, -0.51 * foot, 0.964 * dx, foot * 0.244, o.lamp, k.paper, 0.96);
+    }
+  }
   c.restore();
 }

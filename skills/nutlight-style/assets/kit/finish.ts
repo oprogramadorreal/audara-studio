@@ -131,3 +131,46 @@ export function paving(c:C2,R:Rig,[x,y,w,h]:Box,color:string,o:{
   }
   c.restore();
 }
+
+/** A reflected strip of light on glass or polish. Set the origin where
+ * the surface begins. The bright stripe and its near and far bands fade
+ * together. Clip to a window, a puddle or a floor before painting.
+ * Use Stage.reflect instead for a moving subject. */
+export function gleam(
+  c: C2,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  light: string,
+  o: { alpha?: number; drift?: number; seed?: number } = {}
+) {
+  const a = o.alpha ?? 0.72;
+  if (!(w > 0 && h > 0 && a > 0)) return;
+  const rnd = mulberry32(o.seed ?? 17);
+  c.save();
+  c.translate(x, y);
+  c.transform(w, 0, o.drift ?? 0, h, 0, 0);
+  c.globalAlpha *= Math.min(1, a);
+  pool(c, 0, 0.146, 1.68, 0.973, light, 0.51);
+  const stripe = (u: number, b: number, k: number, end: number) => {
+    c.fillStyle = lgrad(c, 0, 0, 0, end, [
+      [0, css(light, k)],
+      [0.34, css(light, 0.86 * k)],
+      [0.73, css(light, 0.32 * k)],
+      [1, css(light, 0)],
+    ]);
+    c.fillRect(u, 0, b, end);
+  };
+  stripe(-0.5, 1, 0.37, 1);
+  const core = 0.18 + 0.29 * rnd(),
+    shift = (rnd() - 0.5) * 0.41;
+  stripe(shift - core * 0.5, core, 0.89, 0.83);
+  stripe(shift + core * 0.59, 0.053, 0.76, 0.66);
+  for (const side of [-1, 1]) {
+    stripe(side * (0.55 + 0.08 * rnd()), 0.058, 0.36, 0.93);
+    stripe(side * (0.69 + 0.26 * rnd()), 0.13, 0.36, 0.8);
+    stripe(side * (1.22 + 0.271 * rnd()), 0.028, 0.54, 0.75);
+  }
+  c.restore();
+}
