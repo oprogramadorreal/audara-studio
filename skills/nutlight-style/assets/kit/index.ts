@@ -10,6 +10,7 @@ export * from './gallery';
 export * from './readout';
 export * from './exhibit';
 export * from './vista';
+export * from './valley';
 export { sweep, compareAt, type Comparison, Flight, follow, wave } from './motion';
 export * from './camera';
 export { Cutout, type CutoutOptions } from './cutout';

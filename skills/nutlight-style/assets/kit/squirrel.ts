@@ -263,6 +263,11 @@ export interface SqPose {
   /** Front-view soles projected from a path in depth. Each pair is an
    * absolute rig point from the foot, including that step's rise. */
   frontSoles?: [Pt, Pt];
+  /** Blend of projected soles with the pose's own feet. mixPose sets this. */
+  frontSolesWeight?: number;
+  /** Gentle ground slope in the front view, in the actor's local
+   * coordinates (+ downhill to its right before mirroring). */
+  grade?: number;
   tail: number;          // tail sway (rad; + toward the head, − back)
   tailCurl: number;      // 1 normal; >1 curls tighter (a happy squirrel), <1 relaxes
   /** the tail's flex (rad; absent: 0): its plume turned this much further than its root, the way `tail` swings it, along
@@ -434,6 +439,17 @@ function mixBy(a: SqPose, b: SqPose, k: number, turnDwell: number, plain: boolea
   o.armN = lerpArm(a.armN, b.armN, k); o.armF = lerpArm(a.armF, b.armF, k);
   if (a.pointF !== undefined || b.pointF !== undefined) o.pointF = lerp(a.pointF ?? 0, b.pointF ?? 0, k);
   o.reachKF = lerp(armK(a, 'F'), armK(b, 'F'), k);
+  if (a.grade !== undefined || b.grade !== undefined) o.grade = lerp(a.grade ?? 0, b.grade ?? 0, k);
+  if (a.frontSoles || b.frontSoles) {
+    const wa = a.frontSoles ? (a.frontSolesWeight ?? 1) * (1 - k) : 0;
+    const wb = b.frontSoles ? (b.frontSolesWeight ?? 1) * k : 0;
+    o.frontSolesWeight = wa + wb;
+    const foot = (i: 0 | 1): Pt => {
+      const l = a.frontSoles![i], r = b.frontSoles![i], u = wb / (wa + wb || 1);
+      return [lerp(l[0], r[0], u), lerp(l[1], r[1], u)];
+    };
+    o.frontSoles = a.frontSoles && b.frontSoles ? [foot(0), foot(1)] : a.frontSoles ?? b.frontSoles;
+  }
   if (a.gait !== undefined || b.gait !== undefined) o.gait = lerp(a.gait ?? 0, b.gait ?? 0, k);
   if (a.tailBend !== undefined || b.tailBend !== undefined) o.tailBend = lerp(a.tailBend ?? 0, b.tailBend ?? 0, k);
   [o.reachN, o.reachNw] = mixReach(a.reachN, b.reachN, a.reachNw, b.reachNw, k, plain);
@@ -2920,7 +2936,8 @@ export class Squirrel {
     const rootT = addP(root, rotP([0, SKF.footN[1] * sy0 * (1 - TORSO)], lean));
     // Tip the weight onto the planted foot. Rolling the pear about its
     // centre alone would put the downhill edge of the belly below the sole.
-    if (front) rootT[1] -= 130 * (this.slim * Math.sin(lean)) ** 2;
+    const grade = front ? p.grade ?? 0 : 0;
+    if (front) rootT[1] += grade * rootT[0] - 130 * (this.slim * (Math.sin(lean) - grade * Math.cos(lean))) ** 2;
     const onBody = (q: Pt): Pt => { const r = rotP([q[0] * this.slim, q[1] * sy], lean); return addP(rootT, r); };
     // (the hips and the tail's root: where they are at any length of the torso)
     const onSeat = (q: Pt): Pt => addP(root, rotP([q[0] * this.slim, q[1] * sy0], front ? 0 : lean));
@@ -3052,17 +3069,27 @@ export class Squirrel {
       // pose has them)
       const up = lift - BASE_POSE.lift, fl = up >= 0 ? lift - softLimit(up, (LEG_GIVE[1] - 1) * SK.heel[1], 0.8) : BASE_POSE.lift * smootherstep(0, 0.75 * BASE_POSE.lift, p.lift);
       const ground: Pt = [root[0], p.dy - fl];
-      legN.heel = p.frontSoles?.[0] ?? addP(addP(ground, [SKF.footN[0] * this.slim, SKF.footN[1]]), [0, -p.stepN]);
-      legF.heel = p.frontSoles?.[1] ?? addP(addP(ground, [SKF.footF[0] * this.slim, SKF.footF[1]]), [0, -p.stepF]);
+      const sole = (i: 0 | 1, leg: typeof legN, off: Pt, step: number) => {
+        const u = ground[0] + off[0] * this.slim;
+        const v = ground[1] + off[1] - step + grade * u;
+        leg.hip[1] += grade * leg.hip[0];
+        const q = p.frontSoles?.[i], w = p.frontSolesWeight ?? 1;
+        leg.heel = q ? [lerp(u, q[0], w), lerp(v, q[1], w)] : [u,v];
+        leg.footA = Math.atan(grade);
+      };
+      sole(0, legN, SKF.footN, p.stepN);
+      sole(1, legF, SKF.footF, p.stepF);
     }
     const tailBase = onSeat(front ? SKF.tailBase : back ? SK.tailBaseBack : SK.tailBase);
     // The lowest part of the curve under the plume rolls as the tail swings.
     // Ease it off the floor instead of letting it cut through the feet.
     if (!back) {
       const a = this.tailRot(p, lean, false), k = tailK(view);
-      const dx = Math.sin(a) * k / Math.sqrt(p.tailCurl), dy = Math.cos(a) * k * p.tailCurl;
+      // Signed distance to the ground in the tail's own frame.
+      const sn = Math.sin(a), cs = Math.cos(a);
+      const dx = (sn - grade * cs) * k / Math.sqrt(p.tailCurl), dy = (cs + grade * sn) * k * p.tailCurl;
       const low = Math.max(-60 * dx + 4 * dy, -98 * dx + 6 * dy, -141 * dx - 2 * dy, -180 * dx - 22 * dy);
-      const d = tailBase[1] + low - p.dy + 6;
+      const d = tailBase[1] - grade * tailBase[0] + low - p.dy + 6;
       tailBase[1] -= (d + Math.hypot(d, 5)) * .5;
     }
     return { root: rootT, lean, sy, quarter, neck, headA, onHead, armN, armF, legN, legF, tailBase };
@@ -3183,7 +3210,7 @@ export class Squirrel {
     if (!o.noLegs) for (const [name, leg] of [['N', R.legN], ['F', R.legF]] as const) {
       add('leg' + name, 44, world(leg.hip));
       const front = view === 'front';
-      const pt = (u: number) => world(addP(leg.heel, rotP([u, front ? -10 : 7], front ? 0 : leg.footA)));
+      const pt = (u: number) => world(addP(leg.heel, rotP([u, front ? -10 : 7], leg.footA)));
       add('foot' + name, 10, pt(front ? -30 : 1), pt(front ? 30 : 54));
     }
     add('plume', 150 * tailK(view) / Math.sqrt(p.tailCurl), tail([-151, -288]));
@@ -3460,15 +3487,16 @@ export class Squirrel {
     if (kC > 0.002) {
       // off the ground (a hop, a stride's lift) it shrinks and fades
       const air = clamp(1 - Math.max(0, -p.dy) / 90 - Math.max(0, p.lift - 16) / 70), w = 0.7 + 0.3 * air, cx = x + face * (p.dx + (front ? -18 : 4) * this.slim) * s;
-      const co = { depth: o.depth, haze: o.haze, screen: o.screen, clip: o.clip };
+      const slope = front ? (p.grade ?? 0) * face : 0;
+      const co = { depth: o.depth, haze: o.haze, screen: o.screen, clip: o.clip, rot: Math.atan(slope) };
       if (air > 0.01) {
         const ground = y + (back ? 13 * R.sy + R.root[1] : 0) * s;
-        st.contact(cx - face * 6 * s, ground + 3 * s, (front ? 290 : 250) * s * this.slim * w, 30 * s * w, { ...co, alpha: 0.6 * kC * air });
-        st.contact(cx + face * 8 * s, ground + 2 * s, (front ? 200 : 160) * s * this.slim * w, 13 * s * w, { ...co, alpha: 0.75 * kC * air });
+        st.contact(cx - face * 6 * s, ground + (cx - face * 6 * s - x) * slope + 3 * s, (front ? 290 : 250) * s * this.slim * w, 30 * s * w, { ...co, alpha: 0.6 * kC * air });
+        st.contact(cx + face * 8 * s, ground + (cx + face * 8 * s - x) * slope + 2 * s, (front ? 200 : 160) * s * this.slim * w, 13 * s * w, { ...co, alpha: 0.75 * kC * air });
         // and its core: tight and dark under the soles and the haunch (its upper edge the figure's own base, its lower
         // edge soft), darker than the look's shadow so it still reads on a dark floor
         const sh = lin(st.look.shadow), core: RGB = [sh[0] * CONTACT_CORE.dark, sh[1] * CONTACT_CORE.dark, sh[2] * CONTACT_CORE.dark];
-        st.disc(x + face * (p.dx + (front ? 0 : -2) * this.slim) * s, ground + 1.5 * s, (front ? 118 : 98) * s * this.slim * w, core, { ...co, ry: CONTACT_CORE.ry * s * w, feather: CONTACT_CORE.feather * s, alpha: CONTACT_CORE.alpha * kC * air });
+        st.disc(x + face * (p.dx + (front ? 0 : -2) * this.slim) * s, ground + (1.5 + face * p.dx * slope) * s, (front ? 118 : 98) * s * this.slim * w, core, { ...co, ry: CONTACT_CORE.ry * s * w, feather: CONTACT_CORE.feather * s, alpha: CONTACT_CORE.alpha * kC * air });
       }
     }
     // 1 the tail (behind everything): it sways about its root and flexes along its length (the pose's tailBend)
@@ -3526,8 +3554,8 @@ export class Squirrel {
           c => paintFootFront(c, this.spec.fur, turn, g.suit), 0, [this, turn, g.suit]);
         const otherFoot = !turn || !feet ? feet : st.redraw(92, 40, 46, 38, this.res,
           c => paintFootFront(c, this.spec.fur, -.32 * turn, g.suit), 0, [this, -.32 * turn, g.suit]);
-        put(otherFoot, R.legF.heel, 0, { sx: -(1 - .06 * turn), sy: 1 + .14 * turn });
-        put(feet, R.legN.heel, 0, { sx: 1 + .28 * turn });
+        put(otherFoot, R.legF.heel, R.legF.footA, { sx: -(1 - .06 * turn), sy: 1 + .14 * turn });
+        put(feet, R.legN.heel, R.legN.footA, { sx: 1 + .28 * turn });
       }
       // (a raised forearm and its paw come toward us, in front of the head: startled's paws at the cheeks. They are
       // drawn again over the head, fading in while the wrist is still too low for the paw to reach the chin, so

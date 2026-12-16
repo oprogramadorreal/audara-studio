@@ -274,6 +274,43 @@ for (const slim of [.86, .96, 1.04, 1.22]) {
   }
 }
 
+// The soles follow one sloping line (including the toe angle). Neither
+// a mirrored actor nor a weight shift should put the belly through it.
+for (const face of [-1, 1] as const) for (const slope of [-.19, -.07, .13, .19]) {
+  const actor = new Squirrel(CAST.coral);
+  const o = { view: 'front', scale: 1.34, face };
+  const floor = (x: number) => 793 + (x - 670) * slope;
+  for (const lean of [-.3, -.14, 0, .14, .3]) {
+    const p = { ...POSE.stand, dx: 7, grade: face * slope, lean, turn: 1 };
+    const j = actor.joints(670, 793, p, o), r = actor.solve(p, 'front');
+    for (const [x,y] of [j.heelN,j.heelF]) close(floor(x), y);
+    close(Math.tan(r.legN.footA) * face, slope);
+    for (const [x, y] of [[0, 11], [54, 5], [76, 2], [97, -4]] as const) {
+      for (const side of [-1, 1]) {
+        const a = r.lean, u = x * actor.slim * side, v = y * r.sy;
+        const X = r.root[0] + u * Math.cos(a) - v * Math.sin(a);
+        const Y = r.root[1] + v * Math.cos(a) + u * Math.sin(a);
+        assert.ok(Y <= p.grade * X);
+      }
+    }
+  }
+}
+
+// A transition to a projected stride blends from the actor's own
+// sole placement. Never jump to the new contact on its final frame.
+{
+  const a = POSE.stand;
+  const b = { ...a, frontSoles: [[68, -12], [-54, 0]] };
+  const c = { ...a, frontSoles: [[67, -1], [-50, -9]] };
+  for (const [from, to] of [[a, b], [b, c], [c, a]]) {
+    const l = sq.joints(0, 0, from, front), r = sq.joints(0, 0, to, front);
+    for (let i = 0; i <= 60; i++) {
+      const k = i / 60, q = sq.joints(0, 0, mixPose(from, to, k), front);
+      for (const key of ['heelN','heelF']) close(dist(l[key], q[key]), k * dist(l[key], r[key]));
+    }
+  }
+}
+
 // The wrist turns outward as the tucked paw uncurls, then comes back
 // along the same arc. Sample the curve, including the instant it points up.
 for (const face of [-1, 1]) {

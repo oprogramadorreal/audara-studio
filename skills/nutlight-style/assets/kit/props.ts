@@ -332,6 +332,23 @@ function pinePath(rnd: () => number, x: number, yb: number, th: number, tw: numb
   mid.push([ax(yb), yb]);
   return { p, d, mid };
 }
+// Distant pines keep the tiers but lose the twigs. Keep their paths
+// small. Tessellating a single path with thousands of intersections
+// took longer in the browser than filling these one at a time.
+function pineMark(p: Path2D, x: number, foot: number, h: number, w: number, wind: number) {
+  const top = foot - h, tip = x + wind * w * .09;
+  p.moveTo(tip, top);
+  p.lineTo(x + w * .32, top + h * .54);
+  p.lineTo(x + w * .2, top + h * .49);
+  p.lineTo(x + w * .47, top + h * .77);
+  p.lineTo(x + w * .31, top + h * .73);
+  p.lineTo(x + w * .59, foot);
+  p.lineTo(x - w * .56, foot);
+  p.lineTo(x - w * .24, top + h * .6);
+  p.lineTo(x - w * .4, top + h * .67);
+  p.closePath();
+}
+
 /**
  * A stand of conifers (reference 05, 07: the pine silhouettes between the towers and on the hills) filling (0..w, 0..h)
  * from the bottom: trees in groups of two to four of unequal height with gaps between the groups. Each is a sawtooth
@@ -2221,20 +2238,26 @@ export function paintRidge(c: C2, w: number, h: number, R: Rig, o: {
     c.fill(mountain);
     c.restore();
   }
-  if (forest > 0) for (let i = 1; i < path.length; i++) {
-    const [x, y] = path[i - 1]!, [u, v] = path[i]!;
-    if (Math.min(y, v) >= h - .1) continue;
-    for (let j = x; j < u; j += Math.max(1, forest * .15)) {
-      const ground = lerp(y, v, (j - x) / (u - x));
-      const ht = forest * (.34 + rnd() * .66) * smootherstep(h, h - forest * 1.8, ground);
-      if (ht < .75) continue;
-      const foot = ground + ht * (.21 + .71 * rnd());
-      c.fillStyle = css(shade, .76 + .24 * rnd());
-      c.fill(pinePath(rnd, j, foot, ht, ht * .45, 0, 1).p);
-      for (let z = 1; z <= 5; z++) {
-        const d = clamp(.104 * z + .18 * rnd());
-        c.fillStyle = css(shade, .59 * (1 - d));
-        c.fill(pinePath(rnd, j + forest * (rnd() - .5) * .43, lerp(foot, h, d), ht, ht * .44, 0, 1).p);
+  if (forest > 0) {
+    const inks = [.92, .41, .25].map(a => css(shade, a));
+    for (let i = 1; i < path.length; i++) {
+      const [x, y] = path[i - 1]!, [u, v] = path[i]!;
+      if (Math.min(y, v) >= h - .1) continue;
+      for (let j = x; j < u; j += Math.max(1.5, forest * .16)) {
+        const ground = lerp(y, v, (j - x) / (u - x));
+        const ht = forest * (.34 + rnd() * .66) * smootherstep(h, h - forest * 1.8, ground);
+        if (ht < .75) continue;
+        const foot = ground + ht * (.21 + .71 * rnd());
+        let tree = new Path2D();
+        if (ht < 39) pineMark(tree, j, foot, ht, ht * .4, 1);
+        else tree = pinePath(rnd, j, foot, ht, ht * .45, 0, 1).p;
+        c.fillStyle = inks[0]!; c.fill(tree);
+        for (let z = 1; z <= 5; z++) {
+          const d = clamp(.104 * z + .18 * rnd());
+          tree = new Path2D();
+          pineMark(tree, j + forest * (rnd() - .5) * .43, lerp(foot, h, d), ht, ht * .42, 1);
+          c.fillStyle = inks[d > .38 ? 2 : 1]!; c.fill(tree);
+        }
       }
     }
   }
@@ -2331,19 +2354,31 @@ export function paintIsland(c: C2, w: number, h: number, R: Rig, o: { seed?: num
     const u = rnd() - .5, y = ridge(u);
     const ht = y * (.46 + .63 * rnd() + .17 * Math.cos(29 * u + phase));
     const foot = i < 85 ? -.68 * y : -.18 * y;
-    (i < 85 ? firs : stand).addPath(pinePath(rnd, u * w, foot, Math.max(1, Math.min(ht, h + foot)), Math.min(w * .064, ht * .41), 0, wind).p);
+    const needles = i < 85 ? firs : stand;
+    const tall = Math.max(1, Math.min(ht, h + foot)), wide = Math.min(w * .064, ht * .41);
+    if (tall < 36) pineMark(needles, u * w, foot, tall, wide, wind);
+    else needles.addPath(pinePath(rnd, u * w, foot, tall, wide, 0, wind).p);
   }
   const reflection = o.reflection ?? .72;
   if (reflection > 0) {
     c.save(); c.scale(1, -reflection);
-    c.fillStyle = lgrad(c, 0, 0, 0, -h, [[0, css(base, .76)], [1, css(base, 0)]]);
+    // Ripple a single silhouette. Re-filling hundreds of tree contours
+    // under every strip clip used to take longer than painting the shore.
+    const cv = document.createElement('canvas');
+    cv.width = Math.min(1536, Math.ceil(w * 1.35));
+    cv.height = Math.min(720, Math.max(36, Math.ceil(h * reflection / 36) * 36));
+    const g = cv.getContext('2d', { willReadFrequently: true })!;
+    g.translate(cv.width * .5, cv.height);
+    g.scale(cv.width / w, cv.height / h);
+    g.fillStyle = lgrad(g, 0, 0, 0, -h, [[0, css(base, .76)], [1, css(base, 0)]]);
     const silhouette = new Path2D(shore); silhouette.addPath(firs); silhouette.addPath(stand);
+    g.fill(silhouette);
+    const row = cv.height / 36;
     for (let i = 0; i < 36; i++) {
-      const v = i / 36;
-      c.save(); c.beginPath(); c.rect(-w / 2, -h * (i + 1) / 36, w, h / 36 + .5); c.clip();
-      c.translate(w * (rnd() - .5) * v * .064, 0);
-      c.fill(silhouette); c.restore();
+      const dx = w * (rnd() - .5) * (i / 36) * .064;
+      c.drawImage(cv, 0, (35 - i) * row, cv.width, row, dx - w / 2, -h * (i + 1) / 36, w, h / 36 + .5);
     }
+    cv.width = cv.height = 1;
     for (let i = 0; i < 65; i++) {
       c.fillStyle = css(i % 2 ? k.waterLit : k.water, .08 + .26 * rnd());
       c.fill(ell((rnd() - .5) * .9 * w, -h * rnd() * .66, .05 * w * rnd(), .009 * h));
@@ -2379,8 +2414,12 @@ export function paintIsland(c: C2, w: number, h: number, R: Rig, o: { seed?: num
       const r = Math.min(y * (.10 + .17 * forest()), w * (.016 + .007 * forest()));
       const tone = clamp(.27 + .42 * Math.sin(u * 23 + phase + v * 2) - v * .29 + forest() * .39);
       c.save(); c.translate(x, -y * (1 - v) + .38 * r);
-      paintCrown(c, R, r, { seed: Math.floor(forest() * 98527),
-        base: mixs(base, green, tone), lit: mixs(green, lit, .09 + .59 * tone) });
+      const mid = mixs(base, green, tone), light = mixs(green, lit, .09 + .59 * tone);
+      if (r < 13) {
+        c.fillStyle = mid; c.fill(ell(0, -.36 * r, r, r * .55));
+        c.fillStyle = light; c.fill(ell(.27 * r, -.72 * r, .62 * r, .34 * r));
+        c.fill(ell(-.54 * r, -.52 * r, .38 * r, .21 * r));
+      } else paintCrown(c, R, r, { seed: Math.floor(forest() * 98527), base: mid, lit: light });
       if (forest() < .23) {
         const height = Math.min(h - y * (1 - v), y * (.32 + forest() * .85));
         c.fillStyle = mixs(base, k.leafNear, .25 + .38 * forest());
