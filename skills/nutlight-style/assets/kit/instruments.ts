@@ -250,27 +250,60 @@ export function paintChip(c: C2, R: Rig, size: number,
       // them together. There is no change of drawing at a quarter turn.
       c.save();
       c.transform(b[0] - e[0], b[1] - e[1], 0, size * depth, e[0], e[1]);
-      const front = i % 2 ? k.device : k.rack, edge = mixs(k.metal, light, .38);
+      const front = i % 2 ? k.device : k.rack, edge = mixs(k.metal, light, .48);
       c.fillStyle = lgrad(c, 0, 0, 1, 0, [[0, edge], [.028, front], [.66, mixs(front, k.metalLit, .19)],
         [.88, front], [.973, k.rackGroove], [1, edge]]);
       c.fillRect(0, 0, 1, 1);
-      c.fillStyle = edge;
-      c.fillRect(0, .94, 1, .06);
+      c.fillStyle = edge; c.fillRect(0, .94, 1, .06);
+      c.fillStyle = glint; c.fillRect(0,0,1,core ? .012 : .082);
+      c.fillStyle = css(light,.34); c.fillRect(.97,0,.019,1);
+      c.fillStyle = css(k.metalLit,.36); c.fillRect(.034,0,.029,1);
       if (core) {
         const inlay = (s: number, fill: string) => {
           c.fillStyle = fill; c.fillRect((1 - s) * .5, (1 - s) * .5, s, s);
         };
-        inlay(.49, edge); inlay(.456, k.rackGroove); inlay(.342, k.metalLit); inlay(.313, front);
-        inlay(.267, light); inlay(.219, glint);
-        c.fillStyle = rgrad(c, .5, .5, .37, [[0, css(glint, .36)], [1, css(light, 0)]]);
-        c.fillRect(.1, .1, .8, .8);
+        inlay(.74, edge); inlay(.727, k.rackGroove); inlay(.694,front);
+        if (i % 2) {
+          c.fillStyle = k.rackGroove; c.fillRect(.21,.19,.58,.62);
+          for (let j=0;j<5;j++) {
+            c.fillStyle = k.metal; c.fillRect(.23+j*.114,.21,.086,.58);
+            c.fillStyle = css(light,.35); c.fillRect(.24+j*.114,.22,.014,.56);
+            for (let l=0;l<9;l++) {
+              c.fillStyle = l%5?front:edge;
+              c.fillRect(.24+j*.114,.244+.058*l,.053,.035);
+            }
+          }
+        } else {
+          for (let j=0;j<4;j++) {
+            c.fillStyle = css(k.metalLit,.62); c.fillRect(.17,.21+j*.16,.66,.008);
+            c.fillStyle = j%2 ? light : k.metalLit;
+            c.fillRect(.206+j*.18,.151,.048,.029);
+          }
+          inlay(.49, edge); inlay(.456, k.rackGroove); inlay(.342, k.metalLit); inlay(.313, front);
+          inlay(.267, light); inlay(.219, glint);
+          c.fillStyle = rgrad(c, .5, .5, .37, [[0, css(glint, .36)], [1, css(light, 0)]]);
+          c.fillRect(.1, .1, .8, .8);
+        }
+        for (const x of [.084,.918]) for (const y of [.082,.914]) {
+          c.fillStyle = k.rackGroove; c.fill(ell(x,y,.063,.063));
+          c.fillStyle = edge; c.fill(ell(x,y,.043,.046));
+          c.fillStyle = glint; c.fill(ell(x-.01,y-.016,.027,.015));
+          c.fillStyle = front; c.fillRect(x-.023,y,.046,.014);
+        }
+      } else {
+        c.fillStyle = css(k.ink,.51); c.fillRect(.043,.22,.914,.53);
+        for (let j=0;j<6;j++) {
+          const u = .057 + j*.156;
+          c.fillStyle = edge; c.fillRect(u,.19,.09,.12);
+          c.fillStyle = css(glint,.65); c.fillRect(u,.77,.114,.061);
+        }
       }
       if (core || depth > .05) {
-        const n = core ? 10 : 23, h = core ? .024 : .31, w = core ? .024 : .017;
+        const n = core ? 8 : 23, h = core ? .024 : .31, w = core ? .024 : .017;
         for (let j = 0; j < n; j++) {
-          const u = .06 + (j + .5) * .88 / n;
+          const u = core ? .16 + (j+.5)*.66/n : .06 + (j+.5)*.88/n;
           c.fillStyle = j % 3 ? light : glint;
-          c.fillRect(u, core ? .07 : .38, w, h);
+          c.fillRect(u, core ? .07 : .38, core ? w : w*(j%4===1?1.72:.68), h);
           if (core) {
             c.fillRect(u, .9, w, h);
             c.fillRect(.073, u, w, h);
@@ -300,6 +333,20 @@ export function paintChip(c: C2, R: Rig, size: number,
     c.lineTo(...track(i * .057, .39)); c.lineTo(...track(i * .057, .47)); c.stroke();
     c.fillStyle = glint;
     c.fill(ell(...track(i * .057, .469), size * .008, size * .005));
+  }
+  // Ceramic packages and solder pads on the same projected face as
+  // the traces. Their foreshortening follows even an upside-down board.
+  for (let j=0; j<4; j++) for (let i=0; i<7; i++) {
+    const u = (i-3)*.105;
+    const cell = (a:number,b:number,w:number,h:number,color:string) => {
+      c.fillStyle = color;
+      c.fill(polyPath([p(...edge(j,a,b)),p(...edge(j,a+w,b)),p(...edge(j,a+w,b+h)),p(...edge(j,a,b+h))]));
+    };
+    if (i%3) {
+      cell(u-.04,.312,.078,.044,k.rackGroove);
+      cell(u-.04,.347,.078,.009,light);
+    }
+    cell(u-.033,.414,.028,.026,glint);
   }
   slab(.216, -.045, .045, k.device);
   slab(.15, -.06, .015, mixs(light, k.paper, .44));
