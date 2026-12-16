@@ -193,6 +193,9 @@ export interface SkyOpts {
 // Shared GPU pools: one scene renders at a time (a crossfade renders its scenes one after the other).
 type Pools = { sprites: SpriteBatch[]; marks: MarkBatch[]; lands: MarkBatch[]; few: MarkBatch[]; fewLands: MarkBatch[]; ribs: RibbonBatch[]; sky?: QuadPass; skyClip?: QuadPass; planet?: QuadPass; poly?: QuadPass; under?: QuadPass; mirror?: ReturnType<typeof reflectionPasses> };
 const POOLS: Pools = { sprites: [], marks: [], lands: [], few: [], fewLands: [], ribs: [] };
+// Only a transition that moves both plates needs a copy of the incoming
+// one. Reuse one linear HDR surface across overlapping scenes.
+let plate: THREE.WebGLRenderTarget | undefined;
 
 /** The stage of each timeline entry (by id): a stage made for an entry frees the textures of the one before it (a
  * hot reload), and in export the least recently drawn stages give their textures back to the GPU (re-uploaded from
@@ -250,6 +253,8 @@ export class Stage implements ArtOwner {
   readonly lit: LitArt[] = [];
   /** extra post overrides merged into end()'s result */
   post: Partial<PostParams> = {};
+  /** The grade during a handover. Only valid between this frame's begin and end. */
+  transitionPost?: Partial<PostParams>;
   out: THREE.WebGLRenderTarget | null = null;
   /** begin()'s target, which target(null) returns to */
   private frameOut: THREE.WebGLRenderTarget | null = null;
@@ -325,6 +330,7 @@ export class Stage implements ArtOwner {
     this.disposed = true;
     const i = LRU.indexOf(this); if (i >= 0) LRU.splice(i, 1);
     if (LIVE.get(this.ctx.id) === this) LIVE.delete(this.ctx.id);
+    if (!LIVE.size && plate) { plate.dispose(); plate = undefined; }
   }
   /** In export, keep the most recently drawn stages' textures resident (TEXEL_BUDGET.resident) and release the rest. */
   private touch() {
@@ -346,6 +352,7 @@ export class Stage implements ArtOwner {
   /** Start a frame into `out`. Set `cam` (and `look`, if it changes) before or right after. */
   begin(out: THREE.WebGLRenderTarget, l?: Look) {
     if (l) this.look = l;
+    this.transitionPost = undefined;
     this.out = out; this.frameOut = out;
     setArtOwner(this); // art baked lazily in render() is this scene's too
     this.touch();
@@ -359,7 +366,7 @@ export class Stage implements ArtOwner {
   /** Flush everything and return the post overrides for this frame: the act's, then `post`, then `extra`. */
   end(extra: Partial<PostParams> = {}): Partial<PostParams> {
     this.flush();
-    return { ...this.look.post, ...this.post, ...extra };
+    return { ...(this.transitionPost ?? this.look.post), ...this.post, ...extra };
   }
   /** Draw into another target from here on (an offscreen pass); begin()'s target again with target(null). */
   target(rt: THREE.WebGLRenderTarget | null, keep = false) {
@@ -378,6 +385,24 @@ export class Stage implements ArtOwner {
   clear(col: Col) {
     if (this.clip) { this.sky({ top: col, bottom: col }); return; }
     this.flush(); clearRT(this.renderer, this.out, lin(col));
+  }
+
+  /** Apply a full frame pass, optionally giving it the picture just
+   * drawn under a sampler name. Never sample the active render target. */
+  composite(pass: QuadPass, capture?: string) {
+    this.flush();
+    const source = capture ? pass.u[capture] : undefined;
+    if (source && this.out) {
+      const [w,h] = targetSize(this.out);
+      if (plate && (plate.width !== this.out.width || plate.height !== this.out.height)) {
+        plate.dispose(); plate = undefined;
+      }
+      plate ??= makeRT(w,h,{depthBuffer:false, pxScale:this.out.width/w});
+      this.ctx.comp.draw(this.renderer,this.out.texture,plate,{mode:'replace',premult:false});
+      source.value = plate.texture;
+    }
+    try { pass.render(this.renderer,this.out); }
+    finally { if (source) source.value = null; }
   }
 
   private strip?: THREE.WebGLRenderTarget;

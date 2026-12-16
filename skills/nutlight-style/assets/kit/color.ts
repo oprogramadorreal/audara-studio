@@ -121,15 +121,9 @@ export function look(act: ActKey): Look {
   return l;
 }
 
-/** Between two looks (k 0 → a, 1 → b): colours in linear light, the light's direction by angle, post by value. */
-export function mixLook(a: Look, b: Look, k: number): Look {
+/** An overlap gets one post pass. Ease its numeric overrides with the visible change of light. */
+export function mixPost(a: Look, b: Look, k: number) {
   k = clamp(k);
-  if (k <= 0) return a;
-  if (k >= 1) return b;
-  const m = (x: RGB, y: RGB) => mixc(x, y, k);
-  const ang = Math.atan2(a.L[1], a.L[0]) + angleDiff(Math.atan2(a.L[1], a.L[0]), Math.atan2(b.L[1], b.L[0])) * k;
-  const L: [number, number] = [Math.cos(ang), Math.sin(ang)];
-  const za = a.L3[2], zb = b.L3[2], z = lerp(za, zb, k), r = Math.sqrt(Math.max(0, 1 - z * z));
   const post: Partial<PostParams> = {};
   for (const key of new Set([...Object.keys(a.post), ...Object.keys(b.post)]) as Set<keyof PostParams>) {
     const x = a.post[key], y = b.post[key];
@@ -139,6 +133,19 @@ export function mixLook(a: Look, b: Look, k: number): Look {
     if (typeof x1 === 'number' && typeof y1 === 'number') (post as Record<string, number>)[key] = lerp(x1, y1, k);
     else (post as Record<string, unknown>)[key] = k < 0.5 ? x ?? y : y ?? x;
   }
+  return post;
+}
+
+/** Between two looks (k 0 → a, 1 → b): colours in linear light, the light's direction by angle, post by value. */
+export function mixLook(a: Look, b: Look, k: number): Look {
+  k = clamp(k);
+  if (k <= 0) return a;
+  if (k >= 1) return b;
+  const m = (x: RGB, y: RGB) => mixc(x, y, k);
+  const ang = Math.atan2(a.L[1], a.L[0]) + angleDiff(Math.atan2(a.L[1], a.L[0]), Math.atan2(b.L[1], b.L[0])) * k;
+  const L: [number, number] = [Math.cos(ang), Math.sin(ang)];
+  const za = a.L3[2], zb = b.L3[2], z = lerp(za, zb, k), r = Math.sqrt(Math.max(0, 1 - z * z));
+  const post = mixPost(a, b, k);
   const accents = a.accents.map((c, i) => m(c, b.accents[i] ?? c));
   const mat = {} as Record<MaterialKey, RGB>;
   for (const key of Object.keys(a.mat) as MaterialKey[]) mat[key] = m(a.mat[key], b.mat[key]);

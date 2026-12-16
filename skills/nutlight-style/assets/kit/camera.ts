@@ -19,12 +19,14 @@
 //   zoom     the outgoing frame keeps pushing into a point, which can travel (tx, ty) to where the same thing stands
 //            in the incoming scene (a node of the network → the globe's node): add zoom: { x, y, to, tx, ty }
 //   fade     a plain crossfade, only where nothing better carries it
+//   compare  the two live shots share the frame, then the new one takes over
 // Everything is a pure function of f.tin (0 → 1 over the overlap, eased inside).
 import * as THREE from 'three';
 import { W, H } from '../engine/gl';
 import type { Frame } from '../engine/scene';
 import { QuadPass } from './stage-gl';
-import { cam, camKeys, camLerp, type Cam } from './motion';
+import { mixPost, type Look } from './color';
+import { cam, camKeys, camLerp, compareAt, type Cam, type Comparison } from './motion';
 import type { Stage } from './stage';
 import { clamp, ease, lerp, smootherstep } from '../engine/util';
 
@@ -92,12 +94,15 @@ function underPass() {
 
 export interface Rect { x: number; y: number; w: number; h: number }
 export type UnderOpts =
+  | ({ kind: 'compare' } & Comparison & Pick<UnderCommon, 'feather' | 'ring' | 'span' | 'postFrom'>)
   | ({ kind: 'iris'; x: number; y: number; from: number; to?: number } & UnderCommon)
   | ({ kind: 'rect'; rect: Rect; to?: Rect; radius?: number } & UnderCommon)
   | ({ kind: 'through'; rect: Rect; radius?: number } & UnderCommon)
   | ({ kind: 'wipe'; angle?: number; /** how far past the frame the edge starts and ends (the silhouette's half-width) */ margin?: number } & UnderCommon)
   | ({ kind: 'fade' } & UnderCommon);
 interface UnderCommon {
+  /** The old rig, to carry its bloom, vignette and grade across the join. */
+  postFrom?: Look;
   /** the outgoing frame pushes into a point meanwhile (zoom-through): its scale reaches `to` at tin 1; that point
    * travels to (tx, ty) meanwhile (default: it stays) */
   zoom?: { x: number; y: number; to: number; tx?: number; ty?: number };
@@ -110,6 +115,52 @@ interface UnderCommon {
   /** keep the outgoing frame inside the shape instead (a closing iris: the new scene comes from outside) */
   closing?: boolean;
 }
+let SPLIT: QuadPass | null = null;
+function comparison(st: Stage, tex: THREE.Texture, tin: number, o: Extract<UnderOpts,{kind:'compare'}>) {
+  const [start,end] = o.span ?? [0,1];
+  const m = compareAt((tin-start)/Math.max(.0001,end-start),o);
+  if (o.postFrom) st.transitionPost = mixPost(o.postFrom, st.look, m.k);
+  if (m.k >= 1) return 1;
+  const p = SPLIT ??= new QuadPass(/* glsl */ `
+    in vec2 vPx;
+    uniform sampler2D oldShot, newShot;
+    uniform vec2 normal, oldShift, newShift, invRes;
+    uniform float edge, feather;
+    uniform vec3 rim;
+    out vec4 fragColor;
+    vec2 sampleUV(vec2 shift) {
+      vec2 uv = (vPx - shift) * invRes;
+      return vec2(uv.x,1.0-uv.y);
+    }
+    void main() {
+      float d = dot(vPx,normal) - edge;
+      float a = smoothstep(-feather,feather,d);
+      vec4 outA = texture(oldShot,sampleUV(oldShift));
+      vec4 inB = texture(newShot,sampleUV(newShift));
+      fragColor = mix(outA,inB,a);
+      fragColor.rgb += rim*exp(-abs(d)/max(1.0,2.0*feather));
+    }`, {
+    oldShot:{value:null}, newShot:{value:null},
+    normal:{value:new THREE.Vector2()}, oldShift:{value:new THREE.Vector2()}, newShift:{value:new THREE.Vector2()},
+    edge:{value:0}, feather:{value:1}, rim:{value:new THREE.Vector3()},
+  },true);
+  const u = p.u, feather = Math.max(.5,o.feather ?? 1);
+  u.oldShot!.value = tex;
+  u.normal!.value.set(m.vertical ? 0 : m.sign, m.vertical ? m.sign : 0);
+  u.oldShift!.value.set(m.outgoing.x,m.outgoing.y);
+  u.newShift!.value.set(m.incoming.x,m.incoming.y);
+  // Let the whole soft edge start and end outside the picture.
+  u.edge!.value = m.sign * m.edge + (1 - 2*m.k) * feather;
+  u.feather!.value = feather;
+  const ring = o.ring;
+  if (ring) u.rim!.value.set(...ring.color).multiplyScalar(ring.k * Math.sin(Math.PI*m.k));
+  else u.rim!.value.set(0,0,0);
+  p.place(W/2,H/2,[W/2,0],[0,H/2]);
+  st.composite(p,'newShot');
+  u.oldShot!.value = null;
+  return m.k;
+}
+
 /** The opening's progress at tin (0..1), eased (starts and ends at rest). */
 export function openK(tin: number, span: [number, number] = [0, 1]) { return smootherstep(span[0], span[1], tin); }
 /** The leading edge of a wipe at tin: a point on it (screen px) and its normal, for drawing the silhouette there. */
@@ -143,8 +194,9 @@ export function throughAt(tin: number, rect: Rect, span: [number, number] = [0, 
 export function worldUnder(st: Stage, f: Frame, o: UnderOpts): number {
   const tex = f.under;
   if (!tex || f.tin >= 1) return 1;
-  st.flush();
+  if (o.kind === 'compare') return comparison(st,tex,f.tin,o);
   const p = underPass(), u = p.u, k = openK(f.tin, o.span);
+  if (o.postFrom) st.transitionPost = mixPost(o.postFrom, st.look, k);
   u.under!.value = tex;
   let z = o.zoom ? lerp(1, o.zoom.to, ease.inCubic(k) * 0.6 + k * 0.4) : 1;
   let zc = { x: o.zoom?.x ?? W / 2, y: o.zoom?.y ?? H / 2 }, zt = { x: lerp(zc.x, o.zoom?.tx ?? zc.x, smootherstep(0, 1, k)), y: lerp(zc.y, o.zoom?.ty ?? zc.y, smootherstep(0, 1, k)) };
@@ -179,7 +231,8 @@ export function worldUnder(st: Stage, f: Frame, o: UnderOpts): number {
   (u.zc!.value as THREE.Vector2).set(zc.x, zc.y);
   (u.zt!.value as THREE.Vector2).set(zt.x, zt.y);
   p.place(W / 2, H / 2, [W / 2, 0], [0, H / 2]);
-  p.render((st as unknown as { renderer: THREE.WebGLRenderer }).renderer, st.out);
+  st.composite(p);
+  u.under!.value = null;
   return k;
 }
 /** For the OUTGOING scene: how far into its exit it is (f.tout, eased), to start the move that the next scene picks up. */

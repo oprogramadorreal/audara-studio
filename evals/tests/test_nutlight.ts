@@ -25,7 +25,76 @@ export class Atlas {
 await Bun.write(path.join(dir, 'kit/stage.ts'), 'export const SOURCE = {}');
 const { Squirrel, CAST, POSE, withPose, mixPose, poseKeys, headTurn, heldTurn, typing, walkTo } = await import(path.join(dir, 'kit/squirrel.ts'));
 const { lightBank, charLight, rig, mixRig } = await import(path.join(dir, 'kit/light.ts'));
-const { strike } = await import(path.join(dir, 'kit/motion.ts'));
+const { strike, sweep, compareAt, Flight, Path, follow, cam, wave } = await import(path.join(dir, 'kit/motion.ts'));
+const { mixPost } = await import(path.join(dir, 'kit/color.ts'));
+const close = (actual: number, expected: number, tol = 1e-6) =>
+  assert.ok(Math.abs(actual - expected) < tol, `${actual} != ${expected}`);
+
+// A move can spend most of its time slowing down and still join at
+// equal speed. The four sides all need coverage between the key poses.
+for (const p of [.19, .4, .83]) {
+  close(sweep(0, p), 0);
+  close(sweep(p, p), p);
+  close(sweep(1, p), 1);
+  for (const step of [-1e-5, 1e-5]) close((sweep(p + step, p) - p) / step, 3);
+}
+for (const from of ['top', 'bottom', 'left', 'right']) {
+  const axis = ['top', 'bottom'].includes(from) ? 'y' : 'x';
+  const size = axis === 'x' ? 1920 : 1080, forward = from === 'right' || from === 'bottom';
+  for (const share of [.25, .5, .75]) {
+    const o = { from, share, outFocus: size * .42, inFocus: size * .6 };
+    close(compareAt(0, o).outgoing[axis], 0);
+    close(compareAt(1, o).incoming[axis], 0);
+    const m = compareAt(.5, o);
+    close(m.k, share);
+    close(o.outFocus + m.outgoing[axis], (m.edge + (forward ? 0 : size)) / 2);
+    close(o.inFocus + m.incoming[axis], (m.edge + (forward ? size : 0)) / 2);
+    assert.deepEqual(compareAt(.22, o), compareAt(.76, o));
+    for (const focus of [-size, size / 2, size * 2]) for (let n = 0; n <= 240; n++) {
+      const q = compareAt(n / 240, { from, share, outFocus: focus, inFocus: focus });
+      for (const [shift, right] of [[q.outgoing[axis], !forward], [q.incoming[axis], forward]] as const) {
+        const a = right ? q.edge : 0, b = right ? size : q.edge;
+        assert.ok(a - shift >= -1e-6 && b - shift <= size + 1e-6);
+      }
+    }
+  }
+}
+{
+  const a = rig('hub'), b = rig('prize');
+  for (const k of [0, .5, 1]) close(mixPost(a, b, k).bloom, a.post.bloom * (1 - k) + b.post.bloom * k);
+  const trip = new Flight(Path.line({ x: 500, y: 520 }, { x: 1450, y: 520 }), 2, 5, { launch: .4, brake: .6 });
+  close(trip.cruise, 380);
+  for (const t of [3.4, 1, 2, 2.3, 2.4, 4.4, 4.7, 5, 6, 3.4]) {
+    const p = trip.at(t);
+    close((trip.at(t + 1e-5).x - trip.at(t - 1e-5).x) / 2e-5, p.speed);
+    close(p.x, 500 + 950 * p.u);
+    const wake = trip.wake(t);
+    if (t > 2 && t < 5.24) close(wake.at(-1)!.x, p.x);
+    else assert.equal(wake.length, 0);
+  }
+  const arc = new Flight(Path.arc(0, 0, 100, -1, 2), 0, 1, { launch: .9, brake: .7 });
+  close(arc.at(.5625).u, .5625);
+  close(arc.at(1).u, 1);
+  assert.ok(arc.at(.57).angle > arc.at(.55).angle);
+  const base = cam(300, 120, 1.3, .3, .6), anchor = { x: 429, y: 392 };
+  for (const d of [.6, 1, 2.4]) {
+    const c = follow(base, 2.5, (t: number) => trip.at(t), { depth: d, anchor, blur: 0, lag: 0 });
+    const p = trip.at(2.5), s = c.zoom ** (1 / d) * d / (d + c.back);
+    const x = (p.x - 960 - (c.x - 960) / d) * s, y = (p.y - 540 - (c.y - 540) / d) * s;
+    close(960 + x * Math.cos(c.rot) - y * Math.sin(c.rot), anchor.x);
+    close(540 + y * Math.cos(c.rot) + x * Math.sin(c.rot), anchor.y);
+  }
+  const at = (t: number) => trip.at(t);
+  assert.ok(follow(cam(), 5, at).x < 1450);
+  close(follow(cam(), 5.25, at).x, 1450);
+  const from = { x: 0, y: 0 }, to = { x: 300, y: 400 };
+  const hit = wave(3.12, 2, from, to, { speed: 500 });
+  close(hit.crest, 500);
+  close(hit.flash, 1);
+  close(wave(12, 2, from, to).flash, 0);
+  close(wave(12, 2, from, to).rise, 1);
+  close(wave(2, 2, from, to, { angle: 0, speed: 300 }).age, -1);
+}
 const sq = Object.assign(Object.create(Squirrel.prototype), { spec: CAST.amber, slim: 1.04, headK: 1.1 });
 // Each paw uncurls as it rises and returns to the same contact shape.
 // The keys are targets for the paw centres, so curling leaves their path alone.
@@ -153,6 +222,9 @@ for (const [duration, distance] of [[4, 500], [3, -410], [2, 1080], [.4, 120], [
 // shorter rise that keeps the front haunches on the walking feet.
 const front = { view: 'front' };
 const planted = sq.joints(0, 0, POSE.stand, front);
+// The front feet pivot on the sole. The reflected toes should touch it.
+assert.equal(planted.heelN[1], 0);
+assert.equal(planted.heelF[1], 0);
 for (let i = 0; i <= 360; i++) {
   const t = i / 360;
   const p = { ...POSE.stand, turn: t, lean: .24 * t, head: .25 * t };
