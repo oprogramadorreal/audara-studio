@@ -861,14 +861,24 @@ the user's own library. They wanted it repeatable without a session reading the 
   keeps its own subject, story, settings, cast, length and tracks.
 - **The cast is code; the rest is craft.** A first version shipped words and images only, and its first
   real run drew a different animal: a design that took seven revisions can't be re-derived each time, and a
-  channel needs the same characters in every video. So the kit (about 956 KB of TypeScript) is that film's
-  squirrel rig and stage, which a video casts from and extends; the references keep the lessons that aren't
-  code. A project's kit is its own copy, so a newer skill never changes how a finished video looks.
-- **The Stage paints in call order.** `depth` doesn't sort draws, since the kit can't know a scene's route or which
-  parts belong together, so Nutlight's critic checks every crossing on stills (history.md, 0.11.0, "crossings and
-  the brows"). In a 3D set, a flat character can still pass through furniture while its paw lands exactly
-  where intended. Leave room for the whole motion. A pan can also reverse the facing or order of stationary
-  figures if those depend on screen position or camera aim. Code-video's scene contract covers both cases.
+  channel needs the same characters in every video. The TypeScript kit gives every video the same
+  rig and stage to cast from and extend. The references keep the lessons that aren't code. A project's kit is its own copy, so a newer skill never changes how a finished video looks.
+- **Two ways to stage the same drawings.** The 2D Stage paints in call order. Its `depth` doesn't sort
+  draws, since the kit can't know which parts belong together (history.md, 0.11.0, "crossings and
+  the brows"). For real depth, DepthStage puts those same drawings in three.js with a perspective
+  camera. A moving drawing goes straight into a texture on the GPU. The floor, steps, shadows,
+  occlusion and apparent size come from positions in the world. Upright drawings follow the
+  camera's heading. Facing and which hand holds what stay with the action. Turning the characters
+  into models would change the drawings. Shifting flat layers wouldn't let a camera pass between them.
+- **Touch and clearance.** A hand may meet a projected mark and still be a metre from it. A moving
+  card can align its plane with the actual mark and solve the arm in that plane. A finger can also
+  clear a switch at both ends of a reach and go through it halfway. A surface normal checks the
+  approach and withdrawal, and squares the finger pad to the surface. The same pose function can
+  be sampled between frames before rendering. Simple strokes along the body and local boxes around
+  obstacles catch crossings cheaply, even as the camera turns. An overlap in the picture alone
+  doesn't imply a collision. A conservative bound can report one where the drawing clears.
+  Check the crossings on stills too. A simulation advancing from one frame to the next would make
+  a seek or a different sample count change the pose.
 - **What a reach means.** The rig aims the middle of the paw. Moving that point to the fingertip for all
   reaches would break grips. For a fingertip tap the kit solves the arm all the way to the finger, then
   gives the usual rig the paw's middle on that same forearm. It also exposes both arms' joints and the
@@ -959,6 +969,9 @@ the user's own library. They wanted it repeatable without a session reading the 
   into a larger image shifted the outlines slightly at the first hint of motion.
   The first upload of a surface can round its edges differently. It happens before drawing, including
   after revisiting a scene whose textures were released.
+  Static paint stays on the CPU until uploaded. Changing contours use a reusable accelerated canvas
+  and skip repainting when every input agrees. The cast sheet fits the costume and the largest size
+  needed on screen. Sending full-size sheets for distant figures cost more than the extra detail showed.
 - **A scene with the cast in it.** Studying 01–08 together exposed gaps that a row of isolated props hid.
   The kit now draws layered ridges, islands and round crowns for the lake, a glazed dome and clothed
   cast for the moonbase, shelves and chairs for the cabin, and glass instruments, processors and several
@@ -967,6 +980,13 @@ the user's own library. They wanted it repeatable without a session reading the 
   reflects a strip of the finished scene. This keeps the feet, moving lights and reflections together.
   It also reflects the background in that strip, so the scene chooses the bounds and adds foreground
   pieces afterwards. The reference images stay guides. The kit builds the forms from geometry and colour.
+  The light, section through a surface, rows of windows, foliage, moving reflections and clouds
+  also work separately. This lets a new setting share the finish without redrawing a specific room.
+- **Keeping a move through a cut.** In a reference explainer the two halves of a comparison kept
+  acting while the division moved across them. The scene on each side keeps its own camera and
+  time. The boundary travels over the two views. Elsewhere, an object can lead the camera along
+  a path and the next objects can answer it in sequence. Evaluating a delayed position along that
+  path gives the same follow-through on a scrub back to the middle of the move.
 - **16-bit is a version you name, not another skill.** A 10-second test showed the kit drew every scene
   unchanged, and all that was 16-bit was one module that turns what the Stage draws into pixel art layer by
   layer (`pixel.ts`), plus the craft of staging for it (`references/16-bit.md`) (history.md, 0.16.0). The
@@ -1688,7 +1708,7 @@ audara-studio/
     ├── shorts/                      # SKILL.md, references (cut, captions), scripts/shorts.ts
     ├── social-package/              # SKILL.md, references/platforms.md, scripts/social.ts
     └── nutlight-style/              # SKILL.md, references (look, motion, music, 16-bit), assets: reference
-                                     # images, the code kit (copied into src/nutlight/), cast sheets
+                                     # images, the code kit (copied into src/nutlight/), cast sheets and examples
 ```
 
 `soundtrack` always ends with the same output, whichever path it takes: audio files plus `data/*.json` in
