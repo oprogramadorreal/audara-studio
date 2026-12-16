@@ -115,3 +115,15 @@ export function overlaps(a: readonly BodyPart[], b: readonly BodyPart[], first?:
   for (const p of a) for (const q of b) if (cross(p.a, p.b ?? p.a, q.a, q.b ?? q.a, p.r + q.r)) hits.push([p.name, q.name]);
   return hits;
 }
+
+/** Check a gesture against the other hand and the head. These are
+ * small clearance guides, so a deliberate clap or a hand on a cheek
+ * can show up too. Compare other named parts with overlaps directly. */
+export function checkHands(parts: readonly BodyPart[]) {
+  const a = parts.filter((p) => /^(paw|finger|tip)N$/.test(p.name));
+  const b = parts.filter((p) => /^(paw|finger|tip)F$/.test(p.name));
+  const face = parts.filter((p) => p.name === 'head');
+  return [...overlaps(a, b), ...overlaps(a, face), ...overlaps(b, face)].map(
+    ([left, right]) => left + ' overlaps ' + right
+  );
+}

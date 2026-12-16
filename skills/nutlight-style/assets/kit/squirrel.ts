@@ -3651,25 +3651,35 @@ export class Squirrel {
    * cheek before raising the finger. The other arm is free to act.
    * For an actual touch use pin, which also measures the miss. */
   indicate(x: number, y: number, wx: number, wy: number, o: SqDrawOpts = {}, p: SqPose = POSE.stand,
-      weight = 1, { arm = 'N', stretch = 1.48, extent = .91, maxRise, maxDrop = .43 }: {
+      weight = 1, { arm = 'N', stretch = 1.48, extent = .91, maxRise, maxDrop }: {
         arm?: 'N'|'F'; stretch?: number; extent?: number; maxRise?: number; maxDrop?: number
       } = {}): SqPose {
     if (weight <= 0) return p;
     const k = clamp(weight), near = arm === 'N', length = lerp(armK(p,arm), stretch, k);
     const q = near ? { ...p, reachK:length } : { ...p, reachKF:length };
-    // In a three-quarter view the elbow comes toward us before
-    // the forearm crosses the chest. Shorten only that projection.
-    const a = near ? p.armN : p.armF;
-    if (o.view === 'front' && a.across && a.upper === undefined) {
-      const axis = near ? 'armN' : 'armF';
-      q[axis] = { ...a, upper: 1 - .43 * smootherstep(.23, 1, p.turn) * k };
+    // The moving elbow projects toward us before the forearm
+    // crosses the chest. Fold up and let a resting hand drop to
+    // make room. Leaning forward brings the chin down into the arc.
+    const a = near ? p.armN : p.armF, across = o.view === 'front' && a.across;
+    if (across) {
+      const axis = near ? 'armN' : 'armF', rest = near ? 'armF' : 'armN';
+      const quarter = smootherstep(.23, 1, p.turn), tuck = smoothstep(0, .273, k);
+      const fold = .349 - .105 * quarter * smoothstep(.045, .228, p.lean);
+      if (a.upper === undefined) {
+        q[axis] = { ...a, el: a.el + fold * tuck * idleOf(a), upper: 1 - .43 * quarter * (2 - k) * k };
+      }
+      const hand = p[rest];
+      if (hand.relax === undefined && hand.rot === undefined && !(near ? p.reachF : p.reachN)) {
+        q[rest] = { ...hand, relax: tuck, ab: (hand.ab ?? .1) + .123 * tuck };
+      }
     }
     const raise = smootherstep(.34, 1, k), open = smootherstep(.16,.88,k);
-    // When this arm crosses the body it passes under the muzzle.
-    // Let the wrist finish pointing up instead of hiding the chin.
-    const over = o.view === 'front' && a.across ? smootherstep(.12,.82,p.turn) : 0;
-    const lift = maxRise ?? lerp(.62,-.13,over);
-    const point = this.pointAt(x,y,wx,wy,o,q,extent,arm,Math.max(-maxDrop,lift*raise),maxDrop,48);
+    // Stay above the other wrist, below the muzzle. The pointing
+    // finger can finish higher or lower once the hand is clear.
+    const dip = maxDrop ?? (across ? .226 : .43);
+    const drop = across ? lerp(Math.min(.082, dip), dip, raise) : dip;
+    const lift = maxRise ?? (across ? -.215 : .62);
+    const point = this.pointAt(x,y,wx,wy,o,q,extent,arm,Math.max(-drop,lift*raise),drop,48);
     const w = smoothstep(0, .95, k);
     const aimed = near ? { ...q, reachN:point, reachNw:w, pointN:lerp(p.pointN,1,open) }
       : { ...q, reachF:point, reachFw:w, pointF:lerp(p.pointF ?? 0,1,open) };

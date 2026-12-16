@@ -1017,7 +1017,31 @@ if (project) {
     art.dispose();
   }
   const card = new Cutout(1.8, { res: .5 });
-  const {overlaps}=await import(guides);
+  const {overlaps, checkHands}=await import(guides);
+  // The arm clears the resting paw before straightening across the
+  // chest. Check the entire stroke, both hands, including a deep lean.
+  assert.deepEqual(checkHands([{name:'pawF',a:[2,9],r:2},{name:'tipN',a:[2,8],r:1}]),
+    ['tipN overlaps pawF']);
+  assert.deepEqual(checkHands([{name:'head',a:[0,4],r:5},{name:'pawN',a:[2,8],r:1}]),
+    ['pawN overlaps head']);
+  for (const slim of [.855, 1.18]) for (const arm of ['N','F']) {
+    const subject=new Squirrel({...CAST.amber,slim});
+    const side=arm==='F'?1:-1;
+    for (const turn of [0,.5,1]) for (const lean of [-.16,.237]) for(const y of [-26,-699]) {
+      const opt={view:'front',face:slim<1?-1:1};
+      const p={...POSE.stand,turn,lean};
+      p['arm'+arm]={...p['arm'+arm],across:true};
+      let last;
+      for(let i=0;i<=120;i++){
+        const q=subject.indicate(0,0,opt.face*side*388,y,opt,p,smootherstep(0,120,i),{arm});
+        const j=subject.joints(0,0,q,opt);
+        assert.deepEqual(checkHands(subject.bounds(0,0,q,opt)),[],
+          'point '+[slim,arm,turn,lean,y,i]);
+        assert.deepEqual(checkArms(j,last),[]);
+        last=j;
+      }
+    }
+  }
   const sleeve=[{name:'sleeve',a:[-90,4],b:[50,4],r:20}];
   const fringe=[{name:'ear',a:[0,-64],b:[0,58],r:16}];
   const pair=[['sleeve','ear']];

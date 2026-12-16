@@ -179,8 +179,11 @@ export default class Desk extends Scene {
   arm toward the viewer (0.45–1). `slide: [dx,dy]` moves the shoulder on the chest.
 - `actor.indicate(x, y, wx, wy, o, pose, amount, {arm: 'F'})` points toward a distant mark.
   `amount` takes the gesture out and back, including the opening finger. `maxDrop` and `maxRise`
-  bound the angle. To actually touch the mark use `pin`. `checkArms(joints, previous)` during a
-  rehearsal flags sudden changes, a folded wrist or a fully closed elbow. The painter also works on
+  bound the angle. With `across`, a resting paw makes room before the other crosses the chest.
+  An explicit `relax` (even 0), a posed rotation or a pinned paw keeps your placement.
+  To actually touch the mark use `pin`. During rehearsal, `checkArms(joints, previous)` flags a
+  sudden change, folded wrist or fully closed elbow. `checkHands(actor.bounds(x,y,pose,o))` flags
+  a hand crossing another or the head. Skip deliberate contact like a clap. The painter also works on
   a new character through `paintLimb` in `squirrel.ts` and `limbKnots` and `limbShape` in `limb.ts`.
 
 - `sq.reach(x, y, wx, wy, o, 'N' | 'F', pose)` targets the **middle** of the paw. Put its `pt` in
