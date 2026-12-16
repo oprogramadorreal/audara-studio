@@ -144,6 +144,34 @@ try {
           st.end();
           samples++;
         }
+      // A broad haunch used to cross the downhill edge even with
+      // both soles planted. Check the ink throughout the turn.
+      for (const slim of [1, 1.18]) {
+        const walker = card.actor({ ...N.CAST.amber, slim, gear: { suit: slim === 1 } });
+        for (const grade of [-0.241, -0.139, 0.132, 0.245]) {
+          for (let i = 0; i <= 18; i++) {
+            const t = 1.72 + i / 60;
+            const p = {
+              ...N.POSE.stand,
+              lean: 0.284 * Math.sin(t * 4.1),
+              turn: 1 + N.smootherstep(1.72, 2.77, t),
+              sy: 1 + 0.097 * Math.cos(5 * t),
+              grade,
+            };
+            st.begin(out);
+            card.draw(st, walker, p, { view: 'front' });
+            const soles = [-Infinity, -Infinity];
+            card.inspect(renderer, [-185, -50], [185, 65], (x, y) => {
+              const d = y - grade * x, j = x < 0 ? 0 : 1;
+              soles[j] = Math.max(soles[j], d);
+              high = Math.max(high, d);
+            });
+            gap = Math.max(gap, -soles[0], -soles[1]);
+            st.end();
+            samples++;
+          }
+        }
+      }
     } finally {
       card.dispose();
       out.dispose();

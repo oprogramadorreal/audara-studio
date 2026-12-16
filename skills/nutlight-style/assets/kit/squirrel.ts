@@ -1140,7 +1140,7 @@ const SKF = {
   /** how far out a posed arm's shoulder sits from a resting one's (the shoulder's outer corner) */
   shoulderOut: 16,
   hipN: [78, -46] as Pt, hipF: [-78, -46] as Pt,
-  footN: [72, BASE_POSE.lift] as Pt, footF: [-72, BASE_POSE.lift] as Pt,
+  footN: [79, BASE_POSE.lift] as Pt, footF: [-79, BASE_POSE.lift] as Pt,
   tailBase: [-47, 2] as Pt,
 };
 /** between two angles the short way round */
@@ -2046,29 +2046,29 @@ function paintFront(c: C2, f: FurPalette, slim: number, quarter = 0) {
   gradL(c, 0, -221, 0, -95, [[0, css(T.crease, .76)], [.56, css(T.crease, .06)], [1, css(T.crease, .35)]]);
   // the cream: a teardrop from the throat, about 0.6 of the shoulders at the chest and near half the haunches at the
   // belly, down to the floor between the hind paws. Keep the side smooth where a lifted shoulder reveals it.
-  const edge: Pt[] = [[39, -240], [45, -216], [49, -205], [54, -188], [51, -189], [53, -171], [51, -173], [54, -136], [63, -99], [69, -67], [66, -38], [56, -12], [43, 9], [39, 30]];
+  const edge: Pt[] = [[39, -240], [45, -216], [49, -205], [54, -188], [51, -189], [53, -171], [51, -173], [54, -136], [60, -100], [65, -72], [61, -37], [45, -12], [39, 9], [36, 30]];
   c.translate(quarter * 29 * slim, 0);
   // The belly rolls across the hidden leg. It is broad beneath the
   // chin and at the forepaws, then curves under toward the near foot.
   const belly = S([...edge, ...mir(edge).reverse()].map(([x, y]) => {
     const k = smootherstep(-146,-77,y), r = smootherstep(-85,19,y);
-    const q = x < 0 ? 1 - 16 * k - 48 * r : 8 + 6 * k - 44 * r;
+    const q = x < 0 ? 1 - 25 * k - 16 * r : 8 + 14 * k - 14 * r;
     return [x + q * quarter, y];
   }));
   c.fillStyle = T.cream; c.fill(belly);
   c.save(); c.clip(belly);
   // its lit lobe (the middle, toward the light), its underside a crisp step down where it turns under to the floor
-  gradL(c, -13, -166, 0, 13, [[0, T.cream], [.47, T.creamLit], [.75, mixs(T.cream, T.creamPlane, .2)], [1, T.creamPlane]]);
+  gradL(c, -13, -166, 0, 13, [[0, T.cream], [.47, mixs(T.cream, T.creamLit, .42)], [.75, mixs(T.cream, T.creamPlane, .35)], [1, T.creamPlane]]);
   c.save();
   c.clip(S([[-72,-255], [82,-256], [61,-207-14*quarter], [27,-192-13*quarter], [0,-180-11*quarter], [-59,-207-11*quarter]], .13));
   gradL(c, 0, -231, 0, -178, [[0, T.creamPlane], [1, mixs(T.creamPlane, T.cream, .48)]]);
   c.restore();
-  c.fillStyle = css(T.creamPlane, .41 * (1 - quarter));
+  c.fillStyle = css(T.creamPlane, .64 * (1 - .84 * quarter));
   c.fill(S([[-98, -133], [-60, -62], [-37, -35], [0,-21], [37,-35], [59,-65], [93,-101], [98,48], [-99,48]], .85));
   c.fillStyle = css(T.creamLit, .42);
   c.fill(S([[52, -213], [39, -155], [42, -165], [36, -133], [49, -151], [49, -141], [64, -177], [70, -215]], .35));
-  c.fillStyle = css(T.creamLit, .46 * quarter); c.fill(ell(13 * quarter, -88, 40 * slim, 48));
-  gradL(c, -44, -86, 2, -55, [[0, css(T.creamPlane,.19)], [1, css(T.creamPlane,0)]]);
+  c.fillStyle = css(T.creamLit, .39 * quarter); c.fill(ell(9 * quarter, -86, 42 * slim, 52));
+  gradL(c, -57, -86, 8, -55, [[0, css(T.creamPlane,.33)], [1, css(T.creamPlane,0)]]);
   c.restore();
   c.restore();
 }
@@ -2261,63 +2261,47 @@ function paintSuitThigh(c: C2, slim: number) {
   gradL(c, ...M([0, -85]), ...M([6, 26]), [[0,mixs(GEAR.suitLit,GEAR.suitTrim,.14)], [.51,GEAR.suitLit], [1,GEAR.suit]]);
   c.fillStyle = GEAR.suit; c.fill(H.plane); c.fill(wedge(M([10, -74]), M([24, -34]), M([21, 5]), 6, 0.6)); c.restore();
 }
-/** A haunch from the front (reference 01): an egg inside the body's outline (rig units on the body, the +x side,
- * before its width): drawn a little past the outline and cut by it, so its outer edge is the outline itself; its
- * inner edge runs beside the belly's cream, never over it. */
-const THIGH_FRONT_PTS: Pt[] = [[92, -113], [118, -106], [133, -80], [136, -50], [132, -18], [116, 8], [92, 19], [69, 13], [58, -13], [56, -42], [59, -79], [72, -102]];
+/** A haunch in the front view (01). The far side wraps behind the
+ * belly at the top first. The ankle tucks into the same foot on a turn. */
 const THIGH_FRONT_HIP: Pt = [78, -46];
-/** A front haunch's shapes in the body's frame: its outline; its shadow, ONE crescent where it turns under (reference
- * 01): from nothing halfway down its outer side, widest at its outer foot (a quarter of its width), on over the hind
- * paw and thin up its inner side beside the cream; its light, a cap on its top (the flank above it is in shadow, so
- * the top's edge reads). */
-function thighFrontParts(slim: number) {
-  const S = (pts: Pt[]) => smooth(slimX(pts, slim), true, 0.5);
-  return {
-    shape: S(THIGH_FRONT_PTS),
-    plane: S([[150, -58], [127, -54], [115, -38], [87, -19], [72, -21], [65, -36], [63.5, -54], [60, -66], [48, -66], [48, 40], [150, 40]]),
-    lit: S([[58, -84], [66, -102], [84, -116], [110, -106], [128, -86], [134, -70], [122, -80], [107, -93], [89, -100], [76, -95], [67, -84]]),
-  };
-}
-/** Paint a front haunch (origin the hip; the one on +x, the other its mirror) in the body's own frame, cut by the
- * body's outline. */
-function inFrontThigh(c: C2, slim: number, paint: (H: ReturnType<typeof thighFrontParts>) => void) {
+function frontThigh(slim: number, c: C2, away: number, paint: (shape: Path2D) => void) {
   c.save();
   c.translate(-THIGH_FRONT_HIP[0] * slim, -THIGH_FRONT_HIP[1]);
   c.clip(frontShape(slim));
-  paint(thighFrontParts(slim));
+  c.scale(slim, 1);
+  const p = new Path2D();
+  const x = 88 + 13 * away, y = -111 + 4 * away;
+  p.moveTo(x,y);
+  p.bezierCurveTo(120,y,136,-84,136,-57);
+  p.bezierCurveTo(136,-17,115,3,84,3);
+  p.bezierCurveTo(69,3,66,-7,61 + 2 * away,-23);
+  p.bezierCurveTo(51 + 56 * away,-48,46 + 23 * away,y,x,y);
+  paint(p);
   c.restore();
 }
-/** A haunch from the front: the body's own tone, told from the torso by its shadow crescent and the light on its top. */
 function paintThighFront(c: C2, f: FurPalette, slim: number, away = 0) {
   const T = furTones(f);
-  inFrontThigh(c, slim, (H) => {
-    if (away) {
-      // The near edge of this leg disappears behind the belly first
-      // at the top, then along a convex arc toward the far heel.
-      const x1 = [98,118,133,136,132,116,92,42,56,78,91,92];
-      H.shape = smooth(THIGH_FRONT_PTS.map(([x,y],i): Pt => [lerp(x,x1[i]!,away)*slim,y]),true,.52);
-    }
-    furMass(c, f, H.shape, -108, 12, { planes: [H.plane], lits: [H.lit] });
-    c.clip(H.shape);
-    gradL(c, 75, -90, 80, 5, [[0, css(f.light, 0)], [.4,css(T.plane,.55)], [1, css(f.deep, .9)]]);
-    c.fillStyle = css(T.crease,.31);
-    c.fill(smooth(slimX([[65,-95],[97,-119],[88,-64],[99,-27],[83,-4],[54,10]], slim),true,.5));
-    c.save(); c.clip(ell(111 * slim, -20, 30 * slim, 60, .26));
-    gradL(c, 99, -81, 99, -14, [[0, css(f.shade,.5)], [1, css(f.deep,.64)]]);
+  frontThigh(slim, c, away, shape => {
+    c.clip(shape);
+    gradL(c, 78, -114, 102, 9, [
+      [0,T.lit],[.33,T.mid],[.61,mixs(T.mid,T.plane,.35)],[1,T.crease],
+    ]);
+    c.save(); c.clip(ell(111,-46,30,48,.254));
+    gradL(c, 114,-98,89,-9,[[0,css(T.plane,.3)],[.47,css(T.crease,.45)],[1,css(f.deep,.65)]]);
     c.restore();
-    gradE(c, 121 * slim, -96, 45, 58, [[0, css(f.light,.89)], [1, css(f.light, 0)]]);
-    crescent(c, moved(frontShape(slim), -5, 6), mixs(f.light,f.tailStrand,.43));
-    c.fillStyle = css(f.deep, .83 * (1 - away));
-    c.fill(wedge([65*slim,-97], [46*slim,-53], [65*slim,-17], 2.7));
-    c.lineWidth = 2.1; c.strokeStyle = css(digitTone(f), .69); c.stroke(H.shape);
+    c.fillStyle = css(f.deep,.49);
+    c.fill(new Path2D('M46 -47 Q56 -27 86 -26 Q113 -28 137 -58 L147 19H38Z'));
+    gradE(c, 120,-100,40,49,[[0,css(T.rim,.69)], [1,css(T.rim,0)]]);
+    crescent(c, moved(frontShape(1), -5, 3), mixs(f.light,f.tailStrand,.35));
+    c.strokeStyle = css(digitTone(f), .36 + .41 * away); c.lineWidth = 2; c.stroke(shape);
   });
 }
-/** The suit's haunch from the front: the same shapes in the suit's two tones. */
 function paintSuitThighFront(c: C2, slim: number) {
-  inFrontThigh(c, slim, H => {
-    c.clip(H.shape);
-    gradE(c, 90 * slim, -77, 70, 86, [[0,mixs(GEAR.suitLit,GEAR.suitTrim,.13)], [.6,GEAR.suitLit], [1,GEAR.suit]], 0, true);
-    c.fillStyle = GEAR.suit; c.fill(H.plane);
+  frontThigh(slim,c,0,shape=>{
+    c.clip(shape);
+    gradE(c, 90, -77, 70, 86, [[0,mixs(GEAR.suitLit,GEAR.suitTrim,.13)], [.6,GEAR.suitLit], [1,GEAR.suit]], 0, true);
+    c.fillStyle = GEAR.suit;
+    c.fill(new Path2D('M48 -78 Q65 -32 83 -28 Q111 -22 146 -66 L144 40 H42Z'));
   });
 }
 /** A hind foot from the side (origin the heel; the foot along +x, its sole at y = +18): a short rounded wedge, higher
@@ -2352,14 +2336,14 @@ function paintFoot(c: C2, f: FurPalette, suit = false) {
 function paintFootFront(c: C2, f: FurPalette, turn = 0, suit = false) {
   const T = furTones(f);
   // Roll the toes toward the nose while keeping the heel and sole planted.
-  const a = 16 * turn, b = 12 * turn;
-  const foot = smooth([[-38 - .24 * a, -1], [-40, -12 + .36 * a], [-31.5, -24 + .58 * a], [-13, -29 + .29 * a], [13, -29], [31.5 + .25 * a, -24],
+  const a = 17.2 * turn, b = 13.5 * turn;
+  const foot = smooth([[-38 - .24 * a, -1], [-40, -12 + .36 * a], [-31.5, -24 + .58 * a], [-13, -29 + .23 * a], [13, -29], [31.5 + .25 * a, -24],
     [40 + .32 * a, -12], [37 + .4 * a, -1], [28 + .5 * a, 0],
     [14.6 + b, 0], [12.4 + b, -1.5], [10.2 + b, 0], [-10.2 + a, 0], [-12.4 + a, -1.5], [-14.6 + a, 0], [-28, 0]], true, .45);
   if (suit) return paintBoot(c, foot, 0);
-  c.fillStyle = css(T.crease,.81 * (1 - Math.max(0,turn))); c.fill(smooth([[-33.5, -19], [-19.5, -31], [0, -34.5], [19.5, -31], [33.5, -19], [17, -24], [0, -26], [-17, -24]], true, 0.5));
+  c.fillStyle = css(T.crease,.79 * (1 - Math.max(0,turn))); c.fill(smooth([[-34, -18], [-19.5, -30], [0, -32], [19.5, -30], [34, -18], [17, -24], [0, -26], [-17, -24]], true, 0.5));
   c.save(); c.clip(foot);
-  gradL(c, -10, -30, 5, 0, [[0, T.lit], [.57, pawTone(f)], [1, T.crease]]);
+  gradL(c, -10, -30, 5, 0, [[0, mixs(T.mid,T.lit,.75)], [.57, pawTone(f)], [1, T.crease]]);
   if (a > 0) gradL(c, -36, 0, 36, 0, [[0, css(f.deep,.97*turn)], [.58,css(f.deep,.21*turn)], [1,css(T.lit,.47*turn)]]);
   // Three rounds, each one catching the light above its crease. The
   // shadow of the sole tapers into the same notches as the toes.
@@ -2367,10 +2351,11 @@ function paintFootFront(c: C2, f: FurPalette, turn = 0, suit = false) {
   for (const x of [-27, 0, 27]) c.fill(ell(x + b, -5, 11, 15, .35));
   c.fillStyle = css(T.rim, .7);
   c.fill(wedge([-40 + a, -10], [-33 + a, -30], [-9 + a, -29], 2.8));
-  c.fill(wedge([11 + b, -6], [14 + b, -23], [22 + b, -24], 2.7));
+  c.fill(wedge([11 + b, -22], [19 + b, -30], [30 + b, -22], 1.96));
   c.fillStyle = digitTone(f);
-  c.fill(wedge([-20 + a, -25 + .28 * a], [-8 + a, -17], [-12.4 + a, .7], 2.9, .68));
-  c.fill(wedge([4 + b, -28], [16 + b, -16], [12.4 + b, .7], 3.2, .73));
+  c.fill(wedge([-22 + 1.57*a, -26 + .21 * a], [-11 + .67*a, -21], [-12.4 + a, .4], 2.25, .73));
+  c.fill(wedge([4 + 2.14*b, -29], [13 + .54*b, -24], [12.4 + b, .4], 2.38, .67));
+  c.strokeStyle = css(digitTone(f), .86); c.lineWidth = 1.65; c.stroke(foot);
   c.restore();
 }
 
@@ -4035,14 +4020,16 @@ export class Squirrel {
           const other = L === R.legF;
           // Narrow the receding haunch about its outside edge, so the
           // cream belly never peeks out on the wrong side of a leg.
-          const pivot = addP(L.hip, [(other ? .5 : 9.5) * this.slim * R.quarter, -6 - 5 * R.quarter]);
+          const pivot = addP(L.hip, [(other ? 4 : 10) * this.slim * R.quarter, -5.6 - 5 * R.quarter]);
           const a = P2.thighFront;
           const receding = !other && R.quarter && a && !g.suit;
           const thigh = receding ? st.redraw(a.w, a.h, a.ax * a.w, a.ay * a.h, this.res,
             c => paintThighFront(c, this.spec.fur, this.slim, R.quarter), a.rim, [a, R.quarter]) : g.suit ? P2.suitThighFront ?? a : a;
-          put(thigh, pivot, 0, {
-            sx: other ? -(1.14 + R.quarter * .2) : 1.14 - .24 * R.quarter,
-            sy: 1.126 + R.quarter * (other ? .214 : .07), srcRim: g.suit ? .28 : undefined,
+          // The downhill edge of a level thigh can cross a sloping
+          // floor even with the sole planted exactly on its mark.
+          put(thigh, pivot, L.footA, {
+            sx: other ? -(1.142 + R.quarter * .29) : 1.142 - .21 * R.quarter,
+            sy: 1.145 + R.quarter * (other ? .206 : .096), srcRim: g.suit ? .28 : undefined,
           });
         }
         // (flat on their soles: the sole is the art's lower edge)
@@ -4051,8 +4038,8 @@ export class Squirrel {
           c => paintFootFront(c, this.spec.fur, turn, g.suit), 0, [this, turn, g.suit]);
         const otherFoot = !turn || !feet ? feet : st.redraw(92, 40, 46, 38, this.res,
           c => paintFootFront(c, this.spec.fur, -.32 * turn, g.suit), 0, [this, -.32 * turn, g.suit]);
-        put(otherFoot, R.legF.heel, R.legF.footA, { sx: -(1 - .06 * turn), sy: 1 + .14 * turn });
-        put(feet, R.legN.heel, R.legN.footA, { sx: 1 + .35 * turn });
+        put(otherFoot, R.legF.heel, R.legF.footA, { sx: -(1 - .06 * turn), sy: 1 + .15 * turn });
+        put(feet, R.legN.heel, R.legN.footA, { sx: 1 + .35 * turn, sy: 1 + .11 * turn });
       }
       // (a raised forearm and its paw come toward us, in front of the head: startled's paws at the cheeks. They are
       // drawn again over the head, fading in while the wrist is still too low for the paw to reach the chin, so
