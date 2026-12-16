@@ -22,7 +22,7 @@ type Dressing = Omit<SqDrawOpts, 'scale' | 'depth' | 'screen' | 'clip'>;
 
 export class Cutout {
   readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
-  private image: THREE.WebGLRenderTarget;
+  readonly image: THREE.WebGLRenderTarget;
   private x: number;
   private y: number;
   private lens = cam();
@@ -52,6 +52,13 @@ export class Cutout {
       alphaTest: 0.01,
     });
     material.forceSinglePass = true;
+    // Stage lights can have zero alpha and positive RGB. Keep these
+    // additive pixels visible, but let the ordinary alpha test omit
+    // them in the shadow pass.
+    material.onBeforeCompile = s => {
+      s.fragmentShader = s.fragmentShader.replace('#include <alphatest_fragment>',
+        'if (diffuseColor.a < alphaTest && max(max(diffuseColor.r, diffuseColor.g), diffuseColor.b) < .0001) discard;');
+    };
     const plane = new THREE.PlaneGeometry(w, h).translate(w / 2 - this.x, this.y - h / 2, 0);
     this.mesh = new THREE.Mesh(plane, material);
     this.mesh.scale.setScalar(height / 520);
@@ -184,10 +191,10 @@ export class Cutout {
     );
   }
 
-  dispose() {
+  dispose(releaseImage = true) {
     this.mesh.removeFromParent();
     this.mesh.geometry.dispose();
     this.mesh.material.dispose();
-    this.image.dispose();
+    if (releaseImage) this.image.dispose();
   }
 }

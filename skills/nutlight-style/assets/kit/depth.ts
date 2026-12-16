@@ -3,7 +3,7 @@
 // still Y down, measured in its own drawing units from its own anchor.
 import * as THREE from 'three';
 import { SCALE } from '../engine/gl';
-import { bake, type Art } from './art';
+import { bake, BUDGET, type Art } from './art';
 import { Cutout, type CutoutOptions } from './cutout';
 import { Stage } from './stage';
 import { walkTo } from './squirrel';
@@ -14,6 +14,8 @@ export interface PlaceOptions {
    * fixed leaves rotation to you. ground lays the art on the XZ plane. */
   facing?: 'upright' | 'camera' | 'fixed' | 'ground';
   order?: number;
+  /** Distant artwork beyond the floor, before its shadows and steps. */
+  backdrop?: boolean;
   castShadow?: boolean;
   /** Glass, mist or a feathered light. Don't block what's behind the veil. */
   soft?: boolean;
@@ -77,8 +79,8 @@ export class DepthStage extends Stage {
     else if (face === 'camera') this.facing.push(piece);
     else if (face === 'upright') this.upright.push(piece);
     piece.position.set(...at);
-    piece.renderOrder = o.order ?? (face === 'ground' ? -20 : 0);
-    piece.castShadow = o.castShadow ?? (face !== 'ground' && !o.soft);
+    piece.renderOrder = o.order ?? (o.backdrop ? -30 : face === 'ground' ? -20 : 0);
+    piece.castShadow = o.castShadow ?? (face !== 'ground' && !o.soft && !o.backdrop);
     this.world.add(piece);
     return piece;
   }
@@ -89,9 +91,10 @@ export class DepthStage extends Stage {
     if (!g) this.pieces.set(art, (g = planeOf(art)));
     let group = this.paints.get(art.tex);
     if (!group) this.paints.set(art.tex, (group = new Map()));
-    // Draw the floor first. A projected toe on the near side of a step
-    // can land below the body's pivot in the picture.
-    const soft = o.soft ?? o.facing === 'ground';
+    // A solid floor hides the lower edges of distant art. For a flat
+    // projected footfall below the card pivot, use a soft floor with
+    // backdrop scenery. It leaves the depth buffer to the actors.
+    const soft = !!o.soft;
     const key = art.srcMode + (soft ? 2 : 0);
     let m = group.get(key);
     if (!m) group.set(key, (m = paper(art, soft)));
@@ -102,6 +105,11 @@ export class DepthStage extends Stage {
   /** A live drawing. Repaint it each frame with draw or paint. */
   cutout(height: number, at: XYZ, o: CutoutOptions & { facing?: PlaceOptions['facing']; contact?: number } = {}) {
     const card = new Cutout(height, o);
+    // Live drawings participate in the Stage's export eviction policy.
+    // One repaint repopulates a released target on a seek back here.
+    const pixels = card.image.width * card.image.height;
+    BUDGET.texels += pixels;
+    this.own(card.image, pixels);
     this.add(card.mesh, at, o);
     this.cards.push(card);
     const w = o.contact ?? height * 0.79;
@@ -201,7 +209,7 @@ export class DepthStage extends Stage {
     }
   }
   override dispose() {
-    for (const card of this.cards) card.dispose();
+    for (const card of this.cards) card.dispose(false);
     for (const g of this.pieces.values()) g.dispose();
     for (const group of this.paints.values()) for (const m of group.values()) m.dispose();
     this.light?.shadow.dispose();

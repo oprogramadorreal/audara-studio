@@ -460,3 +460,37 @@ export const flare = (t: number, t0: number, hl = 0.35) => (t < t0 ? 0 : Math.ex
 /** Fade in/out window. */
 export const fadeIn = (t: number, a: number, d = 0.4) => prog(t, a, a + d, (x) => x * x * (3 - 2 * x));
 
+/** A small flame for a candle, torch, lantern or signal. The tongues
+ * share one silhouette and bend independently from the wick. */
+export class Flame {
+  private shape = bake(96,154,c=>{
+    c.fillStyle='#ffffff';
+    c.fill(new Path2D('M47 152 C-11 148 8 88 27 66 Q28 90 36 83 C60 52 18 42 51 2 C43 31 99 58 71 99 Q84 99 87 80 C102 117 83 153 47 152Z'));
+  },{anchor:[.49,152/154],rim:0});
+  constructor(private hot:Col, private core:Col, private edge:Col) {}
+  draw(st:Stage,x:number,y:number,height:number,t:number,
+    o: DrawOpts & {wind?:number;sparks?:number;seed?:number;gain?:number}={}){
+    if(!(height>0&&(o.alpha??1)>0))return;
+    const seed=o.seed??0, a=t*8+seed*32.7;
+    const w=o.wind??0, flicker=.13*Math.sin(a)+.05*Math.sin(a*1.83);
+    const scale=height/152, base={depth:o.depth,screen:o.screen,haze:o.haze,clip:o.clip,alpha:o.alpha};
+    const power=(o.gain??1)*(1+flicker*.4);
+    st.glow(x,y-height*.4,height*1.68,this.edge,{...base, gain:.33*power});
+    for(let i=0;i<4;i++){
+      const phase=a+3.72*i, side=i<2?i*2-1:0;
+      const sy=(i<2?.6:i===2?1:.49)+.093*Math.cos(phase)+.086*Math.sin(phase*1.37);
+      st.sprite(this.shape,x+side*height*.19,y-Math.abs(side)*height*.055,{...base,
+        flat:1,tint:i<2?this.edge:i===2?this.hot:this.core,gain:(i===3?1.31:1)*power,
+        sx:scale*(i%2?-.66:.84),sy:sy*scale,rot:side*.27+w*.15,
+        bend:w+.35*Math.sin(phase)+.15*Math.cos(phase*.61)});
+    }
+    st.glow(x,y-height*.27,height*.83,this.hot,{...base,gain:.39*power});
+    for(let i=0;i<(o.sparks??7);i++){
+      const u=mod(t*(.65+.61*hash(i,seed))+hash(i+419,seed),1);
+      const dx=(hash(i+74,seed)-.5)*(.53+u*.3)+Math.sin(a*.54+i)*.09+w*u;
+      st.disc(x+height*dx,y-height*(.44+u*1.34),height*(.008+.023*hash(i+8,seed)),this.core,
+        {...base,alpha:(o.alpha??1)*Math.sin(Math.PI*u),gain:2*power});
+    }
+  }
+}
+

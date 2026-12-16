@@ -272,7 +272,7 @@ export class Stage implements ArtOwner {
   /** a screen-space magnifier applied after projection (withMagnify) */
   private mag: { x: number; y: number; m: number } | null = null;
   /** the baked textures this stage's scene made (bake / Atlas / label … register themselves) */
-  private owned: { tex: THREE.Texture; texels: number }[] = [];
+  private owned: (THREE.Texture | THREE.WebGLRenderTarget)[] = [];
   /** physical texels baked by this scene */
   texels = 0;
   private disposed = false; private warned = false;
@@ -325,8 +325,8 @@ export class Stage implements ArtOwner {
     return a;
   }
   /** (called by bake / Atlas) a texture this stage's scene made */
-  own(tex: THREE.Texture, texels: number) {
-    this.owned.push({ tex, texels });
+  own(tex: THREE.Texture | THREE.WebGLRenderTarget, texels: number) {
+    this.owned.push(tex);
     this.texels += texels;
     const budget = TEXEL_BUDGET.perScene * SCALE * SCALE;
     if (!this.warned && this.texels > budget) {
@@ -336,7 +336,7 @@ export class Stage implements ArtOwner {
   }
   /** Free this scene's baked textures on the GPU (call it from the scene's dispose()). */
   dispose() {
-    for (const o of this.owned) o.tex.dispose();
+    for (const resource of this.owned) resource.dispose();
     if (!this.disposed) BUDGET.texels -= this.texels;
     this.strip?.dispose();
     this.drawings.clear();
@@ -355,7 +355,7 @@ export class Stage implements ArtOwner {
     const cap = TEXEL_BUDGET.resident * SCALE * SCALE;
     while (sum > cap && LRU.length > 2) {
       const old = LRU.shift()!;
-      for (const o of old.owned) o.tex.dispose();
+      for (const resource of old.owned) resource.dispose();
       for (const pool of old.drawings.values()) pool.ready = 0;
       sum -= old.texels;
     }

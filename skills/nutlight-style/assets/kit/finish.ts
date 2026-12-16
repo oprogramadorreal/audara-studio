@@ -4,6 +4,7 @@ import { css, mixs } from './color';
 import { ell, lgrad, rgrad } from './props';
 import { rr } from './art';
 import type { Rig } from './light';
+import { mulberry32 } from '../engine/util';
 
 export type C2 = CanvasRenderingContext2D;
 type Fill = string | CanvasGradient;
@@ -53,5 +54,80 @@ export function band(c: C2, x: number, y: number, rx: number, ry: number, h: num
   c.fillStyle = side; c.fill(p);
   c.fillStyle = face; c.fill(ell(0,0,rx,ry));
   c.strokeStyle = edge; c.lineWidth = Math.max(1, rx * .008); c.stroke(ell(0,0,rx,ry));
+  c.restore();
+}
+
+type Box = readonly [number, number, number, number];
+export interface ReliefOptions {
+  /** Width of the edge turned to the light, in drawing units. */
+  edge?:number;
+  /** How deeply the far side falls into the local shadow. */
+  shade?:number;
+  /** Cut into a surface, e.g. the well a button sits in. */
+  inset?:boolean;
+  /** A band of reflected light on a polished surface. */
+  gloss?:number;
+  /** Optional colour for the facet towards the key. */
+  lit?:string;
+  /** Extra drawing clipped to this silhouette, under the bevel. */
+  detail?:(c:C2)=>void;
+}
+
+/** Shade any closed silhouette in its location's light. Use a few paths
+ * from the large masses down to the details. The lit and dark crescents
+ * are made by moving the original path, so they also fit curved edges. */
+export function relief(c:C2,R:Rig,path:Path2D,[x,y,w,h]:Box,color:string,o:ReliefOptions={}) {
+  const {edge=Math.min(w,h)*.058,shade=.47,gloss=0,inset=false}=o;
+  const [lx,ly]=R.L;
+  const lit=o.lit??mixs(color,R.hex.key,.46), dark=mixs(color,R.hex.shadow,shade);
+  const cx=x+w*.5,cy=y+h*.5, r=(Math.abs(lx)*w+Math.abs(ly)*h)*.5;
+  const dx=lx*r,dy=ly*r;
+  c.save();
+  c.fillStyle=lgrad(c,cx+dx,cy+dy,cx-dx,cy-dy,[[0,lit],[.34,mixs(color,lit,.23)],[.54,color],[1,dark]]);
+  c.fill(path);c.clip(path);
+  if(o.detail){c.save();o.detail(c);c.restore()}
+  if(gloss>0){
+    const sheen=mixs(lit,R.c.paper,.69);
+    c.fillStyle=lgrad(c,x,y,x+w,y+h*.54,[[0,css(sheen,0)],[.22,css(sheen,.32*gloss)],
+      [.221,css(sheen,.65*gloss)],[.263,css(sheen,.3*gloss)],[.264,css(sheen,0)],
+      [.61,css(sheen,0)],[.611,css(sheen,.38*gloss)],[.78,css(sheen,0)]]);
+    c.fillRect(x,y,w,h);
+  }
+  if(edge>0){
+    // A translated silhouette removed from the enclosing rectangle.
+    const lip=(by:number,fill:string)=>{
+      const cut=new Path2D();
+      cut.rect(x-1,y-1,w+2,h+2);
+      cut.addPath(path,{e:-by*lx,f:-by*ly});
+      c.fillStyle=fill;c.fill(cut,'evenodd');
+    };
+    const s=inset?-1:1;
+    lip(-s*edge*1.78,css(mixs(dark,R.c.ink,.36),.49));
+    lip(s*edge,css(lit,.82));
+    lip(s*edge*.26,css(mixs(lit,R.c.paper,.72),.83));
+  }
+  c.restore();
+}
+
+/** Staggered courses of tile, stone, panels or boards. A front-facing
+ * wall, a ground painting in perspective, or the inside of a relief.
+ * Seed the variation once in the painter, never in the frame loop. */
+export function paving(c:C2,R:Rig,[x,y,w,h]:Box,color:string,o:{
+  cols?:number;rows?:number;gap?:number;stagger?:number;variation?:number;
+  seed?:number;gloss?:number;edge?:number;round?:number;
+}={}){
+  const {cols=12,rows=8,stagger=.5,variation=.18,seed=29}=o;
+  const dx=w/cols,dy=h/rows,g=o.gap??Math.min(dx,dy)*.02;
+  const rnd=mulberry32(seed);
+  c.save();
+  c.beginPath();c.rect(x,y,w,h);c.clip();
+  c.fillStyle=mixs(color,R.hex.shadow,.65);c.fillRect(x,y,w,h);
+  for(let i=0;i<rows;i++)for(let j=-1;j<cols;j++){
+    const value=rnd()-.49;
+    const tone=mixs(color,value>0?R.hex.key:R.hex.shadow,Math.abs(value)*2*variation);
+    const rect:Box=[x+dx*(j+(i%2)*stagger)+g*.5,y+i*dy+g*.5,dx-g,dy-g];
+    const tile=rr(...rect,o.round??g);
+    relief(c,R,tile,rect,tone,{shade:.18,gloss:o.gloss,edge:o.edge??Math.min(dx,dy)*.035});
+  }
   c.restore();
 }
