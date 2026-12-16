@@ -8,6 +8,7 @@ export * from './structures';
 export * from './instruments';
 export * from './gallery';
 export * from './readout';
+export * from './worktop';
 export * from './exhibit';
 export * from './vista';
 export * from './valley';

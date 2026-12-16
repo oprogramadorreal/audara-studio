@@ -5,18 +5,30 @@ import { polyPath, rr, type Art, type Pt } from './art';
 import { mixs, css } from './color';
 import { bakeAt, ell, lgrad, paintBookRow, paintDeskLamp, paintSmallPlant } from './props';
 import { paintRack } from './structures';
+import { paintOpening, paintWorkstation } from './worktop';
 import { paintReadout } from './readout';
 import { metal, pool, strip, type C2 } from './finish';
 import type { Rig } from './light';
 import type { Stage } from './stage';
 
+type Bay = 'racks' | 'offices' | 'lab';
 export interface GalleryOptions {
   /** An open colonnade leaves the view through its windows to the scene. */
-  wall?: 'racks' | 'offices' | 'open';
+  wall?: Bay | 'open';
+  /** Replace individual bays (row 0 at the floor, column 0 at cx).
+   * Paint in a local 300 by 320 box. Return true to keep the artwork,
+   * or a stock kind to select it. An open gallery has no bays. */
+  bay?: (c: C2, row: number, column: number, seed: number) => boolean | Bay | void;
+  /** Set dressing or equipment in front of the guard rails. Origin
+   * at the centre of the floor along the wall, still in stage units. */
+  furnish?: (c: C2) => void;
   /** Centre of the curve, horizon and foot of the wall at its deepest point. */
-  cx?: number; horizon?: number; floor?: number;
+  cx?: number;
+  horizon?: number;
+  floor?: number;
   /** Distance between floors at the centre and number of bays across the view. */
-  pitch?: number; bays?: number;
+  pitch?: number;
+  bays?: number;
   /** Stair on the right (+1) or left (-1). */
   stairs?: 1 | -1 | false;
   seed?: number;
@@ -25,110 +37,235 @@ export interface GalleryOptions {
 }
 
 function plan(o: GalleryOptions) {
-  const cx = o.cx ?? 908, horizon = o.horizon ?? 754, floor = o.floor ?? 852;
-  const pitch = Math.max(120,o.pitch ?? 320), radius = 1080, step = 1.48 / clamp(o.bays ?? 5.5, 3, 14);
+  const cx = o.cx ?? 908,
+    horizon = o.horizon ?? 754,
+    floor = o.floor ?? 852;
+  const pitch = Math.max(120, o.pitch ?? 320),
+    radius = 1080,
+    step = 1.48 / clamp(o.bays ?? 5.5, 3, 14);
   const project = (x: number, y: number) => horizon + (y - horizon) * Math.sqrt(1 + ((x - cx) / radius) ** 2);
-  const edge = (i: number) => cx + radius * Math.tan((i - .5) * step);
+  const edge = (i: number) => cx + radius * Math.tan((i - 0.5) * step);
   return { cx, horizon, floor, pitch, radius, step, project, edge };
 }
 
 type Plan = ReturnType<typeof plan>;
-type Lamp = { x:number; y:number; seed:number; warm:boolean };
+type Lamp = { x: number; y: number; seed: number; warm: boolean };
 
 /** One bay in its own coordinates. A rack sits in a recess and an office
  * has its own pool of light behind a second layer of glass. */
-function bay(c: C2, R: Rig, kind: 'racks' | 'offices', seed: number, width: number, height: number) {
-  const k = R.c, dark = k.structDeep, lamp = k.windowWarm, rnd = mulberry32(seed);
-  const wall = mixs(k.struct,k.hubBg,.55), amber = mixs(k.led,k.lampLight,.46);
+function bay(c: C2, R: Rig, kind: Bay, seed: number, width: number, height: number) {
+  const k = R.c,
+    dark = k.structDeep,
+    lamp = k.windowWarm,
+    rnd = mulberry32(seed);
+  const wall = mixs(k.struct, k.hubBg, 0.55),
+    amber = mixs(k.led, k.lampLight, 0.46);
   const lamps: Lamp[] = [];
-  c.save(); c.scale(width/300,height/320);
-  c.fillStyle = lgrad(c,0,0,0,320,[[0,dark],[.32,wall],[1,k.metal]]);
-  c.fillRect(-1,0,302,323);
+  c.save();
+  c.scale(width / 300, height / 320);
+  c.fillStyle = lgrad(c, 0, 0, 0, 320, [
+    [0, dark],
+    [0.32, wall],
+    [1, k.metal],
+  ]);
+  c.fillRect(-1, 0, 302, 323);
   if (kind === 'racks') {
-    const count = rnd() > .64 ? 3 : 4, instrument = rnd()<.32;
-    c.fillStyle = dark; c.fill(rr(15,31,270,302,18));
-    c.save(); c.translate(21,45);
-    for (let n=0; n<count; n++) {
-      const w = 258/count;
-      c.save(); c.translate(w*n,275);
+    const count = rnd() > 0.64 ? 3 : 4,
+      instrument = rnd() < 0.32;
+    c.fillStyle = dark;
+    c.fill(rr(15, 31, 270, 302, 18));
+    c.save();
+    c.translate(21, 45);
+    for (let n = 0; n < count; n++) {
+      const w = 258 / count;
+      c.save();
+      c.translate(w * n, 275);
       if (instrument && n === 0) {
-        const screen = w*2-5;
-        c.fillStyle = k.bezel; c.fill(rr(0,-266,screen,256,9));
-        c.translate(6,-251); c.fillStyle = k.screen; c.fill(rr(0,0,screen-12,234,6));
-        paintReadout(c,R,screen-12,234,{diagram:rnd()>.36?'orbit':'network',seed});
-        pool(c,screen*.5,84,screen*.75,160,k.slot,.21);
+        const screen = w * 2 - 5;
+        c.fillStyle = k.bezel;
+        c.fill(rr(0, -266, screen, 256, 9));
+        c.translate(6, -251);
+        c.fillStyle = k.screen;
+        c.fill(rr(0, 0, screen - 12, 234, 6));
+        paintReadout(c, R, screen - 12, 234, { diagram: rnd() > 0.36 ? 'orbit' : 'network', seed });
+        pool(c, screen * 0.5, 84, screen * 0.75, 160, k.slot, 0.21);
         n++;
       } else {
-        const data = paintRack(c,R,w-4,274,{ d:5, rows:2+Math.floor(rnd()*2), strip:'none',
-          warm:.16+.21*rnd(), density:.49+.5*rnd(), seed:seed*7+n });
-        const p = data.lights[Math.floor(hash(seed,n)*data.lights.length)];
-        if (p) lamps.push({x:width*(21+w*n+p.x+p.w*.5)/300, y:height*(320+p.y+p.h*.5)/320,
-          seed:seed*11+n,warm:p.warm});
+        const data = paintRack(c, R, w - 4, 274, {
+          d: 5,
+          rows: 2 + Math.floor(rnd() * 2),
+          strip: 'none',
+          warm: 0.16 + 0.21 * rnd(),
+          density: 0.49 + 0.5 * rnd(),
+          seed: seed * 7 + n,
+        });
+        const p = data.lights[Math.floor(hash(seed, n) * data.lights.length)];
+        if (p)
+          lamps.push({
+            x: (width * (21 + w * n + p.x + p.w * 0.5)) / 300,
+            y: (height * (320 + p.y + p.h * 0.5)) / 320,
+            seed: seed * 11 + n,
+            warm: p.warm,
+          });
       }
       c.restore();
     }
     c.restore();
-    c.fillStyle = lgrad(c,0,0,0,320,[[0,css(dark,.68)],[.4,css(wall,.11)],[1,css(k.struct,.32)]]);
-    c.fillRect(15,0,270,320);
-    c.fillStyle = k.metal; c.fill(rr(31,28,235,14,5));
-    strip(c,44,32,35+90*rnd(),4,k.slot,k.paper);
-  } else {
-    const warm = rnd() < .71;
-    const lit = warm ? mixs(k.wallLit,lamp,.43) : k.metalLit;
-    const shade = warm ? mixs(k.woodDark,k.metal,.41) : k.module;
-    c.save(); c.clip(rr(7,31,286,292,24));
-    c.fillStyle = lgrad(c,0,0,0,320,[[0,shade],[.29,lit],[.73,mixs(lit,shade,.43)],[1,shade]]);
-    c.fillRect(0,20,300,303);
-    c.fillStyle = css(shade,.43);
-    c.fill(polyPath([[0,0],[300,0],[300,62],[65,93],[0,83]]));
-    c.fillRect(4,96,25,224); c.fillRect(235,72,11,239);
-    if (rnd()>.42) {
-      c.save(); c.translate(52,170); paintBookRow(c,R,165,44,seed);
-      c.fillStyle = shade; c.fillRect(-3,0,173,7); c.restore();
-    } else {
-      c.fillStyle = css(k.paper,.15); c.fillRect(75,145,127,95);
-      c.fillStyle = css(k.ink,.3); c.fillRect(86,166,93,4); c.fillRect(86,182,48,4);
-    }
-    for (const x of [58,203]) {
-      pool(c,x,80,113,111,lit,.54);
-      c.fillStyle = k.lampLight; c.fill(ell(x,67,23,6));
-    }
-    c.fillStyle = shade; c.fillRect(25,254,251,13); c.fillRect(43,262,8,70); c.fillRect(239,262,8,70);
+    c.fillStyle = lgrad(c, 0, 0, 0, 320, [
+      [0, css(dark, 0.68)],
+      [0.4, css(wall, 0.11)],
+      [1, css(k.struct, 0.32)],
+    ]);
+    c.fillRect(15, 0, 270, 320);
+    c.fillStyle = k.metal;
+    c.fill(rr(31, 28, 235, 14, 5));
+    strip(c, 44, 32, 35 + 90 * rnd(), 4, k.slot, k.paper);
+  } else if (kind === 'lab') {
     c.save();
-    if (rnd()<.5) { c.translate(300,0); c.scale(-1,1); }
-    const n = rnd()<.42 ? 2 : 1;
-    for (let i=0; i<n; i++) {
-      c.save(); c.translate(53+94*i,184+3*i);
-      c.fillStyle = k.device; c.fillRect(40,44,6,26); c.fill(rr(-3,-3,94,61,5));
-      c.fillStyle = k.screen; c.fillRect(0,0,88,55);
-      paintReadout(c,R,88,55,{diagram:i===1?'orbit':'code',seed});
-      pool(c,43,25,120,75,k.slot,.37);
+    c.translate(8, 23);
+    const w = 290,
+      h = 290,
+      cool = rnd() > 0.64;
+    paintOpening(c, R, w, h, {
+      edge: 21,
+      radius: 48,
+      light: cool ? k.slot : k.windowWarm,
+      divisions: cool ? 3 : 2,
+      glass: 0.34,
+      inside: (q) => {
+        q.fillStyle = lgrad(q, 0, 0, 0, h, [
+          [0, dark],
+          [0.32, k.module],
+          [0.85, wall],
+          [1, k.metalLit],
+        ]);
+        q.fillRect(0, 0, w, h);
+        q.fillStyle = css(k.metalLit, 0.31);
+        q.fillRect(0, 52, 298, 7);
+        q.fillStyle = k.device;
+        q.fillRect(0, 59, 298, 7);
+        for (let i = 0; i < 7; i++) {
+          const x = 36 + 32 * i,
+            y = 72 + Math.round(72 * rnd());
+          strip(q, x, y, 4 + 31 * rnd(), 4, rnd() > 0.5 ? k.led : k.holo, k.paper);
+        }
+        q.translate(141, 284);
+        paintWorkstation(q, R, 288, { seed, plant: rnd() > 0.46, shift: 12 });
+      },
+    });
+    c.restore();
+  } else {
+    const warm = rnd() < 0.71;
+    const lit = warm ? mixs(k.wallLit, lamp, 0.43) : k.metalLit;
+    const shade = warm ? mixs(k.woodDark, k.metal, 0.41) : k.module;
+    c.save();
+    c.clip(rr(7, 31, 286, 292, 24));
+    c.fillStyle = lgrad(c, 0, 0, 0, 320, [
+      [0, shade],
+      [0.29, lit],
+      [0.73, mixs(lit, shade, 0.43)],
+      [1, shade],
+    ]);
+    c.fillRect(0, 20, 300, 303);
+    c.fillStyle = css(shade, 0.43);
+    c.fill(
+      polyPath([
+        [0, 0],
+        [300, 0],
+        [300, 62],
+        [65, 93],
+        [0, 83],
+      ])
+    );
+    c.fillRect(4, 96, 25, 224);
+    c.fillRect(235, 72, 11, 239);
+    if (rnd() > 0.42) {
+      c.save();
+      c.translate(52, 170);
+      paintBookRow(c, R, 165, 44, seed);
+      c.fillStyle = shade;
+      c.fillRect(-3, 0, 173, 7);
+      c.restore();
+    } else {
+      c.fillStyle = css(k.paper, 0.15);
+      c.fillRect(75, 145, 127, 95);
+      c.fillStyle = css(k.ink, 0.3);
+      c.fillRect(86, 166, 93, 4);
+      c.fillRect(86, 182, 48, 4);
+    }
+    for (const x of [58, 203]) {
+      pool(c, x, 80, 113, 111, lit, 0.54);
+      c.fillStyle = k.lampLight;
+      c.fill(ell(x, 67, 23, 6));
+    }
+    c.fillStyle = shade;
+    c.fillRect(25, 254, 251, 13);
+    c.fillRect(43, 262, 8, 70);
+    c.fillRect(239, 262, 8, 70);
+    c.save();
+    if (rnd() < 0.5) {
+      c.translate(300, 0);
+      c.scale(-1, 1);
+    }
+    const n = rnd() < 0.42 ? 2 : 1;
+    for (let i = 0; i < n; i++) {
+      c.save();
+      c.translate(53 + 94 * i, 184 + 3 * i);
+      c.fillStyle = k.device;
+      c.fillRect(40, 44, 6, 26);
+      c.fill(rr(-3, -3, 94, 61, 5));
+      c.fillStyle = k.screen;
+      c.fillRect(0, 0, 88, 55);
+      paintReadout(c, R, 88, 55, { diagram: i === 1 ? 'orbit' : 'code', seed });
+      pool(c, 43, 25, 120, 75, k.slot, 0.37);
       c.restore();
     }
-    c.save(); c.translate(243,254);
-    if (n===1 && rnd()>.46) paintDeskLamp(c,R,.79);
-    else paintSmallPlant(c,R,n===1?1.22:.62,seed);
+    c.save();
+    c.translate(243, 254);
+    if (n === 1 && rnd() > 0.46) paintDeskLamp(c, R, 0.79);
+    else paintSmallPlant(c, R, n === 1 ? 1.22 : 0.62, seed);
     c.restore();
-    c.translate(rnd()*108,0);
-    c.fillStyle = k.chair; c.fill(rr(44,223,52,79,13)); c.fillRect(64,272,9,51);
+    c.translate(rnd() * 108, 0);
+    c.fillStyle = k.chair;
+    c.fill(rr(44, 223, 52, 79, 13));
+    c.fillRect(64, 272, 9, 51);
     c.restore();
-    c.fillStyle = css(k.paper,.12); c.fill(polyPath([[118,23],[192,23],[40,335],[-34,335]]));
+    c.fillStyle = css(k.paper, 0.12);
+    c.fill(
+      polyPath([
+        [118, 23],
+        [192, 23],
+        [40, 335],
+        [-34, 335],
+      ])
+    );
     c.fillStyle = k.metal;
-    for (const x of [9,98,200,282]) c.fillRect(x,27,5,300);
+    for (const x of [9, 98, 200, 282]) c.fillRect(x, 27, 5, 300);
     c.restore();
-    strip(c,28,29,244,6,lamp,k.paper);
+    strip(c, 28, 29, 244, 6, lamp, k.paper);
   }
-  const shade = mixs(k.metal,k.structDeep,.56);
-  c.fillStyle = lgrad(c,0,0,42,0,[[0,dark],[.26,shade],[.38,k.metal],[.83,k.module],[1,dark]]);
-  c.fillRect(-6,6,43,312);
-  c.fillStyle = css(k.metalLit,.41); c.fillRect(8,2,2,299);
-  c.fillStyle = k.metal; c.fill(rr(-11,28,53,19,8));
-  c.fillStyle = dark; c.fill(rr(-4,37,40,12,6));
-  if (rnd()>.24) {
-    strip(c,4,65,26,8,amber,k.paper); strip(c,14,70,7,38+88*rnd(),amber,k.paper);
-    pool(c,17,64,82,90,lamp,.4);
+  const shade = mixs(k.metal, k.structDeep, 0.56);
+  c.fillStyle = lgrad(c, 0, 0, 42, 0, [
+    [0, dark],
+    [0.26, shade],
+    [0.38, k.metal],
+    [0.83, k.module],
+    [1, dark],
+  ]);
+  c.fillRect(-6, 6, 43, 312);
+  c.fillStyle = css(k.metalLit, 0.41);
+  c.fillRect(8, 2, 2, 299);
+  c.fillStyle = k.metal;
+  c.fill(rr(-11, 28, 53, 19, 8));
+  c.fillStyle = dark;
+  c.fill(rr(-4, 37, 40, 12, 6));
+  if (rnd() > 0.24) {
+    strip(c, 4, 65, 26, 8, amber, k.paper);
+    strip(c, 14, 70, 7, 38 + 88 * rnd(), amber, k.paper);
+    pool(c, 17, 64, 82, 90, lamp, 0.4);
   }
-  c.fillStyle = css(dark,.83); c.fillRect(-6,280,43,4);
+  c.fillStyle = css(dark, 0.83);
+  c.fillRect(-6, 280, 43, 4);
   c.restore();
   return lamps;
 }
@@ -136,196 +273,315 @@ function bay(c: C2, R: Rig, kind: 'racks' | 'offices', seed: number, width: numb
 /** Draw a curving ribbon between two heights, following the wall even
  * between the projected bay corners. */
 function ribbon(c: C2, g: Plan, y: number, h: number, col: string | CanvasGradient, a = -480, b = 2400) {
-  const p = new Path2D(), steps = Math.max(1,Math.ceil((b-a)/32));
-  for (let i=0; i<=steps; i++) {
-    const x = lerp(a,b,i/steps); p.lineTo(x,g.project(x,y));
+  const p = new Path2D(),
+    steps = Math.max(1, Math.ceil((b - a) / 32));
+  for (let i = 0; i <= steps; i++) {
+    const x = lerp(a, b, i / steps);
+    p.lineTo(x, g.project(x, y));
   }
-  for (let i=steps; i>=0; i--) {
-    const x = lerp(a,b,i/steps); p.lineTo(x,g.project(x,y+h));
+  for (let i = steps; i >= 0; i--) {
+    const x = lerp(a, b, i / steps);
+    p.lineTo(x, g.project(x, y + h));
   }
-  p.closePath(); c.fillStyle = col; c.fill(p);
+  p.closePath();
+  c.fillStyle = col;
+  c.fill(p);
 }
 
 function landing(c: C2, R: Rig, g: Plan, y: number, open: boolean, seed: number) {
-  const k = R.c, depth = open ? 34 : 45;
-  const deep = open ? mixs(k.structDeep,k.wallLit,.68) : k.structDeep;
-  const surface = open ? k.deck : k.metal, reflection = open ? k.structLit : k.metalLit;
-  const steel = lgrad(c,-200,0,2140,0,[[0,surface],[.23,mixs(surface,deep,.48)],[.45,surface],
-    [.54,mixs(surface,reflection,.33)],[.72,mixs(surface,deep,.27)],[.89,mixs(surface,reflection,.45)],[1,surface]]);
-  const rim = mixs(k.windowWarm,k.lampLight,.56);
+  const k = R.c,
+    depth = open ? 34 : 45;
+  const deep = open ? mixs(k.structDeep, k.wallLit, 0.68) : k.structDeep;
+  const surface = open ? k.deck : k.metal,
+    reflection = open ? k.structLit : k.metalLit;
+  const steel = lgrad(c, -200, 0, 2140, 0, [
+    [0, surface],
+    [0.23, mixs(surface, deep, 0.48)],
+    [0.45, surface],
+    [0.54, mixs(surface, reflection, 0.33)],
+    [0.72, mixs(surface, deep, 0.27)],
+    [0.89, mixs(surface, reflection, 0.45)],
+    [1, surface],
+  ]);
+  const rim = mixs(k.windowWarm, k.lampLight, 0.56);
   // The deeper soffit is visible only from below, narrowing toward the horizon.
-  const under = clamp((g.horizon-y)/14,0,52);
-  ribbon(c,g,y,depth+under,deep);
-  ribbon(c,g,y+depth,under*.7,mixs(surface,deep,.57));
-  ribbon(c,g,y,depth,steel);
-  ribbon(c,g,y+depth*.94,2,css(reflection,.56));
-  ribbon(c,g,y-3,4,reflection);
-  if (open) ribbon(c,g,y+23,4,rim);
-  const n = Math.ceil(1.2/g.step);
-  for (let i=-n; i<=n; i++) {
-    const x = g.edge(i), end = g.edge(i+1), w = end-x;
-    if (w<=0 || x>2390 || end< -470) continue;
-    const h = g.project(x,y+depth)-g.project(x,y);
-    c.fillStyle = css(deep,.7); c.fillRect(x,g.project(x,y),2,h);
+  const under = clamp((g.horizon - y) / 14, 0, 52);
+  ribbon(c, g, y, depth + under, deep);
+  ribbon(c, g, y + depth, under * 0.7, mixs(surface, deep, 0.57));
+  ribbon(c, g, y, depth, steel);
+  ribbon(c, g, y + depth * 0.94, 2, css(reflection, 0.56));
+  ribbon(c, g, y - 3, 4, reflection);
+  if (open) ribbon(c, g, y + 23, 4, rim);
+  const n = Math.ceil(1.2 / g.step);
+  for (let i = -n; i <= n; i++) {
+    const x = g.edge(i),
+      end = g.edge(i + 1),
+      w = end - x;
+    if (w <= 0 || x > 2390 || end < -470) continue;
+    const h = g.project(x, y + depth) - g.project(x, y);
+    c.fillStyle = css(deep, 0.7);
+    c.fillRect(x, g.project(x, y), 2, h);
     if (!open) {
-      const u = x+w*.35, v = x+w*.65;
-      ribbon(c,g,y+12,14,css(deep,.58),u-3,v+3);
-      ribbon(c,g,y+14,10,rim,u,v);
-      pool(c,(u+v)/2,g.project((u+v)/2,y+18),.37*w,h,k.windowWarm,.4);
-      if (hash(seed,i)>.6) ribbon(c,g,y+19,5,k.slot,x+.07*w,x+.11*w);
-    } else if (under>12) {
-      c.fillStyle = k.lampLight; c.fill(ell(x+w*.5,g.project(x+w*.5,y+depth+under*.36),21,4));
+      const u = x + w * 0.35,
+        v = x + w * 0.65;
+      ribbon(c, g, y + 12, 14, css(deep, 0.58), u - 3, v + 3);
+      ribbon(c, g, y + 14, 10, rim, u, v);
+      pool(c, (u + v) / 2, g.project((u + v) / 2, y + 18), 0.37 * w, h, k.windowWarm, 0.4);
+      if (hash(seed, i) > 0.6) ribbon(c, g, y + 19, 5, k.slot, x + 0.07 * w, x + 0.11 * w);
+    } else if (under > 12) {
+      c.fillStyle = k.lampLight;
+      c.fill(ell(x + w * 0.5, g.project(x + w * 0.5, y + depth + under * 0.36), 21, 4));
     }
-    for (let j=0; j<3; j++) {
-      const u = lerp(x,end,j/3);
+    for (let j = 0; j < 3; j++) {
+      const u = lerp(x, end, j / 3);
       c.fillStyle = open ? k.wallLit : k.struct;
-      c.fillRect(u,g.project(u,y-43),5,g.project(u,y)-g.project(u,y-43));
-      c.fillStyle = css(reflection,.6);
-      c.fillRect(u,g.project(u,y-43),1.6,g.project(u,y)-g.project(u,y-43));
+      c.fillRect(u, g.project(u, y - 43), 5, g.project(u, y) - g.project(u, y - 43));
+      c.fillStyle = css(reflection, 0.6);
+      c.fillRect(u, g.project(u, y - 43), 1.6, g.project(u, y) - g.project(u, y - 43));
     }
   }
-  ribbon(c,g,y-42,41,css(k.deckLit,.09)); ribbon(c,g,y-43,5,open ? k.windowWarm : k.struct);
-  ribbon(c,g,y-44,1.7,reflection);
+  ribbon(c, g, y - 42, 41, css(k.deckLit, 0.09));
+  ribbon(c, g, y - 43, 5, open ? k.windowWarm : k.struct);
+  ribbon(c, g, y - 44, 1.7, reflection);
 }
 
 /** Open well staircase from its upper tread to its lower tread. */
 export function paintStairs(c: C2, R: Rig, top: Pt, foot: Pt, steps = 24, width = 68) {
-  const k = R.c, n = clamp(Math.round(steps),2,100), dir = Math.sign(foot[0]-top[0]) || 1;
-  const dx = (foot[0]-top[0])/n, dy = (foot[1]-top[1])/n;
-  const at = (u: number, y = 0, off = 0): Pt => [top[0]+dx*u + dir*off, top[1]+dy*u+y-.12*off];
+  const k = R.c,
+    n = clamp(Math.round(steps), 2, 100),
+    dir = Math.sign(foot[0] - top[0]) || 1;
+  const dx = (foot[0] - top[0]) / n,
+    dy = (foot[1] - top[1]) / n;
+  const at = (u: number, y = 0, off = 0): Pt => [top[0] + dx * u + dir * off, top[1] + dy * u + y - 0.12 * off];
   const stringer = (h: number, d: number, col: string, off: number) => {
-    c.fillStyle = col; c.fill(polyPath([at(0,h,off),at(n,h,off),at(n,h+d,off),at(0,h+d,off)]));
+    c.fillStyle = col;
+    c.fill(polyPath([at(0, h, off), at(n, h, off), at(n, h + d, off), at(0, h + d, off)]));
   };
   c.save();
-  stringer(-58,4,k.metal,-width);
-  for (let i=0; i<=n; i+=4) {
-    c.fillStyle = k.metal; c.fillRect(...at(i,-58,-width),4,62);
+  stringer(-58, 4, k.metal, -width);
+  for (let i = 0; i <= n; i += 4) {
+    c.fillStyle = k.metal;
+    c.fillRect(...at(i, -58, -width), 4, 62);
   }
-  stringer(3,27,k.structDeep,-width);
-  for (let i=0; i<n; i++) {
-    c.fillStyle = k.module; c.fill(polyPath([at(i,0,-width),at(i+1,0,-width),at(i+1,0),at(i,0)]));
-    c.fillStyle = k.structDeep; c.fill(polyPath([at(i+1,0,-width),at(i+1,dy,-width),at(i+1,dy),at(i+1,0)]));
-    c.strokeStyle = css(k.metalLit,.84); c.lineWidth = 1.6;
-    c.beginPath(); c.moveTo(...at(i+1,0,-width)); c.lineTo(...at(i+1,0)); c.stroke();
+  stringer(3, 27, k.structDeep, -width);
+  for (let i = 0; i < n; i++) {
+    c.fillStyle = k.module;
+    c.fill(polyPath([at(i, 0, -width), at(i + 1, 0, -width), at(i + 1, 0), at(i, 0)]));
+    c.fillStyle = k.structDeep;
+    c.fill(polyPath([at(i + 1, 0, -width), at(i + 1, dy, -width), at(i + 1, dy), at(i + 1, 0)]));
+    c.strokeStyle = css(k.metalLit, 0.84);
+    c.lineWidth = 1.6;
+    c.beginPath();
+    c.moveTo(...at(i + 1, 0, -width));
+    c.lineTo(...at(i + 1, 0));
+    c.stroke();
   }
-  stringer(-3,27,k.metal,0); stringer(23,8,k.structDeep,0);
-  stringer(-3,2.4,k.metalLit,0); stringer(-58,58,css(k.deckLit,.09),0);
-  for (let i=0; i<=n; i+=4) {
-    c.fillStyle = k.struct; c.fillRect(...at(i,-58),6,62);
-    c.fillStyle = k.metalLit; c.fillRect(...at(i,-58),2,62);
+  stringer(-3, 27, k.metal, 0);
+  stringer(23, 8, k.structDeep, 0);
+  stringer(-3, 2.4, k.metalLit, 0);
+  stringer(-58, 58, css(k.deckLit, 0.09), 0);
+  for (let i = 0; i <= n; i += 4) {
+    c.fillStyle = k.struct;
+    c.fillRect(...at(i, -58), 6, 62);
+    c.fillStyle = k.metalLit;
+    c.fillRect(...at(i, -58), 2, 62);
   }
-  stringer(-60,6,k.struct,0); stringer(-61,2,k.windowWarm,0);
+  stringer(-60, 6, k.struct, 0);
+  stringer(-61, 2, k.windowWarm, 0);
   c.restore();
 }
 
 /** Colonnade with open windows and two planted galleries. */
 function arcade(c: C2, R: Rig, g: Plan, seed: number) {
-  const k = R.c, top = g.floor - 2.39*g.pitch, apron = g.floor - .74*g.pitch;
-  const n = Math.ceil(1.19/g.step);
-  for (let i=-n; i<=n; i++) {
+  const k = R.c,
+    top = g.floor - 2.39 * g.pitch,
+    apron = g.floor - 0.74 * g.pitch;
+  const n = Math.ceil(1.19 / g.step);
+  for (let i = -n; i <= n; i++) {
     const x = g.edge(i);
-    if (x < -450 || x>2380) continue;
-    const w = 25*Math.hypot(1,(x-g.cx)/g.radius);
+    if (x < -450 || x > 2380) continue;
+    const w = 25 * Math.hypot(1, (x - g.cx) / g.radius);
     // The sun strikes just the inward edge of each mullion.
-    c.fillStyle = lgrad(c,x-w,0,x+w,0,[[0,k.wallShade],[.17,k.deck],[.67,k.deck],[.71,k.structLit],[.91,k.lampLight],[1,k.wallShade]]);
-    c.fillRect(x-w, -330, 2*w, g.floor+430);
-    c.fillStyle = css(k.lampLight,.27); c.fillRect(x+w, -330, 5, g.floor+430);
+    c.fillStyle = lgrad(c, x - w, 0, x + w, 0, [
+      [0, k.wallShade],
+      [0.17, k.deck],
+      [0.67, k.deck],
+      [0.71, k.structLit],
+      [0.91, k.lampLight],
+      [1, k.wallShade],
+    ]);
+    c.fillRect(x - w, -330, 2 * w, g.floor + 430);
+    c.fillStyle = css(k.lampLight, 0.27);
+    c.fillRect(x + w, -330, 5, g.floor + 430);
   }
-  ribbon(c,g,-520,520+top,k.deck); landing(c,R,g,top,true,seed);
-  for (const side of [-1,1]) {
-    const x0 = side<0 ? -470 : g.cx + 660, x1 = side<0 ? g.cx-217 : 2390;
-    c.save(); c.clip(rr(x0,-320,x1-x0,g.floor+540,52));
-    ribbon(c,g,-480,480+g.floor, mixs(k.deck,k.woodDark,.42));
-    for (const y of [g.floor - 1.84*g.pitch,apron]) {
-      for (let i=0; i<5; i++) {
-        const x = lerp(x0,x1,(i+.2)/5), w = (x1-x0)*.156;
-        c.save(); c.translate(x,g.project(x,y)-5);
-        c.fillStyle = k.structLit; c.fill(rr(-16,-337,w+30,369,31));
-        c.fillStyle = k.wallShade; c.fill(rr(-9,-310,w+17,327,12));
-        if (i%3) paintRack(c,R,w,304,{seed:seed+53*i,d:5,strip:'none',rows:3});
+  ribbon(c, g, -520, 520 + top, k.deck);
+  landing(c, R, g, top, true, seed);
+  for (const side of [-1, 1]) {
+    const x0 = side < 0 ? -470 : g.cx + 660,
+      x1 = side < 0 ? g.cx - 217 : 2390;
+    c.save();
+    c.clip(rr(x0, -320, x1 - x0, g.floor + 540, 52));
+    ribbon(c, g, -480, 480 + g.floor, mixs(k.deck, k.woodDark, 0.42));
+    for (const y of [g.floor - 1.84 * g.pitch, apron]) {
+      for (let i = 0; i < 5; i++) {
+        const x = lerp(x0, x1, (i + 0.2) / 5),
+          w = (x1 - x0) * 0.156;
+        c.save();
+        c.translate(x, g.project(x, y) - 5);
+        c.fillStyle = k.structLit;
+        c.fill(rr(-16, -337, w + 30, 369, 31));
+        c.fillStyle = k.wallShade;
+        c.fill(rr(-9, -310, w + 17, 327, 12));
+        if (i % 3) paintRack(c, R, w, 304, { seed: seed + 53 * i, d: 5, strip: 'none', rows: 3 });
         else {
-          c.fillStyle = k.wallLit; c.fill(rr(0,-290,w,310,12));
-          c.fillStyle = css(k.structLit,.46); c.fillRect(8,-285,12,290);
-          c.fillStyle = k.lampLight; c.fill(ell(w*.5,-271,w*.28,9));
-          c.translate(w*.52,0); paintSmallPlant(c,R,2.1,seed+i);
+          c.fillStyle = k.wallLit;
+          c.fill(rr(0, -290, w, 310, 12));
+          c.fillStyle = css(k.structLit, 0.46);
+          c.fillRect(8, -285, 12, 290);
+          c.fillStyle = k.lampLight;
+          c.fill(ell(w * 0.5, -271, w * 0.28, 9));
+          c.translate(w * 0.52, 0);
+          paintSmallPlant(c, R, 2.1, seed + i);
         }
         c.restore();
       }
-      landing(c,R,g,y,true,seed);
-      for (let i=0; i<32; i++) {
-        const x = lerp(x0,x1,hash(seed+Math.round(y),i)), s = .31+.63*hash(seed+7,i);
-        c.save(); c.translate(x,g.project(x,y)-1);
-        paintSmallPlant(c,R,s,seed+i,i%7===0?3:0); c.restore();
+      landing(c, R, g, y, true, seed);
+      for (let i = 0; i < 32; i++) {
+        const x = lerp(x0, x1, hash(seed + Math.round(y), i)),
+          s = 0.31 + 0.63 * hash(seed + 7, i);
+        c.save();
+        c.translate(x, g.project(x, y) - 1);
+        paintSmallPlant(c, R, s, seed + i, i % 7 === 0 ? 3 : 0);
+        c.restore();
       }
     }
     c.restore();
   }
-  ribbon(c,g,apron,g.floor-apron+140,k.deck);
-  for (let i=-n; i<=n; i++) {
-    const x = g.edge(i), w = g.edge(i+1)-x;
-    if (w < 8 || x>2390 || x+w< -470) continue;
-    const y = g.project(x,apron);
-    c.save(); c.translate(x,y);
-    c.transform(1,(g.project(x+w,apron)-y)/w,0,1,0,0);
-    c.fillStyle = k.structLit; c.fill(rr(18,51,w-29,g.pitch,37));
-    c.fillStyle = mixs(k.structDeep,k.tower,.49); c.fill(rr(29,64,w-55,g.pitch,31));
-    for (let j=1; j<5; j++) strip(c,w*.17,76+j*30,w*(.21+.48*hash(i,j)),6,k.windowWarm,k.lampLight);
+  ribbon(c, g, apron, g.floor - apron + 140, k.deck);
+  for (let i = -n; i <= n; i++) {
+    const x = g.edge(i),
+      w = g.edge(i + 1) - x;
+    if (w < 8 || x > 2390 || x + w < -470) continue;
+    const y = g.project(x, apron);
+    c.save();
+    c.translate(x, y);
+    c.transform(1, (g.project(x + w, apron) - y) / w, 0, 1, 0, 0);
+    c.fillStyle = k.structLit;
+    c.fill(rr(18, 51, w - 29, g.pitch, 37));
+    c.fillStyle = mixs(k.structDeep, k.tower, 0.49);
+    c.fill(rr(29, 64, w - 55, g.pitch, 31));
+    for (let j = 1; j < 5; j++)
+      strip(c, w * 0.17, 76 + j * 30, w * (0.21 + 0.48 * hash(i, j)), 6, k.windowWarm, k.lampLight);
     c.restore();
   }
-  landing(c,R,g,apron,true,seed);
+  landing(c, R, g, apron, true, seed);
 }
 
 /** A polished floor with radial seams. The scene can put its own
  * platform and contact reflections on the same surface. */
 export function paintFloor(c: C2, R: Rig, y: number, o: { cx?: number; horizon?: number; seed?: number } = {}) {
-  const k = R.c, cx = o.cx ?? 960, h = Math.min(y-30, o.horizon ?? y-94);
-  const warm = R.night < .45, rnd = mulberry32(o.seed ?? 41);
-  const base = warm ? k.deck : k.metal, lit = warm ? k.lampLight : k.metalLit;
+  const k = R.c,
+    cx = o.cx ?? 960,
+    h = Math.min(y - 30, o.horizon ?? y - 94);
+  const warm = R.night < 0.45,
+    rnd = mulberry32(o.seed ?? 41);
+  const base = warm ? k.deck : k.metal,
+    lit = warm ? k.lampLight : k.metalLit;
   const deep = warm ? k.wallShade : k.structDeep;
-  c.save(); c.translate(0,y);
-  c.fillStyle = lgrad(c,0,0,0,450,[[0,base],[.22,mixs(base,lit,.46)],[.55,base],[1,deep]]);
-  c.fillRect(-480,0,2880,824);
-  c.save(); c.clip(rr(-480,0,2880,824,0));
-  for (let i=0; i<37; i++) {
-    const x = -410+rnd()*2750, w = 1+rnd()**3*71, a = .12+rnd()*.36;
-    const col = i%5===0 ? k.windowWarm : i%2 ? deep : lit;
-    c.fillStyle = lgrad(c,x-w,0,x+w,0,[[0,css(col,0)],[.46,css(col,a)],[.59,css(col,a)],[1,css(col,0)]]);
-    c.fillRect(x-w,0,2*w,600);
+  c.save();
+  c.translate(0, y);
+  c.fillStyle = lgrad(c, 0, 0, 0, 450, [
+    [0, base],
+    [0.22, mixs(base, lit, 0.46)],
+    [0.55, base],
+    [1, deep],
+  ]);
+  c.fillRect(-480, 0, 2880, 824);
+  c.save();
+  c.clip(rr(-480, 0, 2880, 824, 0));
+  for (let i = 0; i < 37; i++) {
+    const x = -410 + rnd() * 2750,
+      w = 1 + rnd() ** 3 * 71,
+      a = 0.12 + rnd() * 0.36;
+    const col = i % 5 === 0 ? k.windowWarm : i % 2 ? deep : lit;
+    c.fillStyle = lgrad(c, x - w, 0, x + w, 0, [
+      [0, css(col, 0)],
+      [0.46, css(col, a)],
+      [0.59, css(col, a)],
+      [1, css(col, 0)],
+    ]);
+    c.fillRect(x - w, 0, 2 * w, 600);
   }
-  for (let i=-10; i<=10; i++) {
-    const x = cx+i*165, x2 = cx+(x-cx)*(850+y-h)/(y-h);
-    c.fillStyle = css(deep,.6); c.fill(polyPath([[x,0],[x+1,0],[x2+5,850],[x2,850]]));
-    c.fillStyle = css(lit,.56); c.fill(polyPath([[x-2,0],[x,0],[x2,850],[x2-4,850]]));
+  for (let i = -10; i <= 10; i++) {
+    const x = cx + i * 165,
+      x2 = cx + ((x - cx) * (850 + y - h)) / (y - h);
+    c.fillStyle = css(deep, 0.6);
+    c.fill(
+      polyPath([
+        [x, 0],
+        [x + 1, 0],
+        [x2 + 5, 850],
+        [x2, 850],
+      ])
+    );
+    c.fillStyle = css(lit, 0.56);
+    c.fill(
+      polyPath([
+        [x - 2, 0],
+        [x, 0],
+        [x2, 850],
+        [x2 - 4, 850],
+      ])
+    );
   }
-  for (const gap of [14,38,82,162,314,652]) {
-    c.fillStyle = css(deep,.75); c.fillRect(-460,gap,2840,1+.01*gap);
-    c.fillStyle = css(lit,.74); c.fillRect(-460,gap+1+.01*gap,2840,1+.005*gap);
+  for (const gap of [14, 38, 82, 162, 314, 652]) {
+    c.fillStyle = css(deep, 0.75);
+    c.fillRect(-460, gap, 2840, 1 + 0.01 * gap);
+    c.fillStyle = css(lit, 0.74);
+    c.fillRect(-460, gap + 1 + 0.01 * gap, 2840, 1 + 0.005 * gap);
   }
-  c.restore(); c.restore();
+  c.restore();
+  c.restore();
 }
 
 function guard(c: C2, R: Rig, x: number, y: number, side: number) {
-  const k = R.c, warm = R.night < .45;
-  const dark = warm ? k.woodDark : k.structDeep, edge = warm ? k.deck : k.metalLit;
-  c.save(); c.translate(x,y); c.scale(side,1);
-  c.fillStyle = dark; c.fillRect(20,-36,1130,38);
-  pool(c,206,1,406,14,dark,.86);
-  c.transform(1,-.014,0,1,0,0);
-  c.fillStyle = metal(c,R,0,610,warm);
-  c.fill(rr(0,-95,1150,97,14));
-  c.fillStyle = lgrad(c,0,-95,0,0,[[0,k.metal],[.28,dark],[1,k.metal]]);
-  c.fill(rr(33,-86,1103,87,6));
-  c.fillStyle = edge; c.fillRect(14,-94,1128,4);
-  for (let i=0;i<5;i++) {
-    const x = 16+246*i;
-    c.fillStyle = dark; c.fillRect(x,-162,6,68);
-    c.fillStyle = edge; c.fillRect(x,-162,2,68);
-    c.fillStyle = css(k.paper,.09); c.fillRect(x,-161,245,65);
-    c.fillStyle = metal(c,R,x-14,x+21,warm); c.fill(rr(x-14,-96,35,97,9));
-    strip(c,x-4,-83,10,72,k.windowWarm,k.lampLight);
+  const k = R.c,
+    warm = R.night < 0.45;
+  const dark = warm ? k.woodDark : k.structDeep,
+    edge = warm ? k.deck : k.metalLit;
+  c.save();
+  c.translate(x, y);
+  c.scale(side, 1);
+  c.fillStyle = dark;
+  c.fillRect(20, -36, 1130, 38);
+  pool(c, 206, 1, 406, 14, dark, 0.86);
+  c.transform(1, -0.014, 0, 1, 0, 0);
+  c.fillStyle = metal(c, R, 0, 610, warm);
+  c.fill(rr(0, -95, 1150, 97, 14));
+  c.fillStyle = lgrad(c, 0, -95, 0, 0, [
+    [0, k.metal],
+    [0.28, dark],
+    [1, k.metal],
+  ]);
+  c.fill(rr(33, -86, 1103, 87, 6));
+  c.fillStyle = edge;
+  c.fillRect(14, -94, 1128, 4);
+  for (let i = 0; i < 5; i++) {
+    const x = 16 + 246 * i;
+    c.fillStyle = dark;
+    c.fillRect(x, -162, 6, 68);
+    c.fillStyle = edge;
+    c.fillRect(x, -162, 2, 68);
+    c.fillStyle = css(k.paper, 0.09);
+    c.fillRect(x, -161, 245, 65);
+    c.fillStyle = metal(c, R, x - 14, x + 21, warm);
+    c.fill(rr(x - 14, -96, 35, 97, 9));
+    strip(c, x - 4, -83, 10, 72, k.windowWarm, k.lampLight);
   }
-  c.fillStyle = dark; c.fillRect(16,-164,1128,6);
-  c.fillStyle = k.windowWarm; c.fillRect(16,-165,1128,3);
+  c.fillStyle = dark;
+  c.fillRect(16, -164, 1128, 6);
+  c.fillStyle = k.windowWarm;
+  c.fillRect(16, -165, 1128, 3);
   c.restore();
 }
 
@@ -336,57 +592,106 @@ export class Gallery {
   private deck: Art;
   private lights: Lamp[] = [];
   private floor: number;
-  constructor(private R: Rig, o: GalleryOptions = {}) {
-    const g = plan(o), seed = o.seed ?? 12, which = o.wall ?? 'racks';
-    const k = R.c, res = o.res ?? 1;
+  constructor(
+    private R: Rig,
+    o: GalleryOptions = {}
+  ) {
+    const g = plan(o),
+      seed = o.seed ?? 12,
+      which = o.wall ?? 'racks';
+    const k = R.c,
+      res = o.res ?? 1;
     this.floor = g.floor;
     const stairs = o.stairs ?? (which === 'racks' ? 1 : false);
-    this.wall = bakeAt(2840,1660,460,300,c=>{
-      if (which === 'open') arcade(c,R,g,seed);
-      else {
-        const n = Math.ceil(1.15/g.step);
-        c.fillStyle = k.structDeep; c.fillRect(-480,-320,2880,1730);
-        for (let row = 0; row*g.pitch < g.floor+330; row++) {
-          const y = g.floor - row*g.pitch;
-          for (let i=-n; i<=n; i++) {
-            const x = g.edge(i), u = g.edge(i+1), w = u-x;
-            if (w<=0 || x>2390 || u< -470) continue;
-            const id = seed+row*131+i;
-            const office = which==='offices' && hash(seed,id) > (row===0 ? .81 : .53);
-            const t = y-g.pitch, top = g.project(x,t);
-            c.save(); c.translate(x,top);
-            c.transform(1,(g.project(u,t)-top)/w,0,1,0,0);
-            const height = g.project(x+w*.5,y)-g.project(x+w*.5,t);
-            const lights = bay(c,R,office?'offices':'racks',id,w,height+9);
-            c.restore();
-            for (const p of lights) this.lights.push({...p,x:x+p.x,y:top+(g.project(u,t)-top)*p.x/w+p.y});
+    this.wall = bakeAt(
+      2840,
+      1660,
+      460,
+      300,
+      (c) => {
+        if (which === 'open') arcade(c, R, g, seed);
+        else {
+          const n = Math.ceil(1.15 / g.step);
+          c.fillStyle = k.structDeep;
+          c.fillRect(-480, -320, 2880, 1730);
+          for (let row = 0; row * g.pitch < g.floor + 330; row++) {
+            const y = g.floor - row * g.pitch;
+            for (let i = -n; i <= n; i++) {
+              const x = g.edge(i),
+                u = g.edge(i + 1),
+                w = u - x;
+              if (w <= 0 || x > 2390 || u < -470) continue;
+              const id = seed + row * 131 + i;
+              const stock =
+                which === 'racks' || hash(seed, id) <= (which === 'lab' ? 0.24 : row === 0 ? 0.81 : 0.53) ? 'racks' : which;
+              // A tangent at the middle of the storey keeps tables close
+              // to the floor. Leave the corners behind the landing.
+              const t = y - g.pitch,
+                mid = y - 0.5 * g.pitch;
+              const height = g.project(x + w * 0.5, y) - g.project(x + w * 0.5, t);
+              const slope = (g.project(u, mid) - g.project(x, mid)) / w;
+              const top = Math.min(g.project(x, t), g.project(u, t) - w * slope);
+              const extra = Math.max(g.project(x, y), g.project(u, y) - w * slope) - top - height;
+              c.save();
+              c.translate(x, top);
+              c.transform(1, slope, 0, 1, 0, 0);
+              const custom = o.bay;
+              if (custom) {
+                c.save();
+                c.scale(w / 300, (height + extra + 9) / 320);
+                c.clip(rr(0, 0, 300, 320, 0));
+              }
+              const choice = custom?.(c, row, i, id);
+              if (custom) c.restore();
+              const lights = choice === true ? [] : bay(c, R, choice || stock, id, w, height + extra + 9);
+              c.restore();
+              for (const p of lights) this.lights.push({ ...p, x: x + p.x, y: top + slope * p.x + p.y });
+            }
+            landing(c, R, g, y, false, seed + row);
           }
-          landing(c,R,g,y,false,seed+row);
+          pool(c, g.cx, g.floor - 87, 1040, 817, k.deckLit, 0.38);
+          pool(c, g.cx + 261, 140, 454, 571, k.hubBg, 0.24);
         }
-        pool(c,g.cx,g.floor-87,1040,817,k.deckLit,.38);
-        pool(c,g.cx+261,140,454,571,k.hubBg,.24);
-      }
-      // The upper tread and its balcony stay together on a dolly.
-      if (stairs) {
-        const x = g.cx + stairs*417, end = x + stairs*510;
-        paintStairs(c,R,[x,g.project(x,g.floor-g.pitch)],[end,g.floor-2],28,92);
-      }
-    },{res:.71*res});
-    const first = g.floor-205;
-    this.deck = bakeAt(2840,g.floor-first+650,460,-first,c=>{
-      paintFloor(c,R,g.floor,o);
-      guard(c,R,g.cx-286,g.floor+13,-1); guard(c,R,g.cx+677,g.floor+19,1);
-    },{res:.83*res});
+        // The upper tread and its balcony stay together on a dolly.
+        if (stairs) {
+          const x = g.cx + stairs * 417,
+            end = x + stairs * 510;
+          paintStairs(c, R, [x, g.project(x, g.floor - g.pitch)], [end, g.floor - 2], 28, 92);
+        }
+      },
+      { res: 0.71 * res }
+    );
+    const first = g.floor - (o.furnish ? 570 : 205);
+    this.deck = bakeAt(
+      2840,
+      g.floor - first + 650,
+      460,
+      -first,
+      (c) => {
+        paintFloor(c, R, g.floor, o);
+        guard(c, R, g.cx - 286, g.floor + 13, -1);
+        guard(c, R, g.cx + 677, g.floor + 19, 1);
+        if (o.furnish) {
+          c.save();
+          c.translate(g.cx, g.floor);
+          o.furnish(c);
+          c.restore();
+        }
+      },
+      { res: 0.83 * res }
+    );
   }
 
   draw(st: Stage, t: number, o: { depth?: number; blur?: number; lights?: number } = {}) {
-    const depth = o.depth ?? 1.62, blur = o.blur ?? 1.04, k = this.R.c;
-    st.sprite(this.wall,0,0,{depth,blur});
+    const depth = o.depth ?? 1.62,
+      blur = o.blur ?? 1.04,
+      k = this.R.c;
+    st.sprite(this.wall, 0, 0, { depth, blur });
     for (const q of this.lights) {
-      const a = (o.lights ?? 1)*Math.max(0,Math.sin(2.3*t + q.seed))**6;
-      if (a>.01) st.glow(q.x,q.y,8,q.warm ? k.led : k.slot,{depth,alpha:a*.77});
+      const a = (o.lights ?? 1) * Math.max(0, Math.sin(2.3 * t + q.seed)) ** 6;
+      if (a > 0.01) st.glow(q.x, q.y, 8, q.warm ? k.led : k.slot, { depth, alpha: a * 0.77 });
     }
-    st.sprite(this.deck,0,0,{depth:1+(depth-1)*.46,blur:blur*.63});
-    st.glow(904,this.floor-32,890,k.holo,{ry:174,depth,alpha:.13});
+    st.sprite(this.deck, 0, 0, { depth: 1 + (depth - 1) * 0.46, blur: blur * 0.63 });
+    st.glow(904, this.floor - 32, 890, k.holo, { ry: 174, depth, alpha: 0.13 });
   }
 }

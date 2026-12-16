@@ -13,8 +13,16 @@ type C2 = CanvasRenderingContext2D;
  * ry, with the skirt another th below. Leave room for the aura around it. */
 export function paintPlatform(c: C2, R: Rig, rx: number, ry: number, th: number, o: {
   light?: string; base?: string; ticks?: number; ring?: number;
+  /** Width of the luminous inset as a fraction of the radius. */
+  band?: number;
+  /** Reflected bars from the surrounding architecture. Horizontal
+   * position (-1 to 1), half width, colour. */
+  reflections?: readonly (readonly [number, number, string])[];
+  polish?: number;
 } = {}) {
+  if (!(rx > 0 && ry > 0 && th >= 0)) return;
   const k = R.c, light = o.light ?? k.slot, dark = k.structDeep, base = o.base ?? k.metal;
+  const polish = clamp(o.polish ?? .69);
   const glint = mixs(k.paper, light, .5), rim = o.ring ?? .89;
   const chrome = lgrad(c, -rx, 0, rx, 0, [[0, k.metalLit], [.035, dark], [.09, base], [.145, k.structLit],
     [.16, k.metalLit], [.18, base], [.33, dark], [.6, k.rack], [.72, base], [.76, k.metalLit],
@@ -40,19 +48,38 @@ export function paintPlatform(c: C2, R: Rig, rx: number, ry: number, th: number,
   c.fillStyle = lgrad(c, 0, -ry, 0, ry, [[0, base], [.36, k.struct], [.67, dark], [1, base]]);
   c.fill(face); c.save(); c.clip(face);
   // Narrow bands are reflected columns, with softer light beside each one.
-  for (const [x, w, col] of [[-.72,.12,light],[-.49,.03,k.windowWarm],[-.26,.06,light],[.32,.13,k.metalLit],[.69,.045,k.windowWarm],[.79,.08,light]] as const) {
-    c.fillStyle = lgrad(c, (x - w) * rx, 0, (x + w) * rx, 0, [[0, css(col, 0)], [.43, css(col, .19)], [.56, css(col, .34)], [1, css(col, 0)]]);
+  const columns = o.reflections ?? [
+    [-.94,.074,k.paper],[-.84,.042,light],[-.72,.08,k.metalLit],[-.64,.04,k.windowWarm],
+    [-.52,.022,light],[-.38,.115,k.structLit],[-.276,.028,k.metalLit],[.13,.26,k.structLit],
+    [.43,.065,k.slot],[.581,.024,k.paper],[.683,.081,k.windowWarm],[.781,.05,k.metalLit],[.94,.034,k.paper],
+  ] as const;
+  for (const [x, w, col] of columns) {
+    c.fillStyle = lgrad(c, (x - w) * rx, 0, (x + w) * rx, 0, [
+      [0, css(col, 0)],[.31,css(col, .23 * polish)],[.41, css(col, .54 * polish)],
+      [.54, css(col, .86 * polish)],[.58,css(col, .51 * polish)],[1, css(col, 0)],
+    ]);
     c.fillRect((x - w) * rx, -ry, 2 * w * rx, 2 * ry);
+  }
+  // The lamp is a ring on the surface, foreshortened with it. A line
+  // of constant screen width made the sides disappear into the deck.
+  const inset = clamp(o.band ?? .038,0,.22);
+  if (inset > 0 && rim > 0) {
+    c.save(); c.scale(rx, ry);
+    for (const [width, alpha, col] of [[4.3,.11,light],[1.92,.28,light],[1,1,light],[.46,.59,glint]] as const) {
+      c.strokeStyle = css(col, alpha);
+      c.lineWidth = inset * width;
+      c.stroke(ell(0, 0, rim, rim));
+    }
+    c.restore();
+    // Sharper glints on the lip across from the key.
+    c.lineWidth = Math.max(1, inset * ry * .34);
+    c.strokeStyle = css(glint,.88); c.stroke(ell(0,0,rx*rim,ry*rim));
   }
   const count = o.ticks ?? 48;
   for (let i = 0; i < count; i++) {
     const a = i * TAU / count, x = Math.cos(a) * rx, y = Math.sin(a) * ry;
     c.strokeStyle = css(k.metalLit, .68); c.lineWidth = i % 4 ? 1 : 3;
     c.beginPath(); c.moveTo(x * .978, y * .978); c.lineTo(x * .947, y * .947); c.stroke();
-  }
-  for (const [width, alpha, col] of [[.046,.13,light],[.022,.34,light],[.011,1,light],[.004,1,glint]] as const) {
-    c.strokeStyle = css(col, alpha); c.lineWidth = Math.max(.7, width * rx);
-    c.stroke(ell(0, 0, rx * rim, ry * rim));
   }
   c.restore();
   c.strokeStyle = chrome; c.lineWidth = Math.max(1.3, rx * .009); c.stroke(face);
@@ -106,8 +133,11 @@ export function paintConsole(c: C2, R: Rig, w: number, o: {
       g.strokeStyle = css(k.holo, .45 + .23 * (i % 2));
       g.stroke(ell(cx, cy, 61 + i * 26, 61 + i * 26));
     }
-    g.strokeStyle = light; g.lineWidth = 9; g.lineCap = 'round';
-    g.beginPath(); g.arc(cx, cy, 86, .71, 4.7); g.stroke();
+    g.strokeStyle = css(light,.26); g.lineWidth = 29; g.lineCap = 'round';
+    g.beginPath(); g.arc(cx, cy, 93, .458, 5.81); g.stroke();
+    g.strokeStyle = light; g.lineWidth = 21; g.stroke();
+    g.lineCap = 'butt'; g.lineWidth = 5; g.strokeStyle = css(k.paper,.87);
+    g.beginPath(); g.arc(cx,cy,98,3.98,5.73); g.stroke();
     g.fillStyle = k.led; g.fill(ell(cx, cy, 9, 9));
     for (let i = 0; i < 16; i++) {
       const a = i * TAU / 16, r = i % 7 ? 3 : 11;
@@ -231,7 +261,7 @@ export function paintGripper(c: C2, R: Rig, elbow: Pt, wrist: Pt, open = 1, widt
  * in radians. Pitch foreshortens depth, negative to see the underside.
  * Use a stack of boards around one tall, socketed core. */
 export function paintChip(c: C2, R: Rig, size: number,
-    o: { yaw?: number; pitch?: number; light?: string; core?: boolean } = {}) {
+    o: { yaw?: number; pitch?: number; light?: string; core?: boolean; brass?: boolean } = {}) {
   if (!(size > 0)) return;
   const k = R.c, light = o.light ?? k.led, glint = mixs(k.paper, light, .27);
   const a = o.yaw ?? .61, cs = Math.cos(a), sn = Math.sin(a), pitch = o.pitch ?? .31;
@@ -291,7 +321,12 @@ export function paintChip(c: C2, R: Rig, size: number,
           c.fillStyle = front; c.fillRect(x-.023,y,.046,.014);
         }
       } else {
-        c.fillStyle = css(k.ink,.51); c.fillRect(.043,.22,.914,.53);
+        if (o.brass && depth>.05 && i%2) {
+          c.fillStyle = lgrad(c,0,0,1,.04,[[0,glint],[.13,light],[.41,mixs(k.metal,light,.49)],
+            [.63,glint],[.67,light],[.86,k.windowWarm],[1,glint]]);
+          c.fillRect(0,.03,1,.9);
+        }
+        c.fillStyle = css(k.ink,o.brass && i%2 ? .34 : .51); c.fillRect(.043,.22,.914,.53);
         for (let j=0;j<6;j++) {
           const u = .057 + j*.156;
           c.fillStyle = edge; c.fillRect(u,.19,.09,.12);
@@ -317,7 +352,7 @@ export function paintChip(c: C2, R: Rig, size: number,
     c.fillStyle = col; c.fill(q);
     c.strokeStyle = light; c.lineWidth = Math.max(.7, size * .006); c.stroke(q);
   };
-  const depth = o.core ? .866 : .067;
+  const depth = o.core ? .866 : o.brass ? .087 : .067;
   c.lineWidth = size * .009;
   for (let j = 0; j < 4; j++) for (let i = 0; i < 20; i++) {
     const q = edge(j, (i - 9.5) / 22, .48);
@@ -328,7 +363,7 @@ export function paintChip(c: C2, R: Rig, size: number,
   c.lineWidth = size * .004;
   for (let j = 0; j < 4; j++) for (let i = -7; i <= 7; i++) {
     const track = (v: number, u: number) => p(...edge(j, v, u));
-    c.strokeStyle = css(light, .78);
+    c.strokeStyle = css(o.brass ? k.slot : light, .78);
     c.beginPath(); c.moveTo(...track(i * .025, .18)); c.lineTo(...track(i * .025, .28));
     c.lineTo(...track(i * .057, .39)); c.lineTo(...track(i * .057, .47)); c.stroke();
     c.fillStyle = glint;

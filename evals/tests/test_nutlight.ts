@@ -12,7 +12,7 @@ const project = process.argv[2] && path.resolve(process.argv[2]);
 if (project) assert.ok(await Bun.file(path.join(project, 'node_modules/three/package.json')).exists(), 'Pass an initialized code-video project');
 const dir = mkdtempSync(path.join(project || tmpdir(), 'nutlight-test-'));
 process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
-for (const file of ['squirrel', 'motion', 'light', 'color', 'palette'])
+for (const file of ['squirrel', 'motion', 'light', 'color', 'palette', 'props', 'worktop', 'readout', 'instruments', 'finish', 'exhibit'])
   await Bun.write(path.join(dir, 'kit', file + '.ts'), Bun.file(path.join(kit, file + '.ts')));
 await Bun.write(path.join(dir, 'engine/util.ts'), Bun.file(path.join(src, 'engine/util.ts')));
 await Bun.write(path.join(dir, 'video.ts'), 'export const VIDEO = { fps: 60 }');
@@ -23,7 +23,7 @@ export const makeRT = (w, h, { pxScale }) => ({ texture: {}, width: w * pxScale,
 await Bun.write(path.join(dir, 'engine/post.ts'), 'export const DEFAULT_POST = {}');
 await Bun.write(path.join(dir, 'kit/art.ts'), `
 // Record how a drawing will be lit without touching canvas or WebGL.
-export const smooth = null, BUDGET = { texels: 0 };
+export const smooth = null, rr = null, polyPath = null, BUDGET = { texels: 0 };
 export function bake(w, h, _, { anchor: [ax, ay], rim }) { return { w, h, ax, ay, pad: 6, rim }; }
 export class Atlas {
   constructor(w, h, res) { this.w = w; this.h = h; this.res = res; this.x = 0; this.y = 0; this.row = 0; }
@@ -36,6 +36,7 @@ export class Atlas {
   }
 }
 `);
+await Bun.write(path.join(dir, 'kit/live.ts'), 'export const moonSeas = null');
 await Bun.write(path.join(dir, 'kit/stage.ts'), 'export const SOURCE = {}; export class Stage { constructor(ctx) {this.ctx = ctx;} own() {} flush() {} dispose() {} }');
 const { Squirrel, CAST, POSE, withPose, mixPose, poseKeys, headTurn, heldTurn, typing, walkTo } = await import(path.join(dir, 'kit/squirrel.ts'));
 const { lightBank, charLight, rig, mixRig } = await import(path.join(dir, 'kit/light.ts'));
@@ -43,6 +44,29 @@ const { strike, sweep, compareAt, Flight, Path, follow, cam, wave } = await impo
 const { mixPost } = await import(path.join(dir, 'kit/color.ts'));
 const close = (actual: number, expected: number, tol = 1e-6) =>
   assert.ok(Math.abs(actual - expected) < tol, `${actual} != ${expected}`);
+
+// Contact marks are in the same coordinate system as what is drawn.
+{
+  const {worktopPoint} = await import(path.join(dir, 'kit/worktop.ts'));
+  const top = {depth: 17, shift: -36};
+  assert.deepEqual(worktopPoint(210,0,0,top), [-123,-17]);
+  assert.deepEqual(worktopPoint(210,.5,.5,top), [0,0]);
+  assert.deepEqual(worktopPoint(210,1,1,top), [123,17]);
+  const {Exhibit} = await import(path.join(dir, 'kit/exhibit.ts'));
+  const art = {w: 48,h: 90};
+  const ex = new Exhibit(rig('hub'), {layers:[{art,x:12,y:33,travel:-52,scale:1.25}]});
+  assert.throws(()=>ex.point(1,0,0),/layer/);
+  for(let i=0;i<=60;i++){
+    const spread = i/60, scale = .7 + spread;
+    let centre;
+    ex.draw({glow(){},rect(){},sprite(img,x,y,o){if(img===art) centre=[x,y,o.scale];}},
+      318,417,spread,{scale,spread});
+    assert.ok(centre);
+    const p=ex.point(0,318,417,scale,spread,[4,-8]);
+    close(p[0],centre[0]+4*centre[2]); close(p[1],centre[1]-8*centre[2]);
+    close(p[1],417+(23-52*spread)*scale);
+  }
+}
 
 // A move can spend most of its time slowing down and still join at
 // equal speed. The four sides all need coverage between the key poses.
