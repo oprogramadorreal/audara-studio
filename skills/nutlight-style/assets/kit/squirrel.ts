@@ -282,7 +282,7 @@ export interface SqPose {
   frontSoles?: [Pt, Pt];
   /** Blend of projected soles with the pose's own feet. mixPose sets this. */
   frontSolesWeight?: number;
-  /** Gentle ground slope in the front view, in the actor's local
+  /** Gentle ground slope under the torso, in the actor's local
    * coordinates (+ downhill to its right before mirroring). */
   grade?: number;
   tail: number;          // tail sway (rad; + toward the head, − back)
@@ -2319,7 +2319,7 @@ function paintBoot(c: C2, foot: Path2D, bottom: number) {
 }
 function paintFoot(c: C2, f: FurPalette, suit = false) {
   const T = furTones(f);
-  const foot = smooth([[-9, 8], [-7, -6], [6, -14.5], [26, -14], [44, -9], [57, -2], [65, 8], [64, 15], [58, 18], [52.6, 16.5], [48, 18], [40.6, 16.5], [35.5, 18], [12, 18], [-5, 18]], true, 0.5);
+  const foot = smooth([[-9, 8], [-7, -6], [6, -14.5], [26, -14], [44, -9], [57, -2], [65, 8], [64, 15], [58, 18], [52.6, 16.5], [48, 18], [40.6, 16.5], [35.5, 18], [12, 18], [-5, 17.38]], true, 0.5);
   if (suit) return paintBoot(c, foot, 18);
   c.fillStyle = pawTone(f); c.fill(foot);
   c.save(); c.clip(foot);
@@ -3027,9 +3027,10 @@ const TORSO: number = 1.08;
 // A standing pear rocks onto a different part of bodyShape as it
 // leans. Support it at sampled tangents, blending into a seated pose.
 function floorRise(p: SqPose, slim: number, lean: number) {
-  const sn = Math.sin(lean)*slim, cs = Math.cos(lean)*p.sy;
-  const bottom = Math.max(-78*sn+6*cs*TORSO, -62*sn+11*cs*TORSO, -40*sn+14*cs*TORSO,
-    22*sn+13*cs*TORSO, 64*sn+6*cs*TORSO, 83*sn-6*cs*TORSO) + SKF.footN[1]*(1-TORSO)*cs;
+  const g = p.grade ?? 0, co = Math.cos(lean), si = Math.sin(lean);
+  const sn = (si-g*co)*slim, cs = (co+g*si)*p.sy;
+  const bottom = Math.max(-78*sn+6*cs*TORSO, -61.75*sn+11.82*cs*TORSO, -40*sn+14*cs*TORSO,
+    22*sn+13*cs*TORSO, 45.19*sn+10.88*cs*TORSO, 64*sn+6*cs*TORSO, 83*sn-6*cs*TORSO) + SKF.footN[1]*(1-TORSO)*cs;
   return smootherstep(6,14,p.lift) * roundedFloor(bottom+1.5-p.lift,0,1.1);
 }
 /** The shelf packing of Atlas.add (the same rule), to size the atlas to the parts a character bakes. */
@@ -3081,6 +3082,7 @@ export class Squirrel {
     const BW = Math.ceil(206 * slim) + 10, BX = Math.ceil(100 * slim) + 5, KW = Math.ceil(252 * slim) + 10, KX = Math.ceil(130 * slim) + 5;
     // (the front body holds the haunches inside its own outline: as wide as they are)
     const FW = Math.ceil(262 * slim) + 12, FX = Math.ceil(131 * slim) + 6;
+    const FXT = Math.ceil(58 * slim) + 6;
     // (the haunch from the side: an egg behind and under its hip)
     const TW = Math.ceil(124 * slim) + 8, TX = Math.ceil(98 * slim) + 4;
     // every part: [key, w, h, px, py, paint, rim]
@@ -3092,7 +3094,7 @@ export class Squirrel {
       ['quarter', FW, 262, FX, 250, (c) => paintFront(c, f, slim, 1), 0.45],
       ['front', FW, 262, FX, 250, (c) => paintFront(c, f, slim), 0.45],
       ['thigh', TW, 136, TX, 62, (c) => paintThigh(c, f, slim)],
-      ['thighFront', 128, 146, 64, 73, (c) => paintThighFront(c, f, slim)],
+      ['thighFront', 2 * FXT, 146, FXT, 73, (c) => paintThighFront(c, f, slim)],
       ['earN', 90, 136, 45, 126, (c) => paintEar(c, f, false), 0.55],
       ['earF', 90, 136, 45, 126, (c) => paintEar(c, f, true), 0.3],
       ['ankle', 66, 90, 33, 74, c => {
@@ -3121,7 +3123,7 @@ export class Squirrel {
         ['suitBack', KW, 280, KX, 262, (c) => paintSuitBody(c, slim, true), 0.45],
         ['suitFront', FW, 262, FX, 250, (c) => paintSuitFront(c, slim), 0.45],
         ['suitThigh', TW, 136, TX, 62, (c) => paintSuitThigh(c, slim)],
-        ['suitThighFront', 128, 146, 64, 73, (c) => paintSuitThighFront(c, slim)],
+        ['suitThighFront', 2 * FXT, 146, FXT, 73, (c) => paintSuitThighFront(c, slim)],
         ['cuff', 18, 56, 10, 28, (c) => paintCuff(c)],
       );
     }
@@ -3178,8 +3180,8 @@ export class Squirrel {
     // after the face. The feet stay planted as the weight moves across them.
     const clothed = this.spec.gear?.suit || this.spec.gear?.vest;
     const quarter = front ? smootherstep(0.08, 1, p.turn) * (clothed ? 0.58 : 1) : 0;
-    // Only the side stride unfolds a shin. From the front the rise is a
-    // smaller weight shift, so a planted sole always meets its haunch.
+    // From the front the rise is a smaller weight shift. On a walk
+    // in depth the shin shows as the planted step comes towards us.
     const lift = p.lift - (front ? .69 * clamp(p.gait ?? 0) * Math.max(0, p.lift - BASE_POSE.lift) : 0);
     const root: Pt = [p.dx, p.dy - lift];
     const lean = front ? clamp(.74 * p.lean * quarter, -.22, .22) : p.lean, sy0 = p.sy * (front ? 1 - 0.06 * Math.max(0, p.lean) : 1), sy = sy0 * TORSO;
@@ -3188,9 +3190,9 @@ export class Squirrel {
     const rootT = addP(root, rotP([0, SKF.footN[1] * sy0 * (1 - TORSO)], lean));
     // Tip the weight onto the planted foot. Rolling the pear about its
     // centre alone would put the downhill edge of the belly below the sole.
-    const grade = front ? p.grade ?? 0 : 0;
+    const grade = p.grade ?? 0;
     if (front) rootT[1] += grade * rootT[0] - 130 * (this.slim * (Math.sin(lean) - grade * Math.cos(lean))) ** 2;
-    else if (!back) rootT[1] -= floorRise(p,this.slim,lean);
+    else if (!back) rootT[1] += grade * root[0] - floorRise(p,this.slim,lean);
     const onBody = (q: Pt): Pt => { const r = rotP([q[0] * this.slim, q[1] * sy], lean); return addP(rootT, r); };
     // (the hips and the tail's root: where they are at any length of the torso)
     const onSeat = (q: Pt): Pt => addP(root, rotP([q[0] * this.slim, q[1] * sy0], front ? 0 : lean));
@@ -3352,6 +3354,14 @@ export class Squirrel {
         const q = p.frontSoles?.[i], w = p.frontSolesWeight ?? 1;
         leg.heel = q ? [lerp(u, q[0], w), lerp(v, q[1], w)] : [u,v];
         leg.sole = leg.heel;
+        if (q) {
+          // A projected footprint may be several toes further down
+          // the picture than the standing one, especially on a dolly.
+          // Roll the haunch after it without dragging the breast.
+          const du = leg.heel[0] - u, dv = leg.heel[1] - v;
+          leg.hip[0] += .59 * du;
+          leg.hip[1] += .74 * dv - .15 * grade * du - .41 * step * w;
+        }
         leg.footA = Math.atan(grade);
       };
       sole(0, legN, SKF.footN, p.stepN);
@@ -3590,6 +3600,12 @@ export class Squirrel {
   private facePts(p: SqPose, view: SqView, R: ReturnType<Squirrel['solve']>): { eye: Pt; nose: Pt; mouth: Pt } {
     const G = faceAt(p.turn, view === 'front');
     return { eye: R.onHead([G.eyes[0]!.x, G.eyes[0]!.y]), nose: R.onHead([G.nose.x, G.nose.y]), mouth: R.onHead([G.mouth.x, G.mouth.y]) };
+  }
+  /** The two sole offsets along the ground at rest. In rig units
+   * before mirroring. A path can place the feet without posing the body. */
+  stance(view: SqView = 'side'): Pt {
+    return view === 'front' ? [SKF.footN[0]*this.slim, SKF.footF[0]*this.slim]
+      : [restHeel(true,this.slim)[0],restHeel(false,this.slim)[0]];
   }
   /** Where things are, in world px (for props, taps, threads). */
   joints(x: number, y: number, p: SqPose, o: SqDrawOpts = {}): Joints {
@@ -3962,7 +3978,7 @@ export class Squirrel {
     if (kC > 0.002) {
       // off the ground (a hop, a stride's lift) it shrinks and fades
       const air = clamp(1 - Math.max(0, -p.dy) / 90 - Math.max(0, p.lift - 16) / 70), w = 0.7 + 0.3 * air, cx = x + face * (p.dx + (front ? -18 : 4) * this.slim) * s;
-      const slope = front ? (p.grade ?? 0) * face : 0;
+      const slope = (p.grade ?? 0) * face;
       const co = { depth: o.depth, haze: o.haze, screen: o.screen, clip: o.clip, rot: Math.atan(slope) };
       if (air > 0.01) {
         const ground = y + (back ? 13 * R.sy + R.root[1] : 0) * s;
@@ -4011,6 +4027,15 @@ export class Squirrel {
       const torso = turned(P2.suitFront, paintSuitFront) ?? breast;
       const vest = turned(P2.vestFront, paintVestFront), straps = turned(P2.straps, paintStrapsFront);
       if (g.backpack && R.quarter) put(P2.backpack, R.root, R.lean, { sx: this.slim * R.quarter, sy: R.sy, counter: false });
+      // The ankle bridges the gap on a long stride towards the lens.
+      // Behind the belly, anchored inside the toes on either incline.
+      if (p.frontSoles && P2.thighFront && !o.noLegs) for (const L of [R.legF, R.legN]) {
+        const end = addP(L.heel, rotP([0, -15], L.footA));
+        const dx = end[0] - L.hip[0], dy = end[1] - L.hip[1];
+        put(P2.ankle, end, -Math.atan2(dx, dy), {
+          sx: (L === R.legF ? -1 : 1) * 1.11 * (p.frontSolesWeight ?? 1), sy: Math.hypot(dx, dy) / 68, counter: false,
+        });
+      }
       const layers = [torso, vest, straps];
       for (const a of layers) put(a, R.root, R.lean, { sy: R.sy, counter: false });
       for (const A of [R.armF, R.armN]) armCast(layers, A, A === R.armN ? rk : rkF);
@@ -4068,11 +4093,23 @@ export class Squirrel {
       // The broad rear of the leg settles on the same floor as the
       // sole. Let it roll through on a step or a hanging leg.
       const plant = smootherstep(6,14,p.lift) * smootherstep(-42,-18,L.heel[1]-p.dy);
-      const th = lerp(angle, roundedFloor(angle, THIGH_REST.a, .035), plant);
+      const grade = p.grade ?? 0;
+      const th = lerp(angle, roundedFloor(angle, THIGH_REST.a + Math.atan(grade), .035), plant);
       const q = rotP(SK.heel, th);
       const rest: Pt = [L.heel[0] - q[0], L.heel[1] - q[1]];
       const high: Pt = [lerp(L.hip[0], rest[0], .74) + 6, lerp(L.hip[1], rest[1], .32) - 1];
-      const hip = lerpP(rest, high, gait), dx = L.heel[0] - hip[0], dy = L.heel[1] - hip[1];
+      const hip = lerpP(rest, high, gait), sx = (near ? 1 : .82) * (1 - .16 * gait), sy = 1 - .15 * gait;
+      if (grade) {
+        // Follow the lower tangents of the painted egg as it rolls.
+        // Even a planted sole can leave the broad rear below a ramp.
+        const u = (Math.sin(th) - grade * Math.cos(th)) * sx;
+        const v = (Math.cos(th) + grade * Math.sin(th)) * sy;
+        const a = (u * Math.cos(THIGH_REST.a) - v * Math.sin(THIGH_REST.a)) * this.slim;
+        const b = u * Math.sin(THIGH_REST.a) + v * Math.cos(THIGH_REST.a);
+        const bottom = Math.max(-84*a+57*b,-62*a+71*b,-24*a+73.5*b,15*a+72*b,25*a+64*b);
+        hip[1] -= smootherstep(6,14,p.lift) * roundedFloor(hip[1] - grade*hip[0] + bottom + 1.5 - p.dy,0,1);
+      }
+      const dx = L.heel[0] - hip[0], dy = L.heel[1] - hip[1];
       if (gait > 0 && P2.thigh) put(P2.ankle, L.heel, -Math.atan2(dx, dy), {
         tint, sx: .95 * gait, sy: Math.hypot(dx, dy) / 70,
       });
@@ -4080,7 +4117,7 @@ export class Squirrel {
       // the drawing about the plant, allowing for the curve under the pad.
       put(P2.foot, addP(L.sole, rotP([0, -18.45], L.footA)), L.footA, { tint });
       put(g.suit ? P2.suitThigh : P2.thigh, hip, th, {
-        tint, sx: (near ? 1 : .82) * (1 - .16 * gait), sy: 1 - .15 * gait,
+        tint, sx, sy,
       });
     };
     const farUp = !back && R.armF.wrist[1] < R.neck[1] - 10 && R.armF.wrist[0] < R.neck[0]; // a far paw raised behind the crown (cheer)

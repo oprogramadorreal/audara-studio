@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { makeRT, SCALE } from '../engine/gl';
 import type { Pt } from './art';
 import { cam, type Path } from './motion';
-import { POSE, walkTo, type BodyPart, Squirrel, type SquirrelSpec, type SqDrawOpts, type SqPose } from './squirrel';
+import { walkTo, type BodyPart, Squirrel, type SquirrelSpec, type SqDrawOpts, type SqPose } from './squirrel';
 import type { Stage } from './stage';
 
 export interface CutoutOptions {
@@ -23,9 +23,73 @@ export interface CutoutOptions {
 }
 type Dressing = Omit<SqDrawOpts, 'scale' | 'depth' | 'screen' | 'clip'>;
 
-const soleMark = () => ({ ground: new THREE.Vector3(), lift: 0 });
+const soleMark = () => ({
+  ground: new THREE.Vector3(),
+  normal: new THREE.Vector3(0, 1, 0),
+  at: new THREE.Vector3(),
+  lift: Infinity,
+});
+
+// Colour and the depth prepass sample one illustration. Where a planted
+// step lies off the card, give the ink under the ankle the plant's
+// depth. A plain rectangle can be hidden by its own supporting floor.
+// Keep xy and perspective-correct UVs exactly as drawn.
+function onFoot(m: THREE.MeshBasicMaterial, near: THREE.Vector4, far: THREE.Vector4, gradients: THREE.Vector3) {
+  const before = m.onBeforeCompile,
+    key = m.customProgramCacheKey();
+  m.customProgramCacheKey = () => key + '-foot';
+  m.onBeforeCompile = (s, r) => {
+    before.call(m, s, r);
+    s.uniforms.plantN = { value: near };
+    s.uniforms.plantF = { value: far };
+    s.uniforms.toeZ = { value: gradients };
+    s.vertexShader =
+      'varying vec2 paper;\n' +
+      s.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\npaper = position.xy;');
+    s.fragmentShader =
+      `
+      varying vec2 paper;
+      uniform vec4 plantN, plantF;
+      uniform vec3 toeZ;
+      float coverage(vec4 mark, float depth) {
+        vec2 d = paper - mark.xy;
+        float dy = d.y + d.x * mark.w + 16.;
+        // Directly below a far toe, the belly is on the original card.
+        float sole = depth < 0. ? 1. : clamp(1. + min(0.,dy - .25) * 1.38,0.,1.);
+        return sole * (1. - smoothstep(66.,98.,abs(d.x))) * (1. - smoothstep(30.,106.,abs(d.y)));
+      }
+      float stepZ() {
+        vec2 along = (vec2(paper.x) - vec2(plantN.x,plantF.x)) * toeZ.z;
+        vec2 dz = toeZ.xy * clamp(along,-9.,66.) * toeZ.z;
+        float n = plantN.z + dz.x, f = plantF.z + dz.y;
+        float a = coverage(plantN, n), b = coverage(plantF, f);
+        // Blend the nearer patch over the farther where the shins cross.
+        return n < f ? mix(b * f, n, a) : mix(a * n, f, b);
+      }
+    ` +
+      s.fragmentShader.replace(
+        '#include <opaque_fragment>',
+        '#include <opaque_fragment>\ngl_FragDepth = gl_FragCoord.z + gl_FragCoord.w * stepZ();'
+      );
+  };
+  m.needsUpdate = true;
+}
 
 export class Cutout {
+  private depthN = new THREE.Vector4();
+  private depthF = new THREE.Vector4();
+  private toeZ = new THREE.Vector3();
+  private walking = false;
+
+  /** Forget the last step before reusing the card for other drawings.
+   * DepthStage.begin does this for every sample, including seeks. */
+  rest() {
+    this.up.set(0, 1, 0);
+    this.depthN.z = this.depthF.z = 0;
+    this.toeZ.set(0, 0, 0);
+    for (const sole of this.soles) sole.lift = Infinity;
+  }
+
   readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   readonly image: THREE.WebGLRenderTarget;
   private x: number;
@@ -39,8 +103,12 @@ export class Cutout {
   private v = new THREE.Vector3();
   private u = new THREE.Vector3();
   private inv = new THREE.Matrix4();
+  private normals = new THREE.Matrix3();
+  /** Up from the support under the body, in world space. */
+  readonly up = new THREE.Vector3(0, 1, 0);
   private step = new THREE.Vector3();
-  /** Under each foot after walk(), in world space. lift is in drawing
+  /** After walk(), ground is the support and at the sole above it,
+   * in world space. Use at for an obstacle check. lift is in drawing
    * units. Stable objects, overwritten at every sample. */
   readonly soles = [soleMark(), soleMark()] as const;
 
@@ -209,45 +277,90 @@ export class Cutout {
       stride?: number;
     } = {}
   ) {
+    if (!this.walking) {
+      onFoot(this.mesh.material, this.depthN, this.depthF, this.toeZ);
+      if (this.depthInk) onFoot(this.depthInk, this.depthN, this.depthF, this.toeZ);
+      this.walking = true;
+    }
     const scale = this.mesh.scale.x;
     const { pose, x } = walkTo(t, start, end, 0, path.len, scale, stride);
     const here = path.at(x);
     const floor = (x: number, z: number) => (typeof ground === 'number' ? ground : ground(x, z));
     this.mesh.position.set(here.x, floor(here.x, here.y), here.y);
-    const rest = actor.joints(0, 0, POSE.stand, { view, face });
+    // Inclination on the card, and in the world for the shadows.
+    // Use the local normal at each plant on a curved route.
+    const parent = this.mesh.parent;
+    this.mesh.updateWorldMatrix(true, false);
+    if (parent) this.normals.getNormalMatrix(parent.matrixWorld);
+    const e = 8 * scale;
+    const surface = (x: number, z: number, out: THREE.Vector3) => {
+      if (typeof ground === 'number') out.set(0, 1, 0);
+      else out.set((floor(x - e, z) - floor(x + e, z)) / (2 * e), 1, (floor(x, z - e) - floor(x, z + e)) / (2 * e));
+      return out.normalize();
+    };
+    const up = surface(here.x, here.y, this.up);
+    const yaw = this.mesh.rotation.y;
+    const grade = (face * (up.x * Math.cos(yaw) - up.z * Math.sin(yaw))) / up.y;
+    if (parent) up.applyNormalMatrix(this.normals);
+    // A quarter drawing unit of clearance for the filtered edge at
+    // the sole. Account for the grazing angle of a low tracking lens.
+    const world = this.mesh.matrixWorld,
+      eye = camera.getWorldPosition(this.v);
+    const height = -this.u.setFromMatrixPosition(world).sub(eye).dot(up);
+    const factor = 0.5 * camera.projectionMatrix.elements[14];
+    const bias = (-0.25 * factor * this.u.setFromMatrixColumn(world, 1).length()) / Math.max(0.16, height);
+    // One pair of transforms for both feet and both toes.
+    eye.applyMatrix4(this.inv.copy(world).invert());
+    this.inv.copy(this.mesh.matrix).invert();
+    const rest = actor.stance(view);
     const front = view === 'front';
+    this.toeZ.z = front ? 0 : face;
     let { footN, footF } = pose;
-    const foot = (i: 0 | 1, heel: Pt, plant: Pt | null | undefined, lift: number): Pt => {
+    // In perspective, depth is A + B/w. Along the projecting ray
+    // w(step)/w(paper) = (eye.z - step.z) / eye.z in card space.
+    // The difference varies linearly along the sole, even on a dolly.
+    const markOnCard = (x: number, y: number, z: number) => {
+      const p = this.step.set(x, y, z).applyMatrix4(this.inv);
+      if (Math.abs(eye.z - p.z) < 1e-9) throw Error('Viewing ray parallel to the walking card');
+      const k = p.z / (eye.z - p.z);
+      return { u: p.x + (p.x - eye.x) * k, v: -p.y - (p.y - eye.y) * k, depth: k * factor };
+    };
+    const foot = (i: 0 | 1, plant: Pt | null | undefined, lift: number): Pt => {
       const at = path.at(x + (plant?.[0] ?? 0) * scale);
-      const u0 = at.x + heel[0] * scale * across[0],
-        z0 = at.y + heel[0] * scale * across[1];
+      const heel = face * rest[i];
+      const u0 = at.x + heel * scale * across[0],
+        z0 = at.y + heel * scale * across[1];
       const mark = this.soles[i];
       const y = floor(u0, z0);
       mark.ground.set(u0, y, z0);
+      surface(u0, z0, mark.normal);
+      if (parent) mark.normal.applyNormalMatrix(this.normals);
       mark.lift = front ? lift : -(plant?.[1] ?? 0);
-      this.mesh.parent?.localToWorld(mark.ground);
-      this.step.set(u0, y + scale * mark.lift, z0);
-      this.mesh.parent?.localToWorld(this.step);
-      const [u, v] = this.project(camera, this.step);
+      if (parent) mark.ground.applyMatrix4(parent.matrixWorld);
+      mark.at.set(u0, y + scale * mark.lift, z0);
+      if (parent) mark.at.applyMatrix4(parent.matrixWorld);
+      const { u, v, depth } = markOnCard(u0, y + scale * mark.lift, z0);
+      const d = i ? this.depthF : this.depthN;
+      d.set(u, 16 - v, depth - bias, grade * face);
+      this.toeZ.setComponent(i, 0);
       if (front) return [face * u, v];
-      // The sole turns on the plant. On a ramp the toe needs the
-      // slope as seen on the drawing, including camera perspective.
-      if (typeof ground === 'function') {
-        const tx = u0 + face * 54 * scale * across[0],
-          tz = z0 + face * 54 * scale * across[1];
-        this.step.set(tx, floor(tx, tz) + scale * mark.lift, tz);
-        this.mesh.parent?.localToWorld(this.step);
-        const [a, b] = this.project(camera, this.step);
-        const angle = Math.atan2(b - v, Math.max(16, face * (a - u)));
-        const tilt = Math.max(-0.48, Math.min(0.48, angle));
-        if (i) footF += tilt;
-        else footN += tilt;
-      }
-      return [face * (u - heel[0]), v];
+      // In profile the toe recedes or approaches with the heading.
+      const tx = u0 + face * 54 * scale * across[0],
+        tz = z0 + face * 54 * scale * across[1];
+      const toe = markOnCard(tx, floor(tx, tz) + scale * mark.lift, tz);
+      const width = Math.max(16, face * (toe.u - u));
+      const tilt = Math.max(-0.48, Math.min(0.48, Math.atan2(toe.v - v, width)));
+      this.toeZ.setComponent(i, (face * (toe.depth - depth)) / width);
+      d.w = face * Math.tan(tilt);
+      if (i) footF += tilt;
+      else footN += tilt;
+      return [face * (u - heel), v];
     };
-    const n = foot(0, rest.heelN, pose.plantN, pose.stepN),
-      f = foot(1, rest.heelF, pose.plantF, pose.stepF);
-    return front ? { ...pose, frontSoles: [n, f] as [Pt, Pt] } : { ...pose, plantN: n, plantF: f, footN, footF };
+    const n = foot(0, pose.plantN, pose.stepN),
+      f = foot(1, pose.plantF, pose.stepF);
+    return front
+      ? { ...pose, grade, frontSoles: [n, f] as [Pt, Pt] }
+      : { ...pose, grade, plantN: n, plantF: f, footN, footF };
   }
 
   /** Draw any flat character or prop. The callback receives the pivot

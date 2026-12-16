@@ -162,7 +162,8 @@ try {
             card.draw(st, walker, p, { view: 'front' });
             const soles = [-Infinity, -Infinity];
             card.inspect(renderer, [-185, -50], [185, 65], (x, y) => {
-              const d = y - grade * x, j = x < 0 ? 0 : 1;
+              const d = y - grade * x,
+                j = x < 0 ? 0 : 1;
               soles[j] = Math.max(soles[j], d);
               high = Math.max(high, d);
             });
@@ -184,6 +185,97 @@ try {
   assert.equal(probe.contacts, 0, 'penetration');
   assert.ok(probe.gap < 2 / probe.SCALE, 'missed the moving face');
   assert.ok(Math.abs(probe.high) < 1.6 / probe.SCALE, 'missed the floor');
+  // Test the visible result as well as the projected joints. At
+  // oblique angles a correct screen-space anchor can still lie on
+  // the wrong side of the depth buffer. Draw with and without the
+  // floor, then deliberately raise it as a positive control.
+  const walk = await page.evaluate(async () => {
+    const T = await import('/@id/three');
+    const N = await import('/src/nutlight/index.ts');
+    const renderer = new T.WebGLRenderer();
+    renderer.autoClear = false;
+    const w = 1024,
+      h = 576;
+    const out = new T.WebGLRenderTarget(w, h);
+    const st = new N.DepthStage({ renderer, params: {}, W: 1920, H: 1080, id: 'incline' }, N.rig('morning'));
+    const card = st.cutout(1.69, [0, 0, 0], { size: [924, 686], origin: [524, 581], contact: 0 });
+    const actor = card.actor(N.CAST.amber);
+    const ground = (x: number, z: number) => 0.175 * x + 0.04 * z;
+    const slab = new T.Mesh(new T.PlaneGeometry(14, 14), new T.MeshBasicMaterial({ colorWrite: false }));
+    slab.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), new T.Vector3(-0.175, 1, -0.04).normalize());
+    st.world.add(slab);
+    const rw = 430,
+      rh = 240;
+    const a = new Uint8Array(rw * rh * 4),
+      b = new Uint8Array(a.length);
+    const stamp = (buf: Uint8Array, x: number, y: number, level?: number) => {
+      slab.visible = level !== undefined;
+      slab.position.y = level ?? 0;
+      renderer.setRenderTarget(out);
+      renderer.setClearColor(0, 0);
+      renderer.clear();
+      renderer.render(st.world, st.eye);
+      renderer.readRenderTargetPixels(out, x, y, rw, rh, buf);
+    };
+    const loss = () => {
+      let n = 0;
+      for (let j = 3; j < a.length; j += 4) if (a[j]! >= 195 && b[j]! < 195) n++;
+      return n;
+    };
+    let samples = 0,
+      worst = 0,
+      controls = 0,
+      gaps = 0;
+    try {
+      for (const face of [0, 1, -1] as const) {
+        const path = face
+          ? N.Path.bezier(
+              { x: -1.9 * face, y: -1.05 },
+              { x: -0.63 * face, y: -0.4 },
+              { x: 0.8 * face, y: -0.25 },
+              { x: 1.99 * face, y: 0.34 }
+            )
+          : N.Path.bezier({ x: -0.432, y: -2.72 }, { x: 0.36, y: -1.83 }, { x: -0.18, y: -0.21 }, { x: 0.73, y: 0.86 });
+        const o = { view: face ? 'side' : 'front', face: face || 1, ground } as const;
+        for (const t of [0, 0.4, 0.82, 1.27, 1.6, 1.77, 2.4, 2.61, 3.6, 4.33, 4.6, 4.98]) {
+          const u = N.smootherstep(0, 5, t),
+            c = path.at(u * path.len);
+          st.begin(out);
+          st.view([c.x + 1.652 - 3.474 * u, 1.971 - 0.811 * u, c.y + 3.92 - 0.84 * u], [c.x, c.x * 0.175 + 0.711, c.y], 27);
+          const p = card.walk(actor, path, st.eye, t, 0.36, 4.54, o);
+          card.draw(st, actor, N.alive({ ...p, turn: 0.056 + 0.89 * u }, t, 161), o);
+          for (const [x, y] of p.frontSoles ?? []) {
+            const seen = new Uint8Array(84);
+            card.inspect(renderer, [x - 7, y - 81], [x + 7, y], (_u, v) => (seen[Math.floor(y - v)] = 1));
+            if (seen.subarray(4, 80).includes(0)) gaps++;
+          }
+          const origin = card.point([0, 0]).project(st.eye);
+          const x = Math.max(0, Math.min(w - rw, Math.round(w * 0.5 * (1 + origin.x) - rw * 0.5)));
+          const y = Math.max(0, Math.min(h - rh, Math.round(h * 0.5 * (1 + origin.y) - rh * 0.5)));
+          stamp(a, x, y);
+          stamp(b, x, y, 0);
+          worst = Math.max(worst, loss());
+          samples++;
+          if (t === 0 || t === 4.98) {
+            stamp(b, x, y, 0.028);
+            if (loss() > 100) controls++;
+          }
+          st.end();
+        }
+      }
+    } finally {
+      slab.material.dispose();
+      slab.geometry.dispose();
+      out.dispose();
+      st.dispose();
+      renderer.dispose();
+    }
+    return { samples, worst, controls, gaps };
+  });
+  console.log(walk);
+  assert.equal(walk.controls, 6, 'floor must still occlude the illustration');
+  assert.equal(walk.gaps, 0, 'daylight between the rear leg and the toes');
+  assert.ok(walk.worst <= 3, 'lost pixels on an inclined floor');
 } finally {
   await browser?.close();
   await vite.close();

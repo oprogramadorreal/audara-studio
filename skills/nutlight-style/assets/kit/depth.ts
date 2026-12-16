@@ -13,6 +13,8 @@ export interface PlaceOptions {
   /** upright follows the yaw. camera also follows pitch (floating things).
    * fixed leaves rotation to you. ground lays the art on the XZ plane. */
   facing?: 'upright' | 'camera' | 'fixed' | 'ground';
+  /** World normal for a sloping ground illustration. */
+  normal?: XYZ;
   order?: number;
   /** Distant artwork beyond the floor, before its shadows and steps. */
   backdrop?: boolean;
@@ -71,14 +73,25 @@ export class DepthStage extends Stage {
   private parentQ = new THREE.Quaternion();
   private upDir = new THREE.Vector3();
   private softSpot?: Art;
-  private footprints: { piece: Piece; owner: THREE.Object3D; mark?: Cutout['soles'][0] }[] = [];
+  private footprints: { piece: Piece; owner: THREE.Object3D; normal?: THREE.Vector3; mark?: Cutout['soles'][0] }[] = [];
   private light?: THREE.DirectionalLight;
   private receiver?: THREE.Mesh<THREE.PlaneGeometry, THREE.ShadowMaterial>;
+  private normalQ = new THREE.Quaternion();
+  private vertical = new THREE.Vector3(0, 1, 0);
   private lookDir = new THREE.Vector3();
 
+  // Keep the width along +X on level ground and use the same
+  // tangent plane for the artwork and its cast shadows.
+  private level(obj: THREE.Object3D, normal?: XYZ) {
+    obj.rotation.x = -Math.PI / 2;
+    if (!normal) return;
+    this.upDir.set(...normal);
+    if (!this.upDir.lengthSq()) throw Error('Give the ground an upward normal');
+    obj.quaternion.premultiply(this.normalQ.setFromUnitVectors(this.vertical, this.upDir.normalize()));
+  }
   private add(piece: Piece, at: XYZ, o: PlaceOptions) {
     const face = o.facing ?? 'upright';
-    if (face === 'ground') piece.rotation.x = -Math.PI / 2;
+    if (face === 'ground') this.level(piece, o.normal);
     else if (face === 'camera') this.facing.push(piece);
     else if (face === 'upright') this.upright.push(piece);
     piece.position.set(...at);
@@ -98,9 +111,8 @@ export class DepthStage extends Stage {
     }
     let group = this.paints.get(art.tex);
     if (!group) this.paints.set(art.tex, (group = new Map()));
-    // A solid floor hides the lower edges of distant art. For a flat
-    // projected footfall below the card pivot, use a soft floor with
-    // backdrop scenery. It leaves the depth buffer to the actors.
+    // A solid floor can hide the lower edges of distant art. A
+    // translucent wash leaves the depth buffer to what's behind it.
     const soft = !!o.soft;
     const key = art.srcMode + (soft ? 2 : 0);
     let m = group.get(key);
@@ -161,7 +173,7 @@ export class DepthStage extends Stage {
     this.add(card.mesh, at, o);
     this.cards.push(card);
     const w = o.contact ?? height * 0.79;
-    if (w > 0) this.footprint(card.mesh, w);
+    if (w > 0) this.footprint(card.mesh, w, w * 0.49, card.up);
     if (o.steps)
       for (const mark of card.soles) {
         const piece = this.spot(height * 0.273, height * 0.126);
@@ -169,18 +181,18 @@ export class DepthStage extends Stage {
         const paint = piece.material;
         piece.material = paint.clone();
         piece.material.onBeforeCompile = paint.onBeforeCompile;
-        this.footprints.push({ piece, owner: card.mesh, mark });
+        this.footprints.push({ piece, owner: card.mesh, normal: mark.normal, mark });
       }
     return card;
   }
   override begin(out: THREE.WebGLRenderTarget, look?: typeof this.look) {
-    for (const { mark } of this.footprints) if (mark) mark.lift = Infinity;
+    for (const card of this.cards) card.rest();
     return super.begin(out, look);
   }
-  /** Horizontal contact shadow. Follows the object's pivot on level ground. */
-  footprint(owner: THREE.Object3D, width: number, depth = width * 0.49) {
+  /** Follow the pivot. Optionally supply the support's unit normal in world space. */
+  footprint(owner: THREE.Object3D, width: number, depth = width * 0.49, normal?: THREE.Vector3) {
     const piece = this.spot(width, depth);
-    this.footprints.push({ piece, owner });
+    this.footprints.push({ piece, owner, normal });
     return piece;
   }
   private spot(width: number, depth: number) {
@@ -207,7 +219,12 @@ export class DepthStage extends Stage {
   shadows(
     center: XYZ,
     span: number,
-    { direction, opacity = 0.34, res = 1024 * Math.min(SCALE, 2) }: { direction?: XYZ; opacity?: number; res?: number } = {}
+    {
+      direction,
+      normal,
+      opacity = 0.34,
+      res = 1024 * Math.min(SCALE, 2),
+    }: { direction?: XYZ; normal?: XYZ; opacity?: number; res?: number } = {}
   ) {
     if (this.light) throw Error('Call shadows once, at setup');
     const [x, y, z] = this.look.L3;
@@ -230,7 +247,8 @@ export class DepthStage extends Stage {
       new THREE.ShadowMaterial({ opacity, color: this.look.hex.shadow, depthWrite: false })
     ));
     receiver.position.set(...center);
-    receiver.rotation.x = -Math.PI / 2;
+    this.level(receiver, normal);
+    receiver.position.addScaledVector(normal ? this.upDir : this.vertical, 0.0003);
     receiver.receiveShadow = true;
     receiver.renderOrder = -15;
     this.world.add(receiver, sun, sun.target);
@@ -269,7 +287,7 @@ export class DepthStage extends Stage {
     if (!this.out) throw Error('Call begin before show');
     const r = this.ctx.renderer,
       shadows = r.shadowMap.enabled;
-    for (const { piece, owner, mark } of this.footprints) {
+    for (const { piece, owner, normal, mark } of this.footprints) {
       let p: THREE.Object3D | null = owner;
       while (p && p.visible && p !== this.world) p = p.parent;
       piece.visible = p === this.world && (!mark || mark.lift < 30);
@@ -280,10 +298,10 @@ export class DepthStage extends Stage {
         const t = Math.max(0, mark.lift) / 30;
         piece.material.opacity = (1 - t) * (1 - t) * (1 + 2 * t);
       }
-      piece.position.y += 0.0004;
+      piece.position.addScaledVector(normal ?? this.vertical, 0.0006);
       const m = owner.matrixWorld.elements;
-      piece.rotation.order = 'YXZ';
-      piece.rotation.y = Math.atan2(-m[2], m[0]);
+      piece.rotation.set(-Math.PI / 2, Math.atan2(-m[2], m[0]), 0, 'YXZ');
+      if (normal) piece.quaternion.premultiply(this.normalQ.setFromUnitVectors(this.vertical, normal));
     }
     try {
       r.shadowMap.enabled = !!this.light;

@@ -1077,6 +1077,10 @@ if (project) {
       const mark=card.soles[id==='N'?0:1];
       const floor=parent.localToWorld(new T.Vector3(x,ramp(x,step.y),step.y));
       close(mark.ground.distanceTo(floor),0);
+      close(mark.at.clone().project(eye).distanceTo(at),0);
+      const surfaceUp = new T.Vector3(-.15,1,.075).normalize().applyQuaternion(parent.quaternion);
+      close(mark.normal.distanceTo(surfaceUp),0);
+      close(card.up.distanceTo(surfaceUp),0);
       close(mark.lift,run.pose['step'+id]);
       const q=card.point(j['heel'+id]).project(eye);
       close(q.x,at.x);close(q.y,at.y);
