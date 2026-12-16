@@ -663,6 +663,34 @@ if (project) {
       prev=tip;
     }
   }
+  // Point across the chest and down to a small model. The finger
+  // axis passes through the mark and stops short of touching it.
+  for(const face of [-1,1])for(const arm of ['N','F']){
+    const o={face,view:'front',scale:1.23}, side=arm==='F'?1:-1;
+    const base={...POSE.stand,turn:1,lean:.183};
+    base['arm'+arm]={...base['arm'+arm],across:true};
+    let previous;
+    for(let i=0;i<=240;i++){
+      const k=smootherstep(0,108,i);
+      const x=face*side*(332+66*Math.cos(i/43)), y=-155+35*Math.sin(i/31);
+      const pose=actor.indicate(0,0,x,y,o,base,k,{arm,stretch:1.64});
+      const j=actor.joints(0,0,pose,o);
+      const wrist=j['wrist'+arm], tip=arm==='N'?j.tip:j.tipF;
+      if(previous)assert.ok(dist(tip,previous)<15,'a smooth sweep across the chest');
+      if(k===1) {
+        close(dist(wrist,tip)+dist(tip,[x,y]),dist(wrist,[x,y]));
+        assert.ok(dist(tip,[x,y])>3);
+        assert.ok(j['elbow'+arm][1]>j['shoulder'+arm][1]);
+      }
+      previous=tip;
+    }
+    const from=actor.joints(0,0,base,o)['shoulder'+arm];
+    const target=[from[0]+face*side*164,from[1]+76];
+    for(const joint of (arm==='N'?['grip','tip']:['gripF','tipF'])){
+      const pose=pin(actor,[0,0],{...base,reachK:1.48,reachKF:1.48},target,o,{joint});
+      close(dist(actor.joints(0,0,pose,o)[joint],target),0);
+    }
+  }
   const ear=(p:any)=>actor.bounds(0,0,p,{view:'front'}).find((b:any)=>b.name==='earN');
   assert.ok(dist(ear(POSE.stand).b,ear({...POSE.stand,earTwitch:1}).b)>10);
   assert.ok(dist(ear(POSE.stand).b,ear({...POSE.stand,turn:1}).b)>10);

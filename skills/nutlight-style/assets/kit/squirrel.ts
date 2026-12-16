@@ -215,6 +215,9 @@ export interface ArmAngles {
   sh: number; el: number; rot?: number; ab?: number;
   /** Fingers curved over keys (0..1). typing() sets it for each stroke. */
   curl?: number;
+  /** From the front, bend the elbow for a reach across the chest.
+   * Keep the same bend for the whole gesture. Free poses ignore it. */
+  across?: boolean;
   /** from the front, how much of the side pose's idle (no `rot`) is left while a blend turns it into a posed arm:
    * set by mixPose, 0..1 (absent: 1 without `rot`, 0 with it) */
   idle?: number;
@@ -388,6 +391,7 @@ const lerpArm = (a: ArmAngles, b: ArmAngles, k: number): ArmAngles => {
   const r = lerpU(a.rot, b.rot, k), ab = a.ab === undefined && b.ab === undefined && ia === ib ? undefined : lerp(abOf(a), abOf(b), k);
   if (r !== undefined) o.rot = r;
   if (a.curl !== undefined || b.curl !== undefined) o.curl = lerp(a.curl ?? 0, b.curl ?? 0, k);
+  if (a.across || b.across) o.across = true;
   if (ab !== undefined) o.ab = ab;
   // (a blend between an idle arm and a posed one fades the front view's idle out, instead of jumping at k > 0)
   if (r !== undefined && (ia > 0 || ib > 0)) o.idle = lerp(ia, ib, k);
@@ -395,6 +399,9 @@ const lerpArm = (a: ArmAngles, b: ArmAngles, k: number): ArmAngles => {
 };
 /** An arm's stretch in pose p: the near arm's reachK, the far arm's reachKF (each defaults to 1). */
 const armK = (p: SqPose, arm: 'N' | 'F') => (arm === 'N' ? p.reachK : p.reachKF) ?? 1;
+// Pick the elbow's side once for the gesture. Switching at the
+// centre of the chest would pop when the mark passes the shoulder.
+const bendSide = (front: boolean, arm: ArmAngles, side: 1 | -1) => front ? (arm.across ? -side : side) : 1;
 /** One arm's reach between two poses: a target both have moves between them, on a path that bows a tenth of its
  * length (up; forward when the two are one above the other), since a paw swings on an arm and does not slide on a
  * ruler: it still starts on one target and ends on the other, and never passes it (`straight`: the ruler, as the kit
@@ -3021,13 +3028,14 @@ export class Squirrel {
     const rk = armK(p, 'N'), rkF = armK(p, 'F');
     const arm = (sh: Pt, a: ArmAngles, reach: Pt | null | undefined, k: number, out: 1 | -1, rw = 1, pk = 0): ArmSolved => {
       const L1 = SK.upper * k, L2 = SK.fore * k;
+      const m = bendSide(front, a, out);
       let elbow: Pt, wrist: Pt, short = 0, hang = 0.55;
       // the reach: the paw (not the wrist) lands on the target and continues the forearm, so the forearm and the paw
       // are one bone from the elbow to the target; the wrist sits a forearm's length along it
       const reached = (to: Pt) => {
         const dx = to[0] - sh[0], dy = to[1] - sh[1], dd = Math.hypot(dx, dy), L2p = L2 + SK.paw;
         // (from the front the elbow bends out to its own side: solve the arm on the −x side mirrored)
-        const m = front && out < 0 ? -1 : 1, r = reach2([m * dx, dy], L1, L2p);
+        const r = reach2([m * dx, dy], L1, L2p);
         const d1 = dirA(r.sh), d2 = dirA(r.sh + r.el), e = addP(sh, [m * d1[0] * L1, d1[1] * L1]);
         // (what the paw misses by: past the whole arm, or nearer than the folded arm's paw; and the joints, with the
         // target's direction, for a blend: r.sh is that direction less the elbow's offset, 0..π)
@@ -3043,7 +3051,7 @@ export class Squirrel {
         // in profile and from behind (−0.65, in the rig's frame: a cut turning with the lean would sweep across targets
         // as a pose change leans), over the head to the other side from the front (−2.36). In profile and
         // from behind the pose's own joints blend with the reach's (they need no cut); from the front, armBetween.
-        const A = arm(sh, a, null, k, out, 1, pk), B = reached(reach!), m = front && out < 0 ? -1 : 1;
+        const A = arm(sh, a, null, k, out, 1, pk), B = reached(reach!);
         const from = (x: number, lo: number) => lo + ((((x - lo) % TAU) + TAU) % TAU);
         const cut = front ? -2.36 : -0.65, uB = B.u + from(B.base, cut) - B.base;
         let el: Pt, wr: Pt;
@@ -3206,7 +3214,7 @@ export class Squirrel {
     const target = this.local(x, y, wx, wy, o), rig = this.solve(p, o.view ?? 'side');
     const near = arm === 'N', sh = near ? rig.armN.sh : rig.armF.sh;
     const k = armK(p, arm), upper = SK.upper * k, fore = SK.fore * k;
-    const sign = !near && o.view === 'front' ? -1 : 1;
+    const sign = bendSide(o.view === 'front', near ? p.armN : p.armF, near ? 1 : -1);
     const len = held ? GRIP : tipLength(near ? p.pointN : p.pointF);
     // For a surface touch, first locate the wrist one finger back
     // along the normal. Solve to that joint, then keep the same
@@ -3232,12 +3240,12 @@ export class Squirrel {
    * eye level in front of the face, as the pointing squirrel in reference 03 does, never a rod past the crown or across the
    * muzzle. Use reach() when the paw must land on the thing.
    */
-  pointAt(x: number, y: number, wx: number, wy: number, o: SqDrawOpts = {}, p: SqPose = POSE.point, ext = 0.9, arm: 'N' | 'F' = 'N', maxRise = 0.62): Pt {
+  pointAt(x: number, y: number, wx: number, wy: number, o: SqDrawOpts = {}, p: SqPose = POSE.point, ext = 0.9, arm: 'N' | 'F' = 'N', maxRise = 0.62, maxDrop = .1, gap = 0): Pt {
     const pt = this.local(x, y, wx, wy, o), R = this.solve(p, o.view ?? 'side'), sh = arm === 'N' ? R.armN.sh : R.armF.sh;
     // (from the side the paw always goes forward, as before; from the front toward the target's side)
     const side = (o.view ?? 'side') === 'front' && pt[0] < sh[0] ? -1 : 1;
-    const rise = clamp(Math.atan2(sh[1] - pt[1], Math.max(1, side * (pt[0] - sh[0]))), -0.1, maxRise);
-    const L = ((SK.upper + SK.fore) * armK(p, arm) + SK.paw) * ext, d = Math.min(L, Math.hypot(pt[0] - sh[0], pt[1] - sh[1]));
+    const rise = clamp(Math.atan2(sh[1] - pt[1], Math.max(1, side * (pt[0] - sh[0]))), -maxDrop, maxRise);
+    const L = ((SK.upper + SK.fore) * armK(p, arm) + SK.paw) * ext, d = Math.min(L, Math.max(0, Math.hypot(pt[0] - sh[0], pt[1] - sh[1]) - gap));
     return [sh[0] + side * Math.cos(rise) * d, sh[1] - Math.sin(rise) * d];
   }
   /** Let the eyes track the same mark as a moving prop. Supply a
@@ -3263,10 +3271,19 @@ export class Squirrel {
     const k = clamp(weight), near = arm === 'N', length = lerp(armK(p,arm), stretch, k);
     const q = near ? { ...p, reachK:length } : { ...p, reachKF:length };
     const raise = smootherstep(.34, 1, k), open = smootherstep(.16,.88,k);
-    const point = this.pointAt(x,y,wx,wy,o,q,extent,arm,.62*raise);
+    const point = this.pointAt(x,y,wx,wy,o,q,extent,arm,.62*raise,.43,48);
     const w = smoothstep(0, .95, k);
-    return near ? { ...q, reachN:point, reachNw:w, pointN:lerp(p.pointN,1,open) }
+    const aimed = near ? { ...q, reachN:point, reachNw:w, pointN:lerp(p.pointN,1,open) }
       : { ...q, reachF:point, reachFw:w, pointF:lerp(p.pointF ?? 0,1,open) };
+    // The elbow bends below a nearby target. Continuing the forearm
+    // through the paw pointed well above a low instrument. Turn only
+    // the fingers as they open, along the ray from wrist to target.
+    if (!raise) return aimed;
+    const r = this.solve(aimed, o.view ?? 'side');
+    const [u,v] = (near ? r.armN : r.armF).wrist;
+    const goal = this.local(x,y,wx,wy,o), dx = goal[0]-u, dy = goal[1]-v;
+    const direction = { angle: Math.atan2(dy,dx), weight: raise * smootherstep(12,42,Math.hypot(dx,dy)) };
+    return near ? { ...aimed, touchN: direction } : { ...aimed, touchF: direction };
   }
 
   /** Where to stand (the x of the ground point, facing `o.face`) so the near paw reaches (wx, wy) with the arm
