@@ -2841,9 +2841,11 @@ export class Squirrel {
   private readonly rimFur: RGB;
   /**
    * Bake the character (call it as a scene field, after the scene's Stage, so the Stage owns the textures).
-   * res: texels per rig unit. By default give the moving face a finer grid than the body.
+   * height: largest standing size in logical screen pixels, including
+   * camera moves. Small figures need a smaller sheet. Keep a finer
+   * grid on the face. res sets both densities explicitly.
    */
-  constructor(spec: SquirrelSpec, o: { res?: number } = {}) {
+  constructor(spec: SquirrelSpec, o: { res?: number; height?: number } = {}) {
     this.spec = spec;
     const f = spec.fur, slim = (this.slim = (spec.slim ?? 1) * BODY_W), g = spec.gear ?? {};
     this.headK = (spec.head ?? 1) * HEAD_K;
@@ -2905,10 +2907,20 @@ export class Squirrel {
     // and has a different mip chain. Bake those endpoints on their own.
     const separate = new Set(['front', 'quarter', 'vestFront', 'suitFront', 'straps', 'footFront', 'paw', 'pawPoint']);
     const shelves = L.filter(([name]) => !separate.has(name));
-    const PAD = 5, AW = 1280;
-    const AH = Math.min(2048, Math.ceil(packHeight(AW, shelves.map(([, w, h]): [number, number, number] => [w, h, PAD])) / 16) * 16 + 16);
-    this.res = o.res ?? 1.2;
-    this.faceRes = o.res ?? 1.8;
+    // A high row containing only the tail wastes space beside it.
+    // Measure the short list of parts at setup, before allocating any
+    // pixels. Keep the same order and padding between mipmapped pieces.
+    const PAD = 5, sizes = shelves.map(([, w, h]): [number, number, number] => [w, h, PAD]);
+    let AW = 1280, AH = Infinity;
+    const first = Math.max(464, ...sizes.map(([w]) => Math.ceil(w + 2 * PAD) + 2));
+    for (let width = Math.ceil(first / 16) * 16; width <= Math.max(1280, first + 16); width += 16) {
+      const height = Math.ceil(packHeight(width, sizes) / 16) * 16;
+      if (height <= 2048 && height * width < AH * AW) { AW = width; AH = height; }
+    }
+    if (!Number.isFinite(AH)) throw Error('Costume exceeds the cast sheet');
+    const density = Math.max(.44, (o.height ?? 900) / 520);
+    this.res = o.res ?? Math.min(1.2, 1.08 * density);
+    this.faceRes = o.res ?? Math.min(1.8, 1.42 * density);
     const A = (this.atlas = new Atlas(AW, AH, this.res));
     const arts: Record<string, Art> = {};
     for (const [key, w, h, px, py, paint, rim = 0] of L) {
@@ -3451,7 +3463,8 @@ export class Squirrel {
             c.translate(-74 * (1 - tuck), 0);
             c.fillStyle = '#000'; c.fill(frontShape(this.slim));
           }
-        });
+        }, undefined, [this, front, out, part, k, ...A.sh, ...A.elbow, ...A.wrist, A.aPaw, A.hang,
+          tuck, ...R.root, R.lean, R.sy, !!P2.front]);
         put(arm, [x,y], 0, { scale, tint: tn, alpha, srcRim: g.suit ? .46 : 0 });
       }
       if (part === 1) return;

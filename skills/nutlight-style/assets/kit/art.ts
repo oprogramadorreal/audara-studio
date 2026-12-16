@@ -124,7 +124,10 @@ export class Atlas {
     c.restore();
     this.tex.needsUpdate = true;
     const [ax, ay] = o.anchor ?? [0.5, 0.5];
-    return { tex: this.tex, u0: x0 / this.w, v0: y0 / this.h, u1: (x0 + w + 2 * pad) / this.w, v1: (y0 + h + 2 * pad) / this.h, w, h, pad, ax, ay, srcMode: 0, data, rim: o.rim };
+    // Ceil rounds the backing canvas up to a whole texel. Match the
+    // painted transform even on the far shelf at fractional density.
+    const dx = this.res / this.cv.width, dy = this.res / this.cv.height;
+    return { tex: this.tex, u0: x0 * dx, v0: y0 * dy, u1: (x0 + w + 2 * pad) * dx, v1: (y0 + h + 2 * pad) * dy, w, h, pad, ax, ay, srcMode: 0, data, rim: o.rim };
   }
 }
 

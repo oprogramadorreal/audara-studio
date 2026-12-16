@@ -26,7 +26,14 @@ await Bun.write(path.join(dir, 'kit/art.ts'), `
 export const smooth = null, BUDGET = { texels: 0 };
 export function bake(w, h, _, { anchor: [ax, ay], rim }) { return { w, h, ax, ay, pad: 6, rim }; }
 export class Atlas {
-  add(w, h, _, { anchor: [ax, ay], pad, rim }) { return { w, h, ax, ay, pad, rim }; }
+  constructor(w, h, res) { this.w = w; this.h = h; this.res = res; this.x = 0; this.y = 0; this.row = 0; }
+  add(w, h, _, { anchor: [ax, ay], pad, rim }) {
+    const dx = Math.ceil(w+2*pad)+2, dy = Math.ceil(h+2*pad)+2;
+    if(this.x+dx>this.w) { this.x=0; this.y+=this.row; this.row=0; }
+    if(dx>this.w || this.y+dy>this.h) throw Error('Cast texture too small');
+    this.row=Math.max(this.row,dy); this.x+=dx;
+    return { w, h, ax, ay, pad, rim };
+  }
 }
 `);
 await Bun.write(path.join(dir, 'kit/stage.ts'), 'export const SOURCE = {}; export class Stage { constructor(ctx) {this.ctx = ctx;} own() {} flush() {} dispose() {} }');
@@ -427,6 +434,15 @@ assert.deepEqual(lightBank(a, b), { x: 35, y: 45, r: 75, color: [0.25, 0, 0.75],
 assert.equal(lightBank(a, b, a).k, 1);
 assert.equal(lightBank({ ...a, k: 0 }, b).x, b.x);
 assert.equal(lightBank({ ...a, k: 0 }, { ...b, k: 0 }).k, 0);
+// Shrink the sheets, never the rig. A close-up and a chorus member
+// keep the same silhouette, joint coordinates and costume.
+for(const gear of [{}, {suit:true,hat:true},{backpack:true,vest:true,glasses:true,cap:true}]){
+  const spec={...CAST.amber,gear};
+  const lead=new Squirrel(spec), extra=new Squirrel(spec,{height:380});
+  assert.deepEqual(lead.joints(32,419,POSE.tap),extra.joints(32,419,POSE.tap));
+  assert.ok(extra.atlas.res < lead.atlas.res && extra.atlas.res >= 380/520);
+  assert.ok(lead.atlas.w*lead.atlas.h < 1280*(gear.suit||gear.vest?840:640));
+}
 console.log('Nutlight turn, reach, gait and light checks passed');
 
 if (project) {
@@ -577,6 +593,7 @@ if (project) {
   friend.mesh.rotation.y=Math.PI/2;
   assert.deepEqual(overlaps(sleeve,fringe,card,friend),[]);
   friend.dispose();
+  close(card.actor(CAST.amber).atlas.res, .5*1.08);
   const ink = card.mesh.children[0];
   assert.equal(ink.material.colorWrite,false);
   assert.equal(ink.material.transparent,false);

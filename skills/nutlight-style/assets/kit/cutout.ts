@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { makeRT, SCALE } from '../engine/gl';
 import type { Pt } from './art';
 import { cam, type Path } from './motion';
-import { POSE, walkTo, type BodyPart, type Squirrel, type SqDrawOpts, type SqPose } from './squirrel';
+import { POSE, walkTo, type BodyPart, Squirrel, type SquirrelSpec, type SqDrawOpts, type SqPose } from './squirrel';
 import type { Stage } from './stage';
 
 export interface CutoutOptions {
@@ -30,6 +30,7 @@ export class Cutout {
   readonly image: THREE.WebGLRenderTarget;
   private x: number;
   private y: number;
+  private res: number;
   private w: number;
   private h: number;
   private depthInk?: THREE.MeshBasicMaterial;
@@ -46,6 +47,7 @@ export class Cutout {
    * default rectangle includes the tail on either side and a hop. */
   constructor(height: number, o: CutoutOptions = {}) {
     const [w, h] = o.size ?? [1080, 768];
+    this.res = o.res ?? 1;
     this.w = w;
     this.h = h;
     [this.x, this.y] = o.origin ?? [w / 2, h - 65];
@@ -96,6 +98,12 @@ export class Cutout {
       });
       this.mesh.add(new THREE.Mesh(plane, this.depthInk));
     }
+  }
+
+  /** Cast once at setup. Size the artwork for its live surface.
+   * Share one actor if several figures have the same design and size. */
+  actor(spec: SquirrelSpec) {
+    return new Squirrel(spec, { height: 520 * this.res });
   }
 
   /** Optional. Follow the camera's yaw only. A tilted camera cannot
