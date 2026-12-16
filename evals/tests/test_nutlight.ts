@@ -776,6 +776,41 @@ if (project) {
     });
     assert.ok(caught>0);
   }
+  assert.throws(()=>pin(actor,[0,0],POSE.stand,[122,-180],{},{pad:true}),/normal/);
+  for (const face of [-1,1]) {
+    let previous;
+    rehearse(0,4,t=>{
+      const k=smootherstep(.12,1.17,t)*(1-smootherstep(3.16,3.85,t));
+      const x=(161+7*Math.sin(t*3.7))*face, y=-116-14*Math.cos(t*2.7);
+      const block=new Solid([x-32,y],[x+32,y+67]);
+      const base=alive({...POSE.stand,turn:1,reachK:1.18},t,12);
+      const p=pin(actor,[0,0],base,block.surface([.5,0]),{face},{pad:true,weight:k});
+      const j=actor.joints(0,0,p,{face});
+      if (k===1) {
+        close(dist(j.tip,[x,y]),0);
+        close(j.wristN[0]+24*face,x);
+        close(j.wristN[1]+24,y);
+      }
+      assert.deepEqual(checkArms(j,previous),[]);
+      assert.deepEqual(block.crossings(actor.bounds(0,0,p,{face})),[]);
+      if(previous)assert.ok(dist(previous.tip,j.tip)<1);
+      previous=j;
+    });
+    // Both pads stay put when a child turns over the edge of a desk.
+    const o={face,view:'front',scale:.84};
+    const x=36*face, y=-134;
+    const edge=new Solid([-70,y],[70,y+32]);
+    for(let i=0;i<180;i++){
+      const base=alive({...POSE.stand,turn:.65+.22*Math.sin(i/32)},i/60,2);
+      const hold=pin(actor,[0,0],base,[x,y],o,{pad:true,normal:[0,-1]});
+      const p=pin(actor,[0,0],hold,[-x,y],o,{pad:true,joint:'tipF',normal:[0,-1]});
+      const j=actor.joints(0,0,p,o);
+      close(dist(j.tip,[x,y])+dist(j.tipF,[-x,y]),0);
+      assert.deepEqual(checkArms(j),[]);
+      const parts=actor.bounds(0,0,p,o).filter(part=>/^(paw|finger|tip|arm|forearm)/.test(part.name));
+      assert.deepEqual(edge.crossings(parts),[]);
+    }
+  }
   let step = 0, prev, elbow=0, pe;
   for(let i=0;i<=720;i++){
     const t=i/120;

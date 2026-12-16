@@ -275,6 +275,7 @@ export function pin(
   o: SqDrawOpts = {},
   {
     joint = 'tip',
+    pad,
     toward,
     brace,
     wristLimit,
@@ -284,6 +285,10 @@ export function pin(
     clearance = 35 * Math.abs(o.scale ?? 1),
   }: {
     joint?: 'tip' | 'tipF' | 'grip' | 'gripF';
+    /** Set the fingers flat on the surface. Choose the tangent in
+     * rig coordinates (+1 points forward on a table) or let the
+     * two hands turn toward each other in the front view. */
+    pad?: boolean | 1 | -1;
     /** In profile, let the shoulders make room for a close touch or
      * lean into a distant one. True follows the approach, or give
      * a separate 0..1 anticipation. Apply on the first hand only. */
@@ -307,6 +312,16 @@ export function pin(
   const len = normal ? Math.hypot(...normal) : 1;
   if (!(len > 0)) throw Error('Give the direction away from the surface');
   const face = o.face ?? 1;
+  if (pad && (!normal || handle)) throw Error('A resting pad needs a fingertip and a surface normal');
+  const side = pad === true ? (o.view === 'front' && !far ? -1 : 1) : pad || 0;
+  const flat = side * weight * weight * (3 - 2 * weight);
+  if (side && o.view === 'front') {
+    // On a desk the elbows open outward and the hands turn in.
+    // Keep an explicitly authored bend, even for a crossed reach.
+    const key = far ? 'armF' : 'armN';
+    const arm = p[key];
+    if (arm.across === undefined) p = { ...p, [key]: { ...arm, across: far ? side > 0 : side < 0 } };
+  }
   if (normal && !handle) {
     // At a wall the pad can pass through even when the nominal tip
     // lands exactly. Square the wrist to the surface.
@@ -314,7 +329,8 @@ export function pin(
   }
   if (toward) {
     if (!Math.hypot(...toward)) throw Error('Give distinct points for the two grips');
-    const aim = { angle: Math.atan2(toward[1], face * toward[0]), weight: 1 };
+    const angle = Math.atan2(toward[1], face * toward[0]) - side * (Math.PI / 4);
+    const aim = { angle, weight: 1, ...(flat ? { pad: flat } : {}) };
     p = far ? { ...p, touchF: aim } : { ...p, touchN: aim };
   }
   if (brace) {
@@ -337,15 +353,24 @@ export function pin(
     const j = actor.joints(...origin, result, o);
     const [x, y] = j[joint];
     const gap = (x - at[0]) * nx + (y - at[1]) * ny;
-    const stop = (1 - weight) * clearance;
+    // A broad pad can reach the plane with an outer finger while
+    // the hand turns into its final angle. Allow for that sweep too.
+    const [wx, wy] = far ? j.wristF : j.wristN;
+    const swing = flat ? Math.atan2(y - wy, face * (x - wx)) - (far ? p.touchF! : p.touchN!).angle : 0;
+    const stop = (1 - weight) * clearance + 28 * Math.abs(o.scale ?? 1) * Math.abs(flat * Math.sin(swing));
     // Smoothly turn the arc onto the approach, shrinking the round-off
     // as the finger lands. Retain its free motion along the surface.
     const d = stop - gap,
       w = stop * 0.5;
     if (d > -w) {
       const lift = d >= w ? d : ((d + w) * (d + w)) / (4 * w);
-      const [wx, wy] = far ? j.wristF : j.wristN;
-      return pin(actor, origin, p, [x + nx * lift, y + ny * lift], o, { joint, tolerance, toward: [x - wx, y - wy] });
+      if (!flat)
+        return pin(actor, origin, p, [x + nx * lift, y + ny * lift], o, { joint, tolerance, toward: [x - wx, y - wy] });
+      const touch = { angle: Math.atan2(y - wy, face * (x - wx)), weight: 1, pad: flat };
+      const base = far ? { ...p, touchF: touch } : { ...p, touchN: touch };
+      const q = actor.reachTip(...origin, x + nx * lift, y + ny * lift, o, base, far ? 'F' : 'N');
+      if (q.short > tolerance) throw Error(joint + ' missed its mark by ' + q.short.toFixed(3));
+      return far ? { ...base, reachF: q.pt, reachFw: 1 } : { ...base, reachN: q.pt, reachNw: 1 };
     }
   }
   return result;

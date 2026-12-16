@@ -119,28 +119,31 @@ try {
       contacts = 0,
       samples = 0;
     try {
-      for (let i = 0; i <= 120; i++) {
-        const t = i / 120,
-          x = 140 + 26 * Math.cos(t * 2 * Math.PI),
-          y = -185 - 40 * Math.sin(t * 3 * Math.PI);
-        const wall = new N.Solid([x, y - 69], [x + 72, y + 69]);
-        const base = N.alive({ ...N.POSE.stand, pointN: 1, turn: 1 }, t, 12);
-        const p = N.pin(actor, [0, 0], base, wall.surface([0, 0.5]), {}, { brace: true });
-        st.begin(out);
-        card.draw(st, actor, p);
-        if (!inside.ink(renderer, card)) throw Error('Expected opaque belly');
-        if (wall.ink(renderer, card)) contacts++;
-        card.inspect(renderer, [-240, -2], [148, 40], (x, y) => {
-          high = Math.max(high, y);
-        });
-        let d = Infinity;
-        card.inspect(renderer, [x - 10, y - 8], [x + 3, y + 8], (u, v) => {
-          d = Math.min(d, Math.hypot(u - x, v - y));
-        });
-        gap = Math.max(d, gap);
-        st.end();
-        samples++;
-      }
+      for (const pad of [false, true])
+        for (let i = 0; i <= 120; i++) {
+          const t = i / 120,
+            x = 140 + 26 * Math.cos(t * 2 * Math.PI),
+            y = -185 - 40 * Math.sin(t * 3 * Math.PI);
+          const a = pad ? 161 + 7 * Math.sin(t * 14.8) : x;
+          const b = pad ? -116 - 14 * Math.cos(t * 10.8) : y;
+          const wall = pad ? new N.Solid([a - 32, b], [a + 32, b + 67]) : new N.Solid([a, b - 69], [a + 72, b + 69]);
+          const base = N.alive({ ...N.POSE.stand, pointN: pad ? 0 : 1, reachK: pad ? 1.18 : 1, turn: 1 }, t, 12);
+          const p = N.pin(actor, [0, 0], base, wall.surface(pad ? [0.5, 0] : [0, 0.5]), {}, { pad, brace: !pad });
+          st.begin(out);
+          card.draw(st, actor, p);
+          if (!inside.ink(renderer, card)) throw Error('Expected opaque belly');
+          if (wall.ink(renderer, card)) contacts++;
+          card.inspect(renderer, [-240, -2], [148, 40], (x, y) => {
+            high = Math.max(high, y);
+          });
+          let d = Infinity;
+          card.inspect(renderer, [a - 10, b - 8], [a + 3, b + 8], (u, v) => {
+            d = Math.min(d, Math.hypot(u - a, v - b));
+          });
+          gap = Math.max(d, gap);
+          st.end();
+          samples++;
+        }
     } finally {
       card.dispose();
       out.dispose();
