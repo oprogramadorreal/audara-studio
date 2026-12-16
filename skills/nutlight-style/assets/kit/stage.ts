@@ -2,6 +2,8 @@
 // with parallax depth, the act's Look (palette, key light, haze, post), and an immediate-mode draw API that
 // batches on the GPU in call order. See index.ts for the guide.
 import * as THREE from 'three';
+import { planetFrame } from './globe';
+export { planetFrame, surfacePoint, surfaceView } from './globe';
 import type { SceneCtx } from '../engine/scene';
 import type { PostParams } from '../engine/post';
 import type { ActKey } from './palette';
@@ -1096,25 +1098,6 @@ export class Stage implements ArtOwner {
     p.render(this.renderer, this.out);
   }
 
-}
-
-/** The rotation from the view's frame (x right, y down, z toward you) to a planet's own: its turn about its axis
- * (spin), the axis's tilt toward the viewer, a roll in the picture plane. */
-export function planetFrame(spin: number, tilt: number, roll: number, out = new THREE.Matrix3()): THREE.Matrix3 {
-  const cr = Math.cos(roll), sr = Math.sin(roll), ct = Math.cos(tilt), st = Math.sin(tilt), cs = Math.cos(spin), ss = Math.sin(spin);
-  // Spin × tilt × roll, written directly into the uniform.
-  return out.set(
-    cs * cr - ss * st * sr, cs * sr + ss * st * cr, ss * ct,
-    -ct * sr, ct * cr, -st,
-    -ss * cr - cs * st * sr, -ss * sr + cs * st * cr, cs * ct
-  );
-}
-/** A point on a planet's visible face (u, v in −1..1 across its disc, as seen) in the planet's own frame: where a
- * surface's `hot` cluster goes so it shows there, for the same spin, tilt and roll. */
-export function surfacePoint(u: number, v: number, spin: number, tilt = 0.35, roll = 0): [number, number, number] {
-  const z = Math.sqrt(Math.max(0, 1 - u * u - v * v));
-  const p = new THREE.Vector3(u, v, z).applyMatrix3(planetFrame(spin, tilt, roll));
-  return [p.x, p.y, p.z];
 }
 
 /**

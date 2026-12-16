@@ -554,6 +554,20 @@ if (project) {
   await Bun.write(file, Bun.file(path.join(kit, 'cutout.ts')));
   const { Cutout } = await import(file);
   const T = await import(Bun.resolveSync('three', project));
+  const globe = path.join(dir,'kit/globe.ts');
+  await Bun.write(globe,Bun.file(path.join(kit,'globe.ts')));
+  const {surfacePoint,surfaceView} = await import(globe);
+  const outPoint=new T.Vector3();
+  for(let i=0;i<=128;i++){
+    const a=i*.747,u=.75*Math.cos(a),v=.66*Math.sin(2*a);
+    const angles=[a,.15+i*.018,.13-a/7];
+    const mark=surfacePoint(u,v,...angles);
+    const p=surfaceView(mark,...angles,outPoint);
+    assert.equal(p,outPoint);
+    close(p.x,u); close(p.y,v); close(p.z,Math.sqrt(1-u*u-v*v));
+    close(surfaceView(mark,a+2*Math.PI,angles[1],angles[2]).distanceTo(p),0);
+  }
+  assert.ok(surfaceView(surfacePoint(.12,-.02,0,0),Math.PI,0).z<0);
   const contacts = path.join(dir, 'kit/contact.ts');
   await Bun.write(contacts, Bun.file(path.join(kit, 'contact.ts')));
   const guides=path.join(dir,'kit/overlap.ts');
