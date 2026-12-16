@@ -239,6 +239,15 @@ const planted = sq.joints(0, 0, POSE.stand, front);
 // The front feet pivot on the sole. The reflected toes should touch it.
 assert.equal(planted.heelN[1], 0);
 assert.equal(planted.heelF[1], 0);
+// The far arm rests further back in profile. Its apparent height should
+// match the other cuff head-on, and follow the turn at three quarters.
+for (const pair of [['wristN','wristF'],['pawN','pawF'],['tip','tipF']]) {
+  close(planted[pair[0]][1],planted[pair[1]][1]);
+  close(planted[pair[0]][0],-planted[pair[1]][0]);
+}
+const quarterRest = sq.joints(0,0,{ ...POSE.stand, turn:1 },front);
+assert.ok(Math.abs(quarterRest.tip[1]-quarterRest.tipF[1]) < 10);
+assert.ok(dist(quarterRest.elbowF,quarterRest.wristF) > dist(quarterRest.elbowN,quarterRest.wristN));
 for (let i = 0; i <= 360; i++) {
   const t = i / 360;
   const p = { ...POSE.stand, turn: t, lean: .24 * t, head: .25 * t };
