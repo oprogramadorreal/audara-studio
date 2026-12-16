@@ -18,7 +18,7 @@ await Bun.write(path.join(dir, 'engine/util.ts'), Bun.file(path.join(src, 'engin
 await Bun.write(path.join(dir, 'video.ts'), 'export const VIDEO = { fps: 60 }');
 await Bun.write(path.join(dir, 'engine/gl.ts'), `
 export const W = 1920, H = 1080, SCALE = 2;
-export const makeRT = (w, h, { pxScale }) => ({ texture: {}, width: w * pxScale, height: h * pxScale, dispose() {} });
+export const makeRT = (w, h, { pxScale }) => ({ texture: {}, width: Math.round(w * pxScale), height: Math.round(h * pxScale), dispose() {} });
 `);
 await Bun.write(path.join(dir, 'engine/post.ts'), 'export const DEFAULT_POST = {}');
 await Bun.write(path.join(dir, 'kit/art.ts'), `
@@ -618,6 +618,36 @@ if (project) {
   const ear=(p:any)=>actor.bounds(0,0,p,{view:'front'}).find((b:any)=>b.name==='earN');
   assert.ok(dist(ear(POSE.stand).b,ear({...POSE.stand,earTwitch:1}).b)>10);
   assert.ok(dist(ear(POSE.stand).b,ear({...POSE.stand,turn:1}).b)>10);
+  // Inspect a single opaque pixel in a real half-float layout.
+  // The target is rounded to whole pixels, the drawing origin is not.
+  {
+    const art=new Cutout(520,{size:[53,41],res:.6875,origin:[11,13]});
+    const dx=.6875*2;
+    close(art.mesh.geometry.parameters.width,art.image.width/dx);
+    close(art.mesh.geometry.parameters.height,art.image.height/dx);
+    const px=26,py=31, point=[(px+.5)/dx-11,(py+.5)/dx-13];
+    let reads=0;
+    const probe={readRenderTargetPixels(rt,x,y,w,h,buf){
+      reads++;
+      assert.equal(rt,art.image);assert.ok(w*h<rt.width*rt.height*.25);
+      const u=px-x,v=rt.height-py-y-1;
+      buf.fill(0);buf[4*(v*w+u)+3]=T.DataUtils.toHalfFloat(.8);
+    }};
+    const [x,y]=point;
+    const clip=new Solid([x-4,y-3],[x+4,y+5]);
+    const picture=clip.ink(probe,art);
+    assert.equal(picture.pixels,1); close(picture.depth,3);
+    close(dist(picture.point,point),0);
+    assert.equal(clip.ink(probe,art,.89),null);
+    const world=new Solid([x-4,-y-5,-.1],[x+4,-y+3,.1]);
+    close(world.ink(probe,art).depth,3);
+    art.mesh.position.z=.1;
+    assert.equal(world.ink(probe,art),null);
+    art.mesh.position.z=.3;
+    assert.equal(world.ink(probe,art),null);
+    assert.equal(reads,3);
+    art.dispose();
+  }
   const card = new Cutout(1.8, { res: .5 });
   const {overlaps}=await import(guides);
   const sleeve=[{name:'sleeve',a:[-90,4],b:[50,4],r:20}];

@@ -152,16 +152,18 @@ export class Solid {
   // Edges of the box where it cuts the drawing, in drawing units.
   // Each row limits x*A+y*B between two offsets. For each boundary
   // line, the other rows trim its length. At most six short segments.
-  private outline(sign: number) {
+  private outline(sign: number, lines: [number, number, number][] = []) {
     const edges: [Pt, Pt][] = [];
     const m = this.toBox.elements;
-    const lines: [number, number, number][] = [];
     for (let i = 0; i < (this.sheet ? 2 : 3); i++) {
       const a = m[i]!,
         b = m[i + 4]! * sign,
         w = m[i + 12]!,
         d = Math.hypot(a, b);
-      if (d < 1e-12) continue; // Parallel. The broad test checked this slab.
+      if (d < 1e-12) {
+        if (w <= this.lo.getComponent(i) + 1e-10 || w >= this.hi.getComponent(i) - 1e-10) return [];
+        continue;
+      }
       lines.push([a / d, b / d, (this.hi.getComponent(i) - w) / d], [-a / d, -b / d, (w - this.lo.getComponent(i)) / d]);
     }
     for (const [a, b, c] of lines) {
@@ -186,6 +188,48 @@ export class Solid {
     }
     return edges;
   }
+  /** Optional slower check on rendered pixels. Call just after
+   * card.draw() on a test pass. A rectangle is local to the drawing,
+   * a box is in world space. Returns null or the count of solid
+   * pixels inside, the deepest point and its depth in drawing units.
+   * Allow for rasterization at the boundary (e.g. one texel). */
+  ink(renderer: THREE.WebGLRenderer, card: Cutout, alpha = 0.72) {
+    const lines: [number, number, number][] = [];
+    this.boxFromDrawing(this.sheet ? undefined : card);
+    const edges = this.outline(this.sheet ? 1 : -1, lines);
+    if (!edges.length) return null;
+    const min: Pt = [Infinity, Infinity],
+      max: Pt = [-Infinity, -Infinity];
+    for (const edge of edges)
+      for (const [x, y] of edge) {
+        min[0] = Math.min(min[0], x);
+        min[1] = Math.min(min[1], y);
+        max[0] = Math.max(max[0], x);
+        max[1] = Math.max(max[1], y);
+      }
+    let depth = 0,
+      pixels = 0;
+    const point: Pt = [0, 0];
+    card.inspect(
+      renderer,
+      min,
+      max,
+      (x, y) => {
+        let d = Infinity;
+        for (const [a, b, c] of lines) d = Math.min(d, c - a * x - b * y);
+        if (d <= 1e-7) return;
+        pixels++;
+        if (d > depth) {
+          depth = d;
+          point[0] = x;
+          point[1] = y;
+        }
+      },
+      alpha
+    );
+    return pixels ? { pixels, depth, point } : null;
+  }
+
   /** Check a set of named strokes in stage coordinates, or the local
    * drawing of a cutout. The widths lie in the drawing plane. Thus a
    * broad tail can pass in front of a prop without touching it. These

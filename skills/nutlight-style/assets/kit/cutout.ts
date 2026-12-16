@@ -34,6 +34,7 @@ export class Cutout {
   private w: number;
   private h: number;
   private depthInk?: THREE.MeshBasicMaterial;
+  private inspection?: Uint16Array;
   private lens = cam();
   private v = new THREE.Vector3();
   private u = new THREE.Vector3();
@@ -48,12 +49,15 @@ export class Cutout {
   constructor(height: number, o: CutoutOptions = {}) {
     const [w, h] = o.size ?? [1080, 768];
     this.res = o.res ?? 1;
-    this.w = w;
-    this.h = h;
     [this.x, this.y] = o.origin ?? [w / 2, h - 65];
     if (!(height > 0 && w > 0 && h > 0 && (o.res ?? 1) > 0))
       throw Error('A cutout needs positive dimensions and resolution');
-    this.image = makeRT(w, h, { depthBuffer: false, pxScale: SCALE * (o.res ?? 1) });
+    const pixels = SCALE * this.res;
+    this.image = makeRT(w, h, { depthBuffer: false, pxScale: pixels });
+    // makeRT rounds to whole texels. Use the same logical size as
+    // Stage.target, so the drawing's pivot stays exactly on the mesh.
+    this.w = this.image.width / pixels;
+    this.h = this.image.height / pixels;
     // The Stage has already shaded and premultiplied the drawing in
     // linear HDR. Preserve it through the engine's single post pass.
     const material = new THREE.MeshBasicMaterial({
@@ -78,7 +82,7 @@ export class Cutout {
         'if (diffuseColor.a < alphaTest && max(max(diffuseColor.r, diffuseColor.g), diffuseColor.b) < .0001) discard;'
       );
     };
-    const plane = new THREE.PlaneGeometry(w, h).translate(w / 2 - this.x, this.y - h / 2, 0);
+    const plane = new THREE.PlaneGeometry(this.w, this.h).translate(this.w / 2 - this.x, this.y - this.h / 2, 0);
     this.mesh = new THREE.Mesh(plane, material);
     this.mesh.scale.setScalar(height / 520);
     this.mesh.castShadow = o.castShadow ?? true;
@@ -260,7 +264,32 @@ export class Cutout {
     );
   }
 
+  /** Test only. Visit solid ink in a local rectangle after draw().
+   * A single GPU readback, cropped to the region being inspected.
+   * Leave this out of ordinary preview and export. */
+  inspect(renderer: THREE.WebGLRenderer, min: Pt, max: Pt, visit: (x: number, y: number) => void, alpha = 0.72) {
+    if (!(alpha > 0 && alpha <= 1)) throw Error('Inspect ink at a positive alpha up to 1');
+    const rt = this.image,
+      s = SCALE * this.res;
+    const left = Math.max(0, Math.floor((min[0] + this.x) * s));
+    const top = Math.max(0, Math.floor((min[1] + this.y) * s));
+    const w = Math.min(rt.width, Math.ceil((max[0] + this.x) * s)) - left;
+    const h = Math.min(rt.height, Math.ceil((max[1] + this.y) * s)) - top;
+    if (!(w > 0 && h > 0)) return;
+    const n = w * h * 4;
+    if (!this.inspection || this.inspection.length < n) this.inspection = new Uint16Array(Math.ceil(n / 4096) * 4096);
+    const buf = this.inspection;
+    renderer.readRenderTargetPixels(rt, left, rt.height - top - h, w, h, buf);
+    // For nonnegative half floats the bits have the same order as
+    // their values. Read from the lower left, then return drawing Y.
+    const cutoff = THREE.DataUtils.toHalfFloat(alpha);
+    for (let j = 0; j < h; j++)
+      for (let i = 0; i < w; i++)
+        if (buf[4 * (i + j * w) + 3]! >= cutoff) visit((left + i + 0.5) / s - this.x, (top + h - j - 0.5) / s - this.y);
+  }
+
   dispose(releaseImage = true) {
+    this.inspection = undefined;
     this.mesh.removeFromParent();
     this.mesh.geometry.dispose();
     this.mesh.material.dispose();
