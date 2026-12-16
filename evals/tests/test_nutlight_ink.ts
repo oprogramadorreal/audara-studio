@@ -121,6 +121,47 @@ try {
     assert.equal(s.dim, 0, 'hole inside the sleeve');
     assert.ok(s.covered > 1e6 && s.meanColor < 0.25 && s.meanAlpha < 1.5, 'split sleeve changes the drawing');
   }
+  // Sweep the actual lip strokes and dark opening. The little link
+  // to the nose is intentional contact, so leave just that stroke out.
+  const faces = await page.evaluate(async () => {
+    const { faceInk, FUR, POSE, EXPR } = await import('/src/nutlight/index.ts');
+    const canvas = document.createElement('canvas');
+    canvas.width = 428;
+    canvas.height = 212;
+    const c = canvas.getContext('2d', { willReadFrequently: true })!;
+    const pixels = () => {
+      const im = c.getImageData(0, 0, canvas.width, canvas.height).data;
+      for (let i = 3; i < im.length; i += 4) if (im[i]! > 110) return true;
+      return false;
+    };
+    c.setTransform(2, 0, 0, 2, 122, 184);
+    const poses = { ...EXPR, vowel: { open: 1, round: 1 }, laugh: { open: 1, smile: 1 }, cry: { open: 1, smile: -0.8 } };
+    let n = 0;
+    for (const nod of [-0.21, 0, 0.21])
+      for (let angle = 0; angle <= 90; angle += 5) {
+        for (const [name, expr] of Object.entries(poses)) {
+          const ink = faceInk(FUR.amber, { ...POSE.stand, yaw: (angle * Math.PI) / 180, nod, expr });
+          c.clearRect(-68, -96, 224, 130);
+          ink.mouth(c);
+          if (!pixels()) throw Error('empty mouth ' + name);
+          c.save();
+          c.globalCompositeOperation = 'destination-out';
+          c.fill(ink.outline);
+          if (pixels()) throw Error('lip outside the face ' + [name, angle, nod]);
+          c.restore();
+          c.clearRect(-68, -96, 224, 130);
+          ink.mouth(c);
+          c.save();
+          c.globalCompositeOperation = 'destination-in';
+          c.fill(ink.nose);
+          if (pixels()) throw Error('mouth crossed the nose ' + [name, angle, nod]);
+          c.restore();
+          n++;
+        }
+      }
+    return n;
+  });
+  console.log({ faces });
   // Now use the engine's actual alpha at the floor and contact.
   const probe = await page.evaluate(async () => {
     const { WebGLRenderer } = await import('/@id/three');
@@ -142,19 +183,34 @@ try {
       // when they shared a surface. Paint outside each cell on purpose.
       let paints = 0;
       const cell = (v: number) =>
-        st.redraw(92, 40, 46, 38, 0.913, (c: CanvasRenderingContext2D) => {
-          paints++;
-          c.fillStyle = `rgb(${v},0,0)`;
-          c.fillRect(-500, -500, 1100, 1100);
-        }, 0, [v], true);
-      for (const sequence of [[50, 100, 150, 200], [50, 250], [50, 100, 150, 200]]) {
+        st.redraw(
+          92,
+          40,
+          46,
+          38,
+          0.913,
+          (c: CanvasRenderingContext2D) => {
+            paints++;
+            c.fillStyle = `rgb(${v},0,0)`;
+            c.fillRect(-500, -500, 1100, 1100);
+          },
+          0,
+          [v],
+          true
+        );
+      for (const sequence of [
+        [50, 100, 150, 200],
+        [50, 250],
+        [50, 100, 150, 200],
+      ]) {
         st.begin(out);
         const tiles = sequence.map(cell);
         if (tiles[0].tex !== tiles[1].tex || (tiles[2] && tiles[2].tex === tiles[0].tex))
           throw Error('expected two sleeves per page');
         for (const [i, tile] of tiles.entries()) {
-          const cv = tile.tex.image, g = cv.getContext('2d');
-          const x = Math.floor((tile.u0 + tile.u1) * cv.width / 2);
+          const cv = tile.tex.image,
+            g = cv.getContext('2d');
+          const x = Math.floor(((tile.u0 + tile.u1) * cv.width) / 2);
           if (g.getImageData(x, 5, 1, 1).data[0] !== sequence[i]) throw Error('redraw crossed cells');
         }
         st.end();

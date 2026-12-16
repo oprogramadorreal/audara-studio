@@ -84,11 +84,30 @@ export default class Desk extends Scene {
 
 ## The squirrels (`squirrel.ts`)
 
+For a different creature, sign or machine with a face, `faceInk(fur, pose, view)` gives
+the same acting without the body. Paint the features in a live drawing. The neck is
+at (0,0), eyes around y = −94. Use `ink.near`, `ink.far` and `ink.lips` to re-anchor
+them on the new design. `ink.eyes(c, true)` includes spectacles. `ink.outline` and
+`ink.nose` are optional paths. The ordinary squirrel already uses these painters.
+
+```ts
+const ink = faceInk(FUR.tan, alive(express(POSE.stand, 'eager'), t, 11))
+c.save()
+c.translate(-(ink.near[0] + ink.far[0]) * .5, -ink.near[1])
+ink.eyes(c)
+c.restore()
+c.save()
+c.translate(-ink.lips[0], 54 - ink.lips[1])
+ink.mouth(c)
+c.restore()
+```
+
 - `CAST`: starting points, one per fur (`amber`, `coral`, `tan`, `chestnut`, `grey`, `golden`). A character is
   `new Squirrel({ ...CAST.coral, name: 'Rue', gear: { glasses: true } }, { height: 580 })`.
   Give `height` in logical pixels at the largest standing size in the shot, including zoom.
   The sheet fits the costume. Reuse the actor as many times as needed. The cast fields include `fur` (`FUR.*`), `slim`,
-  `head` (a young one's bigger head), `tuft` (a crown tuft), `gear` (`hat`, `vest`, `glasses`, `backpack`,
+  `head` (a young one's bigger head), `tuft` (a crown tuft), `creamCheeks` (0 for the fur colour
+  at the temple as in 02, 1 for cream under the eye as in 08), `gear` (`hat`, `vest`, `glasses`, `backpack`,
   `suit`, `cap`). Add a fur to `FUR` for a new character; keep the design: a fur's tail tones are steps of its own
   base, a step under the body (`palette.ts` says the ladder), and `furTones(f)` and `furMass(…)` shade a new fur art
   by the recipe every part of the squirrel uses (flat fills told apart by a few crisp planes).
@@ -104,7 +123,10 @@ export default class Desk extends Scene {
   `expr.converge` (0–1) brings them in toward a small object close to the nose.
   `yaw` adds a head turn in radians, positive toward profile, negative toward us. The resulting
   direction stops at front or profile. It moves the eyes, nose, ears, glasses, hat and joint
-  guides together without moving a hand on a prop. `head` tilts. To look down at a partner
+  guides together without moving a hand on a prop. `head` tilts in the picture. `nod` (−0.21 to
+  +0.21 radians) turns the face up or down over the cheeks. Its effect fades toward profile.
+  In front view `watch` nods toward a mark unless the pose sets `nod`. Use `nod: 0` for an
+  eyes-only glance, or key it yourself after the eyes move. To look down at a partner
   without turning the body back, and let both resting forearms drop toward the belly, use
   the same pose with either a Stage or a card in space.
 

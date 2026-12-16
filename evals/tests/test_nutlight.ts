@@ -242,6 +242,30 @@ for (const view of ['front', 'side', 'back'] as const) for (const face of [-1, 1
     }
     assert.ok(travel > 12);
   }
+  // Lower the face over two steady hands. The muzzle, eye and ear
+  // guides follow the same front or three-quarter drawing as the art.
+  for (const u of view === 'front' ? [0,.45,1] : [1,1.45,2]) {
+    const a = { ...POSE.stand, turn: u }, b = { ...a, nod: .195 };
+    const up = { ...a, nod: -.16 };
+    assert.equal(mixPose(b, a, .5).nod, .0975);
+    assert.equal(mixPose(a, up, .5).nod, -.08);
+    const get = (p: typeof a) => sq.joints(50, 400, p, o);
+    const j = get(a), down = get(b);
+    assert.ok(down.eye[1] > j.eye[1] + 14 * o.scale);
+    assert.ok(down.nose[1] > down.eye[1] && down.mouth[1] > down.nose[1]);
+    let last = get(up);
+    for (let i=0; i<=360; i++) {
+      const cur = get(poseKeys(i/240, [[0,up],[.83,b]],.62));
+      assert.ok(dist(j.grip,cur.grip)<1e-5 && dist(j.tipF,cur.tipF)<1e-5);
+      assert.ok(dist(last.nose,cur.nose)<1 && dist(last.mouth,cur.mouth)<1);
+      last=cur;
+    }
+    close(dist(down.eye,last.eye),0);
+    const target = [j.nose[0], 580];
+    const follow = sq.watch(50,400,...target,o,a);
+    if (view === 'front') assert.ok(follow.nod>0);
+    assert.equal(sq.watch(50,400,...target,o,{...a,nod:0}).nod,0);
+  }
   // The nose and the visible eye move through the old drawing boundaries.
   // Sample off-frame too, as a shutter can straddle the middle of a turn.
   const limit = view === 'front' ? 1 : 2;
