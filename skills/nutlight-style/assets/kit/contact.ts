@@ -277,7 +277,7 @@ export function pin(
     joint = 'tip',
     pad,
     toward,
-    brace,
+    brace = o.view === 'front',
     wristLimit,
     weight = 1,
     tolerance = 0.5,
@@ -289,9 +289,9 @@ export function pin(
      * rig coordinates (+1 points forward on a table) or let the
      * two hands turn toward each other in the front view. */
     pad?: boolean | 1 | -1;
-    /** In profile, let the shoulders make room for a close touch or
-     * lean into a distant one. True follows the approach, or give
-     * a separate 0..1 anticipation. Apply on the first hand only. */
+    /** The front shoulder follows a long reach by default. In
+     * profile, opt into a lean on the first hand only. True follows
+     * the approach, or give a separate 0..1 anticipation. */
     brace?: boolean | number;
     /** Optional direction for the fingers, e.g. across a grip. */
     toward?: Pt;
@@ -365,7 +365,7 @@ export function pin(
     if (d > -w) {
       const lift = d >= w ? d : ((d + w) * (d + w)) / (4 * w);
       if (!flat)
-        return pin(actor, origin, p, [x + nx * lift, y + ny * lift], o, { joint, tolerance, toward: [x - wx, y - wy] });
+        return pin(actor, origin, p, [x + nx * lift, y + ny * lift], o, { joint, tolerance, toward: [x - wx, y - wy], brace: false });
       const touch = { angle: Math.atan2(y - wy, face * (x - wx)), weight: 1, pad: flat };
       const base = far ? { ...p, touchF: touch } : { ...p, touchN: touch };
       const q = actor.reachTip(...origin, x + nx * lift, y + ny * lift, o, base, far ? 'F' : 'N');

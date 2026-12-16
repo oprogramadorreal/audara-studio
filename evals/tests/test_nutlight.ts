@@ -691,6 +691,33 @@ if (project) {
   // frame arrives. Keep the approach, hold and release outside it.
   const { alive } = await import(path.join(dir,'kit/squirrel.ts'));
   const { smootherstep } = await import(path.join(dir,'engine/util.ts'));
+  // A handle a few units beyond the relaxed span used to slip only
+  // at the low point of a step. The shoulder takes the last fraction.
+  for (const face of [-1, 1]) for (const far of [true, false]) {
+    const o = { view: 'front', face, scale: 1.13 }, origin = [126, 502];
+    const pose = { ...POSE.stand, turn: .37 };
+    const at = actor.joints(...origin, pose, o);
+    const root = far ? 'shoulderF' : 'shoulderN', joint = far ? 'gripF' : 'grip';
+    const a = at[root];
+    const target = (r: number) => [a[0] + face * (far ? -1 : 1) * .8 * r * o.scale, a[1] + .6 * r * o.scale];
+    assert.throws(() => pin(actor, origin, pose, target(138), o, { joint, brace: false }), /missed/);
+    assert.throws(() => pin(actor, origin, pose, target(151), o, { joint }), /missed/);
+    let previous = at;
+    for (let i = 0; i <= 240; i++) {
+      const mark = target(119 + 20 * Math.sin(Math.PI * i / 240));
+      const p = pin(actor, origin, pose, mark, o, { joint });
+      const j = actor.joints(...origin, p, o), arm = armOf(j, far ? 'F' : 'N');
+      close(dist(j[joint], mark), 0);
+      close(arm.upper, 64 * o.scale);
+      close(arm.fore, 58 * o.scale);
+      close(dist(j[far ? 'shoulderN' : 'shoulderF'], at[far ? 'shoulderN' : 'shoulderF']), 0);
+      const travel = dist(a, j[root]);
+      assert.ok(travel <= 13 * o.scale && dist(previous[root], j[root]) < .31);
+      const mid = actor.joints(...origin, mixPose(pose, p, .5), o);
+      close(dist(mid[root], a), travel * .5);
+      previous = j;
+    }
+  }
   // A prop can be driven by the position of its tip. The same handle
   // then locates a light and a narrow collider, including when mirrored.
   for (const face of [-1,1]) for (const view of ['side','front']) {

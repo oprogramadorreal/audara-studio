@@ -221,6 +221,9 @@ export interface ArmAngles {
   across?: boolean;
   /** Projected fraction of the upper arm (1 in the picture plane). */
   upper?: number;
+  /** Shoulder travel in the front drawing, [x,y] from its place
+   * on the chest in rig units. pin() sets it on a long reach. */
+  slide?: Pt;
   /** from the front, how much of the side pose's idle (no `rot`) is left while a blend turns it into a posed arm:
    * set by mixPose, 0..1 (absent: 1 without `rot`, 0 with it) */
   idle?: number;
@@ -399,6 +402,7 @@ const lerpArm = (a: ArmAngles, b: ArmAngles, k: number): ArmAngles => {
   if (r !== undefined) o.rot = r;
   if (a.curl !== undefined || b.curl !== undefined) o.curl = lerp(a.curl ?? 0, b.curl ?? 0, k);
   if (a.across || b.across) o.across = true;
+  if (a.slide || b.slide) o.slide = lerpP(a.slide ?? [0,0], b.slide ?? [0,0], k);
   if (a.upper !== undefined || b.upper !== undefined) o.upper = lerp(a.upper ?? 1, b.upper ?? 1, k);
   if (ab !== undefined) o.ab = ab;
   // (a blend between an idle arm and a posed one fades the front view's idle out, instead of jumping at k > 0)
@@ -2042,7 +2046,7 @@ function paintFront(c: C2, f: FurPalette, slim: number, quarter = 0) {
   gradL(c, 0, -221, 0, -95, [[0, css(T.crease, .76)], [.56, css(T.crease, .06)], [1, css(T.crease, .35)]]);
   // the cream: a teardrop from the throat, about 0.6 of the shoulders at the chest and near half the haunches at the
   // belly, down to the floor between the hind paws. Keep the side smooth where a lifted shoulder reveals it.
-  const edge: Pt[] = [[39, -240], [48, -216], [51, -205], [52, -181], [50, -186], [55, -169], [54, -182], [58, -160], [53, -169], [54, -136], [63, -99], [69, -67], [66, -38], [56, -12], [43, 9], [39, 30]];
+  const edge: Pt[] = [[39, -240], [45, -216], [49, -205], [54, -188], [51, -189], [53, -171], [51, -173], [54, -136], [63, -99], [69, -67], [66, -38], [56, -12], [43, 9], [39, 30]];
   c.translate(quarter * 29 * slim, 0);
   // The belly rolls across the hidden leg. It is broad beneath the
   // chin and at the forepaws, then curves under toward the near foot.
@@ -2074,7 +2078,7 @@ function paintFront(c: C2, f: FurPalette, slim: number, quarter = 0) {
  * `tail`: how much further down it falls on the tail, which is further behind the arm than the body is. */
 const ARM_CAST = { dx: -0.1, dy: 0.35, from: [0.12, 0.55] as const, paw: [[12, 18], [25, 17.5], [34, 11]] as const, gear: [0.7, 0.62, 0.64] as [number, number, number], tail: 1.5 };
 /** How much darker the body is in an arm's shadow (a multiply on its baked art, per channel): between the fur's step
- * down to its shadow plane and the cream's to its own, nearer the cream's (0.7 of it), so the one shadow sits right on
+ * down to its shadow plane and the cream's to its own, nearer the cream's with a little bounce, so the one shadow sits right on
  * both, in every fur (a warm step on amber, a cool one on grey): on the pale cream the shadow's hue is what shows, and
  * halfway to the fur's redder step it was a pink smear beside the cream's own shadow; on the fur it is a little lighter
  * than the plane. Worked out once per fur. */
@@ -2083,7 +2087,7 @@ function armCastTint(f: FurPalette): [number, number, number] {
   let t = ARM_CAST_TINTS.get(f);
   if (!t) {
     const T = furTones(f), a = lin(T.mid), b = lin(T.plane), c = lin(T.cream), d = lin(T.creamPlane);
-    t = [0, 1, 2].map((i) => clamp(0.3 * (b[i]! / Math.max(0.01, a[i]!)) + 0.7 * (d[i]! / Math.max(0.01, c[i]!)), 0.35, 1)) as [number, number, number];
+    t = [0, 1, 2].map((i) => clamp(0.1 + 0.17 * (b[i]! / Math.max(0.01, a[i]!)) + 0.73 * (d[i]! / Math.max(0.01, c[i]!)), 0.35, 1)) as [number, number, number];
     ARM_CAST_TINTS.set(f, t);
   }
   return t;
@@ -2151,29 +2155,32 @@ function paintPaw(c: C2, f: FurPalette, point: number, curl = 0, pad = 0) {
         },
       };
   shape.moveTo(-16, 0);
-  shape.bezierCurveTo(-16, -13, -7, v(-19, -15, -21), 5, v(-19, -17, -21));
-  shape.bezierCurveTo(v(23, 16, 21), v(-19, -18, -24), v(33, 21, 30), v(-17, -13, -16), v(35, 27, 34), -12);
-  shape.bezierCurveTo(v(37, 31, 37), v(-10, -11, -9), v(36, 32), v(-7, -11), v(33, 34, 35), v(-6, -10));
-  shape.bezierCurveTo(v(36, 43, 37), v(-6, -9, -5), v(38, 56), v(-3, -6), v(38, 56), 0);
-  shape.bezierCurveTo(v(38, 56), v(5, 8, 4), v(36, 38, 35), v(7, 4.5, 8), v(33, 31, 31), v(6.6, 4, 5));
-  shape.bezierCurveTo(v(35, 37, 33), v(11, 9, 15), v(32, 31, 26), v(14, 16, 18), v(30, 27, 22), v(15, 15, 12));
-  shape.bezierCurveTo(v(29, 28, 17), v(17, 21, 7), v(26, 21, 12), v(18, 22, 7), v(23, 17, 9), v(18, 22, 11));
-  shape.bezierCurveTo(1, v(20, 22), -16, 18, -16, 0);
-  const tone = c.createLinearGradient(-7, -3, v(39, 56), 6);
+  shape.bezierCurveTo(-16, -13, -7, v(-18.5, -15, -21), 5, v(-18, -17, -21));
+  shape.bezierCurveTo(v(18, 16, 21), v(-17.2, -18, -24), v(28, 21, 30), v(-16, -13, -16), v(34, 27, 34), -12);
+  shape.bezierCurveTo(v(36, 31, 37), v(-10, -11, -9), v(36, 32), v(-7.4, -11), v(34, 34, 35), v(-6, -10));
+  shape.bezierCurveTo(v(36.2, 43, 37), v(-5, -9, -5), v(38, 56), v(-2.7, -6), v(38, 56), 0);
+  shape.bezierCurveTo(v(38, 56), v(5, 8, 4), v(36, 38, 35), v(7, 4.5, 8), v(32, 31, 31), v(6.3, 4, 5));
+  shape.bezierCurveTo(v(32.5, 37, 33), v(10, 9, 15), v(30, 31, 26), v(12.5, 16, 18), v(27, 27, 22), v(14, 15, 12));
+  shape.bezierCurveTo(v(24, 28, 17), v(15.5, 21, 7), v(20, 21, 12), v(17, 22, 7), v(14, 17, 9), v(18, 22, 11));
+  shape.bezierCurveTo(0, v(20, 22), -16, 18, -16, 0);
+  const tone = c.createLinearGradient(1, -3, v(39, 56), 5);
   tone.addColorStop(0, T.mid);
-  tone.addColorStop(0.48, mixs(T.mid, T.plane, 0.38));
-  tone.addColorStop(1, mixs(T.plane, T.crease, 0.39));
+  tone.addColorStop(0.38, mixs(T.mid, T.plane, 0.31));
+  tone.addColorStop(1, mixs(T.plane, T.crease, 0.68));
   c.save();
   c.fillStyle = tone;
   c.fill(paw);
   c.clip(paw);
+  // The return of the fingers continues the shaded side of the arm.
+  c.fillStyle = css(T.crease, .34 * (1 - Math.max(flat, d, k)));
+  c.fill(new Path2D('M3 20 Q23 15 24 3 Q24 12 22 15 Q29 15 38 2 L42 23 H3Z'));
   c.fillStyle = css(T.crease, 0.38 * d * (1 - flat));
   c.fill(new Path2D('M12 5 Q22 2 39 5 L38 21 L11 21 Q21 16 12 5Z'));
   const line = digitTone(f);
   // Taper the contour out at the wrist where the sleeve meets it.
-  const edge = c.createLinearGradient(-3, -1, 24, 1);
+  const edge = c.createLinearGradient(4, -1, 32, 1);
   edge.addColorStop(0, css(line, 0));
-  edge.addColorStop(1, css(line, 0.78));
+  edge.addColorStop(1, css(line, .39 + .39 * d));
   c.lineWidth = 2.3;
   c.strokeStyle = edge;
   c.stroke(paw);
@@ -2192,8 +2199,8 @@ function paintPaw(c: C2, f: FurPalette, point: number, curl = 0, pad = 0) {
     c.restore();
   }
   c.fillStyle = line;
-  c.fill(wedge([v(15, 15, 10), v(-9, 6, -17)], [v(26, 21, 26), v(-6, 3, -17)], [v(35, 34, 37), v(-6, 4, -5)], 1.8, 0.78));
-  c.fill(wedge([v(16, 18, 12), v(9, 10, -10)], [v(27, 25, 26), v(10, 15, -9)], [v(35, 28, 32), v(6, 15, 7)], 1.8, 0.74));
+  c.fill(wedge([v(18, 15, 10), v(-10, 6, -17)], [v(29, 21, 26), v(-5, 3, -17)], [v(35, 34, 37), v(-6, 4, -5)], 1.98, 0.76));
+  c.fill(wedge([v(16, 18, 12), v(7, 10, -10)], [v(26, 25, 26), v(10, 15, -9)], [v(33, 28, 32), v(6, 15, 7)], 2.1, 0.72));
   if (k) {
     c.fillStyle = css(line, k);
     c.fill(wedge([10, -2], [21, -1], [24, 15], 1.8, 0.77));
@@ -2794,8 +2801,8 @@ function paintSleeve(
   const hull = limbShape(knots, start, end);
   const across = front ? smootherstep(40, 112, -out * (wx - x)) : 0;
   const full = part ? limbShape(knots) : hull;
-  const lx = front ? lerp(0.21 * out, -0.38 * out, across) : 0.16;
-  const ly = -0.353 - 0.124 * across;
+  const lx = front ? lerp(0.251 * out, -0.38 * out, across) : 0.16;
+  const ly = -0.319 - 0.166 * across;
   let pad = 0;
   for (const k of knots) pad = Math.max(pad, k.r + 1);
   const left = Math.min(x, ex, wx) - pad,
@@ -2812,7 +2819,7 @@ function paintSleeve(
     // mass above it. Let the tones meet at the wrist and at the root.
     const shade = c.createRadialGradient(wx, wy, 6, wx, wy, 1.73 * r);
     shade.addColorStop(0, T.mid);
-    shade.addColorStop(1, mixs(T.plane, T.mid, 0.23));
+    shade.addColorStop(1, mixs(T.plane, T.mid, 0.18));
     flood(shade);
     c.save();
     c.translate(lx * r, ly * r);
@@ -2820,9 +2827,10 @@ function paintSleeve(
     c.translate(-lx * r, -ly * r);
     const q = Math.hypot(wx - x, wy - y);
     const band = c.createLinearGradient(x, y, wx, wy);
-    band.addColorStop(0, mixs(T.mid, T.plane, 0.21 + 0.21 * across));
+    band.addColorStop(0, mixs(T.mid, T.crease, .43 + .071 * across));
     band.addColorStop(0.4, mixs(T.mid, T.plane, 0.114 * across));
-    band.addColorStop(0.73, T.mid);
+    band.addColorStop(0.62, mixs(T.mid, T.lit, .36));
+    band.addColorStop(0.84, T.mid);
     band.addColorStop(1, T.mid);
     flood(band);
     const turn = smootherstep(0.46, 1.12, q / Math.max(1e-6, l1 + l2));
@@ -2830,11 +2838,12 @@ function paintSleeve(
     c.save();
     const rim = c.createLinearGradient(x, y, wx, wy);
     rim.addColorStop(0, css(T.rim, 0));
-    rim.addColorStop(0.39, css(T.rim, 0.47 + 0.34 * turn));
-    rim.addColorStop(0.65, css(T.rim, 0.16 + 0.51 * turn));
+    rim.addColorStop(0.39, css(T.rim, 0.73 + 0.18 * turn));
+    rim.addColorStop(0.65, css(T.rim, 0.36 + 0.36 * turn));
+    rim.addColorStop(0.85, css(T.rim, 0));
     rim.addColorStop(1, css(T.rim, 0));
     flood(rim);
-    c.translate(-lx * r * (1.19 - 0.56 * across), 4.3 + 2.44 * turn);
+    c.translate(-lx * r * (1.52 - 0.88 * across), 6.3 + 1.4 * turn);
     c.fillStyle = band;
     c.fill(full);
     c.restore();
@@ -2887,15 +2896,15 @@ function paintSleeve(
       c.rotate(arm.a2);
       c.scale(r, cross > 0 ? -r : r);
       c.globalAlpha *= crest;
-      const n = Math.min(1.22, l2 / r);
+      const n = Math.min(1.33, l2 / r);
       const curl = new Path2D();
-      curl.moveTo(-0.15, -0.54);
-      curl.bezierCurveTo(0.03, -0.85, 0.32, -1.06, n, -0.64);
-      curl.bezierCurveTo(0.43, -0.85, 0.18, -0.71, -0.15, -0.54);
-      c.fillStyle = css(T.rim, 0.51);
+      curl.moveTo(-0.36, -0.48);
+      curl.bezierCurveTo(-0.04, -1.02, 0.43, -1.18, n, -0.54);
+      curl.bezierCurveTo(0.58, -0.89, 0.16, -0.88, -0.36, -0.48);
+      c.fillStyle = css(T.rim, 0.48);
       c.fill(curl);
       c.fillStyle = css(T.rim, 0.22);
-      c.fill(wedge([-0.21, -0.63], [0.01, -0.96], [0.58, -0.82], 0.046, 0.47));
+      c.fill(wedge([-0.26, -0.89], [0.12, -1.04], [0.63, -0.87], 0.033, 0.5));
       c.restore();
     }
     c.restore();
@@ -3207,7 +3216,13 @@ export class Squirrel {
     // (from the front a posed arm leaves from the shoulder's outer corner, so a raised paw comes up beside the cheek;
     // one read as the idle hangs from further in, under the cheek, inside the pear's outline; between while mixPose
     // turns one into the other)
-    const shFront = (q: Pt, a: ArmAngles, out: 1 | -1): Pt => onBody([q[0] + (out > 0 ? 21 : 13) * quarter + out * lerp(SKF.shoulderOut, 9, idleOf(a)), q[1] - (24 + (5 + 4 * out) * quarter) * idleOf(a)]);
+    const shFront = (q: Pt, a: ArmAngles, out: 1 | -1): Pt => {
+      const at = onBody([
+        q[0] + (out > 0 ? 21 : 13) * quarter + out * lerp(SKF.shoulderOut, 2, idleOf(a)),
+        q[1] - (32 + (10 + 4 * out) * quarter) * idleOf(a),
+      ]);
+      return a.slide ? addP(at, a.slide) : at;
+    };
     const shN = front ? shFront(SKF.shoulderN, p.armN, 1) : onBody(back ? SK.shoulderBack : SK.shoulderN), shF = front ? shFront(SKF.shoulderF, p.armF, -1) : onBody(back ? SK.shoulderBackF : SK.shoulderF);
     const rk = armK(p, 'N'), rkF = armK(p, 'F');
     const arm = (sh: Pt, a: ArmAngles, reach: Pt | null | undefined, k: number, out: 1 | -1, rw = 1, pk = 0): ArmSolved => {
@@ -3297,9 +3312,10 @@ export class Squirrel {
           // Wrap the near elbow around the ribs while the far one
           // moves behind the chest. The two wrists travel together.
           const wrap = quarter * (1 - .7 * fold);
-          I[0][0] += out * (5 + (out < 0 ? 11 : -5) * wrap);
-          I[0][1] -= 10 + 11 * wrap;
-          I[1][1] -= 12 + 9 * wrap;
+          I[0][0] += out * (4 + 7 * this.slim + (out < 0 ? 11 : -5) * wrap);
+          I[0][1] += 2 - 7 * wrap;
+          I[1][0] += out * 7 * this.slim;
+          I[1][1] += 2 - 5 * wrap;
         }
         const Q = w < 1 ? place(armFront(a, out), 1, 1) : null;
         [elbow, wrist] = I && Q ? armBetween(sh, Q, I, w, out) : (I ?? Q)!;
@@ -3386,10 +3402,10 @@ export class Squirrel {
     const short = Math.max(0, d - (L1 + L2p), Math.abs(L2p - L1) - d) * (o.scale ?? 1);
     return { pt, ok: short <= 0.5, short };
   }
-  /** Make room for a hand in profile, before pinning the arm. Keep
-   * the heels and aim the shoulder, then counter the lean at the neck.
-   * Use the same weight and point throughout a touch. A second hand
-   * can pin to this pose. Leave the lean to the author in other views. */
+  /** Make room for a reach before pinning the hand. In profile, keep
+   * the heels and counter a lean at the neck. From the front the two
+   * shoulders can follow separate hands. Use the same weight and mark
+   * throughout the touch. A second hand can pin to this pose. */
   brace(
     x: number,
     y: number,
@@ -3401,20 +3417,32 @@ export class Squirrel {
     weight = 1,
     grip = false
   ): SqPose {
-    if ((o.view ?? 'side') !== 'side' || weight <= 0) return p;
+    if (o.view === 'back' || weight <= 0) return p;
     const near = arm === 'N',
       a = near ? p.armN : p.armF;
     const touch = near ? p.touchN : p.touchF;
     const goal = this.local(x, y, wx, wy, o);
     const hand = grip ? GRIP : tipLength(near ? p.pointN : p.pointF,touch);
-    if (touch) {
+    if (touch && !(o.view === 'front' && grip)) {
       goal[0] -= hand * Math.cos(touch.angle);
       goal[1] -= hand * Math.sin(touch.angle);
     }
-    const k = armK(p, arm),
-      upper = k * upperOf(a),
-      fore = k * SK.fore + (touch ? 0 : hand);
-    const span = upper + fore;
+    const k = armK(p, arm), upper = k * upperOf(a);
+    if (o.view === 'front') {
+      if (a.slide) return p;
+      // Let the shoulder blade travel a little before the elbow locks.
+      // Leave room for the fingers to roll over the handle. Neither
+      // bone grows, and an unreachable target still reports its miss.
+      const span = upper + k * SK.fore + (grip || !touch ? hand : 0);
+      const rig = this.solve(p, 'front');
+      const sh = (near ? rig.armN : rig.armF).sh;
+      const dx = goal[0] - sh[0], dy = goal[1] - sh[1], d = Math.hypot(dx, dy);
+      const lead = softLimit(roundedFloor(d - .953 * span, 0, 6), SK.rSh * .5, .68);
+      if (lead <= 0 || !d) return p;
+      const s = clamp(weight) * lead / d, slide: Pt = [s * dx, s * dy];
+      return near ? { ...p, armN: { ...a, slide } } : { ...p, armF: { ...a, slide } };
+    }
+    const span = upper + k * SK.fore + (touch ? 0 : hand);
     const pivot: Pt = [p.dx, p.dy - p.lift];
     const sh = near ? SK.shoulderN : SK.shoulderF;
     const offset: Pt = [sh[0] * this.slim, p.sy * (sh[1] * TORSO + SKF.footN[1] * (1 - TORSO))];
@@ -3795,7 +3823,20 @@ export class Squirrel {
       let knots = limbs.get(A);
       if (!knots) {
         const th = Math.sqrt(k) * (front ? .98 : 1);
-        knots = limbKnots(A.sh, A.elbow, A.wrist, (front ? 25 : SK.rSh) * th, (front ? 29 : SK.rEl) * th, SK.rWr * Math.sqrt(th));
+        knots = limbKnots(A.sh, A.elbow, A.wrist, (front ? 21.4 : SK.rSh) * th, (front ? 27.8 : SK.rEl) * th, SK.rWr * Math.sqrt(th));
+        if (front && A.hang > .55) {
+          // In a resting pose the forearm turns toward us. The
+          // curved top edge carries into the knuckles.
+          const tuck = smootherstep(.55, .7, A.hang);
+          for (let i = 0; i < knots.length; i++) {
+            const K = knots[i]!;
+            const u = i / (knots.length - 1);
+            // u³(1−u) has its maximum 27/256 at u = 3/4.
+            const weight = tuck * u * u * u * (1 - u) * (256 / 27);
+            K.y -= 2.35 * weight;
+            K.r += 2.51 * weight;
+          }
+        }
         limbs.set(A, knots);
       }
       return knots;
@@ -3803,7 +3844,7 @@ export class Squirrel {
     // Keep the upper arm behind the face. A raised forearm can then come
     // forward over the cheek, driven by the very same elbow and wrist.
     const reach = R.armN.wrist[0] - R.armN.sh[0];
-    const hanging = smootherstep(52, 94, R.armN.wrist[1] - R.armN.sh[1]) * smootherstep(-35, 2, reach);
+    const hanging = smootherstep(52, 94, R.armN.wrist[1] - R.armN.sh[1]) * smootherstep(-15, 12, reach);
     // The back shoulder can disappear behind the chest. As the elbow
     // wraps around a prop the forearm comes in front of the chest again.
     // Cutting that wrist away left the fingers floating on the glass.
