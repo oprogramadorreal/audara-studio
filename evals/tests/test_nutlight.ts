@@ -616,6 +616,10 @@ if (project) {
       const step=route.at(run.x+(plant?.[0]??0)*s);
       const x=step.x+s*stance['heel'+id][0];
       const at=parent.localToWorld(new T.Vector3(x,ramp(x,step.y)+s*run.pose['step'+id],step.y)).project(eye);
+      const mark=card.soles[id==='N'?0:1];
+      const floor=parent.localToWorld(new T.Vector3(x,ramp(x,step.y),step.y));
+      close(mark.ground.distanceTo(floor),0);
+      close(mark.lift,run.pose['step'+id]);
       const q=card.point(j['heel'+id]).project(eye);
       close(q.x,at.x);close(q.y,at.y);
     }

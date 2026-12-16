@@ -71,7 +71,7 @@ export class DepthStage extends Stage {
   private parentQ = new THREE.Quaternion();
   private upDir = new THREE.Vector3();
   private softSpot?: Art;
-  private footprints: { piece: Piece; owner: THREE.Object3D }[] = [];
+  private footprints: { piece: Piece; owner: THREE.Object3D; mark?: Cutout['soles'][0] }[] = [];
   private light?: THREE.DirectionalLight;
   private receiver?: THREE.Mesh<THREE.PlaneGeometry, THREE.ShadowMaterial>;
   private lookDir = new THREE.Vector3();
@@ -118,8 +118,13 @@ export class DepthStage extends Stage {
     return piece.localToWorld(out.set(dx / w, -dy / w, 0));
   }
 
-  /** A live drawing. Repaint it each frame with draw or paint. */
-  cutout(height: number, at: XYZ, o: CutoutOptions & { facing?: PlaceOptions['facing']; contact?: number } = {}) {
+  /** A live drawing. Repaint it each frame with draw or paint.
+   * For walk(), steps casts a small shadow at each world footfall. */
+  cutout(
+    height: number,
+    at: XYZ,
+    o: CutoutOptions & { facing?: PlaceOptions['facing']; contact?: number; steps?: boolean } = {}
+  ) {
     const card = new Cutout(height, o);
     // Live drawings participate in the Stage's export eviction policy.
     // One repaint repopulates a released target on a seek back here.
@@ -130,10 +135,28 @@ export class DepthStage extends Stage {
     this.cards.push(card);
     const w = o.contact ?? height * 0.79;
     if (w > 0) this.footprint(card.mesh, w);
+    if (o.steps)
+      for (const mark of card.soles) {
+        const piece = this.spot(height * 0.273, height * 0.126);
+        // The two feet lift independently but share the texture.
+        const paint = piece.material;
+        piece.material = paint.clone();
+        piece.material.onBeforeCompile = paint.onBeforeCompile;
+        this.footprints.push({ piece, owner: card.mesh, mark });
+      }
     return card;
+  }
+  override begin(out: THREE.WebGLRenderTarget, look?: typeof this.look) {
+    for (const { mark } of this.footprints) if (mark) mark.lift = Infinity;
+    return super.begin(out, look);
   }
   /** Horizontal contact shadow. Follows the object's pivot on level ground. */
   footprint(owner: THREE.Object3D, width: number, depth = width * 0.49) {
+    const piece = this.spot(width, depth);
+    this.footprints.push({ piece, owner });
+    return piece;
+  }
+  private spot(width: number, depth: number) {
     const art = (this.softSpot ??= bake(
       128,
       128,
@@ -150,7 +173,6 @@ export class DepthStage extends Stage {
     ));
     const piece = this.place(art, width, [0, 0, 0], { facing: 'ground', order: -10, soft: true });
     piece.scale.y = depth;
-    this.footprints.push({ piece, owner });
     return piece;
   }
   /** Optional shadow catcher over a painted floor. Centre the shadow
@@ -220,11 +242,18 @@ export class DepthStage extends Stage {
     if (!this.out) throw Error('Call begin before show');
     const r = this.ctx.renderer,
       shadows = r.shadowMap.enabled;
-    for (const { piece, owner } of this.footprints) {
+    for (const { piece, owner, mark } of this.footprints) {
       let p: THREE.Object3D | null = owner;
       while (p && p.visible && p !== this.world) p = p.parent;
-      if (!(piece.visible = p === this.world)) continue;
+      piece.visible = p === this.world && (!mark || mark.lift < 30);
+      if (!piece.visible) continue;
       owner.getWorldPosition(piece.position);
+      if (mark) {
+        piece.position.copy(mark.ground);
+        const t = Math.max(0, mark.lift) / 30;
+        piece.material.opacity = (1 - t) * (1 - t) * (1 + 2 * t);
+      }
+      piece.position.y += 0.0004;
       const m = owner.matrixWorld.elements;
       piece.rotation.order = 'YXZ';
       piece.rotation.y = Math.atan2(-m[2], m[0]);
@@ -242,6 +271,7 @@ export class DepthStage extends Stage {
     for (const card of this.cards) card.dispose(false);
     for (const g of this.pieces.values()) g.dispose();
     for (const group of this.paints.values()) for (const m of group.values()) m.dispose();
+    for (const { piece, mark } of this.footprints) if (mark) piece.material.dispose();
     this.light?.shadow.dispose();
     this.receiver?.geometry.dispose();
     this.receiver?.material.dispose();

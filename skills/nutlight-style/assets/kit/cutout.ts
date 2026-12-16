@@ -23,6 +23,8 @@ export interface CutoutOptions {
 }
 type Dressing = Omit<SqDrawOpts, 'scale' | 'depth' | 'screen' | 'clip'>;
 
+const soleMark = () => ({ ground: new THREE.Vector3(), lift: 0 });
+
 export class Cutout {
   readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   readonly image: THREE.WebGLRenderTarget;
@@ -36,6 +38,9 @@ export class Cutout {
   private u = new THREE.Vector3();
   private inv = new THREE.Matrix4();
   private step = new THREE.Vector3();
+  /** Under each foot after walk(), in world space. lift is in drawing
+   * units. Stable objects, overwritten at every sample. */
+  readonly soles = [soleMark(), soleMark()] as const;
 
   /** height is the standing squirrel's height in world units. The
    * default rectangle includes the tail on either side and a hop. */
@@ -199,17 +204,22 @@ export class Cutout {
     this.mesh.position.set(here.x, floor(here.x, here.y), here.y);
     const rest = actor.joints(0, 0, POSE.stand, { view, face });
     const front = view === 'front';
-    const foot = (heel: Pt, plant: Pt | null | undefined, lift: number): Pt => {
+    const foot = (i: 0 | 1, heel: Pt, plant: Pt | null | undefined, lift: number): Pt => {
       const at = path.at(x + (plant?.[0] ?? 0) * scale);
       const u0 = at.x + heel[0] * scale * across[0],
         z0 = at.y + heel[0] * scale * across[1];
-      this.step.set(u0, floor(u0, z0) + scale * (front ? lift : -(plant?.[1] ?? 0)), z0);
+      const mark = this.soles[i];
+      const y = floor(u0, z0);
+      mark.ground.set(u0, y, z0);
+      mark.lift = front ? lift : -(plant?.[1] ?? 0);
+      this.mesh.parent?.localToWorld(mark.ground);
+      this.step.set(u0, y + scale * mark.lift, z0);
       this.mesh.parent?.localToWorld(this.step);
       const [u, v] = this.project(camera, this.step);
       return front ? [face * u, v] : [face * (u - heel[0]), v];
     };
-    const n = foot(rest.heelN, pose.plantN, pose.stepN),
-      f = foot(rest.heelF, pose.plantF, pose.stepF);
+    const n = foot(0, rest.heelN, pose.plantN, pose.stepN),
+      f = foot(1, rest.heelF, pose.plantF, pose.stepF);
     return front ? { ...pose, frontSoles: [n, f] as [Pt, Pt] } : { ...pose, plantN: n, plantF: f };
   }
 
