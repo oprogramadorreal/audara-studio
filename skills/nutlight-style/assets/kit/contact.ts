@@ -11,11 +11,14 @@ import type { SqDrawOpts, SqPose, Squirrel, BodyPart } from './squirrel';
 
 export type Anchor = readonly [number, number] | XYZ | THREE.Vector3;
 
-export interface Surface {
+export interface Edge {
   /** For pin and for a light or mark in the drawing. */
   point: Pt;
   /** Direction out of the solid, expressed on the drawing. */
   normal: Pt;
+}
+
+export interface Surface extends Edge {
   /** Same point, for measuring the contact in world coordinates. */
   world: THREE.Vector3;
 }
@@ -271,7 +274,7 @@ export function pin(
   actor: Squirrel,
   origin: Pt,
   p: SqPose,
-  target: Pt | Surface,
+  target: Pt | Edge,
   o: SqDrawOpts = {},
   {
     joint = 'tip',
@@ -400,6 +403,14 @@ export class Attachment {
     return [this.pivot[0] + this.c * x - this.s * y, this.pivot[1] + this.s * x + this.c * y];
   }
 
+  /** A straight edge of the moving prop. The outward normal is in
+   * the art's axes. Use it for a touch, or to check jaw clearance. */
+  edge(at: Pt, [x, y]: Pt = [0, -1]): Edge {
+    const d = this.scale * Math.hypot(x, y);
+    if (!(d > 0)) throw Error('An edge needs an outward direction');
+    return { point: this.point(at), normal: [(this.c * x - this.s * y) / d, (this.s * x + this.c * y) / d] };
+  }
+
   /** A named circle, or a thick line from a to b. */
   part(name: string, r: number, a: Pt, b?: Pt): BodyPart {
     return { name, r: r * this.scale, a: this.point(a), b: b && this.point(b) };
@@ -418,6 +429,10 @@ export interface GraspOptions {
   socket?: Pt;
   /** Optional second handle, from the first in unrotated art pixels. */
   other?: Pt;
+  /** On a free carry, keep this edge of the art below the chin.
+   * Local point and outward normal (up by default). The prop can
+   * shift, so leave this out for a prop fixed to a shelf or table. */
+  chin?: { point: Pt; normal?: Pt; gap?: number };
   /** Allow this much wrist turn around a handle (radians). */
   wristLimit?: number;
   angle?: number;
@@ -442,9 +457,22 @@ export function grasp(
   art: Art,
   at: Pt,
   o: SqDrawOpts = {},
-  { socket, other, wristLimit = 1.17, angle = 0, scale = 1, weight = 1, normal, clearance, curl = 0.8 }: GraspOptions = {}
+  { socket, other, chin, wristLimit = 1.17, angle = 0, scale = 1, weight = 1, normal, clearance, curl = 0.8 }: GraspOptions = {}
 ) {
-  const prop = new Attachment(at, angle, scale * (o.scale ?? 1), socket);
+  const s = o.scale ?? 1;
+  const prop = new Attachment(at, angle, scale * s, socket);
+  if (chin) {
+    const edge = prop.edge(chin.point, chin.normal);
+    const d = (chin.gap ?? 4) * s - actor.faceGap(...origin, pose, edge, o);
+    // Ease into the constraint across a small band. Both wrists
+    // solve against the same displaced prop, never against the jaw.
+    const w = 6 * s;
+    if (d > -w) {
+      const shift = d >= w ? d : ((d + w) * (d + w)) / (4 * w);
+      prop.pivot[0] -= shift * edge.normal[0];
+      prop.pivot[1] -= shift * edge.normal[1];
+    }
+  }
   const opts: SqDrawOpts = {
     ...o,
     hold: art,

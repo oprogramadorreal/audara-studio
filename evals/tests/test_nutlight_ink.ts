@@ -162,6 +162,46 @@ try {
     return n;
   });
   console.log({ faces });
+  // The analytic test uses supporting lines on the ellipses, so
+  // also compare to the smoothed curve actually painted for a face.
+  const jaws = await page.evaluate(async () => {
+    const N = await import('/src/nutlight/index.ts');
+    const actor = new N.Squirrel(N.CAST.tan, { height: 360 });
+    const sheet = document.createElement('canvas');
+    sheet.width = 876;
+    sheet.height = 64;
+    const c = sheet.getContext('2d', { willReadFrequently: true })!;
+    let count = 0, min = Infinity, max = -Infinity;
+    for (const face of [-1, 1])
+      for (const nod of [-.21, 0, .21])
+        for (let yaw = 0; yaw <= 90; yaw += 5) {
+          const o = { view: 'front', face, scale: 1.14 };
+          const p = { ...N.POSE.stand, yaw: yaw * Math.PI / 180, turn: 0, head: Math.sin(yaw) * .45, nod };
+          const { neck, head } = actor.joints(0, 0, p, o);
+          const theta = Math.atan2(face * (head[0] - neck[0]), neck[1] - head[1]);
+          const outline = N.faceInk(N.CAST.tan.fur, p).outline;
+          for (const a of [-.45, -.18, 0, .18, .45]) {
+            const gap = actor.faceGap(0, 0, p, { point: neck, normal: [Math.sin(a), -Math.cos(a)] }, o);
+            c.resetTransform();
+            c.clearRect(0, 0, sheet.width, sheet.height);
+            c.translate(438, 48 + gap * 2);
+            c.rotate(face * theta - a);
+            c.scale(2 * o.scale * actor.headK * face, 2 * o.scale * actor.headK);
+            c.fill(outline);
+            const im = c.getImageData(0, 0, sheet.width, sheet.height).data;
+            let i = im.length - 1;
+            while (i > 0 && im[i] < 128) i -= 4;
+            if (i < 0) throw Error('jaw left probe');
+            const extra = (47.5 - Math.floor(i / (4 * sheet.width))) / 2;
+            min = Math.min(min, extra);
+            max = Math.max(max, extra);
+            count++;
+          }
+        }
+    return { count, min, max };
+  });
+  console.log({ jaws });
+  assert.ok(jaws.min >= -.5 && jaws.max < 8, 'chin clearance disagrees with artwork');
   // Now use the engine's actual alpha at the floor and contact.
   const probe = await page.evaluate(async () => {
     const { WebGLRenderer } = await import('/@id/three');

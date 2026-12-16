@@ -211,6 +211,19 @@ c.restore()
   a hand crossing another or the head. Skip deliberate contact like a clap. The painter also works on
   a new character through `paintLimb` in `squirrel.ts` and `limbKnots` and `limbShape` in `limb.ts`.
 
+- `pin(actor, origin, pose, mark, o, {weight})` puts a fingertip on a mark. Pass a
+  `Solid.surface` or an `Attachment.edge` to guard the approach. Add `pad:true` to curl the
+  fingers down on the surface. Pin the other hand with `joint:'tipF'` on the resulting pose.
+- `grasp(actor, origin, pose, art, at, o, {angle, other})` seats a drawing in a hand.
+  The art's pivot is the first handle. `other` adds a second handle at that offset in the art.
+  Use the returned `pose` and `opts` together, even at release. The same `prop.point(offset)`
+  now locates a light or a tip as the prop rotates. For a free carry, pass
+  `chin:{point:[0,-68]}` if the top of the prop is 68 art units above the handle. It moves the
+  prop and both grips together to clear the jaw. A sloping edge also takes a local outward
+  `normal`. The default `gap` is four actor units. For a fixed prop, check
+  `actor.faceGap(x, y, pose, prop.edge(point, normal), opts)` during rehearsal instead. It measures
+  clearance from the extended line in stage units. Negative flags a possible overlap. Check
+  the ears, fur tips and accessories separately.
 - `sq.reach(x, y, wx, wy, o, 'N' | 'F', pose)` targets the **middle** of the paw. Put its `pt` in
   `reachN` or `reachF`. If it misses (too far or too close to the shoulder), move the character
   (`sq.standFor(wx, wy, groundY, o, pose)` for the near paw). `sq.pointAt(…)` returns a raw target for one pose.

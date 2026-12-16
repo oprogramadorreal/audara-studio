@@ -835,6 +835,38 @@ if (project) {
       }
     }
   }
+  // Lifting a tilted board should stop just below the talking
+  // chin while both hands stay on their handles, including mid-nod.
+  for (const face of [-1,1]) {
+    const origin=[316,598], o={view:'front',face,scale:1.16};
+    const other=[face*-142,0], socket=[face*-71,0];
+    const chin={point:[0,-68],normal:[0,-2],gap:6};
+    let clear=0, constrained=0, previous;
+    for(let i=0;i<=480;i++){
+      const t=i/120;
+      const angle=face*.17*Math.sin(2.57*t);
+      const p=alive({...POSE.stand,turn:.6+.36*Math.cos(t),head:.18*Math.sin(1.7*t),
+        nod:.19*Math.sin(4*t),reachK:1.35,reachKF:1.35},t,12);
+      const middle=[316+face*54,598+o.scale*(-187+37*Math.cos(1.47*t))];
+      const free=new Attachment(middle,angle,o.scale,socket);
+      const {prop,pose,opts}=grasp(actor,origin,p,actor.toolbox,middle,o,{angle,other,socket,chin});
+      const j=actor.joints(...origin,pose,opts);
+      close(dist(j.grip,prop.pivot),0);
+      close(dist(j.gripF,prop.point(other)),0);
+      const edge=prop.edge(chin.point,chin.normal);
+      close(Math.hypot(...edge.normal),1);
+      const before=actor.faceGap(...origin,p,free.edge(chin.point),o);
+      const after=actor.faceGap(...origin,pose,edge,opts);
+      assert.ok(after>=chin.gap*o.scale-1e-6);
+      close(after-before,dist(prop.point(socket),middle));
+      if(before>(6+chin.gap)*o.scale){close(after,before);clear++}
+      if(before<0){close(after,chin.gap*o.scale);constrained++}
+      assert.ok(!checkArms(j,previous).some((s:string)=>s.includes('jumped')), 'joint at '+t);
+      previous=j;
+    }
+    assert.ok(clear>0 && constrained>0);
+  }
+  assert.throws(()=>new Attachment([0,0]).edge([0,-20],[0,0]), /direction/);
   // A near mark can put the wrist almost on the shoulder. The tip
   // lands even then, while both elbow and head run through the block.
   // Ask the body to take up the motion before pinning the hand.

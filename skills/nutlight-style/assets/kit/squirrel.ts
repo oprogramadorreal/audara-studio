@@ -44,6 +44,7 @@
 //
 // Units: rig units (u); a standing squirrel is about 520 u from ear tip to toes, the head 200 u across; scale turns
 // them into world px. (x, y) is the ground point under the hip (standing) or the seat point (sitting).
+import type { Edge } from './contact';
 import { Atlas, bake, smooth, type Art, type Pt } from './art';
 import { css, lin, mixs, type Col, type RGB } from './color';
 import { SOURCE, type Stage, type DrawOpts, type Clip, type Source } from './stage';
@@ -3901,6 +3902,30 @@ export class Squirrel {
       soleN: W2(R.legN.sole), soleF: W2(R.legF.sole),
       heelN: W2(R.legN.heel), heelF: W2(R.legF.heel), s,
     };
+  }
+
+  /** Clearance on the open side of a straight edge, in drawing
+   * units. For a tray under a chin, point the normal upwards. Uses
+   * the face's masses including its moving jaw. A conservative test
+   * of the whole line, excluding the ears, hair and accessories. */
+  faceGap(x: number, y: number, p: SqPose, { point, normal }: Edge, o: SqDrawOpts = {}): number {
+    const s = o.scale ?? 1, face = o.face ?? 1, view = o.view ?? 'side';
+    if (view === 'back') throw Error('Check the back of the head with bounds');
+    const R = this.solve(p, view), G = faceAt(p, view === 'front');
+    const d = Math.hypot(...normal);
+    if (!(d > 0 && s > 0)) throw Error('Use a nonzero normal and a positive scale');
+    const nx = normal[0] / d, ny = normal[1] / d;
+    const [u,v] = rotP([-face * nx, -ny], -R.headA);
+    // Project each ellipse towards the line and allow for the same
+    // soft joins as headOutline. No path construction or pixel reads.
+    const L = headLobes(G), k = lerp(22,16,G.ps);
+    let extent = -Infinity;
+    for (const [cx,cy,a,b] of [L.skull, L.cheekN, L.cheekF, L.jaw, L.muzzle]) {
+      const r = u * cx + v * cy + Math.hypot(a * u, b * v);
+      const h = Math.max(0, k - Math.abs(r - extent));
+      extent = Math.max(extent, r) + h * h / (4 * k);
+    }
+    return nx * (x + s * face * R.neck[0] - point[0]) + ny * (y + s * R.neck[1] - point[1]) - s * this.headK * extent;
   }
 
   /** Coarse clearance guides for Solid.crossings, sampled only on request.
