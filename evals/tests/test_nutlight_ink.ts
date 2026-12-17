@@ -278,6 +278,8 @@ try {
         for (const [i, tile] of tiles.entries()) {
           const cv = tile.tex.image,
             g = cv.getContext('2d');
+          const attr = g.getContextAttributes?.();
+          if (attr && attr.colorType !== 'float16' && !attr.willReadFrequently) throw Error('8-bit GPU gradient on held art');
           const x = Math.floor(((tile.u0 + tile.u1) * cv.width) / 2);
           if (g.getImageData(x, 5, 1, 1).data[0] !== sequence[i]) throw Error('redraw crossed cells');
         }
@@ -417,6 +419,19 @@ try {
       controls = 0,
       gaps = 0;
     try {
+      // A backdrop's soft pixels must not pick up the previous sample.
+      const firstPixel = () => {
+        const pixel = new Uint8Array(4);
+        renderer.readRenderTargetPixels(out, 0, 0, 1, 1, pixel);
+        return pixel.join();
+      };
+      st.begin(out);
+      const sky = firstPixel();
+      st.clear('#FF0000');
+      st.begin(out, undefined, true);
+      if (firstPixel() === sky) throw Error('dropped the current base');
+      st.begin(out);
+      if (firstPixel() !== sky) throw Error('kept the previous sample');
       for (const face of [0, 1, -1] as const) {
         const path = face
           ? N.Path.bezier(

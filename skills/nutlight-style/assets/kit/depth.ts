@@ -185,9 +185,13 @@ export class DepthStage extends Stage {
       }
     return card;
   }
-  override begin(out: THREE.WebGLRenderTarget, look?: typeof this.look) {
+  /** A moving backdrop can uncover old pixels even at alpha .999.
+   * Start from the sky colour. Keep only a base painted for this sample. */
+  override begin(out: THREE.WebGLRenderTarget, look?: typeof this.look, keep = false) {
     for (const card of this.cards) card.rest();
-    return super.begin(out, look);
+    super.begin(out, look);
+    if (!keep) this.clear(this.look.skyTop);
+    return this;
   }
   /** Follow the pivot. Optionally supply the support's unit normal in world space. */
   footprint(owner: THREE.Object3D, width: number, depth = width * 0.49, normal?: THREE.Vector3) {

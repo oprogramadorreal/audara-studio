@@ -65,6 +65,25 @@ function makeCanvas(pw: number, ph: number) {
   cv.height = Math.max(1, Math.ceil(ph));
   return cv;
 }
+// With an accelerated 8-bit canvas, clipped gradients can round a
+// few channels differently when painted after a seek. Accumulate
+// *changing* pieces at half precision and round once on upload. The
+// textures stay RGBA8. If the browser ignores that option use the
+// same CPU raster path as Layer2D. Probe once, outside the draw loop.
+const half: CanvasRenderingContext2DSettings = Object.assign({ willReadFrequently: false }, { colorType: 'float16' });
+const cpu: CanvasRenderingContext2DSettings = { willReadFrequently: true };
+let liveSettings: CanvasRenderingContext2DSettings | undefined;
+function liveContext(cv: HTMLCanvasElement): CanvasRenderingContext2D {
+  if (!liveSettings) {
+    liveSettings = cpu;
+    try {
+      const probe = makeCanvas(1, 1).getContext('2d', half);
+      const attrs = probe?.getContextAttributes?.();
+      if (attrs && 'colorType' in attrs && attrs.colorType === 'float16') liveSettings = half;
+    } catch { /* older contexts can reject an unknown setting */ }
+  }
+  return cv.getContext('2d', liveSettings)!;
+}
 function texOf(cv: HTMLCanvasElement) {
   BUDGET.texels += cv.width * cv.height;
   const tex = new THREE.CanvasTexture(cv);
@@ -87,7 +106,7 @@ export function livePair(w: number, h: number, density: number): [Art, Art] {
   const pw = (w + 2 * pad) * res, ph = (h + 2 * pad) * res;
   const stride = 8 * Math.ceil(pw / 8);
   const cv = makeCanvas(2 * stride, ph);
-  scaleContext2D(cv.getContext('2d')!, res);
+  scaleContext2D(liveContext(cv), res);
   const tex = texOf(cv);
   const cell = (u0: number): Art => ({
     tex, w, h, pad, u0, v0: 0, u1: u0 + pw / cv.width, v1: ph / cv.height,
@@ -104,7 +123,7 @@ export function bake<T = unknown>(w: number, h: number, draw: (c: CanvasRenderin
   const blur = o.live ? 0 : Math.max(0, o.defocus ?? 0);
   const res = (o.res ?? 1) * SCALE, pad = Math.max(o.pad ?? 6, Math.ceil(3 * blur));
   const cv = makeCanvas((w + 2 * pad) * res, (h + 2 * pad) * res);
-  const c = scaleContext2D(cv.getContext('2d', { willReadFrequently: !o.live })!, res);
+  const c = scaleContext2D(o.live ? liveContext(cv) : cv.getContext('2d', cpu)!, res);
   c.save();
   c.translate(pad, pad);
   const data = draw(c);

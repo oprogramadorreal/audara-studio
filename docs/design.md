@@ -969,8 +969,13 @@ the user's own library. They wanted it repeatable without a session reading the 
   into a larger image shifted the outlines slightly at the first hint of motion.
   The first upload of a surface can round its edges differently. It happens before drawing, including
   after revisiting a scene whose textures were released.
-  Static paint stays on the CPU until uploaded. Changing contours use a reusable accelerated canvas
-  and skip repainting when every input agrees. The cast sheet fits the costume and the largest size
+  Static paint stays on the CPU until uploaded. Changing contours share reusable surfaces. A held
+  gradient on an accelerated 8-bit canvas could differ slightly from the same pose after a seek.
+  The kit paints these small pieces at half precision and rounds once on upload. It falls back to
+  the engine's CPU path where that precision is unavailable. The CPU path alone cost more than
+  twice as long to paint and read back a busy 4K shot. Emptying a perspective scene to its sky
+  colour each sample keeps the previous frame from showing through translucent scenery.
+  The cast sheet fits the costume and the largest size
   needed on screen. Sending full-size sheets for distant figures cost more than the extra detail showed.
 - **A scene with the cast in it.** Studying 01–08 together exposed gaps that a row of isolated props hid.
   The kit now draws layered ridges, islands and round crowns for the lake, a glazed dome and clothed
