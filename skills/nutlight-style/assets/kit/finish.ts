@@ -239,3 +239,134 @@ export function paintMist(
   }
   c.restore();
 }
+
+/** A stud, indicator or nail head. Its key and drop shadow use
+ * the same light as the surface supporting it. */
+export function stud(c:C2,R:Rig,x:number,y:number,r:number,col=R.c.metalLit){
+ const [u,v]=R.L, dark=mixs(col,R.hex.shadow,.81), shine=mixs(col,R.c.paper,.82);
+ c.fillStyle=css(R.hex.shadow,.61);
+ c.fill(ell(x-u*r*.22,y-v*r*.22,r*1.23,r*1.23));
+ c.fillStyle=lgrad(c,x+u*r,y+v*r,x-u*r,y-v*r,[[0,shine],[.42,col],[.83,dark],[1,col]]);
+ c.fill(ell(x,y,r,r));
+ if(r>=2){
+   c.fillStyle=shine;
+   c.fill(ell(x+u*r*.42,y+v*r*.42,.34*r,.15*r,Math.atan2(-u,v)));
+ }
+}
+
+/** Roll a painted edge around a profile or along any open curve.
+ * For a cable, moulding, wire handle or tube, paint once. A Path
+ * can also guide a moving detail or a hand on the same line. */
+export function moulding(c:C2,R:Rig,shape:Path|Path2D,width:number,o:{
+  color?:string; lit?:string; dark?:string; gloss?:number; shadow?:number;
+  /** Wrapped joints at fractions of the way along a Path. */
+  collars?:readonly number[];
+}={}){
+ if(!(width>0)) return;
+ const [x,y]=R.L;
+ const color=o.color??R.c.metal, shine=o.lit??mixs(color,R.hex.key,.76), dark=o.dark??mixs(color,R.hex.shadow,.68);
+ const ink=mixs(shine,R.c.paper,.75), gloss=o.gloss??1;
+ const p='pts' in shape ? new Path2D() : shape;
+ if('pts' in shape){
+   if(!(shape.len>0))return;
+   for(let i=0;i<shape.pts.length;i++){
+     const a=shape.pts[i]!;
+     if(i===0)p.moveTo(a.x,a.y);
+     else p.lineTo(a.x,a.y);
+   }
+ }
+ c.save();
+ c.lineCap='round';c.lineJoin='round';
+ const stroke=(w:number,offset:number,paint:string)=>{
+   c.save();c.translate(x*offset*width,y*offset*width);
+   c.strokeStyle=paint;c.lineWidth=w*width;c.stroke(p);c.restore();
+ };
+ const shadow=o.shadow??.52;
+ if(shadow>0)stroke(1.15,-.13,css(R.hex.shadow,shadow));
+ stroke(1,0,dark);
+ stroke(.916,.036,shine);
+ stroke(.79,-.003,color);
+ stroke(.53,-.103,mixs(color,dark,.49));
+ stroke(.43,-.002,color);
+ stroke(.21,.106,mixs(color,shine,.46));
+ if(gloss>0){
+   stroke(.098,.25,css(shine,gloss));
+   stroke(.038,.29,css(ink,gloss));
+   stroke(.051,-.333,css(shine,.54*gloss));
+ }
+ if(o.collars && 'pts' in shape)for(const t of o.collars){
+   const a=shape.atU(t),b=shape.atU(t-.002),d=shape.atU(t+.002);
+   c.save();c.translate(a.x,a.y);c.rotate(Math.atan2(d.y-b.y,d.x-b.x));c.scale(width,width);
+   c.fillStyle=dark;c.fill(rr(-.241,-.55,.482,1.12,.06));
+   c.fillStyle=lgrad(c,0,-.55,0,.55,[[0,shine],[.06,dark],[.18,color],[.24,ink],[.28,shine],[.4,color],[.79,dark],[.94,shine],[1,dark]]);
+   c.fill(rr(-.208,-.57,.416,1.14,.042));
+   c.fillStyle=css(ink,.7);c.fillRect(-.187,-.53,.035,1.06);
+   c.fillStyle=css(dark,.66);c.fillRect(.117,-.56,.045,1.12);
+   c.restore();
+ }
+ c.restore();
+}
+
+/** Enamel on a solid face or clipped to a freestanding badge.
+ * The callback draws in the original coordinates, below the glaze. */
+export function enamel(c:C2,R:Rig,[x,y,w,h]:Box,color:string,o:{
+  radius?:number; rim?:number; trim?:string; pins?:boolean; gloss?:number;
+  detail?:(c:C2)=>void;
+}={}){
+ const u=Math.min(w,h),r=o.radius??u*.114, e=Math.min(u*.23,o.rim??u*.063);
+ if(!(u>0&&e>=0))return;
+ const inset=(d:number)=>rr(x+d,y+d,w-2*d,h-2*d,Math.max(0,r-d*.74));
+ const trim=o.trim??R.c.metal;
+ const dark=mixs(color,R.hex.shadow,.76);
+ c.save();
+ relief(c,R,inset(0),[x,y,w,h],trim,{edge:e*.53,gloss:.87});
+ if(e>0){
+   c.strokeStyle=dark;c.lineWidth=e*.29;c.stroke(inset(e*.84));
+   c.strokeStyle=mixs(trim,R.c.paper,.4);c.lineWidth=e*.136;c.stroke(inset(.59*e));
+ }
+ relief(c,R,inset(e),[x+e,y+e,w-2*e,h-2*e],color,{inset:true,edge:e*.47,gloss:o.gloss??.22,detail:o.detail});
+ if(o.pins!==false){
+   const d=Math.min(.36*u,Math.max(2.42*e,r*.718));
+   for(const a of [x+d,x+w-d])for(const b of [y+d,y+h-d])stud(c,R,a,b,u*.025,trim);
+ }
+ c.restore();
+}
+
+/** A fan of light through a window, canopy, haze or water surface.
+ * From and to are centres. The two widths set the beam's spread.
+ * Paint in the appropriate layer so solids can pass in front. */
+export function paintRays(
+ c:C2,R:Rig,from:readonly [number,number],to:readonly [number,number],width:number,
+ o:{endWidth?:number; color?:string; seed?:number; shafts?:number; dust?:number; alpha?:number}={}
+){
+ const {color=R.c.paper,seed=31,shafts=7,dust=0,alpha=.64,endWidth=width*1.93}=o;
+ const len=Math.hypot(to[0]-from[0],to[1]-from[1]);
+ if(!(len>0&&width>0&&endWidth>=0))return;
+ const rng=mulberry32(seed),v=Math.atan2(to[1]-from[1],to[0]-from[0]);
+ c.save(); c.translate(...from); c.rotate(v-Math.PI/2);
+ c.globalAlpha*=alpha;
+ c.fillStyle=lgrad(c,0,0,0,len,[[0,css(color,.77)],[.36,css(color,.32)],[1,css(color,0)]]);
+ const beam=(u:number,span:number,k:number)=>{
+    const a=u-.5,b=a+span;
+    const p=new Path2D();
+    p.moveTo(a*width,0);p.lineTo(b*width,0);p.lineTo(b*endWidth,len);
+    p.lineTo(a*endWidth,len);p.closePath();
+    c.save();c.globalAlpha*=k;c.fill(p);c.restore()
+ };
+ beam(0,1,.118);
+ for(let i=0;i<shafts;i++){
+   const a=(i+rng()*.38)/shafts,b=(.09+.5*rng())/shafts;
+   const k=.3+.67*rng();
+   beam(a,b,k*.72);beam(a-.14*b,b*1.28,k*.23);
+   beam(a+b*1.13,b*.066,k*.715);
+ }
+ c.fillStyle=color;
+ const strength=c.globalAlpha;
+ for(let i=0;i<dust;i++){
+   const u=rng(),x=(rng()-.5)*(width+u*(endWidth-width));
+   c.globalAlpha=strength*(.2+.8*rng())*(1-u*u);
+   const r=len*(.00056+rng()**3*.0024);
+   c.fill(ell(x,len*u,r,r));
+ }
+ c.restore()
+}
