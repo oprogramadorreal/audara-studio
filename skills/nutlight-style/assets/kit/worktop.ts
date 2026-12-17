@@ -252,6 +252,8 @@ export function paintOpening(
     light?: string;
     tint?: string;
     divisions?: number;
+    /** Optional opening at each inset distance, measured in drawing units. */
+    outline?: (inset: number) => Path2D;
     glass?: number;
     inside?: (c: C2) => void;
   } = {}
@@ -264,7 +266,8 @@ export function paintOpening(
   const l = o.light ?? k.windowWarm,
     wall = R.night > 0.4 ? k.metal : k.wallLit;
   const s = mixs(wall, R.hex.shadow, 0.53);
-  const p = (d: number) => rr(d, d, w - 2 * d, h - 2 * d, Math.max(0, r - 0.71 * d));
+  const p = (d: number) =>
+    o.outline ? new Path2D(o.outline(d)) : rr(d, d, w - 2 * d, h - 2 * d, Math.max(0, r - 0.71 * d));
   const ring = (d0: number, d1: number, fill: string | CanvasGradient) => {
     const line = p(d0);
     line.addPath(p(d1));

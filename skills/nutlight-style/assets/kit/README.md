@@ -215,7 +215,13 @@ c.restore()
 
 - `pin(actor, origin, pose, mark, o, {weight})` puts a fingertip on a mark. Pass a
   `Solid.surface` or an `Attachment.edge` to guard the approach. Add `pad:true` to curl the
-  fingers down on the surface. Pin the other hand with `joint:'tipF'` on the resulting pose.
+  fingers down on the surface. In profile the torso follows the first pad,
+  keeping the heels still. The elbow can turn toward the viewer to ease the
+  wrist while the fingers stay flat. Pin the other hand with `joint:'tipF'`
+  on the resulting pose. Set `brace:false` to keep the torso where you put
+  it and `armN.upper` or `armF.upper` to specify the foreshortening yourself.
+  A target high behind a shoulder can still force a fold. Check the arms and
+  move the target or the seat if needed.
 - `grasp(actor, origin, pose, art, at, o, {angle, other})` seats a drawing in a hand.
   The art's pivot is the first handle. `other` adds a second handle at that offset in the art.
   Use the returned `pose` and `opts` together, even at release. The same `prop.point(offset)`
@@ -297,6 +303,16 @@ Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live d
   origin. `paintGlass(c,R,w,h,draw)` puts the origin at the upper left for the readout. `paintConsole`
   takes a draw function for its sloping screen (`{ draw }`, 490 × 275). `paintGripper` takes elbow and
   wrist points from its mounting. `paintDome` sits on its baseline.
+- In a window or on the open ground, `paintScree(c,R,w,h,{rock,base,lit,seed})`
+  scatters receding stones across a plane. Start at the upper left. Use
+  `clear(x,y,width)` to leave a road open and `stone(c,w,h,seed)` to replace
+  each stone with another drawing centred at the foot.
+  `paintPod(c,R,w,h,{ribs,end})` and `paintArray(c,R,w,h,{slant,draw})` stand
+  at bottom centre. `end(c)` draws into a circular cap of radius 1, `draw(c)`
+  into the tilted glass from (0,0) to (w,h).
+  `paintOpening(c,R,w,h,{outline:d=>path})` follows a custom shape at each
+  inset distance `d`, in the same coordinates as the wall. Paint the view
+  first, or supply `inside(c)` to clip and draw it inside the opening.
 - `paintChip(c,R,size,{yaw,pitch,core})` turns a board by `yaw` radians. Use negative `pitch` to see the
   underside, positive for the top and `core: true` for the block between them. To spin suspended glass
   cubes live, use `drawCube(st,R,x,y,size,angle)`.
@@ -407,7 +423,8 @@ Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live d
   N.worldUnder(st, f, {kind:'match', focus, postFrom:oldRig})
   ```
 
-  The new world opens inside the shared object first. Both cameras render
+  The new world opens inside the shared object first. Add `closing:true` for
+  the return trip, which reveals the surroundings first. Both cameras render
   directly at their new scale. `bow` is the sideways deviation at halfway in
   pixels. For a mark at a Stage depth other than 1, give it to `focusAt` as the
   third argument and to `matchCam` as `{depth}`. Keep any camera `rot` and

@@ -139,7 +139,7 @@ function underPass() {
 
 export interface Rect { x: number; y: number; w: number; h: number }
 export type UnderOpts =
-  | ({ kind: 'match'; focus: Focus; zoom?: never; closing?: never } & Pick<UnderCommon, 'feather' | 'ring' | 'span' | 'postFrom'>)
+  | ({ kind: 'match'; focus: Focus; zoom?: never; closing?: boolean } & Pick<UnderCommon, 'feather' | 'ring' | 'span' | 'postFrom'>)
   | ({ kind: 'compare' } & Comparison & Pick<UnderCommon, 'feather' | 'ring' | 'span' | 'postFrom'>)
   | ({ kind: 'iris'; x: number; y: number; from: number; to?: number } & UnderCommon)
   | ({ kind: 'rect'; rect: Rect; to?: Rect; radius?: number } & UnderCommon)
@@ -258,7 +258,9 @@ export function worldUnder(st: Stage, f: Frame, o: UnderOpts): number {
     const { x, y, r } = o.focus;
     const far = Math.hypot(Math.max(x, W - x), Math.max(y, H - y)) + u.feather!.value;
     const [a, b] = o.span ?? [0, 1];
-    const t = (f.tin - a) / Math.max(1e-6, b - a);
+    const progress = (f.tin - a) / Math.max(1e-6, b - a);
+    // On the return trip the old object stays whole until the new set surrounds it.
+    const t = o.closing ? 1 - progress : progress;
     const meet = lerp(-u.feather!.value, r, smootherstep(0, 0.43, t));
     const radius = lerp(meet, Math.max(far, r), sweep((t - 0.335) / 0.665, 0.41));
     (u.m!.value as THREE.Vector4).set(x, y, radius, 0);

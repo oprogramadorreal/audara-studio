@@ -10,6 +10,7 @@ export * from './instruments';
 export * from './gallery';
 export * from './readout';
 export * from './worktop';
+export * from './field';
 export * from './exhibit';
 export * from './diorama';
 export * from './vista';
