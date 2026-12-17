@@ -1221,11 +1221,11 @@ function armBetween(sh: Pt, p0: [Pt, Pt], p1: [Pt, Pt], t: number, m: number, u1
 /** From the front, the paw's angle on a forearm at angle a2 whose projection is `len` of its length: it hangs by `hang`,
  * and on a forearm pointing at us (under 0.3 of its length on screen, where its direction swings and means nothing;
  * every pose held is over 0.4) it hangs straight down, both short of the vertical (hangRoom). */
-const pawFront = (a2: number, hang: number, len: number, open: number) => {
+const pawFront = (a2: number, hang: number, len: number, open: number, quarter: number) => {
   // Keep the tucked paws of the resting pose. In a broad gesture
   // gravity acts across the paw in proportion to its horizontal
   // projection. This carries the same hand smoothly through vertical.
-  const rest = lerpAng(a2, Math.PI / 2, hang * hangRoom(a2));
+  const rest = lerpAng(a2, Math.PI / 2, (hang - .106 * (1 - quarter)) * hangRoom(a2));
   const h = lerp(a2 + 1.12 * hang * Math.cos(a2), rest, smootherstep(.55, .7, hang));
   const q = lerpAng(h, Math.PI / 2, (1 - smootherstep(0.1, 0.3, len)) * hangRoom(h));
   return lerpAng(a2, q, 1 - open);
@@ -2447,14 +2447,14 @@ function frontThigh(slim: number, c: C2, away: number, paint: (shape: Path2D) =>
   c.clip(frontShape(slim));
   c.scale(slim, 1);
   const p = new Path2D();
-  const x = 83 + 13 * away, y = -117 + 9 * away;
+  const x = 85 + 11 * away, y = -123 + 15 * away;
   p.moveTo(x,y);
   p.bezierCurveTo(117,y,136,-87,136,-57);
   p.bezierCurveTo(136,-17,115,3,84 - 38 * away,3 - 5 * away);
   // At the far heel the same line turns *under* the belly. Both
   // adjacent controls travel with the join through the turn.
-  p.bezierCurveTo(72 - 39 * away,3 - 6 * away,70 - 29 * away,-9 + 2 * away,62 - 6 * away,-23);
-  p.bezierCurveTo(48 + 42 * away,-51 - 5 * away,63 + 19 * away,y,x,y);
+  p.bezierCurveTo(72 - 39 * away,3 - 6 * away,65 - 24 * away,-9 + 2 * away,62 - 6 * away,-23);
+  p.bezierCurveTo(57 + 33 * away,-51 - 5 * away,66 + 16 * away,y,x,y);
   p.closePath();
   paint(p);
   c.restore();
@@ -2469,11 +2469,18 @@ function paintThighFront(c: C2, f: FurPalette, slim: number, away = 0) {
     c.save(); c.clip(ell(103,-50,27,43,.208));
     gradL(c, 101,-94,95,-7,[[0,css(T.plane,.16)],[.47,css(T.crease,.46)],[1,css(T.crease,.51)]]);
     c.restore();
-    c.fillStyle = css(f.deep,.38);
-    c.fill(new Path2D('M37 -63 Q61 -21 92 -27 Q127 -31 139 -82 L147 19H38Z'));
+    c.fillStyle = css(f.deep,.42);
+    c.fill(new Path2D('M37 -63 Q66 -18 92 -26 Q131 -29 129 -68 L147 19H38Z'));
     if (away) gradL(c,51,-14,109,-46,[[0,css(T.crease,.8*away)],[1,css(f.deep,.19*away)]]);
     gradE(c, 134,-96,51,63,[[0,css(T.rim,.89)], [1,css(T.rim,0)]]);
-    crescent(c, moved(frontShape(1), -3, 3), mixs(f.light,f.tailStrand,.19));
+    c.save();
+    c.clip(moved(frontShape(1),-12,13));
+    c.fillStyle=css(T.mid,.24);
+    c.fillRect(30,-145,100,172);
+    c.restore();
+    c.fillStyle=css(T.lit,.59);
+    c.fill(new Path2D('M125 -43 Q121 -103 88 -97 Q107 -97 112 -88 L115 -84 L109 -98 Q126 -82 125 -43Z'));
+    crescent(c, moved(frontShape(1), -7.3, 7.3), mixs(f.light,f.tailStrand,.19));
     const ink=digitTone(f);
     const inner=c.createLinearGradient(0,-112,0,-23);
     inner.addColorStop(0, css(ink,.11));
@@ -2654,42 +2661,44 @@ function paintTail(c: C2, f: FurPalette, darkTip: SquirrelSpec['darkTip'] = fals
     c.restore();
     return;
   }
-  // Long soft changes of value between the distinct ribbons.
-  const warm = mixs(mid, gold, .26);
-  band('M186 -14 C40 -8 15 104 64 212 S145 375 8 437 L41 460 H350 V-13Z', gold, deep, -4, 382);
-  band('M275 47 C156 -43 40 53 107 207 C138 277 163 366 39 445 L103 455 H330 V-32Z',
-    mixs(sun,gold,.62), mixs(dark,deep,.29), 6, 343);
-  band('M315 171 C299 23 107 45 128 183 C141 271 197 358 55 447 L244 460 L354 226Z',
-    warm, mixs(dark,deep,.17), 46, 356);
-  // The roll faces out of the light, except for its lower lip.
-  band('M149 231 C107 116 201 70 256 114 C324 166 260 278 201 238 L148 272Z',
-    mixs(warm,dark,.31), mixs(mid,dark,.45), 101, 236);
-  band('M173 194 C172 140 242 115 256 170 C264 217 213 249 175 200Z',
-    mixs(deep, f.lid, .29), mixs(deep, dark, .86), 140, 235);
-  band('M177 232 C178 179 220 146 243 176 Q263 207 203 245Z',
-    mixs(deep,dark,.36), mixs(mid,dark,.56), 166, 238);
-  band('M208 248 Q267 211 244 154 Q291 220 210 253Z', dark, mixs(warm,gold,.56), 139, 236);
-  // A narrow band of reflected light climbs back up the lock and
-  // rounds over the hollow of the curl.
-  band('M52 447 C195 365 106 229 182 161 C160 216 237 248 223 332 Q187 469 52 447Z',
-    mixs(mid,dark,.48), mixs(mid,dark,.71), 162, 438);
-  band('M180 167 C157 239 214 267 199 337 Q218 307 211 265 Q250 403 51 446 C188 410 157 288 160 250 Q161 187 180 167Z',
-    mixs(mid,gold,.89), mixs(mid,dark,.5), 168, 429);
-  band('M185 192 C189 258 208 276 175 335 Q201 314 209 278 Q209 332 167 384 L186 375 Q154 416 71 444 Q160 442 214 369 L238 327 Q222 280 199 234 Q188 208 185 192Z',
-    mixs(sun, gold,.2), mixs(mid,dark,.15), 201, 415);
-  band('M206 240 C225 332 182 364 169 383 L198 363 Q161 430 90 442 Q213 434 228 315Z',
-    rim, mixs(mid,gold,.21), 242, 437);
-  band('M82 445 Q195 424 214 338 Q201 434 82 445Z', sun, mixs(dark, mid,.4), 360, 442);
-  // Clear one sweep across the crest. Shorter locks follow its curve.
-  band('M-8 110 Q32 7 142 -4 Q77 26 62 106 C85 37 186 4 231 37 Q210 33 187 48 C272 29 324 127 291 200 L345 183 V-20 H0Z',
-    rim, gold, -2, 171);
-  band('M69 87 Q106 -11 211 3 C313 9 348 149 287 196 C332 99 226 41 175 88 Q224 59 249 81 Q204 61 159 101 Q215 28 285 95 C224 4 123 11 69 87Z',
-    sun, mixs(mid,gold,.56), 14, 213);
-  band('M126 154 C126 76 222 36 284 100 C224 38 131 78 126 154Z',
-    mixs(sun, warm, .36), warm, 66, 143);
-  band('M161 0 Q300 13 306 147 Q303 116 276 89 C313 140 311 194 250 239 L317 218 V-11 H140Z',
-    mixs(rim,sun,.63), gold, 12, 151);
-  band('M-8 121 Q38 9 131 5 L119 14 Q208 -15 273 47 L252 -13 H-8Z', mixs(f.glint,rim,.67), sun, -4, 57);
+  // Long soft changes of value between ribbons. The tracks turn
+  // round the same hollow: dark back, amber roll, light down the lock.
+  const warm = mixs(mid, gold, .39);
+  band('M173 -11 C30 -8 36 109 68 197 S132 335 30 420 L41 457 H340 V-13Z',
+    mixs(mid,gold,.56), mixs(dark,deep,.19), -7, 345);
+  band('M254 46 C124 -34 57 38 100 190 L93 164 C120 253 166 341 58 417 L107 462 H334 V-32Z',
+    mixs(gold,mid,.18), dark, -22, 261);
+  band('M320 167 C317 36 149 12 123 133 C104 217 166 316 54 413 L81 461 H358 V-5Z',
+    gold, mixs(mid,dark,.65), 84, 342);
+  band('M126 219 C91 90 217 38 285 94 C354 153 292 246 213 247 L136 314Z',
+    mixs(sun,gold,.45), mid, 94, 232);
+  band('M117 275 Q108 222 127 154 C152 74 272 99 276 168 Q277 221 217 242 Q202 246 187 224 L182 301 L96 388 Q133 309 126 247Z',
+    mixs(mid,gold,.41), mixs(mid,dark,.34), 108, 271);
+  band('M273 247 C301 214 321 153 272 113 Q240 84 189 96 Q257 88 269 145 Q279 210 215 236 L219 265Z',
+    gold, warm, 90, 239);
+  band('M198 226 C171 194 203 132 235 159 C270 190 228 233 198 226Z',
+    mixs(dark,deep,.64), mixs(mid,dark,.69), 147, 230);
+  band('M193 222 C179 189 211 135 224 176 C231 204 214 222 193 222Z',
+    mixs(dark,deep,.59), dark, 158, 220);
+  // The lit lock turns smoothly out of the hollow and broadens as
+  // it falls. Leave room for a crescent of reflected light at the root.
+  band('M57 428 C163 405 130 319 169 250 L204 222 C271 345 176 428 99 440Z',
+    warm, dark, 244, 441);
+  band('M209 156 C147 188 180 251 158 299 Q177 284 190 234 Q178 392 66 417 C161 406 244 331 198 228 Q182 180 209 156Z',
+    mixs(sun,gold,.59), mixs(mid,dark,.17), 162, 404);
+  band('M192 195 Q212 304 150 355 Q184 345 210 307 Q203 353 172 381 Q207 366 222 339 L238 283 Q196 225 192 195Z',
+    rim, mixs(sun,mid,.41), 211, 387);
+  band('M212 277 Q215 360 122 404 Q145 401 169 389 Q132 425 73 426 Q143 421 180 387 Q150 426 90 444 C198 436 221 361 239 310Z',
+    rim, mixs(dark,mid,.49), 311, 434);
+  // Concentric light breaking across the direction of the fur.
+  band('M18 98 Q42 8 145 -11 Q62 31 75 114 Q129 24 209 55 Q181 49 162 59 Q262 38 310 143 L338 -25 H-18Z',
+    sun, gold, 3, 133);
+  band('M84 94 Q130 8 211 -8 C307 -4 337 100 296 181 C317 34 179 1 84 94Z',
+    rim, gold, 16, 132);
+  band('M140 129 Q179 57 243 71 C189 43 119 116 115 180 Q114 122 146 92 Q217 23 284 98 C330 146 298 213 249 234 Q314 171 257 107 Q224 75 163 99 Q191 74 227 78 Q178 70 140 129Z',
+    mixs(sun,gold,.35), warm, 75, 228);
+  band('M294 135 Q301 202 244 236 Q308 218 325 123 L284 79 Q306 110 306 164Z', sun, rim, 108, 234);
+  band('M-8 126 Q38 9 131 5 L119 14 Q208 -15 273 47 L252 -13 H-8Z', mixs(f.glint,rim,.69), sun, -4, 57);
   c.restore();
 }
 
@@ -3073,7 +3082,7 @@ function paintSleeve(
   c: C2,
   f: FurPalette,
   suit: boolean,
-  arm: Pick<ArmSolved, 'sh' | 'elbow' | 'wrist' | 'a2'>,
+  arm: Pick<ArmSolved, 'sh' | 'elbow' | 'wrist' | 'a2'> & { hang?: number },
   knots: Knot[],
   front: boolean,
   out: number,
@@ -3094,9 +3103,10 @@ function paintSleeve(
   const start = part === 2 ? joint : 0,
     end = part === 1 ? joint : m;
   const hull = limbShape(knots, start, end);
-  const across = front ? smootherstep(40, 112, -out * (wx - x)) : 0;
+  const across = front ? smootherstep(30, 107, -out * (wx - x)) : 0;
+  const tucked = front && !suit ? smootherstep(.55, .7, arm.hang ?? 0) : 0;
   const full = part ? limbShape(knots) : hull;
-  const lx = front ? lerp(0.251 * out, -0.38 * out, across) : 0.16;
+  const lx = front ? lerp(0.251 * out, -0.38 * out, across) + 0.036 * tucked * out : 0.16;
   const ly = -.411 - .11 * across;
   let pad = 0;
   for (const k of knots) pad = Math.max(pad, k.r + 1);
@@ -3151,7 +3161,7 @@ function paintSleeve(
     c.save();
     const rim = c.createLinearGradient(x, y, wx, wy);
     rim.addColorStop(0, css(T.rim, 0));
-    rim.addColorStop(0.39, css(T.rim, (front ? .55 : .57) + 0.26 * turn));
+    rim.addColorStop(0.39, css(T.rim, Math.min(.95,(front ? .55 : .57) + 0.26 * turn + .22*tucked)));
     rim.addColorStop(0.65, css(T.rim, (front ? .27 : .21) + 0.42 * turn));
     rim.addColorStop(0.893, css(T.rim, 0));
     rim.addColorStop(1, css(T.rim, 0));
@@ -3214,7 +3224,7 @@ function paintSleeve(
       curl.moveTo(-0.36, -0.48);
       curl.bezierCurveTo(-0.04, -1.02, 0.43, -1.18, n, -0.59);
       curl.bezierCurveTo(0.58, -0.84, 0.16, -0.88, -0.36, -0.48);
-      c.fillStyle = css(T.rim, .783);
+      c.fillStyle = css(T.rim, .783+.21*tucked);
       c.fill(curl);
       c.fillStyle = css(T.rim, .38);
       c.fill(wedge([-0.26, -0.89], [0.12, -1.04], [0.63, -0.87], 0.033, 0.5));
@@ -3272,7 +3282,7 @@ function paintSleeve(
     // Keep the colour opaque over the cream. The top of the
     // shoulder sits in the same length of shade as the flank.
     const fur = mixs(T.mid,T.crease,.141);
-    gradE(c,x,y-26,78,88,[
+    gradE(c,x,y-26,78,88-22*tucked,[
       [0, mixs(T.mid,T.crease,.294)],
       [.43,fur], [.64,css(T.mid,.92)], [1,css(T.mid,0)],
     ]);
@@ -3482,7 +3492,7 @@ export class Squirrel {
       ['quarter', FW, 262, FX, 250, (c) => paintFront(c, f, slim, 1), 0.45],
       ['front', FW, 262, FX, 250, (c) => paintFront(c, f, slim), 0.45],
       ['thigh', TW, 136, TX, 62, (c) => paintThigh(c, f, slim)],
-      ['thighFront', 2 * FXT, 146, FXT, 73, (c) => paintThighFront(c, f, slim)],
+      ['thighFront', 2 * FXT, 153, FXT, 80, (c) => paintThighFront(c, f, slim)],
       ['earN', 90, 136, 45, 126, (c) => paintEar(c, f, false), 0.55],
       ['earF', 90, 136, 45, 126, (c) => paintEar(c, f, true), 0.3],
       ['ankle', 66, 90, 33, 74, c => {
@@ -3510,7 +3520,7 @@ export class Squirrel {
         ['suitBack', KW, 280, KX, 262, (c) => paintSuitBody(c, slim, true), 0.45],
         ['suitFront', FW, 262, FX, 250, (c) => paintSuitFront(c, slim), 0.45],
         ['suitThigh', TW, 136, TX, 62, (c) => paintSuitThigh(c, slim)],
-        ['suitThighFront', 2 * FXT, 146, FXT, 73, (c) => paintSuitThighFront(c, slim)],
+        ['suitThighFront', 2 * FXT, 153, FXT, 80, (c) => paintSuitThighFront(c, slim)],
       );
     }
     L.push(['toolbox', 124, 88, 62, 44, (c) => paintToolbox(c), 0.3]);
@@ -3584,9 +3594,12 @@ export class Squirrel {
     // (from the front a posed arm leaves from the shoulder's outer corner, so a raised paw comes up beside the cheek;
     // one read as the idle hangs from further in, under the cheek, inside the pear's outline; between while mixPose
     // turns one into the other)
+    // As the breast turns out of view the resting shoulder rolls
+    // behind it. Keep the forearm in front through the whole turn.
+    const chestRoll = 11.5 * (1 - quarter);
     const shFront = (q: Pt, a: ArmAngles, out: 1 | -1): Pt => {
       const at = onBody([
-        q[0] + (out > 0 ? 21 : 13) * quarter + out * lerp(SKF.shoulderOut, 2, idleOf(a)),
+        q[0] + (out > 0 ? 21 : 13) * quarter + out * lerp(SKF.shoulderOut, 2 + chestRoll, idleOf(a)),
         q[1] - (32 + (10 + 4 * out) * quarter) * idleOf(a),
       ]);
       return a.slide ? addP(at, a.slide) : at;
@@ -3692,10 +3705,11 @@ export class Squirrel {
           // Wrap the near elbow around the ribs while the far one
           // moves behind the chest. The two wrists travel together.
           const wrap = quarter * (1 - .7 * fold);
-          I[0][0] += out * (4 + 7 * this.slim + (out < 0 ? 11 : -5) * wrap);
+          const chest = chestRoll * this.slim;
+          I[0][0] += out * (4 + 7 * this.slim + (out < 0 ? 11 : -5) * wrap - chest - 5.8 * (1 - quarter));
           I[0][1] -= 9 - 1.5 * fold + 7 * wrap - 6.5 * relax;
-          I[1][0] += out * ((5.9 + 1.9 * quarter) * this.slim - 8.5 * relax);
-          I[1][1] -= 8.5 - 4.5 * fold + 10 * wrap - 6.5 * relax;
+          I[1][0] += out * ((5.9 + 1.9 * quarter) * this.slim - 8.5 * relax - chest + 1.68 + 4.1 * (1 - quarter));
+          I[1][1] -= 10.5 - 4.5 * fold + 8 * wrap - 6.5 * relax;
         }
         const Q = w < 1 ? place(armFront(a, out), 1, 1) : null;
         [elbow, wrist] = I && Q ? armBetween(sh, Q, I, w, out) : (I ?? Q)!;
@@ -3709,7 +3723,7 @@ export class Squirrel {
       // from the front a resting paw hangs from the wrist toward the ground (reference 01's paws at the chest): its angle
       // (a pointing paw, pk, continues the forearm: it rolls into place as the finger uncurls)
       // in profile a resting paw droops from the wrist (pawDroop); a reaching or a pointing one continues the forearm
-      const aPaw = front ? pawFront(a2, hang, Math.hypot(wrist[0] - elbow[0], wrist[1] - elbow[1]) / L2, pk) : a2 + pawDroop(a2) * (hang / 0.55) * (1 - pk);
+      const aPaw = front ? pawFront(a2, hang, Math.hypot(wrist[0] - elbow[0], wrist[1] - elbow[1]) / L2, pk, quarter) : a2 + pawDroop(a2) * (hang / 0.55) * (1 - pk);
       return { sh, elbow, wrist, a1, a2, aPaw, hang, short };
     };
     const armN = arm(shN, p.armN, p.reachN, rk, 1, p.reachNw, smootherstep(0.25, 0.75, p.pointN));
@@ -4365,10 +4379,13 @@ export class Squirrel {
           for (let i = 0; i < knots.length; i++) {
             const K = knots[i]!;
             const u = i / (knots.length - 1);
-            // u³(1−u) has its maximum 27/256 at u = 3/4.
-            const weight = tuck * u * u * u * (1 - u) * (256 / 27);
-            K.y -= 8.59 * weight;
-            K.r += 5.26 * weight;
+            // The fullness is on the return to the wrist.
+            // u⁵(1−u) has its maximum 3125/46656 at u = 5/6.
+            const weight = tuck * u * u * u * u * u * (1 - u) * (46656 / 3125);
+            const high = tuck * (1 - smootherstep(.28, .54, u)) * (1 - R.quarter);
+            K.x += (A === R.armF ? -1 : 1) * high * (1.16 - 6.45 * (1 - smootherstep(0, .35, u)));
+            K.y -= 3.5 * weight + 8.5 * high;
+            K.r += 6.21 * weight - 6.56 * high;
           }
         }
         limbs.set(A, knots);
