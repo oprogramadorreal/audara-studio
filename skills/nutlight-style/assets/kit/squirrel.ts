@@ -2335,7 +2335,7 @@ function paintPaw(c: C2, f: FurPalette, point: number, curl = 0, pad = 0, hold =
   // A bright handle sits *between* sleeve and fingers. Pull the
   // feather into the back of the gripping palm so it can't shine
   // through the heel of the hand.
-  tone.addColorStop((10 - 7 * wrap) / (end - heel), css(T.mid, .62 + .38 * wrap));
+  tone.addColorStop((10 - 1.5 * wrap) / (end - heel), css(T.mid, .62 + .38 * wrap));
   tone.addColorStop(-heel / (end - heel), mixs(T.mid, T.plane, .11));
   tone.addColorStop(.61, mixs(T.mid, T.plane, .52));
   tone.addColorStop(1, mixs(T.plane, T.crease, 0.86));
@@ -3143,7 +3143,7 @@ function paintSleeve(
     band.addColorStop(0, mixs(T.mid, T.crease, .43 + .071 * across));
     band.addColorStop(0.4, mixs(T.mid, T.plane, 0.114 * across));
     band.addColorStop(0.62, mixs(T.mid, T.lit, .17));
-    band.addColorStop(0.84, mixs(T.mid,T.plane,.4));
+    band.addColorStop(0.81, mixs(T.mid,T.plane,.238));
     band.addColorStop(1, mixs(T.mid,T.plane,.12));
     flood(band);
     const turn = smootherstep(0.46, 1.12, q / Math.max(1e-6, l1 + l2));
@@ -3153,7 +3153,7 @@ function paintSleeve(
     rim.addColorStop(0, css(T.rim, 0));
     rim.addColorStop(0.39, css(T.rim, (front ? .55 : .57) + 0.26 * turn));
     rim.addColorStop(0.65, css(T.rim, (front ? .27 : .21) + 0.42 * turn));
-    rim.addColorStop(0.85, css(T.rim, 0));
+    rim.addColorStop(0.893, css(T.rim, 0));
     rim.addColorStop(1, css(T.rim, 0));
     flood(rim);
     c.translate(-lx * r * (1.52 - 0.88 * across), 6.3 + 1.4 * turn);
