@@ -141,7 +141,9 @@ For a different creature, sign or machine with a face, `faceInk(fur, pose, view)
 the same acting without the body. Paint the features in a live drawing. The neck is
 at (0,0), eyes around y = −94. Use `ink.near`, `ink.far` and `ink.lips` to re-anchor
 them on the new design. `ink.eyes(c, true)` includes spectacles. `ink.outline` and
-`ink.nose` are optional paths. The ordinary squirrel already uses these painters.
+`ink.nose` are optional paths. For a full face, draw your own ears, hood or other silhouette
+behind `ink.head(c, { forelock: false, creamCheeks: 1, glasses: true })`. The options can all
+be left out. The ordinary squirrel uses the same painter.
 
 ```ts
 const ink = faceInk(FUR.tan, alive(express(POSE.stand, 'eager'), t, 11))

@@ -621,6 +621,22 @@ try {
     let n = 0;
     for (const nod of [-0.21, 0, 0.21])
       for (let angle = 0; angle <= 90; angle += 5) {
+        // A backwards turn in a fur tip can punch holes inside
+        // the cheek. Compare the filled skin to the plain outline.
+        const face = faceInk(FUR.amber, { ...POSE.stand, yaw: (angle * Math.PI) / 180, nod });
+        for (const side of [-1, 1]) {
+          c.setTransform(4, 0, 0, 4, 214 - side * 374, 304);
+          c.clearRect(-156, -90, 312, 136);
+          c.fill(face.outline);
+          const under = c.getImageData(0, 0, canvas.width, canvas.height).data;
+          c.clearRect(-156, -90, 312, 136);
+          face.head(c, { forelock: side === 1, glasses: angle % 2 === 0 });
+          const painted = c.getImageData(0, 0, canvas.width, canvas.height).data;
+          for (let i = 3; i < under.length; i += 4) {
+            if (under[i] === 255 && painted[i]! < 224) throw Error('hole in cheek ' + [angle, nod, side]);
+          }
+        }
+        c.setTransform(2, 0, 0, 2, 122, 184);
         for (const [name, expr] of Object.entries(poses)) {
           const ink = faceInk(FUR.amber, { ...POSE.stand, yaw: (angle * Math.PI) / 180, nod, expr });
           c.clearRect(-68, -96, 224, 130);
@@ -804,6 +820,23 @@ try {
         board.mesh.position.set(0,0,0);
         board.rest();
         if (board.soles.some(s => s.inset || Number.isFinite(s.lift))) throw Error('persistent footprints');
+        // Follow the centre of the far ear through the change of
+        // markings. Render just the ears over transparency so a
+        // background showing through either pass can't go unnoticed.
+        for (let angle = 8; angle <= 43; angle += 0.5) {
+          let centre;
+          st.sprite = function (art, x, y, o) {
+            if (art !== actor.parts.earF && art !== actor.parts.earN) return;
+            centre ??= [x + 43 * o.sy * Math.sin(o.rot) - board.x, y - 43 * o.sy * Math.cos(o.rot) - board.y];
+            put.call(this, art, x, y, o);
+          };
+          st.begin(out);
+          board.draw(st, actor, { ...N.POSE.stand, yaw: (angle * Math.PI) / 180 }, { view: 'front', light: false });
+          const [u, v] = centre.map(Math.round);
+          let solid = 0;
+          board.inspect(renderer, [u - 3, v - 3], [u + 3, v + 3], () => solid++, 0.999);
+          if (solid !== 36) throw Error('background through ear ' + [angle, solid]);
+        }
         for (const darkTip of [false,'coil']) for (const head of [false,true]) {
           const s=new N.Squirrel({...N.CAST.amber,darkTip,tuft:false,plume:1.12});
           st.sprite=function (a,x,y,o) {
@@ -1626,6 +1659,11 @@ try {
         p.begin(out);
         if (st.out.width !== W || st.out.height !== H || width() !== 52) throw Error('grid scaled twice');
         p.layer({ kind: 'sprites', palette }, draw);
+        p.layer({ kind: 'raw' }, () => {
+          st.poly([[1123, 218], [1350, 245], [1235, 560]], '#ff7e10');
+          st.line([[1122, 812], [1288, 329], [1360, 819]], 16.3, '#ffa544');
+          st.disc(1337, 413, 33, '#9d2854');
+        });
         p.end();
         const bytes = new Uint8Array(p.gw * p.gh * 4);
         renderer.readRenderTargetPixels(out, 0, 0, p.gw, p.gh, bytes);
