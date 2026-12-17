@@ -215,3 +215,48 @@ export function limbShape(knots: readonly Knot[], start = 0, end = knots.length 
   }
   return path;
 }
+
+/** A flexible attachment such as a scarf, antenna, cable or tentacle.
+ * Supply the heading along its length in radians, clockwise from +X.
+ * Each point reads the same motion a little later than its neighbour.
+ * The first point stays pinned and the arc length stays fixed. */
+export class Strand {
+  readonly knots: Knot[];
+  private readonly step: number;
+  constructor(length: number, radius: number | ((u: number) => number), segments = 28) {
+    if (!(length > 0 && Number.isFinite(length) && Number.isInteger(segments) && segments > 0))
+      throw Error('Give a positive length and a whole number of segments');
+    this.step = length / segments;
+    this.knots = Array.from({ length: segments + 1 }, (_, i) => {
+      const r = typeof radius === 'function' ? radius(i / segments) : radius;
+      if (!(r > 0 && Number.isFinite(r))) throw Error('Use positive radii for the strand');
+      return { x: 0, y: 0, r };
+    });
+  }
+  /** Reuses its points. Heading receives the delayed time and the
+   * fraction from base to tip. Pass zero delay for a rigid path. */
+  bend(t: number, [x, y]: Pt, heading: (time: number, u: number) => number, delay = 0.32) {
+    const knots = this.knots,
+      n = knots.length - 1;
+    knots[0]!.x = x;
+    knots[0]!.y = y;
+    for (let i = 1; i <= n; i++) {
+      const u = (i - 0.5) / n;
+      const a = heading(t - u * delay, u);
+      const p = knots[i]!;
+      x += this.step * Math.cos(a);
+      y += this.step * Math.sin(a);
+      p.x = x;
+      p.y = y;
+    }
+    return this;
+  }
+  get tip() {
+    return this.knots[this.knots.length - 1]!;
+  }
+  /** A continuous tapered silhouette. Use the same knots for other
+   * details, depth checks or a stripe on part of the curve. */
+  shape(inset = 0) {
+    return limbShape(this.knots, 0, this.knots.length - 1, inset);
+  }
+}

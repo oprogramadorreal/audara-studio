@@ -3366,6 +3366,22 @@ function faceAt({ turn, yaw: extra = 0, nod = 0 }: SqPose, front: boolean) {
   return nod ? faceGeo(yaw, nod) : GEO[i] ?? faceGeo(yaw);
 }
 
+/** Give a new character one coat colour. Derive the turned planes,
+ * pale underside and banded highlights together. Override any role,
+ * or take the eyes and soft features of another member of the cast. */
+export function coat(base: string, patch: Partial<FurPalette> = {}, cast: FurPalette = FUR.amber): FurPalette {
+  const light = patch.light ?? mixs(base, cast.cream, .38);
+  const cream = patch.cream ?? mixs(cast.cream, base, .14);
+  const shade = patch.shade ?? mixs(base, cast.lid, .23);
+  const deep = patch.deep ?? mixs(shade, cast.lid, .39);
+  const inner = patch.inner ?? mixs(cast.inner, base, .19);
+  return { ...cast, base, light, cream, shade, deep, inner,
+    creamShade: mixs(cream,shade,.34), ear: mixs(shade,deep,.53), earFold: mixs(deep,cast.lid,.22),
+    blush: mixs(inner,cream,.21), tailBand: mixs(base,light,.54), tailOuter: mixs(light,cream,.31),
+    tailAmber: mixs(base,light,.39), tailOrange: mixs(base,shade,.46), tailCore: deep,
+    tailStrand: mixs(light,cast.glint,.47), tailDeep: mixs(deep,cast.lid,.4), ...patch };
+}
+
 /** Borrow the cast's acting for a different drawing. The eye centres,
  * nose path and optional head outline share one local frame, origin at
  * the neck, eyes about 94 units above it. To move the features separately,

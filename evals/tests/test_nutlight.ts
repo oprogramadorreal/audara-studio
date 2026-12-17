@@ -40,8 +40,8 @@ await Bun.write(path.join(dir, 'kit/vista.ts'), 'export const paintHighrise = nu
 await Bun.write(path.join(dir, 'kit/structures.ts'), 'export const paintSpire = null');
 await Bun.write(path.join(dir, 'kit/live.ts'), 'export const moonSeas = null');
 await Bun.write(path.join(dir, 'kit/stage.ts'), 'export const SOURCE = {}; export class Stage { constructor(ctx) {this.ctx = ctx;} own() {} flush() {} dispose() {} }');
-const { Squirrel, CAST, POSE, withPose, mixPose, poseKeys, headTurn, heldTurn, typing, walkTo } = await import(path.join(dir, 'kit/squirrel.ts'));
-const { armOf, measureArm, checkArms, limbKnots, paceGesture } = await import(path.join(dir, 'kit/limb.ts'));
+const { Squirrel, CAST, POSE, coat, withPose, mixPose, poseKeys, headTurn, heldTurn, typing, walkTo } = await import(path.join(dir, 'kit/squirrel.ts'));
+const { armOf, measureArm, checkArms, limbKnots, paceGesture, Strand } = await import(path.join(dir, 'kit/limb.ts'));
 const { lightBank, charLight, rig, relight, mixRig } = await import(path.join(dir, 'kit/light.ts'));
 const { strike, sweep, compareAt, Flight, Path, follow, cam, wave } = await import(path.join(dir, 'kit/motion.ts'));
 const { mixPost, lin } = await import(path.join(dir, 'kit/color.ts'));
@@ -407,6 +407,35 @@ for (const view of ['front', 'side', 'back'] as const) for (const face of [-1, 1
     assert.equal(dist(j.tip, [tx, ty]), r.short);
     if (r.ok) assert.ok(r.short < 1e-6);
   }
+}
+
+// A different silhouette can keep the cast's features and inherit
+// a new set of fur planes from just the local colour and a light.
+{
+  const guest = coat('#9d46b2', {light:'#eb6677'},CAST.coral.fur);
+  assert.equal(guest.eye,CAST.coral.fur.eye);
+  assert.equal(guest.light,'#eb6677');
+  assert.notEqual(guest.tailCore,CAST.coral.fur.tailCore);
+  assert.equal(guest.tailCore,guest.deep);
+  const l=new Strand(210,u=>15-11*u,21),shape=l.knots;
+  assert.throws(()=>new Strand(0,1),/positive/);
+  assert.throws(()=>new Strand(1,()=>NaN),/positive/);
+  const angle=(t:number,u:number)=>t*2-Math.sin(t*4+u*7);
+  for(let i=0;i<=480;i++){
+    const t=i/240;
+    l.bend(t,[17*t,83],angle,.682);
+    assert.equal(l.knots,shape);
+    close(l.knots[0]!.x,17*t);close(l.knots[0]!.y,83);
+    for(let j=1;j<=21;j++){
+      const a=l.knots[j-1]!,b=l.knots[j]!,u=(j-.5)/21;
+      close(Math.hypot(b.x-a.x,b.y-a.y),10);
+      close(b.y-a.y,10*Math.sin(angle(t-.682*u,u)));
+    }
+  }
+  const tip={...l.tip};
+  l.bend(-5,[22,-12],angle);
+  l.bend(2,[34,83],angle,.682);
+  assert.deepEqual(l.tip,tip);
 }
 
 // The legs can swing well clear of the floor, but a planted foot keeps its
@@ -1126,6 +1155,21 @@ if (project) {
     assert.ok(clear>0 && constrained>0);
   }
   assert.throws(()=>new Attachment([0,0]).edge([0,-20],[0,0]), /direction/);
+  {
+    const g=new Attachment([31,41],.91,1.34,[64,14]);
+    let stack=0;
+    const m=new T.Matrix4();
+    const c={
+      save(){stack++},restore(){stack--},
+      translate(x,y){m.makeTranslation(x,y,0)},
+      rotate(a){m.multiply(new T.Matrix4().makeRotationZ(a))},
+      scale(x,y){m.scale(new T.Vector3(x,y,1))}
+    };
+    const at=g.paint(c,()=>new T.Vector3(-13,67,0).applyMatrix4(m));
+    close(dist(g.point([-13,67]),[at.x,at.y]),0);
+    assert.throws(()=>g.paint(c,()=>{throw Error('unwind')}),/unwind/);
+    assert.equal(stack,0);
+  }
   // A near mark can put the wrist almost on the shoulder. The tip
   // lands even then, while both elbow and head run through the block.
   // Ask the body to take up the motion before pinning the hand.

@@ -448,6 +448,20 @@ export class Attachment {
     return { name, r: r * this.scale, a: this.point(a), b: b && this.point(b) };
   }
 
+  /** Paint in the same coordinates as point() and part(). Use this
+   * between the back and front of a grip on a custom character. */
+  paint<T>(c: CanvasRenderingContext2D, draw: (c: CanvasRenderingContext2D) => T) {
+    c.save();
+    try {
+      c.translate(...this.pivot);
+      c.rotate(this.angle);
+      c.scale(this.scale, this.scale);
+      return draw(c);
+    } finally {
+      c.restore();
+    }
+  }
+
   /** For arbitrary props or a second performer. Use the same anchor
    * on the bake or sprite that the character holds. */
   sprite() {
