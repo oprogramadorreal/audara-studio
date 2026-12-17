@@ -1,8 +1,8 @@
 // A receding ground plane for painted settings. Bake it once, then
 // place the painting at any depth. Positive y points toward the viewer.
-import { polyPath, type Pt } from './art';
+import { polyPath, rr, type Pt } from './art';
 import { css, mixs } from './color';
-import { type C2 } from './finish';
+import { pool, type C2 } from './finish';
 import type { Rig } from './light';
 import { ell, lgrad, paintRock } from './props';
 import { mulberry32, clamp } from '../engine/util';
@@ -116,7 +116,17 @@ export function paintScree(
       } else if (o.stone) o.stone(c, a, b, seed + j);
       else {
         c.scale(side, 1);
-        paintRock(c, R, a, b, { seed: seed + j, base: mixs(rock, base, 0.46 * hue), lit });
+        paintRock(c, R, a, b, { seed: seed + j, base: mixs(rock, base, 0.46 * hue), lit, round: hue });
+        // Loose chips on the sunlit side. Keep the distribution
+        // inside the stone's width so a clear lane stays clear.
+        if (a > 22) {
+          for (const u of [-0.39, -0.22, 0.296, 0.44]) {
+            c.fillStyle = css(rock, 0.76);
+            c.fill(ell(a * u, 0, a * 0.057, b * 0.123));
+            c.fillStyle = lit;
+            c.fill(ell(a * (u + 0.023), -b * 0.036, a * 0.011, b * 0.062));
+          }
+        }
       }
       c.restore();
     }
@@ -271,14 +281,49 @@ export function paintPod(
   const n = Math.max(1, Math.round(o.ribs ?? 5));
   for (let j = 0; j < n; j++) {
     const dx = -x + (2 * x * j) / n;
-    edge(dx, deep, 0.032);
-    edge(dx + h * 0.011, steel, 0.021);
-    edge(dx + h * 0.022, lit, 0.008);
+    edge(dx, deep, 0.024);
+    edge(dx + h * 0.011, steel, 0.017);
+    edge(dx + h * 0.014, lit, 0.005);
+    if (h > 46) {
+      // Hinge plates keep the same foreshortening as the rib.
+      for (const v of [-0.81, -0.33, 0.41, 0.852]) {
+        const t = dx - a * Math.sqrt(1 - v * v);
+        c.fillStyle = deep;
+        c.fillRect(t - h * 0.034, y * v, h * 0.082, h * 0.064);
+        c.fillStyle = mixs(face, lit, 0.4);
+        c.fillRect(t - h * 0.027, y * v, h * 0.067, h * 0.032);
+        c.fillStyle = lit;
+        c.fillRect(t + h * 0.018, y * v, h * 0.011, h * 0.044);
+      }
+    }
     if (j % 2 === 0) {
       c.fillStyle = k.structDeep;
       c.fillRect(dx - a * 0.746, -y * 0.332, a * 0.396, y * 0.147);
       c.fillStyle = hot;
       c.fillRect(dx - a * 0.702, -y * 0.302, a * 0.31, y * 0.09);
+      pool(c, dx - 0.56 * a, -0.26 * y, 0.56 * a, 0.34 * y, hot, 0.36);
+    }
+  }
+  if (h > 43) {
+    for (const v of [-0.737, 0.312]) {
+      c.fillStyle = css(deep, 0.52);
+      c.fillRect(-w / 2, y * v, w, h * 0.012);
+      c.fillStyle = css(lit, 0.33);
+      c.fillRect(-w / 2, y * v, w, h * 0.006);
+    }
+    // A lit hatch in the long wall. Keep the opening narrow
+    // enough to fit behind the end collar on a short hull.
+    if (w > h * 1.373) {
+      const d = -x - 0.22 * a;
+      c.fillStyle = deep;
+      c.fill(rr(d, -0.02 * y, 0.249 * h, y, 0.095 * h));
+      c.fillStyle = hot;
+      c.fill(rr(d + 0.028 * h, 0.04 * y, 0.181 * h, y, 0.067 * h));
+      c.fillStyle = lit;
+      c.fillRect(d + 0.168 * h, 0.249 * y, 0.019 * h, 0.664 * y);
+      c.fillStyle = css(deep, 0.68);
+      c.fillRect(d, 0.393 * y, 0.216 * h, 0.017 * h);
+      pool(c, d + 0.12 * h, 0.53 * y, 0.27 * h, 0.87 * y, hot, 0.46);
     }
   }
   edge(x - 0.22 * h, deep, 0.092);
@@ -302,6 +347,17 @@ export function paintPod(
     [1, steel],
   ]);
   c.fill(ell(0.038, 0, 0.747, 0.747));
+  if (h > 42) {
+    for (let i = 0; i < 11; i++) {
+      const t = (i * Math.PI * 2) / 11,
+        x = 0.88 * Math.cos(t),
+        y = 0.88 * Math.sin(t);
+      c.fillStyle = deep;
+      c.fill(ell(x, y, 0.039, 0.025));
+      c.fillStyle = lit;
+      c.fill(ell(x + 0.014, y - 0.018, 0.018, 0.009));
+    }
+  }
   c.scale(0.739, 0.739);
   c.clip(ell(0, 0, 1, 1));
   if (o.end) o.end(c);
@@ -316,5 +372,75 @@ export function paintPod(
     c.fillStyle = k.structDeep;
     c.fillRect(0.208, 0.052, 0.28, 0.115);
   }
+  c.restore();
+}
+
+/** Wheel at the origin. All marks turn with the tread. Add light
+ * from the room with the sprite so it stays put as the wheel rolls. */
+export function paintWheel(
+  c: C2,
+  R: Rig,
+  r: number,
+  o: {
+    tread?: number;
+    rim?: string;
+    accent?: string;
+    hub?: (c: C2) => void;
+  } = {}
+) {
+  if (!(r > 0)) return;
+  const k = R.c,
+    rim = o.rim ?? k.metalLit,
+    accent = o.accent ?? k.led;
+  const dim = mixs(rim, k.structDeep, 0.51),
+    dark = mixs(k.structDeep, k.ink, 0.67);
+  const t = Math.round(o.tread ?? 16);
+  c.save();
+  c.scale(r, r);
+  c.fillStyle = dark;
+  c.fill(ell(0, 0, 1, 1));
+  c.fillStyle = mixs(k.metal, dark, 0.72);
+  c.fill(ell(0, 0, 0.88, 0.88));
+  c.save();
+  c.clip(ell(0, 0, 1, 1));
+  for (let i = 0; i < t; i++) {
+    c.fillStyle = dim;
+    c.fill(rr(-1, -0.783 / t, 0.17, 1.566 / t, 0.032));
+    c.rotate((2 * Math.PI) / t);
+  }
+  c.restore();
+  for (const [a, col] of [
+    [0.71, dark],
+    [0.6, rim],
+    [0.51, dim],
+    [0.46, dark],
+  ] as const) {
+    c.fillStyle = col;
+    c.fill(ell(0, 0, a, a));
+  }
+  c.save();
+  c.scale(0.52, 0.52);
+  if (o.hub) {
+    c.clip(ell(0, 0, 1, 1));
+    o.hub(c);
+  } else {
+    for (let i = 0; i < 6; i++) {
+      c.fillStyle = rim;
+      c.fill(
+        polyPath([
+          [-0.11, -1],
+          [0.12, -1],
+          [0.22, -0.17],
+          [-0.19, -0.17],
+        ])
+      );
+      c.rotate(Math.PI / 3);
+    }
+    c.fillStyle = dim;
+    c.fill(ell(0, 0, 0.63, 0.63));
+    c.fillStyle = accent;
+    c.fill(ell(0, 0, 0.44, 0.44));
+  }
+  c.restore();
   c.restore();
 }

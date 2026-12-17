@@ -153,6 +153,28 @@ for (const from of ['top', 'bottom', 'left', 'right']) {
 {
   const a = rig('hub'), b = rig('prize');
   for (const k of [0, .5, 1]) close(mixPost(a, b, k).bloom, a.post.bloom * (1 - k) + b.post.bloom * k);
+  // One turn of tread per circumference on a slope, plus the
+  // change in surface normal around a bend. Include reverse travel.
+  for (const side of [-1,1] as const) {
+    const track=Path.arc(0,0,280,-2.2,-1.1,160);
+    const radius=18;
+    for (let i=240;i>0;i--) {
+      const s=track.len*i/241;
+      const {x,y,tangent,contact,rot}=track.roll(s,radius,side);
+      close(Math.hypot(contact.x-x,contact.y-y),radius);
+      close((rot-tangent)*radius,side*s);
+      // The same point on the tread has zero velocity at contact.
+      const at=(q:number)=>{
+        const p=track.roll(q,radius,side);
+        const a=p.rot-rot+tangent;
+        return [p.x-side*radius*Math.sin(a),p.y+side*radius*Math.cos(a)];
+      };
+      const a=at(s-.15), b=at(s+.15);
+      assert.ok(Math.hypot(b[0]-a[0],b[1]-a[1])<.003);
+    }
+    assert.deepEqual(track.roll(-5,radius,side),track.roll(0,radius,side));
+    assert.throws(()=>track.roll(0,0,side),/radius/);
+  }
   const trip = new Flight(Path.line({ x: 500, y: 520 }, { x: 1450, y: 520 }), 2, 5, { launch: .4, brake: .6 });
   close(trip.cruise, 380);
   for (const t of [3.4, 1, 2, 2.3, 2.4, 4.4, 4.7, 5, 6, 3.4]) {

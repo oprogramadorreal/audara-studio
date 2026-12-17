@@ -178,6 +178,9 @@ export function paintConsole(c: C2, R: Rig, w: number, o: {
  * panes narrow around the sides, with the reflection crossing several panes. */
 export function paintDome(c: C2, R: Rig, w: number, h: number, o: {
   light?: string; frame?: string; seed?: number;
+  /** Paint a door, silhouette or display under the long ribs. Origin
+   * at the foot, with the dome measuring two units by 1.12. */
+  inside?: (c:C2)=>void;
 } = {}) {
   if (!(w > 0 && h > 0)) return;
   const k = R.c, hot = o.light ?? k.windowWarm, steel = o.frame ?? k.metalLit, dark = k.structDeep;
@@ -211,6 +214,22 @@ export function paintDome(c: C2, R: Rig, w: number, h: number, o: {
   }
   c.fillStyle = rgrad(c, -.19, -.37, .66, [[0, css(k.lampLight,.74)], [1, css(hot,0)]]);
   c.fillRect(-1,-1.12,2,1.1);
+  if (o.inside) { c.save(); o.inside(c); c.restore(); }
+  // The long ribs catch the sun only along one edge. Paint over
+  // the mullions in the same projection as the glass.
+  for (const i of [1,3,7,9]) {
+    const rib = new Path2D();
+    rib.moveTo(...pane(i,0));
+    for (let j=1;j<=5;j++) rib.lineTo(...pane(i,j));
+    c.lineWidth=.064; c.strokeStyle=line; c.stroke(rib);
+    c.lineWidth=.053; c.strokeStyle=i<5?side:steel; c.stroke(rib);
+    c.translate(.013,0); c.lineWidth=.018; c.strokeStyle=i<5?steel:k.paper; c.stroke(rib); c.translate(-.013,0);
+    for(const j of [1,3]){
+      const [x,y]=pane(i,j);
+      c.fillStyle=line; c.fillRect(x-.039,y-.018,.078,.036);
+      c.fillStyle=hot; c.fillRect(x-.018,y-.016,.057,.018);
+    }
+  }
   c.lineWidth = .037; c.strokeStyle = steel; c.stroke(shell);
   c.fillStyle = css(k.paper,.36);
   c.fill(polyPath([[.42,-1.07],[.57,-1],[.32,-.41],[.27,-.65]]));
@@ -219,6 +238,12 @@ export function paintDome(c: C2, R: Rig, w: number, h: number, o: {
   sill.ellipse(0,-.144,1,.078,0,Math.PI,0,true);
   sill.lineTo(1,-.08); sill.ellipse(0,-.08,1,.078,0,0,Math.PI); sill.closePath();
   c.fillStyle = lgrad(c, -1,0,1,0,[[0,line],[.44,side],[.8,steel],[1,dark]]); c.fill(sill);
+  for (let i = 0; i < 13; i++) {
+    const q = (i+.5)*Math.PI/13;
+    const x = .982*Math.cos(q), y = -.136+.078*Math.sin(q);
+    c.fillStyle = i%3 ? dark : side; c.fillRect(x-.053, y, .097,.05);
+    c.fillStyle = i%3 ? hot : steel; c.fillRect(x-.044, y+.01, .061,.026);
+  }
   c.fillStyle = side; c.fill(ell(0,-1.094,.193,.027));
   c.fillStyle = steel; c.fill(ell(0,-1.105,.174,.015));
   c.restore();

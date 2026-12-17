@@ -2340,6 +2340,8 @@ export { lin };
  * normalized [x,y] knots (including both ends) to leave a valley for the sun. */
 export function paintRidge(c: C2, w: number, h: number, R: Rig, o: {
   seed?: number; knots?: Pt[]; base?: string; lit?: string; sun?: number; forest?: number;
+  /** 0 to 1. Broken facets on an exposed face (rock, ice, snow). */
+  rugged?: number;
 } = {}) {
   const k = R.c, rnd = mulberry32(o.seed ?? 11);
   const base = o.base ?? k.hill, lit = o.lit ?? k.hillLit;
@@ -2380,6 +2382,33 @@ export function paintRidge(c: C2, w: number, h: number, R: Rig, o: {
     const drift = .12 + .68 * rnd();
     c.fillStyle = lgrad(c, x, y, x, y + d, [[0, css(lit, .088 + .37 * rnd())], [1, css(lit, 0)]]);
     c.fill(polyPath([[x, y - 1], [u, v - 1], [u + side * d * drift * .43, v + d * .42], [x + d * side * drift, y + d], [x + d * side * drift * .29, y + d * .4]]));
+  }
+  if (o.rugged && o.rugged > 0) {
+    // Carry each crest down in broken planes. The short highlights
+    // and the longer gullies share their fall and the same skyline.
+    c.globalAlpha *= clamp(o.rugged);
+    const dark = mixs(base,k.leafNear,.54);
+    for (let i = 1; i < path.length; i++) {
+      const [x,y] = path[i-1]!, [u,v] = path[i]!;
+      const side = (o.sun ?? .8) * w > x ? 1 : -1;
+      const sun = (path[Math.min(i+2,path.length-1)]![1]-path[Math.max(0,i-2)]![1])*side > 0;
+      const d = Math.max(0, h-y);
+      if (!d) continue;
+      const width = (.02 + rnd()*.083) * d;
+      const edge = side * (.19 + rnd()*.612) * d;
+      const tone = sun ? lit : dark;
+      const a:Pt = [x,y-3], b:Pt = [u+width*side,v-4];
+      const f:Pt = [x+.71*edge, y+.646*d];
+      c.fillStyle = lgrad(c, x,y,x,y+d,[[0,css(tone,.27+.312*rnd())],[.72,css(tone,.113)],[1,css(tone,0)]]);
+      c.fill(polyPath([a,b,[u+.37*edge+side*width,v+.29*d],[u+.43*edge,v+.37*d],
+        [x+edge+width*side,y+.88*d], f,[x+.36*edge-width*side,y+.37*d],[x+.42*edge,y+.34*d]]));
+      const t = .027+.747*rnd(), l = d*(.018+.111*rnd());
+      const px = x + edge*(t+.12*rnd()), py = y + d*t;
+      c.fillStyle = css(rnd() < (sun ? .285 : .70) ? lit : dark, .16+.53*rnd());
+      c.fill(polyPath([[px,py],[px+l*side*.52,py+l*.33],[px+l*side*.672,py+l],[px-.62*l*side,py+.73*l]]));
+    }
+    c.fillStyle = lgrad(c,0,.51*h,0,h,[[0,css(lit,0)],[1,css(lit,.62)]]);
+    c.fill(mountain);
   }
   c.restore();
   const forest = o.forest ?? 0;
@@ -2641,7 +2670,7 @@ export function paintIsland(c: C2, w: number, h: number, R: Rig, o: { seed?: num
 
 /** A fractured slab at the waterline, in a meadow or among the craters
  * (04, 07). Origin at the foot, with the broad face toward the light. */
-export function paintRock(c: C2, R: Rig, w: number, h: number, o: { seed?: number; base?: string; lit?: string } = {}) {
+export function paintRock(c: C2, R: Rig, w: number, h: number, o: { seed?: number; base?: string; lit?: string; round?: number } = {}) {
   if (!(w > 0 && h > 0)) return;
   const k = R.c, base = o.base ?? k.rock, lit = o.lit ?? k.regolith;
   const rnd = mulberry32(o.seed ?? 1), x = -.27 + .38 * rnd(), split = x + .12 + .13 * rnd();
@@ -2649,7 +2678,8 @@ export function paintRock(c: C2, R: Rig, w: number, h: number, o: { seed?: numbe
   const corner: Pt = [.37 + .11 * rnd(), -.58 + .34 * rnd()];
   const left: Pt = [-.36 - .08 * rnd(), -.71 + .43 * rnd()];
   c.save(); c.scale(w, h);
-  const slab = polyPath([[-.5,0], left, top, peak, corner, [.5,0]]);
+  const points:Pt[] = [[-.5,0], left, top, peak, corner, [.5,0]];
+  const slab = o.round ? smooth(points, true, .72 * clamp(o.round)) : polyPath(points);
   c.clip(slab);
   c.fillStyle = lgrad(c, -.3, -.9, 0, 0, [[0,base],[1,mixs(base,k.leafNear,.47)]]);
   c.fill(slab);
@@ -2661,6 +2691,16 @@ export function paintRock(c: C2, R: Rig, w: number, h: number, o: { seed?: numbe
   c.fill(polyPath([peak, corner, [.51,.07], [.36,0]]));
   c.fillStyle = css(lit,.3);
   c.fill(polyPath([[x,-1],[x + .015,-.78],[x - .17,-.27],[x - .08,-.65]]));
+  if (o.round) {
+    c.fillStyle = css(lit,.45);
+    c.fill(polyPath([peak,[split+.079,-.611],[.43,-.139],[split-.023,-.5]]));
+    c.fillStyle = css(base,.83);
+    c.fill(polyPath([[split,-.53],[split+.056,-.59],[split+.117,-.33],[split+.11,-.13]]));
+    for (let i=0;i<7;i++) {
+      c.fillStyle = css(i % 2 ? base : lit, .12 + .42*rnd());
+      c.fill(ell(rnd()-.5,-rnd(),.012+.038*rnd(),.042+.076*rnd(),-.41));
+    }
+  }
   c.restore();
 }
 

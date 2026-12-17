@@ -254,6 +254,8 @@ export function paintOpening(
     divisions?: number;
     /** Optional opening at each inset distance, measured in drawing units. */
     outline?: (inset: number) => Path2D;
+    /** Strength of the built-in strip above the window. */
+    lamp?: number;
     glass?: number;
     inside?: (c: C2) => void;
   } = {}
@@ -358,6 +360,7 @@ export function paintOpening(
       [0.22, css(col, a * 0.96)],
       [0.6, css(col, 0)],
     ]);
+  c.globalAlpha *= o.lamp ?? 1;
   ring(0, 0.49 * b, lamp(l, 0.37));
   ring(0.12 * b, 0.36 * b, lamp(l, 1));
   ring(0.12 * b, 0.2 * b, lamp(mixs(k.paper, l, 0.46), 1));

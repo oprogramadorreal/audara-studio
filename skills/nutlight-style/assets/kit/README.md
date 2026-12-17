@@ -282,6 +282,7 @@ Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live d
   `sun` and `horizon` are fractions of the width and height. `sun: null` leaves the lake in shade.
   The return value gives the disc centre, radius and horizon in pixels.
   For individual parts, `paintRidge` takes ridge points (`knots`) in shares of the rectangle.
+  Use `rugged` (0–1) for broken facets along a rocky or icy slope.
   `paintLake` lights a path on the water under `sun` (null hides it). `paintIsland` includes its reflection.
   `paintCrown` puts the base of a clump of leaves at the origin. `paintRock`, `paintDaisy` and `paintPetal`
   work separately, so a petal missing from the flower can move with the wind.
@@ -302,7 +303,9 @@ Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live d
 - For the halls in 01–04, 06 and 08, `paintPlatform(c,R,rx,ry,th)` centres the elliptical top on the
   origin. `paintGlass(c,R,w,h,draw)` puts the origin at the upper left for the readout. `paintConsole`
   takes a draw function for its sloping screen (`{ draw }`, 490 × 275). `paintGripper` takes elbow and
-  wrist points from its mounting. `paintDome` sits on its baseline.
+  wrist points from its mounting. `paintDome` sits on its baseline and takes
+  `inside(c)` under the long ribs. In that callback the dome is 2 units wide and
+  1.12 high, with the origin under its centre.
 - In a window or on the open ground, `paintScree(c,R,w,h,{rock,base,lit,seed})`
   scatters receding stones across a plane. Start at the upper left. Use
   `clear(x,y,width)` to leave a road open and `stone(c,w,h,seed)` to replace
@@ -312,7 +315,8 @@ Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live d
   into the tilted glass from (0,0) to (w,h).
   `paintOpening(c,R,w,h,{outline:d=>path})` follows a custom shape at each
   inset distance `d`, in the same coordinates as the wall. Paint the view
-  first, or supply `inside(c)` to clip and draw it inside the opening.
+  first, or supply `inside(c)` to clip and draw it inside the opening. Set
+  `lamp:0` if you are placing the strip lights yourself.
 - `paintChip(c,R,size,{yaw,pitch,core})` turns a board by `yaw` radians. Use negative `pitch` to see the
   underside, positive for the top and `core: true` for the block between them. To spin suspended glass
   cubes live, use `drawCube(st,R,x,y,size,angle)`.
@@ -386,6 +390,12 @@ Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live d
   `st.planet(x,y,r,{craters:1,day,day2,night})` uses `day2` for the lowlands.
   Craters face the light, thin out at a distance and give way to `surface`
   when drawing a map.
+- `path.roll(distance, radius)` rolls a wheel or a ball on a smooth track
+  from left to right. Use the returned `x,y` for the axle, `rot` for the
+  spin and `contact.x,contact.y` for its shadow. The distance is measured
+  along the ground, so you can ease it or reverse it without sliding.
+  For a track drawn right to left pass `-1` last. `paintWheel(c,R,radius)`
+  paints around the axle. Replace the hub with `{hub:c=>…}` (unit circle).
 - Build a `Flight` on a `Path` once. Use `flight.point(t)` for eyes, light and
   aim, `at(t)` for heading and speed, `wake(t, seconds)` for a tapered trail.
   Supply `from` and `to` functions for moving hands or sockets. They keep the

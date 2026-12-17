@@ -215,6 +215,26 @@ export class Path {
   at(s: number) { return pointAtLength(this.pts, this.L, s); }
   /** …at a fraction u of the length. */
   atU(u: number) { return this.at(clamp(u) * this.len); }
+  /** A rolling wheel, ball or drum. s is distance along the contact
+   * path. Draw its centre at x,y with rotation rot. The ground goes
+   * left to right by default. Decrease s to roll back, or give side
+   * -1 for a path drawn the other way. Use a smooth track with bends
+   * wider than the radius so the wheel clears the ground. */
+  roll(s: number, radius: number, side: 1 | -1 = 1) {
+    if (!(radius > 0 && this.len > 0)) throw Error('Rolling needs a positive radius and a track');
+    s = clamp(s, 0, this.len);
+    const contact = this.at(s), h = Math.min(radius * .19, this.len / 8);
+    const a = this.at(s-h), b = this.at(s+h);
+    const tangent = Math.atan2(b.y-a.y, b.x-a.x);
+    // Travelling around a bend also turns the line from the axle
+    // to the point of contact. Leave that turn out and the tread slips.
+    return {
+      x: contact.x + side * radius * Math.sin(tangent),
+      y: contact.y - side * radius * Math.cos(tangent),
+      rot: tangent + side * s / radius,
+      contact, tangent,
+    };
+  }
   /** The points between arc lengths s0 and s1 (for a partly drawn line). */
   slice(s0: number, s1: number): V2[] {
     s0 = clamp(s0, 0, this.len); s1 = clamp(s1, 0, this.len);
