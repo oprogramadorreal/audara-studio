@@ -80,6 +80,17 @@ try {
     packed.seen,
     Array.from({ length: 12 }, (_, i) => i)
   );
+  // Thin streaks in small landscapes can be narrower than two
+  // drawing units. Their fringes still need positive radii.
+  await page.evaluate(async () => {
+    const { paintCloud, paintValley, rig } = await import('/src/nutlight/index.ts');
+    const c = document.createElement('canvas').getContext('2d');
+    const R = rig('golden');
+    for (const w of [0.1, 0.88, 1.66, 3.2, 9]) {
+      paintCloud(c, w, 0.5, R, { streak: true, edge: 0.6 });
+      paintValley(c, 96, 48, R, { relief: w });
+    }
+  });
   // A shaft can pass through a band, from either side.
   const band = await page.evaluate(async () => {
     const { band } = await import('/src/nutlight/index.ts');

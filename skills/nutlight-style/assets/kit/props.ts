@@ -1009,6 +1009,7 @@ function cloudTones(R: Rig, base0: string, lit: string) {
  * how many big lobes across.
  */
 export function paintCloudBank(c: C2, w: number, h: number, R: Rig, o: { seed?: number; n?: number; base?: string; lit?: string; light?: Pt; edge?: number } = {}) {
+  if (!(w > 0 && h > 0)) return;
   const rnd = mulberry32(o.seed ?? 7), n = o.n ?? Math.ceil(w / 70), base = o.base ?? R.c.cloud, lit = o.lit ?? R.c.cloudLit, [lx, ly] = skyLight(R, o.light);
   const T = cloudTones(R, base, lit), by = h * .8, H = by - 3, big = Math.min(H * .6, (w / n) * 1.21), yb = h * 0.975;
   // the range's height: low at both ends, a main swell off the middle and a second, lower one
@@ -1039,11 +1040,15 @@ export function paintCloudBank(c: C2, w: number, h: number, R: Rig, o: { seed?: 
  * speeds. With a low key, edge (0..1) turns the broad highlight into a bright sliver.
  */
 export function paintCloud(c: C2, w: number, h: number, R: Rig, o: { seed?: number; base?: string; lit?: string; light?: Pt; streak?: boolean; edge?: number } = {}) {
+  if (!(w > 0 && h > 0)) return;
   const rnd = mulberry32(o.seed ?? 5), base = o.base ?? R.c.cloud, lit = o.lit ?? R.c.cloudLit, [lx, ly] = skyLight(R, o.light);
   const T = cloudTones(R, base, lit), by = h * 0.8, H = by - 3, yb = h * 0.955;
   if (o.streak) {
     // the lens, and a shorter one riding on it toward its fuller end, so the top is not a ruled spindle
-    const dir = rnd() < 0.5 ? -1 : 1, x0 = 2 + w * 0.06 * rnd(), x1 = w - 2 - w * 0.06 * rnd(), yc = h * 0.58, th = h * 0.42, mx = lerp(x0, x1, 0.5 + dir * (0.1 + 0.14 * rnd()));
+    // A distant streak can be only a few units across. Both ends
+    // stay inside the box so the fringe's sine taper stays positive.
+    const inset = Math.min(2, w * .17);
+    const dir = rnd() < 0.5 ? -1 : 1, x0 = inset + w * 0.06 * rnd(), x1 = w - inset - w * 0.06 * rnd(), yc = h * 0.58, th = h * 0.42, mx = lerp(x0, x1, 0.5 + dir * (0.1 + 0.14 * rnd()));
     const ac = 0.5 + dir * (0.13 + 0.08 * rnd()), al = 0.17 + 0.07 * rnd(), a0 = lerp(x0, x1, ac - al), a1 = lerp(x0, x1, Math.min(0.96, ac + al)), am = lerp(a0, a1, 0.5 + dir * 0.16), ya = yc - th * 0.28;
     const big = new Path2D(), small = new Path2D();
     big.moveTo(x0, yc); big.quadraticCurveTo(mx, yc - th * 1.05, x1, yc); big.quadraticCurveTo(mx, yc + th * 1.2, x0, yc); big.closePath();
