@@ -18,27 +18,68 @@ to draw them. Derive every frame from time so the player can seek to any moment.
 
 ## A scene
 
+For a first 2D render put this in `videos/<id>/scenes/stack.ts` and give it 4 seconds in the timeline.
+One number opens the stack, lifts the mark the squirrel follows and powers the light on its fur.
+To try a new subject, give the exhibit [your own layers](#building-sets-from-drawings) and
+change the hall's bays or replace it with another set. Keep the mark on a moving part.
+For **touch** use [a surface](contacts.md), since a point toward something can stop short.
+
+This one runs silently on scene time `f.lt`. For a narrated shot use the actual lines, e.g.
+`this.ctx.words.get(phrase).start - f.start` in scene time. Use `handlesTransition` when drawing
+the previous scene yourself with `worldUnder`.
+
 ```ts
 import type * as THREE from 'three';
 import { Scene, type Frame } from '../../../src/engine/scene';
-import { Stage, rig, Squirrel, CAST, POSE, alive, typing, camKeys, cam, worldUnder, paintPottedPlant, bakeAt } from '../../../src/nutlight';
+import * as N from '../../../src/nutlight';
 
-const R = rig('cabin');                           // the location's light: R.c.* colours, R.fur, R.gear
-export default class Desk extends Scene {
-  override handlesTransition = true;              // when it composites the previous scene (worldUnder)
-  st = new Stage(this.ctx, R);                    // FIRST field: what is baked from here on is this stage's
-  pip = new Squirrel({ ...CAST.amber, name: 'Pip', gear: { cap: true } });
-  plant = bakeAt(270, 260, 100, 250, (c) => paintPottedPlant(c, R, 1.2));   // painted once, its origin (the pot's foot) at 100, 250
+const R = N.rig('hub'), at: N.Pt = [294, 417];
+export default class Stack extends Scene {
+  override handlesTransition = true;
+  st = new N.Stage(this.ctx, R);              // first, so it owns the art below
+  hall = new N.Gallery(R, {
+    wall: 'lab', pitch: 537, stairs: 1,
+    furnish: c => { c.translate(658, 0); N.paintWorkstation(c, R, 540, { plant: true }); }
+  });
+  tower = new N.Exhibit(R, { kind: 'stack', brass: true, span: 1.08, light: R.c.windowWarm, glass: R.c.holo });
+  pip = new N.Squirrel(N.CAST.amber);
+  dais = N.bakeAt(1740, 300, 870, 108, c =>
+    N.paintPlatform(c, R, 850, 93, 81, { ring: .79, band: .04, base: R.c.metalLit, polish: 1 }));
+  desk = N.bakeAt(920, 620, 460, 301, c => {
+    N.paintWorktop(c, R, 690, { cabinet: 250 });
+    c.translate(53, -6); N.paintNotebook(c, R, 492, { diagram: 'orbit', slant: .41 });
+  });
+  edge = N.bakeAt(860, 602, 416, 340, c => {
+    N.paintWorktop(c, R, 624, { shift: 46 });
+    N.paintNotebook(c, R, 465, { back: true, slant: -.31 });
+    c.translate(56, 57); N.paintBooks(c, R, 234);
+  });
+
   override dispose() { this.st.dispose(); }
   override render(f: Frame, out: THREE.WebGLRenderTarget) {
-    const st = this.st, t = f.t, t0 = this.ctx.words.get('drawer').start;   // times from the words
-    st.cam = camKeys(t, [[f.start, cam(960, 540, 1)], [t0, cam(960, 540, 1)], [t0 + 1.6, cam(900, 600, 1.4)]]);
+    const st = this.st, t = f.lt;
+    const x = 990, y = 941, open = N.smootherstep(1.1, 1.95, t);
+    const look = N.window01(t, .27, 3.37, .44, .57), point = N.window01(t, .65, 3, .53, .51);
+    st.cam = N.camKeys(t, [[0, N.cam()], [1.8, N.cam(838, 536, 1.13)], [4, N.cam(946, 543, 1.05)]]);
     st.begin(out);
-    st.sky({ top: R.c.skyTop, bottom: R.c.skyLow });                            // far to near
-    this.pip.draw(st, 960, 900, alive(typing(POSE.sitType, t), t, 1), { scale: 0.6, view: 'back' });
-    st.sprite(this.plant, 1500, 980, { depth: 0.8 });                          // foreground: < 1, drawn after
-    worldUnder(st, f, { kind: 'iris', x: 1500, y: 300, from: 40 });             // LAST: the previous scene through a mask
-    return st.end();                                                          // the rig's post
+    this.hall.draw(st, t, { blur: 2.13 });
+    st.glow(1610, 431, 730, R.c.holo, { alpha: .15, lands: .6 });
+    const light = this.tower.draw(st, ...at, t, { spread: open, power: .53 + .47 * open });
+    st.glow(at[0], at[1] - 262, 387, R.c.warmLight, { alpha: .08 + .13 * open });
+    const mark = this.tower.point(1, ...at, 1, open);
+    st.sprite(this.dais, 998, y + 10);
+    st.glow(774, y, 743, R.c.windowWarm, { ry: 149, alpha: .42 });
+    const opts: N.SqDrawOpts = { view: 'front', face: -1, scale: 1.62, sources: [light] };
+    const turn = { ...N.POSE.stand, turn: look, head: -.12 * look };
+    let pose = N.alive(N.express(turn, 'eager', open * look), t, 3, 1, [.57, 3.13]);
+    pose = this.pip.watch(x, y, ...mark, opts, pose, look);
+    pose = this.pip.indicate(x, y, ...mark, opts, pose, point, { stretch: 1.32 });
+    this.pip.draw(st, x, y, pose, opts);
+    st.reflect(x, y, 799, 83, { blur: 2, alpha: .54 });
+    st.sprite(this.desk, 116, 964, { depth: .8, blur: 1.1 });
+    st.sprite(this.edge, 1814, 972, { depth: .77, blur: .9 });
+    N.worldUnder(st, f, { kind: 'iris', x, y: 408, from: 40 }); // last, if there is an overlap
+    return st.end({ exposure: 1.1 });
   }
 }
 ```
@@ -572,42 +613,73 @@ through). Its feet still need something to stand on: drawn before a counter, a s
 When the director asks for the style in 16-bit (the skill's `references/16-bit.md` has the craft and the checks), a
 scene draws with the kit as above, inside `P.layer`s, and each layer becomes pixel art on a grid, the way that
 hardware composed a frame. `hd: true` renders the same file in the kit's own look, to compare.
+Give this hop 4 seconds and set `shutter: 0` in the video's configuration for the grid.
+The spark travels each frame. The turn and jump use held drawings. Keep the shade on the ground
+when lifting the sprite. In the HD view, which skips shade layers, paint the contact on the path.
 
 ```ts
 import type * as THREE from 'three';
 import { Scene, type Frame } from '../../../src/engine/scene';
-import { Stage, rig, Squirrel, CAST, POSE, express, cam, bake, paintCloudBank, paintPines, PixelStage, frameTime, type Palette } from '../../../src/nutlight';
+import * as N from '../../../src/nutlight';
 
-const R = rig('city');
+const R = N.rig('golden'), k = R.c;
+const body = { light: { contact: 0 } };   // the shadow has its own layer, even in flight
 export default class Pixel16 extends Scene {
-  st = new Stage(this.ctx, R);                                // FIRST field, as always
-  P = new PixelStage(this.ctx, this.st, { px: 5, hd: !!this.ctx.params.hd });   // a 384×216 grid; hd: the kit's own look
-  // painted once, at half resolution: the grid sees a fifth
-  clouds = bake(2400, 500, (c) => paintCloudBank(c, 2400, 500, R), { res: 0.5, anchor: [0, 0] });
-  pines = bake(2600, 320, (c) => paintPines(c, 2600, 320, { base: R.c.plant, lit: R.c.plantLit }), { res: 0.5, anchor: [0, 0] });
-  pip = new Squirrel({ ...CAST.amber, name: 'Pip' });
-  pal!: Record<'clouds' | 'pines' | 'pip', Palette>;
-  override dispose() { this.st.dispose(); this.P.dispose(); }
-  override async init() {                                     // palettes once, from what the pan will show
-    const st = this.st, P = this.P, v = (d: number) => P.views(960, 1440, d);
+  st = new N.Stage(this.ctx, R);
+  P = new N.PixelStage(this.ctx, this.st, { px: 5, hd: !!this.ctx.params.hd });
+  pip = new N.Squirrel(N.CAST.amber, { height: 528 });
+  lake = N.bakeAt(2200, 1080, 0, 0, c => N.paintValley(c, 2200, 1080, R, { sun: .78 }), { res: .5 });
+  path = N.bakeAt(2480, 380, 0, 0, c => N.paintScree(c, R, 2480, 380, {
+    base: k.leafNear, lit: k.field, clear: (x, y) => Math.abs(x - 1030) < 350 && y < 220,
+    stone: (ctx, w, h, seed) => N.paintSpray(ctx, R, 2*w, h, { seed, flowers: 1 })
+  }), { res: .5 });
+  flowers = N.bakeAt(2890, 355, 0, 0, c => {
+    for (let x = 0; x < 3000; x += 140) {
+      c.save(); c.translate(x, 335);
+      N.paintSpray(c, R, 372, 146 + 118*N.hash(2, x), {
+        base: k.leafTeal, lit: k.plantLit, seed: x, flowers: 3
+      });
+      c.restore();
+    }
+  }, { res: .5 });
+  pal!: Record<'lake' | 'path' | 'flowers' | 'pip', N.Palette>;
+
+  override init() {
+    const { st, P } = this, views = (d: number) => P.views(960, 1440, d);
     this.pal = {
-      clouds: P.extract(() => st.sprite(this.clouds, 0, 120), 6, { views: v(5) }),
-      pines: P.extract(() => st.sprite(this.pines, 0, 800), 6, { views: v(0.55) }),
-      pip: P.extract(() => this.pip.draw(st, 960, 800, POSE.stand, { view: 'front' }), 15),   // its model sheet
+      lake: P.extract(() => st.sprite(this.lake, 0, 0), 21, { views: views(5) }),
+      path: P.extract(() => st.sprite(this.path, 0, 746), 10, { views: views(1) }),
+      flowers: P.extract(() => st.sprite(this.flowers, 0, 820), 8, { views: views(.55) }),
+      pip: P.extract(() => this.pip.draw(st, 960, 800, N.POSE.stand, body), 15),
     };
   }
   override render(f: Frame, out: THREE.WebGLRenderTarget) {
-    const st = this.st, P = this.P, t = frameTime(f.t);
-    P.begin(out, cam(960 + 480 * Math.min(1, f.lt / 4), 540, 1));          // a pan; each layer's camera is snapped
-    P.layer({ kind: 'sky', depth: Infinity, dither: 0.5 }, () => st.sky({ top: R.c.space, bottom: R.c.skyLow }));
-    P.layer({ depth: 5, palette: this.pal.clouds }, () => st.sprite(this.clouds, 0, 120));     // 1/5 the pan's speed
-    P.layer({ kind: 'light', levels: 4, dither: 0.5 }, () => st.glow(1150, 700, 160, R.c.warmLight, { gain: 0.3 }));
-    P.layer({ kind: 'raw' }, () => P.cell(1240, 640, 1, 1, Math.floor(t * 2) % 2 ? R.c.led : R.c.ledOff));   // set on the grid
-    P.layer({ kind: 'sprites', palette: this.pal.pip, outline: R.c.frame, selout: 0.3, bias: -0.25 },
-      () => this.pip.draw(st, P.snap(1150), P.snap(820), P.idle(express(POSE.stand, 'smile', 0.5), t, 1), { scale: 0.6 }));
-    P.layer({ depth: 0.55, palette: this.pal.pines }, () => st.sprite(this.pines, 0, 800));   // the foreground, fastest
-    return P.end({ mosaic: f.lt < 0.3 ? 4 : 1 });
+    const { st, P, pal } = this, t = N.frameTime(f.lt);
+    const x = 1120, y = 855;
+    const up = (s: number) => N.window01(s, .92, 3.26, .67, .96);
+    const u = P.snap(1520 - 175*N.window01(t, .05, 3.7, 1, 1.4));
+    const v = P.snap(510 + 37*Math.sin(t * 5) - 225*up(t));
+    const tilt = up(P.drawing(t));
+    const head = N.express({ ...N.POSE.stand, head: -.34 * tilt }, 'eager', tilt);
+    const hop = P.hop(P.idle(head, t, 1), t, 1.5, 146, .6);
+    const pose = this.pip.watch(x, y, 1345, 510 - 180*tilt, body, hop.pose);
+    const width = P.snap(180 - 53 * hop.air);
+    P.begin(out, N.cam(960 + 480 * N.smootherstep(0, 4, t), 540));
+    P.layer({ depth: 5, palette: pal.lake }, () => st.sprite(this.lake, 0, 0));
+    P.layer({ palette: pal.path }, () => {
+      st.sprite(this.path, 0, 746);
+      if (P.hd) st.contact(x - 43, y, width * 2, 69, { alpha: .88 });
+    });
+    P.layer({ kind: 'shade', alpha: .5 }, () => st.disc(x - 45, y, width, k.ink, { ry: 26 }));
+    P.layer({ kind: 'light', levels: 3, gain: .54 }, () => st.glow(u, v, 94, k.lampLight, { gain: .55 }));
+    P.layer({ kind: 'raw' }, () => P.icon(
+      ['...a...', '..awa..', 'aawwwaa', '..awa..', '...a...'], { a: k.warmLight, w: k.paper }, u - 15, v - 10));
+    P.layer({ kind: 'sprites', palette: pal.pip, outline: k.frame, selout: .3, bias: -.25 },
+      () => this.pip.draw(st, x, P.snap(y - hop.lift), pose, body));
+    P.layer({ depth: .55, palette: pal.flowers }, () => st.sprite(this.flowers, 0, 820));
+    return P.end({ mosaic: Math.max(1, 5 - 20*t) });
   }
+  override dispose() { this.st.dispose(); this.P.dispose(); }
 }
 ```
 
