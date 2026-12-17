@@ -1838,7 +1838,12 @@ function headOutline(G: FaceGeo, crown = true, L = headLobes(G)): Path2D[] {
 }
 /** What the head's painter needs of an eye: its place, its half-size as drawn there, how much of it shows. */
 interface EyeSpot { x: number; y: number; rx: number; ry: number; vis: number }
-const eyeSpots = (G: FaceGeo): EyeSpot[] => G.eyes.map((e) => ({ x: e.x, y: e.y, rx: FM.eye.rx * e.sx, ry: FM.eye.ry * e.sy, vis: e.vis }));
+const eyeWidth = (p: SqPose, ex: Expr) => 1 + .1 * clamp(ex.wide) + .6 * Math.max(0, p.eye - 1);
+// Enlarge the original markings as the eye opens. Painting a second
+// flat patch over the shaded one flashed at the first hint of surprise.
+const eyeSpots = (G: FaceGeo, wide: number): EyeSpot[] => G.eyes.map(e => ({
+  x: e.x, y: e.y, rx: FM.eye.rx * e.sx * wide, ry: FM.eye.ry * e.sy * wide, vis: e.vis,
+}));
 /** An eye's patch at a height `dy` from the eye's centre: how far its two edges lie from that centre, [toward the
  * nose, away from it] (head units; an eye of half-size rx × ry on a head whose yaw's sine is `ps`; a narrow far eye's
  * margins scaled by `k`). The painter draws the patch from this and the rig asks it, so the lids stay on the cream. */
@@ -2057,7 +2062,8 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
     c.restore();
   }
   c.fillStyle = T.cream;
-  c.fill(patchPath(eyes[0]!, 1, ps));
+  const nearPatch = patchPath(eyes[0]!, 1, ps);
+  c.fill(nearPatch);
   const lower = lowerFace(G);
   for (const [j, e] of eyes.entries()) {
     if (e.vis < .02) continue;
@@ -2083,7 +2089,7 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
   if (sweep) {
     c.save(); c.globalAlpha *= sweep * .57;
     const e = eyes[0]!;
-    c.clip(patchPath(e, 1, ps));
+    c.clip(nearPatch);
     gradL(c, 0, e.y - 44, 0, e.y + 31, [[0,css(T.creamPlane,.54)], [1,mixs(T.creamPlane,T.lit,.43)]]);
     c.restore();
   }
@@ -2121,7 +2127,7 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
 function paintEyesAt(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, glasses: boolean, catchlight?: EyeLight) {
   const lift = clamp(ex.lidL + LIDS.cheek * ex.cheek);
   const blink = clamp((1 - p.eye) / LIDS.shut);
-  const wide = 1 + 0.1 * clamp(ex.wide) + 0.6 * Math.max(0, p.eye - 1);
+  const wide = eyeWidth(p, ex);
   const turnEye = smootherstep(0, 49, G.yaw);
   const profile = smootherstep(53, 86, G.yaw);
   // A downward glance (08) brings the brow down onto the patch and
@@ -2139,10 +2145,6 @@ function paintEyesAt(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, glas
     const smile = smootherstep(0.12, 0.8, lift);
     // Foreshorten the whole eye as it comes around the turn, including its lash.
     c.save(); c.translate(e.x, e.y); c.globalAlpha *= e.vis;
-    if (wide > 1) {
-      c.fillStyle = f.cream;
-      c.fill(patchPath({ x: 0, y: 0, rx, ry, vis: 1 }, inner, G.ps));
-    }
     c.scale(rx / 29, ry / 32);
     const slant = inner * ex.slant * 9 * (1 - shut);
     const pleased = smoothstep(.05, .6, ex.smile) * turnEye * (1 - down);
@@ -4268,7 +4270,7 @@ export function coat(base: string, patch: Partial<FurPalette> = {}, cast: FurPal
 // One painter for the ordinary rig and a face on a new character.
 // Draw accessories (ears, hats) outside it. The caller saves the clip.
 function paintFace(c: C2, f: FurPalette, G: FaceGeo, p: SqPose, ex: Expr, crown: boolean, creamCheeks?: number, glasses = false, catchlight?: EyeLight) {
-  c.clip(paintHeadAt(c, f, G, eyeSpots(G), crown, creamCheeks));
+  c.clip(paintHeadAt(c, f, G, eyeSpots(G, eyeWidth(p, ex)), crown, creamCheeks));
   paintEyesAt(c, f, G, ex, p, glasses, catchlight);
   paintMouthAt(c, f, G, ex, p, true);
   if (glasses) paintFrames(c, G);

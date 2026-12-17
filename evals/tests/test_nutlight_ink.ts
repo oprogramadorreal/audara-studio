@@ -1012,6 +1012,34 @@ try {
     return null;
   });
   assert.deepEqual(glints, null, 'catchlight should follow the open eye and disappear under the lid');
+  // At the first hint of a wider eye the shaded cheek used to
+  // disappear under a flat patch of cream. Compare both controls.
+  const flash = await page.evaluate(async () => {
+    const { faceInk, FUR, POSE } = await import('/src/nutlight/index.ts');
+    const canvas = document.createElement('canvas');
+    canvas.width = 296;
+    canvas.height = 196;
+    const c = canvas.getContext('2d', { willReadFrequently: true })!;
+    c.translate(148, 190);
+    let worst = 0;
+    for (const angle of [0, 18, 32, 42, 54, 66, 89]) {
+      const yaw = (angle * Math.PI) / 180;
+      const paint = (wide: number, eye: number) => {
+        c.clearRect(-148, -190, 296, 196);
+        faceInk(FUR.amber, { ...POSE.stand, turn: 0, yaw, eye, expr: { wide } }).head(c);
+        return c.getImageData(0, 0, 296, 196).data;
+      };
+      const before = paint(0, 1);
+      for (const after of [paint(1e-7, 1), paint(0, 1 + 1e-8)]) {
+        let changed = 0;
+        for (let i = 0; i < before.length; i += 4)
+          if (Math.abs(before[i + 1]! - after[i + 1]!) > 8) changed++;
+        worst = Math.max(worst, changed);
+      }
+    }
+    return worst;
+  });
+  assert.ok(flash < 16, `cheek flashed when the eye opened (${flash} pixels)`);
   // Sweep the actual lip strokes and dark opening. The little link
   // to the nose is intentional contact, so leave just that stroke out.
   const faces = await page.evaluate(async () => {
