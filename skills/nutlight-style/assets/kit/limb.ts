@@ -157,6 +157,25 @@ export function limbKnots(S: Pt, E: Pt, W: Pt, r0: number, r1: number, r2: numbe
   return knots;
 }
 
+/** Approximate an ellipse by tapered stems for limbBounds. The centres
+ * of its inscribed circles lie on the long axis. Sample closer together
+ * at either end where the radius changes fastest. Works in drawing units,
+ * before the same rotation and scale as the rest of a moving part. */
+export function ovalKnots([x, y]: Pt, rx: number, ry: number): Knot[] {
+  const a = Math.max(rx, ry),
+    b = Math.min(rx, ry);
+  if (!(b > 0 && Number.isFinite(a))) throw Error('Use positive radii for the oval');
+  if (a === b) return [{ x, y, r: a }];
+  const span = a - b * (b / a);
+  const knots: Knot[] = [];
+  for (const u of [-1, -Math.sqrt(0.75), -0.5, 0, 0.5, Math.sqrt(0.75), 1]) {
+    const h = u * span,
+      r = b * Math.hypot(Math.sqrt(1 - u * u), (u * b) / a);
+    knots.push({ x: x + (rx > ry ? h : 0), y: y + (rx > ry ? 0 : h), r });
+  }
+  return knots;
+}
+
 /** Follow the same changing radii as limbShape. Works for a custom
  * arm or a Strand as well. Pass an Attachment to transform its local
  * curves with the rest of a moving prop. */

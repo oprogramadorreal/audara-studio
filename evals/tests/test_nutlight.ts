@@ -41,7 +41,7 @@ await Bun.write(path.join(dir, 'kit/structures.ts'), 'export const paintSpire = 
 await Bun.write(path.join(dir, 'kit/live.ts'), 'export const moonSeas = null');
 await Bun.write(path.join(dir, 'kit/stage.ts'), 'export const SOURCE = {}; export class Stage { constructor(ctx) {this.ctx = ctx;} own() {} flush() {} dispose() {} }');
 const { Squirrel, CAST, POSE, coat, withPose, mixPose, poseKeys, headTurn, heldTurn, typing, walkTo } = await import(path.join(dir, 'kit/squirrel.ts'));
-const { armOf, measureArm, checkArms, limbKnots, limbBounds, paceGesture, Strand } = await import(path.join(dir, 'kit/limb.ts'));
+const { armOf, measureArm, checkArms, limbKnots, ovalKnots, limbBounds, paceGesture, Strand } = await import(path.join(dir, 'kit/limb.ts'));
 const { lightBank, charLight, rig, relight, mixRig } = await import(path.join(dir, 'kit/light.ts'));
 const { strike, sweep, compareAt, Flight, Path, follow, cam, wave } = await import(path.join(dir, 'kit/motion.ts'));
 const { mixPost, lin } = await import(path.join(dir, 'kit/color.ts'));
@@ -855,6 +855,18 @@ for (const suit of [false, true]) {
     actor.draw(stage, 0, 0, { ...POSE.stand, turn }, { view: 'front', light: false, screen: true, flat: 1 });
   assert.deepEqual(rims, turns.map(() => chest.rim));
 
+  // A cross-body point passes in front of the resting sleeve,
+  // on the way up and as the forearm comes back below the chin.
+  for (const face of [-1,1]) for (const w of [.72,.82,.91,1]) {
+    const p={...POSE.stand,turn:1,lean:.237,armF:{...POSE.stand.armF,across:true}};
+    const o={view:'front',face,light:false,screen:true,flat:1};
+    const q=actor.indicate(0,0,face*388,-699,o,p,w,{arm:'F'});
+    sprites.length=0;
+    actor.draw(stage,0,0,q,o);
+    const rest = sprites.indexOf(actor.parts.paw);
+    assert.ok(rest>=0 && sprites.indexOf(actor.parts.pawPoint)>rest, 'resting sleeve hid pointing paw');
+  }
+
   // Even a tiny movement revealed the change of pixel grid at close range.
   // Match the size, anchor, padding and rim on both sides of the change.
   const rest = actor.parts.paw;
@@ -1046,6 +1058,16 @@ if (project) {
   assert.deepEqual(overlaps(hairpin, blade), [['tail','blade']]);
   assert.deepEqual(overlaps(limbBounds([taperLine[0]!]), [{name:'tip', a:[.99,0], r:0}]), [['limb','tip']]);
   assert.deepEqual(limbBounds([]),[]);
+  assert.throws(()=>ovalKnots([1,2],5,0),/positive radii/);
+  for (const [rx,ry] of [[108,46],[35,80],[60,60],[7,110]]) {
+    const knots=ovalKnots([8,16],rx,ry);
+    for(let i=0;i<360;i++) {
+      const dx=Math.cos(i*Math.PI/180),dy=Math.sin(i*Math.PI/180);
+      const exact=Math.hypot(dx*rx,dy*ry);
+      const guide=Math.max(...knots.map(({x,y,r})=>(x-8)*dx+(y-16)*dy+r));
+      assert.ok(guide<=exact+1e-6 && guide>exact-1.5);
+    }
+  }
 
   const wall = new Solid([4,-3], [7,3]);
   assert.ok(wall.hits([5,0]));
@@ -1722,6 +1744,18 @@ if (project) {
       }
     }
   }
+  // A target closer than the full extension. The finger can graze
+  // a tilted jaw half-way through the lift even when both ends pass.
+  for (const arm of ['N','F']) for (const head of [-.175,.175]) {
+    const o={view:'front'};
+    const p={...POSE.stand,turn:1,lean:arm==='N'?-.21:.24,head};
+    p['arm'+arm]={...p['arm'+arm],across:true};
+    const wide=new Squirrel({...CAST.amber,slim:1.17,head:1.15});
+    for(let i=0;i<=120;i++){
+      const q=wide.indicate(0,0,arm==='N'?-98:122,-665,o,p,i/120,{arm});
+      assert.deepEqual(checkHands(wide.bounds(0,0,q,o)),[]);
+    }
+  }
   // A star crosses both shoulders in two seconds. Explicit gestures
   // withdraw on the same arm. In auto the other paw takes over.
   for (const face of [-1,1]) for (const turn of [0,1]) {
@@ -1939,12 +1973,17 @@ if (project) {
     assert.deepEqual(solid.crossings(actor.bounds(0,0,p),card),[]);
     if (i === 0) {
       // A successful IK solve alone is insufficient. Move the prop too
-      // close and the raised block crosses the actor's head.
+      // close. A cut into the muzzle first, then into the cheek.
       box.position.lerp(base,.16);
       box.position.y = base.y + .72;
       solid.follow(box);
       const q = pin(actor,[0,0],p,card.local(solid.at(0,.57)));
-      assert.ok(solid.crossings(actor.bounds(0,0,q),card).includes('head'));
+      assert.deepEqual(solid.crossings(actor.bounds(0,0,q),card).filter(p=>p==='head'||p==='muzzle'),['muzzle']);
+      box.position.lerp(base, .04);
+      box.position.y = base.y + .72;
+      solid.follow(box);
+      const deeper = pin(actor,[0,0],p,card.local(solid.at(0,.57)));
+      assert.ok(solid.crossings(actor.bounds(0,0,deeper),card).includes('head'));
       box.position.copy(base).add(new T.Vector3(d+.4*box.scale.x,.72,0).applyQuaternion(box.quaternion));
       solid.follow(box);
     }

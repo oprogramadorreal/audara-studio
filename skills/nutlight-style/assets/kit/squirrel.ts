@@ -48,7 +48,7 @@ import type { Edge } from './contact';
 import { Atlas, bake, smooth, type Art, type Pt } from './art';
 import { css, lin, mixs, type Col, type RGB } from './color';
 import { SOURCE, type Stage, type DrawOpts, type Clip, type Source } from './stage';
-import { limbKnots, limbBounds, limbShape, paceGesture, type Knot } from './limb';
+import { limbKnots, ovalKnots, limbBounds, limbShape, paceGesture, type Knot } from './limb';
 import { charLight, CHAR_LIGHT } from './light';
 import { FUR, GEAR, type FurPalette } from './palette';
 import { cell, sheet } from './sheet';
@@ -1554,6 +1554,10 @@ function blade(a: Pt, b: Pt, tip: Pt, bow = 0.18): Path2D {
  * and low, their roots overlapping so they read as one lock and never as three spikes. Not on a character with its
  * own crown tuft part (a spec with `tuft`). */
 const lockSize = (ps: number) => 1 - .74 * smootherstep(.12,.72,ps);
+function lockRoot(G: FaceGeo, [u, v, a, b]: Lobe): Pt {
+  const x = G.cx + FM.tuft.r * G.ps;
+  return [x, v - b * Math.sqrt(Math.max(0, 1 - ((x-u)/a) ** 2)) + 4];
+}
 function forelock(x: number, y: number, w: number): Path2D {
   const p = new Path2D();
   p.addPath(new Path2D('M-23 12 Q-23 4 -28 -6 L-14 -3 Q-17 -8 -22 -12 Q-14 -12 1 -6 L-3 -15 Q23 -7 24 9 Q24 17 8 23 L1 31 Q-4 19 -14 18 Z'), new DOMMatrix([w, 0, 0, w, x, y]));
@@ -1587,10 +1591,10 @@ function crescent(c: C2, exterior: Path2D, col: string, x = 0, y = 0) {
 /** The head's silhouette at G's yaw, its origin the neck: the skull, the cheeks low at the sides (the head's widest
  * place), the jaw's shallow curve, the muzzle (it leaves the skull's contour as the head turns), one smooth outline;
  * the cheeks' small points of fur, the forelock. */
-function headOutline(G: FaceGeo, crown = true): Path2D[] {
-  const L = headLobes(G), sk = L.skull;
+function headOutline(G: FaceGeo, crown = true, L = headLobes(G)): Path2D[] {
+  const sk = L.skull;
   const pts = hullPts(sk[0], -70, [sk, L.cheekN, L.cheekF, L.jaw, L.muzzle], lerp(22, 16, G.ps));
-  const tx = G.cx + FM.tuft.r * G.ps, ty = sk[1] - sk[3] * Math.sqrt(Math.max(0, 1 - ((tx - sk[0]) / sk[2]) ** 2)) + 4;
+  const [tx, ty] = lockRoot(G, sk);
   return [smooth(pts, true, 0.5), ...cheekBlades(L.cheekN, -1, 0.58 + 0.42 * G.ps), ...cheekBlades(L.cheekF, 1, 0.58 * (1 - smootherstep(0, 0.38, G.ps))), ...(crown ? [forelock(tx, ty, lockSize(G.ps))] : [])];
 }
 /** What the head's painter needs of an eye: its place, its half-size as drawn there, how much of it shows. */
@@ -1655,11 +1659,11 @@ const SHADE_BACK = 17, SHADE_NAPE = 7;
  * the nose; a darker crescent of cream under the bun and along the chin's underside.
  */
 function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = true, creamCheeks = .72) {
-  const T = furTones(f), ps = G.ps, L = headLobes(G), parts = headOutline(G, crown), head = union(...parts);
+  const T = furTones(f), ps = G.ps, L = headLobes(G), parts = headOutline(G, crown, L), head = union(...parts);
   // The fur tips belong to the silhouette. Repeating each of them on the
   // inside left a row of little moving triangles in the cheek shadow.
   const edge = outside(parts[0]!);
-  const [kx, ky, krx, kry] = L.skull;
+  const kx = L.skull[0];
   const E = (l: Lobe, dx = 0, dy = 0, drx = 0, dry = 0) => ell(l[0] + dx, l[1] + dy, l[2] + drx, l[3] + dry);
   furMass(c, f, head, -180, 4);
   c.save(); c.clip(head);
@@ -1674,7 +1678,7 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
   eyes.forEach((e, j) => c.fill(cheekLit(e, j === 0 ? 1 : -1)));
   c.restore();
   if (crown) {
-    const tx = G.cx + FM.tuft.r * ps, ty = ky - kry * Math.sqrt(Math.max(0, 1 - ((tx - kx) / krx) ** 2)) + 4;
+    const [tx, ty] = lockRoot(G, L.skull);
     c.save(); c.clip(parts[parts.length - 1]!);
     c.globalAlpha *= 1 - smootherstep(.21,.67,ps);
     gradL(c, tx, ty - 14, tx + 2, ty + 26, [[0, T.rim], [.34, T.lit], [.7, T.mid], [1, mixs(T.mid,T.plane,.77)]]);
@@ -2039,7 +2043,7 @@ function paintMouthAt(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, lin
 /** Warm shell, a turned-in edge and a shadow deep in the cup.
  * The far ear rotates to its back at three-quarter. Use the same
  * tufted contour on both sides so the turn stays a single silhouette. */
-const EAR = { len: 103, tip: 0 };
+const EAR_LENGTH = 103;
 // A second patch on the same sheet shades just the hollow as it
 // turns away from the light. Both parts use the same pivot in motion.
 const hollow = () => new Path2D('M-18 7 C-41 -25 -21 -62 -1 -88 Q16 -62 13 -24 L6 10 Z');
@@ -4195,15 +4199,27 @@ export class Squirrel {
       }
       const hand = p[rest];
       if (hand.relax === undefined && hand.rot === undefined && !(near ? p.reachF : p.reachN)) {
-        q[rest] = { ...hand, relax: tuck, ab: (hand.ab ?? .1) + .123 * tuck };
+        // Leave room for the pointing finger to clear the chin.
+        const slide: Pt = [0, 24 * tuck];
+        q[rest] = { ...hand, relax: tuck, ab: (hand.ab ?? .1) + .123 * tuck, slide: hand.slide ?? slide };
       }
     }
     const raise = smootherstep(.34, 1, k), open = smootherstep(.16,.88,k);
     // Stay above the other wrist, below the muzzle. The pointing
     // finger can finish higher or lower once the hand is clear.
-    const dip = maxDrop ?? (across ? .226 : .43);
-    const drop = across ? lerp(Math.min(.082, dip), dip, raise) : dip;
-    const lift = maxRise ?? (across ? -.215 : .62);
+    // The far shoulder rides higher in a lean. A high mark also
+    // brings the fingertip back up as the wrist turns toward it.
+    let below = 0;
+    if (across) {
+      const tilt = (near ? -1 : 1) * restPose.headA;
+      const high = smoothstep(0, 182, sh[1] - goal[1]);
+      below = .22 + .06 * restPose.quarter + (near ? -.54 : .84) * restPose.lean
+        + high * (.098 + .75 * Math.max(0, tilt) + .13 * (this.slim - 1));
+    }
+    const dip = maxDrop ?? (across ? below + .011 : .43);
+    const sweep = across ? smootherstep(.28, .94, k) : raise;
+    const drop = across ? lerp(Math.min(.082, dip), dip, sweep) : dip;
+    const lift = maxRise ?? (across ? -below : .62);
     let origin = sh;
     if (front && !across && !a.slide) {
       const axis = near ? 'armN' : 'armF';
@@ -4211,7 +4227,7 @@ export class Squirrel {
       q[axis] = { ...q[axis], slide };
       origin = addP(sh, slide);
     }
-    const point = this.pointFrom(origin,goal,q,extent,arm,Math.max(-drop,lift*raise),drop,48,front);
+    const point = this.pointFrom(origin,goal,q,extent,arm,Math.max(-drop,lift*sweep),drop,48,front);
     const w = across ? smoothstep(0, .95, k) : smoothstep(0, .95, weight) * zone;
     const aimed = near ? { ...q, reachN:point, reachNw:w, pointN:lerp(p.pointN,1,open) }
       : { ...q, reachF:point, reachFw:w, pointF:lerp(p.pointF ?? 0,1,open) };
@@ -4346,9 +4362,9 @@ export class Squirrel {
 
   /** Named clearance guides for Solid.crossings and overlaps. Use
    * the taper of each sleeve by default, including its hidden root.
-   * sleeves:false uses just two thick lines per arm. Other parts
-   * use coarse guides (the finger ends at its tip and the tail follows
-   * its bend). Add guides for a costume or a held prop as needed. */
+   * sleeves:false uses just two thick lines per arm. The face follows
+   * the projected cheeks and muzzle. The finger ends at its tip. Allow
+   * for fine wisps and add guides for a costume or a held prop. */
   bounds(x: number, y: number, p: SqPose, o: SqDrawOpts & { sleeves?: boolean } = {}): BodyPart[] {
     const j = this.joints(x, y, p, o), view = o.view ?? 'side', R = this.solve(p, view);
     const size = Math.abs(j.s), out: BodyPart[] = [];
@@ -4390,15 +4406,36 @@ export class Squirrel {
     };
     arm('N', j.shoulderN, j.elbowN, j.wristN, j.pawN, j.tip);
     arm('F', j.shoulderF, j.elbowF, j.wristF, j.pawF, j.tipF);
-    add('head', 99 * this.headK, j.head);
-    add('muzzle', 0, j.head, j.nose);
-    const G = faceAt(p, view === 'front'), ex = exprOf(p);
+    // Use the same projected volumes as the painted face. The fixed
+    // joint is a poor centre for both the front and a turned cheek.
+    const G = faceAt(p, view === 'front'), ex = exprOf(p), L = headLobes(G);
+    const head = { scale: size * this.headK, point: (v: Pt) => world(R.onHead(v)) };
+    const lobe = ([u,v,a,b]: Lobe, name = 'head') => out.push(...limbBounds(ovalKnots([u,v],a+1,b+1), name, head));
+    lobe(L.skull);
+    lobe(L.cheekN);
+    lobe(L.cheekF);
+    lobe(L.jaw);
+    lobe(L.muzzle, 'muzzle');
+    if (!this.spec.tuft) {
+      const [x,y] = lockRoot(G, L.skull);
+      const s = lockSize(G.ps);
+      add('head',5*s*this.headK,head.point([x-21*s,y-7*s]),head.point([x,y-9*s]));
+    } else if (!this.spec.gear?.cap && !this.spec.gear?.hat) {
+      add('tuft',7*this.headK,head.point(addP(G.tuft,[-12,-8])),head.point(addP(G.tuft,[11,-27])));
+    }
     for (const i of [0, 1]) {
       const { base, angle, sx, sy } = this.earPose(G, p, ex, i);
-      const root = R.onHead(base), tip = rotP([sx * EAR.tip, -sy * EAR.len], angle + R.headA);
-      const r = Math.min(19 * this.headK, .4 * Math.hypot(...tip));
-      const u = 1 - r / Math.max(.01, Math.hypot(...tip));
-      add(i ? 'earF' : 'earN', r, world(root), world(addP(root, [tip[0] * u, tip[1] * u])));
+      const root = R.onHead(base);
+      const point = (x: number,y: number) => world(addP(root,rotP([x*sx,y*sy],angle+R.headA)));
+      const name = i ? 'earF' : 'earN';
+      // The base is broad even as a hard hat shortens the tip.
+      const w = Math.abs(sx), r = Math.min(32.8*w,41*sy);
+      const high = point(1, -53), mid = point(1, -30);
+      const taper = Math.min(27*w,34*sy);
+      out.push({name,a:high,b:point(-2,-EAR_LENGTH+3),r:taper*size,endRadius:3*size*sy});
+      out.push({name,a:high,b:mid,r:taper*size,endRadius:r*size});
+      add(name,Math.min(10*w,10*sy),point(-19,-2),point(19,-2));
+      add(name,Math.min(18*w,17*sy),point(-13,-14),point(13,-14));
     }
     // The chest mark sits near the *front* surface. Centre the body
     // guide on the pear itself and turn both ends with its lean.
@@ -4886,16 +4923,22 @@ export class Squirrel {
         put(otherFoot, R.legF.heel, R.legF.footA, { sx: toeX(true,turn), sy: 1 + .15 * turn });
         put(feet, R.legN.heel, R.legN.footA, { sx: toeX(false,turn), sy: 1 + .11 * turn });
       }
+      // A far arm marked across reaches in front of the resting one.
+      // Keep that order throughout the gesture, including below the
+      // chin where the forearm no longer needs an extra pass.
+      const across = p.armF.across && !p.armN.across;
+      if (across) tube(R.armN, rk, undefined, o.hold ? null : pawN, 1, ovN >= 1 ? 1 : 0);
       tube(R.armF, rkF, undefined, o.hold && o.holdBoth ? null : pawF, -1, ovF >= 1 ? 1 : 0);
-      tube(R.armN, rk, undefined, o.hold ? null : pawN, 1, ovN >= 1 ? 1 : 0);
+      if (!across) tube(R.armN, rk, undefined, o.hold ? null : pawN, 1, ovN >= 1 ? 1 : 0);
       if (o.hold) {
         put(o.hold, o.holdAt ?? grip(R.armN, !!p.touchN), o.holdRot ?? 0, { scale: o.holdScale ?? 1, sx: face, anchor: o.holdAnchor, tint: undefined, rimColor: undefined, counter: false });
         if (o.holdBoth) fingers(R.armF, pawF);
         fingers(R.armN, pawN);
       }
       this.drawHead(st, put, R, p, ex, true, hk, catchlight);
+      if (across && ovN > 0) tube(R.armN, rk, undefined, pawN, 1, 2, ovN);
       if (ovF > 0) tube(R.armF, rkF, undefined, pawF, -1, 2, ovF);
-      if (ovN > 0) tube(R.armN, rk, undefined, pawN, 1, 2, ovN);
+      if (!across && ovN > 0) tube(R.armN, rk, undefined, pawN, 1, 2, ovN);
       return;
     }
     // In a stride the haunch rolls over the planted foot. The ankle spans

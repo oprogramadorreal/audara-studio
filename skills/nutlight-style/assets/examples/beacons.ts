@@ -482,8 +482,11 @@ export default class Signal extends Scene {
       t,
       72
     );
-    const tilt = 0.055 + 0.067 * Math.sin(t * 6.282) * (walk.gait ?? 0) + 0.62 * take;
-    const lift = new N.Attachment([185, -156 - 8 * Math.sin(t * 6.28) * (1 - open)], tilt, 0.84);
+    // Leave room for the cheek as the messenger turns toward the light.
+    const carry = 0.067 * Math.sin(t * 6.282) * (walk.gait ?? 0);
+    const away = N.smootherstep(2.31, 3.32, t);
+    const tilt = 0.055 + carry + 0.17 * away * (1 - take) ** 2 + 0.62 * take;
+    const lift = new N.Attachment([185 + 12 * away, -156 - 8 * Math.sin(t * 6.28) * (1 - open)], tilt, 0.84);
     const anchor: N.Pt = [-7, -179];
     // Aim the point in the flame. The torch and the hand follow the
     // same handle, including on the way back to the carrying position.
@@ -545,9 +548,8 @@ export default class Signal extends Scene {
         prop.part('rim', 47, [0, -140])
       );
       const partner = this.keeper.bounds(0, 0, q, { view: 'front', face: -1 });
-      const head = partner.filter((p) => p.name === 'head').map((p) => ({ ...p, r: p.r * 1.12 }));
-      const hand = partner.filter((p) => ['pawN', 'fingerN', 'tipN'].includes(p.name));
-      if (N.overlaps(head, hand).length) throw Error('Keeper points through cheek');
+      const hands = [...N.checkHands(parts), ...N.checkHands(partner)];
+      if (hands.length) throw Error(hands.join(', '));
       const clipped = [...card.clipped(parts), ...this.watch.clipped(partner)];
       if (N.overlaps(parts, partner, card, this.watch).length || this.lip.crossings(partner, this.watch).length)
         throw Error('Keeper too close');
@@ -576,7 +578,6 @@ export default class Signal extends Scene {
         if (-hx * Math.sin(tilt) + hy * Math.cos(tilt) > -154 * 0.84) throw Error('Touching metal');
       }
       if (Math.hypot(j.grip[0] - prop.pivot[0], j.grip[1] - prop.pivot[1]) > 0.001) throw Error('Slip');
-      if (j.grip[0] - j.nose[0] < 39 && Math.abs(j.grip[1] - j.nose[1]) < 82) throw Error('Hand on cheek');
     }
     return { q, o, hit, card, fx, fy, take, rise };
   }

@@ -236,7 +236,7 @@ export function overlaps(a: readonly BodyPart[], b: readonly BodyPart[], first?:
 export function checkHands(parts: readonly BodyPart[]) {
   const a = parts.filter((p) => /^(paw|finger|tip)N$/.test(p.name));
   const b = parts.filter((p) => /^(paw|finger|tip)F$/.test(p.name));
-  const face = parts.filter((p) => p.name === 'head');
+  const face = parts.filter((p) => p.name === 'head' || p.name === 'muzzle');
   return [...overlaps(a, b), ...overlaps(a, face), ...overlaps(b, face)].map(
     ([left, right]) => left + ' overlaps ' + right
   );
