@@ -76,25 +76,7 @@ function bearing(c: C2, R: Rig, color: string, brass: boolean, cap: boolean) {
   if (cap) c.scale(1, -1);
   const pitch = cap ? 0.221 : 0.147;
   const collar = (r: number, y: number, h: number, dark = false) => {
-    const side =
-      brass && r > 130
-        ? lgrad(c, -r, 0, r, 0, [
-            [0, hot],
-            [0.044, drum],
-            [0.31, shade],
-            [0.425, k.struct],
-            [0.44, k.holo],
-            [0.467, k.metalLit],
-            [0.498, deep],
-            [0.68, k.hubBg],
-            [0.693, shade],
-            [0.865, k.metal],
-            [0.894, color],
-            [0.93, hot],
-            [0.949, drum],
-            [1, edge],
-          ])
-        : metal(c, R, -r, r, brass);
+    const side = metal(c, R, -r, r, brass);
     band(c, 0, y, r, r * pitch, h, dark ? shade : side, face, dark ? k.metal : edge);
   };
   const rail = (r: number, y: number, width: number, col: string, front = false) => {
@@ -121,13 +103,15 @@ function bearing(c: C2, R: Rig, color: string, brass: boolean, cap: boolean) {
   collar(r + 9, upper + 66, 29, true);
   collar(r + 13, upper + 58, 12);
   collar(r, upper, 65);
-  const seams = brass ? 8 : 30;
+  const seams = brass ? 22 : 30;
   for (let i = 0; i < seams; i++) {
     const a = (Math.PI * (i + 0.5)) / seams,
       x = r * Math.cos(a),
       y = upper + pitch * r * Math.sin(a);
     c.fillStyle = css(deep, 0.7);
     c.fillRect(x, y, 2, 55);
+    c.fillStyle = css(hot, 0.7);
+    c.fillRect(x + 2, y, 1, 52);
     if (i % 5 === 2) strip(c, x - 4, y + 20, 9, 15, color, hot);
     else if (i % 3) {
       c.fillStyle = css(deep, 0.82);

@@ -117,6 +117,15 @@ try {
       for (const seed of [6, 14, 31, 51]) inspect(w, seed, N.paintSpray);
       inspect(w, 36, N.paintBoulder);
       inspect(w, 2, N.paintWildflowers);
+      // A cover and its specimen fit the same box whether they
+      // share a bake or a moving drawing goes between the passes.
+      inspect(w, 1, (q, rig, w, h) => N.paintVitrine(q, rig, w, h));
+      const one = c.getImageData(0, 0, c.canvas.width, c.canvas.height).data;
+      inspect(w, 1, (q, rig, w, h) => {
+        for (const part of ['back','glass']) N.paintVitrine(q, rig, w, h, undefined, {part});
+      });
+      const both = c.getImageData(0, 0, c.canvas.width, c.canvas.height).data;
+      if (one.some((x,i)=>x!==both[i])) throw Error('vitrine changed on split');
     }
     for (const seed of [14, 51, 55]) inspect(294, seed, N.paintBough, true);
     // The halo on a long rail used to cross an atlas cell and

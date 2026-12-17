@@ -386,7 +386,12 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   view behind the pillars. Stairs go on the right (1), left (−1) or neither (false).
   For another use of the building pass `bay(c,row,col,seed)`. Draw into 300 × 320 from top
   left and return true, or return a stock kind. Row 0 starts at the floor, column 0 at cx.
-  The open wall skips bays. `furnish(c)` starts on the floor at cx, in front of the rails.
+  On the open wall, set `opening:[left,right]` in stage units. The wings count from the
+  window outwards (−1, −2… on the left, 1, 2… on the right). A custom bay clears the desks.
+  Set `workstations` to show or hide them. `display(c,w,h,side)` fills the two glass cases
+  from bottom centre (side −1 or 1), `false` removes them. `furnish(c)` starts on the floor
+  at cx, in front of the rails. `floorDepth` trims the baked floor below the wall.
+  Count camera travel when reducing it from 650.
   For a shelf or bank of drawers see `paintCabinet` in [the library](depth.md#a-walking-shot).
 - `new Diorama(R,{rx,ry,thickness,headroom,ground,place})` makes an illustrated model on a
   round stand. Use `draw(st,x,y,{scale})`. Supply `ground(c,model)` for the floor and
@@ -401,6 +406,9 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
 - `new Panel(R,w,h,{diagram,slant,tilt,frost})` puts a diagram on angled glass. For your own
   content pass `draw(c)` in the options, from top left. `panel.draw(st,x,y,t)` centres the
   glass. `panel.point(x,y,u,v)` finds a position on it in shares from left and top.
+  Use `panel.edge(x,y,.41)` as the mark in `pin` with `pad:true` to rest fingers on
+  the sloping top. For another rim, add `'left'`, `'right'` or `'bottom'` after the fraction.
+  Keep the fingers clear of rounded corners.
 
 ### Individual parts
 
@@ -440,9 +448,15 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   wrist points from its mounting. `paintDome` sits on its baseline and takes
   `inside(c)` under the long ribs. In that callback the dome is 2 units wide and
   1.12 high, with the origin under its centre.
+- `paintVitrine(c,R,w,h,inside,{light,brass})` puts a round case on the floor at (0,0).
+  Paint from bottom centre inside `inside(c,width,height)`. For a moving exhibit, pass
+  `undefined` there and bake twice, with `part:'back'` and `part:'glass'`. Place the subject
+  between the two draws, within .9w across and below the light in the lid.
 - `paintTelemetry(c,R,w,h,{levels,draw})` fills a wide display with rails and gauges. The drawing
   in the middle takes a square from −1 to 1 on each axis. `paintReadout(c,R,w,h,{diagram,values})`
-  draws one of `bars`, `pie`, `network`, `wire`, `warning`, `orbit`, `code`. For a live prop on a desk,
+  draws one of `bars`, `pie`, `ring`, `network`, `wire`, `warning`, `orbit`, `code`.
+  Add `companion:'bars'` or another diagram for two instruments on one panel. A main
+  `code` or `bars` display or `focus:true` uses the whole panel. For a live prop on a desk,
   `paintWorktop(c,R,w,{depth,shift,wash,surface,polish})` takes light on the top and a drawing in its plane,
   centred at (0,0). `polish` from 0 to 1 adds inlays and reflections of the trim.
   `worktopPoint(w,u,v,options)` places upright props on that surface. (0,0) is the back left.

@@ -8,15 +8,19 @@ import { paintGlass } from './instruments';
 import { bakeAt, ell } from './props';
 import { type Flight, wave } from './motion';
 import type { Rig } from './light';
+import type { Edge } from './contact';
 import type { Stage, DrawOpts } from './stage';
 
-export type Diagram = 'orbit' | 'network' | 'wire' | 'warning' | 'code' | 'bars' | 'pie';
+export type Diagram = 'orbit' | 'network' | 'wire' | 'warning' | 'code' | 'bars' | 'pie' | 'ring';
 export interface ReadoutOptions {
   diagram?: Diagram;
   light?: string;
   /** Reserve the whole glass for the main image. */
   focus?: boolean;
-  /** Heights in the bar chart (0 to 1), or relative pie slices. */
+  /** With a central diagram, replace the small level chart with a
+   * second instrument. A focused or full-frame chart takes the page. */
+  companion?: Diagram;
+  /** Heights in the bar chart (0 to 1), or relative slices of a pie or ring. */
   values?: readonly number[];
   seed?: number;
 }
@@ -24,7 +28,8 @@ export interface ReadoutOptions {
 function layout(w: number, h: number, focus = false) {
   if (focus) return { x: w * 0.5, y: h * 0.5, r: Math.min(w, h) * 0.397, tall: h > w };
   const tall = h > w;
-  const r = Math.min(w, h) * 0.306;
+  // Keep the larger orbit between the two rails even on a square panel.
+  const r = Math.min(Math.min(w, h) * 0.306, Math.max(w, h) * 0.191);
   return { x: tall ? w * 0.5 : w * 0.291, y: tall ? 0.265 * h : 0.48 * h, r, tall };
 }
 
@@ -132,15 +137,22 @@ export function paintReadout(c: C2, R: Rig, w: number, h: number, o: ReadoutOpti
       line([0, 0], p, 0.012, css(col, 0.63));
       dot(p, i % 2 ? 0.052 : 0.077, i % 3 ? hot : alt);
     }
-  } else if (diagram === 'pie') {
+  } else if (diagram === 'pie' || diagram === 'ring') {
     const shares = o.values ?? [0.15, 0.17, 0.18, 0.26, 0.24];
     const total = shares.reduce((sum, value) => sum + Math.max(value, 0), 0);
-    const colors = [hot, mixs(col, k.paper, 0.24), col, k.paper, mixs(col, k.screen, 0.29)];
+    const colors = [mixs(alt, hot, 0.58), mixs(col, k.paper, 0.38), col, k.windowWarm, mixs(col, k.screen, 0.55)];
     pool(c, 0, 0, 1.38, 1.21, col, 0.54);
     let a = -TAU / 4;
     for (const [i, value] of shares.entries()) {
       if (!(value > 0)) continue;
       const b = a + (TAU * value) / total;
+      if (diagram === 'ring') {
+        // Hide the join at twelve when there is just one slice.
+        const gap = shares.length === 1 ? 0 : Math.min(0.028, (b - a) * 0.16);
+        arc(0.817, a + gap, b - gap, 0.247, colors[i % colors.length]!);
+        a = b;
+        continue;
+      }
       c.beginPath();
       c.moveTo(0, 0);
       c.arc(0, 0, 0.92, a, b);
@@ -152,7 +164,10 @@ export function paintReadout(c: C2, R: Rig, w: number, h: number, o: ReadoutOpti
       c.stroke();
       a = b;
     }
-    arc(0.934, 0, TAU, 0.024, hot);
+    if (diagram === 'ring') {
+      arc(0.636, 0, TAU, 0.018, css(hot, 0.56));
+      dot([0, 0], 0.052, css(k.screen, 0.76));
+    } else arc(0.934, 0, TAU, 0.024, hot);
   } else if (diagram === 'network') {
     const pts: Pt[] = [
       [0.06, 0.04],
@@ -205,6 +220,31 @@ export function paintReadout(c: C2, R: Rig, w: number, h: number, o: ReadoutOpti
   }
   c.restore();
   if (o.focus) {
+    c.restore();
+    return;
+  }
+  if (o.companion) {
+    // A smaller instrument across the glass. Its own frame and a
+    // strip of running lights tie the two together at a distance.
+    const mw = tall ? 0.61 * w : 0.31 * w,
+      mh = tall ? 0.34 * h : 0.69 * h;
+    c.save();
+    c.translate((tall ? 0.195 : 0.524) * w, (tall ? 0.54 : 0.135) * h);
+    paintReadout(c, R, mw, mh, { focus: true, light: col, diagram: o.companion, seed });
+    c.restore();
+    for (let i = 0; i < 8; i++) {
+      const a = 0.126 + 0.109 * i,
+        col2 = i === 2 || i === 4 ? alt : i % 2 ? hot : col;
+      c.fillStyle = css(col2, 0.74);
+      c.fill(rr(0.043 * w, a * h, 0.018 * w, 0.034 * h, 1.5));
+      c.fillRect(0.879 * w, a * h, (0.031 + 0.047 * hash(seed, i)) * w, 0.023 * h);
+      c.fillRect(0.881 * w, (a + 0.039) * h, 0.029 * w, 0.009 * h);
+      if (!tall) {
+        const u = 0.124 + i * 0.099;
+        dot([u * w, h * 0.89], r * 0.061, col2);
+        if (i < 7) line([u * w, h * 0.89], [(u + 0.099) * w, h * 0.89], 1.6, col);
+      }
+    }
     c.restore();
     return;
   }
@@ -392,6 +432,22 @@ export class Panel {
     const a = (u - 0.5) * this.w,
       b = (v - 0.5) * this.h;
     return [x + a + (this.o.slant ?? 0) * b, y + b + (this.o.tilt ?? 0) * a];
+  }
+  /** A mark along a straight rim, e.g. for pin. Keep fingers away
+   * from the rounded corners. t runs rightwards or downwards. */
+  edge(x: number, y: number, t: number, side: 'top' | 'bottom' | 'left' | 'right' = 'top'): Edge {
+    const up = this.o.tilt ?? 0,
+      skew = this.o.slant ?? 0;
+    switch (side) {
+      case 'top':
+        return { point: this.point(x, y, t, 0), normal: [up, -1] };
+      case 'bottom':
+        return { point: this.point(x, y, t, 1), normal: [-up, 1] };
+      case 'left':
+        return { point: this.point(x, y, 0, t), normal: [-1, skew] };
+      case 'right':
+        return { point: this.point(x, y, 1, t), normal: [1, -skew] };
+    }
   }
   draw(st: Stage, x: number, y: number, t: number, o: DrawOpts & { power?: number } = {}) {
     st.sprite(this.art, x, y, o);

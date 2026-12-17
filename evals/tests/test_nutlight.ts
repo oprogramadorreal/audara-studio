@@ -68,6 +68,20 @@ const close = (actual: number, expected: number, tol = 1e-6) =>
   assert.deepEqual(worktopPoint(210,0,0,top), [-123,-17]);
   assert.deepEqual(worktopPoint(210,.5,.5,top), [0,0]);
   assert.deepEqual(worktopPoint(210,1,1,top), [123,17]);
+  const {Panel} = await import(path.join(dir, 'kit/readout.ts'));
+  for (const tilt of [-.22,.14]) for(const slant of [-.146,.136]){
+    const glass = new Panel(rig('prize'),355,179,{tilt,slant,diagram:'wire',companion:'ring'});
+    const point = (u,v) => glass.point(183,251,u,v);
+    const centre = point(.5,.5);
+    for(const [side,u,v] of [['top',.277,0],['left',0,.277],['bottom',.277,1],['right',1,.277]]){
+      const {point:p,normal:[nx,ny]} = glass.edge(183,251,.277,side);
+      assert.deepEqual(p,point(u,v));
+      const distance = ([x,y]) => nx*(x-p[0])+ny*(y-p[1]);
+      assert.ok(distance(centre)<0);
+      close(distance(point(u === .277 ? .72 : u,v === .277 ? .72 : v)),0);
+    }
+    assert.deepEqual(glass.edge(183,251,.27),glass.edge(183,251,.27,'top'));
+  }
   const {Exhibit} = await import(path.join(dir, 'kit/exhibit.ts'));
   const art = {w: 48,h: 90};
   const ex = new Exhibit(rig('hub'), {layers:[{art,x:12,y:33,travel:-52,scale:1.25}]});

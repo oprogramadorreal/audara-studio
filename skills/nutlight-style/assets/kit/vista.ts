@@ -111,8 +111,8 @@ export class Horizon {
       day = this.R.night < 0.45;
     const b = st.project(960, y, 12).y;
     st.sky({
-      top: day ? mixs(k.towerFar, k.atmosphere, 0.27) : mixs(k.towerSide, k.towerEdge, 0.49),
-      bottom: day ? mixs(k.skyLow, k.sunEdge, 0.23) : mixs(k.metalLit, k.towerEdge, 0.54),
+      top: day ? mixs(k.towerSide, k.towerFar, 0.43) : mixs(k.towerSide, k.towerEdge, 0.49),
+      bottom: day ? mixs(k.skyLow, k.skyTop, 0.67) : mixs(k.metalLit, k.towerEdge, 0.54),
       yTop: b - Math.max(313, y),
       yBottom: b - 57,
       horizon: { y: b - 56, width: 105, color: day ? k.lampLight : k.skyLow, k: day ? 0.15 : 0.58 },
@@ -120,14 +120,19 @@ export class Horizon {
     this.stars?.draw(st, t, { alpha: 0.93, gain: 1.52 });
     if (this.sun) {
       const { x, y: sy, r = 68 } = this.sun;
-      drawSun(st, x, sy, r, { depth: 14, haze: 0, color: k.windowWarm, gain: 0.81 });
+      if (day) {
+        const sun = { depth: 14, haze: 0 };
+        st.glow(x, sy, 6.3 * r, k.sunEdge, { ...sun, gain: 0.23 });
+        st.glow(x, sy, 2.7 * r, k.windowWarm, { ...sun, gain: 0.47 });
+        st.disc(x, sy, r, mixs(k.windowWarm, k.lampLight, 0.73), { ...sun, gain: 1.24 });
+      } else drawSun(st, x, sy, r, { depth: 14, haze: 0, color: k.windowWarm, gain: 0.81 });
     }
     for (let i = 0; i < this.clouds.length; i++) {
       const shift = 124 * Math.sin(t * (0.019 + 0.007 * i) + i * 2.5);
       st.sprite(this.clouds[i]!, [-128, 934, 0][i]! + shift, y - [95, 78, 58][i]!, {
         depth: 11 - i,
         haze: 0,
-        alpha: day ? 0.58 : i === 2 ? 0.42 : i ? 0.91 : 0.77,
+        alpha: day ? 0.79 : i === 2 ? 0.42 : i ? 0.91 : 0.77,
         sy: day ? 1 : i === 0 ? 0.771 : i === 1 ? 0.805 : 0.68,
       });
     }
@@ -679,7 +684,7 @@ export class Vista {
       480,
       438 - y,
       (c) => {
-        const color = mixs(k.towerFar, k.hill, 0.58);
+        const color = mixs(k.towerFar, day ? k.tower : k.hill, 0.58);
         c.save();
         c.translate(-480, y - 298);
         const v = clamp((x + 480) / 2880, 0.34, 0.72);
@@ -700,7 +705,7 @@ export class Vista {
             [v + 0.24, 0.28],
             [1, 0.37],
           ],
-          base: mixs(color, k.towerHaze, 0.22),
+          base: mixs(color, k.towerHaze, day ? 0.55 : 0.22),
           lit: mixs(color, k.metalLit, 0.91),
           sun: 0.88,
         });
@@ -721,7 +726,7 @@ export class Vista {
             [v + 0.21, 0.24],
             [1, 0.38],
           ],
-          base: mixs(color, k.hill, 0.63),
+          base: mixs(color, day ? k.towerEdge : k.hill, day ? 0.37 : 0.63),
           lit: mixs(color, k.towerEdge, 0.77),
           sun: 0.78,
         });
@@ -780,7 +785,18 @@ export class Vista {
               });
           }
         }
-        if (!day) {
+        if (day) {
+          const skyline = mulberry32(seed + 319);
+          for (const side of [-1, 1]) {
+            for (let i = 0; i < 8; i++) {
+              const dx = 76 + i * 61,
+                w = 16 + 40 * skyline();
+              const u = x + side * dx;
+              const h = (175 + 0.37 * dx) * (0.53 + 0.71 * skyline());
+              paintHighrise(c, R, u, y, w, h, { seed: seed + i, far: 0.14, crown: i % 3 === 0 });
+            }
+          }
+        } else {
           // A few spires at either side of the gap in the skyline.
           for (const side of [-1, 1]) {
             for (let i = 0; i < 6; i++) {

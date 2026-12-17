@@ -3,11 +3,11 @@
 import { clamp, hash, lerp, mulberry32 } from '../engine/util';
 import { polyPath, rr, type Art, type Pt } from './art';
 import { mixs, css } from './color';
-import { bakeAt, ell, lgrad, paintBookRow, paintDeskLamp, paintSmallPlant } from './props';
-import { paintRack } from './structures';
+import { bakeAt, ell, lgrad, paintBookRow, paintCrown, paintLeaf, paintDeskLamp, paintSmallPlant } from './props';
+import { paintBalcony, paintRack } from './structures';
 import { paintOpening, paintWorkstation } from './worktop';
 import { paintReadout } from './readout';
-import { metal, pool, strip, type C2 } from './finish';
+import { band, metal, pool, strip, type C2 } from './finish';
 import type { Rig } from './light';
 import type { Stage } from './stage';
 
@@ -15,9 +15,17 @@ type Bay = 'racks' | 'offices' | 'lab';
 export interface GalleryOptions {
   /** An open colonnade leaves the view through its windows to the scene. */
   wall?: Bay | 'open';
+  /** Left and right limits of the window between the galleries, in stage units. */
+  opening?: readonly [number, number];
+  /** Replace the plant under each glass cover beside the opening.
+   * False leaves just the planted balcony. */
+  display?: false | ((c: C2, w: number, h: number, side: -1 | 1) => void);
+  /** Draw the desks at the window. Off by default with a custom bay. */
+  workstations?: boolean;
   /** Replace individual bays (row 0 at the floor, column 0 at cx).
    * Paint in a local 300 by 320 box. Return true to keep the artwork,
-   * or a stock kind to select it. An open gallery has no bays. */
+   * or a stock kind to select it. In an open gallery columns start at
+   * −1 and 1 in the wings, counting outwards from the window. */
   bay?: (c: C2, row: number, column: number, seed: number) => boolean | Bay | void;
   /** Set dressing or equipment in front of the guard rails. Origin
    * at the centre of the floor along the wall, still in stage units. */
@@ -26,6 +34,8 @@ export interface GalleryOptions {
   cx?: number;
   horizon?: number;
   floor?: number;
+  /** How much floor is visible below the wall including camera travel. */
+  floorDepth?: number;
   /** Distance between floors at the centre and number of bays across the view. */
   pitch?: number;
   bays?: number;
@@ -391,90 +401,301 @@ export function paintStairs(c: C2, R: Rig, top: Pt, foot: Pt, steps = 24, width 
   c.restore();
 }
 
-/** Colonnade with open windows and two planted galleries. */
-function arcade(c: C2, R: Rig, g: Plan, seed: number) {
+/** Round display case with a lamp in its lid. Set it on the floor at
+ * (0,0). Paint the specimen on the inner base, between the rear struts
+ * and the glass reflections. The clip keeps its light inside the case. */
+export function paintVitrine(
+  c: C2,
+  R: Rig,
+  w: number,
+  h: number,
+  inside?: (c: C2, w: number, h: number) => void,
+  o: { light?: string; brass?: boolean; part?: 'back' | 'glass' } = {}
+) {
+  if (!(w > 0 && h > 0)) return;
   const k = R.c,
-    top = g.floor - 2.39 * g.pitch,
-    apron = g.floor - 0.74 * g.pitch;
-  const n = Math.ceil(1.19 / g.step);
+    light = o.light ?? k.windowWarm;
+  const r = w / 2,
+    s = Math.min(r, h * 0.43),
+    rise = s * 0.156,
+    rim = s * 0.24;
+  const side = metal(c, R, -r, r, o.brass);
+  c.save();
+  // The hardware stroke straddles the edge. Keep that last half
+  // stroke off the next cell when the case lives on a shared sheet.
+  c.clip(rr(-r, -h, w, h, 0));
+  c.translate(0, -rim - rise);
+  const top = -h + 2 * (rim + rise);
+  if (o.part !== 'glass') {
+    const ring = (y: number, below: boolean) => {
+      const sign = below ? -1 : 1;
+      band(c, 0, y, r, rise, rim, side, below ? k.structDeep : k.metal, k.metalLit, below);
+      band(c, 0, y + sign * rim * 0.63, r, rise, rim * 0.12, k.rackGroove, k.rack, light, below, r);
+      for (let i = -4; i <= 4; i++) {
+        const a = i * 0.315,
+          x = Math.sin(a),
+          v = y + sign * (rise * Math.cos(a) + 0.33 * rim);
+        c.fillStyle = css(k.bezel, 0.7);
+        c.fillRect(r * x - 0.027 * s, v - 0.12 * rim, 0.054 * s, 0.24 * rim);
+        c.fillStyle = i % 3 ? light : k.slot;
+        c.fillRect(r * x - 0.017 * s, v - 0.07 * rim, 0.034 * s, 0.14 * rim);
+      }
+    };
+    ring(0, false);
+    c.fillStyle = side;
+    c.fill(ell(0, 0, 0.92 * r, 0.9 * rise));
+    c.fillStyle = k.rackGroove;
+    c.fill(ell(0, 0, 0.851 * r, 0.789 * rise));
+    for (const x of [-0.72, 0.45, 0.82]) {
+      const v = rise * 0.91 * Math.sqrt(1 - x * x);
+      c.fillStyle = side;
+      c.fillRect(x * r, top, 0.033 * s, -top - v);
+      c.fillStyle = css(k.metalLit, 0.546);
+      c.fillRect(x * r, top, 0.013 * s, -top - v);
+    }
+    ring(top, true);
+    c.fillStyle = light;
+    c.fill(ell(0, top, r * 0.84, rise * 0.91));
+    c.fillStyle = k.lampLight;
+    c.fill(ell(0, top, r * 0.568, rise * 0.547));
+    c.save();
+    c.clip(rr(-0.92 * r, top + rise, 1.84 * r, -top, rise));
+    pool(c, 0, top, 1.33 * r, -top * 1.21, light, 0.64);
+    inside?.(c, 1.84 * r, -top - rise);
+    c.restore();
+  }
+  if (o.part !== 'back') {
+    const face = new Path2D();
+    face.ellipse(0, top, r * 0.932, rise * 0.927, 0, Math.PI, 0, true);
+    face.ellipse(0, 0, r * 0.932, rise * 0.927, 0, 0, Math.PI);
+    face.closePath();
+    c.clip(face);
+    c.fillStyle = lgrad(c, -r, 0, r, 0, [
+      [0, css(k.paper, 0.56)],
+      [0.12, css(k.holo, 0.11)],
+      [0.15, css(k.paper, 0.47)],
+      [0.18, css(k.paper, 0.09)],
+      [0.44, css(k.tower, 0.054)],
+      [0.78, css(light, 0.14)],
+      [0.8, css(k.paper, 0.52)],
+      [0.86, css(k.paper, 0.44)],
+      [0.87, css(k.tower, 0.13)],
+      [1, css(light, 0.7)],
+    ]);
+    c.fillRect(-r, top, w, rise - top);
+    for (const x of [-0.932, -0.64, 0.732, 0.902]) {
+      c.fillStyle = side;
+      c.fillRect(x * r, top, 0.03 * r, rise - top);
+      c.fillStyle = css(k.paper, 0.84);
+      c.fillRect(x * r, top, s * 0.009, rise - top);
+    }
+    c.strokeStyle = css(light, 0.63);
+    c.lineWidth = 0.037 * s;
+    c.stroke(face);
+  }
+  c.restore();
+}
+
+/** A tangent at the middle of the storey keeps the furniture close
+ * to the floor. Leave the corners behind the landing. A bay can be
+ * replaced without moving the next one or changing its seed. */
+function fillBay(
+  c: C2,
+  R: Rig,
+  g: Plan,
+  o: GalleryOptions,
+  stock: Bay,
+  x: number,
+  w: number,
+  row: number,
+  col: number,
+  id: number,
+  lamps?: Lamp[]
+) {
+  const t = g.floor - (row + 1) * g.pitch,
+    y = t + g.pitch,
+    mid = t + 0.5 * g.pitch;
+  const slope = (g.project(x + w, mid) - g.project(x, mid)) / w;
+  const top = Math.min(g.project(x, t), g.project(x + w, t) - w * slope);
+  const h = Math.max(g.project(x, y), g.project(x + w, y) - w * slope) - top + 9;
+  c.save();
+  c.translate(x, top);
+  c.transform(1, slope, 0, 1, 0, 0);
+  let choice: boolean | Bay | void = false;
+  if (o.bay) {
+    c.save();
+    c.scale(w / 300, h / 320);
+    c.clip(rr(0, 0, 300, 320, 0));
+    choice = o.bay(c, row, col, id);
+    c.restore();
+  }
+  if (choice !== true) {
+    const lights = bay(c, R, choice || stock, id, w, h);
+    if (lamps) for (const p of lights) lamps.push({ ...p, x: x + p.x, y: top + slope * p.x + p.y });
+  }
+  c.restore();
+}
+
+/** The curved sill crosses the window. Below it, space for the view
+ * between free standing bays at the foot of each mullion. */
+function arcade(c: C2, R: Rig, g: Plan, seed: number, o: GalleryOptions) {
+  const k = R.c,
+    top = g.floor - 2.02 * g.pitch,
+    apron = g.floor - 0.84 * g.pitch;
+  const [left, right] = o.opening ?? [g.cx - 198, g.cx + 713];
+  if (!(left < right && Number.isFinite(left + right)))
+    throw Error('Give the left and right sides of the opening in that order');
+  const n = Math.ceil(1.19 / g.step),
+    unit = clamp(g.pitch / 384, 0.38, 1.54);
+  const gear = { ...R, c: { ...k, struct: k.rack, structDeep: k.rackGroove, structLit: k.metalLit } };
+  ribbon(c, g, -520, 520 + top, k.deck);
+  ribbon(c, g, top - 57, 8, k.wallShade);
+  ribbon(c, g, top - 47, 4, k.wallLit);
+  ribbon(c, g, apron + (g.floor - apron) * 0.58, g.pitch, k.deck);
   for (let i = -n; i <= n; i++) {
     const x = g.edge(i);
-    if (x < -450 || x > 2380) continue;
-    const w = 25 * Math.hypot(1, (x - g.cx) / g.radius);
+    if (x < -450 || x > 2380 || !(i % 2)) continue;
+    const w = 16 * Math.hypot(1, (x - g.cx) / g.radius);
     // The sun strikes just the inward edge of each mullion.
     c.fillStyle = lgrad(c, x - w, 0, x + w, 0, [
       [0, k.wallShade],
-      [0.17, k.deck],
-      [0.67, k.deck],
-      [0.71, k.structLit],
-      [0.91, k.lampLight],
+      [0.13, k.deck],
+      [0.68, k.deck],
+      [0.7, k.wallLit],
+      [0.97, k.lampLight],
       [1, k.wallShade],
     ]);
-    c.fillRect(x - w, -330, 2 * w, g.floor + 430);
+    c.fillRect(x - w, g.project(x, top), 2 * w, g.project(x, g.floor) - g.project(x, top));
     c.fillStyle = css(k.lampLight, 0.27);
-    c.fillRect(x + w, -330, 5, g.floor + 430);
+    c.fillRect(x + w, g.project(x, top), 5, g.project(x, g.floor) - g.project(x, top));
   }
-  ribbon(c, g, -520, 520 + top, k.deck);
   landing(c, R, g, top, true, seed);
-  for (const side of [-1, 1]) {
-    const x0 = side < 0 ? -470 : g.cx + 660,
-      x1 = side < 0 ? g.cx - 217 : 2390;
-    c.save();
-    c.clip(rr(x0, -320, x1 - x0, g.floor + 540, 52));
-    ribbon(c, g, -480, 480 + g.floor, mixs(k.deck, k.woodDark, 0.42));
-    for (const y of [g.floor - 1.84 * g.pitch, apron]) {
-      for (let i = 0; i < 5; i++) {
-        const x = lerp(x0, x1, (i + 0.2) / 5),
-          w = (x1 - x0) * 0.156;
-        c.save();
-        c.translate(x, g.project(x, y) - 5);
-        c.fillStyle = k.structLit;
-        c.fill(rr(-16, -337, w + 30, 369, 31));
-        c.fillStyle = k.wallShade;
-        c.fill(rr(-9, -310, w + 17, 327, 12));
-        if (i % 3) paintRack(c, R, w, 304, { seed: seed + 53 * i, d: 5, strip: 'none', rows: 3 });
-        else {
-          c.fillStyle = k.wallLit;
-          c.fill(rr(0, -290, w, 310, 12));
-          c.fillStyle = css(k.structLit, 0.46);
-          c.fillRect(8, -285, 12, 290);
-          c.fillStyle = k.lampLight;
-          c.fill(ell(w * 0.5, -271, w * 0.28, 9));
-          c.translate(w * 0.52, 0);
-          paintSmallPlant(c, R, 2.1, seed + i);
-        }
-        c.restore();
-      }
-      landing(c, R, g, y, true, seed);
-      for (let i = 0; i < 32; i++) {
-        const x = lerp(x0, x1, hash(seed + Math.round(y), i)),
-          s = 0.31 + 0.63 * hash(seed + 7, i);
-        c.save();
-        c.translate(x, g.project(x, y) - 1);
-        paintSmallPlant(c, R, s, seed + i, i % 7 === 0 ? 3 : 0);
-        c.restore();
+  landing(c, R, g, apron, true, seed);
+  for (const side of [-1, 1] as const) {
+    const edge = clamp(side < 0 ? left : right, -470, 2390);
+    const inner = edge + side * unit * 329;
+    const count = Math.max(0, Math.ceil((side > 0 ? 2390 - inner : inner + 470) / (unit * 286)));
+    if (edge === (side < 0 ? -470 : 2390)) continue;
+    for (let row = 0; row * g.pitch < g.floor + 330; row++) {
+      for (let j = 0; j < count; j++) {
+        const column = side * (j + 1),
+          id = seed + row * 131 + column;
+        const w = 286 * unit,
+          x = inner + (side > 0 ? j : -j - 1) * w;
+        fillBay(c, gear, g, o, 'racks', x, w, row, column, id);
       }
     }
-    c.restore();
+    // Sunlit piers run behind the cantilevers.
+    for (let j = 0; j < count; j++) {
+      const x = inner + j * side * unit * 286;
+      c.save();
+      c.translate(x, 0);
+      c.scale(-side * unit, 1);
+      c.fillStyle = lgrad(c, -23, 0, 23, 0, [
+        [0, k.wallShade],
+        [0.28, k.wallLit],
+        [0.66, k.wallLit],
+        [0.67, k.deckLit],
+        [0.91, k.deckLit],
+        [1, k.deck],
+      ]);
+      c.fillRect(-23, -330, 46, g.project(x, g.floor) + 330);
+      c.restore();
+    }
+    const rx = 196 * unit;
+    for (let j = 0; j <= count; j++) {
+      const x = edge + side * (rx + j * rx * 1.52);
+      const y = g.project(x, g.floor - (1.259 + 0.127 * j) * g.pitch),
+        ry = clamp((g.horizon - y) * 0.093, 0, 54);
+      const id = seed + j * 705 + side * 11;
+      c.save();
+      c.translate(x, y);
+      const foot = g.project(x, g.floor) - y;
+      const th = 47 * unit;
+      c.fillStyle = k.wallShade;
+      c.fill(ell(0, th, rx, ry));
+      c.fillStyle = mixs(k.wallShade, k.deck, 0.45);
+      c.fill(ell(0, th, rx * 0.86, 0.74 * ry));
+      for (let a = -2; a <= 2; a++) {
+        const u = a * 0.38;
+        c.fillStyle = k.lampLight;
+        c.fill(ell(rx * u, th - ry * 0.32 * Math.sqrt(1 - u * u), 21 * unit, 6 * unit));
+      }
+      for (const u of [-0.61, 0.61]) {
+        const w = 0.147 * rx;
+        c.save();
+        c.translate(u * rx, 0);
+        c.scale(-side, 1);
+        c.fillStyle = lgrad(c, -w, 0, w, 0, [
+          [0, k.wallShade],
+          [0.23, k.deck],
+          [0.61, k.wallLit],
+          [0.63, k.deckLit],
+          [0.88, k.deckLit],
+          [1, k.deck],
+        ]);
+        c.fillRect(-w, th, w * 2, foot - th);
+        c.fillStyle = css(k.woodDark, 0.3);
+        c.fillRect(-w, th, w * 2, w);
+        band(c, 0, th + 9 * unit, w * 1.083, 0.22 * w, 13 * unit, k.deck, k.wallShade, k.lampLight, true);
+        c.restore();
+      }
+      // Shrubs behind glass and vines spilling over the near edge.
+      for (let b = 0; b < 9; b++) {
+        const u = -0.82 + 0.205 * b;
+        c.save();
+        c.translate(u * rx, -ry * Math.sqrt(1 - u * u));
+        paintCrown(c, R, (17 + hash(id, b) * 36) * unit, { seed: id + b, base: k.leafTeal, lit: k.leafLit });
+        c.restore();
+      }
+      if (j === 0 && o.display !== false) {
+        c.save();
+        c.translate(side * rx * 0.1, -ry);
+        paintVitrine(c, R, 163 * unit, 222 * unit, (q, w, h) => {
+          if (o.display) return o.display(q, w, h, side);
+          q.fillStyle = k.leafTeal;
+          q.fillRect(-0.017 * w, -0.71 * h, 0.036 * w, 0.73 * h);
+          for (let b = 0; b < 7; b++) {
+            const a = b === 6 ? 0 : (b % 2 ? 1 : -1) * (1 - 0.051 * b);
+            paintLeaf(q, 0, -(b * 0.109 + 0.027) * h, 0.282 * h, w * 0.087, a, k.leafTeal, { lit: k.leafTealLit });
+          }
+        });
+        c.restore();
+      }
+      paintBalcony(
+        c,
+        { ...R, c: { ...k, struct: mixs(k.metalLit, k.tower, 0.26), structLit: k.wallLit } },
+        { cx: 0, y: 0, rx, ry: -ry, th, rail: true, glowUnder: true }
+      );
+      if (j > 0) {
+        c.translate(-side * rx * 0.64, -ry * 0.8);
+        paintSmallPlant(c, R, unit, id, 3);
+        c.translate(-side * rx * 0.192, ry * 0.23);
+        paintSmallPlant(c, R, 0.764 * unit, id + 64, 2);
+      }
+      c.restore();
+    }
   }
-  ribbon(c, g, apron, g.floor - apron + 140, k.deck);
+  if (!(o.workstations ?? !o.bay)) return;
   for (let i = -n; i <= n; i++) {
     const x = g.edge(i),
       w = g.edge(i + 1) - x;
-    if (w < 8 || x > 2390 || x + w < -470) continue;
-    const y = g.project(x, apron);
+    if (w <= 0 || x > 2390 || x + w < -470) continue;
+    const y = g.project(x, g.floor);
     c.save();
     c.translate(x, y);
-    c.transform(1, (g.project(x + w, apron) - y) / w, 0, 1, 0, 0);
-    c.fillStyle = k.structLit;
-    c.fill(rr(18, 51, w - 29, g.pitch, 37));
-    c.fillStyle = mixs(k.structDeep, k.tower, 0.49);
-    c.fill(rr(29, 64, w - 55, g.pitch, 31));
-    for (let j = 1; j < 5; j++)
-      strip(c, w * 0.17, 76 + j * 30, w * (0.21 + 0.48 * hash(i, j)), 6, k.windowWarm, k.lampLight);
+    c.transform(1, (g.project(x + w, g.floor) - y) / w, 0, 1, 0, 0);
+    c.translate(0.46 * w, -3);
+    const width = Math.min(w * 0.89, 290 * unit);
+    paintWorkstation(c, R, width, {
+      seed: seed + i,
+      screens: i % 3 === 0 ? 1 : i % 3 === 1 ? 3 : 2,
+      shift: width * 0.17 * Math.sin(-i * g.step),
+      chair: hash(seed + 581, i) < 0.34,
+      plant: hash(seed, i) < 0.42,
+    });
     c.restore();
   }
-  landing(c, R, g, apron, true, seed);
 }
 
 /** A polished floor with radial seams. The scene can put its own
@@ -602,6 +823,8 @@ export class Gallery {
     const k = R.c,
       res = o.res ?? 1;
     this.floor = g.floor;
+    if (!Number.isFinite(o.floorDepth ?? 650) || (o.floorDepth ?? 650) < 0)
+      throw Error('Give a finite, non-negative floor depth');
     const stairs = o.stairs ?? (which === 'racks' ? 1 : false);
     this.wall = bakeAt(
       2840,
@@ -609,7 +832,7 @@ export class Gallery {
       460,
       300,
       (c) => {
-        if (which === 'open') arcade(c, R, g, seed);
+        if (which === 'open') arcade(c, R, g, seed, o);
         else {
           const n = Math.ceil(1.15 / g.step);
           c.fillStyle = k.structDeep;
@@ -624,28 +847,7 @@ export class Gallery {
               const id = seed + row * 131 + i;
               const stock =
                 which === 'racks' || hash(seed, id) <= (which === 'lab' ? 0.24 : row === 0 ? 0.81 : 0.53) ? 'racks' : which;
-              // A tangent at the middle of the storey keeps tables close
-              // to the floor. Leave the corners behind the landing.
-              const t = y - g.pitch,
-                mid = y - 0.5 * g.pitch;
-              const height = g.project(x + w * 0.5, y) - g.project(x + w * 0.5, t);
-              const slope = (g.project(u, mid) - g.project(x, mid)) / w;
-              const top = Math.min(g.project(x, t), g.project(u, t) - w * slope);
-              const extra = Math.max(g.project(x, y), g.project(u, y) - w * slope) - top - height;
-              c.save();
-              c.translate(x, top);
-              c.transform(1, slope, 0, 1, 0, 0);
-              const custom = o.bay;
-              if (custom) {
-                c.save();
-                c.scale(w / 300, (height + extra + 9) / 320);
-                c.clip(rr(0, 0, 300, 320, 0));
-              }
-              const choice = custom?.(c, row, i, id);
-              if (custom) c.restore();
-              const lights = choice === true ? [] : bay(c, R, choice || stock, id, w, height + extra + 9);
-              c.restore();
-              for (const p of lights) this.lights.push({ ...p, x: x + p.x, y: top + slope * p.x + p.y });
+              fillBay(c, R, g, o, stock, x, w, row, i, id, this.lights);
             }
             landing(c, R, g, y, false, seed + row);
           }
@@ -664,7 +866,7 @@ export class Gallery {
     const first = g.floor - (o.furnish ? 570 : 205);
     this.deck = bakeAt(
       2840,
-      g.floor - first + 650,
+      g.floor - first + (o.floorDepth ?? 650),
       460,
       -first,
       (c) => {
