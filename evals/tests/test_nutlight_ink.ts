@@ -1493,6 +1493,30 @@ try {
           st.end();
           samples++;
         }
+      // The same guard also covers a painted card. The outer curled
+      // finger can be closer than the tip on the way to a high switch.
+      for (const face of [-1, 1]) {
+        const o = { view: 'front', face }, x = 204 * face, y = -285;
+        const wall = new N.Solid([Math.min(x, x + 42 * face), -348], [Math.max(x, x + 42 * face), -66]);
+        for (let i = 0; i <= 60; i++) {
+          const u = i / 60;
+          const base = { ...N.POSE.stand, lean: .11, turn: 1, pointN: N.smootherstep(.18, .88, u), reachK: 1.36 };
+          const p = N.pin(actor, [0, 0], base, [x, y], o, { weight: u, normal: [-face, 0] });
+          st.begin(out);
+          card.draw(st, actor, p, o);
+          const hit = wall.ink(renderer, card);
+          if (hit) throw Error('finger or sleeve through switch ' + [face, i, hit.depth, ...hit.point]);
+          if (i === 60) {
+            let d = Infinity;
+            card.inspect(renderer, [x - 5, y - 4], [x + 5, y + 4], (u, v) => {
+              d = Math.min(d, Math.hypot(u - x, v - y));
+            });
+            gap = Math.max(d, gap);
+          }
+          st.end();
+          samples++;
+        }
+      }
       // On a rise without an explicit step the haunch can lift
       // off the toes. Look for a connected band in every row from
       // the sole to the hip, on each foot, with shadows turned off.

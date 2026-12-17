@@ -312,7 +312,9 @@ c.restore()
   `Solid.surface` or an `Attachment.edge` to guard the approach. Add `pad:true` to curl the
   fingers down on the surface. In profile the torso follows the first pad,
   keeping the heels still. The elbow can turn toward the viewer to ease the
-  wrist while the fingers stay flat. Pin the other hand with `joint:'tipF'`
+  wrist while the fingers stay flat. From the front, the shoulder rolls back
+  for a close mark and the projected elbow clears the plane as the paw swings.
+  Pin the other hand with `joint:'tipF'`
   on the resulting pose. Set `brace:false` to keep the torso where you put
   it and `armN.upper` or `armF.upper` to specify the foreshortening yourself.
   A target high behind a shoulder can still force a fold. Check the arms and

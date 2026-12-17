@@ -76,6 +76,10 @@ function spatial(actor: N.Squirrel, card: N.Cutout, button: N.Support, t: number
   too far. Move the stance or the mark, lean in, or let the first shoulder follow with `brace:true`.
   Keep the second shoulder from moving the first grip. Use `joint:'tipF'` for the far hand.
   A plain point gives position only. An edge also aims the wrist and guards the approach.
+  From the front, start clear of the surface and give `pin` the whole rise and release.
+  Turn out the index with `pointN:smootherstep(.18,.88,weight)` or `pointF` as you reach.
+  A broad hand gets extra room while turning. Set `clearance` in drawing units to choose
+  the gap yourself. It closes with the remaining weight.
   `pad:true` rests curled fingers along that edge. `pad:1` or `-1` picks the tangent.
   For a finite table lip, `via:[0,-40]` steers the approach instead of keeping the hand above
   the extended plane. `via:{ clear:[-90,-65], over:[20,-60] }` gives two offsets from the mark.

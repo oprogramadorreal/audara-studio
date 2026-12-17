@@ -455,7 +455,7 @@ export function pin(
     tolerance = 0.5,
     normal,
     via,
-    clearance = 35 * Math.abs(o.scale ?? 1),
+    clearance,
   }: {
     joint?: 'tip' | 'tipF' | 'grip' | 'gripF';
     /** Set the fingers flat on the surface. Choose the tangent in
@@ -470,7 +470,7 @@ export function pin(
     /** Optional direction for the fingers, e.g. across a grip. */
     toward?: Pt;
     /** Radians to either side of the forearm for an aimed grip, or
-     * the target bend of a resting pad (1.29). PI keeps the length. */
+     * the target bend of a pad or front touch (1.29). PI keeps the length. */
     wristLimit?: number;
     weight?: number;
     tolerance?: number;
@@ -479,6 +479,7 @@ export function pin(
      * Replaces the infinite plane clearance, retaining the pad angle. */
     via?: Approach;
     normal?: Pt;
+    /** Room as the hand swings, in drawing units. Tapers to zero on contact. */
     clearance?: number;
   } = {}
 ): SqPose {
@@ -526,7 +527,7 @@ export function pin(
   if (toward) {
     if (!Math.hypot(...toward)) throw Error('Give distinct points for the two grips');
     const angle = Math.atan2(toward[1], face * toward[0]) - side * (Math.PI / 4);
-    const aim = { angle, weight: 1, ...(flat ? { pad: flat } : {}) };
+    const aim = { angle, weight: 1, ...(side ? { pad: flat } : {}) };
     p = far ? { ...p, touchF: aim } : { ...p, touchN: aim };
   }
   if (brace) {
@@ -547,6 +548,16 @@ export function pin(
     aim.weight = weight;
   }
   const result = !weight ? p : far ? { ...p, reachF: h.pt, reachFw: weight } : { ...p, reachN: h.pt, reachNw: weight };
+  if (normal && !via && o.view === 'front' && !handle) {
+    // The front view keeps the pose's foreshortening as the hand
+    // turns. Carry the constraint through to that projection.
+    const palm = far ? result.touchF! : result.touchN!;
+    const scale = o.scale ?? 1;
+    const nx = face * normal[0] / len, ny = normal[1] / len;
+    const offset = ((at[0] - origin[0]) * normal[0] + (at[1] - origin[1]) * normal[1]) / (len * scale);
+    palm.guard = { nx, ny, offset, clearance: clearance === undefined ? undefined : clearance / scale };
+    return result;
+  }
   if (normal && !via && weight < 1) {
     const nx = normal[0] / len,
       ny = normal[1] / len;
@@ -557,7 +568,8 @@ export function pin(
     // the hand turns into its final angle. Allow for that sweep too.
     const [wx, wy] = far ? j.wristF : j.wristN;
     const swing = flat ? Math.atan2(y - wy, face * (x - wx)) - (far ? p.touchF! : p.touchN!).angle : 0;
-    const stop = (1 - weight) * clearance + 28 * Math.abs(o.scale ?? 1) * Math.abs(flat * Math.sin(swing));
+    const scale = Math.abs(o.scale ?? 1);
+    const stop = (1 - weight) * (clearance ?? 35 * scale) + 28 * scale * Math.abs(flat * Math.sin(swing));
     // Smoothly turn the arc onto the approach, shrinking the round-off
     // as the finger lands. Retain its free motion along the surface.
     const d = stop - gap,

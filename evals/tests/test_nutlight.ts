@@ -1790,6 +1790,37 @@ if (project) {
     prev=j.tip; pe=j.elbowN;
   }
   assert.ok(step<11 && elbow<7,'the stop should not pop a joint to the mark');
+  // A front-on arm swings toward the lens. When it reaches a wall
+  // early it used to pop from a foreshortened pose to full length.
+  // Check the whole curve in both facings, including the release.
+  for (const face of [-1,1]) for (const id of ['N','F']) for (const turn of [0,1]) {
+    const o = { view:'front', face, scale:.83 };
+    const sign = id === 'N' ? face : -face, joint = id === 'N' ? 'tip' : 'tipF';
+    const origin = [230,433];
+    const base = { ...POSE.stand, turn, lean:.11, reachK:1.36, reachKF:1.36 };
+    const [sx,sy] = actor.joints(...origin,base,o)['shoulder'+id];
+    for (const [dx,dy] of [[86,-148],[105,-49],[140,58]]) {
+      const x = sx + sign*dx*o.scale, y = sy + dy*o.scale;
+      const wall = new Solid([sign<0 ? x-90 : x, -70],[sign<0 ? x : x+90, 500]);
+      let prev, last;
+      for (let i=0; i<=240; i++) {
+        const u = (120-Math.abs(120-i))/120;
+        const p = { ...base, ['point'+id]:smootherstep(.18,.88,u) };
+        const pose = pin(actor,origin,p,[x,y],o,{weight:u,joint,normal:[-sign,0]});
+        const {joints:j,parts} = actor.guides(...origin,pose,o);
+        assert.deepEqual(checkArms(j,prev),[]);
+        const arm = armOf(j,id);
+        if (last) {
+          assert.ok(Math.abs(arm.fore-last.fore)<5*o.scale && Math.abs(arm.upper-last.upper)<6*o.scale);
+          assert.ok(dist(j[joint],prev[joint])<7*o.scale);
+        }
+        if (u===1) close(dist(j[joint],[x,y]),0);
+        const side = parts.filter(v=>v.name.endsWith(id)&&/^(arm|forearm|paw|finger|tip)/.test(v.name));
+        assert.deepEqual(wall.crossings(side),[]);
+        prev=j; last=arm;
+      }
+    }
+  }
   for (const view of ['side','front']) for (const face of [-1,1]) {
     const o = {view,face,scale:1.46};
     for (const joint of ['grip','gripF','tip','tipF']) {
