@@ -489,6 +489,49 @@ export class DepthStage extends Stage {
     return width;
   }
 
+  /** Rehearsal. How much to enlarge the painted rectangle around
+   * its anchor to fill a region of the picture. A result above 1
+   * exposes an edge. Infinity means no enlargement can cover it.
+   * Test after view(), taking the maximum over the entire move. */
+  coverScale(
+    back: Piece | Cutout,
+    [x, y, w, h]: readonly [number, number, number, number] = [0, 0, this.ctx.W, this.ctx.H]
+  ) {
+    if (!(w > 0 && h > 0 && Number.isFinite(x + y + w + h))) throw Error('Use a finite, positive screen rectangle');
+    const piece = back instanceof Cutout ? back.mesh : back;
+    const g = piece.geometry;
+    piece.updateWorldMatrix(true, false);
+    if (!g.boundingBox) g.computeBoundingBox();
+    const { min, max } = g.boundingBox!;
+    // A placed drawing's transparent texture padding can't cover sky.
+    const art = this.placedArt.get(g);
+    if (!art && !(back instanceof Cutout)) throw Error('Use a placed drawing or a cutout');
+    const l = art ? art.ax : -min.x,
+      r = art ? 1 - art.ax : max.x;
+    const b = art ? ((1 - art.ay) * art.h) / art.w : -min.y,
+      t = art ? (art.ay * art.h) / art.w : max.y;
+    if (Math.min(l, b, r, t) < 0) throw Error('Place the anchor inside the art before fitting');
+    // Send four rays into paper space. Using -1 for their view Z
+    // gives the distance along the optical axis at each intersection.
+    const m = this.frame.copy(piece.matrixWorld).invert().multiply(this.eye.matrixWorld).elements;
+    const p = this.eye.projectionMatrix.elements;
+    let scale = 0;
+    for (let i = 0; i < 4; i++) {
+      const u = ((2 * (x + (i & 1) * w)) / this.ctx.W - 1 + p[8]) / p[0];
+      const v = (1 - (2 * (y + (i >> 1) * h)) / this.ctx.H + p[9]) / p[5];
+      const d = -m[14] / (u * m[2] + v * m[6] - m[10]);
+      if (!(d > this.eye.near && d < this.eye.far)) return Infinity;
+      const a = m[12] + d * (u * m[0] + v * m[4] - m[8]),
+        c = m[13] + d * (u * m[1] + v * m[5] - m[9]);
+      const dx = a < 0 ? l : r,
+        dy = c < 0 ? b : t;
+      if ((a && !dx) || (c && !dy)) return Infinity;
+      if (a) scale = Math.max(scale, Math.abs(a) / dx);
+      if (c) scale = Math.max(scale, Math.abs(c) / dy);
+    }
+    return scale;
+  }
+
   /** Transfer a free drawing to a hand without changing the picture.
    * Call after positioning both. Pass the result to grasp in cutout
    * coordinates and hide the free copy while the actor draws it. */

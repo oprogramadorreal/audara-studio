@@ -98,6 +98,13 @@ export default class Library extends Scene {
   with the top towards −Z. Give a `normal` for a ramp. `fixed` leaves the orientation to you.
   Keep fixed drawings facing into the shot through the whole move. A single sheet has no thickness
   at a grazing angle. Change the view drawn on a character before a turn would show the sheet edge.
+- To check a sky or window for exposed edges, call `st.coverScale(back)` after each camera pose in
+  rehearsal. Pass the mesh from `place` or the card from `drawing`. A value over 1 means the frame
+  reaches past the painting. Multiply its width at setup by the highest value in the shot plus a
+  small margin. Keep that size fixed through the move. Infinity means a corner misses the plane
+  or the anchor leaves no room on that side. Move or turn the art. For a window pass
+  `[x, y, w, h]` in logical screen pixels as a second argument. This checks the rectangle to the
+  edge of the drawing, excluding padding. Check transparent areas and sight lines in the render.
 - `st.world` is a Three scene. To put a group on a deck, add a `THREE.Group` to it and parent the
   meshes (including `card.mesh`) to the group. Place them in deck coordinates. Keep the parent's
   scale uniform. Every sample, including the first sample after a seek, set the group's transform,

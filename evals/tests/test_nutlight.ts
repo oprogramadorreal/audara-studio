@@ -2218,6 +2218,42 @@ if (project) {
   const flag=stage.place(art,1,[1,2,3],{facing:'camera'});
   assert.equal(tower.geometry,flag.geometry);
   assert.equal(tower.material,flag.material);
+  // A fixed painted rectangle seen through an orbit. Independent
+  // three.js ray casts in parent space include a moving crop.
+  const sky = stage.place({...art,ax:.38,ay:.54,pad:52}, 36, [1,1,-13], {facing:'fixed',backdrop:true});
+  const mast = new T.Group();
+  stage.world.add(mast); mast.add(sky);
+  for(let i=0;i<=90;i++){
+    const k=i/90;
+    mast.rotation.set(.073*k,.21-.39*k,.013*k);
+    mast.scale.set(1.21-k*.33,.93+.3*k,1);
+    sky.position.z=-13+2*k;
+    stage.view([-1.4+2.88*k,2.23-.76*k,5], [.42-k,1.03,0], 29+11*k);
+    const rect = [812*k, 230*(1-k), 1081, 639];
+    const actual = stage.coverScale(sky,rect);
+    const ray = new T.Raycaster();
+    const plane = new T.Plane(new T.Vector3(0,0,1),0).applyMatrix4(sky.matrixWorld);
+    let required=0;
+    for(let j=0;j<4;j++){
+      ray.setFromCamera({x:(rect[0]+(j&1)*rect[2])/960-1,y:1-(rect[1]+(j>>1)*rect[3])/540},stage.eye);
+      const q=sky.worldToLocal(ray.ray.intersectPlane(plane,new T.Vector3()));
+      required=Math.max(required,q.x/(q.x<0?-.38:.62),q.y/(.75*(q.y<0?-.46:.54)));
+    }
+    close(actual,required);
+    assert.ok(stage.coverScale(sky)>=actual-1e-8);
+    assert.equal(actual<1,required<1);
+  }
+  stage.view([0,.37,6],[0,.37,0]);
+  close(stage.coverScale(backdrop),2*48*Math.tan(17*Math.PI/180)/(72*9/16));
+  close(stage.coverScale(backdrop,[480,270,960,540]),.5*stage.coverScale(backdrop));
+  assert.throws(()=>stage.coverScale(backdrop,[0,0,0,0]),/rectangle/);
+  stage.view([0,1,1],[0,1,2]);
+  assert.equal(stage.coverScale(backdrop),Infinity);
+  stage.view([0,1,1],[2,1,1]);
+  assert.equal(stage.coverScale(backdrop),Infinity);
+  stage.view([0,0,6],[0,0,0]);
+  assert.equal(stage.coverScale(tower),Infinity);
+  stage.view([0,1,6],[0,1,0]);
   // Validate the full list before hiding any individual draws.
   assert.throws(()=>stage.batch([]),/distinct/);
   assert.throws(()=>stage.batch([tower,tower]),/distinct/);
