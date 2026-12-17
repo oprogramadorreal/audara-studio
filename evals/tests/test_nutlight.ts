@@ -81,6 +81,23 @@ const close = (actual: number, expected: number, tol = 1e-6) =>
       close(distance(point(u === .277 ? .72 : u,v === .277 ? .72 : v)),0);
     }
     assert.deepEqual(glass.edge(183,251,.27),glass.edge(183,251,.27,'top'));
+    // The light sits on the very same angled glass as the fingers.
+    const bars = [];
+    let dots = 0;
+    const stage = {sprite(){},glow(){dots++},rect(...p){bars.push(p)}};
+    glass.draw(stage,183,251,0,{spill:.5,power:0});
+    assert.equal(dots,0);
+    assert.equal(bars.length,0);
+    glass.draw(stage,183,251,0,{spill:.5,power:.7,alpha:.8});
+    assert.equal(bars.length,1);
+    const [x,y,w,,,opts]=bars[0];
+    for(const dir of [-1,0,1]) {
+      const dx = .5*w*dir*Math.cos(opts.rot);
+      const dy = .5*w*dir*Math.sin(opts.rot);
+      const p = point(.5+dx/355,1);
+      close(x+dx,p[0]); close(y+dy,p[1]);
+    }
+    close(opts.alpha,.56);
   }
   const {Exhibit} = await import(path.join(dir, 'kit/exhibit.ts'));
   const art = {w: 48,h: 90};

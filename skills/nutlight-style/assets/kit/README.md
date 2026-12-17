@@ -406,6 +406,9 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
 - `new Panel(R,w,h,{diagram,slant,tilt,frost})` puts a diagram on angled glass. For your own
   content pass `draw(c)` in the options, from top left. `panel.draw(st,x,y,t)` centres the
   glass. `panel.point(x,y,u,v)` finds a position on it in shares from left and top.
+  For a panel on a desk try `panel.draw(st,x,y,t,{gain:1.4,spill:.45,power:on})`.
+  Gain brightens the print. Power varies the indicator lights and the optional spill along
+  the bottom edge, including on custom glass. The same strokes follow the slant and tilt.
   Use `panel.edge(x,y,.41)` as the mark in `pin` with `pad:true` to rest fingers on
   the sloping top. For another rim, add `'left'`, `'right'` or `'bottom'` after the fraction.
   Keep the fingers clear of rounded corners.

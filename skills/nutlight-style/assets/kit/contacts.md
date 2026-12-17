@@ -129,6 +129,11 @@ N.rehearse(0, 2.5, (t, check) => {
   For a custom test without the automatic checks use `actor.guides(x,y,pose,draw)`.
   Compare two actors with `N.overlaps(a,b)`, or `N.overlaps(a,b,cardA,cardB)` for guides local
   to different sheets. An overlap in the picture can be clear in space.
+- A paw can clear the cheek while the returning elbow covers it. Where the near forearm
+  should stay clear, try `const arm = parts.filter(b => b.name === 'forearmN')` and
+  `const face = parts.filter(b => b.name === 'head' || b.name === 'muzzle')`.
+  In the rehearsal callback, `if (N.overlaps(arm, face).length) return 'forearm over face'`.
+  Change the approach or the lean to leave room. Skip that check for a deliberate overlap.
 - A solid tests entry into the open interior. Tangency is clear. `bounds` includes the hidden
   roots of limbs and approximates the ink. Add gear and loose props. For a suspect contact,
   on a test render call `solid.ink(this.ctx.renderer, card)` just after `card.draw`. This reads

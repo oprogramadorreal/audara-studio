@@ -449,11 +449,33 @@ export class Panel {
         return { point: this.point(x, y, 1, t), normal: [1, -skew] };
     }
   }
-  draw(st: Stage, x: number, y: number, t: number, o: DrawOpts & { power?: number } = {}) {
+  /** Power drives the indicators. Gain brightens the printed glass
+   * itself, including a custom display. On a table, spill lights up
+   * the bottom edge and the surface underneath it. */
+  draw(st: Stage, x: number, y: number, t: number, o: DrawOpts & { power?: number; gain?: number; spill?: number } = {}) {
     st.sprite(this.art, x, y, o);
     const a = (o.alpha ?? 1) * clamp(o.power ?? 1);
-    if (!a || this.o.draw) return;
+    if (!a) return;
     const p = (u: number, v: number) => this.point(x, y, u, v);
+    if (o.spill && o.spill > 0) {
+      const [u, v] = p(0.5, 1),
+        tilt = this.o.tilt ?? 0;
+      const scale = Math.sqrt(1 + tilt * tilt),
+        width = this.w * scale;
+      const size = Math.min(this.w, this.h),
+        d = size * 0.095;
+      const glow = { ...o, alpha: a, gain: o.spill, rot: Math.atan(tilt) };
+      st.glow(u, v, 0.66 * width, this.col, { ...glow, ry: 0.09 * size });
+      st.rect(u, v, width - 2 * d, 0.018 * size, this.col, { ...glow, add: 0.83, gain: 2.1 * o.spill });
+      for (let end = -1; end <= 1; end += 2) {
+        const dx = end * (0.5 * this.w - d / scale);
+        const x = u + dx,
+          y = v + tilt * dx;
+        st.glow(x, y, 4 * d, this.col, glow);
+        st.glow(x, y + 2.8 * d, 1.3 * d, this.col, { ...glow, rot: 0, ry: 5.7 * d, alpha: 0.52 * a });
+      }
+    }
+    if (this.o.draw) return;
     if (!this.o.diagram || this.o.diagram === 'orbit') {
       const { x: u, y: v, r } = layout(this.w, this.h, this.o.focus),
         angle = t * 1.31;
