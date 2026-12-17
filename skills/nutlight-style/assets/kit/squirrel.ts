@@ -2310,20 +2310,28 @@ const slimX = (pts: Pt[], slim: number): Pt[] => pts.map(([x, y]) => [x * slim, 
 const pawTone = (f: FurPalette) => { const T = furTones(f); return mixs(T.mid, T.plane, 0.62); };
 /** The dark lines between fingers and toes. */
 const digitTone = (f: FurPalette) => mixs(f.deep, f.lid, 0.3);
+const WEDGE_STEPS = 10;
+const wedgeBack = new Float64Array(2 * (WEDGE_STEPS + 1));
 /** A tapered line (a filled wedge, thickest at `k` of the way, to a point at both ends) through three points: a
  * crease, the line between two fingers. */
 function wedge(a: Pt, m: Pt, b: Pt, w: number, k = 0.45): Path2D {
-  const at = (u: number): Pt => { const v = 1 - u; return [v * v * a[0] + 2 * u * v * m[0] + u * u * b[0], v * v * a[1] + 2 * u * v * m[1] + u * u * b[1]]; };
-  const L: Pt[] = [], R: Pt[] = [], n = 10;
-  for (let i = 0; i <= n; i++) {
-    const u = i / n, p = at(u), q = at(Math.min(1, u + 0.01)), q0 = at(Math.max(0, u - 0.01));
-    const tx = q[0] - q0[0], ty = q[1] - q0[1], m2 = Math.hypot(tx, ty) || 1;
-    const h = 0.5 * w * (u < k ? Math.sin((Math.PI / 2) * (u / k)) : Math.cos((Math.PI / 2) * ((u - k) / (1 - k))));
-    L.push([p[0] - (ty / m2) * h, p[1] + (tx / m2) * h]); R.push([p[0] + (ty / m2) * h, p[1] - (tx / m2) * h]);
-  }
+  // Walk the quadratic once. Its tangent gives the normal directly.
+  // Emit one side as we go and read back the other in reverse.
   const p = new Path2D();
-  L.forEach(([x, y], i) => (i ? p.lineTo(x, y) : p.moveTo(x, y)));
-  for (let i = n; i >= 0; i--) p.lineTo(R[i]![0], R[i]![1]);
+  for (let i = 0; i <= WEDGE_STEPS; i++) {
+    const u = i / WEDGE_STEPS, v = 1 - u;
+    const x = v * v * a[0] + 2 * u * v * m[0] + u * u * b[0];
+    const y = v * v * a[1] + 2 * u * v * m[1] + u * u * b[1];
+    const dx = v * (m[0] - a[0]) + u * (b[0] - m[0]);
+    const dy = v * (m[1] - a[1]) + u * (b[1] - m[1]);
+    const half = .5 * w * (u < k ? Math.sin(Math.PI / 2 * (u / k)) : Math.cos(Math.PI / 2 * ((u - k) / (1 - k))));
+    const h = half / (Math.sqrt(dx * dx + dy * dy) || 1);
+    if (i) p.lineTo(x - dy * h, y + dx * h);
+    else p.moveTo(x, y);
+    wedgeBack[i * 2] = x + dy * h;
+    wedgeBack[i * 2 + 1] = y - dx * h;
+  }
+  for (let i = WEDGE_STEPS; i >= 0; i--) p.lineTo(wedgeBack[i * 2]!, wedgeBack[i * 2 + 1]!);
   p.closePath();
   return p;
 }
