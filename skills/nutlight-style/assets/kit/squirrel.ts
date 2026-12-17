@@ -1431,33 +1431,33 @@ function headLobes(G: FaceGeo) {
 /** The bridge of the nose on a turned head, at height y: the far eye's patch lies beyond it (a gentle bow toward that
  * eye, so the patch shows as a rim round the eye's inner side, never as a patch cut by a straight line). */
 const ridgeX = (G: FaceGeo, y: number) => G.cx + G.ps * (103 - 0.0075 * (y + 90) ** 2) - 12 * G.ps * G.pc;
-/** The skull's edge at G's yaw: its top over x, its far side at height y. */
-function rayEll(ox: number, oy: number, dx: number, dy: number, [ex, ey, a, b, rot = 0]: Lobe): number {
-  const c = Math.cos(rot), s = Math.sin(rot);
-  const px = (ox - ex) * c + (oy - ey) * s, py = -(ox - ex) * s + (oy - ey) * c, qx = dx * c + dy * s, qy = -dx * s + dy * c;
-  const A = (qx * qx) / (a * a) + (qy * qy) / (b * b), B = 2 * ((px * qx) / (a * a) + (py * qy) / (b * b)), C = (px * px) / (a * a) + (py * py) / (b * b) - 1;
-  const D = B * B - 4 * A * C;
-  if (D < 0) return 0;
-  const t = (-B + Math.sqrt(D)) / (2 * A);
-  return t > 0 ? t : 0;
-}
-/** The outline of overlapping ellipses as one closed curve round (ox, oy), a point inside them: where two meet, the
- * crease between them is filled over about `k` units (a smooth maximum), so masses run into each other the way the
- * references' do (a brow dipping into the muzzle), never at a notch. */
-function hullPts(ox: number, oy: number, lobes: Lobe[], k = 10, n = 144): Pt[] {
-  const out: Pt[] = [];
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * TAU, dx = Math.cos(a), dy = Math.sin(a);
-    let r = 0;
-    for (const L of lobes) {
-      const t = rayEll(ox, oy, dx, dy, L);
+// One smooth outline from overlapping ellipses. Its 144 rays never
+// change directions. Rotate the frame once per lobe, then reuse the
+// same squared axes and offset for every intersection in that frame.
+const RAYS = Array.from({ length: 144 }, (_, i): Pt => {
+  const a = (i / 144) * TAU;
+  return [Math.cos(a), Math.sin(a)];
+});
+function hullPts(ox: number, oy: number, lobes: Lobe[], k: number): Pt[] {
+  const radius = new Float64Array(RAYS.length);
+  for (const [ex, ey, a, b, rot = 0] of lobes) {
+    const c = Math.cos(rot), s = Math.sin(rot), aa = a * a, bb = b * b;
+    const px = (ox - ex) * c + (oy - ey) * s, py = -(ox - ex) * s + (oy - ey) * c;
+    const C = px * px / aa + py * py / bb - 1;
+    for (let i = 0; i < RAYS.length; i++) {
+      const ray = RAYS[i]!;
+      const dx = ray[0] * c + ray[1] * s, dy = -ray[0] * s + ray[1] * c;
+      const A = dx * dx / aa + dy * dy / bb, B = 2 * (px * dx / aa + py * dy / bb);
+      const D = B * B - 4 * A * C;
+      if (D < 0) continue;
+      const t = (-B + Math.sqrt(D)) / (2 * A);
       if (t <= 0) continue;
-      const h = r > 0 ? Math.max(0, k - Math.abs(t - r)) : 0;
-      r = Math.max(r, t) + (h * h) / (4 * k);
+      // Merge cheek and chin over k units, without a notch.
+      const r = radius[i]!, h = r > 0 ? Math.max(0, k - Math.abs(t - r)) : 0;
+      radius[i] = Math.max(r, t) + (h * h) / (4 * k);
     }
-    out.push([ox + dx * r, oy + dy * r]);
   }
-  return out;
+  return RAYS.map(([x, y], i) => [ox + x * radius[i]!, oy + y * radius[i]!]);
 }
 
 // ------------------------------------------------------------------------------------------------------------
@@ -1551,14 +1551,18 @@ function cheekBlades(L: Lobe, side: 1 | -1, amount: number): Path2D[] {
   const at = (a: number, k: number, out = 0): Pt => [cx + side * (rx * k + out) * Math.cos(a), cy + (ry * k + out) * Math.sin(a)];
   return ([[-0.19, 6], [0.09, 5.5], [0.35, 3]] as const).map(([a, len]) => blade(at(a - 0.25, 0.94), at(a + 0.12, 0.94), at(a + 0.2, 0.94 + 0.06 * amount, len * amount), bow));
 }
-/** A copy of a path moved by (dx, dy). */
-const moved = (p: Path2D, dx: number, dy: number) => { const q = new Path2D(); q.addPath(p, new DOMMatrix([1, 0, 0, 1, dx, dy])); return q; };
-/** Colour the part of the current clip outside one smooth contour.
- * Moving that contour a little leaves a crisp crescent of light or shadow. */
-function crescent(c: C2, contour: Path2D, col: string) {
-  const outside = new Path2D();
-  outside.rect(-300, -300, 600, 600); outside.addPath(contour);
-  c.fillStyle = col; c.fill(outside, 'evenodd');
+// An even-odd fill outside this path is a crescent within the same
+// silhouette. Copy the path once and translate the brush for each rim.
+function outside(contour: Path2D) {
+  const p = new Path2D(contour);
+  p.rect(-300, -300, 600, 600);
+  return p;
+}
+function crescent(c: C2, exterior: Path2D, col: string, x = 0, y = 0) {
+  c.translate(x, y);
+  c.fillStyle = col;
+  c.fill(exterior, 'evenodd');
+  c.translate(-x, -y);
 }
 /** The head's silhouette at G's yaw, its origin the neck: the skull, the cheeks low at the sides (the head's widest
  * place), the jaw's shallow curve, the muzzle (it leaves the skull's contour as the head turns), one smooth outline;
@@ -1634,13 +1638,13 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
   const T = furTones(f), ps = G.ps, L = headLobes(G), parts = headOutline(G, crown), head = union(...parts);
   // The fur tips belong to the silhouette. Repeating each of them on the
   // inside left a row of little moving triangles in the cheek shadow.
-  const headAt = (dx: number, dy: number) => moved(parts[0]!, dx, dy);
+  const edge = outside(parts[0]!);
   const [kx, ky, krx, kry] = L.skull;
   const E = (l: Lobe, dx = 0, dy = 0, drx = 0, dry = 0) => ell(l[0] + dx, l[1] + dy, l[2] + drx, l[3] + dry);
   furMass(c, f, head, -180, 4);
   c.save(); c.clip(head);
   // light: a band over the top of the skull, thicker toward the way the face looks; the cheeks
-  crescent(c, headAt(-7 * ps, 12), T.lit);
+  crescent(c, edge, T.lit, -7 * ps, 12);
   c.fillStyle = mixs(T.lit, T.rim, .13);
   c.save(); c.globalAlpha = 1 - .95 * smootherstep(.12, .68, ps);
   c.fill(E(L.cheekN, 4, 0, -9, -12)); c.fill(E(L.cheekF, -4, 0, -9, -12));
@@ -1663,13 +1667,12 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
   }
   // shadow: one broad plane round the back of the skull (a turned head's side away from the light), running thin
   // along the underside of the cheeks and the jaw
-  const shade = headAt(SHADE_BACK * ps, -4 - SHADE_NAPE * ps);
-  crescent(c, shade, mixs(T.mid,T.crease,.22 + .72 * ps));
+  crescent(c, edge, mixs(T.mid,T.crease,.22 + .72 * ps), SHADE_BACK * ps, -4 - SHADE_NAPE * ps);
   gradE(c, -22, 4, 136, 102, [[0, css(f.deep, .62 * ps)], [1, css(f.deep, 0)]]);
   // A narrow return of light around the cheek, tapering out at the chin.
   c.save(); c.clip(ell(kx, -88, 186, 82));
-  crescent(c, headAt(-4, 1.2), mixs(T.lit,T.rim,.75));
-  crescent(c, headAt(2.8, 1.5), mixs(T.mid,T.rim,.72));
+  crescent(c, edge, mixs(T.lit,T.rim,.75), -4, 1.2);
+  crescent(c, edge, mixs(T.mid,T.rim,.72), 2.8, 1.5);
   c.restore();
   // A warm forehead and temples, soft within the contour, tapering down to the cheek.
   gradE(c, kx + 18 * ps, -170, 107, 128, [[0, css(T.plane, .26)], [1, css(T.plane, 0)]]);
@@ -1794,7 +1797,7 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
   c.save(); c.clip(lower);
   gradE(c, G.nose.x - 9 * ps, -38, 73, 36,
     [[0, css(T.creamLit, .96)], [1, css(T.creamLit, 0)]]);
-  crescent(c, moved(lower, 1.3 * ps, -7), mixs(T.cream, T.creamPlane, .61));
+  crescent(c, outside(lower), mixs(T.cream, T.creamPlane, .61), 1.3 * ps, -7);
   c.restore();
   c.restore();
   // the nose, its small highlight on the upper side toward the light
@@ -2006,7 +2009,7 @@ function paintEar(c: C2, f: FurPalette, far: boolean) {
     c.fill(new Path2D('M-19 -32 Q-10 -48 37 -34 L40 7 H-19Z'));
   }
   else {
-    crescent(c, leaf(EAR.b, EAR.w, EAR.h, L, tx, 4.5, 3), T.lit);
+    crescent(c, outside(leaf(EAR.b, EAR.w, EAR.h, L, tx, 4.5, 3)), T.lit);
     c.fillStyle = T.rim; c.fill(new Path2D('M-11 -111 Q18 -81 31 -33 Q14 -80 -5 -89 Q-9 -87 -19 -66Z'));
   }
   c.restore();
@@ -2474,13 +2477,14 @@ function paintThighFront(c: C2, f: FurPalette, slim: number, away = 0) {
     if (away) gradL(c,51,-14,109,-46,[[0,css(T.crease,.8*away)],[1,css(f.deep,.19*away)]]);
     gradE(c, 134,-96,51,63,[[0,css(T.rim,.89)], [1,css(T.rim,0)]]);
     c.save();
-    c.clip(moved(frontShape(1),-12,13));
+    const outer = frontShape(1);
+    c.translate(-12, 13); c.clip(outer); c.translate(12, -13);
     c.fillStyle=css(T.mid,.24);
     c.fillRect(30,-145,100,172);
     c.restore();
     c.fillStyle=css(T.lit,.59);
     c.fill(new Path2D('M125 -43 Q121 -103 88 -97 Q107 -97 112 -88 L115 -84 L109 -98 Q126 -82 125 -43Z'));
-    crescent(c, moved(frontShape(1), -7.3, 7.3), mixs(f.light,f.tailStrand,.19));
+    crescent(c, outside(outer), mixs(f.light,f.tailStrand,.19), -7.3, 7.3);
     const ink=digitTone(f);
     const inner=c.createLinearGradient(0,-112,0,-23);
     inner.addColorStop(0, css(ink,.11));
@@ -2552,7 +2556,7 @@ function paintFootFront(c: C2, f: FurPalette, turn = 0, suit = false) {
   c.fillStyle = css(T.plane, .36);
   for (const x of [-24, 2, 26]) c.fill(ell(x + b, -5, 11, 15, .35));
   gradE(c,23 + .44 * b,-27,24,27,[[0,css(T.lit,.86)],[1,css(T.lit,0)]]);
-  crescent(c,moved(foot,-3.6,1.3),mixs(T.rim,T.lit,.18));
+  crescent(c, outside(foot), mixs(T.rim,T.lit,.18), -3.6, 1.3);
   const crease = (x: number, y: number, reach: number) => {
     c.fillStyle = css(T.rim, .63);
     c.fill(wedge([x-reach,y], [x+3,-21], [x+2,-6], 2.7));

@@ -46,8 +46,11 @@ export const mixh = (a: Col, b: Col, k: number) => hex(mixc(a, b, k));
  * darker (in linear light it looks much less: a dark mixed into linear light lifts little, a light lifts a lot). */
 export function mixs(a: Col, b: Col, k: number): string {
   const x = hex(a), y = hex(b), n1 = parseInt(x.slice(1), 16), n2 = parseInt(y.slice(1), 16);
-  const ch = (s: number) => Math.round(lerp((n1 >> s) & 255, (n2 >> s) & 255, clamp(k)));
-  return `#${[16, 8, 0].map((s) => ch(s).toString(16).padStart(2, '0')).join('')}`;
+  const t = clamp(k);
+  const ch = (s: number) => Math.round(lerp((n1 >> s) & 255, (n2 >> s) & 255, t));
+  // Keep leading zeros without three conversions and an array per stop.
+  const rgb = 0x1000000 | (ch(16) << 16) | (ch(8) << 8) | ch(0);
+  return '#' + rgb.toString(16).slice(1);
 }
 /** Scale a colour's linear value (gain > 1 glows: the engine's bloom takes values above ~0.9-1.1, per act). */
 export function gain(c: Col, g: number): RGB {
