@@ -720,6 +720,37 @@ try {
     assert.equal(s.dim, 0, 'hole inside the sleeve');
     assert.ok(s.covered > 1e6 && s.meanColor < 0.25 && s.meanAlpha < 1.5, 'split sleeve changes the drawing');
   }
+  // Track the reflection in each open eye through the corners.
+  // A real blink should cover it. At profile the far eye is hidden.
+  const glints = await page.evaluate(async () => {
+    const { faceInk, FUR, POSE } = await import('/src/nutlight/index.ts');
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 90;
+    const c = canvas.getContext('2d', { willReadFrequently: true })!;
+    const fur = { ...FUR.amber, glint: '#ff00ff' };
+    for (const angle of [0, 18, 42, 55, 90])
+      for (const side of ['near', 'far'] as const) {
+        if (side === 'far' && angle > 42) continue;
+        for (const eye of [1, 0])
+          for (const lookY of [-0.77, 0, 0.85])
+            for (const lookX of [-1, -0.5, 0, 0.5, 1]) {
+              const yaw = ((angle - 42) * Math.PI) / 180;
+              const face = faceInk(fur, { ...POSE.stand, eye, turn: 1, yaw, expr: { lookX, lookY } });
+              const [x, y] = face[side];
+              c.resetTransform();
+              c.clearRect(0, 0, 90, 90);
+              c.translate(45 - x, 45 - y);
+              face.eyes(c);
+              const ink = c.getImageData(0, 0, 90, 90).data;
+              let dots = 0;
+              for (let i = 0; i < ink.length; i += 4)
+                if (ink[i]! > 190 && ink[i + 1]! < 80 && ink[i + 2]! > 190 && ink[i + 3]! > 120) dots++;
+              if (eye ? dots < 2 : dots) return { angle, side, eye, lookX, lookY, dots };
+            }
+      }
+    return null;
+  });
+  assert.deepEqual(glints, null, 'catchlight should follow the open eye and disappear under the lid');
   // Sweep the actual lip strokes and dark opening. The little link
   // to the nose is intentional contact, so leave just that stroke out.
   const faces = await page.evaluate(async () => {

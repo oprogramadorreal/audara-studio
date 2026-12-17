@@ -2115,7 +2115,9 @@ function paintEyesAt(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, glas
     if (e.sx < 0.015 || !e.vis) continue;
     const inner = e.inner, asym = inner * ex.asym;
     const heavy = clamp(ex.lidU + 0.29 * asym);
-    const rx = FM.eye.rx * e.sx * wide * (j ? .961 : .961 + .057 * turnEye), ry = FM.eye.ry * e.sy * wide * (1 - .047 * turnEye);
+    const cheek = j ? 0 : turnEye * (1 - profile);
+    const rx = FM.eye.rx * e.sx * wide * (j ? .961 : .961 + .057 * turnEye + .092 * cheek);
+    const ry = FM.eye.ry * e.sy * wide * (1 - .047 * turnEye - .018 * cheek);
     const shut = Math.max(blink, smootherstep(0.45, 0.67, lift));
     const smile = smootherstep(0.12, 0.8, lift);
     // Foreshorten the whole eye as it comes around the turn, including its lash.
@@ -2126,16 +2128,17 @@ function paintEyesAt(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, glas
     }
     c.scale(rx / 29, ry / 32);
     const slant = inner * ex.slant * 9 * (1 - shut);
+    const pleased = smoothstep(.05, .6, ex.smile) * turnEye * (1 - down);
     const y = lerp(11, -2, smile);
     const apex = lerp(5, -11, smile);
     const top = lerp(-28.9 + turnEye + 38 * heavy, y + apex, shut);
     const bottom = lerp(26.68 + .23 * turnEye - 23 * lift - 17 * smootherstep(.24, .64, lift), y + apex, shut);
     const corner = lerp(6 + 7 * lift + 8 * heavy, y, shut);
     const w = lerp(29.91 - .61 * turnEye, 23, shut);
-    const tucked = (1 - shut) * (1 - lift) * (j ? 0 : turnEye * (1 - .74 * profile));
+    const tucked = (1 - shut) * (1 - lift) * (j ? 0 : turnEye * (1 - .74 * profile)) * (1 - .24 * cheek);
     // Cubics meet at the corners. A narrow highlight in the brown iris rolls
     // out of sight under the lid, without moving the whole eye across the face.
-    const pad = .82 * tucked * Math.max(0,bottom - corner);
+    const pad = .82 * tucked * Math.max(0,bottom - corner) * (1 - .56 * pleased);
     const upper = (path: Path2D, rise: number) => {
       const h = (4 * top - corner - .5 * pad) / 3 - rise;
       path.bezierCurveTo(-w, h + .9 * slant, w, h - .9 * slant, w, corner - slant + pad);
@@ -2155,13 +2158,23 @@ function paintEyesAt(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, glas
       // the temple, with the far iris still clear of the bridge.
       const forward = lerp(9.43 * inner, j ? 5.64 : 11.42, turnEye);
       const gaze = clamp(ex.lookX, -1, 1);
-      const dx = lerp(forward + gaze * (16 - .42 * forward * gaze), inner * 15, clamp(ex.converge ?? 0));
+      // Head-on, the resting pupils sit either side of the nose.
+      // As they look across the face the far eye catches up with
+      // the leading one. Keep convergence for a close mark.
+      const drift = (.42 + .51 * (1 - turnEye) * (2 - Math.abs(gaze))) * gaze * gaze;
+      const raw = lerp(forward * (1 - drift) + 16 * gaze, inner * (15 - 3 * cheek), clamp(ex.converge ?? 0));
       const dy = 1.65 + 2.85 * turnEye + (13 - 1.1 * down) * clamp(ex.lookY, -1, 1);
+      const dx = softLimit(raw, 19.73 - .0126 * (dy - 1.6) ** 2, .714);
       c.save(); c.clip(ell(dx, dy, 24.35 - .87 * turnEye + 1.04 * tucked, 25.32 + 2.71 * tucked));
       gradL(c, dx, dy - 24, dx, dy + 26, [[0, f.eye], [.55, f.iris], [.84, mixs(f.irisRing, f.shade, .27)], [1, f.irisRing]]);
       c.fillStyle = mixs(f.eye, '#000000', .5 + .31 * turnEye); c.fill(ell(dx + (2.43 - .78 * turnEye + 1.31 * tucked) * inner, dy - 2.48 + 4.27 * down, 19.1 - .87 * turnEye, 19.39 - .65 * turnEye));
       catchlight?.(c, [e.x + dx * rx / 29, e.y + dy * ry / 32], dx, dy);
-      c.fillStyle = f.glint; c.fill(ell(dx + 9.17 - turnEye * (j ? 2.3 + .097 * dx : 5.62 + .17 * dx), dy - 15.21 + 6.19 * smootherstep(5, -10, dy), 4.75 + (j ? 2.26 : .29) * turnEye - 1.36 * down, 4.73 + .72 * turnEye - 1.47 * down, .61));
+      // The cornea turns less than the iris. Let the light roll
+      // in from the corner without pulling it along with a blink.
+      const gy = dy - 15.21 + 6.19 * smootherstep(5, -10, dy);
+      const gx = dx + 9.17 - turnEye * (j ? 2.3 + .097 * dx : 5.62 + .17 * dx);
+      const glint = softLimit(gx, (j ? 21.5 : 22.5) - .0215 * (gy + 1) ** 2, .8);
+      c.fillStyle = f.glint; c.fill(ell(glint, gy, 4.75 + (j ? 2.26 : .29) * turnEye - 1.36 * down, 4.73 + .72 * turnEye - 1.47 * down, .61));
       c.fillStyle = css(f.glint, .72 * turnEye * (1 - down));
       c.fill(ell(dx - 11, dy - 10, 4.04, 1.58, .59));
       c.restore(); c.restore();
@@ -2184,7 +2197,7 @@ function paintEyesAt(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, glas
       tip.quadraticCurveTo(w - 1.25, h - .3, w, h - 3);
       c.fill(tip); c.restore();
     }
-    const flick = 1.05 * brow * (1 - shut) * (1 - .53 * profile);
+    const flick = (1.05 - .8 * pleased) * brow * (1 - shut) * (1 - .53 * profile);
     if (flick > 0) {
       c.save(); c.scale(inner, 1); c.translate(-w * .87, .52 * top + .48 * (corner + inner * slant));
       c.scale(flick, flick); c.fill(blade([-1, 4], [3, -2], [-10, -7], .27)); c.restore();
@@ -2197,9 +2210,9 @@ function paintEyesAt(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, glas
       c.scale(inner, 1);
       c.fillStyle = mixs(mixs(f.light, f.tailStrand, .39), mixs(f.earFold, f.lid, .59), brow);
       c.translate(5.1 * (1 - brow), (brow - 1) * 3.65 + .73 * turnEye + 5.91 * down);
-      c.scale(.89 + .331 * turnEye - .24 * down, .80 + .11 * turnEye + .25 * clamp(Math.abs(ex.slant) + Math.abs(ex.asym)) - .32 * down);
+      c.scale(.89 + .331 * turnEye - .24 * down - .234 * pleased, .80 + .11 * turnEye - .366 * pleased + .25 * clamp(Math.abs(ex.slant) + Math.abs(ex.asym)) - .32 * down);
       const arch = new Path2D();
-      const peak = turnEye * (1 - down);
+      const peak = turnEye * (1 - down - .32 * pleased);
       arch.moveTo(-24, 12 + 6 * peak); arch.bezierCurveTo(-18, -13, 5, -23, 23, 6 + 3 * peak);
       arch.quadraticCurveTo(-4, -12 - 2.3 * peak - 9 * down, -24, 12 + 6 * peak);
       c.fill(arch);
@@ -4784,7 +4797,11 @@ export class Squirrel {
     const d = Math.hypot(a,b,72 * this.headK);
     const pose = p.nod === undefined && view === 'front' ?
       { ...p, nod: clamp(weight) * b / d * .191 } : p;
-    return express(pose, { ...p.expr, lookX: clamp(1.08 * a / d - .74 * G.ps, -1, 1),
+    // At three-quarter the nose has already turned part of the way.
+    // Leave the round iris visible at the inner corner.
+    const turn = smootherstep(9, 44, G.yaw) * (1 - smootherstep(51, 83, G.yaw));
+    const forward = .74 * G.ps + .42 * turn * smoothstep(0, .86, a / d) * (1 - .534 * smoothstep(.22, .75, b / d));
+    return express(pose, { ...p.expr, lookX: clamp(1.08 * a / d - forward, -1, 1),
       lookY: clamp(1.08 * b / d, -1, 1), converge: .36 * smootherstep(345, 57, d / this.headK) }, weight);
   }
 
