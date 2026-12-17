@@ -48,7 +48,7 @@ import type { Edge } from './contact';
 import { Atlas, bake, smooth, type Art, type Pt } from './art';
 import { css, lin, mixs, type Col, type RGB } from './color';
 import { SOURCE, type Stage, type DrawOpts, type Clip, type Source } from './stage';
-import { limbKnots, limbShape, paceGesture, type Knot } from './limb';
+import { limbKnots, limbBounds, limbShape, paceGesture, type Knot } from './limb';
 import { charLight, CHAR_LIGHT } from './light';
 import { FUR, GEAR, type FurPalette } from './palette';
 import { cell, sheet } from './sheet';
@@ -3411,8 +3411,9 @@ export interface SqDrawOpts extends DrawOpts {
    * silhouette or with `light: false`; a flat fill takes them in proportion. */
   sources?: readonly Source[] | null;
 }
-/** A named stroke for a clearance check. Omit the other end for a disc. */
-export interface BodyPart { name: string; a: Pt; b?: Pt; r: number }
+/** A named stroke for a clearance check. Omit b for a disc,
+ * endRadius for a constant width. Tangency is contact. */
+export interface BodyPart { name: string; a: Pt; b?: Pt; r: number; endRadius?: number }
 export interface Joints {
   /** World points. The eye is the near eye, the mouth the middle of the lips. tip is near, tipF far. */
   head: Pt; eye: Pt; nose: Pt; mouth: Pt; pawN: Pt; pawF: Pt; tip: Pt; tipF: Pt; neck: Pt; chest: Pt; tailTop: Pt;
@@ -4207,19 +4208,81 @@ export class Squirrel {
     return nx * (x + s * face * R.neck[0] - point[0]) + ny * (y + s * R.neck[1] - point[1]) - s * this.headK * extent;
   }
 
-  /** Coarse clearance guides for Solid.crossings, sampled only on request.
-   * The finger ends at the actual tip. The tail follows its bend. Add
-   * guides for headgear or a held object, or replace any of these. */
-  bounds(x: number, y: number, p: SqPose, o: SqDrawOpts = {}): BodyPart[] {
+  // Use exactly the same spine, foreshortening and widths to draw
+  // and to rehearse, including the rounded return to the knuckles.
+  private sleeveKnots(R: ReturnType<Squirrel['solve']>, A: ArmSolved, k: number, front: boolean) {
+    const th = Math.sqrt(k) * (front ? .98 : 1);
+    const knots = limbKnots(A.sh, A.elbow, A.wrist, (front ? 21.4 : SK.rSh) * th, (front ? 27.8 : SK.rEl) * th, SK.rWr * Math.sqrt(th));
+    if (front && A.hang > .55) {
+      // In a resting pose the forearm turns toward us. The
+      // curved top edge carries into the knuckles.
+      const tuck = smootherstep(.55, .7, A.hang);
+      for (let i = 0; i < knots.length; i++) {
+        const K = knots[i]!;
+        const u = i / (knots.length - 1);
+        // The fullness is on the return to the wrist.
+        // Blend two lobes peaking at 3/4 and 5/6 of the bend.
+        const weight = tuck * u * u * u * (1 - u) * (3.3 + 10.2 * u * u);
+        const high = tuck * (1 - smootherstep(.13, .605, u)) * (1 - R.quarter);
+        const turnOut = tuck * (1 - R.quarter) * smootherstep(.17, .56, u) * (1 - smootherstep(.59, .925, u));
+        K.x += (A === R.armF ? -1 : 1) * (high * (3.95 * smootherstep(0, .485, u) - .09) + 6.77 * turnOut);
+        K.y -= 5.34 * weight + 6.8 * high - 1.95 * turnOut;
+        const palm = tuck * (1 - R.quarter) * smootherstep(.654, .99, u);
+        K.r += 7.91 * weight - 5.61 * high + .3 * turnOut + 2.09 * palm;
+        // Let the sleeve run a short way into the base of
+        // the palm. The fingers still turn about A.wrist.
+        K.x -= (A === R.armF ? -1 : 1) * 3.14 * palm;
+        K.y -= 1.95 * palm * (1 - u) / .22;
+      }
+    }
+    // The visible deltoid rolls out from under the neck. Extend
+    // just that end of the contour, leaving every solved target,
+    // the elbow mask and the forearm on their original marks.
+    if (front && !this.spec.gear?.suit && this.parts?.body) {
+      const out = A === R.armF ? -1 : 1;
+      const root = addP(R.root, rotP([(53.5 * out + 6 * R.quarter) * this.slim, -225 * R.sy], R.lean));
+      const [sx, sy] = A.sh, [ex, ey] = A.elbow;
+      const u = smootherstep(7, 40, sy - root[1]) * smootherstep(-12, 31, ey - sy);
+      const upper = Math.hypot(ex - sx, ey - sy);
+      const joint = upper / Math.max(1, upper + Math.hypot(A.wrist[0] - ex, A.wrist[1] - ey));
+      if (u > 0 && joint > 0) {
+        const span = (knots.length - 1) * joint;
+        for (let i = 0; i < span; i++) {
+          const w = u * (1 - i / span) ** 2;
+          knots[i]!.x += w * clamp(root[0] - sx, -29, 29);
+          knots[i]!.y += w * clamp(root[1] - sy, -47, 0);
+          knots[i]!.r -= 4.25 * w;
+        }
+      }
+    }
+    return knots;
+  }
+
+  /** Named clearance guides for Solid.crossings and overlaps. Use
+   * the taper of each sleeve by default, including its hidden root.
+   * sleeves:false uses just two thick lines per arm. Other parts
+   * use coarse guides (the finger ends at its tip and the tail follows
+   * its bend). Add guides for a costume or a held prop as needed. */
+  bounds(x: number, y: number, p: SqPose, o: SqDrawOpts & { sleeves?: boolean } = {}): BodyPart[] {
     const j = this.joints(x, y, p, o), view = o.view ?? 'side', R = this.solve(p, view);
     const size = Math.abs(j.s), out: BodyPart[] = [];
     const add = (name: string, r: number, a: Pt, b?: Pt) => out.push({ name, a, b, r: r * size });
     const world = (v: Pt): Pt => [x + (o.face ?? 1) * v[0] * j.s, y + v[1] * j.s];
     const turn = this.tailRot(p, R.lean, view === 'back');
     const tail = (v: Pt) => world(addP(R.tailBase, rotP(onTail(v, tailK(view, this.spec.plume), p), turn)));
-    const arm = (id: string, shoulder: Pt, elbow: Pt, wrist: Pt, palm: Pt, tip: Pt) => {
-      add('arm' + id, SK.rEl, shoulder, elbow);
-      add('forearm' + id, SK.rWr, elbow, wrist);
+    const arm = (id: 'N' | 'F', shoulder: Pt, elbow: Pt, wrist: Pt, palm: Pt, tip: Pt) => {
+      if (o.sleeves === false) {
+        add('arm' + id, SK.rEl, shoulder, elbow);
+        add('forearm' + id, SK.rWr, elbow, wrist);
+      } else {
+        const A = id === 'N' ? R.armN : R.armF;
+        const line = this.sleeveKnots(R, A, armK(p, id), view === 'front');
+        const a = Math.hypot(elbow[0]-shoulder[0], elbow[1]-shoulder[1]);
+        const b = Math.hypot(wrist[0]-elbow[0], wrist[1]-elbow[1]);
+        const split = Math.round((line.length - 1) * a / Math.max(.0001, a+b));
+        const upper = 'arm' + id, fore = 'forearm' + id;
+        out.push(...limbBounds(line, i => i < split ? upper : fore, { scale: size, point: world }));
+      }
       const pad = (id==='N' ? p.touchN : p.touchF)?.pad ?? 0;
       if (Math.abs(pad)>.7) {
         // Lay the strokes along the same tangent as the finger pads.
@@ -4436,58 +4499,8 @@ export class Squirrel {
     const g = this.spec.gear ?? {};
     // The arm, the shadow on the chest and the shadow on the tail use the
     // same outline. Each spine only needs solving once in a sample.
-    const limbs = new Map<ArmSolved, Knot[]>();
-    const spine = (A: ArmSolved, k: number) => {
-      let knots = limbs.get(A);
-      if (!knots) {
-        const th = Math.sqrt(k) * (front ? .98 : 1);
-        knots = limbKnots(A.sh, A.elbow, A.wrist, (front ? 21.4 : SK.rSh) * th, (front ? 27.8 : SK.rEl) * th, SK.rWr * Math.sqrt(th));
-        if (front && A.hang > .55) {
-          // In a resting pose the forearm turns toward us. The
-          // curved top edge carries into the knuckles.
-          const tuck = smootherstep(.55, .7, A.hang);
-          for (let i = 0; i < knots.length; i++) {
-            const K = knots[i]!;
-            const u = i / (knots.length - 1);
-            // The fullness is on the return to the wrist.
-            // Blend two lobes peaking at 3/4 and 5/6 of the bend.
-            const weight = tuck * u * u * u * (1 - u) * (3.3 + 10.2 * u * u);
-            const high = tuck * (1 - smootherstep(.13, .605, u)) * (1 - R.quarter);
-            const turnOut = tuck * (1 - R.quarter) * smootherstep(.17, .56, u) * (1 - smootherstep(.59, .925, u));
-            K.x += (A === R.armF ? -1 : 1) * (high * (3.95 * smootherstep(0, .485, u) - .09) + 6.77 * turnOut);
-            K.y -= 5.34 * weight + 6.8 * high - 1.95 * turnOut;
-            const palm = tuck * (1 - R.quarter) * smootherstep(.654, .99, u);
-            K.r += 7.91 * weight - 5.61 * high + .3 * turnOut + 2.09 * palm;
-            // Let the sleeve run a short way into the base of
-            // the palm. The fingers still turn about A.wrist.
-            K.x -= (A === R.armF ? -1 : 1) * 3.14 * palm;
-            K.y -= 1.95 * palm * (1 - u) / .22;
-          }
-        }
-        // The visible deltoid rolls out from under the neck. Extend
-        // just that end of the contour, leaving every solved target,
-        // the elbow mask and the forearm on their original marks.
-        if (front && !g.suit && P2.body) {
-          const out = A === R.armF ? -1 : 1;
-          const root = addP(R.root, rotP([(53.5 * out + 6 * R.quarter) * this.slim, -225 * R.sy], R.lean));
-          const [sx, sy] = A.sh, [ex, ey] = A.elbow;
-          const u = smootherstep(7, 40, sy - root[1]) * smootherstep(-12, 31, ey - sy);
-          const upper = Math.hypot(ex - sx, ey - sy);
-          const joint = upper / Math.max(1, upper + Math.hypot(A.wrist[0] - ex, A.wrist[1] - ey));
-          if (u > 0 && joint > 0) {
-            const span = (knots.length - 1) * joint;
-            for (let i = 0; i < span; i++) {
-              const w = u * (1 - i / span) ** 2;
-              knots[i]!.x += w * clamp(root[0] - sx, -29, 29);
-              knots[i]!.y += w * clamp(root[1] - sy, -47, 0);
-              knots[i]!.r -= 4.25 * w;
-            }
-          }
-        }
-        limbs.set(A, knots);
-      }
-      return knots;
-    };
+    const nearLine = this.sleeveKnots(R, R.armN, rk, front), farLine = this.sleeveKnots(R, R.armF, rkF, front);
+    const spine = (A: ArmSolved) => A === R.armF ? farLine : nearLine;
     // Keep the upper arm behind the face. A raised forearm can then come
     // forward over the cheek, driven by the very same elbow and wrist.
     const reach = R.armN.wrist[0] - R.armN.sh[0];
@@ -4502,7 +4515,7 @@ export class Squirrel {
     };
     const sleeve = (A: ArmSolved, k: number, out: 1 | -1, part: 0 | 1 | 2) => {
       const th = Math.sqrt(k) * (front ? .98 : 1);
-      const K = spine(A, k);
+      const K = spine(A);
       if (P2.upper && P2.fore) {
         const xs = [K[0]!.x, A.sh[0], A.elbow[0], A.wrist[0]], ys = [K[0]!.y, A.sh[1], A.elbow[1], A.wrist[1]];
         const x = (Math.min(...xs) + Math.max(...xs)) / 2, y = (Math.min(...ys) + Math.max(...ys)) / 2;
@@ -4569,8 +4582,8 @@ export class Squirrel {
     // silhouette. It weakens with the character's flatness and goes while the character fades (all of it from 0.6 of
     // its alpha down), so it never comes or goes in one frame.
     // (the arm's shape as rounds a little under its knots and its paw; `far`: how much further down they fall)
-    const castRounds = (A: ArmSolved, k: number, far = 1) => {
-      const K = spine(A, k), m = K.length - 1;
+    const castRounds = (A: ArmSolved, far = 1) => {
+      const K = spine(A), m = K.length - 1;
       const fold = front ? smootherstep(.55, .7, A.hang) * (1 - R.quarter) : 0;
       // Project each circle once, not once for every receiver.
       const cs: { x: number; y: number; r: number }[] = [];
@@ -4627,24 +4640,24 @@ export class Squirrel {
         st.sprite(a, X, Y, draw);
       }
     };
-    const contact = (A: ArmSolved, k: number) => {
+    const contact = (A: ArmSolved) => {
       const shade = unflat * smootherstep(.6, 1, o.alpha ?? 1) * (A === R.armN ? 1 - smootherstep(0, .4, tuck) : 1);
       if (sceneClip || sil || shade <= .01) return;
       // A tucked elbow is higher above its own knee than the
       // wrist is above the belly. Its shadow widens down that flank.
       const fold = front ? smootherstep(.55, .7, A.hang) * (1 - R.quarter) : 0;
-      const circles = castRounds(A, k);
+      const circles = castRounds(A);
       let skirt;
       if (fold > 0) {
-        const K = spine(A, k), n = K[Math.round(.54 * (K.length - 1))]!;
+        const K = spine(A), n = K[Math.round(.54 * (K.length - 1))]!;
         const side = A === R.armF ? -1 : 1;
         const q = P(x + face * (n.x - side * 1.97 * n.r) * s, y + (n.y + .29 * n.r) * s, d1);
         skirt = { x: q.x, y: q.y, r: Math.max(.5, fold * 2.68 * n.r * s * q.s) };
       }
       return { circles, skirt, alpha: shade * (o.alpha ?? 1) };
     };
-    const nearCast = contact(R.armN, rk);
-    const farCast = front ? contact(R.armF, rkF) : undefined;
+    const nearCast = contact(R.armN);
+    const farCast = front ? contact(R.armF) : undefined;
     const armCast = (arts: (Art | undefined)[], shadow: typeof nearCast) => {
       if (!shadow) return;
       for (const a of arts) {
@@ -4654,10 +4667,10 @@ export class Squirrel {
         castOn(a, R.root, R.lean, 1, R.sy, shadow.circles, mul(fur ? armCastTint(this.spec.fur).chest : ARM_CAST.gear), shadow.alpha, inset);
       }
     };
-    const armCastTail = (A: ArmSolved, k: number, rot: number, sx: number, sy: number) => {
+    const armCastTail = (A: ArmSolved, rot: number, sx: number, sy: number) => {
       const kS = unflat * smootherstep(0.6, 1, o.alpha ?? 1), a = P2.tail;
       if (!a || sceneClip || sil || kS <= 0.01) return;
-      castOn(a, R.tailBase, rot, sx, sy, castRounds(A, k, ARM_CAST.tail),
+      castOn(a, R.tailBase, rot, sx, sy, castRounds(A, ARM_CAST.tail),
         mul(armCastTint(this.spec.fur).chest), kS * (o.alpha ?? 1), 0, p.tailBend);
     };
     // 0 the contact shadow, under it all (profile and front, on the ground or a seat)
@@ -4699,7 +4712,7 @@ export class Squirrel {
       if (kN > 0.02) put(P2.upper, addP(R.root, rotP([NAPE.at[0] * this.slim, NAPE.at[1] * R.sy], R.lean)), 0, { scale: (NAPE.r * kN) / 16, counter: false });
     }
     put(P2.tail, R.tailBase, this.tailRot(p, R.lean, back), { sx: tk / Math.sqrt(curl), sy: tk * curl, rimColor: sil?.tailRim, counter: 'outer', srcRim: 0, bend: p.tailBend }); // The body hides local lights. A backlight sees the plume.
-    if (front) for (const A of [R.armF, R.armN]) armCastTail(A, A === R.armN ? rk : rkF, this.tailRot(p, R.lean, back), tk / Math.sqrt(curl), tk * curl);
+    if (front) for (const A of [R.armF, R.armN]) armCastTail(A, this.tailRot(p, R.lean, back), tk / Math.sqrt(curl), tk * curl);
     const hk = this.headK, ex = exprOf(p);
     const hand = (finger: number, curl = 0, pad = 0, hold = 0) => {
       if (!P2.paw) return P2.pawPoint;

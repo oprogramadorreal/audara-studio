@@ -29,7 +29,7 @@ export function scatter(
   y: number,
   w: number,
   h: number,
-  { radius = 0, avoid = [] }: { radius?: number; avoid?: readonly Pick<BodyPart, 'a' | 'b' | 'r'>[] } = {}
+  { radius = 0, avoid = [] }: { radius?: number; avoid?: readonly Pick<BodyPart, 'a' | 'b' | 'r' | 'endRadius'>[] } = {}
 ): Pt[] {
   if (
     !(
@@ -42,8 +42,16 @@ export function scatter(
     )
   )
     throw Error('Give a whole number of placements and a finite area and radius');
-  for (const { a, b, r } of avoid)
-    if (!(r >= 0 && Number.isFinite(r) && a.every(Number.isFinite) && (!b || b.every(Number.isFinite))))
+  for (const { a, b, r, endRadius = r } of avoid)
+    if (
+      !(
+        r >= 0 &&
+        endRadius >= 0 &&
+        Number.isFinite(r + endRadius) &&
+        a.every(Number.isFinite) &&
+        (!b || b.every(Number.isFinite))
+      )
+    )
       throw Error('Give each obstacle finite points and a nonnegative radius');
   const gap = 2 * radius;
   if (gap > w || gap > h) return [];
@@ -57,7 +65,7 @@ export function scatter(
     const dx = hash(seed, i, 1) * (w - gap),
       dy = hash(seed, i, 2) * (h - gap);
     const p: Pt = [x + radius + dx, y + radius + dy];
-    for (const q of avoid) if (distance2(p, q.a, q.b ?? q.a) < (q.r + radius) ** 2) continue candidate;
+    for (const q of avoid) if (reaches(p, q.a, q.b ?? q.a, q.r + radius, (q.endRadius ?? q.r) - q.r)) continue candidate;
     if (gap) {
       const key = Math.floor(dx / step) + Math.floor(dy / step) * cols;
       for (let a = -1; a <= 1; a++)
@@ -76,10 +84,37 @@ export function scatter(
 
 const side = (p: Pt, a: Pt, b: Pt) => (p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0]);
 
-export function cross(a: Pt, b: Pt, c: Pt, d: Pt, r: number) {
+/** Test one end disc against a second stroke whose radius changes
+ * linearly. Minimise squared distance to its centre minus the square
+ * of their combined radius. A nonpositive quadratic term means the
+ * larger end already contains the smaller. */
+function reaches(p: Pt, a: Pt, b: Pt, start: number, delta: number) {
+  if (!delta) return distance2(p, a, b) < Math.max(0, start - eps) ** 2;
+  const x = b[0] - a[0],
+    y = b[1] - a[1];
+  const u = p[0] - a[0],
+    v = p[1] - a[1];
+  const d = x * x + y * y - delta * delta;
+  const t = d > 0 ? Math.max(0, Math.min(1, (x * u + y * v + start * delta) / d)) : delta > 0 ? 1 : 0;
+  return (u - t * x) ** 2 + (v - t * y) ** 2 < Math.max(0, start + delta * t - eps) ** 2;
+}
+
+/** r is the sum of the two starting radii, ab and cd the changes
+ * along each stroke. At a crossing the axes already meet. Otherwise
+ * slide an interior pair along the direction of their separation:
+ * the gap changes linearly until it reaches the end of a stroke.
+ * Thus the minimum occurs at an end disc or an axes crossing. */
+export function cross(a: Pt, b: Pt, c: Pt, d: Pt, r: number, ab = 0, cd = 0) {
+  const bound = r + Math.max(0, ab) + Math.max(0, cd);
+  if (
+    Math.max(a[0], b[0]) + bound < Math.min(c[0], d[0]) ||
+    Math.max(c[0], d[0]) + bound < Math.min(a[0], b[0]) ||
+    Math.max(a[1], b[1]) + bound < Math.min(c[1], d[1]) ||
+    Math.max(c[1], d[1]) + bound < Math.min(a[1], b[1])
+  )
+    return false;
   if (side(a, c, d) * side(b, c, d) < 0 && side(c, a, b) * side(d, a, b) < 0) return true;
-  const rr = Math.max(0, r - eps) ** 2;
-  return distance2(a, c, d) < rr || distance2(b, c, d) < rr || distance2(c, a, b) < rr || distance2(d, a, b) < rr;
+  return reaches(a, c, d, r, cd) || reaches(b, c, d, r + ab, cd) || reaches(c, a, b, r, ab) || reaches(d, a, b, r + cd, ab);
 }
 
 type Range = { name: string; lo: number; hi: number };
@@ -91,12 +126,12 @@ function slice(parts: readonly BodyPart[], x: number, y: number, dx: number, dy:
     u = dx / s,
     v = dy / s;
   const result: Range[] = [];
-  for (const { name, a, b = a, r } of parts) {
+  for (const { name, a, b = a, r, endRadius = r } of parts) {
     const ax = (a[0] - x) * u + (a[1] - y) * v,
       ay = (a[1] - y) * u - (a[0] - x) * v;
     const bx = (b[0] - x) * u + (b[1] - y) * v,
       by = (b[1] - y) * u - (b[0] - x) * v;
-    if (Math.min(ay, by) > r || Math.max(ay, by) < -r) continue;
+    if (Math.min(ay - r, by - endRadius) > 0 || Math.max(ay + r, by + endRadius) < 0) continue;
     let lo = Infinity,
       hi = -Infinity;
     // Two circular ends.
@@ -105,20 +140,28 @@ function slice(parts: readonly BodyPart[], x: number, y: number, dx: number, dy:
       lo = ax - q;
       hi = ax + q;
     }
-    if (Math.abs(by) < r - eps || (!r && Math.abs(by) < eps)) {
-      const q = Math.sqrt(Math.max(0, r * r - by * by));
+    if (Math.abs(by) < endRadius - eps || (!endRadius && Math.abs(by) < eps)) {
+      const q = Math.sqrt(Math.max(0, endRadius * endRadius - by * by));
       lo = Math.min(lo, bx - q);
       hi = Math.max(hi, bx + q);
     }
-    // The two sides of the strip between the centres.
-    const h = by - ay;
-    if (Math.abs(h) > eps) {
-      const w = bx - ax,
-        k = r / Math.hypot(w, h);
-      for (const d of [-k, k]) {
-        const t = -(ay + d * w) / h;
+    // The straight sides touch both discs. With different radii
+    // their normals tip towards the narrow end. In the nested
+    // case the larger cap already covers the entire section.
+    const w = bx - ax,
+      h = by - ay,
+      len = Math.hypot(w, h);
+    if (len > Math.abs(r - endRadius)) {
+      const along = (r - endRadius) / len;
+      const across = Math.sqrt(1 - along * along);
+      for (const side of [-across, across]) {
+        const nx = (along * w - side * h) / len;
+        const ny = (along * h + side * w) / len;
+        const dy = h + ny * (endRadius - r);
+        if (Math.abs(dy) <= eps) continue;
+        const t = -(ay + ny * r) / dy;
         if (t >= 0 && t <= 1) {
-          const p = ax + w * t - d * h;
+          const p = ax + w * t + nx * (r + t * (endRadius - r));
           lo = Math.min(lo, p);
           hi = Math.max(hi, p);
         }
@@ -135,6 +178,10 @@ function slice(parts: readonly BodyPart[], x: number, y: number, dx: number, dy:
  * Coplanar strokes on non-uniformly scaled artwork err on the safe side. */
 export function overlaps(a: readonly BodyPart[], b: readonly BodyPart[], first?: Cutout, second?: Cutout) {
   const hits: [string, string][] = [];
+  // A bent limb can enter more than one stroke. Report each pair once.
+  const hit = (a: string, b: string) => {
+    if (!hits.some((p) => p[0] === a && p[1] === b)) hits.push([a, b]);
+  };
   if (!!first !== !!second) throw Error('Use both drawings in space or both on stage');
   if (first && second && first !== second) {
     const A = first.mesh,
@@ -160,16 +207,26 @@ export function overlaps(a: readonly BodyPart[], b: readonly BodyPart[], first?:
         m[0] * dx + m[4] * dy,
         m[1] * dx + m[5] * dy
       );
-      for (const p of left) for (const q of right) if (p.lo < q.hi - eps && q.lo < p.hi - eps) hits.push([p.name, q.name]);
+      for (const p of left) for (const q of right) if (p.lo < q.hi - eps && q.lo < p.hi - eps) hit(p.name, q.name);
       return hits;
     }
     if (Math.abs(m[14]) > eps) return hits;
     const point = ([x, y]: Pt): Pt => [m[0] * x + m[4] * y + m[12], m[1] * x + m[5] * y + m[13]];
     // Largest stretch of the linear part in the picture plane.
     const scale = (Math.hypot(m[0] + m[5], m[1] - m[4]) + Math.hypot(m[0] - m[5], m[1] + m[4])) / 2;
-    a = a.map((p) => ({ name: p.name, r: p.r * scale, a: point(p.a), b: p.b && point(p.b) }));
+    a = a.map((p) => ({
+      name: p.name,
+      r: p.r * scale,
+      endRadius: (p.endRadius ?? p.r) * scale,
+      a: point(p.a),
+      b: p.b && point(p.b),
+    }));
   }
-  for (const p of a) for (const q of b) if (cross(p.a, p.b ?? p.a, q.a, q.b ?? q.a, p.r + q.r)) hits.push([p.name, q.name]);
+  for (const p of a)
+    for (const q of b) {
+      if (cross(p.a, p.b ?? p.a, q.a, q.b ?? q.a, p.r + q.r, (p.endRadius ?? p.r) - p.r, (q.endRadius ?? q.r) - q.r))
+        hit(p.name, q.name);
+    }
   return hits;
 }
 

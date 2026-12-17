@@ -41,7 +41,7 @@ await Bun.write(path.join(dir, 'kit/structures.ts'), 'export const paintSpire = 
 await Bun.write(path.join(dir, 'kit/live.ts'), 'export const moonSeas = null');
 await Bun.write(path.join(dir, 'kit/stage.ts'), 'export const SOURCE = {}; export class Stage { constructor(ctx) {this.ctx = ctx;} own() {} flush() {} dispose() {} }');
 const { Squirrel, CAST, POSE, coat, withPose, mixPose, poseKeys, headTurn, heldTurn, typing, walkTo } = await import(path.join(dir, 'kit/squirrel.ts'));
-const { armOf, measureArm, checkArms, limbKnots, paceGesture, Strand } = await import(path.join(dir, 'kit/limb.ts'));
+const { armOf, measureArm, checkArms, limbKnots, limbBounds, paceGesture, Strand } = await import(path.join(dir, 'kit/limb.ts'));
 const { lightBank, charLight, rig, relight, mixRig } = await import(path.join(dir, 'kit/light.ts'));
 const { strike, sweep, compareAt, Flight, Path, follow, cam, wave } = await import(path.join(dir, 'kit/motion.ts'));
 const { mixPost, lin } = await import(path.join(dir, 'kit/color.ts'));
@@ -991,6 +991,7 @@ if (project) {
   const guides=path.join(dir,'kit/overlap.ts');
   await Bun.write(guides,Bun.file(path.join(kit,'overlap.ts')));
   const { Solid, offsetEdge, pin, grasp, Attachment, rehearse } = await import(contacts);
+  const { overlaps, checkHands, scatter } = await import(guides);
   // A rigid button and a flat paw share one stroke even at a subframe.
   // The normal is deliberately not a unit vector. Slide along the rail
   // on approach, then hold the same material point as it turns.
@@ -1017,6 +1018,35 @@ if (project) {
   // Both neighbouring 60 Hz frames are clear. Test the crossing, too.
   assert.throws(()=>rehearse(0,.25,t=>Math.abs(t-1/120)<.001?['paw','door']:[]),/0.00833 s: paw, door/);
   assert.throws(()=>rehearse(.72,.73,t=>{if(t===.73)throw Error('end');}),/0.73000 s: end/);
+  // A taper from 1 to 7 over 10 has common tangent y=.75x+1.25.
+  // Check a moving corner along the whole line, both ways around.
+  const taperLine = [{ x: 0, y: 0, r: 1 }, { x: 10, y: 0, r: 7 }];
+  const blade = limbBounds(taperLine, 'blade');
+  const owner = new Solid([-1, -1], [1, 1]);
+  assert.throws(() => new Solid([-1,-1,-1],[1,1,1]).follow(new Attachment([0,0])), /2D solid/);
+  for (let i = 0; i <= 56; i++) {
+    const x = -.4 + i * .108, y = .75 * x + 1.25;
+    const root = [21 * Math.sin(i), 5-i], scale = .2 + i / 31;
+    const prop = new Attachment(root, i * .42, scale, [x-1, y+1]);
+    const middle = owner.follow(prop).at(.5,.5);
+    const p = prop.point([0,0]);
+    close(middle.x, p[0]); close(middle.y, p[1]);
+    for (const gap of [-.001, 0, .001]) {
+      const corner = new Solid([x-.7, y+gap], [x, y+gap+.8]).follow(prop);
+      const expected = gap < 0 ? ['blade'] : [];
+      assert.deepEqual(corner.crossings(limbBounds(taperLine,'blade',prop)), expected);
+      assert.deepEqual(corner.crossings([prop.part('blade',7,[10,0],[0,0],1)]), expected);
+      const probe = [{ name:'tip', a:[x, y+gap], r:0 }];
+      assert.deepEqual(overlaps(blade, probe), gap < 0 ? [['blade','tip']] : []);
+      assert.deepEqual(overlaps(probe, blade), gap < 0 ? [['tip','blade']] : []);
+    }
+  }
+  const hairpin = limbBounds([...taperLine, { x: 10.1, y: .1, r: .1 }, ...taperLine], 'tail');
+  assert.deepEqual(new Solid([8,1],[9,2]).crossings(hairpin), ['tail']);
+  assert.deepEqual(overlaps(hairpin, blade), [['tail','blade']]);
+  assert.deepEqual(overlaps(limbBounds([taperLine[0]!]), [{name:'tip', a:[.99,0], r:0}]), [['limb','tip']]);
+  assert.deepEqual(limbBounds([]),[]);
+
   const wall = new Solid([4,-3], [7,3]);
   assert.ok(wall.hits([5,0]));
   assert.throws(()=>new Solid([0,1],[1,2,3]),/corners/);
@@ -1551,7 +1581,6 @@ if (project) {
     art.dispose();
   }
   const card = new Cutout(1.8, { res: .5 });
-  const {overlaps, checkHands, scatter}=await import(guides);
   // A moving actor sweeps a path through repeated art. Leave space
   // for both the path and a building, including the radius of the art.
   const lane = {name:'lane', a:[-14,-8], b:[9,12], r:2};
@@ -1732,6 +1761,18 @@ if (project) {
       assert.deepEqual(overlaps(sleeve,fringe,card,friend),pair);
     }
   }
+  // Tip a second drawing through the width of the first. At x=2
+  // the tapered stroke reaches y=2.75, well outside its narrow end.
+  const stud = [{name:'stud',a:[0,0],r:.25}];
+  const sxCard = card.mesh.scale.x, pegR = .25 * friend.mesh.scale.x;
+  for (let i=1;i<32;i++) {
+    friend.mesh.rotation.y = Math.PI*i/32;
+    for (const gap of [-.002,0,.002]) {
+      friend.mesh.position.set(2*sxCard, -(2.75+gap)*sxCard-pegR, 0);
+      assert.deepEqual(overlaps(blade,stud,card,friend),gap<0?[['blade','stud']]:[]);
+      assert.deepEqual(overlaps(stud,blade,friend,card),gap<0?[['stud','blade']]:[]);
+    }
+  }
   friend.mesh.position.set(.31,0,0);
   friend.mesh.rotation.y=Math.PI/2;
   assert.deepEqual(overlaps(sleeve,fringe,card,friend),[]);
@@ -1748,6 +1789,9 @@ if (project) {
   assert.equal(glow.mesh.children.length,0);
   assert.deepEqual(glow.clipped([{name:'rim',a:[-21,30],r:9},{name:'out',a:[-10,0],b:[180,32],r:2}]),['out']);
   assert.deepEqual(glow.clipped([{name:'rim',a:[-21,30],r:9}],1),['rim']);
+  const paint = [{ name:'paint', a:[-28,0], b:[175,0], r:1, endRadius:6 }];
+  assert.deepEqual(glow.clipped(paint), ['paint']);
+  assert.deepEqual(glow.clipped([{ ...paint[0], endRadius: 4 }]), []);
   glow.dispose();
   // The route skirts a post. Compare every planted foot to its own
   // mark in world space with a moving perspective camera.

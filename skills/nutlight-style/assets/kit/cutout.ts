@@ -289,15 +289,10 @@ export class Cutout {
    * drawing guides (actor.bounds at [0,0]). Include the full action. */
   clipped(parts: readonly BodyPart[], margin = 0) {
     const reports: string[] = [];
-    for (const { name, a, b = a, r } of parts) {
-      const pad = margin + r;
-      if (
-        Math.min(a[0], b[0]) + this.x < pad ||
-        Math.min(a[1], b[1]) + this.y < pad ||
-        Math.max(a[0], b[0]) + this.x > this.w - pad ||
-        Math.max(a[1], b[1]) + this.y > this.h - pad
-      )
-        reports.push(name);
+    const outside = ([x, y]: Pt, pad: number) =>
+      x + this.x < pad || y + this.y < pad || x + this.x > this.w - pad || y + this.y > this.h - pad;
+    for (const { name, a, b = a, r, endRadius = r } of parts) {
+      if ((outside(a, margin + r) || outside(b, margin + endRadius)) && !reports.includes(name)) reports.push(name);
     }
     return reports;
   }

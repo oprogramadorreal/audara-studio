@@ -319,7 +319,7 @@ try {
       assert.ok(group.errors < 80 && group.largest < 40, 'lost coverage in repeated art');
     }
   const scores = await page.evaluate(async () => {
-    const { paintLimb, limbKnots, limbShape, FUR } = await import('/src/nutlight/index.ts');
+    const { paintLimb, limbKnots, limbShape, limbBounds, overlaps, FUR } = await import('/src/nutlight/index.ts');
     const c = document.createElement('canvas');
     const size = 366,
       half = 183,
@@ -378,7 +378,26 @@ try {
         };
         const plain = capture(false),
           split = capture(true);
-        for (const p of limbKnots(a, b, end, ...radii))
+        const knots = limbKnots(a, b, end, ...radii);
+        // Compare the same clearance query a scene runs against the
+        // rendered contour, approaching from every side. A point a
+        // little inside must hit. A point just outside has clear air.
+        const guides = limbBounds(knots);
+        for (let j = 0; j < 24; j++) {
+          const u = Math.cos((j * Math.PI) / 12), v = Math.sin((j * Math.PI) / 12);
+          const extent = (k) => k.x * u + k.y * v + k.r;
+          const p = knots.reduce((a, b) => extent(a) > extent(b) ? a : b);
+          for (const gap of [-1.75, 1.75]) {
+            const px = Math.floor(half - x + p.x + u * (p.r + gap));
+            const py = Math.floor(half - y + p.y + v * (p.r + gap));
+            const pt = [px + 0.5 - half + x, py + 0.5 - half + y];
+            const hits = overlaps(guides, [{name:'probe',a:pt,r:0}]);
+            const ink = plain[(py * size + px) * 4 + 3]!;
+            if (hits.length !== +(gap < 0) || (hits.length ? ink < 250 : ink > 5))
+              throw Error('limb boundary ' + [suit, i, j, gap, hits.length, ink]);
+          }
+        }
+        for (const p of knots)
           for (let j = 0; j < 24; j++) {
             const w = (j * Math.PI) / 12;
             const dx = Math.floor(half + p.x - x + (p.r - 2.4) * Math.cos(w));
@@ -662,6 +681,28 @@ try {
       const short = runs(true), long = runs(false);
       if (!short.some(Boolean) || short.some((pixel, i) => pixel !== long[i])) throw Error('lost ink while growing');
       testRT.dispose();
+      // A ledge can nick the end of a long sleeve while both
+      // straight bone guides still clear it. Verify the report
+      // against the rendered squirrel, including a mirrored pose.
+      for (const face of [-1, 1]) {
+        const o = { face, view: 'front', light: false };
+        const arm = (p) => p.name === 'armN' || p.name === 'forearmN';
+        const p = { ...N.POSE.stand, reachK: 1.6, reachN: [262, -215] };
+        const parts = actor.bounds(0, 0, p, o).filter(arm);
+        const coarse = actor.bounds(0, 0, p, { ...o, sleeves: false }).filter(arm);
+        const ymax = Math.max(...parts.map(k => k.a[1] + k.r));
+        const x = parts.find(k => k.a[1] + k.r === ymax)!.a[0];
+        const ledge = new N.Solid([x-1, ymax-2], [x+1, ymax+3]);
+        const clear = new N.Solid([x-1, ymax+1], [x+1, ymax+3]);
+        if (clear.crossings(parts).length) throw Error('rejected a clear pass');
+        if (!ledge.crossings(parts).length || ledge.crossings(coarse).length) throw Error('missed taper ' + [face,x,ymax]);
+        st.begin(out);
+        card.draw(st,actor,p,o);
+        let seen = 0;
+        card.inspect(renderer,[x-1,ymax-2],[x+1,ymax], () => seen++);
+        if (!seen) throw Error('no fur on ledge ' + [face,x,ymax]);
+        st.end();
+      }
       // Put a bright blue card between the sleeves and palms. It
       // should be visible in the middle, never through either wrist.
       const sign = N.bakeAt(280, 126, 140, 63, (c) => {

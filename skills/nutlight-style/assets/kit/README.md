@@ -222,6 +222,15 @@ c.restore()
   a hand crossing another or the head. Skip deliberate contact like a clap. The painter also works on
   a new character through `paintLimb` in `squirrel.ts` and `limbKnots` and `limbShape` in `limb.ts`.
 
+- `actor.bounds(x, y, pose, o)` follows the rendered curve of both sleeves by default.
+  It includes hidden portions. The remaining guides are simpler shapes. A hit on one is a reason
+  to inspect that frame. Pass `{ ...o, sleeves: false }` for a quick two-line estimate of each arm.
+  For a custom limb use `limbBounds(knots, 'arm')` with the knots passed to `limbShape`. For a
+  moving attachment try `limbBounds(cord.knots, 'cord', prop)`. A named stroke
+  `{ name, a, b, r, endRadius }` tapers from the first radius to the second. Omit `endRadius`
+  for even width. The round ends extend past a and b. For a shaft ending flush at the grip,
+  a rectangle such as `new Solid([-7,-160], [7,-23])` can `follow(prop)` on each sample.
+
 - `pin(actor, origin, pose, mark, o, {weight})` puts a fingertip on a mark. Pass a
   `Solid.surface` or an `Attachment.edge` to guard the approach. Add `pad:true` to curl the
   fingers down on the surface. In profile the torso follows the first pad,

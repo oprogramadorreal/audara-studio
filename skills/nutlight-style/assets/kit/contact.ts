@@ -92,9 +92,14 @@ export class Solid {
   }
   /** Update once after moving the prop. Use the local axes even when
    * the object is turned, so its contact surface turns with it. */
-  follow(obj: THREE.Object3D) {
-    obj.updateWorldMatrix(true, false);
-    this.frame.copy(obj.matrixWorld);
+  follow(obj: THREE.Object3D | Attachment) {
+    if (obj instanceof Attachment) {
+      if (!this.sheet) throw Error('A drawn attachment needs a 2D solid');
+      obj.matrix(this.frame);
+    } else {
+      obj.updateWorldMatrix(true, false);
+      this.frame.copy(obj.matrixWorld);
+    }
     this.extent?.set(this.lo, this.hi, this.frame);
     if (this.frame.determinant() === 0) throw Error('A solid needs nonzero scale');
     const m = this.inv.copy(this.frame).invert().elements;
@@ -333,14 +338,16 @@ export class Solid {
         [u, v] = part.b ?? part.a;
       a.set(x, y * sign, 0).applyMatrix4(toBox);
       b.set(u, v * sign, 0).applyMatrix4(toBox);
-      if (this.clip(a, b, part.r, flat) >= 1) continue;
+      const r = Math.max(part.r, part.endRadius ?? part.r);
+      if (this.clip(a, b, r, flat) >= 1) continue;
       // An expanded box has square corners. Only pay for the exact
       // outline on a near miss and share it across this whole pose.
-      if (part.r > 0 && this.clip(a, b, 0, flat) >= 1) {
+      if (r > 0 && this.clip(a, b, 0, flat) >= 1) {
         edges ??= this.outline(sign);
-        if (!edges.some(([p, q]) => cross(part.a, part.b ?? part.a, p, q, part.r))) continue;
+        if (!edges.some(([p, q]) => cross(part.a, part.b ?? part.a, p, q, part.r, (part.endRadius ?? part.r) - part.r)))
+          continue;
       }
-      reports.push(part.name);
+      if (!reports.includes(part.name)) reports.push(part.name);
     }
     return reports;
   }
@@ -414,7 +421,8 @@ export function pin(
       // Extend while lifting. Carry the hand over the lip before
       // removing the last offset. The reverse is the release.
       const u = weight * weight;
-      const a = 1 - u, b = u - u ** 4;
+      const a = 1 - u,
+        b = u - u ** 4;
       at = [mark[0] + a * via.clear[0] + b * via.over[0], mark[1] + a * via.clear[1] + b * via.over[1]];
       weight *= 2 - weight;
     } else {
@@ -520,6 +528,13 @@ export class Attachment {
     this.pivot = [at[0] - this.c * x + this.s * y, at[1] - this.s * x - this.c * y];
   }
 
+  /** The same drawing transform for a rectangular Solid. A flat
+   * edge can run right up to a grip without an extra round cap. */
+  matrix(out = new THREE.Matrix4()) {
+    const { c, s, pivot } = this;
+    return out.set(c, -s, 0, pivot[0], s, c, 0, pivot[1], 0, 0, 1, 0, 0, 0, 0, 1);
+  }
+
   point([x, y]: Pt): Pt {
     return [this.pivot[0] + this.c * x - this.s * y, this.pivot[1] + this.s * x + this.c * y];
   }
@@ -532,9 +547,11 @@ export class Attachment {
     return { point: this.point(at), normal: [(this.c * x - this.s * y) / d, (this.s * x + this.c * y) / d] };
   }
 
-  /** A named circle, or a thick line from a to b. */
-  part(name: string, r: number, a: Pt, b?: Pt): BodyPart {
-    return { name, r: r * this.scale, a: this.point(a), b: b && this.point(b) };
+  /** A named circle, or a stroke which tapers from r to endRadius. */
+  part(name: string, r: number, a: Pt, b?: Pt, endRadius = r): BodyPart {
+    const part: BodyPart = { name, r: r * this.scale, a: this.point(a), b: b && this.point(b) };
+    if (endRadius !== r) part.endRadius = endRadius * this.scale;
+    return part;
   }
 
   /** Paint in the same coordinates as point() and part(). Use this

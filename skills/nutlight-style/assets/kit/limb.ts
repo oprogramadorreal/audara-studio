@@ -1,6 +1,6 @@
 import type { Pt } from './art';
 import { smoothstep, TAU } from '../engine/util';
-import type { Joints } from './squirrel';
+import type { BodyPart, Joints } from './squirrel';
 
 const direction = (a: Pt, b: Pt) => Math.atan2(b[1] - a[1], b[0] - a[0]);
 const difference = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
@@ -155,6 +155,31 @@ export function limbKnots(S: Pt, E: Pt, W: Pt, r0: number, r1: number, r2: numbe
     knots.push({ x: E[0] - dx * left + ux * right, y: E[1] - dy * left + uy * right, r });
   }
   return knots;
+}
+
+/** Follow the same changing radii as limbShape. Works for a custom
+ * arm or a Strand as well. Pass an Attachment to transform its local
+ * curves with the rest of a moving prop. */
+export function limbBounds(
+  knots: readonly Knot[],
+  name: string | ((i: number) => string) = 'limb',
+  space?: { scale: number; point(p: Pt): Pt }
+) {
+  const size = Math.abs(space?.scale ?? 1);
+  const parts: BodyPart[] = [];
+  const point = ({ x, y }: Knot): Pt => (space ? space.point([x, y]) : [x, y]);
+  if (!knots.length) return parts;
+  let a = point(knots[0]!);
+  // A one-knot stroke is just a disc. Keep nested discs too,
+  // as limbShape does when a bend doubles back.
+  for (let i = 0; i < Math.max(1, knots.length - 1); i++) {
+    const start = knots[i]!,
+      end = knots[i + 1] ?? start,
+      b = point(end);
+    parts.push({ name: typeof name === 'string' ? name : name(i), a, b, r: start.r * size, endRadius: end.r * size });
+    a = b;
+  }
+  return parts;
 }
 
 // Reuse the tangent angles. Nothing references them after the path
