@@ -491,6 +491,11 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   is off, `side` a panel down its right), `paintKeyboard`, `paintRouter`, `drawTube` and `drawPacket` (glowing
   conduits and their data; a pulse sent along one says which way it runs with `pulseDir`, 1 toward the path's end or
   -1 toward its start, and leaves a wake behind it), `pathThrough`.
+  For small lit cars on two rails use
+  `drawTube(st,R,path,t,{width:16,segments:'rail',ring:84,packets:{n:12,speed:211}})`.
+  On a left-to-right path the cars ride above the edge. Negative speed runs them back.
+  `packets.size` sets their size before variation. The kit scales crowded cars down.
+  Use `convoy:3` to run groups of three.
 - Light: `drawShaft(st, R, x, y, pool, { color, k, shaft, tint })`, a shaft from (x, y) onto a pool that turns the
   surface toward the light's colour, its hue against the room (`shaft: 0`: the pool alone).
 - Interiors: `paintDeskLamp` (it warms the edge of what it stands on by itself; `pool: 0` on a surface seen from
@@ -564,6 +569,10 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   along the ground, so you can ease it or reverse it without sliding.
   For a track drawn right to left pass `-1` last. `paintWheel(c,R,radius)`
   paints around the axle. Replace the hub with `{hub:c=>…}` (unit circle).
+  Before animation check `const {radius,s} = path.tightestTurn()`. If the radius is
+  close to the wheel radius or the track width plus a car, open the curve near
+  `path.at(s)`. It checks local bends in the sampled path. Check distant sections for
+  crossings separately. Pass 1 or −1 to test just the side used for `roll`.
 - Build a `Flight` on a `Path` once. Use `flight.point(t)` for eyes, light and
   aim, `at(t)` for heading and speed, `wake(t, seconds)` for a tapered trail.
   Supply `from` and `to` functions for moving hands or sockets. They keep the

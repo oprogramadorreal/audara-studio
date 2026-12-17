@@ -247,6 +247,43 @@ for (const from of ['top', 'bottom', 'left', 'right']) {
     assert.deepEqual(track.roll(-5,radius,side),track.roll(0,radius,side));
     assert.throws(()=>track.roll(0,0,side),/radius/);
   }
+  {
+    // Inside and outside of the same rail, a repeated point,
+    // a hairpin and cars changing direction on a bend.
+    const trackBend = Path.arc(0,0,214,2.8,.34,256);
+    close(trackBend.tightestTurn(1).radius,214,.01);
+    assert.equal(trackBend.tightestTurn(-1).radius,Infinity);
+    const at = (x,y) => ({x,y});
+    const corner = new Path([at(0,0),at(20,0),at(20,0),at(20,-10)]);
+    assert.deepEqual(corner.tightestTurn(),{ radius: 5, s: 20 });
+    assert.equal(new Path([at(0,0),at(4,4),at(2,2)]).tightestTurn(-1).radius,0);
+    const {drawTube} = await import(path.join(dir,'kit/props.ts'));
+    const R=rig('city');
+    const width=12;
+    for (const speed of [-147,147]) for (const convoy of [1,3]) {
+      let samples=0;
+      for (let i=0;i<=240;i++) {
+        const seen=[];
+        let drawn=0;
+        const st={
+          glow(_x,_y,_r,_col,o){if(o.lands===0) drawn++}, line(){}, disc(){},
+          rect(x,y,w,h,col,o) {
+            if(o.lands!==0 || o.alpha<.05) return;
+            // The second rectangle is the square's smaller light.
+            if(seen.some(b => x===b.x && y===b.y)) return;
+            const r=.6*width+w/2;
+            close(Math.hypot(x-r*Math.sin(o.rot),y+r*Math.cos(o.rot)),214,.01);
+            for (const b of seen) assert.ok(Math.hypot(x-b.x,y-b.y)>(w+b.w)*.5);
+            seen.push({x,y,w});
+            samples++;
+          }
+        };
+        drawTube(st,R,trackBend,i/240,{segments:'rail',width,convoy,packets:{n:11,speed,size:29}});
+        assert.equal(drawn,11*convoy); // the last car stays after the first one wraps
+      }
+      assert.ok(samples>2000*convoy);
+    }
+  }
   const trip = new Flight(Path.line({ x: 500, y: 520 }, { x: 1450, y: 520 }), 2, 5, { launch: .4, brake: .6 });
   close(trip.cruise, 380);
   for (const t of [3.4, 1, 2, 2.3, 2.4, 4.4, 4.7, 5, 6, 3.4]) {

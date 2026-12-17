@@ -2007,13 +2007,15 @@ export interface TubeOpts extends DrawOpts {
   /** the glow's strength (1; 0.6 for conduits in the second plane, so the lit room stays the brightest thing) */
   glow?: number;
   /** the references' segmented light (the city's conduits): a cyan glow band with a warm-white rail in it (reference 05's lit
-   * tracks), the couplings as clamps, the packets as short trains of cyan and golden squares */
-  segments?: boolean;
-  /** squares per packet (a lead and its followers; default 3 on a segmented conduit, else 1) */
+   * tracks), the couplings as clamps, the packets as short trains of cyan and golden squares.
+   * With 'rail' run lit cars on two tracks. Draw the path left to right to carry them above.
+   * Negative speed sends them back on the same side. */
+  segments?: boolean | 'rail';
+  /** Squares per packet. Default 3 for true, otherwise 1. */
   convoy?: number;
 }
 /** One data packet (reference 05): a glowing SQUARE with a bright core, turned along its path. */
-export function drawPacket(st: Stage, R: Rig, x: number, y: number, sz: number, col: Col, k: number, o: DrawOpts & { rot?: number; glow?: number } = {}) {
+export function drawPacket(st: Stage, R: Rig, x: number, y: number, sz: number, col: Col, k: number, o: DrawOpts & { rot?: number; glow?: number; lands?: number } = {}) {
   if (k <= 0) return;
   const g = o.glow ?? 1;
   st.glow(x, y, sz * 2.1, col, { ...o, gain: 0.36 * k * g, k: 3 });
@@ -2028,21 +2030,37 @@ export function drawTube(st: Stage, R: Rig, path: Path, t: number, o: TubeOpts =
   const flick = fr > 0 ? 1 - fr * (0.5 + 0.5 * Math.sin(TAU * (t * 7.3 + hash(3, Math.floor(t * 9))))) : 1;
   const k = k0 * flick, s0 = o.s0 ?? 0, s1 = o.s1 ?? path.len;
   const pts = s0 > 0 || s1 < path.len ? path.slice(s0, s1) : path.pts;
-  if (pts.length < 2) return;
+  if (pts.length < 2 || !(path.len > 0 && w > 0)) return;
   const base: DrawOpts = { depth: o.depth, haze: o.haze, alpha: o.alpha, screen: o.screen, clip: o.clip }, gl = o.glow ?? 1;
   const lit: DrawOpts = base; // (what glows keeps its brightness through a dark air: the stage's rule)
   // the halo: soft round lights along the tube, close enough to run together (a wide feathered ribbon drew spikes at
   // the bends), reaching about the tube's width to each side
   if (k * gl > 0.02) { const step = Math.max(5, w * 0.8); for (let s = s0 + step * 0.5; s < s1; s += step) { const q = path.at(s); st.glow(q.x, q.y, w * 1.7, R.c.conduitGlow, { ...lit, gain: 0.085 * k * gl, k: 2.2 }); } }
-  st.line(pts, w * 1.25, R.c.conduit, base);
-  st.line(pts, w, gain(mixs(R.c.conduit, R.c.conduitGlow, 0.45 * k), 0.75 + 0.3 * k), { ...base, feather: 1 });
-  if (o.segments) {
+  const rail = o.segments === 'rail';
+  if (!rail) {
+    st.line(pts, w * 1.25, R.c.conduit, base);
+    st.line(pts, w, gain(mixs(R.c.conduit, R.c.conduitGlow, 0.45 * k), 0.75 + 0.3 * k), { ...base, feather: 1 });
+  }
+  if (rail) {
+    const light = gain(R.c.packet, k * (1.51 + .74 * gl));
+    st.line(pts, w * 1.2, light, lit);
+    st.line(pts, w * .974, R.c.conduit, base);
+    st.line(pts, w * .71, light, lit);
+    st.line(pts, w * .47, R.c.conduit, base);
+    st.line(pts, w * .178, R.c.conduitGlow, { ...lit, gain: k * 2.55 });
+  } else if (o.segments) {
     // the lit track: a cyan band, and a warm-white rail running in it (the references' golden rails)
     st.line(pts, w * 0.56, gain(R.c.conduitGlow, 0.55 * GLOW3.conduit * k * (0.55 + 0.45 * gl)), { ...lit, add: 0.6, feather: w * 0.14 });
     st.line(pts, w * 0.24, gain(mixs(R.c.packet, R.c.code4, 0.45), 1.15 * GLOW3.conduit * k * (0.6 + 0.4 * gl)), { ...lit, add: 0.5, feather: w * 0.05 });
   } else st.line(pts, w * 0.42, gain(mixs(R.c.conduitGlow, R.c.code4, 0.3), GLOW3.conduit * k * (0.55 + 0.45 * gl)), { ...lit, add: 0.6, feather: w * 0.08 });
-  if (o.ring && k > 0.05) { let j = 0; for (let s = s0 + o.ring * 0.5; s < s1; s += o.ring, j++) {
+  if (o.ring && o.ring > 0 && k > 0.05) { let j = 0; for (let s = s0 + o.ring * 0.5; s < s1; s += o.ring, j++) {
     const p = path.at(s);
+    if (rail) {
+      // The ties stay below the wheel line.
+      st.rect(p.x, p.y, w * .34, w * .95, R.c.conduit, { ...base, rot: p.angle });
+      st.rect(p.x, p.y, w * .17, w * .91, R.c.deckLit, { ...base, rot: p.angle });
+      continue;
+    }
     if (o.segments) { // a clamp round the sleeve: a dark band, a lit edge, now and then a small amber marker light
       st.rect(p.x, p.y, w * 0.42, w * 1.42, mixs(R.c.conduit, R.c.rackGroove, 0.35), { ...base, rot: p.angle, r: w * 0.12 });
       st.rect(p.x - Math.cos(p.angle) * w * 0.14, p.y - Math.sin(p.angle) * w * 0.14, w * 0.1, w * 1.36, R.c.deckLit, { ...base, rot: p.angle, alpha: (o.alpha ?? 1) * 0.8 });
@@ -2052,15 +2070,37 @@ export function drawTube(st: Stage, R: Rig, path: Path, t: number, o: TubeOpts =
     st.rect(p.x, p.y, w * 1.0, w * 1.0, R.c.packet, { ...lit, rot: p.angle, r: w * 0.2, gain: 1.5 * k * (0.6 + 0.4 * gl) });
   } }
   if (o.packets && k > 0.05) {
-    const P = o.packets, sz = P.size ?? w * (o.segments ? 1.2 : 0.95), nc = Math.max(1, Math.round(o.convoy ?? (o.segments ? 3 : 1))), gap = sz * 1.75;
-    for (let i = 0; i < P.n; i++) {
-      const s = mod((i / P.n) * path.len + t * P.speed + hash(P.seed ?? 1, i) * 30, path.len);
+    const P = o.packets, nc = Math.max(1, Math.round(o.convoy ?? (o.segments === true ? 3 : 1)));
+    const count = rail ? Math.ceil(P.n) : P.n;
+    if (!Number.isFinite(count) || !Number.isFinite(nc)) throw Error('Give a finite packet and convoy count');
+    const spacing = path.len / Math.max(1, count), request = P.size ?? w * (o.segments ? 1.2 : .95);
+    // Leave some of each train's interval for the gap and the seeded variation.
+    const sz = rail ? Math.min(request, .376 * spacing / nc) : request, gap = sz * 1.75;
+    const jitter = rail ? Math.min(.223 * spacing, 30) : 30;
+    const direction = Math.sign(P.speed || 1);
+    for (let i = 0; i < count; i++) {
+      const s = mod((i / count) * path.len + t * P.speed + hash(P.seed ?? 1, i) * jitter, path.len);
       for (let j = 0; j < nc; j++) {
-        const sj = s - j * gap * Math.sign(P.speed || 1);
+        // A following car stays on screen after the engine leaves.
+        const along = s - j * gap * direction;
+        const sj = rail && j ? mod(along, path.len) : along;
         if (sj < s0 || sj > s1 || (j > 0 && (sj < 0 || sj > path.len))) continue;
-        const col = P.color ?? (nc > 1 && (i + j) % 2 === 1 ? R.c.conduitGlow : R.c.packet);
-        const p = path.at(sj), fade = smootherstep(0, 40, sj - s0) * smootherstep(0, 40, s1 - sj), pk = P.k ?? 1;
-        drawPacket(st, R, p.x, p.y, sz * (j === 0 ? 1 : 0.86), col, k * Math.max(pk, 0.3) * (j === 0 ? 1 : 0.85), { ...lit, alpha: (o.alpha ?? 1) * fade * clamp(pk * 1.5), rot: p.angle, glow: o.glow ?? 1 });
+        const col = P.color ?? ((nc > 1 || rail) && (i + j) % 2 === 1 ? R.c.conduitGlow : R.c.packet);
+        const fade = smootherstep(0, 40, sj - s0) * smootherstep(0, 40, s1 - sj), pk = P.k ?? 1;
+        const power = k * Math.max(pk, .3) * (j === 0 ? 1 : .85);
+        const alpha = (o.alpha ?? 1) * fade * clamp(pk * 1.5);
+        const size = sz * (j === 0 ? 1 : .86);
+        if (rail) {
+          const side = size * (.74 + .459 * hash(P.seed ?? 1, i, j, 3));
+          if (!(side > 0)) continue;
+          const car = path.roll(sj, w * .6 + side / 2);
+          // These are self-luminous. The halo travels with each car,
+          // so the whole train can share a single additive/ink batch.
+          drawPacket(st, R, car.x, car.y, side, col, power, { ...lit, alpha, glow: gl, rot: car.tangent, lands: 0 });
+        } else {
+          const p = path.at(sj);
+          drawPacket(st, R, p.x, p.y, size, col, power, { ...lit, alpha, glow: gl, rot: p.angle });
+        }
       }
     }
   }

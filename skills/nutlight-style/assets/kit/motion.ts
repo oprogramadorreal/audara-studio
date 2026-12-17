@@ -220,6 +220,28 @@ export class Path {
   at(s: number) { return pointAtLength(this.pts, this.L, s); }
   /** …at a fraction u of the length. */
   atU(u: number) { return this.at(clamp(u) * this.len); }
+  /** Inspect a sampled curve once during layout. Conservative inside
+   * radius before an offset path doubles back. Stay below it with
+   * the outside edge of a rail or a tyre. Give the same side as roll
+   * to check just that side. Doesn't check remote crossings. */
+  tightestTurn(side?: 1 | -1) {
+    let x = 0, y = 0, length = 0, radius = Infinity, s = 0;
+    for (let i = 1; i < this.pts.length; i++) {
+      const a = this.pts[i - 1]!, b = this.pts[i]!;
+      const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy);
+      if (!l) continue;
+      const u = dx / l, v = dy / l, dot = x*u + y*v, cross = x*v - y*u;
+      const back = dot < 0 && Math.abs(cross) < 1e-12;
+      if (length && (!side || cross * side < 0 || back)) {
+        // A mitre uses up r * tan(turn / 2) at each end. Allow at
+        // most half of either adjacent segment at this corner.
+        const r = back ? 0 : .5 * Math.min(length, l) * (1 + dot) / Math.abs(cross);
+        if (r < radius) { radius = r; s = this.L[i - 1]!; }
+      }
+      x = u; y = v; length = l;
+    }
+    return {radius, s};
+  }
   /** A rolling wheel, ball or drum. s is distance along the contact
    * path. Draw its centre at x,y with rotation rot. The ground goes
    * left to right by default. Decrease s to roll back, or give side
