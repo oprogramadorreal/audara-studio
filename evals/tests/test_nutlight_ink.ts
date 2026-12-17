@@ -219,6 +219,28 @@ try {
       contacts = 0,
       samples = 0;
     try {
+      // One scatter pass. Its near bank can occlude the action and
+      // every far stone and shadow remains on the ground.
+      const terrain = () => document.createElement('canvas').getContext('2d')!;
+      const hill = terrain(), bank = terrain();
+      let behind = 0, ahead = 0;
+      N.paintScree(hill, N.rig('moonbase'), 300, 150, {
+        density: 4,
+        maxSize: 34,
+        front: { c: bank, edge: (x: number) => 60 + 0.17 * x },
+        stone(g: CanvasRenderingContext2D) {
+          const { e: x, f: y } = g.getTransform();
+          if (y > 60 + 0.17 * x) {
+            if (g !== bank) throw Error('near stone baked behind actor');
+            ahead++;
+          } else {
+            if (g !== hill) throw Error('distant stone over actor');
+            behind++;
+          }
+        },
+      });
+      if (!behind || !ahead || bank.getImageData(0, 4, 300, 20).data.some(Boolean) ||
+        !bank.getImageData(0, 120, 300, 30).data.some(Boolean)) throw Error('missing ground or foreground shadow');
       // At fractional density the second actor used to move the first
       // when they shared a surface. Paint outside each cell on purpose.
       let paints = 0;

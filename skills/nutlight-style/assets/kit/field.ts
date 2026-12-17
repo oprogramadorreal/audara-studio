@@ -24,6 +24,9 @@ export function paintScree(
     density?: number;
     /** A clear path or foundation, in drawing units. */
     clear?: (x: number, y: number, width: number) => boolean;
+    /** Put stones rooted below the path and their shadows on a second,
+     * transparent painting. Use the same origin. Draw it over the actors. */
+    front?: { c: C2; edge: number | ((x: number) => number) };
     /** The painter starts at the foot, centred below a patch w by h. */
     stone?: (c: C2, w: number, h: number, seed: number) => void;
   } = {}
@@ -77,6 +80,14 @@ export function paintScree(
     c.fill(ell(x, y, rx * (i % 11 ? 1 : 4), 0.37 * rx));
   }
   if (max > 0) {
+    const ground = c,
+      front = o.front;
+    if (front) {
+      front.c.save();
+      front.c.beginPath();
+      front.c.rect(0, 0, w, h);
+      front.c.clip();
+    }
     const count = Math.ceil(140 * clamp(((o.density ?? 1) * w * h) / (max * max * 42), 0, 12));
     // Back to front by construction. Distant pieces coalesce into
     // one shadow and a fleck with no need for their smaller facets.
@@ -89,6 +100,7 @@ export function paintScree(
       const hue = rnd(),
         stretch = rnd();
       if (o.clear?.(x, y, a)) continue;
+      const c = front && y > (typeof front.edge === 'number' ? front.edge : front.edge(x)) ? front.c : ground;
       c.save();
       c.translate(x, y);
       c.fillStyle = css(rock, 0.3 + 0.41 * t);
@@ -130,6 +142,7 @@ export function paintScree(
       }
       c.restore();
     }
+    front?.c.restore();
   }
   c.restore();
 }
