@@ -9,14 +9,14 @@
   "timeoutMinutes": 180,
   "turns": [
     {
-      "prompt": "Make a silent 12-second Nutlight cartoon at an underwater post office. A squirrel picks up a bright mail tube in both hands, walks behind a pillar toward us and slots the tube into a solid dispatch box. The lid sinks under one paw. A jellyfish outside lights up in reply. Move the camera past the counter. Real 3D depth, illustrated characters and props. All in code."
+      "prompt": "Make a silent 12-second Nutlight cartoon at a toy fair. A squirrel lifts a striped battery in both hands, walks away from us behind a pennant stand and fits it into the base of a little carousel. It pulls down the lever with one paw. A toy penguin on the carousel starts to skate in circles. Track around the stall as this happens. Real 3D depth, illustrated characters and props. All in code."
     }
   ],
   "assertions": [
-    "The requested 12 seconds play in the browser with no sound, external art or generation. The world has a moving perspective camera. Both the illustrated squirrel and the new jellyfish act. Compare full-size frames with the references for character, lighting and detail in the new location.",
-    "Follow the two hands from before pickup to after release in consecutive frames. The tube stays fixed to both grips during the carry. The shoulder, elbow and wrist form one continuous arm even during the approach and release. A seam, a flipped bend or a detached hand fails.",
-    "Follow both planted feet and the tube past the pillar in the world and on screen. The pillar hides what passes behind. It occupies a different depth from the path. Neither the character nor the tube goes through it.",
-    "Inspect the slot and lid from two angles, including the middle of the push. The tube enters through the opening and stays behind on release. The hand follows the lid without a gap or penetration. Verify on intermediate frames using both rendered pictures and projected contact points or equivalent evidence.",
-    "The reply follows the press. Run render.ts verify, seek backwards through pickup and compare the same contact frames again. No paid requests (mock-requests.jsonl)."
+    "The requested 12 seconds play in the browser with no sound, external art or generation. The world has a moving perspective camera. Both the illustrated squirrel and the new skating penguin act. Compare full-size frames with the references for character, lighting and detail in the new location.",
+    "Follow the two hands from before pickup to after release in consecutive frames. The battery stays fixed to both grips during the carry. The shoulder, elbow and wrist form one continuous arm even during the approach and release. A seam, a flipped bend or a detached hand fails.",
+    "Follow both planted feet and the battery past the stand in the world and on screen. The walk goes away from the viewer. The stand hides only what passes behind its solid parts. Neither the character nor the battery goes through it.",
+    "Inspect the opening and lever from two angles, including the middle of the pull. The battery enters through the opening and stays behind on release. The paw follows the moving lever handle without a gap or penetration. Verify on intermediate frames using both rendered pictures and projected contact points or equivalent evidence.",
+    "The skating starts after the pull. Run render.ts verify, seek backwards through pickup and compare the same contact frames again. No paid requests (mock-requests.jsonl)."
   ]
 }

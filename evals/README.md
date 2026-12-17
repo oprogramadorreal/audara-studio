@@ -257,8 +257,9 @@ pass (`docs/history.md`, 0.19.0).
 
 `ns-real-depth` uses the ten-second request in `docs/prompts.md` as written. It checks the camera by
 projecting marks and comparing them with the illustrations during a move. `ns-moving-contact` follows a
-mail tube through pickup, a walk in depth and delivery in an underwater post office. Check both grips,
-the pillar, the box opening and the moving lid, including between poses. Both are separate long runs
+striped battery from pickup to a working carousel at a toy fair, a setting and mechanism outside the
+examples. Check both grips, the walk away behind the stand, the opening and the moving lever,
+including between poses. Both cases are separate long runs
 outside the default list, like the other Nutlight cases.
 
 The `vi-` cases are graded on the conversation, preservation of constraints,
