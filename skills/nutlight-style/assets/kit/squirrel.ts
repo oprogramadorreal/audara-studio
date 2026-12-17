@@ -2773,21 +2773,21 @@ function paintThighFront(c: C2, f: FurPalette, slim: number, turn = 0) {
     }
     const rim = 1 - smootherstep(0.04, 0.74, Math.abs(turn));
     if (rim) {
-      c.save();
-      c.globalAlpha *= rim;
-      c.fillStyle = css(f.deep, 0.51);
+      // Fade each colour here. Combining a gradient, curved clip
+      // and globalAlpha can compile a new GPU raster pass on the
+      // first stride with both knees turning.
+      c.fillStyle = css(f.deep, 0.51 * rim);
       c.fill(new Path2D('M38 -27 Q83 -18 106 -34 Q124 -45 124 -69 Q131 -44 118 -38 Q122 -39 133 -59 L138 -76 V19 H38Z'));
       gradE(c, 124, -111, 53, 72, [
-        [0, css(T.rim, 0.89)],
+        [0, css(T.rim, 0.89 * rim)],
         [1, css(T.rim, 0)],
       ]);
-      c.fillStyle = css(T.lit, 0.76);
+      c.fillStyle = css(T.lit, 0.76 * rim);
       c.fill(new Path2D('M70 -122 C82 -92 88 -85 89 -66 C90 -48 80 -27 55 -3 L35 12 L39 -129Z'));
-      c.fillStyle = mixs(f.light, f.tailStrand, 0.24);
+      c.fillStyle = css(mixs(f.light, f.tailStrand, 0.24), rim);
       c.fill(new Path2D('M130 -49 C132 -84 108 -108 96 -114 Q106 -112 114 -106 L98 -115 L81 -129 H143 V-42Z'));
-      c.fillStyle = css(T.rim, 0.61);
+      c.fillStyle = css(T.rim, 0.61 * rim);
       c.fill(new Path2D('M132 -68 Q127 -101 98 -119 Q125 -116 131 -91Z'));
-      c.restore();
     }
     c.fillStyle = css(f.light, 0.74 * (1 - Math.abs(turn)));
     c.fill(new Path2D('M127 -81 Q135 -50 112 -24 Q127 -37 126 -70 Q122 -83 126 -85Z'));
