@@ -1,6 +1,6 @@
 import * as N from '../../../src/nutlight';
 
-import { R } from './camp';
+import { R, buggy } from './paint';
 const k = R.c,
   radius = 18;
 const road = N.Path.through(
@@ -29,7 +29,7 @@ export function chassis(t: number) {
   return { frame, a, b, beacon: frame.point(mast), s };
 }
 export class Cart {
-  wheel = N.bakeAt(44, 44, 22, 22, (c) => N.paintWheel(c, R, radius, { rim: '#7D8FAD', accent: k.windowWarm, tread: 11 }), {
+  wheel = N.bakeAt(44, 44, 22, 22, (c) => N.paintWheel(c, R, radius, { rim: buggy.rim, accent: k.windowWarm, tread: 11 }), {
     res: 2,
   });
   cabin = N.bakeAt(
@@ -50,12 +50,12 @@ export class Cart {
         R,
         new Path2D('M-87 -10L-81 -44L-66 -54L-49 -76Q-15 -84 25 -73L42 -48H61Q68 -48 71 -39L76 -11L68 -6H-81Z'),
         [-87, -80, 163, 76],
-        '#C9CED5',
+        buggy.body,
         {
-          lit: '#FFF9E3',
+          lit: buggy.lit,
           edge: 5,
           detail: (g) => {
-            g.fillStyle = '#8191A9';
+            g.fillStyle = buggy.shade;
             g.fill(
               N.polyPath([
                 [-103, -75],
@@ -65,9 +65,9 @@ export class Cart {
                 [-114, -1],
               ])
             );
-            g.fillStyle = '#4D5168';
+            g.fillStyle = buggy.hatch;
             g.fill(N.rr(-91, -44, 57, 26, 3));
-            g.fillStyle = '#092244';
+            g.fillStyle = buggy.window;
             g.fill(
               N.polyPath([
                 [-63, -50],
@@ -92,7 +92,7 @@ export class Cart {
                 [35, -49],
               ])
             );
-            g.fillStyle = '#56AAC2';
+            g.fillStyle = buggy.flash;
             g.fill(
               N.polyPath([
                 [-19, -50],
@@ -105,12 +105,12 @@ export class Cart {
             g.fill(N.rr(43, -43, 27, 21, 2));
             g.fillStyle = k.windowWarm;
             g.fillRect(-74, -21, 151, 4);
-            g.fillStyle = '#4E5C7D';
+            g.fillStyle = buggy.seam;
             g.fillRect(11, -46, 2, 27);
             g.fill(N.rr(2, -43, 7, 3, 1));
             g.fillStyle = k.structDeep;
             g.fillRect(-76, -40, 22, 13);
-            g.fillStyle = '#57749B';
+            g.fillStyle = buggy.vent;
             for (let i = 0; i < 3; i++) g.fillRect(-74, -38 + 4 * i, 19, 1);
             g.fillStyle = k.led;
             for (const i of [-80, -52, 63]) g.fill(N.rr(i, -36, 7, 7, 2));
@@ -118,7 +118,7 @@ export class Cart {
         }
       );
       for (const x of [-47, 47]) {
-        c.fillStyle = '#687790';
+        c.fillStyle = buggy.guard;
         c.fill(N.rr(x - 22, -23, 45, 14, 5));
         c.fillStyle = k.structDeep;
         c.beginPath();

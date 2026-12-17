@@ -2,7 +2,7 @@
 // its own. Both get the local overlap fraction from the timeline.
 import * as N from '../../../src/nutlight';
 
-export const first = N.relight('blueHour', { post: { exposure: 1.039 } });
+import { first } from './paint';
 export const lamp: [number, number, number] = [1077, 787, 68],
   hit = 3.97;
 const light = N.projectionAt(first, ...lamp);

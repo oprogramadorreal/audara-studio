@@ -1,5 +1,5 @@
 import * as N from '../../../src/nutlight';
-import { R, k, gold, brass, water, mint, dark, ink, plum, medallion, stamp } from './paint';
+import { R, k, gold, brass, water, mint, dark, ink, plum, medallion, stamp, tile } from './paint';
 const light = k.slot;
 // Reuse the opening as a clipping path, a bevel and the boundary
 // for the soft bands of reflected light on the inside of the glass.
@@ -100,7 +100,7 @@ function reflection(c: N.C2) {
 function landing(c: N.C2) {
   const w = 2200,
     h = 1456;
-  N.paving(c, R, [0, 0, w, h], '#102656', {
+  N.paving(c, R, [0, 0, w, h], tile.base, {
     cols: 18,
     rows: 12,
     edge: 2.7,
@@ -124,7 +124,7 @@ function landing(c: N.C2) {
     [-1.973, -3.13, 1.47],
     [1.77, 0.684, 1.7],
   ] as const) {
-    N.pool(c, x, z, r * 1.4, r * 1.26, '#006bcf', 0.38);
+    N.pool(c, x, z, r * 1.4, r * 1.26, tile.pool, 0.38);
     for (const d of [0, 0.114, 0.34, 0.48]) {
       if (!d) {
         c.lineWidth = 0.142;
@@ -155,7 +155,7 @@ function landing(c: N.C2) {
   for (let i = -2; i <= 1; i++) {
     const x = -1.72 + i * 6.48;
     N.pool(c, x, -5.81, 3.85, 7.32, k.slot, 0.29);
-    N.gleam(c, x, -5.94, 3.072, 9.36, '#13befc', { alpha: 0.249, drift: -0.44 });
+    N.gleam(c, x, -5.94, 3.072, 9.36, tile.shine, { alpha: 0.249, drift: -0.44 });
     for (let j = -1; j <= 1; j += 2) N.gleam(c, x + j * 2.744, -5.964, 0.16, 10.013, brass, { alpha: 0.71, drift: -0.53 });
   }
   N.paintRays(c, R, [3.34, -5.3], [-1.37, 4.47], 2.689, {

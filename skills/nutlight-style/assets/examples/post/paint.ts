@@ -44,6 +44,31 @@ export const red = '#c33849',
   coral = '#f96d64',
   ruby = '#9b1e43';
 
+export const capsule = { lit: '#ffc332', shell: '#ff8319', shade: '#dc3624' };
+export const tile = { base: '#102656', pool: '#006bcf', shine: '#13befc' };
+export const jelly = {
+  peach: '#ff8879',
+  pink: '#fa5790',
+  wine: '#941877',
+  violet: '#42248e',
+  lilac: '#c89efc',
+  rim: '#ffd3ad',
+};
+export const sea = {
+  foam: '#c2fff5',
+  surface: '#0cddd7',
+  mid: '#036eab',
+  deep: '#072972',
+  ray: '#b9fff0',
+  ridges: ['#0092c0', '#0659a1', '#0f3376'],
+  weed: '#0e4869',
+  frond: '#11657d',
+  lit: '#54cbc2',
+  rock: '#235283',
+  fan: '#cf4460',
+  anemone: '#ff8839',
+};
+
 // One motif, from the capsule to the window crest.
 export function stamp(c: N.C2, x: number, y: number, w: number, letter = k.paper, line = k.woodDark) {
   c.save();

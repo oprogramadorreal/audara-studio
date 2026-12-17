@@ -3,7 +3,8 @@ import { Scene, type Frame } from '../../../src/engine/scene';
 import * as N from '../../../src/nutlight';
 
 import { Cart, chassis, wake } from './rover';
-import { R, bridge, counter, camp, dish, poles } from './camp';
+import { R, outpost, cabin } from './paint';
+import { bridge, counter, camp, dish, poles } from './camp';
 import { reading, arrive, receiver, moon } from './link';
 const k = R.c,
   lamp: [number, number, number] = [reading.x, reading.y + reading.r * 1.52, reading.r];
@@ -43,10 +44,7 @@ export default class Station extends Scene {
   dish = dish();
   chair = N.bakeAt(507, 577, 254, 552, (c) => {
     c.transform(1, 0.068, 0.227, 1, 0, 0);
-    N.paintHighChair(
-      c,
-      N.relight('moonbase', { palette: { chair: '#303767', chairLit: '#867FD9', structDeep: '#181C3B' } })
-    );
+    N.paintHighChair(c, cabin.seat);
   });
   operator = new N.Squirrel(
     { ...N.CAST.amber, darkTip: 'coil', plume: 0.963, head: 0.982, creamCheeks: 0.98, gear: { suit: true } },
@@ -66,7 +64,7 @@ export default class Station extends Scene {
   });
   rover = new Cart();
   tracks = [
-    new N.Orbit({ radius: 1.54, tilt: 0.408, roll: -0.136, phase: 2.658, rate: 0.578, marks: 2, light: '#8CEFFF' }),
+    new N.Orbit({ radius: 1.54, tilt: 0.408, roll: -0.136, phase: 2.658, rate: 0.578, marks: 2, light: outpost.orbit }),
     new N.Orbit({ radius: 1.313, tilt: 0.726, roll: 1.03, phase: 1.31, rate: -0.718, marks: 1 }),
   ];
   burst = new N.Flight(N.Path.bezier(keyDown(4.29), { x: 1005, y: 550 }, { x: 1432, y: 671 }, feed(5.263)), 4.29, 5.263, {
@@ -231,24 +229,18 @@ export default class Station extends Scene {
           ]);
     st.begin(out);
     const { A, B, o, near, oj, small, pad, rest } = this.action(t);
-    st.sky({ top: '#001435', bottom: '#114482' });
+    st.sky(outpost.sky);
     this.sky.draw(st, t);
     st.planet(1487, 151, 107, {
-      day: '#D1E6FF',
-      night: '#14244A',
+      ...outpost.earth,
       atm: 0.064,
       warm: k.paper,
-      atmosphere: '#75BFFF',
       light: [0.71, -0.53, 0.647],
       soft: 0.167,
       rimK: 1.7,
       glowK: 1.23,
       surface: {
-        ocean: '#0B409A',
-        land: '#37638E',
-        land2: '#648987',
-        cloud: '#EEF8FC',
-        cloudShade: '#779CEF',
+        ...outpost.surface,
         clouds: 0.681,
         spin: 1.713 + t * 0.033,
         tilt: 0.181,
@@ -260,8 +252,8 @@ export default class Station extends Scene {
     st.sprite(this.dish, dishAt.x, dishAt.y, { anchor: [78 / 153, 118 / 147], rot: angle(t) });
     for (const [x, y] of poles) {
       const pulse = 0.648 + 0.352 * Math.cos(3 * t + 0.021 * x);
-      st.glow(x, y, 13, '#FF2520', { gain: 1.1, alpha: pulse });
-      st.disc(x, y, 2.87, '#FF634D', { gain: 2.4 });
+      st.glow(x, y, 13, outpost.beacon, { gain: 1.1, alpha: pulse });
+      st.disc(x, y, 2.87, outpost.core, { gain: 2.4 });
     }
     this.rover.draw(st, t);
     st.sprite(this.land.stones, 208, 303);
@@ -288,9 +280,7 @@ export default class Station extends Scene {
       draw: (x, y, r, layer) =>
         st.planet(x, y, r, {
           ...layer,
-          day: '#79E7FF',
-          day2: '#023ADB',
-          night: '#004BCC',
+          ...outpost.projection,
           atmosphere: k.holo,
           warm: k.paper,
           seed: 58,

@@ -2,7 +2,8 @@ import type * as THREE from 'three';
 import { Scene, type Frame } from '../../../src/engine/scene';
 import * as N from '../../../src/nutlight';
 
-import { first as R, hit, lamp, globe, cross, onMap, balcony } from './link';
+import { first as R, tint } from './paint';
+import { hit, lamp, globe, cross, onMap, balcony } from './link';
 const k = R.c;
 const edge: N.Pt = [991, 762];
 const rim = [-0.042, 0.103] as const,
@@ -349,7 +350,7 @@ export default class Plans extends Scene {
     st.reflect(...A, 382, 194, { alpha: 0.39, stretch: 0.79 });
     st.reflect(...C, 485, 222, { alpha: 0.45, stretch: 0.73 });
     const dim = N.window01(t, 1.259, 4.389, 0.658, 0.653);
-    this.table.draw(st, ...edge, { sources: o.sources, tint: N.mixs('#FFFFFF', '#ACB5DC', dim) });
+    this.table.draw(st, ...edge, { sources: o.sources, tint: N.mixs(tint.daylight, tint.dim, dim) });
     hands();
     now();
     this.left.draw(st, 775, 568, t, { power: 0.72 });

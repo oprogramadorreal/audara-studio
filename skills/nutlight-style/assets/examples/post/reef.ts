@@ -1,5 +1,5 @@
 import * as N from '../../../src/nutlight';
-import { R, k, ink, dark, water, mint, coral, plum, gold } from './paint';
+import { R, k, ink, dark, water, mint, coral, plum, gold, sea } from './paint';
 
 function rock(c: N.C2, x: number, y: number, w: number, h: number, base: string, edge: string, seed: number) {
   const r = N.mulberry32(seed);
@@ -110,10 +110,10 @@ function far(c: N.C2) {
     w = 3480,
     h = 1176;
   c.fillStyle = N.lgrad(c, 0, 0, -45, h, [
-    [0, '#c2fff5'],
-    [0.14, '#0cddd7'],
-    [0.43, '#036eab'],
-    [0.775, '#072972'],
+    [0, sea.foam],
+    [0.14, sea.surface],
+    [0.43, sea.mid],
+    [0.775, sea.deep],
     [1, dark],
   ]);
   c.fillRect(0, 0, w, h);
@@ -124,7 +124,7 @@ function far(c: N.C2) {
     c.fill(N.ell(x, y, 37 + 124 * rng(), 5 + rng() * 11, -0.104));
   }
   for (let i = 0; i < 3; i++) {
-    const base = ['#0092c0', '#0659a1', '#0f3376'][i]!,
+    const base = sea.ridges[i]!,
       edge = N.mixs(base, water, 0.46);
     for (let j = 0; j < 19; j++) {
       const x = (j + rng() * 0.014) * 201,
@@ -138,7 +138,7 @@ function far(c: N.C2) {
   for (let j = 0; j < 9; j++) {
     const x = 233 + 388 * j;
     shoal(c, x, 331 + rng() * 336, 13, 13 + rng() * 17, 103 + j, N.css(dark, 0.31));
-    N.paintRays(c, R, [x, -45], [x - 375, 967], 253, { color: '#b9fff0', seed: 67 + j, shafts: 5, alpha: 0.57, dust: 33 });
+    N.paintRays(c, R, [x, -45], [x - 375, 967], 253, { color: sea.ray, seed: 67 + j, shafts: 5, alpha: 0.57, dust: 33 });
   }
   for (let i = 0; i < 770; i++) {
     const x = rng() * w,
@@ -175,7 +175,7 @@ function kelp(c: N.C2, seed: number) {
       { x: x + 126, y: y - height * 0.62 },
       { x: x - 7, y: y - height }
     );
-    const base = i % 2 ? '#0e4869' : '#11657d';
+    const base = i % 2 ? sea.weed : sea.frond;
     N.moulding(c, R, p, 7, { color: base, lit: water, gloss: 0.29, shadow: 0 });
     for (let j = 0; j < 14; j++) {
       const m = p.atU(0.014 + j * 0.068),
@@ -186,15 +186,15 @@ function kelp(c: N.C2, seed: number) {
       c.scale(j % 2 ? -1 : 1, 1);
       const leaf = new Path2D('M0 0Q-5 -35 58 -75Q49 -14 0 0');
       c.scale(h / 71, h / 70);
-      N.relief(c, R, leaf, [0, -79, 59, 81], base, { edge: 2.74, lit: i % 2 ? water : '#54cbc2' });
+      N.relief(c, R, leaf, [0, -79, 59, 81], base, { edge: 2.74, lit: i % 2 ? water : sea.lit });
       c.restore();
     }
   }
   for (let i = 0; i < 7; i++) {
     const x = -275 + i * 86,
       y = -55 - 73 * rng();
-    rock(c, x, y + 150, 205, 166 + 123 * rng(), dark, '#235283', i * 192);
-    if (!(i % 2)) fan(c, x, y, 106 + 172 * rng(), i % 3 ? '#cf4460' : '#ff8839', i % 3 ? coral : gold, 48 + i);
+    rock(c, x, y + 150, 205, 166 + 123 * rng(), dark, sea.rock, i * 192);
+    if (!(i % 2)) fan(c, x, y, 106 + 172 * rng(), i % 3 ? sea.fan : sea.anemone, i % 3 ? coral : gold, 48 + i);
   }
 }
 // World-space particles. Their pattern repeats only beyond the

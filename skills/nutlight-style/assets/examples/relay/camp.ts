@@ -1,36 +1,6 @@
 import * as N from '../../../src/nutlight';
 
-export const R = N.relight('moonbase', {
-  key: '#FFE098',
-  rim: '#7CE7FF',
-  fill: '#393C61',
-  post: { exposure: 0.977, grain: 0.012, vignette: 0.245, bloom: 0.78, ca: 0.19 },
-  palette: {
-    metal: '#303565',
-    metalLit: '#819BD3',
-    device: '#161C43',
-    structDeep: '#020629',
-    stripAmber: '#FFAE58',
-    slot: '#00D9FF',
-    holo: '#41DBFF',
-    screen: '#000F39',
-    led: '#FF7B00',
-    windowWarm: '#FFAA37',
-  },
-});
-const exterior = N.relight('moonbase', {
-  palette: {
-    skyTop: '#18234C',
-    haze: '#B2ADBD',
-    leafMid: '#616379',
-    leafNear: '#242851',
-    metalLit: '#D2D8E9',
-    solar: '#122B6C',
-    baseMetal: '#D7D5DF',
-    windowWarm: '#FFAA2D',
-    lampLight: '#FFE182',
-  },
-});
+import { R, exterior, cabin, outpost } from './paint';
 const k = R.c;
 export const poles: N.Pt[] = [
   [915, 166],
@@ -72,8 +42,7 @@ export function camp() {
             [0.91, 0.45],
             [1, 0.16],
           ],
-          base: '#2D3551',
-          lit: '#AFB1C4',
+          ...outpost.far,
           forest: 0,
           sun: 1.1,
           seed: 86,
@@ -92,8 +61,7 @@ export function camp() {
             [0.81, 0.23],
             [1, 0.434],
           ],
-          lit: '#CDD3DA',
-          base: '#6B7283',
+          ...outpost.near,
           sun: 1,
           seed: 616,
           rugged: 0.623,
@@ -111,9 +79,7 @@ export function camp() {
           at(c, 208, 303, (g) =>
             N.paintScree(g, L, 1900, 251, {
               front: { c: front, edge: 158 },
-              base: '#514F70',
-              lit: '#D0CADA',
-              rock: '#151939',
+              ...outpost.scree,
               maxSize: 115,
               density: 3.79,
               seed: 58,
@@ -144,19 +110,19 @@ export function camp() {
         });
       at(c, 1401, 393, (g) =>
         N.paintDome(g, L, 273, 134, {
-          light: '#FFB735',
+          light: outpost.dome,
           inside: (e) => {
-            e.fillStyle = '#404369';
+            e.fillStyle = outpost.frame;
             e.fill(N.rr(-0.163, -0.382, 0.36, 0.38, 0.022));
             e.fillStyle = k.windowWarm;
             e.fillRect(-0.125, -0.352, 0.27, 0.26);
-            e.fillStyle = '#582532';
+            e.fillStyle = outpost.mullion;
             e.fillRect(0, -0.352, 0.016, 0.32);
             N.pool(e, -0.016, -0.134, 0.31, 0.29, k.windowWarm, 0.57);
           },
         })
       );
-      for (const x of [752, 932, 1112]) at(c, x, 376, (g) => N.paintPod(g, L, 231, 56, { ribs: 9, base: '#B57842' }));
+      for (const x of [752, 932, 1112]) at(c, x, 376, (g) => N.paintPod(g, L, 231, 56, { ribs: 9, base: outpost.copper }));
       for (const [x, w, h] of [
         [1205, 156, 82],
         [1072, 148, 97],
@@ -165,7 +131,7 @@ export function camp() {
       ])
         at(c, x, 386, (g) => {
           N.paintPod(g, L, w, h, {
-            base: '#898CAA',
+            base: outpost.alloy,
             ribs: 3,
             end:
               x === 1072
@@ -241,15 +207,15 @@ export function dish() {
 
 function visor(c: N.C2) {
   const shell = N.ell(0, -79, 86, 84);
-  N.relief(c, R, shell, [-87, -164, 174, 165], '#B59F9D', { gloss: 0.51, lit: '#FFE3B8' });
+  N.relief(c, R, shell, [-87, -164, 174, 165], cabin.helmet, { gloss: 0.51, lit: cabin.edge });
   c.fillStyle = N.metal(c, R, -65, 64);
   c.fill(N.rr(-66, -18, 134, 18, 7));
-  N.relief(c, R, N.ell(25, -84, 63, 61, 0.29), [-41, -146, 133, 123], '#0A1944', {
+  N.relief(c, R, N.ell(25, -84, 63, 61, 0.29), [-41, -146, 133, 123], cabin.visor, {
     gloss: 0.198,
     inset: true,
-    lit: '#16437E',
+    lit: cabin.glint,
   });
-  c.strokeStyle = '#97C7FF';
+  c.strokeStyle = cabin.streak;
   c.lineWidth = 2;
   c.beginPath();
   c.arc(29, -89, 54, 5.28, 6.73);
@@ -289,7 +255,7 @@ export function bridge() {
       wall.addPath(port(30));
       c.fillStyle = k.structDeep;
       c.fill(wall, 'evenodd');
-      N.paintOpening(c, R, 1669, 613, { outline: port, edge: 61, lamp: 0, light: '#FFAE38', glass: 0.005 });
+      N.paintOpening(c, R, 1669, 613, { outline: port, edge: 61, lamp: 0, light: cabin.port, glass: 0.005 });
       c.restore();
       at(c, 433, 67, (g) => {
         g.rotate(0.236);
@@ -300,12 +266,12 @@ export function bridge() {
         N.strip(g, -4, -31, 15, 223, k.windowWarm, k.paper);
       });
       at(c, 35, -12, (g) => {
-        const lamp = '#FFAF26';
+        const lamp = cabin.lamp;
         g.fillStyle = N.lgrad(g, 22, 23, 153, 802, [
-          [0, '#764030'],
-          [0.36, '#CF6322'],
-          [0.77, '#6C453C'],
-          [1, '#323454'],
+          [0, cabin.recess],
+          [0.36, cabin.glow],
+          [0.77, cabin.falloff],
+          [1, cabin.shade],
         ]);
         g.fillRect(-140, -153, 359, 1046);
         g.fillStyle = k.metal;
@@ -322,7 +288,7 @@ export function bridge() {
             const w = 397 - i * 38;
             N.pool(z, 65, 51, 233, 183, lamp, 0.961);
             z.transform(1, 0.175 - i * 0.054, 0, 1, 0, 0);
-            N.paintWorktop(z, R, w, { depth: 15, shift: 54, base: '#A58174', accent: lamp });
+            N.paintWorktop(z, R, w, { depth: 15, shift: 54, base: cabin.shelf, accent: lamp });
             N.strip(z, -w / 2, 22, w * 0.931, 8, lamp, k.paper);
             if (i === 1) {
               z.translate(94, 2);
@@ -330,7 +296,7 @@ export function bridge() {
               z.translate(-62, 0);
               N.paintSmallPlant(z, R, 2.49, 62, 2);
               z.translate(1, -93);
-              N.paintSpray(z, R, 203, 109, { base: '#182B10', lit: '#868332', broad: true, seed: 33, density: 13 });
+              N.paintSpray(z, R, 203, 109, { base: cabin.plant, lit: cabin.leaf, broad: true, seed: 33, density: 13 });
             }
             if (i === 2) {
               z.translate(107, -1);
@@ -349,7 +315,7 @@ export function bridge() {
       });
       at(c, 1270, 797, (g) => {
         g.transform(1, 0.039, 0, 1, 0, 0);
-        N.paintWorktop(g, R, 1950, { base: '#0A0E31', depth: 62, shift: 90, accent: '#B17269', cabinet: 179 });
+        N.paintWorktop(g, R, 1950, { base: cabin.deck, depth: 62, shift: 90, accent: cabin.lip, cabinet: 179 });
         for (const i of [-2, -1, 0, 1, 2]) {
           at(g, 22 + i * 362, -161, (z) =>
             N.paintConsole(z, R, 375, {
@@ -379,14 +345,14 @@ export function bridge() {
       at(c, 1440, 892, (g) => {
         g.transform(1, 0.046, 0, 1, 0, 0);
         N.paintWorktop(g, R, 1326, {
-          base: '#DC996B',
+          base: cabin.desk,
           depth: 92,
           shift: 261,
           cabinet: 146,
           accent: k.windowWarm,
-          wash: '#FFD79C',
+          wash: cabin.wash,
           surface: (e) => {
-            N.pool(e, 216, 19, 536, 151, '#FFB642', 0.76);
+            N.pool(e, 216, 19, 536, 151, cabin.pool, 0.76);
             N.strip(e, -633, -83, 9, 185, k.led, k.paper);
           },
         });
@@ -413,10 +379,8 @@ export function counter() {
         N.paintWorktop(g, R, 2430, {
           depth: 86,
           shift: 171,
-          base: '#060927',
+          ...cabin.foreground,
           cabinet: 285,
-          accent: '#55466A',
-          wash: '#101A45',
           surface: (z, w, h) => {
             N.strip(z, 234, -76, 207, 8, k.windowWarm, k.paper);
             N.strip(z, 234, -67, 9, h * 0.814, k.windowWarm, k.paper);
@@ -445,11 +409,7 @@ export function counter() {
       });
       at(c, 341, 44, (g) => {
         g.scale(-1, 1);
-        N.paintMug(
-          g,
-          N.relight('moonbase', { palette: { device: '#655666', chairLit: '#BC89A7', windowWarm: '#1C4166' } }),
-          3.08
-        );
+        N.paintMug(g, cabin.mug, 3.08);
       });
       at(c, 81, 61, (g) => {
         g.scale(-1, 1);

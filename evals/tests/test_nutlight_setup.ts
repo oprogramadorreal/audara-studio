@@ -49,7 +49,11 @@ try {
     assert.deepEqual(readdirSync(scenes).sort(), files.sort());
     for (const file of files) {
       const origin = existsSync(source) ? path.join(source, file) : source + '.ts';
-      assert.ok(readFileSync(path.join(scenes, file)).equals(readFileSync(origin)), file);
+      const copy = readFileSync(path.join(scenes, file));
+      assert.ok(copy.equals(readFileSync(origin)), file);
+      // A new palette has a home beside the painters that use it.
+      if (file !== 'paint.ts')
+        assert.doesNotMatch(copy.toString(), /['"`]#[\da-f]{3,8}['"`]/i, example + '/' + file + ' needs a named colour');
     }
     const video = await Bun.file(path.join(dir, 'video.json')).json();
     assert.equal(video.duration, length);

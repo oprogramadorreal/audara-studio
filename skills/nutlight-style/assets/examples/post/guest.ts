@@ -2,13 +2,9 @@
 // The face and limbs still use the cast's painters. Coordinates are
 // local to the middle of the bell, including the incoming envelope.
 import * as N from '../../../src/nutlight';
-import { k, gold, mint, plum, stamp } from './paint';
+import { k, gold, mint, plum, stamp, jelly } from './paint';
 
-const peach = '#ff8879',
-  pink = '#fa5790',
-  wine = '#941877',
-  violet = '#42248e',
-  lilac = '#c89efc';
+const { peach, pink, wine, violet, lilac } = jelly;
 const f = N.coat(pink, { shade: wine, deep: violet, light: peach, cream: k.paper, tailStrand: k.lampLight }, N.FUR.coral);
 const slide = N.smootherstep,
   s = 0.0075;
@@ -69,7 +65,7 @@ function bell(c: N.C2, t: number) {
   // Two soft arcs under the eyes and an upper row of dapple.
   c.fillStyle = N.lgrad(c, -12, -104, 30, 66, [
     [0, k.paper],
-    [0.45, '#ffd3ad'],
+    [0.45, jelly.rim],
     [1, peach],
   ]);
   c.fill(new Path2D('M-139 12Q-151 -44 -109 -80Q-70 -109 -35 -70Q11 -95 37 -56C70 -19 49 43 -5 63C-67 82 -131 60 -139 12'));

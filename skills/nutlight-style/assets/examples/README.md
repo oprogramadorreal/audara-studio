@@ -53,6 +53,7 @@ An example's `.ts` files go together under `videos/<id>/scenes/`.
   Copy the overlap times as a pair with the camera functions if testing that transition.
 - **relay/station.ts** runs at 10.79–19.6 s. Follow the pad and the fingertip through a press.
   **camp.ts** separates the near rocks and **rover.ts** places each axle from travelled distance.
+  `paint.ts` names the lights and materials for the three shots.
   The payload could also be a letter passing between towns or a note travelling between instruments.
 - **post/mail.ts** runs for 12 s. Follow the tube from its stand into both hands and back onto
   a moving platform. The lid slides, a paw presses it and a light travels through the set.

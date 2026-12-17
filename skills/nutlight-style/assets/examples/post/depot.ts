@@ -1,5 +1,5 @@
 import * as N from '../../../src/nutlight';
-import { R, k, ink, dark, gold, brass, red, plum, coral, ruby, mint, water, stamp, medallion } from './paint';
+import { R, k, ink, dark, gold, brass, red, plum, coral, ruby, mint, water, stamp, medallion, capsule } from './paint';
 
 // Draw around the centre. The bake sets its origin at the first grip.
 export function paintTube(c: N.C2) {
@@ -7,9 +7,9 @@ export function paintTube(c: N.C2) {
   c.fillStyle = N.lgrad(c, 0, -23, 0, 23, [
     [0, k.paper],
     [0.08, k.lampLight],
-    [0.28, '#ffc332'],
-    [0.64, '#ff8319'],
-    [0.89, '#dc3624'],
+    [0.28, capsule.lit],
+    [0.64, capsule.shell],
+    [0.89, capsule.shade],
     [1, ruby],
   ]);
   c.fill(body);
