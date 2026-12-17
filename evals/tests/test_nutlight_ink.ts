@@ -531,6 +531,44 @@ try {
       contacts = 0,
       samples = 0;
     try {
+      // Rotate both ways across a slope and read just the plume.
+      // The tip of a bent curl can be lower than its root. A check
+      // on pivots missed 79 pixels of ink under the floor here.
+      const width = 452, height = 346, target = makeRT(width, height, { pxScale: 1 });
+      const ink = new Uint16Array(width * height * 4);
+      const send = st.sprite;
+      try {
+        for (const darkTip of [false, 'coil']) {
+          const s = new N.Squirrel({ ...N.CAST.amber, darkTip, plume: 1.15 });
+          st.sprite = function (a, x, y, opts) {
+            if (a === s.parts.tail && !opts?.clip) send.call(this, a, x, y, opts);
+          };
+          for (const face of [-1, 1]) for (const view of ['side', 'front']) for (const grade of [-.38, 0, .25, .38]) {
+            for (const direction of [-1, 1]) for (const swing of [.35, .55, .67]) {
+              const pose = {
+                ...N.POSE.stand, grade, turn: 1, lean: .31 * direction,
+                tail: swing * direction, tailBend: (swing + .03) * direction, tailCurl: .82,
+              };
+              const x = face > 0 ? 369 : width - 369, y = 181;
+              st.begin(out).target(target);
+              s.draw(st, x, y, pose, { view, face, screen: true, light: false, scale: .57 });
+              st.end();
+              renderer.readRenderTargetPixels(target, 0, 0, width, height, ink);
+              let n = 0;
+              for (let v = 0; v < height; v++) for (let u = 0; u < width; u++) {
+                if (ink[4 * (u + v * width) + 3] < 0x3800) continue; // half alpha in RGBA16F
+                const below = height - v - .5 - y - face * grade * (u + .5 - x);
+                if (below > .05) throw Error('tail below floor ' + [darkTip, view, grade, swing, below]);
+                n++;
+              }
+              if (n < 850) throw Error('tail missing at ' + [n, darkTip, view, direction, swing]);
+            }
+          }
+        }
+      } finally {
+        st.sprite = send;
+        target.dispose();
+      }
       // One scatter pass. Its near bank can occlude the action and
       // every far stone and shadow remains on the ground.
       const terrain = () => document.createElement('canvas').getContext('2d')!;

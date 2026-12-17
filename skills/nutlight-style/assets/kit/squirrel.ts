@@ -2666,12 +2666,37 @@ const PLUME_R = 197;
 const PLUME_NAPE = 12;
 /** Position on the bent tail. Same arc and normal as the Stage sprite shader.
  * The anchor is at the root, with five units of atlas padding beyond the top. */
-function onTail([x, y]: Pt, scale: number, p: SqPose): Pt {
+function onTail([x, y]: Pt, scale: number, p: SqPose, out: Pt = [0, 0]): Pt {
   const u = x * scale / Math.sqrt(p.tailCurl);
   const rise = -y * scale * p.tailCurl, a = -(p.tailBend ?? 0) * Math.min(0, y) / (5 - TAIL_BOX.y0);
-  if (Math.abs(a) < 1e-5) return [u, -rise];
-  const c = Math.cos(a), s = Math.sin(a);
-  return [u * c + rise * (1 - c) / a, u * s - rise * s / a];
+  if (Math.abs(a) < 1e-5) {
+    out[0] = u; out[1] = -rise;
+  } else {
+    const c = Math.cos(a), s = Math.sin(a);
+    out[0] = u * c + rise * (1 - c) / a;
+    out[1] = u * s - rise * s / a;
+  }
+  return out;
+}
+
+// Lower tangents of the two silhouettes below. The inner edge
+// sits almost at the pivot. Farther out the bend changes where
+// the stroke rests, especially on the broad coil.
+const HEM: Pt[] = [[-143, -7], [-166, -22], [-186, -42], [-203, -68]];
+const COIL_HEM: Pt[] = [[-149, -7], [-177, -20], [-204, -41], [-224, -63], [-239, -91]];
+function tailFloor(p: SqPose, turn: number, k: number, coil: boolean) {
+  const grade = p.grade ?? 0, sn = Math.sin(turn), cs = Math.cos(turn);
+  const x = sn - grade * cs, y = cs + grade * sn;
+  const dx = x * k / Math.sqrt(p.tailCurl), dy = y * k * p.tailCurl;
+  let low = Math.max(-61 * dx + 4 * dy, -92 * dx + 6 * dy, -122 * dx + dy);
+  if (x > 0) return Math.max(low, -36 * dx - 2 * dy, -12 * dx - 18 * dy, 5 * dx - 37 * dy);
+  if (x > -.12) return low;
+  const q: Pt = [0, 0];
+  for (const point of coil ? COIL_HEM : HEM) {
+    onTail(point, k, p, q);
+    low = Math.max(low, q[0] * x + q[1] * y);
+  }
+  return low;
 }
 
 function paintTail(c: C2, f: FurPalette, darkTip: SquirrelSpec['darkTip'] = false) {
@@ -3901,19 +3926,13 @@ export class Squirrel {
     }
     const tailBase = onSeat(front ? SKF.tailBase : back ? SK.tailBaseBack : SK.tailBase);
     tailBase[1] -= clamp(p.tailLift ?? 0, 0, 52);
-    // The lowest part of the curve under the plume rolls as the tail swings.
-    // Ease it off the floor instead of letting it cut through the feet.
+    const tailAngle = this.tailRot(p, lean, back);
     if (!back) {
-      const a = this.tailRot(p, lean, false), k = tailK(view, this.spec.plume);
-      // Signed distance to the ground in the tail's own frame.
-      const sn = Math.sin(a), cs = Math.cos(a);
-      const dx = (sn - grade * cs) * k / Math.sqrt(p.tailCurl), dy = (cs + grade * sn) * k * p.tailCurl;
-      const low = Math.max(-60 * dx + 4 * dy, -98 * dx + 6 * dy, -141 * dx - 2 * dy, -180 * dx - 22 * dy,
-        this.spec.darkTip === 'coil' ? -219 * dx - 59 * dy : -Infinity);
+      const low = tailFloor(p, tailAngle, tailK(view, this.spec.plume), this.spec.darkTip === 'coil');
       const d = tailBase[1] - grade * tailBase[0] + low - p.dy + 6;
       tailBase[1] -= (d + Math.hypot(d, 5)) * .5;
     }
-    return { root: rootT, lean, sy, quarter, neck, headA, onHead, armN, armF, legN, legF, tailBase };
+    return { root: rootT, lean, sy, quarter, neck, headA, onHead, armN, armF, legN, legF, tailBase, tailAngle };
   }
 
   /** A world point as rig units from the character's (x, y), for `reachN` / `reachF` (facing and scale undone). */
@@ -4230,7 +4249,7 @@ export class Squirrel {
       head: W2(R.onHead([20 * (view === 'front' ? 0 : 1), -100])), eye: W2(F.eye), nose: W2(F.nose), mouth: W2(F.mouth), neck: W2(R.neck),
       pawN: along(R.armN.wrist, aN, SK.paw), pawF: along(R.armF.wrist, R.armF.aPaw, SK.paw),
       tip: along(R.armN.wrist, aN, tipLength(p.pointN,p.touchN)), tipF: along(R.armF.wrist, R.armF.aPaw, tipLength(p.pointF,p.touchF)),
-      chest: W2(addP(R.root, rotP([(view === 'front' ? 0 : 40) * this.slim, -150 * TORSO], R.lean))), tailTop: W2(addP(R.tailBase, rotP(onTail(PLUME_TOP, tailK(view, this.spec.plume), p), this.tailRot(p, R.lean, view === 'back')))),
+      chest: W2(addP(R.root, rotP([(view === 'front' ? 0 : 40) * this.slim, -150 * TORSO], R.lean))), tailTop: W2(addP(R.tailBase, rotP(onTail(PLUME_TOP, tailK(view, this.spec.plume), p), R.tailAngle))),
       shoulderN: W2(R.armN.sh), shoulderF: W2(R.armF.sh), elbowN: W2(R.armN.elbow), elbowF: W2(R.armF.elbow),
       wristN: W2(R.armN.wrist), wristF: W2(R.armF.wrist), grip: W2(grip(R.armN, !!p.touchN)), gripF: W2(grip(R.armF, !!p.touchF)),
       soleN: W2(R.legN.sole), soleF: W2(R.legF.sole),
@@ -4322,7 +4341,7 @@ export class Squirrel {
     const size = Math.abs(j.s), out: BodyPart[] = [];
     const add = (name: string, r: number, a: Pt, b?: Pt) => out.push({ name, a, b, r: r * size });
     const world = (v: Pt): Pt => [x + (o.face ?? 1) * v[0] * j.s, y + v[1] * j.s];
-    const turn = this.tailRot(p, R.lean, view === 'back');
+    const turn = R.tailAngle;
     const tail = (v: Pt) => world(addP(R.tailBase, rotP(onTail(v, tailK(view, this.spec.plume), p), turn)));
     const arm = (id: 'N' | 'F', shoulder: Pt, elbow: Pt, wrist: Pt, palm: Pt, tip: Pt) => {
       if (o.sleeves === false) {
@@ -4406,11 +4425,18 @@ export class Squirrel {
     return out;
   }
 
-  /** The tail's angle about its root: it follows a third of the body's lean in profile; seated from behind, the plume
-   * rests against the back, so it follows most of it (a hunch over the keys never opens a gap between them). */
-  /** the tail's turn about its root; `flexK` adds that share of its flex (a point on a bent tail lies half its turn
-   * round from the root: 0.5 for the tail's top) */
-  private tailRot(p: SqPose, lean: number, back: boolean, flexK = 0) { return lean * (back ? 0.75 : 0.3) + (back ? TAIL_BACK_TURN : 0) + p.tail + flexK * (p.tailBend ?? 0); }
+  /** The tail rolls on the ground as the body shifts. Stop the
+   * root swinging down through the floor before the whole tail
+   * would need to detach from the hip. A loose curl reaches farther
+   * behind the heel and a gust can carry the tip still lower. */
+  private tailRot(p: SqPose, lean: number, back: boolean) {
+    if (back) return lean * .75 + TAIL_BACK_TURN + p.tail;
+    const slope = Math.atan(p.grade ?? 0), a = lean * .3 + p.tail - slope;
+    if (a >= 0) return slope + softLimit(a, .92, .74);
+    const loose = Math.min(1, p.tailCurl * Math.sqrt(p.tailCurl));
+    const trail = Math.max(0, -(p.tailBend ?? 0) - .31);
+    return slope + softLimit(a, Math.max(.19, .61 * loose - .39 * trail), .67);
+  }
   /** Prepare one free gesture. At draw time call the result with
    * eased progress from 0 to 1. Other acting can continue around it. */
   gesture(arm: 'N'|'F', a: ArmAngles, b: ArmAngles, view: SqView = 'front', pose: SqPose = POSE.stand) {
@@ -4522,7 +4548,7 @@ export class Squirrel {
     const plumeClip = (): Clip | null => {
       if (plume !== undefined) return plume;
       const k = tailK(view, this.spec.plume), cu = p.tailCurl, sxT = 1 / Math.sqrt(cu);
-      const pc = addP(R.tailBase, rotP(onTail(PLUME_CENTER, k, p), this.tailRot(p, R.lean, back)));
+      const pc = addP(R.tailBase, rotP(onTail(PLUME_CENTER, k, p), R.tailAngle));
       const q = st.project(x + face * pc[0] * s, y + pc[1] * s, o.depth ?? 1);
       plume = { x: q.x, y: q.y, r: (PLUME_R + PLUME_NAPE) * k * 0.5 * (sxT + cu) * s * q.s, feather: 4, outside: true };
       return plume;
@@ -4761,12 +4787,12 @@ export class Squirrel {
     // against the body's lean at the nape's height, and what a tighter curl narrows it by. The round goes with a
     // fading figure too, all of it from 0.6 of its alpha down, where it would show through the head)
     if (!back && !front && P2.body && P2.earN) {
-      const gap = Math.max(0, R.lean - this.tailRot(p, R.lean, false, 0.35)) * NAPE.h + NAPE.edge * Math.max(0, 1 - 1 / Math.sqrt(curl));
+      const gap = Math.max(0, R.lean - R.tailAngle - .35 * (p.tailBend ?? 0)) * NAPE.h + NAPE.edge * Math.max(0, 1 - 1 / Math.sqrt(curl));
       const kN = (1 - smootherstep(NAPE.open[0], NAPE.open[1], gap)) * smootherstep(0.6, 1, o.alpha ?? 1);
       if (kN > 0.02) put(P2.upper, addP(R.root, rotP([NAPE.at[0] * this.slim, NAPE.at[1] * R.sy], R.lean)), 0, { scale: (NAPE.r * kN) / 16, counter: false });
     }
-    put(P2.tail, R.tailBase, this.tailRot(p, R.lean, back), { sx: tk / Math.sqrt(curl), sy: tk * curl, rimColor: sil?.tailRim, counter: 'outer', srcRim: 0, bend: p.tailBend }); // The body hides local lights. A backlight sees the plume.
-    if (front) for (const A of [R.armF, R.armN]) armCastTail(A, this.tailRot(p, R.lean, back), tk / Math.sqrt(curl), tk * curl);
+    put(P2.tail, R.tailBase, R.tailAngle, { sx: tk / Math.sqrt(curl), sy: tk * curl, rimColor: sil?.tailRim, counter: 'outer', srcRim: 0, bend: p.tailBend }); // The body hides local lights. A backlight sees the plume.
+    if (front) for (const A of [R.armF, R.armN]) armCastTail(A, R.tailAngle, tk / Math.sqrt(curl), tk * curl);
     const hk = this.headK, ex = exprOf(p);
     const hand = (finger: number, curl = 0, pad = 0, hold = 0) => {
       if (!P2.paw) return P2.pawPoint;
