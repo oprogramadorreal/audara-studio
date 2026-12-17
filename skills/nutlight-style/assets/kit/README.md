@@ -1,11 +1,17 @@
 # The Nutlight kit
 
-The code that draws the Nutlight style: the squirrels, the light, a layered 2D stage with a camera, props,
-structures and the transitions. A project copies this folder into `src/nutlight/`, and every video's scenes
-import from it, so the cast and the look stay the same from video to video. Extend it where a video needs
-something new, keeping what is here as it is drawn. The style's references are in `docs/style/nutlight/`.
+A project copies this folder into `src/nutlight/`. Import from it in a code-video `Scene`.
+Give each video its own setting and action. The references in `docs/style/nutlight/` guide how
+to draw them. Derive every frame from time so the player can seek to any moment.
 
-It runs on code-video's engine: scenes are the engine's `Scene`s and everything is a pure function of `t`.
+- **Layered 2D.** Start with [a scene](#a-scene) below. Stage draws in a 1920 × 1080 picture.
+- **Real depth.** [Place those drawings in XYZ](depth.md) with DepthStage. The walking scene
+  there includes a camera move, planted steps, foreground occlusion, shadow and reflection.
+- **Acting.** Use [the same cast](#the-squirrels-squirrelts) on either stage.
+  See [paws on things](#paws-on-things) for arm poses. For a moving press, carrying, or checking
+  the space around a character between frames use [contacts](contacts.md).
+- **Moving between shots.** See [camera and transitions](#camera-and-transitions-camerats-motionts)
+  for timing, paths and matching an object across two sets.
 
 ## A scene
 
@@ -226,8 +232,9 @@ c.restore()
   a new character through `paintLimb` in `squirrel.ts` and `limbKnots` and `limbShape` in `limb.ts`.
 
 - `actor.bounds(x, y, pose, o)` follows the rendered curve of both sleeves by default.
-  It includes hidden portions. The remaining guides are simpler shapes. A hit on one is a reason
-  to inspect that frame. Pass `{ ...o, sleeves: false }` for a quick two-line estimate of each arm.
+  It includes hidden portions. Cheeks and muzzle follow the turn, the tail follows the bend and
+  the legs follow the rolling heel. These are guides. Inspect a reported frame and add bounds
+  for gear and props as in [contacts](contacts.md). Pass `{ ...o, sleeves: false }` for a quick two-line estimate of each arm.
   For a custom limb use `limbBounds(knots, 'arm')` with the knots passed to `limbShape`. For a
   moving attachment try `limbBounds(cord.knots, 'cord', prop)`. A named stroke
   `{ name, a, b, r, endRadius }` tapers from the first radius to the second. Omit `endRadius`
@@ -257,8 +264,8 @@ c.restore()
   `reachN` or `reachF`. If it misses (too far or too close to the shoulder), move the character
   (`sq.standFor(wx, wy, groundY, o, pose)` for the near paw). `sq.pointAt(…)` returns a raw target for one pose.
   Use `indicate` when a mark travels past the shoulder.
-- For a flat press (`pointN: 0`), start the middle about `19 * scale` above the top for a horizontal paw.
-  Follow the moving top through `strike(t, t0).sink`, projecting it again each frame in a 3D set. For an
+- For a flat press give `pin` a surface and `pad:true`. Couple the moving top to
+  `strike(t, t0, {lock:true}).sink` and get its surface after placing it at each sample. For an
   index finger on the near paw (`POSE.tap`), use `sq.reachTip(x, y, wx, wy, o, pose)`. Check its
   `ok` before putting `pt` in `reachN`. Its `short` measures how far `joints().tip` misses at full reach.
   Check the drawn edge at contact, since the middle of the paw can hit its mark with half the paw inside the key.

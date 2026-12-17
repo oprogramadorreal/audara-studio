@@ -1,0 +1,164 @@
+# Contact, carrying and clearance
+
+Use one function of time for the action. Move the surface, solve the body and arms, then draw
+the result. Test the **same function** during setup. You can scrub backwards, skip a frame and
+render motion blur without replaying a simulation. The checks below run when you call them.
+The kit has no general physics solver.
+
+## A press on either stage
+
+Here a switch starts 224 units to the right of the foot. The eyes lead the arm. The finger extends
+before it lands. The switch travels 11 units and the finger goes with it, then lets go. The arm
+stays aimed while the gap closes and opens. `strike` with `lock: true` uses seconds even between
+frames. Its `press` stays at 1 through the hold. Use `glow` or `light` for the response.
+
+```ts
+import * as N from '../../../src/nutlight'
+
+function clock(t: number) {
+  return N.strike(t, 1.1, { lock: true, rest: .39 })
+}
+
+function press(actor: N.Squirrel, origin: N.Pt, t: number, edge: N.Edge) {
+  const ready = N.window01(t, .27, 2.21, .51, .43)
+  const p = N.alive({
+    ...N.POSE.stand, pointN: ready, head: .17*ready, lean: .16*ready,
+    armF: { ...N.POSE.stand.armF, sh: -.36, el: .8 }
+  }, t, 3)
+  const aim = N.offsetEdge(edge, 40 * (1 - clock(t).press))
+  const pose = N.pin(actor, origin, p, aim, {}, { weight: ready })
+  return actor.watch(...origin, ...edge.point, {}, pose, N.smootherstep(.08, .37, t))
+}
+
+function flat(actor: N.Squirrel, origin: N.Pt, t: number) {
+  const x = origin[0] + 224 + 11 * clock(t).sink, y = origin[1] - 162
+  const solid = new N.Solid([x, y - 35], [x + 55, y + 35])
+  const edge = solid.surface([0, .5])
+  const pose = press(actor, origin, t, edge)
+  return { solid, edge, pose }
+}
+
+function spatial(actor: N.Squirrel, card: N.Cutout, button: N.Support, t: number) {
+  const s = 2 / 520
+  button.position.set((224 + 27.5 + 11 * clock(t).sink) * s, 127 * s, 0)
+  const solid = button.solid
+  const edge = solid.surface([0, .5, .5], card, 1)
+  const pose = press(actor, [0, 0], t, edge)
+  return { solid, edge, pose }
+}
+```
+
+- On Stage use `flat(actor, [824,790], t)`. Draw the actor at those coordinates in its returned
+  pose. Draw the button **once**, 55 × 70, centred on its left edge with
+  `st.sprite(art, ...edge.point, { anchor: [0,.5] })` for art that size. Use a 1× amber actor
+  without gear for this first pass. To change size, scale distances, offsets and drawing together.
+- On [DepthStage](depth.md) make these fields after the stage and the art. Paint the faces
+  to their edges. Use `N.pack` for different faces on one sheet. The origin of a support is its
+  bottom centre. Here a height of 2 fits the same 520 units.
+
+  ```ts
+  card = this.st.cutout(2, [0, 0, 0], { facing: 'fixed' })
+  actor = this.card.actor(N.CAST.amber)
+  button = this.st.support([55/260, 70/260, 77/260], [0, 0, 0], { front: this.art })
+  ```
+
+  After `st.view`, use `spatial(this.actor, this.card, this.button, t)` and
+  `this.card.draw(this.st, this.actor, pose)` before `st.show()`. The solid is visible already.
+  To animate a light on it, `st.decal(button, 'front', [w,h])` at setup makes a live drawing whose
+  `.paint` callback starts at the face's top left. It follows the surface.
+- `solid.surface` takes fractions of the solid's local bounds. Exactly one value is 0 or 1.
+  The top of a rectangle on Stage has Y=0. The top in the world has Y=1 and the front Z=1.
+  Use `.at(u,v,w)` for an arbitrary position. Pass the actor's facing (1 or −1) after the card
+  to turn the drawing about its foot through a world mark. Omit it to check an existing heading.
+  For two hands, choose coplanar marks, align once, then check both. A touch needs an approach
+  **across** a face. If the actor is parallel to it, move the foot or turn the surface.
+- A `pin` at full weight checks the joint against the mark. A miss can mean too close as well as
+  too far. Move the stance or the mark, lean in, or let the first shoulder follow with `brace:true`.
+  Keep the second shoulder from moving the first grip. Use `joint:'tipF'` for the far hand.
+  A plain point gives position only. An edge also aims the wrist and guards the approach.
+  `pad:true` rests curled fingers along that edge. `pad:1` or `-1` picks the tangent.
+  For a finite table lip, `via:[0,-40]` steers the approach instead of keeping the hand above
+  the extended plane. `via:{ clear:[-90,-65], over:[20,-60] }` gives two offsets from the mark.
+  Recheck the whole arc including the elbow. See [paws on things](README.md#paws-on-things).
+
+## Check between keys
+
+Here is a setup check for the spatial press above. Rehearse after building the actors and moving
+parts. If they follow the camera, run the camera function in the check too. Enter this block
+only during review, e.g. under `if (this.ctx.params?.rehearse)`.
+
+```ts
+const { actor, card, button } = this
+let previous: N.Joints | undefined
+N.rehearse(0, 2.5, t => {
+  const { solid, edge, pose } = spatial(actor, card, button, t)
+  const parts = actor.bounds(0, 0, pose)
+  const j = actor.joints(0, 0, pose)
+  const issues = [
+    ...N.checkArms(j, previous), ...N.checkHands(parts),
+    ...solid.crossings(parts, card), ...card.clipped(parts, 12)
+  ]
+  if (clock(t).press === 1 && card.point(j.tip).distanceTo(edge.world) > .0001)
+    issues.push('finger lifted')
+  previous = j
+  return issues
+})
+```
+
+- `rehearse` visits both ends and the interval at 240 Hz by default, reporting the time on a
+  returned issue or throw. Keep `previous` local to the check. It compares consecutive samples
+  for sudden shoulder, forearm or wrist motion. It never steers the animation.
+- In 2D use the Stage origin in `bounds` and `joints`, omit the card from `crossings` and compare
+  `j.tip` with `edge.point`. Pass any view, scale, facing and held options to every call.
+  Compare two sets of guides with `N.overlaps(a,b)`, or `N.overlaps(a,b,cardA,cardB)` with guides
+  local to different sheets. Two characters can overlap on screen without meeting in space.
+  Filter only a **named pair during a deliberate overlap**, such as palms in a clap. In profile
+  the far paw can be behind the near one. Check the visible result as well.
+- A solid tests entry into the open interior. Tangency is clear. `bounds` includes the hidden
+  roots of limbs and approximates the ink. Add gear and loose props. For a suspect contact,
+  on a test render call `solid.ink(this.ctx.renderer, card)` just after `card.draw`. This reads
+  the affected pixels before hiding any behind the solid. It returns null or
+  `{pixels, point, depth}` in the drawing. Allow for a texel at an antialiased edge.
+  Inspect the first approach, deepest pose and release from a second angle. Pixel readback
+  stalls the GPU. Remove it from ordinary playback and export.
+
+## Lift and release
+
+Anchor the Art at its first handle. `N.grasp(actor, origin, pose, art, at, opts, options)`
+returns `{pose, opts, prop}`. Draw with **both** returned pose and options even during release.
+The handle stays put while fingers close around it. Set `weight` from 0 to 1 to close and reverse
+to let go. Move the handle only after contact. Give `other:[dx,dy]` in the prop's own drawing
+for a second hand, `lead` to stagger the approach and `otherVia` for a different arc.
+`angle` turns clockwise in the picture. `socket` places a different point, such as the base,
+at the target. Use `prop.point(offset)` to move a light with it and `prop.edge(offset, normal)`
+to guide another touch. For a free carry, `chin:{point:[0,-68]}` can lower a prop whose top
+is 68 units above the handle. Keep the base on its support while it rests there.
+
+In space, bring a free `st.place` drawing and the cutout into the same plane at pickup.
+`st.take(piece, card)` returns an Attachment to use as `at`. It checks alignment and supplies
+angle, scale and pivot. Hide the free piece while `grasp` draws it. On release call
+`st.release(piece, card, prop)` with the pose **at handoff**, even on a seek past it. Use
+`facing:'fixed'` on the free piece and set visibility from time. Move it from that landing
+transform. `st.contactShadow(support, [u,v], width, depth)` adds a patch on the top. Both
+dimensions are shares of that face, centred from left and back. Animate its material opacity.
+
+## New shapes and obstacles
+
+- Use `new N.Solid(min,max)` for two XY or XYZ corners. For a rigid mesh, `N.Solid.of(mesh)`
+  takes its local bounding box. Call `.follow(mesh)` after each move. A support's `.solid`
+  does this when read. Model a desk as its top and legs so a knee can fit underneath.
+  For rotating drawn props use a local rectangle and `.follow(prop)` with an Attachment.
+- Use `prop.part(name,r,a,b,endRadius)` for a stroke or `N.limbBounds(knots,name,prop)` for a
+  bend. For a cut-in or curved edge use `N.profile([[0,0],[40,0],[60,10,40,50],[0,50]])`.
+  Give a start point, then line, quadratic or cubic segments (control points first). Fill
+  `.path()` and check `N.outlinePart(name, shape.points, prop)`. One simple closed loop per
+  piece. For a bending sprite pass `N.spriteSpace(art,x,y,opts)` in place of the Attachment.
+  Use the same uncropped art, anchor, transform and bend options. Offsets start at the pivot.
+- `wall.hits(a,b,radius)` checks a segment. `wall.limit(a,b,radius)` returns its clear fraction.
+  Corners with radius are conservative. For a whole path use `wall.blocks(path,radius,level)`
+  (XY, or XZ at the given height). At setup `N.scatter(n,seed,x,y,w,h,{radius,avoid})`
+  distributes items away from named strokes or outlines. It may return fewer when space is tight.
+- `wall.intersects(box)` checks the current pose. `wall.sweep(box, by)` checks a straight
+  translation from the box's starting pose, returning 1 if clear. For two moving boxes use
+  their relative displacement. Split curves and rotations into short steps. A sampled check
+  alone can miss a fast pass through a thin obstacle. Reroute or retime on a hit, then test again.

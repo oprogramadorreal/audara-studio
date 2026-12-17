@@ -5,14 +5,12 @@ description: "The Nutlight style: a house look for animated explainers made with
 
 # nutlight-style
 
-Nutlight is a house style for explainers: squirrels acting out ideas in luminous geometric worlds, a calm
-cinematic camera, scenes that flow into each other, and produced music cut to the story. This skill is art
-direction plus a code kit: code-video makes the picture, soundtrack the sound and video-ideas the ideas, each by
-its own steps; this skill says what the style asks of each step, and its kit draws the cast and the stage they
-live on, the same in every video, so the channel keeps one identity. A video's content is always its own:
-subject, script, story, settings, length and tracks; the style brings no scenes, places or music from other
-videos. The director's words outrank it and the kit ("When the director asks for something else"). Paths that start with `references/` or `assets/` are this skill's; the rest are the
-project's.
+Nutlight explainers have squirrels acting out ideas in luminous geometric worlds, a calm cinematic
+camera, scenes that flow into each other, and produced music cut to the story. Follow code-video
+for the picture, soundtrack for the sound and video-ideas for ideas. This skill directs their steps.
+The kit keeps one identity. Each video has its own subject, script, story, settings, length and tracks.
+The style brings no scenes, places or music from other videos. The director's words outrank it.
+`assets/`, `scripts/` and `references/` start here. Other paths are in the project.
 
 ## What defines it
 - **One illustrated world of simple geometry:** circles, rounded rectangles and arcs, crisp contours without
@@ -39,16 +37,15 @@ it). The rest of that list still applies.
   welcome, and the reference images' own places appear only when the subject calls for them. Its Sound gives
   the music plan (references/music.md). When the director hasn't said where their music library is, ask in
   the brief's message and keep building the picture.
-- **Setup.** After init, copy `assets/kit/` into the project's `src/nutlight/` and `assets/references/`
-  (eight images and README.md) into `docs/style/nutlight/`. Scene authors, critics, later sessions and anyone
-  who clones the project then have both without this skill. Scenes import from `src/nutlight/`; its README is
-  the guide.
+- **Setup.** After init, run `bun <nutlight-style>/scripts/setup.ts <project>`. It copies `assets/kit/`
+  into `src/nutlight/` and `assets/references/` into `docs/style/nutlight/` without replacing edits.
+  Scenes import the local kit. See `assets/examples/README.md` for runnable examples.
 - **Look.** First read `docs/style/nutlight/README.md`, the author's own description of the look and the
   motion, and look at the images that guide this video's settings. Then make two or three style frames of the
   key moment, built on the kit's Stage, rigs and squirrels, each a different idea of how to stage it. Compare
   each side by side with the nearest reference before picking. Then write
-  `docs/STYLE.md` as references/look.md describes. A setting the kit's rigs lack gets its palette and light in
-  `src/nutlight/palette.ts`; `src/look.ts` keeps only the engine's `bg`, `fg` and post, from the main setting.
+  `docs/STYLE.md` as references/look.md describes. Derive new settings with `relight` from a kit palette.
+  `src/look.ts` keeps the main setting's `bg`, `fg` and post.
 - **Cast.** Cast each character from the kit (`CAST`, `FUR`, gear), with its own name: don't draw a squirrel
   anew on your own, which drifts from the design within a video and between videos. Copy `assets/cast-sheet.ts` into the
   video's scenes and render it with this video's cast before scene authors start. A fur, gear or pose the kit
@@ -58,7 +55,9 @@ it). The rest of that list still applies.
   its cost.
 - **Build.** Each scene brief names its reference images, `docs/style/nutlight/README.md` and
   `src/nutlight/README.md`, and the full paths of references/look.md and motion.md. Hold each scene's stills
-  against its references.
+  against its references. Use `Stage` for 2D. For real depth, `DepthStage` places the same 2D cast
+  and art in XYZ with a perspective camera (see `src/nutlight/depth.md`). On either stage, check
+  reach, grip, clearance and arm motion between frames with `rehearse` (`src/nutlight/contacts.md`).
 - **Critic.** Run it as code-video does, its first look as a stranger first. Then it reads
   `docs/style/nutlight/README.md` with the treatment and STYLE.md; add the checks at the end of look.md,
   motion.md and music.md to its prompt.
@@ -68,8 +67,8 @@ it). The rest of that list still applies.
 ## When the director asks for something else
 The kit keeps what defines the style the same from video to video; it never limits what a video can be. What
 the director asks for, in the prompt or a note, wins over the style and the kit:
-- Something the kit doesn't draw (a person, a robot, another animal, a squirrel of another design, a 3D or
-  photographic shot, footage, generated images): make it with whatever serves it, code-video's full range,
+- Something the kit doesn't draw (a person, a robot, another animal, a squirrel of another design, a full
+  3D model, a photographic shot, footage, generated images): use code-video's full range,
   beside the kit's scenes or instead of them, in the style unless they say otherwise.
 - A video in another look, in a Nutlight project: it is that video's own, its treatment saying how it departs;
   it doesn't use the kit, and this style's defaults don't apply to it.
@@ -86,7 +85,7 @@ the director asks for, in the prompt or a note, wins over the style and the kit:
 
 ## Read when
 - assets/kit/README.md (in a project, `src/nutlight/README.md`): the kit: a scene, rigs, the squirrels, props,
-  structures, the camera and transitions, the Stage.
+  structures, new drawings, contacts, both stages, camera and transitions.
 - references/look.md: construction, light and value, palettes, depth, the cast, words in the world,
   STYLE.md for a Nutlight project, checks.
 - references/motion.md: explaining by doing, acting, camera, transitions, checks.

@@ -1,0 +1,171 @@
+# Illustrated art in a 3D world
+
+For a conventional 2D composition use [Stage](README.md). For an actual camera travelling among
+drawings, use `DepthStage`. It extends Stage. Keep using the painters, poses and transitions.
+Keep the character flat, including hands and gear. Put it in the set with its foot on the floor.
+Only a surface the action needs to turn around or rest on needs solid geometry.
+
+## A walking shot
+
+This is a whole scene. Copy it into `videos/<id>/scenes/library.ts` and give it 6.5 s in the timeline.
+The same moves work in another setting. Change the light, route, wall opening, shelf contents and
+the thing in front of the lens. For a first test in a new place, start with a floor, the actor and
+one foreground object. Leave out the mirror on a dull surface.
+
+```ts
+import type * as THREE from 'three'
+import { Scene, type Frame } from '../../../src/engine/scene'
+import * as N from '../../../src/nutlight'
+
+const R = N.rig('cabin')
+export default class Library extends Scene {
+  st = new N.DepthStage(this.ctx, R)
+  card = this.st.cutout(2, [0, 0, 0], {
+    steps: true, size: [736, 656], origin: [472, 604], res: 1.5
+  })
+  reader = this.card.actor({ ...N.CAST.amber, gear: { backpack: true } })
+  path = N.Path.through([{ x: -2.1, y: -1.7 }, { x: -.1, y: -.4 }, { x: 1.4, y: .9 }])
+  lake = N.bake(1320, 720, c => N.paintValley(c, 1320, 720, N.rig('golden'), { sun: .55, radius: 48 }))
+  window = this.st.place(this.lake, 17, [0, 1.9, -10], { facing: 'fixed', backdrop: true })
+  sun = this.st.socket(this.window, [this.lake.data.x - 660, this.lake.data.y - 360])
+
+  override init() {
+    const st = this.st
+    const tile = N.bake(1024, 1024, c => {
+      N.paving(c, R, [0, 0, 1024, 1024], R.c.rack, { cols: 16, rows: 21 })
+      N.pool(c, 529, 354, 124, 475, R.c.lampLight, .59)
+    })
+    const floor = st.place(tile, 20, [0, 0, 0], { facing: 'ground' })
+    const arch = N.bake(1440, 600, c => N.paintArchWall(c, R, {
+      x: 0, y: 0, w: 1440, h: 600, ox0: 562, ox1: 878, spring: 354, obottom: 567
+    }), { anchor: [.5, 1] })
+    st.place(arch, 18, [0, 0, -5], { facing: 'fixed' })
+    const shelf = N.bake(540, 700, c => N.paintCabinet(c, R, [0, 0, 540, 700], {
+      rows: 5, cols: 2, fill(g, { w, h, row, col, random }) {
+        if (random() < .21) return N.paintBooks(g, R, w * .59)
+        g.translate(-w / 2, 0)
+        N.paintBookRow(g, R, w, .93 * h, 10 * row + col)
+      }
+    }), { anchor: [.5, 1] })
+    st.batch([-7.3, -4, 4, 7.3].map(x => {
+      const bookcase = st.place(shelf, 3.3, [x, 0, -4.3], { facing: 'fixed' })
+      if (x > 0) bookcase.rotation.y = Math.PI
+      return bookcase
+    }))
+    const rays = N.bake(820, 534, c =>
+      N.paintRays(c, R, [521, 47], [216, 518], 256, { endWidth: 523, dust: 99, alpha: .44 }))
+    st.place(rays, 7.1, [-.27, 2.08, -3.1], { soft: true, facing: 'fixed' })
+    const plant = N.bakeAt(320, 286, 160, 279, c => N.paintPottedPlant(c, R))
+    for (const at of [[-3.1, 0, -2.9], [3.37, 0, -2.9], [-.71, 0, 2.1]] as const)
+      st.footprint(st.place(plant, 2.16, at), 1.14)
+    st.shadows([0, 0, 0], 12, { direction: [.34, .86, -.74] })
+    st.mirror(this.card, floor, { opacity: .21, fade: .91 })
+  }
+
+  override render(f: Frame, out: THREE.WebGLRenderTarget) {
+    const { st, card, reader } = this, t = f.lt
+    const k = N.smootherstep(0, 5.8, t)
+    st.begin(out)
+    st.view([-.5 + 2*k, 1.74 - .64*k, 5.52 + .26*k], [-1.59 + 2.7*k, 1.04, -1 + k], 33)
+    st.air(7, 15)
+    const pose = card.walk(reader, this.path, st.eye, t, .29, 5.31, { gait: 'walk' })
+    const [x, y] = card.project(st.eye, this.sun)
+    const turn = N.smootherstep(4.69, 5.82, t)
+    const p = N.alive({ ...pose, turn, head: pose.head - .079*turn,
+      expr: { lookY: -.44 * N.smootherstep(4.42, 5.09, t) }
+    }, t, 31, 1, [1.28, 4.83])
+    card.draw(st, reader, p, { sources: [{ x, y, r: 1230, color: R.c.lampLight, backlight: true, rim: 2.4 }] })
+    st.show()
+    return st.end()
+  }
+
+  override dispose() { this.st.dispose() }
+}
+```
+
+## Space, orientation and time
+
+- Use one world scale. Here the reader is about 2 units tall. Y is up. On the floor X runs right
+  and positive Z comes closer to a camera on the +Z side. A position can be an XYZ tuple or a
+  `THREE.Vector3`. A drawing uses its own coordinates, X right, Y **down**. Its anchor lands at
+  the world position you give. Use `anchor: [.5, 1]` for the bottom centre, or `bakeAt` with a pivot.
+- `st.place(art, width, at, options)` maps the content width to world units, excluding padding.
+  The result is a mesh. Set its position and rotation from time. Its initial scale is the width.
+  Place copies of the same Art to share texture, geometry and material. Change a transform on the
+  mesh. A change on a shared material affects every copy.
+- Set `facing` at setup. The default `upright` follows camera yaw, keeping the feet down.
+  `camera` follows pitch too for clouds, sparks and floating art. `ground` lays the illustration on XZ
+  with the top towards −Z. Give a `normal` for a ramp. `fixed` leaves the orientation to you.
+  Keep fixed drawings facing into the shot through the whole move. A single sheet has no thickness
+  at a grazing angle. Change the view drawn on a character before a turn would show the sheet edge.
+- `st.world` is a Three scene. To put a group on a deck, add a `THREE.Group` to it and parent the
+  meshes (including `card.mesh`) to the group. Place them in deck coordinates. Keep the parent's
+  scale uniform. Every sample, including the first sample after a seek, set the group's transform,
+  call `st.view(from, target, verticalDegrees)`, then set any aiming poses. `st.eye` is a perspective
+  camera with depth range .03–300. Animate the camera in XYZ for parallax.
+- For a match across shots, use `st.frameOn(mark, worldRadius, { x, y, r }, { yaw, pitch, fov })`
+  in place of `view`. The screen centre and radius are in logical pixels. The radius measures a disc
+  parallel to the screen. Positive yaw orbits toward +X and pitch rises (radians). FOV is in degrees.
+  `st.focusAt(mark, worldRadius)` measures the result. See [passing movement between shots](README.md#passing-movement-between-shots).
+- `st.begin(out)` clears to sky. Paint any flat background before `st.show()`. Call `show` once,
+  then add screen art and any `worldUnder` transition before `st.end()`. Keep the usual single post
+  pass. The stage owns its drawings, meshes and targets. Call `st.dispose()` in the scene's dispose.
+  Release any extra resources you made yourself.
+
+## Acting and contact
+
+- `st.cutout(height, at, options)` makes a live surface. Height is the world size of 520 drawing
+  units. `card.actor(spec)` sizes the ordinary squirrel rig for that surface.
+  `card.draw(st, actor, pose, opts)` places the foot at the pivot. Options such as `face`, `view`,
+  `hold` and `sources` work in the same drawing, with light positions relative to that foot.
+- Call `card.walk` **after** the camera. It moves the card and returns the pose. The route's x/y are
+  parent X/Z. Use the same `face` (1 or −1) and `view` (`side` or `front`) in walk and draw.
+  For a new heading set `across` to a unit XZ vector for picture-right on the floor. Use
+  `ground: (x,z) => ...` for a ramp matching the painted ground. Use `gait: 'walk'` to keep a foot
+  down at faster speeds. `steps: true` adds a soft patch at each plant. The soles stay on their marks
+  through a dolly. Inspect `card.soles` for each world mark (`ground`), foot (`at`) and lift in art units.
+- `st.socket(mesh, [dx,dy])` converts an offset in drawing units from the anchor to a world point.
+  Recompute after moving the mesh. `card.project(st.eye, worldPoint)` finds where to look or place
+  a light. For touch use `card.align(worldPoint, face)` and `card.local(worldPoint)`. The latter
+  checks the point really is on the sheet. `card.point([x,y])` makes the return trip.
+  For a solid, a grip, or testing the arm through a move see [contacts](contacts.md).
+- For a new moving character, instrument or effect use `st.drawing(width, at, { size: [w,h] })`
+  and `drawing.paint(st, (x,y) => { ... })` every sample. Draw with Stage in those local pixels,
+  using the supplied pivot (centre by default). A live backdrop takes `backdrop: true`.
+  Reserve the live surface for the parts that move. Bake the rest once.
+
+## Light and overlaps
+
+- `st.air(from, span, colour)` starts haze at a distance along the view or at a world point and
+  reaches the haze colour over the next span. Call after setting the lens. `backdrop: true` puts far
+  art behind the floor, already lit. `soft: true` is for mist and shafts that show other art through
+  them. Neither casts a shadow by default.
+- A standing cutout gets a contact patch by default (`contact` sets its width, 0 turns it off).
+  Add `st.footprint(mesh, width, depth?, normal?)` at a standing object's base. Use
+  `st.shadows(centre, span, { direction, normal, opacity, res })` once to catch the silhouettes on
+  one floor. Direction points **toward** the light. Keep the window over the action. On a polished
+  rectangular floor `st.mirror(subject, floor, { opacity, tint, fade, blur })` reflects a chosen card,
+  placed illustration or support. Fade is height above the plane. It reuses the texture.
+- Let depth handle crossings. The solid ink of a live character hides what is behind it, leaving
+  holes, fine edges and glows. Use `occlude: false` for a live veil. Give different `order` values
+  only for neighbours whose order stays fixed. For a hand that wraps a prop, draw the layers in
+  one card. Depth order alone can't check an elbow against a table.
+- Batch many solid copies once with `st.batch(pieces, [visitor])`. Use one texture (`N.pack` for
+  several designs), matching shadow settings and order. Keep moving the individual meshes.
+  List each separate card or mesh that crosses the group so the edges blend in the right order.
+  Each visitor costs one extra batch. Keep glass separate.
+
+## Size the live surface
+
+Start with the default 1080 × 768 drawing and the foot at [540,703]. During rehearsal call
+`card.clipped(actor.bounds(0, 0, pose, opts), 20)` and check for an empty list. Add your own guides for
+held art and gear. Leave space for highlights and antennae. For a close shot, trim
+`size` and move `origin` (the pivot from top left) around the **whole** action. The example
+above spans about −420 to 203 across and −561 to 8 down, so the extra space is on the tail side.
+Reset those options before changing sides, adding a prop or jumping.
+
+Choose `res` in texture pixels per drawing unit at **preview** scale. For a 750 px tall close-up,
+750 / 520 is about 1.45. Smaller figures need less. The engine applies output scale again.
+At 4K each dimension doubles. A live sheet uses eight bytes per texel, plus the rig's own art.
+Check both the biggest pose and a transition with both sets alive. Rehearsal and pixel readback
+belong outside the frame loop.
