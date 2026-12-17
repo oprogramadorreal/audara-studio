@@ -1551,7 +1551,28 @@ if (project) {
     art.dispose();
   }
   const card = new Cutout(1.8, { res: .5 });
-  const {overlaps, checkHands}=await import(guides);
+  const {overlaps, checkHands, scatter}=await import(guides);
+  // A moving actor sweeps a path through repeated art. Leave space
+  // for both the path and a building, including the radius of the art.
+  const lane = {name:'lane', a:[-14,-8], b:[9,12], r:2};
+  const keep = {name:'house', a:[7,-6], r:3};
+  const plant = () => scatter(1024,78,-20,-14,40,28,{radius:.31,avoid:[lane,keep]});
+  const field = plant();
+  assert.equal(field.length,1024);
+  assert.deepEqual(field,plant());
+  const { hash } = await import(path.join(dir,'engine/util.ts'));
+  assert.deepEqual(scatter(80,7,1,2,8,5),Array.from({length:80},(_,i)=>[1+hash(7,i,1)*8,2+hash(7,i,2)*5]));
+  assert.throws(()=>scatter(12,4,0,0,3,5,{avoid:[{a:[3,NaN],r:4}]}),/obstacle/);
+  assert.deepEqual(scatter(20,4,0,0,10,10,{radius:5}),[[5,5]]);
+  assert.deepEqual(scatter(50,8,0,0,10,10,{avoid:[{a:[0,0],r:19}]}),[]);
+  assert.deepEqual(scatter(80,7,3,0,7,6,{radius:3.51}),[]);
+  assert.throws(()=>scatter(12,4,0,0,3,5,{radius:-1}),/radius/);
+  assert.equal(overlaps(field.map(a=>({a, r:.31,name:"plant"})),[lane,keep]).length,0);
+  for (let i=0;i<field.length;i++){
+    const [x,y]=field[i];
+    assert.ok(Math.abs(x)<=19.69 && Math.abs(y)<=13.69);
+    for(let j=0;j<i;j++) assert.ok((field[j][0]-x)**2+(field[j][1]-y)**2>=.62**2);
+  }
   // Front feet widen toward the nose. A solid can meet the toe
   // even though the centre of the standing heel has not moved.
   for (const face of [-1,1]){

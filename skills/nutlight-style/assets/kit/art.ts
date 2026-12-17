@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { SCALE, scaleContext2D } from '../engine/gl';
 import { F, font, measure } from '../engine/type';
-import { clamp, hash, lerp, mulberry32 } from '../engine/util';
+import { clamp, lerp, mulberry32 } from '../engine/util';
 import { airNight, css, faces, hex, lin, mixh, mixs, type Col, type Look } from './color';
 import { ACTS } from './palette';
 import { cell, sheet } from './sheet';
@@ -1044,7 +1044,4 @@ export function paintBlueprintSheet(c: CanvasRenderingContext2D, w: number, h: n
 }
 
 
-/** Seeded scatter of n points in a box (deterministic layouts: stars, crumbs, windows). */
-export function scatter(n: number, seed: number, x: number, y: number, w: number, h: number): Pt[] {
-  return Array.from({ length: n }, (_, i) => [x + hash(seed, i, 1) * w, y + hash(seed, i, 2) * h] as Pt);
-}
+export { scatter } from './overlap';

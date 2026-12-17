@@ -2,6 +2,7 @@
 // picture, not in depth. Two cards passing one another should be free
 // to overlap on screen. A turning card can actually cut through another.
 import { Matrix4 } from 'three';
+import { hash } from '../engine/util';
 import type { Pt } from './art';
 import type { Cutout } from './cutout';
 import type { BodyPart } from './squirrel';
@@ -15,6 +16,62 @@ function distance2(p: Pt, a: Pt, b: Pt) {
     v = p[1] - a[1];
   const k = Math.min(1, Math.max(0, (x * u + y * v) / (x * x + y * y || 1)));
   return (u - k * x) ** 2 + (v - k * y) ** 2;
+}
+
+/** Seeded placements in a rectangle (X/Y in the picture or X/Z
+ * on the ground). Radius leaves room for each item. Keep a route
+ * clear with an avoid stroke, or pass several for a curved path.
+ * Run once at setup. Returns fewer than n when space runs out. */
+export function scatter(
+  n: number,
+  seed: number,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  { radius = 0, avoid = [] }: { radius?: number; avoid?: readonly Pick<BodyPart, 'a' | 'b' | 'r'>[] } = {}
+): Pt[] {
+  if (
+    !(
+      Number.isSafeInteger(n) &&
+      n >= 0 &&
+      w >= 0 &&
+      h >= 0 &&
+      radius >= 0 &&
+      [x, y, w, h, seed, radius].every(Number.isFinite)
+    )
+  )
+    throw Error('Give a whole number of placements and a finite area and radius');
+  for (const { a, b, r } of avoid)
+    if (!(r >= 0 && Number.isFinite(r) && a.every(Number.isFinite) && (!b || b.every(Number.isFinite))))
+      throw Error('Give each obstacle finite points and a nonnegative radius');
+  const gap = 2 * radius;
+  if (gap > w || gap > h) return [];
+  const points: Pt[] = [];
+  // Only the eight neighbouring cells and our own can conflict.
+  // One bucket per occupied cell, even for very sparse fields.
+  const step = Math.max(gap, Math.max(w, h) / 1e6);
+  const cols = gap ? Math.ceil(w / step) + 3 : 0;
+  const cells = new Map<number, Pt[]>();
+  candidate: for (let i = 0; points.length < n && i < n * 24; i++) {
+    const dx = hash(seed, i, 1) * (w - gap),
+      dy = hash(seed, i, 2) * (h - gap);
+    const p: Pt = [x + radius + dx, y + radius + dy];
+    for (const q of avoid) if (distance2(p, q.a, q.b ?? q.a) < (q.r + radius) ** 2) continue candidate;
+    if (gap) {
+      const key = Math.floor(dx / step) + Math.floor(dy / step) * cols;
+      for (let a = -1; a <= 1; a++)
+        for (let b = -1; b <= 1; b++) {
+          const near = cells.get(key + a + b * cols);
+          if (near) for (const q of near) if ((q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 < gap * gap) continue candidate;
+        }
+      const cell = cells.get(key);
+      if (cell) cell.push(p);
+      else cells.set(key, [p]);
+    }
+    points.push(p);
+  }
+  return points;
 }
 
 const side = (p: Pt, a: Pt, b: Pt) => (p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0]);
