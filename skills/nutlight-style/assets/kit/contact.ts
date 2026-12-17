@@ -346,6 +346,12 @@ export class Solid {
   }
 }
 
+/** Offsets from the target in the same coordinates as pin. Give
+ * one offset to lead a hand, or two to lift clear of an obstacle
+ * and then come over a grip. They steer the arm between poses.
+ * Only the final contact is locked. */
+export type Approach = Pt | { clear: Pt; over: Pt };
+
 /** Solve after the motion and breathing, before joints or draw.
  * At full weight an unreachable target reports the miss. Choose a
  * closer mark or a longer arm. For a card use [0,0], card.local(pt).
@@ -391,7 +397,7 @@ export function pin(
     /** For a finite support. Aim past the lip on the way in and
      * out, with this offset from the target in drawing coordinates.
      * Replaces the infinite plane clearance, retaining the pad angle. */
-    via?: Pt;
+    via?: Approach;
     normal?: Pt;
     clearance?: number;
   } = {}
@@ -402,8 +408,20 @@ export function pin(
   weight = Math.max(0, Math.min(1, weight));
   // Lead the wrist over the support, then bring the hand home.
   // The grip and every socket coincide exactly at full weight.
-  const r = 1 - weight ** 4;
-  const at: Pt = via && r ? [mark[0] + r * via[0], mark[1] + r * via[1]] : mark;
+  let at = mark;
+  if (via && weight < 1) {
+    if ('clear' in via) {
+      // Extend while lifting. Carry the hand over the lip before
+      // removing the last offset. The reverse is the release.
+      const u = weight * weight;
+      const a = 1 - u, b = u - u ** 4;
+      at = [mark[0] + a * via.clear[0] + b * via.over[0], mark[1] + a * via.clear[1] + b * via.over[1]];
+      weight *= 2 - weight;
+    } else {
+      const r = 1 - weight ** 4;
+      at = [mark[0] + r * via[0], mark[1] + r * via[1]];
+    }
+  }
   const far = joint === 'tipF' || joint === 'gripF';
   const handle = joint === 'grip' || joint === 'gripF';
   const len = normal ? Math.hypot(...normal) : 1;
@@ -563,8 +581,10 @@ export interface GraspOptions {
   weight?: number;
   normal?: Pt;
   clearance?: number;
-  /** Offset the approaching hands from the handles, as in pin. */
-  via?: Pt;
+  /** Offset both approaching hands from their handles, as in pin.
+   * For two distinct arcs give the second hand its own offset. */
+  via?: Approach;
+  otherVia?: Approach;
   /** -1..1. Positive starts the main hand first and lifts it last.
    * Both hands still close on the same beat. */
   lead?: number;
@@ -596,6 +616,7 @@ export function grasp(
     clearance,
     lead = 0,
     via,
+    otherVia = via,
     curl = 0.8,
   }: GraspOptions = {}
 ) {
@@ -664,7 +685,7 @@ export function grasp(
     solved = pin(actor, origin, both, edge, opts, {
       joint: 'gripF',
       weight: k - shift,
-      via,
+      via: otherVia,
       toward: [-span[0], -span[1]],
       wristLimit,
       normal,

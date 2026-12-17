@@ -1208,6 +1208,19 @@ if (project) {
       close(dist(q.grip,prop.pivot),0);
       assert.ok(Math.abs(armOf(q,'N').wrist)<=.8601);
     }
+    // Rotate the requested grip through a full circle including
+    // the two equally close solutions pointing back up the forearm.
+    let prior;
+    for(let i=0;i<=360;i++){
+      const a=i*Math.PI/180;
+      const prop=new Attachment([312+face*171,627],a,.84);
+      const h=grasp(actor,origin,{...POSE.stand,reachK:1.36},actor.toolbox,prop,o,{toward:[face,0]});
+      const j=actor.joints(...origin,h.pose,h.opts);
+      assert.deepEqual(checkArms(j,prior,{step:.104}),[],'handle turn '+i);
+      close(dist(j.grip,prop.pivot),0);
+      assert.ok(Math.abs(armOf(j).wrist)<=1.171);
+      prior=j;
+    }
   }
   // Two hands, one rigid prop. The handle in the art is on the near
   // edge, the socket is a moving centre. Body, wrists and panel rotate.
@@ -1576,6 +1589,32 @@ if (project) {
       if(stand.crossings(actor.bounds(0,0,raw.pose,raw.opts)).length)caught++;
     }
     assert.ok(caught>0);
+    // Over a raised seal. The far grip has to clear the entire
+    // cylinder before coming down. Give the hands different arcs.
+    const marked=[face*282,-158],second=[-face*92,0];
+    let last, rubbed=0;
+    for(let i=0;i<=240;i++){
+      const t=i/240,weight=smootherstep(0,1,t);
+      const tilt=smootherstep(-.13,.94,t);
+      const p={...POSE.stand,turn:.71+.265*tilt,lean:.138*tilt,head:.13,
+        reachK:1+(.287+.407*tilt)*weight,reachKF:1+(.286+.396*tilt)*weight};
+      const lift={clear:[-129*face,-95],over:[31*face,-91]};
+      const opt={weight,other:second,lead:.116};
+      const q=grasp(actor,[0,0],p,actor.toolbox,marked,o,{...opt,via:lift,otherVia:via});
+      const j=actor.joints(0,0,q.pose,q.opts);
+      const mark=q.prop.part('seal',18,[-46*face,0]);
+      const crosses=(h)=>overlaps([mark],actor.bounds(0,0,h.pose,h.opts).filter(k=>/^(paw|finger|tip)/.test(k.name)));
+      assert.deepEqual(crosses(q),[],'seal at '+i);
+      assert.deepEqual(checkArms(j,last,{step:.12}),[],'lift at '+i);
+      assert.deepEqual(stand.crossings(actor.bounds(0,0,q.pose,q.opts)),[]);
+      last=j;
+      if(i===240){
+        close(dist(q.prop.pivot,j.grip),0);
+        close(dist(q.prop.point(second),j.gripF),0);
+      }
+      if(crosses(grasp(actor,[0,0],p,actor.toolbox,marked,o,{...opt,via})).length)rubbed++;
+    }
+    assert.ok(rubbed>0);
   }
   // The arm clears the resting paw before straightening across the
   // chest. Check the entire stroke, both hands, including a deep lean.

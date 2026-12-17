@@ -3884,7 +3884,12 @@ export class Squirrel {
       const middle = Math.PI/2 - sign * (q.sh + q.el);
       const half = limit - Math.atan2(ay, ax);
       const turn = lerpAng(middle,touch.angle,1) - middle;
-      const angle = middle + softLimit(turn, half, .87);
+      // An inward grip can aim almost straight back along the
+      // forearm. On opposite sides of pi the nearest ends of the
+      // interval are different. Curl with the elbow through that
+      // ambiguity, or a slight change of bearing flips the wrist.
+      const inward = smootherstep(Math.max(1.82, half), Math.PI, Math.abs(turn));
+      const angle = middle + lerp(softLimit(turn, half, .87), -sign * half, inward);
       touch = { ...touch, angle };
       p = near ? { ...p, touchN:touch } : { ...p, touchF:touch };
     }
