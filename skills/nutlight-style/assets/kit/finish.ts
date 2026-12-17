@@ -4,7 +4,8 @@ import { css, mixs } from './color';
 import { ell, lgrad, rgrad } from './props';
 import { rr } from './art';
 import type { Rig } from './light';
-import { mulberry32 } from '../engine/util';
+import type { Path } from './motion';
+import { fbm1, mulberry32 } from '../engine/util';
 
 export type C2 = CanvasRenderingContext2D;
 type Fill = string | CanvasGradient;
@@ -171,6 +172,70 @@ export function gleam(
     stripe(side * (0.55 + 0.08 * rnd()), 0.058, 0.36, 0.93);
     stripe(side * (0.69 + 0.26 * rnd()), 0.13, 0.36, 0.8);
     stripe(side * (1.22 + 0.271 * rnd()), 0.028, 0.54, 0.75);
+  }
+  c.restore();
+}
+
+/** A painted bank following any path, for distance haze, steam,
+ * suspended sediment or a band of stars. Bake once in a soft layer.
+ * Width is the radius of the main mass. Leave another width free
+ * at its edges. Dust is the number of small flecks near the light. */
+export function paintMist(
+  c: C2,
+  R: Rig,
+  path: Path,
+  width: number,
+  o: {
+    base?: string;
+    lit?: string;
+    accent?: string;
+    seed?: number;
+    dust?: number;
+    alpha?: number;
+  } = {}
+) {
+  if (!(width > 0 && path.len > 0)) return;
+  const { base = R.c.cloud, lit = R.c.cloudLit, accent = R.c.paper, seed = 19, dust = 0, alpha = 1 } = o;
+  const rng = mulberry32(seed);
+  const rate = Math.min(36, Math.max(2, path.len / width));
+  c.save();
+  c.globalAlpha *= alpha;
+  // Broad changes of value first. A narrower broken edge, displaced
+  // along the normal, leaves a darker lane between two lit banks.
+  for (let layer = 0; layer < 4; layer++) {
+    const count = Math.ceil(rate * (4 + layer * 7));
+    for (let i = 0; i < count; i++) {
+      const u = (i + 0.6 * rng()) / count;
+      const p = path.atU(u),
+        v = u * rate;
+      const amount = Math.sin(Math.PI * u);
+      const r = (width * (0.38 + 0.93 * rng()) * (0.28 + amount * 0.72)) / Math.pow(1.964, layer);
+      const q = fbm1(v * 0.64, 3, seed + 68);
+      const lane = fbm1(v * 1.264, 4, seed + 57);
+      const b = width * (0.42 * lane + (layer === 1 ? 0.22 : layer === 2 ? -0.196 : 0) + 0.21 * (rng() - 0.5));
+      const fill =
+        layer === 0 ? base : layer === 1 ? mixs(base, lit, 0.47 + 0.43 * q) : layer === 2 ? lit : mixs(lit, accent, 0.57);
+      c.save();
+      c.translate(p.x, p.y);
+      c.rotate(p.angle);
+      const power = amount * (0.64 + 0.48 * q);
+      pool(c, 0, b, r * 1.27, r * (0.47 + 0.41 * rng()), fill, power * (layer === 0 ? 0.48 : layer === 1 ? 0.36 : 0.215));
+      if (layer > 0) {
+        for (let j = 0; j < 7; j++) {
+          const f = r * (0.22 + 0.42 * rng());
+          pool(c, (rng() - 0.5) * r * 1.11, b + (rng() - 0.5) * r * 0.71, f, f * 0.57, fill, power * 0.103);
+        }
+      }
+      c.restore();
+    }
+  }
+  for (let i = 0; i < dust; i++) {
+    const u = rng(),
+      p = path.atU(u);
+    const off = width * (rng() + rng() + rng() - 1.5) * 0.549;
+    const r = width * (0.00124 + 0.00442 * rng() ** 3);
+    c.fillStyle = css(i % 3 ? accent : lit, (0.11 + 0.66 * rng()) * Math.sin(Math.PI * u));
+    c.fill(ell(p.x - off * Math.sin(p.angle), p.y + off * Math.cos(p.angle), r, r));
   }
   c.restore();
 }

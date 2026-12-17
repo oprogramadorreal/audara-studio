@@ -571,6 +571,27 @@ export function planetPass() {
     float ramp(float x) { x = sat(x); return x * x * (3.0 - 2.0 * x); }
     out vec4 fragColor;
     vec4 over(vec4 top, vec4 under) { return top + under * (1.0 - top.a); }
+    // Stereographic coordinates spread the craters across the sphere.
+    // A circular lip here foreshortens toward the limb. Keep the whole
+    // bowl inside its cell even where the last pixel covers the rim.
+    float basin(vec2 p, float scale, float cutoff, float px) {
+      vec2 uv = p*scale + seed;
+      vec2 id = floor(uv);
+      vec2 toss = hash22(id);
+      float size = 0.091 + 0.189*pow(toss.x,1.7);
+      float keep = step(cutoff,hash12(id+3.7));
+      vec2 offset = (hash22(id+7.1)-0.5)*(0.93 - 2.42*size);
+      vec2 v = fract(uv)-0.5-offset;
+      float d = length(v)/size;
+      float aa = clamp(px*scale/size,0.042,0.38);
+      float wall = dot(v,Lxy)/size;
+      float bowl = 1.0-smoothstep(0.86-aa,0.86+aa,d);
+      float lip = (1.0-smoothstep(1.0-aa,1.0+aa,d))-bowl;
+      float dark = smoothstep(0.02,0.42,wall);
+      float sun = 1.0-smoothstep(-0.66,-0.21,wall);
+      return (bowl*(-0.241-0.31*dark+0.34*sun) + lip*(0.33-0.47*sun)) * keep *
+        (0.56+0.62*toss.y) * (1.0-smoothstep(0.26,0.38,aa));
+    }
     vec4 ringAt(vec2 p, float front) {
       if (ringK <= 0.0) return vec4(0.0);
       vec2 q = vec2(p.x * ringCS.x + p.y * ringCS.y, -p.x * ringCS.y + p.y * ringCS.x);
@@ -603,18 +624,23 @@ export function planetPass() {
         float bnd = bandK * (0.5 + 0.5 * sin(lat * 9.0 + 1.7 * sin(lon * 2.0 + seed) + seed * 3.0));
         vec3 dc = mix(cDay, cDay2, bnd);
         dc *= 0.82 + 0.3 * sat(lam);
-        if (craterK > 0.0) {
-          vec2 uv = vec2(lon * 2.2, lat * 3.2) + seed;
-          vec2 cell = floor(uv), f = fract(uv);
-          vec2 o = hash22(cell) * 0.6 + 0.2;
-          float cr = 0.12 + 0.18 * hash12(cell + 7.0);
-          float dd = length(f - o) / cr;
-          float crater = (1.0 - smoothstep(0.85, 1.0, dd)) * step(0.45, hash12(cell + 3.1));
-          float lip = smoothstep(0.7, 0.95, dd) * (1.0 - smoothstep(0.95, 1.1, dd));
-          dc *= 1.0 - craterK * crater * 0.22;
-          dc += craterK * lip * 0.06 * cDay;
-        }
         vec3 nightC = cNight;
+        if (craterK > 0.0 && surfK <= 0.0) {
+          vec2 disk = p / (1.0+n.z);
+          float px = 0.66 / max(1.0,invAA*(0.14+0.86*n.z));
+          float h = fbm(n*1.097+seed,4);
+          float e = clamp(3.6*px,0.016,0.22);
+          float sea = smoothstep(0.084-e,0.084+e,h);
+          float plateau = smoothstep(0.26-e,0.26+e,h);
+          vec3 high = dc*(0.93+0.21*h);
+          vec3 low = mix(high,cDay2,0.48)*0.91;
+          dc = mix(high,low,sea+plateau*0.45);
+          float relief = basin(disk,3.19,0.49,px) + 0.74*basin(disk,6.71,0.47,px);
+          relief += 0.56*basin(disk,16.71,0.61,px);
+          float k = clamp(relief*craterK,-0.88,0.51);
+          dc *= 1.0+k;
+          nightC *= 1.05 + k*0.42-sea*0.31;
+        }
         float lights = 0.0, spec = 0.0;
         if (surfK > 0.0) {
           vec3 q = rotM * n;

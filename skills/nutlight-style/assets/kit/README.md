@@ -364,6 +364,12 @@ Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live d
   duration where it moves fastest. `wave(t, hit, origin, point, {speed})`
   gives each object its own `at`, `age`, `rise` and fading `flash` from one
   event. Positions here are `{x,y}`, time is in seconds.
+- Bake a band of mist or suspended flecks along any path with
+  `paintMist(c, R, path, width, {base, lit, accent, dust:970, seed:4})`.
+  Width is a radius. Leave space on either side for the fading edges.
+  `st.planet(x,y,r,{craters:1,day,day2,night})` uses `day2` for the lowlands.
+  Craters face the light, thin out at a distance and give way to `surface`
+  when drawing a map.
 - Build a `Flight` on a `Path` once. Use `flight.point(t)` for eyes, light and
   aim, `at(t)` for heading and speed, `wake(t, seconds)` for a tapered trail.
   Supply `from` and `to` functions for moving hands or sockets. They keep the
