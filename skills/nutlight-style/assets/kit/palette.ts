@@ -208,15 +208,16 @@ export const NIGHT: SettingPalette = {
   charRim: '#9EE6FF',
 };
 
-/** The computing hall (reference 03): the night's colours indoors, where there is no dark sky. The hall's
- * background wall and the mist at the foot of its far layers are luminous cobalt (hubBg, towerHaze: the far hall
- * of the reference holds a value of 0.19 to 0.34, against which the near racks are the dark shapes), and the racks and
- * the screens' surrounds turn about ten degrees toward teal at the value they had (rack, fan, slotOff, bezel), the one
- * place the references put teal on machinery. Everything else is the night's. */
+/** The computing hall (03). With a glass wall, far towers and
+ * suspended equipment, the screen light stacks up quickly. Keep
+ * the rack recesses deep and the cyan in the strips and readouts.
+ * Warm windows and the polished desk still take the night's colours. */
 export const HUB: SettingPalette = {
   ...NIGHT,
-  hubBg: '#0C3C80', towerHaze: '#0F4988',
-  rack: '#0A2A47', fan: '#051729', slotOff: '#0A304B', bezel: '#081522',
+  hubBg: '#0C3C80', towerHaze: '#0B4381', towerEdge: '#2160BD', towerSide: '#020B24',
+  struct: '#06183B', rack: '#011B3A', rackGroove: '#010723', module: '#092958',
+  fan: '#051729', slotOff: '#0A304B', bezel: '#081522', device: '#0B1737',
+  slot: '#01D9FF', holo: '#13D4FA', screenGlow: '#058DEA',
 };
 
 /** Morning: warm daylight, coral and amber, a pale teal sky. */
@@ -407,7 +408,7 @@ export const LIGHTS = {
   city: { palette: NIGHT, key: '#A8D8FF', fill: '#1E4C8E', rim: '#86E0FF', shadow: '#03102A', angle: -60, elevation: 0.45, rimK: 0.45, hazeK: 0.17, night: 0.97, post: POST_NIGHT },
   /** the hub (reference 03): cool screens and the core light everything; warm desk lamps; its air is lit all the way
    * up (a hall has no dark sky for far things to sink into) */
-  hub: { palette: HUB, key: '#86E8FF', fill: '#1E4C8E', rim: '#90EAFF', shadow: '#03102A', angle: -70, elevation: 0.5, rimK: 0.55, hazeK: 0.16, air: '#0F4988', night: 0.97, post: { ...POST_NIGHT, bloom: 1.05 } },
+  hub: { palette: HUB, key: '#86E8FF', fill: '#1E4C8E', rim: '#90EAFF', shadow: '#03102A', angle: -70, elevation: 0.5, rimK: 0.55, hazeK: 0.123, air: '#073E83', night: 0.97, post: { ...POST_NIGHT, bloom: 1.05 } },
   /** an office at night: a warm lamp-lit interior on a dark street */
   office: { palette: NIGHT, key: '#FFC066', fill: '#28508A', rim: '#FFD490', shadow: '#160C12', angle: -110, elevation: 0.5, rimK: 0.5, hazeK: 0.17, night: 0.97, post: POST_NIGHT },
   /** space (the references): a far sun from the left, cool rims, deep black-navy */
