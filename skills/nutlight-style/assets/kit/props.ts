@@ -925,8 +925,11 @@ function lobeRank(rnd: () => number, x0: number, x1: number, by: number, top: (u
   return out;
 }
 /** Whether a rank lies over the point: one of its lobes or, with `mass`, what hangs under them. */
-function rankOver(ls: Lobe[], px: number, py: number, mass = true) {
-  for (const l of ls) if (((px - l.x) / (l.r * LOBE_W)) ** 2 + ((py - l.y) / l.r) ** 2 < 1) return true;
+function rankOver(ls: Lobe[], px: number, py: number, mass = true, start = 0) {
+  for (let j = start; j < ls.length; j++) {
+    const l = ls[j]!;
+    if (((px - l.x) / (l.r * LOBE_W)) ** 2 + ((py - l.y) / l.r) ** 2 < 1) return true;
+  }
   if (mass) for (let i = 1; i < ls.length; i++) { const a = ls[i - 1]!, b = ls[i]!; if (px >= a.x && px <= b.x) return py > lerp(a.y, b.y, (px - a.x) / Math.max(1e-6, b.x - a.x)); }
   return false;
 }
@@ -946,8 +949,10 @@ function paintRank(g: C2, ls: Lobe[], by: number, yb: number, c0: string, c1: st
   for (const l of ls) g.lineTo(l.x, Math.min(l.y, yb));
   g.lineTo(ls[ls.length - 1]!.x + ls[ls.length - 1]!.r * LOBE_W * 0.6, yb); g.closePath(); g.fill();
   const order = [...ls].sort((a, b) => a.y - b.y); // the high ones behind
-  for (const l of order) g.fill(ell(l.x, l.y, l.r * LOBE_W, l.r));
-  if (!cap) { g.restore(); return; }
+  if (!cap) {
+    for (const l of order) g.fill(ell(l.x, l.y, l.r * LOBE_W, l.r));
+    g.restore(); return;
+  }
   // the lobes whose side to the light stands clear: of five points across the plane, at most two under a nearer lobe
   // of this rank or under a nearer rank
   const la = Math.atan2(ly, lx), open = order.filter((l, i) => {
@@ -955,13 +960,14 @@ function paintRank(g: C2, ls: Lobe[], by: number, yb: number, c0: string, c1: st
     let n = 0;
     for (const da of [-0.9, -0.45, 0, 0.45, 0.9]) {
       const px = l.x + Math.cos(la + da) * l.r * LOBE_W * 0.8, py = l.y + Math.sin(la + da) * l.r * 0.8;
-      if (!rankOver(order.slice(i + 1), px, py, false) && !front.some((f) => rankOver(f, px, py))) n++;
+      if (!rankOver(order, px, py, false, i + 1) && !front.some((f) => rankOver(f, px, py))) n++;
     }
     return n >= (edge > .5 ? 2 : 3);
   });
   const may = new Set(open.sort((a, b) => b.r - a.r).slice(0, capN));
   for (const l of order) {
-    g.fill(ell(l.x, l.y, l.r * LOBE_W, l.r)); // (covers the planes of the lobes behind it)
+    const outline = ell(l.x, l.y, l.r * LOBE_W, l.r);
+    g.fill(outline); // cover the planes of the lobes behind it
     const wide = rnd();
     if (!may.has(l)) continue;
     // A single plane that follows the lobe and tapers to a point at
@@ -976,7 +982,7 @@ function paintRank(g: C2, ls: Lobe[], by: number, yb: number, c0: string, c1: st
       const a = Math.atan2(offset,d), mag=Math.hypot(d,offset);
       tip.bezierCurveTo(...point(dir+a,mag), ...point(dir-a,mag), ...point(dir-da,r));
     } else tip.quadraticCurveTo(...point(dir, 2 * inner - r * Math.cos(da)), ...point(dir - da, r));
-    g.save(); g.clip(ell(l.x, l.y, r * LOBE_W, r));
+    g.save(); g.clip(outline);
     g.fillStyle = lgrad(g, l.x, l.y - r, l.x, l.y + .5 * r, [[0, mixs(cap,c0,.5 - .46 * edge)], [.29, mixs(c0,cap,.19 + .72 * edge)], [.64,mixs(c0,cap,.63 * edge)], [1,c1]]);
     g.fill(tip);
     // Break the inner edge with smaller billows in the same bank.
@@ -1065,17 +1071,36 @@ function cloudTones(R: Rig, base0: string, lit: string) {
 export function paintCloudBank(c: C2, w: number, h: number, R: Rig, o: { seed?: number; n?: number; base?: string; lit?: string; light?: Pt; edge?: number } = {}) {
   if (!(w > 0 && h > 0)) return;
   const rnd = mulberry32(o.seed ?? 7), n = o.n ?? Math.ceil(w / 70), base = o.base ?? R.c.cloud, lit = o.lit ?? R.c.cloudLit, [lx, ly] = skyLight(R, o.light);
-  const T = cloudTones(R, base, lit), by = h * .8, H = by - 3, big = Math.min(H * .6, (w / n) * 1.21), yb = h * 0.975;
+  const T = cloudTones(R, base, lit), by = h * .8, H = by - 3, big = Math.min(H * .41, Math.max(H * .258, (w / n) * 1.04)), yb = h * 0.975;
   // the range's height: low at both ends, a main swell off the middle and a second, lower one
   const u0 = 0.28 + 0.44 * rnd(), u1 = u0 < 0.5 ? u0 + 0.3 + 0.14 * rnd() : u0 - 0.3 - 0.14 * rnd(), p0 = rnd() * TAU, p1 = rnd() * TAU;
-  const swell = (u: number) => Math.pow(Math.sin(Math.PI * clamp(u)), 0.45) * (0.5 + 0.5 * Math.exp(-(((u - u0) / 0.3) ** 2)) + 0.26 * Math.exp(-(((u - u1) / 0.16) ** 2)) + 0.07 * Math.sin(u * 17 + p0));
+  const swell = (u: number) => Math.pow(Math.sin(Math.PI * clamp(u)), 0.45) * (0.372 + 0.657 * Math.exp(-(((u - u0) / 0.224) ** 2)) + 0.318 * Math.exp(-(((u - u1) / 0.137) ** 2)) + 0.07 * Math.sin(u * 17 + p0));
   const top = (k: number, ph: number, lift: number) => (u: number) => H * clamp(k * swell(u) * (1 + 0.14 * Math.sin(u * 9 + ph)) / 1.14 + lift * Math.sin(Math.PI * u), 0.02, 1);
   sheet(c, w, h, (g) => {
     const m = w * 0.012 + 2;
-    const A = lobeRank(rnd, m + w * 0.03 * rnd(), w - m - w * 0.03 * rnd(), by, top(1, p0, 0), () => big, h * 0.07), B = lobeRank(rnd, m, w - m, by, top(.39, p1, .09), () => big * 1.5, h * 0.1, 1.1), C = lobeRank(rnd, m, w - m, by, top(.16, p0 + 2, .03), () => big * 2, h * 0.14, 2.4);
+    const A = lobeRank(rnd, m + w * 0.03 * rnd(), w - m - w * 0.03 * rnd(), by, top(1, p0, 0), () => big, h * .044),
+      B = lobeRank(rnd, m, w - m, by, top(.54, p1, .114), () => big * .78, h * .059, .83),
+      C = lobeRank(rnd, m, w - m, by, top(.234, p0 + 2, .043), () => big, h * .077, 1.24);
+    // Break the broad tops with smaller bulges on their shoulders.
+    // Keep them in the same rank so they cast the same silhouette
+    // when the light changes. Place every bulge over its own lobe.
+    const detail = mulberry32((o.seed ?? 7) + 422);
+    for (const rank of [A, B, C]) {
+      const count = rank.length;
+      for (let i = 0; i < count; i++) {
+        const { x, y, r } = rank[i]!;
+        if (r < 7) continue;
+        const dir = detail() > .5 ? 1 : -1;
+        const a = -Math.PI * .5 + (.69 + .806 * detail()) * dir;
+        const d = r * (.285 + .217 * detail()), b = r - (.25 + .36 * detail()) * d;
+        const u = x + LOBE_W * b * Math.cos(a);
+        rank.push({ x: u, y: Math.max(2 + d, y + b * Math.sin(a)), r: d });
+      }
+      rank.sort((a, b) => a.x - b.x);
+    }
     const edge = clamp(o.edge ?? 0);
-    paintRank(g, A, by, yb, T.a0, T.a1, T.cap, lx, ly, rnd, 1, T.caps + 1 + Math.round(n * edge * .36), [B, C], edge);
-    paintRank(g, B, by, yb, T.b0, T.b1, T.capB, lx, ly, rnd, 0.7, T.caps > 3 ? 99 : 1 + Math.round(edge * 5), [C], edge);
+    paintRank(g, A, by, yb, T.a0, T.a1, T.cap, lx, ly, rnd, .68, T.caps + Math.round(n * edge * .171), [B, C], edge);
+    paintRank(g, B, by, yb, T.b0, T.b1, T.capB, lx, ly, rnd, .46, T.caps > 3 ? 99 : 1 + Math.round(edge * 1.36), [C], edge);
     paintRank(g, C, by, yb, T.c0, T.c1, null, lx, ly, rnd);
     wisps(g, w, h, rnd, T.c0, T.a1, Math.sign(lx));
     // (the foot goes over a short step, so the bank keeps its level base as a shape)
