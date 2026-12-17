@@ -2444,7 +2444,8 @@ function backShape(slim: number): Path2D {
   return union(smooth(slimX(BACK_BODY, slim)), ell(2 * slim, -28, 102 * slim, 32));
 }
 const LAP = profile([
-  [7,-22], [7,-71,55,-99,91,-99], [151,-99,166,-49,166,-25], [166,8,122,12], [51,12], [7,12,7,-22],
+  [7,-22], [7,-70,44,-95,90,-95], [136,-95,153,-62,138,-23],
+  [155,-29,166,-21,166,-10], [166,5,149,12,134,12], [51,12], [7,12,7,-22],
 ], 12);
 const SUIT_LAP = profile([
   [7,-20], [7,-43,39,-54,87,-63], [136,-72,188,-67,188,-22], [188,8,144,12], [51,12], [7,12,7,-20],
@@ -2471,6 +2472,14 @@ function paintLap(c: C2, f: FurPalette, suit = false) {
     c.fillStyle = T.plane;
     c.fill(new Path2D('M8 -49 Q23 16 113 -4 Q144 -8 172 -39 V26 H-1Z'));
     c.fillStyle = T.crease; c.fill(wedge([45,-93], [4,-79], [13,-10],5,.43));
+    // The far end of the foot peeks out from under the knee.
+    c.fillStyle = T.rim; c.fill(wedge([91,-95],[160,-97],[137,-19],5,.51));
+    c.fillStyle = T.plane; c.fill(wedge([140,-26],[121,8],[76,11],9,.38));
+    c.fillStyle = T.mid; c.fill(new Path2D('M117 0 Q128 -8 139 -24 Q157 -34 172 -12 Q150 13 117 0Z'));
+    c.fillStyle = T.lit; c.fill(wedge([138,-22],[156,-31],[163,-11],4,.48));
+    c.fillStyle = T.crease;
+    c.fill(wedge([134,-12],[144,-9],[141,8],2.3,.58));
+    c.fill(wedge([145,-14],[157,-9],[153,6],2.4,.61));
   }
   c.restore();
 }
@@ -3757,7 +3766,7 @@ function paintSleeve(
   front: boolean,
   out: number,
   part: number,
-  shoulder = false,
+  shoulder?: SqView,
   quarter = 0
 ) {
   const T = furTones(f),
@@ -4017,7 +4026,9 @@ function paintSleeve(
   } else if (shoulder) {
     // Continue the torso's colour over the upper arm, including
     // the edge that crosses the cream. The arm stays opaque.
-    const fur = mixs(T.mid,f.light,.258);
+    // The shoulder on a seated back sits lower in the wash of light
+    // on the pear. Let the shadow start under the arm.
+    const fur = mixs(T.mid, f.light, shoulder === 'back' ? .161 : .258);
     gradE(c,x - 11,y - 9,63,58,[
       [0,fur], [.53,css(fur,.999)], [.8,css(T.mid,.4)], [1,css(T.mid,0)],
     ]);
@@ -5417,7 +5428,7 @@ export class Squirrel {
         const arm = st.redraw(208, 208, 104, 104, this.res, c => {
           c.scale(1 / scale, 1 / scale); c.translate(-x, -y);
           const joint = paintSleeve(c, this.spec.fur, !!g.suit, A, K, front, out, part,
-            !back && (front || out > 0) && !g.suit && !g.vest && !!P2.body && part !== 2, R.quarter);
+            (front || out > 0) && !g.suit && !g.vest && (back ? P2.back : P2.body) && part !== 2 ? view : undefined, R.quarter);
           if (front && !g.suit && part !== 2 && P2.front && P2.body) {
             const { shift, top, rise, fall } = shoulderShift(K, joint, out, this.slim, R, !!g.vest);
             if (shift > -185 * this.slim) {

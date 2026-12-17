@@ -1498,6 +1498,23 @@ try {
           st.end();
         }
       }
+      // Across the inside edge of a bare shoulder, the back should
+      // continue into the arm without a dark circular joint.
+      const row = new Uint16Array(32 * SCALE * 4);
+      for (const face of [-1, 1]) for (const lean of [-.16, .12, .33]) {
+        const p = actor.onSeat({ ...N.POSE.sitType, lean });
+        const o = { view: 'back', face };
+        const [x, y] = actor.joints(0, 0, p, o).shoulderN;
+        st.begin(out);
+        card.draw(st, actor, p, o);
+        renderer.readRenderTargetPixels(card.image, Math.round(SCALE * (x + 486 - 27 * face - 16)),
+          card.image.height - Math.round(SCALE * (y + 596)), row.length / 4, 1, row);
+        for (let i = 1; i < row.length - SCALE * 12; i += 4) {
+          const jump = Math.abs(DataUtils.fromHalfFloat(row[i]) - DataUtils.fromHalfFloat(row[i + SCALE * 12]));
+          if (jump > .055) throw Error('dark shoulder on seated back ' + [face, lean, i, jump]);
+        }
+        st.end();
+      }
       // In the other direction, the shoulder stays behind the bib
       // on the way up. A round cap used to cut into the cream here.
       for (const face of [-1, 1]) {
