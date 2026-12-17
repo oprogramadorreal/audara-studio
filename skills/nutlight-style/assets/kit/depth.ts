@@ -440,6 +440,8 @@ export class DepthStage extends Stage {
     piece: Piece;
     owner: THREE.Object3D;
     width: number;
+    depth: number;
+    card?: Cutout;
     normal?: THREE.Vector3;
     mark?: Cutout['soles'][0];
   }[] = [];
@@ -809,11 +811,14 @@ export class DepthStage extends Stage {
     this.add(card.mesh, at, o);
     this.cards.push(card);
     const w = o.contact ?? height * 0.79;
-    if (w > 0) this.footprint(card.mesh, w, w * 0.49, card.up);
+    if (w > 0) {
+      const piece = this.spot(w, w * 0.49);
+      this.footprints.push({ piece, owner:card.mesh, card, width:w, depth:piece.scale.y });
+    }
     if (o.steps)
       for (const mark of card.soles) {
         const piece = this.spot(height * 0.273, height * 0.126, true);
-        this.footprints.push({ piece, owner: card.mesh, normal: mark.normal, mark, width: piece.scale.x });
+        this.footprints.push({ piece, owner: card.mesh, normal: mark.normal, mark, width: piece.scale.x, depth: piece.scale.y });
       }
     return card;
   }
@@ -828,7 +833,7 @@ export class DepthStage extends Stage {
   /** Follow the pivot. Optionally supply the support's unit normal in world space. */
   footprint(owner: THREE.Object3D, width: number, depth = width * 0.49, normal?: THREE.Vector3) {
     const piece = this.spot(width, depth);
-    this.footprints.push({ piece, owner, normal, width });
+    this.footprints.push({ piece, owner, normal, width, depth });
     return piece;
   }
   /** A loose prop can leave its own shadow on a shelf. The socket
@@ -1015,6 +1020,46 @@ export class DepthStage extends Stage {
     }
     return this;
   }
+  private axis = new THREE.Vector3();
+  private across = new THREE.Vector3();
+  private patch = new THREE.Matrix4();
+
+  private placeContacts() {
+    const { axis, across, upDir } = this;
+    for (const { piece, owner, normal, card, mark, width, depth } of this.footprints) {
+      let p: THREE.Object3D | null = owner;
+      while (p && p.visible && p !== this.world) p = p.parent;
+      const fade = mark?.inset ? 14 : 30;
+      piece.visible = p === this.world && (!mark || mark.lift < fade);
+      if (!piece.visible) continue;
+      owner.getWorldPosition(piece.position);
+      // Dimensions are in the parent's units. Exclude the owner's
+      // own scale, which maps illustration pixels to those units.
+      const deck = owner.parent === this.world ? null : owner.parent;
+      const k = deck ? axis.setFromMatrixColumn(deck.matrixWorld, 0).length() : 1;
+      piece.scale.set(k * width * (mark?.inset ? .58 : 1), k * depth, 1);
+      if (mark) {
+        piece.position.copy(mark.ground);
+        // A narrower patch fits a stair. Move its centre from
+        // the heel toward the toes without moving the pivot.
+        if (mark.inset) piece.position.addScaledVector(axis.setFromMatrixColumn(owner.matrixWorld, 0), mark.inset);
+        const t = Math.max(0, mark.lift) / fade;
+        piece.material.opacity = (1 - t) * (1 - t) * (1 + 2 * t);
+      }
+      upDir.copy(this.vertical);
+      if (normal) upDir.copy(normal);
+      else if (card && Number.isFinite(card.soles[0].lift)) upDir.copy(card.up);
+      else if (deck) upDir.transformDirection(deck.matrixWorld);
+      piece.position.addScaledVector(upDir, .0006);
+      // Use the same tangent as the feet through pitch, yaw and roll.
+      axis.setFromMatrixColumn(owner.matrixWorld, 0).projectOnPlane(upDir);
+      if (axis.lengthSq() < 1e-16) axis.setFromMatrixColumn(owner.matrixWorld, 2).cross(upDir);
+      axis.normalize();
+      across.crossVectors(upDir, axis);
+      piece.quaternion.setFromRotationMatrix(this.patch.makeBasis(axis, across, upDir));
+    }
+  }
+
   /** Draw the set over the 2D sky. Additional screen art can follow. */
   show() {
     this.flush();
@@ -1025,27 +1070,7 @@ export class DepthStage extends Stage {
     for (const batch of this.batches) batch.update(this.world, this.paperOrder);
     for (const group of this.supportGroups) group.update(this.world);
     for (const mirror of this.mirrors) mirror.update(this.world, this.eye);
-    for (const { piece, owner, normal, mark, width } of this.footprints) {
-      let p: THREE.Object3D | null = owner;
-      while (p && p.visible && p !== this.world) p = p.parent;
-      const fade = mark?.inset ? 14 : 30;
-      piece.visible = p === this.world && (!mark || mark.lift < fade);
-      if (!piece.visible) continue;
-      owner.getWorldPosition(piece.position);
-      if (mark) {
-        piece.position.copy(mark.ground);
-        // A narrower patch fits a stair. Move its centre from
-        // the heel toward the toes without moving the pivot.
-        piece.scale.x = width * (mark.inset ? .58 : 1);
-        if (mark.inset) piece.position.addScaledVector(this.upDir.setFromMatrixColumn(owner.matrixWorld, 0), mark.inset);
-        const t = Math.max(0, mark.lift) / fade;
-        piece.material.opacity = (1 - t) * (1 - t) * (1 + 2 * t);
-      }
-      piece.position.addScaledVector(normal ?? this.vertical, 0.0006);
-      const m = owner.matrixWorld.elements;
-      piece.rotation.set(-Math.PI / 2, Math.atan2(-m[2], m[0]), 0, 'YXZ');
-      if (normal) piece.quaternion.premultiply(this.normalQ.setFromUnitVectors(this.vertical, normal));
-    }
+    this.placeContacts();
     try {
       r.shadowMap.enabled = !!this.light;
       r.setRenderTarget(this.out);

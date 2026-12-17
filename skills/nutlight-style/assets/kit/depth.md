@@ -162,7 +162,10 @@ export default class Library extends Scene {
   from `drawing` already faces that way. `soft: true` is for mist and shafts that show other art through
   them. Neither casts a shadow by default.
 - A standing cutout gets a contact patch by default (`contact` sets its width, 0 turns it off).
-  Add `st.footprint(mesh, width, depth?, normal?)` at a standing object's base. Use
+  Add `st.footprint(mesh, width, depth?, normal?)` at a standing object's base. The patch
+  uses the parent's units and follows its tilt. A supplied unit normal is in world coordinates.
+  On a narrow moving seat use `contact:0` and `st.contactShadow(seat, [.5,.5], .64, .71)`
+  to keep the patch inside the seat. Use
   `st.shadows(centre, span, { direction, normal, opacity, res })` once to catch the silhouettes on
   one floor. To catch the cast on particular solids instead, pass `onto: [table, step, wall]`
   in those options. The shadow turns and moves with the painted faces. Each support shares

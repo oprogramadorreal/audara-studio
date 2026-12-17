@@ -2490,6 +2490,43 @@ if (project) {
   close(backdrop.point([960,0]).distanceTo(backdrop.point([-960,0])),72);
   close(custom.point([-78,0]).distanceTo(custom.point([252,0])),2.75);
   const art={w:200,h:150,ax:.37,ay:1,pad:6,u0:0,u1:1,v0:0,v1:1,srcMode:0,tex:new T.Texture()};
+  // The driver's contact patch follows a tilting deck in local
+  // units. A sloped walk supplies the world normal instead.
+  {
+    const deck=new T.Group();
+    stage.world.add(deck);
+    stage.softSpot=art;
+    const driver=stage.cutout(520,[42,0,-90],{contact:180,steps:true,facing:'fixed'});
+    deck.add(driver.mesh);
+    const [{piece:patch},{piece:step}]=stage.footprints;
+    for(let i=0;i<83;i++) {
+      const k=(.88+i*.003)/260;
+      deck.scale.setScalar(k);
+      deck.position.set(i*.16,.3*Math.cos(i*.43),i*.011);
+      deck.rotation.set(.37*Math.cos(i*.14),i*.12,.49*Math.sin(i*.17));
+      driver.mesh.rotation.y=i*.068;
+      driver.rest();
+      stage.placeContacts();
+      const up=new T.Vector3(0,1,0).applyQuaternion(deck.quaternion);
+      const right=new T.Vector3(1,0,0).applyQuaternion(driver.mesh.quaternion).applyQuaternion(deck.quaternion);
+      close(patch.position.distanceTo(driver.point([0,0]).addScaledVector(up,.0006)),0);
+      close(patch.scale.x,180*k);
+      close(patch.scale.y,.49*180*k);
+      close(up.distanceTo(new T.Vector3(0,0,1).applyQuaternion(patch.quaternion)),0);
+      close(right.distanceTo(new T.Vector3(1,0,0).applyQuaternion(patch.quaternion)),0);
+      assert.ok(!step.visible);
+      const foot=driver.soles[0];
+      driver.up.set(.3,1,-.1).normalize();
+      foot.normal.set(-.12,1,.34).normalize();
+      foot.lift=0;
+      foot.ground.set(i*.021,.71,1);
+      stage.placeContacts();
+      close(foot.normal.distanceTo(new T.Vector3(0,0,1).applyQuaternion(step.quaternion)),0);
+      close(driver.up.distanceTo(new T.Vector3(0,0,1).applyQuaternion(patch.quaternion)),0);
+      close(step.position.distanceTo(foot.ground.clone().addScaledVector(foot.normal,.0006)),0);
+      close(step.scale.x,.273*520*k);
+    }
+  }
   // A cylindrical sky tracks yaw. Translation does not move a star.
   // Compare the required arc with camera rays sampled across the frame.
   const round = stage.panorama(art, 182, { level: .43, yaw: -.32 });
