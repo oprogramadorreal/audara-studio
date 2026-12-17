@@ -657,7 +657,13 @@ try {
       const plate = Array.from(read(pt).subarray(24, 27));
       const face = Array.from(read(new T.Vector3(0.44, -0.15, 0.175)).subarray(24, 27));
       const gauge = st.decal(block, 'front', [128, 110]);
-      let guided = 0;
+      const left = st.contactShadow(block, [0.28, 0.43], 0.47, 0.67);
+      const right = st.contactShadow(block, [0.72, 0.43], 0.47, 0.67);
+      right.material.opacity = 0;
+      if (left.material.map !== right.material.map || left.geometry !== right.geometry)
+        throw Error('Duplicate shadow textures');
+      let guided = 0,
+        seated = 0;
       for (let i = 0; i <= 8; i++) {
         const x = i / 8;
         block.rotation.y = 0.91 - 1.82 * x;
@@ -669,6 +675,9 @@ try {
         const anchor = block.solid.at(96 / 128, 1 - 39 / 110, 1);
         const data = read(anchor);
         if (data[25]! > 237 && data[24]! < 8) guided++;
+        const lit = read(block.solid.at(0.72, 1, 0.43))[25]!;
+        const shaded = read(block.solid.at(0.28, 1, 0.43))[25]!;
+        if (lit > 225 && lit - shaded > 60) seated++;
         st.end();
       }
       // The finite floor ends just before the reflection. Include
@@ -679,7 +688,7 @@ try {
       st.show();
       st.end();
       const beyond = read(pt)[26];
-      return { tested, low, join, high, plate, face, beyond, stripe, guided, hidden: !mirror.mesh.visible };
+      return { tested, low, join, high, plate, face, beyond, stripe, guided, seated, hidden: !mirror.mesh.visible };
     } finally {
       out.dispose();
       st.dispose();
@@ -687,6 +696,7 @@ try {
     }
   });
   console.log(glass);
+  assert.equal(glass.seated, 9, 'contact shadow moved or darkened its neighbour');
   assert.equal(glass.guided, 9, 'decal lost contact with a rotating support');
   assert.ok(glass.tested >= 37);
   assert.ok(glass.stripe >= 117 && glass.stripe <= 129, 'mirror folded across itself');

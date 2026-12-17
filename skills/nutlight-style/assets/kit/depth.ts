@@ -118,6 +118,7 @@ export class DepthStage extends Stage {
   private parentQ = new THREE.Quaternion();
   private upDir = new THREE.Vector3();
   private softSpot?: Art;
+  private spotPaint: Paint[] = [];
   private footprints: { piece: Piece; owner: THREE.Object3D; normal?: THREE.Vector3; mark?: Cutout['soles'][0] }[] = [];
   private light?: THREE.DirectionalLight;
   private receiver?: THREE.Mesh<THREE.PlaneGeometry, THREE.ShadowMaterial>;
@@ -373,11 +374,7 @@ export class DepthStage extends Stage {
     if (w > 0) this.footprint(card.mesh, w, w * 0.49, card.up);
     if (o.steps)
       for (const mark of card.soles) {
-        const piece = this.spot(height * 0.273, height * 0.126);
-        // The two feet lift independently but share the texture.
-        const paint = piece.material;
-        piece.material = paint.clone();
-        piece.material.onBeforeCompile = paint.onBeforeCompile;
+        const piece = this.spot(height * 0.273, height * 0.126, true);
         this.footprints.push({ piece, owner: card.mesh, normal: mark.normal, mark });
       }
     return card;
@@ -396,7 +393,23 @@ export class DepthStage extends Stage {
     this.footprints.push({ piece, owner, normal });
     return piece;
   }
-  private spot(width: number, depth: number) {
+  /** A loose prop can leave its own shadow on a shelf. The socket
+   * [u,v] and both spans are fractions of the top, from left and
+   * back. Fade material.opacity on lift or landing. The patch stays
+   * flush when the support moves, turns or tilts. */
+  contactShadow(owner: Support, [u, v]: Pt = [0.5, 0.5], width = 0.7, depth = 0.39) {
+    if (!(width > 0 && width <= 2 * Math.min(u, 1 - u) + 1e-9 && depth > 0 && depth <= 2 * Math.min(v, 1 - v) + 1e-9))
+      throw Error('Fit the contact shadow inside the top of the support');
+    const piece = this.spot(width, depth, true);
+    owner.add(piece);
+    piece.position.set(u - 0.5, 1, v - 0.5);
+    piece.material.side = THREE.FrontSide;
+    piece.material.polygonOffset = true;
+    piece.material.polygonOffsetFactor = -1;
+    piece.material.polygonOffsetUnits = -2;
+    return piece;
+  }
+  private spot(width: number, depth: number, animate = false) {
     const art = (this.softSpot ??= bake(
       128,
       128,
@@ -413,6 +426,13 @@ export class DepthStage extends Stage {
     ));
     const piece = this.place(art, width, [0, 0, 0], { facing: 'ground', order: -10, soft: true });
     piece.scale.y = depth;
+    if (animate) {
+      // Independent opacity, one shared drawing for all the contacts.
+      const paint = piece.material;
+      piece.material = paint.clone();
+      piece.material.onBeforeCompile = paint.onBeforeCompile;
+      this.spotPaint.push(piece.material);
+    }
     return piece;
   }
   /** Optional shadow catcher over a painted floor. Centre the shadow
@@ -520,7 +540,7 @@ export class DepthStage extends Stage {
     for (const g of this.pieces.values()) g.dispose();
     for (const s of this.stock) s.geometry.dispose();
     for (const group of this.paints.values()) for (const m of group.values()) m.dispose();
-    for (const { piece, mark } of this.footprints) if (mark) piece.material.dispose();
+    for (const paint of this.spotPaint) paint.dispose();
     this.light?.shadow.dispose();
     this.receiver?.geometry.dispose();
     this.receiver?.material.dispose();
