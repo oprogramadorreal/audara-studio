@@ -13,12 +13,14 @@ bun nutlight-style/scripts/setup.ts study --example beacons
 bun nutlight-style/scripts/setup.ts study --example relay
 bun nutlight-style/scripts/setup.ts study --example post
 bun nutlight-style/scripts/setup.ts study --example wind
+bun nutlight-style/scripts/setup.ts study --example chimes
 cd study
 bun run check
 bun scripts/render.ts verify --video nutlight-beacons
 bun scripts/render.ts verify --video nutlight-relay
 bun scripts/render.ts verify --video nutlight-post
 bun scripts/render.ts verify --video nutlight-wind
+bun scripts/render.ts verify --video nutlight-chimes
 bun run dev
 ```
 
@@ -41,6 +43,11 @@ An example's `.ts` files go together under `videos/<id>/scenes/`.
   Both shots agree on its centre and radius throughout the overlap, even during the hand motion.
   The camera pulls back and turns. One gust ripples through 550 clumps of flowers and grass.
   See `st.batch` to animate many drawings together and `st.socket` to put one on another.
+- **chimes.ts** runs for 6 seconds. A squirrel climbs a staircase made of organ keys.
+  Each planted foot starts a light and a flying note. The camera moves around the stairs,
+  catching the low sun in the panorama. See how to group moving supports and how to tell
+  a physical crossing from a misleading overlap in the picture. For the descent change
+  `params: { rehearse }` to `params: { rehearse, down: true }` in the video's timeline.
 - **beacons.ts** runs for 10 seconds. A messenger crosses a terrace and hands off a light.
   The route runs in X/Z. The people, flame and buildings are ordinary drawings.
   See how the camera moves, a column hides the crossing, a world mark guides the arm and

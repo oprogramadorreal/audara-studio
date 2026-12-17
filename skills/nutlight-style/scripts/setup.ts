@@ -6,6 +6,7 @@ import path from 'node:path';
 type Cue = [scene: string, start: number, end: number, rehearse?: boolean];
 const examples = new Map<string, Cue[]>([
   ['beacons', [['beacons', 0, 10, true]]],
+  ['chimes', [['chimes', 0, 6, true]]],
   ['post', [['mail', 0, 12, true]]],
   [
     'wind',
@@ -80,7 +81,8 @@ if (id) {
   const video = 'videos/' + name;
   const dest = folder(video);
   if (existsSync(dest)) fail('Kept ' + video + '. The example needs a new video folder. Nothing written.');
-  copy('examples/' + (id === 'beacons' ? 'beacons.ts' : id), video + '/scenes');
+  const entry = 'examples/' + id;
+  copy(existsSync(path.join(import.meta.dir, '../assets', entry + '.ts')) ? entry + '.ts' : entry, video + '/scenes');
   const info = { title: name, size: [1920, 1080], fps: 60, audio: null, duration: cues.at(-1)![2], bpm: 120 };
   writes.set(path.join(dest, 'video.json'), JSON.stringify(info, null, 2) + '\n');
   const lines = cues.map(

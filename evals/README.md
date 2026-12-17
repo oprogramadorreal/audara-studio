@@ -662,6 +662,8 @@ over a raised seal exercise the wrists in both facings. The perspective checks t
 all six moving faces of a solid. They compare the required size of a distant painting against
 ray casts through the corners of a moving crop. They check curved, concave and bending shapes,
 moving solid bounds, fingers on a surface, shoulder changes and the roll over a planted toe.
+They follow both feet on stairs and pass a moving probe over the edge of a batched drawing
+under a turning, scaled parent.
 
 For the actual sleeve drawing, copy the kit to the project's `src/nutlight/` and run
 `bun evals/tests/test_nutlight_ink.ts <project>`. Headless Chrome folds and extends each
@@ -670,6 +672,7 @@ edge pixels with the same arm drawn in two passes around an object. A bright car
 hands and a folded wrist over the belly expose holes in the contour. The WebGL checks include
 pixels under the haunch, a moving block against a fingertip, floor reflections, a gauge on a moving
 support and repeated illustrations drawn separately and in a batch at twelve camera positions.
+A suspended tread moves through a shadow. Only the named steps should darken, even when grouped.
 They compare ink with bounds at the wrist and palm and exercise small landscape details across
 a range of sizes.
 
