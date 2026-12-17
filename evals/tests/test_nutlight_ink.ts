@@ -263,7 +263,8 @@ try {
   });
   // A suspended platform moves into a shadow. A neighbouring
   // solid and the floor below are outside the receiving surfaces.
-  await page.evaluate(async () => {
+  // Try both setup orders and keep the separate draws as a control.
+  for (const group of [0,1,2]) await page.evaluate(async (group) => {
     const T = await import('/@id/three');
     const N = await import('/src/nutlight/index.ts');
     const renderer = new T.WebGLRenderer();
@@ -282,9 +283,11 @@ try {
       const ramp = new T.Group();
       st.world.add(ramp);
       ramp.add(first);
+      if (group===1) st.batch([first,other]);
       st.shadows([0,0,0],7,{onto:[first,first],direction:[0,1,-1],res:512,opacity:.63});
-      if (first.children.length!==1 || other.children.length || floor.children.length) throw Error('duplicate cover');
-      const cover = first.children[0];
+      if (group===2) st.batch([first,other]);
+      if (first.children.length!==Number(!group) || other.children.length || floor.children.length) throw Error('duplicate cover');
+      const cover = group ? st.world.children.find(p=>p.isInstancedMesh&&p.receiveShadow) : first.children[0];
       if (cover.geometry!==first.geometry || cover.castShadow) throw Error('rebuilding the receiver');
       st.view([0,3.8,6],[0,.05,.9],35);
       const data = new Uint8Array(4);
@@ -294,6 +297,7 @@ try {
         return data[1];
       };
       for(const x of [0,-1.8,0]) for (const lit of [true,false]) {
+        st.world.position.z = group ? .36 : 0;
         ramp.position.set(x,.2 + x*.13,0);
         ramp.rotation.z = x*.095;
         caster.visible = !lit;
@@ -303,12 +307,27 @@ try {
         if (x===0 && !lit ? g<65 || g>145 : g<245) throw Error('shadow on moving support '+[x,lit,g]);
         if (read(.75,.2,1)<245 || read(0,-.35,1)<245) throw Error('shadow spilled across a gap');
       }
+      if (group) {
+        const paint = st.world.children.find(p=>p.isInstancedMesh&&p.castShadow);
+        const matrix = new T.Matrix4();
+        paint.getMatrixAt(0,matrix);
+        const top = new T.Vector3(0,1,0).applyMatrix4(matrix).applyMatrix4(paint.matrixWorld);
+        if (top.distanceTo(first.solid.at(.5,1,.5))>1e-6) throw Error('surface drift');
+        for(const seen of [false, true]) {
+          ramp.visible=seen;
+          st.begin(out); st.show(); st.end();
+          if (cover.visible!==seen || paint.count!==1+Number(seen)) throw Error('hidden step');
+        }
+        st.world.remove(ramp);
+        st.begin(out); st.show(); st.end();
+        if (cover.visible || paint.count!==1) throw Error('detached step');
+      }
     } finally {
       st.dispose();
       out.dispose();
       renderer.dispose();
     }
-  });
+  },group);
   // A dense moving group in one depth band. Compare the actual
   // premultiplied edges and holes with a draw per illustration.
   for (const sheet of [false, true])

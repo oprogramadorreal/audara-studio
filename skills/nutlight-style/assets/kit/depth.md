@@ -178,6 +178,12 @@ export default class Library extends Scene {
   several designs), matching shadow settings and order. Keep moving the individual meshes.
   List each separate card or mesh that crosses the group so the edges blend in the right order.
   Each visitor costs one extra batch. Keep glass separate.
+- For repeated steps, shelves or buttons use `st.batch(blocks)` on the `Support` objects at setup.
+  Use the same face art on all blocks. Keep the scale positive and the draw order, material and
+  casting settings the same. No visitor list is needed. Move, turn and hide each support as usual.
+  `solid`, attached drawings and the subset named in `shadows(..., { onto })` follow.
+  Group neighbours together. If a group is in view, the GPU gets all its visible members,
+  including those outside the crop. For a long street make one group per block.
 
 ## Size the live surface
 

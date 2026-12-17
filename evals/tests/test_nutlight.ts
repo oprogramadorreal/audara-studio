@@ -39,7 +39,7 @@ export class Atlas {
 await Bun.write(path.join(dir, 'kit/vista.ts'), 'export const paintHighrise = null, paintTerrace = null');
 await Bun.write(path.join(dir, 'kit/structures.ts'), 'export const paintSpire = null');
 await Bun.write(path.join(dir, 'kit/live.ts'), 'export const moonSeas = null');
-await Bun.write(path.join(dir, 'kit/stage.ts'), 'export const SOURCE = {}; export class Stage { constructor(ctx) {this.ctx = ctx;} own() {} flush() {} dispose() {} }');
+await Bun.write(path.join(dir, 'kit/stage.ts'), 'export const SOURCE = {}; export class Stage { constructor(ctx,look) {this.ctx = ctx;this.look = look;} own() {} flush() {} dispose() {} }');
 const { Squirrel, CAST, POSE, coat, withPose, mixPose, poseKeys, headTurn, heldTurn, typing, walk, walkTo } = await import(path.join(dir, 'kit/squirrel.ts'));
 const { spriteSpace } = await import(path.join(dir, 'kit/bend.ts'));
 const { armOf, measureArm, checkArms, limbKnots, profile, smoothOutline, outlinePart, ovalKnots, limbBounds, paceGesture, Strand } = await import(path.join(dir, 'kit/limb.ts'));
@@ -2268,7 +2268,7 @@ if (project) {
   const depth=path.join(dir,'kit/depth.ts');
   await Bun.write(depth,Bun.file(path.join(kit,'depth.ts')));
   const { DepthStage }=await import(depth);
-  const stage=new DepthStage({W:1920,H:1080});
+  const stage=new DepthStage({W:1920,H:1080},rig('city'));
   // Follow one mark through a 2D / perspective overlap. Check the
   // centre and two rim points in three.js, separately from focusAt.
   const matchMark = new T.Vector3();
@@ -2542,10 +2542,34 @@ if (project) {
   assert.throws(()=>stage.take(parcel,custom),/same plane/);
   parent.scale.z*=2;
   assert.throws(()=>stage.release(parcel,custom,new Attachment([6,-2])),/shearing/);
+  // Same faces and depth, including shadows on only a subset. The
+  // originals remain handles for closures, decals and contact tests.
+  assert.throws(()=>stage.batch([desk,desk]),/distinct/);
+  assert.throws(()=>stage.batch([desk,fromSocket]),/group/);
+  assert.throws(()=>stage.batch([desk,stepBlock],[leaves]),/visitors/);
+  const different=stage.support([1,1,1],[0,0,0],{front:art});
+  assert.throws(()=>stage.batch([desk,different]),/faces/);
+  stepBlock.castShadow=false;
+  assert.throws(()=>stage.batch([desk,stepBlock]),/shadow/);
+  stepBlock.castShadow=true;
+  assert.equal(desk.layers.mask,1);
+  stage.batch([desk,stepBlock]);
+  assert.throws(()=>stage.batch([desk,stepBlock]),/distinct/);
+  stage.shadows([0,0,0],12,{onto:[desk,desk,different]});
+  assert.equal(different.children.length,1);
+  stage.batch([different]);
+  assert.equal(different.children.length,0);
+  const groups=stage.world.children.filter(p=>p.isInstancedMesh&&p.geometry.type==='BoxGeometry');
+  assert.equal(groups.length,4);
+  for (const item of groups) item.addEventListener('dispose',()=>freeCopies++);
+  const shade=groups.find(p=>p.geometry===desk.geometry&&p.receiveShadow);
+  assert.equal(shade.instanceMatrix.count,1);
+  shade.material.addEventListener('dispose',()=>released++);
+  assert.equal(desk.solid.at(.5,1,.5).y,desk.position.y+desk.scale.y);
   stage.dispose();
   assert.equal(freedStock,1);
-  assert.equal(freeCopies,2);
-  assert.equal(released,3);
+  assert.equal(freeCopies,6);
+  assert.equal(released,4);
   art.tex.dispose();
   console.log('Nutlight 2D cutout projections and ground anchors passed');
 }

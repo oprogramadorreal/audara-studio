@@ -268,6 +268,8 @@ class PaperBatch {
         });
         mesh = sheet;
       }
+      // The instance matrices are already in world coordinates.
+      mesh.matrixWorldAutoUpdate = false;
       mesh.boundingSphere = new THREE.Sphere();
       mesh.renderOrder = first.renderOrder;
       mesh.castShadow = first.castShadow;
@@ -317,7 +319,79 @@ class PaperBatch {
   }
 }
 
+// Opaque steps or shelves can share a draw even as they move.
+// Keep their original transforms for sockets, children and Solid.
+// The shadow pass compares depth for equality so it needs the same
+// instance transforms as the colour pass, down to rounding.
+type Shade = THREE.Mesh<THREE.BoxGeometry, THREE.ShadowMaterial>;
+class SupportBatch {
+  private paint: THREE.InstancedMesh;
+  private shadow?: THREE.InstancedMesh;
+  private catches = new Set<Support>();
+  private items: Support[];
+  constructor(items: readonly Support[], world: THREE.Scene) {
+    const base = items[0]!;
+    if (
+      new Set(items).size !== items.length ||
+      items.some(p => p.layers.mask !== 1 || p.geometry !== base.geometry || p.material !== base.material ||
+        p.renderOrder !== base.renderOrder || p.castShadow !== base.castShadow)
+    ) throw Error('Batch distinct supports with the same faces, order and shadow settings');
+    this.items = [...items];
+    this.paint = new THREE.InstancedMesh(base.geometry, base.material, items.length);
+    this.paint.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    // Each instance already includes its parents, up to the world.
+    this.paint.matrixWorldAutoUpdate = false;
+    this.paint.renderOrder = base.renderOrder;
+    this.paint.castShadow = base.castShadow;
+    world.add(this.paint);
+    for (const p of items) p.layers.disableAll();
+  }
+  receive(world: THREE.Scene, ink: THREE.ShadowMaterial, covers: Map<Support, Shade | null>) {
+    for (const p of this.items) {
+      if (!covers.has(p)) continue;
+      // shadows() may have already made the individual receiver.
+      covers.get(p)?.removeFromParent();
+      covers.delete(p);
+      this.catches.add(p);
+    }
+    if (!this.catches.size) return;
+    this.shadow = new THREE.InstancedMesh(this.paint.geometry, ink, this.catches.size);
+    this.shadow.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.shadow.matrixWorldAutoUpdate = false;
+    this.shadow.receiveShadow = true;
+    this.shadow.renderOrder = -15;
+    world.add(this.shadow);
+  }
+  update(world: THREE.Scene) {
+    const { paint, shadow } = this;
+    paint.count = 0;
+    if (shadow) shadow.count = 0;
+    for (const p of this.items) {
+      let root: THREE.Object3D | null = p;
+      while (root && root.visible && root !== world) root = root.parent;
+      if (root !== world) continue;
+      p.updateWorldMatrix(true, false);
+      if (p.matrixWorld.determinant() < 0) throw Error('Use positive scale for batched supports');
+      paint.setMatrixAt(paint.count++, p.matrixWorld);
+      if (shadow && this.catches.has(p)) shadow.setMatrixAt(shadow.count++, p.matrixWorld);
+    }
+    this.refresh(paint);
+    if (shadow) this.refresh(shadow);
+  }
+  private refresh(mesh: THREE.InstancedMesh) {
+    mesh.visible = !!mesh.count;
+    if (!mesh.visible) return;
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();
+  }
+  dispose() {
+    this.paint.dispose();
+    this.shadow?.dispose();
+  }
+}
+
 export class DepthStage extends Stage {
+  private supportGroups: SupportBatch[] = [];
   private batches: PaperBatch[] = [];
   private singles = new Set<Ordered>();
   private paperOrder = new PaperOrder();
@@ -325,8 +399,20 @@ export class DepthStage extends Stage {
   /** Submit copies of one drawing or sheet together, e.g. a flock in
    * front of hills and behind a window. List any individual visitors
    * who pass through the group. Each costs one extra batch. Use
-   * place alone for glass. Call once. */
-  batch(pieces: readonly Piece[], through: readonly (Cutout | THREE.Mesh)[] = []) {
+   * place alone for glass. A set of supports with the same faces
+   * needs no visitors. Call once. */
+  batch(pieces: readonly Piece[], through?: readonly (Cutout | THREE.Mesh)[]): void;
+  batch(pieces: readonly Support[]): void;
+  batch(pieces: readonly (Piece | Support)[], through: readonly (Cutout | THREE.Mesh)[] = []) {
+    if (pieces.length && pieces.every((p): p is Support => p instanceof Support)) {
+      if (through.length || pieces.some(p => !this.stock.some(s => s.geometry === p.geometry)))
+        throw Error('Batch supports from this stage without visitors');
+      const group = new SupportBatch(pieces, this.world);
+      this.supportGroups.push(group);
+      if (this.shadeInk) group.receive(this.world, this.shadeInk, this.receivers);
+      return;
+    }
+    if (!pieces.every((p): p is Piece => !(p instanceof Support))) throw Error('Keep supports in their own group');
     for (const p of pieces) if (!this.placedArt.has(p.geometry)) throw Error('Batch art from place() on this stage');
     const batch = new PaperBatch(pieces, through, this.eye);
     this.batches.push(batch);
@@ -358,7 +444,8 @@ export class DepthStage extends Stage {
   }[] = [];
   private light?: THREE.DirectionalLight;
   private receiver?: THREE.Mesh<THREE.PlaneGeometry, THREE.ShadowMaterial>;
-  private receivers: THREE.Mesh<THREE.BoxGeometry, THREE.ShadowMaterial>[] = [];
+  private receivers = new Map<Support, Shade | null>();
+  private shadeInk?: THREE.ShadowMaterial;
   private normalQ = new THREE.Quaternion();
   private vertical = new THREE.Vector3(0, 1, 0);
   private lookDir = new THREE.Vector3();
@@ -807,12 +894,15 @@ export class DepthStage extends Stage {
       // The solid already owns these triangles. Share them as a
       // transparent pass only at pixels occupied by the painted face.
       shadeInk.depthFunc = THREE.EqualDepth;
-      for (const owner of new Set(onto)) {
+      this.shadeInk = shadeInk;
+      for (const p of onto) this.receivers.set(p, null);
+      for (const group of this.supportGroups) group.receive(this.world, shadeInk, this.receivers);
+      for (const owner of this.receivers.keys()) {
         const cover = new THREE.Mesh(owner.geometry, shadeInk);
         cover.receiveShadow = true;
         cover.renderOrder = -15;
         owner.add(cover);
-        this.receivers.push(cover);
+        this.receivers.set(owner, cover);
       }
       this.world.add(sun, sun.target);
       return sun;
@@ -925,6 +1015,7 @@ export class DepthStage extends Stage {
       shadows = r.shadowMap.enabled;
     this.paperOrder.set(this.eye, this.sightHeight, this.singles);
     for (const batch of this.batches) batch.update(this.world, this.paperOrder);
+    for (const group of this.supportGroups) group.update(this.world);
     for (const mirror of this.mirrors) mirror.update(this.world, this.eye);
     for (const { piece, owner, normal, mark, width } of this.footprints) {
       let p: THREE.Object3D | null = owner;
@@ -972,8 +1063,10 @@ export class DepthStage extends Stage {
     this.light?.shadow.dispose();
     this.receiver?.geometry.dispose();
     this.receiver?.material.dispose();
-    this.receivers[0]?.material.dispose();
-    for (const cover of this.receivers) cover.removeFromParent();
+    for (const group of this.supportGroups) group.dispose();
+    this.shadeInk?.dispose();
+    for (const cover of this.receivers.values()) cover?.removeFromParent();
+    this.receivers.clear();
     this.singles.clear();
     this.world.clear();
     super.dispose();

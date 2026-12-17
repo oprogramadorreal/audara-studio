@@ -888,6 +888,9 @@ the user's own library. They wanted it repeatable without a session reading the 
   A ramp follows the surface under each sole. On stairs a foot plants on a mark while its partner lifts
   over the next edge. The plume rises over the higher treads on a descent. The two shadows use those
   same landings. Each step can take its own cast shadow without shading the space underneath.
+  A long run of identical surfaces shares drawing calls. Each keeps its own contacts. The shadow
+  uses the same instance transform as the face, since even a rounding difference at that depth
+  could leave a hole in the shade.
 - **What a reach means.** The rig aims the middle of the paw. Moving that point to the fingertip for all
   reaches would break grips. For a fingertip tap the kit solves the arm all the way to the finger, then
   gives the usual rig the paw's middle on that same forearm. It also exposes both arms' joints and the
