@@ -80,6 +80,11 @@ export interface SquirrelSpec {
   /** Sunlit curl (01), 'roll' in warm shade (02), true for the
    * other face of the curl (08), 'coil' for the short turn (03, 04). */
   darkTip?: boolean | 'coil' | 'roll';
+  /** Set the feet for a shot held in three-quarter view (07).
+   * 0 faces the camera, 1 turns the stance towards the action.
+   * Independent of the head and shoulder turn, so a glance can't
+   * slide the feet. Front drawings only. */
+  stanceTurn?: number;
   /** Plume size relative to the body. 1 is the usual adult. */
   plume?: number;
   gear?: Gear;
@@ -4653,20 +4658,22 @@ export class Squirrel {
       // pose has them)
       const up = lift - BASE_POSE.lift, fl = up >= 0 ? lift - softLimit(up, (LEG_GIVE[1] - 1) * SK.heel[1], 0.8) : BASE_POSE.lift * smootherstep(0, 0.75 * BASE_POSE.lift, p.lift);
       const ground: Pt = [p.seat ? 0 : root[0], p.dy - fl];
+      const feet = !p.seat && (this.spec.stanceTurn ?? 0) > 0 ? this.stance('front') : null;
       const sole = (i: 0 | 1, leg: typeof legN, off: Pt, step: number) => {
-        const u = ground[0] + off[0] * this.slim;
+        const base = ground[0] + off[0] * this.slim;
+        const u = feet ? ground[0] + feet[i] : base;
         const v = p.seat ? 0 : ground[1] + off[1] - step + grade * u;
         leg.hip[1] += grade * leg.hip[0];
         const q = p.frontSoles?.[i], w = p.frontSolesWeight ?? 1;
         leg.heel = q ? [lerp(u, q[0], w), lerp(v, q[1], w)] : [u,v];
         leg.sole = leg.heel;
-        if (q) {
+        if (q || feet) {
           // A projected footprint may be several toes further down
           // the picture than the standing one, especially on a dolly.
           // Roll the haunch after it without dragging the breast.
-          const du = leg.heel[0] - u, dv = leg.heel[1] - v;
+          const du = leg.heel[0] - base, dv = leg.heel[1] - v + grade * (u - base);
           leg.hip[0] += .59 * du;
-          leg.hip[1] += .74 * dv - .15 * grade * du - .41 * step * w;
+          leg.hip[1] += .74 * dv - .15 * grade * du - (q ? .41 * step * w : 0);
         }
         leg.footA = Math.atan(grade);
       };
@@ -5017,8 +5024,12 @@ export class Squirrel {
   /** The two sole offsets along the ground at rest. In rig units
    * before mirroring. A path can place the feet without posing the body. */
   stance(view: SqView = 'side'): Pt {
-    return view === 'front' ? [SKF.footN[0]*this.slim, SKF.footF[0]*this.slim]
-      : [restHeel(true,this.slim)[0],restHeel(false,this.slim)[0]];
+    if (view !== 'front') return [restHeel(true, this.slim)[0], restHeel(false, this.slim)[0]];
+    const k = clamp(this.spec.stanceTurn ?? 0), near = (SKF.footN[0] + 15 * k) * this.slim;
+    // The turned foot extends 72 units inwards and the other 40.
+    // Leave daylight between their silhouettes on a slim character.
+    const far = (SKF.footF[0] + 66 * k) * this.slim;
+    return [near, k ? Math.min(near - 118, far) : far];
   }
   /** Rehearsal. Compare the requested footholds with the reach
    * of the two legs. Allow one rig unit for easing near a limit.
@@ -5716,7 +5727,9 @@ export class Squirrel {
         const sh = lin(st.look.shadow), core: RGB = [sh[0] * CONTACT_CORE.dark, sh[1] * CONTACT_CORE.dark, sh[2] * CONTACT_CORE.dark];
         // A lifted haunch no longer casts one continuous dark line.
         // Keep a separate tight shadow at each planted footprint.
-        const separate = back ? 0 : p.treads ? 1 : Math.max(smoothstep(16, 27, p.lift), p.gait ?? 0, front && p.frontSoles ? p.frontSolesWeight ?? 1 : 0);
+        const planted = front && !p.seat ? clamp(this.spec.stanceTurn ?? 0) : 0;
+        const separate = back ? 0 : p.treads ? 1 : Math.max(smoothstep(16, 27, p.lift), p.gait ?? 0,
+          front && p.frontSoles ? p.frontSolesWeight ?? 1 : planted);
         if (separate < 1) st.disc(x + face * (p.dx + (front ? 0 : -2) * this.slim) * s, ground + (1.5 + face * p.dx * slope) * s, (front ? 118 : 98) * s * this.slim * w, core, { ...co, ry: CONTACT_CORE.ry * s * w, feather: CONTACT_CORE.feather * s, alpha: CONTACT_CORE.alpha * kC * air * (1 - separate) });
         if (separate > 0) for (const L of [R.legF, R.legN]) {
           // A rolling foot leaves the heel first. Keep its shadow

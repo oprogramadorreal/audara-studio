@@ -161,7 +161,7 @@ c.restore()
   `new Squirrel({ ...CAST.coral, name: 'Rue', gear: { glasses: true } }, { height: 580 })`.
   Give `height` in logical pixels at the largest standing size in the shot, including zoom.
   The sheet fits the costume. Reuse the actor as many times as needed. The cast fields include `fur` (`FUR.*`), `slim`,
-  `head` (a young one's bigger head), `tuft` (a crown tuft), `creamCheeks` (0 for the fur colour
+  `head` (a young one's bigger head), `stanceTurn` (0–1), `tuft` (a crown tuft), `creamCheeks` (0 for the fur colour
   at the temple, .72 by default, 1 for cream under the eye as in 08), `plume` (tail size, 1 for an adult),
   `darkTip` (`'roll'` for the two broad bands in 02, `true` for the shaded curl in 08,
   `'coil'` for the round roll in 03 and 04), `gear` (`hat`, `vest`, `glasses`, `backpack`,
@@ -202,6 +202,10 @@ c.restore()
   const pose = actor.watch(x, y, other.eye[0], other.eye[1], o, next)
   ```
 
+  With the feet already turned towards a partner (07), cast the actor with
+  `{ ...CAST.amber, stanceTurn: 1 }`. That sets a narrower, forward stance in front view
+  on both stages, including slopes and `Cutout.walk`. It stays fixed as the head and
+  shoulders turn. The usual stance (0) leaves both feet apart as in 01.
   Here `other` is the other actor's `joints(…)` at this time. For an exchange of glances
   solve both bodies first. `watch` aims the irises in the turned, tilted face. For a moving
   target in space project its position into the actor's own drawing first.

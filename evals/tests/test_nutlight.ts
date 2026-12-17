@@ -2175,6 +2175,26 @@ if (project) {
       }
     }
   }
+  // The stance turns once, at casting. Keep both feet on those same
+  // marks as the shoulders and face turn back toward the audience.
+  for (const slim of [.74, .85, 1, 1.18]) {
+    const partner = new Squirrel({ ...CAST.coral, slim, stanceTurn: 1 });
+    const rest = partner.stance('front');
+    for (const face of [-1, 1]) for (const grade of [-.31, 0, .31]) {
+      const o = { view: 'front', face };
+      for (let i = 0; i <= 30; i++) {
+        const p = partner.onSlope({ ...POSE.stand, turn: i / 30, lean: .2, sy: .91 }, grade, o);
+        const { parts, joints } = partner.guides(0, 0, p, o);
+        for (const [index, sole] of [joints.soleN, joints.soleF].entries()) {
+          close(sole[0], face * rest[index]);
+          close(sole[1], grade * sole[0]);
+        }
+        const feet = parts.filter(part => part.name.startsWith('foot'));
+        assert.equal(feet.length, 2);
+        assert.deepEqual(overlaps([feet[0]], [feet[1]]), []);
+      }
+    }
+  }
   // Front feet widen toward the nose. A solid can meet the toe
   // even though the centre of the standing heel has not moved.
   for (const face of [-1,1]){
@@ -2505,6 +2525,25 @@ if (project) {
       close(mark.lift,run.pose['step'+id]);
       const q=card.point(j['heel'+id]).project(eye);
       close(q.x,at.x);close(q.y,at.y);
+    }
+  }
+  const partner = new Squirrel({ ...CAST.amber, stanceTurn: .86 });
+  const feet = partner.stance('front');
+  for (let i = 0; i <= 96; i++) {
+    const t = i / 24;
+    parent.rotation.y = .2 + .3 * Math.cos(t);
+    card.upright(eye);
+    const p = card.walk(partner, route, eye, t, 0, 4, { view: 'front', ground: ramp });
+    const j = partner.joints(0, 0, { ...p, turn: i / 96 }, { view: 'front' });
+    const run = walkTo(t, 0, 4, 0, route.len, s);
+    for (const [index, id] of ['N', 'F'].entries()) {
+      const step = route.at(run.x + (run.pose['plant' + id]?.[0] ?? 0) * s);
+      const x = step.x + feet[index] * s;
+      const mark = parent.localToWorld(new T.Vector3(x, ramp(x, step.y), step.y));
+      close(card.soles[index].ground.distanceTo(mark), 0);
+      const target = card.soles[index].at.clone().project(eye), heel = card.point(j['heel' + id]).project(eye);
+      close(heel.x, target.x);
+      close(heel.y, target.y);
     }
   }
   // In profile the leg joint sits above the floor. Its two different
