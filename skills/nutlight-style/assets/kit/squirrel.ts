@@ -3355,12 +3355,17 @@ function paintSleeve(
   const lx = front ? lerp(0.251 * out, -0.38 * out, across) + 0.036 * tucked * out : 0.16;
   const ly = -.411 - .11 * across;
   let pad = 0;
-  for (const k of knots) pad = Math.max(pad, k.r + 1);
+  // Cover the shifted highlight clip as well as the original contour.
+  // A gradient stopping within a pixel of that clip can cause a new GPU
+  // raster pass to compile on the first fold. Only the clip gets painted.
+  for (const k of knots) pad = Math.max(pad, 1.75 * k.r + 8);
   const left = Math.min(x, ex, wx, knots[0]!.x) - pad,
-    top = Math.min(y, ey, wy, knots[0]!.y) - pad;
+    top = Math.min(y, ey, wy, knots[0]!.y) - pad,
+    width = Math.max(x, ex, wx, knots[0]!.x) + pad - left,
+    height = Math.max(y, ey, wy, knots[0]!.y) + pad - top;
   const flood = (tone: string | CanvasGradient) => {
     c.fillStyle = tone;
-    c.fillRect(left, top, Math.max(x, ex, wx, knots[0]!.x) + pad - left, Math.max(y, ey, wy) + pad - top);
+    c.fillRect(left, top, width, height);
   };
   const r = knots[joint]!.r;
   c.save();
