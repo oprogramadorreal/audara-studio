@@ -5574,14 +5574,26 @@ export class Squirrel {
       armCast(layers, farCast);
       armCast(layers, nearCast);
       if (!o.noLegs) {
-        // Submit both views of the haunch before drawing either.
-        // The turns use one canvas and one texture upload.
-        const a = P2.thighFront;
-        const turnedKnee = (turn: number) => g.suit ? P2.suitThighFront ?? a :
-          !turn || !a ? a : st.redraw(a.w, a.h, a.ax * a.w, a.ay * a.h, this.res,
-            c => paintThighFront(c, this.spec.fur, this.slim, turn), a.rim, [a, turn], true);
-        const angle = R.quarter * (1 - .8 * stride);
-        const inner = turnedKnee(-angle), outer = turnedKnee(angle);
+        // The two legs need one upload. Keep the drawings separate so
+        // an ankle can turn while the arm's shadow grazes only the knee.
+        const turn = R.quarter, heel = turn * (1 - stride);
+        const angle = turn * (1 - .8 * stride);
+        const a = P2.thighFront, b = P2.footFront;
+        const leg = (far: boolean) => {
+          const yaw = far ? -FAR_TURN * turn : turn;
+          if (!turn || !a || !b || g.suit) {
+            const foot = !turn || !b ? b : st.redraw(119, 40, 73, 38, this.res,
+              c => paintFootFront(c, this.spec.fur, yaw, g.suit), 0, [this, yaw, g.suit], true);
+            return { knee: g.suit ? P2.suitThighFront ?? a : a, foot };
+          }
+          return st.redrawRows({
+            knee: [a.w, a.h, a.ax * a.w, a.ay * a.h,
+              c => paintThighFront(c, this.spec.fur, this.slim, far ? -angle : angle), a.rim],
+            foot: [119, 40, 73, 38, c => paintFootFront(c, this.spec.fur, yaw, false, far ? 0 : heel), 0],
+          }, this.res, [a, yaw, angle, heel], true);
+        };
+        const { knee: inner, foot: otherFoot } = leg(true);
+        const { knee: outer, foot: feet } = leg(false);
         for (const L of [R.legF, R.legN]) {
           const other = L === R.legF;
           const { pivot, sx, sy } = this.frontHaunch(L, other, R.quarter, p);
@@ -5594,12 +5606,7 @@ export class Squirrel {
             castOn(thigh, pivot, L.footA, sx, sy, shadow, mul(g.suit ? ARM_CAST.gear : armCastTint(this.spec.fur).knee), shade.alpha);
           }
         }
-        // (flat on their soles: the sole is the art's lower edge)
-        const turn = R.quarter, heel = g.suit ? 0 : turn * (1 - stride);
-        const feet = !turn || !P2.footFront ? P2.footFront : st.redraw(119, 40, 73, 38, this.res,
-          c => paintFootFront(c, this.spec.fur, turn, g.suit, heel), 0, [this, turn, g.suit, heel], true);
-        const otherFoot = !turn || !feet ? feet : st.redraw(119, 40, 73, 38, this.res,
-          c => paintFootFront(c, this.spec.fur, -FAR_TURN * turn, g.suit), 0, [this, -FAR_TURN * turn, g.suit], true);
+
         put(otherFoot, R.legF.heel, R.legF.footA, { sx: toeX(true,turn), sy: 1 + .15 * turn });
         put(feet, R.legN.heel, R.legN.footA, { sx: toeX(false,turn), sy: 1 + .11 * turn });
       }

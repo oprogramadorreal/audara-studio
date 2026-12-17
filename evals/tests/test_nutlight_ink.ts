@@ -1158,6 +1158,33 @@ try {
         st.end();
       }
       if (paints !== 6) throw Error('repainted a held sleeve');
+      // A smaller live drawing can share a texture with another
+      // part of the same character. Fill right past their edges to
+      // catch bleed in the second column and at fractional scales.
+      let repaints = 0;
+      const swatch = (value: number) => (c: CanvasRenderingContext2D) => {
+        repaints++;
+        c.fillStyle = 'rgb(' + value + ',0,0)';
+        c.fillRect(-200, -200, 400, 400);
+      };
+      const columns = (v: number, left = 7) => st.redrawRows({
+        top: [49, 17, left, 4, swatch(v)],
+        base: [26, 15, 13, 9, swatch(v + 20), 0],
+      }, .913, [swatch, v], true);
+      for (const x of [7, 7, 12]) {
+        st.begin(out);
+        const a = columns(24, x), b = columns(104);
+        st.sprite(b.base, 0, 0);
+        if (a.top.tex !== b.base.tex || a.base.rim !== 0 || a.top.ax !== x / 49) throw Error('shared live art');
+        for (const [tile, v] of [[a.top, 24], [a.base, 44], [b.top, 104], [b.base, 124]] as const) {
+          const cv = tile.tex.image, g = cv.getContext('2d');
+          const x = Math.floor((tile.u0 + tile.u1) * cv.width / 2);
+          const y = Math.floor((tile.v0 + tile.v1) * cv.height / 2);
+          if (g.getImageData(x, y, 1, 1).data[0] !== v) throw Error('live drawing crossed a row');
+        }
+        st.end();
+      }
+      if (repaints !== 6) throw Error('stale or wasteful live row');
       // The same long strip misses when horizontal, touches the top
       // after a mirror and turn and can also be used as a cast.
       const strokes: number[] = [];

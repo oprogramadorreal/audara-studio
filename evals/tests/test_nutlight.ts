@@ -975,6 +975,12 @@ for (const suit of [false, true]) {
   assert.ok(chest.rim > 0);
   const rims: number[] = [], sprites: { w: number; h: number }[] = [];
   const stage = {
+    redrawRows(rows, res) {
+      const result = {};
+      for (const [key, [w, h, x, y, paint, rim]] of Object.entries(rows))
+        result[key] = this.redraw(w, h, x, y, res, paint, rim);
+      return result;
+    },
     redraw: (w: number, h: number, x: number, y: number, _res: number, _paint: unknown, rim?: number) =>
       ({ w, h, ax: x / w, ay: y / h, pad: 6, rim: rim ?? 0 }),
     sprite(art: { w: number; h: number }, _x: number, _y: number, o: { sourceRim: number; backRim?: number }) {

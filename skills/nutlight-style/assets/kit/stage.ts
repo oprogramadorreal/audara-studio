@@ -10,7 +10,7 @@ import type { ActKey } from './palette';
 import { W, H, SCALE, clearRT, makeRT, rtScale } from '../engine/gl';
 import { clamp, lerp, smoothstep, smootherstep } from '../engine/util';
 import { hazePack, MarkBatch, MK, MAX_POLY, QuadPass, RibbonBatch, RIB_STRIDE, SpriteBatch, planetPass, polyPass, reflectionPasses, skyPass, targetSize, underPass } from './stage-gl';
-import { bake, livePair, BUDGET, setArtOwner, releaseArtOwner, type Art, type ArtOwner } from './art';
+import { bake, livePair, BUDGET, setArtOwner, releaseArtOwner, LIVE_PAD, type Art, type ArtOwner } from './art';
 import { AIR_FAR, AIR_KEEPS, airKeeps, airNight, airOf, airTop, gain as gainc, hazeMix, lightIn, lin, look as lookOf, mixc, threadColor, type Col, type Look, type RGB, type ThreadRole } from './color';
 import { cam as mkCam, type Cam, type Path } from './motion';
 
@@ -333,7 +333,7 @@ export class Stage implements ArtOwner {
     if (!pool) this.drawings.set(key, pool = { next: 0, ready: 0, slots: [] });
     const idx = pool.next++;
     if (pair && !pool.slots[idx]) pool.slots.push(...livePair(w, h, res));
-    const a = pool.slots[idx] ??= bake(w, h, () => {}, { res, live: true });
+    const a = pool.slots[idx] ??= bake(w, h, () => {}, { res, live: true, pad: LIVE_PAD });
     // Upload before painting, also on the first use after eviction. On some
     // GPUs the first upload rounds a few edge pixels differently from later
     // updates. Keep that step out of the frame the viewer sees.
@@ -355,6 +355,56 @@ export class Stage implements ArtOwner {
       q.push(() => this.repaint(a, x, y, res, paint, inputs, pair ? idx & 1 : undefined));
     } else this.repaint(a, x, y, res, paint, inputs);
     return a;
+  }
+  /** Stack changing parts of similar width in one upload. Give
+   * each row its size, origin, painter and optional rim as in redraw.
+   * Keep the layout fixed. For static art use pack().
+   * The parts can still turn, cast shadows and overlap separately. */
+  redrawRows<K extends string>(
+    rows: Record<K, readonly [w: number, h: number, x: number, y: number,
+      paint: (c: CanvasRenderingContext2D) => void, rim?: number]>,
+    res: number, inputs?: readonly unknown[], mode: boolean | 'visible' = false,
+  ): Record<K, Art> {
+    const names = Object.keys(rows) as K[];
+    const top: number[] = [];
+    const key = inputs && [this.redrawRows, names.length, ...inputs];
+    const scale = this.paintScale * res, pad = LIVE_PAD;
+    if (!names.length || !(scale > 0 && Number.isFinite(scale))) throw Error('Give rows and a positive density');
+    let width = 0, height = 0;
+    for (const name of names) {
+      const [w, h, x, y] = rows[name];
+      if (!(w > 0 && h > 0 && Number.isFinite(w + h + x + y))) throw Error('Invalid size or origin for ' + name);
+      // Align the next origin through three levels of reduction.
+      if (height) height = 8 * Math.ceil((height + 2 * pad) * scale / 8) / scale;
+      top.push(height);
+      key?.push(name, w, h, x, y);
+      height += h;
+      width = Math.max(width, w);
+    }
+    const page = this.redraw(width, height, 0, 0, res, c => {
+      for (let i = 0; i < names.length; i++) {
+        const [w, h, x, y, paint] = rows[names[i]!];
+        c.save();
+        try {
+          c.beginPath();
+          c.rect(-pad, top[i]! - pad, w + pad * 2, h + pad * 2);
+          c.clip();
+          c.beginPath();
+          c.translate(x, top[i]! + y);
+          paint(c);
+        } finally { c.restore(); }
+      }
+    }, 0, key, mode);
+    const dx = (page.u1 - page.u0) / (width + 2 * pad);
+    const dy = (page.v1 - page.v0) / (height + 2 * pad);
+    const result: Record<K, Art> = Object.create(null);
+    for (let i = 0; i < names.length; i++) {
+      const name = names[i]!, [w, h, x, y, , rim] = rows[name];
+      const u0 = page.u0, v0 = page.v0 + top[i]! * dy;
+      result[name] = { tex: page.tex, w, h, ax: x / w, ay: y / h, pad, rim, srcMode: 0,
+        u0, v0, u1: u0 + (w + pad * 2) * dx, v1: v0 + (h + pad * 2) * dy };
+    }
+    return result;
   }
   private repaint(a: Art, x: number, y: number, res: number, paint: (c: CanvasRenderingContext2D) => void, inputs?: readonly unknown[], cell?: number) {
     const h = a.h;

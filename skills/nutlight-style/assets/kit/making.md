@@ -26,6 +26,13 @@ scale. Supply your own subject. Keep a one-video palette and drawings with that 
   For drawings used only by `st.sprite`, pass `'visible'` after `inputs` to paint on first visible
   use. This saves work as the camera moves past the cast. Capture the values the painter needs
   when you call `redraw`. The squirrel does this already.
+- **Parts that change together.** For a few drawings of similar width try one upload with
+  `const {dial, pin} = st.redrawRows({dial:[86,48,43,24,paintDial], pin:[84,16,8,8,paintPin]}, 1)`.
+  Each row gives width, height, origin x and y, painter and optional rim. The second argument
+  is density. Move each returned Art independently with `st.sprite`. Keep the row sizes fixed
+  across the shot. As with `redraw`, the next arguments are the inputs to skip an identical
+  repaint and the optional `'visible'` mode. Seeing one part paints the whole group. Keep
+  a static case or a part that usually holds on its own sheet.
 - **A living curve.** A `Strand` distributes a fixed length along a changing heading, radians
   clockwise from right. The callback gets time delayed towards the tip (last argument of
   `bend`, .32 s by default) and distance along the strand from 0 to 1. Reuse the strand.

@@ -104,10 +104,13 @@ function texOf(cv: HTMLCanvasElement) {
   return tex;
 }
 
+// Use the same margin in live drawings, columns and rows.
+export const LIVE_PAD = 6;
+
 /** Two changing pieces in the same upload. Align both origins through
  * three mip levels. Stage.redraw clips each painter to its cell. */
 export function livePair(w: number, h: number, density: number): [Art, Art] {
-  const res = density * paintScale(), pad = 6;
+  const res = density * paintScale(), pad = LIVE_PAD;
   const pw = (w + 2 * pad) * res, ph = (h + 2 * pad) * res;
   const stride = 8 * Math.ceil(pw / 8);
   const cv = makeCanvas(2 * stride, ph);
