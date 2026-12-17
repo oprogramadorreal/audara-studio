@@ -318,6 +318,55 @@ try {
       console.log({ sheet, crossing, group });
       assert.ok(group.errors < 80 && group.largest < 40, 'lost coverage in repeated art');
     }
+  // Different heights move the two bounding centres past each other
+  // as the camera tilts. The planes and the pixels between do not.
+  await page.evaluate(async () => {
+    const T = await import('/@id/three');
+    const N = await import('/src/nutlight/index.ts');
+    const renderer = new T.WebGLRenderer(), out = new T.WebGLRenderTarget(320, 180);
+    renderer.autoClear = false;
+    const st = new N.DepthStage({ renderer, params: {}, W: 1920, H: 1080, id: 'pitch' }, N.rig('morning'));
+    const paint = (fill: string) => (c: CanvasRenderingContext2D) => {
+      c.fillStyle = fill;
+      c.fillRect(0, 0, 128, 128);
+    };
+    const { back, front } = N.pack({
+      back: [128, 128, paint('#1266ff')],
+      front: [128, 128, paint('rgba(243,26,31,.62)')],
+    });
+    const far = st.place(back, 2, [0, .66, 0]);
+    const near = st.place(front, 2, [0, -.16, .03]);
+    const visitor = st.place(N.bake(128, 128, paint('rgba(78,223,33,.61)')), 2, [0, .25, .015]);
+    const read = (pitch: number, visible: boolean) => {
+      st.begin(out);
+      st.clear('#000000');
+      st.view([.5, pitch, 5], [0, 0, 0]);
+      visitor.visible = visible;
+      st.show();
+      st.end();
+      const d = new Uint8Array(4);
+      renderer.readRenderTargetPixels(out, 160, 90, 1, 1, d);
+      return d;
+    };
+    try {
+      far.renderOrder = -2;
+      visitor.renderOrder = -1;
+      const expected = [read(0, false), read(0, true)];
+      if (expected[0][2] < 80 || expected[1][1] < 42) throw Error('Missing background or visitor');
+      far.renderOrder = visitor.renderOrder = 0;
+      for (const batch of [false, true]) {
+        if (batch) st.batch([near, far], [visitor]);
+        for (const y of [-2, 1.5, 3.5, 0]) for (const [i, ref] of expected.entries()) {
+          const d = read(y, i === 1);
+          if (d.some((v, k) => Math.abs(v - ref[k]) > 2)) throw Error('Lost edge at ' + [batch, y, i, d]);
+        }
+      }
+    } finally {
+      out.dispose();
+      st.dispose();
+      renderer.dispose();
+    }
+  });
   const scores = await page.evaluate(async () => {
     const { paintLimb, limbKnots, limbShape, limbBounds, overlaps, FUR } = await import('/src/nutlight/index.ts');
     const c = document.createElement('canvas');

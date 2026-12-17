@@ -125,6 +125,60 @@ function skin(arts: Art[]) {
   return g;
 }
 
+// A pitched camera sees a tall drawing's centre nearer than a short
+// one's, even if the whole tall plane is behind. Compare the two at
+// the same height. Three uses the bounding sphere for both sorting
+// and culling. Move only its centre along the view axis and extend
+// its radius by the same amount. The mesh, sockets and depth stay put.
+type Ordered = Piece & { boundingSphere?: THREE.Sphere };
+class PaperOrder {
+  private height = 0;
+  private z = new THREE.Vector3();
+  private axis = new THREE.Vector3();
+  private transpose = new THREE.Matrix3();
+  private correction(piece: THREE.Mesh, y: number) {
+    if (piece.geometry.type !== 'PlaneGeometry') return 0;
+    const e = piece.matrixWorld.elements;
+    const ny = e[2] * e[4] - e[0] * e[6];
+    if (!ny) return (this.height - y) * this.z.y;
+    // Intersect the sloping sheet with the same horizontal plane.
+    // Fade this correction toward zero as a sheet lies flat.
+    const nx = e[1] * e[6] - e[2] * e[5],
+      nz = e[0] * e[5] - e[1] * e[4];
+    const lateral = nx * nx + nz * nz;
+    const tilt = this.z.y * lateral - ny * (this.z.x * nx + this.z.z * nz);
+    return ((this.height - y) * tilt) / Math.max(lateral, 0.25 * ny * ny);
+  }
+  set(eye: THREE.Camera, height: number, singles: Set<Ordered>) {
+    this.height = height;
+    this.z.setFromMatrixColumn(eye.matrixWorld, 2);
+    for (const piece of singles) {
+      if (!piece.visible) continue;
+      if (!piece.geometry.boundingSphere) piece.geometry.computeBoundingSphere();
+      const box = (piece.boundingSphere ??= new THREE.Sphere()).copy(piece.geometry.boundingSphere!);
+      piece.updateWorldMatrix(true, false);
+      const e = piece.matrixWorld.elements,
+        c = box.center;
+      const offset = this.correction(piece, c.x * e[1] + c.y * e[5] + c.z * e[9] + e[13]);
+      if (!offset) continue;
+      this.axis.copy(this.z).applyMatrix3(this.transpose.setFromMatrix4(piece.matrixWorld).transpose());
+      const length = this.axis.lengthSq();
+      if (length > 1e-16) {
+        c.addScaledVector(this.axis, offset / length);
+        box.radius += Math.abs(offset) / Math.sqrt(length);
+      }
+    }
+  }
+  at(piece: THREE.Mesh, sphere: THREE.Sphere) {
+    piece.updateWorldMatrix(true, false);
+    sphere.copy(piece.geometry.boundingSphere!).applyMatrix4(piece.matrixWorld);
+    const offset = this.correction(piece, sphere.center.y);
+    sphere.center.addScaledVector(this.z, offset);
+    sphere.radius += Math.abs(offset);
+    return sphere.center.dot(this.z);
+  }
+}
+
 // The originals keep their parents, sockets and visibility. Draw each
 // sheet in depth order. If a character walks through the group, a
 // single sort key would put every soft leaf edge over (or behind)
@@ -135,7 +189,7 @@ class PaperBatch {
   private list: Copy[];
   private sphere = new THREE.Sphere();
   private cuts: { mesh: THREE.Mesh; z: number }[];
-  constructor(pieces: readonly Piece[], through: readonly (Cutout | THREE.Mesh)[]) {
+  constructor(pieces: readonly Piece[], through: readonly (Cutout | THREE.Mesh)[], eye: THREE.Camera) {
     const first = pieces[0];
     if (
       !first ||
@@ -173,6 +227,20 @@ class PaperBatch {
           item.slot = sheet.addInstance(ids.get(item.piece.geometry)!);
           sheet.setVisibleAt(item.slot, false);
         }
+        // All slots are allocated in list order at setup. Three's
+        // sort callback exposes the instance index on each draw.
+        sheet.setCustomSort((draws, camera) => {
+          if (camera !== eye) {
+            // Keep the shadow map's own front-to-back order.
+            draws.sort((a, b) => a.z - b.z);
+            return;
+          }
+          for (const d of draws) {
+            const slot = (d as typeof d & { index?: number }).index;
+            if (slot !== undefined) d.z = -this.list[slot]!.z;
+          }
+          draws.sort((a, b) => b.z - a.z);
+        });
         mesh = sheet;
       }
       mesh.boundingSphere = new THREE.Sphere();
@@ -183,19 +251,12 @@ class PaperBatch {
     for (const g of shapes) if (!g.boundingSphere) g.computeBoundingSphere();
     for (const p of pieces) p.layers.disableAll();
   }
-  private depth(piece: THREE.Mesh, m: number[]) {
-    piece.updateWorldMatrix(true, false);
-    this.sphere.copy(piece.geometry.boundingSphere!).applyMatrix4(piece.matrixWorld);
-    const { x, y, z } = this.sphere.center;
-    return x * m[2]! + y * m[6]! + z * m[10]!;
-  }
-  update(world: THREE.Scene, eye: THREE.Camera) {
-    const m = eye.matrixWorldInverse.elements;
+  update(world: THREE.Scene, order: PaperOrder) {
     for (const { mesh, active } of this.bands) {
       mesh.boundingSphere!.makeEmpty();
       active.length = 0;
     }
-    for (const cut of this.cuts) cut.z = this.depth(cut.mesh, m);
+    for (const cut of this.cuts) cut.z = order.at(cut.mesh, this.sphere);
     if (this.cuts.length > 1) this.cuts.sort((a, b) => a.z - b.z);
     for (const item of this.list) {
       const { piece, slot } = item;
@@ -203,7 +264,7 @@ class PaperBatch {
       while (p && p.visible && p !== world) p = p.parent;
       let i = -1;
       if (p === world) {
-        item.z = this.depth(piece, m);
+        item.z = order.at(piece, this.sphere);
         i = 0;
         while (i < this.cuts.length && item.z > this.cuts[i]!.z) i++;
       }
@@ -233,14 +294,18 @@ class PaperBatch {
 
 export class DepthStage extends Stage {
   private batches: PaperBatch[] = [];
+  private singles = new Set<Ordered>();
+  private paperOrder = new PaperOrder();
+  private sightHeight = 0;
   /** Submit copies of one drawing or sheet together, e.g. a flock in
    * front of hills and behind a window. List any individual visitors
    * who pass through the group. Each costs one extra batch. Use
    * place alone for glass. Call once. */
   batch(pieces: readonly Piece[], through: readonly (Cutout | THREE.Mesh)[] = []) {
     for (const p of pieces) if (!this.placedArt.has(p.geometry)) throw Error('Batch art from place() on this stage');
-    const batch = new PaperBatch(pieces, through);
+    const batch = new PaperBatch(pieces, through, this.eye);
     this.batches.push(batch);
+    for (const piece of pieces) this.singles.delete(piece);
     for (const { mesh } of batch.bands) this.world.add(mesh);
   }
   private stock: { arts: Art[]; geometry: THREE.BoxGeometry; paint: Paint | Paint[] }[] = [];
@@ -283,6 +348,7 @@ export class DepthStage extends Stage {
     piece.renderOrder = o.order ?? (o.backdrop ? -30 : face === 'ground' ? -20 : 0);
     piece.castShadow = o.castShadow ?? (face !== 'ground' && !o.soft && !o.backdrop);
     this.world.add(piece);
+    if (face !== 'ground' && face !== 'camera' && !o.backdrop) this.singles.add(piece);
     return piece;
   }
   /** Static or moving Art. Repeating an Art shares its geometry, paint
@@ -689,6 +755,7 @@ export class DepthStage extends Stage {
     this.lens(fov);
     setPoint(eye.position, from);
     eye.lookAt(setPoint(this.lookDir, at));
+    this.sightHeight = this.lookDir.y;
     eye.updateMatrixWorld();
     const d = eye.getWorldDirection(this.lookDir);
     const yaw = d.x * d.x + d.z * d.z < 1e-12 ? 0 : Math.atan2(-d.x, -d.z);
@@ -713,7 +780,8 @@ export class DepthStage extends Stage {
     if (!this.out) throw Error('Call begin before show');
     const r = this.ctx.renderer,
       shadows = r.shadowMap.enabled;
-    for (const batch of this.batches) batch.update(this.world, this.eye);
+    this.paperOrder.set(this.eye, this.sightHeight, this.singles);
+    for (const batch of this.batches) batch.update(this.world, this.paperOrder);
     for (const mirror of this.mirrors) mirror.update(this.world, this.eye);
     for (const { piece, owner, normal, mark } of this.footprints) {
       let p: THREE.Object3D | null = owner;
@@ -751,6 +819,7 @@ export class DepthStage extends Stage {
     this.light?.shadow.dispose();
     this.receiver?.geometry.dispose();
     this.receiver?.material.dispose();
+    this.singles.clear();
     this.world.clear();
     super.dispose();
   }
