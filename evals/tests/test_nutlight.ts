@@ -1171,6 +1171,21 @@ if (project) {
   // frame arrives. Keep the approach, hold and release outside it.
   const { alive } = await import(path.join(dir,'kit/squirrel.ts'));
   const { smootherstep } = await import(path.join(dir,'engine/util.ts'));
+  // Time a blink to a lift without catching half a seeded blink on the cut.
+  const marks = [.7, 1.6] as const;
+  assert.ok(alive(POSE.stand, 0, 91).eye < .95);
+  for (const seed of [1, 7, 91]) for (const hz of [30, 60, 240]) {
+    for (let i = 0; i <= 2 * hz; i++) {
+      const t = i / hz, d = Math.min(...marks.map(at => Math.abs(t - at)));
+      const p = alive(POSE.stand, t, seed, 1, marks);
+      assert.deepEqual({ ...p, eye: POSE.stand.eye }, alive(POSE.stand, t, seed, 1, []));
+      if (d < .015) close(p.eye, .06);
+      if (d >= .14) close(p.eye, 1);
+      const turn = { ...POSE.stand, blinkIn: 1 - t, blinkAlso: 1.93 - t };
+      close(alive(turn, t, seed, 1, marks).eye, 1);
+    }
+  }
+  assert.equal(alive(POSE.stand, .7, 91, 0, marks), POSE.stand);
   // A handle a few units beyond the relaxed span used to slip only
   // at the low point of a step. The shoulder takes the last fraction.
   for (const face of [-1, 1]) for (const far of [true, false]) {

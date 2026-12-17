@@ -707,6 +707,11 @@ const LIDS = { shut: 0.94, rise: 0, from: 0.1, cheek: 0.35, none: [0.53, 0.67] }
  * least time before a far look's blink: twice that and a blink's length. The pose names the nearest two of its own,
  * so a blink of the schedule is left out whole or not at all, whichever of them is nearer at the moment. */
 const BLINK_APART = 0.5, BLINK_GAP = 2 * BLINK_APART + BLINK;
+// One closure centred on `at`. Leave it out whole near a turn, including at sub-frame samples.
+function closure(t: number, at: number, len: number, own: number, also: number) {
+  return Math.abs(at - own) < BLINK_APART || Math.abs(at - also) < BLINK_APART
+    ? 0 : lid((t - at) / len + LID_SHUT);
+}
 /** the blink schedule's lids at t (0 open … 1 shut); `own`, `also`: when a blink of the pose's own is shut (none: NaN) */
 function blinkLids(t: number, seed: number, len: number, own = NaN, also = NaN): number {
   let tb = -1.3 + 2.0 * hash(seed, 1), i = 0;
@@ -714,7 +719,7 @@ function blinkLids(t: number, seed: number, len: number, own = NaN, also = NaN):
   const keep = Math.max(0.6, 0.08 + 1.22 * len);
   while (tb < t - keep && i < 400) { tb += 2.6 + 2.6 * hash(seed, i, 2); i++; }
   // (a blink is shut 0.08 s after its time on the schedule, whatever its length)
-  const near = (tc: number) => (Math.abs(tc + 0.08 - own) < BLINK_APART || Math.abs(tc + 0.08 - also) < BLINK_APART ? 0 : lid((t - tc - 0.08) / len + LID_SHUT));
+  const near = (tc: number) => closure(t, tc + 0.08, len, own, also);
   return clamp(near(tb) + near(tb - 2.6 - 2.6 * hash(seed, i - 1, 2)) + (hash(seed, i, 3) < 0.25 ? near(tb + 0.72 * len) : 0));
 }
 /** Eye openness from a seeded blink schedule (a blink every 2.6-5.2 s, `len` s long: 0.28 is a calm blink, 0.17 a
@@ -760,8 +765,10 @@ function blinkDepth(e: Partial<Expr> | undefined) {
  * plume trailing the root, the ears twitch now and then, the eyes blink, and where the pose doesn't direct them (no
  * lookX or lookY in its expression) they glance aside now and then, the head giving a hair toward it a moment later;
  * half of the glances come back under a blink. `k` scales it all but the blinks, and 0 is the pose untouched.
+ * `blinks` gives exact times for the lids to be shut, replacing the idle and glance blinks for this take.
+ * Pass [] to leave only poseKeys' blinks. The other motion, including the glance itself, keeps its seed.
  */
-export function alive(p: SqPose, t: number, seed = 0, k = 1): SqPose {
+export function alive(p: SqPose, t: number, seed = 0, k = 1, blinks?: readonly number[]): SqPose {
   if (!(k > 0)) return p;
   const b = breathe(t, seed, k), bA = breathe(t - 0.22, seed, k), bH = breathe(t - 0.38, seed, k), bT = breathe(t - 0.6, seed, k);
   const free = p.expr?.lookX === undefined && p.expr?.lookY === undefined && !p.expr?.converge, G = free ? glanceAt(t, seed) : null, g = G ? G.g : [0, 0];
@@ -769,7 +776,13 @@ export function alive(p: SqPose, t: number, seed = 0, k = 1): SqPose {
   // whole at any k, since half a blink is a squint)
   // (a blink of the pose's own, poseKeys' on a turn or a far look, stands alone: the schedule's beside it is left out)
   const own = p.blinkIn === undefined ? NaN : t + p.blinkIn, also = p.blinkAlso === undefined ? NaN : t + p.blinkAlso;
-  const shut = Math.max(blinkLids(t, seed, BLINK, own, also), G && G.hid && !(Math.abs(G.back - own) < BLINK_APART || Math.abs(G.back - also) < BLINK_APART) ? lid((t - G.back) / BLINK + LID_SHUT) : 0);
+  let shut = 0;
+  if (blinks) {
+    for (const at of blinks) shut = Math.max(shut, closure(t, at, BLINK, own, also));
+  } else {
+    shut = blinkLids(t, seed, BLINK, own, also);
+    if (G?.hid) shut = Math.max(shut, closure(t, G.back, BLINK, own, also));
+  }
   const shift = (at: number) => 0.007 * k * drift1(at * 0.13, seed + 29);
   // (`free`: how much of the arm its angles still hold, 1 less its reach's weight: the drift fades as a reach takes the
   // arm over and comes back as it lets go, instead of stopping and starting on one frame)

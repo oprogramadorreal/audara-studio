@@ -165,7 +165,10 @@ c.restore()
   is 40 rig units. In a small hop, check that the crouch is visible at the size the character plays.
 - `alive(p, t, seed)`: breathing, blinks (about 0.28 s, lids that close and open), the tail's sway with its plume a
   beat behind its root, ear twitches and, where the pose doesn't direct the eyes (no `lookX` or `lookY` in its
-  expression), a glance now and then (`glance(t, seed)`). `aimed`, then `hop`, then `alive`
+  expression), a glance now and then (`glance(t, seed)`). To keep a blink clear of a cut, give the times the
+  eyes should be shut, in the same seconds as `t`. `alive(p, t, seed, 1, [.7, 4.1])` replaces the automatic
+  blinks. `[]` leaves only the pose's own. A nearby blink on a turn still takes precedence. The fourth argument
+  scales idle motion (0 leaves the whole pose alone). `aimed`, then `hop`, then `alive`
   give the body its movement over planted feet. Solve `pin`, `grasp`, `indicate` and `watch`
   on that result, so even a breath at full reach leaves the grip and gaze on their marks.
 - `tailLift` raises the root from the seat toward the hip (0–52 units). The floor, silhouette and
