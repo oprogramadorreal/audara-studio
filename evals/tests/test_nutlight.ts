@@ -1905,6 +1905,38 @@ if (project) {
   await Bun.write(depth,Bun.file(path.join(kit,'depth.ts')));
   const { DepthStage }=await import(depth);
   const stage=new DepthStage({W:1920,H:1080});
+  // Follow one mark through a 2D / perspective overlap. Check the
+  // centre and two rim points in three.js, separately from focusAt.
+  const matchMark = new T.Vector3();
+  const frame = { x: 1288, y: 361, r: 59 };
+  for (let i = 0; i <= 480; i++) {
+    const u = i / 480;
+    const m = matchAt(u, from, to, { bow: -203 });
+    const yaw = (u * 2 - 1) * Math.PI;
+    const pitch = 1.39 * Math.cos(u * 8);
+    const r = .19 + u * .513;
+    matchMark.set(Math.sin(13 * u) * 3, u + .94, 8 - 21 * u);
+    stage.frameOn(i % 2 ? matchMark.toArray() : matchMark, r, m, { yaw, pitch, fov: 27 + 32 * u });
+    const world = stage.focusAt(matchMark, r);
+    const flat = focusAt(matchCam(old, m, { depth: 1.9, rot: u }), old, 1.9);
+    close(world.x, flat.x); close(world.y, flat.y); close(world.r, flat.r);
+    for (const [dx,dy] of [[0,0],[1,0],[0,1]]) {
+      const q = new T.Vector3(dx*r, dy*r, 0).applyQuaternion(stage.eye.quaternion).add(matchMark).project(stage.eye);
+      close(960 * (1 + q.x), m.x + dx*m.r);
+      close(540 * (1 - q.y), m.y - dy*m.r);
+    }
+    const dir = stage.eye.getWorldDirection(new T.Vector3());
+    close(dir.x, -Math.sin(yaw) * Math.cos(pitch));
+    close(dir.y, -Math.sin(pitch));
+    close(dir.z, -Math.cos(yaw) * Math.cos(pitch));
+  }
+  assert.throws(() => stage.frameOn(matchMark, 0, frame), /positive/);
+  assert.throws(() => stage.frameOn(matchMark, .1, frame, { pitch: Math.PI / 2 }), /pitch/);
+  assert.throws(() => stage.frameOn(matchMark, .1, frame, { fov: 181 }), /field of view/);
+  assert.throws(() => stage.frameOn(matchMark, 4000, frame), /depth range/);
+  stage.view([0, 1, 6], [0, 1, 0]);
+  assert.throws(() => stage.focusAt([0, 1, 10]), /depth range/);
+  assert.throws(() => stage.focusAt([0, 1, 0], -1), /radius/);
   const backdrop=stage.drawing(72,[0,.37,-42],{backdrop:true,res:.75});
   const custom=stage.drawing(2.75,[1,0,-3],{size:[330,426], origin:[78,395]});
   assert.equal(backdrop.mesh.renderOrder,-30);

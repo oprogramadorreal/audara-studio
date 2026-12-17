@@ -8,6 +8,7 @@ import { Cutout, type CutoutOptions } from './cutout';
 import { Mirror, type MirrorOptions } from './mirror';
 import { Attachment, Solid } from './contact';
 import { Stage } from './stage';
+import type { Focus } from './camera';
 import { walkTo } from './squirrel';
 
 export type XYZ = readonly [number, number, number];
@@ -546,13 +547,59 @@ export class DepthStage extends Stage {
     this.world.add(receiver, sun, sun.target);
     return sun;
   }
+  private lens(fov: number) {
+    if (this.eye.fov !== fov) {
+      this.eye.fov = fov;
+      this.eye.updateProjectionMatrix();
+    }
+    return this.eye.projectionMatrix.elements;
+  }
+
+  /** Frame a point in the world at a given screen position and size.
+   * The radius is in world units parallel to the screen. A positive yaw
+   * orbits toward +X, positive pitch rises above the mark. Both in radians.
+   * Call instead of view, e.g. with the same matchAt as a 2D shot. */
+  frameOn(at: Position, radius: number, screen: Focus, { yaw = 0, pitch = 0, fov = 34 } = {}) {
+    if (!(Number.isFinite(yaw) && Math.abs(pitch) < Math.PI / 2 && fov > 0 && fov < 180))
+      throw Error('Use a finite yaw, pitch within ±π/2 and a field of view between 0 and 180 degrees');
+    if (!(radius > 0 && screen.r > 0 && Number.isFinite(screen.x) && Number.isFinite(screen.y)))
+      throw Error('Use positive radii and a finite screen position');
+    const { W, H } = this.ctx;
+    const p = this.lens(fov);
+    const d = (radius * p[5] * H) / (2 * screen.r);
+    if (!(d > this.eye.near && d < this.eye.far)) throw Error('The framing puts the mark outside the camera depth range');
+    // Offset the view axis in the plane through the mark. The distance
+    // is along the lens axis, even for a mark at the edge of the shot.
+    const dx = ((1 - p[8] - (2 * screen.x) / W) * d) / p[0];
+    const dy = (((2 * screen.y) / H - 1 - p[9]) * d) / p[5];
+    const c = Math.cos(yaw),
+      s = Math.sin(yaw),
+      h = Math.sin(pitch),
+      v = Math.cos(pitch);
+    const axis = setPoint(this.lookDir, at);
+    axis.x += c * dx - s * h * dy;
+    axis.y += v * dy;
+    axis.z -= s * dx + c * h * dy;
+    const eye = this.eye.position.set(axis.x + s * v * d, axis.y + h * d, axis.z + c * v * d);
+    return this.view(eye, axis, fov);
+  }
+
+  /** Where this mark lands under the current camera, in logical px.
+   * Radius is measured vertically, parallel to the picture plane. */
+  focusAt(at: Position, radius = 1): Focus {
+    if (!(Number.isFinite(radius) && radius > 0)) throw Error('Use a positive radius');
+    const a = setPoint(this.lookDir, at).applyMatrix4(this.eye.matrixWorldInverse);
+    if (!(-a.z > this.eye.near && -a.z < this.eye.far)) throw Error('The mark is outside the camera depth range');
+    const { W, H } = this.ctx;
+    const p = this.eye.projectionMatrix.elements;
+    const scale = (H * p[5]) / (-2 * a.z);
+    return { x: (W / 2) * (1 - p[8] - (a.x * p[0]) / a.z), y: (H / 2) * (1 + p[9]) - a.y * scale, r: radius * scale };
+  }
+
   /** Set each frame before projecting any reaches or anchors. */
   view(from: Position, at: Position, fov = 34) {
     const eye = this.eye;
-    if (eye.fov !== fov) {
-      eye.fov = fov;
-      eye.updateProjectionMatrix();
-    }
+    this.lens(fov);
     setPoint(eye.position, from);
     eye.lookAt(setPoint(this.lookDir, at));
     eye.updateMatrixWorld();
