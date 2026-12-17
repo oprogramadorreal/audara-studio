@@ -281,7 +281,7 @@ export default class Signal extends Scene {
         }),
       { anchor: [0.5, 826 / 1536], res: 0.634 }
     );
-    st.place(distant, 74, [0, 1.33, -32], { facing: 'fixed', backdrop: true });
+    const sky = st.place(distant, 74, [0, 1.33, -32], { facing: 'fixed', backdrop: true });
     const floor = N.bake(
       1820,
       1200,
@@ -315,7 +315,7 @@ export default class Signal extends Scene {
       },
       { res: 0.81 }
     );
-    st.place(floor, 18.2, [0, 0, 0], { facing: 'ground', soft: true });
+    const paving = st.place(floor, 18.2, [0, 0, 0], { facing: 'ground', soft: true });
     st.shadows([0, 0, -1], 10, { direction: [4, 4, -2.7], opacity: 0.38 });
     const col = N.bakeAt(240, 1160, 120, 1146, column);
     for (const side of [-1, 1])
@@ -430,15 +430,21 @@ export default class Signal extends Scene {
         })
       );
     }
-    if (ctx.params.rehearse)
+    if (ctx.params.rehearse) {
+      const previous: N.Joints[] = [];
       N.rehearse(0, 10, (t) => {
-        this.action(t, true);
+        this.action(t, previous);
+        // Both drawings extend past the join, even in the widest frame.
+        const y = 0.75 * ctx.H;
+        if (st.coverScale(sky, [0, 0, ctx.W, y]) > 1) throw Error('Edge of panorama');
+        if (st.coverScale(paving, [0, y, ctx.W, ctx.H - y]) > 1) throw Error('Edge of terrace');
       });
+    }
   }
 
   // Solve the shot independently of painting it. Seeking to the middle
   // of the ignition gives the same grip as playing from the entrance.
-  action(t: number, check = false) {
+  action(t: number, previous?: N.Joints[]) {
     const st = this.st,
       open = N.smootherstep(0, 4.25, t),
       take = N.smootherstep(3.72, 4.87, t) * (1 - N.smootherstep(5.32, 6.38, t)),
@@ -540,7 +546,7 @@ export default class Signal extends Scene {
     q = this.keeper.indicate(0, 0, -680, -827, { view: 'front', face: -1 }, q, indicate);
     // Check named collisions, leaving the shaft between the fingers.
     // This runs in rehearsal only. Watch the rendered motion too.
-    if (check) {
+    if (previous) {
       const parts = this.amber.bounds(0, 0, hit, o);
       parts.push(
         prop.part('wood', 14, [0, -80], [0, 63]),
@@ -571,6 +577,11 @@ export default class Signal extends Scene {
       if (hits.length) throw Error('Stone meets ' + hits.join(','));
       if (take === 1 && card.point(prop.point(anchor)).distanceTo(this.ember) > 1e-6) throw Error('Off wick');
       const j = this.amber.joints(0, 0, hit, o);
+      const other = this.keeper.joints(0, 0, q, { view: 'front', face: -1 });
+      const arms = [...N.checkArms(j, previous[0]), ...N.checkArms(other, previous[1])];
+      if (arms.length) throw Error(arms.join(', '));
+      previous[0] = j;
+      previous[1] = other;
       if (take > 0.9) {
         const q = card.local(this.ember),
           hx = q[0] - prop.pivot[0],
