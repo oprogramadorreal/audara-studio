@@ -80,6 +80,45 @@ try {
     packed.seen,
     Array.from({ length: 12 }, (_, i) => i)
   );
+  // A live prop behind glass uses the same projection as a baked
+  // mark and can stand on the curved landing under that mark.
+  await page.evaluate(async () => {
+    const { Gallery, rig } = await import('/src/nutlight/index.ts');
+    const marks = [];
+    const hall = new Gallery(rig('hub'), {
+      wall: 'window',
+      res: 0.4,
+      bay(c, row, col, seed, point) {
+        if (row !== 1 || Math.abs(col) > 2) return;
+        const m = c.getTransform().transformPoint({ x: 119, y: 149 });
+        marks.push({ m, stage: point(119, 149), floor: point(119), rack: col === 0 });
+        if (col === 0) return 'racks';
+      },
+    });
+    let first = true;
+    hall.draw(
+      {
+        sprite(a) {
+          a.tex.dispose();
+          if (!first) return;
+          first = false;
+          const c = a.tex.image.getContext('2d');
+          const res = (a.tex.image.width * (a.u1 - a.u0)) / (a.w + 2 * a.pad);
+          const here = ([x, y]) => [(x + a.ox + a.pad) * res, (y + a.oy + a.pad) * res];
+          const alpha = (p) => c.getImageData(...here(p), 1, 1).data[3];
+          for (const { m, stage, floor, rack } of marks) {
+            const [x, y] = here(stage);
+            if (Math.hypot(m.x * res - x, m.y * res - y) > 0.02) throw Error('The prop left the glass');
+            if (rack ? alpha(stage) < 251 : alpha(stage) > 182) throw Error('Window and rack coverage');
+            if (alpha([floor[0], floor[1] + 7]) < 251) throw Error('Window cut through the landing');
+          }
+        },
+        glow() {},
+      },
+      0
+    );
+    if (first || marks.length !== 5) throw Error('Missing bay');
+  });
   // Thin streaks in small landscapes can be narrower than two
   // drawing units. Their fringes still need positive radii.
   await page.evaluate(async () => {
@@ -1718,29 +1757,36 @@ try {
       // A sleeve can cross a broad desk before the hand lands on it.
       // Measure the painted edge across the whole support, including
       // the hidden curve underneath the bend and the turned cuff.
-      const uniform=card.actor({...N.CAST.tan,gear:{suit:true}});
-      for (const view of ['side', 'back']) for (const face of [-1, 1]) {
-        const o = { view, face };
-        const painter = view==='side'?actor:uniform;
-        const base = painter.onSeat({ ...N.POSE.sitType, reachK:1.28, lean:.168, armF:{sh:-.24,el:.76} });
-        const [sx,sy] = painter.joints(0,0,base,o).shoulderN;
-        for (let i=0; i<=28; i++) {
-          const x = sx + face * 144, y = sy + 61 + 9 * Math.sin(i*.131);
-          const desk = new N.Solid([Math.min(x-100*face,x+20*face),y],[Math.max(x-100*face,x+20*face),y+10]);
-          const w = N.smootherstep(0,12,i)*(1-N.smootherstep(17,28,i));
-          const p = N.pin(painter,[0,0],base,[x,y],o,{normal:[0,-1],pad:true,weight:w,brace:false});
-          st.begin(out);
-          card.draw(st,painter,p,o);
-          if (desk.ink(renderer,card)) throw Error('sleeve through desk '+[view,face,i]);
-          if(w===1){
-            let d=Infinity;
-            card.inspect(renderer,[x-5,y-6],[x+5,y+4],(u,v)=>{d=Math.min(d,Math.hypot(u-x,v-y))});
-            gap=Math.max(d,gap);
+      const uniform = card.actor({ ...N.CAST.tan, gear: { suit: true } });
+      for (const view of ['side', 'back'])
+        for (const face of [-1, 1]) {
+          const o = { view, face };
+          const painter = view === 'side' ? actor : uniform;
+          const base = painter.onSeat({ ...N.POSE.sitType, reachK: 1.28, lean: 0.168, armF: { sh: -0.24, el: 0.76 } });
+          const [sx, sy] = painter.joints(0, 0, base, o).shoulderN;
+          for (let i = 0; i <= 28; i++) {
+            const x = sx + face * 144,
+              y = sy + 61 + 9 * Math.sin(i * 0.131);
+            const desk = new N.Solid(
+              [Math.min(x - 100 * face, x + 20 * face), y],
+              [Math.max(x - 100 * face, x + 20 * face), y + 10]
+            );
+            const w = N.smootherstep(0, 12, i) * (1 - N.smootherstep(17, 28, i));
+            const p = N.pin(painter, [0, 0], base, [x, y], o, { normal: [0, -1], pad: true, weight: w, brace: false });
+            st.begin(out);
+            card.draw(st, painter, p, o);
+            if (desk.ink(renderer, card)) throw Error('sleeve through desk ' + [view, face, i]);
+            if (w === 1) {
+              let d = Infinity;
+              card.inspect(renderer, [x - 5, y - 6], [x + 5, y + 4], (u, v) => {
+                d = Math.min(d, Math.hypot(u - x, v - y));
+              });
+              gap = Math.max(d, gap);
+            }
+            st.end();
+            samples++;
           }
-          st.end();
-          samples++;
         }
-      }
       // The same guard also covers a painted card. The outer curled
       // finger can be closer than the tip on the way to a high switch.
       for (const face of [-1, 1]) {

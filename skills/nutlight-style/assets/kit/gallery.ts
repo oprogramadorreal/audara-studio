@@ -11,7 +11,8 @@ import { band, metal, pool, strip, type C2 } from './finish';
 import type { Rig } from './light';
 import type { Stage } from './stage';
 
-type Bay = 'racks' | 'offices' | 'lab';
+type Bay = 'racks' | 'offices' | 'lab' | 'window';
+type BayPoint = (u: number, v?: number) => Pt;
 export interface GalleryOptions {
   /** An open colonnade leaves the view through its windows to the scene. */
   wall?: Bay | 'open';
@@ -24,9 +25,11 @@ export interface GalleryOptions {
   workstations?: boolean;
   /** Replace individual bays (row 0 at the floor, column 0 at cx).
    * Paint in a local 300 by 320 box. Return true to keep the artwork,
-   * or a stock kind to select it. In an open gallery columns start at
+   * or a stock kind to select it. A window shows the scene behind
+   * the glass. point(u,v) locates any mark on stage. Omit v for
+   * the floor under it. In an open gallery columns start at
    * −1 and 1 in the wings, counting outwards from the window. */
-  bay?: (c: C2, row: number, column: number, seed: number) => boolean | Bay | void;
+  bay?: (c: C2, row: number, column: number, seed: number, point: BayPoint) => boolean | Bay | void;
   /** Set dressing or equipment in front of the guard rails. Origin
    * at the centre of the floor along the wall, still in stage units. */
   furnish?: (c: C2) => void;
@@ -73,6 +76,45 @@ function bay(c: C2, R: Rig, kind: Bay, seed: number, width: number, height: numb
   const lamps: Lamp[] = [];
   c.save();
   c.scale(width / 300, height / 320);
+  if (kind === 'window') {
+    // Cut through the backing before tinting it. The floor hides
+    // the overlap at the bottom of the tangent.
+    c.clearRect(3, 0, 297, 320);
+    c.fillStyle = lgrad(c, 0, 0, 0, 320, [
+      [0, css(dark, 0.77)],
+      [0.19, css(k.towerEdge, 0.12)],
+      [0.72, css(k.deckLit, 0.044)],
+      [1, css(k.rack, 0.38)],
+    ]);
+    c.fillRect(3, 0, 297, 320);
+    c.save();
+    c.clip(rr(7, 0, 293, 320, 0));
+    const u = 56 + 228 * rnd();
+    c.fillStyle = css(k.holo, 0.069);
+    for (const dx of [0, 57]) {
+      const x = u + dx,
+        w = dx ? 8 : 39;
+      c.fill(
+        polyPath([
+          [x, 0],
+          [x + w, 0],
+          [x + w - 131, 320],
+          [x - 131, 320],
+        ])
+      );
+    }
+    c.restore();
+    c.fillStyle = lgrad(c, 0, 0, 19, 0, [
+      [0, dark],
+      [0.58, k.struct],
+      [0.66, k.metalLit],
+      [0.73, k.rack],
+      [1, dark],
+    ]);
+    c.fillRect(0, 0, 19, 320);
+    c.restore();
+    return lamps;
+  }
   c.fillStyle = lgrad(c, 0, 0, 0, 320, [
     [0, dark],
     [0.32, wall],
@@ -534,7 +576,10 @@ function fillBay(
     c.save();
     c.scale(w / 300, h / 320);
     c.clip(rr(0, 0, 300, 320, 0));
-    choice = o.bay(c, row, col, id);
+    choice = o.bay(c, row, col, id, (u, v) => {
+      const dx = (u * w) / 300;
+      return [x + dx, v === undefined ? g.project(x + dx, y) : top + dx * slope + (v * h) / 320];
+    });
     c.restore();
   }
   if (choice !== true) {
@@ -854,7 +899,10 @@ export class Gallery {
               if (w <= 0 || x > 2390 || u < -470) continue;
               const id = seed + row * 131 + i;
               const stock =
-                which === 'racks' || hash(seed, id) <= (which === 'lab' ? 0.24 : row === 0 ? 0.81 : 0.53) ? 'racks' : which;
+                which === 'racks' ||
+                (which !== 'window' && hash(seed, id) <= (which === 'lab' ? 0.24 : row === 0 ? 0.81 : 0.53))
+                  ? 'racks'
+                  : which;
               fillBay(c, R, g, o, stock, x, w, row, i, id, this.lights);
             }
             landing(c, R, g, y, false, seed + row);

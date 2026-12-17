@@ -383,10 +383,14 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   `new Horizon(R,{horizon,sun,seed,res})` and `draw(st,t)`. Give the shore's y in drawing
   units here. The sun is `{x,y,r}` or `false`.
 - `new Gallery(R,{wall,stairs,cx,floor,horizon,pitch,bays,res})` makes a curved interior.
-  Use `draw(st,t,{depth,blur,lights})`. Choose `racks`, `offices`, `lab` or `open` with your own
-  view behind the pillars. Stairs go on the right (1), left (−1) or neither (false).
-  For another use of the building pass `bay(c,row,col,seed)`. Draw into 300 × 320 from top
-  left and return true, or return a stock kind. Row 0 starts at the floor, column 0 at cx.
+  Use `draw(st,t,{depth,blur,lights})`. Choose `racks`, `offices`, `lab`, `window` for a glass
+  wall or `open` for pillars. Stairs go on the right (1), left (−1) or neither (false).
+  For another use of the building pass `bay(c,row,col,seed,point)`. Draw into 300 × 320 from
+  top left and return true, or return a stock kind. Row 0 starts at the floor, column 0 at cx.
+  To put a live actor behind one pane, keep `point(150)` (floor at its centre) or
+  `point(150,234)` (a specific mark) and return `'window'` for that bay. Draw the view,
+  then the actor at that point with the wall's depth, then the gallery. The glass and
+  railing cover the actor as the camera moves. A more distant skyline moves separately.
   On the open wall, set `opening:[left,right]` in stage units. The wings count from the
   window outwards (−1, −2… on the left, 1, 2… on the right). A custom bay clears the desks.
   Set `workstations` to show or hide them. `display(c,w,h,side)` fills the two glass cases
