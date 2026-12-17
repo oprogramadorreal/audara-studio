@@ -637,6 +637,10 @@ lease keeping a version; a project's own `"tier"` read as no tier; make naming a
 refusal; and init's AGENTS.md speaking of drafts only when the project's shot.ts makes them and a recipe has
 one (a recipe with a byte-order mark too), of the finals at the render's `--scale`, and of render.ts's refusal
 only when it has it. `ONLY=<regex>` runs the checks whose names match.
+`bun evals/tests/test_nutlight_setup.ts` checks the project copy, the example timelines and the
+refusal to write over a local change. For a clean run of those timelines in the engine, see
+[the example commands](../skills/nutlight-style/assets/examples/README.md).
+
 `test_nutlight.ts` follows the face and fingers through a turn, the heels and belly through a stride
 and the grip and both fingertips through a reach in each view and facing. It checks the curl of the
 fingers on the keys, how paws layer over a shared object, the rim through a turn and a change of

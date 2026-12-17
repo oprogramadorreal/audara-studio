@@ -1,0 +1,71 @@
+// bun evals/tests/test_nutlight_setup.ts
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+const skill = path.resolve(import.meta.dir, '../../skills/nutlight-style');
+const root = mkdtempSync(path.join(tmpdir(), 'nutlight setup-'));
+const demo = (id: string) => path.join(root, 'videos/nutlight-' + id);
+
+function setup(ok: boolean, ...args: string[]) {
+  const r = Bun.spawnSync([process.execPath, path.join(skill, 'scripts/setup.ts'), root, ...args]);
+  assert.equal(r.exitCode === 0, ok, r.stderr.toString() || r.stdout.toString());
+}
+try {
+  setup(false);
+  assert.deepEqual(readdirSync(root), []);
+  mkdirSync(path.join(root, 'src/engine'), { recursive: true });
+  mkdirSync(path.join(root, 'videos'));
+  writeFileSync(path.join(root, 'src/engine/scene.ts'), '');
+  setup(false, '--example', '../escape');
+  setup(false, '--example');
+  setup(false, '--wrong', 'relay');
+  assert.deepEqual(readdirSync(path.join(root, 'src')), ['engine']);
+  setup(true);
+  setup(true);
+  for (const [from, to] of [
+    ['kit', 'src/nutlight'],
+    ['references', 'docs/style/nutlight'],
+  ] as const) {
+    const src = path.join(skill, 'assets', from);
+    const dest = path.join(root, to);
+    for (const file of readdirSync(src))
+      assert.ok(readFileSync(path.join(src, file)).equals(readFileSync(path.join(dest, file))), file);
+  }
+  assert.deepEqual(readdirSync(path.join(root, 'videos')), []);
+  for (const [example, length, count] of [
+    ['beacons', 10, 1],
+    ['relay', 19.6, 3],
+  ] as const) {
+    const dir = demo(example);
+    setup(true, '--example', example);
+    const video = await Bun.file(path.join(dir, 'video.json')).json();
+    assert.equal(video.duration, length);
+    assert.equal(video.fps, 60);
+    const timeline = path.join(dir, 'timeline.ts');
+    const cues = (await import(timeline)).default();
+    assert.equal(cues.length, count);
+    assert.equal(cues[0].start, 0);
+    assert.equal(cues.at(-1).end, length);
+    for (const cue of cues) {
+      assert.ok(cue.file.endsWith('/scenes/' + cue.id + '.ts'));
+      assert.ok(existsSync(path.join(dir, 'scenes', cue.id + '.ts')));
+    }
+    writeFileSync(timeline, 'custom');
+    setup(false, '--example', example);
+    assert.equal(readFileSync(timeline, 'utf8'), 'custom');
+  }
+
+  // Protect customized projects, even when the other folder is absent.
+  const copy = path.join(root, 'src/nutlight');
+  const doc = path.join(root, 'docs/style/nutlight/README.md');
+  writeFileSync(doc, 'local');
+  rmSync(copy, { recursive: true });
+  setup(false);
+  assert.ok(!existsSync(copy));
+  assert.equal(readFileSync(doc, 'utf8'), 'local');
+  console.log('Nutlight setup and example timelines passed');
+} finally {
+  rmSync(root, { recursive: true, force: true });
+}
