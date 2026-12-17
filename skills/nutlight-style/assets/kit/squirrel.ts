@@ -3252,8 +3252,8 @@ function tailFloor(p: SqPose, turn: number, k: number, coil: boolean) {
 // curve. Only the rehearsal guides need to tell its two parts apart.
 function plumeProfile(coil: boolean) {
   const shape = coil ? profile([
-    [-35,188], [-35,86,33,0,165,0], [264,0,308,82,308,172], [308,277,214,331,195,208],
-    [188,272,293,311,212,387], [178,425,140,441,75,442], [-28,445,-49,302,-35,188],
+    [-35,188], [-35,86,33,0,165,0], [264,0,308,78,308,145], [308,234,206,238,192,174],
+    [189,231,295,302,212,387], [178,425,140,441,75,442], [-28,445,-49,302,-35,188],
   ], 12) : profile([
     [-35,185], [-35,70,48,5,128,3], [117,8], [133,1,161,0], [254,-1,308,72,308,145], [308,216,238,267,197,227],
     [210,255,219,282,215,305], [221,291], [221,320,214,338,206,355], [215,343], [192,408,142,452,62,442],
@@ -3284,20 +3284,23 @@ function paintTail(c: C2, f: FurPalette, darkTip: SquirrelSpec['darkTip'] = fals
   if (darkTip === 'coil') {
     // Concentric ribbons follow the return stroke. The end curls back
     // into its own shadow. The last dark line disappears under the roll.
-    band('M-62 -11H336V464H-62Z', mixs(sun,gold,.31), mixs(gold,mid,.6), 7,276);
-    band('M193 0 C69 18 13 119 43 217 C79 327 46 390 14 414 L-8 467H337V-8Z',
-      mixs(gold,mid,.46), mixs(gold,dark,.42), 2,285);
-    band('M337 140 C263 -11 66 58 71 197 C75 277 129 344 46 411 L6 467H353Z',
-      mixs(gold,dark,.56), mixs(gold,dark,.691), 63,328);
-    band('M327 164 C257 46 100 98 108 211 C112 277 176 338 74 421 Q144 420 197 385 L307 318Z',
-      mixs(gold,dark,.749), mixs(gold,deep,.731), 110,351);
-    band('M298 232 C315 145 192 109 155 178 C130 226 182 290 147 361 Q193 329 194 294 L294 320 L322 272Z',
-      mixs(dark,deep,.58), mixs(deep,mid,.181), 158,333);
-    band('M213 185 C197 181 166 215 188 285 Q201 278 195 237 Q193 207 213 185Z',
-      mixs(dark,deep,.63), mixs(mid,dark,.56), 173,262);
-    band('M208 189 C163 227 201 298 135 344 C188 344 159 407 107 455 C195 441 255 381 266 307 C228 293 180 221 208 189Z',
-      mixs(gold,mid,.51), mixs(gold,dark,.83), 189,363);
-    band('M228 182 C170 171 163 277 214 294 C170 264 187 186 228 182Z', mixs(f.lid,deep,.48), deep, 171,291);
+    band('M-62 -11H336V464H-62Z', mixs(sun,gold,.22), mixs(gold,mid,.6), 7,276);
+    band('M209 0 C77 1 -24 105 13 243 L-21 201 H-64 V468 H337V-8Z',
+      mixs(gold,mid,.31), mixs(gold,dark,.43), 2,293);
+    band('M267 51 C153 24 4 100 52 252 C75 316 147 359 106 407 L6 467H353Z',
+      mixs(gold,dark,.44), mixs(gold,dark,.713), 48,323);
+    band('M333 150 C312 -1 99 -6 108 133 C111 215 205 258 112 420 L58 454 H347Z',
+      mixs(gold,dark,.653), mixs(gold,deep,.731), 92,351);
+    band('M309 200 C326 61 160 53 158 164 C157 247 235 286 113 424 L137 463 H343 V260Z',
+      mixs(dark,deep,.251), mixs(deep,mid,.238), 113,333);
+    band('M9 322 C53 156 209 194 204 324 Q202 347 196 352 L145 409 L110 433 H-40Z',
+      mixs(gold,mid,.741), mixs(dark,mid,.234), 212,405);
+    band('M-19 344 C72 161 201 217 196 352 C190 429 128 453 66 455 H-40Z',
+      mixs(deep,mid,.394), mixs(mid,dark,.531), 212,405);
+    band('M192 170 C197 95 283 101 283 173 C283 207 261 229 235 232 Q186 211 192 170Z',
+      mixs(dark,deep,.83), mixs(deep,mid,.117), 131,232);
+    band('M201 135 C169 185 222 224 228 254 C224 221 185 177 201 135Z',
+      mixs(f.lid,deep,.312), dark, 149,215);
     band('M89 10 Q130 -4 245 9 Q195 4 154 5 Q91 10 55 39Z', rim, gold, 0, 35);
     c.restore();
     return;
