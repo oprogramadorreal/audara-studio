@@ -45,16 +45,35 @@ export function metal(c: C2, R: Rig, left: number, right: number, brass = false)
   ]);
 }
 
-/** Circular down-light, cylinder collar or elliptical bearing. */
+/** Circular down-light, cylinder collar or elliptical bearing.
+ * If a shaft passes through the face, paint it first and supply
+ * its radius. The near rim wraps around it, with the far rim behind. */
 export function band(c: C2, x: number, y: number, rx: number, ry: number, h: number,
-    side: Fill, face: Fill, edge: Fill, underside = false) {
+    side: Fill, face: Fill, edge: Fill, underside = false, shaft = 0) {
   const p = new Path2D(), a = underside ? -1 : 1;
   c.save(); c.translate(x, y); c.scale(1,a);
   p.ellipse(0, 0, rx, ry, 0, 0, Math.PI);
   p.lineTo(-rx,h); p.ellipse(0,h,rx,ry,0,Math.PI,0,true); p.closePath();
   c.fillStyle = side; c.fill(p);
-  c.fillStyle = face; c.fill(ell(0,0,rx,ry));
-  c.strokeStyle = edge; c.lineWidth = Math.max(1, rx * .008); c.stroke(ell(0,0,rx,ry));
+  const ring = ell(0,0,rx,ry);
+  c.strokeStyle = edge; c.lineWidth = Math.max(1, rx * .008);
+  if (shaft >= rx) {
+    const rim = new Path2D();
+    rim.ellipse(0, 0, rx, ry, 0, 0, Math.PI);
+    c.stroke(rim);
+  } else {
+    if (shaft > 0) {
+      const mask = new Path2D(), pad = c.lineWidth + 1;
+      mask.rect(-rx - pad, -ry - pad, 2 * (rx + pad), 2 * (ry + pad));
+      mask.moveTo(shaft, -ry - pad);
+      mask.ellipse(0, 0, shaft, ry * (shaft / rx), 0, 0, Math.PI);
+      mask.lineTo(-shaft, -ry - pad);
+      mask.closePath();
+      c.clip(mask, 'evenodd');
+    }
+    c.fillStyle = face; c.fill(ring);
+    c.stroke(ring);
+  }
   c.restore();
 }
 

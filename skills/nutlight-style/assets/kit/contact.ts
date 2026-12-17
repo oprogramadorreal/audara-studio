@@ -546,6 +546,10 @@ export interface GraspOptions {
   socket?: Pt;
   /** Optional second handle, from the first in unrotated art pixels. */
   other?: Pt;
+  /** Direction of the fingers in the prop's own axes. For a staff
+   * pointing up, [1,0] wraps across the shaft as the staff tilts.
+   * Otherwise aim at the second grip, or continue the forearm. */
+  toward?: Pt;
   /** On a free carry, keep this edge of the art below the chin.
    * Local point and outward normal (up by default). The prop can
    * shift, so leave this out for a prop fixed to a shelf or table. */
@@ -582,6 +586,7 @@ export function grasp(
   {
     socket,
     other,
+    toward: direction,
     chin,
     wristLimit = 1.17,
     angle = 0,
@@ -638,18 +643,18 @@ export function grasp(
   // On opposite edges of a tablet the two sets of fingers curl
   // toward each other, even when a wrist folds across the forearm.
   const edge = other && prop.point(other);
-  const toward: Pt | undefined = edge && [edge[0] - prop.pivot[0], edge[1] - prop.pivot[1]];
+  const span: Pt | undefined = edge && [edge[0] - prop.pivot[0], edge[1] - prop.pivot[1]];
   const shift = other ? Math.min(1, Math.max(-1, lead)) * k * (1 - k) : 0;
   let solved = pin(actor, origin, hand, prop.pivot, opts, {
     joint: 'grip',
     weight: k + shift,
     via,
-    toward,
+    toward: direction ? prop.edge([0, 0], direction).normal : span,
     wristLimit,
     normal,
     clearance,
   });
-  if (edge && toward) {
+  if (edge && span) {
     const rest = hand.armF.curl ?? 0;
     const both = {
       ...solved,
@@ -660,7 +665,7 @@ export function grasp(
       joint: 'gripF',
       weight: k - shift,
       via,
-      toward: [-toward[0], -toward[1]],
+      toward: [-span[0], -span[1]],
       wristLimit,
       normal,
       clearance,

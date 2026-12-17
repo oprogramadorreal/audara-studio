@@ -80,6 +80,30 @@ try {
     packed.seen,
     Array.from({ length: 12 }, (_, i) => i)
   );
+  // A shaft can pass through a band, from either side.
+  const band = await page.evaluate(async () => {
+    const { band } = await import('/src/nutlight/index.ts');
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 128;
+    const c = cv.getContext('2d', { willReadFrequently: true });
+    const read = (x, y) =>
+      Array.from(c.getImageData(x, y, 1, 1).data)
+        .slice(0, 3)
+        .join();
+    let count = 0;
+    for (const up of [-1, 1])
+      for (const r of [0, 30, 55, 88]) {
+        c.fillStyle = '#0000ff';
+        c.fillRect(0, 0, 128, 128);
+        band(c, 64, 64, 55, 15, 33, '#ff0000', '#00ff00', '#ffffff', up < 0, r);
+        if (read(64, 64 + up * 21) !== '255,0,0') throw Error('missing side');
+        if (read(64, 64 - up * 7) !== (r ? '0,0,255' : '0,255,0')) throw Error('shaft behind cap');
+        if (r === 30 && read(102, 64 + up * 2) !== '0,255,0') throw Error('open collar');
+        count++;
+      }
+    return count;
+  });
+  assert.equal(band, 8);
   // A dense moving group in one depth band. Compare the actual
   // premultiplied edges and holes with a draw per illustration.
   const group = await page.evaluate(async () => {

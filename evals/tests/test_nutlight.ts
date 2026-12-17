@@ -1190,6 +1190,25 @@ if (project) {
       if(weight===1)close(dist(actor.joints(...origin,q.pose,q.opts).grip,at),0);
     }
   }
+  // A one-handed prop can specify how the fingers lie across its
+  // shaft. The direction follows its own axes through the rotation.
+  for(const face of [-1,1]) for(const view of ['side','front']){
+    const origin=[312,811], o={view,face,scale:1.04};
+    for(let i=0;i<=160;i++){
+      const angle=face*(i/160-.5)*.74;
+      const p={...POSE.stand,reachK:1.36};
+      const prop=new Attachment([312+face*171,627],angle,.84);
+      const hand=grasp(actor,origin,p,actor.toolbox,prop,o,{toward:[face,0],wristLimit:Math.PI});
+      const j=actor.joints(...origin,hand.pose,hand.opts);
+      close(dist(j.grip,prop.pivot),0);
+      const x=j.grip[0]-j.wristN[0],y=j.grip[1]-j.wristN[1],d=Math.hypot(x,y);
+      close(x/d,face*Math.cos(angle)); close(y/d,face*Math.sin(angle));
+      const limited=grasp(actor,origin,p,actor.toolbox,prop,o,{toward:[face,0],wristLimit:.86});
+      const q=actor.joints(...origin,limited.pose,limited.opts);
+      close(dist(q.grip,prop.pivot),0);
+      assert.ok(Math.abs(armOf(q,'N').wrist)<=.8601);
+    }
+  }
   // Two hands, one rigid prop. The handle in the art is on the near
   // edge, the socket is a moving centre. Body, wrists and panel rotate.
   for(const face of [-1,1]) {

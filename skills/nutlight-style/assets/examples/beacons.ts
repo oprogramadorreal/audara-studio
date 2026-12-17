@@ -51,9 +51,11 @@ function column(c: N.C2) {
         [1, k.lampLight],
       ]),
       top,
-      k.metalLit
+      k.metalLit,
+      false,
+      y === -110 ? 89 : y === -75 ? 78 : y === -47 ? 96 : 72
     );
-    N.band(c, 0, y + h * 0.29, w / 2 + 1, 11, 7, N.metal(c, R, -w / 2, w / 2, true), mask, k.windowWarm);
+    N.band(c, 0, y + h * 0.29, w / 2 + 1, 11, 7, N.metal(c, R, -w / 2, w / 2, true), mask, k.windowWarm, false, w / 2);
   }
   for (let i = 0; i < 8; i++) {
     c.fillStyle = k.metalLit;
@@ -62,18 +64,18 @@ function column(c: N.C2) {
 }
 
 function lantern(c: N.C2) {
-  N.relief(c, R, N.rr(-10, -131, 20, 174, 8), [-10, -131, 20, 174], k.wood, { gloss: 0.4, edge: 4 });
-  for (const y of [-55, 24, 36]) N.band(c, 0, y, 14, 3, 8, N.metal(c, R, -14, 14, true), k.windowWarm, k.wood);
+  N.relief(c, R, N.rr(-10, -131, 20, 205, 8), [-10, -131, 20, 205], k.wood, { gloss: 0.4, edge: 4 });
+  for (const y of [-55, 41, 62]) N.band(c, 0, y, 14, 3, 8, N.metal(c, R, -14, 14, true), k.windowWarm, k.wood, false, 10);
   const cup = new Path2D('M-45 -139Q-29 -76 0 -75 Q29 -76 45 -139Z');
   N.relief(c, R, cup, [-45, -139, 90, 65], mask, { edge: 7, gloss: 0.77 });
   for (const y of [-137, -113, -93, -79]) {
     const r = 13 + (-y - 75) * 0.54;
-    N.band(c, 0, y, r, 5, 10, N.metal(c, R, -r, r, true), k.brick, k.windowWarm);
+    N.band(c, 0, y, r, 5, 10, N.metal(c, R, -r, r, true), k.brick, k.windowWarm, false, r);
   }
   N.band(c, 0, -149, 47, 5, 14, N.metal(c, R, -47, 47, true), k.lampLight, k.sun);
 }
 
-const wick: N.Pt = [-79, -444];
+const wick: N.Pt = [-101, -444];
 const cord = N.Path.bezier({ x: wick[0], y: wick[1] }, { x: -19, y: -449 }, { x: 42, y: -390 }, { x: -8, y: -335 });
 function kindling(c: N.C2) {
   const rnd = N.mulberry32(91);
@@ -128,7 +130,7 @@ function pedestal(c: N.C2) {
       k.path,
       top
     );
-    N.band(c, 0, y + 4, r + 2, 12, 8, N.metal(c, R, -r, r, true), k.woodDark, k.sun);
+    N.band(c, 0, y + 4, r + 2, 12, 8, N.metal(c, R, -r, r, true), k.woodDark, k.sun, false, r);
     for (let i = -2; i <= 2; i++) {
       c.save();
       c.translate(24 * i, y + 37 - i * i * 0.9);
@@ -185,7 +187,7 @@ function beacon(c: N.C2, i: number) {
   const courses = i === 0 ? [40, 160, 283] : i === 1 ? [49, 256] : [39, 142, 253, 348];
   for (const a of courses) {
     const w = r - (24 * a) / h;
-    N.band(c, 0, -a, w + 6, 7, 17, side, k.towerSide, k.kerbTop);
+    N.band(c, 0, -a, w + 6, 7, 17, side, k.towerSide, k.kerbTop, false, w);
     for (const j of [-1, 0, 1]) {
       const x = j * w * 0.52,
         y = -a - 51 + j * j * 3;
@@ -465,7 +467,7 @@ export default class Signal extends Scene {
           ...walk,
           turn: 0.19 + 0.72 * look - 0.58 * reply + 0.53 * scan,
           head: walk.head + 0.176 * take - 0.26 * rise + 0.07 * reply,
-          reachK: 1.33,
+          reachK: 1.33 - 0.14 * take,
           lean: walk.lean + 0.08 * take,
           tail: walk.tail - 0.088 * take,
         },
@@ -480,11 +482,12 @@ export default class Signal extends Scene {
       t,
       72
     );
-    const tilt = 0.055 + 0.067 * Math.sin(t * 6.282) * (walk.gait ?? 0) + 0.863 * take;
+    const tilt = 0.055 + 0.067 * Math.sin(t * 6.282) * (walk.gait ?? 0) + 0.62 * take;
     const lift = new N.Attachment([185, -156 - 8 * Math.sin(t * 6.28) * (1 - open)], tilt, 0.84);
     const anchor: N.Pt = [-7, -179];
     // Aim the point in the flame. The torch and the hand follow the
     // same handle, including on the way back to the carrying position.
+    // The fingers point across the shaft in its own coordinates.
     const [x0, y0] = lift.point(anchor);
     const dest = open === 1 ? card.local(this.ember) : card.project(st.eye, this.ember);
     const target: N.Pt = [
@@ -495,7 +498,15 @@ export default class Signal extends Scene {
       pose: hit,
       opts: o,
       prop,
-    } = N.grasp(this.amber, [0, 0], p, this.lamp, target, { view: 'front' }, { socket: anchor, angle: tilt, scale: 0.84 });
+    } = N.grasp(
+      this.amber,
+      [0, 0],
+      p,
+      this.lamp,
+      target,
+      { view: 'front' },
+      { socket: anchor, angle: tilt, scale: 0.84, toward: [1, 0] }
+    );
     const [fx, fy] = prop.point([0, -150]);
     const cheer = N.smootherstep(5.24, 5.61, t) * (1 - N.smootherstep(5.74, 6.125, t));
     const indicate = N.smootherstep(5.88, 6.54, t) * (1 - N.smootherstep(7.89, 8.77, t));
@@ -529,7 +540,7 @@ export default class Signal extends Scene {
     if (check) {
       const parts = this.amber.bounds(0, 0, hit, o);
       parts.push(
-        prop.part('wood', 14, [0, -80], [0, 34]),
+        prop.part('wood', 14, [0, -80], [0, 63]),
         prop.part('cup', 32, [0, -110], [0, -111]),
         prop.part('rim', 47, [0, -140])
       );
@@ -546,6 +557,14 @@ export default class Signal extends Scene {
         parts.filter((p) => ['head', 'muzzle', 'earN', 'earF', 'armN'].includes(p.name))
       );
       if (self.length) throw Error('Lamp meets ' + self.join(','));
+      const end = prop.part('pommel', 14, [0, 63]);
+      if (
+        N.overlaps(
+          [end],
+          parts.filter((p) => p.name === 'forearmN')
+        ).length
+      )
+        throw Error('Handle crosses sleeve');
       const hits = [...this.base.crossings(parts, card), ...this.lip.crossings(parts, card)];
       if (hits.length) throw Error('Stone meets ' + hits.join(','));
       if (take === 1 && card.point(prop.point(anchor)).distanceTo(this.ember) > 1e-6) throw Error('Off wick');
