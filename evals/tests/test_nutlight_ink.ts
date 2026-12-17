@@ -1466,6 +1466,9 @@ try {
             card.inspect(renderer, [-185, -50], [185, 65], (x, y) => {
               const d = y - grade * x,
                 j = x < 0 ? 0 : 1;
+              // A smooth loop through flat toe marks can still bow
+              // below the floor between them. Test the painted pads.
+              if (d * card.res * SCALE > .45) throw Error('toe below the bank at ' + [grade, i, x, y]);
               soles[j] = Math.max(soles[j], d);
               high = Math.max(high, d);
             });
