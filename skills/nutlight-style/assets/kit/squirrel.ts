@@ -2486,6 +2486,8 @@ function paintLap(c: C2, f: FurPalette, suit = false) {
   } else {
     gradL(c, 53,-96,87,12, [[0,T.lit],[.18,T.mid],[.7,T.mid],[1,T.plane]]);
     c.fillStyle = T.lit; c.fill(wedge([19,-66], [74,-114], [156,-63],9,.51));
+    c.fillStyle = mixs(T.plane, T.mid, .353);
+    c.fill(new Path2D('M1 -94 Q23 -100 38 -94 C87 -77 112 -12 83 10 H0Z'));
     c.fillStyle = T.plane;
     c.fill(new Path2D('M8 -49 Q23 16 113 -4 Q144 -8 172 -39 V26 H-1Z'));
     c.fillStyle = T.crease; c.fill(wedge([45,-93], [4,-79], [13,-10],5,.43));
@@ -2506,8 +2508,14 @@ function paintBack(c: C2, f: FurPalette, slim: number) {
   // lit from the front-right (the screen, the lamp): the form shadow one crescent down the far side of the back and
   // under the rump
   // (a crescent inside the back's far side, the far edge itself left in the fur's tone: bodyBackCore)
-  const far = S([[-30, -252], [-48, -214], [-66, -160], [-72, -100], [-66, -50], [-44, -18], [-10, -4], [30, 2], [30, 30], [-150, 30], [-150, -14], [-97, -44], [-99, -84], [-98, -116], [-87, -164], [-60, -206], [-36, -234]]);
-  furMass(c, f, body, BACK_Y[0], BACK_Y[1], { planes: [far], drift: BODY_DRIFT });
+  const far = S([[37, -234], [-1, -209], [-32, -163], [-47, -109], [-42, -69], [-23, -36], [-4, -10], [30, 2], [30, 30], [-150, 30], [-150, -14], [-97, -44], [-99, -84], [-98, -116], [-87, -164], [-60, -206], [-36, -234], [-9, -262]]);
+  furMass(c, f, body, BACK_Y[0], BACK_Y[1], { drift: BODY_DRIFT });
+  c.save(); c.clip(body);
+  c.clip(far);
+  gradL(c, 28, -254, -15, -19, [
+    [0, mixs(T.plane, T.mid, .12)], [.39, mixs(T.plane, T.mid, .49)], [1, T.plane],
+  ]);
+  c.restore();
   c.save(); c.clip(body);
   // the top of the shoulder the arm grows from, catching the light
   c.fillStyle = T.lit; c.fill(S([[60, -246], [84, -230], [104, -200], [117, -166], [108, -168], [96, -196], [78, -220], [58, -234]]));
@@ -3244,7 +3252,7 @@ function tailFloor(p: SqPose, turn: number, k: number, coil: boolean) {
 // curve. Only the rehearsal guides need to tell its two parts apart.
 function plumeProfile(coil: boolean) {
   const shape = coil ? profile([
-    [-35,188], [-35,86,33,0,165,0], [264,0,308,82,308,172], [308,277,228,329,195,208],
+    [-35,188], [-35,86,33,0,165,0], [264,0,308,82,308,172], [308,277,214,331,195,208],
     [188,272,293,311,212,387], [178,425,140,441,75,442], [-28,445,-49,302,-35,188],
   ], 12) : profile([
     [-35,185], [-35,70,48,5,128,3], [117,8], [133,1,161,0], [254,-1,308,72,308,145], [308,216,238,267,197,227],

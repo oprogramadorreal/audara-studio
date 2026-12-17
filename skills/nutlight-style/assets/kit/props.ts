@@ -1848,9 +1848,10 @@ export function paintLowChair(c: C2, R: Rig, s = 1, part: ChairPart = 'all') {
  * A lounge armchair turned THREE-QUARTER, seen from behind (the references): a tall rounded back on the left (its rear face
  * toward us, its right edge's thickness lit), the seat cushion reaching right toward the desk with its TOP PLANE showing
  * (one value step lighter than its faces), the far armrest a block at the seat's end, below the desk's edge and below
- * her forearm, a gas post and a star base on casters. Origin the floor under the seat's middle. Lit from the upper right.
+ * her forearm, a gas post and a star base on casters. The optional near armrest goes with the back,
+ * over the sitter's knee. Origin the floor under the seat's middle. Lit from the upper right.
  */
-export function paintArmchair(c: C2, R: Rig, s = 1, part: ChairPart = 'all') {
+export function paintArmchair(c: C2, R: Rig, s = 1, part: ChairPart = 'all', nearArm = false) {
   const k = R.c, T = chairTones(R), lit = k.chairLit;
   c.save(); c.scale(s, s);
   if (part !== 'back') {
@@ -1882,6 +1883,43 @@ export function paintArmchair(c: C2, R: Rig, s = 1, part: ChairPart = 'all') {
     c.fill(smooth([[-22, -228], [0, -214], [10, -84], [-10, -76], [-16, -80]], true, 0.35));
     const back = smooth([[-130, -70], [-142, -180], [-124, -236], [-62, -248], [-16, -224], [-6, -80]], true, 0.4);
     slab(c, R, back, [-144, -250, -4, -68], T, { band: 13, shadeW: 30 });
+    if (nearArm) {
+      const frame = new Path2D(
+        'M-63 -115 Q-64 -134 -43 -136 Q34 -141 109 -140 Q142 -140 142 -116 V-65 H124 V-104 Q125 -115 109 -115 Q37 -116 -36 -112 V-72 H-55Z'
+      );
+      c.fillStyle = T.deep;
+      c.fill(frame);
+      c.fillStyle = lgrad(c, -65, -110, 143, -110, [
+        [0, T.face],
+        [0.61, T.deep],
+        [1, T.shade],
+      ]);
+      c.fill(
+        new Path2D(
+          'M-60 -115 Q-62 -135 -45 -136 Q36 -142 112 -140 Q139 -140 140 -114 V-73 H129 V-108 Q129 -125 107 -124 Q37 -126 -41 -121 L-42 -88 H-54 Z'
+        )
+      );
+      c.fillStyle = lgrad(c, -65, -146, 141, -146, [
+        [0, T.bevel],
+        [0.47, T.face],
+        [1, T.bevel],
+      ]);
+      c.fill(
+        new Path2D(
+          'M-62 -125 Q-63 -140 -44 -143 Q29 -148 105 -146 Q132 -145 138 -129 Q129 -136 110 -136 Q41 -137 -39 -133 Q-56 -132 -62 -125Z'
+        )
+      );
+      c.strokeStyle = css(T.rim, 0.69);
+      c.lineWidth = 1.6;
+      c.beginPath();
+      c.moveTo(-43, -142);
+      c.quadraticCurveTo(36, -148, 105, -145);
+      c.stroke();
+      c.fillStyle = T.shade;
+      c.fill(rr(-99, -105, 49, 34, 10));
+      c.fillStyle = T.face;
+      c.fill(rr(-95, -104, 44, 26, 9));
+    }
   }
   c.restore();
 }
