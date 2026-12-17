@@ -819,21 +819,29 @@ export function paintPottedPlant(c: C2, R: Rig, s = 1, seed = 3) {
   potLeaves(c, R, [-186, -326, 372, 300], list);
   c.restore();
 }
-/** A small plant in a pot (desk, shelf), origin the pot's bottom centre; `trail` vines hang from it (ivy). It takes
- * the rig as paintPottedPlant does. */
-export function paintSmallPlant(c: C2, R: Rig, s = 1, seed = 5, trail = 0) {
+/** Origin at the pot's bottom centre. A number counts hanging vines.
+ * Set length from the pot rim in drawing units before scale. */
+export function paintSmallPlant(c: C2, R: Rig, s = 1, seed = 5, trail: number | { count?: number; length?: number } = 0) {
+  const count = typeof trail === 'number' ? trail : trail.count ?? 2;
+  const length = typeof trail === 'number' ? 156 : trail.length ?? 156;
+  if (!Number.isFinite(count + length)) throw Error('Use a finite count and length for the vines');
   const k = R.c, rnd = mulberry32(seed), d = nightOf(R), [lx, ly] = skyLight(R);
   const face = mixs(k.plant, mixs(deepen(k.plant, 0.38), k.leafTeal, 0.25), d), dark = mixs(face, mixs(k.leafNear, k.leafTeal, 0.5 * d), 0.4), lit = mixs(k.plantLit, mixs(k.leafTealLit, k.plantLit, 0.3), d);
   c.save(); c.scale(s, s);
   paintPot(c, R, 36, 24, (seed % 3) as 0 | 1 | 2);
-  for (let j = 0; j < trail; j++) { // a trailing vine: a stem swinging down, broad heart-shaped leaves along it
+  const steps = Math.max(1, Math.round(length / 13));
+  for (let j = 0; j < count && length > 0; j++) {
     const dir = j % 2 ? 1 : -1, pts: [number, number][] = [];
     let x = dir * 14, y = -20;
-    for (let i = 0; i < 13; i++) { pts.push([x, y]); x += dir * (2 + rnd() * 5) * (i < 4 ? 1.4 : 0.6); y += 13; }
+    for (let i = 0; i <= steps; i++) {
+      pts.push([x, y]);
+      x += dir * (2 + rnd() * 5) * (i < 4 ? 1.4 : i <= 12 ? .6 : .45 * Math.cos(.24 * (i-12)));
+      y += length / steps;
+    }
     c.strokeStyle = dark; c.lineWidth = 1.8; c.lineCap = 'round'; c.lineJoin = 'round'; c.beginPath(); pts.forEach((p, i) => (i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]))); c.stroke();
     pts.forEach((p, i) => {
       if (i === 0) return;
-      const side = i % 2 ? 1 : -1, sz = 9 + 3 * rnd() - i * 0.25, rot = side * (1.9 + 0.4 * rnd()) + (dir > 0 ? 0.2 : -0.2);
+      const side = i % 2 ? 1 : -1, sz = 9 + 3 * rnd() - i * 3 / steps, rot = side * (1.9 + 0.4 * rnd()) + (dir > 0 ? 0.2 : -0.2);
       paintLeaf(c, p[0], p[1], sz * 1.5, sz * 0.75, rot, i % 3 ? face : dark, { lit, light: [lx, ly], litA: 0.75 * lerp(1, i % 3 === 0 ? 0.6 : 0.12, clamp(d * 1.15)), bow: side * 0.3 });
     });
   }

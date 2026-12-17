@@ -435,7 +435,8 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   to keep the whole curve in a box around its stalk. `paintBough` fills a top corner.
   In `paintCloud` and `paintCloudBank`, `edge` from 0 to 1 sharpens the light on high lobes.
 - Nature: `paintBushes` (`blades`: a share of its near clumps as fans of long blades), `paintPines`, `paintLeaf` (`bow` curves it, `tip` rounds
-  its point, `edge` a lit edge; a vein with `rib`), `paintPottedPlant`, `paintSmallPlant`, `paintCloudBank` (a bank standing
+  its point, `edge` a lit edge; a vein with `rib`), `paintPottedPlant`, `paintSmallPlant` (for ivy use
+  `paintSmallPlant(c,R,1,5,{count:3,length:190})` with length from the rim before scale), `paintCloudBank` (a bank standing
   behind a horizon), `paintCloud` (a cloud afloat: a lopsided pile in three ranks of lobes, its base dissolving into
   the sky; `streak`: one of the thin level clouds near a low sun), `paintMeadow` (a strip of long grass in clumps
   with small daisies; `body`: how high its solid part stands, lower in front of a character's feet), `paintWipeTree`

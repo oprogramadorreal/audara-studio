@@ -91,6 +91,27 @@ try {
       paintValley(c, 96, 48, R, { relief: w });
     }
   });
+  await page.evaluate(async () => {
+    const N = await import('/src/nutlight/index.ts'), R = N.rig('cabin');
+    const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    c.canvas.width = 320;
+    c.canvas.height = 480;
+    c.translate(160,90);
+    const paint = o => {
+      c.clearRect(-160,-90,320,480);
+      N.paintSmallPlant(c,R,1,5,o);
+      return c.getImageData(0,0,320,480).data;
+    };
+    const a = paint(3), b = paint({ count: 3 });
+    if (a.some((v,i) => v!==b[i])) throw Error('changed the original vines');
+    for (const length of [63,246,371]) {
+      const d = paint({ count: 3, length });
+      let end = d.length-1;
+      while (end>0 && d[end]<128) end-=4;
+      const tip = Math.floor(end/1280) - 70;
+      if (tip<length-2 || tip>length+19) throw Error('ivy missed shelf ' + [length,tip]);
+    }
+  });
   // Local coordinates can be far from zero in the same bake as a
   // landscape. Mirroring changes its anchor, not which bays light.
   await page.evaluate(async () => {
