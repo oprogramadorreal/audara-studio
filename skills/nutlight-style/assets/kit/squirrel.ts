@@ -2337,7 +2337,7 @@ function paintEarShade(c: C2, f: FurPalette) {
 function paintEar(c: C2, f: FurPalette, far: boolean) {
   const T = furTones(f);
   const outer = new Path2D(
-    'M-24 6 C-41 -24 -28 -60 -9 -90 L-8 -93 L-6.8 -91 Q-2 -98 -1.9 -101 Q-1.8 -104 1 -102 C24 -84 48 -35 24 6 Q0 14 -24 6Z'
+    'M-24 6 C-42 -25 -26 -70 -5 -100 Q-1.8 -104.6 3 -101 C23 -86 46 -36 24 6 Q0 14 -24 6Z'
   );
   c.fillStyle = T.mid;
   c.fill(outer);
@@ -2346,7 +2346,7 @@ function paintEar(c: C2, f: FurPalette, far: boolean) {
   gradL(c, -24, -93, 30, -6, [[0, T.rim], [.44, T.mid], [.81, T.plane], [1, T.crease]]);
   if (far) {
     gradL(c, -21, -79, 38, -36, [[0, T.mid], [.33, T.lit], [1, T.rim]]);
-    c.clip(new Path2D('M2 -96 Q-13 -71 -12 8 L36 9 L38 -49 Q28 -74 2 -96Z'));
+    c.clip(new Path2D('M.3 -92 Q-14 -68 -12 8 L33 9 C36 -32 23 -69 3 -91 Q2 -93 .3 -92Z'));
     gradL(c, 0, -98, 0, -10, [
       [0, mixs(f.earFold, f.lid, .32)], [.61, mixs(f.earFold, f.ear, .51)], [1, f.earFold],
     ]);
@@ -2646,8 +2646,16 @@ function paintFront(c: C2, f: FurPalette, slim: number, quarter = 0, walk = 0, v
   c.fillStyle = css(T.creamLit, .15 + .12 * quarter);
   c.fill(new Path2D('M-28 -218 Q-59 -182 -45 -135 Q-44 -159 -37 -169 Q-40 -160 -34 -141 Q-27 -167 -18 -179 Q-23 -183 -28 -218'));
   c.translate(6 * quarter, -10 * quarter);
-  c.clip(new Path2D('M-95 -259 H100 V-220 Q56 -212 4 -183 L0 -180 Q-19 -192 -51 -201 Q-37 -198 -30 -192 Q-47 -198 -95 -210Z'));
-  gradL(c, 0, -231, 0, -178, [[0, mixs(T.creamPlane, T.cream, .2)], [.58, mixs(T.creamPlane, T.cream, .54)], [1, mixs(T.creamPlane, T.cream, .68)]]);
+  // Under the muzzle the cast shadow comes to a point. The
+  // jaw turns across it in three-quarter view.
+  const shade = new Path2D('M-95 -259 H100 V-220');
+  shade.bezierCurveTo(53, -209, 29, -196 + quarter * 8, 3, -181 - quarter * 7);
+  shade.quadraticCurveTo(0, -179 - quarter * 9, -3, -181 - quarter * 7);
+  shade.bezierCurveTo(-17, -190 + 2 * quarter, -42, -198 + quarter, -58, -202);
+  shade.quadraticCurveTo(-41, -196, -33, -190);
+  shade.lineTo(-95, -210); shade.closePath();
+  c.clip(shade);
+  gradL(c, 0, -231, 0, -178, [[0, mixs(T.creamPlane, T.cream, .2)], [.58, mixs(T.creamPlane, T.cream, .55 + .05 * quarter)], [1, mixs(T.creamPlane, T.cream, .68 + .1 * quarter)]]);
   c.restore();
   c.fillStyle = css(T.creamPlane, .42 * (1 - .84 * quarter));
   c.fill(new Path2D('M-111 -150 C-57 -95 -84 -27 0 -27 C84 -27 57 -95 111 -150 V48 H-111Z'));
@@ -3845,7 +3853,7 @@ function paintSleeve(
   const shadeSide = out < 0 ? profile : 0;
   const full = part ? limbShape(knots) : hull;
   const lx = front ? lerp(0.251 * out, -0.38 * out, across) + (0.036 * tucked - .24 * shadeSide) * out : 0.16;
-  const ly = -.411 - .11 * across + .19 * profile;
+  const ly = -.411 - .11 * across + .17 * profile;
   let pad = 0;
   // Cover the shifted highlight clip as well as the original contour.
   // A gradient stopping within a pixel of that clip can cause a new GPU
@@ -3878,9 +3886,9 @@ function paintSleeve(
     const border = c.createLinearGradient(lerp(x, ex + .84 * r, litSide), lerp(y, ey, litSide), wx, wy);
     const ink = digitTone(f);
     border.addColorStop(0, mixs(mixs(T.mid, T.crease, .42), T.rim, litSide));
-    border.addColorStop(.39, mixs(T.plane, out < 0 ? ink : T.rim, .58 * profile));
-    border.addColorStop(.61, mixs(T.crease, ink, front ? .74 - .66 * tucked + .54 * profile + .04 * shadeSide : .38));
-    border.addColorStop(.84, mixs(T.crease, ink, .27 - .25 * tucked + .58 * profile - .18 * shadeSide));
+    border.addColorStop(.39, mixs(T.plane, out < 0 ? ink : T.rim, .72 * profile));
+    border.addColorStop(.61, mixs(T.crease, ink, front ? .74 - .66 * tucked + .69 * profile + .17 * shadeSide : .38));
+    border.addColorStop(.84, mixs(T.crease, ink, .27 - .25 * tucked + .77 * profile - .12 * shadeSide));
     border.addColorStop(.97, mixs(T.plane, ink, .69 * profile));
     border.addColorStop(1, mixs(T.mid, ink, .61 * profile - .12 * shadeSide));
     // Paint the opaque base directly. Filling a gradient rectangle
@@ -3890,7 +3898,7 @@ function paintSleeve(
     c.fill(hull);
     c.clip(hull);
     c.save();
-    c.clip(limbShape(knots, 0, m, front ? 1.43 - 1.06 * tucked + 1.36 * litSide + .4 * shadeSide : 1.14));
+    c.clip(limbShape(knots, 0, m, front ? 1.43 - 1.05 * tucked + 1.41 * litSide + shadeSide : 1.14));
     // Start at the centre and hold the colour for six units. A
     // nonzero inner radius can stall the browser's GPU rasterizer
     // the first time this gradient meets a tightly folded clip.
@@ -3945,7 +3953,7 @@ function paintSleeve(
         r * 1.45,
         r * (0.64 + .11 * profile),
         [
-          [0, css(T.crease, (0.48 - .27 * profile) * press)],
+          [0, css(T.crease, (0.48 - .38 * profile) * press)],
           [1, css(T.crease, 0)],
         ],
         arm.a2,
@@ -3975,7 +3983,7 @@ function paintSleeve(
       c.translate(ex, ey);
       c.rotate(arm.a2);
       c.scale(r, cross > 0 ? -r : r);
-      c.globalAlpha *= crest * (1 - smootherstep(.02, .71, profile));
+      c.globalAlpha *= crest * (1 - .94 * smootherstep(.02, .71, profile));
       const n = Math.min(1.33, l2 / r);
       const curl = new Path2D();
       curl.moveTo(-.51, -.45);
@@ -5173,10 +5181,15 @@ export class Squirrel {
         const high = tuck * (1 - smootherstep(.13, .605, u)) * (1 - R.quarter);
         const turnOut = tuck * (1 - R.quarter) * smootherstep(.17, .56, u) * (1 - smootherstep(.59, .925, u));
         K.x += (A === R.armF ? -1 : 1) * (high * (3.95 * smootherstep(0, .485, u) - .09) + 6.77 * turnOut);
-        K.y -= 5.34 * weight + 6.8 * high - 1.95 * turnOut;
+        K.y -= (5 + R.quarter) * weight + 6.8 * high - 1.95 * turnOut;
         if (A === R.armF) K.y += tuck * R.quarter * 3.2 * smootherstep(.3, .63, u) * (1 - smootherstep(.66, .92, u));
         const palm = tuck * (1 - .12 * R.quarter) * smootherstep(.654, .99, u);
-        K.r += 7.91 * weight - 5.61 * high + .3 * turnOut + (2.09 + (A === R.armF ? 1.54 : .06) * R.quarter) * palm;
+        const back = A === R.armF ? R.quarter : 0;
+        K.r += (7 - R.quarter * 2.6) * weight - 5.61 * high + .3 * turnOut + (2 + .68 * back) * palm;
+        // As the body turns, the far elbow draws in under the chin.
+        const away = back * tuck * smootherstep(.14, .44, u) * (1 - smootherstep(.57, .94, u));
+        K.r -= 3.8 * away;
+        K.x += 3.1 * away;
         // Let the sleeve run a short way into the base of
         // the palm. The fingers still turn about A.wrist.
         K.x -= (A === R.armF ? -1 : 1) * (3.14 + 1.26 * R.quarter) * palm;
@@ -5569,7 +5582,7 @@ export class Squirrel {
                 const fold = smootherstep(.46, .99, -out * Math.cos(A.a2)) * smootherstep(.65, .7, A.hang) * roll;
                 // The lower the fold, the more of the shoulder shows
                 // above it. Keep the cream inside that return.
-                const inset = R.quarter * lerp(5, 10, smootherstep(-195, -169, top / R.sy));
+                const inset = R.quarter * lerp(4, 9, smootherstep(-195, -169, top / R.sy));
                 const edge = lerp(shift, -inset, fold);
                 if (edge > shift) {
                   c.save();
@@ -5664,7 +5677,7 @@ export class Squirrel {
       // rounded shadow, widening towards the hand.
       for (const [t, r] of ARM_CAST.paw) {
         const tail = fold * smootherstep(12, 26, t);
-        add(u + dx * (t - 11 * tail) + (A === R.armF ? -1 : 1) * (16 * fold - 10 * tail), v + dy * (t - 9 * tail), r + (4.4 + .091 * t) * fold);
+        add(u + dx * (t - 11 * tail) + (A === R.armF ? -1 : 1) * (16 * fold - 10 * tail), v + dy * (t - 11 * tail), r + (3.6 + .096 * t) * fold);
       }
       return cs;
     };
