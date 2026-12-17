@@ -2691,31 +2691,31 @@ const CONTACT_CORE = { ry: 7.5, feather: 5, alpha: 1, dark: 0.3 };
 // keep the contour winding the same all the way into the pose.
 const PAD_FWD: Pt[] = (
   [
-    [-12, -9],
-    [-8, -17],
-    [2, -20],
-    [14, -19],
-    [31, -19],
-    [46, -6],
-    [46, 14],
-    [46, 24.5],
-    [39, 26],
-    [33, 21],
-    [31, PAD],
-    [27, PAD],
+    [-13, -9],
+    [-6, -15],
+    [4, -14],
+    [13, -16],
+    [30, -18],
+    [47, -3],
+    [46, 10],
+    [45, 16],
+    [41, 6],
+    [31, 1],
+    [40, 7],
+    [43, PAD],
     [PAD, PAD],
-    [16, PAD],
-    [14, PAD],
-    [11, 21],
-    [6, 24.5],
-    [0, 25],
+    [19, PAD],
+    [25, 4],
+    [6, 10],
+    [19, 22],
+    [1, 23],
     [-3, 20],
     [-8, 14],
     [-11, 8],
     [-13, 5],
     [-17, 1],
     [-17, -5],
-    [-12, -9],
+    [-13, -9],
   ] as Pt[]
 ).map(([x, y]) => [(x + y) * Math.SQRT1_2, (y - x) * Math.SQRT1_2]);
 const PAD_REV: Pt[] = PAD_FWD.map(([x, y]): Pt => [x, -y]).reverse();
@@ -2835,6 +2835,8 @@ function pawGuides(id: 'N' | 'F', wrist: Pt, arm: ArmSolved, quarter: number, ne
 function paintPaw(c: C2, f: FurPalette, point: number, curl = 0, pad = 0, hold = 0) {
   const T = furTones(f), paw = new Path2D();
   const { d, k, v, flat, fade, alpha, heel } = pawOutline(paw, point, curl, pad, hold);
+  // The open hand takes its light from the top of the forearm.
+  // As it folds down, the knuckles turn away from the light.
   // Feather the hidden overlap inside the wrist, where the palm
   // takes over from the sleeve. Keep the full grip and all three
   // fingers solid even over the nearer edge of a carried object.
@@ -2844,10 +2846,10 @@ function paintPaw(c: C2, f: FurPalette, point: number, curl = 0, pad = 0, hold =
   // A bright handle sits *between* sleeve and fingers. Pull the
   // feather into the back of the gripping palm so it can't shine
   // through the heel of the hand.
-  tone.addColorStop(fade / (end - heel), css(mixs(T.mid, T.plane, .46), alpha));
-  tone.addColorStop(-heel / (end - heel), mixs(T.mid, T.plane, .48));
-  tone.addColorStop(.61, mixs(T.mid, T.plane, .815));
-  tone.addColorStop(1, mixs(T.plane, T.crease, .825));
+  tone.addColorStop(fade / (end - heel), css(mixs(T.mid, T.plane, .46 * (1 - flat)), alpha));
+  tone.addColorStop(-heel / (end - heel), mixs(T.mid, T.plane, .48 * (1 - flat)));
+  tone.addColorStop(.61, mixs(T.mid, T.plane, .815 * (1 - flat)));
+  tone.addColorStop(1, mixs(T.plane, T.crease, .825 * (1 - flat)));
   c.save();
   c.fillStyle = tone;
   c.fill(paw);
@@ -2897,11 +2899,13 @@ function paintPaw(c: C2, f: FurPalette, point: number, curl = 0, pad = 0, hold =
     if (pad < 0) c.scale(1, -1);
     c.rotate(-Math.PI / 4);
     c.fillStyle = line;
-    c.fill(wedge([20, -5], [35, 1], [33, 23], 2.2, 0.63));
-    c.fill(wedge([5, -4], [11, 3], [11, 23], 2.2, 0.63));
-    c.fillStyle = css(T.lit, 0.56);
+    c.fill(wedge([18, -6], [26, -4], [33, 3], 1.86, 0.63));
+    c.fill(wedge([13, .3], [26, -1], [34, 23], 1.93, .91));
+    c.fillStyle = css(T.crease, .785);
+    c.fill(new Path2D('M10 1 C25 1 30 11 34 25 L15 28 L15 17 Q1 28 -7 17 Q10 24 6 10 Q13 9 10 1Z'));
+    c.fillStyle = css(T.rim, .747);
     // End the glint before the palm fades into the wrist.
-    c.fill(wedge([-2, -8], [15, -25], [30, -14], 2.4));
+    c.fill(wedge([1, -9], [23, -24], [42, -4], 4.68));
     c.restore();
   }
   c.restore();
