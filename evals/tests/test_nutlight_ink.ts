@@ -701,6 +701,26 @@ try {
         }
       }
       if (DataUtils.fromHalfFloat(pale) > 0.157) throw Error('belly through sleeve: ' + DataUtils.fromHalfFloat(pale));
+      // In the other direction, the shoulder stays behind the bib
+      // on the way up. A round cap used to cut into the cream here.
+      for (const face of [-1, 1]) {
+        const o = { view: 'front', face };
+        for (const turn of [0, 0.3, 0.88]) {
+          for (let i = 0; i <= 18; i++) {
+            const arm = { sh: 1.4 + 0.07 * i, el: 0.81 + 0.76 * Math.sin(3 + 0.07 * i), rot: 0, ab: 0.58 };
+            const p = { ...N.POSE.stand, armN: arm, armF: arm, turn };
+            st.begin(out);
+            card.draw(st, actor, p, o);
+            const [x, y] = actor.joints(0, 0, p, o).shoulderN;
+            for (const dy of [-1, 6]) {
+              const cream = DataUtils.fromHalfFloat(blue([x - face * 17, y + dy]));
+              if (cream < 0.17) throw Error('shoulder through bib ' + [face, turn, i, dy, cream]);
+            }
+            st.end();
+            samples++;
+          }
+        }
+      }
       for (const pad of [false, true])
         for (let i = 0; i <= 120; i++) {
           const t = i / 120,

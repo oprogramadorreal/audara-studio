@@ -1225,7 +1225,7 @@ const pawFront = (a2: number, hang: number, len: number, open: number, quarter: 
   // Keep the tucked paws of the resting pose. In a broad gesture
   // gravity acts across the paw in proportion to its horizontal
   // projection. This carries the same hand smoothly through vertical.
-  const rest = lerpAng(a2, Math.PI / 2, (hang - .106 * (1 - quarter)) * hangRoom(a2));
+  const rest = lerpAng(a2, Math.PI / 2, (hang - .067 * (1 - quarter)) * hangRoom(a2));
   const h = lerp(a2 + 1.12 * hang * Math.cos(a2), rest, smootherstep(.55, .7, hang));
   const q = lerpAng(h, Math.PI / 2, (1 - smootherstep(0.1, 0.3, len)) * hangRoom(h));
   return lerpAng(a2, q, 1 - open);
@@ -2167,41 +2167,47 @@ function frontShape(slim: number, walk = 0): Path2D {
   const side = walk ? FRONT_R.map(([x,y]):Pt => [x * (1 - .31 * walk * smootherstep(-159,-48,y)), y]) : FRONT_R;
   return smooth(slimX([[0, -247], ...side, [0, 11 - 6 * walk], ...side.map(([x, y]) => [-x, y] as Pt).reverse()], slim), true, 0.5);
 }
-function frontCream(slim: number, quarter: number) {
+function frontCream(slim: number, quarter: number, vest = false) {
   // the cream: a teardrop from the throat, about 0.6 of the shoulders at the chest and near half the haunches at the
   // belly, down to the floor between the hind paws. Keep the side smooth where a lifted shoulder reveals it.
-  const edge: Pt[] = [[44, -240], [52, -216], [53, -205], [57, -188], [54, -191], [58, -174], [56, -177], [59, -136], [64, -100], [64, -72], [57, -37], [48, -12], [41, 9], [38, 30]];
+  const edge: Pt[] = [[44, -240], [52, -216], [53, -205], [57, -188], [54, -191], [58, -174], [56, -177], [59, -136], [64, -100], [64, -72], [54, -37], [41, -12], [36, 9], [38, 30]];
   // The belly rolls across the hidden leg. It is broad beneath the
   // chin and at the forepaws, then curves under toward the near foot.
   return smooth(slimX([...edge, ...edge.map(([x, y]) => [-x, y] as Pt).reverse()].map(([x, y]) => {
     const k = smootherstep(-146,-77,y), r = smootherstep(-85,19,y);
-    const q = x < 0 ? 6 - 26 * k - 15 * r : 6 + 16 * k - 14 * r;
-    return [x + q * quarter, y];
+    const q = x < 0 ? 6 - 26 * k - 15 * r : -18 + 40 * k - 14 * r;
+    const w = vest ? 1 - .48 * (1 - smootherstep(-162, -114, y)) : 1;
+    return [(x + q * quarter) * w, y];
   }), slim), true, .5);
 }
-// A shoulder can sit behind the chest. Let the forearm and fingers
-// come forward together when the wrist folds back. In torso space
-// the flank fits behind two tangents of FRONT_R, x <= 131 at the
-// haunch and x <= 178 + y/2 at the ribs. The shifted cream has its
-// own narrower bound. Stop either mask just short of the forearm.
+// Slide the edge of the cream or vest under the forearm, leaving
+// room for the palm over an object. In torso coordinates the bib is
+// wider across the belly, the panel widens below its armhole. A single
+// bound for the widest point left a round cap on every raised arm.
 function shoulderShift(
   knots: Knot[], joint: number, out: number, slim: number,
-  body: { root: Pt; lean: number; sy: number }, shift: number, bib: boolean
+  body: { root: Pt; lean: number; sy: number; quarter: number }, vest: boolean
 ) {
-  const cs = Math.cos(body.lean), sn = Math.sin(body.lean);
-  const w = slim * (bib ? 1 : .985), slope = .5 * w / body.sy;
-  const side = (bib ? 92 : 131) * w, normal = Math.hypot(1, slope);
-  let room = Infinity;
-  for (let i = joint; i < knots.length; i++) {
-    const n = knots[i]!, dx = n.x - body.root[0], dy = n.y - body.root[1];
-    const u = out * (cs * dx + sn * dy), v = cs * dy - sn * dx;
-    const edge = side + n.r;
-    room = Math.min(room, u - (bib ? edge : Math.min(edge, 178 * w + slope * v + normal * n.r)));
+  const c = Math.cos(body.lean), s = Math.sin(body.lean), q = body.quarter;
+  let shift = 0;
+  // Start inside the elbow. Interpolate the first centre so that
+  // shortening the arm by one sample doesn't make the mask jump.
+  const first = lerp(joint, knots.length - 1, .23);
+  for (let i = Math.floor(first); i < knots.length; i++) {
+    const n = knots[i]!, next = knots[Math.min(knots.length - 1, i+1)]!;
+    const t = Math.max(0, first-i);
+    const dx = lerp(n.x, next.x, t) - body.root[0], dy = lerp(n.y, next.y, t) - body.root[1];
+    const reach = (i + t - first) / Math.max(1, knots.length - 1 - first);
+    const radius = lerp(14, Math.max(n.r, 21), smootherstep(0, .815, reach));
+    const u = out * (c * dx + s * dy), v = (c * dy - s * dx + radius) / body.sy;
+    const belly = smootherstep(-157, -85, v);
+    const width = vest ? 56 + 23 * out * q + 86 * smootherstep(-177, -71, v)
+      : out > 0 ? 63 + 5 * q + (8 + 43 * q) * belly : 64 - 29 * q + (5 + 34 * q) * belly;
+    shift = Math.min(shift, u - radius - width * slim);
   }
-  // Ease into the stop over a few drawing units.
-  return out * (Math.min(room, shift) - Math.max(0, 8 - Math.abs(room - shift)) ** 2 / 32);
+  return shift;
 }
-function paintFront(c: C2, f: FurPalette, slim: number, quarter = 0, walk = 0) {
+function paintFront(c: C2, f: FurPalette, slim: number, quarter = 0, walk = 0, vest = false) {
   const T = furTones(f), S = (pts: Pt[], t = 0.5) => smooth(slimX(pts, slim), true, t);
   const mir = (pts: Pt[]): Pt[] => pts.map(([x, y]) => [-x, y] as Pt);
   const body = frontShape(slim,walk);
@@ -2211,7 +2217,7 @@ function paintFront(c: C2, f: FurPalette, slim: number, quarter = 0, walk = 0) {
   c.save(); c.clip(body);
   gradL(c, 0, -233, 0, -96, [[0, css(T.crease, .42)], [.19, css(T.crease,.35)], [.61, css(T.crease, .115)], [1, css(T.crease, .31)]]);
   c.translate(quarter * 29 * slim, 0);
-  const belly = frontCream(slim,quarter);
+  const belly = frontCream(slim,quarter,vest);
   c.fillStyle = T.cream; c.fill(belly);
   c.save(); c.clip(belly);
   // its lit lobe (the middle, toward the light), its underside a crisp step down where it turns under to the floor
@@ -2221,7 +2227,7 @@ function paintFront(c: C2, f: FurPalette, slim: number, quarter = 0, walk = 0) {
   gradL(c, 0, -231, 0, -178, [[0, T.creamPlane], [1, mixs(T.creamPlane, T.cream, .48)]]);
   c.restore();
   c.fillStyle = css(T.creamPlane, .64 * (1 - .84 * quarter));
-  c.fill(new Path2D('M-111 -149 C-53 -79 -61 -26 1 -26 C60 -26 62 -85 105 -139 V48 H-111Z'));
+  c.fill(new Path2D('M-111 -150 C-53 -80 -61 -22 1 -22 C60 -22 62 -86 105 -140 V48 H-111Z'));
   c.fillStyle = css(T.creamLit, .64);
   c.fill(S([[52, -213], [39, -155], [42, -165], [36, -133], [49, -151], [49, -141], [64, -177], [70, -215]], .35));
   c.fillStyle = css(T.creamLit, .38 * quarter); c.fill(ell(7 * quarter, -94, 52 * slim, 54));
@@ -2233,7 +2239,7 @@ function paintFront(c: C2, f: FurPalette, slim: number, quarter = 0, walk = 0) {
     c.fill(new Path2D('M-73 -56 Q-49 -20 -8 -17 L-19 -31 Q-4 -18 1 -17 L-4 -27 Q7 -15 16 -17 L11 -29 Q19 -21 20 -12 Q34 -23 42 -41 L40 -25 Q55 -44 68 -67 L76 30 H-89Z'));
     c.restore();
   }
-  gradL(c, -57, -86, 8, -55, [[0, css(T.creamPlane,.33)], [1, css(T.creamPlane,0)]]);
+  gradL(c, -57, -86, 8, -55, [[0, css(T.creamPlane,.29)], [1, css(T.creamPlane,0)]]);
   c.restore();
   c.restore();
 }
@@ -2340,8 +2346,8 @@ function paintPaw(c: C2, f: FurPalette, point: number, curl = 0, pad = 0, hold =
   // through the heel of the hand.
   tone.addColorStop((10 - 1.5 * wrap) / (end - heel), css(T.mid, .62 + .38 * wrap));
   tone.addColorStop(-heel / (end - heel), mixs(T.mid, T.plane, .11));
-  tone.addColorStop(.61, mixs(T.mid, T.plane, .52));
-  tone.addColorStop(1, mixs(T.plane, T.crease, 0.86));
+  tone.addColorStop(.61, mixs(T.mid, T.plane, .64));
+  tone.addColorStop(1, mixs(T.plane, T.crease, .825));
   c.save();
   c.fillStyle = tone;
   c.fill(paw);
@@ -2355,8 +2361,8 @@ function paintPaw(c: C2, f: FurPalette, point: number, curl = 0, pad = 0, hold =
   // Taper the contour out at the wrist where the sleeve meets it.
   const edge = c.createLinearGradient(4, -1, 32, 1);
   edge.addColorStop(0, css(line, 0));
-  edge.addColorStop(.5, css(line,.27));
-  edge.addColorStop(1, css(line, .67));
+  edge.addColorStop(.5, css(line,.12));
+  edge.addColorStop(1, css(line, .41));
   c.lineWidth = 2.3;
   c.strokeStyle = edge;
   c.stroke(paw);
@@ -2375,8 +2381,8 @@ function paintPaw(c: C2, f: FurPalette, point: number, curl = 0, pad = 0, hold =
     c.restore();
   }
   c.fillStyle = line;
-  c.fill(wedge([v(19, 15, 10), v(-10, 6, -17)], [v(29, 21, 26), v(-5, 3, -17)], [v(35, 34, 37), v(-6, 4, -5)], 1.98, 0.76));
-  c.fill(wedge([v(16, 18, 12), v(9, 10, -10)], [v(26, 25, 26), v(11.2, 15, -9)], [v(34, 28, 32), v(6.8, 15, 7)], 2.1, 0.72));
+  c.fill(wedge([v(16, 15, 10), v(-3.8, 6, -17)], [v(29, 21, 26), v(-4.9, 3, -17)], [v(35, 34, 37), v(-6, 4, -5)], 2.18, 0.76));
+  c.fill(wedge([v(16.5, 18, 12), v(13.2, 10, -10)], [v(26, 25, 26), v(13.5, 15, -9)], [v(34, 28, 32), v(6.8, 15, 7)], 2.35, 0.72));
   if (k) {
     c.fillStyle = css(line, k);
     c.fill(wedge([10, -2], [21, -1], [24, 15], 1.8, 0.77));
@@ -2452,12 +2458,12 @@ function frontThigh(slim: number, c: C2, away: number, paint: (shape: Path2D) =>
   const p = new Path2D();
   const x = 85 + 11 * away, y = -123 + 15 * away;
   p.moveTo(x,y);
-  p.bezierCurveTo(117,y,136,-87,136,-57);
-  p.bezierCurveTo(136,-17,115,3,84 - 38 * away,3 - 5 * away);
+  p.bezierCurveTo(118,y,139,-86,139,-58);
+  p.bezierCurveTo(139,-18,108,3,84 - 38 * away,3 - 5 * away);
   // At the far heel the same line turns *under* the belly. Both
   // adjacent controls travel with the join through the turn.
-  p.bezierCurveTo(72 - 39 * away,3 - 6 * away,65 - 24 * away,-9 + 2 * away,62 - 6 * away,-23);
-  p.bezierCurveTo(57 + 33 * away,-51 - 5 * away,66 + 16 * away,y,x,y);
+  p.bezierCurveTo(48 - 15 * away,3 - 6 * away,49 - 8 * away,-14 + 7 * away,53 + 3 * away,-25);
+  p.bezierCurveTo(76 + 14 * away,-61 + 5 * away,60 + 22 * away,y,x,y);
   p.closePath();
   paint(p);
   c.restore();
@@ -2467,29 +2473,29 @@ function paintThighFront(c: C2, f: FurPalette, slim: number, away = 0) {
   frontThigh(slim, c, away, shape => {
     c.clip(shape);
     gradL(c, 83, -115, 97, 8, [
-      [0,mixs(T.mid,T.plane,.46)], [.21,mixs(T.mid,T.plane,.17)], [.36,mixs(T.lit,T.mid,.97)],[.66,mixs(T.mid,T.plane,.45)],[1,T.crease],
+      [0,mixs(T.mid,T.plane,.46)], [.21,mixs(T.mid,T.plane,.17)], [.36,mixs(T.lit,T.mid,.96)],[.62,mixs(T.mid,T.plane,.81)],[1,T.crease],
     ]);
-    c.save(); c.clip(ell(103,-50,27,43,.208));
-    gradL(c, 101,-94,95,-7,[[0,css(T.plane,.16)],[.47,css(T.crease,.46)],[1,css(T.crease,.51)]]);
-    c.restore();
-    c.fillStyle = css(f.deep,.42);
-    c.fill(new Path2D('M37 -63 Q66 -18 92 -26 Q131 -29 129 -68 L147 19H38Z'));
-    if (away) gradL(c,51,-14,109,-46,[[0,css(T.crease,.8*away)],[1,css(f.deep,.19*away)]]);
-    gradE(c, 134,-96,51,63,[[0,css(T.rim,.89)], [1,css(T.rim,0)]]);
     c.save();
-    const outer = frontShape(1);
-    c.translate(-12, 13); c.clip(outer); c.translate(12, -13);
-    c.fillStyle=css(T.mid,.24);
-    c.fillRect(30,-145,100,172);
+    c.clip(new Path2D('M111 -79 Q130 -57 114 -35 Q100 -15 76 -27 Q91 -64 111 -79Z'));
+    gradL(c, 101,-94,95,-7,[[0,css(T.plane,.19)],[.47,css(T.crease,.33)],[1,css(T.crease,.79)]]);
     c.restore();
-    c.fillStyle=css(T.lit,.59);
-    c.fill(new Path2D('M125 -43 Q121 -103 88 -97 Q107 -97 112 -88 L115 -84 L109 -98 Q126 -82 125 -43Z'));
-    crescent(c, outside(outer), mixs(f.light,f.tailStrand,.19), -7.3, 7.3);
+    c.fillStyle = css(f.deep,.63);
+    c.fill(new Path2D('M38 -27 Q83 -18 106 -34 Q124 -45 124 -69 Q131 -44 118 -38 Q122 -39 133 -59 L138 -76 V19 H38Z'));
+    if (away) gradL(c,51,-14,109,-46,[[0,css(T.crease,.8*away)],[1,css(f.deep,.19*away)]]);
+    gradE(c, 124,-111,53,72,[[0,css(T.rim,.89)], [1,css(T.rim,0)]]);
+    // The yellow band tapers out above the heel. The other edge
+    // of the knee catches the bounce from the cream beside it.
+    c.fillStyle = css(T.lit, .87);
+    c.fill(new Path2D('M70 -123 C98 -80 71 -46 82 -26 Q85 -16 102 -12 Q80 -12 65 4 L39 10 L39 -120Z'));
+    c.fillStyle = mixs(f.light, f.tailStrand, .19);
+    c.fill(new Path2D('M128 -54 C128 -91 101 -102 86 -100 Q105 -104 112 -97 L110 -101 L96 -132 L147 -120 L143 -48 L131 -31Z'));
+    c.fillStyle = css(T.rim, .61);
+    c.fill(new Path2D('M125 -83 Q120 -96 110 -100 Q117 -98 122 -94Z'));
     const ink=digitTone(f);
     const inner=c.createLinearGradient(0,-112,0,-23);
     inner.addColorStop(0, css(ink,.11));
-    inner.addColorStop(.46,css(ink,.33+.24*away));
-    inner.addColorStop(1,css(ink,.43+.26*away));
+    inner.addColorStop(.46,css(ink,.22+.35*away));
+    inner.addColorStop(1,css(ink,.18+.51*away));
     c.strokeStyle = inner; c.lineWidth = 1.74; c.stroke(shape);
   });
 }
@@ -2790,17 +2796,26 @@ function paintVest(c: C2, slim: number, back: boolean) {
   if (back) { c.save(); c.translate(0, -175); c.rotate(0.6); c.fillRect(-120, -6, 240, 12); c.rotate(-1.2); c.fillRect(-120, -6, 240, 12); c.restore(); }
   c.restore();
 }
+function vestPanels(slim: number) {
+  return smooth(slimX([
+    [-59,-223], [-30,-228], [0,-166], [30,-228], [59,-223],
+    [44,-206], [48,-177], [83,-143], [132,-66],
+    [-139,-66], [-83,-143], [-48,-177], [-44,-206],
+  ], slim), true, .22);
+}
 /** The hi-vis vest from the front: two panels over the chest with a V between them, the reflective stripes. */
 function paintVestFront(c: C2, slim: number, turn = 0) {
   const g = GEAR, sh = frontShape(slim);
   c.save(); c.clip(sh);
   // (wider than the pear all the way down: the outline cuts it, so it wraps the flanks; its hem between the haunches)
   c.translate(23 * turn * slim, 0);
-  const vest = smooth(([[-133, -214], [-30, -228], [0, -166], [30, -228], [110, -214], [140, -66], [-181, -66]] as Pt[]).map(([x, y]) => [x * slim, y] as Pt), true, 0.15);
+  const vest = vestPanels(slim);
   cel(c, vest, g.vest, g.vestShade, ell(0, -150, 84 * slim, 120));
   c.save(); c.clip(vest);
   gradL(c, 0, -207, 0, -68, [[0,css(g.hardhat,.48)], [1,css(g.hardhat,0)]]);
   vestTape(c, -142); vestTape(c, -95);
+  c.lineWidth = 7; c.strokeStyle = g.vestShade; c.stroke(vest);
+  c.lineWidth = 3.5; c.strokeStyle = g.hardhat; c.stroke(vest);
   c.fillStyle = g.vestShade; c.fillRect(-3, -194, 7, 129);
   c.fillStyle = g.hardhat; c.fillRect(2, -194, 2, 129);
   c.fillStyle = g.strap; c.fillRect(-5, -163, 10, 11);
@@ -3114,11 +3129,11 @@ function paintSleeve(
   const ly = -.411 - .11 * across;
   let pad = 0;
   for (const k of knots) pad = Math.max(pad, k.r + 1);
-  const left = Math.min(x, ex, wx) - pad,
-    top = Math.min(y, ey, wy) - pad;
+  const left = Math.min(x, ex, wx, knots[0]!.x) - pad,
+    top = Math.min(y, ey, wy, knots[0]!.y) - pad;
   const flood = (tone: string | CanvasGradient) => {
     c.fillStyle = tone;
-    c.fillRect(left, top, Math.max(x, ex, wx) + pad - left, Math.max(y, ey, wy) + pad - top);
+    c.fillRect(left, top, Math.max(x, ex, wx, knots[0]!.x) + pad - left, Math.max(y, ey, wy) + pad - top);
   };
   const r = knots[joint]!.r;
   c.save();
@@ -3132,7 +3147,7 @@ function paintSleeve(
     const ink = digitTone(f);
     border.addColorStop(0,mixs(T.mid,T.crease,.42));
     border.addColorStop(.39,T.plane);
-    border.addColorStop(.61,mixs(T.crease,ink,front ? .74 : .38));
+    border.addColorStop(.61,mixs(T.crease,ink,front ? .74 - .66*tucked : .38));
     border.addColorStop(.84,mixs(T.crease,ink,.27));
     border.addColorStop(.97,T.plane);
     border.addColorStop(1,T.mid);
@@ -3220,7 +3235,7 @@ function paintSleeve(
     // on the inside turn. Taper it along the forearm and let it die
     // away as the arm opens, without a line across the hinge.
     const cross = ((ex - x) * (wy - ey) - (ey - y) * (wx - ex)) / Math.max(1, l1 * l2);
-    const crest = smootherstep(-.58, 0.19, folded) * smootherstep(0.14, 0.68, Math.abs(cross)) * (front ? .67 : 1);
+    const crest = smootherstep(-.58, 0.19, folded) * smootherstep(0.14, 0.68, Math.abs(cross)) * (front ? .67 + .18 * tucked : 1);
     if (crest > 0) {
       c.save();
       c.translate(ex, ey);
@@ -3234,12 +3249,29 @@ function paintSleeve(
       curl.bezierCurveTo(0.58, -0.84, 0.16, -0.88, -0.36, -0.48);
       c.fillStyle = css(T.rim, .783+.21*tucked);
       c.fill(curl);
-      c.fillStyle = css(T.rim, .38);
-      c.fill(wedge([-0.26, -0.89], [0.12, -1.04], [0.63, -0.87], 0.033, 0.5));
+      c.fillStyle = css(T.rim, .46);
+      c.fill(wedge([-.47, -.67], [-.17, -1.16], [.32, -.92], .095));
+      if (tucked) {
+        c.globalAlpha *= tucked;
+        c.fillStyle = css(T.plane, .54);
+        c.fill(new Path2D('M-.78 .12 Q-.46 .58 .51 .29 Q1.04 .16 1.31 .6 L1.38 .74 L.46 1.15 Q-.68 1.18 -.78 .12Z'));
+      }
       c.restore();
     }
     c.restore();
     c.restore();
+    // At rest the knuckles turn towards us. The dark fold grows
+    // out of the lower edge and ends well short of the wrist joint.
+    if (tucked && l2 > 0) {
+      c.save();
+      c.translate(wx, wy); c.rotate(arm.a2); c.scale(1, cross > 0 ? -1 : 1);
+      c.globalAlpha *= tucked * smootherstep(23, 39, l2) * smootherstep(.15, .64, Math.abs(cross));
+      c.fillStyle = css(T.crease, .57);
+      c.fill(new Path2D('M-37 13 C-20 17 -12 6 -2 26 L-18 29 Q-26 17 -37 13Z'));
+      c.fillStyle = css(ink, .92);
+      c.fill(wedge([-20, 10], [-11, 11], [-7, 23], 3.05, .67));
+      c.restore();
+    }
   } else {
     c.clip(hull);
     // Reflected light travels along the outer sleeve. The patch
@@ -3304,7 +3336,7 @@ function paintSleeve(
     ]);
   }
   c.restore();
-  return joint;
+  return (m * l1) / Math.max(1e-6, l1 + l2);
 }
 
 export type SqView = 'side' | 'back' | 'front';
@@ -3498,8 +3530,8 @@ export class Squirrel {
       ['body', BW, 262, BX, 250, (c) => paintBody(c, f, slim), 0.45],
       ['back', KW, 280, KX, 262, (c) => paintBack(c, f, slim), 0.45],
       ['lap', 196, 122, 2, 105, (c) => paintLap(c, f, spec.gear?.suit), .35],
-      ['quarter', FW, 262, FX, 250, (c) => paintFront(c, f, slim, 1), 0.45],
-      ['front', FW, 262, FX, 250, (c) => paintFront(c, f, slim), 0.45],
+      ['quarter', FW, 262, FX, 250, (c) => paintFront(c, f, slim, 1, 0, g.vest), 0.45],
+      ['front', FW, 262, FX, 250, (c) => paintFront(c, f, slim, 0, 0, g.vest), 0.45],
       ['thigh', TW, 136, TX, 62, (c) => paintThigh(c, f, slim)],
       ['thighFront', 2 * FXT, 153, FXT, 80, (c) => paintThighFront(c, f, slim)],
       ['earN', 90, 136, 45, 126, (c) => paintEar(c, f, false), 0.55],
@@ -3717,7 +3749,7 @@ export class Squirrel {
           const chest = chestRoll * this.slim;
           I[0][0] += out * (4 + 7 * this.slim + (out < 0 ? 11 : -5) * wrap - chest - 5.8 * (1 - quarter));
           I[0][1] -= 9 - 1.5 * fold + 7 * wrap - 6.5 * relax;
-          I[1][0] += out * ((5.9 + 1.9 * quarter) * this.slim - 8.5 * relax - chest + 1.68 + 4.1 * (1 - quarter));
+          I[1][0] += out * ((5.9 + 1.9 * quarter) * this.slim - 8.5 * relax - chest + 1.68 + 2.53 * (1 - quarter));
           I[1][1] -= 10.5 - 4.5 * fold + 8 * wrap - 6.5 * relax;
         }
         const Q = w < 1 ? place(armFront(a, out), 1, 1) : null;
@@ -4389,12 +4421,32 @@ export class Squirrel {
             const K = knots[i]!;
             const u = i / (knots.length - 1);
             // The fullness is on the return to the wrist.
-            // u⁵(1−u) has its maximum 3125/46656 at u = 5/6.
-            const weight = tuck * u * u * u * u * u * (1 - u) * (46656 / 3125);
-            const high = tuck * (1 - smootherstep(.28, .54, u)) * (1 - R.quarter);
-            K.x += (A === R.armF ? -1 : 1) * high * (1.16 - 6.45 * (1 - smootherstep(0, .35, u)));
-            K.y -= 3.5 * weight + 8.5 * high;
-            K.r += 6.21 * weight - 6.56 * high;
+            // Blend two lobes peaking at 3/4 and 5/6 of the bend.
+            const weight = tuck * u * u * u * (1 - u) * (3.3 + 10.2 * u * u);
+            const high = tuck * (1 - smootherstep(.13, .605, u)) * (1 - R.quarter);
+            K.x += (A === R.armF ? -1 : 1) * high * (3.86 - 3.95 * (1 - smootherstep(0, .485, u)));
+            K.y -= 5.34 * weight + 6.8 * high;
+            K.r += 6.45 * weight - 5.61 * high;
+          }
+        }
+        // The visible deltoid rolls out from under the neck. Extend
+        // just that end of the contour, leaving every solved target,
+        // the elbow mask and the forearm on their original marks.
+        if (front && !g.suit && P2.body) {
+          const out = A === R.armF ? -1 : 1;
+          const root = addP(R.root, rotP([(53.5 * out + 6 * R.quarter) * this.slim, -225 * R.sy], R.lean));
+          const [sx, sy] = A.sh, [ex, ey] = A.elbow;
+          const u = smootherstep(7, 40, sy - root[1]) * smootherstep(-12, 31, ey - sy);
+          const upper = Math.hypot(ex - sx, ey - sy);
+          const joint = upper / Math.max(1, upper + Math.hypot(A.wrist[0] - ex, A.wrist[1] - ey));
+          if (u > 0 && joint > 0) {
+            const span = (knots.length - 1) * joint;
+            for (let i = 0; i < span; i++) {
+              const w = u * (1 - i / span) ** 2;
+              knots[i]!.x += w * clamp(root[0] - sx, -29, 29);
+              knots[i]!.y += w * clamp(root[1] - sy, -47, 0);
+              knots[i]!.r -= 4.25 * w;
+            }
           }
         }
         limbs.set(A, knots);
@@ -4417,7 +4469,7 @@ export class Squirrel {
       const th = Math.sqrt(k) * (front ? .98 : 1);
       const K = spine(A, k);
       if (P2.upper && P2.fore) {
-        const xs = [A.sh[0], A.elbow[0], A.wrist[0]], ys = [A.sh[1], A.elbow[1], A.wrist[1]];
+        const xs = [K[0]!.x, A.sh[0], A.elbow[0], A.wrist[0]], ys = [K[0]!.y, A.sh[1], A.elbow[1], A.wrist[1]];
         const x = (Math.min(...xs) + Math.max(...xs)) / 2, y = (Math.min(...ys) + Math.max(...ys)) / 2;
         const size = Math.max(188, Math.max(...xs) - Math.min(...xs) + th * 58, Math.max(...ys) - Math.min(...ys) + th * 58);
         const scale = size / 208;
@@ -4425,31 +4477,18 @@ export class Squirrel {
           c.scale(1 / scale, 1 / scale); c.translate(-x, -y);
           const joint = paintSleeve(c, this.spec.fur, !!g.suit, A, K, front, out, part,
             !back && (front || out > 0) && !g.suit && !g.vest && !!P2.body && part !== 2);
-          // An outward shoulder rolls out from under the cream. Follow
-          // the actual edge so the shoulder doesn't draw a disc on the bib.
-          if (front && !g.suit && !g.vest && part !== 2 && P2.front && P2.body) {
-            const lift = smootherstep(32,94,out*(A.wrist[0]-A.sh[0])) *
-              smootherstep(6,34,out*(A.elbow[0]-A.sh[0]));
-            if (lift > 0) {
+          if (front && !g.suit && part !== 2 && P2.front && P2.body) {
+            const shift = shoulderShift(K, joint, out, this.slim, R, !!g.vest);
+            if (shift > -185 * this.slim) {
               c.save();
               c.globalCompositeOperation = 'destination-out';
               c.translate(...R.root); c.rotate(R.lean); c.scale(1, R.sy);
               c.clip(frontShape(this.slim));
-              const shift = out * R.quarter * 29 * this.slim - (1-lift) * 64;
-              c.translate(shoulderShift(K, joint, out, this.slim, R, shift, true), 0);
-              c.fillStyle = '#000'; c.fill(frontCream(this.slim,R.quarter));
+              c.translate(R.quarter * (g.vest ? 23 : 29) * this.slim + out * shift, 0);
+              c.fillStyle = '#000';
+              c.fill(g.vest ? vestPanels(this.slim) : frontCream(this.slim, R.quarter));
               c.restore();
             }
-          }
-          // A far shoulder rolls behind the chest on an outward reach.
-          // Slide the occluding contour across its root. A dissolving
-          // sleeve showed a pale disc through the fur for several frames.
-          if (out > 0 && tuck && part !== 2 && P2.front) {
-            c.globalCompositeOperation = 'destination-out';
-            c.translate(...R.root); c.rotate(R.lean);
-            c.translate(shoulderShift(K, joint, out, this.slim, R, -.985 * 74 * (1 - tuck), false), 0);
-            c.scale(.985, R.sy);
-            c.fillStyle = '#000'; c.fill(frontShape(this.slim));
           }
         }, undefined, [this, front, out, part, k, ...A.sh, ...A.elbow, ...A.wrist, A.aPaw, A.hang,
           tuck, R.quarter, ...R.root, R.lean, R.sy, !!P2.front, !!P2.body, back], part !== 2);
@@ -4497,10 +4536,19 @@ export class Squirrel {
     // (the arm's shape as rounds a little under its knots and its paw; `far`: how much further down they fall)
     const castRounds = (A: ReturnType<Squirrel['solve']>['armN'], k: number, far = 1) => {
       const K = spine(A, k), m = K.length - 1;
+      const fold = front ? smootherstep(.55, .7, A.hang) * (1 - R.quarter) : 0;
       const cs: { x: number; y: number; r: number }[] = [];
       for (let i = 0; i <= m; i += 2) {
         const n = K[i]!, e = smootherstep(ARM_CAST.from[0], ARM_CAST.from[1], i / Math.max(1, m));
-        if (e > 0.02) cs.push({ x: n.x + (front ? 0 : ARM_CAST.dx) * e * n.r, y: n.y + ARM_CAST.dy * far * e * n.r, r: n.r });
+        if (e < .02) continue;
+        // The elbow is high above the knee. As the forearm rolls over
+        // the belly the fingers are closer to it, shortening the cast.
+        const over = fold * (1 - smootherstep(.41, 1, i / m));
+        cs.push({
+          x: n.x + (front ? (A === R.armF ? 1 : -1) * .415 * over : ARM_CAST.dx) * e * n.r,
+          y: n.y + (ARM_CAST.dy + .447 * over) * far * e * n.r,
+          r: n.r,
+        });
       }
       const aP = o.hold && !front && A === R.armN && !p.touchN ? A.a2 : A.aPaw, d = [Math.cos(aP), Math.sin(aP)], rw = K[m]!.r;
       for (const [t, r] of ARM_CAST.paw) cs.push({ x: A.wrist[0] + d[0]! * t + (front ? 0 : ARM_CAST.dx) * rw, y: A.wrist[1] + d[1]! * t + ARM_CAST.dy * far * rw, r });
@@ -4518,7 +4566,7 @@ export class Squirrel {
       if (!stride && R.quarter === 1) breast = P2.quarter;
       else if (!stride && !R.quarter) breast = chest;
       else breast = st.redraw(chest.w, chest.h, chest.ax * chest.w, chest.ay * chest.h, this.res,
-        c => paintFront(c, this.spec.fur, this.slim, R.quarter, stride), chest.rim, [chest, R.quarter, stride]);
+        c => paintFront(c, this.spec.fur, this.slim, R.quarter, stride, g.vest), chest.rim, [chest, R.quarter, stride]);
     }
     // The vertex shader crops to the window without changing a
     // bent tail's UVs. Use the same receiver for fur and costume.
@@ -4536,15 +4584,20 @@ export class Squirrel {
         });
       }
     };
-    const armCast = (arts: (Art | undefined)[], A: ArmSolved, k: number) => {
-      const kS = unflat * smootherstep(0.6, 1, o.alpha ?? 1) * (A === R.armN ? 1 - smootherstep(0, .4, tuck) : 1);
-      if (sceneClip || sil || kS <= 0.01) return;
-      const cs = castRounds(A, k);
+    const contact = (A: ArmSolved, k: number) => {
+      const shade = unflat * smootherstep(.6, 1, o.alpha ?? 1) * (A === R.armN ? 1 - smootherstep(0, .4, tuck) : 1);
+      if (sceneClip || sil || shade <= .01) return;
+      return { circles: castRounds(A, k), alpha: shade * (o.alpha ?? 1) };
+    };
+    const nearCast = contact(R.armN, rk);
+    const farCast = front ? contact(R.armF, rkF) : undefined;
+    const armCast = (arts: (Art | undefined)[], shadow: typeof nearCast) => {
+      if (!shadow) return;
       for (const a of arts) {
         if (!a) continue;
         // Keep the shadow on the fur just inside a vest's soft edge.
         const fur = a === P2.body || a === P2.back || a === breast, inset = fur && arts.some((b) => b && b !== a) ? 1.5 : 0;
-        castOn(a, R.root, R.lean, 1, R.sy, cs, mul(fur ? armCastTint(this.spec.fur) : ARM_CAST.gear), kS * (o.alpha ?? 1), inset);
+        castOn(a, R.root, R.lean, 1, R.sy, shadow.circles, mul(fur ? armCastTint(this.spec.fur) : ARM_CAST.gear), shadow.alpha, inset);
       }
     };
     const armCastTail = (A: ArmSolved, k: number, rot: number, sx: number, sy: number) => {
@@ -4639,7 +4692,8 @@ export class Squirrel {
       }
       const layers = [torso, vest, straps];
       for (const a of layers) put(a, R.root, R.lean, { sy: R.sy, counter: false });
-      for (const A of [R.armF, R.armN]) armCast(layers, A, A === R.armN ? rk : rkF);
+      armCast(layers, farCast);
+      armCast(layers, nearCast);
       if (!o.noLegs) {
         // (one art, drawn for the +x side: mirrored on the other)
         for (const L of [R.legF, R.legN]) {
@@ -4654,10 +4708,12 @@ export class Squirrel {
             c => paintThighFront(c, this.spec.fur, this.slim, R.quarter * (1 - .8 * stride)), a.rim, [a, R.quarter, stride]) : g.suit ? P2.suitThighFront ?? a : a;
           // The downhill edge of a level thigh can cross a sloping
           // floor even with the sole planted exactly on its mark.
-          put(thigh, pivot, L.footA, {
-            sx: haunchX(other, R.quarter),
-            sy: 1.145 + R.quarter * (other ? .206 : .096), srcRim: g.suit ? .28 : undefined,
-          });
+          const sx = haunchX(other, R.quarter), sy = 1.145 + R.quarter * (other ? .206 : .096);
+          put(thigh, pivot, L.footA, { sx, sy, srcRim: g.suit ? .28 : undefined });
+          if (thigh) for (const shade of [farCast, nearCast]) {
+            if (!shade) continue;
+            castOn(thigh, pivot, L.footA, sx, sy, shade.circles, mul(g.suit ? ARM_CAST.gear : [.51, .249, .357]), shade.alpha);
+          }
         }
         // (flat on their soles: the sole is the art's lower edge)
         const turn = R.quarter;
@@ -4729,9 +4785,9 @@ export class Squirrel {
     const vest = back ? P2.vestBack : P2.vest;
     put(torso, R.root, R.lean, { sy: R.sy, counter: false });
     put(vest, R.root, R.lean, { sy: R.sy, counter: false });
-    armCast([torso, vest], R.armN, rk);
+    armCast([torso, vest], nearCast);
     // (the pack over the body's shadow, then its own: a paw reaching back casts on the pack, never the fur's tone on it)
-    if (g.backpack && !back) { put(P2.backpack, R.root, R.lean, { sy: R.sy, counter: false }); armCast([P2.backpack], R.armN, rk); }
+    if (g.backpack && !back) { put(P2.backpack, R.root, R.lean, { sy: R.sy, counter: false }); armCast([P2.backpack], nearCast); }
     // 4 near leg
     if (!o.noLegs) {
       if (!back) leg(R.legN, true);
