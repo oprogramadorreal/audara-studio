@@ -12,11 +12,13 @@ bun code-video/scripts/init.ts study
 bun nutlight-style/scripts/setup.ts study --example beacons
 bun nutlight-style/scripts/setup.ts study --example relay
 bun nutlight-style/scripts/setup.ts study --example post
+bun nutlight-style/scripts/setup.ts study --example wind
 cd study
 bun run check
 bun scripts/render.ts verify --video nutlight-beacons
 bun scripts/render.ts verify --video nutlight-relay
 bun scripts/render.ts verify --video nutlight-post
+bun scripts/render.ts verify --video nutlight-wind
 bun run dev
 ```
 
@@ -33,6 +35,12 @@ An example's `.ts` files go together under `videos/<id>/scenes/`.
 
 ## Find the part to reuse
 
+- **wind/breeze.ts** opens on a hillside. A paw holds the handle and a blink lands on the lift.
+  **wheel.ts** supplies a single drawing and rotation for two shots. **mills.ts** runs from
+  2.61 to 8 s. As the camera moves in, the same pinwheel becomes the sails of a distant mill.
+  Both shots agree on its centre and radius throughout the overlap, even during the hand motion.
+  The camera pulls back and turns. One gust ripples through 550 clumps of flowers and grass.
+  See `st.batch` to animate many drawings together and `st.socket` to put one on another.
 - **beacons.ts** runs for 10 seconds. A messenger crosses a terrace and hands off a light.
   The route runs in X/Z. The people, flame and buildings are ordinary drawings.
   See how the camera moves, a column hides the crossing, a world mark guides the arm and

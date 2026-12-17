@@ -38,6 +38,7 @@ try {
     ['beacons', 10, 1],
     ['relay', 19.6, 3],
     ['post', 12, 1],
+    ['wind', 8, 2],
   ] as const) {
     const dir = demo(example);
     setup(true, '--example', example);

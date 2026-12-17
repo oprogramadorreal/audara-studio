@@ -8,6 +8,13 @@ const examples = new Map<string, Cue[]>([
   ['beacons', [['beacons', 0, 10, true]]],
   ['post', [['mail', 0, 12, true]]],
   [
+    'wind',
+    [
+      ['breeze', 0, 3.75, true],
+      ['mills', 2.61, 8],
+    ],
+  ],
+  [
     'relay',
     [
       ['plans', 0, 7, true],

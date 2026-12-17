@@ -1,0 +1,181 @@
+import type * as THREE from 'three';
+import { Scene, type Frame } from '../../../src/engine/scene';
+import * as N from '../../../src/nutlight';
+import { sky, bridge, start, spin, wheel, aim, axle } from './wheel';
+
+const k = sky.c,
+  air = N.mixs(k.haze, k.towerSide, 0.2);
+// The origin is on the grass. The rotor attaches 399 units up.
+function tower(): N.Illustration {
+  return [
+    380,
+    531,
+    (c) => {
+      c.translate(190, 530);
+      const wall = new Path2D('M-145 0 L-98 -385 L98 -385 L145 0 Z');
+      const slate = N.mixs(k.roof, k.structLit, 0.34);
+      N.relief(c, sky, wall, [-145, -385, 290, 385], k.wallLit, {
+        edge: 7,
+        lit: k.paper,
+        detail: (c) => {
+          c.fillStyle = N.lgrad(c, -149, 0, 156, 0, [
+            [0, k.brick],
+            [0.328, k.wallShade],
+            [0.34, k.wall],
+            [0.76, k.wallLit],
+            [1, k.paper],
+          ]);
+          c.fillRect(-146, -400, 292, 400);
+          c.fillStyle = N.css(k.woodDark, 0.5);
+          c.fillRect(-146, -149, 292, 39);
+          c.fillRect(-146, -371, 292, 36);
+          for (const [x, y] of N.scatter(56, 31, -152, -332, 305, 319, { radius: 7 })) {
+            c.fillStyle = N.css(y < -169 ? k.paper : k.wood, 0.25);
+            c.fill(N.rr(x, y, 22, 8, 2));
+          }
+        },
+      });
+      N.relief(c, sky, new Path2D('M-144 -357 Q-73 -523 0 -523 Q73 -523 144 -357 Z'), [-144, -523, 288, 166], slate, {
+        edge: 12,
+      });
+      N.enamel(c, sky, [-146, -358, 292, 17], k.roofEdge);
+      for (const x of [-64, 64]) {
+        N.enamel(c, sky, [x - 20, -273, 40, 78], k.towerSide, { radius: 10, trim: k.woodDark });
+        N.strip(c, x - 13, -265, 23, 45, k.lampLight, k.paper, 0.93);
+        c.fillStyle = k.woodDark;
+        c.fillRect(x - 2, -272, 4, 66);
+        c.fillRect(x - 19, -245, 38, 4);
+      }
+      N.enamel(c, sky, [-43, -109, 86, 110], k.woodDark, { radius: 16, trim: k.wood });
+      N.stud(c, sky, 23, -46, 5, k.windowWarm);
+      for (let j = -5; j <= 5; j++) N.enamel(c, sky, [j * 28 - 4, -195, 8, 59], k.woodDark);
+      for (const h of [-204, -146])
+        N.enamel(c, sky, [-156, h, 312, h < -160 ? 12 : 21], k.woodDark, { radius: 6, trim: k.wood });
+    },
+    { anchor: [0.5, 530 / 531] },
+  ];
+}
+// A gust reaches each plant and mill according to its position in the field.
+function windTime(t: number, p: THREE.Vector3) {
+  return t - 0.158 * p.x + 0.063 * p.z;
+}
+function field() {
+  const tuft = (seed: number, n: number, base: string, petal?: string): N.Illustration => [
+    388,
+    207,
+    (c) => {
+      c.translate(194, 198);
+      c.save();
+      c.translate(-181, -137);
+      N.paintMeadow(c, 362, 139, sky, {
+        n: 39,
+        base,
+        lit: N.mixs(k.fieldLit, k.leafLit, 0.08),
+        seed,
+        body: 0.46,
+        flowers: 0,
+      });
+      c.restore();
+      if (n) N.paintWildflowers(c, sky, 255, 166, { n, petal, seed });
+    },
+    { anchor: [0.5, 198 / 207] },
+  ];
+  return N.pack(
+    {
+      sails: wheel(),
+      linen: wheel(true),
+      house: tower(),
+      axle,
+      clover: tuft(322, 2, k.meadow),
+      wood: tuft(223, 0, N.mixs(k.leafTeal, k.fieldShade, 0.29)),
+      grass: tuft(56, 0, k.field),
+      marigold: tuft(564, 3, k.meadow, k.windowWarm),
+      leaf: tuft(28, 0, k.fieldShade),
+      poppy: tuft(44, 2, k.leafTeal, N.FUR.coral.light),
+    },
+    1.12
+  );
+}
+
+export default class Mills extends Scene {
+  override handlesTransition = true;
+  st = new N.DepthStage(this.ctx, sky);
+  valley = N.bake(3248, 1232, (c) =>
+    N.paintValley(c, 3248, 1232, sky, { seed: 19, sun: 0.642, radius: 98, relief: 417, horizon: 0.524 })
+  );
+  sheet = field();
+  mills = (
+    [
+      [0, 0, 1],
+      [-3.88, -2.1, 0.78],
+      [5, -5.3, 1.14],
+      [-12.8, -8, 0.94],
+      [1.35, -11, 0.84],
+      [8.5, -10.31, 0.79],
+    ] as const
+  ).map(([x, z, s], i) => {
+    const base = this.st.place(this.sheet.house, 2 * s, [x, 0, z], { facing: 'fixed' });
+    const rotor = this.st.place(i ? this.sheet.linen : this.sheet.sails, 3 * s, this.st.socket(base, [0, -399]), {
+      facing: 'fixed',
+    });
+    rotor.translateZ(0.07 * s);
+    const pin = this.st.place(this.sheet.axle, (3 * s * this.sheet.axle.w) / 800, rotor.position, { facing: 'fixed' });
+    pin.translateZ(0.01 * s);
+    return { base, rotor, pin, rate: i ? 0.77 + 0.46 * N.hash(i) : 1 };
+  });
+  grass: ReturnType<N.DepthStage['place']>[] = [];
+  override init() {
+    const ground = N.bake(512, 384, (c) => {
+      c.fillStyle = N.lgrad(c, 0, 0, 0, 384, [
+        [0, k.leafLit],
+        [0.5, k.fieldLit],
+        [0.694, k.meadow],
+        [0.879, k.fieldShade],
+        [1, k.leafNear],
+      ]);
+      c.fillRect(0, 0, 512, 384);
+    });
+    this.st.place(ground, 64, [0, 0, -5], { facing: 'ground' }).scale.y = 36;
+    const avoid = this.mills.map(({ base }) => ({ a: [base.position.x, base.position.z] as N.Pt, r: 0.93 }));
+    const { clover, wood, grass, marigold, leaf, poppy } = this.sheet;
+    const plants = [clover, wood, grass, marigold, leaf, poppy];
+    const bunches = N.scatter(550, 700, -11, -13, 22, 21, { radius: 0.312, avoid });
+    this.grass = bunches.map(([x, z], i) => {
+      const part = this.st.place(plants[i % plants.length]!, 1.18 + N.hash(i) * 1.26, [x, 0, z], { castShadow: true });
+      part.rotation.order = 'YXZ';
+      return part;
+    });
+    // One atlas, one batch. The individual transforms and the shadows still move.
+    this.st.batch([...this.grass, ...this.mills.flatMap(({ base, rotor, pin }) => [base, rotor, pin])]);
+    this.st.place(this.valley, 84, [0, 2, -31], { backdrop: true, facing: 'fixed' });
+    for (const { base } of this.mills) this.st.footprint(base, base.scale.x * 1.16, base.scale.x * 0.52);
+    this.st.shadows([0, 0, -3], 24, { direction: [5, 5, -3], opacity: 0.44 });
+  }
+  override render(f: Frame, out: THREE.WebGLRenderTarget) {
+    const st = this.st,
+      t = f.lt + start;
+    const u = N.clamp((t - 3.75) / 4.22),
+      travel = N.sweep(u, 0.46);
+    const focus = f.tin < 1 ? bridge(t, f.tin) : N.matchAt(u, aim, { x: 761, y: 413, r: 202 }, { bow: -21 });
+    st.begin(out);
+    st.sky();
+    const hero = this.mills[0]!.rotor.position;
+    st.frameOn(hero, 1.5, focus, { yaw: 0.291 * travel, pitch: 0.096 * travel }).air(hero, 25, air);
+    // The first mill continues the toy's rotation. In the world +Y is up, so reverse the sign.
+    const angle = spin(t);
+    for (const [i, { rotor, rate }] of this.mills.entries()) {
+      const gust = N.smootherstep(4.44, 6.24, windTime(t, rotor.position));
+      rotor.rotation.z = -(angle + 1.711 * gust) * rate - i * 2;
+    }
+    for (const part of this.grass) {
+      const h = windTime(t, part.position);
+      part.rotation.z = 0.104 * Math.sin(4 * h - part.position.x) - 0.38 * N.window01(h, 4.47, 5.94, 0.642, 0.8);
+    }
+    st.show();
+    N.worldUnder(st, f, { kind: 'match', focus, feather: 16 });
+    return st.end();
+  }
+  override dispose() {
+    this.st.dispose();
+  }
+}
