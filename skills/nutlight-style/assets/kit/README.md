@@ -358,6 +358,62 @@ Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live d
   touched); the contact lands on the first output frame at or after t0 (the approach ending, the paw resting and the
   light full all through that frame), at any frame rate.
 
+### Passing movement between shots
+
+- `sweep(u, peak)` takes a move from rest to rest. Set the fraction of its
+  duration where it moves fastest. `wave(t, hit, origin, point, {speed})`
+  gives each object its own `at`, `age`, `rise` and fading `flash` from one
+  event. Positions here are `{x,y}`, time is in seconds.
+- Build a `Flight` on a `Path` once. Use `flight.point(t)` for eyes, light and
+  aim, `at(t)` for heading and speed, `wake(t, seconds)` for a tapered trail.
+  Supply `from` and `to` functions for moving hands or sockets. They keep the
+  object attached outside the trip and carry the motion into and out of the arc.
+  They can be sampled on either side of a time, including during a seek.
+  `launch` and `brake` are acceleration and braking times, both in seconds.
+  A zero brake brings the object to the mark at speed.
+
+  ```ts
+  const trip = new N.Flight(
+    N.Path.bezier(send(1), {x:650, y:117}, {x:1210, y:230}, catchAt(3)),
+    1, 3, { from:send, to:catchAt, launch:.24, brake:.48 }
+  )
+  // In render, set the camera before begin. Aim ahead with a negative lag.
+  st.cam = N.follow(base, t, u => trip.point(u), { lag:-.06, weight:pan })
+  // After drawing the set, draw a visible signal, or place your own art at trip.point(t).
+  N.drawSignal(st, R, trip, t, { r:12, trail:.32 })
+  ```
+
+- For a subject shared by two live scenes, give each its own world mark
+  `{x,y,r}`. Use a centre and one length, such as the radius of a globe.
+  In a common module, project those marks with their opening and closing
+  cameras. During the timeline overlap both scenes compute the same
+  screen position and radius. The incoming one sets `handlesTransition = true`.
+
+  ```ts
+  const track = (u:number) => N.matchAt(u,
+    N.focusAt(outCam, small), N.focusAt(inCam, large), {bow:-63, peak:.4})
+  // In the first render, during the exit
+  st.cam = N.matchCam(small, track(f.tout))
+  // In the second, during entry
+  const focus = track(f.tin)
+  st.cam = N.matchCam(large, focus)
+  // After drawing that scene and before st.end()
+  N.worldUnder(st, f, {kind:'match', focus, postFrom:oldRig})
+  ```
+
+  The new world opens inside the shared object first. Both cameras render
+  directly at their new scale. `bow` is the sideways deviation at halfway in
+  pixels. For a mark at a Stage depth other than 1, give it to `focusAt` as the
+  third argument and to `matchCam` as `{depth}`. Keep any camera `rot` and
+  `back` there too. Both scenes can use the same absolute clock `f.t` for the
+  motion of the object itself.
+- For a comparison, overlap two entries for the whole time they share the
+  screen. In the second, use `worldUnder` with `{kind:'compare',from:'right',
+  hold:[.21,.78],share:.5,outFocus:750,inFocus:1150}`. Focus positions are
+  screen pixels along the moving axis. The pictures keep playing side by
+  side. `compareAt(f.tin, options)` also gives the offsets and edge for
+  placing a divider, tag or moving object over the pair.
+
 ## The Stage (`stage.ts`, `stage-gl.ts`, `art.ts`, `color.ts`)
 
 `st.cam = cam(…)` · `begin(out)` · `sky` · `sprite(art, x, y, { depth, scale, sx, sy, rot, anchor, tint, gain, rim,

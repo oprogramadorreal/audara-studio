@@ -411,10 +411,10 @@ export class Diorama {
               [1.43, 1.72],
               [2.23, 3.07],
             ]) {
-              apron(a, b, light, 0.56);
-              apron(a + 0.03, a + 0.104, k.paper, 0.31);
+              apron(a, b, light, 0.31);
+              apron(a + 0.03, a + 0.104, k.paper, 0.24);
               const m = (a + b) * 0.5;
-              pool(c, rx1 * Math.cos(m), th + ry1 * Math.sin(m), rx * 0.24, ry * 0.37, light, 0.69);
+              pool(c, rx1 * Math.cos(m), th + ry1 * Math.sin(m), rx * 0.24, ry * 0.37, light, 0.495);
             }
             c.restore();
           }

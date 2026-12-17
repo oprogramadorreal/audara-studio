@@ -1,21 +1,22 @@
 // Glass readouts for consoles, panels in the air and instruments on a desk.
 // The display and its live marks share a layout, including a sloping panel.
-import { clamp, hash, TAU } from '../engine/util';
+import { clamp, hash, smootherstep, TAU, type V2 } from '../engine/util';
 import { polyPath, rr, type Art, type Pt } from './art';
 import { css, mixs } from './color';
 import { pool, type C2 } from './finish';
 import { paintGlass } from './instruments';
 import { bakeAt, ell } from './props';
+import { type Flight, wave } from './motion';
 import type { Rig } from './light';
 import type { Stage, DrawOpts } from './stage';
 
-export type Diagram = 'orbit' | 'network' | 'wire' | 'warning' | 'code' | 'bars';
+export type Diagram = 'orbit' | 'network' | 'wire' | 'warning' | 'code' | 'bars' | 'pie';
 export interface ReadoutOptions {
   diagram?: Diagram;
   light?: string;
   /** Reserve the whole glass for the main image. */
   focus?: boolean;
-  /** Samples in the bar chart, from 0 to 1. */
+  /** Heights in the bar chart (0 to 1), or relative pie slices. */
   values?: readonly number[];
   seed?: number;
 }
@@ -131,6 +132,27 @@ export function paintReadout(c: C2, R: Rig, w: number, h: number, o: ReadoutOpti
       line([0, 0], p, 0.012, css(col, 0.63));
       dot(p, i % 2 ? 0.052 : 0.077, i % 3 ? hot : alt);
     }
+  } else if (diagram === 'pie') {
+    const shares = o.values ?? [0.15, 0.17, 0.18, 0.26, 0.24];
+    const total = shares.reduce((sum, value) => sum + Math.max(value, 0), 0);
+    const colors = [hot, mixs(col, k.paper, 0.24), col, k.paper, mixs(col, k.screen, 0.29)];
+    pool(c, 0, 0, 1.38, 1.21, col, 0.54);
+    let a = -TAU / 4;
+    for (const [i, value] of shares.entries()) {
+      if (!(value > 0)) continue;
+      const b = a + (TAU * value) / total;
+      c.beginPath();
+      c.moveTo(0, 0);
+      c.arc(0, 0, 0.92, a, b);
+      c.closePath();
+      c.fillStyle = colors[i % colors.length]!;
+      c.fill();
+      c.lineWidth = 0.031;
+      c.strokeStyle = css(k.screen, 0.82);
+      c.stroke();
+      a = b;
+    }
+    arc(0.934, 0, TAU, 0.024, hot);
   } else if (diagram === 'network') {
     const pts: Pt[] = [
       [0.06, 0.04],
@@ -212,6 +234,9 @@ export function paintReadout(c: C2, R: Rig, w: number, h: number, o: ReadoutOpti
 }
 
 export interface PanelOptions extends ReadoutOptions {
+  tint?: string;
+  /** Extra veil of the tint behind the diagram, from 0 to 1. */
+  frost?: number;
   slant?: number;
   tilt?: number;
   res?: number;
@@ -241,7 +266,11 @@ export class Panel {
       (c) => {
         c.transform(1, o.tilt ?? 0, o.slant ?? 0, 1, 0, 0);
         c.translate(-w / 2, -h / 2);
-        paintGlass(c, R, w, h, o.draw ?? ((ctx) => paintReadout(ctx, R, w, h, o)), { light: this.col });
+        paintGlass(c, R, w, h, o.draw ?? ((ctx) => paintReadout(ctx, R, w, h, o)), {
+          light: this.col,
+          tint: o.tint,
+          frost: o.frost,
+        });
       },
       { res: o.res ?? 1.2 }
     );
@@ -362,4 +391,51 @@ export function drawProjection(st: Stage, R: Rig, x: number, y: number, r: numbe
       seed: o.seed ?? 3,
     });
   return source;
+}
+
+/** Keep a moving mark readable over an illustrated background.
+ * The outer edge is opaque even against a bright lamp. A pulse
+ * outlives the landing. Flight.from and Flight.to can carry the
+ * light at either end. */
+export function drawSignal(
+  st: Stage,
+  R: Rig,
+  flight: Flight,
+  t: number,
+  o: DrawOpts & { r?: number; color?: string; trail?: number; pulse?: number } = {}
+) {
+  const p = flight.point(t);
+  const a = (o.alpha ?? 1) * (flight.from ? 1 : smootherstep(flight.start - 0.28, flight.start, t));
+  const size = o.r ?? 10;
+  if (a <= 0 || size <= 0) return p;
+  const { x, y } = p,
+    { depth, haze, clip, screen } = o,
+    k = R.c;
+  const base = { depth, haze, clip, screen, alpha: a };
+  const col = o.color ?? k.spark;
+  const trail = o.trail ?? 0.269;
+  const age = t - flight.end;
+  const hit = wave(age, -0.062, p, p, { attack: 0.063, decay: 0.51 }).flash * (o.pulse ?? 1);
+  const m = 1 - smootherstep(0.075, 0.51, age);
+  const r = size * (0.64 + 0.36 * m + hit * 0.37);
+  if (trail > 0 && t > flight.start && age < trail) {
+    const pts = flight.wake(t, trail);
+    st.line(pts, size * 1.91, k.ink, { ...base, alpha: a * 0.63 });
+    st.line(pts, size * 1.47, col, base);
+    st.line(pts, size * 0.49, k.lampLight, { ...base, add: 0.66 });
+  }
+  const power = m * (flight.from ? smootherstep(flight.start - 0.46, flight.start, t) : 1);
+  if (power > 0) {
+    st.glow(x, y, 6.7 * r, col, { ...base, alpha: a * power * 0.57 });
+    st.sparkle(x, y, 3.46 * r, k.lampLight, { ...base, alpha: a * power * 0.88 });
+  }
+  if (age >= 0 && hit > 0) {
+    const rad = size * (0.52 + 8.72 * smootherstep(-0.07, 0.62, age));
+    st.ring(x, y, rad, size * 0.36, k.lampLight, { ...base, alpha: a * hit, add: 0.77 });
+  }
+  st.disc(x, y, r * 1.176, k.ink, base);
+  st.disc(x, y, r, col, base);
+  st.disc(x, y, r * 0.615, k.sun, base);
+  st.disc(x - r * 0.11, y - r * 0.16, r * 0.345, k.paper, { ...base, add: 0.57, gain: 1.64 });
+  return p;
 }

@@ -326,52 +326,114 @@ export class Flight {
   private readonly down: number;
   private readonly look: number;
   readonly cruise: number;
+  /** Moving sockets in the path's coordinates. The flight follows
+   * each outside the trip and inherits its motion at the join. */
+  readonly from?: (time: number) => V2;
+  readonly to?: (time: number) => V2;
 
-  constructor(readonly path: Path, readonly start: number, readonly end: number,
-    o: { launch?: number; brake?: number; sight?: number } = {}) {
+  constructor(
+    readonly path: Path,
+    readonly start: number,
+    readonly end: number,
+    o: { launch?: number; brake?: number; sight?: number; from?: (time: number) => V2; to?: (time: number) => V2 } = {}
+  ) {
+    this.from = o.from;
+    this.to = o.to;
+    if (!path.pts.length && (this.from || this.to)) throw Error('A moving socket needs a path');
     const dur = Math.max(0, end - start);
-    const a = Math.max(0, o.launch ?? dur * .18), b = Math.max(0, o.brake ?? dur * .26);
+    const a = Math.max(0, o.launch ?? dur * 0.18),
+      b = Math.max(0, o.brake ?? dur * 0.26);
     const k = a + b > dur ? dur / (a + b) : 1;
     this.up = a * k;
     this.down = b * k;
     this.cruise = dur > 0 ? path.len / (dur - (this.up + this.down) / 2) : 0;
-    this.look = Math.max(.01, o.sight ?? Math.min(26, path.len * .05));
+    this.look = Math.max(0.01, o.sight ?? Math.min(26, path.len * 0.05));
   }
 
   /** Integrate a smoothstep velocity. Work back from the end for braking. */
   private distance(t: number) {
     if (t < this.start) return 0;
     if (t >= this.end) return this.path.len;
-    const ramp = (x: number, d: number) => x * (x / d) ** 2 * (1 - .5 * x / d);
-    const a = t - this.start, b = this.end - t;
+    const ramp = (x: number, d: number) => x * (x / d) ** 2 * (1 - (0.5 * x) / d);
+    const a = t - this.start,
+      b = this.end - t;
     if (a < this.up) return this.cruise * ramp(a, this.up);
     if (b < this.down) return this.path.len - this.cruise * ramp(b, this.down);
     return this.cruise * (a - this.up / 2);
   }
 
+  // At release and capture the drawing can already be moving.
+  // Follow the socket through the acceleration, removing its
+  // displacement smoothly before the constant-speed stretch.
+  private offset(t: number): V2 | undefined {
+    if (this.from && t < this.start + this.up) {
+      const k = t <= this.start ? 1 : 1 - smootherstep(0, this.up, t - this.start);
+      const a = this.from(t),
+        b = this.path.pts[0]!;
+      return { x: (a.x - b.x) * k, y: (a.y - b.y) * k };
+    }
+    if (this.to && t > this.end - this.down) {
+      const k = t >= this.end ? 1 : 1 - smootherstep(0, this.down, this.end - t);
+      const a = this.to(t),
+        b = this.path.pts[this.path.pts.length - 1]!;
+      return { x: (a.x - b.x) * k, y: (a.y - b.y) * k };
+    }
+    return;
+  }
+
+  /** A position alone, for a mark or a camera target. */
+  point(t: number) {
+    const p = this.path.at(this.distance(t));
+    const d = this.offset(t);
+    return { x: p.x + (d?.x ?? 0), y: p.y + (d?.y ?? 0) };
+  }
+
   /** Position, heading over a short stretch of track, speed in px/s and
    * fraction travelled. Angle turns smoothly past the polyline's vertices. */
   at(t: number) {
-    const s = this.distance(t), p = this.path.at(s);
-    const a = this.path.at(s - this.look), b = this.path.at(s + this.look);
-    const angle = a.x === b.x && a.y === b.y ? p.angle : Math.atan2(b.y - a.y, b.x - a.x);
-    const speed = t < this.start || t >= this.end ? 0 : this.cruise *
-      (this.up ? smoothstep(0, this.up, t - this.start) : 1) *
-      (this.down ? smoothstep(0, this.down, this.end - t) : 1);
+    const s = this.distance(t),
+      p = this.path.at(s);
+    const a = this.path.at(s - this.look),
+      b = this.path.at(s + this.look);
+    let angle = a.x === b.x && a.y === b.y ? p.angle : Math.atan2(b.y - a.y, b.x - a.x);
+    let speed =
+      t < this.start || t >= this.end
+        ? 0
+        : this.cruise *
+          (this.up ? smoothstep(0, this.up, t - this.start) : 1) *
+          (this.down ? smoothstep(0, this.down, this.end - t) : 1);
+    const offset = this.offset(t);
+    if (offset) {
+      p.x += offset.x;
+      p.y += offset.y;
+      // Only the socket velocity needs two more samples. The path
+      // still uses its smooth tangent and analytic speed.
+      const h = 0.00025;
+      const a = this.offset(t - h),
+        b = this.offset(t + h);
+      const vx = speed * Math.cos(angle) + ((b?.x ?? 0) - (a?.x ?? 0)) / (2 * h);
+      const vy = speed * Math.sin(angle) + ((b?.y ?? 0) - (a?.y ?? 0)) / (2 * h);
+      speed = Math.hypot(vx, vy);
+      if (speed > 1e-5) angle = Math.atan2(vy, vx);
+    }
     return { x: p.x, y: p.y, angle, speed, u: this.path.len ? s / this.path.len : 0 };
   }
 
   /** A tapered line through the actual past positions, tail to head. It
    * grows on departure and drains into the destination after the stop. */
-  wake(t: number, seconds = .24, samples = 32) {
+  wake(t: number, seconds = 0.24, samples = 32) {
     const points: { x: number; y: number; w: number; a: number }[] = [];
-    const a = Math.max(this.start, t - seconds), b = Math.min(this.end, t);
-    if (b <= a || !this.path.len) return points;
+    const a = Math.max(this.start, t - seconds),
+      b = this.to ? t : Math.min(this.end, t);
+    if (t >= this.end + seconds || b <= a || !this.path.len) return points;
     const n = Math.max(2, Math.ceil(samples));
+    const drain = this.to ? 1 - smootherstep(this.end, this.end + seconds, t) : 1;
     for (let i = 0; i <= n; i++) {
-      const time = lerp(a, b, i / n), k = clamp(1 - (t - time) / seconds);
-      const p = this.path.at(this.distance(time));
-      points.push({ x: p.x, y: p.y, w: k, a: k * k });
+      const time = lerp(a, b, i / n),
+        k = clamp(1 - (t - time) / seconds) * drain;
+      const p = this.path.at(this.distance(time)),
+        d = this.offset(time);
+      points.push({ x: p.x + (d?.x ?? 0), y: p.y + (d?.y ?? 0), w: k, a: k * k });
     }
     return points;
   }

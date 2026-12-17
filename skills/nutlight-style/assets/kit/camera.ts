@@ -19,6 +19,7 @@
 //   zoom     the outgoing frame keeps pushing into a point, which can travel (tx, ty) to where the same thing stands
 //            in the incoming scene (a node of the network → the globe's node): add zoom: { x, y, to, tx, ty }
 //   fade     a plain crossfade, only where nothing better carries it
+//   match    carry one moving subject between spaces (matchAt and matchCam)
 //   compare  the two live shots share the frame, then the new one takes over
 // Everything is a pure function of f.tin (0 → 1 over the overlap, eased inside).
 import * as THREE from 'three';
@@ -26,7 +27,7 @@ import { W, H } from '../engine/gl';
 import type { Frame } from '../engine/scene';
 import { QuadPass } from './stage-gl';
 import { mixPost, type Look } from './color';
-import { cam, camKeys, camLerp, compareAt, type Cam, type Comparison } from './motion';
+import { cam, camKeys, camLerp, compareAt, sweep, type Cam, type Comparison } from './motion';
 import type { Stage } from './stage';
 import { clamp, ease, lerp, smootherstep } from '../engine/util';
 
@@ -42,6 +43,50 @@ export function camProject(c: Cam, x: number, y: number, d = 1): { x: number; y:
   const dx = (x - (W / 2 + (c.x - W / 2) * k)) * s, dy = (y - (H / 2 + (c.y - H / 2) * k)) * s, rc = Math.cos(c.rot), rs = Math.sin(c.rot);
   return { x: W / 2 + dx * rc - dy * rs, y: H / 2 + dx * rs + dy * rc, s };
 }
+/** A mark can be a whole object, a patch of a map or a handle.
+ * r is the length to keep in proportion, measured from its centre. */
+export interface Focus {
+  x: number;
+  y: number;
+  r: number;
+}
+
+/** Project the same mark at either end of a match. */
+export function focusAt(c: Cam, mark: Focus, depth = 1): Focus {
+  const { x, y, s } = camProject(c, mark.x, mark.y, depth);
+  return { x, y, r: s * mark.r };
+}
+
+/** One shared move in screen space. Give the old scene f.tout and
+ * the new one f.tin. The radius follows a zoom (logarithmic in size).
+ * Bow is the sideways deviation at mid-travel, in screen pixels. */
+export function matchAt(u: number, from: Focus, to: Focus, o: { peak?: number; bow?: number } = {}): Focus {
+  if (!(from.r > 0 && to.r > 0)) throw Error('A match needs two positive radii');
+  const k = sweep(u, o.peak ?? 0.39);
+  const dx = to.x - from.x,
+    dy = to.y - from.y;
+  const offset = ((o.bow ?? 0) * 4 * k * (1 - k)) / Math.max(1e-6, Math.hypot(dx, dy));
+  return { x: from.x + dx * k - dy * offset, y: from.y + dy * k + dx * offset, r: from.r * Math.pow(to.r / from.r, k) };
+}
+
+/** Solve the Stage camera so a world mark appears at this screen
+ * position and size. Reframe the drawing directly. Each pass keeps
+ * its native detail, even when the two subjects differ in scale. */
+export function matchCam(mark: Focus, screen: Focus, o: { depth?: number; rot?: number; back?: number } = {}): Cam {
+  const { depth = 1, rot = 0, back = 0 } = o;
+  if (!(mark.r > 0 && screen.r > 0 && depth >= 0.02 && Number.isFinite(depth)))
+    throw Error('Use positive radii and a finite Stage depth of at least .02');
+  const s = screen.r / mark.r;
+  const zoom = Math.pow((s * Math.max(0.001, depth + back)) / depth, depth);
+  const dx = (screen.x - W / 2) / s,
+    dy = (screen.y - H / 2) / s;
+  const c = Math.cos(rot),
+    h = Math.sin(rot);
+  const x = mark.x - c * dx - h * dy;
+  const y = mark.y + h * dx - c * dy;
+  return cam(W / 2 + (x - W / 2) * depth, H / 2 + (y - H / 2) * depth, zoom, rot, back);
+}
+
 /** A world rect at depth d → its screen rect under camera c (the anchor a transition opens from). */
 export function camRect(c: Cam, r: { x: number; y: number; w: number; h: number }, d = 1): Rect {
   const P = [camProject(c, r.x, r.y, d), camProject(c, r.x + r.w, r.y, d), camProject(c, r.x, r.y + r.h, d), camProject(c, r.x + r.w, r.y + r.h, d)];
@@ -94,6 +139,7 @@ function underPass() {
 
 export interface Rect { x: number; y: number; w: number; h: number }
 export type UnderOpts =
+  | ({ kind: 'match'; focus: Focus; zoom?: never; closing?: never } & Pick<UnderCommon, 'feather' | 'ring' | 'span' | 'postFrom'>)
   | ({ kind: 'compare' } & Comparison & Pick<UnderCommon, 'feather' | 'ring' | 'span' | 'postFrom'>)
   | ({ kind: 'iris'; x: number; y: number; from: number; to?: number } & UnderCommon)
   | ({ kind: 'rect'; rect: Rect; to?: Rect; radius?: number } & UnderCommon)
@@ -206,7 +252,18 @@ export function worldUnder(st: Stage, f: Frame, o: UnderOpts): number {
   u.rr!.value = 0;
   const ring = o.ring ? o.ring.k * Math.sin(Math.PI * k) : 0;
   u.ringK!.value = ring; (u.ringC!.value as THREE.Vector3).set(o.ring?.color[0] ?? 0, o.ring?.color[1] ?? 0, o.ring?.color[2] ?? 0);
-  if (o.kind === 'iris') {
+  if (o.kind === 'match') {
+    // Open inside the travelling object first. Once both silhouettes
+    // agree, sweep the rest of the world away from its moving edge.
+    const { x, y, r } = o.focus;
+    const far = Math.hypot(Math.max(x, W - x), Math.max(y, H - y)) + u.feather!.value;
+    const [a, b] = o.span ?? [0, 1];
+    const t = (f.tin - a) / Math.max(1e-6, b - a);
+    const meet = lerp(-u.feather!.value, r, smootherstep(0, 0.43, t));
+    const radius = lerp(meet, Math.max(far, r), sweep((t - 0.335) / 0.665, 0.41));
+    (u.m!.value as THREE.Vector4).set(x, y, radius, 0);
+    u.kind!.value = 0;
+  } else if (o.kind === 'iris') {
     const to = o.to ?? Math.hypot(W, H);
     const r = o.closing ? lerp(to, o.from, k) : lerp(o.from, to, ease.inCubic(k) * 0.5 + k * 0.5);
     (u.m!.value as THREE.Vector4).set(lerp(o.x, zt.x, o.zoom?.tx !== undefined ? 1 : 0), lerp(o.y, zt.y, o.zoom?.ty !== undefined ? 1 : 0), r, 0); u.kind!.value = 0;

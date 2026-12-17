@@ -99,12 +99,16 @@ export function paintPlatform(c: C2, R: Rig, rx: number, ry: number, th: number,
 /** A glass panel in 0..w, 0..h. Supply the instrument drawing in local
  * coordinates. The reflection crosses both glass and readout. */
 export function paintGlass(c: C2, R: Rig, w: number, h: number, draw: (c: C2) => void,
-    o: { light?: string; tint?: string; radius?: number } = {}) {
+    o: { light?: string; tint?: string; radius?: number; frost?: number } = {}) {
   const k = R.c, col = o.light ?? k.holo, border = rr(0, 0, w, h, o.radius ?? .08 * Math.min(w, h));
   c.save();
   c.fillStyle = lgrad(c, 0, 0, w, h, [[0, css(col,.38)], [.52, css(o.tint ?? k.screen,.53)], [1, css(col,.29)]]);
   c.fill(border);
   c.save(); c.clip(border);
+  if (o.frost) {
+    c.fillStyle = css(o.tint ?? k.screen, o.frost);
+    c.fillRect(0, 0, w, h);
+  }
   c.fillStyle = rgrad(c, .75 * w, h, w * .7, [[0, css(col,.22)], [1, css(col,0)]]); c.fillRect(0, 0, w, h);
   c.save(); draw(c); c.restore();
   c.fillStyle = css(k.paper,.09); c.fill(polyPath([[w * .24,0],[w * .5,0],[w * .2,h],[-.06 * w,h]]));

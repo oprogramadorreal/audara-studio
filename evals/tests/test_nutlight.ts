@@ -163,6 +163,29 @@ for (const from of ['top', 'bottom', 'left', 'right']) {
     if (t > 2 && t < 5.24) close(wake.at(-1)!.x, p.x);
     else assert.equal(wake.length, 0);
   }
+  // Transfer between two moving anchors. The speed at the join is
+  // the speed of the handler, and a wake follows the new hand.
+  const left = (t:number) => ({x:200+44*t,y:345+13*t});
+  const right = (t:number) => ({x:891-31*t,y:477+7*t*t});
+  const pass = new Flight(Path.bezier(left(1),{x:318,y:97},{x:726,y:216},right(3)),1,3,{from:left,to:right});
+  for (const t of [3.18, 1, .35, 3, 2.25, 1.3, 3.1, 2.94, 1.06, 1, 3]) {
+    const p = pass.at(t);
+    assert.deepEqual(pass.point(t),{x:p.x,y:p.y});
+    if (t<=1 || t>=3) {
+      const q = t<=1?left(t):right(t);
+      close(p.x,q.x); close(p.y,q.y);
+      close(p.speed*Math.cos(p.angle),t<=1?44:-31,1e-5);
+      close(p.speed*Math.sin(p.angle),t<=1?13:14*t,1e-5);
+    }
+    const w=pass.wake(t);
+    if (t>1 && t<3.24) {close(w.at(-1).x,p.x); close(w.at(-1).y,p.y);}
+  }
+  for (const t of [1,3]) {
+    const a=pass.point(t-1e-5), b=pass.point(t), c=pass.point(t+1e-5);
+    close(a.x+c.x,2*b.x,1e-7); close(a.y+c.y,2*b.y,1e-7);
+  }
+  assert.equal(pass.wake(3.24).length,0);
+  assert.throws(()=>new Flight(new Path([]),0,1,{to:right}),/path/);
   const arc = new Flight(Path.arc(0, 0, 100, -1, 2), 0, 1, { launch: .9, brake: .7 });
   close(arc.at(.5625).u, .5625);
   close(arc.at(1).u, 1);
@@ -707,6 +730,25 @@ if (project) {
     close(surfaceView(mark,a+2*Math.PI,angles[1],angles[2]).distanceTo(p),0);
   }
   assert.ok(surfaceView(surfacePoint(.12,-.02,0,0),Math.PI,0).z<0);
+  // Two different worlds, one moving mark. At every intermediate
+  // frame both cameras project the centre and radius identically.
+  await Bun.write(path.join(dir,'kit/stage-gl.ts'), 'export class QuadPass {}');
+  await Bun.write(path.join(dir,'kit/camera.ts'), Bun.file(path.join(kit,'camera.ts')));
+  const {matchAt, focusAt, matchCam} = await import(path.join(dir,'kit/camera.ts'));
+  const old={x:1077,y:684,r:68}, next={x:660,y:442,r:398};
+  const from=focusAt(cam(1050,666,1.61),old), to=focusAt(cam(903,532,1.07),next);
+  assert.throws(()=>matchCam(old,to,{depth:Infinity}),/finite/);
+  assert.throws(()=>matchAt(0,from,{...to,r:0}),/positive/);
+  for (let i=0;i<=480;i++){
+    const u=i/480;
+    const m=matchAt(u,from,to,{bow:89});
+    if (!i || i===480) for(const key of ['x','y','r']) close(m[key],(i?to:from)[key]);
+    for(const [world,depth] of [[old,1],[next,.7],[next,1.95]]) {
+      const camera=matchCam(world,m,{depth,rot:u-.47,back:.31-u*.48});
+      const q=focusAt(camera,world,depth);
+      close(q.x,m.x); close(q.y,m.y); close(q.r,m.r);
+    }
+  }
   const contacts = path.join(dir, 'kit/contact.ts');
   await Bun.write(contacts, Bun.file(path.join(kit, 'contact.ts')));
   const guides=path.join(dir,'kit/overlap.ts');
