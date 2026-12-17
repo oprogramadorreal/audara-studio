@@ -1,11 +1,18 @@
 // Optional rehearsal of pairs of drawings. Guides have width in the
 // picture, not in depth. Two cards passing one another should be free
 // to overlap on screen. A turning card can actually cut through another.
-import { Matrix4 } from 'three';
+import { Matrix4, type Object3D } from 'three';
 import { hash } from '../engine/util';
 import type { Pt } from './art';
-import type { Cutout } from './cutout';
 import type { BodyPart } from './squirrel';
+
+// Live cutouts already use drawing units. Placed art uses one
+// art width per mesh unit. Keep both relative to the same pivot
+// used when drawing or asking for a socket.
+export interface DrawingPlane {
+  readonly mesh: Object3D;
+  readonly units?: number;
+}
 
 const eps = 1e-7;
 
@@ -257,10 +264,10 @@ function slice(parts: readonly BodyPart[], x: number, y: number, dx: number, dy:
 }
 
 /** Report named pairs to inspect. Supply two sets of stage-space
- * guides, or local guides and their two cutouts. Leave a deliberate
+ * guides, or local guides and their two drawing planes. Leave a deliberate
  * crossing (e.g. finger over handle) out of the checks for that beat.
  * Coplanar strokes on non-uniformly scaled artwork err on the safe side. */
-export function overlaps(a: readonly BodyPart[], b: readonly BodyPart[], first?: Cutout, second?: Cutout) {
+export function overlaps(a: readonly BodyPart[], b: readonly BodyPart[], first?: DrawingPlane, second?: DrawingPlane) {
   const hits: [string, string][] = [];
   // A bent limb can enter more than one stroke. Report each pair once.
   const hit = (a: string, b: string) => {
@@ -273,8 +280,11 @@ export function overlaps(a: readonly BodyPart[], b: readonly BodyPart[], first?:
     A.updateWorldMatrix(true, false);
     B.updateWorldMatrix(true, false);
     // From first drawing (Y down), to second (also Y down).
-    const flip = new Matrix4().makeScale(1, -1, 1);
-    const m = new Matrix4().copy(B.matrixWorld).invert().multiply(A.matrixWorld).multiply(flip).premultiply(flip).elements;
+    const f = 1 / (first.units ?? 1), g = second.units ?? 1;
+    const change = new Matrix4().copy(B.matrixWorld).invert().multiply(A.matrixWorld);
+    const basis = new Matrix4();
+    change.multiply(basis.makeScale(f, -f, f));
+    const m = change.premultiply(basis.makeScale(g, -g, g)).elements;
     const l = Math.hypot(m[2], m[6]);
     if (l > 1e-10) {
       // Only points on the intersection of the two planes can meet.

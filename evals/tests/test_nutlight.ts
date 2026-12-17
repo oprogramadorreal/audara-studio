@@ -2411,6 +2411,35 @@ if (project) {
     close(custom.mesh.getWorldDirection(new T.Vector3()).distanceTo(f.clone().setY(0).normalize()),0);
     close(tower.getWorldDirection(new T.Vector3()).distanceTo(f.setY(0).normalize()),0);
   }
+  {
+    // The same baked art in a batch keeps its drawing coordinates.
+    // Swing a narrow probe into the right edge. A live drawing has a
+    // different scale and plane, and a solid covers the same edge.
+    assert.throws(()=>stage.plane(round),/place/);
+    const guide=stage.plane(tower);
+    const corner=outlinePart('sign', [[-15,-110],[30,-110],[30,-50],[-15,-50]]);
+    const probe=new Cutout(1);
+    const tip={ name:'pin',a:[0,0],r:.4 };
+    const solidPin=new Solid([0,-.011,-.02],[.032,.011,.02]);
+    for(let i=0;i<=120;i++){
+      parent.rotation.set(.23*Math.sin(i),.08*i,.57);
+      tower.scale.set(2+i/62,1.52+i/29,1);
+      stage.view([2-Math.sin(i/9),2,4],[0,1,0]);
+      for (const gap of [-.22,.22]) {
+        const mark=stage.socket(tower,[30+gap,-85]);
+        probe.mesh.position.copy(mark);
+        probe.mesh.quaternion.copy(tower.getWorldQuaternion(new T.Quaternion()));
+        const hit=gap<0;
+        assert.deepEqual(solidPin.follow(probe.mesh).crossings([corner],guide),hit?['sign']:[]);
+        probe.mesh.rotateY(i*.027);
+        assert.deepEqual(overlaps([corner],[tip],guide,probe),hit?[['sign','pin']]:[]);
+        assert.deepEqual(overlaps([tip],[corner],probe,guide),hit?[['pin','sign']]:[]);
+      }
+    }
+    probe.dispose();
+    tower.scale.setScalar(4);
+    parent.rotation.set(0,0,0);
+  }
   const fromSocket=stage.place(art,2,stage.socket(tower,[0,0]));
   close(fromSocket.position.distanceTo(tower.getWorldPosition(new T.Vector3())),0);
   stage.view(new T.Vector3(1,5,8),fromSocket.position);

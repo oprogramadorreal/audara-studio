@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { SCALE } from '../engine/gl';
 import { bake, BUDGET, type Art, type Pt } from './art';
 import { Cutout, type CutoutOptions } from './cutout';
+import type { DrawingPlane } from './overlap';
 import { Mirror, type MirrorOptions } from './mirror';
 import { Attachment, Solid } from './contact';
 import { Stage } from './stage';
@@ -635,6 +636,13 @@ export class DepthStage extends Stage {
   socket(piece: Piece, [dx, dy]: Pt, out = new THREE.Vector3()) {
     const w = this.widthOf(piece);
     return piece.localToWorld(out.set(dx / w, -dy / w, 0));
+  }
+
+  /** For overlaps and Solid.crossings on baked art. Draw the
+   * guides in socket coordinates. The plane tracks the mesh even
+   * in a batch or a moving parent. No extra geometry or texture. */
+  plane(piece: Piece): DrawingPlane {
+    return { mesh: piece, units: this.widthOf(piece) };
   }
 
   private pose = new THREE.Matrix4();

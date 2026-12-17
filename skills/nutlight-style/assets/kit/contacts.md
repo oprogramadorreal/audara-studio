@@ -181,6 +181,31 @@ angle, scale and pivot. Hide the free piece while `grasp` draws it. On release c
 transform. `st.contactShadow(support, [u,v], width, depth)` adds a patch on the top. Both
 dimensions are shares of that face, centred from left and back. Animate its material opacity.
 
+## A placed drawing seen from two angles
+
+For `sign = st.place(art, ...)`, give the sign its outline in the painter's units relative to the
+art's anchor, just like `st.socket`. `st.plane` keeps the drawing's scale and follows it in space,
+even as it moves in a group. Use the same outline to check for a misleading overlap in one shot.
+
+```ts
+// Once, for art with a pivot at the base of a triangular sign
+const edge: N.Pt[] = [[-55,0],[0,-90],[55,0]]
+const signParts = [N.outlinePart('sign',edge)]
+const plane = st.plane(sign)
+
+// Each rehearsal sample, after the camera and action
+const parts = actor.bounds(0,0,pose)
+const touches = N.overlaps(parts,signParts,card,plane)
+const throughWall = wall.crossings(signParts,plane)
+const seen = edge.map(p => card.project(st.eye,st.socket(sign,p)))
+const covers = N.overlaps(parts,[N.outlinePart('sign',seen)])
+```
+
+`touches` tests the two planes in the world. `covers` tests their silhouettes from this camera
+and can include a figure walking safely behind the sign. Use this second check where two
+unrelated things could appear to touch. Check the visible shot too. Only project a visible
+outline with area in the view. For a thick sign add a solid for its edge.
+
 ## New shapes and obstacles
 
 - Use `new N.Solid(min,max)` for two XY or XYZ corners. For a rigid mesh, `N.Solid.of(mesh)`

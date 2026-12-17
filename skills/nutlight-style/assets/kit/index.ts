@@ -19,7 +19,7 @@ export * from './valley';
 export { sweep, compareAt, type Comparison, Flight, follow, wave } from './motion';
 export * from './camera';
 export { Cutout, type CutoutOptions } from './cutout';
-export { overlaps, checkHands, scatter } from './overlap';
+export { overlaps, checkHands, scatter, type DrawingPlane } from './overlap';
 export { Solid, offsetEdge, pin, grasp, rehearse, Attachment, type Anchor, type Edge, type Surface, type Approach, type GraspOptions } from './contact';
 export type { Mirror, MirrorOptions } from './mirror';
 export { DepthStage, Support, walkIn, type XYZ, type Faces, type PlaceOptions } from './depth';

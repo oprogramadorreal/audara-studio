@@ -6,7 +6,7 @@ import type { Art, Pt } from './art';
 import type { Cutout } from './cutout';
 import type { XYZ } from './depth';
 import type { Path } from './motion';
-import { cross, inOutline } from './overlap';
+import { cross, inOutline, type DrawingPlane } from './overlap';
 import type { SqDrawOpts, SqPose, Squirrel, BodyPart } from './squirrel';
 
 export type Anchor = readonly [number, number] | XYZ | THREE.Vector3;
@@ -141,10 +141,12 @@ export class Solid {
     const k = (uv[axis] === 0 ? -1 : 1) / d;
     return { point, normal: [k * x, k * y], world };
   }
-  private boxFromDrawing(card?: Cutout) {
+  private boxFromDrawing(card?: DrawingPlane) {
     if (!card) return this.toBox.copy(this.inv);
     card.mesh.updateWorldMatrix(true, false);
-    return this.toBox.multiplyMatrices(this.inv, card.mesh.matrixWorld);
+    this.toBox.multiplyMatrices(this.inv, card.mesh.matrixWorld);
+    if (card.units !== undefined) this.toBox.scale(this.flat.setScalar(1 / card.units));
+    return this.toBox;
   }
   /** Safe fraction of a straight move from a to b. 1 = clear all the
    * way. Pass the half-width of a traveller to leave room on each side.
@@ -322,10 +324,10 @@ export class Solid {
   }
 
   /** Check a set of named strokes in stage coordinates, or the local
-   * drawing of a cutout. The widths lie in the drawing plane. Thus a
+   * drawing of a cutout or placed art. Widths lie in that plane. A
    * broad tail can pass in front of a prop without touching it. These
    * are broad checks, not pixel masks. Review anything reported. */
-  crossings(parts: readonly BodyPart[], card?: Cutout) {
+  crossings(parts: readonly BodyPart[], card?: DrawingPlane) {
     const { a, b, flat } = this,
       toBox = this.boxFromDrawing(card);
     const m = toBox.elements;
