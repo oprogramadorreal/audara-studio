@@ -729,7 +729,22 @@ export class Stage implements ArtOwner {
     const tr = rot + (o.screen ? 0 : this.cam.rot), c2 = Math.cos(tr), s2 = Math.sin(tr);
     const bend = o.bend ?? 0, R = (Math.abs(hx) + Math.abs(hy)) * (1 + Math.min(1.5, Math.abs(bend)));
     if (px + R < -2 || px - R > this.bounds[0] + 2 || py + R < -2 || py - R > this.bounds[1] + 2) return; // off screen
-    if (this.culledByClip(px, py, R, o)) return;
+    // The same hand casts onto a coat and both knees. Reject a
+    // missed receiver before queueing the sprite. Test the disc
+    // against the padded, rotated rectangle in its own axes. A
+    // bending sprite can reach outside it, so keep its wider bound.
+    const clip = o.clip === undefined ? this.clip : o.clip;
+    if (clip && !clip.outside) {
+      if (bend) {
+        if (this.culledByClip(px, py, R, o)) return;
+      } else {
+        const dx = px - clip.x, dy = py - clip.y;
+        const rx = Math.max(0, Math.abs(c2 * dx + s2 * dy) - Math.abs(hx));
+        const ry = Math.max(0, Math.abs(c2 * dy - s2 * dx) - Math.abs(hy));
+        const r = Math.max(0.01, clip.r) + Math.max(0.5, clip.feather ?? 1) + 0.5;
+        if (rx * rx + ry * ry > r * r) return;
+      }
+    }
     if (this.waiting.size) {
       const q = this.waiting.get(a.tex);
       if (q) {
@@ -748,7 +763,7 @@ export class Stage implements ArtOwner {
       u0 = nu0; v0 = nv0; u1 = nu1; v1 = nv1;
     }
     const cx = px + ox * c2 - oy * s2, cy = py + ox * s2 + oy * c2;
-    const b = this.spriteBatch(a.tex, a.srcMode), D = b.data, i = b.next();
+    const b = this.spriteBatch(a.tex, a.srcMode), D = b.data, i = b.next(bend);
     D[i] = cx; D[i + 1] = cy;
     D[i + 2] = qx * c2; D[i + 3] = qx * s2;
     D[i + 4] = -qy * s2; D[i + 5] = qy * c2;

@@ -617,6 +617,20 @@ try {
         }
         if (shown < 3000 || error / shown > 0.006) throw Error('sprite clip changed the grid ' + [bend, error, shown]);
       }
+      // A flat run uses the four corners, including the frame
+      // after a mixed run reused that batch for a bent tail.
+      const { SPRITE_ROWS } = await import('/src/nutlight/stage-gl.ts');
+      for (const bend of [0, 0.41, 0, -0.21, 0]) {
+        st.begin(out).target(testRT);
+        st.sprite(stripes, 30, 103, { screen: true, scale: 0.28 });
+        st.sprite(stripes, 85, 103, { screen: true, scale: 0.28, bend });
+        st.sprite(stripes, 129, 110, { screen: true, scale: 0.28 });
+        st.end();
+        const { calls, triangles } = renderer.info.render;
+        if (calls !== 1 || triangles !== 6 * (bend ? SPRITE_ROWS : 1)) {
+          throw Error('sprite batch changed ' + [bend, calls, triangles]);
+        }
+      }
       testRT.dispose();
       // Put a bright blue card between the sleeves and palms. It
       // should be visible in the middle, never through either wrist.

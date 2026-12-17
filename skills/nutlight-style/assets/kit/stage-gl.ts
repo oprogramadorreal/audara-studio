@@ -71,6 +71,9 @@ abstract class InstBatch {
     const pos: number[] = [], idx: number[] = [];
     for (let r = 0; r <= rows; r++) { const y = -1 + (2 * r) / rows; pos.push(-1, y, 0, 1, y, 0); }
     for (let r = 0; r < rows; r++) { const a = 2 * r; idx.push(a, a + 1, a + 3, a, a + 3, a + 2); }
+    // Also index the four corners, so a run without any bends can
+    // draw a single quad per sprite from the same buffers.
+    if (rows > 1) idx.push(0, 1, 2 * rows + 1, 0, 2 * rows + 1, 2 * rows);
     this.geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
     this.geo.setIndex(idx);
     let off = 0;
@@ -277,6 +280,13 @@ export class SpriteBatch extends InstBatch {
       SPRITE_VERT, SPRITE_FRAG,
       { tex: { value: null }, srcMode: { value: 0 }, hazeTop: { value: new THREE.Vector3() }, hazeBot: { value: new THREE.Vector3() }, invH: { value: 1 / H }, airK: { value: new THREE.Vector3() }, invRes: { value: new THREE.Vector2(1 / W, 1 / H) } },
       SPRITE_ROWS);
+  }
+  override next(bend = 0) {
+    // Keep an atlas in one call even when just one of its drawings
+    // bends. The first instance resets a pooled batch on reuse.
+    if (this.count === 0) this.geo.setDrawRange(6 * SPRITE_ROWS, 6);
+    if (bend) this.geo.setDrawRange(0, 6 * SPRITE_ROWS);
+    return super.next();
   }
   setTexture(tex: THREE.Texture, srcMode: number) { this.mat.uniforms.tex!.value = tex; this.mat.uniforms.srcMode!.value = srcMode; }
   /** The air's colour at the frame's top and at its bottom (h: the frame's height); how much of the haze a light keeps

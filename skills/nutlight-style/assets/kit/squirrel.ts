@@ -2198,7 +2198,7 @@ function shoulderShift(
     const t = Math.max(0, first-i);
     const dx = lerp(n.x, next.x, t) - body.root[0], dy = lerp(n.y, next.y, t) - body.root[1];
     const reach = (i + t - first) / Math.max(1, knots.length - 1 - first);
-    const radius = lerp(14, Math.max(n.r, 21), smootherstep(0, .815, reach));
+    const radius = lerp(14, Math.max(lerp(n.r, next.r, t), 21), smootherstep(0, .815, reach));
     const u = out * (c * dx + s * dy), v = (c * dy - s * dx + radius) / body.sy;
     const belly = smootherstep(-157, -85, v);
     const width = vest ? 56 + 23 * out * q + 86 * smootherstep(-177, -71, v)
@@ -3116,7 +3116,7 @@ function paintSleeve(
   const l1 = Math.hypot(ex - x, ey - y),
     l2 = Math.hypot(wx - ex, wy - ey);
   const m = knots.length - 1,
-    joint = Math.round((m * l1) / Math.max(1e-6, l1 + l2));
+    pivot = (m * l1) / Math.max(1e-6, l1 + l2), joint = Math.round(pivot);
   // Both parts include the disc at the joint. Extending the lower
   // mask up the arm would cut the badge even in a straight sleeve.
   const start = part === 2 ? joint : 0,
@@ -3336,7 +3336,7 @@ function paintSleeve(
     ]);
   }
   c.restore();
-  return (m * l1) / Math.max(1e-6, l1 + l2);
+  return pivot;
 }
 
 export type SqView = 'side' | 'back' | 'front';
@@ -4491,7 +4491,7 @@ export class Squirrel {
             }
           }
         }, undefined, [this, front, out, part, k, ...A.sh, ...A.elbow, ...A.wrist, A.aPaw, A.hang,
-          tuck, R.quarter, ...R.root, R.lean, R.sy, !!P2.front, !!P2.body, back], part !== 2);
+          R.quarter, ...R.root, R.lean, R.sy, !!P2.front, !!P2.body, back], part !== 2);
         return { arm, x, y, scale };
       }
       return null;
@@ -4534,24 +4534,31 @@ export class Squirrel {
     // silhouette. It weakens with the character's flatness and goes while the character fades (all of it from 0.6 of
     // its alpha down), so it never comes or goes in one frame.
     // (the arm's shape as rounds a little under its knots and its paw; `far`: how much further down they fall)
-    const castRounds = (A: ReturnType<Squirrel['solve']>['armN'], k: number, far = 1) => {
+    const castRounds = (A: ArmSolved, k: number, far = 1) => {
       const K = spine(A, k), m = K.length - 1;
       const fold = front ? smootherstep(.55, .7, A.hang) * (1 - R.quarter) : 0;
+      // Project each circle once, not once for every receiver.
       const cs: { x: number; y: number; r: number }[] = [];
+      const add = (u: number, v: number, r: number) => {
+        const q = P(x + face * u * s, y + v * s, d1);
+        cs.push({ x: q.x, y: q.y, r: Math.max(.5, r * s * q.s) });
+      };
       for (let i = 0; i <= m; i += 2) {
         const n = K[i]!, e = smootherstep(ARM_CAST.from[0], ARM_CAST.from[1], i / Math.max(1, m));
         if (e < .02) continue;
         // The elbow is high above the knee. As the forearm rolls over
         // the belly the fingers are closer to it, shortening the cast.
         const over = fold * (1 - smootherstep(.41, 1, i / m));
-        cs.push({
-          x: n.x + (front ? (A === R.armF ? 1 : -1) * .415 * over : ARM_CAST.dx) * e * n.r,
-          y: n.y + (ARM_CAST.dy + .447 * over) * far * e * n.r,
-          r: n.r,
-        });
+        add(
+          n.x + (front ? (A === R.armF ? 1 : -1) * .415 * over : ARM_CAST.dx) * e * n.r,
+          n.y + (ARM_CAST.dy + .447 * over) * far * e * n.r,
+          n.r
+        );
       }
-      const aP = o.hold && !front && A === R.armN && !p.touchN ? A.a2 : A.aPaw, d = [Math.cos(aP), Math.sin(aP)], rw = K[m]!.r;
-      for (const [t, r] of ARM_CAST.paw) cs.push({ x: A.wrist[0] + d[0]! * t + (front ? 0 : ARM_CAST.dx) * rw, y: A.wrist[1] + d[1]! * t + ARM_CAST.dy * far * rw, r });
+      const aP = o.hold && !front && A === R.armN && !p.touchN ? A.a2 : A.aPaw;
+      const dx = Math.cos(aP), dy = Math.sin(aP), rw = K[m]!.r;
+      const u = A.wrist[0] + (front ? 0 : ARM_CAST.dx) * rw, v = A.wrist[1] + ARM_CAST.dy * far * rw;
+      for (const [t, r] of ARM_CAST.paw) add(u + dx * t, v + dy * t, r);
       return cs;
     };
     // Keep the baked drawing's light and anchor on every in-between.
@@ -4575,13 +4582,14 @@ export class Squirrel {
       circles: ReturnType<typeof castRounds>, color: Col, alpha: number, inset = 0, bend = 0
     ) => {
       const X = x + face * at[0] * s, Y = y + at[1] * s;
+      const draw = {
+        ...base, rot: face * rot, sx: face * sx * s, sy: sy * s, bend: face * bend,
+        tint: color, alpha, rim: 0, sourceRim: 0, clip: circles[0]!,
+      };
+      // sprite() writes straight into the batch.
       for (const ci of circles) {
-        const q = P(x + face * ci.x * s, y + ci.y * s, d1);
-        st.sprite(a, X, Y, {
-          ...base, rot: face * rot, sx: face * sx * s, sy: sy * s, bend: face * bend,
-          tint: color, alpha, rim: 0, sourceRim: 0,
-          clip: { x: q.x, y: q.y, r: Math.max(0.5, ci.r * s * q.s - inset), feather: 1 },
-        });
+        draw.clip = inset ? { x: ci.x, y: ci.y, r: Math.max(.5, ci.r - inset) } : ci;
+        st.sprite(a, X, Y, draw);
       }
     };
     const contact = (A: ArmSolved, k: number) => {
