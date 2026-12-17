@@ -48,7 +48,7 @@ import type { Edge } from './contact';
 import { Atlas, bake, smooth, type Art, type Pt } from './art';
 import { css, lin, mixs, type Col, type RGB } from './color';
 import { SOURCE, type Stage, type DrawOpts, type Clip, type Source } from './stage';
-import { limbKnots, limbShape, type Knot } from './limb';
+import { limbKnots, limbShape, paceGesture, type Knot } from './limb';
 import { charLight, CHAR_LIGHT } from './light';
 import { FUR, GEAR, type FurPalette } from './palette';
 import { clamp, hash, lerp, smoothstep, smootherstep, TAU } from '../engine/util';
@@ -237,6 +237,8 @@ export interface ArmAngles {
   /** from the front, how much of the side pose's idle (no `rot`) is left while a blend turns it into a posed arm:
    * set by mixPose, 0..1 (absent: 1 without `rot`, 0 with it) */
   idle?: number;
+  /** The endpoints of a front-view swing, set by gesture(). */
+  swing?: readonly [ArmAngles,ArmAngles,number];
 }
 /** The wrist in the drawing. pin sets pad from the support's normal
  * and the direction the fingers curl across it. */
@@ -411,7 +413,9 @@ const heelOff = (p: SqPose, near: boolean): Pt => {
 };
 const lerpU = (a: number | undefined, b: number | undefined, k: number) => (a === undefined && b === undefined ? undefined : lerp(a ?? (b as number), b ?? (a as number), k));
 const idleOf = (a: ArmAngles) => (a.rot === undefined ? 1 : a.idle ?? 0);
-const lerpArm = (a: ArmAngles, b: ArmAngles, k: number): ArmAngles => {
+/** Blend one free arm (0..1), including its opening, roll, fingers
+ * and shoulder motion. Use separate clocks for staggered gestures. */
+export const lerpArm = (a: ArmAngles, b: ArmAngles, k: number): ArmAngles => {
   const o: ArmAngles = { sh: lerp(a.sh, b.sh, k), el: lerp(a.el, b.el, k) };
   const ia = idleOf(a), ib = idleOf(b);
   // (each side's effective opening: the front view's idle takes 0.1, a posed arm armFront's 0.16)
@@ -3587,6 +3591,15 @@ export class Squirrel {
       if (reach && w >= 1) {
         ({ elbow, wrist, short } = reached(reach));
         hang = 0; // a reaching paw continues the forearm, from the front too
+      } else if (front && a.swing) {
+        // A straight interpolation of shoulder roll can take the wrist
+        // through the viewing axis, reverse the forearm and kick back.
+        // Solve both end poses on today's shoulder, then interpolate
+        // their directions and relative bend on the same side of it.
+        const [from,to,u]=a.swing;
+        const A=arm(sh,from,null,k,out), B=arm(sh,to,null,k,out);
+        [elbow,wrist]=armBetween(sh,[A.elbow,A.wrist],[B.elbow,B.wrist],u,out);
+        hang=lerp(A.hang,B.hang,u);
       } else if (front) {
         // a pose made for the side (no `rot`) reads from the front as reference 01's idle: the upper arm down the body's side,
         // the elbow out at the flank, the forearm coming in across the chest and a little down, so the paws rest APART
@@ -4124,6 +4137,22 @@ export class Squirrel {
   /** the tail's turn about its root; `flexK` adds that share of its flex (a point on a bent tail lies half its turn
    * round from the root: 0.5 for the tail's top) */
   private tailRot(p: SqPose, lean: number, back: boolean, flexK = 0) { return lean * (back ? 0.75 : 0.3) + (back ? TAIL_BACK_TURN : 0) + p.tail + flexK * (p.tailBend ?? 0); }
+  /** Prepare one free gesture. At draw time call the result with
+   * eased progress from 0 to 1. Other acting can continue around it. */
+  gesture(arm: 'N'|'F', a: ArmAngles, b: ArmAngles, view: SqView = 'front', pose: SqPose = POSE.stand) {
+    const key = arm === 'N' ? 'armN' : 'armF';
+    const p = { ...pose, reachN: null, reachF: null, touchN: undefined, touchF: undefined };
+    const path = (u: number) => {
+      if (u <= 0) return a;
+      if (u >= 1) return b;
+      const q = lerpArm(a, b, u);
+      if (view === 'front') q.swing = [a, b, u];
+      return q;
+    };
+    const pace = paceGesture(u => this.joints(0, 0, { ...p, [key]: path(u) }, { view }), arm);
+    return (u: number) => path(pace(u));
+  }
+
   /** Draw the squirrel at (x, y) (the ground point under the hip, or the seat point) in pose p. */
   draw(st: Stage, x: number, y: number, p: SqPose, o: SqDrawOpts = {}) {
     this.paint(st, x, y, p, o);

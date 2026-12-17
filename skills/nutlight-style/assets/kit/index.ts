@@ -3,7 +3,7 @@
 export * from './light';
 export { band, paintMist, metal, pool, strip, gleam, relief, paving, type ReliefOptions, type C2 } from './finish';
 export * from './squirrel';
-export { measureArm, armOf, checkArms, limbKnots, limbShape, type Knot } from './limb';
+export { measureArm, armOf, paceGesture, checkArms, limbKnots, limbShape, type Knot } from './limb';
 export * from './props';
 export * from './structures';
 export * from './instruments';

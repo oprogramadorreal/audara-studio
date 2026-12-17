@@ -203,6 +203,13 @@ c.restore()
   Without `rot` the resting forearm can lower with `relax` (0–1). For a target on the other side
   of the chest use `across: true` from the start of the reach. `upper` foreshortens the upper
   arm toward the viewer (0.45–1). `slide: [dx,dy]` moves the shoulder on the chest.
+- For a free swing, prepare `open = actor.gesture('F', POSE.stand.armF, POSE.cheer.armF)`
+  **once** on the scene. At time t use `{ ...pose, armF: open(smootherstep(1,1.72,t)) }`.
+  It spaces the turn by the motion of the arm you see, even when the forearm comes towards you.
+  Pass the view (default `'front'`) and starting pose last for a different stance.
+  `lerpArm(a,b,u)` mixes the control angles directly. To time a custom move, prepare
+  `paceGesture(u => jointsForPose(u), 'both')` and use its result to map progress from 0 to 1.
+  Keep a moving target and the hand that touches it on that same clock.
 - `actor.indicate(x, y, wx, wy, o, pose, amount)` points toward a moving mark. In front view
   the arm lowers as the mark comes close. The other takes over on its side. It leaves a held
   prop or pinned paw in place. An `across` pose keeps the crossing arm. Pass `{arm:'F'}` or

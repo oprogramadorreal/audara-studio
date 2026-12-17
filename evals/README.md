@@ -647,6 +647,8 @@ of an initialized code-video project with its dependencies installed as the firs
 the perspective camera, moving supports, cutout intersections and fingertip against a moving solid.
 The tests use the project's copy of three.js. They check both arms through pose changes,
 including a folded elbow, a two-handed carry and a wrist turning through the camera.
+The free gesture sweep includes custom angles. It samples one-second turns at 60 fps to catch
+kinks in the fingertip path and sudden changes in projected shoulder, forearm and paw direction.
 
 For the actual sleeve drawing, copy the kit to the project's `src/nutlight/` and run
 `bun evals/tests/test_nutlight_ink.ts <project>`. Headless Chrome folds and extends each

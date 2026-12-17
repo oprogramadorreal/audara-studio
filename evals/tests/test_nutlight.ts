@@ -41,7 +41,7 @@ await Bun.write(path.join(dir, 'kit/structures.ts'), 'export const paintSpire = 
 await Bun.write(path.join(dir, 'kit/live.ts'), 'export const moonSeas = null');
 await Bun.write(path.join(dir, 'kit/stage.ts'), 'export const SOURCE = {}; export class Stage { constructor(ctx) {this.ctx = ctx;} own() {} flush() {} dispose() {} }');
 const { Squirrel, CAST, POSE, withPose, mixPose, poseKeys, headTurn, heldTurn, typing, walkTo } = await import(path.join(dir, 'kit/squirrel.ts'));
-const { armOf, measureArm, checkArms, limbKnots } = await import(path.join(dir, 'kit/limb.ts'));
+const { armOf, measureArm, checkArms, limbKnots, paceGesture } = await import(path.join(dir, 'kit/limb.ts'));
 const { lightBank, charLight, rig, relight, mixRig } = await import(path.join(dir, 'kit/light.ts'));
 const { strike, sweep, compareAt, Flight, Path, follow, cam, wave } = await import(path.join(dir, 'kit/motion.ts'));
 const { mixPost, lin } = await import(path.join(dir, 'kit/color.ts'));
@@ -457,6 +457,74 @@ const front = { view: 'front' };
     close(armOf(j,'F').upper,64*Math.max(.45, Math.min(1,upper))*o.scale);
     close(armOf(j,'F').fore,58*o.scale);
   }
+}
+
+// Sweep the named poses and additional hand-authored angle ranges.
+{
+  let seed = 9843;
+  const random = () => (seed = 48271 * seed % 2147483647) / 2147483647;
+  const angles = () => ({ sh: random()*2.88-.67, el: random()*2.65, rot: random()*2.8-1.4, ab: random()*.8 });
+  const choices = [...Object.values(POSE), ...Array.from({length:23}, () => ({armN:angles(),armF:angles()}))];
+  const actor = Object.assign(Object.create(Squirrel.prototype), { spec: CAST.amber, slim:1, headK:1 });
+  for (const side of ['N','F']) for (const a of choices) for (const b of choices) {
+    if (a===b) continue;
+    const key='arm'+side, tip=side==='N'?'tip':'tipF', pose=actor.gesture(side,a[key],b[key]);
+    let before, speed;
+    for(let i=0;i<=60;i++){
+      const u=i/60, arm=pose(u**3*(10-15*u+6*u*u));
+      const j=actor.joints(0,0,{...POSE.stand,[key]:arm},front);
+      if (before) {
+        const v=[j[tip][0]-before[tip][0], j[tip][1]-before[tip][1]];
+        assert.equal(checkArms(j,before,{step:.25}).length,0);
+        assert.ok(Math.hypot(...v)<14);
+        if(speed)assert.ok(dist(speed,v)<2.6);
+        speed=v;
+      }
+      before=j;
+    }
+  }
+}
+
+// An inward curl to a wide, outward greeting used to turn 24 degrees
+// in one frame, double back, then race to catch up with the shoulder.
+{
+  const a={sh:.392,rot:-.662,el:1.85,ab:.295,slide:[-19,-29]};
+  const b={sh:1.61,el:.851,rot:.928,ab:.711,slide:[-4,-14]};
+  for (const face of [-1,1]) for (const hand of ['N','F']) {
+    const opts={view:'front',face};
+    const swing=sq.gesture(hand,a,b);
+    assert.equal(swing(0),a);assert.equal(swing(1),b);
+    const get=(u:number)=>sq.joints(0,0,{...POSE.stand,['arm'+hand]:swing(u)},opts);
+    const middle=get(.433);
+    let prev=get(0), vel;
+    for(let i=1;i<=54;i++){
+      const u=i/54;
+      const j=get(u**3*(10-15*u+6*u*u));
+      assert.deepEqual(checkArms(j,prev,{step:.165}),[]);
+      const k=hand==='N'?'tip':'tipF';
+      const v=[j[k][0]-prev[k][0],j[k][1]-prev[k][1]];
+      assert.ok(Math.hypot(...v)<11);
+      if(vel)assert.ok(dist(vel,v)<2.1);
+      prev=j;vel=v;
+    }
+    assert.deepEqual(get(.433),middle);
+  }
+  // Hold and reverse seeks. A stationary gesture needs no special case at playback.
+  const still=sq.joints(0,0,POSE.stand,front);
+  let calls=0;
+  const warp=paceGesture(u=>{
+    calls++;
+    return {...still,tip:[200*Math.pow(u,5),-12]};
+  },'N');
+  const flat=paceGesture(()=>still);
+  const setup=calls;
+  close(warp(-1),0);close(warp(2),1);
+  for(let i=1;i<=2048;i++){
+    close(flat(i/2048),i/2048);
+    assert.ok(warp(i/2048)>warp((i-1)/2048));
+  }
+  assert.equal(calls,setup);
+  assert.ok(warp(.5)>.7);
 }
 {
   // A roller, a puppet and the cast can share the same angle check.

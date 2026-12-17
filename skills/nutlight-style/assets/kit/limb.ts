@@ -30,6 +30,71 @@ export function armOf(j: Joints, side: 'N' | 'F' = 'N') {
     : measureArm(j.shoulderF, j.elbowF, j.wristF, j.tipF);
 }
 
+/** Distribute a free gesture over the visible travel of each arm.
+ * Crossing the camera axis can turn a forearm much faster than the
+ * shoulder. Sample the uneased pose once at setup, then give this
+ * function eased progress. The result is a fraction of the original
+ * path, with exactly the same endpoints. Move props on that clock too. */
+export function paceGesture(at: (u: number) => Joints, arm: 'N' | 'F' | 'both' = 'both') {
+  const n = 96,
+    d = new Float64Array(n);
+  let before = at(0),
+    total = 0;
+  for (let i = 0; i < n; i++) {
+    const after = at((i + 1) / n);
+    const cost = (id: 'N' | 'F') => {
+      const a = armOf(before, id),
+        b = armOf(after, id);
+      return Math.hypot(
+        difference(a.shoulder, b.shoulder),
+        difference(a.forearm, b.forearm),
+        difference(a.paw, b.paw),
+        (id === 'N' ? length(before.tip, after.tip) : length(before.tipF, after.tipF)) / 85
+      );
+    };
+    const q = arm === 'both' ? Math.hypot(cost('N'), cost('F')) : cost(arm);
+    if (!Number.isFinite(q)) throw Error('Non-finite arm position at gesture step ' + (i + 1));
+    total += q;
+    d[i] = q;
+    before = after;
+  }
+  if (total < 1e-7) return (u: number) => Math.min(1, Math.max(0, u));
+  // Smooth the rate before inversion. Leave a little time for
+  // foreshortened poses, even a still palm over a moving elbow.
+  const s = new Float64Array(n + 1);
+  for (let i = 0; i < n; i++) {
+    const q =
+      (d[Math.max(0, i - 2)]! +
+        4 * d[Math.max(0, i - 1)]! +
+        6 * d[i]! +
+        4 * d[Math.min(n - 1, i + 1)]! +
+        d[Math.min(n - 1, i + 2)]!) /
+      16;
+    s[i + 1] = s[i]! + 0.12 / n + (0.88 * q) / total;
+  }
+  // Monotone cubic interpolation of the inverse. The harmonic mean
+  // of adjacent rates keeps velocity continuous at each sample.
+  const v = new Float64Array(n + 1);
+  v[0] = 1 / s[1]!;
+  v[n] = 1 / (s[n]! - s[n - 1]!);
+  for (let i = 1; i < n; i++) v[i] = 2 / (s[i + 1]! - s[i - 1]!);
+  return (u: number) => {
+    if (u <= 0) return 0;
+    if (u >= 1) return 1;
+    let i = 0,
+      j = n;
+    const target = u * s[n]!;
+    while (j > i + 1) {
+      const mid = (i + j) >> 1;
+      if (s[mid]! <= target) i = mid;
+      else j = mid;
+    }
+    const step = s[j]! - s[i]!,
+      f = (target - s[i]!) / step;
+    return (i + f * f * (3 - 2 * f) + step * f * (1 - f) * ((1 - f) * v[i]! - f * v[j]!)) / n;
+  };
+}
+
 /** Flag a collapse, hand bent back, or a sudden swing between samples.
  * These are prompts to inspect the pose. Projection, a fast smear or a
  * deliberate fold can look right even when the 2D angles are extreme.
