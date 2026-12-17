@@ -280,7 +280,7 @@ export function pin(
     joint = 'tip',
     pad,
     toward,
-    brace = o.view === 'front',
+    brace = o.view === 'front' || (!!pad && !(joint === 'tipF' ? p.reachN : p.reachF)),
     wristLimit,
     weight = 1,
     tolerance = 0.5,
@@ -293,12 +293,14 @@ export function pin(
      * two hands turn toward each other in the front view. */
     pad?: boolean | 1 | -1;
     /** The front shoulder follows a long reach by default. In
-     * profile, opt into a lean on the first hand only. True follows
-     * the approach, or give a separate 0..1 anticipation. */
+     * profile a pad on the first hand brings the body with it. A
+     * second pin leaves the first in place. For other contacts opt
+     * in on the first hand, or give a separate 0..1 anticipation. */
     brace?: boolean | number;
     /** Optional direction for the fingers, e.g. across a grip. */
     toward?: Pt;
-    /** Radians to either side of the forearm for an aimed grip. */
+    /** Radians to either side of the forearm for an aimed grip, or
+     * the target bend of a resting pad (1.29). PI keeps the length. */
     wristLimit?: number;
     weight?: number;
     tolerance?: number;
@@ -342,7 +344,11 @@ export function pin(
   }
   const h = handle
     ? actor.reachGrip(...origin, ...at, o, p, far ? 'F' : 'N', wristLimit)
-    : actor.reachTip(...origin, ...at, o, p, far ? 'F' : 'N');
+    : actor.reachTip(...origin, ...at, o, p, far ? 'F' : 'N', wristLimit ?? 1.29);
+  if (h.upper !== undefined) {
+    const key = far ? 'armF' : 'armN';
+    p = { ...p, [key]: { ...p[key], upper: h.upper } };
+  }
   if (weight >= 1 && h.short > tolerance) throw Error(joint + ' missed its mark by ' + h.short.toFixed(3));
   if (toward) {
     const aim = far ? p.touchF! : p.touchN!;

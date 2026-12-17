@@ -3230,6 +3230,8 @@ export interface Joints {
  * misses (world px; 0 when it reaches): beyond the whole arm, or nearer the shoulder than the folded arm's paw. */
 export interface Reach {
   pt: Pt; ok: boolean; short: number;
+  /** Projected upper arm when a resting wrist needed room. */
+  upper?: number;
   /** Wrist direction in rig radians when the grip needed to turn. */
   angle?: number;
 }
@@ -3716,13 +3718,13 @@ export class Squirrel {
     for (let pass = 0; pass < 3; pass++) {
       const dy = goal[1] - pivot[1] + floorRise(p, this.slim, p.lean + delta) + radius * Math.cos(rest + p.lean + delta);
       const max = Math.sqrt(roundedFloor((span * 0.941) ** 2 - dy * dy, (span * 0.26) ** 2, (span * 0.23) ** 2));
-      const room = 0.513 * span + 0.55 * softLimit(roundedFloor(-dy, 0, 12), span * 0.44);
+      const room = .513 * span + .55 * softLimit(roundedFloor(-dy, 0, 12), span * 0.44);
       const min = Math.min(room, max);
       const dx = goal[0] - pivot[0] - radius * Math.sin(rest + p.lean);
       const margin = Math.min(13, (max - min) * 0.5);
       const aim = -roundedFloor(-roundedFloor(dx, min, margin), -max, margin);
       const tilt = Math.asin(clamp((goal[0] - pivot[0] - aim) / radius, -0.98, 0.98)) - rest;
-      delta = softLimit(tilt - p.lean, 0.33, 0.75);
+      delta = softLimit(tilt - p.lean, tilt < p.lean && touch?.pad ? .464 : .33, .75);
     }
     delta *= clamp(weight);
     return {
@@ -3736,8 +3738,8 @@ export class Squirrel {
   /** Put joints().tip (or tipF) on a world point with a pointing pose.
    * Solve to the tip, then return the middle of that paw for reachN or
    * reachF. The forearm turns as the elbow bends, so a fixed offset misses. */
-  reachTip(x: number, y: number, wx: number, wy: number, o: SqDrawOpts = {}, p: SqPose = POSE.tap, arm: 'N' | 'F' = 'N'): Reach {
-    return this.reachAlong(x, y, wx, wy, o, p, arm, false);
+  reachTip(x: number, y: number, wx: number, wy: number, o: SqDrawOpts = {}, p: SqPose = POSE.tap, arm: 'N' | 'F' = 'N', wristLimit = Math.PI): Reach {
+    return this.reachAlong(x, y, wx, wy, o, p, arm, false, wristLimit);
   }
   /** Land the same anchor that draw(..., { hold }) uses on a handle.
    * The second grip can hold the far edge of the same moving object. */
@@ -3747,7 +3749,8 @@ export class Squirrel {
   private reachAlong(x: number, y: number, wx: number, wy: number, o: SqDrawOpts, p: SqPose, arm: 'N' | 'F', held: boolean, wristLimit = Math.PI): Reach {
     const target = this.local(x, y, wx, wy, o), rig = this.solve(p, o.view ?? 'side');
     const near = arm === 'N', sh = near ? rig.armN.sh : rig.armF.sh;
-    const k = armK(p, arm), upper = upperOf(near ? p.armN : p.armF) * k, fore = SK.fore * k;
+    const k = armK(p, arm), angles = near ? p.armN : p.armF, fore = SK.fore * k;
+    let upper = upperOf(angles) * k, projected: number | undefined;
     const sign = bendSide(o.view === 'front', near ? p.armN : p.armF, near ? 1 : -1);
     const len = held ? GRIP : tipLength(near ? p.pointN : p.pointF,near?p.touchN:p.touchF);
     // For a surface touch, first locate the wrist one finger back
@@ -3776,6 +3779,29 @@ export class Squirrel {
       target[0] -= len * Math.cos(touch.angle);
       target[1] -= len * Math.sin(touch.angle);
     }
+    if (!held && touch?.pad && wristLimit < Math.PI && angles.upper === undefined) {
+      // Keep the pad flat. At the limit of wrist flexion we know
+      // the forearm direction and length, hence the elbow. If that
+      // brings it nearer the shoulder, project the upper arm toward
+      // the viewer to shorten its drawing. Fade out for a target
+      // behind the arm where shortening can't untwist the wrist.
+      const dx = target[0] - sh[0], dy = target[1] - sh[1];
+      const d = Math.hypot(dx, dy), c = Math.cos(touch.angle), s = Math.sin(touch.angle);
+      const along = dx * c + dy * s;
+      const angle = Math.atan2(sign * (dy * c - dx * s), along);
+      const bend = clamp(angle + wristLimit, .12, Math.PI);
+      const size = Math.sqrt((d - fore) ** 2 + 2 * d * fore * (1 - Math.cos(bend)));
+      const min = Math.max(.45 * upper, Math.abs(d - fore) + .75);
+      const fit = roundedFloor(size, min, .048 * upper);
+      const amount = Math.abs(touch.pad) * smoothstep(-.21, .11, along / Math.max(1, d));
+      const shorter = roundedFloor(upper - fit, 0, .047 * upper);
+      if (shorter > 0 && amount > 0) {
+        projected = 1 - amount * shorter / upper;
+        upper *= projected;
+        const a = { ...angles, upper: projected };
+        p = near ? { ...p, armN: a } : { ...p, armF: a };
+      }
+    }
     const r = reach2([sign * (target[0] - sh[0]), target[1] - sh[1]], upper, fore + (touch ? 0 : len));
     const u = dirA(r.sh), v = dirA(r.sh + r.el);
     const pt: Pt = [sh[0] + sign * (upper * u[0] + (fore + SK.paw) * v[0]), sh[1] + upper * u[1] + (fore + SK.paw) * v[1]];
@@ -3783,7 +3809,7 @@ export class Squirrel {
     const j = this.joints(x, y, near ? { ...p, reachN: pt, reachNw: 1 } : { ...p, reachF: pt, reachFw: 1 }, o);
     const tip = held ? (near ? j.grip : j.gripF) : near ? j.tip : j.tipF;
     const short = Math.hypot(tip[0] - wx, tip[1] - wy);
-    return { pt, short, ok: short <= 0.5, ...(touch && held && wristLimit < Math.PI ? {angle:touch.angle} : {}) };
+    return { pt, short, ok: short <= 0.5, ...(projected ? { upper: projected } : {}), ...(touch && held && wristLimit < Math.PI ? { angle: touch.angle } : {}) };
   }
   /**
    * Point AT a world point from where the character stands (a gesture, not a touch): the point for reachN. The paw

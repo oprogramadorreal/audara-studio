@@ -955,6 +955,29 @@ if (project) {
     assert.ok(caught>0);
   }
   assert.throws(()=>pin(actor,[0,0],POSE.stand,[122,-180],{},{pad:true}),/normal/);
+  // The fingertip can be exactly right while the long sleeve forces
+  // a wrist to fold back. Let the upper arm project out of the page.
+  for(const face of [-1,1]) {
+    let previous, folded = 0;
+    const o={face,scale:1.247};
+    rehearse(0,4,t=>{
+      const press=smootherstep(.41,1.36,t)*(1-smootherstep(2.5,3.56,t));
+      const base=alive({...POSE.sitType,lean:.266+.145*press,sy:1.046,reachK:1.53},t,77,.733);
+      const mark={point:[face*225,-155+5*press],normal:[face*.039,-1]};
+      const lock=pin(actor,[0,0],base,mark,o,{pad:true,brace:false});
+      const j=actor.joints(0,0,lock,o);
+      close(dist(j.tip,mark.point),0);
+      assert.deepEqual(checkArms(j,previous,{wrist:1.3,step:.025}),[]);
+      assert.ok((lock.armN.upper??1)>=.68);
+      assert.equal(base.armN.upper,undefined);
+      const rigid=pin(actor,[0,0],base,mark,o,{pad:true,brace:false,wristLimit:Math.PI});
+      if (checkArms(actor.joints(0,0,rigid,o)).includes('wristN folded back')) folded++;
+      const flat=pin(actor,[0,0],{...base,armN:{...base.armN,upper:1}},mark,o,{pad:true,brace:false});
+      close(dist(actor.joints(0,0,flat,o).elbowN,actor.joints(0,0,rigid,o).elbowN),0);
+      previous=j;
+    });
+    assert.ok(folded>0);
+  }
   for (const face of [-1,1]) {
     let previous;
     rehearse(0,4,t=>{
@@ -974,6 +997,18 @@ if (project) {
       if(previous)assert.ok(dist(previous.tip,j.tip)<1);
       previous=j;
     });
+    // A high, close ledge needs the shoulder to draw back too.
+    // Setting down the second hand leaves the near pad exactly in place.
+    const typing={...POSE.sitType,lean:.31,reachK:1.2,reachKF:1.2};
+    for(let i=0;i<=120;i++){
+      const a=[face*(110+i*.58),-178+i*.36], b=[a[0]+face*34,a[1]+5];
+      const first=pin(actor,[0,0],typing,a,{face},{pad:true,normal:[0,-1]});
+      const pair=pin(actor,[0,0],first,b,{face},{joint:'tipF',pad:true,normal:[0,-1]});
+      const j=actor.joints(0,0,pair,{face});
+      close(dist(j.tip,a)+dist(j.tipF,b),0);
+      close(first.lean,pair.lean);
+      assert.deepEqual(checkArms(j),[]);
+    }
     // Both pads stay put when a child turns over the edge of a desk.
     const o={face,view:'front',scale:.84};
     const x=36*face, y=-134;
