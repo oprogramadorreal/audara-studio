@@ -824,6 +824,44 @@ try {
         st.end();
       }
       if (paints !== 6) throw Error('repainted a held sleeve');
+      // The same long strip misses when horizontal, touches the top
+      // after a mirror and turn and can also be used as a cast.
+      const strokes: number[] = [];
+      const stripArt = (v: number, visible = true) =>
+        st.redraw(
+          118,
+          12,
+          59,
+          6,
+          1,
+          (c: CanvasRenderingContext2D) => {
+            strokes.push(v);
+            c.fillStyle = `rgb(${v},0,0)`;
+            c.fillRect(-59, -6, 118, 12);
+          },
+          0,
+          [v],
+          visible ? 'visible' : false
+        );
+      for (const v of [15, 32, 32]) {
+        st.begin(out);
+        const before = strokes.length, strip = stripArt(v);
+        st.sprite(strip, 20, -22, { screen: true });
+        st.sprite(strip, 20, 10, { screen: true, clip: { x: 300, y: 10, r: 7 } });
+        if (strokes.length !== before) throw Error('painted a hidden strip');
+        st.sprite(strip, 5, -18, { screen: true, rot: Math.PI / 2, sy: -1 });
+        st.sprite(strip, 15, 10, { screen: true });
+        st.end();
+        if (v === 15) {
+          st.begin(out);
+          st.sprite(stripArt(32), -5000, 10);
+          st.end();
+        }
+      }
+      st.begin(out);
+      stripArt(50, false);
+      if (strokes.join() !== '15,32,50') throw Error('missed, repeated or delayed a strip');
+      st.end();
       // The inside and outside of a round window reconstruct the
       // original, including the coloured stripes across a bending tip.
       // Cutting the quad itself to the window used to change the UVs.

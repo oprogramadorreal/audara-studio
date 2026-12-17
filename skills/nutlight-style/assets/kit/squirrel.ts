@@ -4986,7 +4986,7 @@ export class Squirrel {
             }
           }
         }, undefined, [this, front, out, part, k, ...A.sh, ...A.elbow, ...A.wrist, A.aPaw, A.hang,
-          R.quarter, ...R.root, R.lean, R.sy, !!P2.front, !!P2.body, back], part !== 2);
+          R.quarter, ...R.root, R.lean, R.sy, !!P2.front, !!P2.body, back], part === 2 ? 'visible' : true);
         return { arm, x, y, scale };
       }
       return null;
@@ -5058,7 +5058,7 @@ export class Squirrel {
     // Keep the baked drawing's light and anchor on every in-between.
     const turned = (a: Art | undefined, paint: (c: C2, slim: number, turn: number) => void) => {
       if (!a || !R.quarter) return a;
-      return st.redraw(a.w, a.h, a.ax * a.w, a.ay * a.h, this.res, c => paint(c, this.slim, R.quarter), a.rim, [a, R.quarter]);
+      return st.redraw(a.w, a.h, a.ax * a.w, a.ay * a.h, this.res, c => paint(c, this.slim, R.quarter), a.rim, [a, R.quarter], 'visible');
     };
     const stride = front ? clamp(p.gait ?? 0) : 0;
     const chest = P2.front;
@@ -5067,7 +5067,7 @@ export class Squirrel {
       if (!stride && R.quarter === 1) breast = P2.quarter;
       else if (!stride && !R.quarter) breast = chest;
       else breast = st.redraw(chest.w, chest.h, chest.ax * chest.w, chest.ay * chest.h, this.res,
-        c => paintFront(c, this.spec.fur, this.slim, R.quarter, stride, g.vest), chest.rim, [chest, R.quarter, stride]);
+        c => paintFront(c, this.spec.fur, this.slim, R.quarter, stride, g.vest), chest.rim, [chest, R.quarter, stride], 'visible');
     }
     // The vertex shader crops to the window without changing a
     // bent tail's UVs. Use the same receiver for fur and costume.
@@ -5170,12 +5170,12 @@ export class Squirrel {
       if (!P2.paw) return P2.pawPoint;
       // Ease the grip away as the index extends into a pointing pose.
       hold *= 1 - finger;
-      if (pad) return st.redraw(92, 88, 24, 44, this.res, c => paintPaw(c, this.spec.fur, finger, curl, pad), 0, [this, finger, curl, pad]);
+      if (pad) return st.redraw(92, 88, 24, 44, this.res, c => paintPaw(c, this.spec.fur, finger, curl, pad), 0, [this, finger, curl, pad], 'visible');
       if (!hold) {
         if (!finger && !curl) return P2.paw;
         if (finger === 1) return P2.pawPoint;
       }
-      return st.redraw(84, 48, 24, 24, this.res, c => paintPaw(c, this.spec.fur, finger, curl, 0, hold), 0, [this, finger, curl, hold]);
+      return st.redraw(84, 48, 24, 24, this.res, c => paintPaw(c, this.spec.fur, finger, curl, 0, hold), 0, [this, finger, curl, hold], 'visible');
     };
     const hold = o.hold ? (o.holdWeight ?? 1) : 0;
     const pawN = hand(fingerOut(p.pointN), p.armN.curl, p.touchN?.pad, hold);
@@ -5352,11 +5352,11 @@ export class Squirrel {
       paintEyesAt(c, f, G, ex, p, !!g.glasses, catchlight);
       paintMouthAt(c, f, G, ex, p, true);
       if (g.glasses) paintFrames(c, G);
-    }, .45, catchlight ? undefined : [this, G.yaw, G.drop, p.eye, p.mouth, ...EXPR_KEYS.map(key => ex[key])]);
+    }, .45, catchlight ? undefined : [this, G.yaw, G.drop, p.eye, p.mouth, ...EXPR_KEYS.map(key => ex[key])], 'visible');
     put(face, R.neck, R.headA, { scale: hk });
     if (P2.tuft && !g.hat && !g.cap) put(P2.tuft, R.onHead(G.tuft), R.headA - 0.12 * G.ps, { scale: hk });
     if (g.hat || g.cap) {
-      const hat = st.redraw(314, 152, 140, 248, this.res, c => g.hat ? paintHatT(c, G) : paintCapT(c, G), 0.4, [this, G.yaw, g.hat]);
+      const hat = st.redraw(314, 152, 140, 248, this.res, c => g.hat ? paintHatT(c, G) : paintCapT(c, G), 0.4, [this, G.yaw, g.hat], 'visible');
       put(hat, R.neck, R.headA, { scale: hk });
     }
   }

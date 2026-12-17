@@ -319,11 +319,13 @@ export class Stage implements ArtOwner {
   private waiting = new Map<THREE.Texture, (() => void)[]>();
   /** An optional list of all the painter's inputs skips an identical
    * repaint. Only compare the last use of this slot. No rounding a turn
-   * or sharing a pending drawing between two actors. Pair parts
-   * used twice, such as sleeves, to share the canvas and upload.
-   * Submit the pair together, before drawing either sprite. Both painters
-   * run on the first visible use, so capture their inputs by value. */
-  redraw(w: number, h: number, x: number, y: number, res: number, paint: (c: CanvasRenderingContext2D) => void, rim?: number, inputs?: readonly unknown[], pair = false): Art {
+   * or sharing a pending drawing between two actors. For a drawing
+   * used only in Stage.sprite, 'visible' waits to paint until a sprite
+   * reaches the frame. true pairs two of the same size on one upload
+   * (e.g. sleeves). Submit both before drawing either sprite.
+   * Deferred painters capture their inputs by value. */
+  redraw(w: number, h: number, x: number, y: number, res: number, paint: (c: CanvasRenderingContext2D) => void, rim?: number, inputs?: readonly unknown[], mode: boolean | 'visible' = false): Art {
+    const pair = mode === true;
     const key = [w, h, res, pair].join('/');
     let pool = this.drawings.get(key);
     if (!pool) this.drawings.set(key, pool = { next: 0, ready: 0, slots: [] });
@@ -345,10 +347,10 @@ export class Stage implements ArtOwner {
     }
     a.ax = x / w; a.ay = y / h; a.rim = rim;
     this.inputs.delete(a);
-    if (pair) {
+    if (mode) {
       let q = this.waiting.get(a.tex);
       if (!q) this.waiting.set(a.tex, q = []);
-      q.push(() => this.repaint(a, x, y, res, paint, inputs, idx & 1));
+      q.push(() => this.repaint(a, x, y, res, paint, inputs, pair ? idx & 1 : undefined));
     } else this.repaint(a, x, y, res, paint, inputs);
     return a;
   }
@@ -775,7 +777,12 @@ export class Stage implements ArtOwner {
     const hx = (a.w / 2 + a.pad) * sx * s, hy = (a.h / 2 + a.pad) * sy * s;
     const tr = rot + (o.screen ? 0 : this.cam.rot), c2 = Math.cos(tr), s2 = Math.sin(tr);
     const bend = o.bend ?? 0, R = (Math.abs(hx) + Math.abs(hy)) * (1 + Math.min(1.5, Math.abs(bend)));
-    if (px + R < -2 || px - R > this.bounds[0] + 2 || py + R < -2 || py - R > this.bounds[1] + 2) return; // off screen
+    // Use the projected corners while the drawing is flat. Keep
+    // the larger reach for bends and lamps spilling out of windows.
+    const wide = bend || a.data?.bays;
+    const ex = wide ? R : Math.abs(hx * c2) + Math.abs(hy * s2);
+    const ey = wide ? R : Math.abs(hy * c2) + Math.abs(hx * s2);
+    if (px + ex < -2 || px - ex > this.bounds[0] + 2 || py + ey < -2 || py - ey > this.bounds[1] + 2) return;
     // The same hand casts onto a coat and both knees. Reject a
     // missed receiver before queueing the sprite. Test the disc
     // against the padded, rotated rectangle in its own axes. A

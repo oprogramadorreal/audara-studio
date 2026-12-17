@@ -21,6 +21,9 @@ scale. Supply your own subject. Keep a one-video palette and drawings with that 
   to redraw every time. Pass a list of **all** values that change the paint, including the
   design itself, for a drawing that holds. Equal values at that slot skip painting and upload.
   Mutating a listed object hides a change. Use numbers or stable immutable values.
+  For drawings used only by `st.sprite`, pass `'visible'` after `inputs` to paint on first visible
+  use. This saves work as the camera moves past the cast. Capture the values the painter needs
+  when you call `redraw`. The squirrel does this already.
 - **A living curve.** A `Strand` distributes a fixed length along a changing heading, radians
   clockwise from right. The callback gets time delayed towards the tip (last argument of
   `bend`, .32 s by default) and distance along the strand from 0 to 1. Reuse the strand.

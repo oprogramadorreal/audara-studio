@@ -969,6 +969,9 @@ the user's own library. They wanted it repeatable without a session reading the 
   into a larger image shifted the outlines slightly at the first hint of motion.
   The first upload of a surface can round its edges differently. It happens before drawing, including
   after revisiting a scene whose textures were released.
+  The cast reserves the same slots even as it leaves the frame. Only a visible sprite needs
+  fresh paint. Testing the corners of a turned drawing saves work on a tracking shot while
+  bends and lights that can extend beyond the corners keep a wider margin.
   Static paint stays on the CPU until uploaded. Changing contours share reusable surfaces. A held
   gradient on an accelerated 8-bit canvas could differ slightly from the same pose after a seek.
   The kit paints these small pieces at half precision and rounds once on upload. It falls back to
