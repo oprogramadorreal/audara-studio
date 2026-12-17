@@ -69,6 +69,27 @@ function paper(a: Art, soft: boolean) {
   return m;
 }
 
+// A cast shadow removes light even on darker paint. Interpolate
+// between destination and destination * shadow, preserving coverage.
+// Far shadows vanish into the air already painted on the floor.
+function shade(m: THREE.Material) {
+  if (m.blending === THREE.CustomBlending) return; // shared contacts
+  m.blending = THREE.CustomBlending;
+  m.premultipliedAlpha = true;
+  m.blendSrc = THREE.DstColorFactor;
+  m.blendDst = THREE.OneMinusSrcAlphaFactor;
+  m.blendSrcAlpha = THREE.ZeroFactor;
+  m.blendDstAlpha = THREE.OneFactor;
+  const before = m.onBeforeCompile;
+  m.onBeforeCompile = (s, r) => {
+    before.call(m, s, r);
+    s.fragmentShader = s.fragmentShader.replace(
+      '#include <fog_fragment>',
+      THREE.ShaderChunk.fog_fragment.replace('fogColor', 'vec3(1.0)')
+    );
+  };
+}
+
 /** A rigid contact surface dressed with ordinary illustrations.
  * Its origin is the centre of the bottom. Use one per solid part
  * (e.g. a desk top and its legs, leaving room underneath). */
@@ -521,6 +542,7 @@ export class DepthStage extends Stage {
       { pad: 0, res: 0.5 }
     ));
     const piece = this.place(art, width, [0, 0, 0], { facing: 'ground', order: -10, soft: true });
+    shade(piece.material);
     piece.scale.y = depth;
     if (animate) {
       // Independent opacity, one shared drawing for all the contacts.
@@ -563,6 +585,7 @@ export class DepthStage extends Stage {
       new THREE.PlaneGeometry(span, span),
       new THREE.ShadowMaterial({ opacity, color: this.look.hex.shadow, depthWrite: false })
     ));
+    shade(receiver.material);
     receiver.position.set(...center);
     this.level(receiver, normal);
     receiver.position.addScaledVector(normal ? this.upDir : this.vertical, 0.0003);

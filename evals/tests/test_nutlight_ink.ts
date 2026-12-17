@@ -152,6 +152,59 @@ try {
       renderer.dispose();
     }
   });
+  // Neither cast nor contact should add orange light to a dark
+  // green floor. The same shadows disappear in opaque air.
+  await page.evaluate(async () => {
+    const T = await import('/@id/three');
+    const N = await import('/src/nutlight/index.ts');
+    const renderer = new T.WebGLRenderer();
+    renderer.autoClear = false;
+    const out = new T.WebGLRenderTarget(480, 270);
+    const st = new N.DepthStage({ renderer, W: 1920, H: 1080, params: {}, id: 'cast' }, N.rig('morning'));
+    try {
+      const ink = N.bake(32, 32, (c) => {
+        c.fillStyle = '#008800';
+        c.fillRect(0, 0, 32, 32);
+      });
+      st.place(ink, 8, [0, 0, 0], { facing: 'ground' });
+      st.place(ink, 2, [0, 1, 0]);
+      st.shadows([0, 0, 0], 6, { direction: [0, 1, -1], opacity: 0.6, res: 256 });
+      const owner = new T.Object3D();
+      owner.position.set(-1.8, 0, 1);
+      st.world.add(owner);
+      st.footprint(owner, 1.5, 1.5);
+      st.view([0, 3, 5], [0, 0, 0], 48);
+      const read = (x: number) => {
+        const q = new T.Vector3(x, 0, 1).project(st.eye);
+        const buf = new Uint8Array(4);
+        renderer.readRenderTargetPixels(out, Math.floor(240 + q.x * 240), Math.floor(135 + q.y * 135), 1, 1, buf);
+        return buf;
+      };
+      for (const near of [10, 0, 10]) {
+        st.begin(out);
+        st.air(near, 1, '#ff0000');
+        st.show();
+        st.end();
+        const light = read(1.8);
+        if (light[3] !== 255 || (near ? light[1] < 60 : light[0] < 254)) throw Error('Lost floor ' + light);
+        for (const x of [-1.8, 0]) {
+          const shade = read(x);
+          if (
+            renderer.shadowMap.enabled ||
+            shade[3] !== 255 ||
+            shade[0] !== light[0] ||
+            shade[2] !== light[2] ||
+            (near ? shade[1] < 8 || shade[1] > 0.7 * light[1] : shade[1] !== light[1])
+          )
+            throw Error('Shadow at ' + x + ' on ' + light + ' gave ' + shade);
+        }
+      }
+    } finally {
+      st.dispose();
+      out.dispose();
+      renderer.dispose();
+    }
+  });
   // A dense moving group in one depth band. Compare the actual
   // premultiplied edges and holes with a draw per illustration.
   for (const sheet of [false, true]) {
