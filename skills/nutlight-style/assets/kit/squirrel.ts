@@ -2386,6 +2386,10 @@ function paintSuitThigh(c: C2, slim: number) {
 /** A haunch in the front view (01). The far side wraps behind the
  * belly at the top first. The ankle tucks into the same foot on a turn. */
 const THIGH_FRONT_HIP: Pt = [78, -46];
+// Share the turn of the haunch and widening toe with collision guides.
+const haunchX = (far: boolean, q: number) => far ? -(1.152 + q * .275) : 1.152 - .213 * q;
+const haunchShift = (far: boolean, q: number, slim: number) => (far ? 7 : 10) * slim * q;
+const toeX = (far: boolean, q: number) => far ? -(1 - .06 * q) : 1 + .35 * q;
 function frontThigh(slim: number, c: C2, away: number, paint: (shape: Path2D) => void) {
   c.save();
   c.translate(-THIGH_FRONT_HIP[0] * slim, -THIGH_FRONT_HIP[1]);
@@ -4118,14 +4122,34 @@ export class Squirrel {
     // guide on the pear itself and turn both ends with its lean.
     const trunk = (v:number) => world(addP(R.root,rotP([0, v * R.sy],R.lean)));
     add('body', 89 * this.slim, trunk(-147),trunk(-74));
+    if (view === 'front') {
+      // The breast is narrower than the lower pear. On a lean its
+      // outer edge can get to a desk before the planted foot does.
+      for (const side of [-1,1]) {
+        const flank = (x:number,y:number) => world(addP(R.root,rotP([side*x*this.slim,y*R.sy],R.lean)));
+        add(side===1?'flankN':'flankF',24*this.slim,flank(93,-114),flank(106,-72));
+      }
+    }
     if (!o.noLegs && view === 'back') {
       const pad = (u: number) => world(addP(R.root, [u * this.slim, -29]));
       add('legN', this.spec.gear?.suit ? 39 : 44, pad(46), pad(this.spec.gear?.suit ? 149 : 121));
     } else if (!o.noLegs) for (const [name, leg] of [['N', R.legN], ['F', R.legF]] as const) {
-      add('leg' + name, 44, world(leg.hip));
       const front = view === 'front';
-      const pt = (u: number) => world(addP(leg.sole, rotP([u, -10], leg.footA)));
-      add('foot' + name, 10, pt(front ? -30 : 1), pt(front ? 30 : 54));
+      const pt = (u: number, r = 10) => world(addP(leg.sole, rotP([u, -r], leg.footA)));
+      if (front) {
+        const far = name === 'F', q = R.quarter, shift = haunchShift(far,q,this.slim);
+        const base = addP(leg.hip,[shift,-5.6-5*q+(p.grade??0)*shift]);
+        const sx = haunchX(far,q), r = Math.min(48,44*this.slim);
+        const u = (130 - THIGH_FRONT_HIP[0]) * this.slim * sx - Math.sign(sx) * r;
+        const hip = (h:number) => world(addP(base,rotP([u,h],leg.footA)));
+        add('leg'+name,r,hip(-19),hip(0));
+        const w = toeX(far,q), tip = (40+5.5*(far ? -.32*q : q))*w;
+        const a = -40*w + Math.sign(w)*13, b = tip - Math.sign(w)*13;
+        add('foot'+name,13,pt(a,13),pt(b,13));
+      } else {
+        add('leg'+name,44,world(leg.hip));
+        add('foot'+name,10,pt(1),pt(54));
+      }
     }
     add('plume', 150 * tailK(view, this.spec.plume) / Math.sqrt(p.tailCurl), tail([-151, -288]));
     add('tail', 81 * tailK(view, this.spec.plume), tail([-94, -235]), tail([-94, -88]));
@@ -4536,7 +4560,7 @@ export class Squirrel {
           const other = L === R.legF;
           // Narrow the receding haunch about its outside edge, so the
           // cream belly never peeks out on the wrong side of a leg.
-          const shift = (other ? 7 : 10) * this.slim * R.quarter;
+          const shift = haunchShift(other, R.quarter, this.slim);
           const pivot = addP(L.hip, [shift, -5.6 - 5 * R.quarter + (p.grade ?? 0) * shift]);
           const a = P2.thighFront;
           const receding = !other && R.quarter && a && !g.suit;
@@ -4545,7 +4569,7 @@ export class Squirrel {
           // The downhill edge of a level thigh can cross a sloping
           // floor even with the sole planted exactly on its mark.
           put(thigh, pivot, L.footA, {
-            sx: other ? -(1.152 + R.quarter * .275) : 1.152 - .213 * R.quarter,
+            sx: haunchX(other, R.quarter),
             sy: 1.145 + R.quarter * (other ? .206 : .096), srcRim: g.suit ? .28 : undefined,
           });
         }
@@ -4556,8 +4580,8 @@ export class Squirrel {
           c => paintFootFront(c, this.spec.fur, turn, g.suit, behind), 0, [this, turn, g.suit, behind], true);
         const otherFoot = !turn || !feet ? feet : st.redraw(92, 40, 46, 38, this.res,
           c => paintFootFront(c, this.spec.fur, -.32 * turn, g.suit), 0, [this, -.32 * turn, g.suit], true);
-        put(otherFoot, R.legF.heel, R.legF.footA, { sx: -(1 - .06 * turn), sy: 1 + .15 * turn });
-        put(feet, R.legN.heel, R.legN.footA, { sx: 1 + .35 * turn, sy: 1 + .11 * turn });
+        put(otherFoot, R.legF.heel, R.legF.footA, { sx: toeX(true,turn), sy: 1 + .15 * turn });
+        put(feet, R.legN.heel, R.legN.footA, { sx: toeX(false,turn), sy: 1 + .11 * turn });
       }
       tube(R.armF, rkF, undefined, o.hold && o.holdBoth ? null : pawF, -1, ovF >= 1 ? 1 : 0);
       tube(R.armN, rk, undefined, o.hold ? null : pawN, 1, ovN >= 1 ? 1 : 0);

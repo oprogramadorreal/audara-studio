@@ -1344,6 +1344,44 @@ if (project) {
   }
   const card = new Cutout(1.8, { res: .5 });
   const {overlaps, checkHands}=await import(guides);
+  // Front feet widen toward the nose. A solid can meet the toe
+  // even though the centre of the standing heel has not moved.
+  for (const face of [-1,1]){
+    const o={view:'front',face};
+    const turn={...POSE.stand,turn:1,lean:.158};
+    const sole=actor.joints(0,0,turn,o).soleN;
+    const edge=sole[0]+face*55;
+    const toe=new Solid([edge-2,sole[1]-14],[edge+2,sole[1]-8]);
+    const parts=actor.bounds(0,0,turn,o);
+    assert.ok(toe.crossings(parts).includes('footN'));
+    assert.ok(!toe.crossings(actor.bounds(0,0,{...turn,turn:0},o)).includes('footN'));
+    const wall=new Solid([face*139-3,-126],[face*139+3,-109]);
+    assert.ok(wall.crossings(parts).includes('flankN'));
+    // Gather a parcel on a stand. The approach can run backwards
+    // at release. Both hands arrive, with clearance under the cuffs.
+    const a=[face*277,-158],other=[-face*82,0],via=[-face*81,-72];
+    const stand=new Solid([face*236-51,-131],[face*236+51,0]);
+    let prev, caught=0;
+    for(let i=0;i<=240;i++){
+      const weight=smootherstep(0,1,i/240);
+      const p={...POSE.stand,turn:.71+.265*weight,lean:.14*weight,head:.13,
+        reachK:1+(.287+.407*weight)*weight,reachKF:1+(.286+.396*weight)*weight};
+      const q=grasp(actor,[0,0],p,actor.toolbox,a,o,{weight,via,other,lead:.274});
+      const j=actor.joints(0,0,q.pose,q.opts);
+      const body=actor.bounds(0,0,q.pose,q.opts);
+      assert.deepEqual(checkArms(j,prev,{step:.145}),[], 'gather '+i);
+      assert.deepEqual(checkHands(body),[]);
+      assert.deepEqual(stand.crossings(body),[]);
+      prev=j;
+      if(i===240){
+        close(dist(q.prop.pivot,j.grip),0);
+        close(dist(q.prop.point(other),j.gripF),0);
+      }
+      const raw=grasp(actor,[0,0],p,actor.toolbox,a,o,{weight,other});
+      if(stand.crossings(actor.bounds(0,0,raw.pose,raw.opts)).length)caught++;
+    }
+    assert.ok(caught>0);
+  }
   // The arm clears the resting paw before straightening across the
   // chest. Check the entire stroke, both hands, including a deep lean.
   assert.deepEqual(checkHands([{name:'pawF',a:[2,9],r:2},{name:'tipN',a:[2,8],r:1}]),

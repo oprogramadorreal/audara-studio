@@ -297,6 +297,7 @@ export function pin(
     weight = 1,
     tolerance = 0.5,
     normal,
+    via,
     clearance = 35 * Math.abs(o.scale ?? 1),
   }: {
     joint?: 'tip' | 'tipF' | 'grip' | 'gripF';
@@ -316,14 +317,22 @@ export function pin(
     wristLimit?: number;
     weight?: number;
     tolerance?: number;
+    /** For a finite support. Aim past the lip on the way in and
+     * out, with this offset from the target in drawing coordinates.
+     * Replaces the infinite plane clearance, retaining the pad angle. */
+    via?: Pt;
     normal?: Pt;
     clearance?: number;
   } = {}
 ): SqPose {
-  const at = 'normal' in target ? target.point : target;
+  const mark = 'normal' in target ? target.point : target;
   if ('normal' in target) normal ??= target.normal;
-  if (weight <= 0 && !normal) return p;
+  if (weight <= 0 && (!normal || via)) return p;
   weight = Math.max(0, Math.min(1, weight));
+  // Lead the wrist over the support, then bring the hand home.
+  // The grip and every socket coincide exactly at full weight.
+  const r = 1 - weight ** 4;
+  const at: Pt = via && r ? [mark[0] + r * via[0], mark[1] + r * via[1]] : mark;
   const far = joint === 'tipF' || joint === 'gripF';
   const handle = joint === 'grip' || joint === 'gripF';
   const len = normal ? Math.hypot(...normal) : 1;
@@ -368,7 +377,7 @@ export function pin(
     aim.weight = weight;
   }
   const result = !weight ? p : far ? { ...p, reachF: h.pt, reachFw: weight } : { ...p, reachN: h.pt, reachNw: weight };
-  if (normal && weight < 1) {
+  if (normal && !via && weight < 1) {
     const nx = normal[0] / len,
       ny = normal[1] / len;
     const j = actor.joints(...origin, result, o);
@@ -465,6 +474,11 @@ export interface GraspOptions {
   weight?: number;
   normal?: Pt;
   clearance?: number;
+  /** Offset the approaching hands from the handles, as in pin. */
+  via?: Pt;
+  /** -1..1. Positive starts the main hand first and lifts it last.
+   * Both hands still close on the same beat. */
+  lead?: number;
   /** 0..1 curl at full contact. */
   curl?: number;
 }
@@ -490,6 +504,8 @@ export function grasp(
     weight = 1,
     normal,
     clearance,
+    lead = 0,
+    via,
     curl = 0.8,
   }: GraspOptions = {}
 ) {
@@ -537,9 +553,11 @@ export function grasp(
   // toward each other, even when a wrist folds across the forearm.
   const edge = other && prop.point(other);
   const toward: Pt | undefined = edge && [edge[0] - prop.pivot[0], edge[1] - prop.pivot[1]];
+  const shift = other ? Math.min(1, Math.max(-1, lead)) * k * (1 - k) : 0;
   let solved = pin(actor, origin, hand, prop.pivot, opts, {
     joint: 'grip',
-    weight: k,
+    weight: k + shift,
+    via,
     toward,
     wristLimit,
     normal,
@@ -554,7 +572,8 @@ export function grasp(
     };
     solved = pin(actor, origin, both, edge, opts, {
       joint: 'gripF',
-      weight: k,
+      weight: k - shift,
+      via,
       toward: [-toward[0], -toward[1]],
       wristLimit,
       normal,
