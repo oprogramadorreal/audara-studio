@@ -1403,6 +1403,25 @@ try {
         }
       }
       if (DataUtils.fromHalfFloat(pale) > 0.157) throw Error('belly through sleeve: ' + DataUtils.fromHalfFloat(pale));
+      // A folded arm rolls out across the bib during a shrug.
+      // Even on a slim build the returning forearm keeps its full
+      // colour and width on the side nearest the cream.
+      const slim = card.actor({ ...N.CAST.amber, slim: .83 });
+      for (const face of [-1, 1]) {
+        const o = { view: 'front', face, light: false };
+        for (let i = 0; i <= 26; i++) {
+          const p = { ...N.mixPose(N.POSE.shrug, N.POSE.sitType, i / 32), turn: 1 };
+          st.begin(out);
+          card.draw(st, slim, p, o);
+          const arm = slim.bounds(0, 0, p, o).filter(k => k.name === 'forearmN');
+          for (let j = Math.ceil(.24 * arm.length); j < arm.length; j++) {
+            const k = arm[j]!;
+            const b = blue([k.a[0] - face * .83 * k.r, k.a[1]]);
+            if (DataUtils.fromHalfFloat(b) > .157) throw Error('lost forearm in shrug ' + [face, i, j]);
+          }
+          st.end();
+        }
+      }
       // In the other direction, the shoulder stays behind the bib
       // on the way up. A round cap used to cut into the cream here.
       for (const face of [-1, 1]) {

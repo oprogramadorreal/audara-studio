@@ -2465,7 +2465,12 @@ function frontShape(slim: number, walk = 0, tuck = 0): Path2D {
 function frontCream(slim: number, quarter: number, vest = false) {
   // the cream: a teardrop from the throat, about 0.6 of the shoulders at the chest and near half the haunches at the
   // belly, down to the floor between the hind paws. Keep the side smooth where a lifted shoulder reveals it.
-  const edge: Pt[] = [[40, -240], [45, -216], [48, -205], [54, -187], [51, -191], [56, -174], [54, -177], [56, -156], [59, -136], [62, -119], [65, -100], [65, -72], [58, -37], [47, -12], [42, 9], [43, 30]];
+  const edge: Pt[] = [
+    [42, -242], [39, -219], [43, -208], [48 + 3 * quarter, -198], [46 - quarter, -200],
+    [51 + quarter, -186], [50, -188], [51, -175], [51, -167],
+    [56, -155], [60, -136], [62, -119], [65, -100], [65, -72],
+    [58, -37], [47, -12], [42, 9], [43, 30],
+  ];
   // The belly rolls across the hidden leg. It is broad beneath the
   // chin and at the forepaws, then curves under toward the near foot.
   return smooth(slimX([...edge, ...edge.map(([x, y]) => [-x, y] as Pt).reverse()].map(([x, y]) => {
@@ -2474,7 +2479,9 @@ function frontCream(slim: number, quarter: number, vest = false) {
       ? 2 - 30 * smootherstep(-207, -104, y) - 10 * k - 23 * r
       : -8 + 25 * smootherstep(-207, -137, y) + 4 * k - 14 * r;
     const w = vest ? 1 - .48 * (1 - smootherstep(-162, -114, y)) : 1;
-    return [(x + q * quarter) * w, y];
+    const top = Math.sign(x) * quarter * (x < 0 ? 12 : 7)
+      * smootherstep(-252, -209, y) * (1 - smootherstep(-183, -142, y));
+    return [(x + q * quarter + top) * w, y];
   }), slim), true, .5);
 }
 // Slide the edge of the cream or vest under the forearm, leaving
@@ -2486,7 +2493,7 @@ function shoulderShift(
   body: { root: Pt; lean: number; sy: number; quarter: number }, vest: boolean
 ) {
   const c = Math.cos(body.lean), s = Math.sin(body.lean), q = body.quarter;
-  let shift = 0;
+  let shift = 0, top = Infinity, rise = Infinity, fall = Infinity;
   // Start inside the elbow. Interpolate the first centre so that
   // shortening the arm by one sample doesn't make the mask jump.
   const first = lerp(joint, knots.length - 1, .23);
@@ -2495,16 +2502,26 @@ function shoulderShift(
     const t = Math.max(0, first-i);
     const dx = lerp(n.x, next.x, t) - body.root[0], dy = lerp(n.y, next.y, t) - body.root[1];
     const reach = (i + t - first) / Math.max(1, knots.length - 1 - first);
-    const radius = lerp(14, Math.max(lerp(n.r, next.r, t), 21), smootherstep(0, .815, reach));
-    const u = out * (c * dx + s * dy), v = (c * dy - s * dx + radius) / body.sy;
+    const y = c * dy - s * dx, r = lerp(n.r, next.r, t);
+    // A full forearm crosses in front of the cream on the way out
+    // of a shrug. Reserving a wrist width here cut a hole in the arm.
+    const radius = lerp(vest ? 14 : r, Math.max(r, 21), smootherstep(0, .815, reach));
+    const u = out * (c * dx + s * dy), v = (y + radius) / body.sy;
     const belly = smootherstep(-157, -85, v);
     const width = vest ? 56 + 23 * out * q + 86 * smootherstep(-177, -71, v)
       : out > 0
         ? 63 + 5 * q + (8 + 43 * q) * belly + 37 * q * smootherstep(-200, -149, v) * (1 - belly)
         : 64 - 29 * q + (5 + 34 * q) * belly + 12 * q * smootherstep(-200,-146,v) * (1 - belly);
     shift = Math.min(shift, u - radius - width * slim);
+    // Keep the change in width above three supporting lines
+    // tangent to the returning forearm. In the inner elbow the
+    // fur can lap the upper arm but leaves the wrist alone.
+    const end = y - Math.sqrt(1.25) * r;
+    top = Math.min(top, y - r);
+    rise = Math.min(rise, end - .5 * u);
+    fall = Math.min(fall, end + .5 * u);
   }
-  return shift;
+  return { shift, top, rise, fall };
 }
 function paintFront(c: C2, f: FurPalette, slim: number, quarter = 0, walk = 0, vest = false) {
   const T = furTones(f), S = (pts: Pt[], t = 0.5) => smooth(slimX(pts, slim), true, t);
@@ -2526,18 +2543,25 @@ function paintFront(c: C2, f: FurPalette, slim: number, quarter = 0, walk = 0, v
     [.75, mixs(T.cream, T.creamPlane, .21)],
     [1, mixs(T.creamPlane, T.cream, .17)],
   ]);
+  // Follow the chin round. The far side of the ruff takes the
+  // reflected colour of the shoulder. A curl catches light at the edge.
   c.save();
-  c.clip(S([[-72,-255], [82,-256], [61,-207-14*quarter], [27,-192-13*quarter], [0,-180-11*quarter], [-59,-207-11*quarter]], .13));
-  gradL(c, 0, -231, 0, -178, [[0, mixs(T.creamPlane,T.cream,.24)], [1, mixs(T.creamPlane, T.cream, .56)]]);
+  c.scale(slim, 1);
+  gradL(c, -9, -129, -66, -151, [[0, css(T.creamPlane, 0)], [1, css(T.creamPlane, .07 + .36 * quarter)]]);
+  c.fillStyle = css(T.creamLit, .15 + .12 * quarter);
+  c.fill(new Path2D('M-28 -218 Q-59 -182 -45 -135 Q-44 -159 -37 -169 Q-40 -160 -34 -141 Q-27 -167 -18 -179 Q-23 -183 -28 -218'));
+  c.translate(6 * quarter, -10 * quarter);
+  c.clip(new Path2D('M-95 -259 H100 V-220 Q56 -212 4 -183 L0 -180 Q-19 -192 -51 -201 Q-37 -198 -30 -192 Q-47 -198 -95 -210Z'));
+  gradL(c, 0, -231, 0, -178, [[0, mixs(T.creamPlane, T.cream, .2)], [.58, mixs(T.creamPlane, T.cream, .54)], [1, mixs(T.creamPlane, T.cream, .68)]]);
   c.restore();
   c.fillStyle = css(T.creamPlane, .42 * (1 - .84 * quarter));
   c.fill(new Path2D('M-111 -150 C-47 -88 -76 -17 0 -17 C76 -17 47 -88 111 -150 V48 H-111Z'));
-  c.fillStyle = css(T.creamLit, .75);
+  c.fillStyle = css(T.creamLit, .45);
   c.fill(S([[52, -213], [39, -155], [42, -165], [36, -133], [49, -151], [49, -141], [64, -177], [70, -215]], .35));
   c.fillStyle = css(T.creamLit, .23 * quarter); c.fill(ell(8 * quarter, -109, 57 * slim, 69));
   if (quarter) {
     c.save(); c.scale(slim,1);
-    c.fillStyle = css(T.creamLit,.91*quarter);
+    c.fillStyle = css(T.creamLit, .5 * quarter);
     c.fill(new Path2D('M61 -211 Q60 -185 40 -167 L47 -184 L32 -158 Q37 -169 39 -182 Q32 -178 28 -166 Q42 -204 29 -225 L56 -225Z'));
     c.fillStyle = css(T.creamPlane, .52 * quarter);
     c.fill(new Path2D('M-89 -85 Q-64 -35 -6 -43 C45 -43 59 -79 74 -163 L100 30 H-90Z'));
@@ -5326,7 +5350,7 @@ export class Squirrel {
           const joint = paintSleeve(c, this.spec.fur, !!g.suit, A, K, front, out, part,
             !back && (front || out > 0) && !g.suit && !g.vest && !!P2.body && part !== 2, R.quarter);
           if (front && !g.suit && part !== 2 && P2.front && P2.body) {
-            const shift = shoulderShift(K, joint, out, this.slim, R, !!g.vest);
+            const { shift, top, rise, fall } = shoulderShift(K, joint, out, this.slim, R, !!g.vest);
             if (shift > -185 * this.slim) {
               c.save();
               c.globalCompositeOperation = 'destination-out';
@@ -5334,7 +5358,31 @@ export class Squirrel {
               c.clip(frontShape(this.slim));
               c.translate(R.quarter * (g.vest ? 23 : 29) * this.slim + out * shift, 0);
               c.fillStyle = '#000';
-              c.fill(g.vest ? vestPanels(this.slim) : frontCream(this.slim, R.quarter));
+              const mask = g.vest ? vestPanels(this.slim) : frontCream(this.slim, R.quarter);
+              if (!g.vest && A.hang > .65) {
+                // The chest opens over the inside of the shoulder
+                // as the elbow folds underneath it. Clip against the
+                // three tangents in the same unscaled frame as the arm.
+                const fold = smootherstep(.46, .99, -out * Math.cos(A.a2)) * smootherstep(.65, .7, A.hang);
+                const edge = shift * (1 - fold);
+                if (edge > shift) {
+                  c.save();
+                  c.translate(out * (edge - shift), 0);
+                  c.clip(mask);
+                  c.translate(-R.quarter * 29 * this.slim - out * edge, 0);
+                  c.scale(out, 1 / R.sy);
+                  c.beginPath();
+                  c.moveTo(-256, -330);
+                  c.lineTo(-256, fall + 128);
+                  c.lineTo(2 * (fall - top), top);
+                  c.lineTo(2 * (top - rise), top);
+                  c.lineTo(256, rise + 128);
+                  c.lineTo(256, -330);
+                  c.fill();
+                  c.restore();
+                }
+              }
+              c.fill(mask);
               c.restore();
             }
           }
@@ -5383,7 +5431,8 @@ export class Squirrel {
     // (the arm's shape as rounds a little under its knots and its paw; `far`: how much further down they fall)
     const castRounds = (A: ArmSolved, far = 1) => {
       const K = spine(A), m = K.length - 1;
-      const fold = front ? smootherstep(.55, .7, A.hang) * (1 - R.quarter) : 0;
+      const tucked = front ? smootherstep(.55, .7, A.hang) : 0, fold = tucked * (1 - R.quarter);
+      // A shoulder hidden by the ruff casts no shadow on it.
       // Project each circle once, not once for every receiver.
       const cs: { x: number; y: number; r: number }[] = [];
       const add = (u: number, v: number, r: number) => {
@@ -5391,7 +5440,7 @@ export class Squirrel {
         cs.push({ x: q.x, y: q.y, r: Math.max(.5, r * s * q.s) });
       };
       for (let i = 0; i <= m; i += 2) {
-        const n = K[i]!, e = smootherstep(ARM_CAST.from[0] + .214 * fold, ARM_CAST.from[1] + .11 * fold, i / Math.max(1, m));
+        const n = K[i]!, e = smootherstep(ARM_CAST.from[0] + .214 * tucked, ARM_CAST.from[1] + .11 * tucked, i / Math.max(1, m));
         if (e < .02) continue;
         // The elbow is high above the knee. As the forearm rolls over
         // the belly the fingers are closer to it, shortening the cast.
@@ -5399,7 +5448,7 @@ export class Squirrel {
         add(
           n.x + (front ? (A === R.armF ? 1 : -1) * .176 * over : ARM_CAST.dx) * e * n.r,
           n.y + (ARM_CAST.dy + .26 * over + .15 * fold * smootherstep(.46, .94, i / m)) * far * e * n.r,
-          n.r
+          n.r * (1 - tucked * (1 - smootherstep(.34, .58, i / m)))
         );
       }
       const aP = wristAngle(p, o, A, A === R.armN);
@@ -5409,7 +5458,7 @@ export class Squirrel {
       // rounded shadow, widening towards the hand.
       for (const [t, r] of ARM_CAST.paw) {
         const tail = fold * smootherstep(12, 26, t);
-        add(u + dx * (t - 11 * tail) + (A === R.armF ? -1 : 1) * (16 * fold - 10 * tail), v + dy * (t - 9 * tail), r + (5.9 + .105 * t) * fold);
+        add(u + dx * (t - 11 * tail) + (A === R.armF ? -1 : 1) * (16 * fold - 10 * tail), v + dy * (t - 9 * tail), r + (4.4 + .091 * t) * fold);
       }
       return cs;
     };
