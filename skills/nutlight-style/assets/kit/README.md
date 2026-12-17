@@ -316,7 +316,9 @@ c.restore()
   Use it even under a mirror or skew. See the [keyboard example](contacts.md#marks-inside-a-painting).
 - `pin(actor, origin, pose, mark, o, {weight})` puts a fingertip on a mark. Pass a
   `Solid.surface` or an `Attachment.edge` to guard the approach. Add `pad:true` to curl the
-  fingers down on the surface. In profile the torso follows the first pad,
+  fingers down on the surface. `armN.curl` or `armF.curl` rolls the fingers from an arch (03)
+  to a closed grip on the rim (06) while the middle fingertip stays planted.
+  In profile the torso follows the first pad,
   keeping the heels still. In profile and from behind, reaching forward over
   a desk brings the elbow toward the viewer so the sleeve can clear the lip.
   For a raised mark above the desk pass `support: deskEdge` with the pad.

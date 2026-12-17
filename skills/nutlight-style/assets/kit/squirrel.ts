@@ -233,7 +233,9 @@ export interface ArmAngles {
   sh: number; el: number; rot?: number; ab?: number;
   /** Lower a resting forearm from the chest toward the belly (0..1). */
   relax?: number;
-  /** Fingers curved over keys (0..1). typing() sets it for each stroke. */
+  /** Fingers curved over keys (0..1). typing() sets it for each stroke.
+   * On a surface, 0 arches the fingers and 1 curls them over the edge
+   * without displacing the fingertip. */
   curl?: number;
   /** From the front, bend the elbow for a reach across the chest.
    * Keep the same bend for the whole gesture. Free poses ignore it. */
@@ -2709,36 +2711,32 @@ const CONTACT_CORE = { ry: 7.5, feather: 5, alpha: 1, dark: 0.3 };
 // middle finger meets the plane at [PAD, PAD]. In the wrist frame
 // that's straight along +X. Reverse the order on the other hand to
 // keep the contour winding the same all the way into the pose.
-const PAD_FWD: Pt[] = (
-  [
-    [-13, -9],
-    [-6, -15],
-    [4, -14],
-    [13, -16],
-    [30, -18],
-    [47, -3],
-    [46, 10],
-    [45, 16],
-    [41, 6],
-    [31, 1],
-    [40, 7],
-    [43, PAD],
-    [PAD, PAD],
-    [19, PAD],
-    [25, 4],
-    [6, 10],
-    [19, 22],
-    [1, 23],
-    [-3, 20],
-    [-8, 14],
-    [-11, 8],
-    [-13, 5],
-    [-17, 1],
-    [-17, -5],
-    [-13, -9],
-  ] as Pt[]
-).map(([x, y]) => [(x + y) * Math.SQRT1_2, (y - x) * Math.SQRT1_2]);
-const PAD_REV: Pt[] = PAD_FWD.map(([x, y]): Pt => [x, -y]).reverse();
+function padShape(fingers: Pt[]) {
+  const outline: Pt[] = [
+    [-13, -9], [-6, -15], [4, -14], ...fingers,
+    [-8, 14], [-11, 8], [-13, 5], [-17, 1], [-17, -5], [-13, -9],
+  ];
+  const forward = outline.map(([x, y]): Pt => [(x + y) * Math.SQRT1_2, (y - x) * Math.SQRT1_2]);
+  return { forward, reverse: forward.map(([x, y]): Pt => [x, -y]).reverse() };
+}
+const ARCHED_PAD = padShape([
+  [13, -16],
+  [30, -18], [47, -4], [46, 12],
+  [45, 18], [41, 10], [32, 3],
+  [41, 13], [38, PAD], [PAD, PAD],
+  [20, PAD], [25, 4], [8, 10],
+  [14, 22], [1, 22], [-3, 19],
+]);
+// Curled over a rim, the outer fingers come down on either
+// side of the middle one. Its contact and tangent stay put.
+const CLOSED_PAD = padShape([
+  [13, -16],
+  [31, -18], [47, -3], [46, 14],
+  [45, 21], [39, 22], [35, 19],
+  [34, 23], [29, PAD], [PAD, PAD],
+  [21, PAD], [20, 22], [20, 20],
+  [12, 30], [10, 14], [-3, 17],
+]);
 
 /** The exposed edge always goes through (tipLength, 0). The same three
  * fingers can hang loose, reach for a switch or curl onto keys like 03. */
@@ -2746,10 +2744,11 @@ function pawOutline(paw: Pick<Path2D, 'moveTo' | 'bezierCurveTo'>, point: number
   const d = clamp(point), k = clamp(curl) * (1 - d);
   const v = (rest: number, tap: number, keys = rest) => lerp(rest, tap, d) + (keys - rest) * k;
   const flat = clamp(Math.abs(pad)),
-    curve = pad < 0 ? PAD_REV : PAD_FWD;
+    curve = pad < 0 ? ARCHED_PAD.reverse : ARCHED_PAD.forward,
+    closed = pad < 0 ? CLOSED_PAD.reverse : CLOSED_PAD.forward;
   const blend = (x: number, y: number, j: number): Pt => {
-    const q = curve[j]!;
-    return [lerp(x, q[0], flat), lerp(y, q[1], flat)];
+    const q = curve[j]!, b = closed[j]!;
+    return [lerp(x, lerp(q[0], b[0], k), flat), lerp(y, lerp(q[1], b[1], k), flat)];
   };
   let i = 1;
   const shape = !flat
@@ -2897,43 +2896,66 @@ function paintPaw(c: C2, f: FurPalette, point: number, curl = 0, pad = 0, wrap =
   c.lineWidth = 2.51;
   c.strokeStyle = edge;
   c.stroke(paw);
-  c.save();
-  c.globalAlpha *= 1 - flat;
-  if (d > 0) {
+  if (d > 0 && flat < 1) {
     const shine = c.createLinearGradient(-9, 0, 38, 0);
     shine.addColorStop(0, css(T.rim, 0));
     shine.addColorStop(0.37, css(T.rim, 0.51 * d));
     shine.addColorStop(1, css(T.rim, 0));
+    c.save();
+    c.globalAlpha *= 1 - flat;
     c.strokeStyle = shine;
     c.lineWidth = 5;
-    c.save();
     c.clip(new Path2D('M-8 -23H42V-8H-8Z'));
     c.stroke(paw);
     c.restore();
   }
   c.fillStyle = line;
-  c.fill(wedge([v(14.4, 15, 10), v(-3.8, 6, -17)], [v(29, 21, 26), v(-1, 3, -17)], [v(35.5, 34, 37), v(-6, 4, -5)], 2.22, .72));
-  c.fill(wedge([v(15.3, 18, 12), v(9.4, 10, -10)], [v(27, 25, 26), v(11.44, 15, -9)], [v(35, 28, 32), v(6.8, 15, 7)], 2.7, .69));
-  if (k) {
-    c.fillStyle = css(line, k);
+  const outer: [Pt, Pt, Pt] = [
+    [v(14.4, 15, 10), v(-3.8, 6, -17)],
+    [v(29, 21, 26), v(-1, 3, -17)],
+    [v(35.5, 34, 37), v(-6, 4, -5)],
+  ];
+  const inner: [Pt, Pt, Pt] = [
+    [v(15.3, 18, 12), v(9.4, 10, -10)],
+    [v(27, 25, 26), v(11.44, 15, -9)],
+    [v(35, 28, 32), v(6.8, 15, 7)],
+  ];
+  if (flat) {
+    // Turn the two creases over with their fingers as the hand
+    // settles. Crossfading two drawings would leave four lines.
+    const turn = (p: Pt, x: number, y: number) => {
+      p[0] = lerp(p[0], (x + y) * Math.SQRT1_2, flat);
+      p[1] = lerp(p[1], (pad < 0 ? x - y : y - x) * Math.SQRT1_2, flat);
+    };
+    const far = pad < 0 ? inner : outer, near = pad < 0 ? outer : inner;
+    turn(far[0], 20 + 3 * k, -6 + 4 * k);
+    turn(far[1], 27 + 9 * k, -5 + 7 * k);
+    turn(far[2], 33 + 2 * k, 5 + 16 * k);
+    turn(near[0], 11 - k, 2 + 3 * k);
+    turn(near[1], 26 - 6 * k, 1 + 5 * k);
+    turn(near[2], 32 - 12 * k, 25 - 2 * k);
+  }
+  c.fill(wedge(...outer, 2.22, .72));
+  c.fill(wedge(...inner, lerp(2.7, 2.2, flat), lerp(.69, .81, flat)));
+  if (k && flat < 1) {
+    c.fillStyle = css(line, k * (1 - flat));
     c.fill(wedge([10, -2], [21, -1], [24, 15], 1.8, 0.77));
-    c.fillStyle = css(T.lit, 0.74 * k);
+    c.fillStyle = css(T.lit, .74 * k * (1 - flat));
     c.fill(wedge([-7, -17], [15, -28], [31, -13], 3.4));
   }
-  c.restore();
   if (flat > 0) {
     c.save();
     c.globalAlpha *= flat;
     if (pad < 0) c.scale(1, -1);
     c.rotate(-Math.PI / 4);
-    c.fillStyle = line;
-    c.fill(wedge([18, -6], [26, -4], [33, 3], 1.86, 0.63));
-    c.fill(wedge([13, .3], [26, -1], [34, 23], 1.93, .91));
-    c.fillStyle = css(T.crease, .785);
-    c.fill(new Path2D('M10 1 C25 1 30 11 34 25 L15 28 L15 17 Q1 28 -7 17 Q10 24 6 10 Q13 9 10 1Z'));
-    c.fillStyle = css(T.rim, .747);
+    const fold = new Path2D('M-13 17 Q1 20 8 10');
+    fold.bezierCurveTo(17, 4 + 5 * k, 24 - 10 * k, 8 + 8 * k, 32 - 17 * k, 25);
+    fold.lineTo(-4, 26); fold.closePath();
+    c.fillStyle = css(T.crease, .84 - .57 * k);
+    c.fill(fold);
+    c.fillStyle = css(T.rim, .71 - .5 * k);
     // End the glint before the palm fades into the wrist.
-    c.fill(wedge([1, -9], [23, -24], [42, -4], 4.68));
+    c.fill(wedge([1, -11], [24, -23], [42, -4], 4.45));
     c.restore();
   }
   c.restore();

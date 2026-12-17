@@ -1967,14 +1967,24 @@ if (project) {
       // Separate the target in the air from the surface below.
       const hover = 11*Math.sin(t*6)**2*(1-w);
       const raised = offsetEdge(edge,hover);
-      const pose = pin(actor,A,base,raised,o,{weight:w,pad:true,joint,brace:false,support:edge});
+      const curl = smootherstep(.39, .61, t), hand = 'arm'+id;
+      const p = {...base, [hand]:{...base[hand], curl}};
+      const pose = pin(actor,A,p,raised,o,{weight:w,pad:true,joint,brace:false,support:edge});
       const {joints:j,parts} = actor.guides(...A,pose,o);
       const arm=armOf(j,id);
       const sleeve = parts.filter(q=>q.name.endsWith(id)&&/arm|paw|finger/.test(q.name));
       assert.deepEqual(desk.crossings(sleeve),[]);
       assert.deepEqual(checkArms(j,prev),[]);
       assert.ok(arm.elbow*face<=.001 && arm.fore<58*k*o.scale+.1);
-      if(w===1)close(dist(j[joint],pos),0);
+      if(w===1){
+        close(dist(j[joint],pos),0);
+        // The outer fingers roll down while the middle one stays planted.
+        const [nx,ny] = edge.normal;
+        const fingers = sleeve.find(part=>part.name==='finger'+id).outline;
+        const gap = Math.min(...fingers.map(([u,v])=>(u-pos[0])*nx+(v-pos[1])*ny));
+        if(!curl)assert.ok(gap>2);
+        if(curl===1)assert.ok(gap>=0 && gap<1.5);
+      }
       if(prev)assert.ok(dist(j[joint],prev[joint])<5);
       prev=j;
     }
