@@ -3118,7 +3118,6 @@ function paintSleeve(
   };
   const r = knots[joint]!.r;
   c.save();
-  c.clip(hull);
   if (!suit) {
     // A single plane under the limb, and one uninterrupted lighter
     // mass above it. Let the tones meet at the wrist and at the root.
@@ -3133,7 +3132,12 @@ function paintSleeve(
     border.addColorStop(.84,mixs(T.crease,ink,.27));
     border.addColorStop(.97,T.plane);
     border.addColorStop(1,T.mid);
-    flood(border);
+    // Paint the opaque base directly. Filling a gradient rectangle
+    // through this clip can compile a new GPU pipeline mid-gesture
+    // when the outline starts folding back over itself.
+    c.fillStyle = border;
+    c.fill(hull);
+    c.clip(hull);
     c.save();
     c.clip(limbShape(knots,0,m,front ? 1.43 : 1.14));
     // Start at the centre and hold the colour for six units. A
@@ -3233,6 +3237,7 @@ function paintSleeve(
     c.restore();
     c.restore();
   } else {
+    c.clip(hull);
     // Reflected light travels along the outer sleeve. The patch
     // stays behind a folded forearm.
     const g = c.createLinearGradient(x, y, ex, ey);
@@ -4511,45 +4516,38 @@ export class Squirrel {
       else breast = st.redraw(chest.w, chest.h, chest.ax * chest.w, chest.ay * chest.h, this.res,
         c => paintFront(c, this.spec.fur, this.slim, R.quarter, stride), chest.rim, [chest, R.quarter, stride]);
     }
-    const armCast = (arts: (Art | undefined)[], A: ReturnType<Squirrel['solve']>['armN'], k: number) => {
+    // The vertex shader crops to the window without changing a
+    // bent tail's UVs. Use the same receiver for fur and costume.
+    const castOn = (
+      a: Art, at: Pt, rot: number, sx: number, sy: number,
+      circles: ReturnType<typeof castRounds>, color: Col, alpha: number, inset = 0, bend = 0
+    ) => {
+      const X = x + face * at[0] * s, Y = y + at[1] * s;
+      for (const ci of circles) {
+        const q = P(x + face * ci.x * s, y + ci.y * s, d1);
+        st.sprite(a, X, Y, {
+          ...base, rot: face * rot, sx: face * sx * s, sy: sy * s, bend: face * bend,
+          tint: color, alpha, rim: 0, sourceRim: 0,
+          clip: { x: q.x, y: q.y, r: Math.max(0.5, ci.r * s * q.s - inset), feather: 1 },
+        });
+      }
+    };
+    const armCast = (arts: (Art | undefined)[], A: ArmSolved, k: number) => {
       const kS = unflat * smootherstep(0.6, 1, o.alpha ?? 1) * (A === R.armN ? 1 - smootherstep(0, .4, tuck) : 1);
       if (sceneClip || sil || kS <= 0.01) return;
       const cs = castRounds(A, k);
       for (const a of arts) {
         if (!a) continue;
-        const W = a.w + 2 * a.pad, H = a.h + 2 * a.pad;
-        // (the fur's rounds a little smaller under what the character wears, whose own rounds then cover their soft edge: drawn
-        // the same size, a hair of dark fur showed round each on a vest)
-        const fur = a === P2.body || a === P2.back || a === breast, in1 = fur && arts.some((b) => b && b !== a) ? 1.5 : 0;
-        for (const ci of cs) {
-          // (the circle in the art's own frame: only that part of the art is drawn)
-          const l = rotP([ci.x - R.root[0], ci.y - R.root[1]], -R.lean), u = (l[0] + a.ax * a.w + a.pad) / W, v = (l[1] / R.sy + a.ay * a.h + a.pad) / H, du = (ci.r + 2) / W, dv = (ci.r / R.sy + 2) / H;
-          if (u + du <= 0 || u - du >= 1 || v + dv <= 0 || v - dv >= 1) continue;
-          const q = P(x + face * ci.x * s, y + ci.y * s, d1);
-          st.sprite(a, x + face * R.root[0] * s, y + R.root[1] * s, {
-            ...base, rot: face * R.lean, sx: face * s, sy: R.sy * s, tint: mul(fur ? armCastTint(this.spec.fur) : ARM_CAST.gear), alpha: kS * (o.alpha ?? 1), rim: 0, sourceRim: 0,
-            crop: [clamp(u - du), clamp(v - dv), clamp(u + du), clamp(v + dv)], clip: { x: q.x, y: q.y, r: Math.max(0.5, ci.r * s * q.s - in1), feather: 1 },
-          });
-        }
+        // Keep the shadow on the fur just inside a vest's soft edge.
+        const fur = a === P2.body || a === P2.back || a === breast, inset = fur && arts.some((b) => b && b !== a) ? 1.5 : 0;
+        castOn(a, R.root, R.lean, 1, R.sy, cs, mul(fur ? armCastTint(this.spec.fur) : ARM_CAST.gear), kS * (o.alpha ?? 1), inset);
       }
     };
-    // the same shadow on the tail, where an arm lies over it from the front (a shrug's far arm, a cheer's): the tail is
-    // the fur's own tone, so an arm over it reads by the shadow under it, as it does on the body. The tail's art drawn
-    // again a step darker inside each round, placed exactly as the tail is: on the backdrop it draws nothing, and the
-    // body, drawn after, covers what falls behind it. Only the rounds near the tail are drawn.
-    const armCastTail = (A: ReturnType<Squirrel['solve']>['armN'], k: number, rot: number, sx: number, sy: number) => {
+    const armCastTail = (A: ArmSolved, k: number, rot: number, sx: number, sy: number) => {
       const kS = unflat * smootherstep(0.6, 1, o.alpha ?? 1), a = P2.tail;
       if (!a || sceneClip || sil || kS <= 0.01) return;
-      const reach = Math.hypot(a.w, a.h) * Math.max(sx, sy);
-      for (const ci of castRounds(A, k, ARM_CAST.tail)) {
-        const l = rotP([ci.x - R.tailBase[0], ci.y - R.tailBase[1]], -rot);
-        if (l[0] / sx > a.w * (1 - a.ax) + ci.r || l[0] / sx < -a.w * a.ax - ci.r || l[1] / sy > a.h * (1 - a.ay) + ci.r || l[1] / sy < -a.h * a.ay - ci.r || Math.hypot(l[0], l[1]) > reach) continue;
-        const q = P(x + face * ci.x * s, y + ci.y * s, d1);
-        st.sprite(a, x + face * R.tailBase[0] * s, y + R.tailBase[1] * s, {
-          ...base, rot: face * rot, sx: face * sx * s, sy: sy * s, bend: p.tailBend ? face * p.tailBend : undefined, tint: mul(armCastTint(this.spec.fur)), alpha: kS * (o.alpha ?? 1), rim: 0, sourceRim: 0,
-          clip: { x: q.x, y: q.y, r: Math.max(0.5, ci.r * s * q.s), feather: 1 },
-        });
-      }
+      castOn(a, R.tailBase, rot, sx, sy, castRounds(A, k, ARM_CAST.tail),
+        mul(armCastTint(this.spec.fur)), kS * (o.alpha ?? 1), 0, p.tailBend);
     };
     // 0 the contact shadow, under it all (profile and front, on the ground or a seat)
     // (and none for a bake whose body was dropped: a second pass that draws only an arm over a prop)

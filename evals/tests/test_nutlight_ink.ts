@@ -587,6 +587,37 @@ try {
         st.end();
       }
       if (paints !== 6) throw Error('repainted a held sleeve');
+      // The inside and outside of a round window reconstruct the
+      // original, including the coloured stripes across a bending tip.
+      // Cutting the quad itself to the window used to change the UVs.
+      const stripes = N.bake(180, 217, (c) => {
+        c.fillStyle = '#397bd4';
+        c.fillRect(0, 0, 180, 217);
+        c.fillStyle = '#f99131';
+        for (let x = 2; x < 180; x += 9) c.fillRect(x, 0, 4, 217);
+      });
+      const testRT = makeRT(163, 160);
+      const readClip = (bend: number, side?: boolean) => {
+        const clip = side == null ? null : { x: 58, y: 63, r: 31, feather: 2, outside: side };
+        st.begin(out).target(testRT);
+        st.sprite(stripes, 80, 129, { screen: true, anchor: [0.43, 0.92], rot: -0.175, sx: -1, bend, clip });
+        st.end();
+        const { width, height } = testRT;
+        const a = new Uint16Array(width * height * 4);
+        renderer.readRenderTargetPixels(testRT, 0, 0, width, height, a);
+        return a;
+      };
+      for (const bend of [0, -0.47, 0.52, 0.02]) {
+        const ref = readClip(bend), a = readClip(bend, false), b = readClip(bend, true);
+        let error = 0, shown = 0;
+        const f = DataUtils.fromHalfFloat;
+        for (let i = 0; i < a.length; i++) {
+          if (i % 4 === 3 && a[i]) shown++;
+          error += Math.abs(f(a[i]) + f(b[i]) - f(ref[i]));
+        }
+        if (shown < 3000 || error / shown > 0.006) throw Error('sprite clip changed the grid ' + [bend, error, shown]);
+      }
+      testRT.dispose();
       // Put a bright blue card between the sleeves and palms. It
       // should be visible in the middle, never through either wrist.
       const sign = N.bakeAt(280, 126, 140, 63, (c) => {

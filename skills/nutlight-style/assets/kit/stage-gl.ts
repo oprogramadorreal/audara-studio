@@ -127,8 +127,32 @@ out vec2 vUV; out vec2 vPx; out vec4 vCol; out vec4 vFx; out vec2 vRim; out vec3
 out vec4 vLit; out vec4 vLitC; out vec4 vLitR; out vec4 vMit; out vec4 vMitC; out vec4 vMitR;
 void main() {
   vec2 q = position.xy;
-  vec2 p = iC + iAx * q.x + iAy * q.y;
   float kap = iRim.z;
+  if (iClip.z > 0.0) {
+    // Restrict geometry to the circular window. One paw used to
+    // shade a whole tail for every little patch of its shadow.
+    vec2 halfSize = max(vec2(length(iAx),length(iAy)),vec2(1e-6));
+    vec2 v = iClip.xy - iC;
+    vec2 centre = vec2(dot(v,iAx), dot(v,iAy)) / halfSize;
+    float r = iClip.z + max(0.5, iClip.w) + 0.5;
+    if (kap == 0.0) {
+      q = clamp(q,(centre-r)/halfSize,(centre+r)/halfSize);
+    } else {
+      // Collapse only *whole* rows outside the window. Resizing the
+      // mesh changes UVs through a bend and leaves a moving fringe.
+      // Bound the shift along iAy with |sin(t)| <= |t| and
+      // |t - sin(t)| <= |t|³/6. Include a pivot outside the crop.
+      float maxS = halfSize.y * (1.0 + abs(iRimC.w));
+      float maxX = halfSize.x * (1.0 + abs(iRim.w));
+      float t = abs(kap) * maxS;
+      float d = r + t * (maxX + t * maxS / 6.0);
+      const float steps = 0.5 * ${SPRITE_ROWS}.0;
+      float k = steps / halfSize.y;
+      q.y = clamp(q.y, floor((centre.y - d)*k)/steps, ceil((centre.y + d)*k)/steps);
+    }
+    q = clamp(q, -1.0, 1.0);
+  }
+  vec2 p = iC + iAx * q.x + iAy * q.y;
   if (kap != 0.0) {
     vec2 pv = vec2(iRim.w, iRimC.w);
     float sg = pv.y >= 0.0 ? -1.0 : 1.0, yq = (q.y - pv.y) * sg;
