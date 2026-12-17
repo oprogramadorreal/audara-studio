@@ -1629,8 +1629,9 @@ const cheekLit = (e: EyeSpot, inner: 1 | -1) => ell(e.x - inner * 5, e.y + 0.62 
 /** The nose at G's yaw (reference 01: a rounded heart, deeper than a flat triangle, its point running into the
  * philtrum): turned, its near side stays whole and its far side shortens, never sheared (reference 02). */
 function nosePath(G: FaceGeo): Path2D {
-  const N = G.nose, k = N.w / 31, far = lerp(1, 0.42, Math.pow(G.ps, 1.5));
-  const P = (x: number, y: number): Pt => [N.x + (x < 0 ? x : x * far) * k + (y > 8 ? 3 * G.ps : 0), N.y + y];
+  const profile = smootherstep(54, 90, G.yaw);
+  const N = G.nose, k = N.w / 31 * (1 - .09 * profile), far = lerp(1, 0.42, Math.pow(G.ps, 1.5));
+  const P = (x: number, y: number): Pt => [N.x + (x < 0 ? x : x * far) * k + (y > 8 ? 3 * G.ps * (1 - .8 * profile) : 0), N.y + y * (1 - .19 * profile)];
   return smooth([P(-15.5, -3.5), P(-9.5, -8), P(0, -8.9), P(9.5, -8), P(15.5, -3.5), P(10.4, 4.3), P(0, 9.5), P(-10.4, 4.3)], true, 0.62);
 }
 /** One contour from cheek to chin. The pad widens under the near eye
@@ -1642,8 +1643,15 @@ function lowerFace(G: FaceGeo) {
   const x = G.nose.x - 11 * p, y = G.nose.y - 8.8 + 6.7 * turn;
   const path = new Path2D();
   path.moveTo(x, y);
-  path.bezierCurveTo(lerp(x, left, .58), y - 1 + 3 * turn, left, -60 + 8 * turn + .83 * G.drop, left, -33 + 3 * turn + .51 * G.drop);
-  path.bezierCurveTo(left, -12, lerp(left, 28 * p, .47), 1.7, 28 * p, 1.7 + 1.5 * turn);
+  // At the side the gaze moves past the jaw. Turn the cream back
+  // under the cheek before the eye can drag it into a vertical seam.
+  const side = smootherstep(.68, .995, p);
+  const u = lerp(left, 14, side), v = -33 + 3 * turn + .51 * G.drop + 15 * side;
+  path.bezierCurveTo(
+    lerp(lerp(x, left, .58), x - 22, side), y - 1 + 3 * (turn + side),
+    u + 16 * side, -60 + 8 * turn + .83 * G.drop + 22 * side, u, v);
+  path.bezierCurveTo(u - 16 * side, -12 + 12 * side,
+    lerp(lerp(left, 28 * p, .47), 3, side), 1.7, 28 * p, 1.7 + 1.5 * turn);
   path.bezierCurveTo(right - 24, 1.7 + 1.5 * turn, right, -15, right, -33);
   path.bezierCurveTo(right, -54 + .68 * G.drop, lerp(x, right, .57), y - 3, x, y);
   return path;
@@ -1873,6 +1881,7 @@ function paintEyesAt(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, glas
   const blink = clamp((1 - p.eye) / LIDS.shut);
   const wide = 1 + 0.1 * clamp(ex.wide) + 0.6 * Math.max(0, p.eye - 1);
   const turnEye = smootherstep(0, 49, G.yaw);
+  const profile = smootherstep(53, 86, G.yaw);
   // A downward glance (08) brings the brow down onto the patch and
   // tucks the light under the lid. Keep an acted furrow in charge.
   const down = turnEye * smootherstep(-.02, .596, ex.lookY) * (1 - clamp(Math.abs(ex.slant) + .78 * Math.abs(ex.asym)));
@@ -1898,7 +1907,7 @@ function paintEyesAt(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, glas
     const bottom = lerp(26.68 + .23 * turnEye - 23 * lift - 17 * smootherstep(.24, .64, lift), y + apex, shut);
     const corner = lerp(6 + 7 * lift + 8 * heavy, y, shut);
     const w = lerp(29.91 - .61 * turnEye, 23, shut);
-    const tucked = (1 - shut) * (1 - lift) * (j ? 0 : turnEye);
+    const tucked = (1 - shut) * (1 - lift) * (j ? 0 : turnEye * (1 - .74 * profile));
     // Cubics meet at the corners. A narrow highlight in the brown iris rolls
     // out of sight under the lid, without moving the whole eye across the face.
     const pad = .82 * tucked * Math.max(0,bottom - corner);
@@ -1940,8 +1949,8 @@ function paintEyesAt(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, glas
     c.fillStyle = mixs(f.lid, f.eye, .86); c.fill(lid);
     // The inside corner rolls onto the cheek before the outside,
     // leaving the last bit of iris held by a taper of ink.
-    if (tucked) {
-      c.save(); c.globalAlpha *= tucked;
+    if (tucked && profile < 1) {
+      c.save(); c.globalAlpha *= tucked * (1 - profile);
       const tip = new Path2D();
       const h = corner - slant + pad;
       tip.moveTo(w, h - 3);
@@ -1950,7 +1959,7 @@ function paintEyesAt(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, glas
       tip.quadraticCurveTo(w - 1.25, h - .3, w, h - 3);
       c.fill(tip); c.restore();
     }
-    const flick = 1.05 * brow * (1 - shut);
+    const flick = 1.05 * brow * (1 - shut) * (1 - .53 * profile);
     if (flick > 0) {
       c.save(); c.scale(inner, 1); c.translate(-w * .87, .52 * top + .48 * (corner + inner * slant));
       c.scale(flick, flick); c.fill(blade([-1, 4], [3, -2], [-10, -7], .27)); c.restore();
