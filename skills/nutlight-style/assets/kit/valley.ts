@@ -993,7 +993,7 @@ export class Hillside {
     const view = o.view ?? 'front';
     actor.draw(st, x, this.floor(x), actor.onSlope(pose, this.slope, { view, face: o.face }), {
       tint: this.dusk
-        ? [0.638, 0.674, 0.562]
+        ? [0.674, 0.673, 0.538]
         : this.sun
           ? [1 - 0.24 * this.sunlight, 1 - 0.205 * this.sunlight, 1 - 0.32 * this.sunlight]
           : undefined,

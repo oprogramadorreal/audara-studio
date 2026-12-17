@@ -321,19 +321,19 @@ export const AFTERGLOW: SettingPalette = {
  * gold light strips (conduit, conduitGlow); cyan stays in the screens, the slots and the network. */
 export const PRIZE: SettingPalette = {
   ...MORNING,
-  space: '#E8AE78', skyTop: '#F6BE86', skyMid: '#FAD0A2', skyLow: '#FCE0BE', haze: '#F4CFA0', cloud: '#F4C4A0', cloudLit: '#FFF0DA',
+  space: '#E8AE78', skyTop: '#ABC9FF', skyMid: '#FAD0A2', skyLow: '#FFCB78', haze: '#F4CFA0', cloud: '#FFA86D', cloudLit: '#FFE2A0',
   moon: '#FFF4D4', moonGlow: '#FFD68A', starWarm: '#FFE2A8', starCool: '#BFE6FF',
-  leafNear: '#10291F', leafMid: '#2C5640', leafFar: '#8EA88A', leafLit: '#9CC064', leafMoon: '#6E9A6A', ground: '#B89060', path: '#D8B080',
-  leafTeal: '#143428', leafTealLit: '#5E9A6C', leafWarm: '#D8C06A', plant: '#2E6644', plantLit: '#86B85A',
-  tower: '#8E94D4', towerSide: '#7078BE', towerEdge: '#FFDCBE', towerFar: '#B2AADC', towerHaze: '#EFC6B6', rack: '#43362E', rackGroove: '#1E1511',
-  slot: '#46E0FF', slotDim: '#2C9ECC', led: '#FFC23A', fan: '#2A262C', conduit: '#C89A52', conduitGlow: '#FFD678', packet: '#FFB73A',
-  motif: '#FFE3A0', windowWarm: '#FFD488',
-  deck: '#E0C08C', deckLit: '#FFF0D4', ledOff: '#5E4A34', slotOff: '#2E4E5E',
+  leafNear: '#02222A', leafMid: '#2C5640', leafFar: '#8EA88A', leafLit: '#9CC064', leafMoon: '#6E9A6A', ground: '#B89060', path: '#D8B080',
+  leafTeal: '#143428', leafTealLit: '#5E9A6C', leafWarm: '#CFA50B', plant: '#2E6644', plantLit: '#86B85A',
+  tower: '#626DC3', towerSide: '#5959A2', towerEdge: '#FFB153', towerFar: '#B2AADC', towerHaze: '#FDA952', rack: '#28243F', rackGroove: '#1E1511',
+  slot: '#46E0FF', slotDim: '#2C9ECC', led: '#FFB31C', fan: '#2A262C', conduit: '#C89A52', conduitGlow: '#FFD678', packet: '#FFB73A',
+  motif: '#FFE3A0', windowWarm: '#FFBF6E',
+  deck: '#FFA844', deckLit: '#FFF0D4', ledOff: '#5E4A34', slotOff: '#2E4E5E',
   wood: '#B8703E', woodDark: '#7A4428', beamLit: '#D08A50', wallLit: '#FFD7A0', wallShade: '#C07850',
-  lampLight: '#FFEDAE', warmLight: '#FFC050', paper: '#F3EADB', ink: '#1A1E2A',
+  lampLight: '#FFF5CA', warmLight: '#FFC050', paper: '#F3EADB', ink: '#1A1E2A',
   bezel: '#141216', screen: '#0E2A3C', screenGlow: '#36A2C8', code1: '#4FDCF5', code2: '#FFB040', code3: '#FF8A6E', code4: '#CFE6F2',
-  device: '#2E2622', metal: '#4C403C', metalLit: '#CCB496',
-  hubBg: '#F4D090', struct: '#EEAE58', structLit: '#FFF0BE', structDeep: '#AC5A1E', module: '#F0B660', moduleTop: '#FFEEBC', moduleSide: '#C06C26',
+  device: '#1F1F29', metal: '#35242C', metalLit: '#CBAB89',
+  hubBg: '#F4D090', struct: '#FA9827', structLit: '#FFF795', structDeep: '#AC5A1E', module: '#F0B660', moduleTop: '#FFEEBC', moduleSide: '#C06C26',
   core: '#FFE7A0', holo: '#FFD884', netCyan: '#3FE8FF', netGold: '#FFE07A',
   charRim: '#FFEABC',
 };
@@ -426,13 +426,14 @@ export const LIGHTS = {
    * grazing (long shadows to the left), gold rims on everything, violet shadows; the time-lapse mixes cabin → dusk →
    * golden (reference 07: the golden rim tracing ears, cheeks and tails on the sun's side
    * stronger and warmer; the frame's corners a step darker) */
-  golden: { palette: GOLDEN, key: '#FFC070', fill: '#8A5AA0', rim: '#FFC25A', shadow: '#3A1A40', angle: -10, elevation: 0.18, rimK: 2.4, hazeK: 0.32, night: 0.66, post: { bloom: 0.34, bloomThreshold: 1.06, bloomRadius: 0.66, bloomKnee: 0.22, grain: 0.016, vignette: 0.22, ca: 0.35, halation: 0, shoulder: 1 } },
+  golden: { palette: GOLDEN, key: '#FFC070', fill: '#8A5AA0', rim: '#FFC25A', shadow: '#3A1A40', angle: -10, elevation: 0.18, rimK: 2.4, hazeK: 0.32, night: 0.66, post: { bloom: 0.34, bloomThreshold: 1.06, bloomRadius: 0.66, bloomKnee: 0.22, grain: 0.016, vignette: 0.22, ca: 0.31, halation: 0, shoulder: 0.46, exposure: 1.015 } },
   /** the afterglow: the sun under the horizon, its glow still low and warm, violet fill, the first stars */
   afterglow: { palette: AFTERGLOW, key: '#FF9E78', fill: '#423E88', rim: '#FFB48E', shadow: '#100C28', angle: -12, elevation: 0.08, rimK: 0.65, hazeK: 0.3, night: 0.88, post: { ...POST_NIGHT, bloom: 0.6, bloomThreshold: 1.0, bloomKnee: 0.28, bloomRadius: 0.8, vignette: 0.28 } },
   /** a golden hall (reference 06's golden laboratory): warm light from the ceiling and the spotlights, a little
    * to the right; ivory rims; a bright frame, so the bloom starts above the honey walls and only the lamps, the gold
-   * and the network bloom; a light vignette (pass 2: honey rather than cream, the graphite warmed toward 06's bronze) */
-  prize: { palette: PRIZE, key: '#FFE0A6', fill: '#D8A070', rim: '#FFF0CC', shadow: '#5E3420', angle: -72, elevation: 0.55, rimK: 0.5, hazeK: 0.14, night: 0.1, post: { bloom: 0.62, bloomThreshold: 1.0, bloomRadius: 0.8, bloomKnee: 0.3, grain: 0.014, vignette: 0.3, ca: 0.3, halation: 0, shoulder: 1 } },
+   * and the network bloom. Ease off the shoulder to keep the hot amber on metal. Against it, the
+   * room has cooler graphite in shadow and blue glass above the peach horizon. */
+  prize: { palette: PRIZE, key: '#FFBE6A', fill: '#D8A070', rim: '#FFF0CC', shadow: '#5E3420', angle: -72, elevation: 0.55, rimK: 0.77, hazeK: 0.082, night: 0.1, post: { bloom: 0.62, bloomThreshold: 1.0, bloomRadius: 0.8, bloomKnee: 0.3, grain: 0.014, vignette: 0.195, ca: 0.197, halation: 0.262, shoulder: 0.365, exposure: 1.018 } },
   /** the vaulted archive: ivory clerestory light from high up on the left is the key (the
    * squirrels lit warm), a plum fill, ivory rims; the hub's post exactly, so what is shown on screens keeps every
    * pixel's colour through a move from the hub */
@@ -472,7 +473,7 @@ export interface FurPalette {
 }
 const FUR_EYES = { eye: '#0B0304', iris: '#38130A', irisRing: '#A24516', sclera: '#FFFCF7', scleraShade: '#E6CCBA', lid: '#190803', glint: '#FFFFFF' } as const;
 export const FUR = {
-  amber: { ...FUR_EYES, base: '#FF8622', light: '#FFB43E', shade: '#E45C14', deep: '#A83912', cream: '#FFD7A1', creamShade: '#F0AA76', inner: '#FF8D6A', tailBand: '#FFA63A', nose: '#3C120B', ear: '#BF5122', earFold: '#812712', blush: '#F99A70', mouthIn: '#5C2014', tailOuter: '#FFCA47', tailAmber: '#FF9D1F', tailOrange: '#FA6B1A', tailCore: '#BA3A17', tailStrand: '#FFE072', tailDeep: '#812118' },
+  amber: { ...FUR_EYES, base: '#F58816', light: '#FFB83B', shade: '#D85E0F', deep: '#99310A', cream: '#FFD5A0', creamShade: '#EBA461', inner: '#FF8D6A', tailBand: '#FFA63A', nose: '#3C120B', ear: '#BF5122', earFold: '#812712', blush: '#F99A70', mouthIn: '#5C2014', tailOuter: '#FFCA47', tailAmber: '#FA991F', tailOrange: '#F17410', tailCore: '#B74115', tailStrand: '#FFE072', tailDeep: '#7D220F' },
   coral: { ...FUR_EYES, base: '#EA5E3E', light: '#FF8A5E', shade: '#C94530', deep: '#93302A', cream: '#FBCDAC', creamShade: '#EEA383', inner: '#F58A86', tailBand: '#FF8064', nose: '#3E1412', ear: '#9A3428', earFold: '#6C2020', blush: '#FF9A84', mouthIn: '#5A1616', tailOuter: '#FF7E56', tailAmber: '#F27650', tailOrange: '#D24C34', tailCore: '#9B3328', tailStrand: '#FFA884', tailDeep: '#75241F' },
   tan: { ...FUR_EYES, base: '#D59258', light: '#F3BC7E', shade: '#B97846', deep: '#84502C', cream: '#FBDEC4', creamShade: '#E6BD9B', inner: '#EE9682', tailBand: '#DCA068', nose: '#2C1610', ear: '#A44A2C', earFold: '#702E1A', blush: '#F2B49C', mouthIn: '#4E1C12', tailOuter: '#E8AE76', tailAmber: '#E1A76C', tailOrange: '#BE7D4A', tailCore: '#7C4B29', tailStrand: '#F2C496', tailDeep: '#693F22' },
   chestnut: { ...FUR_EYES, base: '#8E5236', light: '#AE6E4A', shade: '#723E28', deep: '#4E2A1C', cream: '#E9C7A2', creamShade: '#CCA181', inner: '#E08A7E', tailBand: '#A2664A', nose: '#24120C', ear: '#7C3A26', earFold: '#52241A', blush: '#E2A08C', mouthIn: '#401610', tailOuter: '#B87C56', tailAmber: '#985D3E', tailOrange: '#7F472E', tailCore: '#5E3322', tailStrand: '#C8926A', tailDeep: '#482619' },
