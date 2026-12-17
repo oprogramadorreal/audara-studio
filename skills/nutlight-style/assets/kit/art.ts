@@ -31,10 +31,9 @@ export interface Art {
   srcMode: 0 | 1;
   /** the rim light this art takes by default (1; 0 for ground, text, flat backdrops): st.sprite's `rim` overrides */
   rim?: number;
-  /** what the painter returned (window rects, joints …), in art px from the content's top-left */
+  /** What the painter returned (window rects, joints …), in art units from its origin. */
   data?: any;
-  /** where the painter's origin lies in the content (art px; default its top-left): set by a bake that moves it
-   * (props.ts's bakeAt), so what the painter returned can be placed in the world with the art */
+  /** The painter's origin in art units from the top left. Defaults to (0, 0). */
   ox?: number; oy?: number;
 }
 export interface BakeOpts {
@@ -45,7 +44,9 @@ export interface BakeOpts {
   res?: number;
   /** transparent margin (art px, default 6): room for the rim tap, soft edges and blur */
   pad?: number;
-  /** default anchor (default [0.5, 0.5]; [0.5, 1] for things that stand on the ground) */
+  /** Position of the painter's (0, 0) from the top left, in art units. Also the default anchor when supplied. */
+  origin?: readonly [number, number];
+  /** Anchor in fractions. Without an origin it defaults to the centre. */
   anchor?: [number, number];
   /** the art's default rim light (default 1): 0 for ground, mounds, backdrops and text, which must not outline
    * like glass (the rim is for silhouettes against the sky or what is behind) */
@@ -123,7 +124,18 @@ export function livePair(w: number, h: number, density: number): [Art, Art] {
   return [cell(0), cell(.5)];
 }
 
-/** Paint one piece of art into its own texture. `draw` paints in art px, 0..w × 0..h. */
+// Stand-alone paintings, cells and the large paintings that spill
+// off a sheet share one coordinate system, including any marks that
+// come back from the painter (lit windows, sockets or moving parts).
+function paintOrigin(c: CanvasRenderingContext2D, w: number, h: number, o: BakeOpts) {
+  if (!o.origin) return { ax: o.anchor?.[0] ?? .5, ay: o.anchor?.[1] ?? .5 };
+  const [ox, oy] = o.origin;
+  if (!Number.isFinite(ox + oy)) throw Error('Give a finite painting origin');
+  c.translate(ox, oy);
+  return { ox, oy, ax: o.anchor?.[0] ?? ox / w, ay: o.anchor?.[1] ?? oy / h };
+}
+
+/** Paint one piece of art into its own texture. By default draw from the upper left. */
 export function bake<T = unknown>(w: number, h: number, draw: (c: CanvasRenderingContext2D) => T,
     o: BakeOpts & { defocus?: number } = {}): Art {
   // For a fixed soft plane (e.g. nearby leaves). The drawing and
@@ -134,6 +146,7 @@ export function bake<T = unknown>(w: number, h: number, draw: (c: CanvasRenderin
   const c = scaleContext2D(o.live ? liveContext(cv) : cv.getContext('2d', cpu)!, res);
   c.save();
   c.translate(pad, pad);
+  const pivot = paintOrigin(c, w, h, o);
   const data = draw(c);
   c.restore();
   if (blur > 0) {
@@ -143,8 +156,7 @@ export function bake<T = unknown>(w: number, h: number, draw: (c: CanvasRenderin
     c.drawImage(cv, 0, 0, cv.width / res, cv.height / res);
     c.restore();
   }
-  const [ax, ay] = o.anchor ?? [0.5, 0.5];
-  return { tex: texOf(cv), u0: 0, v0: 0, u1: ((w + 2 * pad) * res) / cv.width, v1: ((h + 2 * pad) * res) / cv.height, w, h, pad, ax, ay, srcMode: 0, data, rim: o.rim };
+  return { tex: texOf(cv), u0: 0, v0: 0, u1: ((w + 2 * pad) * res) / cv.width, v1: ((h + 2 * pad) * res) / cv.height, w, h, pad, ...pivot, srcMode: 0, data, rim: o.rim };
 }
 
 /**
@@ -174,26 +186,26 @@ export class Atlas {
     c.save();
     c.beginPath(); c.rect(x0, y0, w + 2 * pad, h + 2 * pad); c.clip();
     c.translate(x0 + pad, y0 + pad);
+    const pivot = paintOrigin(c, w, h, o);
     const data = draw(c);
     c.restore();
     this.tex.needsUpdate = true;
-    const [ax, ay] = o.anchor ?? [0.5, 0.5];
     // Ceil rounds the backing canvas up to a whole texel. Match the
     // painted transform even on the far shelf at fractional density.
     const dx = this.res / this.cv.width, dy = this.res / this.cv.height;
-    return { tex: this.tex, u0: x0 * dx, v0: y0 * dy, u1: (x0 + w + 2 * pad) * dx, v1: (y0 + h + 2 * pad) * dy, w, h, pad, ax, ay, srcMode: 0, data, rim: o.rim };
+    return { tex: this.tex, u0: x0 * dx, v0: y0 * dy, u1: (x0 + w + 2 * pad) * dx, v1: (y0 + h + 2 * pad) * dy, w, h, pad, ...pivot, srcMode: 0, data, rim: o.rim };
   }
 }
 
 /** A named set of baked illustrations. Give the size, painter, and
- * optional anchor, padding and rim. Group things used together.
+ * optional origin, anchor, padding and rim. Group things used together.
  * Fit the sheets before painting, at the same layout in preview and
  * export. Large sets spill onto more sheets in declaration order. */
 export type Illustration = readonly [
   width: number,
   height: number,
   draw: (c: CanvasRenderingContext2D) => unknown,
-  options?: Pick<BakeOpts, 'anchor' | 'pad' | 'rim'>,
+  options?: Pick<BakeOpts, 'origin' | 'anchor' | 'pad' | 'rim'>,
 ];
 export function pack<K extends string>(drawings: Record<K, Illustration>, res = 1): Record<K, Art> {
   if (!(res > 0 && Number.isFinite(res))) throw Error('Give a positive illustration density');

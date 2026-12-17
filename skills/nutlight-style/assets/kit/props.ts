@@ -2490,9 +2490,7 @@ export function paintWipeTree(c: C2, R: Rig, w: number, h: number, seed = 5) {
 
 /** Bake helper: an art whose origin (0, 0) is placed at (ox, oy) of a w × h canvas. */
 export function bakeAt<T = unknown>(w: number, h: number, ox: number, oy: number, paint: (c: C2) => T, o: { res?: number; rim?: number; pad?: number; defocus?: number } = {}): Art {
-  const a = bake(w, h, (c) => { c.save(); c.translate(ox, oy); const d = paint(c); c.restore(); return d; }, { anchor: [ox / w, oy / h], res: o.res, rim: o.rim ?? 0, pad: o.pad ?? 4, defocus: o.defocus });
-  a.ox = ox; a.oy = oy;
-  return a;
+  return bake(w, h, paint, { origin: [ox, oy], res: o.res, rim: o.rim ?? 0, pad: o.pad ?? 4, defocus: o.defocus });
 }
 export { lin };
 

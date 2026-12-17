@@ -79,10 +79,16 @@ try {
         h,
         (c) => {
           c.fillStyle = colors[i % 3];
-          c.fillRect(0, 0, w, h);
+          if (i % 3) c.fillRect(-.7 * w, -.9 * h, w, h);
+          else c.fillRect(0, 0, w, h);
           return i;
         },
-        { anchor: [0.2, 0.91], pad: 5, rim: 0.42 },
+        {
+          origin: i % 3 ? [w * .7, h * .9] : undefined,
+          anchor: i % 3 === 1 ? undefined : [0.2, 0.91],
+          pad: 5,
+          rim: 0.42,
+        },
       ];
     }
     list.shelf = [
@@ -107,7 +113,10 @@ try {
       const hex = Array.from(pixel.slice(0, 3))
         .map((v) => v.toString(16).padStart(2, '0'))
         .join('');
-      if ('#' + hex !== colors[i % 3] || a.ax !== 0.2 || a.ay !== 0.91 || a.rim !== 0.42 || a.data !== i) changed++;
+      if ('#' + hex !== colors[i % 3] || a.rim !== 0.42 || a.data !== i) changed++;
+      if (i % 3 && (a.ox !== a.w * .7 || a.oy !== a.h * .9)) changed++;
+      const [ax, ay] = i % 3 === 1 ? [.7, .9] : [.2, .91];
+      if (Math.hypot(a.ax - ax, a.ay - ay) > 1e-8) changed++;
     }
     const dims = [...sheets].map((t) => [t.image.width, t.image.height]);
     for (const t of sheets) t.dispose();

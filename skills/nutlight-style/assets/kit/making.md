@@ -7,7 +7,10 @@ scale. Supply your own subject. Keep a one-video palette and drawings with that 
 
 - **Static art.** Use `N.bake(w,h,paint,{anchor})` for a painting from the top left, with
   the anchor in fractions. `N.bakeAt(w,h,x,y,paint)` moves the origin to the anchor in drawing
-  units. Use `N.pack({leaf:[w,h,paint,{anchor:[.5,1]}], ...},res)` for a set of drawings.
+  units. For several drawings use `N.pack({leaf:[w,h,paint,{origin:[w/2,h]}], ...},res)`.
+  The leaf painter starts at the bottom centre, as with `bakeAt`. Its local marks move with it.
+  Give `anchor:[.5,1]` alone when the painter starts at the upper left and the drawing stands
+  on its bottom edge. Both forms work on a sheet or a texture of their own.
   The result holds an Art per key you can place repeatedly on either stage. Bake once after the Stage.
 - **Materials.** Use `N.relief(c,R,path,[x,y,w,h],colour,{edge,gloss,detail})` on a closed
   Path2D inside its bounding rectangle. It puts the highlight on the side facing the key.
