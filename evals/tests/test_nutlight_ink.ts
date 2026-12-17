@@ -1342,6 +1342,7 @@ try {
         },
         { pad: 12 }
       );
+    let disposed = 0;
     const floor = st.place(tile('#000000'), 12, [0, 0, 0], { facing: 'ground', normal: [-0.16, 1, 0] });
     const card = st.cutout(1.78, [0, 0, 0], { size: [488, 336], origin: [244, 208], contact: 0 });
     const mirror = st.mirror(card, floor, { opacity: 1, fade: 1.49 });
@@ -1419,7 +1420,12 @@ try {
       mirror.opacity = 1;
       floor.rotation.set(-Math.PI / 2, 0, 0);
       const ink = tile('#8080ff'),
-        blue = st.place(ink, 0.46, [-0.44, 0.23, 0]);
+        blue = st.place(ink, 0.46, [-0.44, 0.23, 0], { ownPaint: true });
+      blue.material.addEventListener('dispose', () => disposed++);
+      const spare = st.place(ink, 0.46, [-1.14, 0.23, 0]);
+      if (blue.material === spare.material || blue.geometry !== spare.geometry ||
+          blue.material.map !== spare.material.map || blue.material.onBeforeCompile !== spare.material.onBeforeCompile)
+        throw Error('Individual paint should share the illustration and shader');
       const block = st.support([0.52, 0.48, 0.35], [0.44, 0, 0], { front: tile('#f0a021'), top: tile('#54fa00') });
       st.mirror(blue, floor, { opacity: 1, fade: 2.4 });
       st.mirror(block, floor, { opacity: 1, fade: 2.4 });
@@ -1433,6 +1439,14 @@ try {
       const pt = new T.Vector3(-0.44, -0.15, 0);
       const plate = Array.from(read(pt).subarray(24, 27));
       const face = Array.from(read(new T.Vector3(0.44, -0.15, 0.175)).subarray(24, 27));
+      blue.material.color.g = 0.25;
+      blue.material.opacity = 0.5;
+      see();
+      const dim = read(pt);
+      if (Math.abs(dim[25] - plate[1] * 0.125) > 2 || Math.abs(dim[26] - plate[2] * 0.5) > 2 ||
+          read(spare.position)[26] < 252 || spare.material.color.g !== 1 || spare.material.opacity !== 1)
+        throw Error('Paint leaked to a neighbour or missed the reflection');
+      blue.material.color.g = blue.material.opacity = 1;
       const gauge = st.decal(block, 'front', [128, 110]);
       const left = st.contactShadow(block, [0.28, 0.43], 0.47, 0.67);
       const right = st.contactShadow(block, [0.72, 0.43], 0.47, 0.67);
@@ -1470,6 +1484,7 @@ try {
       out.dispose();
       st.dispose();
       renderer.dispose();
+      if (disposed !== 1) throw Error('Paint disposed ' + disposed + ' times');
     }
   });
   console.log(glass);

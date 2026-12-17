@@ -29,6 +29,9 @@ export interface PlaceOptions {
   castShadow?: boolean;
   /** Glass, mist or a feathered light. Don't block what's behind the veil. */
   soft?: boolean;
+  /** Give this copy its own colour and opacity. Geometry, texture
+   * and shader stay shared. Keep the default when batching. */
+  ownPaint?: boolean;
 }
 
 type Piece = THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
@@ -322,7 +325,7 @@ export class DepthStage extends Stage {
   private parentQ = new THREE.Quaternion();
   private upDir = new THREE.Vector3();
   private softSpot?: Art;
-  private spotPaint: Paint[] = [];
+  private individual: Paint[] = [];
   private footprints: { piece: Piece; owner: THREE.Object3D; normal?: THREE.Vector3; mark?: Cutout['soles'][0] }[] = [];
   private light?: THREE.DirectionalLight;
   private receiver?: THREE.Mesh<THREE.PlaneGeometry, THREE.ShadowMaterial>;
@@ -363,6 +366,15 @@ export class DepthStage extends Stage {
     }
     const piece = this.add(new THREE.Mesh(g, this.paintOf(art, !!o.soft, false, !!o.backdrop)), at, o);
     piece.scale.setScalar(width);
+    if (o.ownPaint) {
+      const paint = piece.material;
+      piece.material = paint.clone();
+      // Three's clone copies the image and parameters, not the
+      // decoding hook. Reflections also need to know the format.
+      piece.material.onBeforeCompile = paint.onBeforeCompile;
+      if (this.baked.has(paint)) this.baked.add(piece.material);
+      this.individual.push(piece.material);
+    }
     return piece;
   }
   private paintOf(art: Art, soft: boolean, solid = false, backdrop = false) {
@@ -675,16 +687,9 @@ export class DepthStage extends Stage {
       },
       { pad: 0, res: 0.5 }
     ));
-    const piece = this.place(art, width, [0, 0, 0], { facing: 'ground', order: -10, soft: true });
+    const piece = this.place(art, width, [0, 0, 0], { facing: 'ground', order: -10, soft: true, ownPaint: animate });
     shade(piece.material);
     piece.scale.y = depth;
-    if (animate) {
-      // Independent opacity, one shared drawing for all the contacts.
-      const paint = piece.material;
-      piece.material = paint.clone();
-      piece.material.onBeforeCompile = paint.onBeforeCompile;
-      this.spotPaint.push(piece.material);
-    }
     return piece;
   }
   /** Cast onto the named solids, or one painted floor. Centre the
@@ -872,7 +877,7 @@ export class DepthStage extends Stage {
     for (const g of this.pieces.values()) g.dispose();
     for (const s of this.stock) s.geometry.dispose();
     for (const group of this.paints.values()) for (const m of group.values()) m.dispose();
-    for (const paint of this.spotPaint) paint.dispose();
+    for (const paint of this.individual) paint.dispose();
     this.light?.shadow.dispose();
     this.receiver?.geometry.dispose();
     this.receiver?.material.dispose();

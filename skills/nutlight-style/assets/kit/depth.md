@@ -92,7 +92,9 @@ export default class Library extends Scene {
 - `st.place(art, width, at, options)` maps the content width to world units, excluding padding.
   The result is a mesh. Set its position and rotation from time. Its initial scale is the width.
   Place copies of the same Art to share texture, geometry and material. Change a transform on the
-  mesh. A change on a shared material affects every copy.
+  mesh. A change on a shared material affects every copy. For a single light in a row, set
+  `ownPaint: true` on that one at setup. Animate its `material.color` and `material.opacity`
+  independently. Its reflection follows along. The stage releases the extra material at disposal.
 - Set `facing` at setup. The default `upright` follows camera yaw, keeping the feet down.
   `camera` follows pitch too for clouds, sparks and floating art. `ground` lays the illustration on XZ
   with the top towards −Z. Give a `normal` for a ramp. `fixed` leaves the orientation to you.
