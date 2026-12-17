@@ -713,6 +713,52 @@ export class DepthStage extends Stage {
     return width;
   }
 
+  private limits(back: Piece | Cutout) {
+    const g = (back instanceof Cutout ? back.mesh : back).geometry;
+    if (!g.boundingBox) g.computeBoundingBox();
+    const { min, max } = g.boundingBox!;
+    // A placed drawing's transparent texture padding can't cover sky.
+    const art = this.placedArt.get(g);
+    if (!art && !(back instanceof Cutout)) throw Error('Use a placed drawing or a cutout');
+    const l = art ? art.ax : -min.x,
+      r = art ? 1 - art.ax : max.x;
+    const b = art ? ((1 - art.ay) * art.h) / art.w : -min.y,
+      t = art ? (art.ay * art.h) / art.w : max.y;
+    return { l, r, b, t };
+  }
+  private frustum?: THREE.Frustum;
+
+  /** Rehearsal for artwork with an open side such as an overhanging
+   * branch. Report any requested border that comes into frame. This
+   * tests the whole edge, including when both ends are off screen. */
+  exposedEdges(back: Piece | Cutout, ...edges: ('left' | 'right' | 'top' | 'bottom')[]) {
+    const { l, r, b, t } = this.limits(back);
+    const piece = back instanceof Cutout ? back.mesh : back;
+    piece.updateWorldMatrix(true, false);
+    const camera = this.frame.multiplyMatrices(this.eye.projectionMatrix, this.eye.matrixWorldInverse);
+    const frustum = (this.frustum ??= new THREE.Frustum()).setFromProjectionMatrix(camera.multiply(piece.matrixWorld));
+    if (!edges.length) edges.push('left', 'right', 'top', 'bottom');
+    return edges.filter((edge) => {
+      // Clip the segment in drawing coordinates against the six
+      // sides of the camera volume. This also handles the near plane.
+      const x = edge === 'right' ? r : -l,
+        y = edge === 'top' ? t : -b;
+      const dx = edge === 'top' || edge === 'bottom' ? l + r : 0;
+      const dy = dx ? 0 : b + t;
+      let start = 0,
+        end = 1;
+      for (const { normal, constant } of frustum.planes) {
+        const d = x * normal.x + y * normal.y + constant;
+        const slope = dx * normal.x + dy * normal.y;
+        if (slope > 0) start = Math.max(start, -d / slope);
+        else if (slope < 0) end = Math.min(end, -d / slope);
+        else if (d < 0) return false;
+        if (start > end) return false;
+      }
+      return true;
+    });
+  }
+
   /** Rehearsal. How much to enlarge the painted rectangle around
    * its anchor to fill a region of the picture. A result above 1
    * exposes an edge. Infinity means no enlargement can cover it.
@@ -723,7 +769,6 @@ export class DepthStage extends Stage {
   ) {
     if (!(w > 0 && h > 0 && Number.isFinite(x + y + w + h))) throw Error('Use a finite, positive screen rectangle');
     const piece = back instanceof Cutout ? back.mesh : back;
-    const g = piece.geometry;
     piece.updateWorldMatrix(true, false);
     // Send four rays into paper space. Using -1 for their view Z
     // gives the distance along the optical axis at each intersection.
@@ -754,15 +799,7 @@ export class DepthStage extends Stage {
       const horizontal = hi - lo > Math.PI ? Math.PI : Math.max(-lo, hi);
       return Math.max(scale, 2 * horizontal / sky.arc);
     }
-    if (!g.boundingBox) g.computeBoundingBox();
-    const { min, max } = g.boundingBox!;
-    // A placed drawing's transparent texture padding can't cover sky.
-    const art = this.placedArt.get(g);
-    if (!art && !(back instanceof Cutout)) throw Error('Use a placed drawing or a cutout');
-    const l = art ? art.ax : -min.x,
-      r = art ? 1 - art.ax : max.x;
-    const b = art ? ((1 - art.ay) * art.h) / art.w : -min.y,
-      t = art ? (art.ay * art.h) / art.w : max.y;
+    const { l, r, b, t } = this.limits(back);
     if (Math.min(l, b, r, t) < 0) throw Error('Place the anchor inside the art before fitting');
     for (let i = 0; i < 4; i++) {
       const u = ((2 * (x + (i & 1) * w)) / this.ctx.W - 1 + p[8]) / p[0];

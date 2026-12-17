@@ -116,6 +116,11 @@ export default class Library extends Scene {
   or the anchor leaves no room on that side. Move or turn the art. For a window pass
   `[x, y, w, h]` in logical screen pixels as a second argument. This checks the rectangle to the
   edge of the drawing, excluding padding. Check transparent areas and sight lines in the render.
+- For a branch painted to the top and left edges of its canvas, test
+  `st.exposedEdges(branch, 'top', 'left')` after aiming the camera. This returns the names of
+  any requested drawing edges in frame, even if both ends are outside. Omit the names to test
+  all four. The names follow the drawing when mirrored or rotated. Like `coverScale` this tests
+  the rectangle, ignoring transparent pixels and anything in front of it.
 - `st.world` is a Three scene. To put a group on a deck, add a `THREE.Group` to it and parent the
   meshes (including `card.mesh`) to the group. Place them in deck coordinates. Keep the parent's
   scale uniform. For a multi-part illustration like a window, put the parallel pieces under

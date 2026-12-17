@@ -2624,6 +2624,28 @@ if (project) {
   stage.view([0, 1, 6], [0, 1, 0]);
   const tower=stage.place(art,4,[1,0,3]);
   const flag=stage.place(art,1,[1,2,3],{facing:'camera'});
+  {
+    // Both ends of a branch can be outside the frame with the
+    // middle still visible. Follow the actual paint, excluding pad.
+    const rail=stage.place({...art,ax:.5,pad:60},24,[0,0,0],{facing:'fixed'});
+    stage.view([0,0,4], [0,0,0]);
+    assert.deepEqual(stage.exposedEdges(rail),['bottom']);
+    assert.deepEqual(stage.exposedEdges(rail,'left','top'),[]);
+    rail.position.y=-9;
+    assert.deepEqual(stage.exposedEdges(rail),[]);
+    rail.position.y=0;
+    rail.rotation.y=Math.PI/2;
+    assert.deepEqual(stage.exposedEdges(rail),['right','bottom']);
+    rail.position.z=6;
+    rail.rotation.y=0;
+    assert.deepEqual(stage.exposedEdges(rail),[]);
+    stage.view([0,0,12], [0,0,0]);
+    assert.equal(stage.exposedEdges(custom).length,4);
+    assert.deepEqual(stage.exposedEdges(backdrop),[]);
+    assert.throws(()=>stage.exposedEdges(round),/placed/);
+    stage.world.remove(rail);
+    stage.view([0,1,6],[0,1,0]);
+  }
   assert.equal(tower.geometry,flag.geometry);
   assert.equal(tower.material,flag.material);
   // A fixed painted rectangle seen through an orbit. Independent
