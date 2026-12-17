@@ -269,6 +269,11 @@ c.restore()
   Without `rot` the resting forearm can lower with `relax` (0–1). For a target on the other side
   of the chest use `across: true` from the start of the reach. `upper` foreshortens the upper
   arm toward the viewer (0.45–1). `slide: [dx,dy]` moves the shoulder on the chest.
+- Use `poseKeys` for a whole performance or `mixPose` for a single eased blend. In front view
+  they turn the arm between its drawn poses, keeping the forearm visible when it swings
+  towards the viewer. A rising arm opens at the elbow after the shoulder moves. Breathing
+  and follow-through stop at a straight elbow. Keep the arm fields when adding an offset,
+  e.g. `armN: { ...p.armN, sh: p.armN.sh + .08 }`, so the offset travels with the swing.
 - For a free swing, prepare `open = actor.gesture('F', POSE.stand.armF, POSE.cheer.armF)`
   **once** on the scene. At time t use `{ ...pose, armF: open(smootherstep(1,1.72,t)) }`.
   It spaces the turn by the motion of the arm you see, even when the forearm comes towards you.

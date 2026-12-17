@@ -241,8 +241,9 @@ export interface ArmAngles {
   /** from the front, how much of the side pose's idle (no `rot`) is left while a blend turns it into a posed arm:
    * set by mixPose, 0..1 (absent: 1 without `rot`, 0 with it) */
   idle?: number;
-  /** The endpoints of a front-view swing, set by gesture(). */
-  swing?: readonly [ArmAngles,ArmAngles,number];
+  /** The endpoints and unmodified angles of a projected arm swing.
+   * Set by mixPose, poseKeys and gesture. */
+  swing?: readonly [from: ArmAngles, to: ArmAngles, progress: number, base?: ArmAngles];
 }
 /** The wrist in the drawing. pin sets pad from the support's normal
  * and the direction the fingers curl across it. */
@@ -364,9 +365,9 @@ export const POSE = {
    * up from under the cheek, the forearm rising, the paw at eye level a paw's width ahead of the snout (never across
    * the muzzle); the far arm tucked at the chest at its resting length (only two feet touch the floor). In a scene,
    * aim it with sq.pointAt(), which keeps the paw there. From the front: the arm out to the side and up. */
-  point: P({ lean: 0.14, sy: 1.03, lift: 17, head: -0.2, armN: { sh: 1.7, el: 0.8, rot: 1.25, ab: 0.5 }, armF: { sh: 0.7, el: 1.5 }, pointN: 1, tail: -0.12, tailBend: -0.14, ears: 0.5, reachK: 1.75, reachKF: 1 }),
+  point: P({ lean: 0.14, sy: 1.03, lift: 17, head: -0.2, armN: { sh: 1.38, el: 1.058, rot: 1.25, ab: 0.5 }, armF: { sh: -.67, el: 2.06 }, pointN: 1, tail: -0.12, tailBend: -0.14, ears: 0.5, reachK: 1.75, reachKF: 1 }),
   /** a tap forward at chest height */
-  tap: P({ lean: 0.15, sy: 0.985, lift: 17, head: 0.06, armN: { sh: 1.5, el: 0.1, rot: 0.6, ab: 0.4 }, armF: { sh: 0.7, el: 1.5 }, pointN: 1, tail: -0.07, tailBend: -0.06, ears: 0.25, reachK: 1.3, reachKF: 1 }),
+  tap: P({ lean: 0.15, sy: 0.985, lift: 17, head: 0.06, armN: { sh: 1.314, el: .202, rot: 0.6, ab: 0.4 }, armF: { sh: -.65, el: 1.99 }, pointN: 1, tail: -0.07, tailBend: -0.06, ears: 0.25, reachK: 1.3, reachKF: 1 }),
   /** joy: both paws up in front (the near one at the chin, the far one at the chest: both read), mouth open, ears
    * up, tail curled tight (add hop() for a jump); from the front, both paws up and out */
   cheer: P({ lean: -0.12, sy: 1.06, lift: 20.5, head: -0.2, armN: { sh: 1.55, el: 1.12, rot: 0.55, ab: 0.45 }, armF: { sh: 1.14, el: 0.94, rot: 0.55, ab: 0.45 }, mouth: 1, ears: 0.8, tail: -0.06, tailBend: 0.02, tailCurl: 1.12, eye: 1.05, reachK: 1.25, reachKF: 1.25 }),
@@ -375,9 +376,9 @@ export const POSE = {
   /** looking up (the question, the stars) */
   lookUp: P({ lean: -0.15, sy: 1.03, lift: 21.5, head: -0.5, armN: { sh: 0.4, el: 0.95 }, armF: { sh: 0.35, el: 0.95 }, ears: -0.15, tail: -0.16, tailBend: -0.1 }),
   /** holding something in both paws at the chest (pass the thing as draw's `hold`) */
-  hold: P({ lean: 0.06, lift: 16.5, head: 0.08, armN: { sh: 1.05, el: 1.0 }, armF: { sh: 0.95, el: 1.1 }, tail: -0.03 }),
+  hold: P({ lean: 0.06, lift: 16.5, head: 0.08, armN: { sh: .982, el: 1.0 }, armF: { sh: .864, el: 1.1 }, tail: -0.03 }),
   /** drawn back and low, the ears pinned, eyes wide, paws up: something went wrong */
-  startled: P({ lean: -0.2, sy: 0.94, lift: 22, head: -0.06, ears: -0.9, eye: 1.18, mouth: 0.7, armN: { sh: 1.3, el: 1.35, rot: 0.15 }, armF: { sh: 1.2, el: 1.45, rot: 0.15 }, tail: 0.05, tailBend: -0.16, tailCurl: 0.85 }),
+  startled: P({ lean: -0.2, sy: 0.94, lift: 22, head: -0.06, ears: -0.9, eye: 1.18, mouth: 0.7, armN: { sh: 1.3, el: 1.35, rot: .44, ab: .66 }, armF: { sh: 1.2, el: 1.45, rot: .45, ab: .57 }, tail: 0.05, tailBend: -0.16, tailCurl: 0.85 }),
 } as const;
 export type PoseKey = keyof typeof POSE;
 
@@ -422,13 +423,55 @@ const heelOff = (p: SqPose, near: boolean): Pt => {
 };
 const lerpU = (a: number | undefined, b: number | undefined, k: number) => (a === undefined && b === undefined ? undefined : lerp(a ?? (b as number), b ?? (a as number), k));
 const idleOf = (a: ArmAngles) => (a.rot === undefined ? 1 : a.idle ?? 0);
+// Breathing and follow-through may soften a bent arm, but a
+// straight arm has no room for more opening. Leave authored angles
+// outside the usual range alone.
+function bendBy(angle: number, delta: number) {
+  if (angle < 0 || angle > Math.PI) return angle + delta;
+  return angle + softLimit(delta, delta < 0 ? angle : Math.PI - angle, .68);
+}
+
+const abOf = (x: ArmAngles) => x.ab ?? (x.rot === undefined ? .1 : .16);
+
+/** Use the two *projected* poses for a front view. The blend still
+ * exposes its angles for a profile, follow-through and edits by the
+ * caller. Keep an existing path at a held key or between two copies
+ * of the same gesture instead of doubling the work at every blend. */
+function swingArm(a: ArmAngles, b: ArmAngles, k: number, base: ArmAngles): ArmAngles {
+  if (a === b || k <= 0 || k >= 1 || (a.swing && a.swing === b.swing)) {
+    const path = k >= 1 ? b.swing : a.swing;
+    return path ? { ...base, swing: path } : base;
+  }
+  return { ...base, swing: [a, b, k, base] };
+}
+
+/** Apply edits made after blending to both ends of the swing. This
+ * includes breathing, typing and the free arm making way for a point. */
+function swingEnd(z: ArmAngles, a: ArmAngles, base: ArmAngles): ArmAngles {
+  const ds = a.sh - base.sh, de = a.el - base.el;
+  const same = a.upper === base.upper && a.ab === base.ab && a.relax === base.relax
+    && a.rot === base.rot && a.idle === base.idle;
+  if (same && !ds && !de) return z;
+  const q = { ...z, sh: z.sh + ds, el: z.el + de };
+  if (!same) {
+    if (a.upper !== base.upper) q.upper = (z.upper ?? 1) + (a.upper ?? 1) - (base.upper ?? 1);
+    if (a.ab !== base.ab) q.ab = abOf(z) + abOf(a) - abOf(base);
+    if (a.relax !== base.relax) q.relax = (z.relax ?? 0) + (a.relax ?? 0) - (base.relax ?? 0);
+    if (a.idle !== base.idle) q.idle = clamp(idleOf(z) + idleOf(a) - idleOf(base));
+    if (a.rot !== base.rot) {
+      if (base.rot === undefined || a.rot === undefined) q.rot = a.rot;
+      else if (z.rot !== undefined) q.rot = z.rot + a.rot - base.rot;
+    }
+  }
+  return q;
+}
+
 /** Blend one free arm (0..1), including its opening, roll, fingers
  * and shoulder motion. Use separate clocks for staggered gestures. */
 export const lerpArm = (a: ArmAngles, b: ArmAngles, k: number): ArmAngles => {
   const o: ArmAngles = { sh: lerp(a.sh, b.sh, k), el: lerp(a.el, b.el, k) };
   const ia = idleOf(a), ib = idleOf(b);
   // (each side's effective opening: the front view's idle takes 0.1, a posed arm armFront's 0.16)
-  const abOf = (x: ArmAngles) => x.ab ?? (x.rot === undefined ? 0.1 : 0.16);
   const r = lerpU(a.rot, b.rot, k), ab = a.ab === undefined && b.ab === undefined && ia === ib ? undefined : lerp(abOf(a), abOf(b), k);
   if (r !== undefined) o.rot = r;
   if (a.curl !== undefined || b.curl !== undefined) o.curl = lerp(a.curl ?? 0, b.curl ?? 0, k);
@@ -484,7 +527,7 @@ export function mixPose(a: SqPose, b: SqPose, k: number, turnDwell = 0.6, _kFram
 }
 /** mixPose(), or with `plain` the blend as the kit made it at first (poseKeys' `plain`): a paw between two reach
  * targets on a straight line, the head's turn in straight spans */
-function mixBy(a: SqPose, b: SqPose, k: number, turnDwell: number, plain: boolean): SqPose {
+function mixBy(a: SqPose, b: SqPose, k: number, turnDwell: number, plain: boolean, arc = !plain): SqPose {
   if (k <= 0) return a;
   if (k >= 1) return b;
   const o = { ...a } as SqPose;
@@ -492,7 +535,18 @@ function mixBy(a: SqPose, b: SqPose, k: number, turnDwell: number, plain: boolea
     const x = a[key], y = b[key];
     if (typeof x === 'number' && typeof y === 'number') (o as unknown as Record<string, number>)[key] = lerp(x, y, k);
   }
-  o.armN = lerpArm(a.armN, b.armN, k); o.armF = lerpArm(a.armF, b.armF, k);
+  const blendArm = (x: ArmAngles, y: ArmAngles, rx?: Pt | null, ry?: Pt | null) => {
+    if (plain) return lerpArm(x, y, k);
+    // poseKeys gives each free arm its own clock below.
+    if (!rx && !ry) return arc ? swingArm(x, y, k, lerpArm(x, y, k)) : x;
+    // A reach has its own path. Preserve any existing swing at the
+    // free end so the wrist starts exactly where it was.
+    const arm = lerpArm(x, y, k), path = (rx ? y : x).swing;
+    if (path) arm.swing = path;
+    return arm;
+  };
+  o.armN = blendArm(a.armN, b.armN, a.reachN, b.reachN);
+  o.armF = blendArm(a.armF, b.armF, a.reachF, b.reachF);
   if (a.pointF !== undefined || b.pointF !== undefined) o.pointF = lerp(a.pointF ?? 0, b.pointF ?? 0, k);
   o.reachKF = lerp(armK(a, 'F'), armK(b, 'F'), k);
   if (a.grade !== undefined || b.grade !== undefined) o.grade = lerp(a.grade ?? 0, b.grade ?? 0, k);
@@ -638,7 +692,7 @@ function keysAt(t: number, ks: [number, SqPose][], blend: number, o: { plain?: b
       const kA = ss(ti - b, ti, t), kG = ss(tg - bg, tg, t), kM = ss(ti - (2 / 3) * b, ti, t), uH = bh > 1e-6 ? (t - (th - bh)) / bh : t >= th ? 1 : 0;
       const big = smootherstep(1 / 3, 1, Math.max(Math.abs(pi.lean - a.lean) / 0.15, Math.abs(pi.lift - a.lift) / 10));
       const wH = bh > 1e-6 ? weighty(t - (th - bh), bh, 0, ACT.over) : kH, wB = bb > 1e-6 ? weighty(t - (tb - bb), bb, big, 0) : kB;
-      m = { ...mixPose(a, pi, kA, dwell) };
+      m = { ...mixBy(a, pi, kA, dwell, false, false) };
       for (const f of BODY_F) m[f] = lerp(a[f], pi[f], kB);
       if (a.gait !== undefined || pi.gait !== undefined) m.gait = lerp(a.gait ?? 0, pi.gait ?? 0, kB);
       if (a.tailLift !== undefined || pi.tailLift !== undefined) m.tailLift = lerp(a.tailLift ?? 0, pi.tailLift ?? 0, kB);
@@ -655,9 +709,22 @@ function keysAt(t: number, ks: [number, SqPose][], blend: number, o: { plain?: b
       const gesture = (x: ArmAngles, y: ArmAngles, te: number, bw: number): [ArmAngles, number] => {
         if (bw <= 1e-6) return t >= te ? [y, 1] : [x, 0];
         const e = Math.min(0.05 * lk, 0.25 * bw), past = ACT.arm * smootherstep(te - 0.2 * bw, te + 0.05, t) * (1 - smootherstep(te + 0.05, te + 0.3, t));
-        const down = smootherstep(0.3, 1, x.sh - y.sh), ease = (u: number) => { const c = clamp(u); return down > 0 ? lerp(lead(u), c * c * (3 - 2 * c), down) : lead(u); };
+        const down = smootherstep(.3, 1, x.sh - y.sh);
+        const ease = (u: number) => lerp(lead(u, 1.27), smoothstep(0, 1, u), .52 + .48 * down);
         const kS = ease((t - (te - bw)) / (bw - e)), kE = ease((t - (te - bw) - e) / (bw - e));
-        return [{ ...lerpArm(x, y, kS), sh: lerp(x.sh, y.sh, kS + 0.4 * past), el: lerp(x.el, y.el, kE + past) }, kE];
+        // Turn the shoulder in the chest frame. Open the elbow a
+        // little later so a rising arm clears the chin on its way.
+        const travel = Math.max(Math.abs(y.sh - x.sh), Math.abs(y.el - x.el));
+        const lower = 2 * (lerp(a.lean, pi.lean, kS) - m.lean) * smootherstep(0, .28, travel);
+        const ahead = (kS - kE) * Math.max(0, y.sh - x.sh, x.el - y.el);
+        const base = lerpArm(x, y, kS);
+        base.el = lerp(x.el, y.el, kE);
+        const elbow = bendBy(base.el, (y.el - x.el) * past);
+        const u = turnBy(.5 * (kS + kE), 1, 0, .89, false);
+        const arm = swingArm(x, y, u, base);
+        arm.sh = lerp(x.sh, y.sh, kS + .4 * past) + lower;
+        arm.el = elbow - softLimit(.56 * ahead, .33 * Math.max(0, elbow));
+        return [arm, kE];
       };
       if (!a.reachN && !pi.reachN) { let kE: number; [m.armN, kE] = gesture(a.armN, pi.armN, ti, b); m.pointN = lerp(a.pointN, pi.pointN, kE); m.reachK = lerp(a.reachK, pi.reachK, kE); }
       if (!a.reachF && !pi.reachF) {
@@ -793,7 +860,7 @@ export function alive(p: SqPose, t: number, seed = 0, k = 1, blinks?: readonly n
   const shift = (at: number) => 0.007 * k * drift1(at * 0.13, seed + 29);
   // (`free`: how much of the arm its angles still hold, 1 less its reach's weight: the drift fades as a reach takes the
   // arm over and comes back as it lets go, instead of stopping and starting on one frame)
-  const arm = (a: ArmAngles, free: number, s: number): ArmAngles => (free <= 0 ? a : { ...a, sh: a.sh + free * (k * 0.012 * drift1(t * 0.3, seed + s) + 0.012 * bA), el: a.el + free * (k * 0.02 * drift1(t * 0.27, seed + s + 4) + 0.014 * bA) });
+  const arm = (a: ArmAngles, free: number, s: number): ArmAngles => (free <= 0 ? a : { ...a, sh: a.sh + free * (k * 0.012 * drift1(t * 0.3, seed + s) + 0.012 * bA), el: bendBy(a.el, free * (k * .02 * drift1(t * .27, seed + s + 4) + .014 * bA)) });
   const out: SqPose = {
     ...p,
     sy: p.sy * (1 + 0.02 * b),
@@ -850,8 +917,8 @@ export function typing(p: SqPose, t: number, k = 1, seed = 0): SqPose {
   // should come up, by 3 u: it tapped upward)
   return {
     ...p, reachN: rN, reachF: rF,
-    armN: { ...p.armN, sh: p.armN.sh + 0.02 * sN, el: p.armN.el + 0.07 * sN, curl: curl(p.armN, sN) },
-    armF: { ...p.armF, sh: p.armF.sh + 0.02 * sF, el: p.armF.el + 0.07 * sF, curl: curl(p.armF, sF) },
+    armN: { ...p.armN, sh: p.armN.sh + 0.02 * sN, el: bendBy(p.armN.el, .07 * sN), curl: curl(p.armN, sN) },
+    armF: { ...p.armF, sh: p.armF.sh + 0.02 * sF, el: bendBy(p.armF.el, .07 * sF), curl: curl(p.armF, sF) },
     head: p.head + 0.009 * (sN - sF) + 0.006 * hard * drift1(t * 0.8, seed + 6), lean: p.lean + 0.004 * (sF + sN) * 0.5,
   };
 }
@@ -1126,7 +1193,7 @@ export function hop(p: SqPose, t: number, t0: number, height = 40, dur = 0.5): S
   const pitch = softLimit(footUp / 80, 0.4 * ss(0, 0.06, T) * (1 - ss(0.2 * dur, 0.5 * dur, T)), 0.5) - 0.16 * ss(0.6 * dur, 0.9 * dur, T) * (1 - ss(dur - 0.01, dur + 0.05, T));
   const baseN = p.plantN ?? heelOff(p, true), baseF = p.plantF ?? heelOff(p, false), fx = 8 * hs * tuck, step = footUp - Yr;
   // (the arms swing from the shoulder: back in the crouch, up with the push; the elbow only opens a little in the air)
-  const Gd = G(T - 0.035), arm = (a: ArmAngles): ArmAngles => ({ ...a, sh: a.sh + hs * (-0.28 * Q + 0.26 * up - 0.1 * Gd), el: a.el + hs * (0.08 * up + 0.08 * Gd) });
+  const Gd = G(T - 0.035), arm = (a: ArmAngles): ArmAngles => ({ ...a, sh: a.sh + hs * (-0.28 * Q + 0.26 * up - 0.1 * Gd), el: bendBy(a.el, hs * (.08 * up + .08 * Gd)) });
   return {
     ...p,
     dy: p.dy - Yr, dx: p.dx - 5 * hs * Q,
@@ -1307,7 +1374,8 @@ function armBetween(sh: Pt, p0: [Pt, Pt], p1: [Pt, Pt], t: number, m: number, u1
   // When a tucked paw opens toward a target the forearm turns through
   // the picture plane. Show it foreshortened on that arc, keeping a
   // finite length so its direction never flips at the elbow.
-  const projected = l2 * (1 - .54 * curl);
+  // A forearm already aimed toward us gets less foreshortening.
+  const projected = lerp(l2, Math.min(l2, roundedFloor(.46 * l2, 15, 1.8)), curl);
   return [e, addP(e, [m * Math.sin(v) * projected, Math.cos(v) * projected])];
 }
 /** From the front, the paw's angle on a forearm at angle a2 whose projection is `len` of its length: it hangs by `hang`,
@@ -1324,7 +1392,7 @@ const pawFront = (a2: number, hang: number, len: number, open: number, quarter: 
 };
 /** In profile, how far a resting paw droops from its forearm at angle a2 (rad, toward straight down, half a radian
  * at most): all of it on a forearm level or lower, none on a raised one (reference 02: the paws hang from the wrists). */
-const pawDroop = (a2: number) => clamp(lerpAng(a2, Math.PI / 2, 1) - a2, -0.5, 0.5) * smootherstep(-0.35, 0.1, Math.sin(a2));
+const pawDroop = (a2: number) => clamp(lerpAng(a2, Math.PI / 2, 1) - a2, -0.5, 0.5) * smootherstep(-.57, .31, Math.sin(a2));
 const rotP = (p: Pt, a: number): Pt => { const c = Math.cos(a), s = Math.sin(a); return [p[0] * c - p[1] * s, p[0] * s + p[1] * c]; };
 const addP = (a: Pt, b: Pt): Pt => [a[0] + b[0], a[1] + b[1]];
 const lerpP = (a: Pt, b: Pt, k: number): Pt => [lerp(a[0], b[0], k), lerp(a[1], b[1], k)];
@@ -4213,8 +4281,9 @@ export class Squirrel {
         // through the viewing axis, reverse the forearm and kick back.
         // Solve both end poses on today's shoulder, then interpolate
         // their directions and relative bend on the same side of it.
-        const [from,to,u]=a.swing;
-        const A=arm(sh,from,null,k,out), B=arm(sh,to,null,k,out);
+        const [from, to, u, base = a] = a.swing;
+        const A = arm(sh, swingEnd(from, a, base), null, k, out);
+        const B = arm(sh, swingEnd(to, a, base), null, k, out);
         [elbow,wrist]=armBetween(sh,[A.elbow,A.wrist],[B.elbow,B.wrist],u,out);
         hang=lerp(A.hang,B.hang,u);
       } else if (front) {
@@ -4244,7 +4313,12 @@ export class Squirrel {
         // sixth of a radian: an arm swinging through there, a walk's or a hop's, shot its paw up the chest, 19 u in a
         // frame. The elbow out from the side a little more than the arm's own opening, which a blend toward a posed arm
         // changes from its first frame: added to it, so the idle never jumps there)
-        const foldOf = (el0: number) => { const xf = (a.el - el0) / 0.45; return xf >= 0 ? Math.min(1, xf) : softLimit(xf, 0.1, 0); };
+        const foldOf = (el0: number) => {
+          // Ease into a full fold too. A held hand still breathes
+          // through this limit, especially just after a reach.
+          const x = (a.el - el0) / .45;
+          return x >= 0 ? 1 - roundedFloor(1 - x, 0, .134) : softLimit(x, .1, 0);
+        };
         // In profile the far arm rests a little further back. Turn both
         // arms from their own rest angles so the cuffs meet the same line.
         const fold = lerp(foldOf(.55), foldOf(rest.el - (out < 0 ? .086 * quarter : 0)), k0);
@@ -4254,8 +4328,9 @@ export class Squirrel {
         // A relaxed paw lowers from the elbow. Dropping the whole
         // sleeve instead would expose its cap halfway down the chest.
         const relax = clamp(a.relax ?? 0);
+        const snug = smootherstep(.18, 1, fold);
         const I = w > 0 ? place(armFront({
-          sh: .06 + .25 * shI, el: lerp(1.485, 2.14, fold) - .405 * relax, rot: lerp(-.86, -.68, fold) - .148 * relax,
+          sh: .06 + .25 * shI, el: lerp(1.485, 2.14, fold) - .174 * snug - .405 * relax, rot: lerp(-.86, -.68, fold) - .148 * relax,
           ab: (a.ab ?? .1) + .17 - .04 * quarter,
         }, out, true), lerp(1.21, .99, fold), fore * (1 - .243 * out * quarter)) : null;
         if (I) {
@@ -4269,9 +4344,10 @@ export class Squirrel {
           // The two paws can relax at different times. Leave a
           // finger's edge between them even on a narrow chest.
           const drop = 8.5 - 2.7 * quarter * (1 - smootherstep(.81, 1.01, this.slim));
-          I[0][0] += out * (4 + 7 * this.slim + (out < 0 ? 11 : -5) * wrap - chest - 5.8 * (1 - quarter));
+          const spread = 12.2 * snug + Math.max(0, k - 1) * 37;
+          I[0][0] += out * (.51 * spread + 4 + 7 * this.slim + (out < 0 ? 11 : -5) * wrap - chest - 5.8 * (1 - quarter));
           I[0][1] -= 9 - 1.5 * fold + 7 * wrap + 5 * rise - 6.5 * relax - 4.86 * (1 - quarter);
-          I[1][0] += out * ((5.9 + 1.9 * quarter) * this.slim - drop * relax - chest + 1.68 + 2.53 * (1 - quarter));
+          I[1][0] += out * (spread + (5.9 + 1.9 * quarter) * this.slim - drop * relax - chest + 1.68 + 2.53 * (1 - quarter));
           I[1][1] -= 10.5 - 4.5 * fold + 8 * wrap + 10.8 * rise - 6.5 * relax - 6.52 * (1 - quarter);
         }
         const Q = w < 1 ? place(armFront(a, out), 1, 1) : null;
@@ -4972,8 +5048,7 @@ export class Squirrel {
       if (u <= 0) return a;
       if (u >= 1) return b;
       const q = lerpArm(a, b, u);
-      if (view === 'front') q.swing = [a, b, u];
-      return q;
+      return view === 'front' ? swingArm(a, b, u, q) : q;
     };
     const pace = paceGesture(u => this.joints(0, 0, { ...p, [key]: path(u) }, { view }), arm);
     return (u: number) => path(pace(u));

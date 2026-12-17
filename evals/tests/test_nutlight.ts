@@ -628,6 +628,41 @@ const front = { view: 'front' };
   }
 }
 
+// A held pose may itself be a blend. Breathing, an edit or the
+// change from a gesture to a target starts on its actual wrist.
+{
+  const at = (pose) => sq.joints(0, 0, pose, front);
+  const tilt = p => ({ ...p, armN: { ...p.armN, sh:p.armN.sh + .067, el:p.armN.el - .12 } });
+  const flatten = p => ({ ...p, armN: { ...p.armN, upper:.65, relax:.8, ab:.44 } });
+  const pick = [POSE.stand, POSE.tap, POSE.sitType, POSE.cheer];
+  for (const x of pick) for (const y of pick) {
+    const p = mixPose(x, y, .37), j = at(p);
+    close(dist(at(tilt(p)).tip, at(mixPose(tilt(x), tilt(y), .37)).tip), 0);
+    close(dist(j.tip, at(mixPose(p, { ...p, armN:{ ...p.armN } }, .24)).tip), 0);
+    for (const t of [0, 1]) {
+      const ep = mixPose(x, y, t), near = mixPose(x, y, t ? 1 - 1e-8 : 1e-8);
+      close(dist(at(flatten(ep)).tip, at(flatten(near)).tip), 0, .0001);
+    }
+    const goal = { ...POSE.stand, reachN:[164, -208] };
+    close(dist(j.tip, at(mixPose(p, goal, 1e-8)).tip), 0, .0001);
+    close(dist(j.tip, at(mixPose(goal, p, 1 - 1e-8)).tip), 0, .0001);
+  }
+  // A fully straight arm has no room for further opening, even
+  // while the shoulder follows through and the fingers keep moving.
+  const { alive } = await import(path.join(dir, 'kit/squirrel.ts'));
+  const extended = { ...POSE.tap, armN:{ ...POSE.tap.armN, el:0 } };
+  for (const [a, b] of [[POSE.stand, extended], [extended, POSE.stand]]) {
+    let before;
+    for (let i = 0; i <= 240; i++) {
+      const t = .45 + i/240, pose = alive(poseKeys(t, [[0, a], [1, b]]), t, 77);
+      assert.ok(pose.armN.el >= -1e-9);
+      const j = at(pose);
+      assert.deepEqual(checkArms(j, before), []);
+      before = j;
+    }
+  }
+}
+
 // An inward curl to a wide, outward greeting used to turn 24 degrees
 // in one frame, double back, then race to catch up with the shoulder.
 {
