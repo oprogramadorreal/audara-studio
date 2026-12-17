@@ -1625,6 +1625,30 @@ try {
         }
         st.end();
       }
+      // Split the arm as for a prop, leaving the prop out. The
+      // light on the fold stays put.
+      const full = new Uint16Array(18 * 18 * 4), two = full.slice();
+      for (const view of ['side','back']) for (let i = 47; i <= 63; i++) {
+        const t = i / 72;
+        const o = { view, face: i%2 ? 1 : -1, screen: true, light: false };
+        const p = actor.onSeat(N.alive({
+          ...N.POSE.sitType, lean: .22*Math.sin(7*t), turn: .3,
+          armN: { sh: .05+2.75*t, el: 1.12+1.11*Math.sin(18*t+.36) },
+        }, t*5, 6));
+        const { elbowN: e, wristN: w } = actor.joints(0, 0, p, o);
+        const x = Math.round(SCALE * (486 + .58*e[0] + .42*w[0])) - 9;
+        const y = card.image.height - Math.round(SCALE * (596 + .58*e[1] + .42*w[1])) - 9;
+        st.begin(out);
+        card.paint(st, (a,b) => actor.draw(st,a,b,p,o));
+        renderer.readRenderTargetPixels(card.image,x,y,18,18,full);
+        card.paint(st, (a,b) => actor.drawBehind(st,a,b,p,o,'elbow','N')());
+        renderer.readRenderTargetPixels(card.image,x,y,18,18,two);
+        st.end();
+        for (let j = 0; j < full.length; j++) {
+          if (Math.abs(DataUtils.fromHalfFloat(full[j]) - DataUtils.fromHalfFloat(two[j])) > .012)
+            throw Error('forearm changed across layers ' + [view,i,j]);
+        }
+      }
       // In the other direction, the shoulder stays behind the bib
       // on the way up. A round cap used to cut into the cream here.
       for (const face of [-1, 1]) {

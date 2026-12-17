@@ -5461,7 +5461,7 @@ export class Squirrel {
         const arm = st.redraw(208, 208, 104, 104, this.res, c => {
           c.scale(1 / scale, 1 / scale); c.translate(-x, -y);
           const joint = paintSleeve(c, this.spec.fur, !!g.suit, A, K, front, out, part,
-            (front || out > 0) && !g.suit && !g.vest && (back ? P2.back : P2.body) && part !== 2 ? view : undefined, R.quarter, R);
+            (front || out > 0) && !g.suit && !g.vest && (back ? P2.back : P2.body) ? view : undefined, R.quarter, R);
           if (front && !g.suit && part !== 2 && P2.front && P2.body) {
             const { shift, top, rise, fall } = shoulderShift(K, joint, out, this.slim, R, !!g.vest);
             if (shift > -185 * this.slim) {
