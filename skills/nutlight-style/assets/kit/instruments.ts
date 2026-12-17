@@ -1,6 +1,7 @@
 // Round machinery and transparent instruments. Painters use a local origin
 // at the centre of the working surface. Live geometry stays in stage units.
 import { polyPath, rr, type Pt } from './art';
+import { reflectedBars, type Reflections } from './finish';
 import { css, mixs } from './color';
 import type { Rig } from './light';
 import { ell, lgrad, rgrad } from './props';
@@ -17,7 +18,7 @@ export function paintPlatform(c: C2, R: Rig, rx: number, ry: number, th: number,
   band?: number;
   /** Reflected bars from the surrounding architecture. Horizontal
    * position (-1 to 1), half width, colour. */
-  reflections?: readonly (readonly [number, number, string])[];
+  reflections?: Reflections;
   polish?: number;
   /** Amount of the surroundings reflected by the side, from 0 to 1. */
   chrome?: number;
@@ -53,6 +54,11 @@ export function paintPlatform(c: C2, R: Rig, rx: number, ry: number, th: number,
     c.fillRect(-rx,0,2*rx,ry+th);
   }
   c.restore();
+  if (o.reflections) {
+    c.save(); c.clip(skirt);
+    reflectedBars(c, 0, 0, rx, ry + th, o.reflections, polish * clamp(o.chrome ?? 1));
+    c.restore();
+  }
   const face = ell(0, 0, rx, ry);
   c.fillStyle = lgrad(c, 0, -ry, 0, ry, [[0, base], [.36, k.struct], [.67, dark], [1, base]]);
   c.fill(face); c.save(); c.clip(face);
@@ -62,13 +68,7 @@ export function paintPlatform(c: C2, R: Rig, rx: number, ry: number, th: number,
     [-.52,.022,light],[-.38,.115,k.structLit],[-.276,.028,k.metalLit],[.13,.26,k.structLit],
     [.43,.065,k.slot],[.581,.024,k.paper],[.683,.081,k.windowWarm],[.781,.05,k.metalLit],[.94,.034,k.paper],
   ] as const;
-  for (const [x, w, col] of columns) {
-    c.fillStyle = lgrad(c, (x - w) * rx, 0, (x + w) * rx, 0, [
-      [0, css(col, 0)],[.31,css(col, .23 * polish)],[.41, css(col, .54 * polish)],
-      [.54, css(col, .86 * polish)],[.58,css(col, .51 * polish)],[1, css(col, 0)],
-    ]);
-    c.fillRect((x - w) * rx, -ry, 2 * w * rx, 2 * ry);
-  }
+  reflectedBars(c, 0, -ry, rx, 2 * ry, columns, polish);
   // The lamp is a ring on the surface, foreshortened with it. A line
   // of constant screen width made the sides disappear into the deck.
   const inset = clamp(o.band ?? .038,0,.22);

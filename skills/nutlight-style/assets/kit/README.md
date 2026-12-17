@@ -454,7 +454,12 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   flexes the art from its anchor (or from `bendFrom`, the rim of a pot) instead of turning it as a board. Give
   neighbours different periods and seeds.
 - For the halls in 01–04, 06 and 08, `paintPlatform(c,R,rx,ry,th)` centres the elliptical top on the
-  origin. `paintGlass(c,R,w,h,draw)` puts the origin at the upper left for the readout. `paintConsole`
+  origin. Pass `{reflections:[[.25,.08,R.c.windowWarm]]}` to pick up a nearby window on
+  its top and side. The same `reflections` fit a `paintHallRing` seen from below. Each entry
+  gives x (−1 left to 1 right), half width in those units and colour. For custom metal clip to
+  its shape, then `reflectedBars(c,centreX,top,radius,height,reflections,polish)` with polish
+  from 0 to 1. Use `st.reflect` for a moving subject.
+  `paintGlass(c,R,w,h,draw)` puts the origin at the upper left for the readout. `paintConsole`
   takes a draw function for its sloping screen (`{ draw }`, 490 × 275). `paintGripper` takes elbow and
   wrist points from its mounting. `paintDome` sits on its baseline and takes
   `inside(c)` under the long ribs. In that callback the dome is 2 units wide and
@@ -524,7 +529,7 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   A lamp's light is read on what it lands on: draw `drawLampLight` after the things that stand behind the lamp, and
   pass the lamp as a `Source` to the sprites near it.
 - Structures: `paintCylinder` (a tower of racks: cabinets, fans, a terrace with masts on a `flat` cap, so leave
-  room above `top`. `fanStep` sets the rows per fan, 0 leaves just the racks), `paintRackWall`, `paintRack`, `paintHangModule` (a module hung on rods) and `paintHallRing`
+  room above `top`. `fanStep` sets the rows per fan, 0 leaves just the racks), `paintRackWall`, `paintRack`, `paintHangModule` (a suspended module, `{below:true}` shows its underside) and `paintHallRing`
   (the ring over a hall of machines, seen from below); the three rack painters and `paintCylinder` return `CylData` (where their bays and lights
   are, each with `a` where mist dims it), which `drawWindowGlow` reads from the baked art. `far` on a tower tones it
   for its distance (`farTone`: faces toward `towerFar`, lights dimmer and never out). A few of a tower's lights are

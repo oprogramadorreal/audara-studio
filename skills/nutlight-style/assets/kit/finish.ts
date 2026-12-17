@@ -10,6 +10,30 @@ import { fbm1, mulberry32 } from '../engine/util';
 export type C2 = CanvasRenderingContext2D;
 type Fill = string | CanvasGradient;
 
+/** Positions from -1 at the left edge to +1 at the right. Half
+ * widths use the same scale. */
+export type Reflections = readonly (readonly [position: number, radius: number, color: string])[];
+
+/** Narrow columns of light with a softer falloff beside the core.
+ * Clip to a surface first. Use Stage.reflect for moving subjects. */
+export function reflectedBars(
+  c: C2, cx: number, y: number, radius: number, h: number, bars: Reflections, polish = .69,
+) {
+  if (!(radius > 0 && h > 0 && polish > 0)) return;
+  const a = Math.min(1, polish);
+  c.save();
+  for (const [x, w, col] of bars) {
+    if (!(w > 0)) continue;
+    const left = cx + (x - w) * radius, right = cx + (x + w) * radius;
+    c.fillStyle = lgrad(c, left, 0, right, 0, [
+      [0, css(col, 0)], [.31, css(col, .23 * a)], [.41, css(col, .54 * a)],
+      [.54, css(col, .86 * a)], [.58, css(col, .51 * a)], [1, css(col, 0)],
+    ]);
+    c.fillRect(left, y, right - left, h);
+  }
+  c.restore();
+}
+
 /** Pool of light or shadow with a soft edge. */
 export function pool(c: C2, x: number, y: number, rx: number, ry: number, color: string, a: number) {
   if (!(rx > 0 && ry > 0 && a > 0)) return;

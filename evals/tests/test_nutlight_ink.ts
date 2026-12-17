@@ -81,6 +81,35 @@ try {
     Array.from({ length: 12 }, (_, i) => i)
   );
   await page.evaluate(async () => {
+    // The same vertical light crosses the face and skirt of the drum.
+    // From below it lands on the far inner wall of the ring, leaving
+    // the hole open. Read in local units after moving the origin.
+    const N = await import('/src/nutlight/index.ts');
+    const R = N.rig('hub'), c = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+    c.canvas.width = 400;
+    c.canvas.height = 300;
+    c.translate(200, 150);
+    const read = (x: number, y: number) => c.getImageData(200 + x, 150 + y, 1, 1).data;
+    const reflections = [[.25, .14, '#ff1405']] as const;
+    const red = (x: number, y: number) => {
+      const [r, , b] = read(x, y);
+      if (!(r > b + 44)) throw Error('Reflected strip ' + [x, y, r, b]);
+    };
+    N.paintPlatform(c, R, 160, 42, 73, { reflections, polish: 1, ring: 0, ticks: 0 });
+    red(40, -16);
+    red(40, 72);
+    c.clearRect(-200, -150, 400, 300);
+    N.paintHallRing(c, R, { cx: 0, cy: 0, rx: 160, ry: 68, th: 26, band: 31, second: 0, reflections });
+    red(40, 38);
+    if (read(40, 0)[3] || read(178, 36)[3]) throw Error('Strip outside metal');
+    for (const below of [false, true]) {
+      c.clearRect(-200, -150, 400, 300);
+      N.paintHangModule(c, R, 70, 99, { below, d: 32, glow: false });
+      if (read(45, 6)[3] !== (below ? 255 : 0) || read(42, -108)[3] !== (below ? 0 : 255))
+        throw Error('Wrong side of the hanging module');
+    }
+  });
+  await page.evaluate(async () => {
     const { bakeAt, paintKeyboard, rig, sockets } = await import('/src/nutlight/index.ts');
     const R = rig('hub');
     const art = bakeAt(

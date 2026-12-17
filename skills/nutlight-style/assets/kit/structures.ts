@@ -43,6 +43,7 @@
 import { polyPath, rr, type Pt } from './art';
 import { css, hex, lin, mixs } from './color';
 import { woodGrain } from './timber';
+import { reflectedBars, type Reflections } from './finish';
 import type { Stage, DrawOpts } from './stage';
 import type { Rig } from './light';
 import { ell, lgrad, rgrad } from './props';
@@ -1486,16 +1487,17 @@ export function paintRack(c: C2, R: Rig, w: number, h: number, o: { d?: number; 
 }
 /** A module hung from above (the hall's hanging racks), origin its bottom-left front corner: a box with a front of
  * unit lights, a top, a side lit a good step over the front, the rods it hangs by (they rise `rods` px above its
- * top: bake that much room over it), and the glow it throws under itself. */
-export function paintHangModule(c: C2, R: Rig, w: number, h: number, o: { d?: number; rods?: number; glow?: boolean; light?: string; warm?: number; density?: number; far?: number; seed?: number } = {}): CylData {
-  const far = clamp(o.far ?? 0), T = tonesOf(R, far), glow = farTone(R, o.light ?? R.c.slot, far, true), d = o.d ?? w * 0.3, dx = d * 0.6, dy = d * 0.45, rods = o.rods ?? h * 0.8, sideLit = R.L[0] > -0.2;
+ * top: bake that much room over it), and the glow it throws under itself. Set below for
+ * a low camera. The far edge of its base then sits .45 * d below the near one. */
+export function paintHangModule(c: C2, R: Rig, w: number, h: number, o: { d?: number; rods?: number; below?: boolean; glow?: boolean; light?: string; warm?: number; density?: number; far?: number; seed?: number } = {}): CylData {
+  const far = clamp(o.far ?? 0), T = tonesOf(R, far), glow = farTone(R, o.light ?? R.c.slot, far, true), d = o.d ?? w * 0.3, dx = d * 0.6, dy = d * (o.below ? -.45 : .45), rods = o.rods ?? h * 0.8, sideLit = R.L[0] > -0.2;
   const m = clamp(Math.min(w, h) * 0.1, 3, 9), front = turned(T, 0.42), data: CylData = { bays: [], lights: [] }, lights: (() => void)[] = [];
   c.save();
   // the rods: the back pair first (behind the box)
   const rod = (x: number, y: number) => { c.fillStyle = steelAt(T, 0.3); c.fillRect(x - 1.2, y - rods, 2.4, rods); c.fillStyle = css(T.steelLit, 0.5); c.fillRect(x + 0.4, y - rods, 0.8, rods); };
   rod(dx + w * 0.14, -h - dy); rod(dx + w * 0.86, -h - dy);
   // the glow it throws beneath it
-  if (o.glow ?? true) { c.save(); c.translate(w / 2 + dx * 0.4, 3); c.scale(1, 0.3); c.fillStyle = rgrad(c, 0, 0, w * 0.72, [[0, css(glow, 0.5)], [0.4, css(glow, 0.2)], [1, css(glow, 0)]]); c.fill(ell(0, 0, w * 0.72, w * 0.72)); c.restore(); }
+  if (o.glow ?? true) { c.save(); c.translate(w / 2 + dx * 0.4, 3 - Math.min(0, dy)); c.scale(1, 0.3); c.fillStyle = rgrad(c, 0, 0, w * 0.72, [[0, css(glow, 0.5)], [0.4, css(glow, 0.2)], [1, css(glow, 0)]]); c.fill(ell(0, 0, w * 0.72, w * 0.72)); c.restore(); }
   // the front, its unit lights (one cabinet across it), the under edge lit by its own glow
   c.fillStyle = lgrad(c, 0, -h, 0, 0, [[0, mixs(front, T.lit, 0.25)], [1, mixs(front, T.shade, 0.4)]]); c.fillRect(0, -h, w, h);
   { const q = mulberry32((o.seed ?? 3) * 7919 + 5), bw = w - 2 * m, cabH = h - 2 * m, lod = bw < 10 ? 0 : far < 0.4 && bw >= 24 ? 2 : 1;
@@ -1504,14 +1506,33 @@ export function paintHangModule(c: C2, R: Rig, w: number, h: number, o: { d?: nu
     lights.push(() => { for (const [mx, my, mw, mh, col] of marks) litMark(c, mx, my, mw, mh, col, 1, lod === 0 ? 0 : 1); for (const [mx, my, mw, mh, col] of dots) litMark(c, mx, my, mw, mh, col, 1, 0.8); }); }
   // its base plate, lit (the light it throws down starts here), and that light climbing the front a little
   if (o.glow ?? true) { const bp = clamp(h * 0.05, 2.2, 5); c.fillStyle = lgrad(c, 0, -h * 0.26, 0, 0, [[0, css(glow, 0)], [1, css(glow, 0.26)]]); c.fillRect(0, -h * 0.26, w, h * 0.26); lights.push(() => { litMark(c, 0, -bp, w, bp, mixs(glow, R.c.paper, 0.3), 1, 1.4); c.fillStyle = css(glow, 0.75); c.beginPath(); c.moveTo(w, -bp); c.lineTo(w + dx, -bp - dy); c.lineTo(w + dx, -dy); c.lineTo(w, 0); c.closePath(); c.fill(); }); }
-  // the top and the side (the side lit well over the front)
-  c.fillStyle = mixs(T.lit, T.steel, 0.4); c.beginPath(); c.moveTo(0, -h); c.lineTo(dx, -h - dy); c.lineTo(w + dx, -h - dy); c.lineTo(w, -h); c.closePath(); c.fill();
+  // Hide the top when the viewer looks up. Rails and the light
+  // underneath recede with the side of the rack.
+  if (o.below && dy < 0 && w > 2.7 * m) {
+    c.save();
+    c.transform(1, 0, dx, -dy, 0, 0);
+    c.fillStyle = lgrad(c, 0, 0, 0, 1, [[0, T.steel], [.5, T.lit], [1, T.shade]]);
+    c.fillRect(0, 0, w, 1);
+    c.fillStyle = T.deep;
+    c.fillRect(m, .21, w - 2 * m, .59);
+    c.fillStyle = o.glow === false ? T.steel : mixs(glow, R.c.paper, .37);
+    c.fillRect(m * 1.35, .34, w - m * 2.7, .19);
+    c.restore();
+  } else {
+    c.fillStyle = mixs(T.lit, T.steel, .4);
+    c.beginPath(); c.moveTo(0, -h); c.lineTo(dx, -h - dy); c.lineTo(w + dx, -h - dy);
+    c.lineTo(w, -h); c.closePath(); c.fill();
+  }
   c.fillStyle = sideLit ? lgrad(c, 0, -h - dy, 0, 0, [[0, mixs(T.steel, T.steelLit, 0.3)], [1, mixs(T.lit, T.steel, 0.5)]]) : T.shade;
   c.beginPath(); c.moveTo(w, -h); c.lineTo(w + dx, -h - dy); c.lineTo(w + dx, -dy); c.lineTo(w, 0); c.closePath(); c.fill();
   c.strokeStyle = css(T.steelLit, 0.9); c.lineWidth = Math.max(1.2, w * 0.012); c.beginPath(); c.moveTo(0, -h); c.lineTo(w, -h); c.lineTo(w + dx, -h - dy); c.stroke();
   c.strokeStyle = css(T.deep, 0.4); c.lineWidth = 1; c.beginPath(); c.moveTo(w, -h); c.lineTo(w, 0); c.stroke();
   // the front pair of rods, each on a small foot plate
-  for (const x of [w * 0.14, w * 0.86]) { rod(x + dx * 0.25, -h - dy * 0.25); c.fillStyle = steelAt(T, 0.6); c.fillRect(x + dx * 0.25 - 3.5, -h - dy * 0.25 - 1.5, 7, 2.5); }
+  for (const x of [w * .14, w * .86]) {
+    const y = -h - Math.max(0, dy) * .25;
+    rod(x + dx * .25, y);
+    c.fillStyle = steelAt(T, .6); c.fillRect(x + dx * .25 - 3.5, y - 1.5, 7, 2.5);
+  }
   for (const fn of lights) fn();
   c.restore();
   return data;
@@ -1525,6 +1546,8 @@ export interface HallRingOpts {
   light?: string;
   /** a smaller ring hung under it, its size as a share of this one (default 0.6; 0 none) */
   second?: number;
+  /** Columns reflected in the inner wall, like paintPlatform. */
+  reflections?: Reflections;
   seed?: number;
 }
 /** A ring overhead, seen from below (the ring over the hall): the upper arc is its near side. A pale steel under
@@ -1557,6 +1580,16 @@ export function paintHallRing(c: C2, R: Rig, o: HallRingOpts) {
     const ih = Math.min(th, iy * 0.66), inner = new Path2D(); inner.moveTo(cx + ix, cy); inner.ellipse(cx, cy, ix, iy, 0, 0, Math.PI); inner.lineTo(cx - ix, cy - ih); inner.ellipse(cx, cy - ih, ix, iy, 0, Math.PI, 0, true); inner.closePath();
     c.save(); c.beginPath(); c.ellipse(cx, cy, ix, iy, 0, 0, TAU); c.clip();
     c.fillStyle = lgrad(c, 0, cy + iy - ih, 0, cy + iy, [[0, T.shade], [0.6, mixs(T.shade, T.body, 0.6)], [1, mixs(T.body, light, 0.35)]]); c.fill(inner);
+    if (o.reflections) {
+      c.clip(inner);
+      // Shallow foreshortening leaves a wide vertical return opposite
+      // the viewer. Pick up the floor light and the strip on its lip.
+      c.fillStyle = lgrad(c, 0, cy, 0, cy + iy, [
+        [0, css(T.steelLit, .58)], [.71, css(T.steelLit, .76)], [1, css(pale, .84)],
+      ]);
+      c.fillRect(X0, cy - ih, rx * 2, ry + ih);
+      reflectedBars(c, cx, cy - ih, rx, ry + ih, o.reflections, .97);
+    }
     c.restore();
     // the under face: pale steel that turns to the light, the hall's light spilling in from its inner edge
     const under = new Path2D(); under.ellipse(cx, cy, rx, ry, 0, 0, TAU); under.ellipse(cx, cy, ix, iy, 0, 0, TAU);
