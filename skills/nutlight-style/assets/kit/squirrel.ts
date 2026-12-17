@@ -1083,9 +1083,10 @@ function cruiseAt(y: number, ra: number, rd: number): number {
  * forward past their rest once behind it, all of it over by t1 (the last 0.42 s). A quick walk does not take quicker
  * steps than four a second: it takes longer ones, and with its pace (GAIT.pace) turns into a run, which leans in far
  * (0.4 rad, the head kept level over it), rides high over its feet, lifts them higher, tucks its arms and pumps
- * them, carries its tail in with it, the plume bent back, and is off the ground between two steps.
+ * them, carries its tail in with it, the plume bent back, and is off the ground between two steps. Choose 'walk'
+ * to keep a foot planted through a brisk passage or a delicate carry.
  */
-export function walkTo(t: number, t0: number, t1: number, x0: number, x1: number, scale = 1, stride = 140): { x: number; face: 1 | -1; k: number; pose: SqPose } {
+export function walkTo(t: number, t0: number, t1: number, x0: number, x1: number, scale = 1, stride = 140, gait: 'auto'|'walk' = 'auto'): { x: number; face: 1 | -1; k: number; pose: SqPose } {
   const face: 1 | -1 = x1 >= x0 ? 1 : -1, T = t1 - t0, D = Math.abs(x1 - x0) / Math.max(1e-6, Math.abs(scale));
   if (!(t > t0)) return { x: x0, face, k: 0, pose: POSE.stand };
   if (!(t < t1)) return { x: x1, face, k: 1, pose: POSE.stand };
@@ -1094,9 +1095,18 @@ export function walkTo(t: number, t0: number, t1: number, x0: number, x1: number
   if (D < 0.5) return { x: lerp(x0, x1, k), face, k, pose: POSE.stand };
   // whole steps of about half a stride; fewer and longer ones (to GAIT.long) where those would come faster than
   // GAIT.cad a second
-  const pace = (vc * D) / T, run = smootherstep(GAIT.pace[0], GAIT.pace[1], pace);
-  const n = Math.max(1, Math.min(Math.round(D / Math.max(1, stride / 2)), Math.max(Math.round((GAIT.cad * D) / pace), Math.ceil(D / GAIT.long - 1e-6)))), h = D / n, a = aheadOf(h, run);
-  const duty = dutyOf(h, run), air = 2 * h * (1 - duty), pl = 2 * h * GAIT.peel * duty, clear = stepAir(run, h);
+  const pace = (vc * D) / T, planted = gait === 'walk', run = planted ? 0 : smootherstep(GAIT.pace[0], GAIT.pace[1], pace);
+  const requested = Math.round(D / Math.max(1, stride / 2));
+  const cadence = Math.max(Math.round(GAIT.cad * D / pace), Math.ceil(D / GAIT.long - 1e-6));
+  // Without a flight phase, add steps instead of stretching the shin.
+  const n = Math.max(planted ? Math.ceil(D / 103) : 1, Math.min(requested, cadence));
+  const h = D / n, a = aheadOf(h, run);
+  // Hold each ground mark until the other foot lands. The flat
+  // heel matters from the front, where there is no toe roll to
+  // hide a rising heel. Keep the toe action during the swing.
+  const duty = Math.max(planted ? .529 : 0, dutyOf(h, run));
+  const air = 2 * h * (1 - duty), pl = 2 * h * GAIT.peel * duty, clear = stepAir(run, h);
+  if (planted) clear.pitch = 0;
   // the closing step is timed, not paced: it leaves when its time on the ground is up, or as the last pacing foot
   // has landed if that comes first, and rests before t1, after that foot has landed
   const Xn = n * h - a + 0.03 * h, Xc = Math.min(Xn, (n - 1) * h - a + 2 * h * duty), tl = t0 + T * cruiseAt(Xc / D, ra, rd);
@@ -2136,8 +2146,11 @@ function paintBack(c: C2, f: FurPalette, slim: number) {
  * the haunches and starting under the cheeks, widest two thirds of the way down, a tuck to a flat base. The haunches
  * are shapes inside it (paintThighFront), their outer edge this outline. */
 const FRONT_R: Pt[] = [[33, -244], [62, -224], [76, -196], [87, -170], [99, -146], [113, -122], [124, -100], [129, -80], [130, -62], [126, -40], [116, -19], [97, -4], [76, 2], [54, 5]];
-function frontShape(slim: number): Path2D {
-  return smooth(slimX([[0, -247], ...FRONT_R, [0, 11], ...FRONT_R.map(([x, y]) => [-x, y] as Pt).reverse()], slim), true, 0.5);
+function frontShape(slim: number, walk = 0): Path2D {
+  // At rest the two haunches fill the pear. On a step they travel
+  // separately. Tuck the lower flanks in behind the moving knees.
+  const side = walk ? FRONT_R.map(([x,y]):Pt => [x * (1 - .31 * walk * smootherstep(-159,-48,y)), y]) : FRONT_R;
+  return smooth(slimX([[0, -247], ...side, [0, 11 - 6 * walk], ...side.map(([x, y]) => [-x, y] as Pt).reverse()], slim), true, 0.5);
 }
 function frontCream(slim: number, quarter: number) {
   // the cream: a teardrop from the throat, about 0.6 of the shoulders at the chest and near half the haunches at the
@@ -2151,10 +2164,10 @@ function frontCream(slim: number, quarter: number) {
     return [x + q * quarter, y];
   }), slim), true, .5);
 }
-function paintFront(c: C2, f: FurPalette, slim: number, quarter = 0) {
+function paintFront(c: C2, f: FurPalette, slim: number, quarter = 0, walk = 0) {
   const T = furTones(f), S = (pts: Pt[], t = 0.5) => smooth(slimX(pts, slim), true, t);
   const mir = (pts: Pt[]): Pt[] => pts.map(([x, y]) => [-x, y] as Pt);
-  const body = frontShape(slim);
+  const body = frontShape(slim,walk);
   // the form shadow: each flank where it turns under between the elbow and the haunch's top
   const flank: Pt[] = [[94, -189], [74, -146], [77, -123], [91, -105], [110, -88], [140, -66], [144, -158]];
   furMass(c, f, body, BODY_Y[0], BODY_Y[1], { planes: [S(flank), S(mir(flank))], drift: BODY_DRIFT });
@@ -2389,7 +2402,7 @@ const THIGH_FRONT_HIP: Pt = [78, -46];
 // Share the turn of the haunch and widening toe with collision guides.
 const haunchX = (far: boolean, q: number) => far ? -(1.152 + q * .275) : 1.152 - .213 * q;
 const haunchShift = (far: boolean, q: number, slim: number) => (far ? 7 : 10) * slim * q;
-const toeX = (far: boolean, q: number) => far ? -(1 - .06 * q) : 1 + .35 * q;
+const toeX = (far: boolean, q: number) => far ? -(1 - .025 * q) : 1 + .035 * q;
 function frontThigh(slim: number, c: C2, away: number, paint: (shape: Path2D) => void) {
   c.save();
   c.translate(-THIGH_FRONT_HIP[0] * slim, -THIGH_FRONT_HIP[1]);
@@ -2399,10 +2412,10 @@ function frontThigh(slim: number, c: C2, away: number, paint: (shape: Path2D) =>
   const x = 83 + 13 * away, y = -117 + 9 * away;
   p.moveTo(x,y);
   p.bezierCurveTo(117,y,136,-87,136,-57);
-  p.bezierCurveTo(136,-17,115,3,84 - 49 * away,3);
+  p.bezierCurveTo(136,-17,115,3,84 - 38 * away,3 - 5 * away);
   // At the far heel the same line turns *under* the belly. Both
   // adjacent controls travel with the join through the turn.
-  p.bezierCurveTo(72 - 50 * away,3,70 - 36 * away,-9 + 7 * away,62 - 6 * away,-23);
+  p.bezierCurveTo(72 - 39 * away,3 - 6 * away,70 - 29 * away,-9 + 2 * away,62 - 6 * away,-23);
   p.bezierCurveTo(48 + 42 * away,-51 - 5 * away,63 + 19 * away,y,x,y);
   p.closePath();
   paint(p);
@@ -2475,50 +2488,35 @@ function paintFoot(c: C2, f: FurPalette, suit = false) {
 /** A hind foot from the front (reference 01), origin the middle of its sole: a broad flat-soled paw toward us, a
  * step darker than the lit fur, three toes told by two curved lines from its top to notches in the sole, a thin deep
  * wedge along its top where it tucks under the haunch. */
-function paintFootFront(c: C2, f: FurPalette, turn = 0, suit = false, behind = 0) {
+function paintFootFront(c: C2, f: FurPalette, turn = 0, suit = false) {
   const T = furTones(f);
-  // Roll the toes toward the nose while keeping the heel and sole planted.
-  const a = 17.2 * turn, b = 13.5 * turn;
-  const foot = smooth([[-38 - .1 * a, -1 - .09 * a], [-40, -12 - .09 * a], [-31.5 - .13*a, -24 + .12 * a], [-13, -29 + .2 * a], [13, -29], [31.5 + .25 * a, -24],
-    [40 + .32 * a, -12], [37 + .4 * a, -1], [28 + .5 * a, 0],
-    [14.6 + b, 0], [12.4 + b, -1.5], [10.2 + b, 0], [-10.2 + a, 0], [-12.4 + a, -1.5], [-14.6 + a, 0], [-28, 0]], true, .45);
+  // The heel rounds into the first toe. Carry the curve with the
+  // paw as it rises so a step cannot expose a straight cut edge.
+  const a = 9 * turn, b = 7 * turn;
+  const foot = smooth([[-36 + .35 * a,-2], [-39 + .45 * a,-8], [-37 + .67 * a,-15],
+    [-28 + .78 * a,-23], [-13 + a,-28], [8 + b,-31], [24 + .64 * b,-28], [35 + .49 * b,-22],
+    [40 + .55 * b,-12], [39 + .55 * b,-3], [33 + .77 * b,0],
+    [17 + b,0], [15 + b,-1.5], [13 + b,0], [-7 + a,0], [-9 + a,-1.5], [-11 + a,0], [-23 + a,-.4]], true, .52);
+  if (suit) { paintBoot(c, foot, 0); return; }
   c.save();
-  if (turn > 0) {
-    // Where the receding foot rises behind the belly only the
-    // outer toes are visible. Carry the same arc into the heel.
-    const m = -54 + turn * (11 + 32 * behind), clip = new Path2D();
-    clip.moveTo(50,-40);
-    clip.lineTo(50,4);
-    clip.lineTo(m+4,4);
-    clip.bezierCurveTo(m+4,-4,m+21*turn,-18,m+26*turn,-40);
-    clip.closePath();
-    c.clip(clip);
-  }
-  if (suit) { paintBoot(c, foot, 0); c.restore(); return; }
-  c.fillStyle = css(T.crease,.79 * (1 - Math.max(0,turn))); c.fill(smooth([[-34, -18], [-19.5, -30], [0, -32], [19.5, -30], [34, -18], [17, -24], [0, -26], [-17, -24]], true, 0.5));
-  c.save(); c.clip(foot);
-  gradL(c, -10, -30, 5, 0, [[0, mixs(T.mid,T.lit,.75)], [.57, pawTone(f)], [1, T.crease]]);
-  if (a > 0) {
-    gradL(c,-19,-20,27,-6,[[0,css(T.crease,turn)],[1,css(T.lit,.35*turn)]]);
-    c.fillStyle = css(pawTone(f),turn);
-    c.fill(new Path2D('M-8 -39 H48 V2 H2 Q6 -26 -13 -28Z'));
-    c.fillStyle = css(T.crease,.716 * turn);
-    c.fill(new Path2D('M-43 -30 Q1 -20 -3 3 H-43Z'));
-  }
+  c.clip(foot);
+  gradL(c, -10, -33, 5, 1, [[0, mixs(T.mid,T.lit,.83)], [.57, pawTone(f)], [1, mixs(T.crease,T.plane,.44)]]);
+  gradL(c,-31,-21,26,-4,[[0,css(T.crease,.48+.33*turn)],[.53,css(T.mid,.18)],[1,css(T.lit,.34)]]);
   // Three rounds, each one catching the light above its crease. The
   // shadow of the sole tapers into the same notches as the toes.
-  c.fillStyle = css(T.plane, .42 * (1 - Math.max(0,turn)));
-  for (const x of [-27, 0, 27]) c.fill(ell(x + b, -5, 11, 15, .35));
+  c.fillStyle = css(T.plane, .36);
+  for (const x of [-24, 2, 26]) c.fill(ell(x + b, -5, 11, 15, .35));
   gradE(c,23 + .44 * b,-27,24,27,[[0,css(T.lit,.86)],[1,css(T.lit,0)]]);
-  gradE(c,-35,-9,16,18,[[0,css(T.crease,.5)],[1,css(T.crease,0)]]);
-  c.fillStyle = css(T.rim, .67 * (1-.4*Math.max(0,turn)));
-  c.fill(wedge([-40 + a, -10], [-33 + a, -30], [-9 + a, -29], 2.8));
-  c.fill(wedge([11 + b, -22], [19 + b, -30], [30 + b, -22], 1.96));
-  c.fillStyle = digitTone(f);
-  c.fill(wedge([-22 + .91*a, -29 + .035 * a], [-11 + .99*a, -22], [-12.4 + a, .4], 2.25, .73));
-  c.fill(wedge([4 + .67*b, -29], [13 + 1.05*b, -21], [12.4 + b, .4], 2.38, .67));
-  c.strokeStyle = css(digitTone(f), .95); c.lineWidth = 1.72; c.stroke(foot);
-  c.restore();
+  crescent(c,moved(foot,-3.6,1.3),mixs(T.rim,T.lit,.18));
+  const crease = (x: number, y: number, reach: number) => {
+    c.fillStyle = css(T.rim, .63);
+    c.fill(wedge([x-reach,y], [x+3,-21], [x+2,-6], 2.7));
+    c.fillStyle = digitTone(f);
+    c.fill(wedge([x-reach-2,y], [x+1,-22], [x,.4], 2.4, .73));
+  };
+  crease(-9+a, -27, 9);
+  crease(15+b, -30, 8);
+  c.strokeStyle = css(digitTone(f), .68); c.lineWidth = 1.28; c.stroke(foot);
   c.restore();
 }
 
@@ -4143,7 +4141,7 @@ export class Squirrel {
         const u = (130 - THIGH_FRONT_HIP[0]) * this.slim * sx - Math.sign(sx) * r;
         const hip = (h:number) => world(addP(base,rotP([u,h],leg.footA)));
         add('leg'+name,r,hip(-19),hip(0));
-        const w = toeX(far,q), tip = (40+5.5*(far ? -.32*q : q))*w;
+        const w = toeX(far,q), tip = (40+4*(far ? -.32*q : q))*w;
         const a = -40*w + Math.sign(w)*13, b = tip - Math.sign(w)*13;
         add('foot'+name,13,pt(a,13),pt(b,13));
       } else {
@@ -4434,8 +4432,15 @@ export class Squirrel {
       if (!a || !R.quarter) return a;
       return st.redraw(a.w, a.h, a.ax * a.w, a.ay * a.h, this.res, c => paint(c, this.slim, R.quarter), a.rim, [a, R.quarter]);
     };
-    const breast = front && !g.suit ? (R.quarter === 1 ? P2.quarter :
-      turned(P2.front, (c, slim, turn) => paintFront(c, this.spec.fur, slim, turn))) : undefined;
+    const stride = front ? clamp(p.gait ?? 0) : 0;
+    const chest = P2.front;
+    let breast: Art | undefined;
+    if (front && !g.suit && chest) {
+      if (!stride && R.quarter === 1) breast = P2.quarter;
+      else if (!stride && !R.quarter) breast = chest;
+      else breast = st.redraw(chest.w, chest.h, chest.ax * chest.w, chest.ay * chest.h, this.res,
+        c => paintFront(c, this.spec.fur, this.slim, R.quarter, stride), chest.rim, [chest, R.quarter, stride]);
+    }
     const armCast = (arts: (Art | undefined)[], A: ReturnType<Squirrel['solve']>['armN'], k: number) => {
       const kS = unflat * smootherstep(0.6, 1, o.alpha ?? 1) * (A === R.armN ? 1 - smootherstep(0, .4, tuck) : 1);
       if (sceneClip || sil || kS <= 0.01) return;
@@ -4565,7 +4570,7 @@ export class Squirrel {
           const a = P2.thighFront;
           const receding = !other && R.quarter && a && !g.suit;
           const thigh = receding ? st.redraw(a.w, a.h, a.ax * a.w, a.ay * a.h, this.res,
-            c => paintThighFront(c, this.spec.fur, this.slim, R.quarter), a.rim, [a, R.quarter]) : g.suit ? P2.suitThighFront ?? a : a;
+            c => paintThighFront(c, this.spec.fur, this.slim, R.quarter * (1 - .8 * stride)), a.rim, [a, R.quarter, stride]) : g.suit ? P2.suitThighFront ?? a : a;
           // The downhill edge of a level thigh can cross a sloping
           // floor even with the sole planted exactly on its mark.
           put(thigh, pivot, L.footA, {
@@ -4575,9 +4580,8 @@ export class Squirrel {
         }
         // (flat on their soles: the sole is the art's lower edge)
         const turn = R.quarter;
-        const behind = smootherstep(0,-15,R.legN.heel[1] - (p.grade ?? 0) * R.legN.heel[0] - p.dy);
         const feet = !turn || !P2.footFront ? P2.footFront : st.redraw(92, 40, 46, 38, this.res,
-          c => paintFootFront(c, this.spec.fur, turn, g.suit, behind), 0, [this, turn, g.suit, behind], true);
+          c => paintFootFront(c, this.spec.fur, turn, g.suit), 0, [this, turn, g.suit], true);
         const otherFoot = !turn || !feet ? feet : st.redraw(92, 40, 46, 38, this.res,
           c => paintFootFront(c, this.spec.fur, -.32 * turn, g.suit), 0, [this, -.32 * turn, g.suit], true);
         put(otherFoot, R.legF.heel, R.legF.footA, { sx: toeX(true,turn), sy: 1 + .15 * turn });

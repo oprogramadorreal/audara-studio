@@ -171,16 +171,18 @@ try {
     sheet.width = 876;
     sheet.height = 64;
     const c = sheet.getContext('2d', { willReadFrequently: true })!;
-    let count = 0, min = Infinity, max = -Infinity;
+    let count = 0,
+      min = Infinity,
+      max = -Infinity;
     for (const face of [-1, 1])
-      for (const nod of [-.21, 0, .21])
+      for (const nod of [-0.21, 0, 0.21])
         for (let yaw = 0; yaw <= 90; yaw += 5) {
           const o = { view: 'front', face, scale: 1.14 };
-          const p = { ...N.POSE.stand, yaw: yaw * Math.PI / 180, turn: 0, head: Math.sin(yaw) * .45, nod };
+          const p = { ...N.POSE.stand, yaw: (yaw * Math.PI) / 180, turn: 0, head: Math.sin(yaw) * 0.45, nod };
           const { neck, head } = actor.joints(0, 0, p, o);
           const theta = Math.atan2(face * (head[0] - neck[0]), neck[1] - head[1]);
           const outline = N.faceInk(N.CAST.tan.fur, p).outline;
-          for (const a of [-.45, -.18, 0, .18, .45]) {
+          for (const a of [-0.45, -0.18, 0, 0.18, 0.45]) {
             const gap = actor.faceGap(0, 0, p, { point: neck, normal: [Math.sin(a), -Math.cos(a)] }, o);
             c.resetTransform();
             c.clearRect(0, 0, sheet.width, sheet.height);
@@ -201,7 +203,7 @@ try {
     return { count, min, max };
   });
   console.log({ jaws });
-  assert.ok(jaws.min >= -.5 && jaws.max < 8, 'chin clearance disagrees with artwork');
+  assert.ok(jaws.min >= -0.5 && jaws.max < 8, 'chin clearance disagrees with artwork');
   // Now use the engine's actual alpha at the floor and contact.
   const probe = await page.evaluate(async () => {
     const { WebGLRenderer } = await import('/@id/three');
@@ -222,8 +224,10 @@ try {
       // One scatter pass. Its near bank can occlude the action and
       // every far stone and shadow remains on the ground.
       const terrain = () => document.createElement('canvas').getContext('2d')!;
-      const hill = terrain(), bank = terrain();
-      let behind = 0, ahead = 0;
+      const hill = terrain(),
+        bank = terrain();
+      let behind = 0,
+        ahead = 0;
       N.paintScree(hill, N.rig('moonbase'), 300, 150, {
         density: 4,
         maxSize: 34,
@@ -239,8 +243,13 @@ try {
           }
         },
       });
-      if (!behind || !ahead || bank.getImageData(0, 4, 300, 20).data.some(Boolean) ||
-        !bank.getImageData(0, 120, 300, 30).data.some(Boolean)) throw Error('missing ground or foreground shadow');
+      if (
+        !behind ||
+        !ahead ||
+        bank.getImageData(0, 4, 300, 20).data.some(Boolean) ||
+        !bank.getImageData(0, 120, 300, 30).data.some(Boolean)
+      )
+        throw Error('missing ground or foreground shadow');
       // At fractional density the second actor used to move the first
       // when they shared a surface. Paint outside each cell on purpose.
       let paints = 0;
@@ -279,7 +288,8 @@ try {
           const cv = tile.tex.image,
             g = cv.getContext('2d');
           const attr = g.getContextAttributes?.();
-          if (attr && attr.colorType !== 'float16' && !attr.willReadFrequently) throw Error('8-bit GPU gradient on held art');
+          if (attr && attr.colorType !== 'float16' && !attr.willReadFrequently)
+            throw Error('8-bit GPU gradient on held art');
           const x = Math.floor(((tile.u0 + tile.u1) * cv.width) / 2);
           if (g.getImageData(x, 5, 1, 1).data[0] !== sequence[i]) throw Error('redraw crossed cells');
         }
@@ -317,9 +327,9 @@ try {
       for (const suit of [false, true]) {
         const rising = card.actor({ ...N.CAST.coral, gear: { suit } });
         const o = { view: 'front', light: false };
-        for (const grade of [-.172, .173]) {
+        for (const grade of [-0.172, 0.173]) {
           for (let i = 0; i <= 12; i++) {
-            const p = { ...N.POSE.stand, turn: i / 12, lean: .212 * Math.sin(i * .38), lift: 41, grade };
+            const p = { ...N.POSE.stand, turn: i / 12, lean: 0.212 * Math.sin(i * 0.38), lift: 41, grade };
             st.begin(out);
             card.draw(st, rising, p, o);
             const j = rising.joints(0, 0, p, o);
@@ -481,6 +491,141 @@ try {
   assert.equal(walk.controls, 6, 'floor must still occlude the illustration');
   assert.equal(walk.gaps, 0, 'daylight between the rear leg and the toes');
   assert.ok(walk.worst <= 3, 'lost pixels on an inclined floor');
+  // A reflected foot and the planted ink meet at the same point,
+  // even if the footprint is closer to the lens than the drawing.
+  const glass = await page.evaluate(async () => {
+    const T = await import('/@id/three');
+    const N = await import('/src/nutlight/index.ts');
+    const renderer = new T.WebGLRenderer();
+    renderer.autoClear = false;
+    const w = 1024,
+      h = 576,
+      out = new T.WebGLRenderTarget(w, h);
+    const st = new N.DepthStage({ renderer, params: {}, W: 1920, H: 1080, id: 'glass' }, N.rig('morning'));
+    const tile = (color: string) =>
+      N.bake(
+        48,
+        48,
+        (c) => {
+          c.fillStyle = color;
+          c.fillRect(0, 0, 48, 48);
+        },
+        { pad: 12 }
+      );
+    const floor = st.place(tile('#000000'), 12, [0, 0, 0], { facing: 'ground', normal: [-0.16, 1, 0] });
+    const card = st.cutout(1.78, [0, 0, 0], { size: [488, 336], origin: [244, 208], contact: 0 });
+    const mirror = st.mirror(card, floor, { opacity: 1, fade: 1.49 });
+    const actor = card.actor(N.CAST.amber);
+    const route = N.Path.bezier({ x: -0.41, y: -1.87 }, { x: 0.09, y: -0.98 }, { x: -0.29, y: -0.37 }, { x: 0.4, y: 0.48 });
+    const pixels = new Uint8Array(4 * 13);
+    function read(v, offset = 0) {
+      const p = v.clone().project(st.eye);
+      renderer.readRenderTargetPixels(
+        out,
+        Math.floor(((1 + p.x) * w) / 2),
+        Math.floor(((1 + p.y) * h) / 2) - 6 + offset,
+        1,
+        13,
+        pixels
+      );
+      return pixels;
+    }
+    let tested = 0,
+      low = 255,
+      join = 255,
+      high = 0;
+    try {
+      for (let i = 0; i <= 36; i++) {
+        const t = i / 36;
+        st.begin(out);
+        const q = route.at(t * route.len);
+        st.view([q.x - 0.81 + t * 1.914, 1.227 + 0.65 * t, q.y + 3.29], [q.x, q.x * 0.16 + 0.35, q.y], 31);
+        const pose = card.walk(actor, route, st.eye, 3 * t, 0, 3, {
+          view: 'front',
+          ground: (x: number) => 0.16 * x,
+          gait: 'walk',
+        });
+        card.paint(st, (x, y) => {
+          for (const [u, v] of pose.frontSoles) st.rect(x + u, y + v - 16, 62, 32, '#FF0000');
+        });
+        st.show();
+        for (const foot of card.soles) {
+          if (foot.lift > 1e-7) continue;
+          const data = read(foot.at);
+          low = Math.min(low, data[0]!, data[48]!);
+          for (let j = 4; j < 48; j += 4) join = Math.min(join, data[j]!);
+          tested++;
+        }
+        st.end();
+      }
+      // A steep depth correction used to fold triangles under the
+      // returning foot. Two half-opaque layers leave a bright stripe.
+      const window = new Uint8Array(416 * 184 * 4);
+      let stripe = 0;
+      card.mesh.material.colorWrite = false;
+      mirror.opacity = 0.5;
+      for (const t of [0.29, 0.45, 0.54, 0.66, 0.77]) {
+        const q = route.at(t * route.len);
+        st.begin(out);
+        st.clear('#000000');
+        st.view([q.x - 0.35, 2.29, q.y + 2.96], [q.x, 0.16 * q.x + 0.04, q.y]);
+        card.walk(actor, route, st.eye, 3 * t, 0, 3, { view: 'front', ground: (x: number) => 0.16 * x, gait: 'walk' });
+        card.paint(st, (x, y) => st.rect(x, y - 60, 456, 310, '#ff0000'));
+        st.show();
+        renderer.readRenderTargetPixels(out, 304, 107, 416, 184, window);
+        for (let j = 0; j < window.length; j += 4) stripe = Math.max(stripe, window[j]!);
+        st.end();
+      }
+      card.mesh.material.colorWrite = true;
+      mirror.opacity = 0;
+      st.begin(out);
+      st.view([0, 1.63, 3.9], [0, 0.35, 0.48]);
+      card.walk(actor, route, st.eye, 3, 0, 3, { view: 'front', ground: (x: number) => 0.16 * x, gait: 'walk' });
+      card.paint(st, (x, y) => st.rect(x, y - 160, 48, 48, '#ff0000'));
+      st.show();
+      high = read(card.soles[0].at)[0]!;
+      st.end();
+      card.mesh.visible = false;
+      mirror.opacity = 1;
+      floor.rotation.set(-Math.PI / 2, 0, 0);
+      const ink = tile('#8080ff'),
+        blue = st.place(ink, 0.46, [-0.44, 0.23, 0]);
+      const block = st.support([0.52, 0.48, 0.35], [0.44, 0, 0], { front: tile('#f0a021'), top: tile('#54fa00') });
+      st.mirror(blue, floor, { opacity: 1, fade: 2.4 });
+      st.mirror(block, floor, { opacity: 1, fade: 2.4 });
+      const see = () => {
+        st.begin(out);
+        st.view([0, 1.5, 3], [0, 0.17, 0]);
+        st.show();
+        st.end();
+      };
+      see();
+      const pt = new T.Vector3(-0.44, -0.15, 0);
+      const plate = Array.from(read(pt).subarray(24, 27));
+      const face = Array.from(read(new T.Vector3(0.44, -0.15, 0.175)).subarray(24, 27));
+      // The finite floor ends just before the reflection. Include
+      // the transparent texture padding to catch padded clipping.
+      floor.scale.setScalar(0.71);
+      st.begin(out);
+      st.clear('#000000');
+      st.show();
+      st.end();
+      const beyond = read(pt)[26];
+      return { tested, low, join, high, plate, face, beyond, stripe, hidden: !mirror.mesh.visible };
+    } finally {
+      out.dispose();
+      st.dispose();
+      renderer.dispose();
+    }
+  });
+  console.log(glass);
+  assert.ok(glass.tested >= 37);
+  assert.ok(glass.stripe >= 117 && glass.stripe <= 129, 'mirror folded across itself');
+  assert.ok(glass.low > 225 && glass.join > 88, 'reflection left a gap at the sole');
+  assert.ok(glass.high < 10 && glass.hidden, 'orphan reflection');
+  assert.ok(glass.plate[2] > 218 && Math.abs(glass.plate[0] - 55) < 8, 'sRGB drawing reflected as linear');
+  assert.ok(glass.face[0] > 185 && glass.face[1] > 68 && glass.face[2] < 16, 'reflected wrong side of support');
+  assert.ok(glass.beyond < 8, 'reflection outside its floor');
 } finally {
   await browser?.close();
   await vite.close();

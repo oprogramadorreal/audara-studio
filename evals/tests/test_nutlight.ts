@@ -438,6 +438,30 @@ for (const [duration, distance] of [[4, 500], [3, -410], [2, 1080], [.4, 120], [
   if (Math.abs(distance / duration) > 480) assert.ok(bothUp > 10);
 }
 
+// At a run the previous test expects air time. Choose a carry at
+// the same speed. One foot takes the weight before the other lifts,
+// including a very short crossing and a long requested stride.
+for (const [duration,distance,stride] of [[.23,37,120],[1.64,-706,140],[2,1259,228],[4,1507,107],[4.7,-815,600]] as const) {
+  const last=[NaN,NaN], scale=.79;
+  let transfers=0;
+  for(let f=0; f<=1600; f++) {
+    const {x,pose:p,face}=walkTo(duration*f/1600,0,duration,0,distance,scale,stride,'walk');
+    assert.ok(Math.min(p.stepN,p.stepF)<1e-7);
+    for(const [i,m] of [p.plantN,p.plantF].entries()){
+      if (m && Math.abs(m[1])>1e-10) {
+        last[i]=NaN;
+        continue;
+      }
+      const at=x+scale*face*(m?.[0]??0);
+      if(Number.isFinite(last[i])) assert.ok(Math.abs(at-last[i]!)<.001,`slip at ${distance}, ${f}, ${i}`);
+      else transfers++;
+      last[i]=at;
+    }
+    assert.ok(last.some(Number.isFinite));
+  }
+  assert.ok(transfers>=4);
+}
+
 // Lean into a touch without losing the soles. Also test the separate,
 // shorter rise that keeps the front haunches on the walking feet.
 const front = { view: 'front' };
@@ -1350,7 +1374,7 @@ if (project) {
     const o={view:'front',face};
     const turn={...POSE.stand,turn:1,lean:.158};
     const sole=actor.joints(0,0,turn,o).soleN;
-    const edge=sole[0]+face*55;
+    const edge=sole[0]+face*45;
     const toe=new Solid([edge-2,sole[1]-14],[edge+2,sole[1]-8]);
     const parts=actor.bounds(0,0,turn,o);
     assert.ok(toe.crossings(parts).includes('footN'));
@@ -1649,6 +1673,7 @@ if (project) {
   card.dispose();
   assert.equal(parent.children.length, 0);
   assert.equal(freed,1);
+  await Bun.write(path.join(dir,'kit/mirror.ts'),Bun.file(path.join(kit,'mirror.ts')));
   const depth=path.join(dir,'kit/depth.ts');
   await Bun.write(depth,Bun.file(path.join(kit,'depth.ts')));
   const { DepthStage }=await import(depth);
@@ -1709,6 +1734,43 @@ if (project) {
     assert.ok(now.hits(stepBlock.localToWorld(new T.Vector3(-.23,.99,.15))));
     assert.ok(!now.hits(stepBlock.localToWorld(new T.Vector3(-.23,1.01,.15))));
   }
+  // Reflection transforms and winding follow both pieces, even with a
+  // tilted floor in a scaled parent. Borrowed GPU resources stay shared.
+  const floor = stage.place(art,9,[0,0,0],{facing:'ground',normal:[-.1,1,.06]});
+  parent.add(floor);
+  const gloss=stage.mirror(desk,floor);
+  const glass=stage.mirror(custom,floor,{blur:2});
+  assert.throws(()=>stage.mirror(floor,floor),/separate/);
+  assert.throws(()=>stage.mirror(tower,floor,{fade:0}),/positive/);
+  assert.equal(gloss.mesh.geometry,desk.geometry);
+  assert.equal(gloss.mesh.material.uniforms.image.value,desk.material.map);
+  assert.equal(glass.mesh.geometry,custom.mesh.geometry);
+  for(let i=0;i<=80;i++){
+    parent.scale.set(1.2,1+i*.001,.89);
+    parent.rotation.y=2*Math.cos(i/19);
+    floor.position.y=.29*Math.sin(i/3);
+    stage.view([.42,8,1],[0,0,0]);
+    gloss.update(stage.world,stage.eye);
+    assert.ok(gloss.mesh.visible && gloss.mesh.matrix.determinant()<0);
+    const n=new T.Vector3(0,0,1).applyNormalMatrix(new T.Matrix3().getNormalMatrix(floor.matrixWorld));
+    const a=desk.solid.at(.68,.93,.29);
+    const h=a.clone().sub(floor.getWorldPosition(new T.Vector3())).dot(n);
+    const v=gloss.mesh.localToWorld(new T.Vector3(.18,.93,-.21));
+    close(v.distanceTo(a.addScaledVector(n,-2*h)),0);
+  }
+  parent.visible=false;
+  gloss.update(stage.world,stage.eye);
+  assert.equal(gloss.mesh.visible,false);
+  parent.visible=true;
+  custom.soles[0].lift=0;
+  glass.update(stage.world,stage.eye);
+  const grid=glass.mesh.geometry;
+  assert.notEqual(grid,custom.mesh.geometry);
+  custom.rest();
+  glass.update(stage.world,stage.eye);
+  assert.equal(glass.mesh.geometry,custom.mesh.geometry);
+  let released=0;
+  for(const owner of [grid,glass.mesh.material,gloss.mesh.material])owner.addEventListener('dispose',()=>released++);
   let freedStock=0;
   stepBlock.geometry.addEventListener('dispose',()=>freedStock++);
   // A transfer works both ways, between independently turning and
@@ -1737,6 +1799,7 @@ if (project) {
   assert.throws(()=>stage.release(parcel,custom,new Attachment([6,-2])),/shearing/);
   stage.dispose();
   assert.equal(freedStock,1);
+  assert.equal(released,3);
   art.tex.dispose();
   console.log('Nutlight 2D cutout projections and ground anchors passed');
 }

@@ -30,6 +30,53 @@ const soleMark = () => ({
   lift: Infinity,
 });
 
+// The colour pass, opaque prepass and floor reflection share one
+// surface under a planted foot. All distances are measured on paper.
+export const plantDepth = `
+uniform vec4 plantN, plantF;
+uniform vec3 toeZ;
+#ifdef MIRROR
+  uniform float plantBias;
+#endif
+#ifdef MIRROR
+  float eyeScale;
+  // Reflecting the shifted surface doubles its slope. Spread a big
+  // change over enough rows that adjacent triangles cannot fold
+  // back over one another and double the brightness of a thin edge.
+  float taper(vec4 mark, float depth) {
+    vec2 d = paper - mark.xy;
+    float span = max(98.,3.9*abs(depth*eyeScale));
+    return 1.-smoothstep(30.,30.+span,abs(d.y+d.x*mark.w));
+  }
+  float coverage(vec4 mark,float depth) {
+    return 1. - smoothstep(toeZ.z == 0. ? 46. : 66.,102.,abs(paper.x-mark.x));
+  }
+#else
+  float coverage(vec4 mark, float depth) {
+    vec2 d = paper - mark.xy;
+    float dy = d.y + d.x * mark.w + 16.;
+    float sole = depth < 0. ? 1. : clamp(1. + min(0.,dy - .25) * 1.38,0.,1.);
+    return sole * (1. - smoothstep(66.,98.,abs(d.x))) * (1. - smoothstep(30.,106.,abs(d.y)));
+  }
+#endif
+float stepZ() {
+  vec2 along = (vec2(paper.x) - vec2(plantN.x,plantF.x)) * toeZ.z;
+  vec2 dz = toeZ.xy * clamp(along,-9.,66.) * toeZ.z;
+  float n = plantN.z + dz.x, f = plantF.z + dz.y;
+  #ifdef MIRROR
+    n += plantBias; f += plantBias;
+  #endif
+  float a = coverage(plantN, n), b = coverage(plantF, f);
+  // Blend the nearer patch over the farther where the shins cross.
+  bool nearN = n < f;
+  #ifdef MIRROR
+    n *= taper(plantN,n);
+    f *= taper(plantF,f);
+  #endif
+  return nearN ? mix(b * f, n, a) : mix(a * n, f, b);
+}
+`;
+
 // Colour and the depth prepass sample one illustration. Where a planted
 // step lies off the card, give the ink under the ankle the plant's
 // depth. A plain rectangle can be hidden by its own supporting floor.
@@ -49,23 +96,7 @@ function onFoot(m: THREE.MeshBasicMaterial, near: THREE.Vector4, far: THREE.Vect
     s.fragmentShader =
       `
       varying vec2 paper;
-      uniform vec4 plantN, plantF;
-      uniform vec3 toeZ;
-      float coverage(vec4 mark, float depth) {
-        vec2 d = paper - mark.xy;
-        float dy = d.y + d.x * mark.w + 16.;
-        // Directly below a far toe, the belly is on the original card.
-        float sole = depth < 0. ? 1. : clamp(1. + min(0.,dy - .25) * 1.38,0.,1.);
-        return sole * (1. - smoothstep(66.,98.,abs(d.x))) * (1. - smoothstep(30.,106.,abs(d.y)));
-      }
-      float stepZ() {
-        vec2 along = (vec2(paper.x) - vec2(plantN.x,plantF.x)) * toeZ.z;
-        vec2 dz = toeZ.xy * clamp(along,-9.,66.) * toeZ.z;
-        float n = plantN.z + dz.x, f = plantF.z + dz.y;
-        float a = coverage(plantN, n), b = coverage(plantF, f);
-        // Blend the nearer patch over the farther where the shins cross.
-        return n < f ? mix(b * f, n, a) : mix(a * n, f, b);
-      }
+      ${plantDepth}
     ` +
       s.fragmentShader.replace(
         '#include <opaque_fragment>',
@@ -80,6 +111,17 @@ export class Cutout {
   private depthF = new THREE.Vector4();
   private toeZ = new THREE.Vector3();
   private walking = false;
+  private plantBias = { value: 0 };
+
+  /** Shader inputs borrowed by a floor reflection. */
+  footUniforms() {
+    return {
+      plantBias: this.plantBias,
+      plantN: { value: this.depthN },
+      plantF: { value: this.depthF },
+      toeZ: { value: this.toeZ },
+    };
+  }
 
   /** Forget the last step before reusing the card for other drawings.
    * DepthStage.begin does this for every sample, including seeks. */
@@ -87,6 +129,7 @@ export class Cutout {
     this.up.set(0, 1, 0);
     this.depthN.z = this.depthF.z = 0;
     this.toeZ.set(0, 0, 0);
+    this.plantBias.value = 0;
     for (const sole of this.soles) sole.lift = Infinity;
   }
 
@@ -269,12 +312,15 @@ export class Cutout {
       ground = 0,
       across = [1, 0],
       stride = 140,
+      gait = 'auto',
     }: {
       view?: 'side' | 'front';
       face?: 1 | -1;
       ground?: number | ((x: number, z: number) => number);
       across?: Pt;
       stride?: number;
+      /** Keep one foot down even at a pace that would normally turn into a run. */
+      gait?: 'auto' | 'walk';
     } = {}
   ) {
     if (!this.walking) {
@@ -283,7 +329,7 @@ export class Cutout {
       this.walking = true;
     }
     const scale = this.mesh.scale.x;
-    const { pose, x } = walkTo(t, start, end, 0, path.len, scale, stride);
+    const { pose, x } = walkTo(t, start, end, 0, path.len, scale, stride, gait);
     const here = path.at(x);
     const floor = (x: number, z: number) => (typeof ground === 'number' ? ground : ground(x, z));
     this.mesh.position.set(here.x, floor(here.x, here.y), here.y);
@@ -309,6 +355,7 @@ export class Cutout {
     const height = -this.u.setFromMatrixPosition(world).sub(eye).dot(up);
     const factor = 0.5 * camera.projectionMatrix.elements[14];
     const bias = (-0.25 * factor * this.u.setFromMatrixColumn(world, 1).length()) / Math.max(0.16, height);
+    this.plantBias.value = bias;
     // One pair of transforms for both feet and both toes.
     eye.applyMatrix4(this.inv.copy(world).invert());
     this.inv.copy(this.mesh.matrix).invert();

@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { SCALE } from '../engine/gl';
 import { bake, BUDGET, type Art, type Pt } from './art';
 import { Cutout, type CutoutOptions } from './cutout';
+import { Mirror, type MirrorOptions } from './mirror';
 import { Attachment, Solid } from './contact';
 import { Stage } from './stage';
 import { walkTo } from './squirrel';
@@ -101,12 +102,14 @@ export class DepthStage extends Stage {
   private stock: { arts: Art[]; geometry: THREE.BoxGeometry; paint: Paint | Paint[] }[] = [];
   readonly world = new THREE.Scene();
   readonly eye = new THREE.PerspectiveCamera(34, this.ctx.W / this.ctx.H, 0.03, 300);
+  private mirrors: Mirror[] = [];
+  private baked = new WeakSet<THREE.Material>();
   private upright: THREE.Object3D[] = [];
   private facing: THREE.Object3D[] = [];
   private pieces = new Map<Art, THREE.PlaneGeometry>();
   private paints = new Map<THREE.Texture, Map<number, THREE.MeshBasicMaterial>>();
   private cards: Cutout[] = [];
-  private widths = new WeakMap<THREE.BufferGeometry, number>();
+  private placedArt = new WeakMap<THREE.BufferGeometry, Art>();
   private parentQ = new THREE.Quaternion();
   private upDir = new THREE.Vector3();
   private softSpot?: Art;
@@ -144,7 +147,7 @@ export class DepthStage extends Stage {
     if (!(width > 0)) throw Error('Place art at a positive width');
     if (!g) {
       this.pieces.set(art, (g = planeOf(art)));
-      this.widths.set(g, art.w);
+      this.placedArt.set(g, art);
     }
     const piece = this.add(new THREE.Mesh(g, this.paintOf(art, !!o.soft)), at, o);
     piece.scale.setScalar(width);
@@ -159,6 +162,7 @@ export class DepthStage extends Stage {
     let m = group.get(key);
     if (!m) {
       m = paper(art, soft);
+      if (art.srcMode === 0) this.baked.add(m);
       if (solid) {
         // All faces are covered. Cull the inside of the support and
         // write just the nearest face before any blended illustration.
@@ -188,6 +192,17 @@ export class DepthStage extends Stage {
     this.world.add(piece);
     return piece;
   }
+  /** Reflect a cutout, illustration or support on a rectangular,
+   * painted floor. The reflected image follows both transforms.
+   * Use on gloss, water or glass, optionally animate its opacity. */
+  mirror(actor: Piece | Cutout | Support, floor: Piece, options: MirrorOptions = {}) {
+    const art = this.placedArt.get(floor.geometry);
+    if (!art) throw Error('Place a rectangular floor on this stage before adding reflections');
+    const mirror = new Mirror(actor, floor, art, this.baked, options);
+    this.mirrors.push(mirror);
+    this.world.add(mirror.mesh);
+    return mirror;
+  }
   /** A named detail on placed art, in world coordinates. Give the
    * offset from its anchor in drawing units. E.g. a door handle or
    * a perch on a moving branch. Call after view and moving the art. */
@@ -199,7 +214,7 @@ export class DepthStage extends Stage {
   private pose = new THREE.Matrix4();
   private frame = new THREE.Matrix4();
   private widthOf(piece: Piece) {
-    const width = this.widths.get(piece.geometry);
+    const width = this.placedArt.get(piece.geometry)?.w;
     if (!width) throw Error('Use art from this stage’s place()');
     return width;
   }
@@ -410,6 +425,7 @@ export class DepthStage extends Stage {
     if (!this.out) throw Error('Call begin before show');
     const r = this.ctx.renderer,
       shadows = r.shadowMap.enabled;
+    for (const mirror of this.mirrors) mirror.update(this.world, this.eye);
     for (const { piece, owner, normal, mark } of this.footprints) {
       let p: THREE.Object3D | null = owner;
       while (p && p.visible && p !== this.world) p = p.parent;
@@ -436,6 +452,7 @@ export class DepthStage extends Stage {
     }
   }
   override dispose() {
+    for (const mirror of this.mirrors) mirror.dispose();
     for (const card of this.cards) card.dispose(false);
     for (const g of this.pieces.values()) g.dispose();
     for (const s of this.stock) s.geometry.dispose();
