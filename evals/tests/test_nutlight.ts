@@ -1792,6 +1792,21 @@ if (project) {
     const parts=actor.bounds(0,0,turn,o);
     assert.ok(toe.crossings(parts).includes('footN'));
     assert.ok(!toe.crossings(actor.bounds(0,0,{...turn,turn:0},o)).includes('footN'));
+    const heel=sole[0]-face*55;
+    const lip=new Solid([heel-1,sole[1]-12],[heel+1,sole[1]-9]);
+    assert.ok(lip.crossings(parts).includes('footN'));
+    assert.ok(!lip.crossings(actor.bounds(0,0,{...turn,gait:1},o)).includes('footN'));
+    // Check the edge of the round knee, even at maximum squash
+    // under a turn. Both toes should stay on a sloping floor.
+    for (const grade of [-.31,.31]) for(let i=0;i<=48;i++) {
+      const p=actor.onSlope({...turn,turn:i/48,sy:.90},grade,o);
+      for (const part of actor.bounds(0,0,p,o)) {
+        const leg=part.name.startsWith('leg');
+        if(!leg&&!part.name.startsWith('foot'))continue;
+        const bottom=Math.max(...part.outline.map(([x,y])=>y-grade*x));
+        assert.ok(leg?bottom<-.95:Math.abs(bottom)<1e-5,part.name+' on slope: '+bottom);
+      }
+    }
     const wall=new Solid([face*139-3,-126],[face*139+3,-109]);
     assert.ok(wall.crossings(parts).includes('flankN'));
     // Move a partly extended arm over its reach limit at a constant

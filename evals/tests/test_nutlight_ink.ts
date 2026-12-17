@@ -696,8 +696,9 @@ try {
             const foot = art===a.foot || (art.h===a.footFront.h && art.w===a.footFront.w);
             if (leg ? thigh || art===a.ankle : foot) put.call(this,art,x,y,o);
           };
-          for (const face of [-1,1]) for (const view of ['front','side']) for (const k of [0,.19,.33,.46,.67,.83]) {
-            const p={...N.walk(k),turn:k*1.27,lean:.2*Math.cos(6*k),grade:view === 'front' ? .26*Math.sin(9*k) : 0};
+          for (const face of [-1,1]) for (const view of ['front','side']) for (const k of [0,.19,.33,.46,.67,.83,-.5,-1]) {
+            const pose = k < 0 ? N.POSE.stand : N.walk(k);
+            const p={...pose,turn:k < 0 ? -k : k*1.27,lean:.2*Math.cos(6*k),grade:view === 'front' ? .26*Math.sin(9*k) : 0};
             const opts={face,view};
             st.begin(out);
             board.draw(st,s,p,opts);
@@ -1078,12 +1079,12 @@ try {
       for (const slim of [1, 1.18]) {
         const walker = card.actor({ ...N.CAST.amber, slim, gear: { suit: slim === 1 } });
         for (const grade of [-0.241, -0.139, 0.132, 0.245]) {
-          for (let i = 0; i <= 18; i++) {
+          for (let i = -18; i <= 18; i++) {
             const t = 1.72 + i / 60;
             const p = {
               ...N.POSE.stand,
               lean: 0.284 * Math.sin(t * 4.1),
-              turn: 1 + N.smootherstep(1.72, 2.77, t),
+              turn: i < 0 ? 1 + i / 18 : 1 + N.smootherstep(1.72, 2.77, t),
               sy: 1 + 0.097 * Math.cos(5 * t),
               grade,
             };
