@@ -299,6 +299,8 @@ export interface CylOpts {
   lit?: 'left' | 'right';
   /** columns of rack bays round the drum (0 none), the amber share of their unit lights 0..1, the share of units lit 0..1 */
   slits?: number; warm?: number; density?: number;
+  /** Rows between fans along the service bay (2 by default, 0 for racks only). */
+  fanStep?: number;
   /** horizontal tier seams (y list) where the tower steps in by `step` px each */
   tiers?: number[]; step?: number;
   /** the cap, standing on the roof at `top`: 'dome' (a ribbed dome with a mast), 'flat' (default: a railed terrace
@@ -344,6 +346,7 @@ export interface CylData {
 export function paintCylinder(c: C2, R: Rig, o: CylOpts): CylData {
   const far = clamp(o.far ?? 0), seed = o.seed ?? 7, right = (o.lit ?? 'right') === 'right', sg = right ? 1 : -1;
   const T = tonesOf(R, far), cols = Math.max(0, Math.round(o.slits ?? 0)), warm = o.warm ?? 0.7, dens = o.density ?? 0.5;
+  const fanStep = Math.max(0, Math.round(o.fanStep ?? 2));
   const ys = [o.top, ...(o.tiers ?? []), o.bottom].sort((a, b) => a - b), nT = ys.length - 1, step = o.step ?? o.w * 0.08;
   const H = o.bottom - o.top, cap = o.cap ?? 'flat', data: CylData = { bays: [], lights: [] };
   const lights: (() => void)[] = [], fronts: (() => void)[] = [], sil = new Path2D();
@@ -417,7 +420,7 @@ export function paintCylinder(c: C2, R: Rig, o: CylOpts): CylData {
     }
 
     // the cabinets, column by column: each column is drawn sheared along the ring, so its rows step round the curve
-    const mech = cols >= 3 && lod > 0 ? 1 + Math.floor(rnd() * (cols - 2)) : -1, mechPh = Math.floor(rnd() * 2);
+    const mech = cols >= 3 && lod > 0 ? 1 + Math.floor(rnd() * (cols - 2)) : -1, mechPh = Math.floor(rnd() * fanStep);
     const slitP = cols >= 2 && lod === 2 ? 1 + Math.floor(rnd() * (cols - 1)) : -1;
     if (cabH >= 8) for (let j = 0; j < cols; j++) {
       const ac = -th + pil + unit / 2 + j * (unit + pil), xa = xOf(ac - unit / 2), xb = xOf(ac + unit / 2), bw = xb - xa, xc = (xa + xb) / 2;
@@ -440,7 +443,7 @@ export function paintCylinder(c: C2, R: Rig, o: CylOpts): CylData {
       const frame = mixs(wall(xc), steelAt(T, v), lod === 2 ? 0.16 : 0.12), plate = mixs(T.deep, wall(xc), 0.4);
       for (let r = 0; r < rows; r++) {
         const q = mulberry32(seed * 7919 + i * 613 + j * 97 + r * 13 + 5), yT = yA + r * (cabH + gap) + dy, la = 1 - clamp(1.6 * mistAt(yT + cabH / 2));
-        const isFan = j === mech && (r + mechPh) % 2 === 0 && bw >= 9 && cabH >= bw0 * 0.8;
+        const isFan = fanStep > 0 && j === mech && (r + mechPh) % fanStep === 0 && bw >= 9 && cabH >= bw0 * 0.8;
         // (a bay the mist has all but put out is not listed, as its lights are not: noteLights)
         if (la >= 0.3) data.bays.push({ x: xa, y: yT, w: bw, h: cabH, kind: isFan ? 'fan' : 'rack', ...(la < 1 ? { a: la } : null) });
         c.save(); shear();

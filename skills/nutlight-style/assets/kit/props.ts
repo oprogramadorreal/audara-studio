@@ -1792,8 +1792,8 @@ export function paintLowChair(c: C2, R: Rig, s = 1, part: ChairPart = 'all') {
   c.save(); c.scale(s, s);
   if (part !== 'back') {
     footShadow(c, R, 4, 150, { y: 3, ry: 11 });
-    starBase(c, R, 0, -42, 124, 12, 8.5, T, 0.35, 6.5);
-    gasPost(c, R, 0, -160, -42, 24, T);
+    starBase(c, R, 0, -51, 123, 15, 14.5, T, 0.35, 12.6);
+    gasPost(c, R, 0, -160, -51, 38, T);
     // the seat in three-quarter: near edge NL→NR, far edge FL→FR (up and to the right), 34 u thick: the side face
     // toward the desk, the near face (the darkest, its underside darker still), the top plane
     const NL: Pt = [-150, -170], NR: Pt = [150, -180], FR: Pt = [214, -222], FL: Pt = [-86, -212], Th = 34;
@@ -1815,6 +1815,13 @@ export function paintLowChair(c: C2, R: Rig, s = 1, part: ChairPart = 'all') {
     c.fill(smooth([[-62, -326], [-34, -314], [-22, -190], [-40, -172], [-52, -176]], true, 0.35));
     const back = smooth([[-172, -168], [-182, -262], [-162, -326], [-104, -344], [-58, -326], [-48, -172]], true, 0.4);
     slab(c, R, back, [-184, -346, -46, -166], T, { band: 13, shadeW: 30 });
+    // The rounded bracket stands clear of the pad and folds under
+    // the seat. Keep a light edge on it even against a dark back.
+    c.fillStyle = T.mDark; c.fill(new Path2D('M-137 -217H-111V-157Q-111 -149 -99 -149H-51V-132H-99Q-137 -132 -137 -157Z'));
+    c.fillStyle = T.metal; c.fill(rr(-133, -211, 14, 62, 6));
+    c.fillStyle = T.deep; c.fill(rr(-158, -247, 65, 43, 14));
+    c.fillStyle = mixs(T.metal,T.bevel,.53); c.fill(rr(-155, -246, 58, 36, 12));
+    c.fillStyle = css(T.mLit,.57); c.fill(rr(-146, -245, 39, 3.1, 1.5));
   }
   c.restore();
 }

@@ -91,6 +91,19 @@ try {
       paintValley(c, 96, 48, R, { relief: w });
     }
   });
+  // Changing the service bay can change its lights. It should
+  // leave anchors on the windows and terraces in the same place.
+  await page.evaluate(async () => {
+    const N = await import('/src/nutlight/index.ts');
+    const c = document.createElement('canvas').getContext('2d');
+    const tower = fanStep => N.paintCylinder(c, N.rig('city'), {
+      x: 15, top: 98, bottom: 853, w: 295, slits: 6, seed: 72, fanStep
+    }).bays;
+    const normal = tower(), bare = tower(0);
+    if (!normal.some(b => b.kind === 'fan') || bare.some(b => b.kind === 'fan')) throw Error('fan spacing');
+    if (normal.length !== bare.length || bare.some((b,i) => b.x !== normal[i].x || b.y !== normal[i].y))
+      throw Error('tower anchors moved');
+  });
   // The wall and both boards share the apex. Check the join
   // directly, including the flat, open face and a reversed slope.
   await page.evaluate(async () => {
