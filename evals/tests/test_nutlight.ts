@@ -1573,6 +1573,23 @@ if (project) {
       if(previous)assert.ok(dist(previous.tip,j.tip)<1);
       previous=j;
     });
+    // The index points straight at the mark, but the curled fingers
+    // reach past the old round palm. The gap below the index is free.
+    for(const view of ['side','front'])for(const id of ['N','F']){
+      const touch={angle:0,weight:1},o={view,face};
+      const p={...POSE.stand,pointN:1,pointF:1,touchN:touch,touchF:touch};
+      const [u,v]=actor.joints(0,0,p,o)['wrist'+id];
+      const parts=actor.bounds(0,0,p,o).filter(q=>q.name.endsWith(id)&&/^(paw|finger|tip)/.test(q.name));
+      const test=(x,y,hit)=>{
+        const a=u+face*x,b=v+(view==='front'&&id==='F'?-1:1)*y;
+        const lip=new Solid([a-.3,b-.3],[a+.3,b+.3]);
+        const catchPart=hit?['finger'+id]:[];
+        assert.deepEqual(lip.crossings(parts),catchPart);
+        assert.deepEqual(overlaps(parts,[{name:'pin',a:[a,b],r:.3}]),catchPart.map(n=>[n,'pin']));
+      };
+      test(23,18.6,true);
+      test(35,8.4,false);
+    }
     // A high, close ledge needs the shoulder to draw back too.
     // Setting down the second hand leaves the near pad exactly in place.
     const typing={...POSE.sitType,lean:.31,reachK:1.2,reachKF:1.2};

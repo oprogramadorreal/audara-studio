@@ -157,6 +157,19 @@ export function limbKnots(S: Pt, E: Pt, W: Pt, r0: number, r1: number, r2: numbe
   return knots;
 }
 
+/** Sample a cubic without creating a canvas path or an SVG string. */
+export function traceCubic(points: Pt[], a: number, b: number, u: number, v: number, x: number, y: number, steps: number) {
+  const [l, h] = points[points.length - 1]!;
+  for (let j = 1; j <= steps; j++) {
+    const t = j / steps,
+      s = 1 - t;
+    points.push([
+      l * s * s * s + 3 * a * t * s * s + 3 * u * s * t * t + x * t * t * t,
+      h * s * s * s + 3 * b * t * s * s + 3 * v * s * t * t + y * t * t * t,
+    ]);
+  }
+}
+
 // Straight, quadratic and cubic segments, all in one drawing space.
 export type ProfileSegment = Pt | [number, number, number, number] | [number, number, number, number, number, number];
 
@@ -174,17 +187,12 @@ export function profile(arcs: readonly [Pt, ...ProfileSegment[]], steps = 8) {
     const [x, y] = points[points.length - 1]!;
     const [a, b] = arc;
     if (arc.length === 2) points.push(arc);
+    else if (arc.length === 6) traceCubic(points, ...arc, steps);
     else
       for (let j = 1; j <= steps; j++) {
         const t = j / steps,
           s = 1 - t;
-        if (arc.length === 4)
-          points.push([x * s * s + 2 * a * s * t + arc[2] * t * t, y * s * s + 2 * b * s * t + arc[3] * t * t]);
-        else
-          points.push([
-            x * s * s * s + 3 * a * t * s * s + 3 * arc[2] * s * t * t + arc[4] * t * t * t,
-            y * s * s * s + 3 * b * t * s * s + 3 * arc[3] * s * t * t + arc[5] * t * t * t,
-          ]);
+        points.push([x * s * s + 2 * a * s * t + arc[2] * t * t, y * s * s + 2 * b * s * t + arc[3] * t * t]);
       }
     corners.push(points.length - 1);
   }

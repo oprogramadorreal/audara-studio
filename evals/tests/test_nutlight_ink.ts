@@ -654,6 +654,27 @@ try {
             compare(s.bounds(0,0,p,opts).filter(q=>keep.includes(q.name)), [[-660,-862],[660,128]], head?6:2.5);
           }
         }
+        // The tip alone can be on its mark while a curled finger
+        // enters the solid. Isolate each hand, including the turned
+        // far palm and its partial pass over the chin.
+        for (const view of ['side','front']) for (const face of [1,-1]) for (const id of ['N','F']) {
+          for (const [i,pad] of [0,.27,.56,1,-1,-.72,-.33,0].entries()) {
+            const angle=.46*(i-2), point=i===7?0:1-Math.abs(pad);
+            const touch={angle,pad,weight:1};
+            const arm={sh:.51+Math.sin(i*.59),el:.84+.82*Math.cos(i*.83),across:i%3===0,curl:.8};
+            const p={...N.POSE.stand,turn:i/7,armN:arm,armF:arm,pointN:point,pointF:point,touchN:touch,touchF:touch};
+            const opts={face,view,...(i===7?{hold:art,holdBoth:true}:{})};
+            const [u,v]=actor.joints(0,0,p,opts)['wrist'+id];
+            st.sprite=function (a,x,y,o) {
+              if ((a.h===48||a.h===88) && Math.abs(x-board.x-u)<.01 && Math.abs(y-board.y-v)<.01)
+                put.call(this,a,x,y,o);
+            };
+            st.begin(out);
+            board.draw(st,actor,p,opts);
+            const parts=actor.bounds(0,0,p,opts).filter(q=>q.name.endsWith(id)&&/^(paw|finger|tip)/.test(q.name));
+            compare(parts,[[u-78,v-78],[u+78,v+78]],2.4);
+          }
+        }
         // The hip can be a long way from the thigh in a stride.
         // Check the actual leg, ankle and both feet separately.
         for (const suit of [false,true]) for (const leg of [false,true]) {
