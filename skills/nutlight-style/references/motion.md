@@ -25,7 +25,9 @@ own words on motion are in `assets/references/README.md`.
 - Gestures are clear and economical: one point, one touch, one shrug, each meaning something.
 - Contact lands on its frame: the paw arrives as the light changes. A prop rides in the paw and is handed to
   the world in the same place and rotation, without a pop. See “Paws on things” in the kit's README for
-  the pad, fingertip and grip.
+  the pad, fingertip and grip. Use `src/nutlight/contacts.md` for a moving surface on either
+  stage. The same pose function drives a rehearsal between frames. It checks reach, the
+  rotations on both sides of the elbow, the wrist, clearances and the limits of the drawing.
 - Expressions change on beats of the story, not continuously.
 
 ## Camera
@@ -61,8 +63,11 @@ worked:
 The kit's camera does each of these: `worldUnder` (iris, rect, wipe, through, fade, and a zoom into a point),
 `handoff` for the shared move across a wipe. Take the opening's position from the object's geometry under the
 outgoing camera (`camProject`, `camRect`), not from typed screen pixels, so it stays right when the camera
-changes. A big change in the music asks for a change in the
-picture at the same moment (references/music.md).
+changes. For a link between stages, `matchAt` puts a mark on screen throughout the overlap.
+Use `matchCam` for the drawing and `st.frameOn` for the camera in space. See “Passing movement
+between shots” in the kit's README for the shared clock, a curved flight between moving
+points, a wave of responses and a turn through a foreground object.
+A big change in the music asks for a change in the picture at the same moment (references/music.md).
 
 ## Checks
 

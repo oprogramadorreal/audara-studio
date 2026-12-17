@@ -7,6 +7,9 @@ to draw them. Derive every frame from time so the player can seek to any moment.
 - **Layered 2D.** Start with [a scene](#a-scene) below. Stage draws in a 1920 × 1080 picture.
 - **Real depth.** [Place those drawings in XYZ](depth.md) with DepthStage. The walking scene
   there includes a camera move, planted steps, foreground occlusion, shadow and reflection.
+- **New subjects.** [Build your own scenery, props and characters](making.md) with the kit's
+  materials, faces and live curves. See [props and structures](#props-and-structures-propsts-structurests-instrumentsts)
+  for backgrounds, interiors, lighting, plants and displays.
 - **Acting.** Use [the same cast](#the-squirrels-squirrelts) on either stage.
   See [paws on things](#paws-on-things) for arm poses. For a moving press, carrying, or checking
   the space around a character between frames use [contacts](contacts.md).
@@ -44,7 +47,8 @@ export default class Desk extends Scene {
 
 - `rig(k)`: a location's light. Keys: `cabin` (a warm interior at night), `city` (a night city), `hub`
   (a computing hall), `office`, `space`, `moonbase`, `morning`, `dusk`, `ember` (a city at sunset, kept dark),
-  `golden` (golden hour), `afterglow`, `prize` (a golden hall), `atrium` (a vaulted archive). A rig is the Stage's
+  `golden` (golden hour), `blueHour` (the city by the lake), `afterglow`, `prize` (a golden hall),
+  `atrium` (a vaulted archive). A rig is the Stage's
   Look plus `R.c` (hex), `R.cl` (linear), `R.fur`, `R.gear`. Scenes never type a colour.
 - `mixRig(a, b, k)`: between two lights (night falling, morning arriving); bake with a pure rig.
 - `GLOW3`: gains by role (matte, screen, code, slot, led, window, lamp, conduit, packet, node, link, core, spark,
@@ -82,11 +86,13 @@ export default class Desk extends Scene {
   position, reach and linear colour by strength and caps their summed strength at 1. Give it lights at the
   same depth. The first sets the depth, rim and wash. Keep the key being pressed separate so its light
   stays on it.
-- A new setting: a palette in `palette.ts` spread from the nearest (`{ ...NIGHT, … }`, or `HUB` for a hall of
-  machines) and an entry in `LIGHTS`, sampled from the reference that guides it. Its planes step back in value: at
-  night each plane of leaves is a step lighter and bluer than the one in front (`leafNear`, `leafMid`, `leafFar`;
-  `leafMoon` is the moonlit side of the two behind);
-  `towerFar` is the colour far faces lean to, `towerHaze` the mist at a far thing's foot (painters' `mist`).
+- For a new setting, put a rig with this video's colours in a module of its own. Use
+  `relight('cabin', { angle: -64, palette: { lampLight: warm }, post: { bloom: .55 } })`.
+  Pick the nearest rig. Give only the changes. The angle is in degrees clockwise from right.
+  Use the reference guiding the shot to sample new colours. At night each plane of leaves is a
+  step lighter and bluer than the one in front (`leafNear`, `leafMid`, `leafFar`). `leafMoon` is
+  the moonlit side of the two behind. `towerFar` is the colour far faces lean to, `towerHaze`
+  the mist at a far thing's foot.
 
 ## The squirrels (`squirrel.ts`)
 
@@ -113,9 +119,11 @@ c.restore()
   Give `height` in logical pixels at the largest standing size in the shot, including zoom.
   The sheet fits the costume. Reuse the actor as many times as needed. The cast fields include `fur` (`FUR.*`), `slim`,
   `head` (a young one's bigger head), `tuft` (a crown tuft), `creamCheeks` (0 for the fur colour
-  at the temple as in 02, 1 for cream under the eye as in 08), `plume` (tail size, 1 for an adult),
-  `darkTip` (`true` for the shaded curl in 08, `'coil'` for the round roll in 03 and 04), `gear` (`hat`, `vest`, `glasses`, `backpack`,
-  `suit`, `cap`). Add a fur to `FUR` for a new character; keep the design: a fur's tail tones are steps of its own
+  at the temple, .72 by default, 1 for cream under the eye as in 08), `plume` (tail size, 1 for an adult),
+  `darkTip` (`'roll'` for the two broad bands in 02, `true` for the shaded curl in 08,
+  `'coil'` for the round roll in 03 and 04), `gear` (`hat`, `vest`, `glasses`, `backpack`,
+  `suit`, `cap`). Use `coat(baseColour, overrides, FUR.tan)` for a new fur with a related palette.
+  Keep the design. A fur's tail tones are steps of its own
   base, a step under the body (`palette.ts` says the ladder), and `furTones(f)` and `furMass(…)` shade a new fur art
   by the recipe every part of the squirrel uses (flat fills told apart by a few crisp planes).
 - The body is one drawing: head, torso, limbs and tail share one light, and the tail stands behind the figure in its
@@ -157,7 +165,7 @@ c.restore()
   `hop(p, t, t0)`, `typing(p, t, k)`. Each pose has its own line (a lean, a stretch or a squash, the head, the ears,
   the tail). A standing pose's feet stay on the ground: its `lift`, `lean` and `sy` move the body over them; a
   `stepN` / `stepF` lifts a foot, and `dy` carries the whole figure.
-- `walkTo(t, t0, t1, x0, x1, scale)` → `{ x, face, k, pose }`: draw the character at its `x` in its `pose` (exactly
+- `walkTo(t, t0, t1, x0, x1, scale, stride, gait)` → `{ x, face, k, pose }`: draw the character at its `x` in its `pose` (exactly
   `POSE.stand` at both ends, so the pose before and after it is `POSE.stand` too). A foot stays where it landed while
   the body passes over it (the pose's `plantN` / `plantF`), the walk gets going, keeps a pace and slows into its last
   step. What follows the walker (a camera, a thing it carries) follows the returned `x` or `k`, not an ease of its
@@ -166,6 +174,10 @@ c.restore()
   bent back, off the ground between steps), so the time given is also the choice of gait. On arrival the body carries on a little over its stopped feet and settles back: `x` passes
   `x1` by up to 12 units × scale in the last 0.4 s and is `x1` from `t1`, so a thing that stops at the mark uses
   `x1`. In the side view, `sq.joints(…)` gives `heelN` and `heelF` for the feet as they land and roll.
+  Stride defaults to 140. For at least one foot down at speed choose `'walk'` as gait.
+  For a slope take the level pose to `sq.onSlope(pose,slope,{view,face})` before drawing
+  at the floor height. Slope is the change in y for each unit right. `Hillside.stand`
+  does this itself. Use `card.walk` in [perspective](depth.md#acting-and-contact).
 - `hop` starts its crouch about 0.3 s before `t0` and is home about 0.6 s after landing: leave it that room on
   either side of the beat. The top is at half its `dur`, at `height`. Height also scales the crouch. The default
   is 40 rig units. In a small hop, check that the crouch is visible at the size the character plays.
@@ -301,13 +313,48 @@ c.restore()
 
 ## Props and structures (`props.ts`, `structures.ts`, `instruments.ts`)
 
-Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live draws run every frame on the Stage.
-- For a hillside like 07, make `const hill = new N.Hillside(R)` once. Draw each frame in this order with `hill.back(st,t)`, `hill.stand(st,actor,x,pose,{ scale, face })` per front
+### Building sets from drawings
+
+Make each of these once after the stage. Call `draw` during render. Use them whole or put
+a piece of the same painting on a prop, in a window or on a [3D stage](depth.md).
+
+- `new Vista(R,{horizon,centre,waterHeight,seed,res})` makes a waterfront city with trains.
+  Use `draw(st,t,{depth,blur,train})` where train is speed. For a custom railway set `rail:false`
+  and use `new Skyrail(R,route,{scale,ground,piers})`. Give a Path and optionally a scale by
+  fraction of the route, then `draw(st,t,{speed,cars,phase})`. For the sky alone use
+  `new Horizon(R,{horizon,sun,seed,res})` and `draw(st,t)`. Give the shore's y in drawing
+  units here. The sun is `{x,y,r}` or `false`.
+- `new Gallery(R,{wall,stairs,cx,floor,horizon,pitch,bays,res})` makes a curved interior.
+  Use `draw(st,t,{depth,blur,lights})`. Choose `racks`, `offices`, `lab` or `open` with your own
+  view behind the pillars. Stairs go on the right (1), left (−1) or neither (false).
+  For another use of the building pass `bay(c,row,col,seed)`. Draw into 300 × 320 from top
+  left and return true, or return a stock kind. Row 0 starts at the floor, column 0 at cx.
+  The open wall skips bays. `furnish(c)` starts on the floor at cx, in front of the rails.
+  For a shelf or bank of drawers see `paintCabinet` in [the library](depth.md#a-walking-shot).
+- `new Diorama(R,{rx,ry,thickness,headroom,ground,place})` makes an illustrated model on a
+  round stand. Use `draw(st,x,y,{scale})`. Supply `ground(c,model)` for the floor and
+  `place(c,model)` to populate it, back to front. `model.local([u,v,h])` locates a site on
+  the disc (u right, v towards us, u² + v² ≤ 1) at height h in drawing units. Save a local
+  point with `model.marks.set(name,point)`. Follow it with `model.point(x,y,name,scale)`.
+  For a hand on the far rim use `model.rim(x,y,u,false,scale)`, true on the near rim.
+- `new Exhibit(R,{layers,brass,glass,light})` suspends drawings between two collars, y from
+  −308 to 221. Give each layer its `art` and `y`, optionally `x`, `scale` and extra vertical
+  `travel`. Or try `kind` of `processor`, `cubes` or `stack`. `draw(st,x,y,t,{power,scale,spread})`
+  returns a Source. `point(i,x,y,scale,spread)` follows layer i through the move.
+- `new Panel(R,w,h,{diagram,slant,tilt,frost})` puts a diagram on angled glass. For your own
+  content pass `draw(c)` in the options, from top left. `panel.draw(st,x,y,t)` centres the
+  glass. `panel.point(x,y,u,v)` finds a position on it in shares from left and top.
+
+### Individual parts
+
+[Paint the art once](making.md) in a field or init. Live draws run every frame on the Stage.
+- For a hillside like 07, make `const hill = new N.Hillside(R)` once. Draw each frame in this order with `hill.back(st,t)`, `hill.stand(st,actor,x,pose,{ scale, face, view })` per
   actor, then `hill.front(st,t)`. `hill.floor(x)` is the ground y. The golden rig picks up the sun
   drawn over the lake. Set `view: false` for your own view behind the bank, `forest: false` for
   a clear horizon or `tree: 'right'` to change sides. The slope and seed are independent.
 - `paintValley(c,w,h,R,{sun,horizon,radius,relief,islands,seed})` also works alone in a window.
-  `sun` and `horizon` are fractions of the width and height. `sun: null` leaves the lake in shade.
+  `sun` and `horizon` are fractions of the width and height. `radius` and `relief` (height
+  of the peaks) are in drawing units. `sun: null` leaves the lake in shade.
   The return value gives the disc centre, radius and horizon in pixels.
   For individual parts, `paintRidge` takes ridge points (`knots`) in shares of the rectangle.
   Use `rugged` (0–1) for broken facets along a rocky or icy slope.
@@ -416,6 +463,8 @@ Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live d
   `light` (none before t0, full from t0, half gone every 0.3 s: a Source's `k`) and `glow` (the afterglow of what was
   touched); the contact lands on the first output frame at or after t0 (the approach ending, the paw resting and the
   light full all through that frame), at any frame rate.
+  For a physical press, use `strike(t,t0,{lock:true})`. It works in seconds through every
+  subframe and keeps the paw seated on the moving key. See [pressing a switch](contacts.md#a-press-on-either-stage).
 
 ### Passing movement between shots
 
@@ -479,6 +528,10 @@ Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live d
   third argument and to `matchCam` as `{depth}`. Keep any camera `rot` and
   `back` there too. Both scenes can use the same absolute clock `f.t` for the
   motion of the object itself.
+  With a mark in [world space](depth.md#space-orientation-and-time), use
+  `st.frameOn(at, radius, focus, {yaw,pitch,fov})` in place of `matchCam` on that side.
+  For a turn behind foreground art, give `worldUnder` a wipe and use `wipeEdge` with the
+  same angle, span and margin to position the passing tree or post. Draw it last.
 - For a comparison, overlap two entries for the whole time they share the
   screen. In the second, use `worldUnder` with `{kind:'compare',from:'right',
   hold:[.21,.78],share:.5,outFocus:750,inFocus:1150}`. Focus positions are
@@ -504,6 +557,7 @@ past the frame throughout the shot to hide the line where its edge lets the clea
 For a polished floor, call `st.reflect(x, y, w, h, { alpha: .45, blur: 2, stretch: .85 })` after the subject
 and before nearer objects. It reflects the finished pixels above the line at the feet, including the set.
 The rectangle is centred on x and extends down from y by h. The reflection fades toward its lower edge.
+Pass `waterTime:t` for a rippling reflection. Use `st.mirror` in [perspective](depth.md#light-and-overlaps).
 
 The order of the calls is what covers what: `depth` scales, shifts and hazes a draw but never sorts it. A
 character passing behind something is drawn before all of it (its stand, its clothes, what it holds), and one
@@ -576,7 +630,11 @@ export default class Pixel16 extends Scene {
 
 ## Budget and rules
 
-Allow about 12 megatexels per scene (the Stage warns) and 10 ms a frame in the live preview.
+Allow about 12 megatexels per scene at 1× (the Stage warns) and 10 ms a frame in the live preview.
+At 2× each dimension doubles. Export releases the oldest stages' textures past 40 megatexels at
+1×, keeping at least the last two for transitions. Both budgets scale with pixel count.
+Use `pack` to share sheets between props and reuse an actor for repeated figures. Budget
+[the live surfaces](depth.md#size-the-live-surface) and the busiest transition too.
 Bake the set once. The rig uses `Stage.redraw` internally for small shapes that change with the pose.
 Their canvases are reused and count toward the budget. Let the Stage dispose of them with the scene.
 For a close-up, spend the extra resolution on export. For example, try

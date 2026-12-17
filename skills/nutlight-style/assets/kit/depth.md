@@ -145,7 +145,8 @@ export default class Library extends Scene {
 
 - `st.air(from, span, colour)` starts haze at a distance along the view or at a world point and
   reaches the haze colour over the next span. Call after setting the lens. `backdrop: true` puts far
-  art behind the floor, already lit. `soft: true` is for mist and shafts that show other art through
+  art behind the floor, already lit. Set `facing:'fixed'` on a placed panorama. A live backdrop
+  from `drawing` already faces that way. `soft: true` is for mist and shafts that show other art through
   them. Neither casts a shadow by default.
 - A standing cutout gets a contact patch by default (`contact` sets its width, 0 turns it off).
   Add `st.footprint(mesh, width, depth?, normal?)` at a standing object's base. Use

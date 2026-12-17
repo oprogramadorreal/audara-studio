@@ -48,9 +48,8 @@ it). The rest of that list still applies.
   `src/look.ts` keeps the main setting's `bg`, `fg` and post.
 - **Cast.** Cast each character from the kit (`CAST`, `FUR`, gear), with its own name: don't draw a squirrel
   anew on your own, which drifts from the design within a video and between videos. Copy `assets/cast-sheet.ts` into the
-  video's scenes and render it with this video's cast before scene authors start. A fur, gear or pose the kit
-  lacks is added inside `src/nutlight/`, in the kit's construction, and checked on that sheet against
-  references 01 and 02 (references/look.md, "The cast").
+  video's scenes and render it with this video's cast before scene authors start. Add missing fur, gear
+  or poses with the kit's tools. Check them on that sheet against 01 and 02 (references/look.md, "The cast").
 - **Sound.** Use soundtrack, with references/music.md: library first; generated music only after a yes, with
   its cost.
 - **Build.** Each scene brief names its reference images, `docs/style/nutlight/README.md` and
@@ -67,9 +66,9 @@ it). The rest of that list still applies.
 ## When the director asks for something else
 The kit keeps what defines the style the same from video to video; it never limits what a video can be. What
 the director asks for, in the prompt or a note, wins over the style and the kit:
-- Something the kit doesn't draw (a person, a robot, another animal, a squirrel of another design, a full
-  3D model, a photographic shot, footage, generated images): use code-video's full range,
-  beside the kit's scenes or instead of them, in the style unless they say otherwise.
+- For new settings, props or other characters the director asks for, see `src/nutlight/making.md`.
+  Use code-video's full range for anything the kit doesn't draw, including a full 3D model, a photographic
+  shot, footage or generated images, in the style unless they say otherwise.
 - A video in another look, in a Nutlight project: it is that video's own, its treatment saying how it departs;
   it doesn't use the kit, and this style's defaults don't apply to it.
 - A change for one video stays in its files (an option, a module of its own). A change in `src/nutlight/`
