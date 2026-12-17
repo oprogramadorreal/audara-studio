@@ -3797,6 +3797,11 @@ function paintSleeve(
     c.fillRect(left, top, width, height);
   };
   const r = knots[joint]!.r;
+  // On a reach toward the viewer the projected forearm can be
+  // shorter than its width. Fade the returning tuft and its glint
+  // together, before they can draw a circle around the elbow.
+  const rest = 1 - smootherstep(0, .8 * r, out * (wx - x));
+  const roll = front ? lerp(.17 + .83 * rest, 1, smootherstep(.85 * r, 1.46 * r, l2)) : 1;
   c.save();
   if (!suit) {
     // A single plane under the limb, and one uninterrupted lighter
@@ -3847,7 +3852,7 @@ function paintSleeve(
     const folded = -((ex - x) * (wx - ex) + (ey - y) * (wy - ey)) / Math.max(1, l1 * l2);
     // When the forearm turns up inside the elbow, the upper
     // arm blocks the rim light. Keep the dark return continuous.
-    const edge = 1 - smootherstep(.27, .8, folded) * smootherstep(.06, .47, (ey - wy) / Math.max(1, l2));
+    const edge = roll * (1 - smootherstep(.27, .8, folded) * smootherstep(.06, .47, (ey - wy) / Math.max(1, l2)));
     const rim = c.createLinearGradient(x, y, wx, wy);
     rim.addColorStop(0, css(T.rim, 0));
     rim.addColorStop(0.39, css(T.rim, edge * Math.min(.95, (front ? .55 : .57) + 0.26 * turn + .22 * tucked - .74 * shadeSide)));
@@ -3900,7 +3905,8 @@ function paintSleeve(
     // on the inside turn. Taper it along the forearm and let it die
     // away as the arm opens, without a line across the hinge.
     const cross = ((ex - x) * (wy - ey) - (ey - y) * (wx - ex)) / Math.max(1, l1 * l2);
-    const crest = smootherstep(-.58, 0.19, folded) * smootherstep(0.14, 0.68, Math.abs(cross)) * (front ? .67 + .18 * tucked : 1);
+    const crest = smootherstep(-.58, 0.19, folded) * smootherstep(0.14, 0.68, Math.abs(cross))
+      * (front ? (.67 + .18 * tucked) * roll : 1);
     if (crest > 0) {
       c.save();
       c.translate(ex, ey);
@@ -4019,7 +4025,7 @@ function paintSleeve(
   // Follow the inside of the forearm, including the few units
   // that turn in front of the shoulder as the paw comes to rest.
   if (profile && l2 > 0) {
-    const light = smootherstep(.23, .89, profile) * smootherstep(.51, .85, -out * (wx - ex) / l2);
+    const light = (.12 + .88 * rest) * smootherstep(.23, .89, profile) * smootherstep(.51, .85, -out * (wx - ex) / l2);
     if (light) {
       const place = lerp(pivot, m, .46), i = Math.min(m - 1, Math.floor(place)), t = place - i;
       const a = knots[i]!, b = knots[i + 1]!;
@@ -5426,8 +5432,12 @@ export class Squirrel {
                 // The chest opens over the inside of the shoulder
                 // as the elbow folds underneath it. Clip against the
                 // three tangents in the same unscaled frame as the arm.
-                const fold = smootherstep(.46, .99, -out * Math.cos(A.a2)) * smootherstep(.65, .7, A.hang);
-                const edge = shift * (1 - fold);
+                const roll = 1 - smootherstep(0, 18, out * (A.wrist[0] - A.sh[0]));
+                const fold = smootherstep(.46, .99, -out * Math.cos(A.a2)) * smootherstep(.65, .7, A.hang) * roll;
+                // The lower the fold, the more of the shoulder shows
+                // above it. Keep the cream inside that return.
+                const inset = R.quarter * lerp(5, 13, smootherstep(-195, -169, top / R.sy));
+                const edge = lerp(shift, -inset, fold);
                 if (edge > shift) {
                   c.save();
                   c.translate(out * (edge - shift), 0);
