@@ -1093,6 +1093,10 @@ export interface InteriorSpec {
   x0: number; x1: number; ceiling: number; floor: number;
   /** how deep the room looks: the back wall is inset by this on each side and from the ceiling and floor */
   inset?: number;
+  /** For an angled cut, floor is the left end and floorRight the right.
+   * floorBack moves the foot of the wall. floorRows lays that many
+   * courses of staggered planks across the floor. */
+  floorRight?: number; floorBack?: number; floorRows?: number;
   /** the lamp: where its light comes from (the pool on the back wall centres here), its reach */
   lamp: { x: number; y: number; r: number };
   /** the wall's lit, mid and shadow colours (default the rig's warm wall); the corners sink to `deep` */
@@ -1106,6 +1110,36 @@ export interface InteriorSpec {
   seed?: number;
 }
 export interface InteriorPlanes { back: { x0: number; x1: number; y0: number; y1: number }; floorY: number }
+
+/** The same plan before and after painting. On the floor, u goes
+ * left to right and v from the back wall to the front edge, both 0..1.
+ * Use the same point for a foot, its shadow and the end of a post. */
+export function interiorPlanes(
+  o: Pick<InteriorSpec, 'x0' | 'x1' | 'ceiling' | 'floor' | 'inset' | 'floorRight' | 'floorBack'>
+): InteriorPlanes & { point: (u: number, v?: number) => Pt } {
+  const x0 = o.x0,
+    width = o.x1 - x0,
+    far = Math.min(o.floor, o.floorRight ?? o.floor);
+  const ins = Math.max(0, Math.min(o.inset ?? 46, width * 0.49, (far - o.ceiling) * 0.68));
+  const top = o.ceiling + ins * 0.8,
+    y = clamp(o.floorBack ?? far - ins * 0.55, top, far);
+  const left = o.x0 + ins,
+    right = o.x1 - ins,
+    span = right - left;
+  const a = o.floor - y,
+    b = (o.floorRight ?? o.floor) - y;
+  // Homogeneous weights for the four corners of the floor. Crossing
+  // a plank diagonally projects to a straight line even at a steep cut.
+  const k = span / ((width - ins) * b + ins * a || 1);
+  const du = (a - b) * k,
+    front = b * k;
+  function point(u: number, v = 1): Pt {
+    if (Math.min(a, b) <= 1e-6 || !(span > 0)) return [lerp(left, right, u) + v * ins * (2 * u - 1), y + lerp(a, b, u) * v];
+    const w = 1 + du * u + (front - 1) * v;
+    return [(left + (span + du * right) * u + (x0 * front - left) * v) / w, y + (a * front * v) / w];
+  }
+  return { back: { x0: left, x1: right, y0: top, y1: y }, floorY: y, point };
+}
 /**
  * A cut-open room in the references' language (the references' cabin): the back wall holds the lamp's pool (a pale
  * core round the lamp, the wall's own colour by the middle of its reach, the far corners sunk to a deep warm brown),
@@ -1113,13 +1147,18 @@ export interface InteriorPlanes { back: { x0: number; x1: number; y0: number; y1
  * and the floor take the same lamp, each by its distance from it. Paint it in the room's bake, then the furniture on
  * top.
  */
-export function paintInterior(c: C2, R: Rig, o: InteriorSpec): InteriorPlanes {
-  const k = R.c, ins = o.inset ?? 46, rnd = mulberry32(o.seed ?? 3), tint = mulberry32((o.seed ?? 3) + 101);
+export function paintInterior(c: C2, R: Rig, o: InteriorSpec) {
+  const k = R.c, rnd = mulberry32(o.seed ?? 3), tint = mulberry32((o.seed ?? 3) + 101);
   // (reference 05: the wall in the lamp's pool a warm cream-yellow, honey orange beyond it)
   const lit = o.lit ?? mixs(k.wallLit, k.lampLight, 0.38), mid = o.mid ?? mixs(k.wall, k.wallLit, 0.3), shade = o.shade ?? k.wallShade, deep = o.deep ?? mixs(k.woodDark, k.rackGroove, 0.45);
-  const bx0 = o.x0 + ins, bx1 = o.x1 - ins, by0 = o.ceiling + ins * 0.8, by1 = o.floor - ins * 0.55, bw = bx1 - bx0, bh = by1 - by0;
+  const plan = interiorPlanes(o);
+  const { back: { x0: bx0, x1: bx1, y0: by0, y1: by1 }, point } = plan;
+  const bw = bx1 - bx0, bh = by1 - by0, rightY = o.floorRight ?? o.floor;
   const lampU = clamp((o.lamp.x - bx0) / bw), quad = (pts: Pt[]) => { const p = new Path2D(); pts.forEach(([x, y], i) => (i ? p.lineTo(x, y) : p.moveTo(x, y))); p.closePath(); return p; };
   c.save();
+  // Underpaint the mitres so no sky leaks between two antialiased planes.
+  c.fillStyle = deep;
+  c.fill(quad([[o.x0, o.ceiling], [o.x1, o.ceiling], [o.x1, rightY], [o.x0, o.floor]]));
   // the back wall: the lamp's pool (its core within a quarter of the lamp's reach, the wall's mid colour at six
   // tenths of it), sinking to the far corners
   c.fillStyle = rgrad(c, o.lamp.x, o.lamp.y, o.lamp.r, [[0, mixs(lit, k.lampLight, 0.3)], [0.1, mixs(lit, k.lampLight, 0.16)], [0.25, lit], [0.42, mixs(lit, mid, 0.5)], [0.6, mid], [0.76, mixs(mid, shade, 0.82)], [0.9, mixs(shade, deep, 0.2)], [1, mixs(shade, deep, 0.4)]]);
@@ -1185,20 +1224,54 @@ export function paintInterior(c: C2, R: Rig, o: InteriorSpec): InteriorPlanes {
   // the floor (the one nearer the lamp lighter)
   for (const left of [true, false]) {
     const xc = left ? o.x0 : o.x1, xb = left ? bx0 : bx1, near = left ? 1 - lampU : lampU;
-    const wallQ = quad([[xc, o.ceiling], [xb, by0], [xb, by1], [xc, o.floor]]);
+    const end = left ? o.floor : rightY;
+    const wallQ = quad([[xc, o.ceiling], [xb, by0], [xb, by1], [xc, end]]);
     c.fillStyle = lgrad(c, xc, 0, xb, 0, [[0, mixs(shade, deep, 0.82)], [1, mixs(mixs(shade, deep, 0.5), mid, 0.12 + 0.5 * near)]]); c.fill(wallQ);
     c.save(); c.clip(wallQ);
-    c.fillStyle = lgrad(c, 0, o.ceiling, 0, o.floor, [[0, css(deep, 0.5)], [clamp((o.lamp.y - o.ceiling) / (o.floor - o.ceiling), 0.2, 0.8), css(deep, 0)], [1, css(deep, 0.36)]]); c.fillRect(Math.min(xc, xb), o.ceiling, Math.abs(xb - xc), o.floor - o.ceiling);
+    c.fillStyle = lgrad(c, 0, o.ceiling, 0, end, [[0, css(deep, 0.5)], [clamp((o.lamp.y - o.ceiling) / (end - o.ceiling), 0.2, 0.8), css(deep, 0)], [1, css(deep, 0.36)]]); c.fillRect(Math.min(xc, xb), o.ceiling, Math.abs(xb - xc), end - o.ceiling);
     c.restore();
   }
   // the floor: the lamp's pool spread flat on it, darker toward the cut and the sides; boards running to the back
-  const fl = o.floorCol ?? k.floor, floorQ = quad([[bx0, by1], [bx1, by1], [o.x1, o.floor], [o.x0, o.floor]]), fh = o.floor - by1;
+  const fl = o.floorCol ?? k.floor, floorQ = quad([[bx0, by1], [bx1, by1], [o.x1, rightY], [o.x0, o.floor]]), fh = Math.max(o.floor, rightY) - by1;
   c.save(); c.clip(floorQ);
   c.fillStyle = mixs(fl, deep, 0.62); c.fillRect(o.x0, by1, o.x1 - o.x0, fh);
   c.save(); c.translate(o.lamp.x, by1 + fh * 0.2); c.scale(1, Math.max(0.12, (fh * 1.5) / ((o.x1 - o.x0) * 0.6)));
   c.fillStyle = rgrad(c, 0, 0, (o.x1 - o.x0) * 0.6, [[0, mixs(fl, lit, 0.34)], [0.3, mixs(fl, lit, 0.12)], [0.62, fl], [1, css(fl, 0)]]); c.fill(ell(0, 0, (o.x1 - o.x0) * 0.6, (o.x1 - o.x0) * 0.6));
   c.restore();
-  c.strokeStyle = css(deep, 0.3); c.lineWidth = 2; for (let i = 1; i < 10; i++) { const u = i / 10; c.beginPath(); c.moveTo(lerp(bx0, bx1, u), by1); c.lineTo(lerp(o.x0, o.x1, u), o.floor); c.stroke(); }
+  const rows = clamp(Math.round(o.floorRows ?? 0), 0, 96);
+  if (rows) {
+    const seams = new Path2D();
+    for (let j = 0; j < rows; j++) {
+      const a = j / rows, b = (j + 1) / rows;
+      seams.moveTo(...point(0, a)); seams.lineTo(...point(1, a));
+      for (let u = 0; u < 1;) {
+        const v = Math.min(1, u + (u === 0 && j % 2 ? .15 : .28) + tint() * .121);
+        const A = point(u, a), B = point(v, a), C = point(v, b), D = point(u, b);
+        const tile = quad([A, B, C, D]);
+        c.fillStyle = css(tint() < .5 ? lit : deep, .034 + .086 * tint());
+        c.fill(tile);
+        if (u > 0) { seams.moveTo(...A); seams.lineTo(...D); }
+        // Keep the grain in the plank even as its two ends recede
+        // at different rates. The bevel follows the same joint.
+        c.save(); c.clip(tile);
+        const w = Math.max(.01, B[0] - A[0]);
+        c.transform(0, 1, 1, (B[1] - A[1]) / w, ...A);
+        woodGrain(c, Math.max(C[1] - B[1], D[1] - A[1]), w, deep, lit, Math.floor(tint() * 1e6));
+        c.restore();
+        u = v;
+      }
+    }
+    c.save(); c.translate(0, 1.72);
+    c.lineWidth = 1.46; c.strokeStyle = css(lit, .37); c.stroke(seams);
+    c.restore();
+    c.strokeStyle = css(deep, .51); c.lineWidth = 2; c.stroke(seams);
+  } else {
+    c.strokeStyle = css(deep, .3); c.lineWidth = 2;
+    for (let i = 1; i < 10; i++) {
+      const u = i / 10;
+      c.beginPath(); c.moveTo(lerp(bx0, bx1, u), by1); c.lineTo(lerp(o.x0, o.x1, u), lerp(o.floor, rightY, u)); c.stroke();
+    }
+  }
   // the polished floor's simplified reflection (references 01, 02): the lamp's pool mirrored as a soft upright glow
   { const rx = Math.min((o.x1 - o.x0) * 0.2, o.lamp.r * 0.45);
     c.save(); c.translate(o.lamp.x, by1); c.scale(1, (fh * 1.25) / rx);
@@ -1212,17 +1285,21 @@ export function paintInterior(c: C2, R: Rig, o: InteriorSpec): InteriorPlanes {
   c.strokeStyle = css(deep, 0.85); c.lineWidth = 3;
   c.beginPath(); c.moveTo(bx0, by0); c.lineTo(bx0, by1); c.lineTo(bx1, by1); c.lineTo(bx1, by0); c.lineTo(bx0, by0); c.stroke();
   c.restore();
-  return { back: { x0: bx0, x1: bx1, y0: by0, y1: by1 }, floorY: by1 };
+  return plan;
 }
 /** The thick cut edge of a slab (a floor or a roof in cross-section): a face lighter along its top and dark along its
  * foot, the room's light on the edge that faces it. */
-export function paintSlabEdge(c: C2, R: Rig, x0: number, x1: number, y: number, th: number, o: { col?: string; litTop?: boolean; litBottom?: boolean } = {}) {
+export function paintSlabEdge(c: C2, R: Rig, x0: number, x1: number, y: number, th: number, o: { col?: string; litTop?: boolean; litBottom?: boolean; rightY?: number } = {}) {
+  if (x0 === x1) return;
+  const slope = ((o.rightY ?? y) - y) / (x1 - x0);
+  c.save(); c.transform(1, slope, 0, 1, 0, -x0 * slope);
   const k = R.c, col = o.col ?? k.woodDark;
   c.fillStyle = lgrad(c, 0, y, 0, y + th, [[0, mixs(col, k.wood, 0.3)], [0.5, col], [1, mixs(col, k.rackGroove, 0.35)]]); c.fillRect(x0, y, x1 - x0, th);
   c.fillStyle = css(k.rackGroove, 0.5); c.fillRect(x0, y + th * 0.7, x1 - x0, th * 0.3);
   c.fillStyle = css(k.beamLit, 0.3); c.fillRect(x0, y, x1 - x0, 1.5);
   if (o.litTop) { c.fillStyle = lgrad(c, 0, y, 0, y + th * 0.5, [[0, css(k.lampLight, 0.22)], [1, css(k.lampLight, 0)]]); c.fillRect(x0, y, x1 - x0, th * 0.5); c.fillStyle = css(k.lampLight, 0.4); c.fillRect(x0, y, x1 - x0, 2.5); }
   if (o.litBottom) { c.fillStyle = lgrad(c, 0, y + th * 0.4, 0, y + th, [[0, css(k.warmLight, 0)], [1, css(k.warmLight, 0.28)]]); c.fillRect(x0, y + th * 0.4, x1 - x0, th * 0.6); c.fillStyle = css(k.warmLight, 0.5); c.fillRect(x0, y + th - 3, x1 - x0, 3); }
+  c.restore();
 }
 
 // ------------------------------------------------------------------------------------------------------------

@@ -557,6 +557,12 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   `conveyorDashes`, `paintPress` + `paintPressRam`, `paintMoldShelf`, `paintGear`. For two meshing wheels use
   `const pair = gearPair([x,y],[u,v],16,21)`. Bake each once with `paintGear(c,R,pair.first)` or `pair.second`,
   allowing `.r` on all sides. Place each at its `.center`. Give the first sprite angle `a`, the second `pair.follow(a)`.
+- For an angled cutaway, give `paintInterior(c,R,room)` a `floor` at the left edge, `floorRight` at the
+  right and `floorBack` at the rear wall. Add `floorRows:5` for staggered planks. Its returned `point(u,v)`
+  places a foot or a shadow across the floor (u from left to right, v from wall to cut, both 0–1).
+  Get the same placement before painting with `interiorPlanes(room).point(u,v)`. Finish with
+  `paintSlabEdge(c,R,room.x0,room.x1,room.floor,26,{rightY:room.floorRight,litTop:true})`.
+  This is a drawing. Use DepthStage for a moving viewpoint in space.
 - Posts, frames and rafters share `paintBeam(c,R,a,b,width,{pins:true})`. The ends stop at `a` and `b`.
   Starting at the left eave, try `const roof = {peak:.4, drop:30, back:[-90,-32] as Pt}`. Clip with
   `c.clip(gable(420,140,roof).cut(240))`, paint the room up to the peak, then restore the context

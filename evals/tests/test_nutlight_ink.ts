@@ -442,6 +442,45 @@ try {
       N.paintBeam(c,R,[178,89],[0,89],13,{pins:true});
       if(px(80,7)<242 || px(80,89)<242 || px(-4,89) || px(182,89)) throw Error('beam past end');
     }
+    for (const [floor, right] of [
+      [95, 37],
+      [43, 96],
+      [77, 77],
+    ]) {
+      const opts = {
+        x0: 0,
+        x1: 178,
+        floor,
+        ceiling: -119,
+        floorRight: right,
+        floorBack: 12,
+        floorRows: 5,
+        inset: 21,
+        lamp: { x: 65, y: -48, r: 185 },
+      };
+      c.resetTransform();
+      c.clearRect(0, 0, 300, 288);
+      c.translate(60, 150);
+      const { point } = N.paintInterior(c, R, opts);
+      const p = N.interiorPlanes(opts).point;
+      const a = p(0, 0),
+        b = p(1, 1);
+      if (Math.hypot(a[0] - 21, a[1] - 12, b[0] - 178, b[1] - right) > 0.001) throw Error('floor in the wrong place');
+      for (let i = 0; i <= 20; i++) {
+        const u = i / 20,
+          [x, y] = point(u, u),
+          [l, edge] = point(u);
+        if (Math.abs((x - a[0]) * (b[1] - a[1]) - (y - a[1]) * (b[0] - a[0])) > 0.001)
+          throw Error('a straight path across the floor bent');
+        if (i > 0 && i < 20 && (px(l, edge - 3) < 239 || px(l, edge + 2) > 45))
+          throw Error('the floor missed the beam at ' + [l, edge]);
+      }
+      N.paintSlabEdge(c, R, 0, 178, floor, 12, { rightY: right });
+      for (let i = 1; i < 20; i++) {
+        const [x, y] = p(i / 20);
+        if (px(x, y + 9) < 244 || px(x, y + 14)) throw Error('loose floor trim');
+      }
+    }
   });
   // A forest on the edge of a cliff. Grow trees on the broken
   // crest, even at a steep drop or near the top of the painting.
