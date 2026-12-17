@@ -104,7 +104,9 @@ N.rehearse(0, 2.5, (t, check) => {
   with the flat solid. On a cutout the default origin is [0,0]. If one rig plays two characters,
   give each a different `key`. Skip a character while absent.
 - `check` compares shoulder, forearm and wrist motion with the preceding sample, checks the
-  requested foot plants, hands against face, and cropping on a card. Hands may overlap in
+  requested foot plants, hands against face, and cropping on a card. To [measure the required
+  crop](depth.md#size-the-live-surface), pass `measure` instead of checking the current margins.
+  Hands may overlap in
   profile and back views. Set `layeredHands: false` to separate them there, or `true` for a
   deliberate overlap such as a clap. For a hand intentionally covering the mouth use the
   individual tests in [Paws on things](README.md#paws-on-things) and inspect the cover.

@@ -1100,7 +1100,7 @@ console.log('Nutlight turn, reach, gait and light checks passed');
 if (project) {
   const file = path.join(dir, 'kit/cutout.ts');
   await Bun.write(file, Bun.file(path.join(kit, 'cutout.ts')));
-  const { Cutout } = await import(file);
+  const { Cutout, DrawingBounds } = await import(file);
   const T = await import(Bun.resolveSync('three', project));
   const globe = path.join(dir,'kit/globe.ts');
   await Bun.write(globe,Bun.file(path.join(kit,'globe.ts')));
@@ -2221,6 +2221,31 @@ if (project) {
   const paint = [{ name:'paint', a:[-28,0], b:[175,0], r:1, endRadius:6 }];
   assert.deepEqual(glow.clipped(paint), ['paint']);
   assert.deepEqual(glow.clipped([{ ...paint[0], endRadius: 4 }]), []);
+  // The open wing at mid-flight and a tapered lamp held beyond
+  // the paw decide the crop. Keep the margin after texel rounding.
+  {
+    const crop=new DrawingBounds();
+    assert.throws(()=>crop.fit(),/Measure/);
+    const wing={name:'wing',a:[0,0],r:1100,outline:[[-11,-7.6],[2,-6],[3,5],[-8,5.7]]};
+    crop.add([wing]);
+    assert.deepEqual(crop.fit(),{size:[54,54],origin:[31,28],res:1});
+    assert.throws(()=>crop.fit({res:0}),/positive/);
+    assert.throws(()=>crop.fit({margin:-1}),/margin/);
+    const measure=new DrawingBounds();
+    const lifted=t=>({name:'antenna',a:[-3,0],r:4,b:[79,-666*Math.sin(Math.PI*t)],endRadius:13});
+    rehearse(0,1,(t,check)=>check(actor,alive(POSE.sit,t,9),{card:glow,measure,extra:[lifted(t)]}));
+    for(const res of [.16,.5,.668,1,1.3,1.587,2]) {
+      const o=measure.fit({margin:18,res});
+      assert.equal(o.origin[1],697);
+      const small=new Cutout(1.8,o);
+      for(let i=0;i<=240;i++){
+        const t=i/240;
+        const parts=actor.bounds(0,0,alive(POSE.sit,t,9));
+        assert.deepEqual(small.clipped([...parts,lifted(t)],18),[]);
+      }
+      small.dispose();
+    }
+  }
   glow.dispose();
   // The route skirts a post. Compare every planted foot to its own
   // mark in world space with a moving perspective camera.

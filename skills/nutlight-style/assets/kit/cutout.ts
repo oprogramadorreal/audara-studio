@@ -7,6 +7,47 @@ import { cam, type Path } from './motion';
 import { walkTo, type BodyPart, Squirrel, type SquirrelSpec, type SqDrawOpts, type SqPose } from './squirrel';
 import type { Stage } from './stage';
 
+/** Combine guides from a whole performance. The rectangle stays
+ * fixed through a turn or a jump. Store four numbers, not a pose
+ * per sample. Also works with hand-made drawings and attachments. */
+export class DrawingBounds {
+  private left = Infinity;
+  private top = Infinity;
+  private right = -Infinity;
+  private bottom = -Infinity;
+
+  private include([x, y]: Pt, r: number) {
+    this.left = Math.min(this.left, x - r);
+    this.top = Math.min(this.top, y - r);
+    this.right = Math.max(this.right, x + r);
+    this.bottom = Math.max(this.bottom, y + r);
+  }
+
+  add(parts: readonly BodyPart[]) {
+    for (const { a, b, r, endRadius, outline } of parts) {
+      if (outline) for (const point of outline) this.include(point, 0);
+      else {
+        this.include(a, r);
+        if (b) this.include(b, endRadius ?? r);
+      }
+    }
+    return this;
+  }
+
+  /** Pass directly to cutout or save these three options for setup.
+   * Round outwards in preview texels, even at fractional resolution. */
+  fit({ margin = 20, res = 1 } = {}) {
+    if (!Number.isFinite(this.left + this.top + this.right + this.bottom))
+      throw Error('Measure at least one drawing with finite bounds');
+    if (!(margin >= 0 && res > 0 && Number.isFinite(margin + res)))
+      throw Error('Use a non-negative margin and positive resolution');
+    const origin: Pt = [Math.ceil(margin - this.left), Math.ceil(margin - this.top)];
+    const span = (n: number) => Math.ceil(Math.max(1, Math.ceil(n * res)) / res);
+    const size: Pt = [span(this.right + margin + origin[0]), span(this.bottom + margin + origin[1])];
+    return { size, origin, res };
+  }
+}
+
 export interface CutoutOptions {
   /** Drawing area in rig units. Leave room for the whole action. */
   size?: Pt;

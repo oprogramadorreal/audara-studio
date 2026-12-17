@@ -190,12 +190,17 @@ export default class Library extends Scene {
 
 ## Size the live surface
 
-Start with the default 1080 × 768 drawing and the foot at [540,703]. In
-[rehearsal](contacts.md#check-between-keys) use `check(actor, pose, { card, draw: opts, margin: 20 })`
-after the camera and action. Include guides for held art and gear in `extra`. Leave space for highlights and antennae. For a close shot, trim
-`size` and move `origin` (the pivot from top left) around the **whole** action. The example
-above spans about −420 to 203 across and −561 to 8 down, so the extra space is on the tail side.
-Reset those options before changing sides, adding a prop or jumping.
+Start with the default 1080 × 768 drawing and the foot at [540,703]. To measure a whole
+action in [rehearsal](contacts.md#check-between-keys), make `const measure = new N.DrawingBounds()`
+for each card before the loop. Pass it to `check(actor, pose, { card, draw: opts, measure })`
+after the camera and action. Include held art and gear in `extra`. For custom drawings call
+`measure.add(parts)` on the same guides you'd give to `card.clipped`.
+
+After the loop, `measure.fit({ margin: 20, res: 1.5 })` gives `{ size, origin, res }` for
+`st.cutout`. Allow for highlights and antennae. Keep the result in setup. Rehearse again
+with `margin: 16` in place of `measure` to check the crop. Remeasure after changing sides,
+adding a prop or jumping. The example above spans about −420 to 203 across and −561 to
+8 down, so the extra space is on the tail side.
 
 Choose `res` in texture pixels per drawing unit at **preview** scale. For a 750 px tall close-up,
 750 / 520 is about 1.45. Smaller figures need less. The engine applies output scale again.

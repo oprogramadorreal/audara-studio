@@ -3,7 +3,7 @@
 // same local test. Tangency is contact. Only the open interior blocks.
 import * as THREE from 'three';
 import type { Art, Pt } from './art';
-import type { Cutout } from './cutout';
+import type { Cutout, DrawingBounds } from './cutout';
 import type { XYZ } from './depth';
 import type { Path } from './motion';
 import { checkArms } from './limb';
@@ -808,6 +808,8 @@ interface PoseCheck {
   draw?: SqDrawOpts;
   card?: Cutout;
   margin?: number;
+  /** Measure the required crop instead of testing the current one. */
+  measure?: DrawingBounds;
   /** When the same rig draws two actors in one shot, name each. */
   key?: string;
   /** Paws may overlap in profile and back views. Still check each against the head. */
@@ -850,7 +852,8 @@ function checkSample(before: Tracks, now: Tracks): CheckActor {
       ...actor.checkFeet(...at, pose, draw, joints),
     ];
     if (o.extra) parts.push(...o.extra);
-    if (card) for (const part of card.clipped(parts, o.margin)) issues.push(part + ' cropped');
+    if (o.measure) o.measure.add(parts);
+    else if (card) for (const part of card.clipped(parts, o.margin)) issues.push(part + ' cropped');
     for (const id of Object.keys(o.lock ?? {}) as Joint[]) {
       const target = o.lock![id];
       if (!target) continue;
