@@ -2909,12 +2909,33 @@ function paintSuitFront(c: C2, slim: number, turn = 0) {
   c.fillStyle = g.suitTrim; c.fillRect(mid - 6, -83, 12, 7);
   c.restore();
 }
-function paintCuff(c: C2) {
+/** A stripe wrapping the forearm. It lives inside the contour even
+ * at full flexion and follows the drawing when a prop hides the elbow. */
+function paintCuff(c: C2, knots: Knot[], fore: number, angle: number) {
   const g = GEAR;
-  const band = new Path2D('M-9 -26 Q-1 0 -9 26 L2 26 Q11 0 2 -26Z');
-  c.save(); c.clip(band);
-  gradL(c, 0, -26, 0, 26, [[0,g.suitLit],[.18,g.suitTrim],[.32,mixs(g.suitTrim,g.stripe,.82)],[.52,g.suitTrim],[1,g.suitLit]]);
-  c.lineWidth = 2.5; c.strokeStyle = g.suit; c.stroke(band); c.restore();
+  const end = knots[knots.length - 1]!;
+  const d = Math.min(.481 * fore, 1.94 * end.r);
+  const width = Math.min(end.r * .509, .212 * fore);
+  if (width < .15) return;
+  c.save();
+  c.translate(end.x - d * Math.cos(angle), end.y - d * Math.sin(angle));
+  c.rotate(angle);
+  const h = end.r * 1.56;
+  const line = new Path2D();
+  line.moveTo(-width * .68, -h);
+  line.quadraticCurveTo(width * .96, 0, -width * .68, h);
+  c.lineWidth = width * 1.39;
+  c.strokeStyle = css(g.suit, .82);
+  c.stroke(line);
+  const film = c.createLinearGradient(0, -h, 0, h);
+  for (const [t, col] of [
+    [0, g.suitLit], [.16, g.suitTrim], [.25, mixs(g.stripe,g.suitTrim,.65)],
+    [.31, g.suitTrim], [.76, mixs(g.suitTrim,g.suitLit,.19)], [.79, g.suitLit], [1, g.suit],
+  ] as const) film.addColorStop(t, col);
+  c.lineWidth = width;
+  c.strokeStyle = film;
+  c.stroke(line);
+  c.restore();
 }
 function paintToolbox(c: C2) {
   const g = GEAR;
@@ -3115,11 +3136,12 @@ function paintSleeve(
     c.restore();
     c.restore();
   } else {
-    // Reflected light travels along the outer sleeve. The cuff sits
-    // on the wrist and the patch stays behind a folded forearm.
+    // Reflected light travels along the outer sleeve. The patch
+    // stays behind a folded forearm.
     const g = c.createLinearGradient(x, y, ex, ey);
-    g.addColorStop(0, mid);
-    g.addColorStop(1, GEAR.suit);
+    g.addColorStop(0, mixs(mid, GEAR.suit, .42));
+    g.addColorStop(.54, mid);
+    g.addColorStop(1, mixs(mid, GEAR.suit, .76));
     const cloth = () => {
       flood(GEAR.suit);
       c.save();
@@ -3141,16 +3163,19 @@ function paintSleeve(
       );
     };
     cloth();
+    const cut = Math.max(joint - 2, 0);
+    let coverPatch = false;
     if (part !== 2 && (front ? out < 0 : out > 0)) {
-      const radius = knots[0]!.r * 0.54;
+      const radius = knots[0]!.r * .632;
       const px = lerp(x, ex, 0.13),
         py = lerp(y, ey, 0.13);
       suitPatch(c, px, py, radius, Math.atan2(x - ex, ey - y));
-      const cut = Math.max(joint - 2, 0);
-      if (!part && knots.some((k, i) => i >= cut && Math.hypot(k.x - px, k.y - py) < k.r + radius * 1.35)) {
-        c.clip(limbShape(knots, cut));
-        cloth();
-      }
+      coverPatch = !part && knots.some((k, i) => i >= cut && Math.hypot(k.x - px, k.y - py) < k.r + radius * 1.35);
+    }
+    if (part !== 1) {
+      if (!part) c.clip(limbShape(knots, cut));
+      if (coverPatch) cloth();
+      paintCuff(c, knots, l2, arm.a2);
     }
   }
   if (shoulder && front) {
@@ -3242,7 +3267,7 @@ interface Parts {
   upper: Art; fore: Art; paw: Art; pawPoint: Art; tail: Art; tailBack: Art;
   front: Art; quarter: Art; thighFront: Art; footFront: Art;
   vest?: Art; vestBack?: Art; vestFront?: Art; backpack?: Art; straps?: Art;
-  suit?: Art; suitBack?: Art; suitFront?: Art; suitThigh?: Art; suitThighFront?: Art; cuff?: Art;
+  suit?: Art; suitBack?: Art; suitFront?: Art; suitThigh?: Art; suitThighFront?: Art;
 }
 const FAR_TINT: [number, number, number] = [0.74, 0.68, 0.7];
 /** The back of the neck in profile: one round of the fur's shadow tone in the corner between the back of the head and
@@ -3387,7 +3412,6 @@ export class Squirrel {
         ['suitFront', FW, 262, FX, 250, (c) => paintSuitFront(c, slim), 0.45],
         ['suitThigh', TW, 136, TX, 62, (c) => paintSuitThigh(c, slim)],
         ['suitThighFront', 2 * FXT, 146, FXT, 73, (c) => paintSuitThighFront(c, slim)],
-        ['cuff', 18, 56, 10, 28, (c) => paintCuff(c)],
       );
     }
     L.push(['toolbox', 124, 88, 62, 44, (c) => paintToolbox(c), 0.3]);
@@ -3430,7 +3454,7 @@ export class Squirrel {
       vest: opt('vest'), vestBack: opt('vestBack'), vestFront: opt('vestFront'),
       backpack: opt('backpack'), straps: opt('straps'),
       suit: opt('suit'), suitBack: opt('suitBack'), suitFront: opt('suitFront'),
-      suitThigh: opt('suitThigh'), suitThighFront: opt('suitThighFront'), cuff: opt('cuff'),
+      suitThigh: opt('suitThigh'), suitThighFront: opt('suitThighFront'),
     };
     this.toolbox = arts.toolbox!;
     this.toolbox.ay = 5 / 88; // The handle sits 39 above the centre of the bake.
@@ -4269,14 +4293,6 @@ export class Squirrel {
       const page = part === 2 ? sleeve(A, k, out, part) : A === R.armF ? far : near;
       if (page) put(page.arm, [page.x, page.y], 0, { scale: page.scale, tint: tn, alpha, srcRim: g.suit ? .46 : 0 });
       if (part === 1) return;
-      if (g.suit && P2.cuff) {
-        const K = spine(A, k), m = K.length - 1;
-        // Ride the forearm itself. Snapping to the first knot a fixed
-        // distance from the wrist slid the band back a step on each bend.
-        const [x, y] = A.wrist, d = Math.min(15, .45 * Math.hypot(x - A.elbow[0], y - A.elbow[1]));
-        put(P2.cuff, [x - d * Math.cos(A.a2), y - d * Math.sin(A.a2)], A.a2,
-          { sy: (K[m]!.r + 2.5) / 26, tint: tn, alpha });
-      }
       // from the front a resting paw hangs from the wrist toward the ground (reference 01's paws at the chest)
       fingers(A, paw, tn, alpha);
     };
@@ -4415,13 +4431,14 @@ export class Squirrel {
       const torso = turned(P2.suitFront, paintSuitFront) ?? breast;
       const vest = turned(P2.vestFront, paintVestFront), straps = turned(P2.straps, paintStrapsFront);
       if (g.backpack && R.quarter) put(P2.backpack, R.root, R.lean, { sx: this.slim * R.quarter, sy: R.sy, counter: false });
-      // The ankle bridges the gap on a long stride towards the lens.
-      // Behind the belly, anchored inside the toes on either incline.
-      if (p.frontSoles && P2.thighFront && !o.noLegs) for (const L of [R.legF, R.legN]) {
+      // A long step towards the lens or rising high on the toes
+      // uncovers the tapered shin between the haunch and the heel.
+      const show = Math.max(smoothstep(17, 29, p.lift), p.frontSoles ? (p.frontSolesWeight ?? 1) : 0);
+      if (show && P2.thighFront && !o.noLegs) for (const L of [R.legF, R.legN]) {
         const end = addP(L.heel, rotP([0, -15], L.footA));
         const dx = end[0] - L.hip[0], dy = end[1] - L.hip[1];
         put(P2.ankle, end, -Math.atan2(dx, dy), {
-          sx: (L === R.legF ? -1 : 1) * 1.11 * (p.frontSolesWeight ?? 1), sy: Math.hypot(dx, dy) / 68, counter: false,
+          sx: (L === R.legF ? -1 : 1) * 1.11 * show, sy: Math.hypot(dx, dy) / 68, counter: false,
         });
       }
       const layers = [torso, vest, straps];

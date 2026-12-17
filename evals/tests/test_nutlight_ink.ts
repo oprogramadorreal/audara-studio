@@ -281,6 +281,31 @@ try {
           st.end();
           samples++;
         }
+      // On a rise without an explicit step the haunch can lift
+      // off the toes. Look for a connected band in every row from
+      // the sole to the hip, on each foot, with shadows turned off.
+      for (const suit of [false, true]) {
+        const rising = card.actor({ ...N.CAST.coral, gear: { suit } });
+        const o = { view: 'front', light: false };
+        for (const grade of [-.172, .173]) {
+          for (let i = 0; i <= 12; i++) {
+            const p = { ...N.POSE.stand, turn: i / 12, lean: .212 * Math.sin(i * .38), lift: 41, grade };
+            st.begin(out);
+            card.draw(st, rising, p, o);
+            const j = rising.joints(0, 0, p, o);
+            for (const [x, y] of [j.soleN, j.soleF]) {
+              const rows = new Uint16Array(59);
+              card.inspect(renderer, [x - 34, y - 84], [x + 34, y + 12], (u, v) => {
+                const r = Math.floor(y + (u - x) * grade - v - 5);
+                if (r >= 0 && r < rows.length) rows[r]++;
+              });
+              if (Math.min(...rows) < 10) throw Error('gap between thigh and toe');
+            }
+            st.end();
+            samples++;
+          }
+        }
+      }
       // A broad haunch used to cross the downhill edge even with
       // both soles planted. Check the ink throughout the turn.
       for (const slim of [1, 1.18]) {

@@ -688,7 +688,8 @@ for (const suit of [false, true]) {
       const before = sprites.length;
       inFront();
       assert.deepEqual(waiting(), delayed);
-      const layers = (from === 'elbow' ? (suit ? 3 : 2) : 1) * (arm ? 1 : 2);
+      // The stripe is painted inside the suit sleeve in both passes.
+      const layers = (from === 'elbow' ? 2 : 1) * (arm ? 1 : 2);
       assert.equal(sprites.length - before, layers);
     }
   }

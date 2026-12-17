@@ -481,6 +481,6 @@ export const FUR = {
 /** The cast's gear (sRGB hex). */
 export const GEAR = {
   hardhat: '#FFC21E', hardhatShade: '#D89A10', vest: '#FFC52E', vestShade: '#C36410', stripe: '#E8F2F2',
-  suit: '#0E1830', suitLit: '#22345A', suitTrim: '#3FB8EE', glasses: '#1A1C26', lens: '#BFE6FF',
+  suit: '#090E2B', suitLit: '#263562', suitTrim: '#04C8E6', glasses: '#1A1C26', lens: '#BFE6FF',
   toolbox: '#C8463A', toolboxLit: '#E86A50', backpack: '#2A7A8A', backpackLit: '#46A6B0', strap: '#1A3A4A',
 } as const;
