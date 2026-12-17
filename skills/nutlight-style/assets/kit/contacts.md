@@ -152,7 +152,10 @@ dimensions are shares of that face, centred from left and back. Animate its mate
   bend. For a cut-in or curved edge use `N.profile([[0,0],[40,0],[60,10,40,50],[0,50]])`.
   Give a start point, then line, quadratic or cubic segments (control points first). Fill
   `.path()` and check `N.outlinePart(name, shape.points, prop)`. One simple closed loop per
-  piece. For a bending sprite pass `N.spriteSpace(art,x,y,opts)` in place of the Attachment.
+  piece. For a soft edge drawn with `N.smooth(pts,true,tension)`, save
+  `N.smoothOutline(pts,tension)` at setup and use that loop instead of `shape.points`. It follows
+  the bulges between the knots. The optional third argument samples each curve more finely.
+  For a bending sprite pass `N.spriteSpace(art,x,y,opts)` in place of the Attachment.
   Use the same uncropped art, anchor, transform and bend options. Offsets start at the pivot.
 - `wall.hits(a,b,radius)` checks a segment. `wall.limit(a,b,radius)` returns its clear fraction.
   Corners with radius are conservative. For a whole path use `wall.blocks(path,radius,level)`

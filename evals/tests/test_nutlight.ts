@@ -42,7 +42,7 @@ await Bun.write(path.join(dir, 'kit/live.ts'), 'export const moonSeas = null');
 await Bun.write(path.join(dir, 'kit/stage.ts'), 'export const SOURCE = {}; export class Stage { constructor(ctx) {this.ctx = ctx;} own() {} flush() {} dispose() {} }');
 const { Squirrel, CAST, POSE, coat, withPose, mixPose, poseKeys, headTurn, heldTurn, typing, walk, walkTo } = await import(path.join(dir, 'kit/squirrel.ts'));
 const { spriteSpace } = await import(path.join(dir, 'kit/bend.ts'));
-const { armOf, measureArm, checkArms, limbKnots, profile, outlinePart, ovalKnots, limbBounds, paceGesture, Strand } = await import(path.join(dir, 'kit/limb.ts'));
+const { armOf, measureArm, checkArms, limbKnots, profile, smoothOutline, outlinePart, ovalKnots, limbBounds, paceGesture, Strand } = await import(path.join(dir, 'kit/limb.ts'));
 const { lightBank, charLight, rig, relight, mixRig } = await import(path.join(dir, 'kit/light.ts'));
 const { strike, sweep, compareAt, Flight, Path, follow, cam, wave } = await import(path.join(dir, 'kit/motion.ts'));
 const { mixPost, lin } = await import(path.join(dir, 'kit/color.ts'));
@@ -532,6 +532,16 @@ const front = { view: 'front' };
 // Share the painter's straight, quadratic and cubic segments with
 // clearance checks. No Path2D or browser needed to use the outline.
 {
+  // The clearance curve includes the bulge between the four
+  // corners and closes without a duplicate last point.
+  const square = [[0,0],[8,0],[8,8],[0,8]];
+  assert.deepEqual(smoothOutline(square,.5,1),square);
+  const rim = smoothOutline(square,.5,2);
+  assert.equal(rim.length,8);
+  assert.deepEqual(rim[1],[4,-1]);
+  assert.deepEqual(rim[7],[-1,4]);
+  assert.throws(()=>smoothOutline(square,.5,0),/loop/);
+  assert.throws(()=>smoothOutline(square.slice(0,2)),/loop/);
   assert.throws(() => profile([[0,0]], 0), /Sample/);
   const edge = profile([[0,0],[2,0],[4,0,4,4],[4,8,0,8,0,4]], 2);
   assert.deepEqual(edge.corners, [0,1,3,5]);
@@ -1808,7 +1818,7 @@ if (project) {
       }
     }
     const wall=new Solid([face*139-3,-126],[face*139+3,-109]);
-    assert.ok(wall.crossings(parts).includes('flankN'));
+    assert.ok(wall.crossings(parts).includes('body'));
     // Move a partly extended arm over its reach limit at a constant
     // speed. A hard stop makes the elbow kick on the way back.
     for (const joint of ['tip','grip']) {

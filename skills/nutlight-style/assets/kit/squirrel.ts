@@ -49,7 +49,7 @@ import { spriteSpace } from './bend';
 import { Atlas, bake, smooth, type Art, type Pt } from './art';
 import { css, lin, mixs, type Col, type RGB } from './color';
 import { SOURCE, type Stage, type DrawOpts, type Clip, type Source } from './stage';
-import { limbKnots, profile, traceCubic, outlinePart, ovalKnots, limbBounds, limbShape, paceGesture, type Knot } from './limb';
+import { limbKnots, profile, smoothOutline, traceCubic, outlinePart, ovalKnots, limbBounds, limbShape, paceGesture, type Knot } from './limb';
 import { charLight, CHAR_LIGHT } from './light';
 import { FUR, GEAR, type FurPalette } from './palette';
 import { cell, sheet } from './sheet';
@@ -2148,11 +2148,13 @@ const BODY_DRIFT = 1;
  * forward to their widest two thirds of the way down, a slight tuck to a flat base. Behind the neck the back runs on
  * up under the head, a full nape that stays behind the tail's edge all the way: when the head nods or the body leans,
  * what shows between the head and the tail is the back, never a chink of the backdrop. */
+const SIDE_BODY: Pt[] = [
+  [12, -243], [54, -229], [76, -197], [86, -150], [97, -100], [101, -56], [91, -17], [64, 6], [22, 13], [-40, 14],
+  [-78, 6], [-96, -22], [-99, -60], [-92, -104], [-77, -150], [-59, -194], [-42, -228], [-18, -243],
+];
+const SIDE_EDGE = smoothOutline(SIDE_BODY);
 function bodyShape(slim: number): Path2D {
-  return smooth(slimX([
-    [12, -243], [54, -229], [76, -197], [86, -150], [97, -100], [101, -56], [91, -17], [64, 6], [22, 13], [-40, 14],
-    [-78, 6], [-96, -22], [-99, -60], [-92, -104], [-77, -150], [-59, -194], [-42, -228], [-18, -243],
-  ], slim), true, 0.5);
+  return smooth(slimX(SIDE_BODY, slim));
 }
 /** The side body's form shadow: one crescent down the back from the nape, which runs out where it meets the top of
  * the haunch (drawn over it at rest: the haunch is told from the torso by this shadow behind it, and its own light
@@ -2187,11 +2189,13 @@ function paintBody(c: C2, f: FurPalette, slim: number) {
 }
 /** The body from behind, three-quarter (facing right: the head turns right), its origin the seat point: the round
  * back narrowing to the shoulders, the wide rump on the seat, the near haunch a lobe low on the front side. */
+const BACK_BODY: Pt[] = [
+  [-104, -40], [-108, -112], [-94, -170], [-62, -218], [-14, -246], [36, -249], [76, -232], [102, -200], [116, -164], [114, -124],
+  [115, -66], [102, -8], [40, 13], [-44, 13], [-94, 0],
+];
+const BACK_EDGE = smoothOutline(BACK_BODY);
 function backShape(slim: number): Path2D {
-  return union(smooth(slimX([
-    [-104, -40], [-108, -112], [-94, -170], [-62, -218], [-14, -246], [36, -249], [76, -232], [102, -200], [116, -164], [114, -124],
-    [115, -66], [102, -8], [40, 13], [-44, 13], [-94, 0],
-  ], slim), true, 0.5), ell(2 * slim, -28, 102 * slim, 32));
+  return union(smooth(slimX(BACK_BODY, slim)), ell(2 * slim, -28, 102 * slim, 32));
 }
 /** Seen from a chair. The thigh lies along the seat while its owner
  * leans over the desk. Its knee continues beyond the pear. */
@@ -2242,14 +2246,17 @@ const FRONT_R: Pt[] = [[33, -244], [62, -224], [76, -196], [87, -170], [99, -146
 // The knees travel separately. Stop the torso inside their arcs,
 // so a diagonal band of the flank can't bridge a bent elbow to a knee.
 const BREAST_R: Pt[] = FRONT_R.map(([x,y]) => [x - 22 * smootherstep(-194,-138,y) * (1-smootherstep(-104,-20,y)),y]);
-function frontShape(slim: number, walk = 0, tuck = 0): Path2D {
+function frontPoints(walk: number, tuck: number): Pt[] {
   // At rest the two haunches fill the pear. On a step they travel
   // separately. Tuck the lower flanks in behind the moving knees.
   const side = !walk && (tuck === 0 || tuck === 1) ? (tuck ? BREAST_R : FRONT_R) :
     FRONT_R.map(([x, y], i): Pt => [
       lerp(x, BREAST_R[i]![0], tuck) * (1 - .31 * walk * smootherstep(-159,-48,y)), y,
     ]);
-  return smooth(slimX([[0, -247], ...side, [0, 11 - 6 * walk], ...side.map(([x, y]) => [-x, y] as Pt).reverse()], slim), true, 0.5);
+  return [[0, -247], ...side, [0, 11 - 6 * walk], ...side.map(([x, y]) => [-x, y] as Pt).reverse()];
+}
+function frontShape(slim: number, walk = 0, tuck = 0): Path2D {
+  return smooth(slimX(frontPoints(walk, tuck), slim));
 }
 function frontCream(slim: number, quarter: number, vest = false) {
   // the cream: a teardrop from the throat, about 0.6 of the shoulders at the chest and near half the haunches at the
@@ -4734,18 +4741,16 @@ export class Squirrel {
       add(name,Math.min(10*w,10*sy),point(-19,-2),point(19,-2));
       add(name,Math.min(18*w,17*sy),point(-13,-14),point(13,-14));
     }
-    // The chest mark sits near the *front* surface. Centre the body
-    // guide on the pear itself and turn both ends with its lean.
-    const trunk = (v:number) => world(addP(R.root,rotP([0, v * R.sy],R.lean)));
-    add('body', 89 * this.slim, trunk(-147),trunk(-74));
-    if (view === 'front') {
-      // The breast is narrower than the lower pear. On a lean its
-      // outer edge can get to a desk before the planted foot does.
-      for (const side of [-1,1]) {
-        const flank = (x:number,y:number) => world(addP(R.root,rotP([side*x*this.slim,y*R.sy],R.lean)));
-        add(side===1?'flankN':'flankF',24*this.slim,flank(93,-114),flank(106,-72));
-      }
-    }
+    // A round chest guide shrank the height as well as the width
+    // of a slim actor. Check the actual pear including the tuck
+    // behind the knees as the body turns and strides.
+    const suit = this.spec.gear?.suit;
+    const torso = view === 'side' ? SIDE_EDGE : view === 'back' ? BACK_EDGE
+      : smoothOutline(frontPoints(suit ? 0 : clamp(p.gait ?? 0), suit ? 0 : 1 - R.quarter));
+    const c = Math.cos(R.lean), s = Math.sin(R.lean);
+    out.push(outlinePart('body', torso, {
+      point: ([u, v]) => world([R.root[0] + u*this.slim*c - v*R.sy*s, R.root[1] + u*this.slim*s + v*R.sy*c]),
+    }));
     if (!o.noLegs && view === 'back') {
       const pad = (u: number) => world(addP(R.root, [u * this.slim, -29]));
       add('legN', this.spec.gear?.suit ? 39 : 44, pad(46), pad(this.spec.gear?.suit ? 149 : 121));

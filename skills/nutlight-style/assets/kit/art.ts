@@ -14,6 +14,7 @@ import { clamp, lerp, mulberry32 } from '../engine/util';
 import { airNight, css, faces, hex, lin, mixh, mixs, type Col, type Look } from './color';
 import { ACTS } from './palette';
 import { cell, sheet } from './sheet';
+import { through } from './limb';
 
 // ------------------------------------------------------------------------------------------------------------
 // Art: a baked region of a texture
@@ -294,16 +295,9 @@ export function rr(x: number, y: number, w: number, h: number, r: number | numbe
   return p;
 }
 /** A closed smooth path through points (Catmull-Rom as Béziers): organic but controlled silhouettes. */
-export function smooth(pts: Pt[], closed = true, tension = 0.5): Path2D {
-  const p = new Path2D(), n = pts.length;
-  if (n < 2) return p;
-  const P = (i: number) => (closed ? pts[(i + n) % n]! : pts[clamp(i, 0, n - 1)]!);
-  p.moveTo(pts[0]![0], pts[0]![1]);
-  const segs = closed ? n : n - 1;
-  for (let i = 0; i < segs; i++) {
-    const p0 = P(i - 1), p1 = P(i), p2 = P(i + 1), p3 = P(i + 2), k = tension / 3;
-    p.bezierCurveTo(p1[0] + (p2[0] - p0[0]) * k, p1[1] + (p2[1] - p0[1]) * k, p2[0] - (p3[0] - p1[0]) * k, p2[1] - (p3[1] - p1[1]) * k, p2[0], p2[1]);
-  }
+export function smooth(pts: readonly Pt[], closed = true, tension = 0.5): Path2D {
+  const p = new Path2D();
+  through(p, pts, closed, tension);
   if (closed) p.closePath();
   return p;
 }

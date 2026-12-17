@@ -665,6 +665,22 @@ try {
             compare(s.bounds(0,0,p,opts).filter(q=>keep.includes(q.name)), [[-660,-862],[660,128]], head?6:2.5);
           }
         }
+        // Turning a slim pear, setting the weight over the feet
+        // and walking all change how far the body reaches.
+        for (const slim of [.83,1.14]) {
+          const s=new N.Squirrel({...N.CAST.amber,slim},{height:410});
+          st.sprite=function (a,x,y,o) {
+            if (!o?.clip && (a===s.parts.body || a===s.parts.back || (a.w===s.parts.front.w && a.h===262)))
+              put.call(this,a,x,y,o);
+          };
+          for (const view of ['side','front','back']) for (const face of [-1,1]) for (const k of [0,.24,.55,.87,1]) {
+            const opts={face,view};
+            const p=N.alive({...N.POSE.stand,turn:k,lean:.62*(k-.5),gait:view==='front'?k:0},k*4.1);
+            st.begin(out);
+            board.draw(st,s,p,opts);
+            compare(s.bounds(0,0,p,opts).filter(q=>q.name==='body'),[[-265,-360],[265,90]],2.2);
+          }
+        }
         // The tip alone can be on its mark while a curled finger
         // enters the solid. Isolate each hand, including the turned
         // far palm and its partial pass over the chin.

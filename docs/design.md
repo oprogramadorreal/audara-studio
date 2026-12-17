@@ -874,8 +874,10 @@ the user's own library. They wanted it repeatable without a session reading the 
   card can align its plane with the actual mark and solve the arm in that plane. A finger can also
   clear a switch at both ends of a reach and go through it halfway. A surface normal checks the
   approach and withdrawal, and squares the finger pad to the surface. The same pose function can
-  be sampled between frames before rendering. Simple strokes along the body and local boxes around
-  obstacles catch crossings cheaply, even as the camera turns. An overlap in the picture alone
+  be sampled between frames before rendering. Simple strokes along a limb, outlines from the
+  painting and local boxes around obstacles catch crossings even as the camera turns. A round
+  guide for the chest missed the shoulder of a slim character and reported the belly of a wide
+  one in the floor. The guide now shares the drawing's curves. An overlap in the picture alone
   doesn't imply a collision. A conservative bound can report one where the drawing clears.
   Check the crossings on stills too. A simulation advancing from one frame to the next would make
   a seek or a different sample count change the pose.

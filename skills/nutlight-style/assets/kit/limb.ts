@@ -1,5 +1,5 @@
 import type { Pt } from './art';
-import { smoothstep, TAU } from '../engine/util';
+import { clamp, smoothstep, TAU } from '../engine/util';
 import type { BodyPart, Joints } from './squirrel';
 
 const direction = (a: Pt, b: Pt) => Math.atan2(b[1] - a[1], b[0] - a[0]);
@@ -168,6 +168,37 @@ export function traceCubic(points: Pt[], a: number, b: number, u: number, v: num
       h * s * s * s + 3 * b * t * s * s + 3 * v * s * t * t + y * t * t * t,
     ]);
   }
+}
+
+// Catmull–Rom segments shared by smooth() and its clearance guide.
+export function through(
+  p: Pick<Path2D, 'moveTo' | 'bezierCurveTo'>,
+  pts: readonly Pt[],
+  closed: boolean,
+  tension: number
+) {
+  const n = pts.length;
+  if (n < 2) return;
+  const P = (i: number) => (closed ? pts[(i + n) % n]! : pts[clamp(i, 0, n - 1)]!);
+  p.moveTo(pts[0]![0], pts[0]![1]);
+  const segs = closed ? n : n - 1;
+  for (let i = 0; i < segs; i++) {
+    const p0 = P(i - 1), p1 = P(i), p2 = P(i + 1), p3 = P(i + 2), k = tension / 3;
+    p.bezierCurveTo(p1[0] + (p2[0] - p0[0]) * k, p1[1] + (p2[1] - p0[1]) * k, p2[0] - (p3[0] - p1[0]) * k, p2[1] - (p3[1] - p1[1]) * k, p2[0], p2[1]);
+  }
+}
+
+/** Sample a closed smooth() path. Keep a static outline beside the
+ * baked art. Transform those points with outlinePart at rehearsal. */
+export function smoothOutline(pts: readonly Pt[], tension = 0.5, steps = 5) {
+  if (pts.length < 3 || !Number.isInteger(steps) || steps < 1) throw Error('Give a loop and sample each curve');
+  const points: Pt[] = [];
+  through({
+    moveTo: (x, y) => points.push([x, y]),
+    bezierCurveTo: (a, b, c, d, u, v) => traceCubic(points, a, b, c, d, u, v, steps),
+  }, pts, true, tension);
+  points.pop(); // leave the closing edge to outlinePart
+  return points;
 }
 
 // Straight, quadratic and cubic segments, all in one drawing space.
