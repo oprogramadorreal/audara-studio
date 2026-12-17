@@ -259,6 +259,8 @@ export interface SqPose {
   lean: number;
   /** the hip above the origin (u): 0 sitting on the seat point, 16 standing (the soles and the haunch on the ground) */
   lift: number;
+  /** Sit on a flat support through the actor's origin. Set by onSeat. */
+  seat?: boolean;
   /** body squash-stretch (1 none; breathing, a hop) */
   sy: number;
   head: number;          // head tilt relative to the body (+ nods down/forward, − looks up)
@@ -405,7 +407,7 @@ const legTo = (near: boolean, slim: number, plant: Pt, hip: Pt, stride = 0, grad
 };
 /** how near the ground (u, above or under it) a standing leg's own heel is put on it; from twice that it is left where
  * the leg's angle has it */
-const STAND_ON = 10;
+const STAND_ON = 11;
 /**
  * A standing foot stands on the ground: where a leg that hangs from its thigh's angle would leave its heel `d` u
  * under the ground (above it: −), the height it is given instead. A pose leans, stretches, sinks or rides a little
@@ -415,11 +417,24 @@ const STAND_ON = 10;
  * swung well off the ground; the ground is where the pose's dy has it, so a jump made with dy takes the feet along.
  */
 const standOn = (d: number, lift: number) => lerp(d, d * smootherstep(STAND_ON, 2 * STAND_ON, Math.abs(d)), smootherstep(6, 12, lift));
+// The boot stays planted while the hip leans or rises. Blend the X of
+// a foot near the floor from its hanging position to the same leg
+// under an upright hip. An authored thigh swing still moves the foot.
+function supportX(p: SqPose, near: boolean, offset: number, d: number) {
+  const step = near ? p.stepN : p.stepF;
+  const w = smootherstep(6, 12, p.lift) * (1 - smootherstep(STAND_ON, 2 * STAND_ON, Math.abs(d)))
+    * (1 - smootherstep(0, STAND_ON, Math.abs(step)));
+  if (!w) return offset;
+  const th = near ? p.thighN : p.thighF, rest = near ? BASE_POSE.thighN : BASE_POSE.thighF;
+  const move = th === rest ? 0 : heelFrom(-.6 * th)[0] - heelFrom(-.6 * rest)[0];
+  return lerp(offset, p.dx + move, w);
+}
 /** where pose p's own leg leaves its heel, as a plant (from the standing heel): a foot planted there has not moved */
 const heelOff = (p: SqPose, near: boolean): Pt => {
   const h = near ? SK.hipN : SK.hipF, x = h[0] * BODY_W, y = h[1] * p.sy, c = Math.cos(p.lean), s = Math.sin(p.lean);
   const r = heelFrom(p.lean - 0.6 * (near ? p.thighN : p.thighF)), r0 = restHeel(near, BODY_W);
-  return [p.dx + x * c - y * s + r[0] - r0[0], p.dy + standOn(-p.lift + x * s + y * c + r[1] - r0[1], p.lift) - (near ? p.stepN : p.stepF)];
+  const d = -p.lift + x * s + y * c + r[1] - r0[1];
+  return [supportX(p, near, p.dx + x * c - y * s + r[0] - r0[0], d), p.dy + standOn(d, p.lift) - (near ? p.stepN : p.stepF)];
 };
 const lerpU = (a: number | undefined, b: number | undefined, k: number) => (a === undefined && b === undefined ? undefined : lerp(a ?? (b as number), b ?? (a as number), k));
 const idleOf = (a: ArmAngles) => (a.rot === undefined ? 1 : a.idle ?? 0);
@@ -2371,13 +2386,18 @@ const BACK_EDGE = smoothOutline(BACK_BODY);
 function backShape(slim: number): Path2D {
   return union(smooth(slimX(BACK_BODY, slim)), ell(2 * slim, -28, 102 * slim, 32));
 }
+const LAP = profile([
+  [7,-22], [7,-71,55,-99,91,-99], [151,-99,166,-49,166,-25], [166,8,122,12], [51,12], [7,12,7,-22],
+], 12);
+const SUIT_LAP = profile([
+  [7,-20], [7,-43,39,-54,87,-63], [136,-72,188,-67,188,-22], [188,8,144,12], [51,12], [7,12,7,-20],
+], 12);
+
 /** Seen from a chair. The thigh lies along the seat while its owner
  * leans over the desk. Its knee continues beyond the pear. */
 function paintLap(c: C2, f: FurPalette, suit = false) {
   const T = furTones(f), g = GEAR;
-  const thigh = new Path2D(suit
-    ? 'M7 -20 C7 -43 39 -54 87 -63 C136 -72 188 -67 188 -22 Q188 8 144 12 L51 12 Q7 12 7 -20Z'
-    : 'M7 -22 C7 -71 55 -99 91 -99 C151 -99 166 -49 166 -25 Q166 8 122 12 L51 12 Q7 12 7 -22Z');
+  const thigh = (suit ? SUIT_LAP : LAP).path();
   c.save();
   c.fillStyle = suit ? g.suit : T.crease; c.fill(thigh);
   c.clip(thigh);
@@ -2429,6 +2449,8 @@ function frontPoints(walk: number, tuck: number): Pt[] {
     ]);
   return [[0, -247], ...side, [0, 11 - 6 * walk], ...side.map(([x, y]) => [-x, y] as Pt).reverse()];
 }
+// The lower tangents of the two breast drawings blend linearly.
+const SEAT_FRONT = smoothOutline(frontPoints(0, 0)), SEAT_TUCK = smoothOutline(frontPoints(0, 1));
 function frontShape(slim: number, walk = 0, tuck = 0): Path2D {
   return smooth(slimX(frontPoints(walk, tuck), slim));
 }
@@ -4207,11 +4229,35 @@ export class Squirrel {
     // Tip the weight onto the planted foot. Rolling the pear about its
     // centre alone would put the downhill edge of the belly below the sole.
     const grade = p.grade ?? 0;
-    if (front) rootT[1] += grade * rootT[0] - 130 * (this.slim * (Math.sin(lean) - grade * Math.cos(lean))) ** 2;
+    // Rock about the hips. A rigid lean sent the rump up behind the
+    // chair. Measure the bend of the actual strip mesh so the shoulder,
+    // neck, shadows and painted silhouette travel on the same curve.
+    const hipRoll = p.seat && !front ? .18 * lean : lean;
+    const bow = p.seat && !front ? softLimit(1.97 * lean, 1.13, .73) : 0;
+    const body = bow && (back ? this.parts?.back : this.parts?.body);
+    const spine = body && body.h ? spriteSpace(body, 0, 0, { rot: hipRoll, sy, bend: bow }) : undefined;
+    if (p.seat) {
+      const edge = back ? BACK_EDGE : front ? SEAT_FRONT : SIDE_EDGE;
+      const tuck = front && !this.spec.gear?.suit ? 1 - quarter : 0;
+      const vx = Math.sin(lean) * this.slim, vy = Math.cos(lean) * sy;
+      let bottom = -Infinity;
+      for (let i = 0; i < edge.length; i++) {
+        const [u, v] = edge[i]!;
+        if (v < -94) continue;
+        const x = tuck ? lerp(u, SEAT_TUCK[i]![0], tuck) : u;
+        bottom = Math.max(bottom, spine ? spine.point([x * this.slim, v])[1] : vx * x + vy * v);
+      }
+      const raise = back ? rootT[1] + bottom + .31 : roundedFloor(rootT[1] + bottom + .31, 0, .62);
+      rootT[1] -= raise;
+      root[1] -= raise;
+    } else if (front) rootT[1] += grade * rootT[0] - 130 * (this.slim * (Math.sin(lean) - grade * Math.cos(lean))) ** 2;
     else if (!back) rootT[1] += grade * root[0] - floorRise(p,this.slim,lean);
-    const onBody = (q: Pt): Pt => { const r = rotP([q[0] * this.slim, q[1] * sy], lean); return addP(rootT, r); };
+    const onBody = (q: Pt): Pt => {
+      const r = spine ? spine.point([q[0] * this.slim, q[1]]) : rotP([q[0] * this.slim, q[1] * sy], lean);
+      return addP(rootT, r);
+    };
     // (the hips and the tail's root: where they are at any length of the torso)
-    const onSeat = (q: Pt): Pt => addP(root, rotP([q[0] * this.slim, q[1] * sy0], front ? 0 : lean));
+    const onSeat = (q: Pt): Pt => addP(root, rotP([q[0] * this.slim, q[1] * sy0], front ? 0 : hipRoll));
     const neck = onBody(front ? [32 * quarter, SKF.neck[1] - 6 - 8 * quarter] : back ? SK.neckBack : SK.neck);
     const headA = front ? lerp(.35, .8, quarter) * p.head : lean + p.head;
     const hk = this.headK;
@@ -4378,7 +4424,8 @@ export class Squirrel {
         // (a leg that hangs from its thigh's angle, near the ground: it stands on it, standOn(), giving as a planted
         // one does)
         const own = addP(hip, heelFrom(a)), r0 = restHeel(near, this.slim), d = own[1] - r0[1] - p.dy, on = standOn(d, p.lift);
-        if (on !== d) [a, k] = legTo(near, this.slim, [own[0] - r0[0], on + p.dy], hip);
+        const x = own[0] - r0[0], u = supportX(p, near, x, d);
+        if (on !== d || u !== x) [a, k] = legTo(near, this.slim, [u, on + p.dy], hip);
       }
       const heel = addP(hip, heelFrom(a, k));
       if (!to) heel[1] -= step;
@@ -4392,10 +4439,10 @@ export class Squirrel {
       // the legs give, and the feet lift only by the step. Under that the feet come down with the seat, as a sitting
       // pose has them)
       const up = lift - BASE_POSE.lift, fl = up >= 0 ? lift - softLimit(up, (LEG_GIVE[1] - 1) * SK.heel[1], 0.8) : BASE_POSE.lift * smootherstep(0, 0.75 * BASE_POSE.lift, p.lift);
-      const ground: Pt = [root[0], p.dy - fl];
+      const ground: Pt = [p.seat ? 0 : root[0], p.dy - fl];
       const sole = (i: 0 | 1, leg: typeof legN, off: Pt, step: number) => {
         const u = ground[0] + off[0] * this.slim;
-        const v = ground[1] + off[1] - step + grade * u;
+        const v = p.seat ? 0 : ground[1] + off[1] - step + grade * u;
         leg.hip[1] += grade * leg.hip[0];
         const q = p.frontSoles?.[i], w = p.frontSolesWeight ?? 1;
         leg.heel = q ? [lerp(u, q[0], w), lerp(v, q[1], w)] : [u,v];
@@ -4415,13 +4462,14 @@ export class Squirrel {
     }
     const tailBase = onSeat(front ? SKF.tailBase : back ? SK.tailBaseBack : SK.tailBase);
     tailBase[1] -= clamp(p.tailLift ?? 0, 0, 52);
-    const tailAngle = this.tailRot(p, lean, back);
-    if (!back) {
+    const tailAngle = this.tailRot(p, hipRoll, back);
+    if (!back || p.seat) {
       const low = tailFloor(p, tailAngle, tailK(view, this.spec.plume), this.spec.darkTip === 'coil');
       const d = tailBase[1] - grade * tailBase[0] + low - p.dy + 6;
       tailBase[1] -= (d + Math.hypot(d, 5)) * .5;
     }
-    return { root: rootT, lean, sy, quarter, neck, headA, onHead, armN, armF, legN, legF, tailBase, tailAngle };
+    const lap: Pt = back && p.seat ? [0, -12.22] : rootT;
+    return { root: rootT, lap, lean, bow, hipRoll, spine, sy, quarter, neck, headA, onHead, armN, armF, legN, legF, tailBase, tailAngle };
   }
 
   /** A world point as rig units from the character's (x, y), for `reachN` / `reachF` (facing and scale undone). */
@@ -4756,6 +4804,15 @@ export class Squirrel {
     }
     return issues;
   }
+  /** Anchor the seated drawing on a level cushion. Apply after
+   * posing and breathing, before aiming a paw at the desk. */
+  onSeat(p: SqPose): SqPose {
+    return {
+      ...p, seat: true, footN: 0, footF: 0, plantN: [0,0], plantF: [0,0],
+      frontSoles: undefined, frontSolesWeight: undefined, treads: undefined,
+      stepN: 0, stepF: 0, grade: 0, dy: 0, gait: 0,
+    };
+  }
   /** Adapt a level pose or walkTo step to a straight bank. Pass
    * world rise in drawing y per unit right and the drawing options.
    * Draw at floor(x). A Cutout.walk already supplies projected soles. */
@@ -4800,7 +4857,7 @@ export class Squirrel {
       head: W2(R.onHead([20 * (view === 'front' ? 0 : 1), -100])), eye: W2(F.eye), nose: W2(F.nose), mouth: W2(F.mouth), neck: W2(R.neck),
       pawN: along(R.armN.wrist, aN, SK.paw), pawF: along(R.armF.wrist, R.armF.aPaw, SK.paw),
       tip: along(R.armN.wrist, aN, tipLength(p.pointN,p.touchN)), tipF: along(R.armF.wrist, R.armF.aPaw, tipLength(p.pointF,p.touchF)),
-      chest: W2(addP(R.root, rotP([(view === 'front' ? 0 : 40) * this.slim, -150 * TORSO], R.lean))), tailTop: W2(addP(R.tailBase, rotP(onTail(PLUME_TOP, tailK(view, this.spec.plume), p), R.tailAngle))),
+      chest: W2(addP(R.root, R.spine ? R.spine.point([40 * this.slim, -150 * TORSO / R.sy]) : rotP([(view === 'front' ? 0 : 40) * this.slim, -150 * TORSO], R.lean))), tailTop: W2(addP(R.tailBase, rotP(onTail(PLUME_TOP, tailK(view, this.spec.plume), p), R.tailAngle))),
       shoulderN: W2(R.armN.sh), shoulderF: W2(R.armF.sh), elbowN: W2(R.armN.elbow), elbowF: W2(R.armF.elbow),
       wristN: W2(R.armN.wrist), wristF: W2(R.armF.wrist), grip: W2(grip(R.armN, !!p.touchN)), gripF: W2(grip(R.armF, !!p.touchF)),
       soleN: W2(R.legN.sole), soleF: W2(R.legF.sole),
@@ -4890,7 +4947,7 @@ export class Squirrel {
     const angle = lean + THIGH_REST.a + lerp(THIGH_TURN[0], THIGH_TURN[1], smootherstep(-.2, .2, sw)) * sw;
     // The broad rear of the leg settles on the same floor as the
     // sole. Let it roll through on a step or a hanging leg.
-    const plant = smootherstep(6,14,p.lift) * smootherstep(-42,-18,L.heel[1]-p.dy);
+    const plant = p.seat ? 1 : smootherstep(6,14,p.lift) * smootherstep(-42,-18,L.heel[1]-p.dy);
     const grade = p.grade ?? 0;
     const th = lerp(angle, roundedFloor(angle, THIGH_REST.a + Math.atan(grade), .035), plant);
     const q = rotP(SK.heel, th);
@@ -4994,12 +5051,16 @@ export class Squirrel {
     const torso = view === 'side' ? SIDE_EDGE : view === 'back' ? BACK_EDGE
       : smoothOutline(frontPoints(suit ? 0 : clamp(p.gait ?? 0), suit ? 0 : 1 - R.quarter));
     const c = Math.cos(R.lean), s = Math.sin(R.lean);
-    out.push(outlinePart('body', torso, {
+    if (R.spine?.outline) {
+      const edge = R.spine.outline(torso.map(([u,v]) => [u * this.slim, v]));
+      out.push(outlinePart('body', edge, { point: q => world(addP(R.root, q)) }));
+    } else out.push(outlinePart('body', torso, {
       point: ([u, v]) => world([R.root[0] + u*this.slim*c - v*R.sy*s, R.root[1] + u*this.slim*s + v*R.sy*c]),
     }));
     if (!o.noLegs && view === 'back') {
-      const pad = (u: number) => world(addP(R.root, [u * this.slim, -29]));
-      add('legN', this.spec.gear?.suit ? 39 : 44, pad(46), pad(this.spec.gear?.suit ? 149 : 121));
+      out.push(outlinePart('legN', (suit ? SUIT_LAP : LAP).points, {
+        point: ([u,v]) => world([R.lap[0] + u * this.slim, R.lap[1] + v]),
+      }));
     } else if (!o.noLegs) for (const [name, leg] of [['N', R.legN], ['F', R.legF]] as const) {
       const far = name === 'F', gait = clamp(p.gait ?? 0);
       const guide = (part: string, points: Pt[], origin: Pt, angle: number, sx = 1, sy = 1) => {
@@ -5027,7 +5088,7 @@ export class Squirrel {
         const heel = far || this.spec.gear?.suit ? 0 : q * (1 - gait);
         guide('foot', frontFoot(far ? -.32 * q : q, heel),leg.heel,leg.footA,toeX(far,q),1+q*(far ? .15 : .11));
       } else {
-        const { hip, th, sx, sy } = this.sideHaunch(leg, !far, R.lean, gait, p);
+        const { hip, th, sx, sy } = this.sideHaunch(leg, !far, R.hipRoll, gait, p);
         guide('leg', THIGH_PTS.map(onThigh(this.slim)), hip, th, sx, sy);
         if (gait) shin(hip,leg.heel,.95*gait,70);
         guide('foot', FOOT_PTS, addP(leg.sole,rotP([0,-18.45],leg.footA)), leg.footA);
@@ -5365,7 +5426,7 @@ export class Squirrel {
         if (!a) continue;
         // Keep the shadow on the fur just inside a vest's soft edge.
         const fur = a === P2.body || a === P2.back || a === breast, inset = fur && arts.some((b) => b && b !== a) ? 1.5 : 0;
-        castOn(a, R.root, R.lean, 1, R.sy, shadow.circles, mul(fur ? armCastTint(this.spec.fur).chest : ARM_CAST.gear), shadow.alpha, inset);
+        castOn(a, R.root, R.hipRoll, 1, R.sy, shadow.circles, mul(fur ? armCastTint(this.spec.fur).chest : ARM_CAST.gear), shadow.alpha, inset, R.bow);
       }
     };
     const armCastTail = (A: ArmSolved, rot: number, sx: number, sy: number) => {
@@ -5383,7 +5444,7 @@ export class Squirrel {
       const slope = (p.grade ?? 0) * face;
       const co = { depth: o.depth, haze: o.haze, screen: o.screen, clip: o.clip, rot: Math.atan(slope) };
       if (air > 0.01) {
-        const ground = y + (back ? 13 * R.sy + R.root[1] : 0) * s;
+        const ground = y + (back && !p.seat ? 13 * R.sy + R.root[1] : 0) * s;
         if (!p.treads) st.contact(cx - face * 6 * s, ground + (cx - face * 6 * s - x) * slope + 3 * s, (front ? 290 : 250) * s * this.slim * w, 30 * s * w, { ...co, alpha: 0.6 * kC * air });
         if (!p.treads) st.contact(cx + face * 8 * s, ground + (cx + face * 8 * s - x) * slope + 2 * s, (front ? 200 : 160) * s * this.slim * w, 13 * s * w, { ...co, alpha: 0.75 * kC * air });
         // and its core: tight and dark under the soles and the haunch (its upper edge the figure's own base, its lower
@@ -5523,7 +5584,7 @@ export class Squirrel {
     const gait = clamp(p.gait ?? 0);
     const leg = (L: typeof R.legN, near: boolean) => {
       const tint = near ? undefined : mul(FAR_TINT);
-      const { hip, th, sx, sy } = this.sideHaunch(L, near, R.lean, gait, p);
+      const { hip, th, sx, sy } = this.sideHaunch(L, near, R.hipRoll, gait, p);
       const dx = L.heel[0] - hip[0], dy = L.heel[1] - hip[1];
       if (gait > 0 && P2.thigh) put(P2.ankle, L.heel, -Math.atan2(dx, dy), {
         tint, sx: .95 * gait, sy: Math.hypot(dx, dy) / 70,
@@ -5545,15 +5606,15 @@ export class Squirrel {
     // (no counter rim on the body: its back edge lies over the tail, where a back light can't reach)
     const torso = (back ? P2.suitBack : P2.suit) ?? (back ? P2.back : P2.body);
     const vest = back ? P2.vestBack : P2.vest;
-    put(torso, R.root, R.lean, { sy: R.sy, counter: false });
-    put(vest, R.root, R.lean, { sy: R.sy, counter: false });
+    put(torso, R.root, R.hipRoll, { sy: R.sy, bend: R.bow, counter: false });
+    put(vest, R.root, R.hipRoll, { sy: R.sy, bend: R.bow, counter: false });
     armCast([torso, vest], nearCast);
     // (the pack over the body's shadow, then its own: a paw reaching back casts on the pack, never the fur's tone on it)
-    if (g.backpack && !back) { put(P2.backpack, R.root, R.lean, { sy: R.sy, counter: false }); armCast([P2.backpack], nearCast); }
+    if (g.backpack && !back) { put(P2.backpack, R.root, R.hipRoll, { sy: R.sy, bend: R.bow, counter: false }); armCast([P2.backpack], nearCast); }
     // 4 near leg
     if (!o.noLegs) {
       if (!back) leg(R.legN, true);
-      else if (P2.back || P2.suitBack) put(P2.lap, R.root, 0, { sx: this.slim, counter: false });
+      else if (P2.back || P2.suitBack) put(P2.lap, R.lap, 0, { sx: this.slim, counter: false });
     }
     // 5 the head: profile or turned, eyes, lids, mouth, ears, gear
     this.drawHead(st, put, R, p, ex, false, hk, catchlight);

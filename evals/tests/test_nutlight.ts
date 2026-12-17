@@ -837,6 +837,30 @@ for (const face of [-1, 1] as const) for (const slope of [-.19, -.07, .13, .19])
   }
 }
 
+// A standing actor can breathe, lean or change their mind without
+// sliding a foot. Preserve a thigh or step the scene actually poses.
+{
+  const { alive } = await import(path.join(dir,'kit/squirrel.ts'));
+  const poses = Object.values(POSE).filter(p => p.lift >= 15);
+  for (const face of [-1,1]) for (const view of ['side','front']) {
+    const draw = {view, face, scale:1.25};
+    const ref = sq.joints(650,810,POSE.stand,draw);
+    for (const a of poses) for (const b of poses) if (a !== b) {
+      for (let i = 0; i <= 48; i++) {
+        const t = .39 + i/60, pose = poseKeys(t, [[0,a],[1,b]]);
+        for (const p of [pose,alive(pose,t,100)]) {
+          const j = sq.joints(650,810,p,draw);
+          for (const name of ['soleN','soleF']) close(dist(j[name],ref[name]),0,.001);
+        }
+      }
+    }
+  }
+  const p = {...POSE.stand,thighN:.35,stepF:7};
+  const j = sq.joints(0,0,p);
+  assert.ok(j.soleN[0] > sq.stance()[0] + 5);
+  close(j.soleF[1],-7);
+}
+
 // A transition to a projected stride blends from the actor's own
 // sole placement. Never jump to the new contact on its final frame.
 {
@@ -1019,8 +1043,9 @@ for (const suit of [false, true]) {
     assert.equal(lap.length, 1);
     const [x, y, theta] = lap[0]!;
     close(Math.sin(theta), 0);
-    close((joint.b[0] - x) * face, (suit ? 149 : 121) * .9 * actor.slim);
-    close(joint.b[1], y - 29 * .9);
+    const edge = joint.outline!;
+    close(Math.max(...edge.map(([u]) => (u - x)*face)), (suit ? 188 : 166)*.9*actor.slim);
+    close(Math.max(...edge.map(([,v]) => v - y)), 12*.9);
     actor.draw(s, 24, 830, p, { ...o, noLegs: true });
     assert.equal(lap.length, 1);
   }
@@ -2287,6 +2312,35 @@ if (project) {
     }
     assert.equal(POSE.stand.footN,0);
     assert.equal(POSE.stand.footF,0);
+  }
+  // A rider working a control on a moving bench. The seat and the
+  // axle travel in the vehicle, the hand and soles in the drawing.
+  {
+    const seat=new T.Mesh(new T.BoxGeometry(3.4,.22,1.4));
+    seat.position.y=-.11;
+    parent.add(seat);
+    const pad=Solid.of(seat), axle=[194,-17], socket=[0,125];
+    card.mesh.position.set(0,0,0);
+    card.mesh.rotation.set(0,0,0);
+    const start=actor.joints(0,0,actor.onSeat(POSE.sit));
+    const inCar=([x,y])=>parent.localToWorld(new T.Vector3(s*x,-s*y,0));
+    rehearse(0,1.8,(t,check)=>{
+      const a=Math.sin(t*4);
+      parent.rotation.set(0,.47*Math.sin(t),.11*a);
+      parent.position.set(t,.26*a,-.91*t);
+      const base=actor.onSeat(alive({...POSE.sit,lean:.135+.16*a,head:-.13,reachK:1.21,armF:POSE.tap.armF},t,28));
+      const angle=.385*a;
+      const {pose,opts,prop}=grasp(actor,[0,0],base,actor.toolbox,axle,{},{socket,angle,toward:[1,0]});
+      const grip=inCar([axle[0]+125*Math.sin(angle),axle[1]-125*Math.cos(angle)]);
+      const lock={grip,soleN:inCar(start.soleN),soleF:inCar(start.soleF)};
+      const shaft=prop.part('control',8,[0,38],socket);
+      const {parts}=check(actor,pose,{card,draw:opts,against:{pad:pad.follow(seat)},lock,extra:[shaft]});
+      close(card.point(prop.point(socket)).distanceTo(inCar(axle)),0);
+      assert.deepEqual(overlaps(parts.filter(p=>!['control','pawN','fingerN'].includes(p.name)),[shaft]),[]);
+    });
+    seat.removeFromParent();
+    parent.rotation.set(0,0,0);
+    parent.position.set(.19,-.32,1.07);
   }
   parent.position.y=-.32;
   parent.rotation.y=.64;

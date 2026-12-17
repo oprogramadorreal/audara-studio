@@ -820,6 +820,26 @@ try {
         board.mesh.position.set(0,0,0);
         board.rest();
         if (board.soles.some(s => s.inset || Number.isFinite(s.lift))) throw Error('persistent footprints');
+        // A level cushion touches the painted haunch through a
+        // lean. The moving knee, tail and boot all stay above it.
+        st.sprite = put;
+        const cushion = new N.Solid([-760,0],[760,86]);
+        for (const suit of [false,true]) {
+          const seated = new N.Squirrel({ ...N.CAST.amber, slim:suit ? .85 : 1.14, gear:{suit} });
+          for (const view of ['front','side','back']) for (const face of [-1,1]) {
+            for (let i=0; i<=8; i++) {
+              const p = seated.onSeat({ ...N.POSE.sitType, lean:-.19+.08*i, turn:i/8, sy:1+.04*Math.cos(i) });
+              const opts = {view,face};
+              const hits = cushion.crossings(seated.bounds(0,0,p,opts));
+              if (hits.length) throw Error('guide below seat ' + [suit,view,face,i,hits]);
+              st.begin(out);
+              board.draw(st,seated,p,opts);
+              let low = -Infinity;
+              board.inspect(renderer,[-305,-22],[305,50],(_,y) => { low = Math.max(low,y); },.5);
+              if (low < -1.6 || low > .8) throw Error('seat contact ' + [suit,view,face,i,low]);
+            }
+          }
+        }
         // Follow the centre of the far ear through the change of
         // markings. Render just the ears over transparency so a
         // background showing through either pass can't go unnoticed.
@@ -865,6 +885,10 @@ try {
             st.begin(out);
             board.draw(st,s,p,opts);
             compare(s.bounds(0,0,p,opts).filter(q=>q.name==='body'),[[-265,-360],[265,90]],2.2);
+            const seated = s.onSeat(p);
+            st.begin(out);
+            board.draw(st,s,seated,opts);
+            compare(s.bounds(0,0,seated,opts).filter(q=>q.name==='body'),[[-305,-360],[305,80]],2.2);
           }
         }
         // The tip alone can be on its mark while a curled finger

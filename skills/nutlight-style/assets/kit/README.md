@@ -175,6 +175,7 @@ c.restore()
   it.
 - `sq.draw(st, x, y, pose, { scale, face: 1 | -1, view: 'side' | 'back' | 'front', depth, tint, rimColor,
   silhouette, hold, holdRot, holdScale, holdAnchor, light, sources })`: (x, y) is the ground point under the hip, or the seat.
+  On a real [seat surface](contacts.md#sitting-on-a-support), call `actor.onSeat(pose)` after breathing.
   In `view: 'back'`, a seated knee stays level as the character leans. `noLegs: true` hides it behind a counter.
   Standing and walking shadows follow the separate soles as the body rises. In a `Cutout` they're on the world floor.
   With `view: 'front'`, `turn: 0` faces us (01) and `1` turns three quarters (02). The shoulders and

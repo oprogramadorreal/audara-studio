@@ -169,6 +169,21 @@ card.draw(st, actor, p)
   footsteps and the full drawing against every block. These tests also work
   with an ordinary walk and on ramps.
 
+## Sitting on a support
+
+Place the actor's origin on the cushion top. Finish the pose and breathing, then use
+`actor.onSeat(N.alive({...N.POSE.sit, lean}, t, 28))` before a `pin` or a `grasp`.
+Keep it on for the whole lean. The hip rolls a little, the torso bends, and the paws
+can follow a target while the feet stay put. This replaces the step, jump and slope
+offsets. Use the ordinary seated pose for a chair painted around its hip pivot.
+
+In a moving vehicle, add the cushion, control and fixed-facing cutout mesh to the same
+group. Move the group. Give `grasp` the lever's axle in drawing coordinates and specify
+`{socket:[0,125], angle, toward:[1,0]}` for a 125-unit lever anchored at its handle.
+The shaft pivots about the axle and the fingers follow the handle. Check the tilted
+cushion with `against:{seat:solid.follow(cushion)}`. Include the shaft as an extra
+guide and test it against the elbow, face and knees, leaving the intended grip free.
+
 ## Lift and release
 
 Anchor the Art at its first handle. `N.grasp(actor, origin, pose, art, at, opts, options)`
