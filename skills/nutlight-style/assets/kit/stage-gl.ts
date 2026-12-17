@@ -104,6 +104,10 @@ abstract class InstBatch {
     this.buf.addUpdateRange(0, this.count * this.stride);
     this.buf.needsUpdate = true;
     this.geo.instanceCount = this.count;
+    // Marks can be drawn on a 1× palette layer, a denser character
+    // sheet or the output itself. Smooth across one texel of *that* target.
+    const aa = this.mat.uniforms.targetAA;
+    if (aa) aa.value = 1 / rtScale(target);
     const [tw, th] = targetSize(target);
     (this.mat.uniforms.invRes!.value as THREE.Vector2).set(1 / tw, 1 / th);
     renderer.setRenderTarget(target);
@@ -331,6 +335,7 @@ void main() {
   gl_Position = vec4(p.x * invRes.x * 2.0 - 1.0, 1.0 - p.y * invRes.y * 2.0, 0.0, 1.0);
 }`;
 const MARK_FRAG = /* glsl */ `
+uniform float targetAA;
 in vec2 vP; in vec2 vH; in vec2 vPx; in vec4 vShape; in vec4 vCol; in vec4 vCol2; in vec4 vRimC; in vec4 vClip; in vec2 vL;
 out vec4 fragColor;
 ${CLIP_GLSL}
@@ -360,7 +365,7 @@ float sdTriUp(vec2 p, vec2 h) { // isosceles, apex at -h.y (up on screen), base 
 }
 void main() {
   float kind = vShape.x;
-  float aa = 1.0 / PX_SCALE;
+  float aa = targetAA;
   float A; vec3 c = vCol.rgb;
   if (kind > 2.5 && kind < 3.5) {                 // glow: a soft disc, zero at the quad's edge
     vec2 q = vP / vH; float r2 = dot(q, q);
@@ -408,7 +413,7 @@ export class MarkBatch extends InstBatch {
   constructor(capacity = 8192, lands = false) {
     super(MARK_STRIDE, capacity,
       [['iC', 2], ['iH', 2], ['iR', 2], ['iShape', 4], ['iCol', 4], ['iCol2', 4], ['iRimC', 4], ['iClip', 4]],
-      MARK_VERT, MARK_FRAG, { invRes: { value: new THREE.Vector2(1 / W, 1 / H) }, L: { value: new THREE.Vector2(0, -1) } });
+      MARK_VERT, MARK_FRAG, { targetAA: { value: 1 }, invRes: { value: new THREE.Vector2(1 / W, 1 / H) }, L: { value: new THREE.Vector2(0, -1) } });
     if (lands) {
       this.mat.blendSrc = THREE.DstColorFactor; this.mat.blendDst = THREE.OneFactor;
       this.mat.blendSrcAlpha = THREE.ZeroFactor; this.mat.blendDstAlpha = THREE.OneFactor;
@@ -432,11 +437,12 @@ void main() {
   gl_Position = vec4(pos.x * invRes.x * 2.0 - 1.0, 1.0 - pos.y * invRes.y * 2.0, 0.0, 1.0);
 }`;
 const RIB_FRAG = /* glsl */ `
+uniform float targetAA;
 in float vAcross; in float vAlong; in float vLen; in float vHw; in float vFeather; in vec4 vCol; in float vAdd; in vec2 vDash; in vec4 vClip; in vec2 vPx;
 out vec4 fragColor;
 ${CLIP_GLSL}
 void main() {
-  float aa = 1.0 / PX_SCALE;
+  float aa = targetAA;
   float cap = max(0.0, -vAlong) + max(0.0, vAlong - vLen);
   float d = length(vec2(cap, vAcross));
   float hw = max(vHw, 0.35);
@@ -477,7 +483,7 @@ export class RibbonBatch {
     this.ibuf = new THREE.BufferAttribute(this.idx, 1);
     this.ibuf.setUsage(THREE.DynamicDrawUsage);
     this.geo.setIndex(this.ibuf);
-    this.mat = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: HEAD + RIB_VERT, fragmentShader: HEAD + GLSL_COMMON + RIB_FRAG, uniforms: { invRes: { value: new THREE.Vector2(1 / W, 1 / H) } } });
+    this.mat = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: HEAD + RIB_VERT, fragmentShader: HEAD + GLSL_COMMON + RIB_FRAG, uniforms: { targetAA: { value: 1 }, invRes: { value: new THREE.Vector2(1 / W, 1 / H) } } });
     premultBlend(this.mat);
     const mesh = new THREE.Mesh(this.geo, this.mat);
     mesh.frustumCulled = false;
@@ -495,6 +501,7 @@ export class RibbonBatch {
     this.buf.clearUpdateRanges(); this.buf.addUpdateRange(0, this.nv * RIB_STRIDE); this.buf.needsUpdate = true;
     this.ibuf.clearUpdateRanges(); this.ibuf.addUpdateRange(0, this.ni); this.ibuf.needsUpdate = true;
     this.geo.setDrawRange(0, this.ni);
+    this.mat.uniforms.targetAA!.value = 1 / rtScale(target);
     const [tw, th] = targetSize(target);
     (this.mat.uniforms.invRes!.value as THREE.Vector2).set(1 / tw, 1 / th);
     renderer.setRenderTarget(target);

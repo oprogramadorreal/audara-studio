@@ -1180,7 +1180,7 @@ export class Stage implements ArtOwner {
     (u.col2!.value as THREE.Vector3).set(sh[0], sh[1], sh[2]);
     const rk = (o.rim ?? 1) * l.rimK;
     (u.rimC!.value as THREE.Vector3).set(l.rim[0] * rk, l.rim[1] * rk, l.rim[2] * rk);
-    u.lit!.value = o.lit ?? 0; u.invEdge!.value = 1 / (1 / this.paintScale + (o.feather ?? 0) * sMax); u.alpha!.value = o.alpha ?? 1; u.add!.value = o.add ?? 0;
+    u.lit!.value = o.lit ?? 0; u.invEdge!.value = 1 / (1 / rtScale(this.out) + (o.feather ?? 0) * sMax); u.alpha!.value = o.alpha ?? 1; u.add!.value = o.add ?? 0;
     u.rimW!.value = Math.max(1.5, 0.06 * Math.min(x1 - x0, y1 - y0));
     (u.L!.value as THREE.Vector2).set(this.k0.Lx, this.k0.Ly);
     (u.cen!.value as THREE.Vector2).set((x0 + x1) / 2, (y0 + y1) / 2);
