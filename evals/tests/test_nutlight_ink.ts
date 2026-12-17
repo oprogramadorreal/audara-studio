@@ -80,6 +80,74 @@ try {
     packed.seen,
     Array.from({ length: 12 }, (_, i) => i)
   );
+  // A dense moving group in one depth band. Compare the actual
+  // premultiplied edges and holes with a draw per illustration.
+  const group = await page.evaluate(async () => {
+    const T = await import('/@id/three');
+    const N = await import('/src/nutlight/index.ts');
+    const renderer = new T.WebGLRenderer();
+    renderer.autoClear = false;
+    const w = 480,
+      h = 270;
+    const out = new T.WebGLRenderTarget(w, h);
+    const st = new N.DepthStage({ renderer, params: {}, W: 1920, H: 1080, id: 'school' }, N.rig('morning'));
+    const art = N.bake(158, 116, (c) => {
+      const shape = N.ell(81, 62, 72, 52);
+      shape.addPath(N.ell(58, 49, 21, 22));
+      c.fillStyle = N.lgrad(c, 20, 0, 101, 34, [
+        [0, '#f75d16'],
+        [1, '#6126c8'],
+      ]);
+      c.fill(shape, 'evenodd');
+    });
+    const parent = new T.Group();
+    st.world.add(parent);
+    const copies = Array.from({ length: 65 }, (_, i) => {
+      const p = st.place(art, 0.474, [1.71 * Math.cos(i * 2), 0.74 * Math.cos(i * 1.62), 0], { castShadow: false });
+      if (i % 2) parent.add(p);
+      return p;
+    });
+    const frame = (i: number) => {
+      st.begin(out);
+      st.clear('#000000');
+      parent.visible = i < 8;
+      parent.rotation.y = i * 0.18;
+      for (const [j, p] of copies.entries()) {
+        p.visible = (j + i) % 11 !== 1 && i < 11;
+        p.position.z = Math.cos(i * 0.53 + 3 * j) * 0.49;
+        p.rotation.z = j * 0.23 + i * 0.09;
+      }
+      st.view([1.19 * Math.sin(i * 0.46), 0.74, 3.95], [0, 0, 0]);
+      st.show();
+      st.end();
+      const pixels = new Uint8Array(w * h * 4);
+      renderer.readRenderTargetPixels(out, 0, 0, w, h, pixels);
+      return { pixels, draws: renderer.info.render.calls };
+    };
+    try {
+      const before = Array.from({ length: 12 }, (_, i) => frame(i));
+      st.batch(copies);
+      let errors = 0,
+        largest = 0;
+      for (const [i, ref] of before.entries()) {
+        const { pixels, draws } = frame(i);
+        if (i < 11 && (ref.draws < 14 || draws !== 1)) throw Error('batch calls: ' + [ref.draws, draws]);
+        if (i === 11 && draws > 0) throw Error('hidden copies still drawn');
+        for (let j = 0; j < pixels.length; j++) {
+          const d = Math.abs(ref.pixels[j] - pixels[j]);
+          if (d > 3) errors++;
+          largest = Math.max(largest, d);
+        }
+      }
+      return { errors, largest };
+    } finally {
+      out.dispose();
+      st.dispose();
+      renderer.dispose();
+    }
+  });
+  console.log({ group });
+  assert.ok(group.errors < 80 && group.largest < 40, 'lost coverage in repeated art');
   const scores = await page.evaluate(async () => {
     const { paintLimb, limbKnots, limbShape, FUR } = await import('/src/nutlight/index.ts');
     const c = document.createElement('canvas');

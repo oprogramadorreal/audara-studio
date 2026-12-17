@@ -103,7 +103,78 @@ function skin(arts: Art[]) {
   return g;
 }
 
+// One depth layer of repeated illustrations. The originals keep
+// their parents, sockets and visibility. Only the instance buffer
+// is drawn. Sort the ink back to front for translucent edge pixels.
+class PaperBatch {
+  readonly mesh: THREE.InstancedMesh;
+  private list: { piece: Piece; z: number }[];
+  private active: { piece: Piece; z: number }[] = [];
+  private sphere = new THREE.Sphere();
+  constructor(pieces: readonly Piece[]) {
+    const first = pieces[0];
+    if (
+      !first ||
+      !first.material.depthWrite ||
+      new Set(pieces).size !== pieces.length ||
+      pieces.some(
+        (p) =>
+          p.layers.mask !== 1 ||
+          p.geometry !== first.geometry ||
+          p.material !== first.material ||
+          p.renderOrder !== first.renderOrder ||
+          p.castShadow !== first.castShadow
+      )
+    )
+      throw Error('Batch distinct copies of one solid drawing with the same order and shadow settings');
+    this.mesh = new THREE.InstancedMesh(first.geometry, first.material, pieces.length);
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.mesh.boundingSphere = new THREE.Sphere();
+    this.mesh.renderOrder = first.renderOrder;
+    this.mesh.castShadow = first.castShadow;
+    if (!first.geometry.boundingSphere) first.geometry.computeBoundingSphere();
+    this.list = pieces.map((piece) => {
+      piece.layers.disableAll();
+      return { piece, z: 0 };
+    });
+  }
+  update(world: THREE.Scene, eye: THREE.Camera) {
+    const { mesh, sphere, active } = this,
+      m = eye.matrixWorldInverse.elements;
+    const bounds = mesh.boundingSphere!.makeEmpty();
+    active.length = 0;
+    for (const item of this.list) {
+      const piece = item.piece;
+      let p: THREE.Object3D | null = piece;
+      while (p && p.visible && p !== world) p = p.parent;
+      if (p !== world) continue;
+      piece.updateWorldMatrix(true, false);
+      sphere.copy(piece.geometry.boundingSphere!).applyMatrix4(piece.matrixWorld);
+      const { x, y, z } = sphere.center;
+      item.z = x * m[2] + y * m[6] + z * m[10];
+      bounds.union(sphere);
+      active.push(item);
+    }
+    mesh.count = active.length;
+    mesh.visible = mesh.count > 0;
+    if (!mesh.visible) return;
+    active.sort((a, b) => a.z - b.z || a.piece.id - b.piece.id);
+    for (let i = 0; i < mesh.count; i++) mesh.setMatrixAt(i, active[i]!.piece.matrixWorld);
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+}
+
 export class DepthStage extends Stage {
+  private batches: PaperBatch[] = [];
+  /** Submit many copies of one drawing together, e.g. a flock in
+   * front of hills and behind a window. Call once. Use place alone
+   * for individual panes or a figure passing through other glass. */
+  batch(pieces: readonly Piece[]) {
+    for (const p of pieces) if (!this.placedArt.has(p.geometry)) throw Error('Batch art from place() on this stage');
+    const batch = new PaperBatch(pieces);
+    this.batches.push(batch);
+    this.world.add(batch.mesh);
+  }
   private stock: { arts: Art[]; geometry: THREE.BoxGeometry; paint: Paint | Paint[] }[] = [];
   readonly world = new THREE.Scene();
   readonly eye = new THREE.PerspectiveCamera(34, this.ctx.W / this.ctx.H, 0.03, 300);
@@ -508,6 +579,7 @@ export class DepthStage extends Stage {
     if (!this.out) throw Error('Call begin before show');
     const r = this.ctx.renderer,
       shadows = r.shadowMap.enabled;
+    for (const batch of this.batches) batch.update(this.world, this.eye);
     for (const mirror of this.mirrors) mirror.update(this.world, this.eye);
     for (const { piece, owner, normal, mark } of this.footprints) {
       let p: THREE.Object3D | null = owner;
@@ -535,6 +607,7 @@ export class DepthStage extends Stage {
     }
   }
   override dispose() {
+    for (const batch of this.batches) batch.mesh.dispose();
     for (const mirror of this.mirrors) mirror.dispose();
     for (const card of this.cards) card.dispose(false);
     for (const g of this.pieces.values()) g.dispose();

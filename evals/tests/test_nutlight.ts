@@ -1844,6 +1844,19 @@ if (project) {
   const flag=stage.place(art,1,[1,2,3],{facing:'camera'});
   assert.equal(tower.geometry,flag.geometry);
   assert.equal(tower.material,flag.material);
+  // Validate the full list before hiding any individual draws.
+  assert.throws(()=>stage.batch([]),/distinct/);
+  assert.throws(()=>stage.batch([tower,tower]),/distinct/);
+  const mist=stage.place(art,3,[0,0,5],{soft:true});
+  assert.throws(()=>stage.batch([mist]),/distinct/);
+  assert.throws(()=>stage.batch([tower,mist]),/distinct/);
+  assert.equal(tower.layers.mask,1);
+  stage.batch([tower,flag]);
+  assert.throws(()=>stage.batch([tower,flag]),/distinct/);
+  const copies=stage.world.children.find(child=>child.isInstancedMesh);
+  assert.equal(copies.geometry,flag.geometry);
+  let freeCopies=0;
+  copies.addEventListener('dispose',()=>freeCopies++);
   stage.world.add(parent);
   parent.add(tower,flag);
   for(let i=0;i<=120;i++){
@@ -1974,6 +1987,7 @@ if (project) {
   assert.throws(()=>stage.release(parcel,custom,new Attachment([6,-2])),/shearing/);
   stage.dispose();
   assert.equal(freedStock,1);
+  assert.equal(freeCopies,1);
   assert.equal(released,3);
   art.tex.dispose();
   console.log('Nutlight 2D cutout projections and ground anchors passed');
