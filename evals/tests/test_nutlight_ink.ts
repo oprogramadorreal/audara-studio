@@ -104,6 +104,54 @@ try {
     return count;
   });
   assert.equal(band, 8);
+  // Tint premultiplied ink and its reflection. Even through dense
+  // red air, half the blue backdrop should survive a half-covered card.
+  await page.evaluate(async () => {
+    const T = await import('/@id/three');
+    const N = await import('/src/nutlight/index.ts');
+    const renderer = new T.WebGLRenderer();
+    renderer.autoClear = false;
+    const out = new T.WebGLRenderTarget(480, 270);
+    const st = new N.DepthStage({ renderer, W: 1920, H: 1080, params: {}, id: 'air' }, N.rig('morning'));
+    try {
+      const plate = N.bake(128, 128, (c) => {
+        c.fillStyle = '#0000ff';
+        c.fillRect(0, 0, 128, 128);
+      });
+      const bg = st.place(plate, 25, [0, 1, -8], { backdrop: true });
+      const card = st.drawing(1.4, [0, 1, 0], { size: [120, 120] });
+      const floor = st.place(plate, 6, [0, 0, 0], { facing: 'ground' });
+      if (bg.material === floor.material || bg.material.fog || !floor.material.fog)
+        throw Error('A sky on the same sheet changed the floor');
+      floor.material.fog = false;
+      st.mirror(card, floor, { tint: '#ffffff', fade: 5, opacity: 1 });
+      st.view([0, 2, 5], [0, 0.06, 0], 38);
+      for (const near of [0, 7, 0]) {
+        st.begin(out);
+        renderer.setRenderTarget(card.image);
+        renderer.setClearColor(0, 0.5);
+        renderer.clear();
+        renderer.setRenderTarget(out);
+        st.air(near, 1, '#ff0000');
+        st.show();
+        st.end();
+        for (const [y, blue] of [
+          [1, 128],
+          [-1, 141],
+        ]) {
+          const q = new T.Vector3(0, y, 0).project(st.eye);
+          const buf = new Uint8Array(4);
+          renderer.readRenderTargetPixels(out, 240, Math.floor(135 + q.y * 135), 1, 1, buf);
+          if (Math.abs(buf[2] - blue) > 2 || Math.abs(buf[0] - (near ? 0 : 255 - blue)) > 2)
+            throw Error('Haze changed the coverage at ' + y + ' ' + buf);
+        }
+      }
+    } finally {
+      st.dispose();
+      out.dispose();
+      renderer.dispose();
+    }
+  });
   // A dense moving group in one depth band. Compare the actual
   // premultiplied edges and holes with a draw per illustration.
   for (const sheet of [false, true]) {

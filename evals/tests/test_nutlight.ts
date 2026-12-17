@@ -1958,6 +1958,12 @@ if (project) {
   stage.view([0, 1, 6], [0, 1, 0]);
   assert.throws(() => stage.focusAt([0, 1, 10]), /depth range/);
   assert.throws(() => stage.focusAt([0, 1, 0], -1), /radius/);
+  assert.throws(() => stage.air(2,0,'#003355'),/span/);
+  stage.air([1,2,-4],5,'#ff0000');
+  close(stage.world.fog.near,10);
+  close(stage.world.fog.far,15);
+  stage.air(3,8,'#ffffff');
+  close(stage.world.fog.far,11);
   const backdrop=stage.drawing(72,[0,.37,-42],{backdrop:true,res:.75});
   const custom=stage.drawing(2.75,[1,0,-3],{size:[330,426], origin:[78,395]});
   assert.equal(backdrop.mesh.renderOrder,-30);

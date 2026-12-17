@@ -1,7 +1,7 @@
 // A planar reflection of one illustration. Reuse its texture and
 // the plate receiving it. No second camera, scene pass or readback.
 import * as THREE from 'three';
-import { Cutout, plantDepth } from './cutout';
+import { Cutout, plantDepth, inkFog } from './cutout';
 import type { Support } from './depth';
 import type { Art } from './art';
 
@@ -16,6 +16,7 @@ export interface MirrorOptions {
 }
 
 const vertex = `
+#include <fog_pars_vertex>
 uniform mat4 floorUV;
 uniform vec4 surface;
 varying vec2 coord;
@@ -52,10 +53,14 @@ void main() {
  clip.z+=projectionMatrix[3][2]*(below+bias)/max(eye-bias,.00001);
  vec4 f=floorUV*(eye*p+below*vec4(cameraPosition,1.));
  onFloor=f.xyw;
+ #ifdef USE_FOG
+  vFogDepth = clip.w;
+ #endif
  gl_Position=clip;
 }`;
 
 const fragment = `
+#include <fog_pars_fragment>
 uniform sampler2D image;
 uniform vec4 bounds;
 uniform vec3 tint;
@@ -81,6 +86,7 @@ void main() {
   c.rgb=sRGBTransferEOTF(vec4(c.rgb/max(c.a,.001),1.)).rgb*c.a;
  #endif
  gl_FragColor=vec4(c.rgb*tint*color,c.a)*(opacity*(1.-smoothstep(0.,1.,t)));
+ ${inkFog}
 }`;
 
 function visible(obj: THREE.Object3D, world: THREE.Scene) {
@@ -126,7 +132,9 @@ export class Mirror {
       if (ink) return ink;
       if (!m.map) throw Error('Use a drawing with a texture');
       ink = new THREE.ShaderMaterial({
+        fog: m.fog,
         uniforms: {
+          ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
           image: { value: m.map },
           color: { value: m.color },
           surface: { value: this.surface },

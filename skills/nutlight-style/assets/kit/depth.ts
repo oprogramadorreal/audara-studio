@@ -249,19 +249,20 @@ export class DepthStage extends Stage {
       this.pieces.set(art, (g = planeOf(art)));
       this.placedArt.set(g, art);
     }
-    const piece = this.add(new THREE.Mesh(g, this.paintOf(art, !!o.soft)), at, o);
+    const piece = this.add(new THREE.Mesh(g, this.paintOf(art, !!o.soft, false, !!o.backdrop)), at, o);
     piece.scale.setScalar(width);
     return piece;
   }
-  private paintOf(art: Art, soft: boolean, solid = false) {
+  private paintOf(art: Art, soft: boolean, solid = false, backdrop = false) {
     let group = this.paints.get(art.tex);
     if (!group) this.paints.set(art.tex, (group = new Map()));
     // A solid floor can hide the lower edges of distant art. A
     // translucent wash leaves the depth buffer to what's behind it.
-    const key = art.srcMode + (solid ? 4 : soft ? 2 : 0);
+    const key = art.srcMode + (solid ? 4 : soft ? 2 : 0) + (backdrop ? 8 : 0);
     let m = group.get(key);
     if (!m) {
       m = paper(art, soft);
+      m.fog = !backdrop;
       if (art.srcMode === 0) this.baked.add(m);
       if (solid) {
         // All faces are covered. Cull the inside of the support and
@@ -443,6 +444,7 @@ export class DepthStage extends Stage {
       facing: far ? 'fixed' : 'upright',
       order: far ? -30 : 0,
       occlude: !far,
+      fog: !far,
       castShadow: !far,
       ...o,
       size,
@@ -456,7 +458,7 @@ export class DepthStage extends Stage {
     at: Position,
     o: CutoutOptions & { facing?: PlaceOptions['facing']; contact?: number; steps?: boolean } = {}
   ) {
-    const card = new Cutout(height, o);
+    const card = new Cutout(height, { fog: true, ...o });
     // Live drawings participate in the Stage's export eviction policy.
     // One repaint repopulates a released target on a seek back here.
     const pixels = card.image.width * card.image.height;
@@ -569,6 +571,22 @@ export class DepthStage extends Stage {
     this.world.add(receiver, sun, sun.target);
     return sun;
   }
+  /** Fade the set toward the air colour over span world units.
+   * Give a distance from the camera or a point to keep clear.
+   * For a moving subject call after view or frameOn on every sample.
+   * A backdrop contains its own distant colour and stays as painted. */
+  air(from: number | Position, span: number, color = this.look.hex.haze) {
+    const near =
+      typeof from === 'number' ? from : -setPoint(this.lookDir, from).applyMatrix4(this.eye.matrixWorldInverse).z;
+    if (!(span > 0 && Number.isFinite(near + span))) throw Error('Give a finite distance and a positive haze span');
+    let fog = this.world.fog;
+    if (!(fog instanceof THREE.Fog)) this.world.fog = fog = new THREE.Fog(color);
+    fog.color.set(color);
+    fog.near = near;
+    fog.far = near + span;
+    return this;
+  }
+
   private lens(fov: number) {
     if (this.eye.fov !== fov) {
       this.eye.fov = fov;

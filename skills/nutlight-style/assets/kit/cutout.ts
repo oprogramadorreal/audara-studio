@@ -20,6 +20,8 @@ export interface CutoutOptions {
    * and distant decorations that never cross another moving drawing. */
   occlude?: boolean;
   castShadow?: boolean;
+  /** Participate in the world's distance haze. Automatic on DepthStage. */
+  fog?: boolean;
 }
 type Dressing = Omit<SqDrawOpts, 'scale' | 'depth' | 'screen' | 'clip'>;
 
@@ -106,6 +108,11 @@ function onFoot(m: THREE.MeshBasicMaterial, near: THREE.Vector4, far: THREE.Vect
   m.needsUpdate = true;
 }
 
+// These textures already contain colour multiplied by coverage.
+// Give them only their share of the air. Otherwise an antialiased
+// edge doubles the haze and an additive glow becomes a solid blob.
+export const inkFog = THREE.ShaderChunk.fog_fragment.replace('fogColor,', 'fogColor * gl_FragColor.a,');
+
 export class Cutout {
   private depthN = new THREE.Vector4();
   private depthF = new THREE.Vector4();
@@ -180,7 +187,7 @@ export class Cutout {
       blendSrc: THREE.OneFactor,
       blendDst: THREE.OneMinusSrcAlphaFactor,
       toneMapped: false,
-      fog: false,
+      fog: o.fog ?? false,
       alphaTest: 0.01,
     });
     material.forceSinglePass = true;
@@ -188,10 +195,12 @@ export class Cutout {
     // additive pixels visible, but let the ordinary alpha test omit
     // them in the shadow pass.
     material.onBeforeCompile = (s) => {
-      s.fragmentShader = s.fragmentShader.replace(
-        '#include <alphatest_fragment>',
-        'if (diffuseColor.a < alphaTest && max(max(diffuseColor.r, diffuseColor.g), diffuseColor.b) < .0001) discard;'
-      );
+      s.fragmentShader = s.fragmentShader
+        .replace('#include <fog_fragment>', inkFog)
+        .replace(
+          '#include <alphatest_fragment>',
+          'if (diffuseColor.a < alphaTest && max(max(diffuseColor.r, diffuseColor.g), diffuseColor.b) < .0001) discard;'
+        );
     };
     const plane = new THREE.PlaneGeometry(this.w, this.h).translate(this.w / 2 - this.x, this.y - this.h / 2, 0);
     this.mesh = new THREE.Mesh(plane, material);
