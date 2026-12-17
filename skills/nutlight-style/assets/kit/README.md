@@ -384,8 +384,13 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
 
 - `new Vista(R,{horizon,centre,waterHeight,seed,res})` makes a waterfront city with trains.
   Use `draw(st,t,{depth,blur,train})` where train is speed. For a custom railway set `rail:false`
-  and use `new Skyrail(R,route,{scale,ground,piers})`. Give a Path and optionally a scale by
-  fraction of the route, then `draw(st,t,{speed,cars,phase})`. For the sky alone use
+  and use `new Skyrail(R,route,{scale,ground,piers})`. Give a smooth left-to-right Path and
+  optionally a scale by fraction of the route, then `draw(st,t,{speed,cars,phase})`.
+  The track and axles share the path. Cars leave room for the next roof in a dip. `piers` is
+  a count, or positions like `[{u:.15,base:670},{u:.8,base:702}]` on a sloping bank,
+  with `u` the path fraction and `base` the foot's y. `rail.carAt(t,options,i)` gives car
+  `i`'s bottom centre (`x,y`), pose (`rot,sx,sy`) and `alpha`, or null off the line.
+  For tracking give it the same time and options as `draw`. The cab is 0. For the sky alone use
   `new Horizon(R,{horizon,sun,seed,res})` and `draw(st,t)`. Give the shore's y in drawing
   units here. The sun is `{x,y,r}` or `false`.
 - `new Gallery(R,{wall,stairs,cx,floor,horizon,pitch,bays,res})` makes a curved interior.
@@ -630,6 +635,11 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   close to the wheel radius or the track width plus a car, open the curve near
   `path.at(s)`. It checks local bends in the sampled path. Check distant sections for
   crossings separately. Pass 1 or −1 to test just the side used for `roll`.
+  For a rigid body spanning a bend use `path.chassis(s0,s1,{height:33,clearance:4})`.
+  Give increasing arc lengths. Put the centre of its bottom edge at the returned `x,y`
+  with `rot` and `width`. `clearance` is the smallest gap under that span. Give the
+  full height to fit adjacent bodies through a dip. A bend that doubles back within
+  one span needs shorter cars or a wider turn. Attach the axles with `roll`.
 - Build a `Flight` on a `Path` once. Use `flight.point(t)` for eyes, light and
   aim, `at(t)` for heading and speed, `wake(t, seconds)` for a tapered trail.
   Supply `from` and `to` functions for moving hands or sockets. They keep the

@@ -1272,6 +1272,29 @@ if (project) {
   await Bun.write(guides,Bun.file(path.join(kit,'overlap.ts')));
   const { Solid, offsetEdge, pin, grasp, Attachment, rehearse } = await import(contacts);
   const { overlaps, checkHands, scatter } = await import(guides);
+  // A car spanning a crest clears every point between its axles.
+  // On the inside of the bend put a second full-height car next to it.
+  {
+    const path = Path.through([[-100,40], [0,-18], [135,61], [337,-30], [598,45]]
+      .map(([x,y]) => ({x,y})), false, 56);
+    const span = 85, height = 24;
+    assert.throws(() => path.chassis(55,55),/distinct/);
+    for (const side of [-1,1] as const) {
+      const coach = (s: number) => {
+        const { x,y,rot,width } = path.chassis(s,s+span,{ clearance: 4, height, side });
+        const dx = Math.cos(rot), dy = Math.sin(rot);
+        const gap = path.slice(s,s+span).map(p => side * ((p.y-y)*dx - (p.x-x)*dy));
+        close(Math.min(...gap),4);
+        assert.ok(width > 0 && width <= span + .001);
+        const corner = (u,v) => [x+dx*u+side*dy*v, y+dy*u-side*dx*v];
+        const w = width * .49;
+        return outlinePart('coach', [corner(-w,0),corner(w,0),corner(w,height),corner(-w,height)]);
+      };
+      for (let s=0; s<path.len-2*span; s+=1.43) {
+        assert.deepEqual(overlaps([coach(s)],[coach(s+span)]), []);
+      }
+    }
+  }
   // The hook is filled on three sides. A bar fits through its
   // notch and a small stud can be fully inside one of the prongs.
   {

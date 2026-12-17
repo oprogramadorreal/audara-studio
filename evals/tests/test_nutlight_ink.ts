@@ -383,6 +383,36 @@ try {
       }
     }
   });
+  // Tape a marker to the train, then seek past both ends of the
+  // line. The marker and the painted car need the same world pose.
+  await page.evaluate(async () => {
+    const N = await import('/src/nutlight/index.ts');
+    const path = N.Path.through([{x:0,y:152},{x:173,y:66},{x:371,y:145},{x:538,y:28}]);
+    const rail = new N.Skyrail(N.rig('city'), path, {
+      scale: u => .54 + .29 * u, ground: 241, piers: [{u:.21}, {u:.82,base:252}]
+    });
+    let count = 0, hidden = 0;
+    for (const speed of [160,-120]) {
+      const run = { speed, cars: 3, phase: .41 };
+      for (let i=0; i<126; i++) {
+        const t = ((i*47)%126)/16;
+        const poses = [2,1,0].map(j => rail.carAt(t,run,j)).filter(Boolean);
+        const cars = [];
+        rail.draw({ sprite(_, x,y,o) { cars.push({x,y,...o}); }, disc(){}, rect(){}, glow(){} }, t, run);
+        cars.shift(); // the bridge
+        if (poses.length !== cars.length) throw Error('visible car count');
+        if (!poses.length) hidden++;
+        poses.forEach((p,j) => {
+          for (const k of ['x','y','rot','sx','sy','alpha'])
+            if (p[k] !== cars[j][k] || !Number.isFinite(p[k])) throw Error('car drift at '+t+' '+k);
+          const w = p.sx / p.sy;
+          if (w < .93 || w > 1.07) throw Error('coach changed shape '+w);
+          count++;
+        });
+      }
+    }
+    if (!hidden || count < 140) throw Error('incomplete journey');
+  });
   // The wall and both boards share the apex. Check the join
   // directly, including the flat, open face and a reversed slope.
   await page.evaluate(async () => {

@@ -1,7 +1,7 @@
 // Distant planes for a window, a terrace or an outdoor shot. The
 // skyline and the rail each own their reflections at the water's edge.
 import { clamp, lerp, mod, mulberry32, pointAtLength, smoothstep, type V2 } from '../engine/util';
-import { rr, type Art } from './art';
+import { pack, rr, type Art, type Illustration } from './art';
 import { css, mixs } from './color';
 import { band, pool, strip, type C2 } from './finish';
 import type { Rig } from './light';
@@ -481,6 +481,15 @@ export function paintTerrace(
   }
 }
 
+export interface TrainOpts {
+  depth?: number;
+  speed?: number;
+  /** Initial position of the cab as a fraction of the line. */
+  phase?: number;
+  cars?: number;
+  blur?: number;
+}
+
 /** A receding track. Measure its length in train-lengths as well as
  * pixels. That way the cars shrink, slow down and stay coupled together
  * on the far bend. The track and the cars share the same curve. */
@@ -498,18 +507,38 @@ export class Skyrail {
       scale?: (u: number) => number;
       ground?: number;
       res?: number;
-      piers?: number;
+      /** Equal spacing, or anchors at fractions of the route with
+       * individual foot heights (base defaults to ground). */
+      piers?: number | readonly { u: number; base?: number }[];
     } = {}
   ) {
     const k = R.c,
       L = route.len;
     this.scale = (u) => Math.max(0.025, o.scale?.(u) ?? 0.16 + 0.84 * u * u);
     if (L <= 0) throw new Error('Skyrail needs a path with length');
-    // Over each equal interval of the picture, integrate how far along
-    // the line a car has to travel to cover those pixels.
+    // Measure distance in car units as the view recedes. An inside
+    // bend consumes height times angle at the roof. A chord across
+    // a small turn loses about angle²/24 of its length. Account for
+    // both in the spacing so cars don't shorten through a dip.
+    const direction = (s: number) => {
+      const h = 19 * this.scale(s / L), a = route.at(s - h), b = route.at(s + h);
+      return Math.atan2(b.y - a.y, b.x - a.x);
+    };
+    let previous = direction(0);
     for (let i = 1; i <= 256; i++) {
-      this.lengths[i] = this.lengths[i - 1]! + L / 256 / this.scale((i - 0.5) / 256);
-      this.samples.push({ x: (L * i) / 256, y: 0 });
+      const x = L * i / 256, angle = direction(x);
+      const step = L / 256 / this.scale((i - .5) / 256);
+      const bend = previous - angle;
+      // For an inside bend, estimate the turn over one car at the
+      // shorter roof radius. Each roof corner gives up H*tan(turn/2)
+      // to stay on its side of the joint. Its cubic term adds twice
+      // the ratio H/r to the chord correction. Limit speed on tight turns.
+      const ratio = Math.max(0, 37 * bend / step);
+      const turn = 150 * bend / (step * Math.max(.5, 1 - ratio));
+      const loss = ratio + turn * turn * (1 + 2 * ratio) / 24;
+      this.lengths[i] = this.lengths[i - 1]! + step * Math.max(.44, 1 - loss);
+      this.samples.push({ x, y: 0 });
+      previous = angle;
     }
     const m = 64 * Math.max(...this.samples.map((_, i) => this.scale(i / 256)), 1);
     const xs = route.pts.map((p) => p.x),
@@ -517,140 +546,220 @@ export class Skyrail {
     const x0 = Math.min(...xs) - m,
       y0 = Math.min(...ys) - m,
       ground = o.ground ?? Math.max(...ys) + 100;
+    const piers = o.piers ?? 12;
+    const supports: readonly { u: number; base?: number }[] = typeof piers === 'number'
+      ? Array.from({ length: piers }, (_, i) => ({ u: (i + .5) / piers }))
+      : piers;
     const x1 = Math.max(...xs) + m,
-      y1 = Math.max(ground, ...ys) + m;
+      y1 = Math.max(ground, ...supports.map(p => p.base ?? ground), ...ys) + m;
     this.track = bakeAt(
       x1 - x0,
       y1 - y0,
       -x0,
       -y0,
       (c) => {
-        const n = o.piers ?? 12;
-        for (let i = 0; i < n; i++) {
-          const u = (i + 0.5) / n,
-            { x, y } = route.atU(u),
-            s = this.scale(u);
-          const w = 14 * s,
-            b = Math.max(y, ground);
+        // Bake against the same samples as the tyres. On a steep slope
+        // crop the column capitals under the rail.
+        const path = new Path2D();
+        const stations = route.pts.map((p, i) => {
+          if (i) path.lineTo(p.x, p.y);
+          else path.moveTo(p.x, p.y);
+          return this.scale(route.L[i]! / L);
+        });
+        const below = new Path2D(path);
+        below.lineTo(route.pts[route.pts.length - 1]!.x, y1);
+        below.lineTo(route.pts[0]!.x, y1);
+        c.save();
+        c.clip(below);
+        for (const { u, base = ground } of supports) {
+          const { x, y } = route.atU(u);
+          const s = this.scale(u), w = 14 * s;
+          if (base <= y) continue;
           c.fillStyle = lgrad(c, x - w, 0, x + w, 0, [
-            [0, k.deckLit],
-            [0.33, k.deck],
-            [0.74, k.towerSide],
-            [1, k.tower],
+            [0, k.deckLit], [.33, k.deck], [.74, k.towerSide], [1, k.tower],
           ]);
-          c.fillRect(x - w, y + 4 * s, 2 * w, b - y);
+          c.fillRect(x - w, y - 2 * w, 2 * w, base - y + 2 * w);
+          c.fillStyle = css(k.structDeep, .45);
+          c.fillRect(x - w * .51, y, .22 * w, base - y);
+          c.fillRect(x + w * .16, y, .11 * w, base - y);
+          for (let row = y + 56 * s; s > .16 && row < base - 9 * s; row += 82 * s) {
+            c.fillStyle = k.tower;
+            c.fillRect(x - w, row, 2 * w, 2.7 * s);
+            c.fillStyle = k.deckLit;
+            c.fillRect(x - w, row + 2 * s, 1.58 * w, 1.4 * s);
+          }
           c.fillStyle = k.towerSide;
           c.beginPath();
-          c.moveTo(x - 2.5 * w, y);
-          c.lineTo(x + 2.5 * w, y);
-          c.lineTo(x + w, y + 38 * s);
-          c.lineTo(x - w, y + 38 * s);
+          c.moveTo(x - 2.5 * w, y - 3 * w);
+          c.lineTo(x + 2.5 * w, y - 3 * w);
+          c.lineTo(x + w, Math.min(y + 46 * s, base));
+          c.lineTo(x - w, Math.min(y + 46 * s, base));
           c.fill();
+          if (base > y + 48 * s) {
+            pool(c, x, base, w * 2.84, w * .32, k.structDeep, .63);
+            c.fillStyle = k.tower;
+            c.fillRect(x - w * 1.45, base - 11 * s, w * 2.9, 11 * s);
+            c.fillStyle = k.towerEdge;
+            c.fillRect(x - w * 1.45, base - 11 * s, w * 2.9, 2 * s);
+          }
         }
-        const path = new Path2D();
+        c.restore();
         for (const [a, b, color] of [
-          [0, 25, k.towerSide],
-          [0, 19, k.deck],
-          [0, 5, k.deckLit],
-          [0, 2.3, k.lampLight],
-          [14, 15, k.towerEdge],
+          [0, 25, k.towerSide], [0, 19, k.deck], [0, 5, k.deckLit],
+          [0, 2.3, k.lampLight], [14, 15, k.towerEdge],
         ] as const) {
           const strip = new Path2D();
-          for (let i = 0; i <= 200; i++) {
-            const u = i / 200,
-              p = route.atU(u);
-            if (!i) strip.moveTo(p.x, p.y + a * this.scale(u));
-            else strip.lineTo(p.x, p.y + a * this.scale(u));
+          for (let i = 0; i < route.pts.length; i++) {
+            const p = route.pts[i]!;
+            strip.lineTo(p.x, p.y + a * stations[i]!);
           }
-          for (let i = 200; i >= 0; i--) {
-            const u = i / 200,
-              p = route.atU(u);
-            strip.lineTo(p.x, p.y + b * this.scale(u));
+          for (let i = route.pts.length - 1; i >= 0; i--) {
+            const p = route.pts[i]!;
+            strip.lineTo(p.x, p.y + b * stations[i]!);
           }
           c.fillStyle = color;
           c.fill(strip);
         }
-        for (let i = 0; i < route.pts.length; i++) {
-          const p = route.pts[i]!;
-          if (i) path.lineTo(p.x, p.y);
-          else path.moveTo(p.x, p.y);
+        // Expansion joints along the outside of the deck.
+        for (let u = 0; u < 1; ) {
+          const s = this.scale(u), p = route.atU(u);
+          c.fillStyle = css(k.structDeep, .65);
+          c.fillRect(p.x, p.y + 5 * s, 2 * s, 14 * s);
+          c.fillStyle = k.towerEdge;
+          c.fillRect(p.x, p.y + 6 * s, s, 10 * s);
+          u += Math.max(12, 51 * s) / L;
         }
+
         c.lineWidth = 1;
         c.strokeStyle = k.lampLight;
         c.stroke(path);
       },
       { res: o.res ?? 1 }
     );
-    const car = (nose: boolean) =>
-      bakeAt(
-        154,
-        45,
-        77,
-        41,
-        (c) => {
-          const p = nose ? new Path2D() : rr(-74, -33, 148, 33, 8);
-          if (nose) {
-            p.moveTo(-74, -3);
-            p.bezierCurveTo(-47, -32, -31, -33, 3, -33);
-            p.lineTo(71, -33);
-            p.lineTo(74, 0);
-            p.lineTo(-74, 0);
-            p.closePath();
-          }
-          c.fillStyle = lgrad(c, 0, -33, 0, 0, [
-            [0, k.paper],
-            [0.27, k.metalLit],
-            [0.33, k.tower],
-            [0.85, k.towerSide],
-            [1, k.deckLit],
-          ]);
-          c.fill(p);
-          c.clip(p);
-          c.fillStyle = k.bezel;
-          c.fill(rr(-70, -26, nose ? 72 : 134, 17, 6));
-          c.fillStyle = k.screenGlow;
-          if (nose) {
-            c.beginPath();
-            c.moveTo(-51, -28);
-            c.lineTo(-18, -28);
-            c.lineTo(-35, -4);
-            c.lineTo(-67, -4);
-            c.fill();
-          }
-          for (let i = nose ? 5 : 0; i < 10; i++) strip(c, -65 + i * 13, -22, 9, 9, k.lampLight, k.paper);
-          strip(c, -68, -6, 136, 3, k.windowWarm, k.paper);
-        },
-        { res: 1.15 }
-      );
-    this.cab = car(true);
-    this.car = car(false);
+    const car = (nose: boolean): Illustration => [154, 45, (c) => {
+      const p = nose ? new Path2D() : rr(-74, -33, 148, 33, 8);
+      if (nose) {
+        p.moveTo(-74, -3);
+        p.bezierCurveTo(-47, -32, -31, -33, 3, -33);
+        p.lineTo(71, -33);
+        p.lineTo(74, 0);
+        p.lineTo(-74, 0);
+        p.closePath();
+      }
+      c.fillStyle = lgrad(c, 0, -33, 0, 0, [
+        [0, k.paper],
+        [0.27, k.metalLit],
+        [0.33, k.tower],
+        [0.85, k.towerSide],
+        [1, k.deckLit],
+      ]);
+      c.fill(p);
+      c.clip(p);
+      c.fillStyle = k.bezel;
+      c.fill(rr(-70, -26, 140, 17, 6));
+      if (nose) {
+        c.fillStyle = k.screenGlow;
+        c.beginPath();
+        c.moveTo(-51, -28);
+        c.lineTo(-18, -28);
+        c.lineTo(-35, -4);
+        c.lineTo(-67, -4);
+        c.fill();
+        c.fillStyle = css(k.paper, .47);
+        c.beginPath();
+        c.moveTo(-31, -28);
+        c.lineTo(-27, -28);
+        c.lineTo(-44, -5);
+        c.lineTo(-48, -5);
+        c.fill();
+        strip(c, -71, -9, 8, 5, k.lampLight, k.paper);
+      }
+      c.fillStyle = k.metalLit;
+      c.fill(rr(-12, -30, 24, 24, 3));
+      c.fillStyle = k.tower;
+      c.fill(rr(-10, -25, 20, 16, 2));
+      for (const x of [-8, 1]) strip(c, x, -23, 7, 11, k.slotDim, k.paper);
+      for (let i = 0; i < 8; i++) {
+        if (nose && i < 4) continue;
+        const x = i < 4 ? -63 + i * 12 : 17 + (i - 4) * 12;
+        strip(c, x, -23, 9, 10, k.lampLight, k.paper, i % 3 ? .95 : .71);
+      }
+      c.fillStyle = css(k.structDeep, .62);
+      c.fillRect(-10, -13, 20, 3.2);
+      c.fillRect(-.7, -31, 1.4, 26);
+      c.fillRect(-74, -3, 148, 3);
+      c.fillStyle = css(k.paper, .47);
+      c.fillRect(nose ? -21 : -70, -32, nose ? 82 : 132, 1.27);
+      c.fillStyle = css(k.rackGroove, .86);
+      for (let i = 0; i < 5; i++) c.fillRect(49 + i * 3, -31, 1.3, 3);
+      strip(c, -68, -6, 136, 2.7, k.windowWarm, k.paper);
+    }, { origin: [77, 41] }];
+    const cars = pack({ cab: car(true), car: car(false) }, 1.55);
+    this.cab = cars.cab;
+    this.car = cars.car;
   }
 
-  draw(st: Stage, t: number, o: { depth?: number; speed?: number; phase?: number; cars?: number; blur?: number } = {}) {
-    const depth = o.depth ?? 2.1,
-      opts = { depth, haze: 0, blur: o.blur ?? 0.4 };
-    st.sprite(this.track, 0, 0, opts);
-    const length = this.lengths[256]!,
-      n = o.cars ?? 5,
-      size = 150;
-    const lead = (o.phase ?? 0.94) * length - t * (o.speed ?? 176);
+  /** The pose drawn for car i (0 for the cab), or null beyond
+   * the ends. At x,y is the centre of its bottom edge. */
+  carAt(t: number, o: TrainOpts = {}, i = 0) {
+    const length = this.lengths[256]!, n = o.cars ?? 5, size = 150;
+    if (!Number.isInteger(n) || n < 0) throw Error('Give a whole number of cars');
+    if (i < 0 || i >= n || !Number.isInteger(i)) return null;
+    const lead = (o.phase ?? .94) * length - t * (o.speed ?? 176);
     const position = mod(lead + n * size, length + (n + 1) * size) - n * size;
-    const at = (s: number) => this.route.at(pointAtLength(this.samples, this.lengths, s).x);
+    const a = position + i * size, b = a + size;
+    if (a < 0 || b > length) return null;
+    const s0 = pointAtLength(this.samples, this.lengths, a).x;
+    const s1 = pointAtLength(this.samples, this.lengths, b).x;
+    const scale = this.scale((s0 + s1) / (2 * this.route.len));
+    const car = this.route.chassis(s0, s1, { clearance: 4 * scale, height: 33 * scale });
+    const alpha = smoothstep(0, 28, Math.min(a, length - b));
+    return { ...car, sx: car.width / size, sy: scale, s0, s1, alpha };
+  }
+
+  draw(st: Stage, t: number, o: TrainOpts = {}) {
+    const depth = o.depth ?? 2.1, n = o.cars ?? 5;
+    const opts = { depth, haze: 0, blur: o.blur ?? .4 };
+    st.sprite(this.track, 0, 0, opts);
+    const path = this.route, k = this.R.c;
+    const cars = [];
+    const link = (x: number, y: number, dx: number, dy: number, scale: number, alpha: number, color: string) => {
+      const reach = Math.hypot(dx, dy);
+      const ink = { depth, haze: 0, alpha, rot: Math.atan2(dy, dx) };
+      st.rect(x + dx / 2, y + dy / 2, reach, scale * 12, k.bezel, ink);
+      st.rect(x + dx / 2, y + dy / 2, reach, scale * 5, color, ink);
+    };
     for (let i = n - 1; i >= 0; i--) {
-      const a = position + i * size,
-        b = a + size;
-      if (a < 0 || b > length) continue;
-      const p = at(a),
-        q = at(b);
-      const alpha = smoothstep(0, 28, Math.min(a, length - b));
-      const scale = Math.hypot(q.x - p.x, q.y - p.y) / size;
-      st.sprite(i ? this.car : this.cab, (p.x + q.x) / 2, (p.y + q.y) / 2, {
-        ...opts,
-        alpha,
-        scale,
-        rot: Math.atan2(q.y - p.y, q.x - p.x),
-      });
-      if (!i) st.glow(p.x, p.y - 4 * scale, 27 * scale, this.R.c.lampLight, { depth, haze: 0, alpha: 0.61 * alpha });
+      const car = this.carAt(t, o, i);
+      if (!car) continue;
+      const { x, y, rot, alpha, s0, s1, sx, sy: scale } = car;
+      const ux = Math.cos(rot), uy = Math.sin(rot);
+      // Short moving supports between each rigid car and its two axles.
+      const mark = { depth, haze: 0, alpha };
+      for (const part of [.2, .8]) {
+        const s = s0 + part * (s1 - s0), radius = scale * 3.95;
+        const wheel = path.roll(s, radius);
+        const dx = x + ux * (part - .5) * car.width + uy * scale * 4 - wheel.x;
+        const dy = y + uy * (part - .5) * car.width - ux * scale * 4 - wheel.y;
+        link(wheel.x, wheel.y, dx, dy, scale, alpha, k.deck);
+        st.disc(wheel.x, wheel.y, radius, k.tower, mark);
+        st.disc(wheel.x, wheel.y, radius * .52, k.metalLit, mark);
+      }
+      // Connect the vestibules behind the painted car ends.
+      const rear = cars[cars.length - 1];
+      if (rear) {
+        const x0 = x + ux * 64 * sx + uy * 15 * scale;
+        const y0 = y + uy * 64 * sx - ux * 15 * scale;
+        link(x0, y0, rear.joinX - x0, rear.joinY - y0, scale, Math.min(alpha, rear.alpha), k.towerSide);
+      }
+      cars.push({ i, x, y, sx, scale, rot, alpha,
+        joinX: x - ux * 64 * sx + uy * 15 * scale, joinY: y - uy * 64 * sx - ux * 15 * scale });
+    }
+    for (const { i, x, y, rot, alpha, sx, scale } of cars) {
+      st.sprite(i ? this.car : this.cab, x, y, { ...opts, alpha, sx, sy: scale, rot });
+      if (!i) st.glow(x - Math.cos(rot) * 71 * sx + Math.sin(rot) * 5 * scale,
+        y - Math.sin(rot) * 71 * sx - Math.cos(rot) * 5 * scale,
+        27 * scale, k.lampLight, { depth, haze: 0, alpha: .61 * alpha });
     }
   }
 }

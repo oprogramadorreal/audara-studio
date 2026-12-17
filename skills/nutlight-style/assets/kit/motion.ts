@@ -242,6 +242,50 @@ export class Path {
     }
     return {radius, s};
   }
+  /** Room for a rigid body above a track from s0 to s1 (arc lengths).
+   * Put its bottom centre at x,y. 'rise' includes the highest point
+   * of the ground above the chord plus clearance. With a body height
+   * leave room at both ends for the next car turning in. Use a smooth
+   * path that doesn't turn back within a span. */
+  chassis(s0: number, s1: number, o: { clearance?: number; height?: number; side?: 1 | -1 } = {}) {
+    s0 = clamp(s0, 0, this.len);
+    s1 = clamp(s1, 0, this.len);
+    const a = this.at(s0), b = this.at(s1);
+    const dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy);
+    if (!(s1 > s0 && length > 0)) throw Error('Give the chassis two distinct points in track order');
+    const ux = dx / length, uy = dy / length, side = o.side ?? 1;
+    const nx = uy * side, ny = -ux * side;
+    // On a linear segment the maximum is at one of its ends.
+    let lo = 0, hi = this.L.length - 1;
+    while (hi - lo > 1) {
+      const mid = (hi + lo) >> 1;
+      if (this.L[mid]! <= s0) lo = mid;
+      else hi = mid;
+    }
+    let crest = 0;
+    for (let i = hi; this.L[i]! < s1; i++) {
+      const p = this.pts[i]!;
+      crest = Math.max(crest, nx * (p.x - a.x) + ny * (p.y - a.y));
+    }
+    const rise = crest + Math.max(0, o.clearance ?? 0), height = Math.max(0, o.height ?? 0);
+    // Adjacent cars use the same normal at their join. Move each end
+    // back just far enough for its top corner to clear that line.
+    const inset = (s: number, sign: number) => {
+      const h = Math.min(7, this.len / 10);
+      const p = this.at(s - h), q = this.at(s + h);
+      const x = q.x - p.x, y = q.y - p.y, run = x * ux + y * uy;
+      if (!(run > 0)) throw Error('Use a shorter chassis or ease the bend near ' + s);
+      return Math.max(0, sign * (x * nx + y * ny) / run) * (rise + height);
+    };
+    const left = height ? inset(s0, -1) : 0, right = height ? inset(s1, 1) : 0;
+    const width = length - left - right;
+    if (!(width > 0)) throw Error('The chassis is too tall for this bend near ' + s0);
+    const along = left + .5 * width;
+    return {
+      x: a.x + ux * along + nx * rise, y: a.y + uy * along + ny * rise,
+      width, rise, rot: Math.atan2(dy, dx),
+    };
+  }
   /** A rolling wheel, ball or drum. s is distance along the contact
    * path. Draw its centre at x,y with rotation rot. The ground goes
    * left to right by default. Decrease s to roll back, or give side
