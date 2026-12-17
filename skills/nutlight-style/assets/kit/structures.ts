@@ -220,7 +220,7 @@ function paintCabinet(c: C2, T: Tones, q: () => number, s: Cab): { marks: Mark[]
         const ph = q() * TAU;
         for (let b = 0; b < 9; b++) {
           const a = ph + (b / 9) * TAU, pt = (rad2: number, da: number): Pt => [Math.cos(a + da) * rad2, Math.sin(a + da) * rad2];
-          const [p0, p1, p2, p3, m1, m2] = [pt(0.24, 0), pt(0.88, 0.34), pt(0.88, 0.72), pt(0.24, 0.46), pt(0.6, 0.02), pt(0.6, 0.42)];
+          const p0 = pt(.24,0), p1 = pt(.88,.34), p3 = pt(.24,.46), m1 = pt(.6,.02), m2 = pt(.6,.42);
           c.beginPath(); c.moveTo(p0[0], p0[1]); c.quadraticCurveTo(m1[0], m1[1], p1[0], p1[1]); c.arc(0, 0, 0.88, a + 0.34, a + 0.72); c.quadraticCurveTo(m2[0], m2[1], p3[0], p3[1]); c.closePath(); c.fill();
         }
         c.restore();
@@ -812,7 +812,7 @@ export interface ArchWallOpts {
  * lighter toward the light, pilasters and courses a step off it, a steel cornice, a surround to the arch, the wall's
  * thickness inside the opening as one band (widest at the jamb, nothing at the crown), a few lit slots. */
 export function paintArchWall(c: C2, R: Rig, o: ArchWallOpts) {
-  const far = clamp(o.far ?? 0), T = tonesOf(R, far), k = R.c, rnd = mulberry32(o.seed ?? 11), slots = o.slots ?? 0.5;
+  const far = clamp(o.far ?? 0), T = tonesOf(R, far), rnd = mulberry32(o.seed ?? 11), slots = o.slots ?? 0.5;
   const w = o.ox1 - o.ox0, r = w / 2, cx = (o.ox0 + o.ox1) / 2, rv = o.reveal ?? 18;
   const holeAt = (dx: number) => { const p = new Path2D(); p.moveTo(o.ox0 + dx, o.obottom + 2); p.lineTo(o.ox0 + dx, o.spring); p.arc(cx + dx, o.spring, r, Math.PI, TAU); p.lineTo(o.ox1 + dx, o.obottom + 2); p.closePath(); return p; };
   const hole = holeAt(0), wall = new Path2D(); wall.rect(o.x, o.y, o.w, o.h);

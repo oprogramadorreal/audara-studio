@@ -1631,7 +1631,7 @@ const SHADE_BACK = 17, SHADE_NAPE = 7;
  * the nose; a darker crescent of cream under the bun and along the chin's underside.
  */
 function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = true, creamCheeks = 1) {
-  const T = furTones(f), ps = G.ps, pc = G.pc, L = headLobes(G), parts = headOutline(G, crown), head = union(...parts);
+  const T = furTones(f), ps = G.ps, L = headLobes(G), parts = headOutline(G, crown), head = union(...parts);
   // The fur tips belong to the silhouette. Repeating each of them on the
   // inside left a row of little moving triangles in the cheek shadow.
   const headAt = (dx: number, dy: number) => moved(parts[0]!, dx, dy);

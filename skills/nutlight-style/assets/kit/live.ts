@@ -3,7 +3,7 @@
 import { clamp, hash, lerp, mod, prog, smootherstep, TAU, type V2 } from '../engine/util';
 import { F, font, measure } from '../engine/type';
 import { Atlas, bake, CRYSTAL_TINT, paintCrystal, paintLens, type Art } from './art';
-import { gain, GLOW, lin, mixc, type Col, type Look, type RGB } from './color';
+import { GLOW, lin, mixc, type Col, type Look, type RGB } from './color';
 import { Path, pop } from './motion';
 import type { Stage, DrawOpts } from './stage';
 

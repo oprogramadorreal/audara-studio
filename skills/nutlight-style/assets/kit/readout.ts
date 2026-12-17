@@ -1,6 +1,6 @@
 // Glass readouts for consoles, panels in the air and instruments on a desk.
 // The display and its live marks share a layout, including a sloping panel.
-import { clamp, hash, smootherstep, TAU, type V2 } from '../engine/util';
+import { clamp, hash, smootherstep, TAU } from '../engine/util';
 import { polyPath, rr, type Art, type Pt } from './art';
 import { css, mixs } from './color';
 import { pool, type C2 } from './finish';
