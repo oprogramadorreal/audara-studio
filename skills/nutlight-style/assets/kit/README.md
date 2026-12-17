@@ -505,7 +505,9 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   `paintBooks` (stack), `paintBookRow` (upright from the shelf's left end), `paintReadingChair`,
   `paintChairBack`, `paintHighChair`, `paintLowChair` (a seated worker whose action reads), `paintArmchair`,
   `drawWindowGlow` (the light stays on the box, no veil in the air; over a tower of racks in a dark air it wakes the
-  tower's own bays instead, brighter and more of them as `k` rises; `panes`: windows of a grid the scene knows).
+  tower's own bays, brighter and more of them as `k` rises). Return the bay data from the painter, then draw the glow
+  at the sprite's `depth` before the next wall. It shares the tower's `haze` unless you set one. `panes` lights a grid
+  of your own.
   A lamp's light is read on what it lands on: draw `drawLampLight` after the things that stand behind the lamp, and
   pass the lamp as a `Source` to the sprites near it.
 - Structures: `paintCylinder` (a tower of racks: cabinets, fans, a terrace with masts on a `flat` cap, so leave

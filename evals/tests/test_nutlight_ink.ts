@@ -91,6 +91,34 @@ try {
       paintValley(c, 96, 48, R, { relief: w });
     }
   });
+  // Local coordinates can be far from zero in the same bake as a
+  // landscape. Mirroring changes its anchor, not which bays light.
+  await page.evaluate(async () => {
+    const N = await import('/src/nutlight/index.ts'), R = N.rig('city');
+    for (const [ox,oy] of [[0,0],[-618,-445],[1523,947]]) {
+      const art = N.bakeAt(250,260,ox,oy,()=>({
+        bays:[{x:92-ox,y:96-oy,w:38,h:83,kind:'rack'}], lights:[]
+      }));
+      for (const sx of [-1.51,.447]) for (const sy of [-.82,1.31]) {
+        const x=950, y=463, ax=.21, ay=.36;
+        const bx=x+sx*(111-250*ax), by=y+sy*(137.5-260*ay);
+        let hits = 0, seen;
+        const stage = {
+          look: R,
+          lit: [{art,x,y,sx,sy,ax,ay,depth:2,haze:.124}],
+          rect(u,v,w,h,_,options) {
+            seen = options.haze;
+            if(Math.hypot(u-bx,v-by)<.001 && w<38*Math.abs(sx) && h<83*Math.abs(sy)) hits++;
+          },
+        };
+        N.drawWindowGlow(stage,R,bx,by,91,175,{depth:2,k:1.42});
+        if (hits!==1 || seen!==.124) throw Error('missed a bay ' + [ox,oy,sx,sy,hits]);
+        N.drawWindowGlow(stage,R,bx,by,91,175,{depth:2,k:1.42,haze:0});
+        if (hits!==2 || seen!==0) throw Error('overrode an explicit haze');
+      }
+      art.tex.dispose();
+    }
+  });
   // Centre the camera on the two pitch circles at their tangent.
   // The gap between teeth stays narrow throughout the turn, including
   // a reversal and a large wheel driven by a much smaller one.

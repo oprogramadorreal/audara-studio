@@ -2152,15 +2152,21 @@ export const pathThrough = (pts: V2[], per = 20) => Path.through(pts, false, per
  * through: by day and through the golden hour nothing wakes, and the light is the soft one drawWindowGlow lays on any
  * wall. False when no such art is behind the box or the air is sunlit.
  */
-function wakeBays(st: Stage, R: Rig, x: number, y: number, w: number, h: number, k: number, col: Col, d: DrawOpts): boolean {
-  const depth = d.depth ?? 1, night = airNight(st.look);
+function wakeBays(st: Stage, R: Rig, x: number, y: number, w: number, h: number, k: number, col: Col, opts: DrawOpts): boolean {
+  const depth = opts.depth ?? 1, night = airNight(st.look);
   if (!(night > 0)) return false;
   let found = false;
   for (const n of st.lit) {
     if (n.depth !== depth) continue;
     const a = n.art, D = a.data as CylData, sx = Math.abs(n.sx), sy = Math.abs(n.sy);
     const X = (px: number) => n.x + (px + (a.ox ?? 0) - n.ax * a.w) * n.sx, Y = (py: number) => n.y + (py + (a.oy ?? 0) - n.ay * a.h) * n.sy;
-    if (Math.min(X(0), X(a.w)) > x + w / 2 || Math.max(X(0), X(a.w)) < x - w / 2 || Math.min(Y(0), Y(a.h)) > y + h / 2 || Math.max(Y(0), Y(a.h)) < y - h / 2) continue;
+    // The art fills 0..w in canvas space. Only the painter's
+    // marks are offset by the origin passed to bakeAt.
+    const cx = n.x + (.5 - n.ax) * a.w * n.sx, cy = n.y + (.5 - n.ay) * a.h * n.sy;
+    if (Math.abs(cx - x) * 2 > w + a.w * sx || Math.abs(cy - y) * 2 > h + a.h * sy) continue;
+    // Carry an explicit haze on the building into its windows. A
+    // clear tower in mist should not need a landing pass per light.
+    const d = opts.haze === undefined && n.haze !== undefined ? { ...opts, haze: n.haze } : opts;
     // the strength at which the thing at (wx, wy) comes on: a draw of its own and its distance from the box's middle,
     // later toward the box's edge (which so has no line of its own), and `late` of them later still (0..1 of them)
     const from = (wx: number, wy: number, i: number, salt: number, late: number) => {

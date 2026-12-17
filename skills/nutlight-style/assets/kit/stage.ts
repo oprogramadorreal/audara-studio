@@ -101,7 +101,7 @@ export interface Source {
 }
 /** An art that says where its lights are, as it was drawn this frame (Stage.lit): a point (px, py) of what its painter
  * returned lies in the world at x + (px + (art.ox ?? 0) − ax × art.w) × sx, and the same in y, at `depth`. */
-export interface LitArt { art: Art; x: number; y: number; sx: number; sy: number; ax: number; ay: number; depth: number }
+export interface LitArt { art: Art; x: number; y: number; sx: number; sy: number; ax: number; ay: number; depth: number; haze?: number }
 /** The defaults of a Source: how far the surfaces nearest it turn to its colour and within what share of its reach
  * (close round it: the paw on a key, not the arm), its rim (strongest where an edge looks straight at it, falling off
  * with the cube of the reach) and the rim's width in screen px. A source inside a part's own outline (the key under the paw that presses it) lights the part
@@ -868,7 +868,7 @@ export class Stage implements ArtOwner {
         this.waiting.delete(a.tex);
       }
     }
-    if (a.data && a.data.bays && rot === 0 && bend === 0 && !o.screen && !o.crop && this.lit.length < 64) this.lit.push({ art: a, x, y, sx, sy, ax: axn, ay: ayn, depth: d });
+    if (a.data && a.data.bays && rot === 0 && bend === 0 && !o.screen && !o.crop && this.lit.length < 64) this.lit.push({ art: a, x, y, sx, sy, ax: axn, ay: ayn, depth: d, haze: o.haze });
     let u0 = a.u0, v0 = a.v0, u1 = a.u1, v1 = a.v1;
     let qx = hx, qy = hy, ox = 0, oy = 0;
     if (o.crop) { // a part: shrink the quad to it, move its centre
