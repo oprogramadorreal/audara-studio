@@ -5753,13 +5753,22 @@ export class Squirrel {
     const catchlight: EyeLight | undefined = !sources ? undefined : (c, iris, dx, dy) => {
       const q = R.onHead(iris);
       const cr = Math.cos(st.cam.rot), sr = Math.sin(st.cam.rot);
+      // A small rotated gradient under several clips and a fading
+      // far eye can compile a new GPU program mid-turn. Fade the
+      // stops and let the iris clip the full gradient instead.
+      const alpha = c.globalAlpha;
+      c.globalAlpha = 1;
       for (const n of srcNear(x + face * q[0] * s, y + q[1] * s)) {
         const wx = o.screen ? n.ux : n.ux * cr + n.uy * sr, wy = o.screen ? n.uy : -n.ux * sr + n.uy * cr;
         const theta = Math.atan2(wy, face * wx) - R.headA;
         const light = n.S.color;
-        gradE(c, dx + 16 * Math.cos(theta), dy + 16 * Math.sin(theta), 8, 14,
-          [[0, css(light, .58 * n.w)], [.48, css(light, .24 * n.w)], [1, css(light, 0)]], theta);
+        gradE(c, dx + 16 * Math.cos(theta), dy + 16 * Math.sin(theta), 8, 14, [
+          [0, css(light, alpha * clamp(.58 * n.w))],
+          [.48, css(light, alpha * clamp(.24 * n.w))],
+          [1, css(light, 0)],
+        ], theta, true);
       }
+      c.globalAlpha = alpha;
     };
     if (front) {
       // FROM THE FRONT (reference 01): the body, the haunches and feet over it, both arms in front, then the head
