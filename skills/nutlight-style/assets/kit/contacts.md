@@ -122,6 +122,45 @@ N.rehearse(0, 2.5, t => {
   Inspect the first approach, deepest pose and release from a second angle. Pixel readback
   stalls the GPU. Remove it from ordinary playback and export.
 
+## Stairs on either stage
+
+Design the flight in the squirrel's drawing units (520 tall, X forward and Y down). Each
+positive rise goes up. Use a negative rise to descend and zero for a flat stride. The first
+foot lands alone and the last catches up. `stairs` leaves space for the toes before the first
+riser and adds a flat stride after a descent so the plume clears.
+
+```ts
+// Setup. tray is a baked illustration filling a step's face.
+const { marks, tops, run } = N.stairs([26,26,0,-24,-24])
+const s = 2/520
+const card = st.cutout(2, [0,0,0], { facing:'fixed', contact:0, steps:true })
+const actor = card.actor(N.CAST.amber)
+const blocks = tops.map(([x,y]) =>
+  st.support([run*s,88*s,380*s], [x*s,(-y-88)*s,0], { front:tray }))
+st.shadows([1,0,0], 6, { onto:blocks })
+
+// Per sample after begin and view. The two soles cast their own patches.
+const { x, y, pose, phase } = N.climb(t, .3, 2.82, marks)
+card.mesh.position.set(x*s, -y*s, 0)
+const p = N.alive(pose, t, 4)
+card.draw(st, actor, p)
+```
+
+- Extend the first and last tops with level ground. Use profile and keep the climb in the
+  plane of the steps. To go left, multiply the actor and tread X positions by −1 and pass
+  `face:-1` to the drawing and checks. For another heading, turn the group around Y.
+  On Stage put the centres of the tread tops at `[x0+scale*u, y0+scale*v]` for each
+  `[u,v]` in `tops`, then draw at `[x0+scale*x, y0+scale*y]` with that scale.
+- `phase` counts footfalls from zero to `marks.length`. Use the landing times
+  `start + i*(end-start)/marks.length` to time a light or sound. The last is the catch-up.
+  For a custom path give `climb` your own successive stance marks in increasing X.
+- Start near 116 units between marks and 22–30 units of rise or fall. A narrow tread can
+  catch a toe. A long stride can pull the other heel off its mark. In the rehearsal above
+  include `...actor.checkFeet(0,0,p,{},j)` for reach and
+  `...blocks.flatMap(b => b.solid.crossings(parts,card))` for toes, knees and tail.
+  Supply the same origin and drawing options as for `joints`. These tests also work
+  with an ordinary walk and on ramps.
+
 ## Lift and release
 
 Anchor the Art at its first handle. `N.grasp(actor, origin, pose, art, at, opts, options)`

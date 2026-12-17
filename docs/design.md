@@ -881,6 +881,10 @@ the user's own library. They wanted it repeatable without a session reading the 
   doesn't imply a collision. A conservative bound can report one where the drawing clears.
   Check the crossings on stills too. A simulation advancing from one frame to the next would make
   a seek or a different sample count change the pose.
+- **Stairs and slopes.** A height under the body puts one foot in the air and another inside a step.
+  A ramp follows the surface under each sole. On stairs a foot plants on a mark while its partner lifts
+  over the next edge. The plume rises over the higher treads on a descent. The two shadows use those
+  same landings. Each step can take its own cast shadow without shading the space underneath.
 - **What a reach means.** The rig aims the middle of the paw. Moving that point to the fingertip for all
   reaches would break grips. For a fingertip tap the kit solves the arm all the way to the finger, then
   gives the usual rig the paw's middle on that same forearm. It also exposes both arms' joints and the

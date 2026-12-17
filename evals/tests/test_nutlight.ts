@@ -1791,6 +1791,57 @@ if (project) {
     assert.ok(Math.abs(x)<=19.69 && Math.abs(y)<=13.69);
     for(let j=0;j<i;j++) assert.ok((field[j][0]-x)**2+(field[j][1]-y)**2>=.62**2);
   }
+  // Uneven treads, a flat landing, both directions and both scales.
+  // Check the stance itself as well as the feet and plume crossing
+  // the other steps while the weight is on the opposite leg.
+  {
+    const { stairs, climb } = await import(path.join(dir, 'kit/squirrel.ts'));
+    assert.throws(() => stairs([]), /finite/);
+    assert.throws(() => stairs([26, NaN]), /finite/);
+    assert.throws(() => stairs([26], 0), /positive/);
+    assert.throws(() => climb(.3, 0, 1, [[0,0]]), /marks/);
+    assert.throws(() => climb(.3, 0, 0, [[0,0],[5,4]]), /timed/);
+    assert.throws(() => climb(.3, 0, 1, [[0,0],[-6,4]]), /ascending/);
+    assert.deepEqual(actor.checkFeet(0, 0, {...POSE.stand, plantF:[220,0]}), ['soleF out of reach']);
+    const rest = actor.stance();
+    for (const face of [-1, 1]) for (const rises of [[30,22,0,24,26],[-26,-24,-30,0,-28],[0,26,-28,26,26,-26]]) {
+      const { marks, tops, run } = stairs(rises, face > 0 ? 112 : 120);
+      const end = marks.length * .347, scale = 1 + face * .26, o = { face, scale };
+      const solids = tops.map(([x,y], i) => {
+        const a = face * scale * (i ? x - run / 2 : -640);
+        const b = face * scale * (i + 1 === tops.length ? x + 360 : x + run / 2);
+        return new Solid([Math.min(a,b),y * scale], [Math.max(a,b),(y+420) * scale]);
+      });
+      const held = climb(1.03, 0, end, marks);
+      assert.deepEqual(climb(-.1, 0, end, marks), climb(0, 0, end, marks));
+      assert.deepEqual(climb(end + .3, 0, end, marks), climb(end, 0, end, marks));
+      let previous;
+      rehearse(0, end, t => {
+        const { x, y, pose, index } = climb(t, 0, end, marks);
+        const px = x * face * scale, py = y * scale;
+        const p = alive(pose, t, 9);
+        const j = actor.joints(px, py, p, o);
+        const sole = index % 2 ? j.soleN : j.soleF;
+        close(sole[0], (marks[index][0] + rest[1 - index % 2]) * face * scale);
+        close(sole[1], marks[index][1] * scale);
+        const parts = actor.bounds(px, py, p, o);
+        const issues = [...actor.checkFeet(px, py, p, o, j), ...checkArms(j, previous)];
+        for (const solid of solids) issues.push(...solid.crossings(parts));
+        previous = j;
+        return issues;
+      });
+      assert.deepEqual(climb(1.03, 0, end, marks), held);
+      for (let i = 1; i < marks.length; i++) {
+        const at = end * i / marks.length;
+        const { phase, pose, x, y } = climb(at, 0, end, marks);
+        const j = actor.joints(x, y, pose);
+        close(phase, i);
+        // Both feet are down. The incoming foot takes the weight.
+        close(j.soleN[1], marks[i - 1 + i % 2][1]);
+        close(j.soleF[1], marks[i - i % 2][1]);
+      }
+    }
+  }
   // Front feet widen toward the nose. A solid can meet the toe
   // even though the centre of the standing heel has not moved.
   for (const face of [-1,1]){

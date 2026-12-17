@@ -133,6 +133,8 @@ export default class Library extends Scene {
   `ground: (x,z) => ...` for a ramp matching the painted ground. Use `gait: 'walk'` to keep a foot
   down at faster speeds. `steps: true` adds a soft patch at each plant. The soles stay on their marks
   through a dolly. Inspect `card.soles` for each world mark (`ground`), foot (`at`) and lift in art units.
+- For [steps at different heights](contacts.md#stairs-on-either-stage) use a fixed card with
+  `climb`. Keep the illustrated profile and put each sole on its own surface.
 - `st.socket(mesh, [dx,dy])` converts an offset in drawing units from the anchor to a world point.
   Recompute after moving the mesh. `card.project(st.eye, worldPoint)` finds where to look or place
   a light. For touch use `card.align(worldPoint, face)` and `card.local(worldPoint)`. The latter

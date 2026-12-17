@@ -699,6 +699,47 @@ try {
         }
         st.disc=disc;
         if(shadows<72)throw Error('missing contact shadows ' + shadows);
+        // Read the actual ankle, belly and plume over every tread.
+        // The painted shadow and the world pivot use the same step.
+        for (const face of [-1, 1]) {
+          const { marks, tops, run } = N.stairs(face > 0 ? [26, 26, 28] : [-24, -28, -26]);
+          const opts = { face };
+          for (let i = 0; i <= marks.length * 17; i++) {
+            const { x, y, pose, index } = N.climb(i / 17, 0, marks.length, marks);
+            const p = N.alive(pose, i / 60, 4);
+            const level = u => tops[N.clamp(Math.round((x + face*u - tops[0][0])/run),0,tops.length-1)][1];
+            const at = marks[index][1];
+            let contacts = 0;
+            st.disc = function (u,v,r,color,o) {
+              if (o?.ry === 5.4 && o.alpha > .05) {
+                const dy = y + v - board.y - 1;
+                if (Math.abs(dy - level(u-board.x)) > .25) throw Error('shadow between steps ' + [i,dy]);
+                if (Math.abs(dy - at) < .001) contacts++;
+              }
+              disc.call(this,u,v,r,color,o);
+            };
+            st.begin(out);
+            board.paint(st, (u,v) => actor.draw(st,u,v,p,{...opts,screen:true}));
+            if (!contacts) throw Error('no planted shadow');
+            st.disc = disc;
+            board.mesh.position.set(face*x/520,-y/520,0);
+            board.rest();
+            board.draw(st,actor,p,opts);
+            const mark = board.soles[1 - index%2];
+            if (mark.at.distanceTo(mark.ground) > 1e-6 || Math.abs(mark.ground.y + at/520) > 1e-6)
+              throw Error('lost support on stairs');
+            let contact = -Infinity;
+            board.inspect(renderer,[-410,-160],[410,82],(u,v) => {
+              const h = level(u);
+              if (y+v > h+1) throw Error('ink below tread ' + [i,u,v,h]);
+              if (h === at) contact = Math.max(contact, y+v-h);
+            },.5);
+            if (contact < -1.9) throw Error('ankle floated ' + [face,i,contact]);
+          }
+        }
+        board.mesh.position.set(0,0,0);
+        board.rest();
+        if (board.soles.some(s => s.inset || Number.isFinite(s.lift))) throw Error('persistent footprints');
         for (const darkTip of [false,'coil']) for (const head of [false,true]) {
           const s=new N.Squirrel({...N.CAST.amber,darkTip,tuft:false,plume:1.12});
           st.sprite=function (a,x,y,o) {

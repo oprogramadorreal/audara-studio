@@ -30,6 +30,7 @@ const soleMark = () => ({
   normal: new THREE.Vector3(0, 1, 0),
   at: new THREE.Vector3(),
   lift: Infinity,
+  inset: 0,
 });
 
 // The colour pass, opaque prepass and floor reflection share one
@@ -137,7 +138,10 @@ export class Cutout {
     this.depthN.z = this.depthF.z = 0;
     this.toeZ.set(0, 0, 0);
     this.plantBias.value = 0;
-    for (const sole of this.soles) sole.lift = Infinity;
+    for (const sole of this.soles) {
+      sole.lift = Infinity;
+      sole.inset = 0;
+    }
   }
 
   readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
@@ -157,7 +161,7 @@ export class Cutout {
   /** Up from the support under the body, in world space. */
   readonly up = new THREE.Vector3(0, 1, 0);
   private step = new THREE.Vector3();
-  /** After walk(), ground is the support and at the sole above it,
+  /** After walk() or drawing a climb, ground is the support and at the sole above it,
    * in world space. Use at for an obstacle check. lift is in drawing
    * units. Stable objects, overwritten at every sample. */
   readonly soles = [soleMark(), soleMark()] as const;
@@ -435,6 +439,25 @@ export class Cutout {
   /** Draw a member of the ordinary cast. Give lights in drawing units
    * from the foot. The set supplies the shadow on the ground. */
   draw(st: Stage, actor: Squirrel, pose: SqPose, o: Dressing = {}) {
+    // On stairs the card stays in the plane of the climb. Put
+    // the shadow under each instep on its own tread.
+    if (pose.treads) {
+      const stance = actor.stance();
+      this.mesh.updateWorldMatrix(true, false);
+      const world = this.mesh.matrixWorld;
+      this.normals.getNormalMatrix(world);
+      for (const i of [0, 1] as const) {
+        const sole = this.soles[i], plant = i ? pose.plantF : pose.plantN;
+        if (!plant) continue;
+        const x = (o.face ?? 1) * (stance[i] + plant[0]);
+        const h = plant[1];
+        sole.lift = pose.treads[i] - h;
+        sole.at.set(x, -h, 0).applyMatrix4(world);
+        sole.ground.set(x, -pose.treads[i], 0).applyMatrix4(world);
+        sole.normal.set(0, 1, 0).applyNormalMatrix(this.normals);
+        sole.inset = 25 * (o.face ?? 1);
+      }
+    }
     this.paint(st, (x, y) =>
       actor.draw(st, x, y, pose, {
         ...o,

@@ -175,6 +175,8 @@ c.restore()
   `x1` by up to 12 units × scale in the last 0.4 s and is `x1` from `t1`, so a thing that stops at the mark uses
   `x1`. In the side view, `sq.joints(…)` gives `heelN` and `heelF` for the feet as they land and roll.
   Stride defaults to 140. For at least one foot down at speed choose `'walk'` as gait.
+  For [stairs](contacts.md#stairs-on-either-stage) lay out the rises with `stairs` and drive the two feet
+  and their contact shadows with `climb`. Use `sq.checkFeet` to catch a stride beyond the legs' reach.
   For a slope take the level pose to `sq.onSlope(pose,slope,{view,face})` before drawing
   at the floor height. Slope is the change in y for each unit right. `Hillside.stand`
   does this itself. Use `card.walk` in [perspective](depth.md#acting-and-contact).

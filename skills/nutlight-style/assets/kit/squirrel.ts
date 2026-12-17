@@ -299,6 +299,9 @@ export interface SqPose {
    * made after them leaves that foot where it was (the leg gives toward it), so aimed() comes after the pose is made
    * and before hop(), and alive() is the last thing done to a pose. */
   plantN?: Pt | null; plantF?: Pt | null;
+  /** Height of the supporting tread under each sole (N, F in
+   * drawing Y from the foot). Set by climb for contact shadows. */
+  treads?: Pt;
   /** Front-view soles projected from a path in depth. Each pair is an
    * absolute rig point from the foot, including that step's rise. */
   frontSoles?: [Pt, Pt];
@@ -501,6 +504,7 @@ function mixBy(a: SqPose, b: SqPose, k: number, turnDwell: number, plain: boolea
       ...(u?.pad || v?.pad ? { pad: lerp(u?.pad ?? 0, v?.pad ?? 0, k) } : {}),
     };
   }
+  if (a.treads || b.treads) o.treads = lerpP(a.treads ?? [0,0], b.treads ?? [0,0], k);
   if (a.frontSoles || b.frontSoles) {
     const wa = a.frontSoles ? (a.frontSolesWeight ?? 1) * (1 - k) : 0;
     const wb = b.frontSoles ? (b.frontSolesWeight ?? 1) * k : 0;
@@ -972,6 +976,76 @@ export function walk(phase: number, k = 1): SqPose {
   const [pn, fn] = foot(phase), [pf, ff] = foot(phase - 0.5);
   return mixPose(POSE.stand, { ...walkBody(phase, 1, 1, 1, duty), plantN: pn, plantF: pf, footN: fn, footF: ff, stepN: frontStep(pn[1]), stepF: frontStep(pf[1]) }, k);
 }
+/** Lay out a flight once. Positive rises ascend, zero crosses a
+ * landing. Each top is its centre at floor height. Leave level
+ * ground before the first and beyond the last. */
+export function stairs(rises: readonly number[], run = 116) {
+  if (!rises.length || !(run > 0 && Number.isFinite(run)) || !rises.every(Number.isFinite))
+    throw Error('Use finite rises and a positive run');
+  const n = rises.length + Number(rises[rises.length - 1]! < 0);
+  const marks: Pt[] = [], tops: Pt[] = [];
+  let y = 0;
+  for (let i = 0; i <= n; i++) {
+    if (i) y -= rises[i - 1] ?? 0;
+    // A standing toe needs a little extra space before the
+    // first riser. On a descent, give the tail one more step.
+    marks.push([i * run - (!i && rises[0]! > 0 ? 20 : 0), y]);
+    tops.push([i * run + 36, y]);
+  }
+  return { marks, tops, run };
+}
+
+/** Climb between stance marks in profile. Use drawing units (520 tall)
+ * before facing and scaling, X forward and Y down. The first foot goes
+ * alone, the last catches up. Phase counts touchdowns from zero. */
+export function climb(t: number, start: number, end: number, marks: readonly Pt[]) {
+  const n = marks.length;
+  if (n < 2 || !(end > start) || !Number.isFinite(t + start + end))
+    throw Error('Give a timed climb with two or more marks');
+  const phase = n * clamp((t - start) / (end - start));
+  const i = Math.min(n - 1, Math.floor(phase)), u = phase - i;
+  const a = marks[Math.max(0, i - 1)]!, b = marks[i]!, c = marks[Math.min(n - 1, i + 1)]!;
+  if (!Number.isFinite(a[0] + a[1] + b[0] + b[1] + c[0] + c[1]) ||
+      (i && a[0] >= b[0]) || (i < n - 1 && c[0] <= b[0]))
+    throw Error('Set finite marks in ascending X before mirroring');
+
+  // A quadratic spline carries the weight across the planted foot,
+  // with a shared tangent at each landing and no speed at the ends.
+  const body = (axis: 0 | 1) =>
+    b[axis] + .5 * ((a[axis] - b[axis]) * (1 - u) ** 2 + (c[axis] - b[axis]) * u * u);
+  const x = body(0), y = body(1);
+  const k = smootherstep(0, .84, phase) * smootherstep(0, .58, n - phase);
+  const p = walkBody((phase + 1) / 2, k, k, 1, dutyOf(70));
+
+  // Lift before advancing. Where the middle tread stands higher
+  // than the line from takeoff to landing, make room for the toe.
+  const w = smootherstep(0, 1, u), air = smootherstep(0, .29, u) * smootherstep(0, .26, 1 - u);
+  const crown = clamp(.5 * (a[1] + c[1]) - b[1], -14, 16);
+  const arc = 28 + .85 * crown * smootherstep(0, .94, phase) * smootherstep(0, .94, n - phase);
+  const moving: Pt = [lerp(a[0], c[0], w) - x, lerp(a[1], c[1], w) - y - arc * air];
+  const planted: Pt = [b[0] - x, b[1] - y];
+  const pitch = -.16 * Math.sin(Math.PI * u * 1.4) * air;
+  // Transfer the contact shadow only while the foot is out of range.
+  const floor = lerp(a[1], c[1], smootherstep(.27, .73, u)) - y;
+
+  // Carry the plume over the preceding risers on the way down.
+  let drop = 0;
+  for (let j = Math.max(0, i - 3); j <= i; j++) {
+    const age = phase - j;
+    drop = Math.max(drop, (y - marks[j]![1]) * smootherstep(0, 1, age) * smootherstep(0, 1, 4 - age));
+  }
+  const down = smootherstep(0, 24, drop);
+  const pose: SqPose = {
+    ...p, lean: p.lean * .72,
+    lift: 16 + k * (36 - 3 * Math.cos(TAU * u - .35) - 4 * smootherstep(0, 1, 2 - phase)),
+    tailLift: down * 39, tail: p.tail + .17 * down,
+    plantN: i % 2 ? planted : moving, plantF: i % 2 ? moving : planted,
+    footN: i % 2 ? 0 : pitch, footF: i % 2 ? pitch : 0,
+    treads: i % 2 ? [planted[1], floor] : [floor, planted[1]],
+  };
+  return { x, y, pose, phase, index: i };
+}
+
 /** the height (u) a body under standing height presses over: what its squash takes the shoulders down by */
 const BODY_TOP = 220;
 /** A hop's times and sizes: the take-off speed of its arc, the crouch before it (depth `c`, `pre` s long: down, held
@@ -4526,6 +4600,22 @@ export class Squirrel {
     return view === 'front' ? [SKF.footN[0]*this.slim, SKF.footF[0]*this.slim]
       : [restHeel(true,this.slim)[0],restHeel(false,this.slim)[0]];
   }
+  /** Rehearsal. Compare the requested footholds with the reach
+   * of the two legs. Allow one rig unit for easing near a limit.
+   * This tests reach. Compare the ink with obstacles separately. */
+  checkFeet(x: number, y: number, p: SqPose, o: SqDrawOpts = {}, j = this.joints(x, y, p, o), tolerance = 1) {
+    const issues: string[] = [];
+    const front = o.view === 'front', rest = this.stance(o.view);
+    for (const i of [0, 1] as const) {
+      const plant = front ? p.frontSoles?.[i] : i ? p.plantF : p.plantN;
+      if (!plant || (front && (p.frontSolesWeight ?? 1) < 1)) continue;
+      const sole = i ? j.soleF : j.soleN;
+      const dx = (sole[0] - x) * (o.face ?? 1) / j.s - (front ? 0 : rest[i]) - plant[0];
+      const dy = (sole[1] - y) / j.s - plant[1];
+      if (!(Math.hypot(dx, dy) <= tolerance)) issues.push(i ? 'soleF out of reach' : 'soleN out of reach');
+    }
+    return issues;
+  }
   /** Adapt a level pose or walkTo step to a straight bank. Pass
    * world rise in drawing y per unit right and the drawing options.
    * Draw at floor(x). A Cutout.walk already supplies projected soles. */
@@ -5134,26 +5224,28 @@ export class Squirrel {
       const co = { depth: o.depth, haze: o.haze, screen: o.screen, clip: o.clip, rot: Math.atan(slope) };
       if (air > 0.01) {
         const ground = y + (back ? 13 * R.sy + R.root[1] : 0) * s;
-        st.contact(cx - face * 6 * s, ground + (cx - face * 6 * s - x) * slope + 3 * s, (front ? 290 : 250) * s * this.slim * w, 30 * s * w, { ...co, alpha: 0.6 * kC * air });
-        st.contact(cx + face * 8 * s, ground + (cx + face * 8 * s - x) * slope + 2 * s, (front ? 200 : 160) * s * this.slim * w, 13 * s * w, { ...co, alpha: 0.75 * kC * air });
+        if (!p.treads) st.contact(cx - face * 6 * s, ground + (cx - face * 6 * s - x) * slope + 3 * s, (front ? 290 : 250) * s * this.slim * w, 30 * s * w, { ...co, alpha: 0.6 * kC * air });
+        if (!p.treads) st.contact(cx + face * 8 * s, ground + (cx + face * 8 * s - x) * slope + 2 * s, (front ? 200 : 160) * s * this.slim * w, 13 * s * w, { ...co, alpha: 0.75 * kC * air });
         // and its core: tight and dark under the soles and the haunch (its upper edge the figure's own base, its lower
         // edge soft), darker than the look's shadow so it still reads on a dark floor
         const sh = lin(st.look.shadow), core: RGB = [sh[0] * CONTACT_CORE.dark, sh[1] * CONTACT_CORE.dark, sh[2] * CONTACT_CORE.dark];
         // A lifted haunch no longer casts one continuous dark line.
         // Keep a separate tight shadow at each planted footprint.
-        const separate = back ? 0 : Math.max(smoothstep(16, 27, p.lift), p.gait ?? 0, front && p.frontSoles ? p.frontSolesWeight ?? 1 : 0);
+        const separate = back ? 0 : p.treads ? 1 : Math.max(smoothstep(16, 27, p.lift), p.gait ?? 0, front && p.frontSoles ? p.frontSolesWeight ?? 1 : 0);
         if (separate < 1) st.disc(x + face * (p.dx + (front ? 0 : -2) * this.slim) * s, ground + (1.5 + face * p.dx * slope) * s, (front ? 118 : 98) * s * this.slim * w, core, { ...co, ry: CONTACT_CORE.ry * s * w, feather: CONTACT_CORE.feather * s, alpha: CONTACT_CORE.alpha * kC * air * (1 - separate) });
         if (separate > 0) for (const L of [R.legF, R.legN]) {
           // A rolling foot leaves the heel first. Keep its shadow
           // on the floor, narrowing towards the last toe in contact.
-          const [u,v] = L.sole, grade = p.grade ?? 0, heel = grade * u - v;
+          const [u,v] = L.sole, grade = p.grade ?? 0;
+          const floor = p.treads?.[Number(L === R.legF)] ?? 0;
+          const heel = floor + grade * u - v;
           const toe = front ? 0 : GAIT.toe * Math.cos(L.footA);
           const rise = front ? 0 : Math.max(0, GAIT.toe * Math.sin(L.footA) - grade * toe);
           const amount = separate * kC * smootherstep(14, 0, heel - rise);
           if (amount <= .002) continue;
           const roll = smoothstep(0, 14, rise);
           const at = u + (front ? 0 : lerp(25, .92 * toe, roll));
-          st.disc(x + face * at * s, y + (1 + grade * at) * s, (front ? 43 : 41 - 24 * roll) * s, core,
+          st.disc(x + face * at * s, y + (floor + 1 + grade * at) * s, (front ? 43 : 41 - 24 * roll) * s, core,
             { ...co, ry: 5.4 * s, feather: 4 * s, alpha: amount });
         }
       }
