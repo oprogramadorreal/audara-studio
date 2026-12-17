@@ -151,7 +151,10 @@ export default class Library extends Scene {
 - A standing cutout gets a contact patch by default (`contact` sets its width, 0 turns it off).
   Add `st.footprint(mesh, width, depth?, normal?)` at a standing object's base. Use
   `st.shadows(centre, span, { direction, normal, opacity, res })` once to catch the silhouettes on
-  one floor. Direction points **toward** the light. Keep the window over the action. On a polished
+  one floor. To catch the cast on particular solids instead, pass `onto: [table, step, wall]`
+  in those options. The shadow turns and moves with the painted faces. Each support shares
+  its geometry and costs one extra draw. Leave out small, unlit or distant surfaces.
+  Direction points **toward** the light. Keep the window over the action. On a polished
   rectangular floor `st.mirror(subject, floor, { opacity, tint, fade, blur })` reflects a chosen card,
   placed illustration or support. Fade is height above the plane. It reuses the texture.
 - Let depth handle crossings. The solid ink of a live character hides what is behind it, leaving

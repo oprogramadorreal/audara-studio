@@ -326,6 +326,7 @@ export class DepthStage extends Stage {
   private footprints: { piece: Piece; owner: THREE.Object3D; normal?: THREE.Vector3; mark?: Cutout['soles'][0] }[] = [];
   private light?: THREE.DirectionalLight;
   private receiver?: THREE.Mesh<THREE.PlaneGeometry, THREE.ShadowMaterial>;
+  private receivers: THREE.Mesh<THREE.BoxGeometry, THREE.ShadowMaterial>[] = [];
   private normalQ = new THREE.Quaternion();
   private vertical = new THREE.Vector3(0, 1, 0);
   private lookDir = new THREE.Vector3();
@@ -686,17 +687,18 @@ export class DepthStage extends Stage {
     }
     return piece;
   }
-  /** Optional shadow catcher over a painted floor. Centre the shadow
-   * window on the action, not the entire landscape. Set up once. */
+  /** Cast onto the named solids, or one painted floor. Centre the
+   * shadow window on the action. Set up once. */
   shadows(
     center: XYZ,
     span: number,
     {
       direction,
       normal,
+      onto,
       opacity = 0.34,
       res = 1024 * Math.min(SCALE, 2),
-    }: { direction?: XYZ; normal?: XYZ; opacity?: number; res?: number } = {}
+    }: { direction?: XYZ; normal?: XYZ; onto?: readonly Support[]; opacity?: number; res?: number } = {}
   ) {
     if (this.light) throw Error('Call shadows once, at setup');
     const [x, y, z] = this.look.L3;
@@ -714,11 +716,23 @@ export class DepthStage extends Stage {
     Object.assign(p, { left: -d, right: d, bottom: -d, top: d, near: 0.01, far: span * 4 });
     p.updateProjectionMatrix();
     sun.shadow.bias = -0.00008;
-    const receiver = (this.receiver = new THREE.Mesh(
-      new THREE.PlaneGeometry(span, span),
-      new THREE.ShadowMaterial({ opacity, color: this.look.hex.shadow, depthWrite: false })
-    ));
-    shade(receiver.material);
+    const shadeInk = new THREE.ShadowMaterial({ opacity, color: this.look.hex.shadow, depthWrite: false });
+    shade(shadeInk);
+    if (onto?.length) {
+      // The solid already owns these triangles. Share them as a
+      // transparent pass only at pixels occupied by the painted face.
+      shadeInk.depthFunc = THREE.EqualDepth;
+      for (const owner of new Set(onto)) {
+        const cover = new THREE.Mesh(owner.geometry, shadeInk);
+        cover.receiveShadow = true;
+        cover.renderOrder = -15;
+        owner.add(cover);
+        this.receivers.push(cover);
+      }
+      this.world.add(sun, sun.target);
+      return sun;
+    }
+    const receiver = (this.receiver = new THREE.Mesh(new THREE.PlaneGeometry(span, span), shadeInk));
     receiver.position.set(...center);
     this.level(receiver, normal);
     receiver.position.addScaledVector(normal ? this.upDir : this.vertical, 0.0003);
@@ -862,6 +876,8 @@ export class DepthStage extends Stage {
     this.light?.shadow.dispose();
     this.receiver?.geometry.dispose();
     this.receiver?.material.dispose();
+    this.receivers[0]?.material.dispose();
+    for (const cover of this.receivers) cover.removeFromParent();
     this.singles.clear();
     this.world.clear();
     super.dispose();

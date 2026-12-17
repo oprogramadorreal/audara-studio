@@ -216,6 +216,54 @@ try {
       renderer.dispose();
     }
   });
+  // A suspended platform moves into a shadow. A neighbouring
+  // solid and the floor below are outside the receiving surfaces.
+  await page.evaluate(async () => {
+    const T = await import('/@id/three');
+    const N = await import('/src/nutlight/index.ts');
+    const renderer = new T.WebGLRenderer();
+    renderer.autoClear = false;
+    const out = new T.WebGLRenderTarget(320, 180);
+    const st = new N.DepthStage({ renderer, W:1920, H:1080, params:{}, id:'treads' }, N.rig('city'));
+    try {
+      const art = N.bake(24, 24, c => {
+        c.fillStyle = '#ffffff';
+        c.fillRect(0,0,24,24);
+      });
+      const floor = st.place(art, 12, [0,-.35,0], { facing:'ground' });
+      const first = st.support([.9,.2,1.1], [-.75,0,1], {front:art});
+      const other = st.support([.9,.2,1.1], [.75,0,1], {front:art});
+      const caster = st.place(art, 3, [0,1.5,0], {facing:'fixed'});
+      const ramp = new T.Group();
+      st.world.add(ramp);
+      ramp.add(first);
+      st.shadows([0,0,0],7,{onto:[first,first],direction:[0,1,-1],res:512,opacity:.63});
+      if (first.children.length!==1 || other.children.length || floor.children.length) throw Error('duplicate cover');
+      const cover = first.children[0];
+      if (cover.geometry!==first.geometry || cover.castShadow) throw Error('rebuilding the receiver');
+      st.view([0,3.8,6],[0,.05,.9],35);
+      const data = new Uint8Array(4);
+      const read = (x,y,z) => {
+        const p = new T.Vector3(x,y,z).project(st.eye);
+        renderer.readRenderTargetPixels(out,Math.floor((1+p.x)*160),Math.floor((1+p.y)*90),1,1,data);
+        return data[1];
+      };
+      for(const x of [0,-1.8,0]) for (const lit of [true,false]) {
+        ramp.position.set(x,.2 + x*.13,0);
+        ramp.rotation.z = x*.095;
+        caster.visible = !lit;
+        st.begin(out); st.show(); st.end();
+        const spot = first.solid.at(.5,1,.5);
+        const g = read(spot.x,spot.y,spot.z);
+        if (x===0 && !lit ? g<65 || g>145 : g<245) throw Error('shadow on moving support '+[x,lit,g]);
+        if (read(.75,.2,1)<245 || read(0,-.35,1)<245) throw Error('shadow spilled across a gap');
+      }
+    } finally {
+      st.dispose();
+      out.dispose();
+      renderer.dispose();
+    }
+  });
   // A dense moving group in one depth band. Compare the actual
   // premultiplied edges and holes with a draw per illustration.
   for (const sheet of [false, true])
