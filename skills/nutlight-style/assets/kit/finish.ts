@@ -242,131 +242,309 @@ export function paintMist(
 
 /** A stud, indicator or nail head. Its key and drop shadow use
  * the same light as the surface supporting it. */
-export function stud(c:C2,R:Rig,x:number,y:number,r:number,col=R.c.metalLit){
- const [u,v]=R.L, dark=mixs(col,R.hex.shadow,.81), shine=mixs(col,R.c.paper,.82);
- c.fillStyle=css(R.hex.shadow,.61);
- c.fill(ell(x-u*r*.22,y-v*r*.22,r*1.23,r*1.23));
- c.fillStyle=lgrad(c,x+u*r,y+v*r,x-u*r,y-v*r,[[0,shine],[.42,col],[.83,dark],[1,col]]);
- c.fill(ell(x,y,r,r));
- if(r>=2){
-   c.fillStyle=shine;
-   c.fill(ell(x+u*r*.42,y+v*r*.42,.34*r,.15*r,Math.atan2(-u,v)));
- }
+export function stud(c: C2, R: Rig, x: number, y: number, r: number, col = R.c.metalLit) {
+  const [u, v] = R.L,
+    dark = mixs(col, R.hex.shadow, 0.81),
+    shine = mixs(col, R.c.paper, 0.82);
+  c.fillStyle = css(R.hex.shadow, 0.61);
+  c.fill(ell(x - u * r * 0.22, y - v * r * 0.22, r * 1.23, r * 1.23));
+  c.fillStyle = lgrad(c, x + u * r, y + v * r, x - u * r, y - v * r, [
+    [0, shine],
+    [0.42, col],
+    [0.83, dark],
+    [1, col],
+  ]);
+  c.fill(ell(x, y, r, r));
+  if (r >= 2) {
+    c.fillStyle = shine;
+    c.fill(ell(x + u * r * 0.42, y + v * r * 0.42, 0.34 * r, 0.15 * r, Math.atan2(-u, v)));
+  }
 }
 
 /** Roll a painted edge around a profile or along any open curve.
  * For a cable, moulding, wire handle or tube, paint once. A Path
  * can also guide a moving detail or a hand on the same line. */
-export function moulding(c:C2,R:Rig,shape:Path|Path2D,width:number,o:{
-  color?:string; lit?:string; dark?:string; gloss?:number; shadow?:number;
-  /** Wrapped joints at fractions of the way along a Path. */
-  collars?:readonly number[];
-}={}){
- if(!(width>0)) return;
- const [x,y]=R.L;
- const color=o.color??R.c.metal, shine=o.lit??mixs(color,R.hex.key,.76), dark=o.dark??mixs(color,R.hex.shadow,.68);
- const ink=mixs(shine,R.c.paper,.75), gloss=o.gloss??1;
- const p='pts' in shape ? new Path2D() : shape;
- if('pts' in shape){
-   if(!(shape.len>0))return;
-   for(let i=0;i<shape.pts.length;i++){
-     const a=shape.pts[i]!;
-     if(i===0)p.moveTo(a.x,a.y);
-     else p.lineTo(a.x,a.y);
-   }
- }
- c.save();
- c.lineCap='round';c.lineJoin='round';
- const stroke=(w:number,offset:number,paint:string)=>{
-   c.save();c.translate(x*offset*width,y*offset*width);
-   c.strokeStyle=paint;c.lineWidth=w*width;c.stroke(p);c.restore();
- };
- const shadow=o.shadow??.52;
- if(shadow>0)stroke(1.15,-.13,css(R.hex.shadow,shadow));
- stroke(1,0,dark);
- stroke(.916,.036,shine);
- stroke(.79,-.003,color);
- stroke(.53,-.103,mixs(color,dark,.49));
- stroke(.43,-.002,color);
- stroke(.21,.106,mixs(color,shine,.46));
- if(gloss>0){
-   stroke(.098,.25,css(shine,gloss));
-   stroke(.038,.29,css(ink,gloss));
-   stroke(.051,-.333,css(shine,.54*gloss));
- }
- if(o.collars && 'pts' in shape)for(const t of o.collars){
-   const a=shape.atU(t),b=shape.atU(t-.002),d=shape.atU(t+.002);
-   c.save();c.translate(a.x,a.y);c.rotate(Math.atan2(d.y-b.y,d.x-b.x));c.scale(width,width);
-   c.fillStyle=dark;c.fill(rr(-.241,-.55,.482,1.12,.06));
-   c.fillStyle=lgrad(c,0,-.55,0,.55,[[0,shine],[.06,dark],[.18,color],[.24,ink],[.28,shine],[.4,color],[.79,dark],[.94,shine],[1,dark]]);
-   c.fill(rr(-.208,-.57,.416,1.14,.042));
-   c.fillStyle=css(ink,.7);c.fillRect(-.187,-.53,.035,1.06);
-   c.fillStyle=css(dark,.66);c.fillRect(.117,-.56,.045,1.12);
-   c.restore();
- }
- c.restore();
+export function moulding(
+  c: C2,
+  R: Rig,
+  shape: Path | Path2D,
+  width: number,
+  o: {
+    color?: string;
+    lit?: string;
+    dark?: string;
+    gloss?: number;
+    shadow?: number;
+    /** Wrapped joints at fractions of the way along a Path. */
+    collars?: readonly number[];
+  } = {}
+) {
+  if (!(width > 0)) return;
+  const [x, y] = R.L;
+  const color = o.color ?? R.c.metal,
+    shine = o.lit ?? mixs(color, R.hex.key, 0.76),
+    dark = o.dark ?? mixs(color, R.hex.shadow, 0.68);
+  const ink = mixs(shine, R.c.paper, 0.75),
+    gloss = o.gloss ?? 1;
+  const p = 'pts' in shape ? new Path2D() : shape;
+  if ('pts' in shape) {
+    if (!(shape.len > 0)) return;
+    for (let i = 0; i < shape.pts.length; i++) {
+      const a = shape.pts[i]!;
+      if (i === 0) p.moveTo(a.x, a.y);
+      else p.lineTo(a.x, a.y);
+    }
+  }
+  c.save();
+  c.lineCap = 'round';
+  c.lineJoin = 'round';
+  const stroke = (w: number, offset: number, paint: string) => {
+    c.save();
+    c.translate(x * offset * width, y * offset * width);
+    c.strokeStyle = paint;
+    c.lineWidth = w * width;
+    c.stroke(p);
+    c.restore();
+  };
+  const shadow = o.shadow ?? 0.52;
+  if (shadow > 0) stroke(1.15, -0.13, css(R.hex.shadow, shadow));
+  stroke(1, 0, dark);
+  stroke(0.916, 0.036, shine);
+  stroke(0.79, -0.003, color);
+  stroke(0.53, -0.103, mixs(color, dark, 0.49));
+  stroke(0.43, -0.002, color);
+  stroke(0.21, 0.106, mixs(color, shine, 0.46));
+  if (gloss > 0) {
+    stroke(0.098, 0.25, css(shine, gloss));
+    stroke(0.038, 0.29, css(ink, gloss));
+    stroke(0.051, -0.333, css(shine, 0.54 * gloss));
+  }
+  if (o.collars && 'pts' in shape)
+    for (const t of o.collars) {
+      const a = shape.atU(t),
+        b = shape.atU(t - 0.002),
+        d = shape.atU(t + 0.002);
+      c.save();
+      c.translate(a.x, a.y);
+      c.rotate(Math.atan2(d.y - b.y, d.x - b.x));
+      c.scale(width, width);
+      c.fillStyle = dark;
+      c.fill(rr(-0.241, -0.55, 0.482, 1.12, 0.06));
+      c.fillStyle = lgrad(c, 0, -0.55, 0, 0.55, [
+        [0, shine],
+        [0.06, dark],
+        [0.18, color],
+        [0.24, ink],
+        [0.28, shine],
+        [0.4, color],
+        [0.79, dark],
+        [0.94, shine],
+        [1, dark],
+      ]);
+      c.fill(rr(-0.208, -0.57, 0.416, 1.14, 0.042));
+      c.fillStyle = css(ink, 0.7);
+      c.fillRect(-0.187, -0.53, 0.035, 1.06);
+      c.fillStyle = css(dark, 0.66);
+      c.fillRect(0.117, -0.56, 0.045, 1.12);
+      c.restore();
+    }
+  c.restore();
 }
 
 /** Enamel on a solid face or clipped to a freestanding badge.
  * The callback draws in the original coordinates, below the glaze. */
-export function enamel(c:C2,R:Rig,[x,y,w,h]:Box,color:string,o:{
-  radius?:number; rim?:number; trim?:string; pins?:boolean; gloss?:number;
-  detail?:(c:C2)=>void;
-}={}){
- const u=Math.min(w,h),r=o.radius??u*.114, e=Math.min(u*.23,o.rim??u*.063);
- if(!(u>0&&e>=0))return;
- const inset=(d:number)=>rr(x+d,y+d,w-2*d,h-2*d,Math.max(0,r-d*.74));
- const trim=o.trim??R.c.metal;
- const dark=mixs(color,R.hex.shadow,.76);
- c.save();
- relief(c,R,inset(0),[x,y,w,h],trim,{edge:e*.53,gloss:.87});
- if(e>0){
-   c.strokeStyle=dark;c.lineWidth=e*.29;c.stroke(inset(e*.84));
-   c.strokeStyle=mixs(trim,R.c.paper,.4);c.lineWidth=e*.136;c.stroke(inset(.59*e));
- }
- relief(c,R,inset(e),[x+e,y+e,w-2*e,h-2*e],color,{inset:true,edge:e*.47,gloss:o.gloss??.22,detail:o.detail});
- if(o.pins!==false){
-   const d=Math.min(.36*u,Math.max(2.42*e,r*.718));
-   for(const a of [x+d,x+w-d])for(const b of [y+d,y+h-d])stud(c,R,a,b,u*.025,trim);
- }
- c.restore();
+export function enamel(
+  c: C2,
+  R: Rig,
+  [x, y, w, h]: Box,
+  color: string,
+  o: {
+    radius?: number;
+    rim?: number;
+    trim?: string;
+    pins?: boolean;
+    gloss?: number;
+    detail?: (c: C2) => void;
+  } = {}
+) {
+  const u = Math.min(w, h),
+    r = o.radius ?? u * 0.114,
+    e = Math.min(u * 0.23, o.rim ?? u * 0.063);
+  if (!(u > 0 && e >= 0)) return;
+  const inset = (d: number) => rr(x + d, y + d, w - 2 * d, h - 2 * d, Math.max(0, r - d * 0.74));
+  const trim = o.trim ?? R.c.metal;
+  const dark = mixs(color, R.hex.shadow, 0.76);
+  c.save();
+  relief(c, R, inset(0), [x, y, w, h], trim, { edge: e * 0.53, gloss: 0.87 });
+  if (e > 0) {
+    c.strokeStyle = dark;
+    c.lineWidth = e * 0.29;
+    c.stroke(inset(e * 0.84));
+    c.strokeStyle = mixs(trim, R.c.paper, 0.4);
+    c.lineWidth = e * 0.136;
+    c.stroke(inset(0.59 * e));
+  }
+  relief(c, R, inset(e), [x + e, y + e, w - 2 * e, h - 2 * e], color, {
+    inset: true,
+    edge: e * 0.47,
+    gloss: o.gloss ?? 0.22,
+    detail: o.detail,
+  });
+  if (o.pins !== false) {
+    const d = Math.min(0.36 * u, Math.max(2.42 * e, r * 0.718));
+    for (const a of [x + d, x + w - d]) for (const b of [y + d, y + h - d]) stud(c, R, a, b, u * 0.025, trim);
+  }
+  c.restore();
 }
 
 /** A fan of light through a window, canopy, haze or water surface.
  * From and to are centres. The two widths set the beam's spread.
  * Paint in the appropriate layer so solids can pass in front. */
 export function paintRays(
- c:C2,R:Rig,from:readonly [number,number],to:readonly [number,number],width:number,
- o:{endWidth?:number; color?:string; seed?:number; shafts?:number; dust?:number; alpha?:number}={}
-){
- const {color=R.c.paper,seed=31,shafts=7,dust=0,alpha=.64,endWidth=width*1.93}=o;
- const len=Math.hypot(to[0]-from[0],to[1]-from[1]);
- if(!(len>0&&width>0&&endWidth>=0))return;
- const rng=mulberry32(seed),v=Math.atan2(to[1]-from[1],to[0]-from[0]);
- c.save(); c.translate(...from); c.rotate(v-Math.PI/2);
- c.globalAlpha*=alpha;
- c.fillStyle=lgrad(c,0,0,0,len,[[0,css(color,.77)],[.36,css(color,.32)],[1,css(color,0)]]);
- const beam=(u:number,span:number,k:number)=>{
-    const a=u-.5,b=a+span;
-    const p=new Path2D();
-    p.moveTo(a*width,0);p.lineTo(b*width,0);p.lineTo(b*endWidth,len);
-    p.lineTo(a*endWidth,len);p.closePath();
-    c.save();c.globalAlpha*=k;c.fill(p);c.restore()
- };
- beam(0,1,.118);
- for(let i=0;i<shafts;i++){
-   const a=(i+rng()*.38)/shafts,b=(.09+.5*rng())/shafts;
-   const k=.3+.67*rng();
-   beam(a,b,k*.72);beam(a-.14*b,b*1.28,k*.23);
-   beam(a+b*1.13,b*.066,k*.715);
- }
- c.fillStyle=color;
- const strength=c.globalAlpha;
- for(let i=0;i<dust;i++){
-   const u=rng(),x=(rng()-.5)*(width+u*(endWidth-width));
-   c.globalAlpha=strength*(.2+.8*rng())*(1-u*u);
-   const r=len*(.00056+rng()**3*.0024);
-   c.fill(ell(x,len*u,r,r));
- }
- c.restore()
+  c: C2,
+  R: Rig,
+  from: readonly [number, number],
+  to: readonly [number, number],
+  width: number,
+  o: { endWidth?: number; color?: string; seed?: number; shafts?: number; dust?: number; alpha?: number } = {}
+) {
+  const { color = R.c.paper, seed = 31, shafts = 7, dust = 0, alpha = 0.64, endWidth = width * 1.93 } = o;
+  const len = Math.hypot(to[0] - from[0], to[1] - from[1]);
+  if (!(len > 0 && width > 0 && endWidth >= 0)) return;
+  const rng = mulberry32(seed),
+    v = Math.atan2(to[1] - from[1], to[0] - from[0]);
+  c.save();
+  c.translate(...from);
+  c.rotate(v - Math.PI / 2);
+  c.globalAlpha *= alpha;
+  c.fillStyle = lgrad(c, 0, 0, 0, len, [
+    [0, css(color, 0.77)],
+    [0.36, css(color, 0.32)],
+    [1, css(color, 0)],
+  ]);
+  const beam = (u: number, span: number, k: number) => {
+    const a = u - 0.5,
+      b = a + span;
+    const p = new Path2D();
+    p.moveTo(a * width, 0);
+    p.lineTo(b * width, 0);
+    p.lineTo(b * endWidth, len);
+    p.lineTo(a * endWidth, len);
+    p.closePath();
+    c.save();
+    c.globalAlpha *= k;
+    c.fill(p);
+    c.restore();
+  };
+  beam(0, 1, 0.118);
+  for (let i = 0; i < shafts; i++) {
+    const a = (i + rng() * 0.38) / shafts,
+      b = (0.09 + 0.5 * rng()) / shafts;
+    const k = 0.3 + 0.67 * rng();
+    beam(a, b, k * 0.72);
+    beam(a - 0.14 * b, b * 1.28, k * 0.23);
+    beam(a + b * 1.13, b * 0.066, k * 0.715);
+  }
+  c.fillStyle = color;
+  const strength = c.globalAlpha;
+  for (let i = 0; i < dust; i++) {
+    const u = rng(),
+      x = (rng() - 0.5) * (width + u * (endWidth - width));
+    c.globalAlpha = strength * (0.2 + 0.8 * rng()) * (1 - u * u);
+    const r = len * (0.00056 + rng() ** 3 * 0.0024);
+    c.fill(ell(x, len * u, r, r));
+  }
+  c.restore();
+}
+
+/** Recessed shelves. Paint each compartment from the centre of its
+ * bottom edge, upward (-Y), or leave it closed. The rails, contact
+ * edge and falloff from the shelf above go over the contents. */
+export function paintCabinet(
+  c: C2,
+  R: Rig,
+  [x, y, w, h]: Box,
+  o: {
+    rows?: number;
+    cols?: number;
+    seed?: number;
+    frame?: string;
+    back?: string;
+    lip?: string;
+    fill?: (c: C2, cell: { row: number; col: number; w: number; h: number; random: () => number }) => void;
+  } = {}
+) {
+  const { rows = 4, cols = 3, frame = R.c.wood, back = R.c.woodDark, lip = R.c.metalLit, seed = 281 } = o;
+  if (!(Number.isInteger(rows) && Number.isInteger(cols) && Math.min(rows, cols, w, h) > 0))
+    throw Error('Give positive cabinet dimensions and whole rows and columns');
+  const unit = Math.min(w / cols, h / rows),
+    rail = 0.113 * unit;
+  const dw = (w - 1.5 * rail) / cols,
+    dh = (h - 1.5 * rail) / rows,
+    cw = dw - rail,
+    ch = dh - rail;
+  const dark = mixs(back, R.hex.shadow, 0.64);
+  c.save();
+  relief(c, R, rr(x, y, w, h, 0.72 * rail), [x, y, w, h], frame, { edge: rail * 0.63, gloss: 0.28 });
+  for (let j = 0; j < rows; j++) {
+    const base = y + (j + 1) * dh + 0.25 * rail;
+    for (let i = 0; i < cols; i++) {
+      const random = mulberry32((seed + 17 * i + 3037 * j) | 0);
+      c.save();
+      c.translate(x + (i + 0.5) * dw + 0.75 * rail, base);
+      const x0 = -cw / 2,
+        y0 = -ch;
+      const opening = rr(x0, y0, cw, ch, 0.41 * rail);
+      relief(c, R, opening, [x0, y0, cw, ch], back, { inset: true, edge: 0.69 * rail, gloss: 0.12 });
+      c.clip(opening);
+      if (o.fill) {
+        c.save();
+        o.fill(c, { row: j, col: i, w: cw, h: ch, random });
+        c.restore();
+      } else {
+        const face = random() < 0.25 ? mixs(frame, back, 0.41) : frame;
+        enamel(c, R, [x0 + rail * 0.16, y0 + rail * 0.18, cw - 0.32 * rail, ch - 0.29 * rail], face, {
+          trim: back,
+          rim: rail * 0.42,
+          pins: false,
+        });
+        enamel(c, R, [x0 * 0.46, y0 * 0.774, cw * 0.46, ch * 0.326], R.c.paper, {
+          trim: lip,
+          pins: false,
+          radius: rail * 0.24,
+          rim: 0.33 * rail,
+        });
+        relief(
+          c,
+          R,
+          rr(x0 * 0.27, y0 * 0.316, cw * 0.27, 0.79 * rail, 0.3 * rail),
+          [x0 * 0.27, y0 * 0.316, cw * 0.27, 0.79 * rail],
+          lip,
+          { gloss: 0.56 }
+        );
+      }
+      c.fillStyle = lgrad(c, 0, y0, 0, 0, [
+        [0, css(dark, 0.79)],
+        [0.23, css(dark, 0.15)],
+        [0.64, css(dark, 0)],
+        [0.934, css(dark, 0.082)],
+        [1, css(dark, 0.65)],
+      ]);
+      c.fillRect(x0, y0, cw, ch);
+      c.restore();
+    }
+    const t = base + rail * 0.016;
+    relief(
+      c,
+      R,
+      rr(x + 0.42 * rail, t, w - 0.84 * rail, 0.83 * rail, 0.17 * rail),
+      [x + 0.42 * rail, t, w - 0.84 * rail, 0.83 * rail],
+      frame,
+      { edge: 0.22 * rail, gloss: 0.17 }
+    );
+    strip(c, x + 0.72 * rail, t + 0.1 * rail, w - 1.44 * rail, 0.134 * rail, lip, R.c.paper, 0.62);
+  }
+  for (const u of [x + rail * 0.61, x + w - rail * 0.61])
+    for (const v of [y + 0.57 * rail, y + h - 0.64 * rail]) stud(c, R, u, v, rail * 0.246, lip);
+  c.restore();
 }

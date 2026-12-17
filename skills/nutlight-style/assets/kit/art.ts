@@ -13,6 +13,7 @@ import { F, font, measure } from '../engine/type';
 import { clamp, hash, lerp, mulberry32 } from '../engine/util';
 import { airNight, css, faces, hex, lin, mixh, mixs, type Col, type Look } from './color';
 import { ACTS } from './palette';
+import { cell, sheet } from './sheet';
 
 // ------------------------------------------------------------------------------------------------------------
 // Art: a baked region of a texture
@@ -156,7 +157,7 @@ export class Atlas {
     this.tex = texOf(this.cv);
   }
   add<T = unknown>(w: number, h: number, draw: (c: CanvasRenderingContext2D) => T, o: BakeOpts = {}): Art {
-    const pad = o.pad ?? 6, gw = Math.ceil(w + 2 * pad) + 2, gh = Math.ceil(h + 2 * pad) + 2;
+    const pad = o.pad ?? 6, [gw,gh] = cell(w,h,pad);
     if (gw > this.w) throw new Error(`Atlas: a ${w}×${h} piece doesn't fit a ${this.w}-wide atlas`);
     if (this.x + gw > this.w) { this.x = 0; this.y += this.rowH; this.rowH = 0; }
     if (this.y + gh > this.h) throw new Error(`Atlas full (${this.w}×${this.h}): make it bigger or use a second one`);
@@ -175,6 +176,47 @@ export class Atlas {
     const dx = this.res / this.cv.width, dy = this.res / this.cv.height;
     return { tex: this.tex, u0: x0 * dx, v0: y0 * dy, u1: (x0 + w + 2 * pad) * dx, v1: (y0 + h + 2 * pad) * dy, w, h, pad, ax, ay, srcMode: 0, data, rim: o.rim };
   }
+}
+
+/** A named set of baked illustrations. Give the size, painter, and
+ * optional anchor, padding and rim. Group things used together.
+ * Fit the sheets before painting, at the same layout in preview and
+ * export. Large sets spill onto more sheets in declaration order. */
+export type Illustration = readonly [
+  width: number,
+  height: number,
+  draw: (c: CanvasRenderingContext2D) => unknown,
+  options?: Pick<BakeOpts, 'anchor' | 'pad' | 'rim'>,
+];
+export function pack<K extends string>(drawings: Record<K, Illustration>, res = 1): Record<K, Art> {
+  if (!(res > 0 && Number.isFinite(res))) throw Error('Give a positive illustration density');
+  const names = Object.keys(drawings) as K[];
+  const sizes = names.map((name) => {
+    const [w, h, , o] = drawings[name],
+      pad = o?.pad ?? 6;
+    if (!(w > 0 && h > 0 && pad >= 0 && Number.isFinite(w + h + 2 * pad))) throw Error('Invalid dimensions of ' + name);
+    return cell(w, h, pad);
+  });
+  const out = Object.create(null) as Record<K, Art>;
+  // Up to 4096 physical texels across at 2x. A single artwork
+  // larger than that keeps its resolution on its own texture.
+  const limit = Math.max(1, Math.floor(2048 / res));
+  for (let start = 0; start < names.length; ) {
+    const { w, h, count } = sheet(sizes, limit, limit, { start });
+    if (!count) {
+      const name = names[start++]!,
+        [a, b, draw, options] = drawings[name];
+      out[name] = bake(a, b, draw, { ...options, res });
+    } else {
+      const atlas = new Atlas(w, h, res);
+      for (let i = 0; i < count; i++) {
+        const name = names[start++]!,
+          [a, b, draw, options] = drawings[name];
+        out[name] = atlas.add(a, b, draw, options);
+      }
+    }
+  }
+  return out;
 }
 
 /** A Layer2D (or any sRGB CanvasTexture with flipY) as an Art, for text that changes: redraw it only when it changes. */

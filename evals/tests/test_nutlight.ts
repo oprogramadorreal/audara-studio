@@ -12,7 +12,7 @@ const project = process.argv[2] && path.resolve(process.argv[2]);
 if (project) assert.ok(await Bun.file(path.join(project, 'node_modules/three/package.json')).exists(), 'Pass an initialized code-video project');
 const dir = mkdtempSync(path.join(project || tmpdir(), 'nutlight-test-'));
 process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
-for (const file of ['squirrel', 'limb', 'motion', 'light', 'color', 'palette', 'props', 'worktop', 'readout', 'instruments', 'finish', 'exhibit', 'diorama'])
+for (const file of ['squirrel', 'limb', 'sheet', 'motion', 'light', 'color', 'palette', 'props', 'worktop', 'readout', 'instruments', 'finish', 'exhibit', 'diorama'])
   await Bun.write(path.join(dir, 'kit', file + '.ts'), Bun.file(path.join(kit, file + '.ts')));
 await Bun.write(path.join(dir, 'engine/util.ts'), Bun.file(path.join(src, 'engine/util.ts')));
 await Bun.write(path.join(dir, 'video.ts'), 'export const VIDEO = { fps: 60 }');
@@ -406,6 +406,40 @@ for (const view of ['front', 'side', 'back'] as const) for (const face of [-1, 1
     assert.equal(r.ok, span >= 65 && span <= 210);
     assert.equal(dist(j.tip, [tx, ty]), r.short);
     if (r.ok) assert.ok(r.short < 1e-6);
+  }
+}
+
+// Compare the shelf planner with every legal width on small sets.
+// Padded fractional regions, a short last row and multi-page art
+// all use the exact same cell dimensions as Atlas.add.
+{
+  const {cell,sheet}=await import(path.join(dir,'kit/sheet.ts'));
+  const {mulberry32}=await import(path.join(dir,'engine/util.ts'));
+  const rand=mulberry32(673);
+  for(let pass=0;pass<384;pass++){
+    const sizes=Array.from({length:1+Math.floor(rand()*29)},()=>cell(rand()*59+1,rand()*47+1,rand()*8));
+    const width=40+Math.floor(119*rand()),height=60+Math.floor(122*rand());
+    const step=pass%2?1:8, min=step;
+    const start=pass%sizes.length;
+    const fit=sheet(sizes,width,height,{step,min,start});
+    let best=0,area=Infinity;
+    for(let w=min;w<=width;w+=step){
+      let x=0,y=0,row=0,i=start;
+      for(;i<sizes.length;i++){
+        const [a,b]=sizes[i]!;
+        if(a>w)break;
+        if(x+a>w){y+=row;x=0;row=0}
+        if(Math.ceil((y+b)/step)*step>height)break;
+        x+=a;row=Math.max(row,b);
+      }
+      if(i-start>=best){
+        const size=w*step*Math.ceil((y+row)/step);
+        area=i-start>best?size:Math.min(area,size);
+        best=i-start;
+      }
+    }
+    assert.equal(fit.count,best);
+    if(best)assert.equal(fit.w*fit.h,area);
   }
 }
 
@@ -1751,6 +1785,10 @@ if (project) {
     close(custom.mesh.getWorldDirection(new T.Vector3()).distanceTo(f.clone().setY(0).normalize()),0);
     close(tower.getWorldDirection(new T.Vector3()).distanceTo(f.setY(0).normalize()),0);
   }
+  const fromSocket=stage.place(art,2,stage.socket(tower,[0,0]));
+  close(fromSocket.position.distanceTo(tower.getWorldPosition(new T.Vector3())),0);
+  stage.view(new T.Vector3(1,5,8),fromSocket.position);
+  close(stage.eye.getWorldDirection(new T.Vector3()).distanceTo(fromSocket.position.clone().sub(stage.eye.position).normalize()),0);
   const surface = {front: art, top: {...art, u0:.31, u1:.72,v0:.51,v1:.77,pad:0}};
   const desk=stage.support([1.3,.79,.7],[1.1,.1,0],surface);
   const stepBlock=stage.support([.82,.29,1],[.2,.3,0],surface);

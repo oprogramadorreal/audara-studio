@@ -27,6 +27,59 @@ try {
   url.searchParams.set('scale', '2');
   await page.route(url.href, (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
   await page.goto(url.href);
+  const packed = await page.evaluate(async () => {
+    const { pack, rig, paintCabinet } = await import('/src/nutlight/index.ts');
+    const colors = ['#ff0099', '#1ac87d', '#1156af'];
+    const list = {},
+      seen = [];
+    for (let i = 0; i < 31; i++) {
+      const w = 437 + (i % 3) * 11,
+        h = 293 + (i % 4) * 16;
+      list['cell' + i] = [
+        w,
+        h,
+        (c) => {
+          c.fillStyle = colors[i % 3];
+          c.fillRect(0, 0, w, h);
+          return i;
+        },
+        { anchor: [0.2, 0.91], pad: 5, rim: 0.42 },
+      ];
+    }
+    list.shelf = [
+      418,
+      355,
+      (c) =>
+        paintCabinet(c, rig('morning'), [0, 0, 418, 355], {
+          rows: 3,
+          cols: 4,
+          fill: (_g, { col, row }) => seen.push(row * 4 + col),
+        }),
+    ];
+    const art = pack(list, 0.841);
+    const sheets = new Set(Object.values(art).map((a) => a.tex));
+    let changed = 0;
+    for (let i = 0; i < 31; i++) {
+      const a = art['cell' + i],
+        s = a.tex.image;
+      const x = (a.u0 + a.u1) * 0.5 * s.width,
+        y = (a.v0 + a.v1) * 0.5 * s.height;
+      const pixel = s.getContext('2d').getImageData(x, y, 1, 1).data;
+      const hex = Array.from(pixel.slice(0, 3))
+        .map((v) => v.toString(16).padStart(2, '0'))
+        .join('');
+      if ('#' + hex !== colors[i % 3] || a.ax !== 0.2 || a.ay !== 0.91 || a.rim !== 0.42 || a.data !== i) changed++;
+    }
+    const dims = [...sheets].map((t) => [t.image.width, t.image.height]);
+    for (const t of sheets) t.dispose();
+    return { dims, changed, seen };
+  });
+  assert.ok(packed.dims.length > 1 && packed.dims.every((d) => Math.max(...d) <= 4096));
+  assert.equal(packed.changed, 0);
+  assert.deepEqual(
+    packed.seen,
+    Array.from({ length: 12 }, (_, i) => i)
+  );
   const scores = await page.evaluate(async () => {
     const { paintLimb, limbKnots, limbShape, FUR } = await import('/src/nutlight/index.ts');
     const c = document.createElement('canvas');

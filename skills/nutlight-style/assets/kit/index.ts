@@ -1,7 +1,7 @@
 // The Nutlight kit: scenes import from here only (`import { Stage, rig, Squirrel, … } from '../../../src/nutlight'`).
 // README.md beside this file is the guide.
 export * from './light';
-export { band, enamel, moulding, stud, paintMist, paintRays, metal, pool, strip, gleam, relief, paving, type ReliefOptions, type C2 } from './finish';
+export { band, enamel, moulding, paintCabinet, stud, paintMist, paintRays, metal, pool, strip, gleam, relief, paving, type ReliefOptions, type C2 } from './finish';
 export * from './squirrel';
 export { measureArm, armOf, paceGesture, checkArms, limbKnots, limbShape, Strand, type Knot } from './limb';
 export * from './props';
@@ -23,7 +23,7 @@ export { Solid, offsetEdge, pin, grasp, rehearse, Attachment, type Anchor, type 
 export type { Mirror, MirrorOptions } from './mirror';
 export { DepthStage, Support, walkIn, type XYZ, type Faces, type PlaceOptions } from './depth';
 export { Stage, SOURCE, HAZE_FAR, HAZE_FAR_SUN, LANDS, hazeAt, planetFrame, surfacePoint, surfaceView, type P, type Clip, type DrawOpts, type SpriteOpts, type MarkOpts, type LineOpts, type Source, type LitArt } from './stage';
-export { bake, Atlas, label, layerArt, smooth, rr, polyPath, type Art, type Pt } from './art';
+export { bake, Atlas, pack, type Illustration, label, layerArt, smooth, rr, polyPath, type Art, type Pt } from './art';
 export { lin, hex, css, mixc, mixh, mixs, gain, airOf, airNight, airKeeps, AIR_KEEPS, type Col, type RGB, type Look } from './color';
 export { Path, cam, camKeys, camLerp, frameRect, zoomThrough, glide, lead, pop, spring, springRest, strike, stagger, bob, sway, drift1, softLimit, trail, ballistic, shake, resample, morph, type Cam, type Strike } from './motion';
 export { StarField, Counter, Flame, drawSun, drawMoon, flare, fadeIn, corner, cablePath, drawCable,

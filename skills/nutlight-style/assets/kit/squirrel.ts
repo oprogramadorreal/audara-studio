@@ -51,6 +51,7 @@ import { SOURCE, type Stage, type DrawOpts, type Clip, type Source } from './sta
 import { limbKnots, limbShape, paceGesture, type Knot } from './limb';
 import { charLight, CHAR_LIGHT } from './light';
 import { FUR, GEAR, type FurPalette } from './palette';
+import { cell, sheet } from './sheet';
 import { clamp, hash, lerp, smoothstep, smootherstep, TAU } from '../engine/util';
 import { drift1, lead, softLimit, springRest } from './motion';
 
@@ -3345,17 +3346,6 @@ function floorRise(p: SqPose, slim: number, lean: number) {
     22*sn+13*cs*TORSO, 45.19*sn+10.88*cs*TORSO, 64*sn+6*cs*TORSO, 83*sn-6*cs*TORSO) + SKF.footN[1]*(1-TORSO)*cs;
   return smootherstep(6,14,p.lift) * roundedFloor(bottom+1.5-p.lift,0,1.1);
 }
-/** The shelf packing of Atlas.add (the same rule), to size the atlas to the parts a character bakes. */
-function packHeight(width: number, sizes: [number, number, number][]): number {
-  let x = 0, y = 0, rowH = 0;
-  for (const [w, h, pad] of sizes) {
-    const gw = Math.ceil(w + 2 * pad) + 2, gh = Math.ceil(h + 2 * pad) + 2;
-    if (x + gw > width) { x = 0; y += rowH; rowH = 0; }
-    x += gw; rowH = Math.max(rowH, gh);
-  }
-  return y + rowH;
-}
-
 /** The side turn meets the front turn at 42 degrees with the same speed
  * on either side. The three common views can reuse the projected anchors. */
 function faceAt({ turn, yaw: extra = 0, nod = 0 }: SqPose, front: boolean) {
@@ -3490,18 +3480,13 @@ export class Squirrel {
     // A high row containing only the tail wastes space beside it.
     // Measure the short list of parts at setup, before allocating any
     // pixels. Keep the same order and padding between mipmapped pieces.
-    const PAD = 5, sizes = shelves.map(([, w, h]): [number, number, number] => [w, h, PAD]);
-    let AW = 1280, AH = Infinity;
-    const first = Math.max(464, ...sizes.map(([w]) => Math.ceil(w + 2 * PAD) + 2));
-    for (let width = Math.ceil(first / 16) * 16; width <= Math.max(1280, first + 16); width += 16) {
-      const height = Math.ceil(packHeight(width, sizes) / 16) * 16;
-      if (height <= 2048 && height * width < AH * AW) { AW = width; AH = height; }
-    }
-    if (!Number.isFinite(AH)) throw Error('Costume exceeds the cast sheet');
+    const PAD = 5, sizes = shelves.map(([,w,h]) => cell(w,h,PAD));
+    const layout=sheet(sizes,1280,2048,{min:464,step:16});
+    if (layout.count !== sizes.length) throw Error('Costume exceeds the cast sheet');
     const density = Math.max(.44, (o.height ?? 900) / 520);
     this.res = o.res ?? Math.min(1.2, 1.08 * density);
     this.faceRes = o.res ?? Math.min(1.8, 1.42 * density);
-    const A = (this.atlas = new Atlas(AW, AH, this.res));
+    const A = (this.atlas = new Atlas(layout.w, layout.h, this.res));
     const arts: Record<string, Art> = {};
     for (const [key, w, h, px, py, paint, rim = 0] of L) {
       const draw = (c: C2) => { c.save(); c.translate(px, py); paint(c); c.restore(); };

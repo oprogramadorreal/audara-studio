@@ -11,6 +11,11 @@ import { Stage } from './stage';
 import { walkTo } from './squirrel';
 
 export type XYZ = readonly [number, number, number];
+// A tuple or an existing socket, such as a mark on a moving desk.
+type Position = XYZ | THREE.Vector3;
+function setPoint(p: THREE.Vector3, at: Position) {
+  return at instanceof THREE.Vector3 ? p.copy(at) : p.set(...at);
+}
 export interface PlaceOptions {
   /** upright follows the yaw. camera also follows pitch (floating things).
    * fixed leaves rotation to you. ground lays the art on the XZ plane. */
@@ -129,12 +134,12 @@ export class DepthStage extends Stage {
     if (!this.upDir.lengthSq()) throw Error('Give the ground an upward normal');
     obj.quaternion.premultiply(this.normalQ.setFromUnitVectors(this.vertical, this.upDir.normalize()));
   }
-  private add(piece: Piece, at: XYZ, o: PlaceOptions) {
+  private add(piece: Piece, at: Position, o: PlaceOptions) {
     const face = o.facing ?? 'upright';
     if (face === 'ground') this.level(piece, o.normal);
     else if (face === 'camera') this.facing.push(piece);
     else if (face === 'upright') this.upright.push(piece);
-    piece.position.set(...at);
+    setPoint(piece.position, at);
     piece.renderOrder = o.order ?? (o.backdrop ? -30 : face === 'ground' ? -20 : 0);
     piece.castShadow = o.castShadow ?? (face !== 'ground' && !o.soft && !o.backdrop);
     this.world.add(piece);
@@ -142,7 +147,7 @@ export class DepthStage extends Stage {
   }
   /** Static or moving Art. Repeating an Art shares its geometry, paint
    * and texture. Width excludes transparent padding, includes the drawing. */
-  place(art: Art, width: number, at: XYZ, o: PlaceOptions = {}) {
+  place(art: Art, width: number, at: Position, o: PlaceOptions = {}) {
     let g = this.pieces.get(art);
     if (!(width > 0)) throw Error('Place art at a positive width');
     if (!g) {
@@ -176,7 +181,7 @@ export class DepthStage extends Stage {
 
   /** Paint a simple solid surface for a physical interaction. Fill
    * the art to its edges. Faces on one atlas use one draw call. */
-  support(size: XYZ, at: XYZ, { front, side = front, top = side, back = front, bottom = top }: Faces) {
+  support(size: XYZ, at: Position, { front, side = front, top = side, back = front, bottom = top }: Faces) {
     if (!(Math.min(...size) > 0)) throw Error('Give positive width, height and depth');
     const arts = [side, side, top, bottom, front, back];
     let stock = this.stock.find((s) => s.arts.every((a, i) => a === arts[i]));
@@ -186,7 +191,7 @@ export class DepthStage extends Stage {
       this.stock.push((stock = { arts, geometry: skin(arts), paint }));
     }
     const piece = new Support(stock.geometry, stock.paint);
-    piece.position.set(...at);
+    setPoint(piece.position, at);
     piece.scale.set(...size);
     piece.castShadow = true;
     this.world.add(piece);
@@ -329,7 +334,7 @@ export class DepthStage extends Stage {
    * set backdrop:true to keep it fixed, behind the floor. */
   drawing(
     width: number,
-    at: XYZ,
+    at: Position,
     o: CutoutOptions & {
       facing?: PlaceOptions['facing'];
       backdrop?: boolean;
@@ -353,7 +358,7 @@ export class DepthStage extends Stage {
    * For walk(), steps casts a small shadow at each world footfall. */
   cutout(
     height: number,
-    at: XYZ,
+    at: Position,
     o: CutoutOptions & { facing?: PlaceOptions['facing']; contact?: number; steps?: boolean } = {}
   ) {
     const card = new Cutout(height, o);
@@ -451,14 +456,14 @@ export class DepthStage extends Stage {
     return sun;
   }
   /** Set each frame before projecting any reaches or anchors. */
-  view(from: XYZ, at: XYZ, fov = 34) {
+  view(from: Position, at: Position, fov = 34) {
     const eye = this.eye;
     if (eye.fov !== fov) {
       eye.fov = fov;
       eye.updateProjectionMatrix();
     }
-    eye.position.set(...from);
-    eye.lookAt(...at);
+    setPoint(eye.position, from);
+    eye.lookAt(setPoint(this.lookDir, at));
     eye.updateMatrixWorld();
     const d = eye.getWorldDirection(this.lookDir);
     const yaw = d.x * d.x + d.z * d.z < 1e-12 ? 0 : Math.atan2(-d.x, -d.z);
