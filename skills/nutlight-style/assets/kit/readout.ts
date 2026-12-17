@@ -233,6 +233,119 @@ export function paintReadout(c: C2, R: Rig, w: number, h: number, o: ReadoutOpti
   c.restore();
 }
 
+/** A wide instrument in 0..w and 0..h. Give the centre to a project
+ * drawing in a square from -1 to +1. Rails, insets and indicators
+ * keep the same light as the console even when the subject changes. */
+export function paintTelemetry(
+  c: C2,
+  R: Rig,
+  w: number,
+  h: number,
+  o: {
+    draw?: (c: C2) => void;
+    light?: string;
+    levels?: readonly number[];
+    seed?: number;
+  } = {}
+) {
+  if (!(w > 0 && h > 0)) return;
+  const k = R.c,
+    col = o.light ?? k.holo,
+    white = mixs(k.paper, col, 0.31),
+    warm = k.windowWarm;
+  const seed = o.seed ?? 37;
+  const ink = (x: number, y: number, w: number, h: number, color: string, opacity = 1) => {
+    c.fillStyle = css(color, opacity);
+    c.fill(rr(x, y, w, h, Math.min(w, h, 7) * 0.32));
+  };
+  c.save();
+  c.clip(rr(0, 0, w, h, 0));
+  c.scale(w / 490, h / 275);
+  const grid = css(col, 0.139);
+  c.fillStyle = grid;
+  for (let i = 0; i < 18; i++) c.fillRect(11 + i * 27, 19, 1.1, 230);
+  for (let i = 0; i < 9; i++) c.fillRect(12, 28 + 26 * i, 466, 1.2);
+  const pane = (x: number, y: number, w: number, h: number) => {
+    c.strokeStyle = css(col, 0.52);
+    c.lineWidth = 1.64;
+    c.stroke(rr(x, y, w, h, 7));
+    ink(x, y, w, h, k.screen, 0.29);
+  };
+  pane(19, 48, 72, 176);
+  pane(390, 46, 84, 178);
+  for (let i = 0; i < 7; i++) {
+    ink(30, 62 + i * 12, 20 + 32 * hash(i, seed), 3.6, i % 5 ? col : white, 0.5 + 0.5 * hash(seed + 2, i));
+    ink(405, 137 + i * 11, 21 + 33 * hash(i, seed + 1), 4, i === 4 ? warm : col, 0.79);
+  }
+  const levels = o.levels ?? [0.4, 0.68, 0.61, 1, 0.7, 0.95, 0.83];
+  for (let i = 0; i < levels.length; i++) {
+    const x = 52 / levels.length;
+    const h = Math.max(1, clamp(levels[i]!) * 68);
+    ink(31 + i * x, 213 - h, 0.68 * x, h, i === 4 ? white : i === 0 ? warm : col);
+  }
+  for (let i = 0; i < 5; i++) {
+    ink(20 + i * 12, 240, 9, 12, i === 3 ? white : col, 0.82);
+    ink(421, 20 + i * 7, 45, 2.3, col, 0.31);
+  }
+  ink(21, 18, 107, 14, warm);
+  ink(134, 18, 33, 14, warm);
+  ink(175, 18, 71, 5, col, 0.72);
+  ink(175, 28, 36, 3.2, white, 0.84);
+  for (let i = 0; i < 31; i++) {
+    ink(83 + 9.7 * i, 243, 5.6, 9.6, i % 7 === 1 ? warm : i % 4 === 0 ? white : col, 0.29 + 0.71 * hash(i + 66, seed));
+  }
+  ink(389, 243, 88, 5, warm);
+  c.strokeStyle = col;
+  c.lineWidth = 2.2;
+  c.stroke(ell(432, 88, 27, 27));
+  c.fillStyle = css(col, 0.87);
+  c.fill(ell(432, 88, 9, 9));
+  c.beginPath();
+  c.arc(432, 88, 19, 3.91, 8.62);
+  c.stroke();
+  c.save();
+  c.translate(239, 138);
+  c.scale(109, 109);
+  if (o.draw) o.draw(c);
+  else {
+    const lens = c.createRadialGradient(-0.074, -0.04, 0.021, 0.031, 0.011, 0.288);
+    lens.addColorStop(0, k.paper);
+    lens.addColorStop(0.61, col);
+    lens.addColorStop(1, mixs(k.screen, col, 0.21));
+    pool(c, 0, 0, 0.95, 0.88, col, 0.68);
+    c.rotate(-0.377);
+    c.lineWidth = 0.015;
+    for (let i = 0; i < 4; i++) {
+      const r = 0.492 + i * 0.236,
+        b = 0.48 * r;
+      c.strokeStyle = i === 2 ? col : css(col, 0.7);
+      c.stroke(ell(0, 0, r, b));
+      const a = 4.38 + i * 1.921 + hash(i, seed);
+      const x = r * Math.cos(a),
+        y = b * Math.sin(a);
+      c.fillStyle = i % 3 ? white : warm;
+      c.fill(ell(x, y, i === 3 ? 0.115 : 0.066, i === 3 ? 0.115 : 0.066));
+    }
+    c.fillStyle = lens;
+    c.fill(ell(0, 0, 0.27, 0.27));
+    c.save();
+    c.clip(ell(0, 0, 0.27, 0.27));
+    c.fillStyle = css(k.screen, 0.29);
+    c.fill(
+      new Path2D(
+        'M-.4 -.08 L-.12 -.13 Q-.05 -.08 -.019 -.1 L.04 -.008 L-.17 .122 L-.28 .064Z M.22 -.11 Q-.22 .035 .021 .31 L.35 .31Z'
+      )
+    );
+    c.restore();
+    c.strokeStyle = white;
+    c.stroke(ell(0, 0, 0.27, 0.27));
+    c.lineWidth = 0.011;
+    c.stroke(ell(0, 0, 0.34, 0.122));
+  }
+  c.restore();
+  c.restore();
+}
+
 export interface PanelOptions extends ReadoutOptions {
   tint?: string;
   /** Extra veil of the tint behind the diagram, from 0 to 1. */
@@ -300,7 +413,92 @@ export class Panel {
   }
 }
 
+export interface OrbitOptions {
+  /** Orbit radius relative to the object at the centre. */
+  radius?: number;
+  /** Tilt above edge-on, and the direction of the long axis, in radians. */
+  tilt?: number;
+  roll?: number;
+  /** Angle at t=0 and radians per second. Negative rates reverse travel. */
+  phase?: number;
+  rate?: number;
+  /** Number of equally spaced lights. Zero draws just the path. */
+  marks?: number;
+  light?: string;
+}
+
+/** A ring for a projection, planet or illustration. Pass t in seconds.
+ * Its two halves let the middle drawing hide the far arc and markers.
+ * Keep the instance on the scene. Only the positions change per frame. */
+export class Orbit {
+  private readonly radius: number;
+  private readonly phase: number;
+  private readonly rate: number;
+  private readonly marks: number;
+  private readonly light?: string;
+  private readonly u: Pt;
+  private readonly v: Pt;
+  private readonly z: number;
+  private readonly half: Pt[] = [];
+  private readonly points: Pt[] = [];
+
+  constructor(o: OrbitOptions = {}) {
+    this.radius = o.radius ?? 1.43;
+    this.phase = o.phase ?? 0;
+    this.rate = o.rate ?? 0.93;
+    this.marks = Math.max(0, Math.floor(o.marks ?? 1));
+    if (!Number.isFinite(this.marks)) throw Error('Give a finite number of orbit markers');
+    this.light = o.light;
+    const a = o.roll ?? -0.24,
+      b = clamp(o.tilt ?? 0.36, -Math.PI / 2, Math.PI / 2);
+    this.u = [Math.cos(a), Math.sin(a)];
+    this.v = [-this.u[1] * Math.sin(b), this.u[0] * Math.sin(b)];
+    this.z = Math.cos(b);
+    for (let i = 0; i <= 48; i++) {
+      this.half.push(this.local((i * Math.PI) / 48));
+      this.points.push([0, 0]);
+    }
+  }
+  private local(a: number): Pt {
+    const x = this.radius * Math.cos(a),
+      y = this.radius * Math.sin(a);
+    return [this.u[0] * x + this.v[0] * y, this.u[1] * x + this.v[1] * y];
+  }
+  /** A mark that a hand, camera or signal can follow. z grows toward us. */
+  at(x: number, y: number, r: number, t: number, i = 0) {
+    const a = t * this.rate + this.phase + (i * TAU) / Math.max(1, this.marks);
+    const p = this.local(a);
+    return { x: x + r * p[0], y: y + r * p[1], z: r * this.radius * this.z * Math.sin(a) };
+  }
+  draw(st: Stage, R: Rig, x: number, y: number, r: number, t: number, side: 'far' | 'near', o: DrawOpts = {}) {
+    const alpha = o.alpha ?? 1;
+    if (!(r > 0 && alpha > 0)) return;
+    const front = side === 'near',
+      d = front ? r : -r;
+    for (let i = 0; i < this.points.length; i++) {
+      const p = this.points[i]!,
+        q = this.half[i]!;
+      p[0] = x + d * q[0];
+      p[1] = y + d * q[1];
+    }
+    const col = this.light ?? R.c.holo,
+      width = Math.max(0.8, r * 0.011);
+    st.line(this.points, width, col, { ...o, alpha: alpha * 0.84, add: 0.67, gain: 1.72, fillet: false });
+    for (let i = 0; i < this.marks; i++) {
+      const p = this.at(x, y, r, t, i);
+      if (front !== p.z >= 0) continue;
+      const s = Math.max(2, r * 0.054);
+      st.glow(p.x, p.y, s * 4.2, col, { ...o, alpha: alpha * 0.7 });
+      st.disc(p.x, p.y, s * 1.58, col, { ...o, alpha: alpha * 0.57 });
+      st.ring(p.x, p.y, s * 1.74, width, col, { ...o, add: 0.5, gain: 2 });
+      st.disc(p.x, p.y, s * 0.78, R.c.paper, { ...o, gain: 1.45 });
+    }
+  }
+}
+
 export interface ProjectionOptions extends DrawOpts {
+  /** Motion and occlusion around the projected subject. */
+  orbits?: readonly Orbit[];
   /** 0 off, 1 fully extended. Height is from the lamp to the centre. */
   open?: number;
   height?: number;
@@ -365,6 +563,7 @@ export function drawProjection(st: Stage, R: Rig, x: number, y: number, r: numbe
     });
   }
   st.glow(x, cy, 2.1 * radius, color, { ...layer, alpha: power * 0.31 });
+  if (o.orbits) for (const path of o.orbits) path.draw(st, R, x, cy, radius, t, 'far', layer);
   if (o.draw) o.draw(x, cy, radius, layer);
   else
     st.planet(x, cy, radius, {
@@ -390,6 +589,7 @@ export function drawProjection(st: Stage, R: Rig, x: number, y: number, r: numbe
       light: [-0.45, -0.49, 0.51],
       seed: o.seed ?? 3,
     });
+  if (o.orbits) for (const path of o.orbits) path.draw(st, R, x, cy, radius, t, 'near', layer);
   return source;
 }
 

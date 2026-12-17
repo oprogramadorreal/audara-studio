@@ -18,6 +18,10 @@ export interface WorktopOptions {
   /** Front apron below the top. Omit for a slab on its own. */
   cabinet?: number;
   light?: boolean;
+  /** Light spilling onto the surface. The lip stays in shade. */
+  wash?: string;
+  /** Inlays and reflections in the plane of the top. Origin at its centre. */
+  surface?: (c: C2, w: number, h: number) => void;
 }
 
 /** Origin of a prop resting at (u,v) on this top. (0,0) is the rear
@@ -129,6 +133,20 @@ export function paintWorktop(c: C2, R: Rig, w: number, o: WorktopOptions = {}) {
   for (const q of [0.07, 0.12, 0.88, 0.91]) {
     c.fillStyle = css(k.paper, 0.16);
     c.fillRect((q - 0.5) * w, -d, 0.012 * w, d * 2);
+  }
+  if (o.wash) {
+    c.fillStyle = lgrad(c, -w * 0.5, 0, w * 0.5, 0, [
+      [0, css(o.wash, 0.23)],
+      [0.18, css(o.wash, 0.47)],
+      [0.64, css(o.wash, 0.88)],
+      [1, css(o.wash, 0.19)],
+    ]);
+    c.fillRect(-0.5 * w, -d, w, 2 * d);
+  }
+  if (o.surface) {
+    c.save();
+    o.surface(c, w, 2 * d);
+    c.restore();
   }
   c.strokeStyle = css(k.paper, 0.52);
   c.lineWidth = 0.11 * t;

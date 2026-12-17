@@ -308,6 +308,17 @@ Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live d
   wrist points from its mounting. `paintDome` sits on its baseline and takes
   `inside(c)` under the long ribs. In that callback the dome is 2 units wide and
   1.12 high, with the origin under its centre.
+- `paintTelemetry(c,R,w,h,{levels,draw})` fills a wide display with rails and gauges. The drawing
+  in the middle takes a square from −1 to 1 on each axis. `paintReadout(c,R,w,h,{diagram,values})`
+  draws one of `bars`, `pie`, `network`, `wire`, `warning`, `orbit`, `code`. For a live prop on a desk,
+  `paintWorktop(c,R,w,{depth,shift,wash,surface})` takes light on the top and a drawing in its plane,
+  centred at (0,0). `worktopPoint(w,u,v,options)` places upright props on that surface. (0,0) is the back left.
+- `drawProjection(st,R,x,y,r,t,{open,draw,orbits})` lifts an image from a lamp at (x,y). In `draw(x,y,r,layer)`
+  pass the layer options to your own drawing. `projectionAt(R,x,y,r,options)` gives the light for actors.
+  Each `new Orbit({radius:1.5,tilt:.4,roll:-.1,rate:.6,marks:2})` draws around the projected subject.
+  Keep it on the scene. At the centre (cx,cy) and current radius r, `orbit.at(cx,cy,r,t,i)` gives a mark
+  to follow, such as one end of a `Flight`. Around a different subject, call `orbit.draw(st,R,cx,cy,r,t,'far')`,
+  draw the subject, then draw the `'near'` half. These orbits are illustrations on the 2D stage.
 - In a window or on the open ground, `paintScree(c,R,w,h,{rock,base,lit,seed})`
   scatters receding stones across a plane. Start at the upper left. Use
   `clear(x,y,width)` to leave a road open and `stone(c,w,h,seed)` to replace

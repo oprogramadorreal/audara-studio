@@ -99,7 +99,7 @@ const close = (actual: number, expected: number, tol = 1e-6) =>
 // A projection can carry an arbitrary custom drawing. The source,
 // face and readout stay together through the whole extension.
 {
-  const {drawProjection,projectionAt} = await import(path.join(dir, 'kit/readout.ts'));
+  const {drawProjection,projectionAt,Orbit} = await import(path.join(dir, 'kit/readout.ts'));
   const R=rig('dusk');
   let calls=0,planet;
   const mark=()=>{calls++};
@@ -119,6 +119,34 @@ const close = (actual: number, expected: number, tol = 1e-6) =>
   }
   const light=drawProjection(st,R,31,201,75,2);
   assert.deepEqual(planet,[light.x,light.y,75,R.c.paper]);
+
+  // Light positions use the same plane as the two arc drawings.
+  // Check visibility, perspective-independent timing and random seeks.
+  for (const tilt of [-.47,0,.341,1.46]) {
+    const roll=.613, end=2*Math.PI/.79;
+    const orbit=new Orbit({radius:1.4,phase:.37,tilt,roll,rate:-.79,marks:2});
+    const at=(t,i)=>orbit.at(light.x,light.y,75,t,i);
+    const test=at(.625,0);
+    for (let j=240;j>=0;j--) {
+      const t=end*j/240,p=at(t,0),q=at(t,1);
+      close(Math.hypot(p.x-light.x,p.y-light.y,p.z),105);
+      close(p.x+q.x,light.x*2);close(p.y+q.y,light.y*2);close(p.z+q.z,0);
+      let near=false;
+      const nodes=[],lines=[];
+      const marks={...st,
+        line(points){lines.push([near, ...points[0],...points.at(-1)])},
+        disc(x,y){nodes.push([near,x,y])},
+      };
+      drawProjection(marks,R,31,201,75,t,{orbits:[orbit],draw:()=>{near=true}});
+      const [a,b]=p.z<0?[p,q]:[q,p];
+      assert.deepEqual(nodes,[[false,a.x,a.y],[false,a.x,a.y],[true,b.x,b.y],[true,b.x,b.y]]);
+      assert.equal(lines.length,2);
+      assert.ok(!lines[0][0] && lines[1][0]);
+      close(lines[0][1],lines[1][3]);close(lines[0][2],lines[1][4]);
+      close(lines[0][3],lines[1][1]);close(lines[0][4],lines[1][2]);
+    }
+    assert.deepEqual(at(.625,0),test);
+  }
 }
 
 // A move can spend most of its time slowing down and still join at
