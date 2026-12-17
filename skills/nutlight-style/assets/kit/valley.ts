@@ -541,6 +541,8 @@ export interface HillsideOptions {
   tree?: 'left' | 'right' | false;
   forest?: boolean;
   rocks?: boolean;
+  /** Backlight from the painted disc. 0 turns it off. */
+  sunlight?: number;
   /** Multiplier for the wildflowers. */
   flowers?: number;
   seed?: number;
@@ -569,6 +571,7 @@ export class Hillside {
   private side: number;
   private angle: number;
   private dusk: boolean;
+  private sunlight: number;
   private blades: { x: number; y: number; rot: number; scale: number; phase: number }[] = [];
   constructor(R: Rig, o: HillsideOptions = {}) {
     const k = R.c,
@@ -577,6 +580,8 @@ export class Hillside {
       res = o.res ?? 1;
     // Bright indoor and morning rigs inherit the night field colours.
     this.dusk = R.rig === 'golden';
+    this.sunlight = o.sunlight ?? (this.dusk ? 1 : 0.48);
+    if (!(this.sunlight >= 0 && this.sunlight <= 1)) throw Error('Set sunlight between 0 and 1');
     this.gleam = mixs(k.waterLit, k.sun, 0.49);
     this.key = mixs(k.windowWarm, k.sunEdge, 0.624);
     const day = R.night < 0.48;
@@ -695,6 +700,20 @@ export class Hillside {
               });
               c.restore();
             }
+          c.save();
+          // An open pan can expose the shadowed slope between
+          // the crowns and the nearest pines.
+          c.translate(0, 269);
+          c.transform(1, 0.106, 0, 1, 0, 0);
+          paintPines(c, 1564, 263, {
+            seed: seed + 971,
+            n: 63,
+            base: mixs(a, k.leafMid, 0.52),
+            lit: mixs(k.leafWarm, k.field, 0.51),
+            litK: 0.68,
+            hr: [101, 224],
+          });
+          c.restore();
           c.save();
           c.translate(0, 349);
           paintPines(c, 2380, 385, {
@@ -844,20 +863,24 @@ export class Hillside {
       this.floor(x),
       { ...pose, grade: this.slope * (o.face ?? 1) },
       {
-        tint: this.dusk ? [0.638, 0.674, 0.562] : undefined,
+        tint: this.dusk
+          ? [0.638, 0.674, 0.562]
+          : this.sun
+            ? [1 - 0.24 * this.sunlight, 1 - 0.205 * this.sunlight, 1 - 0.32 * this.sunlight]
+            : undefined,
         light: this.dusk ? { rim: 0.62 } : undefined,
         sources:
-          this.dusk && this.sun
+          this.sunlight && this.sun
             ? [
                 {
                   ...this.sun,
                   r: 3470,
                   depth: 5.28,
                   near: 0.83,
-                  wash: 0.554,
+                  wash: 0.554 * this.sunlight,
                   width: 7.5,
                   color: this.key,
-                  rim: 3.28,
+                  rim: 3.28 * this.sunlight,
                   backlight: true,
                 },
               ]
