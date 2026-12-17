@@ -1732,6 +1732,7 @@ export function furTones(f: FurPalette): FurTones {
     cream: f.cream, creamLit: mixs(f.cream, f.glint, 0.25), creamPlane: f.creamShade,
   };
 }
+const FUR_LIGHT = { alpha: .58, fade: .45 };
 /** A fur mass shaded the way the references shade one: `shape` filled with the mid tone under a gentle drift (a hair
  * lighter at y0, a hair darker at y1; `drift` scales it, and it is never a glow), then its planes as crisp shapes
  * clipped to it: `planes` in the shadow tone, `lits` in the light tone, `creases` in the deep tone, in that order. */
@@ -1739,7 +1740,7 @@ export function furMass(c: C2, f: FurPalette, shape: Path2D, y0: number, y1: num
   const T = furTones(f), k = o.drift ?? 1;
   c.save();
   c.fillStyle = T.mid; c.fill(shape); c.clip(shape);
-  gradL(c, 0, y0, 0, y1, [[0, css(f.light, 0.58 * k)], [0.45, css(f.light, 0)], [0.5, css(f.shade, 0)], [1, css(f.shade, 0.78 * k)]]);
+  gradL(c, 0, y0, 0, y1, [[0, css(f.light, FUR_LIGHT.alpha * k)], [FUR_LIGHT.fade, css(f.light, 0)], [0.5, css(f.shade, 0)], [1, css(f.shade, 0.78 * k)]]);
   for (const p of o.planes ?? []) { c.fillStyle = T.plane; c.fill(p); }
   for (const p of o.lits ?? []) { c.fillStyle = T.lit; c.fill(p); }
   for (const p of o.creases ?? []) { c.fillStyle = T.crease; c.fill(p); }
@@ -2386,7 +2387,7 @@ function wedge(a: Pt, m: Pt, b: Pt, w: number, k = 0.45): Path2D {
 }
 /** The body's drift, top to bottom (rig units from the seat point): every fur mass that lies on the body at rest takes
  * the same one, so a haunch drawn over the torso shows no seam where their edges meet. */
-const BODY_Y: [number, number] = [-236, 14];
+const BODY_Y: [number, number] = [-236, 14], BACK_Y: [number, number] = [-248, 14];
 const BODY_DRIFT = 1;
 
 /** The body from the side (facing right), its origin the seat point (the floor 16 under it): ONE pear, torso and
@@ -2490,7 +2491,7 @@ function paintBack(c: C2, f: FurPalette, slim: number) {
   // under the rump
   // (a crescent inside the back's far side, the far edge itself left in the fur's tone: bodyBackCore)
   const far = S([[-30, -252], [-48, -214], [-66, -160], [-72, -100], [-66, -50], [-44, -18], [-10, -4], [30, 2], [30, 30], [-150, 30], [-150, -14], [-97, -44], [-99, -84], [-98, -116], [-87, -164], [-60, -206], [-36, -234]]);
-  furMass(c, f, body, -248, 14, { planes: [far], drift: BODY_DRIFT });
+  furMass(c, f, body, BACK_Y[0], BACK_Y[1], { planes: [far], drift: BODY_DRIFT });
   c.save(); c.clip(body);
   // the top of the shoulder the arm grows from, catching the light
   c.fillStyle = T.lit; c.fill(S([[60, -246], [84, -230], [104, -200], [117, -166], [108, -168], [96, -196], [78, -220], [58, -234]]));
@@ -3767,7 +3768,8 @@ function paintSleeve(
   out: number,
   part: number,
   shoulder?: SqView,
-  quarter = 0
+  quarter = 0,
+  torso?: { hipRoll: number; bow: number; sy: number }
 ) {
   const T = furTones(f),
     mid = suit ? GEAR.suitLit : T.mid;
@@ -3809,6 +3811,8 @@ function paintSleeve(
   // On a reach toward the viewer the projected forearm can be
   // shorter than its width. Fade the returning tuft and its glint
   // together, before they can draw a circle around the elbow.
+  const folded = -((ex - x) * (wx - ex) + (ey - y) * (wy - ey)) / Math.max(1, l1 * l2);
+  const cross = ((ex - x) * (wy - ey) - (ey - y) * (wx - ex)) / Math.max(1, l1 * l2);
   const rest = 1 - smootherstep(0, .8 * r, out * (wx - x));
   const roll = front ? lerp(.17 + .83 * rest, 1, smootherstep(.85 * r, 1.46 * r, l2)) : 1;
   c.save();
@@ -3858,7 +3862,6 @@ function paintSleeve(
     const turn = smootherstep(0.46, 1.12, q / Math.max(1e-6, l1 + l2));
     // The bright edge rides along the outside of the same outline.
     c.save();
-    const folded = -((ex - x) * (wx - ex) + (ey - y) * (wy - ey)) / Math.max(1, l1 * l2);
     // When the forearm turns up inside the elbow, the upper
     // arm blocks the rim light. Keep the dark return continuous.
     const edge = roll * (1 - smootherstep(.27, .8, folded) * smootherstep(.06, .47, (ey - wy) / Math.max(1, l2)));
@@ -3913,7 +3916,6 @@ function paintSleeve(
     // Where a paw folds over the breast, the light catches the tuft
     // on the inside turn. Taper it along the forearm and let it die
     // away as the arm opens, without a line across the hinge.
-    const cross = ((ex - x) * (wy - ey) - (ey - y) * (wx - ex)) / Math.max(1, l1 * l2);
     const crest = smootherstep(-.58, 0.19, folded) * smootherstep(0.14, 0.68, Math.abs(cross))
       * (front ? (.67 + .18 * tucked) * roll : 1);
     if (crest > 0) {
@@ -4023,15 +4025,46 @@ function paintSleeve(
       c.fill(new Path2D('M-38 13 Q-9 2 38 -18 V-61 H-38Z'));
       c.restore();
     }
-  } else if (shoulder) {
-    // Continue the torso's colour over the upper arm, including
-    // the edge that crosses the cream. The arm stays opaque.
-    // The shoulder on a seated back sits lower in the wash of light
-    // on the pear. Let the shadow start under the arm.
-    const fur = mixs(T.mid, f.light, shoulder === 'back' ? .161 : .258);
-    gradE(c,x - 11,y - 9,63,58,[
-      [0,fur], [.53,css(fur,.999)], [.8,css(T.mid,.4)], [1,css(T.mid,0)],
+  } else if (shoulder && torso) {
+    // Pick up the same top light as furMass. Its falloff across
+    // the root turns with the ribcage. Keep the cream underneath
+    // covered as the upper arm leaves the shoulder.
+    const back = shoulder === 'back';
+    // Near this row, bending the front of the torso shortens
+    // its surface and turns the key with the local tangent.
+    const rise = Math.max(.76, torso.sy - torso.bow * (back ? .22 : .13));
+    c.save();
+    c.translate(x, y);
+    c.rotate(torso.hipRoll + torso.bow * .58);
+    gradE(c, -12, -4, 65, 61, [
+      [0, T.mid], [.57, T.mid], [.8,css(T.mid,.4)], [1,css(T.mid,0)],
     ]);
+    const [top, bottom] = back ? BACK_Y : BODY_Y;
+    const depth = (bottom - top) * FUR_LIGHT.fade;
+    const root = (back ? SK.shoulderBack : SK.shoulderN)[1] - top;
+    const h = 31 + rise * (depth - root);
+    gradE(c, -13, -31, 81, h, [
+      [0, css(f.light,FUR_LIGHT.alpha * h / (rise * depth))], [1,css(f.light,0)],
+    ]);
+    c.restore();
+  }
+  // On a tight return the forearm overlaps the upper arm.
+  // Taper its shadow short of both joints, still inside the
+  // continuous hull. It fades before the bend changes sides.
+  if (shoulder && !front && l2) {
+    const fold = smootherstep(.073, .63, folded) * smootherstep(.01, .42, Math.abs(cross));
+    if (fold) {
+      c.translate(wx, wy);
+      c.rotate(arm.a2);
+      c.scale(1, Math.sign(cross));
+      c.globalAlpha *= fold;
+      const u = knots[m]!.r, shade = new Path2D();
+      shade.moveTo(.65*u, .596*u);
+      shade.bezierCurveTo(-.36*l2, 1.01*u, -.53*l2, .77*r, -.797*l2, .23*r);
+      shade.bezierCurveTo(-.64*l2, .839*r, -.17*l2, 1.6*u, .65*u, .596*u);
+      c.fillStyle = css(T.crease, .374);
+      c.fill(shade);
+    }
   }
   // Follow the inside of the forearm, including the few units
   // that turn in front of the shoulder as the paw comes to rest.
@@ -5428,7 +5461,7 @@ export class Squirrel {
         const arm = st.redraw(208, 208, 104, 104, this.res, c => {
           c.scale(1 / scale, 1 / scale); c.translate(-x, -y);
           const joint = paintSleeve(c, this.spec.fur, !!g.suit, A, K, front, out, part,
-            (front || out > 0) && !g.suit && !g.vest && (back ? P2.back : P2.body) && part !== 2 ? view : undefined, R.quarter);
+            (front || out > 0) && !g.suit && !g.vest && (back ? P2.back : P2.body) && part !== 2 ? view : undefined, R.quarter, R);
           if (front && !g.suit && part !== 2 && P2.front && P2.body) {
             const { shift, top, rise, fall } = shoulderShift(K, joint, out, this.slim, R, !!g.vest);
             if (shift > -185 * this.slim) {
@@ -5471,7 +5504,7 @@ export class Squirrel {
             }
           }
         }, undefined, [this, front, out, part, k, ...A.sh, ...A.elbow, ...A.wrist, A.aPaw, A.hang,
-          R.quarter, ...R.root, R.lean, R.sy, !!P2.front, !!P2.body, back], part === 2 ? 'visible' : true);
+          R.quarter, ...R.root, R.lean, R.sy, R.bow, !!P2.front, !!P2.body, back], part === 2 ? 'visible' : true);
         return { arm, x, y, scale };
       }
       return null;
