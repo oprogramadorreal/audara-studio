@@ -125,16 +125,17 @@ function skin(arts: Art[]) {
   return g;
 }
 
-// One depth band. The originals keep their parents, sockets and
-// visibility. Keep the entire band in depth order. Drawing each
-// variation separately loses the colour behind antialiased edges.
-type Copy = { piece: Piece; z: number; slot: number };
+// The originals keep their parents, sockets and visibility. Draw each
+// sheet in depth order. If a character walks through the group, a
+// single sort key would put every soft leaf edge over (or behind)
+// them. Split at the current camera depth of each such drawing.
+type Copy = { piece: Piece; z: number; band: number; slot: number };
 class PaperBatch {
-  readonly mesh: THREE.InstancedMesh | THREE.BatchedMesh;
+  readonly bands: { mesh: THREE.InstancedMesh | THREE.BatchedMesh; active: Copy[] }[] = [];
   private list: Copy[];
-  private active: Copy[] = [];
   private sphere = new THREE.Sphere();
-  constructor(pieces: readonly Piece[]) {
+  private cuts: { mesh: THREE.Mesh; z: number }[];
+  constructor(pieces: readonly Piece[], through: readonly (Cutout | THREE.Mesh)[]) {
     const first = pieces[0];
     if (
       !first ||
@@ -149,75 +150,98 @@ class PaperBatch {
       )
     )
       throw Error('Batch distinct solid drawings on one texture with the same order and shadow settings');
-    const shapes = new Set(pieces.map((p) => p.geometry));
-    if (shapes.size === 1) {
-      const mesh = (this.mesh = new THREE.InstancedMesh(first.geometry, first.material, pieces.length));
-      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      this.list = pieces.map((piece) => ({ piece, z: 0, slot: 0 }));
-    } else {
-      // Each sheet cell has its own quad, pivot and UVs. BatchedMesh
-      // keeps the material and shadow path and sorts across cells.
-      const mesh = (this.mesh = new THREE.BatchedMesh(pieces.length, 4 * shapes.size, 6 * shapes.size, first.material));
-      const ids = new Map([...shapes].map((g) => [g, mesh.addGeometry(g)]));
-      this.list = [...pieces]
-        .sort((a, b) => a.id - b.id)
-        .map((piece) => ({
-          piece,
-          z: 0,
-          slot: mesh.addInstance(ids.get(piece.geometry)!),
-        }));
+    this.cuts = through.map((p) => ({ mesh: p instanceof Cutout ? p.mesh : p, z: 0 }));
+    if (new Set(this.cuts.map((p) => p.mesh)).size !== this.cuts.length) throw Error('List each visitor just once');
+    for (const { mesh } of this.cuts) {
+      if (mesh.renderOrder !== first.renderOrder || mesh.layers.mask !== 1 || pieces.includes(mesh as Piece))
+        throw Error('Give the group and each separate visitor the same draw order');
+      if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
     }
-    this.mesh.boundingSphere = new THREE.Sphere();
-    this.mesh.renderOrder = first.renderOrder;
-    this.mesh.castShadow = first.castShadow;
+    const shapes = new Set(pieces.map((p) => p.geometry));
+    this.list = [...pieces].sort((a, b) => a.id - b.id).map((piece) => ({ piece, z: 0, band: -1, slot: 0 }));
+    for (let i = 0; i <= through.length; i++) {
+      let mesh: THREE.InstancedMesh | THREE.BatchedMesh;
+      if (shapes.size === 1) {
+        mesh = new THREE.InstancedMesh(first.geometry, first.material, pieces.length);
+        mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      } else {
+        // Each cell has its own quad, pivot and UVs. Reserve once so
+        // an entire flock can pass the same subject without reallocating.
+        const sheet = new THREE.BatchedMesh(pieces.length, 4 * shapes.size, 6 * shapes.size, first.material);
+        const ids = new Map([...shapes].map((g) => [g, sheet.addGeometry(g)]));
+        for (const item of this.list) {
+          item.slot = sheet.addInstance(ids.get(item.piece.geometry)!);
+          sheet.setVisibleAt(item.slot, false);
+        }
+        mesh = sheet;
+      }
+      mesh.boundingSphere = new THREE.Sphere();
+      mesh.renderOrder = first.renderOrder;
+      mesh.castShadow = first.castShadow;
+      this.bands.push({ mesh, active: [] });
+    }
     for (const g of shapes) if (!g.boundingSphere) g.computeBoundingSphere();
     for (const p of pieces) p.layers.disableAll();
   }
+  private depth(piece: THREE.Mesh, m: number[]) {
+    piece.updateWorldMatrix(true, false);
+    this.sphere.copy(piece.geometry.boundingSphere!).applyMatrix4(piece.matrixWorld);
+    const { x, y, z } = this.sphere.center;
+    return x * m[2]! + y * m[6]! + z * m[10]!;
+  }
   update(world: THREE.Scene, eye: THREE.Camera) {
-    const { mesh, sphere, active } = this,
-      m = eye.matrixWorldInverse.elements;
-    const bounds = mesh.boundingSphere!.makeEmpty();
-    const sheet = mesh instanceof THREE.BatchedMesh ? mesh : undefined;
-    active.length = 0;
+    const m = eye.matrixWorldInverse.elements;
+    for (const { mesh, active } of this.bands) {
+      mesh.boundingSphere!.makeEmpty();
+      active.length = 0;
+    }
+    for (const cut of this.cuts) cut.z = this.depth(cut.mesh, m);
+    if (this.cuts.length > 1) this.cuts.sort((a, b) => a.z - b.z);
     for (const item of this.list) {
-      const piece = item.piece;
+      const { piece, slot } = item;
       let p: THREE.Object3D | null = piece;
       while (p && p.visible && p !== world) p = p.parent;
-      sheet?.setVisibleAt(item.slot, p === world);
-      if (p !== world) continue;
-      piece.updateWorldMatrix(true, false);
-      sphere.copy(piece.geometry.boundingSphere!).applyMatrix4(piece.matrixWorld);
-      bounds.union(sphere);
-      if (sheet) sheet.setMatrixAt(item.slot, piece.matrixWorld);
-      else {
-        const { x, y, z } = sphere.center;
-        item.z = x * m[2] + y * m[6] + z * m[10];
-        active.push(item);
+      let i = -1;
+      if (p === world) {
+        item.z = this.depth(piece, m);
+        i = 0;
+        while (i < this.cuts.length && item.z > this.cuts[i]!.z) i++;
       }
+      if (i !== item.band) {
+        const old = this.bands[item.band]?.mesh;
+        if (old instanceof THREE.BatchedMesh) old.setVisibleAt(slot, false);
+        item.band = i;
+      }
+      if (i < 0) continue;
+      const { mesh, active } = this.bands[i]!;
+      mesh.boundingSphere!.union(this.sphere);
+      if (mesh instanceof THREE.BatchedMesh) {
+        mesh.setVisibleAt(slot, true);
+        mesh.setMatrixAt(slot, piece.matrixWorld);
+      } else active.push(item);
     }
-    if (mesh instanceof THREE.BatchedMesh) {
-      mesh.visible = !bounds.isEmpty();
-      return;
+    for (const { mesh, active } of this.bands) {
+      mesh.visible = !mesh.boundingSphere!.isEmpty();
+      if (mesh instanceof THREE.BatchedMesh || !mesh.visible) continue;
+      mesh.count = active.length;
+      active.sort((a, b) => a.z - b.z || a.piece.id - b.piece.id);
+      for (let i = 0; i < mesh.count; i++) mesh.setMatrixAt(i, active[i]!.piece.matrixWorld);
+      mesh.instanceMatrix.needsUpdate = true;
     }
-    mesh.count = active.length;
-    mesh.visible = mesh.count > 0;
-    if (!mesh.visible) return;
-    active.sort((a, b) => a.z - b.z || a.piece.id - b.piece.id);
-    for (let i = 0; i < mesh.count; i++) mesh.setMatrixAt(i, active[i]!.piece.matrixWorld);
-    mesh.instanceMatrix.needsUpdate = true;
   }
 }
 
 export class DepthStage extends Stage {
   private batches: PaperBatch[] = [];
   /** Submit copies of one drawing or sheet together, e.g. a flock in
-   * front of hills and behind a window. Call once. Use place alone
-   * for individual panes or a figure passing through other glass. */
-  batch(pieces: readonly Piece[]) {
+   * front of hills and behind a window. List any individual visitors
+   * who pass through the group. Each costs one extra batch. Use
+   * place alone for glass. Call once. */
+  batch(pieces: readonly Piece[], through: readonly (Cutout | THREE.Mesh)[] = []) {
     for (const p of pieces) if (!this.placedArt.has(p.geometry)) throw Error('Batch art from place() on this stage');
-    const batch = new PaperBatch(pieces);
+    const batch = new PaperBatch(pieces, through);
     this.batches.push(batch);
-    this.world.add(batch.mesh);
+    for (const { mesh } of batch.bands) this.world.add(mesh);
   }
   private stock: { arts: Art[]; geometry: THREE.BoxGeometry; paint: Paint | Paint[] }[] = [];
   readonly world = new THREE.Scene();
@@ -717,7 +741,7 @@ export class DepthStage extends Stage {
     }
   }
   override dispose() {
-    for (const batch of this.batches) batch.mesh.dispose();
+    for (const batch of this.batches) for (const { mesh } of batch.bands) mesh.dispose();
     for (const mirror of this.mirrors) mirror.dispose();
     for (const card of this.cards) card.dispose(false);
     for (const g of this.pieces.values()) g.dispose();

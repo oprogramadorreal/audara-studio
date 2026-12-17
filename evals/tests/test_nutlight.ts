@@ -2019,6 +2019,9 @@ if (project) {
   const separate = stage.place({...art,tex:new T.Texture()}, .9, [3,1,-5]);
   assert.throws(()=>stage.batch([leaves,separate]),/one texture/);
   assert.equal(leaves.layers.mask,1);
+  assert.throws(()=>stage.batch([leaves,cluster],[cluster]),/separate/);
+  assert.throws(()=>stage.batch([leaves,cluster],[separate,separate]),/once/);
+  assert.throws(()=>stage.batch([leaves,cluster],[backdrop]),/draw order/);
   stage.batch([leaves, cluster]);
   const grove = stage.world.children.find(child=>child.isBatchedMesh);
   assert.equal(grove.material,cluster.material);
