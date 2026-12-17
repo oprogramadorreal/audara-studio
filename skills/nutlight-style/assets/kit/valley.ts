@@ -130,14 +130,14 @@ export function paintValley(c: C2, w: number, h: number, R: Rig, o: ValleyOption
   // A valley tapers to the horizon below the light. Change the span
   // and grade of each range so successive peaks don't trace one another.
   for (let i = 0; i < 4; i++) {
-    const high = m * [0.64, 0.741, 0.48, 0.28][i]!;
+    const high = m * [0.72, 0.77, 0.45, 0.32][i]!;
     const knots: Pt[] = [];
     let u = 0;
     while (true) {
       const distance = Math.abs(u - d) * w;
       const size = clamp((distance - r * (i * 0.88 - 0.23)) / (m * (1.14 + 0.38 * i)), 0, 1);
       const peak = (0.59 + 0.38 * rnd()) * (knots.length % 2 ? 1 : 0.69);
-      const hh = peak * size + [0.085, 0.037, 0, 0][i]! * (1 - size);
+      const hh = peak * size + [0.108, 0.075, 0, 0][i]! * (1 - size);
       knots.push([u, 1 - hh]);
       if (u === 1) break;
       const step = (m * (0.295 + rnd() * 0.307)) / w;
@@ -162,7 +162,7 @@ export function paintValley(c: C2, w: number, h: number, R: Rig, o: ValleyOption
     pool(c, x, high, r * (6.2 - i * 0.53), high * 0.31, sun ? k.haze : k.hillLit, sun ? 0.21 : 0.15);
     c.restore();
   }
-  pool(c, x, y, r * 4, r * 0.43, sun ? k.sunGlow : k.haze, sun ? 0.16 : 0.2);
+  pool(c, x, y, r * 5.17, r * 0.98, sun ? k.sunGlow : k.haze, sun ? 0.28 : 0.2);
   c.save();
   c.translate(0, y);
   paintLake(c, w, water, R, { seed: seed + 82, sun: sun ? d : null, glare: 0.34 });
@@ -173,36 +173,39 @@ export function paintValley(c: C2, w: number, h: number, R: Rig, o: ValleyOption
     c.beginPath();
     c.rect(0, 0, w, water);
     c.clip();
-    pool(c, x, 0, r * 7.76, water * 0.84, k.haze, 0.72);
-    pool(c, x, 0, r * 1.63, water * 0.95, k.sunEdge, 0.94);
-    pool(c, x, 0, r * 0.78, water * 0.68, k.lampLight, 0.91);
+    pool(c, x, 0, r * 6.32, water * 0.891, k.haze, 0.726);
+    pool(c, x, 0, r * 2.49, water * 0.79, k.sunEdge, 0.978);
+    pool(c, x, 0, r * 1.24, water * 0.81, k.lampLight, 0.926);
     // A pool of broken light. Pack the rows at the horizon and leave
     // gaps between longer wavelets near the camera. Their little broken
     // ends still read at a distance, where a row of ellipses looks ruled.
     const ripples = mulberry32(seed + 138);
-    const flash = mixs(k.waterLit, k.lampLight, 0.214);
+    const flash = mixs(k.waterLit, k.lampLight, 0.47);
     const gleam = mixs(flash, k.lampLight, 0.16);
     const warm = mixs(k.haze, k.sunEdge, 0.49);
-    for (let i = 0; i < 627; i++) {
-      const t = ripples() ** 1.37;
-      const px = x + (ripples() + ripples() - 1) * r * (0.52 + 0.74 * t);
-      const wide = r * (0.19 + 0.36 * t) * (0.16 + ripples());
-      const bright = ripples() > 0.037 + 0.36 * t;
+    for (let i = 0; i < 818; i++) {
+      const t = ripples() ** 1.27;
+      const px = x + (ripples() + ripples() - 1) * r * (0.52 + 0.92 * t);
+      const py = t * water;
+      const wide = r * (0.259 + 0.47 * t) * (0.16 + ripples());
+      const dy = water * (0.00186 + 0.0057 * t) * (0.56 + 0.62 * ripples());
+      const bright = ripples() > 0.048 + 0.32 * t;
       c.fillStyle = css(
-        bright ? (ripples() < 0.57 - t * 0.36 ? gleam : flash) : warm,
-        (0.29 + 0.59 * ripples()) * (1 - t) ** 0.45
+        bright ? (ripples() < 0.62 - t * 0.281 ? gleam : flash) : warm,
+        (0.39 + 0.6 * ripples()) * (1 - t) ** 0.45
       );
-      for (let j = -3; j <= 3; j++) {
-        const dy = water * (0.00091 + 0.0029 * t);
-        c.fill(
-          ell(
-            px + j * wide * 0.29,
-            t * water + (ripples() - 0.5) * dy,
-            wide * (0.13 + 0.22 * ripples()),
-            (0.54 + 0.99 * ripples()) * dy
-          )
-        );
+      // One wave with two broken edges. Taper each end to a point.
+      c.beginPath();
+      c.moveTo(px - wide, py);
+      for (let side = -1; side <= 1; side += 2) {
+        for (let j = -4; j <= 4; j++) {
+          const scatter = j * 0.193 + 0.174 * (ripples() - 0.5);
+          const height = (0.21 + ripples()) * dy * (1 - 0.119 * Math.abs(j));
+          c.lineTo(px - side * scatter * wide, py + side * height);
+        }
+        c.lineTo(px - side * wide, py);
       }
+      c.fill();
     }
     c.restore();
   }
@@ -219,22 +222,30 @@ export function paintValley(c: C2, w: number, h: number, R: Rig, o: ValleyOption
     const reach = Math.max(0, side < 0 ? x : w - x);
     const small = i % 4 === 0,
       point = i % 4 === 2 && i < n - 2;
-    const h0 = water * (0.097 + 0.238 * t + 0.012 * rnd()) * (point ? 1.18 : i ? 1.06 : 0.81);
-    const height = (small ? (i ? 0.37 : 0.62) + rnd() * 0.32 : 1) * h0;
-    const width = height * (small ? 2.37 + 3.19 * rnd() : 3.63 + 4.62 * rnd()) * (point ? 1.62 : 1);
-    const inset = small ? 0.007 + 0.024 * rnd() : 0.009 + (i % 4 === 2 ? 0.222 : 0.11) * rnd();
-    const gap = r * (0.71 + 0.23 * rnd()) + reach * inset * 0.87;
+    const h0 = water * (0.097 + 0.238 * t + 0.012 * rnd()) * (point ? 1.108 + 0.247 * t : i ? 0.881 : 0.79);
+    const height = (small ? (i ? 0.267 : 0.791) + rnd() * 0.17 : 1) * h0;
+    const width = height * (small ? 2.36 + 1.76 * rnd() : 3.64 + 3.98 * rnd()) * (point ? 1.38 : 1);
+    const inset = small
+      ? 0.009 + 0.021 * rnd()
+      : point
+        ? (1 - t) * (0.116 + 0.48 * (1 - t) ** 3 * rnd())
+        : i % 4 === 1
+          ? 0.007 + 0.145 * rnd()
+          : 0.309 + 0.292 * rnd();
+    const gap = r * (0.846 + 0.39 * rnd() + 0.159 * t) + reach * inset * 0.87;
     const center =
       i >= n - 2
         ? x + side * Math.max(width * 0.52 + 0.91 * r, reach - width * (0.27 + 0.22 * rnd()))
-        : x + side * (gap + width * 0.5 + (i === 0 ? 0.046 * span : 0));
+        : x + side * (gap + width * 0.5 + (i === 0 ? 0.029 * span : 0));
+    // Leave room for the shore, wavelets and the outermost trees.
+    if (center + width * 0.59 < 0 || center - width * 0.59 > w) continue;
     c.save();
-    c.translate(center, (0.018 + 0.717 * t ** 1.37) * water);
+    c.translate(center, (0.021 + 0.612 * t ** 1.377) * water);
     paintIsland(c, width, height, R, {
       seed: seed + 31 + i,
-      base: mixs(mixs(k.leafTeal, k.water, 0.51), k.hill, far * 0.44),
-      lit: mixs(k.leafWarm, k.hillLit, 0.32 + far * 0.54),
-      reflection: 0.81 + 0.22 * t,
+      base: mixs(mixs(k.leafTeal, k.water, 0.46), k.hill, far * 0.43),
+      lit: mixs(k.leafWarm, k.hillLit, 0.186 + far * 0.648),
+      reflection: 0.69 + 0.29 * t,
       light: [-side, -0.2],
     });
     c.restore();

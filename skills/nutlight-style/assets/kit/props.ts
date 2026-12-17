@@ -372,6 +372,12 @@ function pinePath(rnd: () => number, x: number, yb: number, th: number, tw: numb
 function pineMark(p: Path2D, x: number, foot: number, h: number, w: number, wind: number) {
   const top = foot - h, tip = x + wind * w * .09;
   p.moveTo(tip, top);
+  if (h > 22) {
+    // A distant pine is a single stroke. Open gaps between the
+    // branches once there is room to see them.
+    p.lineTo(x + w * .23, top + h * .29);
+    p.lineTo(x + w * .12, top + h * .25);
+  }
   p.lineTo(x + w * .32, top + h * .54);
   p.lineTo(x + w * .2, top + h * .49);
   p.lineTo(x + w * .47, top + h * .77);
@@ -379,7 +385,13 @@ function pineMark(p: Path2D, x: number, foot: number, h: number, w: number, wind
   p.lineTo(x + w * .59, foot);
   p.lineTo(x - w * .56, foot);
   p.lineTo(x - w * .24, top + h * .6);
-  p.lineTo(x - w * .4, top + h * .67);
+  p.lineTo(x - w * .4, top + h * .69);
+  if (h > 22) {
+    p.lineTo(x - w * .15, top + h * .4);
+    p.lineTo(x - w * .29, top + h * .46);
+    p.lineTo(x - w * .12, top + h * .29);
+    p.lineTo(x - w * .164, top + h * .31);
+  }
   p.closePath();
 }
 
@@ -2675,145 +2687,264 @@ export function paintCrown(c: C2, R: Rig, radius: number, o: {
 
 /** A pine island, centred on (0, 0) at the waterline. The same firs reflected
  * below it in broken strips, which shorten into the colour of the lake. */
-export function paintIsland(c: C2, w: number, h: number, R: Rig, o: { seed?: number; base?: string; lit?: string; reflection?: number; light?: Pt } = {}) {
+export function paintIsland(
+  c: C2,
+  w: number,
+  h: number,
+  R: Rig,
+  o: { seed?: number; base?: string; lit?: string; reflection?: number; light?: Pt } = {}
+) {
   if (!(w > 0 && h > 0)) return;
-  const seed = o.seed ?? 28, k = R.c, rnd = mulberry32(seed);
-  const base = o.base ?? k.leafMid, lit = o.lit ?? k.leafMoon;
+  const seed = o.seed ?? 28,
+    k = R.c,
+    rnd = mulberry32(seed);
+  const base = o.base ?? k.leafMid,
+    lit = o.lit ?? k.leafMoon;
   const sun = (o.light?.[0] ?? R.L[0]) < 0 ? -1 : 1;
-  const skew = (rnd() - .5) * .35 + sun * .23, wind = rnd() < .5 ? -1 : 1;
-  const crown = .32 + .169 * rnd(), phase = rnd() * TAU;
+  const skew = (rnd() - 0.5) * 0.201 + sun * 0.278,
+    wind = rnd() < 0.5 ? -1 : 1;
+  const crown = 0.364 + 0.122 * rnd(),
+    phase = rnd() * TAU;
   const ridge = (u: number) => {
-    const m = u < skew ? (u + .5) / (.5 + skew) : (.5 - u) / (.5 - skew);
-    const elevation = Math.max(0, Math.sin(m * Math.PI * .5)) ** (sun*(u-skew)>0 ? .51 : 1.16);
-    return elevation * h * (crown + .07 * Math.sin(u * 17 + phase) + .057 * Math.sin(u * 36 + .6) + .027*Math.sin(71*u+phase));
+    const m = u < skew ? (u + 0.5) / (0.5 + skew) : (0.5 - u) / (0.5 - skew);
+    const elevation = Math.max(0, Math.sin(m * Math.PI * 0.5)) ** (sun * (u - skew) > 0 ? 0.51 : 1.16);
+    return (
+      elevation *
+      h *
+      (crown + 0.07 * Math.sin(u * 17 + phase) + 0.057 * Math.sin(u * 36 + 0.6) + 0.027 * Math.sin(71 * u + phase))
+    );
   };
   const shore = new Path2D();
   shore.moveTo(-w / 2, 0);
-  const divisions = clamp(Math.ceil(w/6),72,384);
+  const divisions = clamp(Math.ceil(w / 6), 72, 384);
   for (let i = 0; i <= divisions; i++) {
-    const u = i / divisions - .5;
+    const u = i / divisions - 0.5;
     shore.lineTo(w * u, -ridge(u));
   }
   shore.closePath();
-  const firs = new Path2D(), stand = new Path2D(), rims = new Path2D();
-  const count = clamp(Math.round(69*w / Math.max(67,h)), 92, 763);
+  const firs = new Path2D(),
+    stand = new Path2D(),
+    rims = new Path2D();
+  const count = clamp(Math.round((55 * w) / Math.max(67, h)), 92, 763);
   for (let i = 0; i < count; i++) {
-    const u = rnd() * .982 - .491, y = ridge(u);
-    const ht = Math.min(h,y*1.67) * (.084 + .213 * rnd() + .053 * Math.cos(29 * u + phase));
-    const foot = i < count*.74 ? -.917 * y : -.18 * y;
-    const needles = i < count*.74 ? firs : stand;
-    const tall = Math.max(1, Math.min(ht, h + foot)), wide = Math.min(w * .064, ht * .41);
+    const u = rnd() * 0.982 - 0.491,
+      y = ridge(u);
+    const ht = Math.min(h, y * 1.67) * (0.084 + 0.213 * rnd() + 0.053 * Math.cos(29 * u + phase));
+    const foot = i < count * 0.74 ? -0.917 * y : -0.18 * y;
+    const needles = i < count * 0.74 ? firs : stand;
+    const tall = Math.max(1, Math.min(ht, h + foot)),
+      wide = Math.min(w * 0.064, ht * 0.41);
     pineMark(needles, u * w, foot, tall, wide, wind);
-    if (needles === firs && tall > h*.13 && sun*(u-skew) > 0) {
-      const x = u*w+wind*wide*.09;
-      rims.addPath(polyPath([[x,foot-tall],[u*w+sun*wide*.32,foot-tall*.46],[x,foot-tall*.74]]));
+    if (needles === firs && tall > h * 0.13 && sun * (u - skew) > 0) {
+      const x = u * w + wind * wide * 0.09;
+      rims.addPath(
+        polyPath([
+          [x, foot - tall],
+          [u * w + sun * wide * 0.32, foot - tall * 0.46],
+          [x, foot - tall * 0.74],
+        ])
+      );
     }
   }
-  const reflection = o.reflection ?? .72;
-  if (reflection > 0) {
-    c.save(); c.scale(1, -reflection);
+  const reflection = o.reflection ?? 0.72;
+  const silhouette = reflection > 0 ? new Path2D(shore) : null;
+  c.fillStyle = mixs(base, lit, 0.039);
+  c.fill(firs);
+  c.fillStyle = mixs(base, lit, 0.43);
+  c.fill(rims);
+  c.fillStyle = lgrad(c, 0, -h * 0.45, 0, 0, [
+    [0, base],
+    [1, mixs(base, k.leafNear, 0.35)],
+  ]);
+  c.fill(shore);
+  c.fillStyle = mixs(base, k.leafNear, 0.32);
+  c.fill(stand);
+  const forest = mulberry32(seed * 117 + 29);
+  const span = Math.min(0.04 + 0.061 * forest(), (0.39 * h) / w),
+    cliff = sun * (0.489 - span - 0.016 * forest());
+  c.save();
+  c.clip(shore);
+  // The exposed face is continuous, with a single lighter shelf.
+  for (let u = cliff - span; u < cliff + span; ) {
+    const step = span * (0.145 + 0.34 * forest()),
+      x = u * w,
+      dx = step * w;
+    const y = -ridge(u) * (0.73 + 0.25 * forest()),
+      pitch = y * sun * 0.34;
+    const top = lerp(x, x + dx, 0.32 + 0.36 * forest());
+    c.fillStyle = mixs(base, k.hill, forest() * 0.4);
+    c.fill(
+      polyPath([
+        [x, y * 0.78],
+        [top, y],
+        [x + dx, y * 0.62],
+        [x + dx - pitch, 2],
+        [x - pitch, 2],
+      ])
+    );
+    const lip = sun < 0 ? x : x + dx,
+      side = (u + step * 0.5 - cliff) * sun;
+    c.fillStyle = mixs(base, lit, (0.021 + 0.067 * forest()) * (side < 0 ? 0.52 : 1));
+    c.fill(
+      polyPath([
+        [top, y],
+        [lip, y * (sun < 0 ? 0.78 : 0.62)],
+        [lip - pitch, 2],
+        [top - pitch * 0.91, 2],
+      ])
+    );
+    if (side >= 0.43 * span) {
+      const ey = y * (sun < 0 ? 0.78 : 0.62),
+        inset = dx * sun * 0.093;
+      c.fillStyle = mixs(base, lit, 0.31 + 0.68 * (side / span));
+      c.fill(
+        polyPath([
+          [top, y],
+          [lip, ey],
+          [lip - pitch, 2],
+          [lip - pitch * 0.53 - inset, ey * 0.25],
+          [lip - inset, ey * 0.91],
+        ])
+      );
+    }
+    u += step * 0.91;
+  }
+  c.restore();
+  // Let the light pick out the tops of small groups of leaves.
+  // A pair of equally bright dots on every crown reads as a pattern.
+  // Keep some tall firs clear of the ridge. The others grow through
+  // the deciduous cover in shorter, darker tiers.
+  const growth = new Path2D(
+    'M-.97 .17 Q-1.12 -.47 -.78 -.51 Q-.73 -.91 -.39 -.82 Q-.03 -1.37 .28 -.91 Q.63 -1.02 .72 -.59 Q1.12 -.51 .94 .21 L.3 .45 L.17 .26 Q-.36 .76 -.97 .17Z'
+  );
+  const leaf = new Path2D(
+    'M-.3 -.83 Q-.07 -1.23 .28 -.91 Q.63 -1.02 .72 -.59 Q1.12 -.51 .86 -.07 Q.73 -.57 .58 -.42 Q.28 -.71 .12 -.36 Q.27 -.79 -.3 -.83Z'
+  );
+  const green = mixs(base, k.plant, 0.17),
+    blue = mixs(base, k.leafNear, 0.36);
+  const spacing = clamp(h / w, 0.054, 0.21);
+  for (let j = 0; j < 5; j++) {
+    const v = j / 5;
+    for (let u = -0.476; u < 0.476; u += spacing * (0.061 + forest() * 0.091)) {
+      const y = ridge(u),
+        x = w * u;
+      if (y < h * 0.026 || (Math.abs(u - cliff) < span && j > 0 && j < 4 && forest() < 0.965)) continue;
+      const r = Math.min(y * (0.058 + 0.119 * forest()), w * 0.023);
+      const tone = clamp(0.32 + 0.39 * Math.sin(u * 23 + phase + v * 2) - v * 0.48 + 0.31 * sun * u + forest() * 0.62);
+      const foot = -y * (1 - v) + r * 0.24;
+      const mid = mixs(blue, green, 0.21 + tone * 0.79);
+      c.save();
+      c.translate(x, foot);
+      const ry = r * (1.16 + 0.53 * forest());
+      // Keep the winding of the filled crowns in the reflection.
+      // The lit side reverses, the shape of the clump stays put.
+      if (silhouette && j < 2) silhouette.addPath(growth, { a: r * 0.87, d: ry, e: x, f: foot });
+      c.scale(r * 0.87, ry);
+      c.fillStyle = mid;
+      c.fill(growth);
+      c.fillStyle = mixs(mid, lit, 0.057 + 0.55 * tone ** 2.52);
+      c.scale(sun, 1);
+      c.fill(leaf);
+      c.restore();
+      if (forest() < (j ? 0.657 : 0.831)) {
+        const height = Math.min(h + foot, y * (0.23 + forest() * (j ? 0.38 : 0.32)));
+        const fir = new Path2D(),
+          width = height * (0.33 + 0.125 * forest());
+        pineMark(fir, x, foot, height, width, wind);
+        c.fillStyle = mixs(base, k.leafNear, 0.12 + 0.33 * forest());
+        c.fill(fir);
+        if (j < 3) silhouette?.addPath(fir);
+        if (tone > 0.37 && height > 3) {
+          c.save();
+          c.clip(fir);
+          const tip = x + wind * width * 0.09;
+          if (height > 22) {
+            const edge = width * sun,
+              y = foot - height;
+            c.fillStyle = mixs(base, lit, 0.39 * tone ** 2);
+            c.fill(
+              polyPath([
+                [x + edge * 0.32, y + height * 0.54],
+                [x + edge * 0.49, y + height * 0.77],
+                [x + edge * 0.354, y + height * 0.74],
+                [x + edge * 0.43, y + height * 0.84],
+                [x + edge * 0.126, y + height * 0.65],
+                [x + edge * 0.242, y + height * 0.68],
+              ])
+            );
+          }
+          c.fillStyle = mixs(base, lit, 0.81 * tone ** 1.62);
+          c.fill(
+            polyPath([
+              [tip, foot - height],
+              [x + sun * width * 0.32, foot - height * 0.46],
+              [tip, foot - height * 0.79],
+            ])
+          );
+          c.restore();
+        }
+      }
+    }
+  }
+  if (silhouette) {
+    c.save();
+    c.scale(1, -reflection);
     // Ripple a single silhouette. Re-filling hundreds of tree contours
     // under every strip clip used to take longer than painting the shore.
     const cv = document.createElement('canvas');
     cv.width = Math.min(1536, Math.ceil(w * 1.35));
-    cv.height = Math.min(720, Math.max(36, Math.ceil(h * reflection / 36) * 36));
+    cv.height = Math.min(720, Math.max(1, Math.ceil(h * reflection)));
     const g = cv.getContext('2d', { willReadFrequently: true })!;
-    g.translate(cv.width * .5, cv.height);
+    g.translate(cv.width * 0.5, cv.height);
     g.scale(cv.width / w, cv.height / h);
-    g.fillStyle = lgrad(g, 0, 0, 0, -h, [[0, css(base, .89)], [.44, css(base, .58)], [1, css(base, .035)]]);
-    const silhouette = new Path2D(shore); silhouette.addPath(firs); silhouette.addPath(stand);
+    g.fillStyle = lgrad(g, 0, 0, 0, -h, [
+      [0, css(base, 0.94)],
+      [0.44, css(base, 0.49)],
+      [1, css(base, 0.025)],
+    ]);
+    silhouette.addPath(firs);
+    silhouette.addPath(stand);
     g.fill(silhouette);
     // Distort at integer rows before resampling. Transparent strips
     // composited separately show bright seams on a fractional pixel.
-    const mask=document.createElement('canvas');
-    mask.width=cv.width; mask.height=cv.height;
-    const wave=mask.getContext('2d',{willReadFrequently:true})!;
-    for (let j=0;j<cv.height;j++) {
-      const dx = Math.round((rnd()-.5) * (1-j/cv.height) * Math.min(cv.width*.046,cv.height*.133));
-      wave.drawImage(cv,0,j,cv.width,1,dx,j,cv.width,1);
+    const mask = document.createElement('canvas');
+    mask.width = cv.width;
+    mask.height = cv.height;
+    const wave = mask.getContext('2d', { willReadFrequently: true })!;
+    const spread = Math.min(cv.width * 0.042, cv.height * 0.118);
+    for (let j = 0; j < cv.height; j++) {
+      const distance = 1 - j / cv.height;
+      const drift = Math.sin(j * 0.33 + phase) * 0.22 + Math.sin(j * 0.177) * 0.11;
+      const dx = Math.round((drift + 0.52 * (rnd() - 0.5)) * distance * spread);
+      wave.drawImage(cv, 0, j, cv.width, 1, dx, j, cv.width, 1);
     }
-    c.drawImage(mask,-w/2,-h,w,h);
-    mask.width=mask.height=1;
+    c.drawImage(mask, -w / 2, -h, w, h);
+    mask.width = mask.height = 1;
     cv.width = cv.height = 1;
     for (let i = 0; i < 65; i++) {
-      c.fillStyle = css(i % 2 ? k.waterLit : k.water, .042 + .109 * rnd());
-      c.fill(ell((rnd() - .5) * .9 * w, -h * rnd() * .66, .05 * w * rnd(), .009 * h));
+      c.fillStyle = css(i % 2 ? k.waterLit : k.water, 0.039 + 0.108 * rnd());
+      c.fill(ell((rnd() - 0.5) * 0.9 * w, -h * rnd() * 0.66, 0.05 * w * rnd(), 0.009 * h));
     }
     c.restore();
   }
-  c.fillStyle = mixs(base, lit, .039); c.fill(firs);
-  c.fillStyle = mixs(base,lit,.43); c.fill(rims);
-  c.fillStyle = lgrad(c, 0, -h * .45, 0, 0, [[0, base], [1, mixs(base, k.leafNear, .35)]]);
-  c.fill(shore);
-  c.fillStyle = mixs(base, k.leafNear, .32); c.fill(stand);
-  const forest = mulberry32(seed * 117 + 29);
-  const span = Math.min(.092 + .025 * forest(), .76*h/w), cliff = sun * (.472 - span - .032*forest());
-  c.save(); c.clip(shore);
-  // The exposed face is continuous, with a single lighter shelf.
-  for (let u = cliff - span; u < cliff + span;) {
-    const step = span*(.145 + .34*forest()), x = u * w, dx = step * w;
-    const y = -ridge(u) * (.73 + .25 * forest()), pitch = y * sun * .34;
-    const top = lerp(x, x + dx, .32 + .36 * forest());
-    c.fillStyle = mixs(base, k.hill, forest() * .4);
-    c.fill(polyPath([[x, y * .78], [top, y], [x + dx, y * .62], [x + dx - pitch, 2], [x - pitch, 2]]));
-    const lip = sun < 0 ? x : x + dx, side = (u + step * .5 - cliff) * sun;
-    c.fillStyle = mixs(base, lit, (.023 + .118 * forest()) * (side < 0 ? .52 : 1));
-    c.fill(polyPath([[top, y], [lip, y * (sun < 0 ? .78 : .62)], [lip - pitch, 2], [top - pitch * .91, 2]]));
-    if (side >= .43 * span) {
-      const ey=y * (sun < 0 ? .78 : .62), inset=dx*sun*.093;
-      c.fillStyle = mixs(base,lit,.21+.35*(side/span));
-      c.fill(polyPath([[top, y], [lip, ey], [lip - pitch, 2], [lip - pitch*.69 - inset, ey*.25], [lip - inset, ey*.91]]));
-    }
-    u += step * .91;
-  }
-  c.restore();
-  // Thicken the woods down to the water, leaving the cliff open.
-  const green = mixs(base, k.plant, .124), spacing = clamp(h/w,.054,.21);
-  for (let j = 0; j < 6; j++) {
-    const v = j / 6;
-    for (let u = -.476; u < .476; u += spacing*(.058 + forest() * .088)) {
-      const y = ridge(u), x = w * u;
-      if (y < h * .026 || (Math.abs(u - cliff) < span && j > 0 && j < 5 && forest() < .93)) continue;
-      const r = Math.min(y * (.067 + .154 * forest()), w * .026);
-      const tone = clamp(.29 + .51 * Math.sin(u * 23 + phase + v * 2) - v * .46 + .21*sun*u + forest() * .57);
-      c.save(); c.translate(x, -y * (1 - v) + .38 * r);
-      const mid = mixs(base, green, tone), light = mixs(green, lit, .028 + .391 * tone ** 3);
-      if (r < 13) {
-        c.fillStyle = mid; c.fill(ell(0, -.46 * r, r, r * .92));
-        c.fillStyle = light; c.fill(ell(.29 * r, -.87 * r, .33 * r, .48 * r));
-        c.fill(ell(-.41 * r, -.94 * r, .36 * r, .59 * r));
-      } else paintCrown(c, R, r, { seed: Math.floor(forest() * 98527), base: mid, lit: light, light: o.light });
-      if (forest() < .53) {
-        const height = Math.min(h - y * (1 - v), y * (.185 + forest() * .39));
-        const fir=new Path2D();
-        const width=height*(.24+.24*forest());
-        pineMark(fir,0,0,height,width,wind);
-        c.fillStyle = mixs(base, k.leafNear, .12 + .36 * forest());
-        c.fill(fir);
-        if (tone > .39 && height > 3) {
-          const tip=wind*width*.09;
-          c.fillStyle=mixs(base,lit,.65*tone);
-          c.fill(polyPath([[tip,-height],[width*.32*sun,-height*.46],[tip,-height*.79]]));
-        }
-      }
-      c.restore();
-    }
-  }
   // A narrow line of breakers catches the light under the lee of the cliff.
-  c.fillStyle = css(base,.53); c.fill(ell(0, .003*h, w * .48, h * .009));
-  for(let j=0;j<8;j++) {
-    const x=sun*(.43+j*.008)*w;
-    c.fillStyle=mixs(base,k.hill,.27);
-    const length=Math.min(.026*w,.15*h), thick=h*(.006+.026*forest());
-    c.fill(ell(x,0,length,thick));
-    if (j>3) {
-      c.fillStyle=css(lit,.48); c.fill(ell(x+length*.2*sun,thick,.69*length,h*.0047));
+  c.fillStyle = css(base, 0.53);
+  c.fill(ell(0, 0.003 * h, w * 0.48, h * 0.009));
+  for (let j = 0; j < 8; j++) {
+    const x = sun * (0.43 + j * 0.008) * w;
+    c.fillStyle = mixs(base, k.hill, 0.27);
+    const length = Math.min(0.026 * w, 0.15 * h),
+      thick = h * (0.006 + 0.026 * forest());
+    c.fill(ell(x, 0, length, thick));
+    if (j > 3) {
+      c.fillStyle = css(lit, 0.48);
+      c.fill(ell(x + length * 0.2 * sun, thick, 0.69 * length, h * 0.0047));
     }
   }
-  for(let i=0;i<29;i++){
-    const x=(forest()-.5)*.978*w;
-    c.fillStyle=css(i%2 ? k.waterLit : base,.19+forest()*.27);
-    c.fill(ell(x, h*forest()*.037, Math.min(w*.038,h*.25)*(.2+.74*forest()), h*.0041));
+  for (let i = 0; i < 29; i++) {
+    const x = (forest() - 0.5) * 0.978 * w;
+    c.fillStyle = css(i % 2 ? k.waterLit : base, 0.19 + forest() * 0.27);
+    c.fill(ell(x, h * forest() * 0.037, Math.min(w * 0.038, h * 0.25) * (0.2 + 0.74 * forest()), h * 0.0041));
   }
 }
 

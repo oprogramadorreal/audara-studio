@@ -27,6 +27,45 @@ try {
   url.searchParams.set('scale', '2');
   await page.route(url.href, (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
   await page.goto(url.href);
+  // The lake ripples sideways. At equal heights either side of
+  // the waterline the amount of tree in a row should still agree.
+  const woods = await page.evaluate(async () => {
+    const { paintIsland, rig } = await import('/src/nutlight/index.ts');
+    const w = 940,
+      h = 264,
+      R = rig('golden'),
+      cv = document.createElement('canvas');
+    cv.width = w;
+    cv.height = h * 2;
+    const c = cv.getContext('2d', { willReadFrequently: true })!;
+    c.translate(w / 2, h);
+    let total = 0,
+      delta = 0;
+    for (const seed of [5, 17, 24, 29])
+      for (const side of [-1, 1]) {
+        c.clearRect(-w / 2, -h, w, h * 2);
+        paintIsland(c, w * 0.95, h, R, { seed, reflection: 1, light: [side, -0.3] });
+        const data = c.getImageData(0, 0, w, h * 2).data;
+        for (let y = Math.ceil(0.25 * h); y < h * 0.82; y++) {
+          // Half coverage in the fading reflection. Skip the shallow
+          // water where breakers cover the base of the trees.
+          const v = y / h,
+            alpha = v < 0.44 ? 0.94 - (0.45 * v) / 0.44 : 0.49 - (0.465 * (v - 0.44)) / 0.56;
+          let trees = 0,
+            reflected = 0;
+          for (let x = 0; x < w; x++) {
+            if (data[((h - y - 1) * w + x) * 4 + 3] >= 128) trees++;
+            if (data[((h + y) * w + x) * 4 + 3] >= 128 * alpha) reflected++;
+          }
+          if (trees) {
+            total += trees;
+            delta += Math.abs(trees - reflected);
+          }
+        }
+      }
+    return { total, delta };
+  });
+  assert.ok(woods.total > 100000 && woods.delta < 0.035 * woods.total, 'reflection lost treetops');
   const packed = await page.evaluate(async () => {
     const { pack, rig, paintCabinet } = await import('/src/nutlight/index.ts');
     const colors = ['#ff0099', '#1ac87d', '#1156af'];
