@@ -490,6 +490,38 @@ try {
           samples++;
         }
       if (DataUtils.fromHalfFloat(worst) > 0.157) throw Error('blue through wrist: ' + DataUtils.fromHalfFloat(worst));
+      // The belly can mask the root of the far shoulder during a
+      // turn. Sweep the folded wrist across that edge and check the
+      // colour right through the join, including partial reaches.
+      let pale = 0;
+      for (const face of [-1, 1]) {
+        for (let i = 0; i <= 54; i++) {
+          const weight = i / 73;
+          const p = {
+            ...N.POSE.stand,
+            lean: 0.1,
+            turn: 0.95,
+            reachK: 1 + 0.68 * weight,
+            armN: { ...N.POSE.stand.armN, across: true },
+          };
+          const o = { view: 'front', face };
+          const pose = N.pin(actor, [0, 0], p, [277 * face, -158], o, {
+            joint: 'grip',
+            weight,
+            via: [-81 * face, -72],
+            toward: [-face, 0],
+          });
+          st.begin(out);
+          card.draw(st, actor, pose, o);
+          const { wristN: [x, y] } = actor.joints(0, 0, pose, o);
+          for (let j = 0; j < 12; j++) {
+            const angle = (j * Math.PI) / 6;
+            pale = Math.max(pale, blue([x + 13 * Math.cos(angle), y + 13 * Math.sin(angle)]));
+          }
+          st.end();
+        }
+      }
+      if (DataUtils.fromHalfFloat(pale) > 0.157) throw Error('belly through sleeve: ' + DataUtils.fromHalfFloat(pale));
       for (const pad of [false, true])
         for (let i = 0; i <= 120; i++) {
           const t = i / 120,

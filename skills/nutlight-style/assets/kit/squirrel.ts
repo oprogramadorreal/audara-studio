@@ -2165,6 +2165,28 @@ function frontCream(slim: number, quarter: number) {
     return [x + q * quarter, y];
   }), slim), true, .5);
 }
+// A shoulder can sit behind the chest. Let the forearm and fingers
+// come forward together when the wrist folds back. In torso space
+// the flank fits behind two tangents of FRONT_R, x <= 131 at the
+// haunch and x <= 178 + y/2 at the ribs. The shifted cream has its
+// own narrower bound. Stop either mask just short of the forearm.
+function shoulderShift(
+  knots: Knot[], joint: number, out: number, slim: number,
+  body: { root: Pt; lean: number; sy: number }, shift: number, bib: boolean
+) {
+  const cs = Math.cos(body.lean), sn = Math.sin(body.lean);
+  const w = slim * (bib ? 1 : .985), slope = .5 * w / body.sy;
+  const side = (bib ? 92 : 131) * w, normal = Math.hypot(1, slope);
+  let room = Infinity;
+  for (let i = joint; i < knots.length; i++) {
+    const n = knots[i]!, dx = n.x - body.root[0], dy = n.y - body.root[1];
+    const u = out * (cs * dx + sn * dy), v = cs * dy - sn * dx;
+    const edge = side + n.r;
+    room = Math.min(room, u - (bib ? edge : Math.min(edge, 178 * w + slope * v + normal * n.r)));
+  }
+  // Ease into the stop over a few drawing units.
+  return out * (Math.min(room, shift) - Math.max(0, 8 - Math.abs(room - shift)) ** 2 / 32);
+}
 function paintFront(c: C2, f: FurPalette, slim: number, quarter = 0, walk = 0) {
   const T = furTones(f), S = (pts: Pt[], t = 0.5) => smooth(slimX(pts, slim), true, t);
   const mir = (pts: Pt[]): Pt[] => pts.map(([x, y]) => [-x, y] as Pt);
@@ -3248,6 +3270,7 @@ function paintSleeve(
     ]);
   }
   c.restore();
+  return joint;
 }
 
 export type SqView = 'side' | 'back' | 'front';
@@ -4353,7 +4376,7 @@ export class Squirrel {
         const scale = size / 208;
         const arm = st.redraw(208, 208, 104, 104, this.res, c => {
           c.scale(1 / scale, 1 / scale); c.translate(-x, -y);
-          paintSleeve(c, this.spec.fur, !!g.suit, A, K, front, out, part,
+          const joint = paintSleeve(c, this.spec.fur, !!g.suit, A, K, front, out, part,
             !back && (front || out > 0) && !g.suit && !g.vest && !!P2.body && part !== 2);
           // An outward shoulder rolls out from under the cream. Follow
           // the actual edge so the shoulder doesn't draw a disc on the bib.
@@ -4365,7 +4388,8 @@ export class Squirrel {
               c.globalCompositeOperation = 'destination-out';
               c.translate(...R.root); c.rotate(R.lean); c.scale(1, R.sy);
               c.clip(frontShape(this.slim));
-              c.translate(R.quarter * 29 * this.slim - out * (1-lift) * 64, 0);
+              const shift = out * R.quarter * 29 * this.slim - (1-lift) * 64;
+              c.translate(shoulderShift(K, joint, out, this.slim, R, shift, true), 0);
               c.fillStyle = '#000'; c.fill(frontCream(this.slim,R.quarter));
               c.restore();
             }
@@ -4375,8 +4399,9 @@ export class Squirrel {
           // sleeve showed a pale disc through the fur for several frames.
           if (out > 0 && tuck && part !== 2 && P2.front) {
             c.globalCompositeOperation = 'destination-out';
-            c.translate(...R.root); c.rotate(R.lean); c.scale(.985, R.sy);
-            c.translate(-74 * (1 - tuck), 0);
+            c.translate(...R.root); c.rotate(R.lean);
+            c.translate(shoulderShift(K, joint, out, this.slim, R, -.985 * 74 * (1 - tuck), false), 0);
+            c.scale(.985, R.sy);
             c.fillStyle = '#000'; c.fill(frontShape(this.slim));
           }
         }, undefined, [this, front, out, part, k, ...A.sh, ...A.elbow, ...A.wrist, A.aPaw, A.hang,
