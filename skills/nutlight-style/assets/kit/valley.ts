@@ -2,7 +2,7 @@
 // reflected light and the rim on the leaves all share the same sun.
 import { clamp, lerp, mulberry32 } from '../engine/util';
 import type { Rig } from './light';
-import { bake, polyPath, smooth, type Art, type Pt } from './art';
+import { bake, polyPath, type Art, type Pt } from './art';
 import type { Stage } from './stage';
 import type { Squirrel, SqPose, SqDrawOpts } from './squirrel';
 import { css, mixs } from './color';
@@ -269,6 +269,8 @@ export function paintSpray(
     lit = o.lit ?? mixs(k.leafTealLit, k.plantLit, 0.66);
   const broad = o.broad ?? false;
   const n = o.density ?? (broad ? 7 : 26);
+  const fit = [-w * .495, -h * .995, w * .99, h * .99] as const;
+  const taper = Math.min(1, w / h);
   c.save();
   c.fillStyle = body;
   c.fill(ell(0, -0.16 * h, 0.32 * w, 0.158 * h));
@@ -276,7 +278,7 @@ export function paintSpray(
     const depth = layer * 0.5;
     for (let i = 0; i < n; i++) {
       const u = (2 * (i + rnd())) / n - 1,
-        aa = u * (1.16 + 0.39 * depth) + 0.46 * (rnd() - 0.5);
+        aa = (u * (1.16 + 0.39 * depth) + 0.46 * (rnd() - 0.5)) * taper;
       const size = (broad ? 0.74 + 0.24 * rnd() : 0.48 + 0.48 * rnd()) * (1 - 0.54 * depth);
       const len = size * Math.min(h, (w * 0.41) / Math.max(0.001, Math.abs(Math.sin(aa))));
       const bx = u * w * (0.086 + 0.122 * depth),
@@ -287,7 +289,8 @@ export function paintSpray(
         const tilt = aa + 0.11 * (rnd() - 0.5);
         const catchLight = face * (0.6 + 0.7 * rnd());
         const tone = mixs(body, k.leafNear, 0.08 + 0.57 * depth);
-        paintLeaf(c, bx, by, len, len * (0.275 + 0.17 * rnd()), tilt, mixs(tone, lit, 0.13 * face), {
+        paintLeaf(c, bx, by, len, len * (0.275 + 0.17 * rnd()) * taper, tilt, mixs(tone, lit, 0.13 * face), {
+          fit,
           light: L,
           tip: rnd() * 0.18,
           bow: -Math.sign(tilt) * (0.34 + 1.09 * rnd()),
@@ -299,7 +302,8 @@ export function paintSpray(
         continue;
       }
       const base = mixs(body, lit, face * 0.49);
-      paintLeaf(c, bx, by, len, len * (0.095 + 0.185 * rnd()), aa, base, {
+      paintLeaf(c, bx, by, len, len * (0.095 + 0.185 * rnd()) * taper, aa, base, {
+        fit,
         light: L,
         lit: mixs(body, lit, 0.55 * face + 0.11),
         tip: rnd() * 0.95,
@@ -308,16 +312,26 @@ export function paintSpray(
         edgeW: 0.092,
       });
     }
-    if (layer === 1)
-      for (let i = 0; i < (o.flowers ?? 0); i++) {
-        const f = lerp(-0.79, 0.79, (i + rnd()) / (o.flowers || 1));
+    // Leave the stems tall in a narrow gap. A full daisy's
+    // outstretched leaves need more room than the flower itself.
+    if (layer !== 1 || !o.flowers) continue;
+    if (w < h * 1.424) {
+      c.save();
+      c.translate(0, -h * .078);
+      paintWildflowers(c, R, w * .771, h * .907, { n: o.flowers, seed: o.seed, light: L });
+      c.restore();
+    } else {
+      for (let i = 0; i < o.flowers; i++) {
+        const f = lerp(-0.79, 0.79, (i + rnd()) / o.flowers);
         c.save();
         c.translate(w * f * 0.19, -h * 0.09);
         c.rotate(f * 0.7);
         c.scale(1, 0.68 + 0.32 * rnd());
-        paintDaisy(c, R, h * (0.5 + 0.34 * rnd()), h * (0.045 + 0.034 * rnd()));
+        const span = Math.min(h * .971, w * .624);
+        paintDaisy(c, R, span * (0.5 + 0.34 * rnd()), span * (0.045 + 0.034 * rnd()));
         c.restore();
       }
+    }
   }
   c.restore();
 }
@@ -351,11 +365,29 @@ export function paintBough(
   const shade = mulberry32((o.seed ?? 39) + 1393);
   // The smaller tree seen through the fork. Keep the fine silhouette
   // behind the trunk and light just the tops that reach past it.
-  for (let j = 0; j < 3; j++)
+  for (let j = 0; j < 3; j++) {
+    // Each cluster has a branch, even at the open end where the
+    // smaller clusters need not touch their neighbours.
+    const base = mixs(green, k.leafMid, 0.81 - 0.29 * j);
+    const root = 270 + 102 * j;
+    c.fillStyle = mixs(base, bark, .36);
+    c.beginPath();
+    c.moveTo(0, root + 25);
+    c.quadraticCurveTo(140, root - 42, 281, root - 2);
+    c.quadraticCurveTo(361, root + 21, 469, root + 109);
+    c.quadraticCurveTo(350, root + 28, 278, root + 14);
+    c.quadraticCurveTo(152, root - 20, 0, root + 57);
+    c.fill();
     for (let i = 0; i < 24; i++) {
       const x = 36 + i * 19 + shade() * 30,
-        y = 256 + 104 * j + 0.71 * Math.max(0, x - 277) + shade() * 81;
-      const base = mixs(green, k.leafMid, 0.81 - 0.29 * j);
+        y = 256 + 104 * j + 0.546 * Math.max(0, x - 277) + shade() * 81;
+      const start = x - 72;
+      c.beginPath();
+      c.moveTo(start, root - 14 + .00084 * (start - 154) ** 2);
+      c.quadraticCurveTo(x - 39, y - 14, x, y - 19);
+      c.strokeStyle = mixs(base, bark, .35);
+      c.lineWidth = 4;
+      c.stroke();
       c.save();
       c.translate(x, y);
       paintCrown(c, R, 21 + 36 * shade(), {
@@ -366,6 +398,7 @@ export function paintBough(
       });
       c.restore();
     }
+  }
   c.fillStyle = bark;
   c.fill(limb);
   c.save();
@@ -426,9 +459,17 @@ export function paintBough(
   // A few lit clusters break the long dark shape. Smaller strokes turn
   // along the branch instead of lining up in a row along the frame.
   for (let j = 0; j < 30; j++) {
-    const x = j < 5 ? rnd() * 131 : j < 10 ? 223 + rnd() * 203 : 475 + rnd() * 497;
+    const x = j < 5 ? rnd() * 131 : j < 10 ? 223 + rnd() * 203 : 475 + rnd() * 475;
     const y = x < 168 ? 51 + rnd() * 121 : x < 456 ? 36 + 22 * rnd() : 8 + rnd() * 64 + (j % 4 === 0 ? 82 : 0);
     const r = 30 + 53 * rnd();
+    if (y > 83) {
+      c.beginPath();
+      c.moveTo(x - r, 11);
+      c.quadraticCurveTo(x - 1.03 * r, y - .6 * r, x, y - .37 * r);
+      c.strokeStyle = bark;
+      c.lineWidth = r * .114;
+      c.stroke();
+    }
     c.save();
     c.translate(x, y);
     paintCrown(c, R, r, { base: green, lit: mixs(green, warm, 0.23), seed: Math.floor(rnd() * 1e5), light: L });
@@ -477,20 +518,19 @@ export function paintBoulder(
     lane = 0.18 * (rnd() - 0.5);
   c.save();
   c.scale((o.light ?? R.L)[0] < 0 ? -w : w, h);
-  const stone = smooth(
-    [
-      [-0.48, -0.011],
-      [-0.448, -0.36],
-      [-0.32, -0.68],
-      [lane - 0.1, -top * 0.98],
-      [lane + 0.071, -top],
-      [0.33, -0.71],
-      [0.44, -0.43],
-      [0.48, -0.023],
-    ],
-    true,
-    0.65
-  );
+  // A flat foot and four round corners. Closing the crown with a
+  // spline across its full width bowed the foot through the floor.
+  const stone = new Path2D();
+  stone.moveTo(-.402, 0);
+  stone.bezierCurveTo(-.493, 0, -.498, -.06, -.481, -.206);
+  stone.lineTo(-.437, -.388);
+  stone.quadraticCurveTo(-.383, -.478, -.321, -.673);
+  stone.bezierCurveTo(-.25, -.864, lane - .224, -top, lane - .062, -top);
+  stone.bezierCurveTo(lane + .116, -top, .262, -.927, .356, -.697);
+  stone.lineTo(.431, -.442);
+  stone.bezierCurveTo(.449, -.284, .491, -.196, .489, -.1);
+  stone.quadraticCurveTo(.488, 0, .398, 0);
+  stone.closePath();
   c.fillStyle = base;
   c.fill(stone);
   c.clip(stone);
@@ -525,8 +565,14 @@ export function paintBoulder(
       'M-.49 -.62 Q-.24 -.85 -.04 -.81 L-.19 -.88 Q.11 -.84 .24 -.68 L.2 -.78 Q.341 -.71 .39 -.45 L.45 -.46 L.49 -.16 L.61 -1.03 H-.51Z'
     )
   );
-  c.lineWidth = 0.039;
-  c.strokeStyle = css(k.leafWarm, 0.47);
+  c.fillStyle = mixs(base, lit, .13);
+  c.fill(new Path2D('M-.48 -.62 Q-.27 -1.08 .06 -.83 L.164 -.725 L.054 -.766 L-.053 -.73 L-.19 -.809 Z'));
+  c.fillStyle = mixs(lit, k.leafWarm, .37);
+  c.fill(new Path2D('M-.411 -.916 L-.26 -.893 L-.097 -.954 L.071 -.91 L-.037 -.949 Q.102 -.939 .211 -.831 L.37 -.748 L.5 -.58 V-1.21 H-.49Z'));
+  c.fillStyle = css(lit, .47);
+  c.fill(new Path2D('M-.021 -.781 L.105 -.778 L.173 -.716 L.124 -.688 Z M.122 -.808 L.179 -.791 L.242 -.742 Z M.257 -.644 L.383 -.501 L.418 -.346 Z'));
+  c.lineWidth = .023;
+  c.strokeStyle = css(k.leafWarm, 0.58);
   c.stroke(stone);
   c.restore();
 }

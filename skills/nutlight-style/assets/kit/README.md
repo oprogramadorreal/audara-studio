@@ -417,7 +417,9 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   `paintCrown` puts the base of a clump of leaves at the origin. `paintRock`, `paintDaisy` and `paintPetal`
   work separately, so a petal missing from the flower can move with the wind.
   `paintWildflowers(c,R,w,h,{n,seed,petal,heart,shade})`, `paintBoulder` and `paintSpray` grow
-  from the bottom centre. Try `broad: true` for large leaves. `paintBough` fills a top corner.
+  from the bottom centre. Try `broad: true` for large leaves. The clump fits the width and
+  height even for a tall planter. For a single leaf, `paintLeaf` accepts `fit: [left, top, w, h]`
+  to keep the whole curve in a box around its stalk. `paintBough` fills a top corner.
   In `paintCloud` and `paintCloudBank`, `edge` from 0 to 1 sharpens the light on high lobes.
 - Nature: `paintBushes` (`blades`: a share of its near clumps as fans of long blades), `paintPines`, `paintLeaf` (`bow` curves it, `tip` rounds
   its point, `edge` a lit edge; a vein with `rib`), `paintPottedPlant`, `paintSmallPlant`, `paintCloudBank` (a bank standing

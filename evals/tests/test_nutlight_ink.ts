@@ -91,6 +91,35 @@ try {
       paintValley(c, 96, 48, R, { relief: w });
     }
   });
+  // The bottom of a clump can rest on a solid. Its other edges
+  // pass through the frame in a pan. Check on a canvas wider than
+  // the requested bounds, including tips outside an ordinary bake.
+  await page.evaluate(async () => {
+    const N = await import('/src/nutlight/index.ts'), R = N.rig('golden');
+    const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const h = 186, pad = 38;
+    function inspect(w, seed, paint, branch = false) {
+      const W = c.canvas.width = w + pad * 2, H = c.canvas.height = h + pad * 2;
+      c.translate(pad + (branch ? 0 : w / 2), pad + (branch ? 0 : h));
+      paint(c, R, w, h, { seed, flowers: 8, broad: seed % 2 === 0 });
+      const pixels = c.getImageData(0, 0, W, H).data;
+      let n = 0;
+      for (let y = 0, i = 3; y < H; y++) for (let x = 0; x < W; x++, i += 4) {
+        if (pixels[i] < 96) continue;
+        n++;
+        const margin = branch ? 1 : 0;
+        if (x < pad || y < pad || x >= pad + w - margin || y >= pad + h - margin)
+          throw Error(paint.name + ' crossed the edge at ' + [w, seed, x, y]);
+      }
+      if (n < w * h * .018) throw Error('empty plant');
+    }
+    for (const w of [96, 186, 332, 618]) {
+      for (const seed of [6, 14, 31, 51]) inspect(w, seed, N.paintSpray);
+      inspect(w, 36, N.paintBoulder);
+      inspect(w, 2, N.paintWildflowers);
+    }
+    for (const seed of [14, 51, 55]) inspect(294, seed, N.paintBough, true);
+  });
   // A shaft can pass through a band, from either side.
   const band = await page.evaluate(async () => {
     const { band } = await import('/src/nutlight/index.ts');

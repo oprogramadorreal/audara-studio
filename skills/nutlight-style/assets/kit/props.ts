@@ -52,7 +52,7 @@ function fillRim(c: C2, parts: readonly Path2D[], dx: number, dy: number, col: s
 }
 /** Add a leaf's outline to `p`: its stalk at (ox, oy), its tip `len` above; `tip` 0..1 rounds the tip and fills out
  * the upper half (0: the pointed leaf). */
-function leafInto(p: Path2D, len: number, wid: number, bow: number, ox = 0, oy = 0, tip = 0) {
+function leafInto(p: Pick<Path2D, 'moveTo' | 'bezierCurveTo' | 'closePath'>, len: number, wid: number, bow: number, ox = 0, oy = 0, tip = 0) {
   const b = bow * wid * 0.5, tx = wid * (0.86 - 0.32 * tip), ty = len * (0.74 + 0.23 * tip);
   p.moveTo(ox, oy);
   p.bezierCurveTo(ox + wid * 1.08 + b * 0.6, oy - len * 0.16, ox + tx + b, oy - ty, ox, oy - len);
@@ -77,6 +77,32 @@ export function leafPath(len: number, wid: number, bow = 0, tip = 0): Path2D {
   leafInto(p, len, wid, bow, 0, 0, tip);
   return p;
 }
+// Fit both halves of a curled leaf without measuring or cropping
+// painted pixels. Splitting each cubic once gives a tighter convex
+// hull than the original control polygon, especially at the stalk.
+type LeafBox = readonly [left: number, top: number, width: number, height: number];
+function fitLeaf([left,top,w,h]: LeafBox, x: number, y: number, len: number, wid: number, rot: number, bow: number, tip: number) {
+  const co = Math.cos(rot), si = Math.sin(rot);
+  let k = 1, u = 0, v = 0;
+  function bound(a: number, b: number) {
+    const dx = a * co - b * si, dy = a * si + b * co;
+    if (dx) k = Math.min(k, (left - x + (dx > 0 ? w : 0)) / dx);
+    if (dy) k = Math.min(k, (top - y + (dy > 0 ? h : 0)) / dy);
+  }
+  leafInto({
+    moveTo(a,b) { u = a; v = b; },
+    bezierCurveTo(a,b,c,d,e,f) {
+      bound((u+a)/2, (v+b)/2);
+      bound((u+2*a+c)/4, (v+2*b+d)/4);
+      bound((a+2*c+e)/4, (b+2*d+f)/4);
+      bound((c+e)/2, (d+f)/2);
+      bound(e, f);
+      u = e; v = f;
+    },
+    closePath() {},
+  },len,wid,bow,0,0,tip);
+  return k;
+}
 /**
  * One leaf (bake time): at (x, y) its base, `rot` the turn of its tip from straight up, `col` its colour, a step
  * deeper toward the stalk. `lit` paints the half facing `light` a step lighter: two flat planes that meet along the
@@ -86,9 +112,16 @@ export function leafPath(len: number, wid: number, bow = 0, tip = 0): Path2D {
  * too small to carry an edge 1.2 px wide gets none; `edgeW` its width as a share of the leaf's, default 0.26: a clump's
  * big leaves take less, so the light stays an edge and never a band). `bow`: see leafPath; left out, the leaf bows a little, away from
  * the side it leans to (no leaf in the references is a symmetric almond). `tip`: see leafPath.
+ * With `fit: [left, top, width, height]` the leaf can shrink about its stem to keep its whole outline inside.
  */
-export function paintLeaf(c: C2, x: number, y: number, len: number, wid: number, rot: number, col: string, o: { lit?: string; rib?: string | null; light?: Pt; litA?: number; bow?: number; edge?: string; edgeW?: number; tip?: number } = {}) {
-  const bow = o.bow ?? (rot > 0 ? -0.35 : 0.35), tip = o.tip ?? 0, p = leafPath(len, wid, bow, tip), b = bow * wid * 0.5, e = clamp(bow, -1, 1) * wid * 0.24;
+export function paintLeaf(c: C2, x: number, y: number, len: number, wid: number, rot: number, col: string, o: { lit?: string; rib?: string | null; light?: Pt; litA?: number; bow?: number; edge?: string; edgeW?: number; tip?: number; fit?: LeafBox } = {}) {
+  const bow = o.bow ?? (rot > 0 ? -0.35 : 0.35), tip = o.tip ?? 0;
+  if (o.fit) {
+    const k = fitLeaf(o.fit, x, y, len, wid, rot, bow, tip);
+    if (!(k > 0)) return;
+    len *= k; wid *= k;
+  }
+  const p = leafPath(len, wid, bow, tip), b = bow * wid * 0.5, e = clamp(bow, -1, 1) * wid * 0.24;
   const L = o.light ?? [0.3, -1], sd = Math.sign(L[0] * Math.cos(rot) + L[1] * Math.sin(rot) || 1);
   c.save(); c.translate(x, y); c.rotate(rot);
   c.fillStyle = lgrad(c, 0, 0, 0, -len, [[0, deepen(col, .37)], [.58, col], [1, o.lit ? mixs(col, o.lit, .22) : col]]);
@@ -110,6 +143,7 @@ export function paintLeaf(c: C2, x: number, y: number, len: number, wid: number,
   }
   if (o.rib && len > 9) {
     // a midrib asked for by colour: a hairline sliver that tapers to the tip
+    if (o.fit) c.clip(p);
     const rw = clamp(wid * 0.02, 0.6, 1.6);
     c.fillStyle = o.rib;
     c.beginPath(); c.moveTo(-rw, -len * 0.04); c.bezierCurveTo(b * 0.6 + e * 0.7 - rw * 0.6, -len * 0.2, (b + e) * 0.9, -len * 0.7, (b + e) * 0.12, -len * 0.9);
@@ -636,7 +670,7 @@ export function paintWildflowers(
     c.strokeStyle = mixs(base, lit, 0.72 - exposure * 0.58);
     c.lineWidth = 0.154 * r;
     c.beginPath();
-    c.moveTo(start, 0);
+    c.moveTo(start, -c.lineWidth / 2);
     c.quadraticCurveTo(bow, y * 0.5, x, y);
     c.stroke();
     for (const side of [-1, 1]) {
