@@ -431,6 +431,10 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   actor, then `hill.front(st,t)`. `hill.floor(x)` is the ground y. The golden rig picks up the sun
   drawn over the lake. Set `view: false` for your own view behind the bank, `forest: false` for
   a clear horizon or `tree: 'right'` to change sides. The slope and seed are independent.
+  To cue a gust through the tree, flowers and nearest leaves, add
+  `gust: (t,x) => N.window01(t - x / 1470, 0, 1.32, .21, .89)` to the options.
+  Here the wind travels right at 1470 units a second. Return −1 to 1 at each x.
+  The stems share a sheet with the rocks and leaves. `flowers: 0` leaves just the grass and foliage.
 - `paintValley(c,w,h,R,{sun,horizon,radius,relief,islands,seed})` also works alone in a window.
   `sun` and `horizon` are fractions of the width and height. `radius` and `relief` (height
   of the peaks) are in drawing units. `sun: null` leaves the lake in shade.
@@ -441,7 +445,8 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   `paintCrown` puts the base of a clump of leaves at the origin. `paintRock`, `paintDaisy` and `paintPetal`
   work separately, so a petal missing from the flower can move with the wind.
   `paintWildflowers(c,R,w,h,{n,seed,petal,heart,shade})`, `paintBoulder` and `paintSpray` grow
-  from the bottom centre. Try `broad: true` for large leaves. The clump fits the width and
+  from the bottom centre. Try `broad: true` for large leaves and `tip: .8` for rounder ends.
+  The clump fits the width and
   height even for a tall planter. For a single leaf, `paintLeaf` accepts `fit: [left, top, w, h]`
   to keep the whole curve in a box around its stalk. `paintBough` fills a top corner.
   In `paintCloud` and `paintCloudBank`, `edge` from 0 to 1 sharpens the light on high lobes.

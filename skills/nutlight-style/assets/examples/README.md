@@ -39,7 +39,8 @@ An example's `.ts` files go together under `videos/<id>/scenes/`.
 
 ## Find the part to reuse
 
-- **wind/breeze.ts** opens on a hillside. A paw holds the handle and a blink lands on the lift.
+- **wind/breeze.ts** opens on a hillside. A gust bends the flowers and reaches the wheel as
+  the character lifts it. A paw holds the handle and a blink lands on the lift.
   **wheel.ts** supplies a single drawing and rotation for two shots. **mills.ts** runs from
   2.61 to 8 s. As the camera moves in, the same pinwheel becomes the sails of a distant mill.
   Both shots agree on its centre and radius throughout the overlap, even during the hand motion.

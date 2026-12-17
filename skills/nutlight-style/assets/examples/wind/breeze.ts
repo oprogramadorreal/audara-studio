@@ -7,7 +7,14 @@ const root: N.Pt = [779, 879];
 const o = { view: 'front' as const, scale: 1.385 };
 export default class Breeze extends Scene {
   st = new N.Stage(this.ctx, sky);
-  hill = new N.Hillside(sky, { seed: 42, slope: 0, y: root[1], view: { sun: 0.72, relief: 381 } });
+  hill = new N.Hillside(sky, {
+    seed: 42,
+    slope: 0,
+    y: root[1],
+    view: { sun: 0.72, relief: 381 },
+    // Move the flower heads first. The same gust reaches the wheel at its lift.
+    gust: (t, x) => N.window01(t - x / 1470, 0, 1.32, 0.21, 0.89),
+  });
   actor = new N.Squirrel({ ...N.CAST.golden, fur: N.FUR.coral }, { height: 795 });
   pins = N.pack({ rotor: wheel(), axle });
   stick = N.bakeAt(18, 220, 9, 184, (c) => N.enamel(c, sky, [-7, -184, 14, 220], sky.c.wood, { radius: 7 }), { res: 2 });

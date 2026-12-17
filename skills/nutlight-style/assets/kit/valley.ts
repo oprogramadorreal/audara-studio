@@ -2,7 +2,7 @@
 // reflected light and the rim on the leaves all share the same sun.
 import { clamp, lerp, mulberry32 } from '../engine/util';
 import type { Rig } from './light';
-import { bake, polyPath, type Art, type Pt } from './art';
+import { bake, pack, polyPath, type Art, type Illustration, type Pt } from './art';
 import type { Stage } from './stage';
 import type { Squirrel, SqPose, SqDrawOpts } from './squirrel';
 import { css, mixs } from './color';
@@ -270,6 +270,8 @@ export function paintSpray(
     light?: Pt;
     /** Broad leaves with open arcs for a sill or near corner. */
     broad?: boolean;
+    /** Vary the tips around this roundness. 0 for a point, 1 for a spoon. */
+    tip?:number;
     density?: number;
   } = {}
 ) {
@@ -303,7 +305,7 @@ export function paintSpray(
         paintLeaf(c, bx, by, len, len * (0.275 + 0.17 * rnd()) * taper, tilt, mixs(tone, lit, 0.13 * face), {
           fit,
           light: L,
-          tip: rnd() * 0.18,
+          tip: clamp((o.tip ?? 0.09) + (rnd() - 0.5) * 0.18),
           bow: -Math.sign(tilt) * (0.34 + 1.09 * rnd()),
           lit: mixs(tone, lit, catchLight),
           litA: 0.55 + 0.3 * rnd(),
@@ -317,7 +319,7 @@ export function paintSpray(
         fit,
         light: L,
         lit: mixs(body, lit, 0.55 * face + 0.11),
-        tip: rnd() * 0.95,
+        tip: clamp((o.tip ?? 0.475) + (rnd() - 0.5) * 0.95),
         bow: (rnd() - 0.5) * 2.4,
         edge: rnd() < face * 0.71 ? k.leafLit : undefined,
         edgeW: 0.092,
@@ -600,6 +602,8 @@ export interface HillsideOptions {
   rocks?: boolean;
   /** Backlight from the painted disc. 0 turns it off. */
   sunlight?: number;
+  /** Extra wind from −1 to 1 by time and x across the slope. */
+  gust?: (t: number, x: number) => number;
   /** Multiplier for the wildflowers. */
   flowers?: number;
   seed?: number;
@@ -629,6 +633,8 @@ export class Hillside {
   private angle: number;
   private dusk: boolean;
   private sunlight: number;
+  private readonly gust?: HillsideOptions['gust'];
+  private stems: { art: Art; x: number; y: number; scale: number; phase: number; turn: number }[] = [];
   private blades: { x: number; y: number; rot: number; scale: number; phase: number }[] = [];
   constructor(R: Rig, o: HillsideOptions = {}) {
     const k = R.c,
@@ -651,6 +657,7 @@ export class Hillside {
     const nf = o.flowers ?? 1;
     if (!(nf >= 0 && res > 0 && Number.isFinite(nf + res + this.slope + this.y)))
       throw Error('Give the hillside a finite position, slope, positive resolution and nonnegative flower density');
+    this.gust = o.gust;
     this.angle = Math.atan(this.slope);
     this.side = o.tree === 'right' ? -1 : 1;
     if (o.view !== false) {
@@ -849,63 +856,131 @@ export class Hillside {
       { res: 0.94 * res, rim: 0 }
     );
     const teal = mixs(k.leafTeal, k.plant, 0.09);
-    this.spray = bakeAt(
-      670,
-      388,
-      335,
-      379,
+    // Paint a few clusters once. Place many along the slope so a
+    // gust can move between them without redrawing the meadow.
+    // Hide the ends of the stems in the blades underneath. Draw
+    // inside the atlas clip so the fade cannot affect other plants.
+    const roots = (c: C2, w: number, h: number) => {
+      c.globalCompositeOperation = 'destination-out';
+      c.fillStyle = lgrad(c, 0, -h, 0, 0, [
+        [0, 'rgba(0,0,0,0)'],
+        [0.51, 'rgba(0,0,0,0.48)'],
+        [0.97, 'black'],
+      ]);
+      c.fillRect(-w / 2, -h, w, h + 19);
+    };
+    const flowers = (offset: number, n: number, w: number, h: number): Illustration => [
+      w + 38,
+      h + 38,
       (c) => {
-        paintSpray(c, R, 502, 291, {
-          seed: seed + 16,
-          density: 17,
-          base: teal,
-          lit: mixs(k.water, k.plantLit, 0.14),
+        paintWildflowers(c, R, w, h, {
+          n,
+          seed: seed + offset,
+          base: mixs(teal, k.plant, 0.56),
+          lit: k.fieldLit,
+          petal: mixs(k.lampLight, k.paper, 0.18),
+          heart: k.windowWarm,
         });
-        paintWildflowers(c, R, 504, 327, {
-          seed: seed + 17,
-          n: Math.round(5 * nf),
-          base: mixs(teal, k.plant, 0.62),
-          shade: 0.006,
-          petal: k.lampLight,
-          heart: mixs(k.warmLight, k.wall, 0.13),
-        });
-        paintSpray(c, R, 431, 168, {
-          seed: seed + 19,
-          base: teal,
-          lit: mixs(teal, k.plantLit, 0.24),
-          density: 9,
-          broad: true,
-        });
+        roots(c, w + 14, h * 0.56);
       },
-      { res: 0.91 * res, rim: 0.14 }
+      { origin: [w / 2 + 19, h + 20], rim: 0.078 },
+    ];
+    const count = Math.min(62, Math.round(nf * 11));
+    const plants = pack<string>(
+      {
+        spray: [
+          552,
+          360,
+          (c) => {
+            paintSpray(c, R, 502, 291, {
+              seed: seed + 16,
+              density: 17,
+              base: teal,
+              lit: mixs(k.water, k.plantLit, 0.14),
+            });
+            paintWildflowers(c, R, 504, 327, {
+              seed: seed + 17,
+              n: Math.round(5 * nf),
+              base: mixs(teal, k.plant, 0.62),
+              shade: 0.006,
+              petal: k.lampLight,
+              heart: mixs(k.warmLight, k.wall, 0.13),
+            });
+            paintSpray(c, R, 431, 168, {
+              seed: seed + 19,
+              tip: 0.893,
+              base: teal,
+              lit: mixs(teal, k.plantLit, 0.28),
+              density: 11,
+              broad: true,
+            });
+            roots(c, 532, 71);
+          },
+          { origin: [276, 350], rim: 0.14 },
+        ],
+        leaves: [
+          499,
+          323,
+          (c) =>
+            paintSpray(c, R, 474, 301, {
+              seed: seed + 147,
+              density: 11,
+              tip: 0.91,
+              base: mixs(teal, k.plant, 0.153),
+              lit: mixs(k.leafTeal, k.plantLit, 0.68),
+            }),
+          { origin: [249.5, 311], rim: 0.1 },
+        ],
+        ...(o.rocks !== false
+          ? {
+              stone: [
+                448,
+                260,
+                (c) => paintBoulder(c, R, 433, 218, { seed }),
+                { origin: [224, 248], rim: 0.21 },
+              ] as Illustration,
+            }
+          : {}),
+        ...(count > 0
+          ? { daisies: flowers(76, 2, 166, 145), bud: flowers(73, 1, 114, 136), sprig: flowers(121, 4, 186, 156) }
+          : {}),
+      },
+      0.94 * res
     );
-    this.leaves = bakeAt(
-      604,
-      357,
-      302,
-      345,
-      (c) =>
-        paintSpray(c, R, 474, 301, {
-          seed: seed + 147,
-          density: 11,
-          broad: true,
-          base: mixs(teal, k.water, 0.11),
-          lit: mixs(k.plant, k.plantLit, 0.39),
-        }),
-      { res: 0.89 * res, rim: 0.1 }
-    );
-    if (o.rocks !== false)
-      this.stone = bakeAt(448, 260, 224, 248, (c) => paintBoulder(c, R, 433, 218, { seed }), { res: 0.9 * res, rim: 0.21 });
+    this.spray = plants.spray!;
+    this.leaves = plants.leaves!;
+    this.stone = plants.stone;
+    if (count > 0) {
+      const random = mulberry32(seed + 21);
+      const choices = [plants.daisies, plants.bud, plants.sprig];
+      for (let i = 0; i < count; i++) {
+        const x = (2184 * (i + random())) / count - 132;
+        const depth = random();
+        const scale = 0.443 + 0.45 * depth;
+        const y = this.floor(x) + 36 + 98 * depth;
+        this.stems.push({
+          art: choices[Math.floor(random() * 3)]!,
+          x,
+          y,
+          scale,
+          phase: random() * 6.28,
+          turn: this.angle + this.side * random() * 0.59 - 0.21,
+        });
+      }
+    }
     for (let i = 0; i < 11; i++) {
       const x = -163 + i * 211 + 84 * rnd();
       this.blades.push({
         x,
-        y: this.floor(x) + 309 + 75 * rnd(),
-        rot: 0.54 * rnd() + this.side * 0.457,
-        scale: 0.612 + 0.487 * rnd(),
+        y: this.floor(x) + 249 + 83 * rnd(),
+        rot: 0.46 * (rnd() - 0.35) + this.side * 0.733,
+        scale: 0.584 + 0.396 * rnd(),
         phase: rnd() * 6.28,
       });
     }
+  }
+  private wind(t: number, x: number) {
+    return this.gust ? clamp(this.gust(t, x), -1, 1) : 0;
   }
   floor(x: number) {
     return this.y + (x - 960) * this.slope;
@@ -915,38 +990,32 @@ export class Hillside {
    * audience by default. Give view:'side' for a profile walkTo. */
   stand(st: Stage, actor: Squirrel, x: number, pose: SqPose, o: SqDrawOpts = {}) {
     const view = o.view ?? 'front';
-    actor.draw(
-      st,
-      x,
-      this.floor(x),
-      actor.onSlope(pose, this.slope, { view, face: o.face }),
-      {
-        tint: this.dusk
-          ? [0.638, 0.674, 0.562]
-          : this.sun
-            ? [1 - 0.24 * this.sunlight, 1 - 0.205 * this.sunlight, 1 - 0.32 * this.sunlight]
-            : undefined,
-        light: this.dusk ? { rim: 0.62 } : undefined,
-        sources:
-          this.sunlight && this.sun
-            ? [
-                {
-                  ...this.sun,
-                  r: 3470,
-                  depth: 5.28,
-                  near: 0.83,
-                  wash: 0.554 * this.sunlight,
-                  width: 7.5,
-                  color: this.key,
-                  rim: 3.28 * this.sunlight,
-                  backlight: true,
-                },
-              ]
-            : undefined,
-        ...o,
-        view,
-      }
-    );
+    actor.draw(st, x, this.floor(x), actor.onSlope(pose, this.slope, { view, face: o.face }), {
+      tint: this.dusk
+        ? [0.638, 0.674, 0.562]
+        : this.sun
+          ? [1 - 0.24 * this.sunlight, 1 - 0.205 * this.sunlight, 1 - 0.32 * this.sunlight]
+          : undefined,
+      light: this.dusk ? { rim: 0.62 } : undefined,
+      sources:
+        this.sunlight && this.sun
+          ? [
+              {
+                ...this.sun,
+                r: 3470,
+                depth: 5.28,
+                near: 0.83,
+                wash: 0.554 * this.sunlight,
+                width: 7.5,
+                color: this.key,
+                rim: 3.28 * this.sunlight,
+                backlight: true,
+              },
+            ]
+          : undefined,
+      ...o,
+      view,
+    });
   }
   back(st: Stage, t: number) {
     if (this.lake)
@@ -979,37 +1048,58 @@ export class Hillside {
         haze: 0,
         sx: 1.07 * this.side,
         sy: 1.13,
-        bend: 0.009 * Math.sin(t * 1.48),
+        bend: 0.009 * Math.sin(t * 1.48) - 0.023 * this.wind(t, 960 - 812 * this.side),
       });
     st.sprite(this.turf, 960, this.y, { rot: this.angle, tint: this.dusk ? [1.2, 0.99, 0.62] : undefined });
   }
   front(st: Stage, t: number) {
     st.sprite(this.flowers, 960, this.y - 24, { rot: this.angle, tint: this.dusk ? [1.281, 0.985, 0.401] : undefined });
-    const xNear = 960 - this.side * 949;
-    st.sprite(this.spray, xNear, this.floor(xNear) + 95, {
+    const tint: [number, number, number] | undefined = this.dusk ? [1.21, 0.928, 0.594] : undefined;
+    for (const f of this.stems) {
+      const sway =
+        0.068 * Math.sin(t * 2.17 + f.phase) + 0.092 * Math.sin(t * 2.7 - f.x * 0.007) + 0.258 * this.wind(t, f.x);
+      st.sprite(f.art, f.x, f.y, { scale: f.scale, rot: f.turn + sway * 0.42, bend: sway, depth: 0.88, tint });
+    }
+    const xNear = 960 - this.side * 936;
+    const yNear = this.floor(xNear);
+    st.sprite(this.spray, xNear, yNear + 36, {
       depth: 0.884,
-      scale: 0.83,
-      tint: this.dusk ? [1.17, 1, 0.54] : undefined,
+      scale: 0.793,
+      tint: this.dusk ? [1.142, 0.926, 0.576] : undefined,
       rot: this.angle + 0.036 * this.side,
-      bend: 0.037 * Math.cos(t * 1.15),
+      bend: 0.037 * Math.cos(t * 1.15) + 0.13 * this.wind(t, xNear),
     });
-    st.sprite(this.spray, xNear + 124 * this.side, this.floor(xNear) + 163, {
+    st.sprite(this.spray, xNear + 123 * this.side, yNear + 159, {
       depth: 0.86,
-      scale: 0.89,
-      tint: this.dusk ? [1.24, 0.95, 0.67] : undefined,
-      rot: this.angle + 0.497 * this.side,
-      bend: 0.065 * Math.sin(t * 0.83),
+      scale: 0.725,
+      tint: this.dusk ? [1.18, 0.962, 0.621] : undefined,
+      rot: this.angle + 0.152 * this.side,
+      sx: -this.side,
+      bend: 0.065 * Math.sin(t * 0.83) + 0.162 * this.wind(t, xNear + 123 * this.side),
+    });
+    st.sprite(this.leaves, xNear + 12 * this.side, yNear + 289, {
+      depth: 0.849,
+      scale: 1.078,
+      sx: this.side,
+      bend: 0.031 * Math.cos(t * 1.6) + 0.088 * this.wind(t, xNear + 12 * this.side),
+      rot: this.angle - 0.13 * this.side,
+    });
+    st.sprite(this.spray, xNear + 337 * this.side, yNear + 258, {
+      depth: 0.844,
+      scale: 0.768,
+      bend: 0.089 * Math.cos(t * 1.79) + 0.128 * this.wind(t, xNear + 337 * this.side),
+      rot: this.angle + 0.368 * this.side,
     });
     if (this.stone)
       for (const x of [374, 1172])
-        st.sprite(this.stone, x, this.floor(x) + 299, { depth: 0.85, sx: x > 960 ? 1 : -1, rot: this.angle });
+        st.sprite(this.stone, x, this.floor(x) + 272, { depth: 0.85, sx: x > 960 ? 1 : -1, rot: this.angle });
     for (const [j, b] of this.blades.entries())
       st.sprite(j % 4 ? this.leaves : this.spray, b.x, b.y, {
         scale: b.scale,
         rot: b.rot,
-        bend: 0.071 * Math.cos(t * 1.72 + b.phase),
-        gain: 0.766,
-        tint: this.dusk ? [0.93, 1.19, 1.12] : undefined,
+        bend: 0.071 * Math.cos(t * 1.72 + b.phase) + 0.156 * this.wind(t, b.x),
+        gain: 0.789,
+        tint: this.dusk ? [0.839, 1.09, 1.178] : undefined,
         depth: 0.76,
       });
   }
