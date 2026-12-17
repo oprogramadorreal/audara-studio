@@ -12,6 +12,8 @@
 // Output alpha: a = coverage × (1 − add), so one batch mixes alpha-over (add 0) and pure light (add 1). A MarkBatch
 // made with `lands` multiplies instead: light that lands on what is drawn already.
 import * as THREE from 'three';
+import { SPRITE_ROWS } from './bend';
+export { SPRITE_ROWS };
 import { GLSL_COMMON } from '../engine/glsl/common';
 import { W, H, rtScale } from '../engine/gl';
 
@@ -128,7 +130,6 @@ abstract class InstBatch {
 // spine keeps its length and each row turns with it, so a tail, a plant or a hanging thing flexes instead of rotating
 // stiffly about its root. The part on the pivot's other side stays as it is.
 export const SPRITE_STRIDE = 2 + 2 + 2 + 4 + 4 + 4 + 4 + 4 + 4 + 12 + 12;
-export const SPRITE_ROWS = 16;
 const SPRITE_VERT = /* glsl */ `
 in vec3 position;
 in vec2 iC; in vec2 iAx; in vec2 iAy; in vec4 iUV; in vec4 iCol; in vec4 iFx; in vec4 iRim; in vec4 iRimC; in vec4 iClip;

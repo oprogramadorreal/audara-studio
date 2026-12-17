@@ -157,12 +157,50 @@ export function limbKnots(S: Pt, E: Pt, W: Pt, r0: number, r1: number, r2: numbe
   return knots;
 }
 
+// Straight, quadratic and cubic segments, all in one drawing space.
+export type ProfileSegment = Pt | [number, number, number, number] | [number, number, number, number, number, number];
+
+/** One closed shape for the painter and the collision check. Begin at
+ * a point. Each new segment ends at its last pair of coordinates,
+ * with zero, one or two control points before it. Use at setup. */
+export function profile(arcs: readonly [Pt, ...ProfileSegment[]], steps = 8) {
+  if (!Number.isInteger(steps) || steps < 1) throw Error('Sample each curve at least once');
+  const points = [arcs[0]],
+    corners = [0];
+  let d = 'M' + arcs[0].join(' ');
+  for (let i = 1; i < arcs.length; i++) {
+    const arc = arcs[i]!;
+    d += (arc.length === 2 ? 'L' : arc.length === 4 ? 'Q' : 'C') + arc.join(' ');
+    const [x, y] = points[points.length - 1]!;
+    const [a, b] = arc;
+    if (arc.length === 2) points.push(arc);
+    else
+      for (let j = 1; j <= steps; j++) {
+        const t = j / steps,
+          s = 1 - t;
+        if (arc.length === 4)
+          points.push([x * s * s + 2 * a * s * t + arc[2] * t * t, y * s * s + 2 * b * s * t + arc[3] * t * t]);
+        else
+          points.push([
+            x * s * s * s + 3 * a * t * s * s + 3 * arc[2] * s * t * t + arc[4] * t * t * t,
+            y * s * s * s + 3 * b * t * s * s + 3 * arc[3] * s * t * t + arc[5] * t * t * t,
+          ]);
+      }
+    corners.push(points.length - 1);
+  }
+  return { points, corners, path: () => new Path2D(d + 'Z') };
+}
+
 /** A filled, simple outline, in boundary order. Either winding. Leave
  * the closing edge to us. Use several parts for a shape with a hole.
  * Pass an Attachment to keep the vertices fixed on a moving prop. */
-export function outlinePart(name: string, points: readonly Pt[], space?: { point(p: Pt): Pt }): BodyPart {
+export function outlinePart(
+  name: string,
+  points: readonly Pt[],
+  space?: { point(p: Pt): Pt; outline?(points: readonly Pt[]): Pt[] }
+): BodyPart {
   if (points.length < 3) throw Error('An outline needs at least three points');
-  const outline = space ? points.map((p) => space.point(p)) : points;
+  const outline = space?.outline?.(points) ?? (space ? points.map((p) => space.point(p)) : points);
   let l = Infinity,
     t = Infinity,
     r = -Infinity,

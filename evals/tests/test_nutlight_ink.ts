@@ -580,6 +580,57 @@ try {
       contacts = 0,
       samples = 0;
     try {
+      // Match painted edges against their contact guides. Read
+      // the left and right extremes on each occupied scanline.
+      const board = new N.Cutout(1, {size:[1320,990],origin:[660,862],res:.5});
+      const compare = (parts, area, tolerance) => {
+        const rows = new Map();
+        board.inspect(renderer, ...area, (x,y) => {
+          const span=rows.get(y);
+          if (span) span[1]=x;
+          else rows.set(y,[x,x]);
+        }, .5);
+        if (!rows.size) throw Error('missing ink');
+        for (let i=0; i<32; i++) {
+          const dx=Math.cos(i*Math.PI/16), dy=Math.sin(i*Math.PI/16);
+          let pixel=-Infinity, guide=-Infinity;
+          for (const [y,x] of rows) pixel=Math.max(pixel,y*dy+x[Number(dx>0)]*dx);
+          for (const {a,b=a,r,endRadius=r,outline} of parts) {
+            if (outline) for (const [x,y] of outline) guide=Math.max(guide,x*dx+y*dy);
+            else guide=Math.max(guide,a[0]*dx+a[1]*dy+r,b[0]*dx+b[1]*dy+endRadius);
+          }
+          if (Math.abs(pixel-guide)>tolerance) throw Error('outline misses ' + [parts[0]?.name,i,pixel,guide]);
+        }
+      };
+      const flag=N.profile([[-24,-64],[24,-64],[8,-44,12,34,24,64],[-24,64]]);
+      const art=N.bake(64,144,c=>{ c.translate(32,72); c.fill(flag.path()); });
+      const put=st.sprite;
+      try {
+        for (const bendFrom of [.18,.8]) for (const sx of [-1.3,1.3]) for (const sy of [-1,1]) {
+          const opts={ bend:.59, bendFrom, sx, sy, rot:.4, screen:true, anchor:[.5,.5] };
+          st.begin(out);
+          board.paint(st, (x,y)=>st.sprite(art,x,y-120,opts));
+          compare([N.outlinePart('flag',flag.points,N.spriteSpace(art,0,-120,opts))], [[-160,-260],[160,22]], 2);
+        }
+        for (const darkTip of [false,'coil']) for (const head of [false,true]) {
+          const s=new N.Squirrel({...N.CAST.amber,darkTip,tuft:false,plume:1.12});
+          st.sprite=function (a,x,y,o) {
+            if (head ? a.w===292 && a.h===244 : a===s.parts.tail && !o?.clip) put.call(this,a,x,y,o);
+          };
+          for (const face of [-1,1]) for (const view of ['front','side']) for (const k of [-1,0,1]) {
+            const p={...N.POSE.stand,turn:.5+.5*k,head:k*.22,tail:.31*k,tailBend:.57*k,tailCurl:1+.18*k};
+            const opts={face,view};
+            st.begin(out);
+            board.draw(st,s,p,opts);
+            const keep=head ? ['head','muzzle'] : ['plume','tail'];
+            compare(s.bounds(0,0,p,opts).filter(q=>keep.includes(q.name)), [[-660,-862],[660,128]], head?6:2.5);
+          }
+        }
+      } finally {
+        st.sprite=put;
+        art.tex.dispose();
+        board.dispose();
+      }
       // Rotate both ways across a slope and read just the plume.
       // The tip of a bent curl can be lower than its root. A check
       // on pivots missed 79 pixels of ink under the floor here.

@@ -3,7 +3,8 @@
 export * from './light';
 export { band, enamel, moulding, paintCabinet, stud, paintMist, paintRays, metal, pool, strip, gleam, relief, paving, type ReliefOptions, type C2 } from './finish';
 export * from './squirrel';
-export { measureArm, armOf, paceGesture, checkArms, limbKnots, outlinePart, ovalKnots, limbBounds, limbShape, Strand, type Knot } from './limb';
+export { spriteSpace } from './bend';
+export { measureArm, armOf, paceGesture, checkArms, limbKnots, profile, type ProfileSegment, outlinePart, ovalKnots, limbBounds, limbShape, Strand, type Knot } from './limb';
 export * from './props';
 export * from './structures';
 export * from './instruments';

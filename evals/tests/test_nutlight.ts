@@ -12,7 +12,7 @@ const project = process.argv[2] && path.resolve(process.argv[2]);
 if (project) assert.ok(await Bun.file(path.join(project, 'node_modules/three/package.json')).exists(), 'Pass an initialized code-video project');
 const dir = mkdtempSync(path.join(project || tmpdir(), 'nutlight-test-'));
 process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
-for (const file of ['squirrel', 'limb', 'sheet', 'motion', 'light', 'color', 'palette', 'props', 'worktop', 'readout', 'instruments', 'finish', 'exhibit', 'diorama'])
+for (const file of ['squirrel', 'bend', 'limb', 'sheet', 'motion', 'light', 'color', 'palette', 'props', 'worktop', 'readout', 'instruments', 'finish', 'exhibit', 'diorama'])
   await Bun.write(path.join(dir, 'kit', file + '.ts'), Bun.file(path.join(kit, file + '.ts')));
 await Bun.write(path.join(dir, 'engine/util.ts'), Bun.file(path.join(src, 'engine/util.ts')));
 await Bun.write(path.join(dir, 'video.ts'), 'export const VIDEO = { fps: 60 }');
@@ -41,7 +41,8 @@ await Bun.write(path.join(dir, 'kit/structures.ts'), 'export const paintSpire = 
 await Bun.write(path.join(dir, 'kit/live.ts'), 'export const moonSeas = null');
 await Bun.write(path.join(dir, 'kit/stage.ts'), 'export const SOURCE = {}; export class Stage { constructor(ctx) {this.ctx = ctx;} own() {} flush() {} dispose() {} }');
 const { Squirrel, CAST, POSE, coat, withPose, mixPose, poseKeys, headTurn, heldTurn, typing, walkTo } = await import(path.join(dir, 'kit/squirrel.ts'));
-const { armOf, measureArm, checkArms, limbKnots, outlinePart, ovalKnots, limbBounds, paceGesture, Strand } = await import(path.join(dir, 'kit/limb.ts'));
+const { spriteSpace } = await import(path.join(dir, 'kit/bend.ts'));
+const { armOf, measureArm, checkArms, limbKnots, profile, outlinePart, ovalKnots, limbBounds, paceGesture, Strand } = await import(path.join(dir, 'kit/limb.ts'));
 const { lightBank, charLight, rig, relight, mixRig } = await import(path.join(dir, 'kit/light.ts'));
 const { strike, sweep, compareAt, Flight, Path, follow, cam, wave } = await import(path.join(dir, 'kit/motion.ts'));
 const { mixPost, lin } = await import(path.join(dir, 'kit/color.ts'));
@@ -528,6 +529,39 @@ for (const [duration,distance,stride] of [[.23,37,120],[1.64,-706,140],[2,1259,2
 // Lean into a touch without losing the soles. Also test the separate,
 // shorter rise that keeps the front haunches on the walking feet.
 const front = { view: 'front' };
+// Share the painter's straight, quadratic and cubic segments with
+// clearance checks. No Path2D or browser needed to use the outline.
+{
+  assert.throws(() => profile([[0,0]], 0), /Sample/);
+  const edge = profile([[0,0],[2,0],[4,0,4,4],[4,8,0,8,0,4]], 2);
+  assert.deepEqual(edge.corners, [0,1,3,5]);
+  assert.deepEqual(edge.points, [[0,0],[2,0],[3.5,1],[4,4],[2,7],[0,4]]);
+  const art = { w: 48, h: 128, ax: .5, ay: 1, pad: 0 };
+  const cloth = [[-20,0],[-20,-128],[20,-128],[20,0]];
+  for (const sx of [-1.5,1.5]) for (const sy of [-1,1]) {
+    const fixed = spriteSpace(art, 7, 12, { sx, sy, rot: Math.PI / 2, scale: .7 });
+    close(dist(fixed.point([5, -10]), [7 + 7 * sy, 12 + 3.5 * sx]), 0);
+    for (const bend of [-.56, .16]) {
+      // Bottom pivot. A mark at the top follows the full arc.
+      const map = spriteSpace(art, 7, 12, { sx, sy, bend });
+      const high = [7 + 128*sy*(1-Math.cos(bend))/bend, 12 - 128*sy*Math.sin(bend)/bend];
+      close(dist(high, map.point([0,-128])), 0);
+      close(dist(map.point([0,0]), [7,12]), 0);
+      const guide = outlinePart('sail', cloth, map).outline;
+      assert.ok(guide.length > cloth.length);
+      // The edges of the original rectangle stay on its guide,
+      // including the slant across the two triangles in each row.
+      for (const x of [-20,20]) for (let i=0; i<=111; i++) {
+        const p = map.point([x, -128*i/111]);
+        assert.ok(guide.some((a, j) => {
+          const b = guide[(j+1)%guide.length];
+          return Math.abs(dist(a,p)+dist(p,b)-dist(a,b)) < 1e-7;
+        }));
+      }
+    }
+  }
+}
+
 // One silhouette through a complete fold. No cursor or last frame is
 // needed, even for a straight, reversed or end-on forearm.
 {

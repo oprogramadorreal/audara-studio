@@ -45,10 +45,11 @@
 // Units: rig units (u); a standing squirrel is about 520 u from ear tip to toes, the head 200 u across; scale turns
 // them into world px. (x, y) is the ground point under the hip (standing) or the seat point (sitting).
 import type { Edge } from './contact';
+import { spriteSpace } from './bend';
 import { Atlas, bake, smooth, type Art, type Pt } from './art';
 import { css, lin, mixs, type Col, type RGB } from './color';
 import { SOURCE, type Stage, type DrawOpts, type Clip, type Source } from './stage';
-import { limbKnots, ovalKnots, limbBounds, limbShape, paceGesture, type Knot } from './limb';
+import { limbKnots, profile, outlinePart, ovalKnots, limbBounds, limbShape, paceGesture, type Knot } from './limb';
 import { charLight, CHAR_LIGHT } from './light';
 import { FUR, GEAR, type FurPalette } from './palette';
 import { cell, sheet } from './sheet';
@@ -2668,6 +2669,9 @@ function paintFootFront(c: C2, f: FurPalette, turn = 0, suit = false) {
 const PLUME_CENTER: Pt = [-152, -262];
 const PLUME_TOP: Pt = [-150, -438];
 const TAIL_BOX = { x0: -320, x1: 56, y0: -444, y1: 18 };
+const PART_PAD = 5;
+const TAIL_W = TAIL_BOX.x1 - TAIL_BOX.x0, TAIL_H = TAIL_BOX.y1 - TAIL_BOX.y0;
+const TAIL_ART = { w: TAIL_W, h: TAIL_H, ax: -TAIL_BOX.x0 / TAIL_W, ay: -TAIL_BOX.y0 / TAIL_H, pad: PART_PAD };
 /** The plume is a little taller from the front, smaller behind a chair. */
 const TAIL_BACK_K = 0.9, TAIL_FRONT_K = 1.026;
 const tailK = (v: SqView, scale = 1) => scale * (v === 'back' ? TAIL_BACK_K : v === 'front' ? TAIL_FRONT_K : 1);
@@ -2685,7 +2689,7 @@ const PLUME_NAPE = 12;
  * The anchor is at the root, with five units of atlas padding beyond the top. */
 function onTail([x, y]: Pt, scale: number, p: SqPose, out: Pt = [0, 0]): Pt {
   const u = x * scale / Math.sqrt(p.tailCurl);
-  const rise = -y * scale * p.tailCurl, a = -(p.tailBend ?? 0) * Math.min(0, y) / (5 - TAIL_BOX.y0);
+  const rise = -y * scale * p.tailCurl, a = -(p.tailBend ?? 0) * Math.min(0, y) / (PART_PAD - TAIL_BOX.y0);
   if (Math.abs(a) < 1e-5) {
     out[0] = u; out[1] = -rise;
   } else {
@@ -2716,6 +2720,23 @@ function tailFloor(p: SqPose, turn: number, k: number, coil: boolean) {
   return low;
 }
 
+// The roll and the stem meet at the notch. Paint one unbroken
+// curve. Only the rehearsal guides need to tell its two parts apart.
+function plumeProfile(coil: boolean) {
+  const shape = coil ? profile([
+    [-35,188], [-35,86,33,0,165,0], [264,0,308,82,308,172], [308,277,228,329,195,208],
+    [188,272,293,311,212,387], [178,425,140,441,75,442], [-28,445,-49,302,-35,188],
+  ], 12) : profile([
+    [-35,185], [-35,70,48,5,128,3], [117,8], [133,1,161,0], [254,-1,308,72,308,145], [308,216,238,267,197,227],
+    [210,255,219,282,215,305], [221,291], [221,320,214,338,206,355], [215,343], [192,408,142,452,62,442],
+    [-33,430,-48,300,-35,185],
+  ], 12);
+  const notch = shape.corners[coil ? 3 : 5]!;
+  const points = shape.points.map(([x, y]): Pt => [-x, y + PLUME_TOP[1]]);
+  return { path: shape.path, roll: points.slice(0, notch + 1), stem: points.slice(notch) };
+}
+const roundPlume = plumeProfile(false), coiledPlume = plumeProfile(true);
+
 function paintTail(c: C2, f: FurPalette, darkTip: SquirrelSpec['darkTip'] = false) {
   const { tailOuter: sun, tailAmber: gold, tailOrange: mid, tailCore: dark } = f;
   const rim = mixs(sun, f.tailStrand, .61), deep = f.tailDeep ?? mixs(dark, f.lid, 0.3);
@@ -2723,12 +2744,7 @@ function paintTail(c: C2, f: FurPalette, darkTip: SquirrelSpec['darkTip'] = fals
   // One roll of fur. The underside turns back into the lock before
   // the latter sweeps down to the ground. Keep their last tangent
   // inside the shape so no ray of sky cuts the roll in two in a bend.
-  const shape = new Path2D(darkTip === 'coil'
-    ? 'M-35 188 C-35 86 33 0 165 0 C264 0 308 82 308 172 C308 277 228 329 195 208 C188 272 293 311 212 387 C178 425 140 441 75 442 C-28 445 -49 302 -35 188Z'
-    : `M-35 185 C-35 70 48 5 128 3 L117 8 Q133 1 161 0
-    C254 -1 308 72 308 145 C308 216 238 267 197 227
-    C210 255 219 282 215 305 L221 291 C221 320 214 338 206 355 L215 343 C192 408 142 452 62 442
-    C-33 430 -48 300 -35 185Z`);
+  const shape = (darkTip === 'coil' ? coiledPlume : roundPlume).path();
   const band = (path: string, top: string, low: string, y0 = 0, y1 = 437) => {
     const g = c.createLinearGradient(0, y0, 0, y1);
     g.addColorStop(0, top); g.addColorStop(1, low);
@@ -3655,7 +3671,7 @@ export class Squirrel {
     // every part: [key, w, h, px, py, paint, rim]
     type Spec = [string, number, number, number, number, (c: C2) => void, number?];
     const L: Spec[] = [
-      ['tail', TB.x1 - TB.x0, TB.y1 - TB.y0, -TB.x0, -TB.y0, (c) => paintTail(c, f, spec.darkTip), 0.7],
+      ['tail', TAIL_W, TAIL_H, -TB.x0, -TB.y0, (c) => paintTail(c, f, spec.darkTip), 0.7],
       ['body', BW, 262, BX, 250, (c) => paintBody(c, f, slim), 0.45],
       ['back', KW, 280, KX, 262, (c) => paintBack(c, f, slim), 0.45],
       ['lap', 196, 122, 2, 105, (c) => paintLap(c, f, spec.gear?.suit), .35],
@@ -3705,7 +3721,7 @@ export class Squirrel {
     // A high row containing only the tail wastes space beside it.
     // Measure the short list of parts at setup, before allocating any
     // pixels. Keep the same order and padding between mipmapped pieces.
-    const PAD = 5, sizes = shelves.map(([,w,h]) => cell(w,h,PAD));
+    const PAD = PART_PAD, sizes = shelves.map(([,w,h]) => cell(w,h,PAD));
     const layout=sheet(sizes,1280,2048,{min:464,step:16});
     if (layout.count !== sizes.length) throw Error('Costume exceeds the cast sheet');
     const density = Math.max(.44, (o.height ?? 900) / 520);
@@ -4367,15 +4383,14 @@ export class Squirrel {
   /** Named clearance guides for Solid.crossings and overlaps. Use
    * the taper of each sleeve by default, including its hidden root.
    * sleeves:false uses just two thick lines per arm. The face follows
-   * the projected cheeks and muzzle. The finger ends at its tip. Allow
+   * the projected cheeks and muzzle. The plume follows its bent
+   * outline and the finger ends at its tip. Allow
    * for fine wisps and add guides for a costume or a held prop. */
   bounds(x: number, y: number, p: SqPose, o: SqDrawOpts & { sleeves?: boolean } = {}): BodyPart[] {
     const j = this.joints(x, y, p, o), view = o.view ?? 'side', R = this.solve(p, view);
     const size = Math.abs(j.s), out: BodyPart[] = [];
     const add = (name: string, r: number, a: Pt, b?: Pt) => out.push({ name, a, b, r: r * size });
     const world = (v: Pt): Pt => [x + (o.face ?? 1) * v[0] * j.s, y + v[1] * j.s];
-    const turn = R.tailAngle;
-    const tail = (v: Pt) => world(addP(R.tailBase, rotP(onTail(v, tailK(view, this.spec.plume), p), turn)));
     const arm = (id: 'N' | 'F', shoulder: Pt, elbow: Pt, wrist: Pt, palm: Pt, tip: Pt) => {
       if (o.sleeves === false) {
         add('arm' + id, SK.rEl, shoulder, elbow);
@@ -4474,8 +4489,13 @@ export class Squirrel {
         add('foot'+name,10,pt(1),pt(54));
       }
     }
-    add('plume', 150 * tailK(view, this.spec.plume) / Math.sqrt(p.tailCurl), tail([-151, -288]));
-    add('tail', 81 * tailK(view, this.spec.plume), tail([-94, -235]), tail([-94, -88]));
+    const shape = this.spec.darkTip === 'coil' ? coiledPlume : roundPlume;
+    const face = o.face ?? 1, k = tailK(view, this.spec.plume);
+    const tail = spriteSpace(this.parts?.tail ?? TAIL_ART, ...world(R.tailBase), {
+      sx: face * k / Math.sqrt(p.tailCurl), sy: k * p.tailCurl, scale: j.s,
+      rot: face * R.tailAngle, bend: face * (p.tailBend ?? 0),
+    });
+    out.push(outlinePart('plume', shape.roll, tail), outlinePart('tail', shape.stem, tail));
     return out;
   }
 
