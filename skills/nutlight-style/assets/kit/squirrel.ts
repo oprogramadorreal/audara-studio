@@ -1241,9 +1241,20 @@ const fingerOut = (v = 0) => smootherstep(.1, .9, v);
 const PAD = 24; // tangent and normal offsets of the middle finger
 const tipLength = (v = 0, touch?: Touch) => lerp(lerp(38, 56, fingerOut(v)), Math.SQRT2 * PAD, clamp(Math.abs(touch?.pad ?? 0)));
 
+// As a free reach straightens, ease into the arm's length limit.
+// The remaining distance goes to zero as a fourth power. The angle
+// varies with its square root, so even its speed meets zero there.
+// A locked touch has no easing band and uses the whole reach.
+function reachDistance(d: number, max: number, band: number) {
+  if (d <= max - band) return d;
+  if (d >= max + 3 * band) return max;
+  const t = (max + 3 * band - d) / (4 * band);
+  return max - band * t * t * t * t;
+}
+
 /** Two-bone reach: the shoulder angles that put the wrist at `to` (from the shoulder), the elbow bending down/out. */
-function reach2(to: Pt, l1: number, l2: number): { sh: number; el: number; d: number } {
-  const dd = Math.hypot(to[0], to[1]), d = clamp(dd, 1e-3, l1 + l2 - 0.5), base = Math.atan2(to[0], to[1]); // angle from down, + toward +x
+function reach2(to: Pt, l1: number, l2: number, band = 0): { sh: number; el: number; d: number } {
+  const dd = Math.hypot(to[0], to[1]), d = Math.max(1e-3, reachDistance(dd, l1 + l2 - 0.5, band)), base = Math.atan2(to[0], to[1]); // angle from down, + toward +x
   const cosE = clamp((l1 * l1 + l2 * l2 - d * d) / (2 * l1 * l2), -1, 1), el = Math.PI - Math.acos(cosE);
   const cosA = clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1);
   return { sh: base - Math.acos(cosA), el, d: dd };
@@ -3851,20 +3862,21 @@ export class Squirrel {
   /** Put joints().tip (or tipF) on a world point with a pointing pose.
    * Solve to the tip, then return the middle of that paw for reachN or
    * reachF. The forearm turns as the elbow bends, so a fixed offset misses. */
-  reachTip(x: number, y: number, wx: number, wy: number, o: SqDrawOpts = {}, p: SqPose = POSE.tap, arm: 'N' | 'F' = 'N', wristLimit = Math.PI): Reach {
-    return this.reachAlong(x, y, wx, wy, o, p, arm, false, wristLimit);
+  reachTip(x: number, y: number, wx: number, wy: number, o: SqDrawOpts = {}, p: SqPose = POSE.tap, arm: 'N' | 'F' = 'N', wristLimit = Math.PI, weight = 1): Reach {
+    return this.reachAlong(x, y, wx, wy, o, p, arm, false, wristLimit, weight);
   }
   /** Land the same anchor that draw(..., { hold }) uses on a handle.
    * The second grip can hold the far edge of the same moving object. */
-  reachGrip(x: number, y: number, wx: number, wy: number, o: SqDrawOpts = {}, p: SqPose = POSE.stand, arm: 'N' | 'F' = 'N', wristLimit = Math.PI): Reach {
-    return this.reachAlong(x, y, wx, wy, o, p, arm, true, wristLimit);
+  reachGrip(x: number, y: number, wx: number, wy: number, o: SqDrawOpts = {}, p: SqPose = POSE.stand, arm: 'N' | 'F' = 'N', wristLimit = Math.PI, weight = 1): Reach {
+    return this.reachAlong(x, y, wx, wy, o, p, arm, true, wristLimit, weight);
   }
-  private reachAlong(x: number, y: number, wx: number, wy: number, o: SqDrawOpts, p: SqPose, arm: 'N' | 'F', held: boolean, wristLimit = Math.PI): Reach {
+  private reachAlong(x: number, y: number, wx: number, wy: number, o: SqDrawOpts, p: SqPose, arm: 'N' | 'F', held: boolean, wristLimit: number, weight: number): Reach {
     const target = this.local(x, y, wx, wy, o), rig = this.solve(p, o.view ?? 'side');
     const near = arm === 'N', sh = near ? rig.armN.sh : rig.armF.sh;
     const k = armK(p, arm), angles = near ? p.armN : p.armF, fore = SK.fore * k;
     let upper = upperOf(angles) * k, projected: number | undefined;
     const sign = bendSide(o.view === 'front', near ? p.armN : p.armF, near ? 1 : -1);
+    const band = 12 * k * (1 - clamp(weight));
     const len = held ? GRIP : tipLength(near ? p.pointN : p.pointF,near?p.touchN:p.touchF);
     // For a surface touch, first locate the wrist one finger back
     // along the normal. Solve to that joint, then keep the same
@@ -3876,11 +3888,11 @@ export class Squirrel {
       // its long side, then unfold that triangle to find the whole
       // interval of finger directions. No angle search or history.
       const dx = target[0] - sh[0], dy = target[1] - sh[1];
-      const d = Math.max(0, Math.hypot(dx, dy) - upper + .5);
+      const d = reachDistance(Math.max(0, Math.hypot(dx, dy) - upper + .5), fore + len, band);
       const available = Math.acos(clamp((d*d - fore*fore - len*len) / (2*fore*len), -1, 1));
-      const limit = clamp(wristLimit, 0, available);
+      const limit = softLimit(Math.max(0, wristLimit), available, 1 - .28 * (1 - clamp(weight)));
       const ax = fore + len * Math.cos(limit), ay = len * Math.sin(limit);
-      const q = reach2([sign * dx, dy], upper, Math.hypot(ax, ay));
+      const q = reach2([sign * dx, dy], upper, Math.hypot(ax, ay), band);
       const middle = Math.PI/2 - sign * (q.sh + q.el);
       const half = limit - Math.atan2(ay, ax);
       const turn = lerpAng(middle,touch.angle,1) - middle;
@@ -3920,7 +3932,7 @@ export class Squirrel {
         p = near ? { ...p, armN: a } : { ...p, armF: a };
       }
     }
-    const r = reach2([sign * (target[0] - sh[0]), target[1] - sh[1]], upper, fore + (touch ? 0 : len));
+    const r = reach2([sign * (target[0] - sh[0]), target[1] - sh[1]], upper, fore + (touch ? 0 : len), band);
     const u = dirA(r.sh), v = dirA(r.sh + r.el);
     const pt: Pt = [sh[0] + sign * (upper * u[0] + (fore + SK.paw) * v[0]), sh[1] + upper * u[1] + (fore + SK.paw) * v[1]];
     // Measure the full reach as drawn, including the slight bend at full extension.

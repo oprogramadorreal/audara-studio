@@ -1565,6 +1565,23 @@ if (project) {
     assert.ok(!toe.crossings(actor.bounds(0,0,{...turn,turn:0},o)).includes('footN'));
     const wall=new Solid([face*139-3,-126],[face*139+3,-109]);
     assert.ok(wall.crossings(parts).includes('flankN'));
+    // Move a partly extended arm over its reach limit at a constant
+    // speed. A hard stop makes the elbow kick on the way back.
+    for (const joint of ['tip','grip']) {
+      let older, last, kick = 0;
+      const p={...turn,reachK:1.1,armN:{...turn.armN,across:true}};
+      for (let i=0;i<=440;i++) {
+        const mark=[face*(151+i*.35),-165];
+        const pose=pin(actor,[0,0],p,mark,o,{
+          joint,weight:.55,via:[0,-33],brace:false,
+          ...(joint==='tip'?{pad:1,normal:[0,-1]}:{toward:[-face,0]}),
+        });
+        const u=actor.joints(0,0,pose,o).wristN;
+        if (older) kick=Math.max(kick,Math.hypot(...u.map((v,k)=>v-2*last[k]+older[k])));
+        older=last; last=u;
+      }
+      assert.ok(kick<.03,'wrist velocity kink at '+joint+': '+kick);
+    }
     // Gather a parcel on a stand. The approach can run backwards
     // at release. Both hands arrive, with clearance under the cuffs.
     const a=[face*277,-158],other=[-face*82,0],via=[-face*81,-72];

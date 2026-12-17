@@ -453,8 +453,8 @@ export function pin(
     p = actor.brace(...origin, ...at, o, p, far ? 'F' : 'N', effort, handle);
   }
   const h = handle
-    ? actor.reachGrip(...origin, ...at, o, p, far ? 'F' : 'N', wristLimit)
-    : actor.reachTip(...origin, ...at, o, p, far ? 'F' : 'N', wristLimit ?? 1.29);
+    ? actor.reachGrip(...origin, ...at, o, p, far ? 'F' : 'N', wristLimit, weight)
+    : actor.reachTip(...origin, ...at, o, p, far ? 'F' : 'N', wristLimit ?? 1.29, weight);
   if (h.upper !== undefined) {
     const key = far ? 'armF' : 'armN';
     p = { ...p, [key]: { ...p[key], upper: h.upper } };
