@@ -401,6 +401,16 @@ export function paintStairs(c: C2, R: Rig, top: Pt, foot: Pt, steps = 24, width 
   c.restore();
 }
 
+/** The space inside a case. Base is the height of the inner floor
+ * above (0,0), arc the rise at either end of the round foot. */
+export function vitrineSpace(w: number, h: number) {
+  const unit = Math.min(w / 2, h * 0.43);
+  const arc = unit * 0.156,
+    rim = unit * 0.24,
+    base = rim + arc;
+  return { width: 0.92 * w, height: h - 2 * base - arc, base, arc, rim, unit };
+}
+
 /** Round display case with a lamp in its lid. Set it on the floor at
  * (0,0). Paint the specimen on the inner base, between the rear struts
  * and the glass reflections. The clip keeps its light inside the case. */
@@ -410,22 +420,20 @@ export function paintVitrine(
   w: number,
   h: number,
   inside?: (c: C2, w: number, h: number) => void,
-  o: { light?: string; brass?: boolean; part?: 'back' | 'glass' } = {}
+  o: { light?: string; brass?: boolean; part?: 'back' | 'glass'; posts?: boolean } = {}
 ) {
   if (!(w > 0 && h > 0)) return;
   const k = R.c,
     light = o.light ?? k.windowWarm;
-  const r = w / 2,
-    s = Math.min(r, h * 0.43),
-    rise = s * 0.156,
-    rim = s * 0.24;
+  const r = w / 2;
+  const { width, height, base, unit: s, arc: rise, rim } = vitrineSpace(w, h);
   const side = metal(c, R, -r, r, o.brass);
   c.save();
   // The hardware stroke straddles the edge. Keep that last half
   // stroke off the next cell when the case lives on a shared sheet.
   c.clip(rr(-r, -h, w, h, 0));
-  c.translate(0, -rim - rise);
-  const top = -h + 2 * (rim + rise);
+  c.translate(0, -base);
+  const top = -h + 2 * base;
   if (o.part !== 'glass') {
     const ring = (y: number, below: boolean) => {
       const sign = below ? -1 : 1;
@@ -461,7 +469,7 @@ export function paintVitrine(
     c.save();
     c.clip(rr(-0.92 * r, top + rise, 1.84 * r, -top, rise));
     pool(c, 0, top, 1.33 * r, -top * 1.21, light, 0.64);
-    inside?.(c, 1.84 * r, -top - rise);
+    inside?.(c, width, height);
     c.restore();
   }
   if (o.part !== 'back') {
@@ -483,7 +491,7 @@ export function paintVitrine(
       [1, css(light, 0.7)],
     ]);
     c.fillRect(-r, top, w, rise - top);
-    for (const x of [-0.932, -0.64, 0.732, 0.902]) {
+    for (const x of o.posts === false ? [-0.932, 0.902] : [-0.932, -0.64, 0.732, 0.902]) {
       c.fillStyle = side;
       c.fillRect(x * r, top, 0.03 * r, rise - top);
       c.fillStyle = css(k.paper, 0.84);

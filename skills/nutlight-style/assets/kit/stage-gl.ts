@@ -858,23 +858,34 @@ export function reflectionPasses() {
     in vec2 vQ;
     uniform sampler2D source;
     uniform vec2 foot, across, down, size;
+    uniform float arc;
     out vec4 fragColor;
     void main() {
-      vec2 p = foot + across * vQ.x - down * (0.5 + 0.5 * vQ.y);
+      float d = 0.5 + 0.5 * vQ.y;
+      if (arc > 0.0) d += arc * (1.0 - sqrt(max(0.0, 1.0 - vQ.x * vQ.x)));
+      vec2 p = foot + across * vQ.x - down * d;
       vec2 uv = p / size;
       float edge = min(min(p.x, size.x - p.x), min(p.y, size.y - p.y));
       fragColor = vec4(texture(source, vec2(uv.x, 1.0 - uv.y)).rgb, smoothstep(0., 4., edge));
-    }`, { source: { value: null }, foot: v2(), across: v2(), down: v2(), size: v2() }, true);
+    }`, { source: { value: null }, foot: v2(), across: v2(), down: v2(), size: v2(), arc: f1() }, true);
   const glaze = new QuadPass(/* glsl */ `
     in vec2 vPx; in vec2 vQ;
     uniform sampler2D strip;
-    uniform float strength, blur;
+    uniform float strength, blur, arc;
     uniform vec4 water;
     ${CLIP_GLSL}
     uniform vec4 clip;
     out vec4 fragColor;
     void main() {
       float d = 0.5 + 0.5 * vQ.y;
+      float cover = 1.0;
+      if (arc > 0.0) {
+        // The grab starts at the rim at each x. Place it back below that
+        // same curve, fading a pixel at the edge during a slow camera move.
+        d = d * (1.0 + arc) - arc * sqrt(max(0.0, 1.0 - vQ.x * vQ.x));
+        cover = smoothstep(0.0, max(fwidth(d), 0.00001), d);
+        d = clamp(d, 0.0, 1.0);
+      }
       vec2 uv = vec2(0.5 + 0.5 * vQ.x, 1.0 - d);
       if (water.y > 0.0) {
         // Local coordinates follow the water when the camera moves. Close
@@ -890,9 +901,9 @@ export function reflectionPasses() {
       vec4 s = texture(strip, uv) * 0.32;
       s += (texture(strip, uv + r) + texture(strip, uv - r)
           + texture(strip, uv + vec2(r.x, -r.y)) + texture(strip, uv + vec2(-r.x, r.y))) * 0.17;
-      float a = strength * s.a * (1.0 - smoothstep(0.0, 1.0, d)) *
+      float a = strength * cover * s.a * (1.0 - smoothstep(0.0, 1.0, d)) *
                 (1.0 - smoothstep(0.68, 1.0, abs(vQ.x))) * clipMask(vPx, clip);
       fragColor = vec4(s.rgb * a, a);
-    }`, { strip: { value: null }, strength: f1(), blur: f1(), clip: { value: new THREE.Vector4() }, water: { value: new THREE.Vector4() } });
+    }`, { strip: { value: null }, strength: f1(), blur: f1(), arc: f1(), clip: { value: new THREE.Vector4() }, water: { value: new THREE.Vector4() } });
   return { grab, glaze };
 }

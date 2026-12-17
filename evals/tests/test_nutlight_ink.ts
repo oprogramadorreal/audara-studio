@@ -126,6 +126,14 @@ try {
       });
       const both = c.getImageData(0, 0, c.canvas.width, c.canvas.height).data;
       if (one.some((x,i)=>x!==both[i])) throw Error('vitrine changed on split');
+      const space = N.vitrineSpace(w,h);
+      inspect(w, 1, (q, rig) => N.paintVitrine(q, rig, w, h, (ctx, width, height) => {
+        if (width !== space.width || height !== space.height ||
+            Math.abs(ctx.getTransform().f + space.base - h - pad) > .0001)
+          throw Error('Moving exhibit missed the base');
+      }, {posts:false}));
+      const clear = c.getImageData(0, 0, c.canvas.width, c.canvas.height).data;
+      if (clear.every((x,i)=>x===one[i])) throw Error('Posts still in front of exhibit');
     }
     for (const seed of [14, 51, 55]) inspect(294, seed, N.paintBough, true);
     // The halo on a long rail used to cross an atlas cell and
@@ -1090,22 +1098,24 @@ try {
       const surface = makeRT(384, 280, { pxScale: 1 });
       try {
         const one = new Uint16Array(4);
-        for (const slope of [-.28, 0, .2]) {
+        for (const arc of [46, 0]) for (const slope of [-.28, 0, .2]) {
+          const foot = (x) => 130 + slope * (x - 192) - arc * (1 - Math.sqrt(1 - ((x - 192) / 164) ** 2));
+          const stretch = arc ? .75 : 1;
+          const posts = [91, 192, 260];
           st.begin(out).target(surface);
-          for (const x of [108, 260]) {
-            const y = 130 + slope * (x - 192);
-            st.rect(x, y - 29, 11, 58, '#ffffff', { screen: true });
+          for (const x of posts) {
+            st.rect(x, foot(x) - 29, 11, 58, '#ffffff', { screen: true });
           }
-          st.reflect(192, 130, 328, 104, { slope, alpha: 1, screen: true, blur: 0 });
+          st.reflect(192, 130, 328, 104, { arc, slope, stretch, alpha: 1, screen: true, blur: 0 });
           st.end();
           const at = (x, y) => {
             renderer.readRenderTargetPixels(surface, x, 279 - Math.round(y), 1, 1, one);
             return DataUtils.fromHalfFloat(one[0]);
           };
-          for (const x of [108, 260]) {
-            const y = 130 + slope * (x - 192);
-            if (!(at(x, y + 5) > .84 && at(x, y + 37) > .38 && at(x, y + 77) < .01 && at(x+12, y + 37) < .01))
-              throw Error('Reflection missed a sloping edge at ' + [x, y, slope]);
+          for (const x of posts) {
+            const y = foot(x);
+            if (!(at(x, y + 4) > .84 && at(x, y + 53 * stretch) > .35 && at(x, y + 63 * stretch) < .01 && at(x+12, y + 37) < .01))
+              throw Error('Reflection missed a foot at ' + [x, y, slope, arc]);
           }
         }
       } finally {

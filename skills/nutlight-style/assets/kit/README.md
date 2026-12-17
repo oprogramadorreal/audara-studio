@@ -454,7 +454,10 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
 - `paintVitrine(c,R,w,h,inside,{light,brass})` puts a round case on the floor at (0,0).
   Paint from bottom centre inside `inside(c,width,height)`. For a moving exhibit, pass
   `undefined` there and bake twice, with `part:'back'` and `part:'glass'`. Place the subject
-  between the two draws, within .9w across and below the light in the lid.
+  between the two draws. Add `posts:false` to the glass to leave the view clear.
+  `const {width,height,base,arc} = N.vitrineSpace(w,h)` gives the space inside, from
+  (x,y−base) up by height. Keep the wings or tips inside that width on every frame.
+  Finish with `st.reflect(x,y,w,110,{arc})` on a polished floor.
 - `paintTelemetry(c,R,w,h,{levels,draw})` fills a wide display with rails and gauges. The drawing
   in the middle takes a square from −1 to 1 on each axis. `paintReadout(c,R,w,h,{diagram,values})`
   draws one of `bars`, `pie`, `ring`, `network`, `wire`, `warning`, `orbit`, `code`.
@@ -634,6 +637,7 @@ past the frame throughout the shot to hide the line where its edge lets the clea
 For a polished floor, call `st.reflect(x, y, w, h, { alpha: .45, blur: 2, stretch: .85 })` after the subject
 and before nearer objects. It reflects the finished pixels above the line at the feet, including the set.
 The rectangle is centred on x and extends down from y by h. The reflection fades toward its lower edge.
+For a round foot set w to its diameter, y to its front and `arc` to the rise at the sides.
 For a receding counter give its `slope` in y per unit right. Keep the same slope when placing the
 props and counter. Pass `waterTime:t` for a rippling reflection. Use `st.mirror` in [perspective](depth.md#light-and-overlaps).
 

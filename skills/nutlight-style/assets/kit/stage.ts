@@ -528,10 +528,12 @@ export class Stage implements ArtOwner {
   /** A glossy floor under an actor or a machine. After drawing it, reflect the
    * pixels already there, from (x,y) at the feet down h, across w centred on x.
    * For a receding edge pass its slope (rise in y for each unit right).
+   * A round base centred on x over the full width takes arc, how
+   * far its ends sit above y. Keep y on the nearest point at the front.
    * Objects and their reflections stay upright on both sides of the edge.
    * Includes the backdrop in that rectangle. Draw foreground objects afterwards.
    * Pass waterTime in seconds for a broken reflection on a rippling surface. */
-  reflect(x: number, y: number, w: number, h: number, o: DrawOpts & { blur?: number; stretch?: number; waterTime?: number; slope?: number } = {}) {
+  reflect(x: number, y: number, w: number, h: number, o: DrawOpts & { blur?: number; stretch?: number; waterTime?: number; slope?: number; arc?: number } = {}) {
     if (!this.out || !(w > 0 && h > 0) || o.alpha === 0) return;
     this.flush();
     const [cx, cy, s] = this.proj(x, y, o.depth ?? 1, o.screen);
@@ -545,10 +547,14 @@ export class Stage implements ArtOwner {
     const slope = o.slope ?? 0, ux = (co - slope * si) * dx, uy = (si + slope * co) * dx;
     grab.u.across!.value.set(ux, uy);
     grab.u.down!.value.set(-si * dy / stretch, co * dy / stretch);
+    const arc = Math.max(0, o.arc ?? 0);
+    grab.u.arc!.value = arc * stretch / h;
     grab.u.size!.value.set(...targetSize(this.out));
     grab.render(this.renderer, strip);
     grab.u.source!.value = null;
-    glaze.place(cx - si * dy / 2, cy + co * dy / 2, [ux, uy], [-si * dy / 2, co * dy / 2]);
+    const mid = (dy - arc * s) / 2, radius = (dy + arc * s) / 2;
+    glaze.place(cx - si * mid, cy + co * mid, [ux, uy], [-si * radius, co * radius]);
+    glaze.u.arc!.value = arc / h;
     glaze.u.strip!.value = strip.texture;
     glaze.u.strength!.value = clamp(o.alpha ?? 0.36);
     glaze.u.blur!.value = (o.blur ?? 3) * this.paintScale;
