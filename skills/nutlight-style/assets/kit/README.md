@@ -390,7 +390,10 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   optionally a scale by fraction of the route, then `draw(st,t,{speed,cars,phase})`.
   The track and axles share the path. Cars leave room for the next roof in a dip. `piers` is
   a count, or positions like `[{u:.15,base:670},{u:.8,base:702}]` on a sloping bank,
-  with `u` the path fraction and `base` the foot's y. `rail.carAt(t,options,i)` gives car
+  with `u` the path fraction and `base` the foot's y. For all the piers on a curved bank
+  give `ground` a function of x. For instance `ground: x => archY(deck,x)` fits each
+  foot to the top of `paintArches(c,R,deck)` at setup. Draw both at the same depth.
+  An explicit `base` still gives that pier a level footing. `rail.carAt(t,options,i)` gives car
   `i`'s bottom centre (`x,y`), pose (`rot,sx,sy`) and `alpha`, or null off the line.
   For tracking give it the same time and options as `draw`. The cab is 0. For the sky alone use
   `new Horizon(R,{horizon,sun,seed,res})` and `draw(st,t)`. Give the shore's y in drawing

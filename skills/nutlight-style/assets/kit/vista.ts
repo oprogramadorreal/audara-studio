@@ -505,7 +505,8 @@ export class Skyrail {
     readonly route: Path,
     o: {
       scale?: (u: number) => number;
-      ground?: number;
+      /** A height or a bank in drawing coordinates. Sampled once at setup. */
+      ground?: number | ((x: number) => number);
       res?: number;
       /** Equal spacing, or anchors at fractions of the route with
        * individual foot heights (base defaults to ground). */
@@ -550,8 +551,32 @@ export class Skyrail {
     const supports: readonly { u: number; base?: number }[] = typeof piers === 'number'
       ? Array.from({ length: piers }, (_, i) => ({ u: (i + .5) / piers }))
       : piers;
+    const feet = supports.map(({ u, base = ground }) => {
+      const { x, y } = route.atU(u);
+      const s = this.scale(u), w = 14 * s;
+      if (!(s > 0 && Number.isFinite(s))) throw Error('Give a finite pier scale');
+      if (typeof base === 'number') return { x, y, s, w, base, high: base };
+      // Fit the whole sole against the bank. A single height at the
+      // centre leaves one corner in the air on a curved bridge.
+      const clip = new Path2D(), r = 1.45 * w, n = Math.ceil(r);
+      let high = Infinity, low = -Infinity, grade = 0, centre = 0;
+      clip.moveTo(x - 3 * w, y0);
+      for (let i = -n; i <= n; i++) {
+        const px = x + r * i / n, py = base(px);
+        if (!Number.isFinite(py)) throw Error('Skyrail needs a ground height at x=' + px);
+        if (i === -n) clip.lineTo(x - 3 * w, py);
+        if (i === 0) centre = py;
+        if (Math.abs(i) === n) grade += Math.sign(i) * py / (2 * r);
+        clip.lineTo(px, py);
+        if (i === n) clip.lineTo(x + 3 * w, py);
+        high = Math.min(high, py);
+        low = Math.max(low, py);
+      }
+      clip.lineTo(x + 3 * w, y0);
+      return { x, y, s, w, base: low, high, bank: { clip, centre, grade } };
+    });
     const x1 = Math.max(...xs) + m,
-      y1 = Math.max(ground, ...supports.map(p => p.base ?? ground), ...ys) + m;
+      y1 = Math.max(...feet.map(p => p.base), ...ys) + m;
     this.track = bakeAt(
       x1 - x0,
       y1 - y0,
@@ -571,10 +596,16 @@ export class Skyrail {
         below.lineTo(route.pts[0]!.x, y1);
         c.save();
         c.clip(below);
-        for (const { u, base = ground } of supports) {
-          const { x, y } = route.atU(u);
-          const s = this.scale(u), w = 14 * s;
+        for (const { x, y, s, w, base, high, bank } of feet) {
           if (base <= y) continue;
+          const footing = high > y + 48 * s;
+          if (footing) {
+            c.save();
+            c.transform(1, bank?.grade ?? 0, 0, 1, x, bank?.centre ?? base);
+            pool(c, 0, 0, w * 2.84, w * .32, k.structDeep, .63);
+            c.restore();
+          }
+          if (bank) { c.save(); c.clip(bank.clip); }
           c.fillStyle = lgrad(c, x - w, 0, x + w, 0, [
             [0, k.deckLit], [.33, k.deck], [.74, k.towerSide], [1, k.tower],
           ]);
@@ -595,13 +626,14 @@ export class Skyrail {
           c.lineTo(x + w, Math.min(y + 46 * s, base));
           c.lineTo(x - w, Math.min(y + 46 * s, base));
           c.fill();
-          if (base > y + 48 * s) {
-            pool(c, x, base, w * 2.84, w * .32, k.structDeep, .63);
+          if (footing) {
+            const top = high - 11 * s;
             c.fillStyle = k.tower;
-            c.fillRect(x - w * 1.45, base - 11 * s, w * 2.9, 11 * s);
+            c.fillRect(x - w * 1.45, top, w * 2.9, base - top);
             c.fillStyle = k.towerEdge;
-            c.fillRect(x - w * 1.45, base - 11 * s, w * 2.9, 2 * s);
+            c.fillRect(x - w * 1.45, top, w * 2.9, 2 * s);
           }
+          if (bank) c.restore();
         }
         c.restore();
         for (const [a, b, color] of [
@@ -721,6 +753,7 @@ export class Skyrail {
     const depth = o.depth ?? 2.1, n = o.cars ?? 5;
     const opts = { depth, haze: 0, blur: o.blur ?? .4 };
     st.sprite(this.track, 0, 0, opts);
+    if (!n) return;
     const path = this.route, k = this.R.c;
     const cars = [];
     const link = (x: number, y: number, dx: number, dy: number, scale: number, alpha: number, color: string) => {

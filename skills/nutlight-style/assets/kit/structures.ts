@@ -831,12 +831,18 @@ export interface ArchesOpts {
   /** a far viaduct's foot fades into the rig's pale mist, by `far` (default false) */
   mist?: boolean;
 }
+/** The same deck under a foot, a column or a moving light. */
+export function archY(o: Pick<ArchesOpts, 'x0' | 'x1' | 'y' | 'rise'>, x: number) {
+  const u = clamp((x - o.x0) / (o.x1 - o.x0));
+  return o.y - (o.rise ?? 0) * Math.sin(Math.PI * u);
+}
+
 /** A viaduct: a deck on a row of arches (the references' bridges). The arch openings are left transparent; each
  * shows the pier's thickness inside it on one side, tapering to nothing at the arch's crown. */
 export function paintArches(c: C2, R: Rig, o: ArchesOpts) {
   const far = clamp(o.far ?? 0), deck = o.deck ?? 22, rise = o.rise ?? 0, slim = o.style === 'slim';
   const T = tonesOf(R, far), k = R.c, warm = farTone(R, mixs(k.led, k.lampLight, 0.35), far, true);
-  const yAt = (x: number) => o.y - rise * Math.sin(Math.PI * clamp((x - o.x0) / (o.x1 - o.x0)));
+  const yAt = (x: number) => archY(o, x);
   const span = (o.x1 - o.x0) / o.n, pier = span * (slim ? 0.12 : 0.2), pick = Math.floor(mulberry32(Math.round(o.n * 31 + span))() * 3);
   /** The opening of arch i. */
   const hole = (i: number, dx = 0) => {

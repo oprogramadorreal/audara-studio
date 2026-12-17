@@ -389,8 +389,25 @@ try {
     const N = await import('/src/nutlight/index.ts');
     const path = N.Path.through([{x:0,y:152},{x:173,y:66},{x:371,y:145},{x:538,y:28}]);
     const rail = new N.Skyrail(N.rig('city'), path, {
-      scale: u => .54 + .29 * u, ground: 241, piers: [{u:.21}, {u:.82,base:252}]
+      scale: u => .54 + .29 * u, ground: x => N.archY({x0:0,x1:538,y:267,rise:72}, x),
+      piers: [{u:.21}, {u:.58}, {u:.82,base:252}]
     });
+    // Measure both edges of each foot against the bank. The last
+    // pier stands on a level abutment instead of following the curve.
+    rail.draw({sprite(a) {
+      const image = a.tex.image, ctx = image.getContext('2d');
+      const res = image.width * (a.u1-a.u0) / (a.w+2*a.pad);
+      const ox = a.ox+a.pad, oy = a.oy+a.pad;
+      const alpha = (x,y) => ctx.getImageData((x+ox)*res,(y+oy)*res,1,1).data[3];
+      for(const u of [.21,.58,.82]){
+        const {x} = path.atU(u);
+        for(let dx=-10;dx<=10;dx++){
+          const y = u===.82 ? 252 : 267-72*Math.sin(Math.PI*(x+dx)/538);
+          if(alpha(x+dx,y-2)<200 || alpha(x+dx,y+2)>185)
+            throw Error('floating or buried pier at '+[u,dx,y]);
+        }
+      }
+    }},0,{cars:0});
     let count = 0, hidden = 0;
     for (const speed of [160,-120]) {
       const run = { speed, cars: 3, phase: .41 };
