@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { SCALE } from '../engine/gl';
 import { bake, BUDGET, type Art, type Pt } from './art';
 import { Cutout, type CutoutOptions } from './cutout';
+import { Attachment } from './contact';
 import { Stage } from './stage';
 import { walkTo } from './squirrel';
 
@@ -128,6 +129,59 @@ export class DepthStage extends Stage {
     const w = this.widths.get(piece.geometry);
     if (!w) throw Error('Use a drawing from this stage’s place()');
     return piece.localToWorld(out.set(dx / w, -dy / w, 0));
+  }
+
+  private pose = new THREE.Matrix4();
+  private frame = new THREE.Matrix4();
+  private widthOf(piece: Piece) {
+    const width = this.widths.get(piece.geometry);
+    if (!width) throw Error('Use art from this stage’s place()');
+    return width;
+  }
+
+  /** Transfer a free drawing to a hand without changing the picture.
+   * Call after positioning both. Pass the result to grasp in cutout
+   * coordinates and hide the free copy while the actor draws it. */
+  take(piece: Piece, card: Cutout) {
+    const w = this.widthOf(piece);
+    card.mesh.updateWorldMatrix(true, false);
+    piece.updateWorldMatrix(true, false);
+    const m = this.frame.copy(card.mesh.matrixWorld).invert().multiply(piece.matrixWorld).elements;
+    // A 2D attachment can turn and scale. Reject a projection, skew
+    // or flip which would put one handle out of the drawing plane.
+    const d = Math.hypot(m[0], m[1]);
+    if (
+      !(d > 0) ||
+      Math.abs(m[14]) > 0.01 ||
+      Math.max(Math.abs(m[2]), Math.abs(m[6]), Math.abs(m[0] - m[5]), Math.abs(m[1] + m[4])) > 1e-6 * d
+    )
+      throw Error('Align the prop and the hands in the same plane at pickup');
+    return new Attachment([m[12], -m[13]], Math.atan2(-m[1], m[0]), d / w);
+  }
+
+  /** The reverse trip, e.g. set a held package on a moving belt.
+   * Use facing:'fixed' on the free copy. Evaluate at the handoff
+   * pose even on seeks, then apply any motion after release. */
+  release(piece: Piece, card: Cutout, prop: Attachment) {
+    const width = this.widthOf(piece) * prop.scale;
+    const [x, y] = prop.pivot;
+    card.mesh.updateWorldMatrix(true, false);
+    const t = this.pose.makeRotationZ(-prop.angle);
+    t.scale(this.upDir.setScalar(width)).setPosition(x, -y, 0).premultiply(card.mesh.matrixWorld);
+    if (piece.parent) {
+      piece.parent.updateWorldMatrix(true, false);
+      t.premultiply(this.frame.copy(piece.parent.matrixWorld).invert());
+    }
+    if (!(t.determinant() > 0)) throw Error('Provide positive scale at release');
+    t.decompose(piece.position, piece.quaternion, piece.scale);
+    piece.updateMatrix();
+    const p = piece.matrix.elements,
+      r = t.elements;
+    const tolerance = Math.max(piece.scale.x, piece.scale.y, piece.scale.z) * 1e-6;
+    for (let i = 0; i < 12; i++)
+      if (Math.abs(r[i]! - p[i]!) > tolerance)
+        throw Error('Use uniform parent scales to avoid shearing the released drawing');
+    return piece;
   }
 
   /** Any live 2D drawing measured by its width in the world, e.g.

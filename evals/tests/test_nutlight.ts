@@ -1043,6 +1043,12 @@ if (project) {
       const {pose,opts,prop}=grasp(actor,origin,p,actor.toolbox,middle,o,{other,socket,angle:a,weight:w});
       const j=actor.joints(...origin,pose,opts);
       assert.ok(opts.holdBoth);
+      const held=grasp(actor,origin,p,actor.toolbox,prop,o,{other,weight:w});
+      const hands=actor.joints(...origin,held.pose,held.opts);
+      close(dist(hands.grip,j.grip),0);
+      close(dist(hands.gripF,j.gripF),0);
+      close(held.opts.holdScale,opts.holdScale);
+      close(held.opts.holdRot,opts.holdRot);
       close(dist(prop.point(socket),middle),0);
       assert.ok(!checkArms(j,previous).some((s:string)=>s.includes('jumped')), 'joint at '+t);
       previous=j;
@@ -1638,6 +1644,30 @@ if (project) {
     close(custom.mesh.getWorldDirection(new T.Vector3()).distanceTo(f.clone().setY(0).normalize()),0);
     close(tower.getWorldDirection(new T.Vector3()).distanceTo(f.setY(0).normalize()),0);
   }
+  // A transfer works both ways, between independently turning and
+  // scaling parents. All points on the art meet, including a second grip.
+  const parcel=stage.place(art,1,[0,0,0],{facing:'fixed'});
+  parent.add(parcel);
+  for(let i=0;i<=120;i++){
+    parent.rotation.y=1.7*Math.sin(i/31);
+    parent.scale.setScalar(1.2+.3*Math.cos(i/12));
+    custom.mesh.rotation.set(.13,2*Math.cos(i/25),.01);
+    custom.mesh.position.set(i*.02,.45,-1);
+    const held=new Attachment([.98*i,-i],-3.2+.055*i,.5+i*.006,[-14,6]);
+    stage.release(parcel,custom,held);
+    const again=stage.take(parcel,custom);
+    for(const at of [[0,0],[-14,6],[170,-130]]){
+      close(stage.socket(parcel,at).distanceTo(custom.point(held.point(at))),0);
+      close(dist(again.point(at),held.point(at)),0);
+    }
+  }
+  parcel.position.z+=1;
+  assert.throws(()=>stage.take(parcel,custom),/same plane/);
+  stage.release(parcel,custom,new Attachment([6,-2]));
+  parcel.scale.y*=.96;
+  assert.throws(()=>stage.take(parcel,custom),/same plane/);
+  parent.scale.z*=2;
+  assert.throws(()=>stage.release(parcel,custom,new Attachment([6,-2])),/shearing/);
   stage.dispose();
   art.tex.dispose();
   console.log('Nutlight 2D cutout projections and ground anchors passed');

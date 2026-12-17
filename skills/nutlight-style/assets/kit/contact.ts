@@ -25,7 +25,8 @@ export function offsetEdge(edge: Edge, gap: number, along = 0): Edge {
   const { point, normal } = edge;
   const length = Math.hypot(...normal);
   if (!(length > 0)) throw Error('Give the direction away from the surface');
-  const x = normal[0] / length, y = normal[1] / length;
+  const x = normal[0] / length,
+    y = normal[1] / length;
   return { point: [point[0] + x * gap - y * along, point[1] + y * gap + x * along], normal };
 }
 
@@ -385,7 +386,12 @@ export function pin(
     if (d > -w) {
       const lift = d >= w ? d : ((d + w) * (d + w)) / (4 * w);
       if (!flat)
-        return pin(actor, origin, p, [x + nx * lift, y + ny * lift], o, { joint, tolerance, toward: [x - wx, y - wy], brace: false });
+        return pin(actor, origin, p, [x + nx * lift, y + ny * lift], o, {
+          joint,
+          tolerance,
+          toward: [x - wx, y - wy],
+          brace: false,
+        });
       const touch = { angle: Math.atan2(y - wy, face * (x - wx)), weight: 1, pad: flat };
       const base = far ? { ...p, touchF: touch } : { ...p, touchN: touch };
       const q = actor.reachTip(...origin, x + nx * lift, y + ny * lift, o, base, far ? 'F' : 'N');
@@ -472,11 +478,30 @@ export function grasp(
   origin: Pt,
   pose: SqPose,
   art: Art,
-  at: Pt,
+  at: Pt | Attachment,
   o: SqDrawOpts = {},
-  { socket, other, chin, wristLimit = 1.17, angle = 0, scale = 1, weight = 1, normal, clearance, curl = 0.8 }: GraspOptions = {}
+  {
+    socket,
+    other,
+    chin,
+    wristLimit = 1.17,
+    angle = 0,
+    scale = 1,
+    weight = 1,
+    normal,
+    clearance,
+    curl = 0.8,
+  }: GraspOptions = {}
 ) {
   const s = o.scale ?? 1;
+  if (at instanceof Attachment) {
+    if (socket || scale !== 1 || angle !== 0) throw Error('The attachment already sets the socket, angle and scale');
+    angle = at.angle;
+    scale = at.scale / s;
+    at = at.pivot;
+  }
+  // The chin correction below is local to this pose. A supplied
+  // attachment can safely be shared with another hand or reused.
   const prop = new Attachment(at, angle, scale * s, socket);
   if (chin) {
     const edge = prop.edge(chin.point, chin.normal);
