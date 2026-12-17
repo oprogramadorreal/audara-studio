@@ -39,22 +39,16 @@ export default class Breeze extends Scene {
     // The handle passes through the curled grip. Check the rest of the shaft.
     const high = new N.Solid([-7, -184], [7, -23]),
       low = new N.Solid([-7, 23], [7, 36]);
-    let previous: N.Joints | undefined;
-    N.rehearse(0, 3.75, (t) => {
+    N.rehearse(0, 3.75, (t, check) => {
       const { pose, opts, prop } = this.hold(t);
-      const parts = this.actor.bounds(...root, pose, opts),
-        j = this.actor.joints(...root, pose, opts);
-      if (Math.hypot(j.grip[0] - prop.pivot[0], j.grip[1] - prop.pivot[1]) > 1e-4) throw Error('Lost grip');
+      const { parts } = check(this.actor, pose, {
+        at: root,
+        draw: opts,
+        lock: { grip: prop.pivot },
+        against: { high: high.follow(prop), low: low.follow(prop) },
+      });
       const rotor = prop.part('rotor', hub(t).r / o.scale, [0, -184]);
-      const hits = [
-        ...N.checkHands(parts),
-        ...N.checkArms(j, previous),
-        ...high.follow(prop).crossings(parts),
-        ...low.follow(prop).crossings(parts),
-        ...N.overlaps(parts, [rotor]).flat(),
-      ];
-      previous = j;
-      return hits;
+      return N.overlaps(parts, [rotor]).flat();
     });
   }
   override render(f: Frame, out: THREE.WebGLRenderTarget) {

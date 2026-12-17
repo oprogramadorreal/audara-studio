@@ -100,19 +100,22 @@ export default class Mail extends Scene {
     for (let i = 1; i < fixtures.length; i++) {
       if (fixtures.slice(0, i).some((box) => box.intersects(fixtures[i]!))) throw Error('overlapping fixtures ' + i);
     }
-    let previous: N.Joints | undefined;
-    const lock = (a: N.Pt, b: N.Pt) => {
-      if (Math.hypot(a[0] - b[0], a[1] - b[1]) > 0.001) throw Error('contact moved');
-    };
-    N.rehearse(0, 12, (t) => {
+    N.rehearse(0, 12, (t, check) => {
       const { pose, opts, prop, hold, tap } = this.action(t);
-      const j = actor.joints(0, 0, pose, opts);
-      const parts = actor.bounds(0, 0, pose, opts);
-      const issues = [...N.checkArms(j, previous), ...N.checkHands(parts), ...card.clipped(parts)];
-      if (issues.length) return issues;
-      if (card.soles.every((f) => f.lift > 0.001)) throw Error('unplanned flight');
       const mail = this.capsule.visible ? this.st.take(this.capsule, card) : prop;
       const shape = N.outlinePart('capsule', tubeEdge, mail);
+      const { parts } = check(actor, pose, {
+        card,
+        draw: opts,
+        extra: [shape],
+        against: [...fixtures, lid.solid, platform.solid],
+        lock: {
+          grip: hold === 1 ? mail.pivot : undefined,
+          gripF: hold === 1 ? mail.point(other) : undefined,
+          tip: tap.press === 1 ? lid.solid.at(0.48, 1, 0.5) : undefined,
+        },
+      });
+      if (card.soles.every((f) => f.lift > 0.001)) throw Error('unplanned flight');
       if (!this.capsule.visible) {
         const seal = mail.part('seal', 18, center);
         if (
@@ -124,8 +127,6 @@ export default class Mail extends Scene {
           throw Error('fingers over the seal');
       }
       if (hold === 1) {
-        lock(j.grip, mail.pivot);
-        lock(j.gripF, mail.point(other));
         if (
           N.overlaps(
             [shape],
@@ -139,15 +140,6 @@ export default class Mail extends Scene {
         const mark = shelf.solid.at(0.5, 1, 0.5);
         if (card.point(mail.point([-grip, 27])).distanceTo(mark) > 0.00001) throw Error('capsule off its cradle');
       }
-      if (tap.press === 1 && card.point(j.tip).distanceTo(lid.solid.at(0.48, 1, 0.5)) > 0.00001)
-        throw Error('paw left lid');
-      parts.push(shape);
-      for (const object of [tray, lid, ...walls, platform, ...this.furniture]) {
-        const hit = object.solid.crossings(parts, card);
-        if (hit.length) return hit;
-      }
-      if (pillar.crossings(parts, card).length) throw Error('pillar crossed the drawing');
-      previous = j;
     });
     checkDelivery();
   }

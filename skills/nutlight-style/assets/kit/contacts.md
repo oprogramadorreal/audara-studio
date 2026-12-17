@@ -89,31 +89,40 @@ only during review, e.g. under `if (this.ctx.params?.rehearse)`.
 
 ```ts
 const { actor, card, button } = this
-let previous: N.Joints | undefined
-N.rehearse(0, 2.5, t => {
+N.rehearse(0, 2.5, (t, check) => {
   const { solid, edge, pose } = spatial(actor, card, button, t)
-  const parts = actor.bounds(0, 0, pose)
-  const j = actor.joints(0, 0, pose)
-  const issues = [
-    ...N.checkArms(j, previous), ...N.checkHands(parts),
-    ...solid.crossings(parts, card), ...card.clipped(parts, 12)
-  ]
-  if (clock(t).press === 1 && card.point(j.tip).distanceTo(edge.world) > .0001)
-    issues.push('finger lifted')
-  previous = j
-  return issues
+  check(actor, pose, {
+    card, margin: 12, against: { button: solid },
+    lock: { tip: clock(t).press === 1 ? edge : undefined },
+  })
 })
 ```
 
-- `rehearse` visits both ends and the interval at 240 Hz by default, reporting the time on a
-  returned issue or throw. Keep `previous` local to the check. It compares consecutive samples
-  for sudden shoulder, forearm or wrist motion. It never steers the animation.
-- In 2D use the Stage origin in `bounds` and `joints`, omit the card from `crossings` and compare
-  `j.tip` with `edge.point`. Pass any view, scale, facing and held options to every call.
-  Compare two sets of guides with `N.overlaps(a,b)`, or `N.overlaps(a,b,cardA,cardB)` with guides
-  local to different sheets. Two characters can overlap on screen without meeting in space.
-  Filter only a **named pair during a deliberate overlap**, such as palms in a clap. In profile
-  the far paw can be behind the near one. Check the visible result as well.
+- `rehearse` visits both ends and the interval at 240 Hz by default. On a failure it reports
+  the time, actor and part. The second callback argument checks one actor. Pass the same
+  `draw` options as for paint. On Stage use `{ at: origin, draw: opts, against: { button: solid } }`
+  with the flat solid. On a cutout the default origin is [0,0]. If one rig plays two characters,
+  give each a different `key`. Skip a character while absent.
+- `check` compares shoulder, forearm and wrist motion with the preceding sample, checks the
+  requested foot plants, hands against face, and cropping on a card. Hands may overlap in
+  profile and back views. Set `layeredHands: false` to separate them there, or `true` for a
+  deliberate overlap such as a clap. For a hand intentionally covering the mouth use the
+  individual tests in [Paws on things](README.md#paws-on-things) and inspect the cover.
+- Give `lock` only while touching. For two hands carrying a tray use
+  `lock: { grip: prop.pivot, gripF: prop.point(other) }`. Use drawing points or edges, a
+  surface from `solid.surface`, or a world point from `solid.at` with a card.
+  A world contact checks the depth too.
+- Add held art and gear to `extra` as guides, e.g. `[prop.part('rim', 47, [0,-140])]`.
+  Give `against` named solids or a list. Keep names or order stable while moving them.
+  Each solid tests the guides at every sample. A second test follows each joint along
+  the line between samples in the obstacle's frame, catching even a thin moving barrier.
+  For other drawings make one `trace = N.Solid.trace()` per obstacle before rehearsal and
+  return `trace(solid, { point: tip }, plane)` each sample. Omit the plane for 2D.
+  Curves, turns and the outlines between samples still need close sampling.
+- `const { joints, parts } = check(actor, pose, opts)` gives both sets of guides with one solve.
+  For a custom test without the automatic checks use `actor.guides(x,y,pose,draw)`.
+  Compare two actors with `N.overlaps(a,b)`, or `N.overlaps(a,b,cardA,cardB)` for guides local
+  to different sheets. An overlap in the picture can be clear in space.
 - A solid tests entry into the open interior. Tangency is clear. `bounds` includes the hidden
   roots of limbs and approximates the ink. Add gear and loose props. For a suspect contact,
   on a test render call `solid.ink(this.ctx.renderer, card)` just after `card.draw`. This reads
@@ -155,10 +164,9 @@ card.draw(st, actor, p)
   `start + i*(end-start)/marks.length` to time a light or sound. The last is the catch-up.
   For a custom path give `climb` your own successive stance marks in increasing X.
 - Start near 116 units between marks and 22–30 units of rise or fall. A narrow tread can
-  catch a toe. A long stride can pull the other heel off its mark. In the rehearsal above
-  include `...actor.checkFeet(0,0,p,{},j)` for reach and
-  `...blocks.flatMap(b => b.solid.crossings(parts,card))` for toes, knees and tail.
-  Supply the same origin and drawing options as for `joints`. These tests also work
+  catch a toe. A long stride can pull the other heel off its mark. In rehearsal use
+  `check(actor, p, { card, against: blocks.map(b => b.solid) })` to test the requested
+  footsteps and the full drawing against every block. These tests also work
   with an ordinary walk and on ramps.
 
 ## Lift and release

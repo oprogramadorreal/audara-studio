@@ -288,7 +288,10 @@ c.restore()
   `amount` takes the gesture out and back, including the opening finger. `maxDrop` and `maxRise`
   bound the angle. With `across`, a resting paw makes room before the other crosses the chest.
   An explicit `relax` (even 0), a posed rotation or a pinned paw keeps your placement.
-  To actually touch the mark use `pin`. During rehearsal, `checkArms(joints, previous)` flags a
+  To touch the mark use `pin`. At setup use [rehearse](contacts.md#check-between-keys)
+  with `(t, check) => check(actor, pose(t), { at:[x,y], draw:o, against:{ table } })`.
+  Add `card` for XYZ, `lock` for a grip or a fingertip on a surface, and `extra` for props.
+  For individual tests, `checkArms(joints, previous)` flags a
   sudden change, folded wrist or fully closed elbow. `checkHands(actor.bounds(x,y,pose,o))` flags
   a hand crossing another or the head. Skip deliberate contact like a clap. The painter also works on
   a new character through `paintLimb` in `squirrel.ts` and `limbKnots` and `limbShape` in `limb.ts`.

@@ -177,35 +177,22 @@ export default class Plans extends Scene {
   // clear and both pairs of contact points still in their own frames.
   override init() {
     if (!this.ctx.params.rehearse) return;
-    let previous: N.Joints[] = [];
-    N.rehearse(0, 7, (t) => {
-      previous = this.verify(this.action(t), previous);
+    N.rehearse(0, 7, (t, check) => {
+      const { o, near, oj, small, held } = this.action(t);
+      check(this.fore, near, { at: A, draw: o });
+      check(this.child, small, {
+        at: B,
+        draw: oj,
+        lock: { tip: this.table.rim(...edge, rim[0]), tipF: this.table.rim(...edge, rim[1]) },
+      });
+      check(this.planner, held.pose, {
+        at: C,
+        draw: held.opts,
+        lock: { grip: held.prop.pivot, gripF: held.prop.point(other) },
+      });
+      const edgeUp = held.prop.edge(top.point, top.normal);
+      if (this.planner.faceGap(...C, held.pose, edgeUp, held.opts) < 4) throw Error('tablet too high');
     });
-  }
-  verify({ o, near, oj, small, held }: ReturnType<Plans['action']>, previous: N.Joints[] = []): N.Joints[] {
-    const talk = this.fore.joints(...A, near, o);
-    const seated = this.child.joints(...B, small, oj);
-    const grip = this.planner.joints(...C, held.pose, held.opts);
-    const poses = [talk, seated, grip];
-    const parts = [
-      this.fore.bounds(...A, near, o),
-      this.child.bounds(...B, small, oj),
-      this.planner.bounds(...C, held.pose, held.opts),
-    ];
-    for (const [i, j] of poses.entries()) {
-      const problems = [...N.checkArms(j, previous[i]), ...N.checkHands(parts[i]!)];
-      if (problems.length) throw Error(i + ' ' + problems.join(', '));
-    }
-    const contact = (p: N.Pt, q: N.Pt) => {
-      if (Math.hypot(p[0] - q[0], p[1] - q[1]) > 0.001) throw Error('slip');
-    };
-    const edgeUp = held.prop.edge(top.point, top.normal);
-    if (this.planner.faceGap(...C, held.pose, edgeUp, held.opts) < 4) throw Error('tablet too high');
-    contact(grip.grip, held.prop.pivot);
-    contact(grip.gripF, held.prop.point(other));
-    contact(seated.tip, this.table.rim(...edge, rim[0]));
-    contact(seated.tipF, this.table.rim(...edge, rim[1]));
-    return poses;
   }
   // Pose and contact are pure functions of scene time. Rehearsal runs the same code.
   action(t: number) {

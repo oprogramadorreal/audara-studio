@@ -327,15 +327,12 @@ export default class Chimes extends Scene {
     ]);
     const mouth = [N.outlinePart('rim', rim)];
     const pipes = this.pipes.map((pipe) => ({ pipe, plane: st.plane(pipe) }));
-    let prev: N.Joints | undefined;
-    N.rehearse(0, 6, (t) => {
+    const against = this.keys.map((key) => key.solid);
+    N.rehearse(0, 6, (t, check) => {
       const { p } = this.motion(t);
-      const parts = actor.bounds(0, 0, p),
-        joints = actor.joints(0, 0, p);
-      const issues = [...actor.checkFeet(0, 0, p, {}, joints), ...N.checkArms(joints, prev), ...card.clipped(parts, 6)];
-      prev = joints;
+      const { parts } = check(actor, p, { card, against, margin: 6 });
+      const issues = [];
       if (st.coverScale(this.back) > 1) issues.push('horizon ends');
-      for (const key of this.keys) issues.push(...key.solid.crossings(parts, card));
       // In profile the near paw swings in front of the far one.
       // Keep the waving hand off the cheek and clear of the pipes.
       const arm = parts.filter((v) => /^(paw|finger|tip|forearm)N$/.test(v.name));

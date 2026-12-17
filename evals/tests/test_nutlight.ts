@@ -1200,6 +1200,21 @@ if (project) {
   // Both neighbouring 60 Hz frames are clear. Test the crossing, too.
   assert.throws(()=>rehearse(0,.25,t=>Math.abs(t-1/120)<.001?['paw','door']:[]),/0.00833 s: paw, door/);
   assert.throws(()=>rehearse(.72,.73,t=>{if(t===.73)throw Error('end');}),/0.73000 s: end/);
+  // A hand can cross a thin moving obstacle in less than 1/240 s.
+  // The guide for a finger on the edge stays tangent the whole way.
+  const trace = Solid.trace();
+  const thin = new Solid([0, -1], [.12, 1]);
+  assert.deepEqual(trace(thin, { tip: [-1, 0], pad: [-1, 1], key: [-1, 0] }), []);
+  assert.deepEqual(trace(thin, { tip: [1, 0], pad: [1, 1] }), ['tip']);
+  assert.deepEqual(trace(thin, { key: [1, 0], pad: [2, 1], right: [.1, 0] }), ['right']);
+  const moved = Solid.trace();
+  assert.deepEqual(moved(new Solid([2, -1], [2.12, 1]), { tip: [1, 0], pad: [2, 0] }), []);
+  assert.deepEqual(moved(thin, { tip: [1, 0], pad: [0, 0] }), ['tip']);
+  assert.throws(() => moved(new Solid([0,0,0], [1,1,1]), { tip: [1, 0] }), /plane/);
+  assert.throws(() => new Solid([NaN,0], [1,1]), /finite/);
+  assert.throws(() => trace(thin, { tip:[0, Infinity] }), /tip.*finite/);
+  assert.throws(() => new Solid([0,0,0], [1,1,1]).crossings([]), /drawing plane/);
+  assert.throws(() => rehearse(-1e307,1e307,()=>{}), /finite/);
   // A taper from 1 to 7 over 10 has common tangent y=.75x+1.25.
   // Check a moving corner along the whole line, both ways around.
   const taperLine = [{ x: 0, y: 0, r: 1 }, { x: 10, y: 0, r: 7 }];
@@ -1547,6 +1562,66 @@ if (project) {
     assert.throws(()=>g.paint(c,()=>{throw Error('unwind')}),/unwind/);
     assert.equal(stack,0);
   }
+  // The staggered clocks take different routes in each direction.
+  // Check the motion as well as the held poses, including breathing.
+  {
+    const keys = Object.values(POSE);
+    for (const view of ['front', 'side', 'back']) {
+      for (const a of keys) for (const b of keys) if (a !== b) {
+        rehearse(.47, 1.35, (t, check) => {
+          const p = alive(poseKeys(t, [[0,a], [1.21,b]]), t, 87);
+          const {parts} = check(actor, p, { draw:{view} });
+          const fore = parts.filter(q => q.name.startsWith('forearm'));
+          return overlaps(fore, parts.filter(q => q.name === 'head' || q.name === 'muzzle'));
+        }, 120);
+      }
+    }
+  }
+
+  // A whole actor clears the wall at either end. A horizontal move
+  // carries its joints through the open box between consecutive samples.
+  {
+    const draw = { view:'front', face:-1 }, pose = POSE.stand;
+    // In profile one resting paw hides the other. Enforce separation
+    // for a two-hand action or an intentional foreground gesture.
+    assert.doesNotThrow(()=>rehearse(0,0,(_,check)=>check(actor,pose)));
+    assert.throws(()=>rehearse(0,0,(_,check)=>check(actor,pose,{layeredHands:false})),/pawN overlaps (paw|finger|tip)F/);
+    assert.throws(()=>rehearse(0,0,(_,check)=>check(actor,pose,{at:[0,NaN]})),/finite origin/);
+    assert.throws(()=>rehearse(0,0,(_,check)=>check(actor,pose,{draw:{scale:0}})),/scale/);
+    const partial = mixPose(pose, POSE.point, .634);
+    assert.deepEqual(actor.guides(8,7,partial,draw), {
+      joints: actor.joints(8,7,partial,draw), parts: actor.bounds(8,7,partial,draw),
+    });
+    const barrier = new Solid([-1,-600],[1,20]);
+    const at = t => [t === 0 ? -730 : 630,0];
+    // Even when both drawing boxes clear the obstacle and its
+    // neighbours, the joints can pass right through it on the way.
+    const against = { barrier, roof:new Solid([-1,-924],[21,-879]), well:new Solid([4,88],[18,99]) };
+    const run = (t, check) => check(actor, pose, { at:at(t), draw, against });
+    assert.throws(()=>rehearse(0,1/240,run),/0.00417 s: .*barrier crossed by .*wristN/);
+    const cone = new Solid([-12,-543],[12,-144]);
+    assert.throws(()=>rehearse(0,0,(_,check)=>check(actor,pose,{draw,against:{...against,cone}})),/intersects/);
+    const fixed = new Solid([1000,-100],[1003,0]);
+    assert.throws(()=>rehearse(0,0,(_,check)=>check(actor,pose,{
+      draw, at:at(0), against:{...against,fixed}, extra:[{name:'rod',a:[930,-30],b:[996,-35],r:1,endRadius:14}]
+    })),/fixed intersects rod/);
+    assert.doesNotThrow(()=>rehearse(0,2/240,(t, check)=>{
+      if (t !== 1/240) run(t, check); // an exit followed by a fresh entrance
+    }));
+    assert.throws(()=>rehearse(0,0,(t, check)=>{
+      run(t, check); run(t, check);
+    }),/own key/);
+    assert.doesNotThrow(()=>rehearse(0,.08,(t, check)=>{
+      for (const key of ['left','right']) {
+        const {joints,parts} = check(actor,pose,{key,draw,at:at(Number(key==='right')),against:{barrier}});
+        assert.ok(parts.length>20 && Math.abs(joints.head[0])>500);
+      }
+    }));
+    assert.throws(()=>rehearse(0,0,(_,check)=>check(actor,pose,{draw,lock:{gripF:[20,1]}})),/gripF off mark/);
+    assert.throws(()=>rehearse(0,0,(_,check)=>check(actor,pose,{draw,at:at(0),against:{barrier},
+      extra:[{name:'tray',a:[1,0],r:5}]})),/barrier intersects tray/);
+    assert.throws(()=>rehearse(0,0,(_,check)=>check(actor,{...pose,plantF:[220,0]})),/soleF out of reach/);
+  }
   // A near mark can put the wrist almost on the shoulder. The tip
   // lands even then, while both elbow and head run through the block.
   // Ask the body to take up the motion before pinning the hand.
@@ -1555,14 +1630,14 @@ if (project) {
     const original={...POSE.stand,turn:1,pointN:1};
     const rest=actor.joints(0,0,original,o);
     let previous, caught=0;
-    rehearse(0,9,t=>{
+    rehearse(0,9,(t,check)=>{
       const k=smootherstep(.3,1.17,t)*(1-smootherstep(7.66,8.6,t));
       const x=face*(132+19*Math.sin(t*3.1)), y=-180+46*Math.sin(t*1.78);
       const box=new Solid([x+36*(face-1),y-68.5],[x+36*(face+1),y+68.5]);
       const target=box.surface([face>0?0:1,.5]);
       const p=alive(original,t,12);
       const lock=pin(actor,[0,0],p,target,o,{brace:true,weight:k});
-      const j=actor.joints(0,0,lock,o);
+      const { joints:j }=check(actor,lock,{ draw:o, against:{button:box}, lock:k===1?{tip:target}:{} });
       for (const heel of ['heelN','heelF']) close(dist(j[heel],rest[heel]),0);
       assert.deepEqual(box.crossings(actor.bounds(0,0,lock,o)),[], 'press at '+t);
       assert.deepEqual(checkArms(j,previous,{wrist:1.27,elbow:2.39,step:.12}),[]);
@@ -2234,6 +2309,7 @@ if (project) {
   // the surface. Turn the actor about its foot, and check in world space.
   const box = new T.Mesh(new T.BoxGeometry(.8,1.4,.64));
   const solid = Solid.of(box);
+  const pressTrace = Solid.trace(), crossTrace = Solid.trace();
   for (let i=0;i<=120;i++) {
     const a = i/120;
     const base = card.point([0,0]);
@@ -2250,6 +2326,14 @@ if (project) {
     const p = pin(actor,[0,0],{...POSE.tap,reachK:1.33},face);
     const j = actor.joints(0,0,p);
     close(card.point(j.tip).distanceTo(mark),0);
+    assert.deepEqual(pressTrace(solid,{tip:j.tip},card),[]);
+    const beyond = card.local(solid.at(i % 2 ? 1.5 : -.5,.57));
+    assert.deepEqual(crossTrace(solid,{cross:beyond},card),i?['cross']:[]);
+    if (!i) {
+      assert.doesNotThrow(()=>rehearse(0,0,(_,check)=>check(actor,p,{card,against:{button:solid},lock:{tip:face}})));
+      assert.throws(()=>rehearse(0,0,(_,check)=>check(actor,p,{card,lock:{tip:solid.at(0,.57,.51)}})),/tip off mark/);
+      assert.throws(()=>rehearse(0,0,(_,check)=>check(actor,p,{card,margin:1e4})),/cropped/);
+    }
     assert.deepEqual(solid.crossings(actor.bounds(0,0,p),card),[]);
     if (i === 0) {
       // A successful IK solve alone is insufficient. Move the prop too

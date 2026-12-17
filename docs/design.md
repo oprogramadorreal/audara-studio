@@ -882,8 +882,11 @@ the user's own library. They wanted it repeatable without a session reading the 
   guide for the chest missed the shoulder of a slim character and reported the belly of a wide
   one in the floor. The guide now shares the drawing's curves. An overlap in the picture alone
   doesn't imply a collision. A conservative bound can report one where the drawing clears.
-  Check the crossings on stills too. A simulation advancing from one frame to the next would make
-  a seek or a different sample count change the pose.
+  Check the crossings on stills too. A hand can clear a narrow barrier at two consecutive
+  samples and still have gone through it. Rehearsal tests the path of the joints in each
+  obstacle's frame, even when both drawings are clear. The history belongs to one rehearsal.
+  A simulation advancing from frame to frame would make a seek or a different sample count
+  change the pose.
 - **Stairs and slopes.** A height under the body puts one foot in the air and another inside a step.
   A ramp follows the surface under each sole. On stairs a foot plants on a mark while its partner lifts
   over the next edge. The plume rises over the higher treads on a descent. The two shadows use those
@@ -974,7 +977,12 @@ the user's own library. They wanted it repeatable without a session reading the 
   the instants sampled within a frame. The chest takes some of the turn. The heels keep their marks.
   A single contour runs from shoulder to wrist, with the same light on both sides of a bend, even when a
   prop comes between them. Fingers curve onto the keys one hand at a time and straighten to point.
-  The tip still meets its target as the finger opens. Snapping to the nearest drawing would leave a visible step at slow speeds.
+  The tip still meets its target as the finger opens. A free arm seen from the front can pass
+  through the viewing axis. Mixing its control angles directly made the forearm reverse
+  halfway through a gesture. The kit blends the projected bend and the direction of the
+  upper arm, shortening the forearm as it turns towards us. A straight elbow leaves no room
+  for further opening during follow-through. Snapping to the nearest drawing would leave a
+  visible step at slow speeds.
   Storing a texture per angle would keep growing. The Stage reuses a small surface per changing part
   visible at once. Sharing one canvas across a pending batch changed earlier characters as well.
   A resting hand, foot or chest uses the same pixel grid as its moving version. Packing those drawings

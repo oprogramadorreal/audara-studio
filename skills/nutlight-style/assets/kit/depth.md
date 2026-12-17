@@ -187,9 +187,9 @@ export default class Library extends Scene {
 
 ## Size the live surface
 
-Start with the default 1080 × 768 drawing and the foot at [540,703]. During rehearsal call
-`card.clipped(actor.bounds(0, 0, pose, opts), 20)` and check for an empty list. Add your own guides for
-held art and gear. Leave space for highlights and antennae. For a close shot, trim
+Start with the default 1080 × 768 drawing and the foot at [540,703]. In
+[rehearsal](contacts.md#check-between-keys) use `check(actor, pose, { card, draw: opts, margin: 20 })`
+after the camera and action. Include guides for held art and gear in `extra`. Leave space for highlights and antennae. For a close shot, trim
 `size` and move `origin` (the pivot from top left) around the **whole** action. The example
 above spans about −420 to 203 across and −561 to 8 down, so the extra space is on the tail side.
 Reset those options before changing sides, adding a prop or jumping.

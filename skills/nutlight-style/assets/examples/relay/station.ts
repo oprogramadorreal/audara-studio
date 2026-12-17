@@ -84,30 +84,22 @@ export default class Station extends Scene {
   }
   override init() {
     if (!this.ctx.params.rehearse) return;
-    let previous: N.Joints[] = [];
-    N.rehearse(0, 8.81, (t) => {
+    N.rehearse(0, 8.81, (t, check) => {
       const { A, B, near, small, o, oj, pad, touch, tap } = this.action(t);
-      const joints = [this.operator.joints(...A, near, o), this.child.joints(...B, small, oj)];
-      const parts = [this.operator.bounds(...A, near, o), this.child.bounds(...B, small, oj)];
-      for (const [i, j] of joints.entries()) {
-        const e = [...N.checkArms(j, previous[i]), ...N.checkHands(parts[i]!)];
-        if (e.length) throw Error(i + ' ' + e.join(', '));
-      }
-      const lock = (a: N.Pt, b: N.Pt) => {
-        if (Math.hypot(a[0] - b[0], a[1] - b[1]) > 0.001) throw Error('contact moved');
-      };
-      lock(joints[0]!.tip, touch.point);
-      const hold = strike(t).press === 1;
-      if (hold) lock(joints[0]!.tip, pad.point);
-      if ((joints[0]!.tip[0] - pad.point[0]) * 0.039 < joints[0]!.tip[1] - pad.point[1] - 0.001)
-        throw Error('hand through key');
-      lock(joints[0]!.tipF, restKey);
-      if (tap === 1) lock(joints[1]!.tip, [mark.x, mark.y]);
-      for (const [i, foot] of [joints[1]!.soleN, joints[1]!.soleF].entries()) {
-        const [x, y] = soles[i]!;
-        lock(foot, [B[0] - oj.scale! * x, B[1] + oj.scale! * y]);
-      }
-      previous = joints;
+      const { joints } = check(this.operator, near, {
+        at: A,
+        draw: o,
+        layeredHands: false,
+        lock: { tip: strike(t).press === 1 ? pad : touch, tipF: restKey },
+      });
+      const [x, y] = joints.tip;
+      if ((x - pad.point[0]) * 0.039 < y - pad.point[1] - 0.001) throw Error('hand through key');
+      const foot = ([u, v]: N.Pt): N.Pt => [B[0] - oj.scale! * u, B[1] + oj.scale! * v];
+      check(this.child, small, {
+        at: B,
+        draw: oj,
+        lock: { tip: tap === 1 ? [mark.x, mark.y] : undefined, soleN: foot(soles[0]), soleF: foot(soles[1]) },
+      });
     });
   }
   action(t: number) {

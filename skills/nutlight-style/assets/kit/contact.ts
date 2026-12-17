@@ -6,8 +6,9 @@ import type { Art, Pt } from './art';
 import type { Cutout } from './cutout';
 import type { XYZ } from './depth';
 import type { Path } from './motion';
-import { cross, inOutline, type DrawingPlane } from './overlap';
-import type { SqDrawOpts, SqPose, Squirrel, BodyPart } from './squirrel';
+import { checkArms } from './limb';
+import { cross, inOutline, checkHands, type DrawingPlane } from './overlap';
+import type { Joints, SqDrawOpts, SqPose, Squirrel, BodyPart } from './squirrel';
 
 export type Anchor = readonly [number, number] | XYZ | THREE.Vector3;
 
@@ -36,7 +37,7 @@ export interface Surface extends Edge {
 }
 
 function read(p: Anchor, v: THREE.Vector3) {
-  return p instanceof THREE.Vector3 ? v.copy(p) : v.set(p[0], p[1], p[2] ?? 0);
+  return 'isVector3' in p ? v.copy(p) : v.set(p[0], p[1], p[2] ?? 0);
 }
 
 // Half edges work even when a non-uniformly scaled parent skews a
@@ -76,9 +77,11 @@ export class Solid {
   constructor(min: Anchor, max: Anchor) {
     read(min, this.lo);
     read(max, this.hi);
-    this.sheet = !(min instanceof THREE.Vector3) && min.length === 2;
-    if (this.sheet !== (!(max instanceof THREE.Vector3) && max.length === 2))
+    this.sheet = !('isVector3' in min) && min.length === 2;
+    if (this.sheet !== (!('isVector3' in max) && max.length === 2))
       throw Error('Use two 2D corners or two world corners');
+    if (![this.lo.x, this.lo.y, this.lo.z, this.hi.x, this.hi.y, this.hi.z].every(Number.isFinite))
+      throw Error('Give a solid finite corners');
     if (this.lo.x >= this.hi.x || this.lo.y >= this.hi.y || (!this.sheet && this.lo.z >= this.hi.z))
       throw Error('Give the lower and upper corners of a non-empty box');
   }
@@ -101,7 +104,8 @@ export class Solid {
       this.frame.copy(obj.matrixWorld);
     }
     this.extent?.set(this.lo, this.hi, this.frame);
-    if (this.frame.determinant() === 0) throw Error('A solid needs nonzero scale');
+    const determinant = this.frame.determinant();
+    if (!Number.isFinite(determinant) || determinant === 0) throw Error('A solid needs finite, nonzero scale');
     const m = this.inv.copy(this.frame).invert().elements;
     this.reach.set(Math.hypot(m[0], m[4], m[8]), Math.hypot(m[1], m[5], m[9]), Math.hypot(m[2], m[6], m[10]));
     return this;
@@ -147,6 +151,35 @@ export class Solid {
     this.toBox.multiplyMatrices(this.inv, card.mesh.matrixWorld);
     if (card.units !== undefined) this.toBox.scale(this.flat.setScalar(1 / card.units));
     return this.toBox;
+  }
+  /** Make one tracker per obstacle and per rehearsal. Follow named drawing
+   * points through the open box even if a whole crossing fits between two
+   * samples. Work in box coordinates so a moving surface can carry them.
+   * Exact for straight motion and translation. Sample turns and curves too. */
+  static trace() {
+    const last = new Map<string, THREE.Vector3>();
+    const span = new THREE.Vector3();
+    return (box: Solid, marks: Readonly<Record<string, Pt>>, plane?: DrawingPlane) => {
+      if (box.sheet === !!plane) throw Error('Use flat marks for XY or give a drawing plane for XYZ');
+      const m = box.boxFromDrawing(plane);
+      const hits: string[] = [];
+      span.subVectors(box.hi, box.lo);
+      if (box.sheet) span.z = 1;
+      for (const name of last.keys()) if (!Object.hasOwn(marks, name)) last.delete(name);
+      for (const name of Object.keys(marks)) {
+        const [x, y] = marks[name]!;
+        if (!Number.isFinite(x) || !Number.isFinite(y)) throw Error(name + ' needs a finite point');
+        const end = box.b.set(x, plane ? -y : y, 0).applyMatrix4(m);
+        // A new box may have been built at its new position. Store
+        // coordinates relative to its corners, including that case.
+        let from = last.get(name);
+        if (from) from.multiply(span).add(box.lo);
+        else last.set(name, from = end.clone());
+        if (box.clip(from, end, 0, box.reach) < 1) hits.push(name);
+        from.copy(end).sub(box.lo).divide(span);
+      }
+      return hits;
+    };
   }
   /** Safe fraction of a straight move from a to b. 1 = clear all the
    * way. Pass the half-width of a traveller to leave room on each side.
@@ -327,10 +360,22 @@ export class Solid {
    * drawing of a cutout or placed art. Widths lie in that plane. A
    * broad tail can pass in front of a prop without touching it. These
    * are broad checks, not pixel masks. Review anything reported. */
-  crossings(parts: readonly BodyPart[], card?: DrawingPlane) {
+  crossings(parts: readonly BodyPart[], card?: DrawingPlane, region?: Region) {
+    if (this.sheet === !!card) throw Error('Use a drawing plane for XYZ and flat guides for XY');
     const { a, b, flat } = this,
       toBox = this.boxFromDrawing(card);
     const m = toBox.elements;
+    // Map the entire drawing's bounds once before testing each
+    // sleeve, paw and toe. The sum of the two projected half axes
+    // still encloses the art under a turn or nonuniform scale.
+    if (region) {
+      const { x, y, w, h } = region;
+      a.set(x, card ? -y : y, 0).applyMatrix4(toBox);
+      for (let i = 0; i < (this.sheet ? 2 : 3); i++) {
+        const mid = a.getComponent(i), span = Math.abs(m[i]!) * w + Math.abs(m[i + 4]!) * h;
+        if (mid + span < this.lo.getComponent(i) || mid - span > this.hi.getComponent(i)) return [];
+      }
+    }
     flat.set(Math.hypot(m[0], m[4]), Math.hypot(m[1], m[5]), Math.hypot(m[2], m[6]));
     const reports: string[] = [];
     const sign = card ? -1 : 1;
@@ -740,18 +785,134 @@ export function grasp(
   return { pose: solved, opts, prop };
 }
 
+interface Region {
+  x: number; y: number;
+  w: number; h: number;
+}
+
+function regionOf(parts: readonly BodyPart[]): Region {
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  for (const { a, b = a, r, endRadius = r } of parts) {
+    left = Math.min(left, a[0] - r, b[0] - endRadius);
+    right = Math.max(right, a[0] + r, b[0] + endRadius);
+    top = Math.min(top, a[1] - r, b[1] - endRadius);
+    bottom = Math.max(bottom, a[1] + r, b[1] + endRadius);
+  }
+  return { x:(left + right) / 2, y:(top + bottom) / 2, w:(right - left) / 2, h:(bottom - top) / 2 };
+}
+
+type Joint = Exclude<keyof Joints, 's'>;
+interface PoseCheck {
+  /** Origin and drawing options exactly as used to paint. */
+  at?: Pt;
+  draw?: SqDrawOpts;
+  card?: Cutout;
+  margin?: number;
+  /** When the same rig draws two actors in one shot, name each. */
+  key?: string;
+  /** Paws may overlap in profile and back views. Still check each against the head. */
+  layeredHands?: boolean;
+  extra?: readonly BodyPart[];
+  against?: Readonly<Record<string, Solid>> | readonly Solid[];
+  /** Drawing marks or world contacts for a cutout. Omit a released grip. */
+  lock?: Partial<Record<Joint, Pt | Edge | Surface | THREE.Vector3>>;
+}
+
+interface Sample {
+  joints: Joints;
+  parts: BodyPart[];
+}
+export type CheckActor = (actor: Squirrel, pose: SqPose, options?: PoseCheck) => Sample;
+
+type Tracks = Map<Squirrel | Cutout | string, {
+  joints: Joints;
+  walls: Map<string, ReturnType<typeof Solid.trace>>;
+}>;
+
+function checkSample(before: Tracks, now: Tracks): CheckActor {
+  return (actor, pose, o = {}) => {
+    const { at = [0,0], draw = {}, card, key = card ?? actor } = o;
+    if (now.has(key)) throw Error('Give each actor its own key in this sample');
+    const last = before.get(key);
+    const label = o.key ?? actor.spec.name;
+    if (!at.every(Number.isFinite)) throw Error(label + ' needs a finite origin');
+    const scale = draw.scale ?? 1;
+    if (!(Number.isFinite(scale) && scale > 0)) throw Error(label + ' needs a positive drawing scale');
+    const { joints, parts } = actor.guides(...at, pose, draw);
+    const { s, ...marks } = joints;
+    for (const id of Object.keys(marks) as Joint[]) {
+      const point = marks[id];
+      if (!Number.isFinite(point[0]) || !Number.isFinite(point[1])) throw Error(label + ' invalid ' + id);
+    }
+    const issues = [
+      ...checkArms(joints, last?.joints),
+      ...checkHands(parts, o.layeredHands ?? draw.view !== 'front'),
+      ...actor.checkFeet(...at, pose, draw, joints),
+    ];
+    if (o.extra) parts.push(...o.extra);
+    if (card) for (const part of card.clipped(parts, o.margin)) issues.push(part + ' cropped');
+    for (const id of Object.keys(o.lock ?? {}) as Joint[]) {
+      const target = o.lock![id];
+      if (!target) continue;
+      const point = joints[id];
+      let onMark: boolean;
+      if ('isVector3' in target || (card && 'world' in target)) {
+        if (!card) throw Error('Give a cutout for a world contact');
+        const world = 'isVector3' in target ? target : target.world;
+        onMark = card.point(point).distanceTo(world) <= 1e-5;
+      } else {
+        const [x,y] = 'point' in target ? target.point : target;
+        onMark = Math.hypot(point[0] - x, point[1] - y) <= .001;
+      }
+      if (!onMark) issues.push(id + ' off mark');
+    }
+
+    // Sweep named joints. The number of knots in a sleeve or tail
+    // can change, so never connect outlines by array index.
+    const walls = new Map<string, ReturnType<typeof Solid.trace>>();
+    if (o.against) {
+      const boxes = Object.entries(o.against);
+      const region = boxes.length > 2 ? regionOf(parts) : undefined;
+      for (const [name, box] of boxes) {
+        const trace = last?.walls.get(name) ?? Solid.trace();
+        const hits = box.crossings(parts, card, region);
+        if (hits.length) issues.push(name + ' intersects ' + hits.join(', '));
+        else {
+          const swept = trace(box, marks, card);
+          if (swept.length) issues.push(name + ' crossed by ' + swept.join(', '));
+        }
+        walls.set(name, trace);
+      }
+    }
+    if (issues.length) throw Error(label + ' ' + issues.join(', '));
+    now.set(key, { joints, walls });
+    return { joints, parts };
+  };
+}
+
 /** Check both ends and the poses between. Run during setup or a test,
  * with the very same pose function as render. Return names (or throw)
- * on a failure. Use Solid.blocks as well for fast travel between samples. */
-export function rehearse(start: number, end: number, check: (t: number) => void | string | readonly string[], hz = 240) {
+ * on a failure. The optional second callback argument does the routine
+ * checks on a pose and returns its guides for any further tests. */
+export function rehearse(
+  start: number, end: number,
+  check: (t: number, actor: CheckActor) => void | string | readonly string[] | Sample,
+  hz = 240
+) {
   if (!(end >= start && hz > 0 && [start, end, hz].every(Number.isFinite)))
     throw Error('Give a finite rehearsal interval and a positive sample rate');
   const count = Math.ceil((end - start) * hz);
+  if (!Number.isSafeInteger(count)) throw Error('Give a finite number of rehearsal samples');
+  // Both maps belong to this run. Seeking in the player never writes them.
+  const a: Tracks = new Map(), b: Tracks = new Map();
+  const even = checkSample(b, a), odd = checkSample(a, b);
   for (let i = 0; i <= count; i++) {
     const t = i === count ? end : start + i / hz;
     try {
-      const failed = check(t);
-      if (failed && failed.length) throw Error(typeof failed === 'string' ? failed : failed.join(', '));
+      (i % 2 ? b : a).clear();
+      const result = check(t, i % 2 ? odd : even);
+      if (result && (typeof result === 'string' || Array.isArray(result)) && result.length)
+        throw Error(typeof result === 'string' ? result : result.join(', '));
     } catch (e) {
       throw Error('Rehearsal at ' + t.toFixed(5) + ' s: ' + (e instanceof Error ? e.message : String(e)), { cause: e });
     }

@@ -4777,7 +4777,17 @@ export class Squirrel {
   }
   /** Where things are, in world px (for props, taps, threads). */
   joints(x: number, y: number, p: SqPose, o: SqDrawOpts = {}): Joints {
-    const s = o.scale ?? 1, face = o.face ?? 1, view = o.view ?? 'side', R = this.solve(p, view);
+    return this.jointsOf(x, y, p, o, this.solve(p, o.view ?? 'side'));
+  }
+
+  /** Both sets of rehearsal guides from a single pose solution. */
+  guides(x: number, y: number, p: SqPose, o: SqDrawOpts = {}) {
+    const r = this.solve(p, o.view ?? 'side');
+    return { joints: this.jointsOf(x, y, p, o, r), parts: this.boundsOf(x, y, p, o, r) };
+  }
+
+  private jointsOf(x: number, y: number, p: SqPose, o: SqDrawOpts, R: ReturnType<Squirrel['solve']>): Joints {
+    const s = o.scale ?? 1, face = o.face ?? 1, view = o.view ?? 'side';
     const W2 = (q: Pt): Pt => [x + face * q[0] * s, y + q[1] * s];
     // (the paws as drawn: from the front a resting paw hangs from its wrist; in profile a paw that holds something
     // continues the forearm, as draw() places it and what it holds)
@@ -4918,7 +4928,13 @@ export class Squirrel {
    * outline and the finger ends at its tip. Allow
    * for fine wisps and add guides for a costume or a held prop. */
   bounds(x: number, y: number, p: SqPose, o: SqDrawOpts & { sleeves?: boolean } = {}): BodyPart[] {
-    const view = o.view ?? 'side', R = this.solve(p, view), scale = o.scale ?? 1;
+    return this.boundsOf(x, y, p, o, this.solve(p, o.view ?? 'side'));
+  }
+
+  private boundsOf(
+    x: number, y: number, p: SqPose, o: SqDrawOpts & { sleeves?: boolean }, R: ReturnType<Squirrel['solve']>
+  ): BodyPart[] {
+    const view = o.view ?? 'side', scale = o.scale ?? 1;
     const size = Math.abs(scale), out: BodyPart[] = [];
     const add = (name: string, r: number, a: Pt, b?: Pt) => out.push({ name, a, b, r: r * size });
     const world = (v: Pt): Pt => [x + (o.face ?? 1) * v[0] * scale, y + v[1] * scale];
