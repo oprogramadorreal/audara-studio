@@ -3203,48 +3203,72 @@ function paintTail(c: C2, f: FurPalette, darkTip: SquirrelSpec['darkTip'] = fals
     c.restore();
     return;
   }
-  // The same curl lit from above (01) or turning into shade
-  // (02). Each ribbon rolls all the way into the body. Fit the
-  // light to the rim, leaving broad planes in the middle.
+  // Light runs round the curl (01), or grazes the back of the roll
+  // (02). Paint every return stroke through the stem to the root.
   const roll = darkTip === 'roll', warm = mixs(mid, gold, .42);
-  const umber = mixs(dark, deep, .68), inner = mixs(deep, f.nose, .39);
+  const umber = mixs(dark, deep, .68), inner = mixs(deep, f.nose, .48);
   const honey = mixs(gold, f.cream, .38), russet = mixs(dark, honey, .25);
-  band('M187 -11 C24 -9 19 112 65 214 S124 346 40 428 L40 462H348V-12Z',
-    roll ? mixs(honey, russet, .36) : mixs(mid, gold, .51), roll ? umber : mixs(dark, deep, .57), 64, 309);
-  band('M331 76 C215 -54 43 24 63 151 C77 241 186 320 61 421 L87 462H344V-14Z',
-    roll ? mixs(honey, warm, .74) : mixs(gold, mid, .54), roll ? inner : umber, 64, 339);
-  band('M331 95 C218 -20 64 67 89 190 C113 298 160 333 53 423 L88 461H349V-19Z',
-    roll ? mixs(warm, russet, .48) : warm, roll ? mixs(umber, inner, .71) : mixs(dark, deep, .46), 57, 359);
-  band('M314 178 C313 54 176 30 134 109 C100 173 201 279 76 413 H329Z',
-    roll ? mixs(honey, russet, .52) : mixs(sun, gold, .61), roll ? umber : mixs(mid, dark, .93), 107, 333);
-  band('M73 412 C197 284 108 182 161 120 C221 50 329 154 243 237 L192 243 Q227 372 73 412Z',
-    roll ? mixs(russet, gold, .21) : mixs(gold, mid, .78), roll ? mixs(umber, inner, .51) : mixs(mid, dark, .81), 121, 340);
-  band('M204 226 C179 216 178 146 215 143 C262 140 253 243 204 226Z',
-    roll ? inner : mixs(dark, deep, .48), roll ? mixs(russet, dark, .6) : mixs(mid, dark, .43), 148, 224);
-  band('M192 209 C180 174 197 128 228 147 C206 146 238 158 242 184 C230 162 193 181 201 219Z',
-    roll ? mixs(deep, inner, .51) : mixs(umber, dark, .19), roll ? mixs(umber, inner, .42) : dark, 161, 226);
-  // Return from the hollow, with light catching the outside
-  // of the lock where it fans out at the base.
-  band('M202 147 C137 178 187 332 52 420 C171 452 252 334 196 222 Q166 166 202 147Z',
-    roll ? mixs(honey, russet, .48) : mixs(gold, sun, .12), roll ? inner : mixs(mid, dark, .81), 176, 336);
-  band(roll ? 'M187 192 C196 279 232 355 60 438 C180 413 262 336 187 192Z'
-    : 'M191 206 C183 253 179 270 157 310 Q166 302 183 280 C169 358 136 393 64 425 C189 407 235 314 191 206Z',
-    roll ? honey : mixs(sun, gold, .65), roll ? mixs(russet, umber, .78) : mixs(mid, dark, .46), 239, 400);
-  band(roll ? 'M192 204 Q249 331 86 445 Q206 428 238 283Z'
-    : 'M201 230 Q220 287 159 349 Q177 342 194 320 Q181 396 121 413 Q144 407 164 394 Q115 425 67 441 Q228 431 248 273Z',
-    roll ? mixs(honey, f.cream, .52) : rim, roll ? mixs(umber, russet, .84) : mixs(gold, mid, .64), 292, 431);
+  band('M158 -12 C33 -3 4 109 42 192 C93 303 126 337 13 464 H341V-14Z',
+    roll ? mixs(honey, warm, .52) : mixs(mid, gold, .5), roll ? mixs(deep, f.nose, .21) : mixs(dark, deep, .83), 32, 309);
+  const glow = mixs(sun, f.cream, .51);
   if (roll) {
-    band('M-10 -10 H346 V282 H221 C339 221 298 22 165 45 Q194 27 219 31 C145 -6 50 81 72 164 Q30 60 118 15 Q41 38 -7 160Z',
-      mixs(sun, f.cream, .36), mixs(honey, warm, .29), 7, 176);
-  } else {
-    band('M10 154 Q17 41 145 -11 Q63 14 72 116 Q128 12 221 58 C251 53 302 80 316 177 L334 -24 H-11Z',
-      mixs(sun, gold, .57), warm, 1, 138);
-    band('M71 99 Q107 14 182 24 Q174 20 156 23 Q210 6 279 64 C218 -7 114 -15 71 99Z',
-      mixs(rim, gold, .41), gold, 7, 66);
-    band('M119 158 Q125 76 199 64 Q170 75 147 99 C237 6 376 146 263 226 Q311 152 232 107 Q196 89 159 109 L177 96 Q142 109 119 158Z',
-      mixs(sun, gold, .54), warm, 79, 180);
+    // The return stroke takes a little reflected light from the sunlit
+    // edge. Take the leading ribbon right into it, past the dark hollow.
+    band('M289 81 C187 -51 55 14 67 160 C74 243 211 337 27 449 L348 464 L334 -14Z',
+      mixs(honey, warm, .68), mixs(inner, russet, .083), 47, 351);
+    band('M293 121 C253 42 129 56 130 152 C131 233 247 344 42 450 H354V-20Z',
+      mixs(honey, russet, .42), mixs(russet, inner, .75), 113, 431);
+    band('M260 86 C196 39 112 93 133 181 C112.7 94 196 40 260 86Z',
+      mixs(russet, umber, .67), mixs(russet, deep, .42), 67, 176);
+    band('M147 212 C119 76 274 69 274 177 C274 239 215 273 191 233 L231 343 L202 463 H62 C242 373 161 277 147 212Z',
+      mixs(honey, dark, .7), mixs(deep, russet, .32), 129, 403);
+    band('M182 204 C204 318 170 394 53 448 H238 L247 314Z',
+      mixs(honey, dark, .58), mixs(umber, russet, .19), 238, 431);
+    band('M179 205 C163 123 260 121 240 200 C232 231 206 247 189 231Z',
+      mixs(inner, f.nose, .23), mixs(umber, russet, .49), 142, 226);
+    band('M181 209 C158 139 227 121 238 174 C199 154 181 188 190 218Z',
+      mixs(inner, f.nose, .18), mixs(inner, russet, .36), 156, 228);
+    band('M178 196 C202 265 214 363 95 439 Q206 433 237 316 Q220 272 197 227 Q183 211 178 196Z',
+      mixs(honey, f.cream, .56), mixs(dark, russet, .94), 224, 439);
+    band('M205 241 Q224 296 201 330 Q209 321 213 304 Q199 396 108 445 C189 466 250 313 205 241Z',
+      mixs(gold, honey, .64), mixs(honey, umber, .53), 267, 420);
+    band('M-57 -9 H332 V274 H211 C306 235 321 23 176 43 Q195 28 212 29 C144 1 72 65 66 115 Q60 63 115 22 C72 43 13 119 9 176 Q3 129 20 97 Q-9 136 -21 194 Q-26 136 0 85 Q-38 116 -57 196Z',
+      mixs(sun, gold, .62), mixs(honey, warm, .47), 12, 203);
+    band('M218 240 C301 233 337 66 201 11 C338 28 365 261 218 240Z',
+      mixs(sun, f.cream, .38), mixs(honey, russet, .43), 38, 220);
+    band('M-61 216 C-54 47 56 -39 237 3 L271 32 Q205 1 143 14 Q60 33 20 102 Q47 53 76 36 Q-9 87 -22 171 Q-27 116 -10 96 Q-38 148 -33 217Z',
+      glow, mixs(sun, gold, .58), 2, 119);
+    band('M205 253 Q227 297 202 335 Q215 322 218 301 Q209 399 108 438 C217 424 249 304 205 253Z',
+      mixs(honey, f.cream, .56), mixs(honey, russet, .44), 273, 408);
+    c.restore();
+    return;
   }
-  band('M-8 126 Q38 9 131 5 L119 14 Q208 -15 273 47 L252 -13 H-8Z', mixs(f.glint, rim, .69), sun, -4, 57);
+  band('M321 114 C207 -14 60 24 74 173 C84 276 208 356 22 446 H353V-14Z',
+     mixs(warm, gold, .2), mixs(dark, deep, .62), 44, 302);
+  band('M310 156 C287 26 112 29 119 177 C123 249 190 360 37 443 H353V-20Z',
+     mixs(warm, gold, .62), mixs(mid, dark, .82), 114, 356);
+  band('M134 220 C126 153 158 109 211 112 C293 117 284 220 218 240 L245 337 L209 462 H55 C196 377 142 291 134 220Z',
+     mixs(warm, mid, .46), mixs(dark, mid, .55), 127, 322);
+  band('M195 219 C185 196 197 158 228 158 C267 155 256 231 202 225Z',
+     mixs(dark, deep, .32), mixs(dark, mid, .35), 161, 224);
+  band('M196 222 C177 168 242 137 244 174 Q232 159 213 165 C237 183 225 211 196 222Z',
+     umber, dark, 157, 210);
+  band('M210 167 C121 239 247 319 56 408 C152 446 251 370 214 270 C198 231 182 203 210 167Z',
+     mixs(warm, gold, .48), mixs(mid, dark, .72), 186, 406);
+  band('M210 167 C179 199 228 254 171 309 C176 258 141 201 210 167Z',
+     mixs(gold, sun, .12), mixs(mid, gold, .7), 187, 276);
+  band('M193 215 Q210 311 167 352 Q184 344 202 325 Q181 394 125 406 Q145 404 163 392 Q128 422 75 444 Q212 449 233 315Z',
+     mixs(sun, gold, .29), mixs(gold, mid, .54), 308, 434);
+  band('M205 256 Q231 294 201 361 Q206 355 212 343 Q179 421 83 448 Q209 446 233 345Z',
+     mixs(glow, gold, .24), mixs(sun, mid, .43), 305, 422);
+  band('M125 135 Q139 82 222 57 Q193 63 164 89 Q212 60 252 104 Q238 97 225 99 Q261 121 264 167 C254 99 194 52 125 135Z',
+     mixs(sun, gold, .53), mixs(gold, mid, .12), 65, 131);
+  band('M-28 193 Q46 7 142 3 Q94 36 91 115 Q133 40 228 57 Q194 46 164 46 C276 17 358 184 220 243 L290 248 H346V-19 H-28Z',
+     mixs(sun, gold, .41), mixs(sun, gold, .57), 24, 162);
+  band('M-27 131 Q46 7 141 4 L118 16 Q170 -3 247 35 Q176 7 118 65 C200 -18 301 64 327 153 L339 -12 H-27Z',
+     glow, sun, 14, 84);
+  band('M293 176 Q301 160 296 140 Q304 195 256 232 C302 216 317 183 323 157 L312 94 Q316 127 293 176Z',
+     glow, rim, 142, 221);
   c.restore();
 }
 
