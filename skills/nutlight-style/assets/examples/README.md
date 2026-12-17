@@ -14,6 +14,7 @@ bun nutlight-style/scripts/setup.ts study --example relay
 bun nutlight-style/scripts/setup.ts study --example post
 bun nutlight-style/scripts/setup.ts study --example wind
 bun nutlight-style/scripts/setup.ts study --example chimes
+bun nutlight-style/scripts/setup.ts study --example tram
 cd study
 bun run check
 bun scripts/render.ts verify --video nutlight-beacons
@@ -21,6 +22,7 @@ bun scripts/render.ts verify --video nutlight-relay
 bun scripts/render.ts verify --video nutlight-post
 bun scripts/render.ts verify --video nutlight-wind
 bun scripts/render.ts verify --video nutlight-chimes
+bun scripts/render.ts verify --video nutlight-tram
 bun run dev
 ```
 
@@ -48,6 +50,12 @@ An example's `.ts` files go together under `videos/<id>/scenes/`.
   catching the low sun in the panorama. See how to group moving supports and how to tell
   a physical crossing from a misleading overlap in the picture. For the descent change
   `params: { rehearse }` to `params: { rehearse, down: true }` in the video's timeline.
+- **tram/tram.ts** runs for 8 seconds. The camera catches up with a cable car. Its driver
+  leans back on the brake, stops and exchanges a look with a friend. See `onSeat` and
+  `grasp` to anchor a seated performance, a moving lamp on the floor, and the rehearsal
+  of both ends of a lever as the whole car swings. **car.ts** builds the fittings from
+  painted parts. **hillside.ts** places the branches and checks in `tram.ts` catch open
+  edges of the drawings as the camera passes.
 - **beacons.ts** runs for 10 seconds. A messenger crosses a terrace and hands off a light.
   The route runs in X/Z. The people, flame and buildings are ordinary drawings.
   See how the camera moves, a column hides the crossing, a world mark guides the arm and

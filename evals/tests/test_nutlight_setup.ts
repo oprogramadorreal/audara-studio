@@ -37,6 +37,7 @@ try {
   for (const [example, length, count] of [
     ['beacons', 10, 1],
     ['chimes', 6, 1],
+    ['tram', 8, 1],
     ['relay', 19.6, 3],
     ['post', 12, 1],
     ['wind', 8, 2],
