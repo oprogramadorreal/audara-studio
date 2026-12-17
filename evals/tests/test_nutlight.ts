@@ -1644,6 +1644,31 @@ if (project) {
     close(custom.mesh.getWorldDirection(new T.Vector3()).distanceTo(f.clone().setY(0).normalize()),0);
     close(tower.getWorldDirection(new T.Vector3()).distanceTo(f.setY(0).normalize()),0);
   }
+  const surface = {front: art, top: {...art, u0:.31, u1:.72,v0:.51,v1:.77,pad:0}};
+  const desk=stage.support([1.3,.79,.7],[1.1,.1,0],surface);
+  const stepBlock=stage.support([.82,.29,1],[.2,.3,0],surface);
+  assert.ok(!Array.isArray(desk.material));
+  assert.equal(stepBlock.material,desk.material);
+  assert.equal(stepBlock.geometry,desk.geometry);
+  const uv=stepBlock.geometry.getAttribute('uv');
+  close(uv.getX(8),.31,1e-6); close(uv.getY(8),.51,1e-6);
+  close(uv.getX(11),.72,1e-6); close(uv.getY(11),.77,1e-6);
+  close(desk.solid.at(.5,0,.5).distanceTo(desk.position),0);
+  close(desk.solid.at(.5,1,.5).y,.89);
+  parent.add(stepBlock);
+  const before=stepBlock.solid;
+  for(let i=0;i<=120;i++){
+    stepBlock.position.y=.3+Math.sin(i/30)*.1;
+    stepBlock.rotation.z=.1*Math.cos(i/15);
+    const mark=stepBlock.localToWorld(new T.Vector3(-.23,1,.15));
+    const now=stepBlock.solid;
+    assert.equal(now,before);
+    close(now.at(.27,1,.65).distanceTo(mark),0);
+    assert.ok(now.hits(stepBlock.localToWorld(new T.Vector3(-.23,.99,.15))));
+    assert.ok(!now.hits(stepBlock.localToWorld(new T.Vector3(-.23,1.01,.15))));
+  }
+  let freedStock=0;
+  stepBlock.geometry.addEventListener('dispose',()=>freedStock++);
   // A transfer works both ways, between independently turning and
   // scaling parents. All points on the art meet, including a second grip.
   const parcel=stage.place(art,1,[0,0,0],{facing:'fixed'});
@@ -1669,6 +1694,7 @@ if (project) {
   parent.scale.z*=2;
   assert.throws(()=>stage.release(parcel,custom,new Attachment([6,-2])),/shearing/);
   stage.dispose();
+  assert.equal(freedStock,1);
   art.tex.dispose();
   console.log('Nutlight 2D cutout projections and ground anchors passed');
 }

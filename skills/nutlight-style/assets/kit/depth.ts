@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { SCALE } from '../engine/gl';
 import { bake, BUDGET, type Art, type Pt } from './art';
 import { Cutout, type CutoutOptions } from './cutout';
-import { Attachment } from './contact';
+import { Attachment, Solid } from './contact';
 import { Stage } from './stage';
 import { walkTo } from './squirrel';
 
@@ -62,7 +62,43 @@ function paper(a: Art, soft: boolean) {
   return m;
 }
 
+/** A rigid contact surface dressed with ordinary illustrations.
+ * Its origin is the centre of the bottom. Use one per solid part
+ * (e.g. a desk top and its legs, leaving room underneath). */
+type Paint = THREE.MeshBasicMaterial;
+export class Support extends THREE.Mesh<THREE.BoxGeometry, Paint | Paint[]> {
+  private bounds = Solid.of(this);
+  /** Read after placing this part. The same Solid follows any parent. */
+  get solid() {
+    return this.bounds.follow(this);
+  }
+}
+export interface Faces {
+  front: Art;
+  side?: Art;
+  top?: Art;
+  back?: Art;
+  bottom?: Art;
+}
+
+// Each face fills the support, ignoring the painter’s anchor. Turn
+// the top of the lid away from us and keep the sides upright.
+function skin(arts: Art[]) {
+  const g = new THREE.BoxGeometry().translate(0, 0.5, 0);
+  const uv = g.getAttribute('uv');
+  arts.forEach(({ w, h, pad, u0, u1, v0, v1 }, face) => {
+    const s = (u1 - u0) / (w + 2 * pad),
+      t = (v1 - v0) / (h + 2 * pad);
+    for (let j = 0; j < 4; j++) {
+      const i = 4 * face + j;
+      uv.setXY(i, uv.getX(i) ? u1 - pad * s : u0 + pad * s, uv.getY(i) ? v0 + pad * t : v1 - pad * t);
+    }
+  });
+  return g;
+}
+
 export class DepthStage extends Stage {
+  private stock: { arts: Art[]; geometry: THREE.BoxGeometry; paint: Paint | Paint[] }[] = [];
   readonly world = new THREE.Scene();
   readonly eye = new THREE.PerspectiveCamera(34, this.ctx.W / this.ctx.H, 0.03, 300);
   private upright: THREE.Object3D[] = [];
@@ -110,24 +146,44 @@ export class DepthStage extends Stage {
       this.pieces.set(art, (g = planeOf(art)));
       this.widths.set(g, art.w);
     }
+    const piece = this.add(new THREE.Mesh(g, this.paintOf(art, !!o.soft)), at, o);
+    piece.scale.setScalar(width);
+    return piece;
+  }
+  private paintOf(art: Art, soft: boolean) {
     let group = this.paints.get(art.tex);
     if (!group) this.paints.set(art.tex, (group = new Map()));
     // A solid floor can hide the lower edges of distant art. A
     // translucent wash leaves the depth buffer to what's behind it.
-    const soft = !!o.soft;
     const key = art.srcMode + (soft ? 2 : 0);
     let m = group.get(key);
     if (!m) group.set(key, (m = paper(art, soft)));
-    const piece = this.add(new THREE.Mesh(g, m), at, o);
-    piece.scale.setScalar(width);
+    return m;
+  }
+
+  /** Paint a simple solid surface for a physical interaction. Fill
+   * the art to its edges. Faces on one atlas use one draw call. */
+  support(size: XYZ, at: XYZ, { front, side = front, top = side, back = front, bottom = top }: Faces) {
+    if (!(Math.min(...size) > 0)) throw Error('Give positive width, height and depth');
+    const arts = [side, side, top, bottom, front, back];
+    let stock = this.stock.find((s) => s.arts.every((a, i) => a === arts[i]));
+    if (!stock) {
+      const mats = arts.map((a) => this.paintOf(a, false));
+      const paint = mats.every((m) => m === mats[0]) ? mats[0]! : mats;
+      this.stock.push((stock = { arts, geometry: skin(arts), paint }));
+    }
+    const piece = new Support(stock.geometry, stock.paint);
+    piece.position.set(...at);
+    piece.scale.set(...size);
+    piece.castShadow = true;
+    this.world.add(piece);
     return piece;
   }
   /** A named detail on placed art, in world coordinates. Give the
    * offset from its anchor in drawing units. E.g. a door handle or
    * a perch on a moving branch. Call after view and moving the art. */
   socket(piece: Piece, [dx, dy]: Pt, out = new THREE.Vector3()) {
-    const w = this.widths.get(piece.geometry);
-    if (!w) throw Error('Use a drawing from this stage’s place()');
+    const w = this.widthOf(piece);
     return piece.localToWorld(out.set(dx / w, -dy / w, 0));
   }
 
@@ -373,6 +429,7 @@ export class DepthStage extends Stage {
   override dispose() {
     for (const card of this.cards) card.dispose(false);
     for (const g of this.pieces.values()) g.dispose();
+    for (const s of this.stock) s.geometry.dispose();
     for (const group of this.paints.values()) for (const m of group.values()) m.dispose();
     for (const { piece, mark } of this.footprints) if (mark) piece.material.dispose();
     this.light?.shadow.dispose();
