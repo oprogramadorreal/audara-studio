@@ -674,7 +674,8 @@ pixels under the haunch, a moving block against a fingertip, floor reflections, 
 support and repeated illustrations drawn separately and in a batch at twelve camera positions.
 A suspended tread moves through a shadow. Only the named steps should darken, even when grouped.
 They compare ink with bounds at the wrist and palm and exercise small landscape details across
-a range of sizes. A turn tests the opacity of an ear and the fill inside both cheeks. The
+a range of sizes. The train check follows both corners of a pier across sloped and level ground.
+A turn tests the opacity of an ear and the fill inside both cheeks. The
 16-bit test compares a palette and the grid before enlargement at two output
 scales and checks the neighbouring scene still bakes at full resolution.
 
@@ -682,8 +683,12 @@ For playback, `bun evals/tests/bench_preview.ts <project> <video> <from> <to> [i
 actual preview in headless Chrome at 1920×1080. Give times in seconds and optionally comma-separated
 timeline IDs (or `""` for all) and a run count (default two). It plays on the player's clock, after
 startup and a short warm-up. Use a silent fixture for repeatable comparisons. The JSON reports render
-calls per second and distinct frame numbers submitted, not frames presented by the monitor. Compare
-the intervals, CPU submission times, draw calls, triangles, live renderer counts and JS heap between
+calls per second and distinct timeline frames submitted during playback. Monitor presentation can differ.
+For frame-aligned ranges, `timeline.before` and `after` count frames at the boundaries outside those
+submissions. For instance, a paused seek can show the first frame before playback starts. `skipped`
+counts missing frame numbers between the first and last submissions and `repeated` counts resubmissions.
+The player can hold the last frame as the playhead reaches the end of the video.
+Compare the intervals, CPU submission times, draw calls, triangles, live renderer counts and JS heap between
 runs on the same machine. Where the browser allows GPU timing it samples every fifth draw of the scene.
 A missing or disjoint timer gives `null`. Measure readback separately with the project's `render.ts perf`
 and time an entire `render.ts video` encode with the intended scale, samples and codec settings.

@@ -95,7 +95,9 @@ try {
           const result = render.call(this, t, ...args);
           cpu.push(performance.now() - a);
           times.push(a);
-          stamps.push(Math.round(t * fps));
+          // At the video's end the player can hold D - .001. The
+          // nearest timestamp rounds past the last addressable frame.
+          stamps.push(Math.min(Math.round(t * fps), Math.ceil(engine.duration * fps - 1e-6) - 1));
           calls.push(info.render.calls);
           triangles.push(info.render.triangles);
           if (q) {
@@ -136,6 +138,19 @@ try {
           };
         };
         const intervals = times.slice(1).map((x, i) => x - times[i]!);
+        // The seek frame is already on screen at play(). A refresh
+        // after half a frame can start on its neighbour. Distinguish
+        // a partial first or last interval from a gap during the run.
+        const startFrame = Math.round(from * fps), endFrame = Math.ceil(to * fps - 1e-6);
+        const seen = new Set(stamps);
+        const first = stamps[0]!, last = stamps[stamps.length - 1]!;
+        const timeline = {
+          first, last,
+          before: Math.max(0, first - startFrame),
+          after: Math.max(0, endFrame - 1 - last),
+          skipped: last - first + 1 - seen.size,
+          repeated: stamps.length - seen.size,
+        };
         const longFrames = intervals.flatMap((ms, i) =>
           ms > 33.5 ? [{ frame: stamps[i], gapMs: round(ms), submitMs: round(cpu[i]!) }] : []
         );
@@ -144,7 +159,8 @@ try {
           renderer: debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : null,
           seconds: round(seconds),
           fps: round(times.length / seconds),
-          unique: new Set(stamps).size,
+          unique: seen.size,
+          timeline,
           frames: times.length,
           tickMs: stats(intervals),
           gapsOver33ms: longFrames.length,
