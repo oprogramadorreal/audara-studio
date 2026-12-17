@@ -1033,6 +1033,80 @@ if (project) {
   close(wall.limit([4,0],[0,0]), 1);
   close(wall.limit([4,0],[6,0]), 0);
   close(wall.limit([12,0],[-5,0]), 5/17);
+  // A frame's displacement can be much larger than the obstacle.
+  const stamp=new Solid([-2,-1],[2,1]);
+  close(wall.sweep(stamp,[100,0]),.02);
+  close(stamp.sweep(wall,[-100,0]),.02);
+  close(wall.sweep(stamp,[2,0]),1);
+  close(wall.sweep(stamp,[4,8]),1); // the corner skims once
+  close(wall.sweep(stamp,[4,7.99]),.5);
+  assert.equal(wall.intersects(stamp),false);
+  assert.equal(stamp.intersects(new Solid([2,-1],[5,3])),false);
+  assert.equal(stamp.intersects(new Solid([1.99999,-1],[5,3])),true);
+  assert.throws(()=>stamp.intersects(new Solid([0,0,0],[1,1,1])),/rectangles/);
+  const spin=new T.Object3D();
+  spin.rotation.z=Math.PI*.25;
+  close(wall.sweep(stamp.follow(spin),[4,0]),(4-3/Math.sqrt(2))/4);
+  // A nonuniform parent can shear the entire test. The time of
+  // first contact in the common parent frame is still the same.
+  const local=new Solid([-1,-1,-1],[1,1,1]);
+  const drawer=new Solid([-.5,-.5,-.5],[.5,.5,.5]);
+  const cabinet=new T.Object3D(),insert=new T.Object3D();
+  cabinet.add(insert);
+  for(let i=0;i<113;i++){
+    const yaw=i*.103;
+    cabinet.rotation.set(i*.16,i*.037,i*.53);
+    cabinet.position.set(2-i,Math.cos(yaw),0);
+    cabinet.scale.set(i%2?1:-1,.23+i*.11,3);
+    insert.position.x=-5;
+    insert.rotation.y=yaw;
+    const travel=new T.Vector3();
+    local.follow(cabinet);
+    travel.set(12,0,0).applyMatrix3(new T.Matrix3().setFromMatrix4(cabinet.matrixWorld));
+    const stop=local.sweep(drawer.follow(insert),travel);
+    close(stop,(4-.5*(Math.abs(Math.cos(yaw))+Math.abs(Math.sin(yaw))))/12);
+    close(drawer.sweep(local,travel.negate()),stop);
+    insert.position.x+=stop*12;
+    assert.ok(!local.intersects(drawer.follow(insert)));
+    insert.position.x+=.0001;
+    assert.ok(local.intersects(drawer.follow(insert)));
+  }
+  // Compare the separating axes with an independent construction.
+  // For non-coplanar boxes at least one edge cuts the other body.
+  // A face-normal-only test misses the gaps between two skew edges.
+  function cuts(a: InstanceType<typeof Solid>, b: InstanceType<typeof Solid>) {
+    for(let i=0;i<8;i++)for(const edge of [1,2,4]){
+      if(i&edge)continue;
+      const j=i|edge;
+      if(a.hits(b.at(i&1,(i>>1)&1,i>>2), b.at(j&1,(j>>1)&1,j>>2)))return true;
+    }
+    return false;
+  }
+  let strikes=0;
+  for(let i=0;i<321;i++){
+    cabinet.rotation.set(i*.47,i*.71,i*.773);
+    cabinet.scale.set(.36,1.05,.232);
+    insert.rotation.set(.61*i,.93*i,.7*i);
+    insert.scale.set(2,1.18,1.89);
+    const rel=new T.Vector3(Math.cos(i*.727)*2,Math.sin(i*.66),Math.cos(i)*2.83);
+    insert.position.copy(rel);
+    local.follow(cabinet);
+    drawer.follow(insert);
+    const together=cuts(local,drawer)||cuts(drawer,local);
+    assert.equal(local.intersects(drawer),together);
+    assert.equal(drawer.intersects(local),together);
+    if(together)continue;
+    const step=rel.clone().multiplyScalar(-2).applyMatrix3(new T.Matrix3().setFromMatrix4(cabinet.matrixWorld));
+    const stop=local.sweep(drawer,step);
+    assert.ok(stop>0&&stop<.5);
+    for(const side of [-1,1]){
+      insert.position.copy(rel).multiplyScalar(1-2*(stop+side*.00001));
+      drawer.follow(insert);
+      assert.equal(cuts(drawer,local)||cuts(local,drawer),side===1);
+    }
+    strikes++;
+  }
+  assert.ok(strikes>77);
   for(let i=1;i<=89;i++){
     const a=i*Math.PI/180,h=Math.cos(a),v=Math.sin(a);
     const pole={name:'paw',a:[4-h,3+v],r:1};

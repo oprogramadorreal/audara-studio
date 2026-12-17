@@ -39,7 +39,29 @@ function read(p: Anchor, v: THREE.Vector3) {
   return p instanceof THREE.Vector3 ? v.copy(p) : v.set(p[0], p[1], p[2] ?? 0);
 }
 
+// Half edges work even when a non-uniformly scaled parent skews a
+// child's box. Keep these only for props that need box/box tests.
+class Extent {
+  center = new THREE.Vector3();
+  edges = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] as const;
+  set(lo: THREE.Vector3, hi: THREE.Vector3, frame: THREE.Matrix4) {
+    this.center.addVectors(lo, hi).multiplyScalar(0.5).applyMatrix4(frame);
+    for (let i = 0; i < 3; i++)
+      this.edges[i]!.setFromMatrixColumn(frame, i).multiplyScalar((hi.getComponent(i) - lo.getComponent(i)) * 0.5);
+    return this;
+  }
+  radius(axis: THREE.Vector3) {
+    const [x, y, z] = this.edges;
+    return Math.abs(x.dot(axis)) + Math.abs(y.dot(axis)) + Math.abs(z.dot(axis));
+  }
+}
+const pageNormal = new THREE.Vector3(0, 0, 1);
+
 export class Solid {
+  private extent?: Extent;
+  private span() {
+    return (this.extent ??= new Extent().set(this.lo, this.hi, this.frame));
+  }
   private lo = new THREE.Vector3();
   private hi = new THREE.Vector3();
   private inv = new THREE.Matrix4();
@@ -73,6 +95,7 @@ export class Solid {
   follow(obj: THREE.Object3D) {
     obj.updateWorldMatrix(true, false);
     this.frame.copy(obj.matrixWorld);
+    this.extent?.set(this.lo, this.hi, this.frame);
     if (this.frame.determinant() === 0) throw Error('A solid needs nonzero scale');
     const m = this.inv.copy(this.frame).invert().elements;
     this.reach.set(Math.hypot(m[0], m[4], m[8]), Math.hypot(m[1], m[5], m[9]), Math.hypot(m[2], m[6], m[10]));
@@ -131,6 +154,54 @@ export class Solid {
   }
   hits(a: Anchor, b: Anchor = a, radius = 0) {
     return this.limit(a, b, radius) < 1;
+  }
+  /** Do the interiors overlap? Like hits(), a flush contact is clear. */
+  intersects(other: Solid) {
+    return this.sweep(other) < 1;
+  }
+  /** Fraction of a proposed straight move that is clear of this solid.
+   * Pass the moving box in its START pose and its translation (if both
+   * move, subtract this solid's translation). Split turns into poses. */
+  sweep(mover: Solid, by?: Anchor) {
+    if (this.sheet !== mover.sheet) throw Error('Compare two rectangles or two world boxes');
+    const fixed = this.span(),
+      moving = mover.span();
+    const offset = this.a.subVectors(moving.center, fixed.center);
+    const step = by ? read(by, this.b) : this.b.setScalar(0);
+    const axis = this.flat;
+    let enter = 0,
+      exit = 1;
+    // On each separating axis the boxes overlap for one open interval.
+    // Restrict the move to the time common to all those intervals.
+    const meets = (u: THREE.Vector3, v: THREE.Vector3) => {
+      axis.crossVectors(u, v);
+      const d = axis.lengthSq();
+      if (d <= 1e-24 * u.lengthSq() * v.lengthSq()) return true;
+      const r = fixed.radius(axis) + moving.radius(axis),
+        x = offset.dot(axis),
+        dx = step.dot(axis),
+        eps = 1e-7 * Math.sqrt(d);
+      if (Math.max(x, x + dx) <= -r + eps || Math.min(x, x + dx) >= r - eps) return false;
+      if (Math.abs(dx) < eps) return true;
+      const a = (-r - x) / dx,
+        b = (r - x) / dx;
+      enter = Math.max(enter, Math.min(a, b));
+      exit = Math.min(exit, Math.max(a, b));
+      return exit - enter > 1e-14;
+    };
+    const a = fixed.edges,
+      b = moving.edges;
+    if (this.sheet) {
+      for (let i = 0; i < 2; i++) if (!meets(a[i]!, pageNormal) || !meets(b[i]!, pageNormal)) return 1;
+    } else {
+      // Six face normals, plus nine possible edge-to-edge contacts.
+      for (let i = 0; i < 3; i++) {
+        const j = (i + 1) % 3;
+        if (!meets(a[i]!, a[j]!) || !meets(b[i]!, b[j]!)) return 1;
+      }
+      for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) if (!meets(a[i]!, b[j]!)) return 1;
+    }
+    return enter;
   }
   /** Check every segment at setup, even between widely spaced keys.
    * A rectangle uses path X/Y. A world box uses X/Z at the given Y. */
