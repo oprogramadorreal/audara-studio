@@ -441,8 +441,8 @@ try {
       console.log({ sheet, crossing, group });
       assert.ok(group.errors < 80 && group.largest < 40, 'lost coverage in repeated art');
     }
-  // Different heights move the two bounding centres past each other
-  // as the camera tilts. The planes and the pixels between do not.
+  // Projections of bounding centres cross in depth during a tilt or
+  // pan past a window assembled from parts. Their planes stay apart.
   await page.evaluate(async () => {
     const T = await import('/@id/three');
     const N = await import('/src/nutlight/index.ts');
@@ -460,10 +460,14 @@ try {
     const far = st.place(back, 2, [0, .66, 0]);
     const near = st.place(front, 2, [0, -.16, .03]);
     const visitor = st.place(N.bake(128, 128, paint('rgba(78,223,33,.61)')), 2, [0, .25, .015]);
-    const read = (pitch: number, visible: boolean) => {
+    const read = (pitch: number, visible: boolean, side = .5, angle = 0) => {
       st.begin(out);
       st.clear('#000000');
-      st.view([.5, pitch, 5], [0, 0, 0]);
+      st.view([side, pitch, 5], [0, 0, 0]);
+      if (angle) {
+        far.parent!.rotation.set(-.08, .27, angle);
+        for (const p of [far,near,visitor]) p.rotation.set(0,0,0);
+      }
       visitor.visible = visible;
       st.show();
       st.end();
@@ -477,11 +481,23 @@ try {
       const expected = [read(0, false), read(0, true)];
       if (expected[0][2] < 80 || expected[1][1] < 42) throw Error('Missing background or visitor');
       far.renderOrder = visitor.renderOrder = 0;
+      const frame = new T.Group();
+      st.world.add(frame);
+      frame.add(far, near, visitor);
       for (const batch of [false, true]) {
+        frame.rotation.set(0,0,0);
+        far.position.set(0,.66,0); near.position.set(0,-.16,.03);
+        visitor.position.set(0,.25,.015);
         if (batch) st.batch([near, far], [visitor]);
         for (const y of [-2, 1.5, 3.5, 0]) for (const [i, ref] of expected.entries()) {
           const d = read(y, i === 1);
           if (d.some((v, k) => Math.abs(v - ref[k]) > 2)) throw Error('Lost edge at ' + [batch, y, i, d]);
+        }
+        far.position.x = -.57;
+        near.position.x = .61;
+        for (const x of [-1.8,-1,.3,1.82,2.84]) for(const [i,ref] of expected.entries()) {
+          const d=read(.93,i===1,x,.14*x);
+          if (d.some((v,k)=>Math.abs(v-ref[k])>2)) throw Error('Lost trim at ' + [batch,x,i,d]);
         }
       }
     } finally {

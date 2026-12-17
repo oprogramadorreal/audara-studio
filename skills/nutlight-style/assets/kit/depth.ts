@@ -162,16 +162,28 @@ class PaperOrder {
   private z = new THREE.Vector3();
   private axis = new THREE.Vector3();
   private transpose = new THREE.Matrix3();
-  private correction(piece: THREE.Mesh, y: number) {
+  private correction(piece: THREE.Mesh, x: number, y: number, z: number) {
     if (piece.geometry.type !== 'PlaneGeometry') return 0;
     const e = piece.matrixWorld.elements;
     const ny = e[2] * e[4] - e[0] * e[6];
-    if (!ny) return (this.height - y) * this.z.y;
-    // Intersect the sloping sheet with the same horizontal plane.
-    // Fade this correction toward zero as a sheet lies flat.
     const nx = e[1] * e[6] - e[2] * e[5],
       nz = e[0] * e[5] - e[1] * e[4];
     const lateral = nx * nx + nz * nz;
+    // A pan can put the side of a window ahead of the trim even
+    // though the two planes never cross. For pieces mounted on one
+    // group compare the projections of its pivot on their planes.
+    // Using one ray for the whole world misorders distant scenery.
+    if (piece.parent && 'isGroup' in piece.parent) {
+      const m = piece.parent.matrixWorld.elements;
+      const dx = m[12] - x, dy = m[13] - y, dz = m[14] - z;
+      const norm = lateral + ny * ny;
+      if (!norm) return 0;
+      const d = (dx * nx + dy * ny + dz * nz) / norm;
+      return (dx - d * nx) * this.z.x + (dy - d * ny) * this.z.y + (dz - d * nz) * this.z.z;
+    }
+    if (!ny) return (this.height - y) * this.z.y;
+    // Intersect the sloping sheet with the same horizontal plane.
+    // Fade this correction toward zero as a sheet lies flat.
     const tilt = this.z.y * lateral - ny * (this.z.x * nx + this.z.z * nz);
     return ((this.height - y) * tilt) / Math.max(lateral, 0.25 * ny * ny);
   }
@@ -183,9 +195,9 @@ class PaperOrder {
       if (!piece.geometry.boundingSphere) piece.geometry.computeBoundingSphere();
       const box = (piece.boundingSphere ??= new THREE.Sphere()).copy(piece.geometry.boundingSphere!);
       piece.updateWorldMatrix(true, false);
-      const e = piece.matrixWorld.elements,
-        c = box.center;
-      const offset = this.correction(piece, c.x * e[1] + c.y * e[5] + c.z * e[9] + e[13]);
+      const c = box.center;
+      const { x, y, z } = this.axis.copy(c).applyMatrix4(piece.matrixWorld);
+      const offset = this.correction(piece, x, y, z);
       if (!offset) continue;
       this.axis.copy(this.z).applyMatrix3(this.transpose.setFromMatrix4(piece.matrixWorld).transpose());
       const length = this.axis.lengthSq();
@@ -198,7 +210,7 @@ class PaperOrder {
   at(piece: THREE.Mesh, sphere: THREE.Sphere) {
     piece.updateWorldMatrix(true, false);
     sphere.copy(piece.geometry.boundingSphere!).applyMatrix4(piece.matrixWorld);
-    const offset = this.correction(piece, sphere.center.y);
+    const offset = this.correction(piece, sphere.center.x, sphere.center.y, sphere.center.z);
     sphere.center.addScaledVector(this.z, offset);
     sphere.radius += Math.abs(offset);
     return sphere.center.dot(this.z);

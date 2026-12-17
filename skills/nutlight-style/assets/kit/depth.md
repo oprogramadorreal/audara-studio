@@ -118,7 +118,9 @@ export default class Library extends Scene {
   edge of the drawing, excluding padding. Check transparent areas and sight lines in the render.
 - `st.world` is a Three scene. To put a group on a deck, add a `THREE.Group` to it and parent the
   meshes (including `card.mesh`) to the group. Place them in deck coordinates. Keep the parent's
-  scale uniform. Every sample, including the first sample after a seek, set the group's transform,
+  scale uniform. For a multi-part illustration like a window, put the parallel pieces under
+  one group at the window. Their translucent edges sort at that pivot even in a pan. Put
+  unrelated assemblies under separate groups. Each sample, including after a seek, set the group's transform,
   call `st.view(from, target, verticalDegrees)`, then set any aiming poses. `st.eye` is a perspective
   camera with depth range .03–300. Animate the camera in XYZ for parallax.
 - For a match across shots, use `st.frameOn(mark, worldRadius, { x, y, r }, { yaw, pitch, fov })`
