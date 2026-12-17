@@ -177,7 +177,11 @@ export default class Library extends Scene {
   placed illustration or support. Fade is height above the plane. It reuses the texture.
 - Let depth handle crossings. The solid ink of a live character hides what is behind it, leaving
   holes, fine edges and glows. Use `occlude: false` for a live veil. Give different `order` values
-  only for neighbours whose order stays fixed. For a hand that wraps a prop, draw the layers in
+  only for neighbours whose order stays fixed. Include both sides of a window, as in
+  `post` (visitor, frame, glass, columns). For a wall tiled edge to edge, paint through both
+  edges of one bake with `pad:0` and space copies exactly one width apart. Clear borders
+  or two overlapping copies at the same depth can sparkle in a pan.
+  For a hand that wraps a prop, draw the layers in
   one card. Depth order alone can't check an elbow against a table.
 - Batch many solid copies once with `st.batch(pieces, [visitor])`. Use one texture (`N.pack` for
   several designs), matching shadow settings and order. Keep moving the individual meshes.

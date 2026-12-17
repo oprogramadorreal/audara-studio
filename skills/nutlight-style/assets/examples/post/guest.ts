@@ -215,6 +215,7 @@ export function guest(st: N.DepthStage) {
     facing: 'fixed',
     castShadow: false,
     occlude: false,
+    order: -3,
   });
   const tentacles = feelers();
   const focus = card.mesh.position.clone();

@@ -6,7 +6,7 @@ const light = k.slot;
 const pane = (d: number) => N.rr(-514 - d, -923 - d, 1028 + 2 * d, 794 + 2 * d, 196 + d);
 function windowFrame(c: N.C2) {
   const mask = new Path2D();
-  mask.rect(-651, -1028, 1302, 1028);
+  mask.rect(-659, -1028, 1318, 1028);
   mask.addPath(pane(0));
   c.fillStyle = N.lgrad(c, 0, -1024, 0, 0, [
     [0, ink],
@@ -275,12 +275,15 @@ function column(c: N.C2) {
   medallion(c, 0, -474, 39);
 }
 export function pier(st: N.DepthStage) {
-  const frame = N.bakeAt(1310, 1042, 655, 1034, windowFrame, { res: 0.787 });
+  // Tile edge to edge. Let the paint run past the sides of an
+  // unpadded bake so even the last texel is opaque. The guest
+  // stays outside at -3, the columns inside at the default 0.
+  const frame = N.bakeAt(1300, 1042, 650, 1034, windowFrame, { res: 0.787, pad: 0 });
   const glass = N.bakeAt(1090, 900, 545, 954, reflection, { res: 0.44 });
   for (const j of [-1, 0, 1, 2]) {
     const x = -1.72 + 6.48 * j;
-    st.place(frame, 6.53, [x, 0, -5.94], { facing: 'fixed', castShadow: false });
-    st.place(glass, 5.433, [x, 0, -5.93], { facing: 'fixed', castShadow: false, soft: true });
+    st.place(frame, 6.48, [x, 0, -5.94], { facing: 'fixed', castShadow: false, order: -2 });
+    st.place(glass, 5.433, [x, 0, -5.93], { facing: 'fixed', castShadow: false, order: -1, soft: true });
   }
   const floor = N.bake(2200, 1456, landing, { res: 0.757 });
   const ground = st.place(floor, 2200 / 118, [0, 0, 0], { facing: 'ground' });
