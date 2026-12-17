@@ -390,11 +390,13 @@ const restHeel = (near: boolean, slim: number): Pt => {
   return [h[0] * slim + r[0], h[1] - BASE_POSE.lift + r[1]];
 };
 /** the leg from `hip` whose heel is at `plant` (from the standing heel), as near as its give allows: its angle, its give */
-const legTo = (near: boolean, slim: number, plant: Pt, hip: Pt, stride = 0): [number, number] => {
+const legTo = (near: boolean, slim: number, plant: Pt, hip: Pt, stride = 0, grade = 0): [number, number] => {
   const r = restHeel(near, slim), hx = r[0] + plant[0] - hip[0], hy = r[1] + plant[1] - hip[1];
   // (a leg asked for more than its give comes up to the limit without a jolt, and its foot leaves the plant by the rest)
   const need = Math.sqrt(Math.max(0, hx * hx + hy * hy - SK.heel[0] * SK.heel[0])) / SK.heel[1];
-  const k = need >= 1 ? 1 + softLimit(need - 1, LEG_GIVE[1] - 1 + .86 * stride, 0.87) : 1 - softLimit(1 - need, 1 - LEG_GIVE[0], 0.8);
+  // Leave the same give for the stride when its landing is downhill.
+  const drop = clamp(grade * (r[0] + plant[0]) / SK.heel[1], 0, .64);
+  const k = need >= 1 ? 1 + softLimit(need - 1, LEG_GIVE[1] - 1 + .86 * stride + drop, 0.87) : 1 - softLimit(1 - need, 1 - LEG_GIVE[0], 0.8);
   return [Math.atan2(hy, hx) - Math.atan2(SK.heel[1] * k, SK.heel[0]), k];
 };
 /** how near the ground (u, above or under it) a standing leg's own heel is put on it; from twice that it is left where
@@ -857,7 +859,7 @@ export function typing(p: SqPose, t: number, k = 1, seed = 0): SqPose {
  * a moment between two steps neither foot is down, as in a trot; a long step is a bound from one foot to the other);
  * over the last `peel` of that share its heel comes up over the toe (to `pitch` rad). How far ahead of its standing
  * place a foot lands (`ahead` u, and never more than `aheadK` of a step: the leg's reach); the toe the heel turns over
- * (from the heel). A step shows in the air, where the haunch may leave the ground with its foot: how high the heel
+ * (from the sole pivot). A step shows in the air, where the haunch may leave the ground with its foot: how high the heel
  * passes (`clear` u), how far the toes come up before it lands (`toes` rad), and how much the foot is left behind as
  * it leaves, coming through late and fast (`trail` 0 … 1). The body: how far it leans into its pace (`lean` rad) and
  * rocks with each step (`rock`: most upright as it comes down onto a foot, leaning in most off the push), how much
@@ -870,7 +872,7 @@ export function typing(p: SqPose, t: number, k = 1, seed = 0): SqPose {
  * dash takes quicker steps again). From the front a foot shows a step only by its lift (the pose's stepN /
  * stepF, which the side view does not read from a planted foot): `front` times the heel's, to `frontMax` u. */
 const GAIT = {
-  stance: [65, 75], duty: 0.56, peel: 0.38, ahead: [32, 42], aheadK: 0.48, toe: [64, 18] as Pt, pitch: [0.2, 0.34], clear: [23, 35], toes: [0.24, 0.34], trail: [0.2, 1],
+  stance: [65, 75], duty: 0.56, peel: 0.38, ahead: [32, 42], aheadK: 0.48, toe: 60, pitch: [0.2, 0.34], clear: [23, 35], toes: [0.24, 0.34], trail: [0.2, 1],
   lean: [0.15, 0.4], rock: [0.02, 0.07], ride: [42, 53], bob: [9.5, 13], squash: [0.016, 0.05],
   pace: [200, 480], cad: 4, long: 150, front: 1.5, frontMax: 24,
 } as const;
@@ -886,7 +888,7 @@ const stepAir = (run: number, h: number) => ({ pitch: gaitAt(GAIT.pitch, run) * 
 /** a heel's lift as the front view shows it (the pose's stepN / stepF) */
 const frontStep = (heelY: number) => GAIT.front * softLimit(-heelY, GAIT.frontMax / GAIT.front, 0.5);
 /** where a heel is, from where it lies flat, when the foot has turned f rad over its toe */
-const peelAt = (f: number): Pt => { const c = Math.cos(f), s = Math.sin(f); return [GAIT.toe[0] * (1 - c) + GAIT.toe[1] * s, GAIT.toe[1] * (1 - c) - GAIT.toe[0] * s]; };
+const peelAt = (f: number): Pt => [GAIT.toe * (1 - Math.cos(f)), -GAIT.toe * Math.sin(f)];
 /**
  * One step of one foot, as a plant under a body that has gone `X` along its way (rig units) and the foot's pitch: the
  * foot stood at `s0` along the way and lands at `s1`. `peel` 0 … 1 is its heel coming up over the toe, which stays;
@@ -3926,7 +3928,7 @@ export class Squirrel {
     const hipN = onSeat(front ? SKF.hipN : SK.hipN), hipF = onSeat(front ? SKF.hipF : SK.hipF);
     const leg = (hip: Pt, th: number, foot: number, step: number, near: boolean, plant?: Pt | null) => {
       // (a planted foot, the pose's plantN / plantF: the leg turns to it and gives along its length, k)
-      const to = plant && !front ? legTo(near, this.slim, plant, hip, clamp(p.gait ?? 0)) : null;
+      const to = plant && !front ? legTo(near, this.slim, plant, hip, clamp(p.gait ?? 0), grade) : null;
       let a = to ? to[0] : lean - th * 0.6, k = to ? to[1] : 1;
       if (!to && !front) {
         // (a leg that hangs from its thigh's angle, near the ground: it stands on it, standOn(), giving as a planted
@@ -4288,6 +4290,25 @@ export class Squirrel {
   stance(view: SqView = 'side'): Pt {
     return view === 'front' ? [SKF.footN[0]*this.slim, SKF.footF[0]*this.slim]
       : [restHeel(true,this.slim)[0],restHeel(false,this.slim)[0]];
+  }
+  /** Adapt a level pose or walkTo step to a straight bank. Pass
+   * world rise in drawing y per unit right and the drawing options.
+   * Draw at floor(x). A Cutout.walk already supplies projected soles. */
+  onSlope(p: SqPose, slope: number, o: Pick<SqDrawOpts, 'view'|'face'> = {}): SqPose {
+    const grade = slope * (o.face ?? 1);
+    if (o.view === 'front') return { ...p, grade };
+    if (!grade || o.view === 'back') return p;
+    const tilt = Math.atan(grade), c = Math.cos(tilt), s = Math.sin(tilt);
+    const [a,b] = this.stance();
+    // Keep the horizontal distance the walk has covered. Only
+    // rotate the roll over the toe and the height of the step.
+    const fit = (rest: number, plant: Pt | null | undefined, angle: number, step: number): Pt => {
+      const [u, v] = plant ?? [0, p.dy - step];
+      const x = u + (c - 1) * GAIT.toe * (1 - Math.cos(Math.max(0, angle))) - s * v;
+      return [x, grade*(rest + x) + v/c];
+    };
+    return { ...p, grade, footN: p.footN + tilt, footF: p.footF + tilt,
+      plantN: fit(a,p.plantN,p.footN,p.stepN), plantF: fit(b,p.plantF,p.footF,p.stepF) };
   }
   /** Where things are, in world px (for props, taps, threads). */
   joints(x: number, y: number, p: SqPose, o: SqDrawOpts = {}): Joints {
@@ -4905,10 +4926,16 @@ export class Squirrel {
         const separate = back ? 0 : Math.max(smoothstep(16, 27, p.lift), p.gait ?? 0, front && p.frontSoles ? p.frontSolesWeight ?? 1 : 0);
         if (separate < 1) st.disc(x + face * (p.dx + (front ? 0 : -2) * this.slim) * s, ground + (1.5 + face * p.dx * slope) * s, (front ? 118 : 98) * s * this.slim * w, core, { ...co, ry: CONTACT_CORE.ry * s * w, feather: CONTACT_CORE.feather * s, alpha: CONTACT_CORE.alpha * kC * air * (1 - separate) });
         if (separate > 0) for (const L of [R.legF, R.legN]) {
-          const [u,v] = L.sole, amount = separate * kC * smootherstep(14, 0, (p.grade ?? 0) * u - v);
+          // A rolling foot leaves the heel first. Keep its shadow
+          // on the floor, narrowing towards the last toe in contact.
+          const [u,v] = L.sole, grade = p.grade ?? 0, heel = grade * u - v;
+          const toe = front ? 0 : GAIT.toe * Math.cos(L.footA);
+          const rise = front ? 0 : Math.max(0, GAIT.toe * Math.sin(L.footA) - grade * toe);
+          const amount = separate * kC * smootherstep(14, 0, heel - rise);
           if (amount <= .002) continue;
-          const offset = front ? 0 : 25;
-          st.disc(x + face * (u + offset) * s, y + (v + 1 + offset * (p.grade ?? 0)) * s, (front ? 43 : 41) * s, core,
+          const roll = smoothstep(0, 14, rise);
+          const at = u + (front ? 0 : lerp(25, .92 * toe, roll));
+          st.disc(x + face * at * s, y + (1 + grade * at) * s, (front ? 43 : 41 - 24 * roll) * s, core,
             { ...co, ry: 5.4 * s, feather: 4 * s, alpha: amount });
         }
       }

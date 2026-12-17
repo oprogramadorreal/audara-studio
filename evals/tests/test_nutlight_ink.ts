@@ -612,6 +612,34 @@ try {
           board.paint(st, (x,y)=>st.sprite(art,x,y-120,opts));
           compare([N.outlinePart('flag',flag.points,N.spriteSpace(art,0,-120,opts))], [[-160,-260],[160,22]], 2);
         }
+        // Lift the sole around its toe on a slope. The shadow of
+        // a raised heel stays down on the bank throughout takeoff.
+        st.sprite=put;
+        const disc = st.disc;
+        let shadows=0;
+        for (const slope of [-.24,.24]) for (const face of [-1,1]) {
+          const opts={face,view:'side'};
+          st.disc=function (x,y,r,color,o) {
+            if(o?.ry===5.4) {
+              const offset = y - board.y - (x - board.x)*slope;
+              if(Math.abs(offset-1)>.001)throw Error('floating shadow ' + offset);
+              shadows++;
+            }
+            disc.call(this,x,y,r,color,o);
+          };
+          for(let i=0;i<=24;i++){
+            const p=actor.onSlope(N.walk(i/24),slope,opts);
+            st.begin(out);
+            board.paint(st,(x,y)=>actor.draw(st,x,y,p,{...opts,screen:true}));
+            // Measure the sole alone, omitting both shadow passes.
+            board.draw(st,actor,p,opts);
+            let bottom=-Infinity;
+            board.inspect(renderer,[-300,-112],[300,112],(x,y)=>bottom=Math.max(bottom,y-slope*x),.72);
+            if(bottom>1 || bottom< -2.1)throw Error('sole on bank ' + [face,slope,i,bottom]);
+          }
+        }
+        st.disc=disc;
+        if(shadows<72)throw Error('missing contact shadows ' + shadows);
         for (const darkTip of [false,'coil']) for (const head of [false,true]) {
           const s=new N.Squirrel({...N.CAST.amber,darkTip,tuft:false,plume:1.12});
           st.sprite=function (a,x,y,o) {

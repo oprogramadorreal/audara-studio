@@ -854,14 +854,15 @@ export class Hillside {
     return this.y + (x - 960) * this.slope;
   }
 
-  /** Plant both front-view feet on the grade. Draw profile walks and
-   * actors on level props separately, at floor(x) or the prop's height. */
-  stand(st: Stage, actor: Squirrel, x: number, pose: SqPose, o: Omit<SqDrawOpts, 'view'> = {}) {
+  /** Plant the feet at floor(x) and follow the grade. Face the
+   * audience by default. Give view:'side' for a profile walkTo. */
+  stand(st: Stage, actor: Squirrel, x: number, pose: SqPose, o: SqDrawOpts = {}) {
+    const view = o.view ?? 'front';
     actor.draw(
       st,
       x,
       this.floor(x),
-      { ...pose, grade: this.slope * (o.face ?? 1) },
+      actor.onSlope(pose, this.slope, { view, face: o.face }),
       {
         tint: this.dusk
           ? [0.638, 0.674, 0.562]
@@ -886,7 +887,7 @@ export class Hillside {
               ]
             : undefined,
         ...o,
-        view: 'front',
+        view,
       }
     );
   }

@@ -40,7 +40,7 @@ await Bun.write(path.join(dir, 'kit/vista.ts'), 'export const paintHighrise = nu
 await Bun.write(path.join(dir, 'kit/structures.ts'), 'export const paintSpire = null');
 await Bun.write(path.join(dir, 'kit/live.ts'), 'export const moonSeas = null');
 await Bun.write(path.join(dir, 'kit/stage.ts'), 'export const SOURCE = {}; export class Stage { constructor(ctx) {this.ctx = ctx;} own() {} flush() {} dispose() {} }');
-const { Squirrel, CAST, POSE, coat, withPose, mixPose, poseKeys, headTurn, heldTurn, typing, walkTo } = await import(path.join(dir, 'kit/squirrel.ts'));
+const { Squirrel, CAST, POSE, coat, withPose, mixPose, poseKeys, headTurn, heldTurn, typing, walk, walkTo } = await import(path.join(dir, 'kit/squirrel.ts'));
 const { spriteSpace } = await import(path.join(dir, 'kit/bend.ts'));
 const { armOf, measureArm, checkArms, limbKnots, profile, outlinePart, ovalKnots, limbBounds, paceGesture, Strand } = await import(path.join(dir, 'kit/limb.ts'));
 const { lightBank, charLight, rig, relight, mixRig } = await import(path.join(dir, 'kit/light.ts'));
@@ -734,6 +734,39 @@ for (const slim of [.86, .96, 1.04, 1.22]) {
     assert.ok(lower.tip[1] > j.tip[1] + 10 && lower.tipF[1] > j.tipF[1] + 10);
     assert.ok(dist(lower.pawN, lower.pawF) > 36);
     assert.deepEqual(checkArms(lower), []);
+  }
+}
+
+// On a bank the walking foot rolls around the same toe from
+// touchdown to takeoff, even while the heel is already rising.
+{
+  const actor=new Squirrel(CAST.amber);
+  const stance=actor.stance();
+  for (const face of [-1,1]) for (const slope of [-.38,0,.24]) {
+    const o={face,scale:.84};
+    const at=(x:number) => 580 + slope * x;
+    let toe;
+    for (let i=0;i<=240;i++) {
+      const t=i/240 * (65/140), x=140*t*face*o.scale;
+      const p=actor.onSlope(walk(t),slope,o);
+      const j=actor.joints(x,at(x),p,o);
+      const X=j.soleN[0]+face*60*o.scale*Math.cos(p.footN);
+      const Y=j.soleN[1]+60*o.scale*Math.sin(p.footN);
+      toe ??= X;
+      close(X,toe); close(Y,at(toe));
+    }
+    for (const gait of ['auto','walk']) for (let i=0;i<=480;i++) {
+      const {x,pose}=walkTo(i/240,0,2,0,face*840,o.scale,140,gait);
+      const p=actor.onSlope(pose,slope,o), j=actor.joints(x,at(x),p,o);
+      for (const [index,id] of ['N','F'].entries()) {
+        const [dx,dy]=pose['plant'+id]??[0,0];
+        if (Math.abs(dy)>1e-6) continue;
+        const [u,v]=j['sole'+id];
+        close(u,x+face*o.scale*(dx+stance[index]));
+        close(v,at(u));
+        close(face*Math.tan(p['foot'+id]),slope);
+      }
+    }
   }
 }
 
