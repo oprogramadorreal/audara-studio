@@ -19,7 +19,7 @@ export { sweep, compareAt, type Comparison, Flight, follow, wave } from './motio
 export * from './camera';
 export { Cutout, type CutoutOptions } from './cutout';
 export { overlaps, checkHands } from './overlap';
-export { Solid, pin, grasp, rehearse, Attachment, type Anchor, type Edge, type Surface, type GraspOptions } from './contact';
+export { Solid, offsetEdge, pin, grasp, rehearse, Attachment, type Anchor, type Edge, type Surface, type GraspOptions } from './contact';
 export { DepthStage, walkIn, type XYZ, type PlaceOptions } from './depth';
 export { Stage, SOURCE, HAZE_FAR, HAZE_FAR_SUN, LANDS, hazeAt, planetFrame, surfacePoint, surfaceView, type P, type Clip, type DrawOpts, type SpriteOpts, type MarkOpts, type LineOpts, type Source, type LitArt } from './stage';
 export { bake, Atlas, label, layerArt, smooth, rr, polyPath, type Art, type Pt } from './art';

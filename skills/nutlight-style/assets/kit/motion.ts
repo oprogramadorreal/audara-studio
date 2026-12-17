@@ -157,16 +157,20 @@ export interface Strike {
  * One contact at t0, as one clock: the actor aims, the paw travels in while the aim is still on its face and lands on
  * t0 with speed (the thing stops it: a contact, not a parking), the light the touch makes is full on that frame and
  * fades, the paw gives a hair, rests and lifts late and softly (a release, not a recoil), and what was touched goes in
- * under it, comes back behind it and keeps an afterglow. Times are the craft's starting points, tuned on the clip.
+ * under it, comes back behind it and keeps an afterglow. With lock,
+ * use exact seconds even between frames. The paw stays seated for
+ * the whole rest. Push the key by sink × its travel, then lift from
+ * that moving surface by (1 - press) × the gap at rest.
  */
-export function strike(t: number, t0: number, o: { travel?: number; rest?: number; lift?: number; half?: number; stay?: number; aim?: number } = {}): Strike {
+export function strike(t: number, t0: number, o: { travel?: number; rest?: number; lift?: number; half?: number; stay?: number; aim?: number; lock?: boolean } = {}): Strike {
   const travel = Math.max(0, o.travel ?? 0.4), rest = Math.max(0, o.rest ?? 0.25), lift = Math.max(0, o.lift ?? 0.5);
   const half = Math.max(0, o.half ?? 0.3), stay = clamp(o.stay ?? 0.3), aimLead = Math.max(0, o.aim ?? 0.7);
   // the contact lands on one output frame, the first at or after t0, for every motion-blur sample of that frame
   // (frameTime is a frame's own time): the approach ends on it, the paw rests from it, the light and the afterglow are
   // full all through it and decay from there, so it shows at any frame rate however the frames fall
-  const fps = VIDEO.fps, f0 = Math.ceil(t0 * fps - 1e-6) / fps, uf = frameTime(t) - f0, ul = Math.max(0, t - f0);
-  const on = uf > -1e-9, first = on && uf < 1e-9;
+  const fps = VIDEO.fps, f0 = o.lock ? t0 : Math.ceil(t0 * fps - 1e-6) / fps;
+  const uf = (o.lock ? t : frameTime(t)) - f0, ul = Math.max(0, t - f0);
+  const on = o.lock ? uf >= 0 : uf > -1e-9, first = on && uf < 1e-9;
   // the aim: up over its first 0.15 s (or 3/8 of a shorter lead), still full as the paw sets off, let go through most
   // of the travel (or its last 0.12 s when the travel is shorter) and gone on the contact
   const up = Math.min(0.15, 0.375 * aimLead), down = Math.min(aimLead - up, Math.max(0.12, 0.8 * travel));
@@ -178,10 +182,11 @@ export function strike(t: number, t0: number, o: { travel?: number; rest?: numbe
   // weight resting, not parked), and the lift starts slowly, is quickest about two thirds through and ends at rest
   // (with no rest the give has no time to ease in: all of it from two frames on, never the 0/0 of a window without width)
   const gw = Math.min(0.16, 0.6 * rest), give = STRIKE_GIVE * (gw > 1e-6 ? smootherstep(2 / fps, 2 / fps + gw, ul) : ul >= 2 / fps ? 1 : 0);
-  const press = !on ? approach : first ? 1 : (1 - give) * (ul <= rest ? 1 : lift > 0 ? lead(1 - (ul - rest) / lift, 1.5) : 0);
+  const press = !on ? approach : first ? 1 : (o.lock ? 1 : 1 - give) * (ul <= rest ? 1 : lift > 0 ? lead(1 - (ul - rest) / lift, 1.5) : 0);
   const flash = !on ? 0 : first ? 1 : half > 0 ? Math.pow(0.5, ul / half) : 0;
   // what was touched goes in after the paw has met it (0.13 s, fast at first) and comes back behind the lifting paw
-  const sink = !on ? 0 : (1 - Math.pow(1 - clamp(ul / 0.13), 2.5)) * (lift > 0 ? lead(1 - (ul - rest - 4 / fps) / lift, 1.7) : ul <= rest ? 1 : 0);
+  const lag = o.lock ? 4 / 60 : 4 / fps;
+  const sink = !on ? 0 : (1 - Math.pow(1 - clamp(ul / 0.13), 2.5)) * (lift > 0 ? lead(1 - (ul - rest - lag) / lift, 1.7) : ul <= rest ? 1 : 0);
   return { aim, press, light: flash, glow: on ? stay + (1 - stay) * flash : 0, sink };
 }
 /** how much of its travel a pressing paw gives back once it is on the thing (strike) */

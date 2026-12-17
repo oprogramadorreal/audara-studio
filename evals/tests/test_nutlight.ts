@@ -48,6 +48,18 @@ const { mixPost, lin } = await import(path.join(dir, 'kit/color.ts'));
 const close = (actual: number, expected: number, tol = 1e-6) =>
   assert.ok(Math.abs(actual - expected) < tol, `${actual} != ${expected}`);
 
+// Continuous contacts agree even when the impact lies between frames.
+{
+  const {VIDEO} = await import(path.join(dir,'video.ts'));
+  const stroke = () => Array.from({length:361}, (_,i) => strike(i/240, .5172, {lock:true}));
+  const at60 = stroke();
+  for(const fps of [24,30,120]) {
+    VIDEO.fps = fps;
+    assert.deepEqual(stroke(),at60);
+  }
+  VIDEO.fps = 60;
+}
+
 // Contact marks are in the same coordinate system as what is drawn.
 {
   const {worktopPoint} = await import(path.join(dir, 'kit/worktop.ts'));
@@ -891,7 +903,27 @@ if (project) {
   await Bun.write(contacts, Bun.file(path.join(kit, 'contact.ts')));
   const guides=path.join(dir,'kit/overlap.ts');
   await Bun.write(guides,Bun.file(path.join(kit,'overlap.ts')));
-  const { Solid, pin, grasp, Attachment, rehearse } = await import(contacts);
+  const { Solid, offsetEdge, pin, grasp, Attachment, rehearse } = await import(contacts);
+  // A rigid button and a flat paw share one stroke even at a subframe.
+  // The normal is deliberately not a unit vector. Slide along the rail
+  // on approach, then hold the same material point as it turns.
+  for (let i = 0; i <= 480; i++) {
+    const t = i / 240, t0 = .9835, rest = .298;
+    const h = strike(t, t0, {rest, lock:true});
+    const a = t * 1.13, x = Math.sin(a), y = -Math.cos(a);
+    const edge = {point:[41+t,97-t], normal:[x*3,y*3]};
+    const key = offsetEdge(edge,-9*h.sink);
+    const tip = offsetEdge(key, 58*(1-h.press), -14*(1-h.press));
+    close((key.point[0]-edge.point[0])*x + (key.point[1]-edge.point[1])*y, -9*h.sink);
+    const gap = (tip.point[0]-key.point[0])*x + (tip.point[1]-key.point[1])*y;
+    assert.ok(gap >= -1e-9);
+    if (t < t0) { assert.ok(gap > 0); close(h.sink, 0); }
+    else if (t <= t0+rest) {
+      assert.deepEqual(tip,key);
+      if (t >= t0+.13) close(h.sink,1);
+    }
+  }
+  assert.throws(()=>offsetEdge({point:[0,0],normal:[0,0]},4),/direction/);
   assert.equal(rehearse(0,10,()=>{}),2401);
   assert.equal(rehearse(.73,.73,t=>close(t,.73)),1);
   assert.throws(()=>rehearse(1,0,()=>{}),/interval/);

@@ -18,6 +18,17 @@ export interface Edge {
   normal: Pt;
 }
 
+/** Move a contact along the drawing's outward normal, then along
+ * its tangent (positive to the right on a tabletop). Offsets still
+ * work when an attachment rotates or a cutout changes scale. */
+export function offsetEdge(edge: Edge, gap: number, along = 0): Edge {
+  const { point, normal } = edge;
+  const length = Math.hypot(...normal);
+  if (!(length > 0)) throw Error('Give the direction away from the surface');
+  const x = normal[0] / length, y = normal[1] / length;
+  return { point: [point[0] + x * gap - y * along, point[1] + y * gap + x * along], normal };
+}
+
 export interface Surface extends Edge {
   /** Same point, for measuring the contact in world coordinates. */
   world: THREE.Vector3;
