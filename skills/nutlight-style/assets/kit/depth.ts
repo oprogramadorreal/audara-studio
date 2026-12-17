@@ -192,6 +192,64 @@ export class DepthStage extends Stage {
     this.world.add(piece);
     return piece;
   }
+  /** A live drawing over one solid face. Use a small canvas for a
+   * button, screen or gauge and leave the rest of the box baked.
+   * Its origin is the top left. Its axes match the face painter's,
+   * even as a lid travels or the whole box turns under the camera. */
+  decal(
+    owner: Support,
+    face: 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom',
+    [w, h]: Pt,
+    { res = 1, order = 0 }: { res?: number; order?: number } = {}
+  ) {
+    const card = this.drawing(1, [0, 0, 0], {
+      size: [w, h],
+      origin: [0, 0],
+      res,
+      order,
+      facing: 'fixed',
+      castShadow: false,
+      occlude: false,
+    });
+    const m = card.mesh;
+    owner.add(m);
+    const p = Math.PI * 0.5;
+    switch (face) {
+      case 'front':
+        m.position.set(0, 0.5, 0.5);
+        break;
+      case 'back':
+        m.position.set(0, 0.5, -0.5);
+        m.rotation.y = Math.PI;
+        break;
+      case 'left':
+        m.position.set(-0.5, 0.5, 0);
+        m.rotation.y = -p;
+        break;
+      case 'right':
+        m.position.set(0.5, 0.5, 0);
+        m.rotation.y = p;
+        break;
+      case 'top':
+        m.position.set(0, 1, 0);
+        m.rotation.x = -p;
+        break;
+      case 'bottom':
+        m.position.set(0, 0, 0);
+        m.rotation.x = p;
+        break;
+    }
+    m.position.add(this.upDir.set(-0.5, 0.5, 0).applyQuaternion(m.quaternion));
+    m.scale.set(1 / w, 1 / h, 1);
+    // Move only the depth test by a couple of buffer units. A world
+    // offset would separate the ink from a fingertip in close-up.
+    m.material.side = THREE.FrontSide;
+    m.material.polygonOffset = true;
+    m.material.polygonOffsetFactor = -1;
+    m.material.polygonOffsetUnits = -2;
+    return card;
+  }
+
   /** Reflect a cutout, illustration or support on a rectangular,
    * painted floor. The reflected image follows both transforms.
    * Use on gloss, water or glass, optionally animate its opacity. */

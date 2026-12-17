@@ -603,6 +603,21 @@ try {
       const pt = new T.Vector3(-0.44, -0.15, 0);
       const plate = Array.from(read(pt).subarray(24, 27));
       const face = Array.from(read(new T.Vector3(0.44, -0.15, 0.175)).subarray(24, 27));
+      const gauge = st.decal(block, 'front', [128, 110]);
+      let guided = 0;
+      for (let i = 0; i <= 8; i++) {
+        const x = i / 8;
+        block.rotation.y = 0.91 - 1.82 * x;
+        block.scale.y = 0.48 - 0.15 * x;
+        st.begin(out);
+        st.view([0.06 * x, 1.5, 3], [0, 0.17, 0]);
+        gauge.paint(st, () => st.rect(96, 39, 19, 19, '#00ff00'));
+        st.show();
+        const anchor = block.solid.at(96 / 128, 1 - 39 / 110, 1);
+        const data = read(anchor);
+        if (data[25]! > 237 && data[24]! < 8) guided++;
+        st.end();
+      }
       // The finite floor ends just before the reflection. Include
       // the transparent texture padding to catch padded clipping.
       floor.scale.setScalar(0.71);
@@ -611,7 +626,7 @@ try {
       st.show();
       st.end();
       const beyond = read(pt)[26];
-      return { tested, low, join, high, plate, face, beyond, stripe, hidden: !mirror.mesh.visible };
+      return { tested, low, join, high, plate, face, beyond, stripe, guided, hidden: !mirror.mesh.visible };
     } finally {
       out.dispose();
       st.dispose();
@@ -619,6 +634,7 @@ try {
     }
   });
   console.log(glass);
+  assert.equal(glass.guided, 9, 'decal lost contact with a rotating support');
   assert.ok(glass.tested >= 37);
   assert.ok(glass.stripe >= 117 && glass.stripe <= 129, 'mirror folded across itself');
   assert.ok(glass.low > 225 && glass.join > 88, 'reflection left a gap at the sole');

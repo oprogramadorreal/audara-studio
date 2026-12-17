@@ -1778,6 +1778,25 @@ if (project) {
     assert.ok(now.hits(stepBlock.localToWorld(new T.Vector3(-.23,.99,.15))));
     assert.ok(!now.hits(stepBlock.localToWorld(new T.Vector3(-.23,1.01,.15))));
   }
+  // The animated paint shares the six faces' UV conventions, and
+  // therefore also the button position on a rotating or tilting lid.
+  const faces = {
+    front:(u,v)=>[u,1-v,1], back:(u,v)=>[1-u,1-v,0],
+    left:(u,v)=>[0,1-v,u], right:(u,v)=>[1,1-v,1-u],
+    top:(u,v)=>[u,1,v], bottom:(u,v)=>[u,0,1-v],
+  };
+  for(const [face,mark] of Object.entries(faces)){
+    const paint=stage.decal(stepBlock,face,[362,238],{res:.82});
+    assert.ok(!paint.mesh.castShadow && paint.mesh.material.polygonOffset);
+    for(let i=0;i<=90;i++){
+      stepBlock.rotation.y=i*.023;
+      stepBlock.scale.y=.75+.17*Math.sin(i*.039);
+      stage.view([0,1,i*.123],[3,1,0]);
+      const u=i/90,v=.5+.5*Math.sin(i*.12);
+      const target=stepBlock.solid.at(...mark(u,v));
+      close(target.distanceTo(paint.point([u*362,v*238])),0);
+    }
+  }
   // Reflection transforms and winding follow both pieces, even with a
   // tilted floor in a scaled parent. Borrowed GPU resources stay shared.
   const floor = stage.place(art,9,[0,0,0],{facing:'ground',normal:[-.1,1,.06]});
