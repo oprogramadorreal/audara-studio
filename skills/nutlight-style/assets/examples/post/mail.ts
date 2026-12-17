@@ -28,6 +28,13 @@ const dock = 236,
   grip = 46;
 const other: N.Pt = [-grip * 2, 0],
   center: N.Pt = [-grip, 0];
+// Follow the raised rings too. A single rounded bar misses their
+// outer corners just where one can meet a cheek or a raised knee.
+const ring: N.Pt[] = [
+  [31, -23], [32, -27], [55, -27], [61, -26], [65, -24], [66, -20],
+  [66, 20], [65, 24], [61, 26], [55, 27], [32, 27], [31, 23],
+];
+const tubeEdge: N.Pt[] = [...ring, ...ring.map(([x, y]): N.Pt => [-x, -y])].map(([x, y]): N.Pt => [x - grip, y]);
 const pick = 1.09,
   lower = 6.36,
   free = 7.086;
@@ -105,7 +112,7 @@ export default class Mail extends Scene {
       if (issues.length) return issues;
       if (card.soles.every((f) => f.lift > 0.001)) throw Error('unplanned flight');
       const mail = this.capsule.visible ? this.st.take(this.capsule, card) : prop;
-      const shape = mail.part('capsule', 27, [-grip - 39, 0], [-grip + 39, 0]);
+      const shape = N.outlinePart('capsule', tubeEdge, mail);
       if (!this.capsule.visible) {
         const seal = mail.part('seal', 18, center);
         if (
@@ -232,7 +239,10 @@ export default class Mail extends Scene {
     if (carry > 0) {
       const lever = 0.78 * (-actor.joints(0, 0, p, o).neck[1] - 246);
       const ang = (-0.047 + 0.046 * Math.sin(t * 7.9)) * carry;
-      const mark: N.Pt = [N.lerp(dock, 103, carry), -seat - radius - (40 + lever) * carry - 16 * Math.sin(Math.PI * carry)];
+      // The nearer knee comes up under the rings on the turn.
+      // Lower the load before looking down to find the cradle.
+      const rise = 53 + 11 * edge - 5 * slide(t, 3.24, 4.32);
+      const mark: N.Pt = [N.lerp(dock, 103, carry), -seat - radius - (rise + lever) * carry - 16 * Math.sin(Math.PI * carry)];
       prop = new N.Attachment(mark, ang, 1, center);
     } else if (t <= pick) {
       capsule.position.set(A + (dock + grip) * s, (seat + radius) * s, U);

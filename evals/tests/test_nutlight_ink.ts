@@ -626,6 +626,25 @@ try {
             compare(s.bounds(0,0,p,opts).filter(q=>keep.includes(q.name)), [[-660,-862],[660,128]], head?6:2.5);
           }
         }
+        // The hip can be a long way from the thigh in a stride.
+        // Check the actual leg, ankle and both feet separately.
+        for (const suit of [false,true]) for (const leg of [false,true]) {
+          const s=new N.Squirrel({...N.CAST.amber,gear:{suit}});
+          const a=s.parts;
+          st.sprite=function (art,x,y,o) {
+            const thigh = art===a.thigh || art===a.suitThigh || (art.h===a.thighFront.h && art.w===a.thighFront.w);
+            const foot = art===a.foot || (art.h===a.footFront.h && art.w===a.footFront.w);
+            if (leg ? thigh || art===a.ankle : foot) put.call(this,art,x,y,o);
+          };
+          for (const face of [-1,1]) for (const view of ['front','side']) for (const k of [0,.19,.33,.46,.67,.83]) {
+            const p={...N.walk(k),turn:k*1.27,lean:.2*Math.cos(6*k),grade:view === 'front' ? .26*Math.sin(9*k) : 0};
+            const opts={face,view};
+            st.begin(out);
+            board.draw(st,s,p,opts);
+            const guides=s.bounds(0,0,p,opts).filter(q=>q.name.startsWith(leg?'leg':'foot'));
+            compare(guides,[[-360,-440],[360,128]],3.5);
+          }
+        }
       } finally {
         st.sprite=put;
         art.tex.dispose();

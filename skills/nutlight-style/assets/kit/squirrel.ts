@@ -2490,6 +2490,7 @@ function paintPaw(c: C2, f: FurPalette, point: number, curl = 0, pad = 0, hold =
   }
   c.restore();
 }
+const SHIN = profile([[-9,-1],[-21,-19,-36,-47,-20,-65],[4,-84,32,-67,27,-43],[19,-21,20,-2],[3,13,-9,-1]], 6);
 /** The haunch from the side: a tall egg at the rear of the pear (rig units on the body at rest, before its width),
  * its back edge the body's back, its base on the floor, its front one convex curve over the belly's cream, low over
  * the heel: the foot, drawn before it, comes out from under it at every angle of the leg. */
@@ -2616,9 +2617,10 @@ function paintBoot(c: C2, foot: Path2D, bottom: number) {
   c.fillStyle = css(g.suitTrim, .47); c.fillRect(-60, bottom - 8, 136, 1.6);
   c.restore();
 }
+const FOOT_PTS: Pt[] = [[-9, 8], [-7, -6], [6, -14.5], [26, -14], [44, -9], [57, -2], [65, 8], [64, 15], [58, 18], [52.6, 16.5], [48, 18], [40.6, 16.5], [35.5, 18], [12, 18], [-5, 17.38]];
 function paintFoot(c: C2, f: FurPalette, suit = false) {
   const T = furTones(f);
-  const foot = smooth([[-9, 8], [-7, -6], [6, -14.5], [26, -14], [44, -9], [57, -2], [65, 8], [64, 15], [58, 18], [52.6, 16.5], [48, 18], [40.6, 16.5], [35.5, 18], [12, 18], [-5, 17.38]], true, 0.5);
+  const foot = smooth(FOOT_PTS, true, 0.5);
   if (suit) return paintBoot(c, foot, 18);
   c.fillStyle = pawTone(f); c.fill(foot);
   c.save(); c.clip(foot);
@@ -2632,15 +2634,19 @@ function paintFoot(c: C2, f: FurPalette, suit = false) {
 /** A hind foot from the front (reference 01), origin the middle of its sole: a broad flat-soled paw toward us, a
  * step darker than the lit fur, three toes told by two curved lines from its top to notches in the sole, a thin deep
  * wedge along its top where it tucks under the haunch. */
+function frontFoot(turn: number): Pt[] {
+  const a = 12 * turn, b = 6 * turn;
+  return [[-36 + .35 * a,-2], [-39 + .45 * a,-8], [-37 + .67 * a,-15],
+    [-28 + .78 * a,-23], [-13 + a,-28], [8 + b,-31], [24 + .64 * b,-28], [35 + .49 * b,-22],
+    [40 + .55 * b,-12], [39 + .55 * b,-3], [33 + .77 * b,0],
+    [17 + b,0], [15 + b,-1.5], [13 + b,0], [-7 + a,0], [-9 + a,-1.5], [-11 + a,0], [-23 + a,-.4]];
+}
 function paintFootFront(c: C2, f: FurPalette, turn = 0, suit = false) {
   const T = furTones(f);
   // The heel rounds into the first toe. Carry the curve with the
   // paw as it rises so a step cannot expose a straight cut edge.
   const a = 12 * turn, b = 6 * turn;
-  const foot = smooth([[-36 + .35 * a,-2], [-39 + .45 * a,-8], [-37 + .67 * a,-15],
-    [-28 + .78 * a,-23], [-13 + a,-28], [8 + b,-31], [24 + .64 * b,-28], [35 + .49 * b,-22],
-    [40 + .55 * b,-12], [39 + .55 * b,-3], [33 + .77 * b,0],
-    [17 + b,0], [15 + b,-1.5], [13 + b,0], [-7 + a,0], [-9 + a,-1.5], [-11 + a,0], [-23 + a,-.4]], true, .52);
+  const foot = smooth(frontFoot(turn), true, .52);
   if (suit) { paintBoot(c, foot, 0); return; }
   c.save();
   c.clip(foot);
@@ -3684,7 +3690,7 @@ export class Squirrel {
       ['earF', 90, 136, 45, 126, (c) => paintEar(c, f, true), 0.3],
       ['ankle', 66, 90, 33, 74, c => {
         const T = furTones(f);
-        const shin = new Path2D('M-9 -1 C-21 -19 -36 -47 -20 -65 C4 -84 32 -67 27 -43 Q19 -21 20 -2 Q3 13 -9 -1Z');
+        const shin = SHIN.path();
         c.save(); c.clip(shin);
         gradL(c, -12, -52, 0, 6, g.suit
           ? [[0, GEAR.suitLit], [1, GEAR.suit]]
@@ -4380,6 +4386,42 @@ export class Squirrel {
     return knots;
   }
 
+  // Share the placement of each rolling haunch with the clearance
+  // check. In a long stride the ink travels well past its pivot.
+  private sideHaunch(L: ReturnType<Squirrel['solve']>['legN'], near: boolean, lean: number, gait: number, p: SqPose) {
+    const sw = L.a - lean - THIGH_REST.a;
+    const angle = lean + THIGH_REST.a + lerp(THIGH_TURN[0], THIGH_TURN[1], smootherstep(-.2, .2, sw)) * sw;
+    // The broad rear of the leg settles on the same floor as the
+    // sole. Let it roll through on a step or a hanging leg.
+    const plant = smootherstep(6,14,p.lift) * smootherstep(-42,-18,L.heel[1]-p.dy);
+    const grade = p.grade ?? 0;
+    const th = lerp(angle, roundedFloor(angle, THIGH_REST.a + Math.atan(grade), .035), plant);
+    const q = rotP(SK.heel, th);
+    const rest: Pt = [L.heel[0] - q[0], L.heel[1] - q[1]];
+    const high: Pt = [lerp(L.hip[0], rest[0], .74) + 6, lerp(L.hip[1], rest[1], .32) - 1];
+    const hip = lerpP(rest, high, gait), sx = (near ? 1 : .82) * (1 - .16 * gait), sy = 1 - .15 * gait;
+    if (grade) {
+      // Follow the lower tangents of the painted egg as it rolls.
+      // Even a planted sole can leave the broad rear below a ramp.
+      const u = (Math.sin(th) - grade * Math.cos(th)) * sx;
+      const v = (Math.cos(th) + grade * Math.sin(th)) * sy;
+      const a = (u * Math.cos(THIGH_REST.a) - v * Math.sin(THIGH_REST.a)) * this.slim;
+      const b = u * Math.sin(THIGH_REST.a) + v * Math.cos(THIGH_REST.a);
+      const bottom = Math.max(-84*a+57*b,-62*a+71*b,-24*a+73.5*b,15*a+72*b,25*a+64*b);
+      hip[1] -= smootherstep(6,14,p.lift) * roundedFloor(hip[1] - grade*hip[0] + bottom + 1.5 - p.dy,0,1);
+    }
+    return { hip, th, sx, sy };
+  }
+
+  private frontHaunch(hip: Pt, other: boolean, q: number, p: SqPose) {
+    const shift = haunchShift(other, q, this.slim);
+    const pivot = addP(hip, [shift, -5.6 - 5 * q + (p.grade ?? 0) * shift]);
+    // The downhill edge of a level thigh can cross a sloping
+    // floor even with the sole planted exactly on its mark.
+    const sx = haunchX(other, q), sy = 1.145 + q * (other ? .206 : .096);
+    return { pivot, sx, sy };
+  }
+
   /** Named clearance guides for Solid.crossings and overlaps. Use
    * the taper of each sleeve by default, including its hidden root.
    * sleeves:false uses just two thick lines per arm. The face follows
@@ -4472,21 +4514,37 @@ export class Squirrel {
       const pad = (u: number) => world(addP(R.root, [u * this.slim, -29]));
       add('legN', this.spec.gear?.suit ? 39 : 44, pad(46), pad(this.spec.gear?.suit ? 149 : 121));
     } else if (!o.noLegs) for (const [name, leg] of [['N', R.legN], ['F', R.legF]] as const) {
-      const front = view === 'front';
-      const pt = (u: number, r = 10) => world(addP(leg.sole, rotP([u, -r], leg.footA)));
-      if (front) {
-        const far = name === 'F', q = R.quarter, shift = haunchShift(far,q,this.slim);
-        const base = addP(leg.hip,[shift,-5.6-5*q+(p.grade??0)*shift]);
-        const sx = haunchX(far,q), r = Math.min(48,44*this.slim);
-        const u = (130 - THIGH_FRONT_HIP[0]) * this.slim * sx - Math.sign(sx) * r;
-        const hip = (h:number) => world(addP(base,rotP([u,h],leg.footA)));
-        add('leg'+name,r,hip(-19),hip(0));
-        const w = toeX(far,q), tip = (40+4*(far ? -.32*q : q))*w;
-        const a = -40*w + Math.sign(w)*13, b = tip - Math.sign(w)*13;
-        add('foot'+name,13,pt(a,13),pt(b,13));
+      const far = name === 'F', gait = clamp(p.gait ?? 0);
+      const guide = (part: string, points: Pt[], origin: Pt, angle: number, sx = 1, sy = 1) => {
+        const c = Math.cos(angle), s = Math.sin(angle);
+        out.push(outlinePart(part + name, points, {
+          point: ([u,v]) => world([origin[0] + u*sx*c - v*sy*s, origin[1] + u*sx*s + v*sy*c]),
+        }));
+      };
+      const shin = (a: Pt, b: Pt, sx: number, length: number) => {
+        const dx = b[0]-a[0], dy = b[1]-a[1], d = Math.hypot(dx,dy);
+        if (sx && d) guide('leg', SHIN.points, b, -Math.atan2(dx,dy), sx, d/length);
+      };
+      if (view === 'front') {
+        const q = R.quarter, { pivot, sx, sy } = this.frontHaunch(leg.hip, far, q, p);
+        const turn = far || this.spec.gear?.suit ? 0 : q*(1-.8*gait);
+        // The inner sweep meets the clipped outside of the breast.
+        const x = 85 + 10*turn, y = -123 + 13*turn;
+        const thigh: Pt[] = [
+          [x,y], [x+13-turn,y+2], [113+4*turn,y+10-2*turn], [119+2*turn,-107+8*turn], [125,-97],
+          ...FRONT_R.slice(7,11), [107,-10], [97,-4-1.5*turn], [76,2-4*turn],
+          [65-20*turn,1-3*turn], [55-15*turn,-5], [51-4*turn,-15], [53+3*turn,-25],
+          [62+14*turn,-48], [67+21*turn,-74], [70+24*turn,-100], [76+18*turn,-119+13*turn],
+        ];
+        guide('leg', thigh.map(([u,v])=>[(u-THIGH_FRONT_HIP[0])*this.slim,v-THIGH_FRONT_HIP[1]]), pivot, leg.footA, sx, sy);
+        const show = Math.max(smoothstep(17,29,p.lift),p.frontSoles ? (p.frontSolesWeight ?? 1) : 0);
+        if (show) shin(leg.hip,addP(leg.heel,rotP([0,-15],leg.footA)),(far?-1:1)*1.11*show,68);
+        guide('foot',frontFoot(far?-.32*q:q),leg.heel,leg.footA,toeX(far,q),1+q*(far ? .15 : .11));
       } else {
-        add('leg'+name,44,world(leg.hip));
-        add('foot'+name,10,pt(1),pt(54));
+        const { hip, th, sx, sy } = this.sideHaunch(leg, !far, R.lean, gait, p);
+        guide('leg', THIGH_PTS.map(onThigh(this.slim)), hip, th, sx, sy);
+        if (gait) shin(hip,leg.heel,.95*gait,70);
+        guide('foot', FOOT_PTS, addP(leg.sole,rotP([0,-18.45],leg.footA)), leg.footA);
       }
     }
     const shape = this.spec.darkTip === 'coil' ? coiledPlume : roundPlume;
@@ -4921,15 +4979,11 @@ export class Squirrel {
           const other = L === R.legF;
           // Narrow the receding haunch about its outside edge, so the
           // cream belly never peeks out on the wrong side of a leg.
-          const shift = haunchShift(other, R.quarter, this.slim);
-          const pivot = addP(L.hip, [shift, -5.6 - 5 * R.quarter + (p.grade ?? 0) * shift]);
+          const { pivot, sx, sy } = this.frontHaunch(L.hip, other, R.quarter, p);
           const a = P2.thighFront;
           const receding = !other && R.quarter && a && !g.suit;
           const thigh = receding ? st.redraw(a.w, a.h, a.ax * a.w, a.ay * a.h, this.res,
             c => paintThighFront(c, this.spec.fur, this.slim, R.quarter * (1 - .8 * stride)), a.rim, [a, R.quarter, stride]) : g.suit ? P2.suitThighFront ?? a : a;
-          // The downhill edge of a level thigh can cross a sloping
-          // floor even with the sole planted exactly on its mark.
-          const sx = haunchX(other, R.quarter), sy = 1.145 + R.quarter * (other ? .206 : .096);
           put(thigh, pivot, L.footA, { sx, sy, srcRim: g.suit ? .28 : undefined });
           if (thigh) for (const shade of [farCast, nearCast]) {
             if (!shade) continue;
@@ -4970,27 +5024,7 @@ export class Squirrel {
     const gait = clamp(p.gait ?? 0);
     const leg = (L: typeof R.legN, near: boolean) => {
       const tint = near ? undefined : mul(FAR_TINT);
-      const sw = L.a - R.lean - THIGH_REST.a;
-      const angle = R.lean + THIGH_REST.a + lerp(THIGH_TURN[0], THIGH_TURN[1], smootherstep(-.2, .2, sw)) * sw;
-      // The broad rear of the leg settles on the same floor as the
-      // sole. Let it roll through on a step or a hanging leg.
-      const plant = smootherstep(6,14,p.lift) * smootherstep(-42,-18,L.heel[1]-p.dy);
-      const grade = p.grade ?? 0;
-      const th = lerp(angle, roundedFloor(angle, THIGH_REST.a + Math.atan(grade), .035), plant);
-      const q = rotP(SK.heel, th);
-      const rest: Pt = [L.heel[0] - q[0], L.heel[1] - q[1]];
-      const high: Pt = [lerp(L.hip[0], rest[0], .74) + 6, lerp(L.hip[1], rest[1], .32) - 1];
-      const hip = lerpP(rest, high, gait), sx = (near ? 1 : .82) * (1 - .16 * gait), sy = 1 - .15 * gait;
-      if (grade) {
-        // Follow the lower tangents of the painted egg as it rolls.
-        // Even a planted sole can leave the broad rear below a ramp.
-        const u = (Math.sin(th) - grade * Math.cos(th)) * sx;
-        const v = (Math.cos(th) + grade * Math.sin(th)) * sy;
-        const a = (u * Math.cos(THIGH_REST.a) - v * Math.sin(THIGH_REST.a)) * this.slim;
-        const b = u * Math.sin(THIGH_REST.a) + v * Math.cos(THIGH_REST.a);
-        const bottom = Math.max(-84*a+57*b,-62*a+71*b,-24*a+73.5*b,15*a+72*b,25*a+64*b);
-        hip[1] -= smootherstep(6,14,p.lift) * roundedFloor(hip[1] - grade*hip[0] + bottom + 1.5 - p.dy,0,1);
-      }
+      const { hip, th, sx, sy } = this.sideHaunch(L, near, R.lean, gait, p);
       const dx = L.heel[0] - hip[0], dy = L.heel[1] - hip[1];
       if (gait > 0 && P2.thigh) put(P2.ankle, L.heel, -Math.atan2(dx, dy), {
         tint, sx: .95 * gait, sy: Math.hypot(dx, dy) / 70,
