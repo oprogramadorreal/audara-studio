@@ -527,9 +527,11 @@ export class Stage implements ArtOwner {
   private strip?: THREE.WebGLRenderTarget;
   /** A glossy floor under an actor or a machine. After drawing it, reflect the
    * pixels already there, from (x,y) at the feet down h, across w centred on x.
+   * For a receding edge pass its slope (rise in y for each unit right).
+   * Objects and their reflections stay upright on both sides of the edge.
    * Includes the backdrop in that rectangle. Draw foreground objects afterwards.
    * Pass waterTime in seconds for a broken reflection on a rippling surface. */
-  reflect(x: number, y: number, w: number, h: number, o: DrawOpts & { blur?: number; stretch?: number; waterTime?: number } = {}) {
+  reflect(x: number, y: number, w: number, h: number, o: DrawOpts & { blur?: number; stretch?: number; waterTime?: number; slope?: number } = {}) {
     if (!this.out || !(w > 0 && h > 0) || o.alpha === 0) return;
     this.flush();
     const [cx, cy, s] = this.proj(x, y, o.depth ?? 1, o.screen);
@@ -540,12 +542,13 @@ export class Stage implements ArtOwner {
     grab.place(384, 96, [384, 0], [0, 96]);
     grab.u.source!.value = this.out.texture;
     grab.u.foot!.value.set(cx, cy);
-    grab.u.across!.value.set(co * dx, si * dx);
+    const slope = o.slope ?? 0, ux = (co - slope * si) * dx, uy = (si + slope * co) * dx;
+    grab.u.across!.value.set(ux, uy);
     grab.u.down!.value.set(-si * dy / stretch, co * dy / stretch);
     grab.u.size!.value.set(...targetSize(this.out));
     grab.render(this.renderer, strip);
     grab.u.source!.value = null;
-    glaze.place(cx - si * dy / 2, cy + co * dy / 2, [co * dx, si * dx], [-si * dy / 2, co * dy / 2]);
+    glaze.place(cx - si * dy / 2, cy + co * dy / 2, [ux, uy], [-si * dy / 2, co * dy / 2]);
     glaze.u.strip!.value = strip.texture;
     glaze.u.strength!.value = clamp(o.alpha ?? 0.36);
     glaze.u.blur!.value = (o.blur ?? 3) * this.paintScale;

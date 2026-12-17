@@ -1045,6 +1045,32 @@ try {
         art.tex.dispose();
         board.dispose();
       }
+      // Two upright posts at different heights meet their reflections
+      // along one receding edge. The mirror keeps both vertical.
+      const surface = makeRT(384, 280, { pxScale: 1 });
+      try {
+        const one = new Uint16Array(4);
+        for (const slope of [-.28, 0, .2]) {
+          st.begin(out).target(surface);
+          for (const x of [108, 260]) {
+            const y = 130 + slope * (x - 192);
+            st.rect(x, y - 29, 11, 58, '#ffffff', { screen: true });
+          }
+          st.reflect(192, 130, 328, 104, { slope, alpha: 1, screen: true, blur: 0 });
+          st.end();
+          const at = (x, y) => {
+            renderer.readRenderTargetPixels(surface, x, 279 - Math.round(y), 1, 1, one);
+            return DataUtils.fromHalfFloat(one[0]);
+          };
+          for (const x of [108, 260]) {
+            const y = 130 + slope * (x - 192);
+            if (!(at(x, y + 5) > .84 && at(x, y + 37) > .38 && at(x, y + 77) < .01 && at(x+12, y + 37) < .01))
+              throw Error('Reflection missed a sloping edge at ' + [x, y, slope]);
+          }
+        }
+      } finally {
+        surface.dispose();
+      }
       // Rotate both ways across a slope and read just the plume.
       // The tip of a bent curl can be lower than its root. A check
       // on pivots missed 79 pixels of ink under the floor here.

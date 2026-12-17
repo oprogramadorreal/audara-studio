@@ -441,8 +441,9 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
 - `paintTelemetry(c,R,w,h,{levels,draw})` fills a wide display with rails and gauges. The drawing
   in the middle takes a square from −1 to 1 on each axis. `paintReadout(c,R,w,h,{diagram,values})`
   draws one of `bars`, `pie`, `network`, `wire`, `warning`, `orbit`, `code`. For a live prop on a desk,
-  `paintWorktop(c,R,w,{depth,shift,wash,surface})` takes light on the top and a drawing in its plane,
-  centred at (0,0). `worktopPoint(w,u,v,options)` places upright props on that surface. (0,0) is the back left.
+  `paintWorktop(c,R,w,{depth,shift,wash,surface,polish})` takes light on the top and a drawing in its plane,
+  centred at (0,0). `polish` from 0 to 1 adds inlays and reflections of the trim.
+  `worktopPoint(w,u,v,options)` places upright props on that surface. (0,0) is the back left.
 - `drawProjection(st,R,x,y,r,t,{open,draw,orbits})` lifts an image from a lamp at (x,y). In `draw(x,y,r,layer)`
   pass the layer options to your own drawing. `projectionAt(R,x,y,r,options)` gives the light for actors.
   Each `new Orbit({radius:1.5,tilt:.4,roll:-.1,rate:.6,marks:2})` draws around the projected subject.
@@ -614,7 +615,8 @@ past the frame throughout the shot to hide the line where its edge lets the clea
 For a polished floor, call `st.reflect(x, y, w, h, { alpha: .45, blur: 2, stretch: .85 })` after the subject
 and before nearer objects. It reflects the finished pixels above the line at the feet, including the set.
 The rectangle is centred on x and extends down from y by h. The reflection fades toward its lower edge.
-Pass `waterTime:t` for a rippling reflection. Use `st.mirror` in [perspective](depth.md#light-and-overlaps).
+For a receding counter give its `slope` in y per unit right. Keep the same slope when placing the
+props and counter. Pass `waterTime:t` for a rippling reflection. Use `st.mirror` in [perspective](depth.md#light-and-overlaps).
 
 The order of the calls is what covers what: `depth` scales, shifts and hazes a draw but never sorts it. A
 character passing behind something is drawn before all of it (its stand, its clothes, what it holds), and one

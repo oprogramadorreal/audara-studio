@@ -2,7 +2,7 @@
 // into a busier drawing, or used separately (for example on DepthStage).
 import { polyPath, rr, type Pt } from './art';
 import { css, mixs } from './color';
-import { pool, strip, metal, relief, type C2 } from './finish';
+import { pool, strip, metal, gleam, relief, type C2 } from './finish';
 import { paintGlass } from './instruments';
 import type { Rig } from './light';
 import { ell, lgrad, paintMonitor, paintKeyboard, paintChairBack, paintSmallPlant } from './props';
@@ -20,6 +20,8 @@ export interface WorktopOptions {
   light?: boolean;
   /** Light spilling onto the surface. The lip stays in shade. */
   wash?: string;
+  /** Polished inlays and vertical reflections of the trim, 0..1. */
+  polish?: number;
   /** Inlays and reflections in the plane of the top. Origin at its centre. */
   surface?: (c: C2, w: number, h: number) => void;
 }
@@ -142,6 +144,28 @@ export function paintWorktop(c: C2, R: Rig, w: number, o: WorktopOptions = {}) {
       [1, css(o.wash, 0.19)],
     ]);
     c.fillRect(-0.5 * w, -d, w, 2 * d);
+  }
+  if (o.polish) {
+    c.save();
+    c.globalAlpha *= Math.min(1, Math.max(0, o.polish));
+    const s = Math.min(w, d * 12);
+    for (const f of [-0.412, -0.354, -0.328, -0.21, -0.127, -0.077, 0.022, 0.058, 0.13, 0.189, 0.28, 0.39, 0.444]) {
+      const z = Math.sin(55 * f) ** 2;
+      gleam(c, w * f, -d, s * (0.004 + 0.026 * z), (2.13 + z) * d, z > 0.25 ? accent : k.paper, {
+        seed: Math.round(312 * f),
+        drift: 1.46 * shift,
+      });
+    }
+    for (const v of [-0.96, -0.53, 0.79, 0.92]) {
+      c.fillStyle = metal(c, R, -0.5 * w, 0.5 * w, true);
+      c.fillRect(-0.5 * w, d * v, w, 0.044 * d);
+      strip(c, -0.5 * w, d * (v + 0.033), w, 0.024 * d, accent, k.lampLight);
+    }
+    for (let i = -4; i <= 4; i++) {
+      c.fillStyle = css(k.paper, 0.48);
+      c.fillRect(i * 0.109 * w, -d, 0.0014 * s, d * 2);
+    }
+    c.restore();
   }
   if (o.surface) {
     c.save();
