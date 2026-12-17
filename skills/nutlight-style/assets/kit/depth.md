@@ -100,7 +100,16 @@ export default class Library extends Scene {
   with the top towards −Z. Give a `normal` for a ramp. `fixed` leaves the orientation to you.
   Keep fixed drawings facing into the shot through the whole move. A single sheet has no thickness
   at a grazing angle. Change the view drawn on a character before a turn would show the sheet edge.
-- To check a sky or window for exposed edges, call `st.coverScale(back)` after each camera pose in
+- On a wide pan, `st.panorama(art, 150, { level:.42, yaw:0 })` wraps one distant painting
+  around the camera. The second argument is the horizontal span in **degrees**. Set `level`
+  to the fraction down the painting at eye height, e.g. the `horizon` used in `paintValley`.
+  The centre faces a camera at this `yaw` in radians. The horizon stays level through a turn.
+  Camera position has no effect on this far distance. Use ordinary placed art for everything
+  near enough to show parallax. Keep the sky on the stage root. For a full 360° make the ends
+  match and bake on its own with `pad:0`. A packed strip uses a slight inset at the join.
+  Check `st.coverScale(sky)` on the camera move. A value over 1 calls for a wider span or
+  a taller painting. Looking straight up or down leaves a cylinder's open ends visible.
+- To check a **flat** sky or window for exposed edges, call `st.coverScale(back)` after each camera pose in
   rehearsal. Pass the mesh from `place` or the card from `drawing`. A value over 1 means the frame
   reaches past the painting. Multiply its width at setup by the highest value in the shot plus a
   small margin. Keep that size fixed through the move. Infinity means a corner misses the plane

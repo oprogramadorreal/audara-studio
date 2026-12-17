@@ -36,6 +36,28 @@ export interface PlaceOptions {
 
 type Piece = THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
 
+// A sky turns with the view. One strip bends the painting around
+// the eye. Only the direction of a ray matters, even in a dolly.
+type Span = { arc: number; level: number; height: number };
+
+function wrap(art: Art, span: Span) {
+  const g = new THREE.PlaneGeometry(1, 1, Math.ceil(span.arc * 60), 1);
+  const points = g.getAttribute('position'), uv = g.getAttribute('uv');
+  // Leave the repeat seam inside the ink on padded sheets. Even
+  // one clear texel can become a bright line under minification.
+  const edge = span.arc < 2 * Math.PI || (!art.pad && !art.u0 && art.u1 === 1)
+    ? 0 : Math.min(.015, Math.max(1 / 640, 1.5 / art.w));
+  for (let i = 0; i < points.count; i++) {
+    const u = uv.getX(i), v = uv.getY(i), a = (u - .5) * span.arc;
+    points.setXYZ(i, Math.sin(a), (v - 1 + span.level) * span.height, -Math.cos(a));
+    const s = edge + u * (1 - 2 * edge);
+    const du = (art.pad + s * art.w) / (2 * art.pad + art.w);
+    const dv = (art.pad + (1 - v) * art.h) / (2 * art.pad + art.h);
+    uv.setXY(i, art.u0 + du * (art.u1 - art.u0), art.v0 + dv * (art.v1 - art.v0));
+  }
+  return g;
+}
+
 // Reuse both a bake and a single atlas region without copying either.
 // A unit of local X is one art width. Z=0 contains the art's anchor.
 function planeOf(a: Art) {
@@ -315,6 +337,7 @@ export class DepthStage extends Stage {
   readonly world = new THREE.Scene();
   readonly eye = new THREE.PerspectiveCamera(34, this.ctx.W / this.ctx.H, 0.03, 300);
   private mirrors: Mirror[] = [];
+  private skies = new Map<Piece, Span>();
   private baked = new WeakSet<THREE.Material>();
   private upright: THREE.Object3D[] = [];
   private facing: THREE.Object3D[] = [];
@@ -361,6 +384,33 @@ export class DepthStage extends Stage {
     if (face !== 'ground' && face !== 'camera' && !o.backdrop) this.singles.add(piece);
     return piece;
   }
+  /** Wrap a distant painting around the camera. Give its horizontal
+   * angle in degrees. level is the fraction down the art at eye
+   * height. The shot looks at its centre at yaw (radians). */
+  panorama(art: Art, degrees = 160, { level = .5, yaw = 0 } = {}) {
+    if (!(degrees > 0 && degrees <= 360 && level >= 0 && level <= 1 && Number.isFinite(yaw)))
+      throw Error('Wrap at most 360 degrees. Put eye level between 0 and 1');
+    const arc = degrees * Math.PI / 180;
+    const span = { arc, level, height: arc * art.h / art.w };
+    const paint = paper(art, true), before = paint.onBeforeCompile;
+    paint.fog = false;
+    // Draw at the far plane behind opaque scenery, even through
+    // a steep tilt. Preserve the ordinary sRGB decode for bakes.
+    paint.onBeforeCompile = (s, r) => {
+      before.call(paint, s, r);
+      const project = '#include <project_vertex>';
+      s.vertexShader = s.vertexShader.replace(project, project + '\n gl_Position.z = gl_Position.w;');
+    };
+    paint.customProgramCacheKey = () => 'panorama' + art.srcMode;
+    const piece = new THREE.Mesh(wrap(art, span), paint);
+    piece.renderOrder = -31;
+    piece.position.copy(this.eye.position);
+    piece.rotation.y = yaw;
+    this.skies.set(piece, span);
+    this.world.add(piece);
+    return piece;
+  }
+
   /** Static or moving Art. Repeating an Art shares its geometry, paint
    * and texture. Width excludes transparent padding, includes the drawing. */
   place(art: Art, width: number, at: Position, o: PlaceOptions = {}) {
@@ -520,6 +570,35 @@ export class DepthStage extends Stage {
     const piece = back instanceof Cutout ? back.mesh : back;
     const g = piece.geometry;
     piece.updateWorldMatrix(true, false);
+    // Send four rays into paper space. Using -1 for their view Z
+    // gives the distance along the optical axis at each intersection.
+    const m = this.frame.copy(piece.matrixWorld).invert().multiply(this.eye.matrixWorld).elements;
+    const p = this.eye.projectionMatrix.elements;
+    let scale = 0;
+    const sky = this.skies.get(piece);
+    if (sky) {
+      // Same rays, measured in angle across the strip and height
+      // on the unit cylinder. Corners bound the heading. Also
+      // test the steepest ray on each edge, including the poles.
+      const left = (2 * x / this.ctx.W - 1 + p[8]) / p[0], right = left + 2 * w / this.ctx.W / p[0];
+      const top = (1 - 2 * y / this.ctx.H + p[9]) / p[5], bottom = top - 2 * h / this.ctx.H / p[5];
+      let lo = Infinity, hi = -Infinity;
+      for (const u of [left, right, Math.min(right, Math.max(left, 0))]) {
+        // In an upright camera the vertical part of a ray is
+        // (v*m[5]-m[9])/sqrt(1+u²+v²). Test its turning point.
+        const peak = m[9] && -m[5] * (1 + u * u) / m[9];
+        for (const v of [top, bottom, Math.min(top, Math.max(bottom, peak))]) {
+          const a = u * m[0] + v * m[4] - m[8], b = u * m[2] + v * m[6] - m[10];
+          const d = v * m[5] - m[9], r = Math.hypot(a, b), angle = Math.atan2(a, -b);
+          if (r < 1e-8) return Infinity;
+          lo = Math.min(lo, angle);
+          hi = Math.max(hi, angle);
+          if (d) scale = Math.max(scale, Math.abs(d) / (r * sky.height * (d > 0 ? sky.level : 1 - sky.level)));
+        }
+      }
+      const horizontal = hi - lo > Math.PI ? Math.PI : Math.max(-lo, hi);
+      return Math.max(scale, 2 * horizontal / sky.arc);
+    }
     if (!g.boundingBox) g.computeBoundingBox();
     const { min, max } = g.boundingBox!;
     // A placed drawing's transparent texture padding can't cover sky.
@@ -530,11 +609,6 @@ export class DepthStage extends Stage {
     const b = art ? ((1 - art.ay) * art.h) / art.w : -min.y,
       t = art ? (art.ay * art.h) / art.w : max.y;
     if (Math.min(l, b, r, t) < 0) throw Error('Place the anchor inside the art before fitting');
-    // Send four rays into paper space. Using -1 for their view Z
-    // gives the distance along the optical axis at each intersection.
-    const m = this.frame.copy(piece.matrixWorld).invert().multiply(this.eye.matrixWorld).elements;
-    const p = this.eye.projectionMatrix.elements;
-    let scale = 0;
     for (let i = 0; i < 4; i++) {
       const u = ((2 * (x + (i & 1) * w)) / this.ctx.W - 1 + p[8]) / p[0];
       const v = (1 - (2 * (y + (i >> 1) * h)) / this.ctx.H + p[9]) / p[5];
@@ -827,6 +901,7 @@ export class DepthStage extends Stage {
     eye.updateMatrixWorld();
     const d = eye.getWorldDirection(this.lookDir);
     const yaw = d.x * d.x + d.z * d.z < 1e-12 ? 0 : Math.atan2(-d.x, -d.z);
+    for (const sky of this.skies.keys()) sky.position.copy(eye.position);
     for (const obj of this.upright) {
       const p = obj.parent;
       if (!p || p === this.world) obj.rotation.y = yaw;
@@ -886,6 +961,11 @@ export class DepthStage extends Stage {
     for (const mirror of this.mirrors) mirror.dispose();
     for (const card of this.cards) card.dispose(false);
     for (const g of this.pieces.values()) g.dispose();
+    for (const sky of this.skies.keys()) {
+      sky.geometry.dispose();
+      sky.material.dispose();
+    }
+    this.skies.clear();
     for (const s of this.stock) s.geometry.dispose();
     for (const group of this.paints.values()) for (const m of group.values()) m.dispose();
     for (const paint of this.individual) paint.dispose();

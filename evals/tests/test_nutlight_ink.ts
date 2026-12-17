@@ -163,6 +163,51 @@ try {
       renderer.dispose();
     }
   });
+  // Turn through the join in an atlas-backed panorama. Check the
+  // whole horizon for a roll or a line of clear texture padding.
+  await page.evaluate(async () => {
+    const T = await import('/@id/three');
+    const N = await import('/src/nutlight/index.ts');
+    const renderer = new T.WebGLRenderer();
+    renderer.autoClear = false;
+    const out = new T.WebGLRenderTarget(336, 189);
+    const st = new N.DepthStage({ renderer, W:1920, H:1080, params:{}, id:'sky' }, N.rig('morning'));
+    try {
+      const art = N.pack({
+        sky: [1012, 358, c => {
+          c.fillStyle='#ff0000'; c.fillRect(0, 0, 1012, 179);
+          c.fillStyle='#00ff00'; c.fillRect(0, 179, 1012, 179);
+          c.fillStyle='#0000ff'; c.fillRect(0, 169, 1012, 20);
+        }],
+        wall: [16, 16, c => { c.fillStyle='#ffffff'; c.fillRect(0, 0, 16, 16); }],
+      });
+      const sky = st.panorama(art.sky, 360);
+      const wall = st.support([45,45,20], [0,-22.5,-200], {front:art.wall});
+      const row = new Uint8Array(336 * 4);
+      for (let i=0; i<=24; i++) {
+        const yaw = Math.PI*i/12 + .004, pitch = .16*Math.sin(2.37*yaw);
+        wall.visible = !i;
+        st.begin(out);
+        st.clear('#ff00ff');
+        st.frameOn([i,0,0], .8, {x:960, y:540, r:300}, {yaw,pitch,fov:39});
+        if (st.coverScale(sky)>1) throw Error('short sky');
+        st.show();
+        st.end();
+        const line = Math.floor(94.5*(1+Math.tan(pitch)/Math.tan(39*Math.PI/360)));
+        for (const [y,k] of [[line,2],[line-27,1],[line+27,0]]) {
+          renderer.readRenderTargetPixels(out,0,y,336,1,row);
+          if (!i && k===2 && Math.min(...row.subarray(4*168,4*168+3))<252)
+            throw Error('panorama covered distant solid');
+          if (i) for (let x=0; x<336; x++) if (row[4*x+k]<248)
+            throw Error('horizon broke at ' + [i,x,y,k,row[4*x+k]]);
+        }
+      }
+    } finally {
+      st.dispose();
+      out.dispose();
+      renderer.dispose();
+    }
+  });
   // Neither cast nor contact should add orange light to a dark
   // green floor. The same shadows disappear in opaque air.
   await page.evaluate(async () => {

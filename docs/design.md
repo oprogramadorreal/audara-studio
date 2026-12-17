@@ -870,6 +870,9 @@ the user's own library. They wanted it repeatable without a session reading the 
   occlusion and apparent size come from positions in the world. Upright drawings follow the
   camera's heading. Facing and which hand holds what stay with the action. Turning the characters
   into models would change the drawings. Shifting flat layers wouldn't let a camera pass between them.
+  A wide pan could reveal the edge of a distant painting and tip its horizon. A cylindrical
+  panorama uses the angle of each ray. The lake stays level and the far bank stays put as
+  the camera moves. Nearer drawings still change size and cross in front of one another.
 - **Touch and clearance.** A hand may meet a projected mark and still be a metre from it. A moving
   card can align its plane with the actual mark and solve the arm in that plane. A finger can also
   clear a switch at both ends of a reach and go through it halfway. A surface normal checks the

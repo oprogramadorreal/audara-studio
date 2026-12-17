@@ -2317,6 +2317,32 @@ if (project) {
   close(backdrop.point([960,0]).distanceTo(backdrop.point([-960,0])),72);
   close(custom.point([-78,0]).distanceTo(custom.point([252,0])),2.75);
   const art={w:200,h:150,ax:.37,ay:1,pad:6,u0:0,u1:1,v0:0,v1:1,srcMode:0,tex:new T.Texture()};
+  // A cylindrical sky tracks yaw. Translation does not move a star.
+  // Compare the required arc with camera rays sampled across the frame.
+  const round = stage.panorama(art, 182, { level: .43, yaw: -.32 });
+  assert.throws(() => stage.panorama(art, 361), /degrees/);
+  assert.throws(() => stage.panorama(art, 90, {level:-1}), /eye level/);
+  for (let i=0; i<32; i++) {
+    const yaw = -.84 + i*.061, pitch = .945 * Math.sin(i*.28);
+    stage.frameOn([5*i, 3-i*.43, -i*4], 2, {x:960,y:540,r:320}, {yaw,pitch,fov:44});
+    const actual = stage.coverScale(round);
+    const ray = new T.Raycaster();
+    let need = 0;
+    for (let u=-12;u<=12;u++) for(const v of [-1,1]) {
+      ray.setFromCamera({x:u/12,y:v},stage.eye);
+      const { x,y,z } = ray.ray.direction;
+      const a = Math.atan2(x,-z)-.32;
+      need=Math.max(need, 2*Math.abs(a), Math.abs(y)/(Math.hypot(x,z)*.75*(y>0?.43:.57)));
+    }
+    close(actual,need/(182*Math.PI/180));
+    close(round.position.distanceTo(stage.eye.position),0);
+  }
+  stage.view([0,2,6],[0,2.4,8]);
+  close(stage.coverScale(round),360/182);
+  stage.view([0,2,6],[0,24,5]);
+  assert.equal(stage.coverScale(round), Infinity);
+  assert.throws(()=>stage.socket(round,[1,1]),/place/);
+  stage.view([0, 1, 6], [0, 1, 0]);
   const tower=stage.place(art,4,[1,0,3]);
   const flag=stage.place(art,1,[1,2,3],{facing:'camera'});
   assert.equal(tower.geometry,flag.geometry);
