@@ -259,7 +259,7 @@ try {
   assert.ok(jaws.min >= -0.5 && jaws.max < 8, 'chin clearance disagrees with artwork');
   // Now use the engine's actual alpha at the floor and contact.
   const probe = await page.evaluate(async () => {
-    const { WebGLRenderer } = await import('/@id/three');
+    const { WebGLRenderer, DataUtils } = await import('/@id/three');
     const { makeRT, SCALE } = await import('/src/engine/gl.ts');
     const N = await import('/src/nutlight/index.ts');
     const renderer = new WebGLRenderer();
@@ -349,6 +349,55 @@ try {
         st.end();
       }
       if (paints !== 6) throw Error('repainted a held sleeve');
+      // Put a bright blue card between the sleeves and palms. It
+      // should be visible in the middle, never through either wrist.
+      const sign = N.bakeAt(280, 126, 140, 63, (c) => {
+        c.fillStyle = '#0000ff';
+        c.fillRect(-140, -63, 280, 126);
+      });
+      const tile = new Uint16Array(16);
+      const blue = ([x, y]) => {
+        renderer.readRenderTargetPixels(
+          card.image,
+          Math.round(SCALE * (x + 486)) - 1,
+          card.image.height - Math.round(SCALE * (y + 596)) - 1,
+          2,
+          2,
+          tile
+        );
+        return Math.max(tile[2], tile[6], tile[10], tile[14]);
+      };
+      let worst = 0;
+      for (const face of [-1, 1])
+        for (let i = 0; i <= 24; i++) {
+          const a = Math.sin(0.3 * i) * 0.41;
+          const p = { ...N.POSE.stand, reachK: 1.28, reachKF: 1.28 };
+          const prop = new N.Attachment([0, -145], a, 1, [-69 * face, 0]);
+          const grip = N.grasp(
+            actor,
+            [0, 0],
+            p,
+            sign,
+            prop,
+            { view: 'front', face, holdAnchor: [0.5 + (69 * face) / 280, 0.5] },
+            { other: [-138 * face, 0], curl: i % 2 ? 0.8 : 0 }
+          );
+          st.begin(out);
+          card.draw(st, actor, grip.pose, grip.opts);
+          const j = actor.joints(0, 0, grip.pose, grip.opts);
+          if (DataUtils.fromHalfFloat(blue([0, -145])) < 0.375) throw Error('card missing');
+          for (const [w, g] of [
+            [j.wristN, j.grip],
+            [j.wristF, j.gripF],
+          ]) {
+            for (const u of [-0.46, 0, 0.5, 0.84]) {
+              worst = Math.max(worst, blue([w[0] + u * (g[0] - w[0]), w[1] + u * (g[1] - w[1])]));
+            }
+          }
+          st.end();
+          samples++;
+        }
+      if (DataUtils.fromHalfFloat(worst) > 0.157) throw Error('blue through wrist: ' + DataUtils.fromHalfFloat(worst));
       for (const pad of [false, true])
         for (let i = 0; i <= 120; i++) {
           const t = i / 120,

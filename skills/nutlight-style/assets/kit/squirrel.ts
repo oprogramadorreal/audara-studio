@@ -2260,7 +2260,7 @@ const PAD_REV: Pt[] = PAD_FWD.map(([x, y]): Pt => [x, -y]).reverse();
 
 /** The exposed edge always goes through (tipLength, 0). The same three
  * fingers can hang loose, reach for a switch or curl onto keys like 03. */
-function paintPaw(c: C2, f: FurPalette, point: number, curl = 0, pad = 0) {
+function paintPaw(c: C2, f: FurPalette, point: number, curl = 0, pad = 0, hold = 0) {
   const T = furTones(f),
     d = clamp(point),
     k = clamp(curl) * (1 - d);
@@ -2283,23 +2283,27 @@ function paintPaw(c: C2, f: FurPalette, point: number, curl = 0, pad = 0) {
           paw.bezierCurveTo(...blend(x, y, i++), ...blend(a, b, i++), ...blend(u, v, i++));
         },
       };
-  shape.moveTo(-16, 0);
-  shape.bezierCurveTo(-16, -11, -6, v(-18, -15, -21), 5, v(-18.8, -17, -21));
+  const wrap = smootherstep(0, .87, hold) * (1 - flat), heel = -16 - 6 * wrap;
+  shape.moveTo(heel, 0);
+  shape.bezierCurveTo(heel, -11 - 4 * wrap, -6 - 3 * wrap, v(-18, -15, -21), 5, v(-18.8, -17, -21));
   shape.bezierCurveTo(v(16, 16, 21), v(-19.6, -18, -24), v(28, 21, 30), v(-17.8, -13, -16), v(33, 27, 34), -12);
   shape.bezierCurveTo(v(35, 31, 37), v(-10, -11, -9), v(35.3, 32), v(-8, -11), v(34.5, 34, 35), v(-6, -10));
   shape.bezierCurveTo(v(36.2, 43, 37), v(-5, -9, -5), v(38, 56), v(-2.7, -6), v(38, 56), 0);
   shape.bezierCurveTo(v(38, 56), v(4.5, 8, 4), v(35, 38, 35), v(7, 4.5, 8), v(33.4, 31, 31), v(6.8, 4, 5));
   shape.bezierCurveTo(v(33.5, 37, 33), v(10.5, 9, 15), v(30, 31, 26), v(14, 16, 18), v(27, 27, 22), v(15, 15, 12));
   shape.bezierCurveTo(v(24, 28, 17), v(16, 21, 7), v(18, 21, 12), v(19, 22, 7), v(12, 17, 9), v(19, 22, 11));
-  shape.bezierCurveTo(0, v(19, 22), -16, 13, -16, 0);
+  shape.bezierCurveTo(-6 * wrap, v(19, 22), heel, 13 + 4 * wrap, heel, 0);
   // Feather the hidden overlap inside the wrist, where the palm
   // takes over from the sleeve. Keep the full grip and all three
   // fingers solid even over the nearer edge of a carried object.
   const end = v(39, 56);
-  const tone = c.createLinearGradient(-16, 0, end, 0);
+  const tone = c.createLinearGradient(heel, 0, end, 0);
   tone.addColorStop(0, css(T.mid, 0));
-  tone.addColorStop(10/(16+end), css(T.mid,.62));
-  tone.addColorStop(16/(16+end), mixs(T.mid,T.plane,.11));
+  // A bright handle sits *between* sleeve and fingers. Pull the
+  // feather into the back of the gripping palm so it can't shine
+  // through the heel of the hand.
+  tone.addColorStop((10 - 7 * wrap) / (end - heel), css(T.mid, .62 + .38 * wrap));
+  tone.addColorStop(-heel / (end - heel), mixs(T.mid, T.plane, .11));
   tone.addColorStop(.61, mixs(T.mid, T.plane, .52));
   tone.addColorStop(1, mixs(T.plane, T.crease, 0.86));
   c.save();
@@ -3273,6 +3277,8 @@ export interface SqDrawOpts extends DrawOpts {
   holdAt?: Pt;
   /** Draw both sets of fingers in front of a shared prop. */
   holdBoth?: boolean;
+  /** Seal the palm over the prop as it closes. Set by grasp(). */
+  holdWeight?: number;
   /** what to skip (a chair hides the legs) */
   noLegs?: boolean;
   /** the scene's light on the character, from the stage's look (default on): the key light's colour on the fur, a thin
@@ -3454,8 +3460,8 @@ export class Squirrel {
       ['footFront', 92, 40, 46, 38, (c) => paintFootFront(c, f, 0, g.suit)],
       ['upper', 36, 36, 18, 18, c => { c.fillStyle = furTones(f).plane; c.fill(ell(0, 0, 16, 16)); }],
       ['fore', 36, 36, 18, 18, c => { c.fillStyle = f.base; c.fill(ell(0, 0, 16, 16)); }],
-      ['paw', 84, 48, 18, 24, (c) => paintPaw(c, f, 0)],
-      ['pawPoint', 84, 48, 18, 24, (c) => paintPaw(c, f, 1)],
+      ['paw', 84, 48, 24, 24, (c) => paintPaw(c, f, 0)],
+      ['pawPoint', 84, 48, 24, 24, (c) => paintPaw(c, f, 1)],
     ];
     if (spec.tuft) L.push(['tuft', 48, 66, 24, 58, (c) => paintTuft(c, f), 0.4]);
     if (g.vest) { L.push(['vest', BW, 262, BX, 250, (c) => paintVest(c, slim, false)], ['vestBack', KW, 280, KX, 262, (c) => paintVest(c, slim, true)], ['vestFront', FW, 262, FX, 250, (c) => paintVestFront(c, slim)]); }
@@ -4523,12 +4529,21 @@ export class Squirrel {
     put(P2.tail, R.tailBase, this.tailRot(p, R.lean, back), { sx: tk / Math.sqrt(curl), sy: tk * curl, rimColor: sil?.tailRim, counter: 'outer', srcRim: 0, bend: p.tailBend }); // The body hides local lights. A backlight sees the plume.
     if (front) for (const A of [R.armF, R.armN]) armCastTail(A, A === R.armN ? rk : rkF, this.tailRot(p, R.lean, back), tk / Math.sqrt(curl), tk * curl);
     const hk = this.headK, ex = exprOf(p);
-    const hand = (finger: number, curl = 0, pad = 0) => pad && P2.paw ?
-      st.redraw(92, 88, 24, 44, this.res, c => paintPaw(c, this.spec.fur, finger, curl, pad), 0, [this, finger, curl, pad])
-      : !finger && !curl ? P2.paw : finger === 1 || !P2.paw ? P2.pawPoint :
-      st.redraw(84, 48, 18, 24, this.res, c => paintPaw(c, this.spec.fur, finger, curl), 0, [this, finger, curl]);
-    const pawN = hand(fingerOut(p.pointN), p.armN.curl, p.touchN?.pad);
-    const pawF = hand(fingerOut(p.pointF), p.armF.curl, (p.touchF?.pad ?? 0)*(front && !p.armF.across ? -1 : 1));
+    const hand = (finger: number, curl = 0, pad = 0, hold = 0) => {
+      if (!P2.paw) return P2.pawPoint;
+      // Ease the grip away as the index extends into a pointing pose.
+      hold *= 1 - finger;
+      if (pad) return st.redraw(92, 88, 24, 44, this.res, c => paintPaw(c, this.spec.fur, finger, curl, pad), 0, [this, finger, curl, pad]);
+      if (!hold) {
+        if (!finger && !curl) return P2.paw;
+        if (finger === 1) return P2.pawPoint;
+      }
+      return st.redraw(84, 48, 24, 24, this.res, c => paintPaw(c, this.spec.fur, finger, curl, 0, hold), 0, [this, finger, curl, hold]);
+    };
+    const hold = o.hold ? (o.holdWeight ?? 1) : 0;
+    const pawN = hand(fingerOut(p.pointN), p.armN.curl, p.touchN?.pad, hold);
+    const padF = (p.touchF?.pad ?? 0) * (front && !p.armF.across ? -1 : 1);
+    const pawF = hand(fingerOut(p.pointF), p.armF.curl, padF, o.holdBoth ? hold : 0);
     // Reflections ride the iris. Paint them inside its clip and the socket
     // so both the glance and the closing lid carry them out of sight.
     const catchlight: EyeLight | undefined = !sources ? undefined : (c, iris, dx, dy) => {

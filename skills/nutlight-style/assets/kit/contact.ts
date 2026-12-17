@@ -616,15 +616,16 @@ export function grasp(
       prop.pivot[1] -= shift * edge.normal[1];
     }
   }
+  const k = Math.max(0, Math.min(1, weight));
   const opts: SqDrawOpts = {
     ...o,
     hold: art,
+    holdWeight: k,
     holdBoth: !!other,
     holdScale: scale,
     holdRot: angle * (o.face ?? 1),
     holdAt: actor.local(...origin, ...prop.pivot, o),
   };
-  const k = Math.max(0, Math.min(1, weight));
   // A grip on each side of a panel leaves both elbows outside the
   // wrists. Use the handles at rest, so tilting it past vertical
   // never flips the hinges in the middle of a carry.
