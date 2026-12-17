@@ -86,6 +86,14 @@ abstract class InstBatch {
     this.scene.add(mesh);
   }
   get full() { return this.count >= this.capacity; }
+  /** Move a short run into a larger buffer before either is drawn.
+   * A bend in the first few instances changes the whole draw range. */
+  take(small: InstBatch) {
+    this.data.set(small.data.subarray(0, small.count * small.stride));
+    this.geo.setDrawRange(small.geo.drawRange.start, small.geo.drawRange.count);
+    this.count = small.count;
+    small.count = 0;
+  }
   /** Index of the next instance's first float. */
   next() { return this.count++ * this.stride; }
   flush(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget | null) {
@@ -473,6 +481,12 @@ export class RibbonBatch {
     const mesh = new THREE.Mesh(this.geo, this.mat);
     mesh.frustumCulled = false;
     this.scene.add(mesh);
+  }
+  take(small: RibbonBatch) {
+    this.data.set(small.data.subarray(0, small.nv * RIB_STRIDE));
+    this.idx.set(small.idx.subarray(0, small.ni));
+    this.nv = small.nv; this.ni = small.ni;
+    small.nv = 0; small.ni = 0;
   }
   room(nv: number) { return this.nv + nv <= this.capV && this.ni + (nv - 2) * 3 <= this.idx.length; }
   flush(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget | null) {

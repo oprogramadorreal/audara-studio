@@ -202,8 +202,13 @@ export interface SkyOpts {
 }
 
 // Shared GPU pools: one scene renders at a time (a crossfade renders its scenes one after the other).
-type Pools = { sprites: SpriteBatch[]; marks: MarkBatch[]; lands: MarkBatch[]; few: MarkBatch[]; fewLands: MarkBatch[]; ribs: RibbonBatch[]; sky?: QuadPass; skyClip?: QuadPass; planet?: QuadPass; poly?: QuadPass; under?: QuadPass; mirror?: ReturnType<typeof reflectionPasses> };
-const POOLS: Pools = { sprites: [], marks: [], lands: [], few: [], fewLands: [], ribs: [] };
+type Pools = {
+  sprites: SpriteBatch[]; fewSprites: SpriteBatch[];
+  marks: MarkBatch[]; lands: MarkBatch[]; few: MarkBatch[]; fewLands: MarkBatch[];
+  ribs: RibbonBatch[]; fewRibs: RibbonBatch[];
+  sky?: QuadPass; skyClip?: QuadPass; planet?: QuadPass; poly?: QuadPass; under?: QuadPass; mirror?: ReturnType<typeof reflectionPasses>;
+};
+const POOLS: Pools = { sprites: [], fewSprites: [], marks: [], lands: [], few: [], fewLands: [], ribs: [], fewRibs: [] };
 // Only a transition that moves both plates needs a copy of the incoming
 // one. Reuse one linear HDR surface across overlapping scenes.
 let plate: THREE.WebGLRenderTarget | undefined;
@@ -227,6 +232,10 @@ const RUN_MAX = 512, RUN_SLACK = 0.004;
  * batches are this small, and a run that outgrows one moves to a full-size batch (Stage.grown). A hundred lamps far
  * off so keep a few kB of buffers for the session, where a full-size batch each kept tens of MB. */
 const RUN_FEW = 16;
+// A page of paws between other textures and a line between two
+// pictures rarely need thousands of slots. Keep the short runs small,
+// move longer ones into full buffers without splitting a draw call.
+const FEW_SPRITES = 64, FEW_RIBS = 512, RIBS = 16384;
 
 /** The most a depth alone hazes a thing: a far form keeps a little of its own values (a face and a shadow side). */
 export const HAZE_FAR = 0.92;
@@ -271,6 +280,7 @@ export class Stage implements ArtOwner {
   private frameOut: THREE.WebGLRenderTarget | null = null;
   private bounds: [number, number] = [W, H];
   private renderer: THREE.WebGLRenderer;
+  private fsi = 0; private fri = 0;
   private si = 0; private mi = 0; private ri = 0; private li = 0; private fi = 0; private fli = 0;
   private cur: { kind: 'sprite'; b: SpriteBatch; tex: THREE.Texture } | { kind: 'mark'; b: MarkBatch | null; lb: MarkBatch | null; L: [number, number] } | { kind: 'ribbon'; b: RibbonBatch } | null = null;
   /** the marks waiting in a run that holds landing light (landBatch), nine numbers each: the box on screen (x0, y0,
@@ -405,6 +415,7 @@ export class Stage implements ArtOwner {
     this.bounds[0] = W; this.bounds[1] = H;
     setArtOwner(this); // art baked lazily in render() is this scene's too
     this.touch();
+    this.fsi = 0; this.fri = 0;
     this.si = 0; this.mi = 0; this.ri = 0; this.li = 0; this.fi = 0; this.fli = 0; this.cur = null;
     this.rn = 0; this.rfull = false;
     this.waiting.clear();
@@ -617,12 +628,26 @@ export class Stage implements ArtOwner {
   }
   private spriteBatch(tex: THREE.Texture, srcMode: number): SpriteBatch {
     const c = this.cur;
-    if (c && c.kind === 'sprite' && c.tex === tex && !c.b.full) return c.b;
+    if (c && c.kind === 'sprite' && c.tex === tex) {
+      if (!c.b.full) return c.b;
+      if (c.b.capacity === FEW_SPRITES) {
+        const big = POOLS.sprites[this.si] ??= new SpriteBatch(1024);
+        this.si++; this.fsi--;
+        big.take(c.b);
+        big.setTexture(tex, srcMode);
+        return (c.b = big);
+      }
+    }
     this.flush();
-    const b = POOLS.sprites[this.si] ?? (POOLS.sprites[this.si] = new SpriteBatch(1024));
-    this.si++;
+    const b = POOLS.fewSprites[this.fsi] ??= new SpriteBatch(FEW_SPRITES);
+    this.fsi++;
     b.setTexture(tex, srcMode);
     this.cur = { kind: 'sprite', b, tex };
+    return b;
+  }
+  private shortMarks() {
+    const b = POOLS.few[this.fi] ??= new MarkBatch(RUN_FEW);
+    this.fi++;
     return b;
   }
   private markBatch(): MarkBatch {
@@ -633,13 +658,12 @@ export class Stage implements ArtOwner {
     if (c && c.kind === 'mark' && c.L[0] === Lx && c.L[1] === Ly && !this.rfull) {
       // (a run that has only landing light so far gets its batch of marks when the first one comes: a small one,
       // which gives way to a full-size one if the run goes on)
-      if (!c.b) { c.b = POOLS.few[this.fi] ?? (POOLS.few[this.fi] = new MarkBatch(RUN_FEW)); this.fi++; return c.b; }
+      if (!c.b) return (c.b = this.shortMarks());
       if (!c.b.full) return c.b;
       if (c.b.capacity === RUN_FEW) return (c.b = this.grown(c.b, false));
     }
     this.flush();
-    const b = POOLS.marks[this.mi] ?? (POOLS.marks[this.mi] = new MarkBatch(4096));
-    this.mi++;
+    const b = this.shortMarks();
     this.cur = { kind: 'mark', b, lb: null, L: [Lx, Ly] };
     return b;
   }
@@ -675,7 +699,7 @@ export class Stage implements ArtOwner {
     let big: MarkBatch;
     if (lands) { big = POOLS.lands[this.li] ?? (POOLS.lands[this.li] = new MarkBatch(256, true)); this.li++; this.fli--; }
     else { big = POOLS.marks[this.mi] ?? (POOLS.marks[this.mi] = new MarkBatch(4096)); this.mi++; this.fi--; }
-    big.data.set(b.data.subarray(0, b.count * b.stride)); big.count = b.count; b.count = 0;
+    big.take(b);
     return big;
   }
   /** Whether a landing light may join the run (landBatch), and if so its light counted over the marks it reaches. */
@@ -705,12 +729,35 @@ export class Stage implements ArtOwner {
     const R = this.run, j = this.rn++ * 9;
     R[j] = x - ex; R[j + 1] = y - ey; R[j + 2] = x + ex; R[j + 3] = y + ey; R[j + 4] = x; R[j + 5] = y; R[j + 6] = g; R[j + 7] = peak; R[j + 8] = 0;
   }
+  private longRibbons(nv: number) {
+    // One continuous curve cannot be split at a buffer boundary:
+    // that would introduce another pair of end caps.
+    let b = POOLS.ribs[this.ri];
+    if (!b || b.capV < nv) {
+      b?.dispose();
+      b = POOLS.ribs[this.ri] = new RibbonBatch(Math.max(RIBS, 2 ** Math.ceil(Math.log2(nv))));
+    }
+    this.ri++;
+    return b;
+  }
   private ribbonBatch(nv: number): RibbonBatch {
     const c = this.cur;
-    if (c && c.kind === 'ribbon' && c.b.room(nv)) return c.b;
+    if (c && c.kind === 'ribbon') {
+      if (c.b.room(nv)) return c.b;
+      if (c.b.capV === FEW_RIBS && c.b.nv + nv <= RIBS) {
+        const big = this.longRibbons(c.b.nv + nv);
+        big.take(c.b);
+        this.fri--;
+        return (c.b = big);
+      }
+    }
     this.flush();
-    const b = POOLS.ribs[this.ri] ?? (POOLS.ribs[this.ri] = new RibbonBatch(16384));
-    this.ri++;
+    let b: RibbonBatch;
+    if (nv > FEW_RIBS) b = this.longRibbons(nv);
+    else {
+      b = POOLS.fewRibs[this.fri] ??= new RibbonBatch(FEW_RIBS);
+      this.fri++;
+    }
     this.cur = { kind: 'ribbon', b };
     return b;
   }

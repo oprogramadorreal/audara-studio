@@ -624,13 +624,43 @@ try {
         st.begin(out).target(testRT);
         st.sprite(stripes, 30, 103, { screen: true, scale: 0.28 });
         st.sprite(stripes, 85, 103, { screen: true, scale: 0.28, bend });
-        st.sprite(stripes, 129, 110, { screen: true, scale: 0.28 });
+        const count = bend === 0.41 ? 70 : 3;
+        for (let i = 2; i < count; i++) st.sprite(stripes, 129, 110, { screen: true, scale: 0.28 });
         st.end();
         const { calls, triangles } = renderer.info.render;
-        if (calls !== 1 || triangles !== 6 * (bend ? SPRITE_ROWS : 1)) {
+        if (calls !== 1 || triangles !== 2 * count * (bend ? SPRITE_ROWS : 1)) {
           throw Error('sprite batch changed ' + [bend, calls, triangles]);
         }
       }
+      // Cross all three short-buffer boundaries. Compare every pixel
+      // with the same art sent in short runs, including a bend in
+      // the first group, and lines with their own sets of indices.
+      const runs = (split: boolean) => {
+        st.begin(out).target(testRT);
+        renderer.info.autoReset = false;
+        renderer.info.reset();
+        const draw = (n: number, body: (i: number) => void) => {
+          for (let i = 0; i < n; i++) {
+            if (split && i % 9 === 0) st.flush();
+            body(i);
+          }
+        };
+        draw(75, (i) => {
+          st.sprite(stripes, 10 + 14 * (i % 11), 17 + 12 * Math.floor(i / 11), {
+            screen: true, scale: 0.06, bend: i % 9 === 0 ? 0.44 : 0, anchor: [0.5, 0.5],
+          });
+        });
+        draw(34, (i) => st.disc(8 + 4 * i, 101, 5, i % 2 ? '#ff6633' : '#ddddee', { screen: true }));
+        draw(140, (i) => st.line([[i + 7, 116], [i + 19, 149]], 1.25, '#a0f0ee', { screen: true, alpha: 0.8 }));
+        st.end();
+        renderer.info.autoReset = true;
+        if (!split && renderer.info.render.calls !== 3) throw Error('split a growing batch');
+        const a = new Uint16Array(testRT.width * testRT.height * 4);
+        renderer.readRenderTargetPixels(testRT, 0, 0, testRT.width, testRT.height, a);
+        return a;
+      };
+      const short = runs(true), long = runs(false);
+      if (!short.some(Boolean) || short.some((pixel, i) => pixel !== long[i])) throw Error('lost ink while growing');
       testRT.dispose();
       // Put a bright blue card between the sleeves and palms. It
       // should be visible in the middle, never through either wrist.
