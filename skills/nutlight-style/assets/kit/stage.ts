@@ -303,10 +303,16 @@ export class Stage implements ArtOwner {
   // changes earlier draws. Reuse one surface per simultaneous drawing instead.
   private drawings = new Map<string, { next: number; ready: number; slots: Art[] }>();
   private inputs = new WeakMap<Art, readonly unknown[]>();
+  // Paired sleeves share a canvas. Don't queue drawings into its two
+  // clipped cells off screen. Some canvas backends coalesce commands
+  // across samples and then round the next visible gradient differently.
+  private waiting = new Map<THREE.Texture, (() => void)[]>();
   /** An optional list of all the painter's inputs skips an identical
    * repaint. Only compare the last use of this slot. No rounding a turn
    * or sharing a pending drawing between two actors. Pair parts
-   * used twice, such as sleeves, to share the canvas and upload. */
+   * used twice, such as sleeves, to share the canvas and upload.
+   * Submit the pair together, before drawing either sprite. Both painters
+   * run on the first visible use, so capture their inputs by value. */
   redraw(w: number, h: number, x: number, y: number, res: number, paint: (c: CanvasRenderingContext2D) => void, rim?: number, inputs?: readonly unknown[], pair = false): Art {
     const key = [w, h, res, pair].join('/');
     let pool = this.drawings.get(key);
@@ -327,13 +333,23 @@ export class Stage implements ArtOwner {
         return a;
       }
     }
-    this.inputs.delete(a);
     a.ax = x / w; a.ay = y / h; a.rim = rim;
+    this.inputs.delete(a);
+    if (pair) {
+      let q = this.waiting.get(a.tex);
+      if (!q) this.waiting.set(a.tex, q = []);
+      q.push(() => this.repaint(a, x, y, res, paint, inputs, idx & 1));
+    } else this.repaint(a, x, y, res, paint, inputs);
+    return a;
+  }
+  private repaint(a: Art, x: number, y: number, res: number, paint: (c: CanvasRenderingContext2D) => void, inputs?: readonly unknown[], cell?: number) {
+    const h = a.h;
+    const pair = cell !== undefined;
     const cv = a.tex.image as HTMLCanvasElement, c = cv.getContext('2d')!;
     const stride = cv.width / ((pair ? 2 : 1) * res * SCALE);
     c.save();
     if (pair) {
-      if (idx & 1) c.translate(stride, 0);
+      if (cell) c.translate(stride, 0);
       c.beginPath(); c.rect(0, 0, stride, h + 2 * a.pad + 1); c.clip();
     }
     c.clearRect(-1, -1, stride + 2, h + 2 * a.pad + 2);
@@ -341,7 +357,6 @@ export class Stage implements ArtOwner {
     try { paint(c); } finally { c.restore(); }
     if (inputs) this.inputs.set(a, inputs.slice());
     a.tex.needsUpdate = true;
-    return a;
   }
   /** (called by bake / Atlas) a texture this stage's scene made */
   own(tex: THREE.Texture | THREE.WebGLRenderTarget, texels: number) {
@@ -359,6 +374,7 @@ export class Stage implements ArtOwner {
     if (!this.disposed) BUDGET.texels -= this.texels;
     this.strip?.dispose();
     this.drawings.clear();
+    this.waiting.clear();
     this.disposed = true;
     const i = LRU.indexOf(this); if (i >= 0) LRU.splice(i, 1);
     if (LIVE.get(this.ctx.id) === this) LIVE.delete(this.ctx.id);
@@ -391,6 +407,7 @@ export class Stage implements ArtOwner {
     this.touch();
     this.si = 0; this.mi = 0; this.ri = 0; this.li = 0; this.fi = 0; this.fli = 0; this.cur = null;
     this.rn = 0; this.rfull = false;
+    this.waiting.clear();
     for (const pool of this.drawings.values()) pool.next = 0;
     this.lit.length = 0;
     this.prepare();
@@ -713,6 +730,13 @@ export class Stage implements ArtOwner {
     const bend = o.bend ?? 0, R = (Math.abs(hx) + Math.abs(hy)) * (1 + Math.min(1.5, Math.abs(bend)));
     if (px + R < -2 || px - R > this.bounds[0] + 2 || py + R < -2 || py - R > this.bounds[1] + 2) return; // off screen
     if (this.culledByClip(px, py, R, o)) return;
+    if (this.waiting.size) {
+      const q = this.waiting.get(a.tex);
+      if (q) {
+        for (const draw of q) draw();
+        this.waiting.delete(a.tex);
+      }
+    }
     if (a.data && a.data.bays && rot === 0 && bend === 0 && !o.screen && !o.crop && this.lit.length < 64) this.lit.push({ art: a, x, y, sx, sy, ax: axn, ay: ayn, depth: d });
     let u0 = a.u0, v0 = a.v0, u1 = a.u1, v1 = a.v1;
     let qx = hx, qy = hy, ox = 0, oy = 0;

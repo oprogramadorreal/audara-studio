@@ -238,6 +238,10 @@ try {
           [v],
           true
         );
+      st.begin(out);
+      for (const art of [cell(12), cell(24)]) st.sprite(art, -5000, -5000);
+      st.end();
+      if (paints !== 0) throw Error('painted culled cells');
       for (const sequence of [
         [50, 100, 150, 200],
         [50, 250],
@@ -245,6 +249,8 @@ try {
       ]) {
         st.begin(out);
         const tiles = sequence.map(cell);
+        // See only the second sprite of each pair. Both cells are ready.
+        for (let i = 1; i < tiles.length; i += 2) st.sprite(tiles[i], 0, 0);
         if (tiles[0].tex !== tiles[1].tex || (tiles[2] && tiles[2].tex === tiles[0].tex))
           throw Error('expected two sleeves per page');
         for (const [i, tile] of tiles.entries()) {
