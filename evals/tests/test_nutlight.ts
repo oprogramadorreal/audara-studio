@@ -1877,6 +1877,33 @@ if (project) {
     }
     assert.ok(rubbed>0);
   }
+  // Dropping one wrist before the other used to catch a curled
+  // fingertip, even with a clear space between the paw centres.
+  const small = new Squirrel({ ...CAST.amber, slim: .80 });
+  for (const face of [1, -1]) for (const lean of [-.32, .22]) for (let i = 0; i <= 60; i++) {
+    const p = { ...POSE.stand, lean, turn: 1,
+      armN: { ...POSE.stand.armN, relax: 1 },
+      armF: { ...POSE.stand.armF, relax: i / 60 },
+    };
+    const o = { view: 'front', face };
+    assert.deepEqual(checkHands(small.bounds(0, 0, p, o)), []);
+    assert.deepEqual(checkArms(small.joints(0, 0, p, o)), []);
+  }
+  // A short, half-open gesture can come closer to the jaw than
+  // full extension. Follow the whole arc, including a tilted head.
+  for (const face of [1, -1]) for (const [x, y, lean, head] of [[58, -160, .068, -.175], [155, -275, .296, .213]]) {
+    const s = new Squirrel({ ...CAST.amber, slim: 1.17, head: 1.15 });
+    const o = { view: 'front', face };
+    const p = { ...POSE.stand, lean, head, turn: 1, armF: { ...POSE.stand.armF, across: true } };
+    let last;
+    for (let i = 0; i <= 180; i++) {
+      const q = s.indicate(0, 0, face * x, y, o, p, i / 180, { arm: 'F' });
+      const j = s.joints(0, 0, q, o);
+      assert.deepEqual(checkHands(s.bounds(0, 0, q, o)), [], 'near sign ' + [x, face, i]);
+      assert.deepEqual(checkArms(j, last), []);
+      last = j;
+    }
+  }
   // The arm clears the resting paw before straightening across the
   // chest. Check the entire stroke, both hands, including a deep lean.
   assert.deepEqual(checkHands([{name:'pawF',a:[2,9],r:2},{name:'tipN',a:[2,8],r:1}]),
