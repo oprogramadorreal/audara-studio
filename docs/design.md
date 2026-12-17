@@ -1712,8 +1712,8 @@ audara-studio/
     ├── youtube-package/             # SKILL.md, references, scripts (youtube.ts, yellow_pixel.py), assets/yellow-pixel/
     ├── shorts/                      # SKILL.md, references (cut, captions), scripts/shorts.ts
     ├── social-package/              # SKILL.md, references/platforms.md, scripts/social.ts
-    └── nutlight-style/              # SKILL.md, references (look, motion, music, 16-bit), assets: reference
-                                     # images, the code kit (copied into src/nutlight/), cast sheets and examples
+    └── nutlight-style/              # SKILL.md, references (look, motion, music, 16-bit), scripts/setup.ts,
+                                     # assets (reference images, code kit, cast sheet and examples)
 ```
 
 `soundtrack` always ends with the same output, whichever path it takes: audio files plus `data/*.json` in

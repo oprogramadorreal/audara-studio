@@ -111,8 +111,10 @@ with real depth (ns-23), ideas alone (ns-05), a prompt alone
 (ns-09), the music alone (ns-07), its 16-bit version (ns-21) and a note inside a project whose `docs/STYLE.md` names it (ns-08, which a
 session learns only from the project's files: a probe of discovery, since a run stops at the load and its
 fixture has no cast or references; ns-new-subject's third turn tests the later session's work). Its near-misses ask for squirrels, cute animals, a glowing
-night look, 16-bit pixel art (ns-22), real depth in a history cartoon (ns-24) or another channel's style without naming it. The skill has no scripts, so, as with video-ideas,
-its use can't be seen on Codex and its Codex near-misses fail on the load.
+night look, 16-bit pixel art (ns-22), real depth in a history cartoon (ns-24) or another channel's style without naming it.
+The script signal is `nutlight-style/scripts/setup.ts`. It covers project setup. Ideas, sound and
+edits on an existing copy can use the style without it, so read the load rate too. Trigger runs
+from before the setup script used the load alone for Codex near-misses.
 
 devlog's set asks to build something with a video about it in view, now or later, in sixteen requests: six in
 Portuguese, eight that aren't games (simulations, fractal explorers, a black hole, a flock), six with none of the
@@ -132,7 +134,7 @@ dl-08 are the same project, building and filming; on Fable at xhigh, dl-08 loads
 runs on 0.15.0, once by a Skill call and three times by reading its SKILL.md for the log's conventions, with
 no devlog work begun. A run building an explorer may read devlog's SKILL.md or
 `references/rerun.md` while it browses the skills, and a read of SKILL.md counts as a load. It has no scripts,
-so, as with video-ideas and nutlight-style, its use can't be seen on Codex and its Codex near-misses fail on the
+so, as with video-ideas, its use can't be seen on Codex and its Codex near-misses fail on the
 load.
 
 A request passes when the skill loads in at least half its runs (or, for a near-miss, in fewer than
