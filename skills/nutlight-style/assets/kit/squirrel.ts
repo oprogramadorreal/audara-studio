@@ -2337,7 +2337,7 @@ function paintEarShade(c: C2, f: FurPalette) {
 function paintEar(c: C2, f: FurPalette, far: boolean) {
   const T = furTones(f);
   const outer = new Path2D(
-    'M-24 6 C-41 -24 -28 -60 -9 -90 L-8 -96 L-6 -92 Q0 -101 -2 -103 C24 -85 48 -35 24 6 Q0 14 -24 6Z'
+    'M-24 6 C-41 -24 -28 -60 -9 -90 L-8 -93 L-6.8 -91 Q-2 -98 -1.9 -101 Q-1.8 -104 1 -102 C24 -84 48 -35 24 6 Q0 14 -24 6Z'
   );
   c.fillStyle = T.mid;
   c.fill(outer);
@@ -2346,9 +2346,9 @@ function paintEar(c: C2, f: FurPalette, far: boolean) {
   gradL(c, -24, -93, 30, -6, [[0, T.rim], [.44, T.mid], [.81, T.plane], [1, T.crease]]);
   if (far) {
     gradL(c, -21, -79, 38, -36, [[0, T.mid], [.33, T.lit], [1, T.rim]]);
-    c.clip(new Path2D('M1 -99 Q-14 -72 -12 8 L36 9 L38 -67 L9 -94 L4 -97Z'));
+    c.clip(new Path2D('M2 -96 Q-13 -71 -12 8 L36 9 L38 -49 Q28 -74 2 -96Z'));
     gradL(c, 0, -98, 0, -10, [
-      [0, mixs(f.earFold, f.lid, .11)], [.61, mixs(f.earFold, f.ear, .51)], [1, f.earFold],
+      [0, mixs(f.earFold, f.lid, .32)], [.61, mixs(f.earFold, f.ear, .51)], [1, f.earFold],
     ]);
   } else {
     c.fillStyle = css(T.rim, .72);
@@ -3060,16 +3060,16 @@ function paintThighFront(c: C2, f: FurPalette, slim: number, turn = 0) {
     c.fillStyle = css(f.light, 0.95 * (1 - Math.abs(turn)));
     c.fill(new Path2D('M130 -76 Q130 -52 120 -45 Q128 -56 128 -80Z'));
     if (roll) {
-      crescent(c, outside(shape), css(T.crease, 0.44 * roll), 3.7, -5.4);
-      crescent(c, outside(shape), css(T.rim, 0.59 * roll), 1.4, 1.9);
+      crescent(c, outside(shape), css(T.crease, 0.41 * roll), 3.7, -5.4);
+      crescent(c, outside(shape), css(T.rim, 0.42 * roll), 1.4, 1.9);
     }
     const ink = digitTone(f);
     const inner = c.createLinearGradient(0, -112, 0, -23);
-    inner.addColorStop(0, css(ink, 0.12 + 0.71 * roll));
-    inner.addColorStop(0.46, css(ink, 0.14 + 0.56 * away + 0.73 * roll));
-    inner.addColorStop(1, css(ink, 0.16 + 0.71 * away + 0.78 * roll));
+    inner.addColorStop(0, css(ink, 0.12 + 0.48 * roll));
+    inner.addColorStop(0.46, css(ink, 0.14 + 0.41 * away + 0.51 * roll));
+    inner.addColorStop(1, css(ink, 0.16 + 0.65 * away + 0.68 * roll));
     c.strokeStyle = inner;
-    c.lineWidth = 1.2 + 1.19 * Math.abs(turn);
+    c.lineWidth = 1.2 + .98 * Math.abs(turn);
     c.stroke(shape);
   });
 }
@@ -3363,7 +3363,7 @@ function paintTail(c: C2, f: FurPalette, darkTip: SquirrelSpec['darkTip'] = fals
     band('M293 121 C253 42 129 56 130 152 C131 233 247 344 42 450 H354V-20Z',
       mixs(honey, russet, .42), mixs(russet, inner, .75), 113, 431);
     band('M260 86 C196 39 112 93 133 181 C112.7 94 196 40 260 86Z',
-      mixs(russet, umber, .67), mixs(russet, deep, .42), 67, 176);
+      mixs(russet, umber, .55), mixs(russet, deep, .41), 67, 176);
     band('M147 212 C119 76 274 69 274 177 C274 239 215 273 191 233 L231 343 L202 463 H62 C242 373 161 277 147 212Z',
       mixs(honey, dark, .7), mixs(deep, russet, .32), 129, 403);
     band('M182 204 C204 318 170 394 53 448 H238 L247 314Z',
@@ -3870,10 +3870,10 @@ function paintSleeve(
     const ink = digitTone(f);
     border.addColorStop(0, mixs(mixs(T.mid, T.crease, .42), T.rim, litSide));
     border.addColorStop(.39, mixs(T.plane, out < 0 ? ink : T.rim, .58 * profile));
-    border.addColorStop(.61, mixs(T.crease, ink, front ? .74 - .66 * tucked + .52 * profile + .31 * shadeSide : .38));
-    border.addColorStop(.84, mixs(T.crease, ink, .27 - .25 * tucked + .77 * profile + .11 * shadeSide));
+    border.addColorStop(.61, mixs(T.crease, ink, front ? .74 - .66 * tucked + .54 * profile + .04 * shadeSide : .38));
+    border.addColorStop(.84, mixs(T.crease, ink, .27 - .25 * tucked + .58 * profile - .18 * shadeSide));
     border.addColorStop(.97, mixs(T.plane, ink, .69 * profile));
-    border.addColorStop(1, mixs(T.mid, ink, .61 * profile + .27 * shadeSide));
+    border.addColorStop(1, mixs(T.mid, ink, .61 * profile - .12 * shadeSide));
     // Paint the opaque base directly. Filling a gradient rectangle
     // through this clip can compile a new GPU pipeline mid-gesture
     // when the outline starts folding back over itself.
@@ -3881,7 +3881,7 @@ function paintSleeve(
     c.fill(hull);
     c.clip(hull);
     c.save();
-    c.clip(limbShape(knots, 0, m, front ? 1.43 - 1.06 * tucked + 1.76 * litSide + .91 * shadeSide : 1.14));
+    c.clip(limbShape(knots, 0, m, front ? 1.43 - 1.06 * tucked + 1.36 * litSide + .4 * shadeSide : 1.14));
     // Start at the centre and hold the colour for six units. A
     // nonzero inner radius can stall the browser's GPU rasterizer
     // the first time this gradient meets a tightly folded clip.
