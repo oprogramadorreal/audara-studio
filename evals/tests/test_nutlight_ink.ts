@@ -91,6 +91,44 @@ try {
       paintValley(c, 96, 48, R, { relief: w });
     }
   });
+  // Centre the camera on the two pitch circles at their tangent.
+  // The gap between teeth stays narrow throughout the turn, including
+  // a reversal and a large wheel driven by a much smaller one.
+  await page.evaluate(async () => {
+    const N = await import('/src/nutlight/index.ts'), R = N.rig('city');
+    const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const w = c.canvas.width = 96, h = c.canvas.height = 154;
+    for (const [n,m,line] of [[6,39,-1.61],[17,12,.43],[9,9,2.32]]) {
+      const x = Math.cos(line), y = Math.sin(line);
+      const pair = N.gearPair([-n*x,-n*y],[m*x,m*y],n,m);
+      const paint = (wheel,theta) => {
+        c.resetTransform();
+        c.clearRect(0,0,w,h);
+        c.translate(w/2,h/2);
+        c.scale(16,16);
+        c.rotate(-line);
+        c.translate(...wheel.center);
+        c.rotate(theta);
+        N.paintGear(c,R,wheel);
+        return c.getImageData(0,0,w,h).data;
+      };
+      for (let i=0; i<42; i++) {
+        const angle = Math.sin(.35*i)*2;
+        const a = paint(pair.first,angle), b = paint(pair.second,pair.follow(angle));
+        let nearest = w;
+        for (let j=0; j<h; j++) {
+          let end = -1, start = w;
+          for (let k=0; k<w; k++) {
+            const p = (j*w+k)*4+3;
+            if (a[p]>=142) end = k;
+            if (b[p]>=142) start = Math.min(start,k);
+          }
+          if (end >= 0 && start < w) nearest = Math.min(nearest,start-end-1);
+        }
+        if (nearest < 0 || nearest > 5) throw Error('gears out of mesh '+[n,m,i,nearest]);
+      }
+    }
+  });
   // Changing the service bay can change its lights. It should
   // leave anchors on the windows and terraces in the same place.
   await page.evaluate(async () => {

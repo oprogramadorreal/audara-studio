@@ -517,7 +517,9 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   not outshine it; `mist` lays the air at a far thing's foot. `paintBalcony`,
   `paintArches` (`style`), `paintArchWall` (`slots`), `paintSpire` (choose a `roof` of `'needle'`, `'terrace'` or `'lantern'`), `hazeOf`;
   `paintInterior` (a lit cut-open room) and `paintSlabEdge`; machines: `paintCrate`, `paintConveyor` +
-  `conveyorDashes`, `paintPress` + `paintPressRam`, `paintMoldShelf`, `paintGear`.
+  `conveyorDashes`, `paintPress` + `paintPressRam`, `paintMoldShelf`, `paintGear`. For two meshing wheels use
+  `const pair = gearPair([x,y],[u,v],16,21)`. Bake each once with `paintGear(c,R,pair.first)` or `pair.second`,
+  allowing `.r` on all sides. Place each at its `.center`. Give the first sprite angle `a`, the second `pair.follow(a)`.
 - Posts, frames and rafters share `paintBeam(c,R,a,b,width,{pins:true})`. The ends stop at `a` and `b`.
   Starting at the left eave, try `const roof = {peak:.4, drop:30, back:[-90,-32] as Pt}`. Clip with
   `c.clip(gable(420,140,roof).cut(240))`, paint the room up to the peak, then restore the context

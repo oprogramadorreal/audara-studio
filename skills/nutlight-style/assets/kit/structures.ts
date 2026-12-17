@@ -1312,17 +1312,47 @@ export function paintMoldShelf(c: C2, R: Rig, w: number, h: number, o: { rows?: 
   for (const x of [0, w - 7]) { c.fillStyle = mixs(k.wood, k.woodDark, 0.45); c.fillRect(x, 0, 7, h); c.fillStyle = css(k.beamLit, 0.4); c.fillRect((x === 0) === right ? x + 5.5 : x, 0, 1.5, h); }
   c.fillStyle = mixs(k.wood, k.woodDark, 0.3); c.fillRect(0, 0, w, 5); c.fillStyle = css(k.beamLit, 0.5); c.fillRect(0, 0, w, 1.5);
 }
+export interface Cog {
+  center: Pt;
+  n: number;
+  /** Tip and root radii. Leave room for r on all sides of the bake. */
+  r: number;
+  root: number;
+}
+
+/** Mesh two illustrated gears on fixed axles. Bake each wheel once
+ * with paintGear. Send the first wheel's angle to follow each frame.
+ * The second turns with the correct sign, speed and tooth phase. */
+export function gearPair(a: Pt, b: Pt, n = 12, m = n) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], distance = Math.hypot(dx, dy);
+  if (!(distance > 0 && Number.isFinite(distance))) throw Error('Place the two gear centres apart');
+  if (!(Number.isInteger(n) && Number.isInteger(m) && Math.min(n, m) >= 6)) throw Error('Use whole counts of six or more teeth');
+  // The pitch circles touch. Keep the same tooth depth on both
+  // wheels with a little room in the valley for the passing tip.
+  const unit = distance / (n + m), line = Math.atan2(dy, dx);
+  const cog = (center: Pt, count: number): Cog => ({ center, n: count, r: unit * (count + .75), root: unit * (count - .9) });
+  return {
+    first: cog(a, n), second: cog(b, m),
+    // A tip sits at 3/4 pitch, a valley at 1/4. At the bearing
+    // between the axles their phases always sum to a whole pitch.
+    follow: (angle: number) => line + Math.PI + (line - angle) * (n / m),
+  };
+}
+
 /** A cog of radius r with n teeth, origin its centre (spin it live: st.sprite(art, x, y, { rot: t * w })). Its shading
  * is in rings, the same all the way round, so it holds as the cog turns; the holes in its web show the turning. */
-export function paintGear(c: C2, R: Rig, r: number, o: { n?: number; col?: string } = {}) {
-  const k = R.c, n = o.n ?? 12, col = o.col ?? k.metal, dark = mixs(col, k.rackGroove, 0.45), lit = k.metalLit;
+export function paintGear(c: C2, R: Rig, size: number | Cog, o: { n?: number; col?: string } = {}) {
+  const gear = typeof size === 'number' ? undefined : size;
+  const r = typeof size === 'number' ? size : size.r, root = gear?.root ?? r * .84;
+  const k = R.c, n = gear?.n ?? o.n ?? 12, col = o.col ?? k.metal, dark = mixs(col, k.rackGroove, 0.45), lit = k.metalLit;
   // the teeth: flat tips, flanks that slant (a tooth a little wider at its root than the gap beside it)
   const p = new Path2D(), da = TAU / (n * 2), tipIn = da * 0.14, rootIn = da * 0.1;
-  for (let i = 0; i < n * 2; i++) { const a0 = i * da, tip = i % 2 === 1, s = tip ? tipIn : rootIn; p.arc(0, 0, tip ? r : r * 0.84, a0 + s, a0 + da - s); }
+  for (let i = 0; i < n * 2; i++) { const a0 = i * da, tip = i % 2 === 1, s = tip ? tipIn : rootIn; p.arc(0, 0, tip ? r : root, a0 + s, a0 + da - s); }
   p.closePath();
   c.fillStyle = rgrad(c, 0, 0, r, [[0.6, mixs(col, lit, 0.12)], [0.84, col], [1, mixs(col, lit, 0.06)]]); c.fill(p);
+  if (gear) { c.save(); c.clip(p); }
   c.strokeStyle = css(k.rackGroove, 0.22); c.lineWidth = Math.max(1, r * 0.016); c.stroke(p);
-  c.strokeStyle = css(lit, 0.3); c.lineWidth = Math.max(1, r * 0.018); c.beginPath(); c.arc(0, 0, r * 0.8, 0, TAU); c.stroke();
+  c.strokeStyle = css(lit, 0.3); c.lineWidth = Math.max(1, r * 0.018); c.beginPath(); c.arc(0, 0, Math.min(r * .8, root * .96), 0, TAU); c.stroke();
   // the recess, the web with its holes, the hub and the shaft's hole
   c.fillStyle = dark; c.fill(ell(0, 0, r * 0.62, r * 0.62));
   c.fillStyle = rgrad(c, 0, 0, r * 0.5, [[0.3, mixs(col, lit, 0.14)], [1, mixs(col, k.rackGroove, 0.12)]]); c.fill(ell(0, 0, r * 0.5, r * 0.5));
@@ -1339,6 +1369,7 @@ export function paintGear(c: C2, R: Rig, r: number, o: { n?: number; col?: strin
   c.fillStyle = mixs(col, lit, 0.3); c.fill(ell(0, 0, r * 0.2, r * 0.2));
   c.strokeStyle = css(k.rackGroove, 0.5); c.lineWidth = Math.max(1, r * 0.02); c.beginPath(); c.arc(0, 0, r * 0.2, 0, TAU); c.stroke();
   c.fillStyle = mixs(col, k.rackGroove, 0.7); c.fill(ell(0, 0, r * 0.1, r * 0.1));
+  if (gear) c.restore();
 }
 
 // ------------------------------------------------------------------------------------------------------------
