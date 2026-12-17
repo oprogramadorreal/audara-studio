@@ -2005,22 +2005,25 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
   // The lit cheek is long in three-quarter view, wrapping round
   // behind the eye. The muzzle is shorter and catches more light.
   const sweep = smootherstep(.16, .62, ps);
-  const marking = clamp(creamCheeks);
+  // A full cream marking wraps under the cheek to meet the chin.
+  const marking = clamp(creamCheeks), full = smootherstep(.72, 1, marking);
   if (sweep) {
-    const cheek = new Path2D(), cx = L.cheekN[0] - 16;
+    const cheek = new Path2D(), cx = L.cheekN[0] - 16 - 7 * full;
     cheek.moveTo(G.nose.x, -39);
     cheek.bezierCurveTo(eyes[0]!.x + 19, -72 + G.drop, cx + 46, -86 + .31 * G.drop, cx + 16, -79);
-    cheek.quadraticCurveTo(cx + 3, -76, cx - 1, -69);
+    cheek.quadraticCurveTo(cx + 3, -76, cx - 1 - 3 * full, -69);
     cheek.quadraticCurveTo(cx + 4, -70, cx + 9, -69);
     cheek.quadraticCurveTo(cx - 2, -68, cx - 5, -56);
     cheek.quadraticCurveTo(cx - 1, -60, cx + 1, -58);
-    cheek.bezierCurveTo(cx - 3, -30, cx + 25, -8, 19, -6);
-    cheek.quadraticCurveTo(G.nose.x, -6, G.nose.x, -39);
-    c.save(); c.clip(cheek); c.globalAlpha *= sweep * lerp(.1, .945, clamp(marking / .72));
-    const wrap = Math.max(smootherstep(.75, .97, ps), smootherstep(.72, 1, marking));
-    const honey = mixs(T.lit, T.cream, .31 + .44 * wrap);
+    cheek.bezierCurveTo(cx - 3, -30, cx + 25, -8 + 11 * full, 19, -6 + 13 * full);
+    cheek.quadraticCurveTo(G.nose.x, -6 + 8 * full, G.nose.x, -39);
+    c.save(); c.clip(cheek); c.globalAlpha *= sweep * lerp(.1, .945 + .055 * full, clamp(marking / .72));
+    const wrap = Math.max(smootherstep(.75, .97, ps), full);
+    const honey = mixs(T.lit, T.cream, .31 + .44 * wrap + .25 * full);
     gradL(c, cx, -72, cx + 12, 1, [
-      [0, mixs(honey, T.creamPlane, .41 * wrap)], [.56, mixs(T.lit, T.cream, .19 + .69 * wrap)], [1, mixs(T.creamPlane, T.cream, .47 + .39 * wrap)],
+      [0, mixs(honey, T.creamPlane, .41 * wrap - .217 * full)],
+      [.56, mixs(T.lit, T.cream, .19 + .69 * wrap + .12 * full)],
+      [1, mixs(T.creamPlane, T.cream, .47 + .39 * wrap - .236 * full)],
     ]);
     c.restore();
   }
@@ -2092,7 +2095,7 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
   }
   // Shade the temple after the two edges of its cream patch meet.
   if (sweep) {
-    c.save(); c.globalAlpha *= sweep * .57;
+    c.save(); c.globalAlpha *= sweep * (.57 - .31 * full);
     const e = eyes[0]!;
     c.clip(nearPatch);
     gradL(c, 0, e.y - 44, 0, e.y + 31, [[0,css(T.creamPlane,.54)], [1,mixs(T.creamPlane,T.lit,.43)]]);
@@ -2107,7 +2110,7 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
     blush.moveTo(side-7,-76);
     blush.bezierCurveTo(e.x-e.rx-16,-86 + .36*G.drop, e.x-e.rx,-58 + G.drop,z,-63 + G.drop);
     blush.bezierCurveTo(e.x+8,-44 + .78*G.drop, side+18,-39 + .45*G.drop,side-7,-76);
-    c.save(); c.clip(blush); c.globalAlpha *= sweep * .19 * marking;
+    c.save(); c.clip(blush); c.globalAlpha *= sweep * .19 * marking * (1 - .89 * full);
     gradL(c,side,-67,z,-57,[
       [0,css(T.creamPlane,.35)], [.44,mixs(T.creamPlane,T.lit,.58)], [1,css(T.creamPlane,.29)]
     ]);
@@ -2117,7 +2120,7 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
   c.save(); c.clip(lower);
   gradE(c, G.nose.x - 9 * ps, -38, 73, 36,
     [[0, css(T.creamLit, lerp(.38,.96,sweep))], [1, css(T.creamLit, 0)]]);
-  crescent(c, outside(lower), mixs(T.cream, T.creamPlane, .51), 1.3 * ps, -6.35 - 1.25 * sweep);
+  crescent(c, outside(lower), mixs(T.cream, T.creamPlane, .51 - .226 * sweep * full), 1.3 * ps, -6.35 - 1.25 * sweep);
   c.restore();
   c.restore();
   // the nose, its small highlight on the upper side toward the light
@@ -2155,7 +2158,7 @@ function paintEyesAt(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, glas
     const pleased = smoothstep(.05, .6, ex.smile) * turnEye * (1 - down);
     const y = lerp(11, -2, smile);
     const apex = lerp(5, -11, smile);
-    const top = lerp(-28.9 + turnEye + 38 * heavy, y + apex, shut);
+    const top = lerp(-28.9 + turnEye + 3.4 * cheek * down + 38 * heavy, y + apex, shut);
     const bottom = lerp(26.68 + .23 * turnEye - 23 * lift - 17 * smootherstep(.24, .64, lift), y + apex, shut);
     const corner = lerp(6 + 7 * lift + 8 * heavy, y, shut);
     const w = lerp(29.91 - .61 * turnEye, 23, shut);
@@ -2196,9 +2199,11 @@ function paintEyesAt(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, glas
       // The cornea turns less than the iris. Let the light roll
       // in from the corner without pulling it along with a blink.
       const gy = dy - 15.21 + 6.19 * smootherstep(5, -10, dy);
-      const gx = dx + 9.17 - turnEye * (j ? 2.3 + .097 * dx : 5.62 + .17 * dx);
+      const gleam = j ? 0 : down * smootherstep(-4, 16, dx);
+      const gx = dx + 9.17 - turnEye * (j ? 2.3 + .097 * dx : 5.62 + .17 * dx) - 9.24 * gleam;
       const glint = softLimit(gx, (j ? 21.5 : 22.5) - .0215 * (gy + 1) ** 2, .8);
-      c.fillStyle = f.glint; c.fill(ell(glint, gy, 4.75 + (j ? 2.26 : .29) * turnEye - 1.36 * down, 4.73 + .72 * turnEye - 1.47 * down, .61));
+      c.fillStyle = f.glint; c.fill(ell(glint, gy, 4.75 + (j ? 2.26 : .29) * turnEye - 1.36 * down + 1.63 * gleam,
+        4.73 + .72 * turnEye - 1.47 * down - .64 * gleam, .61 - .13 * gleam));
       c.fillStyle = css(f.glint, .72 * turnEye * (1 - down));
       c.fill(ell(dx - 11, dy - 10, 4.04, 1.58, .59));
       c.restore(); c.restore();
@@ -2221,7 +2226,7 @@ function paintEyesAt(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, glas
       tip.quadraticCurveTo(w - 1.25, h - .3, w, h - 3);
       c.fill(tip); c.restore();
     }
-    const flick = (1.05 - .8 * pleased) * brow * (1 - shut) * (1 - .53 * profile);
+    const flick = (1.05 - .8 * pleased - .49 * down) * brow * (1 - shut) * (1 - .53 * profile);
     if (flick > 0) {
       c.save(); c.scale(inner, 1); c.translate(-w * .87, .52 * top + .48 * (corner + inner * slant));
       c.scale(flick, flick); c.fill(blade([-1, 4], [3, -2], [-10, -7], .27)); c.restore();
