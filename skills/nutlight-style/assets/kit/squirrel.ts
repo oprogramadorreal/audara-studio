@@ -2367,7 +2367,7 @@ function frontShape(slim: number, walk = 0, tuck = 0): Path2D {
 function frontCream(slim: number, quarter: number, vest = false) {
   // the cream: a teardrop from the throat, about 0.6 of the shoulders at the chest and near half the haunches at the
   // belly, down to the floor between the hind paws. Keep the side smooth where a lifted shoulder reveals it.
-  const edge: Pt[] = [[44, -240], [52, -216], [53, -205], [57, -188], [54, -191], [58, -174], [56, -177], [57, -156], [59, -136], [62, -119], [64, -100], [64, -72], [54, -37], [41, -12], [36, 9], [38, 30]];
+  const edge: Pt[] = [[40, -240], [45, -216], [48, -205], [54, -187], [51, -191], [56, -174], [54, -177], [56, -156], [59, -136], [62, -119], [65, -100], [65, -72], [58, -37], [47, -12], [42, 9], [43, 30]];
   // The belly rolls across the hidden leg. It is broad beneath the
   // chin and at the forepaws, then curves under toward the near foot.
   return smooth(slimX([...edge, ...edge.map(([x, y]) => [-x, y] as Pt).reverse()].map(([x, y]) => {
@@ -2422,14 +2422,19 @@ function paintFront(c: C2, f: FurPalette, slim: number, quarter = 0, walk = 0, v
   c.fillStyle = T.cream; c.fill(belly);
   c.save(); c.clip(belly);
   // its lit lobe (the middle, toward the light), its underside a crisp step down where it turns under to the floor
-  gradL(c, -13, -166, 0, 13, [[0, T.cream], [.47, mixs(T.cream, T.creamLit, .23)], [.75, mixs(T.cream, T.creamPlane, .16)], [1, mixs(T.creamPlane,f.deep,.085)]]);
+  gradL(c, -8, -184, 0, 11, [
+    [0, T.creamLit], [.22, T.cream],
+    [.51, mixs(T.cream, T.creamPlane, .17)],
+    [.75, mixs(T.cream, T.creamPlane, .21)],
+    [1, mixs(T.creamPlane, T.cream, .17)],
+  ]);
   c.save();
   c.clip(S([[-72,-255], [82,-256], [61,-207-14*quarter], [27,-192-13*quarter], [0,-180-11*quarter], [-59,-207-11*quarter]], .13));
-  gradL(c, 0, -231, 0, -178, [[0, T.creamPlane], [1, mixs(T.creamPlane, T.cream, .48)]]);
+  gradL(c, 0, -231, 0, -178, [[0, mixs(T.creamPlane,T.cream,.24)], [1, mixs(T.creamPlane, T.cream, .56)]]);
   c.restore();
-  c.fillStyle = css(T.creamPlane, .57 * (1 - .84 * quarter));
-  c.fill(new Path2D('M-111 -150 C-47 -88 -68 -18 0 -18 C68 -18 47 -88 111 -150 V48 H-111Z'));
-  c.fillStyle = css(T.creamLit, .64);
+  c.fillStyle = css(T.creamPlane, .42 * (1 - .84 * quarter));
+  c.fill(new Path2D('M-111 -150 C-47 -88 -76 -17 0 -17 C76 -17 47 -88 111 -150 V48 H-111Z'));
+  c.fillStyle = css(T.creamLit, .75);
   c.fill(S([[52, -213], [39, -155], [42, -165], [36, -133], [49, -151], [49, -141], [64, -177], [70, -215]], .35));
   c.fillStyle = css(T.creamLit, .23 * quarter); c.fill(ell(8 * quarter, -109, 57 * slim, 69));
   if (quarter) {
@@ -2465,7 +2470,7 @@ function armCastTint(f: FurPalette) {
     const chest: RGB = [0, 0, 0], knee: RGB = [0, 0, 0];
     for (let i = 0; i < 3; i++) {
       const mid = Math.max(.01, a[i]!);
-      chest[i] = clamp(.1 + .17 * b[i]! / mid + .73 * d[i]! / Math.max(.01, c[i]!), .35, 1);
+      chest[i] = clamp(.31 + .076 * b[i]! / mid + .614 * d[i]! / Math.max(.01, c[i]!), .35, .91);
       knee[i] = clamp(.975 * crease[i]! / mid + .01, .21, 1);
     }
     t = { chest, knee };
@@ -2777,23 +2782,23 @@ function paintThighFront(c: C2, f: FurPalette, slim: number, turn = 0) {
   frontThigh(slim, c, turn, (shape) => {
     c.clip(shape);
     gradL(c, 83 - 18 * roll, -122, 94 + 12 * roll, -1, [
-      [0, mixs(T.mid, T.lit, 0.56)],
-      [0.28, mixs(T.mid, T.plane, 0.31 * (1 - roll))],
-      [0.51, mixs(T.plane, T.mid, 0.19 + 0.79 * roll)],
-      [0.76, mixs(T.plane, T.crease, 0.42 - 0.42 * roll)],
-      [1, mixs(T.crease, T.plane, 0.66 * roll)],
+      [0, mixs(T.mid, T.lit, 0.12 + 0.44 * roll)],
+      [0.28, mixs(T.mid, T.plane, 0.45 * (1 - roll))],
+      [0.51, mixs(T.plane, T.mid, 0.66 + 0.32 * roll)],
+      [0.76, mixs(T.plane, T.crease, 0.32 - 0.32 * roll)],
+      [1, mixs(T.crease, T.plane, 0.16 + .5 * roll)],
     ]);
     const dark = new Path2D();
-    dark.moveTo(71 + 7 * roll, -21 + 22 * roll);
-    dark.bezierCurveTo(87 - 29 * roll, -43, 99 - 17 * roll, -83 - 15 * roll, 111 - 9 * roll, -86 - 6 * roll);
-    dark.bezierCurveTo(145 - 23 * roll, -72 - 21 * roll, 127 + 32 * roll, -13, 112 + 9 * roll, -13 + 23 * roll);
+    dark.moveTo(68 + 10 * roll, -21 + 22 * roll);
+    dark.bezierCurveTo(85 - 27 * roll, -43, 100 - 18 * roll, -73 - 25 * roll, 111 - 9 * roll, -75 - 17 * roll);
+    dark.bezierCurveTo(136 - 14 * roll, -62 - 31 * roll, 125 + 34 * roll, -13, 112 + 9 * roll, -13 + 23 * roll);
     dark.closePath();
     c.save();
     c.clip(dark);
     gradL(c, 101, -94, 95, -7, [
-      [0, css(T.crease, 0.15 + 0.11 * roll)],
-      [0.47, css(T.crease, 0.46)],
-      [1, css(T.crease, 0.71)],
+      [0, css(T.crease, 0.23 + 0.03 * roll)],
+      [0.47, css(T.crease, 0.42 + 0.04 * roll)],
+      [1, css(T.crease, 0.61 + 0.1 * roll)],
     ]);
     c.restore();
     if (away) {
@@ -2808,21 +2813,23 @@ function paintThighFront(c: C2, f: FurPalette, slim: number, turn = 0) {
       // Fade each colour here. Combining a gradient, curved clip
       // and globalAlpha can compile a new GPU raster pass on the
       // first stride with both knees turning.
-      c.fillStyle = css(f.deep, 0.51 * rim);
-      c.fill(new Path2D('M38 -27 Q83 -18 106 -34 Q124 -45 124 -69 Q131 -44 118 -38 Q122 -39 133 -59 L138 -76 V19 H38Z'));
-      gradE(c, 124, -111, 53, 72, [
+      c.fillStyle = css(mixs(f.deep, f.blush, .15), .59 * rim);
+      c.fill(new Path2D('M38 -27 Q86 -21 109 -40 Q124 -53 122 -70 Q132 -54 118 -36 Q126 -41 133 -59 L138 -76 V19 H38Z'));
+      gradE(c, 130, -121, 34, 66, [
         [0, css(T.rim, 0.89 * rim)],
         [1, css(T.rim, 0)],
       ]);
-      c.fillStyle = css(T.lit, 0.76 * rim);
+      c.fillStyle = css(mixs(f.shade, f.blush, .23), .72 * rim);
+      c.fill(new Path2D('M96 -2 C119 -16 128 -51 121 -71 Q128 -61 121 -42 Q128 -53 135 -76 L144 12 H85 Z'));
+      c.fillStyle = css(T.lit, 0.67 * rim);
       c.fill(new Path2D('M70 -122 C82 -92 88 -85 89 -66 C90 -48 80 -27 55 -3 L35 12 L39 -129Z'));
       c.fillStyle = css(mixs(f.light, f.tailStrand, 0.24), rim);
-      c.fill(new Path2D('M130 -49 C132 -84 108 -108 96 -114 Q106 -112 114 -106 L98 -115 L81 -129 H143 V-42Z'));
+      c.fill(new Path2D('M130 -46 C131 -80 108 -102 96 -112 Q106 -110 114 -104 L97 -115 L81 -129 H148 V-40Z'));
       c.fillStyle = css(T.rim, 0.61 * rim);
       c.fill(new Path2D('M132 -68 Q127 -101 98 -119 Q125 -116 131 -91Z'));
     }
-    c.fillStyle = css(f.light, 0.74 * (1 - Math.abs(turn)));
-    c.fill(new Path2D('M127 -81 Q135 -50 112 -24 Q127 -37 126 -70 Q122 -83 126 -85Z'));
+    c.fillStyle = css(f.light, 0.95 * (1 - Math.abs(turn)));
+    c.fill(new Path2D('M130 -76 Q130 -52 120 -45 Q128 -56 128 -80Z'));
     if (roll) {
       crescent(c, outside(shape), css(T.crease, 0.44 * roll), 3.7, -5.4);
       crescent(c, outside(shape), css(T.rim, 0.59 * roll), 1.4, 1.9);
@@ -2920,12 +2927,12 @@ function paintFootFront(c: C2, f: FurPalette, turn = 0, suit = false, heel = 0) 
   c.save();
   c.clip(foot);
   gradL(c, -10, -33, 5, 1, [
-    [0, mixs(T.mid, T.lit, 0.83)],
+    [0, mixs(T.mid, T.lit, 0.46 + .37 * turn)],
     [0.57, pawTone(f)],
     [1, mixs(T.crease, T.plane, 0.44)],
   ]);
   gradL(c, -31, -21, 26, -4, [
-    [0, css(T.crease, 0.48 + 0.33 * turn)],
+    [0, css(T.crease, 0.31 + 0.46 * turn)],
     [0.53, css(T.mid, 0.18)],
     [1, css(T.lit, 0.34)],
   ]);
@@ -2934,15 +2941,15 @@ function paintFootFront(c: C2, f: FurPalette, turn = 0, suit = false, heel = 0) 
   c.fillStyle = css(T.plane, 0.36);
   for (const x of [-24, 2, 26]) c.fill(ell(x + b, -5, 11, 15, 0.35));
   gradE(c, 23 + 0.44 * b, -27, 24, 27, [
-    [0, css(T.lit, 0.86)],
+    [0, css(T.lit, 0.76)],
     [1, css(T.lit, 0)],
   ]);
   crescent(c, outside(foot), mixs(T.rim, T.lit, 0.18), -3.6, 1.3);
   const crease = (x: number, y: number, reach: number) => {
-    c.fillStyle = css(T.rim, 0.63);
-    c.fill(wedge([x - reach, y], [x + 3, -21], [x + 2, -6], 2.7));
+    c.fillStyle = css(T.rim, 0.42);
+    c.fill(wedge([x - reach, y], [x + 4, -21], [x + 2, -6], 2.05));
     c.fillStyle = digitTone(f);
-    c.fill(wedge([x - reach - 2, y], [x + 3, -22], [x, 0.4], 2.69, 0.69));
+    c.fill(wedge([x - reach - 2, y], [x + 5, -22], [x, 0.4], 2.3, 0.69));
   };
   crease(-9 + a, -27, 9 - 3 * turn);
   crease(15 + b, -30, 8 - 2 * turn);
@@ -3623,9 +3630,9 @@ function paintSleeve(
     c.translate(-lx * r, -ly * r);
     const q = Math.hypot(wx - x, wy - y);
     const band = c.createLinearGradient(x, y, wx, wy);
-    band.addColorStop(0, mixs(T.mid, T.crease, .43 + .071 * across));
+    band.addColorStop(0, mixs(T.mid, T.crease, .43 + .071 * across - .24 * tucked));
     band.addColorStop(0.4, mixs(T.mid, T.plane, 0.114 * across + .71 * shadeSide));
-    band.addColorStop(0.62, mixs(mixs(T.mid, T.lit, .17), T.plane, .81 * shadeSide));
+    band.addColorStop(0.62, mixs(mixs(T.mid, T.lit, .17 * (1 - tucked)), T.plane, .81 * shadeSide + .059 * tucked));
     band.addColorStop(0.81, mixs(T.mid, T.plane, .238 + .36 * shadeSide));
     band.addColorStop(1, mixs(T.mid, T.plane, .12 + .55 * shadeSide));
     flood(band);
@@ -3639,7 +3646,7 @@ function paintSleeve(
     const rim = c.createLinearGradient(x, y, wx, wy);
     rim.addColorStop(0, css(T.rim, 0));
     rim.addColorStop(0.39, css(T.rim, edge * Math.min(.95, (front ? .55 : .57) + 0.26 * turn + .22 * tucked - .74 * shadeSide)));
-    rim.addColorStop(0.65, css(T.rim, edge * ((front ? .27 : .21) + 0.42 * turn - .25 * shadeSide)));
+    rim.addColorStop(0.65, css(T.rim, edge * ((front ? .27 : .21) + 0.42 * turn + .098 * (tucked - profile) - .25 * shadeSide)));
     rim.addColorStop(0.893, css(T.rim, 0));
     rim.addColorStop(1, css(T.rim, 0));
     flood(rim);
@@ -3678,7 +3685,7 @@ function paintSleeve(
       1.4 * r,
       0.82 * r,
       [
-        [0, css(T.lit, .19 * (1 - across))],
+        [0, css(T.lit, .19 * (1 - across) * (1 - tucked))],
         [1, css(T.lit, 0)],
       ],
       arm.a2,
@@ -3697,17 +3704,17 @@ function paintSleeve(
       c.globalAlpha *= crest * (1 - smootherstep(.02, .71, profile));
       const n = Math.min(1.33, l2 / r);
       const curl = new Path2D();
-      curl.moveTo(-.49, -.42);
-      curl.bezierCurveTo(-.28, -.99, .205, -1.18, n * .76, -.73);
-      curl.bezierCurveTo(.28, -.88, -.22, -.815, -.49, -.42);
-      c.fillStyle = css(T.rim, .73 + .18 * tucked);
+      curl.moveTo(-.51, -.45);
+      curl.bezierCurveTo(-.28, -.94, .205, -1.14, n * .76, -.73);
+      curl.bezierCurveTo(.28, -.92, -.22, -.875, -.51, -.45);
+      c.fillStyle = css(T.rim, .73 + .06 * tucked);
       c.fill(curl);
-      c.fillStyle = css(T.rim, .4 * (1 - tucked));
+      c.fillStyle = css(T.rim, .4 - .22 * tucked);
       c.fill(wedge([-.47, -.67], [-.17, -1.16], [.32, -.92], .095));
       if (tucked) {
         c.globalAlpha *= tucked;
-        c.fillStyle = css(T.plane, .54);
-        c.fill(new Path2D('M-.78 .12 Q-.46 .58 .51 .29 Q1.04 .16 1.31 .6 L1.38 .74 L.46 1.15 Q-.68 1.18 -.78 .12Z'));
+        c.fillStyle = css(T.plane, .32);
+        c.fill(new Path2D('M-.85 -.08 Q-.51 .52 .5 .29 Q1.04 .17 1.31 .6 L1.38 .74 L.46 1.15 Q-.86 1.16 -.85 -.08Z'));
       }
       c.restore();
     }
@@ -3719,17 +3726,17 @@ function paintSleeve(
       c.save();
       c.translate(wx, wy); c.rotate(arm.a2); c.scale(1, cross > 0 ? -1 : 1);
       c.globalAlpha *= tucked * smootherstep(23, 39, l2) * smootherstep(.15, .64, Math.abs(cross));
-      c.fillStyle = css(T.crease, .57);
-      c.fill(new Path2D('M-37 13 C-20 17 -12 6 -2 26 L-18 29 Q-26 17 -37 13Z'));
+      c.fillStyle = css(T.crease, .27 + .3 * profile);
+      c.fill(new Path2D('M-37 7 C-20 17 -12 6 -2 26 L-16 29 Q-21 16 -37 7Z'));
       c.fillStyle = css(ink, .92);
-      c.fill(wedge([-21 - 6 * shadeSide, 11 + .9 * profile], [-13 - 6 * shadeSide, 11], [-5 - 4 * shadeSide, 23], 3.3 - .89 * profile, .65));
+      c.fill(wedge([-21 - 6 * shadeSide, 11 + .9 * profile], [-13 - 6 * shadeSide, 12], [-5 - 4 * shadeSide, 21], 3.9 - 1.49 * profile, .65));
       c.restore();
       c.save();
       c.translate(ex,ey);
       c.scale(out,1);
       c.globalAlpha *= tucked * smootherstep(.42, .73, Math.abs(cross)) * smootherstep(1, 14, out * (ex - x)) * (1 - smootherstep(14, 24, out * (ex - x)));
-      c.fillStyle = css(ink, .68);
-      c.fill(new Path2D('M-29 -48 Q-24 -33 -24 -27 Q-28 -28 -33 -26 Q-26 -26 -20 -24 Q-24 -37 -29 -48Z'));
+      c.fillStyle = css(ink, .73);
+      c.fill(new Path2D('M-16 -54 Q-15 -38 -23 -26 Q-17 -30 -9 -29 Q-18 -29 -27 -23 Q-17 -38 -16 -54Z'));
       c.restore();
     }
   } else {
@@ -3787,6 +3794,15 @@ function paintSleeve(
       [0, mixs(T.mid,T.crease,.294)],
       [.43,fur], [.64,css(T.mid,.92)], [1,css(T.mid,0)],
     ]);
+    // The chin casts a narrow wedge on the resting shoulder. As the
+    // torso turns the elbow rolls out into the light.
+    if (tucked) {
+      c.save();
+      c.translate(x, y); c.scale(out, 1);
+      c.fillStyle = css(T.crease, .49 * tucked - .44 * profile);
+      c.fill(new Path2D('M-38 13 Q-9 2 38 -18 V-61 H-38Z'));
+      c.restore();
+    }
   } else if (shoulder) {
     // Continue the torso's colour over the upper arm, including
     // the edge that crosses the cream. The arm stays opaque.
@@ -4254,9 +4270,9 @@ export class Squirrel {
           // finger's edge between them even on a narrow chest.
           const drop = 8.5 - 2.7 * quarter * (1 - smootherstep(.81, 1.01, this.slim));
           I[0][0] += out * (4 + 7 * this.slim + (out < 0 ? 11 : -5) * wrap - chest - 5.8 * (1 - quarter));
-          I[0][1] -= 9 - 1.5 * fold + 7 * wrap + 5 * rise - 6.5 * relax;
+          I[0][1] -= 9 - 1.5 * fold + 7 * wrap + 5 * rise - 6.5 * relax - 4.86 * (1 - quarter);
           I[1][0] += out * ((5.9 + 1.9 * quarter) * this.slim - drop * relax - chest + 1.68 + 2.53 * (1 - quarter));
-          I[1][1] -= 10.5 - 4.5 * fold + 8 * wrap + 10.8 * rise - 6.5 * relax;
+          I[1][1] -= 10.5 - 4.5 * fold + 8 * wrap + 10.8 * rise - 6.5 * relax - 6.52 * (1 - quarter);
         }
         const Q = w < 1 ? place(armFront(a, out), 1, 1) : null;
         [elbow, wrist] = I && Q ? armBetween(sh, Q, I, w, out) : (I ?? Q)!;
@@ -5188,14 +5204,19 @@ export class Squirrel {
         const over = fold * (1 - smootherstep(.42, .755, i / m));
         add(
           n.x + (front ? (A === R.armF ? 1 : -1) * .176 * over : ARM_CAST.dx) * e * n.r,
-          n.y + (ARM_CAST.dy + .26 * over + .34 * fold * smootherstep(.46, .94, i / m)) * far * e * n.r,
+          n.y + (ARM_CAST.dy + .26 * over + .15 * fold * smootherstep(.46, .94, i / m)) * far * e * n.r,
           n.r
         );
       }
       const aP = wristAngle(p, o, A, A === R.armN);
       const dx = Math.cos(aP), dy = Math.sin(aP), rw = K[m]!.r;
       const u = A.wrist[0] + (front ? 0 : ARM_CAST.dx) * rw, v = A.wrist[1] + (ARM_CAST.dy + .112 * fold) * far * rw;
-      for (const [t, r] of ARM_CAST.paw) add(u + dx * t, v + dy * t, r);
+      // Close to the breast the knuckles and wrist cast one
+      // rounded shadow, widening towards the hand.
+      for (const [t, r] of ARM_CAST.paw) {
+        const tail = fold * smootherstep(12, 26, t);
+        add(u + dx * (t - 11 * tail) + (A === R.armF ? -1 : 1) * (16 * fold - 10 * tail), v + dy * (t - 9 * tail), r + (5.9 + .105 * t) * fold);
+      }
       return cs;
     };
     // Keep the baked drawing's light and anchor on every in-between.
