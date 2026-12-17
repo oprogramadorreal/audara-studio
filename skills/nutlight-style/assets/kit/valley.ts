@@ -339,7 +339,7 @@ export function paintBough(
   const bark = o.bark ?? mixs(k.leafMid, k.leafNear, 0.72),
     warm = mixs(k.wood, mixs(k.leafWarm, k.warmLight, 0.58), 0.61);
   const limb = new Path2D(
-    'M-80 656 Q-25 386 78 218 Q85 148 112 -19 H227 Q208 90 179 162 Q262 112 363 -21 H484 Q434 54 386 109 Q601 74 706 -24 H779 Q603 129 374 134 Q118 375 62 668 L14 601 Z'
+    'M-80 656 Q-25 386 78 218 Q85 148 112 -19 H227 Q208 90 179 162 Q262 112 363 -21 H484 Q434 54 386 109 Q601 74 706 -24 H779 Q603 129 374 134 Q166 331 78 496 Q25 591 -54 657 Z'
   );
   c.save();
   c.scale(w / 1080, h / 690);
@@ -390,7 +390,7 @@ export function paintBough(
   c.fillStyle = mixs(k.wood, warm, 0.31);
   c.fill(
     new Path2D(
-      'M62 529 Q227 279 268 198 L252 243 Q279 202 319 152 L296 191 L354 119 Q304 185 356 144 Q452 145 696 39 L667 124 L370 234 L101 558Z'
+      'M14 581 Q227 279 268 198 L252 243 Q279 202 319 152 L296 191 L354 119 Q304 185 356 144 Q452 145 696 39 L667 124 L370 234 L101 558Z'
     )
   );
   c.fillStyle = warm;
