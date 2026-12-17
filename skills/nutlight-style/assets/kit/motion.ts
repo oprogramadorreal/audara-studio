@@ -365,6 +365,104 @@ export function zoomThrough(k: number, from: Cam, rect: { x: number; y: number; 
   return { x: pos.x, y: pos.y, zoom: z.zoom, rot: pos.rot };
 }
 
+interface Pace {
+  launch?: number;
+  brake?: number;
+}
+
+// Integrate a smoothstep velocity. Work back from the end for
+// braking so even long trips land on the original coordinate.
+function run(start: number, end: number, length: number, o: Pace) {
+  const dur = Math.max(0, end - start);
+  const a = Math.max(0, o.launch ?? dur * 0.18),
+    b = Math.max(0, o.brake ?? dur * 0.26);
+  const k = a + b > dur ? dur / (a + b) : 1;
+  const up = a * k,
+    down = b * k;
+  const cruise = dur > 0 ? length / (dur - (up + down) / 2) : 0;
+  const ramp = (x: number, d: number) => x * (x / d) ** 2 * (1 - (0.5 * x) / d);
+  const distance = (t: number) => {
+    if (t < start) return 0;
+    if (t >= end) return length;
+    const a = t - start,
+      b = end - t;
+    if (a < up) return cruise * ramp(a, up);
+    if (b < down) return length - cruise * ramp(b, down);
+    return cruise * (a - up / 2);
+  };
+  return { up, down, cruise, distance };
+}
+
+/** One clock for a straight move on either stage. Seconds to reach
+ * cruising speed and to brake, scaled together to fit the trip.
+ * Build once and sample at any time for the fraction travelled. */
+export function travel(start: number, end: number, o: Pace = {}) {
+  if (!(end > start) || !Number.isFinite(end - start)) throw Error('Give the move positive duration');
+  if (!Number.isFinite(o.launch ?? 0) || !Number.isFinite(o.brake ?? 0))
+    throw Error('Use finite acceleration and braking times');
+  return run(start, end, 1, o).distance;
+}
+
+type Framing = Cam | ((t: number) => Cam);
+
+/** A series of reframings on Stage. A shot can keep moving through
+ * the handoff, for instance following an actor who is walking.
+ * Times and ramps in seconds. The pan cruises at a constant screen
+ * speed on the chosen plane even while the lens and dolly move. */
+export function cameraTrack(
+  first: Framing,
+  moves: readonly (Pace & {
+    start: number;
+    end: number;
+    to: Framing;
+    depth?: number;
+  })[]
+) {
+  const sample = (f: Framing, t: number) => {
+    const c = typeof f === 'function' ? f(t) : f;
+    if (!(c.zoom > 0 && (c.back ?? 0) > -1 && Number.isFinite(c.x + c.y + c.zoom + c.rot + (c.back ?? 0))))
+      throw Error('Give the camera a valid framing with positive zoom');
+    return c;
+  };
+  const steps = moves.map(({ start, end, to, depth = 1, launch, brake }, i) => {
+    if (i && start < moves[i - 1]!.end) throw Error('Camera moves overlap');
+    if (!(depth >= 0.02 && Number.isFinite(depth))) throw Error('Give the camera a finite plane in front of it');
+    const span = end - start;
+    const at = travel(start, end, { launch: launch ?? 0.24 * span, brake: brake ?? 0.41 * span });
+    return { start, end, to, depth, at };
+  });
+  return (t: number): Cam => {
+    let from = first;
+    for (const step of steps) {
+      if (t <= step.start) break;
+      if (t >= step.end) {
+        from = step.to;
+        continue;
+      }
+      const a = sample(from, t),
+        b = sample(step.to, t),
+        d = step.depth;
+      const start = 1 + (a.back ?? 0),
+        end = 1 + (b.back ?? 0);
+      if (Math.min(start, end) <= 1 - d) throw Error('Keep the subject plane in front of the camera');
+      const u = step.at(t),
+        view = camLerp(a, b, u);
+      // Translate less while zoomed in. The scale at depth d is
+      // zoom^(1/d) * d/(d+back). Integrate its reciprocal as zoom
+      // and (1+back) change in log space, then normalise to the trip.
+      const q = Math.log(a.zoom / b.zoom) / d,
+        r = q + Math.log(end / start);
+      const k = ((d - 1) * integral(q, u) + start * integral(r, u)) / ((d - 1) * integral(q, 1) + start * integral(r, 1));
+      if (!Number.isFinite(k)) throw Error('Excessive zoom for this plane');
+      view.x = lerp(a.x, b.x, k);
+      view.y = lerp(a.y, b.y, k);
+      return view;
+    }
+    return { ...sample(from, t) };
+  };
+}
+const integral = (q: number, v: number) => (q === 0 ? v : Math.expm1(q * v) / q);
+
 /** A trip at constant cruising speed with separately timed acceleration
  * and braking, both in seconds. A brake of zero carries speed to a hit.
  * Each part can sample the same trip at its own time, even during a seek. */
@@ -387,27 +485,15 @@ export class Flight {
     this.from = o.from;
     this.to = o.to;
     if (!path.pts.length && (this.from || this.to)) throw Error('A moving socket needs a path');
-    const dur = Math.max(0, end - start);
-    const a = Math.max(0, o.launch ?? dur * 0.18),
-      b = Math.max(0, o.brake ?? dur * 0.26);
-    const k = a + b > dur ? dur / (a + b) : 1;
-    this.up = a * k;
-    this.down = b * k;
-    this.cruise = dur > 0 ? path.len / (dur - (this.up + this.down) / 2) : 0;
+    const timing = run(start, end, path.len, o);
+    this.up = timing.up;
+    this.down = timing.down;
+    this.cruise = timing.cruise;
+    this.distance = timing.distance;
     this.look = Math.max(0.01, o.sight ?? Math.min(26, path.len * 0.05));
   }
 
-  /** Integrate a smoothstep velocity. Work back from the end for braking. */
-  private distance(t: number) {
-    if (t < this.start) return 0;
-    if (t >= this.end) return this.path.len;
-    const ramp = (x: number, d: number) => x * (x / d) ** 2 * (1 - (0.5 * x) / d);
-    const a = t - this.start,
-      b = this.end - t;
-    if (a < this.up) return this.cruise * ramp(a, this.up);
-    if (b < this.down) return this.path.len - this.cruise * ramp(b, this.down);
-    return this.cruise * (a - this.up / 2);
-  }
+  private readonly distance: (time: number) => number;
 
   // At release and capture the drawing can already be moving.
   // Follow the socket through the acceleration, removing its

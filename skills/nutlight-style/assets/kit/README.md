@@ -579,6 +579,24 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   duration where it moves fastest. `wave(t, hit, origin, point, {speed})`
   gives each object its own `at`, `age`, `rise` and fading `flash` from one
   event. Positions here are `{x,y}`, time is in seconds.
+- For a pan during a zoom, build a `cameraTrack` once. The motion of the centre across
+  the chosen plane (`depth`, default 1) accounts for how large the plane is on screen.
+  A shot can be fixed or follow a moving subject. During the change both shots are sampled
+  at the current time. Give non-overlapping intervals in seconds. Use `camKeys` for one
+  move through waypoints.
+
+  ```ts
+  const shots = N.cameraTrack(N.cam(1550, 630, 2), [
+    { start: 1.3, end: 2.6, to: N.cam(610, 630, 1.5), launch: .22, brake: .58 },
+    { start: 4.2, end: 5.4, depth: 1.6, to: t => N.cam(1110 - 8*(t-5), 176, 2.6) }
+  ])
+  // In render, before begin
+  st.cam = shots(t)
+  ```
+
+  For a straight move in any space, including the eye or target on DepthStage,
+  `const roll = N.travel(1.3,2.6,{launch:.22,brake:.58})` gives the same timing as a
+  `Flight`. Use `roll(t)` from 0 to 1 to interpolate all three coordinates.
 - Bake a band of mist or suspended flecks along any path with
   `paintMist(c, R, path, width, {base, lit, accent, dust:970, seed:4})`.
   Width is a radius. Leave space on either side for the fading edges.

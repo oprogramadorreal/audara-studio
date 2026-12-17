@@ -44,10 +44,62 @@ const { Squirrel, CAST, POSE, coat, withPose, mixPose, poseKeys, headTurn, heldT
 const { spriteSpace } = await import(path.join(dir, 'kit/bend.ts'));
 const { armOf, measureArm, checkArms, limbKnots, profile, smoothOutline, outlinePart, ovalKnots, limbBounds, paceGesture, Strand } = await import(path.join(dir, 'kit/limb.ts'));
 const { lightBank, charLight, rig, relight, mixRig } = await import(path.join(dir, 'kit/light.ts'));
-const { strike, sweep, compareAt, Flight, Path, follow, cam, wave } = await import(path.join(dir, 'kit/motion.ts'));
+const { strike, sweep, travel, cameraTrack, compareAt, Flight, Path, follow, cam, wave } = await import(path.join(dir, 'kit/motion.ts'));
 const { mixPost, lin } = await import(path.join(dir, 'kit/color.ts'));
 const close = (actual: number, expected: number, tol = 1e-6) =>
   assert.ok(Math.abs(actual - expected) < tol, `${actual} != ${expected}`);
+
+// Once the ramps end, the translation component of screen velocity
+// stays level on the selected plane, even during a push and dolly.
+{
+  const from = cam(120, 87, 1.13, 0.05, 0.027),
+    to = cam(1415, 754, 4.08, -0.18, 0.614);
+  for (const depth of [0.39, 0.83, 1, 1.41, 3.9]) {
+    const take = cameraTrack(from, [{ start: 2, end: 5, to, depth, launch: 0.4, brake: 0.6 }]);
+    const velocity = (t: number) => {
+      const p = take(t),
+        step = 0.000001;
+      const a = take(t - step),
+        b = take(t + step);
+      const scale = p.zoom ** (1 / depth) / (depth + p.back);
+      return (Math.hypot(b.x - a.x, b.y - a.y) * scale) / (2 * step);
+    };
+    const top = velocity(3);
+    for (let j = 0; j < 48; j++) close(velocity(2.42 + j * 0.041) / top, 1, 1e-6);
+    close(velocity(2), 0, 0.001);
+    close(velocity(5), 0, 0.001);
+    assert.deepEqual(take(5), to);
+    assert.deepEqual(take(0), from);
+    const saved = take(3);
+    take(4.85);
+    take(1.1);
+    assert.deepEqual(take(3), saved);
+  }
+  const drift = (t: number) => cam(970 + t * 32, 450 - 8 * t, 1 + 0.13 * t);
+  const track = cameraTrack(from, [
+    { start: 1, end: 3, to: drift },
+    { start: 4, end: 5, to },
+  ]);
+  for (const t of [3, 3.7, 4]) {
+    const a = track(t - 0.0001),
+      b = track(t + 0.0001);
+    close((b.x - a.x) / 0.0002, 32, 0.002);
+    close((b.y - a.y) / 0.0002, -8, 0.002);
+  }
+  const coast = travel(0.3, 2.1, { launch: 1, brake: 1.8 });
+  const flight = new Flight(Path.line({ x: 0, y: 0 }, { x: 324, y: 0 }), 0.3, 2.1, { launch: 1, brake: 1.8 });
+  for (let i = 0; i < 601; i++) close(coast(i / 240) * 324, flight.point(i / 240).x);
+  assert.throws(
+    () =>
+      cameraTrack(from, [
+        { start: 0, end: 2, to },
+        { start: 1, end: 3, to },
+      ]),
+    /overlap/
+  );
+  assert.throws(() => cameraTrack(from, [{ start: 0, end: 2, to, depth: 0 }]), /plane/);
+  assert.throws(() => travel(1, 1), /duration/);
+}
 
 // Continuous contacts agree even when the impact lies between frames.
 {

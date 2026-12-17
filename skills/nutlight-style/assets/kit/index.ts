@@ -17,7 +17,7 @@ export * from './exhibit';
 export * from './diorama';
 export * from './vista';
 export * from './valley';
-export { sweep, compareAt, type Comparison, Flight, follow, wave } from './motion';
+export { sweep, travel, cameraTrack, compareAt, type Comparison, Flight, follow, wave } from './motion';
 export * from './camera';
 export { Cutout, DrawingBounds, type CutoutOptions } from './cutout';
 export { overlaps, checkHands, scatter, type DrawingPlane } from './overlap';
