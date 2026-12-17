@@ -1686,6 +1686,10 @@ if (project) {
   const desk=stage.support([1.3,.79,.7],[1.1,.1,0],surface);
   const stepBlock=stage.support([.82,.29,1],[.2,.3,0],surface);
   assert.ok(!Array.isArray(desk.material));
+  assert.equal(desk.material.side,T.FrontSide);
+  assert.equal(desk.material.transparent,false);
+  assert.notEqual(desk.material,tower.material);
+  assert.equal(tower.material.transparent,true);
   assert.equal(stepBlock.material,desk.material);
   assert.equal(stepBlock.geometry,desk.geometry);
   const uv=stepBlock.geometry.getAttribute('uv');

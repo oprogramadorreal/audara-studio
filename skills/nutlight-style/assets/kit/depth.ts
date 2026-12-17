@@ -150,14 +150,23 @@ export class DepthStage extends Stage {
     piece.scale.setScalar(width);
     return piece;
   }
-  private paintOf(art: Art, soft: boolean) {
+  private paintOf(art: Art, soft: boolean, solid = false) {
     let group = this.paints.get(art.tex);
     if (!group) this.paints.set(art.tex, (group = new Map()));
     // A solid floor can hide the lower edges of distant art. A
     // translucent wash leaves the depth buffer to what's behind it.
-    const key = art.srcMode + (soft ? 2 : 0);
+    const key = art.srcMode + (solid ? 4 : soft ? 2 : 0);
     let m = group.get(key);
-    if (!m) group.set(key, (m = paper(art, soft)));
+    if (!m) {
+      m = paper(art, soft);
+      if (solid) {
+        // All faces are covered. Cull the inside of the support and
+        // write just the nearest face before any blended illustration.
+        m.side = THREE.FrontSide;
+        m.transparent = false;
+      }
+      group.set(key, m);
+    }
     return m;
   }
 
@@ -168,7 +177,7 @@ export class DepthStage extends Stage {
     const arts = [side, side, top, bottom, front, back];
     let stock = this.stock.find((s) => s.arts.every((a, i) => a === arts[i]));
     if (!stock) {
-      const mats = arts.map((a) => this.paintOf(a, false));
+      const mats = arts.map((a) => this.paintOf(a, false, true));
       const paint = mats.every((m) => m === mats[0]) ? mats[0]! : mats;
       this.stock.push((stock = { arts, geometry: skin(arts), paint }));
     }
