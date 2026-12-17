@@ -41,7 +41,7 @@ await Bun.write(path.join(dir, 'kit/structures.ts'), 'export const paintSpire = 
 await Bun.write(path.join(dir, 'kit/live.ts'), 'export const moonSeas = null');
 await Bun.write(path.join(dir, 'kit/stage.ts'), 'export const SOURCE = {}; export class Stage { constructor(ctx) {this.ctx = ctx;} own() {} flush() {} dispose() {} }');
 const { Squirrel, CAST, POSE, coat, withPose, mixPose, poseKeys, headTurn, heldTurn, typing, walkTo } = await import(path.join(dir, 'kit/squirrel.ts'));
-const { armOf, measureArm, checkArms, limbKnots, ovalKnots, limbBounds, paceGesture, Strand } = await import(path.join(dir, 'kit/limb.ts'));
+const { armOf, measureArm, checkArms, limbKnots, outlinePart, ovalKnots, limbBounds, paceGesture, Strand } = await import(path.join(dir, 'kit/limb.ts'));
 const { lightBank, charLight, rig, relight, mixRig } = await import(path.join(dir, 'kit/light.ts'));
 const { strike, sweep, compareAt, Flight, Path, follow, cam, wave } = await import(path.join(dir, 'kit/motion.ts'));
 const { mixPost, lin } = await import(path.join(dir, 'kit/color.ts'));
@@ -1004,6 +1004,64 @@ if (project) {
   await Bun.write(guides,Bun.file(path.join(kit,'overlap.ts')));
   const { Solid, offsetEdge, pin, grasp, Attachment, rehearse } = await import(contacts);
   const { overlaps, checkHands, scatter } = await import(guides);
+  // The hook is filled on three sides. A bar fits through its
+  // notch and a small stud can be fully inside one of the prongs.
+  {
+    const loop=[[0,0],[9,0],[9,7],[7,7],[7,4],[5,4],[5,7],[0,7]];
+    assert.throws(()=>outlinePart('bad',loop.slice(0,2)),/three/);
+    assert.throws(()=>outlinePart('bad',[...loop,[NaN,0]]),/finite/);
+    const hook=outlinePart('hook',loop);
+    const rect=(x,y,w,h)=>[[x,y],[x+w,y],[x+w,y+h],[x,y+h]];
+    const fits=(p,expected)=>{
+      const pairs = expected ? [['hook',p.name]] : [];
+      assert.deepEqual(overlaps([hook],[p]),pairs);
+      assert.deepEqual(overlaps([p],[hook]),pairs.map(([a,b])=>[b,a]));
+    };
+    fits(outlinePart('copy',[...loop].reverse()),true);
+    for(const [x,y,w,h,hit] of [
+      [5,4,2,5,false],[5,3.99,1,4,true],[7,7,1,1,false],
+      [5,4,2.001,3,true],[1,1,.1,.1,true],[1,0,10,7,true],
+      [1,7,10,7,false],[-1,-3,15,15,true]
+    ]) {
+      fits(outlinePart('stamp',rect(x,y,w,h)),hit);
+      assert.deepEqual(new Solid([x,y],[x+w,y+h]).crossings([hook]),hit?['hook']:[]);
+    }
+    fits({name:'pin',a:[6,5],b:[6,8],r:1},false);
+    fits({name:'pin',a:[6,5],b:[6,8],r:1,endRadius:1.02},true);
+    fits({name:'stem',a:[6,7],b:[6,4],r:0},false);
+    fits({name:'stem',a:[6,7],b:[6,3.9],r:0},true);
+    fits({name:'inside',a:[1,1],r:0},true);
+    // A moving illustrated hook and its guide share the same pivot.
+    const a=new Cutout(520,{size:[9,7],origin:[0,0]}), b=new Cutout(520);
+    assert.deepEqual(a.clipped([hook]),[]);
+    assert.deepEqual(a.clipped([hook],.001),['hook']);
+    const coin=outlinePart('coin',rect(-1,-.5,2,1));
+    for(const face of [-1,1]) for(let i=0;i<=64;i++){
+      const t=face*i/64;
+      const X=new Attachment([5,5],t,.9-t*.06);
+      const part=outlinePart('handle',loop,X);
+      for (const [cx,hit] of [[6,false],[7.2,true]]) {
+        assert.equal(!!overlaps([part],[{name:'pin',a:X.point([cx,5.5]),r:.1}]).length,hit);
+      }
+      // Tilt through the drawing. The slice at x=7 lies on the
+      // edge and the one just across it cuts the right prong.
+      b.mesh.rotation.y=face*(.11+2.82*i/64);
+      for(const [x,y,hit] of [[6,5,false],[7,6,false],[7.01,6,true],[6,4.499,true]]){
+        b.mesh.position.set(x,-y,0);
+        const pairs=hit?[['hook','coin']]:[];
+        assert.deepEqual(overlaps([hook],[coin],a,b),pairs);
+        assert.deepEqual(overlaps([coin],[hook],b,a),pairs.map(([u,v])=>[v,u]));
+      }
+    }
+    b.mesh.rotation.y=Math.PI;
+    b.mesh.position.set(6,-5,0);
+    assert.deepEqual(overlaps([coin],[hook],b,a),[]);
+    b.mesh.position.x+=.01;
+    assert.deepEqual(overlaps([coin],[hook],b,a),[['coin','hook']]);
+    const pins=scatter(9,9,5,4,2,3,{radius:.2,avoid:[hook]});
+    assert.equal(pins.length,9);
+    for(const a of pins)fits({name:'dot',a,r:.2},false);
+  }
   // A rigid button and a flat paw share one stroke even at a subframe.
   // The normal is deliberately not a unit vector. Slide along the rail
   // on approach, then hold the same material point as it turns.

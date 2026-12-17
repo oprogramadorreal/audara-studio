@@ -29,7 +29,10 @@ export function scatter(
   y: number,
   w: number,
   h: number,
-  { radius = 0, avoid = [] }: { radius?: number; avoid?: readonly Pick<BodyPart, 'a' | 'b' | 'r' | 'endRadius'>[] } = {}
+  {
+    radius = 0,
+    avoid = [],
+  }: { radius?: number; avoid?: readonly Pick<BodyPart, 'a' | 'b' | 'r' | 'endRadius' | 'outline'>[] } = {}
 ): Pt[] {
   if (
     !(
@@ -65,7 +68,12 @@ export function scatter(
     const dx = hash(seed, i, 1) * (w - gap),
       dy = hash(seed, i, 2) * (h - gap);
     const p: Pt = [x + radius + dx, y + radius + dy];
-    for (const q of avoid) if (reaches(p, q.a, q.b ?? q.a, q.r + radius, (q.endRadius ?? q.r) - q.r)) continue candidate;
+    for (const q of avoid)
+      if (
+        reaches(p, q.a, q.b ?? q.a, q.r + radius, (q.endRadius ?? q.r) - q.r) &&
+        (!q.outline || meets(q.outline, { a: p, r: radius }))
+      )
+        continue candidate;
     if (gap) {
       const key = Math.floor(dx / step) + Math.floor(dy / step) * cols;
       for (let a = -1; a <= 1; a++)
@@ -117,6 +125,78 @@ export function cross(a: Pt, b: Pt, c: Pt, d: Pt, r: number, ab = 0, cd = 0) {
   return reaches(a, c, d, r, cd) || reaches(b, c, d, r + ab, cd) || reaches(c, a, b, r, ab) || reaches(d, a, b, r + cd, ab);
 }
 
+// At a corner, count the adjacent edges from the same side. If the
+// cut runs along an edge, only the intervals reached from both sides
+// are filled. A line just resting on an edge is still outside.
+function spans(loop: readonly Pt[], x: number, y: number, dx: number, dy: number) {
+  const plus: number[] = [],
+    minus: number[] = [];
+  let a = loop[loop.length - 1]!,
+    u = (a[0] - x) * dx + (a[1] - y) * dy,
+    v = (a[1] - y) * dx - (a[0] - x) * dy;
+  for (const b of loop) {
+    const p = (b[0] - x) * dx + (b[1] - y) * dy,
+      q = (b[1] - y) * dx - (b[0] - x) * dy;
+    const above = v > eps !== q > eps,
+      below = v < -eps !== q < -eps;
+    if (above || below) {
+      const at = Math.abs(v) <= eps ? u : Math.abs(q) <= eps ? p : u + ((p - u) * v) / (v - q);
+      if (above) plus.push(at);
+      if (below) minus.push(at);
+    }
+    u = p;
+    v = q;
+  }
+  plus.sort((a, b) => a - b);
+  minus.sort((a, b) => a - b);
+  const runs: Pt[] = [];
+  for (let i = 0, j = 0; i < plus.length && j < minus.length; ) {
+    const lo = Math.max(plus[i]!, minus[j]!),
+      hi = Math.min(plus[i + 1]!, minus[j + 1]!);
+    if (hi > lo + eps) runs.push([lo, hi]);
+    if (plus[i + 1]! < minus[j + 1]!) i += 2;
+    else j += 2;
+  }
+  return runs;
+}
+
+export function inOutline(p: Pt, loop: readonly Pt[]) {
+  return spans(loop, p[0], p[1], 1, 0).some(([a, b]) => a < -eps && b > eps);
+}
+
+// Does an open segment enter the inside? Test the whole segment,
+// including a crossing exactly at a vertex or a line across a notch.
+function enters(a: Pt, b: Pt, loop: readonly Pt[]) {
+  const dx = b[0] - a[0],
+    dy = b[1] - a[1],
+    len = Math.hypot(dx, dy);
+  if (len < eps) return inOutline(a, loop);
+  return spans(loop, a[0], a[1], dx / len, dy / len).some(([l, r]) => l < len - eps && r > eps);
+}
+function edgeInside(a: readonly Pt[], b: readonly Pt[]) {
+  let p = a[a.length - 1]!;
+  for (const q of a) {
+    if (enters(p, q, b)) return true;
+    p = q;
+  }
+  return false;
+}
+function meets(loop: readonly Pt[], part: Pick<BodyPart, 'a' | 'b' | 'r' | 'endRadius' | 'outline'>) {
+  const { a, b = a, r, endRadius = r, outline } = part;
+  if (outline) {
+    if (edgeInside(loop, outline) || edgeInside(outline, loop)) return true;
+    // Coincident outlines have no edge in the other's interior.
+    return spans(outline, 0, a[1], 1, 0).some(([l, h]) => inOutline([0.5 * (l + h), a[1]], loop));
+  }
+  if (!r && !endRadius) return enters(a, b, loop);
+  let p = loop[loop.length - 1]!;
+  for (const q of loop) {
+    if (cross(a, b, p, q, r, endRadius - r)) return true;
+    p = q;
+  }
+  return inOutline(a, loop);
+}
+
 type Range = { name: string; lo: number; hi: number };
 
 // Cut round-ended strokes along a shared line. Express the two
@@ -126,7 +206,11 @@ function slice(parts: readonly BodyPart[], x: number, y: number, dx: number, dy:
     u = dx / s,
     v = dy / s;
   const result: Range[] = [];
-  for (const { name, a, b = a, r, endRadius = r } of parts) {
+  for (const { name, a, b = a, r, endRadius = r, outline } of parts) {
+    if (outline) {
+      for (const [lo, hi] of spans(outline, x, y, u, v)) result.push({ name, lo: lo / s, hi: hi / s });
+      continue;
+    }
     const ax = (a[0] - x) * u + (a[1] - y) * v,
       ay = (a[1] - y) * u - (a[0] - x) * v;
     const bx = (b[0] - x) * u + (b[1] - y) * v,
@@ -220,12 +304,14 @@ export function overlaps(a: readonly BodyPart[], b: readonly BodyPart[], first?:
       endRadius: (p.endRadius ?? p.r) * scale,
       a: point(p.a),
       b: p.b && point(p.b),
+      outline: p.outline?.map(point),
     }));
   }
   for (const p of a)
     for (const q of b) {
-      if (cross(p.a, p.b ?? p.a, q.a, q.b ?? q.a, p.r + q.r, (p.endRadius ?? p.r) - p.r, (q.endRadius ?? q.r) - q.r))
-        hit(p.name, q.name);
+      if (!cross(p.a, p.b ?? p.a, q.a, q.b ?? q.a, p.r + q.r, (p.endRadius ?? p.r) - p.r, (q.endRadius ?? q.r) - q.r))
+        continue;
+      if (p.outline ? meets(p.outline, q) : !q.outline || meets(q.outline, p)) hit(p.name, q.name);
     }
   return hits;
 }

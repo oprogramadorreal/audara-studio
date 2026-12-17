@@ -291,8 +291,11 @@ export class Cutout {
     const reports: string[] = [];
     const outside = ([x, y]: Pt, pad: number) =>
       x + this.x < pad || y + this.y < pad || x + this.x > this.w - pad || y + this.y > this.h - pad;
-    for (const { name, a, b = a, r, endRadius = r } of parts) {
-      if ((outside(a, margin + r) || outside(b, margin + endRadius)) && !reports.includes(name)) reports.push(name);
+    for (const { name, a, b = a, r, endRadius = r, outline } of parts) {
+      const cropped = outline
+        ? outline.some((p) => outside(p, margin))
+        : outside(a, margin + r) || outside(b, margin + endRadius);
+      if (cropped && !reports.includes(name)) reports.push(name);
     }
     return reports;
   }

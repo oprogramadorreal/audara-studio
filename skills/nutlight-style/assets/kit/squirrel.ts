@@ -3508,7 +3508,11 @@ export interface SqDrawOpts extends DrawOpts {
 }
 /** A named stroke for a clearance check. Omit b for a disc,
  * endRadius for a constant width. Tangency is contact. */
-export interface BodyPart { name: string; a: Pt; b?: Pt; r: number; endRadius?: number }
+export interface BodyPart {
+  name: string; a: Pt; b?: Pt; r: number; endRadius?: number;
+  /** For an outlinePart, a and r just bound the whole shape for fast rejection. */
+  outline?: readonly Pt[];
+}
 export interface Joints {
   /** World points. The eye is the near eye, the mouth the middle of the lips. tip is near, tipF far. */
   head: Pt; eye: Pt; nose: Pt; mouth: Pt; pawN: Pt; pawF: Pt; tip: Pt; tipF: Pt; neck: Pt; chest: Pt; tailTop: Pt;

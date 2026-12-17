@@ -157,6 +157,26 @@ export function limbKnots(S: Pt, E: Pt, W: Pt, r0: number, r1: number, r2: numbe
   return knots;
 }
 
+/** A filled, simple outline, in boundary order. Either winding. Leave
+ * the closing edge to us. Use several parts for a shape with a hole.
+ * Pass an Attachment to keep the vertices fixed on a moving prop. */
+export function outlinePart(name: string, points: readonly Pt[], space?: { point(p: Pt): Pt }): BodyPart {
+  if (points.length < 3) throw Error('An outline needs at least three points');
+  const outline = space ? points.map((p) => space.point(p)) : points;
+  let l = Infinity,
+    t = Infinity,
+    r = -Infinity,
+    b = -Infinity;
+  for (const [x, y] of outline) {
+    l = Math.min(l, x);
+    t = Math.min(t, y);
+    r = Math.max(r, x);
+    b = Math.max(b, y);
+  }
+  if (!(l < r && t < b && Number.isFinite(r - l + (b - t)))) throw Error('Give a finite outline with width and height');
+  return { name, a: [(l + r) / 2, (t + b) / 2], r: Math.hypot(r - l, b - t) / 2, outline };
+}
+
 /** Approximate an ellipse by tapered stems for limbBounds. The centres
  * of its inscribed circles lie on the long axis. Sample closer together
  * at either end where the radius changes fastest. Works in drawing units,

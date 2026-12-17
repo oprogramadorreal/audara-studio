@@ -6,7 +6,7 @@ import type { Art, Pt } from './art';
 import type { Cutout } from './cutout';
 import type { XYZ } from './depth';
 import type { Path } from './motion';
-import { cross } from './overlap';
+import { cross, inOutline } from './overlap';
 import type { SqDrawOpts, SqPose, Squirrel, BodyPart } from './squirrel';
 
 export type Anchor = readonly [number, number] | XYZ | THREE.Vector3;
@@ -340,9 +340,35 @@ export class Solid {
       b.set(u, v * sign, 0).applyMatrix4(toBox);
       const r = Math.max(part.r, part.endRadius ?? part.r);
       if (this.clip(a, b, r, flat) >= 1) continue;
-      // An expanded box has square corners. Only pay for the exact
-      // outline on a near miss and share it across this whole pose.
-      if (r > 0 && this.clip(a, b, 0, flat) >= 1) {
+      if (part.outline) {
+        // Test the edges against the box in its own coordinates.
+        // If no edge enters, the drawing may still cover the entire
+        // slice. One interior point of the slice settles that case.
+        const loop = part.outline,
+          end = loop[loop.length - 1]!;
+        a.set(end[0], end[1] * sign, 0).applyMatrix4(toBox);
+        let inside = false;
+        for (const p of loop) {
+          b.set(p[0], p[1] * sign, 0).applyMatrix4(toBox);
+          if (this.clip(a, b, 0, flat) < 1) {
+            inside = true;
+            break;
+          }
+          a.copy(b);
+        }
+        if (!inside) {
+          edges ??= this.outline(sign);
+          let x = 0,
+            y = 0;
+          for (const [p, q] of edges) {
+            x += p[0] + q[0];
+            y += p[1] + q[1];
+          }
+          if (!edges.length || !inOutline([x / (2 * edges.length), y / (2 * edges.length)], loop)) continue;
+        }
+      } else if (r > 0 && this.clip(a, b, 0, flat) >= 1) {
+        // An expanded box has square corners. Only pay for the exact
+        // outline on a near miss and share it across this whole pose.
         edges ??= this.outline(sign);
         if (!edges.some(([p, q]) => cross(part.a, part.b ?? part.a, p, q, part.r, (part.endRadius ?? part.r) - part.r)))
           continue;
