@@ -452,6 +452,26 @@ try {
     const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
     c.canvas.width = w;
     c.canvas.height = h;
+    // A moving key changes colour and intensity, never leaf positions.
+    const bank = (seed, far, blades, side) => {
+      c.clearRect(0, 0, w, h);
+      N.paintBushes(c, w, h, 6, {
+        base: '#09152f', lit: '#2e806c', edge: '#feb862', leaves: true,
+        seed, n: 13, r: far ? [46, 92] : [56, 133], blades,
+        light: [side, -.8], litK: side < 0 ? .14 : .97,
+      });
+      return c.getImageData(0, 0, w, h).data;
+    };
+    for (const seed of [4, 12, 16, 32]) for (const far of [false, true]) {
+      const a = bank(seed, far, seed % 3 / 2, -1), b = bank(seed, far, seed % 3 / 2, 1);
+      let changed = 0;
+      for (let i = 3; i < a.length; i += 4) {
+        if (i < w * 4 && a[i] > 96) throw Error('cut leaf at ' + [seed, i]);
+        if (Math.abs(a[i] - b[i]) > 3) throw Error('leaf moved at ' + [seed, i]);
+        if (Math.abs(a[i - 2] - b[i - 2]) > 4) changed++;
+      }
+      if (changed < 500) throw Error('light missed the leaves');
+    }
     const treeLine = (seed, sun, rugged) => {
       c.clearRect(0, 0, w, h);
       const knots = [

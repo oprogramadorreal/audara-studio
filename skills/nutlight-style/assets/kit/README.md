@@ -457,7 +457,7 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   height even for a tall planter. For a single leaf, `paintLeaf` accepts `fit: [left, top, w, h]`
   to keep the whole curve in a box around its stalk. `paintBough` fills a top corner.
   In `paintCloud` and `paintCloudBank`, `edge` from 0 to 1 sharpens the light on high lobes.
-- Nature: `paintBushes` (`blades`: a share of its near clumps as fans of long blades), `paintPines`, `paintLeaf` (`bow` curves it, `tip` rounds
+- Nature: `paintBushes` (hold `seed` across changes in `light` and `litK` to keep the same foliage, `blades` sets the share of long blades up close), `paintPines`, `paintLeaf` (`bow` curves it, `tip` rounds
   its point, `edge` a lit edge; a vein with `rib`), `paintPottedPlant`, `paintSmallPlant` (for ivy use
   `paintSmallPlant(c,R,1,5,{count:3,length:190})` with length from the rim before scale), `paintCloudBank` (a bank standing
   behind a horizon), `paintCloud` (a cloud afloat: a lopsided pile in three ranks of lobes, its base dissolving into

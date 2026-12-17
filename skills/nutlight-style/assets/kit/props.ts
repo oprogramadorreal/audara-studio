@@ -38,7 +38,7 @@ const deepen = (col: string, k: number) => mixs(col, '#000000', k);
 function fillLess(c: C2, shape: Path2D, less: Path2D, col: string | CanvasGradient) {
   const cut = new Path2D(), B = 1e5;
   cut.rect(-B, -B, 2 * B, 2 * B); cut.addPath(less);
-  c.save(); c.clip(shape); c.clip(cut, 'evenodd'); c.fillStyle = col; c.fillRect(-B, -B, 2 * B, 2 * B); c.restore();
+  c.save(); c.clip(shape); c.fillStyle = col; c.fill(cut, 'evenodd'); c.restore();
 }
 /** Fill `col` over the part of a shape that the same shape moved by (dx, dy) leaves uncovered: a rim along every edge
  * that faces (−dx, −dy), crisp on both sides. The shape comes as its `parts` (each one a simple outline; they may
@@ -61,11 +61,12 @@ function leafInto(p: Pick<Path2D, 'moveTo' | 'bezierCurveTo' | 'closePath'>, len
 }
 /** Add a leaf's outline to `p`, turned: its stalk at (x, y), its tip `len` away in the direction `a` (rad; 0 is +x);
  * `tip` as leafInto's. Wound as an arc or an ellipse is, so a path of leaves and round forms fills as their union. */
-function leafToward(p: Path2D, x: number, y: number, a: number, len: number, wid: number, tip = 0) {
+function leafToward(p: Path2D, x: number, y: number, a: number, len: number, wid: number, tip = 0, bow = 0) {
   const ux = Math.cos(a), uy = Math.sin(a), tx = wid * (0.86 - 0.32 * tip), ty = len * (0.74 + 0.23 * tip), s = wid * 1.08, f = len * 0.16;
+  const b = -bow * wid * .5;
   p.moveTo(x, y);
-  p.bezierCurveTo(x + ux * f + uy * s, y + uy * f - ux * s, x + ux * ty + uy * tx, y + uy * ty - ux * tx, x + ux * len, y + uy * len);
-  p.bezierCurveTo(x + ux * ty - uy * tx, y + uy * ty + ux * tx, x + ux * f - uy * s, y + uy * f + ux * s, x, y);
+  p.bezierCurveTo(x + ux * f + uy * (s + b * .6), y + uy * f - ux * (s + b * .6), x + ux * ty + uy * (tx + b), y + uy * ty - ux * (tx + b), x + ux * len, y + uy * len);
+  p.bezierCurveTo(x + ux * ty - uy * (tx - b), y + uy * ty + ux * (tx - b), x + ux * f - uy * (s - b * .6), y + uy * f + ux * (s - b * .6), x, y);
   p.closePath();
 }
 /** A leaf's outline: base at (0, 0), tip at (0, −len), half-width about 0.78 × wid (a broad leaf is wid ≈ len / 3, a
@@ -126,6 +127,9 @@ export function paintLeaf(c: C2, x: number, y: number, len: number, wid: number,
   c.save(); c.translate(x, y); c.rotate(rot);
   c.fillStyle = lgrad(c, 0, 0, 0, -len, [[0, deepen(col, .37)], [.58, col], [1, o.lit ? mixs(col, o.lit, .22) : col]]);
   c.fill(p);
+  // Light goes on the existing coverage. Repainting a half-transparent
+  // edge on top of itself would make the leaf grow under a lamp.
+  if ((o.lit || o.edge || o.rib) && c.globalCompositeOperation === 'source-over') c.globalCompositeOperation = 'source-atop';
   if (o.lit) {
     const far = (wid * 1.7 + Math.abs(b) * 1.3) * sd;
     c.save(); c.clip(p); c.globalAlpha *= o.litA ?? 0.7;
@@ -151,7 +155,7 @@ export function paintLeaf(c: C2, x: number, y: number, len: number, wid: number,
   }
   c.restore();
 }
-interface ClumpTones { fill: string | CanvasGradient; base: string; deep: string; mid: string; lit: string; edge: string; rim?: string }
+interface ClumpTones { fill: string | CanvasGradient; base: string; deep: string; mid: string; lit: string; rim?: string }
 /**
  * A plant near the camera: a fan of leaves from one root at (x, y), the tallest `len` long. Broad leaves with round
  * tips (the references' corner plants: wide enough to overlap their neighbours into one closed head), or with `blade`
@@ -175,17 +179,15 @@ function paintFan(c: C2, rnd: () => number, x: number, y: number, len: number, b
   }
   list.sort((p, q) => (p.back ? 0 : 1) - (q.back ? 0 : 1) || q.l - p.l);
   for (const f of list) {
-    const col = f.back ? mixs(T.base, T.mid, 0.7) : T.base, tip = blade ? 0 : 0.8;
-    if (f.pick > 0.72 && f.face > -0.25 && lk > 0.05) paintLeaf(c, x, y, f.l, f.wid, f.a, mixs(col, T.mid, 0.5), { bow: f.bow, tip, lit: T.lit, light: [lx, ly], litA: 0.35 + 0.65 * lk, edge: T.rim && f.pick > 0.86 && !f.back ? css(T.rim, 0.3 + 0.7 * lk) : undefined, edgeW: Math.min(0.26, 0.1 + 4 / Math.max(f.wid, 1)) });
+    const col = f.back ? mixs(T.base, T.mid, .69) : T.base, tip = blade ? 0 : .42 + .55 * f.pick;
+    if (f.pick > .63 && f.face > -.25 && lk > 0.05) paintLeaf(c, x, y, f.l, f.wid, f.a, mixs(col, T.mid, 0.5), { bow: f.bow, tip, lit: T.lit, light: [lx, ly], litA: 0.35 + 0.65 * lk, edge: T.rim && f.pick > 0.86 && !f.back ? css(T.rim, 0.3 + 0.7 * lk) : undefined, rib: blade ? null : T.deep, edgeW: Math.min(.17, .05 + 1.61 / Math.max(f.wid, 1)) });
     else paintLeaf(c, x, y, f.l, f.wid, f.a, col, { bow: f.bow, tip });
   }
 }
 /**
  * A sprig: `n` broad leaves fanned from one point (x, y) over `arc` (rad) around the direction `dir` (rad; 0 is +x),
- * each about `len` long, overlapping its neighbours. `lit` 0..1 is the share of the light it takes: at 1 about a
- * third of its leaves, among those that don't turn from the light (lx, ly), are whole in the lit tone (two planes
- * along the fold) and lie over the others; the rest keep the shade tone, two near values of it, so a sprig in shadow
- * is still leaves.
+ * within `len` of the base. At this distance the leaflets are small flat patches.
+ * Turn the light without changing the silhouette or which one is on top.
  */
 function paintSprig(c: C2, rnd: () => number, x: number, y: number, len: number, dir: number, arc: number, n: number, T: ClumpTones, lx: number, ly: number, lit: number) {
   const list: { a: number; l: number; wid: number; bow: number; face: number; pick: number }[] = [];
@@ -193,12 +195,23 @@ function paintSprig(c: C2, rnd: () => number, x: number, y: number, len: number,
     const a = dir + ((i + 0.5) / n - 0.5) * arc + (rnd() - 0.5) * 0.26, l = len * (0.72 + 0.28 * rnd());
     list.push({ a, l, wid: l * (0.36 + 0.06 * rnd()), bow: (rnd() - 0.5) * 0.9, face: Math.cos(a) * lx + Math.sin(a) * ly, pick: rnd() });
   }
-  // those that turn from the light first, so the lit ones lie over them
-  list.sort((p, q) => p.face - q.face);
+  list.sort((p, q) => p.l - q.l);
+  const dx = Math.cos(dir), dy = Math.sin(dir), stem = len * .59;
+  c.strokeStyle = T.mid; c.lineWidth = Math.max(1, len * .063);
+  c.beginPath(); c.moveTo(x - dx * len * .18, y - dy * len * .18);
+  c.lineTo(x + dx * stem, y + dy * stem); c.stroke();
+  const dark = mixs(T.base, T.deep, .52);
   for (const [i, f] of list.entries()) {
-    const rot = f.a + Math.PI / 2;
-    if (lit > 0.05 && f.face > -0.15 && f.pick < 0.08 + 0.5 * lit) paintLeaf(c, x, y, f.l, f.wid, rot, mixs(T.base, T.lit, 0.5 + 0.35 * lit), { bow: f.bow, lit: T.lit, light: [lx, ly], litA: 0.9, edge: f.pick < 0.07 ? T.edge : undefined });
-    else paintLeaf(c, x, y, f.l, f.wid, rot, i % 2 ? T.base : mixs(T.base, T.deep, 0.6), lit > 0.3 && f.face > -0.3 && f.pick > 0.7 ? { bow: f.bow, lit: T.mid, light: [lx, ly], litA: 0.55 } : { bow: f.bow });
+    // Broad leaflets leave alternate nodes along a shared stem.
+    const node = stem * (1 - Math.abs(f.a - dir) / arc * 1.66);
+    const px = x + dx * node, py = y + dy * node;
+    const l = f.l * (.44 + .34 * (1 - node / stem));
+    const w = (f.wid / f.l) * l;
+    const p = new Path2D();
+    leafToward(p, px, py, f.a, l, w, .63, f.bow);
+    const hit = clamp((f.face + .72) * lit * (1.41 - f.pick));
+    c.fillStyle = mixs(i % 2 ? T.base : dark, f.pick < .09 && T.rim ? mixs(T.lit, T.rim, .21) : T.lit, hit);
+    c.fill(p);
   }
 }
 /**
@@ -220,6 +233,8 @@ function paintScallop(c: C2, rnd: () => number, b: { x: number; y: number; r: nu
     leafToward(S, ...leaf, 0.45); rim.push({ x, y, r: lr, a, leaf });
   }
   c.fillStyle = T.fill; c.fill(S);
+  c.save();
+  if (c.globalCompositeOperation === 'source-over') c.globalCompositeOperation = 'source-atop';
   fillLess(c, S, ell(b.x + lx * r * 0.24, b.y + ly * r * 0.4, r * 1.1, r * 1.04), css(T.deep, 0.55));
   // (in the shade a clump is still leaves: one in three of its outline's a near step lighter, so the bank's foot and
   // its heart are leaves in two close values and not one flat dark)
@@ -232,7 +247,9 @@ function paintScallop(c: C2, rnd: () => number, b: { x: number; y: number; r: nu
     // breaks into two or three clusters
     const la = Math.atan2(ly, lx), half = 0.45 + 0.8 * lk, at = (a: number, q: number): Pt => [b.x + Math.cos(a) * q * r, b.y + Math.sin(a) * q * r * 0.92];
     const na = Math.max(3, Math.round(half * 5.5)), g0 = 1 + Math.floor(rnd() * (na - 2)), g1 = na > 5 ? (g0 + 2 + Math.floor(rnd() * (na - 4))) % na : -1;
-    c.fillStyle = mixs(T.base, T.lit, 0.45 + 0.55 * lk);
+    c.fillStyle = lgrad(c, b.x, b.y, b.x + lx * r, b.y + ly * r, [
+      [0, T.base], [.48, mixs(T.mid, T.lit, .37 * lk)], [1, mixs(T.mid, T.lit, lk)],
+    ]);
     const LP = new Path2D();
     for (const [i, l] of rim.entries()) if (Math.abs(Math.atan2(Math.sin(l.a - la), Math.cos(l.a - la))) < half && (i + g0) % 5 !== 0) leafToward(LP, ...l.leaf, 0.45);
     for (const q0 of [0.56 + 0.1 * (1 - lk)]) for (let i = 0; i < na; i++) {
@@ -242,15 +259,18 @@ function paintScallop(c: C2, rnd: () => number, b: { x: number; y: number; r: nu
       leafToward(LP, x - Math.cos(ta) * tl * 0.55, y - Math.sin(ta) * tl * 0.55, ta, tl, pr * 1.0, 0.45);
     }
     c.fill(LP);
+    c.fillStyle = T.fill;
+    const veil = new Path2D();
     for (let i = 0; i < na; i++) {
-      const an = la + ((i + 0.5) / na - 0.5) * 2.2 * half + (rnd() - 0.5) * 0.2, [x, y] = at(an, 0.28 + 0.1 * (1 - lk) + 0.08 * rnd()), pr = r * (0.15 + 0.1 * rnd()), lobe = new Path2D();
-      const ta = an + (rnd() - 0.5) * 1.1, tl = pr * 2.9;
-      leafToward(lobe, x - Math.cos(ta) * tl * 0.55, y - Math.sin(ta) * tl * 0.55, ta, tl, pr * 1.0, 0.45);
-      c.fillStyle = T.fill; c.fill(lobe);
-      fillLess(c, lobe, ell(x + lx * pr * 0.34, y + ly * pr * 0.34, pr * 1.06, pr * 1.06), css(T.deep, 0.3));
+      const an = la + ((i + .5) / na - .5) * 2.2 * half + (rnd() - .5) * .2;
+      const [x, y] = at(an, .28 + .1 * (1 - lk) + .08 * rnd()), pr = r * (.15 + .1 * rnd());
+      const ta = an + (rnd() - .5) * 1.1, tl = pr * 2.9;
+      leafToward(veil, x - Math.cos(ta) * tl * .55, y - Math.sin(ta) * tl * .55, ta, tl, pr, .45);
     }
+    c.fill(veil);
     c.restore();
   }
+  c.restore();
   if (sprigs) for (const [i, l] of rim.entries()) {
     const len = Math.min(r * 0.3, 44);
     if (i % 3 !== 1 || Math.sin(l.a) > 0.1 || l.x < len + 3 || l.x > w - len - 3 || l.y < len + 3 || l.y > h - len) continue;
@@ -271,7 +291,7 @@ export interface BushOpts { base: string; lit: string; edge?: string; seed?: num
  */
 export function paintBushes(c: C2, w: number, h: number, top: number, o: BushOpts) {
   const rnd = mulberry32(o.seed ?? 1), n = o.n ?? Math.ceil(w / 60), [r0, r1] = o.r ?? [40, 90], L = o.light ?? [0.3, -1];
-  const lm = Math.hypot(L[0], L[1]), lx = L[0] / lm, ly = L[1] / lm;
+  const lm = Math.hypot(L[0], L[1]) || 1, lx = L[0] / lm, ly = L[1] / lm;
   const blobs: { x: number; y: number; r: number }[] = [];
   for (let i = 0; i < n; i++) {
     const x = (i + 0.5) / n * w + (rnd() - 0.5) * (w / n) * 0.8, r = lerp(r0, r1, rnd());
@@ -280,11 +300,21 @@ export function paintBushes(c: C2, w: number, h: number, top: number, o: BushOpt
   for (let i = 0; i < n * 0.6; i++) blobs.push({ x: r1 + rnd() * (w - 2 * r1), y: top + (h - top) * (0.3 + 0.7 * rnd()), r: lerp(r0, r1, rnd()) * 1.2 });
   // the ends taper (no hard edge where the art stops): clumps sink toward both sides
   const end = (x: number) => clamp(Math.min(x, w - x) / (w * 0.18));
-  for (const b of blobs) { const e = end(b.x); if (e < 1) { b.y += (1 - e) * (h - top) * 0.6; b.r *= 0.6 + 0.4 * e; } b.x = Math.min(Math.max(b.x, b.r * 1.16 + 1), w - b.r * 1.16 - 1); }
+  const litK = clamp(o.litK ?? 1), deep = deepen(o.base, 0.42), near = r1 >= 100 && (o.leaves ?? true), span = h - top;
+  for (const b of blobs) {
+    const e = end(b.x);
+    if (e < 1) { b.y += (1 - e) * span * .6; b.r *= .6 + .4 * e; }
+    b.r = Math.min(b.r, Math.max(1, (w - 2) / 2.32));
+    b.x = clamp(b.x, b.r * 1.16 + 1, w - b.r * 1.16 - 1);
+    // The longest upright leaf reaches a little past the dome.
+    if (!near) b.y = Math.max(b.y, 1.145 * b.r + 3);
+  }
   // the back clumps first (higher on the bank = farther), so the near ones overlap them
   blobs.sort((a, b) => a.y - a.r * 0.3 - (b.y - b.r * 0.3));
-  const litK = o.litK ?? 1, deep = deepen(o.base, 0.42), near = r1 >= 100 && (o.leaves ?? true), span = h - top;
-  const T: ClumpTones = { fill: lgrad(c, 0, top, 0, h, [[0, o.base], [0.55, mixs(o.base, deep, 0.6)], [1, deep]]), base: o.base, deep, mid: mixs(o.base, o.lit, 0.2 * litK), lit: mixs(o.base, o.lit, Math.min(1, (near ? 0.42 : 0.7) * litK)), edge: o.edge ?? o.lit, rim: o.edge };
+  // Vary the colours under a new light. Keep the shape and number of
+  // clusters independent of its strength so later leaves stay put.
+  const rim = mixs(o.base, o.edge ?? o.lit, litK);
+  const T: ClumpTones = { fill: lgrad(c, 0, top, 0, h, [[0, o.base], [0.55, mixs(o.base, deep, 0.6)], [1, deep]]), base: o.base, deep, mid: mixs(o.base, o.lit, 0.2 * litK), lit: mixs(o.base, o.lit, Math.min(1, (near ? 0.42 : 0.7) * litK)), rim: o.edge ? rim : undefined };
   // (nothing passes the art's foot or its sides: a clump low in the bank is cut by the foot, as the body is)
   c.save(); c.beginPath(); c.rect(0, 0, w, h); c.clip();
   c.fillStyle = T.fill;
@@ -304,10 +334,8 @@ export function paintBushes(c: C2, w: number, h: number, top: number, o: BushOpt
     }
   } else {
     for (const b of blobs) {
-      // deep in the bank a clump sinks back into the mass: the light rides the top contour; a clump the art's top
-      // edge cuts keeps dark, so no lit patch runs into that straight edge
-      const cut = b.y - b.r * 1.05 < 3 ? 0.25 : 1, lk = cut * (1 - 0.8 * smootherstep(0.15, 0.8, clamp((b.y - b.r * 0.4 - top) / Math.max(1, span))));
-      paintScallop(c, rnd, b, T, lx, ly, lk * Math.min(1, litK), o.leaves ?? false, w, h);
+      const lk = 1 - .8 * smootherstep(.15, .8, clamp((b.y - b.r * .4 - top) / Math.max(1, span)));
+      paintScallop(c, rnd, b, T, lx, ly, lk, o.leaves ?? false, w, h);
     }
   }
   c.restore();
@@ -2473,7 +2501,7 @@ export function paintWipeTree(c: C2, R: Rig, w: number, h: number, seed = 5) {
   // shows is a sliver of a lit leaf between them and never a pale arc of its own)
   const tones = (col: string, lk: number): ClumpTones => {
     const lit = mixs(col, litC, lerp(0.7, 0.48, d) * lk);
-    return { fill: col, base: col, deep: deepen(col, 0.42), mid: mixs(col, litC, 0.22), lit, edge: mixs(mixs(litC, R.hex.key, 0.3 * (1 - 0.8 * d)), lit, 0.6 * d) };
+    return { fill: col, base: col, deep: deepen(col, 0.42), mid: mixs(col, litC, 0.22), lit, rim: mixs(mixs(litC, R.hex.key, 0.3 * (1 - 0.8 * d)), lit, 0.6 * d) };
   };
   const far = tones(mixs(dark, k.leafMid, 0.3), 0.85), nearT = tones(dark, 1);
   // Cover the forks with short twigs at different heights.
@@ -2508,7 +2536,7 @@ export function paintWipeTree(c: C2, R: Rig, w: number, h: number, seed = 5) {
       const col = mixs(T.deep, lit ? T.mid : T.base, .39 + .58 * rnd());
       paintLeaf(c, px, py, len, len * (.19 + .15 * rnd()), rot, col,
         { bow: (rnd() - .5) * 1.19, tip: .08, lit: lit ? T.lit : T.mid, light: [lx, ly],
-          litA: lit ? exposure : .56 * exposure, edge: lit && exposure > .57 ? T.edge : undefined, edgeW: .09 });
+          litA: lit ? exposure : .56 * exposure, edge: lit && exposure > .57 ? T.rim : undefined, edgeW: .09 });
     }
   }
 }
