@@ -361,6 +361,27 @@ try {
     if (!normal.some(b => b.kind === 'fan') || bare.some(b => b.kind === 'fan')) throw Error('fan spacing');
     if (normal.length !== bare.length || bare.some((b,i) => b.x !== normal[i].x || b.y !== normal[i].y))
       throw Error('tower anchors moved');
+    // Even an oblique row needs an address for each light. A flash goes
+    // at the centre of the returned box, long after the bake.
+    c.canvas.width = 420;
+    c.canvas.height = 516;
+    for (let i = 0; i < 10; i++) {
+      c.clearRect(0, 0, 420, 516);
+      const w = 88 + 32 * i;
+      const { lights, unlit } = N.paintCylinder(c, N.rig('city'), {
+        x: 12, top: 60, w, bottom: 501, tiers: [248], seed: 31 + i,
+        slits: 3 + i % 4, far: i % 3 * .25, mist: true, lit: i % 2 ? 'left' : 'right'
+      });
+      const pixels = c.getImageData(0, 0, 420, 516).data;
+      if (!lights.length || !unlit?.length) throw Error('empty tower lights');
+      for (const light of [true, false]) for (const b of light ? lights : unlit) {
+        const x = Math.floor(b.x + b.w / 2), y = Math.floor(b.y + b.h / 2), k = (420 * y + x) * 4;
+        if (!(b.w > 0 && b.h > 0 && x >= 12 && x < 12 + w && y >= 60 && y < 501 && pixels[k + 3]))
+          throw Error('light outside tower '+[i, x, y]);
+        if (light && b.w >= 2 && b.h >= 2 && (b.a ?? 1) >= .88 &&
+            Math.max(pixels[k], pixels[k+1], pixels[k+2]) < 110) throw Error('light missed '+[i,x,y]);
+      }
+    }
   });
   // The wall and both boards share the apex. Check the join
   // directly, including the flat, open face and a reversed slope.

@@ -88,13 +88,16 @@ function tonesOf(R: Rig, far = 0) {
   // (the shadow plane and the recesses fade less than the faces: a far form keeps its dark side)
   const k = R.c, D = (col: string, keep = 1) => farTone(R, col, far * keep), L = (col: string) => farTone(R, col, far, true);
   const toLit = faceLit(k.struct, k.structLit);
+  const cyan = L(k.slot), amber = L(k.led), cyanDim = L(k.slotDim), amberDim = L(deepLight(k.led));
+  // A drum can have thousands of lights but only four dim tones.
+  const dim = (k: number) => ({ cool: mixs(cyan, cyanDim, k), warm: mixs(amber, amberDim, k) });
   const shade = mixs(k.struct, k.structDeep, 0.08), steel = mixs(mixs(k.struct, toLit, 0.55), k.paper, 0.36);
   return {
     shade: D(shade, 0.72), body: D(mixs(k.struct, toLit, 0.2)), lit: D(mixs(mixs(k.struct, toLit, 0.48), k.paper, 0.04)),
     deep: D(mixs(k.structDeep, k.rackGroove, 0.5), 0.85), fan: D(mixs(k.fan, k.structDeep, 0.35), 0.85),
     steel: D(steel), steelSh: D(mixs(shade, steel, 0.38)), steelLit: D(mixs(mixs(steel, k.paper, 0.32), R.hex.key, 0.3)),
     moon: D(mixs(steel, mixs(k.moon, R.hex.key, 0.3), 0.74)),
-    cyan: L(k.slot), cyanDim: L(k.slotDim), amber: L(k.led), amberDim: L(deepLight(k.led)), cyanOff: D(k.slotOff), amberOff: D(k.ledOff), mist: k.towerHaze,
+    cyan, amber, quiet: dim(QUIET.dim + QUIET.dimFar * far), thin: dim(QUIET.thinDim), cyanOff: D(k.slotOff), amberOff: D(k.ledOff), mist: k.towerHaze,
   };
 }
 /** The most a palette's structLit may stand above its struct, in lightness (CIE L*), and be taken whole (faceLit). */
@@ -137,12 +140,23 @@ const steelAt = (T: Tones, v: number) => (v < 0.6 ? mixs(T.steelSh, T.steel, v /
  * bloom: the halo is what makes it a light and not a paint mark). */
 function litMark(c: C2, x: number, y: number, w: number, h: number, col: string, a = 1, halo = 1) {
   if (!(w > 0 && h > 0)) return; // (a mark with no size: nothing to paint, and a rounded box takes no negative radius)
-  const r = Math.min(h, w) * 0.4, g = Math.min(h, w, 4) * halo;
+  const r = Math.min(h, w) * .23, g = Math.min(h, w, 4) * halo;
+  // The little rectangles in the racks are the bulk of the marks. Keep the
+  // rounded falloff on larger lamps and beacons with a free halo.
+  if (r < 1.04 && halo <= 1) {
+    const alpha = c.globalAlpha;
+    c.fillStyle = col;
+    if (g > .82) { c.globalAlpha = alpha * .18 * a; c.fillRect(x - g, y - g, w + 2 * g, h + 2 * g); }
+    c.globalAlpha = alpha * a;
+    c.fillRect(x, y, w, h);
+    c.globalAlpha = alpha;
+    return;
+  }
   if (g > 0.4) {
     c.fillStyle = css(col, 0.1 * a); c.fill(rr(x - g, y - g, w + g * 2, h + g * 2, r + g));
     c.fillStyle = css(col, 0.22 * a); c.fill(rr(x - g * 0.4, y - g * 0.4, w + g * 0.8, h + g * 0.8, r + g * 0.4));
   }
-  c.fillStyle = css(col, a); c.fill(rr(x, y, w, h, r));
+  c.fillStyle = a === 1 ? col : css(col, a); c.fill(rr(x, y, w, h, r));
 }
 /** How a tower's lights share the eye: QUIET.bright of its cabinets' bars and dots are the bright ones near
  * (QUIET.brightFar of them at `far` 1), as lit as a light can be painted, inside their halo; the rest are quiet, the
@@ -155,7 +169,7 @@ const QUIET = { bright: 0.3, brightFar: 0.12, dim: 0.62, dimFar: 0.2, thinBright
  * (QUIET.thinBright) and the rest sink QUIET.thinDim of the way, or so small a light would not carry at all. */
 function quietMark(c: C2, T: Tones, u: number, far: number, x: number, y: number, w: number, h: number, col: string, a = 1, halo = 1, thin = false) {
   if (u < (thin ? QUIET.thinBright : lerp(QUIET.bright, QUIET.brightFar, far))) litMark(c, x, y, w, h, col, a, halo);
-  else litMark(c, x, y, w, h, mixs(col, col === T.amber ? T.amberDim : T.cyanDim, thin ? QUIET.thinDim : Math.min(1, QUIET.dim + QUIET.dimFar * far)), a, halo * 0.34);
+  else litMark(c, x, y, w, h, (thin ? T.thin : T.quiet)[col === T.amber ? 'warm' : 'cool'], a, halo * 0.34);
 }
 /** The band between two front half-rings of an ellipse (rx, ry), th apart: a round slab's fascia, a shadow under it. */
 function ringBand(cx: number, y: number, rx: number, ry: number, th: number) {
@@ -211,6 +225,16 @@ function paintCabinet(c: C2, T: Tones, q: () => number, s: Cab): { marks: Mark[]
       c.fillStyle = css(T.steelLit, .35 * v);
       c.fill(rr(edge, yT + fr * 2, frx * .63, cabH * .38, .82));
     }
+    if (lod === 2 && iw > 20) {
+      c.strokeStyle = css(T.deep, .77);
+      c.lineWidth = 1.6;
+      c.stroke(rr(xa, yT, bw, cabH, rad));
+      if (isFan && iw > 37) {
+        c.fillStyle = css(T.deep, .85);
+        for (const x of [xa + frx, xa + bw - frx])
+          for (const y of [yT + fr, yT + cabH - fr - 3]) c.fill(ell(x, y, 2.35 * k, 2.35));
+      }
+    }
     c.fillStyle = css(T.steelLit, 0.1 + 0.22 * v); c.fillRect(xa + rad, yT, bw - 2 * rad, 1);
     if (isFan) {
       // a fan housing: a dark round well in the plate, swept blades, a pale ring, a hub with a small light
@@ -232,6 +256,12 @@ function paintCabinet(c: C2, T: Tones, q: () => number, s: Cab): { marks: Mark[]
         c.lineWidth = 1.3; c.strokeStyle = css(T.deep, .87);
         c.stroke(ell(xc, yc, rx * .66, Rf * .66));
         c.stroke(ell(xc, yc, rx * .42, Rf * .42));
+        if (rx > 17) {
+          c.stroke(ell(xc, yc, rx * .77, Rf * .77));
+          c.stroke(ell(xc, yc, rx * .56, Rf * .56));
+          c.strokeStyle = css(T.steelLit, .29);
+          c.beginPath(); c.ellipse(xc, yc, rx * .955, Rf * .955, 0, -.28, 1.94); c.stroke();
+        }
       }
       c.fillStyle = steelAt(T, Math.max(0.35, v)); c.fill(ell(xc, yc, rx * 0.22, Rf * 0.22));
       const hub = Math.max(1.2, Rf * 0.07); dots.push([xc - hub * k, yc - hub, hub * 2 * k, hub * 2, T.amber]);
@@ -249,8 +279,17 @@ function paintCabinet(c: C2, T: Tones, q: () => number, s: Cab): { marks: Mark[]
       }
       // the header bar, then the unit rows
       const hh = lod === 2 ? clamp(bw0 * 0.085, 3, 6) : clamp(bw0 * 0.08, 2, 3.2), hy = yT + fr + (lod === 2 ? 2.5 : 1.5), px = xa + frx + iw * 0.1, pw = iw * 0.8;
-      if (q() < (s.head ?? 0.4 + 0.55 * dens)) marks.push([px, hy, pw, hh, T.cyan]); else { c.fillStyle = T.cyanOff; c.fill(rr(px, hy, pw, hh, hh * 0.4)); }
-      const top = hy + hh + (lod === 2 ? 3 : 2.2), room2 = yT + cabH - fr - top, up0 = lod === 2 ? clamp(bw0 * 0.235, 7, 13) : clamp(bw0 * 0.165, 4.2, 7);
+      // A status bank on bigger cabinets. Reuse the header draw so adding
+      // divisions leaves the units below unchanged.
+      const head = q();
+      if (head < (s.head ?? 0.4 + 0.55 * dens)) {
+        if (lod === 2 && iw > 28 && head < .56) {
+          const n = head < .23 ? 5 : 2, lead = n === 5 ? .38 : .07, d = pw * .46 / n;
+          for (let j = 0; j < n; j++) marks.push([px + lead * pw + j * d, hy, d * .87, hh, T.cyan]);
+          for (let j = 0; j < 3; j++) dots.push([px + (n === 5 ? .01 : .71) * pw + j * pw * .094, hy + hh * .18, .058 * pw, hh * .62, j && warm > 0 ? T.amber : T.cyan]);
+        } else marks.push([px, hy, pw, hh, T.cyan]);
+      } else { c.fillStyle = T.cyanOff; c.fill(rr(px, hy, pw, hh, hh * 0.4)); }
+      const top = hy + hh + (lod === 2 ? 3 : 2.2), room2 = yT + cabH - fr - top, up0 = lod === 2 ? clamp(bw0 * .182, 6.7, 11) : clamp(bw0 * 0.165, 4.2, 7);
       const nu = Math.max(0, Math.floor((room2 + 1) / up0)), up = nu > 0 ? room2 / nu : 0;
       // (the units' margin inside the recess: a cabinet turned nearly edge-on round a drum, a few px wide, gives the
       // margin up before its strokes run out of width: they keep 1.5 px, or all the recess has)
@@ -265,14 +304,24 @@ function paintCabinet(c: C2, T: Tones, q: () => number, s: Cab): { marks: Mark[]
           else marks.push([at(lead), sy, w0 * len, sh2, col(len)]);
           continue;
         }
-        const ph2 = up - 2, mh = clamp(ph2 * 0.46, 2, 4.4), my = yU + (ph2 - mh) / 2, dw = Math.max(1.4, mh * k);
-        c.fillStyle = plate; c.fill(rr(x0, yU, w0, ph2, 1.5));
+        const ph2 = up - 1.5, mh = clamp(ph2 * .38, 1.8, 3.8), my = yU + (ph2 - mh) / 2, dw = Math.max(1.4, mh * k);
+        c.fillStyle = plate; c.fillRect(x0, yU, w0, ph2);
+        if (w0 >= 22) {
+          c.fillStyle = css(T.steel, .31);
+          c.fillRect(x0 + 1, yU, w0 - 2, .83);
+          c.fillStyle = css(T.deep, .71);
+          c.fillRect(at(.81), yU, 1.3 * k, ph2);
+          for (let d = 0; d < 5; d++) c.fillRect(at(.52 + d * .05), yU + .8, .018 * w0, ph2 - 1.1);
+        }
         const kind = q(), stat = q() < 0.7;
         // the status light in the plate's end cell (cyan; unlit on a unit that is off)
         if (stat) { if (on) dots.push([at(0.9) - dw / 2, my, dw, mh, col()]); else { c.fillStyle = T.cyanOff; c.fill(rr(at(0.9) - dw / 2, my, dw, mh, mh * 0.4)); } }
         if (!on) { if (q() < 0.5) { c.fillStyle = T.amberOff; c.fill(rr(at(0.08), my, dw, mh, mh * 0.4)); } off.push([at(0.07 + 0.14 * (u % 2)), my, w0 * [0.42, 0.3, 0.52][u % 3]!, mh, u % 4 === 1 ? T.amber : T.cyan]); continue; }
         if (kind < 0.36) { // a long bar
-          const len = 0.34 + 0.3 * q(); marks.push([at(q() < 0.7 ? 0.07 : 0.78 - len), my, w0 * len, mh, col(1)]);
+          const len = 0.34 + 0.3 * q(), ax = at(q() < 0.7 ? 0.07 : 0.78 - len), hue = col(1);
+          if (w0 > 32 && kind < .16) {
+            for (let j = 0; j < 3; j++) marks.push([ax + w0 * len / 3 * j, my - .15 * mh, w0 * len * .284, 1.3 * mh, hue]);
+          } else marks.push([ax, my, w0 * len, mh, hue]);
         } else if (kind < 0.7) { // a row of dots
           const n = 2 + Math.floor(q() * 3); for (let d = 0; d < n; d++) dots.push([at(0.08 + d * 0.15), my, dw, mh, col()]);
           if (q() < 0.4) marks.push([at(0.08 + n * 0.15 + 0.03), my, w0 * 0.16, mh, col()]);
@@ -346,7 +395,8 @@ export interface CylData {
  */
 export function paintCylinder(c: C2, R: Rig, o: CylOpts): CylData {
   const far = clamp(o.far ?? 0), seed = o.seed ?? 7, right = (o.lit ?? 'right') === 'right', sg = right ? 1 : -1;
-  const T = tonesOf(R, far), cols = Math.max(0, Math.round(o.slits ?? 0)), warm = o.warm ?? 0.7, dens = o.density ?? 0.5;
+  const T = tonesOf(R, far), rim = mixs(T.moon, T.amber, .27);
+  const cols = Math.max(0, Math.round(o.slits ?? 0)), warm = o.warm ?? 0.7, dens = o.density ?? 0.5;
   const fanStep = Math.max(0, Math.round(o.fanStep ?? 2));
   const ys = [o.top, ...(o.tiers ?? []), o.bottom].sort((a, b) => a - b), nT = ys.length - 1, step = o.step ?? o.w * 0.08;
   const H = o.bottom - o.top, cap = o.cap ?? 'flat', data: CylData = { bays: [], lights: [] };
@@ -388,6 +438,10 @@ export function paintCylinder(c: C2, R: Rig, o: CylOpts): CylData {
     // line, 4 px past the tower's `w` and ry above the tier's top, the room a tower's lip takes)
     const edge = clamp(w * 0.01, 1.4, 2.4), f = clamp(w * 0.06, 5, 20), over = 3, rxS = w / 2 + over, ryS = Math.max(1.5, ry - edge / 2);
     const th = 1.35, unit = cols > 0 ? (2 * th) / (cols + (cols + 1) * 0.4) : 0, pil = unit * 0.4;
+    // A wide service chase beside every second column. Borrow from the gap across
+    // the bay so the pitch and number of bays stay the same on every tier.
+    const bias = cols >= 2 && far < .5 && unit * w > 43 ? ((seed + i) & 1 ? .62 : -.62) * pil : 0;
+    const pier = (p: number) => -th + p * (unit + pil) + (p & 1 ? bias : 0);
     const xOf = (a: number) => cx + (w / 2) * Math.sin(a), bw0 = cols > 0 ? xOf(unit / 2) - xOf(-unit / 2) : 0;
     const lod = cols === 0 || bw0 < 10 ? 0 : far < 0.4 && bw0 >= 24 ? 2 : 1;
     const yA = y0 + f + clamp(w * 0.02, 3, 6), yB = last ? y1 - ry - Math.max(6, w * 0.03) : y1 - clamp(w * 0.02, 3, 6);
@@ -399,11 +453,28 @@ export function paintCylinder(c: C2, R: Rig, o: CylOpts): CylData {
     c.save(); c.clip(body);
     // pilasters between the columns: steel, a step lighter than the drum, a lit edge toward the light, a dark joint
     if (lod > 0) for (let p = 0; p <= cols; p++) {
-      const a0 = -th + p * (unit + pil), xa = xOf(a0), xb = xOf(a0 + pil), xm = (xa + xb) / 2, v = vAt(xm);
-      c.fillStyle = mixs(wall(xm), steelAt(T, v), 0.24 + 0.22 * v); c.fillRect(xa, y0, xb - xa, y1 - y0 + ry);
+      const a0 = pier(p), xa = xOf(a0), xb = xOf(pier(p + 1) - unit), xm = (xa + xb) / 2, v = vAt(xm);
+      c.fillStyle = mixs(wall(xm), steelAt(T, v), 0.17 + 0.18 * v); c.fillRect(xa, y0, xb - xa, y1 - y0 + ry);
       const e = Math.min(1.6, (xb - xa) * 0.3);
       c.fillStyle = css(T.steelLit, 0.12 + 0.4 * v); c.fillRect(right ? xb - e : xa, y0, e, y1 - y0 + ry);
       c.fillStyle = css(T.deep, 0.4); c.fillRect(right ? xa : xb - 1, y0, 1, y1 - y0 + ry);
+      if (xb - xa >= 15 && rows > 0 && cabH >= 22) {
+        const span = xb - xa, hi = right ? xb : xa;
+        const rib = span * .23, offset = ry * Math.cos(a0);
+        c.fillStyle = css(T.deep, .37);
+        c.fillRect(right ? xa + 1 : xb - 1 - rib, y0, rib, y1 - y0 + ry);
+        for (let r = (p + i) & 1; r < rows; r += 2) {
+          const y = yA + (cabH + gap) * r + offset + 3;
+          c.fillStyle = css(T.steelLit, .065 + v * .103);
+          c.fillRect(hi - sg * .097 * span, y, -sg * .201 * span, cabH - 6);
+          c.fillStyle = css(T.deep, .79);
+          const x = hi - sg * .158 * span;
+          for (let j = 0; j < 4; j++) c.fillRect(x, y + 3 + j * 3, -sg * span * .29, 1.36);
+          c.fillRect(x, y + cabH - 16, -sg * 2, 4);
+          c.fillStyle = css(T.steelLit, .49);
+          c.fillRect(x, y + cabH - 16, -sg * 2, 1.5);
+        }
+      }
     }
     // ring seams between the rows (or every 64 px on a plain drum): a dark line, a lit line under it
     const seams: number[] = [];
@@ -424,7 +495,7 @@ export function paintCylinder(c: C2, R: Rig, o: CylOpts): CylData {
     const mech = cols >= 3 && lod > 0 ? 1 + Math.floor(rnd() * (cols - 2)) : -1, mechPh = Math.floor(rnd() * fanStep);
     const slitP = cols >= 2 && lod === 2 ? 1 + Math.floor(rnd() * (cols - 1)) : -1;
     if (cabH >= 8) for (let j = 0; j < cols; j++) {
-      const ac = -th + pil + unit / 2 + j * (unit + pil), xa = xOf(ac - unit / 2), xb = xOf(ac + unit / 2), bw = xb - xa, xc = (xa + xb) / 2;
+      const ac = pier(j + 1) - unit / 2, xa = xOf(ac - unit / 2), xb = xOf(ac + unit / 2), bw = xb - xa, xc = (xa + xb) / 2;
       const dy = ry * Math.cos(ac);
       if (bw < 2.5) {
         // (a column too narrow for a cabinet, under 2.5 px: on the farthest level of detail it is a run of short
@@ -465,7 +536,7 @@ export function paintCylinder(c: C2, R: Rig, o: CylOpts): CylData {
     }
     // a run of cyan slits down one pilaster
     if (slitP > 0 && cabH >= 8) {
-      const a0 = -th + slitP * (unit + pil), xa = xOf(a0), xb = xOf(a0 + pil), pw = xb - xa, sw = clamp(pw * 0.36, 1.6, 5), dh = clamp(w * 0.045, 7, 15), dy = ry * Math.cos(a0 + pil / 2);
+      const a0 = pier(slitP), a1 = pier(slitP + 1) - unit, xa = xOf(a0), xb = xOf(a1), pw = xb - xa, sw = clamp(pw * 0.36, 1.6, 5), dh = clamp(w * 0.045, 7, 15), dy = ry * Math.cos((a0 + a1) / 2);
       if (pw >= 4.5) for (let y = yA + dy + 4; y < yB + dy - dh; y += dh * 1.55) {
         const on = rnd() < 0.72, sx = (xa + xb - sw) / 2, la = 1 - clamp(1.6 * mistAt(y));
         c.fillStyle = css(T.deep, 0.7); c.fill(rr(sx - 1, y - 1, sw + 2, dh + 2, 2));
@@ -476,6 +547,15 @@ export function paintCylinder(c: C2, R: Rig, o: CylOpts): CylData {
     // (the lights are painted after it: a light in shadow is as bright as one in the light)
     c.fillStyle = lgrad(c, right ? x : x + w, 0, right ? x + w : x, 0, [[0, css(T.deep, 0.46)], [0.1, css(T.deep, 0.34)], [0.3, css(T.deep, 0)], [0.93, css(T.deep, 0)], [1, css(T.deep, 0.2)]]);
     c.fill(body);
+    // A sliver of the key down the exposed turn and the edges of bright panels.
+    if (far < .48 && lod > 0 && y1 > y0 + f) {
+      const dy = (y1 - y0 - f) * .34;
+      c.fillStyle = lgrad(c, 0, y0 + f, 0, y1, [[0, css(rim, .56)], [.37, css(rim, .17)], [1, css(rim, 0)]]);
+      c.fillRect(right ? x + w - 2 : x, y0 + f, 2, y1 - y0 - f);
+      const u = right ? pier(cols) - unit : pier(1);
+      c.fillStyle = css(rim, .64);
+      c.fillRect(xOf(u), y0 + f + ry * Math.cos(u), -sg * 1.27, Math.min(42, dy));
+    }
     // the slab's shadow on the drum
     c.fillStyle = css(T.deep, 0.5); c.fill(ringBand(cx, y0 + f, w / 2, ry, Math.max(2.5, f * 0.55)));
     c.restore();
@@ -505,6 +585,25 @@ export function paintCylinder(c: C2, R: Rig, o: CylOpts): CylData {
     c.fillStyle = lgrad(c, gx0, 0, gx1, 0, [[0, mixs(T.body, T.steelSh, 0.5)], [0.55, mixs(T.lit, T.steel, 0.45)], [1, mixs(T.lit, T.steel, 0.7)]]); c.fill(topFace);
     c.strokeStyle = lgrad(c, gx0, 0, gx1, 0, [[0, css(T.steelLit, 0.25)], [0.45, css(T.steelLit, 0.6)], [0.75, css(T.steelLit, 1)], [1, css(T.steelLit, 0.7)]]);
     c.lineWidth = edge; c.beginPath(); c.ellipse(cx, y0, rxS, ryS, 0, 0.04, Math.PI - 0.04); c.stroke();
+    if (far < .44 && f > 7 && w > 119) {
+      // Exhaust slots cut into the brightest facet.
+      const px = cx + sg * rxS * .48;
+      c.save();
+      c.translate(px, y0 + .882 * ryS);
+      c.transform(sg, -.054, 0, 1, 0, 0);
+      c.fillStyle = css(T.deep, .62);
+      c.fillRect(0, .21 * f, .22 * rxS, .55 * f);
+      c.fillStyle = css(T.steel, .63);
+      for (let j = 1; j < 6; j++) c.fillRect(j * rxS * .035, .23 * f, .014 * rxS, f * .49);
+      c.restore();
+      c.strokeStyle = css(rim, (i ? .58 : .93) * (1 - far));
+      c.lineWidth = edge;
+      c.beginPath();
+      if (right) c.moveTo(cx + rxS, y0 + f);
+      c.ellipse(cx, y0, rxS, ryS, 0, right ? .04 : Math.PI - 1.475, right ? 1.475 : Math.PI - .04);
+      if (!right) c.lineTo(cx - rxS, y0 + f);
+      c.stroke();
+    }
     // a rail on the slab's edge: the far half now (the tier above hides most of it), the near half after that tier
     const hR = clamp(w * 0.04, 5, 11), railed = lod > 0 && w >= 60 && far < 0.8 && (i > 0 ? step >= 5 : cap === 'flat' && capH >= ryS + hR + 1);
     if (railed) {
@@ -527,10 +626,16 @@ export function paintCylinder(c: C2, R: Rig, o: CylOpts): CylData {
     /** A mast: a thin pole with a crossbar, a light at its tip. */
     const mastAt = (mx: number, my: number, h: number) => {
       if (h < 4) return;
-      const pw = clamp(wt * 0.012, 1.4, 3);
+      const pw = clamp(wt * 0.017, 1.4, 4.5);
       c.fillStyle = steelAt(T, vAt(mx) * 0.7); c.fillRect(mx - pw / 2, my - h, pw, h);
       c.fillStyle = css(T.steelLit, 0.5); c.fillRect(mx + (right ? pw / 2 - 0.7 : -pw / 2), my - h, 0.7, h);
-      if (h > 18) { c.fillStyle = steelAt(T, 0.5); c.fillRect(mx - pw * 2, my - h * 0.62, pw * 4, 1.3); }
+      if (h > 18) {
+        c.fillStyle = T.shade;
+        c.fillRect(mx - pw * 1.1, my - h * .29, pw * 2.2, h * .29);
+        c.fillRect(mx - pw, my - h * .68, pw * 2, h * .1);
+        c.fillStyle = css(rim, .73);
+        c.fillRect(mx + sg * pw * .48, my - h, -sg, h * .51);
+      }
       lights.push(() => litMark(c, mx - 1.4, my - h - 1.4, 2.8, 2.8, T.amber, 1, 1.3));
     };
     if (cap === 'dome' && wt >= 16 && domeH >= 3) {
@@ -566,6 +671,11 @@ export function paintCylinder(c: C2, R: Rig, o: CylOpts): CylData {
         c.fillStyle = mixs(T.body, T.steelSh, 0.5); c.fillRect(bx, by - bh, bw, bh);
         c.fillStyle = mixs(T.lit, T.steel, 0.5); c.fillRect(right ? bx + bw * 0.62 : bx, by - bh, bw * 0.38, bh);
         c.fillStyle = css(T.steelLit, 0.8); c.fillRect(bx, by - bh, bw, 1.3);
+        if (bh >= 9 && bw >= 23) {
+          c.fillStyle = css(T.deep, .65);
+          for (let j = 1; j < 5; j++)
+            c.fillRect(bx + (right ? 0 : bw * .38) + j * bw * .12, by - bh * .7, .083 * bw, bh * .52);
+        }
       }
       mastAt(cx + sg * wt * 0.2, y0 - ry * 0.2, pole);
       mastAt(cx - sg * wt * 0.28, y0 + ry * 0.1, pole * 0.62);

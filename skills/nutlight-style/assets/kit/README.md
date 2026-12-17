@@ -540,7 +540,8 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   A lamp's light is read on what it lands on: draw `drawLampLight` after the things that stand behind the lamp, and
   pass the lamp as a `Source` to the sprites near it.
 - Structures: `paintCylinder` (a tower of racks: cabinets, fans, a terrace with masts on a `flat` cap, so leave
-  room above `top`. `fanStep` sets the rows per fan, 0 leaves just the racks), `paintRackWall`, `paintRack`, `paintHangModule` (a suspended module, `{below:true}` shows its underside) and `paintHallRing`
+  room above `top`. `slits` sets the columns per tier. Three on a wide drum leave room for the status banks,
+  vents and fan grilles. `fanStep` sets the rows per fan, 0 leaves just the racks), `paintRackWall`, `paintRack`, `paintHangModule` (a suspended module, `{below:true}` shows its underside) and `paintHallRing`
   (the ring over a hall of machines, seen from below); the three rack painters and `paintCylinder` return `CylData` (where their bays and lights
   are, each with `a` where mist dims it), which `drawWindowGlow` reads from the baked art. `far` on a tower tones it
   for its distance (`farTone`: faces toward `towerFar`, lights dimmer and never out). A few of a tower's lights are
