@@ -163,6 +163,14 @@ export default class Library extends Scene {
   art behind the floor, already lit. Set `facing:'fixed'` on a placed panorama. A live backdrop
   from `drawing` already faces that way. `soft: true` is for mist and shafts that show other art through
   them. Neither casts a shadow by default.
+- To light a card from the panorama, set up `sun = this.st.sunlight(this.sky)` after setting
+  the sky's yaw. A bake that returns `paintValley`'s result supplies the sun's centre.
+  For any other painting give `{ at: [x,y], color: R.c.windowWarm }` in art units from
+  the top left. Use `{ direction: sun.direction }` in the shadow options for the same
+  angle. After `view` and moving the actor use `card.draw(st, actor, pose, { ...opts, ...sun.on(card) })`.
+  The light follows the visible edge of the drawing and fades when the source comes round in
+  front. `sun.on(card, .6)` softens it. This sets the tint, rim strength and sources. To add a
+  local lamp, include it in the list with `...(sun.on(card).sources ?? [])`.
 - A standing cutout gets a contact patch by default (`contact` sets its width, 0 turns it off).
   Add `st.footprint(mesh, width, depth?, normal?)` at a standing object's base. The patch
   uses the parent's units and follows its tilt. A supplied unit normal is in world coordinates.

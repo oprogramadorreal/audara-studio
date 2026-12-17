@@ -873,6 +873,8 @@ the user's own library. They wanted it repeatable without a session reading the 
   A wide pan could reveal the edge of a distant painting and tip its horizon. A cylindrical
   panorama uses the angle of each ray. The lake stays level and the far bank stays put as
   the camera moves. Nearer drawings still change size and cross in front of one another.
+  A light painted into the sky can supply the direction of cast shadows and the rim on each
+  drawing. A fixed highlight on the card put the light on the wrong side as the camera passed.
   A close shot can spend more texture on empty space than on the actor. Rehearsal can measure
   the drawing through the whole move. A single crop keeps the pivot still and leaves room for
   a hand or ear that swings widest between key poses.

@@ -3,6 +3,9 @@
 // still Y down, measured in its own drawing units from its own anchor.
 import * as THREE from 'three';
 import { SCALE } from '../engine/gl';
+import { clamp, smootherstep } from '../engine/util';
+import type { Col } from './color';
+import type { SqDrawOpts } from './squirrel';
 import { bake, BUDGET, type Art, type Pt } from './art';
 import { Cutout, type CutoutOptions } from './cutout';
 import type { DrawingPlane } from './overlap';
@@ -39,15 +42,12 @@ type Piece = THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
 
 // A sky turns with the view. One strip bends the painting around
 // the eye. Only the direction of a ray matters, even in a dolly.
-type Span = { arc: number; level: number; height: number };
+type Span = { arc: number; level: number; height: number; art: Art; edge: number };
 
 function wrap(art: Art, span: Span) {
   const g = new THREE.PlaneGeometry(1, 1, Math.ceil(span.arc * 60), 1);
   const points = g.getAttribute('position'), uv = g.getAttribute('uv');
-  // Leave the repeat seam inside the ink on padded sheets. Even
-  // one clear texel can become a bright line under minification.
-  const edge = span.arc < 2 * Math.PI || (!art.pad && !art.u0 && art.u1 === 1)
-    ? 0 : Math.min(.015, Math.max(1 / 640, 1.5 / art.w));
+  const edge = span.edge;
   for (let i = 0; i < points.count; i++) {
     const u = uv.getX(i), v = uv.getY(i), a = (u - .5) * span.arc;
     points.setXYZ(i, Math.sin(a), (v - 1 + span.level) * span.height, -Math.cos(a));
@@ -493,7 +493,11 @@ export class DepthStage extends Stage {
     if (!(degrees > 0 && degrees <= 360 && level >= 0 && level <= 1 && Number.isFinite(yaw)))
       throw Error('Wrap at most 360 degrees. Put eye level between 0 and 1');
     const arc = degrees * Math.PI / 180;
-    const span = { arc, level, height: arc * art.h / art.w };
+    // Keep the seam in ink. Even one clear texel can leave a bright
+    // line as a full circle shrinks on screen.
+    const edge = degrees < 360 || (!art.pad && !art.u0 && art.u1 === 1)
+      ? 0 : Math.min(.015, Math.max(1 / 640, 1.5 / art.w));
+    const span = { arc, level, height: arc * art.h / art.w, edge, art };
     const paint = paper(art, true), before = paint.onBeforeCompile;
     paint.fog = false;
     // Draw at the far plane behind opaque scenery, even through
@@ -511,6 +515,48 @@ export class DepthStage extends Stage {
     this.skies.set(piece, span);
     this.world.add(piece);
     return piece;
+  }
+
+  /** Aim one distant light at a detail in a panorama. The mark is
+   * in art units from the top left. paintValley returns it. Set the
+   * sky's yaw before this call. Use direction for cast shadows. */
+  sunlight(sky: Piece, { at, color = this.look.hex.key }: { at?: Pt; color?: Col } = {}) {
+    const span = this.skies.get(sky);
+    if (!span) throw Error('Choose a panorama from this stage');
+    const { art, height, level, edge } = span;
+    const [x, y] = at ?? [art.data?.x, art.data?.y];
+    if (!(Number.isFinite(x) && Number.isFinite(y) && x >= 0 && y >= 0 && x <= art.w && y <= art.h))
+      throw Error('Locate the light on the sky painting');
+    // Interpolate the actual strip between vertices, including the
+    // inset at a wrapped seam. Translation has no effect at infinity.
+    const pos = sky.geometry.getAttribute('position'), last = pos.count / 2 - 1;
+    const u = clamp((x / art.w - edge) / (1 - 2 * edge)) * last;
+    const i = Math.min(last - 1, Math.floor(u)), f = u - i;
+    sky.updateWorldMatrix(true, false);
+    const ray = new THREE.Vector3(
+      pos.getX(i) * (1 - f) + pos.getX(i + 1) * f, (level - y / art.h) * height,
+      pos.getZ(i) * (1 - f) + pos.getZ(i + 1) * f
+    ).transformDirection(sky.matrixWorld);
+    const direction: XYZ = [ray.x, ray.y, ray.z];
+    // The view ray parallel to the light meets each drawing at a
+    // different point. Fade out before it becomes parallel to the
+    // sheet or passes round to the camera side.
+    const on = (card: Cutout, strength = 1): Pick<SqDrawOpts, 'tint' | 'light' | 'sources'> => {
+      if (!(strength >= 0 && strength <= 1)) throw Error('Set sunlight between 0 and 1');
+      card.mesh.updateWorldMatrix(true, false);
+      const inv = this.frame.copy(card.mesh.matrixWorld).invert();
+      const d = this.lookDir.copy(ray).transformDirection(inv);
+      const eye = this.upDir.copy(this.eye.position).applyMatrix4(inv);
+      const k = strength * smootherstep(0, .28, -Math.sign(eye.z) * d.z);
+      if (!k) return {};
+      eye.addScaledVector(d, -eye.z / d.z);
+      return {
+        tint: [1 - .352 * k, 1 - .32 * k, 1 - .413 * k],
+        light: { rim: 1 - .42 * k },
+        sources: [{ x: eye.x, y: -eye.y, r: 2940, near: .87, width: 7.7, wash: .51 * k, rim: 3.6 * k, backlight: true, color }],
+      };
+    };
+    return { direction, on };
   }
 
   /** Static or moving Art. Repeating an Art shares its geometry, paint

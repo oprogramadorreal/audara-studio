@@ -2577,6 +2577,50 @@ if (project) {
   stage.view([0,2,6],[0,24,5]);
   assert.equal(stage.coverScale(round), Infinity);
   assert.throws(()=>stage.socket(round,[1,1]),/place/);
+  // Follow a painted opening through the same camera as the cast.
+  // Read UVs on the actual triangles. Include the inset on a full wrap.
+  {
+    const star = {x:122.305, y:43.754};
+    const paint = {...art, u0:.07, u1:.86, v0:.1, v1:.978, data:star};
+    const wrap = stage.panorama(paint,360,{level:.372, yaw:-.54});
+    const deck = new T.Group(), actor = new Cutout(1.85);
+    deck.add(actor.mesh);
+    actor.mesh.position.set(.315,-1,0);
+    assert.throws(()=>stage.sunlight(round),/painting/);
+    assert.throws(()=>stage.sunlight(round,{at:[201,0]}),/painting/);
+    assert.throws(()=>stage.sunlight(actor.mesh),/panorama/);
+    for (const [sky,source] of [[wrap,paint],[round,art]] as const) {
+      const sun = stage.sunlight(sky,sky===wrap ? {} : {at:[star.x,star.y]});
+      assert.throws(()=>sun.on(actor,1.1),/sunlight/);
+      const d = new T.Vector3(...sun.direction);
+      close(d.length(),1);
+      let active = 0;
+      for (let i=0;i<72;i++) {
+        const yaw = i*Math.PI/36;
+        deck.rotation.set(.07*Math.sin(yaw*4), yaw, -.31*Math.cos(yaw));
+        deck.scale.setScalar(.43+.98*i/72);
+        deck.position.set(10*i,.11*i,6-i);
+        const goal = deck.position;
+        const start = goal.clone().add(new T.Vector3(0, .67, 6).applyQuaternion(deck.quaternion));
+        stage.view(start,goal);
+        sky.updateWorldMatrix(true,false);
+        const hit = new T.Raycaster(start,d).intersectObject(sky)[0]!;
+        const u = (hit.uv!.x-source.u0)/(source.u1-source.u0);
+        const v = (hit.uv!.y-source.v0)/(source.v1-source.v0);
+        close(u,(star.x+6)/212);
+        close(v,(star.y+6)/162);
+        const light=sun.on(actor).sources?.[0];
+        if (!light) continue;
+        active++;
+        const dir = actor.point([light.x,light.y]).sub(start).normalize();
+        close(dir.distanceTo(d),0);
+        assert.equal(light.backlight,true);
+      }
+      assert.ok(active>29 && active<44);
+      assert.equal(sun.on(actor,0).sources,undefined);
+    }
+    actor.dispose();
+  }
   stage.view([0, 1, 6], [0, 1, 0]);
   const tower=stage.place(art,4,[1,0,3]);
   const flag=stage.place(art,1,[1,2,3],{facing:'camera'});
