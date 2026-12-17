@@ -136,20 +136,22 @@ export function relief(c:C2,R:Rig,path:Path2D,[x,y,w,h]:Box,color:string,o:Relie
  * Seed the variation once in the painter, never in the frame loop. */
 export function paving(c:C2,R:Rig,[x,y,w,h]:Box,color:string,o:{
   cols?:number;rows?:number;gap?:number;stagger?:number;variation?:number;
-  seed?:number;gloss?:number;edge?:number;round?:number;
+  seed?:number;gloss?:number;edge?:number;round?:number; light?:string;
 }={}){
   const {cols=12,rows=8,stagger=.5,variation=.18,seed=29}=o;
-  const dx=w/cols,dy=h/rows,g=o.gap??Math.min(dx,dy)*.02;
+  if (!(cols>0 && rows>0 && w>0 && h>0 && Number.isFinite(cols+rows))) return;
+  const dx=w/cols,dy=h/rows,g=Math.max(0,Math.min(o.gap??Math.min(dx,dy)*.02, .95*Math.min(dx,dy)));
+  const light=o.light??R.hex.key;
   const rnd=mulberry32(seed);
   c.save();
   c.beginPath();c.rect(x,y,w,h);c.clip();
   c.fillStyle=mixs(color,R.hex.shadow,.65);c.fillRect(x,y,w,h);
   for(let i=0;i<rows;i++)for(let j=-1;j<cols;j++){
     const value=rnd()-.49;
-    const tone=mixs(color,value>0?R.hex.key:R.hex.shadow,Math.abs(value)*2*variation);
+    const tone=mixs(color,value>0?light:R.hex.shadow,Math.abs(value)*2*variation);
     const rect:Box=[x+dx*(j+(i%2)*stagger)+g*.5,y+i*dy+g*.5,dx-g,dy-g];
     const tile=rr(...rect,o.round??g);
-    relief(c,R,tile,rect,tone,{shade:.18,gloss:o.gloss,edge:o.edge??Math.min(dx,dy)*.035});
+    relief(c,R,tile,rect,tone,{shade:.18,lit:mixs(tone,light,.46),gloss:o.gloss,edge:o.edge??Math.min(dx,dy)*.035});
   }
   c.restore();
 }

@@ -42,6 +42,7 @@
 //                              hung under it
 import { polyPath, rr, type Pt } from './art';
 import { css, hex, lin, mixs } from './color';
+import { woodGrain } from './timber';
 import type { Stage, DrawOpts } from './stage';
 import type { Rig } from './light';
 import { ell, lgrad, rgrad } from './props';
@@ -973,30 +974,6 @@ export function paintSpire(c: C2, R: Rig, x: number, base: number, w: number, h:
 // ------------------------------------------------------------------------------------------------------------
 // The lit interior
 // ------------------------------------------------------------------------------------------------------------
-/** A few tapered grain lines and the knot the adjacent rings bend around.
- * Boards use a local frame with the grain along y. */
-function woodGrain(c: C2, w: number, h: number, dark: string, lit: string, seed: number) {
-  if (w < 9 || h < 36) return;
-  const rnd = mulberry32(seed), x = w * (.32 + .36 * rnd()), y = h * (.18 + .64 * rnd());
-  const knot = rnd() > .38, rx = Math.min(w * .073, h * .03);
-  c.save(); c.beginPath(); c.rect(0, 0, w, h); c.clip();
-  for (let i = 0; i < 7; i++) {
-    const u = w * (i + .12 + .71 * rnd()) / 7;
-    const a = y - h * rnd(), b = y + h * rnd(), d = knot ? Math.sign(u - x) * rx * 1.6 : 0;
-    c.fillStyle = css(i % 3 ? dark : lit, .038 + rnd() * .081);
-    c.beginPath(); c.moveTo(u, a);
-    c.bezierCurveTo(u + .91 * rx, a + .4 * (y - a), u + d, y - 4 * rx, u + d, y);
-    c.quadraticCurveTo(u + d, y + 4 * rx, u, b);
-    c.quadraticCurveTo(u + d + .55 * rx, y + 5 * rx, u + d + .42 * rx, y);
-    c.quadraticCurveTo(u + rx * 1.07, (y + a) / 2, u, a); c.fill();
-  }
-  if (knot) {
-    c.fillStyle = css(dark, .15); c.fill(ell(x, y, rx, 2.23 * rx));
-    c.fillStyle = css(lit, .17); c.fill(ell(x + .31 * rx, y - .34 * rx, rx * .62, 1.7 * rx));
-  }
-  c.restore();
-}
-
 export interface InteriorSpec {
   /** the opening (the cut face), world px */
   x0: number; x1: number; ceiling: number; floor: number;
@@ -1035,7 +1012,7 @@ export function paintInterior(c: C2, R: Rig, o: InteriorSpec): InteriorPlanes {
   c.fillRect(bx0, by0, bw, bh);
   c.save(); c.beginPath(); c.rect(bx0, by0, bw, bh); c.clip();
   // boards: each a touch off its neighbours, a dark seam with the light on the next board's edge
-  if (o.boards) {
+  if (o.boards && o.boards > 0) {
     let xp = bx0;
     for (let x = bx0 + o.boards * 0.5; ; x += o.boards * (0.9 + 0.2 * rnd())) {
       const xe = Math.min(x, bx1), t = tint();
@@ -1049,7 +1026,7 @@ export function paintInterior(c: C2, R: Rig, o: InteriorSpec): InteriorPlanes {
       xp = x;
     }
   }
-  if (o.courses) for (let y = by0 + o.courses; y < by1; y += o.courses) { c.fillStyle = css(deep, 0.24); c.fillRect(bx0, y - 1, bw, 2); c.fillStyle = css(k.lampLight, 0.1); c.fillRect(bx0, y + 1, bw, 1.2); }
+  if (o.courses && o.courses > 0) for (let y = by0 + o.courses; y < by1; y += o.courses) { c.fillStyle = css(deep, 0.24); c.fillRect(bx0, y - 1, bw, 2); c.fillStyle = css(k.lampLight, 0.1); c.fillRect(bx0, y + 1, bw, 1.2); }
   // where the lamp reaches least: the ceiling's shadow along the top of the wall (one band, its lower edge soft),
   // the corners (each a ramp across its width, the one away from the lamp wider), the wall low by the floor
   const sb = clamp(bh * 0.05, 6, 20), soft = clamp(bh * 0.09, 14, 30), sd = mixs(shade, deep, 0.4);

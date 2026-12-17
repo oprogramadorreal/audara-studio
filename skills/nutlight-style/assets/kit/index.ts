@@ -7,6 +7,7 @@ export { spriteSpace } from './bend';
 export { measureArm, armOf, paceGesture, checkArms, limbKnots, profile, smoothOutline, type ProfileSegment, outlinePart, ovalKnots, limbBounds, limbShape, Strand, type Knot } from './limb';
 export * from './props';
 export * from './structures';
+export { paintBeam, paintGable, gable, type GableOptions } from './timber';
 export * from './instruments';
 export * from './gallery';
 export * from './readout';

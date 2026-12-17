@@ -518,6 +518,11 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   `paintArches` (`style`), `paintArchWall` (`slots`), `paintSpire` (choose a `roof` of `'needle'`, `'terrace'` or `'lantern'`), `hazeOf`;
   `paintInterior` (a lit cut-open room) and `paintSlabEdge`; machines: `paintCrate`, `paintConveyor` +
   `conveyorDashes`, `paintPress` + `paintPressRam`, `paintMoldShelf`, `paintGear`.
+- Posts, frames and rafters share `paintBeam(c,R,a,b,width,{pins:true})`. The ends stop at `a` and `b`.
+  Starting at the left eave, try `const roof = {peak:.4, drop:30, back:[-90,-32] as Pt}`. Clip with
+  `c.clip(gable(420,140,roof).cut(240))`, paint the room up to the peak, then restore the context
+  and draw `paintGable(c,R,420,140,roof)`. Save the context before clipping. For a canopy omit the wall
+  and use `truss:false` for an open front. `sky` sets the light on the tiles separately from the lamp inside.
 - Live things (`live.ts`): `StarField` (every star twinkles, a few sparkle; fine dust between them), `Counter` (a rolling counter),
   `drawSun`, `drawMoon`, `flare`, `fadeIn`, `corner` (a safe-area corner for a small overlay).
 - Helpers: `bakeAt`, `ell`, `lgrad`, `rgrad`, `smooth`, `rr`, `polyPath`, `label`.

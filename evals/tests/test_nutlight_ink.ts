@@ -91,6 +91,36 @@ try {
       paintValley(c, 96, 48, R, { relief: w });
     }
   });
+  // The wall and both boards share the apex. Check the join
+  // directly, including the flat, open face and a reversed slope.
+  await page.evaluate(async () => {
+    const N = await import('/src/nutlight/index.ts');
+    const R = N.rig('cabin');
+    const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    c.canvas.height = 288;
+    const px = (x, y) => c.getImageData(60 + Math.round(x), 150 + Math.round(y), 1, 1).data[3];
+    for (const back of [[0, 0], [-48, -24], [37, -31]]) for (const drop of [-19, 23]) {
+      const style = { peak: drop > 0 ? .31 : .62, drop, back, truss: false, thickness: 12 };
+      const g = N.gable(178, 73, style);
+      c.resetTransform();
+      c.clearRect(0, 0, 300, 288);
+      c.translate(60, 150);
+      N.paintGable(c, R, 178, 73, style);
+      if (px(g.peak[0], 23)) throw Error('closed the open truss');
+      for (const end of [g.left,g.right]) for(let i = 0; i < 39; i++) {
+        const x = N.lerp(g.peak[0],end[0],i/40);
+        const y = N.lerp(g.peak[1],end[1],i/40);
+        if (px(x,y) < 242) throw Error('hole at the ridge ' + [x,y,drop,back]);
+      }
+      c.save();
+      c.clip(g.cut(80));
+      N.paintInterior(c,R,{x0:0, x1:178, floor:80, ceiling:-102,
+        lamp:{x:86,y:23,r:91},inset:14,boards:13,courses:21});
+      c.restore();
+      N.paintBeam(c,R,[178,89],[0,89],13,{pins:true});
+      if(px(80,7)<242 || px(80,89)<242 || px(-4,89) || px(182,89)) throw Error('beam past end');
+    }
+  });
   // The bottom of a clump can rest on a solid. Its other edges
   // pass through the frame in a pan. Check on a canvas wider than
   // the requested bounds, including tips outside an ordinary bake.
