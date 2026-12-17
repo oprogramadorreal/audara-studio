@@ -24,15 +24,20 @@ await Bun.write(path.join(dir, 'engine/post.ts'), 'export const DEFAULT_POST = {
 await Bun.write(path.join(dir, 'kit/art.ts'), `
 // Record how a drawing will be lit without touching canvas or WebGL.
 export const smooth = null, rr = null, polyPath = null, BUDGET = { texels: 0 };
-export function bake(w, h, _, { anchor: [ax, ay], rim }) { return { w, h, ax, ay, pad: 6, rim }; }
+export function bake(w, h, _, { origin, anchor, pad = 6, rim } = {}) {
+  const [ox, oy] = origin ?? [];
+  const [ax, ay] = anchor ?? (origin ? [ox/w, oy/h] : [.5, .5]);
+  return { w, h, ax, ay, pad, rim, ...(origin && { ox, oy }) };
+}
 export class Atlas {
   constructor(w, h, res) { this.w = w; this.h = h; this.res = res; this.x = 0; this.y = 0; this.row = 0; }
-  add(w, h, _, { anchor: [ax, ay], pad, rim }) {
+  add(w, h, _, options) {
+    const art = bake(w, h, _, options), { pad } = art;
     const dx = Math.ceil(w+2*pad)+2, dy = Math.ceil(h+2*pad)+2;
     if(this.x+dx>this.w) { this.x=0; this.y+=this.row; this.row=0; }
     if(dx>this.w || this.y+dy>this.h) throw Error('Cast texture too small');
     this.row=Math.max(this.row,dy); this.x+=dx;
-    return { w, h, ax, ay, pad, rim };
+    return art;
   }
 }
 `);
