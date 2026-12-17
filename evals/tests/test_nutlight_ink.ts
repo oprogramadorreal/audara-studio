@@ -1602,6 +1602,48 @@ try {
   assert.ok(glass.plate[2] > 218 && Math.abs(glass.plate[0] - 55) < 8, 'sRGB drawing reflected as linear');
   assert.ok(glass.face[0] > 185 && glass.face[1] > 68 && glass.face[2] < 16, 'reflected wrong side of support');
   assert.ok(glass.beyond < 8, 'reflection outside its floor');
+  // A single sample can tip a palette vote and recolour a whole layer.
+  // Draw at the same grid size in a preview and an export context.
+  const grid = () =>
+    page.evaluate(async () => {
+      const T = await import('/@id/three');
+      const N = await import('/src/nutlight/index.ts');
+      const { W, H, SCALE } = await import('/src/engine/gl.ts');
+      const renderer = new T.WebGLRenderer();
+      renderer.autoClear = false;
+      const ctx = { renderer, params: {}, W, H, id: 'grid' };
+      const R = N.rig('golden');
+      const st = new N.Stage(ctx, R);
+      const p = new N.PixelStage(ctx, st);
+      const actor = new N.Squirrel(N.CAST.coral, { height: 491 });
+      const out = new T.WebGLRenderTarget(p.gw, p.gh);
+      const full = new N.Stage({ ...ctx, id: 'normal' }, R);
+      try {
+        const width = () => N.bake(40, 40, () => {}).tex.image.width;
+        if (width() !== 52 * SCALE) throw Error('grid leaked into a full-size scene');
+        const draw = () => actor.draw(st, 844, 808, N.POSE.point, { view: 'front', scale: 1.15 });
+        const palette = p.extract(draw, 15);
+        p.begin(out);
+        if (st.out.width !== W || st.out.height !== H || width() !== 52) throw Error('grid scaled twice');
+        p.layer({ kind: 'sprites', palette }, draw);
+        p.end();
+        const bytes = new Uint8Array(p.gw * p.gh * 4);
+        renderer.readRenderTargetPixels(out, 0, 0, p.gw, p.gh, bytes);
+        if (palette.hex.length < 8 || new Set(bytes).size < 8) throw Error('empty palette or grid');
+        return { colors: palette.hex, hash: bytes.reduce((a, b) => Math.imul(a ^ b, 16777619), 2166136261) };
+      } finally {
+        full.dispose();
+        st.dispose();
+        p.dispose();
+        out.dispose();
+        renderer.dispose();
+      }
+    });
+  const big = await grid();
+  url.searchParams.set('scale', '1');
+  await page.route(url.href, (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+  await page.goto(url.href);
+  assert.deepEqual(await grid(), big, '16-bit preview and export differ before the final enlargement');
 } finally {
   await browser?.close();
   await vite.close();

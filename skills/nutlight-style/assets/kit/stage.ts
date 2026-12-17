@@ -10,7 +10,7 @@ import type { ActKey } from './palette';
 import { W, H, SCALE, clearRT, makeRT, rtScale } from '../engine/gl';
 import { clamp, lerp, smoothstep, smootherstep } from '../engine/util';
 import { hazePack, MarkBatch, MK, MAX_POLY, QuadPass, RibbonBatch, RIB_STRIDE, SpriteBatch, planetPass, polyPass, reflectionPasses, skyPass, targetSize, underPass } from './stage-gl';
-import { bake, livePair, BUDGET, setArtOwner, type Art, type ArtOwner } from './art';
+import { bake, livePair, BUDGET, setArtOwner, releaseArtOwner, type Art, type ArtOwner } from './art';
 import { AIR_FAR, AIR_KEEPS, airKeeps, airNight, airOf, airTop, gain as gainc, hazeMix, lightIn, lin, look as lookOf, mixc, threadColor, type Col, type Look, type RGB, type ThreadRole } from './color';
 import { cam as mkCam, type Cam, type Path } from './motion';
 
@@ -296,6 +296,8 @@ export class Stage implements ArtOwner {
   private owned: (THREE.Texture | THREE.WebGLRenderTarget)[] = [];
   /** physical texels baked by this scene */
   texels = 0;
+  /** @internal PixelStage fixes this before baking any of the scene. */
+  paintScale: number = SCALE;
   private disposed = false; private warned = false;
 
   constructor(protected ctx: SceneCtx, act: ActKey | Look) {
@@ -326,7 +328,7 @@ export class Stage implements ArtOwner {
    * Deferred painters capture their inputs by value. */
   redraw(w: number, h: number, x: number, y: number, res: number, paint: (c: CanvasRenderingContext2D) => void, rim?: number, inputs?: readonly unknown[], mode: boolean | 'visible' = false): Art {
     const pair = mode === true;
-    const key = [w, h, res, pair].join('/');
+    const key = [w, h, res, this.paintScale, pair].join('/');
     let pool = this.drawings.get(key);
     if (!pool) this.drawings.set(key, pool = { next: 0, ready: 0, slots: [] });
     const idx = pool.next++;
@@ -358,7 +360,7 @@ export class Stage implements ArtOwner {
     const h = a.h;
     const pair = cell !== undefined;
     const cv = a.tex.image as HTMLCanvasElement, c = cv.getContext('2d')!;
-    const stride = cv.width / ((pair ? 2 : 1) * res * SCALE);
+    const stride = cv.width / ((pair ? 2 : 1) * res * this.paintScale);
     c.save();
     if (pair) {
       if (cell) c.translate(stride, 0);
@@ -384,6 +386,7 @@ export class Stage implements ArtOwner {
   dispose() {
     for (const resource of this.owned) resource.dispose();
     if (!this.disposed) BUDGET.texels -= this.texels;
+    releaseArtOwner(this);
     this.strip?.dispose();
     this.drawings.clear();
     this.waiting.clear();
@@ -482,7 +485,7 @@ export class Stage implements ArtOwner {
     const [cx, cy, s] = this.proj(x, y, o.depth ?? 1, o.screen);
     const a = o.screen ? 0 : this.cam.rot, co = Math.cos(a), si = Math.sin(a);
     const dx = w * s / 2, dy = h * s, stretch = Math.max(0.05, o.stretch ?? 1);
-    const strip = this.strip ??= makeRT(768, 192, { depthBuffer: false });
+    const strip = this.strip ??= makeRT(768, 192, { depthBuffer: false, pxScale: this.paintScale });
     const { grab, glaze } = POOLS.mirror ??= reflectionPasses();
     grab.place(384, 96, [384, 0], [0, 96]);
     grab.u.source!.value = this.out.texture;
@@ -495,7 +498,7 @@ export class Stage implements ArtOwner {
     glaze.place(cx - si * dy / 2, cy + co * dy / 2, [co * dx, si * dx], [-si * dy / 2, co * dy / 2]);
     glaze.u.strip!.value = strip.texture;
     glaze.u.strength!.value = clamp(o.alpha ?? 0.36);
-    glaze.u.blur!.value = (o.blur ?? 3) * SCALE;
+    glaze.u.blur!.value = (o.blur ?? 3) * this.paintScale;
     glaze.u.water!.value.set(o.waterTime ?? 0, o.waterTime === undefined ? 0 : w, h, 1 / w);
     glaze.u.clip!.value.set(...this.clipOf(o));
     glaze.render(this.renderer, this.out);
@@ -1177,7 +1180,7 @@ export class Stage implements ArtOwner {
     (u.col2!.value as THREE.Vector3).set(sh[0], sh[1], sh[2]);
     const rk = (o.rim ?? 1) * l.rimK;
     (u.rimC!.value as THREE.Vector3).set(l.rim[0] * rk, l.rim[1] * rk, l.rim[2] * rk);
-    u.lit!.value = o.lit ?? 0; u.invEdge!.value = 1 / (1 / SCALE + (o.feather ?? 0) * sMax); u.alpha!.value = o.alpha ?? 1; u.add!.value = o.add ?? 0;
+    u.lit!.value = o.lit ?? 0; u.invEdge!.value = 1 / (1 / this.paintScale + (o.feather ?? 0) * sMax); u.alpha!.value = o.alpha ?? 1; u.add!.value = o.add ?? 0;
     u.rimW!.value = Math.max(1.5, 0.06 * Math.min(x1 - x0, y1 - y0));
     (u.L!.value as THREE.Vector2).set(this.k0.Lx, this.k0.Ly);
     (u.cen!.value as THREE.Vector2).set((x0 + x1) / 2, (y0 + y1) / 2);

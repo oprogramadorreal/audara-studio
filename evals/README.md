@@ -674,7 +674,8 @@ pixels under the haunch, a moving block against a fingertip, floor reflections, 
 support and repeated illustrations drawn separately and in a batch at twelve camera positions.
 A suspended tread moves through a shadow. Only the named steps should darken, even when grouped.
 They compare ink with bounds at the wrist and palm and exercise small landscape details across
-a range of sizes.
+a range of sizes. The 16-bit test compares a palette and the grid before enlargement at two output
+scales and checks the neighbouring scene still bakes at full resolution.
 
 For playback, `bun evals/tests/bench_preview.ts <project> <video> <from> <to> [ids] [runs]` opens the
 actual preview in headless Chrome at 1920×1080. Give times in seconds and optionally comma-separated

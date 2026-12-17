@@ -316,13 +316,13 @@ export interface FrameFx {
 /** What the engine's post does to a pixel frame: nothing. The pixels arrive as they were made. */
 export const PIXEL_POST: Partial<PostParams> = { exposure: 1, shoulder: 0, bloom: 0, halation: 0, ca: 0, grain: 0, vignette: 0, fade: 0, flash: 0, zoom: 1, shake: [0, 0], invert: 0, hud: 0, frame: 0 };
 
-/** The full-size target a layer is drawn into before it is turned into pixels: one per renderer, shared by every
- * PixelStage (scenes render one at a time, and each layer is drawn and converted before the next begins), so a
- * video of many 16-bit scenes holds one, not one per scene (about 100 MB each at 4K). */
+/** The layer before conversion. The same logical canvas even at 4K.
+ * One per renderer, since each layer is converted before the next
+ * begins. The 2D passes use draw order and need no depth buffer. */
 const SCRATCH = new WeakMap<THREE.WebGLRenderer, { rt: THREE.WebGLRenderTarget; users: number }>();
 function takeScratch(r: THREE.WebGLRenderer) {
   let e = SCRATCH.get(r);
-  if (!e) { e = { rt: makeRT(), users: 0 }; SCRATCH.set(r, e); }
+  if (!e) { e = { rt: makeRT(W, H, { pxScale: 1, depthBuffer: false }), users: 0 }; SCRATCH.set(r, e); }
   e.users++;
   return e.rt;
 }
@@ -367,6 +367,9 @@ export class PixelStage {
     this.hd = !!o.hd;
     this.gw = Math.round(W / this.px); this.gh = Math.round(H / this.px);
     if (this.gw * this.px !== W || this.gh * this.px !== H) throw new Error(`PixelStage: ${this.px} px doesn't divide the ${W}×${H} frame`);
+    // A change to even one sample can change a palette and recolour
+    // the whole frame. Put this field just after Stage, before the art.
+    if (!this.hd) st.paintScale = 1;
     this.full = takeScratch(ctx.renderer);
     this.low = lowRT(this.gw, this.gh); this.acc = lowRT(this.gw, this.gh);
     const grid = new THREE.Vector2(this.gw, this.gh), texel = new THREE.Vector2(1 / this.gw, 1 / this.gh);

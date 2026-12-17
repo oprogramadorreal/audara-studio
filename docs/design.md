@@ -1010,7 +1010,9 @@ the user's own library. They wanted it repeatable without a session reading the 
 - **16-bit is a version you name, not another skill.** A 10-second test showed the kit drew every scene
   unchanged, and all that was 16-bit was one module that turns what the Stage draws into pixel art layer by
   layer (`pixel.ts`), plus the craft of staging for it (`references/16-bit.md`) (history.md, 0.16.0). The
-  choice is a video's, in its treatment. Not a second skill (both would answer to "Nutlight", with a copied
+  drawing and its palette now use one sampling grid at every output size. Even a small change in
+  the samples fed to a palette could recolour a whole plane. Only the final blocks grow at 4K, so
+  every layer can reuse one smaller surface. The choice is a video's, in its treatment. Not a second skill (both would answer to "Nutlight", with a copied
   kit that drifts); not parameters (the grid and palettes were picked by looking); not a whole-frame filter
   (muddy and crawling). The converter knows nothing of squirrels: if another look is asked for in 16-bit, it
   can move to code-video then.

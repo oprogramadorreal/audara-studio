@@ -57,9 +57,12 @@ export const BUDGET = { texels: 0 };
 
 /** Who owns what is baked now: the Stage made or begun last (a scene's stage is its first field, so its fields'
  * and init()'s bakes are its own). The owner frees them on dispose and counts them against the budget. */
-export interface ArtOwner { own(tex: THREE.Texture, texels: number): void }
+export interface ArtOwner { paintScale?: number; own(tex: THREE.Texture, texels: number): void }
 let OWNER: ArtOwner | null = null;
 export function setArtOwner(o: ArtOwner | null) { OWNER = o; }
+export function releaseArtOwner(o: ArtOwner) { if (OWNER === o) OWNER = null; }
+// A palette and its layer need the same source pixels in preview and export.
+const paintScale = () => OWNER?.paintScale ?? SCALE;
 
 function makeCanvas(pw: number, ph: number) {
   const cv = document.createElement('canvas');
@@ -104,7 +107,7 @@ function texOf(cv: HTMLCanvasElement) {
 /** Two changing pieces in the same upload. Align both origins through
  * three mip levels. Stage.redraw clips each painter to its cell. */
 export function livePair(w: number, h: number, density: number): [Art, Art] {
-  const res = density * SCALE, pad = 6;
+  const res = density * paintScale(), pad = 6;
   const pw = (w + 2 * pad) * res, ph = (h + 2 * pad) * res;
   const stride = 8 * Math.ceil(pw / 8);
   const cv = makeCanvas(2 * stride, ph);
@@ -123,7 +126,7 @@ export function bake<T = unknown>(w: number, h: number, draw: (c: CanvasRenderin
   // For a fixed soft plane (e.g. nearby leaves). The drawing and
   // filter both scale with the output. One upload, no per-frame pass.
   const blur = o.live ? 0 : Math.max(0, o.defocus ?? 0);
-  const res = (o.res ?? 1) * SCALE, pad = Math.max(o.pad ?? 6, Math.ceil(3 * blur));
+  const res = (o.res ?? 1) * paintScale(), pad = Math.max(o.pad ?? 6, Math.ceil(3 * blur));
   const cv = makeCanvas((w + 2 * pad) * res, (h + 2 * pad) * res);
   const c = scaleContext2D(o.live ? liveContext(cv) : cv.getContext('2d', cpu)!, res);
   c.save();
@@ -152,7 +155,7 @@ export class Atlas {
   private x = 0; private y = 0; private rowH = 0;
   private res: number;
   constructor(public w = 2048, public h = 2048, res = 1) {
-    this.res = res * SCALE;
+    this.res = res * paintScale();
     this.cv = makeCanvas(w * this.res, h * this.res);
     this.c = scaleContext2D(this.cv.getContext('2d', { willReadFrequently: true })!, this.res);
     this.tex = texOf(this.cv);
@@ -996,7 +999,7 @@ export function blueprint(w: number, h: number, draw: (c: CanvasRenderingContext
   warm?: { col: Col; a: [number, number]; b: [number, number]; k?: number } }): Art {
   return bake(w, h, (c) => {
     const tmp = document.createElement('canvas');
-    const res = (o.res ?? 1.5) * SCALE;
+    const res = (o.res ?? 1.5) * paintScale();
     tmp.width = Math.ceil(w * res); tmp.height = Math.ceil(h * res);
     const t = scaleContext2D(tmp.getContext('2d', { willReadFrequently: true })!, res);
     t.fillStyle = '#000'; t.fillRect(0, 0, w, h);

@@ -697,8 +697,10 @@ export default class Pixel16 extends Scene {
   things on the grid by hand.
 - `P.end({ mosaic, bright, iris })`: the hardware's transitions. `P.solo = n` shows the nth layer alone (a check);
   `P.camAt(depth)` is a layer's camera.
-- About 15 to 20 layers made the test's frames; each is a full-size draw and one pass, into one full-size target
-  that every PixelStage on the renderer shares. `cast-sheet-16bit.ts`, in the skill's `assets/`, is the cast sheet
+- Put `PixelStage` immediately after `Stage`, before any art. The layers and their bakes stay at 1×
+  for a stable palette. One 1920×1080 half-float surface shared by all these scenes takes about
+  16 MiB even in a 4K render. The final blocks follow the output size. `hd: true` uses the regular
+  full-resolution path. `cast-sheet-16bit.ts`, in the skill's `assets/`, is the cast sheet
   through the PixelStage (`params: { px }`, 5 by default).
 - A draw with `sources` inside a layer is lit before the layer turns it into pixels, so its lit colours go through
   the layer's palette like any other: a palette extracted from an unlit draw may lack them.

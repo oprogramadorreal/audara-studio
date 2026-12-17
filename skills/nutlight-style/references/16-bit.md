@@ -54,8 +54,9 @@ Contents: What changes, and why · At each step · Checks
   and selout, the same palette size). A small feature that reads as something else at this size goes for this
   video (a crown tuft read as a third ear), noted in the cast table.
 - **Build.** Each scene brief names this file's full path too. A scene is `P.begin`, layers from far to near,
-  `P.end` (the kit's README has one). Choose the
-  palettes once in `init()`, from the views the pan will show (`P.views`). Bake at half resolution, since the grid
+  `P.end` (the kit's README has one). Put the `PixelStage` field immediately after `Stage`,
+  before any art, so the bakes and palette use the same resolution in preview and export.
+  Choose the palettes once in `init()`, from the views the pan will show (`P.views`). Bake at half resolution, since the grid
   sees a fifth. A pose acted from the beats is still the kit's (`poseKeys`, `express`, `reach`), stepped at the
   drawing rate; `P.idle` goes last.
 - **Critic.** Run it as SKILL.md says, adding the checks below and two verdicts: still Nutlight? 16-bit at a
@@ -64,10 +65,9 @@ Contents: What changes, and why · At each step · Checks
   logical size (10×10 at `px: 5`). The H.264 file keeps its colour in 2×2 pairs, which odd blocks split: two of
   the test's frames (1.5 and 6.5 s), each encoded alone at the final settings, came back with 1.1 to 1.3% of the
   1080p pixels more than 24/255 off, along the blocks' edges, and at most 3 of the 8,294,400 4K ones (the encode
-  still moves most pixels by a value or two). Drawn again, the 4K frames aren't the
-  preview's exactly: on those two frames 60% of the grid's pixels kept their colour, 37% moved by one or two
-  15-bit steps and about 3% by more, while nothing moved. So look at the key
-  moments' stills at `--scale 2` before the render.
+  still moves most pixels by a value or two). The kit redraws each layer at 1× and lays the
+  resulting grid onto the 4K canvas. Enlarging the layers before choosing their palettes could
+  recolour an entire shot. Compare key stills at both scales before the render.
 
 ## Checks
 
