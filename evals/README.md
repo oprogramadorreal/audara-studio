@@ -106,11 +106,12 @@ PDF. On Opus 5.5 it loaded soundtrack in 7 of 10 runs, code-video first in the r
 code-video first and soundtrack only when the sound starts would be fine in a real session but fails here,
 since a run stops at six turns.
 
-nutlight-style's set names the style in eleven requests: two in Portuguese, ideas alone (ns-05), a prompt alone
+nutlight-style's set names the style in twelve requests, including two in Portuguese, the history prompt
+with real depth (ns-23), ideas alone (ns-05), a prompt alone
 (ns-09), the music alone (ns-07), its 16-bit version (ns-21) and a note inside a project whose `docs/STYLE.md` names it (ns-08, which a
 session learns only from the project's files: a probe of discovery, since a run stops at the load and its
 fixture has no cast or references; ns-new-subject's third turn tests the later session's work). Its near-misses ask for squirrels, cute animals, a glowing
-night look, 16-bit pixel art (ns-22) or another channel's style without naming it. The skill has no scripts, so, as with video-ideas,
+night look, 16-bit pixel art (ns-22), real depth in a history cartoon (ns-24) or another channel's style without naming it. The skill has no scripts, so, as with video-ideas,
 its use can't be seen on Codex and its Codex near-misses fail on the load.
 
 devlog's set asks to build something with a video about it in view, now or later, in sixteen requests: six in
@@ -252,7 +253,15 @@ key lights a dark hall: stills through the press check that the paw lands as the
 light reaches the squirrel on the side facing it (the kit's `sources`), one turn of about an hour, not in the default
 list either; `ns-lamplit-reading` is its other side (a lamplit room where no one acts on a light, so no lamp's light
 lands on the cast from afar). They were the gate's cases for a check in look.md asking for that light, which didn't
-pass (`docs/history.md`, 0.19.0). The `vi-` cases are graded on the conversation, preservation of constraints,
+pass (`docs/history.md`, 0.19.0).
+
+`ns-real-depth` uses the ten-second request in `docs/prompts.md` as written. It checks the camera by
+projecting marks and comparing them with the illustrations during a move. `ns-moving-contact` follows a
+mail tube through pickup, a walk in depth and delivery in an underwater post office. Check both grips,
+the pillar, the box opening and the moving lid, including between poses. Both are separate long runs
+outside the default list, like the other Nutlight cases.
+
+The `vi-` cases are graded on the conversation, preservation of constraints,
 faithful prompts and unwanted actions. The production cases' set comparisons use blind contact-sheet
 judging with and `--without` the skills: they are the check that the skills make the picture better than
 the model alone, not just correct.

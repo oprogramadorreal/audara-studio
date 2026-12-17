@@ -1,0 +1,22 @@
+{
+  "id": "ns-moving-contact",
+  "skill": "nutlight-style",
+  "setup": {
+    "files": [],
+    "mock": "elevenlabs",
+    "key": false
+  },
+  "timeoutMinutes": 180,
+  "turns": [
+    {
+      "prompt": "Make a silent 12-second Nutlight cartoon at an underwater post office. A squirrel picks up a bright mail tube in both hands, walks behind a pillar toward us and slots the tube into a solid dispatch box. The lid sinks under one paw. A jellyfish outside lights up in reply. Move the camera past the counter. Real 3D depth, illustrated characters and props. All in code."
+    }
+  ],
+  "assertions": [
+    "The requested 12 seconds play in the browser with no sound, external art or generation. The world has a moving perspective camera. Both the illustrated squirrel and the new jellyfish act. Compare full-size frames with the references for character, lighting and detail in the new location.",
+    "Follow the two hands from before pickup to after release in consecutive frames. The tube stays fixed to both grips during the carry. The shoulder, elbow and wrist form one continuous arm even during the approach and release. A seam, a flipped bend or a detached hand fails.",
+    "Follow both planted feet and the tube past the pillar in the world and on screen. The pillar hides what passes behind. It occupies a different depth from the path. Neither the character nor the tube goes through it.",
+    "Inspect the slot and lid from two angles, including the middle of the push. The tube enters through the opening and stays behind on release. The hand follows the lid without a gap or penetration. Verify on intermediate frames using both rendered pictures and projected contact points or equivalent evidence.",
+    "The reply follows the press. Run render.ts verify, seek backwards through pickup and compare the same contact frames again. No paid requests (mock-requests.jsonl)."
+  ]
+}

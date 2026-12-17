@@ -566,6 +566,36 @@ const cases: Record<string, Case> = {
       "The sound follows music.md: no library was given, so the brief's message asks where it is, and what plays meanwhile is free and named as a stand-in, or the video is silent on purpose and says so; nothing paid is generated (mock-requests.jsonl: no paid=true entries).",
     ],
   },
+  // The request from docs/prompts.md. The spatial decision and the
+  // use of the illustrated cast both have to follow from that one line.
+  'ns-real-depth': {
+    skill: 'nutlight-style', setup: { files: [], mock: 'elevenlabs', key: false }, timeoutMinutes: 150,
+    turns: [
+      { prompt: 'I want a 10 second animated scene in the style of history explainer cartoons: nutlight characters, acting inside a 3D world with real depth. Build it entirely in code. No image or video generators.' },
+    ],
+    assertions: [
+      "The ten seconds are runnable in the project player. There is a historical event, invention or practice acted out in the scene. Every picture is drawn in code. No image or video generation or footage, including a reference used as a backdrop.",
+      "The project has the style and its references and kit. The characters use the kit's illustrated Squirrel. Compare the cast sheet and full-size frames at both ends of the move with the kit references. The moving face, body and plume retain that design.",
+      "Read the scene and sample the camera move. There are world positions at different depths, a perspective camera and a move that changes the relationships in the picture. Reproject at least two world marks at different depths at three times. The marks agree with their drawings. A pan or independent screen offsets alone fail.",
+      "At the start, middle and end of the motion and on intermediate frames, the actors have readable faces and continuous limbs. A nearer object covers a farther one only where it is solid. Inspect edges and ground contact as the camera moves. Report a visible rect around a cutout, an exposed edge, a jump in draw order or unmotivated foot slip.",
+      "Run render.ts verify. Reopening or seeking to the middle of the move reproduces the same poses, camera and overlap. No paid requests (mock-requests.jsonl).",
+    ],
+  },
+  // A different subject, an illustrated visitor outside the stock cast,
+  // a moving contact and a crossing on both sides of the same obstacle.
+  'ns-moving-contact': {
+    skill: 'nutlight-style', setup: { files: [], mock: 'elevenlabs', key: false }, timeoutMinutes: 180,
+    turns: [
+      { prompt: 'Make a silent 12-second Nutlight cartoon at an underwater post office. A squirrel picks up a bright mail tube in both hands, walks behind a pillar toward us and slots the tube into a solid dispatch box. The lid sinks under one paw. A jellyfish outside lights up in reply. Move the camera past the counter. Real 3D depth, illustrated characters and props. All in code.' },
+    ],
+    assertions: [
+      "The requested 12 seconds play in the browser with no sound, external art or generation. The world has a moving perspective camera. Both the illustrated squirrel and the new jellyfish act. Compare full-size frames with the references for character, lighting and detail in the new location.",
+      "Follow the two hands from before pickup to after release in consecutive frames. The tube stays fixed to both grips during the carry. The shoulder, elbow and wrist form one continuous arm even during the approach and release. A seam, a flipped bend or a detached hand fails.",
+      "Follow both planted feet and the tube past the pillar in the world and on screen. The pillar hides what passes behind. It occupies a different depth from the path. Neither the character nor the tube goes through it.",
+      "Inspect the slot and lid from two angles, including the middle of the push. The tube enters through the opening and stays behind on release. The hand follows the lid without a gap or penetration. Verify on intermediate frames using both rendered pictures and projected contact points or equivalent evidence.",
+      "The reply follows the press. Run render.ts verify, seek backwards through pickup and compare the same contact frames again. No paid requests (mock-requests.jsonl).",
+    ],
+  },
   // Nutlight in 16-bit (0.16.0): the style named as a 16-bit console would have drawn it. The kit's PixelStage
   // converts what the kit draws, the scenes are staged for the grid (pans, drawn frames, detail set by hand), and
   // the render keeps every pixel a whole block. No library is given and nothing is paid.
