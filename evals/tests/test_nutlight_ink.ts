@@ -66,6 +66,49 @@ try {
     return { total, delta };
   });
   assert.ok(woods.total > 100000 && woods.delta < 0.035 * woods.total, 'reflection lost treetops');
+  // The near edge of a round platform sits below the sides. Mirroring
+  // everything about its front point lets daylight show at both ends.
+  const quaySeam = await page.evaluate(async () => {
+    const { paintWaterline, paintQuay, quayInset, rig } = await import('/src/nutlight/index.ts');
+    const cv = document.createElement('canvas'),
+      R = rig('prize');
+    cv.width = 690;
+    cv.height = 480;
+    const c = cv.getContext('2d', { willReadFrequently: true })!;
+    let calls = 0,
+      low = 255;
+    for (const seed of [2, 13, 35]) {
+      c.clearRect(0, 0, cv.width, cv.height);
+      c.save();
+      c.translate(345, 291);
+      const d = quayInset(650, 81);
+      paintWaterline(
+        c,
+        680,
+        281,
+        (q) => {
+          calls++;
+          paintQuay(q, R, 650, 81, seed);
+        },
+        {
+          alpha: 0.69,
+          seed,
+          inset: d,
+          stretch: 0.79,
+          ripple: 1.86,
+        }
+      );
+      c.restore();
+      const data = c.getImageData(20, 0, 650, cv.height).data;
+      for (let x = 3; x < 647; x++) {
+        const y = Math.floor(291 + d * (Math.sqrt(1 - ((x - 325) / 325) ** 2) - 1));
+        for (let j = y - 1; j <= y + 2; j++) low = Math.min(low, data[(650 * j + x) * 4 + 3]);
+      }
+    }
+    return { low, calls };
+  });
+  assert.equal(quaySeam.calls, 3);
+  assert.ok(quaySeam.low > 20, 'daylight under the curved rim of a quay');
   const packed = await page.evaluate(async () => {
     const { pack, rig, paintCabinet } = await import('/src/nutlight/index.ts');
     const colors = ['#ff0099', '#1ac87d', '#1156af'];

@@ -12,12 +12,12 @@ import {
   drawGlints,
   ell,
   lgrad,
-  paintBushes,
   paintCloud,
   paintCloudBank,
   paintCrown,
   paintLake,
   paintRidge,
+  paintWaterline,
 } from './props';
 import { paintSpire } from './structures';
 import type { Stage } from './stage';
@@ -75,7 +75,7 @@ export class Horizon {
             paintCloudBank(c, w, h, air, {
               seed: seed + i * 5,
               n: i ? 26 : 23,
-              edge: day ? 0.23 : 0.83,
+              edge: day ? 0.37 : 0.83,
               light: [i ? -0.79 : 0.82, -0.49],
               base: i ? mixs(k.cloud, k.cloudLit, 0.56) : mixs(k.cloud, k.skyMid, day ? 0 : 0.15),
               lit: i ? mixs(k.cloudLit, k.lampLight, 0.69) : mixs(k.cloudLit, k.skyMid, day ? 0 : 0.21),
@@ -95,8 +95,11 @@ export class Horizon {
           const rnd = mulberry32(seed + 17);
           for (let i = 0; i < 17; i++) {
             c.save();
-            c.translate(1750 * rnd(), -207 + 125 * rnd());
-            paintCloud(c, 80 + rnd() * 326, 5 + rnd() * 16, R, { streak: true, seed: i + seed, edge: 0.58 });
+            const x = rnd(),
+              y = rnd(),
+              width = 80 + rnd() * 326;
+            c.translate(1 + (1918 - width) * x, -205 + 135 * y);
+            paintCloud(c, width, 5 + rnd() * 16, R, { streak: true, seed: i + seed, edge: 0.58 });
             c.restore();
           }
         },
@@ -111,8 +114,8 @@ export class Horizon {
       day = this.R.night < 0.45;
     const b = st.project(960, y, 12).y;
     st.sky({
-      top: day ? mixs(k.towerSide, k.towerFar, 0.43) : mixs(k.towerSide, k.towerEdge, 0.49),
-      bottom: day ? mixs(k.skyLow, k.skyTop, 0.67) : mixs(k.metalLit, k.towerEdge, 0.54),
+      top: day ? mixs(k.skyTop, k.slotDim, 0.22) : mixs(k.towerSide, k.towerEdge, 0.49),
+      bottom: day ? k.skyLow : mixs(k.metalLit, k.towerEdge, 0.54),
       yTop: b - Math.max(313, y),
       yBottom: b - 57,
       horizon: { y: b - 56, width: 105, color: day ? k.lampLight : k.skyLow, k: day ? 0.15 : 0.58 },
@@ -129,11 +132,11 @@ export class Horizon {
     }
     for (let i = 0; i < this.clouds.length; i++) {
       const shift = 124 * Math.sin(t * (0.019 + 0.007 * i) + i * 2.5);
-      st.sprite(this.clouds[i]!, [-128, 934, 0][i]! + shift, y - [95, 78, 58][i]!, {
+      st.sprite(this.clouds[i]!, [-128, 934, 0][i]! + shift, y - [95, 78, day ? 157 : 58][i]!, {
         depth: 11 - i,
         haze: 0,
-        alpha: day ? 0.79 : i === 2 ? 0.42 : i ? 0.91 : 0.77,
-        sy: day ? 1 : i === 0 ? 0.771 : i === 1 ? 0.805 : 0.68,
+        alpha: day ? (i === 2 ? 0.42 : 0.79) : i === 2 ? 0.42 : i ? 0.91 : 0.77,
+        sy: day ? 0.786 : i === 0 ? 0.771 : i === 1 ? 0.805 : 0.68,
       });
     }
   }
@@ -304,36 +307,75 @@ export function paintHighrise(
   c.restore();
 }
 
+// In the distance, small groups of leaves pick up the light together.
+// Keep the colour and the seed independent so relighting stays still.
+function sprig(c: C2, body: string, lit: string, r: number, rnd: () => number) {
+  c.save();
+  c.scale(r, r);
+  const a = 0.21 + 0.25 * rnd(),
+    h = 0.42 + 0.53 * rnd(),
+    u = 0.31 * rnd();
+  c.fillStyle = body;
+  c.fill(ell(0, -0.4, 0.9, 0.454));
+  c.fill(ell(-a, -0.71, 0.51, 0.43));
+  c.fill(ell(u, -h, 0.419, 0.374));
+  c.fill(ell(0.476, -0.605, 0.474, 0.427));
+  c.fillStyle = css(lit, 0.26);
+  c.fill(ell(0.677, -0.849, 0.19, 0.143));
+  c.fill(ell(0.111 - a, -0.981, 0.34, 0.179));
+  c.fillStyle = css(lit, 0.66);
+  c.fill(ell(0.231 - a, -1.084, 0.14, 0.065));
+  c.fill(ell(u + 0.208, -h - 0.25, 0.129, 0.078));
+  c.restore();
+}
+
+// Foot and its reflection turn together about the centre of the ellipse.
+export const quayInset = (w: number, h: number) => Math.min(h * 0.22, w * 0.038);
+
 /** A planted quay with an illuminated lip. Local origin at the water
  * below its centre, width w and garden height h. */
 export function paintQuay(c: C2, R: Rig, w: number, h: number, seed = 2) {
   const k = R.c,
     rnd = mulberry32(seed),
     r = w / 2,
-    d = Math.min(h * 0.22, w * 0.038);
-  band(c, 0, -d * 1.5, r, d, d * 0.56, k.deck, k.leafMid, k.deckLit);
+    d = quayInset(w, h);
+  band(c, 0, -d * 1.56, r, d, d * 0.56, k.deck, k.leafMid, k.deckLit);
+  // One continuous hedge below the crowns. The upper scallops share
+  // the same little clusters as the terrace planters.
   c.save();
-  c.translate(-r * 0.965, -d * 1.47 - h);
-  paintBushes(c, r * 1.93, h, h * 0.28, {
-    base: k.leafTeal,
-    lit: k.leafMoon,
-    edge: k.leafWarm,
-    n: Math.ceil((w / h) * 3),
-    r: [h * 0.19, h * 0.46],
-    seed,
-    litK: 0.96,
-  });
+  c.translate(0, -d * 1.47);
+  c.fillStyle = lgrad(c, 0, -h, 0, 0, [
+    [0, k.plant],
+    [0.72, k.leafTeal],
+    [1, k.leafNear],
+  ]);
+  c.beginPath();
+  c.moveTo(-r * 0.983, 0);
+  c.quadraticCurveTo(-r * 0.87, -0.65 * h, 0, -0.67 * h);
+  c.quadraticCurveTo(r * 0.88, -0.78 * h, r * 0.983, 0);
+  c.fill();
+  const sizes = mulberry32(seed + 512);
+  const count = Math.ceil((w * 3) / h);
+  for (let i = 0; i < count; i++) {
+    const u = (2 * (i + 0.5)) / count - 1,
+      v = Math.sqrt(1 - u * u);
+    c.save();
+    c.translate(u * r * 0.92, -v * 0.059 * h);
+    const b = mixs(k.leafTeal, k.plant, sizes() * 0.44);
+    sprig(c, b, i % 3 ? k.leafMoon : k.leafWarm, h * v * (0.44 + sizes() * 0.26), sizes);
+    c.restore();
+  }
   c.restore();
   for (let i = 0; i < (w / h) * 1.4; i++) {
     const tx = (rnd() - 0.5) * w * 0.84,
-      sy = 0.85 + rnd() * 1.6;
+      sy = 0.73 + rnd() * 1.41;
     c.save();
-    c.translate(tx, -d * 1.5 - 0.31 * h);
-    c.scale(1, sy);
+    c.translate(tx, -d * 1.56 - 0.21 * h);
+    c.scale(i % 4 ? 1 : 0.36, sy * (i % 4 ? 1 : 1.97));
     paintCrown(c, R, h * (0.35 + rnd() * 0.16), {
       seed: i + seed,
-      base: mixs(k.leafMid, k.leafTealLit, 0.56),
-      lit: k.plantLit,
+      base: mixs(k.leafMid, k.leafTealLit, i % 3 ? 0.23 : 0.76),
+      lit: i % 2 ? k.plantLit : k.leafWarm,
     });
     c.restore();
   }
@@ -359,6 +401,8 @@ export interface VistaOptions extends SkyOptions {
   centre?: number;
   /** Leave out the elevated line and train. */
   rail?: boolean;
+  /** Use the same streets and track by day and by night. */
+  district?: 'spires' | 'harbour';
 }
 
 /** Round balconies, glass walls and a planted roof, centred at the
@@ -390,11 +434,14 @@ export function paintTerrace(
       c.save();
       c.translate(x, y + d - 0.24 * p);
       const b = mixs(k.leafTeal, k.plant, 0.39 * rng());
-      paintCrown(c, R, p * (0.47 + 0.72 * rng()), {
-        seed: seed + 21 * j + i,
-        base: b,
-        lit: i % 3 ? k.leafTealLit : k.plantLit,
-      });
+      const radius = p * (0.47 + 0.72 * rng());
+      if (radius < 14) sprig(c, b, i % 3 ? k.leafTealLit : k.plantLit, radius, mulberry32(seed + 21 * j + i));
+      else
+        paintCrown(c, R, radius, {
+          seed: seed + 21 * j + i,
+          base: b,
+          lit: i % 3 ? k.leafTealLit : k.plantLit,
+        });
       if (i % 3 === 1) {
         pool(c, 0, -p * 0.09, p * 0.83, p * 0.61, k.windowWarm, 0.62);
         c.fillStyle = k.lampLight;
@@ -806,19 +853,23 @@ export class Vista {
   private city: Art;
   private banks: Art;
   private centre: number;
-  private streaks: V2[] = [];
 
   constructor(
     private R: Rig,
     o: VistaOptions = {}
   ) {
-    this.sky = new Horizon(R, o);
+    const centre = o.centre ?? 1030;
+    if (!Number.isFinite(centre) || centre < -420 || centre > 2340)
+      throw Error('Place the opening in the painted skyline (−420..2340)');
+    const sun = o.sun ?? (R.night < 0.45 ? { x: centre + 91, y: (o.horizon ?? 320) - 208, r: 69 } : false);
+    this.sky = new Horizon(R, { ...o, sun });
     const k = R.c,
       y = this.sky.y,
       seed = o.seed ?? 32,
       res = o.res ?? 1;
-    const x = (this.centre = o.centre ?? 1030),
+    const x = (this.centre = centre),
       day = R.night < 0.45;
+    const spires = o.district ? o.district === 'spires' : day;
     const rnd = mulberry32(seed);
     this.ridge = bakeAt(
       2880,
@@ -847,8 +898,8 @@ export class Vista {
             [v + 0.24, 0.28],
             [1, 0.37],
           ],
-          base: mixs(color, k.towerHaze, day ? 0.55 : 0.22),
-          lit: mixs(color, k.metalLit, 0.91),
+          base: mixs(color, k.towerHaze, day ? 0.36 : 0.22),
+          lit: mixs(color, day ? k.skyMid : k.metalLit, 0.91),
           sun: 0.88,
         });
         c.translate(0, 85);
@@ -868,7 +919,7 @@ export class Vista {
             [v + 0.21, 0.24],
             [1, 0.38],
           ],
-          base: mixs(color, day ? k.towerEdge : k.hill, day ? 0.37 : 0.63),
+          base: mixs(color, day ? k.towerEdge : k.hill, day ? 0.25 : 0.63),
           lit: mixs(color, k.towerEdge, 0.77),
           sun: 0.78,
         });
@@ -890,14 +941,15 @@ export class Vista {
       420,
       610 - y,
       (c) => {
-        const sun = this.sky.sun;
+        const sun = this.sky.sun,
+          streaks: V2[] = [];
         c.save();
         c.translate(-420, y - 2);
         paintLake(c, 2760, 974, R, {
           seed,
           sun: sun ? (sun.x + 420) / 2760 : null,
-          base: day ? mixs(k.tower, k.screenGlow, 0.37) : mixs(k.tower, k.structLit, 0.82),
-          lit: day ? k.lampLight : k.waterLit,
+          base: day ? mixs(k.towerSide, k.screenGlow, 0.45) : mixs(k.tower, k.structLit, 0.82),
+          lit: day ? k.windowWarm : k.waterLit,
         });
         c.restore();
         const block = (a: number, b: number, d: number) => {
@@ -906,39 +958,82 @@ export class Vista {
             const h = w * (1.69 + 5.19 * rnd() ** 2),
               far = clamp(0.97 - d * 0.62);
             paintHighrise(c, R, u, y, w, h, { far, seed: seed + Math.floor(u) });
-            if (rnd() < 0.43) this.streaks.push({ x: u, y: h * 0.67 });
+            if (rnd() < 0.43) streaks.push({ x: u, y: h * 0.67 });
             u += w * (0.64 + rnd() * 0.67);
           }
         };
         block(-400, 2310, 0.53);
-        block(-400, x - 146, 1.06);
-        block(x + 163, 2300, 1.056);
-        for (const side of [-1, 1]) {
-          for (let i = 0; i < 20; i++) {
-            const u = x + side * (128 + i * 64 + 36 * rnd()),
-              w = 21 + 54 * rnd();
-            const h = Math.min(575, (Math.abs(u - x) / 437 + 0.33) * (132 + 194 * rnd()));
-            if (i % 4 === 2) paintSpire(c, R, u, y, w, h, 0.23, { roof: i % 8 === 2 ? 'needle' : 'lantern' });
-            else
-              paintHighrise(c, R, u, y, w, h, {
-                seed: seed + (side < 0 ? 16 : 0) + i,
-                far: 0.04 + 0.124 * rnd(),
-                lantern: i % 6 === 0 || i % 6 === 1,
-              });
-          }
-        }
-        if (day) {
-          const skyline = mulberry32(seed + 319);
+        if (spires) {
+          // Broken lines of blue glass above low roofs, with open
+          // sky between the two headlands.
+          const city = {
+            ...R,
+            c: {
+              ...k,
+              struct: mixs(k.tower, k.slotDim, 0.321),
+              structDeep: k.towerSide,
+              structLit: k.towerEdge,
+              slot: day ? k.lampLight : k.slot,
+              led: k.windowWarm,
+            },
+          };
+          // Stagger the two shorelines. Follow a tall spire with
+          // lower roofs so the sun can break through the upper storeys.
+          block(-400, x - 97, 0.917);
+          block(x + 114, 2300, 0.939);
+          const roofs = ['needle', 'lantern', 'terrace'] as const;
           for (const side of [-1, 1]) {
-            for (let i = 0; i < 8; i++) {
-              const dx = 76 + i * 61,
-                w = 16 + 40 * skyline();
-              const u = x + side * dx;
-              const h = (175 + 0.37 * dx) * (0.53 + 0.71 * skyline());
-              paintHighrise(c, R, u, y, w, h, { seed: seed + i, far: 0.14, crown: i % 3 === 0 });
+            const skyline = mulberry32(seed + 319 * side);
+            let next = side < 0 ? 1 : 2,
+              style = side < 0 ? 1 : 0;
+            for (let i = 0, dx = 76 + 44 * skyline(); dx < 2100; i++) {
+              const u = x + side * dx,
+                tall = i === next;
+              const w = (tall ? 37 : 12) + skyline() * 20;
+              const height = tall ? 379 + dx * 0.22 : 81 + 0.166 * dx + w * 2.827;
+              const h = Math.min(524, (0.688 + 0.386 * skyline()) * height);
+              const far = tall ? 0.019 : 0.124 + skyline() * 0.219;
+              if (tall) next += 3 + Math.floor(3 * skyline());
+              if (u >= -392 && u < 2310) {
+                if (tall || i % 4 === 3) {
+                  // A shorter wing joins the main column well below its crown.
+                  if (tall)
+                    paintHighrise(c, R, u - side * w * 0.43, y, w * 0.6, h * 0.68, {
+                      seed: seed - i * side,
+                      far: far + 0.075,
+                    });
+                  paintSpire(c, city, u, y, w, h, far, { roof: roofs[style] });
+                  style = (style + 1 + Math.floor(2 * skyline())) % 3;
+                } else
+                  paintHighrise(c, R, u, y, w, h, { seed: seed + i * side, far, crown: i % 4 === 2, lantern: i % 5 === 3 });
+              }
+              dx += 8 + w * 0.69 + skyline() * 23;
             }
           }
+          c.fillStyle = lgrad(c, 0, y - 161, 0, y, [
+            [0, css(k.windowWarm, 0)],
+            [0.68, css(k.windowWarm, 0.19)],
+            [1, css(k.lampLight, 0.53)],
+          ]);
+          c.fillRect(-420, y - 161, 2760, 161);
+          block(-400, 2300, 0.324);
         } else {
+          block(-400, x - 146, 1.06);
+          block(x + 163, 2300, 1.056);
+          for (const side of [-1, 1]) {
+            for (let i = 0; i < 20; i++) {
+              const u = x + side * (128 + i * 64 + 36 * rnd()),
+                w = 21 + 54 * rnd();
+              const h = Math.min(575, (Math.abs(u - x) / 437 + 0.33) * (132 + 194 * rnd()));
+              if (i % 4 === 2) paintSpire(c, R, u, y, w, h, 0.23, { roof: i % 8 === 2 ? 'needle' : 'lantern' });
+              else
+                paintHighrise(c, R, u, y, w, h, {
+                  seed: seed + (side < 0 ? 16 : 0) + i,
+                  far: 0.04 + 0.124 * rnd(),
+                  lantern: i % 6 === 0 || i % 6 === 1,
+                });
+            }
+          }
           // A few spires at either side of the gap in the skyline.
           for (const side of [-1, 1]) {
             for (let i = 0; i < 6; i++) {
@@ -981,7 +1076,7 @@ export class Vista {
         }
         // Strips of light from the lit windows at the far shore, broken
         // by rows of increasingly long ripples toward the viewer.
-        for (const p of this.streaks) {
+        for (const p of streaks) {
           const l = p.y,
             color = rnd() < 0.6 ? k.windowWarm : k.slot;
           c.fillStyle = lgrad(c, 0, y, 0, y + l, [
@@ -1006,20 +1101,36 @@ export class Vista {
     );
     if (o.rail !== false) {
       const route = Path.through(
-        [
-          { x: -365, y: y - 178 },
-          { x: x - 545, y: y - 53 },
-          { x: x - 303, y: y - 18 },
-          { x: x - 66, y: y - 54 },
-          { x: x + 142, y: y - 24 },
-          { x: x + 370, y: y - 43 },
-          { x: x + 653, y: y - 151 },
-          { x: Math.max(x + 852, 2240), y: y - 245 },
-        ],
+        spires
+          ? [
+              { x: Math.min(-415, x - 1033), y: y - 106 },
+              { x: x - 756, y: y - 50 },
+              { x: x - 508, y: y - 47 },
+              { x: x - 212, y: y - 88 },
+              { x: x + 46, y: y - 83 },
+              { x: x + 373, y: y - 48 },
+              { x: x + 578, y: y - 58 },
+              { x: Math.max(x + 872, 2300), y: y - 166 },
+            ]
+          : [
+              { x: Math.min(-365, x - 812), y: y - 178 },
+              { x: x - 545, y: y - 53 },
+              { x: x - 303, y: y - 18 },
+              { x: x - 66, y: y - 54 },
+              { x: x + 142, y: y - 24 },
+              { x: x + 370, y: y - 43 },
+              { x: x + 653, y: y - 151 },
+              { x: Math.max(x + 852, 2240), y: y - 245 },
+            ],
         false,
         32
       );
-      this.rail = new Skyrail(R, route, { ground: y, res, piers: 16, scale: (u) => 0.24 + 2.38 * (u - 0.31) ** 2 });
+      this.rail = new Skyrail(R, route, {
+        ground: y,
+        res,
+        piers: 16,
+        scale: (u) => (spires ? 0.48 + 0.54 * (u - 0.43) ** 2 : 0.24 + 2.38 * (u - 0.31) ** 2),
+      });
     }
     this.banks = bakeAt(
       2760,
@@ -1034,8 +1145,7 @@ export class Vista {
             const v = y + 27 + i * 49 + 31 * rnd();
             c.save();
             c.translate(u, v);
-            const bg = day ? k.tower : k.towerSide;
-            pool(c, 0, 18, w * 0.73, 55, bg, 0.76);
+            pool(c, 0, 18, w * 0.67, 83, k.towerSide, 0.78);
             for (let j = 0; j < 17; j++) {
               const p = (rnd() - 0.5) * w * 0.87,
                 size = 7 + 6 * rnd();
@@ -1047,17 +1157,31 @@ export class Vista {
               }
               pool(c, p, 42, 11, 82, col, 0.19);
             }
-            const count = i === 0 ? 1 : Math.floor(rnd() * 2 + 1);
-            for (let j = 0; j < count; j++) {
-              const tx = side * ((j + 0.23 + rnd() * 0.52) / count - 0.5) * w * 0.75,
-                r = 31 + rnd() * (i ? 69 : 29);
-              const h = 56 + rnd() * i * 75;
-              c.save();
-              c.translate(tx, -14);
-              paintTerrace(c, R, r, h, { floors: Math.ceil(h / (28 + r * 0.49)), seed: seed + side * i * 11 + j });
-              c.restore();
-            }
-            paintQuay(c, R, w, 39 + 14 * i, seed + side * 14 + i);
+            const height = 39 + 14 * i;
+            const d = quayInset(w, height);
+            paintWaterline(
+              c,
+              w + 34,
+              151 + 76 * i,
+              (c) => {
+                const count = i === 0 ? 1 : Math.floor(rnd() * 2 + 1);
+                for (let j = 0; j < count; j++) {
+                  const slot = (w * 0.93) / count,
+                    anchor = (j + 0.5 - count / 2) * slot,
+                    slide = rnd() - 0.5,
+                    radius = 31 + rnd() * (i ? 69 : 29);
+                  const r = Math.min(radius, slot * 0.378);
+                  const tx = side * (anchor + slide * (slot - r * 2.61));
+                  const h = 67 + rnd() * i * 77;
+                  c.save();
+                  c.translate(tx, -14);
+                  paintTerrace(c, R, r, h, { floors: Math.ceil(h / (28 + r * 0.49)), seed: seed + side * i * 11 + j });
+                  c.restore();
+                }
+                paintQuay(c, R, w, height, seed + side * 14 + i);
+              },
+              { seed: seed + 11 * i + side, alpha: 0.689, stretch: 0.79, ripple: 1.86, inset: d }
+            );
             c.restore();
           }
         }
@@ -1066,13 +1190,24 @@ export class Vista {
     );
   }
 
-  draw(st: Stage, t: number, o: { blur?: number; depth?: number; train?: number } = {}) {
+  draw(
+    st: Stage,
+    t: number,
+    o: {
+      blur?: number;
+      depth?: number;
+      train?: number;
+      /** Flight between the mountain and the skyline. Draw at the given depth. */
+      flight?: (depth: number) => void;
+    } = {}
+  ) {
     const depth = o.depth ?? 3.26,
       blur = o.blur ?? 0.52,
       k = this.R.c,
       y = this.sky.y;
     this.sky.draw(st, t);
     st.sprite(this.ridge, 0, 0, { depth: depth * 1.68, blur: blur + 0.23, haze: 0.09 });
+    o.flight?.(depth * 1.32);
     st.sprite(this.city, 0, 0, { depth, haze: 0.027, blur });
     this.rail?.draw(st, t, { depth, blur, speed: o.train });
     st.reflect(960, y + 1, 2640, 363, { depth, alpha: 0.41, blur: 1.46, stretch: 1.3, waterTime: t });

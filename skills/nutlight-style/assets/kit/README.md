@@ -385,7 +385,11 @@ Make each of these once after the stage. Call `draw` during render. Use them who
 a piece of the same painting on a prop, in a window or on a [3D stage](depth.md).
 
 - `new Vista(R,{horizon,centre,waterHeight,seed,res})` makes a waterfront city with trains.
-  Use `draw(st,t,{depth,blur,train})` where train is speed. For a custom railway set `rail:false`
+  Set `district: 'spires'` or `'harbour'` and keep the seed and layout to light the same
+  streets and track by day and by night. Use `draw(st,t,{depth,blur,train})` where train is speed.
+  For birds or other traffic between the hills and buildings, add a draw option such as
+  `flight: depth => st.sprite(kite, 405 + 86*t, 120, { depth })`.
+  For a custom railway set `rail:false`
   and use `new Skyrail(R,route,{scale,ground,piers})`. Give a smooth left-to-right Path and
   optionally a scale by fraction of the route, then `draw(st,t,{speed,cars,phase})`.
   The track and axles share the path. Cars leave room for the next roof in a dip. `piers` is
@@ -398,6 +402,11 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   For tracking give it the same time and options as `draw`. The cab is 0. For the sky alone use
   `new Horizon(R,{horizon,sun,seed,res})` and `draw(st,t)`. Give the shore's y in drawing
   units here. The sun is `{x,y,r}` or `false`.
+- To bake a drawing and its reflection on water in one call use `paintWaterline(c,w,h,draw)`.
+  Draw from the centre of its foot in a box of width `w`, from `-h` to 0. Leave another
+  `h * stretch` below for the reflection. The last options set `alpha`, `stretch` (default .79),
+  `ripple` and `seed`. For a rounded edge set `inset` to the distance up from the front to
+  the mirror line, e.g. `quayInset(width,height)` for `paintQuay`. For live action use `st.reflect`.
 - `new Gallery(R,{wall,stairs,cx,floor,horizon,pitch,bays,res})` makes a curved interior.
   Use `draw(st,t,{depth,blur,lights})`. Choose `racks`, `offices`, `lab`, `window` for a glass
   wall or `open` for pillars. Stairs go on the right (1), left (−1) or neither (false).

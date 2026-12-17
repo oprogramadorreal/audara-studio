@@ -2967,6 +2967,84 @@ export function paintCrown(c: C2, R: Rig, radius: number, o: {
   c.restore();
 }
 
+/** Paint from the centre of a waterline, in the w by h box ABOVE
+ * it. Draw once. Reflect the same silhouette and colour below it,
+ * broken by wider ripples away from the shore. For a boat, pier
+ * or shore moving in one piece. Use Stage.reflect for live action. */
+export function paintWaterline<T>(
+  c: C2,
+  w: number,
+  h: number,
+  draw: (c: C2) => T,
+  o: {
+    seed?: number;
+    alpha?: number;
+    stretch?: number;
+    ripple?: number;
+    /** Distance of the mirror line above the nearest edge, e.g. the
+     * vertical radius of a round platform. The lip hides its own reflection. */
+    inset?: number;
+  } = {}
+): T {
+  const k = clamp(o.alpha ?? 0.61),
+    depth = h * (o.stretch ?? 0.79),
+    drift = o.ripple ?? 1,
+    inset = clamp(o.inset ?? 0, 0, h);
+  if (!(w > 0 && h > 0) || !Number.isFinite(w + h + depth + k + drift + inset) || depth < 0)
+    throw Error('Give the waterline a finite box and a nonnegative stretch');
+  const src = document.createElement('canvas'),
+    m = c.getTransform();
+  const scale = Math.min(Math.max(0.5, Math.hypot(m.a, m.b), Math.hypot(m.c, m.d)), 3072 / w, 1536 / h);
+  src.width = Math.ceil(w * scale);
+  src.height = Math.ceil(h * scale);
+  const ink = src.getContext('2d', { willReadFrequently: true })!;
+  ink.translate(src.width / 2, src.height);
+  ink.scale(src.width / w, src.height / h);
+  const value = draw(ink);
+  if (k > 0 && depth > 0) {
+    const rnd = mulberry32(o.seed ?? 46);
+    c.save();
+    c.translate(0, -inset * (1 + depth / h));
+    c.scale(1, -1);
+    ripples(c, src, w, depth, rnd, rnd() * TAU, k, drift);
+    c.restore();
+  }
+  c.drawImage(src, -w / 2, -h, w, h);
+  src.width = src.height = 1;
+  return value;
+}
+
+// Distort integer rows in a scratch canvas before scaling the whole
+// reflection. Compositing separate rows at fractional y leaves seams.
+function ripples(
+  c: C2,
+  cv: HTMLCanvasElement,
+  w: number,
+  h: number,
+  rnd: () => number,
+  phase: number,
+  alpha?: number,
+  drift = 1
+) {
+  const mask = document.createElement('canvas');
+  mask.width = cv.width;
+  mask.height = cv.height;
+  const wave = mask.getContext('2d', { willReadFrequently: true })!;
+  const spread = Math.min(cv.width * 0.042, cv.height * 0.118) * drift;
+  for (let j = 0; j < cv.height; j++) {
+    const distance = 1 - j / cv.height;
+    const swell = Math.sin(j * 0.33 + phase) * 0.22 + Math.sin(j * 0.177) * 0.11;
+    // Keep the reflection attached to the rim. Let the ripples
+    // widen only once clear of the lip and its contact shadow.
+    const f = alpha == null ? distance : distance * clamp((distance - 0.1) * 4);
+    const dx = Math.round((swell + 0.52 * (rnd() - 0.5)) * f * spread);
+    if (alpha != null) wave.globalAlpha = alpha * (1 - distance) ** 1.49;
+    wave.drawImage(cv, 0, j, cv.width, 1, dx, j, cv.width, 1);
+  }
+  c.drawImage(mask, -w / 2, -h, w, h);
+  mask.width = mask.height = 1;
+}
+
 /** A pine island, centred on (0, 0) at the waterline. The same firs reflected
  * below it in broken strips, which shorten into the colour of the lake.
  * Set the high shore with `crest` (1 right or −1 left) independently of `light`. */
@@ -3194,21 +3272,7 @@ export function paintIsland(
     silhouette.addPath(firs);
     silhouette.addPath(stand);
     g.fill(silhouette);
-    // Distort at integer rows before resampling. Transparent strips
-    // composited separately show bright seams on a fractional pixel.
-    const mask = document.createElement('canvas');
-    mask.width = cv.width;
-    mask.height = cv.height;
-    const wave = mask.getContext('2d', { willReadFrequently: true })!;
-    const spread = Math.min(cv.width * 0.042, cv.height * 0.118);
-    for (let j = 0; j < cv.height; j++) {
-      const distance = 1 - j / cv.height;
-      const drift = Math.sin(j * 0.33 + phase) * 0.22 + Math.sin(j * 0.177) * 0.11;
-      const dx = Math.round((drift + 0.52 * (rnd() - 0.5)) * distance * spread);
-      wave.drawImage(cv, 0, j, cv.width, 1, dx, j, cv.width, 1);
-    }
-    c.drawImage(mask, -w / 2, -h, w, h);
-    mask.width = mask.height = 1;
+    ripples(c, cv, w, h, rnd, phase);
     cv.width = cv.height = 1;
     for (let i = 0; i < 65; i++) {
       c.fillStyle = css(i % 2 ? k.waterLit : k.water, 0.039 + 0.108 * rnd());
