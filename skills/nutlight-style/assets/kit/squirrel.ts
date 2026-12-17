@@ -2549,10 +2549,10 @@ function frontCream(slim: number, quarter: number, vest = false) {
   // the cream: a teardrop from the throat, about 0.6 of the shoulders at the chest and near half the haunches at the
   // belly, down to the floor between the hind paws. Keep the side smooth where a lifted shoulder reveals it.
   const edge: Pt[] = [
-    [42, -242], [39, -219], [43, -208], [48 + 3 * quarter, -198], [46 - quarter, -200],
-    [51 + quarter, -186], [50, -188], [51, -175], [51, -167],
-    [56, -155], [60, -136], [62, -119], [65, -100], [65, -72],
-    [58, -37], [47, -12], [42, 9], [43, 30],
+    [42, -242], [41, -219], [45, -208], [52 + 5 * quarter, -194], [51 - .7 * quarter, -196],
+    [54 + 3 * quarter, -181], [52, -185], [53, -174], [53, -167],
+    [59, -155], [65, -136], [68, -119], [70, -100], [70, -72],
+    [63, -37], [54, -12], [48, 9], [49, 30],
   ];
   // The belly rolls across the hidden leg. It is broad beneath the
   // chin and at the forepaws, then curves under toward the near foot.
@@ -2593,8 +2593,8 @@ function shoulderShift(
     const belly = smootherstep(-157, -85, v);
     const width = vest ? 56 + 23 * out * q + 86 * smootherstep(-177, -71, v)
       : out > 0
-        ? 63 + 5 * q + (8 + 43 * q) * belly + 37 * q * smootherstep(-200, -149, v) * (1 - belly)
-        : 64 - 29 * q + (5 + 34 * q) * belly + 12 * q * smootherstep(-200,-146,v) * (1 - belly);
+        ? 69 + 5 * q + (8 + 43 * q) * belly + 37 * q * smootherstep(-200, -149, v) * (1 - belly)
+        : 70 - 29 * q + (5 + 34 * q) * belly + 12 * q * smootherstep(-200,-146,v) * (1 - belly);
     shift = Math.min(shift, u - radius - width * slim);
     // Keep the change in width above three supporting lines
     // tangent to the returning forearm. In the inner elbow the
@@ -2621,9 +2621,9 @@ function paintFront(c: C2, f: FurPalette, slim: number, quarter = 0, walk = 0, v
   c.save(); c.clip(belly);
   // its lit lobe (the middle, toward the light), its underside a crisp step down where it turns under to the floor
   gradL(c, -8, -184, 0, 11, [
-    [0, T.creamLit], [.22, T.cream],
+    [0, T.creamLit], [.22, mixs(T.cream, T.creamPlane, .068)],
     [.51, mixs(T.cream, T.creamPlane, .17)],
-    [.75, mixs(T.cream, T.creamPlane, .21)],
+    [.75, mixs(T.cream, T.creamPlane, .318)],
     [1, mixs(T.creamPlane, T.cream, .17)],
   ]);
   // Follow the chin round. The far side of the ruff takes the
@@ -2638,7 +2638,7 @@ function paintFront(c: C2, f: FurPalette, slim: number, quarter = 0, walk = 0, v
   gradL(c, 0, -231, 0, -178, [[0, mixs(T.creamPlane, T.cream, .2)], [.58, mixs(T.creamPlane, T.cream, .54)], [1, mixs(T.creamPlane, T.cream, .68)]]);
   c.restore();
   c.fillStyle = css(T.creamPlane, .42 * (1 - .84 * quarter));
-  c.fill(new Path2D('M-111 -150 C-47 -88 -76 -17 0 -17 C76 -17 47 -88 111 -150 V48 H-111Z'));
+  c.fill(new Path2D('M-111 -150 C-57 -95 -84 -27 0 -27 C84 -27 57 -95 111 -150 V48 H-111Z'));
   c.fillStyle = css(T.creamLit, .45);
   c.fill(S([[52, -213], [39, -155], [42, -165], [36, -133], [49, -151], [49, -141], [64, -177], [70, -215]], .35));
   c.fillStyle = css(T.creamLit, .23 * quarter); c.fill(ell(8 * quarter, -109, 57 * slim, 69));
@@ -3984,13 +3984,6 @@ function paintSleeve(
       c.fillStyle = css(ink, .92);
       c.fill(wedge([-21 - 6 * shadeSide, 11 + .9 * profile], [-13 - 6 * shadeSide, 12], [-5 - 4 * shadeSide, 21], 3.9 - 1.49 * profile, .65));
       c.restore();
-      c.save();
-      c.translate(ex,ey);
-      c.scale(out,1);
-      c.globalAlpha *= tucked * smootherstep(.42, .73, Math.abs(cross)) * smootherstep(1, 14, out * (ex - x)) * (1 - smootherstep(14, 24, out * (ex - x)));
-      c.fillStyle = css(ink, .73);
-      c.fill(new Path2D('M-16 -54 Q-15 -38 -23 -26 Q-17 -30 -9 -29 Q-18 -29 -27 -23 Q-17 -38 -16 -54Z'));
-      c.restore();
     }
   } else {
     c.clip(hull);
@@ -4047,6 +4040,26 @@ function paintSleeve(
       [0, mixs(T.mid,T.crease,.294)],
       [.43,fur], [.64,css(T.mid,.92)], [1,css(T.mid,0)],
     ]);
+    // The dark corner sits above the returning forearm. On the
+    // turn the near paw folds high, the far one rolls forward.
+    // Anchor to the same curve as the glint and fade on extension.
+    if (tucked && l2 > 0) {
+      const spread = out * (ex - x);
+      const extra = spread - 14 - 10 * profile - 14 * shadeSide;
+      const fold = smootherstep(.42, .73, Math.abs(cross)) * smootherstep(.76, .94, -out * Math.cos(arm.a2));
+      const place = lerp(pivot, m, .481 - .15 * profile + .24 * shadeSide);
+      const i = Math.min(m - 1, Math.floor(place)), t = place - i;
+      const a = knots[i]!, b = knots[i + 1]!;
+      c.save();
+      c.globalAlpha *= tucked * fold * smootherstep(1, 14, spread) * (1 - smootherstep(1, 13, extra));
+      c.translate(lerp(a.x, b.x, t), lerp(a.y - a.r, b.y - b.r, t) + .6 - 1.6 * profile);
+      c.scale(out, .847 - .13 * profile);
+      c.fillStyle = css(T.crease, .194 + .26 * profile - .26 * shadeSide);
+      c.fill(new Path2D('M-9 -6 Q2 -13 5 -27 Q-1 -3 13 -2 Q6 -4 0 0Z'));
+      c.fillStyle = css(digitTone(f), .64);
+      c.fill(new Path2D('M4 -26 Q4 -11 0 -1 Q4 -3 12 -2 Q5 -2 -3 1 Q3 -10 4 -26Z'));
+      c.restore();
+    }
     // The chin casts a narrow wedge on the resting shoulder. As the
     // torso turns the elbow rolls out into the light.
     if (tucked) {
@@ -5518,7 +5531,7 @@ export class Squirrel {
                 const fold = smootherstep(.46, .99, -out * Math.cos(A.a2)) * smootherstep(.65, .7, A.hang) * roll;
                 // The lower the fold, the more of the shoulder shows
                 // above it. Keep the cream inside that return.
-                const inset = R.quarter * lerp(5, 13, smootherstep(-195, -169, top / R.sy));
+                const inset = R.quarter * lerp(5, 10, smootherstep(-195, -169, top / R.sy));
                 const edge = lerp(shift, -inset, fold);
                 if (edge > shift) {
                   c.save();
