@@ -1380,12 +1380,14 @@ try {
         // enters the solid. Isolate each hand, including the turned
         // far palm and its partial pass over the chin.
         for (const view of ['side','front']) for (const face of [1,-1]) for (const id of ['N','F']) {
-          for (const [i,pad] of [0,.27,.56,1,-1,-.72,-.33,0].entries()) {
-            const angle=.46*(i-2), point=i===7?0:1-Math.abs(pad);
+          // Trace the diminishing wash as the hand closes on an object.
+          const poses = [0,.27,.56,1,-1,-.72,-.33,0,0,0,0];
+          for (const [i,pad] of poses.entries()) {
+            const angle=.46*(i-2), point=i>=7 ? (i===10 ? .33 : 0) : 1-Math.abs(pad);
             const touch={angle,pad,weight:1};
             const arm={sh:.51+Math.sin(i*.59),el:.84+.82*Math.cos(i*.83),across:i%3===0,curl:.8};
-            const p={...N.POSE.stand,turn:i/7,armN:arm,armF:arm,pointN:point,pointF:point,touchN:touch,touchF:touch};
-            const opts={face,view,...(i===7?{hold:art,holdBoth:true}:{})};
+            const p={...N.POSE.stand,turn:Math.min(1,i/7),armN:arm,armF:arm,pointN:point,pointF:point,touchN:touch,touchF:touch};
+            const opts={face,view,...(i>=7?{hold:art,holdBoth:true,holdWeight:[1,.32,.56,1][i-7]}:{})};
             const [u,v]=actor.joints(0,0,p,opts)['wrist'+id];
             st.sprite=function (a,x,y,o) {
               if ((a.h===48||a.h===88) && Math.abs(x-board.x-u)<.01 && Math.abs(y-board.y-v)<.01)
@@ -1766,8 +1768,15 @@ try {
             [j.wristN, j.grip],
             [j.wristF, j.gripF],
           ]) {
-            for (const u of [-0.46, 0, 0.5, 0.84]) {
-              worst = Math.max(worst, blue([w[0] + u * (g[0] - w[0]), w[1] + u * (g[1] - w[1])]));
+            // Probe the rounded heel and both sides too. A centre line
+            // ending halfway back to the heel missed a blue triangle
+            // where the glass crossed the hand at a slant.
+            const dx = g[0] - w[0], dy = g[1] - w[1];
+            for (const [u, v] of [
+              [-1.36, 0], [-1, -.6], [-1, .6], [-.46, 0], [0, 0], [0, -1], [0, 1],
+              [.5, 0], [.84, 0], [.84, .65], [.84, -.65],
+            ]) {
+              worst = Math.max(worst, blue([w[0] + u * dx - v * dy, w[1] + u * dy + v * dx]));
             }
           }
           st.end();

@@ -2734,7 +2734,7 @@ const PAD_REV: Pt[] = PAD_FWD.map(([x, y]): Pt => [x, -y]).reverse();
 
 /** The exposed edge always goes through (tipLength, 0). The same three
  * fingers can hang loose, reach for a switch or curl onto keys like 03. */
-function pawOutline(paw: Pick<Path2D, 'moveTo' | 'bezierCurveTo'>, point: number, curl = 0, pad = 0, hold = 0) {
+function pawOutline(paw: Pick<Path2D, 'moveTo' | 'bezierCurveTo'>, point: number, curl = 0, pad = 0, wrap = 0) {
   const d = clamp(point), k = clamp(curl) * (1 - d);
   const v = (rest: number, tap: number, keys = rest) => lerp(rest, tap, d) + (keys - rest) * k;
   const flat = clamp(Math.abs(pad)),
@@ -2754,7 +2754,7 @@ function pawOutline(paw: Pick<Path2D, 'moveTo' | 'bezierCurveTo'>, point: number
           paw.bezierCurveTo(...blend(x, y, i++), ...blend(a, b, i++), ...blend(u, v, i++));
         },
       };
-  const wrap = smootherstep(0, .87, hold) * (1 - flat), heel = -16 - 6 * wrap;
+  const heel = -16 - 6 * wrap;
   shape.moveTo(heel, 0);
   shape.bezierCurveTo(heel, -11 - 4 * wrap, -6 - 3 * wrap, v(-18, -15, -21), 5, v(-18.8, -17, -21));
   shape.bezierCurveTo(v(16, 16, 21), v(-19.6, -18, -24), v(28, 21, 30), v(-17.8, -13, -16), v(33, 27, 34), -12);
@@ -2764,11 +2764,20 @@ function pawOutline(paw: Pick<Path2D, 'moveTo' | 'bezierCurveTo'>, point: number
   shape.bezierCurveTo(v(33.5, 37, 33), v(10.5, 9, 15), v(30, 31, 26), v(14, 16, 18), v(27, 27, 22), v(15, 15, 12));
   shape.bezierCurveTo(v(24, 28, 17), v(18, 21, 7), v(18, 21, 12), v(21, 22, 7), v(12, 17, 9), v(21.2, 22, 11));
   shape.bezierCurveTo(-6 * wrap, v(20.5, 22, 19), heel, 13 + 4 * wrap, heel, 0);
-  return { d, k, v, flat, heel, fade: 10 - 1.5 * wrap, alpha: .62 + .38 * wrap };
+  return { d, k, v, flat, heel, fade: 10 * (1 - wrap), alpha: .62 + .38 * wrap };
 }
 
 function overChin(front: boolean, o: SqDrawOpts, neck: Pt, arm: ArmSolved) {
   return front && !o.hold ? smootherstep(neck[1] + 44, neck[1] + 24, arm.wrist[1]) : 0;
+}
+
+const GRIP_TONE = .212;
+
+// Withdraw the grip as a finger straightens. The silhouette, shade
+// and clearance guide share the same end of this transition.
+function palmWrap(o: SqDrawOpts, near: boolean, point: number, pad?: number) {
+  if (!o.hold || (!near && !o.holdBoth) || pad) return 0;
+  return smootherstep(0, .87, (o.holdWeight ?? 1) * (1 - point));
 }
 
 function farPalm(front: boolean, p: SqPose, quarter: number) {
@@ -2798,7 +2807,7 @@ function pawGuides(id: 'N' | 'F', wrist: Pt, arm: ArmSolved, quarter: number, ne
     front = o.view === 'front';
   const pad = near ? p.touchN?.pad : farPad(p, front);
   const d = fingerOut(near ? p.pointN : p.pointF);
-  const grip = o.hold && (near || o.holdBoth) && !pad ? (o.holdWeight ?? 1) * (1 - d) : 0;
+  const grip = palmWrap(o, near, d, pad);
   const steps = 5,
     points: Pt[] = [];
   const { heel, fade, alpha } = pawOutline(
@@ -2844,9 +2853,9 @@ function pawGuides(id: 'N' | 'F', wrist: Pt, arm: ArmSolved, quarter: number, ne
   ];
 }
 
-function paintPaw(c: C2, f: FurPalette, point: number, curl = 0, pad = 0, hold = 0) {
+function paintPaw(c: C2, f: FurPalette, point: number, curl = 0, pad = 0, wrap = 0) {
   const T = furTones(f), paw = new Path2D();
-  const { d, k, v, flat, fade, alpha, heel } = pawOutline(paw, point, curl, pad, hold);
+  const { d, k, v, flat, fade, alpha, heel } = pawOutline(paw, point, curl, pad, wrap);
   // The open hand takes its light from the top of the forearm.
   // As it folds down, the knuckles turn away from the light.
   // Feather the hidden overlap inside the wrist, where the palm
@@ -2855,12 +2864,11 @@ function paintPaw(c: C2, f: FurPalette, point: number, curl = 0, pad = 0, hold =
   const end = v(39, 56);
   const tone = c.createLinearGradient(heel, 0, end, 0);
   tone.addColorStop(0, css(T.mid, 0));
-  // A bright handle sits *between* sleeve and fingers. Pull the
-  // feather into the back of the gripping palm so it can't shine
-  // through the heel of the hand.
-  tone.addColorStop(fade / (end - heel), css(mixs(T.mid, T.plane, .46 * (1 - flat)), alpha));
-  tone.addColorStop(-heel / (end - heel), mixs(T.mid, T.plane, .48 * (1 - flat)));
-  tone.addColorStop(.61, mixs(T.mid, T.plane, .815 * (1 - flat)));
+  // A bright handle sits between sleeve and fingers. At full
+  // grip the fade shrinks to zero, right up to the curved heel.
+  tone.addColorStop(fade / (end - heel), css(mixs(T.mid, T.plane, lerp(.46, GRIP_TONE, wrap) * (1 - flat)), alpha));
+  tone.addColorStop(-heel / (end - heel), mixs(T.mid, T.plane, lerp(.48, .314, wrap) * (1 - flat)));
+  tone.addColorStop(.61, mixs(T.mid, T.plane, lerp(.815, .72, wrap) * (1 - flat)));
   tone.addColorStop(1, mixs(T.plane, T.crease, .825 * (1 - flat)));
   c.save();
   c.fillStyle = tone;
@@ -3812,7 +3820,8 @@ function paintSleeve(
   part: number,
   shoulder?: SqView,
   quarter = 0,
-  torso?: { hipRoll: number; bow: number; sy: number }
+  torso?: { hipRoll: number; bow: number; sy: number },
+  grip = 0
 ) {
   const T = furTones(f),
     mid = suit ? GEAR.suitLit : T.mid;
@@ -3982,6 +3991,15 @@ function paintSleeve(
         c.fill(new Path2D('M-.85 -.08 Q-.51 .52 .5 .29 Q1.04 .17 1.31 .6 L1.38 .74 L.46 1.15 Q-.86 1.16 -.85 -.08Z'));
       }
       c.restore();
+    }
+    if (grip) {
+      // Blend out the arm's rim under the opaque heel of the
+      // gripping paw. Its back edge takes exactly this tone.
+      const palm = c.createRadialGradient(wx, wy, 0, wx, wy, 39);
+      const tone = mixs(T.mid, T.plane, GRIP_TONE);
+      palm.addColorStop(.52, css(tone, grip));
+      palm.addColorStop(1, css(tone, 0));
+      flood(palm);
     }
     c.restore();
     c.restore();
@@ -5505,6 +5523,8 @@ export class Squirrel {
     const g = this.spec.gear ?? {};
     // The arm, the shadow on the chest and the shadow on the tail use the
     // same outline. Each spine only needs solving once in a sample.
+    const pointN = fingerOut(p.pointN), pointF = fingerOut(p.pointF);
+    const wrapN = palmWrap(o, true, pointN, p.touchN?.pad), wrapF = palmWrap(o, false, pointF, p.touchF?.pad);
     const nearLine = this.sleeveKnots(R, R.armN, rk, front), farLine = this.sleeveKnots(R, R.armF, rkF, front);
     const spine = (A: ArmSolved) => A === R.armF ? farLine : nearLine;
     // Keep the upper arm behind the face. A raised forearm can then come
@@ -5521,7 +5541,7 @@ export class Squirrel {
     };
     const sleeve = (A: ArmSolved, k: number, out: 1 | -1, part: 0 | 1 | 2) => {
       const th = Math.sqrt(k) * (front ? .98 : 1);
-      const K = spine(A);
+      const K = spine(A), grip = out === 1 ? wrapN : wrapF;
       if (P2.upper && P2.fore) {
         const xs = [K[0]!.x, A.sh[0], A.elbow[0], A.wrist[0]], ys = [K[0]!.y, A.sh[1], A.elbow[1], A.wrist[1]];
         const x = (Math.min(...xs) + Math.max(...xs)) / 2, y = (Math.min(...ys) + Math.max(...ys)) / 2;
@@ -5530,7 +5550,7 @@ export class Squirrel {
         const arm = st.redraw(208, 208, 104, 104, this.res, c => {
           c.scale(1 / scale, 1 / scale); c.translate(-x, -y);
           const joint = paintSleeve(c, this.spec.fur, !!g.suit, A, K, front, out, part,
-            (front || out > 0) && !g.suit && !g.vest && (back ? P2.back : P2.body) ? view : undefined, R.quarter, R);
+            (front || out > 0) && !g.suit && !g.vest && (back ? P2.back : P2.body) ? view : undefined, R.quarter, R, grip);
           if (front && !g.suit && part !== 2 && P2.front && P2.body) {
             const { shift, top, rise, fall } = shoulderShift(K, joint, out, this.slim, R, !!g.vest);
             if (shift > -185 * this.slim) {
@@ -5573,7 +5593,7 @@ export class Squirrel {
             }
           }
         }, undefined, [this, front, out, part, k, ...A.sh, ...A.elbow, ...A.wrist, A.aPaw, A.hang,
-          R.quarter, ...R.root, R.lean, R.sy, R.bow, !!P2.front, !!P2.body, back], part === 2 ? 'visible' : true);
+          R.quarter, ...R.root, R.lean, R.sy, R.bow, !!P2.front, !!P2.body, back, grip], part === 2 ? 'visible' : true);
         return { arm, x, y, scale };
       }
       return null;
@@ -5768,8 +5788,6 @@ export class Squirrel {
     const hk = this.headK, ex = exprOf(p);
     const hand = (finger: number, curl = 0, pad = 0, hold = 0) => {
       if (!P2.paw) return P2.pawPoint;
-      // Ease the grip away as the index extends into a pointing pose.
-      hold *= 1 - finger;
       if (pad) return st.redraw(92, 88, 24, 44, this.res, c => paintPaw(c, this.spec.fur, finger, curl, pad), 0, [this, finger, curl, pad], 'visible');
       if (!hold) {
         if (!finger && !curl) return P2.paw;
@@ -5777,10 +5795,9 @@ export class Squirrel {
       }
       return st.redraw(84, 48, 24, 24, this.res, c => paintPaw(c, this.spec.fur, finger, curl, 0, hold), 0, [this, finger, curl, hold], 'visible');
     };
-    const hold = o.hold ? (o.holdWeight ?? 1) : 0;
-    const pawN = hand(fingerOut(p.pointN), p.armN.curl, p.touchN?.pad, hold);
+    const pawN = hand(pointN, p.armN.curl, p.touchN?.pad, wrapN);
     const padF = farPad(p, front);
-    const pawF = hand(fingerOut(p.pointF), p.armF.curl, padF, o.holdBoth ? hold : 0);
+    const pawF = hand(pointF, p.armF.curl, padF, wrapF);
     // Reflections ride the iris. Paint them inside its clip and the socket
     // so both the glance and the closing lid carry them out of sight.
     const catchlight: EyeLight | undefined = !sources ? undefined : (c, iris, dx, dy) => {
