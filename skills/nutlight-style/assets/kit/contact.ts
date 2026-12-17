@@ -455,6 +455,7 @@ export function pin(
     tolerance = 0.5,
     normal,
     via,
+    support,
     clearance,
   }: {
     joint?: 'tip' | 'tipF' | 'grip' | 'gripF';
@@ -478,6 +479,9 @@ export function pin(
      * out, with this offset from the target in drawing coordinates.
      * Replaces the infinite plane clearance, retaining the pad angle. */
     via?: Approach;
+    /** The supporting surface under a raised pad. Its normal can
+     * stay fixed while the fingers turn to reach the target. */
+    support?: Edge;
     normal?: Pt;
     /** Room as the hand swings, in drawing units. Tapers to zero on contact. */
     clearance?: number;
@@ -485,6 +489,7 @@ export function pin(
 ): SqPose {
   const mark = 'normal' in target ? target.point : target;
   if ('normal' in target) normal ??= target.normal;
+  if (pad) normal ??= support?.normal;
   if (weight <= 0 && (!normal || via)) return p;
   weight = Math.max(0, Math.min(1, weight));
   // Lead the wrist over the support, then bring the hand home.
@@ -534,6 +539,9 @@ export function pin(
     const effort = brace === true ? 1 - (1 - weight) ** 2 : brace;
     p = actor.brace(...origin, ...at, o, p, far ? 'F' : 'N', effort, handle);
   }
+  // Keep the existing controls for a deliberately rigid profile.
+  // An explicit upper length or an unrestricted wrist retains it.
+  const project = side === 1 && wristLimit !== Math.PI && (far ? p.armF : p.armN).upper === undefined;
   const h = handle
     ? actor.reachGrip(...origin, ...at, o, p, far ? 'F' : 'N', wristLimit, weight)
     : actor.reachTip(...origin, ...at, o, p, far ? 'F' : 'N', wristLimit ?? 1.29, weight);
@@ -548,13 +556,21 @@ export function pin(
     aim.weight = weight;
   }
   const result = !weight ? p : far ? { ...p, reachF: h.pt, reachFw: weight } : { ...p, reachN: h.pt, reachNw: weight };
-  if (normal && !via && o.view === 'front' && !handle) {
-    // The front view keeps the pose's foreshortening as the hand
-    // turns. Carry the constraint through to that projection.
+  if (normal && !via && (o.view === 'front' || project) && !handle) {
+    // Preserve the projected bend as the fingers turn. Re-solving
+    // from the lifted wrist at full length could reverse the elbow.
     const palm = far ? result.touchF! : result.touchN!;
     const scale = o.scale ?? 1;
-    const nx = face * normal[0] / len, ny = normal[1] / len;
-    const offset = ((at[0] - origin[0]) * normal[0] + (at[1] - origin[1]) * normal[1]) / (len * scale);
+    const edge = side ? support : undefined,
+      axis = edge?.normal ?? normal;
+    const d = edge ? Math.hypot(...axis) : len;
+    if (!(d > 0)) throw Error('Give the direction away from the support');
+    const nx = (face * axis[0]) / d,
+      ny = axis[1] / d;
+    const point = edge?.point ?? at;
+    if (edge && weight >= 1 && (point[0] - at[0]) * axis[0] + (point[1] - at[1]) * axis[1] > tolerance * d)
+      throw Error(joint + ' target is inside the support');
+    const offset = ((point[0] - origin[0]) * axis[0] + (point[1] - origin[1]) * axis[1]) / (d * scale);
     palm.guard = { nx, ny, offset, clearance: clearance === undefined ? undefined : clearance / scale };
     return result;
   }

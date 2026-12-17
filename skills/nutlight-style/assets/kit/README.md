@@ -311,9 +311,10 @@ c.restore()
 - `pin(actor, origin, pose, mark, o, {weight})` puts a fingertip on a mark. Pass a
   `Solid.surface` or an `Attachment.edge` to guard the approach. Add `pad:true` to curl the
   fingers down on the surface. In profile the torso follows the first pad,
-  keeping the heels still. The elbow can turn toward the viewer to ease the
-  wrist while the fingers stay flat. From the front, the shoulder rolls back
-  for a close mark and the projected elbow clears the plane as the paw swings.
+  keeping the heels still. In profile and from behind, reaching forward over
+  a desk brings the elbow toward the viewer so the sleeve can clear the lip.
+  For a raised mark above the desk pass `support: deskEdge` with the pad.
+  From the front, the shoulder rolls back for a close mark.
   Pin the other hand with `joint:'tipF'`
   on the resulting pose. Set `brace:false` to keep the torso where you put
   it and `armN.upper` or `armF.upper` to specify the foreshortening yourself.

@@ -1715,6 +1715,32 @@ try {
           st.end();
           samples++;
         }
+      // A sleeve can cross a broad desk before the hand lands on it.
+      // Measure the painted edge across the whole support, including
+      // the hidden curve underneath the bend and the turned cuff.
+      const uniform=card.actor({...N.CAST.tan,gear:{suit:true}});
+      for (const view of ['side', 'back']) for (const face of [-1, 1]) {
+        const o = { view, face };
+        const painter = view==='side'?actor:uniform;
+        const base = painter.onSeat({ ...N.POSE.sitType, reachK:1.28, lean:.168, armF:{sh:-.24,el:.76} });
+        const [sx,sy] = painter.joints(0,0,base,o).shoulderN;
+        for (let i=0; i<=28; i++) {
+          const x = sx + face * 144, y = sy + 61 + 9 * Math.sin(i*.131);
+          const desk = new N.Solid([Math.min(x-100*face,x+20*face),y],[Math.max(x-100*face,x+20*face),y+10]);
+          const w = N.smootherstep(0,12,i)*(1-N.smootherstep(17,28,i));
+          const p = N.pin(painter,[0,0],base,[x,y],o,{normal:[0,-1],pad:true,weight:w,brace:false});
+          st.begin(out);
+          card.draw(st,painter,p,o);
+          if (desk.ink(renderer,card)) throw Error('sleeve through desk '+[view,face,i]);
+          if(w===1){
+            let d=Infinity;
+            card.inspect(renderer,[x-5,y-6],[x+5,y+4],(u,v)=>{d=Math.min(d,Math.hypot(u-x,v-y))});
+            gap=Math.max(d,gap);
+          }
+          st.end();
+          samples++;
+        }
+      }
       // The same guard also covers a painted card. The outer curled
       // finger can be closer than the tip on the way to a high switch.
       for (const face of [-1, 1]) {

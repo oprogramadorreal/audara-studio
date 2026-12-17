@@ -81,6 +81,13 @@ function spatial(actor: N.Squirrel, card: N.Cutout, button: N.Support, t: number
   A broad hand gets extra room while turning. Set `clearance` in drawing units to choose
   the gap yourself. It closes with the remaining weight.
   `pad:true` rests curled fingers along that edge. `pad:1` or `-1` picks the tangent.
+  When a hand rises above the keys, keep the sleeve clear of the keyboard with
+  `pin(actor, origin, pose, offsetEdge(key, height), o, {pad:true, support:key})`.
+  The wrist follows the raised target. The elbow can still bend down to the keyboard.
+  With a plain point the support also gives the wrist its normal. Check that the shoulder
+  starts clear of this plane. A plane through the shoulder leaves no room for the sleeve.
+  From the side and rear this adjustment works with forward fingers and the automatic
+  arm length. An explicit upper length or `wristLimit:Math.PI` keeps that length.
   For a finite table lip, `via:[0,-40]` steers the approach instead of keeping the hand above
   the extended plane. `via:{ clear:[-90,-65], over:[20,-60] }` gives two offsets from the mark.
   Recheck the whole arc including the elbow. See [paws on things](README.md#paws-on-things).

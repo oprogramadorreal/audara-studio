@@ -1858,6 +1858,47 @@ if (project) {
     prev=j.tip; pe=j.elbowN;
   }
   assert.ok(step<11 && elbow<7,'the stop should not pop a joint to the mark');
+  // Start the brace from the shoulder above the seat. On a low key
+  // the standing shoulder estimate used to miss a reachable target.
+  {
+    const o = {scale:1.183,face:-1};
+    const p = actor.onSeat({...POSE.sitType,lean:.15,reachK:.94});
+    const [x,y] = actor.joints(0,0,p,o).shoulderN;
+    const desk = new Attachment([x,y],-.238,o.scale);
+    const edge = desk.edge([-65,117],[0,-1]);
+    const q = pin(actor,[0,0],p,edge.point,o,{pad:true,support:edge});
+    close(dist(actor.joints(0,0,q,o).tip,edge.point),0);
+    assert.throws(()=>pin(actor,[0,0],p,offsetEdge(edge,-2),o,{pad:true,support:edge}),/inside the support/);
+    assert.throws(()=>pin(actor,[0,0],p,edge,o,{pad:true,support:{point:edge.point,normal:[0,0]}}),/direction/);
+  }
+  // Pin the whole hand on a sloping desk. The near and far elbow
+  // used to pass through the desk, even with the fingertip on its mark.
+  for (const view of ['side', 'back']) for (const face of [-1,1]) for (const id of ['N','F']) {
+    const o = {view, face, scale:.923}, A = [218,330], joint = id === 'N' ? 'tip' : 'tipF';
+    const angle = .219*face, k = 1.253;
+    const base = actor.onSeat({...POSE.sitType, lean:.173, reachK:k, reachKF:k});
+    const [x,y] = actor.joints(...A,base,o)['shoulder'+id];
+    const desk = new Solid([-206,0],[206,22]);
+    let prev;
+    for (let i=0; i<=240; i++) {
+      const t=i/240, w=smootherstep(0,.36,t)*(1-smootherstep(.63,1,t));
+      const pos = [x+151*o.scale*face,y+o.scale*(91+6*Math.sin(t*9))];
+      const edge = desk.follow(new Attachment(pos,angle)).surface([.5,0]);
+      // Separate the target in the air from the surface below.
+      const hover = 11*Math.sin(t*6)**2*(1-w);
+      const raised = offsetEdge(edge,hover);
+      const pose = pin(actor,A,base,raised,o,{weight:w,pad:true,joint,brace:false,support:edge});
+      const {joints:j,parts} = actor.guides(...A,pose,o);
+      const arm=armOf(j,id);
+      const sleeve = parts.filter(q=>q.name.endsWith(id)&&/arm|paw|finger/.test(q.name));
+      assert.deepEqual(desk.crossings(sleeve),[]);
+      assert.deepEqual(checkArms(j,prev),[]);
+      assert.ok(arm.elbow*face<=.001 && arm.fore<58*k*o.scale+.1);
+      if(w===1)close(dist(j[joint],pos),0);
+      if(prev)assert.ok(dist(j[joint],prev[joint])<5);
+      prev=j;
+    }
+  }
   // A front-on arm swings toward the lens. When it reaches a wall
   // early it used to pop from a foreshortened pose to full length.
   // Check the whole curve in both facings, including the release.

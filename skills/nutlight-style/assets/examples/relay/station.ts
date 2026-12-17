@@ -146,7 +146,7 @@ export default class Station extends Scene {
     const touch = N.offsetEdge(pad, hover * (56 + 24 * windup), -hover * (22 + 11 * windup));
     // Let the wrist unfold above the key. It squares up as it lands.
     touch.normal = [0.039 - 0.59 * hover, -1];
-    const fore = N.pin(this.operator, A, op, touch, o, { pad: true });
+    const fore = N.pin(this.operator, A, op, touch, o, { pad: true, support: pad });
     const near = N.pin(this.operator, A, fore, restKey, o, { joint: 'tipF', normal: [0.039, -1], pad: true });
     const oj: N.SqDrawOpts = { scale: 0.787, view: 'front', face: -1, sources };
     // Make room at the chest for the return of the pointing hand.

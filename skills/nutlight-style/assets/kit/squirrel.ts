@@ -1444,10 +1444,10 @@ type ArmSolved = { sh: Pt; elbow: Pt; wrist: Pt; a1: number; a2: number; aPaw: n
 const GRIP = SK.paw * 0.6;
 
 const frontElbow = 27.8;
-// A front-facing forearm shortens as it swings toward us. Solving
+// A drawn forearm shortens as it swings toward us. Solving
 // again at full length to enforce clearance flips that elbow. Slide
 // the projected wrist along the plane, keeping the free hand angle.
-function guardArm(a: ArmSolved, touch: Touch, k: number, point = 0) {
+function guardArm(a: ArmSolved, touch: Touch, k: number, point = 0, sideView = false) {
   const { nx, ny, offset, clearance } = touch.guard!;
   const { sh, elbow, wrist, aPaw } = a;
   const gap = (p: Pt) => nx * p[0] + ny * p[1] - offset;
@@ -1457,19 +1457,35 @@ function guardArm(a: ArmSolved, touch: Touch, k: number, point = 0) {
   // A finger square to the wall needs much less room than the side
   // of a turning hand. Pick it up from rest and ease it into contact.
   const margin = touch.pad === undefined ? lerp(35, 6.5, smoothstep(0, .9, align)) : 35;
-  const room = clearance ?? margin * smoothstep(0, .19, touch.weight);
+  const room = clearance ?? (sideView ? PAD : margin * smoothstep(0, .19, touch.weight));
   const stop = (1 - touch.weight) * room + side;
   const d = stop - gap(wrist) + tipLength(point, touch) * align;
   const move = roundedFloor(d, 0, stop * .5);
   const e = gap(elbow), d0 = gap(sh), d1 = gap(wrist) + move;
   // For a long correction keep the elbow between shoulder and
   // wrist along this axis. The sleeve needs its own clearance.
-  const radius = frontElbow * .98 * Math.sqrt(k);
+  const radius = (sideView ? SK.rEl + .44 : frontElbow * .98) * Math.sqrt(k);
   const f = smoothstep(3, 56, move);
   const follow = lerp(move * .53, (d0 + d1) * .5 - e, f);
-  const lift = roundedFloor(follow, radius - e, 2);
+  // A plane cutting the shoulder leaves no bend that can clear it.
+  // Ease out here so rehearsal shows the collision without a flip.
+  const roomBelow = sideView ? smoothstep(radius - 4, radius + 3.25, d0) : 1;
+  const lift = roundedFloor(follow, radius - e, 2) * roomBelow;
   if (!(move || lift)) return;
-  a.elbow = [elbow[0] + lift * nx, elbow[1] + lift * ny];
+  let slide = 0;
+  if (sideView) {
+    // In a close reach the elbow swings towards us. Keep a bend
+    // by sharing the foreshortening between both halves of the arm.
+    const dx = (sh[0] + wrist[0]) * .5 - elbow[0], dy = (sh[1] + wrist[1]) * .5 - elbow[1];
+    slide = (nx * dy - ny * dx) * smoothstep(0, 26 * k, lift);
+    // A last nudge towards the wrist if clearing the lip would
+    // stretch the forearm. This keeps its projected length bounded.
+    const h = d1 - e - lift, length = SK.fore * k;
+    const span = (wrist[1] - elbow[1]) * nx - (wrist[0] - elbow[0]) * ny;
+    const width = Math.sqrt(Math.max(0, length * length - h * h));
+    slide = roundedFloor(slide, span - width, Math.min(.35, move + Math.abs(lift)));
+  }
+  a.elbow = [elbow[0] + lift * nx - slide * ny, elbow[1] + lift * ny + slide * nx];
   a.wrist = [wrist[0] + move * nx, wrist[1] + move * ny];
   a.a1 = Math.atan2(a.elbow[1] - sh[1], a.elbow[0] - sh[0]);
   a.a2 = Math.atan2(a.wrist[1] - a.elbow[1], a.wrist[0] - a.elbow[0]);
@@ -4580,8 +4596,8 @@ export class Squirrel {
     const armF = arm(shF, p.armF, p.reachF, rkF, -1, p.reachFw, smootherstep(.25, .75, p.pointF ?? 0));
     if (p.touchN) armN.aPaw = lerpAng(armN.aPaw, p.touchN.angle, p.touchN.weight);
     if (p.touchF) armF.aPaw = lerpAng(armF.aPaw, p.touchF.angle, p.touchF.weight);
-    if (p.touchN?.guard) guardArm(armN, p.touchN, rk, p.pointN);
-    if (p.touchF?.guard) guardArm(armF, p.touchF, rkF, p.pointF);
+    if (p.touchN?.guard) guardArm(armN, p.touchN, rk, p.pointN, !front);
+    if (p.touchF?.guard) guardArm(armF, p.touchF, rkF, p.pointF, !front);
     const hipN = onSeat(front ? SKF.hipN : SK.hipN), hipF = onSeat(front ? SKF.hipF : SK.hipF);
     const leg = (hip: Pt, th: number, foot: number, step: number, near: boolean, plant?: Pt | null) => {
       // (a planted foot, the pose's plantN / plantF: the leg turns to it and gives along its length, k)
@@ -4705,7 +4721,14 @@ export class Squirrel {
     const span = upper + k * SK.fore + (touch ? 0 : hand);
     const pivot: Pt = [p.dx, p.dy - p.lift];
     const sh = near ? SK.shoulderN : SK.shoulderF;
-    const offset: Pt = [sh[0] * this.slim, p.sy * (sh[1] * TORSO + SKF.footN[1] * (1 - TORSO))];
+    let offset: Pt;
+    if (p.seat) {
+      // The seated spine bends above the cushion. Measure the moment
+      // arm there before asking the shoulder to lead a low touch.
+      const rig = this.solve(p, 'side');
+      const s = (near ? rig.armN : rig.armF).sh;
+      offset = rotP([s[0] - pivot[0], s[1] - pivot[1]], -p.lean);
+    } else offset = [sh[0] * this.slim, p.sy * (sh[1] * TORSO + SKF.footN[1] * (1 - TORSO))];
     const radius = Math.hypot(...offset),
       rest = Math.atan2(offset[0], -offset[1]);
     // The shoulder travels on an arc above the seat. Leave a little
