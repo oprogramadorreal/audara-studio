@@ -440,7 +440,9 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   of the peaks) are in drawing units. `sun: null` leaves the lake in shade.
   The return value gives the disc centre, radius and horizon in pixels.
   For individual parts, `paintRidge` takes ridge points (`knots`) in shares of the rectangle.
-  Use `rugged` (0–1) for broken facets along a rocky or icy slope.
+  Use `rugged` (0–1) for broken facets along a rocky or icy slope. `forest` sets the height
+  of the tallest trees in drawing units. With both, the trees follow ledges over exposed rock.
+  Keep the `seed` and knots to light the same skyline from a different `sun` (fraction across).
   `paintLake` lights a path on the water under `sun` (null hides it). `paintIsland` includes its reflection.
   `paintCrown` puts the base of a clump of leaves at the origin. `paintRock`, `paintDaisy` and `paintPetal`
   work separately, so a petal missing from the flower can move with the wind.

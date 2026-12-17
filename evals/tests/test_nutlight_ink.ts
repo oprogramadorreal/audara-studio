@@ -392,6 +392,67 @@ try {
       if(px(80,7)<242 || px(80,89)<242 || px(-4,89) || px(182,89)) throw Error('beam past end');
     }
   });
+  // A forest on the edge of a cliff. Grow trees on the broken
+  // crest, even at a steep drop or near the top of the painting.
+  await page.evaluate(async () => {
+    const N = await import('/src/nutlight/index.ts');
+    const w = 763,
+      h = 320;
+    const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    c.canvas.width = w;
+    c.canvas.height = h;
+    const treeLine = (seed, sun, rugged) => {
+      c.clearRect(0, 0, w, h);
+      const knots = [
+        [0, 0.085],
+        [0.33, 0.038],
+        [0.46, 0.16],
+        [0.49, 0.27],
+        [0.53, 0.288],
+        [0.61, 0.314],
+        [0.67, 0.79],
+        [0.75, 0.95],
+        [0.88, 0.928],
+        [1, 0.61],
+      ];
+      N.paintRidge(c, w, h, N.rig('city'), { forest: 93, seed, rugged, sun, knots });
+      const data = c.getImageData(0, 0, w, h).data;
+      const bits = new Uint8Array(w * h);
+      for (let i = 0; i < bits.length; i++) bits[i] = data[i * 4 + 3];
+      if (bits.subarray(0, w).some((x) => x > 70)) throw Error('sawn treetops at seed ' + seed);
+      return bits;
+    };
+    const stack = new Uint32Array(w * h);
+    for (const rugged of [0, 0.93])
+      for (const seed of [8, 31, 72, 252]) {
+        const a = treeLine(seed, 0.28, rugged),
+          b = treeLine(seed, 0.88, rugged);
+        let top = 0;
+        const add = (i) => {
+          if (a[i] > 28) {
+            stack[top++] = i;
+            a[i] = 0;
+          }
+        };
+        // A change in lighting leaves the same trees on the horizon.
+        for (let i = 0; i < a.length; i++)
+          if ((a[i] < 5 && b[i] > 169) || (b[i] < 5 && a[i] > 169))
+            throw Error('tree moved during relight at ' + [seed, i]);
+        // Reach every trunk starting at the foot of the mountain.
+        for (let i = w * (h - 1); i < a.length; i++) add(i);
+        if (top < w / 2) throw Error('empty ridge');
+        while (top) {
+          const i = stack[--top],
+            x = i % w;
+          for (let j = i - w; j <= i + w; j += w) {
+            if (x) add(j - 1);
+            if (x + 1 < w) add(j + 1);
+            add(j);
+          }
+        }
+        if (a.some((x) => x > 127)) throw Error('detached tree at seed ' + seed);
+      }
+  });
   // The bottom of a clump can rest on a solid. Its other edges
   // pass through the frame in a pan. Check on a canvas wider than
   // the requested bounds, including tips outside an ordinary bake.

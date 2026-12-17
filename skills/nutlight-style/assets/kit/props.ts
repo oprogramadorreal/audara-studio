@@ -2519,12 +2519,211 @@ export function bakeAt<T = unknown>(w: number, h: number, ox: number, oy: number
 }
 export { lin };
 
+// The rock faces and treeline use the same vertices as the ridge.
+// Independent random streams keep the planting in place on a relight.
+interface Ridge {
+  path: Pt[];
+  mountain: Path2D;
+  h: number;
+  forest: number;
+  rock: number;
+  seed: number;
+  base: string;
+  lit: string;
+  sun: number;
+}
+function cliffFaces(c: C2, k: Rig['c'], { path, mountain, h, forest, rock, seed, base, lit, sun }: Ridge) {
+  const rnd = mulberry32(seed + 669);
+  c.globalAlpha *= rock;
+  const dark = deepen(mixs(base, k.leafNear, 0.33), 0.55);
+  let i = 0;
+  // Successive planes share this broken edge down to the valley.
+  const tail = ([x, y]: Pt): [Pt, Pt, Pt] => {
+    const lean = (x < sun ? 1 : -1) * (0.11 + 0.296 * rnd());
+    const d = h - y,
+      f = 0.21 + 0.42 * rnd();
+    return [
+      [x + d * lean * f, y + f * d],
+      [x + d * lean * (f + 0.18), y + (f + 0.071) * d],
+      [x + lean * d, h],
+    ];
+  };
+  let prev = tail(path[0]!);
+  while (i < path.length - 1) {
+    const [x, y] = path[i]!,
+      span = Math.min(0.216 * h, forest) * (0.38 + 1.31 * rnd());
+    let j = i + 1;
+    while (j < path.length - 1 && Math.hypot(path[j]![0] - x, path[j]![1] - y) < span) j++;
+    const [u, v] = path[j]!,
+      side = x < sun ? 1 : -1,
+      dz = h - y,
+      dx = u - x;
+    const light = rnd() < 0.22 || (v - y) * side > dx * 0.13;
+    const foot = tail(path[j]!);
+    const back = [prev[2], prev[1], prev[0]];
+    c.fillStyle = css(light ? lit : dark, 0.19 + 0.32 * rnd());
+    c.fill(polyPath([...path.slice(i, j + 1), ...foot, ...back]));
+    const reach = 0.396 + 0.604 * rnd(),
+      a = rnd() * 0.38 + 0.067;
+    c.fillStyle = css(dark, 0.17 + 0.45 * rnd());
+    c.fill(
+      polyPath([[x, y], [x + a * dx, y + (v - y) * a], [x + a * dx + 0.124 * side * dz * reach, y + dz * reach], ...back])
+    );
+    c.fillStyle = css(lit, 0.063 + 0.23 * rnd());
+    c.fill(
+      polyPath([
+        [u, v],
+        [u - dx * 0.2, v],
+        [u + side * dz * 0.034, v + dz * 0.132],
+        [u + side * dz * 0.087 + dx * 0.012, v + dz * 0.334],
+        foot[0],
+      ])
+    );
+    // Small breaks follow the same lean as their face.
+    const at = (z: number, s: number): Pt => {
+      const y0 = lerp(y, v, z),
+        footX = lerp(prev[2][0], foot[2][0], z);
+      return [lerp(lerp(x, u, z), footX, s), lerp(y0, h, s)];
+    };
+    for (let chip = 0; chip < 7; chip++) {
+      const t = rnd() * 0.684 + 0.081,
+        offset = rnd() * 0.77 + 0.09,
+        width = 0.062 + rnd() * 0.172;
+      const a = offset,
+        b = a + width,
+        z = t + rnd() * 0.138 + 0.029;
+      c.fillStyle = css(rnd() < 0.43 ? lit : dark, 0.106 + 0.22 * rnd());
+      c.fill(polyPath([at(a, t), at(b, t + 0.012), at(b + 0.043, z - 0.012), at(a + 0.126, z), at(a + 0.036, t + 0.047)]));
+    }
+    prev = foot;
+    i = j;
+  }
+  c.fillStyle = lgrad(c, 0, 0.238 * h, 0, h, [
+    [0, css(lit, 0)],
+    [0.73, css(lit, 0.26)],
+    [1, css(mixs(lit, k.haze, 0.42), 0.706)],
+  ]);
+  c.fill(mountain);
+}
+
+function ridgeTrees(c: C2, k: Rig['c'], { path, mountain, h, forest, rock, seed, base, lit, sun }: Ridge) {
+  const rnd = mulberry32(seed + 213);
+  const shade = deepen(mixs(base, k.leafNear, 0.26), rock * 0.35);
+  c.save();
+  c.clip(mountain);
+  c.fillStyle = lgrad(c, 0, 0, 0, h, [
+    [0, css(shade, 0.77 - 0.71 * rock)],
+    [0.72, css(shade, 0.45 - 0.44 * rock)],
+    [1, css(shade, 0)],
+  ]);
+  c.fill(mountain);
+  if (rock) {
+    const lower = path.map(([x, y]): Pt => [x, y + Math.min(h * 0.1, forest) * (0.12 + 0.41 * rnd())]);
+    c.fillStyle = css(shade, 0.63 * rock);
+    c.fill(polyPath([...path, ...lower.reverse()]));
+  }
+  c.restore();
+  const inks = [css(shade, 0.992), css(shade, 0.34), css(shade, 0.18)];
+  const light = css(lit, 0.33);
+  // Space trees along the skyline, independent of its subdivisions.
+  // Each trunk meets this segment. The lower rows take root below
+  // it even at the edge of a nearly vertical drop.
+  const growth = mulberry32(seed + 803);
+  const lip = css(shade, 0.88 * rock),
+    green = css(mixs(lit, k.leafWarm, 0.48), 0.77 * rock);
+  const rows = Math.floor(4 * (1 - rock));
+  let at = 0;
+  for (let i = 1; i < path.length; i++) {
+    const [x, y] = path[i - 1]!,
+      [u, v] = path[i]!;
+    if (u <= x || Math.min(y, v) >= h - 0.1) continue;
+    const steepness = (v - y) / (u - x);
+    const slope = rock ? smootherstep(0.444, 1.28, Math.abs(steepness)) : 0;
+    const groundAt = (t: number) => lerp(y, v, (t - x) / (u - x));
+    for (at = Math.max(x, at); at < u; ) {
+      const j = at,
+        ground = groundAt(j);
+      at += Math.max(1.44, forest * (0.079 + 0.106 * rnd()) * (1 + 0.76 * rock));
+      const cover = rock ? 0.74 + 0.26 * Math.cos((12 * j) / forest + 1.4 * Math.cos(j / forest)) : 1;
+      const height =
+        forest *
+        (0.22 + 0.78 * rnd()) *
+        lerp(1, cover * clamp(1 - slope * 1.12), rock) *
+        smootherstep(h, h - forest * 1.8, ground);
+      const foot = Math.min(h, ground + height * (0.21 + 0.47 * rnd()) * (1 - 0.758 * rock));
+      const ht = Math.min(foot - 2, height);
+      if (ht < 1 + rock * 5 || ground >= h - 0.1) continue;
+      const side = sun > j ? 1 : -1;
+      let tree: Path2D;
+      if (ht < 39) {
+        tree = new Path2D();
+        pineMark(tree, j, foot, ht, ht * 0.4, 1);
+      } else tree = pinePath(rnd, j, foot, ht, ht * 0.45, 0, side).p;
+      c.fillStyle = inks[0]!;
+      c.fill(tree);
+      // A small irregular ledge ties the roots to the rock.
+      // On a steep face it dwindles with the tree.
+      if (rock && ht > 4) {
+        const lipW = ht * (0.247 + growth() * 0.219);
+        const tilt = clamp(steepness, -0.73, 0.73);
+        const edge = (x: number, u: number): Pt => [j + lipW * x, foot + lipW * (u + tilt * x)];
+        c.fillStyle = lip;
+        c.fill(
+          polyPath([
+            edge(-1, 0.022),
+            edge(-0.44, -0.26),
+            edge(0.52, -0.112),
+            edge(0.91, 0),
+            edge(1, 0.094),
+            edge(0.36, 0.285),
+            edge(0.15, 0.47),
+            edge(-0.41, 0.237),
+          ])
+        );
+        for (let idx = 0; idx < 8; idx++) {
+          const [bx, by] = edge(0.192 * idx - 0.754, -0.079),
+            a = lipW * (0.13 + 0.23 * growth());
+          c.fill(ell(bx, by, a, a * 0.74));
+          if (growth() < 0.49) {
+            c.fillStyle = green;
+            c.fill(ell(bx + side * a * 0.255, by - a * 0.408, 0.39 * a, 0.216 * a));
+            c.fillStyle = lip;
+          }
+        }
+      }
+      if ((v - y) * side > 0 && ht > forest * 0.57) {
+        c.save();
+        c.clip(tree);
+        c.fillStyle = light;
+        c.fill(
+          polyPath([
+            [j, foot - ht],
+            [j + ht * 0.17 * side, foot - ht * 0.3],
+            [j, foot - ht * 0.56],
+          ])
+        );
+        c.restore();
+      }
+      for (let z = 1; z <= rows; z++) {
+        const q = clamp(j + ht * (rnd() - 0.5) * 0.47, x, u);
+        const d = 0.112 * z + 0.17 * rnd();
+        const baseY = lerp(Math.max(foot, groundAt(q)), h, d);
+        if (baseY >= h) continue;
+        tree = new Path2D();
+        pineMark(tree, q, baseY, ht, ht * 0.42, 1);
+        c.fillStyle = inks[d > 0.38 ? 2 : 1]!;
+        c.fill(tree);
+      }
+    }
+  }
+}
+
 /** A single mountain plane. The two sides of a summit share the same broken
  * ridgeline, with the lit face falling away on the side toward the sun. Pass
  * normalized [x,y] knots (including both ends) to leave a valley for the sun. */
 export function paintRidge(c: C2, w: number, h: number, R: Rig, o: {
   seed?: number; knots?: Pt[]; base?: string; lit?: string; sun?: number; forest?: number;
-  /** 0 to 1. Broken facets on an exposed face (rock, ice, snow). */
+  /** 0 to 1. Broken facets on rock, ice or snow. With a forest this opens cliffs below the trees. */
   rugged?: number;
 } = {}) {
   const k = R.c, rnd = mulberry32(o.seed ?? 11);
@@ -2535,7 +2734,14 @@ export function paintRidge(c: C2, w: number, h: number, R: Rig, o: {
     if (!n || b[0] - a[0] < 1) { path.push(a); return; }
     const x = lerp(a[0], b[0], .35 + rnd() * .3);
     const offset = (rnd() - .5) * (b[0] - a[0]) * (n < 4 ? .41 : .24);
-    const y = Math.min(a[1], b[1]) >= h ? h : lerp(a[1], b[1], (x - a[0]) / (b[0] - a[0])) + offset;
+    // Keep the broken edge between the bounds when its two
+    // guides are inside. Otherwise a long near-horizontal crest
+    // could hit the top of the canvas and turn into a straight cut.
+    const mark = lerp(a[1], b[1], (x - a[0]) / (b[0] - a[0]));
+    const room = Math.max(.001, offset < 0 ? mark - 2 : h - mark);
+    const extra = Math.max(0, Math.abs(offset) - room * .46);
+    const rise = offset - Math.sign(offset) * extra * extra / (extra + room * .54);
+    const y = Math.min(a[1], b[1]) >= h ? h : mark + rise;
     const m: Pt = [x, y];
     split(a, m, n - 1); split(m, b, n - 1);
   };
@@ -2567,10 +2773,13 @@ export function paintRidge(c: C2, w: number, h: number, R: Rig, o: {
     c.fillStyle = lgrad(c, x, y, x, y + d, [[0, css(lit, .088 + .37 * rnd())], [1, css(lit, 0)]]);
     c.fill(polyPath([[x, y - 1], [u, v - 1], [u + side * d * drift * .43, v + d * .42], [x + d * side * drift, y + d], [x + d * side * drift * .29, y + d * .4]]));
   }
-  if (o.rugged && o.rugged > 0) {
+  const rock = clamp(o.rugged ?? 0), forest = o.forest ?? 0;
+  const ridge = { path, mountain, h, forest, rock, seed: o.seed ?? 11, base, lit, sun: (o.sun ?? .8) * w };
+  if (rock && forest > 0) cliffFaces(c, k, ridge);
+  else if (rock) {
     // Carry each crest down in broken planes. The short highlights
     // and the longer gullies share their fall and the same skyline.
-    c.globalAlpha *= clamp(o.rugged);
+    c.globalAlpha *= rock;
     const dark = mixs(base,k.leafNear,.54);
     for (let i = 1; i < path.length; i++) {
       const [x,y] = path[i-1]!, [u,v] = path[i]!;
@@ -2595,44 +2804,7 @@ export function paintRidge(c: C2, w: number, h: number, R: Rig, o: {
     c.fill(mountain);
   }
   c.restore();
-  const forest = o.forest ?? 0;
-  // Join the skyline into a hillside in the same shade. Let the foot
-  // disappear in mist, including where the headland runs out to a point.
-  const shade = mixs(base, k.leafNear, .21);
-  if (forest > 0) {
-    c.save(); c.clip(mountain);
-    c.fillStyle = lgrad(c, 0, h * .25, 0, h, [[0, css(shade, .75)], [.72, css(shade, .45)], [1, css(shade, 0)]]);
-    c.fill(mountain);
-    c.restore();
-  }
-  if (forest > 0) {
-    const inks = [.92, .41, .25].map(a => css(shade, a));
-    const light=css(lit,.33);
-    for (let i = 1; i < path.length; i++) {
-      const [x, y] = path[i - 1]!, [u, v] = path[i]!;
-      if (Math.min(y, v) >= h - .1) continue;
-      for (let j = x; j < u; j += Math.max(1.5, forest * .16)) {
-        const ground = lerp(y, v, (j - x) / (u - x));
-        const ht = forest * (.34 + rnd() * .66) * smootherstep(h, h - forest * 1.8, ground);
-        if (ht < .75) continue;
-        const foot = ground + ht * (.21 + .71 * rnd());
-        let tree = new Path2D();
-        if (ht < 39) pineMark(tree, j, foot, ht, ht * .4, 1);
-        else tree = pinePath(rnd, j, foot, ht, ht * .45, 0, 1).p;
-        c.fillStyle = inks[0]!; c.fill(tree);
-        const side = (o.sun ?? .8)*w > j ? 1 : -1;
-        if ((v-y)*side>0 && ht>forest*.57) {
-          c.fillStyle=light; c.fill(polyPath([[j,foot-ht],[j+ht*.14*side,foot-ht*.41],[j,foot-ht*.72]]));
-        }
-        for (let z = 1; z <= 5; z++) {
-          const d = clamp(.104 * z + .18 * rnd());
-          tree = new Path2D();
-          pineMark(tree, j + forest * (rnd() - .5) * .43, lerp(foot, h, d), ht, ht * .42, 1);
-          c.fillStyle = inks[d > .38 ? 2 : 1]!; c.fill(tree);
-        }
-      }
-    }
-  }
+  if (forest > 0) ridgeTrees(c, k, ridge);
   c.restore();
 }
 
