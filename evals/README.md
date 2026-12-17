@@ -638,7 +638,8 @@ refusal; and init's AGENTS.md speaking of drafts only when the project's shot.ts
 one (a recipe with a byte-order mark too), of the finals at the render's `--scale`, and of render.ts's refusal
 only when it has it. `ONLY=<regex>` runs the checks whose names match.
 `bun evals/tests/test_nutlight_setup.ts` checks the project copy, the example timelines and the
-refusal to write over a local change. For a clean run of those timelines in the engine, see
+refusal to write over a local change. It checks the imported painters as well as each entry point.
+For a clean run of those timelines in the engine, see
 [the example commands](../skills/nutlight-style/assets/examples/README.md).
 
 `test_nutlight.ts` follows the face and fingers through a turn, the heels and belly through a stride
@@ -653,13 +654,17 @@ The tests use the project's copy of three.js. They check both arms through pose 
 including a folded elbow, a two-handed carry and a wrist turning through the camera.
 The free gesture sweep includes custom angles. It samples one-second turns at 60 fps to catch
 kinks in the fingertip path and sudden changes in projected shoulder, forearm and paw direction.
+A full turn of a handle, a partly extended reach at its length limit and separate approach arcs
+over a raised seal exercise the wrists in both facings. The perspective checks track markers on
+all six moving faces of a solid.
 
 For the actual sleeve drawing, copy the kit to the project's `src/nutlight/` and run
 `bun evals/tests/test_nutlight_ink.ts <project>`. Headless Chrome folds and extends each
 sleeve in both directions. It checks coverage inside the arm and compares its color and
-edge pixels with the same arm drawn in two passes around an object. It then uses the
-WebGL renderer to check actual pixels under the haunch and where a moving block
-meets a fingertip at double resolution.
+edge pixels with the same arm drawn in two passes around an object. A bright card held in the
+hands and a folded wrist over the belly expose holes in the contour. The WebGL checks include
+pixels under the haunch, a moving block against a fingertip, floor reflections, a gauge on a moving
+support and repeated illustrations drawn separately and in a batch at twelve camera positions.
 
 For playback, `bun evals/tests/bench_preview.ts <project> <video> <from> <to> [ids] [runs]` opens the
 actual preview in headless Chrome at 1920×1080. Give times in seconds and optionally comma-separated

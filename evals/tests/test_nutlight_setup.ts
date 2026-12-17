@@ -37,9 +37,19 @@ try {
   for (const [example, length, count] of [
     ['beacons', 10, 1],
     ['relay', 19.6, 3],
+    ['post', 12, 1],
   ] as const) {
     const dir = demo(example);
     setup(true, '--example', example);
+    // Include the painters imported by the timeline scenes.
+    const source = path.join(skill, 'assets/examples', example);
+    const scenes = path.join(dir, 'scenes');
+    const files = existsSync(source) ? readdirSync(source) : [example + '.ts'];
+    assert.deepEqual(readdirSync(scenes).sort(), files.sort());
+    for (const file of files) {
+      const origin = existsSync(source) ? path.join(source, file) : source + '.ts';
+      assert.ok(readFileSync(path.join(scenes, file)).equals(readFileSync(origin)), file);
+    }
     const video = await Bun.file(path.join(dir, 'video.json')).json();
     assert.equal(video.duration, length);
     assert.equal(video.fps, 60);

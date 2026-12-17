@@ -6,6 +6,7 @@ import path from 'node:path';
 type Cue = [scene: string, start: number, end: number, rehearse?: boolean];
 const examples = new Map<string, Cue[]>([
   ['beacons', [['beacons', 0, 10, true]]],
+  ['post', [['mail', 0, 12, true]]],
   [
     'relay',
     [

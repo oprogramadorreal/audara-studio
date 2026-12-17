@@ -11,10 +11,12 @@ From the folder that contains both skills, with a fresh path in place of `study`
 bun code-video/scripts/init.ts study
 bun nutlight-style/scripts/setup.ts study --example beacons
 bun nutlight-style/scripts/setup.ts study --example relay
+bun nutlight-style/scripts/setup.ts study --example post
 cd study
 bun run check
 bun scripts/render.ts verify --video nutlight-beacons
 bun scripts/render.ts verify --video nutlight-relay
+bun scripts/render.ts verify --video nutlight-post
 bun run dev
 ```
 
@@ -44,8 +46,25 @@ An example's `.ts` files go together under `videos/<id>/scenes/`.
 - **relay/station.ts** runs at 10.79–19.6 s. Follow the pad and the fingertip through a press.
   **camp.ts** separates the near rocks and **rover.ts** places each axle from travelled distance.
   The payload could also be a letter passing between towns or a note travelling between instruments.
+- **post/mail.ts** runs for 12 s. Follow the tube from its stand into both hands and back onto
+  a moving platform. The lid slides, a paw presses it and a light travels through the set.
+  `depot.ts` puts illustrated faces on solid supports. `signal.ts` attaches moving lights to them.
+  `guest.ts` draws a new character, animates its tentacles and passes a letter between its hands.
+  In `reef.ts` a school of fish shares one draw call. `pier.ts` puts reflections and shadows on the
+  floor. See `paint.ts` for colours and `counter.ts` for the stocked shelves and desk lamps.
 
 The example timelines turn on `params.rehearse` where there are contact checks. This runs the
 same action function at 240 Hz once in scene setup, including between adjacent video frames.
 Keep it on while changing the action. For repeated previews and final renders after the checks,
 remove the `true` argument from those entries to skip that setup work.
+
+For a second angle on the drop and press, put this camera in `post/mail.ts` after the
+`st.view(...)` call and before the card turns. Inspect 6–9.6 s. The first camera still supplies
+the other poses for rehearsal. Remove the extra camera after the check.
+
+```ts
+if (t >= 5.98 && t <= 9.6) {
+  const u = slide(t, 5.98, 9.78)
+  st.view([4.06 - 3.69*u, 2.488 - .958*u, 4.18 + .472*u], [1.994, .855, .69], 23.5)
+}
+```
