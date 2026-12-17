@@ -14,6 +14,8 @@ scale. Supply your own subject. Keep a one-video palette and drawings with that 
   Use `inset:true` for a recess. Paint seams, decoration or wear in `detail(c)` under the
   glaze. For a rimmed panel use `N.enamel`. For a rounded pipe use `N.moulding(c,R,path,width)`.
   `N.paving`, `N.stud`, `N.strip`, `N.pool` and `N.paintRays` work separately.
+  For a free-standing light strip, leave four times its thickness around it for the glow.
+  Clip the glow to the object when the housing covers it.
 - **Movement.** Use `st.sprite` to move a bake, or `st.place` once and move the mesh in
   [XYZ](depth.md). Redraw only what changes shape. Keep a few fixed sizes for
   `st.redraw(w,h,x,y,res,paint,rim,inputs)`. It reuses a canvas at each slot of that size.

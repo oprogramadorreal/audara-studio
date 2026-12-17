@@ -23,8 +23,10 @@ export function strip(c: C2, x: number, y: number, w: number, h: number, color: 
   if (!(w > 0 && h > 0 && a > 0)) return;
   c.save(); c.globalAlpha *= a;
   const path = rr(x, y, w, h, Math.min(w,h) * .38);
-  const r = Math.min(w,h) * 3;
-  pool(c, x + w/2, y + h/2, .82*w + r, .82*h + r, color, .49);
+  // Each end fades over the same distance as the sides. A glow
+  // proportional to the length can reach well past the texture.
+  const r = Math.min(w,h) * 3.32;
+  pool(c, x + w/2, y + h/2, .5*w + r, .5*h + r, color, .49);
   c.fillStyle = color; c.fill(path);
   c.fillStyle = css(shine, .52); c.fill(rr(x + .05*w, y + .09*h, .9*w, .52*h, Math.min(w,h)*.23));
   c.restore();

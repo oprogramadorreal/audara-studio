@@ -119,6 +119,16 @@ try {
       inspect(w, 2, N.paintWildflowers);
     }
     for (const seed of [14, 51, 55]) inspect(294, seed, N.paintBough, true);
+    // The halo on a long rail used to cross an atlas cell and
+    // leave a bright rectangular end in the air.
+    for (const [w,h] of [[662,7],[8,518]]) {
+      c.canvas.width = w + 2 * pad;
+      c.canvas.height = h + 2 * pad;
+      N.strip(c,pad,pad,w,h,R.c.slot,R.c.paper);
+      const pixel = (x,y) => c.getImageData(x,y,1,1).data[3];
+      if (pixel(pad + w/2,pad + h/2) !== 255 || pixel(pad + w/2,pad + h + 3) < 8 ||
+        pixel(2,pad + h/2) || pixel(pad + w/2,2)) throw Error('Strip light falloff');
+    }
   });
   // A shaft can pass through a band, from either side.
   const band = await page.evaluate(async () => {
