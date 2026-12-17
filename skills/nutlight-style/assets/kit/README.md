@@ -108,7 +108,7 @@ c.restore()
   The sheet fits the costume. Reuse the actor as many times as needed. The cast fields include `fur` (`FUR.*`), `slim`,
   `head` (a young one's bigger head), `tuft` (a crown tuft), `creamCheeks` (0 for the fur colour
   at the temple as in 02, 1 for cream under the eye as in 08), `plume` (tail size, 1 for an adult),
-  `darkTip` (shaded face of the curl as in 03, 06 and 08), `gear` (`hat`, `vest`, `glasses`, `backpack`,
+  `darkTip` (`true` for the shaded curl in 08, `'coil'` for the round roll in 03 and 04), `gear` (`hat`, `vest`, `glasses`, `backpack`,
   `suit`, `cap`). Add a fur to `FUR` for a new character; keep the design: a fur's tail tones are steps of its own
   base, a step under the body (`palette.ts` says the ladder), and `furTones(f)` and `furMass(…)` shade a new fur art
   by the recipe every part of the squirrel uses (flat fills told apart by a few crisp planes).
@@ -118,6 +118,8 @@ c.restore()
   it.
 - `sq.draw(st, x, y, pose, { scale, face: 1 | -1, view: 'side' | 'back' | 'front', depth, tint, rimColor,
   silhouette, hold, holdRot, holdScale, holdAnchor, light, sources })`: (x, y) is the ground point under the hip, or the seat.
+  In `view: 'back'`, a seated knee stays level as the character leans. `noLegs: true` hides it behind a counter.
+  Standing and walking shadows follow the separate soles as the body rises. In a `Cutout` they're on the world floor.
   With `view: 'front'`, `turn: 0` faces us (01) and `1` turns three quarters (02). The shoulders and
   chest follow the head over planted feet. With `'side'` and `'back'`, use 0 for profile, 1 for three
   quarters, 2 facing us. Every value between is a pose you can hold. `expr.lookX` and `lookY` aim the eyes.

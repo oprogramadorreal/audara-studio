@@ -687,6 +687,25 @@ for (const suit of [false, true]) {
     }
   }
 
+  // A seated knee extends beyond the hip, level with the cushion
+  // as the shoulders come forward. The guide moves with that drawing.
+  for (const face of [-1, 1]) for (const lean of [-.1, .1, .35, .52]) {
+    const p = { ...POSE.sitType, lean }, o = { view: 'back', face, scale: .9, light: false, screen: true, flat: 1 };
+    const joint = actor.bounds(24, 830, p, o).find(x => x.name === 'legN')!;
+    const lap: number[][] = [];
+    const s = { ...stage, sprite: (a, x, y, d) => {
+      if (a === actor.parts.lap) lap.push([x, y, d.rot]);
+    }};
+    actor.draw(s, 24, 830, p, o);
+    assert.equal(lap.length, 1);
+    const [x, y, theta] = lap[0]!;
+    close(Math.sin(theta), 0);
+    close((joint.b[0] - x) * face, (suit ? 149 : 121) * .9 * actor.slim);
+    close(joint.b[1], y - 29 * .9);
+    actor.draw(s, 24, 830, p, { ...o, noLegs: true });
+    assert.equal(lap.length, 1);
+  }
+
   // The near fingers wrap the handle, including in front view.
   for (const view of ['side', 'front', 'back']) {
     sprites.length = 0;

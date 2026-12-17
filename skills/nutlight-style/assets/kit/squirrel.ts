@@ -74,8 +74,8 @@ export interface SquirrelSpec {
   /** Marking behind the muzzle on a turned face. 0 keeps the
    * cheek in the fur, 1 carries the warm cream back past the eye. */
   creamCheeks?: number;
-  /** Show the shaded face of the tail curl (03, 06, 08). */
-  darkTip?: boolean;
+  /** Show the shaded face of the curl (08), or its round coil (03, 04). */
+  darkTip?: boolean | 'coil';
   /** Plume size relative to the body. 1 is the usual adult. */
   plume?: number;
   gear?: Gear;
@@ -2086,9 +2086,31 @@ function backShape(slim: number): Path2D {
     [115, -66], [102, -8], [40, 13], [-44, 13], [-94, 0],
   ], slim), true, 0.5), ell(2 * slim, -28, 102 * slim, 32));
 }
-function seatedThigh(slim: number) {
-  return smooth(slimX([[4, -34], [10, -66], [32, -92], [68, -103], [102, -92],
-    [132, -66], [132, -18], [104, 2], [64, 9], [24, -2]], slim), true, .5);
+/** Seen from a chair. The thigh lies along the seat while its owner
+ * leans over the desk. Its knee continues beyond the pear. */
+function paintLap(c: C2, f: FurPalette, suit = false) {
+  const T = furTones(f), g = GEAR;
+  const thigh = new Path2D(suit
+    ? 'M7 -20 C7 -43 39 -54 87 -63 C136 -72 188 -67 188 -22 Q188 8 144 12 L51 12 Q7 12 7 -20Z'
+    : 'M7 -22 C7 -71 55 -99 91 -99 C151 -99 166 -49 166 -25 Q166 8 122 12 L51 12 Q7 12 7 -22Z');
+  c.save();
+  c.fillStyle = suit ? g.suit : T.crease; c.fill(thigh);
+  c.clip(thigh);
+  if (suit) {
+    gradL(c, 4,-1,161,-61, [[0, g.suit],[.58, mixs(g.suitLit,g.suit,.66)],[1, g.suitLit]]);
+    c.fillStyle = g.suit;
+    c.fill(new Path2D('M6 -4 C5 -37 99 -58 123 -54 C169 -47 94 -35 93 -31 Q83 -28 98 -27 Q166 -33 202 -19 L196 24H-4Z'));
+    c.fillStyle = mixs(g.suitLit, g.stripe, .09);
+    c.fill(new Path2D('M56 -56 Q101 -69 130 -68 Q186 -62 187 -22 C169 -71 102 -61 91 -57 Q76 -55 58 -49Z'));
+    c.strokeStyle = css(g.suit, .75); c.lineWidth = 2.8; c.stroke(thigh);
+  } else {
+    gradL(c, 53,-96,87,12, [[0,T.lit],[.18,T.mid],[.7,T.mid],[1,T.plane]]);
+    c.fillStyle = T.lit; c.fill(wedge([19,-66], [74,-114], [156,-63],9,.51));
+    c.fillStyle = T.plane;
+    c.fill(new Path2D('M8 -49 Q23 16 113 -4 Q144 -8 172 -39 V26 H-1Z'));
+    c.fillStyle = T.crease; c.fill(wedge([45,-93], [4,-79], [13,-10],5,.43));
+  }
+  c.restore();
 }
 function paintBack(c: C2, f: FurPalette, slim: number) {
   const T = furTones(f), S = (pts: Pt[], t = 0.5) => smooth(slimX(pts, slim), true, t);
@@ -2099,15 +2121,6 @@ function paintBack(c: C2, f: FurPalette, slim: number) {
   const far = S([[-30, -252], [-48, -214], [-66, -160], [-72, -100], [-66, -50], [-44, -18], [-10, -4], [30, 2], [30, 30], [-150, 30], [-150, -14], [-97, -44], [-99, -84], [-98, -116], [-87, -164], [-60, -206], [-36, -234]]);
   furMass(c, f, body, -248, 14, { planes: [far], drift: BODY_DRIFT });
   c.save(); c.clip(body);
-  // the near haunch: a big lobe on the lower front third, the body's own tone, told by a light crescent along its
-  // top, the shadow tone under it and a crease where it tucks into the body behind
-  const haunch = seatedThigh(slim);
-  c.fillStyle = T.mid; c.fill(haunch);
-  c.save(); c.clip(haunch);
-  c.fillStyle = T.lit; c.fill(S([[18, -76], [34, -94], [68, -104.5], [102, -93.5], [126, -72], [106, -82], [70, -93], [40, -84], [24, -68]]));
-  c.fillStyle = T.plane; c.fill(S([[0, -20], [26, -6], [62, 0], [100, -8], [126, -26], [140, -10], [130, 24], [0, 24]]));
-  c.restore();
-  c.fillStyle = T.crease; c.fill(wedge(slimX([[26, -88]], slim)[0]!, slimX([[5, -70]], slim)[0]!, slimX([[5, -30]], slim)[0]!, 5, 0.5));
   // the top of the shoulder the arm grows from, catching the light
   c.fillStyle = T.lit; c.fill(S([[60, -246], [84, -230], [104, -200], [117, -166], [108, -168], [96, -196], [78, -220], [58, -234]]));
   // a sliver of the cream chest along the front, from under the chin down to the lap: what shows of it between the
@@ -2411,11 +2424,18 @@ function paintThighFront(c: C2, f: FurPalette, slim: number, away = 0) {
   });
 }
 function paintSuitThighFront(c: C2, slim: number) {
+  const g = GEAR;
   frontThigh(slim,c,0,shape=>{
     c.clip(shape);
-    gradE(c, 90, -77, 70, 86, [[0,mixs(GEAR.suitLit,GEAR.suitTrim,.13)], [.6,GEAR.suitLit], [1,GEAR.suit]], 0, true);
-    c.fillStyle = GEAR.suit;
-    c.fill(new Path2D('M48 -78 Q65 -32 83 -28 Q111 -22 146 -66 L144 40 H42Z'));
+    // The outer edge turns into the shin. Only the fold inside the
+    // knee breaks the trouser's colour, well below the waist seam.
+    gradL(c, 72,-109,126,-12,[
+      [0, mixs(g.suitLit,g.suit,.48)],[.47,mixs(g.suitLit,g.suit,.26)],[1, g.suit],
+    ]);
+    c.fillStyle = css(g.suit,.66);
+    c.fill(new Path2D('M43 -127 C47 -94 67 -25 105 -4 Q126 8 139 -21 L144 40 H42Z'));
+    c.fillStyle = css(g.suit, .89);
+    c.fill(wedge([96,-119],[44,-98],[68,-29],2.3,.47));
   });
 }
 /** A hind foot from the side (origin the heel; the foot along +x, its sole at y = +18): a short rounded wedge, higher
@@ -2522,14 +2542,16 @@ function onTail([x, y]: Pt, scale: number, p: SqPose): Pt {
   return [u * c + rise * (1 - c) / a, u * s - rise * s / a];
 }
 
-function paintTail(c: C2, f: FurPalette, darkTip = false) {
+function paintTail(c: C2, f: FurPalette, darkTip: SquirrelSpec['darkTip'] = false) {
   const { tailOuter: sun, tailAmber: gold, tailOrange: mid, tailCore: dark } = f;
   const rim = mixs(sun, f.tailStrand, .61), deep = f.tailDeep ?? mixs(dark, f.lid, 0.3);
   // Coordinates here run out from the body and down from the crown.
   // One roll of fur. The underside turns back into the lock before
   // the latter sweeps down to the ground. Keep their last tangent
   // inside the shape so no ray of sky cuts the roll in two in a bend.
-  const shape = new Path2D(`M-35 185 C-35 70 48 5 128 3 L117 8 Q133 1 161 0
+  const shape = new Path2D(darkTip === 'coil'
+    ? 'M-35 188 C-35 86 33 0 165 0 C264 0 308 82 308 172 C308 277 228 329 195 208 C188 272 293 311 212 387 C178 425 140 441 75 442 C-28 445 -49 302 -35 188Z'
+    : `M-35 185 C-35 70 48 5 128 3 L117 8 Q133 1 161 0
     C254 -1 308 72 308 145 C308 216 238 267 197 227
     C210 255 219 282 215 305 L221 291 C221 320 214 338 206 355 L215 343 C192 408 142 452 62 442
     C-33 430 -48 300 -35 185Z`);
@@ -2541,6 +2563,27 @@ function paintTail(c: C2, f: FurPalette, darkTip = false) {
   c.save(); c.scale(-1, 1); c.translate(0, PLUME_TOP[1]);
   c.fillStyle = dark; c.fill(shape); c.clip(shape);
   gradL(c, 0, 52, 50, 424, [[0, mid], [.38, dark], [.84, deep], [1, dark]]);
+  if (darkTip === 'coil') {
+    // Concentric ribbons follow the return stroke. The end curls back
+    // into its own shadow. The last dark line disappears under the roll.
+    band('M-62 -11H336V464H-62Z', mixs(sun,gold,.31), mixs(gold,mid,.6), 7,276);
+    band('M193 0 C69 18 13 119 43 217 C79 327 46 390 14 414 L-8 467H337V-8Z',
+      mixs(gold,mid,.46), mixs(gold,dark,.42), 2,285);
+    band('M337 140 C263 -11 66 58 71 197 C75 277 129 344 46 411 L6 467H353Z',
+      mixs(gold,dark,.56), mixs(gold,dark,.691), 63,328);
+    band('M327 164 C257 46 100 98 108 211 C112 277 176 338 74 421 Q144 420 197 385 L307 318Z',
+      mixs(gold,dark,.749), mixs(gold,deep,.731), 110,351);
+    band('M298 232 C315 145 192 109 155 178 C130 226 182 290 147 361 Q193 329 194 294 L294 320 L322 272Z',
+      mixs(dark,deep,.58), mixs(deep,mid,.181), 158,333);
+    band('M213 185 C197 181 166 215 188 285 Q201 278 195 237 Q193 207 213 185Z',
+      mixs(dark,deep,.63), mixs(mid,dark,.56), 173,262);
+    band('M208 189 C163 227 201 298 135 344 C188 344 159 407 107 455 C195 441 255 381 266 307 C228 293 180 221 208 189Z',
+      mixs(gold,mid,.51), mixs(gold,dark,.83), 189,363);
+    band('M228 182 C170 171 163 277 214 294 C170 264 187 186 228 182Z', mixs(f.lid,deep,.48), deep, 171,291);
+    band('M89 10 Q130 -4 245 9 Q195 4 154 5 Q91 10 55 39Z', rim, gold, 0, 35);
+    c.restore();
+    return;
+  }
   if (darkTip) {
     // The other face of the same plume. A shaded roll curls across
     // the lit side of the trunk and hides its final lock (03, 06, 08).
@@ -2843,14 +2886,14 @@ function suitFabric(c: C2, panel: Path2D) {
   const g = GEAR;
   gradL(c, 0, -220, 40, 0, [[0, g.suit], [.61, mixs(g.suitLit, g.suit, .55)], [1, g.suit]]);
   c.save(); c.clip(panel);
-  gradE(c, 38, -135, 142, 158, [[0, mixs(g.suitLit, g.suitTrim, .14)], [.62, g.suitLit], [1, g.suit]], 0, true);
+  gradE(c, 38, -135, 142, 158, [[0, mixs(g.suitLit, g.suitTrim, .052)], [.51, g.suitLit], [1, g.suit]], 0, true);
   c.restore();
   c.lineWidth = 2.4; c.strokeStyle = css(g.suit, .6); c.stroke(panel);
 }
 /** A small patch sewn to the shoulder, a planet crossing its orbit. */
-function suitPatch(c: C2, x: number, y: number, r: number, tilt: number) {
+function suitPatch(c: C2, x: number, y: number, r: number, tilt: number, along = 1) {
   const g = GEAR;
-  c.save(); c.translate(x, y); c.rotate(tilt); c.scale(r / 18, r / 18);
+  c.save(); c.translate(x, y); c.rotate(tilt); c.scale(r / 18, along * r / 18);
   c.fillStyle = g.suit; c.fill(ell(0, 0, 20, 22));
   c.strokeStyle = g.suitTrim; c.lineWidth = 2.7; c.stroke(ell(0, 0, 16, 18));
   c.fillStyle = g.suitLit; c.fill(ell(0, 0, 12, 14));
@@ -2873,28 +2916,21 @@ function paintSuitBody(c: C2, slim: number, back: boolean) {
   suitFabric(c, back ? ell(56, -139, 104, 119, -.22) :
     smooth([[21,-230],[32,-172],[15,-107],[28,-39],[96,25],[127,-215]], true, .5));
   if (back) {
-    const pack = smooth([[-80,-188],[-68,-202],[8,-215],[26,-207],[36,-128],[30,-109],[-53,-97],[-71,-106]], true, .28);
-    c.save(); c.clip(pack); gradL(c, -70, -161, 32, -175, [[0,g.suit],[.18,g.suitLit],[.26,g.suit],[1,g.suitLit]]);
-    c.translate(-30,-155); c.rotate(-.145);
-    c.fillStyle = g.suitTrim; c.fillRect(-37, -23, 100, 5);
+    // A harness wraps the scapula instead of lying flat against the back.
+    const seam = new Path2D('M76 -241 Q-2 -229 -32 -165 T-86 -10');
+    c.lineWidth = 23; c.strokeStyle = g.suit; c.stroke(seam);
+    c.lineWidth = 15; c.strokeStyle = mixs(g.suit,g.suitLit,.56); c.stroke(seam);
+    const light = c.createLinearGradient(-54, -127, 51, -208);
+    light.addColorStop(0, g.suitLit); light.addColorStop(.45, g.suitTrim); light.addColorStop(1, g.suitLit);
+    c.lineWidth = 8; c.strokeStyle = light; c.stroke(seam);
+    c.setLineDash([24, 6]); c.lineWidth = 10; c.strokeStyle = mixs(g.suitTrim,g.suitLit,.46); c.stroke(seam);
+    c.setLineDash([]);
     c.fillStyle = g.suit;
-    for (let i = 0; i < 4; i++) c.fillRect(-23, 4 + 7 * i, 58, 3);
-    c.restore();
-    c.strokeStyle = mixs(g.suit, g.suitTrim, .2); c.lineWidth = 2; c.stroke(pack);
+    c.fill(wedge([76,-226], [4,-171], [27,4], 4.5, .5));
+    c.fillStyle = g.suitTrim; c.fill(ell(-48, -133, 6, 13, .41));
   } else suitZip(c, 61, 20);
-  suitBand(c, -198, 52, 14, 34);
+  suitBand(c, -198, 42, 14, 34);
   suitBand(c, -82, 26, 9, 47);
-  if (back) {
-    // The knee rests on the seat in front of the belt.
-    const thigh = seatedThigh(1);
-    c.lineWidth = 5; c.strokeStyle = g.suit; c.stroke(thigh);
-    c.clip(thigh);
-    gradE(c, 83, -88, 112, 106, [[0, mixs(g.suitLit, g.suitTrim, .19)], [.44, g.suitLit], [1, g.suit]], 0, true);
-    c.fillStyle = css(g.suit, .76);
-    c.fill(ell(88, 8, 84, 25, -.08));
-    c.fillStyle = css(g.suitTrim, .36);
-    c.fill(wedge([19,-80], [59,-112], [108,-83], 3.1, .48));
-  }
   c.restore();
 }
 function paintSuitFront(c: C2, slim: number, turn = 0) {
@@ -2904,6 +2940,7 @@ function paintSuitFront(c: C2, slim: number, turn = 0) {
   suitFabric(c, smooth([...edge, ...edge.map(([x, y]): Pt => [-x, y]).reverse()].map(([x, y]) => [x + mid, y]), true, .5));
   suitZip(c, mid, 5 * turn);
   suitBand(c, -197, 54, 15, mid);
+  suitPatch(c, mid + 28, -146, 13.5, -.146);
   suitBand(c, -79, 30, 9, mid);
   c.fillStyle = g.suit; c.fillRect(mid - 9, -86, 18, 14);
   c.fillStyle = g.suitTrim; c.fillRect(mid - 6, -83, 12, 7);
@@ -3008,7 +3045,9 @@ function paintSleeve(
     l2 = Math.hypot(wx - ex, wy - ey);
   const m = knots.length - 1,
     joint = Math.round((m * l1) / Math.max(1e-6, l1 + l2));
-  const start = part === 2 ? Math.max(joint - 2, 0) : 0,
+  // Both parts include the disc at the joint. Extending the lower
+  // mask up the arm would cut the badge even in a straight sleeve.
+  const start = part === 2 ? joint : 0,
     end = part === 1 ? joint : m;
   const hull = limbShape(knots, start, end);
   const across = front ? smootherstep(40, 112, -out * (wx - x)) : 0;
@@ -3163,13 +3202,16 @@ function paintSleeve(
       );
     };
     cloth();
-    const cut = Math.max(joint - 2, 0);
+    const cut = joint;
     let coverPatch = false;
     if (part !== 2 && (front ? out < 0 : out > 0)) {
-      const radius = knots[0]!.r * .632;
-      const px = lerp(x, ex, 0.13),
-        py = lerp(y, ey, 0.13);
-      suitPatch(c, px, py, radius, Math.atan2(x - ex, ey - y));
+      const radius = knots[0]!.r * .748;
+      const px = lerp(x, ex, .049), py = lerp(y, ey, .049);
+      // Foreshorten the round patch along the upper arm. Leave room
+      // for the elbow to roll towards us before hiding the bottom edge.
+      const hinge = knots[joint]!;
+      const room = Math.hypot(hinge.x - px, hinge.y - py) - hinge.r;
+      suitPatch(c, px, py, radius, Math.atan2(x - ex, ey - y), clamp(room / (1.185 * radius), .69, 1));
       coverPatch = !part && knots.some((k, i) => i >= cut && Math.hypot(k.x - px, k.y - py) < k.r + radius * 1.35);
     }
     if (part !== 1) {
@@ -3263,7 +3305,7 @@ export interface Reach {
 /** The baked parts. A scene's second pass over a prop can keep just
  * upper, fore and pawPoint for an arm. The arm itself is drawn in motion. */
 interface Parts {
-  earN: Art; earF: Art; tuft?: Art; body: Art; back: Art; thigh: Art; foot: Art; ankle: Art;
+  earN: Art; earF: Art; tuft?: Art; body: Art; back: Art; lap: Art; thigh: Art; foot: Art; ankle: Art;
   upper: Art; fore: Art; paw: Art; pawPoint: Art; tail: Art; tailBack: Art;
   front: Art; quarter: Art; thighFront: Art; footFront: Art;
   vest?: Art; vestBack?: Art; vestFront?: Art; backpack?: Art; straps?: Art;
@@ -3380,6 +3422,7 @@ export class Squirrel {
       ['tail', TB.x1 - TB.x0, TB.y1 - TB.y0, -TB.x0, -TB.y0, (c) => paintTail(c, f, spec.darkTip), 0.7],
       ['body', BW, 262, BX, 250, (c) => paintBody(c, f, slim), 0.45],
       ['back', KW, 280, KX, 262, (c) => paintBack(c, f, slim), 0.45],
+      ['lap', 196, 122, 2, 105, (c) => paintLap(c, f, spec.gear?.suit), .35],
       ['quarter', FW, 262, FX, 250, (c) => paintFront(c, f, slim, 1), 0.45],
       ['front', FW, 262, FX, 250, (c) => paintFront(c, f, slim), 0.45],
       ['thigh', TW, 136, TX, 62, (c) => paintThigh(c, f, slim)],
@@ -3448,7 +3491,7 @@ export class Squirrel {
     const opt = (k: string) => arts[k];
     this.parts = {
       earN: arts.earN!, earF: arts.earF!, tuft: opt('tuft'),
-      body: arts.body!, back: arts.back!, thigh: arts.thigh!, foot: arts.foot!, ankle: arts.ankle!,
+      body: arts.body!, back: arts.back!, lap: arts.lap!, thigh: arts.thigh!, foot: arts.foot!, ankle: arts.ankle!,
       upper: arts.upper!, fore: arts.fore!, paw: arts.paw!, pawPoint: arts.pawPoint!, tail: arts.tail!, tailBack: arts.tailBack!,
       front: arts.front!, quarter: arts.quarter!, thighFront: arts.thighFront!, footFront: arts.footFront!,
       vest: opt('vest'), vestBack: opt('vestBack'), vestFront: opt('vestFront'),
@@ -3666,7 +3709,8 @@ export class Squirrel {
       // Signed distance to the ground in the tail's own frame.
       const sn = Math.sin(a), cs = Math.cos(a);
       const dx = (sn - grade * cs) * k / Math.sqrt(p.tailCurl), dy = (cs + grade * sn) * k * p.tailCurl;
-      const low = Math.max(-60 * dx + 4 * dy, -98 * dx + 6 * dy, -141 * dx - 2 * dy, -180 * dx - 22 * dy);
+      const low = Math.max(-60 * dx + 4 * dy, -98 * dx + 6 * dy, -141 * dx - 2 * dy, -180 * dx - 22 * dy,
+        this.spec.darkTip === 'coil' ? -219 * dx - 59 * dy : -Infinity);
       const d = tailBase[1] - grade * tailBase[0] + low - p.dy + 6;
       tailBase[1] -= (d + Math.hypot(d, 5)) * .5;
     }
@@ -4061,7 +4105,10 @@ export class Squirrel {
     // guide on the pear itself and turn both ends with its lean.
     const trunk = (v:number) => world(addP(R.root,rotP([0, v * R.sy],R.lean)));
     add('body', 89 * this.slim, trunk(-147),trunk(-74));
-    if (!o.noLegs) for (const [name, leg] of [['N', R.legN], ['F', R.legF]] as const) {
+    if (!o.noLegs && view === 'back') {
+      const pad = (u: number) => world(addP(R.root, [u * this.slim, -29]));
+      add('legN', this.spec.gear?.suit ? 39 : 44, pad(46), pad(this.spec.gear?.suit ? 149 : 121));
+    } else if (!o.noLegs) for (const [name, leg] of [['N', R.legN], ['F', R.legF]] as const) {
       add('leg' + name, 44, world(leg.hip));
       const front = view === 'front';
       const pt = (u: number) => world(addP(leg.sole, rotP([u, -10], leg.footA)));
@@ -4391,7 +4438,17 @@ export class Squirrel {
         // and its core: tight and dark under the soles and the haunch (its upper edge the figure's own base, its lower
         // edge soft), darker than the look's shadow so it still reads on a dark floor
         const sh = lin(st.look.shadow), core: RGB = [sh[0] * CONTACT_CORE.dark, sh[1] * CONTACT_CORE.dark, sh[2] * CONTACT_CORE.dark];
-        st.disc(x + face * (p.dx + (front ? 0 : -2) * this.slim) * s, ground + (1.5 + face * p.dx * slope) * s, (front ? 118 : 98) * s * this.slim * w, core, { ...co, ry: CONTACT_CORE.ry * s * w, feather: CONTACT_CORE.feather * s, alpha: CONTACT_CORE.alpha * kC * air });
+        // A lifted haunch no longer casts one continuous dark line.
+        // Keep a separate tight shadow at each planted footprint.
+        const separate = back ? 0 : Math.max(smoothstep(16, 27, p.lift), p.gait ?? 0, front && p.frontSoles ? p.frontSolesWeight ?? 1 : 0);
+        if (separate < 1) st.disc(x + face * (p.dx + (front ? 0 : -2) * this.slim) * s, ground + (1.5 + face * p.dx * slope) * s, (front ? 118 : 98) * s * this.slim * w, core, { ...co, ry: CONTACT_CORE.ry * s * w, feather: CONTACT_CORE.feather * s, alpha: CONTACT_CORE.alpha * kC * air * (1 - separate) });
+        if (separate > 0) for (const L of [R.legF, R.legN]) {
+          const [u,v] = L.sole, amount = separate * kC * smootherstep(14, 0, (p.grade ?? 0) * u - v);
+          if (amount <= .002) continue;
+          const offset = front ? 0 : 25;
+          st.disc(x + face * (u + offset) * s, y + (v + 1 + offset * (p.grade ?? 0)) * s, (front ? 43 : 41) * s, core,
+            { ...co, ry: 5.4 * s, feather: 4 * s, alpha: amount });
+        }
       }
     }
     // 1 the tail (behind everything): it sways about its root and flexes along its length (the pose's tailBend)
@@ -4538,7 +4595,10 @@ export class Squirrel {
     // (the pack over the body's shadow, then its own: a paw reaching back casts on the pack, never the fur's tone on it)
     if (g.backpack && !back) { put(P2.backpack, R.root, R.lean, { sy: R.sy, counter: false }); armCast([P2.backpack], R.armN, rk); }
     // 4 near leg
-    if (!back && !o.noLegs) leg(R.legN, true);
+    if (!o.noLegs) {
+      if (!back) leg(R.legN, true);
+      else if (P2.back || P2.suitBack) put(P2.lap, R.root, 0, { sx: this.slim, counter: false });
+    }
     // 5 the head: profile or turned, eyes, lids, mouth, ears, gear
     this.drawHead(st, put, R, p, ex, false, hk, catchlight);
     // a far paw raised up behind the crown (cheer) shows over the back of the head
