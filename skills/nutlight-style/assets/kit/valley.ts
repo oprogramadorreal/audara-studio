@@ -247,6 +247,7 @@ export function paintValley(c: C2, w: number, h: number, R: Rig, o: ValleyOption
       lit: mixs(k.leafWarm, k.hillLit, 0.186 + far * 0.648),
       reflection: 0.69 + 0.29 * t,
       light: [-side, -0.2],
+      crest: side < 0 ? 1 : -1,
     });
     c.restore();
   }
@@ -309,7 +310,7 @@ export function paintSpray(
           bow: -Math.sign(tilt) * (0.34 + 1.09 * rnd()),
           lit: mixs(tone, lit, catchLight),
           litA: 0.55 + 0.3 * rnd(),
-          edge: catchLight > 0.38 && rnd() < 0.5 ? mixs(lit, k.leafWarm, 0.48) : undefined,
+          edge: rnd() < 0.5 && catchLight > 0.38 ? mixs(lit, k.leafWarm, 0.48) : undefined,
           edgeW: 0.05,
         });
         continue;

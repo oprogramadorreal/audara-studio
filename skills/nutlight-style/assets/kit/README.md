@@ -449,6 +449,7 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   of the tallest trees in drawing units. With both, the trees follow ledges over exposed rock.
   Keep the `seed` and knots to light the same skyline from a different `sun` (fraction across).
   `paintLake` lights a path on the water under `sun` (null hides it). `paintIsland` includes its reflection.
+  Place the high shore with `crest:1` (right) or `-1` (left). Changing `light` keeps the same island.
   `paintCrown` puts the base of a clump of leaves at the origin. `paintRock`, `paintDaisy` and `paintPetal`
   work separately, so a petal missing from the flower can move with the wind.
   `paintWildflowers(c,R,w,h,{n,seed,petal,heart,shade})`, `paintBoulder` and `paintSpray` grow
@@ -462,7 +463,7 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   `paintSmallPlant(c,R,1,5,{count:3,length:190})` with length from the rim before scale), `paintCloudBank` (a bank standing
   behind a horizon), `paintCloud` (a cloud afloat: a lopsided pile in three ranks of lobes, its base dissolving into
   the sky; `streak`: one of the thin level clouds near a low sun), `paintMeadow` (a strip of long grass in clumps
-  with small daisies; `body`: how high its solid part stands, lower in front of a character's feet), `paintWipeTree`
+  with small daisies, `wind` 1 right or −1 left independently of `light`, `body` sets the height of its solid part), `paintWipeTree`
   (a foreground tree that can carry a wipe), `drawMoonR3`, `drawGlints` (strokes of light coming and going on water;
   with a `color`, the upright streaks a polished floor mirrors of the lights above it: `streak: 0` for water in a
   colour of its own).

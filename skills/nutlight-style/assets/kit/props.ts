@@ -40,6 +40,12 @@ function fillLess(c: C2, shape: Path2D, less: Path2D, col: string | CanvasGradie
   cut.rect(-B, -B, 2 * B, 2 * B); cut.addPath(less);
   c.save(); c.clip(shape); c.fillStyle = col; c.fill(cut, 'evenodd'); c.restore();
 }
+// Add colour to an existing shape without thickening translucent edges.
+// The caller has saved the context. Respect any other blend in progress.
+function keepAlpha(c: C2) {
+  if (c.globalCompositeOperation === 'source-over') c.globalCompositeOperation = 'source-atop';
+}
+
 /** Fill `col` over the part of a shape that the same shape moved by (dx, dy) leaves uncovered: a rim along every edge
  * that faces (−dx, −dy), crisp on both sides. The shape comes as its `parts` (each one a simple outline; they may
  * overlap one another: a tree's two flanks, a trunk and its limbs), so the rim follows their union. */
@@ -127,9 +133,7 @@ export function paintLeaf(c: C2, x: number, y: number, len: number, wid: number,
   c.save(); c.translate(x, y); c.rotate(rot);
   c.fillStyle = lgrad(c, 0, 0, 0, -len, [[0, deepen(col, .37)], [.58, col], [1, o.lit ? mixs(col, o.lit, .22) : col]]);
   c.fill(p);
-  // Light goes on the existing coverage. Repainting a half-transparent
-  // edge on top of itself would make the leaf grow under a lamp.
-  if ((o.lit || o.edge || o.rib) && c.globalCompositeOperation === 'source-over') c.globalCompositeOperation = 'source-atop';
+  if (o.lit || o.edge || o.rib) keepAlpha(c);
   if (o.lit) {
     const far = (wid * 1.7 + Math.abs(b) * 1.3) * sd;
     c.save(); c.clip(p); c.globalAlpha *= o.litA ?? 0.7;
@@ -234,7 +238,7 @@ function paintScallop(c: C2, rnd: () => number, b: { x: number; y: number; r: nu
   }
   c.fillStyle = T.fill; c.fill(S);
   c.save();
-  if (c.globalCompositeOperation === 'source-over') c.globalCompositeOperation = 'source-atop';
+  keepAlpha(c);
   fillLess(c, S, ell(b.x + lx * r * 0.24, b.y + ly * r * 0.4, r * 1.1, r * 1.04), css(T.deep, 0.55));
   // (in the shade a clump is still leaves: one in three of its outline's a near step lighter, so the bank's foot and
   // its heart are leaves in two close values and not one flat dark)
@@ -321,6 +325,27 @@ export function paintBushes(c: C2, w: number, h: number, top: number, o: BushOpt
   // the dark mass under the clumps, its two ends rounded down to the ground
   const sh = h - span * 0.3, body = new Path2D(); body.moveTo(0, h); body.quadraticCurveTo(w * 0.012, sh + span * 0.14, w * 0.07, sh - span * 0.08);
   body.bezierCurveTo(w * 0.16, top + r1 * 0.6, w * 0.84, top + r1 * 0.6, w * 0.93, sh - span * 0.08); body.quadraticCurveTo(w * 0.988, sh + span * 0.14, w, h); body.closePath();
+  // Join the high clumps to the bank even when the caller asks for
+  // only a handful of small heads on a deep strip.
+  for (const b of blobs) {
+    if (b.y >= sh) continue;
+    const x = b.x, y = b.y, r = b.r;
+    const dx = .23 * (w * .5 - x);
+    if (x > 1.64 * r + 2 && x < w - 1.64 * r - 2) for (let i = 0; i < 3; i++) {
+      const side = i % 2 ? -.17 : .14, cy = y + r * (.75 + i * .52);
+      if (cy > h) break;
+      const u = clamp((cy - y) / (h - y));
+      const xc = x + dx*u + r*side, size = r * (.629 + i * .14);
+      body.moveTo(xc + size, cy); body.ellipse(xc, cy, size, r * .656, 0, 0, TAU);
+      for (const sign of [-1, 1])
+        leafToward(body, xc, cy, -Math.PI/2 + sign*(.876 + .24 * i), size*1.295, size*.35, .92, sign*.62);
+    }
+    body.moveTo(x + r * .36, y + r * .27);
+    body.quadraticCurveTo(x + r*.533, (y+h)*.5, x + dx + r*.61, h);
+    body.lineTo(x + dx - r*.61, h);
+    body.quadraticCurveTo(x - r*.533, (y+h)*.5, x - r * .36, y + r * .27);
+    body.closePath();
+  }
   c.fill(body);
   if (near) {
     // near the camera every clump is a dark heart under a head of big leaves rooted low in it, its tallest leaf
@@ -457,12 +482,15 @@ export function paintPines(c: C2, w: number, h: number, o: { base: string; lit: 
     // its two sides: everything beyond the middle line away from the light a step deeper; toward the light, the
     // tops of the boughs in the lit tone (the tree less itself moved down and off the light)
     const half = (s: number) => { const q = new Path2D(); mid.forEach(([mx, my], i) => (i ? q.lineTo(mx, my) : q.moveTo(mx, my))); q.lineTo(x + s * B, h); q.lineTo(x + s * B, -B); q.closePath(); return q; };
+    c.save();
+    keepAlpha(c);
     c.save(); c.clip(p); c.fillStyle = css(deep, 0.72); c.fill(half(-side)); c.restore();
     if (litK > 0) {
       c.save(); c.clip(half(side));
       fillRim(c, [p], -side * Math.max(.8, tw * .048), Math.max(1, d * .28), lit);
       c.restore();
     }
+    c.restore();
   }
   if (g > 0) {
     // the ground the stand grows from: a low strip with the scalloped edge of undergrowth, deeper toward its foot
@@ -481,7 +509,7 @@ export function paintPines(c: C2, w: number, h: number, o: { base: string; lit: 
  * front of a character's feet), so nothing shows through under its top: a row of mounds of unequal height, each a
  * clump, so the top edge is clumps and not a line, and toward both ends the mounds shrink and stand apart (the strip
  * can end in the open). Over the mounds and down the body's face stand tufts of blades, no two alike in height,
- * width or lean: the blades fan from the tuft's root, most hooking over at the tip toward the light's side. Four
+ * width or lean. The blades fan from the tuft's root, most hooking toward `wind` (1 right, −1 left). Four
  * flat tones: the dark gaps beside some tufts, the grass in shade, the grass, and its lit tips on about one blade in
  * three. Small round daisies stand over it on thin stems (`flowers`: how many; 0 none), petals in two tones round a
  * warm heart, one in three half behind a blade; at night they take the night's colour. The foot fades out over the
@@ -489,11 +517,11 @@ export function paintPines(c: C2, w: number, h: number, o: { base: string; lit: 
  * drawn on without a ruled edge. Bake a strip or two and let
  * them stir (st.sprite's `bend`).
  */
-export function paintMeadow(c0: C2, w: number, h: number, R: Rig, o: { seed?: number; n?: number; flowers?: number; base?: string; lit?: string; petal?: string; heart?: string; light?: Pt; body?: number } = {}) {
+export function paintMeadow(c0: C2, w: number, h: number, R: Rig, o: { seed?: number; n?: number; flowers?: number; base?: string; lit?: string; petal?: string; heart?: string; light?: Pt; body?: number; wind?: 1 | -1 } = {}) {
   const k = R.c, rnd = mulberry32(o.seed ?? 4), n = o.n ?? Math.round(w / 9);
   // (a day palette that names no meadow of its own inherits the night's near-black one: there the plants' greens)
   const own = R.night > 0.5 || luma(k.meadow) > 0.3, base = o.base ?? (own ? k.meadow : mixs(k.plant, k.leafNear, 0.3)), lit = o.lit ?? (own ? k.meadowLit : k.plantLit);
-  const [lx, ly] = skyLight(R, o.light), side = lx >= 0 ? 1 : -1, bodyK = clamp(o.body ?? 0.56, 0.1, 0.8);
+  const [lx, ly] = skyLight(R, o.light), side = o.wind ?? 1, bodyK = clamp(o.body ?? 0.56, 0.1, 0.8);
   const cool = mixs(base, mixs(k.plant, k.leafNear, .26), o.base ? .62 : .97);
   const deep = deepen(cool, 0.31), shade = mixs(base, lit, 0.13), dim = mixs(base, lit, 0.25), mid = mixs(base, lit, 0.4), tipC = mixs(base, lit, 0.74);
   const ends = (x: number) => smootherstep(0, 1, clamp(Math.min(x, w - x) / (w * 0.11)));
@@ -508,20 +536,36 @@ export function paintMeadow(c0: C2, w: number, h: number, R: Rig, o: { seed?: nu
     for (const q of mounds) { const t = (x - q.x) / q.r; if (t > -1 && t < 1) m = Math.max(m, q.a * Math.pow(1 - t * t, 0.8)); }
     return h * bodyK * m;
   };
-  const top = (x: number) => h - hgt(clamp(x, 0, w));
+  // Sample once. A tuft may span a notch between mounds. Give each
+  // blade its own foot on the same outline painted below.
+  const steps = Math.max(1, Math.ceil(w / 3));
+  const crest = Float32Array.from({ length: steps + 1 }, (_, i) => h - hgt(i * w / steps) * smootherstep(0, .071, Math.min(i, steps - i) / steps));
+  const top = (x: number) => {
+    const u = clamp(x / w) * steps, i = Math.min(Math.floor(u), steps - 1);
+    return lerp(crest[i]!, crest[i + 1]!, u - i);
+  };
   sheet(c0, w, h, (c) => {
     // the body: the grass in shade, deepest along the foot
     c.fillStyle = lgrad(c, 0, h * (1 - bodyK), 0, h, [[0, shade], [0.5, mixs(shade, deep, 0.5)], [1, deep]]);
     c.beginPath(); c.moveTo(0, h);
-    for (let x = 0; x < w + 3; x += 3) c.lineTo(Math.min(x, w), top(Math.min(x, w)));
+    for (let i = 0; i <= steps; i++) c.lineTo(i * w / steps, crest[i]!);
     c.lineTo(w, h); c.closePath(); c.fill();
     // a blade from (x, y0): it rises `len`, leans by `lean` and, with `hook` 0..1, bends over so its tip hangs under
     // its crest; `tip` paints its upper part in the lit tone (a flat step, not a fade)
     const blade = (x: number, y0: number, len: number, lean: number, wid: number, col: string, tip: string | null, hook = 1) => {
+      const ground = top(x);
+      if (ground > h - Math.max(5, .078 * h)) return;
+      y0 = Math.min(h - 2, Math.max(ground + 1, y0));
+      if (y0 < 4) return;
+      const fit = Math.min(1, (y0 - 2) / len);
+      lean *= fit; len *= fit;
       const p = new Path2D(), ty = y0 - len * (1 - 0.1 * hook);
-      p.moveTo(x - wid, y0 + 1);
-      p.bezierCurveTo(x - wid * 0.9, y0 - len * 0.5, x + lean * (0.5 - 0.2 * hook) - wid * 0.5, y0 - len * (0.86 + 0.12 * hook), x + lean, ty);
-      p.bezierCurveTo(x + lean * (0.6 - 0.1 * hook) + wid * 0.3, y0 - len * (0.8 + 0.04 * hook), x + wid * 1.0 + lean * 0.06, y0 - len * 0.45, x + wid, y0 + 1);
+      // The two sides share their height at every point. Even a
+      // long downwind blade remains a single taper to the tip.
+      const turn = x + lean * (.49 - .21 * hook), crest = y0 - len * (.76 + .14 * hook);
+      p.moveTo(x, y0 + 1);
+      p.bezierCurveTo(x - 1.71 * wid, y0 - len * .29, turn - .67 * wid, crest, x + lean, ty);
+      p.bezierCurveTo(turn + .67 * wid, crest, x + 1.71 * wid, y0 - len * .29, x, y0 + 1);
       p.closePath();
       const stops: [number, string][] = tip ? [[0, mixs(col, deep, 0.4)], [0.3, col], [0.56, col], [0.62, tip], [1, tip]] : [[0, mixs(col, deep, 0.4)], [0.35, col], [1, col]];
       c.fillStyle = lgrad(c, x, y0, x + lean * 0.4, y0 - len, stops);
@@ -576,7 +620,7 @@ export function paintMeadow(c0: C2, w: number, h: number, R: Rig, o: { seed?: nu
         if (x + lean < 3 || x + lean > w - 3 || x - wid < 1 || x + wid > w - 1) continue; // a blade the art's edge would cut
         const depth = smootherstep(.01, .44, tf.depth + .19 * Math.sin(12 * cx / h));
         const green = mixs(pick < .16 ? shade : pick < .5 ? dim : mid, pick < .5 ? deep : cool, depth);
-        const light = mixs(pick > .87 ? lit : tipC, mixs(cool, lit, .21), depth);
+        const light = mixs(pick > .87 ? lit : tipC, mixs(cool, lit, .21), clamp(depth + Math.max(0, -lx * lean / len) * .48));
         blade(x, y0, len, lean, wid, green, pick > .44 + .35 * depth ? light : null, hook);
       }
     }
@@ -607,7 +651,7 @@ export function paintMeadow(c0: C2, w: number, h: number, R: Rig, o: { seed?: nu
     for (const [i, f] of flowers.entries()) {
       flowerHead(c, f.x, f.y, f.r, { start:f.a0,count:f.np,tilt:.79+.21*Math.cos(f.a0),lx,ly,petal,shade:pShade,heart,base });
       // One blade across the stem, leaving a clean flower silhouette.
-      if (i % 3 === 1) blade(f.x - side * f.r, f.y + f.r * 2.3, f.r * 1.74, side * f.r * .59, 1.4 + f.r * .12, mid, tipC);
+      if (i % 3 === 1) blade(f.x - side * f.r, Math.max(f.y + f.r * 2.3, top(f.x)+2), f.r * 1.74, side * f.r * .59, 1.4 + f.r * .12, mid, tipC);
     }
     if (!foot) fade();
   });
@@ -654,8 +698,9 @@ function flowerHead(
       const w = pr * (0.74 + 0.074 * Math.sin(a * 2));
       c.fill(ell(px, py, pr, w, a));
       if (r > 10 && !away) {
+        c.save(); keepAlpha(c);
         c.fillStyle = css(shade, 0.43);
-        c.fill(ell(px * 0.76 - lx * w * 0.41, py * 0.76 - ly * w * 0.41, pr * 0.77, w * 0.51, a));
+        c.fill(ell(px * 0.76 - lx * w * 0.41, py * 0.76 - ly * w * 0.41, pr * 0.77, w * 0.51, a)); c.restore();
       }
     }
   c.fillStyle = mixs(heart, base, 0.37);
@@ -2418,7 +2463,8 @@ export function paintWipeTree(c: C2, R: Rig, w: number, h: number, seed = 5) {
     ...limbParts(xf, yf + h * 0.02, xf + ln * w * 0.03, h * 0.3, ends[2]![0], ends[2]![1], h * 0.044, h * 0.014)];
   // where the sprigs sit: one over the fork, a ring round it, an open ring at the canopy's edge, and one at the end
   // of each lower limb, in the canopy's underside
-  const ll = h * 0.076, ccx = cx + ln * h * 0.03, ccy = h * 0.235, rx = w / 2 - ll * 1.08 - 4, ry = h * 0.21 - ll * 0.75;
+  const fit: LeafBox = [2, 2, w - 4, h - 4];
+  const ll = Math.min(h * .076, w * .165), ccx = cx + ln * h * 0.03, ccy = h * 0.235, rx = w / 2 - ll * 1.08 - 4, ry = h * 0.21 - ll * 0.75;
   const at = (u: number, v: number): Pt => [clamp(ccx + u * rx, ll * 1.06 + 4, w - ll * 1.06 - 4), Math.max(ll * 1.06 + 4, ccy + v * ry)];
   const sprigs: { x: number; y: number; dir: number; arc: number; ring: number; len: number }[] = [];
   const put = (u: number, v: number, ring: number, dir?: number, arc?: number) => {
@@ -2467,7 +2513,7 @@ export function paintWipeTree(c: C2, R: Rig, w: number, h: number, seed = 5) {
     return q;
   };
   const litW = (y: number) => lw * (0.82 + 0.14 * Math.sin((y / h) * 10 + ph) + 0.5 * Math.pow(clamp((y - h * 0.84) / (h * 0.16)), 2)) * out(y, sx);
-  c.save(); c.clip(tr);
+  c.save(); c.clip(tr); keepAlpha(c);
   c.fillStyle = css(bounce, .38); c.fill(band(-sx, (y) => tw * (.081 + .043 * Math.cos(y / h * 29)) * out(y, -sx)));
   c.fillStyle = woodLit; c.fill(band(sx, litW));
   if (d < 0.9) { c.fillStyle = css(hot, 1 - d); c.fill(band(sx, (y) => litW(y) * 0.3)); }
@@ -2475,7 +2521,7 @@ export function paintWipeTree(c: C2, R: Rig, w: number, h: number, seed = 5) {
   // (the lower limbs pass in front of the trunk's planes; the canopy's shade lies on the limbs and the top of the trunk)
   c.fillStyle = bark;
   for (const p of lowParts) c.fill(p);
-  c.save(); c.clip(wood);
+  c.save(); c.clip(wood); keepAlpha(c);
   for (const [i, p] of low.entries()) {
     const dir = i ? ln : -ln;
     const x = mid(yf) + dir * hw(yf) * .65;
@@ -2490,7 +2536,7 @@ export function paintWipeTree(c: C2, R: Rig, w: number, h: number, seed = 5) {
     const y = h * (.39 + .62 * grain()), v = grain() * 1.93 - .94;
     const x = mid(y) + v * hw(y), r = tw * (.018 + .13 * grain()), dy = tw * (.53 + 1.63 * grain());
     const bend = mid(y + dy) - mid(y) + tw * (grain() - .5) * .25;
-    const warm = v * sx > -.1 && grain() > .33;
+    const warm = grain() > .33 && v * sx > -.1;
     c.fillStyle = css(warm ? woodLit : dark, (.09 + grain() * .39) * (1 - .5 * d));
     c.fill(polyPath([[x, y], [x + r, y - dy * .16], [x + r + bend * .36, y + dy * .55], [x + bend, y + dy], [x - r, y + dy * .24]]));
   }
@@ -2532,10 +2578,10 @@ export function paintWipeTree(c: C2, R: Rig, w: number, h: number, seed = 5) {
       const px = s.x + u * dx, py = s.y + u * dy;
       const reach = Math.cos(dir) * lx + Math.sin(dir) * ly;
       const exposure = clamp(face * (.75 + .41 * reach) + .24 * rnd());
-      const lit = exposure > .38 && rnd() > .26;
+      const lit = rnd() > .26 && exposure > .38;
       const col = mixs(T.deep, lit ? T.mid : T.base, .39 + .58 * rnd());
       paintLeaf(c, px, py, len, len * (.19 + .15 * rnd()), rot, col,
-        { bow: (rnd() - .5) * 1.19, tip: .08, lit: lit ? T.lit : T.mid, light: [lx, ly],
+        { fit, bow: (rnd() - .5) * 1.19, tip: .08, lit: lit ? T.lit : T.mid, light: [lx, ly],
           litA: lit ? exposure : .56 * exposure, edge: lit && exposure > .57 ? T.rim : undefined, edgeW: .09 });
     }
   }
@@ -2881,41 +2927,55 @@ export function paintCrown(c: C2, R: Rig, radius: number, o: {
   const rnd = mulberry32(o.seed ?? 29), [lx, ly] = skyLight(R, o.light);
   const base = o.base ?? R.c.plant, lit = o.lit ?? R.c.plantLit;
   const shade = mixs(base, R.c.leafNear, .39), mid = mixs(base, lit, .26);
-  const parts = [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
-  const dot = (i: number, x: number, y: number, r: number) => {
-    const p = parts[i]!;
-    p.moveTo(x + r, y); p.arc(x, y, r, 0, TAU);
+  // Draw each cluster once. Its little leaf tips are part of the
+  // silhouette at every light angle. Batch patches of the same tone.
+  const shadow = new Path2D(), body = new Path2D(), warm = new Path2D(), tips = new Path2D();
+  const tuft = (p: Path2D, x: number, y: number, w: number, h: number) => {
+    p.moveTo(x + w, y); p.ellipse(x, y, w, h, 0, 0, TAU);
   };
-  // Keep a continuous silhouette, then group smaller sunlit leaves.
-  parts[0]!.addPath(ell(0, -.41, .84, .41));
-  for (let i = 0; i < 15; i++) {
-    const a = -Math.PI * (i + .7 * rnd()) / 14.7;
-    const d = i % 3 ? .74 : .42;
-    const x = d * Math.cos(a), y = -.27 + .8 * d * Math.sin(a);
-    const r = .2 + .15 * rnd(), face = lx * x + ly * (y + .46) + .36 * rnd();
-    dot(0, x, y, r);
-    if (face > -.3) dot(1, x + lx * .16 * r, y + ly * .1 * r, r * .86);
-    if (face < .31) continue;
-    const u = x + lx * r * .39, v = y + ly * r * .4;
-    dot(2, u, v, r * .63);
-    if (face > .58) for (let j = 0; j < 4; j++) {
-      const t = Math.atan2(ly, lx) + j * .58 - .87;
-      dot(3, u + .47 * r * Math.cos(t), v + .48 * r * Math.sin(t), r * (.13 + .19 * rnd()));
+  tuft(shadow, 0, -.323, .752, .298);
+  for (let j = 0; j < 8; j++) {
+    const x = j / 5.2 - .664, s = .119 + .133 * rnd(), y = -.14 - .139 * rnd();
+    tuft(shadow, x, y, s * 1.13, Math.min(-y, s));
+    leafToward(body, x, y, -Math.PI * .42 + .67 * rnd(), s * 1.47, s * .49, .86);
+  }
+  const count = radius < 40 ? 3 : radius < 102 ? 4 : 6;
+  for (let i = 0; i < 12; i++) {
+    const a = Math.PI * ((i + .76 * rnd()) / 11.71 - 1);
+    const d = i % 3 ? .72 : .38;
+    const x = d * Math.cos(a), y = -.29 + .8 * d * Math.sin(a);
+    const r = .211 + .138 * rnd(), face = lx * x + ly * (y + .46) + .24 * rnd();
+    const s = Math.sin(a), t = Math.cos(a);
+    tuft(shadow, x, y, .837 * r, .819 * r);
+    tuft(body, x + t * .096 * r, y + s * .053 * r, .701 * r, .667 * r);
+    for (let j = 0; j < count; j++) {
+      const u = (j + .5 + .35 * (rnd() - .5)) / count - .5;
+      const theta = a + u * 3.51, sx = Math.cos(theta), sy = Math.sin(theta);
+      const l = (.437 + .286 * rnd()) * r, w = l * (.294 + .194 * rnd());
+      const h = face + .61 * (lx * sx + ly * sy) + .82 * rnd() - .25;
+      const p = h > 1.452 ? tips : h > .71 ? warm : h > .21 ? body : shadow;
+      const px = x + sx * r * .36, py = y + sy * r * .326;
+      leafToward(shadow, px, py, theta, l, w, .89, u * 1.8);
+      if (p !== shadow) leafToward(p, px, py, theta, l, w, .89, u * 1.8);
     }
   }
   c.save(); c.scale(radius, radius);
-  [shade, base, mid, lit].forEach((color, i) => { c.fillStyle = color; c.fill(parts[i]!); });
+  c.fillStyle = shade; c.fill(shadow); keepAlpha(c);
+  c.fillStyle = base; c.fill(body);
+  c.fillStyle = mid; c.fill(warm);
+  c.fillStyle = mixs(mid, lit, .81); c.fill(tips);
   c.restore();
 }
 
 /** A pine island, centred on (0, 0) at the waterline. The same firs reflected
- * below it in broken strips, which shorten into the colour of the lake. */
+ * below it in broken strips, which shorten into the colour of the lake.
+ * Set the high shore with `crest` (1 right or −1 left) independently of `light`. */
 export function paintIsland(
   c: C2,
   w: number,
   h: number,
   R: Rig,
-  o: { seed?: number; base?: string; lit?: string; reflection?: number; light?: Pt } = {}
+  o: { seed?: number; base?: string; lit?: string; reflection?: number; light?: Pt; crest?: 1 | -1 } = {}
 ) {
   if (!(w > 0 && h > 0)) return;
   const seed = o.seed ?? 28,
@@ -2924,13 +2984,15 @@ export function paintIsland(
   const base = o.base ?? k.leafMid,
     lit = o.lit ?? k.leafMoon;
   const sun = (o.light?.[0] ?? R.L[0]) < 0 ? -1 : 1;
-  const skew = (rnd() - 0.5) * 0.201 + sun * 0.278,
+  // Moving the key should neither move the cliff nor reseed the trees.
+  const crest = o.crest ?? (hash(seed, 42) < .5 ? -1 : 1);
+  const skew = (rnd() - 0.5) * 0.201 + crest * 0.278,
     wind = rnd() < 0.5 ? -1 : 1;
   const crown = 0.364 + 0.122 * rnd(),
     phase = rnd() * TAU;
   const ridge = (u: number) => {
     const m = u < skew ? (u + 0.5) / (0.5 + skew) : (0.5 - u) / (0.5 - skew);
-    const elevation = Math.max(0, Math.sin(m * Math.PI * 0.5)) ** (sun * (u - skew) > 0 ? 0.51 : 1.16);
+    const elevation = Math.max(0, Math.sin(m * Math.PI * 0.5)) ** (crest * (u - skew) > 0 ? 0.51 : 1.16);
     return (
       elevation *
       h *
@@ -2973,8 +3035,10 @@ export function paintIsland(
   const silhouette = reflection > 0 ? new Path2D(shore) : null;
   c.fillStyle = mixs(base, lit, 0.039);
   c.fill(firs);
+  c.save(); c.clip(firs);
+  keepAlpha(c);
   c.fillStyle = mixs(base, lit, 0.43);
-  c.fill(rims);
+  c.fill(rims); c.restore();
   c.fillStyle = lgrad(c, 0, -h * 0.45, 0, 0, [
     [0, base],
     [1, mixs(base, k.leafNear, 0.35)],
@@ -2984,16 +3048,16 @@ export function paintIsland(
   c.fill(stand);
   const forest = mulberry32(seed * 117 + 29);
   const span = Math.min(0.04 + 0.061 * forest(), (0.39 * h) / w),
-    cliff = sun * (0.489 - span - 0.016 * forest());
+    cliff = crest * (0.489 - span - 0.016 * forest());
   c.save();
-  c.clip(shore);
+  c.clip(shore); keepAlpha(c);
   // The exposed face is continuous, with a single lighter shelf.
   for (let u = cliff - span; u < cliff + span; ) {
     const step = span * (0.145 + 0.34 * forest()),
       x = u * w,
       dx = step * w;
     const y = -ridge(u) * (0.73 + 0.25 * forest()),
-      pitch = y * sun * 0.34;
+      pitch = y * crest * 0.34;
     const top = lerp(x, x + dx, 0.32 + 0.36 * forest());
     c.fillStyle = mixs(base, k.hill, forest() * 0.4);
     c.fill(
@@ -3065,6 +3129,7 @@ export function paintIsland(
       c.scale(r * 0.87, ry);
       c.fillStyle = mid;
       c.fill(growth);
+      keepAlpha(c);
       c.fillStyle = mixs(mid, lit, 0.057 + 0.55 * tone ** 2.52);
       c.scale(sun, 1);
       c.fill(leaf);
@@ -3080,6 +3145,7 @@ export function paintIsland(
         if (tone > 0.37 && height > 3) {
           c.save();
           c.clip(fir);
+          keepAlpha(c);
           const tip = x + wind * width * 0.09;
           if (height > 22) {
             const edge = width * sun,
@@ -3154,14 +3220,14 @@ export function paintIsland(
   c.fillStyle = css(base, 0.53);
   c.fill(ell(0, 0.003 * h, w * 0.48, h * 0.009));
   for (let j = 0; j < 8; j++) {
-    const x = sun * (0.43 + j * 0.008) * w;
+    const x = crest * (0.43 + j * 0.008) * w;
     c.fillStyle = mixs(base, k.hill, 0.27);
     const length = Math.min(0.026 * w, 0.15 * h),
       thick = h * (0.006 + 0.026 * forest());
     c.fill(ell(x, 0, length, thick));
     if (j > 3) {
       c.fillStyle = css(lit, 0.48);
-      c.fill(ell(x + length * 0.2 * sun, thick, 0.69 * length, h * 0.0047));
+      c.fill(ell(x + length * 0.2 * crest, thick, 0.69 * length, h * 0.0047));
     }
   }
   for (let i = 0; i < 29; i++) {

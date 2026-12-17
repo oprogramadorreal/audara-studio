@@ -511,6 +511,34 @@ try {
       }
       if (changed < 500) throw Error('light missed the leaves');
     }
+    const relit = (type, side, seed) => {
+      const light = [side, -0.6],
+        R = { ...N.rig('golden'), L: light };
+      c.clearRect(0, 0, w, h);
+      c.save();
+      if (type === 'tree') N.paintWipeTree(c, R, w, h, seed);
+      if (type === 'meadow') N.paintMeadow(c, w, h, R, { seed, light, wind: seed === 19 ? -1 : 1, flowers: 11 });
+      if (type === 'bough') N.paintBough(c, R, w, h, { seed, light });
+      c.translate(w / 2, h);
+      if (type === 'spray') N.paintSpray(c, R, w, h, { seed, light, broad: true });
+      if (type === 'island') {
+        c.translate(0, -122);
+        N.paintIsland(c, w * 0.9, 173, R, { seed, light });
+      }
+      c.restore();
+      return c.getImageData(0, 0, w, h).data;
+    };
+    for (const type of ['tree', 'meadow', 'bough', 'spray', 'island'])
+      for (const seed of [7, 19]) {
+        const a = relit(type, -1, seed),
+          b = relit(type, 1, seed);
+        let match = 0;
+        for (let i = 3; i < a.length; i += 4) {
+          if (a[i] > 172) match++;
+          if (Math.abs(a[i] - b[i]) > 8) throw Error(type + ' shifted during relight at ' + [seed, i]);
+        }
+        if (match < 1000) throw Error('empty ' + type);
+      }
     const treeLine = (seed, sun, rugged) => {
       c.clearRect(0, 0, w, h);
       const knots = [
@@ -533,34 +561,47 @@ try {
       return bits;
     };
     const stack = new Uint32Array(w * h);
+    // Start inside the ground. Ignore the very lowest roots where
+    // the foot of a meadow fades to transparent.
+    const connected = (a, row, label) => {
+      let top = 0;
+      const add = (i) => {
+        if (a[i] > 18) {
+          stack[top++] = i;
+          a[i] = 0;
+        }
+      };
+      for (let i = w * row; i < a.length; i++) add(i);
+      if (top < w / 2) throw Error('empty ' + label);
+      while (top) {
+        const i = stack[--top],
+          x = i % w;
+        for (let j = i - w; j <= i + w; j += w) {
+          if (x) add(j - 1);
+          if (x + 1 < w) add(j + 1);
+          add(j);
+        }
+      }
+      if (a.some((x) => x > 127)) throw Error('detached ink on ' + label);
+    };
+    for (const seed of [7, 11, 15, 37]) {
+      const data = relit('meadow', 1, seed);
+      const bits = new Uint8Array(w * h);
+      for (let i = 0; i < bits.length; i++) bits[i] = data[i * 4 + 3];
+      connected(bits, Math.floor(0.944 * h), 'meadow ' + seed);
+      const bush = bank(seed, true, 0, 1);
+      for (let i = 0; i < bits.length; i++) bits[i] = bush[i * 4 + 3];
+      connected(bits, h - 1, 'bush ' + seed);
+    }
     for (const rugged of [0, 0.93])
       for (const seed of [8, 31, 72, 252]) {
         const a = treeLine(seed, 0.28, rugged),
           b = treeLine(seed, 0.88, rugged);
-        let top = 0;
-        const add = (i) => {
-          if (a[i] > 28) {
-            stack[top++] = i;
-            a[i] = 0;
-          }
-        };
         // A change in lighting leaves the same trees on the horizon.
         for (let i = 0; i < a.length; i++)
           if ((a[i] < 5 && b[i] > 169) || (b[i] < 5 && a[i] > 169))
             throw Error('tree moved during relight at ' + [seed, i]);
-        // Reach every trunk starting at the foot of the mountain.
-        for (let i = w * (h - 1); i < a.length; i++) add(i);
-        if (top < w / 2) throw Error('empty ridge');
-        while (top) {
-          const i = stack[--top],
-            x = i % w;
-          for (let j = i - w; j <= i + w; j += w) {
-            if (x) add(j - 1);
-            if (x + 1 < w) add(j + 1);
-            add(j);
-          }
-        }
-        if (a.some((x) => x > 127)) throw Error('detached tree at seed ' + seed);
+        connected(a, h - 1, 'ridge ' + seed);
       }
   });
   // The bottom of a clump can rest on a solid. Its other edges
