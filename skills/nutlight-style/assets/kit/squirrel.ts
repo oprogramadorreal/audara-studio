@@ -5413,19 +5413,22 @@ export class Squirrel {
       }
       return cs;
     };
-    // Keep the baked drawing's light and anchor on every in-between.
+    // The turning coat matches the chest's sheet. Change them together,
+    // keeping the light, shadow and anchor of each individual drawing.
+    const stride = front ? clamp(p.gait ?? 0) : 0;
+    const chest = P2.front, coat = P2.vestFront ?? P2.straps;
+    const pair = coat && R.quarter && (P2.suitFront || !g.suit && chest && (stride || R.quarter < 1));
     const turned = (a: Art | undefined, paint: (c: C2, slim: number, turn: number) => void) => {
       if (!a || !R.quarter) return a;
-      return st.redraw(a.w, a.h, a.ax * a.w, a.ay * a.h, this.res, c => paint(c, this.slim, R.quarter), a.rim, [a, R.quarter], 'visible');
+      return st.redraw(a.w, a.h, a.ax * a.w, a.ay * a.h, this.res, c => paint(c, this.slim, R.quarter), a.rim, [a, R.quarter],
+        pair && (a === P2.suitFront || a === coat) ? true : 'visible');
     };
-    const stride = front ? clamp(p.gait ?? 0) : 0;
-    const chest = P2.front;
     let breast: Art | undefined;
     if (front && !g.suit && chest) {
       if (!stride && R.quarter === 1) breast = P2.quarter;
       else if (!stride && !R.quarter) breast = chest;
       else breast = st.redraw(chest.w, chest.h, chest.ax * chest.w, chest.ay * chest.h, this.res,
-        c => paintFront(c, this.spec.fur, this.slim, R.quarter, stride, g.vest), chest.rim, [chest, R.quarter, stride], 'visible');
+        c => paintFront(c, this.spec.fur, this.slim, R.quarter, stride, g.vest), chest.rim, [chest, R.quarter, stride], pair ? true : 'visible');
     }
     // The vertex shader crops to the window without changing a
     // bent tail's UVs. Use the same receiver for fur and costume.
