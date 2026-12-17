@@ -21,7 +21,7 @@ export { sweep, compareAt, type Comparison, Flight, follow, wave } from './motio
 export * from './camera';
 export { Cutout, DrawingBounds, type CutoutOptions } from './cutout';
 export { overlaps, checkHands, scatter, type DrawingPlane } from './overlap';
-export { Solid, offsetEdge, pin, grasp, rehearse, type CheckActor, Attachment, type Anchor, type Edge, type Surface, type Approach, type GraspOptions } from './contact';
+export { Solid, sockets, offsetEdge, pin, grasp, rehearse, type CheckActor, Attachment, type Anchor, type Edge, type Surface, type Approach, type GraspOptions } from './contact';
 export type { Mirror, MirrorOptions } from './mirror';
 export type { Lamp, Face } from './lamp';
 export { DepthStage, Support, walkIn, type XYZ, type Faces, type PlaceOptions } from './depth';

@@ -19,6 +19,26 @@ export interface Edge {
   normal: Pt;
 }
 
+/** Call once at a painting's origin. Inside any nested painter, call
+ * the returned function to take a contact back to that origin. The
+ * tangent can tilt or flip under a skew, mirror or unequal scales.
+ * The normal still points out of the artwork. */
+export function sockets(c: Pick<CanvasRenderingContext2D, 'getTransform'>) {
+  const inverse = c.getTransform().inverse();
+  return ([x, y]: Pt = [0, 0], [nx, ny]: Pt = [0, -1]): Edge => {
+    const m = inverse.multiply(c.getTransform());
+    const det = m.a * m.d - m.b * m.c;
+    const dx = m.d * nx - m.b * ny,
+      dy = m.a * ny - m.c * nx;
+    const length = Math.hypot(dx, dy) * Math.sign(det);
+    if (!length || !Number.isFinite(length)) throw Error('A socket needs a normal and a drawing with area');
+    return {
+      point: [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f],
+      normal: [dx / length, dy / length],
+    };
+  };
+}
+
 /** Move a contact along the drawing's outward normal, then along
  * its tangent (positive to the right on a tabletop). Offsets still
  * work when an attachment rotates or a cutout changes scale. */

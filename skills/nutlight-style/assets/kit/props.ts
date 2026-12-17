@@ -1416,9 +1416,14 @@ export function paintMonitor(c: C2, R: Rig, w: number, h: number, o: { light?: b
  * it stands about w / 8 tall (at most 24). The top plane with three rows of keys, narrower toward its far edge, every
  * key a clear step above the plane and its far part lit in the screen's colour (the screen it faces lights it); the
  * front face under the plane, the darkest value; where the two meet, a narrow plane a step above the front; a contact
- * shadow.
+ * shadow. The key callback starts at the centre of the key top. Rows start at the far edge,
+ * columns at the left, both from zero. The space bar occupies columns 4–7 in row 2 and is
+ * called once, at 4. Return true for a key you'll paint or animate yourself.
  */
-export function paintKeyboard(c: C2, R: Rig, w = 150) {
+export function paintKeyboard(c: C2, R: Rig, w = 150, o: {
+  key?: (c: C2, row: number, column: number, width: number, height: number) => boolean | void;
+} = {}) {
+  if (!(w > 0)) return;
   const k = R.c, H = Math.min(24, w / 8), top = 2 - H, lip = 2 - H * 0.3, inset = w * 0.055;
   const plane = mixs(k.device, k.rackGroove, 0.45), keyC = mixs(k.device, k.metal, 0.9), keyLit = mixs(keyC, mixs(k.screenGlow, k.code4, 0.55), 0.8), front = mixs(k.device, k.rackGroove, 0.62);
   footShadow(c, R, 0, w * 0.53, { y: 2, ry: 3.2 });
@@ -1432,8 +1437,14 @@ export function paintKeyboard(c: C2, R: Rig, w = 150) {
   let y = y0;
   for (let r = 0; r < rows; r++) {
     const rh = span * hs[r]!, v = (y + rh / 2 - top) / (lip - top), rw = w - 2 * inset * (1 - v) - 9, kw = rw / (n + 0.5), x0 = -rw / 2 + (r % 2) * kw * 0.5, yy = y, gap = Math.max(1.2, rh * 0.26);
-    const key = (x: number, ww: number) => {
+    const key = (x: number, ww: number, column: number) => {
       const width = Math.max(.5, ww - 1.45), h = Math.max(.52, rh - gap);
+      if (o.key) {
+        c.save(); c.translate(x + width / 2, yy + h / 2);
+        const custom = o.key(c, r, column, width, h);
+        c.restore();
+        if (custom === true) return;
+      }
       const cap = r === 0 && x < -rw * .39 ? mixs(keyLit, k.led, .74) : keyLit;
       c.fillStyle = mixs(keyC, front, .23);
       c.fill(rr(x, yy, width, h + .59, .81));
@@ -1445,8 +1456,8 @@ export function paintKeyboard(c: C2, R: Rig, w = 150) {
       }
     };
     for (let i = 0; i < n; i++) {
-      if (r === rows - 1 && i >= 4 && i <= 7) { if (i === 4) key(x0 + i * kw, kw * 4); continue; }
-      key(x0 + i * kw, kw);
+      if (r === rows - 1 && i >= 4 && i <= 7) { if (i === 4) key(x0 + i * kw, kw * 4, i); continue; }
+      key(x0 + i * kw, kw, i);
     }
     y += rh;
   }

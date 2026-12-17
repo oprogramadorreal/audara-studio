@@ -80,6 +80,61 @@ try {
     packed.seen,
     Array.from({ length: 12 }, (_, i) => i)
   );
+  await page.evaluate(async () => {
+    const { bakeAt, paintKeyboard, rig, sockets } = await import('/src/nutlight/index.ts');
+    const R = rig('hub');
+    const art = bakeAt(
+      730,
+      168,
+      360,
+      91,
+      (c) => {
+        const mark = sockets(c);
+        c.save();
+        c.translate(17, 23);
+        c.transform(-1.63, 0.47, 0.68, 0.87, 4, -7);
+        const { point, normal } = mark([5, 3]);
+        if (
+          Math.hypot(point[0] - 14.89, point[1] - 20.96) > 0.001 ||
+          Math.abs(Math.hypot(...normal) - 1) > 0.0001 ||
+          normal[1] > 0 ||
+          Math.abs(-1.63 * normal[0] + 0.47 * normal[1]) > 0.0001
+        )
+          throw Error('Mirrored socket');
+        c.restore();
+        c.transform(-1, 0.07, -0.9, 1.32, 19, 24);
+        const caps = [];
+        paintKeyboard(c, R, 313, {
+          key(g, row, col, w, h) {
+            const on = row === 2 && col === 4;
+            caps.push({ row, col, w, h, on, ...mark() });
+            if (on) {
+              g.fillStyle = '#ff00ff';
+              g.fillRect(-w / 2, -h / 2, w, h);
+              return true;
+            }
+          },
+        });
+        c.scale(0, 1);
+        try {
+          mark();
+        } catch {
+          return caps;
+        }
+        throw Error('Socket missing its plane');
+      },
+      { res: 0.87 }
+    );
+    if (art.data.length !== 33 || !art.data.every((q) => q.w > 0 && q.h > 0)) throw Error('Three rows of keys');
+    const space = art.data.find((q) => q.on);
+    const s = (art.tex.image.width * art.u1) / (art.w + art.pad * 2);
+    const [x, y] = space.point;
+    const p = art.tex.image
+      .getContext('2d')
+      .getImageData((art.pad + art.ox + x) * s, (art.pad + art.oy + y) * s, 1, 1).data;
+    if (p[0] !== 255 || p[2] !== 255 || p[1] !== 0 || space.w < 90) throw Error('Missing space bar');
+    art.tex.dispose();
+  });
   // A live prop behind glass uses the same projection as a baked
   // mark and can stand on the curved landing under that mark.
   await page.evaluate(async () => {

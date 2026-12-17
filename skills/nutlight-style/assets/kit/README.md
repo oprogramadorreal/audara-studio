@@ -308,6 +308,8 @@ c.restore()
   for even width. The round ends extend past a and b. For a shaft ending flush at the grip,
   a rectangle such as `new Solid([-7,-160], [7,-23])` can `follow(prop)` on each sample.
 
+- In a bake, `const mark = sockets(c)` lets you keep an edge from inside any painter.
+  Use it even under a mirror or skew. See the [keyboard example](contacts.md#marks-inside-a-painting).
 - `pin(actor, origin, pose, mark, o, {weight})` puts a fingertip on a mark. Pass a
   `Solid.surface` or an `Attachment.edge` to guard the approach. Add `pad:true` to curl the
   fingers down on the surface. In profile the torso follows the first pad,
@@ -497,6 +499,8 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   is off, `side` a panel down its right), `paintKeyboard`, `paintRouter`, `drawTube` and `drawPacket` (glowing
   conduits and their data; a pulse sent along one says which way it runs with `pulseDir`, 1 toward the path's end or
   -1 toward its start, and leaves a wake behind it), `pathThrough`.
+  `paintKeyboard(c,R,w,{key})` calls `key(c,row,column,w,h)` at each key top's centre.
+  Return true for a key you draw separately.
   For small lit cars on two rails use
   `drawTube(st,R,path,t,{width:16,segments:'rail',ring:84,packets:{n:12,speed:211}})`.
   On a left-to-right path the cars ride above the edge. Negative speed runs them back.

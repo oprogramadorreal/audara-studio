@@ -92,6 +92,42 @@ function spatial(actor: N.Squirrel, card: N.Cutout, button: N.Support, t: number
   the extended plane. `via:{ clear:[-90,-65], over:[20,-60] }` gives two offsets from the mark.
   Recheck the whole arc including the elbow. See [paws on things](README.md#paws-on-things).
 
+## Marks inside a painting
+
+Measure a mark while painting it. In a bake, take `const mark = N.sockets(c)` at the
+drawing's origin. Call `mark([x,y],normal)` inside a nested painter to keep an `Edge`
+in the original axes. It accounts for translation, rotation, skew and mirroring.
+The default point is the current origin and the default normal points up. The
+callback uses the same context. Save a mark before restoring its transform.
+
+For example, bake a tilted keyboard after the stage is made. Capture the space bar
+from the actual drawing. Rows run from far to near, columns from left to right.
+Both start at zero. Columns 4 through 7 in the last row are one key, reported at 4.
+
+```ts
+function keyboard(R: N.Rig) {
+  let space!: N.Edge
+  const art = N.bakeAt(414, 112, 191, 76, c => {
+    const mark = N.sockets(c)
+    c.transform(1, .07, -.9, 1.32, 0, 0)
+    N.paintKeyboard(c, R, 313, {
+      key(c, row, col, w, h) {
+        if (row === 2 && col === 4) space = mark([-.18*w, -.46*h])
+      }
+    })
+  })
+  const at = (prop: N.Attachment) => prop.edge(space.point, space.normal)
+  return { art, at }
+}
+```
+
+With `const keys = keyboard(R)` and an `Attachment` called `prop`, draw
+`st.sprite(keys.art, ...prop.pivot, prop.sprite())`. Use the edge from `keys.at(prop)`
+for the light and the hand. Return true inside `key` to leave the spot free for a
+moving key. Move its edge by `offsetEdge(edge, -travel * stroke.sink)` and use
+that edge for both the moving artwork and the pin. On a solid in world space,
+use the point to locate a mark on its face, then use `surface` to meet it.
+
 ## Check between keys
 
 Here is a setup check for the spatial press above. Rehearse after building the actors and moving
