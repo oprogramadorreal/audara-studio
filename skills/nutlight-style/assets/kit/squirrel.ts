@@ -3126,8 +3126,12 @@ function paintSleeve(
     flood(border);
     c.save();
     c.clip(limbShape(knots,0,m,front ? 1.43 : 1.14));
-    const shade = c.createRadialGradient(wx, wy, 6, wx, wy, 1.73 * r);
-    shade.addColorStop(0, T.mid);
+    // Start at the centre and hold the colour for six units. A
+    // nonzero inner radius can stall the browser's GPU rasterizer
+    // the first time this gradient meets a tightly folded clip.
+    const radius = 1.73 * r;
+    const shade = c.createRadialGradient(wx, wy, 0, wx, wy, radius);
+    shade.addColorStop(Math.min(.95, 6 / radius), T.mid);
     shade.addColorStop(1, mixs(T.plane, T.mid, front ? .04 : .18));
     flood(shade);
     c.save();
