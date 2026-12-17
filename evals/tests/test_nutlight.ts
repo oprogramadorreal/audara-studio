@@ -2462,7 +2462,7 @@ if (project) {
   card.dispose();
   assert.equal(parent.children.length, 0);
   assert.equal(freed,1);
-  await Bun.write(path.join(dir,'kit/mirror.ts'),Bun.file(path.join(kit,'mirror.ts')));
+  for (const f of ['mirror.ts','lamp.ts']) await Bun.write(path.join(dir,'kit',f),Bun.file(path.join(kit,f)));
   const depth=path.join(dir,'kit/depth.ts');
   await Bun.write(depth,Bun.file(path.join(kit,'depth.ts')));
   const { DepthStage }=await import(depth);
@@ -2789,6 +2789,42 @@ if (project) {
     close(now.at(.27,1,.65).distanceTo(mark),0);
     assert.ok(now.hits(stepBlock.localToWorld(new T.Vector3(-.23,.99,.15))));
     assert.ok(!now.hits(stepBlock.localToWorld(new T.Vector3(-.23,1.01,.15))));
+  }
+  {
+    // Follow a moving lamp through uniformly and nonuniformly scaled parents.
+    // The circle stays within the sphere at every angle, even under shear.
+    const bulb=new T.Object3D(), rig=new T.Group(), actor=new Cutout(1.8);
+    const lamp=stage.lamp('#ffcb67',1.7);
+    rig.add(actor.mesh);
+    assert.throws(()=>stage.lamp('#000000',0),/reach/);
+    assert.throws(()=>lamp.spill(stepBlock,'top',{radius:-1}),/radius/);
+    assert.throws(()=>lamp.at([0,0,0],-1),/power/);
+    for (let i=0;i<57;i++) {
+      const s=.75+.25*Math.sin(i);
+      rig.rotation.set(.13*i,.21*i,.31*i);
+      rig.scale.set(s,s+.003*i,s+.013*i);
+      actor.mesh.rotation.set(.24*i,.37*i,.1*i);
+      const point=actor.point([43,-133]);
+      const normal=new T.Vector3(0,0,1).applyNormalMatrix(new T.Matrix3().getNormalMatrix(actor.mesh.matrixWorld));
+      const h=i*.04;
+      bulb.position.copy(point).addScaledVector(normal,h);
+      const src=lamp.at(i%2 ? bulb : bulb.position,.72).on(actor);
+      close(src.x,43);
+      close(src.y,-133);
+      if (h>=1.7) {
+        close(src.r,0);close(src.k,0);
+      } else {
+        assert.ok(src.k>0);
+        let reach=0;
+        for(let a=0;a<128;a++){
+          const t=a*Math.PI/64;
+          const p=actor.point([src.x+src.r*Math.cos(t),src.y+src.r*Math.sin(t)]);
+          reach=Math.max(reach,p.distanceTo(bulb.position));
+        }
+        assert.ok(reach<=1.7000001 && reach>1.6994);
+      }
+    }
+    actor.dispose();
   }
   // The animated paint shares the six faces' UV conventions, and
   // therefore also the button position on a rotating or tilting lid.

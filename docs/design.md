@@ -875,6 +875,10 @@ the user's own library. They wanted it repeatable without a session reading the 
   the camera moves. Nearer drawings still change size and cross in front of one another.
   A light painted into the sky can supply the direction of cast shadows and the rim on each
   drawing. A fixed highlight on the card put the light on the wrong side as the camera passed.
+  A local lamp has a position as well. Its halo used to stop at the floor. A pool on the
+  receiving face follows the bulb, even as the floor tilts. The same position lights a hand
+  nearby. Each drawing takes the part of the light's reach that crosses its plane. The scene
+  knows which surfaces to include. That keeps a small light from needing a shadow map.
   A close shot can spend more texture on empty space than on the actor. Rehearsal can measure
   the drawing through the whole move. A single crop keeps the pivot still and leaves room for
   a hand or ear that swings widest between key poses.

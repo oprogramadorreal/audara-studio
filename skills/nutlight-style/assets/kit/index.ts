@@ -22,6 +22,7 @@ export { Cutout, DrawingBounds, type CutoutOptions } from './cutout';
 export { overlaps, checkHands, scatter, type DrawingPlane } from './overlap';
 export { Solid, offsetEdge, pin, grasp, rehearse, type CheckActor, Attachment, type Anchor, type Edge, type Surface, type Approach, type GraspOptions } from './contact';
 export type { Mirror, MirrorOptions } from './mirror';
+export type { Lamp, Face } from './lamp';
 export { DepthStage, Support, walkIn, type XYZ, type Faces, type PlaceOptions } from './depth';
 export { Stage, SOURCE, HAZE_FAR, HAZE_FAR_SUN, LANDS, hazeAt, planetFrame, surfacePoint, surfaceView, type P, type Clip, type DrawOpts, type SpriteOpts, type MarkOpts, type LineOpts, type Source, type LitArt } from './stage';
 export { bake, Atlas, pack, type Illustration, label, layerArt, smooth, rr, polyPath, type Art, type Pt } from './art';

@@ -480,6 +480,59 @@ try {
       console.log({ sheet, crossing, group });
       assert.ok(group.errors < 80 && group.largest < 40, 'lost coverage in repeated art');
     }
+  // Compare the light pool with distances at actual camera rays on
+  // both sides of a moving face edge, including a light just behind.
+  await page.evaluate(async () => {
+    const T = await import('/@id/three');
+    const N = await import('/src/nutlight/index.ts');
+    const renderer = new T.WebGLRenderer(), out = new T.WebGLRenderTarget(160, 90);
+    renderer.autoClear = false;
+    const st = new N.DepthStage({ renderer, params: {}, W: 1920, H: 1080, id: 'pool' }, N.rig('hub'));
+    const front = N.bake(64,64,c => c.fillRect(0,0,64,64));
+    const block = st.support([3.1,2.6,2.87],[0,0,0],{front}), frame = new T.Group();
+    st.world.add(frame);
+    frame.add(block);
+    const lamp = st.lamp('#ff0000',2.3), data = new Uint8Array(160*90*4);
+    const ray = new T.Raycaster(), hit = new T.Vector3(), local = hit.clone(), uv = new T.Vector2();
+    let lit = 0;
+    try {
+      for (const face of ['top','bottom','left','right','front','back']) {
+        const spot = lamp.spill(block, face, {radius:1,strength:1});
+        for (const [i,height] of [.12,.0,-.1,.45].entries()) {
+          frame.scale.set(1.3,.82,1);
+          frame.rotation.set(i,.3,-i*.32);
+          block.rotation.set(.6,-.2,1.23);
+          const p = spot.getWorldPosition(new T.Vector3());
+          const n = new T.Vector3(0,0,1).applyNormalMatrix(new T.Matrix3().getNormalMatrix(spot.matrixWorld));
+          const plane = new T.Plane().setFromNormalAndCoplanarPoint(n,p);
+          const inv = spot.matrixWorld.clone().invert();
+          const source = spot.localToWorld(new T.Vector3(.46,.02*i,0)).addScaledVector(n,height);
+          lamp.at(source,.95);
+          st.begin(out);
+          st.clear('#000000');
+          st.view(p.clone().addScaledVector(n,7),p,39);
+          st.show();
+          st.end();
+          renderer.readRenderTargetPixels(out,0,0,160,90,data);
+          for(let y=0;y<90;y+=2) for(let x=0;x<160;x+=2) {
+            ray.setFromCamera(uv.set((x+.5)/80-1,(y+.5)/45-1),st.eye);
+            ray.ray.intersectPlane(plane,hit);
+            local.copy(hit).applyMatrix4(inv);
+            const d = Math.max(Math.abs(local.x),Math.abs(local.y));
+            if (Math.abs(d-.5)<.002) continue;
+            const q = hit.distanceToSquared(source);
+            const red = d>.5 || height<0 ? 0 : 255*.95*Math.max(0,1-q)**2/(1+12*q);
+            if (Math.abs(red-data[4*(y*160+x)])>2) throw Error('Lamp on '+[face,i,x,y]);
+            if (red>45) lit++;
+          }
+        }
+        spot.removeFromParent();
+      }
+      if (lit<100) throw Error('No bright pool on this surface');
+    } finally {
+      st.dispose(); out.dispose(); renderer.dispose();
+    }
+  });
   // Projections of bounding centres cross in depth during a tilt or
   // pan past a window assembled from parts. Their planes stay apart.
   await page.evaluate(async () => {

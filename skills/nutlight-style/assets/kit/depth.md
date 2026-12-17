@@ -176,6 +176,15 @@ export default class Library extends Scene {
   The light follows the visible edge of the drawing and fades when the source comes round in
   front. `sun.on(card, .6)` softens it. This sets the tint, rim strength and sources. To add a
   local lamp, include it in the list with `...(sun.on(card).sources ?? [])`.
+- For a moving light make `brake = this.st.lamp(R.c.lampLight, 1.2)` once. Its reach
+  is in world units. In setup `this.brake.spill(this.seat)` puts a pool on the top of a
+  support. For a wall use e.g. `this.brake.spill(this.wall, 'front', { radius: .6, strength: .4 })`.
+  Each chosen face costs two triangles and no texture. Draw the bulb as usual.
+  After moving the bulb, seat and card, call `this.brake.at(bulb, power)` with a placed
+  mesh, a world point or XYZ, and power from 0 to 1. Include `this.brake.on(card)` in
+  that drawing's `sources`. The reach across the drawing shrinks with the actual distance
+  to its plane. The pool follows the surface to its edges. Light only the surfaces in
+  sight of the lamp. For a closing door or other blockage, animate the power yourself.
 - A standing cutout gets a contact patch by default (`contact` sets its width, 0 turns it off).
   Add `st.footprint(mesh, width, depth?, normal?)` at a standing object's base. The patch
   uses the parent's units and follows its tilt. A supplied unit normal is in world coordinates.

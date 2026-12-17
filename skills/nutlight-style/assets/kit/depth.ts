@@ -12,6 +12,7 @@ import type { DrawingPlane } from './overlap';
 import { Mirror, type MirrorOptions } from './mirror';
 import { Attachment, Solid } from './contact';
 import { Stage } from './stage';
+import { Lamp, mount, type Face } from './lamp';
 import type { Focus } from './camera';
 import { walkTo } from './squirrel';
 
@@ -517,6 +518,15 @@ export class DepthStage extends Stage {
     return piece;
   }
 
+  private lamps: Lamp[] = [];
+  /** Local light for nearby surfaces and any number of drawings.
+   * Reach and pool radii use world units. Call once in setup. */
+  lamp(color: Col, reach: number) {
+    const lamp = new Lamp(color, reach);
+    this.lamps.push(lamp);
+    return lamp;
+  }
+
   /** Aim one distant light at a detail in a panorama. The mark is
    * in art units from the top left. paintValley returns it. Set the
    * sky's yaw before this call. Use direction for cast shadows. */
@@ -627,7 +637,7 @@ export class DepthStage extends Stage {
    * even as a lid travels or the whole box turns under the camera. */
   decal(
     owner: Support,
-    face: 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom',
+    face: Face,
     [w, h]: Pt,
     { res = 1, order = 0 }: { res?: number; order?: number } = {}
   ) {
@@ -641,41 +651,9 @@ export class DepthStage extends Stage {
       occlude: false,
     });
     const m = card.mesh;
-    owner.add(m);
-    const p = Math.PI * 0.5;
-    switch (face) {
-      case 'front':
-        m.position.set(0, 0.5, 0.5);
-        break;
-      case 'back':
-        m.position.set(0, 0.5, -0.5);
-        m.rotation.y = Math.PI;
-        break;
-      case 'left':
-        m.position.set(-0.5, 0.5, 0);
-        m.rotation.y = -p;
-        break;
-      case 'right':
-        m.position.set(0.5, 0.5, 0);
-        m.rotation.y = p;
-        break;
-      case 'top':
-        m.position.set(0, 1, 0);
-        m.rotation.x = -p;
-        break;
-      case 'bottom':
-        m.position.set(0, 0, 0);
-        m.rotation.x = p;
-        break;
-    }
+    mount(owner, face, m);
     m.position.add(this.upDir.set(-0.5, 0.5, 0).applyQuaternion(m.quaternion));
     m.scale.set(1 / w, 1 / h, 1);
-    // Move only the depth test by a couple of buffer units. A world
-    // offset would separate the ink from a fingertip in close-up.
-    m.material.side = THREE.FrontSide;
-    m.material.polygonOffset = true;
-    m.material.polygonOffsetFactor = -1;
-    m.material.polygonOffsetUnits = -2;
     return card;
   }
 
@@ -1188,6 +1166,7 @@ export class DepthStage extends Stage {
     for (const s of this.stock) s.geometry.dispose();
     for (const group of this.paints.values()) for (const m of group.values()) m.dispose();
     for (const paint of this.individual) paint.dispose();
+    for (const lamp of this.lamps) lamp.dispose();
     this.light?.shadow.dispose();
     this.receiver?.geometry.dispose();
     this.receiver?.material.dispose();
