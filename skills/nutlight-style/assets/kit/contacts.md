@@ -95,8 +95,10 @@ function spatial(actor: N.Squirrel, card: N.Cutout, button: N.Support, t: number
   The wrist follows the raised target. The elbow can still bend down to the keyboard.
   With a plain point the support also gives the wrist its normal. Check that the shoulder
   starts clear of this plane. A plane through the shoulder leaves no room for the sleeve.
-  From the side and rear this adjustment works with forward fingers and the automatic
-  arm length. An explicit upper length or `wristLimit:Math.PI` keeps that length.
+  From the side and rear the arm can shorten in projection for a point or a forward pad.
+  An explicit upper length or `wristLimit:Math.PI` keeps it rigid. A fingertip can clear
+  a wall while the cheek still crosses it. Check the whole actor and use `brace:true`
+  to let the body take up the motion.
   For a finite table lip, `via:[0,-40]` steers the approach instead of keeping the hand above
   the extended plane. `via:{ clear:[-90,-65], over:[20,-60] }` gives two offsets from the mark.
   Recheck the whole arc including the elbow. See [paws on things](README.md#paws-on-things).

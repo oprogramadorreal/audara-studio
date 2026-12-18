@@ -1902,9 +1902,9 @@ if (project) {
       extra:[{name:'tray',a:[1,0],r:5}]})),/barrier intersects tray/);
     assert.throws(()=>rehearse(0,0,(_,check)=>check(actor,{...pose,plantF:[220,0]})),/soleF out of reach/);
   }
-  // A near mark can put the wrist almost on the shoulder. The tip
-  // lands even then, while both elbow and head run through the block.
-  // Ask the body to take up the motion before pinning the hand.
+  // A near mark can put the wrist almost on the shoulder. The
+  // rigid sleeve crosses the block even with the tip on target.
+  // Let the elbow yield, then brace to clear the head as well.
   for (const face of [-1,1]) {
     const o={face,scale:1.035};
     const original={...POSE.stand,turn:1,pointN:1};
@@ -1923,7 +1923,10 @@ if (project) {
       assert.deepEqual(checkArms(j,previous,{wrist:1.27,elbow:2.39,step:.12}),[]);
       if (k===1) {
         close(dist(j.tip,[x,y]),0);
-        const rigid=pin(actor,[0,0],p,target,o);
+        const soft=pin(actor,[0,0],p,target,o);
+        assert.ok(!box.crossings(actor.bounds(0,0,soft,o)).includes('armN'));
+        close(dist(actor.joints(0,0,soft,o).tip,[x,y]),0);
+        const rigid=pin(actor,[0,0],p,target,o,{wristLimit:Math.PI});
         if (box.crossings(actor.bounds(0,0,rigid,o)).includes('armN')) caught++;
       }
       previous=j;
@@ -2116,6 +2119,31 @@ if (project) {
       assert.deepEqual(checkArms(j,prev),[]);
       if(w===1) close(dist(j[joint],at),0);
       if(prev) assert.ok(dist(j[joint],prev[joint])<10*o.scale);
+      prev=j;
+    }
+  }
+  // From the side, a high touch passes close to the shoulder.
+  // A second full-length solve to slide the hand up the wall
+  // used to put the elbow through it and turn the wrist back.
+  for (const face of [-1,1]) for (const id of ['N','F']) {
+    const o = {view:'side',face,scale:.82}, origin = [261,437];
+    const k = 1.304, angle = face*.233, joint = id==='F' ? 'tipF' : 'tip';
+    const base = {...POSE.stand, lean:.052, reachK:k, reachKF:k};
+    const [x,y] = actor.joints(...origin,base,o)['shoulder'+id];
+    const mark = [x+face*102.46*o.scale,y-137.92*o.scale];
+    const wall = new Solid([-24,-275],[0,275]);
+    const edge = wall.follow(new Attachment(mark,angle+(face>0 ? Math.PI : 0))).surface([1,.5]);
+    let prev;
+    for(let i=0; i<=120; i++){
+      const w=i/120, p={...base,['point'+id]:smootherstep(.18,.88,w)};
+      const pose=pin(actor,origin,p,edge,o,{joint,weight:w});
+      const {joints:j,parts}=actor.guides(...origin,pose,o);
+      const sleeve=parts.filter(part=>part.name.endsWith(id) && /arm|paw|finger|tip/.test(part.name));
+      assert.deepEqual(wall.crossings(sleeve),[]);
+      assert.deepEqual(checkArms(j,prev),[]);
+      const arm=armOf(j,id);
+      assert.ok(arm.elbow*face<.001 && arm.upper<=64*k*o.scale+.1 && arm.fore<=58*k*o.scale+.1);
+      if(i===120)close(dist(j[joint],mark),0);
       prev=j;
     }
   }

@@ -1588,10 +1588,10 @@ function guardArm(arm: ArmSolved, touch: Touch, k: number, point = 0, sideView =
   // A finger square to a wall needs much less room than the side
   // of a turning hand. Pick it up and ease it into contact.
   const margin = rest ? clamp(.23 * d0, 7, 35) : lerp(35, 6.5, smoothstep(0, .9, align));
-  const room = clearance ?? (sideView ? PAD : margin * smoothstep(0, rest ? .32 : .19, touch.weight));
+  const room = clearance ?? (sideView && rest ? PAD : margin * smoothstep(0, rest ? .32 : .19, touch.weight));
   let stop = release * room;
-  if (desk) {
-    const loose = handRoom(align, Math.abs(cross) * (out < 0 ? 1.13 : 1), tip, size, pad);
+  if (desk || !rest) {
+    const loose = handRoom(align, Math.abs(cross) * (!sideView && out < 0 ? 1.13 : 1), tip, size, pad);
     stop = roundedFloor(stop, loose, Math.min(4, loose * .3));
   }
   if (pad) stop += 28 * Math.abs(pad * Math.sin(aPaw - touch.angle));
@@ -1601,7 +1601,10 @@ function guardArm(arm: ArmSolved, touch: Touch, k: number, point = 0, sideView =
   // Include the thick return on the sleeve when the wrist hangs.
   const tuck = desk ? 6 * smootherstep(.55, .7, arm.hang) : 0;
   const radius = (sideView ? SK.rEl + .44 : frontElbow * .98) * size + tuck;
-  const follow = lerp(move * .53, (d0 + d1) * .5 - e, smoothstep(3, 56, move));
+  let follow = lerp(move * .53, (d0 + d1) * .5 - e, smoothstep(3, 56, move));
+  // At a wall, a low elbow can already be behind the shoulder.
+  // Following the hand any further would stretch the upper arm.
+  if (sideView && !rest) follow *= smoothstep(0, .4 * radius, d0 - e);
   // A plane cutting the shoulder leaves no bend that can clear it.
   // Ease out here so rehearsal shows the collision without a flip.
   const roomBelow = sideView ? smoothstep(radius - 4, radius + 3.25, d0) : 1;
@@ -1662,6 +1665,23 @@ function guardArm(arm: ArmSolved, touch: Touch, k: number, point = 0, sideView =
     // by sharing the foreshortening between both halves of the arm.
     const dx = (sh[0] + wrist[0]) * .5 - elbow[0], dy = (sh[1] + wrist[1]) * .5 - elbow[1];
     slide = (nx * dy - ny * dx) * smoothstep(0, 26 * k, lift);
+    if (!rest) {
+      // With a raised finger, pass the wrist in front of the
+      // shoulder before the elbow follows. Give a little at the
+      // shoulder if the elbow would come right through it.
+      const upper = SK.upper * k;
+      const high = (wrist[1] - sh[1]) * nx - (wrist[0] - sh[0]) * ny;
+      slide *= smoothstep(-.91, .91, high / upper);
+      const run = (elbow[1] - sh[1]) * nx - (elbow[0] - sh[0]) * ny;
+      const near = 1 - smoothstep(.17 * upper, .64 * upper, Math.abs(run + slide));
+      const shoulder = roundedFloor(.36 * upper + e + lift - d0, 0, 4);
+      const back = softLimit(shoulder * near, .6 * radius, .66) * smoothstep(0, radius, move);
+      sh[0] += back * nx;
+      sh[1] += back * ny;
+      const h = e + lift - d0 - back;
+      const span = Math.sqrt(Math.max(0, upper * upper - h * h));
+      slide = clamp(run + slide, -span, span) - run;
+    }
     // A last nudge towards the wrist if clearing the lip would
     // stretch the forearm. This keeps its projected length bounded.
     const h = d1 - e - lift, length = SK.fore * k;

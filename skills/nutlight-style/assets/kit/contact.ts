@@ -564,7 +564,7 @@ export function pin(
   }
   // Keep the existing controls for a deliberately rigid profile.
   // An explicit upper length or an unrestricted wrist retains it.
-  const project = side === 1 && wristLimit !== Math.PI && (far ? p.armF : p.armN).upper === undefined;
+  const project = side >= 0 && wristLimit !== Math.PI && (far ? p.armF : p.armN).upper === undefined;
   const h = handle
     ? actor.reachGrip(...origin, ...at, o, p, far ? 'F' : 'N', wristLimit, weight)
     : actor.reachTip(...origin, ...at, o, p, far ? 'F' : 'N', wristLimit ?? 1.29, weight);
