@@ -119,7 +119,7 @@ export default function timeline(): TimelineEntry[] {
   const E = (id: string, start: number, end: number, rehearse = false): TimelineEntry => {
     const url = new URL('./scenes/' + id + '.ts', HERE);
     const file = decodeURIComponent(url.pathname).slice(1);
-    return { id, file, start, end, params: { rehearse }, load: () => import(/* @vite-ignore */ url.href) };
+    return { id, file, start, end, ${id === 'pixel16' ? 'maxSamples: 4, ' : ''}params: { rehearse }, load: () => import(/* @vite-ignore */ url.href) };
   };
   return [
 ${lines.join('\n')}

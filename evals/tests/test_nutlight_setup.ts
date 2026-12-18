@@ -79,6 +79,7 @@ try {
     assert.equal(cues.at(-1).end, length);
     for (const cue of cues) {
       assert.ok(cue.file.endsWith('/scenes/' + cue.id + '.ts'));
+      assert.equal(cue.maxSamples, example === 'pixel16' ? 4 : undefined);
       if (example === 'gestures') assert.equal(cue.params.rehearse, true);
       assert.ok(existsSync(path.join(dir, 'scenes', cue.id + '.ts')));
     }

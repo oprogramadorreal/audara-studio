@@ -58,6 +58,8 @@ Contents: What changes, and why · At each step · Checks
 - **Build.** Each scene brief names this file's full path too. A scene is `P.begin`, layers from far to near,
   `P.end` (the kit's README has one). Put the `PixelStage` field immediately after `Stage`,
   before any art, so the bakes and palette use the same resolution in preview and export.
+  With the shutter closed and the same drawing at every sample, the timeline entry can set
+  `maxSamples: 4` to skip extra passes. A fixed `--samples` or a higher `--min-samples` overrides it.
   Choose the palettes once in `init()`, from the views the pan will show (`P.views`). Bake at half resolution, since the grid
   sees a fifth. A pose acted from the beats is still the kit's (`poseKeys`, `express`, `reach`), stepped at the
   drawing rate; `P.idle` goes last.

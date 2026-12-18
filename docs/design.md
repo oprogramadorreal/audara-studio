@@ -1093,6 +1093,8 @@ the user's own library. They wanted it repeatable without a session reading the 
   every layer can reuse one smaller surface. A thin smile could disappear between blocks.
   The stage tells the artist the block size. The face uses that to set the width of the ink
   and keep a catchlight in each eye, even on a small drawing.
+  With the shutter closed, extra passes sampled the same instant. Capping adaptive sampling
+  on the example gave the same 4K file and saved about a sixth of the export time.
   The choice is a video's, in its treatment. Not a second skill (both would answer to "Nutlight", with a copied
   kit that drifts); not parameters (the grid and palettes were picked by looking); not a whole-frame filter
   (muddy and crawling). The converter knows nothing of squirrels: if another look is asked for in 16-bit, it

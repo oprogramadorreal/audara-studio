@@ -13,7 +13,7 @@ settings together. Start here to test a new subject or move.
 | `--example gestures` | [Acting sheet](gestures.ts), 6 s | Try six arm movements with a new cast or costume. |
 | `--example stack` | [Layered 2D](../kit/README.md#a-scene), 4 s | Replace the exhibit and keep the paw and gaze on a moving mark. |
 | `--example library` | [Illustrations in real depth](../kit/depth.md#a-walking-shot), 6.5 s | Change the route, foreground obstacle and camera. |
-| `--example pixel16` | [16-bit](../kit/README.md#16-bit-pixelts), 4 s | Move the jump, change the palette or replace the spark. The shutter is closed to keep the grid sharp. |
+| `--example pixel16` | [16-bit](../kit/README.md#16-bit-pixelts), 4 s | Move the jump, change the palette or replace the spark. The shutter is closed to keep the grid sharp. The timeline caps adaptive sampling at four. |
 
 ## Try one in a scratch project
 

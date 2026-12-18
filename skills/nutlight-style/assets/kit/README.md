@@ -834,6 +834,9 @@ When the director asks for the style in 16-bit (the skill's `references/16-bit.m
 scene draws with the kit as above, inside `P.layer`s, and each layer becomes pixel art on a grid, the way that
 hardware composed a frame. `hd: true` renders the same file in the kit's own look, to compare.
 Give this hop 4 seconds and set `shutter: 0` in the video's configuration for the grid.
+Setup gives this entry `maxSamples: 4`. Its adaptive render would otherwise repeat the
+same instant to check for motion. Remove that cap when opening the shutter or overlapping
+with a shot that needs more samples.
 The spark travels each frame. The turn and jump use held drawings. Keep the shade on the ground
 when lifting the sprite. In the HD view, which skips shade layers, paint the contact on the path.
 
