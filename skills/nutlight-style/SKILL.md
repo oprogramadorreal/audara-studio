@@ -39,7 +39,8 @@ it). The rest of that list still applies.
   the brief's message and keep building the picture.
 - **Setup.** After init, run `bun <nutlight-style>/scripts/setup.ts <project>`. It copies `assets/kit/`
   into `src/nutlight/` and `assets/references/` into `docs/style/nutlight/` without replacing edits.
-  Scenes import the local kit. See `assets/examples/README.md` for runnable examples.
+  Scenes import the local kit. See `assets/examples/README.md` for short starters on both stages
+  and full examples.
 - **Look.** First read `docs/style/nutlight/README.md`, the author's own description of the look and the
   motion, and look at the images that guide this video's settings. Then make two or three style frames of the
   key moment, built on the kit's Stage, rigs and squirrels, each a different idea of how to stage it. Compare

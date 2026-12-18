@@ -2984,7 +2984,8 @@ stayed the same. The taste comparison and long task evals stayed out.
 The director wanted the detail of the eight stills, the timing of an animated explainer and
 the same drawings in a world a camera could move through. In `skills/nutlight-style/assets/kit`
 the cast follows a moving mark. A comparison keeps both scenes playing. Rooms, landscapes
-and instruments come in parts to build other settings. `DepthStage` puts the illustrations in
+and instruments come in parts to build other settings. Setup can install the short scenes
+from the guides. `DepthStage` puts the illustrations in
 perspective. Turning the squirrels into models would have changed their appearance.
 
 In `assets/examples` a torch could cross an arm between good poses. A finger pad could enter

@@ -5,6 +5,9 @@ import path from 'node:path';
 
 type Cue = [scene: string, start: number, end: number, rehearse?: boolean];
 const examples = new Map<string, Cue[]>([
+  ['stack', [['stack', 0, 4]]],
+  ['library', [['library', 0, 6.5]]],
+  ['pixel16', [['pixel16', 0, 4]]],
   ['beacons', [['beacons', 0, 10, true]]],
   ['chimes', [['chimes', 0, 6, true]]],
   ['tram', [['tram', 0, 8, true]]],
@@ -82,9 +85,25 @@ if (id) {
   const video = 'videos/' + name;
   const dest = folder(video);
   if (existsSync(dest)) fail('Kept ' + video + '. The example needs a new video folder. Nothing written.');
-  const entry = 'examples/' + id;
-  copy(existsSync(path.join(import.meta.dir, '../assets', entry + '.ts')) ? entry + '.ts' : entry, video + '/scenes');
-  const info = { title: name, size: [1920, 1080], fps: 60, audio: null, duration: cues.at(-1)![2], bpm: 120 };
+  const guides = new Map([['stack', 'README.md'], ['library', 'depth.md'], ['pixel16', 'README.md']]);
+  const guide = guides.get(id);
+  if (guide) {
+    // The short guides double as runnable sources. Use the bundled
+    // page and require one complete scene, even if the order changes.
+    const page = readFileSync(path.join(import.meta.dir, '../assets/kit', guide), 'utf8');
+    const programs = [...page.matchAll(/^```ts\r?\n([\s\S]*?)^```\r?$/gm)]
+      .map(([, program]) => program!)
+      .filter(source => /^export default class (\w+) extends Scene\b/m.exec(source)?.[1]?.toLowerCase() === id);
+    if (programs.length !== 1) fail('Expected one ' + id + ' scene in ' + guide + '. Nothing written.');
+    writes.set(path.join(dest, 'scenes', id + '.ts'), programs[0]!);
+  } else {
+    const entry = 'examples/' + id;
+    copy(existsSync(path.join(import.meta.dir, '../assets', entry + '.ts')) ? entry + '.ts' : entry, video + '/scenes');
+  }
+  const info = {
+    title: name, size: [1920, 1080], fps: 60, audio: null, duration: cues.at(-1)![2], bpm: 120,
+    shutter: id === 'pixel16' ? 0 : undefined,
+  };
   writes.set(path.join(dest, 'video.json'), JSON.stringify(info, null, 2) + '\n');
   const lines = cues.map(
     ([scene, start, end, check]) => "    E('" + scene + "', " + start + ', ' + end + (check ? ', true' : '') + '),'

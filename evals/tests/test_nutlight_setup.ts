@@ -35,6 +35,9 @@ try {
   }
   assert.deepEqual(readdirSync(path.join(root, 'videos')), []);
   for (const [example, length, count] of [
+    ['stack', 4, 1],
+    ['library', 6.5, 1],
+    ['pixel16', 4, 1],
     ['beacons', 10, 1],
     ['chimes', 6, 1],
     ['tram', 8, 1],
@@ -52,7 +55,14 @@ try {
     for (const file of files) {
       const origin = existsSync(source) ? path.join(source, file) : source + '.ts';
       const copy = readFileSync(path.join(scenes, file));
-      assert.ok(copy.equals(readFileSync(origin)), file);
+      if (example === 'stack' || example === 'library' || example === 'pixel16') {
+        const guide = example === 'library' ? 'depth.md' : 'README.md';
+        const page = readFileSync(path.join(root, 'src/nutlight', guide), 'utf8').replaceAll('\r', '');
+        const program = copy.toString().replaceAll('\r', '');
+        assert.ok(page.includes('```ts\n' + program + '```'), file);
+        assert.ok(program.toLowerCase().includes('export default class ' + example + ' extends scene'));
+        assert.doesNotThrow(() => new Bun.Transpiler({ loader: 'ts' }).transformSync(program));
+      } else assert.ok(copy.equals(readFileSync(origin)), file);
       // A new palette has a home beside the painters that use it.
       if (file !== 'paint.ts')
         assert.doesNotMatch(copy.toString(), /['"`]#[\da-f]{3,8}['"`]/i, example + '/' + file + ' needs a named colour');
@@ -60,6 +70,7 @@ try {
     const video = await Bun.file(path.join(dir, 'video.json')).json();
     assert.equal(video.duration, length);
     assert.equal(video.fps, 60);
+    assert.equal(video.shutter, example === 'pixel16' ? 0 : undefined);
     const timeline = path.join(dir, 'timeline.ts');
     const cues = (await import(timeline)).default();
     assert.equal(cues.length, count);

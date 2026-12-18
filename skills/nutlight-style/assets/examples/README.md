@@ -3,12 +3,27 @@
 The examples are ordinary code-video scenes. They have no generator, downloaded art, sound or video dependency.
 Use them for the moving parts you need. Give each new story its own setting, action, characters and timing.
 
+## Start small
+
+The setup command can install the working scene from each guide, with a timeline and
+video settings. Each fits in one short file. Start there to test a new subject or move.
+
+| Use after the project path | Source | What to change |
+|---|---|---|
+| `--example stack` | [Layered 2D](../kit/README.md#a-scene), 4 s | Replace the exhibit and keep the paw and gaze on a moving mark. |
+| `--example library` | [Illustrations in real depth](../kit/depth.md#a-walking-shot), 6.5 s | Change the route, foreground obstacle and camera. |
+| `--example pixel16` | [16-bit](../kit/README.md#16-bit-pixelts), 4 s | Move the jump, change the palette or replace the spark. The shutter is closed to keep the grid sharp. |
+
 ## Try one in a scratch project
 
-From the folder that contains both skills, with a fresh path in place of `study`, run
+From the folder that contains both skills, choose the setup and verify lines for the
+examples you need. Use a fresh path in place of `study`.
 
 ```sh
 bun code-video/scripts/init.ts study
+bun nutlight-style/scripts/setup.ts study --example stack
+bun nutlight-style/scripts/setup.ts study --example library
+bun nutlight-style/scripts/setup.ts study --example pixel16
 bun nutlight-style/scripts/setup.ts study --example beacons
 bun nutlight-style/scripts/setup.ts study --example relay
 bun nutlight-style/scripts/setup.ts study --example post
@@ -17,6 +32,9 @@ bun nutlight-style/scripts/setup.ts study --example chimes
 bun nutlight-style/scripts/setup.ts study --example tram
 cd study
 bun run check
+bun scripts/render.ts verify --video nutlight-stack
+bun scripts/render.ts verify --video nutlight-library
+bun scripts/render.ts verify --video nutlight-pixel16
 bun scripts/render.ts verify --video nutlight-beacons
 bun scripts/render.ts verify --video nutlight-relay
 bun scripts/render.ts verify --video nutlight-post

@@ -641,7 +641,8 @@ refusal; and init's AGENTS.md speaking of drafts only when the project's shot.ts
 one (a recipe with a byte-order mark too), of the finals at the render's `--scale`, and of render.ts's refusal
 only when it has it. `ONLY=<regex>` runs the checks whose names match.
 `bun evals/tests/test_nutlight_setup.ts` checks the project copy, the example timelines and the
-refusal to write over a local change. It checks the imported painters as well as each entry point.
+refusal to write over a local change. It checks the imported painters, the code taken from
+the guides and the shutter on the 16-bit scene.
 For a clean run of those timelines in the engine, see
 [the example commands](../skills/nutlight-style/assets/examples/README.md).
 

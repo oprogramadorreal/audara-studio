@@ -854,6 +854,9 @@ the user's own library. They wanted it repeatable without a session reading the 
   `docs/style/nutlight/`, and writes `docs/STYLE.md` from the style template. The style's defaults sit on a
   "From: Nutlight style" line apart from the director's Decisions, so a later note can overrule a default
   but never the other way round.
+  A scratch project can start with the short scene in the guide for either stage or for
+  pixel art. Setup takes the code directly from the guide so an example run exercises what
+  the reader will copy. A full production scene has more moving parts than a first test needs.
 - **What defines it, and what stays open.** Fixed: the construction (geometry, no outlines, soft gradients),
   the squirrels' design, light with a source and three planes, ideas acted out, words in the world, living
   motion, transitions through the world, a library-first score. Since the director named it, the Avoid
