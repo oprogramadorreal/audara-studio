@@ -1191,6 +1191,66 @@ try {
     }
     if (released !== 1) throw Error('Cord release count ' + released);
   });
+  // Scaled glazes at exactly the same depth. A rounding difference
+  // in the sort key used to reverse their colours during a pan.
+  const order = await page.evaluate(async () => {
+    const T = await import('/@id/three');
+    const N = await import('/src/nutlight/index.ts');
+    const renderer = new T.WebGLRenderer();
+    renderer.autoClear = false;
+    const out = new T.WebGLRenderTarget(128, 72);
+    const st = new N.DepthStage({ renderer, W: 1920, H: 1080, params: {}, id: 'veils' }, N.rig('city'));
+    try {
+      const panel = (col, facing) => st.place(N.bake(32, 32, c => {
+        c.globalAlpha = .54;
+        c.fillStyle = col;
+        c.fillRect(0, 0, 32, 32);
+      }), 2, [0, 0, 0], { facing, soft: true });
+      const pixel = new Uint8Array(4);
+      const errors = [];
+      for (const facing of ['fixed', 'upright', 'camera']) {
+        const p = new T.Group(), red = panel('#ff0000', facing), blue = panel('#0000ff', facing);
+        if (facing === 'fixed') {
+          st.world.add(p);
+          p.add(red, blue);
+        }
+        for (const dz of [0, -1e-7, 1e-7]) {
+          let swaps = 0;
+          for (let i = 0; i < 240; i++) {
+            const t = i * Math.PI / 120;
+            const d = new T.Vector3(2.9 * Math.cos(t), .73, 1.1 * Math.sin(t));
+            st.view([d.x + 1.7 * Math.sin(t), 2.1, d.z + 4.6], d);
+            red.position.set(0, .37 * Math.sin(t), 0);
+            blue.position.set(0, .28 * Math.cos(t), dz);
+            blue.scale.setScalar(1.61 + .48 * Math.sin(t * 4));
+            if (facing === 'fixed') {
+              p.position.copy(d);
+              p.rotation.set(.09 * Math.cos(2 * t), .28 * Math.sin(t), .12 * t);
+              red.position.x = .42 * Math.cos(3 * t);
+              blue.position.x = .32 * Math.sin(t);
+            } else {
+              for (const layer of [red, blue]) layer.position.applyQuaternion(layer.quaternion).add(d);
+            }
+            st.begin(out);
+            st.clear('#000000');
+            st.show();
+            st.end();
+            renderer.readRenderTargetPixels(out, 64, 36, 1, 1, pixel);
+            const last = dz < 0 ? 0 : 2;
+            if (pixel[last] - pixel[2 - last] < 40) swaps++;
+          }
+          errors.push(swaps);
+        }
+        red.visible = blue.visible = false;
+      }
+      return errors;
+    } finally {
+      st.dispose();
+      out.dispose();
+      renderer.dispose();
+    }
+  });
+  assert.deepEqual(order, Array(9).fill(0), 'Coplanar blend or true depth order');
   // Tint premultiplied ink and its reflection. Even through dense
   // red air, half the blue backdrop should survive a half-covered card.
   await page.evaluate(async () => {

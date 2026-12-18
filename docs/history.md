@@ -2997,6 +2997,8 @@ A painted reflection missed a turning wheel. A moving reflection can now share
 ripples with nearby drawings on the same water.
 On the approach, a rope flickered against its fitting and nearly vanished along
 the line of sight. A painted strip can now keep its width between two moving marks.
+At the other end of the shot a trail of steam exposed two washes changing places
+on the same plane. Their blend now follows the drawing order through the move.
 
 In `assets/examples` a torch could cross an arm between good poses. A finger pad could enter
 a moving switch while its tip stayed on the mark. The kit checks the path and can align a hand

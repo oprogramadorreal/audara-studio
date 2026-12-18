@@ -719,6 +719,8 @@ the new drawing, the count of texture releases and the remaining texels. It repe
 cleanup on a group of illustrations.
 A hanging strip uses two moving sockets. A full orbit checks its paint and width on both
 sides of the centre line. A solid on either side checks which drawing covers the other.
+Moving washes of two colours check the blend on a common plane, then with one just ahead
+of the other. The test uses drawings in a group, upright and facing the camera.
 The 16-bit test compares a palette and the grid before enlargement at two output
 scales and checks the neighbouring scene still bakes at full resolution. It also follows the
 smile across all 25 offsets within a five-unit block on the cast sheet. In a hop, two

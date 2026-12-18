@@ -161,12 +161,19 @@ function skin(arts: Art[]) {
 // its radius by the same amount. The mesh, sockets and depth stay put.
 type Ordered = Piece & { boundingSphere?: THREE.Sphere };
 class PaperOrder {
+  // Sort keys for ink in the same plane should tie. A different
+  // offset or scale can leave a few bits after a transform and reverse
+  // the mix. Favour later drawings within rounding error, just as
+  // Three does on an exact tie. Move only the sorting sphere.
+  private origin = 0;
+  private unit = 0;
   private height = 0;
   private z = new THREE.Vector3();
   private axis = new THREE.Vector3();
   private transpose = new THREE.Matrix3();
   private correction(piece: THREE.Mesh, x: number, y: number, z: number) {
     if (piece.geometry.type !== 'PlaneGeometry') return 0;
+    const tie = (piece.id - this.origin) * this.unit;
     const e = piece.matrixWorld.elements;
     const ny = e[2] * e[4] - e[0] * e[6];
     const nx = e[1] * e[6] - e[2] * e[5],
@@ -182,15 +189,18 @@ class PaperOrder {
       const norm = lateral + ny * ny;
       if (!norm) return 0;
       const d = (dx * nx + dy * ny + dz * nz) / norm;
-      return (dx - d * nx) * this.z.x + (dy - d * ny) * this.z.y + (dz - d * nz) * this.z.z;
+      return (dx - d * nx) * this.z.x + (dy - d * ny) * this.z.y + (dz - d * nz) * this.z.z + tie;
     }
-    if (!ny) return (this.height - y) * this.z.y;
+    if (!ny) return (this.height - y) * this.z.y + tie;
     // Intersect the sloping sheet with the same horizontal plane.
     // Fade this correction toward zero as a sheet lies flat.
     const tilt = this.z.y * lateral - ny * (this.z.x * nx + this.z.z * nz);
-    return ((this.height - y) * tilt) / Math.max(lateral, 0.25 * ny * ny);
+    return ((this.height - y) * tilt) / Math.max(lateral, 0.25 * ny * ny) + tie;
   }
-  set(eye: THREE.Camera, height: number, singles: Set<Ordered>) {
+  set(eye: THREE.PerspectiveCamera, height: number, singles: Set<Ordered>) {
+    const m = eye.matrixWorld.elements;
+    this.origin = eye.id;
+    this.unit = 16 * Number.EPSILON * Math.max(eye.far, Math.abs(m[12]), Math.abs(m[13]), Math.abs(m[14]));
     this.height = height;
     this.z.setFromMatrixColumn(eye.matrixWorld, 2);
     for (const piece of singles) {
@@ -499,7 +509,7 @@ export class DepthStage extends Stage {
     piece.renderOrder = o.order ?? (o.backdrop ? -30 : face === 'ground' ? -20 : 0);
     piece.castShadow = o.castShadow ?? (face !== 'ground' && !o.soft && !o.backdrop);
     this.world.add(piece);
-    if (face !== 'ground' && face !== 'camera' && !o.backdrop) this.singles.add(piece);
+    if (face !== 'ground' && !o.backdrop) this.singles.add(piece);
     return piece;
   }
   /** Wrap a distant painting around the camera. Give its horizontal

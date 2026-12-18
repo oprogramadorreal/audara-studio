@@ -239,6 +239,10 @@ export default class Library extends Scene {
   repeats one design seven times on one surface. Match the paint at x = 0 and 580.
   Give `place` the full width, e.g. `7 * 3.4`. For paving, pass `[columns, rows]` in place of
   the count. Leave space in the drawing for soft edges on sides that don't repeat.
+  Give two translucent washes (`soft: true`) on the same pane the same group, plane and
+  `order`. Create the one you want on top last. With separate panes keep a real gap so
+  the nearer wash comes last. For opaque drawings, combine the paint or leave space.
+  Two solid surfaces that coincide can flicker where they compete for the same depth.
   For a hand that wraps a prop, draw the layers in
   one card. Depth order alone can't check an elbow against a table.
 - Batch many solid copies once with `st.batch(pieces, [visitor])`. Use one texture (`N.pack` for
