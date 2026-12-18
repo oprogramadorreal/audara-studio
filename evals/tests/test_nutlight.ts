@@ -157,6 +157,47 @@ const close = (actual: number, expected: number, tol = 1e-6) =>
     close(opts.alpha,.56);
   }
   const {Exhibit} = await import(path.join(dir, 'kit/exhibit.ts'));
+  // A side cube used to turn into the central one. Collect the actual
+  // projected faces between glows. The centres vary linearly with spread
+  // and the full turn sweeps the widest corners through the frame.
+  const cloud = new Exhibit(rig('hub'), { kind: 'cubes' });
+  for (let j = 0; j < 180; j++)
+    for (const spread of [0, 0.5, 1]) {
+      const boxes = [];
+      let points;
+      cloud.draw(
+        {
+          rect() {},
+          line() {},
+          sprite() {},
+          glow() {
+            points = undefined;
+          },
+          poly(face) {
+            if (!points) {
+              points = [];
+              boxes.push(points);
+            }
+            points.push(...face);
+          },
+        },
+        0,
+        0,
+        j * 0.117,
+        { angle: (j * Math.PI) / 180, spread }
+      );
+      assert.equal(boxes.length, 9);
+      const limits = boxes.map((ps) => {
+        const x = ps.map((p) => p[0]),
+          y = ps.map((p) => p[1]);
+        return [Math.min(...x), Math.max(...x), Math.min(...y), Math.max(...y)];
+      });
+      for (const [i, [l, r, top, bottom]] of limits.entries()) {
+        assert.ok(l > -191 && r < 191 && top > -261 && bottom < 178, 'in the housing');
+        for (const [a, b, c, d] of limits.slice(0, i))
+          assert.ok(Math.max(l - b, a - r, top - d, c - bottom) > 4, 'crossing cubes');
+      }
+    }
   const art = {w: 48,h: 90};
   const ex = new Exhibit(rig('hub'), {layers:[{art,x:12,y:33,travel:-52,scale:1.25}]});
   assert.throws(()=>ex.point(1,0,0),/layer/);

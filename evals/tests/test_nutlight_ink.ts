@@ -109,6 +109,52 @@ try {
   });
   assert.equal(quaySeam.calls, 3);
   assert.ok(quaySeam.low > 20, 'daylight under the curved rim of a quay');
+  // Spread shifts the boards vertically by linear interpolation.
+  // The two endpoint gaps therefore cover all intermediate positions.
+  const boardGap = await page.evaluate(async () => {
+    const { Exhibit, rig } = await import('/src/nutlight/index.ts');
+    let gap = Infinity;
+    for (const kind of ['processor', 'stack']) {
+      const parts = new Exhibit(rig('prize'), { kind, brass: true });
+      const edges = new Map();
+      for (const spread of [0, 1]) {
+        const bounds = [];
+        parts.draw(
+          {
+            glow() {},
+            rect() {},
+            sprite(art, x, y) {
+              if (!edges.has(art)) {
+                const cv = art.tex.image;
+                const data = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+                let first = Infinity,
+                  last = -Infinity;
+                for (let q = 3; q < data.length; q += 4)
+                  if (data[q] >= 96) {
+                    const row = Math.floor(q / 4 / cv.width);
+                    first = Math.min(first, row);
+                    last = Math.max(last, row);
+                  }
+                const step = (art.h + art.pad * 2) / (cv.height * art.v1);
+                const offset = art.h * art.ay + art.pad;
+                edges.set(art, [first * step - offset, (last + 1) * step - offset]);
+              }
+              bounds.push(edges.get(art).map((v) => v + y));
+            },
+          },
+          0,
+          0,
+          0,
+          { spread }
+        );
+        bounds.sort((a, b) => a[0] - b[0]);
+        if (bounds.length !== 6) throw Error('incomplete exhibit');
+        for (let i = 1; i < bounds.length; i++) gap = Math.min(gap, bounds[i][0] - bounds[i - 1][1]);
+      }
+    }
+    return gap;
+  });
+  assert.ok(boardGap > 3 && Number.isFinite(boardGap), 'board or pin touched its neighbour');
   const packed = await page.evaluate(async () => {
     const { pack, rig, paintCabinet } = await import('/src/nutlight/index.ts');
     const colors = ['#ff0099', '#1ac87d', '#1156af'];

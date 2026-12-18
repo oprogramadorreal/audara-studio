@@ -43,18 +43,21 @@ export interface ExhibitFrame extends DrawOpts {
 
 const UPPER = -308,
   LOWER = 221;
+// For any yaw a cube fits inside a half-diagonal horizontally.
+// At pitch .32 its half-height is under .701 x size. Allow another
+// 8 for each moving centre on either side of the gap.
 const CUBES = [
   [-126, -136, 34],
   [113, -84, 33],
-  [-66, 88, 31],
-  [97, 111, 37],
+  [-73, 110, 31],
+  [97, 113, 37],
   [13, -184, 62],
-  [-103, 23, 47],
+  [-119, 13, 47],
   [112, -8, 36],
-  [3, 149, 52],
+  [6, 128, 49],
   [0, 0, 95],
 ] as const;
-const boardRise = (i: number, spread: number) => [-165 - 35 * spread, -83 - 17 * spread, 96 + 34 * spread][i]!;
+const boardRise = (i: number, spread: number) => [-165 - 26 * spread, -85 - 17 * spread, 96 + 34 * spread][i]!;
 
 /** Lathed bearing with a recessed lamp and a double crown of contacts.
  * The open end is centred at the origin. */
@@ -232,10 +235,10 @@ export class Exhibit {
       // between the pins even at the narrowest spacing.
       this.layers = (
         [
-          [262, -0.126, -90, -31],
-          [177, -0.067, -45, -10],
-          [282, -0.086, 12, 7],
-          [300, 0.119, 92, 32],
+          [262, -0.126, -131, -26],
+          [177, -0.067, -65, -10],
+          [282, -0.086, 10, 7],
+          [300, 0.119, 85, 28],
         ] as const
       ).map(([size, pitch, y, travel]) => {
         const art = bakeAt(
@@ -369,7 +372,7 @@ export class Exhibit {
     } else {
       let j = 0;
       for (const [u, v, size] of CUBES) {
-        const xx = u * (0.83 + spread * 0.36),
+        const xx = u * (0.94 + spread * 0.28),
           yy = v * (0.95 + 0.09 * spread) + (v ? 8 * Math.sin(t * 0.93 + j) : 0);
         guide(xx, UPPER, yy, j, size > 60 ? 2.4 : 1.3);
         if (size > 60) guide(xx, yy, LOWER, j, 1.6);
