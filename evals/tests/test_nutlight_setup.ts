@@ -39,6 +39,7 @@ try {
     ['library', 6.5, 1],
     ['pixel16', 4, 1],
     ['beacons', 10, 1],
+    ['gestures', 6, 1],
     ['chimes', 6, 1],
     ['tram', 8, 1],
     ['relay', 19.6, 3],
@@ -78,6 +79,7 @@ try {
     assert.equal(cues.at(-1).end, length);
     for (const cue of cues) {
       assert.ok(cue.file.endsWith('/scenes/' + cue.id + '.ts'));
+      if (example === 'gestures') assert.equal(cue.params.rehearse, true);
       assert.ok(existsSync(path.join(dir, 'scenes', cue.id + '.ts')));
     }
     writeFileSync(timeline, 'custom');

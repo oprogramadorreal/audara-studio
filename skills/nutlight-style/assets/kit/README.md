@@ -279,6 +279,9 @@ c.restore()
   towards the viewer. A rising arm opens at the elbow after the shoulder moves. Breathing
   and follow-through stop at a straight elbow. Keep the arm fields when adding an offset,
   e.g. `armN: { ...p.armN, sh: p.armN.sh + .08 }`, so the offset travels with the swing.
+- For a moving cast check, run setup with `--example gestures` in a scratch project.
+  The six panels share the same poses between rehearsal and rendering. Try a costume on
+  the crossing wrists, a moving reach or a full extension before using it in a shot.
 - To cross both arms set `{ ...N.POSE.stand, foldArms: 1 }` in front view. The near paw rests
   on the opposite sleeve. The other hand tucks behind the elbow. At `0` both arms are free.
   Animate `foldArms` with `poseKeys`, or pass linear progress, e.g. `N.clamp((t - 1) / .92)`.

@@ -2995,6 +2995,7 @@ fold and a wave exposed joins at the wrist and scallops in the shadow. The silho
 and contact guides now follow the bend into the hand. Updating textures cost more than painting
 the cast in a busy shot. The kit shares accelerated surfaces and sizes the drawings to the shot.
 The action can pause on a shared grip or a switch while the characters keep reacting.
+A moving cast sheet tries six gestures and checks the contacts between frames.
 On the 16-bit sheet a smile could shrink to a dot. Its line now follows the grid size.
 Existing projects keep their own copy. The style direction stayed the same. The live model
 comparisons and long task runs stayed out.

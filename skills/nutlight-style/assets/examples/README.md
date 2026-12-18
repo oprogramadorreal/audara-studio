@@ -5,11 +5,12 @@ Use them for the moving parts you need. Give each new story its own setting, act
 
 ## Start small
 
-The setup command can install the working scene from each guide, with a timeline and
-video settings. Each fits in one short file. Start there to test a new subject or move.
+Each of these scenes fits in one file. Setup installs the scene, timeline and video
+settings together. Start here to test a new subject or move.
 
 | Use after the project path | Source | What to change |
 |---|---|---|
+| `--example gestures` | [Acting sheet](gestures.ts), 6 s | Try six arm movements with a new cast or costume. |
 | `--example stack` | [Layered 2D](../kit/README.md#a-scene), 4 s | Replace the exhibit and keep the paw and gaze on a moving mark. |
 | `--example library` | [Illustrations in real depth](../kit/depth.md#a-walking-shot), 6.5 s | Change the route, foreground obstacle and camera. |
 | `--example pixel16` | [16-bit](../kit/README.md#16-bit-pixelts), 4 s | Move the jump, change the palette or replace the spark. The shutter is closed to keep the grid sharp. |
@@ -24,6 +25,7 @@ bun code-video/scripts/init.ts study
 bun nutlight-style/scripts/setup.ts study --example stack
 bun nutlight-style/scripts/setup.ts study --example library
 bun nutlight-style/scripts/setup.ts study --example pixel16
+bun nutlight-style/scripts/setup.ts study --example gestures
 bun nutlight-style/scripts/setup.ts study --example beacons
 bun nutlight-style/scripts/setup.ts study --example relay
 bun nutlight-style/scripts/setup.ts study --example post
@@ -35,6 +37,7 @@ bun run check
 bun scripts/render.ts verify --video nutlight-stack
 bun scripts/render.ts verify --video nutlight-library
 bun scripts/render.ts verify --video nutlight-pixel16
+bun scripts/render.ts verify --video nutlight-gestures
 bun scripts/render.ts verify --video nutlight-beacons
 bun scripts/render.ts verify --video nutlight-relay
 bun scripts/render.ts verify --video nutlight-post
@@ -56,6 +59,14 @@ Setup adds no video unless asked. It leaves a different local copy or a pre-exis
 An example's `.ts` files go together under `videos/<id>/scenes/`.
 
 ## Find the part to reuse
+
+- **gestures.ts** runs six acting tests for six seconds. Change a cast member or its gear,
+  then preview the whole sheet. Each panel puts the feet at `[0,0]` in its own camera.
+  The top row takes the elbow through a deep bend and extension, waves on both sides
+  and points toward a moving light. The lower row presses a moving switch, tilts a tablet
+  with both paws and folds the arms. The pose functions run in rehearsal too. Check the
+  visible edge of each sleeve as the forearm turns, especially under the chin and around
+  the tablet. Keep the gripping hands on opposite ends as you change the angle.
 
 - **wind/breeze.ts** opens on a hillside. A gust bends the flowers and reaches the wheel as
   the character lifts it. A paw holds the handle and a blink lands on the lift.

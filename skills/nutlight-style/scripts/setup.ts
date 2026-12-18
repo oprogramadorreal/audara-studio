@@ -9,6 +9,7 @@ const examples = new Map<string, Cue[]>([
   ['library', [['library', 0, 6.5]]],
   ['pixel16', [['pixel16', 0, 4]]],
   ['beacons', [['beacons', 0, 10, true]]],
+  ['gestures', [['gestures', 0, 6, true]]],
   ['chimes', [['chimes', 0, 6, true]]],
   ['tram', [['tram', 0, 8, true]]],
   ['post', [['mail', 0, 12, true]]],

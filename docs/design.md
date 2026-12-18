@@ -857,6 +857,9 @@ the user's own library. They wanted it repeatable without a session reading the 
   A scratch project can start with the short scene in the guide for either stage or for
   pixel art. Setup takes the code directly from the guide so an example run exercises what
   the reader will copy. A full production scene has more moving parts than a first test needs.
+  A separate acting sheet shows six gestures. Changing the costume there tests a free arm,
+  a fold and both grips without the surrounding set. Looking down at a tablet changed the
+  clearance beneath the chin, so rehearsal checks the final nod along with the grip.
 - **What defines it, and what stays open.** Fixed: the construction (geometry, no outlines, soft gradients),
   the squirrels' design, light with a source and three planes, ideas acted out, words in the world, living
   motion, transitions through the world, a library-first score. Since the director named it, the Avoid

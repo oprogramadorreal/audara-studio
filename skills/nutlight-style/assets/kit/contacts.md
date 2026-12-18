@@ -271,6 +271,9 @@ for a second hand, `lead` to stagger the approach and `otherVia` for a different
 at the target. Use `prop.point(offset)` to move a light with it and `prop.edge(offset, normal)`
 to guide another touch. For a free carry, `chin:{point:[0,-68]}` can lower a prop whose top
 is 68 units above the handle. Keep the base on its support while it rests there.
+Call `watch` before `grasp` so the chin check includes the nod. Recheck on the final
+pose with `actor.faceGap(...origin, pose, prop.edge([0,-68]), opts)`. Compare it with the
+requested gap times the actor scale. The `gestures` example does this on a turning tablet.
 
 In space, bring a free `st.place` drawing and the cutout into the same plane at pickup.
 `st.take(piece, card)` returns an Attachment to use as `at`. It checks alignment and supplies
