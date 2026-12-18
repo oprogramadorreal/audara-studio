@@ -287,7 +287,7 @@ export class Stage implements ArtOwner {
   private renderer: THREE.WebGLRenderer;
   private fsi = 0; private fri = 0;
   private si = 0; private mi = 0; private ri = 0; private li = 0; private fi = 0; private fli = 0;
-  private cur: { kind: 'sprite'; b: SpriteBatch; tex: THREE.Texture } | { kind: 'mark'; b: MarkBatch | null; lb: MarkBatch | null; L: [number, number] } | { kind: 'ribbon'; b: RibbonBatch } | null = null;
+  private cur: { kind: 'sprite'; b: SpriteBatch; tex: THREE.Texture; srcMode: number } | { kind: 'mark'; b: MarkBatch | null; lb: MarkBatch | null; L: [number, number] } | { kind: 'ribbon'; b: RibbonBatch } | null = null;
   /** the marks waiting in a run that holds landing light (landBatch), nine numbers each: the box on screen (x0, y0,
    * x1, y1), a glow's centre and its sharpness over its radius squared (0: a shape with an edge), the brightest value
    * it draws, and the landed light counted over it so far; `rn` of them, `rfull` when one more did not fit */
@@ -564,8 +564,8 @@ export class Stage implements ArtOwner {
     const arc = Math.max(0, o.arc ?? 0);
     grab.u.arc!.value = arc * stretch / h;
     grab.u.size!.value.set(...targetSize(this.out));
-    grab.render(this.renderer, strip);
-    grab.u.source!.value = null;
+    try { grab.render(this.renderer, strip); }
+    finally { grab.u.source!.value = null; }
     const mid = (dy - arc * s) / 2, radius = (dy + arc * s) / 2;
     glaze.place(cx - si * mid, cy + co * mid, [ux, uy], [-si * radius, co * radius]);
     glaze.u.arc!.value = arc / h;
@@ -574,8 +574,8 @@ export class Stage implements ArtOwner {
     glaze.u.blur!.value = (o.blur ?? 3) * this.paintScale;
     glaze.u.water!.value.set(o.waterTime ?? 0, o.waterTime === undefined ? 0 : w, h, 1 / w);
     glaze.u.clip!.value.set(...this.clipOf(o));
-    glaze.render(this.renderer, this.out);
-    glaze.u.strip!.value = null;
+    try { glaze.render(this.renderer, this.out); }
+    finally { glaze.u.strip!.value = null; }
   }
 
   // ---- the camera ---------------------------------------------------------------------------------------------
@@ -694,7 +694,15 @@ export class Stage implements ArtOwner {
     this.sync();
     const c = this.cur;
     if (!c || !this.out) { this.cur = null; return; }
-    if (c.kind === 'sprite') { const l = this.look, n = airNight(l); c.b.setHaze(airTop(l), l.haze, H, AIR_KEEPS * n, n, AIR_FAR); c.b.flush(this.renderer, this.out); }
+    if (c.kind === 'sprite') {
+      const l = this.look, n = airNight(l);
+      c.b.setHaze(airTop(l), l.haze, H, AIR_KEEPS * n, n, AIR_FAR);
+      // A pooled material outlives the scene. Bind only while drawing,
+      // including when we promote a short batch to a longer one.
+      c.b.setTexture(c.tex, c.srcMode);
+      try { c.b.flush(this.renderer, this.out); }
+      finally { c.b.mat.uniforms.tex!.value = null; }
+    }
     else if (c.kind === 'mark') {
       // (a run's landing light first: it multiplies what was there before the run, then the run's marks go over it)
       if (c.lb) { c.lb.setLight(c.L); c.lb.flush(this.renderer, this.out); }
@@ -706,26 +714,28 @@ export class Stage implements ArtOwner {
   }
   private spriteBatch(tex: THREE.Texture, srcMode: number): SpriteBatch {
     const c = this.cur;
-    if (c && c.kind === 'sprite' && c.tex === tex) {
+    if (c && c.kind === 'sprite' && c.tex === tex && c.srcMode === srcMode) {
       if (!c.b.full) return c.b;
       if (c.b.capacity === FEW_SPRITES) {
         const big = POOLS.sprites[this.si] ??= new SpriteBatch(1024);
         this.si++; this.fsi--;
         big.take(c.b);
-        big.setTexture(tex, srcMode);
         return (c.b = big);
       }
     }
     this.flush();
     const b = POOLS.fewSprites[this.fsi] ??= new SpriteBatch(FEW_SPRITES);
     this.fsi++;
-    b.setTexture(tex, srcMode);
-    this.cur = { kind: 'sprite', b, tex };
+    // A preview edit can interrupt the previous frame before end().
+    // Open each run empty even if it last belonged to another scene.
+    b.count = 0;
+    this.cur = { kind: 'sprite', b, tex, srcMode };
     return b;
   }
   private shortMarks() {
     const b = POOLS.few[this.fi] ??= new MarkBatch(RUN_FEW);
     this.fi++;
+    b.count = 0;
     return b;
   }
   private markBatch(): MarkBatch {
@@ -768,6 +778,7 @@ export class Stage implements ArtOwner {
     this.flush();
     const lb = POOLS.fewLands[this.fli] ?? (POOLS.fewLands[this.fli] = new MarkBatch(RUN_FEW, true));
     this.fli++;
+    lb.count = 0;
     this.cur = { kind: 'mark', b: null, lb, L: [Lx, Ly] };
     return lb;
   }
@@ -836,6 +847,7 @@ export class Stage implements ArtOwner {
       b = POOLS.fewRibs[this.fri] ??= new RibbonBatch(FEW_RIBS);
       this.fri++;
     }
+    b.nv = b.ni = 0;
     this.cur = { kind: 'ribbon', b };
     return b;
   }
@@ -1278,7 +1290,8 @@ export class Stage implements ArtOwner {
     u.inside!.value = m.keep === 'inside' ? 1 : 0; u.feather!.value = Math.max(0.5, m.feather ?? 2);
     u.invW!.value = 1 / W; u.invHh!.value = 1 / H;
     p.place(W / 2, H / 2, [W / 2, 0], [0, H / 2]);
-    p.render(this.renderer, this.out);
+    try { p.render(this.renderer, this.out); }
+    finally { u.under!.value = null; }
   }
 
 }

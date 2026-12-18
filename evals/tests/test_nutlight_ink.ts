@@ -795,6 +795,69 @@ try {
     return count;
   });
   assert.equal(band, 8);
+  // The first scene stopped mid-frame (for instance, a preview save
+  // during an edit). Its marks, sprite and ribbon share the pool used
+  // by the next scene. Only the right half ever gets a complete draw.
+  await page.evaluate(async () => {
+    const T = await import('/@id/three');
+    const N = await import('/src/nutlight/index.ts');
+    const renderer = new T.WebGLRenderer();
+    renderer.autoClear = false;
+    const out = new T.WebGLRenderTarget(256, 128);
+    const stage = (id) => new N.Stage({ renderer, W: 1920, H: 1080, id }, N.rig('hub'));
+    const failed = stage('failed'),
+      next = stage('after');
+    try {
+      const art = N.bake(48, 48, (c) => {
+        c.fillStyle = '#ff0000';
+        c.fillRect(0, 0, 48, 48);
+      });
+      const opts = { screen: true };
+      const pixel = new Uint8Array(4);
+      const red = (x) => {
+        renderer.readRenderTargetPixels(out, x, 64, 1, 1, pixel);
+        return pixel[0];
+      };
+      const stamp = (s, x) => s.sprite(art, x, 64, { ...opts, anchor: [0.5, 0.5] });
+      for (const draw of [
+        (s, x) => s.disc(x, 64, 23, '#ff0000', opts),
+        (s, x) =>
+          s.line(
+            [
+              [x, 35],
+              [x, 93],
+            ],
+            23,
+            '#ff0000',
+            opts
+          ),
+        stamp,
+      ]) {
+        failed.begin(out);
+        draw(failed, 64);
+        next.begin(out);
+        next.clear('#000000');
+        draw(next, 192);
+        next.end();
+        if (red(64) || red(192) < 240) throw Error('A shared buffer carried part of a failed frame into the next one');
+      }
+      // Force the sprite to change buffers. Neither pooled material
+      // should keep the scene's canvas alive after the draw.
+      next.begin(out);
+      stamp(next, 128);
+      const small = next.cur.b.mat.uniforms.tex;
+      for (let i = 1; i < 80; i++) stamp(next, 128);
+      const large = next.cur.b.mat.uniforms.tex;
+      next.end();
+      if (red(128) < 240 || small === large) throw Error('Sprite batch failed to grow');
+      if (small.value || large.value) throw Error('Sprite sheet retained');
+    } finally {
+      failed.dispose();
+      next.dispose();
+      out.dispose();
+      renderer.dispose();
+    }
+  });
   // Tint premultiplied ink and its reflection. Even through dense
   // red air, half the blue backdrop should survive a half-covered card.
   await page.evaluate(async () => {
