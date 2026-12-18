@@ -1002,7 +1002,19 @@ try {
     otherPlayer.dispose();
     buffer.dispose();
     side.dispose();
+    // A 16-bit replacement can draw to choose its palette in init().
+    const ctx = { renderer, W: 1920, H: 1080, id: 'walk', params: {} };
+    const sheet = new N.Stage(ctx, N.rig('city'));
+    const pixel = new N.PixelStage(ctx, sheet);
+    pixel.extract(() => sheet.disc(960, 540, 130, '#ff0000'), 2);
+    const preparing = read(old);
+    sheet.dispose();
+    pixel.dispose();
     const next = frame();
+    next.build(() => {
+      next.build(() => read(next));
+      read(next);
+    });
     const during = read(old), early = releases;
     const other = old.texels;
     let late = 0;
@@ -1027,10 +1039,10 @@ try {
     fallback.dispose();
     out.dispose();
     renderer.dispose();
-    return { original, during, after, early, releases, middle, reclaimed, late, owner, drift: BUDGET.texels - base };
+    return { original, preparing, during, after, early, releases, middle, reclaimed, late, owner, drift: BUDGET.texels - base };
   });
   assert.deepEqual(swap, {
-    original: 255, during: 255, after: 255, early: 0, releases: 1,
+    original: 255, preparing: 255, during: 255, after: 255, early: 0, releases: 1,
     middle: 0, reclaimed: 1, late: 1, owner: true, drift: 0,
   });
 

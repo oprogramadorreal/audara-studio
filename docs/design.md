@@ -1076,7 +1076,8 @@ the user's own library. They wanted it repeatable without a session reading the 
   An edit can start building a replacement while the player is still drawing the old scene.
   Retiring the drawings in the new constructor emptied the set and could free a group twice.
   The scene releases them at the swap. A first draw retires an older stage with the same
-  entry in that player if its scene omitted cleanup. Painting after an async load can name
+  entry in that player if its scene omitted cleanup. Setup work such as drawing a palette
+  in 16-bit stays outside that handover. Painting after an async load can name
   the owner because other scenes may have drawn in between.
   The cast reserves the same slots even as it leaves the frame. Only a visible sprite needs
   fresh paint. Testing the corners of a turned drawing saves work on a tracking shot while

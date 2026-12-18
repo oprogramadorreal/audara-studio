@@ -969,6 +969,8 @@ Their canvases are reused and count toward the budget. Put `this.st.dispose()` i
 `await` in `init()`, give the next bakes to the right stage with a synchronous call such as
 `this.actor = this.st.build(() => new N.Squirrel(N.CAST.amber))`. Fields after the Stage,
 synchronous setup and the drawing between `begin` and `end` already have that owner.
+Wrap an offscreen `begin` … `end` in `init()` in `this.st.build(() => { … })` too.
+That keeps it separate from the first frame of playback. `PixelStage.extract` already does this.
 For a close-up, spend the extra resolution on export. For example, try
 `new Squirrel(CAST.amber, { res: this.ctx.export ? 1.9 : 1 })` and check the shot with `render.ts perf`.
 Take times from the words and beat grid. Keep frames independent of one another and of `Math.random`,

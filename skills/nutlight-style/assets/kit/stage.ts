@@ -317,6 +317,7 @@ export class Stage implements ArtOwner {
   pixelSpan = 0;
   protected disposed = false;
   private started = false;
+  private building = false;
   private warned = false;
   private readonly player: Player;
 
@@ -458,7 +459,10 @@ export class Stage implements ArtOwner {
    * Build the remaining art in one synchronous call here. */
   build<T>(paint: () => T) {
     if (this.disposed) throw Error('Stage already released');
-    return withArtOwner(this, paint);
+    const wasBuilding = this.building;
+    this.building = true;
+    try { return withArtOwner(this, paint); }
+    finally { this.building = wasBuilding; }
   }
   /** (called by bake / Atlas) a texture this stage's scene made */
   own(tex: THREE.Texture | THREE.WebGLRenderTarget, texels: number) {
@@ -506,10 +510,10 @@ export class Stage implements ArtOwner {
   /** Start a frame into `out`. Set `cam` (and `look`, if it changes) before or right after. */
   begin(out: THREE.WebGLRenderTarget, l?: Look) {
     if (this.disposed) throw Error('Stage already released');
-    if (!this.started) {
-      // Engine.reload keeps drawing the old scene until its replacement
-      // finishes init(). The first draw is a fallback for a scene with
-      // no dispose hook. A constructor can run much earlier than that.
+    if (!this.started && !this.building) {
+      // A first player frame also retires a scene with no dispose hook.
+      // An offscreen draw in build(), e.g. to find a 16-bit palette,
+      // can happen while Engine.reload is still showing the old scene.
       const { live } = this.player;
       const old = live.get(this.ctx.id);
       live.set(this.ctx.id, this);

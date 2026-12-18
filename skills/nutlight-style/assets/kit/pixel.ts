@@ -477,22 +477,24 @@ export class PixelStage {
    */
   extract(draw: () => void, n: number, o: { views?: Cam[]; pins?: readonly Col[]; gamma?: number; cover?: number } = {}): Palette {
     if (this.hd) return paletteOf([]);
-    const st = this.st, r = this.ctx.renderer, buf = new Uint8Array(this.gw * this.gh * 4);
-    const all: Uint8Array[] = [];
-    st.begin(this.full);
-    for (const v of o.views ?? [mkCam()]) {
-      st.cam = v;
-      st.target(this.full);
-      draw();
-      st.flush();
-      this.pixelize({ cover: o.cover }, 4);
-      r.readRenderTargetPixels(this.low, 0, 0, this.gw, this.gh, buf);
-      all.push(buf.slice());
-    }
-    st.end();
-    const bytes = new Uint8Array(all.length * buf.length);
-    all.forEach((a, i) => bytes.set(a, i * buf.length));
-    return choosePalette(bytes, n, o);
+    return this.st.build(() => {
+      const st = this.st, r = this.ctx.renderer, buf = new Uint8Array(this.gw * this.gh * 4);
+      const all: Uint8Array[] = [];
+      st.begin(this.full);
+      for (const v of o.views ?? [mkCam()]) {
+        st.cam = v;
+        st.target(this.full);
+        draw();
+        st.flush();
+        this.pixelize({ cover: o.cover }, 4);
+        r.readRenderTargetPixels(this.low, 0, 0, this.gw, this.gh, buf);
+        all.push(buf.slice());
+      }
+      st.end();
+      const bytes = new Uint8Array(all.length * buf.length);
+      all.forEach((a, i) => bytes.set(a, i * buf.length));
+      return choosePalette(bytes, n, o);
+    });
   }
 
   // ----------------------------------------------------------------------------------------------------------

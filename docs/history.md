@@ -3017,6 +3017,7 @@ caught a chest turning back for less than a millisecond. The rig now measures th
 a turn from its resting pose.
 The example with a closed shutter skips extra samples that gave the same file.
 A slow preview edit emptied a set and could release grouped scenery twice. The player
-now keeps the old drawing through the swap. A stage can claim art made after a wait.
+now keeps the old drawing through the swap, even while picking a new 16-bit palette.
+A stage can claim art made after a wait.
 Existing projects keep their own copy. The style direction stayed the same. The live model
 comparisons and long task runs stayed out.
