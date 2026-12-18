@@ -484,14 +484,35 @@ try {
   await page.evaluate(async () => {
     const N = await import('/src/nutlight/index.ts');
     const path = N.Path.through([{x:0,y:152},{x:173,y:66},{x:371,y:145},{x:538,y:28}]);
-    const rail = new N.Skyrail(N.rig('city'), path, {
+    const rig = N.rig('city');
+    const opts = {
       scale: u => .54 + .29 * u, ground: x => N.archY({x0:0,x1:538,y:267,rise:72}, x),
       piers: [{u:.21}, {u:.58}, {u:.82,base:252}]
-    });
+    };
+    const rail = new N.Skyrail(rig, path, opts);
+    // A signal travelling along the deck needs the same track,
+    // without the train or the survey for fitting carriages.
+    let samples = 0;
+    const deck = N.bakeTrack(rig, path, { ...opts, scale(u) { samples++; return opts.scale(u); } });
+    if (samples > path.pts.length + 80) throw Error('extra route survey for an empty deck');
+    // The thick section is at a real vertex between survey points.
+    // Measure that vertex when reserving the canvas, even without piers.
+    const span = new N.Path([{x:0,y:100},{x:117,y:100},{x:620,y:100}]);
+    const flare = N.bakeTrack(rig, span, { piers: 0, scale: u => Math.abs(u*620-117) < .01 ? 4 : 1 });
+    const c = flare.tex.image.getContext('2d');
+    const density = flare.tex.image.width * flare.u1 / (flare.w + 2*flare.pad);
+    if (c.getImageData((117+flare.ox+flare.pad)*density, (184+flare.oy+flare.pad)*density, 1, 1).data[3] < 240)
+      throw Error('high deck edge clipped');
     // Measure both edges of each foot against the bank. The last
     // pier stands on a level abutment instead of following the curve.
     rail.draw({sprite(a) {
       const image = a.tex.image, ctx = image.getContext('2d');
+      const other = deck.tex.image;
+      const pixels = canvas => canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+      const actual = pixels(image), expected = pixels(other);
+      if (a.ox !== deck.ox || a.oy !== deck.oy || image.width !== other.width ||
+          image.height !== other.height || actual.some((value, i) => value !== expected[i]))
+        throw Error('deck differs from the railway');
       const res = image.width * (a.u1-a.u0) / (a.w+2*a.pad);
       const ox = a.ox+a.pad, oy = a.oy+a.pad;
       const alpha = (x,y) => ctx.getImageData((x+ox)*res,(y+oy)*res,1,1).data[3];

@@ -1040,6 +1040,8 @@ the user's own library. They wanted it repeatable without a session reading the 
   pieces afterwards. The reference images stay guides. The kit builds the forms from geometry and colour.
   The light, section through a surface, rows of windows, foliage, moving reflections and clouds
   also work separately. This lets a new setting share the finish without redrawing a specific room.
+  A bridge can carry a moving signal or a train. Both use the same curve for the deck and
+  the load. Only a train needs the extra pictures and the distances between carriages.
 - **Keeping a move through a cut.** In a reference explainer the two halves of a comparison kept
   acting while the division moved across them. The scene on each side keeps its own camera and
   time. The boundary travels over the two views. Elsewhere, an object can lead the camera along

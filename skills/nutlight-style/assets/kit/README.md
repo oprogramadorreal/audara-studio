@@ -412,7 +412,13 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   foot to the top of `paintArches(c,R,deck)` at setup. Draw both at the same depth.
   An explicit `base` still gives that pier a level footing. `rail.carAt(t,options,i)` gives car
   `i`'s bottom centre (`x,y`), pose (`rot,sx,sy`) and `alpha`, or null off the line.
-  For tracking give it the same time and options as `draw`. The cab is 0. For the sky alone use
+  For tracking give it the same time and options as `draw`. The cab is 0.
+  For a bridge carrying a signal or a different kind of traffic, prepare
+  `deck = bakeTrack(R,route,{scale,ground,piers})`. This skips the train drawings and
+  carriage spacing. Draw `st.sprite(deck,0,0,{depth})` and put the load on that same
+  path and depth. For moving lights use
+  `drawTube(st,R,route,t,{depth,segments:'rail',packets:{n:6,speed:140}})`.
+  For the sky alone use
   `new Horizon(R,{horizon,sun,seed,res})` and `draw(st,t)`. Give the shore's y in drawing
   units here. The sun is `{x,y,r}` or `false`.
 - To bake a drawing and its reflection on water in one call use `paintWaterline(c,w,h,draw)`.

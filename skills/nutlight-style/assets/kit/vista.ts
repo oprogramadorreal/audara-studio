@@ -537,6 +537,169 @@ export interface TrainOpts {
   blur?: number;
 }
 
+export interface SkyrailOpts {
+  scale?: (u: number) => number;
+  /** A height or a bank in drawing coordinates. Sampled once at setup. */
+  ground?: number | ((x: number) => number);
+  res?: number;
+  /** Equal spacing, or anchors at fractions of the route with
+   * individual foot heights (base defaults to ground). */
+  piers?: number | readonly { u: number; base?: number }[];
+}
+
+function railScale(o: SkyrailOpts, u: number) {
+  const s = o.scale?.(u) ?? .16 + .84 * u * u;
+  if (!Number.isFinite(s)) throw Error('Give a finite rail scale');
+  return Math.max(.025, s);
+}
+
+/** A bridge following the route. Draw at (0, 0) with a train,
+ * light, cable or other load on the same path. */
+export function bakeTrack(R: Rig, route: Path, o: SkyrailOpts = {}): Art {
+  const k = R.c, L = route.len;
+  if (!(L > 0 && Number.isFinite(L))) throw Error('Give a track with finite length');
+  const piers = o.piers ?? 12;
+  const supports: readonly { u: number; base?: number }[] = typeof piers === 'number'
+    ? Array.from({ length: piers }, (_, i) => ({ u: (i + .5) / piers }))
+    : piers;
+  // Include the actual feet and deck heights. A short flared
+  // section can lie between two evenly spaced samples.
+  let widest = 1, x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  const measure = (u: number) => {
+    const s = railScale(o, u);
+    widest = Math.max(widest, s);
+    return s;
+  };
+  const stations = route.pts.map(({ x, y }, i) => {
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x);
+    y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    return measure(route.L[i]! / L);
+  });
+  const widths = supports.map(({ u }) => measure(u));
+  const joints: (V2 & { s: number })[] = [];
+  for (let u = 0; u < 1; ) {
+    const s = measure(u), p = route.atU(u);
+    joints.push({ s, x: p.x, y: p.y });
+    u += Math.max(12, 51 * s) / L;
+  }
+  const ground = o.ground ?? y1 + 100, m = widest * 64;
+  x0 -= m; x1 += m; y0 -= m;
+  const feet = supports.map(({ u, base = ground }, j) => {
+    const { x, y } = route.atU(u);
+    const s = widths[j]!, w = 14 * s;
+    if (typeof base === 'number') {
+      if (!Number.isFinite(base)) throw Error('Give a finite pier base');
+      return { x, y, s, w, base, high: base };
+    }
+    // Fit the whole sole against the bank. A single height at the
+    // centre leaves one corner in the air on a curved bridge.
+    const clip = new Path2D(), r = 1.45 * w, n = Math.ceil(r);
+    let high = Infinity, low = -Infinity, grade = 0, centre = 0;
+    clip.moveTo(x - 3 * w, y0);
+    for (let i = -n; i <= n; i++) {
+      const px = x + r * i / n, py = base(px);
+      if (!Number.isFinite(py)) throw Error('Skyrail needs a ground height at x=' + px);
+      if (i === -n) clip.lineTo(x - 3 * w, py);
+      if (i === 0) centre = py;
+      if (Math.abs(i) === n) grade += Math.sign(i) * py / (2 * r);
+      clip.lineTo(px, py);
+      if (i === n) clip.lineTo(x + 3 * w, py);
+      high = Math.min(high, py);
+      low = Math.max(low, py);
+    }
+    clip.lineTo(x + 3 * w, y0);
+    return { x, y, s, w, base: low, high, bank: { clip, centre, grade } };
+  });
+  for (const p of feet) y1 = Math.max(y1, p.base);
+  y1 += m;
+  return bakeAt(
+    x1 - x0,
+    y1 - y0,
+    -x0,
+    -y0,
+    (c) => {
+      // Bake against the same samples as the tyres. On a steep slope
+      // crop the column capitals under the rail.
+      const path = new Path2D();
+      for (const p of route.pts) path.lineTo(p.x, p.y);
+      const below = new Path2D(path);
+      below.lineTo(route.pts[route.pts.length - 1]!.x, y1);
+      below.lineTo(route.pts[0]!.x, y1);
+      c.save();
+      c.clip(below);
+      for (const { x, y, s, w, base, high, bank } of feet) {
+        if (base <= y) continue;
+        const footing = high > y + 48 * s;
+        if (footing) {
+          c.save();
+          c.transform(1, bank?.grade ?? 0, 0, 1, x, bank?.centre ?? base);
+          pool(c, 0, 0, w * 2.84, w * .32, k.structDeep, .63);
+          c.restore();
+        }
+        if (bank) { c.save(); c.clip(bank.clip); }
+        c.fillStyle = lgrad(c, x - w, 0, x + w, 0, [
+          [0, k.deckLit], [.33, k.deck], [.74, k.towerSide], [1, k.tower],
+        ]);
+        c.fillRect(x - w, y - 2 * w, 2 * w, base - y + 2 * w);
+        c.fillStyle = css(k.structDeep, .45);
+        c.fillRect(x - w * .51, y, .22 * w, base - y);
+        c.fillRect(x + w * .16, y, .11 * w, base - y);
+        for (let row = y + 56 * s; s > .16 && row < base - 9 * s; row += 82 * s) {
+          c.fillStyle = k.tower;
+          c.fillRect(x - w, row, 2 * w, 2.7 * s);
+          c.fillStyle = k.deckLit;
+          c.fillRect(x - w, row + 2 * s, 1.58 * w, 1.4 * s);
+        }
+        c.fillStyle = k.towerSide;
+        c.beginPath();
+        c.moveTo(x - 2.5 * w, y - 3 * w);
+        c.lineTo(x + 2.5 * w, y - 3 * w);
+        c.lineTo(x + w, Math.min(y + 46 * s, base));
+        c.lineTo(x - w, Math.min(y + 46 * s, base));
+        c.fill();
+        if (footing) {
+          const top = high - 11 * s;
+          c.fillStyle = k.tower;
+          c.fillRect(x - w * 1.45, top, w * 2.9, base - top);
+          c.fillStyle = k.towerEdge;
+          c.fillRect(x - w * 1.45, top, w * 2.9, 2 * s);
+        }
+        if (bank) c.restore();
+      }
+      c.restore();
+      for (const [a, b, color] of [
+        [0, 25, k.towerSide], [0, 19, k.deck], [0, 5, k.deckLit],
+        [0, 2.3, k.lampLight], [14, 15, k.towerEdge],
+      ] as const) {
+        const strip = new Path2D();
+        for (let i = 0; i < route.pts.length; i++) {
+          const p = route.pts[i]!;
+          strip.lineTo(p.x, p.y + a * stations[i]!);
+        }
+        for (let i = route.pts.length - 1; i >= 0; i--) {
+          const p = route.pts[i]!;
+          strip.lineTo(p.x, p.y + b * stations[i]!);
+        }
+        c.fillStyle = color;
+        c.fill(strip);
+      }
+      // Expansion joints along the outside of the deck.
+      for (const p of joints) {
+        const s = p.s;
+        c.fillStyle = css(k.structDeep, .65);
+        c.fillRect(p.x, p.y + 5 * s, 2 * s, 14 * s);
+        c.fillStyle = k.towerEdge;
+        c.fillRect(p.x, p.y + 6 * s, s, 10 * s);
+      }
+
+      c.lineWidth = 1;
+      c.strokeStyle = k.lampLight;
+      c.stroke(path);
+    },
+    { res: o.res ?? 1 }
+  );
+}
+
 /** A receding track. Measure its length in train-lengths as well as
  * pixels. That way the cars shrink, slow down and stay coupled together
  * on the far bend. The track and the cars share the same curve. */
@@ -550,20 +713,12 @@ export class Skyrail {
   constructor(
     private R: Rig,
     readonly route: Path,
-    o: {
-      scale?: (u: number) => number;
-      /** A height or a bank in drawing coordinates. Sampled once at setup. */
-      ground?: number | ((x: number) => number);
-      res?: number;
-      /** Equal spacing, or anchors at fractions of the route with
-       * individual foot heights (base defaults to ground). */
-      piers?: number | readonly { u: number; base?: number }[];
-    } = {}
+    o: SkyrailOpts = {}
   ) {
     const k = R.c,
       L = route.len;
-    this.scale = (u) => Math.max(0.025, o.scale?.(u) ?? 0.16 + 0.84 * u * u);
-    if (L <= 0) throw new Error('Skyrail needs a path with length');
+    this.scale = u => railScale(o, u);
+    this.track = bakeTrack(R, route, o);
     // Measure distance in car units as the view recedes. An inside
     // bend consumes height times angle at the roof. A chord across
     // a small turn loses about angle²/24 of its length. Account for
@@ -588,133 +743,6 @@ export class Skyrail {
       this.samples.push({ x, y: 0 });
       previous = angle;
     }
-    const m = 64 * Math.max(...this.samples.map((_, i) => this.scale(i / 256)), 1);
-    const xs = route.pts.map((p) => p.x),
-      ys = route.pts.map((p) => p.y);
-    const x0 = Math.min(...xs) - m,
-      y0 = Math.min(...ys) - m,
-      ground = o.ground ?? Math.max(...ys) + 100;
-    const piers = o.piers ?? 12;
-    const supports: readonly { u: number; base?: number }[] = typeof piers === 'number'
-      ? Array.from({ length: piers }, (_, i) => ({ u: (i + .5) / piers }))
-      : piers;
-    const feet = supports.map(({ u, base = ground }) => {
-      const { x, y } = route.atU(u);
-      const s = this.scale(u), w = 14 * s;
-      if (!(s > 0 && Number.isFinite(s))) throw Error('Give a finite pier scale');
-      if (typeof base === 'number') return { x, y, s, w, base, high: base };
-      // Fit the whole sole against the bank. A single height at the
-      // centre leaves one corner in the air on a curved bridge.
-      const clip = new Path2D(), r = 1.45 * w, n = Math.ceil(r);
-      let high = Infinity, low = -Infinity, grade = 0, centre = 0;
-      clip.moveTo(x - 3 * w, y0);
-      for (let i = -n; i <= n; i++) {
-        const px = x + r * i / n, py = base(px);
-        if (!Number.isFinite(py)) throw Error('Skyrail needs a ground height at x=' + px);
-        if (i === -n) clip.lineTo(x - 3 * w, py);
-        if (i === 0) centre = py;
-        if (Math.abs(i) === n) grade += Math.sign(i) * py / (2 * r);
-        clip.lineTo(px, py);
-        if (i === n) clip.lineTo(x + 3 * w, py);
-        high = Math.min(high, py);
-        low = Math.max(low, py);
-      }
-      clip.lineTo(x + 3 * w, y0);
-      return { x, y, s, w, base: low, high, bank: { clip, centre, grade } };
-    });
-    const x1 = Math.max(...xs) + m,
-      y1 = Math.max(...feet.map(p => p.base), ...ys) + m;
-    this.track = bakeAt(
-      x1 - x0,
-      y1 - y0,
-      -x0,
-      -y0,
-      (c) => {
-        // Bake against the same samples as the tyres. On a steep slope
-        // crop the column capitals under the rail.
-        const path = new Path2D();
-        const stations = route.pts.map((p, i) => {
-          if (i) path.lineTo(p.x, p.y);
-          else path.moveTo(p.x, p.y);
-          return this.scale(route.L[i]! / L);
-        });
-        const below = new Path2D(path);
-        below.lineTo(route.pts[route.pts.length - 1]!.x, y1);
-        below.lineTo(route.pts[0]!.x, y1);
-        c.save();
-        c.clip(below);
-        for (const { x, y, s, w, base, high, bank } of feet) {
-          if (base <= y) continue;
-          const footing = high > y + 48 * s;
-          if (footing) {
-            c.save();
-            c.transform(1, bank?.grade ?? 0, 0, 1, x, bank?.centre ?? base);
-            pool(c, 0, 0, w * 2.84, w * .32, k.structDeep, .63);
-            c.restore();
-          }
-          if (bank) { c.save(); c.clip(bank.clip); }
-          c.fillStyle = lgrad(c, x - w, 0, x + w, 0, [
-            [0, k.deckLit], [.33, k.deck], [.74, k.towerSide], [1, k.tower],
-          ]);
-          c.fillRect(x - w, y - 2 * w, 2 * w, base - y + 2 * w);
-          c.fillStyle = css(k.structDeep, .45);
-          c.fillRect(x - w * .51, y, .22 * w, base - y);
-          c.fillRect(x + w * .16, y, .11 * w, base - y);
-          for (let row = y + 56 * s; s > .16 && row < base - 9 * s; row += 82 * s) {
-            c.fillStyle = k.tower;
-            c.fillRect(x - w, row, 2 * w, 2.7 * s);
-            c.fillStyle = k.deckLit;
-            c.fillRect(x - w, row + 2 * s, 1.58 * w, 1.4 * s);
-          }
-          c.fillStyle = k.towerSide;
-          c.beginPath();
-          c.moveTo(x - 2.5 * w, y - 3 * w);
-          c.lineTo(x + 2.5 * w, y - 3 * w);
-          c.lineTo(x + w, Math.min(y + 46 * s, base));
-          c.lineTo(x - w, Math.min(y + 46 * s, base));
-          c.fill();
-          if (footing) {
-            const top = high - 11 * s;
-            c.fillStyle = k.tower;
-            c.fillRect(x - w * 1.45, top, w * 2.9, base - top);
-            c.fillStyle = k.towerEdge;
-            c.fillRect(x - w * 1.45, top, w * 2.9, 2 * s);
-          }
-          if (bank) c.restore();
-        }
-        c.restore();
-        for (const [a, b, color] of [
-          [0, 25, k.towerSide], [0, 19, k.deck], [0, 5, k.deckLit],
-          [0, 2.3, k.lampLight], [14, 15, k.towerEdge],
-        ] as const) {
-          const strip = new Path2D();
-          for (let i = 0; i < route.pts.length; i++) {
-            const p = route.pts[i]!;
-            strip.lineTo(p.x, p.y + a * stations[i]!);
-          }
-          for (let i = route.pts.length - 1; i >= 0; i--) {
-            const p = route.pts[i]!;
-            strip.lineTo(p.x, p.y + b * stations[i]!);
-          }
-          c.fillStyle = color;
-          c.fill(strip);
-        }
-        // Expansion joints along the outside of the deck.
-        for (let u = 0; u < 1; ) {
-          const s = this.scale(u), p = route.atU(u);
-          c.fillStyle = css(k.structDeep, .65);
-          c.fillRect(p.x, p.y + 5 * s, 2 * s, 14 * s);
-          c.fillStyle = k.towerEdge;
-          c.fillRect(p.x, p.y + 6 * s, s, 10 * s);
-          u += Math.max(12, 51 * s) / L;
-        }
-
-        c.lineWidth = 1;
-        c.strokeStyle = k.lampLight;
-        c.stroke(path);
-      },
-      { res: o.res ?? 1 }
-    );
     const car = (nose: boolean): Illustration => [154, 45, (c) => {
       const p = nose ? new Path2D() : rr(-74, -33, 148, 33, 8);
       if (nose) {
