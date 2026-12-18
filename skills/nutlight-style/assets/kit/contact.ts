@@ -884,6 +884,8 @@ interface PoseCheck {
   key?: string;
   /** Paws may overlap in profile and back views. Still check each against the head. */
   layeredHands?: boolean;
+  /** Flag a sleeve crossing the cheek, even when the hand is clear. */
+  clearForearms?: boolean | 'N' | 'F';
   extra?: readonly BodyPart[];
   against?: Readonly<Record<string, Solid>> | readonly Solid[];
   /** Drawing marks or world contacts for a cutout. Omit a released grip. */
@@ -918,7 +920,7 @@ function checkSample(before: Tracks, now: Tracks): CheckActor {
     }
     const issues = [
       ...checkArms(joints, last?.joints),
-      ...checkHands(parts, o.layeredHands ?? draw.view !== 'front'),
+      ...checkHands(parts, o.layeredHands ?? draw.view !== 'front', o.clearForearms),
       ...actor.checkFeet(...at, pose, draw, joints),
     ];
     if (o.extra) parts.push(...o.extra);

@@ -2656,6 +2656,15 @@ if (project) {
   }
   // The arm clears the resting paw before straightening across the
   // chest. Check the entire stroke, both hands, including a deep lean.
+  const cheek = [
+    { name: 'muzzle', a: [23, 41], r: 11 },
+    { name: 'forearmF', a: [34, 31], b: [53, 41], r: 6 },
+    { name: 'tipF', a: [72, 29], r: 6 },
+  ];
+  assert.deepEqual(checkHands(cheek), []);
+  assert.deepEqual(checkHands(cheek, false, 'N'), []);
+  for (const side of [true, 'F'])
+    assert.deepEqual(checkHands(cheek, true, side), ['forearmF overlaps muzzle']);
   assert.deepEqual(checkHands([{name:'pawF',a:[2,9],r:2},{name:'tipN',a:[2,8],r:1}]),
     ['tipN overlaps pawF']);
   assert.deepEqual(checkHands([{name:'head',a:[0,4],r:5},{name:'pawN',a:[2,8],r:1}]),

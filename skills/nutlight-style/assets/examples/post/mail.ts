@@ -38,6 +38,10 @@ const tubeEdge: N.Pt[] = [...ring, ...ring.map(([x, y]): N.Pt => [-x, -y])].map(
 const pick = 1.09,
   lower = 6.36,
   free = 7.086;
+const collect = [0.281, pick] as const,
+  letGo = [lower + 0.07, free] as const,
+  extend = [7.302, 8.251] as const,
+  retract = [9.18, 9.788] as const;
 const slide = (t: number, a: number, b: number) => N.smootherstep(a, b, t);
 export default class Mail extends Scene {
   st = new N.DepthStage(this.ctx, R);
@@ -79,6 +83,15 @@ export default class Mail extends Scene {
     for (const piece of [this.depot.tray, this.depot.walls[3]!, this.depot.walls[2]!, post])
       this.st.mirror(piece, ground, { opacity: 0.328, fade: 0.627 });
   }
+  // Read the unretimed pose once to give each turn its share of
+  // the approach. The head and camera stay on the original clock.
+  handTime = N.paceReaches(
+    (t) => {
+      const { pose, opts } = this.action(t, t);
+      return this.actor.joints(0, 0, pose, opts);
+    },
+    [collect, letGo, extend, retract]
+  );
   override init() {
     if (!this.ctx.params.rehearse) return;
     const {
@@ -107,6 +120,7 @@ export default class Mail extends Scene {
       const { parts } = check(actor, pose, {
         card,
         draw: opts,
+        clearForearms: true,
         extra: [shape],
         against: [...fixtures, lid.solid, platform.solid],
         lock: {
@@ -143,7 +157,7 @@ export default class Mail extends Scene {
     });
     checkDelivery();
   }
-  action(t: number) {
+  action(t: number, h = this.handTime(t)) {
     // Read the whole action from local seconds. The same pose drives
     // rehearsal, off-line samples and random seeks in the player.
     const {
@@ -153,7 +167,7 @@ export default class Mail extends Scene {
       depot: { lid, platform },
       capsule,
     } = this;
-    const hold = slide(t, 0.281, pick) * (1 - slide(t, lower + 0.07, free));
+    const hold = slide(h, ...collect) * (1 - slide(h, ...letGo));
     const carry = slide(t, 1.16, 1.995) * (1 - slide(t, 5.38, lower));
     const walk = slide(t, 1.81, 5.54),
       show = slide(t, 9.04, 10.66);
@@ -185,7 +199,7 @@ export default class Mail extends Scene {
     platform.position.y = (seat - 12 - 101 * downward) * s;
     lid.position.z = V - 124 * s * (1 - shut);
     lid.scale.y = s * (31 - 15 * tap.sink);
-    const arm = slide(t, 7.302, 8.251) * (1 - slide(t, 9.18, 9.788));
+    const arm = slide(h, ...extend) * (1 - slide(h, ...retract));
     const reach =
       slide(t, 0.176, 1.037) * (1 - slide(t, 1.27, 1.973)) + slide(t, 5.374, 6.202) * (1 - slide(t, 6.744, 7.35));
     const look = slide(t, 0.03, 0.45) * (1 - slide(t, 1.257, 1.816)) + slide(t, 5.084, 5.704) * (1 - slide(t, 8.71, 9.325));
@@ -246,9 +260,16 @@ export default class Mail extends Scene {
     let pose = p,
       opts: N.SqDrawOpts = o;
     if (!capsule.visible) {
+      // Roll the elbow as the hands pass over the rings. Keep it
+      // low under the cheek during the carry, clear of the seal.
+      const reachOver = slide(h, 0.29, 0.654) * (1 - slide(h, 0.786, 1.06));
+      const cradle = slide(t, 1.145, 1.724) * (1 - slide(t, 5.88, 6.288));
+      const withdraw = slide(h, 6.405, 6.655) * (1 - slide(h, 6.705, 7.2));
+      const swivel = 0.575 * (reachOver + withdraw) + 0.553 * cradle;
       const held = N.grasp(actor, origin, p, this.tube, prop, o, {
         other,
         weight: hold,
+        swivel,
         via: { clear: [-129, -95], over: [31, -91] },
         otherVia: [-81, -72],
         lead: 0.116,
@@ -266,7 +287,12 @@ export default class Mail extends Scene {
           shut === 1
             ? lid.solid.surface([0.48, 1, 0.5], card)
             : { point: card.local(lid.solid.at(0.48, 1, 0.5).setZ(V)), normal: [0, -1] };
-        pose = N.pin(actor, origin, p, N.offsetEdge(edge, (1 - tap.press) * 35), o, { pad: 1, weight: arm, via: [0, -33] });
+        pose = N.pin(actor, origin, p, N.offsetEdge(edge, (1 - tap.press) * 35), o, {
+          pad: 1,
+          weight: arm,
+          swivel: 0.49 * arm,
+          via: [0, -33],
+        });
       }
     }
     // As the light runs to the window the courier's gaze goes
