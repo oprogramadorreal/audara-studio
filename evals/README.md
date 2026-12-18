@@ -754,7 +754,16 @@ counts missing frame numbers between the first and last submissions and `repeate
 The player can hold the last frame as the playhead reaches the end of the video.
 Compare the intervals, CPU submission times, draw calls, triangles, live renderer counts and JS heap between
 runs on the same machine. Where the browser allows GPU timing it samples every fifth draw of the scene.
-A missing or disjoint timer gives `null`. Measure readback separately with the project's `render.ts perf`
+A missing or disjoint timer gives `null`.
+
+To investigate a gap, repeat the same playback interval with `--around=36` for example. Use the
+zero-based frame number from the start of the video. `focus` times each submitted draw within a
+quarter of a second either side, including GPU queries where supported. It also lists any gaps longer
+than 33.5 ms elsewhere in the run and reports browser long tasks when available. `gapMs` runs from
+the start of the listed draw to the next. GPU work can delay a later frame. Compare the first play
+with the replay before changing a shot and use the normal sampling rate for throughput comparisons.
+
+Measure readback separately with the project's `render.ts perf`
 and time an entire `render.ts video` encode with the intended scale, samples and codec settings.
 
 `test_soundtrack.ts` checks how the preview reads its soundtrack, with the browser's `Audio` and `fetch`

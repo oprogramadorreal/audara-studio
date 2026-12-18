@@ -1,8 +1,11 @@
-// bun evals/tests/bench_preview.ts <initialized project> <video> <from> <to> [ids] [runs]
+// bun evals/tests/bench_preview.ts <initialized project> <video> <from> <to> [ids] [runs] [--around=<frame>]
 // Warm, wall-clock playback in the unmodified browser player. No export,
 // readback or forced sync. The renderer's own "perf" times those separately.
 import path from 'node:path';
-const [folder, video, a, b, only, count = '2'] = Bun.argv.slice(2);
+const args = Bun.argv.slice(2);
+const probes = args.filter((arg) => arg.startsWith('--around='));
+const [folder, video, a, b, only, count = '2'] = args.filter((arg) => !arg.startsWith('--around='));
+const around = probes.length ? Number(probes[0]!.slice('--around='.length)) : null;
 const from = Number(a),
   to = Number(b),
   runs = Number(count);
@@ -12,6 +15,13 @@ if (!folder || !video || !(from >= 0 && to > from && Number.isFinite(to)) || !Nu
   );
 const project = path.resolve(folder);
 const { fps } = await Bun.file(path.join(project, 'videos', video, 'video.json')).json();
+if (
+  around !== null &&
+  (probes.length !== 1 || !/^--around=\d+$/.test(probes[0]!) || !Number.isSafeInteger(around) ||
+    around < Math.round(from * fps) || around >= Math.ceil(to * fps - 1e-6))
+) {
+  throw Error('Use one --around=<frame> within the playback interval (zero-based, from the start of the video)');
+}
 process.env.AUDARA_NO_HMR = '1';
 const { createServer } = await import(Bun.resolveSync('vite', project));
 const { chromium } = await import(Bun.resolveSync('playwright-core', project));
@@ -61,7 +71,7 @@ try {
   );
   for (let run = 0; run < runs; run++) {
     const report = await page.evaluate(
-      async ({ from, to, fps }: { from: number; to: number; fps: number }) => {
+      async ({ from, to, fps, around }: { from: number; to: number; fps: number; around: number | null }) => {
         const { engine, track } = (window as any).__audara;
         if (engine.errors.length) throw Error(engine.errors.join('\n'));
         if (to > engine.duration + 1e-6) throw Error('End after the last frame');
@@ -82,26 +92,39 @@ try {
           calls: number[] = [],
           triangles: number[] = [],
           queries: WebGLQuery[] = [];
+        // Time every submitted frame near the cue. Keep the indices
+        // of the queries so an unavailable timer cannot shift the rest.
+        const radius = Math.ceil(fps / 4);
+        const near = (frame: number) => around !== null && Math.abs(frame - around) <= radius;
+        const queryAt: number[] = [],
+          perFrame: number[] = [];
+        const tasks: PerformanceEntry[] = [];
+        const observer = around !== null && PerformanceObserver.supportedEntryTypes.includes('longtask')
+          ? new PerformanceObserver((list) => tasks.push(...list.getEntries()))
+          : null;
+        observer?.observe({ type: 'longtask' });
         const render = engine.render,
           reset = info.autoReset;
         info.autoReset = false;
         const start = performance.now();
         engine.render = function (t: number, ...args: unknown[]) {
           if (!track.playing || t >= to) return render.call(this, t, ...args);
-          const q = gpu && !((times.length + 1) % 5) ? gl.createQuery() : null;
+          // At the video's end the player can hold D - .001. The
+          // nearest timestamp rounds past the last addressable frame.
+          const frame = Math.min(Math.round(t * fps), Math.ceil(engine.duration * fps - 1e-6) - 1);
+          const q = gpu && (!((times.length + 1) % 5) || near(frame)) ? gl.createQuery() : null;
           if (q) gl.beginQuery(gpu.TIME_ELAPSED_EXT, q);
           info.reset();
           const a = performance.now();
           const result = render.call(this, t, ...args);
           cpu.push(performance.now() - a);
           times.push(a);
-          // At the video's end the player can hold D - .001. The
-          // nearest timestamp rounds past the last addressable frame.
-          stamps.push(Math.min(Math.round(t * fps), Math.ceil(engine.duration * fps - 1e-6) - 1));
+          stamps.push(frame);
           calls.push(info.render.calls);
           triangles.push(info.render.triangles);
           if (q) {
             gl.endQuery(gpu.TIME_ELAPSED_EXT);
+            if (around !== null) queryAt.push(times.length - 1);
             queries.push(q);
           }
           return result;
@@ -118,10 +141,14 @@ try {
         if (gl.isContextLost() || !times.length || engine.errors.length)
           throw Error(engine.errors.join('\n') || 'No output or lost GL context');
         for (let i = 0; i < 4; i++) await raf();
+        observer?.disconnect();
         const elapsed: number[] = [];
-        for (const q of queries) {
-          if (gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE))
-            elapsed.push(gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6);
+        for (const [index, q] of queries.entries()) {
+          if (gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) {
+            const ms = gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6;
+            elapsed.push(ms);
+            if (around !== null) perFrame[queryAt[index]!] = ms;
+          }
           gl.deleteQuery(q);
         }
         if (gpu && gl.getParameter(gpu.GPU_DISJOINT_EXT)) elapsed.length = 0;
@@ -164,6 +191,22 @@ try {
           frames: times.length,
           tickMs: stats(intervals),
           gapsOver33ms: longFrames.length,
+          ...(around === null ? {} : {
+            focus: {
+              around,
+              radius,
+              frames: stamps.flatMap((frame, i) => near(frame) || (intervals[i] ?? 0) > 33.5 ? [{
+                frame, startMs: round(times[i]! - start),
+                gapMs: i < intervals.length ? round(intervals[i]!) : null,
+                submitMs: round(cpu[i]!),
+                gpuMs: elapsed.length && perFrame[i] != null ? round(perFrame[i]!) : null,
+                calls: calls[i], triangles: triangles[i],
+              }] : []),
+              longTasks: observer ? tasks.map((task) => ({
+                startMs: round(task.startTime - start), durationMs: round(task.duration),
+              })) : null,
+            },
+          }),
           worstGaps: longFrames.sort((a, b) => b.gapMs - a.gapMs).slice(0, 5),
           submitMs: stats(cpu),
           gpuMs: stats(elapsed),
@@ -173,7 +216,7 @@ try {
           heapMiB: [heap, mem()],
         };
       },
-      { from, to, fps }
+      { from, to, fps, around }
     );
     console.log(JSON.stringify({ run: run + 1, ...report }));
   }
