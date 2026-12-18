@@ -689,7 +689,11 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   outside them. Pass `'free'` last for motion already underway at the first and
   last marks. Check [arm speed and contacts](contacts.md) again after retiming.
 - `sweep(u, peak)` takes a move from rest to rest. Set the fraction of its
-  duration where it moves fastest. `wave(t, hit, origin, point, {speed})`
+  duration where it moves fastest. To concentrate more of the travel there,
+  use `sweep(u, peak, accent)`. From 0 to 1 the peak speed rises from three
+  to four times mean speed. The ends stay at rest. The same clock can
+  drive a camera and the object it follows.
+- `wave(t, hit, origin, point, {speed})`
   gives each object its own `at`, `age`, `rise` and fading `flash` from one
   event. Positions here are `{x,y}`, time is in seconds.
 - For a pan during a zoom, build a `cameraTrack` once. The motion of the centre across
@@ -790,10 +794,15 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   use `worldUnder` with a wipe and `wipeEdge` with the same angle, span and margin.
 - For a comparison, overlap two entries for the whole time they share the
   screen. In the second, use `worldUnder` with `{kind:'compare',from:'right',
-  hold:[.21,.78],share:.5,outFocus:750,inFocus:1150}`. Focus positions are
+  hold:[.2,.77],share:.5,outFocus:750,inFocus:1150}`. Focus positions are
   screen pixels along the moving axis. The pictures keep playing side by
   side. `compareAt(f.tin, options)` also gives the offsets and edge for
-  placing a divider, tag or moving object over the pair.
+  placing a divider, tag or moving object over the pair. The arriving
+  panel moves with the edge, then the departing panel does the same.
+  This keeps the divider off the subject in the travelling panel once
+  it clears the screen edge. Centre the action inside the panel at rest.
+  The moves peak at 14% of the entrance and 44% of the exit. Both
+  use `accent:1`. For less speed at each peak turn `accent` down toward 0.
 
 ## The Stage (`stage.ts`, `stage-gl.ts`, `art.ts`, `color.ts`)
 

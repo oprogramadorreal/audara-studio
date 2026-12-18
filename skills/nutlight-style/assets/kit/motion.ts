@@ -15,13 +15,21 @@ import { clamp, ease, frameTime, hash, lerp, polylineLengths, pointAtLength, smo
  */
 export const lead = (u: number, bias = 1.6) => smootherstep(0, 1, 1 - Math.pow(1 - clamp(u), bias));
 
-/** One quick move with an adjustable instant of peak speed. Integrate
- * the same velocity lobe on either side of the peak. Both halves arrive
- * there at three times mean speed, with zero acceleration. */
-export function sweep(u: number, peak = .32): number {
-  const p = clamp(peak,.02,.98);
-  const ramp = (z: number) => z ** 5 * (3 - 2 * z);
+/** A move from rest to rest. At the peak, the fraction of distance
+ * covered equals the fraction of time elapsed. The two halves meet
+ * with the same velocity (3 to 4 times mean speed) and zero acceleration. */
+export function sweep(u: number, peak = .32, accent = 0): number {
   if (u <= 0 || u >= 1) return clamp(u);
+  const p = clamp(peak,.02,.98), k = clamp(accent);
+  const ramp = (z: number) => {
+    const plain = z ** 5 * (3 - 2 * z);
+    if (!k) return plain;
+    // A short burst over a longer glide. Both curves are monotone
+    // and flat at rest, with zero second derivative at both ends.
+    const glide = z ** 3 * (2 - z);
+    const burst = z ** 11 * (6 - 5 * z);
+    return plain + k * (.5 * (glide + burst) - plain);
+  };
   return u < p ? p * ramp(u / p) : 1 - (1-p) * ramp((1-u) / (1-p));
 }
 
@@ -32,6 +40,8 @@ export interface Comparison {
   hold?: readonly [number, number];
   /** Share of the screen for the incoming shot during the hold. */
   share?: number;
+  /** Concentrate the travel near the peak. 1 by default, 0 for a plain sweep. */
+  accent?: number;
   /** Points to centre in each panel, along the moving axis in screen px. */
   outFocus?: number; inFocus?: number;
 }
@@ -44,11 +54,15 @@ export function compareAt(u: number, o: Comparison = {}) {
   const side = o.from ?? 'right', vertical = side === 'top' || side === 'bottom';
   const sign = side === 'left' || side === 'top' ? -1 : 1;
   const size = vertical ? H : W, share = clamp(o.share ?? .5,.05,.95);
-  const [a,b] = o.hold ?? [.21,.78], start = clamp(a,.01,.98), end = clamp(b,start,.99);
-  const k = share * sweep(u / start,.19) + (1-share) * sweep((u-end) / (1-end),.4);
+  const [a,b] = o.hold ?? [.2,.77], start = clamp(a,.01,.98), end = clamp(b,start,.99);
+  const accent = o.accent ?? 1;
+  const k = share * sweep(u / start,.14,accent) + (1-share) * sweep((u-end) / (1-end),.44,accent);
   const focus = (v = size/2) => sign * (v / size - .5);
-  const before = -sign * size * k * clamp(.5 + focus(o.outFocus)/share);
-  const after = sign * size * (1-k) * clamp(.5 - focus(o.inFocus)/(1-share));
+  // Bring the new panel in as one piece, then carry the old one
+  // away. Only the expanding or contracting view needs to reframe.
+  // A face within the travelling panel stays clear of the divider.
+  const before = -sign * size * (Math.min(k,share) * clamp(.5 + focus(o.outFocus)/share) + Math.max(0,k-share));
+  const after = sign * size * (Math.min(1-k,1-share) * clamp(.5 - focus(o.inFocus)/(1-share)) + Math.max(0,share-k));
   const offset = (n: number) => vertical ? {x:0,y:n} : {x:n,y:0};
   const at = size * (.5 + sign * (.5 - k));
   return { k, edge: at, vertical, sign, outgoing: offset(before), incoming: offset(after) };

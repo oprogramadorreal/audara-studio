@@ -1082,7 +1082,12 @@ the user's own library. They wanted it repeatable without a session reading the 
   the full width. A narrow overlap of the two fills closes the seam from antialiasing.
 - **Keeping a move through a cut.** In a reference explainer the two halves of a comparison kept
   acting while the division moved across them. The scene on each side keeps its own camera and
-  time. The boundary travels over the two views. Elsewhere, an object can lead the camera along
+  time. The boundary travels over the two views. One smooth ramp spread the movement
+  over too much of the shot. A short burst over a longer glide brings the division in
+  quickly and lets it settle without a jolt. The arriving picture travels with the edge.
+  As the comparison ends the departing picture does that instead. Moving just the divider
+  could draw a line across a face. Either motion can also carry a prop.
+  Elsewhere, an object can lead the camera along
   a path and the next objects can answer it in sequence. Evaluating a delayed position along that
   path gives the same follow-through on a scrub back to the middle of the move. To carry a
   pan into another place, a close object can cover the moving seam. Its projected width

@@ -652,7 +652,9 @@ and the grip and both fingertips through a reach in each view and facing. It che
 fingers on the keys, how paws layer over a shared object, the rim through a turn and a change of
 light, and nearby lights sharing a reflection. A small recording stage checks drawing order and the
 pixel grid of held and moving parts, including the vest and backpack straps, without starting a browser.
-It also tests motion timing, sloping ground, hand sockets and clearance along the way. Pass the folder
+It also tests motion timing, sloping ground, hand sockets and clearance along the way.
+The comparison checks measure both speed peaks and the hold between them.
+Pass the folder
 of an initialized code-video project with its dependencies installed as the first argument to include
 the perspective camera, moving supports, cutout intersections and fingertip against a moving solid.
 The tests use the project's copy of three.js. They check both arms through pose changes,

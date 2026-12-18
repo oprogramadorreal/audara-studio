@@ -356,11 +356,33 @@ const close = (actual: number, expected: number, tol = 1e-6) =>
 
 // A move can spend most of its time slowing down and still join at
 // equal speed. The four sides all need coverage between the key poses.
-for (const p of [.19, .4, .83]) {
-  close(sweep(0, p), 0);
-  close(sweep(p, p), p);
-  close(sweep(1, p), 1);
-  for (const step of [-1e-5, 1e-5]) close((sweep(p + step, p) - p) / step, 3);
+for (const p of [.15, .4, .83]) for (const accent of [0, .35, 1]) {
+  const move = (t: number) => sweep(t, p, accent);
+  close(move(0), 0);
+  close(move(p), p);
+  close(move(1), 1);
+  for (const step of [-1e-6, 1e-6]) {
+    close((move(p + step) - p) / step, 3 + accent, 1e-6);
+    for (const end of [0, 1]) close((move(end + step) - end) / step, 0, 1e-6);
+  }
+  for (let i = 1; i <= 480; i++) {
+    const change = move(i / 480) - move((i - 1) / 480);
+    assert.ok(change >= 0 && change * 480 <= 3 + accent);
+  }
+}
+{
+  // Time the two moving parts separately. A four-frame difference
+  // measures the visible peak instead of the derivative at one instant.
+  const peak = [0, 0];
+  const at = (i: number) => compareAt(i / (60 * 4.6)).k;
+  for (let i = 0; i <= 276; i++) {
+    const j = i < 138 ? 0 : 1;
+    peak[j] = Math.max(peak[j]!, (at(i + 2) - at(i - 2)) * 15);
+  }
+  assert.ok(peak[0]! > 1.9 && peak[0]! < 2.1 && peak[1]! > 1.7 && peak[1]! < 1.95);
+  close(at(70), at(210));
+  close(at(120), .5);
+  close(compareAt(.2 * .14, { accent: 0 }).k, .5 * .14);
 }
 for (const from of ['top', 'bottom', 'left', 'right']) {
   const axis = ['top', 'bottom'].includes(from) ? 'y' : 'x';
@@ -374,6 +396,13 @@ for (const from of ['top', 'bottom', 'left', 'right']) {
     close(o.outFocus + m.outgoing[axis], (m.edge + (forward ? 0 : size)) / 2);
     close(o.inFocus + m.incoming[axis], (m.edge + (forward ? size : 0)) / 2);
     assert.deepEqual(compareAt(.22, o), compareAt(.76, o));
+    // The travelling picture keeps its focus fixed relative to
+    // the divider until the full panel arrives or disappears.
+    for (let i = 0; i <= 240; i++) {
+      const q = compareAt(i / 240, o);
+      const which = q.k < share ? 'incoming' : 'outgoing';
+      close(q[which][axis] - q.edge, m[which][axis] - m.edge);
+    }
     for (const focus of [-size, size / 2, size * 2]) for (let n = 0; n <= 240; n++) {
       const q = compareAt(n / 240, { from, share, outFocus: focus, inFocus: focus });
       for (const [shift, right] of [[q.outgoing[axis], !forward], [q.incoming[axis], forward]] as const) {
