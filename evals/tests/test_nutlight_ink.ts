@@ -3164,6 +3164,84 @@ try {
   assert.ok(glass.plate[2] > 218 && Math.abs(glass.plate[0] - 55) < 8, 'sRGB drawing reflected as linear');
   assert.ok(glass.face[0] > 185 && glass.face[1] > 68 && glass.face[2] < 16, 'reflected wrong side of support');
   assert.ok(glass.beyond < 8, 'reflection outside its floor');
+  // A narrow striped pennant between two blue cells. A strong
+  // ripple can move the sample right off the edge of the drawing.
+  const water = await page.evaluate(async () => {
+    const T = await import('/@id/three');
+    const N = await import('/src/nutlight/index.ts');
+    const renderer = new T.WebGLRenderer();
+    renderer.autoClear = false;
+    const st = new N.DepthStage({ renderer, params: {}, W: 1920, H: 1080, id: 'water' }, N.rig('morning'));
+    const ink = new N.Atlas(176, 128);
+    const neighbor = () => ink.add(56, 112, c => {
+      c.fillStyle = '#0000ff';
+      c.fillRect(0, 0, 56, 112);
+    }, { pad: 0 });
+    neighbor();
+    const flag = ink.add(32, 112, c => {
+      c.fillStyle = '#ff0000';
+      c.fillRect(0, 0, 32, 112);
+      c.fillStyle = '#ffff00';
+      c.fillRect(13, 0, 6, 112);
+    }, { pad: 0, anchor: [0.5, 1] });
+    neighbor();
+    const floor = st.place(N.bake(32, 32, c => {
+      c.fillStyle = '#000000';
+      c.fillRect(0, 0, 32, 32);
+    }), 16, [0, 0, 0], { facing: 'ground' });
+    const post = st.place(flag, 0.32, [0, 0, 0], { facing: 'fixed' });
+    const flat = st.mirror(post, floor, { opacity: 0, fade: 2.7 });
+    const wave = st.mirror(post, floor, { opacity: 1, fade: 2.7, ripple: 0.34, wavelength: 0.73 });
+    let change = 1, repeat = 0, leak = 0, gap = 0, join = 255;
+    try {
+      for (const w of [320, 1280]) {
+        const h = (w * 9) / 16;
+        const out = new T.WebGLRenderTarget(w, h), n = w / 8;
+        try {
+          function see(t: number, from = 0, still = false) {
+            flat.opacity = still ? 1 : 0;
+            wave.opacity = 1 - flat.opacity;
+            st.begin(out);
+            st.clear('#000000');
+            st.view([from, 1.5, 3.7], [0, 0, 0], 41);
+            st.show(t);
+            st.end();
+            const data = new Uint8Array(4 * n * h / 2);
+            renderer.readRenderTargetPixels(out, (w - n) / 2, 0, n, h / 2, data);
+            for (let i = 2; i < data.length; i += 4) leak = Math.max(leak, data[i]);
+            return data;
+          }
+          const a = see(0.14), b = see(1.85);
+          // The first row can be softened by the source's mipmap.
+          // Compare with the same sample in a still reflection.
+          for (const x of [0, -1.92, 2.01]) {
+            const still = see(1.7, x, true), moving = see(1.7, x);
+            for (let i = 1; i <= 2; i++) {
+              const j = still.length - 4 * n * (i - 0.5);
+              join = Math.min(join, moving[j]);
+              gap = Math.max(gap, Math.abs(still[j] - moving[j]));
+            }
+          }
+          const c = see(0.14);
+          let diff = 0;
+          for (let i = 0; i < a.length; i++) {
+            if (i % 4 === 1) diff += Math.abs(a[i] - b[i]);
+            repeat = Math.max(repeat, Math.abs(a[i] - c[i]));
+          }
+          change = Math.min(change, (4 * diff) / (255 * a.length));
+        } finally {
+          out.dispose();
+        }
+      }
+      return { change, repeat, leak, join, gap };
+    } finally {
+      st.dispose();
+      renderer.dispose();
+    }
+  });
+  console.log(water);
+  assert.ok(water.change > 0.018 && water.repeat === 0, 'water lost its clock');
+  assert.ok(water.join > 152 && water.leak < 5 && water.gap < 4, 'gap or neighbouring cell in the water');
   // The real texture sampler can leak colour at the ends of a soft
   // post even if its corners extend past the viewport.
   await page.evaluate(async () => {

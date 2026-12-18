@@ -1093,7 +1093,11 @@ the user's own library. They wanted it repeatable without a session reading the 
   separates a character from the background on the opposite edge. For a glossy floor or water, the Stage
   reflects a strip of the finished scene. This keeps the feet, moving lights and reflections together.
   It also reflects the background in that strip, so the scene chooses the bounds and adds foreground
-  pieces afterwards. The reference images stay guides. The kit builds the forms from geometry and colour.
+  pieces afterwards. In perspective each reflected drawing follows the distance to a common plane.
+  A moving wheel exposed a hole in a painted reflection. The hull and wheel can now repeat their
+  live drawings in the water. Ripples follow the surface so the parts share one pattern through
+  a turn. Wobbling each picture separately would drag the water along with it.
+  The reference images stay guides. The kit builds the forms from geometry and colour.
   The light, section through a surface, rows of windows, foliage, moving reflections and clouds
   also work separately. This lets a new setting share the finish without redrawing a specific room.
   A drawing inside a picture frame was running past the mat. An inset crops a drawing on

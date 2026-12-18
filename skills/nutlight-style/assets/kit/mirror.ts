@@ -13,6 +13,11 @@ export interface MirrorOptions {
   tint?: string;
   /** Softness in drawing units on a live card. Zero uses one tap. */
   blur?: number;
+  /** Sideways shift as a fraction of reflected height. Zero for glass.
+   * Use stage.show(seconds) for motion. For cutouts and placed drawings. */
+  ripple?: number;
+  /** Crest spacing in world units on the receiving surface. */
+  wavelength?: number;
 }
 
 const vertex = `
@@ -68,19 +73,45 @@ uniform vec3 color;
 uniform float opacity;
 uniform float fade;
 uniform vec2 spread;
+#ifdef RIPPLE
+ uniform vec4 tide;
+ uniform vec4 tile;
+#endif
 varying float height;
 varying vec2 coord;
 varying vec3 onFloor;
 void main() {
  vec2 at = onFloor.xy / onFloor.z;
+ vec2 readAt = coord;
+ #ifdef RIPPLE
+  // Water phase belongs to the floor, including under separate pieces
+  // of one picture. Fade each frequency before its wavelength falls
+  // below a pair of pixels. Take derivatives before any discard.
+  vec2 q=at*tide.xy;
+  float a=q.y+.09*q.x+1.35*sin(.28*q.x+.33*q.y+.7*tide.w)+1.62*tide.w;
+  float b=2.43*q.y-.36*q.x-2.38*tide.w;
+  float swell=sin(a)*(1.-smoothstep(1.35,3.14,fwidth(a)));
+  float chop=sin(b)*(1.-smoothstep(1.35,3.14,fwidth(b)));
+  // Convert the local height to screen pixels and then to the
+  // drawing's UV. Zero movement right along the contact line.
+  vec2 dx=dFdx(coord), dy=dFdy(coord);
+  float rise=length(vec2(dFdx(height),dFdy(height)));
+  float amount=tide.z*height*smoothstep(0.,.055*fade,height);
+  if(rise>.00001) readAt+=amount/rise*(dx*(.69*swell+.31*chop)+dy*(.17*swell-.12*chop));
+  if(any(lessThan(readAt,tile.xy)) || any(greaterThan(readAt,tile.zw))) discard;
+ #endif
  if (height<0. || height>fade || onFloor.z<=0. ||
      any(lessThan(at,bounds.xy)) || any(greaterThan(at,bounds.zw))) discard;
  float t=height/fade;
- vec4 c=texture2D(image,coord);
+ #ifdef RIPPLE
+  vec4 c=textureGrad(image,readAt,dx,dy);
+ #else
+  vec4 c=texture2D(image,readAt);
+ #endif
  #ifdef SOFT
   vec2 d = spread * (.27+.73*t);
-  c = c*.36+.16*(texture2D(image,coord+d)+texture2D(image,coord-d)
-           +texture2D(image,coord+vec2(d.x,-d.y))+texture2D(image,coord-vec2(d.x,-d.y)));
+  c = c*.36+.16*(texture2D(image,readAt+d)+texture2D(image,readAt-d)
+           +texture2D(image,readAt+vec2(d.x,-d.y))+texture2D(image,readAt-vec2(d.x,-d.y)));
  #endif
  #ifdef BAKED
   c.rgb=sRGBTransferEOTF(vec4(c.rgb/max(c.a,.001),1.)).rgb*c.a;
@@ -102,6 +133,8 @@ export class Mirror {
   readonly source: Piece | Support;
   private inverse = new THREE.Matrix4();
   private surface = new THREE.Vector4();
+  private tide?: THREE.Vector4;
+  private readonly frequency: number;
   private grid?: THREE.PlaneGeometry;
   opacity: number;
   private eyeAt = new THREE.Vector3();
@@ -113,7 +146,7 @@ export class Mirror {
     readonly floor: Piece,
     art: Art,
     baked: WeakSet<THREE.Material>,
-    { fade = 1.1, opacity = 0.38, tint = '#ffffff', blur = 0 }: MirrorOptions = {}
+    { fade = 1.1, opacity = 0.38, tint = '#ffffff', blur = 0, ripple = 0, wavelength = 0.68 }: MirrorOptions = {}
   ) {
     if (!(fade > 0)) throw Error('Give a positive reflection height');
     const card = (this.card = source instanceof Cutout ? source : undefined);
@@ -123,6 +156,21 @@ export class Mirror {
     const bounds = new THREE.Vector4(-ax, ((ay - 1) * h) / w, 1 - ax, (ay * h) / w);
     const spread = new THREE.Vector2();
     const g = obj.geometry;
+    if (!Number.isFinite(ripple) || ripple < 0 || !(wavelength > 0) || !Number.isFinite(wavelength))
+      throw Error('Give a nonnegative ripple and a positive wavelength');
+    this.frequency = (2 * Math.PI) / wavelength;
+    let tile: THREE.Vector4 | undefined;
+    if (ripple) {
+      if (g.type !== 'PlaneGeometry') throw Error('Ripple a cutout or placed illustration');
+      this.tide = new THREE.Vector4(0, 0, ripple, 0);
+      const uv = g.getAttribute('uv');
+      tile = new THREE.Vector4(Infinity, Infinity, -Infinity, -Infinity);
+      for (let i = 0; i < uv.count; i++) {
+        const u = uv.getX(i),
+          v = uv.getY(i);
+        tile.set(Math.min(tile.x, u), Math.min(tile.y, v), Math.max(tile.z, u), Math.max(tile.w, v));
+      }
+    }
     if (card && blur > 0) {
       const { width, height } = card.mesh.geometry.parameters;
       spread.set((0.58 * blur) / width, blur / height);
@@ -144,9 +192,11 @@ export class Mirror {
           tint: { value: new THREE.Color(tint) },
           spread: { value: spread },
           bounds: { value: bounds },
+          ...(ripple ? { tide: { value: this.tide }, tile: { value: tile } } : {}),
           ...card?.footUniforms(),
         },
         defines: {
+          ...(ripple ? { RIPPLE: 1 } : {}),
           ...(card ? { WALK: 1 } : {}),
           ...(baked.has(m) ? { BAKED: 1 } : {}),
           ...(blur > 0 && card ? { SOFT: 1 } : {}),
@@ -195,13 +245,19 @@ export class Mirror {
     }
     return (this.grid = grid);
   }
-  update(world: THREE.Scene, eye: THREE.Camera) {
+  update(world: THREE.Scene, eye: THREE.Camera, time = 0) {
     const m = this.mesh;
     m.visible = this.opacity > 0 && visible(this.source, world) && visible(this.floor, world);
     if (!m.visible) return;
     this.source.updateWorldMatrix(true, false);
     this.floor.updateWorldMatrix(true, false);
     this.inverse.copy(this.floor.matrixWorld).invert();
+    if (this.tide) {
+      const f = this.floor.matrixWorld.elements;
+      this.tide.x = this.frequency * Math.hypot(f[0], f[1], f[2]);
+      this.tide.y = this.frequency * Math.hypot(f[4], f[5], f[6]);
+      this.tide.w = time;
+    }
     // The inverse row gives the signed distance even on a ramp
     // under a scaled parent. Local +Z faces up on the floor.
     const a = this.inverse.elements;

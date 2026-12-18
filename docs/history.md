@@ -2993,6 +2993,8 @@ hides the returning cuff and the two heels follow the route in either direction.
 A low sun exposed an inner edge at the shoulder. Its light now tapers along the arm.
 In a walk on a pier, measuring height from the wrong side buried both feet. The walk
 can read the top of a support and rehearsal can compare the marks with that face.
+A painted reflection missed a turning wheel. A moving reflection can now share
+ripples with nearby drawings on the same water.
 
 In `assets/examples` a torch could cross an arm between good poses. A finger pad could enter
 a moving switch while its tip stayed on the mark. The kit checks the path and can align a hand

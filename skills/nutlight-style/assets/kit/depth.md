@@ -226,6 +226,11 @@ export default class Library extends Scene {
   Direction points **toward** the light. Keep the window over the action. On a polished
   rectangular floor `st.mirror(subject, floor, { opacity, tint, fade, blur })` reflects a chosen card,
   placed illustration or support. Fade is height above the plane. It reuses the texture.
+  For water use `st.mirror(flag, lake, { ripple: .07, wavelength: .47, fade: 1.55 })` on a
+  cutout or placed illustration and pass seconds to `st.show(f.lt)`. Give the moving parts the
+  same lake and wavelength (crest spacing in world units). Shift grows from zero at the
+  waterline to a fraction of the image height. Leave at least that much clear space beside
+  the ink in the original drawing. For a support, use a still reflection.
 - Let depth handle crossings. The solid ink of a live character hides what is behind it, leaving
   holes, fine edges and glows. Use `occlude: false` for a live veil. Give different `order` values
   only for neighbours whose order stays fixed. Include both sides of a window, as in

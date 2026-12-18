@@ -1185,8 +1185,8 @@ export class DepthStage extends Stage {
     }
   }
 
-  /** Draw the set over the 2D sky. Additional screen art can follow. */
-  show() {
+  /** Draw over the sky. Pass frame seconds for rippling reflections. */
+  show(time = 0) {
     this.flush();
     if (!this.out) throw Error('Call begin before show');
     const r = this.ctx.renderer,
@@ -1195,7 +1195,7 @@ export class DepthStage extends Stage {
     this.paperOrder.set(this.eye, this.sightHeight, this.singles);
     for (const batch of this.batches) batch.update(this.world, this.paperOrder, this.eye);
     for (const group of this.supportGroups) group.update(this.world, this.eye);
-    for (const mirror of this.mirrors) mirror.update(this.world, this.eye);
+    for (const mirror of this.mirrors) mirror.update(this.world, this.eye, time);
     this.placeContacts();
     try {
       r.shadowMap.enabled = !!this.light;

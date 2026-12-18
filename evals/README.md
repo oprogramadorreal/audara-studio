@@ -686,6 +686,8 @@ at the shoulder or wrist and a missing light on the outside of the elbow. The sa
 seen from each end checks the face cache.
 The WebGL checks include pixels under the haunch, a moving block against a fingertip, floor reflections, a gauge on a moving
 support and repeated illustrations drawn separately and in a batch at twelve camera positions.
+A rippling reflection checks the waterline, a seek and colour from adjacent drawings on
+the sheet at two resolutions.
 A turning camera checks a repeating wall for seams. The same tile is checked as a 2D sprite
 and a print with a fractional number of texels per unit. The trim test checks all four edges
 of a face, on and off the sheet, including an origin outside the drawing.
