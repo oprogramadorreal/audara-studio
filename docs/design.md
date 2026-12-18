@@ -1098,6 +1098,9 @@ the user's own library. They wanted it repeatable without a session reading the 
   The cast reserves the same slots even as it leaves the frame. Only a visible sprite needs
   fresh paint. Testing the corners of a turned drawing saves work on a tracking shot while
   bends and lights that can extend beyond the corners keep a wider margin.
+  The far eye thins and fades as the head turns. Changing the opacity of a clipped radial
+  gradient on that first turn stalled the upload of the changing drawings in several shots.
+  Putting the opacity in each colour stop keeps the reflection through the turn.
   Static paint stays on the CPU until uploaded. Changing contours share reusable surfaces. A held
   gradient on an accelerated 8-bit canvas could differ slightly from the same pose after a seek.
   The kit paints these small pieces at half precision and rounds once on upload. It falls back to

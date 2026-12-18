@@ -2563,14 +2563,21 @@ function paintEyesAt(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, glas
       c.save(); c.clip(ell(dx, dy, irisX, irisY));
       // Centre the reflected colour above the iris. The lower
       // crescent travels with the gaze and narrows at the lid.
+      // On the first turn with a translucent far eye, changing
+      // globalAlpha for this clipped radial stalled the upload.
+      // Fade the stops together and leave the rest of the eye alone.
+      const alpha = c.globalAlpha;
+      const tint = (col: string) => alpha === 1 ? col : css(col, alpha);
       const ring = c.createRadialGradient(dx, dy - 7, 6, dx, dy - 7, irisY + 7);
-      ring.addColorStop(0, f.eye);
-      ring.addColorStop(.58, f.iris);
-      ring.addColorStop(.83, f.irisRing);
-      ring.addColorStop(.91, mixs(f.irisRing, f.shade, .19));
-      ring.addColorStop(1, mixs(f.eye, f.iris, .41));
+      ring.addColorStop(0, tint(f.eye));
+      ring.addColorStop(.58, tint(f.iris));
+      ring.addColorStop(.83, tint(f.irisRing));
+      ring.addColorStop(.91, tint(mixs(f.irisRing, f.shade, .19)));
+      ring.addColorStop(1, tint(mixs(f.eye, f.iris, .41)));
+      c.globalAlpha = 1;
       c.fillStyle = ring;
       c.fillRect(-32, -40, 64, 80);
+      c.globalAlpha = alpha;
       c.fillStyle = mixs(f.eye, '#000000', .5 + .31 * turnEye);
       c.fill(ell(dx + (2.43 - .78 * turnEye + 1.31 * tucked) * inner, dy - 2.7 + 2.01 * down, 17.6 + (j ? 7.36 : -2.14) * turnEye, 18.63 + (j ? 1.85 : -1.14) * turnEye));
       catchlight?.(c, [e.x + dx * rx / 29, e.y + dy * ry / 32], dx, dy);

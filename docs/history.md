@@ -3010,6 +3010,8 @@ fold, a wave and a steep key press exposed joins at the wrist and scallops in th
 The silhouette, shade and contact guides now follow the bend into the hand.
 Updating textures cost more than painting
 the cast in a busy shot. The kit shares accelerated surfaces and sizes the drawings to the shot.
+The first turn in several shots still hitched. Timing the frames around it in
+`bench_preview.ts` traced it to the fading iris. Its colours now fade together.
 A 4K comparison exposed drift along grouped edges. The camera transform now comes before
 the rounding that caused it. A hairline through a distant rail kept the shutter sampling
 one frame hundreds of times. A repeating drawing now wraps across those joins.

@@ -32,6 +32,9 @@ scale. Supply your own subject. Keep a one-video palette and drawings with that 
   For drawings used only by `st.sprite`, pass `'visible'` after `inputs` to paint on first visible
   use. This saves work as the camera moves past the cast. Capture the values the painter needs
   when you call `redraw`. The squirrel does this already.
+  For a clipped radial gradient that fades inside a redraw, set the opacity of each stop
+  with `N.css(colour, opacity)` and draw it at `globalAlpha = 1`. Changing `globalAlpha`
+  on the gradient itself can stall the first fade even when replays look fine.
 - **Parts that change together.** For a few drawings of similar width try one upload with
   `const {dial, pin} = st.redrawRows({dial:[86,48,43,24,paintDial], pin:[84,16,8,8,paintPin]}, 1)`.
   Each cell gives width, height, origin x and y, painter and optional rim. To put small parts
