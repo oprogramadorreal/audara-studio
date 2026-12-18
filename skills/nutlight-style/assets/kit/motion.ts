@@ -2,7 +2,7 @@
 // function of time: no state, no dt. Times come from the words (ctx.words), durations are craft.
 import { W, H } from '../engine/gl';
 import { VIDEO } from '../video';
-import { clamp, ease, frameTime, hash, lerp, polylineLengths, pointAtLength, smootherstep, smoothKeys, TAU, type V2 } from '../engine/util';
+import { clamp, ease, frameTime, hash, lerp, polylineLengths, pointAtLength, smootherstep, smoothstep, smoothKeys, TAU, type V2 } from '../engine/util';
 
 // ------------------------------------------------------------------------------------------------------------
 // The kit's own curves (the squirrel's pose code reads them too)
@@ -14,6 +14,59 @@ import { clamp, ease, frameTime, hash, lerp, polylineLengths, pointAtLength, smo
  * `bias` 1 is that even ease; more front-loads it further.
  */
 export const lead = (u: number, bias = 1.6) => smootherstep(0, 1, 1 - Math.pow(1 - clamp(u), bias));
+
+/** A move from rest to rest. At the peak, the fraction of distance
+ * covered equals the fraction of time elapsed. The two halves meet
+ * with the same velocity (3 to 4 times mean speed) and zero acceleration. */
+export function sweep(u: number, peak = .32, accent = 0): number {
+  if (u <= 0 || u >= 1) return clamp(u);
+  const p = clamp(peak,.02,.98), k = clamp(accent);
+  const ramp = (z: number) => {
+    const plain = z ** 5 * (3 - 2 * z);
+    if (!k) return plain;
+    // A short burst over a longer glide. Both curves are monotone
+    // and flat at rest, with zero second derivative at both ends.
+    const glide = z ** 3 * (2 - z);
+    const burst = z ** 11 * (6 - 5 * z);
+    return plain + k * (.5 * (glide + burst) - plain);
+  };
+  return u < p ? p * ramp(u / p) : 1 - (1-p) * ramp((1-u) / (1-p));
+}
+
+export interface Comparison {
+  /** Side where the incoming shot enters. */
+  from?: 'left' | 'right' | 'top' | 'bottom';
+  /** Fractions of the overlap at which the two shots settle and move on. */
+  hold?: readonly [number, number];
+  /** Share of the screen for the incoming shot during the hold. */
+  share?: number;
+  /** Concentrate the travel near the peak. 1 by default, 0 for a plain sweep. */
+  accent?: number;
+  /** Points to centre in each panel, along the moving axis in screen px. */
+  outFocus?: number; inFocus?: number;
+}
+
+/** Crop two live shots around their subjects. Only translate each picture
+ * as far as its own edge permits. No squeezing, duplicated borders or
+ * dependence on the previous sample. Offsets also place a prop drawn
+ * over the join. */
+export function compareAt(u: number, o: Comparison = {}) {
+  const side = o.from ?? 'right', vertical = side === 'top' || side === 'bottom';
+  const sign = side === 'left' || side === 'top' ? -1 : 1;
+  const size = vertical ? H : W, share = clamp(o.share ?? .5,.05,.95);
+  const [a,b] = o.hold ?? [.2,.77], start = clamp(a,.01,.98), end = clamp(b,start,.99);
+  const accent = o.accent ?? 1;
+  const k = share * sweep(u / start,.14,accent) + (1-share) * sweep((u-end) / (1-end),.44,accent);
+  const focus = (v = size/2) => sign * (v / size - .5);
+  // Bring the new panel in as one piece, then carry the old one
+  // away. Only the expanding or contracting view needs to reframe.
+  // A face within the travelling panel stays clear of the divider.
+  const before = -sign * size * (Math.min(k,share) * clamp(.5 + focus(o.outFocus)/share) + Math.max(0,k-share));
+  const after = sign * size * (Math.min(1-k,1-share) * clamp(.5 - focus(o.inFocus)/(1-share)) + Math.max(0,share-k));
+  const offset = (n: number) => vertical ? {x:0,y:n} : {x:n,y:0};
+  const at = size * (.5 + sign * (.5 - k));
+  return { k, edge: at, vertical, sign, outgoing: offset(before), incoming: offset(after) };
+}
 /**
  * A damped spring's answer to a step at t = 0, 0 → 1, released AT REST: no speed on its first instant, so what it
  * drives starts without a jolt. Its first swing passes 1 by e^(−πζ/√(1−ζ²)) (16 % at damping 0.5, 9 % at 0.6), the
@@ -118,16 +171,20 @@ export interface Strike {
  * One contact at t0, as one clock: the actor aims, the paw travels in while the aim is still on its face and lands on
  * t0 with speed (the thing stops it: a contact, not a parking), the light the touch makes is full on that frame and
  * fades, the paw gives a hair, rests and lifts late and softly (a release, not a recoil), and what was touched goes in
- * under it, comes back behind it and keeps an afterglow. Times are the craft's starting points, tuned on the clip.
+ * under it, comes back behind it and keeps an afterglow. With lock,
+ * use exact seconds even between frames. The paw stays seated for
+ * the whole rest. Push the key by sink × its travel, then lift from
+ * that moving surface by (1 - press) × the gap at rest.
  */
-export function strike(t: number, t0: number, o: { travel?: number; rest?: number; lift?: number; half?: number; stay?: number; aim?: number } = {}): Strike {
+export function strike(t: number, t0: number, o: { travel?: number; rest?: number; lift?: number; half?: number; stay?: number; aim?: number; lock?: boolean } = {}): Strike {
   const travel = Math.max(0, o.travel ?? 0.4), rest = Math.max(0, o.rest ?? 0.25), lift = Math.max(0, o.lift ?? 0.5);
   const half = Math.max(0, o.half ?? 0.3), stay = clamp(o.stay ?? 0.3), aimLead = Math.max(0, o.aim ?? 0.7);
   // the contact lands on one output frame, the first at or after t0, for every motion-blur sample of that frame
   // (frameTime is a frame's own time): the approach ends on it, the paw rests from it, the light and the afterglow are
   // full all through it and decay from there, so it shows at any frame rate however the frames fall
-  const fps = VIDEO.fps, f0 = Math.ceil(t0 * fps - 1e-6) / fps, uf = frameTime(t) - f0, ul = Math.max(0, t - f0);
-  const on = uf > -1e-9, first = on && uf < 1e-9;
+  const fps = VIDEO.fps, f0 = o.lock ? t0 : Math.ceil(t0 * fps - 1e-6) / fps;
+  const uf = (o.lock ? t : frameTime(t)) - f0, ul = Math.max(0, t - f0);
+  const on = o.lock ? uf >= 0 : uf > -1e-9, first = on && uf < 1e-9;
   // the aim: up over its first 0.15 s (or 3/8 of a shorter lead), still full as the paw sets off, let go through most
   // of the travel (or its last 0.12 s when the travel is shorter) and gone on the contact
   const up = Math.min(0.15, 0.375 * aimLead), down = Math.min(aimLead - up, Math.max(0.12, 0.8 * travel));
@@ -139,10 +196,11 @@ export function strike(t: number, t0: number, o: { travel?: number; rest?: numbe
   // weight resting, not parked), and the lift starts slowly, is quickest about two thirds through and ends at rest
   // (with no rest the give has no time to ease in: all of it from two frames on, never the 0/0 of a window without width)
   const gw = Math.min(0.16, 0.6 * rest), give = STRIKE_GIVE * (gw > 1e-6 ? smootherstep(2 / fps, 2 / fps + gw, ul) : ul >= 2 / fps ? 1 : 0);
-  const press = !on ? approach : first ? 1 : (1 - give) * (ul <= rest ? 1 : lift > 0 ? lead(1 - (ul - rest) / lift, 1.5) : 0);
+  const press = !on ? approach : first ? 1 : (o.lock ? 1 : 1 - give) * (ul <= rest ? 1 : lift > 0 ? lead(1 - (ul - rest) / lift, 1.5) : 0);
   const flash = !on ? 0 : first ? 1 : half > 0 ? Math.pow(0.5, ul / half) : 0;
   // what was touched goes in after the paw has met it (0.13 s, fast at first) and comes back behind the lifting paw
-  const sink = !on ? 0 : (1 - Math.pow(1 - clamp(ul / 0.13), 2.5)) * (lift > 0 ? lead(1 - (ul - rest - 4 / fps) / lift, 1.7) : ul <= rest ? 1 : 0);
+  const lag = o.lock ? 4 / 60 : 4 / fps;
+  const sink = !on ? 0 : (1 - Math.pow(1 - clamp(ul / 0.13), 2.5)) * (lift > 0 ? lead(1 - (ul - rest - lag) / lift, 1.7) : ul <= rest ? 1 : 0);
   return { aim, press, light: flash, glow: on ? stay + (1 - stay) * flash : 0, sink };
 }
 /** how much of its travel a pressing paw gives back once it is on the thing (strike) */
@@ -176,6 +234,92 @@ export class Path {
   at(s: number) { return pointAtLength(this.pts, this.L, s); }
   /** …at a fraction u of the length. */
   atU(u: number) { return this.at(clamp(u) * this.len); }
+  /** Inspect a sampled curve once during layout. Conservative inside
+   * radius before an offset path doubles back. Stay below it with
+   * the outside edge of a rail or a tyre. Give the same side as roll
+   * to check just that side. Doesn't check remote crossings. */
+  tightestTurn(side?: 1 | -1) {
+    let x = 0, y = 0, length = 0, radius = Infinity, s = 0;
+    for (let i = 1; i < this.pts.length; i++) {
+      const a = this.pts[i - 1]!, b = this.pts[i]!;
+      const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy);
+      if (!l) continue;
+      const u = dx / l, v = dy / l, dot = x*u + y*v, cross = x*v - y*u;
+      const back = dot < 0 && Math.abs(cross) < 1e-12;
+      if (length && (!side || cross * side < 0 || back)) {
+        // A mitre uses up r * tan(turn / 2) at each end. Allow at
+        // most half of either adjacent segment at this corner.
+        const r = back ? 0 : .5 * Math.min(length, l) * (1 + dot) / Math.abs(cross);
+        if (r < radius) { radius = r; s = this.L[i - 1]!; }
+      }
+      x = u; y = v; length = l;
+    }
+    return {radius, s};
+  }
+  /** Room for a rigid body above a track from s0 to s1 (arc lengths).
+   * Put its bottom centre at x,y. 'rise' includes the highest point
+   * of the ground above the chord plus clearance. With a body height
+   * leave room at both ends for the next car turning in. Use a smooth
+   * path that doesn't turn back within a span. */
+  chassis(s0: number, s1: number, o: { clearance?: number; height?: number; side?: 1 | -1 } = {}) {
+    s0 = clamp(s0, 0, this.len);
+    s1 = clamp(s1, 0, this.len);
+    const a = this.at(s0), b = this.at(s1);
+    const dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy);
+    if (!(s1 > s0 && length > 0)) throw Error('Give the chassis two distinct points in track order');
+    const ux = dx / length, uy = dy / length, side = o.side ?? 1;
+    const nx = uy * side, ny = -ux * side;
+    // On a linear segment the maximum is at one of its ends.
+    let lo = 0, hi = this.L.length - 1;
+    while (hi - lo > 1) {
+      const mid = (hi + lo) >> 1;
+      if (this.L[mid]! <= s0) lo = mid;
+      else hi = mid;
+    }
+    let crest = 0;
+    for (let i = hi; this.L[i]! < s1; i++) {
+      const p = this.pts[i]!;
+      crest = Math.max(crest, nx * (p.x - a.x) + ny * (p.y - a.y));
+    }
+    const rise = crest + Math.max(0, o.clearance ?? 0), height = Math.max(0, o.height ?? 0);
+    // Adjacent cars use the same normal at their join. Move each end
+    // back just far enough for its top corner to clear that line.
+    const inset = (s: number, sign: number) => {
+      const h = Math.min(7, this.len / 10);
+      const p = this.at(s - h), q = this.at(s + h);
+      const x = q.x - p.x, y = q.y - p.y, run = x * ux + y * uy;
+      if (!(run > 0)) throw Error('Use a shorter chassis or ease the bend near ' + s);
+      return Math.max(0, sign * (x * nx + y * ny) / run) * (rise + height);
+    };
+    const left = height ? inset(s0, -1) : 0, right = height ? inset(s1, 1) : 0;
+    const width = length - left - right;
+    if (!(width > 0)) throw Error('The chassis is too tall for this bend near ' + s0);
+    const along = left + .5 * width;
+    return {
+      x: a.x + ux * along + nx * rise, y: a.y + uy * along + ny * rise,
+      width, rise, rot: Math.atan2(dy, dx),
+    };
+  }
+  /** A rolling wheel, ball or drum. s is distance along the contact
+   * path. Draw its centre at x,y with rotation rot. The ground goes
+   * left to right by default. Decrease s to roll back, or give side
+   * -1 for a path drawn the other way. Use a smooth track with bends
+   * wider than the radius so the wheel clears the ground. */
+  roll(s: number, radius: number, side: 1 | -1 = 1) {
+    if (!(radius > 0 && this.len > 0)) throw Error('Rolling needs a positive radius and a track');
+    s = clamp(s, 0, this.len);
+    const contact = this.at(s), h = Math.min(radius * .19, this.len / 8);
+    const a = this.at(s-h), b = this.at(s+h);
+    const tangent = Math.atan2(b.y-a.y, b.x-a.x);
+    // Travelling around a bend also turns the line from the axle
+    // to the point of contact. Leave that turn out and the tread slips.
+    return {
+      x: contact.x + side * radius * Math.sin(tangent),
+      y: contact.y - side * radius * Math.cos(tangent),
+      rot: tangent + side * s / radius,
+      contact, tangent,
+    };
+  }
   /** The points between arc lengths s0 and s1 (for a partly drawn line). */
   slice(s0: number, s1: number): V2[] {
     s0 = clamp(s0, 0, this.len); s1 = clamp(s1, 0, this.len);
@@ -277,4 +421,305 @@ export function zoomThrough(k: number, from: Cam, rect: { x: number; y: number; 
   const kp = smootherstep(0, 0.75, k), kz = ease.inOutCubic(k) * 0.35 + ease.inCubic(k) * 0.65;
   const pos = camLerp(from, to, kp), z = camLerp(from, to, kz);
   return { x: pos.x, y: pos.y, zoom: z.zoom, rot: pos.rot };
+}
+
+interface Pace {
+  launch?: number;
+  brake?: number;
+}
+
+// Integrate a smoothstep velocity. Work back from the end for
+// braking so even long trips land on the original coordinate.
+function run(start: number, end: number, length: number, o: Pace) {
+  const dur = Math.max(0, end - start);
+  const a = Math.max(0, o.launch ?? dur * 0.18),
+    b = Math.max(0, o.brake ?? dur * 0.26);
+  const k = a + b > dur ? dur / (a + b) : 1;
+  const up = a * k,
+    down = b * k;
+  const cruise = dur > 0 ? length / (dur - (up + down) / 2) : 0;
+  const ramp = (x: number, d: number) => x * (x / d) ** 2 * (1 - (0.5 * x) / d);
+  const distance = (t: number) => {
+    if (t < start) return 0;
+    if (t >= end) return length;
+    const a = t - start,
+      b = end - t;
+    if (a < up) return cruise * ramp(a, up);
+    if (b < down) return length - cruise * ramp(b, down);
+    return cruise * (a - up / 2);
+  };
+  return { up, down, cruise, distance };
+}
+
+/** One clock for a straight move on either stage. Seconds to reach
+ * cruising speed and to brake, scaled together to fit the trip.
+ * Build once and sample at any time for the fraction travelled. */
+export function travel(start: number, end: number, o: Pace = {}) {
+  if (!(end > start) || !Number.isFinite(end - start)) throw Error('Give the move positive duration');
+  if (!Number.isFinite(o.launch ?? 0) || !Number.isFinite(o.brake ?? 0))
+    throw Error('Use finite acceleration and braking times');
+  return run(start, end, 1, o).distance;
+}
+
+/** Fit an action in seconds to words, beats or a new shot length.
+ * Each pair is [scene time, time in the original action]. Repeating an
+ * action time makes a hold. Keep ambient movement on scene time.
+ * Compile once. Sampling out of order works without allocating. */
+export function retime(marks: readonly (readonly [number, number])[], ends: 'rest' | 'free' = 'rest') {
+  const n = marks.length;
+  if (n < 2) throw Error('Give at least two timing marks');
+  const xs = new Float64Array(n), ys = new Float64Array(n), speed = new Float64Array(n);
+  let last = 0;
+  for (let i = 0; i < n; i++) {
+    const [x, y] = marks[i]!;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) throw Error('Use finite timing marks');
+    xs[i] = x;
+    ys[i] = y;
+    if (!i) continue;
+    const h = x - xs[i - 1]!, d = y - ys[i - 1]!;
+    const v = d / h;
+    if (!(h > 0 && d >= 0 && Number.isFinite(h + d) && Number.isFinite(v)))
+      throw Error('Increase scene time at each mark and keep action time moving forward or holding');
+    // Use a harmonic mean where the two rates meet. The first two
+    // control points on a quintic move 1/5 and 2/5 of the tangent.
+    // Limit each to half the segment so the controls stay ordered.
+    if (i > 1 && last && v) {
+      const low = Math.min(last, v);
+      speed[i - 1] = low * Math.min(1.25, 2 / (1 + low / Math.max(last, v)));
+    }
+    if (ends === 'free' && i === 1) speed[0] = v;
+    last = v;
+  }
+  if (ends === 'free') speed[n - 1] = last;
+  return (t: number) => {
+    if (t <= xs[0]!) return ys[0]!;
+    if (t >= xs[n - 1]!) return ys[n - 1]!;
+    let i = 0, j = n - 1;
+    while (j - i > 1) {
+      const k = (i + j) >> 1;
+      if (t < xs[k]!) j = k;
+      else i = k;
+    }
+    const a = ys[i]!, b = ys[j]!;
+    if (a === b || t === xs[i]!) return a;
+    // Match time and speed with zero acceleration at both ends,
+    // including when one end is a stop on a fingertip contact.
+    const h = xs[j]! - xs[i]!, u = (t - xs[i]!) / h, v = 1 - u;
+    const lift = speed[i]! * v * v * (1 + 3 * u) - speed[j]! * u * u * (1 + 3 * v);
+    // Evaluate the small side of the curve near a hold. An exact
+    // comparison with a mark can open or close the fingers.
+    const base = u < .5 ? lerp(a, b, smootherstep(0, 1, u)) : lerp(b, a, smootherstep(0, 1, v));
+    return clamp(base + h * u * v * lift, a, b);
+  };
+}
+
+type Framing = Cam | ((t: number) => Cam);
+
+/** A series of reframings on Stage. A shot can keep moving through
+ * the handoff, for instance following an actor who is walking.
+ * Times and ramps in seconds. The pan cruises at a constant screen
+ * speed on the chosen plane even while the lens and dolly move. */
+export function cameraTrack(
+  first: Framing,
+  moves: readonly (Pace & {
+    start: number;
+    end: number;
+    to: Framing;
+    depth?: number;
+  })[]
+) {
+  const sample = (f: Framing, t: number) => {
+    const c = typeof f === 'function' ? f(t) : f;
+    if (!(c.zoom > 0 && (c.back ?? 0) > -1 && Number.isFinite(c.x + c.y + c.zoom + c.rot + (c.back ?? 0))))
+      throw Error('Give the camera a valid framing with positive zoom');
+    return c;
+  };
+  const steps = moves.map(({ start, end, to, depth = 1, launch, brake }, i) => {
+    if (i && start < moves[i - 1]!.end) throw Error('Camera moves overlap');
+    if (!(depth >= 0.02 && Number.isFinite(depth))) throw Error('Give the camera a finite plane in front of it');
+    const span = end - start;
+    const at = travel(start, end, { launch: launch ?? 0.24 * span, brake: brake ?? 0.41 * span });
+    return { start, end, to, depth, at };
+  });
+  return (t: number): Cam => {
+    let from = first;
+    for (const step of steps) {
+      if (t <= step.start) break;
+      if (t >= step.end) {
+        from = step.to;
+        continue;
+      }
+      const a = sample(from, t),
+        b = sample(step.to, t),
+        d = step.depth;
+      const start = 1 + (a.back ?? 0),
+        end = 1 + (b.back ?? 0);
+      if (Math.min(start, end) <= 1 - d) throw Error('Keep the subject plane in front of the camera');
+      const u = step.at(t),
+        view = camLerp(a, b, u);
+      // Translate less while zoomed in. The scale at depth d is
+      // zoom^(1/d) * d/(d+back). Integrate its reciprocal as zoom
+      // and (1+back) change in log space, then normalise to the trip.
+      const q = Math.log(a.zoom / b.zoom) / d,
+        r = q + Math.log(end / start);
+      const k = ((d - 1) * integral(q, u) + start * integral(r, u)) / ((d - 1) * integral(q, 1) + start * integral(r, 1));
+      if (!Number.isFinite(k)) throw Error('Excessive zoom for this plane');
+      view.x = lerp(a.x, b.x, k);
+      view.y = lerp(a.y, b.y, k);
+      return view;
+    }
+    return { ...sample(from, t) };
+  };
+}
+const integral = (q: number, v: number) => (q === 0 ? v : Math.expm1(q * v) / q);
+
+/** A trip at constant cruising speed with separately timed acceleration
+ * and braking, both in seconds. A brake of zero carries speed to a hit.
+ * Each part can sample the same trip at its own time, even during a seek. */
+export class Flight {
+  private readonly up: number;
+  private readonly down: number;
+  private readonly look: number;
+  readonly cruise: number;
+  /** Moving sockets in the path's coordinates. The flight follows
+   * each outside the trip and inherits its motion at the join. */
+  readonly from?: (time: number) => V2;
+  readonly to?: (time: number) => V2;
+
+  constructor(
+    readonly path: Path,
+    readonly start: number,
+    readonly end: number,
+    o: { launch?: number; brake?: number; sight?: number; from?: (time: number) => V2; to?: (time: number) => V2 } = {}
+  ) {
+    this.from = o.from;
+    this.to = o.to;
+    if (!path.pts.length && (this.from || this.to)) throw Error('A moving socket needs a path');
+    const timing = run(start, end, path.len, o);
+    this.up = timing.up;
+    this.down = timing.down;
+    this.cruise = timing.cruise;
+    this.distance = timing.distance;
+    this.look = Math.max(0.01, o.sight ?? Math.min(26, path.len * 0.05));
+  }
+
+  private readonly distance: (time: number) => number;
+
+  // At release and capture the drawing can already be moving.
+  // Follow the socket through the acceleration, removing its
+  // displacement smoothly before the constant-speed stretch.
+  private offset(t: number): V2 | undefined {
+    if (this.from && t < this.start + this.up) {
+      const k = t <= this.start ? 1 : 1 - smootherstep(0, this.up, t - this.start);
+      const a = this.from(t),
+        b = this.path.pts[0]!;
+      return { x: (a.x - b.x) * k, y: (a.y - b.y) * k };
+    }
+    if (this.to && t > this.end - this.down) {
+      const k = t >= this.end ? 1 : 1 - smootherstep(0, this.down, this.end - t);
+      const a = this.to(t),
+        b = this.path.pts[this.path.pts.length - 1]!;
+      return { x: (a.x - b.x) * k, y: (a.y - b.y) * k };
+    }
+    return;
+  }
+
+  /** A position alone, for a mark or a camera target. */
+  point(t: number) {
+    const p = this.path.at(this.distance(t));
+    const d = this.offset(t);
+    return { x: p.x + (d?.x ?? 0), y: p.y + (d?.y ?? 0) };
+  }
+
+  /** Position, heading over a short stretch of track, speed in px/s and
+   * fraction travelled. Angle turns smoothly past the polyline's vertices. */
+  at(t: number) {
+    const s = this.distance(t),
+      p = this.path.at(s);
+    const a = this.path.at(s - this.look),
+      b = this.path.at(s + this.look);
+    let angle = a.x === b.x && a.y === b.y ? p.angle : Math.atan2(b.y - a.y, b.x - a.x);
+    let speed =
+      t < this.start || t >= this.end
+        ? 0
+        : this.cruise *
+          (this.up ? smoothstep(0, this.up, t - this.start) : 1) *
+          (this.down ? smoothstep(0, this.down, this.end - t) : 1);
+    const offset = this.offset(t);
+    if (offset) {
+      p.x += offset.x;
+      p.y += offset.y;
+      // Only the socket velocity needs two more samples. The path
+      // still uses its smooth tangent and analytic speed.
+      const h = 0.00025;
+      const a = this.offset(t - h),
+        b = this.offset(t + h);
+      const vx = speed * Math.cos(angle) + ((b?.x ?? 0) - (a?.x ?? 0)) / (2 * h);
+      const vy = speed * Math.sin(angle) + ((b?.y ?? 0) - (a?.y ?? 0)) / (2 * h);
+      speed = Math.hypot(vx, vy);
+      if (speed > 1e-5) angle = Math.atan2(vy, vx);
+    }
+    return { x: p.x, y: p.y, angle, speed, u: this.path.len ? s / this.path.len : 0 };
+  }
+
+  /** A tapered line through the actual past positions, tail to head. It
+   * grows on departure and drains into the destination after the stop. */
+  wake(t: number, seconds = 0.24, samples = 32) {
+    const points: { x: number; y: number; w: number; a: number }[] = [];
+    const a = Math.max(this.start, t - seconds),
+      b = this.to ? t : Math.min(this.end, t);
+    if (t >= this.end + seconds || b <= a || !this.path.len) return points;
+    const n = Math.max(2, Math.ceil(samples));
+    const drain = this.to ? 1 - smootherstep(this.end, this.end + seconds, t) : 1;
+    for (let i = 0; i <= n; i++) {
+      const time = lerp(a, b, i / n),
+        k = clamp(1 - (t - time) / seconds) * drain;
+      const p = this.path.at(this.distance(time)),
+        d = this.offset(time);
+      points.push({ x: p.x + (d?.x ?? 0), y: p.y + (d?.y ?? 0), w: k, a: k * k });
+    }
+    return points;
+  }
+}
+
+/** Follow a moving point with a camera. Five weighted samples round
+ * corners and let the camera continue after the point has stopped.
+ * Negative lag leads the subject. With blur and lag at zero this places
+ * the point exactly at anchor, even on a rolled dolly at another depth. */
+export function follow(base: Cam, t: number, target: (time: number) => V2,
+  o: { anchor?: V2; depth?: number; lag?: number; blur?: number; weight?: number } = {}): Cam {
+  const d = Math.max(.02, o.depth ?? 1), w = clamp(o.weight ?? 1);
+  if (!w || d === Infinity) return base;
+  const centre = t - (o.lag ?? .065), step = Math.max(0, o.blur ?? .16) / 2;
+  const p = target(centre);
+  let x = p.x, y = p.y;
+  if (step) {
+    for (const i of [-2, -1, 1, 2]) {
+      const q = target(centre + i * step), a = Math.abs(i) === 1 ? .25 : .0625;
+      x += (q.x - p.x) * a;
+      y += (q.y - p.y) * a;
+    }
+  }
+  const cx = W / 2, cy = H / 2, rx = (o.anchor?.x ?? cx) - cx, ry = (o.anchor?.y ?? cy) - cy;
+  const r = Math.cos(base.rot), s = Math.sin(base.rot);
+  const scale = Math.pow(base.zoom, 1 / d) * d / Math.max(1e-3, d + (base.back ?? 0));
+  return {
+    ...base,
+    x: lerp(base.x, cx + d * (x - cx - (rx * r + ry * s) / scale), w),
+    y: lerp(base.y, cy + d * (y - cy - (ry * r - rx * s) / scale), w),
+  };
+}
+
+/** A cue that travels across a drawing. Without an angle it radiates
+ * from the origin. With one (radians) a straight front passes the origin
+ * at t0, so points behind it answer earlier. age drives any local action,
+ * rise stays on, flash fades, and the crest follows the same clock. */
+export function wave(t: number, t0: number, origin: V2, point: V2,
+  o: { speed?: number; angle?: number; attack?: number; decay?: number } = {}) {
+  const x = point.x - origin.x, y = point.y - origin.y, speed = Math.max(.001, o.speed ?? 1200);
+  const d = o.angle === undefined ? Math.hypot(x, y) : x * Math.cos(o.angle) + y * Math.sin(o.angle);
+  const at = t0 + d / speed, age = t - at, attack = Math.max(.001, o.attack ?? .12);
+  const rise = smootherstep(0, attack, age);
+  const flash = rise * (1 - smootherstep(attack, attack + Math.max(.001, o.decay ?? .48), age));
+  return { at, age, rise, flash, crest: (t - t0 - attack) * speed };
 }

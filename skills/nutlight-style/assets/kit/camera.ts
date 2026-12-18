@@ -19,13 +19,17 @@
 //   zoom     the outgoing frame keeps pushing into a point, which can travel (tx, ty) to where the same thing stands
 //            in the incoming scene (a node of the network → the globe's node): add zoom: { x, y, to, tx, ty }
 //   fade     a plain crossfade, only where nothing better carries it
+//   match    carry one moving subject between spaces (matchAt and matchCam)
+//   compare  the two live shots share the frame, then the new one takes over
 // Everything is a pure function of f.tin (0 → 1 over the overlap, eased inside).
 import * as THREE from 'three';
 import { W, H } from '../engine/gl';
 import type { Frame } from '../engine/scene';
 import { QuadPass } from './stage-gl';
-import { cam, camKeys, camLerp, type Cam } from './motion';
+import { mixPost, type Look } from './color';
+import { cam, camKeys, camLerp, compareAt, sweep, type Cam, type Comparison } from './motion';
 import type { Stage } from './stage';
+import type { Art } from './art';
 import { clamp, ease, lerp, smootherstep } from '../engine/util';
 
 /** A move between two shots (k 0..1, eased inside with smootherstep). */
@@ -40,6 +44,50 @@ export function camProject(c: Cam, x: number, y: number, d = 1): { x: number; y:
   const dx = (x - (W / 2 + (c.x - W / 2) * k)) * s, dy = (y - (H / 2 + (c.y - H / 2) * k)) * s, rc = Math.cos(c.rot), rs = Math.sin(c.rot);
   return { x: W / 2 + dx * rc - dy * rs, y: H / 2 + dx * rs + dy * rc, s };
 }
+/** A mark can be a whole object, a patch of a map or a handle.
+ * r is the length to keep in proportion, measured from its centre. */
+export interface Focus {
+  x: number;
+  y: number;
+  r: number;
+}
+
+/** Project the same mark at either end of a match. */
+export function focusAt(c: Cam, mark: Focus, depth = 1): Focus {
+  const { x, y, s } = camProject(c, mark.x, mark.y, depth);
+  return { x, y, r: s * mark.r };
+}
+
+/** One shared move in screen space. Give the old scene f.tout and
+ * the new one f.tin. The radius follows a zoom (logarithmic in size).
+ * Bow is the sideways deviation at mid-travel, in screen pixels. */
+export function matchAt(u: number, from: Focus, to: Focus, o: { peak?: number; bow?: number } = {}): Focus {
+  if (!(from.r > 0 && to.r > 0)) throw Error('A match needs two positive radii');
+  const k = sweep(u, o.peak ?? 0.39);
+  const dx = to.x - from.x,
+    dy = to.y - from.y;
+  const offset = ((o.bow ?? 0) * 4 * k * (1 - k)) / Math.max(1e-6, Math.hypot(dx, dy));
+  return { x: from.x + dx * k - dy * offset, y: from.y + dy * k + dx * offset, r: from.r * Math.pow(to.r / from.r, k) };
+}
+
+/** Solve the Stage camera so a world mark appears at this screen
+ * position and size. Reframe the drawing directly. Each pass keeps
+ * its native detail, even when the two subjects differ in scale. */
+export function matchCam(mark: Focus, screen: Focus, o: { depth?: number; rot?: number; back?: number } = {}): Cam {
+  const { depth = 1, rot = 0, back = 0 } = o;
+  if (!(mark.r > 0 && screen.r > 0 && depth >= 0.02 && Number.isFinite(depth)))
+    throw Error('Use positive radii and a finite Stage depth of at least .02');
+  const s = screen.r / mark.r;
+  const zoom = Math.pow((s * Math.max(0.001, depth + back)) / depth, depth);
+  const dx = (screen.x - W / 2) / s,
+    dy = (screen.y - H / 2) / s;
+  const c = Math.cos(rot),
+    h = Math.sin(rot);
+  const x = mark.x - c * dx - h * dy;
+  const y = mark.y + h * dx - c * dy;
+  return cam(W / 2 + (x - W / 2) * depth, H / 2 + (y - H / 2) * depth, zoom, rot, back);
+}
+
 /** A world rect at depth d → its screen rect under camera c (the anchor a transition opens from). */
 export function camRect(c: Cam, r: { x: number; y: number; w: number; h: number }, d = 1): Rect {
   const P = [camProject(c, r.x, r.y, d), camProject(c, r.x + r.w, r.y, d), camProject(c, r.x, r.y + r.h, d), camProject(c, r.x + r.w, r.y + r.h, d)];
@@ -92,12 +140,16 @@ function underPass() {
 
 export interface Rect { x: number; y: number; w: number; h: number }
 export type UnderOpts =
+  | ({ kind: 'match'; focus: Focus; zoom?: never; closing?: boolean } & Pick<UnderCommon, 'feather' | 'ring' | 'span' | 'postFrom'>)
+  | ({ kind: 'compare' } & Comparison & Pick<UnderCommon, 'feather' | 'ring' | 'span' | 'postFrom'>)
   | ({ kind: 'iris'; x: number; y: number; from: number; to?: number } & UnderCommon)
   | ({ kind: 'rect'; rect: Rect; to?: Rect; radius?: number } & UnderCommon)
   | ({ kind: 'through'; rect: Rect; radius?: number } & UnderCommon)
   | ({ kind: 'wipe'; angle?: number; /** how far past the frame the edge starts and ends (the silhouette's half-width) */ margin?: number } & UnderCommon)
   | ({ kind: 'fade' } & UnderCommon);
 interface UnderCommon {
+  /** The old rig, to carry its bloom, vignette and grade across the join. */
+  postFrom?: Look;
   /** the outgoing frame pushes into a point meanwhile (zoom-through): its scale reaches `to` at tin 1; that point
    * travels to (tx, ty) meanwhile (default: it stays) */
   zoom?: { x: number; y: number; to: number; tx?: number; ty?: number };
@@ -110,6 +162,52 @@ interface UnderCommon {
   /** keep the outgoing frame inside the shape instead (a closing iris: the new scene comes from outside) */
   closing?: boolean;
 }
+let SPLIT: QuadPass | null = null;
+function comparison(st: Stage, tex: THREE.Texture, tin: number, o: Extract<UnderOpts,{kind:'compare'}>) {
+  const [start,end] = o.span ?? [0,1];
+  const m = compareAt((tin-start)/Math.max(.0001,end-start),o);
+  if (o.postFrom) st.transitionPost = mixPost(o.postFrom, st.look, m.k);
+  if (m.k >= 1) return 1;
+  const p = SPLIT ??= new QuadPass(/* glsl */ `
+    in vec2 vPx;
+    uniform sampler2D oldShot, newShot;
+    uniform vec2 normal, oldShift, newShift, invRes;
+    uniform float edge, feather;
+    uniform vec3 rim;
+    out vec4 fragColor;
+    vec2 sampleUV(vec2 shift) {
+      vec2 uv = (vPx - shift) * invRes;
+      return vec2(uv.x,1.0-uv.y);
+    }
+    void main() {
+      float d = dot(vPx,normal) - edge;
+      float a = smoothstep(-feather,feather,d);
+      vec4 outA = texture(oldShot,sampleUV(oldShift));
+      vec4 inB = texture(newShot,sampleUV(newShift));
+      fragColor = mix(outA,inB,a);
+      fragColor.rgb += rim*exp(-abs(d)/max(1.0,2.0*feather));
+    }`, {
+    oldShot:{value:null}, newShot:{value:null},
+    normal:{value:new THREE.Vector2()}, oldShift:{value:new THREE.Vector2()}, newShift:{value:new THREE.Vector2()},
+    edge:{value:0}, feather:{value:1}, rim:{value:new THREE.Vector3()},
+  },true);
+  const u = p.u, feather = Math.max(.5,o.feather ?? 1);
+  u.oldShot!.value = tex;
+  u.normal!.value.set(m.vertical ? 0 : m.sign, m.vertical ? m.sign : 0);
+  u.oldShift!.value.set(m.outgoing.x,m.outgoing.y);
+  u.newShift!.value.set(m.incoming.x,m.incoming.y);
+  // Let the whole soft edge start and end outside the picture.
+  u.edge!.value = m.sign * m.edge + (1 - 2*m.k) * feather;
+  u.feather!.value = feather;
+  const ring = o.ring;
+  if (ring) u.rim!.value.set(...ring.color).multiplyScalar(ring.k * Math.sin(Math.PI*m.k));
+  else u.rim!.value.set(0,0,0);
+  p.place(W/2,H/2,[W/2,0],[0,H/2]);
+  st.composite(p,'newShot');
+  u.oldShot!.value = null;
+  return m.k;
+}
+
 /** The opening's progress at tin (0..1), eased (starts and ends at rest). */
 export function openK(tin: number, span: [number, number] = [0, 1]) { return smootherstep(span[0], span[1], tin); }
 /** The leading edge of a wipe at tin: a point on it (screen px) and its normal, for drawing the silhouette there. */
@@ -143,8 +241,9 @@ export function throughAt(tin: number, rect: Rect, span: [number, number] = [0, 
 export function worldUnder(st: Stage, f: Frame, o: UnderOpts): number {
   const tex = f.under;
   if (!tex || f.tin >= 1) return 1;
-  st.flush();
+  if (o.kind === 'compare') return comparison(st,tex,f.tin,o);
   const p = underPass(), u = p.u, k = openK(f.tin, o.span);
+  if (o.postFrom) st.transitionPost = mixPost(o.postFrom, st.look, k);
   u.under!.value = tex;
   let z = o.zoom ? lerp(1, o.zoom.to, ease.inCubic(k) * 0.6 + k * 0.4) : 1;
   let zc = { x: o.zoom?.x ?? W / 2, y: o.zoom?.y ?? H / 2 }, zt = { x: lerp(zc.x, o.zoom?.tx ?? zc.x, smootherstep(0, 1, k)), y: lerp(zc.y, o.zoom?.ty ?? zc.y, smootherstep(0, 1, k)) };
@@ -154,7 +253,20 @@ export function worldUnder(st: Stage, f: Frame, o: UnderOpts): number {
   u.rr!.value = 0;
   const ring = o.ring ? o.ring.k * Math.sin(Math.PI * k) : 0;
   u.ringK!.value = ring; (u.ringC!.value as THREE.Vector3).set(o.ring?.color[0] ?? 0, o.ring?.color[1] ?? 0, o.ring?.color[2] ?? 0);
-  if (o.kind === 'iris') {
+  if (o.kind === 'match') {
+    // Open inside the travelling object first. Once both silhouettes
+    // agree, sweep the rest of the world away from its moving edge.
+    const { x, y, r } = o.focus;
+    const far = Math.hypot(Math.max(x, W - x), Math.max(y, H - y)) + u.feather!.value;
+    const [a, b] = o.span ?? [0, 1];
+    const progress = (f.tin - a) / Math.max(1e-6, b - a);
+    // On the return trip the old object stays whole until the new set surrounds it.
+    const t = o.closing ? 1 - progress : progress;
+    const meet = lerp(-u.feather!.value, r, smootherstep(0, 0.43, t));
+    const radius = lerp(meet, Math.max(far, r), sweep((t - 0.335) / 0.665, 0.41));
+    (u.m!.value as THREE.Vector4).set(x, y, radius, 0);
+    u.kind!.value = 0;
+  } else if (o.kind === 'iris') {
     const to = o.to ?? Math.hypot(W, H);
     const r = o.closing ? lerp(to, o.from, k) : lerp(o.from, to, ease.inCubic(k) * 0.5 + k * 0.5);
     (u.m!.value as THREE.Vector4).set(lerp(o.x, zt.x, o.zoom?.tx !== undefined ? 1 : 0), lerp(o.y, zt.y, o.zoom?.ty !== undefined ? 1 : 0), r, 0); u.kind!.value = 0;
@@ -179,9 +291,54 @@ export function worldUnder(st: Stage, f: Frame, o: UnderOpts): number {
   (u.zc!.value as THREE.Vector2).set(zc.x, zc.y);
   (u.zt!.value as THREE.Vector2).set(zt.x, zt.y);
   p.place(W / 2, H / 2, [W / 2, 0], [0, H / 2]);
-  p.render((st as unknown as { renderer: THREE.WebGLRenderer }).renderer, st.out);
+  st.composite(p);
+  u.under!.value = null;
   return k;
 }
+/** Pan past one foreground illustration between two places. Share
+ * this move across the overlap. Set each camera from the framing it
+ * holds outside the overlap. Give draw a tall opaque strip of art,
+ * such as a trunk, pillar or window frame, solid through its centre.
+ * angle in radians is the direction it crosses the picture. */
+export function passBehind({ angle = 0, pan, blur = 2, postFrom }: {
+  angle?: number;
+  /** Travel in screen pixels at depth 1. Defaults to 70% of the frame along the move. */
+  pan?: number;
+  blur?: number;
+  postFrom?: Look;
+} = {}) {
+  const nx = Math.cos(angle), ny = Math.sin(angle);
+  const travel = pan ?? 0.7 * (Math.abs(nx) * W + Math.abs(ny) * H);
+  if (!Number.isFinite(travel + blur + angle) || travel < 0 || blur < 0)
+    throw Error('Use a nonnegative pan and blur and a finite angle');
+  // Keep a post upright when panning the other way.
+  const tilt = nx < 0 ? Math.atan2(-ny, -nx) : angle;
+  // A mip level doubles the footprint. Extend the ends beyond
+  // the feather, even when inspecting a small preview.
+  const pad = 4 + 8 * 2 ** Math.min(blur, 4);
+  const length = Math.abs(nx) * H + Math.abs(ny) * W + 2 * pad;
+  const camera = (base: Cam, u: number, side: 'out' | 'in'): Cam => {
+    const zoom = camProject(base, base.x, base.y).s;
+    const x = travel * ((side === 'out' ? 0 : 1) - openK(u)) / zoom;
+    return { ...base, x: base.x + Math.cos(angle - base.rot) * x, y: base.y + Math.sin(angle - base.rot) * x };
+  };
+  const place = (u: number, art: Pick<Art, 'w' | 'h'>) => {
+    // Project the whole frame along the tangent, even at a slant.
+    if (!(art.h > 0 && art.w > 0 && Number.isFinite(art.h + art.w))) throw Error('Use positive art dimensions');
+    const scale = length / art.h;
+    const margin = scale * art.w / 2 + pad;
+    const { x, y } = wipeEdge(u, angle, [0, 1], margin);
+    return { x, y, margin, scale, rot: tilt };
+  };
+  const draw = (st: Stage, f: Frame, art: Art) => {
+    if (!f.under || f.tin >= 1) return;
+    const { x, y, margin, scale, rot } = place(f.tin, art);
+    worldUnder(st, f, { kind: 'wipe', angle, margin, postFrom });
+    st.sprite(art, x, y, { rot, scale, blur, screen: true, anchor: [.5, .5] });
+  };
+  return { camera, place, draw };
+}
+
 /** For the OUTGOING scene: how far into its exit it is (f.tout, eased), to start the move that the next scene picks up. */
 export const exitK = (f: Frame, span: [number, number] = [0, 1]) => smootherstep(span[0], span[1], f.tout);
 /** Clamp helper re-exported for scenes timing their transitions. */

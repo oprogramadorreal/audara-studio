@@ -59,7 +59,11 @@ part of the design serves that loop:
 - **The f(t) rule** makes any moment linkable and re-renderable, and a change measurable: the same frame
   always has the same pixels, so `verify` hashes them and names the stretches a change touched, and any
   change of length ("a note changes only what it names" is checked, not hoped for, though a change shorter
-  than half a second between samples can go unseen). One GPU (a laptop's, through ANGLE/D3D11) broke the
+  than half a second between samples can go unseen). At unit zoom the last pass keeps the original
+  texture coordinates. Moving their origin to the centre and back can lose a bit of precision. With
+  chromatic aberration, a sharp edge then picked up a slightly different colour on a repeat draw.
+  Rounding the lens offsets to a grid also stabilised that frame but changed more of the picture.
+  One GPU (a laptop's, through ANGLE/D3D11) broke the
   rule's letter: from some moment of a long run on, its last 8-bit pass rounded a few pixels a level the other
   way, with every input bit-identical, failing about 7 verifies in 10. So a determinism probe off by a
   rounding step (at most 2/255 on at most 0.05% of the frame) is rendered again, both ways, and fails only
@@ -854,6 +858,15 @@ the user's own library. They wanted it repeatable without a session reading the 
   `docs/style/nutlight/`, and writes `docs/STYLE.md` from the style template. The style's defaults sit on a
   "From: Nutlight style" line apart from the director's Decisions, so a later note can overrule a default
   but never the other way round.
+  A scratch project can start with the short scene in the guide for either stage or for
+  pixel art. Setup takes the code directly from the guide so an example run exercises what
+  the reader will copy. A full production scene has more moving parts than a first test needs.
+  One guide builds a radio with a face and a flexible antenna. The same new character
+  plays in two shots with different cameras. A light travels between them, so a new
+  painter can be tested on both stages without building two sets first.
+  A separate acting sheet shows six gestures. Changing the costume there tests a free arm,
+  a fold and both grips without the surrounding set. Looking down at a tablet changed the
+  clearance beneath the chin, so rehearsal checks the final nod along with the grip.
 - **What defines it, and what stays open.** Fixed: the construction (geometry, no outlines, soft gradients),
   the squirrels' design, light with a source and three planes, ideas acted out, words in the world, living
   motion, transitions through the world, a library-first score. Since the director named it, the Avoid
@@ -861,14 +874,99 @@ the user's own library. They wanted it repeatable without a session reading the 
   keeps its own subject, story, settings, cast, length and tracks.
 - **The cast is code; the rest is craft.** A first version shipped words and images only, and its first
   real run drew a different animal: a design that took seven revisions can't be re-derived each time, and a
-  channel needs the same characters in every video. So the kit (about 956 KB of TypeScript) is that film's
-  squirrel rig and stage, which a video casts from and extends; the references keep the lessons that aren't
-  code. A project's kit is its own copy, so a newer skill never changes how a finished video looks.
-- **The Stage paints in call order.** `depth` doesn't sort draws, since the kit can't know a scene's route or which
-  parts belong together, so Nutlight's critic checks every crossing on stills (history.md, 0.11.0, "crossings and
-  the brows"). In a 3D set, a flat character can still pass through furniture while its paw lands exactly
-  where intended. Leave room for the whole motion. A pan can also reverse the facing or order of stationary
-  figures if those depend on screen position or camera aim. Code-video's scene contract covers both cases.
+  channel needs the same characters in every video. The TypeScript kit gives every video the same
+  rig and stage to cast from and extend. The references keep the lessons that aren't code. A project's kit is its own copy, so a newer skill never changes how a finished video looks.
+- **Two ways to stage the same drawings.** The 2D Stage paints in call order. Its `depth` doesn't sort
+  draws, since the kit can't know which parts belong together (history.md, 0.11.0, "crossings and
+  the brows"). For real depth, DepthStage puts those same drawings in three.js with a perspective
+  camera. A moving drawing goes straight into a texture on the GPU. The floor, steps, shadows,
+  occlusion and apparent size come from positions in the world. Upright drawings follow the
+  camera's heading. Facing and which hand holds what stay with the action. Turning the characters
+  into models would change the drawings. Shifting flat layers wouldn't let a camera pass between them.
+  Moving the camera in a straight line between two views could take it through the subject.
+  An arc can instead follow a moving mark, changing angle and apparent size independently.
+  The travel comes from the two views at the time of the sample, even on a backward seek.
+  A wide pan could reveal the edge of a distant painting and tip its horizon. A cylindrical
+  panorama uses the angle of each ray. The lake stays level and the far bank stays put as
+  the camera moves. Nearer drawings still change size and cross in front of one another.
+  Even a small pullback in 2D can uncover a strip above a painted roof. Measuring the
+  room left at each edge in drawing units lets a painter extend just that side once.
+  Adjusting scale separately on each frame would move the background against its fixtures.
+  A light painted into the sky can supply the direction of cast shadows and the rim on each
+  drawing. A fixed highlight on the card put the light on the wrong side as the camera passed.
+  A local lamp has a position as well. Its halo used to stop at the floor. A pool on the
+  receiving face follows the bulb, even as the floor tilts. The same position lights a hand
+  nearby. Each drawing takes the part of the light's reach that crosses its plane. The scene
+  knows which surfaces to include. That keeps a small light from needing a shadow map.
+  A close shot can spend more texture on empty space than on the actor. Rehearsal can measure
+  the drawing through the whole move. A single crop keeps the pivot still and leaves room for
+  a hand or ear that swings widest between key poses.
+  A pan across a frame made in pieces could make the glow of a rail erase the roof behind
+  it. The pieces sort at the assembly's pivot. Using the centre of the camera for the entire
+  set reversed the edges of flowers seen against the side of a distant building.
+  Two translucent drawings in one plane could still reverse their blend at different
+  scales. Their depth keys differed by rounding alone. A small preference for creation
+  order in the sorting calculation breaks the tie without moving the ink or changing
+  the player's sorter.
+  Where the pieces meet edge to edge, even a fraction of a clear texel can flash between
+  them. A repeating wall or floor can use a single surface with the texture wrapping across
+  each join. The painting fills a whole number of texels even at a fractional scale.
+  For a short row with visible ends, one wider painting keeps soft edges and lets the
+  details vary from bay to bay.
+  A rope painted between posts came to a point when the camera passed near one end.
+  Turning the whole drawing to face the viewer would pull it off the posts. Instead
+  each narrow span turns about the line between the marks. The same centre line can
+  carry a travelling light or test the dip against a solid.
+- **Touch and clearance.** A hand may meet a projected mark and still be a metre from it. A moving
+  card can align its plane with the actual mark and solve the arm in that plane. A finger can also
+  clear a switch at both ends of a reach and go through it halfway. A surface normal checks the
+  approach and withdrawal, and squares the finger pad to the surface. The same pose function can
+  be sampled between frames before rendering. Simple strokes along a limb, outlines from the
+  painting and local boxes around obstacles catch crossings even as the camera turns. A round
+  guide for the chest missed the shoulder of a slim character and reported the belly of a wide
+  one in the floor. The guide now shares the drawing's curves. A brim or a pocket can lead a
+  turn past an obstacle. Each takes its clearance from the same curves as its paint. The
+  straps move with the shoulder even when the pocket slips behind the torso.
+  An overlap in the picture alone
+  doesn't imply a collision. A conservative bound can report one where the drawing clears.
+  Check the crossings on stills too. On a walk around a planter, a route that cleared the
+  feet still caught the tail. A path can now leave room for a traveller around a few fixed
+  obstacles and round its turns at setup. The player reads distances along that same path.
+  A hand can clear a narrow barrier at two consecutive
+  samples and still have gone through it. Rehearsal tests the path of the joints in each
+  obstacle's frame, even when both drawings are clear. The history belongs to one rehearsal.
+  A simulation advancing from frame to frame would make a seek or a different sample count
+  change the pose. Clearance of the hands alone misses an elbow passing across the face.
+  The same curve as the sleeve can test either arm against the head. An intentional cover,
+  such as a hand shielding the eyes, stays a choice for that shot.
+  At a handoff the two actors need different handles on the same drawing. Repainting
+  the object for each hand would cover the first set of fingers. Both wrists solve against
+  one moving reference. The fingers close over a single drawing of the object and return to
+  their resting angle as the grip opens. A switch at zero weight made the last turn jump.
+  Both grip marks follow the palm even when empty. Using the forearm direction until a
+  finger pointed could shift the mark ten units in a sample without a visible jump in the arm.
+- **Stairs and slopes.** A height under the body puts one foot in the air and another inside a step.
+  A ramp follows the surface under each sole. On a solid deck, the walk can read the top face
+  itself. A separate floor height left both feet inside the timber even though the projected
+  marks were exact. The face can turn and tilt in another group. Rehearsal compares each
+  landing with the solid in world space.
+  On stairs a foot plants on a mark while its partner lifts
+  over the next edge. The plume rises over the higher treads on a descent. The two shadows use those
+  same landings. Each step can take its own cast shadow without shading the space underneath.
+  A long run of identical surfaces shares drawing calls. Each keeps its own contacts. The shadow
+  uses the same instance transform as the face, since even a rounding difference at that depth
+  could leave a hole in the shade. Sending world coordinates straight to a group lost
+  precision on long moves. The stage now puts the camera transform into each drawing and
+  step before rounding, and puts the group itself at the camera. That keeps the same
+  world positions for shadows and contact checks.
+  Where light and dark faces meet, a bright hairline could break into dots in motion.
+  The two faces can take the same narrow trim when painted. On the organ keys this
+  made the join about as steady as four hardware samples per pixel, without a second
+  set of colour and depth buffers. Moving the camera between samples could send the
+  adaptive render to its limit even on an ordinary turn.
+  A seat painted around a hip pivot can hide the curve of the rump. A solid bench needs the
+  actual lower edge on its surface. The seated lean bends the torso over that contact. The
+  shoulder and clearance checks use the same bent surface that draws the fur.
 - **What a reach means.** The rig aims the middle of the paw. Moving that point to the fingertip for all
   reaches would break grips. For a fingertip tap the kit solves the arm all the way to the finger, then
   gives the usual rig the paw's middle on that same forearm. It also exposes both arms' joints and the
@@ -877,6 +975,10 @@ the user's own library. They wanted it repeatable without a session reading the 
   gesture in 08 goes across the chest. Several actors can share one object. The rig can leave the selected
   forearms or paws until after the scene draws it. Painting the panel last hid the fingers. Painting the
   whole squirrel again over the panel hid the glass and doubled the opacity of a fading actor.
+  When a hand stays put, an elbow can still move in depth. The two parts of the arm project
+  shorter as the elbow turns towards the viewer. A closed grip limits the turn. A short reach
+  at a steady hand speed could still whip the elbow around. A timing curve built from the
+  movement of the joints spreads that work over the reach and preserves the contact times.
 - **A default, not a fence.** The kit keeps what defines the style the same across videos and limits nothing
   else: a shot it doesn't draw is made with code-video's full range, a video in another look doesn't use it,
   and a change for one video stays in its files. The user asked for exactly this once the kit existed.
@@ -950,15 +1052,65 @@ the user's own library. They wanted it repeatable without a session reading the 
 - **The poses between the references.** A held view matched more closely than the move into it.
   In 0.27.0 the rig projects one skull, cheeks, eyes, muzzle, ears and headgear for each angle, including
   the instants sampled within a frame. The chest takes some of the turn. The heels keep their marks.
+  The warm band in an iris used to run straight across its lower edge. A crescent follows the
+  gaze now. The upper lid shades it and the bridge hides the far eye as the cheek turns away.
+  Near the end of the turn the rig eases the remaining distance. Evaluating the whole
+  distance rounded just past the endpoint and brought back the front view of the chest
+  for a fraction of a frame.
+  The seated view from behind shows one knee on a chair. A walk away from the lens needs
+  two independent heels. The standing view from behind uses the same foot marks and grips
+  as the front. The plume comes forward. The upper arm can show over the back while the
+  wrist passes behind it. Those choices belong to the drawing on either stage.
+  Letting the sun trace every edge of the back lit the join between shoulder and torso.
+  Moving it to the whole arm put a bright ring around a bare wrist. Now the light follows
+  the sleeve's outer curve and tapers away at both ends.
   A single contour runs from shoulder to wrist, with the same light on both sides of a bend, even when a
   prop comes between them. Fingers curve onto the keys one hand at a time and straighten to point.
-  The tip still meets its target as the finger opens. Snapping to the nearest drawing would leave a visible step at slow speeds.
+  The tip still meets its target as the finger opens. A free arm seen from the front can pass
+  through the viewing axis. Mixing its control angles directly made the forearm reverse
+  halfway through a gesture. The kit blends the projected bend and the direction of the
+  upper arm, shortening the forearm as it turns towards us. A straight elbow leaves no room
+  for further opening during follow-through. Snapping to the nearest drawing would leave a
+  visible step at slow speeds.
+  Folding the arms exposed the join between the wrist and the paw and a string of small
+  shadows under the elbow. In 0.28.0 the wrist turns into the hand along the same contour.
+  Shading follows that contour through the bend. Pressing a key from above used to leave a
+  notch where the wrist met the hand. The back of the palm now follows the forearm's angle
+  and width while the finger stays on the surface. The cast shadow follows common tangents
+  along the sleeve and fingers. A coat and the fur beneath it keep their own colours. The
+  projection and lighting of each receiving surface are computed once along this path.
+  A wave leads with the elbow and lets the wrist catch up. A fold guides the nearer paw
+  around the other one before the forearms overlap.
   Storing a texture per angle would keep growing. The Stage reuses a small surface per changing part
   visible at once. Sharing one canvas across a pending batch changed earlier characters as well.
   A resting hand, foot or chest uses the same pixel grid as its moving version. Packing those drawings
-  into a larger image shifted the outlines slightly at the first hint of motion.
+  into a larger image used to shift the outlines slightly at the first hint of motion. Small
+  drawings now share rows on a fixed pixel grid. The gap around each one keeps its neighbours
+  out of the smaller mip levels. A repeated pose can reuse its paint at the same scale.
   The first upload of a surface can round its edges differently. It happens before drawing, including
   after revisiting a scene whose textures were released.
+  An edit can start building a replacement while the player is still drawing the old scene.
+  Retiring the drawings in the new constructor emptied the set and could free a group twice.
+  The scene releases them at the swap. A first draw retires an older stage with the same
+  entry in that player if its scene omitted cleanup. Setup work such as drawing a palette
+  in 16-bit stays outside that handover. Painting after an async load can name
+  the owner because other scenes may have drawn in between.
+  The cast reserves the same slots even as it leaves the frame. Only a visible sprite needs
+  fresh paint. Testing the corners of a turned drawing saves work on a tracking shot while
+  bends and lights that can extend beyond the corners keep a wider margin.
+  The far eye thins and fades as the head turns. Changing the opacity of a clipped radial
+  gradient on that first turn stalled the upload of the changing drawings in several shots.
+  Putting the opacity in each colour stop keeps the reflection through the turn.
+  Static paint stays on the CPU until uploaded. Changing contours share reusable surfaces. A held
+  gradient on an accelerated 8-bit canvas could differ slightly from the same pose after a seek.
+  The kit paints these small pieces at half precision and rounds once on upload. It falls back to
+  the engine's CPU path where that precision is unavailable. The CPU path alone cost more than
+  twice as long to paint and read back a busy 4K shot. Emptying a perspective scene to its sky
+  colour each sample keeps the previous frame from showing through translucent scenery.
+  The cast sheet fits the costume and the largest size needed on screen. Sending full-size sheets
+  for distant figures cost more than the extra detail showed. A vest limits a turn and a suit hides
+  the chest. Keeping those unused pictures on every actor pushed a cast of six over the scene budget.
+  A custom pass can still ask for them. The scene that owns the actor pays for them then.
 - **A scene with the cast in it.** Studying 01–08 together exposed gaps that a row of isolated props hid.
   The kit now draws layered ridges, islands and round crowns for the lake, a glazed dome and clothed
   cast for the moonbase, shelves and chairs for the cabin, and glass instruments, processors and several
@@ -966,11 +1118,53 @@ the user's own library. They wanted it repeatable without a session reading the 
   separates a character from the background on the opposite edge. For a glossy floor or water, the Stage
   reflects a strip of the finished scene. This keeps the feet, moving lights and reflections together.
   It also reflects the background in that strip, so the scene chooses the bounds and adds foreground
-  pieces afterwards. The reference images stay guides. The kit builds the forms from geometry and colour.
+  pieces afterwards. In perspective each reflected drawing follows the distance to a common plane.
+  A moving wheel exposed a hole in a painted reflection. The hull and wheel can now repeat their
+  live drawings in the water. Ripples follow the surface so the parts share one pattern through
+  a turn. Wobbling each picture separately would drag the water along with it.
+  The reference images stay guides. The kit builds the forms from geometry and colour.
+  The light, section through a surface, rows of windows, foliage, moving reflections and clouds
+  also work separately. This lets a new setting share the finish without redrawing a specific room.
+  In a pullback, the cut end of the roof used to read as one straight bar. Each row now has
+  its own edge, lit by the sky. A single vine can follow a shelf or frame the whole shot.
+  Its leaves follow distance along a curve and keep their places under a moving light.
+  A drawing inside a picture frame was running past the mat. An inset crops a drawing on
+  a page, panel or prop, keeping its proportions and the coordinates of any marks inside it.
+  It can use pixels from a sheet or paint at the new size without another texture.
+  A bridge can carry a moving signal or a train. Both use the same curve for the deck and
+  the load. Only a train needs the extra pictures and the distances between carriages.
+  Even a small cabin can float above a jagged cliff when the scene uses the original
+  guide points. A footing follows the final outline and bears on the highest spot under
+  the full width. A narrow overlap of the two fills closes the seam from antialiasing.
+- **Keeping a move through a cut.** In a reference explainer the two halves of a comparison kept
+  acting while the division moved across them. The scene on each side keeps its own camera and
+  time. The boundary travels over the two views. One smooth ramp spread the movement
+  over too much of the shot. A short burst over a longer glide brings the division in
+  quickly and lets it settle without a jolt. The arriving picture travels with the edge.
+  As the comparison ends the departing picture does that instead. Moving just the divider
+  could draw a line across a face. Either motion can also carry a prop.
+  Elsewhere, an object can lead the camera along
+  a path and the next objects can answer it in sequence. Evaluating a delayed position along that
+  path gives the same follow-through on a scrub back to the middle of the move. To carry a
+  pan into another place, a close object can cover the moving seam. Its projected width
+  includes the soft edges that could otherwise let a strip of the next view show early.
+  Stretching a performance to fit a line can leave two paws following different clocks.
+  The action can now meet a series of marks, stopping between two while the cast keeps
+  breathing. Each hold gives back its exact time. Interpolating even equal times could
+  put the hand a rounding step short and turn a light off again during contact.
 - **16-bit is a version you name, not another skill.** A 10-second test showed the kit drew every scene
   unchanged, and all that was 16-bit was one module that turns what the Stage draws into pixel art layer by
   layer (`pixel.ts`), plus the craft of staging for it (`references/16-bit.md`) (history.md, 0.16.0). The
-  choice is a video's, in its treatment. Not a second skill (both would answer to "Nutlight", with a copied
+  drawing and its palette now use one sampling grid at every output size. Even a small change in
+  the samples fed to a palette could recolour a whole plane. Only the final blocks grow at 4K, so
+  every layer can reuse one smaller surface. A thin smile could disappear between blocks.
+  The stage tells the artist the block size. The face uses that to set the width of the ink
+  and keep a catchlight in each eye, even on a small drawing. A jumping sprite moves every
+  frame, but the drawing holds. It aims from the middle of its arc over those frames.
+  Aiming from the ground sent the eyes above the mark.
+  With the shutter closed, extra passes sampled the same instant. Capping adaptive sampling
+  on the example gave the same 4K file and saved about a sixth of the export time.
+  The choice is a video's, in its treatment. Not a second skill (both would answer to "Nutlight", with a copied
   kit that drifts); not parameters (the grid and palettes were picked by looking); not a whole-frame filter
   (muddy and crawling). The converter knows nothing of squirrels: if another look is asked for in 16-bit, it
   can move to code-video then.
@@ -1687,8 +1881,8 @@ audara-studio/
     ├── youtube-package/             # SKILL.md, references, scripts (youtube.ts, yellow_pixel.py), assets/yellow-pixel/
     ├── shorts/                      # SKILL.md, references (cut, captions), scripts/shorts.ts
     ├── social-package/              # SKILL.md, references/platforms.md, scripts/social.ts
-    └── nutlight-style/              # SKILL.md, references (look, motion, music, 16-bit), assets: reference
-                                     # images, the code kit (copied into src/nutlight/), cast sheets
+    └── nutlight-style/              # SKILL.md, references (look, motion, music, 16-bit), scripts/setup.ts,
+                                     # assets (reference images, code kit, cast sheet and examples)
 ```
 
 `soundtrack` always ends with the same output, whichever path it takes: audio files plus `data/*.json` in

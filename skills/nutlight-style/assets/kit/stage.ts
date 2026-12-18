@@ -2,13 +2,15 @@
 // with parallax depth, the act's Look (palette, key light, haze, post), and an immediate-mode draw API that
 // batches on the GPU in call order. See index.ts for the guide.
 import * as THREE from 'three';
+import { planetFrame } from './globe';
+export { planetFrame, surfacePoint, surfaceView } from './globe';
 import type { SceneCtx } from '../engine/scene';
 import type { PostParams } from '../engine/post';
 import type { ActKey } from './palette';
-import { W, H, SCALE, clearRT, makeRT } from '../engine/gl';
+import { W, H, SCALE, clearRT, makeRT, rtScale } from '../engine/gl';
 import { clamp, lerp, smoothstep, smootherstep } from '../engine/util';
-import { hazePack, MarkBatch, MK, MAX_POLY, QuadPass, RibbonBatch, RIB_STRIDE, SpriteBatch, planetPass, polyPass, reflectionPasses, skyPass, targetSize, underPass } from './stage-gl';
-import { bake, BUDGET, setArtOwner, type Art, type ArtOwner } from './art';
+import { hazePack, MarkBatch, MK, MAX_POLY, QuadPass, RibbonBatch, RIB_STRIDE, SpriteBatch, SPRITE_STRIDE, planetPass, polyPass, reflectionPasses, skyPass, targetSize, underPass } from './stage-gl';
+import { bake, livePair, BUDGET, setArtOwner, releaseArtOwner, withArtOwner, LIVE_PAD, type Art, type ArtOwner } from './art';
 import { AIR_FAR, AIR_KEEPS, airKeeps, airNight, airOf, airTop, gain as gainc, hazeMix, lightIn, lin, look as lookOf, mixc, threadColor, type Col, type Look, type RGB, type ThreadRole } from './color';
 import { cam as mkCam, type Cam, type Path } from './motion';
 
@@ -18,6 +20,18 @@ import { cam as mkCam, type Cam, type Path } from './motion';
 export type P = { x: number; y: number; d?: number; w?: number; a?: number } | readonly [number, number] | readonly [number, number, number];
 /** A circle clip in screen px: draws keep what is inside it (or outside, with outside: true). */
 export interface Clip { x: number; y: number; r: number; feather?: number; outside?: boolean }
+
+// A segment can cross a drawing even if it misses at both ends.
+function misses(a: Clip, b: Clip, x: number, y: number, w: number, h: number) {
+  const r = Math.max(a.r, b.r, .01) + 1.5;
+  return x + w + r < Math.min(a.x, b.x) || x - w - r > Math.max(a.x, b.x) ||
+    y + h + r < Math.min(a.y, b.y) || y - h - r > Math.max(a.y, b.y);
+}
+
+/** A changing illustration in a sheet. A smaller piece can sit
+ * beside the previous one. Its coordinates are still its own. */
+export type LiveCell = readonly [w: number, h: number, x: number, y: number,
+  paint: (c: CanvasRenderingContext2D) => void, rim?: number, beside?: boolean];
 
 export interface DrawOpts {
   /** parallax depth: 1 the focal plane (default), 2 twice as far (pans half as much, zooms less), Infinity the sky,
@@ -34,6 +48,10 @@ export interface DrawOpts {
   clip?: Clip | null;
 }
 export interface SpriteOpts extends DrawOpts {
+  /** Stamp the receiver along a tapered shadow in screen pixels.
+   * This takes the place of the rim and circle clip. Use opaque art
+   * and a tint as adjacent segments overlap. */
+  shadowPath?: readonly { x: number; y: number; r: number }[];
   scale?: number; sx?: number; sy?: number; rot?: number;
   /** 0..1 of the art: the point that lands on (x, y) (default the art's own anchor) */
   anchor?: readonly [number, number];
@@ -69,6 +87,8 @@ export interface SpriteOpts extends DrawOpts {
   /** how much of each source's rim this art takes (default the art's own `rim`, or 1): the squirrels give their limbs
    * none, so the joints of an arm never show */
   sourceRim?: number;
+  /** Edge visible to a distant backlight when the art hides a local lamp. */
+  backRim?: number;
 }
 /**
  * A light in the scene, at a world point (a key that lights when it's pressed, a screen, a lamp, a held lantern): what
@@ -91,10 +111,13 @@ export interface Source {
    * share of its reach (default SOURCE.near), the rim on the edge facing it (default SOURCE.rim) and its width (screen
    * px, default SOURCE.width) */
   wash?: number; near?: number; rim?: number; width?: number;
+  /** A bright opening or low sun behind the subject. Light grazes the
+   * outer fur, keeping the face's pale markings in the light. */
+  backlight?: boolean;
 }
 /** An art that says where its lights are, as it was drawn this frame (Stage.lit): a point (px, py) of what its painter
  * returned lies in the world at x + (px + (art.ox ?? 0) − ax × art.w) × sx, and the same in y, at `depth`. */
-export interface LitArt { art: Art; x: number; y: number; sx: number; sy: number; ax: number; ay: number; depth: number }
+export interface LitArt { art: Art; x: number; y: number; sx: number; sy: number; ax: number; ay: number; depth: number; haze?: number }
 /** The defaults of a Source: how far the surfaces nearest it turn to its colour and within what share of its reach
  * (close round it: the paw on a key, not the arm), its rim (strongest where an edge looks straight at it, falling off
  * with the cube of the reach) and the rim's width in screen px. A source inside a part's own outline (the key under the paw that presses it) lights the part
@@ -173,6 +196,10 @@ export interface PlanetSurface {
   spin?: number; tilt?: number; roll?: number;
   /** a bright cluster of lights at this point of the surface (unit vector in the planet's frame; see surfacePoint) */
   hot?: readonly [number, number, number]; hotK?: number; hotR?: number;
+  /** A chart like the projection in 08. The ink of the grid and
+   * the number of meridians (default 20). Land and ocean replace
+   * the terrain, city and cloud passes at this size. */
+  grid?: Col; meridians?: number;
   /** the sun's glint on the oceans (default 1) */
   glint?: number;
   /** close to the ground (they fade out by themselves as the planet shrinks on screen): fields on a lattice of
@@ -191,14 +218,21 @@ export interface SkyOpts {
 }
 
 // Shared GPU pools: one scene renders at a time (a crossfade renders its scenes one after the other).
-type Pools = { sprites: SpriteBatch[]; marks: MarkBatch[]; lands: MarkBatch[]; few: MarkBatch[]; fewLands: MarkBatch[]; ribs: RibbonBatch[]; sky?: QuadPass; skyClip?: QuadPass; planet?: QuadPass; poly?: QuadPass; under?: QuadPass; mirror?: ReturnType<typeof reflectionPasses> };
-const POOLS: Pools = { sprites: [], marks: [], lands: [], few: [], fewLands: [], ribs: [] };
-
-/** The stage of each timeline entry (by id): a stage made for an entry frees the textures of the one before it (a
- * hot reload), and in export the least recently drawn stages give their textures back to the GPU (re-uploaded from
- * their canvases if drawn again: the same pixels). */
-const LIVE = new Map<string, Stage>();
-const LRU: Stage[] = [];
+type Pools = {
+  sprites: SpriteBatch[]; fewSprites: SpriteBatch[];
+  marks: MarkBatch[]; lands: MarkBatch[]; few: MarkBatch[]; fewLands: MarkBatch[];
+  ribs: RibbonBatch[]; fewRibs: RibbonBatch[];
+  sky?: QuadPass; skyClip?: QuadPass; planet?: QuadPass; poly?: QuadPass; under?: QuadPass; mirror?: ReturnType<typeof reflectionPasses>;
+};
+const POOLS: Pools = { sprites: [], fewSprites: [], marks: [], lands: [], few: [], fewLands: [], ribs: [], fewRibs: [] };
+// Different players can use the same entry IDs. Only transitions
+// moving both pictures need a copy of the incoming frame.
+interface Player {
+  live: Map<string, Stage>;
+  recent: Stage[];
+  plate?: THREE.WebGLRenderTarget;
+}
+const players = new WeakMap<THREE.WebGLRenderer, Player>();
 /** Baked texels a scene may hold (at --scale 1; ×4 at --scale 2), and what the export keeps resident at once. */
 export const TEXEL_BUDGET = { perScene: 12e6, resident: 40e6 };
 
@@ -213,6 +247,10 @@ const RUN_MAX = 512, RUN_SLACK = 0.004;
  * batches are this small, and a run that outgrows one moves to a full-size batch (Stage.grown). A hundred lamps far
  * off so keep a few kB of buffers for the session, where a full-size batch each kept tens of MB. */
 const RUN_FEW = 16;
+// A page of paws between other textures and a line between two
+// pictures rarely need thousands of slots. Keep the short runs small,
+// move longer ones into full buffers without splitting a draw call.
+const FEW_SPRITES = 64, FEW_RIBS = 512, RIBS = 16384;
 
 /** The most a depth alone hazes a thing: a far form keeps a little of its own values (a face and a shadow side). */
 export const HAZE_FAR = 0.92;
@@ -250,12 +288,16 @@ export class Stage implements ArtOwner {
   readonly lit: LitArt[] = [];
   /** extra post overrides merged into end()'s result */
   post: Partial<PostParams> = {};
+  /** The grade during a handover. Only valid between this frame's begin and end. */
+  transitionPost?: Partial<PostParams>;
   out: THREE.WebGLRenderTarget | null = null;
   /** begin()'s target, which target(null) returns to */
   private frameOut: THREE.WebGLRenderTarget | null = null;
+  private bounds: [number, number] = [W, H];
   private renderer: THREE.WebGLRenderer;
+  private fsi = 0; private fri = 0;
   private si = 0; private mi = 0; private ri = 0; private li = 0; private fi = 0; private fli = 0;
-  private cur: { kind: 'sprite'; b: SpriteBatch; tex: THREE.Texture } | { kind: 'mark'; b: MarkBatch | null; lb: MarkBatch | null; L: [number, number] } | { kind: 'ribbon'; b: RibbonBatch } | null = null;
+  private cur: { kind: 'sprite'; b: SpriteBatch; tex: THREE.Texture; srcMode: number } | { kind: 'mark'; b: MarkBatch | null; lb: MarkBatch | null; L: [number, number] } | { kind: 'ribbon'; b: RibbonBatch } | null = null;
   /** the marks waiting in a run that holds landing light (landBatch), nine numbers each: the box on screen (x0, y0,
    * x1, y1), a glow's centre and its sharpness over its radius squared (0: a shape with an edge), the brightest value
    * it draws, and the landed light counted over it so far; `rn` of them, `rfull` when one more did not fit */
@@ -266,18 +308,29 @@ export class Stage implements ArtOwner {
   /** a screen-space magnifier applied after projection (withMagnify) */
   private mag: { x: number; y: number; m: number } | null = null;
   /** the baked textures this stage's scene made (bake / Atlas / label … register themselves) */
-  private owned: { tex: THREE.Texture; texels: number }[] = [];
+  private owned: (THREE.Texture | THREE.WebGLRenderTarget)[] = [];
   /** physical texels baked by this scene */
   texels = 0;
-  private disposed = false; private warned = false;
+  /** @internal PixelStage fixes this before baking any of the scene. */
+  paintScale: number = SCALE;
+  /** @internal Width in drawing units of a pixel block. Zero for continuous art. */
+  pixelSpan = 0;
+  protected disposed = false;
+  private started = false;
+  private building = false;
+  private warned = false;
+  private readonly player: Player;
 
   constructor(protected ctx: SceneCtx, act: ActKey | Look) {
     this.renderer = ctx.renderer;
     this.look = typeof act === 'string' ? lookOf(act) : act;
-    const prev = LIVE.get(ctx.id);
-    if (prev && prev.ctx !== ctx) prev.dispose(); // the scene was reloaded: its old textures go
-    LIVE.set(ctx.id, this);
-    setArtOwner(this); // what the scene bakes from here on (its fields, its init()) is this stage's
+    let player = players.get(this.renderer);
+    if (!player) {
+      player = { live: new Map(), recent: [] };
+      players.set(this.renderer, player);
+    }
+    this.player = player;
+    setArtOwner(this); // this scene's fields and synchronous init()
   }
 
   // ---- what the scene baked ------------------------------------------------------------------------------------
@@ -285,30 +338,135 @@ export class Stage implements ArtOwner {
   // angle grows without bound, and repainting one canvas under a pending batch
   // changes earlier draws. Reuse one surface per simultaneous drawing instead.
   private drawings = new Map<string, { next: number; ready: number; slots: Art[] }>();
-  redraw(w: number, h: number, x: number, y: number, res: number, paint: (c: CanvasRenderingContext2D) => void, rim?: number): Art {
-    const key = [w, h, res].join('/');
+  private inputs = new WeakMap<Art, readonly unknown[]>();
+  // Paired sleeves share a canvas. Don't queue drawings into its two
+  // clipped cells off screen. Some canvas backends coalesce commands
+  // across samples and then round the next visible gradient differently.
+  private waiting = new Map<THREE.Texture, (() => void)[]>();
+  /** An optional list of all the painter's inputs skips an identical
+   * repaint. Only compare the last use of this slot. No rounding a turn
+   * or sharing a pending drawing between two actors. For a drawing
+   * used only in Stage.sprite, 'visible' waits to paint until a sprite
+   * reaches the frame. true pairs two of the same size on one upload
+   * (e.g. sleeves). Submit both before drawing either sprite.
+   * Deferred painters capture their inputs by value. */
+  redraw(w: number, h: number, x: number, y: number, res: number, paint: (c: CanvasRenderingContext2D) => void, rim?: number, inputs?: readonly unknown[], mode: boolean | 'visible' = false): Art {
+    const pair = mode === true;
+    const key = [w, h, res, this.paintScale, pair].join('/');
     let pool = this.drawings.get(key);
     if (!pool) this.drawings.set(key, pool = { next: 0, ready: 0, slots: [] });
     const idx = pool.next++;
-    const a = pool.slots[idx] ??= bake(w, h, () => {}, { res });
+    if (pair && !pool.slots[idx]) pool.slots.push(...livePair(w, h, res));
+    const a = pool.slots[idx] ??= bake(w, h, () => {}, { res, live: true, pad: LIVE_PAD });
     // Upload before painting, also on the first use after eviction. On some
     // GPUs the first upload rounds a few edge pixels differently from later
     // updates. Keep that step out of the frame the viewer sees.
     if (idx === pool.ready) {
-      this.renderer.initTexture(a.tex);
+      if (!pair || !(idx & 1)) this.renderer.initTexture(a.tex);
       pool.ready++;
+    } else if (inputs && a.ax === x / w && a.ay === y / h) {
+      const prev = this.inputs.get(a);
+      if (prev && inputs.length === prev.length && inputs.every((v,i) => v === prev[i])) {
+        a.rim = rim;
+        return a;
+      }
     }
     a.ax = x / w; a.ay = y / h; a.rim = rim;
-    const cv = a.tex.image as HTMLCanvasElement, c = cv.getContext('2d')!;
-    c.clearRect(0, 0, w + 2 * a.pad + 1, h + 2 * a.pad + 1);
-    c.save(); c.beginPath(); c.translate(x + a.pad, y + a.pad);
-    try { paint(c); } finally { c.restore(); }
-    a.tex.needsUpdate = true;
+    this.inputs.delete(a);
+    if (mode) {
+      let q = this.waiting.get(a.tex);
+      if (!q) this.waiting.set(a.tex, q = []);
+      q.push(() => this.repaint(a, x, y, res, paint, inputs, pair ? idx & 1 : undefined));
+    } else this.repaint(a, x, y, res, paint, inputs);
     return a;
   }
+  /** Stack changing parts of similar width in one upload. Give
+   * each cell its size, origin, painter and optional rim as in redraw.
+   * Set the final field to true to continue the previous row.
+   * Keep the layout fixed. For static art use pack().
+   * The parts can still turn, cast shadows and overlap separately. */
+  redrawRows<K extends string>(
+    rows: Record<K, LiveCell>,
+    res: number, inputs?: readonly unknown[], mode: boolean | 'visible' = false,
+  ): Record<K, Art> {
+    const names = Object.keys(rows) as K[];
+    const top: number[] = [], left: number[] = [];
+    const key = inputs && [this.redrawRows, names.length, ...inputs];
+    const scale = this.paintScale * res, pad = LIVE_PAD;
+    if (!names.length || !(scale > 0 && Number.isFinite(scale))) throw Error('Give rows and a positive density');
+    const after = (end: number) => 8 * Math.ceil((end + 2 * pad) * scale / 8) / scale;
+    let width = 0, height = 0, u = 0, v = 0;
+    for (const name of names) {
+      const [w, h, x, y, , , beside] = rows[name];
+      if (!(w > 0 && h > 0 && Number.isFinite(w + h + x + y))) throw Error('Invalid size or origin for ' + name);
+      // Align the next origin through three levels of reduction.
+      if (height && !beside) { v = after(height); u = 0; }
+      left.push(u);
+      top.push(v);
+      key?.push(name, w, h, x, y, u, v);
+      height = Math.max(height, v + h);
+      width = Math.max(width, u + w);
+      u = after(u + w);
+    }
+    // An odd pixel at the far edge would shift marks when the
+    // texture shrinks. Round the page up to whole blocks too.
+    // Bias down one rounding error before bake takes the ceiling.
+    const span = (end: number) => after(end) * (1 - Number.EPSILON) - 2 * pad;
+    width = span(width);
+    height = span(height);
+    const page = this.redraw(width, height, 0, 0, res, c => {
+      for (let i = 0; i < names.length; i++) {
+        const [w, h, x, y, paint] = rows[names[i]!];
+        c.save();
+        try {
+          c.beginPath();
+          c.rect(left[i]! - pad, top[i]! - pad, w + pad * 2, h + pad * 2);
+          c.clip();
+          c.beginPath();
+          c.translate(left[i]! + x, top[i]! + y);
+          paint(c);
+        } finally { c.restore(); }
+      }
+    }, 0, key, mode);
+    const dx = (page.u1 - page.u0) / (width + 2 * pad);
+    const dy = (page.v1 - page.v0) / (height + 2 * pad);
+    const result: Record<K, Art> = Object.create(null);
+    for (let i = 0; i < names.length; i++) {
+      const name = names[i]!, [w, h, x, y, , rim] = rows[name];
+      const u0 = page.u0 + left[i]! * dx, v0 = page.v0 + top[i]! * dy;
+      result[name] = { tex: page.tex, w, h, ax: x / w, ay: y / h, pad, rim, srcMode: 0,
+        u0, v0, u1: u0 + (w + pad * 2) * dx, v1: v0 + (h + pad * 2) * dy };
+    }
+    return result;
+  }
+  private repaint(a: Art, x: number, y: number, res: number, paint: (c: CanvasRenderingContext2D) => void, inputs?: readonly unknown[], cell?: number) {
+    const h = a.h;
+    const pair = cell !== undefined;
+    const cv = a.tex.image as HTMLCanvasElement, c = cv.getContext('2d')!;
+    const stride = cv.width / ((pair ? 2 : 1) * res * this.paintScale);
+    c.save();
+    if (pair) {
+      if (cell) c.translate(stride, 0);
+      c.beginPath(); c.rect(0, 0, stride, h + 2 * a.pad + 1); c.clip();
+    }
+    c.clearRect(-1, -1, stride + 2, h + 2 * a.pad + 2);
+    c.beginPath(); c.translate(x + a.pad, y + a.pad);
+    try { paint(c); } finally { c.restore(); }
+    if (inputs) this.inputs.set(a, inputs.slice());
+    a.tex.needsUpdate = true;
+  }
+  /** After an await in init(), another scene may be drawing.
+   * Build the remaining art in one synchronous call here. */
+  build<T>(paint: () => T) {
+    if (this.disposed) throw Error('Stage already released');
+    const wasBuilding = this.building;
+    this.building = true;
+    try { return withArtOwner(this, paint); }
+    finally { this.building = wasBuilding; }
+  }
   /** (called by bake / Atlas) a texture this stage's scene made */
-  own(tex: THREE.Texture, texels: number) {
-    this.owned.push({ tex, texels });
+  own(tex: THREE.Texture | THREE.WebGLRenderTarget, texels: number) {
+    this.owned.push(tex);
     this.texels += texels;
     const budget = TEXEL_BUDGET.perScene * SCALE * SCALE;
     if (!this.warned && this.texels > budget) {
@@ -318,17 +476,23 @@ export class Stage implements ArtOwner {
   }
   /** Free this scene's baked textures on the GPU (call it from the scene's dispose()). */
   dispose() {
-    for (const o of this.owned) o.tex.dispose();
-    if (!this.disposed) BUDGET.texels -= this.texels;
+    if (this.disposed) return;
+    this.disposed = true;
+    for (const resource of this.owned) resource.dispose();
+    BUDGET.texels -= this.texels;
+    releaseArtOwner(this);
     this.strip?.dispose();
     this.drawings.clear();
-    this.disposed = true;
-    const i = LRU.indexOf(this); if (i >= 0) LRU.splice(i, 1);
-    if (LIVE.get(this.ctx.id) === this) LIVE.delete(this.ctx.id);
+    this.waiting.clear();
+    const { recent, live, plate } = this.player;
+    const i = recent.indexOf(this); if (i >= 0) recent.splice(i, 1);
+    if (live.get(this.ctx.id) === this) live.delete(this.ctx.id);
+    if (!live.size && plate) { plate.dispose(); this.player.plate = undefined; }
   }
   /** In export, keep the most recently drawn stages' textures resident (TEXEL_BUDGET.resident) and release the rest. */
   private touch() {
     if (!this.ctx.export) return;
+    const LRU = this.player.recent;
     const i = LRU.indexOf(this);
     if (i >= 0) LRU.splice(i, 1);
     LRU.push(this);
@@ -336,7 +500,7 @@ export class Stage implements ArtOwner {
     const cap = TEXEL_BUDGET.resident * SCALE * SCALE;
     while (sum > cap && LRU.length > 2) {
       const old = LRU.shift()!;
-      for (const o of old.owned) o.tex.dispose();
+      for (const resource of old.owned) resource.dispose();
       for (const pool of old.drawings.values()) pool.ready = 0;
       sum -= old.texels;
     }
@@ -345,12 +509,27 @@ export class Stage implements ArtOwner {
   // ---- frame ------------------------------------------------------------------------------------------------
   /** Start a frame into `out`. Set `cam` (and `look`, if it changes) before or right after. */
   begin(out: THREE.WebGLRenderTarget, l?: Look) {
+    if (this.disposed) throw Error('Stage already released');
+    if (!this.started && !this.building) {
+      // A first player frame also retires a scene with no dispose hook.
+      // An offscreen draw in build(), e.g. to find a 16-bit palette,
+      // can happen while Engine.reload is still showing the old scene.
+      const { live } = this.player;
+      const old = live.get(this.ctx.id);
+      live.set(this.ctx.id, this);
+      if (old && old.ctx !== this.ctx) old.dispose();
+      this.started = true;
+    }
     if (l) this.look = l;
+    this.transitionPost = undefined;
     this.out = out; this.frameOut = out;
+    this.bounds[0] = W; this.bounds[1] = H;
     setArtOwner(this); // art baked lazily in render() is this scene's too
     this.touch();
+    this.fsi = 0; this.fri = 0;
     this.si = 0; this.mi = 0; this.ri = 0; this.li = 0; this.fi = 0; this.fli = 0; this.cur = null;
     this.rn = 0; this.rfull = false;
+    this.waiting.clear();
     for (const pool of this.drawings.values()) pool.next = 0;
     this.lit.length = 0;
     this.prepare();
@@ -359,13 +538,16 @@ export class Stage implements ArtOwner {
   /** Flush everything and return the post overrides for this frame: the act's, then `post`, then `extra`. */
   end(extra: Partial<PostParams> = {}): Partial<PostParams> {
     this.flush();
-    return { ...this.look.post, ...this.post, ...extra };
+    return { ...(this.transitionPost ?? this.look.post), ...this.post, ...extra };
   }
   /** Draw into another target from here on (an offscreen pass); begin()'s target again with target(null). */
   target(rt: THREE.WebGLRenderTarget | null, keep = false) {
     this.flush();
     if (rt && !keep) clearRT(this.renderer, rt, [0, 0, 0], 0);
     this.out = rt ?? this.frameOut;
+    // An offscreen drawing (e.g. a cutout in a portrait project) can
+    // extend beyond the frame. Cull at its own edges.
+    this.bounds = targetSize(this.out);
   }
   private prepare() {
     const r = this.cam.rot, L = this.look.L;
@@ -380,33 +562,64 @@ export class Stage implements ArtOwner {
     this.flush(); clearRT(this.renderer, this.out, lin(col));
   }
 
+  /** Apply a full frame pass, optionally giving it the picture just
+   * drawn under a sampler name. Never sample the active render target. */
+  composite(pass: QuadPass, capture?: string) {
+    this.flush();
+    const source = capture ? pass.u[capture] : undefined;
+    if (source && this.out) {
+      const [w,h] = targetSize(this.out);
+      let { plate } = this.player;
+      if (plate && (plate.width !== this.out.width || plate.height !== this.out.height)) {
+        plate.dispose(); plate = undefined;
+      }
+      plate ??= makeRT(w,h,{depthBuffer:false, pxScale:this.out.width/w});
+      this.player.plate = plate;
+      this.ctx.comp.draw(this.renderer,this.out.texture,plate,{mode:'replace',premult:false});
+      source.value = plate.texture;
+    }
+    try { pass.render(this.renderer,this.out); }
+    finally { if (source) source.value = null; }
+  }
+
   private strip?: THREE.WebGLRenderTarget;
   /** A glossy floor under an actor or a machine. After drawing it, reflect the
    * pixels already there, from (x,y) at the feet down h, across w centred on x.
-   * Includes the backdrop in that rectangle. Draw foreground objects afterwards. */
-  reflect(x: number, y: number, w: number, h: number, o: DrawOpts & { blur?: number; stretch?: number } = {}) {
+   * For a receding edge pass its slope (rise in y for each unit right).
+   * A round base centred on x over the full width takes arc, how
+   * far its ends sit above y. Keep y on the nearest point at the front.
+   * Objects and their reflections stay upright on both sides of the edge.
+   * Includes the backdrop in that rectangle. Draw foreground objects afterwards.
+   * Pass waterTime in seconds for a broken reflection on a rippling surface. */
+  reflect(x: number, y: number, w: number, h: number, o: DrawOpts & { blur?: number; stretch?: number; waterTime?: number; slope?: number; arc?: number } = {}) {
     if (!this.out || !(w > 0 && h > 0) || o.alpha === 0) return;
     this.flush();
     const [cx, cy, s] = this.proj(x, y, o.depth ?? 1, o.screen);
     const a = o.screen ? 0 : this.cam.rot, co = Math.cos(a), si = Math.sin(a);
     const dx = w * s / 2, dy = h * s, stretch = Math.max(0.05, o.stretch ?? 1);
-    const strip = this.strip ??= makeRT(768, 192, { depthBuffer: false });
+    const strip = this.strip ??= makeRT(768, 192, { depthBuffer: false, pxScale: this.paintScale });
     const { grab, glaze } = POOLS.mirror ??= reflectionPasses();
     grab.place(384, 96, [384, 0], [0, 96]);
     grab.u.source!.value = this.out.texture;
     grab.u.foot!.value.set(cx, cy);
-    grab.u.across!.value.set(co * dx, si * dx);
+    const slope = o.slope ?? 0, ux = (co - slope * si) * dx, uy = (si + slope * co) * dx;
+    grab.u.across!.value.set(ux, uy);
     grab.u.down!.value.set(-si * dy / stretch, co * dy / stretch);
+    const arc = Math.max(0, o.arc ?? 0);
+    grab.u.arc!.value = arc * stretch / h;
     grab.u.size!.value.set(...targetSize(this.out));
-    grab.render(this.renderer, strip);
-    grab.u.source!.value = null;
-    glaze.place(cx - si * dy / 2, cy + co * dy / 2, [co * dx, si * dx], [-si * dy / 2, co * dy / 2]);
+    try { grab.render(this.renderer, strip); }
+    finally { grab.u.source!.value = null; }
+    const mid = (dy - arc * s) / 2, radius = (dy + arc * s) / 2;
+    glaze.place(cx - si * mid, cy + co * mid, [ux, uy], [-si * radius, co * radius]);
+    glaze.u.arc!.value = arc / h;
     glaze.u.strip!.value = strip.texture;
     glaze.u.strength!.value = clamp(o.alpha ?? 0.36);
-    glaze.u.blur!.value = (o.blur ?? 3) * SCALE;
+    glaze.u.blur!.value = (o.blur ?? 3) * this.paintScale;
+    glaze.u.water!.value.set(o.waterTime ?? 0, o.waterTime === undefined ? 0 : w, h, 1 / w);
     glaze.u.clip!.value.set(...this.clipOf(o));
-    glaze.render(this.renderer, this.out);
-    glaze.u.strip!.value = null;
+    try { glaze.render(this.renderer, this.out); }
+    finally { glaze.u.strip!.value = null; }
   }
 
   // ---- the camera ---------------------------------------------------------------------------------------------
@@ -423,6 +636,50 @@ export class Stage implements ArtOwner {
     const dx = sx - W / 2, dy = sy - H / 2, rc = Math.cos(-c.rot), rs = Math.sin(-c.rot);
     const ux = (dx * rc - dy * rs) / s, uy = (dx * rs + dy * rc) / s;
     return { x: ux + W / 2 + (c.x - W / 2) * k, y: uy + H / 2 + (c.y - H / 2) * k };
+  }
+  /** Rehearsal. How far does a flat sprite extend past each edge
+   * of the shot? Measured in the drawing's own units and axes before
+   * rotation or mirroring. Negative is short. Check each camera pose.
+   * Tests the painted rectangle and crop, ignoring opacity and masks. */
+  spriteMargins(
+    art: Pick<Art, 'w' | 'h' | 'ax' | 'ay' | 'pad'>,
+    x: number,
+    y: number,
+    o: SpriteOpts = {},
+    [left, top, width, height]: readonly [number, number, number, number] = [0, 0, this.bounds[0], this.bounds[1]]
+  ) {
+    if (o.bend) throw Error('Use an unbent backdrop to measure its margins');
+    const [ax, ay] = o.anchor ?? [art.ax, art.ay];
+    const [u0, v0, u1, v1] = o.crop ?? [0, 0, 1, 1];
+    const [x0, y0, s] = this.proj(x, y, o.depth ?? 1, o.screen);
+    const scale = s * (o.scale ?? 1),
+      sx = scale * (o.sx ?? 1),
+      sy = scale * (o.sy ?? 1);
+    const theta = (o.rot ?? 0) + (o.screen ? 0 : this.cam.rot);
+    const { w, h, pad } = art;
+    const crop = u0 >= 0 && v0 >= 0 && u0 < u1 && v0 < v1 && u1 <= 1 && v1 <= 1;
+    const size = width > 0 && height > 0 && w > 0 && h > 0 && pad >= 0 && sx && sy;
+    if (!crop || !size || !Number.isFinite(left+top+width+height+x0+y0+sx+sy+ax+ay+theta+w+h+pad))
+      throw Error('Give a finite picture rectangle and a flat sprite with a positive crop and nonzero scales');
+    // Undo the rotation at the centre. Project the two half-spans
+    // onto the drawing's axes. The extrema land on opposite corners.
+    const c = Math.cos(theta),
+      sn = Math.sin(theta);
+    const dx = left + width / 2 - x0,
+      dy = top + height / 2 - y0;
+    const u = ax * w + (c * dx + sn * dy) / sx,
+      v = ay * h + (c * dy - sn * dx) / sy;
+    const du = (Math.abs(c) * width + Math.abs(sn) * height) / (2 * Math.abs(sx));
+    const dv = (Math.abs(sn) * width + Math.abs(c) * height) / (2 * Math.abs(sy));
+    // The crop uses padded UVs. The pad itself cannot hide a gap.
+    const pw = w + 2 * pad,
+      ph = h + 2 * pad;
+    return {
+      left: u - du - Math.max(0, u0 * pw - pad),
+      right: Math.min(w, u1 * pw - pad) - u - du,
+      top: v - dv - Math.max(0, v0 * ph - pad),
+      bottom: Math.min(h, v1 * ph - pad) - v - dv,
+    };
   }
   /** Scale (screen px per world px) of things at depth d (with withMagnify's, as project's s). */
   scaleAt(d = 1) { return this.scaleK(d === Infinity ? 0 : 1 / Math.max(d, 0.02), d) * (this.mag?.m ?? 1); }
@@ -525,7 +782,15 @@ export class Stage implements ArtOwner {
     this.sync();
     const c = this.cur;
     if (!c || !this.out) { this.cur = null; return; }
-    if (c.kind === 'sprite') { const l = this.look, n = airNight(l); c.b.setHaze(airTop(l), l.haze, H, AIR_KEEPS * n, n, AIR_FAR); c.b.flush(this.renderer, this.out); }
+    if (c.kind === 'sprite') {
+      const l = this.look, n = airNight(l);
+      c.b.setHaze(airTop(l), l.haze, H, AIR_KEEPS * n, n, AIR_FAR);
+      // A pooled material outlives the scene. Bind only while drawing,
+      // including when we promote a short batch to a longer one.
+      c.b.setTexture(c.tex, c.srcMode);
+      try { c.b.flush(this.renderer, this.out); }
+      finally { c.b.mat.uniforms.tex!.value = null; }
+    }
     else if (c.kind === 'mark') {
       // (a run's landing light first: it multiplies what was there before the run, then the run's marks go over it)
       if (c.lb) { c.lb.setLight(c.L); c.lb.flush(this.renderer, this.out); }
@@ -537,12 +802,28 @@ export class Stage implements ArtOwner {
   }
   private spriteBatch(tex: THREE.Texture, srcMode: number): SpriteBatch {
     const c = this.cur;
-    if (c && c.kind === 'sprite' && c.tex === tex && !c.b.full) return c.b;
+    if (c && c.kind === 'sprite' && c.tex === tex && c.srcMode === srcMode) {
+      if (!c.b.full) return c.b;
+      if (c.b.capacity === FEW_SPRITES) {
+        const big = POOLS.sprites[this.si] ??= new SpriteBatch(1024);
+        this.si++; this.fsi--;
+        big.take(c.b);
+        return (c.b = big);
+      }
+    }
     this.flush();
-    const b = POOLS.sprites[this.si] ?? (POOLS.sprites[this.si] = new SpriteBatch(1024));
-    this.si++;
-    b.setTexture(tex, srcMode);
-    this.cur = { kind: 'sprite', b, tex };
+    const b = POOLS.fewSprites[this.fsi] ??= new SpriteBatch(FEW_SPRITES);
+    this.fsi++;
+    // A preview edit can interrupt the previous frame before end().
+    // Open each run empty even if it last belonged to another scene.
+    b.count = 0;
+    this.cur = { kind: 'sprite', b, tex, srcMode };
+    return b;
+  }
+  private shortMarks() {
+    const b = POOLS.few[this.fi] ??= new MarkBatch(RUN_FEW);
+    this.fi++;
+    b.count = 0;
     return b;
   }
   private markBatch(): MarkBatch {
@@ -553,13 +834,12 @@ export class Stage implements ArtOwner {
     if (c && c.kind === 'mark' && c.L[0] === Lx && c.L[1] === Ly && !this.rfull) {
       // (a run that has only landing light so far gets its batch of marks when the first one comes: a small one,
       // which gives way to a full-size one if the run goes on)
-      if (!c.b) { c.b = POOLS.few[this.fi] ?? (POOLS.few[this.fi] = new MarkBatch(RUN_FEW)); this.fi++; return c.b; }
+      if (!c.b) return (c.b = this.shortMarks());
       if (!c.b.full) return c.b;
       if (c.b.capacity === RUN_FEW) return (c.b = this.grown(c.b, false));
     }
     this.flush();
-    const b = POOLS.marks[this.mi] ?? (POOLS.marks[this.mi] = new MarkBatch(4096));
-    this.mi++;
+    const b = this.shortMarks();
     this.cur = { kind: 'mark', b, lb: null, L: [Lx, Ly] };
     return b;
   }
@@ -586,6 +866,7 @@ export class Stage implements ArtOwner {
     this.flush();
     const lb = POOLS.fewLands[this.fli] ?? (POOLS.fewLands[this.fli] = new MarkBatch(RUN_FEW, true));
     this.fli++;
+    lb.count = 0;
     this.cur = { kind: 'mark', b: null, lb, L: [Lx, Ly] };
     return lb;
   }
@@ -595,7 +876,7 @@ export class Stage implements ArtOwner {
     let big: MarkBatch;
     if (lands) { big = POOLS.lands[this.li] ?? (POOLS.lands[this.li] = new MarkBatch(256, true)); this.li++; this.fli--; }
     else { big = POOLS.marks[this.mi] ?? (POOLS.marks[this.mi] = new MarkBatch(4096)); this.mi++; this.fi--; }
-    big.data.set(b.data.subarray(0, b.count * b.stride)); big.count = b.count; b.count = 0;
+    big.take(b);
     return big;
   }
   /** Whether a landing light may join the run (landBatch), and if so its light counted over the marks it reaches. */
@@ -625,12 +906,36 @@ export class Stage implements ArtOwner {
     const R = this.run, j = this.rn++ * 9;
     R[j] = x - ex; R[j + 1] = y - ey; R[j + 2] = x + ex; R[j + 3] = y + ey; R[j + 4] = x; R[j + 5] = y; R[j + 6] = g; R[j + 7] = peak; R[j + 8] = 0;
   }
+  private longRibbons(nv: number) {
+    // One continuous curve cannot be split at a buffer boundary:
+    // that would introduce another pair of end caps.
+    let b = POOLS.ribs[this.ri];
+    if (!b || b.capV < nv) {
+      b?.dispose();
+      b = POOLS.ribs[this.ri] = new RibbonBatch(Math.max(RIBS, 2 ** Math.ceil(Math.log2(nv))));
+    }
+    this.ri++;
+    return b;
+  }
   private ribbonBatch(nv: number): RibbonBatch {
     const c = this.cur;
-    if (c && c.kind === 'ribbon' && c.b.room(nv)) return c.b;
+    if (c && c.kind === 'ribbon') {
+      if (c.b.room(nv)) return c.b;
+      if (c.b.capV === FEW_RIBS && c.b.nv + nv <= RIBS) {
+        const big = this.longRibbons(c.b.nv + nv);
+        big.take(c.b);
+        this.fri--;
+        return (c.b = big);
+      }
+    }
     this.flush();
-    const b = POOLS.ribs[this.ri] ?? (POOLS.ribs[this.ri] = new RibbonBatch(16384));
-    this.ri++;
+    let b: RibbonBatch;
+    if (nv > FEW_RIBS) b = this.longRibbons(nv);
+    else {
+      b = POOLS.fewRibs[this.fri] ??= new RibbonBatch(FEW_RIBS);
+      this.fri++;
+    }
+    b.nv = b.ni = 0;
     this.cur = { kind: 'ribbon', b };
     return b;
   }
@@ -648,9 +953,41 @@ export class Stage implements ArtOwner {
     const hx = (a.w / 2 + a.pad) * sx * s, hy = (a.h / 2 + a.pad) * sy * s;
     const tr = rot + (o.screen ? 0 : this.cam.rot), c2 = Math.cos(tr), s2 = Math.sin(tr);
     const bend = o.bend ?? 0, R = (Math.abs(hx) + Math.abs(hy)) * (1 + Math.min(1.5, Math.abs(bend)));
-    if (px + R < -2 || px - R > W + 2 || py + R < -2 || py - R > H + 2) return; // off screen
-    if (this.culledByClip(px, py, R, o)) return;
-    if (a.data && a.data.bays && rot === 0 && bend === 0 && !o.screen && !o.crop && this.lit.length < 64) this.lit.push({ art: a, x, y, sx, sy, ax: axn, ay: ayn, depth: d });
+    // Use the projected corners while the drawing is flat. Keep
+    // the larger reach for bends and lamps spilling out of windows.
+    const wide = bend || a.data?.bays;
+    const ex = wide ? R : Math.abs(hx * c2) + Math.abs(hy * s2);
+    const ey = wide ? R : Math.abs(hy * c2) + Math.abs(hx * s2);
+    if (px + ex < -2 || px - ex > this.bounds[0] + 2 || py + ey < -2 || py - ey > this.bounds[1] + 2) return;
+    // The same hand casts onto a coat and both knees. Reject a
+    // missed receiver before queueing the sprite. Test the disc
+    // against the padded, rotated rectangle in its own axes. A
+    // bending sprite can reach outside it, so keep its wider bound.
+    const clip = o.clip === undefined ? this.clip : o.clip;
+    const path = o.shadowPath;
+    let first = 1;
+    if (path) {
+      while (first < path.length && misses(path[first - 1]!, path[first]!, px, py, ex, ey)) first++;
+      if (first >= path.length) return;
+    } else if (clip && !clip.outside) {
+      if (bend) {
+        if (this.culledByClip(px, py, R, o)) return;
+      } else {
+        const dx = px - clip.x, dy = py - clip.y;
+        const rx = Math.max(0, Math.abs(c2 * dx + s2 * dy) - Math.abs(hx));
+        const ry = Math.max(0, Math.abs(c2 * dy - s2 * dx) - Math.abs(hy));
+        const r = Math.max(0.01, clip.r) + Math.max(0.5, clip.feather ?? 1) + 0.5;
+        if (rx * rx + ry * ry > r * r) return;
+      }
+    }
+    if (this.waiting.size) {
+      const q = this.waiting.get(a.tex);
+      if (q) {
+        for (const draw of q) draw();
+        this.waiting.delete(a.tex);
+      }
+    }
+    if (a.data && a.data.bays && rot === 0 && bend === 0 && !o.screen && !o.crop && this.lit.length < 64) this.lit.push({ art: a, x, y, sx, sy, ax: axn, ay: ayn, depth: d, haze: o.haze });
     let u0 = a.u0, v0 = a.v0, u1 = a.u1, v1 = a.v1;
     let qx = hx, qy = hy, ox = 0, oy = 0;
     if (o.crop) { // a part: shrink the quad to it, move its centre
@@ -661,7 +998,7 @@ export class Stage implements ArtOwner {
       u0 = nu0; v0 = nv0; u1 = nu1; v1 = nv1;
     }
     const cx = px + ox * c2 - oy * s2, cy = py + ox * s2 + oy * c2;
-    const b = this.spriteBatch(a.tex, a.srcMode), D = b.data, i = b.next();
+    const b = this.spriteBatch(a.tex, a.srcMode), D = b.data, i = b.next(bend);
     D[i] = cx; D[i + 1] = cy;
     D[i + 2] = qx * c2; D[i + 3] = qx * s2;
     D[i + 4] = -qy * s2; D[i + 5] = qy * c2;
@@ -673,7 +1010,7 @@ export class Stage implements ArtOwner {
     const matte = o.matte ?? this.matte, hz = this.hazeOf(o, o.add ?? 0, matte);
     D[i + 14] = hazePack(hz, airKeeps(d) / AIR_KEEPS, matte); D[i + 15] = o.add ?? 0; D[i + 16] = o.blur ?? 0; D[i + 17] = o.flat ?? 0;
     const rimK = (o.rim ?? a.rim ?? 1) * this.look.rimK;
-    if (rimK > 0 && !(o.flat && o.flat >= 1) && qx !== 0 && qy !== 0) {
+    if (!path && rimK > 0 && !(o.flat && o.flat >= 1) && qx !== 0 && qy !== 0) {
       const lx0 = this.k0.Lx, ly0 = this.k0.Ly;
       const lx = (lx0 * c2 + ly0 * s2) * Math.sign(sx), ly = (-lx0 * s2 + ly0 * c2) * Math.sign(sy);
       const rw = o.rimWidth ?? 3;
@@ -689,10 +1026,31 @@ export class Stage implements ArtOwner {
       D[i + 20] = (bend / (Math.abs(hy) * (1 + Math.abs(pqy)))) * Math.sign(sx * sy);
       D[i + 21] = (pqx * hx - ox) / qx; D[i + 25] = (pqy * hy - oy) / qy;
     } else { D[i + 20] = 0; D[i + 21] = 0; D[i + 25] = 0; }
-    const cl = this.clipOf(o);
-    D[i + 26] = cl[0]; D[i + 27] = cl[1]; D[i + 28] = cl[2]; D[i + 29] = cl[3];
+    if (!path) {
+      const cl = this.clipOf(o);
+      D[i + 26] = cl[0]; D[i + 27] = cl[1]; D[i + 28] = cl[2]; D[i + 29] = Math.max(.5, cl[3]);
+    }
     for (let j = 30; j < 54; j++) D[i + j] = 0;
     if (o.sources && o.sources.length) this.lightOf(D, i, a, o, cx, cy, qx, qy, c2, s2, sx, sy, u1 - u0, v1 - v0);
+    if (path) {
+      // Every link has the same projection and light. Set those up
+      // just once, even if the path crosses a batch boundary.
+      let dest = b;
+      for (let n = first; n < path.length; n++) {
+        const start = path[n - 1]!, end = path[n]!;
+        let j = i;
+        if (n > first) {
+          if (misses(start, end, px, py, ex, ey)) continue;
+          if (dest.full) dest = this.spriteBatch(a.tex, a.srcMode);
+          j = dest.next(bend);
+          if (dest === b) D.copyWithin(j, i, i + SPRITE_STRIDE);
+          else dest.data.set(D.subarray(i, i + SPRITE_STRIDE), j);
+        }
+        const d = dest.data;
+        d[j + 22] = end.x; d[j + 23] = end.y; d[j + 24] = Math.max(.01, end.r);
+        d[j + 26] = start.x; d[j + 27] = start.y; d[j + 28] = Math.max(.01, start.r); d[j + 29] = -1;
+      }
+    }
   }
   /** A sprite's light from the scene's sources (D[i + 30..53]), lit in the sprite's own composite (stage-gl.ts): the two
    * sources that show most on this art, each evaluated at every pixel (two lamps at either end of a panel light both
@@ -713,7 +1071,8 @@ export class Stage implements ArtOwner {
       // the source in the art's box axes (px): its distance to the box (0 inside it), and whether it sits inside it
       const dx = lx - cx, dy = ly - cy, ux = dx * c2 + dy * s2, uy = -dx * s2 + dy * c2, r = S.r * ls;
       const box = Math.hypot(Math.max(Math.abs(ux) - hw, 0), Math.max(Math.abs(uy) - hh, 0));
-      const rk = (S.rim ?? SOURCE.rim) * partRim * smootherstep(0.7, 1.3, Math.max(Math.abs(ux) / hw, Math.abs(uy) / hh));
+      const edge = S.backlight ? o.backRim ?? partRim : partRim;
+      const rk = (S.rim ?? SOURCE.rim) * edge * smootherstep(0.7, 1.3, Math.max(Math.abs(ux) / hw, Math.abs(uy) / hh));
       // what it can show here: its rim (the reach, k) or its patch (near × the reach × √k, the patch drawing in with
       // the light), whichever reaches further into the box
       // (each channel by how much it can show: a rim by its strength and its width in px, a patch by how far it turns)
@@ -735,7 +1094,7 @@ export class Stage implements ArtOwner {
       const dx = bx - cx, dy = by - cy, m = Math.hypot(dx, dy);
       const nx = m > 1e-3 ? dx / m : 0, ny = m > 1e-3 ? dy / m : -1, rw = S.width ?? SOURCE.width;
       const lx = (nx * c2 + ny * s2) * Math.sign(sx), ly = (-nx * s2 + ny * c2) * Math.sign(sy);
-      D[j] = bx; D[j + 1] = by; D[j + 2] = br; D[j + 3] = clamp(S.near ?? SOURCE.near, 0.0005, 1);
+      D[j] = bx; D[j + 1] = by; D[j + 2] = br; D[j + 3] = (S.backlight ? -1 : 1) * clamp(S.near ?? SOURCE.near, 0.0005, 1);
       D[j + 4] = L[0] / lm; D[j + 5] = L[1] / lm; D[j + 6] = L[2] / lm; D[j + 7] = k;
       D[j + 8] = rk > 0 ? (lx * rw) / (2 * hw) * du : 0; D[j + 9] = rk > 0 ? (ly * rw) / (2 * hh) * dv : 0;
       D[j + 10] = rk * keep; D[j + 11] = (S.wash ?? SOURCE.wash) * keep;
@@ -748,7 +1107,7 @@ export class Stage implements ArtOwner {
     if (alpha <= 0) return;
     const [px, py, s] = this.proj(x, y, o.depth ?? 1, o.screen);
     const sx = hx * s, sy = hy * s, R = Math.abs(sx) + Math.abs(sy) + (o.feather ?? 0) * s + 2;
-    if (px + R < 0 || px - R > W || py + R < 0 || py - R > H) return;
+    if (px + R < 0 || px - R > this.bounds[0] || py + R < 0 || py - R > this.bounds[1]) return;
     if (this.culledByClip(px, py, R, o)) return;
     const tr = (o.rot ?? 0) + (o.screen ? 0 : this.cam.rot);
     const g = o.gain ?? 1, add = o.add ?? defAdd, hz = this.hazeOf(o, add), l = this.look, kp = airKeeps(o.depth ?? 1);
@@ -946,13 +1305,14 @@ export class Stage implements ArtOwner {
     const p = POOLS.planet ?? (POOLS.planet = planetPass()), u = p.u, l = this.look;
     const [px, py, s] = this.proj(x, y, o.depth ?? 1, o.screen);
     const R = r * s, atm = o.atm ?? 0.08, ext = R * Math.max(1 + atm * 5, o.ring ? o.ring.outer * 1.05 : 0);
-    if (px + ext < 0 || px - ext > W || py + ext < 0 || py - ext > H || this.culledByClip(px, py, ext, o)) return;
+    if (px + ext < 0 || px - ext > this.bounds[0] || py + ext < 0 || py - ext > this.bounds[1] || this.culledByClip(px, py, ext, o)) return;
     const set3 = (k: string, c: RGB) => (u[k]!.value as THREE.Vector3).set(c[0], c[1], c[2]);
     (u.pc!.value as THREE.Vector2).set(px, py); u.invR!.value = 1 / R; u.r!.value = R;
     const cl = this.clipOf(o); (u.clip!.value as THREE.Vector4).set(cl[0], cl[1], cl[2], cl[3]);
     const soft = Math.max(1e-3, o.soft ?? 0.14);
     u.atm!.value = atm; u.invAtm!.value = 1 / Math.max(atm, 1e-4); u.soft!.value = soft; u.invSoft2!.value = 1 / (2 * soft);
-    u.invAA!.value = R * SCALE; u.invAAr!.value = (R * SCALE) / 3; // one physical px (and 1.5 for the rings' two edges)
+    const pxRadius = R * rtScale(this.out);
+    u.invAA!.value = pxRadius; u.invAAr!.value = pxRadius / 3; // one physical px (and 1.5 for the rings' two edges)
     u.bandK!.value = o.bands ?? 0.3; u.craterK!.value = o.craters ?? 0; u.seed!.value = o.seed ?? 0;
     u.rimFloor!.value = o.rimFloor ?? 0.03; u.glowFloor!.value = o.glowFloor ?? 0.05;
     let L3 = o.light ? [...o.light] : [...l.L3];
@@ -966,6 +1326,8 @@ export class Stage implements ArtOwner {
     set3('cAtm', lin(o.atmosphere ?? l.horizon)); set3('cWarm', lin(o.warm ?? l.keyc));
     u.alpha!.value = o.alpha ?? 1; u.rimK!.value = o.rimK ?? 1; u.glowK!.value = o.glowK ?? 1;
     const sf = o.surface;
+    u.meridians!.value = sf?.grid ? clamp(Math.round(sf.meridians ?? 20), 4, 96) : 0;
+    if (sf?.grid) set3('gridInk', lin(sf.grid));
     if (sf) {
       const mt = l.mat, cs = sf.cityScale ?? 60;
       u.surfK!.value = 1; u.landLevel!.value = sf.level ?? 0.05; u.surfScale!.value = sf.scale ?? 1.6;
@@ -984,7 +1346,7 @@ export class Stage implements ArtOwner {
       // the half vector between the light and the viewer (0, 0, 1), from the CPU
       const hx = L3[0]! / m3, hy = L3[1]! / m3, hz2 = L3[2]! / m3 + 1, hm = Math.hypot(hx, hy, hz2) || 1;
       set3('glintH', [hx / hm, hy / hm, hz2 / hm]);
-      (u.rotM!.value as THREE.Matrix3).copy(planetFrame(sf.spin ?? 0, sf.tilt ?? 0.35, sf.roll ?? 0));
+      planetFrame(sf.spin ?? 0, sf.tilt ?? 0.35, sf.roll ?? 0, u.rotM!.value as THREE.Matrix3);
     } else u.surfK!.value = 0;
     if (o.ring) {
       u.ringIn!.value = o.ring.inner; u.ringOut!.value = o.ring.outer; u.ringInvTilt!.value = 1 / Math.max(0.02, o.ring.tilt); u.ringK!.value = o.ring.k ?? 0.8;
@@ -1008,7 +1370,7 @@ export class Stage implements ArtOwner {
       arr[i]!.set(r[0], r[1]);
       x0 = Math.min(x0, r[0]); y0 = Math.min(y0, r[1]); x1 = Math.max(x1, r[0]); y1 = Math.max(y1, r[1]); sMax = Math.max(sMax, r[2]);
     });
-    if (x1 < 0 || x0 > W || y1 < 0 || y0 > H) return;
+    if (x1 < 0 || x0 > this.bounds[0] || y1 < 0 || y0 > this.bounds[1]) return;
     u.n!.value = pts.length;
     const hz = this.hazeOf(o), g = o.gain ?? 1, yc = (y0 + y1) / 2;
     const c0 = lin(col), c = this.inAir([c0[0] * g, c0[1] * g, c0[2] * g], hz, yc, 0, g, airKeeps(o.depth ?? 1));
@@ -1017,7 +1379,7 @@ export class Stage implements ArtOwner {
     (u.col2!.value as THREE.Vector3).set(sh[0], sh[1], sh[2]);
     const rk = (o.rim ?? 1) * l.rimK;
     (u.rimC!.value as THREE.Vector3).set(l.rim[0] * rk, l.rim[1] * rk, l.rim[2] * rk);
-    u.lit!.value = o.lit ?? 0; u.invEdge!.value = 1 / (1 / SCALE + (o.feather ?? 0) * sMax); u.alpha!.value = o.alpha ?? 1; u.add!.value = o.add ?? 0;
+    u.lit!.value = o.lit ?? 0; u.invEdge!.value = 1 / (1 / rtScale(this.out) + (o.feather ?? 0) * sMax); u.alpha!.value = o.alpha ?? 1; u.add!.value = o.add ?? 0;
     u.rimW!.value = Math.max(1.5, 0.06 * Math.min(x1 - x0, y1 - y0));
     (u.L!.value as THREE.Vector2).set(this.k0.Lx, this.k0.Ly);
     (u.cen!.value as THREE.Vector2).set((x0 + x1) / 2, (y0 + y1) / 2);
@@ -1042,26 +1404,10 @@ export class Stage implements ArtOwner {
     u.inside!.value = m.keep === 'inside' ? 1 : 0; u.feather!.value = Math.max(0.5, m.feather ?? 2);
     u.invW!.value = 1 / W; u.invHh!.value = 1 / H;
     p.place(W / 2, H / 2, [W / 2, 0], [0, H / 2]);
-    p.render(this.renderer, this.out);
+    try { p.render(this.renderer, this.out); }
+    finally { u.under!.value = null; }
   }
 
-}
-
-/** The rotation from the view's frame (x right, y down, z toward you) to a planet's own: its turn about its axis
- * (spin), the axis's tilt toward the viewer, a roll in the picture plane. */
-export function planetFrame(spin: number, tilt: number, roll: number): THREE.Matrix3 {
-  const cr = Math.cos(roll), sr = Math.sin(roll), ct = Math.cos(tilt), st = Math.sin(tilt), cs = Math.cos(spin), ss = Math.sin(spin);
-  const Rr = new THREE.Matrix3().set(cr, sr, 0, -sr, cr, 0, 0, 0, 1);
-  const Rt = new THREE.Matrix3().set(1, 0, 0, 0, ct, -st, 0, st, ct);
-  const Rs = new THREE.Matrix3().set(cs, 0, ss, 0, 1, 0, -ss, 0, cs);
-  return Rs.multiply(Rt).multiply(Rr);
-}
-/** A point on a planet's visible face (u, v in −1..1 across its disc, as seen) in the planet's own frame: where a
- * surface's `hot` cluster goes so it shows there, for the same spin, tilt and roll. */
-export function surfacePoint(u: number, v: number, spin: number, tilt = 0.35, roll = 0): [number, number, number] {
-  const z = Math.sqrt(Math.max(0, 1 - u * u - v * v));
-  const p = new THREE.Vector3(u, v, z).applyMatrix3(planetFrame(spin, tilt, roll));
-  return [p.x, p.y, p.z];
 }
 
 /**
@@ -1093,4 +1439,3 @@ function filletSharp(X: number[], Y: number[], S: number[], A: number[], Z: numb
     S.splice(i, 1, ...nX.map(() => s0)); A.splice(i, 1, ...nX.map(() => a0v)); Z.splice(i, 1, ...nX.map(() => z0));
   }
 }
-

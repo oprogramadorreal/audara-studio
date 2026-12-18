@@ -12,14 +12,18 @@ export type Col = string | RGB;
 // ---- colour maths ----
 const s2l = (s: number) => (s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4));
 const l2s = (l: number) => (l <= 0.0031308 ? 12.92 * l : 1.055 * Math.pow(l, 1 / 2.4) - 0.055);
+const BYTE_LINEAR = Array.from({ length: 256 }, (_, i) => s2l(i / 255));
 const LIN_CACHE = new Map<string, RGB>();
 /** '#rrggbb' → linear RGB (cached). A triplet passes through. */
 export function lin(c: Col): RGB {
   if (typeof c !== 'string') return c;
   let v = LIN_CACHE.get(c);
   if (!v) {
-    const n = parseInt(c.replace('#', ''), 16);
-    v = [s2l(((n >> 16) & 255) / 255), s2l(((n >> 8) & 255) / 255), s2l((n & 255) / 255)];
+    // A tint mixed at every sample can visit hundreds of thousands
+    // of colours in one video. Keep a small working set.
+    if (LIN_CACHE.size >= 4096) LIN_CACHE.clear();
+    const n = parseInt(c[0] === '#' ? c.slice(1) : c, 16);
+    v = [BYTE_LINEAR[(n >> 16) & 255]!, BYTE_LINEAR[(n >> 8) & 255]!, BYTE_LINEAR[n & 255]!];
     LIN_CACHE.set(c, v);
   }
   return v;
@@ -27,8 +31,9 @@ export function lin(c: Col): RGB {
 /** Linear RGB (0..1) → '#rrggbb'. */
 export function hex(c: Col): string {
   if (typeof c === 'string') return c;
-  const b = (x: number) => Math.round(clamp(l2s(clamp(x)), 0, 1) * 255).toString(16).padStart(2, '0');
-  return `#${b(c[0])}${b(c[1])}${b(c[2])}`;
+  const b = (x: number) => Math.round(clamp(l2s(clamp(x)), 0, 1) * 255);
+  const rgb = 0x1000000 | (b(c[0]) << 16) | (b(c[1]) << 8) | b(c[2]);
+  return '#' + rgb.toString(16).slice(1);
 }
 /** CSS rgba() of a colour at alpha a (Canvas2D). */
 export function css(c: Col, a = 1): string {
@@ -46,8 +51,11 @@ export const mixh = (a: Col, b: Col, k: number) => hex(mixc(a, b, k));
  * darker (in linear light it looks much less: a dark mixed into linear light lifts little, a light lifts a lot). */
 export function mixs(a: Col, b: Col, k: number): string {
   const x = hex(a), y = hex(b), n1 = parseInt(x.slice(1), 16), n2 = parseInt(y.slice(1), 16);
-  const ch = (s: number) => Math.round(lerp((n1 >> s) & 255, (n2 >> s) & 255, clamp(k)));
-  return `#${[16, 8, 0].map((s) => ch(s).toString(16).padStart(2, '0')).join('')}`;
+  const t = clamp(k);
+  const ch = (s: number) => Math.round(lerp((n1 >> s) & 255, (n2 >> s) & 255, t));
+  // Keep leading zeros without three conversions and an array per stop.
+  const rgb = 0x1000000 | (ch(16) << 16) | (ch(8) << 8) | ch(0);
+  return '#' + rgb.toString(16).slice(1);
 }
 /** Scale a colour's linear value (gain > 1 glows: the engine's bloom takes values above ~0.9-1.1, per act). */
 export function gain(c: Col, g: number): RGB {
@@ -121,15 +129,9 @@ export function look(act: ActKey): Look {
   return l;
 }
 
-/** Between two looks (k 0 → a, 1 → b): colours in linear light, the light's direction by angle, post by value. */
-export function mixLook(a: Look, b: Look, k: number): Look {
+/** An overlap gets one post pass. Ease its numeric overrides with the visible change of light. */
+export function mixPost(a: Look, b: Look, k: number) {
   k = clamp(k);
-  if (k <= 0) return a;
-  if (k >= 1) return b;
-  const m = (x: RGB, y: RGB) => mixc(x, y, k);
-  const ang = Math.atan2(a.L[1], a.L[0]) + angleDiff(Math.atan2(a.L[1], a.L[0]), Math.atan2(b.L[1], b.L[0])) * k;
-  const L: [number, number] = [Math.cos(ang), Math.sin(ang)];
-  const za = a.L3[2], zb = b.L3[2], z = lerp(za, zb, k), r = Math.sqrt(Math.max(0, 1 - z * z));
   const post: Partial<PostParams> = {};
   for (const key of new Set([...Object.keys(a.post), ...Object.keys(b.post)]) as Set<keyof PostParams>) {
     const x = a.post[key], y = b.post[key];
@@ -139,6 +141,19 @@ export function mixLook(a: Look, b: Look, k: number): Look {
     if (typeof x1 === 'number' && typeof y1 === 'number') (post as Record<string, number>)[key] = lerp(x1, y1, k);
     else (post as Record<string, unknown>)[key] = k < 0.5 ? x ?? y : y ?? x;
   }
+  return post;
+}
+
+/** Between two looks (k 0 → a, 1 → b): colours in linear light, the light's direction by angle, post by value. */
+export function mixLook(a: Look, b: Look, k: number): Look {
+  k = clamp(k);
+  if (k <= 0) return a;
+  if (k >= 1) return b;
+  const m = (x: RGB, y: RGB) => mixc(x, y, k);
+  const ang = Math.atan2(a.L[1], a.L[0]) + angleDiff(Math.atan2(a.L[1], a.L[0]), Math.atan2(b.L[1], b.L[0])) * k;
+  const L: [number, number] = [Math.cos(ang), Math.sin(ang)];
+  const za = a.L3[2], zb = b.L3[2], z = lerp(za, zb, k), r = Math.sqrt(Math.max(0, 1 - z * z));
+  const post = mixPost(a, b, k);
   const accents = a.accents.map((c, i) => m(c, b.accents[i] ?? c));
   const mat = {} as Record<MaterialKey, RGB>;
   for (const key of Object.keys(a.mat) as MaterialKey[]) mat[key] = m(a.mat[key], b.mat[key]);

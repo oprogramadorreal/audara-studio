@@ -1,11 +1,12 @@
 // Round machinery and transparent instruments. Painters use a local origin
 // at the centre of the working surface. Live geometry stays in stage units.
 import { polyPath, rr, type Pt } from './art';
+import { reflectedBars, type Reflections } from './finish';
 import { css, mixs } from './color';
 import type { Rig } from './light';
 import { ell, lgrad, rgrad } from './props';
 import type { Stage, DrawOpts } from './stage';
-import { clamp, hash, lerp, TAU } from '../engine/util';
+import { clamp, hash, lerp, smootherstep, TAU } from '../engine/util';
 
 type C2 = CanvasRenderingContext2D;
 
@@ -13,8 +14,18 @@ type C2 = CanvasRenderingContext2D;
  * ry, with the skirt another th below. Leave room for the aura around it. */
 export function paintPlatform(c: C2, R: Rig, rx: number, ry: number, th: number, o: {
   light?: string; base?: string; ticks?: number; ring?: number;
+  /** Width of the luminous inset as a fraction of the radius. */
+  band?: number;
+  /** Reflected bars from the surrounding architecture. Horizontal
+   * position (-1 to 1), half width, colour. */
+  reflections?: Reflections;
+  polish?: number;
+  /** Amount of the surroundings reflected by the side, from 0 to 1. */
+  chrome?: number;
 } = {}) {
+  if (!(rx > 0 && ry > 0 && th >= 0)) return;
   const k = R.c, light = o.light ?? k.slot, dark = k.structDeep, base = o.base ?? k.metal;
+  const polish = clamp(o.polish ?? .69);
   const glint = mixs(k.paper, light, .5), rim = o.ring ?? .89;
   const chrome = lgrad(c, -rx, 0, rx, 0, [[0, k.metalLit], [.035, dark], [.09, base], [.145, k.structLit],
     [.16, k.metalLit], [.18, base], [.33, dark], [.6, k.rack], [.72, base], [.76, k.metalLit],
@@ -35,24 +46,54 @@ export function paintPlatform(c: C2, R: Rig, rx: number, ry: number, th: number,
     c.strokeStyle = col; c.lineWidth = Math.max(1, th * width);
     c.beginPath(); c.ellipse(0, dy * th, rx, ry, 0, 0, Math.PI); c.stroke();
   }
+  if (o.chrome !== undefined) {
+    c.globalAlpha *= 1 - clamp(o.chrome);
+    c.fillStyle = lgrad(c, -rx, 0, rx, 0, [
+      [0,base], [.11,dark], [.58,k.tower], [.8,k.struct], [.95,base], [1,k.towerSide],
+    ]);
+    c.fillRect(-rx,0,2*rx,ry+th);
+  }
   c.restore();
+  if (o.reflections) {
+    c.save(); c.clip(skirt);
+    reflectedBars(c, 0, 0, rx, ry + th, o.reflections, polish * clamp(o.chrome ?? 1));
+    c.restore();
+  }
   const face = ell(0, 0, rx, ry);
   c.fillStyle = lgrad(c, 0, -ry, 0, ry, [[0, base], [.36, k.struct], [.67, dark], [1, base]]);
   c.fill(face); c.save(); c.clip(face);
   // Narrow bands are reflected columns, with softer light beside each one.
-  for (const [x, w, col] of [[-.72,.12,light],[-.49,.03,k.windowWarm],[-.26,.06,light],[.32,.13,k.metalLit],[.69,.045,k.windowWarm],[.79,.08,light]] as const) {
-    c.fillStyle = lgrad(c, (x - w) * rx, 0, (x + w) * rx, 0, [[0, css(col, 0)], [.43, css(col, .19)], [.56, css(col, .34)], [1, css(col, 0)]]);
-    c.fillRect((x - w) * rx, -ry, 2 * w * rx, 2 * ry);
+  const columns = o.reflections ?? [
+    [-.94,.074,k.paper],[-.84,.042,light],[-.72,.08,k.metalLit],[-.64,.04,k.windowWarm],
+    [-.52,.022,light],[-.38,.115,k.structLit],[-.276,.028,k.metalLit],[.13,.26,k.structLit],
+    [.43,.065,k.slot],[.581,.024,k.paper],[.683,.081,k.windowWarm],[.781,.05,k.metalLit],[.94,.034,k.paper],
+  ] as const;
+  reflectedBars(c, 0, -ry, rx, 2 * ry, columns, polish);
+  // The lamp is a ring on the surface, foreshortened with it. A line
+  // of constant screen width made the sides disappear into the deck.
+  const inset = clamp(o.band ?? .038,0,.22);
+  if (inset > 0 && rim > 0) {
+    c.save(); c.scale(rx, ry);
+    const from = Math.max(0, rim - 2.3 * inset), to = rim + 2.3 * inset;
+    const falloff = c.createRadialGradient(0, 0, from, 0, 0, to);
+    for (const [distance, alpha] of [[-2.3,0],[-1.36,.11],[-.64,.35],[0,.67],[.64,.35],[1.36,.11],[2.3,0]] as const) {
+      falloff.addColorStop(clamp((rim + distance * inset - from) / (to - from)), css(light,alpha));
+    }
+    c.fillStyle = falloff;
+    c.fill(ell(0, 0, to, to));
+    c.strokeStyle = light;
+    c.lineWidth = inset;
+    c.stroke(ell(0, 0, rim, rim));
+    c.restore();
+    // Sharper glints on the lip across from the key.
+    c.lineWidth = Math.max(1, inset * ry * .34);
+    c.strokeStyle = css(glint,.88); c.stroke(ell(0,0,rx*rim,ry*rim));
   }
   const count = o.ticks ?? 48;
   for (let i = 0; i < count; i++) {
     const a = i * TAU / count, x = Math.cos(a) * rx, y = Math.sin(a) * ry;
     c.strokeStyle = css(k.metalLit, .68); c.lineWidth = i % 4 ? 1 : 3;
     c.beginPath(); c.moveTo(x * .978, y * .978); c.lineTo(x * .947, y * .947); c.stroke();
-  }
-  for (const [width, alpha, col] of [[.046,.13,light],[.022,.34,light],[.011,1,light],[.004,1,glint]] as const) {
-    c.strokeStyle = css(col, alpha); c.lineWidth = Math.max(.7, width * rx);
-    c.stroke(ell(0, 0, rx * rim, ry * rim));
   }
   c.restore();
   c.strokeStyle = chrome; c.lineWidth = Math.max(1.3, rx * .009); c.stroke(face);
@@ -63,12 +104,16 @@ export function paintPlatform(c: C2, R: Rig, rx: number, ry: number, th: number,
 /** A glass panel in 0..w, 0..h. Supply the instrument drawing in local
  * coordinates. The reflection crosses both glass and readout. */
 export function paintGlass(c: C2, R: Rig, w: number, h: number, draw: (c: C2) => void,
-    o: { light?: string; tint?: string; radius?: number } = {}) {
+    o: { light?: string; tint?: string; radius?: number; frost?: number } = {}) {
   const k = R.c, col = o.light ?? k.holo, border = rr(0, 0, w, h, o.radius ?? .08 * Math.min(w, h));
   c.save();
   c.fillStyle = lgrad(c, 0, 0, w, h, [[0, css(col,.38)], [.52, css(o.tint ?? k.screen,.53)], [1, css(col,.29)]]);
   c.fill(border);
   c.save(); c.clip(border);
+  if (o.frost) {
+    c.fillStyle = css(o.tint ?? k.screen, o.frost);
+    c.fillRect(0, 0, w, h);
+  }
   c.fillStyle = rgrad(c, .75 * w, h, w * .7, [[0, css(col,.22)], [1, css(col,0)]]); c.fillRect(0, 0, w, h);
   c.save(); draw(c); c.restore();
   c.fillStyle = css(k.paper,.09); c.fill(polyPath([[w * .24,0],[w * .5,0],[w * .2,h],[-.06 * w,h]]));
@@ -106,8 +151,11 @@ export function paintConsole(c: C2, R: Rig, w: number, o: {
       g.strokeStyle = css(k.holo, .45 + .23 * (i % 2));
       g.stroke(ell(cx, cy, 61 + i * 26, 61 + i * 26));
     }
-    g.strokeStyle = light; g.lineWidth = 9; g.lineCap = 'round';
-    g.beginPath(); g.arc(cx, cy, 86, .71, 4.7); g.stroke();
+    g.strokeStyle = css(light,.26); g.lineWidth = 29; g.lineCap = 'round';
+    g.beginPath(); g.arc(cx, cy, 93, .458, 5.81); g.stroke();
+    g.strokeStyle = light; g.lineWidth = 21; g.stroke();
+    g.lineCap = 'butt'; g.lineWidth = 5; g.strokeStyle = css(k.paper,.87);
+    g.beginPath(); g.arc(cx,cy,98,3.98,5.73); g.stroke();
     g.fillStyle = k.led; g.fill(ell(cx, cy, 9, 9));
     for (let i = 0; i < 16; i++) {
       const a = i * TAU / 16, r = i % 7 ? 3 : 11;
@@ -135,6 +183,9 @@ export function paintConsole(c: C2, R: Rig, w: number, o: {
  * panes narrow around the sides, with the reflection crossing several panes. */
 export function paintDome(c: C2, R: Rig, w: number, h: number, o: {
   light?: string; frame?: string; seed?: number;
+  /** Paint a door, silhouette or display under the long ribs. Origin
+   * at the foot, with the dome measuring two units by 1.12. */
+  inside?: (c:C2)=>void;
 } = {}) {
   if (!(w > 0 && h > 0)) return;
   const k = R.c, hot = o.light ?? k.windowWarm, steel = o.frame ?? k.metalLit, dark = k.structDeep;
@@ -168,6 +219,22 @@ export function paintDome(c: C2, R: Rig, w: number, h: number, o: {
   }
   c.fillStyle = rgrad(c, -.19, -.37, .66, [[0, css(k.lampLight,.74)], [1, css(hot,0)]]);
   c.fillRect(-1,-1.12,2,1.1);
+  if (o.inside) { c.save(); o.inside(c); c.restore(); }
+  // The long ribs catch the sun only along one edge. Paint over
+  // the mullions in the same projection as the glass.
+  for (const i of [1,3,7,9]) {
+    const rib = new Path2D();
+    rib.moveTo(...pane(i,0));
+    for (let j=1;j<=5;j++) rib.lineTo(...pane(i,j));
+    c.lineWidth=.064; c.strokeStyle=line; c.stroke(rib);
+    c.lineWidth=.053; c.strokeStyle=i<5?side:steel; c.stroke(rib);
+    c.translate(.013,0); c.lineWidth=.018; c.strokeStyle=i<5?steel:k.paper; c.stroke(rib); c.translate(-.013,0);
+    for(const j of [1,3]){
+      const [x,y]=pane(i,j);
+      c.fillStyle=line; c.fillRect(x-.039,y-.018,.078,.036);
+      c.fillStyle=hot; c.fillRect(x-.018,y-.016,.057,.018);
+    }
+  }
   c.lineWidth = .037; c.strokeStyle = steel; c.stroke(shell);
   c.fillStyle = css(k.paper,.36);
   c.fill(polyPath([[.42,-1.07],[.57,-1],[.32,-.41],[.27,-.65]]));
@@ -176,6 +243,12 @@ export function paintDome(c: C2, R: Rig, w: number, h: number, o: {
   sill.ellipse(0,-.144,1,.078,0,Math.PI,0,true);
   sill.lineTo(1,-.08); sill.ellipse(0,-.08,1,.078,0,0,Math.PI); sill.closePath();
   c.fillStyle = lgrad(c, -1,0,1,0,[[0,line],[.44,side],[.8,steel],[1,dark]]); c.fill(sill);
+  for (let i = 0; i < 13; i++) {
+    const q = (i+.5)*Math.PI/13;
+    const x = .982*Math.cos(q), y = -.136+.078*Math.sin(q);
+    c.fillStyle = i%3 ? dark : side; c.fillRect(x-.053, y, .097,.05);
+    c.fillStyle = i%3 ? hot : steel; c.fillRect(x-.044, y+.01, .061,.026);
+  }
   c.fillStyle = side; c.fill(ell(0,-1.094,.193,.027));
   c.fillStyle = steel; c.fill(ell(0,-1.105,.174,.015));
   c.restore();
@@ -231,7 +304,7 @@ export function paintGripper(c: C2, R: Rig, elbow: Pt, wrist: Pt, open = 1, widt
  * in radians. Pitch foreshortens depth, negative to see the underside.
  * Use a stack of boards around one tall, socketed core. */
 export function paintChip(c: C2, R: Rig, size: number,
-    o: { yaw?: number; pitch?: number; light?: string; core?: boolean } = {}) {
+    o: { yaw?: number; pitch?: number; light?: string; core?: boolean; brass?: boolean } = {}) {
   if (!(size > 0)) return;
   const k = R.c, light = o.light ?? k.led, glint = mixs(k.paper, light, .27);
   const a = o.yaw ?? .61, cs = Math.cos(a), sn = Math.sin(a), pitch = o.pitch ?? .31;
@@ -250,27 +323,65 @@ export function paintChip(c: C2, R: Rig, size: number,
       // them together. There is no change of drawing at a quarter turn.
       c.save();
       c.transform(b[0] - e[0], b[1] - e[1], 0, size * depth, e[0], e[1]);
-      const front = i % 2 ? k.device : k.rack, edge = mixs(k.metal, light, .38);
+      const front = i % 2 ? k.device : k.rack, edge = mixs(k.metal, light, .48);
       c.fillStyle = lgrad(c, 0, 0, 1, 0, [[0, edge], [.028, front], [.66, mixs(front, k.metalLit, .19)],
         [.88, front], [.973, k.rackGroove], [1, edge]]);
       c.fillRect(0, 0, 1, 1);
-      c.fillStyle = edge;
-      c.fillRect(0, .94, 1, .06);
+      c.fillStyle = edge; c.fillRect(0, .94, 1, .06);
+      c.fillStyle = glint; c.fillRect(0,0,1,core ? .012 : .082);
+      c.fillStyle = css(light,.34); c.fillRect(.97,0,.019,1);
+      c.fillStyle = css(k.metalLit,.36); c.fillRect(.034,0,.029,1);
       if (core) {
         const inlay = (s: number, fill: string) => {
           c.fillStyle = fill; c.fillRect((1 - s) * .5, (1 - s) * .5, s, s);
         };
-        inlay(.49, edge); inlay(.456, k.rackGroove); inlay(.342, k.metalLit); inlay(.313, front);
-        inlay(.267, light); inlay(.219, glint);
-        c.fillStyle = rgrad(c, .5, .5, .37, [[0, css(glint, .36)], [1, css(light, 0)]]);
-        c.fillRect(.1, .1, .8, .8);
+        inlay(.74, edge); inlay(.727, k.rackGroove); inlay(.694,front);
+        if (i % 2) {
+          c.fillStyle = k.rackGroove; c.fillRect(.21,.19,.58,.62);
+          for (let j=0;j<5;j++) {
+            c.fillStyle = k.metal; c.fillRect(.23+j*.114,.21,.086,.58);
+            c.fillStyle = css(light,.35); c.fillRect(.24+j*.114,.22,.014,.56);
+            for (let l=0;l<9;l++) {
+              c.fillStyle = l%5?front:edge;
+              c.fillRect(.24+j*.114,.244+.058*l,.053,.035);
+            }
+          }
+        } else {
+          for (let j=0;j<4;j++) {
+            c.fillStyle = css(k.metalLit,.62); c.fillRect(.17,.21+j*.16,.66,.008);
+            c.fillStyle = j%2 ? light : k.metalLit;
+            c.fillRect(.206+j*.18,.151,.048,.029);
+          }
+          inlay(.49, edge); inlay(.456, k.rackGroove); inlay(.342, k.metalLit); inlay(.313, front);
+          inlay(.267, light); inlay(.219, glint);
+          c.fillStyle = rgrad(c, .5, .5, .37, [[0, css(glint, .36)], [1, css(light, 0)]]);
+          c.fillRect(.1, .1, .8, .8);
+        }
+        for (const x of [.084,.918]) for (const y of [.082,.914]) {
+          c.fillStyle = k.rackGroove; c.fill(ell(x,y,.063,.063));
+          c.fillStyle = edge; c.fill(ell(x,y,.043,.046));
+          c.fillStyle = glint; c.fill(ell(x-.01,y-.016,.027,.015));
+          c.fillStyle = front; c.fillRect(x-.023,y,.046,.014);
+        }
+      } else {
+        if (o.brass && depth>.05 && i%2) {
+          c.fillStyle = lgrad(c,0,0,1,.04,[[0,glint],[.13,light],[.41,mixs(k.metal,light,.49)],
+            [.63,glint],[.67,light],[.86,k.windowWarm],[1,glint]]);
+          c.fillRect(0,.03,1,.9);
+        }
+        c.fillStyle = css(k.ink,o.brass && i%2 ? .34 : .51); c.fillRect(.043,.22,.914,.53);
+        for (let j=0;j<6;j++) {
+          const u = .057 + j*.156;
+          c.fillStyle = edge; c.fillRect(u,.19,.09,.12);
+          c.fillStyle = css(glint,.65); c.fillRect(u,.77,.114,.061);
+        }
       }
       if (core || depth > .05) {
-        const n = core ? 10 : 23, h = core ? .024 : .31, w = core ? .024 : .017;
+        const n = core ? 8 : 23, h = core ? .024 : .31, w = core ? .024 : .017;
         for (let j = 0; j < n; j++) {
-          const u = .06 + (j + .5) * .88 / n;
+          const u = core ? .16 + (j+.5)*.66/n : .06 + (j+.5)*.88/n;
           c.fillStyle = j % 3 ? light : glint;
-          c.fillRect(u, core ? .07 : .38, w, h);
+          c.fillRect(u, core ? .07 : .38, core ? w : w*(j%4===1?1.72:.68), h);
           if (core) {
             c.fillRect(u, .9, w, h);
             c.fillRect(.073, u, w, h);
@@ -284,7 +395,7 @@ export function paintChip(c: C2, R: Rig, size: number,
     c.fillStyle = col; c.fill(q);
     c.strokeStyle = light; c.lineWidth = Math.max(.7, size * .006); c.stroke(q);
   };
-  const depth = o.core ? .866 : .067;
+  const depth = o.core ? .866 : o.brass ? .087 : .067;
   c.lineWidth = size * .009;
   for (let j = 0; j < 4; j++) for (let i = 0; i < 20; i++) {
     const q = edge(j, (i - 9.5) / 22, .48);
@@ -293,16 +404,30 @@ export function paintChip(c: C2, R: Rig, size: number,
   }
   slab(.5, 0, depth, k.metal, o.core);
   c.lineWidth = size * .004;
+  c.strokeStyle = o.brass ? css(pitch > 0 ? k.slot : mixs(k.slot, light, .63), pitch > 0 ? .68 : .41) : css(light, .78);
   for (let j = 0; j < 4; j++) for (let i = -7; i <= 7; i++) {
     const track = (v: number, u: number) => p(...edge(j, v, u));
-    c.strokeStyle = css(light, .78);
     c.beginPath(); c.moveTo(...track(i * .025, .18)); c.lineTo(...track(i * .025, .28));
     c.lineTo(...track(i * .057, .39)); c.lineTo(...track(i * .057, .47)); c.stroke();
     c.fillStyle = glint;
     c.fill(ell(...track(i * .057, .469), size * .008, size * .005));
   }
+  // Ceramic packages and solder pads on the same projected face as
+  // the traces. Their foreshortening follows even an upside-down board.
+  for (let j=0; j<4; j++) for (let i=0; i<7; i++) {
+    const u = (i-3)*.105;
+    const cell = (a:number,b:number,w:number,h:number,color:string) => {
+      c.fillStyle = color;
+      c.fill(polyPath([p(...edge(j,a,b)),p(...edge(j,a+w,b)),p(...edge(j,a+w,b+h)),p(...edge(j,a,b+h))]));
+    };
+    if (i%3) {
+      cell(u-.04,.312,.078,.044,k.rackGroove);
+      cell(u-.04,.347,.078,.009,light);
+    }
+    cell(u-.033,.414,.028,.026,glint);
+  }
   slab(.216, -.045, .045, k.device);
-  slab(.15, -.06, .015, mixs(light, k.paper, .44));
+  slab(.15, -.06, .015, o.brass ? mixs(k.module, k.slot, .52) : mixs(light, k.paper, .44));
   c.restore();
 }
 
@@ -319,7 +444,12 @@ export function drawCube(st: Stage, R: Rig, x: number, y: number, size: number, 
   const bottom: Pt[] = top.map(([x,y]) => [x,y + dy]);
   const alpha = o.alpha ?? 1, edge = mixs(col,R.c.paper,.58);
   st.glow(x,y,size * 1.68,col,{ ...o, gain: power * .38 });
-  const line = (p: Pt, q: Pt) => st.line([p,q], Math.max(1.2,size * .016), edge, { ...o, gain: 1 + power * 1.35, add: .42 });
+  const width = Math.max(1.2, size * .016);
+  const line = (p: Pt, q: Pt, weight = 1) => st.line([p,q], width, edge,
+    { ...o, alpha: alpha * weight, gain: 1 + power * 1.35, add: .42 });
+  // A side almost edge on still has a full stroke at its edge.
+  // Fade it as the two verticals meet, leaving the front edge once.
+  const coverage = (w: number) => smootherstep(0, 1.6 * width, w);
   for (let i = 0; i < 4; i++) {
     const j = (i + 1) % 4, u = top[i]!, v = top[j]!;
     if (u[0] <= v[0]) continue;
@@ -327,14 +457,16 @@ export function drawCube(st: Stage, R: Rig, x: number, y: number, size: number, 
     // Turn a side into shade without switching colours at a corner.
     const toward = .5 + .5 * Math.sign(R.L[0]) * (v[1] - u[1]) / (size * pitch);
     const side = mixs(col, R.c.rackGroove, .41 * (1 - toward));
-    st.poly([u,v,bottom[j]!,bottom[i]!],side,{ ...o, alpha: alpha * lerp(.28,.83,power), add: .17 });
-    line(bottom[i]!,bottom[j]!);
+    const weight = coverage(u[0] - v[0]);
+    st.poly([u,v,bottom[j]!,bottom[i]!],side,{ ...o, alpha: alpha * weight * lerp(.28,.83,power), add: .17 });
+    line(bottom[i]!,bottom[j]!,weight);
   }
   st.poly(top,mixs(col, R.c.paper, .13),{ ...o, alpha: alpha * lerp(.34,.87,power), add: .23 });
   for (let i = 0; i < 4; i++) {
     const u = top[i]!, v = top[(i + 1) % 4]!;
     line(u,v);
-    if (u[0] >= v[0] || top[(i + 3) % 4]![0] >= u[0]) line(u,bottom[i]!);
+    const w = Math.max(u[0] - v[0], top[(i + 3) % 4]![0] - u[0]);
+    if (w > 0) line(u,bottom[i]!,coverage(w));
   }
   st.glow(x,y,size * .74,col,{ ...o, gain: power * .24 });
 }

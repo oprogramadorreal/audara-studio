@@ -1,0 +1,597 @@
+// Paint shared by the halls, instruments and outdoor structures.
+// All geometry lives in the caller's coordinate system, including the light.
+import { css, mixs } from './color';
+import { ell, lgrad, rgrad } from './props';
+import { rr } from './art';
+import type { Rig } from './light';
+import type { Path } from './motion';
+import { fbm1, mulberry32 } from '../engine/util';
+
+export type C2 = CanvasRenderingContext2D;
+type Fill = string | CanvasGradient;
+
+/** Positions from -1 at the left edge to +1 at the right. Half
+ * widths use the same scale. */
+export type Reflections = readonly (readonly [position: number, radius: number, color: string])[];
+
+/** Narrow columns of light with a softer falloff beside the core.
+ * Clip to a surface first. Use Stage.reflect for moving subjects. */
+export function reflectedBars(
+  c: C2, cx: number, y: number, radius: number, h: number, bars: Reflections, polish = .69,
+) {
+  if (!(radius > 0 && h > 0 && polish > 0)) return;
+  const a = Math.min(1, polish);
+  c.save();
+  for (const [x, w, col] of bars) {
+    if (!(w > 0)) continue;
+    const left = cx + (x - w) * radius, right = cx + (x + w) * radius;
+    c.fillStyle = lgrad(c, left, 0, right, 0, [
+      [0, css(col, 0)], [.31, css(col, .23 * a)], [.41, css(col, .54 * a)],
+      [.54, css(col, .86 * a)], [.58, css(col, .51 * a)], [1, css(col, 0)],
+    ]);
+    c.fillRect(left, y, right - left, h);
+  }
+  c.restore();
+}
+
+/** Pool of light or shadow with a soft edge. */
+export function pool(c: C2, x: number, y: number, rx: number, ry: number, color: string, a: number) {
+  if (!(rx > 0 && ry > 0 && a > 0)) return;
+  c.save(); c.translate(x, y); c.scale(rx, ry);
+  c.fillStyle = rgrad(c, 0, 0, 1, [[0,css(color,a)], [.36,css(color,.57*a)], [1,css(color,0)]]);
+  c.fillRect(-1, -1, 2, 2); c.restore();
+}
+
+/** A strip light sunk into a surface, in the surface's own perspective. */
+export function strip(c: C2, x: number, y: number, w: number, h: number, color: string, shine: string, a = 1) {
+  if (!(w > 0 && h > 0 && a > 0)) return;
+  c.save(); c.globalAlpha *= a;
+  const path = rr(x, y, w, h, Math.min(w,h) * .38);
+  // Each end fades over the same distance as the sides. A glow
+  // proportional to the length can reach well past the texture.
+  const r = Math.min(w,h) * 3.32;
+  pool(c, x + w/2, y + h/2, .5*w + r, .5*h + r, color, .49);
+  c.fillStyle = color; c.fill(path);
+  c.fillStyle = css(shine, .52); c.fill(rr(x + .05*w, y + .09*h, .9*w, .52*h, Math.min(w,h)*.23));
+  c.restore();
+}
+
+/** Brush and reflections around a turned piece. The near-white strips sit
+ * beside dark reflections, so even a small lit collar has a metallic edge. */
+export function metal(c: C2, R: Rig, left: number, right: number, brass = false) {
+  const k = R.c, d = brass ? mixs(k.rackGroove,k.woodDark,.32) : k.structDeep;
+  const body = brass ? mixs(k.metal,k.windowWarm,.24) : k.metal;
+  const edge = brass ? k.windowWarm : k.metalLit, light = mixs(edge,k.paper,.64);
+  const lamp = mixs(k.windowWarm,k.paper,.32);
+  return lgrad(c,left,0,right,0,[
+    [0,light],[.012,edge],[.018,body],[.056,d],[.088,body],[.095,edge],[.123,edge],[.124,body],
+    [.25,d],[.259,body],[.278,light],[.289,edge],[.294,body],[.38,d],[.53,body],[.535,d],
+    [.646,body],[.716,edge],[.718,lamp],[.741,light],[.753,body],[.83,body],[.843,d],
+    [.966,body],[.975,edge],[.986,lamp],[1,d],
+  ]);
+}
+
+/** Circular down-light, cylinder collar or elliptical bearing.
+ * If a shaft passes through the face, paint it first and supply
+ * its radius. The near rim wraps around it, with the far rim behind. */
+export function band(c: C2, x: number, y: number, rx: number, ry: number, h: number,
+    side: Fill, face: Fill, edge: Fill, underside = false, shaft = 0) {
+  const p = new Path2D(), a = underside ? -1 : 1;
+  c.save(); c.translate(x, y); c.scale(1,a);
+  p.ellipse(0, 0, rx, ry, 0, 0, Math.PI);
+  p.lineTo(-rx,h); p.ellipse(0,h,rx,ry,0,Math.PI,0,true); p.closePath();
+  c.fillStyle = side; c.fill(p);
+  const ring = ell(0,0,rx,ry);
+  c.strokeStyle = edge; c.lineWidth = Math.max(1, rx * .008);
+  if (shaft >= rx) {
+    const rim = new Path2D();
+    rim.ellipse(0, 0, rx, ry, 0, 0, Math.PI);
+    c.stroke(rim);
+  } else {
+    if (shaft > 0) {
+      const mask = new Path2D(), pad = c.lineWidth + 1;
+      mask.rect(-rx - pad, -ry - pad, 2 * (rx + pad), 2 * (ry + pad));
+      mask.moveTo(shaft, -ry - pad);
+      mask.ellipse(0, 0, shaft, ry * (shaft / rx), 0, 0, Math.PI);
+      mask.lineTo(-shaft, -ry - pad);
+      mask.closePath();
+      c.clip(mask, 'evenodd');
+    }
+    c.fillStyle = face; c.fill(ring);
+    c.stroke(ring);
+  }
+  c.restore();
+}
+
+type Box = readonly [number, number, number, number];
+export interface ReliefOptions {
+  /** Width of the edge turned to the light, in drawing units. */
+  edge?:number;
+  /** How deeply the far side falls into the local shadow. */
+  shade?:number;
+  /** Cut into a surface, e.g. the well a button sits in. */
+  inset?:boolean;
+  /** A band of reflected light on a polished surface. */
+  gloss?:number;
+  /** Optional colour for the facet towards the key. */
+  lit?:string;
+  /** Extra drawing clipped to this silhouette, under the bevel. */
+  detail?:(c:C2)=>void;
+}
+
+/** Shade any closed silhouette in its location's light. Use a few paths
+ * from the large masses down to the details. The lit and dark crescents
+ * are made by moving the original path, so they also fit curved edges. */
+export function relief(c:C2,R:Rig,path:Path2D,[x,y,w,h]:Box,color:string,o:ReliefOptions={}) {
+  const {edge=Math.min(w,h)*.058,shade=.47,gloss=0,inset=false}=o;
+  const [lx,ly]=R.L;
+  const lit=o.lit??mixs(color,R.hex.key,.46), dark=mixs(color,R.hex.shadow,shade);
+  const cx=x+w*.5,cy=y+h*.5, r=(Math.abs(lx)*w+Math.abs(ly)*h)*.5;
+  const dx=lx*r,dy=ly*r;
+  c.save();
+  c.fillStyle=lgrad(c,cx+dx,cy+dy,cx-dx,cy-dy,[[0,lit],[.34,mixs(color,lit,.23)],[.54,color],[1,dark]]);
+  c.fill(path);c.clip(path);
+  if(o.detail){c.save();o.detail(c);c.restore()}
+  if(gloss>0){
+    const sheen=mixs(lit,R.c.paper,.69);
+    c.fillStyle=lgrad(c,x,y,x+w,y+h*.54,[[0,css(sheen,0)],[.22,css(sheen,.32*gloss)],
+      [.221,css(sheen,.65*gloss)],[.263,css(sheen,.3*gloss)],[.264,css(sheen,0)],
+      [.61,css(sheen,0)],[.611,css(sheen,.38*gloss)],[.78,css(sheen,0)]]);
+    c.fillRect(x,y,w,h);
+  }
+  if(edge>0){
+    // A translated silhouette removed from the enclosing rectangle.
+    const lip=(by:number,fill:string)=>{
+      const cut=new Path2D();
+      cut.rect(x-1,y-1,w+2,h+2);
+      cut.addPath(path,{e:-by*lx,f:-by*ly});
+      c.fillStyle=fill;c.fill(cut,'evenodd');
+    };
+    const s=inset?-1:1;
+    lip(-s*edge*1.78,css(mixs(dark,R.c.ink,.36),.49));
+    lip(s*edge,css(lit,.82));
+    lip(s*edge*.26,css(mixs(lit,R.c.paper,.72),.83));
+  }
+  c.restore();
+}
+
+/** Staggered courses of tile, stone, panels or boards. A front-facing
+ * wall, a ground painting in perspective, or the inside of a relief.
+ * Seed the variation once in the painter, never in the frame loop. */
+export function paving(c:C2,R:Rig,[x,y,w,h]:Box,color:string,o:{
+  cols?:number;rows?:number;gap?:number;stagger?:number;variation?:number;
+  seed?:number;gloss?:number;edge?:number;round?:number; light?:string;
+}={}){
+  const {cols=12,rows=8,stagger=.5,variation=.18,seed=29}=o;
+  if (!(cols>0 && rows>0 && w>0 && h>0 && Number.isFinite(cols+rows))) return;
+  const dx=w/cols,dy=h/rows,g=Math.max(0,Math.min(o.gap??Math.min(dx,dy)*.02, .95*Math.min(dx,dy)));
+  const light=o.light??R.hex.key;
+  const rnd=mulberry32(seed);
+  c.save();
+  c.beginPath();c.rect(x,y,w,h);c.clip();
+  c.fillStyle=mixs(color,R.hex.shadow,.65);c.fillRect(x,y,w,h);
+  for(let i=0;i<rows;i++)for(let j=-1;j<cols;j++){
+    const value=rnd()-.49;
+    const tone=mixs(color,value>0?light:R.hex.shadow,Math.abs(value)*2*variation);
+    const rect:Box=[x+dx*(j+(i%2)*stagger)+g*.5,y+i*dy+g*.5,dx-g,dy-g];
+    const tile=rr(...rect,o.round??g);
+    relief(c,R,tile,rect,tone,{shade:.18,lit:mixs(tone,light,.46),gloss:o.gloss,edge:o.edge??Math.min(dx,dy)*.035});
+  }
+  c.restore();
+}
+
+/** A reflected strip of light on glass or polish. Set the origin where
+ * the surface begins. The bright stripe and its near and far bands fade
+ * together. Clip to a window, a puddle or a floor before painting.
+ * Use Stage.reflect instead for a moving subject. */
+export function gleam(
+  c: C2,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  light: string,
+  o: { alpha?: number; drift?: number; seed?: number } = {}
+) {
+  const a = o.alpha ?? 0.72;
+  if (!(w > 0 && h > 0 && a > 0)) return;
+  const rnd = mulberry32(o.seed ?? 17);
+  c.save();
+  c.translate(x, y);
+  c.transform(w, 0, o.drift ?? 0, h, 0, 0);
+  c.globalAlpha *= Math.min(1, a);
+  pool(c, 0, 0.146, 1.68, 0.973, light, 0.51);
+  const stripe = (u: number, b: number, k: number, end: number) => {
+    c.fillStyle = lgrad(c, 0, 0, 0, end, [
+      [0, css(light, k)],
+      [0.34, css(light, 0.86 * k)],
+      [0.73, css(light, 0.32 * k)],
+      [1, css(light, 0)],
+    ]);
+    c.fillRect(u, 0, b, end);
+  };
+  stripe(-0.5, 1, 0.37, 1);
+  const core = 0.18 + 0.29 * rnd(),
+    shift = (rnd() - 0.5) * 0.41;
+  stripe(shift - core * 0.5, core, 0.89, 0.83);
+  stripe(shift + core * 0.59, 0.053, 0.76, 0.66);
+  for (const side of [-1, 1]) {
+    stripe(side * (0.55 + 0.08 * rnd()), 0.058, 0.36, 0.93);
+    stripe(side * (0.69 + 0.26 * rnd()), 0.13, 0.36, 0.8);
+    stripe(side * (1.22 + 0.271 * rnd()), 0.028, 0.54, 0.75);
+  }
+  c.restore();
+}
+
+/** A painted bank following any path, for distance haze, steam,
+ * suspended sediment or a band of stars. Bake once in a soft layer.
+ * Width is the radius of the main mass. Leave another width free
+ * at its edges. Dust is the number of small flecks near the light. */
+export function paintMist(
+  c: C2,
+  R: Rig,
+  path: Path,
+  width: number,
+  o: {
+    base?: string;
+    lit?: string;
+    accent?: string;
+    seed?: number;
+    dust?: number;
+    alpha?: number;
+  } = {}
+) {
+  if (!(width > 0 && path.len > 0)) return;
+  const { base = R.c.cloud, lit = R.c.cloudLit, accent = R.c.paper, seed = 19, dust = 0, alpha = 1 } = o;
+  const rng = mulberry32(seed);
+  const rate = Math.min(36, Math.max(2, path.len / width));
+  c.save();
+  c.globalAlpha *= alpha;
+  // Broad changes of value first. A narrower broken edge, displaced
+  // along the normal, leaves a darker lane between two lit banks.
+  for (let layer = 0; layer < 4; layer++) {
+    const count = Math.ceil(rate * (4 + layer * 7));
+    for (let i = 0; i < count; i++) {
+      const u = (i + 0.6 * rng()) / count;
+      const p = path.atU(u),
+        v = u * rate;
+      const amount = Math.sin(Math.PI * u);
+      const r = (width * (0.38 + 0.93 * rng()) * (0.28 + amount * 0.72)) / Math.pow(1.964, layer);
+      const q = fbm1(v * 0.64, 3, seed + 68);
+      const lane = fbm1(v * 1.264, 4, seed + 57);
+      const b = width * (0.42 * lane + (layer === 1 ? 0.22 : layer === 2 ? -0.196 : 0) + 0.21 * (rng() - 0.5));
+      const fill =
+        layer === 0 ? base : layer === 1 ? mixs(base, lit, 0.47 + 0.43 * q) : layer === 2 ? lit : mixs(lit, accent, 0.57);
+      c.save();
+      c.translate(p.x, p.y);
+      c.rotate(p.angle);
+      const power = amount * (0.64 + 0.48 * q);
+      pool(c, 0, b, r * 1.27, r * (0.47 + 0.41 * rng()), fill, power * (layer === 0 ? 0.48 : layer === 1 ? 0.36 : 0.215));
+      if (layer > 0) {
+        for (let j = 0; j < 7; j++) {
+          const f = r * (0.22 + 0.42 * rng());
+          pool(c, (rng() - 0.5) * r * 1.11, b + (rng() - 0.5) * r * 0.71, f, f * 0.57, fill, power * 0.103);
+        }
+      }
+      c.restore();
+    }
+  }
+  for (let i = 0; i < dust; i++) {
+    const u = rng(),
+      p = path.atU(u);
+    const off = width * (rng() + rng() + rng() - 1.5) * 0.549;
+    const r = width * (0.00124 + 0.00442 * rng() ** 3);
+    c.fillStyle = css(i % 3 ? accent : lit, (0.11 + 0.66 * rng()) * Math.sin(Math.PI * u));
+    c.fill(ell(p.x - off * Math.sin(p.angle), p.y + off * Math.cos(p.angle), r, r));
+  }
+  c.restore();
+}
+
+/** A stud, indicator or nail head. Its key and drop shadow use
+ * the same light as the surface supporting it. */
+export function stud(c: C2, R: Rig, x: number, y: number, r: number, col = R.c.metalLit) {
+  const [u, v] = R.L,
+    dark = mixs(col, R.hex.shadow, 0.81),
+    shine = mixs(col, R.c.paper, 0.82);
+  c.fillStyle = css(R.hex.shadow, 0.61);
+  c.fill(ell(x - u * r * 0.22, y - v * r * 0.22, r * 1.23, r * 1.23));
+  c.fillStyle = lgrad(c, x + u * r, y + v * r, x - u * r, y - v * r, [
+    [0, shine],
+    [0.42, col],
+    [0.83, dark],
+    [1, col],
+  ]);
+  c.fill(ell(x, y, r, r));
+  if (r >= 2) {
+    c.fillStyle = shine;
+    c.fill(ell(x + u * r * 0.42, y + v * r * 0.42, 0.34 * r, 0.15 * r, Math.atan2(-u, v)));
+  }
+}
+
+/** Roll a painted edge around a profile or along any open curve.
+ * For a cable, moulding, wire handle or tube, paint once. A Path
+ * can also guide a moving detail or a hand on the same line. */
+export function moulding(
+  c: C2,
+  R: Rig,
+  shape: Path | Path2D,
+  width: number,
+  o: {
+    color?: string;
+    lit?: string;
+    dark?: string;
+    gloss?: number;
+    shadow?: number;
+    /** Wrapped joints at fractions of the way along a Path. */
+    collars?: readonly number[];
+  } = {}
+) {
+  if (!(width > 0)) return;
+  const [x, y] = R.L;
+  const color = o.color ?? R.c.metal,
+    shine = o.lit ?? mixs(color, R.hex.key, 0.76),
+    dark = o.dark ?? mixs(color, R.hex.shadow, 0.68);
+  const ink = mixs(shine, R.c.paper, 0.75),
+    gloss = o.gloss ?? 1;
+  const p = 'pts' in shape ? new Path2D() : shape;
+  if ('pts' in shape) {
+    if (!(shape.len > 0)) return;
+    for (let i = 0; i < shape.pts.length; i++) {
+      const a = shape.pts[i]!;
+      if (i === 0) p.moveTo(a.x, a.y);
+      else p.lineTo(a.x, a.y);
+    }
+  }
+  c.save();
+  c.lineCap = 'round';
+  c.lineJoin = 'round';
+  const stroke = (w: number, offset: number, paint: string) => {
+    c.save();
+    c.translate(x * offset * width, y * offset * width);
+    c.strokeStyle = paint;
+    c.lineWidth = w * width;
+    c.stroke(p);
+    c.restore();
+  };
+  const shadow = o.shadow ?? 0.52;
+  if (shadow > 0) stroke(1.15, -0.13, css(R.hex.shadow, shadow));
+  stroke(1, 0, dark);
+  stroke(0.916, 0.036, shine);
+  stroke(0.79, -0.003, color);
+  stroke(0.53, -0.103, mixs(color, dark, 0.49));
+  stroke(0.43, -0.002, color);
+  stroke(0.21, 0.106, mixs(color, shine, 0.46));
+  if (gloss > 0) {
+    stroke(0.098, 0.25, css(shine, gloss));
+    stroke(0.038, 0.29, css(ink, gloss));
+    stroke(0.051, -0.333, css(shine, 0.54 * gloss));
+  }
+  if (o.collars && 'pts' in shape)
+    for (const t of o.collars) {
+      const a = shape.atU(t),
+        b = shape.atU(t - 0.002),
+        d = shape.atU(t + 0.002);
+      c.save();
+      c.translate(a.x, a.y);
+      c.rotate(Math.atan2(d.y - b.y, d.x - b.x));
+      c.scale(width, width);
+      c.fillStyle = dark;
+      c.fill(rr(-0.241, -0.55, 0.482, 1.12, 0.06));
+      c.fillStyle = lgrad(c, 0, -0.55, 0, 0.55, [
+        [0, shine],
+        [0.06, dark],
+        [0.18, color],
+        [0.24, ink],
+        [0.28, shine],
+        [0.4, color],
+        [0.79, dark],
+        [0.94, shine],
+        [1, dark],
+      ]);
+      c.fill(rr(-0.208, -0.57, 0.416, 1.14, 0.042));
+      c.fillStyle = css(ink, 0.7);
+      c.fillRect(-0.187, -0.53, 0.035, 1.06);
+      c.fillStyle = css(dark, 0.66);
+      c.fillRect(0.117, -0.56, 0.045, 1.12);
+      c.restore();
+    }
+  c.restore();
+}
+
+/** Enamel on a solid face or clipped to a freestanding badge.
+ * The callback draws in the original coordinates, below the glaze. */
+export function enamel(
+  c: C2,
+  R: Rig,
+  [x, y, w, h]: Box,
+  color: string,
+  o: {
+    radius?: number;
+    rim?: number;
+    trim?: string;
+    pins?: boolean;
+    gloss?: number;
+    detail?: (c: C2) => void;
+  } = {}
+) {
+  const u = Math.min(w, h),
+    r = o.radius ?? u * 0.114,
+    e = Math.min(u * 0.23, o.rim ?? u * 0.063);
+  if (!(u > 0 && e >= 0)) return;
+  const inset = (d: number) => rr(x + d, y + d, w - 2 * d, h - 2 * d, Math.max(0, r - d * 0.74));
+  const trim = o.trim ?? R.c.metal;
+  const dark = mixs(color, R.hex.shadow, 0.76);
+  c.save();
+  relief(c, R, inset(0), [x, y, w, h], trim, { edge: e * 0.53, gloss: 0.87 });
+  if (e > 0) {
+    c.strokeStyle = dark;
+    c.lineWidth = e * 0.29;
+    c.stroke(inset(e * 0.84));
+    c.strokeStyle = mixs(trim, R.c.paper, 0.4);
+    c.lineWidth = e * 0.136;
+    c.stroke(inset(0.59 * e));
+  }
+  relief(c, R, inset(e), [x + e, y + e, w - 2 * e, h - 2 * e], color, {
+    inset: true,
+    edge: e * 0.47,
+    gloss: o.gloss ?? 0.22,
+    detail: o.detail,
+  });
+  if (o.pins !== false) {
+    const d = Math.min(0.36 * u, Math.max(2.42 * e, r * 0.718));
+    for (const a of [x + d, x + w - d]) for (const b of [y + d, y + h - d]) stud(c, R, a, b, u * 0.025, trim);
+  }
+  c.restore();
+}
+
+/** A fan of light through a window, canopy, haze or water surface.
+ * From and to are centres. The two widths set the beam's spread.
+ * Paint in the appropriate layer so solids can pass in front. */
+export function paintRays(
+  c: C2,
+  R: Rig,
+  from: readonly [number, number],
+  to: readonly [number, number],
+  width: number,
+  o: { endWidth?: number; color?: string; seed?: number; shafts?: number; dust?: number; alpha?: number } = {}
+) {
+  const { color = R.c.paper, seed = 31, shafts = 7, dust = 0, alpha = 0.64, endWidth = width * 1.93 } = o;
+  const len = Math.hypot(to[0] - from[0], to[1] - from[1]);
+  if (!(len > 0 && width > 0 && endWidth >= 0)) return;
+  const rng = mulberry32(seed),
+    v = Math.atan2(to[1] - from[1], to[0] - from[0]);
+  c.save();
+  c.translate(...from);
+  c.rotate(v - Math.PI / 2);
+  c.globalAlpha *= alpha;
+  c.fillStyle = lgrad(c, 0, 0, 0, len, [
+    [0, css(color, 0.77)],
+    [0.36, css(color, 0.32)],
+    [1, css(color, 0)],
+  ]);
+  const beam = (u: number, span: number, k: number) => {
+    const a = u - 0.5,
+      b = a + span;
+    const p = new Path2D();
+    p.moveTo(a * width, 0);
+    p.lineTo(b * width, 0);
+    p.lineTo(b * endWidth, len);
+    p.lineTo(a * endWidth, len);
+    p.closePath();
+    c.save();
+    c.globalAlpha *= k;
+    c.fill(p);
+    c.restore();
+  };
+  beam(0, 1, 0.118);
+  for (let i = 0; i < shafts; i++) {
+    const a = (i + rng() * 0.38) / shafts,
+      b = (0.09 + 0.5 * rng()) / shafts;
+    const k = 0.3 + 0.67 * rng();
+    beam(a, b, k * 0.72);
+    beam(a - 0.14 * b, b * 1.28, k * 0.23);
+    beam(a + b * 1.13, b * 0.066, k * 0.715);
+  }
+  c.fillStyle = color;
+  const strength = c.globalAlpha;
+  for (let i = 0; i < dust; i++) {
+    const u = rng(),
+      x = (rng() - 0.5) * (width + u * (endWidth - width));
+    c.globalAlpha = strength * (0.2 + 0.8 * rng()) * (1 - u * u);
+    const r = len * (0.00056 + rng() ** 3 * 0.0024);
+    c.fill(ell(x, len * u, r, r));
+  }
+  c.restore();
+}
+
+/** Recessed shelves. Paint each compartment from the centre of its
+ * bottom edge, upward (-Y), or leave it closed. The rails, contact
+ * edge and falloff from the shelf above go over the contents. */
+export function paintCabinet(
+  c: C2,
+  R: Rig,
+  [x, y, w, h]: Box,
+  o: {
+    rows?: number;
+    cols?: number;
+    seed?: number;
+    frame?: string;
+    back?: string;
+    lip?: string;
+    fill?: (c: C2, cell: { row: number; col: number; w: number; h: number; random: () => number }) => void;
+  } = {}
+) {
+  const { rows = 4, cols = 3, frame = R.c.wood, back = R.c.woodDark, lip = R.c.metalLit, seed = 281 } = o;
+  if (!(Number.isInteger(rows) && Number.isInteger(cols) && Math.min(rows, cols, w, h) > 0))
+    throw Error('Give positive cabinet dimensions and whole rows and columns');
+  const unit = Math.min(w / cols, h / rows),
+    rail = 0.113 * unit;
+  const dw = (w - 1.5 * rail) / cols,
+    dh = (h - 1.5 * rail) / rows,
+    cw = dw - rail,
+    ch = dh - rail;
+  const dark = mixs(back, R.hex.shadow, 0.64);
+  c.save();
+  relief(c, R, rr(x, y, w, h, 0.72 * rail), [x, y, w, h], frame, { edge: rail * 0.63, gloss: 0.28 });
+  for (let j = 0; j < rows; j++) {
+    const base = y + (j + 1) * dh + 0.25 * rail;
+    for (let i = 0; i < cols; i++) {
+      const random = mulberry32((seed + 17 * i + 3037 * j) | 0);
+      c.save();
+      c.translate(x + (i + 0.5) * dw + 0.75 * rail, base);
+      const x0 = -cw / 2,
+        y0 = -ch;
+      const opening = rr(x0, y0, cw, ch, 0.41 * rail);
+      relief(c, R, opening, [x0, y0, cw, ch], back, { inset: true, edge: 0.69 * rail, gloss: 0.12 });
+      c.clip(opening);
+      if (o.fill) {
+        c.save();
+        o.fill(c, { row: j, col: i, w: cw, h: ch, random });
+        c.restore();
+      } else {
+        const face = random() < 0.25 ? mixs(frame, back, 0.41) : frame;
+        enamel(c, R, [x0 + rail * 0.16, y0 + rail * 0.18, cw - 0.32 * rail, ch - 0.29 * rail], face, {
+          trim: back,
+          rim: rail * 0.42,
+          pins: false,
+        });
+        enamel(c, R, [x0 * 0.46, y0 * 0.774, cw * 0.46, ch * 0.326], R.c.paper, {
+          trim: lip,
+          pins: false,
+          radius: rail * 0.24,
+          rim: 0.33 * rail,
+        });
+        relief(
+          c,
+          R,
+          rr(x0 * 0.27, y0 * 0.316, cw * 0.27, 0.79 * rail, 0.3 * rail),
+          [x0 * 0.27, y0 * 0.316, cw * 0.27, 0.79 * rail],
+          lip,
+          { gloss: 0.56 }
+        );
+      }
+      c.fillStyle = lgrad(c, 0, y0, 0, 0, [
+        [0, css(dark, 0.79)],
+        [0.23, css(dark, 0.15)],
+        [0.64, css(dark, 0)],
+        [0.934, css(dark, 0.082)],
+        [1, css(dark, 0.65)],
+      ]);
+      c.fillRect(x0, y0, cw, ch);
+      c.restore();
+    }
+    const t = base + rail * 0.016;
+    relief(
+      c,
+      R,
+      rr(x + 0.42 * rail, t, w - 0.84 * rail, 0.83 * rail, 0.17 * rail),
+      [x + 0.42 * rail, t, w - 0.84 * rail, 0.83 * rail],
+      frame,
+      { edge: 0.22 * rail, gloss: 0.17 }
+    );
+    strip(c, x + 0.72 * rail, t + 0.1 * rail, w - 1.44 * rail, 0.134 * rail, lip, R.c.paper, 0.62);
+  }
+  for (const u of [x + rail * 0.61, x + w - rail * 0.61])
+    for (const v of [y + 0.57 * rail, y + h - 0.64 * rail]) stud(c, R, u, v, rail * 0.246, lip);
+  c.restore();
+}

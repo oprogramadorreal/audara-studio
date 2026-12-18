@@ -46,12 +46,14 @@ technology · Words in the world · STYLE.md for a Nutlight project · Checks
 ## Palette by setting
 
 The kit's rigs cover the references' settings (night interiors and cities, a computing hall, morning, dusk, a
-dark sunset, golden hour, a golden hall, a vaulted archive). A new setting gets a palette in the kit's
-`palette.ts`, spread from the nearest and sampled from the reference that guides it, measured rather than
-remembered, and adjusted on rendered stills (the tone shoulder softens saturated fields:
-references/style-template.md in code-video). The families: computing interiors in ink-navy, indigo, charcoal and teal with cyan light and amber activity;
-warm domestic interiors in honey and wood under lamps; golden laboratories in champagne, amber, graphite and
-ivory; dusk in honey, orange, peach, pink and violet; blue cities in cyan, periwinkle, cobalt and midnight.
+dark sunset, golden hour, blue hour, a golden hall, a vaulted archive). For a new setting, keep a
+`paint.ts` with the video's scenes. Use `relight` on the nearest rig and change just the colours and
+lighting the setting needs. Sample the guiding reference and adjust on rendered stills. The tone
+shoulder softens saturated fields (references/style-template.md in code-video).
+Computing interiors use ink-navy, indigo, charcoal and teal with cyan light and amber activity.
+Domestic interiors use honey and wood under lamps. Golden laboratories use champagne, amber, graphite
+and ivory. Dusk runs through honey, orange, peach, pink and violet. Blue cities use cyan, periwinkle,
+cobalt and midnight.
 A setting the references don't show gets its own palette in the same spirit: warm characters against a
 cooler or darker world, and saturated light only where it means something. Colour can carry meaning across
 a video (one warm red for "something's wrong", a pale gold for a pattern): say so in STYLE.md and keep each
@@ -71,6 +73,10 @@ colour to its meaning.
   the lit action first.
 - Parallax comes from depth: a camera move parts the layers. Layering has to make spatial sense, with
   nothing standing in front of what it is behind.
+  Use `Stage` for the usual layered illustration. For a world with real depth use
+  `DepthStage` and a perspective camera. Put the same 2D art, cast and props at world coordinates.
+  Use a solid for a surface the action needs. See `src/nutlight/depth.md` for a walking shot,
+  how to size the far view, choose which way each drawing faces and put shadows under the feet.
 
 ## The cast
 
@@ -81,6 +87,8 @@ warm rim (`silhouette`). A squirrel drawn anew, even from these references, came
 first run without the kit, and would differ again in the next video. A character the director asks for that the
 kit doesn't draw (a person, another animal, a squirrel of another design) is theirs, made in the style's
 construction unless they say otherwise (SKILL.md, "When the director asks for something else").
+See `src/nutlight/making.md` for reusing the eyes, expressions and bends on a new drawing.
+Use `coat` to make a fur for this video without changing the cast of another.
 
 Before scene authors start, render the cast sheet (`assets/cast-sheet.ts`, with this video's cast) at the
 references' size and at a wide shot's. The kit already draws the qualities below. They are the checks for

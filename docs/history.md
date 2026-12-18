@@ -2978,3 +2978,60 @@ and chest until they shared a pixel grid. The model city showed why either paw m
 in front of the glass.
 Existing projects keep their own copy. The direction in the skill and its look and motion guides
 stayed the same. The taste comparison and long task evals stayed out.
+
+## Nutlight drawings in motion and at depth (0.28.0, 2026-12-18)
+
+The director wanted the detail of the eight stills, the timing of an animated explainer and
+the same drawings in a world a camera could move through. In `skills/nutlight-style/assets/kit`
+the cast follows a moving mark. Close views of the first two stills led to a shorter
+cheek marking and a curved reflection in the iris. The far eye narrows into the turn.
+A comparison keeps both scenes playing. Measuring the
+moving division showed a burst of speed early in the move followed by a long glide.
+The kit can give a move that timing. Rooms, landscapes and instruments come in parts to
+build other settings. A pullback to a night skyline led to individually lit courses
+of slate and a leafy stem that can follow any path. Setup can install the short scenes
+from the guides. `DepthStage` puts the illustrations in perspective. Turning the
+squirrels into models would have changed their appearance. Walking away from the lens gets its own view. The elbow
+hides the returning cuff and the two heels follow the route in either direction.
+A low sun exposed an inner edge at the shoulder. Its light now tapers along the arm.
+In a walk on a pier, measuring height from the wrong side buried both feet. The walk
+can read the top of a support and rehearsal can compare the marks with that face.
+A painted reflection missed a turning wheel. A moving reflection can now share
+ripples with nearby drawings on the same water.
+On the approach, a rope flickered against its fitting and nearly vanished along
+the line of sight. A painted strip can now keep its width between two moving marks.
+At the other end of the shot a trail of steam exposed two washes changing places
+on the same plane. Their blend now follows the drawing order through the move.
+
+In `assets/examples` a torch could cross an arm between good poses. A finger pad could enter
+a moving switch while its tip stayed on the mark. The kit checks the path and can align a hand
+with a moving surface. Simple bounds still call for inspecting a crossing. Close views of a
+fold, a wave and a steep key press exposed joins at the wrist and scallops in the shadow.
+The silhouette, shade and contact guides now follow the bend into the hand.
+Updating textures cost more than painting
+the cast in a busy shot. The kit shares accelerated surfaces and sizes the drawings to the shot.
+The first turn in several shots still hitched. Timing the frames around it in
+`bench_preview.ts` traced it to the fading iris. Its colours now fade together.
+A 4K comparison exposed drift along grouped edges. The camera transform now comes before
+the rounding that caused it. A hairline through a distant rail kept the shutter sampling
+one frame hundreds of times. A repeating drawing now wraps across those joins.
+On solid steps, one painted trim can soften the change of colour around the edge.
+The action can pause on a shared grip or a switch while the
+characters keep reacting.
+A moving cast sheet tries six gestures and checks the contacts between frames.
+Using one radio in two colours exposed a type tied to the first coat. The drawing
+guide now doubles as the source for both characters on different stages.
+On the 16-bit sheet a smile could shrink to a dot. Its line now follows the grid size.
+The eyes on a held drawing aim from the height of the jump. Looking inside the shutter
+caught a chest turning back for less than a millisecond. The rig now measures the end of
+a turn from its resting pose.
+The example with a closed shutter skips extra samples that gave the same file.
+A slow preview edit emptied a set and could release grouped scenery twice. The player
+now keeps the old drawing through the swap, even while picking a new 16-bit palette.
+A stage can claim art made after a wait.
+Repeating a shot with identical drawings, bloom and halation gave two colours
+on a few sharp edges. At unit zoom the final pass in the code-video template's
+`post.ts` now keeps the original coordinates. The lens effect and the limits in
+`verify` stayed in place.
+Existing projects keep their own copy. The style direction stayed the same. The live model
+comparisons and long task runs stayed out.

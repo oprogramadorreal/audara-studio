@@ -12,6 +12,8 @@
 // Output alpha: a = coverage × (1 − add), so one batch mixes alpha-over (add 0) and pure light (add 1). A MarkBatch
 // made with `lands` multiplies instead: light that lands on what is drawn already.
 import * as THREE from 'three';
+import { SPRITE_ROWS } from './bend';
+export { SPRITE_ROWS };
 import { GLSL_COMMON } from '../engine/glsl/common';
 import { W, H, rtScale } from '../engine/gl';
 
@@ -71,6 +73,9 @@ abstract class InstBatch {
     const pos: number[] = [], idx: number[] = [];
     for (let r = 0; r <= rows; r++) { const y = -1 + (2 * r) / rows; pos.push(-1, y, 0, 1, y, 0); }
     for (let r = 0; r < rows; r++) { const a = 2 * r; idx.push(a, a + 1, a + 3, a, a + 3, a + 2); }
+    // Also index the four corners, so a run without any bends can
+    // draw a single quad per sprite from the same buffers.
+    if (rows > 1) idx.push(0, 1, 2 * rows + 1, 0, 2 * rows + 1, 2 * rows);
     this.geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
     this.geo.setIndex(idx);
     let off = 0;
@@ -83,6 +88,14 @@ abstract class InstBatch {
     this.scene.add(mesh);
   }
   get full() { return this.count >= this.capacity; }
+  /** Move a short run into a larger buffer before either is drawn.
+   * A bend in the first few instances changes the whole draw range. */
+  take(small: InstBatch) {
+    this.data.set(small.data.subarray(0, small.count * small.stride));
+    this.geo.setDrawRange(small.geo.drawRange.start, small.geo.drawRange.count);
+    this.count = small.count;
+    small.count = 0;
+  }
   /** Index of the next instance's first float. */
   next() { return this.count++ * this.stride; }
   flush(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget | null) {
@@ -91,6 +104,10 @@ abstract class InstBatch {
     this.buf.addUpdateRange(0, this.count * this.stride);
     this.buf.needsUpdate = true;
     this.geo.instanceCount = this.count;
+    // Marks can be drawn on a 1× palette layer, a denser character
+    // sheet or the output itself. Smooth across one texel of *that* target.
+    const aa = this.mat.uniforms.targetAA;
+    if (aa) aa.value = 1 / rtScale(target);
     const [tw, th] = targetSize(target);
     (this.mat.uniforms.invRes!.value as THREE.Vector2).set(1 / tw, 1 / th);
     renderer.setRenderTarget(target);
@@ -105,9 +122,10 @@ abstract class InstBatch {
 // ------------------------------------------------------------------------------------------------------------
 // iC centre (screen px) · iAx, iAy half-extent axes (screen px) · iUV crop (u0 v0 u1 v1) · iCol tint×gain, alpha ·
 // iFx haze (as hazePack writes it), add, mip bias, flat · iRim rim tap offset (uv), then the bend: its curvature (rad per screen px, 0 none)
-// and its pivot's x on the quad (−1..1) · iRimC rim colour×strength, then the pivot's y · iClip circle clip ·
+// and its pivot's x on the quad (−1..1) · iRimC rim colour×strength, then the pivot's y · iClip circle clip.
+// Negative iClip.w stores the second end of a tapered shadow in iRimC.rgb instead of the rim light.
 // up to two lights in the scene on this art (Stage's sources; a light is off when its iLitC.a is 0): iLit its centre
-// (screen px), reach (screen px), the share of the reach the surface turns to its colour in · iLitC its colour
+// (screen px), reach (screen px), the share of the reach the surface turns to its colour in (negative for backlight) · iLitC its colour
 // (brightest channel 1), strength · iLitR its rim's tap offset (uv), the rim's strength, how far the surface turns to
 // its colour; iMit, iMitC, iMitR the second light the same way
 // (16 vertex attributes, WebGL2's guaranteed minimum, and 14 of its 15 varying vectors: no room for another per-sprite
@@ -117,7 +135,6 @@ abstract class InstBatch {
 // spine keeps its length and each row turns with it, so a tail, a plant or a hanging thing flexes instead of rotating
 // stiffly about its root. The part on the pivot's other side stays as it is.
 export const SPRITE_STRIDE = 2 + 2 + 2 + 4 + 4 + 4 + 4 + 4 + 4 + 12 + 12;
-export const SPRITE_ROWS = 16;
 const SPRITE_VERT = /* glsl */ `
 in vec3 position;
 in vec2 iC; in vec2 iAx; in vec2 iAy; in vec4 iUV; in vec4 iCol; in vec4 iFx; in vec4 iRim; in vec4 iRimC; in vec4 iClip;
@@ -127,8 +144,41 @@ out vec2 vUV; out vec2 vPx; out vec4 vCol; out vec4 vFx; out vec2 vRim; out vec3
 out vec4 vLit; out vec4 vLitC; out vec4 vLitR; out vec4 vMit; out vec4 vMitC; out vec4 vMitR;
 void main() {
   vec2 q = position.xy;
-  vec2 p = iC + iAx * q.x + iAy * q.y;
   float kap = iRim.z;
+  if (iClip.z > 0.0) {
+    // Restrict geometry to the clip window. One paw used to
+    // shade a whole tail for every little patch of its shadow.
+    vec2 halfSize = max(vec2(length(iAx),length(iAy)),vec2(1e-6));
+    vec2 v = iClip.xy - iC;
+    vec2 centre = vec2(dot(v,iAx), dot(v,iAy)) / halfSize;
+    float r = iClip.z;
+    vec2 reach = vec2(0.0);
+    if (iClip.w < 0.0) {
+      vec2 d = iRimC.xy - iClip.xy;
+      vec2 halfSpan = vec2(dot(d,iAx),dot(d,iAy)) * 0.5 / halfSize;
+      centre += halfSpan;
+      reach = abs(halfSpan);
+      r = max(r, iRimC.z);
+    }
+    r += abs(iClip.w) + 0.5;
+    if (kap == 0.0) {
+      q = clamp(q,(centre-r-reach)/halfSize,(centre+r+reach)/halfSize);
+    } else {
+      // Collapse only *whole* rows outside the window. Resizing the
+      // mesh changes UVs through a bend and leaves a moving fringe.
+      // Bound the shift along iAy with |sin(t)| <= |t| and
+      // |t - sin(t)| <= |t|³/6. Include a pivot outside the crop.
+      float maxS = halfSize.y * (1.0 + abs(iRimC.w));
+      float maxX = halfSize.x * (1.0 + abs(iRim.w));
+      float t = abs(kap) * maxS;
+      float d = r + reach.y + t * (maxX + t * maxS / 6.0);
+      const float steps = 0.5 * ${SPRITE_ROWS}.0;
+      float k = steps / halfSize.y;
+      q.y = clamp(q.y, floor((centre.y - d)*k)/steps, ceil((centre.y + d)*k)/steps);
+    }
+    q = clamp(q, -1.0, 1.0);
+  }
+  vec2 p = iC + iAx * q.x + iAy * q.y;
   if (kap != 0.0) {
     vec2 pv = vec2(iRim.w, iRimC.w);
     float sg = pv.y >= 0.0 ? -1.0 : 1.0, yq = (q.y - pv.y) * sg;
@@ -171,12 +221,17 @@ vec3 lit(vec3 c, float a, vec4 L, vec4 LC, vec4 LR, vec2 gx, vec2 gy, float bias
   // (lit by it, c × its colour, or its colour near the surface's value (its spread halved, so the discs of an arm
   // turn one teal), whichever is brighter per channel)
   vec3 toward = min(max(c * lc * 1.6, lc * (0.25 + 0.6 * lum) * 1.6), vec3(1.15));
-  float wr = L.w * R * sqrt(sat(k)), mw = 1.0 - smoothstep(0.35 * wr, max(wr, 1e-3), d);
+  float wr = abs(L.w) * R * sqrt(sat(k)), mw = 1.0 - smoothstep(0.35 * wr, max(wr, 1e-3), d);
   float Aw = sat(LR.w * mw * mix(1.0, 0.55, smoothstep(0.35, 0.8, lum)));
   // Dark markings keep their value under a broad lamp. The iris gets
   // its catchlight separately, so the rest of the pupil stays dark.
   Aw *= mix(0.025, 1.0, smoothstep(0.012, 0.18, lum));
-  c = mix(c, toward, Aw);
+  if (L.w < 0.0) {
+    // Reflected light from the sky. Keep the dark markings in shade,
+    // recovering the paper and the pale fur along with the back edge.
+    float pale = smoothstep(.22,.63,lum);
+    c *= vec3(1.0) + sat(LR.w * mw) * (lc * .49 + pale * vec3(.72,.86,1.39));
+  } else c = mix(c, toward, Aw);
   if (LR.z > 0.0) {
     float e1 = exp2(bias), e2 = exp2(bias + 2.5);
     float a3 = textureGrad(tex, clamp(vUV + LR.xy, vBox.xy, vBox.zw), gx * e1, gy * e1).a;
@@ -191,9 +246,22 @@ vec3 lit(vec3 c, float a, vec4 L, vec4 LC, vec4 LR, vec2 gx, vec2 gy, float bias
     float Ar = max(sat(edge * F), skirt * skirt * 0.5 * sat(F)) * mix(0.5, 1.0, smoothstep(0.02, 0.12, lum));
     // (its colour a step paler and brighter than the light's own: a lamp's edge on warm fur is pale gold, not the fur's
     // orange again)
-    c = mix(c, (lc + (1.0 - lc) * 0.3) * 1.15, Ar);
+    c = mix(c, (lc + (1.0 - lc) * (L.w < 0.0 ? .09 : .3)) * 1.15, Ar);
   }
   return c;
+}
+// Closest circle on a segment with linearly changing radius. Solve
+// for the common tangent. A nested pair reduces to the larger disc.
+float sleeveMask(vec2 px, vec4 a, vec3 b) {
+  vec2 p = px - a.xy, v = b.xy - a.xy;
+  float r = a.z, dr = b.z - r, len2 = dot(v,v), h = len2 - dr*dr;
+  float t = dr > 0.0 ? 1.0 : 0.0;
+  if (h > 1e-6) {
+    float crossDist = abs(p.x*v.y - p.y*v.x);
+    t = clamp((dot(p,v) + dr*crossDist*inversesqrt(h))/len2, 0.0, 1.0);
+  }
+  float d = length(p - t*v) - (r + t*dr);
+  return 1.0 - smoothstep(a.w, -a.w, d);
 }
 void main() {
   float bias = vFx.z;
@@ -206,7 +274,7 @@ void main() {
   if (a < 0.0015) discard;
   vec3 c = srcMode == 0 ? toLinear(s.rgb / a) : s.rgb;
   c *= vCol.rgb;
-  if (vRimC.r + vRimC.g + vRimC.b > 0.0) {
+  if (vClip.w >= 0.0 && vRimC.r + vRimC.g + vRimC.b > 0.0) {
     // Nearly tangent light grazes the antialiased edge. Reject the
     // subpixel coverage differences that turn into a dotted rim in motion.
     float rim = sat((a - a2) / max(a, 1e-3)) * smoothstep(0.06, 0.36, a - a2);
@@ -237,7 +305,8 @@ void main() {
     float hk = hz * (1.0 - airK.x * (kq * 0.01) * light);
     c = c * (1.0 - hk) + air * (hk * (1.0 - vFx.y * airK.y));
   }
-  float A = a * vCol.a * clipMask(vPx, vClip);
+  float mask = vClip.w < 0.0 ? sleeveMask(vPx, vClip, vRimC) : clipMask(vPx, vClip);
+  float A = a * vCol.a * mask;
   fragColor = vec4(c * A, A * (1.0 - vFx.y));
 }`;
 
@@ -248,6 +317,13 @@ export class SpriteBatch extends InstBatch {
       SPRITE_VERT, SPRITE_FRAG,
       { tex: { value: null }, srcMode: { value: 0 }, hazeTop: { value: new THREE.Vector3() }, hazeBot: { value: new THREE.Vector3() }, invH: { value: 1 / H }, airK: { value: new THREE.Vector3() }, invRes: { value: new THREE.Vector2(1 / W, 1 / H) } },
       SPRITE_ROWS);
+  }
+  override next(bend = 0) {
+    // Keep an atlas in one call even when just one of its drawings
+    // bends. The first instance resets a pooled batch on reuse.
+    if (this.count === 0) this.geo.setDrawRange(6 * SPRITE_ROWS, 6);
+    if (bend) this.geo.setDrawRange(0, 6 * SPRITE_ROWS);
+    return super.next();
   }
   setTexture(tex: THREE.Texture, srcMode: number) { this.mat.uniforms.tex!.value = tex; this.mat.uniforms.srcMode!.value = srcMode; }
   /** The air's colour at the frame's top and at its bottom (h: the frame's height); how much of the haze a light keeps
@@ -283,6 +359,7 @@ void main() {
   gl_Position = vec4(p.x * invRes.x * 2.0 - 1.0, 1.0 - p.y * invRes.y * 2.0, 0.0, 1.0);
 }`;
 const MARK_FRAG = /* glsl */ `
+uniform float targetAA;
 in vec2 vP; in vec2 vH; in vec2 vPx; in vec4 vShape; in vec4 vCol; in vec4 vCol2; in vec4 vRimC; in vec4 vClip; in vec2 vL;
 out vec4 fragColor;
 ${CLIP_GLSL}
@@ -312,7 +389,7 @@ float sdTriUp(vec2 p, vec2 h) { // isosceles, apex at -h.y (up on screen), base 
 }
 void main() {
   float kind = vShape.x;
-  float aa = 1.0 / PX_SCALE;
+  float aa = targetAA;
   float A; vec3 c = vCol.rgb;
   if (kind > 2.5 && kind < 3.5) {                 // glow: a soft disc, zero at the quad's edge
     vec2 q = vP / vH; float r2 = dot(q, q);
@@ -360,7 +437,7 @@ export class MarkBatch extends InstBatch {
   constructor(capacity = 8192, lands = false) {
     super(MARK_STRIDE, capacity,
       [['iC', 2], ['iH', 2], ['iR', 2], ['iShape', 4], ['iCol', 4], ['iCol2', 4], ['iRimC', 4], ['iClip', 4]],
-      MARK_VERT, MARK_FRAG, { invRes: { value: new THREE.Vector2(1 / W, 1 / H) }, L: { value: new THREE.Vector2(0, -1) } });
+      MARK_VERT, MARK_FRAG, { targetAA: { value: 1 }, invRes: { value: new THREE.Vector2(1 / W, 1 / H) }, L: { value: new THREE.Vector2(0, -1) } });
     if (lands) {
       this.mat.blendSrc = THREE.DstColorFactor; this.mat.blendDst = THREE.OneFactor;
       this.mat.blendSrcAlpha = THREE.ZeroFactor; this.mat.blendDstAlpha = THREE.OneFactor;
@@ -384,11 +461,12 @@ void main() {
   gl_Position = vec4(pos.x * invRes.x * 2.0 - 1.0, 1.0 - pos.y * invRes.y * 2.0, 0.0, 1.0);
 }`;
 const RIB_FRAG = /* glsl */ `
+uniform float targetAA;
 in float vAcross; in float vAlong; in float vLen; in float vHw; in float vFeather; in vec4 vCol; in float vAdd; in vec2 vDash; in vec4 vClip; in vec2 vPx;
 out vec4 fragColor;
 ${CLIP_GLSL}
 void main() {
-  float aa = 1.0 / PX_SCALE;
+  float aa = targetAA;
   float cap = max(0.0, -vAlong) + max(0.0, vAlong - vLen);
   float d = length(vec2(cap, vAcross));
   float hw = max(vHw, 0.35);
@@ -429,11 +507,17 @@ export class RibbonBatch {
     this.ibuf = new THREE.BufferAttribute(this.idx, 1);
     this.ibuf.setUsage(THREE.DynamicDrawUsage);
     this.geo.setIndex(this.ibuf);
-    this.mat = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: HEAD + RIB_VERT, fragmentShader: HEAD + GLSL_COMMON + RIB_FRAG, uniforms: { invRes: { value: new THREE.Vector2(1 / W, 1 / H) } } });
+    this.mat = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: HEAD + RIB_VERT, fragmentShader: HEAD + GLSL_COMMON + RIB_FRAG, uniforms: { targetAA: { value: 1 }, invRes: { value: new THREE.Vector2(1 / W, 1 / H) } } });
     premultBlend(this.mat);
     const mesh = new THREE.Mesh(this.geo, this.mat);
     mesh.frustumCulled = false;
     this.scene.add(mesh);
+  }
+  take(small: RibbonBatch) {
+    this.data.set(small.data.subarray(0, small.nv * RIB_STRIDE));
+    this.idx.set(small.idx.subarray(0, small.ni));
+    this.nv = small.nv; this.ni = small.ni;
+    small.nv = 0; small.ni = 0;
   }
   room(nv: number) { return this.nv + nv <= this.capV && this.ni + (nv - 2) * 3 <= this.idx.length; }
   flush(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget | null) {
@@ -441,6 +525,7 @@ export class RibbonBatch {
     this.buf.clearUpdateRanges(); this.buf.addUpdateRange(0, this.nv * RIB_STRIDE); this.buf.needsUpdate = true;
     this.ibuf.clearUpdateRanges(); this.ibuf.addUpdateRange(0, this.ni); this.ibuf.needsUpdate = true;
     this.geo.setDrawRange(0, this.ni);
+    this.mat.uniforms.targetAA!.value = 1 / rtScale(target);
     const [tw, th] = targetSize(target);
     (this.mat.uniforms.invRes!.value as THREE.Vector2).set(1 / tw, 1 / th);
     renderer.setRenderTarget(target);
@@ -559,12 +644,34 @@ export function planetPass() {
     // lights on the night side, a hot cluster, the sun's glint on the oceans (glintH: the half vector, from the CPU)
     uniform float surfK, landLevel, surfScale, cloudK, cloudScale, cityK, cityScale, hotK, hotR2inv, glintK, pxCell;
     uniform vec3 cLand, cLand2, cOcean, cCloud, cCloudSh, cCity, hotDir, glintH; uniform mat3 rotM;
+    uniform float meridians; uniform vec3 gridInk;
     // close to the ground: fields (a patchwork on a fine lattice), roads on some of their borders, a river; the land
     // raised around the hot point (the launch site is on land), the town as pale specks by day. Fades from the CPU.
     uniform float fieldK, fieldScale, roadW, riverK, riverW, hotLand, speckK; uniform vec3 cField, cRoad, cSpeck;
     float ramp(float x) { x = sat(x); return x * x * (3.0 - 2.0 * x); }
     out vec4 fragColor;
     vec4 over(vec4 top, vec4 under) { return top + under * (1.0 - top.a); }
+    // Stereographic coordinates spread the craters across the sphere.
+    // A circular lip here foreshortens toward the limb. Keep the whole
+    // bowl inside its cell even where the last pixel covers the rim.
+    float basin(vec2 p, float scale, float cutoff, float px) {
+      vec2 uv = p*scale + seed;
+      vec2 id = floor(uv);
+      vec2 toss = hash22(id);
+      float size = 0.091 + 0.189*pow(toss.x,1.7);
+      float keep = step(cutoff,hash12(id+3.7));
+      vec2 offset = (hash22(id+7.1)-0.5)*(0.93 - 2.42*size);
+      vec2 v = fract(uv)-0.5-offset;
+      float d = length(v)/size;
+      float aa = clamp(px*scale/size,0.042,0.38);
+      float wall = dot(v,Lxy)/size;
+      float bowl = 1.0-smoothstep(0.86-aa,0.86+aa,d);
+      float lip = (1.0-smoothstep(1.0-aa,1.0+aa,d))-bowl;
+      float dark = smoothstep(0.02,0.42,wall);
+      float sun = 1.0-smoothstep(-0.66,-0.21,wall);
+      return (bowl*(-0.241-0.31*dark+0.34*sun) + lip*(0.33-0.47*sun)) * keep *
+        (0.56+0.62*toss.y) * (1.0-smoothstep(0.26,0.38,aa));
+    }
     vec4 ringAt(vec2 p, float front) {
       if (ringK <= 0.0) return vec4(0.0);
       vec2 q = vec2(p.x * ringCS.x + p.y * ringCS.y, -p.x * ringCS.y + p.y * ringCS.x);
@@ -597,18 +704,23 @@ export function planetPass() {
         float bnd = bandK * (0.5 + 0.5 * sin(lat * 9.0 + 1.7 * sin(lon * 2.0 + seed) + seed * 3.0));
         vec3 dc = mix(cDay, cDay2, bnd);
         dc *= 0.82 + 0.3 * sat(lam);
-        if (craterK > 0.0) {
-          vec2 uv = vec2(lon * 2.2, lat * 3.2) + seed;
-          vec2 cell = floor(uv), f = fract(uv);
-          vec2 o = hash22(cell) * 0.6 + 0.2;
-          float cr = 0.12 + 0.18 * hash12(cell + 7.0);
-          float dd = length(f - o) / cr;
-          float crater = (1.0 - smoothstep(0.85, 1.0, dd)) * step(0.45, hash12(cell + 3.1));
-          float lip = smoothstep(0.7, 0.95, dd) * (1.0 - smoothstep(0.95, 1.1, dd));
-          dc *= 1.0 - craterK * crater * 0.22;
-          dc += craterK * lip * 0.06 * cDay;
-        }
         vec3 nightC = cNight;
+        if (craterK > 0.0 && surfK <= 0.0) {
+          vec2 disk = p / (1.0+n.z);
+          float px = 0.66 / max(1.0,invAA*(0.14+0.86*n.z));
+          float h = fbm(n*1.097+seed,4);
+          float e = clamp(3.6*px,0.016,0.22);
+          float sea = smoothstep(0.084-e,0.084+e,h);
+          float plateau = smoothstep(0.26-e,0.26+e,h);
+          vec3 high = dc*(0.93+0.21*h);
+          vec3 low = mix(high,cDay2,0.48)*0.91;
+          dc = mix(high,low,sea+plateau*0.45);
+          float relief = basin(disk,3.19,0.49,px) + 0.74*basin(disk,6.71,0.47,px);
+          relief += 0.56*basin(disk,16.71,0.61,px);
+          float k = clamp(relief*craterK,-0.88,0.51);
+          dc *= 1.0+k;
+          nightC *= 1.05 + k*0.42-sea*0.31;
+        }
         float lights = 0.0, spec = 0.0;
         if (surfK > 0.0) {
           vec3 q = rotM * n;
@@ -619,49 +731,64 @@ export function planetPass() {
           float footprint = 1.0 / (max(invAA, 1.0) * (0.26 + 0.74 * n.z));
           float shore = clamp(2.5 * abs(surfScale) * footprint, 0.012, 0.15);
           float land = smoothstep(landLevel - shore, landLevel + shore, h);
-          float h2 = fbm(q * surfScale * 3.3 + 7.0 + seed, 3);
-          vec3 ground = mix(cLand, cLand2, sat(0.5 + h2 * 1.4));
-          ground = mix(ground, cField, smoothstep(landLevel + 0.24, landLevel + 0.42, h) * 0.4); // high inland: ochre
-          if (fieldK > 0.0) {
-            vec3 gf = q * fieldScale, cf = floor(gf), ff = fract(gf);
-            float hv = hash13(cf + 2.3);
-            vec3 fc = hv < 0.34 ? cLand : hv < 0.62 ? cLand2 : hv < 0.86 ? cField : mix(cLand, cField, 0.5);
-            ground = mix(ground, fc * (0.9 + 0.2 * hash13(cf + 8.1)), fieldK * 0.8);
-            vec3 e3 = min(ff, 1.0 - ff);
-            float ed = min(min(e3.x, e3.y), e3.z);
-            float isRoad = step(0.55, hash13(cf + 4.4));
-            ground = mix(ground, cRoad, fieldK * isRoad * (1.0 - smoothstep(roadW * 0.5, roadW, ed)));
+          if (meridians > 0.0) {
+            // A graticule fixed to the rotating drawing. Foreshorten
+            // longitude and filter lines as they converge at a pole.
+            float stepRad = 6.28318530718 / meridians;
+            float belt = length(q.xz);
+            vec2 angles = vec2(atan(q.x, q.z + 1e-8), asin(clamp(q.y,-1.0,1.0)));
+            vec2 gap = abs(fract(angles / stepRad + 0.5) - 0.5) * stepRad * vec2(belt,1.0);
+            float aa = min(0.12, footprint);
+            vec2 hair = 1.0 - smoothstep(vec2(0.001),vec2(0.009 + 1.23 * aa),gap);
+            float line = max(hair.y,hair.x * smoothstep(aa,aa*4.0,stepRad*belt));
+            dc = mix(cOcean,cLand,land) * (0.83 + 0.34 * sat(lam));
+            dc += gridInk * line * (0.37 + 0.14 * n.z);
+            nightC = dc * 0.83;
+          } else {
+            float h2 = fbm(q * surfScale * 3.3 + 7.0 + seed, 3);
+            vec3 ground = mix(cLand, cLand2, sat(0.5 + h2 * 1.4));
+            ground = mix(ground, cField, smoothstep(landLevel + 0.24, landLevel + 0.42, h) * 0.4); // high inland: ochre
+            if (fieldK > 0.0) {
+              vec3 gf = q * fieldScale, cf = floor(gf), ff = fract(gf);
+              float hv = hash13(cf + 2.3);
+              vec3 fc = hv < 0.34 ? cLand : hv < 0.62 ? cLand2 : hv < 0.86 ? cField : mix(cLand, cField, 0.5);
+              ground = mix(ground, fc * (0.9 + 0.2 * hash13(cf + 8.1)), fieldK * 0.8);
+              vec3 e3 = min(ff, 1.0 - ff);
+              float ed = min(min(e3.x, e3.y), e3.z);
+              float isRoad = step(0.55, hash13(cf + 4.4));
+              ground = mix(ground, cRoad, fieldK * isRoad * (1.0 - smoothstep(roadW * 0.5, roadW, ed)));
+            }
+            vec3 sea = cOcean * (0.8 + 0.5 * smoothstep(landLevel - 0.25, landLevel, h));
+            vec3 surf = mix(sea, ground, land);
+            if (riverK > 0.0) {
+              float rv = abs(snoise(q * 38.0 + snoise(q * 11.0 + 5.0 + seed) * 0.7 + seed));
+              surf = mix(surf, cOcean * 1.1, riverK * land * (1.0 - smoothstep(riverW, riverW * 1.6, rv)));
+            }
+            float cl = fbm(vec3(q.x * 1.1, q.y * 3.0, q.z * 1.1) * cloudScale + 31.0 + seed, 4);
+            // Clouds use a higher vertical frequency. Keep their soft edge
+            // on close views and widen it where a pixel spans more of the globe.
+            float edge = clamp(4.6 * abs(cloudScale) * footprint, 0.05, 0.18);
+            float cloud = smoothstep(0.21 - edge, 0.21 + edge, cl) * cloudK;
+            vec3 cloudC = mix(cCloudSh, cCloud, sat(lam * 1.6 + 0.2));
+            dc = mix(surf * (0.8 + 0.32 * sat(lam)), cloudC, cloud);
+            nightC = mix(cNight * (0.8 + 0.3 * land), cNight * 1.5 + cCloudSh * 0.06, cloud * 0.6);
+            spec = pow(sat(dot(n, glintH)), 70.0) * (1.0 - land) * (1.0 - cloud) * glintK;
+            // cities: one candidate point per cell of a 3D lattice on the sphere, kept on land near the coast
+            float coast = land * (1.0 - smoothstep(landLevel + 0.01, landLevel + 0.16, h));
+            float hot = exp(-dot(q - hotDir, q - hotDir) * hotR2inv) * hotK;
+            vec3 g = q * cityScale, cc = floor(g), f = fract(g);
+            vec3 o = hash33(cc) * 0.6 + 0.2;
+            float keep = step(hash13(cc + 5.1), coast * 0.85 + hot * 1.4);
+            float d = length(f - o) * pxCell;   // px from the point (pxCell: px per cell, from the CPU)
+            float b = 0.45 + 0.9 * hash13(cc + 9.7) + hot * 1.6;
+            lights = keep * b * sat(1.6 - d) * (1.0 - cloud * 0.7);
+            // a finer grid of fainter lights in the hot cluster: the town seen from orbit
+            vec3 g2 = q * cityScale * 3.0, c2 = floor(g2), f2 = fract(g2);
+            float d2 = length(f2 - (hash33(c2 + 3.3) * 0.6 + 0.2)) * pxCell * 3.0;
+            float fine = step(hash13(c2 + 1.7), hot * 0.9) * (0.6 + 0.8 * hash13(c2 + 4.2)) * sat(1.3 - d2);
+            lights += fine;
+            dc = mix(dc, cSpeck, speckK * sat(fine + keep * hot * sat(1.6 - d)));
           }
-          vec3 sea = cOcean * (0.8 + 0.5 * smoothstep(landLevel - 0.25, landLevel, h));
-          vec3 surf = mix(sea, ground, land);
-          if (riverK > 0.0) {
-            float rv = abs(snoise(q * 38.0 + snoise(q * 11.0 + 5.0 + seed) * 0.7 + seed));
-            surf = mix(surf, cOcean * 1.1, riverK * land * (1.0 - smoothstep(riverW, riverW * 1.6, rv)));
-          }
-          float cl = fbm(vec3(q.x * 1.1, q.y * 3.0, q.z * 1.1) * cloudScale + 31.0 + seed, 4);
-          // Clouds use a higher vertical frequency. Keep their soft edge
-          // on close views and widen it where a pixel spans more of the globe.
-          float edge = clamp(4.6 * abs(cloudScale) * footprint, 0.05, 0.18);
-          float cloud = smoothstep(0.21 - edge, 0.21 + edge, cl) * cloudK;
-          vec3 cloudC = mix(cCloudSh, cCloud, sat(lam * 1.6 + 0.2));
-          dc = mix(surf * (0.8 + 0.32 * sat(lam)), cloudC, cloud);
-          nightC = mix(cNight * (0.8 + 0.3 * land), cNight * 1.5 + cCloudSh * 0.06, cloud * 0.6);
-          spec = pow(sat(dot(n, glintH)), 70.0) * (1.0 - land) * (1.0 - cloud) * glintK;
-          // cities: one candidate point per cell of a 3D lattice on the sphere, kept on land near the coast
-          float coast = land * (1.0 - smoothstep(landLevel + 0.01, landLevel + 0.16, h));
-          float hot = exp(-dot(q - hotDir, q - hotDir) * hotR2inv) * hotK;
-          vec3 g = q * cityScale, cc = floor(g), f = fract(g);
-          vec3 o = hash33(cc) * 0.6 + 0.2;
-          float keep = step(hash13(cc + 5.1), coast * 0.85 + hot * 1.4);
-          float d = length(f - o) * pxCell;   // px from the point (pxCell: px per cell, from the CPU)
-          float b = 0.45 + 0.9 * hash13(cc + 9.7) + hot * 1.6;
-          lights = keep * b * sat(1.6 - d) * (1.0 - cloud * 0.7);
-          // a finer grid of fainter lights in the hot cluster: the town seen from orbit
-          vec3 g2 = q * cityScale * 3.0, c2 = floor(g2), f2 = fract(g2);
-          float d2 = length(f2 - (hash33(c2 + 3.3) * 0.6 + 0.2)) * pxCell * 3.0;
-          float fine = step(hash13(c2 + 1.7), hot * 0.9) * (0.6 + 0.8 * hash13(c2 + 4.2)) * sat(1.3 - d2);
-          lights += fine;
-          dc = mix(dc, cSpeck, speckK * sat(fine + keep * hot * sat(1.6 - d)));
         }
         vec3 col = mix(nightC, dc, day);
         col += cCity * lights * cityK * (1.0 - day);
@@ -681,7 +808,7 @@ export function planetPass() {
     rimFloor: f1(0.03), glowFloor: f1(0.05), nightAtm: f1(0.12),
     fieldK: f1(), fieldScale: f1(300), roadW: f1(0.02), riverK: f1(), riverW: f1(0.01), hotLand: f1(), speckK: f1(), cField: v3(), cRoad: v3(), cSpeck: v3(),
     surfK: f1(), landLevel: f1(0.05), surfScale: f1(1.6), cloudK: f1(), cloudScale: f1(2.2), cityK: f1(), cityScale: f1(60), hotK: f1(), hotR2inv: f1(400), glintK: f1(), pxCell: f1(10),
-    cLand: v3(), cLand2: v3(), cOcean: v3(), cCloud: v3(), cCloudSh: v3(), cCity: v3(), hotDir: v3(), glintH: v3(), rotM: { value: new THREE.Matrix3() },
+    meridians: f1(), gridInk: v3(), cLand: v3(), cLand2: v3(), cOcean: v3(), cCloud: v3(), cCloudSh: v3(), cCity: v3(), hotDir: v3(), glintH: v3(), rotM: { value: new THREE.Matrix3() },
     pc: v2(), invR: f1(), r: f1(), atm: f1(0.08), invAtm: f1(12.5), soft: f1(0.12), invSoft2: f1(4), invAA: f1(1), invAAr: f1(1), Lxy: { value: new THREE.Vector2(0, -1) }, bandK: f1(0.3), craterK: f1(), seed: f1(), ringIn: f1(1.4), ringOut: f1(2.1), ringInvTilt: f1(4), ringK: f1(), alpha: f1(1), rimK: f1(1), glowK: f1(1),
     L3: v3(), cDay: v3(), cDay2: v3(), cNight: v3(), cAtm: v3(), cWarm: v3(), cRing: v3(), ringCS: { value: new THREE.Vector2(1, 0) },
   });
@@ -755,30 +882,52 @@ export function reflectionPasses() {
     in vec2 vQ;
     uniform sampler2D source;
     uniform vec2 foot, across, down, size;
+    uniform float arc;
     out vec4 fragColor;
     void main() {
-      vec2 p = foot + across * vQ.x - down * (0.5 + 0.5 * vQ.y);
+      float d = 0.5 + 0.5 * vQ.y;
+      if (arc > 0.0) d += arc * (1.0 - sqrt(max(0.0, 1.0 - vQ.x * vQ.x)));
+      vec2 p = foot + across * vQ.x - down * d;
       vec2 uv = p / size;
       float edge = min(min(p.x, size.x - p.x), min(p.y, size.y - p.y));
       fragColor = vec4(texture(source, vec2(uv.x, 1.0 - uv.y)).rgb, smoothstep(0., 4., edge));
-    }`, { source: { value: null }, foot: v2(), across: v2(), down: v2(), size: v2() }, true);
+    }`, { source: { value: null }, foot: v2(), across: v2(), down: v2(), size: v2(), arc: f1() }, true);
   const glaze = new QuadPass(/* glsl */ `
     in vec2 vPx; in vec2 vQ;
     uniform sampler2D strip;
-    uniform float strength, blur;
+    uniform float strength, blur, arc;
+    uniform vec4 water;
     ${CLIP_GLSL}
     uniform vec4 clip;
     out vec4 fragColor;
     void main() {
       float d = 0.5 + 0.5 * vQ.y;
+      float cover = 1.0;
+      if (arc > 0.0) {
+        // The grab starts at the rim at each x. Place it back below that
+        // same curve, fading a pixel at the edge during a slow camera move.
+        d = d * (1.0 + arc) - arc * sqrt(max(0.0, 1.0 - vQ.x * vQ.x));
+        cover = smoothstep(0.0, max(fwidth(d), 0.00001), d);
+        d = clamp(d, 0.0, 1.0);
+      }
       vec2 uv = vec2(0.5 + 0.5 * vQ.x, 1.0 - d);
+      if (water.y > 0.0) {
+        // Local coordinates follow the water when the camera moves. Close
+        // to shore the same waves are tighter and the displacement dies out.
+        float t = water.x;
+        vec2 p = vec2(uv.x * water.y * 0.024, water.z * log(1.0+d) * 0.25);
+        float a = snoise(p + vec2(0.33, 0.71)*t);
+        float b = snoise(p*vec2(0.52,0.63) - vec2(0.59, 0.29)*t);
+        float k = smoothstep(0.0,0.14,d) * (0.4 + d);
+        uv += k * vec2((a+0.48*b)*water.w*12.0, b*0.094+a*0.05);
+      }
       vec2 r = blur * d / vec2(textureSize(strip, 0));
       vec4 s = texture(strip, uv) * 0.32;
       s += (texture(strip, uv + r) + texture(strip, uv - r)
           + texture(strip, uv + vec2(r.x, -r.y)) + texture(strip, uv + vec2(-r.x, r.y))) * 0.17;
-      float a = strength * s.a * (1.0 - smoothstep(0.0, 1.0, d)) *
+      float a = strength * cover * s.a * (1.0 - smoothstep(0.0, 1.0, d)) *
                 (1.0 - smoothstep(0.68, 1.0, abs(vQ.x))) * clipMask(vPx, clip);
       fragColor = vec4(s.rgb * a, a);
-    }`, { strip: { value: null }, strength: f1(), blur: f1(), clip: { value: new THREE.Vector4() } });
+    }`, { strip: { value: null }, strength: f1(), blur: f1(), arc: f1(), clip: { value: new THREE.Vector4() }, water: { value: new THREE.Vector4() } });
   return { grab, glaze };
 }

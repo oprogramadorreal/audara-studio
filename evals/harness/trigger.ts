@@ -194,6 +194,7 @@ const useRe: Record<string, RegExp | undefined> = {
   'soundtrack': /soundtrack[/\\]+scripts[/\\]+((beats|eleven|mix|align|dub|standin)\.py|subtitles\.ts)/i,
   'shorts': /shorts[/\\]+scripts[/\\]+shorts\.ts/i,
   'social-package': /social-package[/\\]+scripts[/\\]+social\.ts/i,
+  'nutlight-style': /nutlight-style[/\\]+scripts[/\\]+setup\.ts\b/i,
   'video-repo': /video-repo[/\\]+scripts[/\\]+audit\.ts/i,
   'youtube-package': /youtube-package[/\\]+scripts[/\\]+(youtube\.ts|yellow_pixel\.py)/i,
 };

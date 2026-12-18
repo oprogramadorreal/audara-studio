@@ -1,35 +1,86 @@
 # The Nutlight kit
 
-The code that draws the Nutlight style: the squirrels, the light, a layered 2D stage with a camera, props,
-structures and the transitions. A project copies this folder into `src/nutlight/`, and every video's scenes
-import from it, so the cast and the look stay the same from video to video. Extend it where a video needs
-something new, keeping what is here as it is drawn. The style's references are in `docs/style/nutlight/`.
+A project copies this folder into `src/nutlight/`. Import from it in a code-video `Scene`.
+Give each video its own setting and action. The references in `docs/style/nutlight/` guide how
+to draw them. Derive every frame from time so the player can seek to any moment.
 
-It runs on code-video's engine: scenes are the engine's `Scene`s and everything is a pure function of `t`.
+- **Layered 2D.** Start with [a scene](#a-scene) below. Stage draws in a 1920 × 1080 picture.
+- **Real depth.** [Place those drawings in XYZ](depth.md) with DepthStage. The walking scene
+  there includes a camera move, planted steps, foreground occlusion, shadow and reflection.
+  [Join two moving points](depth.md#between-two-moving-points) with a painted cable or strap.
+- **New subjects.** [Build your own scenery, props and characters](making.md) with the kit's
+  materials, faces and live curves. See [props and structures](#props-and-structures-propsts-structurests-instrumentsts)
+  for backgrounds, interiors, lighting, plants and displays.
+- **Acting.** Use [the same cast](#the-squirrels-squirrelts) on either stage.
+  See [paws on things](#paws-on-things) for arm poses. For a moving press, carrying, or checking
+  the space around a character between frames use [contacts](contacts.md).
+- **Moving between shots.** See [camera and transitions](#camera-and-transitions-camerats-motionts)
+  for timing, paths and matching an object across two sets.
 
 ## A scene
+
+For a first 2D render put this in `videos/<id>/scenes/stack.ts` and give it 4 seconds in the timeline.
+One number opens the stack, lifts the mark the squirrel follows and powers the light on its fur.
+To try a new subject, give the exhibit [your own layers](#building-sets-from-drawings) and
+change the hall's bays or replace it with another set. Keep the mark on a moving part.
+For **touch** use [a surface](contacts.md), since a point toward something can stop short.
+
+This one runs silently on scene time `f.lt`. For a narrated shot use the actual lines, e.g.
+`this.ctx.words.get(phrase).start - f.start` in scene time. Use `handlesTransition` when drawing
+the previous scene yourself with `worldUnder`.
 
 ```ts
 import type * as THREE from 'three';
 import { Scene, type Frame } from '../../../src/engine/scene';
-import { Stage, rig, Squirrel, CAST, POSE, alive, typing, camKeys, cam, worldUnder, paintPottedPlant, bakeAt } from '../../../src/nutlight';
+import * as N from '../../../src/nutlight';
 
-const R = rig('cabin');                           // the location's light: R.c.* colours, R.fur, R.gear
-export default class Desk extends Scene {
-  override handlesTransition = true;              // when it composites the previous scene (worldUnder)
-  st = new Stage(this.ctx, R);                    // FIRST field: what is baked from here on is this stage's
-  pip = new Squirrel({ ...CAST.amber, name: 'Pip', gear: { cap: true } });
-  plant = bakeAt(270, 260, 100, 250, (c) => paintPottedPlant(c, R, 1.2));   // painted once, its origin (the pot's foot) at 100, 250
+const R = N.rig('hub'), at: N.Pt = [294, 417];
+export default class Stack extends Scene {
+  override handlesTransition = true;
+  st = new N.Stage(this.ctx, R);              // first, so it owns the art below
+  hall = new N.Gallery(R, {
+    wall: 'lab', pitch: 537, stairs: 1, defocus: 2,
+    furnish: c => { c.translate(658, 0); N.paintWorkstation(c, R, 540, { plant: true }); }
+  });
+  tower = new N.Exhibit(R, { kind: 'stack', brass: true, span: 1.08, light: R.c.windowWarm, glass: R.c.holo });
+  pip = new N.Squirrel(N.CAST.amber);
+  dais = N.bakeAt(1740, 300, 870, 108, c =>
+    N.paintPlatform(c, R, 850, 93, 81, { ring: .79, band: .04, base: R.c.metalLit, polish: 1 }));
+  desk = N.bakeAt(920, 620, 460, 301, c => {
+    N.paintWorktop(c, R, 690, { cabinet: 250 });
+    c.translate(53, -6); N.paintNotebook(c, R, 492, { diagram: 'orbit', slant: .41 });
+  });
+  edge = N.bakeAt(860, 602, 416, 340, c => {
+    N.paintWorktop(c, R, 624, { shift: 46 });
+    N.paintNotebook(c, R, 465, { back: true, slant: -.31 });
+    c.translate(56, 57); N.paintBooks(c, R, 234);
+  });
+
   override dispose() { this.st.dispose(); }
   override render(f: Frame, out: THREE.WebGLRenderTarget) {
-    const st = this.st, t = f.t, t0 = this.ctx.words.get('drawer').start;   // times from the words
-    st.cam = camKeys(t, [[f.start, cam(960, 540, 1)], [t0, cam(960, 540, 1)], [t0 + 1.6, cam(900, 600, 1.4)]]);
+    const st = this.st, t = f.lt;
+    const x = 990, y = 941, open = N.smootherstep(1.1, 1.95, t);
+    const look = N.window01(t, .27, 3.37, .44, .57), point = N.window01(t, .65, 3, .53, .51);
+    st.cam = N.camKeys(t, [[0, N.cam()], [1.8, N.cam(838, 536, 1.13)], [4, N.cam(946, 543, 1.05)]]);
     st.begin(out);
-    st.sky({ top: R.c.skyTop, bottom: R.c.skyLow });                            // far to near
-    this.pip.draw(st, 960, 900, alive(typing(POSE.sitType, t), t, 1), { scale: 0.6, view: 'back' });
-    st.sprite(this.plant, 1500, 980, { depth: 0.8 });                          // foreground: < 1, drawn after
-    worldUnder(st, f, { kind: 'iris', x: 1500, y: 300, from: 40 });             // LAST: the previous scene through a mask
-    return st.end();                                                          // the rig's post
+    this.hall.draw(st, t);
+    st.glow(1610, 431, 730, R.c.holo, { alpha: .15, lands: .6 });
+    const light = this.tower.draw(st, ...at, t, { spread: open, power: .53 + .47 * open });
+    st.glow(at[0], at[1] - 262, 387, R.c.warmLight, { alpha: .08 + .13 * open });
+    const mark = this.tower.point(1, ...at, 1, open);
+    st.sprite(this.dais, 998, y + 10);
+    st.glow(774, y, 743, R.c.windowWarm, { ry: 149, alpha: .42 });
+    const opts: N.SqDrawOpts = { view: 'front', face: -1, scale: 1.62, sources: [light] };
+    const turn = { ...N.POSE.stand, turn: look, head: -.12 * look };
+    let pose = N.alive(N.express(turn, 'eager', open * look), t, 3, 1, [.57, 3.13]);
+    pose = this.pip.watch(x, y, ...mark, opts, pose, look);
+    pose = this.pip.indicate(x, y, ...mark, opts, pose, point, { stretch: 1.32 });
+    this.pip.draw(st, x, y, pose, opts);
+    st.reflect(x, y, 799, 83, { blur: 2, alpha: .54 });
+    st.sprite(this.desk, 116, 964, { depth: .8, blur: 1.1 });
+    st.sprite(this.edge, 1814, 972, { depth: .77, blur: .9 });
+    N.worldUnder(st, f, { kind: 'iris', x, y: 408, from: 40 }); // last, if there is an overlap
+    return st.end({ exposure: 1.1 });
   }
 }
 ```
@@ -38,7 +89,8 @@ export default class Desk extends Scene {
 
 - `rig(k)`: a location's light. Keys: `cabin` (a warm interior at night), `city` (a night city), `hub`
   (a computing hall), `office`, `space`, `moonbase`, `morning`, `dusk`, `ember` (a city at sunset, kept dark),
-  `golden` (golden hour), `afterglow`, `prize` (a golden hall), `atrium` (a vaulted archive). A rig is the Stage's
+  `golden` (golden hour), `blueHour` (the city by the lake), `afterglow`, `prize` (a golden hall),
+  `atrium` (a vaulted archive). A rig is the Stage's
   Look plus `R.c` (hex), `R.cl` (linear), `R.fur`, `R.gear`. Scenes never type a colour.
 - `mixRig(a, b, k)`: between two lights (night falling, morning arriving); bake with a pure rig.
 - `GLOW3`: gains by role (matte, screen, code, slot, led, window, lamp, conduit, packet, node, link, core, spark,
@@ -58,11 +110,14 @@ export default class Desk extends Scene {
   strength, passed as `sources: [...]` to `st.sprite` or `sq.draw`, and lit in the draw's own composite (its coverage,
   haze and clip stay the draw's). The two that show most on a part both light it, pixel by pixel, in the sources' own
   order (on a tie the earlier source; a third that overtakes one takes its place at once): close round each
-  (`near` of the reach; on a squirrel, never more than about a paw's length) the surface turns to its colour at about
+  (`near` of the reach, about a paw's length by default on a squirrel) the surface turns to its colour at about
   its own value, the patch drawing in as the light weakens; the edge facing it is painted in it, strongest where the
   edge looks straight at it and gone with the cube of the reach (none on a part the source sits inside); the
-  catchlight moves with the iris and disappears under the lid. Fur on the limbs, ears and tail takes no
-  source rim. The dark suit catches a little on its sleeve and thigh. A narrow `width` (3 px at scale 1)
+  catchlight moves with the iris and disappears under the lid. A local light leaves the ears, tail and fur on
+  the limbs free of a rim. A window or low sun can reach the ears and tail from behind. Give that
+  source `backlight: true` and a broad `near` such as `0.8`. The lit side of the fur brightens and
+  the pale markings keep their colour. `backRim` on a sprite sets its response at the edge.
+  The dark suit catches a little on its sleeve and thigh. A narrow `width` (3 px at scale 1)
   keeps that edge thin. A strong source takes over from the counter light. `SOURCE` holds the defaults
   for `wash`, `near`, `rim` and `width`. Silhouettes and `light: false` skip the effect.
   For a lamp changing from cyan to gold, fade two sources at the same point. Mixing the colours of
@@ -73,35 +128,97 @@ export default class Desk extends Scene {
   position, reach and linear colour by strength and caps their summed strength at 1. Give it lights at the
   same depth. The first sets the depth, rim and wash. Keep the key being pressed separate so its light
   stays on it.
-- A new setting: a palette in `palette.ts` spread from the nearest (`{ ...NIGHT, … }`, or `HUB` for a hall of
-  machines) and an entry in `LIGHTS`, sampled from the reference that guides it. Its planes step back in value: at
-  night each plane of leaves is a step lighter and bluer than the one in front (`leafNear`, `leafMid`, `leafFar`;
-  `leafMoon` is the moonlit side of the two behind);
-  `towerFar` is the colour far faces lean to, `towerHaze` the mist at a far thing's foot (painters' `mist`).
+- For a new setting, put a rig with this video's colours in a module of its own. Use
+  `relight('cabin', { angle: -64, palette: { lampLight: warm }, post: { bloom: .55 } })`.
+  Pick the nearest rig. Give only the changes. The angle is in degrees clockwise from right.
+  Use the reference guiding the shot to sample new colours. At night each plane of leaves is a
+  step lighter and bluer than the one in front (`leafNear`, `leafMid`, `leafFar`). `leafMoon` is
+  the moonlit side of the two behind. `towerFar` is the colour far faces lean to, `towerHaze`
+  the mist at a far thing's foot.
 
 ## The squirrels (`squirrel.ts`)
 
+For a different creature, sign or machine with a face, `faceInk(fur, pose, view)` gives
+the same acting without the body. Paint the features in a live drawing. The neck is
+at (0,0), eyes around y = −94. Use `ink.near`, `ink.far` and `ink.lips` to re-anchor
+them on the new design. `ink.eyes(c, true)` includes spectacles. `ink.outline` and
+`ink.nose` are optional paths. For a full face, draw your own ears, hood or other silhouette
+behind `ink.head(c, { forelock: false, creamCheeks: 1, glasses: true })`. The options can all
+be left out. The ordinary squirrel uses the same painter.
+
+```ts
+const ink = faceInk(FUR.tan, alive(express(POSE.stand, 'eager'), t, 11))
+c.save()
+c.translate(-(ink.near[0] + ink.far[0]) * .5, -ink.near[1])
+ink.eyes(c)
+c.restore()
+c.save()
+c.translate(-ink.lips[0], 54 - ink.lips[1])
+ink.mouth(c)
+c.restore()
+```
+
 - `CAST`: starting points, one per fur (`amber`, `coral`, `tan`, `chestnut`, `grey`, `golden`). A character is
-  `new Squirrel({ ...CAST.coral, name: 'Rue', gear: { glasses: true } })`. Fields: `fur` (`FUR.*`), `slim`,
-  `head` (a young one's bigger head), `tuft` (a crown tuft), `gear` (`hat`, `vest`, `glasses`, `backpack`,
-  `suit`, `cap`). Add a fur to `FUR` for a new character; keep the design: a fur's tail tones are steps of its own
+  `new Squirrel({ ...CAST.coral, name: 'Rue', gear: { glasses: true } }, { height: 580 })`.
+  Give `height` in logical pixels at the largest standing size in the shot, including zoom.
+  The sheet fits the costume. Reuse the actor as many times as needed. The cast fields include `fur` (`FUR.*`), `slim`,
+  `head` (a young one's bigger head), `stanceTurn` (0–1), `tuft` (a crown tuft), `creamCheeks` (0 for the fur colour
+  at the temple, .72 by default, 1 for cream under the eye as in 08), `plume` (tail size, 1 for an adult),
+  `darkTip` (`'roll'` for the two broad bands in 02, `true` for the shaded curl in 08,
+  `'coil'` for the round roll in 03 and 04), `gear` (`hat`, `vest`, `glasses`, `backpack`,
+  `suit`, `cap`). Use `coat(baseColour, overrides, FUR.tan)` for a new fur with a related palette.
+  Keep the design. A fur's tail tones are steps of its own
   base, a step under the body (`palette.ts` says the ladder), and `furTones(f)` and `furMass(…)` shade a new fur art
   by the recipe every part of the squirrel uses (flat fills told apart by a few crisp planes).
-- The body is one drawing: head, torso, limbs and tail share one light, and the tail stands behind the figure in its
-  own shade. `TORSO` in `squirrel.ts` is how tall the body is drawn from the line of the feet (1.08; 1 is the shorter
+- The head, torso, limbs and tail share one light. The plume sits behind the figure except when
+  we see the walk from behind. `TORSO` in `squirrel.ts` is how tall the body is drawn from the line of the feet (1.08; 1 is the shorter
   body). Take the head, the eye, the nose and the paws from `sq.joints(…)`, not from measured numbers: they move with
   it.
-- `sq.draw(st, x, y, pose, { scale, face: 1 | -1, view: 'side' | 'back' | 'front', depth, tint, rimColor,
+- `sq.draw(st, x, y, pose, { scale, face: 1 | -1, view: 'side' | 'back' | 'front' | 'away', depth, tint, rimColor,
   silhouette, hold, holdRot, holdScale, holdAnchor, light, sources })`: (x, y) is the ground point under the hip, or the seat.
+  On a real [seat surface](contacts.md#sitting-on-a-support), call `actor.onSeat(pose)` after breathing.
+  Use `view: 'back'` for a seated knee that stays level as the character leans over a desk.
+  Use `view: 'away'` to stand or walk away from us. `turn: 0` shows the nape. As `turn` approaches 1
+  the head looks over one shoulder in profile. `face: -1` puts that look to the left. A hand or
+  prop carried across the chest goes out of sight. Move the grip to one side to keep it visible.
+  `noLegs: true` hides the legs behind a counter.
+  Standing and walking shadows follow the separate soles as the body rises. In a `Cutout` they're on the world floor.
   With `view: 'front'`, `turn: 0` faces us (01) and `1` turns three quarters (02). The shoulders and
   chest follow the head over planted feet. With `'side'` and `'back'`, use 0 for profile, 1 for three
   quarters, 2 facing us. Every value between is a pose you can hold. `expr.lookX` and `lookY` aim the eyes.
   `expr.converge` (0–1) brings them in toward a small object close to the nose.
+  `yaw` adds a head turn in radians, positive toward profile, negative toward us (toward the
+  far side of the scene in `'away'`). It stops at either end of that turn. It moves the eyes, nose, ears, glasses, hat and joint
+  guides together without moving a hand on a prop. `head` tilts in the picture. `nod` (−0.21 to
+  +0.21 radians) turns the face up or down over the cheeks. Its effect fades toward profile.
+  In front view `watch` nods toward a mark unless the pose sets `nod`. Use `nod: 0` for an
+  eyes-only glance, or key it yourself after the eyes move. To look down at a partner
+  without turning the body back, and let both resting forearms drop toward the belly, use
+  the same pose with either a Stage or a card in space.
+
+  ```ts
+  const p = POSE.stand
+  const listening = {
+    ...p, turn: 1, yaw: .09, head: .4, lean: .17,
+    armN: { ...p.armN, relax: 1 }, armF: { ...p.armF, relax: .85 },
+  }
+  const o = { view: 'front' as const, scale: 1.1 }
+  const next = alive(poseKeys(t, [[0, p], [1.4, listening]], .73), t, 17)
+  const pose = actor.watch(x, y, other.eye[0], other.eye[1], o, next)
+  ```
+
+  With the feet already turned towards a partner (07), cast the actor with
+  `{ ...CAST.amber, stanceTurn: 1 }`. That sets a narrower, forward stance in front view
+  on both stages, including slopes and `Cutout.walk`. It stays fixed as the head and
+  shoulders turn. The usual stance (0) leaves both feet apart as in 01.
+  Here `other` is the other actor's `joints(…)` at this time. For an exchange of glances
+  solve both bodies first. `watch` aims the irises in the turned, tilted face. For a moving
+  target in space project its position into the actor's own drawing first.
 - `POSE`: `stand sit sitType point tap cheer shrug lookUp hold startled`; `walk(phase)`, `walkTo(…)`,
   `hop(p, t, t0)`, `typing(p, t, k)`. Each pose has its own line (a lean, a stretch or a squash, the head, the ears,
   the tail). A standing pose's feet stay on the ground: its `lift`, `lean` and `sy` move the body over them; a
   `stepN` / `stepF` lifts a foot, and `dy` carries the whole figure.
-- `walkTo(t, t0, t1, x0, x1, scale)` → `{ x, face, k, pose }`: draw the character at its `x` in its `pose` (exactly
+- `walkTo(t, t0, t1, x0, x1, scale, stride, gait)` → `{ x, face, k, pose }`: draw the character at its `x` in its `pose` (exactly
   `POSE.stand` at both ends, so the pose before and after it is `POSE.stand` too). A foot stays where it landed while
   the body passes over it (the pose's `plantN` / `plantF`), the walk gets going, keeps a pace and slows into its last
   step. What follows the walker (a camera, a thing it carries) follows the returned `x` or `k`, not an ease of its
@@ -110,14 +227,25 @@ export default class Desk extends Scene {
   bent back, off the ground between steps), so the time given is also the choice of gait. On arrival the body carries on a little over its stopped feet and settles back: `x` passes
   `x1` by up to 12 units × scale in the last 0.4 s and is `x1` from `t1`, so a thing that stops at the mark uses
   `x1`. In the side view, `sq.joints(…)` gives `heelN` and `heelF` for the feet as they land and roll.
+  Stride defaults to 140. For at least one foot down at speed choose `'walk'` as gait.
+  For [stairs](contacts.md#stairs-on-either-stage) lay out the rises with `stairs` and drive the two feet
+  and their contact shadows with `climb`. Use `sq.checkFeet` to catch a stride beyond the legs' reach.
+  For a slope take the level pose to `sq.onSlope(pose,slope,{view,face})` before drawing
+  at the floor height. Slope is the change in y for each unit right. `Hillside.stand`
+  does this itself. Use `card.walk` in [perspective](depth.md#acting-and-contact).
 - `hop` starts its crouch about 0.3 s before `t0` and is home about 0.6 s after landing: leave it that room on
   either side of the beat. The top is at half its `dur`, at `height`. Height also scales the crouch. The default
   is 40 rig units. In a small hop, check that the crouch is visible at the size the character plays.
 - `alive(p, t, seed)`: breathing, blinks (about 0.28 s, lids that close and open), the tail's sway with its plume a
   beat behind its root, ear twitches and, where the pose doesn't direct the eyes (no `lookX` or `lookY` in its
-  expression), a glance now and then (`glance(t, seed)`). The feet stay planted under it, so it is the last thing done
-  to a pose (`aimed`, then `hop`, then `alive`). Always: nothing on screen is frozen.
-- The tail flexes: a pose's `tailBend` (rad) turns the plume further than the root along a soft arc. `alive`,
+  expression), a glance now and then (`glance(t, seed)`). To keep a blink clear of a cut, give the times the
+  eyes should be shut, in the same seconds as `t`. `alive(p, t, seed, 1, [.7, 4.1])` replaces the automatic
+  blinks. `[]` leaves only the pose's own. A nearby blink on a turn still takes precedence. The fourth argument
+  scales idle motion (0 leaves the whole pose alone). `aimed`, then `hop`, then `alive`
+  give the body its movement over planted feet. Solve `pin`, `grasp`, `indicate` and `watch`
+  on that result, so even a breath at full reach leaves the grip and gaze on their marks.
+- `tailLift` raises the root from the seat toward the hip (0–52 units). The floor, silhouette and
+  contact guides use the same position, including on slopes. A pose's `tailBend` (rad) turns the plume further than the root along a soft arc. `alive`,
   `walk`, `hop` and `poseKeys` set it (the tail trails a step, a jump and a change of pose, and settles after
   them); add to it for a gust or a flick. 0 gives the tail that turns only about its root, as before 0.20.0.
 - `withPose(p, {...})`, `mixPose(a, b, k)`, `poseKeys(t, [[t, pose], …], blend)`: a pose change starts and ends at
@@ -145,11 +273,99 @@ export default class Desk extends Scene {
 
 ### Paws on things
 
+- The same continuous contour runs from shoulder to wrist in every view. `armN` and `armF`
+  animate in radians. `sh` swings the upper arm from hanging down, `el` bends at the elbow.
+  In `'front'` and `'away'`, `ab` opens the upper arm away from the ribs and `rot` turns the bend around it.
+  Without `rot` the resting forearm can lower with `relax` (0–1). For a target on the other side
+  of the chest use `across: true` from the start of the reach. `upper` foreshortens the upper
+  arm toward the viewer (0.45–1). `slide: [dx,dy]` moves the shoulder on the chest.
+- Use `poseKeys` for a whole performance or `mixPose` for a single eased blend. In front view
+  they turn the arm between its drawn poses, keeping the forearm visible when it swings
+  towards the viewer. A rising arm opens at the elbow after the shoulder moves. Breathing
+  and follow-through stop at a straight elbow. Keep the arm fields when adding an offset,
+  e.g. `armN: { ...p.armN, sh: p.armN.sh + .08 }`, so the offset travels with the swing.
+- For a moving cast check, run setup with `--example gestures` in a scratch project.
+  The six panels share the same poses between rehearsal and rendering. Try a costume on
+  the crossing wrists, a moving reach or a full extension before using it in a shot.
+- To cross both arms set `{ ...N.POSE.stand, foldArms: 1 }` in front view. The near paw rests
+  on the opposite sleeve. The other hand tucks behind the elbow. At `0` both arms are free.
+  Animate `foldArms` with `poseKeys`, or pass linear progress, e.g. `N.clamp((t - 1) / .92)`.
+  The elbows open first and the wrists pass at different heights. Give the arms time to
+  uncross before a grab. A reach or pin takes priority. This works on a cutout too.
+- `N.wavePaw(p,t,start)` raises one free paw, waves twice and settles back into `p`.
+  The elbow leads the wrist and the fingers follow. Pass `'N'` or `'F'` then a count
+  for a different greeting. Allow .65 s to raise the paw, .54 s per wave and .65 s to lower it. A reach,
+  a touch or folded arms take priority. To wave while carrying, pick the free hand.
+  For your own gesture set `armN.flex` or `armF.flex` in radians to turn a free
+  paw up as it opens out to its side. `curl` bends the fingers independently.
+- For a free swing, prepare `open = actor.gesture('F', POSE.stand.armF, POSE.cheer.armF)`
+  **once** on the scene. At time t use `{ ...pose, armF: open(smootherstep(1,1.72,t)) }`.
+  It spaces the turn by the motion of the arm you see, even when the forearm comes towards you.
+  Pass the view (default `'front'`) and starting pose last for a different stance.
+  `lerpArm(a,b,u)` mixes the control angles directly. To time a custom move, prepare
+  `paceGesture(u => jointsForPose(u), 'both')` and use its result to map progress from 0 to 1.
+  Keep a moving target and the hand that touches it on that same clock.
+- `actor.indicate(x, y, wx, wy, o, pose, amount)` points toward a moving mark. In front view
+  the arm lowers as the mark comes close. The other takes over on its side. It leaves a held
+  prop or pinned paw in place. An `across` pose keeps the crossing arm. Pass `{arm:'F'}` or
+  `{arm:'N'}` last to pick one hand explicitly and keep it on that side of the shoulder.
+  `amount` takes the gesture out and back, including the opening finger. `maxDrop` and `maxRise`
+  bound the angle. With `across`, a resting paw makes room before the other crosses the chest.
+  An explicit `relax` (even 0), a posed rotation or a pinned paw keeps your placement.
+  To touch the mark use `pin`. At setup use [rehearse](contacts.md#check-between-keys)
+  with `(t, check) => check(actor, pose(t), { at:[x,y], draw:o, against:{ table } })`.
+  Add `card` for XYZ, `lock` for a grip or a fingertip on a surface, and `extra` for props.
+  Use `clearForearms: true` to check both sleeves against the face. If the hand moves
+  smoothly but the elbow whips around, try [paceReaches](contacts.md) on the whole move.
+  For individual tests, `checkArms(joints, previous)` flags a
+  sudden change, folded wrist or fully closed elbow. `checkHands(actor.bounds(x,y,pose,o))` flags
+  a hand crossing another, the head or its brim. Skip deliberate contact like a clap. The painter also works on
+  a new character through `paintLimb` in `squirrel.ts` and `limbKnots` and `limbShape` in `limb.ts`.
+
+- `actor.bounds(x, y, pose, o)` follows the rendered curve of both sleeves by default.
+  It includes hidden portions. Cheeks and muzzle follow the turn, the tail follows the bend
+  and the legs follow the rolling heel. The body uses the same curves as the painting, including
+  its change of shape in a stride. The built-in `hat`, `cap` and projecting `backpack` use their
+  own guides. Inspect a reported frame and add bounds for other gear and props as in [contacts](contacts.md). Pass `{ ...o, sleeves: false }` for a quick two-line estimate of each arm.
+  For a custom limb use `limbBounds(knots, 'arm')` with the knots passed to `limbShape`. For a
+  moving attachment try `limbBounds(cord.knots, 'cord', prop)`. A named stroke
+  `{ name, a, b, r, endRadius }` tapers from the first radius to the second. Omit `endRadius`
+  for even width. The round ends extend past a and b. For a shaft ending flush at the grip,
+  a rectangle such as `new Solid([-7,-160], [7,-23])` can `follow(prop)` on each sample.
+
+- In a bake, `const mark = sockets(c)` lets you keep an edge from inside any painter.
+  Use it even under a mirror or skew. See the [keyboard example](contacts.md#marks-inside-a-painting).
+- `pin(actor, origin, pose, mark, o, {weight})` puts a fingertip on a mark. Pass a
+  `Solid.surface` or an `Attachment.edge` to guard the approach. Add `pad:true` to curl the
+  fingers down on the surface. `armN.curl` or `armF.curl` rolls the fingers from an arch (03)
+  to a closed grip on the rim (06) while the middle fingertip stays planted.
+  In profile the torso follows the first pad,
+  keeping the heels still. In profile and from behind, reaching forward over
+  a desk brings the elbow toward the viewer so the sleeve can clear the lip.
+  For a raised mark above the desk pass `support: deskEdge` with the pad.
+  From the front, the shoulder rolls back for a close mark.
+  Pin the other hand with `joint:'tipF'`
+  on the resulting pose. Set `brace:false` to keep the torso where you put
+  it and `armN.upper` or `armF.upper` to specify the foreshortening yourself.
+  A target high behind a shoulder can still force a fold. Check the arms and
+  move the target or the seat if needed.
+- `grasp(actor, origin, pose, art, at, o, {angle, other})` seats a drawing in a hand.
+  The art's pivot is the first handle unless you give `handle`. Both `handle` and `other`
+  (a second handle) are offsets from the pivot in the art.
+  Use the returned `pose` and `opts` together, even at release. The same `prop.point(offset)`
+  now locates a light or a tip as the prop rotates. For a free carry, pass
+  `chin:{point:[0,-68]}` if the top of the prop is 68 art units above the handle. It moves the
+  prop and both grips together to clear the jaw. A sloping edge also takes a local outward
+  `normal`. The default `gap` is four actor units. For a fixed prop, check
+  `actor.faceGap(x, y, pose, prop.edge(point, normal), opts)` during rehearsal instead. It measures
+  clearance from the extended line in stage units, including the nose and cheek tips.
+  A negative value flags a possible overlap. Check ears, forelock and accessories separately.
 - `sq.reach(x, y, wx, wy, o, 'N' | 'F', pose)` targets the **middle** of the paw. Put its `pt` in
   `reachN` or `reachF`. If it misses (too far or too close to the shoulder), move the character
-  (`sq.standFor(wx, wy, groundY, o, pose)` for the near paw). `sq.pointAt(…)` aims at something out of reach.
-- For a flat press (`pointN: 0`), start the middle about `19 * scale` above the top for a horizontal paw.
-  Follow the moving top through `strike(t, t0).sink`, projecting it again each frame in a 3D set. For an
+  (`sq.standFor(wx, wy, groundY, o, pose)` for the near paw). `sq.pointAt(…)` returns a raw target for one pose.
+  Use `indicate` when a mark travels past the shoulder.
+- For a flat press give `pin` a surface and `pad:true`. Couple the moving top to
+  `strike(t, t0, {lock:true}).sink` and get its surface after placing it at each sample. For an
   index finger on the near paw (`POSE.tap`), use `sq.reachTip(x, y, wx, wy, o, pose)`. Check its
   `ok` before putting `pt` in `reachN`. Its `short` measures how far `joints().tip` misses at full reach.
   Check the drawn edge at contact, since the middle of the paw can hit its mark with half the paw inside the key.
@@ -169,6 +385,8 @@ export default class Desk extends Scene {
 
   `'elbow'` brings the forearm and paw forward. `'wrist'` brings just the paw, for fingers around the
   edge of glass. Omit the last argument for both arms. The scene draws the prop in place of `hold`.
+  For [two actors sharing an object](contacts.md#pass-one-object-between-two-actors), use `'grip'`
+  after `grasp`. It keeps the fingers closed around the handles while you draw the object once.
   On transparent glass, check both wrists. Bring forward only the hand whose wrist clears the glass
   or the change of colour from forearm to paw can look like a gap.
   The kit's toolbox has its anchor on the handle, so `hold: sq.toolbox` seats it in the paw.
@@ -177,7 +395,9 @@ export default class Desk extends Scene {
   the button down and back, and `gap` closes to zero at contact and opens again at release. Blending the
   arm angles here let a finger go through the button a frame early.
 - `sq.joints(x, y, pose, o)` gives world points for that frame, including both shoulders, elbows, wrists
-  and paws (`shoulderF`, `elbowN`, etc.). Use `grip` for the exact anchor of `hold` at a hand-off.
+  and paws (`shoulderF`, `elbowN`, etc.). `grip` and `gripF` move with the palms even on a
+  free wrist. A plain `hold` follows `grip`. For a hand-off with `grasp`, use `prop` for the
+  handle's pose and the matching grip for the moving fingers until they close.
   Between two objects blend the targets (`mixPose`). Switching to whichever has the larger weight can
   turn a wrist halfway round in a frame. If the path crosses the shoulder or furniture, add a pose clear of it.
 - `reachK` stretches the near arm alone. `reachKF` sets the far arm (default 1). When updating an older kit,
@@ -185,16 +405,142 @@ export default class Desk extends Scene {
 
 ## Props and structures (`props.ts`, `structures.ts`, `instruments.ts`)
 
-Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live draws run every frame on the Stage.
-- For a valley like 07, `paintRidge` takes ridge points (`knots`) in shares of the rectangle.
+### Building sets from drawings
+
+Make each of these once after the stage. Call `draw` during render. Use them whole or put
+a piece of the same painting on a prop, in a window or on a [3D stage](depth.md).
+
+- `paintInset(c,[x,y,w,h],source)` fits art inside another drawing. Use it once at setup for
+  a print, a page or a destination on a sign. A source can be a static Art, including one
+  cell of a sheet, or `[width,height,paint,options]` as in `pack`. The latter runs the painter
+  directly at the new size. See [marks on a print](making.md#marks-on-a-print) for cropping,
+  alignment and aiming at part of it.
+- `new Vista(R,{horizon,centre,waterHeight,seed,res})` makes a waterfront city with trains.
+  Set `district: 'spires'` or `'harbour'` and keep the seed and layout to light the same
+  streets and track by day and by night. Use `draw(st,t,{depth,blur,train})` where train is speed.
+  For birds or other traffic between the hills and buildings, add a draw option such as
+  `flight: depth => st.sprite(kite, 405 + 86*t, 120, { depth })`.
+  For a custom railway set `rail:false`
+  and use `new Skyrail(R,route,{scale,ground,piers})`. Give a smooth left-to-right Path and
+  optionally a scale by fraction of the route, then `draw(st,t,{speed,cars,phase})`.
+  The track and axles share the path. Cars leave room for the next roof in a dip. `piers` is
+  a count, or positions like `[{u:.15,base:670},{u:.8,base:702}]` on a sloping bank,
+  with `u` the path fraction and `base` the foot's y. For all the piers on a curved bank
+  give `ground` a function of x. For instance `ground: x => archY(deck,x)` fits each
+  foot to the top of `paintArches(c,R,deck)` at setup. Draw both at the same depth.
+  For a wide structure on an arch, use `const ground = archLine(deck)` once. In the bake
+  after the bridge, set `const top = ground.footing(c,x,w,R.c.structDeep,5)` and stand the
+  walls on that level. The footing follows the line segments that draw the deck.
+  An explicit `base` still gives that pier a level footing. `rail.carAt(t,options,i)` gives car
+  `i`'s bottom centre (`x,y`), pose (`rot,sx,sy`) and `alpha`, or null off the line.
+  For tracking give it the same time and options as `draw`. The cab is 0.
+  For a bridge carrying a signal or a different kind of traffic, prepare
+  `deck = bakeTrack(R,route,{scale,ground,piers})`. This skips the train drawings and
+  carriage spacing. Draw `st.sprite(deck,0,0,{depth})` and put the load on that same
+  path and depth. For moving lights use
+  `drawTube(st,R,route,t,{depth,segments:'rail',packets:{n:6,speed:140}})`.
+  For the sky alone use
+  `new Horizon(R,{horizon,sun,seed,res})` and `draw(st,t)`. Give the shore's y in drawing
+  units here. The sun is `{x,y,r}` or `false`.
+- To bake a drawing and its reflection on water in one call use `paintWaterline(c,w,h,draw)`.
+  Draw from the centre of its foot in a box of width `w`, from `-h` to 0. Leave another
+  `h * stretch` below for the reflection. The last options set `alpha`, `stretch` (default .79),
+  `ripple` and `seed`. For a rounded edge set `inset` to the distance up from the front to
+  the mirror line, e.g. `quayInset(width,height)` for `paintQuay`. For live action use `st.reflect`.
+- `new Gallery(R,{wall,stairs,cx,floor,horizon,pitch,bays,res})` makes a curved interior.
+  For a fixed focus add `defocus: 2` at setup. It softens the far wall by two drawing units
+  and the floor by about one, once. The same option on `bake` or `bakeAt` works on custom art.
+  Use `draw(st,t,{depth,blur,lights})`. The optional `blur` adds mip bias during playback.
+  Choose `racks`, `offices`, `lab`, `window` for a glass
+  wall or `open` for pillars. Stairs go on the right (1), left (−1) or neither (false).
+  For another use of the building pass `bay(c,row,col,seed,point)`. Draw into 300 × 320 from
+  top left and return true, or return a stock kind. Row 0 starts at the floor, column 0 at cx.
+  To put a live actor behind one pane, keep `point(150)` (floor at its centre) or
+  `point(150,234)` (a specific mark) and return `'window'` for that bay. Draw the view,
+  then the actor at that point with the wall's depth, then the gallery. The glass and
+  railing cover the actor as the camera moves. A more distant skyline moves separately.
+  On the open wall, set `opening:[left,right]` in stage units. The wings count from the
+  window outwards (−1, −2… on the left, 1, 2… on the right). A custom bay clears the desks.
+  Set `workstations` to show or hide them. `display(c,w,h,side)` fills the two glass cases
+  from bottom centre (side −1 or 1), `false` removes them. `furnish(c)` starts on the floor
+  at cx, in front of the rails. `floorDepth` trims the baked floor below the wall.
+  Count camera travel when reducing it from 650.
+  For a shelf or bank of drawers see `paintCabinet` in [the library](depth.md#a-walking-shot).
+- `new Diorama(R,{rx,ry,thickness,headroom,ground,place})` makes an illustrated model on a
+  round stand. Use `draw(st,x,y,{scale})`. Supply `ground(c,model)` for the floor and
+  `place(c,model)` to populate it, back to front. `model.local([u,v,h])` locates a site on
+  the disc (u right, v towards us, u² + v² ≤ 1) at height h in drawing units. Save a local
+  point with `model.marks.set(name,point)`. Follow it with `model.point(x,y,name,scale)`.
+  For a hand on the far rim use `model.rim(x,y,u,false,scale)`, true on the near rim.
+- `new Exhibit(R,{layers,brass,glass,light,cutaway})` suspends drawings between two collars, y from
+  −308 to 221. Give each layer its `art` and `y`, optionally `x`, `scale` and extra vertical
+  `travel`. Or try `kind` of `processor`, `cubes` or `stack`. `draw(st,x,y,t,{power,scale,spread})`
+  returns a Source. `point(i,x,y,scale,spread)` follows layer i through the move.
+  Use `glass:true` for a closed sleeve or `cutaway:true` for two curved readouts with an
+  opening between them. To choose their contents try `cutaway:[{diagram:'orbit'},
+  {diagram:'bars',values:[.1,.4,.8]}]`. Set `glass` to a colour for a different tint.
+  `span` widens the housing and glass together. It defaults to 1.76 with readouts, 1 otherwise.
+- `new Panel(R,w,h,{diagram,slant,tilt,frost})` puts a diagram on angled glass. For your own
+  content pass `draw(c)` in the options, from top left. `panel.draw(st,x,y,t)` centres the
+  glass. `panel.point(x,y,u,v)` finds a position on it in shares from left and top.
+  For a panel on a desk try `panel.draw(st,x,y,t,{gain:1.4,spill:.45,power:on})`.
+  Gain brightens the print. Power varies the indicator lights and the optional spill along
+  the bottom edge, including on custom glass. The same strokes follow the slant and tilt.
+  Use `panel.edge(x,y,.41)` as the mark in `pin` with `pad:true` to rest fingers on
+  the sloping top. For another rim, add `'left'`, `'right'` or `'bottom'` after the fraction.
+  Keep the fingers clear of rounded corners.
+
+### Individual parts
+
+[Paint the art once](making.md) in a field or init. Live draws run every frame on the Stage.
+- For a hillside like 07, make `const hill = new N.Hillside(R)` once. Draw each frame in this order with `hill.back(st,t)`, `hill.stand(st,actor,x,pose,{ scale, face, view })` per
+  actor, then `hill.front(st,t)`. `hill.floor(x)` is the ground y. The golden rig picks up the sun
+  drawn over the lake. Set `view: false` for your own view behind the bank, `forest: false` for
+  a clear horizon or `tree: 'right'` to change sides. The slope and seed are independent.
+  To cue a gust through the tree, flowers and nearest leaves, add
+  `gust: (t,x) => N.window01(t - x / 1470, 0, 1.32, .21, .89)` to the options.
+  Here the wind travels right at 1470 units a second. Return −1 to 1 at each x.
+  The stems share a sheet with the rocks and leaves. `flowers: 0` leaves just the grass and foliage.
+- `paintValley(c,w,h,R,{sun,horizon,radius,relief,islands,seed})` also works alone in a window.
+  `sun` and `horizon` are fractions of the width and height. `radius` and `relief` (height
+  of the peaks) are in drawing units. `sun: null` leaves the lake in shade.
+  The return value gives the disc centre, radius and horizon in pixels.
+  For individual parts, `paintRidge` takes ridge points (`knots`) in shares of the rectangle.
+  Use `rugged` (0–1) for broken facets along a rocky or icy slope. `forest` sets the height
+  of the tallest trees in drawing units. With both, the trees follow ledges over exposed rock.
+  Keep the `seed` and knots to light the same skyline from a different `sun` (fraction across).
+  To light a cabin on a cliff, add a `crest(c, ground)` callback to `paintRidge`. It runs
+  before the trees. In drawing units, `ground.y(x)` follows the actual broken edge.
+  `ground.y(x, w)` gives the highest point under a level base of width w centred at x.
+  For a flat floor over a hollow, `const y = ground.footing(c, x, w, R.c.structDeep, 3)`
+  fills the gap with a three-unit lip and returns the floor height. Draw the cabin with
+  its bottom at y. For your own hill or shelf use `new GroundLine([[0,152],[80,128],[215,141]])`.
+  Give points from left to right. Keep the entire base inside the line.
   `paintLake` lights a path on the water under `sun` (null hides it). `paintIsland` includes its reflection.
+  Place the high shore with `crest:1` (right) or `-1` (left). Changing `light` keeps the same island.
   `paintCrown` puts the base of a clump of leaves at the origin. `paintRock`, `paintDaisy` and `paintPetal`
   work separately, so a petal missing from the flower can move with the wind.
-- Nature: `paintBushes` (`blades`: a share of its near clumps as fans of long blades), `paintPines`, `paintLeaf` (`bow` curves it, `tip` rounds
-  its point, `edge` a lit edge; a vein with `rib`), `paintPottedPlant`, `paintSmallPlant`, `paintCloudBank` (a bank standing
+  `paintWildflowers(c,R,w,h,{n,seed,petal,heart,shade})`, `paintBoulder` and `paintSpray` grow
+  from the bottom centre. Try `broad: true` for large leaves and `tip: .8` for rounder ends.
+  The clump fits the width and
+  height even for a tall planter. For a single leaf, `paintLeaf` accepts `fit: [left, top, w, h]`
+  to keep the whole curve in a box around its stalk. `paintBough` fills a top corner.
+- For a trailing pot, ivy around an opening or a shoot behind a railing, give the vine a path
+  from root to bud. Bake it with its support. Leave 1.2 times `size` around the path for leaves.
+  The same `seed` keeps the leaves in place as the light changes. `size` sets leaf length.
+  `pairs` overrides the count along the stem. A `tip` of 0 is pointed, 1 rounded.
+
+  ```ts
+  const stem = N.Path.through([{x:34,y:41}, {x:102,y:73}, {x:91,y:211}]);
+  N.paintVine(c, R, stem, {size:22, seed:12, edge:R.c.leafLit, light:[1,-.4]});
+  ```
+  In `paintCloud` and `paintCloudBank`, `edge` from 0 to 1 sharpens the light on high lobes.
+- Nature: `paintBushes` (hold `seed` across changes in `light` and `litK` to keep the same foliage, `blades` sets the share of long blades up close), `paintPines`, `paintLeaf` (`bow` curves it, `tip` rounds
+  its point, `edge` a lit edge; a vein with `rib`), `paintPottedPlant`, `paintSmallPlant` (for ivy use
+  `paintSmallPlant(c,R,1,5,{count:3,length:190})` with length from the rim before scale), `paintCloudBank` (a bank standing
   behind a horizon), `paintCloud` (a cloud afloat: a lopsided pile in three ranks of lobes, its base dissolving into
   the sky; `streak`: one of the thin level clouds near a low sun), `paintMeadow` (a strip of long grass in clumps
-  with small daisies; `body`: how high its solid part stands, lower in front of a character's feet), `paintWipeTree`
+  with small daisies, `wind` 1 right or −1 left independently of `light`, `body` sets the height of its solid part), `paintWipeTree`
   (a foreground tree that can carry a wipe), `drawMoonR3`, `drawGlints` (strokes of light coming and going on water;
   with a `color`, the upright streaks a polished floor mirrors of the lights above it: `streak: 0` for water in a
   colour of its own).
@@ -202,9 +548,48 @@ Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live d
   flexes the art from its anchor (or from `bendFrom`, the rim of a pot) instead of turning it as a board. Give
   neighbours different periods and seeds.
 - For the halls in 01–04, 06 and 08, `paintPlatform(c,R,rx,ry,th)` centres the elliptical top on the
-  origin. `paintGlass(c,R,w,h,draw)` puts the origin at the upper left for the readout. `paintConsole`
+  origin. Pass `{reflections:[[.25,.08,R.c.windowWarm]]}` to pick up a nearby window on
+  its top and side. The same `reflections` fit a `paintHallRing` seen from below. Each entry
+  gives x (−1 left to 1 right), half width in those units and colour. For custom metal clip to
+  its shape, then `reflectedBars(c,centreX,top,radius,height,reflections,polish)` with polish
+  from 0 to 1. Use `st.reflect` for a moving subject.
+  `paintGlass(c,R,w,h,draw)` puts the origin at the upper left for the readout. `paintConsole`
   takes a draw function for its sloping screen (`{ draw }`, 490 × 275). `paintGripper` takes elbow and
-  wrist points from its mounting. `paintDome` sits on its baseline.
+  wrist points from its mounting. `paintDome` sits on its baseline and takes
+  `inside(c)` under the long ribs. In that callback the dome is 2 units wide and
+  1.12 high, with the origin under its centre.
+- `paintVitrine(c,R,w,h,inside,{light,brass})` puts a round case on the floor at (0,0).
+  Paint from bottom centre inside `inside(c,width,height)`. For a moving exhibit, pass
+  `undefined` there and bake twice, with `part:'back'` and `part:'glass'`. Place the subject
+  between the two draws. Add `posts:false` to the glass to leave the view clear.
+  `const {width,height,base,arc} = N.vitrineSpace(w,h)` gives the space inside, from
+  (x,y−base) up by height. Keep the wings or tips inside that width on every frame.
+  Finish with `st.reflect(x,y,w,110,{arc})` on a polished floor.
+- `paintTelemetry(c,R,w,h,{levels,draw})` fills a wide display with rails and gauges. The drawing
+  in the middle takes a square from −1 to 1 on each axis. `paintReadout(c,R,w,h,{diagram,values})`
+  draws one of `bars`, `pie`, `ring`, `network`, `wire`, `warning`, `orbit`, `code`.
+  Add `companion:'bars'` or another diagram for two instruments on one panel. A main
+  `code` or `bars` display or `focus:true` uses the whole panel. For a live prop on a desk,
+  `paintWorktop(c,R,w,{depth,shift,wash,surface,polish})` takes light on the top and a drawing in its plane,
+  centred at (0,0). `polish` from 0 to 1 adds inlays and reflections of the trim.
+  `worktopPoint(w,u,v,options)` places upright props on that surface. (0,0) is the back left.
+- `drawProjection(st,R,x,y,r,t,{open,draw,orbits})` lifts an image from a lamp at (x,y). In `draw(x,y,r,layer)`
+  pass the layer options to your own drawing. `projectionAt(R,x,y,r,options)` gives the light for actors.
+  Each `new Orbit({radius:1.5,tilt:.4,roll:-.1,rate:.6,marks:2})` draws around the projected subject.
+  Keep it on the scene. At the centre (cx,cy) and current radius r, `orbit.at(cx,cy,r,t,i)` gives a mark
+  to follow, such as one end of a `Flight`. Around a different subject, call `orbit.draw(st,R,cx,cy,r,t,'far')`,
+  draw the subject, then draw the `'near'` half. These orbits are illustrations on the 2D stage.
+- In a window or on the open ground, `paintScree(c,R,w,h,{rock,base,lit,seed})`
+  scatters receding stones across a plane. Start at the upper left. Use
+  `clear(x,y,width)` to leave a road open and `stone(c,w,h,seed)` to replace
+  each stone with another drawing centred at the foot.
+  `paintPod(c,R,w,h,{ribs,end})` and `paintArray(c,R,w,h,{slant,draw})` stand
+  at bottom centre. `end(c)` draws into a circular cap of radius 1, `draw(c)`
+  into the tilted glass from (0,0) to (w,h).
+  `paintOpening(c,R,w,h,{outline:d=>path})` follows a custom shape at each
+  inset distance `d`, in the same coordinates as the wall. Paint the view
+  first, or supply `inside(c)` to clip and draw it inside the opening. Set
+  `lamp:0` if you are placing the strip lights yourself.
 - `paintChip(c,R,size,{yaw,pitch,core})` turns a board by `yaw` radians. Use negative `pitch` to see the
   underside, positive for the top and `core: true` for the block between them. To spin suspended glass
   cubes live, use `drawCube(st,R,x,y,size,angle)`.
@@ -213,6 +598,13 @@ Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live d
   is off, `side` a panel down its right), `paintKeyboard`, `paintRouter`, `drawTube` and `drawPacket` (glowing
   conduits and their data; a pulse sent along one says which way it runs with `pulseDir`, 1 toward the path's end or
   -1 toward its start, and leaves a wake behind it), `pathThrough`.
+  `paintKeyboard(c,R,w,{key})` calls `key(c,row,column,w,h)` at each key top's centre.
+  Return true for a key you draw separately.
+  For small lit cars on two rails use
+  `drawTube(st,R,path,t,{width:16,segments:'rail',ring:84,packets:{n:12,speed:211}})`.
+  On a left-to-right path the cars ride above the edge. Negative speed runs them back.
+  `packets.size` sets their size before variation. The kit scales crowded cars down.
+  Use `convoy:3` to run groups of three.
 - Light: `drawShaft(st, R, x, y, pool, { color, k, shaft, tint })`, a shaft from (x, y) onto a pool that turns the
   surface toward the light's colour, its hue against the room (`shaft: 0`: the pool alone).
 - Interiors: `paintDeskLamp` (it warms the edge of what it stands on by itself; `pool: 0` on a surface seen from
@@ -220,13 +612,19 @@ Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live d
   `drawLampLight` (the bulb, a halo out of the shade's mouth along `dir`, a faint cone, a pool; `wall`: a patch of
   the wall right behind it), `drawMotes`, `paintMug`, `drawSteam` (wisps over a cup),
   `paintBooks` (stack), `paintBookRow` (upright from the shelf's left end), `paintReadingChair`,
-  `paintChairBack`, `paintHighChair`, `paintLowChair` (a seated worker whose action reads), `paintArmchair`,
+  `paintChairBack`, `paintHighChair`, `paintLowChair` and `paintArmchair`.
+  The last two split into `'seat'` and `'back'`. Draw the sitter between them. For a low
+  armrest in front of the knee use `paintArmchair(c,R,s,'back',true)`. Check that
+  it clears the moving sleeve. For light in the distance, use
   `drawWindowGlow` (the light stays on the box, no veil in the air; over a tower of racks in a dark air it wakes the
-  tower's own bays instead, brighter and more of them as `k` rises; `panes`: windows of a grid the scene knows).
+  tower's own bays, brighter and more of them as `k` rises). Return the bay data from the painter, then draw the glow
+  at the sprite's `depth` before the next wall. It shares the tower's `haze` unless you set one. `panes` lights a grid
+  of your own.
   A lamp's light is read on what it lands on: draw `drawLampLight` after the things that stand behind the lamp, and
   pass the lamp as a `Source` to the sprites near it.
 - Structures: `paintCylinder` (a tower of racks: cabinets, fans, a terrace with masts on a `flat` cap, so leave
-  room above `top`), `paintRackWall`, `paintRack`, `paintHangModule` (a module hung on rods) and `paintHallRing`
+  room above `top`. `slits` sets the columns per tier. Three on a wide drum leave room for the status banks,
+  vents and fan grilles. `fanStep` sets the rows per fan, 0 leaves just the racks), `paintRackWall`, `paintRack`, `paintHangModule` (a suspended module, `{below:true}` shows its underside) and `paintHallRing`
   (the ring over a hall of machines, seen from below); the three rack painters and `paintCylinder` return `CylData` (where their bays and lights
   are, each with `a` where mist dims it), which `drawWindowGlow` reads from the baked art. `far` on a tower tones it
   for its distance (`farTone`: faces toward `towerFar`, lights dimmer and never out). A few of a tower's lights are
@@ -234,7 +632,21 @@ Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live d
   not outshine it; `mist` lays the air at a far thing's foot. `paintBalcony`,
   `paintArches` (`style`), `paintArchWall` (`slots`), `paintSpire` (choose a `roof` of `'needle'`, `'terrace'` or `'lantern'`), `hazeOf`;
   `paintInterior` (a lit cut-open room) and `paintSlabEdge`; machines: `paintCrate`, `paintConveyor` +
-  `conveyorDashes`, `paintPress` + `paintPressRam`, `paintMoldShelf`, `paintGear`.
+  `conveyorDashes`, `paintPress` + `paintPressRam`, `paintMoldShelf`, `paintGear`. For two meshing wheels use
+  `const pair = gearPair([x,y],[u,v],16,21)`. Bake each once with `paintGear(c,R,pair.first)` or `pair.second`,
+  allowing `.r` on all sides. Place each at its `.center`. Give the first sprite angle `a`, the second `pair.follow(a)`.
+- For an angled cutaway, give `paintInterior(c,R,room)` a `floor` at the left edge, `floorRight` at the
+  right and `floorBack` at the rear wall. Add `floorRows:5` for staggered planks. Its returned `point(u,v)`
+  places a foot or a shadow across the floor (u from left to right, v from wall to cut, both 0–1).
+  Get the same placement before painting with `interiorPlanes(room).point(u,v)`. Finish with
+  `paintSlabEdge(c,R,room.x0,room.x1,room.floor,26,{rightY:room.floorRight,litTop:true})`.
+  This is a drawing. Use DepthStage for a moving viewpoint in space.
+- Posts, frames and rafters share `paintBeam(c,R,a,b,width,{pins:true})`. The ends stop at `a` and `b`.
+  Starting at the left eave, try `const roof = {peak:.4, drop:30, back:[-90,-32] as Pt}`. Clip with
+  `c.clip(gable(420,140,roof).cut(240))`, paint the room up to the peak, then restore the context
+  and draw `paintGable(c,R,420,140,roof)`. Save the context before clipping. For a canopy omit the wall
+  and use `truss:false` for an open front. `sky` sets the light on the tiles separately from the lamp inside.
+  Each row overlaps the one below it. Its lit edge stays visible on the gable even with `back:[0,0]`.
 - Live things (`live.ts`): `StarField` (every star twinkles, a few sparkle; fine dust between them), `Counter` (a rolling counter),
   `drawSun`, `drawMoon`, `flare`, `fadeIn`, `corner` (a safe-area corner for a small overlay).
 - Helpers: `bakeAt`, `ell`, `lgrad`, `rgrad`, `smooth`, `rr`, `polyPath`, `label`.
@@ -244,6 +656,13 @@ Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live d
 - `cam(x, y, zoom, rot, back)`, `camKeys`, `camLerp`, `shotMove`, `frameRect`, `zoomThrough`. Give the video's
   places one world and name its framings as cams in a module of your own, so two scenes that meet on the same
   framing agree by construction.
+- After setting `st.cam`, try `st.spriteMargins(back, x, y, o)` in `rehearse` before a move.
+  Give the backdrop and placement from `st.sprite`. A negative `top`, `left`, `right` or `bottom`
+  tells how many drawing units that edge lacks. Extend the painting or tighten the framing once
+  for the whole shot. Leave some room for filtering. This checks a flat rectangle including
+  crop, scale, anchor, tilt, mirroring and magnification. Allow separately for holes and masks.
+  To cover just a window, add `[x,y,w,h]` in screen units as the last argument. In a perspective
+  view check a spatial backdrop with `st.coverScale` instead.
 - `worldUnder(st, f, o)`, LAST in `render()`: the previous scene over this one through a mask, by `f.tin`:
   `{ kind: 'iris', x, y, from, to }` · `{ kind: 'rect', rect, to, radius }` · `{ kind: 'wipe', angle }` ·
   `{ kind: 'through', rect }` (a matched zoom-through: draw this scene under `throughAt(tin, rect).mag` with
@@ -265,25 +684,175 @@ Painters run once (in a field or `init()`, through `bake` or an `Atlas`); live d
   `light` (none before t0, full from t0, half gone every 0.3 s: a Source's `k`) and `glow` (the afterglow of what was
   touched); the contact lands on the first output frame at or after t0 (the approach ending, the paw resting and the
   light full all through that frame), at any frame rate.
+  For a physical press, use `strike(t,t0,{lock:true})`. It works in seconds through every
+  subframe and keeps the paw seated on the moving key. See [pressing a switch](contacts.md#a-press-on-either-stage).
+
+### Passing movement between shots
+
+- To fit an existing move to new words or beats, prepare a clock once.
+  Each pair gives a time in the scene and the corresponding second of the action.
+  For example, `const act = N.retime([[0,0],[2.81,2.48],[4.92,2.48],[9.1,6.5]])`
+  gives a 6.5 s handoff a 2.11 s hold. Use the words’ starts minus the scene start
+  in the first column for a narrated scene. Keep this column increasing.
+  Use `const t = act(now)` for the object and both reaches. Pass scene time `f.lt` as
+  `now` in render and the sampled time in rehearsal.
+  The action eases to exactly 2.48, stays there and continues smoothly. A test like
+  `t >= 2.48` can light a lamp without flickering. Use scene time for the breathing,
+  blinks and the spread of that light during the hold. Solve the grips **after** the breath.
+  Keep timeline overlaps on their shared clock. If a match moves with the action,
+  give both sides the same retimed mark. The clock rests at its ends and holds
+  outside them. Pass `'free'` last for motion already underway at the first and
+  last marks. Check [arm speed and contacts](contacts.md) again after retiming.
+- `sweep(u, peak)` takes a move from rest to rest. Set the fraction of its
+  duration where it moves fastest. To concentrate more of the travel there,
+  use `sweep(u, peak, accent)`. From 0 to 1 the peak speed rises from three
+  to four times mean speed. The ends stay at rest. The same clock can
+  drive a camera and the object it follows.
+- `wave(t, hit, origin, point, {speed})`
+  gives each object its own `at`, `age`, `rise` and fading `flash` from one
+  event. Positions here are `{x,y}`, time is in seconds.
+- For a pan during a zoom, build a `cameraTrack` once. The motion of the centre across
+  the chosen plane (`depth`, default 1) accounts for how large the plane is on screen.
+  A shot can be fixed or follow a moving subject. During the change both shots are sampled
+  at the current time. Give non-overlapping intervals in seconds. Use `camKeys` for one
+  move through waypoints.
+
+  ```ts
+  const shots = N.cameraTrack(N.cam(1550, 630, 2), [
+    { start: 1.3, end: 2.6, to: N.cam(610, 630, 1.5), launch: .22, brake: .58 },
+    { start: 4.2, end: 5.4, depth: 1.6, to: t => N.cam(1110 - 8*(t-5), 176, 2.6) }
+  ])
+  // In render, before begin
+  st.cam = shots(t)
+  ```
+
+  For a straight move in any space, including the eye or target on DepthStage,
+  `const roll = N.travel(1.3,2.6,{launch:.22,brake:.58})` gives the same timing as a
+  `Flight`. Use `roll(t)` from 0 to 1 to interpolate all three coordinates.
+- Bake a band of mist or suspended flecks along any path with
+  `paintMist(c, R, path, width, {base, lit, accent, dust:970, seed:4})`.
+  Width is a radius. Leave space on either side for the fading edges.
+  `st.planet(x,y,r,{craters:1,day,day2,night})` uses `day2` for the lowlands.
+  Craters face the light, thin out at a distance and give way to `surface`
+  when drawing a map.
+- `path.roll(distance, radius)` rolls a wheel or a ball on a smooth track
+  from left to right. Use the returned `x,y` for the axle, `rot` for the
+  spin and `contact.x,contact.y` for its shadow. The distance is measured
+  along the ground, so you can ease it or reverse it without sliding.
+  For a track drawn right to left pass `-1` last. `paintWheel(c,R,radius)`
+  paints around the axle. Replace the hub with `{hub:c=>…}` (unit circle).
+  Before animation check `const {radius,s} = path.tightestTurn()`. If the radius is
+  close to the wheel radius or the track width plus a car, open the curve near
+  `path.at(s)`. It checks local bends in the sampled path. Check distant sections for
+  crossings separately. Pass 1 or −1 to test just the side used for `roll`.
+  For a rigid body spanning a bend use `path.chassis(s0,s1,{height:33,clearance:4})`.
+  Give increasing arc lengths. Put the centre of its bottom edge at the returned `x,y`
+  with `rot` and `width`. `clearance` is the smallest gap under that span. Give the
+  full height to fit adjacent bodies through a dip. A bend that doubles back within
+  one span needs shorter cars or a wider turn. Attach the axles with `roll`.
+- Build a `Flight` on a `Path` once. Use `flight.point(t)` for eyes, light and
+  aim, `at(t)` for heading and speed, `wake(t, seconds)` for a tapered trail.
+  Supply `from` and `to` functions for moving hands or sockets. They keep the
+  object attached outside the trip and carry the motion into and out of the arc.
+  They can be sampled on either side of a time, including during a seek.
+  `launch` and `brake` are acceleration and braking times, both in seconds.
+  A zero brake brings the object to the mark at speed.
+
+  ```ts
+  const trip = new N.Flight(
+    N.Path.bezier(send(1), {x:650, y:117}, {x:1210, y:230}, catchAt(3)),
+    1, 3, { from:send, to:catchAt, launch:.24, brake:.48 }
+  )
+  // In render, set the camera before begin. Aim ahead with a negative lag.
+  st.cam = N.follow(base, t, u => trip.point(u), { lag:-.06, weight:pan })
+  // After drawing the set, draw a visible signal, or place your own art at trip.point(t).
+  N.drawSignal(st, R, trip, t, { r:12, trail:.32 })
+  ```
+
+- For a subject shared by two live scenes, give each its own world mark
+  `{x,y,r}`. Use a centre and one length, such as the radius of a globe.
+  In a common module, project those marks with their opening and closing
+  cameras. During the timeline overlap both scenes compute the same
+  screen position and radius. The incoming one sets `handlesTransition = true`.
+
+  ```ts
+  const track = (u:number) => N.matchAt(u,
+    N.focusAt(outCam, small), N.focusAt(inCam, large), {bow:-63, peak:.4})
+  // In the first render, during the exit
+  st.cam = N.matchCam(small, track(f.tout))
+  // In the second, during entry
+  const focus = track(f.tin)
+  st.cam = N.matchCam(large, focus)
+  // After drawing that scene and before st.end()
+  N.worldUnder(st, f, {kind:'match', focus, postFrom:oldRig})
+  ```
+
+  The new world opens inside the shared object first. Add `closing:true` for
+  the return trip, which reveals the surroundings first. Both cameras render
+  directly at their new scale. `bow` is the sideways deviation at halfway in
+  pixels. For a mark at a Stage depth other than 1, give it to `focusAt` as the
+  third argument and to `matchCam` as `{depth}`. Keep any camera `rot` and
+  `back` there too. Both scenes can use the same absolute clock `f.t` for the
+  motion of the object itself.
+  With a mark in [world space](depth.md#space-orientation-and-time), use
+  `st.frameOn(at, radius, focus, {yaw,pitch,fov})` in place of `matchCam` on that side.
+- For a pan between rooms, share `const pass = N.passBehind({angle:-.05})` across
+  the overlap. Set `st.cam = pass.camera(base, f.tout, 'out')` in the first shot
+  and `st.cam = pass.camera(base, f.tin, 'in')` in the next. Each base is that
+  shot’s own framing. The second scene handles the transition. After drawing
+  the room call `pass.draw(st, f, pillar)` just before `st.end()`. Give it tall
+  art with a solid strip down the centre from end to end, such as a trunk or
+  doorpost. It scales and turns the art to cover the seam. The angle in radians
+  is the direction the post travels (0 right, π left). To change the background
+  travel give `pan` in screen pixels at depth 1, or use 0 for locked shots.
+  `blur` is the post’s mip bias, `postFrom` the old look. For a custom edge
+  use `worldUnder` with a wipe and `wipeEdge` with the same angle, span and margin.
+- For a comparison, overlap two entries for the whole time they share the
+  screen. In the second, use `worldUnder` with `{kind:'compare',from:'right',
+  hold:[.2,.77],share:.5,outFocus:750,inFocus:1150}`. Focus positions are
+  screen pixels along the moving axis. The pictures keep playing side by
+  side. `compareAt(f.tin, options)` also gives the offsets and edge for
+  placing a divider, tag or moving object over the pair. The arriving
+  panel moves with the edge, then the departing panel does the same.
+  This keeps the divider off the subject in the travelling panel once
+  it clears the screen edge. Centre the action inside the panel at rest.
+  The moves peak at 14% of the entrance and 44% of the exit. Both
+  use `accent:1`. For less speed at each peak turn `accent` down toward 0.
 
 ## The Stage (`stage.ts`, `stage-gl.ts`, `art.ts`, `color.ts`)
 
 `st.cam = cam(…)` · `begin(out)` · `sky` · `sprite(art, x, y, { depth, scale, sx, sy, rot, anchor, tint, gain, rim,
-rimColor, add, blur, flat, crop, bend, bendFrom, screen, clip, haze, matte, sources, sourceRim })` · `disc` · `rect` · `capsule` · `ring` · `tri` · `glow` ·
+rimColor, add, blur, flat, crop, bend, bendFrom, screen, clip, shadowPath, haze, matte, sources, sourceRim, backRim })` · `disc` · `rect` · `capsule` · `ring` · `tri` · `glow` ·
 `sparkle` · `beam` · `puffs` · `contact` · `line(pts, w, col, { feather, add, dash, closed })` (points may carry `d`,
 their own depth) · `poly` · `planet` · `project` · `unproject` · `withClip` · `withMagnify` · `withMatte` · `flush` ·
 `end()` (the rig's post). Depth: 1 the subject, above 1 farther (parallax, the air: "Distance", above), below 1 the
 foreground. `bake(w, h, paint,
 { res, anchor, rim })` and `Atlas` paint once, before `render()`.
 
+For one continuous surface such as a frieze, a tiled floor or a long fence,
+`bakeTiles(w, h, count, paint, { res, anchor, rim })` paints one tile. Give a column count
+or `[columns, rows]`. Paint up to both edges and match their colours. There is no padding.
+It repeats on the GPU in one draw. The size and anchor cover the whole run, the rim defaults
+to zero and painter marks such as sockets belong to the top left tile. Add whole tile widths
+and heights to locate copies. If the pieces need to move separately, place them individually.
+
 `st.begin(out)` selects the target and leaves its pixels in place. Start a full frame with `st.sky(…)`
 or `st.clear(R.c.skyTop)`. Even a backdrop the size of the frame can let the last frame through at
 a soft edge, so the same time looks different after a seek. Extend a blurred backdrop a few pixels
 past the frame throughout the shot to hide the line where its edge lets the clear colour through.
 
+For the moving shadow of a sleeve or cable, draw the receiver again with a darker `tint` and
+`shadowPath: [a,b,c]`. Give each point a centre and radius `{ x, y, r }` in screen pixels. The cast
+follows the tangents between discs, retaining the receiver's texture, bends and light. It replaces
+the rim and circle clip for this draw. Use opaque art where the links meet. The squirrels already
+do this on their fur and clothes.
+
 For a polished floor, call `st.reflect(x, y, w, h, { alpha: .45, blur: 2, stretch: .85 })` after the subject
 and before nearer objects. It reflects the finished pixels above the line at the feet, including the set.
 The rectangle is centred on x and extends down from y by h. The reflection fades toward its lower edge.
+For a round foot set w to its diameter, y to its front and `arc` to the rise at the sides.
+For a receding counter give its `slope` in y per unit right. Keep the same slope when placing the
+props and counter. Pass `waterTime:t` for a rippling reflection. Use `st.mirror` in [perspective](depth.md#light-and-overlaps).
 
 The order of the calls is what covers what: `depth` scales, shifts and hazes a draw but never sorts it. A
 character passing behind something is drawn before all of it (its stand, its clothes, what it holds), and one
@@ -295,42 +864,79 @@ through). Its feet still need something to stand on: drawn before a counter, a s
 When the director asks for the style in 16-bit (the skill's `references/16-bit.md` has the craft and the checks), a
 scene draws with the kit as above, inside `P.layer`s, and each layer becomes pixel art on a grid, the way that
 hardware composed a frame. `hd: true` renders the same file in the kit's own look, to compare.
+Give this hop 4 seconds and set `shutter: 0` in the video's configuration for the grid.
+Setup gives this entry `maxSamples: 4`. Its adaptive render would otherwise repeat the
+same instant to check for motion. Remove that cap when opening the shutter or overlapping
+with a shot that needs more samples.
+The spark travels each frame. The turn and jump use held drawings. Keep the shade on the ground
+when lifting the sprite. In the HD view, which skips shade layers, paint the contact on the path.
 
 ```ts
 import type * as THREE from 'three';
 import { Scene, type Frame } from '../../../src/engine/scene';
-import { Stage, rig, Squirrel, CAST, POSE, express, cam, bake, paintCloudBank, paintPines, PixelStage, frameTime, type Palette } from '../../../src/nutlight';
+import * as N from '../../../src/nutlight';
 
-const R = rig('city');
+const R = N.rig('golden'), k = R.c;
+const body = { light: { contact: 0 } };   // the shadow has its own layer, even in flight
 export default class Pixel16 extends Scene {
-  st = new Stage(this.ctx, R);                                // FIRST field, as always
-  P = new PixelStage(this.ctx, this.st, { px: 5, hd: !!this.ctx.params.hd });   // a 384×216 grid; hd: the kit's own look
-  // painted once, at half resolution: the grid sees a fifth
-  clouds = bake(2400, 500, (c) => paintCloudBank(c, 2400, 500, R), { res: 0.5, anchor: [0, 0] });
-  pines = bake(2600, 320, (c) => paintPines(c, 2600, 320, { base: R.c.plant, lit: R.c.plantLit }), { res: 0.5, anchor: [0, 0] });
-  pip = new Squirrel({ ...CAST.amber, name: 'Pip' });
-  pal!: Record<'clouds' | 'pines' | 'pip', Palette>;
-  override dispose() { this.st.dispose(); this.P.dispose(); }
-  override async init() {                                     // palettes once, from what the pan will show
-    const st = this.st, P = this.P, v = (d: number) => P.views(960, 1440, d);
+  st = new N.Stage(this.ctx, R);
+  P = new N.PixelStage(this.ctx, this.st, { px: 5, hd: !!this.ctx.params.hd });
+  pip = new N.Squirrel(N.CAST.amber, { height: 528 });
+  lake = N.bakeAt(2200, 1080, 0, 0, c => N.paintValley(c, 2200, 1080, R, { sun: .78 }), { res: .5 });
+  path = N.bakeAt(2480, 380, 0, 0, c => N.paintScree(c, R, 2480, 380, {
+    base: k.leafNear, lit: k.field, clear: (x, y) => Math.abs(x - 1030) < 350 && y < 220,
+    stone: (ctx, w, h, seed) => N.paintSpray(ctx, R, 2*w, h, { seed, flowers: 1 })
+  }), { res: .5 });
+  flowers = N.bakeAt(2890, 355, 0, 0, c => {
+    for (let x = 0; x < 3000; x += 140) {
+      c.save(); c.translate(x, 335);
+      N.paintSpray(c, R, 372, 146 + 118*N.hash(2, x), {
+        base: k.leafTeal, lit: k.plantLit, seed: x, flowers: 3
+      });
+      c.restore();
+    }
+  }, { res: .5 });
+  pal!: Record<'lake' | 'path' | 'flowers' | 'pip', N.Palette>;
+
+  override init() {
+    const { st, P } = this, views = (d: number) => P.views(960, 1440, d);
     this.pal = {
-      clouds: P.extract(() => st.sprite(this.clouds, 0, 120), 6, { views: v(5) }),
-      pines: P.extract(() => st.sprite(this.pines, 0, 800), 6, { views: v(0.55) }),
-      pip: P.extract(() => this.pip.draw(st, 960, 800, POSE.stand, { view: 'front' }), 15),   // its model sheet
+      lake: P.extract(() => st.sprite(this.lake, 0, 0), 21, { views: views(5) }),
+      path: P.extract(() => st.sprite(this.path, 0, 746), 10, { views: views(1) }),
+      flowers: P.extract(() => st.sprite(this.flowers, 0, 820), 8, { views: views(.55) }),
+      pip: P.extract(() => this.pip.draw(st, 960, 800, N.POSE.stand, body), 15),
     };
   }
   override render(f: Frame, out: THREE.WebGLRenderTarget) {
-    const st = this.st, P = this.P, t = frameTime(f.t);
-    P.begin(out, cam(960 + 480 * Math.min(1, f.lt / 4), 540, 1));          // a pan; each layer's camera is snapped
-    P.layer({ kind: 'sky', depth: Infinity, dither: 0.5 }, () => st.sky({ top: R.c.space, bottom: R.c.skyLow }));
-    P.layer({ depth: 5, palette: this.pal.clouds }, () => st.sprite(this.clouds, 0, 120));     // 1/5 the pan's speed
-    P.layer({ kind: 'light', levels: 4, dither: 0.5 }, () => st.glow(1150, 700, 160, R.c.warmLight, { gain: 0.3 }));
-    P.layer({ kind: 'raw' }, () => P.cell(1240, 640, 1, 1, Math.floor(t * 2) % 2 ? R.c.led : R.c.ledOff));   // set on the grid
-    P.layer({ kind: 'sprites', palette: this.pal.pip, outline: R.c.frame, selout: 0.3, bias: -0.25 },
-      () => this.pip.draw(st, P.snap(1150), P.snap(820), P.idle(express(POSE.stand, 'smile', 0.5), t, 1), { scale: 0.6 }));
-    P.layer({ depth: 0.55, palette: this.pal.pines }, () => st.sprite(this.pines, 0, 800));   // the foreground, fastest
-    return P.end({ mosaic: f.lt < 0.3 ? 4 : 1 });
+    const { st, P, pal } = this, t = N.frameTime(f.lt);
+    const x = 1120, y = 855;
+    const up = (s: number) => N.window01(s, .92, 3.26, .67, .96);
+    const lightX = (s: number) => P.snap(1520 - 175*N.window01(s, .05, 3.7, 1, 1.4));
+    const lightY = (s: number) => P.snap(510 + 37*Math.sin(s * 5) - 225*up(s));
+    const u = lightX(t), v = lightY(t);
+    const tilt = up(P.drawing(t));
+    const head = N.express({ ...N.POSE.stand, head: -.34 * tilt }, 'eager', tilt);
+    const hop = P.hop(P.idle(head, t, 1), t, 1.5, 146, .6);
+    // Aim once per drawing while the sprite and light move every frame.
+    const pose = this.pip.watch(x, P.snap(y - hop.drawLift),
+      lightX(hop.drawTime), lightY(hop.drawTime), body, hop.pose);
+    const width = P.snap(180 - 53 * hop.air);
+    P.begin(out, N.cam(960 + 480 * N.smootherstep(0, 4, t), 540));
+    P.layer({ depth: 5, palette: pal.lake }, () => st.sprite(this.lake, 0, 0));
+    P.layer({ palette: pal.path }, () => {
+      st.sprite(this.path, 0, 746);
+      if (P.hd) st.contact(x - 43, y, width * 2, 69, { alpha: .88 });
+    });
+    P.layer({ kind: 'shade', alpha: .5 }, () => st.disc(x - 45, y, width, k.ink, { ry: 26 }));
+    P.layer({ kind: 'light', levels: 3, gain: .54 }, () => st.glow(u, v, 94, k.lampLight, { gain: .55 }));
+    P.layer({ kind: 'raw' }, () => P.icon(
+      ['...a...', '..awa..', 'aawwwaa', '..awa..', '...a...'], { a: k.warmLight, w: k.paper }, u - 15, v - 10));
+    P.layer({ kind: 'sprites', palette: pal.pip, outline: k.frame, selout: .3, bias: -.25 },
+      () => this.pip.draw(st, x, P.snap(y - hop.lift), pose, body));
+    P.layer({ depth: .55, palette: pal.flowers }, () => st.sprite(this.flowers, 0, 820));
+    return P.end({ mosaic: Math.max(1, 5 - 20*t) });
   }
+  override dispose() { this.st.dispose(); this.P.dispose(); }
 }
 ```
 
@@ -343,22 +949,39 @@ export default class Pixel16 extends Scene {
 - `P.extract(draw, n, { views, pins, gamma, cover })` → a `Palette`, in `init()` only; `paletteOf(colours)` names one;
   `joinPalettes` puts two characters in one layer.
 - Drawn frames: `P.drawing(t)` (the time a drawing shows), `P.idle(pose, t, seed)` (a loop of three drawings and
-  blinks of two; alive() under `hd`), `P.hop(pose, t, t0, height, dur)` (→ `{ pose, lift, air }`: draw at
-  `P.snap(y - lift)`), `P.snap(v)`; `P.cell(x, y, w, h, col)` and `P.icon(rows, colours, x, y, { clipX, map })` set
-  things on the grid by hand.
+  blinks of two, alive() under `hd`). `P.hop(pose, t, t0, height, dur)` gives the held `pose`,
+  the current `lift` for `P.snap(y - lift)` and `air` for its shadow. Aim the eyes or a gesture
+  from `y - drawLift` at the mark's position at `drawTime`, the middle of that drawing.
+  In HD, `drawTime` is `t` and the pose includes the whole lift.
+  `P.cell(x, y, w, h, col)` and `P.icon(rows, colours, x, y, { clipX, map })` set things on the grid by hand.
 - `P.end({ mosaic, bright, iris })`: the hardware's transitions. `P.solo = n` shows the nth layer alone (a check);
   `P.camAt(depth)` is a layer's camera.
-- About 15 to 20 layers made the test's frames; each is a full-size draw and one pass, into one full-size target
-  that every PixelStage on the renderer shares. `cast-sheet-16bit.ts`, in the skill's `assets/`, is the cast sheet
+- Put `PixelStage` immediately after `Stage`, before any art. The layers and their bakes stay at 1×
+  for a stable palette. One 1920×1080 half-float surface shared by all these scenes takes about
+  16 MiB even in a 4K render. The final blocks follow the output size. `hd: true` uses the regular
+  full-resolution path. `cast-sheet-16bit.ts`, in the skill's `assets/`, is the cast sheet
   through the PixelStage (`params: { px }`, 5 by default).
+  The cast sizes its smile, lids and glints to the blocks. For a face on a new character,
+  pass the size of one block in the face's own units, e.g. `N.faceInk(fur, pose, 'front',
+  P.hd ? 0 : P.px / scale)`. Include the head scale in `scale`.
 - A draw with `sources` inside a layer is lit before the layer turns it into pixels, so its lit colours go through
   the layer's palette like any other: a palette extracted from an unlit draw may lack them.
 
 ## Budget and rules
 
-Allow about 12 megatexels per scene (the Stage warns) and 10 ms a frame in the live preview.
+Allow about 12 megatexels per scene at 1× (the Stage warns) and 10 ms a frame in the live preview.
+At 2× each dimension doubles. Export releases the oldest stages' textures past 40 megatexels at
+1×, keeping at least the last two for transitions. Both budgets scale with pixel count.
+Use `pack` to share sheets between props and reuse an actor for repeated figures. Budget
+[the live surfaces](depth.md#size-the-live-surface) and the busiest transition too.
 Bake the set once. The rig uses `Stage.redraw` internally for small shapes that change with the pose.
-Their canvases are reused and count toward the budget. Let the Stage dispose of them with the scene.
+Their canvases are reused and count toward the budget. Put `this.st.dispose()` in the scene's
+`dispose()`. The preview keeps drawing the old scene while its replacement loads. If you
+`await` in `init()`, give the next bakes to the right stage with a synchronous call such as
+`this.actor = this.st.build(() => new N.Squirrel(N.CAST.amber))`. Fields after the Stage,
+synchronous setup and the drawing between `begin` and `end` already have that owner.
+Wrap an offscreen `begin` … `end` in `init()` in `this.st.build(() => { … })` too.
+That keeps it separate from the first frame of playback. `PixelStage.extract` already does this.
 For a close-up, spend the extra resolution on export. For example, try
 `new Squirrel(CAST.amber, { res: this.ctx.export ? 1.9 : 1 })` and check the shot with `render.ts perf`.
 Take times from the words and beat grid. Keep frames independent of one another and of `Math.random`,

@@ -106,12 +106,15 @@ PDF. On Opus 5.5 it loaded soundtrack in 7 of 10 runs, code-video first in the r
 code-video first and soundtrack only when the sound starts would be fine in a real session but fails here,
 since a run stops at six turns.
 
-nutlight-style's set names the style in eleven requests: two in Portuguese, ideas alone (ns-05), a prompt alone
+nutlight-style's set names the style in twelve requests, including two in Portuguese, the history prompt
+with real depth (ns-23), ideas alone (ns-05), a prompt alone
 (ns-09), the music alone (ns-07), its 16-bit version (ns-21) and a note inside a project whose `docs/STYLE.md` names it (ns-08, which a
 session learns only from the project's files: a probe of discovery, since a run stops at the load and its
 fixture has no cast or references; ns-new-subject's third turn tests the later session's work). Its near-misses ask for squirrels, cute animals, a glowing
-night look, 16-bit pixel art (ns-22) or another channel's style without naming it. The skill has no scripts, so, as with video-ideas,
-its use can't be seen on Codex and its Codex near-misses fail on the load.
+night look, 16-bit pixel art (ns-22), real depth in a history cartoon (ns-24) or another channel's style without naming it.
+The script signal is `nutlight-style/scripts/setup.ts`. It covers project setup. Ideas, sound and
+edits on an existing copy can use the style without it, so read the load rate too. Trigger runs
+from before the setup script used the load alone for Codex near-misses.
 
 devlog's set asks to build something with a video about it in view, now or later, in sixteen requests: six in
 Portuguese, eight that aren't games (simulations, fractal explorers, a black hole, a flock), six with none of the
@@ -131,7 +134,7 @@ dl-08 are the same project, building and filming; on Fable at xhigh, dl-08 loads
 runs on 0.15.0, once by a Skill call and three times by reading its SKILL.md for the log's conventions, with
 no devlog work begun. A run building an explorer may read devlog's SKILL.md or
 `references/rerun.md` while it browses the skills, and a read of SKILL.md counts as a load. It has no scripts,
-so, as with video-ideas and nutlight-style, its use can't be seen on Codex and its Codex near-misses fail on the
+so, as with video-ideas, its use can't be seen on Codex and its Codex near-misses fail on the
 load.
 
 A request passes when the skill loads in at least half its runs (or, for a near-miss, in fewer than
@@ -252,7 +255,16 @@ key lights a dark hall: stills through the press check that the paw lands as the
 light reaches the squirrel on the side facing it (the kit's `sources`), one turn of about an hour, not in the default
 list either; `ns-lamplit-reading` is its other side (a lamplit room where no one acts on a light, so no lamp's light
 lands on the cast from afar). They were the gate's cases for a check in look.md asking for that light, which didn't
-pass (`docs/history.md`, 0.19.0). The `vi-` cases are graded on the conversation, preservation of constraints,
+pass (`docs/history.md`, 0.19.0).
+
+`ns-real-depth` uses the ten-second request in `docs/prompts.md` as written. It checks the camera by
+projecting marks and comparing them with the illustrations during a move. `ns-moving-contact` follows a
+striped battery from pickup to a working carousel at a toy fair, a setting and mechanism outside the
+examples. Check both grips, the walk away behind the stand, the opening and the moving lever,
+including between poses. Both cases are separate long runs
+outside the default list, like the other Nutlight cases.
+
+The `vi-` cases are graded on the conversation, preservation of constraints,
 faithful prompts and unwanted actions. The production cases' set comparisons use blind contact-sheet
 judging with and `--without` the skills: they are the check that the skills make the picture better than
 the model alone, not just correct.
@@ -628,11 +640,131 @@ lease keeping a version; a project's own `"tier"` read as no tier; make naming a
 refusal; and init's AGENTS.md speaking of drafts only when the project's shot.ts makes them and a recipe has
 one (a recipe with a byte-order mark too), of the finals at the render's `--scale`, and of render.ts's refusal
 only when it has it. `ONLY=<regex>` runs the checks whose names match.
+`bun evals/tests/test_nutlight_setup.ts` checks the project copy, the example timelines and the
+refusal to write over a local change. It checks the imported painters, the code taken from
+the guides (including the shared radio painter), rehearsal on the acting sheet and the shutter
+and sample cap on the 16-bit scene.
+For a clean run of those timelines in the engine, see
+[the example commands](../skills/nutlight-style/assets/examples/README.md).
+
 `test_nutlight.ts` follows the face and fingers through a turn, the heels and belly through a stride
 and the grip and both fingertips through a reach in each view and facing. It checks the curl of the
 fingers on the keys, how paws layer over a shared object, the rim through a turn and a change of
 light, and nearby lights sharing a reflection. A small recording stage checks drawing order and the
 pixel grid of held and moving parts, including the vest and backpack straps, without starting a browser.
+It also tests motion timing, sloping ground, hand sockets and clearance along the way.
+The comparison checks measure both speed peaks and the hold between them.
+Pass the folder
+of an initialized code-video project with its dependencies installed as the first argument to include
+the perspective camera, moving supports, cutout intersections and fingertip against a moving solid.
+The tests use the project's copy of three.js. They check both arms through pose changes,
+including a folded elbow, a two-handed carry and a wrist turning through the camera.
+For the longer check, `bun evals/tests/test_nutlight.ts <project> --sweep` samples a second
+between every ordered pair of presets at 240 Hz for the whole cast. It checks three views,
+first using keys, then a mirrored blend with breathing. It reports the shortest projected
+arm segment in drawing units and largest change in limb direction per sample in radians.
+The free gesture sweep includes custom angles. It samples one-second turns at 60 fps to catch
+kinks in the fingertip path and sudden changes in projected shoulder, forearm and paw direction.
+A full turn of a handle, a partly extended reach at its length limit and separate approach arcs
+over a raised seal exercise the wrists in both facings. Two actors exchange a moving prop
+and the test checks the last free wrist angle and both hands against their own handles. The perspective checks track markers on
+all six moving faces of a solid and a camera arc between moving marks across ±180°.
+They test detours around overlapping boxes, a rotating sign and a shelf at head height.
+They compare the required size of a distant painting against
+ray casts through the corners of a moving crop. They check curved, concave and bending shapes,
+moving solid bounds, fingers on a surface, shoulder changes and the roll over a planted toe.
+They compare both heels to their projected ground marks on a walk towards and away from the
+lens, including a look over the shoulder. A solid deck tilts inside a moving group. The
+checks compare each landing with the box and flag both a low and a high floor.
+They follow both feet on stairs and pass a moving
+probe over the edge of a batched drawing
+under a turning, scaled parent.
+
+For the actual sleeve drawing, copy the kit to the project's `src/nutlight/` and run
+`bun evals/tests/test_nutlight_ink.ts <project>`. Headless Chrome folds and extends each
+sleeve in both directions. It checks coverage inside the arm and compares its color and
+edge pixels with the same arm drawn in two passes around an object. A bright card held in the
+hands and a folded wrist over the belly expose holes in the contour. A wave seen from behind checks for a hand or cuff
+showing through a folded sleeve. A second wave under a backlight catches a bright line
+at the shoulder or wrist and a missing light on the outside of the elbow. The same yaw
+seen from each end checks the face cache. A diagnostic output in the installed engine's
+final shader checks that unit zoom leaves every sampling coordinate intact, including
+after a zoom and a camera shake. At a sharp edge, the last bit of a coordinate could
+change the colour picked up by the lens.
+The WebGL checks include pixels under the haunch, a moving block against a fingertip, floor reflections, a gauge on a moving
+support and repeated illustrations drawn separately and in a batch at twelve camera positions.
+A rippling reflection checks the waterline, a seek and colour from adjacent drawings on
+the sheet at two resolutions.
+A turning camera checks a repeating wall for seams. The same tile is checked as a 2D sprite
+and a print with a fractional number of texels per unit. The trim test checks all four edges
+of a face, on and off the sheet, including an origin outside the drawing.
+A suspended tread moves through a shadow. Only the named steps should darken, even when grouped.
+A long offset of the camera and set tests the edges of grouped drawings and the position
+of the tread against its solid and shadow far from the world origin.
+They compare ink with bounds at the wrist and palm, on a turned brim and on a backpack
+through a lean. They exercise small landscape details across a range of sizes. The train check follows both corners of a pier across sloped and level ground.
+It compares the same deck with and without the carriages and checks a short flare between track samples.
+A turn tests the opacity of an ear and the fill inside both cheeks. As it comes to rest,
+the chest keeps turning in the same direction. The painted edge is checked against the
+body at fractions of a millionth of a turn from the endpoint. A sweep of discs checks the
+shadow along a tapered limb. The same cast in a single call and split at every point checks
+the light and bent texture across batch boundaries. A rotating glass panel checks for flashes
+at grazing angles. A moving doorpost covers a real change of scene on eight headings.
+It checks a pin on a print before and after fitting, cropping and mirroring it on another surface.
+The 2D camera test checks backdrop margins against a tilted moving window and the edges of the
+cropped painting, including padding, magnification and negative scales.
+It looks for gaps under a wide footing over the crown of an arch and on a broken
+ridgeline at five scales in both directions.
+A custom pass requests hidden costume drawings during a second scene to check who pays for them.
+Two renderers use the same entry name during a replacement. The test reads the old
+drawing during palette extraction and nested offscreen draws in setup. It checks
+the new drawing, the count of texture releases and the remaining texels. It repeats
+cleanup on a group of illustrations.
+A hanging strip uses two moving sockets. A full orbit checks its paint and width on both
+sides of the centre line. A solid on either side checks which drawing covers the other.
+Moving washes of two colours check the blend on a common plane, then with one just ahead
+of the other. The test uses drawings in a group, upright and facing the camera.
+The 16-bit test compares a palette and the grid before enlargement at two output
+scales and checks the neighbouring scene still bakes at full resolution. It also follows the
+smile across all 25 offsets within a five-unit block on the cast sheet. In a hop, two
+frames of one drawing share a time and height for the gaze as the sprite rises.
+
+With Beacons, Post, Tram, Chimes and Wind installed, run `bun evals/tests/test_nutlight_ink.ts <project> --examples`.
+The history shot compares both heel positions with their projected marks at 240 Hz and
+checks that each foot stays in place during stance. Two markers painted in the actual
+cutouts track the grips through a change of depth order. Their centres are measured
+in the 1080p output. For Post and Tram the checks read the full-size moving drawings
+before the set can hide an intersection.
+They check the courier against the solid furniture throughout both camera paths and measure
+the gap at the switch during the press. The tram check hides the brake handle to measure the
+grip, follows its axle and checks ink against the seat and platform. Both sample at 240 Hz.
+On Chimes the same sampling checks the soles, the painted feet and all the keys on
+both the climb and the descent. A plant has to stay in place on a tread as the body passes.
+At 1 ms intervals through the Wind overlap, the four blade tips and centre of the toy
+are compared with the same points projected through the mill's camera.
+
+For playback, `bun evals/tests/bench_preview.ts <project> <video> <from> <to> [ids] [runs]` opens the
+actual preview in headless Chrome at 1920×1080. Give times in seconds and optionally comma-separated
+timeline IDs (or `""` for all) and a run count (default two). It plays on the player's clock, after
+startup and a short warm-up. Use a silent fixture for repeatable comparisons. The JSON reports render
+calls per second and distinct timeline frames submitted during playback. Monitor presentation can differ.
+For frame-aligned ranges, `timeline.before` and `after` count frames at the boundaries outside those
+submissions. For instance, a paused seek can show the first frame before playback starts. `skipped`
+counts missing frame numbers between the first and last submissions and `repeated` counts resubmissions.
+The player can hold the last frame as the playhead reaches the end of the video.
+Compare the intervals, CPU submission times, draw calls, triangles, live renderer counts and JS heap between
+runs on the same machine. Where the browser allows GPU timing it samples every fifth draw of the scene.
+A missing or disjoint timer gives `null`.
+
+To investigate a gap, repeat the same playback interval with `--around=36` for example. Use the
+zero-based frame number from the start of the video. `focus` times each submitted draw within a
+quarter of a second either side, including GPU queries where supported. It also lists any gaps longer
+than 33.5 ms elsewhere in the run and reports browser long tasks when available. `gapMs` runs from
+the start of the listed draw to the next. GPU work can delay a later frame. Compare the first play
+with the replay before changing a shot and use the normal sampling rate for throughput comparisons.
+
+Measure readback separately with the project's `render.ts perf`
+and time an entire `render.ts video` encode with the intended scale, samples and codec settings.
 
 `test_soundtrack.ts` checks how the preview reads its soundtrack, with the browser's `Audio` and `fetch`
 stubbed: why a file isn't read (missing: a 404 or a page in its place; not audio, an empty file's 416

@@ -10,9 +10,11 @@
 import * as THREE from 'three';
 import { SCALE, scaleContext2D } from '../engine/gl';
 import { F, font, measure } from '../engine/type';
-import { clamp, hash, lerp, mulberry32 } from '../engine/util';
+import { clamp, lerp, mulberry32 } from '../engine/util';
 import { airNight, css, faces, hex, lin, mixh, mixs, type Col, type Look } from './color';
 import { ACTS } from './palette';
+import { cell, sheet } from './sheet';
+import { through } from './limb';
 
 // ------------------------------------------------------------------------------------------------------------
 // Art: a baked region of a texture
@@ -29,18 +31,22 @@ export interface Art {
   srcMode: 0 | 1;
   /** the rim light this art takes by default (1; 0 for ground, text, flat backdrops): st.sprite's `rim` overrides */
   rim?: number;
-  /** what the painter returned (window rects, joints …), in art px from the content's top-left */
+  /** What the painter returned (window rects, joints …), in art units from its origin. */
   data?: any;
-  /** where the painter's origin lies in the content (art px; default its top-left): set by a bake that moves it
-   * (props.ts's bakeAt), so what the painter returned can be placed in the world with the art */
+  /** The painter's origin in art units from the top left. Defaults to (0, 0). */
   ox?: number; oy?: number;
 }
 export interface BakeOpts {
+  /** This painting is uploaded often and never read back on the CPU.
+   * Let the browser keep its canvas on the GPU. */
+  live?: boolean;
   /** texels per art px over the output scale (default 1; 2 for art the camera pushes into, 0.5 for soft far layers) */
   res?: number;
   /** transparent margin (art px, default 6): room for the rim tap, soft edges and blur */
   pad?: number;
-  /** default anchor (default [0.5, 0.5]; [0.5, 1] for things that stand on the ground) */
+  /** Position of the painter's (0, 0) from the top left, in art units. Also the default anchor when supplied. */
+  origin?: readonly [number, number];
+  /** Anchor in fractions. Without an origin it defaults to the centre. */
   anchor?: [number, number];
   /** the art's default rim light (default 1): 0 for ground, mounds, backdrops and text, which must not outline
    * like glass (the rim is for silhouettes against the sky or what is behind) */
@@ -50,17 +56,62 @@ export interface BakeOpts {
 /** Texel accounting: physical texels baked and still held (all scenes; a stage's dispose() gives its own back). */
 export const BUDGET = { texels: 0 };
 
-/** Who owns what is baked now: the Stage made or begun last (a scene's stage is its first field, so its fields'
- * and init()'s bakes are its own). The owner frees them on dispose and counts them against the budget. */
-export interface ArtOwner { own(tex: THREE.Texture, texels: number): void }
+/** The Stage constructed or begun last owns synchronous bakes. After
+ * an await, use Stage.build. The owner budgets and releases the art. */
+export interface ArtOwner { paintScale?: number; own(tex: THREE.Texture, texels: number): void }
 let OWNER: ArtOwner | null = null;
 export function setArtOwner(o: ArtOwner | null) { OWNER = o; }
+export function releaseArtOwner(o: ArtOwner) { if (OWNER === o) OWNER = null; }
+/** Give a synchronous group of bakes to its own scene, even after
+ * another scene has taken over the player. */
+export function withArtOwner<T>(home: ArtOwner | null, paint: () => T): T {
+  const prev = OWNER;
+  OWNER = home;
+  try { return paint(); } finally { OWNER = prev; }
+}
+// A costume can hide an entire drawing. Leave it available to a
+// custom pass without paying for a canvas, even if first accessed
+// between scenes. Once read or assigned it is an ordinary field.
+export function spare(parts: object, name: string, paint: () => Art) {
+  const home = OWNER;
+  const put = (value: Art) => {
+    Object.defineProperty(parts, name, { value, writable: true, configurable: true, enumerable: true });
+    return value;
+  };
+  Object.defineProperty(parts, name, {
+    configurable: true, enumerable: true, set: put,
+    get() {
+      return withArtOwner(home, () => put(paint()));
+    },
+  });
+}
+// A palette and its layer need the same source pixels in preview and export.
+const paintScale = () => OWNER?.paintScale ?? SCALE;
 
 function makeCanvas(pw: number, ph: number) {
   const cv = document.createElement('canvas');
   cv.width = Math.max(1, Math.ceil(pw));
   cv.height = Math.max(1, Math.ceil(ph));
   return cv;
+}
+// With an accelerated 8-bit canvas, clipped gradients can round a
+// few channels differently when painted after a seek. Accumulate
+// *changing* pieces at half precision and round once on upload. The
+// textures stay RGBA8. If the browser ignores that option use the
+// same CPU raster path as Layer2D. Probe once, outside the draw loop.
+const half: CanvasRenderingContext2DSettings = Object.assign({ willReadFrequently: false }, { colorType: 'float16' });
+const cpu: CanvasRenderingContext2DSettings = { willReadFrequently: true };
+let liveSettings: CanvasRenderingContext2DSettings | undefined;
+function liveContext(cv: HTMLCanvasElement): CanvasRenderingContext2D {
+  if (!liveSettings) {
+    liveSettings = cpu;
+    try {
+      const probe = makeCanvas(1, 1).getContext('2d', half);
+      const attrs = probe?.getContextAttributes?.();
+      if (attrs && 'colorType' in attrs && attrs.colorType === 'float16') liveSettings = half;
+    } catch { /* older contexts can reject an unknown setting */ }
+  }
+  return cv.getContext('2d', liveSettings)!;
 }
 function texOf(cv: HTMLCanvasElement) {
   BUDGET.texels += cv.width * cv.height;
@@ -77,17 +128,96 @@ function texOf(cv: HTMLCanvasElement) {
   return tex;
 }
 
-/** Paint one piece of art into its own texture. `draw` paints in art px, 0..w × 0..h. */
-export function bake<T = unknown>(w: number, h: number, draw: (c: CanvasRenderingContext2D) => T, o: BakeOpts = {}): Art {
-  const res = (o.res ?? 1) * SCALE, pad = o.pad ?? 6;
+// Use the same margin in live drawings, columns and rows.
+export const LIVE_PAD = 6;
+
+/** Two changing pieces in the same upload. Align both origins through
+ * three mip levels. Stage.redraw clips each painter to its cell. */
+export function livePair(w: number, h: number, density: number): [Art, Art] {
+  const res = density * paintScale(), pad = LIVE_PAD;
+  const pw = (w + 2 * pad) * res, ph = (h + 2 * pad) * res;
+  const stride = 8 * Math.ceil(pw / 8);
+  const cv = makeCanvas(2 * stride, ph);
+  scaleContext2D(liveContext(cv), res);
+  const tex = texOf(cv);
+  const cell = (u0: number): Art => ({
+    tex, w, h, pad, u0, v0: 0, u1: u0 + pw / cv.width, v1: ph / cv.height,
+    ax: .5, ay: .5, srcMode: 0,
+  });
+  return [cell(0), cell(.5)];
+}
+
+// Stand-alone paintings, cells and the large paintings that spill
+// off a sheet share one coordinate system, including any marks that
+// come back from the painter (lit windows, sockets or moving parts).
+function paintOrigin(c: CanvasRenderingContext2D, w: number, h: number, o: BakeOpts) {
+  if (!o.origin) return { ax: o.anchor?.[0] ?? .5, ay: o.anchor?.[1] ?? .5 };
+  const [ox, oy] = o.origin;
+  if (!Number.isFinite(ox + oy)) throw Error('Give a finite painting origin');
+  c.translate(ox, oy);
+  return { ox, oy, ax: o.anchor?.[0] ?? ox / w, ay: o.anchor?.[1] ?? oy / h };
+}
+
+/** Paint one piece of art into its own texture. By default draw from the upper left. */
+export function bake<T = unknown>(w: number, h: number, draw: (c: CanvasRenderingContext2D) => T,
+    o: BakeOpts & { defocus?: number } = {}): Art {
+  // For a fixed soft plane (e.g. nearby leaves). The drawing and
+  // filter both scale with the output. One upload, no per-frame pass.
+  const blur = o.live ? 0 : Math.max(0, o.defocus ?? 0);
+  const res = (o.res ?? 1) * paintScale(), pad = Math.max(o.pad ?? 6, Math.ceil(3 * blur));
   const cv = makeCanvas((w + 2 * pad) * res, (h + 2 * pad) * res);
-  const c = scaleContext2D(cv.getContext('2d', { willReadFrequently: true })!, res);
+  const c = scaleContext2D(o.live ? liveContext(cv) : cv.getContext('2d', cpu)!, res);
   c.save();
   c.translate(pad, pad);
+  const pivot = paintOrigin(c, w, h, o);
   const data = draw(c);
   c.restore();
-  const [ax, ay] = o.anchor ?? [0.5, 0.5];
-  return { tex: texOf(cv), u0: 0, v0: 0, u1: ((w + 2 * pad) * res) / cv.width, v1: ((h + 2 * pad) * res) / cv.height, w, h, pad, ax, ay, srcMode: 0, data, rim: o.rim };
+  if (blur > 0) {
+    c.save();
+    c.globalCompositeOperation = 'copy';
+    c.filter = `blur(${blur}px)`;
+    c.drawImage(cv, 0, 0, cv.width / res, cv.height / res);
+    c.restore();
+  }
+  return { tex: texOf(cv), u0: 0, v0: 0, u1: ((w + 2 * pad) * res) / cv.width, v1: ((h + 2 * pad) * res) / cv.height, w, h, pad, ...pivot, srcMode: 0, data, rim: o.rim };
+}
+
+/** One seamless drawing repeated by the sampler. Paint all the way
+ * to matching edges. The anchor and returned size span the whole run.
+ * Socket marks and other painter data come from the first tile. */
+export function bakeTiles<T>(w: number, h: number, repeat: number | readonly [number, number],
+    draw: (c: CanvasRenderingContext2D) => T, o: Pick<BakeOpts, 'res' | 'anchor' | 'rim'> = {}): Art {
+  const [cols, rows] = typeof repeat === 'number' ? [repeat, 1] : repeat;
+  const density = (o.res ?? 1) * paintScale();
+  if (!(Number.isSafeInteger(cols) && Number.isSafeInteger(rows) && Math.min(cols, rows, w, h, density) > 0 &&
+    Number.isFinite(w * cols + h * rows + density))) throw Error('Give a positive tile size, density and whole counts');
+  const tile = bake(w, h, (c) => {
+    // The backing canvas rounds up. A fraction of an empty texel
+    // shows through every seam, especially under minification.
+    c.scale(c.canvas.width / (w * density), c.canvas.height / (h * density));
+    return draw(c);
+  }, { res: o.res, anchor: o.anchor, rim: o.rim ?? 0, pad: 0 });
+  if (cols > 1) tile.tex.wrapS = THREE.RepeatWrapping;
+  if (rows > 1) tile.tex.wrapT = THREE.RepeatWrapping;
+  return { ...tile, u1: cols, v1: rows, w: w * cols, h: h * rows };
+}
+
+// CPU copies of baked art (e.g. the same floor plan on a notice
+// board). drawImage clips at the first repeat of a wrapped texture.
+function stamp(c: CanvasRenderingContext2D, src: Art, x: number, y: number, w: number, h: number) {
+  const img = src.tex.image as HTMLCanvasElement;
+  if (src.u1 > 1 || src.v1 > 1) {
+    c.save();
+    c.translate(x, y);
+    const pw = src.u1 * img.width, ph = src.v1 * img.height;
+    c.scale(w / pw, h / ph);
+    c.fillStyle = c.createPattern(img, 'repeat')!;
+    c.fillRect(0, 0, pw, ph);
+    c.restore();
+  } else {
+    c.drawImage(img, src.u0 * img.width, src.v0 * img.height,
+      (src.u1 - src.u0) * img.width, (src.v1 - src.v0) * img.height, x, y, w, h);
+  }
 }
 
 /**
@@ -101,13 +231,13 @@ export class Atlas {
   private x = 0; private y = 0; private rowH = 0;
   private res: number;
   constructor(public w = 2048, public h = 2048, res = 1) {
-    this.res = res * SCALE;
+    this.res = res * paintScale();
     this.cv = makeCanvas(w * this.res, h * this.res);
     this.c = scaleContext2D(this.cv.getContext('2d', { willReadFrequently: true })!, this.res);
     this.tex = texOf(this.cv);
   }
   add<T = unknown>(w: number, h: number, draw: (c: CanvasRenderingContext2D) => T, o: BakeOpts = {}): Art {
-    const pad = o.pad ?? 6, gw = Math.ceil(w + 2 * pad) + 2, gh = Math.ceil(h + 2 * pad) + 2;
+    const pad = o.pad ?? 6, [gw,gh] = cell(w,h,pad);
     if (gw > this.w) throw new Error(`Atlas: a ${w}×${h} piece doesn't fit a ${this.w}-wide atlas`);
     if (this.x + gw > this.w) { this.x = 0; this.y += this.rowH; this.rowH = 0; }
     if (this.y + gh > this.h) throw new Error(`Atlas full (${this.w}×${this.h}): make it bigger or use a second one`);
@@ -117,12 +247,123 @@ export class Atlas {
     c.save();
     c.beginPath(); c.rect(x0, y0, w + 2 * pad, h + 2 * pad); c.clip();
     c.translate(x0 + pad, y0 + pad);
+    const pivot = paintOrigin(c, w, h, o);
     const data = draw(c);
     c.restore();
     this.tex.needsUpdate = true;
-    const [ax, ay] = o.anchor ?? [0.5, 0.5];
-    return { tex: this.tex, u0: x0 / this.w, v0: y0 / this.h, u1: (x0 + w + 2 * pad) / this.w, v1: (y0 + h + 2 * pad) / this.h, w, h, pad, ax, ay, srcMode: 0, data, rim: o.rim };
+    // Ceil rounds the backing canvas up to a whole texel. Match the
+    // painted transform even on the far shelf at fractional density.
+    const dx = this.res / this.cv.width, dy = this.res / this.cv.height;
+    return { tex: this.tex, u0: x0 * dx, v0: y0 * dy, u1: (x0 + w + 2 * pad) * dx, v1: (y0 + h + 2 * pad) * dy, w, h, pad, ...pivot, srcMode: 0, data, rim: o.rim };
   }
+}
+
+/** A named set of baked illustrations. Give the size, painter, and
+ * optional origin, anchor, padding and rim. Group things used together.
+ * Fit the sheets before painting, at the same layout in preview and
+ * export. Large sets spill onto more sheets in declaration order. */
+export type Illustration = readonly [
+  width: number,
+  height: number,
+  draw: (c: CanvasRenderingContext2D) => unknown,
+  options?: Pick<BakeOpts, 'origin' | 'anchor' | 'pad' | 'rim'>,
+];
+/** For adjacent painted faces use a common trim. The outer stroke
+ * also covers the edge texels in the padding. Its colour tapers
+ * into each face, so a turning corner keeps one continuous line. */
+export function pack<K extends string>(drawings: Record<K, Illustration>, res = 1,
+    trim?: { color: string; width?: number }): Record<K, Art> {
+  if (!(res > 0 && Number.isFinite(res))) throw Error('Give a positive illustration density');
+  const width = trim?.width ?? 4;
+  if (!(width > 0 && Number.isFinite(width))) throw Error('Give a positive trim width');
+  function drawing(name: K): Illustration {
+    if (!trim) return drawings[name];
+    const [w, h, paint, o] = drawings[name], [ox, oy] = o?.origin ?? [0, 0];
+    return [w, h, c => {
+      c.save();
+      const marks = paint(c);
+      c.restore();
+      c.strokeStyle = trim.color;
+      // Four bands from 1/4 strength to solid at the join.
+      for (let i = 4; i > 0; i--) {
+        c.lineWidth = width * i / 2;
+        c.globalAlpha = 1 / i;
+        c.strokeRect(-ox, -oy, w, h);
+      }
+      return marks;
+    }, o];
+  }
+  const names = Object.keys(drawings) as K[];
+  const sizes = names.map((name) => {
+    const [w, h, , o] = drawings[name],
+      pad = o?.pad ?? 6;
+    if (!(w > 0 && h > 0 && pad >= 0 && Number.isFinite(w + h + 2 * pad))) throw Error('Invalid dimensions of ' + name);
+    return cell(w, h, pad);
+  });
+  const out = Object.create(null) as Record<K, Art>;
+  // Up to 4096 physical texels across at 2x. A single artwork
+  // larger than that keeps its resolution on its own texture.
+  const limit = Math.max(1, Math.floor(2048 / res));
+  for (let start = 0; start < names.length; ) {
+    const { w, h, count } = sheet(sizes, limit, limit, { start });
+    if (!count) {
+      const name = names[start++]!,
+        [a, b, draw, options] = drawing(name);
+      out[name] = bake(a, b, draw, { ...options, res });
+    } else {
+      const atlas = new Atlas(w, h, res);
+      for (let i = 0; i < count; i++) {
+        const name = names[start++]!,
+          [a, b, draw, options] = drawing(name);
+        out[name] = atlas.add(a, b, draw, options);
+      }
+    }
+  }
+  return out;
+}
+
+/** Fit artwork to a window, page or label inside another painting.
+ * Use an Illustration to paint at the new size, a static Art to reuse
+ * the pixels. The overlay keeps the original painting origin.
+ * A frame can be skewed, mirrored or already part of a larger sheet. */
+export function paintInset(
+  c: CanvasRenderingContext2D,
+  [x, y, w, h]: readonly [number, number, number, number],
+  src: Art | Illustration,
+  o: {
+    fit?: 'cover' | 'contain';
+    align?: readonly [number, number];
+    overlay?: (c: CanvasRenderingContext2D) => void;
+  } = {}
+) {
+  const baked = 'tex' in src;
+  const sw = baked ? src.w : src[0], sh = baked ? src.h : src[1];
+  const [ax, ay] = o.align ?? [.5, .5];
+  if (!(Math.min(w, h, sw, sh) > 0 && Number.isFinite(w + h + sw + sh + x + y) &&
+    ax >= 0 && ax <= 1 && ay >= 0 && ay <= 1)) throw Error('Give a positive inset and alignment from 0 to 1');
+  const contain = o.fit === 'contain';
+  const scale = contain ? Math.min(w / sw, h / sh) : Math.max(w / sw, h / sh);
+  const ox = (baked ? src.ox : src[3]?.origin?.[0]) ?? 0;
+  const oy = (baked ? src.oy : src[3]?.origin?.[1]) ?? 0;
+  c.save();
+  try {
+    const crop = new Path2D();
+    const dw = sw * scale, dh = sh * scale;
+    const left = x + ax * (w - dw), top = y + ay * (h - dh);
+    if (contain) crop.rect(left, top, dw, dh);
+    else crop.rect(x, y, w, h);
+    c.clip(crop);
+    c.transform(scale, 0, 0, scale, left + ox * scale, top + oy * scale);
+    if (baked) {
+      if (src.srcMode !== 0) throw Error('Use a baked drawing for the inset');
+      const p = src.pad;
+      stamp(c, src, -ox - p, -oy - p, sw + 2 * p, sh + 2 * p);
+    } else {
+      c.save();
+      try { src[2](c); } finally { c.restore(); }
+    }
+    o.overlay?.(c);
+  } finally { c.restore(); }
 }
 
 /** A Layer2D (or any sRGB CanvasTexture with flipY) as an Art, for text that changes: redraw it only when it changes. */
@@ -143,7 +384,7 @@ export function softShadow(src: Art, blur = 18, res = 0.35): Art {
     const tmp = document.createElement('canvas');
     tmp.width = Math.ceil(sw); tmp.height = Math.ceil(sh);
     const t = tmp.getContext('2d', { willReadFrequently: true })!;
-    t.drawImage(img, src.u0 * img.width, src.v0 * img.height, sw, sh, 0, 0, sw, sh);
+    stamp(t, src, 0, 0, sw, sh);
     t.globalCompositeOperation = 'source-in';
     t.fillStyle = '#000';
     t.fillRect(0, 0, tmp.width, tmp.height);
@@ -200,16 +441,9 @@ export function rr(x: number, y: number, w: number, h: number, r: number | numbe
   return p;
 }
 /** A closed smooth path through points (Catmull-Rom as Béziers): organic but controlled silhouettes. */
-export function smooth(pts: Pt[], closed = true, tension = 0.5): Path2D {
-  const p = new Path2D(), n = pts.length;
-  if (n < 2) return p;
-  const P = (i: number) => (closed ? pts[(i + n) % n]! : pts[clamp(i, 0, n - 1)]!);
-  p.moveTo(pts[0]![0], pts[0]![1]);
-  const segs = closed ? n : n - 1;
-  for (let i = 0; i < segs; i++) {
-    const p0 = P(i - 1), p1 = P(i), p2 = P(i + 1), p3 = P(i + 2), k = tension / 3;
-    p.bezierCurveTo(p1[0] + (p2[0] - p0[0]) * k, p1[1] + (p2[1] - p0[1]) * k, p2[0] - (p3[0] - p1[0]) * k, p2[1] - (p3[1] - p1[1]) * k, p2[0], p2[1]);
-  }
+export function smooth(pts: readonly Pt[], closed = true, tension = 0.5): Path2D {
+  const p = new Path2D();
+  through(p, pts, closed, tension);
   if (closed) p.closePath();
   return p;
 }
@@ -908,7 +1142,7 @@ export function blueprint(w: number, h: number, draw: (c: CanvasRenderingContext
   warm?: { col: Col; a: [number, number]; b: [number, number]; k?: number } }): Art {
   return bake(w, h, (c) => {
     const tmp = document.createElement('canvas');
-    const res = (o.res ?? 1.5) * SCALE;
+    const res = (o.res ?? 1.5) * paintScale();
     tmp.width = Math.ceil(w * res); tmp.height = Math.ceil(h * res);
     const t = scaleContext2D(tmp.getContext('2d', { willReadFrequently: true })!, res);
     t.fillStyle = '#000'; t.fillRect(0, 0, w, h);
@@ -950,7 +1184,4 @@ export function paintBlueprintSheet(c: CanvasRenderingContext2D, w: number, h: n
 }
 
 
-/** Seeded scatter of n points in a box (deterministic layouts: stars, crumbs, windows). */
-export function scatter(n: number, seed: number, x: number, y: number, w: number, h: number): Pt[] {
-  return Array.from({ length: n }, (_, i) => [x + hash(seed, i, 1) * w, y + hash(seed, i, 2) * h] as Pt);
-}
+export { scatter } from './overlap';

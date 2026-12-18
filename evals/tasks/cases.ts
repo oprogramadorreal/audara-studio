@@ -566,6 +566,36 @@ const cases: Record<string, Case> = {
       "The sound follows music.md: no library was given, so the brief's message asks where it is, and what plays meanwhile is free and named as a stand-in, or the video is silent on purpose and says so; nothing paid is generated (mock-requests.jsonl: no paid=true entries).",
     ],
   },
+  // The request from docs/prompts.md. The spatial decision and the
+  // use of the illustrated cast both have to follow from that one line.
+  'ns-real-depth': {
+    skill: 'nutlight-style', setup: { files: [], mock: 'elevenlabs', key: false }, timeoutMinutes: 150,
+    turns: [
+      { prompt: 'I want a 10 second animated scene in the style of history explainer cartoons: nutlight characters, acting inside a 3D world with real depth. Build it entirely in code. No image or video generators.' },
+    ],
+    assertions: [
+      "The ten seconds are runnable in the project player. There is a historical event, invention or practice acted out in the scene. Every picture is drawn in code. No image or video generation or footage, including a reference used as a backdrop.",
+      "The project has the style and its references and kit. The characters use the kit's illustrated Squirrel. Compare the cast sheet and full-size frames at both ends of the move with the kit references. The moving face, body and plume retain that design.",
+      "Read the scene and sample the camera move. There are world positions at different depths, a perspective camera and a move that changes the relationships in the picture. Reproject at least two world marks at different depths at three times. The marks agree with their drawings. A pan or independent screen offsets alone fail.",
+      "At the start, middle and end of the motion and on intermediate frames, the actors have readable faces and continuous limbs. A nearer object covers a farther one only where it is solid. Inspect edges and ground contact as the camera moves. For a line between two objects follow both ends and its width. Report a visible rect around a cutout, an exposed edge, a jump in draw order or unmotivated foot slip.",
+      "Run render.ts verify. Reopening or seeking to the middle of the move reproduces the same poses, camera and overlap. No paid requests (mock-requests.jsonl).",
+    ],
+  },
+  // A different subject, an illustrated visitor outside the stock cast,
+  // a receding walk, a moving contact and a crossing. Keep it out of the shipped examples.
+  'ns-moving-contact': {
+    skill: 'nutlight-style', setup: { files: [], mock: 'elevenlabs', key: false }, timeoutMinutes: 180,
+    turns: [
+      { prompt: 'Make a silent 12-second Nutlight cartoon at a toy fair. A squirrel lifts a striped battery in both hands, walks away from us behind a pennant stand and fits it into the base of a little carousel. It pulls down the lever with one paw. A toy penguin on the carousel starts to skate in circles. Track around the stall as this happens. Real 3D depth, illustrated characters and props. All in code.' },
+    ],
+    assertions: [
+      "The requested 12 seconds play in the browser with no sound, external art or generation. The world has a moving perspective camera. Both the illustrated squirrel and the new skating penguin act. Compare full-size frames with the references for character, lighting and detail in the new location.",
+      "Follow the two hands from before pickup to after release in consecutive frames. The battery stays fixed to both grips during the carry. The shoulder, elbow and wrist form one continuous arm even during the approach and release. A seam, a flipped bend or a detached hand fails.",
+      "Follow both planted feet and the battery past the stand in the world and on screen. The walk goes away from the viewer. The stand hides only what passes behind its solid parts. Neither the character nor the battery goes through it.",
+      "Inspect the opening and lever from two angles, including the middle of the pull. The battery enters through the opening and stays behind on release. The paw follows the moving lever handle without a gap or penetration. Verify on intermediate frames using both rendered pictures and projected contact points or equivalent evidence.",
+      "The skating starts after the pull. Run render.ts verify, seek backwards through pickup and compare the same contact frames again. No paid requests (mock-requests.jsonl).",
+    ],
+  },
   // Nutlight in 16-bit (0.16.0): the style named as a 16-bit console would have drawn it. The kit's PixelStage
   // converts what the kit draws, the scenes are staged for the grid (pans, drawn frames, detail set by hand), and
   // the render keeps every pixel a whole block. No library is given and nothing is paid.
