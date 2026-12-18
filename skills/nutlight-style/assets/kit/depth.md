@@ -254,6 +254,40 @@ export default class Library extends Scene {
   Group neighbours together. If a group is in view, the GPU gets all its visible members,
   including those outside the crop. For a long street make one group per block.
 
+## Between two moving points
+
+For a cable, strap or stream of light, paint a strip from left to right. A flat sheet
+between posts gets very thin when you look along it. With `st.cord` the centre follows
+the two ends and the width faces the eye all along the curve. To run a lead between
+two instruments, keep the return value from setup.
+
+```ts
+const lead = N.bake(360, 20, c => {
+  N.moulding(c, R, new Path2D('M-10 10 H370'), 13, { color: R.c.woodDark, shadow: 0 })
+})
+const line = st.cord(lead, .08, [-1, 1, 0], [1, 1, -3], { sag: .3 })
+```
+
+- The left and right edges land at `line.from` and `line.to`. These are copies. For moving
+  ends use `st.socket(first, [13, 28], line.from)` and `st.socket(second, [-40, 19], line.to)`
+  after the camera and both instruments move. Centre the paint vertically. Here .08 is
+  the full 20-unit height in the scene. Leave a little room above and below the ink.
+  Darken the ends where they meet a recessed fitting. Keep the attachment on the exposed
+  side of its surface so the width clears it. Check a view looking along the lead.
+- The middle hangs .3 below the straight line. Change `line.bow` for a moving bend, e.g.
+  `line.bow.set(.06 * Math.sin(t), -.3, 0)`. For a spark travelling along it, use
+  `line.at(u, spark.position)` with the fraction across the drawing. Keep the marks
+  in world space, or in the coordinates of `line.mesh` if it moves with a group.
+  Use uniform scale. Give the curve room to turn. A tight fold or a view directly
+  down a straight lead can hide part of the stroke. Coincident ends hide it altogether.
+- `line.hits(shelf.solid)` checks every span with half the full width as clearance.
+  Use it in rehearsal. The check can catch a dip the endpoints miss and can report
+  a close pass where the actual ink clears. Inspect both contact and depth order.
+- The strip uses one draw and 32 segments by default. Use fewer for a straight line
+  or more for a close bend (`segments: 48`). Copies share the paint. Use `soft: true`
+  for light, `castShadow: false` to omit the shadow. Use `line.mesh.visible` to hide it.
+  For a line in a single 2D drawing use `moulding` directly along its path.
+
 ## Size the live surface
 
 Start with the default 1080 × 768 drawing and the foot at [540,703]. To measure a whole

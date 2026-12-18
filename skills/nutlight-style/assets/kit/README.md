@@ -7,6 +7,7 @@ to draw them. Derive every frame from time so the player can seek to any moment.
 - **Layered 2D.** Start with [a scene](#a-scene) below. Stage draws in a 1920 × 1080 picture.
 - **Real depth.** [Place those drawings in XYZ](depth.md) with DepthStage. The walking scene
   there includes a camera move, planted steps, foreground occlusion, shadow and reflection.
+  [Join two moving points](depth.md#between-two-moving-points) with a painted cable or strap.
 - **New subjects.** [Build your own scenery, props and characters](making.md) with the kit's
   materials, faces and live curves. See [props and structures](#props-and-structures-propsts-structurests-instrumentsts)
   for backgrounds, interiors, lighting, plants and displays.

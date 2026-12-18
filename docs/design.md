@@ -905,6 +905,10 @@ the user's own library. They wanted it repeatable without a session reading the 
   each join. The painting fills a whole number of texels even at a fractional scale.
   For a short row with visible ends, one wider painting keeps soft edges and lets the
   details vary from bay to bay.
+  A rope painted between posts came to a point when the camera passed near one end.
+  Turning the whole drawing to face the viewer would pull it off the posts. Instead
+  each narrow span turns about the line between the marks. The same centre line can
+  carry a travelling light or test the dip against a solid.
 - **Touch and clearance.** A hand may meet a projected mark and still be a metre from it. A moving
   card can align its plane with the actual mark and solve the arm in that plane. A finger can also
   clear a switch at both ends of a reach and go through it halfway. A surface normal checks the

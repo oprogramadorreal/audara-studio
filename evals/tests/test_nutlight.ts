@@ -3404,7 +3404,7 @@ if (project) {
   card.dispose();
   assert.equal(parent.children.length, 0);
   assert.equal(freed,1);
-  for (const f of ['mirror.ts','lamp.ts']) await Bun.write(path.join(dir,'kit',f),Bun.file(path.join(kit,f)));
+  for (const f of ['mirror.ts','lamp.ts','cord.ts']) await Bun.write(path.join(dir,'kit',f),Bun.file(path.join(kit,f)));
   const depth=path.join(dir,'kit/depth.ts');
   await Bun.write(depth,Bun.file(path.join(kit,'depth.ts')));
   const { DepthStage }=await import(depth);
@@ -3605,6 +3605,57 @@ if (project) {
   stage.view([0, 1, 6], [0, 1, 0]);
   const tower=stage.place(art,4,[1,0,3]);
   const flag=stage.place(art,1,[1,2,3],{facing:'camera'});
+  {
+    const a = [-2, 0, 0], b = new T.Vector3(2, 0, 0);
+    assert.throws(() => stage.cord(art, 0, a, b), /width/);
+    assert.throws(() => stage.cord(art, .12, a, b, { segments: 2.5 }), /segments/);
+    assert.throws(() => stage.cord(art, .12, a, b, { sag: Infinity }), /sag/);
+    const line = stage.cord(art, .12, a, b, { sag: .8, segments: 8 });
+    b.y = 1;
+    assert.deepEqual(line.at(1).toArray(), [2, 0, 0]);
+    close(line.at(.5).y, -.8);
+    // Midway between the first two pairs of vertices. A weight riding
+    // on the smooth parabola would sink below the painted line.
+    close(line.at(.0625).y, -.175);
+    const post = new Solid([-.04, -.2, -.1], [.04, .1, .1]);
+    assert.equal(line.hits(post), false);
+    line.bow.y = -.27;
+    assert.equal(line.hits(post), false); // keep the full width clear
+    line.bow.y = -.25;
+    assert.equal(line.hits(post), true);
+    const pivot = new T.Group();
+    stage.world.add(pivot);
+    pivot.add(line.mesh);
+    pivot.position.set(5, .5, -3);
+    pivot.rotation.y = .91;
+    pivot.scale.setScalar(2);
+    assert.equal(line.hits(post), false);
+    assert.equal(line.hits(post.follow(pivot)), true);
+    const g = line.mesh.geometry;
+    const v = g.getAttribute('position');
+    for (let i = 0; i < 241; i++) {
+      const t = (i * 37 % 241) / 240;
+      stage.view([4 * Math.cos(t * 6), 4, 5 * Math.sin(t * 6)], [0, 0, 0]);
+      line.to.set(2, t, .1 * t);
+      line.bow.set(.13 * t, -.43, .25 - t * .5);
+      line.update(stage.eye);
+      assert.equal(g.drawRange.count, 48);
+      for (let j = 0; j <= 8; j++) {
+        const top = new T.Vector3().fromBufferAttribute(v, j);
+        const bottom = new T.Vector3().fromBufferAttribute(v, j + 9);
+        close(top.distanceTo(bottom), line.width);
+        assert.ok(g.boundingSphere.containsPoint(top) && g.boundingSphere.containsPoint(bottom));
+        close(top.lerp(bottom, .5).distanceTo(line.at(j / 8)), 0);
+      }
+    }
+    line.to.copy(line.from);
+    line.update(stage.eye);
+    assert.equal(g.drawRange.count, 0);
+    assert.deepEqual(line.at(.5).toArray(), a);
+    assert.equal(line.hits(post), false);
+    stage.world.remove(pivot);
+    stage.view([0, 1, 6], [0, 1, 0]);
+  }
   {
     // Both ends of a branch can be outside the frame with the
     // middle still visible. Follow the actual paint, excluding pad.

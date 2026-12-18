@@ -377,6 +377,8 @@ outline with area in the view. For a thick sign add a solid for its edge.
   For a bending sprite pass `N.spriteSpace(art,x,y,opts)` in place of the Attachment.
   Use the same uncropped art, anchor, transform and bend options. Offsets start at the pivot.
 - `wall.hits(a,b,radius)` checks a segment. `wall.limit(a,b,radius)` returns its clear fraction.
+  For a [hanging cord](depth.md#between-two-moving-points), `line.hits(wall)` checks the spans
+  between its moving ends, including the dip in the middle and room for its width.
   Corners with radius are conservative. For a whole path use `wall.blocks(path,radius,level)`
   (XY, or XZ at the given height). At setup `N.scatter(n,seed,x,y,w,h,{radius,avoid})`
   distributes items away from named strokes or outlines. It may return fewer when space is tight.

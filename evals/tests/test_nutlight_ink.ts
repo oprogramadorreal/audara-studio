@@ -1117,6 +1117,80 @@ try {
       renderer.dispose();
     }
   });
+  // A strip in a sheet keeps its painted width when the eye crosses
+  // the plane of the hanging line. The two sockets move separately.
+  await page.evaluate(async () => {
+    const T = await import('/@id/three');
+    const N = await import('/src/nutlight/index.ts');
+    const renderer = new T.WebGLRenderer();
+    renderer.autoClear = false;
+    const out = new T.WebGLRenderTarget(512, 288);
+    const st = new N.DepthStage({ renderer, W: 1920, H: 1080, params: {}, id: 'cord' }, N.rig('city'));
+    let released = 0;
+    try {
+      const art = N.pack({
+        end: [64, 32, c => { c.fillStyle = '#ff0000'; c.fillRect(0, 0, 64, 32); }],
+        line: [256, 24, c => {
+          c.fillStyle = '#00ff00'; c.fillRect(0, 0, 128, 24);
+          c.fillStyle = '#0000ff'; c.fillRect(128, 0, 128, 24);
+        }],
+      });
+      const a = st.place(art.end, .2, [-1, 0, 0]), b = st.place(art.end, .2, [1, 0, 0]);
+      const line = st.cord(art.line, .32, [0, 0, 0], [0, 0, 0], { sag: .17 });
+      const g = line.mesh.geometry;
+      if (a.material !== line.mesh.material) throw Error('No shared paint for cord');
+      g.addEventListener('dispose', () => released++);
+      const bytes = new Uint8Array(out.width * out.height * 4);
+      const draw = () => {
+        st.begin(out);
+        st.clear('#000000');
+        st.show();
+        st.end();
+        renderer.readRenderTargetPixels(out, 0, 0, out.width, out.height, bytes);
+      };
+      for (let i = 0; i < 96; i++) {
+        const t = i * Math.PI / 48;
+        st.view([6 * Math.cos(t), 4, 6 * Math.sin(t)], [0, 0, 0]);
+        a.position.set(-1.6, .1 * Math.sin(4*t), -.4 - .27 * Math.sin(t));
+        b.position.set(1.6, .1 * Math.cos(2*t), .4 - .24 * Math.cos(t));
+        st.socket(a, [0, 0], line.from);
+        st.socket(b, [0, 0], line.to);
+        draw();
+        for (const u of [.1, .3, .47, .62, .9]) {
+          const at = line.at(u);
+          const along = line.at(u + .01).sub(line.at(u - .01));
+          const side = st.eye.position.clone().sub(at).cross(along).normalize();
+          for (const r of [-.77, -.32, 0, .32, .77]) {
+            const p = at.clone().addScaledVector(side, r * line.width).project(st.eye);
+            const j = 4 * (Math.floor((p.x+1)*256) + Math.floor((p.y+1)*144)*512);
+            const ink = bytes[j + (u < .5 ? 1 : 2)];
+            if (bytes[j] > 5 || !(Math.abs(r) < .5 ? ink > 245 : ink < 5))
+              throw Error('Cord width or ink changed at ' + [i, u, r, bytes.slice(j, j + 3)]);
+          }
+        }
+      }
+      // The same stroke can pass behind or in front of a real support.
+      st.view([0, 0, 6], [0, 0, 0]);
+      const block = st.support([.5, 1, .25], [0, -.5, 1], { front: art.end });
+      line.from.set(-1.5, 0, -.3);
+      line.to.set(1.5, 0, .3);
+      line.bow.set(0, 0, 0);
+      const k = 4 * (512 * 144 + 251);
+      block.position.z = 0;
+      if (!line.hits(block.solid)) throw Error('Missed a block across the cord');
+      for (const z of [1, -1, 1]) {
+        block.position.z = z;
+        if (line.hits(block.solid)) throw Error('Apparent overlap is clear in space');
+        draw();
+        if (bytes[k + (z > 0 ? 0 : 1)] < 245) throw Error('Cord depth');
+      }
+    } finally {
+      st.dispose();
+      out.dispose();
+      renderer.dispose();
+    }
+    if (released !== 1) throw Error('Cord release count ' + released);
+  });
   // Tint premultiplied ink and its reflection. Even through dense
   // red air, half the blue backdrop should survive a half-covered card.
   await page.evaluate(async () => {

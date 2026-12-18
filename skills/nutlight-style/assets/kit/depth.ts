@@ -8,6 +8,7 @@ import type { Col } from './color';
 import type { SqDrawOpts } from './squirrel';
 import { bake, BUDGET, type Art, type Pt } from './art';
 import { Cutout, type CutoutOptions } from './cutout';
+import { Cord, type CordOptions } from './cord';
 import type { DrawingPlane } from './overlap';
 import { Mirror, type MirrorOptions } from './mirror';
 import { Attachment, Solid } from './contact';
@@ -450,6 +451,7 @@ export class DepthStage extends Stage {
   readonly world = new THREE.Scene();
   readonly eye = new THREE.PerspectiveCamera(34, this.ctx.W / this.ctx.H, 0.03, 300);
   private mirrors: Mirror[] = [];
+  private cords: Cord[] = [];
   private skies = new Map<Piece, Span>();
   private baked = new WeakSet<THREE.Material>();
   private upright: THREE.Object3D[] = [];
@@ -582,6 +584,16 @@ export class DepthStage extends Stage {
     return { direction, on };
   }
 
+  /** Paint a horizontal stroke once. Move its two ends in XYZ.
+   * Width is the full height of the drawing in scene units. */
+  cord(art: Art, width: number, from: Position, to: Position, o: CordOptions = {}) {
+    const cord = new Cord(art, this.paintOf(art, !!o.soft), width, o);
+    setPoint(cord.from, from);
+    setPoint(cord.to, to);
+    this.cords.push(cord);
+    this.world.add(cord.mesh);
+    return cord;
+  }
   /** Static or moving Art. Repeating an Art shares its geometry, paint
    * and texture. Width excludes transparent padding, includes the drawing. */
   place(art: Art, width: number, at: Position, o: PlaceOptions = {}) {
@@ -1192,6 +1204,7 @@ export class DepthStage extends Stage {
     const r = this.ctx.renderer,
       shadows = r.shadowMap.enabled;
     this.eye.updateWorldMatrix(true, false);
+    for (const cord of this.cords) if (cord.mesh.visible) cord.update(this.eye);
     this.paperOrder.set(this.eye, this.sightHeight, this.singles);
     for (const batch of this.batches) batch.update(this.world, this.paperOrder, this.eye);
     for (const group of this.supportGroups) group.update(this.world, this.eye);
@@ -1210,6 +1223,7 @@ export class DepthStage extends Stage {
     if (this.disposed) return;
     for (const batch of this.batches) for (const { mesh } of batch.bands) mesh.dispose();
     for (const mirror of this.mirrors) mirror.dispose();
+    for (const cord of this.cords) cord.mesh.geometry.dispose();
     for (const card of this.cards) card.dispose(false);
     for (const g of this.pieces.values()) g.dispose();
     for (const sky of this.skies.keys()) {
