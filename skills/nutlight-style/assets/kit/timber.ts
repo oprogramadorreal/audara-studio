@@ -133,6 +133,7 @@ export function paintGable(c: C2, R: Rig, w: number, rise: number, o: GableOptio
   const [bx, by] = o.back ?? [-0.289 * w, -0.234 * rise],
     span = Math.hypot(bx, by);
   const base = o.beam ?? k.beam;
+  const courses = (len: number) => Math.max(2, Math.min(56, Math.round(len / (th * 1.28))));
   const point = (to: Pt, t: number): Pt => [lerp(peak[0], to[0], t), lerp(peak[1], to[1], t)];
   const beam = (a: Pt, b: Pt, n: number, post = false) =>
     paintBeam(c, R, a, b, th * n, { base, seed: seed + 17 * a[0] + b[0], pins: post });
@@ -145,21 +146,21 @@ export function paintGable(c: C2, R: Rig, w: number, rise: number, o: GableOptio
     c.transform(bx / span, by / span, dx / len, dy / len, peak[0], peak[1]);
     const fill = o.roof ?? k.roof,
       light = o.sky ?? mixs(fill, k.skyMid, 0.43);
-    const rows = Math.max(2, Math.min(56, Math.round(len / th))),
-      cols = Math.max(2, Math.min(45, Math.round(span / (1.98 * th))));
+    const rows = courses(len),
+      cols = Math.max(2, Math.min(45, Math.round(span / (2.71 * th))));
     paving(c, R, [0, 0, span, len], fill, {
       cols,
       rows,
       gap: th * 0.04,
-      edge: th * 0.052,
+      edge: th * 0.045,
       light,
       round: th * 0.035,
       seed,
-      variation: 0.19,
+      variation: 0.26,
     });
     // A shadow where one course laps the next.
-    c.fillStyle = css(k.roofEdge, 0.44);
-    for (let i = 1; i < rows; i++) c.fillRect(0, (len * i) / rows, span, (0.1 * len) / rows);
+    c.fillStyle = css(k.roofEdge, 0.85);
+    for (let i = 1; i < rows; i++) c.fillRect(0, (len * i) / rows, span, (0.21 * len) / rows);
     c.fillStyle = css(k.roofEdge, 0.71);
     c.fillRect(0, 0, span, th * 0.25);
     c.fillStyle = css(light, 0.57);
@@ -206,10 +207,29 @@ export function paintGable(c: C2, R: Rig, w: number, rise: number, o: GableOptio
   }
   c.restore();
   const roof = o.roof ?? k.roof;
-  c.fillStyle = roof;
-  c.fill(band(0.22, 0.81));
   c.fillStyle = k.roofEdge;
-  c.fill(band(0.2, 0.32));
-  c.fillStyle = css(o.sky ?? mixs(roof, k.skyMid, 0.47), 0.66);
-  c.fill(band(0.72, 0.81));
+  c.fill(band(0.2, 0.69));
+  c.fillStyle = roof;
+  c.fill(band(0.32, 0.57));
+  // From the end each slate is a wedge. Its thin lip catches
+  // light above the next course even on the far side of a ridge.
+  const sky = o.sky ?? mixs(roof, k.skyMid, 0.47);
+  const glint = css(sky, 0.74);
+  for (const s of [a, b]) {
+    const n = courses(s.len);
+    const tip = (t: number, k: number): Pt => {
+      const p = step(peak, joint, k), e = step(s.e, s.n, k);
+      return [lerp(p[0], e[0], t), lerp(p[1], e[1], t)];
+    };
+    const rnd = mulberry32(seed + n);
+    for (let i = n - 1; i >= 0; i--) {
+      const start = i / n, end = (i + 1) / n;
+      c.fillStyle = mixs(roof, sky, 0.19 * rnd());
+      c.fill(polyPath([tip(start, 0.37), tip(start, 0.66), tip(end, 0.81), tip(end, 0.48)]));
+      c.fillStyle = glint;
+      c.fill(polyPath([tip(start, 0.66), tip(end, 0.81), tip(end, 0.745), tip(start, 0.602)]));
+      c.fillStyle = k.roofEdge;
+      c.fill(polyPath([tip(start, 0.37), tip(end, 0.48), tip(end, 0.31), tip(start, 0.31)]));
+    }
+  }
 }

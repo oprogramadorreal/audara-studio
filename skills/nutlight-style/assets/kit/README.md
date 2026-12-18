@@ -525,6 +525,15 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   The clump fits the width and
   height even for a tall planter. For a single leaf, `paintLeaf` accepts `fit: [left, top, w, h]`
   to keep the whole curve in a box around its stalk. `paintBough` fills a top corner.
+- For a trailing pot, ivy around an opening or a shoot behind a railing, give the vine a path
+  from root to bud. Bake it with its support. Leave 1.2 times `size` around the path for leaves.
+  The same `seed` keeps the leaves in place as the light changes. `size` sets leaf length.
+  `pairs` overrides the count along the stem. A `tip` of 0 is pointed, 1 rounded.
+
+  ```ts
+  const stem = N.Path.through([{x:34,y:41}, {x:102,y:73}, {x:91,y:211}]);
+  N.paintVine(c, R, stem, {size:22, seed:12, edge:R.c.leafLit, light:[1,-.4]});
+  ```
   In `paintCloud` and `paintCloudBank`, `edge` from 0 to 1 sharpens the light on high lobes.
 - Nature: `paintBushes` (hold `seed` across changes in `light` and `litK` to keep the same foliage, `blades` sets the share of long blades up close), `paintPines`, `paintLeaf` (`bow` curves it, `tip` rounds
   its point, `edge` a lit edge; a vein with `rib`), `paintPottedPlant`, `paintSmallPlant` (for ivy use
@@ -637,6 +646,7 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   `c.clip(gable(420,140,roof).cut(240))`, paint the room up to the peak, then restore the context
   and draw `paintGable(c,R,420,140,roof)`. Save the context before clipping. For a canopy omit the wall
   and use `truss:false` for an open front. `sky` sets the light on the tiles separately from the lamp inside.
+  Each row overlaps the one below it. Its lit edge stays visible on the gable even with `back:[0,0]`.
 - Live things (`live.ts`): `StarField` (every star twinkles, a few sparkle; fine dust between them), `Counter` (a rolling counter),
   `drawSun`, `drawMoon`, `flare`, `fadeIn`, `corner` (a safe-area corner for a small overlay).
 - Helpers: `bakeAt`, `ell`, `lgrad`, `rgrad`, `smooth`, `rr`, `polyPath`, `label`.

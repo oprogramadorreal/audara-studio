@@ -636,6 +636,37 @@ try {
       N.paintBeam(c,R,[178,89],[0,89],13,{pins:true});
       if(px(80,7)<242 || px(80,89)<242 || px(-4,89) || px(182,89)) throw Error('beam past end');
     }
+    // The projecting edges still read with only the gable end
+    // visible. Changing the sky lights both slopes. Leave the
+    // opening, wood and outside contour in place.
+    for (const drop of [-16, 28]) {
+      const end = (sky) => {
+        c.resetTransform();
+        c.clearRect(0, 0, 300, 288);
+        c.translate(26, 159);
+        const g = N.gable(248, 96, {drop});
+        N.paintGable(c, R, 248, 96, {sky, drop, back:[0,0], thickness:18, truss:false});
+        const pixels = c.getImageData(0, 0, 300, 288).data;
+        for (const e of [g.left, g.right]) {
+          const down = Math.atan2(e[1]-g.peak[1], e[0]-g.peak[0]);
+          const offset = Math.sign(e[0]-g.peak[0]) * 10;
+          for (let i = 2; i < 29; i++) {
+            const x = 26 + N.lerp(g.peak[0],e[0],i/30) + offset * Math.sin(down);
+            const y = 159 + N.lerp(g.peak[1],e[1],i/30) - offset * Math.cos(down);
+            if (pixels[(Math.floor(y)*300+Math.floor(x))*4+3] < 230)
+              throw Error('open tile end at ' + [x,y,drop]);
+          }
+        }
+        return pixels;
+      };
+      const night = end('#010617'), day = end('#FFEE99');
+      const lit = [0,0];
+      for (let i = 0; i < day.length; i += 4) {
+        if (night[i+3] !== day[i+3]) throw Error('roof moved with the light');
+        if (day[i] - night[i] > 13) lit[(i/4)%300 < 150 ? 0 : 1]++;
+      }
+      if (Math.min(...lit) < 135) throw Error('unlit tiles on ' + [drop, ...lit]);
+    }
     for (const [floor, right] of [
       [95, 37],
       [43, 96],
@@ -704,6 +735,33 @@ try {
         if (Math.abs(a[i - 2] - b[i - 2]) > 4) changed++;
       }
       if (changed < 500) throw Error('light missed the leaves');
+    }
+    // The same path can run along the shelf, down the side or
+    // up towards the lens. Turning the light keeps the same leaves.
+    const vine = N.Path.through([
+      {x:71, y:221}, {x:309, y:72}, {x:501, y:226}, {x:685, y:91},
+    ]);
+    for (const size of [21, 54]) for (const seed of [13, 5, 46]) {
+      const paint = (side) => {
+        c.clearRect(0, 0, w, h);
+        N.paintVine(c, N.rig('cabin'), vine, {
+          size, seed, edge:'#FDA033', light:[side, -.31], tip: seed === 5 ? .1 : .87,
+          base:'#092125', lit:'#88A444',
+        });
+        return c.getImageData(0, 0, w, h).data;
+      };
+      const a = paint(1), b = paint(-1);
+      let changed = 0;
+      for (let i = 3; i < a.length; i += 4) {
+        if (Math.abs(a[i] - b[i]) > 3) throw Error('vine moved at ' + [seed, size, i]);
+        if (a[i] > 245 && Math.abs(a[i-2] - b[i-2]) > 12) changed++;
+      }
+      if (changed < 500) throw Error('unlit vine ' + [seed, size, changed]);
+      for (let i = 0; i <= 400; i++) {
+        const {x, y} = vine.atU(i / 400);
+        if (a[(Math.floor(y) * w + Math.floor(x)) * 4 + 3] < 184)
+          throw Error('broken stem at ' + [seed, size, i]);
+      }
     }
     const relit = (type, side, seed) => {
       const light = [side, -0.6],

@@ -2986,9 +2986,10 @@ the same drawings in a world a camera could move through. In `skills/nutlight-st
 the cast follows a moving mark. A comparison keeps both scenes playing. Measuring the
 moving division showed a burst of speed early in the move followed by a long glide.
 The kit can give a move that timing. Rooms, landscapes and instruments come in parts to
-build other settings. Setup can install the short scenes from the guides. `DepthStage`
-puts the illustrations in perspective. Turning the squirrels into models would have
-changed their appearance. Walking away from the lens gets its own view. The elbow
+build other settings. A pullback to a night skyline led to individually lit courses
+of slate and a leafy stem that can follow any path. Setup can install the short scenes
+from the guides. `DepthStage` puts the illustrations in perspective. Turning the
+squirrels into models would have changed their appearance. Walking away from the lens gets its own view. The elbow
 hides the returning cuff and the two heels follow the route in either direction.
 A low sun exposed an inner edge at the shoulder. Its light now tapers along the arm.
 In a walk on a pier, measuring height from the wrong side buried both feet. The walk

@@ -1114,6 +1114,9 @@ the user's own library. They wanted it repeatable without a session reading the 
   The reference images stay guides. The kit builds the forms from geometry and colour.
   The light, section through a surface, rows of windows, foliage, moving reflections and clouds
   also work separately. This lets a new setting share the finish without redrawing a specific room.
+  In a pullback, the cut end of the roof used to read as one straight bar. Each row now has
+  its own edge, lit by the sky. A single vine can follow a shelf or frame the whole shot.
+  Its leaves follow distance along a curve and keep their places under a moving light.
   A drawing inside a picture frame was running past the mat. An inset crops a drawing on
   a page, panel or prop, keeping its proportions and the coordinates of any marks inside it.
   It can use pixels from a sheet or paint at the new size without another texture.

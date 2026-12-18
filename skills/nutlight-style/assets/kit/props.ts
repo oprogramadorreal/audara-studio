@@ -159,6 +159,48 @@ export function paintLeaf(c: C2, x: number, y: number, len: number, wid: number,
   }
   c.restore();
 }
+/** Trail a stem over a sill, climb a railing or draw a leafy tip.
+ * The path runs from root to bud. Leave 1.2 leaf lengths around it. */
+export function paintVine(c: C2, R: Rig, path: Path, o: {
+  seed?: number; light?: Pt; base?: string; lit?: string; edge?: string;
+  /** Leaf length in drawing units and number of pairs along the path. */
+  size?: number; pairs?: number; tip?: number;
+} = {}) {
+  const size = o.size ?? 22, pairs = o.pairs ?? Math.min(256, Math.ceil(path.len / (.79 * size)));
+  if (!(size > 0 && path.len > 0 && Number.isFinite(size + path.len) && Number.isSafeInteger(pairs) && pairs > 0))
+    throw Error('Give the vine a path, a positive leaf length and a whole number of pairs');
+  const rnd = mulberry32(o.seed ?? 31), L = skyLight(R, o.light);
+  const base = o.base ?? R.c.plant, lit = o.lit ?? R.c.plantLit, shade = deepen(base, .4);
+  const stem = new Path2D();
+  path.pts.forEach(({ x, y }, i) => i ? stem.lineTo(x, y) : stem.moveTo(x, y));
+  c.save();
+  c.lineCap = c.lineJoin = 'round';
+  c.lineWidth = .119 * size;
+  c.strokeStyle = mixs(shade, lit, .21);
+  c.stroke(stem);
+  // A leaf's position and silhouette depend only on its seed.
+  const leaf = (u: number, side: number) => {
+    const { x, y, angle } = path.atU(u);
+    const a = angle + side * (.74 + rnd() * .63);
+    const len = size * (.72 + .28 * rnd()) * (1 - .33 * u ** 3);
+    const facing = Math.cos(a) * L[0] + Math.sin(a) * L[1];
+    const hit = clamp(.49 + .42 * facing + .17 * (rnd() - .5));
+    const col = mixs(shade, base, .47 + .43 * rnd());
+    paintLeaf(c, x, y, len, len * (.294 + .125 * rnd()), a + Math.PI / 2, mixs(col, lit, .19 * hit), {
+      tip: clamp((o.tip ?? .64) + .18 * (rnd() - .5)), bow: side * (.24 + .66 * rnd()),
+      lit, light: L, litA: hit * .73, rib: len > 36 ? shade : null,
+      edge: o.edge && hit > .63 ? o.edge : undefined, edgeW: .087,
+    });
+  };
+  for (let j = 0; j < pairs; j++) {
+    const side = rnd() < .5 ? 1 : -1;
+    leaf((j + .15 + .29 * rnd()) / pairs, side);
+    leaf((j + .5 + .21 * rnd()) / pairs, -side);
+  }
+  leaf(1, 0);
+  c.restore();
+}
+
 interface ClumpTones { fill: string | CanvasGradient; base: string; deep: string; mid: string; lit: string; rim?: string }
 /**
  * A plant near the camera: a fan of leaves from one root at (x, y), the tallest `len` long. Broad leaves with round
