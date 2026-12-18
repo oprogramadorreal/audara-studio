@@ -1076,6 +1076,10 @@ the user's own library. They wanted it repeatable without a session reading the 
   path gives the same follow-through on a scrub back to the middle of the move. To carry a
   pan into another place, a close object can cover the moving seam. Its projected width
   includes the soft edges that could otherwise let a strip of the next view show early.
+  Stretching a performance to fit a line can leave two paws following different clocks.
+  The action can now meet a series of marks, stopping between two while the cast keeps
+  breathing. Each hold gives back its exact time. Interpolating even equal times could
+  put the hand a rounding step short and turn a light off again during contact.
 - **16-bit is a version you name, not another skill.** A 10-second test showed the kit drew every scene
   unchanged, and all that was 16-bit was one module that turns what the Stage draws into pixel art layer by
   layer (`pixel.ts`), plus the craft of staging for it (`references/16-bit.md`) (history.md, 0.16.0). The

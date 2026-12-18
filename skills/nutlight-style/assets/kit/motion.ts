@@ -447,6 +447,58 @@ export function travel(start: number, end: number, o: Pace = {}) {
   return run(start, end, 1, o).distance;
 }
 
+/** Fit an action in seconds to words, beats or a new shot length.
+ * Each pair is [scene time, time in the original action]. Repeating an
+ * action time makes a hold. Keep ambient movement on scene time.
+ * Compile once. Sampling out of order works without allocating. */
+export function retime(marks: readonly (readonly [number, number])[], ends: 'rest' | 'free' = 'rest') {
+  const n = marks.length;
+  if (n < 2) throw Error('Give at least two timing marks');
+  const xs = new Float64Array(n), ys = new Float64Array(n), speed = new Float64Array(n);
+  let last = 0;
+  for (let i = 0; i < n; i++) {
+    const [x, y] = marks[i]!;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) throw Error('Use finite timing marks');
+    xs[i] = x;
+    ys[i] = y;
+    if (!i) continue;
+    const h = x - xs[i - 1]!, d = y - ys[i - 1]!;
+    const v = d / h;
+    if (!(h > 0 && d >= 0 && Number.isFinite(h + d) && Number.isFinite(v)))
+      throw Error('Increase scene time at each mark and keep action time moving forward or holding');
+    // Use a harmonic mean where the two rates meet. The first two
+    // control points on a quintic move 1/5 and 2/5 of the tangent.
+    // Limit each to half the segment so the controls stay ordered.
+    if (i > 1 && last && v) {
+      const low = Math.min(last, v);
+      speed[i - 1] = low * Math.min(1.25, 2 / (1 + low / Math.max(last, v)));
+    }
+    if (ends === 'free' && i === 1) speed[0] = v;
+    last = v;
+  }
+  if (ends === 'free') speed[n - 1] = last;
+  return (t: number) => {
+    if (t <= xs[0]!) return ys[0]!;
+    if (t >= xs[n - 1]!) return ys[n - 1]!;
+    let i = 0, j = n - 1;
+    while (j - i > 1) {
+      const k = (i + j) >> 1;
+      if (t < xs[k]!) j = k;
+      else i = k;
+    }
+    const a = ys[i]!, b = ys[j]!;
+    if (a === b || t === xs[i]!) return a;
+    // Match time and speed with zero acceleration at both ends,
+    // including when one end is a stop on a fingertip contact.
+    const h = xs[j]! - xs[i]!, u = (t - xs[i]!) / h, v = 1 - u;
+    const lift = speed[i]! * v * v * (1 + 3 * u) - speed[j]! * u * u * (1 + 3 * v);
+    // Evaluate the small side of the curve near a hold. An exact
+    // comparison with a mark can open or close the fingers.
+    const base = u < .5 ? lerp(a, b, smootherstep(0, 1, u)) : lerp(b, a, smootherstep(0, 1, v));
+    return clamp(base + h * u * v * lift, a, b);
+  };
+}
+
 type Framing = Cam | ((t: number) => Cam);
 
 /** A series of reframings on Stage. A shot can keep moving through

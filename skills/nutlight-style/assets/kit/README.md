@@ -669,6 +669,20 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
 
 ### Passing movement between shots
 
+- To fit an existing move to new words or beats, prepare a clock once.
+  Each pair gives a time in the scene and the corresponding second of the action.
+  For example, `const act = N.retime([[0,0],[2.81,2.48],[4.92,2.48],[9.1,6.5]])`
+  gives a 6.5 s handoff a 2.11 s hold. Use the words’ starts minus the scene start
+  in the first column for a narrated scene. Keep this column increasing.
+  Use `const t = act(now)` for the object and both reaches. Pass scene time `f.lt` as
+  `now` in render and the sampled time in rehearsal.
+  The action eases to exactly 2.48, stays there and continues smoothly. A test like
+  `t >= 2.48` can light a lamp without flickering. Use scene time for the breathing,
+  blinks and the spread of that light during the hold. Solve the grips **after** the breath.
+  Keep timeline overlaps on their shared clock. If a match moves with the action,
+  give both sides the same retimed mark. The clock rests at its ends and holds
+  outside them. Pass `'free'` last for motion already underway at the first and
+  last marks. Check [arm speed and contacts](contacts.md) again after retiming.
 - `sweep(u, peak)` takes a move from rest to rest. Set the fraction of its
   duration where it moves fastest. `wave(t, hit, origin, point, {speed})`
   gives each object its own `at`, `age`, `rise` and fading `flash` from one

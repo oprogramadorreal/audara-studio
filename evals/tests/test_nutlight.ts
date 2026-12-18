@@ -53,7 +53,7 @@ const { Squirrel, CAST, POSE, coat, withPose, mixPose, poseKeys, headTurn, heldT
 const { spriteSpace } = await import(path.join(dir, 'kit/bend.ts'));
 const { armOf, measureArm, checkArms, limbKnots, profile, smoothOutline, outlinePart, ovalKnots, limbBounds, paceGesture, paceReaches, Strand } = await import(path.join(dir, 'kit/limb.ts'));
 const { lightBank, charLight, rig, relight, mixRig } = await import(path.join(dir, 'kit/light.ts'));
-const { strike, sweep, travel, cameraTrack, compareAt, Flight, Path, follow, cam, wave } = await import(path.join(dir, 'kit/motion.ts'));
+const { strike, sweep, travel, retime, cameraTrack, compareAt, Flight, Path, follow, cam, wave } = await import(path.join(dir, 'kit/motion.ts'));
 const { mixPost, lin, hex } = await import(path.join(dir, 'kit/color.ts'));
 const close = (actual: number, expected: number, tol = 1e-6) =>
   assert.ok(Math.abs(actual - expected) < tol, `${actual} != ${expected}`);
@@ -108,6 +108,48 @@ const close = (actual: number, expected: number, tol = 1e-6) =>
   );
   assert.throws(() => cameraTrack(from, [{ start: 0, end: 2, to, depth: 0 }]), /plane/);
   assert.throws(() => travel(1, 1), /duration/);
+}
+
+// A hold on a switch must stay exactly on the mark. A one-ulp
+// undershoot can extinguish the light even though the paw looks still.
+{
+  const marks = [
+    [0, 0], [.72, .53], [1.9, 1.73], [2.42, 2.13], [2.81, 2.48],
+    [4.92, 2.48], [5.39, 2.91], [6.13, 3.65], [7.03, 4.43], [9.1, 6.5],
+  ] as const;
+  const tick = retime(marks);
+  assert.equal(tick(-3), 0);
+  assert.equal(tick(10), 6.5);
+  const step = 1e-5;
+  for (const [at, when] of marks) {
+    assert.equal(tick(at), when);
+    const left = (when - tick(at - step)) / step;
+    const right = (tick(at + step) - when) / step;
+    close(left, right, 1e-6);
+    for (const d of [-step, step])
+      close((tick(at + 2*d) - 2*tick(at + d) + when) / (d*d), 0, .01);
+  }
+  for (const fps of [24, 30, 60, 240]) {
+    for (let i = 0; i <= 10*fps; i++) {
+      const t = i / fps, u = tick(t);
+      assert.equal(u >= 2.48, t >= 2.81);
+      if (t >= 2.81 && t <= 4.92) assert.equal(u, 2.48);
+      assert.ok(u >= tick(t - 1/fps));
+    }
+  }
+  // A through move can enter and leave at speed. Test steep changes
+  // of rate and sample backwards, as the shutter can do.
+  const through = retime([[0, 2], [1, 4], [7, 16]], 'free');
+  const uneven = retime([[0, 1], [.02, 4], [5, 4.002], [5.01, 8], [8, 8]], 'free');
+  for (let i = 8000; i > 0; i--) {
+    const t = i / 1000;
+    close(through(t), Math.min(16, 2 + 2*t), 1e-12);
+    assert.ok(uneven(t) >= uneven(t - .001));
+  }
+  assert.throws(() => retime([[0,0]]), /two/);
+  assert.throws(() => retime([[0,0],[0,1]]), /Increase/);
+  assert.throws(() => retime([[0,1],[2,0]]), /forward/);
+  assert.throws(() => retime([[0,0],[1,NaN]]), /finite/);
 }
 
 // Continuous contacts agree even when the impact lies between frames.

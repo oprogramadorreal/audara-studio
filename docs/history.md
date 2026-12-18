@@ -2994,5 +2994,6 @@ with a moving surface. Simple bounds still call for inspecting a crossing. Close
 fold and a wave exposed joins at the wrist and scallops in the shadow. The silhouette, shade
 and contact guides now follow the bend into the hand. Updating textures cost more than painting
 the cast in a busy shot. The kit shares accelerated surfaces and sizes the drawings to the shot.
+The action can pause on a shared grip or a switch while the characters keep reacting.
 Existing projects keep their own copy. The style direction stayed the same. The live model
 comparisons and long task runs stayed out.
