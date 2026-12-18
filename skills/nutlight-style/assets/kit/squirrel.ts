@@ -6150,34 +6150,32 @@ export class Squirrel {
       }
       paintArm(A, k, tn, paw, out, part, alpha);
     };
-    // the shadow an arm throws on the body under it (reference 01, 02: a crisp darker shape under each forearm and paw,
-    // on the fur and on the cream alike): the body's own art drawn again a step darker, each time kept to a circle a
-    // little under one of the arm's knots, so together they are the arm's own shape pushed down; the arm, drawn after,
-    // covers all of it but a crescent under it. It goes where the arm goes: none off the body, none at the shoulder
-    // (the arm grows out of the body there), none under a scene's own clip (a sprite takes one clip) or on a
-    // silhouette. It weakens with the character's flatness and goes while the character fades (all of it from 0.6 of
-    // its alpha down), so it never comes or goes in one frame.
-    // (the arm's shape as rounds a little under its knots and its paw; `far`: how much further down they fall)
+    // The forearm casts a crisp crescent of the same drawing, a
+    // shade darker, across the chest, coat and legs. Carry it from
+    // the elbow to the fingers in one tapered path. The shoulder
+    // grows out of the body, so the shadow starts inside the sleeve.
+    // Skip silhouettes and scene clips (one clip per sprite). Fade
+    // with flatness and opacity so the cast can't pop on a dissolve.
     const castRounds = (A: ArmSolved, far = 1) => {
       const K = spine(A), m = K.length - 1;
       const tucked = front ? smootherstep(.55, .7, A.hang) : 0, fold = tucked * (1 - R.quarter);
-      // A shoulder hidden by the ruff casts no shadow on it.
-      // Project each circle once, not once for every receiver.
+      // Project each point once. The cast falls farther on the tail.
       const cs: { x: number; y: number; r: number }[] = [];
       const add = (u: number, v: number, r: number) => {
         const q = P(x + face * u * s, y + v * s, d1);
         cs.push({ x: q.x, y: q.y, r: Math.max(.5, r * s * q.s) });
       };
-      for (let i = 0; i <= m; i += 2) {
-        const n = K[i]!, e = smootherstep(ARM_CAST.from[0] + .214 * tucked, ARM_CAST.from[1] + .11 * tucked, i / Math.max(1, m));
-        if (e < .02) continue;
+      // Start a third of the way along the sleeve and keep
+      // this link as its radius shrinks through a tuck.
+      for (let i = 8; i <= m; i += 4) {
+        const n = K[i]!, e = smootherstep(ARM_CAST.from[0] + .214 * tucked, ARM_CAST.from[1] + .11 * tucked, i / m);
         // The elbow is high above the knee. As the forearm rolls over
         // the belly the fingers are closer to it, shortening the cast.
         const over = fold * (1 - smootherstep(.42, .755, i / m));
         add(
           n.x + (front ? (A === R.armF ? 1 : -1) * .176 * over : ARM_CAST.dx) * e * n.r,
           n.y + (ARM_CAST.dy + .26 * over + .15 * fold * smootherstep(.46, .94, i / m)) * far * e * n.r,
-          n.r * (1 - tucked * (1 - smootherstep(.34, .58, i / m)))
+          n.r * smootherstep(0, .114, e) * (1 - tucked * (1 - smootherstep(.34, .58, i / m)))
         );
       }
       const aP = wristAngle(p, o, A, A === R.armN);
@@ -6196,18 +6194,19 @@ export class Squirrel {
     // bent tail's UVs. Use the same receiver for fur and costume.
     const castOn = (
       a: Art, at: Pt, rot: number, sx: number, sy: number,
-      circles: ReturnType<typeof castRounds>, color: Col, alpha: number, inset = 0, bend = 0
+      circles: ReturnType<typeof castRounds>, color: Col, alpha: number, inset = 0, bend = 0,
+      skirt?: { x: number; y: number; r: number }
     ) => {
       const X = x + face * at[0] * s, Y = y + at[1] * s;
       const draw = {
         ...base, rot: face * rot, sx: face * sx * s, sy: sy * s, bend: face * bend,
-        tint: color, alpha, rim: 0, sourceRim: 0, clip: circles[0]!,
+        tint: color, alpha, rim: 0, sourceRim: 0,
       };
-      // sprite() writes straight into the batch.
-      for (const ci of circles) {
-        draw.clip = inset ? { x: ci.x, y: ci.y, r: Math.max(.5, ci.r - inset) } : ci;
-        st.sprite(a, X, Y, draw);
-      }
+      const shadowPath = inset
+        ? circles.map(p => ({ x: p.x, y: p.y, r: Math.max(.5, p.r - inset) }))
+        : circles;
+      st.sprite(a, X, Y, { ...draw, shadowPath });
+      if (skirt) st.sprite(a, X, Y, { ...draw, clip: skirt });
     };
     const contact = (A: ArmSolved) => {
       const shade = unflat * smootherstep(.6, 1, o.alpha ?? 1) * (A === R.armN ? 1 - smootherstep(0, .4, tuck) : 1);
@@ -6361,8 +6360,8 @@ export class Squirrel {
           if (thigh) for (const shade of [farCast, nearCast]) {
             if (!shade) continue;
             const ci = shade.skirt;
-            const shadow = ci && (other ? shade === farCast : shade === nearCast) ? [...shade.circles, ci] : shade.circles;
-            castOn(thigh, pivot, L.footA, sx, sy, shadow, mul(g.suit ? ARM_CAST.gear : armCastTint(this.spec.fur).knee), shade.alpha);
+            const skirt = (other ? shade === farCast : shade === nearCast) ? ci : undefined;
+            castOn(thigh, pivot, L.footA, sx, sy, shade.circles, mul(g.suit ? ARM_CAST.gear : armCastTint(this.spec.fur).knee), shade.alpha, 0, 0, skirt);
           }
         }
 

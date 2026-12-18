@@ -746,7 +746,7 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
 ## The Stage (`stage.ts`, `stage-gl.ts`, `art.ts`, `color.ts`)
 
 `st.cam = cam(…)` · `begin(out)` · `sky` · `sprite(art, x, y, { depth, scale, sx, sy, rot, anchor, tint, gain, rim,
-rimColor, add, blur, flat, crop, bend, bendFrom, screen, clip, haze, matte, sources, sourceRim, backRim })` · `disc` · `rect` · `capsule` · `ring` · `tri` · `glow` ·
+rimColor, add, blur, flat, crop, bend, bendFrom, screen, clip, shadowPath, haze, matte, sources, sourceRim, backRim })` · `disc` · `rect` · `capsule` · `ring` · `tri` · `glow` ·
 `sparkle` · `beam` · `puffs` · `contact` · `line(pts, w, col, { feather, add, dash, closed })` (points may carry `d`,
 their own depth) · `poly` · `planet` · `project` · `unproject` · `withClip` · `withMagnify` · `withMatte` · `flush` ·
 `end()` (the rig's post). Depth: 1 the subject, above 1 farther (parallax, the air: "Distance", above), below 1 the
@@ -757,6 +757,12 @@ foreground. `bake(w, h, paint,
 or `st.clear(R.c.skyTop)`. Even a backdrop the size of the frame can let the last frame through at
 a soft edge, so the same time looks different after a seek. Extend a blurred backdrop a few pixels
 past the frame throughout the shot to hide the line where its edge lets the clear colour through.
+
+For the moving shadow of a sleeve or cable, draw the receiver again with a darker `tint` and
+`shadowPath: [a,b,c]`. Give each point a centre and radius `{ x, y, r }` in screen pixels. The cast
+follows the tangents between discs, retaining the receiver's texture, bends and light. It replaces
+the rim and circle clip for this draw. Use opaque art where the links meet. The squirrels already
+do this on their fur and clothes.
 
 For a polished floor, call `st.reflect(x, y, w, h, { alpha: .45, blur: 2, stretch: .85 })` after the subject
 and before nearer objects. It reflects the finished pixels above the line at the feet, including the set.

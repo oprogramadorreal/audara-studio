@@ -9,7 +9,7 @@ import type { PostParams } from '../engine/post';
 import type { ActKey } from './palette';
 import { W, H, SCALE, clearRT, makeRT, rtScale } from '../engine/gl';
 import { clamp, lerp, smoothstep, smootherstep } from '../engine/util';
-import { hazePack, MarkBatch, MK, MAX_POLY, QuadPass, RibbonBatch, RIB_STRIDE, SpriteBatch, planetPass, polyPass, reflectionPasses, skyPass, targetSize, underPass } from './stage-gl';
+import { hazePack, MarkBatch, MK, MAX_POLY, QuadPass, RibbonBatch, RIB_STRIDE, SpriteBatch, SPRITE_STRIDE, planetPass, polyPass, reflectionPasses, skyPass, targetSize, underPass } from './stage-gl';
 import { bake, livePair, BUDGET, setArtOwner, releaseArtOwner, LIVE_PAD, type Art, type ArtOwner } from './art';
 import { AIR_FAR, AIR_KEEPS, airKeeps, airNight, airOf, airTop, gain as gainc, hazeMix, lightIn, lin, look as lookOf, mixc, threadColor, type Col, type Look, type RGB, type ThreadRole } from './color';
 import { cam as mkCam, type Cam, type Path } from './motion';
@@ -20,6 +20,13 @@ import { cam as mkCam, type Cam, type Path } from './motion';
 export type P = { x: number; y: number; d?: number; w?: number; a?: number } | readonly [number, number] | readonly [number, number, number];
 /** A circle clip in screen px: draws keep what is inside it (or outside, with outside: true). */
 export interface Clip { x: number; y: number; r: number; feather?: number; outside?: boolean }
+
+// A segment can cross a drawing even if it misses at both ends.
+function misses(a: Clip, b: Clip, x: number, y: number, w: number, h: number) {
+  const r = Math.max(a.r, b.r, .01) + 1.5;
+  return x + w + r < Math.min(a.x, b.x) || x - w - r > Math.max(a.x, b.x) ||
+    y + h + r < Math.min(a.y, b.y) || y - h - r > Math.max(a.y, b.y);
+}
 
 /** A changing illustration in a sheet. A smaller piece can sit
  * beside the previous one. Its coordinates are still its own. */
@@ -41,6 +48,10 @@ export interface DrawOpts {
   clip?: Clip | null;
 }
 export interface SpriteOpts extends DrawOpts {
+  /** Stamp the receiver along a tapered shadow in screen pixels.
+   * This takes the place of the rim and circle clip. Use opaque art
+   * and a tint as adjacent segments overlap. */
+  shadowPath?: readonly { x: number; y: number; r: number }[];
   scale?: number; sx?: number; sy?: number; rot?: number;
   /** 0..1 of the art: the point that lands on (x, y) (default the art's own anchor) */
   anchor?: readonly [number, number];
@@ -876,7 +887,12 @@ export class Stage implements ArtOwner {
     // against the padded, rotated rectangle in its own axes. A
     // bending sprite can reach outside it, so keep its wider bound.
     const clip = o.clip === undefined ? this.clip : o.clip;
-    if (clip && !clip.outside) {
+    const path = o.shadowPath;
+    let first = 1;
+    if (path) {
+      while (first < path.length && misses(path[first - 1]!, path[first]!, px, py, ex, ey)) first++;
+      if (first >= path.length) return;
+    } else if (clip && !clip.outside) {
       if (bend) {
         if (this.culledByClip(px, py, R, o)) return;
       } else {
@@ -917,7 +933,7 @@ export class Stage implements ArtOwner {
     const matte = o.matte ?? this.matte, hz = this.hazeOf(o, o.add ?? 0, matte);
     D[i + 14] = hazePack(hz, airKeeps(d) / AIR_KEEPS, matte); D[i + 15] = o.add ?? 0; D[i + 16] = o.blur ?? 0; D[i + 17] = o.flat ?? 0;
     const rimK = (o.rim ?? a.rim ?? 1) * this.look.rimK;
-    if (rimK > 0 && !(o.flat && o.flat >= 1) && qx !== 0 && qy !== 0) {
+    if (!path && rimK > 0 && !(o.flat && o.flat >= 1) && qx !== 0 && qy !== 0) {
       const lx0 = this.k0.Lx, ly0 = this.k0.Ly;
       const lx = (lx0 * c2 + ly0 * s2) * Math.sign(sx), ly = (-lx0 * s2 + ly0 * c2) * Math.sign(sy);
       const rw = o.rimWidth ?? 3;
@@ -933,10 +949,31 @@ export class Stage implements ArtOwner {
       D[i + 20] = (bend / (Math.abs(hy) * (1 + Math.abs(pqy)))) * Math.sign(sx * sy);
       D[i + 21] = (pqx * hx - ox) / qx; D[i + 25] = (pqy * hy - oy) / qy;
     } else { D[i + 20] = 0; D[i + 21] = 0; D[i + 25] = 0; }
-    const cl = this.clipOf(o);
-    D[i + 26] = cl[0]; D[i + 27] = cl[1]; D[i + 28] = cl[2]; D[i + 29] = cl[3];
+    if (!path) {
+      const cl = this.clipOf(o);
+      D[i + 26] = cl[0]; D[i + 27] = cl[1]; D[i + 28] = cl[2]; D[i + 29] = Math.max(.5, cl[3]);
+    }
     for (let j = 30; j < 54; j++) D[i + j] = 0;
     if (o.sources && o.sources.length) this.lightOf(D, i, a, o, cx, cy, qx, qy, c2, s2, sx, sy, u1 - u0, v1 - v0);
+    if (path) {
+      // Every link has the same projection and light. Set those up
+      // just once, even if the path crosses a batch boundary.
+      let dest = b;
+      for (let n = first; n < path.length; n++) {
+        const start = path[n - 1]!, end = path[n]!;
+        let j = i;
+        if (n > first) {
+          if (misses(start, end, px, py, ex, ey)) continue;
+          if (dest.full) dest = this.spriteBatch(a.tex, a.srcMode);
+          j = dest.next(bend);
+          if (dest === b) D.copyWithin(j, i, i + SPRITE_STRIDE);
+          else dest.data.set(D.subarray(i, i + SPRITE_STRIDE), j);
+        }
+        const d = dest.data;
+        d[j + 22] = end.x; d[j + 23] = end.y; d[j + 24] = Math.max(.01, end.r);
+        d[j + 26] = start.x; d[j + 27] = start.y; d[j + 28] = Math.max(.01, start.r); d[j + 29] = -1;
+      }
+    }
   }
   /** A sprite's light from the scene's sources (D[i + 30..53]), lit in the sprite's own composite (stage-gl.ts): the two
    * sources that show most on this art, each evaluated at every pixel (two lamps at either end of a panel light both
@@ -1325,4 +1362,3 @@ function filletSharp(X: number[], Y: number[], S: number[], A: number[], Z: numb
     S.splice(i, 1, ...nX.map(() => s0)); A.splice(i, 1, ...nX.map(() => a0v)); Z.splice(i, 1, ...nX.map(() => z0));
   }
 }
-

@@ -1768,7 +1768,7 @@ try {
         for (const darkTip of [false,'coil']) for (const head of [false,true]) {
           const s=new N.Squirrel({...N.CAST.amber,darkTip,tuft:false,plume:1.12});
           st.sprite=function (a,x,y,o) {
-            if (head ? a.w===292 && a.h===244 : a===s.parts.tail && !o?.clip) put.call(this,a,x,y,o);
+            if (head ? a.w===292 && a.h===244 : a===s.parts.tail && !o?.clip && !o?.shadowPath) put.call(this,a,x,y,o);
           };
           for (const face of [-1,1]) for (const view of ['front','side']) for (const k of [-1,0,1]) {
             const p={...N.POSE.stand,turn:.5+.5*k,head:k*.22,tail:.31*k,tailBend:.57*k,tailCurl:1+.18*k};
@@ -1784,7 +1784,7 @@ try {
         for (const slim of [.83,1.14]) {
           const s=new N.Squirrel({...N.CAST.amber,slim},{height:410});
           st.sprite=function (a,x,y,o) {
-            if (!o?.clip && (a===s.parts.body || a===s.parts.back || (a.w===s.parts.front.w && a.h===262)))
+            if (!o?.clip && !o?.shadowPath && (a===s.parts.body || a===s.parts.back || (a.w===s.parts.front.w && a.h===262)))
               put.call(this,a,x,y,o);
           };
           for (const view of ['side','front','back']) for (const face of [-1,1]) for (const k of [0,.24,.55,.87,1]) {
@@ -1885,7 +1885,7 @@ try {
         for (const darkTip of [false, 'coil']) {
           const s = new N.Squirrel({ ...N.CAST.amber, darkTip, plume: 1.15 });
           st.sprite = function (a, x, y, opts) {
-            if (a === s.parts.tail && !opts?.clip) send.call(this, a, x, y, opts);
+            if (a === s.parts.tail && !opts?.clip && !opts?.shadowPath) send.call(this, a, x, y, opts);
           };
           for (const face of [-1, 1]) for (const view of ['side', 'front']) for (const grade of [-.38, 0, .25, .38]) {
             for (const direction of [-1, 1]) for (const swing of [.35, .55, .67]) {
@@ -2812,6 +2812,78 @@ try {
       c.fillRect(0, 0, 114, 936);
     });
     try {
+      const castRT = makeRT(w, h, { pxScale: 1, type: T.UnsignedByteType });
+      // The two ends can both miss a receiver. Check the common
+      // tangent between them and the nested (folded wrist) case.
+      const panel = N.bake(640, 440, (c) => {
+        c.fillStyle = '#ff0000';
+        c.fillRect(0, 0, 640, 440);
+      });
+      const a = { x: -280, y: 100, r: 28 },
+        b = { x: w + 280, y: 64, r: 52 },
+        tip = { x: 86, y: 94, r: 4 };
+      for (const [left, right] of [
+        [a, b],
+        [b, a],
+        [tip, { ...tip, x: 91, r: 29 }],
+      ]) {
+        st.begin(out).target(castRT);
+        st.clear('#000000');
+        st.sprite(panel, w / 2, h / 2, { screen: true, sx: -1, rot: 0.18, shadowPath: [left, right] });
+        st.end();
+        renderer.readRenderTargetPixels(castRT, 0, 0, w, h, pixels);
+        for (let y = 1; y < h; y += 3)
+          for (let x = 2; x < w; x += 4) {
+            let d = Infinity;
+            // An independent sweep of discs with centres at most 1 px apart.
+            for (let k = 0; k <= 900; k++) {
+              const t = k / 900;
+              d = Math.min(
+                d,
+                Math.hypot(x + 0.5 - left.x - (right.x - left.x) * t, h - y - 0.5 - left.y - (right.y - left.y) * t) -
+                  left.r -
+                  (right.r - left.r) * t
+              );
+            }
+            if (Math.abs(d) > 2 && pixels[4 * (y * w + x)] > 128 !== d < 0) throw Error('Broken cast ' + [x, y, d]);
+          }
+      }
+      // Grow a short run, spill the long one, then reuse its short
+      // buffer. The lights and curved UVs travel through both changes.
+      const path = Array.from({ length: 1140 }, (_, i) => ({
+        x: i < 3 || (i > 800 && i < 830) ? -570 : 12 + (i % 45) * 6,
+        y: 25 + Math.floor(i / 45) * 5,
+        r: 1.65 + (i % 3) * 0.39,
+      }));
+      const run = (split: boolean) => {
+        st.begin(out).target(castRT);
+        st.clear('#000000');
+        const stamp = (shadowPath: typeof path) =>
+          st.sprite(panel, w / 2, h / 2, {
+            screen: true,
+            sx: -0.56,
+            sy: 0.43,
+            bend: 0.28,
+            rot: -0.17,
+            alpha: 0.31,
+            tint: '#e1dfea',
+            sources: [
+              { x: 24, y: 80, color: '#f28a24', r: 134 },
+              { x: 221, y: 72, color: '#246aff', r: 125 },
+            ],
+            shadowPath,
+          });
+        if (split) for (let i = 1; i < path.length; i++) stamp([path[i - 1], path[i]]);
+        else stamp(path);
+        st.end();
+        renderer.readRenderTargetPixels(castRT, 0, 0, w, h, pixels);
+        return pixels.slice();
+      };
+      const bulk = run(false),
+        one = run(true);
+      castRT.dispose();
+      if (bulk.some((v, i) => v !== one[i]) || !bulk.some((v, i) => i % 4 === 0 && v > 20))
+        throw Error('Cast changed between batches');
       // As the projected side of a glass cube vanishes, the back
       // stroke once doubled the brightness of the other edge.
       const cube = (angle: number) => {

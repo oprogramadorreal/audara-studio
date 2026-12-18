@@ -122,7 +122,8 @@ abstract class InstBatch {
 // ------------------------------------------------------------------------------------------------------------
 // iC centre (screen px) · iAx, iAy half-extent axes (screen px) · iUV crop (u0 v0 u1 v1) · iCol tint×gain, alpha ·
 // iFx haze (as hazePack writes it), add, mip bias, flat · iRim rim tap offset (uv), then the bend: its curvature (rad per screen px, 0 none)
-// and its pivot's x on the quad (−1..1) · iRimC rim colour×strength, then the pivot's y · iClip circle clip ·
+// and its pivot's x on the quad (−1..1) · iRimC rim colour×strength, then the pivot's y · iClip circle clip.
+// Negative iClip.w stores the second end of a tapered shadow in iRimC.rgb instead of the rim light.
 // up to two lights in the scene on this art (Stage's sources; a light is off when its iLitC.a is 0): iLit its centre
 // (screen px), reach (screen px), the share of the reach the surface turns to its colour in (negative for backlight) · iLitC its colour
 // (brightest channel 1), strength · iLitR its rim's tap offset (uv), the rim's strength, how far the surface turns to
@@ -145,14 +146,23 @@ void main() {
   vec2 q = position.xy;
   float kap = iRim.z;
   if (iClip.z > 0.0) {
-    // Restrict geometry to the circular window. One paw used to
+    // Restrict geometry to the clip window. One paw used to
     // shade a whole tail for every little patch of its shadow.
     vec2 halfSize = max(vec2(length(iAx),length(iAy)),vec2(1e-6));
     vec2 v = iClip.xy - iC;
     vec2 centre = vec2(dot(v,iAx), dot(v,iAy)) / halfSize;
-    float r = iClip.z + max(0.5, iClip.w) + 0.5;
+    float r = iClip.z;
+    vec2 reach = vec2(0.0);
+    if (iClip.w < 0.0) {
+      vec2 d = iRimC.xy - iClip.xy;
+      vec2 halfSpan = vec2(dot(d,iAx),dot(d,iAy)) * 0.5 / halfSize;
+      centre += halfSpan;
+      reach = abs(halfSpan);
+      r = max(r, iRimC.z);
+    }
+    r += abs(iClip.w) + 0.5;
     if (kap == 0.0) {
-      q = clamp(q,(centre-r)/halfSize,(centre+r)/halfSize);
+      q = clamp(q,(centre-r-reach)/halfSize,(centre+r+reach)/halfSize);
     } else {
       // Collapse only *whole* rows outside the window. Resizing the
       // mesh changes UVs through a bend and leaves a moving fringe.
@@ -161,7 +171,7 @@ void main() {
       float maxS = halfSize.y * (1.0 + abs(iRimC.w));
       float maxX = halfSize.x * (1.0 + abs(iRim.w));
       float t = abs(kap) * maxS;
-      float d = r + t * (maxX + t * maxS / 6.0);
+      float d = r + reach.y + t * (maxX + t * maxS / 6.0);
       const float steps = 0.5 * ${SPRITE_ROWS}.0;
       float k = steps / halfSize.y;
       q.y = clamp(q.y, floor((centre.y - d)*k)/steps, ceil((centre.y + d)*k)/steps);
@@ -240,6 +250,19 @@ vec3 lit(vec3 c, float a, vec4 L, vec4 LC, vec4 LR, vec2 gx, vec2 gy, float bias
   }
   return c;
 }
+// Closest circle on a segment with linearly changing radius. Solve
+// for the common tangent. A nested pair reduces to the larger disc.
+float sleeveMask(vec2 px, vec4 a, vec3 b) {
+  vec2 p = px - a.xy, v = b.xy - a.xy;
+  float r = a.z, dr = b.z - r, len2 = dot(v,v), h = len2 - dr*dr;
+  float t = dr > 0.0 ? 1.0 : 0.0;
+  if (h > 1e-6) {
+    float crossDist = abs(p.x*v.y - p.y*v.x);
+    t = clamp((dot(p,v) + dr*crossDist*inversesqrt(h))/len2, 0.0, 1.0);
+  }
+  float d = length(p - t*v) - (r + t*dr);
+  return 1.0 - smoothstep(a.w, -a.w, d);
+}
 void main() {
   float bias = vFx.z;
   // both taps before any branch or discard: implicit derivatives need the whole 2x2 quad (the light's taps below take
@@ -251,7 +274,7 @@ void main() {
   if (a < 0.0015) discard;
   vec3 c = srcMode == 0 ? toLinear(s.rgb / a) : s.rgb;
   c *= vCol.rgb;
-  if (vRimC.r + vRimC.g + vRimC.b > 0.0) {
+  if (vClip.w >= 0.0 && vRimC.r + vRimC.g + vRimC.b > 0.0) {
     // Nearly tangent light grazes the antialiased edge. Reject the
     // subpixel coverage differences that turn into a dotted rim in motion.
     float rim = sat((a - a2) / max(a, 1e-3)) * smoothstep(0.06, 0.36, a - a2);
@@ -282,7 +305,8 @@ void main() {
     float hk = hz * (1.0 - airK.x * (kq * 0.01) * light);
     c = c * (1.0 - hk) + air * (hk * (1.0 - vFx.y * airK.y));
   }
-  float A = a * vCol.a * clipMask(vPx, vClip);
+  float mask = vClip.w < 0.0 ? sleeveMask(vPx, vClip, vRimC) : clipMask(vPx, vClip);
+  float A = a * vCol.a * mask;
   fragColor = vec4(c * A, A * (1.0 - vFx.y));
 }`;
 
