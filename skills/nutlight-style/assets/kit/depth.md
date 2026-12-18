@@ -44,15 +44,15 @@ export default class Library extends Scene {
       x: 0, y: 0, w: 1440, h: 600, ox0: 562, ox1: 878, spring: 354, obottom: 567
     }), { anchor: [.5, 1] })
     st.place(arch, 18, [0, 0, -5], { facing: 'fixed' })
-    const shelf = N.bake(540, 700, c => N.paintCabinet(c, R, [0, 0, 540, 700], {
-      rows: 5, cols: 2, fill(g, { w, h, row, col, random }) {
+    const shelf = N.bake(1080, 700, c => N.paintCabinet(c, R, [0, 0, 1080, 700], {
+      rows: 5, cols: 4, fill(g, { w, h, row, col, random }) {
         if (random() < .21) return N.paintBooks(g, R, w * .59)
         g.translate(-w / 2, 0)
         N.paintBookRow(g, R, w, .93 * h, 10 * row + col)
       }
-    }), { anchor: [.5, 1] })
-    st.batch([-7.3, -4, 4, 7.3].map(x => {
-      const bookcase = st.place(shelf, 3.3, [x, 0, -4.3], { facing: 'fixed' })
+    }), { anchor: [.5, 1], res: .82 })
+    st.batch([-5.65, 5.65].map(x => {
+      const bookcase = st.place(shelf, 6.6, [x, 0, -4.3], { facing: 'fixed' })
       if (x > 0) bookcase.rotation.y = Math.PI
       return bookcase
     }))
