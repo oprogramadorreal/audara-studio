@@ -429,10 +429,14 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   the disc (u right, v towards us, u² + v² ≤ 1) at height h in drawing units. Save a local
   point with `model.marks.set(name,point)`. Follow it with `model.point(x,y,name,scale)`.
   For a hand on the far rim use `model.rim(x,y,u,false,scale)`, true on the near rim.
-- `new Exhibit(R,{layers,brass,glass,light})` suspends drawings between two collars, y from
+- `new Exhibit(R,{layers,brass,glass,light,cutaway})` suspends drawings between two collars, y from
   −308 to 221. Give each layer its `art` and `y`, optionally `x`, `scale` and extra vertical
   `travel`. Or try `kind` of `processor`, `cubes` or `stack`. `draw(st,x,y,t,{power,scale,spread})`
   returns a Source. `point(i,x,y,scale,spread)` follows layer i through the move.
+  Use `glass:true` for a closed sleeve or `cutaway:true` for two curved readouts with an
+  opening between them. To choose their contents try `cutaway:[{diagram:'orbit'},
+  {diagram:'bars',values:[.1,.4,.8]}]`. Set `glass` to a colour for a different tint.
+  `span` widens the housing and glass together. It defaults to 1.76 with readouts, 1 otherwise.
 - `new Panel(R,w,h,{diagram,slant,tilt,frost})` puts a diagram on angled glass. For your own
   content pass `draw(c)` in the options, from top left. `panel.draw(st,x,y,t)` centres the
   glass. `panel.point(x,y,u,v)` finds a position on it in shares from left and top.

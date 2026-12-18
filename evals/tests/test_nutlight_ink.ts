@@ -126,17 +126,22 @@ try {
             sprite(art, x, y) {
               if (!edges.has(art)) {
                 const cv = art.tex.image;
-                const data = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+                // One sheet can contain several boards. Read each cell
+                // at its precise painted offset, including fractional texels.
+                const x = Math.floor(cv.width * art.u0),
+                  y = Math.floor(cv.height * art.v0);
+                const width = Math.ceil(cv.width * art.u1) - x;
+                const data = cv.getContext('2d').getImageData(x, y, width, Math.ceil(cv.height * art.v1) - y).data;
                 let first = Infinity,
                   last = -Infinity;
                 for (let q = 3; q < data.length; q += 4)
                   if (data[q] >= 96) {
-                    const row = Math.floor(q / 4 / cv.width);
+                    const row = Math.floor(q / 4 / width);
                     first = Math.min(first, row);
                     last = Math.max(last, row);
                   }
-                const step = (art.h + art.pad * 2) / (cv.height * art.v1);
-                const offset = art.h * art.ay + art.pad;
+                const step = (art.h + art.pad * 2) / (cv.height * (art.v1 - art.v0));
+                const offset = art.h * art.ay + art.pad + (art.v0 * cv.height - y) * step;
                 edges.set(art, [first * step - offset, (last + 1) * step - offset]);
               }
               bounds.push(edges.get(art).map((v) => v + y));

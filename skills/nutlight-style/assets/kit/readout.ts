@@ -126,6 +126,9 @@ export function paintReadout(c: C2, R: Rig, w: number, h: number, o: ReadoutOpti
     c.stroke();
   };
   if (diagram === 'orbit') {
+    pool(c, 0, 0, 1.16, 1.16, col, 0.38);
+    dot([0, 0], 0.976, css(col, 0.19));
+    dot([0, 0], 0.68, css(k.screen, 0.24));
     for (const d of [0.35, 0.68, 0.97]) arc(d, 0, TAU, 0.012, css(col, 0.73));
     for (let i = 0; i < 64; i++) line(polar((i * TAU) / 64, 1.04), polar((i * TAU) / 64, i % 4 ? 1.065 : 1.12), 0.014, col);
     arc(0.68, 1.8, 5.87, 0.1, col);
@@ -169,6 +172,7 @@ export function paintReadout(c: C2, R: Rig, w: number, h: number, o: ReadoutOpti
       dot([0, 0], 0.052, css(k.screen, 0.76));
     } else arc(0.934, 0, TAU, 0.024, hot);
   } else if (diagram === 'network') {
+    pool(c, 0, 0, 1.32, 1.22, col, 0.23);
     const pts: Pt[] = [
       [0.06, 0.04],
       [-0.93, -0.48],
@@ -266,7 +270,7 @@ export function paintReadout(c: C2, R: Rig, w: number, h: number, o: ReadoutOpti
   for (let i = 0; i < 4; i++) {
     const yy = top + ch + h * (tall ? 0.047 : 0.087) * (1 + i);
     c.fillStyle = i === 2 ? alt : col;
-    c.fillRect(left, yy, cw * 0.077, r * 0.069);
+    c.fillRect(left, yy, cw * 0.077, r * (tall ? 0.104 : 0.069));
     c.fillStyle = css(i % 3 ? col : hot, 0.7);
     c.fillRect(left + cw * 0.12, yy, cw * (0.4 + 0.43 * hash(seed, i)), r * 0.055);
   }

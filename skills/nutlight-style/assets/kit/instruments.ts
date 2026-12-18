@@ -399,9 +399,9 @@ export function paintChip(c: C2, R: Rig, size: number,
   }
   slab(.5, 0, depth, k.metal, o.core);
   c.lineWidth = size * .004;
+  c.strokeStyle = o.brass ? css(pitch > 0 ? k.slot : mixs(k.slot, light, .63), pitch > 0 ? .68 : .41) : css(light, .78);
   for (let j = 0; j < 4; j++) for (let i = -7; i <= 7; i++) {
     const track = (v: number, u: number) => p(...edge(j, v, u));
-    c.strokeStyle = css(o.brass ? k.slot : light, .78);
     c.beginPath(); c.moveTo(...track(i * .025, .18)); c.lineTo(...track(i * .025, .28));
     c.lineTo(...track(i * .057, .39)); c.lineTo(...track(i * .057, .47)); c.stroke();
     c.fillStyle = glint;
@@ -422,7 +422,7 @@ export function paintChip(c: C2, R: Rig, size: number,
     cell(u-.033,.414,.028,.026,glint);
   }
   slab(.216, -.045, .045, k.device);
-  slab(.15, -.06, .015, mixs(light, k.paper, .44));
+  slab(.15, -.06, .015, o.brass ? mixs(k.module, k.slot, .52) : mixs(light, k.paper, .44));
   c.restore();
 }
 

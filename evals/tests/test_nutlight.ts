@@ -29,6 +29,9 @@ export function bake(w, h, _, { origin, anchor, pad = 6, rim } = {}) {
   const [ax, ay] = anchor ?? (origin ? [ox/w, oy/h] : [.5, .5]);
   return { w, h, ax, ay, pad, rim, ...(origin && { ox, oy }) };
 }
+export function pack(entries) {
+  return Object.fromEntries(Object.entries(entries).map(([name,args])=>[name,bake(...args)]));
+}
 export class Atlas {
   constructor(w, h, res) { this.w = w; this.h = h; this.res = res; this.x = 0; this.y = 0; this.row = 0; }
   add(w, h, _, options) {
@@ -198,6 +201,23 @@ const close = (actual: number, expected: number, tol = 1e-6) =>
           assert.ok(Math.max(l - b, a - r, top - d, c - bottom) > 4, 'crossing cubes');
       }
     }
+  // Two curved displays, with an unobstructed opening between them.
+  for (const span of [1.25, 1.76, 2.4]) {
+    const row = new Exhibit(rig('hub'), { kind: 'stack', cutaway: true, span });
+    const bounds = [];
+    row.draw({
+      glow() {}, rect() {},
+      sprite({ w, ax, pad }, x, y, o) {
+        const k = o.sx ?? o.scale;
+        bounds.push([x - (w * ax + pad) * k, x + (w * (1 - ax) + pad) * k]);
+      }
+    }, 0, 0, 2);
+    assert.equal(bounds.length, 8);
+    const [left, right] = bounds.slice(-2);
+    close(left[0], -right[1]);
+    close(left[1], -right[0]);
+    assert.ok(left[1] < -116 * span && right[0] > 116 * span);
+  }
   const art = {w: 48,h: 90};
   const ex = new Exhibit(rig('hub'), {layers:[{art,x:12,y:33,travel:-52,scale:1.25}]});
   assert.throws(()=>ex.point(1,0,0),/layer/);
