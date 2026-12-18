@@ -1908,7 +1908,7 @@ function faceGeo(yawDeg: number, nod = 0): FaceGeo {
       const th = sd * FM.ear.phi * D2R + psi;
       const back = smootherstep(52, 90, yawDeg), p = sd < 0 ? SK.earN : SK.earF;
       return { x: lerp(cx + FM.ear.r * Math.sin(th), p[0], back), y: lerp(FM.ear.y - 7 * ps, p[1], back) - .3 * drop,
-        rot: lerp(.023 * Math.sin(th) - (sd < 0 ? .341 : .32) * ps, sd < 0 ? -0.22 : 0.045, back), sx: lerp(.995 + (sd < 0 ? .17 : .08) * ps, 1, back) };
+        rot: lerp(.078 * Math.sin(th) - (sd < 0 ? .401 : .545) * ps, sd < 0 ? -0.22 : 0.045, back), sx: lerp(.972 + (sd < 0 ? .136 : -.006) * ps, 1, back) };
     }),
     tuft: [at(0, FM.tuft.r), FM.tuft.y + .38 * drop],
   };
@@ -2684,33 +2684,34 @@ const EAR_LENGTH = 103;
 // A second patch on the same sheet shades just the hollow as it
 // turns away from the light. Both parts use the same pivot in motion.
 const hollow = () => new Path2D('M-18 7 C-41 -25 -21 -62 -1 -88 Q16 -62 13 -24 L6 10 Z');
+const earFold = 'M-1 -88 C10 -75 9 -56 5 -39 C-2 -53 -9 -44 -6 -21 Q-2 -4 3 8 L22 9 L18 -95Z';
 function paintEarShade(c: C2, f: FurPalette) {
   c.save();
   c.clip(hollow());
   gradL(c, -20, -59, 8, -15, [[0, f.earFold], [.65, mixs(f.ear, f.earFold, .42)], [1, f.ear]]);
   c.fillStyle = mixs(f.earFold, f.lid, .32);
-  c.fill(new Path2D('M-29 -20 Q-22 -61 -1 -86 Q-4 -76 -2 -70 Q-12 -74 -29 -20 M-1 -88 C11 -60 2 -47 -2 -46 C-14 -56 -10 -32 -9 -20 Q-3 9 14 8 L18 -90Z'));
+  c.fill(new Path2D('M-29 -20 Q-22 -61 -1 -86 Q-4 -76 -2 -70 Q-12 -74 -29 -20 Z ' + earFold));
   c.restore();
 }
 function paintEar(c: C2, f: FurPalette, far: boolean) {
   const T = ramp(f);
   const outer = new Path2D(
-    'M-24 6 C-42 -25 -26 -70 -5 -100 Q-1.8 -104.6 3 -101 C23 -86 46 -36 24 6 Q0 14 -24 6Z'
+    'M-24 6 C-41 -26 -30 -62 -9 -90 L-9.4 -94.5 Q-6 -91 -4 -98 L-3.3 -101.6 Q-2.4 -104.6 1.8 -101 C25 -80 46 -36 24 6 Q0 14 -24 6Z'
   );
   c.fillStyle = T.mid;
   c.fill(outer);
   c.save();
   c.clip(outer);
-  gradL(c, -24, -93, 30, -6, [[0, T.rim], [.44, T.mid], [.81, T.plane], [1, T.crease]]);
+  gradL(c, -23, -112, 26, -6, [[0, mixs(T.lit, T.rim, .47)], [.31, T.mid], [.81, T.plane], [1, T.crease]]);
   if (far) {
     gradL(c, -21, -79, 38, -36, [[0, T.mid], [.33, T.lit], [1, T.rim]]);
-    c.clip(new Path2D('M.3 -92 Q-14 -68 -12 8 L33 9 C36 -32 23 -69 3 -91 Q2 -93 .3 -92Z'));
+    c.clip(new Path2D('M-1 -99 Q-14 -69 -11 8 L33 9 C39 -32 22 -73 2 -98 Q0 -101 -1 -99Z'));
     gradL(c, 0, -98, 0, -10, [
       [0, mixs(f.earFold, f.lid, .32)], [.61, mixs(f.earFold, f.ear, .51)], [1, f.earFold],
     ]);
   } else {
-    c.fillStyle = css(T.rim, .72);
-    c.fill(new Path2D('M1 -104 C19 -83 22 -70 27 -55 L22 -61 Q28 -49 33 -31 L41 -66 Z'));
+    c.fillStyle = css(T.rim, .86);
+    c.fill(new Path2D('M-4 -104 C19 -83 22 -70 27 -55 L22 -61 Q28 -49 33 -31 L41 -66 Z'));
     c.save();
     c.clip(hollow());
     // The crease starts at a point and widens into a small
@@ -2718,11 +2719,8 @@ function paintEar(c: C2, f: FurPalette, far: boolean) {
     gradL(c, -12, -72, 17, -16, [
       [0, mixs(f.ear, f.inner, .89)], [.65, mixs(f.ear, f.inner, .72)], [1, mixs(f.ear, f.inner, .28)],
     ]);
-    const shadow = mixs(f.earFold, f.ear, .125);
-    c.fillStyle = shadow;
-    c.fill(new Path2D('M-1 -88 C10 -67 6 -52 3 -41 C-3 -50 -11 -39 -8 -20 Q-6 -4 4 6 L21 9 L17 -91Z'));
-    c.fillStyle = css(f.earFold, .9);
-    c.fill(new Path2D('M-1 -88 Q14 -66 3 -39 C10 -46 8 -49 12 -44 L19 -96Z'));
+    c.fillStyle = mixs(f.earFold, f.ear, .085);
+    c.fill(new Path2D(earFold));
     c.restore();
   }
   crescent(c, outside(outer), T.rim, 1.7, 2.1);
@@ -6470,7 +6468,7 @@ export class Squirrel {
       // throughout the turn or a bright wall shows through the ear.
       if (rear) place(P2.earF, 1);
       if (rear < 1) place(P2.earN, 1 - rear);
-      if (!j && P2.earShade && G.yaw > 3) place(P2.earShade, .9 * smootherstep(3, 43, G.yaw));
+      if (!j && P2.earShade && G.yaw > 3) place(P2.earShade, smootherstep(3, 43, G.yaw));
     });
     const f = this.spec.fur;
     // Use the same raster and lighting at every angle. A separate eye layer on
