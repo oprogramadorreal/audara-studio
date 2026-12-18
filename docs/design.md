@@ -897,7 +897,10 @@ the user's own library. They wanted it repeatable without a session reading the 
   guide for the chest missed the shoulder of a slim character and reported the belly of a wide
   one in the floor. The guide now shares the drawing's curves. An overlap in the picture alone
   doesn't imply a collision. A conservative bound can report one where the drawing clears.
-  Check the crossings on stills too. A hand can clear a narrow barrier at two consecutive
+  Check the crossings on stills too. On a walk around a planter, a route that cleared the
+  feet still caught the tail. A path can now leave room for a traveller around a few fixed
+  obstacles and round its turns at setup. The player reads distances along that same path.
+  A hand can clear a narrow barrier at two consecutive
   samples and still have gone through it. Rehearsal tests the path of the joints in each
   obstacle's frame, even when both drawings are clear. The history belongs to one rehearsal.
   A simulation advancing from frame to frame would make a seek or a different sample count

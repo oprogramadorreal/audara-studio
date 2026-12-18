@@ -1385,6 +1385,7 @@ if (project) {
       }
     }
   }
+  await Bun.write(path.join(dir,'kit/route.ts'), Bun.file(path.join(kit,'route.ts')));
   const contacts = path.join(dir, 'kit/contact.ts');
   await Bun.write(contacts, Bun.file(path.join(kit, 'contact.ts')));
   const guides=path.join(dir,'kit/overlap.ts');
@@ -1568,6 +1569,55 @@ if (project) {
   close(wall.limit([4,0],[0,0]), 1);
   close(wall.limit([4,0],[6,0]), 0);
   close(wall.limit([12,0],[-5,0]), 5/17);
+  // A detour is a normal arc-length path. Compare against the
+  // original boxes at every height, after rounding each turn.
+  {
+    const from = [-6, -1], to = [6, 1];
+    const shelf = new Solid([-1.2, 1.6, -.85], [1.2, 2, .85]);
+    const low = Solid.route(from, to, [shelf], {radius:.38, level:.5});
+    assert.equal(low.pts.length, 2);
+    assert.ok(shelf.blocks(low, .38, 1.62));
+    const tall = Solid.route(from, to, [shelf], {radius:.38, level:.5, rise:1.34});
+    assert.ok(tall.len > low.len && tall.pts.length > 24);
+    for (let j = 0; j <= 10; j++) assert.ok(!shelf.blocks(tall, .38, .5+.134*j));
+    const flats = [new Solid([-1.8,-.5],[1.8,.5]), new Solid([-2,-8],[2,-1])];
+    const options = {radius:.41, bend:1.34};
+    const path = Solid.route(from, to, flats, options);
+    assert.ok(path.pts.some(p=>p.y>1) && path.pts.length > 24);
+    assert.deepEqual(path.pts, Solid.route(from, to, flats, options).pts);
+    for (const box of flats) assert.ok(!box.blocks(path, options.radius));
+    assert.ok(path.pts.length>Solid.route(from,to,flats,{bend:0}).pts.length);
+    // Extra room to soften a corner could close this gap and
+    // send the walker around the far end of a very long wall.
+    const opening = [new Solid([-1,-18],[1,.86]), new Solid([-1,1.7],[1,18])];
+    const lane = Solid.route([-8,0],[8,0],opening,{ radius:.3 });
+    assert.ok(lane.len < 16.5 && lane.pts.length > 24);
+    for (const box of opening) assert.ok(!box.blocks(lane,.3));
+    const ring = [
+      new Solid([-2,-2],[2,-1]), new Solid([-2,1],[2,2]),
+      new Solid([-2,-2],[-1,2]), new Solid([1,-2],[2,2])
+    ];
+    assert.throws(()=>Solid.route([0,0],to,ring), /No clear route/);
+    assert.throws(()=>Solid.route([0,0],to,flats), /start.*obstacle 0/);
+    assert.throws(()=>Solid.route(from,[0,.6],flats,options), /end.*obstacle 0/);
+    assert.throws(()=>Solid.route(from,to,[shelf,...flats]), /either/);
+    assert.throws(()=>Solid.route(from,to,flats,{radius:-1}), /nonnegative/);
+    assert.throws(()=>Solid.route(from,from,[]), /distinct/);
+    // Turn, tilt, shear and reflect a sign. A slim actor can
+    // cross under it, while a cast member carrying a banner detours.
+    const group = new T.Group();
+    group.scale.set(-1.05,1,1.33);
+    const sign = new T.Object3D();
+    group.add(sign);
+    for (let i=0;i<80;i++) {
+      sign.rotation.set(Math.sin(i)*.24, i*.39, Math.cos(i)*.36);
+      shelf.follow(sign);
+      const banner = Solid.route(from,to,[shelf],{radius:.26,rise:2.17});
+      assert.deepEqual(banner.pts[0], { x:-6,y:-1 });
+      assert.deepEqual(banner.pts.at(-1), { x:6,y:1 });
+      for(let j=0;j<24;j++) assert.ok(!shelf.blocks(banner,.26,j*.093));
+    }
+  }
   // A frame's displacement can be much larger than the obstacle.
   const stamp=new Solid([-2,-1],[2,1]);
   close(wall.sweep(stamp,[100,0]),.02);

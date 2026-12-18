@@ -6,6 +6,7 @@ import type { Art, Pt } from './art';
 import type { Cutout, DrawingBounds } from './cutout';
 import type { XYZ } from './depth';
 import type { Path } from './motion';
+import { detour } from './route';
 import { checkArms } from './limb';
 import { cross, inOutline, checkHands, type DrawingPlane } from './overlap';
 import type { Joints, SqDrawOpts, SqPose, Squirrel, BodyPart } from './squirrel';
@@ -275,7 +276,53 @@ export class Solid {
     }
     return false;
   }
-  private clip(a: THREE.Vector3, b: THREE.Vector3, r: number, k: THREE.Vector3) {
+  /** Plan a path around fixed rectangles (XY) or boxes (XZ at
+   * level). radius is the same clearance as blocks(). For a tall
+   * traveller also sweep that volume up by rise. bend gives the
+   * distance to trim back at a corner when there is room. */
+  static route(
+    from: readonly [number, number],
+    to: readonly [number, number],
+    walls: readonly Solid[],
+    { radius = 0, level = 0, rise = 0, bend = Math.hypot(to[0] - from[0], to[1] - from[1]) * 0.12 } = {}
+  ) {
+    if (![...from, ...to, radius, level, rise, bend].every(Number.isFinite) || Math.min(radius, rise, bend) < 0)
+      throw Error('Use finite route marks and nonnegative radius, rise and bend');
+    if (from[0] === to[0] && from[1] === to[1]) throw Error('Give a route distinct endpoints');
+    const flat = walls[0]?.sheet;
+    if (walls.some((w) => w.sheet !== flat) || (flat && rise))
+      throw Error('Use either XY rectangles or world boxes. Only world boxes take a rise');
+    // Put the path's Y coordinate along Z on the floor.
+    const floor = new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, 0, level, 0, 1, 0, 0, 0, 0, 0, 1);
+    return detour(from, to, bend, (pad) =>
+      walls.map((w) => {
+        const lo = w.lo.clone(),
+          hi = w.hi.clone();
+        const plane = w.inv.clone();
+        if (!flat) plane.multiply(floor);
+        for (let i = 0; i < (flat ? 2 : 3); i++) {
+          const up = w.inv.elements[4 + i]! * rise;
+          const size = w.reach.getComponent(i) * (radius + pad);
+          lo.setComponent(i, lo.getComponent(i) - size - Math.max(0, up));
+          hi.setComponent(i, hi.getComponent(i) + size - Math.min(0, up));
+        }
+        const corners = w.outline(1, [], plane, lo, hi).map((edge) => edge[0]);
+        return {
+          corners,
+          blocks: (a, b) =>
+            w.clip(
+              w.a.set(a[0], a[1], 0).applyMatrix4(plane),
+              w.b.set(b[0], b[1], 0).applyMatrix4(plane),
+              0,
+              w.reach,
+              lo,
+              hi
+            ) < 1,
+        };
+      })
+    );
+  }
+  private clip(a: THREE.Vector3, b: THREE.Vector3, r: number, k: THREE.Vector3, lo = this.lo, hi = this.hi) {
     let enter = 0,
       exit = 1;
     for (let i = 0; i < (this.sheet ? 2 : 3); i++) {
@@ -283,8 +330,8 @@ export class Solid {
         d = b.getComponent(i) - x;
       const eps = 1e-7 * this.reach.getComponent(i);
       const p = k.getComponent(i) * r;
-      const min = this.lo.getComponent(i) - p,
-        max = this.hi.getComponent(i) + p;
+      const min = lo.getComponent(i) - p,
+        max = hi.getComponent(i) + p;
       if (Math.max(x, x + d) <= min + eps || Math.min(x, x + d) >= max - eps) return 1;
       if (Math.abs(d) < eps) continue;
       const e = (min - x) / d,
@@ -298,19 +345,25 @@ export class Solid {
   // Edges of the box where it cuts the drawing, in drawing units.
   // Each row limits x*A+y*B between two offsets. For each boundary
   // line, the other rows trim its length. At most six short segments.
-  private outline(sign: number, lines: [number, number, number][] = []) {
+  private outline(
+    sign: number,
+    lines: [number, number, number][] = [],
+    plane = this.toBox,
+    low = this.lo,
+    high = this.hi
+  ) {
     const edges: [Pt, Pt][] = [];
-    const m = this.toBox.elements;
+    const m = plane.elements;
     for (let i = 0; i < (this.sheet ? 2 : 3); i++) {
       const a = m[i]!,
         b = m[i + 4]! * sign,
         w = m[i + 12]!,
         d = Math.hypot(a, b);
       if (d < 1e-12) {
-        if (w <= this.lo.getComponent(i) + 1e-10 || w >= this.hi.getComponent(i) - 1e-10) return [];
+        if (w <= low.getComponent(i) + 1e-10 || w >= high.getComponent(i) - 1e-10) return [];
         continue;
       }
-      lines.push([a / d, b / d, (this.hi.getComponent(i) - w) / d], [-a / d, -b / d, (w - this.lo.getComponent(i)) / d]);
+      lines.push([a / d, b / d, (high.getComponent(i) - w) / d], [-a / d, -b / d, (w - low.getComponent(i)) / d]);
     }
     for (const [a, b, c] of lines) {
       // (x,y) = (ac,bc) + t*(-b,a)

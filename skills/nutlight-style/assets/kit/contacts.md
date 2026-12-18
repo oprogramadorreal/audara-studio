@@ -322,6 +322,20 @@ outline with area in the view. For a thick sign add a solid for its edge.
   Corners with radius are conservative. For a whole path use `wall.blocks(path,radius,level)`
   (XY, or XZ at the given height). At setup `N.scatter(n,seed,x,y,w,h,{radius,avoid})`
   distributes items away from named strokes or outlines. It may return fewer when space is tight.
+- For a few fixed obstacles use
+  `const path = N.Solid.route([-3,-2], [2,1], [post,desk], { radius: .74, level: .74, rise: .68 })`
+  once at setup. Give world boxes together with XZ endpoints or flat rectangles with XY
+  endpoints. It returns an ordinary `Path`. Feed it to `card.walk` or use `path.atU(u)` for
+  a moving prop. Pass only obstacles, leaving out the floor. Choose `radius` to clear
+  the widest part, including anything carried. In the world this checks a ball at Y=`level`
+  swept up another `rise`. Both default to zero. Allow for square corners and extra clearance
+  around a tilted box. Keep the path and obstacles in the same coordinates.
+- A clear route stays straight. Otherwise the path turns around visible corners.
+  `bend` trims that much from each leg to round a corner where space allows (default 12%
+  of the direct distance). A tight gap can force a sharp turn. An enclosed or blocked mark
+  can leave no route and raises an error. For a specific side of a post or moving obstacles
+  use an authored `Path.through` and check it against the set. Rehearse the body along either
+  path. A long tail can reach well beyond the feet. See [the walking shot](depth.md#a-walking-shot).
 - `wall.intersects(box)` checks the current pose. `wall.sweep(box, by)` checks a straight
   translation from the box's starting pose, returning 1 if clear. For two moving boxes use
   their relative displacement. Split curves and rotations into short steps. A sampled check

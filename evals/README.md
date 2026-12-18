@@ -660,6 +660,7 @@ kinks in the fingertip path and sudden changes in projected shoulder, forearm an
 A full turn of a handle, a partly extended reach at its length limit and separate approach arcs
 over a raised seal exercise the wrists in both facings. The perspective checks track markers on
 all six moving faces of a solid and a camera arc between moving marks across ±180°.
+They test detours around overlapping boxes, a rotating sign and a shelf at head height.
 They compare the required size of a distant painting against
 ray casts through the corners of a moving crop. They check curved, concave and bending shapes,
 moving solid bounds, fingers on a surface, shoulder changes and the roll over a planted toe.

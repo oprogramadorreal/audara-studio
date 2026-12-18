@@ -10,7 +10,9 @@ Only a surface the action needs to turn around or rest on needs solid geometry.
 This is a whole scene. Copy it into `videos/<id>/scenes/library.ts` and give it 6.5 s in the timeline.
 The same moves work in another setting. Change the light, route, wall opening, shelf contents and
 the thing in front of the lens. For a first test in a new place, start with a floor, the actor and
-one foreground object. Leave out the mirror on a dull surface.
+one foreground object. Leave out the mirror on a dull surface. The plant comes between
+us and the reader. Its box also tells [the path](contacts.md#new-shapes-and-obstacles)
+where to turn so the tail clears the leaves.
 
 ```ts
 import type * as THREE from 'three'
@@ -24,7 +26,9 @@ export default class Library extends Scene {
     steps: true, size: [736, 656], origin: [472, 604], res: 1.5
   })
   reader = this.card.actor({ ...N.CAST.amber, gear: { backpack: true } })
-  path = N.Path.through([{ x: -2.1, y: -1.7 }, { x: -.1, y: -.4 }, { x: 1.4, y: .9 }])
+  // Include the outer leaves and leave room for the tail.
+  leaves = new N.Solid([-1.89, 0, .34], [.27, 1.91, .74])
+  path = N.Solid.route([-2.37, -1.7], [2.42, .94], [this.leaves], { radius: 1.16, bend: 1.11 })
   lake = N.bake(1320, 720, c => N.paintValley(c, 1320, 720, N.rig('golden'), { sun: .55, radius: 48 }))
   window = this.st.place(this.lake, 17, [0, 1.9, -10], { facing: 'fixed', backdrop: true })
   sun = this.st.socket(this.window, [this.lake.data.x - 660, this.lake.data.y - 360])
@@ -56,8 +60,8 @@ export default class Library extends Scene {
       N.paintRays(c, R, [521, 47], [216, 518], 256, { endWidth: 523, dust: 99, alpha: .44 }))
     st.place(rays, 7.1, [-.27, 2.08, -3.1], { soft: true, facing: 'fixed' })
     const plant = N.bakeAt(320, 286, 160, 279, c => N.paintPottedPlant(c, R))
-    for (const at of [[-3.1, 0, -2.9], [3.37, 0, -2.9], [-.71, 0, 2.1]] as const)
-      st.footprint(st.place(plant, 2.16, at), 1.14)
+    for (const at of [[-3.1, 0, -2.9], [4.92, 0, -2.9], this.leaves.at(.5, 0, .5)] as const)
+      st.footprint(st.place(plant, 2.16, at, { facing: 'fixed' }), 1.14)
     st.shadows([0, 0, 0], 12, { direction: [.34, .86, -.74] })
     st.mirror(this.card, floor, { opacity: .21, fade: .91 })
   }
@@ -66,11 +70,13 @@ export default class Library extends Scene {
     const { st, card, reader } = this, t = f.lt
     const k = N.smootherstep(0, 5.8, t)
     st.begin(out)
-    st.view([-.5 + 2*k, 1.74 - .64*k, 5.52 + .26*k], [-1.59 + 2.7*k, 1.04, -1 + k], 33)
+    st.arc(
+      { from: [-.5, 1.74, 5.52], at: [-1.59, 1.04, -1] },
+      { from: [2.35, 1.14, 5.89], at: [2.11, 1.04, 0], fov: 33 }, k)
     st.air(7, 15)
     const pose = card.walk(reader, this.path, st.eye, t, .29, 5.31, { gait: 'walk' })
     const [x, y] = card.project(st.eye, this.sun)
-    const turn = N.smootherstep(4.69, 5.82, t)
+    const turn = N.smootherstep(3.21, 5.12, t)
     const p = N.alive({ ...pose, turn, head: pose.head - .079*turn,
       expr: { lookY: -.44 * N.smootherstep(4.42, 5.09, t) }
     }, t, 31, 1, [1.28, 4.83])
