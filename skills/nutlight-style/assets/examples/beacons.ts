@@ -519,18 +519,28 @@ export default class Signal extends Scene {
     const cheer = N.smootherstep(5.24, 5.61, t) * (1 - N.smootherstep(5.74, 6.125, t));
     const indicate = N.smootherstep(5.88, 6.54, t) * (1 - N.smootherstep(7.89, 8.77, t));
     const gaze = N.smootherstep(3.42, 4.03, t);
+    // The keeper studies the mark, then uncrosses both arms
+    // as the wick catches. Fold arms in the drawing, before projection.
+    const doubt = 1 - N.smootherstep(3.46, 4.42, t);
+    const lean = N.smootherstep(3.78, 4.85, t) - N.smootherstep(5.19, 5.74, t);
     let q = N.alive(
       N.express(
         {
           ...N.POSE.stand,
           turn: 0.64 + 0.33 * gaze - 0.26 * reply - 0.62 * scan,
-          head: -0.053 + 0.22 * gaze - 0.46 * rise + 0.143 * scan,
+          head: -0.053 + 0.22 * gaze - 0.46 * rise + 0.143 * scan - 0.16 * doubt,
+          lean: -0.13 * doubt + 0.142 * lean,
+          foldArms: N.clamp((5.71 - t) / 0.994),
           tail: 0.08 * cheer,
-          ears: 0.26 * cheer,
+          ears: 0.26 * cheer - 0.19 * doubt,
           sy: 1 + 0.04 * cheer,
         },
         {
-          smile: 0.38 + 0.44 * rise,
+          smile: 0.38 + 0.44 * rise - 0.32 * doubt,
+          lidU: 0.27 * doubt,
+          asym: 0.691 * doubt,
+          slant: -0.115 * doubt,
+          flat: 0.58 * doubt,
           wide: cheer,
           open: 0.54 * cheer + 0.15 * reply,
           lookX: 0.7 + 0.19 * reply - 1.51 * scan,

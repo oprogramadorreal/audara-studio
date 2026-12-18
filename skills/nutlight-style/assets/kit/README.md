@@ -279,6 +279,11 @@ c.restore()
   towards the viewer. A rising arm opens at the elbow after the shoulder moves. Breathing
   and follow-through stop at a straight elbow. Keep the arm fields when adding an offset,
   e.g. `armN: { ...p.armN, sh: p.armN.sh + .08 }`, so the offset travels with the swing.
+- To cross both arms set `{ ...N.POSE.stand, foldArms: 1 }` in front view. The near paw rests
+  on the opposite sleeve. The other hand tucks behind the elbow. At `0` both arms are free.
+  Animate `foldArms` with `poseKeys`, or pass linear progress, e.g. `N.clamp((t - 1) / .92)`.
+  The elbows open first and the wrists pass at different heights. Give the arms time to
+  uncross before a grab. A reach or pin takes priority. This works on a cutout too.
 - For a free swing, prepare `open = actor.gesture('F', POSE.stand.armF, POSE.cheer.armF)`
   **once** on the scene. At time t use `{ ...pose, armF: open(smootherstep(1,1.72,t)) }`.
   It spaces the turn by the motion of the arm you see, even when the forearm comes towards you.

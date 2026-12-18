@@ -59,8 +59,9 @@ An example's `.ts` files go together under `videos/<id>/scenes/`.
   edges of the drawings as the camera passes.
 - **beacons.ts** runs for 10 seconds. A messenger crosses a terrace and hands off a light.
   The route runs in X/Z. The people, flame and buildings are ordinary drawings.
-  See how the camera moves, a column hides the crossing, a world mark guides the arm and
-  the distant towers answer in order.
+  Follow the camera past the column. A world mark guides the torch hand. A second
+  character uncrosses both arms with `foldArms` as the light takes, then points to the
+  distant towers as they answer in order.
 - **relay/plans.ts** runs at 0–7 s. Three actors look at the same signal. Two hands grip a tablet,
   two rest on the table edge and an arm reaches across a chest. The city is one possible content
   for a `Diorama`. Its `ground` and `place` painters can build a different model.

@@ -2402,6 +2402,36 @@ if (project) {
     assert.deepEqual(checkHands(small.bounds(0, 0, p, o)), []);
     assert.deepEqual(checkArms(small.joints(0, 0, p, o)), []);
   }
+  // A crossing has two layers. The hands miss one another, then
+  // each rests against the other sleeve. A raised arm used to
+  // reverse by half a turn in one sample on its way to this pose.
+  for (const face of [-1, 1]) {
+    const squirrel = new Squirrel({ ...CAST.amber, slim: face === 1 ? .84 : 1.17 });
+    const o = { view: 'front', face };
+    const folded = { ...POSE.stand, turn: 1, foldArms: 1 };
+    const parts = squirrel.bounds(0, 0, folded, o);
+    for (const side of ['N', 'F']) {
+      const palm = parts.filter(b => /^(paw|finger|tip)/.test(b.name) && b.name.endsWith(side));
+      const sleeve = parts.filter(b => /arm/.test(b.name) && !b.name.endsWith(side));
+      assert.ok(overlaps(palm, sleeve).length, 'floating hand on the fold');
+    }
+    for (const start of [POSE.stand, POSE.point, POSE.cheer, POSE.startled]) {
+      for (const line of [
+        u => poseKeys(u, [[0, start], [1, folded]], .91),
+        u => mixPose(folded, start, u),
+      ]) {
+        let last;
+        for (let i = 0; i <= 120; i++) {
+          const { joints, parts } = squirrel.guides(0, 0, line(i / 120), o);
+          assert.deepEqual(checkHands(parts), []);
+          assert.deepEqual(checkArms(joints, last, { step: .18 }), []);
+          last = joints;
+        }
+      }
+    }
+    const held = { ...POSE.stand, turn: 1, reachN: [117, -154] };
+    assert.deepEqual(squirrel.joints(0, 0, { ...held, foldArms: 1 }, o), squirrel.joints(0, 0, held, o));
+  }
   // The free hand stays below the one pointing across the chest.
   // When a breath lifts one shoulder, adjusting the relaxed wrist
   // as though both paws were at rest made them cross briefly.

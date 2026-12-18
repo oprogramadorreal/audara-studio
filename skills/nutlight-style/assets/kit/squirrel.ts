@@ -288,6 +288,8 @@ export interface SqPose {
   eye: number;           // 0 closed … 1 open (blinks), >1 wide (startled)
   mouth: number;         // 0 closed … 1 open (cheer, startled, "oh")
   armN: ArmAngles; armF: ArmAngles;
+  /** Front view. Fold both free arms over the chest from rest (0..1). */
+  foldArms?: number;
   reachN?: Pt | null; reachF?: Pt | null;
   /** how much of each arm its reach takes, 0..1 (absent: all of it). mixPose sets it when only one of two poses
    * reaches, so the paw travels from where the arm's angles put it to the target, instead of jumping halfway */
@@ -575,6 +577,7 @@ function mixBy(a: SqPose, b: SqPose, k: number, turnDwell: number, plain: boolea
   o.armF = blendArm(a.armF, b.armF, a.reachF, b.reachF);
   if (a.pointF !== undefined || b.pointF !== undefined) o.pointF = lerp(a.pointF ?? 0, b.pointF ?? 0, k);
   o.reachKF = lerp(armK(a, 'F'), armK(b, 'F'), k);
+  if (a.foldArms !== undefined || b.foldArms !== undefined) o.foldArms = lerp(a.foldArms ?? 0, b.foldArms ?? 0, k);
   if (a.grade !== undefined || b.grade !== undefined) o.grade = lerp(a.grade ?? 0, b.grade ?? 0, k);
   for (const key of ['touchN', 'touchF'] as const) {
     const u = a[key], v = b[key];
@@ -719,6 +722,10 @@ function keysAt(t: number, ks: [number, SqPose][], blend: number, o: { plain?: b
       const big = smootherstep(1 / 3, 1, Math.max(Math.abs(pi.lean - a.lean) / 0.15, Math.abs(pi.lift - a.lift) / 10));
       const wH = bh > 1e-6 ? weighty(t - (th - bh), bh, 0, ACT.over) : kH, wB = bb > 1e-6 ? weighty(t - (tb - bb), bb, big, 0) : kB;
       m = { ...mixBy(a, pi, kA, dwell, false, false) };
+      // The fold has its own lead and settle on each arm. Easing
+      // its clock again made a crossing finish in a few frames.
+      if (Math.abs((a.foldArms ?? 0) - (pi.foldArms ?? 0)) === 1)
+        m.foldArms = lerp(a.foldArms ?? 0, pi.foldArms ?? 0, clamp((t - (ti - b)) / b));
       for (const f of BODY_F) m[f] = lerp(a[f], pi[f], kB);
       if (a.gait !== undefined || pi.gait !== undefined) m.gait = lerp(a.gait ?? 0, pi.gait ?? 0, kB);
       if (a.tailLift !== undefined || pi.tailLift !== undefined) m.tailLift = lerp(a.tailLift ?? 0, pi.tailLift ?? 0, kB);
@@ -1446,6 +1453,56 @@ function reach2(to: Pt, l1: number, l2: number, band = 0): { sh: number; el: num
   return { sh: base - Math.acos(cosA), el, d: dd };
 }
 /** An arm solved (rig units): its joints, the upper arm's and forearm's angles, the paw's, and what a reach misses by. */
+// Cross the lower hand behind the other arm, then lay the free
+// paw on that sleeve. A pin or reach takes priority on both sides.
+function foldWeight(p: SqPose) {
+  if (!p.foldArms) return 0;
+  const busy = Math.max(p.reachN ? clamp(p.reachNw ?? 1) : 0, p.reachF ? clamp(p.reachFw ?? 1) : 0);
+  return clamp(p.foldArms) * (1 - busy);
+}
+
+function foldArms(
+  near: ArmSolved, far: ArmSolved, turn: number, slim: number, t: number, lean: number, at: (p: Pt) => Pt
+) {
+  // The shoulders roll with the chest. First open both elbows
+  // slightly. This lets the fingers pass even on a narrow chest.
+  const centre = turn * 23, span = 54 / Math.sqrt(slim), top = -198 - 9 * turn;
+  const open = smootherstep(0, .26, t) * (1 - smootherstep(.39, .62, t));
+  const tuck = smootherstep(.17, .46, t) * (1 - smootherstep(.646, .89, t));
+  const k = smootherstep(0, 1, t), lift = smootherstep(0, .52, t);
+  function wrap(a: ArmSolved, side: 1 | -1) {
+    const up = side > 0;
+    const cross = smootherstep(up ? .32 : .18, up ? 1 : .85, t);
+    const sweep = lift * (1 - cross);
+    const sh = lerpP(a.sh, at([centre + side * span, top]), k);
+    const el = at([centre + side * (span + 1), top + (up ? 74 : 81)]);
+    const wr = at([centre - side * .404 * span, top + (up ? 48 : 73)]);
+
+    // A raised hand can turn more than halfway round to reach the
+    // other sleeve. Follow the angle relative to the upper arm,
+    // or the paw will take a shortcut back over the shoulder.
+    const shoulder = lerpAng(Math.PI / 2 - side * .75, a.a1, 1);
+    const begin = lerpAng(shoulder, a.a2, 1);
+    const end = Math.atan2(wr[1] - el[1], wr[0] - el[0]);
+    const goal = lerpAng(up ? Math.PI : 0, end, 1);
+    const angle = lerp(begin, goal, lerp(k, lift, .47));
+    const arc = angle + (up ? .35 * sweep : .16 * sweep + .37 * tuck);
+    const wrist = lerpAng(a.a2, a.aPaw, 1) - a.a2;
+    const length = lerp(Math.hypot(a.wrist[0] - a.elbow[0], a.wrist[1] - a.elbow[1]),
+      Math.hypot(wr[0] - el[0], wr[1] - el[1]), cross);
+    const raise = up ? -6 * sweep : 11 * sweep + 7 * tuck;
+    a.sh = sh;
+    a.elbow = addP(lerpP(a.elbow, el, k), rotP([side * (8 * sweep + 14 * open), raise], lean));
+    a.wrist = addP(a.elbow, [length * Math.cos(arc), length * Math.sin(arc)]);
+    a.a1 = Math.atan2(a.elbow[1] - sh[1], a.elbow[0] - sh[0]);
+    a.a2 = arc;
+    a.aPaw = arc + lerp(wrist, up ? -.143 : -.19, lift);
+    a.hang *= 1 - k;
+  }
+  wrap(near, 1);
+  wrap(far, -1);
+}
+
 type ArmSolved = { sh: Pt; elbow: Pt; wrist: Pt; a1: number; a2: number; aPaw: number; hang: number; short: number };
 /** The palm sits along the forearm unless a contact has turned the wrist. */
 const GRIP = SK.paw * 0.6;
@@ -4753,6 +4810,8 @@ export class Squirrel {
     };
     const armN = arm(shN, p.armN, p.reachN, rk, 1, p.reachNw, smootherstep(0.25, 0.75, p.pointN));
     const armF = arm(shF, p.armF, p.reachF, rkF, -1, p.reachFw, smootherstep(.25, .75, p.pointF ?? 0));
+    const fold = front ? foldWeight(p) : 0;
+    if (fold) foldArms(armN, armF, quarter, this.slim, fold, lean, onBody);
     if (p.touchN) armN.aPaw = lerpAng(armN.aPaw, p.touchN.angle, p.touchN.weight);
     if (p.touchF) armF.aPaw = lerpAng(armF.aPaw, p.touchF.angle, p.touchF.weight);
     if (p.touchN?.guard) guardArm(armN, p.touchN, rk, p.pointN, !front);
@@ -5704,6 +5763,7 @@ export class Squirrel {
     // A raised forearm crosses the face only after its wrist rises past
     // the chin. A prop can split the drawing at the same elbow instead.
     const ovF = overChin(front, o, R.neck, R.armF), ovN = overChin(front, o, R.neck, R.armN);
+    const across = p.armF.across && !p.armN.across;
     const cut = (id: 'F' | 'N') => split?.from === 'elbow' && (!split.arm || split.arm === id);
     // Fill both cells before submitting either. Drawing the first sleeve
     // early would flush the page, uploading the whole pair twice.
@@ -5713,7 +5773,14 @@ export class Squirrel {
       const page = part === 2 ? sleeve(A, k, out, part) : A === R.armF ? far : near;
       if (page) put(page.arm, [page.x, page.y], 0, { scale: page.scale, tint: tn, alpha, srcRim: g.suit ? .46 : 0 });
       if (part === 1) return;
-      // from the front a resting paw hangs from the wrist toward the ground (reference 01's paws at the chest)
+      // Where the upper paw rests on the other sleeve, reuse its
+      // cast on the chest. Leave fingers above their own wrist.
+      if (page && front && !part && p.foldArms && A === R.armF && nearCast && !across) {
+        const settle = smootherstep(.41, .8, foldWeight(p));
+        const shade = g.suit ? ARM_CAST.gear : armCastTint(this.spec.fur).knee;
+        if (settle) castOn(page.arm, [page.x, page.y], 0, page.scale, page.scale,
+          nearCast.circles, mul(shade), nearCast.alpha * settle * .62, 2.53 * sp * s);
+      }
       fingers(A, paw, tn, alpha);
     };
     const tube = (A: ArmSolved, k: number, tn: Col | undefined, paw: Art | null, out: 1 | -1 = 1, part: 0 | 1 | 2 = 0, alpha = 1) => {
@@ -5952,7 +6019,6 @@ export class Squirrel {
       // A far arm marked across reaches in front of the resting one.
       // Keep that order throughout the gesture, including below the
       // chin where the forearm no longer needs an extra pass.
-      const across = p.armF.across && !p.armN.across;
       if (across) tube(R.armN, rk, undefined, o.hold ? null : pawN, 1, ovN >= 1 ? 1 : 0);
       tube(R.armF, rkF, undefined, o.hold && o.holdBoth ? null : pawF, -1, ovF >= 1 ? 1 : 0);
       if (!across) tube(R.armN, rk, undefined, o.hold ? null : pawN, 1, ovN >= 1 ? 1 : 0);
