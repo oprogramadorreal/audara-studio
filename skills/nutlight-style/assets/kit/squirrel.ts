@@ -3604,28 +3604,29 @@ function paintTail(c: C2, f: FurPalette, darkTip: SquirrelSpec['darkTip'] = fals
     return;
   }
   if (darkTip === true) {
-    // The other face of the same plume. A shaded roll curls across
-    // the lit side of the trunk and hides its final lock (03, 06, 08).
+    // The other face of the same plume. Light breaks across the crown
+    // and falls away at the curl. Run its shadow back down to the root.
+    const chestnut = mixs(dark, deep, .57);
     band('M-54 -9 H340 V487 H-58Z', sun, dark, 6, 354);
-    band('M182 0 C116 4 41 67 53 174 Q34 153 32 126 Q23 221 41 243 L26 229 Q60 328 -27 377 L-49 473 H358 V-14Z',
-      mixs(gold,mid,.53), dark, 15, 336);
-    band('M234 -13 C150 10 125 36 118 55 Q151 41 193 48 C97 52 71 128 86 197 L67 177 Q83 278 61 319 L79 305 Q66 386 7 405 L-9 453 H336 V-29Z',
-      mid, mixs(dark,deep,.18), 38, 362);
-    band('M346 167 C301 0 118 31 111 165 C105 262 161 331 61 417 L86 460 H352Z',
-      mixs(mid,dark,.34), mixs(dark,deep,.38), 37, 348);
-    band('M341 112 C269 22 145 54 145 142 C145 220 208 360 85 421 C154 419 213 371 215 300 Q238 354 179 427 L288 351 L345 225Z',
-      mixs(mid,dark,.21), mixs(dark,mid,.25), 56, 398);
-    band('M331 131 C258 12 131 76 133 161 C137 241 213 342 94 418 Q143 426 238 346 L273 287 L342 236Z',
-      mixs(dark,mid,.49), dark, 102, 375);
-    band('M51 373 C149 345 99 214 142 148 C207 42 337 101 315 208 Q243 206 195 226 C220 322 187 424 51 373Z',
-      mixs(dark,mid,.17), mixs(dark,deep,.26), 102, 359);
-    band('M245 257 Q179 245 186 177 C186 116 276 90 288 168 Q321 238 245 257Z',
-      mixs(dark,mid,.15), mixs(dark,deep,.14), 127, 239);
-    band('M213 144 C170 163 181 243 243 240 C194 230 189 170 213 144Z', deep, mixs(f.lid, deep,.76), 163, 241);
-    band('M56 413 Q184 472 216 337 Q203 456 36 462Z', mid, dark, 369, 444);
-    band('M-66 193 C-12 70 44 2 169 -7 Q116 -11 87 22 C50 37 13 92 29 167 L13 143 Q1 179 19 243 L-8 211 Q-24 270 -53 298Z', rim, mid, -14, 279);
-    band('M82 196 Q77 145 96 113 C90 222 156 289 75 361 Q97 314 89 256 Q69 284 54 293 Q91 242 82 196Z', mixs(mid,gold,.14), mixs(mid,dark,.81), 142, 370);
-    band('M33 73 Q67 12 124 8 L100 19 Q165 -3 217 10 L205 -11 H33Z', rim, gold, 4, 96);
+    band('M191 -8 C110 -3 16 26 39 145 Q23 127 23 97 C-3 197 71 207 -51 352 L-53 451 H341 V-16Z',
+      mixs(gold,sun,.24), mixs(mid,deep,.299), 78,314);
+    band('M245 -8 C126 11 82 66 63 105 Q49 88 56 65 C19 106 33 164 38 191 L29 171 Q53 268 -41 362 L-39 454 H340 V-16Z',
+      mixs(mid,gold,.534), mixs(dark,deep,.38), 61,292);
+    band('M328 166 C276 47 190 -13 112 52 Q136 45 171 56 C103 51 73 131 83 206 Q65 171 67 136 C42 174 119 209 1 326 L28 270 Q39 204 -34 383 V472 H356Z',
+      mixs(mid,dark,.572), mixs(dark,deep,.41), 54,362);
+    band('M335 207 C310 44 97 14 96 153 C94 207 106 268 39 306 Q66 254 62 216 C33 305 -34 308 -39 394 L-49 451 H358Z',
+      mixs(mixs(dark,f.cream,.071),mid,.148), mixs(deep,dark,.53), 105,344);
+    band('M197 221 C244 270 306 171 239 118 C166 60 103 136 135 219 C158 278 149 353 53 369 Q173 381 196 296 Q205 269 197 221Z',
+      mixs(deep,mixs(dark,f.cream,.107),.418), mixs(deep,dark,.144), 138,316);
+    band('M218 142 C190 186 196 229 240 244 C187 240 173 177 218 142Z',
+      mixs(chestnut,f.nose,.287), mixs(deep,f.nose,.23), 155,232);
+    band('M-47 238 Q24 149 24 79 L16 101 C25 50 64 13 130 6 L87 15 Q138 -3 203 3 Q93 -24 -61 3Z', rim, gold, 8,161);
+    band('M0 291 C107 418 183 372 201 280 C213 376 143 468 24 423 Q-2 390 0 291Z',
+      mixs(mid,deep,.6), mixs(dark,deep,.69), 279,429);
+    band('M205 246 C186 270 244 369 101 444 C188 410 248 348 205 246Z',
+      mixs(dark,mid,.21), mixs(mid,dark,.89), 261,432);
+    band('M-48 102 C-40 187 99 274 79 449 H-62Z',
+      css(dark,0), css(mixs(deep,f.nose,.769),.941), 166,336);
     c.restore();
     return;
   }
