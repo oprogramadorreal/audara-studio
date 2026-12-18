@@ -76,6 +76,8 @@ function spatial(actor: N.Squirrel, card: N.Cutout, button: N.Support, t: number
   too far. Move the stance or the mark, lean in, or let the first shoulder follow with `brace:true`.
   Keep the second shoulder from moving the first grip. Use `joint:'tipF'` for the far hand.
   A plain point gives position only. An edge also aims the wrist and guards the approach.
+  Use `toward:[dx,dy]` to orient a free grip. The wrist turns with the forearm on the way
+  in and back. On a plane the fingers start aligning early to clear the surface.
   From the front, start clear of the surface and give `pin` the whole rise and release.
   Turn out the index with `pointN:smootherstep(.18,.88,weight)` or `pointF` as you reach.
   A broad hand gets extra room while turning. Set `clearance` in drawing units to choose

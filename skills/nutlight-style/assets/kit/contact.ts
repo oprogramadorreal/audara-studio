@@ -552,7 +552,10 @@ export function pin(
   if (toward) {
     if (!Math.hypot(...toward)) throw Error('Give distinct points for the two grips');
     const angle = Math.atan2(toward[1], face * toward[0]) - side * (Math.PI / 4);
-    const aim = { angle, weight: 1, ...(side ? { pad: flat } : {}) };
+    // Keep the early surface alignment used to clear a plane.
+    // In free space let the fingers follow the moving forearm.
+    const follow = handle || !normal || !!via;
+    const aim = { angle, weight: 1, follow, ...(side ? { pad: flat } : {}) };
     p = far ? { ...p, touchF: aim } : { ...p, touchN: aim };
   }
   if (brace) {

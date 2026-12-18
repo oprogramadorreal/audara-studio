@@ -259,6 +259,8 @@ export interface ArmAngles {
  * and the direction the fingers curl across it. */
 export interface Touch {
   angle: number; weight: number; pad?: number;
+  /** Apply the target bend as the forearm turns into position. */
+  follow?: boolean;
   /** Approach plane in the rig's axes. Installed by pin after posing. */
   guard?: { nx: number; ny: number; offset: number; clearance?: number };
 }
@@ -588,6 +590,7 @@ function mixBy(a: SqPose, b: SqPose, k: number, turnDwell: number, plain: boolea
     if (u || v) o[key] = {
       angle: u && v ? lerpAng(u.angle, v.angle, k) : (u ?? v)!.angle,
       weight: lerp(u?.weight ?? 0, v?.weight ?? 0, k),
+      ...((!u || u.follow) && (!v || v.follow) ? { follow: true } : {}),
       ...(u?.pad || v?.pad ? { pad: lerp(u?.pad ?? 0, v?.pad ?? 0, k) } : {}),
     };
   }
@@ -1537,9 +1540,19 @@ function foldArms(
   wrap(far, -1);
 }
 
-type ArmSolved = { sh: Pt; elbow: Pt; wrist: Pt; a1: number; a2: number; aPaw: number; hang: number; short: number };
+type ArmSolved = { sh: Pt; elbow: Pt; wrist: Pt; a1: number; a2: number; aPaw: number; hang: number; short: number; arrival?: number };
 /** The palm sits along the forearm unless a contact has turned the wrist. */
 const GRIP = SK.paw * 0.6;
+
+// Turn the wrist relative to the forearm that will arrive on the
+// handle. Aiming at an absolute angle during the swing can reverse
+// the paw halfway through. Its resting bend already fades with the
+// reach, leaving just the bend at contact to bring in.
+function turnPaw(arm: ArmSolved, touch: Touch) {
+  return touch.follow && arm.arrival !== undefined
+    ? arm.aPaw + lerpAng(0, touch.angle - arm.arrival, touch.weight)
+    : lerpAng(arm.aPaw, touch.angle, touch.weight);
+}
 
 const frontElbow = 27.8;
 // A drawn forearm shortens as it swings toward us. Solving
@@ -4828,7 +4841,8 @@ export class Squirrel {
         // its drop in the middle of the turn made it swivel twice near vertical.
         const rest = lerpAng(A.a2, A.aPaw, 1) - A.a2;
         const aPaw = a2 + (front ? (1 - w) * rest : pawDroop(a2) * (hw / .55) * (1 - pk));
-        return { sh, elbow: el, wrist: wr, a1, a2, aPaw, hang: hw, short: B.short };
+        const arrival = Math.PI / 2 - m * (B.u + B.bend);
+        return { sh, elbow: el, wrist: wr, a1, a2, aPaw, hang: hw, short: B.short, arrival };
       }
       if (reach && w >= 1) {
         ({ elbow, wrist, short } = reached(reach));
@@ -4931,8 +4945,8 @@ export class Squirrel {
     if (p.armF.flex) armF.aPaw += (front ? 1 : -1) * p.armF.flex * (p.reachF ? 1 - clamp(p.reachFw ?? 1) : 1);
     const fold = front ? foldWeight(p) : 0;
     if (fold) foldArms(armN, armF, quarter, this.slim, fold, lean, onBody);
-    if (p.touchN) armN.aPaw = lerpAng(armN.aPaw, p.touchN.angle, p.touchN.weight);
-    if (p.touchF) armF.aPaw = lerpAng(armF.aPaw, p.touchF.angle, p.touchF.weight);
+    if (p.touchN) armN.aPaw = turnPaw(armN, p.touchN);
+    if (p.touchF) armF.aPaw = turnPaw(armF, p.touchF);
     if (p.touchN?.guard) guardArm(armN, p.touchN, rk, p.pointN, !front);
     if (p.touchF?.guard) guardArm(armF, p.touchF, rkF, p.pointF, !front);
     const hipN = onSeat(front ? SKF.hipN : SK.hipN), hipF = onSeat(front ? SKF.hipF : SK.hipF);

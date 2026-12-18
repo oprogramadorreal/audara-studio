@@ -1726,6 +1726,34 @@ if (project) {
       prior=j;
     }
   }
+  // Bring the palm around to a handle behind the swing. At first
+  // the target direction is almost opposite that of the resting paw.
+  // Interpolating absolute angles flipped it by up to 150 degrees.
+  for (const view of ['front', 'side']) for (const id of ['N', 'F']) {
+    const draw = { view }, origin = [280, 532];
+    const pose = { ...POSE.stand, turn: .81, reachK: 1.23, reachKF: 1.23 };
+    const sign = view === 'front' && id === 'F' ? -1 : 1;
+    const [x,y] = actor.joints(...origin, pose, draw)['shoulder' + id];
+    const at = [x + sign * 52, y - 22];
+    for (const step of [2, 3, 5, 7, 10]) {
+      const a = step * Math.PI / 6;
+      const joint = id === 'F' ? 'gripF' : 'grip';
+      const graspAt = (weight: number) => pin(actor, origin, pose, at, draw, {
+        joint, toward: [sign * Math.cos(a), Math.sin(a)], wristLimit: 1.17, weight,
+      });
+      const end = graspAt(1);
+      for (const mix of [true, false]) {
+        let last;
+        for (let i = 0; i <= 120; i++) {
+          const p = mix ? mixPose(pose, end, i / 120) : graspAt(i / 120);
+          const j = actor.joints(...origin, p, draw);
+          assert.deepEqual(checkArms(j, last, { step: .051, wrist: 1.171 }), []);
+          if (i === 120) close(dist(j[joint], at), 0);
+          last = j;
+        }
+      }
+    }
+  }
   // Two hands, one rigid prop. The handle in the art is on the near
   // edge, the socket is a moving centre. Body, wrists and panel rotate.
   for(const face of [-1,1]) {
