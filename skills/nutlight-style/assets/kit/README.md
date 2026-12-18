@@ -169,21 +169,25 @@ c.restore()
   Keep the design. A fur's tail tones are steps of its own
   base, a step under the body (`palette.ts` says the ladder), and `furTones(f)` and `furMass(…)` shade a new fur art
   by the recipe every part of the squirrel uses (flat fills told apart by a few crisp planes).
-- The body is one drawing: head, torso, limbs and tail share one light, and the tail stands behind the figure in its
-  own shade. `TORSO` in `squirrel.ts` is how tall the body is drawn from the line of the feet (1.08; 1 is the shorter
+- The head, torso, limbs and tail share one light. The plume sits behind the figure except when
+  we see the walk from behind. `TORSO` in `squirrel.ts` is how tall the body is drawn from the line of the feet (1.08; 1 is the shorter
   body). Take the head, the eye, the nose and the paws from `sq.joints(…)`, not from measured numbers: they move with
   it.
-- `sq.draw(st, x, y, pose, { scale, face: 1 | -1, view: 'side' | 'back' | 'front', depth, tint, rimColor,
+- `sq.draw(st, x, y, pose, { scale, face: 1 | -1, view: 'side' | 'back' | 'front' | 'away', depth, tint, rimColor,
   silhouette, hold, holdRot, holdScale, holdAnchor, light, sources })`: (x, y) is the ground point under the hip, or the seat.
   On a real [seat surface](contacts.md#sitting-on-a-support), call `actor.onSeat(pose)` after breathing.
-  In `view: 'back'`, a seated knee stays level as the character leans. `noLegs: true` hides it behind a counter.
+  Use `view: 'back'` for a seated knee that stays level as the character leans over a desk.
+  Use `view: 'away'` to stand or walk away from us. `turn: 0` shows the nape. As `turn` approaches 1
+  the head looks over one shoulder in profile. `face: -1` puts that look to the left. A hand or
+  prop carried across the chest goes out of sight. Move the grip to one side to keep it visible.
+  `noLegs: true` hides the legs behind a counter.
   Standing and walking shadows follow the separate soles as the body rises. In a `Cutout` they're on the world floor.
   With `view: 'front'`, `turn: 0` faces us (01) and `1` turns three quarters (02). The shoulders and
   chest follow the head over planted feet. With `'side'` and `'back'`, use 0 for profile, 1 for three
   quarters, 2 facing us. Every value between is a pose you can hold. `expr.lookX` and `lookY` aim the eyes.
   `expr.converge` (0–1) brings them in toward a small object close to the nose.
-  `yaw` adds a head turn in radians, positive toward profile, negative toward us. The resulting
-  direction stops at front or profile. It moves the eyes, nose, ears, glasses, hat and joint
+  `yaw` adds a head turn in radians, positive toward profile, negative toward us (toward the
+  far side of the scene in `'away'`). It stops at either end of that turn. It moves the eyes, nose, ears, glasses, hat and joint
   guides together without moving a hand on a prop. `head` tilts in the picture. `nod` (−0.21 to
   +0.21 radians) turns the face up or down over the cheeks. Its effect fades toward profile.
   In front view `watch` nods toward a mark unless the pose sets `nod`. Use `nod: 0` for an
@@ -270,7 +274,7 @@ c.restore()
 
 - The same continuous contour runs from shoulder to wrist in every view. `armN` and `armF`
   animate in radians. `sh` swings the upper arm from hanging down, `el` bends at the elbow.
-  In front view `ab` opens the upper arm away from the ribs and `rot` turns the bend around it.
+  In `'front'` and `'away'`, `ab` opens the upper arm away from the ribs and `rot` turns the bend around it.
   Without `rot` the resting forearm can lower with `relax` (0–1). For a target on the other side
   of the chest use `across: true` from the start of the reach. `upper` foreshortens the upper
   arm toward the viewer (0.45–1). `slide: [dx,dy]` moves the shoulder on the chest.

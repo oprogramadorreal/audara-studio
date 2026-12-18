@@ -159,7 +159,14 @@ export default class Library extends Scene {
   `card.draw(st, actor, pose, opts)` places the foot at the pivot. Options such as `face`, `view`,
   `hold` and `sources` work in the same drawing, with light positions relative to that foot.
 - Call `card.walk` **after** the camera. It moves the card and returns the pose. The route's x/y are
-  parent X/Z. Use the same `face` (1 or −1) and `view` (`side` or `front`) in walk and draw.
+  parent X/Z. Pass the same options to walk, draw and the contact checks. Use `view: 'side'` to
+  cross the frame, `'front'` to come towards the lens and `'away'` to walk into the picture.
+  For instance, from a camera on +Z, set `const route = N.Path.line({x:0,y:1}, {x:0,y:-3})` once.
+  Give `const o = { view:'away', face:1 } as const` to both `card.walk(actor,route,st.eye,t,0,4,o)`
+  and `card.draw(st,actor,pose,o)`. To wave back to our right, use
+  `N.wavePaw({...pose, turn:N.smootherstep(1,1.8,t)},t,1.55)` as the drawing pose.
+  Mirror with `face:-1`. The view describes the drawing. For a change of view, cut or let an
+  obstacle cover the change. A reversed clock alone makes the character walk backwards.
   For a new heading set `across` to a unit XZ vector for picture-right on the floor. Use
   `ground: (x,z) => ...` for a ramp matching the painted ground. Use `gait: 'walk'` to keep a foot
   down at faster speeds. `steps: true` adds a soft patch at each plant. The soles stay on their marks

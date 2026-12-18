@@ -1915,10 +1915,26 @@ if (project) {
     }
   }
   assert.equal(alive(POSE.stand, .7, 91, 0, marks), POSE.stand);
+  // An attachment should follow the cheek even while it is
+  // hidden. The old smile travelled past the edge before appearing.
+  for (const face of [1, -1]) {
+    const o = { face, view: 'away' }, actor = new Squirrel(CAST.amber);
+    let last;
+    for (let i = 0; i <= 480; i++) {
+      const p = { ...POSE.stand, turn: i / 480 };
+      const j = actor.joints(0, 0, p, o);
+      for (const key of ['mouth', 'nose', 'eye']) {
+        const x = face * (j[key][0] - j.neck[0]);
+        assert.ok(x >= -1e-6 && x < actor.headK * 120, key + ' left the head');
+        if (last) assert.ok(dist(last[key], j[key]) < 2, 'jump in ' + key);
+      }
+      last = j;
+    }
+  }
   // A handle a few units beyond the relaxed span used to slip only
   // at the low point of a step. The shoulder takes the last fraction.
-  for (const face of [-1, 1]) for (const far of [true, false]) {
-    const o = { view: 'front', face, scale: 1.13 }, origin = [126, 502];
+  for (const view of ['front', 'away']) for (const face of [-1, 1]) for (const far of [true, false]) {
+    const o = { view, face, scale: 1.13 }, origin = [126, 502];
     const pose = { ...POSE.stand, turn: .37 };
     const at = actor.joints(...origin, pose, o);
     const root = far ? 'shoulderF' : 'shoulderN', joint = far ? 'gripF' : 'grip';
@@ -3104,26 +3120,34 @@ if (project) {
   const eye = new T.PerspectiveCamera(34,16/9,.02,60);
   const s=card.mesh.scale.x;
   let plants=0;
-  const stance=actor.joints(0,0,POSE.stand,{view:'front'});
-  for(let i=0;i<=480;i++){
-    const t=i/120;
-    eye.position.set(1.74*Math.sin(t),1.92+.18*t,6.582-t*.18);
-    eye.lookAt(.7,.87,-1);eye.updateMatrixWorld();
-    card.upright(eye);
-    const p=card.walk(actor,route,eye,t,0,4,{view:'front'});
-    const j=actor.joints(0,0,alive(p,t),{view:'front'});
-    const run=walkTo(t,0,4,0,route.len,s);
-    for(const id of ['N','F']){
-      const plant=run.pose['plant'+id];
-      const step=route.at(run.x+(plant?.[0]??0)*s);
-      const lift=run.pose['step'+id];
-      const pos=new T.Vector3(step.x+s*stance['heel'+id][0],lift*s,step.y).project(eye);
-      const shown=card.point(j['heel'+id]).project(eye);
-      close(pos.x,shown.x);close(pos.y,shown.y);
-      if(!lift) plants++;
+  // Reverse the whole route and have the same actor turn and
+  // wave back over one shoulder. Check both feet between frames.
+  const retreat = Path.through([{x:.74,y:1.2},{x:1.1,y:0},{x:1.4,y:-1.53},{x:0,y:-4}]);
+  for (const [view, path] of [['front', route], ['away', retreat]] as const) {
+    const stance = actor.joints(0, 0, POSE.stand, { view });
+    for (let i = 0; i <= 960; i++) {
+      const t = i / 240;
+      eye.position.set(1.74 * Math.sin(t), 1.92 + .18 * t, 6.582 - t * .18);
+      eye.lookAt(.7, .87, -1);
+      eye.updateMatrixWorld();
+      card.upright(eye);
+      const p = card.walk(actor, path, eye, t, 0, 4, { view });
+      const pose = view === 'away' ? wavePaw({ ...p, turn: t / 4 }, t, 1.04) : p;
+      const j = actor.joints(0, 0, alive(pose, t), { view });
+      const run = walkTo(t, 0, 4, 0, path.len, s);
+      for (const id of ['N', 'F']) {
+        const plant = run.pose['plant' + id];
+        const step = path.at(run.x + (plant?.[0] ?? 0) * s);
+        const lift = run.pose['step' + id];
+        const pos = new T.Vector3(step.x + s * stance['heel' + id][0], lift * s, step.y).project(eye);
+        const shown = card.point(j['heel' + id]).project(eye);
+        close(pos.x, shown.x);
+        close(pos.y, shown.y);
+        if (!lift) plants++;
+      }
     }
   }
-  assert.ok(plants>200, 'check a mix of planted and lifted feet');
+  assert.ok(plants > 800, 'check a mix of planted and lifted feet');
   const parent = new T.Group();
   parent.position.set(.19, -.32, 1.07);
   parent.rotation.y = .64;
@@ -3132,6 +3156,7 @@ if (project) {
   // The same marks on a moving, inclined platform. Sample the support
   // height at each planted sole, not just at the centre of the body.
   const ramp = (x:number,z:number) => .15*x - .075*z;
+  const stance = actor.joints(0, 0, POSE.stand, {view:'front'});
   for (let i=0;i<=240;i++){
     const t = i/60;
     parent.position.y=.42*Math.sin(t);

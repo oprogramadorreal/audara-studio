@@ -2988,7 +2988,8 @@ moving division showed a burst of speed early in the move followed by a long gli
 The kit can give a move that timing. Rooms, landscapes and instruments come in parts to
 build other settings. Setup can install the short scenes from the guides. `DepthStage`
 puts the illustrations in perspective. Turning the squirrels into models would have
-changed their appearance.
+changed their appearance. Walking away from the lens gets its own view. The elbow
+hides the returning cuff and the two heels follow the route in either direction.
 
 In `assets/examples` a torch could cross an arm between good poses. A finger pad could enter
 a moving switch while its tip stayed on the mark. The kit checks the path and can align a hand

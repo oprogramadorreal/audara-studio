@@ -1039,6 +1039,10 @@ the user's own library. They wanted it repeatable without a session reading the 
   Near the end of the turn the rig eases the remaining distance. Evaluating the whole
   distance rounded just past the endpoint and brought back the front view of the chest
   for a fraction of a frame.
+  The seated view from behind shows one knee on a chair. A walk away from the lens needs
+  two independent heels. The standing view from behind uses the same foot marks and grips
+  as the front. The plume comes forward. The upper arm can show over the back while the
+  wrist passes behind it. Those choices belong to the drawing on either stage.
   A single contour runs from shoulder to wrist, with the same light on both sides of a bend, even when a
   prop comes between them. Fingers curve onto the keys one hand at a time and straighten to point.
   The tip still meets its target as the finger opens. A free arm seen from the front can pass

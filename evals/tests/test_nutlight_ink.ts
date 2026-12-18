@@ -2031,7 +2031,7 @@ try {
           st.sprite=function (a,x,y,o) {
             if (head ? a.w===292 && a.h===244 : a===s.parts.tail && !o?.clip && !o?.shadowPath) put.call(this,a,x,y,o);
           };
-          for (const face of [-1,1]) for (const view of ['front','side']) for (const k of [-1,0,1]) {
+          for (const face of [-1,1]) for (const view of ['front','side','away']) for (const k of [-1,0,1]) {
             const p={...N.POSE.stand,turn:.5+.5*k,head:k*.22,tail:.31*k,tailBend:.57*k,tailCurl:1+.18*k};
             const opts={face,view};
             st.begin(out);
@@ -2048,7 +2048,7 @@ try {
             if (name === 'backpack' ? a === s.parts.backpack && !o?.shadowPath && !o?.clip : a.w === 314 && a.h === 152)
               put.call(this,a,x,y,o);
           };
-          for (const face of [-1,1]) for (const view of ['front','side']) for (const turn of [0,.38,.69,1]) {
+          for (const face of [-1,1]) for (const view of name === 'backpack' ? ['front','side'] : ['front','side','away']) for (const turn of [0,.38,.69,1]) {
             if (view==='front' && !turn && name==='backpack') continue;
             const p = N.alive({...N.POSE.stand,turn,head:.4*turn-.18,lean:.53*(turn-.45)},2*turn);
             const opts = {face,view};
@@ -2730,6 +2730,46 @@ try {
           samples++;
         }
       }
+      // A wave starts behind the shoulder. On the return neither
+      // the gold paw nor the bright blue cuff may come through the
+      // navy elbow. Check the front pass too after each change of
+      // view. The straight-on head has the same yaw in both drawings.
+      {
+        const coat = card.actor({ ...N.CAST.golden, gear: { suit: true } });
+        const stamp = new Uint16Array(24 * 55 * 4);
+        for (const face of [-1, 1]) {
+          for (let i = 69; i <= 95; i++) {
+            const t = i / 60;
+            const p = N.wavePaw({ ...N.walk(t * 1.13), turn: N.window01(t, .25, 3.9, 1.5, 1.14) }, t, 1.55);
+            st.begin(out);
+            card.draw(st, coat, p, { view: 'away', face, light: false });
+            const x = Math.round((card.x + face * 97) * SCALE) - 12;
+            const y = card.image.height - Math.round((card.y - 184) * SCALE) - 28;
+            renderer.readRenderTargetPixels(card.image, x, y, 24, 55, stamp);
+            for (let j = 0; j < stamp.length; j += 4) {
+              const r = DataUtils.fromHalfFloat(stamp[j]), g = DataUtils.fromHalfFloat(stamp[j + 1]);
+              const alpha = DataUtils.fromHalfFloat(stamp[j + 3]);
+              if (alpha < .93 || r > .12 || g > .22) throw Error('exposed wrist ' + [face, i, j, r, g, alpha]);
+            }
+            st.end();
+          }
+          const eye = N.POSE.stand;
+          for (const view of ['front', 'away', 'front']) {
+            const j = actor.joints(0, 0, eye, { view: 'front', face });
+            st.begin(out);
+            card.draw(st, actor, eye, { view, face, light: false });
+            const x = Math.round((card.x + j.eye[0]) * SCALE) - 11;
+            const y = card.image.height - Math.round((card.y + j.eye[1]) * SCALE) - 11;
+            renderer.readRenderTargetPixels(card.image, x, y, 22, 22, stamp);
+            let dark = 0;
+            for (let n = 0; n < 22 * 22; n++) {
+              if (DataUtils.fromHalfFloat(stamp[n * 4]) < .08) dark++;
+            }
+            if (view === 'away' ? dark : dark < 24) throw Error('eye on wrong side ' + [view, face, dark]);
+            st.end();
+          }
+        }
+      }
       // On a rise without an explicit step the haunch can lift
       // off the toes. Look for a connected band in every row from
       // the sole to the hip, on each foot, with shadows turned off.
@@ -2854,16 +2894,18 @@ try {
       if (firstPixel() === sky) throw Error('dropped the current base');
       st.begin(out);
       if (firstPixel() !== sky) throw Error('kept the previous sample');
-      for (const face of [0, 1, -1] as const) {
-        const path = face
+      for (const [view, face] of [['front', 1], ['away', 1], ['side', 1], ['side', -1]] as const) {
+        const path = view === 'side'
           ? N.Path.bezier(
               { x: -1.9 * face, y: -1.05 },
               { x: -0.63 * face, y: -0.4 },
               { x: 0.8 * face, y: -0.25 },
               { x: 1.99 * face, y: 0.34 }
             )
+          : view === 'away'
+          ? N.Path.bezier({ x: 0.73, y: 0.86 }, { x: -0.18, y: -0.21 }, { x: 0.36, y: -1.83 }, { x: -0.432, y: -2.72 })
           : N.Path.bezier({ x: -0.432, y: -2.72 }, { x: 0.36, y: -1.83 }, { x: -0.18, y: -0.21 }, { x: 0.73, y: 0.86 });
-        const o = { view: face ? 'side' : 'front', face: face || 1, ground } as const;
+        const o = { view, face, ground };
         for (const t of [0, 0.4, 0.82, 1.27, 1.6, 1.77, 2.4, 2.61, 3.6, 4.33, 4.6, 4.98]) {
           const u = N.smootherstep(0, 5, t),
             c = path.at(u * path.len);
@@ -2900,7 +2942,7 @@ try {
     return { samples, worst, controls, gaps };
   });
   console.log(walk);
-  assert.equal(walk.controls, 6, 'floor must still occlude the illustration');
+  assert.equal(walk.controls, 8, 'floor must still occlude the illustration');
   assert.equal(walk.gaps, 0, 'daylight between the rear leg and the toes');
   assert.ok(walk.worst <= 3, 'lost pixels on an inclined floor');
   // A reflected foot and the planted ink meet at the same point,

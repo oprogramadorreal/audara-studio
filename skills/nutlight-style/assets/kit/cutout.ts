@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { makeRT, SCALE } from '../engine/gl';
 import type { Pt } from './art';
 import { cam, type Path } from './motion';
-import { walkTo, type BodyPart, Squirrel, type SquirrelSpec, type SqDrawOpts, type SqPose } from './squirrel';
+import { endOn, walkTo, type BodyPart, Squirrel, type SquirrelSpec, type SqDrawOpts, type SqPose } from './squirrel';
 import type { Stage } from './stage';
 
 /** Combine guides from a whole performance. The rectangle stays
@@ -366,7 +366,7 @@ export class Cutout {
       stride = 140,
       gait = 'auto',
     }: {
-      view?: 'side' | 'front';
+      view?: 'side' | 'front' | 'away';
       face?: 1 | -1;
       ground?: number | ((x: number, z: number) => number);
       across?: Pt;
@@ -412,7 +412,7 @@ export class Cutout {
     eye.applyMatrix4(this.inv.copy(world).invert());
     this.inv.copy(this.mesh.matrix).invert();
     const rest = actor.stance(view);
-    const front = view === 'front';
+    const front = endOn(view);
     this.toeZ.z = front ? 0 : face;
     let { footN, footF } = pose;
     // In perspective, depth is A + B/w. Along the projecting ray

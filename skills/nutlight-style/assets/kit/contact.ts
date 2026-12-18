@@ -9,7 +9,7 @@ import type { Path } from './motion';
 import { detour } from './route';
 import { checkArms } from './limb';
 import { cross, inOutline, checkHands, type DrawingPlane } from './overlap';
-import type { Joints, SqDrawOpts, SqPose, Squirrel, BodyPart } from './squirrel';
+import { endOn, type Joints, type SqDrawOpts, type SqPose, type Squirrel, type BodyPart } from './squirrel';
 
 export type Anchor = readonly [number, number] | XYZ | THREE.Vector3;
 
@@ -523,7 +523,7 @@ export function pin(
     pad,
     swivel = 0,
     toward,
-    brace = o.view === 'front' || (!!pad && !(joint === 'tipF' ? p.reachN : p.reachF)),
+    brace = endOn(o.view) || (!!pad && !(joint === 'tipF' ? p.reachN : p.reachF)),
     wristLimit,
     weight = 1,
     tolerance = 0.5,
@@ -593,9 +593,9 @@ export function pin(
   if (!(len > 0)) throw Error('Give the direction away from the surface');
   const face = o.face ?? 1;
   if (pad && (!normal || handle)) throw Error('A resting pad needs a fingertip and a surface normal');
-  const side = pad === true ? (o.view === 'front' && !far ? -1 : 1) : pad || 0;
+  const side = pad === true ? (endOn(o.view) && !far ? -1 : 1) : pad || 0;
   const flat = side * weight * weight * (3 - 2 * weight);
-  if (side && o.view === 'front') {
+  if (side && endOn(o.view)) {
     // On a desk the elbows open outward and the hands turn in.
     // Keep an explicitly authored bend, even for a crossed reach.
     const key = far ? 'armF' : 'armN';
@@ -627,8 +627,8 @@ export function pin(
     ? actor.reachGrip(...origin, ...at, o, p, far ? 'F' : 'N', wristLimit, weight)
     : actor.reachTip(...origin, ...at, o, p, far ? 'F' : 'N', wristLimit ?? 1.29, weight);
   const key = far ? 'armF' : 'armN';
-  const turn = weight && o.view === 'front' ? Math.max(0, Math.min(1, swivel)) : 0;
-  const route = handle && o.view === 'front' && (weight < 1 || turn > 0);
+  const turn = weight && endOn(o.view) ? Math.max(0, Math.min(1, swivel)) : 0;
+  const route = handle && endOn(o.view) && (weight < 1 || turn > 0);
   if (h.upper !== undefined || turn || route || p[key].swivel || p[key].handle) {
     const a = { ...p[key] };
     if (h.upper !== undefined) a.upper = h.upper;
@@ -643,7 +643,7 @@ export function pin(
     aim.weight = weight;
   }
   const result = !weight ? p : far ? { ...p, reachF: h.pt, reachFw: weight } : { ...p, reachN: h.pt, reachNw: weight };
-  if (normal && !via && (o.view === 'front' || project) && !handle) {
+  if (normal && !via && (endOn(o.view) || project) && !handle) {
     // Preserve the projected bend as the fingers turn. Re-solving
     // from the lifted wrist at full length could reverse the elbow.
     const palm = far ? result.touchF! : result.touchN!;
@@ -872,7 +872,7 @@ export function grasp(
   // A grip on each side of a panel leaves both elbows outside the
   // wrists. Use the handles at rest, so tilting it past vertical
   // never flips the hinges in the middle of a carry.
-  if (other && o.view === 'front') {
+  if (other && endOn(o.view)) {
     const across = (other[0] - (handle?.[0] ?? 0)) * (o.face ?? 1) < 0;
     pose = { ...pose, armN: { across, ...pose.armN }, armF: { across, ...pose.armF } };
   }
@@ -979,7 +979,7 @@ function checkSample(before: Tracks, now: Tracks): CheckActor {
     }
     const issues = [
       ...checkArms(joints, last?.joints),
-      ...checkHands(parts, o.layeredHands ?? draw.view !== 'front', o.clearForearms),
+      ...checkHands(parts, o.layeredHands ?? !endOn(draw.view), o.clearForearms),
       ...actor.checkFeet(...at, pose, draw, joints),
     ];
     if (o.extra) parts.push(...o.extra);

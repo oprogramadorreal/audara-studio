@@ -82,13 +82,15 @@ function spatial(actor: N.Squirrel, card: N.Cutout, button: N.Support, t: number
   A plain point gives position only. An edge also aims the wrist and guards the approach.
   Use `toward:[dx,dy]` to orient a free grip. The wrist turns with the forearm on the way
   in and back. On a plane the fingers start aligning early to clear the surface.
-  From the front, start clear of the surface and give `pin` the whole rise and release.
+  Both `view:'front'` and `view:'away'` use the same shoulder and two grips. Keep using the
+  chosen view for the checks. From behind, the tail can cover one grip and the torso the other.
+  Start clear of the surface and give `pin` the whole rise and release.
   Turn out the index with `pointN:smootherstep(.18,.88,weight)` or `pointF` as you reach.
   A broad hand gets extra room while turning. Set `clearance` in drawing units to choose
   the approach gap. It closes with the remaining weight.
   `pad:true` rests the middle fingertip on the edge, with the fingers turned inward
-  in the front view. `pad:1` or `-1` picks the tangent in the actor's coordinates.
-  From the front the shoulder rises as needed and the wrist slides along the surface
+  in either end view. `pad:1` or `-1` picks the tangent in the actor's coordinates.
+  In both views the shoulder rises as needed and the wrist slides along the surface
   while turning. The fingers and folded sleeve still need room at zero weight.
   Keep calling `pin` there while the arm rests against the surface.
   With the finger tucked (`pointN:0`), take `armN.curl` from 0 to 1 to bring the other
@@ -106,7 +108,7 @@ function spatial(actor: N.Squirrel, card: N.Cutout, button: N.Support, t: number
   For a finite table lip, `via:[0,-40]` steers the approach instead of keeping the hand above
   the extended plane. `via:{ clear:[-90,-65], over:[20,-60] }` gives two offsets from the mark.
   Recheck the whole arc including the elbow. See [paws on things](README.md#paws-on-things).
-- For a planted hand in front view, ease `swivel` on `pin` from 0 towards .5 to turn
+- For a planted hand in `'front'` or `'away'`, ease `swivel` on `pin` from 0 towards .5 to turn
   the elbow towards the viewer. Continue to 1 to show the other side of the bend.
   The projected arm shortens as it turns. A close grip or planted palm limits the
   turn to keep the wrist open. With `grasp`, `swivel` and `otherSwivel` control the

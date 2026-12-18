@@ -669,15 +669,18 @@ They test detours around overlapping boxes, a rotating sign and a shelf at head 
 They compare the required size of a distant painting against
 ray casts through the corners of a moving crop. They check curved, concave and bending shapes,
 moving solid bounds, fingers on a surface, shoulder changes and the roll over a planted toe.
-They follow both feet on stairs and pass a moving probe over the edge of a batched drawing
+They compare both heels to their projected ground marks on a walk towards and away from the
+lens, including a look over the shoulder. They follow both feet on stairs and pass a moving
+probe over the edge of a batched drawing
 under a turning, scaled parent.
 
 For the actual sleeve drawing, copy the kit to the project's `src/nutlight/` and run
 `bun evals/tests/test_nutlight_ink.ts <project>`. Headless Chrome folds and extends each
 sleeve in both directions. It checks coverage inside the arm and compares its color and
 edge pixels with the same arm drawn in two passes around an object. A bright card held in the
-hands and a folded wrist over the belly expose holes in the contour. The WebGL checks include
-pixels under the haunch, a moving block against a fingertip, floor reflections, a gauge on a moving
+hands and a folded wrist over the belly expose holes in the contour. A wave seen from behind checks for a hand or cuff
+showing through a folded sleeve. The same yaw seen from each end checks the face cache.
+The WebGL checks include pixels under the haunch, a moving block against a fingertip, floor reflections, a gauge on a moving
 support and repeated illustrations drawn separately and in a batch at twelve camera positions.
 A turning camera checks a repeating wall for seams. The same tile is checked as a 2D sprite
 and a print with a fractional number of texels per unit. The trim test checks all four edges
