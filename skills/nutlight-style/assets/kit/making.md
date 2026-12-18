@@ -45,6 +45,23 @@ scale. Supply your own subject. Keep a one-video palette and drawings with that 
   furry limb with one joint try `N.paintLimb(c,fur,root,joint,end,[32,26,21])` with three
   points and the radius at each. For the ordinary squirrels the actor does this for you.
 
+## Marks on a print
+
+Inside a painter, use `N.paintInset(c,[20,14,116,94],map)` to reuse the map on a little sign.
+Pass a static drawing from `bake`, `bakeAt` or `pack`. The art keeps its proportions. The
+window crops the centre, leaving out any padding and the neighbouring cells on a sheet.
+To keep the top right use `{align:[1,0]}`. To show the whole drawing use
+`{fit:'contain'}` and supply a background for any spare space. These options go last.
+
+If you have a painter already, `N.paintInset(c,box,[600,350,paint])` paints it directly,
+without an extra texture. For a different origin use `[600,350,paint,{origin:[300,175]}]`.
+The origin is where the painter starts. An anchor on its own only affects sprite placement.
+
+For either source, take `const mark = N.sockets(c)` in the outer drawing. In the inset options,
+use `overlay() { station = mark([34,28]) }` for a station 34 right and 28 down from the map's
+origin. Check that the station lies inside the crop. A finger can follow the same mark
+even when the sign tilts. See [marks inside a painting](contacts.md#marks-inside-a-painting).
+
 ## A radio that hears a call
 
 Here is one way to give an unfamiliar character the cast's expressions. Save as

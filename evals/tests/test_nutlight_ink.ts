@@ -222,6 +222,41 @@ try {
     packed.seen,
     Array.from({ length: 12 }, (_, i) => i)
   );
+  // A pin stays at a printed mark on a mirrored, cropped or letterboxed drawing.
+  await page.evaluate(async () => {
+    const N = await import('/src/nutlight/index.ts');
+    const print = [72, 48, c => {
+      c.fillStyle = '#174571';
+      c.fillRect(-56, -36, 180, 112);
+      c.fillStyle = '#ed291c';
+      c.fillRect(15, 7, 8, 8);
+      c.translate(110, 0);
+    }, { origin: [22, 13], pad: 9 }];
+    const { tile, scrap } = N.pack({ scrap: [152, 61, c => {
+      c.fillStyle = '#00ff00';
+      c.fillRect(0, 0, 152, 61);
+    }], tile: print }, .781);
+    if (tile.tex !== scrap.tex || tile.u0 + tile.v0 === 0) throw Error('expected a shared sheet');
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 104;
+    const c = cv.getContext('2d', { willReadFrequently: true });
+    const mark = N.sockets(c);
+    for (const src of [tile, print]) for (const fit of ['cover', 'contain']) {
+      c.clearRect(0, 0, 104, 104);
+      c.save();
+      c.transform(-1, 0, 0, 1, 104, 0);
+      let pin;
+      N.paintInset(c, [12, 12, 80, 80], src, { fit, align: [1, .25], overlay() { pin = mark([19, 11]); } });
+      c.restore();
+      const [u, v] = pin.point;
+      const s = 80 / (fit === 'cover' ? 48 : 72);
+      if (Math.abs(u - (12 + 31*s)) > .0001 || Math.abs(v - (32 + 12*s)) > .0001 ||
+          c.getImageData(u, v, 1, 1).data[0] < 208) throw Error('mark moved in the inset');
+      if (c.getImageData(96, 48, 1, 1).data[3] || c.getImageData(24, 15, 1, 1).data[3] !== (fit === 'contain' ? 0 : 255))
+        throw Error('print outside its mat');
+    }
+    tile.tex.dispose();
+  });
   await page.evaluate(async () => {
     // The same vertical light crosses the face and skirt of the drum.
     // From below it lands on the far inner wall of the ring, leaving

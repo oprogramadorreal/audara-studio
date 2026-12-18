@@ -680,6 +680,7 @@ A turn tests the opacity of an ear and the fill inside both cheeks. A sweep of d
 shadow along a tapered limb. The same cast in a single call and split at every point checks
 the light and bent texture across batch boundaries. A rotating glass panel checks for flashes
 at grazing angles. A moving doorpost covers a real change of scene on eight headings.
+It checks a pin on a print before and after fitting, cropping and mirroring it on another surface.
 A custom pass requests hidden costume drawings during a second scene to check who pays for them.
 The 16-bit test compares a palette and the grid before enlargement at two output
 scales and checks the neighbouring scene still bakes at full resolution.

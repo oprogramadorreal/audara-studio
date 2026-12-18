@@ -256,6 +256,51 @@ export function pack<K extends string>(drawings: Record<K, Illustration>, res = 
   return out;
 }
 
+/** Fit artwork to a window, page or label inside another painting.
+ * Use an Illustration to paint at the new size, a static Art to reuse
+ * the pixels. The overlay keeps the original painting origin.
+ * A frame can be skewed, mirrored or already part of a larger sheet. */
+export function paintInset(
+  c: CanvasRenderingContext2D,
+  [x, y, w, h]: readonly [number, number, number, number],
+  src: Art | Illustration,
+  o: {
+    fit?: 'cover' | 'contain';
+    align?: readonly [number, number];
+    overlay?: (c: CanvasRenderingContext2D) => void;
+  } = {}
+) {
+  const baked = 'tex' in src;
+  const sw = baked ? src.w : src[0], sh = baked ? src.h : src[1];
+  const [ax, ay] = o.align ?? [.5, .5];
+  if (!(Math.min(w, h, sw, sh) > 0 && Number.isFinite(w + h + sw + sh + x + y) &&
+    ax >= 0 && ax <= 1 && ay >= 0 && ay <= 1)) throw Error('Give a positive inset and alignment from 0 to 1');
+  const contain = o.fit === 'contain';
+  const scale = contain ? Math.min(w / sw, h / sh) : Math.max(w / sw, h / sh);
+  const ox = (baked ? src.ox : src[3]?.origin?.[0]) ?? 0;
+  const oy = (baked ? src.oy : src[3]?.origin?.[1]) ?? 0;
+  c.save();
+  try {
+    const crop = new Path2D();
+    const dw = sw * scale, dh = sh * scale;
+    const left = x + ax * (w - dw), top = y + ay * (h - dh);
+    if (contain) crop.rect(left, top, dw, dh);
+    else crop.rect(x, y, w, h);
+    c.clip(crop);
+    c.transform(scale, 0, 0, scale, left + ox * scale, top + oy * scale);
+    if (baked) {
+      if (src.srcMode !== 0) throw Error('Use a baked drawing for the inset');
+      const img = src.tex.image as HTMLCanvasElement, p = src.pad;
+      c.drawImage(img, src.u0 * img.width, src.v0 * img.height,
+        (src.u1 - src.u0) * img.width, (src.v1 - src.v0) * img.height, -ox - p, -oy - p, sw + 2 * p, sh + 2 * p);
+    } else {
+      c.save();
+      try { src[2](c); } finally { c.restore(); }
+    }
+    o.overlay?.(c);
+  } finally { c.restore(); }
+}
+
 /** A Layer2D (or any sRGB CanvasTexture with flipY) as an Art, for text that changes: redraw it only when it changes. */
 export function layerArt(layer: { texture: THREE.Texture; w: number; h: number }, anchor: [number, number] = [0.5, 0.5]): Art {
   return { tex: layer.texture, u0: 0, v0: 1, u1: 1, v1: 0, w: layer.w, h: layer.h, pad: 0, ax: anchor[0], ay: anchor[1], srcMode: 1 };

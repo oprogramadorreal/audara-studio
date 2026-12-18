@@ -397,6 +397,11 @@ c.restore()
 Make each of these once after the stage. Call `draw` during render. Use them whole or put
 a piece of the same painting on a prop, in a window or on a [3D stage](depth.md).
 
+- `paintInset(c,[x,y,w,h],source)` fits art inside another drawing. Use it once at setup for
+  a print, a page or a destination on a sign. A source can be a static Art, including one
+  cell of a sheet, or `[width,height,paint,options]` as in `pack`. The latter runs the painter
+  directly at the new size. See [marks on a print](making.md#marks-on-a-print) for cropping,
+  alignment and aiming at part of it.
 - `new Vista(R,{horizon,centre,waterHeight,seed,res})` makes a waterfront city with trains.
   Set `district: 'spires'` or `'harbour'` and keep the seed and layout to light the same
   streets and track by day and by night. Use `draw(st,t,{depth,blur,train})` where train is speed.
