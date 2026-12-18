@@ -219,7 +219,14 @@ export function exprKeys(t: number, ks: [number, ExprKey | Partial<Expr>][], ble
   }
   return x;
 }
-const exprOf = (p: SqPose): Expr => (p.expr ? { ...EXPR0, ...p.expr } : EXPR0);
+function exprOf(p: SqPose): Expr {
+  if (!p.expr) return EXPR0;
+  // Partial expressions can carry a missing direction all the way
+  // to the last key. Treat it just as mixExpr does in between.
+  const out = { ...EXPR0 };
+  for (const key of EXPR_KEYS) out[key] = p.expr[key] ?? 0;
+  return out;
+}
 
 // ------------------------------------------------------------------------------------------------------------
 // The pose

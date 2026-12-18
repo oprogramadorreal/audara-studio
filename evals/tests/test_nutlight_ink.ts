@@ -1427,7 +1427,7 @@ try {
       for (const side of ['near', 'far'] as const) {
         if (side === 'far' && angle > 42) continue;
         for (const eye of [1, 0])
-          for (const lookY of [-0.77, 0, 0.85])
+          for (const lookY of [-0.77, 0, 0.85, undefined])
             for (const lookX of [-1, -0.5, 0, 0.5, 1]) {
               const yaw = ((angle - 42) * Math.PI) / 180;
               const face = faceInk(fur, { ...POSE.stand, eye, turn: 1, yaw, expr: { lookX, lookY } });
