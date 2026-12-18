@@ -4464,7 +4464,7 @@ function paintSleeve(
       c.save();
       c.translate(x, y); c.scale(out, 1);
       c.fillStyle = css(T.crease, .49 * tucked - .44 * profile);
-      c.fill(fixedPath('M-38 13 Q-9 2 38 -18 V-61 H-38Z'));
+      c.fill(fixedPath('M-63 23 C-30 11 24 -5 42 -22 Q58 -36 58 -68 H-63Z'));
       c.restore();
     }
   } else if (shoulder && torso) {
