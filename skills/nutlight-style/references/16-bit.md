@@ -62,7 +62,8 @@ Contents: What changes, and why · At each step · Checks
   `maxSamples: 4` to skip extra passes. A fixed `--samples` or a higher `--min-samples` overrides it.
   Choose the palettes once in `init()`, from the views the pan will show (`P.views`). Bake at half resolution, since the grid
   sees a fifth. A pose acted from the beats is still the kit's (`poseKeys`, `express`, `reach`), stepped at the
-  drawing rate; `P.idle` goes last.
+  drawing rate. Use `P.idle` for the resting motion. For a gaze during a hop use the mark and
+  the height of the same held drawing (`drawTime` and `drawLift` in the kit's example).
 - **Critic.** Run it as SKILL.md says, adding the checks below and two verdicts: still Nutlight? 16-bit at a
   glance, and on inspection?
 - **Render.** `--scale 2`: each frame drawn again at 3840×2160 on the same grid, each pixel a block of twice its

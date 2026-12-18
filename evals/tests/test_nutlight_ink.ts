@@ -3142,6 +3142,19 @@ try {
       const out = new T.WebGLRenderTarget(p.gw, p.gh);
       const full = new N.Stage({ ...ctx, id: 'normal' }, R);
       try {
+        // Lift travels every frame. Gaze travels with a held drawing
+        // measured from takeoff, even when it falls between whole seconds.
+        const a = p.hop(N.POSE.stand, 1.375, 1.2, 146, .6);
+        const b = p.hop(N.POSE.stand, 1.4, 1.2, 146, .6);
+        const mid = 5 / 24, u = mid / .6;
+        if (a.lift === b.lift || a.drawTime !== b.drawTime || a.drawLift !== b.drawLift ||
+            Math.abs(a.drawTime - 1.2 - mid) > 1e-6 || Math.abs(a.drawLift - 584*u*(1-u)) > 1e-6)
+          throw Error('gaze changed inside a held hop or used the ground position');
+        const hd = new N.PixelStage(ctx, full, { hd: true });
+        const live = hd.hop(N.POSE.stand, 1.375, 1.2, 146, .6);
+        hd.dispose();
+        if (live.drawTime !== 1.375 || live.drawLift || live.lift)
+          throw Error('HD pose already carries the lift');
         const width = () => N.bake(40, 40, () => {}).tex.image.width;
         if (width() !== 52 * SCALE) throw Error('grid leaked into a full-size scene');
         const draw = () => actor.draw(st, 844, 808, N.POSE.point, { view: 'front', scale: 1.15 });

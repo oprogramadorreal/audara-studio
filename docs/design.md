@@ -1092,7 +1092,9 @@ the user's own library. They wanted it repeatable without a session reading the 
   the samples fed to a palette could recolour a whole plane. Only the final blocks grow at 4K, so
   every layer can reuse one smaller surface. A thin smile could disappear between blocks.
   The stage tells the artist the block size. The face uses that to set the width of the ink
-  and keep a catchlight in each eye, even on a small drawing.
+  and keep a catchlight in each eye, even on a small drawing. A jumping sprite moves every
+  frame, but the drawing holds. It aims from the middle of its arc over those frames.
+  Aiming from the ground sent the eyes above the mark.
   With the shutter closed, extra passes sampled the same instant. Capping adaptive sampling
   on the example gave the same 4K file and saved about a sixth of the export time.
   The choice is a video's, in its treatment. Not a second skill (both would answer to "Nutlight", with a copied

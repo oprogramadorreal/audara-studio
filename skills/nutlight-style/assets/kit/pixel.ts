@@ -517,10 +517,14 @@ export class PixelStage {
   /** A hop from `t0`, `dur` s long: the height moves every frame, on the kit's own arc (draw the sprite at
    * `snap(y - lift)`), and the drawings are the kit's hop at the drawings' times: the crouch before it (the body down
    * over its feet, gathered), the stretch off the ground, the tuck at the top, the reach for the ground and the
-   * landing's give, each held as a drawing. `air` (0..1) shrinks its shadow. Under `hd`, the kit's hop(). */
-  hop(p: SqPose, t: number, t0: number, height = 85, dur = 0.5): { pose: SqPose; lift: number; air: number } {
+   * landing's give, each held as a drawing. `air` (0..1) shrinks its shadow. For gaze and
+   * gestures use `drawTime` and `drawLift` at the middle of the hold. Under `hd` the
+   * pose itself carries the height, so both extra lifts are zero. */
+  hop(p: SqPose, t: number, t0: number, height = 85, dur = 0.5): {
+    pose: SqPose; lift: number; air: number; drawTime: number; drawLift: number;
+  } {
     const u = (t - t0) / dur, air = u > 0 && u < 1 ? Math.sin(Math.PI * u) : 0;
-    if (this.hd) return { pose: kitHop(p, t, t0, height, dur), lift: 0, air };
+    if (this.hd) return { pose: kitHop(p, t, t0, height, dur), lift: 0, air, drawTime: t, drawLift: 0 };
     // (the drawing: the kit's pose at the drawing's time, less the height it has there, which the sprite's own lift
     // carries every frame; below the ground line, in the crouch and the landing, the body stays down in the drawing.
     // The drawings are counted from the take-off and each is the pose at the middle of its time, so the crouch's last
@@ -530,11 +534,12 @@ export class PixelStage {
     // no further than the sprite's height leaves them room for at its lowest while the drawing shows (the toe is 75 u
     // from the heel), so the drawing that leaves the ground has its feet flat and the next one points them)
     const td = this.drawing(t - t0), arc = (x: number) => { const v = x / dur; return v > 0 && v < 1 ? 4 * height * v * (1 - v) : 0; };
-    const h = kitHop(p, t0 + td + 1 / 24, t0, height, dur), up = Math.max(0, p.dy - h.dy), g = kitHop(p, t0, t0, height, dur);
+    const mid = td + 1 / 24, drawTime = t0 + mid;
+    const h = kitHop(p, drawTime, t0, height, dur), up = Math.max(0, p.dy - h.dy), g = kitHop(p, t0, t0, height, dur);
     const foot = (q: SqPose['plantN'], on: SqPose['plantN']): SqPose['plantN'] => (q && on ? [q[0], Math.min(q[1] + up, on[1])] : q);
     const low = Math.min(arc(td), arc(td + 1 / 12)), toes = (a: number, a0: number, q: SqPose['plantN'], on: SqPose['plantN']) => Math.min(a, Math.max(a0, (low + (q && on ? Math.max(0, on[1] - q[1] - up) : 0)) / 80));
     const pose = h === p ? p : { ...h, dy: h.dy + up, plantN: foot(h.plantN, g.plantN), plantF: foot(h.plantF, g.plantF), footN: toes(h.footN, p.footN, h.plantN, g.plantN), footF: toes(h.footF, p.footF, h.plantF, g.plantF) };
-    return { pose, lift: arc(t - t0), air };
+    return { pose, lift: arc(t - t0), air, drawTime, drawLift: arc(mid) };
   }
 
   /** A block of `w` × `h` pixels of the grid, its top-left at (x, y) (world px, snapped). Small lights, cursors,

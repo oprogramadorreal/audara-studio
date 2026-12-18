@@ -692,7 +692,8 @@ ridgeline at five scales in both directions.
 A custom pass requests hidden costume drawings during a second scene to check who pays for them.
 The 16-bit test compares a palette and the grid before enlargement at two output
 scales and checks the neighbouring scene still bakes at full resolution. It also follows the
-smile across all 25 offsets within a five-unit block on the cast sheet.
+smile across all 25 offsets within a five-unit block on the cast sheet. In a hop, two
+frames of one drawing share a time and height for the gaze as the sprite rises.
 
 With Post, Tram and Wind installed, run `bun evals/tests/test_nutlight_ink.ts <project> --examples`.
 The extra checks read the full-size moving drawings before the set can hide an intersection.

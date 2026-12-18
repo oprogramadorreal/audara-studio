@@ -880,12 +880,15 @@ export default class Pixel16 extends Scene {
     const { st, P, pal } = this, t = N.frameTime(f.lt);
     const x = 1120, y = 855;
     const up = (s: number) => N.window01(s, .92, 3.26, .67, .96);
-    const u = P.snap(1520 - 175*N.window01(t, .05, 3.7, 1, 1.4));
-    const v = P.snap(510 + 37*Math.sin(t * 5) - 225*up(t));
+    const lightX = (s: number) => P.snap(1520 - 175*N.window01(s, .05, 3.7, 1, 1.4));
+    const lightY = (s: number) => P.snap(510 + 37*Math.sin(s * 5) - 225*up(s));
+    const u = lightX(t), v = lightY(t);
     const tilt = up(P.drawing(t));
     const head = N.express({ ...N.POSE.stand, head: -.34 * tilt }, 'eager', tilt);
     const hop = P.hop(P.idle(head, t, 1), t, 1.5, 146, .6);
-    const pose = this.pip.watch(x, y, 1345, 510 - 180*tilt, body, hop.pose);
+    // Aim once per drawing while the sprite and light move every frame.
+    const pose = this.pip.watch(x, P.snap(y - hop.drawLift),
+      lightX(hop.drawTime), lightY(hop.drawTime), body, hop.pose);
     const width = P.snap(180 - 53 * hop.air);
     P.begin(out, N.cam(960 + 480 * N.smootherstep(0, 4, t), 540));
     P.layer({ depth: 5, palette: pal.lake }, () => st.sprite(this.lake, 0, 0));
@@ -915,9 +918,11 @@ export default class Pixel16 extends Scene {
 - `P.extract(draw, n, { views, pins, gamma, cover })` → a `Palette`, in `init()` only; `paletteOf(colours)` names one;
   `joinPalettes` puts two characters in one layer.
 - Drawn frames: `P.drawing(t)` (the time a drawing shows), `P.idle(pose, t, seed)` (a loop of three drawings and
-  blinks of two; alive() under `hd`), `P.hop(pose, t, t0, height, dur)` (→ `{ pose, lift, air }`: draw at
-  `P.snap(y - lift)`), `P.snap(v)`; `P.cell(x, y, w, h, col)` and `P.icon(rows, colours, x, y, { clipX, map })` set
-  things on the grid by hand.
+  blinks of two, alive() under `hd`). `P.hop(pose, t, t0, height, dur)` gives the held `pose`,
+  the current `lift` for `P.snap(y - lift)` and `air` for its shadow. Aim the eyes or a gesture
+  from `y - drawLift` at the mark's position at `drawTime`, the middle of that drawing.
+  In HD, `drawTime` is `t` and the pose includes the whole lift.
+  `P.cell(x, y, w, h, col)` and `P.icon(rows, colours, x, y, { clipX, map })` set things on the grid by hand.
 - `P.end({ mosaic, bright, iris })`: the hardware's transitions. `P.solo = n` shows the nth layer alone (a check);
   `P.camAt(depth)` is a layer's camera.
 - Put `PixelStage` immediately after `Stage`, before any art. The layers and their bakes stay at 1×
