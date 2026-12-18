@@ -1306,6 +1306,22 @@ for (const suit of [false, true]) {
   for (const turn of turns)
     actor.draw(stage, 0, 0, { ...POSE.stand, turn }, { view: 'front', light: false, screen: true, flat: 1 });
   assert.deepEqual(rims, turns.map(() => chest.rim));
+  // Leave the three-quarter pose very slowly. One overshoot in
+  // the last decimal place could swap the entire breast on a
+  // single shutter sample, even though both keyframes were fine.
+  if (!suit) {
+    let previous = 1;
+    for (let i = 0; i <= 128; i++) {
+      const u = i / 128 / 200;
+      const p = { ...POSE.stand, turn: 1 - u * u * (3 - 2 * u) };
+      const q = actor.solve(p, 'front').quarter;
+      assert.ok(q <= previous && q > .999999, 'chest reversed at ' + p.turn);
+      previous = q;
+      sprites.length = 0;
+      actor.draw(stage, 0, 0, p, { view: 'front', light: false, screen: true, flat: 1 });
+      assert.ok(!sprites.includes(actor.parts.front), 'wrong chest at ' + p.turn);
+    }
+  }
 
   // A cross-body point passes in front of the resting sleeve,
   // on the way up and as the forearm comes back below the chin.

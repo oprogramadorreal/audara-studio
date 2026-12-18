@@ -688,7 +688,9 @@ of the tread against its solid and shadow far from the world origin.
 They compare ink with bounds at the wrist and palm, on a turned brim and on a backpack
 through a lean. They exercise small landscape details across a range of sizes. The train check follows both corners of a pier across sloped and level ground.
 It compares the same deck with and without the carriages and checks a short flare between track samples.
-A turn tests the opacity of an ear and the fill inside both cheeks. A sweep of discs checks the
+A turn tests the opacity of an ear and the fill inside both cheeks. As it comes to rest,
+the chest keeps turning in the same direction. The painted edge is checked against the
+body at fractions of a millionth of a turn from the endpoint. A sweep of discs checks the
 shadow along a tapered limb. The same cast in a single call and split at every point checks
 the light and bent texture across batch boundaries. A rotating glass panel checks for flashes
 at grazing angles. A moving doorpost covers a real change of scene on eight headings.

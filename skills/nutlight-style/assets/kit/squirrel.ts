@@ -5190,7 +5190,11 @@ export class Squirrel {
     // In the front view the breast and shoulders follow a little way round
     // after the face. The feet stay planted as the weight moves across them.
     const clothed = this.spec.gear?.suit || this.spec.gear?.vest;
-    const quarter = front ? smootherstep(0.08, 1, p.turn) * (clothed ? 0.58 : 1) : 0;
+    // Near the end, ease the remaining distance. Rounding just
+    // above one skipped the moving chest and picked the straight-on
+    // drawing for a fraction of a frame at the end of a turn.
+    const chestTurn = !front ? 0 : p.turn <= .54 ? smootherstep(.08, 1, p.turn) : 1 - smootherstep(1, .08, p.turn);
+    const quarter = chestTurn * (clothed ? .58 : 1);
     // From the front the rise is a smaller weight shift. On a walk
     // in depth the shin shows as the planted step comes towards us.
     const lift = p.lift - (front ? .69 * clamp(p.gait ?? 0) * Math.max(0, p.lift - BASE_POSE.lift) : 0);

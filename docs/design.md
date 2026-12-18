@@ -1036,6 +1036,9 @@ the user's own library. They wanted it repeatable without a session reading the 
 - **The poses between the references.** A held view matched more closely than the move into it.
   In 0.27.0 the rig projects one skull, cheeks, eyes, muzzle, ears and headgear for each angle, including
   the instants sampled within a frame. The chest takes some of the turn. The heels keep their marks.
+  Near the end of the turn the rig eases the remaining distance. Evaluating the whole
+  distance rounded just past the endpoint and brought back the front view of the chest
+  for a fraction of a frame.
   A single contour runs from shoulder to wrist, with the same light on both sides of a bend, even when a
   prop comes between them. Fingers curve onto the keys one hand at a time and straighten to point.
   The tip still meets its target as the finger opens. A free arm seen from the front can pass

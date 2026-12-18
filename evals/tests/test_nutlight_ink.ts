@@ -2065,6 +2065,15 @@ try {
             if (!o?.clip && !o?.shadowPath && (a===s.parts.body || a===s.parts.back || (a.w===s.parts.front.w && a.h===262)))
               put.call(this,a,x,y,o);
           };
+          // Tiny steps either side of the change between live and
+          // resting paint. Without a stride both paintings can be used.
+          for (const d of [0, 1e-7, 6e-7, 1e-5]) {
+            const p = { ...N.POSE.stand, turn: 1 - d }, opts = { view: 'front', face: -1 };
+            st.begin(out);
+            board.draw(st, s, p, opts);
+            const body = s.bounds(0, 0, p, opts).filter(q => q.name === 'body');
+            compare(body, [[-265, -360], [265, 90]], 2.2);
+          }
           for (const view of ['side','front','back']) for (const face of [-1,1]) for (const k of [0,.24,.55,.87,1]) {
             const opts={face,view};
             const p=N.alive({...N.POSE.stand,turn:k,lean:.62*(k-.5),gait:view==='front'?k:0},k*4.1);

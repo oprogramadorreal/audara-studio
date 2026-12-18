@@ -3006,7 +3006,9 @@ A moving cast sheet tries six gestures and checks the contacts between frames.
 Using one radio in two colours exposed a type tied to the first coat. The drawing
 guide now doubles as the source for both characters on different stages.
 On the 16-bit sheet a smile could shrink to a dot. Its line now follows the grid size.
-The eyes on a held drawing aim from the height of the jump.
+The eyes on a held drawing aim from the height of the jump. Looking inside the shutter
+caught a chest turning back for less than a millisecond. The rig now measures the end of
+a turn from its resting pose.
 The example with a closed shutter skips extra samples that gave the same file.
 Existing projects keep their own copy. The style direction stayed the same. The live model
 comparisons and long task runs stayed out.
