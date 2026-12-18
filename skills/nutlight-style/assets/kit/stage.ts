@@ -604,6 +604,50 @@ export class Stage implements ArtOwner {
     const ux = (dx * rc - dy * rs) / s, uy = (dx * rs + dy * rc) / s;
     return { x: ux + W / 2 + (c.x - W / 2) * k, y: uy + H / 2 + (c.y - H / 2) * k };
   }
+  /** Rehearsal. How far does a flat sprite extend past each edge
+   * of the shot? Measured in the drawing's own units and axes before
+   * rotation or mirroring. Negative is short. Check each camera pose.
+   * Tests the painted rectangle and crop, ignoring opacity and masks. */
+  spriteMargins(
+    art: Pick<Art, 'w' | 'h' | 'ax' | 'ay' | 'pad'>,
+    x: number,
+    y: number,
+    o: SpriteOpts = {},
+    [left, top, width, height]: readonly [number, number, number, number] = [0, 0, this.bounds[0], this.bounds[1]]
+  ) {
+    if (o.bend) throw Error('Use an unbent backdrop to measure its margins');
+    const [ax, ay] = o.anchor ?? [art.ax, art.ay];
+    const [u0, v0, u1, v1] = o.crop ?? [0, 0, 1, 1];
+    const [x0, y0, s] = this.proj(x, y, o.depth ?? 1, o.screen);
+    const scale = s * (o.scale ?? 1),
+      sx = scale * (o.sx ?? 1),
+      sy = scale * (o.sy ?? 1);
+    const theta = (o.rot ?? 0) + (o.screen ? 0 : this.cam.rot);
+    const { w, h, pad } = art;
+    const crop = u0 >= 0 && v0 >= 0 && u0 < u1 && v0 < v1 && u1 <= 1 && v1 <= 1;
+    const size = width > 0 && height > 0 && w > 0 && h > 0 && pad >= 0 && sx && sy;
+    if (!crop || !size || !Number.isFinite(left+top+width+height+x0+y0+sx+sy+ax+ay+theta+w+h+pad))
+      throw Error('Give a finite picture rectangle and a flat sprite with a positive crop and nonzero scales');
+    // Undo the rotation at the centre. Project the two half-spans
+    // onto the drawing's axes. The extrema land on opposite corners.
+    const c = Math.cos(theta),
+      sn = Math.sin(theta);
+    const dx = left + width / 2 - x0,
+      dy = top + height / 2 - y0;
+    const u = ax * w + (c * dx + sn * dy) / sx,
+      v = ay * h + (c * dy - sn * dx) / sy;
+    const du = (Math.abs(c) * width + Math.abs(sn) * height) / (2 * Math.abs(sx));
+    const dv = (Math.abs(sn) * width + Math.abs(c) * height) / (2 * Math.abs(sy));
+    // The crop uses padded UVs. The pad itself cannot hide a gap.
+    const pw = w + 2 * pad,
+      ph = h + 2 * pad;
+    return {
+      left: u - du - Math.max(0, u0 * pw - pad),
+      right: Math.min(w, u1 * pw - pad) - u - du,
+      top: v - dv - Math.max(0, v0 * ph - pad),
+      bottom: Math.min(h, v1 * ph - pad) - v - dv,
+    };
+  }
   /** Scale (screen px per world px) of things at depth d (with withMagnify's, as project's s). */
   scaleAt(d = 1) { return this.scaleK(d === Infinity ? 0 : 1 / Math.max(d, 0.02), d) * (this.mag?.m ?? 1); }
   /** zoom^(1/d), times the dolly's d / (d + back) */

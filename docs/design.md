@@ -876,6 +876,9 @@ the user's own library. They wanted it repeatable without a session reading the 
   A wide pan could reveal the edge of a distant painting and tip its horizon. A cylindrical
   panorama uses the angle of each ray. The lake stays level and the far bank stays put as
   the camera moves. Nearer drawings still change size and cross in front of one another.
+  Even a small pullback in 2D can uncover a strip above a painted roof. Measuring the
+  room left at each edge in drawing units lets a painter extend just that side once.
+  Adjusting scale separately on each frame would move the background against its fixtures.
   A light painted into the sky can supply the direction of cast shadows and the rim on each
   drawing. A fixed highlight on the card put the light on the wrong side as the camera passed.
   A local lamp has a position as well. Its halo used to stop at the floor. A pool on the

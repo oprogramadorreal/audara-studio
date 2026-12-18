@@ -626,6 +626,13 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
 - `cam(x, y, zoom, rot, back)`, `camKeys`, `camLerp`, `shotMove`, `frameRect`, `zoomThrough`. Give the video's
   places one world and name its framings as cams in a module of your own, so two scenes that meet on the same
   framing agree by construction.
+- After setting `st.cam`, try `st.spriteMargins(back, x, y, o)` in `rehearse` before a move.
+  Give the backdrop and placement from `st.sprite`. A negative `top`, `left`, `right` or `bottom`
+  tells how many drawing units that edge lacks. Extend the painting or tighten the framing once
+  for the whole shot. Leave some room for filtering. This checks a flat rectangle including
+  crop, scale, anchor, tilt, mirroring and magnification. Allow separately for holes and masks.
+  To cover just a window, add `[x,y,w,h]` in screen units as the last argument. In a perspective
+  view check a spatial backdrop with `st.coverScale` instead.
 - `worldUnder(st, f, o)`, LAST in `render()`: the previous scene over this one through a mask, by `f.tin`:
   `{ kind: 'iris', x, y, from, to }` · `{ kind: 'rect', rect, to, radius }` · `{ kind: 'wipe', angle }` ·
   `{ kind: 'through', rect }` (a matched zoom-through: draw this scene under `throughAt(tin, rect).mag` with

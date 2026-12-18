@@ -1735,6 +1735,40 @@ try {
       const art=N.bake(64,144,c=>{ c.translate(32,72); c.fill(flag.path()); });
       const put=st.sprite;
       try {
+        // Measure the painting below a moving window. Compare with
+        // projecting the window corners back through a different path.
+        const panel = N.bake(131,92,c=>c.fillRect(0,0,131,92),{pad:6});
+        for(let i=0;i<72;i++) {
+          const rot=i*Math.PI/36;
+          const depth=[.78,1,2.7,Infinity][i%4];
+          const sx=i%3?-1.3:.93, sy=i%2?1.7:-1.31;
+          const opts={anchor:[.15,.7],sx,sy,depth,scale:.71,rot};
+          st.withCam(N.cam(1047,431,1.53,-rot*.34,.077),()=>st.withMagnify(651,552,1.27,()=>{
+            const measured=st.spriteMargins(panel,907,443,opts,[496,359,443,162]);
+            const xs=[],ys=[];
+            for (const x of [496,939]) for(const y of [359,521]){
+              const p=st.unproject(x,y,depth);
+              const dx=p.x-907,dy=p.y-443;
+              xs.push(panel.w*.15+(dx*Math.cos(rot)+dy*Math.sin(rot))/(sx*.71));
+              ys.push(panel.h*.7+(dy*Math.cos(rot)-dx*Math.sin(rot))/(sy*.71));
+            }
+            const ref={left:Math.min(...xs),right:panel.w-Math.max(...xs),top:Math.min(...ys),bottom:panel.h-Math.max(...ys)};
+            for(const k in ref)if(Math.abs(ref[k]-measured[k])>1e-7)throw Error('margin '+[i,k]);
+          }));
+        }
+        // The crop uses padded coordinates. A clear border contributes
+        // no coverage, even when a stamp has been mirrored.
+        for (const sx of [-1.29,1.29]) for (const rot of [0,.45,1.65]) {
+          const opts={screen:true,sx,rot,anchor:[.31,.66],crop:[.22,0,1,.82]};
+          st.begin(out);
+          board.paint(st,(x,y)=>st.sprite(panel,x,y-210,opts));
+          const room={left:Infinity,right:Infinity,top:Infinity,bottom:Infinity};
+          board.inspect(renderer,[-172,-380],[172,-50],(x,y)=>{
+            const m=st.spriteMargins(panel,board.x,board.y-210,opts,[x+board.x-.005,y+board.y-.005,.01,.01]);
+            for(const k in room)room[k]=Math.min(room[k],m[k]);
+          },.5);
+          if(Object.values(room).some(d=>Math.abs(d)>1.5)) throw Error('painted edge '+[sx,rot,JSON.stringify(room)]);
+        }
         for (const bendFrom of [.18,.8]) for (const sx of [-1.3,1.3]) for (const sy of [-1,1]) {
           const opts={ bend:.59, bendFrom, sx, sy, rot:.4, screen:true, anchor:[.5,.5] };
           st.begin(out);
