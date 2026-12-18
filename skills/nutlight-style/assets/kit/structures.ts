@@ -46,7 +46,7 @@ import { woodGrain } from './timber';
 import { reflectedBars, type Reflections } from './finish';
 import type { Stage, DrawOpts } from './stage';
 import type { Rig } from './light';
-import { ell, lgrad, rgrad } from './props';
+import { ell, lgrad, rgrad, GroundLine } from './props';
 import { clamp, lerp, mulberry32, TAU } from '../engine/util';
 
 type C2 = CanvasRenderingContext2D;
@@ -837,6 +837,19 @@ export function archY(o: Pick<ArchesOpts, 'x0' | 'x1' | 'y' | 'rise'>, x: number
   return o.y - (o.rise ?? 0) * Math.sin(Math.PI * u);
 }
 
+// The painted deck joins these samples with straight lines.
+const deckStep = 8;
+
+/** The exact top of the drawing, for placing a wide load at setup. */
+export function archLine(o: Pick<ArchesOpts, 'x0' | 'x1' | 'y' | 'rise'>) {
+  const spans = Math.ceil((o.x1 - o.x0) / deckStep);
+  if (!(spans > 0 && Number.isFinite(spans))) throw Error('Give the bridge a positive span');
+  return new GroundLine(Array.from({ length: spans + 1 }, (_, i): Pt => {
+    const x = i === spans ? o.x1 : o.x0 + i * deckStep;
+    return [x, archY(o, x)];
+  }));
+}
+
 /** A viaduct: a deck on a row of arches (the references' bridges). The arch openings are left transparent; each
  * shows the pier's thickness inside it on one side, tapering to nothing at the arch's crown. */
 export function paintArches(c: C2, R: Rig, o: ArchesOpts) {
@@ -853,9 +866,9 @@ export function paintArches(c: C2, R: Rig, o: ArchesOpts) {
     p.moveTo(xa, o.base + 2); p.lineTo(xa, top + ar); p.ellipse((xa + xb) / 2, top + ar, w / 2, ar, 0, Math.PI, TAU); p.lineTo(xb, o.base + 2); p.closePath();
     return p;
   };
-  const along = (dy: number, from = o.x0, to = o.x1) => { c.beginPath(); for (let x = from; x < to; x += 8) (x === from ? c.moveTo(x, yAt(x) + dy) : c.lineTo(x, yAt(x) + dy)); c.lineTo(to, yAt(to) + dy); };
+  const along = (dy: number, from = o.x0, to = o.x1) => { c.beginPath(); for (let x = from; x < to; x += deckStep) (x === from ? c.moveTo(x, yAt(x) + dy) : c.lineTo(x, yAt(x) + dy)); c.lineTo(to, yAt(to) + dy); };
   const band = new Path2D();
-  band.moveTo(o.x0, yAt(o.x0)); for (let x = o.x0; x <= o.x1; x += 8) band.lineTo(x, yAt(x)); band.lineTo(o.x1, yAt(o.x1)); band.lineTo(o.x1, o.base); band.lineTo(o.x0, o.base); band.closePath();
+  band.moveTo(o.x0, yAt(o.x0)); for (let x = o.x0; x <= o.x1; x += deckStep) band.lineTo(x, yAt(x)); band.lineTo(o.x1, yAt(o.x1)); band.lineTo(o.x1, o.base); band.lineTo(o.x0, o.base); band.closePath();
   const holes = new Path2D(); for (let i = 0; i < o.n; i++) holes.addPath(hole(i));
   const solid = new Path2D(); solid.addPath(band); solid.addPath(holes);
   c.save();
@@ -898,7 +911,7 @@ export function paintArches(c: C2, R: Rig, o: ArchesOpts) {
   }
   // the deck: its face (steel in it, lighter along its top), a line of shadow under it, the lit top edge
   c.fillStyle = mixs(mixs(T.body, T.lit, 0.3), T.steel, 0.34);
-  c.beginPath(); c.moveTo(o.x0, yAt(o.x0)); for (let x = o.x0; x <= o.x1; x += 8) c.lineTo(x, yAt(x)); c.lineTo(o.x1, yAt(o.x1)); c.lineTo(o.x1, yAt(o.x1) + deck); for (let x = o.x1; x >= o.x0; x -= 8) c.lineTo(x, yAt(x) + deck); c.lineTo(o.x0, yAt(o.x0) + deck); c.closePath(); c.fill();
+  c.beginPath(); c.moveTo(o.x0, yAt(o.x0)); for (let x = o.x0; x <= o.x1; x += deckStep) c.lineTo(x, yAt(x)); c.lineTo(o.x1, yAt(o.x1)); c.lineTo(o.x1, yAt(o.x1) + deck); for (let x = o.x1; x >= o.x0; x -= deckStep) c.lineTo(x, yAt(x) + deck); c.lineTo(o.x0, yAt(o.x0) + deck); c.closePath(); c.fill();
   c.strokeStyle = css(T.steelLit, 0.14); c.lineWidth = deck * 0.4; along(deck * 0.22); c.stroke();
   c.strokeStyle = css(T.deep, 0.85); c.lineWidth = Math.min(3, deck * 0.16); along(deck - Math.min(3, deck * 0.16) / 2); c.stroke();
   c.strokeStyle = css(T.steelLit, 0.95); c.lineWidth = 2; along(1); c.stroke();

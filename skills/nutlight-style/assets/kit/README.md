@@ -418,6 +418,9 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   with `u` the path fraction and `base` the foot's y. For all the piers on a curved bank
   give `ground` a function of x. For instance `ground: x => archY(deck,x)` fits each
   foot to the top of `paintArches(c,R,deck)` at setup. Draw both at the same depth.
+  For a wide structure on an arch, use `const ground = archLine(deck)` once. In the bake
+  after the bridge, set `const top = ground.footing(c,x,w,R.c.structDeep,5)` and stand the
+  walls on that level. The footing follows the line segments that draw the deck.
   An explicit `base` still gives that pier a level footing. `rail.carAt(t,options,i)` gives car
   `i`'s bottom centre (`x,y`), pose (`rot,sx,sy`) and `alpha`, or null off the line.
   For tracking give it the same time and options as `draw`. The cab is 0.
@@ -496,6 +499,13 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   Use `rugged` (0–1) for broken facets along a rocky or icy slope. `forest` sets the height
   of the tallest trees in drawing units. With both, the trees follow ledges over exposed rock.
   Keep the `seed` and knots to light the same skyline from a different `sun` (fraction across).
+  To light a cabin on a cliff, add a `crest(c, ground)` callback to `paintRidge`. It runs
+  before the trees. In drawing units, `ground.y(x)` follows the actual broken edge.
+  `ground.y(x, w)` gives the highest point under a level base of width w centred at x.
+  For a flat floor over a hollow, `const y = ground.footing(c, x, w, R.c.structDeep, 3)`
+  fills the gap with a three-unit lip and returns the floor height. Draw the cabin with
+  its bottom at y. For your own hill or shelf use `new GroundLine([[0,152],[80,128],[215,141]])`.
+  Give points from left to right. Keep the entire base inside the line.
   `paintLake` lights a path on the water under `sun` (null hides it). `paintIsland` includes its reflection.
   Place the high shore with `crest:1` (right) or `-1` (left). Changing `light` keeps the same island.
   `paintCrown` puts the base of a clump of leaves at the origin. `paintRock`, `paintDaisy` and `paintPetal`

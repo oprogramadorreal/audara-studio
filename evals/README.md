@@ -686,6 +686,8 @@ at grazing angles. A moving doorpost covers a real change of scene on eight head
 It checks a pin on a print before and after fitting, cropping and mirroring it on another surface.
 The 2D camera test checks backdrop margins against a tilted moving window and the edges of the
 cropped painting, including padding, magnification and negative scales.
+It looks for gaps under a wide footing over the crown of an arch and on a broken
+ridgeline at five scales in both directions.
 A custom pass requests hidden costume drawings during a second scene to check who pays for them.
 The 16-bit test compares a palette and the grid before enlargement at two output
 scales and checks the neighbouring scene still bakes at full resolution.

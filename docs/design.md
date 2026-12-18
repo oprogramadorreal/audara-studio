@@ -1063,6 +1063,9 @@ the user's own library. They wanted it repeatable without a session reading the 
   It can use pixels from a sheet or paint at the new size without another texture.
   A bridge can carry a moving signal or a train. Both use the same curve for the deck and
   the load. Only a train needs the extra pictures and the distances between carriages.
+  Even a small cabin can float above a jagged cliff when the scene uses the original
+  guide points. A footing follows the final outline and bears on the highest spot under
+  the full width. A narrow overlap of the two fills closes the seam from antialiasing.
 - **Keeping a move through a cut.** In a reference explainer the two halves of a comparison kept
   acting while the division moved across them. The scene on each side keeps its own camera and
   time. The boundary travels over the two views. Elsewhere, an object can lead the camera along

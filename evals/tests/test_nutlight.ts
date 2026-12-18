@@ -376,7 +376,28 @@ for (const from of ['top', 'bottom', 'left', 'right']) {
     const corner = new Path([at(0,0),at(20,0),at(20,0),at(20,-10)]);
     assert.deepEqual(corner.tightestTurn(),{ radius: 5, s: 20 });
     assert.equal(new Path([at(0,0),at(4,4),at(2,2)]).tightestTurn(-1).radius,0);
-    const {drawTube} = await import(path.join(dir,'kit/props.ts'));
+    const {drawTube, GroundLine} = await import(path.join(dir,'kit/props.ts'));
+    // A horizontal load can touch at either end, or on a jut in
+    // the middle of a span. Compare against the full polyline.
+    const ledge = Array.from({length:163},(_,i)=>[i*3.5-87,87+34*Math.sin(i*.21)+5*Math.cos(3*i)]);
+    const ground = new GroundLine(ledge);
+    const edgeY = (x:number) => {
+      const i = Math.min(ledge.length-2,Math.floor((x+87)/3.5));
+      return ledge[i][1] + (x-ledge[i][0])*(ledge[i+1][1]-ledge[i][1])/3.5;
+    };
+    for (let i=0;i<1024;i++) {
+      const w = i%5 ? 437*(.5+.5*Math.cos(i)) : 0;
+      const x = -87 + w*.5 + (3.5*162-w)*((i*613)%1024)/1024;
+      const a = x-w/2, b = x+w/2;
+      const inside = ledge.filter(([u])=>u>=a&&u<=b).map(([,v])=>v);
+      close(ground.y(x,w), Math.min(edgeY(a),edgeY(b),...inside),1e-8);
+    }
+    assert.equal(ground.y(480),ledge.at(-1)[1]);
+    assert.throws(()=>ground.y(480,1),/whole base/);
+    assert.throws(()=>ground.y(0,-1),/positive/);
+    assert.throws(()=>new GroundLine([[1,12],[1,0]]),/increasing/);
+    assert.throws(()=>new GroundLine([[1,12],[2,Infinity]]),/increasing/);
+    assert.throws(()=>new GroundLine([]),/two points/);
     const R=rig('city');
     const width=12;
     for (const speed of [-147,147]) for (const convoy of [1,3]) {

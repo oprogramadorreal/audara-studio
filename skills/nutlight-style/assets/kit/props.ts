@@ -2792,6 +2792,94 @@ function ridgeTrees(c: C2, k: Rig['c'], { path, mountain, h, forest, rock, seed,
   }
 }
 
+/** A side view of solid ground, from left to right, y down. For the
+ * skyline in paintRidge, a custom ledge, or several props on one shelf.
+ * Keep points in drawing coordinates. A vertical step needs two spans. */
+export class GroundLine {
+  private readonly edge: readonly Pt[];
+
+  constructor(points: readonly (readonly [number, number])[]) {
+    if (points.length < 2) throw Error('Give at least two points along the ground');
+    this.edge = points.map(([x, y], i): Pt => {
+      if (!Number.isFinite(x) || !Number.isFinite(y) || (i > 0 && x <= points[i - 1]![0]))
+        throw Error('Draw a continuous ground line with increasing x');
+      return [x, y];
+    });
+  }
+
+  private segment(x: number) {
+    const p = this.edge;
+    let i = 0, j = p.length - 1;
+    if (!(x >= p[i]![0] && x <= p[j]![0])) throw Error('Keep the whole base on the ground line');
+    while (i + 1 < j) {
+      const mid = (i + j) >>> 1;
+      if (p[mid]![0] <= x) i = mid;
+      else j = mid;
+    }
+    return i;
+  }
+
+  private height(x: number, i: number) {
+    const [a, y] = this.edge[i]!, [b, v] = this.edge[i + 1]!;
+    return lerp(y, v, (x - a) / (b - a));
+  }
+
+  /** First contact under a point or a rigid horizontal base. Check
+   * every intervening peak, including one away from the centre. */
+  y(x: number, width = 0) {
+    if (width === 0) return this.height(x, this.segment(x));
+    if (!(width > 0)) throw Error('Give a positive base width');
+    const l = x - width / 2, r = x + width / 2, i = this.segment(l), j = this.segment(r);
+    let y = Math.min(this.height(l, i), this.height(r, j));
+    for (let k = i + 1; k <= j; k++) y = Math.min(y, this.edge[k]![1]);
+    return y;
+  }
+
+  /** At setup, fill up to a level bearing and return its top.
+   * Follow the ground between the corners, even in a hollow. */
+  footing(c: C2, x: number, width: number, fill: string | CanvasGradient, lip = 1) {
+    if (!(width > 0 && lip >= 0 && Number.isFinite(lip))) throw Error('Give the footing a width and a nonnegative lip');
+    const l = x - width / 2, r = x + width / 2, top = this.y(x, width) - lip;
+    const p = new Path2D(), a = this.y(l), b = this.y(r);
+    let bottom = Math.max(a, b);
+    p.moveTo(l, a);
+    for (let i = this.segment(l) + 1; i < this.edge.length; i++) {
+      const [u, v] = this.edge[i]!;
+      if (u >= r) break;
+      p.lineTo(u, v);
+      bottom = Math.max(bottom, v);
+    }
+    p.lineTo(r, b);
+    // Two antialiased edges drawn separately leave up to a quarter
+    // of the sky showing through. Cover the join by one texel on
+    // either side, clipped to the sides and the exact bearing.
+    c.save();
+    const m = c.getTransform();
+    const row = Math.hypot(m.a, m.b), col = Math.hypot(m.c, m.d);
+    const area = Math.abs(m.a * m.d - m.b * m.c);
+    if (area > 0) {
+      // Frobenius norm of the inverse drawing transform.
+      const guard = 1.1 * Math.hypot(row, col) / area;
+      const clip = new Path2D();
+      clip.rect(l, top, width, bottom - top + 2 * guard);
+      c.save();
+      c.clip(clip);
+      c.strokeStyle = fill;
+      c.lineJoin = 'round';
+      c.lineWidth = 2 * guard;
+      c.stroke(p);
+      c.restore();
+    }
+    p.lineTo(r, top);
+    p.lineTo(l, top);
+    p.closePath();
+    c.fillStyle = fill;
+    c.fill(p);
+    c.restore();
+    return top;
+  }
+}
+
 /** A single mountain plane. The two sides of a summit share the same broken
  * ridgeline, with the lit face falling away on the side toward the sun. Pass
  * normalized [x,y] knots (including both ends) to leave a valley for the sun. */
@@ -2799,6 +2887,8 @@ export function paintRidge(c: C2, w: number, h: number, R: Rig, o: {
   seed?: number; knots?: Pt[]; base?: string; lit?: string; sun?: number; forest?: number;
   /** 0 to 1. Broken facets on rock, ice or snow. With a forest this opens cliffs below the trees. */
   rugged?: number;
+  /** Place custom drawings on the broken skyline, before the trees. */
+  crest?: (c: C2, ground: GroundLine) => void;
 } = {}) {
   const k = R.c, rnd = mulberry32(o.seed ?? 11);
   const base = o.base ?? k.hill, lit = o.lit ?? k.hillLit;
@@ -2878,6 +2968,11 @@ export function paintRidge(c: C2, w: number, h: number, R: Rig, o: {
     c.fill(mountain);
   }
   c.restore();
+  if (o.crest) {
+    c.save();
+    o.crest(c, new GroundLine(path));
+    c.restore();
+  }
   if (forest > 0) ridgeTrees(c, k, ridge);
   c.restore();
 }

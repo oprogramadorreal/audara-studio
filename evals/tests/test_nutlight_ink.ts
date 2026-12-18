@@ -520,6 +520,29 @@ try {
   // line. The marker and the painted car need the same world pose.
   await page.evaluate(async () => {
     const N = await import('/src/nutlight/index.ts');
+    // The analytic curve and the chords in a painted arch can
+    // differ at the crown. Count even the last partial interval.
+    const bridge={x0:7,x1:190,y:94,rise:62};
+    const ground=N.archLine(bridge);
+    for(let x=7;x<=190;x+=.25){
+      const a=Math.min(183,7+8*Math.floor((x-7)/8)),b=Math.min(a+8,190);
+      const y=N.lerp(N.archY(bridge,a),N.archY(bridge,b),(x-a)/(b-a));
+      if(Math.abs(ground.y(x)-y)>1e-7) throw Error('bridge '+x);
+    }
+    if(Math.abs(ground.y(111,80)-N.archY(bridge,95))>1e-7)throw Error('missed the crown');
+    const stone=document.createElement('canvas');
+    stone.width=198; stone.height=157;
+    const paint=stone.getContext('2d',{willReadFrequently:true});
+    N.paintArches(paint,N.rig('city'),{...bridge,deck:17,base:155,n:6});
+    const surface=ground.footing(paint,111,80,'#485367',5);
+    const patch=paint.getImageData(72,0,78,157).data;
+    for(let i=0;i<78;i++){
+      for(let j=Math.ceil(surface)+1;j<ground.y(72.5+i)+7;j++)
+        if(patch[(j*78+i)*4+3]<250)throw Error('gap setting tower on bridge '+[i,j]);
+    }
+    let empty=false;
+    try { N.archLine({...bridge,x1:7}); } catch { empty=true; }
+    if(!empty) throw Error('empty span');
     const path = N.Path.through([{x:0,y:152},{x:173,y:66},{x:371,y:145},{x:538,y:28}]);
     const rig = N.rig('city');
     const opts = {
@@ -1735,6 +1758,42 @@ try {
       const art=N.bake(64,144,c=>{ c.translate(32,72); c.fill(flag.path()); });
       const put=st.sprite;
       try {
+        // The cliff is a separate fill. Check the interior of each
+        // footing down to the bottom of the drawing, including the join.
+        for (const sx of [-1, 1])
+          for (const scale of [0.64, 1, 1.721, 2, 3]) {
+            const c = document.createElement('canvas');
+            c.width = Math.ceil(436 * scale);
+            c.height = Math.ceil(300 * scale);
+            const ctx = c.getContext('2d', { willReadFrequently: true });
+            ctx.scale(scale, scale);
+            if (sx < 0) {
+              ctx.translate(436, 0);
+              ctx.scale(-1, 1);
+            }
+            const spots = [];
+            N.paintRidge(ctx, 436, 300, N.rig('city'), {
+              rugged: 0.85,
+              seed: 132,
+              crest(g, line) {
+                for (const x of [57, 165, 286, 383]) {
+                  const y = line.footing(g, x, 84, '#7b42b3', 2.5);
+                  if (Math.abs(y + 2.5 - line.y(x, 84)) > 1e-6) throw Error('shifted bearing');
+                  spots.push({ x: sx < 0 ? 436 - x : x, y });
+                }
+              },
+            });
+            const pixels = ctx.getImageData(0, 0, c.width, c.height).data;
+            if (spots.length !== 4) throw Error('missing ledge');
+            for (const { x, y } of spots) {
+              for (let i = Math.ceil((x - 42) * scale) + 1; i < Math.floor((x + 42) * scale) - 1; i++) {
+                for (let j = Math.ceil(y * scale) + 1; j < Math.floor(299 * scale); j++) {
+                  if (pixels[4 * (i + j * c.width) + 3] < 251)
+                    throw Error('daylight under the footing at ' + [sx, scale, i, j]);
+                }
+              }
+            }
+          }
         // Measure the painting below a moving window. Compare with
         // projecting the window corners back through a different path.
         const panel = N.bake(131,92,c=>c.fillRect(0,0,131,92),{pad:6});
