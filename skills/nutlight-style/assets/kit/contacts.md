@@ -280,6 +280,47 @@ angle, scale and pivot. Hide the free piece while `grasp` draws it. On release c
 transform. `st.contactShadow(support, [u,v], width, depth)` adds a patch on the top. Both
 dimensions are shares of that face, centred from left and back. Animate its material opacity.
 
+## Pass one object between two actors
+
+Keep a single `Attachment` for both actors. Give each a `handle` in the drawing's axes,
+relative to its anchor. `other` uses that same origin if a character needs both hands.
+With a plain point target and no `socket`, the first handle goes to that point.
+An Attachment positions the entire illustration. Set its height to clear both chins.
+Leave the individual `chin` adjustment off or the two actors can disagree on the position.
+
+Here the drawing has a handle on each side at ±104, with its anchor at the centre.
+It stays below the faces. Call after `st.begin` for three seconds. Prepare the two
+actors and art once at setup.
+
+```ts
+function pass(st: N.Stage, a: N.Squirrel, b: N.Squirrel, art: N.Art, t: number) {
+  const k = N.smootherstep(0, 3, t)
+  const prop = new N.Attachment([960 + 36 * k - 18, 624 - 18 * Math.sin(k * Math.PI)], .1 * k - .05)
+  const take = N.smootherstep(.31, 1.17, t)
+  const give = 1 - N.smootherstep(1.61, 2.52, t)
+  const reach = (actor: N.Squirrel, face: 1 | -1, weight: number) => {
+    const at: N.Pt = [960 - 260 * face, 760]
+    const p = { ...N.POSE.stand, turn: .52, lean: .064, reachK: 1.05 }
+    const q = N.grasp(actor, at, p, art, prop, { face }, {
+      weight, handle: [-104 * face, 0], toward: [face, 0], via: [-9 * face, -20]
+    })
+    return actor.drawBehind(st, ...at, q.pose, q.opts, 'grip')
+  }
+  const left = reach(a, 1, give), right = reach(b, -1, take)
+  st.sprite(art, ...prop.pivot, prop.sprite())
+  left()
+  right()
+}
+```
+
+The `'grip'` pass keeps the closed hand and delays just its fingers. Keep drawing it
+as the grip opens. Use the same space, depth and camera for all three drawings.
+The weights overlap so one hand closes before the other opens. For rehearsal, put
+the calculation through `grasp` into a function both calls use. Give each actor
+`{ at, draw:q.opts, lock:weight===1 ? { grip:q.grip } : undefined }`. Add `gripF:q.gripF`
+for a second locked hand. Use a local solid around the load with `.follow(prop)`
+and test each handle separately, allowing the fingers around it.
+
 ## A placed drawing seen from two angles
 
 For `sign = st.place(art, ...)`, give the sign its outline in the painter's units relative to the

@@ -768,7 +768,11 @@ export interface GraspOptions {
   /** The point of the prop placed at the target, from the handle in
    * the art's own pixels. Absent puts the handle itself there. */
   socket?: Pt;
-  /** Optional second handle, from the first in unrotated art pixels. */
+  /** First handle relative to the art's anchor, e.g. one end of
+   * a shared tray. With a point target and no socket this handle
+   * lands at the target. An Attachment positions the whole art. */
+  handle?: Pt;
+  /** Second handle from the art's anchor, in unrotated drawing units. */
   other?: Pt;
   /** Direction of the fingers in the prop's own axes. For a staff
    * pointing up, [1,0] wraps across the shaft as the staff tilts.
@@ -814,6 +818,7 @@ export function grasp(
   o: SqDrawOpts = {},
   {
     socket,
+    handle,
     other,
     toward: direction,
     chin,
@@ -837,7 +842,7 @@ export function grasp(
     angle = at.angle;
     scale = at.scale / s;
     at = at.pivot;
-  }
+  } else socket ??= handle;
   // The chin correction below is local to this pose. A supplied
   // attachment can safely be shared with another hand or reused.
   const prop = new Attachment(at, angle, scale * s, socket);
@@ -863,11 +868,12 @@ export function grasp(
     holdRot: angle * (o.face ?? 1),
     holdAt: actor.local(...origin, ...prop.pivot, o),
   };
+  const first = handle ? prop.point(handle) : prop.pivot;
   // A grip on each side of a panel leaves both elbows outside the
   // wrists. Use the handles at rest, so tilting it past vertical
   // never flips the hinges in the middle of a carry.
   if (other && o.view === 'front') {
-    const across = other[0] * (o.face ?? 1) < 0;
+    const across = (other[0] - (handle?.[0] ?? 0)) * (o.face ?? 1) < 0;
     pose = { ...pose, armN: { across, ...pose.armN }, armF: { across, ...pose.armF } };
   }
   const from = pose.armN.curl ?? 0;
@@ -875,9 +881,9 @@ export function grasp(
   // On opposite edges of a tablet the two sets of fingers curl
   // toward each other, even when a wrist folds across the forearm.
   const edge = other && prop.point(other);
-  const span: Pt | undefined = edge && [edge[0] - prop.pivot[0], edge[1] - prop.pivot[1]];
+  const span: Pt | undefined = edge && [edge[0] - first[0], edge[1] - first[1]];
   const shift = other ? Math.min(1, Math.max(-1, lead)) * k * (1 - k) : 0;
-  let solved = pin(actor, origin, hand, prop.pivot, opts, {
+  let solved = pin(actor, origin, hand, first, opts, {
     joint: 'grip',
     swivel,
     weight: k + shift,
@@ -905,7 +911,7 @@ export function grasp(
       clearance,
     });
   }
-  return { pose: solved, opts, prop };
+  return { pose: solved, opts, prop, grip: first, gripF: edge };
 }
 
 interface Region {

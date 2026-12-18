@@ -342,7 +342,8 @@ c.restore()
   A target high behind a shoulder can still force a fold. Check the arms and
   move the target or the seat if needed.
 - `grasp(actor, origin, pose, art, at, o, {angle, other})` seats a drawing in a hand.
-  The art's pivot is the first handle. `other` adds a second handle at that offset in the art.
+  The art's pivot is the first handle unless you give `handle`. Both `handle` and `other`
+  (a second handle) are offsets from the pivot in the art.
   Use the returned `pose` and `opts` together, even at release. The same `prop.point(offset)`
   now locates a light or a tip as the prop rotates. For a free carry, pass
   `chin:{point:[0,-68]}` if the top of the prop is 68 art units above the handle. It moves the
@@ -376,6 +377,8 @@ c.restore()
 
   `'elbow'` brings the forearm and paw forward. `'wrist'` brings just the paw, for fingers around the
   edge of glass. Omit the last argument for both arms. The scene draws the prop in place of `hold`.
+  For [two actors sharing an object](contacts.md#pass-one-object-between-two-actors), use `'grip'`
+  after `grasp`. It keeps the fingers closed around the handles while you draw the object once.
   On transparent glass, check both wrists. Bring forward only the hand whose wrist clears the glass
   or the change of colour from forearm to paw can look like a gap.
   The kit's toolbox has its anchor on the handle, so `hold: sq.toolbox` seats it in the paw.

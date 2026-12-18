@@ -3236,8 +3236,11 @@ function farPalm(front: boolean, p: SqPose, quarter: number) {
   return (front && !p.armF.across ? -1 : 1) * (1 + 0.13 * quarter * (1 - Math.abs(p.touchF?.pad ?? 0)));
 }
 
+const palmGrip = (p: SqPose, o: SqDrawOpts) => !!p.touchN || o.holdWeight !== undefined;
 function wristAngle(p: SqPose, o: SqDrawOpts, arm: ArmSolved, near: boolean) {
-  return o.hold && o.view !== 'front' && near && !p.touchN ? arm.a2 : arm.aPaw;
+  // A raw hold continues the forearm. With grasp, the reach takes
+  // care of the wrist. Keep its resting angle at zero weight too.
+  return o.hold && o.view !== 'front' && near && !palmGrip(p, o) ? arm.a2 : arm.aPaw;
 }
 
 function farPad(p: SqPose, front: boolean) {
@@ -5873,7 +5876,8 @@ export class Squirrel {
       tip: along(R.armN.wrist, aN, tipLength(p.pointN,p.touchN)), tipF: along(R.armF.wrist, R.armF.aPaw, tipLength(p.pointF,p.touchF)),
       chest: W2(addP(R.root, R.spine ? R.spine.point([40 * this.slim, -150 * TORSO / R.sy]) : rotP([(view === 'front' ? 0 : 40) * this.slim, -150 * TORSO], R.lean))), tailTop: W2(addP(R.tailBase, rotP(onTail(PLUME_TOP, tailK(view, this.spec.plume), p), R.tailAngle))),
       shoulderN: W2(R.armN.sh), shoulderF: W2(R.armF.sh), elbowN: W2(R.armN.elbow), elbowF: W2(R.armF.elbow),
-      wristN: W2(R.armN.wrist), wristF: W2(R.armF.wrist), grip: W2(grip(R.armN, !!p.touchN)), gripF: W2(grip(R.armF, !!p.touchF)),
+      wristN: W2(R.armN.wrist), wristF: W2(R.armF.wrist), grip: W2(grip(R.armN, palmGrip(p, o))),
+      gripF: W2(grip(R.armF, !!p.touchF || (o.holdWeight !== undefined && o.holdBoth))),
       soleN: W2(R.legN.sole), soleF: W2(R.legF.sole),
       heelN: W2(R.legN.heel), heelF: W2(R.legF.heel), s,
     };
@@ -6193,11 +6197,16 @@ export class Squirrel {
   /** Put a table between a character and its forearms, or a tablet between
    * its wrists and paws. Draw the prop after drawBehind, then call the
    * returned function once in the same frame, with the same camera. Leave
-   * arm out for both. The scene supplies the prop in place of hold. */
+   * arm out for both. With 'grip', bring forward only the fingers
+   * closed on the handles by grasp. The scene draws the prop once
+   * even when several characters have their hands on it. */
   drawBehind(st: Stage, x: number, y: number, p: SqPose, o: SqDrawOpts,
-      from: 'elbow' | 'wrist', arm?: 'N' | 'F') {
+      from: 'elbow' | 'wrist' | 'grip', arm?: 'N' | 'F') {
     const after: (() => void)[] = [];
-    this.paint(st, x, y, p, { ...o, hold: null }, { after, from, arm });
+    if (from === 'grip') {
+      if (!o.hold || arm) throw Error("Use the grasp options and omit the arm for 'grip'");
+      this.paint(st, x, y, p, o, { after, from: 'wrist', arm: o.holdBoth ? undefined : 'N' });
+    } else this.paint(st, x, y, p, { ...o, hold: null }, { after, from, arm });
     return () => { for (const draw of after) draw(); };
   }
 
@@ -6344,6 +6353,14 @@ export class Squirrel {
     // The arm, the shadow on the chest and the shadow on the tail use the
     // same outline. Each spine only needs solving once in a sample.
     const pointN = fingerOut(p.pointN), pointF = fingerOut(p.pointF);
+    // The drawing behind a shared prop retains the closed palm,
+    // finger tone and wrist angle. Only the prop itself waits.
+    const held = split ? null : o.hold;
+    // Keep the illustration readable when the actor faces left.
+    const placeHeld = (art: Art) =>
+      put(art, o.holdAt ?? grip(R.armN, palmGrip(p, o)), o.holdRot ?? 0, {
+        scale: o.holdScale ?? 1, sx: face, anchor: o.holdAnchor, counter: false,
+      });
     const wrapN = palmWrap(o, true, pointN, p.touchN?.pad), wrapF = palmWrap(o, false, pointF, p.touchF?.pad);
     const nearLine = this.sleeveKnots(R, R.armN, rk, front), farLine = this.sleeveKnots(R, R.armF, rkF, front);
     const spine = (A: ArmSolved) => A === R.armF ? farLine : nearLine;
@@ -6357,7 +6374,7 @@ export class Squirrel {
     const wrap = p.reachN ? smootherstep(0, .72, p.reachNw ?? 1) : 0;
     const tuck = R.quarter * Math.max(hanging, smootherstep(6, 88, reach)) * (1 - wrap);
     const fingers = (A: ArmSolved, paw: Art | null, tint?: Col, alpha = 1) => {
-      if (paw) put(paw, A.wrist, A.aPaw, { tint, alpha, sy: A === R.armF ? farPalm(front, p, R.quarter) : 1 });
+      if (paw) put(paw, A.wrist, wristAngle(p, o, A, A === R.armN), { tint, alpha, sy: A === R.armF ? farPalm(front, p, R.quarter) : 1 });
     };
     const sleeve = (A: ArmSolved, k: number, out: 1 | -1, part: 0 | 1 | 2) => {
       const th = Math.sqrt(k) * (front ? .98 : 1);
@@ -6638,11 +6655,11 @@ export class Squirrel {
       // A far arm marked across reaches in front of the resting one.
       // Keep that order throughout the gesture, including below the
       // chin where the forearm no longer needs an extra pass.
-      if (across) tube(R.armN, rk, undefined, o.hold ? null : pawN, 1, ovN >= 1 ? 1 : 0);
-      tube(R.armF, rkF, undefined, o.hold && o.holdBoth ? null : pawF, -1, ovF >= 1 ? 1 : 0);
-      if (!across) tube(R.armN, rk, undefined, o.hold ? null : pawN, 1, ovN >= 1 ? 1 : 0);
-      if (o.hold) {
-        put(o.hold, o.holdAt ?? grip(R.armN, !!p.touchN), o.holdRot ?? 0, { scale: o.holdScale ?? 1, sx: face, anchor: o.holdAnchor, tint: undefined, rimColor: undefined, counter: false });
+      if (across) tube(R.armN, rk, undefined, held ? null : pawN, 1, ovN >= 1 ? 1 : 0);
+      tube(R.armF, rkF, undefined, held && o.holdBoth ? null : pawF, -1, ovF >= 1 ? 1 : 0);
+      if (!across) tube(R.armN, rk, undefined, held ? null : pawN, 1, ovN >= 1 ? 1 : 0);
+      if (held) {
+        placeHeld(held);
         if (o.holdBoth) fingers(R.armF, pawF);
         fingers(R.armN, pawN);
       }
@@ -6670,7 +6687,7 @@ export class Squirrel {
       });
     };
     const farUp = !back && R.armF.wrist[1] < R.neck[1] - 10 && R.armF.wrist[0] < R.neck[0]; // a far paw raised behind the crown (cheer)
-    const farArm = () => tube(R.armF, rkF, mul(FAR_TINT), o.hold && o.holdBoth ? null : pawF, -1);
+    const farArm = () => tube(R.armF, rkF, mul(FAR_TINT), held && o.holdBoth ? null : pawF, -1);
     if (!back) {
       if (!o.noLegs) leg(R.legF, false);
       if (!farUp) farArm();
@@ -6694,10 +6711,9 @@ export class Squirrel {
     // a far paw raised up behind the crown (cheer) shows over the back of the head
     if (farUp) farArm();
     // 6 the near arm (in front of the body) and what it holds
-    if (o.hold) {
+    if (held) {
       tube(R.armN, rk, undefined, null);
-      // never mirrored (a held sheet's writing must read): sx = face undoes the facing's flip
-      put(o.hold, o.holdAt ?? grip(R.armN, !!p.touchN), o.holdRot ?? 0, { scale: o.holdScale ?? 1, sx: face, anchor: o.holdAnchor, tint: undefined, rimColor: undefined, counter: false });
+      placeHeld(held);
       if (o.holdBoth) fingers(R.armF, pawF, mul(FAR_TINT));
       put(pawN, R.armN.wrist, wristAngle(p, o, R.armN, true));
     } else tube(R.armN, rk, undefined, pawN);

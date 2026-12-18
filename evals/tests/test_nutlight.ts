@@ -1283,6 +1283,21 @@ for (const suit of [false, true]) {
     assert.ok(sprites.indexOf(handle) < sprites.indexOf(actor.parts.pawPoint));
     assert.equal(sprites.filter(a => a === actor.parts.pawPoint).length, 1);
   }
+  // Passing a single prop keeps its grip shape. No second copy, no
+  // exposed knuckles and no duplicate fingers on either pass.
+  for (const view of ['front','side','back']) for (const holdBoth of [false,true]) {
+    const hold = {...actor.parts.paw}, o = {view,hold,holdBoth,screen:true,flat:1,light:false};
+    const p = {...POSE.stand,turn:.83};
+    sprites.length = 0;
+    const closeGrip = actor.drawBehind(stage,0,0,p,o,'grip');
+    assert.ok(!sprites.includes(hold));
+    const start = sprites.length;
+    closeGrip();
+    const fingers = sprites.slice(start);
+    assert.equal(fingers.length,holdBoth ? 2 : 1);
+    assert.ok(fingers.every(art => art !== actor.parts.paw && art !== hold && art.w===84 && art.h===48));
+    assert.throws(()=>actor.drawBehind(stage,0,0,p,{view},'grip'),/grasp/);
+  }
   // A table shared by several characters. The far hand can already
   // be above the chin. Queue each selected hand exactly once.
   for (const view of ['side', 'front', 'back']) for (const from of ['elbow', 'wrist']) {
@@ -1816,6 +1831,32 @@ if (project) {
       if(weight===1)close(dist(actor.joints(...origin,q.pose,q.opts).grip,at),0);
     }
   }
+  // A shared object passes from one actor to another. One hand is
+  // always on a handle. At both ends the wrist keeps its free angle.
+  {
+    const cast = [new Squirrel(CAST.amber),new Squirrel(CAST.coral)];
+    const box = new Solid([-62,-101],[62,35]);
+    const n = rehearse(0,3,(t,check)=>{
+      const prop = new Attachment([811+21*Math.sin(t-1.5),558-22*Math.sin(t)],.083*Math.cos(t),1.23);
+      const take = smootherstep(.31,1.17,t), give = 1-smootherstep(1.61,2.52,t);
+      assert.ok(take===1 || give===1);
+      box.follow(prop);
+      for(const [i,wearer] of cast.entries()){
+        const face = i ? -1 : 1, weight = i ? take : give;
+        const at = [811-260*1.23*face,722], o={face,scale:1.23};
+        const p = alive({...POSE.stand,turn:.52,lean:.064,reachK:1.05},t,2+i);
+        const handle=[-104*face,0];
+        const q = grasp(wearer,at,p,actor.toolbox,prop,o,{weight,handle,toward:[face,0],via:[-9*face,-20]});
+        close(dist(prop.pivot,q.prop.pivot),0);
+        close(dist(prop.point(handle),q.grip),0);
+        const {joints}=check(wearer,q.pose,{at,draw:q.opts,lock:weight===1?{grip:q.grip}:undefined,against:{box}});
+        if(!weight) close(dist(joints.pawN,wearer.joints(...at,p,o).pawN),0);
+        const direct=grasp(wearer,at,p,actor.toolbox,q.grip,o,{handle,weight,angle:prop.angle,toward:[face,0],via:[-9*face,-20]});
+        close(dist(direct.prop.pivot,prop.pivot),0);
+      }
+    });
+    assert.equal(n,721);
+  }
   // A one-handed prop can specify how the fingers lie across its
   // shaft. The direction follows its own axes through the rotation.
   for(const face of [-1,1]) for(const view of ['side','front']){
@@ -1940,6 +1981,14 @@ if (project) {
       close(held.opts.holdScale,opts.holdScale);
       close(held.opts.holdRot,opts.holdRot);
       close(dist(prop.point(socket),middle),0);
+      // Moving the artwork's anchor cannot change either wrist, even
+      // with both grips on the same side of the new anchor.
+      const handle=[230*face,11], shifted=q=>[handle[0]+q[0],handle[1]+q[1]];
+      const q=grasp(actor,origin,p,actor.toolbox,middle,o,{handle,other:shifted(other),socket:shifted(socket),angle:a,weight:w});
+      const j2=actor.joints(...origin,q.pose,q.opts);
+      close(dist(j2.grip,j.grip),0);
+      close(dist(j2.gripF,j.gripF),0);
+      close(dist(q.gripF,prop.point(other)),0);
       assert.ok(!checkArms(j,previous).some((s:string)=>s.includes('jumped')), 'joint at '+t);
       previous=j;
       if(w===1){

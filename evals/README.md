@@ -658,7 +658,8 @@ including a folded elbow, a two-handed carry and a wrist turning through the cam
 The free gesture sweep includes custom angles. It samples one-second turns at 60 fps to catch
 kinks in the fingertip path and sudden changes in projected shoulder, forearm and paw direction.
 A full turn of a handle, a partly extended reach at its length limit and separate approach arcs
-over a raised seal exercise the wrists in both facings. The perspective checks track markers on
+over a raised seal exercise the wrists in both facings. Two actors exchange a moving prop
+and the test checks the last free wrist angle and both hands against their own handles. The perspective checks track markers on
 all six moving faces of a solid and a camera arc between moving marks across ±180°.
 They test detours around overlapping boxes, a rotating sign and a shelf at head height.
 They compare the required size of a distant painting against

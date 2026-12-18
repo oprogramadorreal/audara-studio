@@ -910,6 +910,10 @@ the user's own library. They wanted it repeatable without a session reading the 
   change the pose. Clearance of the hands alone misses an elbow passing across the face.
   The same curve as the sleeve can test either arm against the head. An intentional cover,
   such as a hand shielding the eyes, stays a choice for that shot.
+  At a handoff the two actors need different handles on the same drawing. Repainting
+  the object for each hand would cover the first set of fingers. Both wrists solve against
+  one moving reference. The fingers close over a single drawing of the object and return to
+  their resting angle as the grip opens. A switch at zero weight made the last turn jump.
 - **Stairs and slopes.** A height under the body puts one foot in the air and another inside a step.
   A ramp follows the surface under each sole. On stairs a foot plants on a mark while its partner lifts
   over the next edge. The plume rises over the higher treads on a descent. The two shadows use those
