@@ -1555,6 +1555,12 @@ type ArmSolved = { sh: Pt; elbow: Pt; wrist: Pt; a1: number; a2: number; aPaw: n
 /** The palm sits along the forearm unless a contact has turned the wrist. */
 const GRIP = SK.paw * 0.6;
 
+// The mark stays in the palm when the wrist starts (or stops)
+// turning towards a target. The forearm can point elsewhere.
+function fromWrist({ wrist, aPaw }: ArmSolved, distance: number): Pt {
+  return [wrist[0] + Math.cos(aPaw) * distance, wrist[1] + Math.sin(aPaw) * distance];
+}
+
 // Turn the wrist relative to the forearm that will arrive on the
 // handle. Aiming at an absolute angle during the swing can reverse
 // the paw halfway through. Its resting bend already fades with the
@@ -1775,10 +1781,6 @@ function guardArm(arm: ArmSolved, touch: Touch, k: number, point = 0, sideView =
   arm.a1 = Math.atan2(arm.elbow[1] - sh[1], arm.elbow[0] - sh[0]);
   arm.a2 = Math.atan2(arm.wrist[1] - arm.elbow[1], arm.wrist[0] - arm.elbow[0]);
 }
-const grip = (a: ArmSolved, turned = false): Pt => {
-  const angle = turned ? a.aPaw : a.a2;
-  return addP(a.wrist, [Math.cos(angle) * GRIP, Math.sin(angle) * GRIP]);
-};
 /** The front view's arm (reference 01), from the same angles: a small 3D arm (out, down, toward us) projected on the picture.
  * The upper arm swings forward by sh and opens out by ab; the elbow bends by el about a hinge that `rot` turns: −
  * brings the forearm in across the chest, + out to the side (a shrug). `out` is +1 for the arm on the +x side. */
@@ -3236,13 +3238,6 @@ function farPalm(front: boolean, p: SqPose, quarter: number) {
   return (front && !p.armF.across ? -1 : 1) * (1 + 0.13 * quarter * (1 - Math.abs(p.touchF?.pad ?? 0)));
 }
 
-const palmGrip = (p: SqPose, o: SqDrawOpts) => !!p.touchN || o.holdWeight !== undefined;
-function wristAngle(p: SqPose, o: SqDrawOpts, arm: ArmSolved, near: boolean) {
-  // A raw hold continues the forearm. With grasp, the reach takes
-  // care of the wrist. Keep its resting angle at zero weight too.
-  return o.hold && o.view !== 'front' && near && !palmGrip(p, o) ? arm.a2 : arm.aPaw;
-}
-
 function farPad(p: SqPose, front: boolean) {
   return (p.touchF?.pad ?? 0) * (front && !p.armF.across ? -1 : 1);
 }
@@ -3274,7 +3269,7 @@ function pawGuides(id: 'N' | 'F', wrist: Pt, arm: ArmSolved, quarter: number, ne
   );
   const sy = near ? 1 : farPalm(front, p, quarter);
   const sx = o.face ?? 1;
-  const angle = wristAngle(p, o, arm, near),
+  const angle = arm.aPaw,
     size = o.scale ?? 1;
   const c = size * Math.cos(angle),
     s = size * Math.sin(angle);
@@ -5863,21 +5858,17 @@ export class Squirrel {
   private jointsOf(x: number, y: number, p: SqPose, o: SqDrawOpts, R: ReturnType<Squirrel['solve']>): Joints {
     const s = o.scale ?? 1, face = o.face ?? 1, view = o.view ?? 'side';
     const W2 = (q: Pt): Pt => [x + face * q[0] * s, y + q[1] * s];
-    // (the paws as drawn: from the front a resting paw hangs from its wrist; in profile a paw that holds something
-    // continues the forearm, as draw() places it and what it holds)
-    const aN = wristAngle(p, o, R.armN, true);
-    // The fingertip extends with the hand, along the same axis as the art.
-    const along = (q: Pt, angle: number, len: number) =>
-      W2(addP(q, [Math.cos(angle) * len, Math.sin(angle) * len]));
+    const { armN, armF } = R;
     const F = this.facePts(p, view, R);
     return {
       head: W2(R.onHead([20 * (view === 'front' ? 0 : 1), -100])), eye: W2(F.eye), nose: W2(F.nose), mouth: W2(F.mouth), neck: W2(R.neck),
-      pawN: along(R.armN.wrist, aN, SK.paw), pawF: along(R.armF.wrist, R.armF.aPaw, SK.paw),
-      tip: along(R.armN.wrist, aN, tipLength(p.pointN,p.touchN)), tipF: along(R.armF.wrist, R.armF.aPaw, tipLength(p.pointF,p.touchF)),
+      pawN: W2(fromWrist(armN, SK.paw)), pawF: W2(fromWrist(armF, SK.paw)),
+      tip: W2(fromWrist(armN, tipLength(p.pointN, p.touchN))),
+      tipF: W2(fromWrist(armF, tipLength(p.pointF, p.touchF))),
       chest: W2(addP(R.root, R.spine ? R.spine.point([40 * this.slim, -150 * TORSO / R.sy]) : rotP([(view === 'front' ? 0 : 40) * this.slim, -150 * TORSO], R.lean))), tailTop: W2(addP(R.tailBase, rotP(onTail(PLUME_TOP, tailK(view, this.spec.plume), p), R.tailAngle))),
       shoulderN: W2(R.armN.sh), shoulderF: W2(R.armF.sh), elbowN: W2(R.armN.elbow), elbowF: W2(R.armF.elbow),
-      wristN: W2(R.armN.wrist), wristF: W2(R.armF.wrist), grip: W2(grip(R.armN, palmGrip(p, o))),
-      gripF: W2(grip(R.armF, !!p.touchF || (o.holdWeight !== undefined && o.holdBoth))),
+      wristN: W2(R.armN.wrist), wristF: W2(R.armF.wrist),
+      grip: W2(fromWrist(armN, GRIP)), gripF: W2(fromWrist(armF, GRIP)),
       soleN: W2(R.legN.sole), soleF: W2(R.legF.sole),
       heelN: W2(R.legN.heel), heelF: W2(R.legF.heel), s,
     };
@@ -6358,7 +6349,7 @@ export class Squirrel {
     const held = split ? null : o.hold;
     // Keep the illustration readable when the actor faces left.
     const placeHeld = (art: Art) =>
-      put(art, o.holdAt ?? grip(R.armN, palmGrip(p, o)), o.holdRot ?? 0, {
+      put(art, o.holdAt ?? fromWrist(R.armN, GRIP), o.holdRot ?? 0, {
         scale: o.holdScale ?? 1, sx: face, anchor: o.holdAnchor, counter: false,
       });
     const wrapN = palmWrap(o, true, pointN, p.touchN?.pad), wrapF = palmWrap(o, false, pointF, p.touchF?.pad);
@@ -6374,7 +6365,7 @@ export class Squirrel {
     const wrap = p.reachN ? smootherstep(0, .72, p.reachNw ?? 1) : 0;
     const tuck = R.quarter * Math.max(hanging, smootherstep(6, 88, reach)) * (1 - wrap);
     const fingers = (A: ArmSolved, paw: Art | null, tint?: Col, alpha = 1) => {
-      if (paw) put(paw, A.wrist, wristAngle(p, o, A, A === R.armN), { tint, alpha, sy: A === R.armF ? farPalm(front, p, R.quarter) : 1 });
+      if (paw) put(paw, A.wrist, A.aPaw, { tint, alpha, sy: A === R.armF ? farPalm(front, p, R.quarter) : 1 });
     };
     const sleeve = (A: ArmSolved, k: number, out: 1 | -1, part: 0 | 1 | 2) => {
       const th = Math.sqrt(k) * (front ? .98 : 1);
@@ -6462,7 +6453,7 @@ export class Squirrel {
           n.r * smootherstep(0, .114, e) * (1 - tucked * (1 - smootherstep(.34, .58, i / m)))
         );
       }
-      const aP = wristAngle(p, o, A, A === R.armN);
+      const aP = A.aPaw;
       const dx = Math.cos(aP), dy = Math.sin(aP), rw = K[m]!.r;
       const u = A.wrist[0] + (front ? 0 : ARM_CAST.dx) * rw, v = A.wrist[1] + (ARM_CAST.dy + .112 * fold) * far * rw;
       // Close to the breast the knuckles and wrist cast one
@@ -6715,7 +6706,7 @@ export class Squirrel {
       tube(R.armN, rk, undefined, null);
       placeHeld(held);
       if (o.holdBoth) fingers(R.armF, pawF, mul(FAR_TINT));
-      put(pawN, R.armN.wrist, wristAngle(p, o, R.armN, true));
+      put(pawN, R.armN.wrist, R.armN.aPaw);
     } else tube(R.armN, rk, undefined, pawN);
   }
 

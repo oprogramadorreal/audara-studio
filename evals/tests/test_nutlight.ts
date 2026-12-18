@@ -1337,6 +1337,31 @@ for (const suit of [false, true]) {
     assert.equal(lap.length, 1);
   }
 
+  // A grip stays in the palm through a turn of the wrist. Even a
+  // vanishingly light touch used to switch it to another direction.
+  for (const view of ['front', 'side', 'back']) for (const face of [-1, 1]) {
+    const x = 302, y = 514, opt = {view, face, screen:true, scale:.86, light:false, flat:1};
+    const hold = actor.toolbox, seen:number[][] = [];
+    const screen = { ...stage, sprite(art, u, v) { if (art === hold) seen.push([u,v]); } };
+    for (const weight of [undefined, 0, 1e-8, .4, 1]) {
+      const p = {
+        ...POSE.stand, turn:.66,
+        armN: { ...POSE.stand.armN, flex:.37 }, armF: { ...POSE.stand.armF, flex:.42 },
+        touchN: weight === undefined ? undefined : { angle:.32, weight },
+        touchF: weight === undefined ? undefined : { angle:.76, weight },
+      };
+      const bare = actor.joints(x,y,p,opt);
+      const draw = { ...opt, hold };
+      const j = actor.joints(x,y,p,draw);
+      for (const [grip, paw, wrist] of [['grip','pawN','wristN'],['gripF','pawF','wristF']]) {
+        close(dist(j[grip],bare[grip]),0);
+        for (const d of [0,1]) close(j[grip][d]-j[wrist][d],.6*(j[paw][d]-j[wrist][d]));
+      }
+      actor.draw(screen,x,y,p,draw);
+      assert.equal(seen.length,1);
+      close(dist(seen.pop()!,j.grip),0);
+    }
+  }
   // The near fingers wrap the handle, including in front view.
   for (const view of ['side', 'front', 'back']) {
     sprites.length = 0;

@@ -387,7 +387,9 @@ c.restore()
   the button down and back, and `gap` closes to zero at contact and opens again at release. Blending the
   arm angles here let a finger go through the button a frame early.
 - `sq.joints(x, y, pose, o)` gives world points for that frame, including both shoulders, elbows, wrists
-  and paws (`shoulderF`, `elbowN`, etc.). Use `grip` for the exact anchor of `hold` at a hand-off.
+  and paws (`shoulderF`, `elbowN`, etc.). `grip` and `gripF` move with the palms even on a
+  free wrist. A plain `hold` follows `grip`. For a hand-off with `grasp`, use `prop` for the
+  handle's pose and the matching grip for the moving fingers until they close.
   Between two objects blend the targets (`mixPose`). Switching to whichever has the larger weight can
   turn a wrist halfway round in a frame. If the path crosses the shoulder or furniture, add a pose clear of it.
 - `reachK` stretches the near arm alone. `reachKF` sets the far arm (default 1). When updating an older kit,

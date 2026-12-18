@@ -920,6 +920,8 @@ the user's own library. They wanted it repeatable without a session reading the 
   the object for each hand would cover the first set of fingers. Both wrists solve against
   one moving reference. The fingers close over a single drawing of the object and return to
   their resting angle as the grip opens. A switch at zero weight made the last turn jump.
+  Both grip marks follow the palm even when empty. Using the forearm direction until a
+  finger pointed could shift the mark ten units in a sample without a visible jump in the arm.
 - **Stairs and slopes.** A height under the body puts one foot in the air and another inside a step.
   A ramp follows the surface under each sole. On stairs a foot plants on a mark while its partner lifts
   over the next edge. The plume rises over the higher treads on a descent. The two shadows use those
