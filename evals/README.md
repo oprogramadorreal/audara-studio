@@ -687,7 +687,10 @@ edge pixels with the same arm drawn in two passes around an object. A bright car
 hands and a folded wrist over the belly expose holes in the contour. A wave seen from behind checks for a hand or cuff
 showing through a folded sleeve. A second wave under a backlight catches a bright line
 at the shoulder or wrist and a missing light on the outside of the elbow. The same yaw
-seen from each end checks the face cache.
+seen from each end checks the face cache. A diagnostic output in the installed engine's
+final shader checks that unit zoom leaves every sampling coordinate intact, including
+after a zoom and a camera shake. At a sharp edge, the last bit of a coordinate could
+change the colour picked up by the lens.
 The WebGL checks include pixels under the haunch, a moving block against a fingertip, floor reflections, a gauge on a moving
 support and repeated illustrations drawn separately and in a batch at twelve camera positions.
 A rippling reflection checks the waterline, a seek and colour from adjacent drawings on

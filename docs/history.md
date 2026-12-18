@@ -3027,5 +3027,9 @@ The example with a closed shutter skips extra samples that gave the same file.
 A slow preview edit emptied a set and could release grouped scenery twice. The player
 now keeps the old drawing through the swap, even while picking a new 16-bit palette.
 A stage can claim art made after a wait.
+Repeating a shot with identical drawings, bloom and halation gave two colours
+on a few sharp edges. At unit zoom the final pass in the code-video template's
+`post.ts` now keeps the original coordinates. The lens effect and the limits in
+`verify` stayed in place.
 Existing projects keep their own copy. The style direction stayed the same. The live model
 comparisons and long task runs stayed out.

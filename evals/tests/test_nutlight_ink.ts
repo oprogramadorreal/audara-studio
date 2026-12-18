@@ -29,6 +29,51 @@ try {
   await page.route(url.href, (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
   await page.goto(url.href);
   if (Bun.argv.includes('--examples')) console.log('Nutlight examples', await page.evaluate(checkExamples));
+  // A last-bit shift in a sampling coordinate changed the colours of
+  // high contrast edges in repeat renders, with identical scene textures.
+  // Probe the coordinates before the lens reads the red and blue channels.
+  const lens = await page.evaluate(async () => {
+    const { Post } = await import('/src/engine/post.ts');
+    const T = await import('/@id/three');
+    const renderer = new T.WebGLRenderer();
+    const pass = new Post(true).final, u = pass.u;
+    // Use the actual shader with a diagnostic output. Red marks a
+    // non-identity mapping, green a wrong zoom or translation. Blue
+    // distinguishes a clean frame from an empty target.
+    const src = pass.mat.fragmentShader;
+    pass.mat.fragmentShader = src.replace('vec2 dc = uv - 0.5;', `
+      vec2 check = 0.5 + (vUv - 0.5) / zoom - shake / res;
+      fragColor = vec4(any(notEqual(uv, vUv)) ? 1.0 : 0.0,
+        length(uv - check) > 0.000001 ? 1.0 : 0.0, 1.0, 1.0);
+      return;
+      vec2 dc = uv - 0.5;`);
+    if (src === pass.mat.fragmentShader) throw Error('Missing lens probe');
+    const target = new T.WebGLRenderTarget(1920, 1080);
+    const bytes = new Uint8Array(target.width * target.height * 4);
+    function check(zoom: number, x: number, y: number) {
+      u.zoom.value = zoom;
+      u.shake.value.set(x, y);
+      pass.render(renderer, target);
+      renderer.readRenderTargetPixels(target, 0, 0, target.width, target.height, bytes);
+      let moved = 0;
+      for (let i = 0; i < bytes.length; i += 4) {
+        if (bytes[i + 1] || !bytes[i + 2]) throw Error('Wrong zoom or shift');
+        if (bytes[i]) moved++;
+      }
+      return moved;
+    }
+    const samples = [
+      check(1, 0, 0), check(1, 2, -1), check(1.123, 0, 0), check(0.937, -.33, .65), check(1, 0, 0),
+    ];
+    target.dispose();
+    pass.mat.dispose();
+    renderer.dispose();
+    renderer.forceContextLoss();
+    return samples;
+  });
+  assert.deepEqual([lens[0], lens[4]], [0, 0], 'unit zoom moved the texture coordinates');
+  assert.ok(lens.slice(1, 4).every((n: number) => n >= 1920 * 1080 - 1), 'missing zoom or shake');
+
   // The lake ripples sideways. At equal heights either side of
   // the waterline the amount of tree in a row should still agree.
   const woods = await page.evaluate(async () => {

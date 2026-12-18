@@ -59,7 +59,11 @@ part of the design serves that loop:
 - **The f(t) rule** makes any moment linkable and re-renderable, and a change measurable: the same frame
   always has the same pixels, so `verify` hashes them and names the stretches a change touched, and any
   change of length ("a note changes only what it names" is checked, not hoped for, though a change shorter
-  than half a second between samples can go unseen). One GPU (a laptop's, through ANGLE/D3D11) broke the
+  than half a second between samples can go unseen). At unit zoom the last pass keeps the original
+  texture coordinates. Moving their origin to the centre and back can lose a bit of precision. With
+  chromatic aberration, a sharp edge then picked up a slightly different colour on a repeat draw.
+  Rounding the lens offsets to a grid also stabilised that frame but changed more of the picture.
+  One GPU (a laptop's, through ANGLE/D3D11) broke the
   rule's letter: from some moment of a long run on, its last 8-bit pass rounded a few pixels a level the other
   way, with every input bit-identical, failing about 7 verifies in 10. So a determinism probe off by a
   rounding step (at most 2/255 on at most 0.05% of the frame) is rendered again, both ways, and fails only

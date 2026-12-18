@@ -152,7 +152,11 @@ ${SCALE === 1 ? `        c += texture(src, vUv + texel * vec2(-1, -1)).rgb; c +=
       uniform vec2 shake; uniform vec2 res;
       ${SHOULDER_GLSL}
       void main() {
-        vec2 uv = (vUv - 0.5) / zoom + 0.5 - shake / res;
+        // At unit zoom keep the original coordinates. Recentring and adding
+        // 0.5 back can change the last bit. At a sharp edge the red and blue
+        // taps below then sometimes pick different weights on a repeat render.
+        vec2 uv = zoom == 1.0 ? vUv : (vUv - 0.5) / zoom + 0.5;
+        uv -= shake / res;
         vec2 dc = uv - 0.5;
         float r2 = dot(dc * vec2(res.x / res.y, 1.0), dc * vec2(res.x / res.y, 1.0));
         vec2 off = dc * r2 * ca / res.x * 4.0;
