@@ -4,7 +4,7 @@ export * from './light';
 export { band, enamel, moulding, paintCabinet, stud, paintMist, paintRays, metal, pool, strip, gleam, reflectedBars, type Reflections, relief, paving, type ReliefOptions, type C2 } from './finish';
 export * from './squirrel';
 export { spriteSpace } from './bend';
-export { measureArm, armOf, paceGesture, checkArms, limbKnots, profile, smoothOutline, type ProfileSegment, outlinePart, ovalKnots, limbBounds, limbShape, Strand, type Knot } from './limb';
+export { measureArm, armOf, paceGesture, paceReaches, checkArms, limbKnots, profile, smoothOutline, type ProfileSegment, outlinePart, ovalKnots, limbBounds, limbShape, Strand, type Knot } from './limb';
 export * from './props';
 export * from './structures';
 export { paintBeam, paintGable, gable, type GableOptions } from './timber';

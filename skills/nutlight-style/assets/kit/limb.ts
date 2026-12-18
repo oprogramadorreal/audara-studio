@@ -1,6 +1,7 @@
 import type { Pt } from './art';
 import { clamp, smoothstep, TAU } from '../engine/util';
 import type { BodyPart, Joints } from './squirrel';
+import { travel } from './motion';
 
 const direction = (a: Pt, b: Pt) => Math.atan2(b[1] - a[1], b[0] - a[0]);
 const difference = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
@@ -92,6 +93,34 @@ export function paceGesture(at: (u: number) => Joints, arm: 'N' | 'F' | 'both' =
     const step = s[j]! - s[i]!,
       f = (target - s[i]!) / step;
     return (i + f * f * (3 - 2 * f) + step * f * (1 - f) * ((1 - f) * v[i]! - f * v[j]!)) / n;
+  };
+}
+
+/** Retime a pickup, pass or release in seconds. Give the unretimed
+ * joints and the intervals where the hands start and stop at rest.
+ * Build once, then sample the returned clock for both hands, their
+ * elbow turns and any prop that moves with them. The clock stays on
+ * the original time between intervals and at each contact. */
+export function paceReaches(
+  at: (time: number) => Joints,
+  intervals: readonly (readonly [number, number])[],
+  arm: 'N' | 'F' | 'both' = 'both'
+) {
+  let end = -Infinity;
+  const clips = intervals.map(([a, b]) => {
+    if (a < end) throw Error('Give the reaches in time order without overlap');
+    const ramp = (b - a) * 0.14;
+    const progress = travel(a, b, { launch: ramp, brake: ramp });
+    const path = paceGesture((u) => at(u === 1 ? b : a + u * (b - a)), arm);
+    end = b;
+    return { a, b, progress, path };
+  });
+  return (t: number) => {
+    for (const { a, b, progress, path } of clips) {
+      if (t <= a) break;
+      if (t < b) return a + (b - a) * path(progress(t));
+    }
+    return t;
   };
 }
 

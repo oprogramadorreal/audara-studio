@@ -50,7 +50,7 @@ await Bun.write(path.join(dir, 'kit/live.ts'), 'export const moonSeas = null');
 await Bun.write(path.join(dir, 'kit/stage.ts'), 'export const SOURCE = {}; export class Stage { constructor(ctx,look) {this.ctx = ctx;this.look = look;} own() {} flush() {} dispose() {} }');
 const { Squirrel, CAST, POSE, coat, withPose, mixPose, poseKeys, headTurn, heldTurn, typing, wavePaw, walk, walkTo } = await import(path.join(dir, 'kit/squirrel.ts'));
 const { spriteSpace } = await import(path.join(dir, 'kit/bend.ts'));
-const { armOf, measureArm, checkArms, limbKnots, profile, smoothOutline, outlinePart, ovalKnots, limbBounds, paceGesture, Strand } = await import(path.join(dir, 'kit/limb.ts'));
+const { armOf, measureArm, checkArms, limbKnots, profile, smoothOutline, outlinePart, ovalKnots, limbBounds, paceGesture, paceReaches, Strand } = await import(path.join(dir, 'kit/limb.ts'));
 const { lightBank, charLight, rig, relight, mixRig } = await import(path.join(dir, 'kit/light.ts'));
 const { strike, sweep, travel, cameraTrack, compareAt, Flight, Path, follow, cam, wave } = await import(path.join(dir, 'kit/motion.ts'));
 const { mixPost, lin, hex } = await import(path.join(dir, 'kit/color.ts'));
@@ -889,6 +889,25 @@ const front = { view: 'front' };
   }
   assert.equal(calls,setup);
   assert.ok(warp(.5)>.7);
+
+  // Use local seconds for a pickup and a later put-down. Keep
+  // both locks and the entire carry on their original clock.
+  const clock = paceReaches((t: number) => {
+    calls++;
+    const u = t <= 3 ? (t - 1) / 2 : 5 - t, d = 225 * Math.pow(u, 5);
+    return { ...still, tip: [still.tip[0] + d, still.tip[1]], wristN: [still.wristN[0] + d, still.wristN[1]] };
+  }, [[1,3], [4,5]], 'N');
+  const baked = calls;
+  for (const t of [-1, 1, 3, 3.593, 4, 5, 11]) assert.equal(clock(t), t);
+  assert.ok(clock(2) > 2.4 && clock(4.5) < 4.3);
+  for (let i = 0; i < 1024; i++) {
+    const t = i / 1024;
+    assert.ok(clock(1 + 2*t) < clock(1 + 2*(t + 1/1024)));
+    close((clock(1 + 2*t) - 1) / 2, 5 - clock(5 - t));
+  }
+  assert.equal(calls, baked);
+  assert.throws(() => paceReaches(() => still, [[1, 3], [2, 5]]), /overlap/);
+  assert.throws(() => paceReaches(() => still, [[5, 5]]), /duration/);
 }
 {
   // A roller, a puppet and the cast can share the same angle check.
