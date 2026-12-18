@@ -697,8 +697,12 @@ scales and checks the neighbouring scene still bakes at full resolution. It also
 smile across all 25 offsets within a five-unit block on the cast sheet. In a hop, two
 frames of one drawing share a time and height for the gaze as the sprite rises.
 
-With Post, Tram and Wind installed, run `bun evals/tests/test_nutlight_ink.ts <project> --examples`.
-The extra checks read the full-size moving drawings before the set can hide an intersection.
+With Beacons, Post, Tram and Wind installed, run `bun evals/tests/test_nutlight_ink.ts <project> --examples`.
+The history shot compares both heel positions with their projected marks at 240 Hz and
+checks that each foot stays in place during stance. Two markers painted in the actual
+cutouts track the grips through a change of depth order. Their centres are measured
+in the 1080p output. For Post and Tram the checks read the full-size moving drawings
+before the set can hide an intersection.
 They check the courier against the solid furniture throughout both camera paths and measure
 the gap at the switch during the press. The tram check hides the brake handle to measure the
 grip, follows its axle and checks ink against the seat and platform. Both sample at 240 Hz.

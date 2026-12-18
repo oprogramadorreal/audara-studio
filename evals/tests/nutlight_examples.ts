@@ -4,7 +4,8 @@ export async function checkExamples() {
   const N = await import('/src/nutlight/index.ts');
   const { BUDGET } = await import('/src/nutlight/art.ts');
   const { makeRT, SCALE } = await import('/src/engine/gl.ts');
-  const { Vector3, WebGLRenderer } = await import('/@id/three');
+  const { Vector3, WebGLRenderer, WebGLRenderTarget } = await import('/@id/three');
+  const Beacons = (await import('/videos/nutlight-beacons/scenes/beacons.ts')).default;
   const Mail = (await import('/videos/nutlight-post/scenes/mail.ts')).default;
   const Tram = (await import('/videos/nutlight-tram/scenes/tram.ts')).default;
   const Mills = (await import('/videos/nutlight-wind/scenes/mills.ts')).default;
@@ -43,6 +44,73 @@ export async function checkExamples() {
   try {
     if (SCALE !== 2) throw Error('Test the cutouts at the full render scale');
     const rate = 240;
+    // In the history shot a walking heel must hit the projection
+    // of its world mark, even as the camera changes height.
+    const shot = new Beacons(ctx);
+    const planted = [null, null] as (InstanceType<typeof Vector3> | null)[];
+    for (let i = 0; i <= 10 * rate; i++) {
+      const t = i / rate;
+      const { card, hit, o } = shot.action(t);
+      const joints = shot.amber.joints(0, 0, hit, o);
+      for (const [index, point] of [joints.heelN, joints.heelF].entries()) {
+        const sole = card.soles[index];
+        const mark = sole.at.clone().project(shot.st.eye);
+        const heel = card.point(point).project(shot.st.eye);
+        measure('heel', Math.hypot((heel.x - mark.x) * 960, (heel.y - mark.y) * 540), t, 1e-6);
+        if (sole.lift > 1e-8) planted[index] = null;
+        else {
+          const stop = (planted[index] ??= sole.at.clone());
+          measure('plant', stop.distanceTo(sole.at), t, 1e-6);
+        }
+      }
+    }
+    if (!(counts.plant > rate && counts.plant < counts.heel)) throw Error('Missing walk or plant');
+
+    // Draw only the two grip marks through the real cutouts. Measure
+    // their centres from the output pixels before and after the pass.
+    const marks = new WebGLRenderTarget(ctx.W, ctx.H);
+    const data = new Uint8Array(36 * 36 * 4);
+    const { watch, messenger } = shot;
+    for (const mesh of shot.st.world.children) mesh.visible = mesh === messenger.mesh || mesh === watch.mesh;
+    let behind = false,
+      ahead = false;
+    for (const t of [2.62, 3.14, 3.77, 5.1, 5.97, 7.31, 9.98]) {
+      shot.st.begin(marks);
+      shot.st.clear('#000000');
+      const { hit, o, q } = shot.action(t);
+      const points = [
+        [messenger, shot.amber.joints(0, 0, hit, o).grip, '#ff0000'],
+        [watch, shot.keeper.joints(0, 0, q, { view: 'front', face: -1 }).grip, '#00ff00'],
+      ] as const;
+      for (const [actor, pt, ink] of points)
+        actor.paint(shot.st, (x: number, y: number) => shot.st.disc(x + pt[0], y + pt[1], 12, ink));
+      shot.st.show();
+      shot.st.end();
+      const depth = [];
+      for (const [channel, [actor, pt]] of points.entries()) {
+        const pos = actor.point(pt);
+        depth.push(-pos.clone().applyMatrix4(shot.st.eye.matrixWorldInverse).z);
+        pos.project(shot.st.eye);
+        const x = (pos.x + 1) * 960, y = (pos.y + 1) * 540;
+        const u = Math.floor(x) - 18, v = Math.floor(y) - 18;
+        if (u < 0 || v < 0 || u + 36 > ctx.W || v + 36 > ctx.H) throw Error('Palm left the shot at ' + t);
+        renderer.readRenderTargetPixels(marks, u, v, 36, 36, data);
+        let total = 0, dx = 0, dy = 0;
+        for (let i = 0; i < 36 * 36; i++) {
+          const k = data[4 * i + channel]!;
+          total += k;
+          dx += (u + (i % 36) + 0.5 - x) * k;
+          dy += (v + Math.floor(i / 36) + 0.5 - y) * k;
+        }
+        measure('projection', Math.hypot(dx, dy) / total, t, 0.25);
+      }
+      if (depth[0] > depth[1] + 0.25) behind = true;
+      if (behind && depth[0] < depth[1] - 0.25) ahead = true;
+    }
+    if (!ahead) throw Error('Messenger never drew ahead of keeper');
+    marks.dispose();
+    shot.dispose();
+
     let wide;
     for (const close of [false, true]) {
       const scene = new Mail({ ...ctx, params: { close } });
