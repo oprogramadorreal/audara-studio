@@ -38,7 +38,7 @@ export default class Stack extends Scene {
   override handlesTransition = true;
   st = new N.Stage(this.ctx, R);              // first, so it owns the art below
   hall = new N.Gallery(R, {
-    wall: 'lab', pitch: 537, stairs: 1,
+    wall: 'lab', pitch: 537, stairs: 1, defocus: 2,
     furnish: c => { c.translate(658, 0); N.paintWorkstation(c, R, 540, { plant: true }); }
   });
   tower = new N.Exhibit(R, { kind: 'stack', brass: true, span: 1.08, light: R.c.windowWarm, glass: R.c.holo });
@@ -62,7 +62,7 @@ export default class Stack extends Scene {
     const look = N.window01(t, .27, 3.37, .44, .57), point = N.window01(t, .65, 3, .53, .51);
     st.cam = N.camKeys(t, [[0, N.cam()], [1.8, N.cam(838, 536, 1.13)], [4, N.cam(946, 543, 1.05)]]);
     st.begin(out);
-    this.hall.draw(st, t, { blur: 2.13 });
+    this.hall.draw(st, t);
     st.glow(1610, 431, 730, R.c.holo, { alpha: .15, lands: .6 });
     const light = this.tower.draw(st, ...at, t, { spread: open, power: .53 + .47 * open });
     st.glow(at[0], at[1] - 262, 387, R.c.warmLight, { alpha: .08 + .13 * open });
@@ -419,7 +419,10 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   `ripple` and `seed`. For a rounded edge set `inset` to the distance up from the front to
   the mirror line, e.g. `quayInset(width,height)` for `paintQuay`. For live action use `st.reflect`.
 - `new Gallery(R,{wall,stairs,cx,floor,horizon,pitch,bays,res})` makes a curved interior.
-  Use `draw(st,t,{depth,blur,lights})`. Choose `racks`, `offices`, `lab`, `window` for a glass
+  For a fixed focus add `defocus: 2` at setup. It softens the far wall by two drawing units
+  and the floor by about one, once. The same option on `bake` or `bakeAt` works on custom art.
+  Use `draw(st,t,{depth,blur,lights})`. The optional `blur` adds mip bias during playback.
+  Choose `racks`, `offices`, `lab`, `window` for a glass
   wall or `open` for pillars. Stairs go on the right (1), left (−1) or neither (false).
   For another use of the building pass `bay(c,row,col,seed,point)`. Draw into 300 × 320 from
   top left and return true, or return a stock kind. Row 0 starts at the floor, column 0 at cx.

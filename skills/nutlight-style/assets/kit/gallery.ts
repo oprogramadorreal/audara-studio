@@ -47,6 +47,8 @@ export interface GalleryOptions {
   seed?: number;
   /** Magnification of the baked art for a close-up. */
   res?: number;
+  /** Fixed softness of the far wall at setup, in drawing units. */
+  defocus?: number;
 }
 
 function plan(o: GalleryOptions) {
@@ -66,7 +68,7 @@ type Lamp = { x: number; y: number; seed: number; warm: boolean };
 
 /** One bay in its own coordinates. A rack sits in a recess and an office
  * has its own pool of light behind a second layer of glass. */
-function bay(c: C2, R: Rig, kind: Bay, seed: number, width: number, height: number) {
+function bay(c: C2, R: Rig, kind: Bay, seed: number, width: number, height: number, ceiling: number) {
   const k = R.c,
     dark = k.structDeep,
     lamp = k.windowWarm,
@@ -174,13 +176,14 @@ function bay(c: C2, R: Rig, kind: Bay, seed: number, width: number, height: numb
     strip(c, 44, 32, 35 + 90 * rnd(), 4, k.slot, k.paper);
   } else if (kind === 'lab') {
     c.save();
-    c.translate(8, 23);
+    c.translate(8, ceiling + 7);
+    c.scale(1, (314 - ceiling) / 290);
     const w = 290,
       h = 290,
       cool = rnd() > 0.64;
     paintOpening(c, R, w, h, {
-      edge: 21,
-      radius: 48,
+      edge: 29,
+      radius: 53,
       light: cool ? k.slot : k.windowWarm,
       divisions: cool ? 3 : 2,
       glass: 0.34,
@@ -340,6 +343,8 @@ function ribbon(c: C2, g: Plan, y: number, h: number, col: string | CanvasGradie
   c.fill(p);
 }
 
+const underside = (g: Plan, y: number) => clamp((g.horizon - y) / 14, 0, 52);
+
 function landing(c: C2, R: Rig, g: Plan, y: number, open: boolean, seed: number) {
   const k = R.c,
     depth = open ? 34 : 45;
@@ -357,13 +362,17 @@ function landing(c: C2, R: Rig, g: Plan, y: number, open: boolean, seed: number)
   ]);
   const rim = mixs(k.windowWarm, k.lampLight, 0.56);
   // The deeper soffit is visible only from below, narrowing toward the horizon.
-  const under = clamp((g.horizon - y) / 14, 0, 52);
+  const under = underside(g, y);
   ribbon(c, g, y, depth + under, deep);
   ribbon(c, g, y + depth, under * 0.7, mixs(surface, deep, 0.57));
   ribbon(c, g, y, depth, steel);
   ribbon(c, g, y + depth * 0.94, 2, css(reflection, 0.56));
   ribbon(c, g, y - 3, 4, reflection);
   if (open) ribbon(c, g, y + 23, 4, rim);
+  else if (under > 4) {
+    ribbon(c, g, y + depth + under * 0.26, 1.8, css(reflection, 0.46));
+    ribbon(c, g, y + depth - 1.8, 2.7, css(reflection, 0.94));
+  }
   const n = Math.ceil(1.2 / g.step);
   for (let i = -n; i <= n; i++) {
     const x = g.edge(i),
@@ -374,10 +383,18 @@ function landing(c: C2, R: Rig, g: Plan, y: number, open: boolean, seed: number)
     c.fillStyle = css(deep, 0.7);
     c.fillRect(x, g.project(x, y), 2, h);
     if (!open) {
-      const u = x + w * 0.35,
-        v = x + w * 0.65;
+      const long = hash(seed, i + 61) < 0.44;
+      const u = x + w * (long ? 0.18 : 0.35),
+        v = x + w * (long ? 0.86 : 0.65);
       ribbon(c, g, y + 12, 14, css(deep, 0.58), u - 3, v + 3);
-      ribbon(c, g, y + 14, 10, rim, u, v);
+      ribbon(c, g, y + 7, 22, css(k.windowWarm, 0.105), u - 8, v + 8);
+      ribbon(c, g, y + 14, 10, k.windowWarm, u, v);
+      ribbon(c, g, y + 15, 4, rim, u, v);
+      if (under > 11) {
+        const e = x + w * 0.5;
+        ribbon(c, g, y + depth + 3, under - 6, css(reflection, 0.16), e - 7, e + 67);
+        ribbon(c, g, y + depth + 1, under - 2, css(deep, 0.65), e - 8, e - 6);
+      }
       pool(c, (u + v) / 2, g.project((u + v) / 2, y + 18), 0.37 * w, h, k.windowWarm, 0.4);
       if (hash(seed, i) > 0.6) ribbon(c, g, y + 19, 5, k.slot, x + 0.07 * w, x + 0.11 * w);
     } else if (under > 12) {
@@ -417,7 +434,7 @@ export function paintStairs(c: C2, R: Rig, top: Pt, foot: Pt, steps = 24, width 
   }
   stringer(3, 27, k.structDeep, -width);
   for (let i = 0; i < n; i++) {
-    c.fillStyle = k.module;
+    c.fillStyle = i % 5 === 0 ? mixs(k.module, k.metalLit, 0.5) : k.module;
     c.fill(polyPath([at(i, 0, -width), at(i + 1, 0, -width), at(i + 1, 0), at(i, 0)]));
     c.fillStyle = k.structDeep;
     c.fill(polyPath([at(i + 1, 0, -width), at(i + 1, dy, -width), at(i + 1, dy), at(i + 1, 0)]));
@@ -439,7 +456,9 @@ export function paintStairs(c: C2, R: Rig, top: Pt, foot: Pt, steps = 24, width 
     c.fillRect(...at(i, -58), 2, 62);
   }
   stringer(-60, 6, k.struct, 0);
-  stringer(-61, 2, k.windowWarm, 0);
+  stringer(-61, 4, k.windowWarm, 0);
+  stringer(-63, 2, k.lampLight, 0);
+  stringer(-57, 6, css(k.windowWarm, 0.23), 0);
   c.restore();
 }
 
@@ -583,7 +602,18 @@ function fillBay(
     c.restore();
   }
   if (choice !== true) {
-    const lights = bay(c, R, choice || stock, id, w, h);
+    // The upper balcony can hide the entire light over a bay. Measure
+    // where its curved soffit meets the drawing's local coordinates.
+    const kind = choice || stock;
+    const level = t + 45 + underside(g, t);
+    let clearance = 0;
+    if (kind === 'lab')
+      for (let i = 0; i <= 8; i++) {
+        const dx = (w * i) / 8;
+        clearance = Math.max(clearance, g.project(x + dx, level) - top - dx * slope);
+      }
+    const ceiling = clamp((320 * clearance) / h, 16, 135);
+    const lights = bay(c, R, kind, id, w, h, ceiling);
     if (lamps) for (const p of lights) lamps.push({ ...p, x: x + p.x, y: top + slope * p.x + p.y });
   }
   c.restore();
@@ -866,6 +896,7 @@ export class Gallery {
   private deck: Art;
   private lights: Lamp[] = [];
   private floor: number;
+  private blur: number;
   constructor(
     private R: Rig,
     o: GalleryOptions = {}
@@ -876,6 +907,7 @@ export class Gallery {
     const k = R.c,
       res = o.res ?? 1;
     this.floor = g.floor;
+    this.blur = (o.defocus ?? 0) > 0 ? 0 : 1.04;
     if (!Number.isFinite(o.floorDepth ?? 650) || (o.floorDepth ?? 650) < 0)
       throw Error('Give a finite, non-negative floor depth');
     const stairs = o.stairs ?? (which === 'racks' ? 1 : false);
@@ -917,7 +949,7 @@ export class Gallery {
           paintStairs(c, R, [x, g.project(x, g.floor - g.pitch)], [end, g.floor - 2], 28, 92);
         }
       },
-      { res: 0.71 * res }
+      { res: 0.71 * res, defocus: o.defocus }
     );
     const first = g.floor - (o.furnish ? 570 : 205);
     this.deck = bakeAt(
@@ -936,13 +968,13 @@ export class Gallery {
           c.restore();
         }
       },
-      { res: 0.83 * res }
+      { res: 0.83 * res, defocus: (o.defocus ?? 0) * 0.53 }
     );
   }
 
   draw(st: Stage, t: number, o: { depth?: number; blur?: number; lights?: number } = {}) {
     const depth = o.depth ?? 1.62,
-      blur = o.blur ?? 1.04,
+      blur = o.blur ?? this.blur,
       k = this.R.c;
     st.sprite(this.wall, 0, 0, { depth, blur });
     for (const q of this.lights) {

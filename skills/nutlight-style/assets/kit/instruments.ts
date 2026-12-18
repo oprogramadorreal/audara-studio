@@ -6,7 +6,7 @@ import { css, mixs } from './color';
 import type { Rig } from './light';
 import { ell, lgrad, rgrad } from './props';
 import type { Stage, DrawOpts } from './stage';
-import { clamp, hash, lerp, TAU } from '../engine/util';
+import { clamp, hash, lerp, smootherstep, TAU } from '../engine/util';
 
 type C2 = CanvasRenderingContext2D;
 
@@ -74,11 +74,16 @@ export function paintPlatform(c: C2, R: Rig, rx: number, ry: number, th: number,
   const inset = clamp(o.band ?? .038,0,.22);
   if (inset > 0 && rim > 0) {
     c.save(); c.scale(rx, ry);
-    for (const [width, alpha, col] of [[4.3,.11,light],[1.92,.28,light],[1,1,light],[.46,.59,glint]] as const) {
-      c.strokeStyle = css(col, alpha);
-      c.lineWidth = inset * width;
-      c.stroke(ell(0, 0, rim, rim));
+    const from = Math.max(0, rim - 2.3 * inset), to = rim + 2.3 * inset;
+    const falloff = c.createRadialGradient(0, 0, from, 0, 0, to);
+    for (const [distance, alpha] of [[-2.3,0],[-1.36,.11],[-.64,.35],[0,.67],[.64,.35],[1.36,.11],[2.3,0]] as const) {
+      falloff.addColorStop(clamp((rim + distance * inset - from) / (to - from)), css(light,alpha));
     }
+    c.fillStyle = falloff;
+    c.fill(ell(0, 0, to, to));
+    c.strokeStyle = light;
+    c.lineWidth = inset;
+    c.stroke(ell(0, 0, rim, rim));
     c.restore();
     // Sharper glints on the lip across from the key.
     c.lineWidth = Math.max(1, inset * ry * .34);
@@ -439,7 +444,12 @@ export function drawCube(st: Stage, R: Rig, x: number, y: number, size: number, 
   const bottom: Pt[] = top.map(([x,y]) => [x,y + dy]);
   const alpha = o.alpha ?? 1, edge = mixs(col,R.c.paper,.58);
   st.glow(x,y,size * 1.68,col,{ ...o, gain: power * .38 });
-  const line = (p: Pt, q: Pt) => st.line([p,q], Math.max(1.2,size * .016), edge, { ...o, gain: 1 + power * 1.35, add: .42 });
+  const width = Math.max(1.2, size * .016);
+  const line = (p: Pt, q: Pt, weight = 1) => st.line([p,q], width, edge,
+    { ...o, alpha: alpha * weight, gain: 1 + power * 1.35, add: .42 });
+  // A side almost edge on still has a full stroke at its edge.
+  // Fade it as the two verticals meet, leaving the front edge once.
+  const coverage = (w: number) => smootherstep(0, 1.6 * width, w);
   for (let i = 0; i < 4; i++) {
     const j = (i + 1) % 4, u = top[i]!, v = top[j]!;
     if (u[0] <= v[0]) continue;
@@ -447,14 +457,16 @@ export function drawCube(st: Stage, R: Rig, x: number, y: number, size: number, 
     // Turn a side into shade without switching colours at a corner.
     const toward = .5 + .5 * Math.sign(R.L[0]) * (v[1] - u[1]) / (size * pitch);
     const side = mixs(col, R.c.rackGroove, .41 * (1 - toward));
-    st.poly([u,v,bottom[j]!,bottom[i]!],side,{ ...o, alpha: alpha * lerp(.28,.83,power), add: .17 });
-    line(bottom[i]!,bottom[j]!);
+    const weight = coverage(u[0] - v[0]);
+    st.poly([u,v,bottom[j]!,bottom[i]!],side,{ ...o, alpha: alpha * weight * lerp(.28,.83,power), add: .17 });
+    line(bottom[i]!,bottom[j]!,weight);
   }
   st.poly(top,mixs(col, R.c.paper, .13),{ ...o, alpha: alpha * lerp(.34,.87,power), add: .23 });
   for (let i = 0; i < 4; i++) {
     const u = top[i]!, v = top[(i + 1) % 4]!;
     line(u,v);
-    if (u[0] >= v[0] || top[(i + 3) % 4]![0] >= u[0]) line(u,bottom[i]!);
+    const w = Math.max(u[0] - v[0], top[(i + 3) % 4]![0] - u[0]);
+    if (w > 0) line(u,bottom[i]!,coverage(w));
   }
   st.glow(x,y,size * .74,col,{ ...o, gain: power * .24 });
 }

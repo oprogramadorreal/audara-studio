@@ -313,6 +313,7 @@ try {
     const marks = [];
     const hall = new Gallery(rig('hub'), {
       wall: 'window',
+      defocus: 1.5,
       res: 0.4,
       bay(c, row, col, seed, point) {
         if (row !== 1 || Math.abs(col) > 2) return;
@@ -324,7 +325,8 @@ try {
     let first = true;
     hall.draw(
       {
-        sprite(a) {
+        sprite(a, _x, _y, opts) {
+          if (opts.blur) throw Error('Softened a fixed-focus drawing twice');
           a.tex.dispose();
           if (!first) return;
           first = false;
@@ -2798,7 +2800,8 @@ try {
     const { makeRT, W, H } = await import('/src/engine/gl.ts');
     const renderer = new T.WebGLRenderer();
     renderer.autoClear = false;
-    const st = new N.Stage({ renderer, W, H, id: 'pass', params: {} }, N.rig('hub'));
+    const room = N.rig('hub');
+    const st = new N.Stage({ renderer, W, H, id: 'pass', params: {} }, room);
     const target = () => makeRT(W, H, { pxScale: 1 / 6, type: T.UnsignedByteType });
     const under = target(),
       out = target();
@@ -2809,6 +2812,23 @@ try {
       c.fillRect(0, 0, 114, 936);
     });
     try {
+      // As the projected side of a glass cube vanishes, the back
+      // stroke once doubled the brightness of the other edge.
+      const cube = (angle: number) => {
+        st.begin(out);
+        st.clear('#17152a');
+        N.drawCube(st, room, W / 2, H / 2, 546, angle, { power: 0.42 });
+        st.end();
+        renderer.readRenderTargetPixels(out, 0, 0, w, h, pixels);
+        return pixels.slice();
+      };
+      for (const angle of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) {
+        const at = cube(angle);
+        for (const side of [-1, 1]) {
+          const near = cube(angle + side * 1e-6);
+          if (near.some((v, i) => Math.abs(at[i] - v) > 12)) throw Error('Flash in the turn');
+        }
+      }
       st.begin(under);
       st.clear('#ff0000');
       st.end();
