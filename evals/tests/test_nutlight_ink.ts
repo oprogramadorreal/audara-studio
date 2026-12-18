@@ -2140,6 +2140,31 @@ try {
         }
       }
       if (DataUtils.fromHalfFloat(pale) > 0.157) throw Error('belly through sleeve: ' + DataUtils.fromHalfFloat(pale));
+      // At the inside of a folded arm the old three-sided mask left
+      // a five-pixel step. Follow the actual cream-to-fur edge at 2x,
+      // along the return from the wrist and short of the armpit.
+      const w = 10 * SCALE, h = 30 * SCALE;
+      const patch = new Uint16Array(w * h * 4);
+      const gold = DataUtils.toHalfFloat(.157);
+      for (const face of [-1, 1]) for (const turn of [.9, .96, 1]) {
+        const p = { ...N.POSE.stand, turn };
+        const o = { view: 'front', face, light: false };
+        const [x, y] = actor.joints(0, 0, p, o).elbowN;
+        const left = 486 + Math.round(x) - (face > 0 ? 42 : -32);
+        const top = 596 + Math.round(y) - 38;
+        st.begin(out);
+        card.draw(st, actor, p, o);
+        renderer.readRenderTargetPixels(card.image, left * SCALE, card.image.height - top * SCALE - h, w, h, patch);
+        let last;
+        for (let i = 0; i < w; i++) {
+          let row = 0;
+          while (row < h && patch[4 * ((h - 1 - row) * w + i) + 2] >= gold) row++;
+          if (!row || row === h || (last !== undefined && Math.abs(row - last) > 2))
+            throw Error('step in folded forearm ' + [face, turn, i, last, row]);
+          last = row;
+        }
+        st.end();
+      }
       // A folded arm rolls out across the bib during a shrug.
       // Even on a slim build the returning forearm keeps its full
       // colour and width on the side nearest the cream.

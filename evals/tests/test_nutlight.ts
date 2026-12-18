@@ -2402,6 +2402,23 @@ if (project) {
     assert.deepEqual(checkHands(small.bounds(0, 0, p, o)), []);
     assert.deepEqual(checkArms(small.joints(0, 0, p, o)), []);
   }
+  // The free hand stays below the one pointing across the chest.
+  // When a breath lifts one shoulder, adjusting the relaxed wrist
+  // as though both paws were at rest made them cross briefly.
+  {
+    const speaker = new Squirrel({ ...CAST.amber, head: .936 });
+    const p = { ...POSE.stand, turn: 1, lean: .277, sy: 1.104,
+      armF: { ...POSE.stand.armF, across: true, slide: [-9, 12] },
+      armN: { sh: -.242, el: .61, rot: -.372, idle: .921, ab: .248, relax: .988, curl: .785 },
+    };
+    for (const face of [-1, 1]) for (let i = 0; i <= 120; i++) {
+      const o = { view: 'front', face, scale: 1.25 };
+      const q = speaker.indicate(0, 0, face * 261, -221, o, alive(p, 2 + i / 120, 41), 1, {
+        arm: 'F', stretch: 1.615, extent: .986, maxDrop: .472,
+      });
+      assert.deepEqual(checkHands(speaker.bounds(0, 0, q, o)), []);
+    }
+  }
   // A short, half-open gesture can come closer to the jaw than
   // full extension. Follow the whole arc, including a tilted head.
   for (const face of [1, -1]) for (const [x, y, lean, head] of [[58, -160, .068, -.175], [155, -275, .296, .213]]) {

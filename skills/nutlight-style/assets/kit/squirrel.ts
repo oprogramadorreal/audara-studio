@@ -2563,8 +2563,7 @@ function frontCream(slim: number, quarter: number, vest = false) {
   // the cream: a teardrop from the throat, about 0.6 of the shoulders at the chest and near half the haunches at the
   // belly, down to the floor between the hind paws. Keep the side smooth where a lifted shoulder reveals it.
   const edge: Pt[] = [
-    [42, -242], [41, -219], [45, -208], [52 + 5 * quarter, -194], [51 - .7 * quarter, -196],
-    [54 + 3 * quarter, -181], [52, -185], [53, -174], [53, -167],
+    [42, -242], [41, -219], [45, -208], [51, -196], [52.6, -181], [53.1, -167],
     [59, -155], [65, -136], [68, -119], [70, -100], [70, -72],
     [63, -37], [54, -12], [48, 9], [49, 30],
   ];
@@ -2581,19 +2580,27 @@ function frontCream(slim: number, quarter: number, vest = false) {
     return [(x + q * quarter + top) * w, y];
   }), slim), true, .5);
 }
+// Supporting lines on the inside of a bent arm. The same few
+// slopes suffice in both directions. The offsets are scratch space
+// for one stroke, consumed before the other arm is painted.
+const SLOPES = [3.73, 1.73, 1, .67, .414, .199, 0, -.199, -.414, -.67, -1, -1.73, -3.73];
+const NORMALS = SLOPES.map(x => Math.hypot(1, x));
+const ELBOW = new Float64Array(SLOPES.length);
+type Chest = { root: Pt; lean: number; sy: number; quarter: number };
+
 // Slide the edge of the cream or vest under the forearm, leaving
 // room for the palm over an object. In torso coordinates the bib is
 // wider across the belly, the panel widens below its armhole. A single
 // bound for the widest point left a round cap on every raised arm.
 function shoulderShift(
   knots: Knot[], joint: number, out: number, slim: number,
-  body: { root: Pt; lean: number; sy: number; quarter: number }, vest: boolean
+  body: Chest, vest: boolean, edge?: Float64Array
 ) {
   const c = Math.cos(body.lean), s = Math.sin(body.lean), q = body.quarter;
-  let shift = 0, top = Infinity, rise = Infinity, fall = Infinity;
+  let shift = 0;
   // Start inside the elbow. Interpolate the first centre so that
   // shortening the arm by one sample doesn't make the mask jump.
-  const first = lerp(joint, knots.length - 1, .23);
+  const first = lerp(joint, knots.length - 1, .22);
   for (let i = Math.floor(first); i < knots.length; i++) {
     const n = knots[i]!, next = knots[Math.min(knots.length - 1, i+1)]!;
     const t = Math.max(0, first-i);
@@ -2610,15 +2617,80 @@ function shoulderShift(
         ? 69 + 5 * q + (8 + 43 * q) * belly + 37 * q * smootherstep(-200, -149, v) * (1 - belly)
         : 70 - 29 * q + (5 + 34 * q) * belly + 12 * q * smootherstep(-200,-146,v) * (1 - belly);
     shift = Math.min(shift, u - radius - width * slim);
-    // Keep the change in width above three supporting lines
-    // tangent to the returning forearm. In the inner elbow the
-    // fur can lap the upper arm but leaves the wrist alone.
-    const end = y - Math.sqrt(1.25) * r;
-    top = Math.min(top, y - r);
-    rise = Math.min(rise, end - .5 * u);
-    fall = Math.min(fall, end + .5 * u);
+
+    // At each slope take the highest tangent across the whole
+    // return stroke. The envelope keeps even the outermost ink.
+    if (edge) for (let j = 0; j < edge.length; j++) {
+      edge[j] = Math.min(edge[j]!, y + SLOPES[j]! * u - NORMALS[j]! * r);
+    }
   }
-  return { shift, top, rise, fall };
+  return shift;
+}
+
+// The bib overlaps the inside of a resting shoulder. A rectangular
+// cut at its foot left a step and a second line above the knuckles.
+// Use the same curve to cut the arm away and to finish its rim.
+function revealChest(
+  c: C2, f: FurPalette, slim: number, vest: boolean, R: Chest,
+  A: ArmSolved, K: Knot[], joint: number, out: number
+) {
+  const roll = !vest && A.hang > .65 ? 1 - smootherstep(0, 18, out * (A.wrist[0] - A.sh[0])) : 0;
+  const fold = roll && smootherstep(.51, 1.08, -out * Math.cos(A.a2)) * smootherstep(.65, .7, A.hang) * roll;
+  const edge = fold ? ELBOW.fill(Infinity) : undefined;
+  const shift = shoulderShift(K, joint, out, slim, R, vest, edge);
+  if (shift <= -185 * slim) return;
+
+  c.save();
+  c.globalCompositeOperation = 'destination-out';
+  c.translate(...R.root);
+  c.rotate(R.lean);
+  c.scale(1, R.sy);
+  c.clip(frontShape(slim));
+  const centre = R.quarter * (vest ? 23 : 29) * slim;
+  c.translate(centre + out * shift, 0);
+  c.fillStyle = '#000';
+  const mask = vest ? vestPanels(slim) : frontCream(slim, R.quarter);
+  if (edge) {
+    // The forearm reveals more of the shoulder as it lowers.
+    const top = edge[edge.length >> 1]! / R.sy;
+    const inset = R.quarter * lerp(5, 10.5, smootherstep(-195, -169, top));
+    const low = R.quarter * smootherstep(-193, -169, top);
+    const seam = lerp(shift, -inset, fold * (1 - .35 * low));
+    if (seam > shift) {
+      c.save();
+      c.translate(out * (seam - shift), 0);
+      c.clip(mask);
+      c.translate(-centre - out * seam, 0);
+      c.scale(out, 1 / R.sy);
+      c.beginPath();
+      c.moveTo(-256, -330);
+      c.lineTo(-256, edge[0]! + 256 * SLOPES[0]!);
+      // Consecutive tangents meet in order from wrist to shoulder.
+      for (let i = 1; i < edge.length; i++) {
+        const x = (edge[i - 1]! - edge[i]!) / (SLOPES[i - 1]! - SLOPES[i]!);
+        c.lineTo(x, edge[i]! - x * SLOPES[i]!);
+      }
+      const last = edge.length - 1;
+      c.lineTo(256, edge[last]! - 256 * SLOPES[last]!);
+      c.lineTo(256, -330);
+      if (R.quarter > 0) {
+        // Confine the light and ink to the arm before trimming it.
+        c.globalCompositeOperation = 'source-atop';
+        const a = R.quarter * fold;
+        c.strokeStyle = css(furTones(f).rim, a * (out > 0 ? .29 : .59));
+        c.lineWidth = out > 0 ? 5.7 : 6.8;
+        c.stroke();
+        c.strokeStyle = css(digitTone(f), a * (out > 0 ? .68 : .38));
+        c.lineWidth = out > 0 ? 2.84 : 1.42;
+        c.stroke();
+        c.globalCompositeOperation = 'destination-out';
+      }
+      c.fill();
+      c.restore();
+    }
+  }
+  c.fill(mask);
+  c.restore();
 }
 function paintFront(c: C2, f: FurPalette, slim: number, quarter = 0, walk = 0, vest = false) {
   const T = furTones(f), S = (pts: Pt[], t = 0.5) => smooth(slimX(pts, slim), true, t);
@@ -2647,6 +2719,11 @@ function paintFront(c: C2, f: FurPalette, slim: number, quarter = 0, walk = 0, v
   gradL(c, -9, -129, -66, -151, [[0, css(T.creamPlane, 0)], [1, css(T.creamPlane, .07 + .36 * quarter)]]);
   c.fillStyle = css(T.creamLit, .15 + .12 * quarter);
   c.fill(new Path2D('M-28 -218 Q-59 -182 -45 -135 Q-44 -159 -37 -169 Q-40 -160 -34 -141 Q-27 -167 -18 -179 Q-23 -183 -28 -218'));
+  if (quarter > 0) {
+    // A lock lit from the side, inside the solid edge of the bib.
+    c.fillStyle = css(T.creamLit, .72 * quarter);
+    c.fill(new Path2D('M33 -216 Q55 -203 60 -163 L51 -177 Q54 -161 43 -150 Q46 -162 42 -168 Q38 -150 26 -143 Q38 -169 33 -216Z'));
+  }
   c.translate(6 * quarter, -10 * quarter);
   // Under the muzzle the cast shadow comes to a point. The
   // jaw turns across it in three-quarter view.
@@ -3909,8 +3986,8 @@ function paintSleeve(
     const ink = digitTone(f);
     border.addColorStop(0, mixs(mixs(T.mid, T.crease, .42), T.rim, litSide));
     border.addColorStop(.39, mixs(T.plane, out < 0 ? ink : T.rim, .72 * profile));
-    border.addColorStop(.61, mixs(T.crease, ink, front ? .74 - .66 * tucked + .69 * profile + .17 * shadeSide : .38));
-    border.addColorStop(.84, mixs(T.crease, ink, .27 - .25 * tucked + .77 * profile - .12 * shadeSide));
+    border.addColorStop(.61, mixs(T.crease, ink, front ? .74 - .66 * tucked + .55 * profile - .57 * shadeSide : .38));
+    border.addColorStop(.84, mixs(T.crease, ink, .27 - .25 * tucked + .7 * profile - .53 * shadeSide));
     border.addColorStop(.97, mixs(T.plane, ink, .69 * profile));
     border.addColorStop(1, mixs(T.mid, ink, .61 * profile - .12 * shadeSide));
     // Paint the opaque base directly. Filling a gradient rectangle
@@ -3920,7 +3997,7 @@ function paintSleeve(
     c.fill(hull);
     c.clip(hull);
     c.save();
-    c.clip(limbShape(knots, 0, m, front ? 1.43 - 1.05 * tucked + 1.41 * litSide + shadeSide : 1.14));
+    c.clip(limbShape(knots, 0, m, front ? 1.43 - 1.05 * tucked + 1.28 * litSide + .43 * shadeSide : 1.14));
     // Start at the centre and hold the colour for six units. A
     // nonzero inner radius can stall the browser's GPU rasterizer
     // the first time this gradient meets a tightly folded clip.
@@ -3936,8 +4013,8 @@ function paintSleeve(
     const q = Math.hypot(wx - x, wy - y);
     const band = c.createLinearGradient(x, y, wx, wy);
     band.addColorStop(0, mixs(T.mid, T.crease, .43 + .071 * across - .24 * tucked));
-    band.addColorStop(0.4, mixs(T.mid, T.plane, 0.114 * across + .71 * shadeSide));
-    band.addColorStop(0.62, mixs(mixs(T.mid, T.lit, .17 * (1 - tucked)), T.plane, .81 * shadeSide + .059 * tucked));
+    band.addColorStop(0.4, mixs(T.mid, T.plane, 0.114 * across + .43 * shadeSide));
+    band.addColorStop(0.62, mixs(mixs(T.mid, T.lit, .17 * (1 - tucked)), T.plane, .352 * shadeSide + .059 * tucked));
     band.addColorStop(0.81, mixs(T.mid, T.plane, .238 + .36 * shadeSide));
     band.addColorStop(1, mixs(T.mid, T.plane, .12 + .55 * shadeSide));
     flood(band);
@@ -3949,12 +4026,12 @@ function paintSleeve(
     const edge = roll * (1 - smootherstep(.27, .8, folded) * smootherstep(.06, .47, (ey - wy) / Math.max(1, l2)));
     const rim = c.createLinearGradient(x, y, wx, wy);
     rim.addColorStop(0, css(T.rim, 0));
-    rim.addColorStop(0.39, css(T.rim, edge * Math.min(.95, (front ? .55 : .57) + 0.26 * turn + .22 * tucked - .74 * shadeSide)));
-    rim.addColorStop(0.65, css(T.rim, edge * ((front ? .27 : .21) + 0.42 * turn + .098 * (tucked - profile) - .25 * shadeSide)));
+    rim.addColorStop(0.39, css(T.rim, edge * Math.min(.95, (front ? .55 : .57) + 0.26 * turn + .22 * tucked - .27 * shadeSide)));
+    rim.addColorStop(0.65, css(T.rim, edge * ((front ? .27 : .21) + 0.42 * turn + .098 * (tucked - profile) + .23 * shadeSide)));
     rim.addColorStop(0.893, css(T.rim, 0));
     rim.addColorStop(1, css(T.rim, 0));
     flood(rim);
-    c.translate(-lx * r * (1.52 - 0.88 * across), 6.3 + 1.4 * turn - 3.3 * profile);
+    c.translate(-lx * r * (1.52 - 0.88 * across), 6.3 + 1.4 * turn - 3.3 * profile + 2.83 * shadeSide);
     c.fillStyle = band;
     c.fill(full);
     c.restore();
@@ -4005,7 +4082,7 @@ function paintSleeve(
       c.translate(ex, ey);
       c.rotate(arm.a2);
       c.scale(r, cross > 0 ? -r : r);
-      c.globalAlpha *= crest * (1 - .94 * smootherstep(.02, .71, profile));
+      c.globalAlpha *= crest * (1 - .97 * smootherstep(.02, .71, profile));
       const n = Math.min(1.33, l2 / r);
       const curl = new Path2D();
       curl.moveTo(-.51, -.45);
@@ -4111,12 +4188,13 @@ function paintSleeve(
       const i = Math.min(m - 1, Math.floor(place)), t = place - i;
       const a = knots[i]!, b = knots[i + 1]!;
       c.save();
-      c.globalAlpha *= tucked * fold * smootherstep(1, 14, spread) * (1 - smootherstep(1, 13, extra));
+      c.globalAlpha *= tucked * fold * smootherstep(.842, .971, -out * Math.cos(arm.a2))
+          * smootherstep(1, 14, spread) * (1 - smootherstep(1, 13, extra));
       c.translate(lerp(a.x, b.x, t), lerp(a.y - a.r, b.y - b.r, t) + .6 - 1.6 * profile);
       c.scale(out, .847 - .13 * profile);
-      c.fillStyle = css(T.crease, .194 + .26 * profile - .26 * shadeSide);
+      c.fillStyle = css(T.crease, .194 + .33 * profile - .31 * shadeSide);
       c.fill(new Path2D('M-9 -6 Q2 -13 5 -27 Q-1 -3 13 -2 Q6 -4 0 0Z'));
-      c.fillStyle = css(digitTone(f), .64);
+      c.fillStyle = css(digitTone(f), .65 - .15 * profile);
       c.fill(new Path2D('M4 -26 Q4 -11 0 -1 Q4 -3 12 -2 Q5 -2 -3 1 Q3 -10 4 -26Z'));
       c.restore();
     }
@@ -4168,24 +4246,6 @@ function paintSleeve(
       shade.bezierCurveTo(-.64*l2, .839*r, -.17*l2, 1.6*u, .65*u, .596*u);
       c.fillStyle = css(T.crease, .374);
       c.fill(shade);
-    }
-  }
-  // Follow the inside of the forearm, including the few units
-  // that turn in front of the shoulder as the paw comes to rest.
-  if (profile && l2 > 0) {
-    const light = (.12 + .88 * rest) * smootherstep(.23, .89, profile) * smootherstep(.51, .85, -out * (wx - ex) / l2);
-    if (light) {
-      const place = lerp(pivot, m, .46), i = Math.min(m - 1, Math.floor(place)), t = place - i;
-      const a = knots[i]!, b = knots[i + 1]!;
-      c.translate(lerp(a.x, b.x, t), lerp(a.y, b.y, t));
-      const size = lerp(a.r, b.r, t);
-      c.scale(-out * size, size);
-      c.rotate(Math.atan2(wy - ey, -out * (wx - ex)));
-      c.globalAlpha *= light;
-      c.fillStyle = css(T.rim, .74);
-      c.fill(wedge([out < 0 ? -.43 : -.42, out < 0 ? -.928 : -.985], [.06, -1.107], [.84, out < 0 ? -.96 : -.719], .083));
-      c.fillStyle = css(digitTone(f), .71);
-      c.fill(wedge([out < 0 ? -.56 : -.48, out < 0 ? -.86 : -.948], [.03, -1.187], [.78, out < 0 ? -.989 : -.784], .051));
     }
   }
   c.restore();
@@ -4546,6 +4606,14 @@ export class Squirrel {
     };
     const shN = front ? shFront(SKF.shoulderN, p.armN, 1) : onBody(back ? SK.shoulderBack : SK.shoulderN), shF = front ? shFront(SKF.shoulderF, p.armF, -1) : onBody(back ? SK.shoulderBackF : SK.shoulderF);
     const rk = armK(p, 'N'), rkF = armK(p, 'F');
+    // In a lean the elbows rise by different amounts. Let the
+    // wrists settle together only while both hands are resting.
+    // A hand pointing across the chest needs the space above its mate.
+    const settle = front && p.armN.relax && p.armF.relax
+      ? clamp(p.armN.relax) * clamp(p.armF.relax) * idleOf(p.armN) * idleOf(p.armF)
+        * (p.reachN ? 1 - clamp(p.reachNw ?? 1) : 1) * (p.reachF ? 1 - clamp(p.reachFw ?? 1) : 1)
+        * quarter * smootherstep(0, .246, lean)
+      : 0;
     const arm = (sh: Pt, a: ArmAngles, reach: Pt | null | undefined, k: number, out: 1 | -1, rw = 1, pk = 0): ArmSolved => {
       const L1 = upperOf(a) * k, L2 = SK.fore * k;
       const m = bendSide(front, a, out);
@@ -4662,8 +4730,11 @@ export class Squirrel {
           const spread = 12.2 * snug + Math.max(0, k - 1) * 37;
           I[0][0] += out * (.51 * spread + 4 + 7 * this.slim + (out < 0 ? 11 : -5) * wrap - chest - 5.8 * (1 - quarter));
           I[0][1] -= 9 - 1.5 * fold + 7 * wrap + 5 * rise - 6.5 * relax - 4.86 * (1 - quarter);
+          const close = 1.47 + 1.24 * smootherstep(1.03, 1.245, this.slim) + 39 * Math.max(0, this.slim - 1.26);
           I[1][0] += out * (spread + (5.9 + 1.9 * quarter) * this.slim - drop * relax - chest + 1.68 + 2.53 * (1 - quarter));
+          I[1][0] -= out * settle * close;
           I[1][1] -= 10.5 - 4.5 * fold + 8 * wrap + 10.8 * rise - 6.5 * relax - 6.52 * (1 - quarter);
+          I[1][1] -= out * settle * 4.3;
         }
         const Q = w < 1 ? place(armFront(a, out), 1, 1) : null;
         [elbow, wrist] = I && Q ? armBetween(sh, Q, I, w, out) : (I ?? Q)!;
@@ -5210,8 +5281,11 @@ export class Squirrel {
         K.r += (7 - R.quarter * 2.6) * weight - 5.61 * high + .3 * turnOut + (2 + .68 * back) * palm;
         // As the body turns, the far elbow draws in under the chin.
         const away = back * tuck * smootherstep(.14, .44, u) * (1 - smootherstep(.57, .94, u));
-        K.r -= 3.8 * away;
-        K.x += 3.1 * away;
+        K.r -= 1.1 * away;
+        K.x += 2.1 * away;
+        const round = tuck * R.quarter * smootherstep(.134, .43, u) * (1 - smootherstep(.604, .9, u));
+        K.r += 2.86 * round;
+        K.y += 1.3 * round;
         // Let the sleeve run a short way into the base of
         // the palm. The fingers still turn about A.wrist.
         K.x -= (A === R.armF ? -1 : 1) * (3.14 + 1.26 * R.quarter) * palm;
@@ -5587,45 +5661,7 @@ export class Squirrel {
           const joint = paintSleeve(c, this.spec.fur, !!g.suit, A, K, front, out, part,
             (front || out > 0) && !g.suit && !g.vest && (back ? P2.back : P2.body) ? view : undefined, R.quarter, R, grip);
           if (front && !g.suit && part !== 2 && P2.front && P2.body) {
-            const { shift, top, rise, fall } = shoulderShift(K, joint, out, this.slim, R, !!g.vest);
-            if (shift > -185 * this.slim) {
-              c.save();
-              c.globalCompositeOperation = 'destination-out';
-              c.translate(...R.root); c.rotate(R.lean); c.scale(1, R.sy);
-              c.clip(frontShape(this.slim));
-              c.translate(R.quarter * (g.vest ? 23 : 29) * this.slim + out * shift, 0);
-              c.fillStyle = '#000';
-              const mask = g.vest ? vestPanels(this.slim) : frontCream(this.slim, R.quarter);
-              if (!g.vest && A.hang > .65) {
-                // The chest opens over the inside of the shoulder
-                // as the elbow folds underneath it. Clip against the
-                // three tangents in the same unscaled frame as the arm.
-                const roll = 1 - smootherstep(0, 18, out * (A.wrist[0] - A.sh[0]));
-                const fold = smootherstep(.46, .99, -out * Math.cos(A.a2)) * smootherstep(.65, .7, A.hang) * roll;
-                // The lower the fold, the more of the shoulder shows
-                // above it. Keep the cream inside that return.
-                const inset = R.quarter * lerp(4, 9, smootherstep(-195, -169, top / R.sy));
-                const edge = lerp(shift, -inset, fold);
-                if (edge > shift) {
-                  c.save();
-                  c.translate(out * (edge - shift), 0);
-                  c.clip(mask);
-                  c.translate(-R.quarter * 29 * this.slim - out * edge, 0);
-                  c.scale(out, 1 / R.sy);
-                  c.beginPath();
-                  c.moveTo(-256, -330);
-                  c.lineTo(-256, fall + 128);
-                  c.lineTo(2 * (fall - top), top);
-                  c.lineTo(2 * (top - rise), top);
-                  c.lineTo(256, rise + 128);
-                  c.lineTo(256, -330);
-                  c.fill();
-                  c.restore();
-                }
-              }
-              c.fill(mask);
-              c.restore();
-            }
+            revealChest(c, this.spec.fur, this.slim, !!g.vest, R, A, K, joint, out);
           }
         }, undefined, [this, front, out, part, k, ...A.sh, ...A.elbow, ...A.wrist, A.aPaw, A.hang,
           R.quarter, ...R.root, R.lean, R.sy, R.bow, !!P2.front, !!P2.body, back, grip], part === 2 ? 'visible' : true);
