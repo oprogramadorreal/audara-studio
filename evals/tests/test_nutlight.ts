@@ -3153,6 +3153,56 @@ if (project) {
   parent.rotation.y = .64;
   parent.scale.setScalar(1.11);
   parent.add(card.mesh);
+  // A support stands on its origin. Putting a .45 deck at -.225
+  // buries both feet by half its height on a walk at local Y=0.
+  {
+    const deck = new T.Mesh(new T.BoxGeometry().translate(0,.5,0));
+    deck.scale.set(12,.45,14);
+    deck.position.y = -.225;
+    parent.add(deck);
+    const box = Solid.of(deck);
+    const support = { get solid() { return box.follow(deck) } };
+    const view = 'away' as const;
+    const checkAt = (height: number) => rehearse(0,.01,(t,check) => {
+      const p = card.walk(actor,retreat,eye,t,0,4,{view,ground:height});
+      check(actor,p,{card,draw:{view},floor:support.solid});
+    });
+    assert.throws(() => checkAt(0), /heelN off floor, heelF off floor/);
+    assert.throws(() => checkAt(.45), /heelN off floor/);
+    checkAt(.225);
+    assert.throws(() => box.topAt(NaN,0), /outside/);
+    assert.throws(() => box.topAt(30,0), /outside/);
+    assert.throws(() => new Solid([0,0],[1,1]).topAt(.5,0), /world box/);
+    // Move and tilt the deck inside a second moving frame. Compare
+    // each sole to the original box coordinates, independently of
+    // both the height calculation and the rehearsal contact test.
+    for (let i=0;i<=480;i++) {
+      const t = i/120;
+      parent.rotation.y = .42*Math.cos(t);
+      deck.position.y = -.45+.14*Math.sin(2*t);
+      deck.rotation.set(.11*Math.sin(t),.3*Math.cos(t),.097*Math.cos(2*t));
+      card.upright(eye);
+      const draw = i%2 ? {view} : {view:'front' as const};
+      const p = card.walk(actor,retreat,eye,t,0,4,{...draw,ground:i%2?support:support.solid});
+      const n = new T.Vector3(0,1,0).transformDirection(deck.matrixWorld);
+      close(card.up.distanceTo(n),0);
+      for (const sole of card.soles) {
+        const local = deck.worldToLocal(sole.ground.clone());
+        close(local.y,1);
+        assert.ok(Math.max(Math.abs(local.x),Math.abs(local.z))<.5);
+        close(sole.normal.distanceTo(n),0);
+        close(box.topAt(sole.ground.x,sole.ground.z),sole.ground.y);
+        assert.ok(box.onTop(sole.ground));
+        if (sole.lift <= 1e-7) assert.ok(box.onTop(sole.at));
+      }
+      assert.ok(p.frontSoles);
+    }
+    deck.rotation.set(0,0,Math.PI/2);
+    assert.throws(() => card.walk(actor,retreat,eye,0,0,4,{view,ground:support}), /upward/);
+    parent.remove(deck);
+    deck.geometry.dispose();
+    deck.material.dispose();
+  }
   // The same marks on a moving, inclined platform. Sample the support
   // height at each planted sole, not just at the centre of the body.
   const ramp = (x:number,z:number) => .15*x - .075*z;
@@ -3718,6 +3768,9 @@ if (project) {
     const now=stepBlock.solid;
     assert.equal(now,before);
     close(now.at(.27,1,.65).distanceTo(mark),0);
+    close(now.topAt(mark.x,mark.z),mark.y);
+    assert.ok(now.onTop(mark));
+    assert.ok(!now.onTop(stepBlock.localToWorld(new T.Vector3(.51,1,.15))));
     assert.ok(now.hits(stepBlock.localToWorld(new T.Vector3(-.23,.99,.15))));
     assert.ok(!now.hits(stepBlock.localToWorld(new T.Vector3(-.23,1.01,.15))));
   }

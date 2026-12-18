@@ -6,6 +6,7 @@ import type { Pt } from './art';
 import { cam, type Path } from './motion';
 import { endOn, walkTo, type BodyPart, Squirrel, type SquirrelSpec, type SqDrawOpts, type SqPose } from './squirrel';
 import type { Stage } from './stage';
+import type { Solid } from './contact';
 
 /** Combine guides from a whole performance. The rectangle stays
  * fixed through a turn or a jump. Store four numbers, not a pose
@@ -349,8 +350,8 @@ export class Cutout {
    * and face when drawing. A planted step stays at one path distance,
    * even during a dolly. Project each sole back onto the illustration.
    * across is the unit XZ direction of picture-right at the stance.
-   * Give a constant floor or a height function for a ramp. The route,
-   * ground and marks can all ride in a moving parent (e.g. a deck). */
+   * Give a support, a solid, a height or a height function. Route and
+   * ground can ride in moving parents. The marks are in world space. */
   walk(
     actor: Squirrel,
     path: Path,
@@ -368,7 +369,7 @@ export class Cutout {
     }: {
       view?: 'side' | 'front' | 'away';
       face?: 1 | -1;
-      ground?: number | ((x: number, z: number) => number);
+      ground?: number | ((x: number, z: number) => number) | Solid | { readonly solid: Solid };
       across?: Pt;
       stride?: number;
       /** Keep one foot down even at a pace that would normally turn into a run. */
@@ -383,20 +384,26 @@ export class Cutout {
     const scale = this.mesh.scale.x;
     const { pose, x } = walkTo(t, start, end, 0, path.len, scale, stride, gait);
     const here = path.at(x);
-    const floor = (x: number, z: number) => (typeof ground === 'number' ? ground : ground(x, z));
-    this.mesh.position.set(here.x, floor(here.x, here.y), here.y);
-    // Inclination on the card, and in the world for the shadows.
-    // Use the local normal at each plant on a curved route.
+    // Follow the actual top of a deck. The actor may stand in a
+    // different moving group. Read the transform once per sample.
     const parent = this.mesh.parent;
+    const deck = typeof ground === 'object' && 'solid' in ground ? ground.solid : ground;
+    if (typeof deck === 'object') parent?.updateWorldMatrix(true, false);
+    const e = 8 * scale;
+    const floor = (x: number, z: number, up?: THREE.Vector3) => {
+      if (typeof deck === 'object') return deck.topAt(x, z, parent?.matrixWorld, up);
+      if (typeof deck === 'number') {
+        up?.set(0, 1, 0);
+        return deck;
+      }
+      // A painted, curved ramp can change grade under each foot.
+      up?.set((deck(x - e, z) - deck(x + e, z)) / (2 * e), 1, (deck(x, z - e) - deck(x, z + e)) / (2 * e)).normalize();
+      return deck(x, z);
+    };
+    const up = this.up;
+    this.mesh.position.set(here.x, floor(here.x, here.y, up), here.y);
     this.mesh.updateWorldMatrix(true, false);
     if (parent) this.normals.getNormalMatrix(parent.matrixWorld);
-    const e = 8 * scale;
-    const surface = (x: number, z: number, out: THREE.Vector3) => {
-      if (typeof ground === 'number') out.set(0, 1, 0);
-      else out.set((floor(x - e, z) - floor(x + e, z)) / (2 * e), 1, (floor(x, z - e) - floor(x, z + e)) / (2 * e));
-      return out.normalize();
-    };
-    const up = surface(here.x, here.y, this.up);
     const yaw = this.mesh.rotation.y;
     const grade = (face * (up.x * Math.cos(yaw) - up.z * Math.sin(yaw))) / up.y;
     if (parent) up.applyNormalMatrix(this.normals);
@@ -430,9 +437,8 @@ export class Cutout {
       const u0 = at.x + heel * scale * across[0],
         z0 = at.y + heel * scale * across[1];
       const mark = this.soles[i];
-      const y = floor(u0, z0);
+      const y = floor(u0, z0, mark.normal);
       mark.ground.set(u0, y, z0);
-      surface(u0, z0, mark.normal);
       if (parent) mark.normal.applyNormalMatrix(this.normals);
       mark.lift = front ? lift : -(plant?.[1] ?? 0);
       if (parent) mark.ground.applyMatrix4(parent.matrixWorld);

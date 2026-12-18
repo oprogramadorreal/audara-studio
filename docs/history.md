@@ -2990,6 +2990,8 @@ build other settings. Setup can install the short scenes from the guides. `Depth
 puts the illustrations in perspective. Turning the squirrels into models would have
 changed their appearance. Walking away from the lens gets its own view. The elbow
 hides the returning cuff and the two heels follow the route in either direction.
+In a walk on a pier, measuring height from the wrong side buried both feet. The walk
+can read the top of a support and rehearsal can compare the marks with that face.
 
 In `assets/examples` a torch could cross an arm between good poses. A finger pad could enter
 a moving switch while its tip stayed on the mark. The kit checks the path and can align a hand

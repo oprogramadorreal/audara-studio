@@ -934,7 +934,11 @@ the user's own library. They wanted it repeatable without a session reading the 
   Both grip marks follow the palm even when empty. Using the forearm direction until a
   finger pointed could shift the mark ten units in a sample without a visible jump in the arm.
 - **Stairs and slopes.** A height under the body puts one foot in the air and another inside a step.
-  A ramp follows the surface under each sole. On stairs a foot plants on a mark while its partner lifts
+  A ramp follows the surface under each sole. On a solid deck, the walk can read the top face
+  itself. A separate floor height left both feet inside the timber even though the projected
+  marks were exact. The face can turn and tilt in another group. Rehearsal compares each
+  landing with the solid in world space.
+  On stairs a foot plants on a mark while its partner lifts
   over the next edge. The plume rises over the higher treads on a descent. The two shadows use those
   same landings. Each step can take its own cast shadow without shading the space underneath.
   A long run of identical surfaces shares drawing calls. Each keeps its own contacts. The shadow

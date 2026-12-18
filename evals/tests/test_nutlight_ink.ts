@@ -2855,9 +2855,10 @@ try {
     const card = st.cutout(1.69, [0, 0, 0], { size: [924, 686], origin: [524, 581], contact: 0 });
     const actor = card.actor(N.CAST.amber);
     const ground = (x: number, z: number) => 0.175 * x + 0.04 * z;
-    const slab = new T.Mesh(new T.PlaneGeometry(14, 14), new T.MeshBasicMaterial({ colorWrite: false }));
-    slab.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), new T.Vector3(-0.175, 1, -0.04).normalize());
+    const slab = new T.Mesh(new T.BoxGeometry(14, .25, 14).translate(0, -.125, 0), new T.MeshBasicMaterial({ colorWrite: false }));
+    slab.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), new T.Vector3(-0.175, 1, -0.04).normalize());
     st.world.add(slab);
+    const box = N.Solid.of(slab);
     const rw = 430,
       rh = 240;
     const a = new Uint8Array(rw * rh * 4),
@@ -2905,13 +2906,20 @@ try {
           : view === 'away'
           ? N.Path.bezier({ x: 0.73, y: 0.86 }, { x: -0.18, y: -0.21 }, { x: 0.36, y: -1.83 }, { x: -0.432, y: -2.72 })
           : N.Path.bezier({ x: -0.432, y: -2.72 }, { x: 0.36, y: -1.83 }, { x: -0.18, y: -0.21 }, { x: 0.73, y: 0.86 });
-        const o = { view, face, ground };
+        // Compare a supplied ramp and a walk reading the actual
+        // top face against the same independently rendered box.
+        const o = { view, face, ground: view === 'away' || face < 0 ? box : ground };
         for (const t of [0, 0.4, 0.82, 1.27, 1.6, 1.77, 2.4, 2.61, 3.6, 4.33, 4.6, 4.98]) {
+          slab.position.y = 0;
+          box.follow(slab);
           const u = N.smootherstep(0, 5, t),
             c = path.at(u * path.len);
           st.begin(out);
           st.view([c.x + 1.652 - 3.474 * u, 1.971 - 0.811 * u, c.y + 3.92 - 0.84 * u], [c.x, c.x * 0.175 + 0.711, c.y], 27);
           const p = card.walk(actor, path, st.eye, t, 0.36, 4.54, o);
+          for (const sole of card.soles) {
+            if (!box.onTop(sole.ground)) throw Error('Sole misses the slab');
+          }
           card.draw(st, actor, N.alive({ ...p, turn: 0.056 + 0.89 * u }, t, 161), o);
           for (const [x, y] of p.frontSoles ?? []) {
             const seen = new Uint8Array(84);

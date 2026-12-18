@@ -184,6 +184,12 @@ N.rehearse(0, 2.5, (t, check) => {
   Hands may overlap in profile and back views. Set `layeredHands: false` to separate them
   there, or `true` for a deliberate overlap such as a clap. For a hand covering the mouth use the
   individual tests in [Paws on things](README.md#paws-on-things) and inspect the cover.
+- After `card.walk` on a solid deck add `floor: deck.solid` to the check options. This
+  compares both ground marks with the actual top, even while a foot lifts. It also tests
+  the position of each planted heel. Use `ground: deck` in the walk to read that height
+  on a moving or tilted support. For a loose object at world XZ, use `box.topAt(x,z)`
+  for its base height and `box.onTop(point)` to check a world contact. A wide base
+  needs its corners checked too. These checks use the top face of a box.
 - Give `lock` only while touching. For two hands carrying a tray use
   `lock: { grip: prop.pivot, gripF: prop.point(other) }`. Use drawing points or edges, a
   surface from `solid.surface`, or a world point from `solid.at` with a card.

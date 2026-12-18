@@ -168,9 +168,15 @@ export default class Library extends Scene {
   Mirror with `face:-1`. The view describes the drawing. For a change of view, cut or let an
   obstacle cover the change. A reversed clock alone makes the character walk backwards.
   For a new heading set `across` to a unit XZ vector for picture-right on the floor. Use
-  `ground: (x,z) => ...` for a ramp matching the painted ground. Use `gait: 'walk'` to keep a foot
-  down at faster speeds. `steps: true` adds a soft patch at each plant. The soles stay on their marks
-  through a dolly. Inspect `card.soles` for each world mark (`ground`), foot (`at`) and lift in art units.
+  `ground: (x,z) => ...` for a ramp matching the painted ground. For a solid deck, pass
+  `ground: deck` where `deck` comes from [st.support](contacts.md). The support stands on
+  its **bottom** centre. A thickness of .45 needs a base at Y = −.45 for a level top at zero.
+  Move it first. The walk reads the top under the body, heels and profile toes each sample,
+  even with different moving parents. It reports a mark beyond the edge or a top facing down.
+  A box from `N.Solid.of(mesh)` works too. Call `box.follow(mesh)` after moving the mesh.
+  Use `gait: 'walk'` to keep a foot down at faster speeds. `steps: true` adds a soft patch at
+  each plant. The soles stay on their marks through a dolly. Inspect `card.soles` for each
+  world mark (`ground`), foot (`at`) and lift in art units.
 - For [steps at different heights](contacts.md#stairs-on-either-stage) use a fixed card with
   `climb`. Keep the illustrated profile and put each sole on its own surface.
 - `st.socket(mesh, [dx,dy])` converts an offset in drawing units from the anchor to a world point.

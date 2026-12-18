@@ -136,6 +136,32 @@ export class Solid {
     const { lo, hi } = this;
     return out.set(lo.x + (hi.x - lo.x) * u, lo.y + (hi.y - lo.y) * v, lo.z + (hi.z - lo.z) * w).applyMatrix4(this.frame);
   }
+  /** Height of the top face at XZ. Pass the moving route's world
+   * matrix for coordinates in its frame. The inverse transform maps
+   * the vertical over this mark to a line through the local box.
+   * Its Y row is the face normal, even on a tilted, scaled deck. */
+  topAt(x: number, z: number, frame?: THREE.Matrix4, normal?: THREE.Vector3) {
+    const m = (frame ? this.toBox.multiplyMatrices(this.inv, frame) : this.inv).elements;
+    const a = m[1], b = m[5], c = m[9];
+    if (this.sheet || !(b > 1e-8 * Math.hypot(a, b, c)))
+      throw Error('Choose an upward facing top on a world box');
+    const y = (this.hi.y - m[13] - a * x - c * z) / b;
+    const u = m[0] * x + m[4] * y + m[8] * z + m[12];
+    const v = m[2] * x + m[6] * y + m[10] * z + m[14];
+    if (!(u >= this.lo.x - 1e-8 && u <= this.hi.x + 1e-8 && v >= this.lo.z - 1e-8 && v <= this.hi.z + 1e-8))
+      throw Error('Mark outside the top face at ' + x + ', ' + z);
+    normal?.set(a, b, c).normalize();
+    return y;
+  }
+  /** A world contact, allowing the same small error on scaled faces. */
+  onTop(point: THREE.Vector3, tolerance = 1e-5) {
+    if (this.sheet) throw Error('Choose a world box for a top contact');
+    const p = this.flat.copy(point).applyMatrix4(this.inv);
+    const { lo, hi, reach } = this;
+    return Math.abs(p.y - hi.y) <= tolerance * reach.y &&
+      p.x >= lo.x - tolerance * reach.x && p.x <= hi.x + tolerance * reach.x &&
+      p.z >= lo.z - tolerance * reach.z && p.z <= hi.z + tolerance * reach.z;
+  }
   /** One normalized point on a face, e.g. [0,.45] on a drawing or
    * [0,.45,.5] on the left of a moving box. Pass face=1 or -1 to
    * align the actor about its feet, or omit to keep a fixed heading.
@@ -947,6 +973,8 @@ interface PoseCheck {
   clearForearms?: boolean | 'N' | 'F';
   extra?: readonly BodyPart[];
   against?: Readonly<Record<string, Solid>> | readonly Solid[];
+  /** Compare the walking marks with the actual top under the actor. */
+  floor?: Solid;
   /** Drawing marks or world contacts for a cutout. Omit a released grip. */
   lock?: Partial<Record<Joint, Pt | Edge | Surface | THREE.Vector3>>;
 }
@@ -982,6 +1010,14 @@ function checkSample(before: Tracks, now: Tracks): CheckActor {
       ...checkHands(parts, o.layeredHands ?? !endOn(draw.view), o.clearForearms),
       ...actor.checkFeet(...at, pose, draw, joints),
     ];
+    if (o.floor) {
+      if (!card || card.soles.some(s => !Number.isFinite(s.lift)))
+        throw Error('Check the floor after card.walk');
+      for (const [i, sole] of card.soles.entries()) {
+        if (!o.floor.onTop(sole.ground) || (sole.lift <= 1e-6 && !o.floor.onTop(sole.at)))
+          issues.push('heel' + (i ? 'F' : 'N') + ' off floor');
+      }
+    }
     if (o.extra) parts.push(...o.extra);
     if (o.measure) o.measure.add(parts);
     else if (card) for (const part of card.clipped(parts, o.margin)) issues.push(part + ' cropped');

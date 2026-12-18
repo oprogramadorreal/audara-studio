@@ -670,7 +670,9 @@ They compare the required size of a distant painting against
 ray casts through the corners of a moving crop. They check curved, concave and bending shapes,
 moving solid bounds, fingers on a surface, shoulder changes and the roll over a planted toe.
 They compare both heels to their projected ground marks on a walk towards and away from the
-lens, including a look over the shoulder. They follow both feet on stairs and pass a moving
+lens, including a look over the shoulder. A solid deck tilts inside a moving group. The
+checks compare each landing with the box and flag both a low and a high floor.
+They follow both feet on stairs and pass a moving
 probe over the edge of a batched drawing
 under a turning, scaled parent.
 
