@@ -3921,5 +3921,46 @@ if (project) {
   assert.equal(freeCopies,6);
   assert.equal(released,4);
   art.tex.dispose();
+  // The fast checks use a few actors and a selection of folds.
+  // Also test every preset against every other one in either order.
+  if (process.argv.includes('--sweep')) {
+    const poses = Object.entries(POSE);
+    for (const keyed of [true, false]) {
+      let samples = 0, shortest = Infinity, fastest = 0;
+      for (const [name, spec] of Object.entries(CAST)) {
+        const actor = new Squirrel(spec);
+        for (const view of ['front', 'side', 'away']) {
+          const draw = { view, face: keyed ? 1 : -1 };
+          for (const [from, a] of poses) for (const [to, b] of poses) {
+            if (a === b) continue;
+            let previous;
+            for (let i = 0; i <= 240; i++) {
+              const t = i / 240;
+              const pose = keyed ? poseKeys(t, [[0, a], [1, b]], 1) : alive(mixPose(a, b, t), t, 17);
+              const { joints, parts } = actor.guides(0, 0, pose, draw);
+              const issues = checkArms(joints, previous);
+              // In profile one hand may be entirely behind the other.
+              issues.push(...checkHands(parts, view === 'side'));
+              if (issues.length) assert.fail(`${name} ${view} ${from} to ${to} at ${t} s: ${issues.join(', ')}`);
+              for (const side of ['N', 'F']) {
+                const q = armOf(joints, side);
+                shortest = Math.min(shortest, q.upper, q.fore);
+                if (!previous) continue;
+                const before = armOf(previous, side);
+                for (const part of ['shoulder', 'forearm', 'paw']) {
+                  const d = q[part] - before[part];
+                  fastest = Math.max(fastest, Math.abs(Math.atan2(Math.sin(d), Math.cos(d))));
+                }
+              }
+              previous = joints;
+              samples++;
+            }
+          }
+        }
+      }
+      console.log({ keyed, samples, shortest, fastest });
+      assert.ok(shortest > 14 && fastest < 0.055, 'projected arm collapsed or snapped through a turn');
+    }
+  }
   console.log('Nutlight 2D cutout projections and ground anchors passed');
 }
