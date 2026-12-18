@@ -814,6 +814,13 @@ their own depth) · `poly` · `planet` · `project` · `unproject` · `withClip`
 foreground. `bake(w, h, paint,
 { res, anchor, rim })` and `Atlas` paint once, before `render()`.
 
+For one continuous surface such as a frieze, a tiled floor or a long fence,
+`bakeTiles(w, h, count, paint, { res, anchor, rim })` paints one tile. Give a column count
+or `[columns, rows]`. Paint up to both edges and match their colours. There is no padding.
+It repeats on the GPU in one draw. The size and anchor cover the whole run, the rim defaults
+to zero and painter marks such as sockets belong to the top left tile. Add whole tile widths
+and heights to locate copies. If the pieces need to move separately, place them individually.
+
 `st.begin(out)` selects the target and leaves its pixels in place. Start a full frame with `st.sky(…)`
 or `st.clear(R.c.skyTop)`. Even a backdrop the size of the frame can let the last frame through at
 a soft edge, so the same time looks different after a seek. Extend a blurred backdrop a few pixels

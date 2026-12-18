@@ -215,9 +215,11 @@ export default class Library extends Scene {
 - Let depth handle crossings. The solid ink of a live character hides what is behind it, leaving
   holes, fine edges and glows. Use `occlude: false` for a live veil. Give different `order` values
   only for neighbours whose order stays fixed. Include both sides of a window, as in
-  `post` (visitor, frame, glass, columns). For a wall tiled edge to edge, paint through both
-  edges of one bake with `pad:0` and space copies exactly one width apart. Clear borders
-  or two overlapping copies at the same depth can sparkle in a pan.
+  `post` (visitor, frame, glass, columns). A row of overlapping or padded drawings can sparkle in a pan.
+  For a continuous painted rail, `N.bakeTiles(580, 120, 7, paintRail, { anchor: [.5, 1] })`
+  repeats one design seven times on one surface. Match the paint at x = 0 and 580.
+  Give `place` the full width, e.g. `7 * 3.4`. For paving, pass `[columns, rows]` in place of
+  the count. Leave space in the drawing for soft edges on sides that don't repeat.
   For a hand that wraps a prop, draw the layers in
   one card. Depth order alone can't check an elbow against a table.
 - Batch many solid copies once with `st.batch(pieces, [visitor])`. Use one texture (`N.pack` for

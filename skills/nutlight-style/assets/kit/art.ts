@@ -177,6 +177,44 @@ export function bake<T = unknown>(w: number, h: number, draw: (c: CanvasRenderin
   return { tex: texOf(cv), u0: 0, v0: 0, u1: ((w + 2 * pad) * res) / cv.width, v1: ((h + 2 * pad) * res) / cv.height, w, h, pad, ...pivot, srcMode: 0, data, rim: o.rim };
 }
 
+/** One seamless drawing repeated by the sampler. Paint all the way
+ * to matching edges. The anchor and returned size span the whole run.
+ * Socket marks and other painter data come from the first tile. */
+export function bakeTiles<T>(w: number, h: number, repeat: number | readonly [number, number],
+    draw: (c: CanvasRenderingContext2D) => T, o: Pick<BakeOpts, 'res' | 'anchor' | 'rim'> = {}): Art {
+  const [cols, rows] = typeof repeat === 'number' ? [repeat, 1] : repeat;
+  const density = (o.res ?? 1) * paintScale();
+  if (!(Number.isSafeInteger(cols) && Number.isSafeInteger(rows) && Math.min(cols, rows, w, h, density) > 0 &&
+    Number.isFinite(w * cols + h * rows + density))) throw Error('Give a positive tile size, density and whole counts');
+  const tile = bake(w, h, (c) => {
+    // The backing canvas rounds up. A fraction of an empty texel
+    // shows through every seam, especially under minification.
+    c.scale(c.canvas.width / (w * density), c.canvas.height / (h * density));
+    return draw(c);
+  }, { res: o.res, anchor: o.anchor, rim: o.rim ?? 0, pad: 0 });
+  if (cols > 1) tile.tex.wrapS = THREE.RepeatWrapping;
+  if (rows > 1) tile.tex.wrapT = THREE.RepeatWrapping;
+  return { ...tile, u1: cols, v1: rows, w: w * cols, h: h * rows };
+}
+
+// CPU copies of baked art (e.g. the same floor plan on a notice
+// board). drawImage clips at the first repeat of a wrapped texture.
+function stamp(c: CanvasRenderingContext2D, src: Art, x: number, y: number, w: number, h: number) {
+  const img = src.tex.image as HTMLCanvasElement;
+  if (src.u1 > 1 || src.v1 > 1) {
+    c.save();
+    c.translate(x, y);
+    const pw = src.u1 * img.width, ph = src.v1 * img.height;
+    c.scale(w / pw, h / ph);
+    c.fillStyle = c.createPattern(img, 'repeat')!;
+    c.fillRect(0, 0, pw, ph);
+    c.restore();
+  } else {
+    c.drawImage(img, src.u0 * img.width, src.v0 * img.height,
+      (src.u1 - src.u0) * img.width, (src.v1 - src.v0) * img.height, x, y, w, h);
+  }
+}
+
 /**
  * Many pieces of art in one texture (one draw call for all of them when drawn one after another): a town's
  * buildings, a set of words, a kit of props. `add()` paints a piece and returns its Art. Shelf-packed.
@@ -290,9 +328,8 @@ export function paintInset(
     c.transform(scale, 0, 0, scale, left + ox * scale, top + oy * scale);
     if (baked) {
       if (src.srcMode !== 0) throw Error('Use a baked drawing for the inset');
-      const img = src.tex.image as HTMLCanvasElement, p = src.pad;
-      c.drawImage(img, src.u0 * img.width, src.v0 * img.height,
-        (src.u1 - src.u0) * img.width, (src.v1 - src.v0) * img.height, -ox - p, -oy - p, sw + 2 * p, sh + 2 * p);
+      const p = src.pad;
+      stamp(c, src, -ox - p, -oy - p, sw + 2 * p, sh + 2 * p);
     } else {
       c.save();
       try { src[2](c); } finally { c.restore(); }
@@ -319,7 +356,7 @@ export function softShadow(src: Art, blur = 18, res = 0.35): Art {
     const tmp = document.createElement('canvas');
     tmp.width = Math.ceil(sw); tmp.height = Math.ceil(sh);
     const t = tmp.getContext('2d', { willReadFrequently: true })!;
-    t.drawImage(img, src.u0 * img.width, src.v0 * img.height, sw, sh, 0, 0, sw, sh);
+    stamp(t, src, 0, 0, sw, sh);
     t.globalCompositeOperation = 'source-in';
     t.fillStyle = '#000';
     t.fillRect(0, 0, tmp.width, tmp.height);

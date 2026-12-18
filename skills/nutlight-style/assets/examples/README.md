@@ -52,8 +52,10 @@ bun run dev
 Choose the video in the player. The scratch project keeps the template’s default `src/look.ts`, so
 `verify` may flag its palette. These scenes take their own colour and lighting from the kit. For a real project,
 set `src/look.ts` and `docs/STYLE.md` to match its main setting as described in the skill. To export the history scene at 3840×2160, 60 fps, run
-`bun scripts/render.ts video --video nutlight-beacons --scale 2 --samples 4 --noaudio --out out/beacons.mp4`.
+`bun scripts/render.ts video --video nutlight-beacons --scale 2 --noaudio --out out/beacons.mp4`.
 The frame rate is in the video's `video.json`. Leave out `--scale 2` for 1080p.
+For a quick comparison add `--samples 4`. Leave sampling adaptive for the master so
+fast turns and thin moving edges can take more samples where they need them.
 
 For your own project, run setup **without** `--example`. It copies `assets/kit/` to `src/nutlight/`
 and `assets/references/` to `docs/style/nutlight/`. You can also copy those folders by hand.

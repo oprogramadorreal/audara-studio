@@ -366,12 +366,12 @@ export default class Signal extends Scene {
     const stone = st.place(altar, 362 * s * 0.78, [0, 0, 0], { facing: 'fixed', castShadow: true, soft: true, order: -2 });
     this.ember = st.socket(stone, [wick[0], wick[1] - 18]);
     st.footprint(stone, 1.24, 0.817);
-    const rail = N.bakeAt(
+    const rail = N.bakeTiles(
       583,
-      115,
-      291.5,
-      113,
+      122,
+      7,
       (c) => {
+        c.translate(291.5, 113);
         c.fillStyle = N.lgrad(c, 0, -99, 0, 3, [
           [0, k.path],
           [0.35, k.metal],
@@ -400,9 +400,9 @@ export default class Signal extends Scene {
         c.fillRect(-292, -14, 584, 3);
         N.band(c, -257, -100, 26, 5, 96, N.metal(c, R, -27, 26, true), top, k.warmLight);
       },
-      { res: 0.8 }
+      { res: 0.8, anchor: [0.5, 113 / 122] }
     );
-    for (let j = -3; j <= 3; j++) st.place(rail, 3.405, [3.4 * j, 0, -5.95], { facing: 'fixed', order: -6 });
+    st.place(rail, 7 * 3.4, [0, 0, -5.95], { facing: 'fixed', order: -6 });
     const towers = [0, 1, 2].map((which) => N.bakeAt(481, 635, 240, 609, (c) => beacon(c, which), { res: 0.7 }));
     const islands = [75, 91, 22].map((seed) =>
       N.bakeAt(670, 324, 335, 210, (c) => N.paintIsland(c, 630, 171, R, { seed, reflection: 0.43 }), { res: 0.74 })

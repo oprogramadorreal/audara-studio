@@ -900,6 +900,9 @@ the user's own library. They wanted it repeatable without a session reading the 
   A pan across a frame made in pieces could make the glow of a rail erase the roof behind
   it. The pieces sort at the assembly's pivot. Using the centre of the camera for the entire
   set reversed the edges of flowers seen against the side of a distant building.
+  Where the pieces meet edge to edge, even a fraction of a clear texel can flash between
+  them. A repeating wall or floor can use a single surface with the texture wrapping across
+  each join. The painting fills a whole number of texels even at a fractional scale.
 - **Touch and clearance.** A hand may meet a projected mark and still be a metre from it. A moving
   card can align its plane with the actual mark and solve the arm in that plane. A finger can also
   clear a switch at both ends of a reach and go through it halfway. A surface normal checks the

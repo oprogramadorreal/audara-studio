@@ -2997,7 +2997,9 @@ fold and a wave exposed joins at the wrist and scallops in the shadow. The silho
 and contact guides now follow the bend into the hand. Updating textures cost more than painting
 the cast in a busy shot. The kit shares accelerated surfaces and sizes the drawings to the shot.
 A 4K comparison exposed drift along grouped edges. The camera transform now comes before
-the rounding that caused it. The action can pause on a shared grip or a switch while the
+the rounding that caused it. A hairline through a distant rail kept the shutter sampling
+one frame hundreds of times. A repeating drawing now wraps across those joins.
+The action can pause on a shared grip or a switch while the
 characters keep reacting.
 A moving cast sheet tries six gestures and checks the contacts between frames.
 Using one radio in two colours exposed a type tied to the first coat. The drawing

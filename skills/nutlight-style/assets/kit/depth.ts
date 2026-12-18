@@ -509,7 +509,7 @@ export class DepthStage extends Stage {
     const arc = degrees * Math.PI / 180;
     // Keep the seam in ink. Even one clear texel can leave a bright
     // line as a full circle shrinks on screen.
-    const edge = degrees < 360 || (!art.pad && !art.u0 && art.u1 === 1)
+    const edge = degrees < 360 || (!art.pad && !art.u0 && art.u1 >= 1)
       ? 0 : Math.min(.015, Math.max(1 / 640, 1.5 / art.w));
     const span = { arc, level, height: arc * art.h / art.w, edge, art };
     const paint = paper(art, true), before = paint.onBeforeCompile;

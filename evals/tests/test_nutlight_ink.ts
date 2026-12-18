@@ -965,6 +965,52 @@ try {
       renderer.dispose();
     }
   });
+  // A wall of tiles. A fractional texel at the far edge of the
+  // source used to leave thin red lines as the camera turned.
+  await page.evaluate(async () => {
+    const T = await import('/@id/three');
+    const N = await import('/src/nutlight/index.ts');
+    const renderer = new T.WebGLRenderer();
+    renderer.autoClear = false;
+    const out = new T.WebGLRenderTarget(384, 216);
+    const st = new N.DepthStage({ renderer, W: 1920, H: 1080, params: {}, id: 'wall' }, N.rig('morning'));
+    try {
+      const before = st.texels;
+      const tiles = N.bakeTiles(51, 37, [7, 5], c => {
+        c.fillStyle = '#0000ff'; c.fillRect(0, 0, 51, 37);
+        c.fillStyle = '#00ffff'; c.fillRect(16, 10, 19, 17);
+      }, { res: .65 });
+      const img = tiles.tex.image;
+      if (st.texels - before !== img.width * img.height || img.width >= 100 || tiles.w !== 357 || tiles.h !== 185)
+        throw Error('Expected one small texture for the whole wall');
+      const inset = N.bake(357, 185, c => N.paintInset(c, [0, 0, 357, 185], tiles));
+      const wall = st.place(tiles, 7, [0, 0, 0], { facing: 'fixed' });
+      const bytes = new Uint8Array(out.width * out.height * 4);
+      for (let i = -8; i <= 10; i++) {
+        st.begin(out);
+        st.clear('#ff0000');
+        if (i <= 8) {
+          st.view([i * .42, .16 * i, 8.5], [0, 0, 0], 34);
+          st.show();
+        } else st.sprite(i === 9 ? tiles : inset, 192, 108, { screen: true });
+        st.end();
+        renderer.readRenderTargetPixels(out, 0, 0, 384, 216, bytes);
+        for (let y = -3; y <= 3; y++) for (let x = -5; x <= 5; x++) {
+          const dx = x * 25.5, dy = y * 18.5;
+          const p = st.socket(wall, [dx, dy]).project(st.eye);
+          const u = 192 + Math.floor(i <= 8 ? 192 * p.x : dx);
+          const v = 108 + Math.floor(i <= 8 ? 108 * p.y : -dy);
+          const j = 4 * (u + 384 * v), centre = !(x % 2 || y % 2);
+          if (!(bytes[j] < 3 && bytes[j + 2] > 250 && (centre ? bytes[j + 1] > 240 : bytes[j + 1] < 12)))
+            throw Error('Tile changed at ' + [i, x, y, u, v, bytes.slice(j, j + 3)]);
+        }
+      }
+    } finally {
+      st.dispose();
+      out.dispose();
+      renderer.dispose();
+    }
+  });
   // Tint premultiplied ink and its reflection. Even through dense
   // red air, half the blue backdrop should survive a half-covered card.
   await page.evaluate(async () => {
