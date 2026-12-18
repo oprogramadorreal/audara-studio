@@ -2730,6 +2730,41 @@ try {
           samples++;
         }
       }
+      // Compare the same wave with and without a strong backlight.
+      // It catches the elbow. It used to trace the hole where the
+      // upper arm emerges. Lighting the sleeve to the end put a
+      // bright ring round the wrist instead.
+      {
+        const w = 214 * SCALE, h = 179 * SCALE;
+        const lit = new Uint16Array(w*h*4), plain = new Uint16Array(lit.length);
+        const green = (buf: Uint16Array, j: number) => DataUtils.fromHalfFloat(buf[j + 1]);
+        for (const face of [-1, 1]) for (const t of [.18, .35, .42, .48, .56, .68, .75, .88, 1.08, 1.43, 1.78, 1.96, 2.03]) {
+          const p = N.wavePaw({ ...N.POSE.stand, turn: .96 }, t, 0);
+          const o = { view: 'away', face };
+          const { wristN, elbowN } = actor.joints(0, 0, p, o);
+          const left = face > 0 ? 40 : -254;
+          for (const buffer of [plain, lit]) {
+            const lamp = { x: face * 599, y: -261, r: 3100, width: 8, near: .8, wash: .01,
+              color: '#ffcf88', rim: buffer === lit ? 3.6 : 0, backlight: true };
+            st.begin(out);
+            card.draw(st, actor, p, { ...o, sources: [lamp] });
+            renderer.readRenderTargetPixels(card.image, (card.x + left) * SCALE,
+              card.image.height - (card.y - 94) * SCALE, w, h, buffer);
+            st.end();
+          }
+          let elbow = 0;
+          for (let i = 0; i < w*h; i++) {
+            const j = 4*i;
+            if (green(lit, j) - green(plain, j) < .05 || DataUtils.fromHalfFloat(lit[j+3]) < .97) continue;
+            const x = left + (i % w + .5) / SCALE;
+            const y = -94 - (Math.floor(i/w) + .5) / SCALE;
+            if (Math.hypot(x - wristN[0], y - wristN[1]) < 24 || (face*x < 111 && y < -158 && y > -222))
+              throw Error('Light at internal join ' + [face, t, x, y]);
+            if (Math.hypot(x - elbowN[0], y - elbowN[1]) < 39) elbow++;
+          }
+          if (elbow < 10) throw Error('No light at elbow ' + [face, t, elbow]);
+        }
+      }
       // A wave starts behind the shoulder. On the return neither
       // the gold paw nor the bright blue cuff may come through the
       // navy elbow. Check the front pass too after each change of

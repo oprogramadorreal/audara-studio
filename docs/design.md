@@ -1047,6 +1047,9 @@ the user's own library. They wanted it repeatable without a session reading the 
   two independent heels. The standing view from behind uses the same foot marks and grips
   as the front. The plume comes forward. The upper arm can show over the back while the
   wrist passes behind it. Those choices belong to the drawing on either stage.
+  Letting the sun trace every edge of the back lit the join between shoulder and torso.
+  Moving it to the whole arm put a bright ring around a bare wrist. Now the light follows
+  the sleeve's outer curve and tapers away at both ends.
   A single contour runs from shoulder to wrist, with the same light on both sides of a bend, even when a
   prop comes between them. Fingers curve onto the keys one hand at a time and straighten to point.
   The tip still meets its target as the finger opens. A free arm seen from the front can pass

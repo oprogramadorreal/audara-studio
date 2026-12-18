@@ -165,7 +165,8 @@ export default class Library extends Scene {
   Give `const o = { view:'away', face:1 } as const` to both `card.walk(actor,route,st.eye,t,0,4,o)`
   and `card.draw(st,actor,pose,o)`. To wave back to our right, use
   `N.wavePaw({...pose, turn:N.smootherstep(1,1.8,t)},t,1.55)` as the drawing pose.
-  Mirror with `face:-1`. The view describes the drawing. For a change of view, cut or let an
+  Mirror with `face:-1`. A backlight on the bare arm follows the bend and fades out
+  before reaching the wrist. The view describes the drawing. For a change of view, cut or let an
   obstacle cover the change. A reversed clock alone makes the character walk backwards.
   For a new heading set `across` to a unit XZ vector for picture-right on the floor. Use
   `ground: (x,z) => ...` for a ramp matching the painted ground. For a solid deck, pass

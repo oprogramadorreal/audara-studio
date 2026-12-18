@@ -681,7 +681,9 @@ For the actual sleeve drawing, copy the kit to the project's `src/nutlight/` and
 sleeve in both directions. It checks coverage inside the arm and compares its color and
 edge pixels with the same arm drawn in two passes around an object. A bright card held in the
 hands and a folded wrist over the belly expose holes in the contour. A wave seen from behind checks for a hand or cuff
-showing through a folded sleeve. The same yaw seen from each end checks the face cache.
+showing through a folded sleeve. A second wave under a backlight catches a bright line
+at the shoulder or wrist and a missing light on the outside of the elbow. The same yaw
+seen from each end checks the face cache.
 The WebGL checks include pixels under the haunch, a moving block against a fingertip, floor reflections, a gauge on a moving
 support and repeated illustrations drawn separately and in a batch at twelve camera positions.
 A turning camera checks a repeating wall for seams. The same tile is checked as a 2D sprite

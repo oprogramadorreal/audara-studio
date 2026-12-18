@@ -4593,6 +4593,10 @@ export function paintLimb(
   );
 }
 
+// Reuse the displaced contour. limbShape copies it to a path
+// immediately, before any other drawing can use this scratch space.
+const litEdge: Knot[] = [];
+
 // A single drawing even when a desk hides the elbow. Select only the
 // visible part as a mask. Light and shadows follow the whole curve.
 function paintSleeve(
@@ -4608,7 +4612,8 @@ function paintSleeve(
   quarter = 0,
   torso?: { hipRoll: number; bow: number; sy: number },
   grip = 0,
-  away = false
+  away = false,
+  gleam?: { dx: number; dy: number; tone: string }
 ) {
   const T = ramp(f),
     mid = suit ? GEAR.suitLit : T.mid;
@@ -4676,6 +4681,22 @@ function paintSleeve(
     c.fillStyle = border;
     c.fill(hull);
     c.clip(hull);
+    if (gleam) {
+      // Move the inner contour away from the light. Taper the
+      // shift at both ends so the edge stays clear of the
+      // joins with the hand and torso.
+      for (let i = 0; i <= m; i++) {
+        const p = knots[i]!, q = litEdge[i] ??= { x: 0, y: 0, r: 0 };
+        const a = smootherstep(16, 54, Math.hypot(p.x - wx, p.y - wy)) *
+          smootherstep(5, 48, Math.hypot(p.x - x, p.y - y));
+        q.x = p.x - a * gleam.dx;
+        q.y = p.y - a * gleam.dy;
+        q.r = p.r;
+      }
+      flood(gleam.tone);
+      c.clip(limbShape(litEdge, 0, m));
+      flood(border);
+    }
     c.save();
     c.clip(limbShape(knots, 0, m, front ? 1.43 - 1.05 * tucked + .61 * litSide + .69 * shadeSide : 1.14));
     // Start at the centre and hold the colour for six units. A
@@ -6380,7 +6401,10 @@ export class Squirrel {
     if (!away && !turn && (!stride || g?.suit)) return;
     const live: Record<string, LiveCell> = {};
     const add = (name: string, art: Art | undefined, paint: (c: C2) => void, beside = false) => {
-      if (art) live[name] = [art.w, art.h, art.w * art.ax, art.h * art.ay, paint, art.rim, beside];
+      // A hole through the torso exposes the shoulder. Its edge is
+      // inside the drawing. Only the outside of the sleeve catches light.
+      const rim = name === 'rear' && rear?.sleeve ? 0 : art?.rim;
+      if (art) live[name] = [art.w, art.h, art.w * art.ax, art.h * art.ay, paint, rim, beside];
     };
     if (rear) {
       // The shoulder turns away from the viewer. Bring the pocket
@@ -6574,6 +6598,23 @@ export class Squirrel {
     const fingers = (A: ArmSolved, paw: Art | null, tint?: Col, alpha = 1) => {
       if (paw) put(paw, A.wrist, A.aPaw, { tint, alpha, sy: A === R.armF ? farPalm(front, p, R.quarter) : 1 });
     };
+    const rearLight = (a: ArmSolved) => {
+      if (!away || g.suit || !sources) return;
+      const [ex, ey] = a.elbow;
+      const cr = o.screen ? 1 : Math.cos(st.cam.rot), sr = o.screen ? 0 : Math.sin(st.cam.rot);
+      let dx = 0, dy = 0, tone = this.spec.fur.cream, weight = 0;
+      for (const { S, w, ux, uy } of srcNear(x + face * ex * s, y + ey * s)) {
+        if (!S.backlight) continue;
+        const k = clamp(.35 * w * (S.rim ?? SOURCE.rim));
+        if (!k || !((S.width ?? SOURCE.width) > 0)) continue;
+        const d = Math.min(7, (S.width ?? SOURCE.width) / Math.max(1e-6, sp * s)) * k;
+        dx += face * d * (ux * cr + uy * sr);
+        dy += d * (uy * cr - ux * sr);
+        tone = mixs(tone, S.color, .44 * k / (weight + k));
+        weight += k;
+      }
+      if (weight) return { dx, dy, tone };
+    };
     const sleeve = (A: ArmSolved, k: number, out: 1 | -1, part: 0 | 1 | 2) => {
       const th = Math.sqrt(k) * (front ? .98 : 1);
       const K = spine(A), grip = out === 1 ? wrapN : wrapF;
@@ -6581,16 +6622,16 @@ export class Squirrel {
         const xs = [K[0]!.x, A.sh[0], A.elbow[0], A.wrist[0]], ys = [K[0]!.y, A.sh[1], A.elbow[1], A.wrist[1]];
         const x = (Math.min(...xs) + Math.max(...xs)) / 2, y = (Math.min(...ys) + Math.max(...ys)) / 2;
         const size = Math.max(188, Math.max(...xs) - Math.min(...xs) + th * 58, Math.max(...ys) - Math.min(...ys) + th * 58);
-        const scale = size / 208;
+        const scale = size / 208, gleam = rearLight(A);
         const arm = st.redraw(208, 208, 104, 104, this.res, c => {
           c.scale(1 / scale, 1 / scale); c.translate(-x, -y);
           const joint = paintSleeve(c, this.spec.fur, !!g.suit, A, K, front, out, part,
-            (front || out > 0) && !g.suit && !g.vest && (back ? P2.back : P2.body) ? view : undefined, R.quarter, R, grip, away);
+            (front || out > 0) && !g.suit && !g.vest && (back ? P2.back : P2.body) ? view : undefined, R.quarter, R, grip, away, gleam);
           if (!away && front && !g.suit && part !== 2 && P2.front && P2.body) {
             revealChest(c, this.spec.fur, this.slim, !!g.vest, R, A, K, joint, out);
           }
         }, undefined, [this, front, out, part, k, ...A.sh, ...A.elbow, ...A.wrist, A.aPaw, A.hang,
-          R.quarter, ...R.root, R.lean, R.sy, R.bow, !!(front && !g.suit && P2.front), !!P2.body, back, away, grip], part === 2 ? 'visible' : true);
+          R.quarter, ...R.root, R.lean, R.sy, R.bow, !!(front && !g.suit && P2.front), !!P2.body, back, away, grip, gleam?.dx, gleam?.dy, gleam?.tone], part === 2 ? 'visible' : true);
         return { arm, x, y, scale };
       }
       return null;
