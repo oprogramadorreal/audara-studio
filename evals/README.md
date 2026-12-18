@@ -642,7 +642,8 @@ one (a recipe with a byte-order mark too), of the finals at the render's `--scal
 only when it has it. `ONLY=<regex>` runs the checks whose names match.
 `bun evals/tests/test_nutlight_setup.ts` checks the project copy, the example timelines and the
 refusal to write over a local change. It checks the imported painters, the code taken from
-the guides, rehearsal on the acting sheet and the shutter and sample cap on the 16-bit scene.
+the guides (including the shared radio painter), rehearsal on the acting sheet and the shutter
+and sample cap on the 16-bit scene.
 For a clean run of those timelines in the engine, see
 [the example commands](../skills/nutlight-style/assets/examples/README.md).
 

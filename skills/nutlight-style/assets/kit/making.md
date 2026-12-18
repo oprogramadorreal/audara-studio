@@ -67,18 +67,29 @@ even when the sign tilts. See [marks inside a painting](contacts.md#marks-inside
 Here is one way to give an unfamiliar character the cast's expressions. Save as
 `videos/<id>/scenes/radio.ts`. A flexible antenna carries a lamp. The eyes track the same
 point. The change in expression follows the signal. The case and grille never need repainting.
-For another subject keep just the pieces it needs. Use the [squirrel rig](README.md#the-squirrels-squirrelts) for the usual cast.
+The aerial reports the lamp position as it bends. The two scenes in `--example radio`
+use that mark to send a spark between the cameras. For another subject keep just
+the pieces it needs. Use the [squirrel rig](README.md#the-squirrels-squirrelts) for the usual cast.
 
 ```ts
 import * as N from '../../../src/nutlight'
 
-const sun = N.FUR.amber
-export const R = N.relight('blueHour', { angle: -57, palette: { led: sun.tailStrand } })
-const faceCoat = N.coat(sun.base, { light: sun.deep, tailStrand: sun.ear })
+export const R = N.relight('blueHour', { angle: -57, palette: { led: N.FUR.amber.tailStrand } })
 
-export function makeRadio(light = R) {
+export class Aerial extends N.Strand {
+  constructor() { super(121, u => 7 - 3*u) }
+
+  lamp(t: number): N.Pt {
+    const rod = this.bend(t, [0, 0], (s,u) =>
+      -1.34 + u*(.48 - 1.56*N.springRest(s - .93, 2, .28) + .91*N.springRest(s - 1.75)))
+    return [rod.tip.x, rod.tip.y - 278]
+  }
+}
+
+export function makeRadio(light = R, sun: N.FurPalette = N.FUR.amber, blinks = [.32, 2.6]) {
   const k = light.c
-  const aerial = new N.Strand(121, u => 7 - 3*u)
+  const faceCoat = N.coat(sun.base, { light: sun.deep, tailStrand: sun.ear })
+  const aerial = new Aerial()
   const shell = N.bakeAt(390, 298, 195, 294, c => {
     for (const sign of [-1, 1]) {
       N.enamel(c, light, [sign*92 - 32, -58, 64, 58], k.frame, { trim: sun.light, pins: false, radius: 14 })
@@ -99,17 +110,16 @@ export function makeRadio(light = R) {
     N.relief(c, light, N.rr(-46, -51, 92, 17, 9), [-46, -51, 92, 17], k.rackGroove, { inset: true, edge: 2 })
   }, { res: 1.7 })
 
-  return (st: N.Stage, x: number, y: number, t: number) => {
+  return (st: N.Stage, x: number, y: number, t: number, look?: N.Pt) => {
     const call = N.smootherstep(1, 1.12, t), reply = N.smootherstep(1.56, 1.86, t)
-    const rod = aerial.bend(t, [0, 0], (s,u) =>
-      -1.34 + u*(.48 - 1.56*N.springRest(s - .93, 2, .28) + .91*N.springRest(s - 1.75)))
-    const wire = st.redraw(212, 128, 106, 124, 1.6, c => {
+    const tip = aerial.lamp(t)
+    const wire = st.redraw(212, 138, 106, 129, 1.6, c => {
       c.fillStyle = k.structDeep
-      c.fill(rod.shape())
+      c.fill(aerial.shape())
       c.fillStyle = k.metalLit
-      c.fill(rod.shape(2))
-    })
-    const lamp = [x + rod.tip.x, y - 278 + rod.tip.y] as const
+      c.fill(aerial.shape(2))
+    }, 0, [light, Math.max(.93, t)])
+    const lamp = [x + tip[0], y + tip[1]] as const
     st.sprite(wire, x, y - 278)
     st.disc(...lamp, 18, sun.base, { lit: 1 })
     st.disc(...lamp, 12, k.led, { gain: .7 + 2*call })
@@ -124,8 +134,11 @@ export function makeRadio(light = R) {
     const alert = N.express(N.express(N.POSE.stand, 'focused'), 'surprised', call)
     const p = N.express(alert, 'eager', reply)
     const watch = N.smootherstep(1.07, 1.23, t) - reply
-    const eyes = { lookX: watch*rod.tip.x/80, lookY: -.91*watch }
-    const pose = N.alive({ ...p, expr: { ...p.expr, ...eyes } }, t, 3, 1, [.32, 2.6])
+    const eyes = {
+      lookX: N.lerp(look?.[0] ?? 0, tip[0]/80, watch),
+      lookY: N.lerp(look?.[1] ?? 0, -.91, watch)
+    }
+    const pose = N.alive({ ...p, expr: { ...p.expr, ...eyes } }, t, 3, 1, blinks)
     const face = st.redraw(252, 184, 126, 92, 1.7, c => {
       const ink = N.faceInk(faceCoat, pose)
       c.scale(.96, .96)
@@ -134,6 +147,7 @@ export function makeRadio(light = R) {
       ink.mouth(c)
     }, 0, [faceCoat, call, reply, eyes.lookX, eyes.lookY, pose.eye])
     st.sprite(face, x, y - 151)
+    return tip
   }
 }
 ```
@@ -161,6 +175,14 @@ In init put `this.st.footprint(this.card.mesh, 2.47, .73)` on the floor. In rend
 ```ts
 this.card.paint(st, (x, y) => this.radio(st, x, y, f.lt))
 ```
+
+The return value of `this.radio` is the lamp position in drawing units from the pivot.
+For example, `this.card.point(tip)` gives that mark in the world. To follow the same
+mark in another shot without painting the radio twice, make a second `new Aerial()`
+in setup and call its `lamp(t)` on the same clock. To change the case and face together
+pass a second argument to `makeRadio`, e.g. `N.FUR.coral`. The third argument sets blink
+times in seconds on the radio’s clock. To look at the sender between reactions, pass a
+gaze such as `[-.72, -.35]` after the time in `this.radio`. Positive x looks right, positive y down.
 
 The antenna, face and wave positions are local to the object. Change its world position
 by moving `this.card.mesh`. The card contains one flat illustration. For a hand or scenery

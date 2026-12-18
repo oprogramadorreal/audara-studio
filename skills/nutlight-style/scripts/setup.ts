@@ -14,6 +14,13 @@ const examples = new Map<string, Cue[]>([
   ['tram', [['tram', 0, 8, true]]],
   ['post', [['mail', 0, 12, true]]],
   [
+    'radio',
+    [
+      ['onair', 0, 5.15],
+      ['listen', .95, 6.5],
+    ],
+  ],
+  [
     'wind',
     [
       ['breeze', 0, 3.75, true],
@@ -86,18 +93,27 @@ if (id) {
   const video = 'videos/' + name;
   const dest = folder(video);
   if (existsSync(dest)) fail('Kept ' + video + '. The example needs a new video folder. Nothing written.');
-  const guides = new Map([['stack', 'README.md'], ['library', 'depth.md'], ['pixel16', 'README.md']]);
+  const guides = new Map([
+    ['stack', 'README.md'],
+    ['library', 'depth.md'],
+    ['pixel16', 'README.md'],
+    ['radio', 'making.md'],
+  ]);
   const guide = guides.get(id);
   if (guide) {
     // The short guides double as runnable sources. Use the bundled
-    // page and require one complete scene, even if the order changes.
+    // page and require one complete program, even if the order changes.
     const page = readFileSync(path.join(import.meta.dir, '../assets/kit', guide), 'utf8');
     const programs = [...page.matchAll(/^```ts\r?\n([\s\S]*?)^```\r?$/gm)]
       .map(([, program]) => program!)
-      .filter(source => /^export default class (\w+) extends Scene\b/m.exec(source)?.[1]?.toLowerCase() === id);
-    if (programs.length !== 1) fail('Expected one ' + id + ' scene in ' + guide + '. Nothing written.');
+      .filter(source => id === 'radio'
+        ? /^export function makeRadio\(/m.test(source)
+        : /^export default class (\w+) extends Scene\b/m.exec(source)?.[1]?.toLowerCase() === id);
+    if (programs.length !== 1) fail('Expected one ' + id + ' program in ' + guide + '. Nothing written.');
     writes.set(path.join(dest, 'scenes', id + '.ts'), programs[0]!);
-  } else {
+  }
+  // Radio is a shared painter. Its two shots live with the other examples.
+  if (!guide || id === 'radio') {
     const entry = 'examples/' + id;
     copy(existsSync(path.join(import.meta.dir, '../assets', entry + '.ts')) ? entry + '.ts' : entry, video + '/scenes');
   }

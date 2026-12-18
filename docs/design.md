@@ -857,6 +857,9 @@ the user's own library. They wanted it repeatable without a session reading the 
   A scratch project can start with the short scene in the guide for either stage or for
   pixel art. Setup takes the code directly from the guide so an example run exercises what
   the reader will copy. A full production scene has more moving parts than a first test needs.
+  One guide builds a radio with a face and a flexible antenna. The same new character
+  plays in two shots with different cameras. A light travels between them, so a new
+  painter can be tested on both stages without building two sets first.
   A separate acting sheet shows six gestures. Changing the costume there tests a free arm,
   a fold and both grips without the surrounding set. Looking down at a tablet changed the
   clearance beneath the chin, so rehearsal checks the final nod along with the grip.

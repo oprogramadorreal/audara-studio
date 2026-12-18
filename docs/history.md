@@ -2998,6 +2998,8 @@ A 4K comparison exposed drift along grouped edges. The camera transform now come
 the rounding that caused it. The action can pause on a shared grip or a switch while the
 characters keep reacting.
 A moving cast sheet tries six gestures and checks the contacts between frames.
+Using one radio in two colours exposed a type tied to the first coat. The drawing
+guide now doubles as the source for both characters on different stages.
 On the 16-bit sheet a smile could shrink to a dot. Its line now follows the grid size.
 The eyes on a held drawing aim from the height of the jump.
 The example with a closed shutter skips extra samples that gave the same file.

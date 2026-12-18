@@ -45,6 +45,7 @@ try {
     ['relay', 19.6, 3],
     ['post', 12, 1],
     ['wind', 8, 2],
+    ['radio', 6.5, 2],
   ] as const) {
     const dir = demo(example);
     setup(true, '--example', example);
@@ -52,16 +53,18 @@ try {
     const source = path.join(skill, 'assets/examples', example);
     const scenes = path.join(dir, 'scenes');
     const files = existsSync(source) ? readdirSync(source) : [example + '.ts'];
+    if (example === 'radio') files.push('radio.ts');
     assert.deepEqual(readdirSync(scenes).sort(), files.sort());
     for (const file of files) {
       const origin = existsSync(source) ? path.join(source, file) : source + '.ts';
       const copy = readFileSync(path.join(scenes, file));
-      if (example === 'stack' || example === 'library' || example === 'pixel16') {
-        const guide = example === 'library' ? 'depth.md' : 'README.md';
+      if (file === 'radio.ts' || example === 'stack' || example === 'library' || example === 'pixel16') {
+        const guide = example === 'radio' ? 'making.md' : example === 'library' ? 'depth.md' : 'README.md';
         const page = readFileSync(path.join(root, 'src/nutlight', guide), 'utf8').replaceAll('\r', '');
         const program = copy.toString().replaceAll('\r', '');
         assert.ok(page.includes('```ts\n' + program + '```'), file);
-        assert.ok(program.toLowerCase().includes('export default class ' + example + ' extends scene'));
+        if (example === 'radio') assert.match(program, /^export function makeRadio\(/m);
+        else assert.ok(program.toLowerCase().includes('export default class ' + example + ' extends scene'));
         assert.doesNotThrow(() => new Bun.Transpiler({ loader: 'ts' }).transformSync(program));
       } else assert.ok(copy.equals(readFileSync(origin)), file);
       // A new palette has a home beside the painters that use it.

@@ -30,6 +30,7 @@ bun nutlight-style/scripts/setup.ts study --example beacons
 bun nutlight-style/scripts/setup.ts study --example relay
 bun nutlight-style/scripts/setup.ts study --example post
 bun nutlight-style/scripts/setup.ts study --example wind
+bun nutlight-style/scripts/setup.ts study --example radio
 bun nutlight-style/scripts/setup.ts study --example chimes
 bun nutlight-style/scripts/setup.ts study --example tram
 cd study
@@ -42,6 +43,7 @@ bun scripts/render.ts verify --video nutlight-beacons
 bun scripts/render.ts verify --video nutlight-relay
 bun scripts/render.ts verify --video nutlight-post
 bun scripts/render.ts verify --video nutlight-wind
+bun scripts/render.ts verify --video nutlight-radio
 bun scripts/render.ts verify --video nutlight-chimes
 bun scripts/render.ts verify --video nutlight-tram
 bun run dev
@@ -67,6 +69,15 @@ An example's `.ts` files go together under `videos/<id>/scenes/`.
   with both paws and folds the arms. The pose functions run in rehearsal too. Check the
   visible edge of each sleeve as the forearm turns, especially under the chin and around
   the tablet. Keep the gripping hands on opposite ends as you change the angle.
+
+- **radio/onair.ts** and **radio/listen.ts** share the character from
+  [the new drawing guide](../kit/making.md). Setup takes the painter straight
+  from that page. The two radios have different colours and clocks. A light jumps
+  from the workbench radio to the one on the terrace. The moving tip of the first
+  antenna is a mark on a 2D stage. `card.point` puts the other tip in the world.
+  Project both through their own cameras, then use the offsets from `compareAt`
+  to carry a drawing across a moving split. Change the character or either set
+  and keep the marks.
 
 - **wind/breeze.ts** opens on a hillside. A gust bends the flowers and reaches the wheel as
   the character lifts it. A paw holds the handle and a blink lands on the lift.
