@@ -3158,7 +3158,35 @@ try {
         const bytes = new Uint8Array(p.gw * p.gh * 4);
         renderer.readRenderTargetPixels(out, 0, 0, p.gw, p.gh, bytes);
         if (palette.hex.length < 8 || new Set(bytes).size < 8) throw Error('empty palette or grid');
-        return { colors: palette.hex, hash: bytes.reduce((a, b) => Math.imul(a ^ b, 16777619), 2166136261) };
+        const hash = bytes.reduce((a, b) => Math.imul(a ^ b, 16777619), 2166136261);
+
+        // A closed smile can vanish between cells. Count dark columns
+        // around the mouth at every alignment on the cast sheet grid.
+        const small = new N.Squirrel(N.CAST.amber, { res: .9 });
+        const opts = { view: 'front', scale: .62, light: { contact: 0, rim: 0 } };
+        const front = N.POSE.stand;
+        const pal = p.extract(() => small.draw(st, 960, 870, front, { ...opts, scale: 1 }), 15);
+        let shortest = 10;
+        for (let y = 870; y < 870 + p.px; y++) for (let x = 960; x < 960 + p.px; x++) {
+          const [cx, cy] = small.joints(x, y, front, opts).mouth;
+          p.begin(out);
+          p.layer({ kind: 'sprites', palette: pal, bias: -.25 }, () => small.draw(st, x, y, front, opts));
+          p.end();
+          renderer.readRenderTargetPixels(out, 0, 0, p.gw, p.gh, bytes);
+          let streak = 0, best = 0;
+          for (let u = Math.ceil((cx - 19) / p.px - .5); u < (cx + 19) / p.px - .5; u++) {
+            let dark = false;
+            for (let v = Math.ceil((cy - 8) / p.px - .5); v < (cy + 10) / p.px - .5; v++) {
+              const j = ((p.gh - 1 - v) * p.gw + u) * 4;
+              if (bytes[j] < 117 && bytes[j + 1] < 38 && bytes[j + 2] < 32) dark = true;
+            }
+            streak = dark ? streak + 1 : 0;
+            best = Math.max(streak, best);
+          }
+          shortest = Math.min(shortest, best);
+        }
+        if (shortest < 5) throw Error('lost the smile between pixel cells');
+        return { colors: palette.hex, hash };
       } finally {
         full.dispose();
         st.dispose();

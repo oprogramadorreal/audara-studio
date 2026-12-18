@@ -2477,7 +2477,7 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
 }
 /** Eye whites stay in their sockets. Only the irises track a target. The top and bottom
  * edges meet at the same curve when shut, so a blink works even over a raised cheek. */
-function paintEyesAt(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, glasses: boolean, catchlight?: EyeLight) {
+function paintEyesAt(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, glasses: boolean, catchlight?: EyeLight, cell = 0) {
   const lift = clamp(ex.lidL + LIDS.cheek * ex.cheek);
   const blink = clamp((1 - p.eye) / LIDS.shut);
   const wide = eyeWidth(p, ex);
@@ -2551,15 +2551,19 @@ function paintEyesAt(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, glas
       const gleam = j ? 0 : down * smootherstep(-4, 16, dx);
       const gx = dx + 9.17 - turnEye * (j ? 2.3 + .097 * dx : 5.62 + .17 * dx) - 9.24 * gleam;
       const glint = softLimit(gx, (j ? 21.5 : 22.5) - .0215 * (gy + 1) ** 2, .8);
-      c.fillStyle = f.glint; c.fill(ell(glint, gy, 4.83 + (j ? 2.23 : .14) * turnEye - 1.36 * down + 1.63 * gleam,
-        4.79 + .35 * turnEye - 1.47 * down - .64 * gleam, .61 - .13 * gleam));
+      // A glint at the corner of four blocks can lose all four votes.
+      // Keep the light inside the iris as the lids close over it.
+      const bead = Math.min(11, .94 * cell), inset = .34 * smootherstep(4, 12, cell);
+      c.fillStyle = f.glint;
+      c.fill(ell(lerp(glint, dx, inset), lerp(gy, dy, inset), Math.max(bead, 4.83 + (j ? 2.23 : .14) * turnEye - 1.36 * down + 1.63 * gleam),
+        Math.max(bead, 4.79 + .35 * turnEye - 1.47 * down - .64 * gleam), .61 - .13 * gleam));
       c.fillStyle = css(f.glint, .74 * turnEye * (1 - down));
       c.fill(ell(dx - 11, dy - 10, 4.04, 1.58, .59));
       c.restore(); c.restore();
     }
     // A single tapered stroke along the upper lid.
     const lid = new Path2D();
-    const rise = lerp(6.44 + 1.51 * turnEye, 5.2, shut);
+    const rise = lerp(6.44 + 1.51 * turnEye, Math.max(5.2, Math.min(12, cell)), shut);
     lid.moveTo(-w, corner + slant); upper(lid, rise);
     const h = (4 * top - corner - .5 * pad) / 3;
     lid.bezierCurveTo(w - 3.2, h - 0.9 * slant + 0.4, -w + 3.2, h + 0.9 * slant + 0.4, -w, corner + slant);
@@ -2617,7 +2621,7 @@ function paintEyesAt(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, glas
     }
   }
 }
-function paintMouthAt(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, link: boolean) {
+function paintMouthAt(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, link: boolean, cell = 0) {
   const turnEye = smootherstep(0, 49, G.yaw);
   const side = smootherstep(34, 80, G.yaw);
   // The centre stays under the nose as the far corner rounds the muzzle.
@@ -2631,9 +2635,13 @@ function paintMouthAt(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, lin
   const span = lerp(lerp(29.1 + 3 * smile - 1.3 * turnEye, 15, flat), 9.5, round);
   const near = span * M.sx * (1 + 0.86 * G.ps), far = span * M.sx * (1 - .95 * G.ps);
   const turn = smootherstep(0, 72, G.yaw);
-  const rise = (5.47 + 4 * smile - 4 * flat - 6 * Math.max(0, -smile) - 10 * ex.wavy) * (1 - round);
+  // At six to eight blocks across, the cheeks of a front smile
+  // need an extra half step to read as two separate curves.
+  const bow = Math.min(7, .65 * cell) * (1 - turnEye) * (1 - open) * (1 - flat) * (1 - round)
+    * (1 - ex.wavy) * smootherstep(-.48, 0, smile);
+  const rise = (5.47 + 4 * smile - 4 * flat - 6 * Math.max(0, -smile) - 10 * ex.wavy) * (1 - round) + .48 * bow;
   const centre = lerp(0, 8.55, turn) * (1 - round) - round * (1 + 12 * open);
-  const arc = (7.4 - .78 * turn - 12 * Math.max(0, -smile)) * (1 - flat) * (1 - ex.wavy) * (1 - round) * (1 - open);
+  const arc = (7.4 - .78 * turn - 12 * Math.max(0, -smile)) * (1 - flat) * (1 - ex.wavy) * (1 - round) * (1 - open) + bow;
   const cornerLift = turnEye * (1 - flat) * (1 - round) * (1 - ex.wavy) * (1 + Math.min(0, smile));
   const endN = -rise - (3.64 + 3.01 * open) * cornerLift + 1.8 * ex.asym;
   const endF = lerp(-rise * (1 - turn), centre + .84 - rise * .09, turnEye * (1 - open) * (1 - round)) - 1.8 * ex.asym;
@@ -2644,11 +2652,15 @@ function paintMouthAt(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, lin
   // Keep the top of a round vowel a little below its tip.
   const sy = (1 - G.drop * (.007 + .011 * open)) * (1 - .285 * side * open);
   const y = Math.max(level + 2.47 * (1 - side) * (1 - round) * (1 - open), N.y + 13.33 - sy * centre);
+  // The closed smile can be a quarter of one block on the cast
+  // sheet. Widen the same curve in local space as the grid gets
+  // coarser. The fill takes over when the lips part.
+  const line = Math.min(10, .82 * cell) * (1 - smootherstep(.04, .62, open));
   if (link && round < 1 && side < 1 && open < 1) {
     const stem = new Path2D();
     stem.moveTo(N.x + 2 * G.ps, N.y + 5);
     stem.quadraticCurveTo(N.x + 2 * G.ps, y - 2, x, y + sy * centre);
-    c.save(); c.lineCap = 'round'; c.lineWidth = 2 - .69 * turnEye; c.strokeStyle = f.nose;
+    c.save(); c.lineCap = 'round'; c.lineWidth = Math.max(2 - .69 * turnEye, .8 * line); c.strokeStyle = f.nose;
     c.globalAlpha *= (1 - round) * (1 - side) * (1 - open); c.stroke(stem); c.restore();
   }
 
@@ -2660,7 +2672,7 @@ function paintMouthAt(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, lin
   lip.bezierCurveTo(-near * lerp(.85, 1, round), lerp(h1, .6 * centre, round), -near * lerp(.28, .55, round), h2 + 4 * cornerLift * (1 - open), 0, centre);
   const farArc = arc * (1 - .51 * cornerLift) + centre;
   lip.bezierCurveTo(rx * lerp(.32, .55, round), farArc, rx * lerp(.78, 1, round), lerp(farArc, .6 * centre, round), rx, endF);
-  c.strokeStyle = f.nose; c.lineCap = 'round'; c.lineWidth = lerp(1.97 + .41 * turnEye, 1, open);
+  c.strokeStyle = f.nose; c.lineCap = 'round'; c.lineWidth = Math.max(lerp(1.97 + .41 * turnEye, 1, open), line);
   c.stroke(lip);
   if (cornerLift > 0) {
     c.fillStyle = f.nose;
@@ -4991,11 +5003,11 @@ export function coat(base: string, patch: Partial<FurPalette> = {}, cast: FurPal
 
 // One painter for the ordinary rig and a face on a new character.
 // Draw accessories (ears, hats) outside it. The caller saves the clip.
-function paintFace(c: C2, f: FurPalette, G: FaceGeo, p: SqPose, ex: Expr, crown: boolean, creamCheeks?: number, glasses = false, catchlight?: EyeLight) {
+function paintFace(c: C2, f: FurPalette, G: FaceGeo, p: SqPose, ex: Expr, crown: boolean, creamCheeks?: number, glasses = false, catchlight?: EyeLight, cell = 0) {
   const head = paintHeadAt(c, f, G, eyeSpots(G, eyeWidth(p, ex)), crown, creamCheeks);
   c.save(); c.clip(head);
-  paintEyesAt(c, f, G, ex, p, glasses, catchlight);
-  paintMouthAt(c, f, G, ex, p, true);
+  paintEyesAt(c, f, G, ex, p, glasses, catchlight, cell);
+  paintMouthAt(c, f, G, ex, p, true, cell);
   c.restore();
   // The far eye tucks behind the bridge, especially on a nod.
   const { nose: N, ps } = G, k = N.w / 31;
@@ -5012,7 +5024,7 @@ function paintFace(c: C2, f: FurPalette, G: FaceGeo, p: SqPose, ex: Expr, crown:
  * nose path and optional head outline share one local frame, origin at
  * the neck, eyes about 94 units above it. To move the features separately,
  * translate by the desired centre minus the returned anchor. */
-export function faceInk(f: FurPalette, p: SqPose, view: 'front' | 'side' = 'front') {
+export function faceInk(f: FurPalette, p: SqPose, view: 'front' | 'side' = 'front', cell = 0) {
   const G = faceAt(p, view === 'front'), ex = exprOf(p);
   const [near, far] = G.eyes as [FeatT, FeatT];
   return {
@@ -5023,19 +5035,19 @@ export function faceInk(f: FurPalette, p: SqPose, view: 'front' | 'side' = 'fron
      * behind it, or leave off the forelock for a smooth crown. */
     head(c: C2, o: { forelock?: boolean; creamCheeks?: number; glasses?: boolean } = {}) {
       c.save();
-      paintFace(c, f, G, p, ex, o.forelock ?? true, o.creamCheeks, o.glasses);
+      paintFace(c, f, G, p, ex, o.forelock ?? true, o.creamCheeks, o.glasses, undefined, cell);
       c.restore();
     },
     get outline() { return headOutline(G, false)[0]!; },
     get nose() { return nosePath(G); },
     eyes(c: C2, glasses = false) {
       c.save();
-      paintEyesAt(c, f, G, ex, p, glasses);
+      paintEyesAt(c, f, G, ex, p, glasses, undefined, cell);
       if (glasses) paintFrames(c, G);
       c.restore();
     },
     /** Link to the nose only if the drawing has the same muzzle. */
-    mouth(c: C2, link = false) { paintMouthAt(c, f, G, ex, p, link); },
+    mouth(c: C2, link = false) { paintMouthAt(c, f, G, ex, p, link, cell); },
   };
 }
 
@@ -6566,7 +6578,7 @@ export class Squirrel {
     }
     put(P2.tail, R.tailBase, R.tailAngle, { sx: tk / Math.sqrt(curl), sy: tk * curl, rimColor: sil?.tailRim, counter: 'outer', srcRim: 0, bend: p.tailBend }); // The body hides local lights. A backlight sees the plume.
     if (front) for (const A of [R.armF, R.armN]) armCastTail(A, R.tailAngle, tk / Math.sqrt(curl), tk * curl);
-    const hk = this.headK, ex = exprOf(p);
+    const ex = exprOf(p);
     const hand = (finger: number, curl = 0, pad = 0, hold = 0) => {
       if (!P2.paw) return P2.pawPoint;
       if (pad) return st.redraw(92, 88, 24, 44, this.res, c => paintPaw(c, this.spec.fur, finger, curl, pad), 0, [this, finger, curl, pad], 'visible');
@@ -6654,7 +6666,7 @@ export class Squirrel {
         if (o.holdBoth) fingers(R.armF, pawF);
         fingers(R.armN, pawN);
       }
-      this.drawHead(st, put, R, p, ex, true, hk, catchlight);
+      this.drawHead(st, put, R, p, ex, true, s, catchlight);
       if (across && ovN > 0) tube(R.armN, rk, undefined, pawN, 1, 2, ovN);
       if (ovF > 0) tube(R.armF, rkF, undefined, pawF, -1, 2, ovF);
       if (!across && ovN > 0) tube(R.armN, rk, undefined, pawN, 1, 2, ovN);
@@ -6698,7 +6710,7 @@ export class Squirrel {
       else if (P2.back || P2.suitBack) put(P2.lap, R.lap, 0, { sx: this.slim, counter: false });
     }
     // 5 the head: profile or turned, eyes, lids, mouth, ears, gear
-    this.drawHead(st, put, R, p, ex, false, hk, catchlight);
+    this.drawHead(st, put, R, p, ex, false, s, catchlight);
     // a far paw raised up behind the crown (cheer) shows over the back of the head
     if (farUp) farArm();
     // 6 the near arm (in front of the body) and what it holds
@@ -6727,10 +6739,11 @@ export class Squirrel {
   }
 
   /** The head showing at the pose's turn, with its face and headgear projected together. */
-  private drawHead(st: Stage, put: PutFn, R: ReturnType<Squirrel['solve']>, p: SqPose, ex: Expr, front: boolean, hk: number, catchlight?: EyeLight) {
+  private drawHead(st: Stage, put: PutFn, R: ReturnType<Squirrel['solve']>, p: SqPose, ex: Expr, front: boolean, scale: number, catchlight?: EyeLight) {
     // (a bake whose head parts were dropped, a scene's arm-only second pass, draws no head)
     if (!this.parts.earN) return;
-    const G = faceAt(p, front);
+    const G = faceAt(p, front), hk = this.headK;
+    const cell = st.pixelSpan ? st.pixelSpan / Math.max(.01, Math.abs(scale * hk)) : 0;
     const P2 = this.parts, g = this.spec.gear ?? {};
     [1, 0].forEach(j => {
       const { base, angle, sx, sy } = this.earPose(G, p, ex, j);
@@ -6747,8 +6760,8 @@ export class Squirrel {
     // Use the same raster and lighting at every angle. A separate eye layer on
     // a held head leaves a visible seam the moment the turn starts or ends.
     const face = st.redraw(292, 244, 140, 222, this.faceRes, c => {
-      paintFace(c, f, G, p, ex, !this.spec.tuft, this.spec.creamCheeks, g.glasses, catchlight);
-    }, .45, catchlight ? undefined : [this, G.yaw, G.drop, p.eye, p.mouth, ...EXPR_KEYS.map(key => ex[key])], 'visible');
+      paintFace(c, f, G, p, ex, !this.spec.tuft, this.spec.creamCheeks, g.glasses, catchlight, cell);
+    }, .45, catchlight ? undefined : [this, cell, G.yaw, G.drop, p.eye, p.mouth, ...EXPR_KEYS.map(key => ex[key])], 'visible');
     put(face, R.neck, R.headA, { scale: hk });
     if (P2.tuft && !g.hat && !g.cap) put(P2.tuft, R.onHead(G.tuft), R.headA - 0.12 * G.ps, { scale: hk });
     if (g.hat || g.cap) {

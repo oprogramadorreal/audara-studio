@@ -18,7 +18,7 @@ Contents: What changes, and why · At each step · Checks
 
 | Nutlight | In 16-bit | Why |
 |---|---|---|
-| crisp, smooth contours | a 384×216 grid (`px: 5`), each pixel a 5×5 block of the 1080p frame; 15-bit colour | about that hardware's line count at 16:9; on the cast sheet faces keep their mouths here and lose them at 320×180 (`px: 6`) |
+| crisp, smooth contours | a 384×216 grid (`px: 5`), each pixel a 5×5 block of the 1080p frame; 15-bit colour | about that hardware's line count at 16:9. The finer grid keeps more of the facial acting on small sprites than 320×180 (`px: 6`) |
 | any colour the light makes | a palette per layer, chosen from the layer as the kit lights it (`P.extract`): 15 colours a character, 5 to 14 a background plane, up to about 44 for the focal plane; ordered dither only where a gradient crosses two colours; the sky a 15-bit gradient | that hardware gave each layer and sprite its own palettes; the lights added over them still brought a frame to several hundred colours |
 | no outlines | a 1-pixel outline on characters only, in the setting's dark (`R.c.frame`) pulled toward the colour it borders (`selout: 0.3`), the same for every character; backgrounds keep the style's rule | small sprites read over busy planes; a black line breaks the style, and two characters with different outlines looked drawn by two hands |
 | soft glow and bloom | light layers added in 4 flat steps of one intensity, its hue kept, never over the face of the screen it comes from (`holes`); the engine's post off (`PIXEL_POST`); characters drawn over the light, in their own colours | colour math, as that hardware lit things; a blurred glow, or a dither per channel (3 or 4 colours in 73% of the 2×2 cells on a lit screen's face), read as a filter |
@@ -51,7 +51,9 @@ Contents: What changes, and why · At each step · Checks
 - **Cast.** Render `assets/cast-sheet-16bit.ts` (copied into the video's scenes like the kit's cast sheet, its
   grid set by `params: { px }`) beside the kit's own: each character's silhouette,
   eyes and mouth should survive the grid, and every character should look drawn by one hand (one outline colour
-  and selout, the same palette size). A small feature that reads as something else at this size goes for this
+  and selout, the same palette size). The cast adjusts the width of the mouth, closed lids and
+  eye highlights to the block size. Check the face after a change to the palette or sprite scale,
+  including through a blink. A small feature that reads as something else at this size goes for this
   video (a crown tuft read as a third ear), noted in the cast table.
 - **Build.** Each scene brief names this file's full path too. A scene is `P.begin`, layers from far to near,
   `P.end` (the kit's README has one). Put the `PixelStage` field immediately after `Stage`,

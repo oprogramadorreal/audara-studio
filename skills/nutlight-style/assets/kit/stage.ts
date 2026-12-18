@@ -314,6 +314,8 @@ export class Stage implements ArtOwner {
   texels = 0;
   /** @internal PixelStage fixes this before baking any of the scene. */
   paintScale: number = SCALE;
+  /** @internal Width in drawing units of a pixel block. Zero for continuous art. */
+  pixelSpan = 0;
   private disposed = false; private warned = false;
 
   constructor(protected ctx: SceneCtx, act: ActKey | Look) {

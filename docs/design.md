@@ -1087,7 +1087,10 @@ the user's own library. They wanted it repeatable without a session reading the 
   layer (`pixel.ts`), plus the craft of staging for it (`references/16-bit.md`) (history.md, 0.16.0). The
   drawing and its palette now use one sampling grid at every output size. Even a small change in
   the samples fed to a palette could recolour a whole plane. Only the final blocks grow at 4K, so
-  every layer can reuse one smaller surface. The choice is a video's, in its treatment. Not a second skill (both would answer to "Nutlight", with a copied
+  every layer can reuse one smaller surface. A thin smile could disappear between blocks.
+  The stage tells the artist the block size. The face uses that to set the width of the ink
+  and keep a catchlight in each eye, even on a small drawing.
+  The choice is a video's, in its treatment. Not a second skill (both would answer to "Nutlight", with a copied
   kit that drifts); not parameters (the grid and palettes were picked by looking); not a whole-frame filter
   (muddy and crawling). The converter knows nothing of squirrels: if another look is asked for in 16-bit, it
   can move to code-video then.

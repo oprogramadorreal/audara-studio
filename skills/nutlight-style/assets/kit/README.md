@@ -919,6 +919,9 @@ export default class Pixel16 extends Scene {
   16 MiB even in a 4K render. The final blocks follow the output size. `hd: true` uses the regular
   full-resolution path. `cast-sheet-16bit.ts`, in the skill's `assets/`, is the cast sheet
   through the PixelStage (`params: { px }`, 5 by default).
+  The cast sizes its smile, lids and glints to the blocks. For a face on a new character,
+  pass the size of one block in the face's own units, e.g. `N.faceInk(fur, pose, 'front',
+  P.hd ? 0 : P.px / scale)`. Include the head scale in `scale`.
 - A draw with `sources` inside a layer is lit before the layer turns it into pixels, so its lit colours go through
   the layer's palette like any other: a palette extracted from an unlit draw may lack them.
 

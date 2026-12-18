@@ -369,7 +369,10 @@ export class PixelStage {
     if (this.gw * this.px !== W || this.gh * this.px !== H) throw new Error(`PixelStage: ${this.px} px doesn't divide the ${W}×${H} frame`);
     // A change to even one sample can change a palette and recolour
     // the whole frame. Put this field just after Stage, before the art.
-    if (!this.hd) st.paintScale = 1;
+    if (!this.hd) {
+      st.paintScale = 1;
+      st.pixelSpan = this.px;
+    }
     this.full = takeScratch(ctx.renderer);
     this.low = lowRT(this.gw, this.gh); this.acc = lowRT(this.gw, this.gh);
     const grid = new THREE.Vector2(this.gw, this.gh), texel = new THREE.Vector2(1 / this.gw, 1 / this.gh);
