@@ -1474,6 +1474,41 @@ try {
     return worst;
   });
   assert.ok(flash < 16, `cheek flashed when the eye opened (${flash} pixels)`);
+  // Blink, look down and open wide. At three-quarter views the far
+  // eye passes behind the nose, including when the chin tips up.
+  await page.evaluate(async () => {
+    const { faceInk, FUR, POSE } = await import('/src/nutlight/index.ts');
+    const canvas = document.createElement('canvas');
+    canvas.width = 190;
+    canvas.height = 150;
+    const c = canvas.getContext('2d', { willReadFrequently: true })!;
+    const pixels = () => c.getImageData(0, 0, 190, 150).data;
+    for (const angle of [0, 17, 24, 31, 34, 37, 40, 43, 46, 49, 52, 55, 58, 61, 64, 77, 86, 90])
+      for (const nod of [-.21, -.071, 0, .08, .21]) {
+        const p = { ...POSE.stand, turn: 0, yaw: angle * Math.PI / 180, nod };
+        c.setTransform(2, 0, 0, 2, angle < 24 ? 32 : -64, angle > 58 ? 158 : 189);
+        c.clearRect(-90, -144, 312, 230);
+        c.fill(faceInk(FUR.amber, p).nose);
+        const nose = pixels();
+        const draw = (eye: number, lookX = 0, lookY = 0, wide = 0) => {
+          c.clearRect(-90, -144, 312, 230);
+          faceInk(FUR.amber, { ...p, eye, expr: { lookX, lookY, wide } }).head(c);
+          return pixels();
+        };
+        const shut = draw(.03);
+        const open = [draw(1), draw(1.3), draw(1, -.43, .62, 1), draw(1, .62, .53)];
+        let area = 0;
+        for (let i = 3; i < nose.length; i += 4) {
+          if (nose[i] !== 255) continue;
+          area++;
+          if (shut[i]! < 250) throw Error('nose cropped at ' + [angle, nod]);
+          for (const ink of open)
+            for (let j = i - 3; j < i; j++)
+              if (Math.abs(ink[j]! - shut[j]!) > 4) throw Error('eye over nose at ' + [angle, nod]);
+        }
+        if (area < 500) throw Error('nose outside sample');
+      }
+  });
   // Sweep the actual lip strokes and dark opening. The little link
   // to the nose is intentional contact, so leave just that stroke out.
   const faces = await page.evaluate(async () => {
