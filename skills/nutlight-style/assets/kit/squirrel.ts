@@ -48,7 +48,7 @@ import type { Edge } from './contact';
 import { spriteSpace } from './bend';
 import { Atlas, bake, smooth, type Art, type Pt } from './art';
 import { css, lin, mixs, type Col, type RGB } from './color';
-import { SOURCE, type Stage, type DrawOpts, type Clip, type Source } from './stage';
+import { SOURCE, type Stage, type LiveCell, type DrawOpts, type Clip, type Source } from './stage';
 import { limbKnots, profile, smoothOutline, traceCubic, outlinePart, ovalKnots, limbBounds, limbShape, paceGesture, type Knot } from './limb';
 import { charLight, CHAR_LIGHT } from './light';
 import { FUR, GEAR, type FurPalette } from './palette';
@@ -5522,6 +5522,38 @@ export class Squirrel {
     return () => { for (const draw of after) draw(); };
   }
 
+  // The costume, chest and legs change with the same two controls.
+  // Submit one sheet for a changing pose. Each piece still turns,
+  // receives shadows and sorts independently. Keep a held chest
+  // on the baked sheet and leave out anything hidden by a desk.
+  private turnSheet(st: Stage, turn: number, stride: number, noLegs: boolean) {
+    const P = this.parts, { fur, gear: g } = this.spec;
+    if (!turn && (!stride || g?.suit)) return;
+    const live: Record<string, LiveCell> = {};
+    const add = (name: string, art: Art | undefined, paint: (c: C2) => void, beside = false) => {
+      if (art) live[name] = [art.w, art.h, art.w * art.ax, art.h * art.ay, paint, art.rim, beside];
+    };
+    if (!g?.suit && (stride || turn && turn < 1)) {
+      add('chest', P.front, c => paintFront(c, fur, this.slim, turn, stride, g?.vest));
+    }
+    if (turn) {
+      add('suit', P.suitFront, c => paintSuitFront(c, this.slim, turn));
+      add('vest', P.vestFront, c => paintVestFront(c, this.slim, turn));
+      add('straps', P.straps, c => paintStrapsFront(c, this.slim, turn));
+      if (!noLegs) {
+        if (P.thighFront && P.footFront && !g?.suit) {
+          const angle = turn * (1 - .8 * stride);
+          add('inner', P.thighFront, c => paintThighFront(c, fur, this.slim, -angle));
+          add('outer', P.thighFront, c => paintThighFront(c, fur, this.slim, angle), true);
+        }
+        const heel = g?.suit ? 0 : turn * (1 - stride);
+        add('far', P.footFront, c => paintFootFront(c, fur, -FAR_TURN * turn, g?.suit));
+        add('near', P.footFront, c => paintFootFront(c, fur, turn, g?.suit, heel), true);
+      }
+    }
+    return Object.keys(live).length ? st.redrawRows(live, this.res, [this, turn, stride], 'visible') : undefined;
+  }
+
   private paint(st: Stage, x: number, y: number, p: SqPose, o: SqDrawOpts,
       split?: { after: (() => void)[]; from: 'elbow' | 'wrist'; arm?: 'N' | 'F' }) {
     const s = o.scale ?? 1, face = o.face ?? 1, view = o.view ?? 'side', back = view === 'back', front = view === 'front', P2 = this.parts;
@@ -5739,23 +5771,7 @@ export class Squirrel {
       }
       return cs;
     };
-    // The turning coat matches the chest's sheet. Change them together,
-    // keeping the light, shadow and anchor of each individual drawing.
-    const stride = front ? clamp(p.gait ?? 0) : 0;
-    const chest = P2.front, coat = P2.vestFront ?? P2.straps;
-    const pair = coat && R.quarter && (P2.suitFront || !g.suit && chest && (stride || R.quarter < 1));
-    const turned = (a: Art | undefined, paint: (c: C2, slim: number, turn: number) => void) => {
-      if (!a || !R.quarter) return a;
-      return st.redraw(a.w, a.h, a.ax * a.w, a.ay * a.h, this.res, c => paint(c, this.slim, R.quarter), a.rim, [a, R.quarter],
-        pair && (a === P2.suitFront || a === coat) ? true : 'visible');
-    };
     let breast: Art | undefined;
-    if (front && !g.suit && chest) {
-      if (!stride && R.quarter === 1) breast = P2.quarter;
-      else if (!stride && !R.quarter) breast = chest;
-      else breast = st.redraw(chest.w, chest.h, chest.ax * chest.w, chest.ay * chest.h, this.res,
-        c => paintFront(c, this.spec.fur, this.slim, R.quarter, stride, g.vest), chest.rim, [chest, R.quarter, stride], pair ? true : 'visible');
-    }
     // The vertex shader crops to the window without changing a
     // bent tail's UVs. Use the same receiver for fur and costume.
     const castOn = (
@@ -5893,8 +5909,11 @@ export class Squirrel {
     };
     if (front) {
       // FROM THE FRONT (reference 01): the body, the haunches and feet over it, both arms in front, then the head
-      const torso = turned(P2.suitFront, paintSuitFront) ?? breast;
-      const vest = turned(P2.vestFront, paintVestFront), straps = turned(P2.straps, paintStrapsFront);
+      const turn = R.quarter, stride = clamp(p.gait ?? 0);
+      const page = this.turnSheet(st, turn, stride, !!o.noLegs);
+      if (!g.suit && P2.front) breast = page?.chest ?? (turn === 1 ? P2.quarter : P2.front);
+      const torso = page?.suit ?? P2.suitFront ?? breast;
+      const vest = page?.vest ?? P2.vestFront, straps = page?.straps ?? P2.straps;
       if (g.backpack && R.quarter) put(P2.backpack, R.root, R.lean, { sx: this.slim * R.quarter, sy: R.sy, counter: false });
       // A long step towards the lens or rising high on the toes
       // uncovers the tapered shin between the haunch and the heel.
@@ -5911,26 +5930,9 @@ export class Squirrel {
       armCast(layers, farCast);
       armCast(layers, nearCast);
       if (!o.noLegs) {
-        // The two legs need one upload. Keep the drawings separate so
-        // an ankle can turn while the arm's shadow grazes only the knee.
-        const turn = R.quarter, heel = turn * (1 - stride);
-        const angle = turn * (1 - .8 * stride);
-        const a = P2.thighFront, b = P2.footFront;
-        const leg = (far: boolean) => {
-          const yaw = far ? -FAR_TURN * turn : turn;
-          if (!turn || !a || !b || g.suit) {
-            const foot = !turn || !b ? b : st.redraw(119, 40, 73, 38, this.res,
-              c => paintFootFront(c, this.spec.fur, yaw, g.suit), 0, [this, yaw, g.suit], true);
-            return { knee: g.suit ? P2.suitThighFront ?? a : a, foot };
-          }
-          return st.redrawRows({
-            knee: [a.w, a.h, a.ax * a.w, a.ay * a.h,
-              c => paintThighFront(c, this.spec.fur, this.slim, far ? -angle : angle), a.rim],
-            foot: [119, 40, 73, 38, c => paintFootFront(c, this.spec.fur, yaw, false, far ? 0 : heel), 0],
-          }, this.res, [a, yaw, angle, heel], true);
-        };
-        const { knee: inner, foot: otherFoot } = leg(true);
-        const { knee: outer, foot: feet } = leg(false);
+        const stock = g.suit ? P2.suitThighFront ?? P2.thighFront : P2.thighFront;
+        const inner = page?.inner ?? stock, outer = page?.outer ?? stock;
+        const otherFoot = page?.far ?? P2.footFront, feet = page?.near ?? P2.footFront;
         for (const L of [R.legF, R.legN]) {
           const other = L === R.legF;
           const { pivot, sx, sy } = this.frontHaunch(L, other, R.quarter, p);

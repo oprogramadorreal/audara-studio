@@ -21,6 +21,11 @@ export type P = { x: number; y: number; d?: number; w?: number; a?: number } | r
 /** A circle clip in screen px: draws keep what is inside it (or outside, with outside: true). */
 export interface Clip { x: number; y: number; r: number; feather?: number; outside?: boolean }
 
+/** A changing illustration in a sheet. A smaller piece can sit
+ * beside the previous one. Its coordinates are still its own. */
+export type LiveCell = readonly [w: number, h: number, x: number, y: number,
+  paint: (c: CanvasRenderingContext2D) => void, rim?: number, beside?: boolean];
+
 export interface DrawOpts {
   /** parallax depth: 1 the focal plane (default), 2 twice as far (pans half as much, zooms less), Infinity the sky,
    * 0.5 a near foreground (pans twice as much). */
@@ -357,40 +362,49 @@ export class Stage implements ArtOwner {
     return a;
   }
   /** Stack changing parts of similar width in one upload. Give
-   * each row its size, origin, painter and optional rim as in redraw.
+   * each cell its size, origin, painter and optional rim as in redraw.
+   * Set the final field to true to continue the previous row.
    * Keep the layout fixed. For static art use pack().
    * The parts can still turn, cast shadows and overlap separately. */
   redrawRows<K extends string>(
-    rows: Record<K, readonly [w: number, h: number, x: number, y: number,
-      paint: (c: CanvasRenderingContext2D) => void, rim?: number]>,
+    rows: Record<K, LiveCell>,
     res: number, inputs?: readonly unknown[], mode: boolean | 'visible' = false,
   ): Record<K, Art> {
     const names = Object.keys(rows) as K[];
-    const top: number[] = [];
+    const top: number[] = [], left: number[] = [];
     const key = inputs && [this.redrawRows, names.length, ...inputs];
     const scale = this.paintScale * res, pad = LIVE_PAD;
     if (!names.length || !(scale > 0 && Number.isFinite(scale))) throw Error('Give rows and a positive density');
-    let width = 0, height = 0;
+    const after = (end: number) => 8 * Math.ceil((end + 2 * pad) * scale / 8) / scale;
+    let width = 0, height = 0, u = 0, v = 0;
     for (const name of names) {
-      const [w, h, x, y] = rows[name];
+      const [w, h, x, y, , , beside] = rows[name];
       if (!(w > 0 && h > 0 && Number.isFinite(w + h + x + y))) throw Error('Invalid size or origin for ' + name);
       // Align the next origin through three levels of reduction.
-      if (height) height = 8 * Math.ceil((height + 2 * pad) * scale / 8) / scale;
-      top.push(height);
-      key?.push(name, w, h, x, y);
-      height += h;
-      width = Math.max(width, w);
+      if (height && !beside) { v = after(height); u = 0; }
+      left.push(u);
+      top.push(v);
+      key?.push(name, w, h, x, y, u, v);
+      height = Math.max(height, v + h);
+      width = Math.max(width, u + w);
+      u = after(u + w);
     }
+    // An odd pixel at the far edge would shift marks when the
+    // texture shrinks. Round the page up to whole blocks too.
+    // Bias down one rounding error before bake takes the ceiling.
+    const span = (end: number) => after(end) * (1 - Number.EPSILON) - 2 * pad;
+    width = span(width);
+    height = span(height);
     const page = this.redraw(width, height, 0, 0, res, c => {
       for (let i = 0; i < names.length; i++) {
         const [w, h, x, y, paint] = rows[names[i]!];
         c.save();
         try {
           c.beginPath();
-          c.rect(-pad, top[i]! - pad, w + pad * 2, h + pad * 2);
+          c.rect(left[i]! - pad, top[i]! - pad, w + pad * 2, h + pad * 2);
           c.clip();
           c.beginPath();
-          c.translate(x, top[i]! + y);
+          c.translate(left[i]! + x, top[i]! + y);
           paint(c);
         } finally { c.restore(); }
       }
@@ -400,7 +414,7 @@ export class Stage implements ArtOwner {
     const result: Record<K, Art> = Object.create(null);
     for (let i = 0; i < names.length; i++) {
       const name = names[i]!, [w, h, x, y, , rim] = rows[name];
-      const u0 = page.u0, v0 = page.v0 + top[i]! * dy;
+      const u0 = page.u0 + left[i]! * dx, v0 = page.v0 + top[i]! * dy;
       result[name] = { tex: page.tex, w, h, ax: x / w, ay: y / h, pad, rim, srcMode: 0,
         u0, v0, u1: u0 + (w + pad * 2) * dx, v1: v0 + (h + pad * 2) * dy };
     }

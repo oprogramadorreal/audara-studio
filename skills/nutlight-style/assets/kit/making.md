@@ -31,8 +31,10 @@ scale. Supply your own subject. Keep a one-video palette and drawings with that 
   when you call `redraw`. The squirrel does this already.
 - **Parts that change together.** For a few drawings of similar width try one upload with
   `const {dial, pin} = st.redrawRows({dial:[86,48,43,24,paintDial], pin:[84,16,8,8,paintPin]}, 1)`.
-  Each row gives width, height, origin x and y, painter and optional rim. The second argument
-  is density. Move each returned Art independently with `st.sprite`. Keep the row sizes fixed
+  Each cell gives width, height, origin x and y, painter and optional rim. To put small parts
+  side by side, give the second one a final `true` after the rim, e.g.
+  `pin:[26,16,8,8,paintPin,0,true]`. The second argument to `redrawRows` is density.
+  Move each returned Art independently with `st.sprite`. Keep the row sizes fixed
   across the shot. As with `redraw`, the next arguments are the inputs to skip an identical
   repaint and the optional `'visible'` mode. Seeing one part paints the whole group. Keep
   a static case or a part that usually holds on its own sheet.
