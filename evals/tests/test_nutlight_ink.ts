@@ -2790,6 +2790,57 @@ try {
   assert.ok(glass.plate[2] > 218 && Math.abs(glass.plate[0] - 55) < 8, 'sRGB drawing reflected as linear');
   assert.ok(glass.face[0] > 185 && glass.face[1] > 68 && glass.face[2] < 16, 'reflected wrong side of support');
   assert.ok(glass.beyond < 8, 'reflection outside its floor');
+  // The real texture sampler can leak colour at the ends of a soft
+  // post even if its corners extend past the viewport.
+  await page.evaluate(async () => {
+    const T = await import('/@id/three');
+    const N = await import('/src/nutlight/index.ts');
+    const { makeRT, W, H } = await import('/src/engine/gl.ts');
+    const renderer = new T.WebGLRenderer();
+    renderer.autoClear = false;
+    const st = new N.Stage({ renderer, W, H, id: 'pass', params: {} }, N.rig('hub'));
+    const target = () => makeRT(W, H, { pxScale: 1 / 6, type: T.UnsignedByteType });
+    const under = target(),
+      out = target();
+    const { width: w, height: h } = out;
+    const pixels = new Uint8Array(w * h * 4);
+    const post = N.bake(114, 936, (c) => {
+      c.fillStyle = '#00ff00';
+      c.fillRect(0, 0, 114, 936);
+    });
+    try {
+      st.begin(under);
+      st.clear('#ff0000');
+      st.end();
+      for (let j = 0; j < 8; j++) {
+        const angle = (j * Math.PI) / 4,
+          pass = N.passBehind({ angle });
+        for (const tin of [0, 0.25, 0.5, 0.75, 1]) {
+          st.cam = N.cam(712, 447, 1.29, -0.29, 0.23);
+          st.begin(out);
+          st.clear('#0000ff');
+          pass.draw(st, { tin, under: under.texture }, post);
+          st.end();
+          const p = pass.place(tin, post),
+            nx = Math.cos(angle),
+            ny = Math.sin(angle);
+          renderer.readRenderTargetPixels(out, 0, 0, w, h, pixels);
+          for (let y = 0; y < h; y++)
+            for (let x = 0; x < w; x++) {
+              const d = nx * (((x + 0.5) * W) / w - p.x) + ny * (H - ((y + 0.5) * H) / h - p.y);
+              if (tin > 0 && tin < 1 && Math.abs(d) > 3) continue;
+              const channel = tin === 0 ? 0 : tin === 1 ? 2 : 1;
+              if (pixels[4 * (y * w + x) + channel] < 239) throw Error('Uncovered wipe at ' + [tin, angle, x, y]);
+            }
+        }
+      }
+    } finally {
+      st.dispose();
+      under.dispose();
+      out.dispose();
+      renderer.dispose();
+    }
+  });
   // A single sample can tip a palette vote and recolour a whole layer.
   // Draw at the same grid size in a preview and an export context.
   const grid = () =>

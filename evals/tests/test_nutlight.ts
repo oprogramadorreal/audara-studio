@@ -1343,7 +1343,7 @@ if (project) {
   // frame both cameras project the centre and radius identically.
   await Bun.write(path.join(dir,'kit/stage-gl.ts'), 'export class QuadPass {}');
   await Bun.write(path.join(dir,'kit/camera.ts'), Bun.file(path.join(kit,'camera.ts')));
-  const {matchAt, focusAt, matchCam} = await import(path.join(dir,'kit/camera.ts'));
+  const {matchAt, focusAt, matchCam, passBehind, camProject, openK, wipeEdge} = await import(path.join(dir,'kit/camera.ts'));
   const old={x:1077,y:684,r:68}, next={x:660,y:442,r:398};
   const from=focusAt(cam(1050,666,1.61),old), to=focusAt(cam(903,532,1.07),next);
   assert.throws(()=>matchCam(old,to,{depth:Infinity}),/finite/);
@@ -1356,6 +1356,32 @@ if (project) {
       const camera=matchCam(world,m,{depth,rot:u-.47,back:.31-u*.48});
       const q=focusAt(camera,world,depth);
       close(q.x,m.x); close(q.y,m.y); close(q.r,m.r);
+    }
+  }
+  // One moving partition hides the whole cut. Even when the cameras
+  // disagree on lens, roll and pullback, subjects travel together.
+  assert.throws(()=>passBehind({pan:-5}),/pan/);
+  assert.throws(()=>passBehind().place(.4,{w:55,h:0}),/positive/);
+  for (let j=0;j<24;j++){
+    const angle=j*Math.PI/12, c=Math.cos(angle), s=Math.sin(angle);
+    const pass=passBehind({angle}), art={w:328,h:1333};
+    const pan=.7*(1920*Math.abs(c)+1080*Math.abs(s));
+    for(let i=0;i<=120;i++){
+      const u=i/120;
+      const p=pass.place(u,art);
+      const edge=wipeEdge(u,angle,[0,1],p.margin);
+      close(p.x,edge.x); close(p.y,edge.y);
+      close(Math.abs(Math.cos(p.rot-angle)),1);
+      for(const x of [0,1920]) for(const y of [0,1080]){
+        assert.ok(Math.abs(s*(x-p.x)-c*(y-p.y)) < art.h*p.scale/2-4);
+        if(!i || i===120) assert.ok((i?-1:1)*(c*(x-p.x)+s*(y-p.y)) > art.w*p.scale/2+4);
+      }
+      for(const side of ['in','out'] as const){
+        const base=side==='out'?cam(850,500,1.8,-.36,.51):cam(1081,571,.89,.15,-.24);
+        const a=camProject(base,840,734), b=camProject(pass.camera(base,u,side),840,734);
+        const d=pan*(openK(u)-(side==='in'?1:0));
+        close(b.x-a.x,d*c); close(b.y-a.y,d*s);
+      }
     }
   }
   const contacts = path.join(dir, 'kit/contact.ts');

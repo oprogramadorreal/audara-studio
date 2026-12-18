@@ -29,6 +29,7 @@ import { QuadPass } from './stage-gl';
 import { mixPost, type Look } from './color';
 import { cam, camKeys, camLerp, compareAt, sweep, type Cam, type Comparison } from './motion';
 import type { Stage } from './stage';
+import type { Art } from './art';
 import { clamp, ease, lerp, smootherstep } from '../engine/util';
 
 /** A move between two shots (k 0..1, eased inside with smootherstep). */
@@ -294,6 +295,50 @@ export function worldUnder(st: Stage, f: Frame, o: UnderOpts): number {
   u.under!.value = null;
   return k;
 }
+/** Pan past one foreground illustration between two places. Share
+ * this move across the overlap. Set each camera from the framing it
+ * holds outside the overlap. Give draw a tall opaque strip of art,
+ * such as a trunk, pillar or window frame, solid through its centre.
+ * angle in radians is the direction it crosses the picture. */
+export function passBehind({ angle = 0, pan, blur = 2, postFrom }: {
+  angle?: number;
+  /** Travel in screen pixels at depth 1. Defaults to 70% of the frame along the move. */
+  pan?: number;
+  blur?: number;
+  postFrom?: Look;
+} = {}) {
+  const nx = Math.cos(angle), ny = Math.sin(angle);
+  const travel = pan ?? 0.7 * (Math.abs(nx) * W + Math.abs(ny) * H);
+  if (!Number.isFinite(travel + blur + angle) || travel < 0 || blur < 0)
+    throw Error('Use a nonnegative pan and blur and a finite angle');
+  // Keep a post upright when panning the other way.
+  const tilt = nx < 0 ? Math.atan2(-ny, -nx) : angle;
+  // A mip level doubles the footprint. Extend the ends beyond
+  // the feather, even when inspecting a small preview.
+  const pad = 4 + 8 * 2 ** Math.min(blur, 4);
+  const length = Math.abs(nx) * H + Math.abs(ny) * W + 2 * pad;
+  const camera = (base: Cam, u: number, side: 'out' | 'in'): Cam => {
+    const zoom = camProject(base, base.x, base.y).s;
+    const x = travel * ((side === 'out' ? 0 : 1) - openK(u)) / zoom;
+    return { ...base, x: base.x + Math.cos(angle - base.rot) * x, y: base.y + Math.sin(angle - base.rot) * x };
+  };
+  const place = (u: number, art: Pick<Art, 'w' | 'h'>) => {
+    // Project the whole frame along the tangent, even at a slant.
+    if (!(art.h > 0 && art.w > 0 && Number.isFinite(art.h + art.w))) throw Error('Use positive art dimensions');
+    const scale = length / art.h;
+    const margin = scale * art.w / 2 + pad;
+    const { x, y } = wipeEdge(u, angle, [0, 1], margin);
+    return { x, y, margin, scale, rot: tilt };
+  };
+  const draw = (st: Stage, f: Frame, art: Art) => {
+    if (!f.under || f.tin >= 1) return;
+    const { x, y, margin, scale, rot } = place(f.tin, art);
+    worldUnder(st, f, { kind: 'wipe', angle, margin, postFrom });
+    st.sprite(art, x, y, { rot, scale, blur, screen: true, anchor: [.5, .5] });
+  };
+  return { camera, place, draw };
+}
+
 /** For the OUTGOING scene: how far into its exit it is (f.tout, eased), to start the move that the next scene picks up. */
 export const exitK = (f: Frame, span: [number, number] = [0, 1]) => smootherstep(span[0], span[1], f.tout);
 /** Clamp helper re-exported for scenes timing their transitions. */

@@ -722,8 +722,17 @@ a piece of the same painting on a prop, in a window or on a [3D stage](depth.md)
   motion of the object itself.
   With a mark in [world space](depth.md#space-orientation-and-time), use
   `st.frameOn(at, radius, focus, {yaw,pitch,fov})` in place of `matchCam` on that side.
-  For a turn behind foreground art, give `worldUnder` a wipe and use `wipeEdge` with the
-  same angle, span and margin to position the passing tree or post. Draw it last.
+- For a pan between rooms, share `const pass = N.passBehind({angle:-.05})` across
+  the overlap. Set `st.cam = pass.camera(base, f.tout, 'out')` in the first shot
+  and `st.cam = pass.camera(base, f.tin, 'in')` in the next. Each base is that
+  shot’s own framing. The second scene handles the transition. After drawing
+  the room call `pass.draw(st, f, pillar)` just before `st.end()`. Give it tall
+  art with a solid strip down the centre from end to end, such as a trunk or
+  doorpost. It scales and turns the art to cover the seam. The angle in radians
+  is the direction the post travels (0 right, π left). To change the background
+  travel give `pan` in screen pixels at depth 1, or use 0 for locked shots.
+  `blur` is the post’s mip bias, `postFrom` the old look. For a custom edge
+  use `worldUnder` with a wipe and `wipeEdge` with the same angle, span and margin.
 - For a comparison, overlap two entries for the whole time they share the
   screen. In the second, use `worldUnder` with `{kind:'compare',from:'right',
   hold:[.21,.78],share:.5,outFocus:750,inFocus:1150}`. Focus positions are
