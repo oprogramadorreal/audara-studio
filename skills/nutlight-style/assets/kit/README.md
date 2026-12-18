@@ -284,6 +284,12 @@ c.restore()
   Animate `foldArms` with `poseKeys`, or pass linear progress, e.g. `N.clamp((t - 1) / .92)`.
   The elbows open first and the wrists pass at different heights. Give the arms time to
   uncross before a grab. A reach or pin takes priority. This works on a cutout too.
+- `N.wavePaw(p,t,start)` raises one free paw, waves twice and settles back into `p`.
+  The elbow leads the wrist and the fingers follow. Pass `'N'` or `'F'` then a count
+  for a different greeting. Allow .65 s to raise the paw, .54 s per wave and .65 s to lower it. A reach,
+  a touch or folded arms take priority. To wave while carrying, pick the free hand.
+  For your own gesture set `armN.flex` or `armF.flex` in radians to turn a free
+  paw up as it opens out to its side. `curl` bends the fingers independently.
 - For a free swing, prepare `open = actor.gesture('F', POSE.stand.armF, POSE.cheer.armF)`
   **once** on the scene. At time t use `{ ...pose, armF: open(smootherstep(1,1.72,t)) }`.
   It spaces the turn by the motion of the arm you see, even when the forearm comes towards you.

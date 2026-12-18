@@ -48,7 +48,7 @@ await Bun.write(path.join(dir, 'kit/vista.ts'), 'export const paintHighrise = nu
 await Bun.write(path.join(dir, 'kit/structures.ts'), 'export const paintSpire = null');
 await Bun.write(path.join(dir, 'kit/live.ts'), 'export const moonSeas = null');
 await Bun.write(path.join(dir, 'kit/stage.ts'), 'export const SOURCE = {}; export class Stage { constructor(ctx,look) {this.ctx = ctx;this.look = look;} own() {} flush() {} dispose() {} }');
-const { Squirrel, CAST, POSE, coat, withPose, mixPose, poseKeys, headTurn, heldTurn, typing, walk, walkTo } = await import(path.join(dir, 'kit/squirrel.ts'));
+const { Squirrel, CAST, POSE, coat, withPose, mixPose, poseKeys, headTurn, heldTurn, typing, wavePaw, walk, walkTo } = await import(path.join(dir, 'kit/squirrel.ts'));
 const { spriteSpace } = await import(path.join(dir, 'kit/bend.ts'));
 const { armOf, measureArm, checkArms, limbKnots, profile, smoothOutline, outlinePart, ovalKnots, limbBounds, paceGesture, Strand } = await import(path.join(dir, 'kit/limb.ts'));
 const { lightBank, charLight, rig, relight, mixRig } = await import(path.join(dir, 'kit/light.ts'));
@@ -2431,6 +2431,37 @@ if (project) {
     }
     const held = { ...POSE.stand, turn: 1, reachN: [117, -154] };
     assert.deepEqual(squirrel.joints(0, 0, { ...held, foldArms: 1 }, o), squirrel.joints(0, 0, held, o));
+  }
+  // The shoulder and wrist turn on different beats. Keep the arc
+  // clear of the muzzle in profile and of the cheek in a turn.
+  {
+    const scout = new Squirrel({ ...CAST.coral, slim: .84, head: 1.12 });
+    for (const view of ['front', 'side']) for (const arm of ['N', 'F']) {
+      const o = { view, face: arm === 'N' ? -1 : 1 };
+      const base = { ...POSE.stand, lean: .135, turn: view === 'front' ? .72 : 0 };
+      const wave = t => wavePaw(base, t, 1, arm);
+      const repeated = wave(1.84);
+      assert.equal(wave(1), base);
+      assert.equal(wave(3.39), base);
+      let last, shoulderArc = 0, separation = 0;
+      const initial = armOf(scout.joints(0, 0, base, o), arm);
+      for (let i = 0; i <= 288; i++) {
+        const { joints, parts } = scout.guides(0, 0, wave(1 + i / 120), o);
+        assert.deepEqual(checkArms(joints, last, { step: .14 }), []);
+        assert.deepEqual(checkHands(parts, view === 'side'), []);
+        const angle = armOf(joints, arm);
+        shoulderArc = Math.max(shoulderArc, Math.abs(angle.shoulder - initial.shoulder));
+        separation = Math.max(separation, i > 80 && i < 190 ? Math.abs(angle.wrist) : 0);
+        last = joints;
+      }
+      assert.ok(shoulderArc > .8 && separation > .25);
+      assert.deepEqual(wave(1.84), repeated);
+    }
+    const o = { view: 'front' }, p = { ...POSE.stand, reachN: [135, -152] };
+    assert.equal(wavePaw(p, .8, 0), p);
+    const grip = q => scout.joints(0, 0, q, o).pawN;
+    assert.deepEqual(grip(wavePaw(p, .8, 0, 'F')), grip(p));
+    assert.deepEqual(grip({ ...p, armN: { ...p.armN, flex: .45 } }), grip(p));
   }
   // The free hand stays below the one pointing across the chest.
   // When a breath lifts one shoulder, adjusting the relaxed wrist

@@ -75,7 +75,7 @@ export default class Tram extends Scene {
     opacity: 0.62,
   });
   origin = this.key.position.clone();
-  friend = this.st.cutout(1.465, [8.89, -0.05, 0.21], { facing: 'fixed', res: 1.49, size: [565, 617], origin: [216, 597] });
+  friend = this.st.cutout(1.465, [8.89, -0.05, 0.21], { facing: 'fixed', res: 1.49, size: [612, 605], origin: [239, 584] });
   scout = this.friend.actor({ ...N.CAST.coral, head: 1.1, plume: 0.82, creamCheeks: 1 });
   override init() {
     const { st, car, seat, card, art } = this;
@@ -137,22 +137,17 @@ export default class Tram extends Scene {
     }
   }
   greeting(t: number) {
-    const b = ease(6.04, 6.63, t),
-      swing = b * Math.sin((t - 6.62) * 10) * (1 - ease(7.39, 8, t));
-    const p = N.mixPose(N.POSE.stand, N.POSE.cheer, b);
-    const q = N.alive(
-      {
-        ...p,
-        turn: 0.72 + 0.18 * b,
-        head: -0.05 + 0.047 * swing,
-        armF: { ...p.armF, el: p.armF.el + 0.43 * swing },
-        armN: { ...p.armN, el: p.armN.el - 0.16 * swing },
-        tailBend: 0.12 * swing,
-        expr: { smile: 0.83, open: b * 0.83 },
-      },
-      t,
-      38
-    );
+    // Finish with the waving paw up as the car settles.
+    const b = ease(6.04, 6.69, t);
+    const p = N.mixPose(N.POSE.stand, N.POSE.lookUp, b);
+    const ready = {
+      ...p,
+      turn: 0.72 + 0.18 * b,
+      head: -0.05 - 0.067 * b + 0.096 * N.window01(t, 7, 7.55, 0.23, 0.24),
+      tailBend: 0.119 * N.window01(t, 6.24, 7.045, 0.512, 0.27),
+      expr: { smile: 0.83, open: b * 0.83 },
+    };
+    const q = N.alive(N.wavePaw(ready, t, 6.19), t, 38);
     return this.scout.watch(0, 0, ...this.friend.project(this.st.eye, this.card.point([89, -331])), greet, q);
   }
   action(t: number) {

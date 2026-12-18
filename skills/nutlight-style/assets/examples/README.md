@@ -52,7 +52,8 @@ An example's `.ts` files go together under `videos/<id>/scenes/`.
   a physical crossing from a misleading overlap in the picture. For the descent change
   `params: { rehearse }` to `params: { rehearse, down: true }` in the video's timeline.
 - **tram/tram.ts** runs for 8 seconds. The camera catches up with a cable car. Its driver
-  leans back on the brake, stops and exchanges a look with a friend. See `onSeat` and
+  leans back on the brake, stops and exchanges a look with a friend. `wavePaw` raises
+  a hand as the car settles. See `onSeat` and
   `grasp` to anchor a seated performance, a moving lamp on the floor, and the rehearsal
   of both ends of a lever as the whole car swings. **car.ts** builds the fittings from
   painted parts. **hillside.ts** places the branches and checks in `tram.ts` catch open

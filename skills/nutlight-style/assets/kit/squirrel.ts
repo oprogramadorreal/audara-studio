@@ -233,6 +233,9 @@ export interface ArmAngles {
   sh: number; el: number; rot?: number; ab?: number;
   /** Lower a resting forearm from the chest toward the belly (0..1). */
   relax?: number;
+  /** Turn a free paw up from its resting slope as the arm opens
+   * to its own side. Radians. A locked reach takes priority. */
+  flex?: number;
   /** Fingers curved over keys (0..1). typing() sets it for each stroke.
    * On a surface, 0 arches the fingers and 1 curls them over the edge
    * without displacing the fingertip. */
@@ -503,6 +506,7 @@ export const lerpArm = (a: ArmAngles, b: ArmAngles, k: number): ArmAngles => {
   const r = lerpU(a.rot, b.rot, k), ab = a.ab === undefined && b.ab === undefined && ia === ib ? undefined : lerp(abOf(a), abOf(b), k);
   if (r !== undefined) o.rot = r;
   if (a.curl !== undefined || b.curl !== undefined) o.curl = lerp(a.curl ?? 0, b.curl ?? 0, k);
+  if (a.flex !== undefined || b.flex !== undefined) o.flex = lerp(a.flex ?? 0, b.flex ?? 0, k);
   if (a.across || b.across) o.across = true;
   if (a.relax !== undefined || b.relax !== undefined) o.relax = lerp(a.relax ?? 0, b.relax ?? 0, k);
   if (a.slide || b.slide) o.slide = lerpP(a.slide ?? [0,0], b.slide ?? [0,0], k);
@@ -915,6 +919,36 @@ export function alive(p: SqPose, t: number, seed = 0, k = 1, blinks?: readonly n
   if (g[0] !== 0 || g[1] !== 0) out.expr = { ...(p.expr ?? {}), lookX: k * g[0]!, lookY: k * g[1]! };
   return out;
 }
+/** Wave one free paw and settle back into the pose underneath.
+ * The shoulder and elbow lead the wrist, the fingers come last.
+ * In profile the far shoulder has less room under the muzzle. */
+export function wavePaw(p: SqPose, t: number, start: number, arm: 'N'|'F' = 'N', beats = 2): SqPose {
+  const near = arm === 'N', d = t - start, lift = .65, period = .54;
+  const rest = lift + beats * period;
+  if (d <= 0 || d >= rest + lift || beats <= 0) return p;
+  const reach = near ? p.reachN && (p.reachNw ?? 1) : p.reachF && (p.reachFw ?? 1);
+  const touch = near ? p.touchN : p.touchF;
+  const free = 1 - clamp(Math.max(p.foldArms ?? 0, reach ?? 0, touch?.weight ?? 0));
+  if (!free) return p;
+  const u = free * smootherstep(0, lift, d) * (1 - smootherstep(rest, rest + lift, d));
+  const k = smootherstep(lift - .19, lift + .08, d) * (1 - smootherstep(rest - .17, rest + .09, d));
+  // A broader first arc. Leave a little more time for the last.
+  const q = smootherstep(lift, rest, d);
+  const ph = TAU * ((d - lift) / period + .26 * q * (1 - q));
+  const snap = (lag: number) => k * (1 - .18 * q) * Math.sin(ph - lag);
+  const a = near ? p.armN : p.armF;
+  const b = {
+    sh: (near ? 1.088 : .926) - p.lean * 1.34 + .087 * snap(-.6),
+    el: .933 + .147 * snap(0),
+    ab: 1.39 + .161 * snap(-.82), rot: -.155 + .379 * snap(0),
+    flex: .643 + .294 * snap(.8), curl: .21 - .18 * snap(1.16),
+  };
+  const r = swingArm(a, b, u, lerpArm(a, b, u));
+  return near
+    ? { ...p, armN: r, reachK: lerp(p.reachK, 1.228, u), pointN: p.pointN * (1 - u) }
+    : { ...p, armF: r, reachKF: lerp(p.reachKF ?? 1, 1.265, u), pointF: (p.pointF ?? 0) * (1 - u) };
+}
+
 /**
  * Typing: the paws pat the keys in turn, about 7 strokes a second between them (k 0..1 how hard; 0 rests). A paw
  * stays on its key a moment, lifts easily and comes down gathering speed, stopped by the key; it moves to its next key
@@ -4810,6 +4844,8 @@ export class Squirrel {
     };
     const armN = arm(shN, p.armN, p.reachN, rk, 1, p.reachNw, smootherstep(0.25, 0.75, p.pointN));
     const armF = arm(shF, p.armF, p.reachF, rkF, -1, p.reachFw, smootherstep(.25, .75, p.pointF ?? 0));
+    if (p.armN.flex) armN.aPaw -= p.armN.flex * (p.reachN ? 1 - clamp(p.reachNw ?? 1) : 1);
+    if (p.armF.flex) armF.aPaw += (front ? 1 : -1) * p.armF.flex * (p.reachF ? 1 - clamp(p.reachFw ?? 1) : 1);
     const fold = front ? foldWeight(p) : 0;
     if (fold) foldArms(armN, armF, quarter, this.slim, fold, lean, onBody);
     if (p.touchN) armN.aPaw = lerpAng(armN.aPaw, p.touchN.angle, p.touchN.weight);
