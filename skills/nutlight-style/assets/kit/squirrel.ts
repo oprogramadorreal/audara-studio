@@ -3316,15 +3316,15 @@ function paintPaw(c: C2, f: FurPalette, point: number, curl = 0, pad = 0, wrap =
   // grip the fade shrinks to zero, right up to the curved heel.
   tone.addColorStop(fade / (end - heel), css(mixs(T.mid, T.plane, lerp(.46, GRIP_TONE, wrap) * (1 - flat)), alpha));
   tone.addColorStop(-heel / (end - heel), mixs(T.mid, T.plane, lerp(.48, .314, wrap) * (1 - flat)));
-  tone.addColorStop(.61, mixs(T.mid, T.plane, lerp(.815, .72, wrap) * (1 - flat)));
-  tone.addColorStop(1, mixs(T.plane, T.crease, .825 * (1 - flat)));
+  tone.addColorStop(.61, mixs(T.mid, T.plane, lerp(.968, .72, wrap) * (1 - flat)));
+  tone.addColorStop(1, mixs(T.plane, T.crease, .96 * (1 - flat)));
   c.save();
   c.fillStyle = tone;
   c.fill(paw);
   c.clip(paw);
   // The return of the fingers continues the shaded side of the arm.
-  c.fillStyle = css(T.crease, .49 * (1 - Math.max(flat, d, k)));
-  c.fill(fixedPath('M5 21 Q26 21 27 5 Q27 10 25 15 Q31 14 37 2 L43 23 H5Z'));
+  c.fillStyle = css(T.crease, .69 * (1 - Math.max(flat, d, k)));
+  c.fill(fixedPath('M13 22 C24 18 31 8 34 -6 Q34 -3 34 -2 Q38 -10 32 -15 L45 -20 L43 23 H5Z'));
   c.fillStyle = css(T.crease, 0.38 * d * (1 - flat));
   c.fill(fixedPath('M12 5 Q22 2 39 5 L38 21 L11 21 Q21 16 12 5Z'));
   const line = digitTone(f);
@@ -3352,13 +3352,13 @@ function paintPaw(c: C2, f: FurPalette, point: number, curl = 0, pad = 0, wrap =
   }
   c.fillStyle = line;
   const outer: [Pt, Pt, Pt] = [
-    [v(14.4, 15, 10), v(-3.8, 6, -17)],
-    [v(29, 21, 26), v(-1, 3, -17)],
+    [v(17.1, 15, 10), v(-4.88, 6, -17)],
+    [v(27.2, 21, 26), v(-1.64, 3, -17)],
     [v(35.5, 34, 37), v(-6, 4, -5)],
   ];
   const inner: [Pt, Pt, Pt] = [
-    [v(15.3, 18, 12), v(9.4, 10, -10)],
-    [v(27, 25, 26), v(11.44, 15, -9)],
+    [v(15.8, 18, 12), v(7.22, 10, -10)],
+    [v(27, 25, 26), v(10.53, 15, -9)],
     [v(35, 28, 32), v(6.8, 15, 7)],
   ];
   if (flat) {
@@ -3376,8 +3376,8 @@ function paintPaw(c: C2, f: FurPalette, point: number, curl = 0, pad = 0, wrap =
     turn(near[1], 26 - 6 * k, 1 + 5 * k);
     turn(near[2], 32 - 12 * k, 25 - 2 * k);
   }
-  c.fill(wedge(...outer, 2.22, .72));
-  c.fill(wedge(...inner, lerp(2.7, 2.2, flat), lerp(.69, .81, flat)));
+  c.fill(wedge(...outer, 2.32, .71));
+  c.fill(wedge(...inner, lerp(2.55, 2.2, flat), lerp(.63, .81, flat)));
   if (k && flat < 1) {
     c.fillStyle = css(line, k * (1 - flat));
     c.fill(wedge([10, -2], [21, -1], [24, 15], 1.8, 0.77));
@@ -4366,7 +4366,7 @@ function paintSleeve(
     c.fill(hull);
     c.clip(hull);
     c.save();
-    c.clip(limbShape(knots, 0, m, front ? 1.43 - 1.05 * tucked + 1.28 * litSide + .43 * shadeSide : 1.14));
+    c.clip(limbShape(knots, 0, m, front ? 1.43 - 1.05 * tucked + .61 * litSide + .69 * shadeSide : 1.14));
     // Start at the centre and hold the colour for six units. A
     // nonzero inner radius can stall the browser's GPU rasterizer
     // the first time this gradient meets a tightly folded clip.
@@ -4461,15 +4461,15 @@ function paintSleeve(
       const n = Math.min(1.33, l2 / r);
       const curl = new Path2D();
       curl.moveTo(-.51, -.45);
-      curl.bezierCurveTo(-.28, -.94, .205, -1.14, n * .76, -.73);
-      curl.bezierCurveTo(.28, -.92, -.22, -.875, -.51, -.45);
+      curl.bezierCurveTo(-.28, -1.03, .22, -1.15, n * .76, -.73);
+      curl.bezierCurveTo(.28, -.868, -.194, -.82, -.51, -.45);
       c.fillStyle = css(T.rim, .73 + .06 * tucked);
       c.fill(curl);
       c.fillStyle = css(T.rim, .4 - .22 * tucked);
       c.fill(wedge([-.47, -.67], [-.17, -1.16], [.32, -.92], .095));
       if (tucked) {
         c.globalAlpha *= tucked;
-        c.fillStyle = css(T.plane, .32);
+        c.fillStyle = css(T.plane, .57);
         c.fill(fixedPath('M-.85 -.08 Q-.51 .52 .5 .29 Q1.04 .17 1.31 .6 L1.38 .74 L.46 1.15 Q-.86 1.16 -.85 -.08Z'));
       }
       c.restore();
@@ -4492,9 +4492,9 @@ function paintSleeve(
       c.translate(wx, wy); c.rotate(arm.a2); c.scale(1, cross > 0 ? -1 : 1);
       c.globalAlpha *= tucked * smootherstep(23, 39, l2) * smootherstep(.15, .64, Math.abs(cross));
       c.fillStyle = css(T.crease, .27 + .3 * profile);
-      c.fill(fixedPath('M-37 7 C-20 17 -12 6 -2 26 L-16 29 Q-21 16 -37 7Z'));
-      c.fillStyle = css(ink, .92);
-      c.fill(wedge([-21 - 6 * shadeSide, 11 + .9 * profile], [-13 - 6 * shadeSide, 12], [-5 - 4 * shadeSide, 21], 3.9 - 1.49 * profile, .65));
+      c.fill(fixedPath('M-38 7 C-17 19 -11 5 4 26 L-7 28 Q-19 18 -38 7Z'));
+      c.fillStyle = css(ink, .764 + .127 * profile);
+      c.fill(wedge([-21 - 6 * shadeSide, 11 + .9 * profile], [-13 - 6 * shadeSide, 14], [-5 - 4 * shadeSide, 23], 3.16 - .69 * profile, .56));
       c.restore();
     }
   } else {
