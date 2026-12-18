@@ -468,6 +468,7 @@ export function pin(
   {
     joint = 'tip',
     pad,
+    swivel = 0,
     toward,
     brace = o.view === 'front' || (!!pad && !(joint === 'tipF' ? p.reachN : p.reachF)),
     wristLimit,
@@ -483,6 +484,10 @@ export function pin(
      * rig coordinates (+1 points forward on a table) or let the
      * two hands turn toward each other in the front view. */
     pad?: boolean | 1 | -1;
+    /** Front view, turn the elbow towards us with the wrist or grip
+     * still on its mark. .5 faces us, 1 reverses the bend. Short
+     * reaches and planted palms limit the turn to keep the wrist open. */
+    swivel?: number;
     /** The front shoulder follows a long reach by default. In
      * profile a pad on the first hand brings the body with it. A
      * second pin leaves the first in place. For other contacts opt
@@ -568,9 +573,15 @@ export function pin(
   const h = handle
     ? actor.reachGrip(...origin, ...at, o, p, far ? 'F' : 'N', wristLimit, weight)
     : actor.reachTip(...origin, ...at, o, p, far ? 'F' : 'N', wristLimit ?? 1.29, weight);
-  if (h.upper !== undefined) {
-    const key = far ? 'armF' : 'armN';
-    p = { ...p, [key]: { ...p[key], upper: h.upper } };
+  const key = far ? 'armF' : 'armN';
+  const turn = weight && o.view === 'front' ? Math.max(0, Math.min(1, swivel)) : 0;
+  const route = handle && o.view === 'front' && (weight < 1 || turn > 0);
+  if (h.upper !== undefined || turn || route || p[key].swivel || p[key].handle) {
+    const a = { ...p[key] };
+    if (h.upper !== undefined) a.upper = h.upper;
+    a.swivel = turn || undefined;
+    a.handle = route ? actor.local(...origin, ...at, o) : undefined;
+    p = { ...p, [key]: a };
   }
   if (weight >= 1 && h.short > tolerance) throw Error(joint + ' missed its mark by ' + h.short.toFixed(3));
   if (toward) {
@@ -727,6 +738,9 @@ export interface GraspOptions {
    * For two distinct arcs give the second hand its own offset. */
   via?: Approach;
   otherVia?: Approach;
+  /** Front view, turn either elbow around the line to its handle. */
+  swivel?: number;
+  otherSwivel?: number;
   /** -1..1. Positive starts the main hand first and lifts it last.
    * Both hands still close on the same beat. */
   lead?: number;
@@ -759,6 +773,8 @@ export function grasp(
     lead = 0,
     via,
     otherVia = via,
+    swivel,
+    otherSwivel,
     curl = 0.8,
   }: GraspOptions = {}
 ) {
@@ -810,6 +826,7 @@ export function grasp(
   const shift = other ? Math.min(1, Math.max(-1, lead)) * k * (1 - k) : 0;
   let solved = pin(actor, origin, hand, prop.pivot, opts, {
     joint: 'grip',
+    swivel,
     weight: k + shift,
     via,
     toward: direction ? prop.edge([0, 0], direction).normal : span,
@@ -826,6 +843,7 @@ export function grasp(
     };
     solved = pin(actor, origin, both, edge, opts, {
       joint: 'gripF',
+      swivel: otherSwivel,
       weight: k - shift,
       via: otherVia,
       toward: [-span[0], -span[1]],

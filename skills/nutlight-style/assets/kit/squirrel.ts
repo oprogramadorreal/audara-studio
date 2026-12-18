@@ -243,6 +243,10 @@ export interface ArmAngles {
   /** From the front, bend the elbow for a reach across the chest.
    * Keep the same bend for the whole gesture. Free poses ignore it. */
   across?: boolean;
+  /** Turn about the line to the wrist or grip. Set by pin. */
+  swivel?: number;
+  /** The original grip, before accounting for wrist orientation. */
+  handle?: Pt;
   /** Projected fraction of the upper arm (1 in the picture plane). */
   upper?: number;
   /** Shoulder travel in the front drawing, [x,y] from its place
@@ -1552,6 +1556,76 @@ function turnPaw(arm: ArmSolved, touch: Touch) {
   return touch.follow && arm.arrival !== undefined
     ? arm.aPaw + lerpAng(0, touch.angle - arm.arrival, touch.weight)
     : lerpAng(arm.aPaw, touch.angle, touch.weight);
+}
+
+// Turn a front elbow about the line from shoulder to contact. In a
+// drawing only the cosine of that turn is visible. At a quarter turn
+// share the projected span between both bones in proportion to their
+// lengths. A perpendicular projection alone can hide the shorter bone
+// completely. Blend back to the original span at either extreme.
+function swivelArm(arm: ArmSolved, touch: Touch | undefined, k: number, amount: number, goal?: Pt, weight = 1) {
+  const grip = !!goal;
+  const [x, y] = arm.sh,
+    [ex, ey] = arm.elbow,
+    [wx, wy] = arm.wrist;
+  const length = grip ? GRIP : 0,
+    angle = touch ? arm.aPaw : arm.a2;
+  const tx = wx + length * Math.cos(angle),
+    ty = wy + length * Math.sin(angle);
+  const dx = tx - x,
+    dy = ty - y,
+    span = Math.hypot(dx, dy);
+  if (span < 1) return;
+  const base = ((ex - x) * dx + (ey - y) * dy) / span;
+  const upper = Math.hypot(ex - x, ey - y),
+    lower = Math.hypot(tx - ex, ty - ey);
+  const keep = Math.min(0.444 * (span - length), 14 * k);
+  const mid = clamp((span * upper) / (upper + lower), Math.max(span - lower, keep), Math.min(upper, span - keep - length));
+  const total = (SK.upper + SK.fore) * k;
+  // Close to the shoulder there isn't room to turn the hand
+  // without collapsing the forearm. Fade the turn out first.
+  const dest = grip ? Math.hypot(goal[0] - x, goal[1] - y) - length : span - Math.abs(upper - lower);
+  const room = smoothstep(0.105, 0.351, dest / total) * smoothstep(0.01, 0.205, (span - length) / total);
+  let turn = 1 - Math.cos(amount * smoothstep(0, 0.545, weight) * room * Math.PI);
+  if (!turn) return;
+  if (!grip) {
+    // A planted palm stays still. Keep the forearm on its side of
+    // the wrist and the elbow on its side of a supporting plane.
+    // The projected offset from the original elbow has a linear term
+    // plus turn*(2-turn)*(mid-base) along the shoulder axis. Bound the
+    // whole path with the largest slope from zero, even past halfway.
+    const ax = x - ex,
+      ay = y - ey;
+    const limit = (a: number, b: number, clear: number) => {
+      const axis = (a * dx + b * dy) / span;
+      const n = a * ax + b * ay + axis * base;
+      const rate = n + Math.max(0, 2 * axis * (mid - base));
+      if (rate > 0) turn = softLimit(turn, Math.max(0, clear) / rate, 0.78);
+    };
+    const c = Math.cos(arm.aPaw),
+      s = Math.sin(arm.aPaw);
+    limit(c, s, c * (wx - ex) + s * (wy - ey));
+    if (touch?.guard) {
+      const { nx, ny, offset } = touch.guard;
+      limit(-nx, -ny, nx * ex + ny * ey - offset - frontElbow * 0.98 * Math.sqrt(k));
+    }
+  }
+  const center = lerp(base, mid, 2 - turn) / span;
+  const bx = lerp(ex, x + dx * center, turn),
+    by = lerp(ey, y + dy * center, turn);
+  arm.elbow = [bx, by];
+  if (grip) {
+    // Keep the angle at the wrist while the hand turns about its
+    // handle. Solve the little triangle from elbow to grip to wrist.
+    const delta = angle - arm.a2,
+      d = Math.hypot(tx - bx, ty - by);
+    const fore = Math.atan2(ty - by, tx - bx) - Math.asin(clamp((length * Math.sin(delta)) / Math.max(0.001, d), -1, 1));
+    const hand = fore + delta;
+    arm.aPaw += fore - arm.a2;
+    arm.wrist = [tx - length * Math.cos(hand), ty - length * Math.sin(hand)];
+  }
+  arm.a1 = Math.atan2(by - y, bx - x);
+  arm.a2 = Math.atan2(arm.wrist[1] - by, arm.wrist[0] - bx);
 }
 
 const frontElbow = 27.8;
@@ -4921,7 +4995,13 @@ export class Squirrel {
         // from behind the pose's own joints blend with the reach's (they need no cut); from the front, armBetween.
         const A = arm(sh, a, null, k, out, 1, pk), B = reached(reach!);
         const from = (x: number, lo: number) => lo + ((((x - lo) % TAU) + TAU) % TAU);
-        const cut = front ? -2.36 : -0.65, uB = B.u + from(B.base, cut) - B.base;
+        const cut = front ? -2.36 : -0.65;
+        // Choose the route to the actual handle. The virtual wrist
+        // can drift across the cut as the fingers turn inwards.
+        const mark = front && a.handle;
+        const base = mark ? Math.atan2(m * (mark[0] - sh[0]), mark[1] - sh[1]) : B.base;
+        const route = from(base, cut);
+        const uB = B.u + (mark ? lerpAng(route, B.base, 1) : route) - B.base;
         let el: Pt, wr: Pt;
         if (front) [el, wr] = armBetween(sh, [A.elbow, A.wrist], [B.elbow, B.wrist], w, m, uB, B.bend);
         else {
@@ -5042,6 +5122,8 @@ export class Squirrel {
     if (p.touchF) armF.aPaw = turnPaw(armF, p.touchF);
     if (p.touchN?.guard) guardArm(armN, p.touchN, rk, p.pointN, !front);
     if (p.touchF?.guard) guardArm(armF, p.touchF, rkF, p.pointF, !front, -1);
+    if (front && p.armN.swivel) swivelArm(armN, p.touchN, rk, p.armN.swivel, p.armN.handle, p.reachNw);
+    if (front && p.armF.swivel) swivelArm(armF, p.touchF, rkF, p.armF.swivel, p.armF.handle, p.reachFw);
     const hipN = onSeat(front ? SKF.hipN : SK.hipN), hipF = onSeat(front ? SKF.hipF : SK.hipF);
     const leg = (hip: Pt, th: number, foot: number, step: number, near: boolean, plant?: Pt | null) => {
       // (a planted foot, the pose's plantN / plantF: the leg turns to it and gives along its length, k)

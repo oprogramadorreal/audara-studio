@@ -1754,6 +1754,49 @@ if (project) {
       }
     }
   }
+  // Swivel a planted elbow past straight on the page. The palm
+  // rotates with the forearm. Neither handle can leave its socket.
+  for (const face of [-1, 1]) for (const id of ['N', 'F']) {
+    const origin = [280, 510], o = { view: 'front', face, scale: .92 };
+    const key = 'arm' + id, joint = id === 'F' ? 'gripF' : 'grip';
+    const p = { ...POSE.stand, [key]: { ...POSE.stand[key], across: true } };
+    const [x, y] = actor.joints(...origin, p, o)['shoulder' + id];
+    const sign = id === 'N' ? face : -face;
+    const handle = [x + sign * 71, y + 30];
+    for (const toward of [undefined, [-sign, .51]]) {
+      let first, last;
+      for (let i = 0; i <= 120; i++) {
+        const pinned = pin(actor, origin, p, handle, o, { joint, toward, swivel: i / 120, wristLimit: 1.18 });
+        const j = actor.joints(...origin, pinned, o), m = armOf(j, id);
+        if (!i) first = m;
+        close(dist(j[joint], handle), 0);
+        close(m.wrist, first.wrist);
+        assert.ok(m.fore > 20 && m.fore < 58.01 * o.scale);
+        assert.ok(m.upper > 20 && m.upper < 64.01 * o.scale);
+        assert.deepEqual(checkArms(j, last, { step: .09 }), []);
+        if (i === 120) assert.ok(m.elbow * first.elbow < -.12);
+        last = j;
+      }
+    }
+  }
+  // High grips can put the virtual wrist on opposite sides of
+  // the angle cut as the fingers curl. Follow the real handle.
+  for (const swivel of [0, .2134]) {
+    const o = { view: 'front', scale: .92 }, origin = [216, 380];
+    const p = { ...POSE.stand, lean: -.1627, turn: .6228, reachK: 1.5866, armN: { ...POSE.stand.armN, across: true } };
+    const [x, y] = actor.joints(...origin, p, o).shoulderN;
+    const at = [x + 141.0827 * o.scale, y - 131.4181 * o.scale];
+    let prev;
+    for (let i = 0; i <= 60; i++) {
+      const q = pin(actor, origin, p, at, o, {
+        joint: 'grip', toward: [Math.cos(2.4875), Math.sin(2.4875)], wristLimit: 1.18, weight: i / 60, swivel,
+      });
+      const j = actor.joints(...origin, q, o);
+      assert.deepEqual(checkArms(j, prev), []);
+      if (i === 60) close(dist(j.grip, at), 0);
+      prev = j;
+    }
+  }
   // Two hands, one rigid prop. The handle in the art is on the near
   // edge, the socket is a moving centre. Body, wrists and panel rotate.
   for(const face of [-1,1]) {
@@ -1768,7 +1811,7 @@ if (project) {
       const {pose,opts,prop}=grasp(actor,origin,p,actor.toolbox,middle,o,{other,socket,angle:a,weight:w});
       const j=actor.joints(...origin,pose,opts);
       assert.ok(opts.holdBoth);
-      const held=grasp(actor,origin,p,actor.toolbox,prop,o,{other,weight:w});
+      const held=grasp(actor,origin,p,actor.toolbox,prop,o,{other,weight:w,swivel:.54*w,otherSwivel:.29*w});
       const hands=actor.joints(...origin,held.pose,held.opts);
       close(dist(hands.grip,j.grip),0);
       close(dist(hands.gripF,j.gripF),0);
@@ -2101,7 +2144,7 @@ if (project) {
     ['N', 1, .92, -41, 43, -.25],
     ['F', 1, .92, 11, 58, -.48],
     ['N', 1, 1.36, 89, 74, .21],
-  ]) for (const face of [-1, 1]) for (const pad of [true, id === 'F' ? -1 : 1]) {
+  ]) for (const face of [-1, 1]) for (const pad of [true, id === 'F' ? -1 : 1]) for (const swivel of [0, 1]) {
     const o = { view:'front', face, scale:.82 }, origin = [261,437];
     const sign = id === 'F' ? -face : face, joint = id === 'F' ? 'tipF' : 'tip';
     const base = {...POSE.stand, lean:.11, turn, reachK:k, reachKF:k};
@@ -2112,7 +2155,7 @@ if (project) {
       const w = 1 - Math.abs(i-120)/120, d = 2*Math.sin(i/20);
       const at = [sx + sign*dx*o.scale + d, sy + dy*o.scale + d];
       const edge = desk.follow(new Attachment(at,sign*(tilt+.007*d))).surface([.5,0]);
-      const pose = pin(actor,origin,base,edge,o,{weight:w,joint,pad});
+      const pose = pin(actor,origin,base,edge,o,{weight:w,joint,pad,swivel});
       const {joints:j,parts} = actor.guides(...origin,pose,o);
       const sleeve = parts.filter(v=>v.name.endsWith(id) && /arm|paw|finger|tip/.test(v.name));
       assert.deepEqual(desk.crossings(sleeve),[]);
