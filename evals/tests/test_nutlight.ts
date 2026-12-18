@@ -2090,6 +2090,35 @@ if (project) {
       prev=j;
     }
   }
+  // A high worktop hits the outside of the turning paw first.
+  // Pin towards and away from the body, over a moving, sloping
+  // plane. Keep the entire painted side clear through the release.
+  for (const [id, turn, k, dx, dy, tilt] of [
+    ['N', 0, 1.18, 68, 58, .32],
+    ['N', 1, .92, -41, 43, -.25],
+    ['F', 1, .92, 11, 58, -.48],
+    ['N', 1, 1.36, 89, 74, .21],
+  ]) for (const face of [-1, 1]) for (const pad of [true, id === 'F' ? -1 : 1]) {
+    const o = { view:'front', face, scale:.82 }, origin = [261,437];
+    const sign = id === 'F' ? -face : face, joint = id === 'F' ? 'tipF' : 'tip';
+    const base = {...POSE.stand, lean:.11, turn, reachK:k, reachKF:k};
+    const [sx,sy] = actor.joints(...origin, base, o)['shoulder'+id];
+    const desk = new Solid([-236,0],[236,26]);
+    let prev;
+    for(let i=0; i<=240; i++){
+      const w = 1 - Math.abs(i-120)/120, d = 2*Math.sin(i/20);
+      const at = [sx + sign*dx*o.scale + d, sy + dy*o.scale + d];
+      const edge = desk.follow(new Attachment(at,sign*(tilt+.007*d))).surface([.5,0]);
+      const pose = pin(actor,origin,base,edge,o,{weight:w,joint,pad});
+      const {joints:j,parts} = actor.guides(...origin,pose,o);
+      const sleeve = parts.filter(v=>v.name.endsWith(id) && /arm|paw|finger|tip/.test(v.name));
+      assert.deepEqual(desk.crossings(sleeve),[]);
+      assert.deepEqual(checkArms(j,prev),[]);
+      if(w===1) close(dist(j[joint],at),0);
+      if(prev) assert.ok(dist(j[joint],prev[joint])<10*o.scale);
+      prev=j;
+    }
+  }
   // A front-on arm swings toward the lens. When it reaches a wall
   // early it used to pop from a foreshortened pose to full length.
   // Check the whole curve in both facings, including the release.

@@ -594,7 +594,8 @@ export function pin(
     if (edge && weight >= 1 && (point[0] - at[0]) * axis[0] + (point[1] - at[1]) * axis[1] > tolerance * d)
       throw Error(joint + ' target is inside the support');
     const offset = ((point[0] - origin[0]) * axis[0] + (point[1] - origin[1]) * axis[1]) / (d * scale);
-    palm.guard = { nx, ny, offset, clearance: clearance === undefined ? undefined : clearance / scale };
+    const along = ((at[0] - origin[0]) * face * ny - (at[1] - origin[1]) * nx) / scale;
+    palm.guard = { nx, ny, offset, along, tangent: side, clearance: clearance === undefined ? undefined : clearance / scale };
     return result;
   }
   if (normal && !via && weight < 1) {

@@ -262,7 +262,7 @@ export interface Touch {
   /** Apply the target bend as the forearm turns into position. */
   follow?: boolean;
   /** Approach plane in the rig's axes. Installed by pin after posing. */
-  guard?: { nx: number; ny: number; offset: number; clearance?: number };
+  guard?: { nx: number; ny: number; offset: number; along?: number; tangent?: 1 | -1 | 0; clearance?: number };
 }
 
 /**
@@ -1428,12 +1428,12 @@ const hangRoom = (a2: number) => smootherstep(0, 1.51, Math.abs(lerpAng(0, a2 + 
  * shoulder made a raised paw turn inside out. `u1` replaces p1's upper arm (a
  * reach's, taken through its target's direction).
  */
-function armBetween(sh: Pt, p0: [Pt, Pt], p1: [Pt, Pt], t: number, m: number, u1?: number): [Pt, Pt] {
+function armBetween(sh: Pt, p0: [Pt, Pt], p1: [Pt, Pt], t: number, m: number, u1?: number, bend?: number): [Pt, Pt] {
   const ang = (p: Pt, q: Pt) => Math.atan2(m * (q[0] - p[0]), q[1] - p[1]);
   const from = (x: number, lo: number) => lo + ((((x - lo) % TAU) + TAU) % TAU);
   const len = (p: Pt, q: Pt) => Math.hypot(q[0] - p[0], q[1] - p[1]);
   const ua = from(ang(sh, p0[0]), -2.36), ub = u1 ?? from(ang(sh, p1[0]), -2.36);
-  const ba = from(ang(p0[0], p0[1]) - ua, -Math.PI), bb = from(ang(p1[0], p1[1]) - ub, -Math.PI);
+  const ba = from(ang(p0[0], p0[1]) - ua, -Math.PI), bb = bend ?? from(ang(p1[0], p1[1]) - ub, -Math.PI);
   const curl = smootherstep(1, 2.6, Math.abs(ua + ba - ub - bb)) * Math.sin(Math.PI * t) ** 2;
   const lift = smootherstep(.65, 2.26, Math.abs(ba - bb)) * curl;
   const u = lerp(ua, ub, t) + (u1 === undefined ? .3 : .11) * lift;
@@ -1555,36 +1555,109 @@ function turnPaw(arm: ArmSolved, touch: Touch) {
 }
 
 const frontElbow = 27.8;
-// A drawn forearm shortens as it swings toward us. Solving
-// again at full length to enforce clearance flips that elbow. Slide
-// the projected wrist along the plane, keeping the free hand angle.
-function guardArm(a: ArmSolved, touch: Touch, k: number, point = 0, sideView = false) {
-  const { nx, ny, offset, clearance } = touch.guard!;
-  const { sh, elbow, wrist, aPaw } = a;
+// An angled desk can hit the outside fingers before the middle one.
+// Project a small envelope of the hanging paw relative to its tip.
+// As the fingers turn flat, the pad and its swing take over instead.
+function handRoom(align: number, across: number, tip: number, size: number, pad: number) {
+  const finger = Math.max(6 * across, 16 * across - 4 * align, 23 * across - 10 * align, 26 * across - 18 * align);
+  return (1 - Math.abs(pad)) * Math.max(finger, 29 * size - tip);
+}
+
+// Keep the elbow open on the chosen side of the arm. In the frame
+// of the supporting edge, y is up. Given the two heights, solve for
+// the nearest forearm run that leaves a little air inside the bend.
+function elbowRoom(x: number, y: number, run: number, drop: number, pressure: number) {
+  const angle = Math.min(Math.PI - .4 - Math.atan2(y, Math.max(x, 1)), 3.02);
+  const low = drop * Math.cos(angle) / Math.max(.28, Math.sin(angle));
+  return lerp(run, roundedFloor(run, low, 8), pressure);
+}
+
+// A drawn forearm shortens as it swings toward us. Solving again
+// at full length to enforce clearance can flip the elbow. Move the
+// projected wrist along the plane and keep the free hand angle.
+function guardArm(arm: ArmSolved, touch: Touch, k: number, point = 0, sideView = false, out: 1 | -1 = 1) {
+  const { nx, ny, offset, clearance, along, tangent } = touch.guard!;
+  const { sh, elbow, wrist, aPaw } = arm;
   const gap = (p: Pt) => nx * p[0] + ny * p[1] - offset;
-  const align = -(nx * Math.cos(aPaw) + ny * Math.sin(aPaw));
-  const pad = touch.pad ?? 0;
-  const side = pad ? 28 * Math.abs(pad * Math.sin(aPaw - touch.angle)) : 0;
-  // A finger square to the wall needs much less room than the side
-  // of a turning hand. Pick it up from rest and ease it into contact.
-  const margin = touch.pad === undefined ? lerp(35, 6.5, smoothstep(0, .9, align)) : 35;
-  const room = clearance ?? (sideView ? PAD : margin * smoothstep(0, .19, touch.weight));
-  const stop = (1 - touch.weight) * room + side;
-  const d = stop - gap(wrist) + tipLength(point, touch) * align;
-  const move = roundedFloor(d, 0, stop * .5);
-  const e = gap(elbow), d0 = gap(sh), d1 = gap(wrist) + move;
-  // For a long correction keep the elbow between shoulder and
-  // wrist along this axis. The sleeve needs its own clearance.
-  const radius = (sideView ? SK.rEl + .44 : frontElbow * .98) * Math.sqrt(k);
-  const f = smoothstep(3, 56, move);
-  const follow = lerp(move * .53, (d0 + d1) * .5 - e, f);
+  const d0 = gap(sh), e = gap(elbow), free = gap(wrist);
+  const size = Math.sqrt(k), c = Math.cos(aPaw), s = Math.sin(aPaw);
+  const align = -(nx * c + ny * s), cross = nx * s - ny * c;
+  const tip = tipLength(point, touch) * align, pad = touch.pad ?? 0;
+  const rest = touch.pad !== undefined, desk = !sideView && rest;
+  const release = 1 - touch.weight;
+  // A finger square to a wall needs much less room than the side
+  // of a turning hand. Pick it up and ease it into contact.
+  const margin = rest ? clamp(.23 * d0, 7, 35) : lerp(35, 6.5, smoothstep(0, .9, align));
+  const room = clearance ?? (sideView ? PAD : margin * smoothstep(0, rest ? .32 : .19, touch.weight));
+  let stop = release * room;
+  if (desk) {
+    const loose = handRoom(align, Math.abs(cross) * (out < 0 ? 1.13 : 1), tip, size, pad);
+    stop = roundedFloor(stop, loose, Math.min(4, loose * .3));
+  }
+  if (pad) stop += 28 * Math.abs(pad * Math.sin(aPaw - touch.angle));
+  const move = roundedFloor(stop - free + tip, 0, stop * .5);
+  const d1 = free + move;
+  // Keep the elbow between shoulder and wrist for a long correction.
+  // Include the thick return on the sleeve when the wrist hangs.
+  const tuck = desk ? 6 * smootherstep(.55, .7, arm.hang) : 0;
+  const radius = (sideView ? SK.rEl + .44 : frontElbow * .98) * size + tuck;
+  const follow = lerp(move * .53, (d0 + d1) * .5 - e, smoothstep(3, 56, move));
   // A plane cutting the shoulder leaves no bend that can clear it.
   // Ease out here so rehearsal shows the collision without a flip.
   const roomBelow = sideView ? smoothstep(radius - 4, radius + 3.25, d0) : 1;
-  const lift = roundedFloor(follow, radius - e, 2) * roomBelow;
+  let lift = roundedFloor(follow, radius - e, 2) * roomBelow;
   if (!(move || lift)) return;
-  let slide = 0;
-  if (sideView) {
+  let slide = 0, lead = 0;
+  if (desk) {
+    const upper = SK.upper * k, fore = SK.fore * k;
+    const rise = e - free, height = d1 + .23 * fore + .5 * rise - e;
+    lift = lerp(lift, roundedFloor(lift, height, 6), smoothstep(0, .49 * fore, move));
+
+    // Work along the edge, positive back towards the heel of the
+    // palm. Choose the elbow's side from the mark, even at rest.
+    const dir = tangent || -out, tx = ny * dir, ty = -nx * dir;
+    const u = (elbow[0] - sh[0]) * tx + (elbow[1] - sh[1]) * ty;
+    const w = (wrist[0] - sh[0]) * tx + (wrist[1] - sh[1]) * ty;
+    const ahead = -dir * ((along ?? 0) - ny * sh[0] + nx * sh[1]) - PAD;
+    const far = dir === out ? smoothstep(.27, 1.12, ahead / upper) : 0;
+    // As the hand opens out, make space for the elbow to swing
+    // under the shoulder, then let the shoulder settle again.
+    const swing = dir === out ? lerp(1, 4 * far * (1 - far), smoothstep(.17, .56, touch.weight)) : 0;
+    const high = roundedFloor(d1 + (.25 + .4 * swing) * upper, 1.42 * radius, 6);
+    const raise = softLimit(roundedFloor(high - d0, 0, 4), (.7 + .84 * swing) * radius, .7);
+    const shrug = raise * smoothstep(0, radius, move + Math.abs(lift));
+    sh[0] += nx * shrug;
+    sh[1] += ny * shrug;
+    const under = Math.max(radius, d0 + shrug - .25 * upper, e);
+    lift = lerp(lift, Math.min(lift, under - e), swing);
+
+    // Bound the remaining run by the unprojected lengths or the
+    // original pose if it already allows a little stretch.
+    const y = e + lift - d0 - shrug, drop = e + lift - d1;
+    const reach = Math.max(upper, Math.hypot(u, e - d0));
+    const cap = Math.sqrt(Math.max(.0001, reach * reach - y * y));
+    const span = Math.sqrt(Math.max(.0001, fore * fore - drop * drop, (w - u) ** 2 + rise * rise - drop * drop));
+    const avoid = smoothstep(0, .45 * reach, move + Math.min(.5 * lift, release * reach));
+    const turn = avoid * smoothstep(-.6 * reach, .08 * reach, y);
+    const low = .32 * reach;
+    const nearX = clamp(lerp(u, roundedFloor(u, low, 7), turn), -cap, cap);
+    const ex = far ? lerp(nearX, clamp(-lerp(-u, roundedFloor(-u, low, 7), turn), -cap, cap), far) : nearX;
+    const hinge = turn * smoothstep(0, 16, drop);
+    let run = elbowRoom(ex, y, w - ex, drop, hinge);
+    if (far) run = lerp(run, -elbowRoom(-ex, y, ex - w, drop, hinge), far);
+
+    // As the pad rolls onto the surface, the hand and forearm
+    // briefly meet at a right angle. Slide the wrist instead of
+    // letting it fold back further. Release both limits at the mark.
+    const forward = dir * cross;
+    if (forward > .12 && align > 0 && drop > 0) {
+      const press = smoothstep(0, 5, move) * smoothstep(.12, .39, forward) * smoothstep(0, .42, align) * smoothstep(0, 14, drop);
+      run = lerp(run, -roundedFloor(-run, -drop * align / forward, 6), press);
+    }
+    const fx = lerp(run, clamp(run, -span, span), smoothstep(0, .06, release));
+    slide = -dir * (ex - u);
+    lead = -dir * (ex + fx - w);
+  } else if (sideView) {
     // In a close reach the elbow swings towards us. Keep a bend
     // by sharing the foreshortening between both halves of the arm.
     const dx = (sh[0] + wrist[0]) * .5 - elbow[0], dy = (sh[1] + wrist[1]) * .5 - elbow[1];
@@ -1596,10 +1669,10 @@ function guardArm(a: ArmSolved, touch: Touch, k: number, point = 0, sideView = f
     const width = Math.sqrt(Math.max(0, length * length - h * h));
     slide = roundedFloor(slide, span - width, Math.min(.35, move + Math.abs(lift)));
   }
-  a.elbow = [elbow[0] + lift * nx - slide * ny, elbow[1] + lift * ny + slide * nx];
-  a.wrist = [wrist[0] + move * nx, wrist[1] + move * ny];
-  a.a1 = Math.atan2(a.elbow[1] - sh[1], a.elbow[0] - sh[0]);
-  a.a2 = Math.atan2(a.wrist[1] - a.elbow[1], a.wrist[0] - a.elbow[0]);
+  arm.elbow = [elbow[0] + lift * nx - slide * ny, elbow[1] + lift * ny + slide * nx];
+  arm.wrist = [wrist[0] + move * nx - lead * ny, wrist[1] + move * ny + lead * nx];
+  arm.a1 = Math.atan2(arm.elbow[1] - sh[1], arm.elbow[0] - sh[0]);
+  arm.a2 = Math.atan2(arm.wrist[1] - arm.elbow[1], arm.wrist[0] - arm.elbow[0]);
 }
 const grip = (a: ArmSolved, turned = false): Pt => {
   const angle = turned ? a.aPaw : a.a2;
@@ -4830,7 +4903,7 @@ export class Squirrel {
         const from = (x: number, lo: number) => lo + ((((x - lo) % TAU) + TAU) % TAU);
         const cut = front ? -2.36 : -0.65, uB = B.u + from(B.base, cut) - B.base;
         let el: Pt, wr: Pt;
-        if (front) [el, wr] = armBetween(sh, [A.elbow, A.wrist], [B.elbow, B.wrist], w, m, uB);
+        if (front) [el, wr] = armBetween(sh, [A.elbow, A.wrist], [B.elbow, B.wrist], w, m, uB, B.bend);
         else {
           const u = lerp(a.sh + lean, uB, w), v = u + lerp(a.el, B.bend, w);
           el = addP(sh, [Math.sin(u) * L1, Math.cos(u) * L1]); wr = addP(el, [Math.sin(v) * L2, Math.cos(v) * L2]);
@@ -4948,7 +5021,7 @@ export class Squirrel {
     if (p.touchN) armN.aPaw = turnPaw(armN, p.touchN);
     if (p.touchF) armF.aPaw = turnPaw(armF, p.touchF);
     if (p.touchN?.guard) guardArm(armN, p.touchN, rk, p.pointN, !front);
-    if (p.touchF?.guard) guardArm(armF, p.touchF, rkF, p.pointF, !front);
+    if (p.touchF?.guard) guardArm(armF, p.touchF, rkF, p.pointF, !front, -1);
     const hipN = onSeat(front ? SKF.hipN : SK.hipN), hipF = onSeat(front ? SKF.hipF : SK.hipF);
     const leg = (hip: Pt, th: number, foot: number, step: number, near: boolean, plant?: Pt | null) => {
       // (a planted foot, the pose's plantN / plantF: the leg turns to it and gives along its length, k)

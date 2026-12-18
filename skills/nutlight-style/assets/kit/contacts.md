@@ -81,8 +81,12 @@ function spatial(actor: N.Squirrel, card: N.Cutout, button: N.Support, t: number
   From the front, start clear of the surface and give `pin` the whole rise and release.
   Turn out the index with `pointN:smootherstep(.18,.88,weight)` or `pointF` as you reach.
   A broad hand gets extra room while turning. Set `clearance` in drawing units to choose
-  the gap yourself. It closes with the remaining weight.
-  `pad:true` rests the middle fingertip on the edge. `pad:1` or `-1` picks the tangent.
+  the approach gap. It closes with the remaining weight.
+  `pad:true` rests the middle fingertip on the edge, with the fingers turned inward
+  in the front view. `pad:1` or `-1` picks the tangent in the actor's coordinates.
+  From the front the shoulder rises as needed and the wrist slides along the surface
+  while turning. The fingers and folded sleeve still need room at zero weight.
+  Keep calling `pin` there while the arm rests against the surface.
   With the finger tucked (`pointN:0`), take `armN.curl` from 0 to 1 to bring the other
   two fingers down around the mark. The middle finger stays put, even on a moving edge.
   Use `pointF` and `armF.curl` for the other paw.
