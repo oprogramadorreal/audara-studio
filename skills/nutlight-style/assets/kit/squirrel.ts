@@ -5719,7 +5719,7 @@ export class Squirrel {
     /** how strongly the sources reach a world point (0..1): the counter rim gives way to them there */
     const srcAt = (X: number, Y: number) => Math.max(0, ...srcNear(X, Y).map((n) => n.w));
     const base = { depth: o.depth, haze: o.haze, screen: o.screen, clip: o.clip, flat, rimWidth: rimW, sources, matte: true };
-    const mul = (t: [number, number, number]): Col => (tint ? (Array.isArray(tint) ? [t[0] * tint[0]!, t[1] * tint[1]!, t[2] * tint[2]!] : mulHex(tint, t)) : t);
+    const mul = (t: RGB): RGB => tint ? mulCol(tint, t) : t;
     // where a back light can't reach the head and the ears: where they lie over the tail's plume (a circle: its centre
     // and radius under the tail's sway and curl, on screen), so their counter rim is kept outside it. A scene's own
     // clip wins: then only the tail takes the counter rim.
@@ -6171,8 +6171,7 @@ type PutFn = (a: Art | undefined, q: Pt, rot: number, o2?: { sx?: number; sy?: n
 type EyeLight = (c: C2, iris: Pt, dx: number, dy: number) => void;
 const BLACK: RGB = [0, 0, 0];
 /** a colour (hex or linear) times a linear multiply */
-const mulCol = (c: Col, t: RGB): RGB => (Array.isArray(c) ? [c[0] * t[0], c[1] * t[1], c[2] * t[2]] : mulHex(c, t));
-function mulHex(h: string, t: [number, number, number]): [number, number, number] {
-  const n = parseInt(h.replace('#', ''), 16), s2l = (v: number) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
-  return [s2l(((n >> 16) & 255) / 255) * t[0], s2l(((n >> 8) & 255) / 255) * t[1], s2l((n & 255) / 255) * t[2]];
+function mulCol(c: Col, t: RGB): RGB {
+  const v = lin(c);
+  return [v[0] * t[0], v[1] * t[1], v[2] * t[2]];
 }

@@ -12,14 +12,18 @@ export type Col = string | RGB;
 // ---- colour maths ----
 const s2l = (s: number) => (s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4));
 const l2s = (l: number) => (l <= 0.0031308 ? 12.92 * l : 1.055 * Math.pow(l, 1 / 2.4) - 0.055);
+const BYTE_LINEAR = Array.from({ length: 256 }, (_, i) => s2l(i / 255));
 const LIN_CACHE = new Map<string, RGB>();
 /** '#rrggbb' → linear RGB (cached). A triplet passes through. */
 export function lin(c: Col): RGB {
   if (typeof c !== 'string') return c;
   let v = LIN_CACHE.get(c);
   if (!v) {
-    const n = parseInt(c.replace('#', ''), 16);
-    v = [s2l(((n >> 16) & 255) / 255), s2l(((n >> 8) & 255) / 255), s2l((n & 255) / 255)];
+    // A tint mixed at every sample can visit hundreds of thousands
+    // of colours in one video. Keep a small working set.
+    if (LIN_CACHE.size >= 4096) LIN_CACHE.clear();
+    const n = parseInt(c[0] === '#' ? c.slice(1) : c, 16);
+    v = [BYTE_LINEAR[(n >> 16) & 255]!, BYTE_LINEAR[(n >> 8) & 255]!, BYTE_LINEAR[n & 255]!];
     LIN_CACHE.set(c, v);
   }
   return v;
@@ -27,8 +31,9 @@ export function lin(c: Col): RGB {
 /** Linear RGB (0..1) → '#rrggbb'. */
 export function hex(c: Col): string {
   if (typeof c === 'string') return c;
-  const b = (x: number) => Math.round(clamp(l2s(clamp(x)), 0, 1) * 255).toString(16).padStart(2, '0');
-  return `#${b(c[0])}${b(c[1])}${b(c[2])}`;
+  const b = (x: number) => Math.round(clamp(l2s(clamp(x)), 0, 1) * 255);
+  const rgb = 0x1000000 | (b(c[0]) << 16) | (b(c[1]) << 8) | b(c[2]);
+  return '#' + rgb.toString(16).slice(1);
 }
 /** CSS rgba() of a colour at alpha a (Canvas2D). */
 export function css(c: Col, a = 1): string {

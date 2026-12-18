@@ -53,7 +53,7 @@ const { spriteSpace } = await import(path.join(dir, 'kit/bend.ts'));
 const { armOf, measureArm, checkArms, limbKnots, profile, smoothOutline, outlinePart, ovalKnots, limbBounds, paceGesture, Strand } = await import(path.join(dir, 'kit/limb.ts'));
 const { lightBank, charLight, rig, relight, mixRig } = await import(path.join(dir, 'kit/light.ts'));
 const { strike, sweep, travel, cameraTrack, compareAt, Flight, Path, follow, cam, wave } = await import(path.join(dir, 'kit/motion.ts'));
-const { mixPost, lin } = await import(path.join(dir, 'kit/color.ts'));
+const { mixPost, lin, hex } = await import(path.join(dir, 'kit/color.ts'));
 const close = (actual: number, expected: number, tol = 1e-6) =>
   assert.ok(Math.abs(actual - expected) < tol, `${actual} != ${expected}`);
 
@@ -1118,6 +1118,18 @@ for (const face of [-1, 1]) {
     }
     last = tip;
   }
+}
+
+// Drive a lighting change through several windows of mixed colours.
+// Reopening the original shades still gives the same RGB triplets.
+{
+  const first = lin('#030ef0');
+  for (let i = 0; i < 12000; i++) {
+    const key = '#' + ((i * 65537) & 0xffffff).toString(16).padStart(6, '0');
+    assert.equal(hex(lin(key)), key);
+  }
+  assert.deepEqual(lin('#030ef0'), first);
+  assert.equal(hex([-.02, 1.6, 0]), '#00ff00');
 }
 
 // A custom setting changes both painter and shader colours coherently,
