@@ -1889,6 +1889,24 @@ try {
     canvas.width = canvas.height = 90;
     const c = canvas.getContext('2d', { willReadFrequently: true })!;
     const fur = { ...FUR.amber, glint: '#ff00ff' };
+    function visible(face, side, scale = 1) {
+      const [x, y] = face[side];
+      c.resetTransform();
+      c.clearRect(0, 0, 90, 90);
+      c.setTransform(scale, 0, 0, scale, 45 - scale * x, 45 - scale * y);
+      c.save();
+      c.clip(face.outline);
+      face.eyes(c);
+      // The nose catches the same light and can cover the far eye.
+      c.globalCompositeOperation = 'destination-out';
+      c.fill(face.nose);
+      c.restore();
+      const ink = c.getImageData(0, 0, 90, 90).data;
+      let dots = 0;
+      for (let i = 0; i < ink.length; i += 4)
+        if (ink[i]! > 190 && ink[i + 1]! < 80 && ink[i + 2]! > 190 && ink[i + 3]! > 120) dots++;
+      return dots;
+    }
     for (const angle of [0, 18, 42, 55, 90])
       for (const side of ['near', 'far'] as const) {
         if (side === 'far' && angle > 42) continue;
@@ -1897,18 +1915,22 @@ try {
             for (const lookX of [-1, -0.5, 0, 0.5, 1]) {
               const yaw = ((angle - 42) * Math.PI) / 180;
               const face = faceInk(fur, { ...POSE.stand, eye, turn: 1, yaw, expr: { lookX, lookY } });
-              const [x, y] = face[side];
-              c.resetTransform();
-              c.clearRect(0, 0, 90, 90);
-              c.translate(45 - x, 45 - y);
-              face.eyes(c);
-              const ink = c.getImageData(0, 0, 90, 90).data;
-              let dots = 0;
-              for (let i = 0; i < ink.length; i += 4)
-                if (ink[i]! > 190 && ink[i + 1]! < 80 && ink[i + 2]! > 190 && ink[i + 3]! > 120) dots++;
+              const dots = visible(face, side);
               if (eye ? dots < 2 : dots) return { angle, side, eye, lookX, lookY, dots };
             }
       }
+    // Follow the far eye all the way behind the bridge. Allow a
+    // few antialiased pixels at the edge as the reflection leaves.
+    for (const lookY of [-.64, 0, .91]) {
+      let hidden = false;
+      for (let angle = 36; angle <= 72; angle += .5) {
+        const face = faceInk(fur, { ...POSE.stand, turn: 0, yaw: angle * Math.PI / 180, expr: { lookY } });
+        const dots = visible(face, 'far', 2);
+        if ((angle <= 47 && dots < 2) || (hidden && dots > 4) || (angle >= 67 && dots))
+          return { angle, lookY, dots, hidden };
+        if (dots < 2) hidden = true;
+      }
+    }
     return null;
   });
   assert.deepEqual(glints, null, 'catchlight should follow the open eye and disappear under the lid');

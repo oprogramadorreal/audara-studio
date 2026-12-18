@@ -1894,10 +1894,10 @@ function faceGeo(yawDeg: number, nod = 0): FaceGeo {
     const far = eye && phi > 0 ? smootherstep(12, 45, yawDeg) : 0;
     // Let the contour hide the far socket. Keep its ink opaque
     // until only a sliver reaches around the bridge.
-    const sx = lerp(eye && phi > 0 ? Math.max(.245, fs(phi) - .215 * far) : fs(phi), .9, profile) * reveal;
+    const sx = lerp(eye && phi > 0 ? Math.max(.213, fs(phi) - .249 * far) : fs(phi), .9, profile) * reveal;
     const rise = eye ? (phi < 0 ? .86 : .61) * fwd * pc : 0;
     return {
-      x: x + 6.2 * far, y: y + drop * (1 - .18 * far) + 6.77 * far - rise,
+      x: x + 8.68 * far, y: y + drop * (1 - .18 * far) + 6.77 * far - rise,
       sx, sy: .84 - .07 * far + .16 * smootherstep(.4, .68, sx) + .08 * profile,
       vis: eye ? smootherstep(.06, .48, reveal) : vis(phi), inner: eye ? (phi < 0 ? 1 : -1) : noseX >= x ? 1 : -1,
     };
@@ -2215,7 +2215,7 @@ function nosePath(G: FaceGeo) {
  * A union of a chin and three separate ovals left little corners here. */
 function lowerFace(G: FaceGeo) {
   const p = G.ps, e = G.eyes[0]!, turn = smootherstep(.02, .78, p);
-  const left = lerp(-71, e.x - 21.8, turn), right = 71 + p * (46 + G.fwd);
+  const left = lerp(-71, e.x - 16, turn), right = 71 + p * (46 + G.fwd);
   const x = G.nose.x - 11 * p, y = G.nose.y - 9.5 + 7.4 * turn;
   const path = new Path2D();
   path.moveTo(x, y);
@@ -2351,7 +2351,7 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
   const sweep = smootherstep(.16, .62, ps);
   // A full cream marking wraps under the cheek to meet the chin.
   const marking = clamp(creamCheeks), full = smootherstep(.72, 1, marking);
-  const cx = L.cheekN[0] - 16 - 7 * full;
+  const cx = L.cheekN[0] - 8 - 10 * full;
   if (sweep) {
     c.save();
     const l = L.cheekN;
@@ -2365,12 +2365,12 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
 
     const cheek = new Path2D();
     cheek.moveTo(G.nose.x, -39);
-    cheek.bezierCurveTo(eyes[0]!.x + 19, -72 + G.drop, cx + 46, -86 + .31 * G.drop, cx + 16, -79);
-    cheek.quadraticCurveTo(cx + 2, -78, cx - 1 - 3 * full, -71);
-    cheek.quadraticCurveTo(cx + 4, -70, cx + 9, -69);
-    cheek.quadraticCurveTo(cx - 2, -68, cx - 5, -56);
-    cheek.quadraticCurveTo(cx - 1, -60, cx + 1, -58);
-    cheek.bezierCurveTo(cx - 7, -27, cx + 22, -8 + 13 * full, 19, -6 + 13 * full);
+    cheek.bezierCurveTo(eyes[0]!.x + 19, -72 + G.drop, cx + 46, -86 + .31 * G.drop, cx + 16, -81.3);
+    cheek.quadraticCurveTo(cx + 2, -79, cx - 1 - 2 * full, -72);
+    cheek.quadraticCurveTo(cx + 3, -72.5, cx + 6, -71);
+    cheek.quadraticCurveTo(cx - 1, -69, cx - 3, -61);
+    cheek.quadraticCurveTo(cx - 1, -63, cx + 1, -62);
+    cheek.bezierCurveTo(cx - 6, -24, cx + 36, -5 + 9 * full, 19, -11 + 16 * full);
     cheek.quadraticCurveTo(G.nose.x, -6 + 8 * full, G.nose.x, -39);
     c.save(); c.clip(cheek); c.globalAlpha *= sweep * lerp(.1, .945 + .055 * full, clamp(marking / .72));
     const wrap = Math.max(smootherstep(.75, .97, ps), full);
@@ -2490,7 +2490,7 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
     gradE(c, G.nose.x - 17 * ps, -44, 78, 47,
       [[0, css(T.creamLit, lerp(.19,.49,sweep) * fade)], [1, css(T.creamLit, 0)]]);
   c.globalAlpha *= fade;
-  crescent(c, outside(lower), mixs(T.cream, T.creamPlane, .43 - .146 * sweep * full), 1.3 * ps, -6.35 - 1.25 * sweep);
+  crescent(c, outside(lower), mixs(T.cream, T.creamPlane, .43 - .146 * sweep * full), 1.3 * ps, -4.92 - 1.25 * sweep);
   c.restore();
   c.restore();
   return head;
@@ -2540,11 +2540,11 @@ function paintEyesAt(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, glas
     // The lower lid lies against a rising cheek. As the head turns the
     // inside corner touches that cheek before the outside of the eye.
     const low = (4 * bottom - corner) / 3;
-    const tilt = inner * (1 - shut) * (1.57 + 2.6 * turnEye);
+    const tilt = inner * (1 - shut) * (3.33 + 1.47 * turnEye);
     socket.bezierCurveTo(w - 8 * tucked, low - tilt - 4.7 * tucked, -w, low + tilt - 6.53 * tucked, -w, corner + slant);
     if (shut < 0.998 && top < bottom) {
       c.save(); c.clip(socket);
-      gradL(c, 0, top, 0, bottom, [[0, mixs(f.scleraShade, f.iris, .08)], [.251, mixs(f.sclera, f.scleraShade, .15 + .57 * down)], [.44, mixs(f.sclera, f.scleraShade, .47 * down)], [1, f.sclera]]);
+      gradL(c, 0, top, 0, bottom, [[0, mixs(f.scleraShade, f.iris, .18)], [.251, mixs(f.sclera, f.scleraShade, .15 + .57 * down)], [.44, mixs(f.sclera, f.scleraShade, .47 * down)], [1, f.sclera]]);
       // Both eyes turn towards the same destination. On the full front
       // they meet just inside centre. At 42 degrees the white shows at
       // the temple, with the far iris still clear of the bridge.
@@ -2555,21 +2555,30 @@ function paintEyesAt(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, glas
       // the leading one. Keep convergence for a close mark.
       const drift = (.42 + .51 * (1 - turnEye) * (2 - Math.abs(gaze))) * gaze * gaze;
       const raw = lerp(forward * (1 - drift) + 16 * gaze, inner * (15 - 3 * cheek), clamp(ex.converge ?? 0));
-      const dy = 2.32 + 2.55 * turnEye + (13 - 1.1 * down) * clamp(ex.lookY, -1, 1);
+      const dy = 1.69 + 2.7 * turnEye + (13 - 1.6 * down) * clamp(ex.lookY, -1, 1);
       const dx = softLimit(raw, 19.73 - .0126 * (dy - 1.6) ** 2, .714);
       // Keep the far iris legible as the socket narrows.
       const irisX = 24.51 + (j ? 5.69 : -2.99) * turnEye + 1.12 * tucked;
       const irisY = 25.32 + 2.71 * tucked + (j ? 1.7 * turnEye : 0);
       c.save(); c.clip(ell(dx, dy, irisX, irisY));
-      gradL(c, dx, dy - 24, dx, dy + 26, [[0, f.eye], [.69, f.iris], [.86, mixs(f.irisRing, f.shade, .21)], [1, f.irisRing]]);
+      // Centre the reflected colour above the iris. The lower
+      // crescent travels with the gaze and narrows at the lid.
+      const ring = c.createRadialGradient(dx, dy - 7, 6, dx, dy - 7, irisY + 7);
+      ring.addColorStop(0, f.eye);
+      ring.addColorStop(.58, f.iris);
+      ring.addColorStop(.83, f.irisRing);
+      ring.addColorStop(.91, mixs(f.irisRing, f.shade, .19));
+      ring.addColorStop(1, mixs(f.eye, f.iris, .41));
+      c.fillStyle = ring;
+      c.fillRect(-32, -40, 64, 80);
       c.fillStyle = mixs(f.eye, '#000000', .5 + .31 * turnEye);
-      c.fill(ell(dx + (2.43 - .78 * turnEye + 1.31 * tucked) * inner, dy - 2.48 + 4.27 * down, 18.26 + (j ? 6.63 : -2.11) * turnEye, 19.39 + (j ? 1.41 : -1.23) * turnEye));
+      c.fill(ell(dx + (2.43 - .78 * turnEye + 1.31 * tucked) * inner, dy - 2.7 + 2.01 * down, 17.6 + (j ? 7.36 : -2.14) * turnEye, 18.63 + (j ? 1.85 : -1.14) * turnEye));
       catchlight?.(c, [e.x + dx * rx / 29, e.y + dy * ry / 32], dx, dy);
       // The cornea turns less than the iris. Let the light roll
       // in from the corner without pulling it along with a blink.
-      const gy = dy - 15.49 + 6.19 * smootherstep(5, -10, dy);
+      const gy = dy - 16.31 + 7.01 * smootherstep(5, -10, dy);
       const gleam = j ? 0 : down * smootherstep(-4, 16, dx);
-      const gx = dx + 9.17 - turnEye * (j ? 2.3 + .097 * dx : 5.62 + .17 * dx) - 9.24 * gleam;
+      const gx = dx + 8.13 - turnEye * (j ? 1.72 + .097 * dx : 4.22 + .17 * dx) - 9.19 * gleam;
       const glint = softLimit(gx, (j ? 21.5 : 22.5) - .0215 * (gy + 1) ** 2, .8);
       // A glint at the corner of four blocks can lose all four votes.
       // Keep the light inside the iris as the lids close over it.
@@ -2659,13 +2668,13 @@ function paintMouthAt(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, lin
   // need an extra half step to read as two separate curves.
   const bow = Math.min(7, .65 * cell) * (1 - turnEye) * (1 - open) * (1 - flat) * (1 - round)
     * (1 - ex.wavy) * smootherstep(-.48, 0, smile);
-  const rise = (5.47 + 4 * smile - 4 * flat - 6 * Math.max(0, -smile) - 10 * ex.wavy) * (1 - round) + .48 * bow;
+  const rise = (4.39 + 4 * smile - 4 * flat - 6 * Math.max(0, -smile) - 10 * ex.wavy) * (1 - round) + .48 * bow;
   const centre = lerp(0, 8.55, turn) * (1 - round) - round * (1 + 12 * open);
-  const arc = (7.4 - .78 * turn - 12 * Math.max(0, -smile)) * (1 - flat) * (1 - ex.wavy) * (1 - round) * (1 - open) + bow;
+  const arc = (6.01 + .63 * turn - 12 * Math.max(0, -smile)) * (1 - flat) * (1 - ex.wavy) * (1 - round) * (1 - open) + bow;
   const cornerLift = turnEye * (1 - flat) * (1 - round) * (1 - ex.wavy) * (1 + Math.min(0, smile));
   const endN = -rise - (3.64 + 3.01 * open) * cornerLift + 1.8 * ex.asym;
-  const endF = lerp(-rise * (1 - turn), centre + .84 - rise * .09, turnEye * (1 - open) * (1 - round)) - 1.8 * ex.asym;
-  const short = far * (1 - .193 * cornerLift * (1 - open));
+  const endF = lerp(-rise * (1 - turn), centre + .31 - rise * .32, turnEye * (1 - open) * (1 - round)) - 1.8 * ex.asym;
+  const short = far * (1 - .31 * cornerLift * (1 - open));
   const rx = (lerp(short, near, round) + 2 * side * (1 - round)) * (1 - .82 * side * (1 - round) * (1 - open));
   // Open the lips inside the available cheek. The muzzle
   // foreshortens as it turns away and the nose leads a nod.
@@ -5225,6 +5234,11 @@ function paintFace(c: C2, f: FurPalette, G: FaceGeo, p: SqPose, ex: Expr, crown:
   c.save(); c.clip(nosePath(G));
   gradL(c, 0, N.y - 9, 0, N.y + 9, [[0, mixs(f.nose, f.deep, .14)], [.34, f.nose], [1, mixs(f.nose, f.eye, .41)]]);
   c.fillStyle = mixs(f.nose, f.deep, .418); c.fill(ell(N.x - 1, N.y - 8.6, 13 * k, 5.42));
+  if (ps) {
+    c.fillStyle = css(f.eye, .49 * ps);
+    c.fill(ell(N.x - 10 * k, N.y + .2, 2.2 * k, .84, -.49));
+    c.fill(ell(N.x + (10 - 6 * ps) * k, N.y + .2, 1.7 * k, .81, .54));
+  }
   c.fillStyle = mixs(f.glint, f.light, .82 * ps);
   c.fill(ell(N.x + lerp(-6.8, 5.8, smootherstep(.18,.62,ps)) * k, N.y - 5.1, 3.33 * k, 1.38 + .34 * ps, .28 - .81 * ps));
   c.restore();
