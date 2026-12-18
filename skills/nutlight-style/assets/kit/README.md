@@ -347,8 +347,8 @@ c.restore()
   prop and both grips together to clear the jaw. A sloping edge also takes a local outward
   `normal`. The default `gap` is four actor units. For a fixed prop, check
   `actor.faceGap(x, y, pose, prop.edge(point, normal), opts)` during rehearsal instead. It measures
-  clearance from the extended line in stage units. Negative flags a possible overlap. Check
-  the ears, fur tips and accessories separately.
+  clearance from the extended line in stage units, including the nose and cheek tips.
+  A negative value flags a possible overlap. Check ears, forelock and accessories separately.
 - `sq.reach(x, y, wx, wy, o, 'N' | 'F', pose)` targets the **middle** of the paw. Put its `pt` in
   `reachN` or `reachF`. If it misses (too far or too close to the shoulder), move the character
   (`sq.standFor(wx, wy, groundY, o, pose)` for the near paw). `sq.pointAt(…)` returns a raw target for one pose.

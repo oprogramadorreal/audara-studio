@@ -1531,8 +1531,8 @@ try {
     return n;
   });
   console.log({ faces });
-  // The analytic test uses supporting lines on the ellipses, so
-  // also compare to the smoothed curve actually painted for a face.
+  // Compare the analytic support with the actual paint. A vertical
+  // surface used to cut through the cheek tips and the nose in profile.
   const jaws = await page.evaluate(async () => {
     const N = await import('/src/nutlight/index.ts');
     const actor = new N.Squirrel(N.CAST.tan, { height: 360 });
@@ -1550,15 +1550,15 @@ try {
           const p = { ...N.POSE.stand, yaw: (yaw * Math.PI) / 180, turn: 0, head: Math.sin(yaw) * 0.45, nod };
           const { neck, head } = actor.joints(0, 0, p, o);
           const theta = Math.atan2(face * (head[0] - neck[0]), neck[1] - head[1]);
-          const outline = N.faceInk(N.CAST.tan.fur, p).outline;
-          for (const a of [-0.45, -0.18, 0, 0.18, 0.45]) {
+          const ink = N.faceInk(N.CAST.tan.fur, p);
+          for (const a of [-Math.PI / 2, -1.3, -0.45, -0.18, 0, 0.18, 0.45, 1.3, Math.PI / 2]) {
             const gap = actor.faceGap(0, 0, p, { point: neck, normal: [Math.sin(a), -Math.cos(a)] }, o);
             c.resetTransform();
             c.clearRect(0, 0, sheet.width, sheet.height);
             c.translate(438, 48 + gap * 2);
             c.rotate(face * theta - a);
             c.scale(2 * o.scale * actor.headK * face, 2 * o.scale * actor.headK);
-            c.fill(outline);
+            ink.head(c, { forelock: false });
             const im = c.getImageData(0, 0, sheet.width, sheet.height).data;
             let i = im.length - 1;
             while (i > 0 && im[i] < 128) i -= 4;
@@ -1572,7 +1572,7 @@ try {
     return { count, min, max };
   });
   console.log({ jaws });
-  assert.ok(jaws.min >= -0.5 && jaws.max < 8, 'chin clearance disagrees with artwork');
+  assert.ok(jaws.min >= -0.5 && jaws.max < 8, 'face clearance disagrees with artwork');
   // Now use the engine's actual alpha at the floor and contact.
   const probe = await page.evaluate(async () => {
     const { WebGLRenderer, DataUtils } = await import('/@id/three');

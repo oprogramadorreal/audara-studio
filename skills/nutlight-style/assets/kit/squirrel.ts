@@ -1909,16 +1909,26 @@ function forelock(x: number, y: number, w: number): Path2D {
   p.addPath(fixedPath('M-22 14 Q-25 7 -22 -7 L-13 -1 Q-17 -10 -20 -13 Q-12 -13 1 -6 L-1 -14 Q18 -6 22 4 Q23 16 10 20 L.5 32 Q-4 21 -13 18 Z'), new DOMMatrix([w, 0, 0, w, x, y]));
   return p;
 }
+// The near tips can pass the temple on a turn. Keep their ends in
+// one place for the painter, the line clearance and the body guides.
+const CHEEK_TIPS = ([[-.16, 5.5], [.058, 3.4]] as const).map(([angle, length]) => ({
+  co: Math.cos(angle), si: Math.sin(angle), length,
+}));
+type Tip = (x: number, y: number, co: number, si: number) => void;
+function cheekTips([cx,cy,rx,ry]: Lobe, side: 1 | -1, ps: number, visit: Tip) {
+  const amount = side < 0 ? .75 + .25 * ps : .75 * (1 - smootherstep(0, .38, ps));
+  if (amount > 0) for (const { co, si, length } of CHEEK_TIPS) {
+    const reach = (length + 4) * amount - 4;
+    visit(cx + side * (rx + reach) * co, cy + (ry + reach) * si, co, si);
+  }
+}
 /** Short tips at the widest part of each cheek. Each arc returns
  * inside its own bow when it disappears into the turning face.
  * Reverse the winding too when reflecting the other cheek. */
-function cheekBlades([cx,cy,rx,ry]: Lobe, side: 1 | -1, amount: number): Path2D[] {
-  if (!(amount > 0)) return [];
+function cheekBlades(lobe: Lobe, side: 1 | -1, ps: number): Path2D[] {
+  if (side > 0 && ps >= .38) return [];
   const curve = new Path2D();
-  for (const [angle, length] of [[-.16, 5.5], [.058, 3.4]] as const) {
-    const co = Math.cos(angle), si = Math.sin(angle);
-    const x = cx + side * (rx - 4 + (length + 4) * amount) * co;
-    const y = cy + (ry - 4 + (length + 4) * amount) * si;
+  cheekTips(lobe, side, ps, (x, y, co, si) => {
     const at = (u: number, v: number): Pt =>
       [x + side * (u * co - v * si), y + u * si + v * co];
     const hi = at(-20,-22), low = at(-20,-5);
@@ -1934,7 +1944,7 @@ function cheekBlades([cx,cy,rx,ry]: Lobe, side: 1 | -1, amount: number): Path2D[
       curve.quadraticCurveTo(...cut, x, y);
     }
     curve.closePath();
-  }
+  });
   return [curve];
 }
 // An even-odd fill outside this path is a crescent within the same
@@ -1957,7 +1967,7 @@ function headOutline(G: FaceGeo, crown = true, L = headLobes(G)): Path2D[] {
   const sk = L.skull;
   const pts = hullPts(sk[0], -70, [sk, L.cheekN, L.cheekF, L.jaw, L.muzzle], lerp(22, 16, G.ps));
   const [tx, ty] = lockRoot(G, sk);
-  return [smooth(pts, true, 0.5), ...cheekBlades(L.cheekN, -1, 0.75 + 0.25 * G.ps), ...cheekBlades(L.cheekF, 1, 0.75 * (1 - smootherstep(0, 0.38, G.ps))), ...(crown ? [forelock(tx, ty, lockSize(G.ps))] : [])];
+  return [smooth(pts, true, 0.5), ...cheekBlades(L.cheekN, -1, G.ps), ...cheekBlades(L.cheekF, 1, G.ps), ...(crown ? [forelock(tx, ty, lockSize(G.ps))] : [])];
 }
 /** What the head's painter needs of an eye: its place, its half-size as drawn there, how much of it shows. */
 interface EyeSpot { x: number; y: number; rx: number; ry: number; vis: number }
@@ -1992,9 +2002,13 @@ function patchPath(e: EyeSpot, inner: 1 | -1, ps: number): Path2D {
 const cheekLit = (e: EyeSpot, inner: 1 | -1) => ell(e.x - inner * 5, e.y + 0.62 * e.ry, e.rx + 9, e.ry + 3);
 /** The nose at G's yaw (reference 01: a rounded heart, deeper than a flat triangle, its point running into the
  * philtrum): turned, its near side stays whole and its far side shortens, never sheared (reference 02). */
-function nosePath(G: FaceGeo): Path2D {
+function noseSize(G: FaceGeo) {
   const profile = smootherstep(54, 90, G.yaw);
-  const N = G.nose, k = N.w / 31 * (1 - .09 * profile), far = lerp(1, 0.42, Math.pow(G.ps, 1.5));
+  const k = G.nose.w / 31 * (1 - .09 * profile);
+  return { profile, k, far: lerp(1, .42, G.ps ** 1.5) };
+}
+function nosePath(G: FaceGeo) {
+  const N = G.nose, { profile, k, far } = noseSize(G);
   const P = (x: number, y: number): Pt => [N.x + (x < 0 ? x : x * far) * k + (y > 8 ? 3 * G.ps * (1 - .8 * profile) : 0), N.y + y * (1 - .19 * profile)];
   return smooth([P(-15.5, -3.5), P(-9.5, -8), P(0, -8.9), P(9.5, -8), P(15.5, -3.5), P(10.4, 4.3), P(0, 9.5), P(-10.4, 4.3)], true, 0.62);
 }
@@ -5373,6 +5387,15 @@ export class Squirrel {
       const h = Math.max(0, k - Math.abs(r - extent));
       extent = Math.max(extent, r) + h * h / (4 * k);
     }
+    // The short fur tips and the nose can stand proud of the
+    // smoothed face. No need to inflate the whole skull for them.
+    const tip = (x: number, y: number) => { extent = Math.max(extent, x * u + y * v); };
+    if (u < 0) cheekTips(L.cheekN, -1, G.ps, tip);
+    else {
+      cheekTips(L.cheekF, 1, G.ps, tip);
+      const { k, far } = noseSize(G);
+      tip(G.nose.x + 15.5 * k * far, G.nose.y - 3.5);
+    }
     return nx * (x + s * face * R.neck[0] - point[0]) + ny * (y + s * R.neck[1] - point[1]) - s * this.headK * extent;
   }
 
@@ -5518,6 +5541,11 @@ export class Squirrel {
     lobe(L.cheekF);
     lobe(L.jaw);
     lobe(L.muzzle, 'muzzle');
+    const tip = (x: number, y: number) => add('head', this.headK, head.point([x,y]));
+    cheekTips(L.cheekN, -1, G.ps, tip);
+    cheekTips(L.cheekF, 1, G.ps, tip);
+    const nose = noseSize(G);
+    add('muzzle', 4 * this.headK, head.point([G.nose.x + 15.5 * nose.k * nose.far - 4, G.nose.y - 3.5]));
     if (!this.spec.tuft) {
       const [x,y] = lockRoot(G, L.skull);
       const s = lockSize(G.ps);
