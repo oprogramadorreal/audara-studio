@@ -332,7 +332,7 @@ export function overlaps(a: readonly BodyPart[], b: readonly BodyPart[], first?:
 export function checkHands(parts: readonly BodyPart[], layered = false, clearForearms: boolean | 'N' | 'F' = false) {
   const a = parts.filter((p) => /^(paw|finger|tip)N$/.test(p.name));
   const b = parts.filter((p) => /^(paw|finger|tip)F$/.test(p.name));
-  const face = parts.filter((p) => p.name === 'head' || p.name === 'muzzle');
+  const face = parts.filter((p) => p.name === 'head' || p.name === 'muzzle' || p.name === 'hat' || p.name === 'cap');
   const hits = [...(layered ? [] : overlaps(a, b)), ...overlaps(a, face), ...overlaps(b, face)];
   // An elbow behind a cheek can be deliberate. Check only the
   // sleeves requested, independently of the order of the paws.

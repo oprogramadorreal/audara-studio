@@ -1392,6 +1392,32 @@ if (project) {
   await Bun.write(guides,Bun.file(path.join(kit,'overlap.ts')));
   const { Solid, offsetEdge, pin, grasp, Attachment, rehearse } = await import(contacts);
   const { overlaps, checkHands, scatter } = await import(guides);
+  // A head can clear a shelf while the cap still catches it.
+  // At full front the pack is behind the body. It comes into view
+  // as the torso turns and rides the lean with it in profile.
+  for (const name of ['hat','cap']) {
+    const wearer = new Squirrel({ ...CAST.amber, gear:{ [name]:true, backpack:true } });
+    const front = wearer.bounds(0,0,POSE.stand,{view:'front'});
+    assert.ok(!front.some(q=>q.name==='backpack'));
+    for (const view of ['front','side']) for (const turn of [.4,.8,1]) {
+      const p = {...POSE.stand,turn,head:.2-turn*.35,lean:.48*(turn-.6)};
+      const opts = {view,scale:.89};
+      const parts = wearer.bounds(16,42,p,opts);
+      const flip = wearer.bounds(16,42,p,{...opts,face:-1});
+      for (const id of [name,'backpack']) {
+        const edges = set => set.filter(q=>q.name===id).flatMap(q=>q.outline);
+        const edge = edges(parts), reflected = edges(flip);
+        assert.ok(edge.length>40 && edge.length===reflected.length);
+        for (let j=0;j<edge.length;j++) {
+          close(edge[j][0]+reflected[j][0],32);
+          close(edge[j][1],reflected[j][1]);
+        }
+      }
+      const brim = parts.filter(q=>q.name===name).at(2);
+      const paw = {name:'fingerN',a:brim.outline[0],r:.8};
+      assert.deepEqual(checkHands([paw,brim]),['fingerN overlaps '+name]);
+    }
+  }
   // A car spanning a crest clears every point between its axles.
   // On the inside of the bend put a second full-height car next to it.
   {

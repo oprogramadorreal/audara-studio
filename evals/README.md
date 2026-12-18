@@ -675,8 +675,8 @@ hands and a folded wrist over the belly expose holes in the contour. The WebGL c
 pixels under the haunch, a moving block against a fingertip, floor reflections, a gauge on a moving
 support and repeated illustrations drawn separately and in a batch at twelve camera positions.
 A suspended tread moves through a shadow. Only the named steps should darken, even when grouped.
-They compare ink with bounds at the wrist and palm and exercise small landscape details across
-a range of sizes. The train check follows both corners of a pier across sloped and level ground.
+They compare ink with bounds at the wrist and palm, on a turned brim and on a backpack
+through a lean. They exercise small landscape details across a range of sizes. The train check follows both corners of a pier across sloped and level ground.
 It compares the same deck with and without the carriages and checks a short flare between track samples.
 A turn tests the opacity of an ear and the fill inside both cheeks. A sweep of discs checks the
 shadow along a tapered limb. The same cast in a single call and split at every point checks

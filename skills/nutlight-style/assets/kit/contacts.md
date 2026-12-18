@@ -182,7 +182,9 @@ N.rehearse(0, 2.5, (t, check) => {
   `lock: { grip: prop.pivot, gripF: prop.point(other) }`. Use drawing points or edges, a
   surface from `solid.surface`, or a world point from `solid.at` with a card.
   A world contact checks the depth too.
-- Add held art and gear to `extra` as guides, e.g. `[prop.part('rim', 47, [0,-140])]`.
+- Add held art and custom gear to `extra`, e.g. `[prop.part('rim', 47, [0,-140])]`.
+  Built-in `hat` and `cap` include the brim. `backpack` follows the outside pouch in profile
+  and three-quarter view. The straps and the seated rear panel stay inside the torso.
   Give `against` named solids or a list. Keep names or order stable while moving them.
   Each solid tests the guides at every sample. A second test follows each joint along
   the line between samples in the obstacle's frame, catching even a thin moving barrier.
@@ -198,7 +200,7 @@ N.rehearse(0, 2.5, (t, check) => {
   Outside rehearsal use `N.checkHands(parts, layeredHands, clearForearms)`.
   Change the approach or the lean to leave room. Skip that check for a deliberate overlap.
 - A solid tests entry into the open interior. Tangency is clear. `bounds` includes the hidden
-  roots of limbs and approximates the ink. Add gear and loose props. For a suspect contact,
+  roots of limbs and approximates the ink. Allow for glasses, loose ends and fine tufts. For a suspect contact,
   on a test render call `solid.ink(this.ctx.renderer, card)` just after `card.draw`. This reads
   the affected pixels before hiding any behind the solid. It returns null or
   `{pixels, point, depth}` in the drawing. Allow for a texel at an antialiased edge.

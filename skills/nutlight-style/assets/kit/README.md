@@ -311,14 +311,14 @@ c.restore()
   smoothly but the elbow whips around, try [paceReaches](contacts.md) on the whole move.
   For individual tests, `checkArms(joints, previous)` flags a
   sudden change, folded wrist or fully closed elbow. `checkHands(actor.bounds(x,y,pose,o))` flags
-  a hand crossing another or the head. Skip deliberate contact like a clap. The painter also works on
+  a hand crossing another, the head or its brim. Skip deliberate contact like a clap. The painter also works on
   a new character through `paintLimb` in `squirrel.ts` and `limbKnots` and `limbShape` in `limb.ts`.
 
 - `actor.bounds(x, y, pose, o)` follows the rendered curve of both sleeves by default.
   It includes hidden portions. Cheeks and muzzle follow the turn, the tail follows the bend
   and the legs follow the rolling heel. The body uses the same curves as the painting, including
-  its change of shape in a stride. These are guides. Inspect a reported frame and add bounds
-  for gear and props as in [contacts](contacts.md). Pass `{ ...o, sleeves: false }` for a quick two-line estimate of each arm.
+  its change of shape in a stride. The built-in `hat`, `cap` and projecting `backpack` use their
+  own guides. Inspect a reported frame and add bounds for other gear and props as in [contacts](contacts.md). Pass `{ ...o, sleeves: false }` for a quick two-line estimate of each arm.
   For a custom limb use `limbBounds(knots, 'arm')` with the knots passed to `limbShape`. For a
   moving attachment try `limbBounds(cord.knots, 'cord', prop)`. A named stroke
   `{ name, a, b, r, endRadius }` tapers from the first radius to the second. Omit `endRadius`

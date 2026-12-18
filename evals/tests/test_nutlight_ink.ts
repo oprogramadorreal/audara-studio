@@ -1861,6 +1861,23 @@ try {
             compare(s.bounds(0,0,p,opts).filter(q=>keep.includes(q.name)), [[-660,-862],[660,128]], head?6:2.5);
           }
         }
+        // Check the brim, turned crown and the pouch under shoulder roll,
+        // separately from the head and body that can hide a miss.
+        for (const name of ['hat', 'cap', 'backpack']) {
+          const s = new N.Squirrel({ ...N.CAST.amber, slim:.87, gear:{ [name]:true } }, { height:410 });
+          st.sprite = function (a,x,y,o) {
+            if (name === 'backpack' ? a === s.parts.backpack && !o?.shadowPath && !o?.clip : a.w === 314 && a.h === 152)
+              put.call(this,a,x,y,o);
+          };
+          for (const face of [-1,1]) for (const view of ['front','side']) for (const turn of [0,.38,.69,1]) {
+            if (view==='front' && !turn && name==='backpack') continue;
+            const p = N.alive({...N.POSE.stand,turn,head:.4*turn-.18,lean:.53*(turn-.45)},2*turn);
+            const opts = {face,view};
+            st.begin(out);
+            board.draw(st,s,p,opts);
+            compare(s.bounds(0,0,p,opts).filter(q=>q.name===name),[[-422,-666],[422,60]],2.5);
+          }
+        }
         // Turning a slim pear, setting the weight over the feet
         // and walking all change how far the body reaches.
         for (const slim of [.83,1.14]) {

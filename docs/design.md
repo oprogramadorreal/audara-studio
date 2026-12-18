@@ -895,7 +895,10 @@ the user's own library. They wanted it repeatable without a session reading the 
   be sampled between frames before rendering. Simple strokes along a limb, outlines from the
   painting and local boxes around obstacles catch crossings even as the camera turns. A round
   guide for the chest missed the shoulder of a slim character and reported the belly of a wide
-  one in the floor. The guide now shares the drawing's curves. An overlap in the picture alone
+  one in the floor. The guide now shares the drawing's curves. A brim or a pocket can lead a
+  turn past an obstacle. Each takes its clearance from the same curves as its paint. The
+  straps move with the shoulder even when the pocket slips behind the torso.
+  An overlap in the picture alone
   doesn't imply a collision. A conservative bound can report one where the drawing clears.
   Check the crossings on stills too. On a walk around a planter, a route that cleared the
   feet still caught the tail. A path can now leave room for a traveller around a few fixed

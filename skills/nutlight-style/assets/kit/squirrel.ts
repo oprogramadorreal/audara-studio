@@ -3907,12 +3907,43 @@ function paintTail(c: C2, f: FurPalette, darkTip: SquirrelSpec['darkTip'] = fals
 // ---- gear ----
 /** how far the hard hat and the cap, drawn for a crown at −198, sit down onto the skull's top */
 const GEAR_DY = 12;
+// The visor leads the face through a turn. Take its clearance
+// from the same arcs as its paint, including the overhang at full yaw.
+type HatArc = [x: number, y: number, w: number, h: number, angle?: number, from?: number, to?: number];
+function hatArcs({ ps, cx, pc }: FaceGeo, hard: boolean) {
+  const dome: HatArc = hard
+    ? [cx + 4 * ps, -160, 102, 80, -0.035 * ps, Math.PI, Math.PI * 2.02]
+    : [cx + 4 * ps, -147, 102, 86, -0.045 * ps, Math.PI, Math.PI * 2.024];
+  const band: HatArc = hard ? [cx + 8 * ps, -159, 118 + 4 * ps, 9.5] : [cx + 4 * ps, -147, 103, 6];
+  const visor: HatArc = hard
+    ? [cx + 72 * ps, -156, 58 + 6 * ps, 9]
+    : [cx + 70 * ps, -145, 96 - 22 * ps, 20 + 8 * (1 - ps), 0, 0, Math.PI];
+  const button: HatArc = [cx + 6 * ps, -232, 10, 10];
+  return { dx: -8 * ps * pc, dome, band, visor, button };
+}
+function hatPath([x, y, w, h, a = 0, from = 0, to = TAU]: HatArc) {
+  const p = new Path2D();
+  p.ellipse(x, y, w, h, a, from, to);
+  p.closePath();
+  return p;
+}
+function hatEdge(dx: number, [x, y, w, h, a = 0, from = 0, to = TAU]: HatArc) {
+  const n = Math.ceil((to - from) * Math.sqrt(w / 2));
+  const loop: Pt[] = [];
+  for (let j = 0; j < n + (to - from < TAU ? 1 : 0); j++) {
+    const t = from + (j * (to - from)) / n;
+    const [u, v] = rotP([w * Math.cos(t), h * Math.sin(t)], a);
+    loop.push([dx + x + u, GEAR_DY + y + v]);
+  }
+  return loop;
+}
 /** The hard hat on a turned head (origin the neck): the dome over the skull, the brim round it (its visor toward the
  * way the head faces), the ridge along the crown's middle. */
 function paintHatT(c: C2, G: FaceGeo) {
   const g = GEAR, ps = G.ps, cx = G.cx;
-  c.translate(-8 * ps * G.pc, GEAR_DY);
-  const dome = new Path2D(); dome.ellipse(cx + 4 * ps, -160, 102, 80, -0.035 * ps, Math.PI, Math.PI * 2.02); dome.closePath();
+  const arcs = hatArcs(G, true);
+  c.translate(arcs.dx, GEAR_DY);
+  const dome = hatPath(arcs.dome);
   cel(c, dome, g.hardhat, g.hardhatShade, ell(cx + 14 + 16 * ps, -236, 110, 76, -0.08 * ps));
   c.save(); c.clip(dome);
   gradE(c, cx + 36, -216, 114, 76, [[0, css(g.stripe,.42)],[1,css(g.hardhat,0)]]);
@@ -3928,7 +3959,7 @@ function paintHatT(c: C2, G: FaceGeo) {
     c.fillStyle = g.hardhat; c.fill(ell(x, -177 - i, 4, 3));
   }
   c.restore();
-  const lip = union(ell(cx + 8 * ps, -159, 118 + 4 * ps, 9.5), ell(cx + 72 * ps, -156, 58 + 6 * ps, 9));
+  const lip = union(hatPath(arcs.band), hatPath(arcs.visor));
   c.save(); c.clip(lip);
   gradL(c, cx, -170, cx, -149, [[0,mixs(g.stripe,g.hardhat,.5)], [.45,g.hardhat], [.53,g.hardhatShade], [1,mixs(g.hardhatShade,g.vestShade,.6)]]);
   c.restore();
@@ -3939,8 +3970,9 @@ const capShade = () => mixs(FUR.coral.deep, GEAR.toolbox, 0.3), capUnder = () =>
  * head faces (a flattened half-disc whose top catches the light, its lower edge a step darker), the button on top. */
 function paintCapT(c: C2, G: FaceGeo) {
   const g = GEAR, ps = G.ps, cx = G.cx, sh = capShade();
-  c.translate(-8 * ps * G.pc, GEAR_DY);
-  const dome = new Path2D(); dome.ellipse(cx + 4 * ps, -147, 102, 86, -0.045 * ps, Math.PI, Math.PI * 2.024); dome.closePath();
+  const arcs = hatArcs(G, false);
+  c.translate(arcs.dx, GEAR_DY);
+  const dome = hatPath(arcs.dome);
   cel(c, dome, g.toolbox, sh, ell(cx + 34 + 14 * ps, -172, 116, 92, -0.1 * ps));
   c.save(); c.clip(dome);
   gradE(c, cx + 23, -212, 92, 66, [[0,css(g.toolboxLit,.98)], [1,css(g.toolboxLit,0)]]);
@@ -3952,16 +3984,16 @@ function paintCapT(c: C2, G: FaceGeo) {
   c.fillStyle = sh; c.fill(ell(cx - 48 + 21 * ps, -194, 4.4, 5.4));
   c.fillStyle = css(g.toolboxLit, .9); c.fill(ell(cx - 48 + 21 * ps, -191, 3.85, 2.7));
   c.restore();
-  c.fillStyle = sh; c.fill(ell(cx + 4 * ps, -147, 103, 6));
+  c.fillStyle = sh; c.fill(hatPath(arcs.band));
   // the visor: centred on the face's longitude, wider toward the full front
-  const vx = cx + 70 * ps, vw = 96 - 22 * ps, vh = 20 + 8 * (1 - ps);
-  const lower = (dy: number, w: number, h: number) => { const p = new Path2D(); p.ellipse(vx, -147 + dy, w, h, 0, 0, Math.PI); p.closePath(); return p; };
-  c.fillStyle = capUnder(); c.fill(lower(2, vw, vh));
+  const [vx, vy, vw, vh] = arcs.visor;
+  const lower = (dy: number, w: number, h: number) => { const p = new Path2D(); p.ellipse(vx, vy - 2 + dy, w, h, 0, 0, Math.PI); p.closePath(); return p; };
+  c.fillStyle = capUnder(); c.fill(hatPath(arcs.visor));
   c.save(); c.clip(lower(0, vw - 3, vh - 5));
   gradL(c, vx - vw, 0, vx + vw, 0, [[0, sh], [.6,g.toolbox], [1,g.toolboxLit]]);
   c.strokeStyle = css(g.toolboxLit,.82); c.lineWidth = 1.6; c.stroke(lower(2,vw - 10,vh - 12));
   c.restore();
-  c.fillStyle = g.toolboxLit; c.beginPath(); c.arc(cx + 6 * ps, -232, 10, 0, TAU); c.fill();
+  c.fillStyle = g.toolboxLit; c.fill(hatPath(arcs.button));
 }
 function vestTape(c: C2, y: number) {
   const g = GEAR, path = new Path2D();
@@ -4070,22 +4102,81 @@ function paintFrames(c: C2, G: FaceGeo) {
   lens(near);
   c.restore();
 }
+const PACK_ART = { w: 110, h: 170, ax: 140 / 110, ay: 222 / 170, pad: PART_PAD };
+const PACK_SHIFT = 6;
+const PACK_BODY: Pt[] = [
+  [-58, -204],
+  [-84, -214],
+  [-110, -206],
+  [-128, -182],
+  [-134, -140],
+  [-132, -96],
+  [-122, -66],
+  [-100, -57],
+  [-68, -59],
+  [-54, -74],
+  [-51, -140],
+  [-53, -188],
+];
+const PACK_FLAP: Pt[] = [
+  [-56, -198],
+  [-70, -213],
+  [-96, -215],
+  [-118, -203],
+  [-132, -179],
+  [-135, -152],
+  [-127, -146],
+  [-115, -157],
+  [-98, -170],
+  [-77, -177],
+  [-57, -181],
+];
+const PACK_POCKET: Pt[] = [
+  [-125, -120],
+  [-134, -112],
+  [-138, -90],
+  [-133, -72],
+  [-119, -66],
+  [-113, -80],
+  [-115, -104],
+];
+const PACK_EDGES = [
+  ...[PACK_BODY, PACK_FLAP, PACK_POCKET].map((edge) => smoothOutline(edge, 0.42)),
+  smoothOutline(
+    [
+      [-103, -207],
+      [-95, -220],
+      [-85, -219],
+      [-77, -208],
+    ],
+    0.4
+  ),
+  smoothOutline(
+    [
+      [-139, -146],
+      [-127, -146],
+      [-127, -133],
+      [-139, -133],
+    ],
+    0.3
+  ),
+].map((edge) => edge.map(([x, y]): Pt => [x + PACK_SHIFT, y]));
 /** The backpack in side view, on its wearer's back (origin: the seat point; inside its bake box, x −140..−30, y
  * −222..−52): a school bag seen from the side — a domed padded body, a rounded flap over its top closed by a strap and buckle on its outer face, a puffy
- * front pocket, a side pocket, a small grab handle, the shoulder strap rising from its top over the wearer's shoulder; soft
+ * front pocket, a side pocket, a small grab handle, a padded back panel, soft
  * shading (lit top and outer face, a broad shade toward the wearer's back and its base), no outlines, seams as fine lines. */
 function paintBackpack(c: C2) {
   const g = GEAR, B = g.backpack, lit = g.backpackLit, shade = mixs(B, g.strap, 0.38), deep = mixs(B, g.strap, 0.62), hi = mixs(lit, g.stripe, 0.35);
-  const strapLit = mixs(g.strap, lit, 0.35), metal = mixs(g.stripe, lit, 0.3);
+  const metal = mixs(g.stripe, lit, 0.3);
   const lg = (x0: number, y0: number, x1: number, y1: number, st: Stops) => { const gr = c.createLinearGradient(x0, y0, x1, y1); for (const [k, col] of st) gr.addColorStop(k, col); return gr; };
   const rg = (x: number, y: number, r: number, st: Stops) => { const gr = c.createRadialGradient(x, y, 0, x, y, r); for (const [k, col] of st) gr.addColorStop(k, col); return gr; };
-  c.translate(6, 0); // (in against the body's back, which is narrower toward the shoulders)
+  c.translate(PACK_SHIFT, 0); // (in against the body's back, which is narrower toward the shoulders)
   // the grab handle on top (behind the dome)
   c.lineCap = 'round';
   c.strokeStyle = g.strap; c.lineWidth = 5; c.beginPath(); c.moveTo(-100, -206); c.bezierCurveTo(-98, -222, -82, -222, -80, -208); c.stroke();
   // the body: a padded dome in profile, its back flat against the wearer's back, its outer face bulging a little; lit, as the
   // other gear, on the side toward the wearer's front (the light falls past the shoulder), its outer face and base in shade
-  const body = smooth([[-58, -204], [-84, -214], [-110, -206], [-128, -182], [-134, -140], [-132, -96], [-122, -66], [-100, -57], [-68, -59], [-54, -74], [-51, -140], [-53, -188]], true, 0.42);
+  const body = smooth(PACK_BODY, true, .42);
   c.fillStyle = rg(-76, -158, 96, [[0, mixs(B, lit, 0.62)], [0.5, mixs(B, lit, 0.2)], [1, shade]]); c.fill(body);
   c.save(); c.clip(body);
   // its outer face: a narrow panel along the front, a step darker, the rim light on its edge
@@ -4099,7 +4190,7 @@ function paintBackpack(c: C2) {
   c.strokeStyle = css(deep, 0.6); c.lineWidth = 1.6; c.beginPath(); c.moveTo(-104, -104); c.quadraticCurveTo(-86, -108, -64, -106); c.stroke();
   c.restore();
   // the flap over the top, down the outer face to the buckle; its stitched hem; the shade it casts
-  const flap = smooth([[-56, -198], [-70, -213], [-96, -215], [-118, -203], [-132, -179], [-135, -152], [-127, -146], [-115, -157], [-98, -170], [-77, -177], [-57, -181]], true, 0.42);
+  const flap = smooth(PACK_FLAP, true, .42);
   c.save(); c.clip(body); c.fillStyle = css(deep, 0.42); c.fill(smooth([[-58, -178], [-80, -172], [-104, -162], [-122, -144], [-112, -140], [-96, -156], [-76, -166], [-58, -170]], true, 0.4)); c.restore();
   c.fillStyle = lg(-70, -215, -120, -150, [[0, mixs(B, lit, 0.7)], [0.6, mixs(B, lit, 0.3)], [1, mixs(B, g.strap, 0.1)]]); c.fill(flap);
   c.save(); c.clip(flap);
@@ -4112,26 +4203,162 @@ function paintBackpack(c: C2) {
   c.fillStyle = metal; c.fill(smooth([[-139, -146], [-127, -146], [-127, -133], [-139, -133]], true, 0.3));
   c.fillStyle = mixs(g.strap, deep, 0.4); c.fill(smooth([[-136, -142], [-130, -142], [-130, -137], [-136, -137]], true, 0.2));
   // the front pocket bulging from the outer face, its zip
-  const pocket = smooth([[-125, -120], [-134, -112], [-138, -90], [-133, -72], [-119, -66], [-113, -80], [-115, -104]], true, 0.42);
+  const pocket = smooth(PACK_POCKET, true, .42);
   c.fillStyle = lg(-114, -120, -138, -66, [[0, mixs(B, lit, 0.35)], [0.6, B], [1, shade]]); c.fill(pocket);
   c.strokeStyle = css(deep, 0.65); c.lineWidth = 1.6; c.beginPath(); c.moveTo(-126, -116); c.quadraticCurveTo(-134, -100, -132, -80); c.stroke();
-  // the shoulder strap: padded, from the top of the back panel up over the shoulder (it goes on under the head: it
-  // never ends in the air), its lit edge
-  c.strokeStyle = g.strap; c.lineWidth = 13;
-  c.beginPath(); c.moveTo(-66, -164); c.bezierCurveTo(-60, -182, -50, -198, -37, -212); c.stroke();
-  c.strokeStyle = css(strapLit, 0.7); c.lineWidth = 2.5;
-  c.beginPath(); c.moveTo(-62, -168); c.bezierCurveTo(-56, -184, -46, -199, -34, -211); c.stroke();
 }
-/** The backpack from the front: its straps over the shoulders. */
+
+// In profile the loop belongs to the same drawing as the torso.
+// Bring the two ends under the bag. A short stroke painted onto
+// the bag alone stopped on the neck when the wearer looked up.
+function packStrap(c: C2, p: Path2D) {
+  const g = GEAR;
+  c.save();
+  c.translate(0, 3);
+  c.lineWidth = 16;
+  c.strokeStyle = css(g.strap, 0.17);
+  c.stroke(p);
+  c.restore();
+  c.lineWidth = 14;
+  c.strokeStyle = g.strap;
+  c.stroke(p);
+  const sheen = c.createLinearGradient(0, -229, 0, -90);
+  sheen.addColorStop(0, g.backpackLit);
+  sheen.addColorStop(0.38, mixs(g.backpack, g.strap, 0.32));
+  sheen.addColorStop(1, mixs(g.backpack, g.strap, 0.79));
+  c.lineWidth = 10;
+  c.strokeStyle = sheen;
+  c.stroke(p);
+  c.save();
+  c.translate(0, -4);
+  c.lineWidth = 1.55;
+  c.strokeStyle = css(g.backpackLit, 0.73);
+  c.stroke(p);
+  c.restore();
+}
+
+function packOver(c: C2, slim: number, back: boolean) {
+  c.save();
+  c.clip(back ? backShape(slim) : bodyShape(slim));
+  c.scale(slim, 1);
+  if (back) packRear(c);
+  else {
+    packStrap(c, new Path2D('M-89 -144 C-42 -172 -43 -229 9 -225 C67 -221 79 -123 19 -110 Q-17 -101 -94 -83'));
+    c.translate(-17, -101);
+    c.rotate(-0.235);
+    c.fillStyle = GEAR.strap;
+    c.fillRect(-9, -10, 18, 20);
+    c.fillStyle = mixs(GEAR.stripe, GEAR.backpack, 0.35);
+    c.fillRect(-6, -9, 12, 18);
+    c.fillStyle = GEAR.strap;
+    c.fillRect(-4, -6, 8, 12);
+    c.fillStyle = GEAR.backpack;
+    c.fillRect(-5, -4, 16, 8);
+  }
+  c.restore();
+}
+
+// The chair angle shows the outside flap and the two buckles.
+function packRear(c: C2) {
+  const g = GEAR,
+    base = g.backpack,
+    edge = g.strap;
+  const dark = mixs(base, edge, 0.56),
+    light = mixs(g.stripe, g.backpackLit, 0.25);
+  packStrap(c, new Path2D('M-57 -159 Q30 -268 69 -194 C89 -136 45 -76 -28 -88'));
+  const body = smooth(
+    [
+      [-96, -67],
+      [-95, -139],
+      [-55, -199],
+      [-31, -208],
+      [3, -203],
+      [24, -177],
+      [25, -66],
+      [-8, -54],
+      [-72, -54],
+    ],
+    true,
+    0.45
+  );
+  c.save();
+  c.translate(8, 5);
+  c.fillStyle = css(edge, 0.27);
+  c.fill(body);
+  c.restore();
+  c.fillStyle = dark;
+  c.fill(body);
+  c.save();
+  c.clip(body);
+  gradE(c, -63, -160, 114, 137, [
+    [0, g.backpackLit],
+    [0.78, base],
+    [1, dark],
+  ]);
+  c.fillStyle = dark;
+  c.fill(new Path2D('M-21 -225 Q10 -180 -8 -43 H57 V-215Z'));
+  const pocket = smooth(
+    [
+      [-91, -125],
+      [-14, -120],
+      [-17, -69],
+      [-91, -67],
+    ],
+    true,
+    0.18
+  );
+  c.fillStyle = mixs(base, edge, 0.32);
+  c.fill(pocket);
+  c.lineWidth = 1.8;
+  c.strokeStyle = base;
+  c.stroke(pocket);
+  c.strokeStyle = css(light, 0.38);
+  c.lineWidth = 1.3;
+  c.stroke(new Path2D('M-78 -71 Q-48 -67 -22 -73'));
+  c.fillStyle = mixs(edge, base, 0.38);
+  c.fillRect(-49, -100, 24, 13);
+  c.fillStyle = light;
+  c.fillRect(-46, -97, 18, 7);
+  const flap = new Path2D('M-112 -222 L-32 -234 Q0 -200 -12 -147 Q-34 -123 -108 -143Z');
+  c.save();
+  c.translate(0, 6);
+  c.fillStyle = css(edge, 0.59);
+  c.fill(flap);
+  c.restore();
+  c.save();
+  c.clip(flap);
+  gradL(c, 0, -211, 0, -134, [
+    [0, g.backpackLit],
+    [0.72, base],
+    [1, dark],
+  ]);
+  c.save();
+  c.translate(0, -6);
+  c.lineWidth = 1.6;
+  c.strokeStyle = css(light, 0.55);
+  c.setLineDash([3, 4]);
+  c.stroke(flap);
+  c.restore();
+  c.restore();
+  for (const x of [-76, -34]) {
+    c.fillStyle = edge;
+    c.fillRect(x - 6, -154, 12, 48);
+    c.fillStyle = light;
+    c.fillRect(x - 9, -133, 18, 15);
+    c.fillStyle = edge;
+    c.fillRect(x - 6, -130, 12, 9);
+    c.fillStyle = base;
+    c.fillRect(x - 4, -126, 8, 14);
+  }
+  c.restore();
+}
+
+/** The backpack from the front: each strap curves under its arm. */
 function paintStrapsFront(c: C2, slim: number, turn = 0) {
   c.save(); c.clip(frontShape(slim));
   c.translate(19 * turn * slim, 0);
-  const light = c.createLinearGradient(-52, 0, 52, 0);
-  for (const t of [0, .25, .5, .75, 1]) light.addColorStop(t, t === .25 || t === .75 ? GEAR.backpack : GEAR.strap);
-  c.fillStyle = light;
-  // (from under the cheeks out over each shoulder's top, where a sliver shows between the cheek and the arm's root,
-  // then down the chest beside the arm's inner edge and out under the arm: all of it shows when the arm is raised)
-  for (const s of [-1, 1]) c.fill(smooth(([[28, -242], [52, -240], [72, -206], [78, -184], [66, -180], [58, -200], [44, -214], [36, -178], [48, -132], [37, -128], [23, -176], [22, -214]] as Pt[]).map(([x, y]) => [s * x * slim, y] as Pt), true, 0.3));
+  c.scale(slim, 1);
+  packStrap(c, new Path2D('M-61 -245 C-20 -220 -18 -122 -69 -106 Q-100 -95 -146 -98 M61 -245 C20 -220 18 -122 69 -106 Q100 -95 146 -98'));
   c.restore();
 }
 /** A lamplit seam wrapped round a pressure suit. The belt and the neck
@@ -4889,6 +5116,17 @@ export class Squirrel {
       );
     }
     L.push(['toolbox', 124, 88, 62, 44, (c) => paintToolbox(c), 0.3]);
+    if (g.backpack) {
+      // A back or a chest wears the straps under the arms, over
+      // whichever layer is on top. No extra textures or poses.
+      const layer = g.vest ? 'vest' : g.suit ? 'suit' : '';
+      for (const item of L) {
+        const rear = item[0] === (layer ? layer + 'Back' : 'back');
+        if (!rear && item[0] !== (layer || 'body')) continue;
+        const under = item[5];
+        item[5] = c => { c.save(); under(c); c.restore(); packOver(c, slim, rear); };
+      }
+    }
     // Tallest first so a late item of gear can't stretch a row of small parts.
     L.sort((a, b) => b[2] - a[2]);
     // Sample a held pose and its first movement at the same texel centres.
@@ -5776,7 +6014,8 @@ export class Squirrel {
    * sleeves:false uses just two thick lines per arm. The face follows
    * the projected cheeks and muzzle. The plume follows its bent
    * outline and the finger ends at its tip. Allow
-   * for fine wisps and add guides for a costume or a held prop. */
+   * for fine wisps and add guides for custom costumes or a held prop.
+   * Includes the visible brim, crown and outside pockets of the built-in gear. */
   bounds(x: number, y: number, p: SqPose, o: SqDrawOpts & { sleeves?: boolean } = {}): BodyPart[] {
     return this.boundsOf(x, y, p, o, this.solve(p, o.view ?? 'side'));
   }
@@ -5821,6 +6060,13 @@ export class Squirrel {
     cheekTips(L.cheekF, 1, G.ps, tip);
     const nose = noseSize(G);
     add('muzzle', 4 * this.headK, head.point([G.nose.x + 15.5 * nose.k * nose.far - 4, G.nose.y - 3.5]));
+    const gear = this.spec.gear;
+    if (gear?.hat || gear?.cap) {
+      const name = gear.hat ? 'hat' : 'cap';
+      const { dx, dome, band, visor, button } = hatArcs(G, !!gear.hat);
+      for (const arc of gear.hat ? [dome, band, visor] : [dome, band, visor, button])
+        out.push(outlinePart(name, hatEdge(dx, arc), head));
+    }
     if (!this.spec.tuft) {
       const [x,y] = lockRoot(G, L.skull);
       const s = lockSize(G.ps);
@@ -5899,6 +6145,16 @@ export class Squirrel {
       rot: face * R.tailAngle, bend: face * (p.tailBend ?? 0),
     });
     out.push(outlinePart('plume', shape.roll, tail), outlinePart('tail', shape.stem, tail));
+    // The rear pack and straps are clipped inside their torso.
+    // At three-quarter the side pouch narrows as it turns out of sight.
+    if (gear?.backpack && view !== 'back' && (view !== 'front' || R.quarter)) {
+      const pack = spriteSpace(this.parts?.backpack ?? PACK_ART, ...world(R.root), {
+        scale, sy: R.sy, sx: face * (view === 'front' ? this.slim * R.quarter : 1),
+        rot: face * (view === 'front' ? R.lean : R.hipRoll),
+        bend: view === 'front' ? 0 : face * R.bow,
+      });
+      for (const loop of PACK_EDGES) out.push(outlinePart('backpack', loop, pack));
+    }
     return out;
   }
 
