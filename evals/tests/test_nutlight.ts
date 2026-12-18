@@ -3408,7 +3408,7 @@ if (project) {
   const depth=path.join(dir,'kit/depth.ts');
   await Bun.write(depth,Bun.file(path.join(kit,'depth.ts')));
   const { DepthStage }=await import(depth);
-  const stage=new DepthStage({W:1920,H:1080},rig('city'));
+  const stage=new DepthStage({W:1920,H:1080,renderer:{}},rig('city'));
   // A short orbit across the angle seam. The targets track a moving
   // set. Random access should land at the same angle, range and size.
   for (const i of [0, 120, 60, ...Array.from({length: 119}, (_, j) => (j * 41) % 119 + 1)]) {

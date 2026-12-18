@@ -56,12 +56,19 @@ export interface BakeOpts {
 /** Texel accounting: physical texels baked and still held (all scenes; a stage's dispose() gives its own back). */
 export const BUDGET = { texels: 0 };
 
-/** Who owns what is baked now: the Stage made or begun last (a scene's stage is its first field, so its fields'
- * and init()'s bakes are its own). The owner frees them on dispose and counts them against the budget. */
+/** The Stage constructed or begun last owns synchronous bakes. After
+ * an await, use Stage.build. The owner budgets and releases the art. */
 export interface ArtOwner { paintScale?: number; own(tex: THREE.Texture, texels: number): void }
 let OWNER: ArtOwner | null = null;
 export function setArtOwner(o: ArtOwner | null) { OWNER = o; }
 export function releaseArtOwner(o: ArtOwner) { if (OWNER === o) OWNER = null; }
+/** Give a synchronous group of bakes to its own scene, even after
+ * another scene has taken over the player. */
+export function withArtOwner<T>(home: ArtOwner | null, paint: () => T): T {
+  const prev = OWNER;
+  OWNER = home;
+  try { return paint(); } finally { OWNER = prev; }
+}
 // A costume can hide an entire drawing. Leave it available to a
 // custom pass without paying for a canvas, even if first accessed
 // between scenes. Once read or assigned it is an ordinary field.
@@ -74,9 +81,7 @@ export function spare(parts: object, name: string, paint: () => Art) {
   Object.defineProperty(parts, name, {
     configurable: true, enumerable: true, set: put,
     get() {
-      const prev = OWNER;
-      OWNER = home;
-      try { return put(paint()); } finally { OWNER = prev; }
+      return withArtOwner(home, () => put(paint()));
     },
   });
 }

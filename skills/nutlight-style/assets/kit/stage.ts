@@ -10,7 +10,7 @@ import type { ActKey } from './palette';
 import { W, H, SCALE, clearRT, makeRT, rtScale } from '../engine/gl';
 import { clamp, lerp, smoothstep, smootherstep } from '../engine/util';
 import { hazePack, MarkBatch, MK, MAX_POLY, QuadPass, RibbonBatch, RIB_STRIDE, SpriteBatch, SPRITE_STRIDE, planetPass, polyPass, reflectionPasses, skyPass, targetSize, underPass } from './stage-gl';
-import { bake, livePair, BUDGET, setArtOwner, releaseArtOwner, LIVE_PAD, type Art, type ArtOwner } from './art';
+import { bake, livePair, BUDGET, setArtOwner, releaseArtOwner, withArtOwner, LIVE_PAD, type Art, type ArtOwner } from './art';
 import { AIR_FAR, AIR_KEEPS, airKeeps, airNight, airOf, airTop, gain as gainc, hazeMix, lightIn, lin, look as lookOf, mixc, threadColor, type Col, type Look, type RGB, type ThreadRole } from './color';
 import { cam as mkCam, type Cam, type Path } from './motion';
 
@@ -225,15 +225,14 @@ type Pools = {
   sky?: QuadPass; skyClip?: QuadPass; planet?: QuadPass; poly?: QuadPass; under?: QuadPass; mirror?: ReturnType<typeof reflectionPasses>;
 };
 const POOLS: Pools = { sprites: [], fewSprites: [], marks: [], lands: [], few: [], fewLands: [], ribs: [], fewRibs: [] };
-// Only a transition that moves both plates needs a copy of the incoming
-// one. Reuse one linear HDR surface across overlapping scenes.
-let plate: THREE.WebGLRenderTarget | undefined;
-
-/** The stage of each timeline entry (by id): a stage made for an entry frees the textures of the one before it (a
- * hot reload), and in export the least recently drawn stages give their textures back to the GPU (re-uploaded from
- * their canvases if drawn again: the same pixels). */
-const LIVE = new Map<string, Stage>();
-const LRU: Stage[] = [];
+// Different players can use the same entry IDs. Only transitions
+// moving both pictures need a copy of the incoming frame.
+interface Player {
+  live: Map<string, Stage>;
+  recent: Stage[];
+  plate?: THREE.WebGLRenderTarget;
+}
+const players = new WeakMap<THREE.WebGLRenderer, Player>();
 /** Baked texels a scene may hold (at --scale 1; ×4 at --scale 2), and what the export keeps resident at once. */
 export const TEXEL_BUDGET = { perScene: 12e6, resident: 40e6 };
 
@@ -316,15 +315,21 @@ export class Stage implements ArtOwner {
   paintScale: number = SCALE;
   /** @internal Width in drawing units of a pixel block. Zero for continuous art. */
   pixelSpan = 0;
-  private disposed = false; private warned = false;
+  protected disposed = false;
+  private started = false;
+  private warned = false;
+  private readonly player: Player;
 
   constructor(protected ctx: SceneCtx, act: ActKey | Look) {
     this.renderer = ctx.renderer;
     this.look = typeof act === 'string' ? lookOf(act) : act;
-    const prev = LIVE.get(ctx.id);
-    if (prev && prev.ctx !== ctx) prev.dispose(); // the scene was reloaded: its old textures go
-    LIVE.set(ctx.id, this);
-    setArtOwner(this); // what the scene bakes from here on (its fields, its init()) is this stage's
+    let player = players.get(this.renderer);
+    if (!player) {
+      player = { live: new Map(), recent: [] };
+      players.set(this.renderer, player);
+    }
+    this.player = player;
+    setArtOwner(this); // this scene's fields and synchronous init()
   }
 
   // ---- what the scene baked ------------------------------------------------------------------------------------
@@ -449,6 +454,12 @@ export class Stage implements ArtOwner {
     if (inputs) this.inputs.set(a, inputs.slice());
     a.tex.needsUpdate = true;
   }
+  /** After an await in init(), another scene may be drawing.
+   * Build the remaining art in one synchronous call here. */
+  build<T>(paint: () => T) {
+    if (this.disposed) throw Error('Stage already released');
+    return withArtOwner(this, paint);
+  }
   /** (called by bake / Atlas) a texture this stage's scene made */
   own(tex: THREE.Texture | THREE.WebGLRenderTarget, texels: number) {
     this.owned.push(tex);
@@ -461,20 +472,23 @@ export class Stage implements ArtOwner {
   }
   /** Free this scene's baked textures on the GPU (call it from the scene's dispose()). */
   dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
     for (const resource of this.owned) resource.dispose();
-    if (!this.disposed) BUDGET.texels -= this.texels;
+    BUDGET.texels -= this.texels;
     releaseArtOwner(this);
     this.strip?.dispose();
     this.drawings.clear();
     this.waiting.clear();
-    this.disposed = true;
-    const i = LRU.indexOf(this); if (i >= 0) LRU.splice(i, 1);
-    if (LIVE.get(this.ctx.id) === this) LIVE.delete(this.ctx.id);
-    if (!LIVE.size && plate) { plate.dispose(); plate = undefined; }
+    const { recent, live, plate } = this.player;
+    const i = recent.indexOf(this); if (i >= 0) recent.splice(i, 1);
+    if (live.get(this.ctx.id) === this) live.delete(this.ctx.id);
+    if (!live.size && plate) { plate.dispose(); this.player.plate = undefined; }
   }
   /** In export, keep the most recently drawn stages' textures resident (TEXEL_BUDGET.resident) and release the rest. */
   private touch() {
     if (!this.ctx.export) return;
+    const LRU = this.player.recent;
     const i = LRU.indexOf(this);
     if (i >= 0) LRU.splice(i, 1);
     LRU.push(this);
@@ -491,6 +505,17 @@ export class Stage implements ArtOwner {
   // ---- frame ------------------------------------------------------------------------------------------------
   /** Start a frame into `out`. Set `cam` (and `look`, if it changes) before or right after. */
   begin(out: THREE.WebGLRenderTarget, l?: Look) {
+    if (this.disposed) throw Error('Stage already released');
+    if (!this.started) {
+      // Engine.reload keeps drawing the old scene until its replacement
+      // finishes init(). The first draw is a fallback for a scene with
+      // no dispose hook. A constructor can run much earlier than that.
+      const { live } = this.player;
+      const old = live.get(this.ctx.id);
+      live.set(this.ctx.id, this);
+      if (old && old.ctx !== this.ctx) old.dispose();
+      this.started = true;
+    }
     if (l) this.look = l;
     this.transitionPost = undefined;
     this.out = out; this.frameOut = out;
@@ -540,10 +565,12 @@ export class Stage implements ArtOwner {
     const source = capture ? pass.u[capture] : undefined;
     if (source && this.out) {
       const [w,h] = targetSize(this.out);
+      let { plate } = this.player;
       if (plate && (plate.width !== this.out.width || plate.height !== this.out.height)) {
         plate.dispose(); plate = undefined;
       }
       plate ??= makeRT(w,h,{depthBuffer:false, pxScale:this.out.width/w});
+      this.player.plate = plate;
       this.ctx.comp.draw(this.renderer,this.out.texture,plate,{mode:'replace',premult:false});
       source.value = plate.texture;
     }

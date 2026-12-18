@@ -1207,6 +1207,7 @@ export class DepthStage extends Stage {
     }
   }
   override dispose() {
+    if (this.disposed) return;
     for (const batch of this.batches) for (const { mesh } of batch.bands) mesh.dispose();
     for (const mirror of this.mirrors) mirror.dispose();
     for (const card of this.cards) card.dispose(false);

@@ -964,7 +964,11 @@ At 2× each dimension doubles. Export releases the oldest stages' textures past 
 Use `pack` to share sheets between props and reuse an actor for repeated figures. Budget
 [the live surfaces](depth.md#size-the-live-surface) and the busiest transition too.
 Bake the set once. The rig uses `Stage.redraw` internally for small shapes that change with the pose.
-Their canvases are reused and count toward the budget. Let the Stage dispose of them with the scene.
+Their canvases are reused and count toward the budget. Put `this.st.dispose()` in the scene's
+`dispose()`. The preview keeps drawing the old scene while its replacement loads. If you
+`await` in `init()`, give the next bakes to the right stage with a synchronous call such as
+`this.actor = this.st.build(() => new N.Squirrel(N.CAST.amber))`. Fields after the Stage,
+synchronous setup and the drawing between `begin` and `end` already have that owner.
 For a close-up, spend the extra resolution on export. For example, try
 `new Squirrel(CAST.amber, { res: this.ctx.export ? 1.9 : 1 })` and check the shot with `render.ts perf`.
 Take times from the words and beat grid. Keep frames independent of one another and of `Math.random`,

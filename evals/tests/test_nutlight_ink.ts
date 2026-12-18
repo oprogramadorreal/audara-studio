@@ -965,6 +965,75 @@ try {
       renderer.dispose();
     }
   });
+  // The preview can draw the old scene while its replacement is
+  // still loading. A second player may use the very same entry ID.
+  const swap = await page.evaluate(async () => {
+    const T = await import('/@id/three');
+    const N = await import('/src/nutlight/index.ts');
+    const { BUDGET } = await import('/src/nutlight/art.ts');
+    const renderer = new T.WebGLRenderer();
+    const out = new T.WebGLRenderTarget(128, 72);
+    renderer.autoClear = false;
+    const frame = (r = renderer) =>
+      new N.DepthStage({ renderer: r, W: 1920, H: 1080, id: 'walk', params: {} }, N.rig('city'));
+    const ink = () => N.bake(24, 24, c => {
+      c.fillStyle = '#ff0000';
+      c.fillRect(0, 0, 24, 24);
+    });
+    const read = (st, target = out) => {
+      st.begin(target);
+      st.view([0, 1, 3], [0, 1, 0]);
+      st.clear('#000000');
+      st.show();
+      st.end();
+      const data = new Uint8Array(4);
+      st.renderer.readRenderTargetPixels(target, 64, 36, 1, 1, data);
+      return data[0];
+    };
+    const base = BUDGET.texels;
+    let releases = 0;
+    const old = frame(), art = ink();
+    old.place(art, 1, [0, 1, 0]);
+    art.tex.addEventListener('dispose', () => releases++);
+    const original = read(old);
+    const side = new T.WebGLRenderer(), buffer = new T.WebGLRenderTarget(128, 72);
+    const otherPlayer = frame(side);
+    read(otherPlayer, buffer);
+    otherPlayer.dispose();
+    buffer.dispose();
+    side.dispose();
+    const next = frame();
+    const during = read(old), early = releases;
+    const other = old.texels;
+    let late = 0;
+    const drawing = next.build(ink);
+    drawing.tex.addEventListener('dispose', () => late++);
+    next.batch([0, 2].map(x => next.place(drawing, 1, [x, 1, 0])));
+    // A failed painter should restore the previous owner too.
+    let caught = false;
+    try { next.build(() => { throw Error('intentional'); }); } catch { caught = true; }
+    ink();
+    const owner = caught && next.texels === other && old.texels === 2 * other;
+    // Engine.reload now retires the old entry.
+    old.dispose();
+    const middle = late;
+    const after = read(next);
+    // Missing dispose hook. Reclaim the old stage on first use only.
+    const fallback = frame();
+    read(fallback);
+    const reclaimed = late;
+    // A second call used to dispose the Three batch twice and throw.
+    next.dispose();
+    fallback.dispose();
+    out.dispose();
+    renderer.dispose();
+    return { original, during, after, early, releases, middle, reclaimed, late, owner, drift: BUDGET.texels - base };
+  });
+  assert.deepEqual(swap, {
+    original: 255, during: 255, after: 255, early: 0, releases: 1,
+    middle: 0, reclaimed: 1, late: 1, owner: true, drift: 0,
+  });
+
   // A wall of tiles. A fractional texel at the far edge of the
   // source used to leave thin red lines as the camera turned.
   await page.evaluate(async () => {

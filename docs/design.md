@@ -1073,6 +1073,11 @@ the user's own library. They wanted it repeatable without a session reading the 
   out of the smaller mip levels. A repeated pose can reuse its paint at the same scale.
   The first upload of a surface can round its edges differently. It happens before drawing, including
   after revisiting a scene whose textures were released.
+  An edit can start building a replacement while the player is still drawing the old scene.
+  Retiring the drawings in the new constructor emptied the set and could free a group twice.
+  The scene releases them at the swap. A first draw retires an older stage with the same
+  entry in that player if its scene omitted cleanup. Painting after an async load can name
+  the owner because other scenes may have drawn in between.
   The cast reserves the same slots even as it leaves the frame. Only a visible sprite needs
   fresh paint. Testing the corners of a turned drawing saves work on a tracking shot while
   bends and lights that can extend beyond the corners keep a wider margin.

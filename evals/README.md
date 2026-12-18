@@ -713,6 +713,9 @@ cropped painting, including padding, magnification and negative scales.
 It looks for gaps under a wide footing over the crown of an arch and on a broken
 ridgeline at five scales in both directions.
 A custom pass requests hidden costume drawings during a second scene to check who pays for them.
+Two renderers use the same entry name during a replacement. The test reads the old
+drawing while the new one loads, then checks the new one, the count of texture releases
+and the remaining texels. It repeats cleanup on a group of illustrations.
 The 16-bit test compares a palette and the grid before enlargement at two output
 scales and checks the neighbouring scene still bakes at full resolution. It also follows the
 smile across all 25 offsets within a five-unit block on the cast sheet. In a hop, two

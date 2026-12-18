@@ -3016,5 +3016,7 @@ The eyes on a held drawing aim from the height of the jump. Looking inside the s
 caught a chest turning back for less than a millisecond. The rig now measures the end of
 a turn from its resting pose.
 The example with a closed shutter skips extra samples that gave the same file.
+A slow preview edit emptied a set and could release grouped scenery twice. The player
+now keeps the old drawing through the swap. A stage can claim art made after a wait.
 Existing projects keep their own copy. The style direction stayed the same. The live model
 comparisons and long task runs stayed out.
