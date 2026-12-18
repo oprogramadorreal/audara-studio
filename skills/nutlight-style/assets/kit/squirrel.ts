@@ -2461,9 +2461,13 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
   c.fillStyle = pad;
   c.fill(lower);
   c.clip(lower);
-  c.globalAlpha *= 1 - join;
-  gradE(c, G.nose.x - 17 * ps, -44, 78, 47,
-    [[0, css(T.creamLit, lerp(.19,.49,sweep))], [1, css(T.creamLit, 0)]]);
+  // Fading the clipped radial with globalAlpha can compile a new
+  // GPU program as a second actor enters. Fade its stops instead.
+  const fade = 1 - join;
+  if (fade > 0)
+    gradE(c, G.nose.x - 17 * ps, -44, 78, 47,
+      [[0, css(T.creamLit, lerp(.19,.49,sweep) * fade)], [1, css(T.creamLit, 0)]]);
+  c.globalAlpha *= fade;
   crescent(c, outside(lower), mixs(T.cream, T.creamPlane, .43 - .146 * sweep * full), 1.3 * ps, -6.35 - 1.25 * sweep);
   c.restore();
   c.restore();
