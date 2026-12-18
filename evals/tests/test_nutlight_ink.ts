@@ -874,6 +874,30 @@ try {
       next.end();
       if (red(128) < 240 || small === large) throw Error('Sprite batch failed to grow');
       if (small.value || large.value) throw Error('Sprite sheet retained');
+
+      // The two costumes never draw the full bare turn. Request
+      // those parts explicitly after the next scene has started.
+      failed.begin(out);
+      const coat = new N.Squirrel({ ...N.CAST.amber, gear: { suit: true } }, { height: 288 });
+      const vest = new N.Squirrel({ ...N.CAST.grey, gear: { vest: true } }, { height: 288 });
+      for (const turn of [0, .52, 1]) {
+        if (turn) failed.begin(out);
+        for (const a of [coat, vest]) a.draw(failed, 120, 112, { ...N.POSE.stand, turn },
+          { view: 'front', screen: true, scale: .2 });
+        failed.end();
+      }
+      next.begin(out);
+      const other = next.texels;
+      for (const [actor, key] of [[coat, 'front'], [coat, 'quarter'], [vest, 'quarter']]) {
+        const before = failed.texels;
+        const a = actor.parts[key], cv = a.tex.image;
+        if (a !== actor.parts[key] || !a.rim || failed.texels - before !== cv.width * cv.height || next.texels !== other)
+          throw Error('unused costume part baked early, twice or for the wrong scene');
+      }
+      const extra = N.bake(4, 5, () => {});
+      if (next.texels - other !== extra.tex.image.width * extra.tex.image.height)
+        throw Error('pass over the costume changed the active scene');
+      next.end();
     } finally {
       failed.dispose();
       next.dispose();

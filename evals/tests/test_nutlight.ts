@@ -24,6 +24,7 @@ await Bun.write(path.join(dir, 'engine/post.ts'), 'export const DEFAULT_POST = {
 await Bun.write(path.join(dir, 'kit/art.ts'), `
 // Record how a drawing will be lit without touching canvas or WebGL.
 export const smooth = null, rr = null, polyPath = null, BUDGET = { texels: 0 };
+export function spare(parts, name, paint) { parts[name] = paint(); }
 export function bake(w, h, _, { origin, anchor, pad = 6, rim } = {}) {
   const [ox, oy] = origin ?? [];
   const [ax, ay] = anchor ?? (origin ? [ox/w, oy/h] : [.5, .5]);

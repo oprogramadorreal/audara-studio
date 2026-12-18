@@ -46,7 +46,7 @@
 // them into world px. (x, y) is the ground point under the hip (standing) or the seat point (sitting).
 import type { Edge } from './contact';
 import { spriteSpace } from './bend';
-import { Atlas, bake, smooth, type Art, type Pt } from './art';
+import { Atlas, bake, spare, smooth, type Art, type Pt } from './art';
 import { css, lin, mixs, type Col, type RGB } from './color';
 import { SOURCE, type Stage, type LiveCell, type DrawOpts, type Clip, type Source } from './stage';
 import { limbKnots, profile, smoothOutline, traceCubic, outlinePart, ovalKnots, limbBounds, limbShape, paceGesture, type Knot } from './limb';
@@ -4907,11 +4907,17 @@ export class Squirrel {
     this.faceRes = o.res ?? Math.min(1.8, 1.42 * density);
     const A = (this.atlas = new Atlas(layout.w, layout.h, this.res));
     const arts: Record<string, Art> = {};
+    const hidden: Record<string, () => Art> = {};
     for (const [key, w, h, px, py, paint, rim = 0] of L) {
       const draw = (c: C2) => { c.save(); c.translate(px, py); paint(c); c.restore(); };
       const anchor: Pt = [px / w, py / h];
-      arts[key] = separate.has(key) ? bake(w, h, draw, { anchor, res: this.res, rim, live: true }) :
-        A.add(w, h, draw, { anchor, pad: PAD, rim });
+      // Dressed shoulders stop short of a full turn. A suit
+      // also replaces the bare chest in a straight-on view.
+      if (separate.has(key)) {
+        const make = () => bake(w, h, draw, { anchor, res: this.res, rim, live: true });
+        if ((key === 'quarter' && (g.vest || g.suit)) || (key === 'front' && g.suit)) hidden[key] = make;
+        else arts[key] = make();
+      } else arts[key] = A.add(w, h, draw, { anchor, pad: PAD, rim });
     }
     arts.tailBack = arts.tail!; // (the seated tail is the same art, drawn a step smaller: TAIL_BACK_K)
     const opt = (k: string) => arts[k];
@@ -4925,6 +4931,7 @@ export class Squirrel {
       suit: opt('suit'), suitBack: opt('suitBack'), suitFront: opt('suitFront'),
       suitThigh: opt('suitThigh'), suitThighFront: opt('suitThighFront'),
     };
+    for (const [name, paint] of Object.entries(hidden)) spare(this.parts, name, paint);
     this.toolbox = arts.toolbox!;
     this.toolbox.ay = 5 / 88; // The handle sits 39 above the centre of the bake.
   }
@@ -6112,7 +6119,7 @@ export class Squirrel {
             revealChest(c, this.spec.fur, this.slim, !!g.vest, R, A, K, joint, out);
           }
         }, undefined, [this, front, out, part, k, ...A.sh, ...A.elbow, ...A.wrist, A.aPaw, A.hang,
-          R.quarter, ...R.root, R.lean, R.sy, R.bow, !!P2.front, !!P2.body, back, grip], part === 2 ? 'visible' : true);
+          R.quarter, ...R.root, R.lean, R.sy, R.bow, !!(front && !g.suit && P2.front), !!P2.body, back, grip], part === 2 ? 'visible' : true);
         return { arm, x, y, scale };
       }
       return null;

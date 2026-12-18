@@ -62,6 +62,24 @@ export interface ArtOwner { paintScale?: number; own(tex: THREE.Texture, texels:
 let OWNER: ArtOwner | null = null;
 export function setArtOwner(o: ArtOwner | null) { OWNER = o; }
 export function releaseArtOwner(o: ArtOwner) { if (OWNER === o) OWNER = null; }
+// A costume can hide an entire drawing. Leave it available to a
+// custom pass without paying for a canvas, even if first accessed
+// between scenes. Once read or assigned it is an ordinary field.
+export function spare(parts: object, name: string, paint: () => Art) {
+  const home = OWNER;
+  const put = (value: Art) => {
+    Object.defineProperty(parts, name, { value, writable: true, configurable: true, enumerable: true });
+    return value;
+  };
+  Object.defineProperty(parts, name, {
+    configurable: true, enumerable: true, set: put,
+    get() {
+      const prev = OWNER;
+      OWNER = home;
+      try { return put(paint()); } finally { OWNER = prev; }
+    },
+  });
+}
 // A palette and its layer need the same source pixels in preview and export.
 const paintScale = () => OWNER?.paintScale ?? SCALE;
 

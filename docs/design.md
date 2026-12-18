@@ -1028,8 +1028,10 @@ the user's own library. They wanted it repeatable without a session reading the 
   the engine's CPU path where that precision is unavailable. The CPU path alone cost more than
   twice as long to paint and read back a busy 4K shot. Emptying a perspective scene to its sky
   colour each sample keeps the previous frame from showing through translucent scenery.
-  The cast sheet fits the costume and the largest size
-  needed on screen. Sending full-size sheets for distant figures cost more than the extra detail showed.
+  The cast sheet fits the costume and the largest size needed on screen. Sending full-size sheets
+  for distant figures cost more than the extra detail showed. A vest limits a turn and a suit hides
+  the chest. Keeping those unused pictures on every actor pushed a cast of six over the scene budget.
+  A custom pass can still ask for them. The scene that owns the actor pays for them then.
 - **A scene with the cast in it.** Studying 01–08 together exposed gaps that a row of isolated props hid.
   The kit now draws layered ridges, islands and round crowns for the lake, a glazed dome and clothed
   cast for the moonbase, shelves and chairs for the cabin, and glass instruments, processors and several
