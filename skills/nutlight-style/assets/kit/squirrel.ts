@@ -2830,9 +2830,11 @@ function revealChest(
         // Confine the light and ink to the arm before trimming it.
         c.globalCompositeOperation = 'source-atop';
         const a = R.quarter * fold;
-        c.strokeStyle = css(ramp(f).rim, a * (out > 0 ? .29 : .59));
-        c.lineWidth = out > 0 ? 5.7 : 6.8;
-        c.stroke();
+        if (out > 0) {
+          c.strokeStyle = css(ramp(f).rim, a * .29);
+          c.lineWidth = 5.7;
+          c.stroke();
+        }
         c.strokeStyle = css(digitTone(f), a * (out > 0 ? .68 : .38));
         c.lineWidth = out > 0 ? 2.84 : 1.42;
         c.stroke();
@@ -4189,10 +4191,16 @@ function paintSleeve(
     // When the forearm turns up inside the elbow, the upper
     // arm blocks the rim light. Keep the dark return continuous.
     const edge = roll * (1 - smootherstep(.27, .8, folded) * smootherstep(.06, .47, (ey - wy) / Math.max(1, l2)));
-    const rim = c.createLinearGradient(x, y, wx, wy);
+    // The inside edge peeks out of the ruff. Move the glint along
+    // that fold, away from the corner where the upper arm turns.
+    const along = (wx - ex) / Math.max(1, l2);
+    const fold = shadeSide * rest * smootherstep(.54, .88, along);
+    const startLight = lerp(.407, .666, smootherstep(.857, .999, along));
+    const rim = c.createLinearGradient(lerp(x, lerp(ex, wx, startLight), fold),
+      lerp(y, lerp(ey, wy, startLight), fold), wx, wy);
     rim.addColorStop(0, css(T.rim, 0));
     rim.addColorStop(0.39, css(T.rim, edge * Math.min(.95, (front ? .55 : .57) + 0.26 * turn + .22 * tucked - .27 * shadeSide)));
-    rim.addColorStop(0.65, css(T.rim, edge * ((front ? .27 : .21) + 0.42 * turn + .098 * (tucked - profile) + .23 * shadeSide)));
+    rim.addColorStop(0.65, css(T.rim, edge * ((front ? .27 : .21) + 0.42 * turn + .098 * (tucked - profile) + .38 * shadeSide)));
     rim.addColorStop(0.893, css(T.rim, 0));
     rim.addColorStop(1, css(T.rim, 0));
     flood(rim);
