@@ -2,6 +2,7 @@
 // Fold a real sleeve through both directions. Compare the pixels when
 // a scene draws all of it at once and on opposite sides of an object.
 import path from 'node:path';
+import { checkExamples } from './nutlight_examples';
 import assert from 'node:assert/strict';
 const folder = Bun.argv[2];
 if (!folder) throw Error('Pass a code-video project with src/nutlight');
@@ -27,6 +28,7 @@ try {
   url.searchParams.set('scale', '2');
   await page.route(url.href, (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
   await page.goto(url.href);
+  if (Bun.argv.includes('--examples')) console.log('Nutlight examples', await page.evaluate(checkExamples));
   // The lake ripples sideways. At equal heights either side of
   // the waterline the amount of tree in a row should still agree.
   const woods = await page.evaluate(async () => {

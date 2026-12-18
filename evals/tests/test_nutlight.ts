@@ -3076,6 +3076,45 @@ if (project) {
   await Bun.write(depth,Bun.file(path.join(kit,'depth.ts')));
   const { DepthStage }=await import(depth);
   const stage=new DepthStage({W:1920,H:1080},rig('city'));
+  // A short orbit across the angle seam. The targets track a moving
+  // set. Random access should land at the same angle, range and size.
+  for (const i of [0, 120, 60, ...Array.from({length: 119}, (_, j) => (j * 41) % 119 + 1)]) {
+    const u = i / 120;
+    const end = new T.Vector3(13 - 6*u, 1 + u, 4 + 6*u);
+    const start = new T.Vector3(2*u, 2, -2);
+    const angle = (160 + 65*u) * Math.PI / 180;
+    const pitch = (.4 - u * .9);
+    const offset = (yaw: number, p: number, d: number) =>
+      new T.Vector3(Math.sin(yaw)*Math.cos(p), Math.sin(p), Math.cos(yaw)*Math.cos(p)).multiplyScalar(d);
+    const a = { from: start.clone().add(offset(160 * Math.PI/180, .4, 15)).toArray(), at: start };
+    const b = { from: end.clone().add(offset(-135 * Math.PI/180, -.5, 3)), at: end.toArray(), fov: 21 };
+    const before = [a.at.toArray(), b.from.toArray()];
+    const target = start.clone().lerp(end, u);
+    stage.arc(a, b, u);
+    const z = 15 ** (1-u) * 3 ** u;
+    close(stage.eye.position.distanceTo(target.clone().add(offset(angle,pitch,z))), 0);
+    const m = stage.focusAt(target);
+    close(m.x, 960); close(m.y, 540);
+    const size = (f: number,d: number) => 540/(d * Math.tan(f * Math.PI/360));
+    close(m.r, size(34,15) ** (1-u) * size(21,3) ** u);
+    assert.deepEqual(before, [a.at.toArray(), b.from.toArray()]);
+    stage.arc(b, a, 1-u);
+    close(stage.eye.position.distanceTo(target.clone().add(offset(angle,pitch,z))), 0);
+  }
+  {
+    const a = { from: [1,0,4], at: [1,0,0] };
+    const b = { from: [1,0,-4], at: [1,0,0], fov: 41 };
+    stage.arc(a, b, .5);
+    close(stage.eye.position.distanceTo(new T.Vector3(1,0,0)),4);
+    stage.arc(a, b, -1);
+    assert.deepEqual(stage.eye.position.toArray(), a.from);
+    stage.arc(a, b, 2);
+    assert.deepEqual(stage.eye.position.toArray(), b.from);
+    assert.throws(() => stage.arc(a,{...b, from:b.at}, .5), /depth range/);
+    assert.throws(() => stage.arc({...a, from:[1,1,0]}, b, .5), /horizontally/);
+    assert.throws(() => stage.arc(a, {...b, fov:0}, .5), /degrees/);
+    assert.throws(() => stage.arc(a, b, NaN), /progress/);
+  }
   // Follow one mark through a 2D / perspective overlap. Check the
   // centre and two rim points in three.js, separately from focusAt.
   const matchMark = new T.Vector3();

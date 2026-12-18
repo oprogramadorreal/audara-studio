@@ -24,7 +24,7 @@ export { overlaps, checkHands, scatter, type DrawingPlane } from './overlap';
 export { Solid, sockets, offsetEdge, pin, grasp, rehearse, type CheckActor, Attachment, type Anchor, type Edge, type Surface, type Approach, type GraspOptions } from './contact';
 export type { Mirror, MirrorOptions } from './mirror';
 export type { Lamp, Face } from './lamp';
-export { DepthStage, Support, walkIn, type XYZ, type Faces, type PlaceOptions } from './depth';
+export { DepthStage, Support, walkIn, type XYZ, type View, type Faces, type PlaceOptions } from './depth';
 export { Stage, SOURCE, HAZE_FAR, HAZE_FAR_SUN, LANDS, hazeAt, planetFrame, surfacePoint, surfaceView, type P, type Clip, type LiveCell, type DrawOpts, type SpriteOpts, type MarkOpts, type LineOpts, type Source, type LitArt } from './stage';
 export { bake, Atlas, pack, paintInset, type Illustration, label, layerArt, smooth, rr, polyPath, type Art, type Pt } from './art';
 export { lin, hex, css, mixc, mixh, mixs, gain, airOf, airNight, airKeeps, AIR_KEEPS, type Col, type RGB, type Look } from './color';

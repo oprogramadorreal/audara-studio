@@ -19,6 +19,7 @@ import { walkTo } from './squirrel';
 export type XYZ = readonly [number, number, number];
 // A tuple or an existing socket, such as a mark on a moving desk.
 type Position = XYZ | THREE.Vector3;
+export type View = { from: Position; at: Position; fov?: number };
 function setPoint(p: THREE.Vector3, at: Position) {
   return at instanceof THREE.Vector3 ? p.copy(at) : p.set(...at);
 }
@@ -1065,6 +1066,45 @@ export class DepthStage extends Stage {
     const p = this.eye.projectionMatrix.elements;
     const scale = (H * p[5]) / (-2 * a.z);
     return { x: (W / 2) * (1 - p[8] - (a.x * p[0]) / a.z), y: (H / 2) * (1 + p[9]) - a.y * scale, r: radius * scale };
+  }
+
+  /** Move between two live views. Pass eased progress, e.g. from
+   * smootherstep. Keep each arc under half a turn and away from
+   * the vertical. No prior sample is needed, even on a moving set. */
+  arc(a: View, b: View, u: number) {
+    const at = setPoint(this.lookDir, a.at);
+    const to = setPoint(this.upDir, b.at);
+    const p = setPoint(this.axis, a.from).sub(at);
+    const q = setPoint(this.across, b.from).sub(to);
+    const r = p.length(),
+      s = q.length();
+    const f = a.fov ?? 34,
+      g = b.fov ?? 34;
+    const { near, far } = this.eye;
+    if (!(r > near && r < far && s > near && s < far))
+      throw Error('Keep both camera targets inside the depth range');
+    if (!(Number.isFinite(u) && f > 0 && f < 180 && g > 0 && g < 180))
+      throw Error('Use finite progress and fields of view between 0 and 180 degrees');
+    const h = Math.hypot(p.x, p.z),
+      k = Math.hypot(q.x, q.z);
+    if (h < 1e-6 * r || k < 1e-6 * s) throw Error('Offset each view horizontally for a camera arc');
+    if (u <= 0) return this.view(a.from, a.at, f);
+    if (u >= 1) return this.view(b.from, b.at, g);
+    // Crossing ±π takes the short way. Keep the eye outside the
+    // subject even on a large turn. A straight chord cuts through it.
+    const delta = Math.atan2(p.z * q.x - p.x * q.z, p.x * q.x + p.z * q.z);
+    const yaw = Math.atan2(p.x, p.z) + u * delta;
+    const pitch = (1 - u) * Math.atan2(p.y, h) + u * Math.atan2(q.y, k);
+    const d = r * (s / r) ** u;
+    // Pixels per unit at the mark are proportional to 1/(d*tan(fov/2)).
+    // Even progress changes apparent size by an even ratio.
+    const rad = Math.PI / 360;
+    const w = Math.tan(f * rad);
+    const fov = f === g ? f : Math.atan(w * (Math.tan(g * rad) / w) ** u) / rad;
+    at.lerp(to, u);
+    const flat = d * Math.cos(pitch);
+    p.set(flat * Math.sin(yaw), d * Math.sin(pitch), flat * Math.cos(yaw)).add(at);
+    return this.view(p, at, fov);
   }
 
   /** Set each frame before projecting any reaches or anchors. */

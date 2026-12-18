@@ -870,6 +870,9 @@ the user's own library. They wanted it repeatable without a session reading the 
   occlusion and apparent size come from positions in the world. Upright drawings follow the
   camera's heading. Facing and which hand holds what stay with the action. Turning the characters
   into models would change the drawings. Shifting flat layers wouldn't let a camera pass between them.
+  Moving the camera in a straight line between two views could take it through the subject.
+  An arc can instead follow a moving mark, changing angle and apparent size independently.
+  The travel comes from the two views at the time of the sample, even on a backward seek.
   A wide pan could reveal the edge of a distant painting and tip its horizon. A cylindrical
   panorama uses the angle of each ray. The lake stays level and the far bank stays put as
   the camera moves. Nearer drawings still change size and cross in front of one another.

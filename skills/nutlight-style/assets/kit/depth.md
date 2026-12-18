@@ -128,6 +128,15 @@ export default class Library extends Scene {
   unrelated assemblies under separate groups. Each sample, including after a seek, set the group's transform,
   call `st.view(from, target, verticalDegrees)`, then set any aiming poses. `st.eye` is a perspective
   camera with depth range .03–300. Animate the camera in XYZ for parallax.
+- To move from one view to another around a subject, use `st.arc(a, b, u)` in place of `view`.
+  Each view has `{ from, at, fov }` in world coordinates, e.g.
+  `st.arc({ from: [-3,2,6], at: courier }, { from: [4,2,2], at: lid, fov: 24 }, N.smootherstep(3,5,t))`.
+  `courier` and `lid` can be moving points. Give a triple or a THREE.Vector3 for each position.
+  The aim travels between marks. Even progress from 0 to 1 changes distance and apparent size
+  by even ratios. Default vertical angle of view is 34°. The short turn keeps the eye away
+  from the mark. Check the path for other obstacles and leave room for the close-up.
+  For an overhead shot use `view` directly. For a turn of 180° or more give an intermediate
+  view so the intended direction stays clear. See the second camera in Post.
 - For a match across shots, use `st.frameOn(mark, worldRadius, { x, y, r }, { yaw, pitch, fov })`
   in place of `view`. The screen centre and radius are in logical pixels. The radius measures a disc
   parallel to the screen. Positive yaw orbits toward +X and pitch rises (radians). FOV is in degrees.

@@ -151,22 +151,28 @@ export default class Mills extends Scene {
     for (const { base } of this.mills) this.st.footprint(base, base.scale.x * 1.16, base.scale.x * 0.52);
     this.st.shadows([0, 0, -3], 24, { direction: [5, 5, -3], opacity: 0.44 });
   }
-  override render(f: Frame, out: THREE.WebGLRenderTarget) {
-    const st = this.st,
-      t = f.lt + start;
+  // The camera and wheels can be rehearsed together at any time
+  // through the match, without drawing the rest of the valley.
+  action(t: number, tin: number) {
     const u = N.clamp((t - 3.75) / 4.22),
       travel = N.sweep(u, 0.46);
-    const focus = f.tin < 1 ? bridge(t, f.tin) : N.matchAt(u, aim, { x: 761, y: 413, r: 202 }, { bow: -21 });
-    st.begin(out);
-    st.sky();
+    const focus = tin < 1 ? bridge(t, tin) : N.matchAt(u, aim, { x: 761, y: 413, r: 202 }, { bow: -21 });
     const hero = this.mills[0]!.rotor.position;
-    st.frameOn(hero, 1.5, focus, { yaw: 0.291 * travel, pitch: 0.096 * travel }).air(hero, 25, air);
+    this.st.frameOn(hero, 1.5, focus, { yaw: 0.291 * travel, pitch: 0.096 * travel }).air(hero, 25, air);
     // The first mill continues the toy's rotation. In the world +Y is up, so reverse the sign.
     const angle = spin(t);
     for (const [i, { rotor, rate }] of this.mills.entries()) {
       const gust = N.smootherstep(4.44, 6.24, windTime(t, rotor.position));
       rotor.rotation.z = -(angle + 1.711 * gust) * rate - i * 2;
     }
+    return focus;
+  }
+  override render(f: Frame, out: THREE.WebGLRenderTarget) {
+    const st = this.st,
+      t = f.lt + start;
+    st.begin(out);
+    st.sky();
+    const focus = this.action(t, f.tin);
     for (const part of this.grass) {
       const h = windTime(t, part.position);
       part.rotation.z = 0.104 * Math.sin(4 * h - part.position.x) - 0.38 * N.window01(h, 4.47, 5.94, 0.642, 0.8);

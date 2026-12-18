@@ -176,19 +176,30 @@ export default class Mail extends Scene {
       near = slide(t, 5.51, 6.65) * (1 - slide(t, 8.88, 10));
     const brace = slide(t, 7.075, 7.73) * (1 - slide(t, 7.81, 8.51));
     const press = slide(t, 6.83, 8.42) * (1 - slide(t, 8.864, 9.63));
-    st.view(
-      [
-        A - 1.27 + 5.78 * walk + 1.177 * swing - 0.86 * show,
-        1.67 + 0.41 * edge + 0.33 * near,
-        1.99 + 4.366 * walk + 1.44 * edge - 0.86 * near + 0.565 * show - 0.283 * press,
-      ],
-      [
-        A + 0.16 + 3.98 * walk + 0.34 * near + 0.84 * show + 0.118 * press,
-        1.035 - 0.114 * near + 0.41 * show - 0.046 * press,
-        U + (V - U) * walk,
-      ],
-      33.6
-    );
+    const from: N.XYZ = [
+      A - 1.27 + 5.78 * walk + 1.177 * swing - 0.86 * show,
+      1.67 + 0.41 * edge + 0.33 * near,
+      1.99 + 4.366 * walk + 1.44 * edge - 0.86 * near + 0.565 * show - 0.283 * press,
+    ];
+    const at: N.XYZ = [
+      A + 0.16 + 3.98 * walk + 0.34 * near + 0.84 * show + 0.118 * press,
+      1.035 - 0.114 * near + 0.41 * show - 0.046 * press,
+      U + (V - U) * walk,
+    ];
+    if (this.ctx.params.close) {
+      // Keep both cameras moving. Inspect the two grips as they
+      // open, circle the press and return to follow the light.
+      const u = slide(t, 5.98, 9.78);
+      st.arc(
+        { from, at, fov: 33.6 },
+        {
+          from: [4.06 - 3.69 * u, 2.488 - 0.958 * u, 4.18 + 0.472 * u],
+          at: [1.994, 0.985 + 0.38 * show, V],
+          fov: 25.4 + 1.54 * press,
+        },
+        slide(t, 4.15, 5.98) * (1 - slide(t, 8.92, 10.93))
+      );
+    } else st.view(from, at, 33.6);
     // Face the travelling camera. Turn back to the fixed supports
     // for pickup and release so their contact planes coincide.
     card.mesh.rotation.y *= edge;

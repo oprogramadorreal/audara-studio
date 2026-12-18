@@ -659,7 +659,8 @@ The free gesture sweep includes custom angles. It samples one-second turns at 60
 kinks in the fingertip path and sudden changes in projected shoulder, forearm and paw direction.
 A full turn of a handle, a partly extended reach at its length limit and separate approach arcs
 over a raised seal exercise the wrists in both facings. The perspective checks track markers on
-all six moving faces of a solid. They compare the required size of a distant painting against
+all six moving faces of a solid and a camera arc between moving marks across ±180°.
+They compare the required size of a distant painting against
 ray casts through the corners of a moving crop. They check curved, concave and bending shapes,
 moving solid bounds, fingers on a surface, shoulder changes and the roll over a planted toe.
 They follow both feet on stairs and pass a moving probe over the edge of a batched drawing
@@ -684,6 +685,14 @@ It checks a pin on a print before and after fitting, cropping and mirroring it o
 A custom pass requests hidden costume drawings during a second scene to check who pays for them.
 The 16-bit test compares a palette and the grid before enlargement at two output
 scales and checks the neighbouring scene still bakes at full resolution.
+
+With Post, Tram and Wind installed, run `bun evals/tests/test_nutlight_ink.ts <project> --examples`.
+The extra checks read the full-size moving drawings before the set can hide an intersection.
+They check the courier against the solid furniture throughout both camera paths and measure
+the gap at the switch during the press. The tram check hides the brake handle to measure the
+grip, follows its axle and checks ink against the seat and platform. Both sample at 240 Hz.
+At 1 ms intervals through the Wind overlap, the four blade tips and centre of the toy
+are compared with the same points projected through the mill's camera.
 
 For playback, `bun evals/tests/bench_preview.ts <project> <video> <from> <to> [ids] [runs]` opens the
 actual preview in headless Chrome at 1920×1080. Give times in seconds and optionally comma-separated
