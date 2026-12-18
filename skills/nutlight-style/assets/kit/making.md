@@ -12,6 +12,9 @@ scale. Supply your own subject. Keep a one-video palette and drawings with that 
   Give `anchor:[.5,1]` alone when the painter starts at the upper left and the drawing stands
   on its bottom edge. Both forms work on a sheet or a texture of their own.
   The result holds an Art per key you can place repeatedly on either stage. Bake once after the Stage.
+  For one continuous pattern use `N.bakeTiles(w,h,[columns,rows],paint)`.
+  For faces meeting at a corner, the optional third argument to `pack` paints
+  a [shared trim](contacts.md) at setup.
 - **Materials.** Use `N.relief(c,R,path,[x,y,w,h],colour,{edge,gloss,detail})` on a closed
   Path2D inside its bounding rectangle. It puts the highlight on the side facing the key.
   Use `inset:true` for a recess. Paint seams, decoration or wear in `detail(c)` under the

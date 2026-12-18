@@ -263,8 +263,31 @@ export type Illustration = readonly [
   draw: (c: CanvasRenderingContext2D) => unknown,
   options?: Pick<BakeOpts, 'origin' | 'anchor' | 'pad' | 'rim'>,
 ];
-export function pack<K extends string>(drawings: Record<K, Illustration>, res = 1): Record<K, Art> {
+/** For adjacent painted faces use a common trim. The outer stroke
+ * also covers the edge texels in the padding. Its colour tapers
+ * into each face, so a turning corner keeps one continuous line. */
+export function pack<K extends string>(drawings: Record<K, Illustration>, res = 1,
+    trim?: { color: string; width?: number }): Record<K, Art> {
   if (!(res > 0 && Number.isFinite(res))) throw Error('Give a positive illustration density');
+  const width = trim?.width ?? 4;
+  if (!(width > 0 && Number.isFinite(width))) throw Error('Give a positive trim width');
+  function drawing(name: K): Illustration {
+    if (!trim) return drawings[name];
+    const [w, h, paint, o] = drawings[name], [ox, oy] = o?.origin ?? [0, 0];
+    return [w, h, c => {
+      c.save();
+      const marks = paint(c);
+      c.restore();
+      c.strokeStyle = trim.color;
+      // Four bands from 1/4 strength to solid at the join.
+      for (let i = 4; i > 0; i--) {
+        c.lineWidth = width * i / 2;
+        c.globalAlpha = 1 / i;
+        c.strokeRect(-ox, -oy, w, h);
+      }
+      return marks;
+    }, o];
+  }
   const names = Object.keys(drawings) as K[];
   const sizes = names.map((name) => {
     const [w, h, , o] = drawings[name],
@@ -280,13 +303,13 @@ export function pack<K extends string>(drawings: Record<K, Illustration>, res = 
     const { w, h, count } = sheet(sizes, limit, limit, { start });
     if (!count) {
       const name = names[start++]!,
-        [a, b, draw, options] = drawings[name];
+        [a, b, draw, options] = drawing(name);
       out[name] = bake(a, b, draw, { ...options, res });
     } else {
       const atlas = new Atlas(w, h, res);
       for (let i = 0; i < count; i++) {
         const name = names[start++]!,
-          [a, b, draw, options] = drawings[name];
+          [a, b, draw, options] = drawing(name);
         out[name] = atlas.add(a, b, draw, options);
       }
     }

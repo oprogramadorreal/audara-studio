@@ -943,6 +943,11 @@ the user's own library. They wanted it repeatable without a session reading the 
   precision on long moves. The stage now puts the camera transform into each drawing and
   step before rounding, and puts the group itself at the camera. That keeps the same
   world positions for shadows and contact checks.
+  Where light and dark faces meet, a bright hairline could break into dots in motion.
+  The two faces can take the same narrow trim when painted. On the organ keys this
+  made the join about as steady as four hardware samples per pixel, without a second
+  set of colour and depth buffers. Moving the camera between samples could send the
+  adaptive render to its limit even on an ordinary turn.
   A seat painted around a hip pivot can hide the curve of the rump. A solid bench needs the
   actual lower edge on its surface. The seated lean bends the torso over that contact. The
   shoulder and clearance checks use the same bent surface that draws the fur.

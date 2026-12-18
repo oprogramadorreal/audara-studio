@@ -680,7 +680,8 @@ hands and a folded wrist over the belly expose holes in the contour. The WebGL c
 pixels under the haunch, a moving block against a fingertip, floor reflections, a gauge on a moving
 support and repeated illustrations drawn separately and in a batch at twelve camera positions.
 A turning camera checks a repeating wall for seams. The same tile is checked as a 2D sprite
-and a print with a fractional number of texels per unit.
+and a print with a fractional number of texels per unit. The trim test checks all four edges
+of a face, on and off the sheet, including an origin outside the drawing.
 A suspended tread moves through a shadow. Only the named steps should darken, even when grouped.
 A long offset of the camera and set tests the edges of grouped drawings and the position
 of the tread against its solid and shadow far from the world origin.

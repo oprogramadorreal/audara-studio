@@ -69,7 +69,8 @@ function blocks() {
         },
       ],
     },
-    1
+    1,
+    { color: N.mixs(k.struct, k.wallLit, 0.49), width: 4.75 }
   );
 }
 
@@ -190,7 +191,7 @@ export default class Chimes extends Scene {
     for (let i = -4; i < n + 6; i++) {
       const at = N.clamp(i, 0, n),
         [u, v] = tops[at]!;
-      const key = st.support([(run - 0.8) * h, 87 * h, 403 * h], [(u + (i - at) * run) * h, (-v - 87) * h, 0], faces);
+      const key = st.support([run * h, 87 * h, 403 * h], [(u + (i - at) * run) * h, (-v - 87) * h, 0], faces);
       this.keys.push(key);
       const { x, y } = key.solid.at(0.5, 1, 0.5);
       const support = st.place(pillar, 0.427, [x, key.position.y, 0.32], { facing: 'fixed', castShadow: false });

@@ -975,6 +975,31 @@ try {
     const out = new T.WebGLRenderTarget(384, 216);
     const st = new N.DepthStage({ renderer, W: 1920, H: 1080, params: {}, id: 'wall' }, N.rig('morning'));
     try {
+      // Shared colour where two support faces meet, including a
+      // displaced origin and a face too long to fit the sheet.
+      const face = (w, ox, fill) => [w, 48, c => {
+        c.translate(-ox, -24);
+        c.fillStyle = fill;
+        c.fillRect(0, 0, w, 48);
+        return 'pivot';
+      }, { origin: [ox, 24] }];
+      const faces = N.pack({
+        top: face(48, 0, '#ff0000'), front: face(48, 31, '#0000ff'), side: face(2070, -85, '#0000ff'),
+      }, 1, { color: '#00ff00' });
+      if (faces.top.tex !== faces.front.tex || faces.top.tex === faces.side.tex)
+        throw Error('Test needs two faces on a sheet and one outside');
+      for (const a of Object.values(faces)) {
+        if (a.data !== 'pivot') throw Error('Lost a painter mark');
+        const cv = a.tex.image;
+        const x = Math.round(cv.width * a.u0), y = Math.round(cv.height * a.v0);
+        const scale = cv.width * (a.u1 - a.u0) / (a.w + a.pad * 2);
+        const c = cv.getContext('2d');
+        const pixel = n => Math.floor((n + a.pad + .5) * scale);
+        const green = (u, v) => c.getImageData(x + pixel(u), y + pixel(v), 1, 1).data[1];
+        if (green(0,24) !== 255 || green(12,47) !== 255 || green(a.w-1,15) !== 255 ||
+          green(20,0) !== 255 || green(20,10) || !(green(1,24) > green(3,24)))
+          throw Error('A support face has a break in its trim');
+      }
       const before = st.texels;
       const tiles = N.bakeTiles(51, 37, [7, 5], c => {
         c.fillStyle = '#0000ff'; c.fillRect(0, 0, 51, 37);

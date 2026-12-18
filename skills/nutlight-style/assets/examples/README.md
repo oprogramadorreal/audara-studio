@@ -90,7 +90,8 @@ An example's `.ts` files go together under `videos/<id>/scenes/`.
   See `st.batch` to animate many drawings together and `st.socket` to put one on another.
 - **chimes.ts** runs for 6 seconds. A squirrel climbs a staircase made of organ keys.
   Each planted foot starts a light and a flying note. The camera moves around the stairs,
-  catching the low sun in the panorama. See how to group moving supports and how to tell
+  catching the low sun in the panorama. See how to paint one trim across the top and
+  sides in `N.pack`, group moving supports and tell
   a physical crossing from a misleading overlap in the picture. For the descent change
   `params: { rehearse }` to `params: { rehearse, down: true }` in the video's timeline.
 - **tram/tram.ts** runs for 8 seconds. The camera catches up with a cable car. Its driver

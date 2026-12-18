@@ -55,6 +55,10 @@ function spatial(actor: N.Squirrel, card: N.Cutout, button: N.Support, t: number
 - On [DepthStage](depth.md) make these fields after the stage and the art. Paint the faces
   to their edges. Use `N.pack` for different faces on one sheet. The origin of a support is its
   bottom centre. Here a height of 2 fits the same 520 units.
+  For faces of very different colours, `N.pack(drawings, 1, { color, width: 4 })`
+  paints a common trim. Pick a colour between the light and dark faces. A clean
+  join and this narrow band keep a highlight from breaking up as the camera turns.
+  See the organ keys in `chimes`. The width is in drawing units on each side.
 
   ```ts
   card = this.st.cutout(2, [0, 0, 0], { facing: 'fixed' })
