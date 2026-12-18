@@ -227,6 +227,7 @@ type Copy = { piece: Piece; z: number; band: number; slot: number };
 class PaperBatch {
   readonly bands: { mesh: THREE.InstancedMesh | THREE.BatchedMesh; active: Copy[] }[] = [];
   private list: Copy[];
+  private relative = new THREE.Matrix4();
   private sphere = new THREE.Sphere();
   private cuts: { mesh: THREE.Mesh; z: number }[];
   constructor(pieces: readonly Piece[], through: readonly (Cutout | THREE.Mesh)[], eye: THREE.Camera) {
@@ -283,7 +284,10 @@ class PaperBatch {
         });
         mesh = sheet;
       }
-      // The instance matrices are already in world coordinates.
+      // Each local matrix takes the drawing into camera space, like
+      // Three's single draw. Compose in double precision before the
+      // instance buffer rounds to floats. The batch itself takes it
+      // back into the world for culling, picking and cast shadows.
       mesh.matrixWorldAutoUpdate = false;
       mesh.boundingSphere = new THREE.Sphere();
       mesh.renderOrder = first.renderOrder;
@@ -293,8 +297,9 @@ class PaperBatch {
     for (const g of shapes) if (!g.boundingSphere) g.computeBoundingSphere();
     for (const p of pieces) p.layers.disableAll();
   }
-  update(world: THREE.Scene, order: PaperOrder) {
+  update(world: THREE.Scene, order: PaperOrder, eye: THREE.Camera) {
     for (const { mesh, active } of this.bands) {
+      mesh.matrixWorld.copy(eye.matrixWorld);
       mesh.boundingSphere!.makeEmpty();
       active.length = 0;
     }
@@ -320,15 +325,18 @@ class PaperBatch {
       mesh.boundingSphere!.union(this.sphere);
       if (mesh instanceof THREE.BatchedMesh) {
         mesh.setVisibleAt(slot, true);
-        mesh.setMatrixAt(slot, piece.matrixWorld);
+        mesh.setMatrixAt(slot, this.relative.multiplyMatrices(eye.matrixWorldInverse, piece.matrixWorld));
       } else active.push(item);
     }
     for (const { mesh, active } of this.bands) {
       mesh.visible = !mesh.boundingSphere!.isEmpty();
-      if (mesh instanceof THREE.BatchedMesh || !mesh.visible) continue;
+      if (!mesh.visible) continue;
+      mesh.boundingSphere!.applyMatrix4(eye.matrixWorldInverse);
+      if (mesh instanceof THREE.BatchedMesh) continue;
       mesh.count = active.length;
       active.sort((a, b) => a.z - b.z || a.piece.id - b.piece.id);
-      for (let i = 0; i < mesh.count; i++) mesh.setMatrixAt(i, active[i]!.piece.matrixWorld);
+      for (let i = 0; i < mesh.count; i++)
+        mesh.setMatrixAt(i, this.relative.multiplyMatrices(eye.matrixWorldInverse, active[i]!.piece.matrixWorld));
       mesh.instanceMatrix.needsUpdate = true;
     }
   }
@@ -344,6 +352,7 @@ class SupportBatch {
   private shadow?: THREE.InstancedMesh;
   private catches = new Set<Support>();
   private items: Support[];
+  private relative = new THREE.Matrix4();
   constructor(items: readonly Support[], world: THREE.Scene) {
     const base = items[0]!;
     if (
@@ -354,7 +363,7 @@ class SupportBatch {
     this.items = [...items];
     this.paint = new THREE.InstancedMesh(base.geometry, base.material, items.length);
     this.paint.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    // Each instance already includes its parents, up to the world.
+    // Match the camera-relative matrices of the illustrated batches.
     this.paint.matrixWorldAutoUpdate = false;
     this.paint.renderOrder = base.renderOrder;
     this.paint.castShadow = base.castShadow;
@@ -377,8 +386,10 @@ class SupportBatch {
     this.shadow.renderOrder = -15;
     world.add(this.shadow);
   }
-  update(world: THREE.Scene) {
+  update(world: THREE.Scene, eye: THREE.Camera) {
     const { paint, shadow } = this;
+    paint.matrixWorld.copy(eye.matrixWorld);
+    if (shadow) shadow.matrixWorld.copy(eye.matrixWorld);
     paint.count = 0;
     if (shadow) shadow.count = 0;
     for (const p of this.items) {
@@ -387,8 +398,9 @@ class SupportBatch {
       if (root !== world) continue;
       p.updateWorldMatrix(true, false);
       if (p.matrixWorld.determinant() < 0) throw Error('Use positive scale for batched supports');
-      paint.setMatrixAt(paint.count++, p.matrixWorld);
-      if (shadow && this.catches.has(p)) shadow.setMatrixAt(shadow.count++, p.matrixWorld);
+      this.relative.multiplyMatrices(eye.matrixWorldInverse, p.matrixWorld);
+      paint.setMatrixAt(paint.count++, this.relative);
+      if (shadow && this.catches.has(p)) shadow.setMatrixAt(shadow.count++, this.relative);
     }
     this.refresh(paint);
     if (shadow) this.refresh(shadow);
@@ -1179,9 +1191,10 @@ export class DepthStage extends Stage {
     if (!this.out) throw Error('Call begin before show');
     const r = this.ctx.renderer,
       shadows = r.shadowMap.enabled;
+    this.eye.updateWorldMatrix(true, false);
     this.paperOrder.set(this.eye, this.sightHeight, this.singles);
-    for (const batch of this.batches) batch.update(this.world, this.paperOrder);
-    for (const group of this.supportGroups) group.update(this.world);
+    for (const batch of this.batches) batch.update(this.world, this.paperOrder, this.eye);
+    for (const group of this.supportGroups) group.update(this.world, this.eye);
     for (const mirror of this.mirrors) mirror.update(this.world, this.eye);
     this.placeContacts();
     try {

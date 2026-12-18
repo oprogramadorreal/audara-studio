@@ -931,7 +931,10 @@ the user's own library. They wanted it repeatable without a session reading the 
   same landings. Each step can take its own cast shadow without shading the space underneath.
   A long run of identical surfaces shares drawing calls. Each keeps its own contacts. The shadow
   uses the same instance transform as the face, since even a rounding difference at that depth
-  could leave a hole in the shade.
+  could leave a hole in the shade. Sending world coordinates straight to a group lost
+  precision on long moves. The stage now puts the camera transform into each drawing and
+  step before rounding, and puts the group itself at the camera. That keeps the same
+  world positions for shadows and contact checks.
   A seat painted around a hip pivot can hide the curve of the rump. A solid bench needs the
   actual lower edge on its surface. The seated lean bends the torso over that contact. The
   shoulder and clearance checks use the same bent surface that draws the fur.

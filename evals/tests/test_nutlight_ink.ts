@@ -1163,6 +1163,17 @@ try {
         paint.getMatrixAt(0,matrix);
         const top = new T.Vector3(0,1,0).applyMatrix4(matrix).applyMatrix4(paint.matrixWorld);
         if (top.distanceTo(first.solid.at(.5,1,.5))>1e-6) throw Error('surface drift');
+        // The visible box, its solid and its shadow keep the same
+        // contact when the whole set is far from the world origin.
+        const shift = 6688.711;
+        st.world.position.x = shift;
+        st.view([shift,3.8,6],[shift,.05,.9],35);
+        st.begin(out); st.show(); st.end();
+        paint.getMatrixAt(0,matrix);
+        top.set(0,1,0).applyMatrix4(matrix).applyMatrix4(paint.matrixWorld);
+        if (top.distanceTo(first.solid.at(.5,1,.5))>1e-6) throw Error('shifted surface drift');
+        const value = read(top.x,top.y,top.z);
+        if (value<65 || value>145) throw Error('lost the shadow after tracking');
         for(const seen of [false, true]) {
           ramp.visible=seen;
           st.begin(out); st.show(); st.end();
@@ -1255,7 +1266,11 @@ try {
               p.position.z = Math.cos(i * 0.53 + 3 * j) * 0.49;
               p.rotation.z = j * 0.23 + i * 0.09;
             }
-            st.view([1.19 * Math.sin(i * 0.46), crossing ? 0 : 0.74, 3.95], [0, 0, 0]);
+            // A tracking shot can be a long way from the set's origin.
+            // Comparing here catches rounding before the camera transform.
+            const x = i === 5 ? 8731.42 : i === 9 ? -6150.73 : 0;
+            st.world.position.x = x;
+            st.view([x + 1.19 * Math.sin(i * 0.46), crossing ? 0 : 0.74, 3.95], [x, 0, 0]);
             st.show();
             st.end();
             const pixels = new Uint8Array(w * h * 4);
