@@ -8,6 +8,7 @@ export async function checkExamples() {
   const Beacons = (await import('/videos/nutlight-beacons/scenes/beacons.ts')).default;
   const Mail = (await import('/videos/nutlight-post/scenes/mail.ts')).default;
   const Tram = (await import('/videos/nutlight-tram/scenes/tram.ts')).default;
+  const Chimes = (await import('/videos/nutlight-chimes/scenes/chimes.ts')).default;
   const Mills = (await import('/videos/nutlight-wind/scenes/mills.ts')).default;
   const { hub, spin, bridge, start } = await import('/videos/nutlight-wind/scenes/wheel.ts');
   const renderer = new WebGLRenderer({ powerPreference: 'high-performance' });
@@ -172,6 +173,51 @@ export async function checkExamples() {
       st.end();
     }
     tram.dispose();
+    // Check both directions in profile. Here the heel is inside
+    // the leg. The sole follows the mark, with the contact shadow
+    // and the flat part of the foot a little farther forward.
+    for (const down of [false, true]) {
+      const scene = new Chimes({ ...ctx, params: { down, rehearse: true } });
+      scene.init();
+      const { st, card, actor, keys, lights } = scene;
+      const label = down ? 'down' : 'up';
+      planted.fill(null);
+      for (let i = 0; i <= 6 * rate; i++) {
+        const t = i / rate;
+        st.begin(out);
+        const { x, y, p } = scene.motion(t);
+        lights.length = 0;
+        for (const cue of scene.play) cue(t, x, y);
+        card.draw(st, actor, p, { sources: lights });
+        checkInk(label, card, i);
+        const joints = actor.joints(0, 0, p);
+        for (const [j, point] of [joints.soleN, joints.soleF].entries()) {
+          const sole = card.soles[j];
+          measure(label + ' sole', card.point(point).distanceTo(sole.at), t, 1e-6);
+          if (sole.lift > 1e-7) {
+            planted[j] = null;
+            continue;
+          }
+          const stop = (planted[j] ??= sole.at.clone());
+          measure(label + ' drift', stop.distanceTo(sole.at), t, 1e-6);
+          const [u, v] = card.local(sole.at);
+          const contact = u + sole.inset;
+          let supported = false;
+          for (const key of keys) {
+            const left = card.local(key.solid.at(0, 1, 0.5));
+            const right = card.local(key.solid.at(1, 1, 0.5));
+            if (Math.abs(left[1] - v) < 1e-6 && left[0] < contact && contact < right[0]) supported = true;
+          }
+          if (!supported) throw Error(label + ' planted between keys at ' + t);
+          measure(label + ' ink', gap(card, [contact, v]), t, 1);
+        }
+        for (const key of keys) clear(card, key.solid, label + ' key', t);
+        st.end();
+      }
+      if (!(counts[label + ' ink'] > 6 * rate && counts[label + ' ink'] < counts[label + ' sole']))
+        throw Error('Missing stair contact or lift on the way ' + label);
+      scene.dispose();
+    }
     // Follow each of the four blade tips at 1 ms through the 2D to
     // perspective match. The axle cap sits slightly forward of the blades.
     const field = new Mills(ctx);
