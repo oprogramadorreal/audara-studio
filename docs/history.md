@@ -3004,8 +3004,9 @@ on the same plane. Their blend now follows the drawing order through the move.
 In `assets/examples` a torch could cross an arm between good poses. A finger pad could enter
 a moving switch while its tip stayed on the mark. The kit checks the path and can align a hand
 with a moving surface. Simple bounds still call for inspecting a crossing. Close views of a
-fold and a wave exposed joins at the wrist and scallops in the shadow. The silhouette, shade
-and contact guides now follow the bend into the hand. Updating textures cost more than painting
+fold, a wave and a steep key press exposed joins at the wrist and scallops in the shadow.
+The silhouette, shade and contact guides now follow the bend into the hand.
+Updating textures cost more than painting
 the cast in a busy shot. The kit shares accelerated surfaces and sizes the drawings to the shot.
 A 4K comparison exposed drift along grouped edges. The camera transform now comes before
 the rounding that caused it. A hairline through a distant rail kept the shutter sampling

@@ -1068,7 +1068,9 @@ the user's own library. They wanted it repeatable without a session reading the 
   visible step at slow speeds.
   Folding the arms exposed the join between the wrist and the paw and a string of small
   shadows under the elbow. In 0.28.0 the wrist turns into the hand along the same contour.
-  Shading follows that contour through the bend. The cast shadow follows common tangents
+  Shading follows that contour through the bend. Pressing a key from above used to leave a
+  notch where the wrist met the hand. The back of the palm now follows the forearm's angle
+  and width while the finger stays on the surface. The cast shadow follows common tangents
   along the sleeve and fingers. A coat and the fur beneath it keep their own colours. The
   projection and lighting of each receiving surface are computed once along this path.
   A wave leads with the elbow and lets the wrist catch up. A fold guides the nearer paw

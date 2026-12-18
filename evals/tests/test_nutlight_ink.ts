@@ -2362,6 +2362,16 @@ try {
         // The tip alone can be on its mark while a curled finger
         // enters the solid. Isolate each hand, including the turned
         // far palm and its partial pass over the chin.
+        function drawHand(p,opts,id) {
+          const [u,v]=actor.joints(0,0,p,opts)['wrist'+id];
+          st.sprite=function (a,x,y,o) {
+            if ((a.h===48||a.h===88) && Math.abs(x-board.x-u)<.01 && Math.abs(y-board.y-v)<.01)
+              put.call(this,a,x,y,o);
+          };
+          st.begin(out);
+          board.draw(st,actor,p,opts);
+          return [u,v];
+        }
         for (const view of ['side','front']) for (const face of [1,-1]) for (const id of ['N','F']) {
           // Trace the diminishing wash as the hand closes on an object.
           const poses = [0,.27,.56,1,-1,-.72,-.33,0,0,0,0];
@@ -2371,15 +2381,31 @@ try {
             const arm={sh:.51+Math.sin(i*.59),el:.84+.82*Math.cos(i*.83),across:i%3===0,curl:.8};
             const p={...N.POSE.stand,turn:Math.min(1,i/7),armN:arm,armF:arm,pointN:point,pointF:point,touchN:touch,touchF:touch};
             const opts={face,view,...(i>=7?{hold:art,holdBoth:true,holdWeight:[1,.32,.56,1][i-7]}:{})};
-            const [u,v]=actor.joints(0,0,p,opts)['wrist'+id];
-            st.sprite=function (a,x,y,o) {
-              if ((a.h===48||a.h===88) && Math.abs(x-board.x-u)<.01 && Math.abs(y-board.y-v)<.01)
-                put.call(this,a,x,y,o);
-            };
-            st.begin(out);
-            board.draw(st,actor,p,opts);
+            const [u,v]=drawHand(p,opts,id);
             const parts=actor.bounds(0,0,p,opts).filter(q=>q.name.endsWith(id)&&/^(paw|finger|tip)/.test(q.name));
             compare(parts,[[u-78,v-78],[u+78,v+78]],2.4);
+          }
+        }
+        // As the elbow rises, the back of the hand rounds up to
+        // meet the wrist. The fingertip stays on the same plane.
+        for (const id of ['N','F']) for (const pad of [1,-1]) for (const face of [1,-1]) {
+          const opts={face,view:'side'};
+          let start;
+          for (const angle of [.25,.62,.93,1.16]) {
+            const arm={sh:Math.PI/2-pad*angle-.6,el:.6,curl:pad<0?1:0};
+            const touch={angle:pad*Math.PI/4,weight:1,pad};
+            const p={...N.POSE.stand,lean:0,['arm'+id]:arm,['touch'+id]:touch};
+            const [u,v]=drawHand(p,opts,id);
+            let top=Infinity, bottom=-Infinity;
+            board.inspect(renderer,[u-36,v-32],[u+36,v+32],(x,y)=>{
+              const dx=face*(x-u), dy=pad*(y-v);
+              if (dx>=10 && dx<=13) top=Math.min(top,dy);
+              if (dx>=18 && dx<=32) bottom=Math.max(bottom,dy);
+            },.95);
+            start ??= top;
+            if (Math.abs(bottom-24)>2 || !isFinite(top) || top>start+1.5 || start-top>8)
+              throw Error('pressed hand left the wrist or surface');
+            if (angle===1.16 && start-top<4) throw Error('palm did not follow the forearm');
           }
         }
         // The hip can be a long way from the thigh in a stride.
