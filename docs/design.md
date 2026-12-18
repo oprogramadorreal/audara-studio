@@ -898,7 +898,9 @@ the user's own library. They wanted it repeatable without a session reading the 
   samples and still have gone through it. Rehearsal tests the path of the joints in each
   obstacle's frame, even when both drawings are clear. The history belongs to one rehearsal.
   A simulation advancing from frame to frame would make a seek or a different sample count
-  change the pose.
+  change the pose. Clearance of the hands alone misses an elbow passing across the face.
+  The same curve as the sleeve can test either arm against the head. An intentional cover,
+  such as a hand shielding the eyes, stays a choice for that shot.
 - **Stairs and slopes.** A height under the body puts one foot in the air and another inside a step.
   A ramp follows the surface under each sole. On stairs a foot plants on a mark while its partner lifts
   over the next edge. The plume rises over the higher treads on a descent. The two shadows use those
@@ -917,6 +919,10 @@ the user's own library. They wanted it repeatable without a session reading the 
   gesture in 08 goes across the chest. Several actors can share one object. The rig can leave the selected
   forearms or paws until after the scene draws it. Painting the panel last hid the fingers. Painting the
   whole squirrel again over the panel hid the glass and doubled the opacity of a fading actor.
+  When a hand stays put, an elbow can still move in depth. The two parts of the arm project
+  shorter as the elbow turns towards the viewer. A closed grip limits the turn. A short reach
+  at a steady hand speed could still whip the elbow around. A timing curve built from the
+  movement of the joints spreads that work over the reach and preserves the contact times.
 - **A default, not a fence.** The kit keeps what defines the style the same across videos and limits nothing
   else: a shot it doesn't draw is made with code-video's full range, a video in another look doesn't use it,
   and a change for one video stays in its files. The user asked for exactly this once the kit existed.
@@ -998,10 +1004,19 @@ the user's own library. They wanted it repeatable without a session reading the 
   upper arm, shortening the forearm as it turns towards us. A straight elbow leaves no room
   for further opening during follow-through. Snapping to the nearest drawing would leave a
   visible step at slow speeds.
+  Folding the arms exposed the join between the wrist and the paw and a string of small
+  shadows under the elbow. In 0.28.0 the wrist turns into the hand along the same contour.
+  Shading follows that contour through the bend. The cast shadow follows common tangents
+  along the sleeve and fingers. A coat and the fur beneath it keep their own colours. The
+  projection and lighting of each receiving surface are computed once along this path.
+  A wave leads with the elbow and lets the wrist catch up. A fold guides the nearer paw
+  around the other one before the forearms overlap.
   Storing a texture per angle would keep growing. The Stage reuses a small surface per changing part
   visible at once. Sharing one canvas across a pending batch changed earlier characters as well.
   A resting hand, foot or chest uses the same pixel grid as its moving version. Packing those drawings
-  into a larger image shifted the outlines slightly at the first hint of motion.
+  into a larger image used to shift the outlines slightly at the first hint of motion. Small
+  drawings now share rows on a fixed pixel grid. The gap around each one keeps its neighbours
+  out of the smaller mip levels. A repeated pose can reuse its paint at the same scale.
   The first upload of a surface can round its edges differently. It happens before drawing, including
   after revisiting a scene whose textures were released.
   The cast reserves the same slots even as it leaves the frame. Only a visible sprite needs
@@ -1029,7 +1044,9 @@ the user's own library. They wanted it repeatable without a session reading the 
   acting while the division moved across them. The scene on each side keeps its own camera and
   time. The boundary travels over the two views. Elsewhere, an object can lead the camera along
   a path and the next objects can answer it in sequence. Evaluating a delayed position along that
-  path gives the same follow-through on a scrub back to the middle of the move.
+  path gives the same follow-through on a scrub back to the middle of the move. To carry a
+  pan into another place, a close object can cover the moving seam. Its projected width
+  includes the soft edges that could otherwise let a strip of the next view show early.
 - **16-bit is a version you name, not another skill.** A 10-second test showed the kit drew every scene
   unchanged, and all that was 16-bit was one module that turns what the Stage draws into pixel art layer by
   layer (`pixel.ts`), plus the craft of staging for it (`references/16-bit.md`) (history.md, 0.16.0). The

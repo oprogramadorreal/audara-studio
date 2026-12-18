@@ -75,6 +75,8 @@ An example's `.ts` files go together under `videos/<id>/scenes/`.
   The payload could also be a letter passing between towns or a note travelling between instruments.
 - **post/mail.ts** runs for 12 s. Follow the tube from its stand into both hands and back onto
   a moving platform. The lid slides, a paw presses it and a light travels through the set.
+  `paceReaches` times the approach and return from both elbows and wrists. `clearForearms`
+  checks the face on the way through. The letter, lid and lift have their own clocks.
   `depot.ts` puts illustrated faces on solid supports. `signal.ts` attaches moving lights to them.
   `guest.ts` draws a new character, animates its tentacles and passes a letter between its hands.
   In `reef.ts` a school of fish shares one draw call. `pier.ts` puts reflections and shadows on the

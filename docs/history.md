@@ -2979,17 +2979,18 @@ in front of the glass.
 Existing projects keep their own copy. The direction in the skill and its look and motion guides
 stayed the same. The taste comparison and long task evals stayed out.
 
-## Nutlight drawings in motion and at depth (0.28.0, 2026-12-16)
+## Nutlight drawings in motion and at depth (0.28.0, 2026-12-18)
 
-The director wanted the detail of the eight stills, the timing of an animated explainer and the
-same drawings in a world a camera could move through. In `skills/nutlight-style/assets/kit` the
-cast follows a moving mark and the rooms, landscapes and instruments can be built in parts.
-A comparison keeps both scenes playing. `DepthStage` takes the same drawings into perspective.
-Turning the squirrels into models changed their appearance and was set aside.
+The director wanted the detail of the eight stills, the timing of an animated explainer and
+the same drawings in a world a camera could move through. In `skills/nutlight-style/assets/kit`
+the cast follows a moving mark. A comparison keeps both scenes playing. Rooms, landscapes
+and instruments come in parts to build other settings. `DepthStage` puts the illustrations in
+perspective. Turning the squirrels into models would have changed their appearance.
 
-In the example in `assets/examples`, the torch handle could cross the arm between good poses.
-At a moving switch the finger pad could enter the surface while its tip stayed on the mark.
-The kit now checks a move between frames and can align a hand with a moving face. The checks use
-simple bounds, so crossings still need a look. In the browser, updating live drawings took more
-time than painting them. The kit reuses accelerated surfaces and sizes the cast to the shot.
+In `assets/examples` a torch could cross an arm between good poses. A finger pad could enter
+a moving switch while its tip stayed on the mark. The kit checks the path and can align a hand
+with a moving surface. Simple bounds still call for inspecting a crossing. Close views of a
+fold and a wave exposed joins at the wrist and scallops in the shadow. The silhouette, shade
+and contact guides now follow the bend into the hand. Updating textures cost more than painting
+the cast in a busy shot. The kit shares accelerated surfaces and sizes the drawings to the shot.
 Existing projects keep their own copy. The style direction stayed the same.

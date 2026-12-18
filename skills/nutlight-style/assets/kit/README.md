@@ -307,6 +307,8 @@ c.restore()
   To touch the mark use `pin`. At setup use [rehearse](contacts.md#check-between-keys)
   with `(t, check) => check(actor, pose(t), { at:[x,y], draw:o, against:{ table } })`.
   Add `card` for XYZ, `lock` for a grip or a fingertip on a surface, and `extra` for props.
+  Use `clearForearms: true` to check both sleeves against the face. If the hand moves
+  smoothly but the elbow whips around, try [paceReaches](contacts.md) on the whole move.
   For individual tests, `checkArms(joints, previous)` flags a
   sudden change, folded wrist or fully closed elbow. `checkHands(actor.bounds(x,y,pose,o))` flags
   a hand crossing another or the head. Skip deliberate contact like a clap. The painter also works on

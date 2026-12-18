@@ -67,8 +67,9 @@ it). The rest of that list still applies.
 The kit keeps what defines the style the same from video to video; it never limits what a video can be. What
 the director asks for, in the prompt or a note, wins over the style and the kit:
 - For new settings, props or other characters the director asks for, see `src/nutlight/making.md`.
-  Use code-video's full range for anything the kit doesn't draw, including a full 3D model, a photographic
-  shot, footage or generated images, in the style unless they say otherwise.
+  A request for real depth keeps the characters and props illustrated. For anything the kit doesn't
+  draw, code-video can also use a model, footage or generated art when the brief allows it.
+  Keep the style unless the director says otherwise.
 - A video in another look, in a Nutlight project: it is that video's own, its treatment saying how it departs;
   it doesn't use the kit, and this style's defaults don't apply to it.
 - A change for one video stays in its files (an option, a module of its own). A change in `src/nutlight/`

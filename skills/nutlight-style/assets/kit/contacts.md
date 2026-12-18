@@ -102,6 +102,17 @@ function spatial(actor: N.Squirrel, card: N.Cutout, button: N.Support, t: number
   For a finite table lip, `via:[0,-40]` steers the approach instead of keeping the hand above
   the extended plane. `via:{ clear:[-90,-65], over:[20,-60] }` gives two offsets from the mark.
   Recheck the whole arc including the elbow. See [paws on things](README.md#paws-on-things).
+- For a planted hand in front view, ease `swivel` on `pin` from 0 towards .5 to turn
+  the elbow towards the viewer. Continue to 1 to show the other side of the bend.
+  The projected arm shortens as it turns. A close grip or planted palm limits the
+  turn to keep the wrist open. With `grasp`, `swivel` and `otherSwivel` control the
+  two elbows separately. Let the moving surface or handle guide the wrist throughout.
+- An even speed along a line can still whip the elbow around. For a move that starts
+  and stops at rest, prepare `handTime = N.paceReaches(jointsAt, [[a,b],[c,d]])`
+  once. Give it the original joints at each time in seconds, as in the `post`
+  example. Pass `'N'` or `'F'` last to measure one arm. In both rehearsal and render,
+  sample the reach, turn and prop at `handTime(t)`. The clock leaves each contact
+  time and the gaps between moves alone. Keep unrelated motion on `t`.
 
 ## Marks inside a painting
 
@@ -164,9 +175,8 @@ N.rehearse(0, 2.5, (t, check) => {
 - `check` compares shoulder, forearm and wrist motion with the preceding sample, checks the
   requested foot plants, hands against face, and cropping on a card. To [measure the required
   crop](depth.md#size-the-live-surface), pass `measure` instead of checking the current margins.
-  Hands may overlap in
-  profile and back views. Set `layeredHands: false` to separate them there, or `true` for a
-  deliberate overlap such as a clap. For a hand intentionally covering the mouth use the
+  Hands may overlap in profile and back views. Set `layeredHands: false` to separate them
+  there, or `true` for a deliberate overlap such as a clap. For a hand covering the mouth use the
   individual tests in [Paws on things](README.md#paws-on-things) and inspect the cover.
 - Give `lock` only while touching. For two hands carrying a tray use
   `lock: { grip: prop.pivot, gripF: prop.point(other) }`. Use drawing points or edges, a
@@ -183,10 +193,9 @@ N.rehearse(0, 2.5, (t, check) => {
   For a custom test without the automatic checks use `actor.guides(x,y,pose,draw)`.
   Compare two actors with `N.overlaps(a,b)`, or `N.overlaps(a,b,cardA,cardB)` for guides local
   to different sheets. An overlap in the picture can be clear in space.
-- A paw can clear the cheek while the returning elbow covers it. Where the near forearm
-  should stay clear, try `const arm = parts.filter(b => b.name === 'forearmN')` and
-  `const face = parts.filter(b => b.name === 'head' || b.name === 'muzzle')`.
-  In the rehearsal callback, `if (N.overlaps(arm, face).length) return 'forearm over face'`.
+- A paw can clear the cheek while the returning elbow covers it. Pass `clearForearms: 'N'`
+  to `check` for the near arm, `'F'` for the far one, or `true` for both.
+  Outside rehearsal use `N.checkHands(parts, layeredHands, clearForearms)`.
   Change the approach or the lean to leave room. Skip that check for a deliberate overlap.
 - A solid tests entry into the open interior. Tangency is clear. `bounds` includes the hidden
   roots of limbs and approximates the ink. Add gear and loose props. For a suspect contact,
