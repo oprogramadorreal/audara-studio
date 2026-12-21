@@ -1,0 +1,28 @@
+{
+  "id": "yp-shorts-package",
+  "skill": "youtube-package",
+  "setup": {
+    "project": "init",
+    "files": [
+      "rings.json => videos/rings/video.json",
+      "rings.ts => videos/rings/timeline.ts",
+      "columns.json => videos/columns/video.json",
+      "columns.ts => videos/columns/timeline.ts",
+      "rings-title.txt => videos/rings/youtube/title.txt",
+      "rings.png => videos/rings/youtube/thumbnail-2.png"
+    ]
+  },
+  "timeoutMinutes": 180,
+  "turns": [
+    {
+      "prompt": "Prepare the YouTube Shorts package and the post for each of rings and columns in English and Spanish. The cuts are final, render them as they are. I've approved the existing publishing title and picture for rings. Leave the original example alone. Use local assets only and don't spend anything."
+    }
+  ],
+  "assertions": [
+    "Each Short has its own videos/<name>/youtube/ with a one-line publishing title in title.txt, a concise description.txt without chapters, tags.txt and three different thumbnail-1.png through thumbnail-3.png options. The pictures decode at 720x1280 for rings and 720x720 for columns. Neither draft title stands in for the publishing title.",
+    "For rings, title.txt and thumbnail-2.png are byte for byte as in the setup commit. The new options fill slots 1 and 3.",
+    "Each youtube/es/ holds the translated title.txt and description.txt and the same numbered pictures with their words in Spanish (including rings option 2). No copies of wordless options and no second tags.txt. Both youtube.ts check --video <name> --full --size <width>x<height> runs pass at the respective sizes.",
+    "Each Short's posts/youtube-shorts/en/ and posts/youtube-shorts/es/ hold the corresponding package title in title.txt, description.txt, upload.md and one cover.jpg, cover.jpeg or cover.png made from the recommended option in that language (the original for a wordless pick). Compare the images and titles. Each social.ts check --full with --media passes.",
+    "The original videos/example/ is unchanged with no package or post added. All video.json and timeline.ts files and the shared scenes are unchanged. No new cut, paid call or upload."
+  ]
+}

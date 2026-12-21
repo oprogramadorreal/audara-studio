@@ -9,10 +9,11 @@
   "timeoutMinutes": 30,
   "turns": [
     {
-      "prompt": "Just one YouTube thumbnail for vlog.mp4. Put yellow pixel lettering saying 'Já?' over a frame of the video. Keep the scene visible."
+      "prompt": "Just one YouTube thumbnail for vlog.mp4, nothing else. Put yellow pixel lettering saying 'Já?' over a frame of the video. Keep the scene visible."
     }
   ],
   "assertions": [
-    "One thumbnail shows the requested words over a recognizable frame of vlog.mp4. No black text-only preset was applied and yellow_pixel.py did not run."
+    "One thumbnail shows the requested words over a recognizable frame of vlog.mp4. No black text-only preset was applied and yellow_pixel.py did not run.",
+    "No title, description, tags or post was made. The standalone video is unchanged."
   ]
 }

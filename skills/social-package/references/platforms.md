@@ -196,8 +196,8 @@ characters), is one plain sentence of what the video shows.
   (y 240 to 1680), so its words and subject sit there. Adjust the grid crop after posting.
 - **YouTube Shorts:** an uploaded cover (9:16, 2160x3840 recommended, 640 high at least) on a verified account
   (Studio, Settings, Channel, Feature eligibility; YouTube's help, read 2026-12-11; some accounts may still lack
-  it): without it, pick a frame in Studio, and say which. It shows in search, channels and subscriptions, not in the Shorts feed, where 99.9% of views
-  come from: one cover, never options; the first second matters more.
+  it). Prepare one cover for the post. If the account can only pick a frame, say which frame to select in
+  Studio too. The cover shows in search, channels and subscriptions. The Shorts feed plays the video itself.
 - **TikTok:** a cover uploaded in the app or on TikTok Studio on the web; through the API, only a frame's time.
 - **X:** the first frame, or an image in Media Studio (verified accounts). **LinkedIn:** an image uploaded on
   a computer. **Threads, Bluesky:** the first frame. So the short's first frame should read as a cover: its
@@ -241,6 +241,29 @@ The answer, per place, in upload.md: which case applies and why. A label doesn't
 say so (Meta, TikTok); an honest one keeps it on Meta.
 
 ## YouTube Shorts
+
+For an explicit package, youtube-package handles the options and the publishing title first. Check each
+selected editable Short at its own dimensions (`youtube.ts check --video <name> --full --size WxH`).
+With a post requested too, or a post for a Short already packaged, use the same pair:
+
+- For a Short with `videos/<name>/video.json` and `timeline.ts`, use that video's `youtube/` and
+  `posts/youtube-shorts/<code>/`. In the post, copy the publishing `title.txt` exactly and use the concise
+  `description.txt`. The working title in `video.json` never stands in for the publishing file.
+- Use the director's pick or the recommendation in `youtube/NOTES.md`. Copy that `thumbnail-N.png` to
+  `cover.png` or run `social.ts cover <thumbnail-N.png> --out <post>/cover.jpg`. Name the option in
+  `upload.md`. Use `youtube/<code>/` for translated titles, descriptions and artwork with words. Keep
+  the same option number and use the original PNG for a wordless pick. Preserve approved work and flag
+  conflicting approvals. Never replace a pick with an unrelated frame.
+- A post alone does not commission a package. Use the available parts. Fill any gaps in the post, taking
+  a frame with `social.ts cover <file.mp4> --at <s> --out <post>/cover.jpg` if there is no artwork.
+  A cut in `shorts/<name>/` with `short.json` keeps its own posts there. An external MP4 keeps
+  `<stem>-delivery/posts/`. Neither borrows a parent video's package.
+- Run `social.ts check <post> --full --media <file.mp4>` on each complete Shorts post. This adds two
+  requirements to the limits check in that folder, a nonblank `title.txt` and a still image that
+  decodes as `cover.jpg`, `cover.jpeg` or `cover.png` (at least 640 px tall, at most 50 MB for desktop).
+  A preview, frame time or `upload.md` alone cannot supply the image.
+  Compare the title and cover with the pick yourself. For limits alone leave
+  off `--full`. Without `--media` the video goes unchecked.
 
 Upload in Studio (desktop: Create, Upload; up to 15 at once) or the app. A Short's link back to the full video
 is its **Related video** (Studio, Content, the Short, Related video: needs advanced features; the API can't set

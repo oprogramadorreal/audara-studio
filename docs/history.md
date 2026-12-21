@@ -3035,3 +3035,17 @@ on a few sharp edges. At unit zoom the final pass in the code-video template's
 `verify` stayed in place.
 Existing projects keep their own copy. The style direction stayed the same. The live model
 comparisons and long task runs stayed out.
+
+## YouTube packages for editable Shorts (0.29.0, 2026-12-21)
+
+The director wanted a publishing title and three options for each selected Short. Routing every Short
+to a single post left the working title and one cover standing in for a package. The youtube-package
+and social-package skills and init's project guidance now distinguish an editable video from a cut
+or standalone file. Each requested package fills gaps around approved work at the video's own size.
+The post, when requested, reuses the title and pick in its language.
+
+A synthetic portrait package showed that the existing full YouTube check already handles native sizes
+and separate titles. Plain post checks allow a missing title and skip covers. `social.ts check --full`
+adds both requirements for Shorts. A truncated JPEG still decoded, so the check looks for the image's
+end as well. The examples and tests use synthetic media. No live model evaluations, paid generation
+or uploads were run.

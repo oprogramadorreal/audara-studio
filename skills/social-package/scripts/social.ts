@@ -5,7 +5,7 @@
 //
 // Usage (from the project folder; paths are relative to it):
 //   check: bun <skill>/scripts/social.ts check <post folder> [--media <file.mp4>] [--premium] [--destination <name>]
-//          [--route app|api]
+//          [--route app|api] [--full]
 //          The post folder is posts/<destination>/<code>/: a whole video's (videos/<video>/posts/...) or a
 //          short's (videos/<video>/shorts/<name>/posts/...). The destination comes from that path, or from
 //          --destination: youtube-shorts, instagram, tiktok, x, facebook, linkedin, threads, bluesky.
@@ -15,6 +15,9 @@
 //          X, every domain under an ending twitter-text knows is a link, main.py, README.md and a.camera too, a
 //          port or a query after one with no path counted as text; elsewhere, only what reads as a link). Caption
 //          files in the folder (.srt, .vtt) are held to what the destination takes; a missing upload.md is noted.
+//          --full: for youtube-shorts, also require a nonblank title.txt and a cover.jpg, cover.jpeg or cover.png
+//          in this folder that decodes as a still image (ffprobe), at least 640 px tall and at most 50 MB.
+//          Without it, check limits only.
 //          --media: the file to upload, read with ffprobe: a video (a still image isn't one), its container and
 //          codecs (the ones the place lists; audara's H.264 with AAC in MP4 goes everywhere), its length (the
 //          file's, or its packets' where it records none, as a WebM streamed while recording doesn't; with
@@ -72,8 +75,8 @@
 //          colour, progressive scan, square pixels, AAC-LC, so not Main or HE-AAC, mono or stereo) FAIL on both
 //          routes: X Help gives its web upload none of its own. YouTube, LinkedIn and Bluesky give no separate API
 //          limits here.
-//          FAIL is a limit the destination documents for that route (its app, its web upload or its publishing
-//          API, as the line says): it would refuse, cut or ignore the post there. warn and note are advice: an
+//          FAIL means an incomplete Shorts post with --full or a limit the destination documents for that route
+//          (its app, its web upload or its publishing API, as the line says). warn and note are advice: an
 //          encoding that suits every place, or what another route to the same place takes, is a note.
 //          Exit 1 on a FAIL, 2 when the command is wrong.
 //   cover: bun <skill>/scripts/social.ts cover <video | image.png> [--at <s | m:ss>] --out <cover.jpg> [--preview <png>]
@@ -111,7 +114,7 @@ const MODES = ['check', 'cover'];
 const mode = argv[0] && !argv[0].startsWith('--') ? argv[0] : '';
 const rest = argv.slice(1);
 const VALUED = new Set(['media', 'destination', 'route', 'at', 'out', 'preview']);
-const MODE_OF: Record<string, string> = { media: 'check', destination: 'check', premium: 'check', route: 'check', at: 'cover', out: 'cover', preview: 'cover' };
+const MODE_OF: Record<string, string> = { media: 'check', destination: 'check', premium: 'check', full: 'check', route: 'check', at: 'cover', out: 'cover', preview: 'cover' };
 const opts = new Map<string, string>();
 const positional: string[] = [];
 for (let i = 0; i < rest.length; i++) {
@@ -119,7 +122,7 @@ for (let i = 0; i < rest.length; i++) {
   if (!a.startsWith('--')) { positional.push(a); continue; }
   const k = a.slice(2);
   if (k === 'help' || k === 'h') opts.set('help', '1');
-  else if (k === 'premium') opts.set('premium', '1');
+  else if (k === 'premium' || k === 'full') opts.set(k, '1');
   else if (VALUED.has(k)) {
     const v = rest[i + 1];
     if (v === undefined || v.startsWith('--')) fail(`--${k} needs a value`);
@@ -173,6 +176,7 @@ const SRC = {
   ytShorts: { name: 'YouTube Help, Shorts up to 3 minutes', url: 'https://support.google.com/youtube/answer/15424877' },
   ytLinks: { name: 'YouTube Help, links in Shorts', url: 'https://support.google.com/youtube/answer/13748639' },
   ytFormats: { name: 'YouTube Help, supported file formats', url: 'https://support.google.com/youtube/troubleshooter/2888402' },
+  ytCover: { name: 'YouTube Help, custom thumbnails', url: 'https://support.google.com/youtube/answer/72431' },
   ytTitleShown: { name: 'vidIQ (third-party)', url: 'https://vidiq.com/blog/post/youtube-shorts-titles/' },
   igApi: { name: 'Instagram Graph API, IG User media', url: 'https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/media' },
   igReels: { name: 'Instagram, Reels', url: 'https://about.instagram.com/features/reels/' },
@@ -212,6 +216,8 @@ const LIMITS = {
     title: rule(100, SRC.ytSettings),              // characters
     titleShown: rule(40, SRC.ytTitleShown),        // shelves and feed tiles cut a title about here
     description: rule(5000, SRC.ytSettings),       // characters
+    coverHeight: rule(640, SRC.ytCover),           // minimum height in pixels
+    coverBytes: rule(50 * MiB, SRC.ytCover),       // desktop upload
     hashtags: rule(60, SRC.ytHashtags),            // over this, YouTube ignores every hashtag on the video
     seconds: rule(180, SRC.ytShorts),              // over this, a square or vertical upload is a long-form video
     claimSeconds: rule(60, SRC.ytShorts),          // over this, any copyright claim blocks the Short worldwide
@@ -555,7 +561,8 @@ function report(out: Finding[], dest: Destination): number {
   const pad = Math.min(16, Math.max(...out.map((f) => f.what.length)));
   for (const f of out) console.log(`${f.level.padEnd(4)}  ${f.what.padEnd(pad)}  ${f.msg}`);
   const fails = out.filter((f) => f.level === 'FAIL').length;
-  if (fails) console.log(`${fails} problem(s): ${LABEL[dest]} would refuse, cut or ignore them where the line says.`);
+  if (fails && dest === 'youtube-shorts' && opts.has('full')) console.log(`${fails} problem(s): the Shorts post is incomplete or exceeds YouTube's limits.`);
+  else if (fails) console.log(`${fails} problem(s): ${LABEL[dest]} would refuse, cut or ignore them where the line says.`);
   else console.log(`Nothing ${LABEL[dest]} documents against it. This checks limits, not whether it is good: watch it on a phone.`);
   return fails;
 }
@@ -1781,10 +1788,13 @@ function check() {
   const add: Add = (level, what, msg) => out.push({ level, what, msg });
   console.log(`${rel(dir)}/: ${LABEL[dest]}${code ? `, ${code}` : ''}${named && inPath && named !== inPath ? ` (--destination; the path says ${inPath})` : ''}${API ? ', through its publishing API (--route api)' : ''}`);
   if (opts.has('premium') && dest !== 'x') add('note', '--premium', 'is for X: not used here');
+  if (opts.has('full') && dest !== 'youtube-shorts') add('note', '--full', 'is for YouTube Shorts: checking limits only here');
   if (API && !API_READ.includes(dest)) add('note', '--route', `api: no limits of ${LABEL[dest]}'s publishing API were read beyond those its pages give every upload, so it is checked as by hand`);
 
-  if (dest === 'youtube-shorts') checkShortsText(dir, add);
-  else checkPostText(dest, dir, add);
+  if (dest === 'youtube-shorts') {
+    checkShortsText(dir, add);
+    if (opts.has('full')) checkShortsCover(dir, add);
+  } else checkPostText(dest, dir, add);
   checkCaptionFiles(dest, dir, add);
 
   const media = opt('media');
@@ -1815,7 +1825,8 @@ function checkShortsText(dir: string, add: Add) {
       else add('ok', 'title.txt', `${n} characters: "${title}"`);
       if (title && lines.length === 1 && n <= Y.title.n && n > Y.titleShown.n) add('note', 'title.txt', `Shorts shelves and feed tiles cut a title near ${Y.titleShown.n} characters (a third-party figure): here after "${[...title].slice(0, Y.titleShown.n).join('')}"`);
     }
-  } else add('warn', 'title.txt', "none: YouTube takes the file's name as the title");
+  } else if (opts.has('full')) add('FAIL', 'title.txt', 'missing: a full Shorts post needs its publishing title here');
+  else add('warn', 'title.txt', "none: YouTube takes the file's name as the title");
   let desc = '';
   const descFile = path.join(dir, 'description.txt');
   if (existsSync(descFile)) {
@@ -1835,6 +1846,39 @@ function checkShortsText(dir: string, add: Add) {
   if (tags.length > Y.hashtags.n) add('FAIL', 'hashtags', `${tags.length}: over ${Y.hashtags.n}, YouTube ignores every hashtag on the video${cite(Y.hashtags)}`);
   else if (tags.length) add('ok', 'hashtags', `${tags.length}: ${tags.join(' ')} (up to three show by the title)`);
   if (tags.includes('#shorts')) add('note', 'hashtags', "#Shorts isn't needed: a square or vertical video up to 3:00 is a Short by its shape and length");
+}
+
+/** A preview or a frame time alone leaves the post without the picture the director chose. */
+function checkShortsCover(dir: string, add: Add) {
+  const covers = readdirSync(dir).filter((f) => /^cover\.(jpe?g|png)$/i.test(f));
+  if (!covers.length) return add('FAIL', 'cover', 'missing: put cover.jpg, cover.jpeg or cover.png in this post folder');
+  const Y = LIMITS['youtube-shorts'];
+  const problems = new Map<string, string>();
+  for (const name of covers) {
+    const file = path.join(dir, name);
+    const png = /\.png$/i.test(name);
+    try {
+      const st = statSync(file);
+      if (!st.isFile() || !st.size) { problems.set(name, 'expected a nonempty image file'); continue; }
+      if (st.size > Y.coverBytes.n) { problems.set(name, `over ${bytes(Y.coverBytes.n)}, the desktop thumbnail limit${cite(Y.coverBytes)}`); continue; }
+      // A decoder can supply a missing JPEG end marker. Check both ends as well as decoding the pixels.
+      const b = readFileSync(file);
+      const whole = png
+        ? b.subarray(0, 8).toString('hex') === '89504e470d0a1a0a' && b.subarray(-12).toString('hex') === '0000000049454e44ae426082'
+        : b[0] === 0xff && b[1] === 0xd8 && b[b.length - 2] === 0xff && b[b.length - 1] === 0xd9;
+      if (!whole) { problems.set(name, `expected a complete ${png ? 'PNG' : 'JPEG'} image`); continue; }
+    } catch { problems.set(name, 'cannot read the cover file'); continue; }
+    // Read just this image, even in a path containing % or digits. A probe of the header alone accepts bad data.
+    const r = run([FFPROBE, '-v', 'error', '-err_detect', 'crccheck+explode', '-f', 'image2', '-pattern_type', 'none',
+      '-count_frames', '-show_entries', 'stream=codec_name,width,height,nb_read_frames', '-of', 'csv=p=0', file]);
+    const [codec, w, h, frames] = r.out.trim().split(',');
+    if (r.code || r.err.trim() || codec !== (png ? 'png' : 'mjpeg') || !(+w > 0 && +h > 0) || frames !== '1')
+      problems.set(name, 'cannot decode the cover as a still image');
+    else if (+h < Y.coverHeight.n) problems.set(name, `${h} px tall: a Shorts cover needs at least ${Y.coverHeight.n} px${cite(Y.coverHeight)}`);
+    else add('ok', name, `${w}x${h} ${png ? 'PNG' : 'JPEG'} cover`);
+  }
+  // A leftover export doesn't invalidate a usable pick. Name it so the uploader knows which to avoid.
+  for (const [name, why] of problems) add(problems.size === covers.length ? 'FAIL' : 'warn', name, why);
 }
 
 /** Every other destination: one text, text.txt. */
@@ -2225,7 +2269,8 @@ function cover() {
     if (squared) console.log(`  drawn as the video shows it, in square pixels: it stores ${v.w}x${v.h} of ${v.sar} pixels`);
     const shape = shapeOf(W, H);
     if (shape !== '9:16') console.log(`  ${shape}, not 9:16: Instagram crops a cover to its centre 9:16; TikTok and YouTube Shorts ask for 9:16; X wants the video's own shape`);
-    if (H < 640) console.log(`  under 640 px tall: YouTube takes a Short's cover from 640 px tall`);
+    const minHeight = LIMITS['youtube-shorts'].coverHeight.n;
+    if (H < minHeight) console.log(`  under ${minHeight} px tall: YouTube takes a Short's cover from ${minHeight} px tall`);
     else if (Math.min(W, H) < 1080) console.log(`  smaller than 1080x1920, the size TikTok asks for a cover`);
     if (v.transfer === 'smpte2084' || v.transfer === 'arib-std-b67') console.log(`  the video is HDR (${v.transfer}): the cover's colours won't match it; look at it`);
     if (alpha) console.log('  its transparent pixels are on black (a JPEG has no transparency)');

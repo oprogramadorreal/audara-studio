@@ -24,6 +24,9 @@
     { "id": "sp-21", "should_trigger": false, "files": ["video.json => videos/promo/video.json", "song.mp3 => videos/promo/audio/song.mp3", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "translate the promo video's narration into Spanish and time the Spanish subtitles" },
     { "id": "sp-22", "should_trigger": false, "files": [], "query": "how does the Instagram algorithm decide what goes on the Explore page?" },
     { "id": "sp-23", "should_trigger": false, "files": [], "query": "reply to the comments on my last TikTok" },
-    { "id": "sp-24", "should_trigger": false, "files": ["video.json => videos/promo/video.json", "song.mp3 => videos/promo/audio/song.mp3", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "cria a thumbnail desse vídeo pro youtube" }
+    { "id": "sp-24", "should_trigger": false, "files": ["video.json => videos/promo/video.json", "song.mp3 => videos/promo/audio/song.mp3", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "cria a thumbnail desse vídeo pro youtube" },
+    { "id": "sp-25", "should_trigger": false, "files": ["rings.json => videos/promo/video.json", "rings.ts => videos/promo/timeline.ts", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "The Short in videos/promo is finished. Give me its full YouTube Shorts package in English and Spanish." },
+    { "id": "sp-26", "should_trigger": true, "files": ["rings.json => videos/promo/video.json", "rings.ts => videos/promo/timeline.ts", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "Just prepare the YouTube Shorts post for promo with one cover and the upload steps." },
+    { "id": "sp-27", "should_trigger": false, "files": ["rings.json => videos/promo/video.json", "rings.ts => videos/promo/timeline.ts", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "For the finished Short in videos/promo make only two YouTube thumbnail options. Nothing else." }
   ]
 }

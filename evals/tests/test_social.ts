@@ -2,7 +2,8 @@
 // Offline tests of social-package's scripts/social.ts: check's counts for each destination (X's weighted count:
 // Japanese double, a link 23 found as twitter-text v3 finds it, under every ending in its lists (.camera, punycode,
 // Cyrillic), a bare domain under a country code included, emoji 2; Instagram's five hashtags; LinkedIn's 3,000;
-// Bluesky's graphemes; TikTok's two limits; a Short's title, description and hashtags), the note about links (file
+// Bluesky's graphemes; TikTok's two limits; a Short's title, description and hashtags), a Short's title and cover
+// under --full (including a truncated picture and a video named cover.jpg), the note about links (file
 // names aren't links), caption files beside a post (their sizes, LinkedIn's automatic captions), the media rules on
 // small clips ffmpeg makes from its own test sources (a 1080x1920 30 fps H.264/AAC clip, one at 60 fps, MP3 audio,
 // MPEG-4 Part 2, VP9 and HEVC video, 4:4:4 colour, the index at the end, a long one, a wide one, a 2.67:1 one, ones
@@ -304,6 +305,55 @@ try {
   r = run(['check', d]);
   expect('youtube-shorts: text.txt alone is noted, and no title warns', r.code === 0 && /text\.txt\s+YouTube takes a title/.test(r.out) && /warn\s+title\.txt\s+none/.test(r.out), r.out);
 
+  // Only a full Shorts post needs both files, in that language's own folder.
+  r = run(['check', d, '--full']);
+  expect('youtube-shorts --full: text.txt supplies neither title nor cover', r.code === 1 && /FAIL\s+title\.txt/.test(r.out) && /FAIL\s+cover/.test(r.out), r.out);
+  const still = clip('cover.png', ['-f', 'lavfi', '-i', 'testsrc2=s=1080x1920', '-frames:v', '1']);
+  const jpg = clip('still.jpg', ['-f', 'lavfi', '-i', 'testsrc2=s=1080x1920', '-frames:v', '1']), jpgBytes = readFileSync(path.join(root, jpg));
+  const coverPng = readFileSync(path.join(root, still));
+  const shortsPost = (name: string, files: Record<string, string | Buffer>) => post(`videos/v/posts/youtube-shorts/${name}`, files);
+  for (const [ext, image] of [['jpg', jpgBytes], ['jpeg', jpgBytes], ['png', coverPng]] as const) {
+    d = shortsPost(ext, { 'title.txt': 'A publishing title', [`cover.${ext}`]: image });
+    r = run(['check', d, '--full']);
+    expect(`youtube-shorts --full: a title and cover.${ext} pass without --media`, r.code === 0, r.out);
+  }
+  r = run(['check', d, '--full', '--media', wide]);
+  expect('youtube-shorts --full: the video limits still apply', r.code === 1 && /wider than tall/.test(r.out), r.out);
+  const squareCover = clip('square-cover.png', ['-f', 'lavfi', '-i', 'testsrc2=s=640x640', '-frames:v', '1']);
+  d = shortsPost('square', { 'title.txt': 'A title', 'cover.png': readFileSync(path.join(root, squareCover)), 'cover.jpg': '' });
+  r = run(['check', d, '--full']);
+  expect('youtube-shorts --full: a 640 px square cover works even beside a bad export',
+    r.code === 0 && /ok\s+cover\.png\s+640x640/.test(r.out) && /warn\s+cover\.jpg/.test(r.out), r.out);
+  for (const [name, title] of [['missing', undefined], ['empty', ''], ['blank', '\uFEFF \r\n\t']] as const) {
+    d = shortsPost(name, { 'cover.jpg': jpgBytes, ...(title === undefined ? {} : { 'title.txt': title }) });
+    r = run(['check', d, '--full']);
+    expect(`youtube-shorts --full: ${name} title fails with a good cover`, r.code === 1 && /FAIL\s+title\.txt/.test(r.out), r.out);
+  }
+  for (const [name, file, content] of [
+    ['preview only', 'cover-preview.png', coverPng], ['empty', 'cover.jpg', ''], ['corrupt', 'cover.png', 'broken'],
+    ['truncated PNG', 'cover.png', coverPng.subarray(0, coverPng.length / 2)],
+    ['truncated JPEG', 'cover.jpg', jpgBytes.subarray(0, jpgBytes.length / 2)],
+    ['missing JPEG end marker', 'cover.jpeg', jpgBytes.subarray(0, -2)],
+    ['broken PNG with intact ends', 'cover.png', Buffer.concat([coverPng.subarray(0, 48), coverPng.subarray(-12)])],
+    ['wrong extension', 'cover.jpg', coverPng],
+    ['too small', 'cover.png', readFileSync(path.join(root, clip('tiny-cover.png', ['-f', 'lavfi', '-i', 'color=s=32x32', '-frames:v', '1'])))],
+    ['renamed video', 'cover.jpg', readFileSync(path.join(root, small))],
+  ] as const) {
+    d = shortsPost(`cover-${name}`, { 'title.txt': 'A title', [file]: content });
+    r = run(['check', d, '--full']);
+    expect(`youtube-shorts --full: ${name} fails with a good title`, r.code === 1 && /FAIL\s+cover/.test(r.out), r.out);
+  }
+  d = post('elsewhere/full', { 'title.txt': 'A title' });
+  mkdirSync(path.join(root, d, 'cover.jpg'));
+  r = run(['check', d, '--destination', 'youtube-shorts', '--full']);
+  expect('--destination youtube-shorts --full: a folder named cover.jpg fails', r.code === 1 && /FAIL\s+cover/.test(r.out), r.out);
+  r = run(['check', d, '--destination', 'youtube-shorts']);
+  expect('plain check ignores an unusable cover', r.code === 0, r.out);
+  r = run(['check', post('videos/v/posts/instagram/full', { 'text.txt': 'A caption' }), '--full']);
+  expect('--full leaves other destinations alone', r.code === 0, r.out);
+  r = run(['cover', still, '--full', '--out', 'invalid.jpg']);
+  expect('--full is a check option only', r.code === 2 && /--full is for check/.test(r.out), r.out);
+
   // Facebook: advice only
   d = post('videos/v/posts/facebook/en', { 'text.txt': 'Watch #a #b #c #d #e #f at https://example.com' });
   r = run(['check', d]);
@@ -535,7 +585,6 @@ try {
 
   // what can't be the video, and containers where the place lists them (a review found a cover PNG passing as Shorts
   // and Bluesky media with "length unknown", and H.264/AAC in Matroska passing TikTok)
-  const still = clip('cover.png', ['-f', 'lavfi', '-i', 'testsrc2=s=1080x1920', '-frames:v', '1']);
   for (const [dir, label] of [[ys, 'youtube-shorts'], [bs, 'bluesky']]) {
     r = run(['check', dir, '--media', still]);
     expect(`${label}: a PNG is a still picture, not a video (FAIL)`, r.code === 1 && /FAIL\s+cover\.png\s+a still picture \(PNG, 1080x1920\), not a video/.test(r.out), r.out);
@@ -1506,7 +1555,6 @@ try {
   const pngBytes = readFileSync(path.join(root, png));
   r = run(['cover', png, '--out', 'out/v/c2.jpg', '--preview', png]);
   expect('cover: a --preview naming the source is refused and the source left as it was (exit 2)', r.code === 2 && Buffer.compare(readFileSync(path.join(root, png)), pngBytes) === 0 && !existsSync(path.join(root, 'out', 'v', 'c2.jpg')), r.out);
-  const jpg = clip('still.jpg', ['-f', 'lavfi', '-i', 'testsrc2=s=1080x1920', '-frames:v', '1']), jpgBytes = readFileSync(path.join(root, jpg));
   for (const alias of [jpg, ...(process.platform === 'win32' ? [jpg.toUpperCase()] : [])]) {
     r = run(['cover', jpg, '--out', alias]);
     expect(`cover: --out naming the source (${alias === jpg ? 'as given' : 'in capitals'}) is refused and the source left as it was (exit 2)`, r.code === 2 && Buffer.compare(readFileSync(path.join(root, jpg)), jpgBytes) === 0, r.out);

@@ -274,7 +274,7 @@ shared style and the engine guide; which skill does what (the Nutlight style's r
 `docs/style/nutlight/` included); the preview and render commands; the f(t) rule in one line; the realism
 kit's rules when the project has it; where the director's decisions are, to read before every change; what
 a video is for; what the agent owes the director (ideas, a prompt or a script get those and nothing built; a
-title or thumbnail gets the package with the video left alone; a build ends in the preview and the render
+YouTube package leaves the video alone and a request for one part alone stays narrow. A build ends in the preview and the render
 waits for the director's yes); and how to treat the disk. A request too small to load a skill ("make the
 intro slower") then still follows the conventions, which is why the project carries them.
 
@@ -357,8 +357,15 @@ description with chapters, and tags (history.md, 0.7.0). `youtube-package` holds
 
 - **A pair, then the words.** Three thumbnails and one title designed together: the picture shows or asks,
   the title promises or answers, and neither repeats the other. Three because YouTube's Test & Compare tests
-  up to three, and three different bets make a test teach something. Then the description (its chapters
+  up to three, and three different bets make a test teach something. Then the description (long-form chapters
   from the timing data, checked against the final cut) and the tags, which get minutes, not effort.
+- **A package per selected video.** A Short with its own settings and timeline has its own edit and opening.
+  Its package belongs with that edit, leaving the original and its package alone. The project title can
+  still be a draft, so the publishing title always has a file of its own. Keep approved titles and artwork
+  and fill gaps. The three pictures give the director a choice even though Shorts have no Test & Compare.
+  Native dimensions keep a portrait or square composition intact. The landscape preview crops both, so
+  the critic sees uncropped copies. A Short gets a concise description without chapters and one tag list.
+  Translations keep each option's number and replace its words. Wordless pictures work in every language.
 - **The video's own world, staged better.** The pictures start from the video: its frames at 2x without
   captions, its plates, a plate staged in the engine in a `<video>-thumbs` video, the user's photos, and
   generated images only after a yes. Every word is set in code, since image models misspell. Rejected rounds
@@ -380,7 +387,8 @@ description with chapters, and tags (history.md, 0.7.0). `youtube-package` holds
   on one set, six on an option that lost; another showed the user nothing for four. The rough sheet goes to
   the user early.
 - **Their words.** A title or text the user decided is used exactly, a stronger version offered beside it.
-  A request for a thumbnail gets the description and tags too; a request for one other part gets that part.
+  A request for a thumbnail gets the package by default. An explicit request for thumbnails only, an edit
+  or another single part gets just that part.
 - **Yellow Pixel on request.** The director wanted to reuse a specific thumbnail by changing only the
   words. Naming it or describing the whole design fixes the artwork for those options. With phrases
   supplied, each gets one picture and the rest of the package comes on request. The words beside each
@@ -486,11 +494,17 @@ sources), shaped the split:
   youtube-package, and its text and thumbnails per language in `youtube/<code>/`. A project from before keeps
   its translation where it is (`youtube/<code>/` holding a narration.txt and `languages/<code>/` none), read and
   written there, so a dub already paid for is never bought again because a folder moved.
-- **Two skills, split by what is asked.** `shorts` makes new files from a finished one: the passage, the 9:16
-  frame, the captions, one file per language. `social-package` makes no picture: each place's words within its
-  limits, the cover or frame, caption files where a place takes them, the answer to its AI label, and the
-  upload steps, for a video or a short. A request names a cut ("a short from this"), a place ("post it on X"),
-  or both; the descriptions divide there, and shorts hands its files on to social-package for the posts.
+- **A cut, a package and a post are separate requests.** `shorts` makes new files from a finished one,
+  with the passage, the 9:16 frame, the captions and a file per language. `social-package` prepares each
+  place's words, one cover or frame, caption files where accepted, the AI label and upload steps.
+  Asking for a post alone keeps this path, including for nested cuts and standalone files. When a package
+  and a post are both wanted, youtube-package goes first. The Shorts post takes its title and the chosen
+  or recommended picture in that language so the two deliveries agree. One cover per post leaves the
+  director's other options in the package.
+- **Completeness is a separate check.** A missing title can leave a filename on display and a missing
+  cover can leave only a frame time. The full Shorts check requires the title and a usable image in the
+  post itself. The plain check can still answer a limits question about a partial draft. The checker
+  can decode a picture, while matching it to the director's pick belongs to the hand-off.
 - **Captions burned in, everywhere, by default.** Instagram, TikTok and Threads take no caption file; YouTube
   takes one for a Short but documents nothing about showing it in the Shorts player, and publishes its own
   automatic captions; X takes an SRT only in its web composer; many watch muted (over 30% of the viewers TikTok surveyed). One file per

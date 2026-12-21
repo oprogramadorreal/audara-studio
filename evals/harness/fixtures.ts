@@ -35,8 +35,14 @@ const TEXT: Record<string, string> = {
   'words.json': JSON.stringify({ lines: [{ text: 'Every loaf starts here.', start: 0.4, end: 2.1, words: [
     { w: 'Every', start: 0.4, end: 0.7 }, { w: 'loaf', start: 0.7, end: 1.0 }, { w: 'starts', start: 1.05, end: 1.5 }, { w: 'here.', start: 1.55, end: 2.1 }] }] }, null, 1),
   // A finished audara-studio project's video settings, for trigger requests made inside one (placed with "=>"
-  // in videos/promo/, beside init's AGENTS.md and CLAUDE.md, below); task cases copy a real project instead.
+  // in videos/promo/, beside init's AGENTS.md and CLAUDE.md, below).
   'video.json': '{ "title": "Promo", "size": [1920, 1080], "fps": 60, "audio": "audio/song.mp3" }\n',
+  // Two silent Shorts using different scenes from init's example. The portrait one already has a pick.
+  'rings.json': '{ "title": "Rings draft 2", "size": [720, 1280], "fps": 30, "audio": null, "duration": 4, "bpm": 120 }\n',
+  'rings.ts': "export default () => [{ id: 'rings', start: 0, end: 4, load: () => import('../example/scenes/fspass') }];\n",
+  'rings-title.txt': 'Can You Spot the Switch?\n',
+  'columns.json': '{ "title": "Columns draft 4", "size": [720, 720], "fps": 30, "audio": null, "duration": 4, "bpm": 120 }\n',
+  'columns.ts': "export default () => [{ id: 'columns', start: 0, end: 4, load: () => import('../example/scenes/three') }];\n",
   // A short article outside computing (honeybee swarms, after Thomas Seeley's research) and a Nutlight project's
   // STYLE.md, for nutlight-style's trigger set and its task case.
   'article.md': '# How a swarm of bees chooses a home\n\nIn late spring a crowded colony splits. The old queen leaves with thousands of workers, and the swarm hangs from a branch in a cluster while a few hundred scouts search the countryside for a new home.\n\nA good home is a hollow of about 40 litres, high off the ground, with a small entrance. Each scout that finds a candidate flies back and dances on the surface of the cluster. The waggle dance points to the site, and a better site gets a longer, livelier dance, so more scouts go to see it. Every scout dances a little less each time it returns, so support for a mediocre site fades on its own, and scouts for one site head-butt dancers for another.\n\nNo bee compares the sites. The choice is made at the sites themselves: when about twenty or thirty scouts are at the same hollow at once, they fly back and start piping, a high buzz that tells the swarm to warm its flight muscles. Within an hour the whole cloud lifts off and follows the scouts to its new home.\n\nThe swarm almost always picks the best site on offer, and it does it without a leader: a quorum of independent scouts, each of them a little forgetful.\n',
@@ -78,6 +84,8 @@ const TALLY_SCAN = [
 ].join(',');
 
 const MEDIA: Record<string, string[]> = {
+  'rings.png': ['-f', 'lavfi', '-i', ['color=c=0x101018:s=720x1280', txt('A SQUARE?', MID, 300, 96, 'white', 700),
+    ...[0, 60, 120].map(i => `drawbox=x=${120 + i}:y=${480 + i}:w=${480 - 2 * i}:h=${480 - 2 * i}:color=0xff3355:t=14`)].join(','), '-frames:v', '1'],
   'tally-home.png': ['-f', 'lavfi', '-i', TALLY_HOME, '-frames:v', '1'],
   'tally-scan.png': ['-f', 'lavfi', '-i', TALLY_SCAN, '-frames:v', '1'],
   'song.mp3': ['-f', 'lavfi', '-i', SONG, '-c:a', 'libmp3lame', '-b:a', '192k'],

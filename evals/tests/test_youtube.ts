@@ -175,6 +175,27 @@ try {
   run(['shoot', 'pages/wide.html', '--size', '540x960', '--out', 'short-small/thumbnail-1.png']);
   r = run(['check', 'short-small', '--size', '540x960']);
   expect('check --size 540x960: a Short\'s thumbnail 540 wide passes (its minimum is a height of 640)', r.code === 0 && !/minimum/.test(r.out), r.out);
+  // A Short with its own timeline is a whole video. Neither a working title nor a translated title fills its gap.
+  const working = JSON.stringify({ title: 'Working title', size: [1080, 1920], fps: 30, duration: 20, audio: null });
+  const video = pkg('videos/portrait', { 'video.json': working, 'timeline.ts': 'export default [];' });
+  const yt = pkg('videos/portrait/youtube', { 'description.txt': 'A seed opens.', 'tags.txt': 'seed, plants' });
+  const es = pkg('videos/portrait/youtube/es', { 'title.txt': 'La primera raíz', 'description.txt': 'Se abre una semilla.' });
+  const art = path.join(short, 'thumbnail-1.png'), approved = path.join(yt, 'thumbnail-2.png');
+  for (const i of [1, 2, 3]) copyFileSync(art, path.join(yt, `thumbnail-${i}.png`));
+  copyFileSync(art, path.join(es, 'thumbnail-2.png'));
+  const checkPortrait = () => run(['check', '--video', 'portrait', '--full', '--size', '1080x1920']);
+  r = checkPortrait();
+  expect('editable Short: the publishing title is required even with a working title', r.code === 1 && /title\.txt is missing/.test(r.out), r.out);
+  writeFileSync(path.join(yt, 'title.txt'), 'The first root');
+  r = checkPortrait();
+  expect('editable Short: three native PNGs, separate publishing title and localized package pass with one tag list',
+    r.code === 0 && /complete: three 1080x1920 PNG/.test(r.out) && /es: the title, the description/.test(r.out), r.out);
+  copyFileSync(path.join(root, 'short-small', 'thumbnail-1.png'), path.join(es, 'thumbnail-2.png'));
+  r = checkPortrait();
+  expect('editable Short: the translated picture needs the same native dimensions even at the right ratio',
+    r.code === 1 && /thumbnail-2\.png is 540x960 PNG, not the 1080x1920 asked for/.test(r.out), r.out);
+  expect('editable Short: checking leaves the source and approved art untouched',
+    readFileSync(path.join(video, 'video.json'), 'utf8') === working && readFileSync(approved).equals(readFileSync(art)));
   r = run(['check', 'odd', '--full']);
   expect('check --full: missing thumbnails and files fail', r.code === 1 && /0 thumbnails: the full package has three/.test(r.out) && /title\.txt is missing/.test(r.out), r.out);
   copyFileSync(shotPng, path.join(odd, 'thumbnail-1.png'));

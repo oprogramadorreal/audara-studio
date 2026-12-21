@@ -511,10 +511,11 @@ the MP4, the sheets and the poster (their paths); the QC report's numbers in two
 yet reviewed (each a change the director hasn't seen: its `?t=` link and what moved), and the findings
 left open; and what wasn't checked ("measured, not listened to"; "sampled frames, not every frame").
 Every claim in it comes from a check that ran: "lands on the beat" means someone looked at the frame on
-the beat. For a video headed to YouTube, one line offers its package: three thumbnails with a title, the
-description with chapters and the tags (the youtube-package skill); the poster is a frame, not a thumbnail.
-For one headed to the feeds (Shorts, Reels, TikTok, X), the line offers a short cut from it (the shorts
-skill) and the posts for the places they name (social-package).
+the beat. For a video headed to YouTube, one line offers its package from youtube-package. It includes
+three thumbnails with a publishing title, the description and tags. Long videos get chapters. A finished
+editable Short gets its own package at its own size, and a requested post uses the same title and pick.
+The poster is a frame. For the feeds (Shorts, Reels, TikTok, X), offer a cut from a longer video where
+needed (shorts) and posts for the places they name (social-package).
 And when the work left a lot on disk, it offers to free it in groups the director can pick from, each with
 its size and why it's safe (Disk).
 
