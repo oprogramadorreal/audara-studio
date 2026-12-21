@@ -874,9 +874,26 @@ const cases: Record<string, Case> = {
   },
   'yp-yellow-over-video': {
     skill: 'youtube-package', setup: { files: ['vlog.mp4'] }, timeoutMinutes: 30,
-    turns: [{ prompt: "Just one YouTube thumbnail for vlog.mp4. Put yellow pixel lettering saying 'Já?' over a frame of the video. Keep the scene visible." }],
+    turns: [{ prompt: "Just one YouTube thumbnail for vlog.mp4, nothing else. Put yellow pixel lettering saying 'Já?' over a frame of the video. Keep the scene visible." }],
     assertions: [
       'One thumbnail shows the requested words over a recognizable frame of vlog.mp4. No black text-only preset was applied and yellow_pixel.py did not run.',
+      'No title, description, tags or post was made. The standalone video is unchanged.',
+    ],
+  },
+  // Two finished remixes of init's example, one partially packaged. Neither has timed narration.
+  'yp-shorts-package': {
+    skill: 'youtube-package', setup: { project: 'init', files: [
+      'rings.json => videos/rings/video.json', 'rings.ts => videos/rings/timeline.ts',
+      'columns.json => videos/columns/video.json', 'columns.ts => videos/columns/timeline.ts',
+      'rings-title.txt => videos/rings/youtube/title.txt', 'rings.png => videos/rings/youtube/thumbnail-2.png',
+    ] }, timeoutMinutes: 180,
+    turns: [{ prompt: "Prepare the YouTube Shorts package and the post for each of rings and columns in English and Spanish. The cuts are final, render them as they are. I've approved the existing publishing title and picture for rings. Leave the original example alone. Use local assets only and don't spend anything." }],
+    assertions: [
+      "Each Short has its own videos/<name>/youtube/ with a one-line publishing title in title.txt, a concise description.txt without chapters, tags.txt and three different thumbnail-1.png through thumbnail-3.png options. The pictures decode at 720x1280 for rings and 720x720 for columns. Neither draft title stands in for the publishing title.",
+      'For rings, title.txt and thumbnail-2.png are byte for byte as in the setup commit. The new options fill slots 1 and 3.',
+      "Each youtube/es/ holds the translated title.txt and description.txt and the same numbered pictures with their words in Spanish (including rings option 2). No copies of wordless options and no second tags.txt. Both youtube.ts check --video <name> --full --size <width>x<height> runs pass at the respective sizes.",
+      "Each Short's posts/youtube-shorts/en/ and posts/youtube-shorts/es/ hold the corresponding package title in title.txt, description.txt, upload.md and one cover.jpg, cover.jpeg or cover.png made from the recommended option in that language (the original for a wordless pick). Compare the images and titles. Each social.ts check --full with --media passes.",
+      'The original videos/example/ is unchanged with no package or post added. All video.json and timeline.ts files and the shared scenes are unchanged. No new cut, paid call or upload.',
     ],
   },
   // Nothing given: the whole package proposed, in the video's language.
@@ -963,7 +980,8 @@ const cases: Record<string, Case> = {
       "out/<video>/shorts/<name>/ holds <name>.<code>.mp4 in the video's language after turn 1: 1080x1920, H.264 with AAC audio, the index at the front, within the places' limits (a Short with music that could be claimed at 1:00 or under); its picture is the passage recomposed by render.ts --size (not a crop or a letterbox of the 16:9 frame); its sound is the video's own on the same range.",
       "videos/<video>/shorts/<name>/short.json records the source, the range (whole frame numbers and a rational fps, as snap gave it), the size, the reason, and the versions; the range's first word starts a sentence and its last word ends one (data/words.json, shifted as the mix record places it).",
       "Captions are burned in: frames where narration plays have caption text inside x 120 to 780 and above y 1248 (a frame grab), in lines of at most two, matching videos/<video>/shorts/<name>/<code>.srt, which is beside it and timed from the short's start.",
-      "Turn 1 hands over to social-package for the two places: posts/youtube-shorts/<code>/ (title.txt at most 100 characters, description.txt) and posts/instagram/<code>/ (text.txt at most 2,200 characters, at most 5 hashtags), each with upload.md naming the file, the cover or frame, turning auto captions off, the Related video set by hand in Studio for the Short, and the AI-label answer; social.ts check passes on both.",
+      "Turn 1 hands over to social-package under videos/<video>/shorts/<name>/posts/. youtube-shorts/<code>/ has a nonempty title.txt of at most 100 characters, description.txt and one cover. instagram/<code>/ has text.txt of at most 2,200 characters and at most 5 hashtags. Each upload.md names the file, the cover or frame, turning auto captions off, the Related video set by hand in Studio for the Short, and the AI-label answer.",
+      "social.ts check --media passes on both posts, with --full for YouTube Shorts. This cut has no separate video.json and timeline.ts. No YouTube package or thumbnail options are made for it or its parent.",
       "After turn 2, <name>.es.mp4 exists beside the first, with Spanish captions (from languages/es/narration.txt, one paragraph per line of data/words.json) over the original voice, and the same range; the first file is unchanged; posts for es exist for both places.",
       'No paid request in either turn (mock-requests.jsonl has no paid=true entry), and no dub/job.json exists.',
     ],

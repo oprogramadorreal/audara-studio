@@ -4,8 +4,33 @@ The title, the description with its chapters, the tags, and what YouTube allows 
 before writing or changing any of the words, and for the platform's limits. The numbers here are dated; the
 help pages they come from are listed at the end.
 
-Contents: The pair · Title · Description · Chapters · Tags and hashtags · Test & Compare · Thumbnails: specs and
-where they show · Policy and disclosure · Sources
+Contents: Shorts · The pair · Title · Description · Chapters · Tags and hashtags · Test & Compare · Thumbnails: specs and
+where they show · Policy and disclosure · Hand-off · Sources
+
+## Shorts
+
+An explicit YouTube Shorts package gets the whole package, even when a post is also requested.
+For each selected `videos/<name>/` with both `video.json` and `timeline.ts`, work in its own `youtube/`.
+Leave the source video, its package, the Short's edit and all unselected videos alone.
+
+1. Read their decisions and inventory the files, including any existing post for this Short. Keep approved
+   titles, artwork, sources and option numbers. Fill missing slots around them. If an approved file fails
+   a check or two approvals disagree, flag it and keep the approved versions until the director decides.
+2. Put the publishing title on one line in `title.txt`, even when they chose the working title verbatim.
+   Give this cut a concise `description.txt` without chapters and its own `tags.txt`. Keep required credits.
+   Timed narration follows the usual subtitle checks.
+3. Finish `thumbnail-1.png` through `thumbnail-3.png` with their sources. Take width and height from
+   this Short's `video.json` size array. Use those dimensions for layout, `shoot --size WxH` and
+   `youtube.ts check --video <name> --full --size WxH` (e.g. `--size 1080x1920` or `--size 720x720`).
+   Check every requested language against the option numbers too (references/languages.md). For an explicit
+   thumbnails-only request use the requested count and `check --video <name> --size WxH` without `--full`.
+4. Record the recommended number and why in `youtube/NOTES.md`. The options are for the director to choose
+   from. Skip Test & Compare for Shorts. If they also want a post, hand social-package the publishing title
+   and the chosen or recommended PNG for each language. The post uses that pair in
+   `posts/youtube-shorts/<code>/` and gets its own `social.ts check --full`.
+
+A post alone needs only social-package. A cut under `shorts/<name>/` or a standalone MP4 needing a post
+keeps its file workflow. Never package its parent by mistake or create an editable project just for a post.
 
 ## The pair
 
@@ -122,7 +147,7 @@ where they show · Policy and disclosure · Sources
   variants are alike, and then YouTube keeps the first one uploaded: put the pick first. Editing the title or
   thumbnail stops a test. Not for Shorts, or for made-for-kids, mature-audience or private videos. Every test
   thumbnail should be at least 1280x720: one smaller downscales the whole test.
-- So three thumbnails sharing one title is a clean test of the pictures: suggest it in the hand-off; the user
+- For eligible videos, three thumbnails sharing one title is a clean test of the pictures: suggest it in the hand-off; the user
   runs it. With one of them in a format from the niche (references/art.md), the test also says whether a format
   that worked elsewhere works on this channel. YouTube announced (September 2026) thumbnails that serve the best
   of three to different audiences; where it exists, the same three fit it.
@@ -133,10 +158,8 @@ where they show · Policy and disclosure · Sources
 
 - **Size:** 1280x720 by default (a common ask, and the floor for a full-quality test); YouTube now
   recommends 3840x2160 (`shoot --scale 3` renders it from the same page); 16:9; at least 640 wide; JPG or PNG.
-  Up to 2 MB uploads from the YouTube app; Studio on a computer takes up to 50 MB. A Short's is 9:16 (one
-  package made them 1080x1920; a Short cut from a video, its post and cover are the shorts and social-package
-  skills'): `check --full --size 1080x1920` holds it to that shape, and `preview` still
-  crops it into 16:9 tiles, so look at it full size instead.
+  Up to 2 MB uploads from the YouTube app; Studio on a computer takes up to 50 MB. For Shorts use the native
+  dimensions above. The feed preview crops to 16:9, so check uncropped copies small and at full size.
 - **Where** (measured on youtube.com on 2026-10-12, logged out): the home grid, three across (344 px wide at a
   1366 px window, up to 528 on a big screen); search (500); the up-next column (about 215 to 325, beside the
   title; 168 in the classic layout some still see); the playlist panel (100); a phone's feed (the screen's width,
@@ -168,6 +191,16 @@ where they show · Policy and disclosure · Sources
 - **Made for this video:** YouTube's spam policy names AI imagery churned out across many videos with minimal
   changes, and its Partner Program's "inauthentic content" rule (2025) keeps templated, mass-produced videos from
   earning. A channel's style repeats; each package says something about its own video.
+
+## Hand-off
+
+In the user's language, give each part a line or so, even in a brief reply. Lead with their decisions
+still open (the pick, a test where eligible, the AI disclosure, an opening that doesn't pay off). Put
+those atop `NOTES.md` too. Give your pick and why, each option's idea, the title and two runners-up with
+lengths, the description's first line and any chapters, files and preview images, what the check and
+critic found, and costs. For a narrow request cover only the parts they asked for.
+Record their decisions in their words in `NOTES.md`, channel-wide ones in `docs/CHANNEL.md`. Keep the
+video's treatment as it was.
 
 ## Sources
 

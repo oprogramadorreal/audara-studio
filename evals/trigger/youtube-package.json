@@ -29,6 +29,10 @@
     { "id": "yp-26", "should_trigger": true, "files": ["video.json => videos/promo/video.json", "song.mp3 => videos/promo/audio/song.mp3", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "gera o arquivo de legendas .srt com os tempos certinhos do vídeo promo pra eu subir no YouTube" },
     { "id": "yp-27", "should_trigger": false, "files": ["video.json => videos/promo/video.json", "song.mp3 => videos/promo/audio/song.mp3", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "now I want to create a short from this video to post on instagram and youtube shorts" },
     { "id": "yp-28", "should_trigger": false, "files": ["video.json => videos/promo/video.json", "song.mp3 => videos/promo/audio/song.mp3", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "escreve a legenda do post e as hashtags pro Instagram e pro TikTok desse vídeo" },
-    { "id": "yp-29", "should_trigger": true, "files": ["vlog.mp4"], "query": "Make Yellow Pixel thumbnails for vlog.mp4 with 'Você viu?' and 'E agora?'" }
+    { "id": "yp-29", "should_trigger": true, "files": ["vlog.mp4"], "query": "Make Yellow Pixel thumbnails for vlog.mp4 with 'Você viu?' and 'E agora?'" },
+    { "id": "yp-30", "should_trigger": true, "files": ["rings.json => videos/promo/video.json", "rings.ts => videos/promo/timeline.ts", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "The Short in videos/promo is finished. Give me its full YouTube Shorts package in English and Spanish." },
+    { "id": "yp-31", "should_trigger": false, "files": ["rings.json => videos/promo/video.json", "rings.ts => videos/promo/timeline.ts", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "Just prepare the YouTube Shorts post for promo with one cover and the upload steps." },
+    { "id": "yp-32", "should_trigger": true, "files": ["rings.json => videos/promo/video.json", "rings.ts => videos/promo/timeline.ts", "audara-agents.md => AGENTS.md", "audara-claude.md => CLAUDE.md"], "query": "For the finished Short in videos/promo make only two YouTube thumbnail options. Nothing else." },
+    { "id": "yp-33", "should_trigger": false, "files": ["vlog.mp4"], "query": "vlog.mp4 is a finished Short. get it ready for YouTube: title, description and cover" }
   ]
 }

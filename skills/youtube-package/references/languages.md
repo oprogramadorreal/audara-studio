@@ -42,14 +42,20 @@ what each language adds, like this (adapt the words; keep every part):
 
 ## A language's package
 
-- **The translation first** (`languages/<code>/narration.txt`, as soundtrack's page says): the subtitles,
+For each selected editable Short, localize its own publishing files. Keep approved versions and fill
+gaps in `youtube/<code>/title.txt`, `description.txt` (concise, without chapters) and the numbered
+thumbnails with words. Use the Short's native size for each. A request for these files alone needs no
+dub or new cut. For a post too, give social-package that title and the translated pick, or the original
+picture if wordless.
+
+- **For narrated videos, the translation first** (`languages/<code>/narration.txt`, as soundtrack's page says): the subtitles,
   the dub and this package say the same thing.
 - **The title:** a title they decided is translated faithfully (its meaning, its promise, its words where the
   language allows) and sounds natural there; a stronger or shorter version goes in `NOTES.md` beside it,
   not in its place (a German translation of 67 characters had a 59-character one that kept the promise). A
   title that was yours is yours to adapt. The rules of references/youtube.md hold in every language. Ask a
   fresh subagent to read each as a native editor when you can, and say whose reading it is.
-- **The description:** the same opening idea, chapters at the same times with translated names, the same
+- **The description:** the same opening idea, any chapters at the same times with translated names, the same
   links and credits (a licence's attribution stays); hashtags in the language where they exist.
 - **Tags:** YouTube keeps one tag list per video, not one per language: `youtube/tags.txt` stays the only
   one. Add a few of the biggest languages' words only while the 500 characters allow it; the language
@@ -71,9 +77,11 @@ what each language adds, like this (adapt the words; keep every part):
   (`--full` fails an unreadable one), nor is any copy while the timing can't be told, and the command it shows
   is the one to run, from anywhere (it carries `--root`, quoted where needed); delete those it names to delete if the
   video has no speech now, and leave any it says is another video's.
-- **Check:** `check --video <video>` checks the package and each of its languages (the `youtube/<code>/`
-  folders): their text and thumbnails, with the subtitles and dubbed track from that language's one folder
-  (`languages/<code>/`, or an older project's `youtube/<code>/`), a dub as long as the video, to a frame. An
+- **Check:** `check --video <video> --full` (add `--size WxH` for Shorts) checks the whole package and
+  the languages it finds. Compare the requested languages and the numbers of the options with words by
+  hand, since the checker cannot infer them. It reads the text and thumbnails in each `youtube/<code>/`
+  with the subtitles and dubbed track from that language's one folder (`languages/<code>/`, or an older
+  project's `youtube/<code>/`). A dub should be as long as the video, to a frame. An
   older copy is named, never counted, and called one to delete only when it is plainly the video's own (no
   link to it or on its path, no other video reading it or reaching it through a chain of links, every folder
   read), else check says to leave it and
@@ -94,7 +102,8 @@ look rather than promise a button):
 - **Dub:** "Dub", Add: `languages/<code>/mix.wav` (an older project's `youtube/<code>/mix.wav`). Needs Studio's advanced features; an automatic dub
   already there for that language has to be deleted first.
 - **Thumbnail:** "Thumbnail", Add, for a long-form video: `thumbnail-N.png` of the option they picked.
-  Without it, every language sees the original thumbnail.
+  Without it, every language sees the original thumbnail. For Shorts prepare the localized covers for
+  their posts. Check what the account offers before promising an upload for each language.
 
 ## The hand-off
 

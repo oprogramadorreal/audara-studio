@@ -28,11 +28,11 @@ audara-studio is a plugin for Claude Code and Codex with nine skills:
   else needs to clone it and render the video again, leaves renders and files too big for GitHub out (and
   says which), keeps API keys and personal details out, and writes a README people can read. Nothing is
   pushed until you ask.
-- **youtube-package**: for when a video is ready to publish. Three thumbnail options designed together with
-  one title, then the description with chapters, the tags and timed subtitles, written into the project and
+- **youtube-package**: for each finished video or editable Short. Three thumbnail options designed together with
+  one publishing title, then the description (chapters for long videos), tags and timed subtitles, written into the project and
   checked against YouTube's limits. The art comes from the video itself, staged and finished for a thumbnail; one option
   borrows the layout of a video on the same subject that did unusually well. Each option is judged small, in a
-  mock of YouTube's feed, beside the title. Then it offers the package in 15 or 16 more languages (no credits),
+  mock of YouTube's feed or at the Short's own shape, beside the title. Then it offers the package in 15 or 16 more languages (no credits),
   and, as a separate paid choice you approve once, dubbed audio tracks in the narration's own voice.
 - **shorts**: for a short cut from a finished video. It finds the passage that stands on its own (or takes the
   one you name), recomposes it for 9:16 (an MP4 from elsewhere is reframed shot by shot), burns in captions
@@ -115,12 +115,16 @@ Other ways in:
 - **Publishing:** "make three YouTube thumbnails for this video, with the title, description and tags". You
   get them in `videos/<video>/youtube/`, with the one the agent would pick and why. A title or text you've
   decided is used as you wrote it; one you offer as a start may be improved, and the agent says what changed.
+- **YouTube Shorts packages.** "Package both finished Shorts for YouTube and prepare their posts." Each Short
+  with its own `video.json` and `timeline.ts` gets its own `youtube/title.txt`, three native-size PNGs,
+  short description and tags. Approved work stays. The post uses the same title and recommended cover.
+  Ask for just a post or just the thumbnails to get only those.
 - **[Yellow Pixel](skills/youtube-package/assets/yellow-pixel/example.png)** is optional. "Make Yellow Pixel
   thumbnails for 'Você viu?' and 'E agora?'" gives you one PNG per phrase, just yellow pixel letters on
   black. "Change the second to 'Já?'" updates that one. Ask for the full package too if you want it.
 - **More languages:** after a package, a short or a post, say which of the offered languages you want, and
   whether with dubbed audio. Each language's translation, subtitles and dub go in
-  `videos/<video>/languages/<code>/`, its YouTube title and thumbnails in `videos/<video>/youtube/<code>/`.
+  `videos/<video>/languages/<code>/`, its YouTube title, description and thumbnails with words in `videos/<video>/youtube/<code>/`.
   If two sentences have to stay together, the dub report flags timing shifts to check against the picture.
 
 To force the skill (for example when other video skills are installed), use `/audara-studio:code-video` in

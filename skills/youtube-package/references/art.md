@@ -155,7 +155,8 @@ from the niche, rebuilt from the video's own material, borrows a way of showing.
   `filter`, `mix-blend-mode`, `mask-image`, an SVG `feTurbulence` grain); Python with numpy and Pillow for pixel
   work (compositing in linear light, relighting from a depth map); the engine for anything it already draws.
   Words go in the page, not Pillow: on Windows it sets them without the face's kerning ("AV", "To" gape).
-  Work from plates at 2x, so the finished 1280x720 is downsampled, never upscaled.
+  Work from plates at 2x the target size, so the finished picture is downsampled, never upscaled.
+  For Shorts lay out the page at the video's native dimensions and use `shoot --size WxH`.
 - **Keep what rebuilds it** beside the PNG: `thumbnail-N.html` (or `.py`) and `youtube/assets/`. Not a Bun or
   Node script (one that imports `node:` modules or uses Bun) anywhere in `videos/`: the project's type check
   (`bun run check`) reads that folder as browser code and fails on one. Work files go in `out/<video>/youtube/`.
@@ -181,6 +182,9 @@ from the niche, rebuilt from the video's own material, borrows a way of showing.
   1280 wide) and a red bar runs along the bottom for a viewer who began the video. Nothing there that matters.
 
 ## Looking as viewers do
+
+For Shorts, `preview` crops to landscape. Give the critic uncropped copies at 168 px wide with the
+publishing title and inspect the full-size originals. Keep these copies in `out/`.
 
 - **`preview`** puts each option where viewers meet it (sizes measured on YouTube in 2026): every size from
   search's 500 px down to a playlist's 100 on both pages; a home row (344 px, three across on a laptop), the
@@ -249,6 +253,9 @@ alone leave the usual workflow in place. A one-off choice stays with that option
   thickens the pixels and scales in whole steps clear of the duration badge. These fixed cells need
   no kerning, so Pillow works here. Credit the bundled font (SIL OFL 1.1,
   `<skill>/assets/yellow-pixel/LICENSE-Unifont.txt`) in `youtube/SOURCES.md`. No image credits spent.
+- For a Short at another size, run the fixed 1280×720 renderer on a scratch copy in `out/`. Fit its
+  lettering on the native black canvas in whole pixel steps, keeping the source beside the final PNG.
+  Use the Short's `--size` to check the result and the uncropped copies for review.
 - Keep the preview, critic and full-size look. Without a title, pass a working one to `preview --title`.
   Check readability at 168 px and the duration badge. If needed, break at a space unless they fixed the
   lines. If the text still won't fit or needs unsupported characters or shaping, say which and ask before
