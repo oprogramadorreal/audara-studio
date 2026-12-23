@@ -301,7 +301,7 @@ test('a two-tier shot of scripts/shot.ts: its final at 1x stops a 4K master, by 
   const small = 'smaller than the 3840x2160 it fills in this render';
   check(at(2) === `t-big:|t-final:${small}|t-lost:${small}|t-same:a review take`, at(2));
   const text = helpers.finalsNeeded([...helpers.takes(read, 2).filter((k) => k.why), ...helpers.takes(new Map([['mine', manifest({ tier: 'draft', size1x: [1920, 1080], samples: 1, final: { samples: 16 } })]]), 2)], 2);
-  check(/t-final, t-lost, t-same: bun scripts\/shot\.ts make --final --scale 2 t-final t-lost t-same\n {2}mine: film it again with the project's own capture command/.test(text) && /mine: a review take \(1280x720, 1 sample a frame\); its final: 3840x2160, 16 samples a frame/.test(text), text);
+  check(/t-final, t-lost, t-same: bun scripts\/shot\.ts make --final --scale 2 t-final t-lost t-same\n {2}mine: film it again with the project's own capture command/.test(text) && /mine: a review take \(1280x720, 1 sample a frame\); this render needs 3840x2160, 16 samples a frame/.test(text), text);
 });
 test('a draft\'s frame: 720 px on its short side in even pixels, whatever its shape, and none bigger than it is drawn', () => {
   for (const [w, h, want] of [[1920, 1080, '1280,720'], [1080, 1920, '720,1280'], [1080, 1080, '720,720'], [1080, 1350, '720,900'], [3840, 2160, '1280,720'], [1920, 804, '1720,720'], [1280, 720, ''], [640, 360, '']] as [number, number, string][])

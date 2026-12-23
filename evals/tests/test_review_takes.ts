@@ -106,7 +106,7 @@ const a = project('takes', ['run', 'inset'], 0.4), b = project('jobs', ['long'],
 
 test('a capture\'s review takes: every look renders them and names them; the final render and a poster stop at any --scale, writing nothing, until each is filmed at the size and samples that render needs, or --accept names it', async () => {
   await Promise.all([a.film('run', REVIEW), a.film('inset', { ...REVIEW, size: '640x360', at1x: '640x360' })]);
-  const named = /review takes here, not for a final render or a poster: inset \(640x360, 1 sample a frame; its final: (640x360|1280x720), 4 samples a frame\), run \(1280x720, 1 sample a frame; its final: (1920x1080|3840x2160), 4 samples a frame\)/;
+  const named = /review takes here, not for a final render or a poster: inset \(640x360, 1 sample a frame; a final render at --scale [12] needs (640x360|1280x720), 4 samples a frame\), run \(1280x720, 1 sample a frame; a final render at --scale [12] needs (1920x1080|3840x2160), 4 samples a frame\)/;
   const looks: [string, string[], string][] = [
     ['stills', ['stills', '--t', '0.2'], 'out/cut/stills/f_0000.20.png'],
     ['stills at 2x', ['stills', '--t', '0.2', '--scale', '2', '--out', 'out/2x'], 'out/2x/f_0000.20.png'],
@@ -130,8 +130,8 @@ test('a capture\'s review takes: every look renders them and names them; the fin
   };
   const film = /film them again with the project's own capture command at the final's size and sampling, the same run, camera, frames and rate/;
   await Promise.all([
-    stops(['video'], /run: a review take \(1280x720, 1 sample a frame\); its final: 1920x1080, 4 samples a frame/, /inset: a review take \(640x360, 1 sample a frame\); its final: 640x360, 4 samples a frame/, film, /--accept inset,run/),
-    stops(['video', '--scale', '2', '--out', 'out/named.mp4'], /run: a review take .*its final: 3840x2160, 4 samples a frame/, film),
+    stops(['video'], /run: a review take \(1280x720, 1 sample a frame\); this render needs 1920x1080, 4 samples a frame/, /inset: a review take \(640x360, 1 sample a frame\); this render needs 640x360, 4 samples a frame/, film, /--accept inset,run/),
+    stops(['video', '--scale', '2', '--out', 'out/named.mp4'], /run: a review take .*this render needs 3840x2160, 4 samples a frame/, film),
     stops(['poster', '--t', '0.2'], /a poster, the frame at full quality, isn't made from these takes/, film),
     stops(['poster', '--t', '0.2', '--accept', 'run'], /isn't made from this take:\n {2}inset: a review take/),
     stops(['video', '--accept', 'rnu,run'], /--accept rnu: this video opens no such shot. The shots it opens: inset, run/),
@@ -139,7 +139,7 @@ test('a capture\'s review takes: every look renders them and names them; the fin
   // (the inset's review take relabelled: its final's pixels, one sample; and the run filmed at 1x)
   a.setManifest('inset', { tier: 'final' });
   await a.film('run', { ...REVIEW, size: '1920x1080', samples: 4, tier: 'final' });
-  await stops(['video'], /isn't made from this take:\n {2}inset: fewer samples than the 4 its final takes \(640x360, 1 sample a frame\); its final: 640x360, 4 samples a frame/);
+  await stops(['video'], /isn't made from this take:\n {2}inset: fewer samples than the 4 its final takes \(640x360, 1 sample a frame\); this render needs 640x360, 4 samples a frame/);
   // the approved picture, only cleaner: a review take's frame against the final's, brought to its size
   await a.film('inset', { ...REVIEW, size: '640x360', at1x: '640x360', samples: 4, tier: 'final' });
   const before = a.file('out/cut/stills/f_0000.20.png');

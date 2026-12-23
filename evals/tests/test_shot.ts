@@ -893,6 +893,9 @@ writeFileSync(out + '/drew.json', JSON.stringify({ width: W, height: H, samples:
     check(p.shot(['make', '--final']).code === 0, 'the final');
     const f = now();
     check(f.tier === 'final' && f.size.join() === d.size.join() && f.dir !== d.dir && f.drew.samples === 16, `the final, of the draft's size: ${JSON.stringify(f)}`);
+    // (the two to compare, frame by frame: the draft's version stays until the next make)
+    const tier = (dir: string) => p.json(`footage/bars/${dir}/made.json`).tier + readdirSync(path.join(p.root, 'footage/bars', dir, 'full')).length;
+    check(tier(d.dir) === `draft${RECIPE.frames}` && tier(f.dir) === `final${RECIPE.frames}`, `both versions: ${tier(d.dir)}, ${tier(f.dir)}`);
     writeFileSync(at, JSON.stringify(recipe(16, { manifest: { samples: 64 } })));
     check(p.shot(['make', '--final']).code === 0 && now().dir === f.dir && now().drew.samples === 16, 'samples written in "manifest": the same frames');
     writeFileSync(at, JSON.stringify(recipe(32)));
@@ -1927,7 +1930,7 @@ test('init\'s AGENTS.md: footage of a build is filmed small for review and again
   const root = mkdtempSync(path.join(os.tmpdir(), 'audara shot init-'));
   const init = (dir: string) => Bun.spawnSync(['bun', path.resolve(TEMPLATE, '../../scripts/init.ts'), dir, '--no-install'], { stdout: 'pipe', stderr: 'pipe' }).stdout.toString();
   const agents = (dir: string) => readFileSync(path.join(dir, 'AGENTS.md'), 'utf8');
-  const lacks = /refusal to make a final render or a poster from a review take of the project's own capture command \(until then, read each `footage\/<shot>\/manifest\.json`/;
+  const lacks = /refusal to make a final render or a poster from a review take of the project's own capture command \(until then, read the `manifest\.json` of each shot in `footage\/`/;
   try {
     const dir = path.join(root, 'p');
     init(dir);
@@ -1944,6 +1947,11 @@ test('init\'s AGENTS.md: footage of a build is filmed small for review and again
     check(!lacks.test(agents(dir)), 'a shot of shot.ts\'s alone');
     writeFileSync(path.join(dir, 'footage/jump/manifest.json'), '\uFEFF' + JSON.stringify({ frames: 1, fps: 60 }));
     check(/no refusal of a final render from a capture's review take/.test(init(dir)) && lacks.test(agents(dir)), 'a capture of its own');
+    // (a folder per video: footage/<video>/<shot>/, which render.ts judges too)
+    mkdirSync(path.join(dir, 'footage/cut'), { recursive: true });
+    renameSync(path.join(dir, 'footage/jump'), path.join(dir, 'footage/cut/jump'));
+    writeFileSync(path.join(dir, 'AGENTS.md'), agents(dir).replace(lacks, 'gone'));
+    check(/no refusal of a final render from a capture's review take/.test(init(dir)) && lacks.test(agents(dir)), 'a capture in a folder of footage/');
     rmSync(path.join(dir, 'footage'), { recursive: true });
     writeFileSync(path.join(dir, 'docs/DEVELOPMENT_LOG.md'), '# Development log');
     init(dir);

@@ -659,7 +659,8 @@ comparing exactly; a running render's
 lease keeping a version; a project's own `"tier"` read as no tier; make naming a render.ts older than the draft
 refusal; and init's AGENTS.md speaking of drafts only when the project's shot.ts makes them and a recipe has
 one (a recipe with a byte-order mark too), of the finals at the render's `--scale`, and of render.ts's refusal
-only when it has it. `ONLY=<regex>` runs the checks whose names match.
+only when it has it; and naming the refusal of a capture's review take as missing only in a project that films a
+build (a capture in `footage/` or in a folder of it, or a development log) whose render.ts lacks it. `ONLY=<regex>` runs the checks whose names match.
 `bun evals/tests/test_nutlight_setup.ts` checks the project copy, the example timelines and the
 refusal to write over a local change. It checks the imported painters, the code taken from
 the guides (including the shared radio painter), rehearsal on the acting sheet and the shutter

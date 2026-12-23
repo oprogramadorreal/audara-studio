@@ -1655,7 +1655,7 @@ function takes(opened: Map<string, Record<string, unknown> | null>, scale: numbe
 function finalsNeeded(short: Take[], scale: number) {
   const made = short.filter((k) => k.made).map((k) => k.shot);
   return [
-    ...short.map((k) => `  ${k.shot}: ${k.why}${k.is ? ` (${k.is})` : ''}${k.made || !k.needs ? '' : `; its final: ${k.needs}`}`),
+    ...short.map((k) => `  ${k.shot}: ${k.why}${k.is ? ` (${k.is})` : ''}${k.made || !k.needs ? '' : `; this render needs ${k.needs}`}`),
     ...(made.length ? [`  ${made.join(', ')}: ${finalCommand(made, scale)}`] : []),
     ...(made.length < short.length ? [`  ${short.filter((k) => !k.made).map((k) => k.shot).join(', ')}: film ${short.length - made.length > 1 ? 'them' : 'it'} again with the project's own capture command at the final's size and sampling, the same run, camera, frames and rate ("tier": "final" in the manifest once the frames are in)`] : []),
   ].join('\n');
@@ -2336,7 +2336,7 @@ async function main() {
     const sayReview = () => {
       if (!review.length) return;
       const made = review.filter((k) => k.made).map((k) => k.shot);
-      console.log(`review takes here, not for a final render or a poster: ${review.map((k) => `${k.shot}${k.is ? ` (${k.is}${k.needs && !k.made ? `; its final: ${k.needs}` : ''})` : ''}`).join(', ')}${made.length ? `. ${finalCommand(made, SCALE)} makes ${made.length < review.length ? `${made.join(', ')}'s` : made.length > 1 ? 'their finals' : 'its final'}` : ''}`);
+      console.log(`review takes here, not for a final render or a poster: ${review.map((k) => `${k.shot}${k.is ? ` (${k.is}${k.needs && !k.made ? `; a final render at --scale ${SCALE} needs ${k.needs}` : ''})` : ''}`).join(', ')}${made.length ? `. ${finalCommand(made, SCALE)} makes ${made.length < review.length ? `${made.join(', ')}'s` : made.length > 1 ? 'their finals' : 'its final'}${SCALE === 1 ? ' (with --scale N for a render at N times the size)' : ''}` : ''}`);
     };
     /** Stops a delivery that a take isn't ready for, unless --accept names it. */
     const deliver = (what: string) => {

@@ -49,25 +49,34 @@ with other numbers, so its code neither fixes a size nor checks for one. (One pr
 written into them after a single shot was asked for in 4K, and every later take was filmed at it. Where you find
 that, making it an option comes before the next take.)
 
-A moment kept at an old commit is filmed from a worktree at the commit or tag the log names, with its logged launch and its
-own capture driver or a newer one adapted to it (a smoother camera path, a finer sampling); a newer one is
-checked against the old look, timing and framing, and the manifest names the driver's revision.
+A moment kept at an old commit is filmed from a worktree at the commit or tag the log names, with its logged
+launch and its own capture driver or a newer one adapted to it (a smoother camera path, a finer sampling); a
+newer one is checked against the old look, timing and framing, and the manifest names the driver's revision.
 
 A free camera for capture only (orbit, follow, low and close, crane, a path through the scene) reads the state
 and moves nothing in it, so the same run films from any angle.
 
-A capture command that can draw any range of frames, each the same whichever run draws it (a replay stepped to
-the range's first tick in every run), can be a shot's recipe for `scripts/shot.ts` (contract.md, "Images and
-footage"): `make` films it again when the build or its inputs change, `check` holds it to the same pixels from a
-fresh start, and the preview reloads on it. Its `"draft"` is the review take: `{ "size": 0.6667 }` films a
-1920×1080 shot at 1280×720, `{ "size": 1 }` keeps the size of one shown small and lets the command take fewer
-sub-frames. The command picks its sub-frames by `{tier}`, or has both counts among its arguments; a count
-written only in the recipe's `"manifest"` changes no frame. Its shot folder is then the script's (the manifest
-names a version folder, which holds the frames, the contact sheet and the capture's other files, `events.json`
-included: a scene reads them from the version its Footage plays, `${clip.base}/camera.json`), so the manifest
-fields below that are yours go in the recipe's `"manifest"` (the script writes `tier`, `size` and `size1x`).
+**As a recipe.** A capture command that can draw any range of frames, each the same whichever run draws it (a
+replay stepped to the range's first tick in every run), can be a shot's recipe for `scripts/shot.ts`
+(contract.md, "Images and footage"): `make` films it again when the build or its inputs change, `check` holds it
+to the same pixels from a fresh start, the preview reloads on it, and `make --final` films it for the final
+render. The script then keeps the shot's folder and writes its manifest, so the next section is for a capture
+that publishes its own, and here:
+
+- `"draft"` is the review take: `{ "size": 0.6667 }` films a 1920×1080 shot at 1280×720, `{ "size": 1 }` keeps
+  the size of one shown small and lets the command take fewer sub-frames.
+- The command picks its sub-frames by `{tier}`, or has both counts among its arguments, and writes the count it
+  used in a file beside its frames (`take.json`), which stays with that version.
+- `"manifest"` is copied as it is to the draft and the final, and changes no frame: it holds what is true of both
+  (the title, the settings, the replay and its commit under a name of yours, `"run"` say). `source`, `size`,
+  `tier`, `scale` and `size1x` are the script's.
+- Each make is a version folder, which the manifest's `"dir"` names, with the frames, the contact sheet and the
+  capture's other files, `events.json` included: a scene reads them from the version its Footage plays
+  (`${clip.base}/camera.json`).
 
 ## A shot
+
+A capture that publishes its own frames keeps them so:
 
 ```
 footage/<shot>/
@@ -126,25 +135,27 @@ Delivery). The offer of that render includes them: what filming them comes to in
 seconds timed at that size.
 
 1. `render.ts verify` names the review takes the cut shows; the final render would stop on each and say what it
-   needs. A shot `scripts/shot.ts` makes: `make --final` (with the render's `--scale`). Any other: the project's
-   capture command at `size1x` times the scale and the final's sub-frames, even where the size stays the same,
-   with the same run, camera, frame numbers and rate.
-2. Film into a folder beside `full/`, so the approved frames stay to compare with (`shot.ts` keeps the draft's
-   version folder until the shot's next make).
-3. Compare each frame, downscaled, with the approved one, `<w>:<h>` being the review take's size:
+   needs.
+2. Film each again, even where the size stays the same: the same run, camera, frame numbers and rate, at
+   `size1x` times the render's `--scale` and with the final's sub-frames. A recipe's shot: `bun scripts/shot.ts
+   make --final <shot>` (with that `--scale`), which leaves the draft's version folder beside the final's until
+   the shot's next make. Any other: the project's capture command, into `full-final/` beside `full/`.
+3. Compare each frame, downscaled, with the approved one. `<approved>` and `<final>` are the two folders of
+   frames: `footage/<shot>/full` and `footage/<shot>/full-final`, or a recipe's `footage/<shot>/<version>/full` of
+   the draft and of the final (each version's `made.json` says its tier). `<w>:<h>` is the review take's size:
 
    ```
-   ffmpeg -framerate <fps> -i footage/<shot>/full/%06d.jpg -framerate <fps> -i footage/<shot>/full-final/%06d.jpg -lavfi "[1:v]scale=<w>:<h>:flags=area[f];[0:v][f]ssim=stats_file=.audara-cache/<shot>-ssim.txt" -f null -
+   ffmpeg -framerate <fps> -i <approved>/%06d.jpg -framerate <fps> -i <final>/%06d.jpg -lavfi "[1:v]scale=<w>:<h>:flags=area[f];[0:v][f]ssim=stats_file=.audara-cache/<shot>-ssim.txt" -f null -
    ```
 
    It writes a line per frame, 1 being identical. The scores say where to look, not whether it passes (motion
    blur lowers a fast moment's): put the lowest frames, and any far under their neighbours, side by side with the
    approved ones. A shot that comes out visibly different is put right (below), or shown to the director, both
    versions, before the render.
-4. Move the approved frames to `.audara-cache/`, rename the new folder to `full/`, make `proxy/` again from it,
-   and write the manifest last: its new `size` and `samples`, `"tier": "final"`. A shot changed after that goes
-   back to a review take, its manifest saying `"draft"` before its frames are replaced. Neither while a render
-   runs.
+4. A recipe's final is in place already. Any other: move the approved frames to `.audara-cache/`, rename the new
+   folder to `full/`, make `proxy/` again from it, and write the manifest last: its new `size` and `samples`,
+   `"tier": "final"`. A shot changed after that goes back to a review take, its manifest saying `"draft"` before
+   its frames are replaced. Neither while a render runs.
 
 A take the director would rather have enlarged than filmed again renders with `--accept <shot>`, and the reply
 names it. In a project whose `scripts/render.ts` has no `--accept`, nothing stops a final render on a capture's

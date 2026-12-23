@@ -450,17 +450,22 @@ function shotRecipes() {
 }
 
 /**
- * Whether this project films something it built with its own tools, or is about to: a shot in footage/ that
- * scripts/shot.ts didn't make, or a development log. Such a shot can be a review take (0.30.0), which a render.ts
+ * Whether this project films something it built with its own tools, or is about to: a shot in footage/, or in a
+ * folder of it (footage/<video>/<shot>/), that scripts/shot.ts didn't make, or a development log. Such a shot can be a review take (0.30.0), which a render.ts
  * from before then puts in a final render without a word, so AGENTS.md says so there and nowhere else.
  */
 function filmsBuild() {
   if (existsSync(path.join(P, 'docs', 'DEVELOPMENT_LOG.md'))) return true;
-  try {
-    return readdirSync(path.join(P, 'footage')).some((s) => {
-      try { return JSON.parse(readText(path.join(P, 'footage', s, 'manifest.json'))).made !== 'scripts/shot.ts'; } catch { return false; }
+  const own = (dir: string, deep: number): boolean => {
+    let inside: string[] = [];
+    try { inside = readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory() || d.isSymbolicLink()).map((d) => path.join(dir, d.name)); } catch {}
+    return inside.some((d) => {
+      const manifest = path.join(d, 'manifest.json');
+      if (!existsSync(manifest)) return deep > 0 && own(d, deep - 1);
+      try { return JSON.parse(readText(manifest)).made !== 'scripts/shot.ts'; } catch { return false; }
     });
-  } catch { return false; }
+  };
+  return own(path.join(P, 'footage'), 3);
 }
 
 /** AGENTS.md's generated section: what a later session in this folder needs to know. */
@@ -468,7 +473,7 @@ function agentsSection(): string {
   const vids = listVideos();
   const r = renderer();
   const shots = shotRecipes(), tiered = tieredShots(shots);
-  const lacks = [...(r.size ? [] : ['`--size` for a second format']), ...(r.changes ? [] : ["`verify`'s list of what changed since its last run"]), ...(r.jobs ? [] : ['`video --jobs` for a long render']), ...(r.drafts || !tiered.length ? [] : ["the refusal to make a final render or a poster from a shot's draft (until then, `bun scripts/shot.ts make --final` each shot with a draft before either)"]), ...(r.takes || !filmsBuild() ? [] : ['the refusal to make a final render or a poster from a review take of the project\'s own capture command (until then, read each `footage/<shot>/manifest.json` the video shows before either: one that says `"tier": "draft"`, or is under the size or samples its final takes, is filmed again first)'])];
+  const lacks = [...(r.size ? [] : ['`--size` for a second format']), ...(r.changes ? [] : ["`verify`'s list of what changed since its last run"]), ...(r.jobs ? [] : ['`video --jobs` for a long render']), ...(r.drafts || !tiered.length ? [] : ["the refusal to make a final render or a poster from a shot's draft (until then, `bun scripts/shot.ts make --final` each shot with a draft before either)"]), ...(r.takes || !filmsBuild() ? [] : ['the refusal to make a final render or a poster from a review take of the project\'s own capture command (until then, read the `manifest.json` of each shot in `footage/` the video shows before either: one that says `"tier": "draft"`, or is under the size or samples its final takes, is filmed again first)'])];
   const code = (s: string) => '`' + s + '`';
   const tiers = tiered.length
     ? ` ${tiered.map(code).join(', ')} ${tiered.length > 1 ? 'have' : 'has'} a draft (the recipe's \`"draft"\`): a plain \`make\` makes the shot's draft, smaller and with fewer samples, for the preview and for notes; \`make --final <shot>\` makes the final, which a final render and a poster need${r.drafts ? " (render.ts refuses a shot's draft there)" : ''}, and refuses inputs whose draft nobody has seen yet (with nothing published, it makes the final); \`frame <shot> --t <seconds> --final\` renders one frame of it at full quality to judge. Make the finals (at the render's \`--scale\` for a bigger master: 2 for 4K from 1080p, 3 from 720p) before a final render, \`verify\` and the critic's review of it, in the background when one outlasts a turn, and say how long it will take (an estimate: \`frame --final\`'s time at that scale times the shot's frames; \`status\` says how far a make is).`
