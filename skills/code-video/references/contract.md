@@ -323,8 +323,9 @@ frames load as the video reaches them and the oldest are let go. A shot is a fol
 `footage/<shot>/`, which the dev server serves as `/footage/<shot>/` to the preview and to render.ts's own
 server alike. Of it the preview watches each shot's `manifest.json` alone: writing it reloads the page at its
 moment, so a shot's frames go first and its manifest last (a project whose `vite.config.ts` predates 0.17.0
-reloads by hand), and `video --resume` sees any of it change. Filming something built (its capture page, shot
-manifests, the checks, or its own drawing in a scene instead) is in `references/filming-a-build.md`.
+reloads by hand), and `video --resume` sees any of it change. Filming something built (small for review and at
+the final's size once the render is approved, its capture page, shot manifests, the checks, or its own drawing in
+a scene instead) is in `references/filming-a-build.md`.
 
 **Frames a program draws** outside the browser (a Python or NumPy renderer, ModernGL, a path tracer, Blender,
 Manim, a native GPU program, another framework's composition rendered to frames) go in as a shot through
@@ -352,11 +353,15 @@ in `scripts/shot.ts --help`.
 **A shot's draft and its final.** A program whose frames take seconds each (Cycles, another path tracer) gets
 two tiers when its recipe says `"draft": { "size": 0.5 }`: a plain `make` renders the shot's draft at that
 fraction of its size with the program's cheaper settings (it gets `{tier}`, `AUDARA_SHOT_TIER`), and
-`make --final <shot>` the final. Both have every frame at the shot's rate, so the draft shows every moment the
+`make --final <shot>` the final (`"size": 1` for a draft that is cheaper by its settings alone). Both have every
+frame at the shot's rate, so the draft shows every moment the
 final will, with less detail and more noise: the preview, its links, stills and the director's notes use it. A
-final render and a poster refuse while the page opens a shot's draft (a range, `--only`, `--draft` and
-`--as-preview` render it as it is, named for what they are), and stills, sheets and verify name the drafts they
-show. `make --final` refuses inputs whose draft nobody has seen yet (`--unreviewed` makes it anyway; with
+final render and a poster refuse while the page opens a shot's draft, or a final made for a smaller render than
+this one's `--scale` (a range, `--only`, `--draft` and `--as-preview` render it as it is, named for what they
+are), and stills, sheets and verify name the drafts they show. `--accept <shot,...>` renders the named shots as
+they are, once the director has accepted that. A capture the project's own tools publish has the same two tiers
+and the same refusal by its manifest's own `"tier"` (`references/filming-a-build.md`, "A shot"). `make --final`
+refuses inputs whose draft nobody has seen yet (`--unreviewed` makes it anyway; with
 nothing published yet it makes the final, there being nothing to show first), a final that was ended keeps the
 frames its make saw whole and its scale for the next make of it (`status` gives the command), an input changed
 while a make runs ends it within seconds, and one saved back to its bytes ends the run alone, its last seconds
@@ -383,7 +388,8 @@ preview reloads on a new version from the template's `vite.config.ts` (until the
 one runs. Init `--force` updates both, keeping each old one as `<file>.orig`. A project made before 0.22.0 has a
 `shot.ts` without tiers, which makes a recipe with `"draft"` as one without (the Blender kit's program stops,
 naming the update), and a `render.ts` that makes a final render from a shot's draft without a word: `make`
-says so, and init `--force` updates both.
+says so, and init `--force` updates both. One made before 0.30.0 has a `render.ts` with no `--accept`, which
+stops on those drafts but not on a capture's review take: init says so, and `--force` updates it.
 A project made before 0.12.0 has an engine without it: init never replaces `src/engine/`, not even with
 `--force`, whose report names `footage.ts` among the engine files that differ. Taking it is one port: `footage.ts`
 and the `prepare` hooks of `scene.ts` and `engine.ts`, beside the `main.ts`, `render.ts` and `vite.config.ts` that
@@ -398,7 +404,8 @@ footage/<shot>/
                          ("proxy": false when there is no proxy/; in a manifest scripts/shot.ts wrote,
                          "dir": "<version>": full/ and proxy/ are in footage/<shot>/<version>/; for a shot with a
                          draft, "tier": "draft" or "final", "scale", "source", the inputs' identity,
-                         and "size1x", the 1× size)
+                         and "size1x", the 1× size; a capture of your own that is filmed small for review says
+                         "tier", "size1x" and what its final takes too: filming-a-build.md. No "tier": not judged)
 ```
 
 ```
@@ -506,9 +513,10 @@ numbers:
   flag), and a 1× render draws the bigger frames as cleanly, so one cut serves both. A clip decoded at boot
   takes the scale squared times the memory: past a second or two, stream it from `footage/` (streamed frames
   are JPEG, so a clip with alpha stays at boot, cropped).
-- **Frames made by code** (a capture of something built, `references/filming-a-build.md`; a
-  Blender or Manim render): the stretches the timeline shows, rendered again at that size (a shot with a
-  draft: `shot.ts make --final --scale <N> <shot>`, N the render's; its draft stays at its fraction of the 1× size).
+- **Frames made by code** (a capture of something built, small until now for the review:
+  `references/filming-a-build.md`, "The final's takes"; a Blender or Manim render): the stretches the timeline
+  shows, rendered again at that size (a shot with a draft: `shot.ts make --final --scale <N> <shot>`, N the
+  render's; its draft stays at its fraction of the 1× size).
 - **Images:** a found one at its source's largest size. A generated one stays: the API takes no seed, so
   making it again makes another picture, and that costs. The reply names one that plays enlarged and
   offers it made again at its new size, with the cost (`references/images.md`, "Size and 4K").
@@ -543,16 +551,17 @@ much), and the example's scenes 0.3–2.6 ms each. Where a scene's time goes:
   still compiles when it first runs.
 - **The render multiplies a scene's cost** by its sub-frames, on top of what every frame pays: the
   readback (about 15 ms at 1080p), the transfer to ffmpeg and the encode, about 60 ms a frame at 1080p in
-  all (measured: the 17-second example's 1,020 frames took 60 s as a `--draft`, one sub-frame each, and
-  about 115 s as the render, most frames at 12). A scene that keeps the sampler at 324 renders 27 times as often
+  all (measured: the 17-second example's 1,020 frames took 60 s as a full-size draft, `--draft --scale 1`, one
+  sub-frame each, and about 115 s as the render, most frames at 12; a plain `--draft` sends 720p frames, about
+  half the time where the scenes are light). A scene that keeps the sampler at 324 renders 27 times as often
   as a still one: tell the director how long a render will take before starting a long one. A long video
   renders for hours: a 13.5-minute one at 60 fps would take an estimated 7 hours as one render, about 6 times its
-  draft, with the GPU at 27 % and the CPU at 33 % (one browser's thread sets the pace); `video --jobs N`
+  full-size draft, with the GPU at 27 % and the CPU at 33 % (one browser's thread sets the pace); `video --jobs N`
   renders it in pieces on N browsers at once (4 rendered twice the frames an hour there).
 - **Measure** with `bun scripts/render.ts perf --video <video> --from <a> --to <b> --only <entry id>`: the
   preview's cost split into the engine's share and the scenes', and what the render pays for a frame of one
   sub-frame, with the readback. It leaves out the transfer and the encode: a few seconds of
-  `video --draft` time those.
+  `video --draft --scale 1` time those.
 
 A scene too heavy for real time gets a cheaper preview path, not a simpler idea. `ctx.export` is false in
 the live preview and true for everything render.ts draws:

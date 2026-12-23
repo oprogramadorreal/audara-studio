@@ -81,8 +81,9 @@ check go in `.audara-cache/`, never `out/`.
 - A thumbnail is about what a phone shows; check type sizes on full-size stills against the minimums in
   `docs/STYLE.md`.
 - Stills can't show motion. Pace and smoothness show in a clip
-  (`bun scripts/render.ts video --video <video> --from <a> --to <b> --draft --out out/<video>/wip/<clip>.mp4`:
-  one sub-frame per frame and a fast encode), its holds in `qc.py` run on it, and both in the director's
+  (`bun scripts/render.ts video --video <video> --from <a> --to <b> --draft --scale 1 --out out/<video>/wip/<clip>.mp4`:
+  one sub-frame per frame and a fast encode, at the video's own size, which a draft you judge or measure keeps;
+  without `--scale 1` it is a quicker 720p, to watch), its holds in `qc.py` run on it, and both in the director's
   preview, which is theirs to watch: check motion with clips, not by driving their browser or desktop (a
   background tab skips frames). A one-frame pop or a flicker (leaves, water, far geometry, a layer that stops
   drawing before the one over it is opaque, an image shown for a tenth of a second) shows only frame by frame:
@@ -107,7 +108,7 @@ promised to the director and never drawn, each one after the code said done. Reb
 inputs changed, before any clip, and measure it where the sound changed (the soundtrack skill's
 `mix.py measure`). On a piece past a minute, run `qc.py` on draft clips of the stretches the round
 changed, each taking in its transitions and padded for the 1.5-s glance window (`video --from <a> --to <b>
---draft`, then `qc.py <clip> --cuts out/<video>/verify.json --offset <a>`), rather than on a draft of the
+--draft --scale 1`, then `qc.py <clip> --cuts out/<video>/verify.json --offset <a>`), rather than on a draft of the
 whole video: that took 68 to 78 minutes a round on a 13-minute one. After a change of timing, verify flags
 everything after it (it compares the same `t`): clip the moments the notes name and each moved cut at its
 new time, and say in the hand-off what stayed unchecked.
@@ -163,7 +164,7 @@ session that built the video passed it after looking at one frame and an eight-f
   - a storyboard round before building, for a long piece or one several scene authors build at once,
     when changing the plan is cheapest;
   - a scene round when separate authors make the scenes (or one round per few scenes);
-  - a full-cut round on a `--draft` render of the whole video before you call the build done, then, past
+  - a full-cut round on a `--draft --scale 1` render of the whole video before you call the build done, then, past
     about 30 s, one verification round after its fixes. Then the director gets the sheets and the
     findings still open (they have had the preview link since setup, and watch while the critics work).
     The build then ends in the preview (Hand-off); a render waits for their yes to what they've previewed
@@ -209,7 +210,7 @@ out/<video>/critique/r<N>/; any script or data you write to measure goes under .
   the frame after, 0.1 s after): sheet ... --cuts, with --times for more on the same sheet. The cut
   times: <cuts>.
 - One scene alone (the rest renders black): add --only <entry id> (its id in the timeline).
-- A clip, for motion: bun scripts/render.ts video --video <video> --from 10 --to 14 --draft --out out/<video>/critique/r<N>/clip.mp4
+- A clip, for motion: bun scripts/render.ts video --video <video> --from 10 --to 14 --draft --scale 1 --out out/<video>/critique/r<N>/clip.mp4
 - Measured checks on any MP4 (holds, blank frames, loudness, color tags; with --loop, a loop's seam):
   uv run <skill>/scripts/qc.py <mp4> --cuts out/<video>/verify.json   (on a clip, add --offset <its --from>;
   a still stretch the clip's start or end cuts under 1.5 s isn't listed, so a clip you make takes in 1.5 s
@@ -425,11 +426,13 @@ reply gives the director, every time:
   the mix's heuristics only, never a failed verify, a determinism error or a wrong word;
 - the render on offer: the file it makes (its size and frame rate, from `video.json`, times `--scale` if one
   was asked for, and then the files that play enlarged and what re-making the others takes: contract.md,
-  "4K"), its time estimated from the draft's (`docs/ENGINE.md`, "Rules": what a render costs; at a higher
+  "4K"), its time estimated from the full-size draft's (`docs/ENGINE.md`, "Rules": what a render costs; at a higher
   scale, from a few seconds rendered at it), the review it gets first when the picture changed since the
   last critic round (Delivery, step 2) and that review's time, and that its fixes come back to the preview
-  before the render; for a shot shown at its draft, the final make it needs first (Delivery, step 0) and its
-  time, an estimate from one frame: `shot.ts frame <shot> --t <s> --final`, at the render's `--scale`, prints that
+  before the render; for footage of something built, filmed small so far, that its shots are filmed again first
+  at the size this render needs (Delivery, step 0), with the time and room that takes, from a few seconds timed at
+  that size; for a shot shown at its draft, the final make it needs first and its time, an estimate from one frame:
+  `shot.ts frame <shot> --t <s> --final`, at the render's `--scale`, prints that
   frame's time with the program's start, times the shot's frames (a moment that shows more takes longer); what
   it brings: the MP4 with motion blur, sheets, a poster and the QC report; and that the project's `README.md` has
   the commands to watch and render it without an agent;
@@ -444,15 +447,19 @@ the preview restarted.
 
 When the director says yes to a version they've previewed, or says not to wait:
 
-0. For a video that shows a shot made at its draft (`bun scripts/shot.ts status` names them), first
-   `bun scripts/shot.ts make --final <shot>` for each (at the render's `--scale` for a bigger master:
-   contract.md, "4K"), so verify, the review and the render see the final frames (render.ts refuses a final
-   render and a poster from a shot's draft). A final takes minutes to hours: past a tool's time limit for one command, run it in the background and check on it with `status`
+0. For a video that shows review takes (`verify` names them), their finals first, so verify, the review and the
+   render see the final frames; render.ts refuses a final render and a poster from a review take, whatever its
+   size. A shot made at its draft (`bun scripts/shot.ts status`): `bun scripts/shot.ts make --final <shot>` for
+   each (at the render's `--scale` for a bigger master: contract.md, "4K"). Something built, filmed small: each
+   take the cut shows filmed again with the project's capture command at the size and sampling this render needs,
+   then compared, downscaled, with the take they approved (filming-a-build.md, "The final's takes"); a shot that
+   comes out visibly different goes to the director before the render. A final takes minutes to hours: past a
+   tool's time limit for one command, run it in the background and check on it with `status`
    (how far it is) until it ends, polling where the tool gives no notice. An input changed meanwhile ends it:
    that change's draft goes to the director first, then the final starts again.
 1. `bun scripts/render.ts verify --video <video>`, passing.
 2. The review, before the render. A picture changed since the last critic round gets one full-cut round
-   on a `--draft` of the whole video (the last one, when nothing changed after it), and its fixes, unless
+   on a `--draft --scale 1` of the whole video (the last one, when nothing changed after it), and its fixes, unless
    this request already ran its rounds, in however many turns (a full-cut round and its verification, or
    the full-cut round alone for a short piece or when the director asked for speed). That is delivery's only round: fixes made after it are listed as
    not yet reviewed, not sent through another round and another render. A render made before its review

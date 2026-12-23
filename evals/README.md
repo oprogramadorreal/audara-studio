@@ -540,8 +540,18 @@ even beside a sha256 `"source"` of its own, counts for nothing; a manifest a sho
 of the page's own server; a manifest with a byte-order mark read as the engine reads it; a `"size1x"` of strings
 no draft), a `--jobs` page whose shots differ from the first page's (another version, another offset, a shot
 more or less), a page's shots those its last load opened, and the final's command a refusal gives at the render's
-`--scale`; none of them
+`--scale`; which takes a delivery can't show and why (a capture's `"tier": "draft"` at any size, a final short of
+its size at this scale, its samples or its supersampling, or that doesn't say them, a two-tier shot's final made
+for a smaller render; nothing said of a manifest without a tier), what each needs done, and the size a `--draft`
+leaves the page at; none of them
 needs Chrome or ffmpeg.
+`test_review_takes.ts` takes footage filmed by a project's own capture command (a bun stub drawing numbered frames
+at the size, samples and supersampling it is given) from review to delivery in throwaway projects, with Chrome and
+ffmpeg, in about a minute: a final render and a poster refused on a review take, one at the final's size with one
+sample included, and in a 4K export of a 1080p video on a 1080p final; both made after the take is filmed again, or
+with `--accept`; a range, `--only`, `--draft`, `--as-preview`, stills, a sheet and verify naming the review takes;
+a recording whose manifest has no tier rendered as before; the size of a `--draft`, and of one with `--scale 1`; and
+a `--jobs` draft resumed only at the size it began at. `ONLY=<words>` runs some of it, `KEEP=1` keeps its folder.
 `test_judge_pick.ts` checks the gate's comparison tools on two one-second videos ffmpeg makes, with no judge
 started (a stand-in for the judge's CLI comes first on PATH, so no failure reaches a model): which video
 `judge.ts --dry` takes from a run, the packets it builds, uses again or refuses to touch, two runs told
@@ -602,7 +612,8 @@ recorded and published as before, its program given no tier; a plain make making
 `{tier}`, a final satisfying it, `--force` keeping the tier on screen (by its manifest when its record is gone),
 the recipe's own fields rewriting the
 manifest with its tier and source kept; a draft never scaled, `--scale` with `--final` sticking through a draft
-and a lost record, a draft bigger than a proxy given one, `{tier}` and a bad `"draft"` refused; `--final`
+and a lost record, a draft bigger than a proxy given one, `{tier}` and a bad `"draft"` refused; a `"draft"` of
+`"size": 1` drawing the final's size with its own samples, its final drawn all the same; `--final`
 refused for inputs whose draft wasn't shown, its version's record gone too (by its manifest, a 1× size changed
 with the draft's pixels as they were included), `--unreviewed`
 past it; an edit undone publishing a kept version
@@ -648,7 +659,8 @@ comparing exactly; a running render's
 lease keeping a version; a project's own `"tier"` read as no tier; make naming a render.ts older than the draft
 refusal; and init's AGENTS.md speaking of drafts only when the project's shot.ts makes them and a recipe has
 one (a recipe with a byte-order mark too), of the finals at the render's `--scale`, and of render.ts's refusal
-only when it has it. `ONLY=<regex>` runs the checks whose names match.
+only when it has it; and naming the refusal of a capture's review take as missing only in a project that films a
+build (a capture in `footage/` or in a folder of it, or a development log) whose render.ts lacks it. `ONLY=<regex>` runs the checks whose names match.
 `bun evals/tests/test_nutlight_setup.ts` checks the project copy, the example timelines and the
 refusal to write over a local change. It checks the imported painters, the code taken from
 the guides (including the shared radio painter), rehearsal on the acting sheet and the shutter
@@ -891,6 +903,7 @@ bun evals/tests/test_render_failures.ts
 bun evals/tests/test_verify_changes.ts
 bun evals/tests/test_left_running.ts
 bun evals/tests/test_render_inputs.ts
+bun evals/tests/test_review_takes.ts
 bun evals/tests/test_judge_pick.ts
 bun evals/tests/test_footage.ts
 bun evals/tests/test_shot.ts

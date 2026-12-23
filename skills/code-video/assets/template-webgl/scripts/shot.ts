@@ -42,7 +42,7 @@
 //     "quality": 2,                   the full frames' JPEG quality, 2 (best) to 31 (default 2)
 //     "manifest": { ... },            fields of your own for the published manifest (a title, settings)
 //     "draft": { "size": 0.5 },       optional: the shot has two tiers (below), its draft at this fraction of the
-//                                     1x size
+//                                     1x size (1: the same size, for a small shot whose draft only takes fewer samples)
 //     "check": { "max": 1, "share": 0.001 } }
 //                                     optional: check's tolerance for a renderer whose runs differ by rounding (a
 //                                     GPU path tracer): a frame rendered alone and inside a run agree when no
@@ -69,7 +69,8 @@
 // Tiers: a recipe with "draft" makes the shot's draft by default, at the draft's size ({scale} is that
 // fraction; never --scale), and the final, at the recipe's size times its scale, with make --final. Both have
 // the shot's fps and frame count, so a draft shows every moment the final will; samples and denoising are the
-// program's. A plain make keeps a shot current at least at draft quality, so a final of the current inputs
+// program's, chosen by {tier} in the program or given in the command: "manifest" is only copied to what is published,
+// so a number of samples written there changes no frame and makes no shot stale. A plain make keeps a shot current at least at draft quality, so a final of the current inputs
 // satisfies it; --force makes the tier that is published again; --scale goes with --final. make --final
 // refuses while the version on screen was made from other inputs, since then nobody has seen what it would
 // show: make the draft and show it first (--unreviewed: the final anyway); with nothing published yet it makes
@@ -238,8 +239,8 @@ function recipe(shot: string): Recipe {
   let draft: number | null = null;
   if (r.draft !== undefined) {
     const f = Number(r.draft?.size);
-    if (!r.draft || typeof r.draft !== 'object' || !(f > 0 && f < 1))
-      fail(`${where}: "draft" must be { "size": <a fraction of the 1x size, above 0 and below 1> } (0.5: half the width and height)`);
+    if (!r.draft || typeof r.draft !== 'object' || !(f > 0 && f <= 1))
+      fail(`${where}: "draft" must be { "size": <a fraction of the 1x size, above 0, at most 1> } (0.5: half the width and height; 1: the same size, with the program's cheaper settings)`);
     if (Math.round(size[0] * f) < 2 || Math.round(size[1] * f) < 2) fail(`${where}: a draft at ${f} of ${size.join('x')} is under 2 pixels wide or high`);
     draft = f;
   } else if (r.command.some((a: string) => a.includes('{tier}')))

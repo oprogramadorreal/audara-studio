@@ -37,8 +37,12 @@
 //            [--noaudio] [--fps <video's>]. Only the whole video, with every entry and the full-quality path, is
 //            written to <video>.mp4 by default; anything less says what it is in its name, so it can't replace
 //            the final render: <video>-<from>-<to>.mp4 for a range, -only-<ids> with --only, -draft, -preview
-//            --draft: a quick look instead: --samples 1 (no motion blur), --preset veryfast --crf 23, named -draft
-//            (out/<video>/<video>-draft.mp4 for the whole video); any of those options given as well still wins
+//            --draft: a quick look to watch in a player instead: --samples 1 (no motion blur), --preset veryfast
+//            --crf 23, and 720 px on its short side (1280x720 for a 1920x1080 video; a smaller video keeps its
+//            size): each frame is drawn at the video's size, then shrunk on the GPU before it leaves the browser,
+//            which is where a light scene's draft spends its time. Named -draft (out/<video>/<video>-draft.mp4 for
+//            the whole video); any of those options given as well still wins: --draft --scale 1 keeps the video's
+//            own size, for a check that reads its pixels (the critic's clips, qc.py, a crop)
 //            --samples N averages N sub-frames per frame over shutter×(1/fps): motion blur + temporal AA;
 //            --samples auto picks the count per frame (4, 12, 36, 108 or 324, see Engine.render)
 //            [--min-samples 4] [--max-samples 324] [--tol 3]. A stateful scene can't be sampled adaptively,
@@ -62,9 +66,15 @@
 //            while the pieces render (scripts/shot.ts) stops the run before the join: each browser opened it
 //            when its page loaded, so pieces could show two versions of it
 //            A shot's draft (scripts/shot.ts: a shot with two tiers, made at its draft) is never the final
-//            render: a video the final render's name would get, and a poster, refuse while the page opens one
-//            (bun scripts/shot.ts make --final <shot> first); a range, --only, --draft and --as-preview render
-//            it as it is, and stills, sheets and verify say which shots they show as drafts
+//            render, nor is a review take, the same thing made by the project's own capture command (its
+//            footage/<shot>/manifest.json says "tier": "draft"): a video the final render's name would get, and a
+//            poster, refuse while the page opens one, whatever its size and --scale, until its final is made (bun
+//            scripts/shot.ts make --final <shot>, or the capture command run at the final's size and sampling),
+//            and refuse a final under what this render needs: fewer pixels than its "size1x" times --scale, or
+//            fewer "samples" or less "supersample" than its manifest's "final" asks for. --accept <shot,...>
+//            renders those shots as they are, once the director has accepted them so. A range, --only, --draft and
+//            --as-preview, stills, sheets and verify render every take as it is and say which are for review. A
+//            manifest without a "tier" is no review take (a recording, a capture kept as it is)
 //   perf:    bun scripts/render.ts perf --from 0 --to 5 [--only ids] [--samples 1]   (ms per frame: what the preview pays,
 //            on the scenes' preview path, the engine's own share of it, and what an export pays on their
 //            full-quality path, with the readback; a video frame also pays the transfer to ffmpeg and the encode)
@@ -125,7 +135,7 @@ const flag = (k: string) => argv.includes(`--${k}`);
  * Every option a mode reads (the header describes them). Anything else stops the run: ignored, an option this
  * copy doesn't know yet (--size on a render.ts older than it) would render something else under the same name.
  */
-const OPTIONS = new Set(['as-preview', 'cols', 'crf', 'cuts', 'draft', 'fps', 'from', 'headed', 'jobs', 'max-samples', 'min-samples',
+const OPTIONS = new Set(['accept', 'as-preview', 'cols', 'crf', 'cuts', 'draft', 'fps', 'from', 'headed', 'jobs', 'max-samples', 'min-samples',
   'n', 'noaudio', 'only', 'out', 'preset', 'resume', 'samples', 'scale', 'shutter', 'since', 'size', 'stop', 't', 'thumb', 'times',
   'to', 'tol', 'tune', 'url', 'video', 'x264']);
 /** The options that take no value; every other one is followed by its value. */
@@ -206,6 +216,17 @@ const sizeTag = () => (SIZE ? `${SIZE[0]}x${SIZE[1]}` : null);
 const DRAFT = flag('draft');
 /** The scenes' preview path (ctx.export false) instead of their full-quality one. */
 const AS_PREVIEW = flag('as-preview');
+/** A draft's short side, in px, unless --scale says its size. */
+const DRAFT_SIDE = 720;
+/** The size a video's frames leave the page at when it isn't the size they are drawn at (a draft's); null: as drawn. Set in main(). */
+let SENT: [number, number] | null = null;
+/** A frame of w x h at DRAFT_SIDE px on its short side, in even px (H.264); null when it is no bigger than that. */
+function draftSize(w: number, h: number): [number, number] | null {
+  const k = DRAFT_SIDE / Math.min(w, h);
+  return k < 1 ? [2 * Math.round(w * k / 2), 2 * Math.round(h * k / 2)] : null;
+}
+/** --accept: the shots the director accepted as they are, for a final render or a poster. */
+const ACCEPTED = (opt('accept') ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 type Sampling = number | { min: number; max: number; tol: number };
 /**
  * Sub-frames per frame: --samples N (fixed) or --samples auto [--min-samples 4] [--max-samples 324] [--tol 3]
@@ -942,7 +963,7 @@ async function discard(file: string, recursive = false) {
  * its pieces meet (stream()).
  */
 async function encodeFrames(page: Page, info: Info, n0: number, n1: number, fps: number, file: string, segs: Info['audio'], onFrame: () => void, ends?: { first: boolean; after: boolean }) {
-  const OW = info.width, OH = info.height, total = n1 - n0, from = n0 / fps, to = n1 / fps, enc = x264();
+  const [OW, OH] = SENT ?? [info.width, info.height], total = n1 - n0, from = n0 / fps, to = n1 / fps, enc = x264();
   const args = ['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${OW}x${OH}`, '-r', String(fps), '-i', 'pipe:0'];
   const sound = segs?.length ? soundArgs(segs, from, to, total, fps) : null;
   if (sound) args.push(...sound.inputs);
@@ -984,7 +1005,7 @@ async function encodeFrames(page: Page, info: Info, n0: number, n1: number, fps:
   let used: Record<string, number>;
   try {
     used = await Promise.race([
-      page.evaluate((o) => (window as any).__audara.stream(o), { from, to, fps, ws: `ws://localhost:${server.port}`, samples: SAMPLES, shutter: SHUTTER, inflight: 4, ends }),
+      page.evaluate((o) => (window as any).__audara.stream(o), { from, to, fps, ws: `ws://localhost:${server.port}`, samples: SAMPLES, shutter: SHUTTER, inflight: 4, ends, ...(SENT ? { size: SENT } : {}) }),
       failed,
     ]);
     // The page may finish sending before the receiver finishes writing. Either wait can fail.
@@ -1347,7 +1368,7 @@ async function videoInPieces(first: { browser: Browser; page: Page; logs: string
   // texture or soundtrack-timed data changes the fingerprint; --jobs itself may differ), the streamed shots'
   // manifests as they were before any page opened among it (a shot made again before the fingerprint was taken
   // would otherwise let pieces of two versions through)
-  const runOf = { video: name, fps, frames: [n0, n1], pieces, samples: SAMPLES, shutter: SHUTTER, x264: x264(), scale: SCALE, size: SIZE, only: ONLY, asPreview: AS_PREVIEW, timeline: info.timeline, inputs: inputsFingerprint(first.browser.version(), [out, `${out}.part`, dir]), shots: new Bun.CryptoHasher('sha1').update(SHOTS_AT_START).digest('hex'), opened: new Bun.CryptoHasher('sha1').update(JSON.stringify(OPENED)).digest('hex') };
+  const runOf = { video: name, fps, frames: [n0, n1], pieces, samples: SAMPLES, shutter: SHUTTER, x264: x264(), scale: SCALE, sent: SENT, size: SIZE, only: ONLY, asPreview: AS_PREVIEW, timeline: info.timeline, inputs: inputsFingerprint(first.browser.version(), [out, `${out}.part`, dir]), shots: new Bun.CryptoHasher('sha1').update(SHOTS_AT_START).digest('hex'), opened: new Bun.CryptoHasher('sha1').update(JSON.stringify(OPENED)).digest('hex') };
   const run = JSON.stringify(runOf, null, 1);
   let kept = 0;
   // (files a run.json doesn't vouch for, from an older render.ts or put there by hand, are never adopted)
@@ -1357,7 +1378,7 @@ async function videoInPieces(first: { browser: Browser; page: Page; logs: string
     let before: Record<string, unknown> = {};
     try { before = JSON.parse(readFileSync(runFile, 'utf8')); } catch {}
     const differs = Object.keys(runOf).filter((k) => JSON.stringify(before[k]) !== JSON.stringify((runOf as Record<string, unknown>)[k]));
-    const changed = [...new Set(differs.map((k) => (k === 'inputs' || k === 'shots' || k === 'opened' ? 'the files (a scene, its data, an asset, the footage, render.ts or the browser)' : k === 'frames' || k === 'pieces' ? 'the range' : k === 'x264' ? 'the encoder settings' : k === 'video' || k === 'timeline' ? `the ${k}` : `--${k === 'asPreview' ? 'as-preview' : k}`)))].join(', ');
+    const changed = [...new Set(differs.map((k) => (k === 'inputs' || k === 'shots' || k === 'opened' ? 'the files (a scene, its data, an asset, the footage, render.ts or the browser)' : k === 'frames' || k === 'pieces' ? 'the range' : k === 'x264' ? 'the encoder settings' : k === 'sent' ? '--scale (a draft is 720 px on its short side without it)' : k === 'video' || k === 'timeline' ? `the ${k}` : `--${k === 'asPreview' ? 'as-preview' : k}`)))].join(', ');
     const has = pieces.filter((x) => existsSync(pieceFile(x))).length;
     // (hours of pieces aren't thrown away for a forgotten flag, nor kept for a render they don't belong to)
     if (!differs.length && !flag('resume') && has)
@@ -1496,7 +1517,7 @@ async function videoInPieces(first: { browser: Browser; page: Page; logs: string
   try { renameSync(part, out); }
   catch (e) { fail(`the video is complete in ${part}, but ${out} can't be replaced (open in a player?): ${(e as Error).message}`); }
   if (!(await discard(dir, true))) console.warn(`the video is complete in ${out}, but its pieces could not be removed: ${dir}. Close anything holding them, then delete that folder when convenient.`);
-  console.log(`wrote ${out} (${DRAFT ? 'a draft: ' : ''}${total} frames in ${(p.seconds() / 60).toFixed(1)} min on ${count} browser${count === 1 ? '' : 's'}, ${info.width}x${info.height} @ ${fps} fps${segs?.length ? '' : ', no audio'})`);
+  console.log(`wrote ${out} (${DRAFT ? 'a draft: ' : ''}${total} frames in ${(p.seconds() / 60).toFixed(1)} min on ${count} browser${count === 1 ? '' : 's'}, ${(SENT ?? [info.width, info.height]).join('x')} @ ${fps} fps${segs?.length ? '' : ', no audio'})`);
   if (Object.keys(used).length) console.log(`sub-frames per frame (count:frames)${kept ? ', the pieces this run rendered' : ''}: ${hist(used)}`);
   if (unsupported) console.log("the frames where pieces meet weren't compared: this project's src/main.ts is older than that check (the code-video skill's init.ts --force updates it)");
   if (stateful) console.log(`${stateful} place${stateful === 1 ? '' : 's'} where pieces meet beside a stateful scene, which remembers its past by design, ${stateful === 1 ? "wasn't" : "weren't"} compared`);
@@ -1548,20 +1569,96 @@ const extraBrowsers: Browser[] = [];
  * project's own "tier" in a manifest says nothing here; without that record, by the manifest's "tier" when the
  * inputs' identity and the 1x size are beside it ("source", a sha256, and "size1x", two whole numbers), which shot.ts writes with a
  * version of a shot with two tiers (a recipe's own fields can hold a "tier" and a "source", never with those; and a
- * recipe edited since says nothing of a version made before).
+ * recipe edited since says nothing of a version made before). `tiered`: the shot has two tiers, and then its frames'
+ * px and its 1x size, by the same record or manifest.
  */
 function draftShots(opened: Map<string, Record<string, unknown> | null>) {
-  const out: { shot: string; dir: string; draft: boolean }[] = [];
+  const out: { shot: string; dir: string; draft: boolean; tiered: boolean; pixels: [number, number] | null; size1x: [number, number] | null }[] = [];
+  const whole = (x: unknown) => (Array.isArray(x) && x.length === 2 && x.every((v: unknown) => Number.isInteger(v) && (v as number) > 0) ? x as [number, number] : null);
   for (const [shot, read] of [...opened].sort(([a], [b]) => a.localeCompare(b))) {
     try {
       const m = read ?? manifestOnDisk(shot);
       if (m?.made !== 'scripts/shot.ts' || typeof m.dir !== 'string' || !/^g\d+-[0-9a-f]{8}$/.test(m.dir)) continue;
       let record: Record<string, unknown> | null = null;
       try { record = JSON.parse(readFileSync(path.join(PROJECT, 'footage', shot, m.dir, 'made.json'), 'utf8')); } catch {}
-      out.push({ shot, dir: m.dir, draft: record ? record.tier === 'draft' : m.tier === 'draft' && /^[0-9a-f]{64}$/.test(String(m.source)) && Array.isArray(m.size1x) && m.size1x.length === 2 && m.size1x.every((x: unknown) => Number.isInteger(x) && (x as number) > 0) });
+      const tier = record ? record.tier : /^[0-9a-f]{64}$/.test(String(m.source)) && whole(m.size1x) ? m.tier : undefined;
+      const tiered = tier === 'draft' || tier === 'final';
+      out.push({ shot, dir: m.dir, draft: tier === 'draft', tiered, pixels: tiered ? whole(record ? record.pixels : m.size) : null, size1x: tiered ? whole(record ? record.size : m.size1x) : null });
     } catch { /* (footage this script didn't make, or no manifest: nothing to say) */ }
   }
   return out;
+}
+/** A take of a shot with a draft and a final: what it is, and why a delivery at this render's scale can't show it yet. */
+interface Take {
+  shot: string;
+  /** A review take: a shot's draft (scripts/shot.ts), or a capture whose manifest says "tier": "draft". */
+  draft: boolean;
+  /** Made by scripts/shot.ts, so that makes its final; otherwise the project's own capture command does. */
+  made: boolean;
+  /** What it is: its frames' size and, when its manifest says them, its sub-frames and supersampling. */
+  is: string;
+  /** What this render needs of it, said the same way ('' when its manifest doesn't say). */
+  needs: string;
+  /** Why it isn't what a final render or a poster needs ('' when it is). */
+  why: string;
+}
+/**
+ * Of the shots a page opened, those with a draft and a final, each judged for a delivery at `scale`. Two kinds say
+ * they have them: a shot scripts/shot.ts made from a recipe with a draft (draftShots; its record gives its sizes, or
+ * its manifest when that is gone), and a capture the project's own tools published, whose footage/<shot>/manifest.json
+ * says "tier": "draft" or "final" in shot.ts's words. A capture's manifest also says what its frames are ("size",
+ * "samples" per frame, "supersample": how many times wider and taller than "size" each was drawn) and what the final
+ * needs ("size1x", the px the shot fills at the 1x scale, as shot.ts writes it, times the render's scale; "final": {
+ * "samples", "supersample" }, and its "size" where there is no "size1x"). A draft never passes, whatever its size: a
+ * one-sample take of a small shot has its final's pixels. Nor does a final under what it needs, or one that doesn't
+ * say what it is where its needs are given: a draft's manifest with only its tier changed, or a 1x final in a 4K
+ * master. A manifest with no "tier" (a recording, a kept capture, a project from before this) isn't judged.
+ */
+function takes(opened: Map<string, Record<string, unknown> | null>, scale: number): Take[] {
+  const versions = new Map(draftShots(opened).map((v) => [v.shot, v]));
+  const px = (x: unknown): [number, number] | null => (Array.isArray(x) && x.length === 2 && x.every((v) => typeof v === 'number' && v > 0) ? [x[0], x[1]] : null);
+  const amount = (x: unknown) => (typeof x === 'number' && x > 0 ? x : null);
+  const said = (size: [number, number] | null, samples: number | null, supersample: number | null) =>
+    [size ? size.join('x') : '', samples ? `${samples} sample${samples === 1 ? '' : 's'} a frame` : '', supersample && supersample !== 1 ? `drawn ${supersample}x larger` : ''].filter(Boolean).join(', ');
+  const out: Take[] = [];
+  for (const [shot, read] of [...opened].sort(([a], [b]) => a.localeCompare(b))) {
+    const m = read ?? manifestOnDisk(shot), v = versions.get(shot);
+    if (!m) continue;
+    let size: [number, number] | null, at1x: [number, number] | null, draft: boolean;
+    let has = { samples: null as number | null, supersample: null as number | null }, asks = { ...has };
+    if (m.made === 'scripts/shot.ts') {
+      if (!v?.tiered) continue;
+      ({ draft } = v), size = v.pixels, at1x = v.size1x;
+    } else {
+      if (m.tier !== 'draft' && m.tier !== 'final') continue;
+      const f = (m.final && typeof m.final === 'object' ? m.final : {}) as Record<string, unknown>;
+      draft = m.tier === 'draft', size = px(m.size), at1x = px(m.size1x);
+      has = { samples: amount(m.samples), supersample: amount(m.supersample) };
+      asks = { samples: amount(f.samples), supersample: amount(f.supersample) };
+      if (!at1x && px(f.size)) at1x = px(f.size)!.map((x) => x / scale) as [number, number];
+    }
+    const need = at1x ? [Math.round(at1x[0] * scale), Math.round(at1x[1] * scale)] as [number, number] : null;
+    const why: string[] = [];
+    if (draft) why.push('a review take');
+    else {
+      // (within a px: a size worked out from a fraction is rounded)
+      if (need && !size) why.push('its manifest gives no "size"');
+      else if (need && size && (size[0] < need[0] - 1 || size[1] < need[1] - 1)) why.push(`smaller than the ${need.join('x')} it fills in this render`);
+      if (asks.samples && !(has.samples && has.samples >= asks.samples)) why.push(has.samples ? `fewer samples than the ${asks.samples} its final takes` : 'its manifest gives no "samples"');
+      if (asks.supersample && asks.supersample > (has.supersample ?? 1)) why.push(`drawn at less than the ${asks.supersample}x its final takes`);
+    }
+    out.push({ shot, draft, made: m.made === 'scripts/shot.ts', is: said(size, has.samples, has.supersample), needs: said(need, asks.samples, asks.supersample), why: why.join(', ') });
+  }
+  return out;
+}
+/** What to do about takes a delivery can't show, a line each: shot.ts makes its shots' finals, the project's capture command the others. */
+function finalsNeeded(short: Take[], scale: number) {
+  const made = short.filter((k) => k.made).map((k) => k.shot);
+  return [
+    ...short.map((k) => `  ${k.shot}: ${k.why}${k.is ? ` (${k.is})` : ''}${k.made || !k.needs ? '' : `; this render needs ${k.needs}`}`),
+    ...(made.length ? [`  ${made.join(', ')}: ${finalCommand(made, scale)}`] : []),
+    ...(made.length < short.length ? [`  ${short.filter((k) => !k.made).map((k) => k.shot).join(', ')}: film ${short.length - made.length > 1 ? 'them' : 'it'} again with the project's own capture command at the final's size and sampling, the same run, camera, frames and rate ("tier": "final" in the manifest once the frames are in)`] : []),
+  ].join('\n');
 }
 /** The command that makes these shots' finals for a render at `scale`: a scaled render, a 4K master say, wants them at its scale. */
 function finalCommand(drafts: string[], scale: number) {
@@ -1569,14 +1666,15 @@ function finalCommand(drafts: string[], scale: number) {
 }
 /**
  * The shot whose manifest a response is: footage/<shot>/manifest.json at the root of the server the page renders
- * from, the one folder scripts/shot.ts publishes to. A clip a scene streams from another URL (another folder named
+ * from, the one folder scripts/shot.ts publishes to; a project's own capture may sit deeper there (footage/<video>/<shot>/,
+ * named by that path). A clip a scene streams from another URL (another folder named
  * footage, another server) is none of its shots, whatever its folder is called.
  */
 function shotOfManifest(url: string, served: string): string | null {
   try {
     const u = new URL(url), root = new URL(`${served.replace(/\/+$/, '')}/`);
     if (u.origin !== root.origin || !u.pathname.startsWith(root.pathname)) return null;
-    const m = /^footage\/([^/]+)\/manifest\.json$/.exec(u.pathname.slice(root.pathname.length));
+    const m = /^footage\/(.+)\/manifest\.json$/.exec(u.pathname.slice(root.pathname.length));
     return m ? decodeURIComponent(m[1]!) : null;
   } catch { return null; }
 }
@@ -1596,9 +1694,9 @@ function lease(opened: { shot: string; dir: string }[]) {
 
 /** What a video run will write, said before the minutes or hours it takes: a size or length nobody wanted is stopped now, not found at the end. */
 function announce(info: Info, out: string, from: number, to: number, fps: number, total: number, segs: Info['audio'], how = '') {
-  const scaled = SCALE !== 1 ? ` (${SCALE}x the video's ${info.logicalWidth}x${info.logicalHeight})` : '';
+  const scaled = SCALE !== 1 ? ` (${SCALE}x the video's ${info.logicalWidth}x${info.logicalHeight})` : SENT ? ` (drawn at ${info.width}x${info.height}; --scale 1 keeps that size)` : '';
   const shown = path.relative(process.cwd(), out), enc = x264();
-  console.log(`-> ${shown.startsWith('..') || path.isAbsolute(shown) ? out : shown}: ${info.width}x${info.height}${scaled} at ${fps} fps, ${+(to - from).toFixed(3)} s (${total} frames)${segs?.length ? '' : ', no audio'}${how}`);
+  console.log(`-> ${shown.startsWith('..') || path.isAbsolute(shown) ? out : shown}: ${(SENT ?? [info.width, info.height]).join('x')}${scaled} at ${fps} fps, ${+(to - from).toFixed(3)} s (${total} frames)${segs?.length ? '' : ', no audio'}${how}`);
   console.log(`${DRAFT ? 'DRAFT, a quick look, not the final render (leave out --draft for that): ' : ''}${describeSampling(SAMPLES)}; x264 ${enc.preset}, CRF ${enc.crf}`);
 }
 
@@ -1623,7 +1721,7 @@ async function video(page: Page, logs: string[], info: Info, from: number, to: n
   if (trouble) { await discard(part); fail(`${trouble}\nso nothing was written to ${out}`); }
   try { renameSync(part, out); }
   catch (e) { fail(`the video is complete in ${part}, but ${out} can't be replaced (open in a player?): ${(e as Error).message}`); }
-  console.log(`wrote ${out} (${DRAFT ? 'a draft: ' : ''}${total} frames in ${p.seconds().toFixed(1)}s, ${info.width}x${info.height} @ ${fps} fps${segs?.length ? '' : ', no audio'})`);
+  console.log(`wrote ${out} (${DRAFT ? 'a draft: ' : ''}${total} frames in ${p.seconds().toFixed(1)}s, ${(SENT ?? [info.width, info.height]).join('x')} @ ${fps} fps${segs?.length ? '' : ', no audio'})`);
   console.log(`sub-frames per frame (count:frames): ${hist(used)}`);
 }
 
@@ -2179,6 +2277,7 @@ async function main() {
   // into its own folder, a bare --out would write to the default path)
   const bare = argv.filter((a, i) => a.startsWith('--') && !FLAGS.has(a.slice(2)) && (argv[i + 1] === undefined || argv[i + 1]!.startsWith('--')));
   if (bare.length) fail(`${bare.join(', ')}: no value after it (the header says what each option takes)`);
+  if (opt('accept') !== undefined && mode !== 'video' && mode !== 'poster') fail(`--accept is for a final render or a poster; ${mode} renders every take as it is`);
   if (DRAFT && mode !== 'video') fail(`--draft is for video (a quick look at the motion); ${mode} ${mode === 'poster' ? 'is the full-quality frame' : 'renders one sub-frame per frame already'}`);
   if ((opt('jobs') !== undefined || flag('resume')) && mode !== 'video') fail(`--jobs and --resume are for video (a render in pieces, several at once)`);
   if (flag('resume') && opt('jobs') === undefined) fail('--resume reuses the pieces of an interrupted --jobs run: give --jobs (any count) and every other option as that run');
@@ -2226,16 +2325,28 @@ async function main() {
     // (perf opens the preview path's page itself: this one draws the full-quality path)
     const { page, logs, info, shots } = await openPage(browser, server, name!, AS_PREVIEW && mode !== 'perf');
     if (mode !== 'verify' && info.errors.length) fail('SCENE ERRORS:\n' + info.errors.join('\n'));
-    // (the shot versions the page opened: kept from a make meanwhile; a shot's draft among them is said, and is
+    // (the shot versions the page opened: kept from a make meanwhile; a review take among the shots is said, and is
     // never the final render)
-    const opened = draftShots(shots), drafts = opened.filter((o) => o.draft).map((o) => o.shot);
-    lease(opened);
+    lease(draftShots(shots));
     OPENED = openedManifests(shots);
-    const toFinal = finalCommand(drafts, SCALE);
-    const notFinal = (what: string) => `${drafts.join(', ')} ${drafts.length > 1 ? 'are shots' : 'is a shot'} made at ${drafts.length > 1 ? 'their' : 'its'} draft (lower resolution and samples than the final), so ${what} isn't made from ${drafts.length > 1 ? 'them' : 'it'}: make the final first (${toFinal}), then run this again. A range, --only, --draft or --as-preview renders a draft as it is, named for what it is`;
-    if (drafts.length && (mode === 'stills' || mode === 'sheet' || mode === 'verify'))
-      console.log(`${drafts.join(', ')}: ${drafts.length > 1 ? 'shots' : 'a shot'} at ${drafts.length > 1 ? 'their' : 'its'} draft here (lower resolution and samples than the final: ${toFinal})`);
-    if (drafts.length && mode === 'poster' && !AS_PREVIEW) fail(notFinal('a poster, the frame at full quality,'));
+    const all = takes(shots, SCALE), review = all.filter((k) => k.draft);
+    const unknownShots = ACCEPTED.filter((a) => !shots.has(a));
+    if (unknownShots.length) fail(`--accept ${unknownShots.join(',')}: this video opens no such shot. The shots it opens: ${[...shots.keys()].sort().join(', ') || 'none'}`);
+    /** Names the review takes a look shows (any render but a delivery). */
+    const sayReview = () => {
+      if (!review.length) return;
+      const made = review.filter((k) => k.made).map((k) => k.shot);
+      console.log(`review takes here, not for a final render or a poster: ${review.map((k) => `${k.shot}${k.is ? ` (${k.is}${k.needs && !k.made ? `; a final render at --scale ${SCALE} needs ${k.needs}` : ''})` : ''}`).join(', ')}${made.length ? `. ${finalCommand(made, SCALE)} makes ${made.length < review.length ? `${made.join(', ')}'s` : made.length > 1 ? 'their finals' : 'its final'}${SCALE === 1 ? ' (with --scale N for a render at N times the size)' : ''}` : ''}`);
+    };
+    /** Stops a delivery that a take isn't ready for, unless --accept names it. */
+    const deliver = (what: string) => {
+      const short = all.filter((k) => k.why), stops = short.filter((k) => !ACCEPTED.includes(k.shot)), as = short.filter((k) => ACCEPTED.includes(k.shot));
+      if (stops.length)
+        fail(`${what} isn't made from ${stops.length > 1 ? 'these takes' : 'this take'}:\n${finalsNeeded(stops, SCALE)}\nThen run this again. --accept ${[...as, ...stops].map((k) => k.shot).join(',')} renders ${stops.length > 1 ? 'them' : 'it'} as ${stops.length > 1 ? 'they are' : 'it is'}, enlarged where smaller, once the director has accepted that. A range, --only, --draft or --as-preview renders every take as it is, named for what it is`);
+      if (as.length) console.log(`accepted as they are (--accept): ${as.map((k) => `${k.shot}, ${k.why}${k.is ? ` (${k.is})` : ''}`).join('; ')}`);
+    };
+    if (mode === 'poster' && !AS_PREVIEW) deliver('a poster, the frame at full quality,');
+    else if (['stills', 'sheet', 'verify', 'poster'].includes(mode)) sayReview();
     const fps = info.fps, D = info.duration;
     // the export's last frame (video() renders frames 0 .. round(D * fps) - 1)
     const lastFrame = Math.max(0, Math.round(D * fps) - 1);
@@ -2344,8 +2455,11 @@ async function main() {
       // only the whole video, every entry, on the full-quality path takes the final render's name: anything
       // less is named for what it is, so a quick clip can't replace the delivery
       const whole = from <= 1e-9 && to >= D - 1e-9;
-      // (and the final render is never made from a shot's draft, whatever --out names)
-      if (drafts.length && whole && !ONLY.length && !DRAFT && !AS_PREVIEW) fail(notFinal('the final render'));
+      // (and the final render is never made from a review take, whatever --out names)
+      if (whole && !ONLY.length && !DRAFT && !AS_PREVIEW) deliver('the final render');
+      else sayReview();
+      // (a draft leaves the page smaller, unless --scale says its size or the project's src/main.ts can't)
+      if (DRAFT && opt('scale') === undefined && await page.evaluate(() => (window as any).__audara.streamsSmaller === true)) SENT = draftSize(info.width, info.height);
       // (the frames video() renders, at the times the page's stream() computes: n * dt from round(from * fps)
       // up to round(to * fps), that one left out)
       const dt = 1 / fps;

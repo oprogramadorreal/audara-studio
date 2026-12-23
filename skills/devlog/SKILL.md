@@ -1,6 +1,6 @@
 ---
 name: devlog
-description: "Keeps what a build will need for a video about it later: a development log (decisions and why, trade-offs, concepts worth explaining, bugs and their fixes, measured numbers, the director's words) and code whose stages run again at any size (an early look, a fixed bug, a demonstration), so the video films them at its final resolution. Use it when the user builds something and says a video about it is planned, now or later, in any words: a game, simulation, explorer or tool they mean to show on their channel, a devlog or making-of, a prototype built before a video that shows it or its subject; and when more is built in a project whose docs/DEVELOPMENT_LOG.md keeps such a log. Not for a build where no video is mentioned (most builds: a game, an app or a tool asked for on its own), making, filming or rendering the video itself, even in such a project or about one already built (code-video), ideas or a script alone (video-ideas), or tutorials and demos of finished software."
+description: "Keeps what a build will need for a video about it later: a development log (decisions and why, trade-offs, concepts worth explaining, bugs and their fixes, measured numbers, the director's words) and code whose stages run again at any size (an early look, a fixed bug, a demonstration), so the video can film them later, at its final resolution too. Use it when the user builds something and says a video about it is planned, now or later, in any words: a game, simulation, explorer or tool they mean to show on their channel, a devlog or making-of, a prototype built before a video that shows it or its subject; and when more is built in a project whose docs/DEVELOPMENT_LOG.md keeps such a log. Not for a build where no video is mentioned (most builds: a game, an app or a tool asked for on its own), making, filming or rendering the video itself, even in such a project or about one already built (code-video), ideas or a script alone (video-ideas), or tutorials and demos of finished software."
 ---
 
 # devlog
@@ -8,7 +8,8 @@ description: "Keeps what a build will need for a video about it later: a develop
 Some builds end up in a video: a devlog about making it, an explainer that shows what it draws, a showcase
 flown through it. The video comes later, often at another size (a 4K master), and much of a build's story is
 gone once the next change lands. This skill keeps two things as the build goes, and does nothing about the
-video itself: code-video makes that when it starts, filming what it needs at its final size.
+video itself: code-video makes that when it starts, filming what it needs small while the cut is reviewed and at
+its final size once that render is approved.
 
 1. **A development log** of what a video could use: decisions and why, trade-offs, concepts worth explaining,
    what broke and the fix, numbers measured, the director's words.
@@ -32,7 +33,8 @@ are the project's.
   them. For a build already under way, write the log from its history first.
 - **Foundations sized to the thing,** before the first feature: added later, they mean hunting every hidden
   clock and hard-coded pixel (references/rerun.md).
-  - The output size from a parameter, with layout, text and line widths in the thing's own units, so a stage
+  - The output size from a parameter (any supersampling and sub-frames too), with layout, text and line widths in
+    the thing's own units, so a stage
     draws at 4K rather than being enlarged (an interface keeps its layout: a fixed viewport and pixel ratio).
   - Where timing changes the result (a game, a simulation): the state apart from what draws it, a fixed
     tick and seeded randomness.
@@ -81,8 +83,9 @@ Screenshots and clips to check your own work are fine; keep only those the log n
   work well and what makes it show well pull apart, keep both runnable and ask.
 
 ## When the video starts
-code-video makes it, reading the log as research and filming the stages from its commands at the render's
-size (its references/filming-a-build.md); video-ideas writes a script alone. Keep the log while the build
+code-video makes it, reading the log as research and filming the stages from its commands, small for the review
+and at the final render's size once that is approved (its references/filming-a-build.md); video-ideas writes a
+script alone. Keep the log while the build
 goes on.
 
 ## Stays theirs

@@ -20,7 +20,7 @@ const portsJS = extract('function portsTaken(', '\n/** The last lines of a log')
 const soundJS = extract('function spliceAudio(', '\n/**\n * The run\'s progress');
 class Fail extends Error {}
 const fail = (message: string): never => { throw new Fail(message); };
-const makeEncode = new Function('Bun', 'x264', 'soundArgs', 'SAMPLES', 'SHUTTER', 'discard', 'fail', 'Fail', `${encodeJS}\nreturn encodeFrames;`);
+const makeEncode = new Function('Bun', 'x264', 'soundArgs', 'SAMPLES', 'SHUTTER', 'SENT', 'discard', 'fail', 'Fail', `${encodeJS}\nreturn encodeFrames;`);
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 type Result = { kind: 'success'; value: unknown } | { kind: 'failure'; error: Error } | { kind: 'timeout' };
@@ -104,7 +104,7 @@ async function encoderCase(scenario: Scenario) {
     isClosed() { return pageClosed; },
   };
   const encode = makeEncode(mockBun, () => ({ preset: 'test', crf: '16', tune: 'grain', params: '' }),
-    () => { throw new Error('this case has no soundtrack'); }, 1, 0.2,
+    () => { throw new Error('this case has no soundtrack'); }, 1, 0.2, null,
     async () => { discarded = true; }, fail, Fail);
   const task = encode(page, { width: 2, height: 2 }, 0, total, 60, 'unused.part', null, () => { reported++; });
   try {

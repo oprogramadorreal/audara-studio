@@ -25,7 +25,8 @@ write, such as `1920x1080 at 60 fps, 20 s`: if that isn't what you want, stop it
 pixels their files have), or `--draft` for a quick look without motion blur. A video that shows a shot
 drawn by a program at its draft (a Blender shot whose `shots/<shot>/shot.json` has a `"draft"`) renders once
 that shot's final is made: `bun scripts/shot.ts make --final <shot>` (with the render's `--scale`, if it has
-one), which can take hours (the render names the shots).
+one), which can take hours (the render names the shots). Footage of something built that was filmed small for review
+stops it the same way, until it is filmed again with the project's capture command at the size the render says.
 
 With several videos, add `--video <name>` (its folder in `videos/`) to either command. A video made in a
 second format too, a vertical version say, takes `--size 1080x1920` on either command; its render goes to

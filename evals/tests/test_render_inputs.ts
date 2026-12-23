@@ -23,6 +23,10 @@ const helperSource = [
   declaration('function inputsFingerprint(', '\n}'),
   declaration('function shotManifests(', '\n}'),
   declaration('function draftShots(', '\n}'),
+  declaration('function takes(', '\n}'),
+  declaration('function finalsNeeded(', '\n}'),
+  declaration('const DRAFT_SIDE = ', ';'),
+  declaration('function draftSize(', '\n}'),
   declaration('function shotOfManifest(', '\n}'),
   declaration('function openedManifests(', '\n}'),
   declaration('function shotReads(', '\n}'),
@@ -34,11 +38,15 @@ const helperSource = [
 const compiled = new Bun.Transpiler({ loader: 'ts' }).transformSync(helperSource);
 type Piece = [number, number];
 type Opened = Map<string, Record<string, unknown> | null>;
+type Take = { shot: string; draft: boolean; made: boolean; is: string; needs: string; why: string };
 type Helpers = {
   inputsFingerprint(browser: string, skip: string[]): string;
   importGlobs(text: string, file: string): { take: string[]; drop: string[] }[] | null;
   shotManifests(): string;
-  draftShots(opened: Opened): { shot: string; dir: string; draft: boolean }[];
+  draftShots(opened: Opened): { shot: string; dir: string; draft: boolean; tiered: boolean; pixels: number[] | null; size1x: number[] | null }[];
+  takes(opened: Opened, scale: number): Take[];
+  finalsNeeded(short: Take[], scale: number): string;
+  draftSize(w: number, h: number): [number, number] | null;
   shotOfManifest(url: string, served: string): string | null;
   planPieces(from: number, to: number, fps: number, cuts: number[], stateful: Piece[], shutter: number): Piece[];
   /** As the run sets them once its first page opened: the shots that page opened, with their manifests. */
@@ -48,7 +56,7 @@ type Helpers = {
   finalCommand(drafts: string[], scale: number): string;
 };
 const makeHelpers = new Function('path', 'existsSync', 'lstatSync', 'readdirSync', 'readFileSync', 'PROJECT', 'Bun', 'process',
-  `${compiled}\nreturn { inputsFingerprint, importGlobs, planPieces, shotManifests, draftShots, shotOfManifest, otherVersions, finalCommand, shotReads, open: (first) => { OPENED = openedManifests(first); } };`) as (...args: unknown[]) => Helpers;
+  `${compiled}\nreturn { inputsFingerprint, importGlobs, planPieces, shotManifests, draftShots, takes, finalsNeeded, draftSize, shotOfManifest, otherVersions, finalCommand, shotReads, open: (first) => { OPENED = openedManifests(first); } };`) as (...args: unknown[]) => Helpers;
 const tempRoot = realpathSync(os.tmpdir());
 const scratch = mkdtempSync(path.join(tempRoot, 'audara-render-inputs-test-'));
 const helpers = makeHelpers(path, existsSync, lstatSync, readdirSync, readFileSync, scratch, Bun,
@@ -175,7 +183,7 @@ test('of the shots a page opened, a shot\'s draft is the one whose version, as t
   shot('raced', tiered('final', 'g2-bbbbbbbb'), { tier: 'final' }, 'g2-bbbbbbbb');
   const read = new Map<string, Record<string, unknown> | null>([['rough', null], ['done', null], ['plain', null], ['captured', null], ['missing', null], ['norecord', null], ['drafted', null], ['optedout', null], ['optedin', null], ['stringsize', null], ['bommed', null],
     ['legacy', null], ['legacysource', null], ['legacydigest', null], ['nosize', null], ['raced', { frames: 1, fps: 30, ...tiered('draft') }]]);
-  const got = helpers.draftShots(read);
+  const got = helpers.draftShots(read).map(({ shot, dir, draft }) => ({ shot, dir, draft }));
   const want = [{ shot: 'bommed', dir: 'g1-aaaaaaaa', draft: true }, { shot: 'done', dir: 'g1-aaaaaaaa', draft: false }, { shot: 'drafted', dir: 'g1-aaaaaaaa', draft: true }, { shot: 'legacy', dir: 'g1-aaaaaaaa', draft: false },
     { shot: 'legacydigest', dir: 'g1-aaaaaaaa', draft: false }, { shot: 'legacysource', dir: 'g1-aaaaaaaa', draft: false },
     { shot: 'norecord', dir: 'g1-aaaaaaaa', draft: true }, { shot: 'nosize', dir: 'g1-aaaaaaaa', draft: false }, { shot: 'optedin', dir: 'g1-aaaaaaaa', draft: false },
@@ -189,7 +197,7 @@ test('a manifest is a shot\'s only at footage/<shot>/ of the page\'s own server:
   const cases: [string, string | null][] = [
     [`${O}/footage/intro/manifest.json`, 'intro'], [`${O}/footage/my%20shot/manifest.json`, 'my shot'],
     [`${O}/videos/one/assets/footage/intro/manifest.json`, null], ['https://cdn.example/footage/intro/manifest.json', null],
-    ['http://127.0.0.1:5174/footage/intro/manifest.json', null], [`${O}/footage/intro/g1-aaaaaaaa/manifest.json`, null], [`${O}/footage/%E0%A4%A/manifest.json`, null],
+    ['http://127.0.0.1:5174/footage/intro/manifest.json', null], [`${O}/footage/one/intro/manifest.json`, 'one/intro'], [`${O}/footage/%E0%A4%A/manifest.json`, null],
   ];
   for (const [url, want] of cases) check(helpers.shotOfManifest(url, O) === want, `${url}: ${helpers.shotOfManifest(url, O)}`);
   check(helpers.shotOfManifest(`${O}/footage/intro/manifest.json`, `${O}/`) === 'intro', 'a server URL with its slash');
@@ -200,7 +208,7 @@ test('a manifest is a shot\'s only at footage/<shot>/ of the page\'s own server:
   for (const order of [[[`${O}/footage/intro/manifest.json`, root], [`${O}/videos/one/assets/footage/intro/manifest.json`, clip]], [[`${O}/videos/one/assets/footage/intro/manifest.json`, clip], [`${O}/footage/intro/manifest.json`, root]]] as [string, object][][]) {
     const map = new Map<string, Record<string, unknown> | null>();
     for (const [url, body] of order) { const s = helpers.shotOfManifest(url, O); if (s !== null) map.set(s, body as Record<string, unknown>); }
-    const got = helpers.draftShots(map);
+    const got = helpers.draftShots(map).map(({ shot, dir, draft }) => ({ shot, dir, draft }));
     check(JSON.stringify(got) === JSON.stringify([{ shot: 'intro', dir: 'g1-aaaaaaaa', draft: true }]), `the draft hidden: ${JSON.stringify(got)}`);
   }
 });
@@ -253,6 +261,51 @@ test('a page\'s shots are those its last load opened, each manifest read as the 
 test('a render\'s refusal of a shot\'s draft gives the command for its final at the render\'s scale (a 4K master of a 720p video: --scale 3)', () => {
   check(helpers.finalCommand(['orb'], 1) === 'bun scripts/shot.ts make --final orb', helpers.finalCommand(['orb'], 1));
   check(helpers.finalCommand(['orb', 'sea'], 3) === 'bun scripts/shot.ts make --final --scale 3 orb sea', helpers.finalCommand(['orb', 'sea'], 3));
+});
+const manifest = (o: object) => ({ frames: 10, fps: 60, size: [1280, 720], ...o });
+const why = (m: object, scale = 1) => { const k = helpers.takes(new Map([['one', manifest(m)]]), scale); return k.length ? k[0]!.why : 'not judged'; };
+test('a capture the project\'s own tools published is judged by its manifest: "tier": "draft" never passes, whatever its size, alone or with the rest; no tier, or a word of the project\'s own, isn\'t judged', () => {
+  const full = { size1x: [1920, 1080], samples: 1, final: { samples: 16 } };
+  check(why({ tier: 'draft', ...full }) === 'a review take' && why({ tier: 'draft', ...full }, 2) === 'a review take', 'a draft');
+  check(why({ tier: 'draft', size: [3840, 2160], samples: 16, size1x: [1920, 1080], final: { samples: 16 } }) === 'a review take', 'a draft at its final\'s size and samples');
+  check(why({ tier: 'draft' }) === 'a review take', 'the word alone');
+  for (const m of [{}, { samples: 1, supersample: 1 }, { tier: 'hero' }, { tier: 2 }, { size1x: [1920, 1080], final: { samples: 16 } }]) check(why(m, 2) === 'not judged', JSON.stringify(m));
+});
+test('a capture\'s final passes only at the size this render needs of it ("size1x" times the scale, or its final\'s own size) and at its final\'s samples and supersampling; one that doesn\'t say what it is stops where its needs are given', () => {
+  const final = { tier: 'final', size: [1920, 1080], size1x: [1920, 1080], samples: 16, final: { size: [3840, 2160], samples: 16 } };
+  check(why(final) === '', `a 1x final at 1x: ${why(final)}`);
+  check(why(final, 2) === 'smaller than the 3840x2160 it fills in this render', `a 1x final in a 4K master: ${why(final, 2)}`);
+  check(why({ ...final, size: [3840, 2160] }, 2) === '' && why({ ...final, size: [3840, 2160] }) === '', 'a 4K final, in either');
+  // (the same pixels as its final, one sample: only the samples tell them apart)
+  check(why({ ...final, samples: 1 }) === 'fewer samples than the 16 its final takes', why({ ...final, samples: 1 }));
+  check(why({ ...final, samples: undefined }) === 'its manifest gives no "samples"' && why({ ...final, size: undefined }) === 'its manifest gives no "size"', 'what it is, left out');
+  check(why({ ...final, final: { samples: 16, supersample: 2 } }) === 'drawn at less than the 2x its final takes' && why({ ...final, supersample: 2, final: { samples: 16, supersample: 2 } }) === '', 'supersampling');
+  check(why({ ...final, size1x: undefined }) === 'smaller than the 3840x2160 it fills in this render', 'no "size1x": the final\'s own size');
+  check(why({ tier: 'final' }, 2) === '', 'a final that gives no needs');
+  check(why({ ...final, size: [853, 480], size1x: [853.4, 480] }) === '' && why({ ...final, size: [1000, 563], size1x: [1000, 562.5] }) === '', 'a size worked out from a fraction');
+});
+test('a two-tier shot of scripts/shot.ts: its final at 1x stops a 4K master, by its record or, that gone, its manifest; one without tiers isn\'t judged, whatever its own fields say', () => {
+  const digest = 'b'.repeat(64), dir = 'g1-aaaaaaaa';
+  const put = (name: string, m: object, record: object | null) => {
+    write(`footage/${name}/manifest.json`, JSON.stringify({ frames: 1, fps: 30, dir, made: 'scripts/shot.ts', ...m }));
+    if (record) write(`footage/${name}/${dir}/made.json`, JSON.stringify(record));
+  };
+  put('t-final', { tier: 'final', source: digest, size: [1920, 1080], size1x: [1920, 1080] }, { tier: 'final', size: [1920, 1080], pixels: [1920, 1080] });
+  put('t-lost', { tier: 'final', source: digest, size: [1920, 1080], size1x: [1920, 1080] }, null);
+  put('t-big', { tier: 'final', source: digest, size: [3840, 2160], size1x: [1920, 1080] }, { tier: 'final', size: [1920, 1080], pixels: [3840, 2160] });
+  put('t-same', { tier: 'draft', source: digest, size: [640, 360], size1x: [640, 360] }, { tier: 'draft', size: [640, 360], pixels: [640, 360] });
+  put('t-plain', { tier: 'draft', samples: 1, final: { samples: 16 }, size: [640, 360], size1x: [1920, 1080] }, { size: [640, 360], pixels: [640, 360] });
+  const read = new Map(['t-final', 't-lost', 't-big', 't-same', 't-plain'].map((n) => [n, null] as [string, null]));
+  const at = (scale: number) => helpers.takes(read, scale).map((k) => `${k.shot}:${k.why}`).join('|');
+  check(at(1) === 't-big:|t-final:|t-lost:|t-same:a review take', at(1));
+  const small = 'smaller than the 3840x2160 it fills in this render';
+  check(at(2) === `t-big:|t-final:${small}|t-lost:${small}|t-same:a review take`, at(2));
+  const text = helpers.finalsNeeded([...helpers.takes(read, 2).filter((k) => k.why), ...helpers.takes(new Map([['mine', manifest({ tier: 'draft', size1x: [1920, 1080], samples: 1, final: { samples: 16 } })]]), 2)], 2);
+  check(/t-final, t-lost, t-same: bun scripts\/shot\.ts make --final --scale 2 t-final t-lost t-same\n {2}mine: film it again with the project's own capture command/.test(text) && /mine: a review take \(1280x720, 1 sample a frame\); this render needs 3840x2160, 16 samples a frame/.test(text), text);
+});
+test('a draft\'s frame: 720 px on its short side in even pixels, whatever its shape, and none bigger than it is drawn', () => {
+  for (const [w, h, want] of [[1920, 1080, '1280,720'], [1080, 1920, '720,1280'], [1080, 1080, '720,720'], [1080, 1350, '720,900'], [3840, 2160, '1280,720'], [1920, 804, '1720,720'], [1280, 720, ''], [640, 360, '']] as [number, number, string][])
+    check(String(helpers.draftSize(w, h) ?? '') === want, `${w}x${h}: ${helpers.draftSize(w, h)}`);
 });
 test('video notes and its YouTube package stay excluded', () => {
   const before = fingerprint();

@@ -22,8 +22,8 @@ audara-studio is a plugin for Claude Code and Codex with nine skills:
 - **devlog**: for when you build something you'll want a video about later (a game, a physics simulation, a
   fractal explorer, any prototype), about how it was made or about what it shows. As it builds, it keeps a
   development log (decisions, trade-offs, concepts, real bugs and their fixes) and keeps the moments worth
-  showing runnable again at any size, so code-video films them at the video's final size, 4K included, when
-  the video starts.
+  showing runnable again at any size, so code-video can film them when the video starts: small
+  while you review, and at the final size, 4K included, once you approve the render.
 - **video-repo**: for when you want a project in git, finished or not started yet. It keeps what someone
   else needs to clone it and render the video again, leaves renders and files too big for GitHub out (and
   says which), keeps API keys and personal details out, and writes a README people can read. Nothing is
@@ -106,7 +106,8 @@ Other ways in:
   wins over it.
 - **A devlog:** "build a 3D Breakout for the browser, no engine; later I'll make a video about how it was made".
   The game gets built and shown to you, with a log of how it went and each stage worth showing kept runnable;
-  when you ask for the video, code-video films those stages at its final size from that log.
+  when you ask for the video, code-video films those stages from that log, small while you review
+  and at the final size once you approve the render.
 - **Another format:** "also a vertical one for Reels". The same video is recomposed for that frame, not
   cropped, and a later fix lands in both.
 - **A short:** "now I want to create a short from this video to post on Instagram and YouTube Shorts". You get

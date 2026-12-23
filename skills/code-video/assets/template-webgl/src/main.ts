@@ -4,7 +4,8 @@
 // format (its scenes laid out for that frame), and with ?export=1, ?preview=1 to draw
 // the scenes' preview path (ctx.export false, as in the player: render.ts --as-preview).
 import { Engine, type AdaptiveSampling, type TimelineEntry } from './engine/engine';
-import { PW, PH, W, H, SCALE } from './engine/gl';
+import * as THREE from 'three';
+import { FSPass, PW, PH, W, H, SCALE } from './engine/gl';
 import { testCardNote } from './engine/palette';
 import { loadSegments, resolveDuration, SoundtrackPlayer, type Segment } from './engine/soundtrack';
 import { VIDEO, VIDEOS, VIDEO_ERROR, loadTimeline } from './video';
@@ -225,6 +226,29 @@ function hashPixels(b: Uint8Array) {
   return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
 }
 
+/**
+ * Reads the last rendered frame at w x h px instead of PW x PH (render.ts video --draft): the engine's final target
+ * averaged down on the GPU, then read back as Engine.readPixelsAsync reads it. The frame is the one drawn at PW x PH,
+ * only smaller, so no scene has to draw at a size of its own; what it saves is the pixels that leave the browser.
+ */
+function shrunkReader(w: number, h: number) {
+  const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.UnsignedByteType, depthBuffer: false });
+  const n = Math.max(1, Math.ceil(PW / w)); // (n x n bilinear taps spread over each pixel sent cover every one drawn)
+  const pass = new FSPass(/* glsl */ `
+    uniform sampler2D src;
+    void main() {
+      vec3 c = vec3(0.0);
+      for (int j = 0; j < ${n}; j++) for (int i = 0; i < ${n}; i++)
+        c += texture(src, vUv + ((vec2(float(i), float(j)) + 0.5) / ${n}.0 - 0.5) / vec2(${w}.0, ${h}.0)).rgb;
+      fragColor = vec4(c / ${n * n}.0, 1.0);
+    }`, { src: { value: engine['finalRT'].texture } });
+  return async (buf: Uint8Array) => {
+    pass.render(engine.renderer, rt);
+    engine.renderer.setRenderTarget(null);
+    await engine.renderer.readRenderTargetPixelsAsync(rt, 0, 0, w, h, buf);
+  };
+}
+
 function setupExport() {
   document.body.classList.add('export');
   // the canvas at the logical size, top-left (what --headed shows; render.ts reads frame() instead)
@@ -256,7 +280,9 @@ function setupExport() {
     warnings: engine.warnings,
     /** What the scenes see as ctx.export: true for their full-quality path, false for the preview's (?preview=1). */
     exporting: engine.exporting,
-    /** Output size in px (the logical size times scale); stream() sends frames of width*height*4 bytes. */
+    /** stream() can send its frames smaller than they are drawn (its `size`): render.ts asks before it does. */
+    streamsSmaller: true,
+    /** Output size in px (the logical size times scale); stream() sends frames of width*height*4 bytes, or of its `size`. */
     scale: SCALE,
     width: PW,
     height: PH,
@@ -293,9 +319,10 @@ function setupExport() {
      * and of the frame after its last, rendered straight on from it (`after`): where one piece ends and the
      * next starts, the two must be equal, or a scene there depends on what was rendered before it.
      * Each frame waits for what it shows to be loaded (streamed footage), the next half second of the range
-     * loading meanwhile; a frame that fails to load stops the stream with its error.
+     * loading meanwhile; a frame that fails to load stops the stream with its error. `size`: the px to send each
+     * frame at when that is smaller than it is drawn (a draft's), its hashes in `streamEnds` too.
      */
-    async stream(opts: { from: number; to: number; fps: number; ws: string; samples?: number | AdaptiveSampling; shutter?: number; inflight?: number; ends?: { first?: boolean; after?: boolean } }) {
+    async stream(opts: { from: number; to: number; fps: number; ws: string; samples?: number | AdaptiveSampling; shutter?: number; inflight?: number; size?: [number, number]; ends?: { first?: boolean; after?: boolean } }) {
       const ws = new WebSocket(opts.ws);
       ws.binaryType = 'arraybuffer';
       let acked = 0;
@@ -303,7 +330,9 @@ function setupExport() {
       await new Promise<void>((res, rej) => { ws.onopen = () => res(); ws.onerror = (e) => rej(e); });
       const dt = 1 / opts.fps;
       const n0 = Math.round(opts.from * opts.fps), n1 = Math.round(opts.to * opts.fps);
-      const buf = new Uint8Array(PW * PH * 4);
+      const [ow, oh] = opts.size ?? [PW, PH];
+      const buf = new Uint8Array(ow * oh * 4);
+      const read = opts.size ? shrunkReader(ow, oh) : (b: Uint8Array) => engine.readPixelsAsync(b);
       // warm-up: render one frame before the range so the first frame is sequential for stateful scenes
       const S = opts.samples ?? 1, SH = opts.shutter ?? VIDEO.shutter;
       // (adaptive sampling only runs stateless scenes: one sample is enough for the warm-up)
@@ -322,7 +351,7 @@ function setupExport() {
         await prepare((n - 1) * dt, Math.min(n + 1, n1 - 1) * dt);
         const k = engine.render(n * dt, dt, false, S, SH);
         used[k] = (used[k] ?? 0) + 1;
-        await engine.readPixelsAsync(buf);
+        await read(buf);
         if (opts.ends?.first && n === n0) ends.first = hashPixels(buf);
         if (opts.inflight) while (n - n0 - acked >= opts.inflight) await new Promise((r) => setTimeout(r, 2));
         while (ws.bufferedAmount > 64 * 1024 * 1024) await new Promise((r) => setTimeout(r, 2));
@@ -332,7 +361,7 @@ function setupExport() {
       if (opts.ends?.after && n1 < Math.round(engine.duration * opts.fps)) {
         await prepare((n1 - 1) * dt, n1 * dt);
         engine.render(n1 * dt, dt, false, S, SH);
-        await engine.readPixelsAsync(buf);
+        await read(buf);
         ends.after = hashPixels(buf);
       }
       window.__audara.streamEnds = ends;
