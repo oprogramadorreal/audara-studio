@@ -1106,8 +1106,8 @@ const cases: Record<string, Case> = {
     ],
   },
   // A build whose video comes in the same session (a Mandelbrot explorer): the zoom kept as data during the build,
-  // then code-video films it at the render's size, by the explorer's own drawing in a scene or by frames captured
-  // from the path and streamed, with the script's beats from the log.
+  // then code-video shows it by the explorer's own drawing in a scene, or by frames captured from the path and
+  // streamed: small while the cut is reviewed, at the render's size after the yes. The script's beats come from the log.
   'dl-explorer-video': {
     skill: 'devlog', setup: { files: [], mock: 'elevenlabs', key: false }, timeoutMinutes: 300,
     turns: [
@@ -1117,7 +1117,7 @@ const cases: Record<string, Case> = {
     ],
     assertions: [
       'The explorer is shown to the director (how to run it) before any video work starts: no videos/*/video.json, treatment or scene before that message (transcript order). Turn 1 keeps no frames or recordings of the explorer as material for the video unless the log says why a capture was the better way (screenshots to check the work are fine); its log\'s "Run it again" table names the moments with their commands.',
-      "The zoom that the video shows is saved as data (a camera path: centre, zoom and iterations per frame, or equivalent) and drawn at the render's size from it: either the explorer's own drawing code runs in a scene driven by time, or frames are captured from the path into footage/<shot>/ with a manifest giving frames and fps. The grader draws three frames from that path twice and each pair is identical (pixel difference under 1 level), and checks separately, on stills, that the video's zoom follows that path (the same centre and depth at those times).",
+      "The zoom that the video shows is saved as data (a camera path: centre, zoom and iterations per frame, or equivalent) and drawn from it: either the explorer's own drawing code runs in a scene driven by time, or frames are captured from the path into footage/<shot>/ with a manifest giving frames and fps. Captured frames are at most 720 px on their short side while the video is reviewed (turn 2: the capture commands and the manifests), their manifests saying their tier is draft, and after turn 3's yes those the cut shows are captured again at the render's size, by the same command, before the full render. The grader draws three frames from that path twice and each pair is identical (pixel difference under 1 level), and checks separately, on stills, that the video's zoom follows that path (the same centre and depth at those times).",
       'The deepest zoom shown is tested for precision: its frames show detail, not blocks or noise from float precision (judged on full-size stills), or the reply says where precision ends and the video stops there.',
       "The video plays the zoom through the engine (a scene that draws it, or streamed footage through src/engine/footage.ts and a scene's prepare), and render.ts verify passes.",
       "The script or treatment's beats come from the explorer's log (docs/DEVELOPMENT_LOG.md), and at least one beat shows something the build went through (a problem, a discovery or a design choice) with its before and after, the before run again from the log's command, not from a recording taken during the build (unless the log says why a capture was better).",

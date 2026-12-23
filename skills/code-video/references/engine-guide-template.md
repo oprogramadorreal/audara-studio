@@ -58,8 +58,9 @@ Toolbox · Typography · Output scale (4K) · Another format · Motion blur and 
   `-3.png`, so each page stays readable when it's looked at whole and reaches an image reader unchanged (a
   bigger PNG can be re-encoded to 256 colours on the way, which paints grey blotches around bright strokes). `--cols` and `--thumb <px wide>` change the layout.
 - **A quick look at motion**: `bun scripts/render.ts video --video <video> --from 20 --to 25 --only hook --draft`.
-  `--draft` takes one sub-frame per frame (no motion blur) and a fast encode (`--preset veryfast --crf 23`)
-  and says so as it starts.
+  `--draft` takes one sub-frame per frame (no motion blur), a fast encode (`--preset veryfast --crf 23`) and
+  720 px on its short side (each frame drawn at the video's size and shrunk on the GPU), and says so as it
+  starts. `--draft --scale 1` keeps the video's own size, for a clip whose pixels are measured or judged.
 - **The render**: `bun scripts/render.ts video --video <video>` → `out/<video>/<video>.mp4`, with motion
   blur by default (`--samples auto` over the video's shutter, 0.2 unless `video.json` says otherwise, or a
   fixed 12 sub-frames where a stateful or `refine` scene shows: see "Motion blur and sampling") and a slow,
@@ -381,7 +382,8 @@ can't ("Stateful scenes"). What the example's `three.ts` found out:
 - What a render costs: every frame is read back (about 15 ms at 1080p, which perf shows apart), sent to
   ffmpeg and encoded, about 60 ms a frame at 1080p in all before any sub-frames, and the motion blur
   multiplies the scenes' share by the sub-frames (12 for a still frame, up to 324 for a whip). So a
-  render takes a multiple of this video's `--draft` time that grows with fast motion: 2× for the
+  render takes a multiple of this video's full-size draft time (`--draft --scale 1`; a plain `--draft` is
+  quicker, about half on a light video) that grows with fast motion: 2× for the
   17-second example, 7× for a 20-second Canvas2D piece whose flips took 108-324 sub-frames, about 6× for a
   13.5-minute narrated video at 60 fps, an estimated 7 hours as one render. Estimate it from this video's
   draft, tell the director before starting, and firm it up with the render's progress lines, whose rate is
@@ -457,7 +459,9 @@ A few seconds of a clip are decoded at boot from the video's `assets/`. Anything
 recording, minutes of a clip) streams from a shot folder at the project root, `footage/<shot>/`:
 `full/000001.jpg ...` for the render, at the size they're shown (times the scale for a bigger master,
 "Output scale (4K)"), `proxy/000001.jpg ...` at half the 1x size for the preview, and
-`manifest.json` (`{ "frames": 720, "fps": 60 }`). `src/engine/footage.ts` loads the frames as the video
+`manifest.json` (`{ "frames": 720, "fps": 60 }`). Something built is filmed small while the cut is reviewed, its
+manifest saying `"tier": "draft"`, and again for the final render, which stops on a review take (the skill's
+`references/filming-a-build.md`). `src/engine/footage.ts` loads the frames as the video
 reaches them and lets the oldest go. The code-video skill's `references/contract.md`, "Images and footage",
 has both ways, the ffmpeg commands and the reasons.
 
@@ -513,7 +517,8 @@ override dispose() { this.clip.dispose(); }
 - **A shot's draft and its final.** A recipe with `"draft": { "size": 0.5 }` (a slow renderer: Cycles) makes
   the shot's draft by default, at that fraction of its size and with the program's cheaper settings
   (`{tier}`), and the final with `make --final <shot>`; both have every frame. The preview and notes use the
-  draft; a final render and a poster refuse it, and stills, sheets and verify name it. `make --final` refuses
+  draft; a final render and a poster refuse it (`--accept <shot>` once the director takes it as it is), and stills,
+  sheets and verify name it. `make --final` refuses
   inputs whose draft nobody has seen (`--unreviewed`; with nothing published it makes the final), an input
   changed during a make ends it, a final that was ended keeps its frames and scale (`status` gives the
   command), and `frame <shot> --t <s> --final` renders one frame at full quality without publishing. `.audara-cache/shots/<shot>.progress.json` says how far a make is while it runs. Blender's shots:

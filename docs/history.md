@@ -3049,3 +3049,43 @@ and separate titles. Plain post checks allow a missing title and skip covers. `s
 adds both requirements for Shorts. A truncated JPEG still decoded, so the check looks for the image's
 end as well. The examples and tests use synthetic media. No live model evaluations, paid generation
 or uploads were run.
+
+## Filmed small for review, at the final's size after the yes (0.30.0, 2026-12-23)
+
+The director of a video of a few minutes about a game built in an external engine asked for footage filmed from
+something built to be made at about 720p until they approve a final render. They had asked for one shot in 4K,
+"because the final video will be rendered in 4K", and every take after it was filmed and kept at 3840×2160: the
+size went into the capture tools and their docs, and the next agent inherited it. No final had been approved, and
+the preview showed proxies. The last two rounds took 36 recordings (10,858 frames, about 285 minutes of
+recording) for a stretch of 3,877 frames, one shot filmed six times. Drafts of three of the clips at 640 px wide,
+with fewer sub-frames too, took 2.9, 3.2 and 5.9 minutes against about 15, 13 and 31 to 35 at 4K. Two days
+before, the agent had begun drawing at 3840×2160 and saving at 1920×1080 for cleaner edges: 52 takes whose
+manifests said 1920×1080. One request was read too widely, the supersampling was the agent's own choice, and the
+skills agreed with both: filming-a-build.md said "filmed now at the video's final size", devlog "filming what it
+needs at its final size".
+
+**What changed.** filming-a-build.md ("Small for review, full size for the final") has the rule, the manifest
+that says a take is for review and what its final needs, and how the final's takes are filmed and compared after
+the yes; critique.md's Delivery (step 0) calls for them. The manifest uses `shot.ts`'s words. `render.ts` stops a
+final render and a poster on a capture's review take, whatever its size and `--scale`, and on a final under what
+the render needs, a two-tier shot's 1× final in a 4K export included; `--accept <shot,...>` renders those the
+director takes as they are, and every other mode names the review takes. A manifest with no `"tier"` is treated as
+before. A recipe's `"draft": { "size": 1 }` is allowed, for a shot whose review take differs only by its samples.
+A plain `video --draft` leaves the browser at 720 px on its short side, and the critics' and qc.py's drafts say
+`--scale 1`, so what they judge is as it was (0.7.1). init's AGENTS.md carries the rule in a project that films a
+build, and init says when a project's `render.ts` predates the refusal. What 0.14.3 and 0.15.0 decided stands: a
+final render in 4K makes again in 4K what it can, at the final render. design.md ("Review takes") has the
+choices.
+
+**Evidence.** A small capture command of its own, a stub that draws numbered frames at the size and samples given
+(`evals/tests/test_review_takes.ts`), taken through review and delivery: refused at 720p, and at the final's own
+size with one sample; refused in a 4K export of a 1080p video with a 1080p final; rendered after filming again or
+with `--accept`; ranges, `--only`, `--draft`, `--as-preview`, stills, sheets and verify working and naming the
+takes. A frame put in from another moment stood out in the comparison's scores (0.948 beside 0.968). On an RTX
+4090, 180 frames of the example took 19.5 and 19.2 s as a full-size draft and 9.2 and 9.7 s at 720p; drawing at two
+thirds of the size saved the same share. A second of its final render at `--crf 0` has the same video MD5 as
+0.29.0's.
+
+**Not run or left out:** the task evals (`dl-explorer-video` now asks for this), a build in an external engine, a
+draft of a heavy scene, and any paid generation. An engine scale under 1 (it saved no more, and the engine and
+the scenes assume whole scales).

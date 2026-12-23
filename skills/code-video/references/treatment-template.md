@@ -128,7 +128,8 @@ skill without the notes.
 
 A video that shows something built (a devlog, or a prototype's subject seen through it) starts from what the
 build kept: `docs/DEVELOPMENT_LOG.md` as research, not the outline, and the moments in its "Run it again" table,
-filmed at the render's size (`references/filming-a-build.md`).
+filmed small while they review the cut and at the final render's size once they approve that render
+(`references/filming-a-build.md`).
 
 ## The skeleton
 
@@ -348,9 +349,10 @@ video, and `sheet --cuts`: frame 0, the last frame and five frames around every 
 (`references/critique.md`, "Delivery"). Keep it all: it is what the director checks and what a later
 session compares against. Work-in-progress clips (`--draft`) need none of it. The **Deliver** line adds
 only what this video needs beyond that, such as another format, a 4K master or captions.
-A 4K master known from the start lets generated images and captured footage be made at its size the
-first time (`references/contract.md`, "4K"); asked for later, the render makes again what it can and
-says what plays enlarged.
+A 4K master known from the start is the final render's size. It lets what is made once (a generated image, a clip
+cut from a bigger original) be made for it the first time (`references/contract.md`, "4K"); something built is
+still filmed small until they approve that render, then again at its size (`references/filming-a-build.md`).
+Asked for later, the render makes again what it can and says what plays enlarged.
 
 **Another format** (a vertical version for Reels beside the 16:9 master, say) is recomposed, never cropped
 or letterboxed: a crop loses what the edges carried and keeps type sized for the other screen. It is the

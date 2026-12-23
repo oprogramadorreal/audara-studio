@@ -14,7 +14,8 @@ capture keeps it, and every number in it was measured.
 
 The build's index. Read it first when resuming. A video about this build is planned (<a devlog, an
 explainer that shows it, a showcase: what the director said>); it will film the moments below from their
-commands, at its own size. Captures, where a run wasn't the better way, in `devlog/captures/`.
+commands, small for its review and at its final size once that render is approved. Captures, where a run wasn't the
+better way, in `devlog/captures/`.
 
 ## Status
 | | |
@@ -106,12 +107,15 @@ session, a compacted one or another tool keeps the rules without this skill load
 - Moments a video may show stay runnable at any size: <the launch: its parameters or command>, listed in the
   log's "Run it again" table with their commit (full hash, and a tag when named); a recipe is run once when
   kept, a preset again when its code changes. A capture only where it's the better way, logged with its size.
-- The output size comes from a parameter (an interface: a fixed viewport and pixel ratio), not the window.
+- The output size comes from a parameter (an interface: a fixed viewport and pixel ratio), not the window, and so
+  do supersampling and sub-frames: no size is fixed in a capture's code.
 - Commits: <the director's choice: the agent commits each stage a video may show / they commit themselves /
   none>. Local unless they ask to push, and then with the tags the log names, pushed by name; only your own
   changes go in them.
 - The director's gates: <what they set, e.g. the prototype approved before any video work>.
-- When the video starts, code-video films these moments from their commands at the render's size (its
-  references/filming-a-build.md).
+- When the video starts, code-video films these moments from their commands: about 720p with few sub-frames while
+  the director reviews, and at the final render's size once they approve that render (its
+  references/filming-a-build.md). A final size they name, 4K included, is the final render's; a shot they ask to
+  see bigger is that shot alone.
 - Long work gets a status line with the time left.
 ```

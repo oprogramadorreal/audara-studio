@@ -186,7 +186,7 @@ Check every cut by the frames around it, not by mid-beat samples (the sheets and
 inside its rectangle: across the cut it should look like its neighbours, not spike.
 
 ```
-bun scripts/render.ts video --video <video> --from <cut-0.2> --to <cut+0.2> --noaudio --draft --crf 0 --out out/<video>/wip/cut.mp4
+bun scripts/render.ts video --video <video> --from <cut-0.2> --to <cut+0.2> --noaudio --draft --scale 1 --crf 0 --out out/<video>/wip/cut.mp4
 ffmpeg -i out/<video>/wip/cut.mp4 -vf "crop=<w>:<h>:<x>:<y>,format=gray,tblend=all_mode=difference,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=.audara-cache/cut-diff.txt" -an -f null -
 ```
 

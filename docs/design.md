@@ -33,9 +33,9 @@ timelines and spliced soundtracks to upstream commit `bdbad53`.
   that needs another typeface adds it (any OFL font); a variable font goes through
   `scripts/font-instances.py` first, since Canvas2D and opentype.js draw only its default instance.
 - **A bigger master on request; the work stays at 1×.** The user often asks for "the final render in 4K",
-  though not every video gets one and a preview at 4K isn't practical. The preview, checks and drafts run
-  at the video's own size, and a render at a higher scale makes again what can be made at that size ("4K:
-  drawn again, not enlarged").
+  though not every video gets one and a preview at 4K isn't practical. The preview and the checks run at the
+  video's own size, what is filmed from something built is filmed small ("Review takes"), and a render at a
+  higher scale makes again what can be made at that size ("4K: drawn again, not enlarged").
 
 ## Principles from the user
 
@@ -235,8 +235,8 @@ Some builds end up in a video: a devlog about making a game, a simulation, an ex
 explainer that shows what a prototype draws. Their story happens during the build (the first attempt, the
 bug before its fix, the look the director rejected), much of it gone once the next change lands, and the
 video often comes later at another size than the build was seen at. `devlog` keeps two things while the
-build goes and does nothing about the video itself, which code-video makes later, filming what it needs at
-its final size.
+build goes and does nothing about the video itself, which code-video makes later, filming what it needs small
+while the director reviews and at its final size once they approve the render ("Review takes").
 
 It loads when something is built with a video about it in view, now or later, and in a project whose
 `docs/DEVELOPMENT_LOG.md` keeps such a log. A build with no video in view doesn't load it: the plugin is
@@ -249,13 +249,13 @@ installed for every session, and a log in every repository someone codes in woul
   standing rules, so a later or compacted session keeps them.
 - **Moments that run again, at any size,** in place of footage taken as it goes. Foundations sized to the
   thing come before the first feature (the output size from a parameter; apparent sizes, such as a point's
-  or a glare's, measured in the approved size's pixel while texture reads and edges follow the output's; a
+  or a glare's, measured in one size's pixel, the video's own, while texture reads and edges follow the output's; a
   fixed tick and seeded randomness where timing changes the result), so a bigger frame is the approved
   picture, sharper. Each moment then gets the cheapest way back
   that survives the next change (a commit and its command, a preset, inputs as data), and a capture only
   where that's better (`devlog/references/rerun.md`). Commits stay local unless the director asks to push.
 - **Into the video:** code-video's `references/filming-a-build.md` reads the log as research, not the
-  outline, and films each moment from its command at the render's size.
+  outline, and films each moment from its command.
 
 Why a skill of its own: in two long devlogs the build ran for days before any video skill had anything to
 say, and the director wrote the log, the recording rules and the gates into their prompts themselves. Why it
@@ -308,7 +308,8 @@ point to, and in a bullet of init's AGENTS.md, since a cleanup in a later sessio
 - **The scripts' cache notes** say the caches stay for later work; they said "it can be deleted", and agents
   read them.
 - **Not added:** automatic cleanup, a janitor script, a manifest of rounds, or smaller critic frames, which
-  would change what the critics judge (history.md, 0.7.1 turned down smaller drafts for the same reason).
+  would change what the critics judge (history.md, 0.7.1 turned down smaller drafts for the same reason; a plain
+  `--draft` is smaller since 0.30.0, and the critics' and qc.py's say `--scale 1`).
 
 ### Handing it on: a repository
 
@@ -1406,7 +1407,8 @@ only sharper.
 Files are the exception: `--scale` makes nothing new from an image or a footage frame, and beside sharp
 code-drawn type a soft file shows more. So before such a render, each file gets the most real pixels its
 source has, framing and frame numbers kept: footage cut again from a bigger original (`full/` only), a
-build's moment filmed again from its log's command, a Blender or Manim clip rendered again, a found image at
+build's moment filmed again from its log's command (small until the director approves the render: "Review
+takes"), a Blender or Manim clip rendered again, a found image at
 its largest (history.md, 0.14.3). A generated image is not made again, since the API takes no seed and
 another generation is another picture that costs; its size is chosen when it is made, for its largest use.
 What stays at its source's size plays enlarged, and the reply says which and why; remaking what takes hours
@@ -1583,6 +1585,42 @@ so the director's notes can't wait on a final per edit (history.md, 0.22.0).
 - **What a session reads gained facts, no lean.** SKILL.md and blender.md's list of when Blender earns its place
   are as they were; the facts went to blender.md, contract.md, critique.md's Delivery (step 0) and the kit, and
   init's AGENTS.md speaks of drafts only in a project whose `shot.ts` makes them and whose recipe has one.
+
+### Review takes: footage filmed small until the yes
+
+Footage filmed from something built has the same problem as a path-traced shot: the director's notes wait on
+it. One project's director asked for one shot in 4K, for a final render nobody had approved yet, and every later
+take was filmed and kept at 3840×2160, the size written into the capture tools and their docs, while the
+director watched proxies at 960×540 (history.md, 0.30.0). So a take is made for review first, and at the final's
+size after the yes.
+
+- **The draft and final that shots already had,** not a second model: the same words in the manifest (`"tier"`,
+  `"size1x"`), the same refusal in `render.ts`, the same step 0 of Delivery. A capture command that can draw any
+  range is a recipe for `shot.ts` with a `"draft"`; any other publishes its own folder and says its tier itself.
+- **About 720 px on the short side,** as the size the program draws at, supersampling included, and few
+  sub-frames: the cost is in what is drawn, and the preview shows less than that anyway. Never above what the shot
+  fills at 1×.
+- **The tier is written, not worked out from the size.** A one-sample take of a small shot has exactly its
+  final's pixels. So a take marked `"draft"` never passes, whatever its size and the render's `--scale`, and one
+  marked `"final"` is still held to what it says it needs (`"size1x"` times the scale, `"final"`'s samples and
+  supersampling), which catches a draft's manifest with one word changed and a 1080p final in a 4K export.
+- **No tier, no judgment.** A recording, a kept capture, a generated clip and every project from before play as
+  they did: refusing what doesn't say would stop finished videos.
+- **`--accept <shot>`** is the director's yes to a take enlarged, for that run only, named in its output.
+- **Size and sampling are parameters of the capture command,** so both takes come from the same one; a constant
+  in its code is how one 4K request became every take's size.
+- **The final is compared with the approved take,** downscaled, a score per frame to say where to look and eyes to
+  decide: motion blur moves any score, so there is no threshold.
+- **Full-size faults** (flicker, fine detail) are looked for on a still and a few seconds at that size.
+- **A plain `--draft` of the video is 720p too.** On a light video most of a draft's time is getting frames out of
+  the browser (about 8 MB each at 1080p) and encoding them, so each frame is drawn at 1× as before and averaged down
+  on the GPU before it leaves: the example's drafts took half the time, and nothing in `src/engine/` changed. A
+  scene whose own drawing is the cost saves less. Drawing at two thirds of the size saved no more there and asked
+  the engine for a scale under 1, which it and the scenes assume never happens.
+- **Turned down:** judging by the size alone (above); a script that films every final (each build has its own
+  command, and the refusal names the shots); the final's size in `video.json` (the render's `--scale` already
+  says it); a mark in a file of its own beside the manifest (two files to keep in step); a pass mark for the
+  comparison.
 
 ### The preview's frames: one a refresh
 

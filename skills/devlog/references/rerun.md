@@ -2,8 +2,9 @@
 
 A video about a build is made after it, often at another size than the build was ever seen at (a 4K master
 of a 1080p video), and many of its best moments are gone by then: the first look, the bug before its fix, the
-stage before the redesign. When a moment can be run again, the video films it then, at its final size, from
-another angle, after a fix, with nothing else changed. Both devlogs this skill comes from built such a rig on
+stage before the redesign. When a moment can be run again, the video films it then, small while the
+cut is reviewed and at its final size once the render is approved, from another angle, after a fix, with nothing
+else changed. Both devlogs this skill comes from built such a rig on
 their first day, and it is what made late notes cheap: one re-filmed 16 shots after a change to its game, every
 simulation hash equal, and the other re-captured 31 shots with identical timing after two fixes. Filming as
 they went cost more than it gave: one took 2,242 screenshots and 76 recordings in two days, and its video used
@@ -23,12 +24,15 @@ need.
 
 Set before the first feature, sized to the thing:
 
-- **Any size.** The output size comes from a parameter (`?w=3840&h=2160`, `--size 3840x2160`), not the
-  window. Layout, text and line widths are in the thing's own units and scale with the output. The aim is the
+- **Any size.** The output size comes from a parameter (`?w=1280&h=720`, `--size 3840x2160`), not the
+  window, and so do supersampling and the sub-frames averaged into a frame, so a quick take for review and the
+  final one come from the same command. Layout, text and line widths are in the thing's own units and scale with
+  the output. The aim is the
   approved picture, sharper: a 4K frame, downscaled, matches the 1080p one. What the drawing decides by the
   pixel on purpose (a star's or a glare's size, where a body becomes a point, where detail fades in or a finer
-  level takes over) is measured in the pixel of the size the director approves, so it happens at the same
-  place at 4K; what should gain detail (texture reads, edges) uses the output's. A projection that takes a
+  level takes over) is measured in the pixel of one size, the video's own (1920×1080, say), whatever is drawn,
+  so a 720p take and a 4K one decide it at the same place; what should gain detail (texture reads, edges) uses
+  the output's. A projection that takes a
   sub-pixel offset keeps another way open for a build that missed some: code-video's
   references/filming-a-build.md weaves each bigger frame from renders at the approved size. An interface
   that lays itself out to its window (a tool, an editor) keeps that layout: a fixed viewport and a pixel ratio
