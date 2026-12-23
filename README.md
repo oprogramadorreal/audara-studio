@@ -106,7 +106,8 @@ Other ways in:
   wins over it.
 - **A devlog:** "build a 3D Breakout for the browser, no engine; later I'll make a video about how it was made".
   The game gets built and shown to you, with a log of how it went and each stage worth showing kept runnable;
-  when you ask for the video, code-video films those stages at its final size from that log.
+  when you ask for the video, code-video films those stages from that log, small while you review
+  and at the final size once you approve the render.
 - **Another format:** "also a vertical one for Reels". The same video is recomposed for that frame, not
   cropped, and a later fix lands in both.
 - **A short:** "now I want to create a short from this video to post on Instagram and YouTube Shorts". You get

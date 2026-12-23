@@ -46,8 +46,10 @@ then steps and draws one frame at a time, writing numbered JPEGs. Run it headles
 reload it mid-shot. The frame's size, its sub-frames and any supersampling (drawing larger than the frame it
 saves) are options of the command, given on each run: the review take and the final come from the same command
 with other numbers, so its code neither fixes a size nor checks for one. (One project's tools had 3840×2160
-written into them after a single shot was asked for in 4K, and every later take was filmed at it.) A moment kept
-at an old commit is filmed from a worktree at the commit or tag the log names, with its logged launch and its
+written into them after a single shot was asked for in 4K, and every later take was filmed at it. Where you find
+that, making it an option comes before the next take.)
+
+A moment kept at an old commit is filmed from a worktree at the commit or tag the log names, with its logged launch and its
 own capture driver or a newer one adapted to it (a smoother camera path, a finer sampling); a newer one is
 checked against the old look, timing and framing, and the manifest names the driver's revision.
 
