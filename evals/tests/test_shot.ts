@@ -859,7 +859,7 @@ test('a shot\'s draft is never scaled: --scale goes with --final and sticks, a d
     check(big.size.join('x') === '48x27' && big.proxy.join('x') === '32x18' && readdirSync(path.join(p.root, 'footage/bars', big.dir, 'proxy')).length === 12, `a draft bigger than a proxy: ${JSON.stringify(big)}`);
     for (const [recipe, says] of [
       [{ ...RECIPE, command: [...RECIPE.command, '{tier}'] }, /asks for \{tier\}, which only a recipe with two tiers gets/],
-      [{ ...TIERED, draft: { size: 1 } }, /"draft" must be \{ "size"/],
+      [{ ...TIERED, draft: { size: 1.5 } }, /"draft" must be \{ "size"/],
       [{ ...TIERED, draft: 0.5 }, /"draft" must be \{ "size"/],
       [{ ...TIERED, check: { max: 1 } }, /"check" must be/],
     ] as [object, RegExp][]) {
@@ -870,6 +870,36 @@ test('a shot\'s draft is never scaled: --scale goes with --final and sticks, a d
   } finally { p.done(); }
 });
 
+test('"draft": { "size": 1 }: a draft of its final\'s size with fewer samples is still a draft, never taken for the final; samples in the command make the shot stale when they change, in "manifest" they change no frame', () => {
+  // (a program that says what it drew: a bar averaged over its samples, the final's from the command, a draft's one)
+  const BLUR = String.raw`
+import { writeFileSync } from 'node:fs';
+const [out, first, last, w, h, tier, finalSamples] = process.argv.slice(2), W = +w, H = +h, n = tier === 'final' ? +finalSamples : 1, row = (W * 3 + 3) & ~3;
+for (let k = +first; k <= +last; k++) {
+  const px = Buffer.alloc(54 + row * H);
+  px.write('BM'); px.writeUInt32LE(px.length, 2); px.writeUInt32LE(54, 10); px.writeUInt32LE(40, 14); px.writeInt32LE(W, 18); px.writeInt32LE(H, 22); px.writeUInt16LE(1, 26); px.writeUInt16LE(24, 28);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let on = 0; for (let s = 0; s < n; s++) if (Math.abs(x - 3 * k - 6 * s / n) < 4) on++; px.fill(20 + 220 * on / n, 54 + y * row + x * 3, 57 + y * row + x * 3); }
+  writeFileSync(out + '/' + String(k).padStart(6, '0') + '.bmp', px);
+}
+writeFileSync(out + '/drew.json', JSON.stringify({ width: W, height: H, samples: n }));`;
+  const recipe = (samples: number, more: object = {}) => ({ ...RECIPE, command: ['bun', 'blur.ts', '{out}', '{first}', '{last}', '{width}', '{height}', '{tier}', String(samples)], draft: { size: 1 }, ...more });
+  const p = project(recipe(16)), at = path.join(p.root, 'shots/bars/shot.json');
+  const now = () => { const m = p.json('footage/bars/manifest.json'); return { ...m, drew: p.json(`footage/bars/${m.dir}/drew.json`) }; };
+  try {
+    writeFileSync(path.join(p.root, 'shots/bars/blur.ts'), BLUR);
+    check(p.shot(['make']).code === 0, 'the draft');
+    const d = now();
+    check(d.tier === 'draft' && d.size.join() === RECIPE.size.join() && d.drew.samples === 1, `the draft: ${JSON.stringify(d)}`);
+    check(p.shot(['make', '--final']).code === 0, 'the final');
+    const f = now();
+    check(f.tier === 'final' && f.size.join() === d.size.join() && f.dir !== d.dir && f.drew.samples === 16, `the final, of the draft's size: ${JSON.stringify(f)}`);
+    writeFileSync(at, JSON.stringify(recipe(16, { manifest: { samples: 64 } })));
+    check(p.shot(['make', '--final']).code === 0 && now().dir === f.dir && now().drew.samples === 16, 'samples written in "manifest": the same frames');
+    writeFileSync(at, JSON.stringify(recipe(32)));
+    check(/bars: stale/.test(p.shot(['status']).out) && p.shot(['make', '--final']).code === 1, `more samples asked of the final: ${p.shot(['status']).out}`);
+    check(p.shot(['make']).code === 0 && p.shot(['make', '--final']).code === 0 && now().drew.samples === 32, `the final again: ${JSON.stringify(now())}`);
+  } finally { p.done(); }
+});
 test('make --final refuses while the version on screen was made from other inputs, naming the draft to show first; --unreviewed makes it anyway; with nothing published it proceeds', () => {
   const p = project(TIERED);
   try {
@@ -1890,6 +1920,37 @@ test('init\'s AGENTS.md speaks of a shot\'s draft only when a recipe declares on
     writeFileSync(path.join(dir, 'scripts/shot.ts'), old('shot.ts'));
     init(dir);
     check(!says.test(agents(dir)) && !/shot's draft/.test(agents(dir)), 'an older shot.ts');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('init\'s AGENTS.md: footage of a build is filmed small for review and again for the approved final; run again without --force on a project whose render.ts predates the stop on a capture\'s review take, it says so where the project films a build, and what to check until then', () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'audara shot init-'));
+  const init = (dir: string) => Bun.spawnSync(['bun', path.resolve(TEMPLATE, '../../scripts/init.ts'), dir, '--no-install'], { stdout: 'pipe', stderr: 'pipe' }).stdout.toString();
+  const agents = (dir: string) => readFileSync(path.join(dir, 'AGENTS.md'), 'utf8');
+  const lacks = /refusal to make a final render or a poster from a review take of the project's own capture command \(until then, read each `footage\/<shot>\/manifest\.json`/;
+  try {
+    const dir = path.join(root, 'p');
+    init(dir);
+    check(/its moments filmed from the log's commands, small and fast while they review the cut \(about 720p on the short side/.test(agents(dir)) && /again at the final render's size and sampling once they approve/.test(agents(dir)), 'how a build is filmed');
+    check(!/at the render's size/.test(agents(dir)) && /720 px on its short side \(`--draft --scale 1` keeps/.test(agents(dir)), 'the old line, or no word of a draft\'s size');
+    // (0.29.0's render.ts, as any from before the stop: without --accept)
+    const render = path.join(dir, 'scripts/render.ts'), now = readFileSync(render, 'utf8');
+    writeFileSync(render, now.replaceAll('--accept <shot,...>', ''));
+    const none = init(dir);
+    check(!lacks.test(agents(dir)) && !/720 px on its short side/.test(agents(dir)) && !/review take/.test(none) && readFileSync(render, 'utf8') !== now, 'a project that films nothing it built, or a render.ts replaced without --force');
+    mkdirSync(path.join(dir, 'footage/jump'), { recursive: true });
+    writeFileSync(path.join(dir, 'footage/jump/manifest.json'), JSON.stringify({ frames: 1, fps: 60, made: 'scripts/shot.ts' }));
+    init(dir);
+    check(!lacks.test(agents(dir)), 'a shot of shot.ts\'s alone');
+    writeFileSync(path.join(dir, 'footage/jump/manifest.json'), '\uFEFF' + JSON.stringify({ frames: 1, fps: 60 }));
+    check(/no refusal of a final render from a capture's review take/.test(init(dir)) && lacks.test(agents(dir)), 'a capture of its own');
+    rmSync(path.join(dir, 'footage'), { recursive: true });
+    writeFileSync(path.join(dir, 'docs/DEVELOPMENT_LOG.md'), '# Development log');
+    init(dir);
+    check(lacks.test(agents(dir)), 'a development log');
+    writeFileSync(render, now);
+    init(dir);
+    check(!lacks.test(agents(dir)), 'this render.ts');
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
