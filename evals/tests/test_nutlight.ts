@@ -1572,7 +1572,7 @@ if (project) {
   assert.ok(surfaceView(surfacePoint(.12,-.02,0,0),Math.PI,0).z<0);
   // Two different worlds, one moving mark. At every intermediate
   // frame both cameras project the centre and radius identically.
-  await Bun.write(path.join(dir,'kit/stage-gl.ts'), 'export class QuadPass {}');
+  await Bun.write(path.join(dir,'kit/stage-gl.ts'), "export class QuadPass {}; export const SMOOTH_GLSL = '';");
   await Bun.write(path.join(dir,'kit/camera.ts'), Bun.file(path.join(kit,'camera.ts')));
   const {matchAt, focusAt, matchCam, passBehind, camProject, openK, wipeEdge} = await import(path.join(dir,'kit/camera.ts'));
   const old={x:1077,y:684,r:68}, next={x:660,y:442,r:398};

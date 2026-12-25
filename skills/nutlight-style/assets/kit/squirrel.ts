@@ -2398,18 +2398,20 @@ function facePale(G: FaceGeo, e: EyeSpot, L: ReturnType<typeof headLobes>, grow 
   p.closePath();
   return p;
 }
-/** The same marking beyond the bridge: the far eye's patch runs down the contour into the muzzle. */
+/** The same marking beyond the bridge: the far eye's patch runs down the contour into the muzzle. (Wound the same way
+ * round as the near half: joined into one clip, two opposite outlines leave a hole where they overlap.) */
 function facePaleFar(G: FaceGeo, e: EyeSpot, grow = 1) {
   const N = G.nose, g = clamp(grow), x = lerp(e.x - .4 * e.rx, e.x - e.rx, g), top = e.y - lerp(.6 * e.ry, e.ry + 18, g);
   // the outside of the muzzle, and the same edge once the cheek has gone round
   const rx = lerp(e.x + .3 * e.rx, e.x + 60, g), low = lerp(N.x + 34, N.x + 72, g);
   const p = new Path2D();
   p.moveTo(N.x - 2, N.y - lerp(-5, 3, g));
-  p.bezierCurveTo(lerp(N.x, x, .66) - 6 * g, N.y - lerp(-5, 17, g), x - 9 * g, e.y + lerp(24, 7, g), x - 7 * g, e.y - 13 * g);
-  p.bezierCurveTo(x - 5 * g, e.y - lerp(.5 * e.ry, e.ry + 11, g), e.x - g, top - g, e.x + 9 * g, top);
-  p.bezierCurveTo(rx, top + 2, rx + 9 * g, e.y + 3, rx, e.y + lerp(.5, .8, g) * e.ry);
-  p.bezierCurveTo(rx + 7 * g, lerp(N.y, -58, g), low + 14 * g, -48, low, lerp(-22, 10, g));
   p.lineTo(N.x - 20 * g, lerp(-20, 10, g));
+  p.lineTo(low, lerp(-22, 10, g));
+  p.bezierCurveTo(low + 14 * g, -48, rx + 7 * g, lerp(N.y, -58, g), rx, e.y + lerp(.5, .8, g) * e.ry);
+  p.bezierCurveTo(rx + 9 * g, e.y + 3, rx, top + 2, e.x + 9 * g, top);
+  p.bezierCurveTo(e.x - g, top - g, x - 5 * g, e.y - lerp(.5 * e.ry, e.ry + 11, g), x - 7 * g, e.y - 13 * g);
+  p.bezierCurveTo(x - 9 * g, e.y + lerp(24, 7, g), lerp(N.x, x, .66) - 6 * g, N.y - lerp(-5, 17, g), N.x - 2, N.y - lerp(-5, 3, g));
   p.closePath();
   return p;
 }
@@ -2622,12 +2624,12 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
     gradL(c, 0, e.y - 40, 0, low + 6, [[0, css(T.creamPlane, .1)], [.62, css(T.creamPlane, .16)], [1, css(T.creamPlane, .46)]]);
     c.restore();
     gradE(c, e.x - .8 * e.rx, low + 9, 34, 17, [[0, css(f.blush, .34)], [.5, css(f.blush, .2)], [1, css(f.blush, 0)]]);
-    // The muzzle's puff catches more light than the cheek behind it.
-    c.fillStyle = css(mixs(T.cream, T.creamLit, .55), .8);
-    c.fill(ell(N.x + 9, G.mouth.y + 10, lerp(63, 56, smootherstep(.7, 1, ps)), 41, -.12));
     c.restore();
     c.clip(beyond ? union(pale, beyond) : pale);
     c.globalAlpha *= turned;
+    // The muzzle's puff catches more light than the cheek behind it.
+    c.fillStyle = css(mixs(T.cream, T.creamLit, .55), .8);
+    c.fill(ell(N.x + 9, G.mouth.y + 10, lerp(63, 56, smootherstep(.7, 1, ps)), 41, -.12));
     // Its underside turns away along the jaw.
     crescent(c, edge, mixs(T.cream, T.creamPlane, .55), 1.2, -6.4);
     crescent(c, edge, mixs(T.creamLit, f.glint, .4), -1.9, .6);
@@ -2946,7 +2948,8 @@ function paintTuft(c: C2, f: FurPalette) {
   const T = ramp(f);
   const lock = new Path2D('M-22 6 Q-22 -8 -12 -18 Q-13 -13 -10 -10 Q-5 -25 16 -35 Q9 -25 9 -15 Q15 -20 22 -20 Q15 -10 19 6 Z');
   c.save(); c.clip(lock);
-  gradL(c, 0, -32, -3, 7, [[0, T.rim], [.42, T.lit], [.9, T.mid], [1, css(T.mid, 0)]]);
+  // (its root melts into whatever tone the crown has there: a flat foot in a tone of its own read as a sticker)
+  gradL(c, 0, -32, -3, 7, [[0, T.rim], [.42, T.lit], [.66, mixs(T.lit, T.mid, .5)], [.8, css(mixs(T.lit, T.mid, .6), .66)], [.96, css(mixs(T.lit, T.mid, .6), 0)]]);
   c.fillStyle = css(T.lit, .8);
   c.fill(blade([6,-1],[13,-4],[22,-20], -.2));
   c.restore();
@@ -3140,7 +3143,10 @@ const SEAT_FRONT = smoothOutline(frontPoints(0, 0)), SEAT_TUCK = smoothOutline(f
 function frontShape(slim: number, walk = 0, tuck = 0, turn = 0): Path2D {
   return smooth(slimX(frontPoints(walk, tuck, turn), slim));
 }
-const RUFF_NEAR = [35, 30, 35, 29, 36, 31, 31, 33, 37, 44, 53, 56, 49, 41, 36];
+const RUFF_NEAR = [35, 33.4, 32.6, 32.3, 32.2, 31.6, 31.4, 33, 37, 44, 53, 56, 49, 41, 36];
+/** The ruff's hair tips over each shoulder (reference 02): where each leaves the edge, its length down it, and how far
+ * its point stands out and hangs. Uneven, the longest in the middle. */
+const RUFF_TIPS = { near: [[-209, 9, 4.2, 3], [-196, 13, 8.2, 5], [-178, 10, 5, 4]], far: [[-206, 11, 6.4, 4], [-190, 12, 8, 6], [-173, 8, 4, 3]] } as const;
 function frontCream(slim: number, quarter: number, vest = false) {
   // the cream: a teardrop from the throat, about 0.6 of the shoulders at the chest and near half the haunches at the
   // belly, down to the floor between the hind paws. Keep the side smooth where a lifted shoulder reveals it.
@@ -3150,7 +3156,7 @@ function frontCream(slim: number, quarter: number, vest = false) {
     [63, -37], [54, -12], [48, 9], [49, 30],
   ];
   // The belly rolls across the hidden leg to the far contour. On our side
-  // two soft points of the ruff, then a line down into the haunch.
+  // the ruff, then a line down into the haunch.
   const vested = (y: number) => vest ? 1 - .48 * (1 - smootherstep(-162, -114, y)) : 1;
   const far = edge.map(([x, y]): Pt => {
     const k = smootherstep(-146,-77,y), r = smootherstep(-85,19,y);
@@ -3159,7 +3165,23 @@ function frontCream(slim: number, quarter: number, vest = false) {
     return [(x + q * quarter + top) * vested(y), y];
   });
   const near = edge.map(([x, y], i): Pt => [-lerp(x, RUFF_NEAR[i]! + 29, quarter) * vested(y), y]);
-  return smooth(slimX([...far, ...near.reverse()], slim), true, .5);
+  const cream = smooth(slimX([...far, ...[...near].reverse()], slim), true, .5);
+  if (quarter < .05 || vest) return cream;
+  // (each tip a leaf: over its back in one curve to the point, and hollow underneath; wound as the outline is)
+  const at = (side: Pt[], y: number) => {
+    const i = Math.max(1, side.findIndex(p => p[1] >= y)), a = side[i - 1]!, b = side[i]!;
+    return slim * lerp(a[0], b[0], (y - a[1]) / (b[1] - a[1]));
+  };
+  for (const [side, tips, out] of [[far, RUFF_TIPS.far, 1], [near, RUFF_TIPS.near, -1]] as const)
+    for (const [y, len, reach, hang] of tips) {
+      const k = quarter * out * reach, x = at(side, y) - 3 * out, u = at(side, y + len) - 3 * out, px = at(side, y + len) + k, py = y + len + hang;
+      const over: Pt = [at(side, y + .5 * len) + .72 * k, y + .55 * len], under: Pt = [at(side, y + len) + .3 * k, y + .84 * len];
+      cream.moveTo(x, y);
+      if (out > 0) { cream.quadraticCurveTo(...over, px, py); cream.quadraticCurveTo(...under, u, y + len); }
+      else { cream.lineTo(u, y + len); cream.quadraticCurveTo(...under, px, py); cream.quadraticCurveTo(...over, x, y); }
+      cream.closePath();
+    }
+  return cream;
 }
 // Supporting lines on the inside of a bent arm. The same few
 // slopes suffice in both directions. The offsets are scratch space
@@ -5216,10 +5238,10 @@ function paintSleeve(
           * smootherstep(1, 14, spread) * (1 - smootherstep(1, 13, extra));
       c.translate(lerp(a.x, b.x, t), lerp(a.y - a.r, b.y - b.r, t) + .6 - 1.6 * profile);
       c.scale(out, .847 - .13 * profile);
-      c.fillStyle = css(T.crease, .194 + .33 * profile - .31 * shadeSide);
-      c.fill(fixedPath('M-9 -6 Q2 -13 5 -27 Q-1 -3 13 -2 Q6 -4 0 0Z'));
-      c.fillStyle = css(digitTone(f), .65 - .15 * profile);
-      c.fill(fixedPath('M4 -26 Q4 -11 0 -1 Q4 -3 12 -2 Q5 -2 -3 1 Q3 -10 4 -26Z'));
+      c.fillStyle = css(T.crease, .16 + .12 * profile - .16 * shadeSide);
+      c.fill(fixedPath('M8 -26 Q7 -11 -8 0 L4 2 Q11 -9 8 -26Z'));
+      c.fillStyle = css(digitTone(f), .62 - .1 * profile);
+      c.fill(fixedPath('M8 -26 Q5.6 -11 -5 1 L-1 2 Q7.4 -9 8 -26Z'));
       c.restore();
     }
     // The chin casts a narrow wedge on the resting shoulder. As the
@@ -5227,7 +5249,7 @@ function paintSleeve(
     if (tucked) {
       c.save();
       c.translate(x, y); c.scale(out, 1);
-      c.fillStyle = css(T.crease, .49 * tucked - .44 * profile);
+      c.fillStyle = css(T.crease, .49 * tucked - .3 * profile);
       c.fill(fixedPath('M-63 23 C-30 11 24 -5 42 -22 Q58 -36 58 -68 H-63Z'));
       c.restore();
     }

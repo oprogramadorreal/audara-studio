@@ -135,6 +135,30 @@ abstract class InstBatch {
 // the far end (up from a pivot in the lower half, down from one in the upper half) the art follows a circular arc: its
 // spine keeps its length and each row turns with it, so a tail, a plant or a hanging thing flexes instead of rotating
 // stiffly about its root. The part on the pivot's other side stays as it is.
+// Paint drawn much larger than it was baked, or softened by its mips. Mixing two texels in a straight line leaves a
+// stair on every slope there, so it is read with a cubic instead (a B-spline, in four bilinear taps). `gx`, `gy`: the
+// step from one pixel to the next; `box`: the crop the read stays in. The sample it is given comes back as it was
+// while a texel covers no more than a pixel and a half.
+export const SMOOTH_GLSL = /* glsl */ `
+vec4 cubicTap(sampler2D paint, vec2 at, vec4 box, int level) {
+  vec2 size = vec2(textureSize(paint, level)), p = at * size - 0.5, f = fract(p), g = 1.0 - f;
+  vec2 w0 = g * g * g / 6.0, w3 = f * f * f / 6.0, a = w0 + (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0, b = 1.0 - a;
+  vec2 lo = clamp((p - f + 0.5 - w0 / a) / size, box.xy, box.zw), hi = clamp((p - f + 1.5 + w3 / b) / size, box.xy, box.zw);
+  float l = float(level);
+  return a.y * (a.x * textureLod(paint, lo, l) + b.x * textureLod(paint, vec2(hi.x, lo.y), l))
+    + b.y * (a.x * textureLod(paint, vec2(lo.x, hi.y), l) + b.x * textureLod(paint, hi, l));
+}
+vec4 smoothRead(vec4 s, sampler2D paint, vec2 at, vec4 box, vec2 gx, vec2 gy, float bias) {
+  vec2 size = vec2(textureSize(paint, 0)), dx = gx * size, dy = gy * size;
+  float foot = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8)), level = max(0.0, foot + bias);
+  float big = smoothstep(0.55, 1.15, level - foot);
+  if (big <= 0.0) return s;
+  int l = int(level);
+  float next = fract(level);
+  vec4 c = cubicTap(paint, at, box, l);
+  if (next > 0.01) c = mix(c, cubicTap(paint, at, box, l + 1), next);
+  return mix(s, c, big);
+}`;
 export const SPRITE_STRIDE = 2 + 2 + 2 + 4 + 4 + 4 + 4 + 4 + 4 + 12 + 12;
 const SPRITE_VERT = /* glsl */ `
 in vec3 position;
@@ -207,6 +231,7 @@ uniform sampler2D tex; uniform int srcMode; uniform vec3 hazeTop; uniform vec3 h
 out vec4 fragColor;
 ${CLIP_GLSL}
 ${SPRITE_STIR}
+${SMOOTH_GLSL}
 // Where this pixel reads the paint: its own place, or the one the wind or the water moved here (stir.ts).
 vec2 UV;
 // A light in the scene on this art, in this one composite (its coverage stays the art's). Close round the light (L.w of
@@ -287,6 +312,10 @@ void main() {
   vec2 gx = dFdx(UV), gy = dFdy(UV);
   vec4 s = texture(tex, UV, bias);
   float a2 = texture(tex, clamp(UV + vRim, vBox.xy, vBox.zw), bias).a;
+  if (srcMode == 0) {
+    s = smoothRead(s, tex, UV, vBox, gx, gy, bias);
+    a2 = smoothRead(vec4(a2), tex, clamp(UV + vRim, vBox.xy, vBox.zw), vBox, gx, gy, bias).a;
+  }
   float a = s.a;
   if (a < 0.0015) discard;
   vec3 ink = s.rgb / a;
