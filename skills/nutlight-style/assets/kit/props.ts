@@ -1605,7 +1605,7 @@ export interface TubeOpts extends DrawOpts {
   segments?: boolean | 'rail';
   /** A data road's width along the path, a share of `width` at each fraction of its length: the same function as its deck's. */
   scale?: (u: number) => number;
-  /** Squares per packet, a short train when more than 1 (the default). */
+  /** Squares per packet (1 by default). More make a short train. */
   convoy?: number;
 }
 /** One data packet (reference 05): a glowing SQUARE with a bright core, turned along its path. */

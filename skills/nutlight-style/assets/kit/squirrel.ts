@@ -2162,22 +2162,29 @@ function fixedPath(d: string) {
   return p;
 }
 type Stops = [number, string][];
+/** Fill with a gradient. While a part fades, the fade goes into the colours and not into globalAlpha: the browser builds
+ * another raster pass the first time it paints a gradient under a globalAlpha, and the first turn of a head used to
+ * stop for it in the preview. */
+function wash(c: C2, g: CanvasGradient, stops: Stops, fill: () => void) {
+  const fade = c.globalAlpha;
+  for (const [k, col] of stops) {
+    const cut = fade < 1 && col[0] !== '#' ? col.lastIndexOf(',') + 1 : 0;
+    g.addColorStop(clamp(k), fade === 1 ? col : cut ? col.slice(0, cut) + Number(col.slice(cut, -1)) * fade + ')' : css(col, fade));
+  }
+  c.globalAlpha = 1; c.fillStyle = g; fill(); c.globalAlpha = fade;
+}
 /** Fill the current clip with an elliptical radial gradient about (x, y), radii rx × ry, turned by rot. */
 function gradE(c: C2, x: number, y: number, rx: number, ry: number, stops: Stops, rot = 0, extend = false) {
   c.save(); c.translate(x, y); c.rotate(rot); c.scale(1, ry / rx);
-  const g = c.createRadialGradient(0, 0, 0, 0, 0, rx);
-  for (const [k, col] of stops) g.addColorStop(clamp(k), col);
   // Outside the ellipse the last stop is transparent, except where
   // the suit's base colour fills the rest of the clipped panel.
   const R = extend ? 900 * Math.max(1, rx / ry) : rx + 2;
-  c.fillStyle = g; c.fillRect(-R, -R, 2 * R, 2 * R);
+  wash(c, c.createRadialGradient(0, 0, 0, 0, 0, rx), stops, () => c.fillRect(-R, -R, 2 * R, 2 * R));
   c.restore();
 }
 /** Fill the current clip with a linear gradient from (x0, y0) to (x1, y1). */
 function gradL(c: C2, x0: number, y0: number, x1: number, y1: number, stops: Stops) {
-  const g = c.createLinearGradient(x0, y0, x1, y1);
-  for (const [k, col] of stops) g.addColorStop(clamp(k), col);
-  c.fillStyle = g; c.fillRect(-900, -900, 1800, 1800);
+  wash(c, c.createLinearGradient(x0, y0, x1, y1), stops, () => c.fillRect(-900, -900, 1800, 1800));
 }
 /** The fur's tones, one recipe for every mass (the skull, the body, the limbs, the tail), so the parts agree wherever
  * they meet (reference 01, 02, 08: flat fills told apart by a few crisp shapes, each a step of the same ladder):
@@ -2550,10 +2557,9 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
     if (G.away >= .63) { c.restore(); return head; }
     c.clip(temple(G.away));
   }
-  const pad = c.createLinearGradient(G.nose.x, -72, -11, 1);
-  pad.addColorStop(0, T.cream);
-  pad.addColorStop(.56, mixs(T.cream, T.creamPlane, .12));
-  pad.addColorStop(1, mixs(T.cream, T.creamPlane, .21));
+  const pad = (shape: Path2D) => wash(c, c.createLinearGradient(G.nose.x, -72, -11, 1), [
+    [0, T.cream], [.56, mixs(T.cream, T.creamPlane, .12)], [1, mixs(T.cream, T.creamPlane, .21)],
+  ], () => c.fill(shape));
   if (facing) {
     gradE(c, G.nose.x - 6 * ps, G.nose.y - 5, 31, 14, [[0, css(T.rim, facing)], [.75, css(T.lit, .82 * facing)], [1, css(T.lit, 0)]]);
     // A bright sweep runs out from under each eye into the points of
@@ -2601,7 +2607,7 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
     c.fill(patchPath(eyes[0]!, 1, ps));
     c.save();
     const lower = lowerFace(G);
-    c.fillStyle = pad; c.fill(lower);
+    pad(lower);
     c.clip(lower);
     gradE(c, G.nose.x - 17 * ps, -44, 78, 47, [[0, css(T.creamLit, .19)], [1, css(T.creamLit, 0)]]);
     crescent(c, outside(lower), mixs(T.cream, T.creamPlane, .43), 1.3 * ps, -4.92);
@@ -2616,11 +2622,11 @@ function paintHeadAt(c: C2, f: FurPalette, G: FaceGeo, eyes: EyeSpot[], crown = 
     const pale = facePale(G, e, L, spread), beyond = far && far.vis > .02 ? facePaleFar(G, far, spread) : undefined;
     if (beyond) {
       c.save(); c.globalAlpha *= far!.vis;
-      c.fillStyle = turned < 1 ? pad : T.cream; c.fill(beyond);
+      if (turned < 1) pad(beyond); else { c.fillStyle = T.cream; c.fill(beyond); }
       c.restore();
     }
     c.save(); c.clip(pale);
-    if (turned < 1) { c.fillStyle = pad; c.fill(pale); }
+    if (turned < 1) pad(pale);
     c.globalAlpha *= turned;
     const back = L.cheekN[0] - 24, low = e.y + e.ry;
     // The cheek takes a little of the coat, warmer toward the nape.
@@ -2721,21 +2727,9 @@ function paintEyesAt(c: C2, f: FurPalette, G: FaceGeo, ex: Expr, p: SqPose, glas
       c.save(); c.clip(ell(dx, dy, irisX, irisY));
       // Centre the reflected colour above the iris. The lower
       // crescent travels with the gaze and narrows at the lid.
-      // On the first turn with a translucent far eye, changing
-      // globalAlpha for this clipped radial stalled the upload.
-      // Fade the stops together and leave the rest of the eye alone.
-      const alpha = c.globalAlpha;
-      const tint = (col: string) => alpha === 1 ? col : css(col, alpha);
-      const ring = c.createRadialGradient(dx, dy - 7, 6, dx, dy - 7, irisY + 7);
-      ring.addColorStop(0, tint(f.eye));
-      ring.addColorStop(.58, tint(f.iris));
-      ring.addColorStop(.83, tint(f.irisRing));
-      ring.addColorStop(.91, tint(mixs(f.irisRing, f.shade, .19)));
-      ring.addColorStop(1, tint(mixs(f.eye, f.iris, .41)));
-      c.globalAlpha = 1;
-      c.fillStyle = ring;
-      c.fillRect(-32, -40, 64, 80);
-      c.globalAlpha = alpha;
+      wash(c, c.createRadialGradient(dx, dy - 7, 6, dx, dy - 7, irisY + 7), [
+        [0, f.eye], [.58, f.iris], [.83, f.irisRing], [.91, mixs(f.irisRing, f.shade, .19)], [1, mixs(f.eye, f.iris, .41)],
+      ], () => c.fillRect(-32, -40, 64, 80));
       c.fillStyle = mixs(f.eye, '#000000', .5 + .31 * turnEye);
       c.fill(ell(dx + (2.43 - .78 * turnEye + 1.31 * tucked) * inner, dy - 2.7 + 2.01 * down, 17.6 + (j ? 7.36 : -2.14) * turnEye, 18.63 + (j ? 1.85 : -1.14) * turnEye));
       catchlight?.(c, [e.x + dx * rx / 29, e.y + dy * ry / 32], dx, dy);
@@ -5413,8 +5407,8 @@ const BODY_W = 1.04, HEAD_K = 1.02;
  * references' squirrel has a body of one and a half heads or more, a chest the paws have room on): the body and what
  * it wears are drawn this much taller from the seat point up, and the neck and the shoulders ride up with it; the
  * hips, the feet and the tail's root stay where they are, so the figure stands and sits as before and only what is
- * above the haunch moves (at 1.08 the neck and the head with it 17 rig units, the shoulders 15, joints().chest 13).
- * Past 1.1 the crown passes the tail's dome, which the references keep above the skull. */
+ * above the haunch moves (at 1.12 the neck and the head with it 26 rig units, the shoulders 24, joints().chest 20). The tail's
+ * dome still stands well above the skull (548 against 444), as in the references. */
 const TORSO: number = 1.12;
 
 // A standing pear rocks onto a different part of bodyShape as it
@@ -7277,22 +7271,17 @@ export class Squirrel {
     const catchlight: EyeLight | undefined = !sources ? undefined : (c, iris, dx, dy) => {
       const q = R.onHead(iris);
       const cr = Math.cos(st.cam.rot), sr = Math.sin(st.cam.rot);
-      // A small rotated gradient under several clips and a fading
-      // far eye can compile a new GPU program mid-turn. Fade the
-      // stops and let the iris clip the full gradient instead.
-      const alpha = c.globalAlpha;
-      c.globalAlpha = 1;
+      // (the iris clips the full gradient)
       for (const n of srcNear(x + face * q[0] * s, y + q[1] * s)) {
         const wx = o.screen ? n.ux : n.ux * cr + n.uy * sr, wy = o.screen ? n.uy : -n.ux * sr + n.uy * cr;
         const theta = Math.atan2(wy, face * wx) - R.headA;
         const light = n.S.color;
         gradE(c, dx + 16 * Math.cos(theta), dy + 16 * Math.sin(theta), 8, 14, [
-          [0, css(light, alpha * clamp(.58 * n.w))],
-          [.48, css(light, alpha * clamp(.24 * n.w))],
+          [0, css(light, clamp(.58 * n.w))],
+          [.48, css(light, clamp(.24 * n.w))],
           [1, css(light, 0)],
         ], theta, true);
       }
-      c.globalAlpha = alpha;
     };
     if (front) {
       // End views share the step and the reach. A turn away takes

@@ -122,6 +122,9 @@ uniform vec2 push[${GUSTS + 1}];
 uniform vec4 stirBox; uniform vec4 stirRoot; uniform vec4 stirMove; uniform vec4 stirPath; uniform vec3 stirNow;
 ${MOVES}
 vec2 stir(vec2 uv) {
+  // Exactly as given: a trip through the box of whatever this batch
+  // moved last would round it another way after a seek.
+  if (stirNow.x == 0.0 && stirPath.z == 0.0) return uv;
   vec2 r = (uv - stirBox.xy) / stirBox.zw;
   if (stirNow.x > 0.0) {
     float s = clamp(r.x, 0.0, 1.0) * ${GUSTS}.0;

@@ -2098,6 +2098,103 @@ try {
     return n;
   });
   console.log({ faces });
+  // The same instant comes out the same wherever the player was before.
+  // The wind used to be laid out round the last frame's camera, and a
+  // lake view in layers let the last picture through at the horizon.
+  const again = await page.evaluate(async () => {
+    const T = await import('/@id/three');
+    const N = await import('/src/nutlight/index.ts');
+    const renderer = new T.WebGLRenderer();
+    renderer.autoClear = false;
+    const w = 960, h = 540, out = new T.WebGLRenderTarget(w, h, { type: T.HalfFloatType });
+    const R = N.rig('golden'), ctx = { renderer, params: {}, W: 1920, H: 1080 };
+    const flat = new N.Stage({ ...ctx, id: 'again' }, R), deep = new N.DepthStage({ ...ctx, id: 'again-deep' }, R);
+    const tuft = (st) => st.build(() => N.bakeAt(300, 220, 150, 210, (c) => N.paintSpray(c, R, 280, 190, { seed: 5 }), { flex: { root: [0, 0], tip: [0, -190] } }));
+    const read = () => {
+      const bytes = new Uint16Array(w * h * 4);
+      renderer.readRenderTargetPixels(out, 0, 0, w, h, bytes);
+      return bytes;
+    };
+    const apart = (a: Uint16Array, b: Uint16Array) => a.reduce((n, v, i) => n + Number(v !== b[i]), 0);
+    try {
+      const lake = flat.build(() => N.valley(2240, 1180, R, { res: 0.6, horizon: 0.38, sun: 0.7 })), grass = tuft(flat);
+      const paint = (under: string, t: number) => {
+        flat.begin(out);
+        flat.clear(under);
+        flat.stir(t).sprite(lake, 960, 540);
+        for (let i = 0; i < 6; i++) flat.sprite(grass, 240 + 290 * i, 900, { still: i % 2 === 0 });
+        flat.flush();
+        return read();
+      };
+      const first = paint('#000000', 2.4);
+      paint('#FFFFFF', 7.1);
+      const seam = apart(first, paint('#FFFFFF', 2.4));
+      const plant = tuft(deep);
+      for (let i = 0; i < 40; i++) deep.place(plant, 1.4, [-6 + 0.31 * i, 0, -((i * 7) % 11)]);
+      const visit = (from) => {
+        deep.begin(out).stir(5).view(from, [0, 1, 0]);
+        deep.show();
+        deep.begin(out).stir(2.4).view([1, 1.6, 6], [0, 1, 0]);
+        deep.show();
+        return read();
+      };
+      const near = visit([1, 1.6, 6]);
+      return { seam, wind: apart(near, visit([9.3, 2.2, 14])), moved: apart(first, paint('#000000', 2.9)) };
+    } finally {
+      flat.dispose();
+      deep.dispose();
+      out.dispose();
+      renderer.dispose();
+    }
+  });
+  assert.deepEqual([again.seam, again.wind], [0, 0], 'the last frame left a trace');
+  assert.ok(again.moved > 1000, 'nothing stirred');
+  // The browser builds another raster pass the first time it paints a
+  // gradient under a globalAlpha. In the preview the first turn of a
+  // head used to stop for it. A part that fades does so in its colours.
+  const fades = await page.evaluate(async () => {
+    const { WebGLRenderer } = await import('/@id/three');
+    const { makeRT } = await import('/src/engine/gl.ts');
+    const N = await import('/src/nutlight/index.ts');
+    const renderer = new WebGLRenderer();
+    const st = new N.Stage({ renderer, params: {}, W: 1920, H: 1080, id: 'fades' }, N.rig('hub'));
+    const out = makeRT(240, 135);
+    const P = CanvasRenderingContext2D.prototype as any;
+    const real = { fill: P.fill, fillRect: P.fillRect, stroke: P.stroke };
+    const found = new Set<string>();
+    let now = '', plain = 0;
+    for (const op of ['fill', 'fillRect', 'stroke'] as const)
+      P[op] = function (...args: unknown[]) {
+        // Paint that never changes stays on the CPU.
+        if (this.globalAlpha < 1 && !this.getContextAttributes().willReadFrequently) {
+          if (typeof (op === 'stroke' ? this.strokeStyle : this.fillStyle) === 'string') plain++;
+          else found.add(now);
+        }
+        return real[op].apply(this, args);
+      };
+    try {
+      for (const [name, spec] of Object.entries(N.CAST)) {
+        const actor = new N.Squirrel(spec);
+        for (const view of ['front', 'away', undefined] as const)
+          for (let i = 0; i <= 30; i++) {
+            const k = i / 30, o = { view, sources: [{ x: 1200, y: 300, color: '#6CF5DC', r: 900 }] };
+            now = [name, view ?? 'side', i].join(' ');
+            const p = { ...N.POSE.stand, turn: k, eye: 1 - 0.94 * k * (1 - k) * 4, expr: { smile: k, cheek: k, open: 1 - k } };
+            st.begin(out);
+            actor.draw(st, 960, 900, N.wavePaw(actor.watch(960, 900, 400 + 1300 * k, 500, o, p), 2.4 * k, 0), o);
+            st.end();
+          }
+      }
+    } finally {
+      Object.assign(P, real);
+      st.dispose();
+      out.dispose();
+      renderer.dispose();
+    }
+    return { plain, found: [...found].slice(0, 4) };
+  });
+  assert.deepEqual(fades.found, [], 'gradient under a fading alpha');
+  assert.ok(fades.plain > 0, 'nothing faded');
   // Compare the analytic support with the actual paint. A vertical
   // surface used to cut through the cheek tips and the nose in profile.
   const jaws = await page.evaluate(async () => {

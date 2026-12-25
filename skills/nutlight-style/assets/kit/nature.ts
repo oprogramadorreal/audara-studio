@@ -8,6 +8,7 @@ import { css, mixs } from './color';
 import type { C2 } from './finish';
 import type { Rig } from './light';
 import { GroundLine, lgrad, rgrad } from './props';
+import type { SunPath } from './stir';
 
 type Rnd = () => number;
 /** A round lobe of a cloud, a bush or a rock. */
@@ -1000,9 +1001,10 @@ export interface LakeOptions {
 /**
  * Still water (0..w, 0..h), its horizon along the top edge. It takes the colour of the low sky far off and its own,
  * deeper and cooler, near us. The sun lays a solid column at the horizon that breaks into rows of dashes on the way here,
- * inside a wider band of warm ones. A few long tapered streaks cross the near water. The rest is left calm.
+ * inside a wider band of warm ones. A few long tapered streaks cross the near water. The rest is left calm. Return its
+ * result from the painter and the path glitters once the stage is stirred (Stage.stir).
  */
-export function paintLake(c: C2, w: number, h: number, R: Rig, o: LakeOptions = {}) {
+export function paintLake(c: C2, w: number, h: number, R: Rig, o: LakeOptions = {}): { path?: SunPath } {
   const k = R.c, rnd = mulberry32(o.seed ?? 24), base = o.base ?? k.water, glow = k.skyLow, lit = o.lit ?? mixs(k.lampLight, glow, 0.5);
   const shine = o.sun !== null, sun = (o.sun ?? 0.8) * w, glare = clamp(o.glare ?? 1), m = Math.min(w, h * 3), W = o.path ?? m * 0.036;
   const far = mixs(base, mixs(k.haze, k.hill, 0.35), 0.72), mid = mixs(base, mixs(k.skyMid, k.hill, 0.4), 0.5), near = mixs(base, k.skyTop, 0.34);
@@ -1056,6 +1058,7 @@ export function paintLake(c: C2, w: number, h: number, R: Rig, o: LakeOptions = 
     }
   }
   c.restore();
+  return shine && glare > 0 ? { path: { x: sun, y: 0, r: W, h: h * 0.86 } } : {};
 }
 /**
  * What stands on the far side of still water, seen in it: `art` (w by h above the waterline, its foot at the origin) upside

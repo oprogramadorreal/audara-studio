@@ -340,6 +340,7 @@ function paintCabinet(c: C2, T: Tones, q: () => number, s: Cab): { marks: Mark[]
 // Architecture
 // ------------------------------------------------------------------------------------------------------------
 export interface CylOpts {
+  /** The left edge, the roof, the width and the foot. */
   x: number; top: number; w: number; bottom: number;
   /** 0 crisp … 1 the farthest: the darks lift toward the air, the lights dim a little toward the far-tower blue and
    * thin (some cabinets of every tier go quiet, the rest lose a little), the detail thins */

@@ -50,10 +50,13 @@ function layers(c: C2, w: number, h: number, R: Rig, o: ValleyOptions, parts: re
   c.clip();
   for (const part of parts) PAINT[part](c, w, h, R, plan, o.seed ?? 7, o);
   c.restore();
-  // The path is what sparkles (Stage.stir).
+  // The path is what sparkles (Stage.stir), as paintLake lays it.
   return { x, y: sy, r, horizon: y, ...(sun ? { path: { x, y, r: r * 0.92, h: water * 0.86 } } : {}) };
 }
 type Layer = (c: C2, w: number, h: number, R: Rig, plan: ReturnType<typeof lakePlan>, seed: number, o: ValleyOptions) => void;
+// The sky goes on behind the shore and past the edges of its sheet. Where it ended at the horizon its last row of texels
+// was half clear, and the frame before showed through as a hairline.
+const UNDER = 24;
 const paintValleySky: Layer = (c, w, _h, R, { x, y, r, sy, sun }) => {
   const k = R.c;
   c.fillStyle = lgrad(c, 0, 0, 0, y, [
@@ -63,7 +66,7 @@ const paintValleySky: Layer = (c, w, _h, R, { x, y, r, sy, sun }) => {
     [0.76, mixs(k.skyLow, k.lampLight, 0.19)],
     [1, k.skyLow],
   ]);
-  c.fillRect(0, 0, w, y + 1);
+  c.fillRect(-9, -9, w + 18, y + UNDER + 18);
   if (sun) {
     pool(c, x, sy, r * 7.3, r * 4.7, k.sunGlow, 0.72);
     pool(c, x, sy, r * 4.24, r * 2.61, k.waterLit, 0.63);
@@ -239,7 +242,7 @@ export function valley(w: number, h: number, R: Rig, o: ValleyOptions & {
 } = {}): Layered {
   const plan = lakePlan(w, h, R, o), { y, x, r, sy, m, sun } = plan, res = o.res ?? 1, drift = o.drift ?? 11, seed = o.seed ?? 7;
   // Only glows here. The disc has an edge, so it is painted sharp.
-  const parts: Art[] = [bake(w, y + 2, (c) => { layers(c, w, h, R, o, ['sky']); }, { rim: 0, res: 0.25, pad: 0 })];
+  const parts: Art[] = [bake(w, y + UNDER, (c) => paintValleySky(c, w, h, R, plan, seed, o), { rim: 0, res: 0.25, pad: 0 })];
   if (sun) parts.push(bakeAt(2 * r + 4, 2 * r + 4, r + 2 - x, r + 2 - sy, (c) => { layers(c, w, h, R, o, ['sun']); }, { res: Math.max(1, res) }));
   // Clouds past one side come in at the other. The sheets hang from well above the peaks.
   const deep = Math.min(y, m * 1.6), top = y - deep;

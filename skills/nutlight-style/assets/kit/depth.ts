@@ -448,13 +448,13 @@ class SupportBatch {
 
 export class DepthStage extends Stage {
   private readonly field = new Field();
+  private blowing: { t: number; wind: Wind } | null = null;
   private lull?: Wind;
   /** As on a Stage: everything placed that was baked with `flex` bends to the wind and the sun's path sparkles. A gust
    * crosses the ground at a slant. For a flag or a mill read your breeze() at x − z/2. Give it the span of ground in the
    * shot (default 12). */
   override stir(t: number | null, wind?: Wind) {
-    if (t === null) this.field.still();
-    else this.field.set(t, wind ?? (this.lull ??= breeze({ span: 12 })), this.eye.position.x - this.eye.position.z / 2);
+    this.blowing = t === null ? null : { t, wind: wind ?? (this.lull ??= breeze({ span: 12 })) };
     return this;
   }
   private supportGroups: SupportBatch[] = [];
@@ -1280,9 +1280,14 @@ export class DepthStage extends Stage {
   show(time = 0) {
     this.flush();
     if (!this.out) throw Error('Call begin before show');
-    const r = this.ctx.renderer,
+    const { eye, blowing } = this,
+      r = this.ctx.renderer,
       shadows = r.shadowMap.enabled;
-    this.eye.updateWorldMatrix(true, false);
+    eye.updateWorldMatrix(true, false);
+    // The wind is laid out round the camera, so it waits for this frame's
+    // view. Round the last frame's it came out a rounding step apart.
+    if (blowing) this.field.set(blowing.t, blowing.wind, eye.position.x - eye.position.z / 2);
+    else this.field.still();
     for (const cord of this.cords) if (cord.mesh.visible) cord.update(this.eye);
     this.paperOrder.set(this.eye, this.sightHeight, this.singles);
     for (const batch of this.batches) batch.update(this.world, this.paperOrder, this.eye);
