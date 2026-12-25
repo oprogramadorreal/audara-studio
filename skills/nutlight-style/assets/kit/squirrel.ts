@@ -462,10 +462,16 @@ function supportX(p: SqPose, near: boolean, offset: number, d: number) {
   const move = th === rest ? 0 : heelFrom(-.6 * th)[0] - heelFrom(-.6 * rest)[0];
   return lerp(offset, p.dx + move, w);
 }
+/** How much of a lean the hips take. The spine bends for the rest, so the rump stays over the feet, the shoulders
+ * lead and the neck still arrives where a stiff body would have carried it. Seated, the hips hardly roll at all. */
+const hipLean = (p: Pick<SqPose, 'seat'>, lean: number) => (p.seat ? .18 : .5) * lean;
+const spineBend = (p: Pick<SqPose, 'seat'>, lean: number) => p.seat ? softLimit(1.97 * lean, 1.13, .73) : softLimit(1.24 * lean, .82, .7);
+/** The same from the front, where a lean is a shift of the chest over haunches that stay put. */
+const FRONT_HIPS = .4;
 /** where pose p's own leg leaves its heel, as a plant (from the standing heel): a foot planted there has not moved */
 const heelOff = (p: SqPose, near: boolean): Pt => {
-  const h = near ? SK.hipN : SK.hipF, x = h[0] * BODY_W, y = h[1] * p.sy, c = Math.cos(p.lean), s = Math.sin(p.lean);
-  const r = heelFrom(p.lean - 0.6 * (near ? p.thighN : p.thighF)), r0 = restHeel(near, BODY_W);
+  const h = near ? SK.hipN : SK.hipF, roll = hipLean(p, p.lean), x = h[0] * BODY_W, y = h[1] * p.sy, c = Math.cos(roll), s = Math.sin(roll);
+  const r = heelFrom((p.seat ? p.lean : roll) - 0.6 * (near ? p.thighN : p.thighF)), r0 = restHeel(near, BODY_W);
   const d = -p.lift + x * s + y * c + r[1] - r0[1];
   return [supportX(p, near, p.dx + x * c - y * s + r[0] - r0[0], d), p.dy + standOn(d, p.lift) - (near ? p.stepN : p.stepF)];
 };
@@ -5556,16 +5562,16 @@ export class Squirrel {
     const lean = front ? clamp(.74 * p.lean * quarter, -.22, .22) : p.lean, sy0 = p.sy * (front ? 1 - 0.06 * Math.max(0, p.lean) : 1), sy = sy0 * TORSO;
     // (the torso's length stretches the body from the line of the feet up, so its base stays on the ground: the body's
     // art and every point on it are placed from `rootT`, the seat point moved by what that takes)
-    const rootT = addP(root, rotP([0, SKF.footN[1] * sy0 * (1 - TORSO)], lean));
+    const hipRoll = !front ? hipLean(p, lean) : away ? lean : FRONT_HIPS * lean;
+    const rootT = addP(root, rotP([0, SKF.footN[1] * sy0 * (1 - TORSO)], hipRoll));
     // Tip the weight onto the planted foot. Rolling the pear about its
     // centre alone would put the downhill edge of the belly below the sole.
     const grade = p.grade ?? 0;
     // Rock about the hips. A rigid lean sent the rump up behind the
     // chair. Measure the bend of the actual strip mesh so the shoulder,
     // neck, shadows and painted silhouette travel on the same curve.
-    const hipRoll = p.seat && !front ? .18 * lean : lean;
-    const bow = p.seat && !front ? softLimit(1.97 * lean, 1.13, .73) : 0;
-    const body = bow && (back ? this.parts?.back : this.parts?.body);
+    const bow = !front ? spineBend(p, lean) : away ? 0 : 2.48 * (lean - hipRoll);
+    const body = bow && (front ? this.parts?.suitFront ?? this.parts?.front : back ? this.parts?.back : this.parts?.body);
     const spine = body && body.h ? spriteSpace(body, 0, 0, { rot: hipRoll, sy, bend: bow }) : undefined;
     if (p.seat) {
       const edge = back || away ? BACK_EDGE : front ? SEAT_FRONT : SIDE_EDGE;
@@ -5581,12 +5587,20 @@ export class Squirrel {
       const raise = back || away ? rootT[1] + bottom + .31 : roundedFloor(rootT[1] + bottom + .31, 0, .62);
       rootT[1] -= raise;
       root[1] -= raise;
-    } else if (front) rootT[1] += grade * rootT[0] - 130 * (this.slim * (Math.sin(lean) - grade * Math.cos(lean))) ** 2 - (away ? 13 * sy : 0);
-    else if (!back) rootT[1] += grade * root[0] - floorRise(p,this.slim,lean);
+    } else if (front) rootT[1] += grade * rootT[0] - 130 * (this.slim * (Math.sin(hipRoll) - grade * Math.cos(hipRoll))) ** 2 - (away ? 13 * sy : 0);
+    else if (!back) rootT[1] += grade * root[0] - floorRise(p,this.slim,hipRoll);
     const onBody = (q: Pt): Pt => {
       const r = spine ? spine.point([q[0] * this.slim, q[1]]) : rotP([q[0] * this.slim, q[1] * sy], lean);
       return addP(rootT, r);
     };
+    // The ribcage as one stiff piece riding on that spine: the frame
+    // for the shoulders' roots and whatever lies across the chest.
+    const chest: Chest = { root: rootT, lean, sy, quarter };
+    if (spine) {
+      const a = onBody([0, -210]), b = onBody([0, -160]);
+      chest.lean = Math.atan2(a[0] - b[0], b[1] - a[1]);
+      chest.root = addP(a, rotP([0, 210 * sy], chest.lean));
+    }
     // (the hips and the tail's root: where they are at any length of the torso)
     const onSeat = (q: Pt): Pt => addP(root, rotP([q[0] * this.slim, q[1] * sy0], front ? 0 : hipRoll));
     const neck = onBody(front ? [32 * quarter, SKF.neck[1] - 6 - 8 * quarter] : back ? SK.neckBack : SK.neck);
@@ -5732,15 +5746,15 @@ export class Squirrel {
           // The elbow nearest the lens comes up as the chest
           // turns. Give that height back as the paw folds toward the chin.
           const rise = out < 0 ? wrap * (1 - smootherstep(.19, .68, fold)) : 0;
-          const chest = chestRoll * this.slim;
+          const roll = chestRoll * this.slim;
           // The two paws can relax at different times. Leave a
           // finger's edge between them even on a narrow chest.
           const drop = 8.5 - 2.7 * quarter * (1 - smootherstep(.81, 1.01, this.slim));
-          const spread = 12.2 * snug + Math.max(0, k - 1) * 37;
-          I[0][0] += out * (.51 * spread + 4 + 7 * this.slim + (out < 0 ? 11 : -5) * wrap - chest - 5.8 * (1 - quarter));
+          const spread = 12.2 * snug + Math.max(0, k - 1) * 37 + 52 * (1 - Math.cos(chest.lean));
+          I[0][0] += out * (.51 * spread + 4 + 7 * this.slim + (out < 0 ? 11 : -5) * wrap - roll - 5.8 * (1 - quarter));
           I[0][1] -= 9 - 1.5 * fold + 7 * wrap + 5 * rise - 6.5 * relax - 4.86 * (1 - quarter);
           const close = 1.47 + 1.24 * smootherstep(1.03, 1.245, this.slim) + 39 * Math.max(0, this.slim - 1.26);
-          I[1][0] += out * (spread + (5.9 + 1.9 * quarter) * this.slim - drop * relax - chest + 1.68 + 2.53 * (1 - quarter));
+          I[1][0] += out * (spread + (5.9 + 1.9 * quarter) * this.slim - drop * relax - roll + 1.68 + 2.53 * (1 - quarter));
           I[1][0] -= out * settle * close;
           I[1][1] -= 10.5 - 4.5 * fold + 8 * wrap + 10.8 * rise - 6.5 * relax - 6.52 * (1 - quarter);
           I[1][1] -= out * settle * 4.3;
@@ -5776,7 +5790,7 @@ export class Squirrel {
     const leg = (hip: Pt, th: number, foot: number, step: number, near: boolean, plant?: Pt | null) => {
       // (a planted foot, the pose's plantN / plantF: the leg turns to it and gives along its length, k)
       const to = plant && !front ? legTo(near, this.slim, plant, hip, clamp(p.gait ?? 0), grade) : null;
-      let a = to ? to[0] : lean - th * 0.6, k = to ? to[1] : 1;
+      let a = to ? to[0] : (front || p.seat ? lean : hipRoll) - th * 0.6, k = to ? to[1] : 1;
       if (!to && !front) {
         // (a leg that hangs from its thigh's angle, near the ground: it stands on it, standOn(), giving as a planted
         // one does)
@@ -5830,7 +5844,7 @@ export class Squirrel {
       tailBase[1] -= (d + Math.hypot(d, 5)) * .5;
     }
     const lap: Pt = back && p.seat ? [0, -12.22] : rootT;
-    return { root: rootT, lap, lean, bow, hipRoll, spine, sy, quarter, neck, headA, onHead, armN, armF, legN, legF, tailBase, tailAngle };
+    return { root: rootT, lap, lean, bow, hipRoll, spine, chest, sy, quarter, neck, headA, onHead, armN, armF, legN, legF, tailBase, tailAngle };
   }
 
   /** A world point as rig units from the character's (x, y), for `reachN` / `reachF` (facing and scale undone). */
@@ -5898,15 +5912,11 @@ export class Squirrel {
     }
     const span = upper + k * SK.fore + (touch ? 0 : hand);
     const pivot: Pt = [p.dx, p.dy - p.lift];
-    const sh = near ? SK.shoulderN : SK.shoulderF;
-    let offset: Pt;
-    if (p.seat) {
-      // The seated spine bends above the cushion. Measure the moment
-      // arm there before asking the shoulder to lead a low touch.
-      const rig = this.solve(p, 'side');
-      const s = (near ? rig.armN : rig.armF).sh;
-      offset = rotP([s[0] - pivot[0], s[1] - pivot[1]], -p.lean);
-    } else offset = [sh[0] * this.slim, p.sy * (sh[1] * TORSO + SKF.footN[1] * (1 - TORSO))];
+    // The spine bends above the hips. Measure the moment arm there
+    // before asking the shoulder to lead a low touch.
+    const rig = this.solve(p, 'side'), sh = (near ? rig.armN : rig.armF).sh;
+    const rise = floorRise(p, this.slim, hipLean(p, p.lean));
+    const offset = rotP([sh[0] - pivot[0], sh[1] - pivot[1] + rise], -p.lean);
     const radius = Math.hypot(...offset),
       rest = Math.atan2(offset[0], -offset[1]);
     // The shoulder travels on an arc above the seat. Leave a little
@@ -5915,7 +5925,7 @@ export class Squirrel {
     // at that tilt, always from the authored pose, never the last tick.
     let delta = 0;
     for (let pass = 0; pass < 3; pass++) {
-      const dy = goal[1] - pivot[1] + floorRise(p, this.slim, p.lean + delta) + radius * Math.cos(rest + p.lean + delta);
+      const dy = goal[1] - pivot[1] + floorRise(p, this.slim, hipLean(p, p.lean + delta)) + radius * Math.cos(rest + p.lean + delta);
       const max = Math.sqrt(roundedFloor((span * 0.941) ** 2 - dy * dy, (span * 0.26) ** 2, (span * 0.23) ** 2));
       const room = .513 * span + .55 * softLimit(roundedFloor(-dy, 0, 12), span * 0.44);
       const min = Math.min(room, max);
@@ -6117,7 +6127,7 @@ export class Squirrel {
     if (across) {
       const tilt = (near ? -1 : 1) * restPose.headA;
       const high = smoothstep(0, 182, sh[1] - goal[1]);
-      below = .22 + .06 * restPose.quarter + (near ? -.54 : .84) * restPose.lean
+      below = .22 + .06 * restPose.quarter + (near ? -.54 : .84) * restPose.chest.lean + (near ? 0 : 2.4 * roundedFloor(restPose.chest.lean - .18, 0, .04))
         + high * (.098 + .75 * Math.max(0, tilt) + .13 * (this.slim - 1))
         + .154 * restPose.quarter * close;
     }
@@ -6244,7 +6254,7 @@ export class Squirrel {
       pawN: W2(fromWrist(armN, SK.paw)), pawF: W2(fromWrist(armF, SK.paw)),
       tip: W2(fromWrist(armN, tipLength(p.pointN, p.touchN))),
       tipF: W2(fromWrist(armF, tipLength(p.pointF, p.touchF))),
-      chest: W2(addP(R.root, R.spine ? R.spine.point([40 * this.slim, -150 * TORSO / R.sy]) : rotP([(endOn(view) ? 0 : 40) * this.slim, -150 * TORSO], R.lean))), tailTop: W2(addP(R.tailBase, rotP(onTail(PLUME_TOP, tailK(view, this.spec.plume), p), R.tailAngle))),
+      chest: W2(addP(R.root, R.spine ? R.spine.point([(endOn(view) ? 0 : 40) * this.slim, -150 * TORSO / R.sy]) : rotP([(endOn(view) ? 0 : 40) * this.slim, -150 * TORSO], R.lean))), tailTop: W2(addP(R.tailBase, rotP(onTail(PLUME_TOP, tailK(view, this.spec.plume), p), R.tailAngle))),
       shoulderN: W2(R.armN.sh), shoulderF: W2(R.armF.sh), elbowN: W2(R.armN.elbow), elbowF: W2(R.armF.elbow),
       wristN: W2(R.armN.wrist), wristF: W2(R.armF.wrist),
       grip: W2(fromWrist(armN, GRIP)), gripF: W2(fromWrist(armF, GRIP)),
@@ -6291,7 +6301,7 @@ export class Squirrel {
   private sleeveKnots(R: ReturnType<Squirrel['solve']>, A: ArmSolved, k: number, front: boolean) {
     const th = Math.sqrt(k) * (front ? .98 : 1);
     // A reaching arm is broadest where it leaves the ribs (06, 08).
-    const root = front ? lerp(33, 21.4, smootherstep(.12, .6, A.hang)) : SK.rSh;
+    const root = front ? lerp(30, 21.4, smootherstep(.12, .6, A.hang)) : SK.rSh;
     const knots = limbKnots(A.sh, A.elbow, A.wrist, root * th, (front ? frontElbow : SK.rEl) * th, wristRadius(k, front));
     if (front && A.hang > .55) {
       // In a resting pose the forearm turns toward us. The
@@ -6329,7 +6339,7 @@ export class Squirrel {
     // the elbow mask and the forearm on their original marks.
     if (front && !this.spec.gear?.suit && this.parts?.body) {
       const out = A === R.armF ? -1 : 1;
-      const root = addP(R.root, rotP([(53.5 * out + 6 * R.quarter) * this.slim, -225 * R.sy], R.lean));
+      const root = addP(R.chest.root, rotP([(53.5 * out + 6 * R.quarter) * this.slim, -225 * R.sy], R.chest.lean));
       const [sx, sy] = A.sh, [ex, ey] = A.elbow;
       const u = smootherstep(7, 40, sy - root[1]) * smootherstep(-12, 31, ey - sy);
       const upper = Math.hypot(ex - sx, ey - sy);
@@ -6524,9 +6534,9 @@ export class Squirrel {
     // The rear pack and straps are clipped inside their torso.
     // At three-quarter the side pouch narrows as it turns out of sight.
     if (gear?.backpack && (view === 'side' || view === 'front' && R.quarter)) {
-      const pack = spriteSpace(this.parts?.backpack ?? PACK_ART, ...world(R.root), {
+      const pack = spriteSpace(this.parts?.backpack ?? PACK_ART, ...world(endOn(view) ? R.chest.root : R.root), {
         scale, sy: R.sy, sx: face * (endOn(view) ? this.slim * R.quarter : 1),
-        rot: face * (endOn(view) ? R.lean : R.hipRoll),
+        rot: face * (endOn(view) ? R.chest.lean : R.hipRoll),
         bend: endOn(view) ? 0 : face * R.bow,
       });
       for (const loop of PACK_EDGES) out.push(outlinePart('backpack', loop, pack));
@@ -6821,10 +6831,10 @@ export class Squirrel {
           const joint = paintSleeve(c, this.spec.fur, !!g.suit, A, K, front, out, part,
             (front || out > 0) && !g.suit && !g.vest && (back ? P2.back : P2.body) ? view : undefined, R.quarter, R, grip, flatPaw, away, gleam);
           if (!away && front && !g.suit && part !== 2 && P2.front && P2.body) {
-            revealChest(c, this.spec.fur, this.slim, !!g.vest, R, A, K, joint, out);
+            revealChest(c, this.spec.fur, this.slim, !!g.vest, R.chest, A, K, joint, out);
           }
         }, undefined, [this, front, out, part, k, ...A.sh, ...A.elbow, ...A.wrist, A.aPaw, A.hang,
-          R.quarter, ...R.root, R.lean, R.sy, R.bow, !!(front && !g.suit && P2.front), !!P2.body, back, away, grip, flatPaw, gleam?.dx, gleam?.dy, gleam?.tone], part === 2 ? 'visible' : true);
+          R.quarter, ...R.root, R.lean, R.hipRoll, R.sy, R.bow, !!(front && !g.suit && P2.front), !!P2.body, back, away, grip, flatPaw, gleam?.dx, gleam?.dy, gleam?.tone], part === 2 ? 'visible' : true);
         return { arm, x, y, scale };
       }
       return null;
@@ -7013,7 +7023,7 @@ export class Squirrel {
     if (!back && !front && P2.body && P2.earN) {
       const gap = Math.max(0, R.lean - R.tailAngle - .35 * (p.tailBend ?? 0)) * NAPE.h + NAPE.edge * Math.max(0, 1 - 1 / Math.sqrt(curl));
       const kN = (1 - smootherstep(NAPE.open[0], NAPE.open[1], gap)) * smootherstep(0.6, 1, o.alpha ?? 1);
-      if (kN > 0.02) put(P2.upper, addP(R.root, rotP([NAPE.at[0] * this.slim, NAPE.at[1] * R.sy], R.lean)), 0, { scale: (NAPE.r * kN) / 16, counter: false });
+      if (kN > 0.02) put(P2.upper, addP(R.chest.root, rotP([NAPE.at[0] * this.slim, NAPE.at[1] * R.sy], R.chest.lean)), 0, { scale: (NAPE.r * kN) / 16, counter: false });
     }
     const drawTail = () => put(tailArt, R.tailBase, R.tailAngle, { sx: tk / Math.sqrt(curl), sy: tk * curl, rimColor: sil?.tailRim, counter: 'outer', srcRim: 0, bend: p.tailBend }); // The body hides local lights. A backlight sees the plume.
     if (!away) drawTail();
@@ -7068,7 +7078,7 @@ export class Squirrel {
       if (!away && !g.suit && P2.front) breast = page?.chest ?? (turn === 1 ? P2.quarter : P2.front);
       const torso = away ? page?.rear ?? P2.suitBack ?? P2.back : page?.suit ?? P2.suitFront ?? breast;
       const vest = away ? undefined : page?.vest ?? P2.vestFront, straps = away ? undefined : page?.straps ?? P2.straps;
-      if (!away && g.backpack && R.quarter) put(P2.backpack, R.root, R.lean, { sx: this.slim * R.quarter, sy: R.sy, counter: false });
+      if (!away && g.backpack && R.quarter) put(P2.backpack, R.chest.root, R.chest.lean, { sx: this.slim * R.quarter, sy: R.sy, counter: false });
       // A long step towards the lens or rising high on the toes
       // uncovers the tapered shin between the haunch and the heel.
       const show = Math.max(smoothstep(17, 29, p.lift), p.frontSoles ? (p.frontSolesWeight ?? 1) : 0);
@@ -7096,7 +7106,7 @@ export class Squirrel {
       };
       if (away) arms();
       const layers = [torso, vest, straps];
-      for (const a of layers) put(a, R.root, R.lean, { sy: R.sy, counter: false });
+      for (const a of layers) put(a, R.root, R.hipRoll, { sy: R.sy, bend: R.bow, counter: false });
       armCast(layers, farCast);
       armCast(layers, nearCast);
       if (!o.noLegs) {

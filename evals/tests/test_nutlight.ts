@@ -1050,7 +1050,7 @@ for (const slim of [.86, 1.04, 1.22]) {
   const actor = new Squirrel({ ...CAST.amber, slim: slim / 1.04 });
   for (const lean of [-.3, -.16, 0, .16, .3]) {
     const p = { ...POSE.stand, turn: 1, lean };
-    const { root, lean: rot, sy } = actor.solve(p, 'front');
+    const { root, hipRoll: rot, sy } = actor.solve(p, 'front');
     const floor = actor.joints(0, 0, p, front).heelN[1];
     for (const [x, y] of [[0, 11], [54, 5], [76, 2], [97, -4]] as const) {
       assert.ok(root[1] + x * slim * Math.abs(Math.sin(rot)) + y * sy * Math.cos(rot) <= floor);
@@ -1126,7 +1126,7 @@ for (const face of [-1, 1] as const) for (const slope of [-.19, -.07, .13, .19])
     close(Math.tan(r.legN.footA) * face, slope);
     for (const [x, y] of [[0, 11], [54, 5], [76, 2], [97, -4]] as const) {
       for (const side of [-1, 1]) {
-        const a = r.lean, u = x * actor.slim * side, v = y * r.sy;
+        const a = r.hipRoll, u = x * actor.slim * side, v = y * r.sy;
         const X = r.root[0] + u * Math.cos(a) - v * Math.sin(a);
         const Y = r.root[1] + v * Math.cos(a) + u * Math.sin(a);
         assert.ok(Y <= p.grade * X);
@@ -2275,7 +2275,7 @@ if (project) {
     let previous, caught=0;
     rehearse(0,9,(t,check)=>{
       const k=smootherstep(.3,1.17,t)*(1-smootherstep(7.66,8.6,t));
-      const x=face*(132+19*Math.sin(t*3.1)), y=-180+46*Math.sin(t*1.78);
+      const x=face*(130+14*Math.sin(t*3.1+5)), y=-188+46*Math.sin(t*1.78);
       const box=new Solid([x+36*(face-1),y-68.5],[x+36*(face+1),y+68.5]);
       const target=box.surface([face>0?0:1,.5]);
       const p=alive(original,t,12);
@@ -2354,7 +2354,7 @@ if (project) {
         assert.deepEqual(overlaps(parts,[{name:'pin',a:[a,b],r:.3}]),catchPart.map(n=>[n,'pin']));
       };
       test(23,18.6,true);
-      test(35,8.4,false);
+      test(48,12,false);
     }
     // A high, close ledge needs the shoulder to draw back too.
     // Setting down the second hand leaves the near pad exactly in place.
@@ -2493,7 +2493,7 @@ if (project) {
     const k = 1.304, angle = face*.233, joint = id==='F' ? 'tipF' : 'tip';
     const base = {...POSE.stand, lean:.052, reachK:k, reachKF:k};
     const [x,y] = actor.joints(...origin,base,o)['shoulder'+id];
-    const mark = [x+face*102.46*o.scale,y-137.92*o.scale];
+    const mark = [x+face*106.35*o.scale,y-137*o.scale];
     const wall = new Solid([-24,-275],[0,275]);
     const edge = wall.follow(new Attachment(mark,angle+(face>0 ? Math.PI : 0))).surface([1,.5]);
     let prev;
@@ -2780,7 +2780,7 @@ if (project) {
         assert.ok(leg?bottom<-.95:Math.abs(bottom)<1e-5,part.name+' on slope: '+bottom);
       }
     }
-    const wall=new Solid([face*139-3,-126],[face*139+3,-109]);
+    const wall=new Solid([face*115-3,-126],[face*115+3,-109]);
     assert.ok(wall.crossings(parts).includes('body'));
     // Move a partly extended arm over its reach limit at a constant
     // speed. A hard stop makes the elbow kick on the way back.
@@ -3359,7 +3359,7 @@ if (project) {
     if (i === 0) {
       // A successful IK solve alone is insufficient. Move the prop too
       // close. A cut into the muzzle first, then into the cheek.
-      box.position.lerp(base,.16);
+      box.position.lerp(base,.188);
       box.position.y = base.y + .72;
       solid.follow(box);
       const q = pin(actor,[0,0],p,card.local(solid.at(0,.57)));
