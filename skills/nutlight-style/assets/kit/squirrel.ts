@@ -481,8 +481,22 @@ function supportX(p: SqPose, near: boolean, offset: number, d: number) {
 }
 /** How much of a lean the hips take. The spine bends for the rest, so the rump stays over the feet, the shoulders
  * lead and the neck still arrives where a stiff body would have carried it. Seated, the hips hardly roll at all. */
-const hipLean = (p: Pick<SqPose, 'seat'>, lean: number) => (p.seat ? .18 : .5) * lean;
-const spineBend = (p: Pick<SqPose, 'seat'>, lean: number) => p.seat ? softLimit(1.97 * lean, 1.13, .73) : softLimit(1.24 * lean, .82, .7);
+const hipLean = (p: Seated, lean: number) => lerp(.5, .18, sitting(p)) * lean;
+const spineBend = (p: Seated, lean: number) => {
+  const s = sitting(p);
+  return (s && s * softLimit(1.97 * lean, 1.13, .73)) + (s < 1 ? (1 - s) * softLimit(1.24 * lean, .82, .7) : 0);
+};
+type Seated = Pick<SqPose, 'seat' | 'lift'>;
+/** how far a pose sits, by its lift (1 up to 5 u, none from 12) or because it is on a seat */
+const sitting = (p: Seated) => p.seat ? 1 : 1 - smootherstep(5, 12, p.lift);
+/** how far a sitting body's base is below its seat point (a chair painted round the hip takes it into the cushion) */
+const SIT_BASE = 14;
+/** Sitting with no floor under it, the feet rest level with the body's own base, the more a thigh swings forward the
+ * further out: a plant, from the standing heel. */
+const seatPlant = (p: SqPose, near: boolean): Pt => {
+  const th = near ? p.thighN : p.thighF, rest = near ? BASE_POSE.thighN : BASE_POSE.thighF;
+  return [p.dx + .5 * (heelFrom(-.6 * th)[0] - heelFrom(-.6 * rest)[0]), p.dy + SIT_BASE - (near ? p.stepN : p.stepF)];
+};
 /** The same from the front, where a lean is a shift of the chest over haunches that stay put. */
 const FRONT_HIPS = .4;
 /** where pose p's own leg leaves its heel, as a plant (from the standing heel): a foot planted there has not moved */
@@ -490,7 +504,8 @@ const heelOff = (p: SqPose, near: boolean): Pt => {
   const h = near ? SK.hipN : SK.hipF, roll = hipLean(p, p.lean), x = h[0] * BODY_W, y = h[1] * p.sy, c = Math.cos(roll), s = Math.sin(roll);
   const r = heelFrom((p.seat ? p.lean : roll) - 0.6 * (near ? p.thighN : p.thighF)), r0 = restHeel(near, BODY_W);
   const d = -p.lift + x * s + y * c + r[1] - r0[1];
-  return [supportX(p, near, p.dx + x * c - y * s + r[0] - r0[0], d), p.dy + standOn(d, p.lift) - (near ? p.stepN : p.stepF)];
+  const own: Pt = [supportX(p, near, p.dx + x * c - y * s + r[0] - r0[0], d), p.dy + standOn(d, p.lift) - (near ? p.stepN : p.stepF)];
+  return p.seat ? own : lerpP(own, seatPlant(p, near), sitting(p));
 };
 /** Lean from the hips with the soles where they are. The neck gives
  * most of it back, so the face stays on what it was looking at. */
@@ -5409,7 +5424,9 @@ function floorRise(p: SqPose, slim: number, lean: number) {
   const sn = (si-g*co)*slim, cs = (co+g*si)*p.sy;
   const bottom = Math.max(-78*sn+6*cs*TORSO, -61.75*sn+11.82*cs*TORSO, -40*sn+14*cs*TORSO,
     22*sn+13*cs*TORSO, 45.19*sn+10.88*cs*TORSO, 64*sn+6*cs*TORSO, 83*sn-6*cs*TORSO) + SKF.footN[1]*(1-TORSO)*cs;
-  return smootherstep(6,14,p.lift) * roundedFloor(bottom+1.5-p.lift,0,1.1);
+  // (sitting, its base keeps to the level it has upright)
+  const stands = smootherstep(6,14,p.lift);
+  return stands * roundedFloor(bottom+1.5-p.lift,0,1.1) + (1-stands) * roundedFloor(bottom-SIT_BASE,0,1.1);
 }
 /** The side turn meets the front turn at 42 degrees with the same speed
  * on either side. The three common views can reuse the projected anchors. */
@@ -5940,8 +5957,9 @@ export class Squirrel {
         // (a leg that hangs from its thigh's angle, near the ground: it stands on it, standOn(), giving as a planted
         // one does)
         const own = addP(hip, heelFrom(a)), r0 = restHeel(near, this.slim), d = own[1] - r0[1] - p.dy, on = standOn(d, p.lift);
-        const x = own[0] - r0[0], u = supportX(p, near, x, d);
-        if (on !== d || u !== x) [a, k] = legTo(near, this.slim, [u, on + p.dy], hip);
+        const x = own[0] - r0[0], u = supportX(p, near, x, d), sits = p.seat ? 0 : sitting(p);
+        if (sits) [a, k] = legTo(near, this.slim, lerpP([u, on + p.dy], addP(seatPlant(p, near), [0, step]), sits), hip);
+        else if (on !== d || u !== x) [a, k] = legTo(near, this.slim, [u, on + p.dy], hip);
       }
       const heel = addP(hip, heelFrom(a, k));
       if (!to) heel[1] -= step;
@@ -6571,7 +6589,7 @@ export class Squirrel {
     const angle = lean + THIGH_REST.a + lerp(THIGH_TURN[0], THIGH_TURN[1], smootherstep(-.2, .2, sw)) * sw;
     // The broad rear of the leg settles on the same floor as the
     // sole. Let it roll through on a step or a hanging leg.
-    const plant = p.seat ? 1 : smootherstep(6,14,p.lift) * smootherstep(-42,-18,L.heel[1]-p.dy);
+    const plant = p.seat ? 1 : Math.max(sitting(p), smootherstep(6,14,p.lift) * smootherstep(-42,-18,L.heel[1]-p.dy));
     const grade = p.grade ?? 0;
     const th = lerp(angle, roundedFloor(angle, THIGH_REST.a + Math.atan(grade), .035), plant);
     const q = rotP(SK.heel, th);
@@ -7193,7 +7211,7 @@ export class Squirrel {
       const slope = (p.grade ?? 0) * face;
       const co = { depth: o.depth, haze: o.haze, screen: o.screen, clip: o.clip, rot: Math.atan(slope) };
       if (air > 0.01) {
-        const ground = y + (back && !p.seat ? 13 * R.sy + R.root[1] : 0) * s;
+        const ground = y + (p.seat || front ? 0 : back ? 13 * R.sy + R.root[1] : SIT_BASE * sitting(p)) * s;
         if (!p.treads) st.contact(cx - face * 6 * s, ground + (cx - face * 6 * s - x) * slope + 3 * s, (front ? 290 : 250) * s * this.slim * w, 30 * s * w, { ...co, alpha: 0.6 * kC * air });
         if (!p.treads) st.contact(cx + face * 8 * s, ground + (cx + face * 8 * s - x) * slope + 2 * s, (front ? 200 : 160) * s * this.slim * w, 13 * s * w, { ...co, alpha: 0.75 * kC * air });
         // and its core: tight and dark under the soles and the haunch (its upper edge the figure's own base, its lower

@@ -25,11 +25,8 @@ export function rgrad(c: C2, x: number, y: number, r: number, stops: [number, st
 }
 
 // ------------------------------------------------------------------------------------------------------------
-// Foliage (the references: plants frame the shot and step back in planes). Near the camera, heads of big broad
-// leaves from one root (long blades on request), most of them plain and dark, about one in four a step lighter in
-// two flat tones split along its fold. In the middle distance a bush is one mass of clumps edged with small leaf
-// tips of mixed size, with clusters of lit leaves along its top. Behind them the pines are saw-toothed firs with a lit
-// side, a dark side and a stem.
+// Single leaves, and what is built of them one by one (vines, meadows, flowers, pots). The banks of shrubs and the
+// plants near the camera are in shrubs.ts, everything farther off in nature.ts.
 // ------------------------------------------------------------------------------------------------------------
 /** A step deeper: a colour's own shade (a multiply, so it holds under any rig). */
 const deepen = (col: string, k: number) => mixs(col, '#000000', k);
@@ -53,16 +50,6 @@ function leafInto(p: Pick<Path2D, 'moveTo' | 'bezierCurveTo' | 'closePath'>, len
   p.moveTo(ox, oy);
   p.bezierCurveTo(ox + wid * 1.08 + b * 0.6, oy - len * 0.16, ox + tx + b, oy - ty, ox, oy - len);
   p.bezierCurveTo(ox - tx + b, oy - ty, ox - wid * 1.08 + b * 0.6, oy - len * 0.16, ox, oy);
-  p.closePath();
-}
-/** Add a leaf's outline to `p`, turned: its stalk at (x, y), its tip `len` away in the direction `a` (rad; 0 is +x);
- * `tip` as leafInto's. Wound as an arc or an ellipse is, so a path of leaves and round forms fills as their union. */
-function leafToward(p: Path2D, x: number, y: number, a: number, len: number, wid: number, tip = 0, bow = 0) {
-  const ux = Math.cos(a), uy = Math.sin(a), tx = wid * (0.86 - 0.32 * tip), ty = len * (0.74 + 0.23 * tip), s = wid * 1.08, f = len * 0.16;
-  const b = -bow * wid * .5;
-  p.moveTo(x, y);
-  p.bezierCurveTo(x + ux * f + uy * (s + b * .6), y + uy * f - ux * (s + b * .6), x + ux * ty + uy * (tx + b), y + uy * ty - ux * (tx + b), x + ux * len, y + uy * len);
-  p.bezierCurveTo(x + ux * ty - uy * (tx - b), y + uy * ty + ux * (tx - b), x + ux * f - uy * (s - b * .6), y + uy * f + ux * (s - b * .6), x, y);
   p.closePath();
 }
 /** A leaf's outline: base at (0, 0), tip at (0, −len), half-width about 0.78 × wid (a broad leaf is wid ≈ len / 3, a
@@ -192,212 +179,6 @@ export function paintVine(c: C2, R: Rig, path: Path, o: {
 }
 
 interface ClumpTones { fill: string | CanvasGradient; base: string; deep: string; mid: string; lit: string; rim?: string }
-/**
- * A plant near the camera: a fan of leaves from one root at (x, y), the tallest `len` long. Broad leaves with round
- * tips (the references' corner plants: wide enough to overlap their neighbours into one closed head), or with `blade`
- * long arcing blades; the outer ones lean out and droop, every other one stands behind and is a step lighter. Most
- * are plain and dark; about one in four of those not turned from the light (lx, ly) is a step lighter, in two flat
- * tones split along the fold, and with a rim colour (`T.rim`) a few of these carry it on an edge. `lk` 0..1 dims
- * the light. A leaf is shortened to stay inside (3..w−3, 3..), so the art's sides and top cut none (its foot may:
- * the root can sit below the art).
- */
-function paintFan(c: C2, rnd: () => number, x: number, y: number, len: number, blade: boolean, T: ClumpTones, lx: number, ly: number, lk: number, w: number) {
-  const n = blade ? 5 + Math.floor(rnd() * 5) : 7 + Math.floor(rnd() * 3), spread = ((blade ? 116 : 138) + 26 * rnd()) * (Math.PI / 180), tilt = (rnd() - 0.5) * 0.3, mid = n >> 1;
-  const list: { a: number; l: number; wid: number; bow: number; pick: number; face: number; back: boolean }[] = [];
-  for (let i = 0; i < n; i++) {
-    const u = n > 1 ? i / (n - 1) - 0.5 : 0, a = tilt + u * spread + (rnd() - 0.5) * 0.16, k = blade ? 0.12 + 0.05 * rnd() : 0.25 + 0.05 * rnd();
-    let l = len * (i === mid ? 1 : blade ? 0.5 + 0.5 * rnd() : 0.82 + 0.18 * rnd()) * (1 - (blade ? 0.3 : 0.22) * Math.abs(u));
-    const sn = Math.sin(a), cs = Math.cos(a), m = l * k * 1.8 + 3;
-    if (sn > 0.05) l = Math.min(l, (w - m - x) / sn); else if (sn < -0.05) l = Math.min(l, (x - m) / -sn);
-    if (cs > 0.05) l = Math.min(l, (y - 3) / cs);
-    const bow = -Math.sign(a || 1) * (blade ? 1 + 1.5 * rnd() : 0.3 + 0.6 * rnd()) * Math.min(1, 0.3 + Math.abs(a) * 1.3), pick = rnd();
-    if (l > len * 0.28) list.push({ a, l, wid: l * k, bow, pick, face: sn * lx - cs * ly, back: i % 2 === 0 });
-  }
-  list.sort((p, q) => (p.back ? 0 : 1) - (q.back ? 0 : 1) || q.l - p.l);
-  for (const f of list) {
-    const col = f.back ? mixs(T.base, T.mid, .69) : T.base, tip = blade ? 0 : .42 + .55 * f.pick;
-    if (f.pick > .63 && f.face > -.25 && lk > 0.05) paintLeaf(c, x, y, f.l, f.wid, f.a, mixs(col, T.mid, 0.5), { bow: f.bow, tip, lit: T.lit, light: [lx, ly], litA: 0.35 + 0.65 * lk, edge: T.rim && f.pick > 0.86 && !f.back ? css(T.rim, 0.3 + 0.7 * lk) : undefined, rib: blade ? null : T.deep, edgeW: Math.min(.17, .05 + 1.61 / Math.max(f.wid, 1)) });
-    else paintLeaf(c, x, y, f.l, f.wid, f.a, col, { bow: f.bow, tip });
-  }
-}
-/**
- * A sprig: `n` broad leaves fanned from one point (x, y) over `arc` (rad) around the direction `dir` (rad; 0 is +x),
- * within `len` of the base. At this distance the leaflets are small flat patches.
- * Turn the light without changing the silhouette or which one is on top.
- */
-function paintSprig(c: C2, rnd: () => number, x: number, y: number, len: number, dir: number, arc: number, n: number, T: ClumpTones, lx: number, ly: number, lit: number) {
-  const list: { a: number; l: number; wid: number; bow: number; face: number; pick: number }[] = [];
-  for (let i = 0; i < n; i++) {
-    const a = dir + ((i + 0.5) / n - 0.5) * arc + (rnd() - 0.5) * 0.26, l = len * (0.72 + 0.28 * rnd());
-    list.push({ a, l, wid: l * (0.36 + 0.06 * rnd()), bow: (rnd() - 0.5) * 0.9, face: Math.cos(a) * lx + Math.sin(a) * ly, pick: rnd() });
-  }
-  list.sort((p, q) => p.l - q.l);
-  const dx = Math.cos(dir), dy = Math.sin(dir), stem = len * .59;
-  c.strokeStyle = T.mid; c.lineWidth = Math.max(1, len * .063);
-  c.beginPath(); c.moveTo(x - dx * len * .18, y - dy * len * .18);
-  c.lineTo(x + dx * stem, y + dy * stem); c.stroke();
-  const dark = mixs(T.base, T.deep, .52);
-  for (const [i, f] of list.entries()) {
-    // Broad leaflets leave alternate nodes along a shared stem.
-    const node = stem * (1 - Math.abs(f.a - dir) / arc * 1.66);
-    const px = x + dx * node, py = y + dy * node;
-    const l = f.l * (.44 + .34 * (1 - node / stem));
-    const w = (f.wid / f.l) * l;
-    const p = new Path2D();
-    leafToward(p, px, py, f.a, l, w, .63, f.bow);
-    const hit = clamp((f.face + .72) * lit * (1.41 - f.pick));
-    c.fillStyle = mixs(i % 2 ? T.base : dark, f.pick < .09 && T.rim ? mixs(T.lit, T.rim, .21) : T.lit, hit);
-    c.fill(p);
-  }
-}
-/**
- * One clump of a bush: a dome whose outline is a dozen or more small broad leaves of mixed size, their tips out (the
- * outline is leaf tips, never round lobes: those read as cloud), in flat tones: the body, sunk a step deeper on the
- * side away from the light, one leaf in three a near step lighter, and on the side of the light (lx, ly) clusters of
- * lit leaves, the outline's own among them. `lk` 0..1 is how much of the light it takes (a clump deep in the bank
- * takes little). `sprigs`: a few small leaves break its outline (the nearest bank), none of them leaving
- * (3..w−3, 3..h).
- */
-function paintScallop(c: C2, rnd: () => number, b: { x: number; y: number; r: number }, T: ClumpTones, lx: number, ly: number, lk: number, sprigs: boolean, w: number, h: number) {
-  const r = b.r, S = new Path2D(), nl = 12 + Math.floor(rnd() * 8), ph = rnd() * TAU, rim: { x: number; y: number; r: number; a: number; leaf: [number, number, number, number, number] }[] = [];
-  S.ellipse(b.x, b.y + r * 0.1, r * 0.84, r * 0.8, 0, 0, TAU);
-  for (let i = 0; i < nl; i++) {
-    const a = -Math.PI / 2 + ((i + 0.5) / nl - 0.5) * 4.3 + (rnd() - 0.5) * 0.18, lr = r * (0.12 + 0.24 * Math.pow(rnd(), 1.5));
-    const D = r * (0.88 + 0.12 * Math.sin(a * 2.3 + ph)) - lr * 0.6, x = b.x + Math.cos(a) * D, y = b.y + Math.sin(a) * D * 0.92;
-    // (a leaf at each place round the dome, pointing out along `la`: its tip breaks the outline, its body lies in the dome)
-    const la = a + (rnd() - 0.5) * 0.9, ll = lr * 3, leaf: [number, number, number, number, number] = [x + Math.cos(a) * lr - Math.cos(la) * ll, y + (Math.sin(a) * lr - Math.sin(la) * ll) * 0.92, la, ll, lr * 1.05];
-    leafToward(S, ...leaf, 0.45); rim.push({ x, y, r: lr, a, leaf });
-  }
-  c.fillStyle = T.fill; c.fill(S);
-  c.save();
-  keepAlpha(c);
-  fillLess(c, S, ell(b.x + lx * r * 0.24, b.y + ly * r * 0.4, r * 1.1, r * 1.04), css(T.deep, 0.55));
-  // (in the shade a clump is still leaves: one in three of its outline's a near step lighter, so the bank's foot and
-  // its heart are leaves in two close values and not one flat dark)
-  { const Q = new Path2D(); for (const [i, l] of rim.entries()) if (i % 3 === 0) leafToward(Q, ...l.leaf, 0.45); c.fillStyle = css(T.mid, 0.24); c.fill(Q); }
-  if (lk > 0.4) { // (a clump that takes little light keeps dark: two or three lit patches would be scraps)
-    c.save(); c.clip(S);
-    // the lit clusters: the outline's own leaves on the crest that faces the light, whole (so the light's outer edge
-    // is the clump's leaves, with no dark line left along it), and a row of leaves inside them, a gap or two left in
-    // each; then dark leaves laid back over the light's inner edge, so every edge of the light is a leaf's and it
-    // breaks into two or three clusters
-    const la = Math.atan2(ly, lx), half = 0.45 + 0.8 * lk, at = (a: number, q: number): Pt => [b.x + Math.cos(a) * q * r, b.y + Math.sin(a) * q * r * 0.92];
-    const na = Math.max(3, Math.round(half * 5.5)), g0 = 1 + Math.floor(rnd() * (na - 2)), g1 = na > 5 ? (g0 + 2 + Math.floor(rnd() * (na - 4))) % na : -1;
-    c.fillStyle = lgrad(c, b.x, b.y, b.x + lx * r, b.y + ly * r, [
-      [0, T.base], [.48, mixs(T.mid, T.lit, .37 * lk)], [1, mixs(T.mid, T.lit, lk)],
-    ]);
-    const LP = new Path2D();
-    for (const [i, l] of rim.entries()) if (Math.abs(Math.atan2(Math.sin(l.a - la), Math.cos(l.a - la))) < half && (i + g0) % 5 !== 0) leafToward(LP, ...l.leaf, 0.45);
-    for (const q0 of [0.56 + 0.1 * (1 - lk)]) for (let i = 0; i < na; i++) {
-      if (i === g0 || i === g1) continue;
-      const an = la + ((i + 0.5) / na - 0.5) * 2 * half + (rnd() - 0.5) * 0.16, [x, y] = at(an, q0 + (rnd() - 0.5) * 0.1), pr = r * (0.14 + 0.12 * rnd());
-      const ta = an + (rnd() - 0.5) * 1.1, tl = pr * 2.9;
-      leafToward(LP, x - Math.cos(ta) * tl * 0.55, y - Math.sin(ta) * tl * 0.55, ta, tl, pr * 1.0, 0.45);
-    }
-    c.fill(LP);
-    c.fillStyle = T.fill;
-    const veil = new Path2D();
-    for (let i = 0; i < na; i++) {
-      const an = la + ((i + .5) / na - .5) * 2.2 * half + (rnd() - .5) * .2;
-      const [x, y] = at(an, .28 + .1 * (1 - lk) + .08 * rnd()), pr = r * (.15 + .1 * rnd());
-      const ta = an + (rnd() - .5) * 1.1, tl = pr * 2.9;
-      leafToward(veil, x - Math.cos(ta) * tl * .55, y - Math.sin(ta) * tl * .55, ta, tl, pr, .45);
-    }
-    c.fill(veil);
-    c.restore();
-  }
-  c.restore();
-  if (sprigs) for (const [i, l] of rim.entries()) {
-    const len = Math.min(r * 0.3, 44);
-    if (i % 3 !== 1 || Math.sin(l.a) > 0.1 || l.x < len + 3 || l.x > w - len - 3 || l.y < len + 3 || l.y > h - len) continue;
-    paintSprig(c, rnd, l.x, l.y, len, l.a, 2.2, 3 + Math.floor(rnd() * 3), T, lx, ly, lk * clamp(0.3 + Math.cos(l.a) * lx + Math.sin(l.a) * ly));
-  }
-}
-export interface BushOpts { base: string; lit: string; edge?: string; seed?: number; n?: number; r?: [number, number]; light?: Pt; litK?: number; leaves?: boolean; blades?: number }
-/**
- * A bank of bushes filling (0..w, 0..h) from the bottom up, its top an uneven line near y = top, its two ends
- * sinking to the ground. With clumps up to the size of the default (`r`, radii in px) it is the middle distance: one
- * dark mass of leafy clumps (each a dome edged with leaf tips), deeper toward its heart and its foot, clusters of lit
- * leaves (`lit`) on the clumps along its top on the side of `light`. With big clumps (`r` reaching 100 px or more) it is the plants near the camera that
- * frame a shot: every clump a dark heart under a head of big broad leaves with round tips, closed into one mass, most
- * of them plain and dark, about one in four a step lighter, and with `edge` (the scene's warm light, for plants
- * beside a lamp) a few carrying it on their rim. `blades` (0..1, default 0) turns that share of the near clumps into
- * fans of long arcing blades. `leaves`: true puts small sprigs of leaves on a middle-distance bank's outline (the
- * nearest of several banks); false keeps even a near bank a mass of clumps.
- */
-export function paintBushes(c: C2, w: number, h: number, top: number, o: BushOpts) {
-  const rnd = mulberry32(o.seed ?? 1), n = o.n ?? Math.ceil(w / 60), [r0, r1] = o.r ?? [40, 90], L = o.light ?? [0.3, -1];
-  const lm = Math.hypot(L[0], L[1]) || 1, lx = L[0] / lm, ly = L[1] / lm;
-  const blobs: { x: number; y: number; r: number }[] = [];
-  for (let i = 0; i < n; i++) {
-    const x = (i + 0.5) / n * w + (rnd() - 0.5) * (w / n) * 0.8, r = lerp(r0, r1, rnd());
-    blobs.push({ x, y: top + r * 0.55 + rnd() * (h - top) * 0.25, r });
-  }
-  for (let i = 0; i < n * 0.6; i++) blobs.push({ x: r1 + rnd() * (w - 2 * r1), y: top + (h - top) * (0.3 + 0.7 * rnd()), r: lerp(r0, r1, rnd()) * 1.2 });
-  // the ends taper (no hard edge where the art stops): clumps sink toward both sides
-  const end = (x: number) => clamp(Math.min(x, w - x) / (w * 0.18));
-  const litK = clamp(o.litK ?? 1), deep = deepen(o.base, 0.42), near = r1 >= 100 && (o.leaves ?? true), span = h - top;
-  for (const b of blobs) {
-    const e = end(b.x);
-    if (e < 1) { b.y += (1 - e) * span * .6; b.r *= .6 + .4 * e; }
-    b.r = Math.min(b.r, Math.max(1, (w - 2) / 2.32));
-    b.x = clamp(b.x, b.r * 1.16 + 1, w - b.r * 1.16 - 1);
-    // The longest upright leaf reaches a little past the dome.
-    if (!near) b.y = Math.max(b.y, 1.145 * b.r + 3);
-  }
-  // the back clumps first (higher on the bank = farther), so the near ones overlap them
-  blobs.sort((a, b) => a.y - a.r * 0.3 - (b.y - b.r * 0.3));
-  // Vary the colours under a new light. Keep the shape and number of
-  // clusters independent of its strength so later leaves stay put.
-  const rim = mixs(o.base, o.edge ?? o.lit, litK);
-  const T: ClumpTones = { fill: lgrad(c, 0, top, 0, h, [[0, o.base], [0.55, mixs(o.base, deep, 0.6)], [1, deep]]), base: o.base, deep, mid: mixs(o.base, o.lit, 0.2 * litK), lit: mixs(o.base, o.lit, Math.min(1, (near ? 0.42 : 0.7) * litK)), rim: o.edge ? rim : undefined };
-  // (nothing passes the art's foot or its sides: a clump low in the bank is cut by the foot, as the body is)
-  c.save(); c.beginPath(); c.rect(0, 0, w, h); c.clip();
-  c.fillStyle = T.fill;
-  // the dark mass under the clumps, its two ends rounded down to the ground
-  const sh = h - span * 0.3, body = new Path2D(); body.moveTo(0, h); body.quadraticCurveTo(w * 0.012, sh + span * 0.14, w * 0.07, sh - span * 0.08);
-  body.bezierCurveTo(w * 0.16, top + r1 * 0.6, w * 0.84, top + r1 * 0.6, w * 0.93, sh - span * 0.08); body.quadraticCurveTo(w * 0.988, sh + span * 0.14, w, h); body.closePath();
-  // Join the high clumps to the bank even when the caller asks for
-  // only a handful of small heads on a deep strip.
-  for (const b of blobs) {
-    if (b.y >= sh) continue;
-    const x = b.x, y = b.y, r = b.r;
-    const dx = .23 * (w * .5 - x);
-    if (x > 1.64 * r + 2 && x < w - 1.64 * r - 2) for (let i = 0; i < 3; i++) {
-      const side = i % 2 ? -.17 : .14, cy = y + r * (.75 + i * .52);
-      if (cy > h) break;
-      const u = clamp((cy - y) / (h - y));
-      const xc = x + dx*u + r*side, size = r * (.629 + i * .14);
-      body.moveTo(xc + size, cy); body.ellipse(xc, cy, size, r * .656, 0, 0, TAU);
-      for (const sign of [-1, 1])
-        leafToward(body, xc, cy, -Math.PI/2 + sign*(.876 + .24 * i), size*1.295, size*.35, .92, sign*.62);
-    }
-    body.moveTo(x + r * .36, y + r * .27);
-    body.quadraticCurveTo(x + r*.533, (y+h)*.5, x + dx + r*.61, h);
-    body.lineTo(x + dx - r*.61, h);
-    body.quadraticCurveTo(x - r*.533, (y+h)*.5, x - r * .36, y + r * .27);
-    body.closePath();
-  }
-  c.fill(body);
-  if (near) {
-    // near the camera every clump is a dark heart under a head of big leaves rooted low in it, its tallest leaf
-    // past the clump's top; the clumps low in the bank (the nearest) lie over the others and are the darkest and
-    // plainest
-    const blades = o.blades ?? 0, heart = css(deep, 0.92);
-    for (const b of blobs) {
-      const lk = (1 - 0.75 * smootherstep(0.1, 0.7, clamp((b.y - b.r * 0.4 - top) / Math.max(1, span)))) * (0.45 + 0.55 * end(b.x)), blade = rnd() < blades;
-      c.fillStyle = heart; c.fill(ell(b.x, b.y + b.r * 0.42, b.r * 0.62, b.r * 0.6));
-      paintFan(c, rnd, b.x, b.y + b.r * (blade ? 0.78 : 0.6), b.r * (blade ? 1.95 : 1.92) * (0.95 + 0.1 * rnd()), blade, T, lx, ly, lk, w);
-    }
-  } else {
-    for (const b of blobs) {
-      const lk = 1 - .8 * smootherstep(.15, .8, clamp((b.y - b.r * .4 - top) / Math.max(1, span)));
-      paintScallop(c, rnd, b, T, lx, ly, lk, o.leaves ?? false, w, h);
-    }
-  }
-  c.restore();
-}
-
 /**
  * A strip of meadow (reference 07: a slope of long grass with daisies in it), growing up from the bottom of
  * (0..w, 0..h). A solid body fills it to about half its height (`body`, 0..1 of h: lower for a strip that stands in
@@ -1815,21 +1596,74 @@ export interface TubeOpts extends DrawOpts {
   s0?: number; s1?: number;
   /** the glow's strength (1; 0.6 for conduits in the second plane, so the lit room stays the brightest thing) */
   glow?: number;
-  /** the references' segmented light (the city's conduits): a cyan glow band with a warm-white rail in it (reference 05's lit
-   * tracks), the couplings as clamps, the packets as short trains of cyan and golden squares.
+  /** the data road (reference 05): a bundle of fine streams of light, warm ones with cyan ones among them, that
+   * flow along the path in long runs round an unbroken core, gathered where it leaves and where it arrives, and golden and cyan plates riding
+   * above. It runs at the packets' speed (negative: the other way). Lay it over a deck (vista.ts's bakeTrack) in a city
+   * or let it hang in the air on its way out of a machine. `width` is about half of the bundle's.
    * With 'rail' run lit cars on two tracks. Draw the path left to right to carry them above.
    * Negative speed sends them back on the same side. */
   segments?: boolean | 'rail';
-  /** Squares per packet. Default 3 for true, otherwise 1. */
+  /** A data road's width along the path, a share of `width` at each fraction of its length: the same function as its deck's. */
+  scale?: (u: number) => number;
+  /** Squares per packet, a short train when more than 1 (the default). */
   convoy?: number;
 }
 /** One data packet (reference 05): a glowing SQUARE with a bright core, turned along its path. */
 export function drawPacket(st: Stage, R: Rig, x: number, y: number, sz: number, col: Col, k: number, o: DrawOpts & { rot?: number; glow?: number; lands?: number } = {}) {
   if (k <= 0) return;
-  const g = o.glow ?? 1;
+  const g = o.glow ?? 1, light = typeof col === 'string' ? col : R.c.packet, on = { ...o, rot: o.rot };
   st.glow(x, y, sz * 2.1, col, { ...o, gain: 0.36 * k * g, k: 3 });
-  st.rect(x, y, sz, sz, col, { ...o, rot: o.rot, r: sz * 0.14, gain: GLOW3.packet * k * (0.7 + 0.3 * g) });
-  st.rect(x, y, sz * 0.46, sz * 0.46, mixs(typeof col === 'string' ? col : R.c.packet, R.c.code4, 0.6), { ...o, rot: o.rot, r: sz * 0.08, gain: GLOW3.packet * 1.15 * k, alpha: (o.alpha ?? 1) * 0.85 });
+  // the plate keeps its colour, a step deeper at its edge, and the light is the window in it
+  st.rect(x, y, sz, sz, mixs(light, R.c.rackGroove, 0.22), { ...on, r: sz * 0.12, gain: 1.05 * k });
+  st.rect(x, y, sz * 0.9, sz * 0.9, col, { ...on, r: sz * 0.09, gain: (1.12 + 0.2 * g) * k });
+  st.rect(x, y, sz * 0.5, sz * 0.5, mixs(light, R.c.code4, 0.7), { ...on, r: sz * 0.05, gain: GLOW3.packet * k * (0.72 + 0.28 * g) });
+}
+/** The streams of a data road: where each runs across the bundle, how thick, its colour, its pace, and the length of its
+ * runs with the share of each that is lit. The two at its core never break (a share of 1): the light swells along them. */
+const STREAMS = [
+  [-0.56, 0.085, 'cool', 1, 17, 0.86], [-0.24, 0.07, 'deep', 0.84, 10, 0.7], [-0.06, 0.15, 'warm', 1.12, 15, 1],
+  [0.16, 0.06, 'cool', 1.34, 12, 0.42], [0.31, 0.125, 'warm', 0.92, 12, 1], [0.55, 0.06, 'deep', 1.05, 9, 0.56],
+] as const;
+function dataRoad(st: Stage, R: Rig, path: Path, t: number, o: TubeOpts, k: number, s0: number, s1: number, lit: DrawOpts) {
+  const w = o.width ?? 14, W = 2.2 * w, gl = o.glow ?? 1, P = o.packets, seed = P?.seed ?? 1, len = path.len, pace = P?.speed || 6 * w;
+  const wide = (s: number) => o.scale?.(s / len) ?? 1;
+  // gathered at both ends, as if it left through a port
+  const across = (s: number) => wide(s) * W * (0.24 + 0.76 * smootherstep(0, 4.5 * W, Math.min(s, len - s)));
+  const at = (s: number, off: number) => { const q = path.at(s), m = off * across(s); return { x: q.x - Math.sin(q.angle) * m, y: q.y + Math.cos(q.angle) * m, angle: q.angle }; };
+  const ink = { warm: mixs(R.c.packet, R.c.code4, 0.45), deep: mixs(R.c.packet, R.c.led, 0.6), cool: R.c.conduitGlow };
+  const power = { warm: 1.9, deep: 1.3, cool: 1.6 }, on = k * (0.7 + 0.3 * gl), step = Math.max(5, 0.5 * w);
+  if (gl > 0.02) for (let s = s0 + W * 0.3; s < s1; s += W * 0.6 * Math.max(0.3, wide(s))) {
+    const q = path.at(s), r = wide(s) * W * 1.35;
+    st.glow(q.x, q.y, r, mixs(R.c.packet, R.c.conduitGlow, 0.42), { ...lit, gain: 0.06 * k * gl, k: 2.2 });
+  }
+  STREAMS.forEach(([off, thick, tone, quick, long, share], i) => {
+    const run = long * W * 0.5, v = pace * quick, start = t * v + run * hash(seed, i, 41);
+    const glint = (g: number) => {
+      if (g <= s0 || g >= s1) return;
+      const q = at(g, off), r = wide(g) * W * 0.075;
+      st.glow(q.x, q.y, r * 5, ink.warm, { ...lit, gain: 0.5 * on }); st.disc(q.x, q.y, r, R.c.code4, { ...lit, gain: 2.5 * on, add: 0.4 });
+    };
+    if (share === 1) {
+      const m = Math.max(1, Math.ceil((s1 - s0) / step));
+      st.line(Array.from({ length: m + 1 }, (_, j) => {
+        const s = lerp(s0, s1, j / m), swell = 0.5 + 0.5 * Math.cos((TAU * (s - start)) / run);
+        return { ...at(s, off), a: 0.52 + 0.48 * swell, w: wide(s) * (0.6 + 0.4 * swell) };
+      }), thick * W, ink[tone], { ...lit, gain: power[tone] * on, add: 0.35, feather: thick * W * 0.22 });
+      for (let n = Math.ceil((s0 - start) / run); n * run + start < s1; n++) glint(n * run + start);
+      return;
+    }
+    for (let n = Math.floor((s0 - start) / run) - 1; n * run + start < s1; n++) {
+      // each run keeps its own length all the way along
+      const a = n * run + start, l = run * share * (0.72 + 0.28 * hash(seed, i, n, 42)), b = a + l, u = Math.max(a, s0), e = Math.min(b, s1);
+      if (e - u < 1) continue;
+      const pts: { x: number; y: number; a: number; w: number }[] = [], m = Math.max(1, Math.ceil((e - u) / step)), tip = Math.min(l * 0.4, W * 0.9);
+      for (let j = 0; j <= m; j++) {
+        const s = lerp(u, e, j / m), f = clamp(Math.min(s - a, b - s) / tip);
+        pts.push({ ...at(s, off), a: 0.25 + 0.75 * f, w: wide(s) * (0.4 + 0.6 * f) });
+      }
+      st.line(pts, thick * W, ink[tone], { ...lit, gain: power[tone] * on, add: 0.35, feather: thick * W * 0.22 });
+    }
+  });
 }
 /** A glowing data conduit along a path (reference 05): a dark translucent tube, a luminous core, couplings,
  * square packets; a tight halo of its colour on what it lies on, about its own width to each side. Far away (`depth`)
@@ -1844,9 +1678,10 @@ export function drawTube(st: Stage, R: Rig, path: Path, t: number, o: TubeOpts =
   const lit: DrawOpts = base; // (what glows keeps its brightness through a dark air: the stage's rule)
   // the halo: soft round lights along the tube, close enough to run together (a wide feathered ribbon drew spikes at
   // the bends), reaching about the tube's width to each side
-  if (k * gl > 0.02) { const step = Math.max(5, w * 0.8); for (let s = s0 + step * 0.5; s < s1; s += step) { const q = path.at(s); st.glow(q.x, q.y, w * 1.7, R.c.conduitGlow, { ...lit, gain: 0.085 * k * gl, k: 2.2 }); } }
-  const rail = o.segments === 'rail';
-  if (!rail) {
+  const rail = o.segments === 'rail', road = !!o.segments && !rail;
+  if (road) { if (k > 0.02) dataRoad(st, R, path, t, o, k, s0, s1, lit); }
+  else if (k * gl > 0.02) { const step = Math.max(5, w * 0.8); for (let s = s0 + step * 0.5; s < s1; s += step) { const q = path.at(s); st.glow(q.x, q.y, w * 1.7, R.c.conduitGlow, { ...lit, gain: 0.085 * k * gl, k: 2.2 }); } }
+  if (!o.segments) {
     st.line(pts, w * 1.25, R.c.conduit, base);
     st.line(pts, w, gain(mixs(R.c.conduit, R.c.conduitGlow, 0.45 * k), 0.75 + 0.3 * k), { ...base, feather: 1 });
   }
@@ -1857,11 +1692,7 @@ export function drawTube(st: Stage, R: Rig, path: Path, t: number, o: TubeOpts =
     st.line(pts, w * .71, light, lit);
     st.line(pts, w * .47, R.c.conduit, base);
     st.line(pts, w * .178, R.c.conduitGlow, { ...lit, gain: k * 2.55 });
-  } else if (o.segments) {
-    // the lit track: a cyan band, and a warm-white rail running in it (the references' golden rails)
-    st.line(pts, w * 0.56, gain(R.c.conduitGlow, 0.55 * GLOW3.conduit * k * (0.55 + 0.45 * gl)), { ...lit, add: 0.6, feather: w * 0.14 });
-    st.line(pts, w * 0.24, gain(mixs(R.c.packet, R.c.code4, 0.45), 1.15 * GLOW3.conduit * k * (0.6 + 0.4 * gl)), { ...lit, add: 0.5, feather: w * 0.05 });
-  } else st.line(pts, w * 0.42, gain(mixs(R.c.conduitGlow, R.c.code4, 0.3), GLOW3.conduit * k * (0.55 + 0.45 * gl)), { ...lit, add: 0.6, feather: w * 0.08 });
+  } else if (!road) st.line(pts, w * 0.42, gain(mixs(R.c.conduitGlow, R.c.code4, 0.3), GLOW3.conduit * k * (0.55 + 0.45 * gl)), { ...lit, add: 0.6, feather: w * 0.08 });
   if (o.ring && o.ring > 0 && k > 0.05) { let j = 0; for (let s = s0 + o.ring * 0.5; s < s1; s += o.ring, j++) {
     const p = path.at(s);
     if (rail) {
@@ -1879,7 +1710,7 @@ export function drawTube(st: Stage, R: Rig, path: Path, t: number, o: TubeOpts =
     st.rect(p.x, p.y, w * 1.0, w * 1.0, R.c.packet, { ...lit, rot: p.angle, r: w * 0.2, gain: 1.5 * k * (0.6 + 0.4 * gl) });
   } }
   if (o.packets && k > 0.05) {
-    const P = o.packets, nc = Math.max(1, Math.round(o.convoy ?? (o.segments === true ? 3 : 1)));
+    const P = o.packets, nc = Math.max(1, Math.round(o.convoy ?? 1));
     const count = rail ? Math.ceil(P.n) : P.n;
     if (!Number.isFinite(count) || !Number.isFinite(nc)) throw Error('Give a finite packet and convoy count');
     const spacing = path.len / Math.max(1, count), request = P.size ?? w * (o.segments ? 1.2 : .95);
@@ -1894,7 +1725,7 @@ export function drawTube(st: Stage, R: Rig, path: Path, t: number, o: TubeOpts =
         const along = s - j * gap * direction;
         const sj = rail && j ? mod(along, path.len) : along;
         if (sj < s0 || sj > s1 || (j > 0 && (sj < 0 || sj > path.len))) continue;
-        const col = P.color ?? ((nc > 1 || rail) && (i + j) % 2 === 1 ? R.c.conduitGlow : R.c.packet);
+        const col = P.color ?? ((nc > 1 || o.segments) && (i + j) % 2 === 1 ? R.c.conduitGlow : R.c.packet);
         const fade = smootherstep(0, 40, sj - s0) * smootherstep(0, 40, s1 - sj), pk = P.k ?? 1;
         const power = k * Math.max(pk, .3) * (j === 0 ? 1 : .85);
         const alpha = (o.alpha ?? 1) * fade * clamp(pk * 1.5);
@@ -1906,6 +1737,10 @@ export function drawTube(st: Stage, R: Rig, path: Path, t: number, o: TubeOpts =
           // These are self-luminous. The halo travels with each car,
           // so the whole train can share a single additive/ink batch.
           drawPacket(st, R, car.x, car.y, side, col, power, { ...lit, alpha, glow: gl, rot: car.tangent, lands: 0 });
+        } else if (road) {
+          // The plates ride over the upper streams, no two at one height or of one size.
+          const p = path.at(sj), z = o.scale?.(sj / path.len) ?? 1, h1 = hash(P.seed ?? 1, i, 7), up = w * z * (0.75 + 0.9 * h1 + 0.09 * Math.sin(t * 1.7 + 5 * i));
+          drawPacket(st, R, p.x + Math.sin(p.angle) * up, p.y - Math.cos(p.angle) * up, size * z * (0.74 + 0.52 * hash(P.seed ?? 1, i, j, 8)), col, power, { ...lit, alpha, glow: gl, rot: p.angle * 0.8 + 0.05 * Math.sin(t * 1.3 + 3 * i) });
         } else {
           const p = path.at(sj);
           drawPacket(st, R, p.x, p.y, size, col, power, { ...lit, alpha, glow: gl, rot: p.angle });
