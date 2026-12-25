@@ -97,6 +97,7 @@ export default class Library extends Scene {
   the world position you give. Use `anchor: [.5, 1]` for the bottom centre, or `bakeAt` with a pivot.
 - `st.place(art, width, at, options)` maps the content width to world units, excluding padding.
   The result is a mesh. Set its position and rotation from time. Its initial scale is the width.
+  A picture in layers (`valley`, `layered`) goes in like one painting and comes back as one mesh to move or hide.
   Place copies of the same Art to share texture, geometry and material. Change a transform on the
   mesh. A change on a shared material affects every copy. For a single light in a row, set
   `ownPaint: true` on that one at setup. Animate its `material.color` and `material.opacity`
@@ -112,9 +113,9 @@ export default class Library extends Scene {
   The centre faces a camera at this `yaw` in radians. The horizon stays level through a turn.
   Camera position has no effect on this far distance. Use ordinary placed art for everything
   near enough to show parallax. Keep the sky on the stage root. For a full 360° make the ends
-  match and bake on its own with `pad:0`. A packed strip uses a slight inset at the join.
-  Check `st.coverScale(sky)` on the camera move. A value over 1 calls for a wider span or
-  a taller painting. Looking straight up or down leaves a cylinder's open ends visible.
+  match and bake on its own with `pad:0` (a picture in layers wraps less than all the way round). A packed strip
+  uses a slight inset at the join. Check `st.coverScale(sky)` on the camera move. A value over 1 calls for a
+  wider span or a taller painting. Looking straight up or down leaves a cylinder's open ends visible.
 - To check a **flat** sky or window for exposed edges, call `st.coverScale(back)` after each camera pose in
   rehearsal. Pass the mesh from `place` or the card from `drawing`. A value over 1 means the frame
   reaches past the painting. Multiply its width at setup by the highest value in the shot plus a
@@ -134,6 +135,14 @@ export default class Library extends Scene {
   unrelated assemblies under separate groups. Each sample, including after a seek, set the group's transform,
   call `st.view(from, target, verticalDegrees)`, then set any aiming poses. `st.eye` is a perspective
   camera with depth range .03–300. Animate the camera in XYZ for parallax.
+- `st.begin(out).stir(t)` moves the setting as it does on a Stage: placed art baked with `flex` bends to the wind,
+  the clouds of a `valley` drift and the water glitters. See [the wind](README.md#wind-water-and-clouds-stirts).
+  A gust crosses the ground at a slant, so a flag or a mill at (x, y, z) reads your `breeze()` at `x - z/2`.
+  Give the breeze the span of ground in the shot (12 by default).
+- `st.hover(t)` after `view`, `arc` or `frameOn` floats a camera that rests. The eye circles what it looks at by
+  one degree, slowly, so the subject stays put and the world in front of it and behind it slides. For a shot that
+  looks past its subject pass `{ about: subject }` third. The second argument fades it, 0 where a join needs the
+  exact frame. The setting has to reach a little past the frame, so check `coverScale` with it on.
 - To move from one view to another around a subject, use `st.arc(a, b, u)` in place of `view`.
   Each view has `{ from, at, fov }` in world coordinates, e.g.
   `st.arc({ from: [-3,2,6], at: courier }, { from: [4,2,2], at: lid, fov: 24 }, N.smootherstep(3,5,t))`.

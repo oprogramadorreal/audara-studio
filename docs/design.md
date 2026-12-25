@@ -1113,9 +1113,9 @@ the user's own library. They wanted it repeatable without a session reading the 
   The cast reserves the same slots even as it leaves the frame. Only a visible sprite needs
   fresh paint. Testing the corners of a turned drawing saves work on a tracking shot while
   bends and lights that can extend beyond the corners keep a wider margin.
-  The far eye thins and fades as the head turns. Changing the opacity of a clipped radial
-  gradient on that first turn stalled the upload of the changing drawings in several shots.
-  Putting the opacity in each colour stop keeps the reflection through the turn.
+  The far eye thins and fades as the head turns. Changing the opacity of a gradient on that
+  first turn stalled the upload of the changing drawings in several shots. Every gradient on the
+  cast puts its opacity in its colour stops, which keeps the reflection through the turn.
   Static paint stays on the CPU until uploaded. Changing contours share reusable surfaces. A held
   gradient on an accelerated 8-bit canvas could differ slightly from the same pose after a seek.
   The kit paints these small pieces at half precision and rounds once on upload. It falls back to
@@ -1151,6 +1151,37 @@ the user's own library. They wanted it repeatable without a session reading the 
   Even a small cabin can float above a jagged cliff when the scene uses the original
   guide points. A footing follows the final outline and bears on the highest spot under
   the full width. A narrow overlap of the two fills closes the seam from antialiasing.
+- **The body leads and the loose parts follow.** Every pose could match its reference and the acting still
+  looked like a puppet's: the arm lifted off a body that took no notice, the eyes moved in a still head and a
+  lean tipped the torso like a board. In 0.31.0 the hips take part of a lean and the spine bends for the rest,
+  so the rump stays over the feet. A look starts in the eyes and the head comes after them. A gesture starts in
+  the hips, the hand opens at an even pace, and a long reach takes the weight along. The contact still decides:
+  a hand that already holds something keeps the body where it was, and a head or a nod the scene set stays set.
+  What trails (the tail, then its curl, and the ears) needs to know where the body was a moment ago. `perform`
+  asks the act itself for its last second and a half, so a frame is still a function of time and a seek finds
+  the same tail. The scenes rehearse the pose they draw, with the follow-through in it.
+  Turned down: a wind-up before every gesture (mannered, as in 0.21.0), a simulation carried from frame to
+  frame, and body movement added after the hands are solved (it pulls them off the thing they hold).
+- **A setting moves without being asked.** The references are stills, and a scene built to match one was a
+  still with actors in it. One wind, a function of time and place, now reaches the grass, the crowns, a flag
+  and a mill one after another. A painting says how it gives when it is baked: where its roots are, where its
+  tips are and how far they travel. The shader moves the paint inside its own card, since painting the grass
+  again on every frame would cost far more than the shot. The sprite shader was already at WebGL2's sixteen
+  attributes, so on the Stage a drawing that moves is a batch of its own with the wind in its uniforms. A far
+  view is painted in layers that measure like the one picture they replace, so its clouds can cross the sun
+  behind ridges that stay. The sun's path slides on the water. `hover` lets a camera at rest float by a few
+  pixels. It is an option because a held frame is sometimes the point and a join needs the exact one. Turned
+  down: a camera that never stops as a rule.
+- **Painted in the order the references are painted.** Enlarged, they put down a lit silhouette first and then
+  the same lobes in the body tone, moved off the light. Light is left only on the sunny side, in two or three
+  tones. The kit had painted the body first and lit each lobe on its own. Lobes of one size at even steps read
+  as a comb, a saw or fish scales, so crowns, clouds, rocks and the firs on a ridge are uneven by construction.
+  Lamplight mixed straight into navy goes grey, and the references take it through rose and violet. `litBy`
+  does the same for pools, halos and lit walls. A far tower or a rack is a quiet dark shape with a few warm
+  windows, and one or two rooms with someone in them carry the scale. Turning the light never moves an outline,
+  so a setting can be relit without its trees changing place. A camera that comes in magnifies the paint, and
+  reading it in straight lines between texels showed as stairs along a slope. Paint drawn well above its size is
+  read with a cubic now, since a sheet baked larger for the closest frame would fill the scene's budget.
 - **Keeping a move through a cut.** In a reference explainer the two halves of a comparison kept
   acting while the division moved across them. The scene on each side keeps its own camera and
   time. The boundary travels over the two views. One smooth ramp spread the movement

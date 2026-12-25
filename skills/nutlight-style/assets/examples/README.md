@@ -71,6 +71,7 @@ An example's `.ts` files go together under `videos/<id>/scenes/`.
   with both paws and folds the arms. The pose functions run in rehearsal too. Check the
   visible edge of each sleeve as the forearm turns, especially under the chin and around
   the tablet. Keep the gripping hands on opposite ends as you change the angle.
+  `N.perform` wraps all six, so each tail and pair of ears comes along behind its own act.
 
 - **radio/onair.ts** and **radio/listen.ts** share the character from
   [the new drawing guide](../kit/making.md). Setup takes the painter straight
@@ -86,8 +87,9 @@ An example's `.ts` files go together under `videos/<id>/scenes/`.
   **wheel.ts** supplies a single drawing and rotation for two shots. **mills.ts** runs from
   2.61 to 8 s. As the camera moves in, the same pinwheel becomes the sails of a distant mill.
   Both shots agree on its centre and radius throughout the overlap, even during the hand motion.
-  The camera pulls back and turns. One gust ripples through 550 clumps of flowers and grass.
-  See `st.batch` to animate many drawings together and `st.socket` to put one on another.
+  The camera pulls back and turns. One gust ripples through 614 clumps of flowers and grass
+  and turns each mill as it gets there. See `st.stir` for a wind of your own, `st.batch` to animate
+  many drawings together and `st.socket` to put one on another.
 - **chimes.ts** runs for 6 seconds. A squirrel climbs a staircase made of organ keys.
   Each planted foot starts a light and a flying note. The camera moves around the stairs,
   catching the low sun in the panorama. See how to paint one trim across the top and

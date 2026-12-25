@@ -675,10 +675,16 @@ light, and nearby lights sharing a reflection. A small recording stage checks dr
 pixel grid of held and moving parts, including the vest and backpack straps, without starting a browser.
 It also tests motion timing, sloping ground, hand sockets and clearance along the way.
 The comparison checks measure both speed peaks and the hold between them.
+A look moves the head with the eyes, a gesture starts in the hips at an even pace, and neither moves
+a hand that holds something or a head the pose has set. `perform` has to give back a held pose exactly,
+trail a start, run past a stop and leave every hand and foot alone. A camera on `hover` stays within a
+few pixels of its frame.
 Pass the folder
 of an initialized code-video project with its dependencies installed as the first argument to include
 the perspective camera, moving supports, cutout intersections and fingertip against a moving solid.
-The tests use the project's copy of three.js. They check both arms through pose changes,
+The tests use the project's copy of three.js. The wind has to be the same whichever order it is read in,
+a flexed painting keeps its roots still, and a view in layers has to measure like one painting, flat or
+wrapped round the camera. They check both arms through pose changes,
 including a folded elbow, a two-handed carry and a wrist turning through the camera.
 For the longer check, `bun evals/tests/test_nutlight.ts <project> --sweep` samples a second
 between every ordered pair of presets at 240 Hz for the whole cast. It checks three views,
@@ -725,6 +731,10 @@ of the tread against its solid and shadow far from the world origin.
 They compare ink with bounds at the wrist and palm, on a turned brim and on a backpack
 through a lean. They exercise small landscape details across a range of sizes. The train check follows both corners of a pier across sloped and level ground.
 It compares the same deck with and without the carriages and checks a short flare between track samples.
+The whole cast turns, waves and blinks in each view while the test watches for a gradient painted
+under a fading `globalAlpha`, which stopped the preview on the first turn of a head.
+One windy instant is drawn over two different pictures, and after two different cameras. It has to
+match exactly, so nothing of the frame before can stay in it.
 A turn tests the opacity of an ear and the fill inside both cheeks. As it comes to rest,
 the chest keeps turning in the same direction. The painted edge is checked against the
 body at fractions of a millionth of a turn from the endpoint. A sweep of discs checks the
